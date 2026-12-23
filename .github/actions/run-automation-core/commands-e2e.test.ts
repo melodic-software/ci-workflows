@@ -1,57 +1,19 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import test from "node:test";
 
 import { DEPENDABOT_USER_ID, WEB_FLOW_USER_ID } from "#automation-core";
+import {
+  compileSchemaFromFile,
+  readJsonlRecords,
+} from "#automation-core/runtime";
 import { executeCommandAsync } from "./cli.ts";
 
-interface SchemaValidator {
-  (data: unknown): boolean;
-  errors?: unknown;
-}
-
-function createDraft2020Validator(schemaFileName: string): SchemaValidator {
-  const req = createRequire(import.meta.url);
-  const mod = req("ajv/dist/2020.js") as
-    | { default?: new (opts: Record<string, unknown>) => unknown }
-    | (new (
-        opts: Record<string, unknown>,
-      ) => unknown);
-  const AjvConstructor =
-    typeof mod === "function"
-      ? mod
-      : (mod?.default as
-          | (new (
-              opts: Record<string, unknown>,
-            ) => {
-              addFormat?: (name: string, re: RegExp) => void;
-              compile: (schema: Record<string, unknown>) => SchemaValidator;
-            })
-          | undefined);
-  if (AjvConstructor === undefined) {
-    throw new Error("Ajv 2020 constructor is required");
-  }
-  const ajv = new (
-    AjvConstructor as new (
-      opts: Record<string, unknown>,
-    ) => {
-      addFormat?: (name: string, re: RegExp) => void;
-      compile: (schema: Record<string, unknown>) => SchemaValidator;
-    }
-  )({ allErrors: true, strict: false });
-  ajv.addFormat?.("uri", /^https?:\/\/\S+$/u);
-  ajv.addFormat?.("date-time", /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/u);
-  const schema = JSON.parse(
-    readFileSync(
-      path.join(process.cwd(), "schemas", "v1", schemaFileName),
-      "utf8",
-    ),
-  ) as Record<string, unknown>;
-  return ajv.compile(schema);
+function compileSchema(name: string) {
+  return compileSchemaFromFile(path.join(process.cwd(), "schemas", "v1", name));
 }
 
 function makeTempDir(prefix: string): string {
@@ -92,15 +54,15 @@ test("config, prompt, dag, and batch subcommands execute end-to-end", async () =
     ["anthropic", "claude"].includes(parsed.results.adp.outputs.provider),
   );
 
-  const codexCfg = await executeCommandAsync({
-    command: "resolve-config",
-    workspaceDir: process.cwd(),
-    stage: "code-review",
-    payload: { provider: "codex" },
-  });
-  assert.equal(codexCfg.outputs.provider, "codex");
-  assert.equal(codexCfg.outputs.harness, "codex-cli");
-  assert.doesNotMatch(codexCfg.outputs.model ?? "", /^claude-/u);
+  await assert.rejects(
+    executeCommandAsync({
+      command: "resolve-config",
+      workspaceDir: process.cwd(),
+      stage: "code-review",
+      payload: { provider: "codex" },
+    }),
+    /unknown agent provider "codex"/u,
+  );
 
   const aliasDir = makeTempDir("resolve-config-aliases-");
   try {
@@ -473,14 +435,10 @@ test("derive-trace-context and emit-telemetry await NDJSON files and produce can
       emitRes.outputs["parent-span-id"],
       traceRes.outputs["span-id"],
     );
-    const validateLifecycle = createDraft2020Validator(
-      "lifecycle-event.schema.json",
-    );
-    const validateSpan = createDraft2020Validator("otel-span.schema.json");
-    const lifecycleLines = readFileSync(lifecycleOutputFile, "utf8")
-      .trim()
-      .split("\n")
-      .map((l) => JSON.parse(l) as Record<string, unknown>);
+    const validateLifecycle = compileSchema("lifecycle-event.schema.json");
+    const validateSpan = compileSchema("otel-span.schema.json");
+    const lifecycleLines =
+      await readJsonlRecords<Record<string, unknown>>(lifecycleOutputFile);
     assert.equal(lifecycleLines.length, 1);
     const firstEvent = lifecycleLines[0];
     assert.ok(firstEvent);
@@ -499,10 +457,8 @@ test("derive-trace-context and emit-telemetry await NDJSON files and produce can
       true,
       JSON.stringify(validateLifecycle.errors),
     );
-    const otelLines = readFileSync(otelOutputFile, "utf8")
-      .trim()
-      .split("\n")
-      .map((l) => JSON.parse(l) as Record<string, unknown>);
+    const otelLines =
+      await readJsonlRecords<Record<string, unknown>>(otelOutputFile);
     assert.ok(otelLines.length >= 2);
     const readSpanAttr = (
       record: Record<string, unknown>,
@@ -540,7 +496,7 @@ test("derive-trace-context and emit-telemetry await NDJSON files and produce can
         repository: "melodic-software/ci-workflows",
         entityKind: "pr",
         entityId: "42",
-        models: ["gpt-5.4"],
+        models: ["claude-opus-4-6"],
         taskResult: "success",
         otelOutputFile,
         lifecycleOutputFile,
@@ -548,10 +504,8 @@ test("derive-trace-context and emit-telemetry await NDJSON files and produce can
       },
     });
     assert.ok(inferredRes.outputs.traceparent);
-    const eventsAfter = readFileSync(lifecycleOutputFile, "utf8")
-      .trim()
-      .split("\n")
-      .map((l) => JSON.parse(l) as Record<string, unknown>);
+    const eventsAfter =
+      await readJsonlRecords<Record<string, unknown>>(lifecycleOutputFile);
     const secondEvent = eventsAfter[1];
     assert.ok(secondEvent);
     assert.equal(
@@ -559,10 +513,8 @@ test("derive-trace-context and emit-telemetry await NDJSON files and produce can
       true,
       JSON.stringify(validateLifecycle.errors),
     );
-    const spansAfter = readFileSync(otelOutputFile, "utf8")
-      .trim()
-      .split("\n")
-      .map((l) => JSON.parse(l) as Record<string, unknown>);
+    const spansAfter =
+      await readJsonlRecords<Record<string, unknown>>(otelOutputFile);
     const secondStageSpan = spansAfter[2];
     assert.ok(secondStageSpan);
     assert.equal(
@@ -574,7 +526,7 @@ test("derive-trace-context and emit-telemetry await NDJSON files and produce can
       readSpanAttr(secondStageSpan, "automation.work_type"),
       "review",
     );
-    assert.equal(readSpanAttr(secondStageSpan, "gen_ai.system"), "openai");
+    assert.equal(readSpanAttr(secondStageSpan, "gen_ai.system"), "anthropic");
     assert.ok(readFileSync(rollupOutputFile, "utf8").trim().length > 0);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
@@ -752,19 +704,8 @@ test("invoke-agent-adapter parses AUTOMATION_INVOKE_PLUGIN_DIRS and forwards --p
     AUTOMATION_INVOKE_PLUGIN_DIRS: process.env.AUTOMATION_INVOKE_PLUGIN_DIRS,
     RUNNER_TEMP: process.env.RUNNER_TEMP,
   };
-  let capturedArgs: readonly string[] = [];
-  try {
-    const promptPath = path.join(tmp, "prompt.md");
-    const outputDir = path.join(tmp, "out");
-    writeFileSync(promptPath, "Evaluate plugin.", "utf8");
-    process.env.CLAUDE_CODE_OAUTH_TOKEN = "sk-ant-oat01-plugin-test-token-123";
-    process.env.AUTOMATION_INVOKE_PROVIDER_ID = "claude";
-    process.env.AUTOMATION_INVOKE_PROMPT_PATH = promptPath;
-    process.env.RUNNER_TEMP = tmp;
-    process.env.AUTOMATION_INVOKE_STAGE = "measure-skill-edit";
-    process.env.AUTOMATION_INVOKE_PLUGIN_DIRS =
-      '["plugins/review", "plugins/tidy"]';
-
+  const pluginFlags = async (payload?: Record<string, unknown>) => {
+    let capturedArgs: readonly string[] = [];
     const res = await executeCommandAsync({
       command: "invoke-agent-adapter",
       workspaceDir: tmp,
@@ -783,47 +724,38 @@ test("invoke-agent-adapter parses AUTOMATION_INVOKE_PLUGIN_DIRS and forwards --p
           timedOut: false,
         };
       },
-      payload: undefined,
+      payload,
     });
     assert.equal(res.outputs.outcome, "success");
-    const pluginFlagPairs = capturedArgs.flatMap((arg, index) =>
+    return capturedArgs.flatMap((arg, index) =>
       arg === "--plugin-dir" ? [capturedArgs[index + 1]] : [],
     );
-    assert.deepEqual(pluginFlagPairs, ["plugins/review", "plugins/tidy"]);
+  };
+  try {
+    const promptPath = path.join(tmp, "prompt.md");
+    const outputDir = path.join(tmp, "out");
+    writeFileSync(promptPath, "Evaluate plugin.", "utf8");
+    process.env.CLAUDE_CODE_OAUTH_TOKEN = "sk-ant-oat01-plugin-test-token-123";
+    process.env.AUTOMATION_INVOKE_PROVIDER_ID = "claude";
+    process.env.AUTOMATION_INVOKE_PROMPT_PATH = promptPath;
+    process.env.RUNNER_TEMP = tmp;
+    process.env.AUTOMATION_INVOKE_STAGE = "measure-skill-edit";
+    process.env.AUTOMATION_INVOKE_PLUGIN_DIRS =
+      '["plugins/review", "plugins/tidy"]';
 
-    capturedArgs = [];
+    assert.deepEqual(await pluginFlags(), ["plugins/review", "plugins/tidy"]);
+
     process.env.AUTOMATION_INVOKE_PLUGIN_DIRS = "plugins/alpha\nplugins/beta\n";
-    const nlRes = await executeCommandAsync({
-      command: "invoke-agent-adapter",
-      workspaceDir: tmp,
-      stage: "measure-skill-edit",
-      runProcess: async (_cmd, args) => {
-        capturedArgs = args;
-        return {
-          exitCode: 0,
-          stdout: `${JSON.stringify({
-            type: "result",
-            num_turns: 1,
-            result: "Done",
-            usage: { input_tokens: 10, output_tokens: 5 },
-          })}\n`,
-          stderr: "",
-          timedOut: false,
-        };
-      },
-      payload: {
+    assert.deepEqual(
+      await pluginFlags({
         providerId: "claude",
         promptPath,
         outputDir,
         workingDir: tmp,
         pluginDirs: "plugins/alpha\nplugins/beta\n",
-      },
-    });
-    assert.equal(nlRes.outputs.outcome, "success");
-    const nlFlagPairs = capturedArgs.flatMap((arg, index) =>
-      arg === "--plugin-dir" ? [capturedArgs[index + 1]] : [],
+      }),
+      ["plugins/alpha", "plugins/beta"],
     );
-    assert.deepEqual(nlFlagPairs, ["plugins/alpha", "plugins/beta"]);
   } finally {
     for (const [key, val] of Object.entries(prevEnv)) {
       if (val === undefined) {
@@ -852,8 +784,6 @@ test("partition-pr-diff forwards specVerify skipPaths, escalateOn, and hasLinked
     );
     const rawFile = path.join(tmp, "raw.tsv");
     const numstatFile = path.join(tmp, "numstat.tsv");
-    const riskNoCriteria = path.join(tmp, "risk-none.json");
-    const riskWithCriteria = path.join(tmp, "risk-ac.json");
     writeFileSync(
       rawFile,
       `:100644 100644 ${"a".repeat(40)} ${"b".repeat(40)} M\0src/app.ts\0`,
@@ -861,82 +791,60 @@ test("partition-pr-diff forwards specVerify skipPaths, escalateOn, and hasLinked
     );
     writeFileSync(numstatFile, "5\t2\t\0src/app.ts\0", "utf8");
 
-    await executeCommandAsync({
-      command: "partition-pr-diff",
-      workspaceDir: tmp,
-      payload: {
-        rawFile,
-        numstatFile,
-        patchFile: "",
-        requireFullPatches: false,
-        prNumber: 12,
-        headSha: "b".repeat(40),
-        title: "fix: small refactor",
-        body: "## Summary\nNo structured acceptance criteria.",
-        riskInputOutFile: riskNoCriteria,
-      },
-    });
-    const noCriteriaPayload = JSON.parse(readFileSync(riskNoCriteria, "utf8"));
-    assert.equal(noCriteriaPayload.hasLinkedIssueCriteria, false);
-    assert.deepEqual(noCriteriaPayload.skipPaths, ["docs/**"]);
-    assert.deepEqual(noCriteriaPayload.escalateOn, ["security-path"]);
-    const skipRes = await executeCommandAsync({
-      command: "score-merge-risk",
-      workspaceDir: tmp,
-      payloadFile: riskNoCriteria,
-    });
-    assert.equal(skipRes.outputs["spec-verify-skip"], "true");
+    const score = async (
+      name: string,
+      pr: { prNumber: number; title: string; body: string },
+    ) => {
+      const riskFile = path.join(tmp, `${name}.json`);
+      await executeCommandAsync({
+        command: "partition-pr-diff",
+        workspaceDir: tmp,
+        payload: {
+          rawFile,
+          numstatFile,
+          patchFile: "",
+          requireFullPatches: false,
+          headSha: "b".repeat(40),
+          ...pr,
+          riskInputOutFile: riskFile,
+        },
+      });
+      const { outputs } = await executeCommandAsync({
+        command: "score-merge-risk",
+        workspaceDir: tmp,
+        payloadFile: riskFile,
+      });
+      return {
+        risk: JSON.parse(readFileSync(riskFile, "utf8")),
+        skip: outputs["spec-verify-skip"],
+      };
+    };
 
-    await executeCommandAsync({
-      command: "partition-pr-diff",
-      workspaceDir: tmp,
-      payload: {
-        rawFile,
-        numstatFile,
-        patchFile: "",
-        requireFullPatches: false,
-        prNumber: 13,
-        headSha: "b".repeat(40),
-        title: "feat: verified change",
-        body: "## Acceptance Criteria\n- [ ] CLI exits 0 on valid input\n",
-        riskInputOutFile: riskWithCriteria,
-      },
+    const none = await score("risk-none", {
+      prNumber: 12,
+      title: "fix: small refactor",
+      body: "## Summary\nNo structured acceptance criteria.",
     });
-    const withCriteriaPayload = JSON.parse(
-      readFileSync(riskWithCriteria, "utf8"),
-    );
-    assert.equal(withCriteriaPayload.hasLinkedIssueCriteria, true);
-    const runRes = await executeCommandAsync({
-      command: "score-merge-risk",
-      workspaceDir: tmp,
-      payloadFile: riskWithCriteria,
-    });
-    assert.equal(runRes.outputs["spec-verify-skip"], "false");
+    assert.equal(none.risk.hasLinkedIssueCriteria, false);
+    assert.deepEqual(none.risk.skipPaths, ["docs/**"]);
+    assert.deepEqual(none.risk.escalateOn, ["security-path"]);
+    assert.equal(none.skip, "true");
 
-    const riskNestedCriteria = path.join(tmp, "risk-nested-ac.json");
-    await executeCommandAsync({
-      command: "partition-pr-diff",
-      workspaceDir: tmp,
-      payload: {
-        rawFile,
-        numstatFile,
-        patchFile: "",
-        requireFullPatches: false,
-        prNumber: 14,
-        headSha: "b".repeat(40),
-        title: "feat: nested criteria",
-        body: "## Acceptance Criteria\n\n### CLI\n\n- [ ] CLI exits 0\n\n## Notes\n- extra\n",
-        riskInputOutFile: riskNestedCriteria,
-      },
+    const listed = await score("risk-ac", {
+      prNumber: 13,
+      title: "feat: verified change",
+      body: "## Acceptance Criteria\n- [ ] CLI exits 0 on valid input\n",
     });
-    const nestedPayload = JSON.parse(readFileSync(riskNestedCriteria, "utf8"));
-    assert.equal(nestedPayload.hasLinkedIssueCriteria, true);
-    const nestedRes = await executeCommandAsync({
-      command: "score-merge-risk",
-      workspaceDir: tmp,
-      payloadFile: riskNestedCriteria,
+    assert.equal(listed.risk.hasLinkedIssueCriteria, true);
+    assert.equal(listed.skip, "false");
+
+    const nested = await score("risk-nested-ac", {
+      prNumber: 14,
+      title: "feat: nested criteria",
+      body: "## Acceptance Criteria\n\n### CLI\n\n- [ ] CLI exits 0\n\n## Notes\n- extra\n",
     });
-    assert.equal(nestedRes.outputs["spec-verify-skip"], "false");
+    assert.equal(nested.risk.hasLinkedIssueCriteria, true);
+    assert.equal(nested.skip, "false");
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

@@ -2,15 +2,11 @@ import {
   CAPABILITY_TIER_RANK,
   DEFAULT_CAPABILITY_TIER,
   EFFORT_ESCALATION,
-  MODEL_CATALOG,
 } from "./catalog.ts";
 import type { EffectiveSwitches } from "./switches.ts";
 import type { Rejection, StageExecutionConfig } from "./types.ts";
 
-/**
- * The variable of the provider's circuit breaker when it is on. The lanes set
- * no address for `openai-compatible`, so it calls OpenAI.
- */
+/** The variable of the provider's circuit breaker when it is on. */
 export function activeBreaker(
   provider: string,
   switches: EffectiveSwitches,
@@ -31,36 +27,6 @@ export function activeBreaker(
         : undefined;
     default:
       return undefined;
-  }
-}
-
-/** Validate stage model selection against catalog entries and provider kill switches. */
-export function validateStageModel(
-  stageId: string,
-  stageConfig: StageExecutionConfig,
-  switches: EffectiveSwitches,
-  rejections: Rejection[],
-): void {
-  if (stageConfig.model === undefined) {
-    return;
-  }
-  const catalogEntry = MODEL_CATALOG.find(
-    (entry) => entry.id === stageConfig.model,
-  );
-  if (catalogEntry === undefined) {
-    rejections.push({
-      path: `stages.${stageId}.model`,
-      message: `Unknown model "${stageConfig.model}" is not present in routing catalog`,
-      code: "unknown-catalog-model",
-    });
-    return;
-  }
-  if (activeBreaker(catalogEntry.provider, switches) !== undefined) {
-    rejections.push({
-      path: `stages.${stageId}.model`,
-      message: `Provider "${catalogEntry.provider}" for model "${catalogEntry.id}" is disabled by environment switch`,
-      code: "disabled-provider-model",
-    });
   }
 }
 

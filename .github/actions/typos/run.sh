@@ -32,7 +32,7 @@ if [[ $CONFIG == _typos.toml ]]; then
   fi
   CONFIG="$checkout/_typos.toml"
 elif [[ ! -e $CONFIG && ! -L $CONFIG ]]; then
-  echo "::error::config file not found: $CONFIG" >&2
+  echo "::error::config file not found: $CONFIG. Fix: correct the config path that the calling workflow passes to this step, or commit the file there. To use the shared file from melodic-software/standards, leave that input out. Not a fix: an empty file at that path." >&2
   exit 2
 fi
 echo "typos: config $CONFIG"

@@ -2,23 +2,20 @@
 
 from __future__ import annotations
 
-import datetime as dt
 import unittest
 from typing import Any
 from unittest import mock
 
 import runtime
 from sources import npm, pypi
-from test_bump import DISARMED, NOW, POLICY, bump
+from test_bump import NOW, POLICY, ReviewedLanesCase, bump
 
 
-class ProvenanceDropTest(unittest.TestCase):
+class ProvenanceDropTest(ReviewedLanesCase):
     """A release lacking the provenance attestation its pin carried waits for review."""
 
     def setUp(self) -> None:
-        lanes = mock.patch.object(bump, "unreviewed_lanes", return_value=[])
-        lanes.start()
-        self.addCleanup(lanes.stop)
+        super().setUp()
         self.ctx = runtime.RunContext()
 
     def test_npm_flags_a_lost_attestation_and_not_a_gained_one(self) -> None:
@@ -131,16 +128,7 @@ class ProvenanceDropTest(unittest.TestCase):
             ]
         }
         pin: dict[str, Any] = {"pr": 9, "tagCooldown": 0}
-        now = dt.datetime.now(dt.UTC).isoformat()
-        with (
-            mock.patch.object(runtime, "run") as run,
-            mock.patch.object(runtime, "run_raw", return_value=DISARMED) as run_raw,
-        ):
-            bump.arm_auto_merge(pin, [row], "o/r", {"sha": "a" * 40, "date": now})
-        run.assert_not_called()
-        run_raw.assert_called_once()
-        self.assertIn("--disable-auto", run_raw.call_args.args[0])
-        self.assertFalse(pin["autoMerge"])
+        self.assert_disarmed(pin, [row])
         self.assertEqual(
             pin["detail"],
             "the release changes Provenance attestation; waits for review",

@@ -2,7 +2,6 @@
 
 const fs = require("node:fs");
 
-const CLI_PACKAGE = "@anthropic-ai/claude-code";
 const CREDENTIAL_VARIABLES = [
   "ANTHROPIC_API_KEY",
   "ANTHROPIC_AUTH_TOKEN",
@@ -88,7 +87,6 @@ function writeOutputs(outputPath, outputs) {
 }
 
 module.exports = {
-  CLI_PACKAGE,
   CREDENTIAL_VARIABLES,
   FALLBACK_SECRET,
   FILE_COMMAND_VARIABLES,

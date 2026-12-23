@@ -9,7 +9,6 @@ import {
   DEFAULT_MAX_TURNS,
   DEFAULT_TIMEOUT_MINUTES,
 } from "#automation-core/agent-execution";
-import { MODEL_CATALOG } from "#automation-core/config";
 import { sha256Hex } from "#automation-core/telemetry";
 import {
   ALLOWED_EFFECTS,
@@ -25,6 +24,7 @@ import {
 } from "#automation-core/types";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readPayload } from "./payload.ts";
+import { MODEL_BY_LEVEL } from "./shared.ts";
 
 export { toNonEmptyStrings as toStringArray } from "./payload.ts";
 
@@ -86,29 +86,6 @@ function splitNonEmptyLines(text: string | undefined): string[] {
     .filter(Boolean);
 }
 
-export function parseCommandArray(raw: unknown): readonly string[] | undefined {
-  if (typeof raw === "string" && raw.trim() !== "") {
-    const parsed = JSON.parse(raw) as unknown;
-    if (
-      !Array.isArray(parsed) ||
-      parsed.length === 0 ||
-      parsed.some((p) => typeof p !== "string" || p.trim() === "")
-    ) {
-      throw new Error(
-        "adapter-command must be a JSON array of non-empty strings",
-      );
-    }
-    return parsed as readonly string[];
-  }
-  if (Array.isArray(raw) && raw.length > 0) {
-    const filtered = raw.filter(
-      (p): p is string => typeof p === "string" && p.trim() !== "",
-    );
-    return filtered.length > 0 ? filtered : undefined;
-  }
-  return undefined;
-}
-
 export function parsePluginDirs(raw: unknown): readonly string[] {
   if (Array.isArray(raw)) {
     return raw
@@ -163,7 +140,6 @@ export function readInvokePayload(
   return {
     providerId: e.AUTOMATION_INVOKE_PROVIDER_ID || "claude",
     harness: e.AUTOMATION_INVOKE_HARNESS || "",
-    command: parseCommandArray(e.AUTOMATION_INVOKE_ADAPTER_COMMAND),
     credentialKind: e.AUTOMATION_INVOKE_CREDENTIAL_KIND || "",
     credentialEnvVar: e.AUTOMATION_INVOKE_CREDENTIAL_ENV || "",
     promptPath: e.AUTOMATION_INVOKE_PROMPT_PATH || "",
@@ -261,7 +237,7 @@ export function resolveJudgeProvenance(params: {
     typeof params.explicitCatalogSha === "string" &&
     /^[0-9a-f]{40}$/iu.test(params.explicitCatalogSha)
       ? params.explicitCatalogSha.toLowerCase()
-      : sha256Hex(JSON.stringify(MODEL_CATALOG)).slice(0, 40);
+      : sha256Hex(JSON.stringify(MODEL_BY_LEVEL)).slice(0, 40);
   const promptText =
     params.promptPath && existsSync(params.promptPath)
       ? readFileSync(params.promptPath, "utf8")

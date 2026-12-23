@@ -224,7 +224,13 @@ test("the repository-code job enforces read-only cache mode and restores shared 
     (step) => step.uses === "$/.github/actions/setup-check-tool-cache",
   );
   assert.equal(toolCacheSteps.length, 1, "tool cache only restores once");
-  assert.equal(toolCacheSteps[0].with?.mode, "restore");
+  const toolCacheAction = parseWorkflow(
+    readRepo(".github/actions/setup-check-tool-cache/action.yml"),
+  );
+  assert.equal(
+    toolCacheSteps[0].with?.mode ?? toolCacheAction.inputs.mode.default,
+    "restore",
+  );
   assert.deepEqual(
     Object.keys(checks).sort(),
     ["jobs", "name", "on", "permissions"],
@@ -396,7 +402,7 @@ test("each job publishes its own trace span and telemetry artifact", () => {
   ]);
 });
 
-test("run-checks runs its own checks after the parallel group and the policy checks", () => {
+test("run-checks compares with the base branch after the read-only checks, then runs the rest in order", () => {
   const { steps } = job("run-checks");
   assert.deepEqual(
     steps
@@ -406,20 +412,47 @@ test("run-checks runs its own checks after the parallel group and the policy che
           step.parallel ||
           (step["continue-on-error"] && step.id !== "emit-telemetry"),
       )
-      .map((step) => step.id ?? "parallel"),
+      .map((step) => step.id ?? step.parallel.map(({ id }) => id)),
     [
-      "parallel",
-      "max_file_lines",
-      "policy_ratchets",
+      [
+        "comment_lint",
+        "typos",
+        "gitleaks",
+        "editorconfig",
+        "shellcheck",
+        "actionlint",
+        "exec_bit",
+        "machine_specific_paths",
+        "eol_renormalize",
+        "comment_hygiene",
+        "check_jsonschema",
+      ],
+      ["max_file_lines", "policy_ratchets"],
       "configuration_schemas",
       "osv_scanner",
       "managed_files_guard",
       "zizmor_config",
       "zizmor",
       "actions_lock",
-      "hosted_runners",
+      "runner_roles",
       "workflow_policies",
     ],
+  );
+});
+
+test("the shell files that shellGlobs adds are format-checked too", () => {
+  const shfmt = flatten(job("run-repo-code-checks").steps).find(
+    (step) => step.id === "shfmt",
+  );
+  assert.deepEqual(shfmt.with, {
+    "extra-globs": `\${{ steps.opts.outputs.shell-globs }}`,
+  });
+  const action = parseWorkflow(
+    readRepo(".github/actions/check-shfmt/action.yml"),
+  );
+  assert.equal(
+    action.runs.steps[0].env.EXTRA_GLOBS,
+    `\${{ inputs.extra-globs }}`,
   );
 });
 
@@ -463,7 +496,7 @@ test("run-checks keeps the trimmed shared tool cache save gate", () => {
   const save = checks.jobs["run-checks"].steps.filter(
     (step) =>
       step.uses === "$/.github/actions/setup-check-tool-cache" &&
-      step.with.mode === "save",
+      step.with?.mode === "save",
   );
   assert.equal(save.length, 1);
   assert.equal(
@@ -620,14 +653,45 @@ test("dotfiles template paths are appended after the composite default", async (
   ]);
 });
 
-test("workflow policies that do not finish fail the job unless the mode is advisory", () => {
+test("the policies run in a private repository, or one with a runner policy file, without run-zizmor", () => {
+  const step = job("run-checks").steps.find(
+    ({ id }) => id === "workflow_policies",
+  );
+  for (const [zizmor, enforced, skipped, runs, policies] of [
+    ["false", "runner-policy", "", true, "runner-policy"],
+    ["false", "runner-policy", ",typos,zizmor,", false],
+    ["false", "", "", false],
+    ["true", "", "", true, ""],
+    ["true", "runner-policy", "", true, ""],
+    ["true", "runner-policy", ",zizmor,", false],
+  ]) {
+    const contexts = {
+      steps: {
+        opts: { outputs: { zizmor, "enforced-policies": enforced } },
+        detect: { outputs: { skipped } },
+      },
+    };
+    const name = `zizmor ${zizmor}, enforced "${enforced}", skipped "${skipped}"`;
+    assert.equal(Boolean(evaluate(step.if, contexts)), runs, name);
+    if (!runs) continue;
+    assert.equal(evaluate(step.with.policies, contexts), policies, name);
+    assert.equal(
+      evaluate(step.with["enforced-policies"], contexts),
+      enforced,
+      name,
+    );
+  }
+});
+
+test("workflow policies that do not finish fail the job unless every policy is advisory", () => {
   const { steps } = job("run-checks");
   const staged = steps.find((step) => step.id === "stage-outcome").env
     .WORKFLOW_POLICIES;
   const warning = steps.find(
     (step) => step.name === "Warn that the advisory policies did not finish",
   );
-  for (const [mode, outcome, expected, warns] of [
+  for (const [mode, outcome, expected, warns, enforced = ""] of [
+    ["advisory", "failure", "failure", false, "runner-policy"],
     ["advisory", "failure", "skipped", true],
     ["advisory", "success", "success", false],
     ["enforcing", "failure", "failure", false],
@@ -637,11 +701,13 @@ test("workflow policies that do not finish fail the job unless the mode is advis
   ]) {
     const contexts = {
       steps: {
-        opts: { outputs: { "workflow-policies": mode } },
+        opts: {
+          outputs: { "workflow-policies": mode, "enforced-policies": enforced },
+        },
         workflow_policies: { outcome },
       },
     };
-    const name = `${mode} ${outcome}`;
+    const name = `${mode} ${outcome} ${enforced}`;
     assert.equal(evaluate(staged, contexts), expected, name);
     assert.equal(evaluate(warning.if, contexts), warns, name);
   }

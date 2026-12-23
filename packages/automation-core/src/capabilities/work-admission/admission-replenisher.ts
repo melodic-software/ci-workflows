@@ -49,17 +49,21 @@ const SEVERITY_ORDER: Readonly<
   info: 1,
 };
 
+function declineReplenishment(reason: string): ConwipReplenishmentDecision {
+  return {
+    shouldReplenish: false,
+    targetSlotsToFill: 0,
+    urgentBypassTriggered: false,
+    reason,
+  };
+}
+
 /** Evaluate whether CONWIP low-water threshold calls for replenishing work slots. */
 export function evaluateConwipReplenishment(
   input: ConwipReplenishmentInput,
 ): ConwipReplenishmentDecision {
   if (!input.policy.enabled) {
-    return {
-      shouldReplenish: false,
-      targetSlotsToFill: 0,
-      urgentBypassTriggered: false,
-      reason: "Work admission disabled in configuration",
-    };
+    return declineReplenishment("Work admission disabled in configuration");
   }
   const urgentBypassTriggered =
     (input.urgentBypassCount ?? 0) > 0 &&
@@ -74,20 +78,12 @@ export function evaluateConwipReplenishment(
     };
   }
   if (input.readyWorkItemsCount <= 0) {
-    return {
-      shouldReplenish: false,
-      targetSlotsToFill: 0,
-      urgentBypassTriggered: false,
-      reason: "No ready work items waiting in backlog",
-    };
+    return declineReplenishment("No ready work items waiting in backlog");
   }
   if (input.openWorkPullRequests > input.policy.lowWater) {
-    return {
-      shouldReplenish: false,
-      targetSlotsToFill: 0,
-      urgentBypassTriggered: false,
-      reason: `Active work PRs (${input.openWorkPullRequests}) remain above lowWater (${input.policy.lowWater})`,
-    };
+    return declineReplenishment(
+      `Active work PRs (${input.openWorkPullRequests}) remain above lowWater (${input.policy.lowWater})`,
+    );
   }
   const capacity = Math.max(
     0,

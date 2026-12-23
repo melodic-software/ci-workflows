@@ -1,19 +1,12 @@
 /**
- * Multi-harness stream & JSON output parser orchestrating Claude, Codex, Gemini,
- * OpenCode, and OpenAI-compatible HTTP normalizers.
+ * Parser of the harness's `stream-json` output.
  */
 
-import { handleClaudeEvent, handleCodexEvent } from "./stream-claude-codex.ts";
-import {
-  handleGeminiEvent,
-  handleOpenAiHttpPayload,
-  handleOpencodeEvent,
-} from "./stream-gemini-opencode.ts";
+import { handleClaudeEvent } from "./stream-claude.ts";
 import { emptyAgentUsage, extractResetsAt } from "./stream-metadata.ts";
 import {
   asRecord,
   type MutableParseState,
-  normalizeHarnessAlias,
   type ParsedStreamResult,
   parseJsonFromMarkdownText,
   pushEvent,
@@ -37,38 +30,19 @@ function dispatchParsedObject(
   if (reset !== null) {
     state.resetsAt = reset;
   }
-  switch (state.harness) {
-    case "claude-code":
-      handleClaudeEvent(state, obj);
-      return;
-    case "codex-cli":
-      handleCodexEvent(state, obj);
-      return;
-    case "gemini-cli":
-      handleGeminiEvent(state, obj);
-      return;
-    case "opencode":
-      handleOpencodeEvent(state, obj);
-      return;
-    case "openai-compatible-http":
-      handleOpenAiHttpPayload(state, obj);
-      return;
-  }
+  handleClaudeEvent(state, obj);
 }
 
 /**
- * Parses scrubbed stdout from any of the 5 Zone 2 harnesses into canonical transcript
- * events, token/cost telemetry, and candidate structured output. A cut stdout gives a document
- * only when the harness submitted one.
+ * Parses scrubbed stdout into canonical transcript events, token/cost telemetry, and candidate
+ * structured output. A cut stdout gives a document only when the harness submitted one.
  */
 export function parseAgentStream(
   stdout: string,
-  harnessOrProvider = "claude-code",
   stdoutCut = false,
 ): ParsedStreamResult {
-  const harness = normalizeHarnessAlias(harnessOrProvider);
   const state: MutableParseState = {
-    harness,
+    harness: "claude-code",
     events: [],
     textChunks: [],
     modelsUsed: new Set(),
@@ -88,25 +62,17 @@ export function parseAgentStream(
     stopReasonHint: undefined,
   };
 
-  const wholeRecord =
-    harness === "openai-compatible-http"
-      ? parseJsonRecord(stdout.trim())
-      : null;
-  if (wholeRecord !== null) {
-    dispatchParsedObject(state, wholeRecord);
-  } else {
-    for (const rawLine of stdout.split(/\r?\n/u)) {
-      const trimmed = rawLine.trim();
-      if (trimmed === "") {
-        continue;
-      }
-      const record = parseJsonRecord(trimmed);
-      if (record !== null) {
-        dispatchParsedObject(state, record);
-        continue;
-      }
-      pushEvent(state, { kind: "log", text: trimmed });
+  for (const rawLine of stdout.split(/\r?\n/u)) {
+    const trimmed = rawLine.trim();
+    if (trimmed === "") {
+      continue;
     }
+    const record = parseJsonRecord(trimmed);
+    if (record !== null) {
+      dispatchParsedObject(state, record);
+      continue;
+    }
+    pushEvent(state, { kind: "log", text: trimmed });
   }
 
   const finalText = state.textChunks.join("\n").trim();
@@ -118,7 +84,7 @@ export function parseAgentStream(
         parseJsonFromMarkdownText(finalText));
 
   return Object.freeze({
-    harness,
+    harness: state.harness,
     canonicalEvents: Object.freeze(state.events),
     finalText,
     ...(structuredOutput !== undefined ? { structuredOutput } : {}),

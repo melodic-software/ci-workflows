@@ -25,7 +25,9 @@ import {
 const PINNED_BIOME_VERSION = "2.6.11";
 
 /**
- * Resolve `biome` trusted command, base config, and optional complexity preset path.
+ * Resolve `biome` trusted command, base config, and the complexity preset path of the standards
+ * checkout. The preset applies even when the base config extends a copy of it, because a pull
+ * request can weaken that copy.
  * @param {string} rootDir
  * @param {string} standardsDir
  * @param {NodeJS.ProcessEnv} env
@@ -47,37 +49,12 @@ export function resolveBiomeInvocation(rootDir, standardsDir, env) {
   ].filter(Boolean);
   const configPath = baseCandidates.find((p) => fs.existsSync(p)) ?? "";
 
-  const complexityCandidates = [
-    path.join(
-      rootDir,
-      ".github",
-      "standards",
-      "biome",
-      "biome-complexity.json",
-    ),
-    standardsDir
-      ? path.join(standardsDir, "components", "biome", "biome-complexity.json")
-      : "",
-  ].filter(Boolean);
-  const complexityPath =
-    complexityCandidates.find((p) => fs.existsSync(p)) ?? "";
+  const preset = standardsDir
+    ? path.join(standardsDir, "components", "biome", "biome-complexity.json")
+    : "";
+  const complexityPath = preset && fs.existsSync(preset) ? preset : "";
 
-  let alreadyExtendsComplexity = false;
-  if (configPath && complexityPath) {
-    try {
-      alreadyExtendsComplexity = /biome-complexity\.json/u.test(
-        fs.readFileSync(configPath, "utf8"),
-      );
-    } catch {
-      alreadyExtendsComplexity = false;
-    }
-  }
-
-  return {
-    cmd,
-    configPath,
-    complexityPath: alreadyExtendsComplexity ? "" : complexityPath,
-  };
+  return { cmd, configPath, complexityPath };
 }
 
 const LAYERED_CONFIG_DIR_PREFIX = ".sa-biome-cfg-";

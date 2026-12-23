@@ -4,13 +4,21 @@ description: Check shell script formatting with shfmt, driven by the repo .edito
 inputs:
   paths:
     description: >-
-      Roots to search for shell scripts (*.sh, *.bash), space-separated.
-      Empty (the default) runs git-tracked discovery: only files tracked by
-      git are checked, so ignored or generated artifacts present in a dirty or
-      post-build tree are never gated (mirrors the shellcheck and editorconfig
-      actions' git-aware default). Pass explicit roots to opt into a raw
-      filesystem walk that does NOT consult .gitignore — checking exactly what
-      is found under those roots, including untracked files.
+      Roots to search for shell scripts (*.sh, *.bash, and files with no
+      extension whose first line is an sh, bash or dash shebang),
+      space-separated. Empty (the default) runs git-tracked discovery: only
+      files tracked by git are checked, so ignored or generated artifacts
+      present in a dirty or post-build tree are never gated (mirrors the
+      shellcheck and editorconfig actions' git-aware default). Pass explicit
+      roots to opt into a raw filesystem walk that does NOT consult .gitignore
+      — checking exactly what is found under those roots, including untracked
+      files.
+    default: ''
+  extra-globs:
+    description: >-
+      Git pathspecs, one per line, for tracked shell files that have neither a
+      shell extension nor a shebang (e.g. dot_bashrc). An entry that matches
+      no tracked file gives a warning.
     default: ''
   exclude:
     description: >-
@@ -81,6 +89,7 @@ runs:
       shell: bash
       env:
         PATHS: ${{ inputs.paths }}
+        EXTRA_GLOBS: ${{ inputs.extra-globs }}
         EXCLUDE: ${{ inputs.exclude }}
         SHFMT_BATCH_SIZE: '40'
         SHFMT_JOBS: '4'

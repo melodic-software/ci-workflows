@@ -350,17 +350,6 @@ for (const [label, baseSourceControl] of [
   });
 }
 
-test("with the standards policy, an own action's patch bump arms on the fast track", async () => {
-  const { armCalls, notices } = await runGate({
-    updates: [
-      update("melodic-software/ci-workflows", "version-update:semver-patch"),
-    ],
-    policy: policyText(),
-  });
-  assert.deepEqual(notices, []);
-  assert.equal(armCalls.length, 1);
-});
-
 test("with the standards policy, a fast-tracked major still goes to a person", async () => {
   assertSkipped(
     await runGate({
@@ -374,7 +363,6 @@ test("with the standards policy, a fast-tracked major still goes to a person", a
           },
         ),
       ],
-      policy: policyText(),
     }),
     /melodic-software\/ci-workflows is not a patch or minor update/u,
   );
@@ -404,7 +392,6 @@ const belowOne = (name) =>
 test("with the standards policy, an own action's minor below 1.0 arms", async () => {
   const { armCalls, notices } = await runGate({
     updates: [ownMinor()],
-    policy: policyText(),
   });
   assert.deepEqual(notices, []);
   assert.equal(armCalls.length, 1);
@@ -427,7 +414,6 @@ test("with the standards policy, a vendor action's minor below 1.0 is still skip
   assertSkipped(
     await runGate({
       updates: [vendorMinorBelowOne],
-      policy: policyText(),
     }),
     belowOne("actions/checkout"),
   );
@@ -443,14 +429,12 @@ test("with the standards policy, an own action's move to 1.0 still goes to a per
           newVersion: "1.0.0",
         }),
       ],
-      policy: policyText(),
     }),
     /psscriptanalyzer is not a patch or minor update/u,
   );
   assertSkipped(
     await runGate({
       updates: [ownMinor({ prevVersion: "0.74.0", newVersion: "1.0.0" })],
-      policy: policyText(),
     }),
     belowOne(PSSA),
   );
@@ -460,7 +444,6 @@ test("a group with an own and a vendor minor below 1.0 is skipped for the vendor
   assertSkipped(
     await runGate({
       updates: [ownMinor(), vendorMinorBelowOne],
-      policy: policyText(),
     }),
     belowOne("actions/checkout"),
   );
@@ -500,7 +483,6 @@ test("with the standards policy, a review-tier publisher is not armed", async ()
   assertSkipped(
     await runGate({
       updates: [update("example/action", "version-update:semver-patch")],
-      policy: policyText(),
     }),
     /example\/action is not an allowlisted publisher/u,
   );
@@ -527,7 +509,6 @@ test("a caller's narrowed allowlist wins over the standards policy", async () =>
       await runGate({
         updates: [update(name, "version-update:semver-patch")],
         publisherAllowlist: NARROWED_ALLOWLIST,
-        policy: policyText(),
       }),
       new RegExp(
         `${name.replace("/", "\\/")} is not an allowlisted publisher`,

@@ -4,24 +4,23 @@
     Run PSScriptAnalyzer over PowerShell files with fail-closed error handling.
 
 .DESCRIPTION
-    Lints .ps1/.psm1 files exactly once against a
+    Lints .ps1/.psm1/.psd1 files exactly once against a
     PSScriptAnalyzerSettings.psd1 ruleset. Findings and analyzer/engine errors
     are separate failure classes; neither is retried or suppressed.
 
-    With no -Path, discovery is git-tracked: only *.ps1/*.psm1 files tracked by
-    git are analyzed, so ignored or generated scripts in a dirty tree are never
-    gated. When -Path is given, each directory is walked with Get-ChildItem
-    -Force (a raw filesystem walk that does not consult .gitignore) so
-    dot-prefixed directories (for example .github) are not silently skipped by
-    Linux pwsh.
+    With no -Path, discovery is git-tracked: only *.ps1/*.psm1/*.psd1 files
+    tracked by git are analyzed, so ignored or generated scripts in a dirty
+    tree are never gated. When -Path is given, each directory is walked with
+    Get-ChildItem -Force (a raw filesystem walk that does not consult
+    .gitignore) so dot-prefixed directories (for example .github) are not
+    silently skipped by Linux pwsh.
 
 .PARAMETER Path
     Files and/or directories to analyze. List several after the script without
     naming -Path, because pwsh -File binds only one value to a named parameter.
-    Directories are searched recursively. A .psd1 file is analyzed only when it
-    is named here. Empty (the default) runs git-tracked discovery over the whole
-    repo; pass explicit paths to opt into a raw filesystem walk of exactly those
-    paths.
+    Directories are searched recursively. Empty (the default) runs git-tracked
+    discovery over the whole repo; pass explicit paths to opt into a raw
+    filesystem walk of exactly those paths.
 
 .PARAMETER Settings
     Path to the PSScriptAnalyzerSettings.psd1 ruleset. CI passes it explicitly.
@@ -32,9 +31,10 @@
     paths). The .git directory is always skipped.
 
 .PARAMETER FailOnNoFiles
-    When set, exit 1 if no .ps1/.psm1 files are found, instead of exit 0. A
-    tripwire for sparse-checkout/path mistakes that would otherwise pass the
-    gate on zero files. Only takes effect when the analyzer is installed.
+    When set, exit 1 if no .ps1/.psm1/.psd1 files are found, instead of exit 0.
+    Discovery does not count the -Settings file. A tripwire for
+    sparse-checkout/path mistakes that would otherwise pass the gate on zero
+    files. Only takes effect when the analyzer is installed.
 
 .PARAMETER AnalyzerVersion
     Required exact PSScriptAnalyzer version. Defaults to the analyzer-version
@@ -211,7 +211,7 @@ try {
 
 $candidates = [System.Collections.Generic.List[string]]::new()
 if ($Path.Count -eq 0) {
-    $raw = & git -c core.quotePath=false ls-files -z -- ':(icase)*.ps1' ':(icase)*.psm1'
+    $raw = & git -c core.quotePath=false ls-files -z -- ':(icase)*.ps1' ':(icase)*.ps[md]1'
     if ($LASTEXITCODE -ne 0) {
         Write-Error ('git ls-files failed. Run this inside a Git checkout, or name the files after the script, ' +
             'without -Path.') -ErrorAction Continue
@@ -228,7 +228,6 @@ if ($Path.Count -eq 0) {
             $candidates.Add((Resolve-Path -LiteralPath $entry).Path)
         } elseif (Test-Path -LiteralPath $entry -PathType Container) {
             Get-ChildItem -LiteralPath $entry -Recurse -Force -File |
-                Where-Object Extension -NE '.psd1' |
                 ForEach-Object { $candidates.Add($_.FullName) }
         } else {
             Write-Error ("Path not found: $entry. Correct it. Name several files after the script as separate " +
@@ -242,13 +241,15 @@ $files = @($candidates | Where-Object {
         -not (Test-PathExcluded -FullPath $_ -Patterns $ExcludePath)
     })
 
-if ($files.Count -eq 0) {
+$discoveredSettings = $Path.Count -eq 0 ? (Resolve-Path -LiteralPath $Settings).Path : $null
+if (-not ($files -ne $discoveredSettings)) {
     if ($FailOnNoFiles) {
-        Write-Error ('No .ps1/.psm1 files matched, but -FailOnNoFiles is set. Correct the paths or -ExcludePath. ' +
-            'Dropping -FailOnNoFiles is not a fix while the repository has PowerShell files.') -ErrorAction Continue
+        Write-Error ('No .ps1/.psm1/.psd1 files matched besides the settings, but -FailOnNoFiles is set. Correct the ' +
+            'paths or -ExcludePath. Dropping -FailOnNoFiles is not a fix while the repository has PowerShell ' +
+            'files.') -ErrorAction Continue
         exit 1
     }
-    Write-Output 'No .ps1/.psm1 files to analyze.'
+    Write-Output 'No .ps1/.psm1/.psd1 files to analyze besides the settings.'
     exit 0
 }
 

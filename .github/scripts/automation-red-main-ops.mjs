@@ -16,6 +16,7 @@ import {
   evaluateClearedDemotionIssues,
   extractFailingCheckNames,
   extractRedMainRevertCulprit,
+  isFailedRunConclusion,
   POST_MERGE_REVERTED_LABEL,
   planSignedRevert,
   resolveRedMainRecoveryConfig,
@@ -28,6 +29,8 @@ const DEMOTION_MARKER_PREFIX = "<!-- red-main-demotion sha=";
 const REVERT_BRANCH_RE = /^red-main-revert\/[0-9a-f]{7,40}$/u;
 const ALLOWED_MODES = new Set(["000000", "100644", "100755", "120000"]);
 const MAX_BLOB_BYTES = 32 * 1024 * 1024;
+const RECOVERY_RUN_EVENTS = Object.freeze(["push", "schedule"]);
+const DEFAULT_WORKFLOW_NAME = "PR Require Checks";
 
 function skipWhenCapabilityDisabled(core, env) {
   const { config, source } = loadWorkspaceConfig({
@@ -144,6 +147,27 @@ function listFirstParentCommits(repoDir, limit = 50) {
     });
 }
 
+async function listDefaultBranchRuns(github, repo, branch, workflowName) {
+  const pages = await Promise.all(
+    RECOVERY_RUN_EVENTS.map((event) =>
+      github.rest.actions.listWorkflowRunsForRepo({
+        ...repo,
+        branch,
+        event,
+        per_page: 100,
+      }),
+    ),
+  );
+  return pages
+    .flatMap(({ data }) => data?.workflow_runs || [])
+    .filter((run) => run.name === workflowName)
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+}
+
+function parseWorkflowName(env) {
+  return String(env.WORKFLOW_NAME || "").trim() || DEFAULT_WORKFLOW_NAME;
+}
+
 function parseDemotionSha(body) {
   const match = /<!--\s*red-main-demotion\s+sha=([0-9a-f]{40})\s*-->/iu.exec(
     String(body || ""),
@@ -245,7 +269,7 @@ async function ensureDemotionIssue({
   const body = [
     marker,
     "",
-    `Default branch check \`${workflowName || "PR Require Checks"}\` failed on \`${headSha.slice(0, 12)}\`.`,
+    `Default branch check \`${workflowName}\` failed on \`${headSha.slice(0, 12)}\`.`,
     "",
     `- Failing run: ${runUrl || "n/a"}`,
     `- Failing checks: ${failingChecks.length > 0 ? failingChecks.join(", ") : "unknown"}`,
@@ -255,7 +279,7 @@ async function ensureDemotionIssue({
 
   const created = await github.rest.issues.create({
     ...repo,
-    title: `chore(red-main): ${workflowName || "CI"} failed on ${headSha.slice(0, 12)}`,
+    title: `chore(red-main): ${workflowName} failed on ${headSha.slice(0, 12)}`,
     body,
     labels: ["red-main"],
   });
@@ -264,17 +288,16 @@ async function ensureDemotionIssue({
 
 function buildStatusesBySha({
   range,
-  matchingRuns,
+  runOf,
   evidenceBySha,
   headChecks,
   requireConfirmedRerun,
 }) {
   const statusesBySha = {};
   for (const sha of range ?? []) {
-    const run = matchingRuns.find((r) => r.head_sha?.toLowerCase() === sha);
     const ev = evidenceBySha[sha];
     statusesBySha[sha] = classifyCommitStatus({
-      conclusion: run?.conclusion ?? null,
+      conclusion: runOf(sha)?.conclusion ?? null,
       firstAttempt: ev?.firstAttempt ?? null,
       latestAttempt: ev?.latestAttempt ?? null,
       headFailingChecks: headChecks,
@@ -288,6 +311,7 @@ function buildFailureConfirmation({
   targetEvidence,
   headChecks,
   requireConfirmedRerun,
+  canPushRevert,
 }) {
   if (!requireConfirmedRerun) {
     return {
@@ -299,7 +323,9 @@ function buildFailureConfirmation({
   if (!targetEvidence?.firstAttempt || !targetEvidence?.latestAttempt) {
     return {
       confirmed: false,
-      reason: "awaiting rerun confirmation before auto-revert",
+      reason: canPushRevert
+        ? "awaiting rerun confirmation before auto-revert"
+        : "no re-run of the failed workflow completed",
       overlappingChecks: [],
     };
   }
@@ -317,6 +343,7 @@ async function evaluateCulpritPlan({
   commits,
   culpritSha,
   config,
+  canPushRevert,
   targetRun,
   headChecks,
 }) {
@@ -353,6 +380,7 @@ async function evaluateCulpritPlan({
     revertsInLast24h,
     alreadyDecided,
     revertAppliesCleanly: revertTree.ok,
+    canPushRevert,
   });
   const plan =
     decisionResult.decision === "auto-revert"
@@ -378,12 +406,13 @@ function parseAssessInputs(env) {
   return {
     repoDir: env.REPO_DIR || process.cwd(),
     branch: String(env.BASE_BRANCH || "main").trim() || "main",
-    workflowName: String(env.WORKFLOW_NAME || "PR Require Checks").trim(),
+    workflowName: parseWorkflowName(env),
     runId: Number.parseInt(String(env.RUN_ID || "0"), 10),
     headSha: String(env.HEAD_SHA || "")
       .trim()
       .toLowerCase(),
     config,
+    canPushRevert: Boolean(env.BROKER_URL && env.BROKER_AUDIENCE),
   };
 }
 
@@ -395,14 +424,11 @@ async function fetchTargetRunContext({
   runId,
   headSha,
 }) {
-  const runsRes = await github.rest.actions.listWorkflowRunsForRepo({
-    ...repo,
+  const matchingRuns = await listDefaultBranchRuns(
+    github,
+    repo,
     branch,
-    event: "push",
-    per_page: 30,
-  });
-  const matchingRuns = (runsRes.data?.workflow_runs || []).filter(
-    (r) => !workflowName || r.name === workflowName,
+    workflowName,
   );
   const latestGreen = matchingRuns.find((r) => r.conclusion === "success");
   const targetRun =
@@ -422,7 +448,7 @@ async function collectRangeEvidence({
   github,
   repo,
   range,
-  matchingRuns,
+  runOf,
   headSha,
   targetEvidence,
 }) {
@@ -432,8 +458,11 @@ async function collectRangeEvidence({
       evidenceBySha[sha] = targetEvidence;
       continue;
     }
-    const run = matchingRuns.find((r) => r.head_sha?.toLowerCase() === sha);
-    evidenceBySha[sha] = await fetchRunAttemptEvidence(github, repo, run);
+    evidenceBySha[sha] = await fetchRunAttemptEvidence(
+      github,
+      repo,
+      runOf(sha),
+    );
   }
   return evidenceBySha;
 }
@@ -445,10 +474,16 @@ async function resolveRedMainAttribution({
   headSha,
   latestGreen,
   matchingRuns,
+  targetRun,
   targetEvidence,
   headChecks,
   config,
+  canPushRevert,
 }) {
+  const runOf = (sha) =>
+    sha === headSha
+      ? targetRun
+      : matchingRuns.find((r) => r.head_sha?.toLowerCase() === sha);
   const commits = listFirstParentCommits(repoDir, 50);
   const baseGreenSha = latestGreen?.head_sha?.toLowerCase() || "";
   const range = baseGreenSha
@@ -462,13 +497,13 @@ async function resolveRedMainAttribution({
     github,
     repo,
     range,
-    matchingRuns,
+    runOf,
     headSha,
     targetEvidence,
   });
   const statusesBySha = buildStatusesBySha({
     range,
-    matchingRuns,
+    runOf,
     evidenceBySha,
     headChecks,
     requireConfirmedRerun: config.requireConfirmedRerun,
@@ -488,6 +523,7 @@ async function resolveRedMainAttribution({
       targetEvidence,
       headChecks,
       requireConfirmedRerun: config.requireConfirmedRerun,
+      canPushRevert,
     }),
   };
 }
@@ -526,8 +562,15 @@ export async function assessRedMainRecovery({
     core.setOutput("decision", "none");
     return;
   }
-  const { repoDir, branch, workflowName, runId, headSha, config } =
-    parseAssessInputs(env);
+  const {
+    repoDir,
+    branch,
+    workflowName,
+    runId,
+    headSha,
+    config,
+    canPushRevert,
+  } = parseAssessInputs(env);
   if (!SHA40_RE.test(headSha)) {
     core.setOutput("should-revert", "false");
     core.setOutput("decision", "none");
@@ -544,6 +587,19 @@ export async function assessRedMainRecovery({
       runId,
       headSha,
     });
+  const isRequestedRun = runId > 0 ? targetRun?.id === runId : true;
+  if (
+    isRequestedRun &&
+    targetRun?.conclusion &&
+    !isFailedRunConclusion(targetRun.conclusion)
+  ) {
+    const reason = `run ${targetRun.id} did not fail (conclusion: ${targetRun.conclusion})`;
+    core.notice(`Red-main recovery skipped: ${reason}.`);
+    core.setOutput("should-revert", "false");
+    core.setOutput("decision", "none");
+    core.setOutput("reason", reason);
+    return;
+  }
   const { commits, attribution, confirmation } =
     await resolveRedMainAttribution({
       github,
@@ -552,9 +608,11 @@ export async function assessRedMainRecovery({
       headSha,
       latestGreen,
       matchingRuns,
+      targetRun,
       targetEvidence,
       headChecks,
       config,
+      canPushRevert,
     });
 
   const evaluated =
@@ -567,6 +625,7 @@ export async function assessRedMainRecovery({
           commits,
           culpritSha: attribution.culpritSha,
           config,
+          canPushRevert,
           targetRun,
           headChecks,
         })
@@ -763,20 +822,19 @@ export async function closeClearedRedMainIssues({
   }
   const repoDir = env.REPO_DIR || process.cwd();
   const branch = String(env.BASE_BRANCH || "main").trim() || "main";
-  const runsRes = await github.rest.actions.listWorkflowRunsForRepo({
-    ...context.repo,
+  const runs = await listDefaultBranchRuns(
+    github,
+    context.repo,
     branch,
-    event: "push",
-    per_page: 20,
-  });
-  const latestGreen = (runsRes.data?.workflow_runs || []).find(
-    (r) => r.conclusion === "success",
+    parseWorkflowName(env),
   );
+  const latestGreen = runs.find((r) => r.conclusion === "success");
   if (!latestGreen?.head_sha) {
     core.setOutput("closed-count", "0");
     return;
   }
-  const commits = listFirstParentCommits(repoDir, 100);
+  const commits = listFirstParentCommits(repoDir, 100).map((c) => c.sha);
+  const greenIndex = commits.indexOf(latestGreen.head_sha.toLowerCase());
   const openIssuesRes = await github.rest.issues.listForRepo({
     ...context.repo,
     state: "open",
@@ -796,7 +854,7 @@ export async function closeClearedRedMainIssues({
     openDemotionIssues: refs,
     latestGreenSha: latestGreen.head_sha,
     latestGreenAt: latestGreen.updated_at || latestGreen.created_at || "",
-    greenAncestorShas: commits.map((c) => c.sha),
+    greenAncestorShas: greenIndex === -1 ? [] : commits.slice(greenIndex),
   });
   for (const num of cleared.clearedIssueNumbers) {
     await github.rest.issues.createComment({

@@ -368,13 +368,6 @@ test("a push run dates a mutable release only for a commit on the default or a p
 });
 
 test("only a push run of the publisher's own default or protected releases/* branch dates the commit", (t) => {
-  const run = (age, rest) => ({
-    created_at: new Date(Date.now() - age).toISOString(),
-    event: "push",
-    head_branch: "main",
-    head_repository: { id: 7 },
-    ...rest,
-  });
   const protection = { "actions/checkout": { "releases/v7": false } };
   for (const [name, old, branches, moves] of [
     [
@@ -412,7 +405,7 @@ test("only a push run of the publisher's own default or protected releases/* bra
       {},
       {
         branches,
-        runs: { "actions/checkout": [run(30 * DAY, old), run(MINUTE)] },
+        runs: { "actions/checkout": [pushRun(30 * DAY, old), pushRun(MINUTE)] },
       },
     );
     assert.equal(result.status, 0, `${name}: ${result.stderr}`);

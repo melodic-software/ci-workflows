@@ -4,7 +4,8 @@ description: >-
   sync-manifest (ci-workflows#208). A standards-sync PR is instead verified to
   hold exactly what sync-manifest apply produces at standards main HEAD, as
   resolved when the check runs, plus at most an advance of its locked
-  ci-workflows commit and of official actions' locked tags. Callers reference
+  ci-workflows commit and of official actions' locked tags. A repository of the
+  standards owner that the manifest does not list fails. Callers reference
   this action at @main. Advisory-first: wire into ci-status only after a clean soak.
 
 inputs:

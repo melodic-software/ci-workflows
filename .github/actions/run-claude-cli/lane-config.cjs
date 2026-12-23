@@ -7,14 +7,10 @@ const {
   mergeActionOptions,
 } = require("../../scripts/merge-action-options.mts");
 const {
-  resolveNpmToolVersion,
-} = require("../../scripts/resolve-npm-tool-version.cjs");
-const {
   CREDENTIAL_PATTERN,
   MODEL_PATTERN,
 } = require("../report-lane-outcome/classify.cjs");
 const {
-  CLI_PACKAGE,
   LaneError,
   optedIn,
   sandboxEnabled,
@@ -418,33 +414,8 @@ function readConfig(rawEnv, options = {}) {
   };
 }
 
-function resolveCliVersion(input, npmView) {
-  const wanted = (input ?? "").trim() || "latest";
-  const candidate =
-    wanted === "latest" ? String(npmView() ?? "").trim() : wanted;
-  let resolved;
-  try {
-    resolved = resolveNpmToolVersion({
-      versionInput: candidate,
-      fallbackVersion: "0.0.0",
-      packageName: CLI_PACKAGE,
-      packageJsonPath: "/nonexistent/package.json",
-    });
-  } catch (error) {
-    throw new LaneError(`cli-version: ${error.message}`);
-  }
-  const { version, source } = resolved;
-  if (source !== "input") {
-    throw new LaneError(
-      `cli-version must resolve to an exact major.minor.patch, got ${JSON.stringify(candidate)}`,
-    );
-  }
-  return version;
-}
-
 module.exports = {
   READ_BLOCKED_ROOTS,
   readConfig,
-  resolveCliVersion,
   resolveLaneOptionsEnv,
 };

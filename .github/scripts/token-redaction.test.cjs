@@ -14,6 +14,8 @@ const load = (file) => import(pathToFileURL(path.join(ROOT, file)).href);
 
 /** Built at run time so that no token-shaped text is committed. */
 const filler = (length) => "Ab1".repeat(length).slice(0, length);
+const JWT = [`eyJ${filler(20)}`, filler(30), filler(20)].join(".");
+const bs = (n) => "\\".repeat(n);
 const TOKENS = [
   ...["ghp", "gho", "ghu", "ghs", "ghr"].map((p) => `${p}_${filler(36)}`),
   ["github", "pat", filler(40)].join("_"),
@@ -21,7 +23,7 @@ const TOKENS = [
   ["sk", "proj", filler(40)].join("-"),
   `AKIA${"A1".repeat(8)}`,
   `AIza${filler(35)}`,
-  [`eyJ${filler(20)}`, filler(30), filler(20)].join("."),
+  JWT,
   [`eyJ${filler(8)}-_${filler(8)}`, `${filler(8)}_-${filler(8)}`, "-_"].join(
     ".",
   ),
@@ -127,13 +129,12 @@ test("URL credentials are found in less common forms", async () => {
 test("tokens are found in paths, after a joined prefix and next to a slash", async () => {
   for (const file of COPIES) {
     const { redactSensitiveTokens } = await load(file);
-    const jwt = [`eyJ${filler(20)}`, filler(30), filler(20)].join(".");
     const hook = [`T${filler(8)}`, `B${filler(8)}`, filler(24)].join("/");
     const refresh = `1//0${filler(40)}`;
     const escaped = (text) => text.replaceAll("/", "\\/");
     for (const [input, expected] of [
-      [`name-${jwt}`, "name-[REDACTED]"],
-      [`a-b_${jwt} c`, "a-b_[REDACTED] c"],
+      [`name-${JWT}`, "name-[REDACTED]"],
+      [`a-b_${JWT} c`, "a-b_[REDACTED] c"],
       [`key=${refresh}&a=b`, "key=[REDACTED]&a=b"],
       [`a-${refresh}`, "a-[REDACTED]"],
       [`"${escaped(refresh)}"`, '"[REDACTED]"'],
@@ -170,7 +171,6 @@ test("a token beside or inside a credential URL leaves the URL rule working", as
   for (const file of COPIES) {
     const { redactSensitiveTokens } = await load(file);
     const value = filler(12);
-    const jwt = [`eyJ${filler(20)}`, filler(30), filler(20)].join(".");
     for (const before of [
       "https://hooks.slack.com/services/T1/B1/",
       `1//${filler(20)}`,
@@ -185,7 +185,7 @@ test("a token beside or inside a credential URL leaves the URL rule working", as
     }
     for (const user of [
       `xapp-1-${filler(12)}`,
-      `n-${jwt}`,
+      `n-${JWT}`,
       `xoxb-${filler(12)}`,
     ]) {
       assert.match(
@@ -339,7 +339,6 @@ test("value rule covers raw line breaks, NBSP, spaced quotes and double-encoded 
 });
 
 test("value rule covers deeper-encoded quotes, unicode-escaped quotes and encoded line breaks", async () => {
-  const bs = (n) => "\\".repeat(n);
   for (const file of COPIES) {
     const { redactSensitiveTokens } = await load(file);
     const value = filler(24);
@@ -395,7 +394,6 @@ test("value rule covers deeper-encoded quotes, unicode-escaped quotes and encode
 });
 
 test("value rule does not take a second prefix as the value of the first", async () => {
-  const bs = (n) => "\\".repeat(n);
   for (const file of COPIES) {
     const { redactSensitiveTokens } = await load(file);
     const value = filler(24);

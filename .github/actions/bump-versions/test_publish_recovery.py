@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import contextlib
 import io
+import itertools
 import json
 import os
 import tempfile
 import unittest
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -15,29 +17,7 @@ from unittest import mock
 import publish
 import runtime
 from test_bump import NOW
-from test_helpers import publish_context
-
-
-def _sample_row() -> dict[str, Any]:
-    return {
-        "tool": "jq",
-        "current": "1.8.1",
-        "target": "1.8.2",
-        "class": "third-party",
-        "releaseUrl": "https://example.test/jq/1.8.2",
-        "targetCooldown": 3,
-        "verification": "verified",
-        "edits": [{"path": ".jq.version", "old": "1.8.1", "new": "1.8.2"}],
-    }
-
-
-def _sample_pin() -> dict[str, Any]:
-    return {
-        "name": "jq",
-        "branch": "version-bump/jq",
-        "targets": "jq=1.8.2",
-        "paths": ["pins.yaml"],
-    }
+from test_helpers import publish_context, sample_pin, sample_row
 
 
 class PublishRecoveryAndThrottleTest(unittest.TestCase):
@@ -64,7 +44,7 @@ class PublishRecoveryAndThrottleTest(unittest.TestCase):
             events.append(f"delete:{repo}:{branch}:{before[:8]}")
 
         with tempfile.TemporaryDirectory() as tmp:
-            pin = _sample_pin()
+            pin = sample_pin()
             hooks = publish.PublishHooks(
                 own_prs=lambda *_: [existing],
                 branch_tip=lambda *_: old_tip,
@@ -92,7 +72,7 @@ class PublishRecoveryAndThrottleTest(unittest.TestCase):
                     return_value="https://github.com/o/r/pull/99\n",
                 ) as run,
             ):
-                publish.publish_bump(pin, [_sample_row()], ctx)
+                publish.publish_bump(pin, [sample_row()], ctx)
 
         self.assertEqual(
             events,
@@ -109,72 +89,48 @@ class PublishRecoveryAndThrottleTest(unittest.TestCase):
         self.assertEqual(pin["replacedPr"], 17)
         self.assertEqual(run.call_args.args[0][:3], ["gh", "pr", "create"])
 
-    def test_publish_bump_does_not_delete_branch_on_unrelated_update_error(
-        self,
+    def assert_update_error_keeps_branch(
+        self, error: str, expected: str, tip_shas: Iterator[str]
     ) -> None:
         delete_mock = mock.Mock()
         with tempfile.TemporaryDirectory() as tmp:
             hooks = publish.PublishHooks(
                 own_prs=lambda *_: [],
-                branch_tip=lambda *_: {"sha": "e" * 40, "date": NOW.isoformat()},
+                branch_tip=lambda *_: {"sha": next(tip_shas), "date": NOW.isoformat()},
                 signed_commit=lambda *_: {"sha": "c" * 40, "date": NOW.isoformat()},
-                update_ref=mock.Mock(
-                    side_effect=runtime.BumpError("transient HTTP 500")
-                ),
+                update_ref=mock.Mock(side_effect=runtime.BumpError(error)),
                 delete_ref=delete_mock,
                 branch_restricts_updates=lambda *_: True,
             )
             ctx = publish_context(Path(tmp), hooks)
-            with self.assertRaisesRegex(runtime.BumpError, "transient HTTP 500"):
-                publish.publish_bump(_sample_pin(), [_sample_row()], ctx)
+            with self.assertRaisesRegex(runtime.BumpError, expected):
+                publish.publish_bump(sample_pin(), [sample_row()], ctx)
         delete_mock.assert_not_called()
+
+    def test_publish_bump_does_not_delete_branch_on_unrelated_update_error(
+        self,
+    ) -> None:
+        self.assert_update_error_keeps_branch(
+            "transient HTTP 500", "transient HTTP 500", itertools.repeat("e" * 40)
+        )
 
     def test_publish_bump_refuses_delete_on_stale_head_error_even_when_restricted(
         self,
     ) -> None:
-        delete_mock = mock.Mock()
-        stale_error = f"GraphQL: is at {'f' * 40}, but expected {'e' * 40}"
-        with tempfile.TemporaryDirectory() as tmp:
-            hooks = publish.PublishHooks(
-                own_prs=lambda *_: [],
-                branch_tip=lambda *_: {"sha": "e" * 40, "date": NOW.isoformat()},
-                signed_commit=lambda *_: {"sha": "c" * 40, "date": NOW.isoformat()},
-                update_ref=mock.Mock(side_effect=runtime.BumpError(stale_error)),
-                delete_ref=delete_mock,
-                branch_restricts_updates=lambda *_: True,
-            )
-            ctx = publish_context(Path(tmp), hooks)
-            with self.assertRaisesRegex(runtime.BumpError, "but expected"):
-                publish.publish_bump(_sample_pin(), [_sample_row()], ctx)
-        delete_mock.assert_not_called()
+        self.assert_update_error_keeps_branch(
+            f"GraphQL: is at {'f' * 40}, but expected {'e' * 40}",
+            "but expected",
+            itertools.repeat("e" * 40),
+        )
 
     def test_publish_bump_refuses_delete_when_branch_moves_before_recovery(
         self,
     ) -> None:
-        tips = iter(
-            [
-                {"sha": "e" * 40, "date": NOW.isoformat()},
-                {"sha": "f" * 40, "date": NOW.isoformat()},
-            ]
+        self.assert_update_error_keeps_branch(
+            "GraphQL: Repository rule violations found (HTTP 422)",
+            "moved from",
+            iter(["e" * 40, "f" * 40]),
         )
-        delete_mock = mock.Mock()
-        with tempfile.TemporaryDirectory() as tmp:
-            hooks = publish.PublishHooks(
-                own_prs=lambda *_: [],
-                branch_tip=lambda *_: next(tips),
-                signed_commit=lambda *_: {"sha": "c" * 40, "date": NOW.isoformat()},
-                update_ref=mock.Mock(
-                    side_effect=runtime.BumpError(
-                        "GraphQL: Repository rule violations found (HTTP 422)"
-                    )
-                ),
-                delete_ref=delete_mock,
-                branch_restricts_updates=lambda *_: True,
-            )
-            ctx = publish_context(Path(tmp), hooks)
-            with self.assertRaisesRegex(runtime.BumpError, "moved from"):
-                publish.publish_bump(_sample_pin(), [_sample_row()], ctx)
-        delete_mock.assert_not_called()
 
     def test_delete_ref_uses_atomic_cas_update_refs_with_zero_after_oid(self) -> None:
         refs: dict[str, str] = {"refs/heads/version-bump/jq": "e" * 40}

@@ -1,0 +1,152 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { parseWorkflow } = require("./workflow-yaml.cjs");
+
+const repositoryRoot = path.join(__dirname, "..", "..");
+const read = (file) => fs.readFileSync(path.join(repositoryRoot, file), "utf8");
+const isInRepository = (target) =>
+  fs.existsSync(path.join(repositoryRoot, target)) && !target.startsWith("..");
+
+const gate = ".github/workflows/pr-require-checks.yml";
+const { jobs } = parseWorkflow(read(gate));
+const jobFilters = jobs["detect-changes"].steps.find(
+  ({ id }) => id === "detect",
+).with.filters;
+const checkFilters = jobs["pr-run-checks"].with.filters;
+const defaultCheckFilters = read(
+  ".github/actions/detect-changes/default-filters.txt",
+);
+
+const namesGroup =
+  (group) =>
+  ({ if: condition }) =>
+    String(condition).includes(`',${group},'`);
+
+const gatedSteps = [
+  {
+    groups: ["go"],
+    filters: [jobFilters],
+    workflow: ".github/workflows/pr-run-checks-go.yml",
+    isGated: () => true,
+  },
+  {
+    groups: ["dotnet"],
+    filters: [jobFilters],
+    workflow: ".github/workflows/_pr-test-contracts.yml",
+    isGated: namesGroup("dotnet"),
+  },
+  ...["markdown", "psscriptanalyzer"].map((group) => ({
+    groups: [group],
+    filters: [checkFilters, defaultCheckFilters],
+    workflow: ".github/workflows/run-checks.yml",
+    isGated: namesGroup(group),
+  })),
+  {
+    groups: ["knip", "osv-scanner", "ruff", "vulture"],
+    filters: [checkFilters, defaultCheckFilters],
+    workflow: ".github/workflows/run-checks.yml",
+    isGated: ({ uses }) => uses === "$/.github/actions/check-static-analysis",
+  },
+];
+
+function patternsOf(group, filters) {
+  const block = filters
+    .split(/^(?=\S)/mu)
+    .find((text) => text.startsWith(`${group}:\n`));
+  return block?.slice(block.indexOf("\n") + 1) ?? "";
+}
+
+function groupsSkippedBy(changedFile, { groups, filters }) {
+  const directory = makeTemporaryDirectory("filter-group-files-");
+  const list = path.join(directory, "files");
+  const output = path.join(directory, "output");
+  fs.writeFileSync(list, `${changedFile}\n`);
+  execFileSync(
+    "bash",
+    [path.join(repositoryRoot, ".github/actions/detect-changes/match.sh")],
+    {
+      env: {
+        PATH: process.env.PATH,
+        EVENT_NAME: "pull_request",
+        FILTERS: groups
+          .flatMap((group) => [
+            `${group}:`,
+            ...filters.map((text) => patternsOf(group, text)),
+          ])
+          .join("\n"),
+        FILES_LIST_PATH: list,
+        GITHUB_OUTPUT: output,
+      },
+    },
+  );
+  const [, results] = /^results=(.*)$/mu.exec(fs.readFileSync(output, "utf8"));
+  const started = JSON.parse(results);
+  return groups.filter((group) => started[group] !== "true");
+}
+
+const filesUnder = (target) =>
+  execFileSync("git", ["-C", repositoryRoot, "ls-files", "-z", target], {
+    encoding: "utf8",
+  })
+    .split("\0")
+    .filter((file) => file !== "" && !/\.test\.\w+$/u.test(file));
+
+function filesNamedIn(text, directory) {
+  const fromRoot = text.matchAll(/\.github\/[\w./-]*\w/gu);
+  const fromDirectory = text.matchAll(/(?:\.\.\/)+[\w./-]*\w/gu);
+  return [
+    ...[...fromRoot].map(([target]) => target),
+    ...[...fromDirectory].map(([target]) => path.join(directory, target)),
+  ]
+    .filter(isInRepository)
+    .flatMap(filesUnder);
+}
+
+function filesBehind({ workflow, isGated }) {
+  const files = new Set(
+    Object.values(parseWorkflow(read(workflow)).jobs)
+      .flatMap(({ steps }) => steps)
+      .flatMap((step) => step.parallel ?? [step])
+      .filter(isGated)
+      .flatMap((step) => filesNamedIn(JSON.stringify(step), ".")),
+  );
+  for (const file of files) {
+    for (const named of filesNamedIn(read(file), path.dirname(file))) {
+      files.add(named);
+    }
+  }
+  return [gate, workflow, ...files];
+}
+
+for (const gated of gatedSteps) {
+  const names = gated.groups.join(", ");
+  test(`a change to any file the ${names} steps use starts them`, () => {
+    const files = filesBehind(gated);
+    assert.ok(files.length > 2, `no gated step in ${gated.workflow}`);
+    assert.deepEqual(
+      files.flatMap((file) =>
+        groupsSkippedBy(file, gated).map((group) => `${group}: ${file}`),
+      ),
+      [],
+      `A change to these files skips the steps that use them. Fix: add each file, or its folder, to the group named before it, under \`filters\` in ${gate}. Not a fix: leaving a file out of this test.`,
+    );
+  });
+}
+
+for (const group of ["go", "dotnet", "psscriptanalyzer"]) {
+  test(`a change to a file the ${group} steps do not use skips them`, () => {
+    const gated = gatedSteps.find(({ groups }) => groups.includes(group));
+    for (const file of [
+      "docs/automation-policy.md",
+      ".github/actions/typos/run.sh",
+    ]) {
+      assert.deepEqual(groupsSkippedBy(file, gated), [group], file);
+    }
+  });
+}

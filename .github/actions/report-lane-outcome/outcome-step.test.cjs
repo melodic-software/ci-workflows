@@ -9,6 +9,7 @@ const test = require("node:test");
 const {
   makeTemporaryDirectory,
 } = require("../../scripts/temporary-directories.cjs");
+const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
 const {
   COUNT_MAX,
   CREDENTIAL_PATTERN,
@@ -22,27 +23,10 @@ const {
 
 const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
 
-const actionSource = fs.readFileSync(
-  path.join(__dirname, "action.yml"),
-  "utf8",
-);
-
-function stepScript() {
-  const match = actionSource.match(/ {8}script: [|>]-?\n/u);
-  assert.ok(match, "the outcome step must carry a literal script");
-  const body = actionSource.slice(match.index + match[0].length);
-  return body
-    .split("\n")
-    .map((line) => {
-      if (line.trim() === "") return "";
-      assert.ok(
-        line.startsWith(" ".repeat(10)),
-        `script line lost the block indent: ${JSON.stringify(line)}`,
-      );
-      return line.slice(10);
-    })
-    .join("\n");
-}
+const outcomeScript = parseWorkflow(
+  fs.readFileSync(path.join(__dirname, "action.yml"), "utf8"),
+).runs.steps.find((step) => step.id === "outcome").with.script;
+assert.ok(outcomeScript, "the outcome step must carry a literal script");
 
 const temporaryDirectory = makeTemporaryDirectory("outcome-");
 
@@ -136,7 +120,7 @@ async function runOutcome({
       io: {},
       process,
     };
-    const execute = new AsyncFunction(...Object.keys(bindings), stepScript());
+    const execute = new AsyncFunction(...Object.keys(bindings), outcomeScript);
     await execute(...Object.values(bindings));
     return { outputs, errors, warnings, failed, infos, notices };
   } finally {

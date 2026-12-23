@@ -4,6 +4,14 @@ const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const { basename, join } = require("node:path");
 
+const {
+  CallerReadError,
+  DEFINITIONS,
+  NEXT_STEP,
+  newBreaks,
+  readCallers,
+  readTree,
+} = require("./caller-breaks.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const STANDARDS_POLICY_PATH = "components/runner-policy/policy.json";
@@ -49,6 +57,7 @@ function readPolicy() {
     );
   }
   return {
+    checkout,
     text: fs.readFileSync(file, "utf8"),
     source: `melodic-software/standards ${STANDARDS_POLICY_PATH} at ${basename(checkout)}`,
   };
@@ -204,29 +213,18 @@ function compareSurface({ key, base, head, contract }) {
 }
 
 /** Findings for each permission the change adds or raises that a caller may not grant. */
-function comparePermissions({ key, path, base, head, contract }) {
+function comparePermissions({ key, base, head, contract }) {
   const raised = Object.entries(head?.permissions ?? {}).filter(
     ([scope, access]) => !grants(base?.permissions, scope, access),
   );
   if (raised.length === 0) return [];
   const isNew = base === null;
-  const calls = callsTo(path, key);
   return raised.flatMap(([scope, access]) => {
     const grant = `'${scope}: ${access}'`;
-    return [
-      contractGap({ contract, scope, access, grant, isNew }),
-      ...calls
-        .filter(({ permissions }) => !grants(permissions, scope, access))
-        .map(
-          (call) =>
-            `job '${call.job}' in ${call.path} calls this workflow without granting it, so GitHub would refuse to start ${call.path}. Add ${grant} to that job's permissions; if standards syncs ${call.path}, change it there and let the sync merge first.`,
-        ),
-    ]
-      .filter((reason) => reason !== null)
-      .map(
-        (reason) =>
-          `${key}: permission ${grant} was added or raised, but ${reason}`,
-      );
+    const reason = contractGap({ contract, scope, access, grant, isNew });
+    return reason === null
+      ? []
+      : [`${key}: permission ${grant} was added or raised, but ${reason}`];
   });
 }
 
@@ -294,39 +292,35 @@ function parseAt(revision, path, label) {
   }
 }
 
-/** Every job at the head that calls the reusable, with the permissions it grants. */
-function callsTo(path, key) {
-  const references = [`$/${path}`, `./${path}`, `${key}@main`];
-  return git(["ls-tree", "--name-only", "HEAD", ".github/workflows/"])
-    .split("\n")
-    .filter((file) => WORKFLOW_PATH.test(file))
-    .flatMap((file) => {
-      const document = parseAt("HEAD", file, "head");
-      return Object.entries(document?.jobs ?? {})
-        .filter(([, job]) => references.includes(job?.uses))
-        .map(([job, { permissions }]) => ({
-          path: file,
-          job,
-          permissions: permissions ?? document.permissions,
-        }));
-    });
+/** What the change breaks for the callers on main, this repository's own included. */
+function callerFindings({ repository, mergeBase, standards }) {
+  const tree = (revision) => readTree({ directory: ".", revision, repository });
+  const breaks = newBreaks({
+    before: tree(mergeBase),
+    after: tree("HEAD"),
+    callers: readCallers({ repository, standards }),
+    repository,
+  });
+  if (breaks.length > 0) console.log(`::notice::${NEXT_STEP}`);
+  return breaks;
 }
 
 function run({ baseRef, repository }) {
   const policy = readPolicy();
   const contracts = loadContracts(policy);
   const mergeBase = git(["merge-base", baseRef, "HEAD"]).trim();
-  const changed = git([
+  const definitions = git([
     "diff",
     "--name-only",
     "--no-renames",
     mergeBase,
     "HEAD",
     "--",
-    ".github/workflows/",
+    ".github/",
   ])
     .split("\n")
-    .filter((path) => WORKFLOW_PATH.test(path));
+    .filter((path) => DEFINITIONS.test(path));
+  const changed = definitions.filter((path) => WORKFLOW_PATH.test(path));
   const findings = [];
   const warnings = [];
   const notices = [];
@@ -336,7 +330,7 @@ function run({ baseRef, repository }) {
     if (base === null && head === null) continue;
     const key = `${repository}/${path}`;
     const contract = contracts[key];
-    findings.push(...comparePermissions({ key, path, base, head, contract }));
+    findings.push(...comparePermissions({ key, base, head, contract }));
     if (!contract) {
       notices.push(
         `${key}: no runner-policy contract entry, so no governed caller depends on its surface.`,
@@ -347,7 +341,18 @@ function run({ baseRef, repository }) {
     findings.push(...comparison.findings);
     warnings.push(...comparison.warnings);
   }
-  return { changed, findings, warnings, notices, source: policy.source };
+  if (definitions.length > 0) {
+    findings.push(
+      ...callerFindings({ repository, mergeBase, standards: policy.checkout }),
+    );
+  }
+  return {
+    checked: definitions.length,
+    findings,
+    warnings,
+    notices,
+    source: policy.source,
+  };
 }
 
 function main(argv) {
@@ -362,7 +367,11 @@ function main(argv) {
   try {
     result = run({ baseRef, repository });
   } catch (error) {
-    if (!(error instanceof SurfaceCheckError)) throw error;
+    if (
+      !(error instanceof SurfaceCheckError || error instanceof CallerReadError)
+    ) {
+      throw error;
+    }
     console.log(`::error::${error.message}`);
     return 1;
   }
@@ -370,7 +379,7 @@ function main(argv) {
   for (const warning of result.warnings) console.log(`::warning::${warning}`);
   for (const finding of result.findings) console.log(`::error::${finding}`);
   console.log(
-    `Checked ${result.changed.length} changed workflow file(s) against ${result.source}: ${result.findings.length} violation(s), ${result.warnings.length} warning(s).`,
+    `Checked ${result.checked} changed workflow or action file(s) against ${result.source} and the callers in standards and the public repositories: ${result.findings.length} violation(s), ${result.warnings.length} warning(s).`,
   );
   return result.findings.length === 0 ? 0 : 1;
 }

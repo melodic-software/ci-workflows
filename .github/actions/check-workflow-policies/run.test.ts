@@ -6,6 +6,12 @@ import path from "node:path";
 import process from "node:process";
 import test from "node:test";
 
+import actionsExpression from "../../scripts/actions-expression.cjs";
+import workflowYaml from "../../scripts/workflow-yaml.cjs";
+
+const { evaluate } = actionsExpression;
+const { parseWorkflow } = workflowYaml;
+
 const RUNNER = path.join(import.meta.dirname, "run.ts");
 const REAL_STANDARDS_ROOT = process.env.REAL_STANDARDS_ROOT ?? "";
 const WORKFLOW = ".github/workflows/pr-require-checks.yml";
@@ -27,6 +33,20 @@ jobs:
     timeout-minutes: 5
     steps:
       - run: 'true'
+`;
+const callText = (input: string): string => `name: PR Require Checks
+on: pull_request
+permissions:
+  contents: read
+concurrency:
+  group: ${CANONICAL_GROUP}
+  cancel-in-progress: true
+jobs:
+  check-example:
+    name: Check Example
+    uses: melodic-software/ci-workflows/.github/workflows/check-links-online.yml@main
+    with:
+      ${input}: value
 `;
 const CANONICAL_GROUP = `\${{ github.workflow }}-\${{ github.event.pull_request.number || github.run_id }}`;
 const FOLLOWS_EVERY_POLICY = workflowText("ubuntu-24.04", CANONICAL_GROUP);
@@ -234,6 +254,94 @@ test("the first failed install ends the run, so an outage does not add up", () =
   });
 });
 
+test("an enforced policy fails advisory mode, and the others still only warn", () => {
+  const finding = { rule: "some-rule", file: WORKFLOW, message: "do this" };
+  const report = (policy: string, failing: string) =>
+    policy === failing ? reportScript([finding], 1) : PASSES;
+  for (const [failing, level, expected] of [
+    ["runner-policy", "error", 1],
+    ["concurrency-policy", "warning", 0],
+  ] as const) {
+    const stubs = {
+      "runner-policy": report("runner-policy", failing),
+      "concurrency-policy": report("concurrency-policy", failing),
+    };
+    withStubStandards(stubs, (standardsRoot) => {
+      const run = checkPolicies({
+        workflow: FOLLOWS_EVERY_POLICY,
+        standardsRoot,
+        env: { MODE: "advisory", ENFORCED_POLICIES: "runner-policy" },
+      });
+      assert.equal(run.status, expected, run.log);
+      assert.ok(
+        run.log.includes(
+          `::${level} file=${WORKFLOW},title=${failing} some-rule::do this`,
+        ),
+        run.log,
+      );
+      assert.match(
+        run.log,
+        new RegExp(
+          `^::${level} title=Workflow policies::${failing} did not pass\\.`,
+          "mu",
+        ),
+      );
+      assert.match(
+        run.summary,
+        /^### Workflow policies \(advisory; enforcing: runner-policy\)$/mu,
+      );
+    });
+  }
+});
+
+test("the naming check itself enforces when naming is an enforced policy", () => {
+  const action = parseWorkflow(
+    fs.readFileSync(path.join(import.meta.dirname, "action.yml"), "utf8"),
+  );
+  const { mode } = action.runs.steps.find(
+    ({ id }: { readonly id?: string }) => id === "naming",
+  ).with;
+  for (const [given, enforced, expected] of [
+    ["advisory", "", "advisory"],
+    ["advisory", "runner-policy", "advisory"],
+    ["advisory", "runner-policy check-workflow-naming", "enforcing"],
+    ["enforcing", "", "enforcing"],
+  ]) {
+    const inputs = { mode: given, "enforced-policies": enforced };
+    assert.equal(evaluate(mode, { inputs }), expected, `${given} ${enforced}`);
+  }
+});
+
+test("an enforced policy that cannot run fails advisory mode", () => {
+  const { status, log } = checkPolicies({
+    workflow: FOLLOWS_EVERY_POLICY,
+    standardsRoot: "",
+    env: { MODE: "advisory", ENFORCED_POLICIES: "runner-policy" },
+  });
+  assert.equal(status, 1, log);
+  assert.match(log, /^::error .*::runner-policy did not pass\./mu);
+  assert.match(log, /^::warning .*::concurrency-policy did not pass\./mu);
+});
+
+test("only the named policies run, and an unknown name fails", () => {
+  withStubStandards({ "runner-policy": PASSES }, (standardsRoot) => {
+    const check = (env: Readonly<Record<string, string>>) =>
+      checkPolicies({
+        workflow: FOLLOWS_EVERY_POLICY,
+        standardsRoot,
+        env: { NAMING_OUTCOME: "skipped", ...env },
+      });
+    const { status, log } = check({ POLICIES: "runner-policy" });
+    assert.equal(status, 0, log);
+    assert.equal(log, "runner-policy: passed\n");
+    for (const key of ["POLICIES", "ENFORCED_POLICIES"]) {
+      const unknown = check({ [key]: "runner-rules" });
+      assert.equal(unknown.status, 1, unknown.log);
+      assert.match(unknown.log, /::"runner-rules" is not a policy\. Fix: /u);
+    }
+  });
+});
+
 test("an unknown mode fails and says which value to set", () => {
   const { status, log } = checkPolicies({
     workflow: FOLLOWS_EVERY_POLICY,
@@ -244,7 +352,7 @@ test("an unknown mode fails and says which value to set", () => {
   assert.match(log, /got "off"\. Fix: .*workflowPolicies.* Not a fix: /u);
 });
 
-test("the real policies pass a good workflow and fail a disallowed label and a wrong group", {
+test("the real policies pass a good workflow and fail an undeclared input and a wrong group", {
   skip: REAL_STANDARDS_ROOT === "" && "REAL_STANDARDS_ROOT is not set",
 }, () => {
   const check = (workflow: string, mode: string) =>
@@ -256,10 +364,7 @@ test("the real policies pass a good workflow and fail a disallowed label and a w
   const good = check(FOLLOWS_EVERY_POLICY, "enforcing");
   assert.equal(good.status, 0, good.log);
   for (const [workflow, expected] of [
-    [
-      workflowText("ubuntu-latest", CANONICAL_GROUP),
-      /title=runner-policy explicit-hosted-runner::/u,
-    ],
+    [callText("not-an-input"), /title=runner-policy runner-target-contract::/u],
     [
       workflowText("ubuntu-24.04", "one-group"),
       /title=concurrency-policy concurrency-group-drift::/u,

@@ -137,8 +137,13 @@ async function verdictOf(
   t: TestContext,
   stage: string,
   legs: readonly Leg[],
-  isSameRepo = true,
-  securitySensitive = false,
+  {
+    isSameRepo = true,
+    securitySensitive = false,
+  }: {
+    readonly isSameRepo?: boolean;
+    readonly securitySensitive?: boolean;
+  } = {},
 ) {
   const token = process.env.CLAUDE_CODE_OAUTH_TOKEN;
   t.after(() => {
@@ -146,7 +151,7 @@ async function verdictOf(
     else process.env.CLAUDE_CODE_OAUTH_TOKEN = token;
   });
   process.env.CLAUDE_CODE_OAUTH_TOKEN = "made-up-value";
-  const tmp = makeTemporaryDirectory("leg-document-", t);
+  const tmp = makeTemporaryDirectory("leg-document-");
   mkdirSync(path.join(tmp, "documents"));
   const rows = [];
   for (const leg of legs) rows.push(await runLeg(tmp, stage, leg));
@@ -224,8 +229,7 @@ test("security-review is hold after a leg that hit a limit on a sensitive change
         result: LIMIT,
       },
     ],
-    true,
-    true,
+    { securitySensitive: true },
   );
   assert.equal(reduced.securityVerdict, "hold");
   assert.equal(reduced.pipelineOutcome, "hold");
@@ -237,7 +241,7 @@ test("a fork's review fails after a leg that hit a limit", async (t) => {
     t,
     "code-review",
     [{ leg: "p01-primary", document, result: LIMIT }],
-    false,
+    { isSameRepo: false },
   );
   assert.equal(reduced.codeVerdict, "fail");
   assert.equal(reduced.pipelineOutcome, "fail");

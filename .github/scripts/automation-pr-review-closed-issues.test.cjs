@@ -2,11 +2,11 @@
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 
@@ -33,10 +33,9 @@ function issueNode(number, overrides = {}) {
   };
 }
 
-test("fetchPrMetadataAndThreads ignores CLOSED closing issues without warning and keeps OPEN ones", async (t) => {
+test("fetchPrMetadataAndThreads ignores CLOSED closing issues without warning and keeps OPEN ones", async () => {
   const prOps = await loadPrOps();
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pr-closed-issues-"));
-  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const tmpDir = makeTemporaryDirectory("pr-closed-issues-");
 
   const runCase = async (nodes, body) => {
     const warnings = [];
@@ -142,10 +141,9 @@ test("review-pull-request.yml and _resolve-pr-context.yml grant issues: read for
   );
 });
 
-test("publishPrVerdict falls back to createComment on HTTP 403 when updating another bot's sticky verdict", async (t) => {
+test("publishPrVerdict falls back to createComment on HTTP 403 when updating another bot's sticky verdict", async () => {
   const prOps = await loadPrOps();
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pr-sticky-403-"));
-  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const tmpDir = makeTemporaryDirectory("pr-sticky-403-");
   const commentFile = path.join(tmpDir, "comment.md");
   fs.writeFileSync(
     commentFile,

@@ -1,17 +1,11 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
-import {
-  decodeBidiCandidateBytes,
-  evaluatePolicyRatchets,
-  isBinaryPath,
-  isKnownTextPath,
-  summarizePolicyRatchets,
-} from "#automation-core/checks";
+import { summarizePolicyRatchets } from "#automation-core/checks";
 
 import { resolveDiffBaseRef } from "../check-static-analysis/tools/git-snapshots.mjs";
 import {
@@ -29,44 +23,35 @@ const SKIP_PATH_PATTERN =
   /(?:^|\/)(?:node_modules|vendor|fixtures|testdata|__snapshots__)\//u;
 const GITHUB_FIXTURES_PATTERN =
   /^\.github\/(?:workflows|actions)\/(?:.+\/)?fixtures\//u;
-const STANDARDS_POLICY_RATCHETS_REL = path.join(
-  "components",
-  "policy-ratchets",
-  "check-policy-ratchets.mjs",
-);
-
-const AUTOMATION_CORE_ENGINE = Object.freeze({
-  source: "automation-core",
-  cliPath: "",
-  evaluatePolicyRatchets,
-  collectGitBinaryPaths: null,
-});
+const ENGINE_DIR = path.join("components", "policy-ratchets");
 
 /**
- * Resolve the policy-ratchets evaluation engine from `$STANDARDS_DIR` when
- * present, falling back to `#automation-core/checks` during Expand phase.
+ * Load the ratchet engine from a `melodic-software/standards` checkout.
  * @param {string | undefined} standardsDir
  */
-export async function resolvePolicyRatchetsEngine(standardsDir) {
-  const dir = String(standardsDir ?? "").trim();
-  if (dir) {
-    const standardsCli = path.join(dir, STANDARDS_POLICY_RATCHETS_REL);
-    if (existsSync(standardsCli)) {
-      const mod = await import(pathToFileURL(standardsCli).href);
-      if (typeof mod.evaluatePolicyRatchets === "function") {
-        return Object.freeze({
-          source: "standards",
-          cliPath: standardsCli,
-          evaluatePolicyRatchets: mod.evaluatePolicyRatchets,
-          collectGitBinaryPaths:
-            typeof mod.collectGitBinaryPaths === "function"
-              ? mod.collectGitBinaryPaths
-              : null,
-        });
-      }
+export async function loadRatchetEngine(standardsDir) {
+  const root = String(standardsDir ?? "").trim();
+  const load = (relative) => {
+    const file = path.resolve(root, ENGINE_DIR, relative);
+    if (!root || !existsSync(file)) {
+      throw new Error(
+        `policy-ratchets: the engine cannot be read: ${root ? `${file} does not exist` : "STANDARDS_DIR is not set"}. Fix: re-run the job if the standards download failed, else restore ${path.join(ENGINE_DIR, relative)} in melodic-software/standards. Not a fix: switching the check off.`,
+      );
     }
-  }
-  return AUTOMATION_CORE_ENGINE;
+    return import(pathToFileURL(file).href);
+  };
+  const { evaluatePolicyRatchets, collectGitBinaryPaths } = await load(
+    "check-policy-ratchets.mjs",
+  );
+  const { decodeBidiCandidateBytes, isBinaryPath } = await load(
+    "lib/code-scanners.mjs",
+  );
+  return Object.freeze({
+    evaluatePolicyRatchets,
+    collectGitBinaryPaths,
+    decodeBidiCandidateBytes,
+    isBinaryPath,
+  });
 }
 
 /**
@@ -99,53 +84,18 @@ function listTrackedFiles(rootDir) {
 }
 
 /**
- * Identify tracked paths explicitly marked `-text` / `binary` by `.gitattributes`.
- * @param {string} rootDir
- * @param {readonly string[]} candidates
- * @returns {Set<string>}
- */
-function collectGitBinaryPaths(rootDir, candidates) {
-  const unknownPaths = candidates.filter((p) => !isKnownTextPath(p));
-  const binarySet = new Set();
-  if (unknownPaths.length === 0) return binarySet;
-  const res = spawnSync(
-    "git",
-    ["check-attr", "--stdin", "-z", "binary", "text"],
-    {
-      cwd: rootDir,
-      input: `${unknownPaths.join("\0")}\0`,
-      maxBuffer: 16 * 1024 * 1024,
-    },
-  );
-  if (res.status !== 0 || !res.stdout) return binarySet;
-  const tokens = res.stdout.toString("utf8").split("\0");
-  for (let i = 0; i + 2 < tokens.length; i += 3) {
-    const file = tokens[i]?.replaceAll("\\", "/") ?? "";
-    const attr = tokens[i + 1] ?? "";
-    const val = tokens[i + 2] ?? "";
-    if (
-      file &&
-      ((attr === "binary" && val === "set") ||
-        (attr === "text" && val === "unset"))
-    ) {
-      binarySet.add(file);
-    }
-  }
-  return binarySet;
-}
-
-/**
  * Collect tracked repository files with decoded text and raw bytes for D5 parity.
  * Also returns `bidiFiles` including `.github/{workflows,actions}/** /fixtures`
  * for standards parity (matching `gate_bidi_unicode` scope).
  * @param {string} rootDir
  * @param {readonly string[]} trackedFiles
+ * @param {Awaited<ReturnType<typeof loadRatchetEngine>>} engine
  */
-function collectPolicyScanFiles(rootDir, trackedFiles) {
+function collectPolicyScanFiles(rootDir, trackedFiles, engine) {
   const files = [];
   const bidiFiles = [];
   for (const normalized of trackedFiles) {
-    if (isBinaryPath(normalized)) {
+    if (engine.isBinaryPath(normalized)) {
       continue;
     }
     const isGithubFixture = GITHUB_FIXTURES_PATTERN.test(normalized);
@@ -163,7 +113,7 @@ function collectPolicyScanFiles(rootDir, trackedFiles) {
     const bytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
     const entry = {
       path: normalized,
-      content: decodeBidiCandidateBytes(bytes),
+      content: engine.decodeBidiCandidateBytes(bytes),
       bytes,
     };
     bidiFiles.push(entry);
@@ -175,54 +125,16 @@ function collectPolicyScanFiles(rootDir, trackedFiles) {
 }
 
 /**
- * Collect explicit target paths from `contextBudgets` and `contextBudgetsKb`
- * across active base/head ratchet configs so baseline snapshots include them.
- * @param {readonly ({ checks?: { ratchets?: { contextBudgets?: Record<string, unknown>; contextBudgetsKb?: Record<string, unknown> } } } | null | undefined)[]} configs
- * @returns {Set<string>}
- */
-function collectExplicitBudgetPaths(configs) {
-  const paths = new Set();
-  for (const config of configs) {
-    const ratchets = config?.checks?.ratchets;
-    for (const map of [ratchets?.contextBudgets, ratchets?.contextBudgetsKb]) {
-      if (!map || typeof map !== "object") continue;
-      for (const key of Object.keys(map)) {
-        paths.add(key.replaceAll("\\", "/").replace(/^\.\//u, ""));
-      }
-    }
-  }
-  return paths;
-}
-
-/**
  * Collect base-ref snapshots for changed tracked files.
  * @param {string} rootDir
  * @param {string} baseRef
  * @param {readonly { readonly path: string; readonly content: string }[]} headFiles
- * @param {ReadonlySet<string>} explicitBudgetPaths
  */
-function collectBaseSnapshot(rootDir, baseRef, headFiles, explicitBudgetPaths) {
+function collectBaseSnapshot(rootDir, baseRef, headFiles) {
   const changedFiles = listChangedTrackedFiles(rootDir, baseRef);
   const changedSet = new Set(changedFiles);
   const baseFiles = [];
   for (const file of headFiles) {
-    const isContextBudgetPath =
-      explicitBudgetPaths.has(file.path) ||
-      file.path === "AGENTS.md" ||
-      file.path === "CLAUDE.md" ||
-      file.path.endsWith("/AGENTS.md") ||
-      /^\.github\/prompts\/[^/]+\.md$/u.test(file.path) ||
-      /^packages\/automation-core\/src\/capabilities\/[^/]+\/[^/]+\.md$/u.test(
-        file.path,
-      );
-    if (
-      !isContextBudgetPath &&
-      !/\.(?:[cm]?[jt]s|[jt]sx|py|go|cs|sh|bash|bats|ps1|ya?ml|json|toml|ini|cfg)$/iu.test(
-        file.path,
-      )
-    ) {
-      continue;
-    }
     if (!changedSet.has(file.path)) {
       baseFiles.push({ path: file.path, content: file.content });
       continue;
@@ -333,16 +245,13 @@ function buildFinalEvaluation({
           ...extraResults.reduce(mergeEvaluations, baseResult),
           mode: strictestMode([baseResult, ...extraResults].map((r) => r.mode)),
         };
-  const { report, summaryMarkdown } =
-    result.report && result.summaryMarkdown
-      ? result
-      : summarizePolicyRatchets({
-          configPath,
-          filesCount,
-          mode: result.mode,
-          buckets: result,
-          mutationReport: result.mutationReport,
-        });
+  const { report, summaryMarkdown } = summarizePolicyRatchets({
+    configPath,
+    filesCount,
+    mode: result.mode,
+    buckets: result,
+    mutationReport: result.mutationReport,
+  });
   return Object.freeze({ ...result, report, summaryMarkdown, ...configFields });
 }
 
@@ -356,15 +265,11 @@ function buildFinalEvaluation({
  *   readonly mutationReportPath?: string;
  *   readonly files?: readonly string[];
  *   readonly changedOnly?: boolean;
- *   readonly engine?: {
- *     readonly source: string;
- *     readonly cliPath: string;
- *     readonly evaluatePolicyRatchets: typeof evaluatePolicyRatchets;
- *     readonly collectGitBinaryPaths: ((rootDir: string, candidates: readonly string[], baseRef?: string) => Set<string>) | null;
- *   };
- * }} [options]
+ *   readonly engine: Awaited<ReturnType<typeof loadRatchetEngine>>;
+ * }} options
  */
-export function runPolicyRatchets(options = {}) {
+export function runPolicyRatchets(options) {
+  const { engine } = options;
   const rootDir = path.resolve(options.rootDir ?? process.cwd());
   const resolvedBaseRef = qualifyBaseRef(options.baseRef);
   const settings = loadRatchetConfig({
@@ -375,7 +280,6 @@ export function runPolicyRatchets(options = {}) {
   const headSettings = resolvedBaseRef
     ? loadWorkingTreeConfig(rootDir, options.configPath)
     : null;
-  const engine = options.engine ?? AUTOMATION_CORE_ENGINE;
 
   const explicitFiles = resolveExplicitFiles(rootDir, options.files);
   const trackedFiles =
@@ -383,19 +287,21 @@ export function runPolicyRatchets(options = {}) {
     (options.changedOnly
       ? listChangedTrackedFiles(rootDir)
       : listTrackedFiles(rootDir));
-  const gitBinaryPaths = engine.collectGitBinaryPaths
-    ? engine.collectGitBinaryPaths(rootDir, trackedFiles, resolvedBaseRef)
-    : collectGitBinaryPaths(rootDir, trackedFiles);
-  const { files, bidiFiles } = collectPolicyScanFiles(rootDir, trackedFiles);
+  const gitBinaryPaths = engine.collectGitBinaryPaths(
+    rootDir,
+    trackedFiles,
+    resolvedBaseRef,
+  );
+  const { files, bidiFiles } = collectPolicyScanFiles(
+    rootDir,
+    trackedFiles,
+    engine,
+  );
   const diffBaseRef = resolvedBaseRef
     ? resolveDiffBaseRef(rootDir, resolvedBaseRef)
     : "";
-  const explicitBudgetPaths = collectExplicitBudgetPaths([
-    settings.config,
-    headSettings?.config,
-  ]);
   const baseSnapshot = diffBaseRef
-    ? collectBaseSnapshot(rootDir, diffBaseRef, files, explicitBudgetPaths)
+    ? collectBaseSnapshot(rootDir, diffBaseRef, files)
     : undefined;
   const mutationReport = loadMutationReport(
     rootDir,
@@ -413,7 +319,7 @@ export function runPolicyRatchets(options = {}) {
   const evaluate = (source, ratchets) =>
     engine.evaluatePolicyRatchets({
       files,
-      ...(engine.source === "standards" ? { bidiFiles } : {}),
+      bidiFiles,
       gitBinaryPaths,
       ...(baseSnapshot === undefined
         ? {}
@@ -445,25 +351,10 @@ export function runPolicyRatchets(options = {}) {
     configFields: {
       configSource: settings.source,
       configWarning: settings.warning,
-      engineSource: engine.source,
     },
     configPath: settings.source,
     filesCount: files.length,
   });
-}
-
-/**
- * Resolve `$STANDARDS_DIR/components/policy-ratchets/check-policy-ratchets.mjs`
- * (falling back to `#automation-core/checks`) and evaluate policy ratchets.
- * @param {Parameters<typeof runPolicyRatchets>[0] & { readonly standardsDir?: string }} [options]
- */
-export async function runPolicyRatchetsWithStandards(options = {}) {
-  const engine =
-    options.engine ??
-    (await resolvePolicyRatchetsEngine(
-      options.standardsDir ?? process.env.STANDARDS_DIR,
-    ));
-  return runPolicyRatchets({ ...options, engine });
 }
 
 function writeGithubActionsOutputs(result) {
@@ -512,13 +403,13 @@ async function main() {
   const cli = parseCliArgs(process.argv.slice(2));
   let result;
   try {
-    result = await runPolicyRatchetsWithStandards({
+    result = runPolicyRatchets({
+      engine: await loadRatchetEngine(process.env.STANDARDS_DIR),
       rootDir: process.env.GITHUB_WORKSPACE || process.cwd(),
       configPath: process.env.AUTOMATION_CONFIG_PATH || "",
       mode: process.env.POLICY_RATCHETS_MODE,
       baseRef: process.env.BASE_REF || "",
       mutationReportPath: process.env.MUTATION_REPORT_PATH || "",
-      standardsDir: process.env.STANDARDS_DIR || "",
       ...(cli.files.length > 0 ? { files: cli.files } : {}),
       ...(cli.changed ? { changedOnly: true } : {}),
     });

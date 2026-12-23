@@ -35,6 +35,9 @@ export const STAGE_IDS = Object.freeze([
   "code-review",
   "security-review",
   "spec-verify",
+  "checks",
+  "merge",
+  "merge-risk",
 ] as const);
 export type StageId = (typeof STAGE_IDS)[number];
 

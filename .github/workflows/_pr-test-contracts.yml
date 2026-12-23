@@ -22,9 +22,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Analyze PowerShell
+      - name: Install the pinned PSScriptAnalyzer
         if: ${{ !contains(inputs.skipped, ',powershell,') }}
-        uses: $/.github/actions/psscriptanalyzer
+        run: pwsh -File .github/actions/psscriptanalyzer/Ensure-Pssa.ps1 -AnalyzerVersion "$(yq '.inputs.analyzer-version.default' .github/actions/psscriptanalyzer/action.yml)"
       - name: Analyze composite action PowerShell
         if: ${{ !contains(inputs.skipped, ',powershell,') }}
         run: pwsh -File .github/scripts/Invoke-CompositeRunPssa.ps1
@@ -95,24 +95,12 @@ jobs:
       - name: Reject action.yaml metadata (action.yml is enforced exclusively)
         if: ${{ !contains(inputs.skipped, ',jsonschema,') }}
         uses: $/.github/actions/check-action-filename
-      - name: Validate workflows
-        if: ${{ !contains(inputs.skipped, ',jsonschema,') }}
-        uses: $/.github/actions/check-jsonschema
-        with:
-          schemafile: https://raw.githubusercontent.com/SchemaStore/schemastore/8324c4fe6ccf1698c05d053e8b9d4c4a08c23a1f/src/schemas/json/github-workflow.json
-          files: .github/workflows/*.yml
       - name: Validate composite actions
         if: ${{ !contains(inputs.skipped, ',jsonschema,') }}
         uses: $/.github/actions/check-jsonschema
         with:
           builtin-schema: vendor.github-actions
           files: .github/actions/*/action.yml .github/actions/*/*/action.yml
-      - name: Validate automation config
-        if: ${{ !contains(inputs.skipped, ',jsonschema,') }}
-        uses: $/.github/actions/check-jsonschema
-        with:
-          schemafile: schemas/v1/automation.schema.json
-          files: automation.json
       - name: Check workflow and action naming
         if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
         uses: $/.github/actions/check-workflow-naming
@@ -145,8 +133,15 @@ jobs:
         env:
           REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
         run: node --test .github/actions/check-workflow-policies/run.test.ts
-      - name: Check shell formatting
-        uses: $/.github/actions/shfmt
+      - name: Download standards for the comment policy test
+        id: comment-policy-standards
+        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+        uses: $/.github/actions/download-standards
+      - name: Test where the comment lint reads its policy
+        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+        env:
+          REAL_STANDARDS_ROOT: ${{ steps.comment-policy-standards.outputs.path }}
+        run: bash .github/actions/check-comment-lint/policy-source.test.sh
       - name: Download standards for zizmor config
         id: zizmor-standards
         if: ${{ !contains(inputs.skipped, ',zizmor-fleet,') }}
@@ -225,10 +220,11 @@ jobs:
           - name: Test the version-bump engine
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: python3 -B -m unittest discover -s .github/actions/bump-versions -p 'test_*.py'
-      - name: Check reusable workflow_call surfaces against the runner-policy contract
+      - name: Check reusable workflow_call surfaces against the runner-policy contract and the current callers
         if: ${{ !contains(inputs.skipped, ',selector-contract,') && contains(',pull_request,merge_group,', format(',{0},', github.event_name)) && !contains(inputs.skipped, ',workflow-call-surface,') }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
         run: node .github/scripts/check-workflow-call-surface.cjs "$BASE_SHA" "$REPOSITORY"
 

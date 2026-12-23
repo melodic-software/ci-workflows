@@ -11,7 +11,6 @@ import {
 import {
   assertNoOwnedConfigKeys,
   assertSafeSyncOutPath,
-  buildSandboxCommand,
   createExecutionPipeline,
   parseSealPublicKey,
   sealLanePayload,
@@ -162,8 +161,6 @@ test("security guards block path traversal, symlink escapes, and owned config ke
   const outsideDir = path.join(tempRoot, "outside");
   fs.mkdirSync(baseDir, { recursive: true });
   fs.mkdirSync(outsideDir, { recursive: true });
-  fs.mkdirSync(path.join(baseDir, ".git", "hooks"), { recursive: true });
-  fs.writeFileSync(path.join(baseDir, ".git", "config"), "[core]\n", "utf8");
 
   try {
     assert.throws(
@@ -186,20 +183,6 @@ test("security guards block path traversal, symlink escapes, and owned config ke
         ]),
       SecurityGuardError,
     );
-
-    const bwrapSpec = buildSandboxCommand({
-      command: "claude",
-      args: ["-p"],
-      sandbox: {
-        workspaceDir: baseDir,
-        allowNetworkHosts: [],
-        readOnlyPaths: [],
-        mode: "bwrap",
-      },
-    });
-    assert.equal(bwrapSpec.command, "bwrap");
-    assert.ok(bwrapSpec.args.includes("--unshare-net"));
-    assert.ok(bwrapSpec.args.includes(path.join(baseDir, ".git", "hooks")));
   } finally {
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }

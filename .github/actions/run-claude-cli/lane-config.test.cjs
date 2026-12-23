@@ -14,7 +14,6 @@ const {
   lockTrees,
   readConfig,
   readOnlyPaths,
-  resolveCliVersion,
   restoreModes,
 } = require("./lane.cjs");
 const {
@@ -138,50 +137,6 @@ test("holdsCredential finds a secret value or a key-shaped string", async () => 
   assert.equal(holdsCredential(`x ${KEY} y`, [KEY]), true);
   assert.equal(holdsCredential("sk-ant-api03-abcdefghijkl", []), true);
   assert.equal(holdsCredential("FIXCI_CLAUDE_API_KEY", [KEY]), false);
-});
-
-test("cli-version latest resolves from npm view; exact versions pass; others fail", async () => {
-  assert.equal(
-    resolveCliVersion("latest", () => "2.1.302\n"),
-    "2.1.302",
-  );
-  assert.equal(
-    resolveCliVersion("", () => "2.1.303"),
-    "2.1.303",
-  );
-  assert.equal(
-    resolveCliVersion("2.1.200", () => assert.fail("npm view must not run")),
-    "2.1.200",
-  );
-  assert.throws(
-    () => resolveCliVersion("2.1", () => ""),
-    (error) =>
-      error instanceof LaneError &&
-      /exact major\.minor\.patch/u.test(error.message),
-  );
-  assert.throws(
-    () => resolveCliVersion("latest", () => "next"),
-    /exact major\.minor\.patch/u,
-  );
-  assert.throws(
-    () => resolveCliVersion("latest", () => ""),
-    /exact major\.minor\.patch/u,
-  );
-});
-
-test("the action's cli-version default resolves the newest release from npm view", async () => {
-  const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
-  const action = parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "action.yml"), "utf8"),
-  );
-  const install = action.runs.steps.find((s) => s.id === "install");
-  let viewed = 0;
-  const version = resolveCliVersion(install.env.LANE_CLI_VERSION_INPUT, () => {
-    viewed += 1;
-    return "2.1.999\n";
-  });
-  assert.equal(version, "2.1.999");
-  assert.equal(viewed, 1);
 });
 
 test("readConfig takes exactly one credential, named after the role, never from input", async () => {

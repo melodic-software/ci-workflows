@@ -27,7 +27,8 @@ standards="$temporary_directory/standards"
 git -c init.defaultBranch=main init -q "$standards"
 git -C "$standards" config uploadpack.allowAnySHA1InWant true
 printf '{ "config": { "MD013": false } }\n' >"$standards/.markdownlint-cli2.jsonc"
-git -C "$standards" add .markdownlint-cli2.jsonc
+printf '{ "devDependencies": { "markdownlint-cli2": "1.2.3" } }\n' >"$standards/package.json"
+git -C "$standards" add .markdownlint-cli2.jsonc package.json
 git -C "$standards" -c user.name=t -c user.email=t@example.invalid commit -qm standards
 standards_sha="$(git -C "$standards" rev-parse HEAD)"
 export STANDARDS_REF=main STANDARDS_URL="file://$standards" RUNNER_TEMP="$temporary_directory/runner-temp" GITHUB_STEP_SUMMARY=''
@@ -44,7 +45,7 @@ run() {
   rc=0
   rm -f -- "$capture"
   out="$(cd "$caller" && PATH="$fake_bin:$PATH" CAPTURE="$capture" CONFIG="$1" \
-    ANNOTATIONS=true VERSION=0.0.0 MATCHER=/matcher.json GLOBS='**/*.md !fixtures/**' \
+    ANNOTATIONS=true VERSION="${version-0.0.0}" MATCHER=/matcher.json GLOBS='**/*.md !fixtures/**' \
     bash "$action_directory/run.sh" 2>&1)" || rc=$?
 }
 
@@ -87,6 +88,8 @@ FAKE_STATUS=1 run .markdownlint-cli2.jsonc
 run docs/.markdownlint-cli2.jsonc
 [[ "$rc" -eq 2 ]] || fail "missing custom config: exit $rc, want 2"
 [[ ! -f "$capture" ]] || fail "missing custom config: markdownlint-cli2 ran"
+[[ "$out" == *"::error::config file not found: docs/.markdownlint-cli2.jsonc. Fix: "*"Not a fix: "* ]] ||
+  fail "missing custom config: unexpected message ($out)"
 
 git -C "$standards" rm -q .markdownlint-cli2.jsonc
 git -C "$standards" -c user.name=t -c user.email=t@example.invalid commit -qm 'drop config'
@@ -94,6 +97,57 @@ STANDARDS_REF="$(git -C "$standards" rev-parse HEAD)" run .markdownlint-cli2.jso
 [[ "$rc" -eq 2 ]] || fail "missing standards config: exit $rc, want 2"
 [[ "$out" == *"has no .markdownlint-cli2.jsonc"* ]] || fail "missing standards config: unexpected message ($out)"
 [[ ! -f "$capture" ]] || fail "missing standards config: markdownlint-cli2 ran"
+
+expect_version() {
+  local label="$1" want="$2" source="$3"
+  [[ "$rc" -eq 0 ]] || fail "$label: exit $rc ($out)"
+  grep -qx -F -- "markdownlint-cli2@$want" "$capture" || fail "$label: markdownlint-cli2 $want was not run ($(<"$capture"))"
+  [[ "$out" == *"markdownlint-cli2 $want from $source"* ]] || fail "$label: the log does not name the version and its source ($out)"
+}
+
+STANDARDS_REF="$standards_sha" run .markdownlint-cli2.jsonc
+expect_version 'explicit version' 0.0.0 'the version input'
+
+STANDARDS_REF="$standards_sha" version='' run .markdownlint-cli2.jsonc
+expect_version 'default version' 1.2.3 'package.json of melodic-software/standards'
+
+printf '{}\n' >"$caller/custom.markdownlint-cli2.jsonc"
+STANDARDS_REF="$standards_sha" version='' run custom.markdownlint-cli2.jsonc
+expect_version 'default version with a custom config' 1.2.3 'package.json of melodic-software/standards'
+rm -- "$caller/custom.markdownlint-cli2.jsonc"
+
+commit_package() {
+  printf '%s\n' "$1" >"$standards/package.json"
+  git -C "$standards" add package.json
+  git -C "$standards" -c user.name=t -c user.email=t@example.invalid commit -qm package
+  STANDARDS_REF="$(git -C "$standards" rev-parse HEAD)"
+}
+
+git -C "$standards" checkout -q "$standards_sha" -- .markdownlint-cli2.jsonc
+commit_package '{ "dependencies": { "markdownlint-cli2": "4.5.6" } }'
+version='' run .markdownlint-cli2.jsonc
+expect_version 'default version from dependencies' 4.5.6 'package.json of melodic-software/standards'
+
+while IFS='|' read -r found package; do
+  commit_package "$package"
+  version='' run .markdownlint-cli2.jsonc
+  [[ "$rc" -eq 2 ]] || fail "version $found: exit $rc, want 2"
+  [[ ! -f "$capture" ]] || fail "version $found: markdownlint-cli2 ran"
+  [[ "$out" == *"::error::markdownlint: package.json of melodic-software/standards at $STANDARDS_REF "*"has '$found'. Fix: "*"Not a fix: "* ]] ||
+    fail "version $found: unexpected message ($out)"
+done <<'PACKAGES'
+none|{ "devDependencies": {} }
+none|not JSON
+^1.2.3|{ "devDependencies": { "markdownlint-cli2": "^1.2.3" } }
+latest|{ "devDependencies": { "markdownlint-cli2": "latest" } }
+PACKAGES
+
+git -C "$standards" rm -q package.json
+git -C "$standards" -c user.name=t -c user.email=t@example.invalid commit -qm 'drop package.json'
+STANDARDS_REF="$(git -C "$standards" rev-parse HEAD)" version='' run .markdownlint-cli2.jsonc
+[[ "$rc" -eq 2 && "$out" == *"has 'none'. Fix: "* ]] || fail "missing package.json: exit $rc ($out)"
+[[ ! -f "$capture" ]] || fail "missing package.json: markdownlint-cli2 ran"
+STANDARDS_REF=main
 
 grep -qF "STANDARDS_REF: \${{ inputs.standards-ref }}" "$action_directory/action.yml" ||
   fail "action.yml does not forward standards-ref"

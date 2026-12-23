@@ -6,13 +6,10 @@ import datetime as dt
 import json
 import pathlib
 import subprocess
-import sys
 import tempfile
 import unittest
 from typing import Any
 from unittest import mock
-
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 import github_pr
 import policy as policy_mod

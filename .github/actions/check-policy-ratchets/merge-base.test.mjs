@@ -4,8 +4,13 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { runPolicyRatchets } from "./run.mjs";
-import { git, ratchetConfig } from "./test-repo.mjs";
+import {
+  engine,
+  git,
+  ratchetConfig,
+  runPolicyRatchets,
+  withRepo,
+} from "./test-repo.mjs";
 
 const TWO_PARAMS = "export function ok(a, b) { return a + b; }\n";
 const FOUR_PARAMS =
@@ -205,4 +210,35 @@ test("shallow synthetic PR merge commit resolves HEAD^1 for policy diffing while
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test("the base snapshot holds the old text of each changed file, whatever its extension", () => {
+  const base = {
+    "docs/page.md": "old\n",
+    "init.lua": "old\n",
+    LICENSE: "old\n",
+  };
+  const head = {
+    "docs/page.md": "new\n",
+    "init.lua": "new\n",
+    "new.md": "new\n",
+  };
+  let baseFiles = [];
+  withRepo(base, head, (rootDir) => {
+    runPolicyRatchets({
+      rootDir,
+      baseRef: "main",
+      engine: {
+        ...engine,
+        evaluatePolicyRatchets: (input) => {
+          baseFiles = input.baseFiles;
+          return engine.evaluatePolicyRatchets(input);
+        },
+      },
+    });
+  });
+  assert.deepEqual(
+    Object.fromEntries(baseFiles.map((file) => [file.path, file.content])),
+    base,
+  );
 });

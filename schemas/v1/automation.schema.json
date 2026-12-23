@@ -239,10 +239,12 @@
         },
         "stages": {
           "type": "object",
+          "propertyNames": { "$ref": "#/$defs/stageName" },
           "additionalProperties": { "$ref": "#/$defs/stageExecutionConfig" }
         },
         "stageOverrides": {
           "type": "object",
+          "propertyNames": { "$ref": "#/$defs/stageName" },
           "additionalProperties": { "$ref": "#/$defs/stageExecutionConfig" }
         },
         "promptOverrides": {
@@ -253,6 +255,7 @@
     },
     "stages": {
       "type": "object",
+      "propertyNames": { "$ref": "#/$defs/stageName" },
       "properties": {
         "specVerify": { "$ref": "#/$defs/specVerifyStage" },
         "spec-verify": { "$ref": "#/$defs/specVerifyStage" },
@@ -387,7 +390,7 @@
     },
     "capabilityTier": {
       "type": "string",
-      "enum": ["frontier", "balanced", "fast"]
+      "enum": ["frontier", "strong", "balanced", "fast"]
     },
     "effort": {
       "type": "string",
@@ -507,6 +510,39 @@
       "type": "array",
       "uniqueItems": true,
       "items": { "type": "string", "minLength": 1 }
+    },
+    "stageName": {
+      "enum": [
+        "architecture-scanning",
+        "checks",
+        "code-review",
+        "code-simplification",
+        "code-tidying",
+        "diff-partitioning",
+        "exploration",
+        "merge",
+        "merge-risk",
+        "merge-risk-classifier",
+        "mergeRisk",
+        "mergeRiskClassifier",
+        "mutation-testing",
+        "mutationTesting",
+        "pull-request-merging",
+        "pull-request-review",
+        "pull-request-unblocking",
+        "repository-checks",
+        "research",
+        "scanArchitecture",
+        "security-review",
+        "spec-verify",
+        "specVerify",
+        "telemetry-analysis",
+        "triage",
+        "triage-work-item",
+        "work-admission",
+        "work-implementation",
+        "work-triage"
+      ]
     },
     "stagePolicy": {
       "type": "object",
@@ -845,7 +881,7 @@
         "policyRatchets": { "type": "boolean" },
         "workflowPolicies": {
           "enum": ["advisory", "enforcing"],
-          "description": "Mode of the runner, concurrency and naming policies of melodic-software/standards, which run where the zizmor workflow audit runs. The default, `advisory`, lists findings and never fails."
+          "description": "Mode of the runner, concurrency and naming policies of melodic-software/standards, which run where the zizmor workflow audit runs. The default, `advisory`, lists findings and never fails on them, except the runner policy in a private repository or one with `.github/runner-policy.json`."
         },
         "policyRatchetsMode": { "enum": ["auto", "enforcing", "advisory"] },
         "osvScanner": { "type": "boolean" },

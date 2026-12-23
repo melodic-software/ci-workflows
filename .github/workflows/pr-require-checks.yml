@@ -19,7 +19,7 @@ concurrency:
 jobs:
   detect-changes:
     name: Detect Changes
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 5
     cache-mode: none
     permissions:
@@ -62,7 +62,10 @@ jobs:
               **/*.tsx
               **/biome.json
             dotnet:
-              .github/**
+              .github/workflows/pr-require-checks.yml
+              .github/workflows/_pr-test-contracts.yml
+              .github/actions/dotnet-build/**
+              .github/actions/dotnet-format/**
               fixtures/dotnet/**
               **/*.cs
               **/*.csproj
@@ -74,12 +77,6 @@ jobs:
               **/NuGet.Config
               **/.editorconfig
               global.json
-            shell:
-              .github/**
-              fixtures/shell/**
-              **/*.sh
-              **/*.bash
-              **/.editorconfig
             actionlint:
               .github/**
               fixtures/composite-action/**
@@ -88,8 +85,6 @@ jobs:
               fixtures/workflow-naming/**
             jsonschema:
               .github/**
-              automation.json
-              schemas/**
               **/action.yml
               **/action.yaml
             selector-contract:
@@ -116,18 +111,25 @@ jobs:
               .github/scripts/verify-actionlint-attestation.test.sh
             workflow-call-surface:
               .github/workflows/**
+              .github/actions/**/action.yml
+              .github/scripts/caller-breaks.cjs
               .github/scripts/check-workflow-call-surface.cjs
+              .github/scripts/workflow-yaml.cjs
               .github/actions/download-standards/**
             go:
-              .github/**
+              .github/workflows/pr-require-checks.yml
+              .github/workflows/pr-run-checks-go.yml
+              .github/actions/_shared/**
+              .github/actions/govulncheck/**
+              .github/actions/install-golangci-lint/**
+              .github/actions/run-go-checks/**
+              .github/actions/run-govulncheck/**
+              .github/actions/validate-go-paths/**
               fixtures/go/**
               **/*.go
               **/go.mod
               **/go.sum
-              **/.golangci.yml
-            zizmor:
-              .github/**
-              **/action.yml
+              **/.golangci*.yml
             repin-actions-lock:
               .github/actions/_shared/install-release.sh
               .github/actions/repin-actions-lock/**
@@ -144,55 +146,28 @@ jobs:
       pull-requests: read
     uses: $/.github/workflows/run-checks.yml
     with:
-      runner: ubuntu-24.04-arm
+      run-zizmor: true
+      options-json: '{"zizmor-paths":".github"}'
       filters: |
         markdown:
           .github/**
-          **/*.md
-          **/.markdownlint*
-        shellcheck:
-          .github/**
-          fixtures/shell/**
-          **/*.sh
-          **/*.bash
-          **/.editorconfig
-        check-jsonschema:
-          .github/**
         ruff:
           .github/**
-          fixtures/python/**
-          **/*.py
-          **/ruff.toml
-          **/pyproject.toml
         vulture:
           .github/**
-          fixtures/python/**
-          **/*.py
-          **/pyproject.toml
         knip:
           .github/**
-          package.json
-          package-lock.json
-          packages/**
-          **/*.js
-          **/*.cjs
-          **/*.mjs
-          **/*.jsx
-          **/*.ts
-          **/*.tsx
-          **/knip.*
         osv-scanner:
           .github/**
-          package.json
-          package-lock.json
-          **/go.mod
-          **/go.sum
-          **/packages.lock.json
+        psscriptanalyzer:
+          .github/actions/download-standards/**
+          .github/actions/psscriptanalyzer/**
+          .github/workflows/run-checks.yml
 
   check-managed-files:
     name: Check Managed Files
     if: ${{ contains(',pull_request,merge_group,', format(',{0},', github.event_name)) }}
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
@@ -210,24 +185,12 @@ jobs:
   test-contracts:
     name: Test Contracts
     needs: detect-changes
-    if: ${{ !cancelled() && !startsWith(needs.detect-changes.outputs.skipped, ',powershell,reference-integrity,python,typescript,dotnet,shell,actionlint,workflow-naming,jsonschema,selector-contract,zizmor-fleet,') }}
+    if: ${{ !cancelled() && !startsWith(needs.detect-changes.outputs.skipped, ',powershell,reference-integrity,python,typescript,dotnet,actionlint,workflow-naming,jsonschema,selector-contract,zizmor-fleet,') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_pr-test-contracts.yml
     with:
       skipped: ${{ needs.detect-changes.outputs.skipped }}
-
-  pr-audit-workflows:
-    name: PR Audit Workflows
-    needs: detect-changes
-    if: ${{ !cancelled() && !contains(needs.detect-changes.outputs.skipped, ',zizmor,') }}
-    permissions:
-      contents: read
-    uses: $/.github/workflows/pr-audit-workflows.yml
-    with:
-      paths: .github
-      fail-on-severity: low
-      runner: ubuntu-24.04-arm
 
   pr-run-checks-go:
     name: PR Run Checks Go
@@ -244,8 +207,8 @@ jobs:
   ci-status:
     name: CI Status
     if: ${{ always() }}
-    needs: [detect-changes, pr-run-checks, check-managed-files, test-contracts, pr-run-checks-go, pr-audit-workflows]
-    runs-on: ubuntu-slim
+    needs: [detect-changes, pr-run-checks, check-managed-files, test-contracts, pr-run-checks-go]
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 12
     cache-mode: none
     permissions:
@@ -260,8 +223,7 @@ jobs:
             {
               "scope-job": "detect-changes",
               "scope-outputs": {
-                "test-contracts": "${{ !startsWith(needs.detect-changes.outputs.skipped, ',powershell,reference-integrity,python,typescript,dotnet,shell,actionlint,workflow-naming,jsonschema,selector-contract,zizmor-fleet,') }}",
-                "pr-audit-workflows": "${{ !contains(needs.detect-changes.outputs.skipped, ',zizmor,') }}",
+                "test-contracts": "${{ !startsWith(needs.detect-changes.outputs.skipped, ',powershell,reference-integrity,python,typescript,dotnet,actionlint,workflow-naming,jsonschema,selector-contract,zizmor-fleet,') }}",
                 "pr-run-checks-go": "${{ !contains(needs.detect-changes.outputs.skipped, ',go,') }}"
               },
               "event-sanctioned-skips": {

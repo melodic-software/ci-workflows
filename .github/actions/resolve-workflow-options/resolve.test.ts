@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -9,6 +10,10 @@ import {
   main,
   resolveWorkflowOptions,
 } from "./resolve.ts";
+
+const { parseWorkflow } = createRequire(import.meta.url)(
+  "../../scripts/workflow-yaml.cjs",
+);
 
 test("explicit non-default legacy inputs take precedence over options-json and defaults", () => {
   const resolved = resolveWorkflowOptions({
@@ -189,10 +194,7 @@ test("unblock-pull-request.yml and implement-work-item.yml export check-tools fr
     ["unblock-pull-request.yml", "resolve-unblock"],
     ["implement-work-item.yml", "select-work-slot"],
   ] as const) {
-    const text = fs.readFileSync(
-      path.join(REPO_ROOT, ".github/workflows", workflowFile),
-      "utf8",
-    );
+    const text = readWorkflow(workflowFile);
     assert.match(
       text,
       /check-tools:\s*\$\{\{\s*steps\.config\.outputs\.check-tools\s*\}\}/u,
@@ -270,6 +272,9 @@ test("rejects concurrency-key inputs supplied inside options-json when listed in
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 
+const readWorkflow = (name: string) =>
+  fs.readFileSync(path.join(REPO_ROOT, ".github/workflows", name), "utf8");
+
 const ALL_14_AGENT_WORKFLOWS = [
   "admit-work-items.yml",
   "explore.yml",
@@ -310,64 +315,34 @@ const OIDC_PUBLISH_ACTIONS = [
   "publish-mutation-report",
 ];
 
-function countTopLevelInputs(yamlText: string): string[] {
-  const lines = yamlText.split(/\r?\n/u);
-  const names: string[] = [];
-  let inInputs = false;
-  let inputsIndent = -1;
-  let itemIndent = -1;
-  for (const line of lines) {
-    if (!inInputs) {
-      const m = /^(\s*)inputs:\s*$/u.exec(line);
-      if (m) {
-        inInputs = true;
-        inputsIndent = (m[1] ?? "").length;
-      }
-      continue;
-    }
-    if (/^\s*$/u.test(line)) continue;
-    const indent = (/^(\s*)/u.exec(line)?.[1] ?? "").length;
-    if (indent <= inputsIndent) break;
-    if (itemIndent === -1) itemIndent = indent;
-    if (indent === itemIndent) {
-      const name = /^\s*([a-z0-9-]+):\s*$/u.exec(line)?.[1];
-      if (name) names.push(name);
-    }
-  }
-  return names;
+function inputNames(yamlText: string): string[] {
+  const document = parseWorkflow(yamlText);
+  return Object.keys((document.on?.workflow_call ?? document).inputs ?? {});
 }
+
+const USES_RESOLVER =
+  /uses:\s*\$\/\.github\/actions\/resolve-workflow-options/u;
+
+const RESOLVING_CHILDREN = new Map([
+  ["review-pull-request.yml", "_resolve-pr-context.yml"],
+  ["_partitioned-agent-stage.yml", "_execute-agent.yml"],
+]);
 
 test("all 14 agent workflows declare options-json and unpack via resolve-workflow-options", () => {
   for (const name of ALL_14_AGENT_WORKFLOWS) {
-    const file = path.join(REPO_ROOT, ".github/workflows", name);
-    const text = fs.readFileSync(file, "utf8");
-    const inputs = countTopLevelInputs(text);
+    const text = readWorkflow(name);
+    const inputs = inputNames(text);
     assert.ok(
       inputs.includes("options-json"),
       `${name} must declare options-json in workflow_call.inputs`,
     );
-    const delegatesToContextChild =
-      (name === "review-pull-request.yml" &&
-        /uses:\s*\$\/\.github\/workflows\/_resolve-pr-context\.yml/u.test(
-          text,
-        ) &&
-        /uses:\s*\$\/\.github\/actions\/resolve-workflow-options/u.test(
-          fs.readFileSync(
-            path.join(REPO_ROOT, ".github/workflows/_resolve-pr-context.yml"),
-            "utf8",
-          ),
-        )) ||
-      (name === "_partitioned-agent-stage.yml" &&
-        /uses:\s*\$\/\.github\/workflows\/_execute-agent\.yml/u.test(text) &&
-        /uses:\s*\$\/\.github\/actions\/resolve-workflow-options/u.test(
-          fs.readFileSync(
-            path.join(REPO_ROOT, ".github/workflows/_execute-agent.yml"),
-            "utf8",
-          ),
-        ));
+    const child = RESOLVING_CHILDREN.get(name);
+    const delegatesToChild =
+      child !== undefined &&
+      text.includes(`uses: $/.github/workflows/${child}`) &&
+      USES_RESOLVER.test(readWorkflow(child));
     assert.ok(
-      delegatesToContextChild ||
-        /uses:\s*\$\/\.github\/actions\/resolve-workflow-options/u.test(text),
+      delegatesToChild || USES_RESOLVER.test(text),
       `${name} must invoke $/.github/actions/resolve-workflow-options (directly or via _resolve-pr-context.yml / _execute-agent.yml)`,
     );
   }
@@ -375,8 +350,7 @@ test("all 14 agent workflows declare options-json and unpack via resolve-workflo
 
 test("all 7 decomposed monoliths and child workflows stay <= 500 lines and child workflows stay <= 7 inputs", () => {
   for (const name of [...DECOMPOSED_MONOLITHS, ...NEW_CHILD_WORKFLOWS]) {
-    const file = path.join(REPO_ROOT, ".github/workflows", name);
-    const text = fs.readFileSync(file, "utf8");
+    const text = readWorkflow(name);
     const lineCount = text.split(/\r?\n/u).length;
     assert.ok(
       lineCount <= 500,
@@ -384,9 +358,8 @@ test("all 7 decomposed monoliths and child workflows stay <= 500 lines and child
     );
   }
   for (const name of NEW_CHILD_WORKFLOWS) {
-    const file = path.join(REPO_ROOT, ".github/workflows", name);
-    const text = fs.readFileSync(file, "utf8");
-    const inputs = countTopLevelInputs(text);
+    const text = readWorkflow(name);
+    const inputs = inputNames(text);
     assert.ok(
       inputs.length <= 7,
       `${name} declares ${inputs.length} inputs (must be <= 7)`,
@@ -407,7 +380,7 @@ test("internal publish/context composite actions declare <= 7 inputs and accept 
       "action.yml",
     );
     const text = fs.readFileSync(file, "utf8");
-    const inputs = countTopLevelInputs(text);
+    const inputs = inputNames(text);
     assert.ok(
       inputs.length <= 7,
       `${actionName} declares ${inputs.length} inputs (must be <= 7)`,
@@ -419,7 +392,7 @@ test("internal publish/context composite actions declare <= 7 inputs and accept 
     if (OIDC_PUBLISH_ACTIONS.includes(actionName)) {
       assert.match(
         text,
-        /uses:\s*\$\/\.github\/actions\/resolve-workflow-options/u,
+        USES_RESOLVER,
         `${actionName} must unpack options-json via resolve-workflow-options`,
       );
     }

@@ -87,10 +87,20 @@ function findMissingEmitters(workflow) {
 
 const parseFile = (file) => parseWorkflow(fs.readFileSync(file, "utf8"));
 
+let parsedWorkflows;
+/** Every workflow file as a [name, parsed workflow] pair. */
+function workflows() {
+  parsedWorkflows ??= workflowFiles.map((name) => [
+    name,
+    parseFile(path.join(workflowsDir, name)),
+  ]);
+  return parsedWorkflows;
+}
+
 test("every lane job in .github/workflows emits the lane-outcome record", () => {
   assert.notEqual(workflowFiles.length, 0);
-  const failures = workflowFiles.flatMap((name) =>
-    findMissingEmitters(parseFile(path.join(workflowsDir, name))).map(
+  const failures = workflows().flatMap(([name, workflow]) =>
+    findMissingEmitters(workflow).map(
       ({ job, step, missing }) =>
         `${name} job ${job}${step ? ` step ${step}` : ""} is missing: ${missing.join(", ")}`,
     ),
@@ -99,10 +109,8 @@ test("every lane job in .github/workflows emits the lane-outcome record", () => 
 });
 
 test("the check detects no direct run-claude-cli lanes in active workflows", () => {
-  const lanes = workflowFiles.flatMap((name) =>
-    laneJobs(parseFile(path.join(workflowsDir, name))).map(
-      ([job]) => `${name}:${job}`,
-    ),
+  const lanes = workflows().flatMap(([name, workflow]) =>
+    laneJobs(workflow).map(([job]) => `${name}:${job}`),
   );
   assert.deepEqual(lanes.sort(), []);
 });
@@ -122,10 +130,8 @@ function misnamedReports(workflow) {
 
 test("every report-lane-outcome step has a name the lane-outcome puller reads", () => {
   assert.deepEqual(
-    workflowFiles.flatMap((file) =>
-      misnamedReports(parseFile(path.join(workflowsDir, file))).map(
-        (name) => `${file}: ${name}`,
-      ),
+    workflows().flatMap(([file, workflow]) =>
+      misnamedReports(workflow).map((name) => `${file}: ${name}`),
     ),
     [],
   );

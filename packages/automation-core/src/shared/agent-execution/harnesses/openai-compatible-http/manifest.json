@@ -1,7 +1,0 @@
-{
-  "schemaVersion": 1,
-  "harness": "openai-compatible-http",
-  "supportsNativeOutputSchema": true,
-  "defaultEnvVar": "OPENAI_API_KEY",
-  "ownedConfigKeys": ["endpointUrl", "responseFormat"]
-}

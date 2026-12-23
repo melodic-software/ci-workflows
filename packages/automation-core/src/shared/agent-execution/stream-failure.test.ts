@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
+import { findRepoRoot } from "#shared/runtime/automation-schema.fixture.ts";
+import { compileSchemaFromFile } from "#shared/runtime/index.ts";
 import {
   apiErrorFacts,
   classifyExecutionFailure,
@@ -23,65 +23,15 @@ import {
   scrubCredentials,
 } from "./index.ts";
 
-interface JsonObject {
-  readonly [key: string]: unknown;
-}
-
-type SchemaValidator = ((data: unknown) => boolean) & {
-  errors?: readonly JsonObject[] | null | undefined;
-};
-
-function findRepoRoot(startDir: string): string {
-  let current = startDir;
-  for (let depth = 0; depth < 12; depth += 1) {
-    if (fs.existsSync(path.join(current, "schemas", "v1"))) {
-      return current;
-    }
-    current = path.dirname(current);
-  }
-  throw new Error(`Repo root not found from ${startDir}`);
-}
-
-function tryCanonicalValidator(): SchemaValidator | null {
-  const require = createRequire(import.meta.url);
-  let AjvCtor:
-    | (new (
-        opts: JsonObject,
-      ) => {
-        addFormat?: (name: string, val: RegExp) => void;
-        compile: (schema: JsonObject) => SchemaValidator;
-      })
-    | undefined;
-  try {
-    const mod = require("ajv/dist/2020.js") as
-      | { default?: typeof AjvCtor }
-      | typeof AjvCtor;
-    AjvCtor = typeof mod === "function" ? mod : (mod?.default ?? undefined);
-  } catch {
-    return null;
-  }
-  if (AjvCtor === undefined) {
-    return null;
-  }
-  const ajv = new AjvCtor({ allErrors: true, strict: false });
-  ajv.addFormat?.("uri", /^https?:\/\/\S+$/u);
-  ajv.addFormat?.("date-time", /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/u);
-  const schema = JSON.parse(
-    fs.readFileSync(
-      path.join(
-        findRepoRoot(import.meta.dirname),
-        "schemas",
-        "v1",
-        "canonical-transcript.schema.json",
-      ),
-      "utf8",
+test("parseAgentStream normalizes Claude Code output into schema-valid canonical events", () => {
+  const validateCanonical = compileSchemaFromFile(
+    path.join(
+      findRepoRoot(),
+      "schemas",
+      "v1",
+      "canonical-transcript.schema.json",
     ),
-  ) as JsonObject;
-  return ajv.compile(schema);
-}
-
-test("parseAgentStream normalizes Claude, Codex, Gemini, OpenCode, and OpenAI HTTP into schema-valid canonical events", () => {
-  const validateCanonical = tryCanonicalValidator();
+  );
 
   const claudeNdjson = [
     JSON.stringify({ type: "system", model: "claude-opus-4-6" }),
@@ -119,111 +69,43 @@ test("parseAgentStream normalizes Claude, Codex, Gemini, OpenCode, and OpenAI HT
     }),
   ].join("\n");
 
-  const claudeParsed = parseAgentStream(claudeNdjson, "claude-code");
+  const claudeParsed = parseAgentStream(claudeNdjson);
   assert.deepEqual(claudeParsed.structuredOutput, { verdict: "pass" });
   assert.equal(claudeParsed.turnsUsed, 2);
   assert.equal(claudeParsed.costUsd, 0.04);
   assert.equal(claudeParsed.usage.inputTokens, 120);
   assert.match(claudeParsed.resetsAt ?? "", /^2025-12-13T/u);
 
-  const codexNdjson = [
-    JSON.stringify({ type: "thread.started" }),
-    JSON.stringify({ type: "turn.started" }),
+  const answer = (text: string) =>
     JSON.stringify({
-      type: "item.completed",
-      item: { type: "agent_message", text: '{"verdict":"pass"}' },
-    }),
-    JSON.stringify({
-      type: "turn.completed",
-      usage: {
-        input_tokens: 80,
-        cached_input_tokens: 10,
-        output_tokens: 20,
-        reasoning_tokens: 5,
-      },
-    }),
-  ].join("\n");
-  const codexParsed = parseAgentStream(codexNdjson, "codex-cli");
-  assert.deepEqual(codexParsed.structuredOutput, { verdict: "pass" });
-  assert.equal(codexParsed.usage.reasoningTokens, 5);
-
-  const geminiNdjson = [
-    JSON.stringify({ type: "init", model: "gemini-2.5-pro" }),
-    JSON.stringify({
-      type: "message",
-      role: "assistant",
-      content: '```json\n{"verdict":"fail"}\n```',
-    }),
-    JSON.stringify({
-      type: "result",
-      stats: { input_tokens: 50, output_tokens: 15, duration_ms: 800 },
-    }),
-  ].join("\n");
-  const geminiParsed = parseAgentStream(geminiNdjson, "gemini-cli");
-  assert.deepEqual(geminiParsed.structuredOutput, { verdict: "fail" });
-  assert.equal(geminiParsed.durationMs, 800);
-
-  const openAiHttp = JSON.stringify(
-    {
-      model: "qwen2.5-coder",
-      choices: [
-        {
-          message: { role: "assistant", content: '{"summary":"ok"}' },
-          finish_reason: "stop",
-        },
-      ],
-      usage: { prompt_tokens: 40, completion_tokens: 12 },
-    },
-    null,
-    2,
+      type: "assistant",
+      message: { model: "claude-opus-4-6", content: [{ type: "text", text }] },
+    });
+  const progressParsed = parseAgentStream(
+    [
+      answer("Checking modified files first."),
+      answer('```json\n{"verdict":"pass","findings":[]}\n```'),
+    ].join("\n"),
   );
-  const httpParsed = parseAgentStream(openAiHttp, "openai-compatible-http");
-  assert.deepEqual(httpParsed.structuredOutput, { summary: "ok" });
-  assert.equal(httpParsed.usage.inputTokens, 40);
-  assert.equal(httpParsed.usage.outputTokens, 12);
-
-  const codexProgressStream = [
-    JSON.stringify({ type: "turn.started" }),
-    JSON.stringify({
-      type: "item.completed",
-      item: { type: "agent_message", text: "Checking modified files first." },
-    }),
-    JSON.stringify({
-      type: "item.completed",
-      item: {
-        type: "agent_message",
-        text: '{"verdict":"pass","findings":[]}',
-      },
-    }),
-  ].join("\n");
-  const codexProgressParsed = parseAgentStream(
-    codexProgressStream,
-    "codex-cli",
-  );
-  assert.deepEqual(codexProgressParsed.structuredOutput, {
+  assert.deepEqual(progressParsed.structuredOutput, {
     verdict: "pass",
     findings: [],
   });
   assert.equal(
-    codexProgressParsed.canonicalEvents.filter(
-      (ev) => ev.kind === "turn.assistant",
-    ).length,
+    progressParsed.canonicalEvents.filter((ev) => ev.kind === "turn.assistant")
+      .length,
     2,
   );
 
-  if (validateCanonical !== null) {
-    for (const ev of [
-      ...claudeParsed.canonicalEvents,
-      ...codexParsed.canonicalEvents,
-      ...geminiParsed.canonicalEvents,
-      ...httpParsed.canonicalEvents,
-    ]) {
-      assert.equal(
-        validateCanonical(ev),
-        true,
-        JSON.stringify(validateCanonical.errors),
-      );
-    }
+  for (const ev of [
+    ...claudeParsed.canonicalEvents,
+    ...progressParsed.canonicalEvents,
+  ]) {
+    assert.equal(
+      validateCanonical(ev),
+      true,
+      JSON.stringify(validateCanonical.errors),
+    );
   }
 });
 
@@ -261,7 +143,6 @@ test("classifyExecutionFailure maps all failure signals into closed FailureClass
 
   const auth = classifyExecutionFailure({
     exitCode: 1,
-    harness: "openai-compatible-http",
     stderr: "401 Unauthorized: invalid API key",
   });
   assert.equal(auth.failureClass, "auth");

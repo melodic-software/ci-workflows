@@ -62,7 +62,9 @@ export interface CodexStateExtractionResult {
   readonly outdated?: readonly CodexReviewLane[] | undefined;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
+export function isPlainObject(
+  value: unknown,
+): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
@@ -362,9 +364,7 @@ export function hasTrustedCleanCodexSecurityReceipt(params: {
   readonly expectedBotLogin?: string | undefined;
   readonly baseChangedAt?: string | null | undefined;
 }): boolean {
-  const headSha = String(params.headSha ?? "")
-    .trim()
-    .toLowerCase();
+  const headSha = params.headSha.trim().toLowerCase();
   if (!SHA_PATTERN.test(headSha)) return false;
 
   const expectedBotLogin = params.expectedBotLogin ?? DEFAULT_CODEX_BOT_LOGIN;

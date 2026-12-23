@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { after, before, test } from "node:test";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { loadRatchetEngine } from "./run.mjs";
 import {
-  resolvePolicyRatchetsEngine,
-  runPolicyRatchetsWithStandards,
-} from "./run.mjs";
+  git,
+  ratchetConfig,
+  runPolicyRatchets,
+  standardsDir,
+  withRepo,
+} from "./test-repo.mjs";
 
 const RUN_SCRIPT = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -19,81 +23,6 @@ const ACTION_FILE = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   "action.yml",
 );
-
-const EMPTY_GIT_CONFIG = path.join(
-  os.tmpdir(),
-  `policy-ratchets-delegation-gitconfig-${String(process.pid)}`,
-);
-
-before(() => {
-  fs.writeFileSync(EMPTY_GIT_CONFIG, "", "utf8");
-});
-
-after(() => {
-  fs.rmSync(EMPTY_GIT_CONFIG, { force: true });
-});
-
-function gitEnv() {
-  return {
-    ...process.env,
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: EMPTY_GIT_CONFIG,
-    GIT_AUTHOR_NAME: "Test",
-    GIT_AUTHOR_EMAIL: "test@example.invalid",
-    GIT_COMMITTER_NAME: "Test",
-    GIT_COMMITTER_EMAIL: "test@example.invalid",
-  };
-}
-
-function git(cwd, args) {
-  execFileSync("git", args, { cwd, env: gitEnv(), stdio: "ignore" });
-}
-
-function writeFakeStandards(root) {
-  const dir = path.join(root, "components", "policy-ratchets");
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(
-    path.join(dir, "check-policy-ratchets.mjs"),
-    [
-      "export function collectGitBinaryPaths() {",
-      "  return new Set();",
-      "}",
-      "export function evaluatePolicyRatchets(input) {",
-      "  const bidiFixtures = (input.bidiFiles ?? []).filter((f) =>",
-      "    f.path.startsWith('.github/') && f.path.includes('/fixtures/') && f.content.includes('\\u202E'),",
-      "  );",
-      "  const blockingFindings = bidiFixtures.map((f) => ({",
-      "    rule: 'bidi-unicode',",
-      "    file: f.path,",
-      "    line: 1,",
-      "    severity: 'error',",
-      "    message: 'standards-engine-detected-bidi',",
-      "  }));",
-      "  const maxParams = input.ratchets?.maxParams ?? 5;",
-      "  for (const f of input.files ?? []) {",
-      "    if (f.content.includes('function tooMany(') && maxParams < 4) {",
-      "      blockingFindings.push({",
-      "        rule: 'max-params',",
-      "        file: f.path,",
-      "        line: 1,",
-      "        severity: 'error',",
-      "        message: 'Function tooMany has 4 parameters (max ' + String(maxParams) + ')',",
-      "      });",
-      "    }",
-      "  }",
-      "  return {",
-      "    ok: blockingFindings.length === 0,",
-      "    mode: input.mode ?? 'auto',",
-      "    blockingFindings,",
-      "    advisoryFindings: [],",
-      "    mutationReport: { status: 'absent', survived: 0, killed: 0, findings: [] },",
-      "  };",
-      "}",
-      "",
-    ].join("\n"),
-    "utf8",
-  );
-}
 
 test("check-policy-ratchets action.yml declares standards-ref and download-standards step", () => {
   const raw = fs.readFileSync(ACTION_FILE, "utf8");
@@ -105,29 +34,53 @@ test("check-policy-ratchets action.yml declares standards-ref and download-stand
   );
 });
 
-test("resolvePolicyRatchetsEngine delegates to standards when CLI exists and falls back to automation-core when absent", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "policy-standards-"));
+test("a standards checkout without the engine fails the check and records the failure", async () => {
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "policy-standards-"));
+  const engineModules = ["check-policy-ratchets.mjs", "lib/code-scanners.mjs"];
+  const partial = path.join(empty, "partial");
+  const partialEngine = path.join(partial, "components", "policy-ratchets");
+  fs.mkdirSync(partialEngine, { recursive: true });
+  fs.writeFileSync(path.join(partialEngine, engineModules[0]), "");
   try {
-    const fallback = await resolvePolicyRatchetsEngine(dir);
-    assert.equal(fallback.source, "automation-core");
-
-    writeFakeStandards(dir);
-    const delegated = await resolvePolicyRatchetsEngine(dir);
-    assert.equal(delegated.source, "standards");
-    assert.ok(
-      delegated.cliPath.endsWith(
-        path.join("components", "policy-ratchets", "check-policy-ratchets.mjs"),
-      ),
+    for (const [root, reason] of [
+      [undefined, /STANDARDS_DIR is not set/u],
+      [" ", /STANDARDS_DIR is not set/u],
+      [empty, /check-policy-ratchets\.mjs does not exist/u],
+      [partial, /code-scanners\.mjs does not exist/u],
+    ]) {
+      await assert.rejects(() => loadRatchetEngine(root), reason);
+    }
+    withRepo(
+      { "automation.json": ratchetConfig({}) },
+      { "src/a.mjs": "export const a = 1;\n" },
+      (dir) => {
+        const output = path.join(empty, "github.out");
+        for (const root of ["", empty]) {
+          fs.writeFileSync(output, "");
+          const { status, stderr } = spawnSync(process.execPath, [RUN_SCRIPT], {
+            encoding: "utf8",
+            env: {
+              ...process.env,
+              GITHUB_WORKSPACE: dir,
+              BASE_REF: "main",
+              STANDARDS_DIR: root,
+              GITHUB_OUTPUT: output,
+            },
+          });
+          assert.equal(status, 1, stderr);
+          assert.match(stderr, /the engine cannot be read: /u);
+          assert.equal(fs.readFileSync(output, "utf8"), "outcome=failure\n");
+        }
+      },
     );
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(empty, { recursive: true, force: true });
   }
 });
 
-test("standards delegation preserves ratchet-config anti-tampering, .github/{workflows,actions} fixtures BiDi scanning, GITHUB_OUTPUT, and GITHUB_STEP_SUMMARY", async () => {
+test("standards delegation preserves ratchet-config anti-tampering, .github/{workflows,actions} fixtures BiDi scanning, GITHUB_OUTPUT, and GITHUB_STEP_SUMMARY", () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "policy-delegate-"));
   const repoDir = path.join(tmp, "repo");
-  const standardsDir = path.join(tmp, "standards");
   const githubOutput = path.join(tmp, "github.out");
   const githubSummary = path.join(tmp, "github.summary");
   fs.mkdirSync(path.join(repoDir, "src"), { recursive: true });
@@ -143,7 +96,6 @@ test("standards delegation preserves ratchet-config anti-tampering, .github/{wor
   );
   fs.writeFileSync(githubOutput, "", "utf8");
   fs.writeFileSync(githubSummary, "", "utf8");
-  writeFakeStandards(standardsDir);
 
   try {
     git(repoDir, ["init", "-b", "main"]);
@@ -201,13 +153,11 @@ test("standards delegation preserves ratchet-config anti-tampering, .github/{wor
     );
     git(repoDir, ["add", "-A"]);
 
-    const direct = await runPolicyRatchetsWithStandards({
+    const direct = runPolicyRatchets({
       rootDir: repoDir,
       baseRef: "main",
       mode: "enforcing",
-      standardsDir,
     });
-    assert.equal(direct.engineSource, "standards");
     assert.equal(direct.ok, false);
     assert.ok(
       direct.blockingFindings.some((f) => f.rule === "max-params"),

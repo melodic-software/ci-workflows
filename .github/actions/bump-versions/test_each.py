@@ -13,10 +13,11 @@ import advisories
 import pins
 import runtime
 from test_bump import NOW, POLICY, bump, release
+from test_helpers import needs_yq, require_non_none
 from test_winget import EACH_YAML, WINGET
 
 
-@unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
+@needs_yq
 class EachTest(unittest.TestCase):
     """`each:` expands one policy entry into a tool per record of a YAML or JSON list."""
 
@@ -142,6 +143,7 @@ class EachTest(unittest.TestCase):
                 bump.expand_each({"w": {**self.YAML, "file": str(file), "each": ".l"}})
 
 
+@needs_yq
 class FastTrackTest(unittest.TestCase):
     """An each: record's overrides give an official vendor's package a zero-day cooldown."""
 
@@ -156,9 +158,6 @@ class FastTrackTest(unittest.TestCase):
         },
     }
 
-    @unittest.skipUnless(
-        shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)"
-    )
     def test_an_override_moves_only_its_record_on_both_clocks(self) -> None:
         tools = bump.expand_each({"winget-user": self.ENTRY})
         gh, jq = tools["winget-user/GitHub.cli"], tools["winget-user/jqlang.jq"]
@@ -168,9 +167,7 @@ class FastTrackTest(unittest.TestCase):
         self.assertNotIn("overrides", gh)
         self.assertNotIn("cooldownDays", jq)
         sel = bump.select([release("2.98.0", 0)], "2.97.0", POLICY, gh, NOW)
-        if sel.chosen is None:
-            self.fail("expected chosen release")
-        self.assertEqual(sel.chosen.version, "2.98.0")
+        self.assertEqual(require_non_none(sel.chosen).version, "2.98.0")
         self.assertIsNone(
             bump.select([release("1.8.2", 0)], "1.8.1", POLICY, jq, NOW).chosen
         )
@@ -182,9 +179,6 @@ class FastTrackTest(unittest.TestCase):
             bump.tag_cooldown([row]), 0, "no wait from the bot's commit either"
         )
 
-    @unittest.skipUnless(
-        shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)"
-    )
     def test_an_override_naming_no_record_or_a_record_field_fails_the_policy(
         self,
     ) -> None:

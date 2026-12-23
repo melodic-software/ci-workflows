@@ -62,29 +62,23 @@ test("command lifecycle FSM verifies all (state, event) transitions and terminal
     reason: "slots available",
   });
   assert.equal(step1.ok, true);
-  if (step1.ok) {
-    assert.equal(step1.value.history[0]?.reason, "slots available");
-    snapshot = step1.value;
-  }
+  assert.equal(step1.value.history[0]?.reason, "slots available");
+  snapshot = step1.value;
 
   const step2 = transitionCommandLifecycle(snapshot, {
     event: "start",
     at: "2026-12-13T18:00:02Z",
   });
   assert.equal(step2.ok, true);
-  if (step2.ok) {
-    assert.equal("reason" in (step2.value.history[1] ?? {}), false);
-    snapshot = step2.value;
-  }
+  assert.equal("reason" in (step2.value.history[1] ?? {}), false);
+  snapshot = step2.value;
 
   const step3 = transitionCommandLifecycle(snapshot, {
     event: "validate",
     at: "2026-12-13T18:00:03Z",
   });
   assert.equal(step3.ok, true);
-  if (step3.ok) {
-    snapshot = step3.value;
-  }
+  snapshot = step3.value;
 
   const step4 = transitionCommandLifecycle(snapshot, {
     event: "complete",
@@ -92,9 +86,7 @@ test("command lifecycle FSM verifies all (state, event) transitions and terminal
     stopReason: "completed",
   });
   assert.equal(step4.ok, true);
-  if (step4.ok) {
-    snapshot = step4.value;
-  }
+  snapshot = step4.value;
 
   assert.equal(snapshot.state, "completed");
   assert.equal(snapshot.history.length, 4);
@@ -109,9 +101,7 @@ test("command lifecycle FSM verifies all (state, event) transitions and terminal
         { event, at: "2026-12-13T18:00:05Z" },
       );
       assert.equal(blocked.ok, false);
-      if (!blocked.ok) {
-        assert.equal(blocked.error.code, "terminal-state-immutable");
-      }
+      assert.equal(blocked.error.code, "terminal-state-immutable");
     }
   }
 });
@@ -128,9 +118,7 @@ test("command lifecycle FSM rejects illegal non-terminal transitions determinist
       at: "2026-12-13T18:00:01Z",
     });
     assert.equal(result.ok, false);
-    if (!result.ok) {
-      assert.equal(result.error.code, "invalid-lifecycle-transition");
-    }
+    assert.equal(result.error.code, "invalid-lifecycle-transition");
   }
 
   for (const sourceState of ["preparing", "running", "validating"] as const) {
@@ -144,11 +132,9 @@ test("command lifecycle FSM rejects illegal non-terminal transitions determinist
       },
     );
     assert.equal(handoff.ok, true);
-    if (handoff.ok) {
-      assert.equal(handoff.value.state, "handed-off");
-      assert.equal(handoff.value.handoffReason, "credit-stop");
-      assert.equal(handoff.value.stopReason, "budget-exhausted");
-    }
+    assert.equal(handoff.value.state, "handed-off");
+    assert.equal(handoff.value.handoffReason, "credit-stop");
+    assert.equal(handoff.value.stopReason, "budget-exhausted");
   }
   for (const activeState of [
     "queued",
@@ -165,9 +151,7 @@ test("command lifecycle FSM rejects illegal non-terminal transitions determinist
         { event, at: "2026-12-13T18:00:03Z" },
       );
       assert.equal(outcome.ok, true);
-      if (outcome.ok) {
-        assert.equal(outcome.value.state, expectedState);
-      }
+      assert.equal(outcome.value.state, expectedState);
     }
   }
 });

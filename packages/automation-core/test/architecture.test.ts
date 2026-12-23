@@ -21,7 +21,7 @@ const BUILTIN_SET = new Set(
   builtinModules.map((name) => name.replace(/^node:/u, "")),
 );
 
-export const EXPECTED_CAPABILITIES = [
+const EXPECTED_CAPABILITIES = [
   "architecture-scanning",
   "code-simplification",
   "code-tidying",
@@ -73,10 +73,8 @@ function walkFiles(
   dir: string,
   {
     includeTests = false,
-    skipDirs = [],
   }: {
     readonly includeTests?: boolean;
-    readonly skipDirs?: readonly string[];
   } = {},
 ): string[] {
   if (!existsSync(dir)) return [];
@@ -84,8 +82,7 @@ function walkFiles(
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (skipDirs.includes(full)) continue;
-      out.push(...walkFiles(full, { includeTests, skipDirs }));
+      out.push(...walkFiles(full, { includeTests }));
     } else if (/\.(?:mjs|mts|ts)$/u.test(entry.name)) {
       if (!includeTests && /\.test\.(?:mjs|mts|ts)$/u.test(entry.name))
         continue;
@@ -93,6 +90,18 @@ function walkFiles(
     }
   }
   return out.sort();
+}
+
+function listDirs(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+}
+
+function toPosixRelative(root: string, file: string): string {
+  return path.relative(root, file).replaceAll("\\", "/");
 }
 
 function extractImports(source: string): string[] {
@@ -150,7 +159,7 @@ function resolveModuleImport(
   return candidate;
 }
 
-export interface ArchitectureAuditReport {
+interface ArchitectureAuditReport {
   readonly kernelViolations: readonly string[];
   readonly boundaryViolations: readonly string[];
   readonly circularChains: readonly string[];
@@ -182,10 +191,9 @@ function auditModuleBoundaries(
   capsRoot: string,
 ): string[] {
   const syncedStandardsRoot = path.join(srcRoot, SYNCED_STANDARDS_DIR_REL);
-  const skipDirs = [syncedStandardsRoot];
   const violations: string[] = [];
-  for (const file of walkFiles(sharedRoot, { skipDirs })) {
-    const rel = path.relative(srcRoot, file).replaceAll("\\", "/");
+  for (const file of walkFiles(sharedRoot)) {
+    const rel = toPosixRelative(srcRoot, file);
     const sharedDir = rel.split("/")[1] ?? "";
     for (const spec of extractImports(readFileSync(file, "utf8"))) {
       if (ZERO_IO_SHARED_DIRS.has(sharedDir) && isNodeBuiltin(spec)) {
@@ -205,18 +213,12 @@ function auditModuleBoundaries(
     }
   }
 
-  const capDirs = existsSync(capsRoot)
-    ? readdirSync(capsRoot, { withFileTypes: true })
-        .filter((d) => d.isDirectory())
-        .map((d) => d.name)
-    : [];
-  for (const capName of capDirs) {
+  for (const capName of listDirs(capsRoot)) {
     for (const file of walkFiles(path.join(capsRoot, capName), {
       includeTests: true,
-      skipDirs,
     })) {
       const isTestFile = /\.test\.(?:mjs|ts)$/u.test(file);
-      const relFile = path.relative(srcRoot, file).replaceAll("\\", "/");
+      const relFile = toPosixRelative(srcRoot, file);
       for (const spec of extractImports(readFileSync(file, "utf8"))) {
         if (isNodeBuiltin(spec)) {
           if (!isTestFile && !IO_ALLOWED_CAPABILITIES.has(capName)) {
@@ -227,9 +229,7 @@ function auditModuleBoundaries(
         if (spec.startsWith("#shared/")) continue;
         const resolved = resolveModuleImport(file, spec, sharedRoot);
         if (resolved === null) continue;
-        const relTarget = path
-          .relative(srcRoot, resolved)
-          .replaceAll("\\", "/");
+        const relTarget = toPosixRelative(srcRoot, resolved);
         if (relTarget === "index.ts" || relTarget === "index.mjs") {
           violations.push(`${relFile} imported root barrel ${spec}`);
           continue;
@@ -251,8 +251,7 @@ function auditModuleBoundaries(
 }
 
 function auditCircularImports(srcRoot: string, sharedRoot: string): string[] {
-  const skipDirs = [path.join(srcRoot, SYNCED_STANDARDS_DIR_REL)];
-  const files = walkFiles(srcRoot, { skipDirs });
+  const files = walkFiles(srcRoot);
   const graph = new Map<string, string[]>();
   for (const file of files) {
     const deps: string[] = [];
@@ -296,10 +295,9 @@ function auditCodeHygiene(
   srcRoot: string,
   actionScriptsRoot: string,
 ): string[] {
-  const skipDirs = [path.join(srcRoot, SYNCED_STANDARDS_DIR_REL)];
   const violations: string[] = [];
-  for (const file of walkFiles(srcRoot, { skipDirs })) {
-    const rel = path.relative(srcRoot, file).replaceAll("\\", "/");
+  for (const file of walkFiles(srcRoot)) {
+    const rel = toPosixRelative(srcRoot, file);
     const text = readFileSync(file, "utf8");
     const lines = text.split("\n").length;
     if (lines >= MAX_MODULE_LINES) {
@@ -340,10 +338,7 @@ function auditCapabilities(capsRoot: string): string[] {
   if (!existsSync(capsRoot)) {
     return ["src/capabilities directory missing"];
   }
-  const actual = readdirSync(capsRoot, { withFileTypes: true })
-    .filter((d) => d.isDirectory())
-    .map((d) => d.name)
-    .sort();
+  const actual = listDirs(capsRoot);
   if (JSON.stringify(actual) !== JSON.stringify(EXPECTED_CAPABILITIES)) {
     violations.push(
       `capabilities mismatch: expected [${EXPECTED_CAPABILITIES.join(", ")}], got [${actual.join(", ")}]`,
@@ -370,11 +365,10 @@ function auditCapabilities(capsRoot: string): string[] {
 }
 
 function auditReadonlyInterfaces(srcRoot: string): string[] {
-  const skipDirs = [path.join(srcRoot, SYNCED_STANDARDS_DIR_REL)];
   const violations: string[] = [];
-  for (const file of walkFiles(srcRoot, { includeTests: false, skipDirs })) {
+  for (const file of walkFiles(srcRoot)) {
     if (!file.endsWith(".ts") && !file.endsWith(".mts")) continue;
-    const rel = path.relative(srcRoot, file).replaceAll("\\", "/");
+    const rel = toPosixRelative(srcRoot, file);
     if (rel.startsWith("shared/agent-execution/")) continue;
     const lines = readFileSync(file, "utf8").split("\n");
     let inExportedInterface = false;
@@ -396,7 +390,7 @@ function auditReadonlyInterfaces(srcRoot: string): string[] {
   return violations;
 }
 
-export function auditArchitecture({
+function auditArchitecture({
   srcRoot,
   actionScriptsRoot,
 }: {
@@ -427,32 +421,14 @@ test("Rule 1-8: automation-core preserves vertical slice boundaries, zero-I/O pu
       "run-automation-core",
     ),
   });
-  assert.deepEqual(
-    report.kernelViolations,
-    [],
-    report.kernelViolations.join("\n"),
-  );
-  assert.deepEqual(
-    report.boundaryViolations,
-    [],
-    report.boundaryViolations.join("\n"),
-  );
-  assert.deepEqual(report.circularChains, [], report.circularChains.join("\n"));
-  assert.deepEqual(
-    report.hygieneViolations,
-    [],
-    report.hygieneViolations.join("\n"),
-  );
-  assert.deepEqual(
-    report.capabilityViolations,
-    [],
-    report.capabilityViolations.join("\n"),
-  );
-  assert.deepEqual(
-    report.mutableInterfaceViolations,
-    [],
-    report.mutableInterfaceViolations.join("\n"),
-  );
+  assert.deepEqual(report, {
+    kernelViolations: [],
+    boundaryViolations: [],
+    circularChains: [],
+    hygieneViolations: [],
+    capabilityViolations: [],
+    mutableInterfaceViolations: [],
+  });
 });
 
 test("capabilities cannot import each other by path, by package name or from a co-located test", (t) => {

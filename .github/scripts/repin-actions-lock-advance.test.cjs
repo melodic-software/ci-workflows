@@ -7,7 +7,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const {
-  actionsDir,
+  officialTags,
   LOCK,
   WORKFLOW,
   CI,
@@ -238,9 +238,7 @@ test("ci-workflows uses are read from the target copy without its links", (t) =>
 });
 
 test("the uses pattern ends a key at a flow-style comma or brace, and nowhere else", () => {
-  const { usesPattern } = require(
-    path.join(actionsDir, "repin-actions-lock", "official-tags.cjs"),
-  );
+  const { usesPattern } = require(officialTags);
   const pattern = usesPattern([CHECKOUT]);
   const matches = (line) =>
     spawnSync("grep", ["-qiE", "--", pattern], { input: line }).status === 0;
@@ -505,6 +503,62 @@ test("a newly synced managed workflow is registered in the lock and advances cle
   assert.match(result.output, /^changed=true$/mu);
 });
 
+test("a workflow the sync renamed changes its name in the lock", (t) => {
+  const retired = ".github/workflows/on-review-hosted.yml";
+  const added = ".github/workflows/on-review.yml";
+  const committed = {
+    ...COMMITTED,
+    workflows: { ...COMMITTED.workflows, [retired]: [CI] },
+  };
+  const options = {
+    committed,
+    files: { [added]: `steps:\n  - uses: ${CI}\n` },
+    managedWorkflows: [added],
+  };
+  const result = advance(t, { ...options, retiredWorkflows: [retired] });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(
+    result.after,
+    renderLock({
+      workflows: { ...COMMITTED.workflows, [added]: [CI] },
+      dependencies: {
+        ...COMMITTED.dependencies,
+        [CI]: { commit: NEW, uses: [SETUP] },
+      },
+    }),
+  );
+});
+
+test("a retired workflow takes the official action that only it used out of the lock", (t) => {
+  const retired = ".github/workflows/on-review-hosted.yml";
+  const committed = officialLock({ [CLAUDE]: OLD });
+  committed.workflows = { [WORKFLOW]: [CHECKOUT, CI], [retired]: [CLAUDE] };
+  const result = advanceOfficial(
+    t,
+    {},
+    { committed, retiredWorkflows: [retired] },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.after.includes(CHECKOUT));
+  assert.ok(!result.after.includes(retired));
+  assert.ok(!result.after.includes(CLAUDE));
+});
+
+test("a retired workflow that the sync did not delete keeps its lock entry", (t) => {
+  const kept = ".github/workflows/on-review-hosted.yml";
+  const committed = {
+    ...COMMITTED,
+    workflows: { ...COMMITTED.workflows, [kept]: [CI] },
+  };
+  const result = advance(t, {
+    committed,
+    files: { [kept]: `steps:\n  - uses: ${CI}\n` },
+    retiredWorkflows: [kept],
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.after.includes(`'${kept}':`));
+});
+
 test("registering newly synced workflows keeps the locked commit of a moved tag they share", (t) => {
   const steps = ".github/workflows/on-review.yml";
   const calls = ".github/workflows/on-schedule.yml";
@@ -597,21 +651,12 @@ test("a newly synced workflow registers while an official action ci-workflows us
 
 test("an already-drifted ci-workflows entry with incomplete-lockfile recovers and advances cleanly", (t) => {
   const missingPin = `actions/setup-dotnet@${"d".repeat(40)}`;
-  const driftedCommitted = {
-    ...COMMITTED,
-    dependencies: {
-      "actions/checkout@v7": { commit: OLD },
-      [CI]: { commit: OLD, uses: [SETUP] },
-      [SETUP]: { commit: "a".repeat(40) },
-    },
-  };
   const nextUpstream = {
     ...UPSTREAM,
     [CI]: { commit: NEW, uses: [SETUP, missingPin] },
     [missingPin]: { commit: "d".repeat(40) },
   };
   const result = advance(t, {
-    committed: driftedCommitted,
     upstream: nextUpstream,
     incomplete: [{ dependency: missingPin, required_by: CI }],
   });
@@ -622,9 +667,8 @@ test("an already-drifted ci-workflows entry with incomplete-lockfile recovers an
     renderLock({
       ...COMMITTED,
       dependencies: {
-        "actions/checkout@v7": { commit: OLD },
+        ...COMMITTED.dependencies,
         [CI]: { commit: NEW, uses: [SETUP, missingPin] },
-        [SETUP]: { commit: "a".repeat(40) },
         [missingPin]: { commit: "d".repeat(40) },
       },
     }),

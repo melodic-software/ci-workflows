@@ -127,6 +127,11 @@ class FinishTests(unittest.TestCase):
         self.assertEqual(self.finish("job-token").returncode, 0)
         self.assertEqual(self.engine_calls(), [f"summary --out {self.out}"])
 
+    def test_the_upload_keeps_the_results_for_30_days(self) -> None:
+        action = (HERE / "action.yml").read_text(encoding="utf-8")
+        upload = action.partition("uses: actions/upload-artifact@")[2]
+        self.assertIn("\n        retention-days: 30\n", upload)
+
     def test_fails_without_results(self) -> None:
         run = self.finish()
         self.assertEqual(run.returncode, 1)

@@ -87,6 +87,15 @@ export interface MutationChainVerificationResult {
 
 export const GENESIS_CHAIN_DIGEST = "0".repeat(64);
 
+/** Digest of one chain link. `previous` joins the digests with "," when a link has several parents. */
+export function computeChainDigest(
+  stage: "generation" | "execution" | "merge" | "classification",
+  previous: string,
+  payloadHash: string,
+): string {
+  return sha256Hex(`${stage}|${previous}|${payloadHash}`);
+}
+
 export function computeGenerationPayloadHash(
   baseSha: string,
   headSha: string,
@@ -171,8 +180,10 @@ export function buildGenerationChainLink(input: {
     input.headSha,
     input.mutants,
   );
-  const chainDigest = sha256Hex(
-    `generation|${GENESIS_CHAIN_DIGEST}|${payloadHash}`,
+  const chainDigest = computeChainDigest(
+    "generation",
+    GENESIS_CHAIN_DIGEST,
+    payloadHash,
   );
   return {
     schemaVersion: 1,
@@ -206,8 +217,10 @@ export function buildPartitionExecutionReceipt(input: {
     outcomes: input.outcomes,
   };
   const payloadHash = computePartitionPayloadHash(base);
-  const chainDigest = sha256Hex(
-    `execution|${input.generationDigest}|${payloadHash}`,
+  const chainDigest = computeChainDigest(
+    "execution",
+    input.generationDigest,
+    payloadHash,
   );
   return { ...base, payloadHash, chainDigest };
 }
@@ -237,8 +250,10 @@ export function buildMergedExecutionReceipt(input: {
     allPartitionsGitDiffClean,
   };
   const payloadHash = computeMergePayloadHash(previousDigests, counts);
-  const chainDigest = sha256Hex(
-    `merge|${previousDigests.join(",")}|${payloadHash}`,
+  const chainDigest = computeChainDigest(
+    "merge",
+    previousDigests.join(","),
+    payloadHash,
   );
   return {
     schemaVersion: 1,
@@ -258,8 +273,10 @@ export function buildClassificationChainLink(input: {
   const payloadHash = computeClassificationPayloadHash(
     input.classifiedSurvivors,
   );
-  const chainDigest = sha256Hex(
-    `classification|${input.mergeDigest}|${payloadHash}`,
+  const chainDigest = computeChainDigest(
+    "classification",
+    input.mergeDigest,
+    payloadHash,
   );
   return {
     schemaVersion: 1,

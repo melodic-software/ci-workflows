@@ -3,10 +3,11 @@ name: Run Checks
 on:
   workflow_call:
     inputs:
-      runner:
-        description: Runner label for the check job (required; no default so private callers cannot silently bill hosted runners).
+      runner: { description: Ignored. Each job names its own runner role., type: string }
+      runner-role:
+        description: Runner role for both check jobs.
         type: string
-        required: true
+        default: BUILD
       filters:
         description: Newline-separated `detect-changes` filter groups, added to the shipped `default-filters.txt`. Name a check only to run it on more files. The comment lint, line cap and policy ratchets run whatever the groups say.
         type: string
@@ -34,14 +35,12 @@ on:
         description: Propagated W3C `traceparent` for downstream workflows.
         value: ${{ jobs.run-checks.outputs.traceparent }}
 
-permissions:
-  contents: read
-  pull-requests: read
+permissions: {}
 
 jobs:
   run-checks:
     name: Core Checks
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || 'ubuntu-24.04' }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -85,18 +84,16 @@ jobs:
       - name: Restore shared check tool cache
         id: tool_cache
         uses: $/.github/actions/setup-check-tool-cache
-        with:
-          mode: restore
       - name: Pre-warm standards checkout for linters
         id: standards
         if: ${{ steps.opts.outputs.needs-standards == 'true' }}
         uses: $/.github/actions/download-standards
       - parallel:
-          - name: Lint comments added by the change
+          - name: Lint comments
             id: comment_lint
             if: ${{ steps.opts.outputs.comment-lint == 'true' }}
             continue-on-error: true
-            timeout-minutes: 8
+            timeout-minutes: ${{ steps.opts.outputs.comment-lint-scope == 'repo' && 12 || 8 }}
             uses: $/.github/actions/check-comment-lint
             with:
               scope: ${{ steps.opts.outputs.comment-lint-scope }}
@@ -170,23 +167,24 @@ jobs:
             with:
               files: ${{ steps.opts.outputs.check-jsonschema-files }}
               builtin-schema: ${{ steps.opts.outputs.check-jsonschema-builtin-schema }}
-      - name: Check max file lines policy
-        id: max_file_lines
-        if: ${{ steps.opts.outputs.max-file-lines == 'true' }}
-        continue-on-error: true
-        timeout-minutes: 8
-        uses: $/.github/actions/check-max-file-lines
-        with:
-          mode: ${{ steps.opts.outputs.max-file-lines-mode }}
-      - name: Check policy ratchets
-        id: policy_ratchets
-        if: ${{ steps.opts.outputs.policy-ratchets == 'true' }}
-        continue-on-error: true
-        timeout-minutes: 8
-        uses: $/.github/actions/check-policy-ratchets
-        with:
-          config-path: ${{ steps.opts.outputs.config-path }}
-          mode: ${{ steps.opts.outputs.policy-ratchets-mode }}
+      - parallel:
+          - name: Check max file lines policy
+            id: max_file_lines
+            if: ${{ steps.opts.outputs.max-file-lines == 'true' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/check-max-file-lines
+            with:
+              mode: ${{ steps.opts.outputs.max-file-lines-mode }}
+          - name: Check policy ratchets
+            id: policy_ratchets
+            if: ${{ steps.opts.outputs.policy-ratchets == 'true' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/check-policy-ratchets
+            with:
+              config-path: ${{ steps.opts.outputs.config-path }}
+              mode: ${{ steps.opts.outputs.policy-ratchets-mode }}
       - name: Validate configuration files against their schemas
         id: configuration_schemas
         if: ${{ !cancelled() }}
@@ -242,24 +240,26 @@ jobs:
         uses: $/.github/actions/verify-actions-lock
         with:
           require-lockfile: ${{ steps.opts.outputs.zizmor-require-lockfile }}
-      - name: Check private repository runners
-        id: hosted_runners
-        if: ${{ steps.opts.outputs.zizmor == 'true' && !contains(steps.detect.outputs.skipped, ',zizmor,') }}
+      - name: Check runner roles
+        id: runner_roles
+        if: ${{ !cancelled() && github.repository_owner == 'melodic-software' }}
         continue-on-error: true
         timeout-minutes: 5
-        uses: $/.github/actions/check-hosted-runners
+        uses: $/.github/actions/check-runner-roles
         with:
-          base-sha: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          variables: ${{ github.event.repository.private && toJSON(vars) || '' }}
       - name: Check runner, concurrency and naming policies
         id: workflow_policies
-        if: ${{ steps.opts.outputs.zizmor == 'true' && !contains(steps.detect.outputs.skipped, ',zizmor,') }}
+        if: ${{ (steps.opts.outputs.zizmor == 'true' || steps.opts.outputs.enforced-policies != '') && !contains(steps.detect.outputs.skipped, ',zizmor,') }}
         continue-on-error: true
         timeout-minutes: 8
         uses: $/.github/actions/check-workflow-policies
         with:
           mode: ${{ steps.opts.outputs.workflow-policies }}
+          policies: ${{ steps.opts.outputs.zizmor != 'true' && steps.opts.outputs.enforced-policies || '' }}
+          enforced-policies: ${{ steps.opts.outputs.enforced-policies }}
       - name: Warn that the advisory policies did not finish
-        if: ${{ !cancelled() && steps.opts.outputs.workflow-policies == 'advisory' && steps.workflow_policies.outcome == 'failure' }}
+        if: ${{ !cancelled() && steps.opts.outputs.workflow-policies == 'advisory' && steps.opts.outputs.enforced-policies == '' && steps.workflow_policies.outcome == 'failure' }}
         shell: bash
         run: >-
           echo "::warning title=Workflow policies::The runner, concurrency and naming policies did not finish, so this run does not judge them. Fix what the policy step above reports, or re-run the job after a download error. Not a fix: removing the check."
@@ -292,8 +292,8 @@ jobs:
           ZIZMOR_CONFIG: ${{ steps.zizmor_config.outcome }}
           ZIZMOR: ${{ steps.zizmor.outcome }}
           ACTIONS_LOCK: ${{ steps.actions_lock.outcome }}
-          HOSTED_RUNNERS: ${{ steps.hosted_runners.outcome }}
-          WORKFLOW_POLICIES: ${{ steps.opts.outputs.workflow-policies == 'advisory' && steps.workflow_policies.outcome == 'failure' && 'skipped' || steps.workflow_policies.outcome }}
+          RUNNER_ROLES: ${{ steps.runner_roles.outcome }}
+          WORKFLOW_POLICIES: ${{ steps.opts.outputs.workflow-policies == 'advisory' && steps.opts.outputs.enforced-policies == '' && steps.workflow_policies.outcome == 'failure' && 'skipped' || steps.workflow_policies.outcome }}
           OUTCOME_PAYLOAD: ${{ runner.temp }}/automation-checks-outcome.json
         with:
           runner: bash
@@ -333,7 +333,7 @@ jobs:
 
   run-repo-code-checks:
     name: Run Repository Code Checks
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || 'ubuntu-24.04' }}
     cache-mode: read
     timeout-minutes: 15
     permissions:
@@ -376,8 +376,6 @@ jobs:
       - name: Restore shared check tool cache
         id: tool_cache
         uses: $/.github/actions/setup-check-tool-cache
-        with:
-          mode: restore
       - name: Pre-warm standards checkout for linters
         if: ${{ steps.opts.outputs.repo-code-needs-standards == 'true' }}
         uses: $/.github/actions/download-standards
@@ -417,6 +415,8 @@ jobs:
             continue-on-error: true
             timeout-minutes: 8
             uses: $/.github/actions/check-shfmt
+            with:
+              extra-globs: ${{ steps.opts.outputs.shell-globs }}
           - name: Analyze PowerShell with PSScriptAnalyzer
             id: psscriptanalyzer
             if: ${{ steps.opts.outputs.psscriptanalyzer == 'true' && !contains(steps.detect.outputs.skipped, ',psscriptanalyzer,') }}

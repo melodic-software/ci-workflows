@@ -7,6 +7,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const { evaluate } = require("./actions-expression.cjs");
+const { switchMatrixOutputs } = require("./switch-matrix-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -36,11 +37,8 @@ const configStepOf = (file) =>
     .find((step) => step.with?.command === "resolve-config");
 
 /** Runs a command of the core action; returns its outputs and its step summary. */
-function runCore(command, env, stage = "", config = undefined) {
+function runCore(command, env, stage = "") {
   const dir = makeTemporaryDirectory("provider-breakers-");
-  if (config !== undefined) {
-    fs.writeFileSync(path.join(dir, "automation.json"), JSON.stringify(config));
-  }
   const files = {
     GITHUB_OUTPUT: path.join(dir, "output"),
     GITHUB_STEP_SUMMARY: path.join(dir, "summary"),
@@ -110,46 +108,6 @@ for (const file of LANES) {
     }
   });
 }
-
-test("the breaker follows the provider that the stage would use", () => {
-  for (const [provider, breaker] of [
-    ["claude", "ANTHROPIC_PROVIDER_DISABLED"],
-    ["codex", "OPENAI_PROVIDER_DISABLED"],
-    ["openai-compatible", "OPENAI_PROVIDER_DISABLED"],
-    ["gemini", "GOOGLE_PROVIDER_DISABLED"],
-    ["ollama", ""],
-  ]) {
-    for (const name of BREAKERS) {
-      const { output } = runCore(
-        "resolve-config",
-        { AUTOMATION_PROVIDER: provider, [name]: "true" },
-        "code-review",
-      );
-      assert.equal(
-        output("stage-enabled"),
-        String(name !== breaker),
-        `${provider} with ${name}`,
-      );
-    }
-  }
-});
-
-test("the breaker follows the provider that automation.json sets for the stage", () => {
-  const config = { stages: { "code-review": { provider: "codex" } } };
-  for (const name of BREAKERS) {
-    const { output } = runCore(
-      "resolve-config",
-      { [name]: "true" },
-      "code-review",
-      config,
-    );
-    assert.equal(
-      output("stage-enabled"),
-      String(name !== "OPENAI_PROVIDER_DISABLED"),
-      name,
-    );
-  }
-});
 
 const STAGE_ON = "steps.config.outputs.stage-enabled == 'true'";
 const ISSUE_SELECTED = "steps.allocate.outputs.selected-issue != ''";
@@ -332,33 +290,7 @@ test("a disabled exploration or research plans nothing", () => {
   }
 });
 
-/** The switch step's outputs for a review whose three stages use Claude. */
-function reviewSwitches(env) {
-  const file = path.join(makeTemporaryDirectory("review-switches-"), "output");
-  execFileSync(
-    "bash",
-    [path.join(__dirname, "automation-pr-switch-matrix.sh")],
-    {
-      env: {
-        PATH: process.env.PATH,
-        GITHUB_OUTPUT: file,
-        ORG_ON: "true",
-        REPO_ON: "true",
-        CODE_PROV: "claude",
-        SEC_PROV: "claude",
-        SPEC_PROV: "claude",
-        ...env,
-      },
-    },
-  );
-  return Object.fromEntries(
-    fs
-      .readFileSync(file, "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => line.split(/=(.*)/su).slice(0, 2)),
-  );
-}
+const reviewSwitches = (env) => switchMatrixOutputs("claude", env);
 
 test("each review stage is switched off by its own provider and by the automation switch", () => {
   const stages = ["code", "sec", "spec"];

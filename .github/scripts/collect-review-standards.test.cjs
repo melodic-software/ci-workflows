@@ -218,6 +218,10 @@ test("review prompts reference org-review.md within manifest caps and exclude sp
     codePrompt.includes(".automation-context/org-review.md"),
     "code-review.md must reference .automation-context/org-review.md",
   );
+  assert.ok(
+    codePrompt.includes(".automation-context/glossary.md"),
+    "code-review.md must reference .automation-context/glossary.md",
+  );
   assert.equal(
     codePrompt.includes("When `AGENTS.md`, `CLAUDE.md`, or a rules file"),
     false,

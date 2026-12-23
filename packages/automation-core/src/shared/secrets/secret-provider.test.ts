@@ -249,24 +249,17 @@ test("resolveSecretCredential exchanges OIDC token with broker endpoint and reje
 });
 
 test("parseStructuredAgentCredential rejects malformed JSON or missing non-local secret", () => {
-  assert.throws(
-    () =>
-      parseStructuredAgentCredential("{bad-json", {
-        provider: "env",
-        authMode: "metered-api-key",
-        envVar: "OPENAI_API_KEY",
-        secretName: "OPENAI_API_KEY",
-      }),
-    SecurityGuardError,
-  );
-  assert.throws(
-    () =>
-      parseStructuredAgentCredential("   ", {
-        provider: "env",
-        authMode: "metered-api-key",
-        envVar: "OPENAI_API_KEY",
-        secretName: "OPENAI_API_KEY",
-      }),
-    SecurityGuardError,
-  );
+  for (const raw of ["{bad-json", "   "]) {
+    assert.throws(
+      () =>
+        parseStructuredAgentCredential(raw, {
+          provider: "env",
+          authMode: "metered-api-key",
+          envVar: "OPENAI_API_KEY",
+          secretName: "OPENAI_API_KEY",
+        }),
+      SecurityGuardError,
+      JSON.stringify(raw),
+    );
+  }
 });

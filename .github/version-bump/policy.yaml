@@ -8,13 +8,11 @@ prNotes:
 
 exceptions:
   - tool: actionlint
-    reason: The kjanat/actionlint fork's version numbers overlap upstream's, so its pins carry attestation-source-digest, the release tag's commit, which pr-require-checks verifies with the asset's build attestation. The engine has no source for a tag's commit, so version, sha256 and the attestation inputs move together by hand.
-  - tool: markdownlint-cli2
-    reason: The markdownlint action follows melodic-software/standards' markdownlint-cli2 pin and never runs ahead of it (.github/actions/markdownlint/action.yml).
+    reason: The kjanat/actionlint fork's version numbers overlap upstream's, so attestation.json beside the action names the release tag's commit (sourceDigest), which pr-require-checks verifies with the asset's build attestation. The engine has no source for a tag's commit, so version, sha256, both SHA256_ARM64 values and sourceDigest move together by hand.
   - tool: node
     reason: .node-version is a standards node-runtime managed file, and the biome and markdownlint node-version defaults must equal it (.github/scripts/node-version-agreement.test.cjs); standards moves it.
   - tool: govulncheck
-    reason: pr-run-checks-go.yml pins the module's go.sum hash (GOVULNCHECK_MODULE_SUM), which the engine has no digest source for.
+    reason: .github/actions/run-govulncheck/action.yml pins the module's go.sum hash (module-sum), which the engine has no digest source for. version, module-sum and docs/conventions/ecosystems/go.yaml move together by hand; https://sum.golang.org/lookup/golang.org/x/vuln@v<version> gives the hash.
   - tool: osslsigncode
     reason: The bump-versions installer takes the Ubuntu 24.04 archive package, which changes only with the runner image's release; there is no upstream release to track.
 
@@ -33,9 +31,9 @@ tools:
     fields:
       - path: .inputs.sha256.default
         digest: {assetFile: 'shellcheck-v{version}.linux.x86_64.tar.gz'}
-      - path: .runs.steps[0].env.SHA256_ARM64
-        digest: {assetFile: 'shellcheck-v{version}.linux.aarch64.tar.gz'}
       - path: .runs.steps[2].env.SHA256_ARM64
+        digest: {assetFile: 'shellcheck-v{version}.linux.aarch64.tar.gz'}
+      - path: .runs.steps[4].env.SHA256_ARM64
         digest: {assetFile: 'shellcheck-v{version}.linux.aarch64.tar.gz'}
 
   actionlint-shellcheck:
@@ -246,31 +244,20 @@ tools:
     verify:
       unverified: a version named in a convention's text, not a download; the typos entry pins the digest of what CI downloads.
 
-  golangci-lint-linux:
+  golangci-lint:
     class: third-party
     group: golangci-lint
     line: major
-    file: .github/workflows/pr-run-checks-go.yml
-    version: .jobs["check-linux"].env.GOLANGCI_LINT_VERSION
+    file: .github/actions/install-golangci-lint/action.yml
+    version: .inputs.version.default
     source: {type: github-release, repo: golangci/golangci-lint, tagPrefix: v}
     verify:
       checksums: {asset: 'golangci-lint-{version}-checksums.txt', algo: sha256}
     fields:
-      - path: .jobs["check-linux"].env.GOLANGCI_LINT_SHA256
+      - path: .inputs.sha256.default
         digest: {asset: 'golangci-lint-{version}-linux-amd64.tar.gz'}
-
-  golangci-lint-windows:
-    class: third-party
-    group: golangci-lint
-    line: major
-    file: .github/workflows/pr-run-checks-go.yml
-    version: .jobs["check-windows"].env.GOLANGCI_LINT_VERSION
-    source: {type: github-release, repo: golangci/golangci-lint, tagPrefix: v}
-    verify:
-      checksums: {asset: 'golangci-lint-{version}-checksums.txt', algo: sha256}
-    fields:
-      - path: .jobs["check-windows"].env.GOLANGCI_LINT_SHA256
-        digest: {asset: 'golangci-lint-{version}-windows-amd64.zip'}
+      - path: .inputs["sha256-arm64"].default
+        digest: {asset: 'golangci-lint-{version}-linux-arm64.tar.gz'}
 
   golangci-lint-convention:
     class: third-party
@@ -280,7 +267,7 @@ tools:
     version: '.["tool-pin"]."golangci-lint"'
     source: {type: github-release, repo: golangci/golangci-lint, tagPrefix: v}
     verify:
-      unverified: a version named in a convention's text, not a download; the golangci-lint-linux entry pins the digest of what CI downloads.
+      unverified: a version named in a convention's text, not a download; the golangci-lint entry pins the digest of what CI downloads.
     fields:
       - path: {regex: 'golangci-lint ([0-9.]+) and govulncheck '}
         template: '{version}'
@@ -290,7 +277,7 @@ tools:
     cooldownDays: 1
     line: major
     file: .github/actions/repin-actions-lock/action.yml
-    version: .inputs.version.default
+    version: .runs.steps[0].env.RELOCK_VERSION
     source: {type: github-release, repo: github/gh-actions-lock, tagPrefix: v}
     verify:
       attestation:
@@ -298,7 +285,7 @@ tools:
         signerWorkflow: github/gh-actions-lock/.github/workflows/release.yml
         assets: [linux-amd64, linux-arm64]
     fields:
-      - path: .inputs.sha256.default
+      - path: .runs.steps[0].env.RELOCK_SHA256
         digest: {assetFile: linux-amd64}
       - path: .runs.steps[0].env.RELOCK_SHA256_ARM64
         digest: {assetFile: linux-arm64}
@@ -586,22 +573,6 @@ tools:
     file: .github/actions/check-static-analysis/tools/yamllint.mjs
     version: {regex: '^const PINNED_YAMLLINT_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$'}
     source: {type: pypi, package: yamllint}
-
-  golangci-lint-static-analysis:
-    class: third-party
-    trustTier: ecosystem
-    group: golangci-lint
-    line: major
-    file: .github/actions/check-static-analysis/install-golangci.sh
-    version: {regex: '^version="([0-9]+\.[0-9]+\.[0-9]+)"$'}
-    source: {type: github-release, repo: golangci/golangci-lint, tagPrefix: v}
-    verify:
-      checksums: {asset: 'golangci-lint-{version}-checksums.txt', algo: sha256}
-    fields:
-      - path: {regex: '^sha256="([0-9a-f]{64})"$'}
-        digest: {asset: 'golangci-lint-{version}-linux-amd64.tar.gz'}
-      - path: {regex: '^sha256_arm64="([0-9a-f]{64})"$'}
-        digest: {asset: 'golangci-lint-{version}-linux-arm64.tar.gz'}
 
   hadolint-static-analysis:
     class: third-party

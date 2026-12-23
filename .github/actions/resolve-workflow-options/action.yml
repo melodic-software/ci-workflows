@@ -30,9 +30,6 @@ outputs:
   resolved-json:
     description: Compact JSON object of all resolved option key-value strings.
     value: ${{ steps.resolve.outputs.resolved-json }}
-  adapter-command:
-    description: Resolved `adapter-command` option.
-    value: ${{ steps.resolve.outputs.adapter-command }}
   advisory-clones-count:
     description: Resolved `advisory-clones-count` option.
     value: ${{ steps.resolve.outputs.advisory-clones-count }}
@@ -93,9 +90,6 @@ outputs:
   code-stage-config:
     description: Resolved `code-stage-config` option.
     value: ${{ steps.resolve.outputs.code-stage-config }}
-  codex-cli-version:
-    description: Resolved `codex-cli-version` option.
-    value: ${{ steps.resolve.outputs.codex-cli-version }}
   command-label:
     description: Resolved `command-label` option.
     value: ${{ steps.resolve.outputs.command-label }}
@@ -177,9 +171,6 @@ outputs:
   fallback-reason:
     description: Resolved `fallback-reason` option.
     value: ${{ steps.resolve.outputs.fallback-reason }}
-  gemini-cli-version:
-    description: Resolved `gemini-cli-version` option.
-    value: ${{ steps.resolve.outputs.gemini-cli-version }}
   harness:
     description: Resolved `harness` option.
     value: ${{ steps.resolve.outputs.harness }}
@@ -429,6 +420,9 @@ outputs:
   switch-flags:
     description: Resolved `switch-flags` option.
     value: ${{ steps.resolve.outputs.switch-flags }}
+  target-mode:
+    description: Resolved `target-mode` option.
+    value: ${{ steps.resolve.outputs.target-mode }}
   targets:
     description: Resolved `targets` option.
     value: ${{ steps.resolve.outputs.targets }}

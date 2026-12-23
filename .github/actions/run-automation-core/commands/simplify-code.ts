@@ -15,17 +15,14 @@ import {
   writeLaneDocuments,
 } from "./patch-lane-output.ts";
 import { nonBlankString } from "./payload.ts";
-import {
-  loadPromotableWorkspaceConfig,
-  readOptionalPayload,
-} from "./shared.ts";
+import { loadWorkspaceConfig, readOptionalPayload } from "./shared.ts";
 import { toStringArray } from "./work-wip-normalize.ts";
 
 function planSimplifyExecution(
   ctx: CommandExecutionContext,
   payload: Readonly<Record<string, unknown>>,
 ): CommandResult {
-  const { config } = loadPromotableWorkspaceConfig(ctx, payload);
+  const { config } = loadWorkspaceConfig(ctx);
   const prNumber = Number(payload.prNumber ?? 0);
   const explicitTargets = toStringArray(payload.targets);
   const explicitHead = nonBlankString(payload.explicitHeadSha) !== undefined;

@@ -3,6 +3,8 @@
  * `.github/dependabot.yml`.
  */
 
+import { trimChar } from "#shared/runtime/index.ts";
+
 const DEPENDABOT_ENTRY_RE =
   /^(\s*)-\s+package-ecosystem:\s*["']?([A-Za-z0-9_-]+)/u;
 const DEPENDABOT_KEY_RE = /^\s*([A-Za-z0-9_-]+):\s*(.*)$/u;
@@ -116,7 +118,7 @@ function extractPipGroupsFromEntries(
   for (const entry of entries) {
     if (entry.ecosystem !== "pip") continue;
     const literalDirs = entry.directories
-      .map((dir) => dir.replace(/^\/+|\/+$/gu, ""))
+      .map((dir) => trimChar(dir, "/"))
       .filter((dir) => dir !== "" && !/[*?]/u.test(dir));
     if (literalDirs.length < 2) continue;
     for (const group of entry.groups) {

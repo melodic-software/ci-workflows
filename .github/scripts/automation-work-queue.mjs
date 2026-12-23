@@ -9,6 +9,8 @@ import {
   readIssueField,
   readIssuePriority,
   readIssueSize,
+  readIssueState,
+  readLabelNames,
   UNREAD_COMMENTS,
 } from "./automation-work-markers.mjs";
 
@@ -101,6 +103,48 @@ export async function resolveActiveRunIssueNumber(
   return -runId;
 }
 
+/** The slots that older runs of this workflow hold, read as far as GitHub answers. */
+export async function listActiveWork({ github, context, core }) {
+  const activeWork = [];
+  try {
+    const currentRun = await withBoundedRetry(() =>
+      github.rest.actions.getWorkflowRun({
+        ...context.repo,
+        run_id: context.runId,
+      }),
+    );
+    const workflowId = currentRun.data?.workflow_id;
+    if (!workflowId) return activeWork;
+    const activeRuns = await withBoundedRetry(() =>
+      github.rest.actions.listWorkflowRuns({
+        ...context.repo,
+        workflow_id: workflowId,
+        status: "in_progress",
+        per_page: 50,
+      }),
+    );
+    for (const run of activeRuns.data?.workflow_runs || []) {
+      if (run.id >= context.runId) continue;
+      const issueNumber = await resolveActiveRunIssueNumber(
+        github,
+        context.repo,
+        run.id,
+        core,
+        run.run_attempt,
+      );
+      activeWork.push({
+        issueNumber,
+        slotId: `slot-${activeWork.length + 1}`,
+      });
+    }
+  } catch (error) {
+    core?.info?.(
+      `Skipping active workflow-run CONWIP check: ${error?.message || error}`,
+    );
+  }
+  return activeWork;
+}
+
 export async function isPrivateRepoWithoutReadToken({
   github,
   context,
@@ -186,6 +230,10 @@ export async function fetchIssueComments(github, repo, issueNumber) {
     }
     return ordered;
   }
+  return fetchIssueCommentsByRest(github, repo, issueNumber);
+}
+
+export async function fetchIssueCommentsByRest(github, repo, issueNumber) {
   if (typeof github?.rest?.issues?.listComments !== "function") {
     return [];
   }
@@ -296,16 +344,10 @@ async function resolveExplicitCandidate({
     const labels = (issue.labels || []).map((l) =>
       typeof l === "string" ? l : l.name || "",
     );
-    const state =
-      String(issue.state || "open")
-        .trim()
-        .toLowerCase() === "closed"
-        ? "closed"
-        : "open";
     return [
       {
         number: issue.number,
-        state,
+        state: readIssueState(issue),
         priority: "critical",
         labels,
         blockedByCount: 0,
@@ -325,16 +367,16 @@ async function resolveExplicitCandidate({
   if (gqlIssue) {
     issueNumber = gqlIssue.number ?? explicitNumber;
     workStatus = readIssueField(gqlIssue, "work status");
-    labels = (gqlIssue.labels?.nodes || [])
-      .map((l) => l?.name || "")
-      .filter(Boolean);
+    labels = readLabelNames(gqlIssue.labels?.nodes);
     size = readIssueSize(gqlIssue, labels);
-    latestFailure = await readLatestFailure(
-      github,
-      repo,
-      explicitNumber,
-      gqlIssue.comments,
-    );
+    if (size !== "large") {
+      latestFailure = await readLatestFailure(
+        github,
+        repo,
+        explicitNumber,
+        gqlIssue.comments,
+      );
+    }
   } else {
     const issue = (
       await withBoundedRetry(() =>
@@ -343,25 +385,12 @@ async function resolveExplicitCandidate({
     ).data;
     item = issue;
     issueNumber = issue.number ?? explicitNumber;
-    state =
-      String(issue.state || "open")
-        .trim()
-        .toLowerCase() === "closed"
-        ? "closed"
-        : "open";
-    labels = (issue.labels || [])
-      .map((l) => (typeof l === "string" ? l : l.name || ""))
-      .filter(Boolean);
+    state = readIssueState(issue);
+    labels = readLabelNames(issue.labels);
     size = readIssueSize(issue, labels);
-    if (typeof github.rest?.issues?.listComments === "function") {
-      latestFailure = parseLatestFailureMarker(
-        await fetchIssueComments(
-          { rest: github.rest, paginate: github.paginate },
-          repo,
-          explicitNumber,
-        ),
-      );
-    }
+    latestFailure = parseLatestFailureMarker(
+      await fetchIssueCommentsByRest(github, repo, explicitNumber),
+    );
   }
   const skipReason = getCandidateSkipReason({ size, latestFailure, nowMs });
   if (skipReason) {
@@ -412,45 +441,7 @@ export async function fetchCandidateQueue({
     context.repo,
     trustedList,
   );
-  const activeWork = [];
-  try {
-    const currentRun = await withBoundedRetry(() =>
-      github.rest.actions.getWorkflowRun({
-        ...context.repo,
-        run_id: context.runId,
-      }),
-    );
-    const workflowId = currentRun.data?.workflow_id;
-    if (workflowId) {
-      const activeRuns = await withBoundedRetry(() =>
-        github.rest.actions.listWorkflowRuns({
-          ...context.repo,
-          workflow_id: workflowId,
-          status: "in_progress",
-          per_page: 50,
-        }),
-      );
-      for (const run of activeRuns.data.workflow_runs || []) {
-        if (run.id !== context.runId && run.id < context.runId) {
-          const issueNumber = await resolveActiveRunIssueNumber(
-            github,
-            context.repo,
-            run.id,
-            core,
-            run.run_attempt,
-          );
-          activeWork.push({
-            issueNumber,
-            slotId: `slot-${activeWork.length + 1}`,
-          });
-        }
-      }
-    }
-  } catch (error) {
-    core.info(
-      `Skipping active workflow-run CONWIP check: ${error.message || error}`,
-    );
-  }
+  const activeWork = await listActiveWork({ github, context, core });
   let candidates = [];
   const isManualDispatch =
     String(env.IS_MANUAL_DISPATCH || "")
@@ -473,16 +464,17 @@ export async function fetchCandidateQueue({
       if (!item || workStatus !== "agent-ready") {
         continue;
       }
-      const labels = (item.labels?.nodes || [])
-        .map((l) => l?.name || "")
-        .filter(Boolean);
+      const labels = readLabelNames(item.labels?.nodes);
       const size = readIssueSize(item, labels);
-      const latestFailure = await readLatestFailure(
-        github,
-        context.repo,
-        item.number,
-        item.comments,
-      );
+      const latestFailure =
+        size === "large"
+          ? null
+          : await readLatestFailure(
+              github,
+              context.repo,
+              item.number,
+              item.comments,
+            );
       const skipReason = getCandidateSkipReason({ size, latestFailure, nowMs });
       if (skipReason) {
         core?.info?.(`Skipping work item #${item.number}: ${skipReason}.`);
@@ -525,9 +517,8 @@ export async function fetchCandidateQueue({
       bypassLabels: JSON.parse(env.BYPASS_LABELS || "[]"),
     },
   };
-  const payloadFile = env.PAYLOAD_FILE || env.ALLOCATION_PAYLOAD;
-  if (!payloadFile) {
+  if (!env.PAYLOAD_FILE) {
     throw new Error("PAYLOAD_FILE is required.");
   }
-  fs.writeFileSync(payloadFile, JSON.stringify(payload), "utf8");
+  fs.writeFileSync(env.PAYLOAD_FILE, JSON.stringify(payload), "utf8");
 }

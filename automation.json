@@ -40,9 +40,6 @@
       "biome": false,
       "golangci": false,
       "commentLint": true,
-      "checkJsonschema": true,
-      "checkJsonschemaFiles": ".github/dependabot.yml",
-      "checkJsonschemaBuiltinSchema": "vendor.dependabot",
       "machineSpecificPathsExclude": ":(exclude).github/actions/check-machine-paths/check-machine-specific-paths.test.sh"
     },
     "ratchets": {
@@ -76,25 +73,19 @@
     "trustedBots": ["claude", "chatgpt-codex-connector"]
   },
   "execution": {
-    "policy": {
-      "blockedCapabilityTiers": ["fast"]
-    },
     "defaultHarness": "claude-code",
-    "harnesses": ["claude-code", "codex-cli", "gemini-cli"],
     "stages": {
       "work-triage": {
         "enabled": true,
         "profile": {
-          "workType": "triage",
-          "capabilityTier": "balanced"
+          "workType": "triage"
         },
         "effort": "medium"
       },
       "exploration": {
         "enabled": true,
         "profile": {
-          "workType": "exploration",
-          "capabilityTier": "balanced"
+          "workType": "exploration"
         },
         "effort": "medium",
         "maxTurns": 25
@@ -102,8 +93,7 @@
       "research": {
         "enabled": true,
         "profile": {
-          "workType": "research",
-          "capabilityTier": "frontier"
+          "workType": "research"
         },
         "effort": "high",
         "maxTurns": 35
@@ -111,8 +101,7 @@
       "work-implementation": {
         "enabled": true,
         "profile": {
-          "workType": "coding",
-          "capabilityTier": "frontier"
+          "workType": "coding"
         },
         "effort": "medium",
         "escalateOn": ["deterministic-failure"]
@@ -129,8 +118,7 @@
       "security-review": {
         "enabled": true,
         "profile": {
-          "workType": "security",
-          "capabilityTier": "frontier"
+          "workType": "security"
         },
         "effort": "high",
         "mode": "enforcing"

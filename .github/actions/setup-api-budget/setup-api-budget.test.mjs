@@ -269,15 +269,21 @@ const NOW_MS = 1_700_000_000_000;
 const RESET = NOW_MS / 1000 + 600;
 const API_URL = "https://api.github.com/repos/acme/demo";
 
-function latchIn(dir, lines) {
+function testLatch(lines, options) {
   return createRateLimitLatch({
     now: () => NOW_MS,
     log: (line) => lines.push(line),
     fail: () => lines.push("failed"),
-    limits: () => apiLimits({ defaultsPath: null }),
-    stopFile: join(dir, "stop"),
     hold: false,
     budgetMs: 0,
+    ...options,
+  });
+}
+
+function latchIn(dir, lines) {
+  return testLatch(lines, {
+    limits: () => apiLimits({ defaultsPath: null }),
+    stopFile: join(dir, "stop"),
   });
 }
 
@@ -309,14 +315,9 @@ test("the latch warns once under the read floor and names the quota left", async
 
 test("the latch stops at the stop floor and names the quota left", async () => {
   const lines = [];
-  const latch = createRateLimitLatch({
-    now: () => NOW_MS,
-    log: (line) => lines.push(line),
-    fail: () => lines.push("failed"),
+  const latch = testLatch(lines, {
     limits: () => ({ "github-token": { "stop-floor": 0.1 } }),
     stopFile: null,
-    hold: false,
-    budgetMs: 0,
   });
   await latch.observe(API_URL, quotaResponse(200, 50), { token: "" });
   assert.deepEqual(lines, [

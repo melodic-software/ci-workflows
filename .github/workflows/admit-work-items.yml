@@ -4,9 +4,9 @@ on:
   workflow_call:
     inputs:
       runner:
-        description: Runner label for deterministic work-item admission. Required with no default.
+        description: Ignored. Each job names its own runner role.
         type: string
-        required: true
+        default: ''
       issue-number:
         description: Optional explicit positive integer issue number to evaluate for admission.
         type: string
@@ -66,7 +66,7 @@ jobs:
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:

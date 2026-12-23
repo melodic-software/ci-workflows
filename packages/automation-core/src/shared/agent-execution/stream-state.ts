@@ -88,30 +88,16 @@ export function extractUsageFromRecord(raw: unknown): Partial<AgentUsage> {
   if (rec === null) {
     return {};
   }
-  const promptDetails = asRecord(rec.prompt_tokens_details);
-  const completionDetails = asRecord(rec.completion_tokens_details);
   return {
-    inputTokens: asNumber(
-      rec.input_tokens ?? rec.prompt_tokens ?? rec.inputTokens,
-    ),
-    outputTokens: asNumber(
-      rec.output_tokens ?? rec.completion_tokens ?? rec.outputTokens,
-    ),
+    inputTokens: asNumber(rec.input_tokens ?? rec.inputTokens),
+    outputTokens: asNumber(rec.output_tokens ?? rec.outputTokens),
     cacheReadTokens: asNumber(
-      rec.cache_read_input_tokens ??
-        rec.cached_input_tokens ??
-        rec.cached ??
-        promptDetails?.cached_tokens ??
-        rec.cacheReadTokens,
+      rec.cache_read_input_tokens ?? rec.cacheReadTokens,
     ),
     cacheWriteTokens: asNumber(
       rec.cache_creation_input_tokens ?? rec.cacheWriteTokens,
     ),
-    reasoningTokens: asNumber(
-      rec.reasoning_tokens ??
-        completionDetails?.reasoning_tokens ??
-        rec.reasoningTokens,
-    ),
+    reasoningTokens: asNumber(rec.reasoning_tokens ?? rec.reasoningTokens),
     ...(typeof rec.contextWindow === "number"
       ? { contextWindowTokens: rec.contextWindow }
       : {}),
@@ -147,26 +133,5 @@ export function parseJsonFromMarkdownText(text: string): unknown {
     return JSON.parse(candidate);
   } catch {
     return undefined;
-  }
-}
-
-export function normalizeHarnessAlias(harnessOrProvider: string): HarnessId {
-  switch (harnessOrProvider) {
-    case "claude":
-    case "claude-code":
-    case "anthropic":
-      return "claude-code";
-    case "codex":
-    case "codex-cli":
-    case "openai":
-      return "codex-cli";
-    case "gemini":
-    case "gemini-cli":
-    case "google":
-      return "gemini-cli";
-    case "opencode":
-      return "opencode";
-    default:
-      return "openai-compatible-http";
   }
 }

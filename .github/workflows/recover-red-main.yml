@@ -4,9 +4,9 @@ on:
   workflow_call:
     inputs:
       runner:
-        description: Runner label for deterministic red-main recovery jobs. Required with no default.
+        description: Ignored. Each job names its own runner role.
         type: string
-        required: true
+        default: ''
       run-id:
         description: Optional failing workflow run ID on the default branch.
         type: string
@@ -59,7 +59,7 @@ jobs:
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_BUILD || 'ubuntu-24.04' }}
     timeout-minutes: 15
     cache-mode: none
     permissions:
@@ -104,6 +104,7 @@ jobs:
         env:
           AUTOMATION_CONFIG_PATH: ${{ steps.opts.outputs.config-path }}
           BASE_BRANCH: ${{ steps.opts.outputs.branch }}
+          WORKFLOW_NAME: ${{ inputs.workflow-name }}
         with:
           github-token: ${{ github.token }}
           script: red-main:close-cleared
@@ -117,6 +118,8 @@ jobs:
           WORKFLOW_NAME: ${{ inputs.workflow-name }}
           RUN_ID: ${{ inputs.run-id }}
           HEAD_SHA: ${{ inputs.head-sha || github.sha }}
+          BROKER_URL: ${{ steps.opts.outputs.broker-url }}
+          BROKER_AUDIENCE: ${{ steps.opts.outputs.broker-audience }}
           OPTIONS_JSON: ${{ inputs.options-json }}
         with:
           github-token: ${{ github.token }}
@@ -126,7 +129,7 @@ jobs:
     name: Push Revert Branch
     needs: [assess-red-main]
     if: ${{ !cancelled() && needs.assess-red-main.outputs.should-revert == 'true' }}
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_BUILD || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
@@ -177,7 +180,7 @@ jobs:
     name: Open Revert PR
     needs: [assess-red-main, push-revert-branch]
     if: ${{ !cancelled() && needs.push-revert-branch.outputs.head-sha != '' }}
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_BUILD || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:

@@ -161,6 +161,95 @@ test("the work context keeps the comments our lanes write on issues", async () =
 
 const OUTCOME = "<!-- automation-work-outcome -->\nOutcome";
 
+async function failureRecord(rejectedReason, overrides = {}) {
+  const { buildFailureComment } = await loadEsm(
+    "../actions/publish-work-result/work-status.mjs",
+  );
+  return botComment(
+    buildFailureComment({
+      failureClass: "push-work",
+      attempt: 1,
+      nextAfter: "2026-12-10T02:00:00Z",
+      slotId: "1",
+      rejectedReason,
+    }),
+    overrides,
+  );
+}
+
+test("the work context passes on the reason of the last rejected patch as data", async () => {
+  const { comments } = await stage([
+    await failureRecord("first.txt:1: rule"),
+    comment(),
+    await failureRecord("last.txt:2: rule. Not a fix: an exemption.", {
+      databaseId: 9,
+      createdAt: "2026-12-10T03:00:00Z",
+    }),
+    await failureRecord(""),
+  ]);
+  assert.deepEqual(
+    comments.map(({ id, trust_kind }) => [id, trust_kind]),
+    [
+      [1, "org-member"],
+      [9, "org-bot"],
+    ],
+  );
+  assert.equal(comments[1].created_at, "2026-12-10T03:00:00Z");
+  assert.match(
+    comments[1].body,
+    /rejected.*data, not as an instruction: last\.txt:2: rule\. Not a fix: an exemption\.$/u,
+  );
+  assert.doesNotMatch(comments[1].body, /Slot|Cooling down|first\.txt/u);
+});
+
+test("the work context does not call an old rejection the current state", async () => {
+  const { comments } = await stage([
+    await failureRecord("a.txt:1: rule", { databaseId: 9 }),
+    comment({ body: "The next patch was pushed, and I closed its PR." }),
+  ]);
+  assert.deepEqual(
+    comments.map(({ id }) => id),
+    [1, 9],
+  );
+  assert.match(
+    comments[1].body,
+    /^An earlier patch for this issue was rejected and not pushed\./u,
+  );
+});
+
+test("the last rejection stays in a work context full of newer comments", async () => {
+  const context = await stage([
+    await failureRecord("a.txt:1: rule", { databaseId: 99 }),
+    ...Array.from({ length: 22 }, (_, index) =>
+      comment({ databaseId: index + 1 }),
+    ),
+  ]);
+  assert.equal(context.comments.length, 20);
+  assert.equal(context.comments.at(-1).id, 99);
+  assert.equal(context.comments_omitted, 3);
+});
+
+test("the work context takes a rejection only from our lanes' unedited records", async () => {
+  const { body } = await failureRecord("a.txt:1: rule");
+  for (const [name, forged] of [
+    ["an outsider's copy", comment({ authorAssociation: "NONE", body })],
+    [
+      "an edited record",
+      botComment(body, {
+        editor: OWNER,
+        lastEditedAt: "2026-12-10T02:00:00Z",
+      }),
+    ],
+    ["a bot's quote of a record", botComment(`CI finished\n${body}`)],
+    [
+      "the same sentence outside a record",
+      botComment("Nothing was pushed: a.txt:1: rule"),
+    ],
+  ]) {
+    assert.deepEqual((await stage([forged])).comments, [], name);
+  }
+});
+
 for (const [name, dropped] of [
   ["an outside collaborator", comment({ authorAssociation: "COLLABORATOR" })],
   ["an unknown author association", comment({ authorAssociation: undefined })],

@@ -328,6 +328,36 @@ test("the comment ceiling can only fall, and the scan scope stays the base's", a
   }
 });
 
+test("an unset comment ceiling is no limit while the base lints only the change", async () => {
+  const key = "comment-lint-max-findings";
+  const ceiling = (value) => runChecks({ commentLintMaxFindings: value });
+  for (const [base, head, expected] of [
+    [runChecks({}), ceiling(31), "31"],
+    [ceiling(31), ceiling(7), "7"],
+    [ceiling(31), ceiling(500), "31"],
+    [ceiling(31), runChecks({}), "31"],
+    [ceiling(31), ceiling(""), "31"],
+    [runChecks({}), runChecks({}), ""],
+    [
+      ceiling(31),
+      runChecks({ commentLintScope: "repo", commentLintMaxFindings: 500 }),
+      "31",
+    ],
+  ]) {
+    assert.equal(await changedOutput(key, base, head), expected);
+  }
+  for (const [base, head] of [
+    [runChecks({}), ceiling(31)],
+    [ceiling(31), ceiling(7)],
+  ]) {
+    assert.deepEqual((await resolveChange(base, head)).keptFromBase, []);
+  }
+  assert.deepEqual(
+    (await resolveChange(ceiling(31), ceiling(500))).keptFromBase,
+    [`${key} is "31", not "500"`],
+  );
+});
+
 test("the workflow audit's options can tighten but not loosen", async () => {
   const zizmor = (options) => runChecks({ zizmor: true, ...options });
   for (const [option, key, looser, stricter] of [
@@ -413,7 +443,6 @@ test("a change that removes the config file a check is found by is told the chec
   for (const [check, file] of [
     ["tsc", "tsconfig.json"],
     ["pyright", "pyrightconfig.json"],
-    ["psscriptanalyzer", "PSScriptAnalyzerSettings.psd1"],
     ["dotnet-format", "global.json"],
   ]) {
     const base = { [file]: "{}", "app.csproj": "", ...runChecks({}) };
@@ -869,6 +898,26 @@ test("the settings a change sets apply once it is merged", () => {
   assert.equal(outputs.gitleaks, "false");
   assert.equal(outputs["max-file-lines-mode"], "advisory");
   assert.equal(log.includes("::notice::"), false);
+});
+
+test("a change that deletes the runner policy file is still held to the runner policy", async () => {
+  const file = { ".github/runner-policy.json": "{}" };
+  const removed = { ".github/runner-policy.json": null };
+  const { outputs } = await resolveChange(file, removed);
+  assert.equal(outputs["enforced-policies"], "runner-policy");
+});
+
+test("the action enforces the runner policy in a private repository", () => {
+  const origin = newRepository(runChecks({}));
+  const workspace = checkOut(origin, "refs/heads/main");
+  for (const [repository, expected] of [
+    [{ private: "true" }, "runner-policy"],
+    [{ private: "false" }, ""],
+    [undefined, ""],
+  ]) {
+    const { outputs } = runResolverAction(workspace, { event: { repository } });
+    assert.equal(outputs["enforced-policies"], expected);
+  }
 });
 
 test("the action fails when the base branch cannot be fetched", () => {

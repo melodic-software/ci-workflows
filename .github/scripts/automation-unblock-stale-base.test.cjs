@@ -29,7 +29,7 @@ test("unblock:sync-stale-base and stageUnblockPublish handle merged, already-cur
     hasAgentWork: true,
   };
 
-  const runSync = async (mergeFn, overridePlan = plan) => {
+  const runSync = async (mergeFn, rawPlan = JSON.stringify(plan)) => {
     const outputs = {};
     await syncStaleBaseBranch({
       github: { rest: { repos: { merge: mergeFn } } },
@@ -40,15 +40,12 @@ test("unblock:sync-stale-base and stageUnblockPublish handle merged, already-cur
           outputs[k] = String(v);
         },
       },
-      env: {
-        STALE_BASE_PLAN_JSON:
-          overridePlan === null ? "" : JSON.stringify(overridePlan),
-      },
+      env: { STALE_BASE_PLAN_JSON: rawPlan },
     });
     return outputs;
   };
 
-  assert.deepEqual(await runSync(async () => ({}), null), {
+  assert.deepEqual(await runSync(async () => ({}), ""), {
     "stale-base-outcome": "skipped",
     "stale-base-verdict": "proceed-to-agent",
     "stale-base-commit-sha": "",
@@ -56,7 +53,10 @@ test("unblock:sync-stale-base and stageUnblockPublish handle merged, already-cur
   });
 
   assert.deepEqual(
-    await runSync(async () => ({}), { shouldMerge: false, reason: "disabled" }),
+    await runSync(
+      async () => ({}),
+      JSON.stringify({ shouldMerge: false, reason: "disabled" }),
+    ),
     {
       "stale-base-outcome": "skipped",
       "stale-base-verdict": "proceed-to-agent",
@@ -71,27 +71,10 @@ test("unblock:sync-stale-base and stageUnblockPublish handle merged, already-cur
     "null",
   ]) {
     let mergeCalled = false;
-    const out = {};
-    await syncStaleBaseBranch({
-      github: {
-        rest: {
-          repos: {
-            merge: async () => {
-              mergeCalled = true;
-              return { status: 201, data: { sha: mergedSha } };
-            },
-          },
-        },
-      },
-      context: { repo: { owner: "acme", repo: "demo" } },
-      core: {
-        info() {},
-        setOutput(k, v) {
-          out[k] = String(v);
-        },
-      },
-      env: { STALE_BASE_PLAN_JSON: rawInvalidPlan },
-    });
+    const out = await runSync(async () => {
+      mergeCalled = true;
+      return { status: 201, data: { sha: mergedSha } };
+    }, rawInvalidPlan);
     assert.equal(mergeCalled, false);
     assert.equal(out["stale-base-outcome"], "skipped");
     assert.equal(out["stale-base-verdict"], "proceed-to-agent");
@@ -244,105 +227,97 @@ test("computeUnblockResolution and unblock:finalize-resolution resolve eligible,
     "../actions/run-automation-script/dispatch.mjs",
   );
 
-  assert.deepEqual(
-    computeUnblockResolution({
-      unblockEligible: "true",
-      unblockStatus: "pending",
-      unblockShouldEscalate: "false",
-      mintSkipStatus: "",
-      staleBaseOutcome: "skipped",
-      staleBaseVerdict: "",
-    }),
-    { eligible: true, evalStatus: "pending", shouldEscalate: false },
-  );
-
-  assert.deepEqual(
-    computeUnblockResolution({
-      unblockEligible: "true",
-      unblockStatus: "pending",
-      unblockShouldEscalate: "true",
-      mintSkipStatus: "skipped-kill-switch",
-      staleBaseOutcome: "failure",
-      staleBaseVerdict: "escalate-conflict",
-    }),
-    { eligible: false, evalStatus: "skipped", shouldEscalate: false },
-  );
-
-  assert.deepEqual(
-    computeUnblockResolution({
-      unblockEligible: "true",
-      unblockStatus: "pending",
-      unblockShouldEscalate: "false",
-      mintSkipStatus: "",
-      staleBaseOutcome: "failure",
-      staleBaseVerdict: "",
-    }),
-    { eligible: false, evalStatus: "push-failed", shouldEscalate: false },
-  );
-
-  assert.deepEqual(
-    computeUnblockResolution({
-      unblockEligible: "true",
-      unblockStatus: "pending",
-      unblockShouldEscalate: "false",
-      mintSkipStatus: "",
-      staleBaseOutcome: "success",
-      staleBaseVerdict: "exit-synced",
-    }),
-    { eligible: false, evalStatus: "unblocked", shouldEscalate: false },
-  );
-
-  assert.deepEqual(
-    computeUnblockResolution({
-      unblockEligible: "true",
-      unblockStatus: "pending",
-      unblockShouldEscalate: "false",
-      mintSkipStatus: "",
-      staleBaseOutcome: "success",
-      staleBaseVerdict: "exit-no-work",
-    }),
-    { eligible: false, evalStatus: "skipped", shouldEscalate: false },
-  );
-
-  assert.deepEqual(
-    computeUnblockResolution({
-      unblockEligible: "true",
-      unblockStatus: "pending",
-      unblockShouldEscalate: "false",
-      mintSkipStatus: "",
-      staleBaseOutcome: "success",
-      staleBaseVerdict: "escalate-conflict",
-    }),
-    { eligible: false, evalStatus: "needs-session", shouldEscalate: true },
-  );
-
-  assert.deepEqual(
-    computeUnblockResolution({
-      unblockEligible: "true",
-      unblockStatus: "pending",
-      unblockShouldEscalate: "false",
-      mintSkipStatus: "",
-      staleBaseOutcome: "success",
-      staleBaseVerdict: "proceed-to-agent",
-    }),
-    { eligible: true, evalStatus: "pending", shouldEscalate: false },
-  );
-
-  assert.deepEqual(
-    computeUnblockResolution({
-      unblockEligible: "false",
-      unblockStatus: "escalate-max-rounds",
-      unblockShouldEscalate: "true",
-      mintSkipStatus: "",
-      staleBaseOutcome: "skipped",
-      staleBaseVerdict: "",
-    }),
-    {
-      eligible: false,
-      evalStatus: "escalate-max-rounds",
-      shouldEscalate: true,
-    },
-  );
+  for (const [label, overrides, [eligible, evalStatus, shouldEscalate]] of [
+    [
+      "stale-base step skipped",
+      { staleBaseOutcome: "skipped" },
+      [true, "pending", false],
+    ],
+    [
+      "kill switch wins over a failed merge",
+      {
+        unblockShouldEscalate: "true",
+        mintSkipStatus: "skipped-kill-switch",
+        staleBaseOutcome: "failure",
+        staleBaseVerdict: "escalate-conflict",
+      },
+      [false, "skipped", false],
+    ],
+    [
+      "stale-base step failed",
+      { staleBaseOutcome: "failure" },
+      [false, "push-failed", false],
+    ],
+    [
+      "branch synced",
+      { staleBaseVerdict: "exit-synced" },
+      [false, "unblocked", false],
+    ],
+    [
+      "synced with no work left",
+      { staleBaseVerdict: "exit-no-work" },
+      [false, "skipped", false],
+    ],
+    [
+      "merge conflict",
+      { staleBaseVerdict: "escalate-conflict" },
+      [false, "needs-session", true],
+    ],
+    [
+      "base already current",
+      { staleBaseVerdict: "proceed-to-agent" },
+      [true, "pending", false],
+    ],
+    [
+      "round cap reached",
+      {
+        unblockEligible: "false",
+        unblockStatus: "escalate-max-rounds",
+        unblockShouldEscalate: "true",
+        staleBaseOutcome: "skipped",
+      },
+      [false, "escalate-max-rounds", true],
+    ],
+    [
+      "padded ineligible input",
+      {
+        unblockEligible: " false ",
+        unblockStatus: " skipped ",
+        unblockShouldEscalate: " false ",
+        staleBaseOutcome: "skipped",
+      },
+      [false, "skipped", false],
+    ],
+    [
+      "padded kill switch",
+      {
+        unblockEligible: " true ",
+        unblockShouldEscalate: " true ",
+        mintSkipStatus: " skipped-kill-switch ",
+        staleBaseOutcome: " failure ",
+      },
+      [false, "skipped", false],
+    ],
+    [
+      "unknown verdict",
+      { staleBaseVerdict: "constructor" },
+      [true, "pending", false],
+    ],
+  ]) {
+    assert.deepEqual(
+      computeUnblockResolution({
+        unblockEligible: "true",
+        unblockStatus: "pending",
+        unblockShouldEscalate: "false",
+        mintSkipStatus: "",
+        staleBaseOutcome: "success",
+        staleBaseVerdict: "",
+        ...overrides,
+      }),
+      { eligible, evalStatus, shouldEscalate },
+      label,
+    );
+  }
 
   const jsonOutputs = {};
   await dispatchAutomationScript("unblock:finalize-resolution", {
@@ -386,42 +361,6 @@ test("computeUnblockResolution and unblock:finalize-resolution resolve eligible,
     "eval-status": "push-failed",
     "should-escalate": "false",
   });
-
-  assert.deepEqual(
-    computeUnblockResolution({
-      unblockEligible: " false ",
-      unblockStatus: " skipped ",
-      unblockShouldEscalate: " false ",
-      mintSkipStatus: "",
-      staleBaseOutcome: "skipped",
-      staleBaseVerdict: "",
-    }),
-    { eligible: false, evalStatus: "skipped", shouldEscalate: false },
-  );
-
-  assert.deepEqual(
-    computeUnblockResolution({
-      unblockEligible: " true ",
-      unblockStatus: "pending",
-      unblockShouldEscalate: " true ",
-      mintSkipStatus: " skipped-kill-switch ",
-      staleBaseOutcome: " failure ",
-      staleBaseVerdict: "",
-    }),
-    { eligible: false, evalStatus: "skipped", shouldEscalate: false },
-  );
-
-  assert.deepEqual(
-    computeUnblockResolution({
-      unblockEligible: "true",
-      unblockStatus: "pending",
-      unblockShouldEscalate: "false",
-      mintSkipStatus: "",
-      staleBaseOutcome: "success",
-      staleBaseVerdict: "constructor",
-    }),
-    { eligible: true, evalStatus: "pending", shouldEscalate: false },
-  );
 
   for (const badJson of ["null", "[]", '"string"', "42"]) {
     await assert.rejects(

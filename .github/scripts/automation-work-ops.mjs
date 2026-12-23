@@ -7,31 +7,13 @@ import {
   readIssueText,
   selectWorkContextComments,
 } from "./automation-work-comments.mjs";
+import { readLabelNames } from "./automation-work-markers.mjs";
 import {
-  fetchCandidateQueue,
   fetchIssueComments,
-  getCandidateSkipReason,
-  listAllOpenPullRequests,
-  parseLatestFailureMarker,
-  resolveActiveRunIssueNumber,
-  WORK_EXPLICIT_ISSUE_QUERY,
-  WORK_ISSUE_COMMENTS_QUERY,
-  WORK_READY_ISSUES_QUERY,
   withBoundedRetry,
 } from "./automation-work-queue.mjs";
 
-export {
-  fetchCandidateQueue,
-  fetchIssueComments,
-  getCandidateSkipReason,
-  listAllOpenPullRequests,
-  parseLatestFailureMarker,
-  resolveActiveRunIssueNumber,
-  WORK_EXPLICIT_ISSUE_QUERY,
-  WORK_ISSUE_COMMENTS_QUERY,
-  WORK_READY_ISSUES_QUERY,
-  withBoundedRetry,
-};
+export { WORK_ISSUE_COMMENTS_QUERY } from "./automation-work-queue.mjs";
 
 export async function fetchOrgPrTemplate({
   github,
@@ -138,9 +120,7 @@ export async function stageWorkContext({
       .filter(Boolean),
     title,
     body,
-    labels: (issue.labels || [])
-      .map((l) => (typeof l === "string" ? l : l.name || ""))
-      .filter(Boolean),
+    labels: readLabelNames(issue.labels),
     comments: selectedComments.comments,
     comments_omitted: selectedComments.omittedCount,
     pr_template: env.PR_TEMPLATE || "",

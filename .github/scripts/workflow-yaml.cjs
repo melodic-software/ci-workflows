@@ -13,6 +13,9 @@ class WorkflowYamlError extends Error {
 const RESERVED_INDICATOR = /^[&*!%?@`]/u;
 const DOCUMENT_MARKER = /^(?:---|\.\.\.)(?:\s|$)/u;
 const SEQUENCE_ITEM = /^-(?:\s|$)/u;
+const QUOTE = /^["']/u;
+const FLOW_START = /^[[{]/u;
+const FLOW_END = /^[\]}]/u;
 const MERGE_KEY = /^<<\s*:/u;
 const PLAIN_KEY = /^([^\s:#][^:#]*?)\s*:(?:\s+(.*))?$/u;
 const BLOCK_SCALAR_HEADER = /^([|>])((?:[+-]|[1-9])*)$/u;
@@ -72,18 +75,21 @@ function closingQuote(text) {
   return -1;
 }
 
-/** Cut a trailing `#` comment, ignoring one inside a quoted span. */
-function stripComment(text) {
-  let quote = null;
+/** Each character outside quoted spans, with its index. A quote that never closes comes last. */
+function* unquoted(text) {
   for (let index = 0; index < text.length; index += 1) {
     const char = text[index];
-    if (quote) {
-      if (char === quote) quote = null;
-      else if (quote === '"' && char === "\\") index += 1;
-      continue;
-    }
-    if (char === '"' || char === "'") quote = char;
-    else if (char === "#" && (index === 0 || /\s/u.test(text[index - 1]))) {
+    const end = QUOTE.test(char) ? closingQuote(text.slice(index)) : 0;
+    if (end <= 0) yield [index, char];
+    if (end < 0) return;
+    index += end;
+  }
+}
+
+/** Cut a trailing `#` comment, ignoring one inside a quoted span. */
+function stripComment(text) {
+  for (const [index, char] of unquoted(text)) {
+    if (char === "#" && (index === 0 || /\s/u.test(text[index - 1]))) {
       return text.slice(0, index);
     }
   }
@@ -91,32 +97,37 @@ function stripComment(text) {
 }
 
 /** Split a flow collection's body at top-level commas. */
-function splitFlowEntries(body, lineNumber) {
+function splitFlowEntries(body) {
   const entries = [];
   let depth = 0;
-  let quote = null;
   let start = 0;
-  for (let index = 0; index < body.length; index += 1) {
-    const char = body[index];
-    if (quote) {
-      if (char === quote) quote = null;
-      else if (quote === '"' && char === "\\") index += 1;
-      continue;
-    }
-    if (char === '"' || char === "'") quote = char;
-    else if (char === "[" || char === "{") depth += 1;
-    else if (char === "]" || char === "}") depth -= 1;
+  for (const [index, char] of unquoted(body)) {
+    if (FLOW_START.test(char)) depth += 1;
+    else if (FLOW_END.test(char)) depth -= 1;
     else if (char === "," && depth === 0) {
       entries.push(body.slice(start, index));
       start = index + 1;
     }
   }
-  if (quote) throw new WorkflowYamlError("unterminated quote", lineNumber);
-  if (depth !== 0) {
-    throw new WorkflowYamlError("unbalanced flow collection", lineNumber);
-  }
   entries.push(body.slice(start));
   return entries.filter((entry) => entry.trim() !== "");
+}
+
+/** Index of the bracket that closes the flow collection opening `text`, or -1. */
+function closingBracket(text, lineNumber) {
+  const open = [];
+  for (const [index, char] of unquoted(text)) {
+    if (QUOTE.test(char)) {
+      throw new WorkflowYamlError("unterminated quote", lineNumber);
+    }
+    if (FLOW_START.test(char)) open.push(char === "[" ? "]" : "}");
+    if (!FLOW_END.test(char)) continue;
+    if (open.pop() !== char) {
+      throw new WorkflowYamlError("unbalanced flow collection", lineNumber);
+    }
+    if (open.length === 0) return index;
+  }
+  return -1;
 }
 
 function parseScalar(text, lineNumber) {
@@ -140,18 +151,12 @@ function parseScalar(text, lineNumber) {
 
 function parseFlow(text, lineNumber) {
   const trimmed = text.trim();
-  if (!trimmed.startsWith("[") && !trimmed.startsWith("{")) {
-    return parseScalar(trimmed, lineNumber);
+  if (!FLOW_START.test(trimmed)) return parseScalar(trimmed, lineNumber);
+  if (closingBracket(trimmed, lineNumber) !== trimmed.length - 1) {
+    throw new WorkflowYamlError("text after a flow collection", lineNumber);
   }
-  const close = trimmed.startsWith("[") ? "]" : "}";
-  if (!trimmed.endsWith(close)) {
-    throw new WorkflowYamlError(
-      "a flow collection must close on the line it opens",
-      lineNumber,
-    );
-  }
-  const entries = splitFlowEntries(trimmed.slice(1, -1), lineNumber);
-  if (close === "]") {
+  const entries = splitFlowEntries(trimmed.slice(1, -1));
+  if (trimmed.startsWith("[")) {
     return entries.map((entry) => parseFlow(entry, lineNumber));
   }
   const mapping = {};
@@ -193,15 +198,16 @@ const setKey = (mapping, key, value) =>
     configurable: true,
   });
 
-function parseInline(text, lineNumber) {
-  const trimmed = text.trim();
-  return trimmed.startsWith("[") || trimmed.startsWith("{")
-    ? parseFlow(trimmed, lineNumber)
-    : parseScalar(stripComment(trimmed), lineNumber);
+function parseInline(reader, text, lineNumber, minIndent) {
+  const inline = stripComment(text).trim();
+  return FLOW_START.test(inline)
+    ? parseFlow(reader.takeFlow(inline, lineNumber, minIndent), lineNumber)
+    : parseScalar(inline, lineNumber);
 }
 
 /** Decide whether a line opens a mapping entry or is a bare scalar node. */
 function classifyLine(text, lineNumber) {
+  if (FLOW_START.test(text)) return { kind: "scalar" };
   if (text.startsWith('"') || text.startsWith("'")) {
     const end = closingQuote(text);
     if (end < 0) throw new WorkflowYamlError("unterminated quote", lineNumber);
@@ -292,6 +298,21 @@ class Reader {
     return line;
   }
 
+  /** Join the lines of a flow collection. Its last bracket may align with the owning key. */
+  takeFlow(opening, lineNumber, minIndent) {
+    let text = opening;
+    while (closingBracket(text, lineNumber) < 0) {
+      const line = this.peek();
+      const least = FLOW_END.test(line?.text) ? minIndent - 1 : minIndent;
+      if (line === null || line.indent < least) {
+        throw new WorkflowYamlError("unclosed flow collection", lineNumber);
+      }
+      this.take();
+      text += ` ${stripComment(line.text).trim()}`;
+    }
+    return text;
+  }
+
   /**
    * Consume a block scalar's body: every following line indented past the
    * owning key, plus the blank lines interleaved with them.
@@ -338,7 +359,7 @@ function parseNode(reader, indent) {
     return parseMapping(reader, indent);
   }
   reader.take();
-  return parseInline(line.text, line.number);
+  return parseInline(reader, line.text, line.number, indent);
 }
 
 function parseSequence(reader, indent) {
@@ -424,7 +445,9 @@ function parseEntryValue(reader, rawInline, line, indent) {
       indent,
     );
   }
-  if (inline !== "") return parseInline(rawInline, line.number);
+  if (inline !== "") {
+    return parseInline(reader, rawInline, line.number, indent + 1);
+  }
   const next = reader.peek();
   if (next === null || next.indent < indent) return null;
   if (next.indent === indent) {

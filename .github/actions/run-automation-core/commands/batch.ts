@@ -14,7 +14,6 @@ export interface BatchStepSpec {
   readonly promptFile?: string | undefined;
   readonly jsonSchemaFile?: string | undefined;
   readonly allowWorkspaceOverride?: boolean | undefined;
-  readonly promoteStaleVerifiers?: boolean | undefined;
   readonly payloadFile?: string | undefined;
   readonly useDefaultPayloadFile?: boolean | undefined;
   readonly payload?: unknown;
@@ -36,7 +35,6 @@ export interface CommandExecutionContext {
   readonly promptFile: string;
   readonly jsonSchemaFile: string;
   readonly allowWorkspaceOverride: boolean;
-  readonly promoteStaleVerifiers: boolean;
   readonly warn?: ((message: string) => void) | undefined;
   readonly payloadFile: string;
   readonly payload?: unknown;
@@ -128,14 +126,11 @@ export function buildStepContext(
             base.allowWorkspaceOverride && step.allowWorkspaceOverride,
         }
       : {}),
-    ...(typeof step.promoteStaleVerifiers === "boolean"
-      ? { promoteStaleVerifiers: step.promoteStaleVerifiers }
-      : {}),
     payloadFile:
       typeof step.payloadFile === "string"
         ? step.payloadFile
         : step.useDefaultPayloadFile === true
-          ? String(base.payloadFile ?? "")
+          ? base.payloadFile
           : "",
     payload: step.payload,
   };

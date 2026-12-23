@@ -3,6 +3,13 @@ import test from "node:test";
 
 import { applyDropIn, applyManagedSettings, main } from "./apply.ts";
 
+const DEPS = {
+  nodePath: "node",
+  actionDir: "/actions/apply-claude-managed-settings",
+  writeStdout: () => {},
+  writeStderr: () => {},
+};
+
 test("applyManagedSettings validates settings then installs root-owned 644 managed-settings.json", () => {
   const calls: Array<{
     command: string;
@@ -12,8 +19,7 @@ test("applyManagedSettings validates settings then installs root-owned 644 manag
   const rc = applyManagedSettings(
     { SETTINGS: '{"apiKeyHelper":""}' },
     {
-      nodePath: "node",
-      actionDir: "/actions/apply-claude-managed-settings",
+      ...DEPS,
       spawn: (command, args, options) => {
         calls.push({
           command,
@@ -22,8 +28,6 @@ test("applyManagedSettings validates settings then installs root-owned 644 manag
         });
         return { status: 0, stdout: "", stderr: "" };
       },
-      writeStdout: () => {},
-      writeStderr: () => {},
     },
   );
   assert.equal(rc, 0);
@@ -58,8 +62,7 @@ test("applyManagedSettings fails closed without writing when sudo is unavailable
   const rc = applyManagedSettings(
     { SETTINGS: "{}" },
     {
-      nodePath: "node",
-      actionDir: "/actions/apply-claude-managed-settings",
+      ...DEPS,
       spawn: (command, args) => {
         calls.push(`${command} ${args.join(" ")}`);
         if (command === "sudo" && args[0] === "-n") {
@@ -68,7 +71,6 @@ test("applyManagedSettings fails closed without writing when sudo is unavailable
         return { status: 0, stdout: "", stderr: "" };
       },
       writeStdout: (chunk) => stdout.push(chunk),
-      writeStderr: () => {},
     },
   );
   assert.equal(rc, 1);
@@ -82,8 +84,7 @@ test("applyDropIn fails closed without invoking sudo when drop-in validation fai
   const rc = applyDropIn(
     { DROP_IN_FILE: "bad.json", DROP_IN_NAME: "x" },
     {
-      nodePath: "node",
-      actionDir: "/actions/apply-claude-managed-settings",
+      ...DEPS,
       spawn: (command) => {
         calls.push(command);
         return {
@@ -93,7 +94,6 @@ test("applyDropIn fails closed without invoking sudo when drop-in validation fai
         };
       },
       writeStdout: (chunk) => stdout.push(chunk),
-      writeStderr: () => {},
     },
   );
   assert.equal(rc, 1);
@@ -117,8 +117,7 @@ test("applyDropIn stops at the first failing sudo step and returns its status", 
   const rc = applyDropIn(
     { DROP_IN_NAME: "x" },
     {
-      nodePath: "node",
-      actionDir: "/actions/apply-claude-managed-settings",
+      ...DEPS,
       spawn: (command, args, options) => {
         calls.push({
           line: [command, ...args].join(" "),
@@ -128,7 +127,6 @@ test("applyDropIn stops at the first failing sudo step and returns its status", 
           ? { status: 4, stdout: "", stderr: "chown refused\n" }
           : { status: 0, stdout: "checked", stderr: "" };
       },
-      writeStdout: () => {},
       writeStderr: (chunk) => stderr.push(chunk),
     },
   );

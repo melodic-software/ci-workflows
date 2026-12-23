@@ -3,7 +3,9 @@ description: >-
   Resolve effective run-checks options by merging options-json,
   automation.json, and defaults into flat step outputs. With a base branch,
   automation.json is read there too and the stricter setting of the two wins,
-  so a change cannot switch off or loosen the checks that judge it.
+  so a change cannot switch off or loosen the checks that judge it. On
+  `schedule` and `workflow_dispatch`, which have no change to judge, the comment
+  lint reads the whole repository and `osv-scanner` in `auto` mode enforces.
 
 inputs:
   config-path:
@@ -58,7 +60,7 @@ outputs:
     description: Effective scan scope (`diff` or `repo`) for `check-comment-lint`.
     value: ${{ steps.resolve.outputs.comment-lint-scope }}
   comment-lint-max-findings:
-    description: Effective optional ratchet ceiling for `check-comment-lint` in `repo` scope.
+    description: Effective optional ratchet ceiling for `check-comment-lint` in `repo` scope, or `unlimited` on a `schedule` or `workflow_dispatch` run without one.
     value: ${{ steps.resolve.outputs.comment-lint-max-findings }}
   typos:
     description: Effective boolean toggle (`true` or `false`) for `typos`.
@@ -94,7 +96,7 @@ outputs:
     description: Effective boolean toggle (`true` or `false`) for `shellcheck`.
     value: ${{ steps.resolve.outputs.shellcheck }}
   shell-globs:
-    description: Effective newline-separated extra pathspecs for `shellcheck`.
+    description: Effective newline-separated extra pathspecs for `shellcheck` and `check-shfmt`.
     value: ${{ steps.resolve.outputs.shell-globs }}
   shell-extra-exclude-codes:
     description: Effective comma-separated ShellCheck codes suppressed on `shell-globs`.
@@ -260,6 +262,13 @@ outputs:
   workflow-policies:
     description: Effective mode (`advisory` or `enforcing`) for inline `check-workflow-policies`, which runs where `zizmor` runs.
     value: ${{ steps.resolve.outputs.workflow-policies }}
+  enforced-policies:
+    description: >-
+      `runner-policy` when the repository is private or has
+      `.github/runner-policy.json`, here or on the base branch; else empty.
+      `check-workflow-policies` then runs without `zizmor` too and fails on
+      that policy in every mode.
+    value: ${{ steps.resolve.outputs.enforced-policies }}
 
 runs:
   using: composite
@@ -273,7 +282,7 @@ runs:
         GITHUB_SERVER_URL: ${{ github.server_url }}
       run: |
         bash "$GITHUB_ACTION_PATH/../check-max-file-lines/run.sh" fetch || {
-          echo "::error::resolve-run-checks-options: cannot fetch the base branch $BASE_REF. A change may not be judged by its own check settings alone, so this run stops. Fix: re-run the job; if it fails again, correct the cause git names above. Not a fix: editing automation.json or emptying base-ref." >&2
+          echo "::error::resolve-run-checks-options: cannot fetch the base branch $BASE_REF. A change may not be judged by its own check settings alone, so this run stops. Fix: re-run the job; if it fails again, correct the cause named above. Not a fix: editing automation.json or emptying base-ref." >&2
           exit 1
         }
     - name: Ensure Node is available
@@ -288,4 +297,5 @@ runs:
         RUN_MANAGED_FILES_GUARD: ${{ inputs.run-managed-files-guard }}
         RUN_ZIZMOR: ${{ inputs.run-zizmor }}
         BASE_REF: ${{ inputs.base-ref }}
+        IS_PRIVATE_REPOSITORY: ${{ github.event.repository.private }}
       run: node "$GITHUB_ACTION_PATH/resolve.ts"

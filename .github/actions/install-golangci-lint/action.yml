@@ -1,38 +1,36 @@
 name: Install Golangci Lint
 description: >-
-  Download, SHA-256 verify, extract, and version-check the pinned Linux or
-  Windows golangci-lint binary into RUNNER_TEMP.
+  Download, SHA-256 verify, extract, and version-check the pinned Linux
+  golangci-lint binary into RUNNER_TEMP.
 
 inputs:
   version:
     description: Exact golangci-lint release version to download and verify.
-    required: true
+    default: 2.16.0
   sha256:
-    description: Lowercase SHA-256 digest of the target-platform release archive.
-    required: true
+    description: >-
+      Lowercase SHA-256 digest of the linux-amd64 release archive at `version`.
+      Change together with `version`.
+    default: 9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758
+  sha256-arm64:
+    description: >-
+      Lowercase SHA-256 digest of the linux-arm64 release archive at `version`.
+      Change together with `version`.
+    default: 528fd13315d32c624407cbd1f8e0193cbb469c3911ff5c998fbc5a40091e1066
 
 outputs:
   binary:
     description: Absolute path to the verified golangci-lint binary.
-    value: ${{ steps.install-win.outputs.binary || steps.install-linux.outputs.binary }}
+    value: ${{ steps.install.outputs.binary }}
 
 runs:
   using: composite
   steps:
-    - name: Install verified golangci-lint (Windows)
-      id: install-win
-      if: ${{ runner.os == 'Windows' }}
-      shell: pwsh
-      env:
-        GOLANGCI_LINT_VERSION: ${{ inputs.version }}
-        GOLANGCI_LINT_SHA256: ${{ inputs.sha256 }}
-      run: '& "$env:GITHUB_ACTION_PATH/install-windows.ps1"'
-
-    - name: Install verified golangci-lint (Linux)
-      id: install-linux
-      if: ${{ runner.os != 'Windows' }}
+    - name: Install verified golangci-lint
+      id: install
       shell: bash
       env:
         GOLANGCI_LINT_VERSION: ${{ inputs.version }}
         GOLANGCI_LINT_SHA256: ${{ inputs.sha256 }}
+        GOLANGCI_LINT_SHA256_ARM64: ${{ inputs.sha256-arm64 }}
       run: bash "$GITHUB_ACTION_PATH/install-linux.sh"

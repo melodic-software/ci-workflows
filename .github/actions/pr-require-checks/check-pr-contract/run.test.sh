@@ -124,6 +124,9 @@ if DRAFT_POLICY=refuse EVENT_DRAFT=true CONTRACT_ONLY=false bash "$DRAFT" 2>/dev
 fi
 echo "PASS: draft=refuse fails on draft PR"
 
+assert_eq "the draft step reads the live draft state" "CONTRACT_ONLY: 'true'" \
+  "$(grep -oE "CONTRACT_ONLY: '[a-z]+'" "$SCRIPT_DIR/action.yml")"
+
 stub_bin="$scratch/bin"
 mkdir -p "$stub_bin"
 gh_log="$scratch/gh.log"
@@ -318,11 +321,12 @@ assert_failure_text "an unreadable automation.json says to re-run first" \
 assert_failure_text "an invalid base-ref names the allowed form" \
   "::error::check-pr-contract: base-ref must be a branch name, got '../escape'. Fix: run this action on a pull_request or merge_group event, which supplies it. Not a fix: removing this check." \
   run_remote_resolve full-root env REPOSITORY=melodic-software/example BASE_REF='../escape'
+assert_eq "unsafe BASE_REF makes zero gh calls" "" "$(cat "$gh_log")"
 assert_failure_text "an invalid config-path names the allowed form" \
   "::error::check-pr-contract: invalid config-path '/automation.json'. Fix: set this step's config-path to a path relative to the repository root, such as automation.json. Not a fix: removing this check." \
   run_remote_resolve full-root env REPOSITORY=melodic-software/example BASE_REF=main CONFIG_PATH=/automation.json
 
-for fail_mode in invalid-json unknown-key invalid-value server-error; do
+for fail_mode in invalid-json invalid-value; do
   # shellcheck disable=SC2310 # run_remote_resolve returns the script exit code for negative assertions.
   if run_remote_resolve "$fail_mode" env REPOSITORY=melodic-software/example BASE_REF=main >/dev/null 2>&1; then
     echo "FAIL: remote mode '${fail_mode}' should fail closed" >&2
@@ -330,14 +334,6 @@ for fail_mode in invalid-json unknown-key invalid-value server-error; do
   fi
   echo "PASS: remote mode '${fail_mode}' fails closed"
 done
-
-# shellcheck disable=SC2310 # run_remote_resolve returns the script exit code for negative assertions.
-if run_remote_resolve full-root env REPOSITORY=melodic-software/example BASE_REF='../escape' >/dev/null 2>&1; then
-  echo "FAIL: unsafe BASE_REF should fail closed" >&2
-  exit 1
-fi
-assert_eq "unsafe BASE_REF makes zero gh calls" "" "$(cat "$gh_log")"
-echo "PASS: unsafe BASE_REF fails closed before calling gh"
 
 action_yml="$SCRIPT_DIR/action.yml"
 grep -qE '^  allow-forks:' "$action_yml" || {

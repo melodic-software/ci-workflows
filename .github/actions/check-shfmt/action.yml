@@ -14,6 +14,11 @@ inputs:
     required: false
     default: ''
 
+  extra-globs:
+    description: Optional Git pathspecs of more shell files to check, one per line.
+    required: false
+    default: ''
+
 runs:
   using: composite
   steps:
@@ -22,6 +27,7 @@ runs:
       env:
         PATHS: ${{ inputs.paths }}
         EXCLUDE: ${{ inputs.exclude }}
+        EXTRA_GLOBS: ${{ inputs.extra-globs }}
         SHFMT_BATCH_SIZE: '40'
         SHFMT_JOBS: '4'
       run: bash "$GITHUB_ACTION_PATH/run.sh"

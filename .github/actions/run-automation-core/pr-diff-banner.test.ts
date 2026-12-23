@@ -65,69 +65,41 @@ test("partition-pr-diff verifies full git blobs outside generated banners and ke
       "# edit the canonical source, then rerun the script.",
     ].join("\n");
 
-    writeRepoFile(repoDir, "lib/prerequisites.mjs", canonJsOld);
-    writeRepoFile(
-      repoDir,
-      "plugins/p0/lib/prerequisites.mjs",
-      `${jsBanner}\n${canonJsOld}`,
-    );
-    writeRepoFile(
-      repoDir,
-      "plugins/p1/lib/prerequisites.mjs",
-      `${jsBanner}\n${canonJsOld}`,
-    );
-    writeRepoFile(
-      repoDir,
-      "plugins/sneaky/lib/prerequisites.mjs",
-      `${jsBanner}\n${canonJsOld.replace('header = "ok"', 'header = "tampered"')}`,
-    );
-    writeRepoFile(
-      repoDir,
-      "plugins/unrelated/foo/prerequisites.mjs",
-      `// unrelated comment 1\n// unrelated comment 2\n${canonJsOld}`,
-    );
-    writeRepoFile(repoDir, "lib/pydeps.py", canonPyOld);
-    writeRepoFile(
-      repoDir,
-      "plugins/animation/scripts/pydeps.py",
-      `#!/usr/bin/env python3\n${pyBanner}\n${canonPyOld.slice("#!/usr/bin/env python3\n".length)}`,
-    );
+    const commitTree = (message: string, js: string, py: string): string => {
+      writeRepoFile(repoDir, "lib/prerequisites.mjs", js);
+      writeRepoFile(
+        repoDir,
+        "plugins/p0/lib/prerequisites.mjs",
+        `${jsBanner}\n${js}`,
+      );
+      writeRepoFile(
+        repoDir,
+        "plugins/p1/lib/prerequisites.mjs",
+        `${jsBanner}\n${js}`,
+      );
+      writeRepoFile(
+        repoDir,
+        "plugins/sneaky/lib/prerequisites.mjs",
+        `${jsBanner}\n${js.replace('header = "ok"', 'header = "tampered"')}`,
+      );
+      writeRepoFile(
+        repoDir,
+        "plugins/unrelated/foo/prerequisites.mjs",
+        `// unrelated comment 1\n// unrelated comment 2\n${js}`,
+      );
+      writeRepoFile(repoDir, "lib/pydeps.py", py);
+      writeRepoFile(
+        repoDir,
+        "plugins/animation/scripts/pydeps.py",
+        `#!/usr/bin/env python3\n${pyBanner}\n${py.slice("#!/usr/bin/env python3\n".length)}`,
+      );
 
-    git(repoDir, ["add", "."]);
-    git(repoDir, ["commit", "-q", "-m", "base"]);
-    const baseSha = git(repoDir, ["rev-parse", "HEAD"]).trim();
-
-    writeRepoFile(repoDir, "lib/prerequisites.mjs", canonJsNew);
-    writeRepoFile(
-      repoDir,
-      "plugins/p0/lib/prerequisites.mjs",
-      `${jsBanner}\n${canonJsNew}`,
-    );
-    writeRepoFile(
-      repoDir,
-      "plugins/p1/lib/prerequisites.mjs",
-      `${jsBanner}\n${canonJsNew}`,
-    );
-    writeRepoFile(
-      repoDir,
-      "plugins/sneaky/lib/prerequisites.mjs",
-      `${jsBanner}\n${canonJsNew.replace('header = "ok"', 'header = "tampered"')}`,
-    );
-    writeRepoFile(
-      repoDir,
-      "plugins/unrelated/foo/prerequisites.mjs",
-      `// unrelated comment 1\n// unrelated comment 2\n${canonJsNew}`,
-    );
-    writeRepoFile(repoDir, "lib/pydeps.py", canonPyNew);
-    writeRepoFile(
-      repoDir,
-      "plugins/animation/scripts/pydeps.py",
-      `#!/usr/bin/env python3\n${pyBanner}\n${canonPyNew.slice("#!/usr/bin/env python3\n".length)}`,
-    );
-
-    git(repoDir, ["add", "."]);
-    git(repoDir, ["commit", "-q", "-m", "head"]);
-    const headSha = git(repoDir, ["rev-parse", "HEAD"]).trim();
+      git(repoDir, ["add", "."]);
+      git(repoDir, ["commit", "-q", "-m", message]);
+      return git(repoDir, ["rev-parse", "HEAD"]).trim();
+    };
+    const baseSha = commitTree("base", canonJsOld, canonPyOld);
+    const headSha = commitTree("head", canonJsNew, canonPyNew);
 
     const rawFile = path.join(outDir, "raw.tsv");
     const numstatFile = path.join(outDir, "numstat.tsv");

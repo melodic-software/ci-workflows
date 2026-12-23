@@ -22,13 +22,10 @@ permissions:
 jobs:
   check-linux:
     name: Check Linux
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.RUNNER_ROLE_BUILD || 'ubuntu-24.04' }}
     timeout-minutes: 30
     permissions:
       contents: read
-    env:
-      GOLANGCI_LINT_VERSION: 2.16.0
-      GOLANGCI_LINT_SHA256: 9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -52,9 +49,6 @@ jobs:
       - name: Install verified golangci-lint
         id: install-golangci
         uses: $/.github/actions/install-golangci-lint
-        with:
-          version: ${{ env.GOLANGCI_LINT_VERSION }}
-          sha256: ${{ env.GOLANGCI_LINT_SHA256 }}
 
       - name: Verify config and run golangci-lint
         uses: $/.github/actions/run-go-checks
@@ -63,6 +57,15 @@ jobs:
           working-directory: ${{ inputs.working-directory }}
           config: ${{ inputs.config }}
           golangci-lint-bin: ${{ steps.install-golangci.outputs.binary }}
+
+      - name: Verify config and run golangci-lint on the Windows files
+        uses: $/.github/actions/run-go-checks
+        with:
+          mode: golangci-lint
+          working-directory: ${{ inputs.working-directory }}
+          config: ${{ inputs.config }}
+          golangci-lint-bin: ${{ steps.install-golangci.outputs.binary }}
+          goos: windows
 
       - name: Check Go formatting
         uses: $/.github/actions/run-go-checks
@@ -92,9 +95,6 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-    env:
-      GOLANGCI_LINT_VERSION: 2.16.0
-      GOLANGCI_LINT_SHA256: 56481aba18cd0c47d93598c85e369090375e83c0ee1da0b4e08f381d6cec8219
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -115,21 +115,6 @@ jobs:
           cache: true
           cache-dependency-path: ${{ inputs.working-directory }}/go.sum
 
-      - name: Install verified golangci-lint
-        id: install-golangci
-        uses: $/.github/actions/install-golangci-lint
-        with:
-          version: ${{ env.GOLANGCI_LINT_VERSION }}
-          sha256: ${{ env.GOLANGCI_LINT_SHA256 }}
-
-      - name: Verify config and run golangci-lint
-        uses: $/.github/actions/run-go-checks
-        with:
-          mode: golangci-lint
-          working-directory: ${{ inputs.working-directory }}
-          config: ${{ inputs.config }}
-          golangci-lint-bin: ${{ steps.install-golangci.outputs.binary }}
-
       - name: Verify Windows race detector toolchain
         uses: $/.github/actions/run-go-checks
         with:
@@ -145,13 +130,10 @@ jobs:
 
   govulncheck:
     name: Govulncheck
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.RUNNER_ROLE_BUILD || 'ubuntu-24.04' }}
     timeout-minutes: 30
     permissions:
       contents: read
-    env:
-      GOVULNCHECK_VERSION: 1.7.0
-      GOVULNCHECK_MODULE_SUM: h1:4MQBuhmXbz2uepNJrf3v+aaZLGDqw1JluwYboegA1qg=
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -169,8 +151,6 @@ jobs:
         id: govulncheck
         uses: $/.github/actions/run-govulncheck
         with:
-          version: ${{ env.GOVULNCHECK_VERSION }}
-          module-sum: ${{ env.GOVULNCHECK_MODULE_SUM }}
           working-directory: ${{ inputs.working-directory }}
 
       - name: Classify govulncheck result
@@ -178,4 +158,4 @@ jobs:
         with:
           exit-code: ${{ steps.govulncheck.outputs.exit-code }}
           sarif: ${{ steps.govulncheck.outputs.sarif }}
-          version: ${{ env.GOVULNCHECK_VERSION }}
+          version: ${{ steps.govulncheck.outputs.version }}

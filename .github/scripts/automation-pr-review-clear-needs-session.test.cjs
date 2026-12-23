@@ -1,9 +1,10 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
+
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const SHA1 = "1111111111111111111111111111111111111111";
 const SHA2 = "2222222222222222222222222222222222222222";
@@ -87,14 +88,19 @@ function mergeQueueEscalationComment(
   };
 }
 
-async function runPublishVerdict({
-  pr = {
+function openPr(overrides = {}) {
+  return {
     state: "open",
     merged: false,
     base: { ref: "main" },
     head: { sha: SHA2 },
     labels: [{ name: "needs-session" }],
-  },
+    ...overrides,
+  };
+}
+
+async function runPublishVerdict({
+  pr = openPr(),
   comments = [],
   events = [labeledEvent()],
   includeListEvents = true,
@@ -205,11 +211,7 @@ async function runPublishVerdict({
 test("passing verdict on SHA2 removes stale needs-session from trusted escalating unblock comment on SHA1 and leaves other labels untouched", async () => {
   for (const status of ["needs-session", "escalate-max-rounds"]) {
     const result = await runPublishVerdict({
-      pr: {
-        state: "open",
-        merged: false,
-        base: { ref: "main" },
-        head: { sha: SHA2 },
+      pr: openPr({
         labels: [
           { name: "Needs-Session" },
           { name: "needs-human" },
@@ -217,7 +219,7 @@ test("passing verdict on SHA2 removes stale needs-session from trusted escalatin
           { name: "security: outside-actor" },
           { name: "attended" },
         ],
-      },
+      }),
       comments: [unblockComment(SHA1, { status })],
       events: [labeledEvent({ labelName: "Needs-Session" })],
     });
@@ -265,9 +267,8 @@ test("passing verdict on SHA2 removes stale needs-session from trusted merge-que
   assert.equal(result.listEventsCalls, 1);
 });
 
-test("passing verdict on SHA2 reuses already-loaded comments and fetches pulls.get when not pre-fetched", async (t) => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "clear-needs-session-"));
-  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+test("passing verdict on SHA2 reuses already-loaded comments and fetches pulls.get when not pre-fetched", async () => {
+  const tmpDir = makeTemporaryDirectory("clear-needs-session-");
   const commentOut = path.join(tmpDir, "verdict.md");
   fs.writeFileSync(commentOut, "<!-- automation-review-pull-request -->\npass");
 
@@ -292,13 +293,7 @@ test("passing verdict on SHA2 reuses already-loaded comments and fetches pulls.g
 
 test("passing verdict makes zero extra API calls when needs-session is not on the PR", async () => {
   const result = await runPublishVerdict({
-    pr: {
-      state: "open",
-      merged: false,
-      base: { ref: "main" },
-      head: { sha: SHA2 },
-      labels: [{ name: "needs-human" }, { name: "do-not-merge" }],
-    },
+    pr: openPr({ labels: [{ name: "needs-human" }, { name: "do-not-merge" }] }),
     comments: [unblockComment(SHA1)],
   });
 
@@ -526,25 +521,13 @@ test("stale PR head, closed PR, non-pass outcome, or shouldSetFailed does not re
     [
       "PR head moved to SHA3",
       {
-        pr: {
-          state: "open",
-          merged: false,
-          base: { ref: "main" },
-          head: { sha: SHA3 },
-          labels: [{ name: "needs-session" }],
-        },
+        pr: openPr({ head: { sha: SHA3 } }),
       },
     ],
     [
       "PR is closed",
       {
-        pr: {
-          state: "closed",
-          merged: false,
-          base: { ref: "main" },
-          head: { sha: SHA2 },
-          labels: [{ name: "needs-session" }],
-        },
+        pr: openPr({ state: "closed" }),
       },
     ],
     [

@@ -6,16 +6,21 @@ description: >-
 inputs:
   version:
     description: Pinned govulncheck version without leading `v`.
-    required: true
+    default: 1.11.0
   module-sum:
-    description: Expected Go module checksum (`h1:...`) for golang.org/x/vuln.
-    required: true
+    description: >-
+      Expected Go module checksum (`h1:...`) for golang.org/x/vuln at `version`.
+      Change together with `version`.
+    default: h1:iRXbH7VKDQgmgSut6EX60AYCaBK9i5DWWe7jpwj7QWw=
   working-directory:
     description: Repository-relative Go module directory.
     required: false
     default: "."
 
 outputs:
+  version:
+    description: Verified govulncheck version without leading `v`.
+    value: ${{ steps.install.outputs.version }}
   exit-code:
     description: Exit code returned by govulncheck.
     value: ${{ steps.scan.outputs.exit-code }}

@@ -3,10 +3,6 @@ name: _Execute Agent
 on:
   workflow_call:
     inputs:
-      runner:
-        description: Runner label for isolated agent execution. Required with no default.
-        type: string
-        required: true
       environment:
         description: Optional GitHub Actions environment holding execution secrets.
         type: string
@@ -103,7 +99,7 @@ permissions:
 jobs:
   run-agent:
     name: Run Agent
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_AGENT || 'ubuntu-24.04' }}
     environment: ${{ inputs.environment }}
     timeout-minutes: 90
     cache-mode: none
@@ -131,7 +127,7 @@ jobs:
         with:
           inputs-json: ${{ toJSON(inputs) }}
           options-json: ${{ inputs.options-json }}
-          defaults-json: '{"credential-kind":"primary","permission-mode":"dontAsk","block-outside-reads":false,"sandbox":"true","otel-receiver":"true","cli-version":"latest","timeout-minutes":"45","trusted-prompts-only":true,"export-patch":false,"soft-fail":"false","config-path":"automation.json","codex-cli-version":"0.174.0","gemini-cli-version":"0.72.0"}'
+          defaults-json: '{"credential-kind":"primary","permission-mode":"dontAsk","block-outside-reads":false,"sandbox":"true","otel-receiver":"true","cli-version":"latest","timeout-minutes":"45","trusted-prompts-only":true,"export-patch":false,"soft-fail":"false","config-path":"automation.json"}'
 
       - name: Prepare agent runner environment
         uses: $/.github/actions/setup-agent-runner
@@ -190,7 +186,6 @@ jobs:
         uses: $/.github/actions/run-automation-core
         env:
           AUTOMATION_PROVIDER: ${{ steps.opts.outputs.provider }}
-          AUTOMATION_ADAPTER_COMMAND: ${{ steps.opts.outputs.adapter-command }}
           AUTOMATION_PARTITION_ID: ${{ inputs.leg-id }}
         with:
           command: batch
@@ -205,13 +200,8 @@ jobs:
         env:
           PROVIDER_NAME: ${{ steps.prepare.outputs.provider }}
           CLAUDE_CLI_VERSION: ${{ steps.opts.outputs.cli-version }}
-          CODEX_CLI_VERSION: ${{ steps.opts.outputs.codex-cli-version }}
-          GEMINI_CLI_VERSION: ${{ steps.opts.outputs.gemini-cli-version }}
           HAS_AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL != '' }}
           HAS_CLAUDE_CREDENTIAL: ${{ (contains(',api-key,subscription,primary,', format(',{0},', steps.opts.outputs.credential-kind)) && (secrets.CLAUDE_API_KEY != '' || secrets.CLAUDE_CODE_OAUTH_TOKEN != '')) || (steps.opts.outputs.credential-kind == 'fallback' && secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN != '') }}
-          HAS_OPENAI_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
-          HAS_GEMINI_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
-          METERED_API_KEYS_ENABLED: ${{ vars.METERED_API_KEYS_ENABLED }}
         with:
           command: ensure-provider-cli
           write-summary: 'false'
@@ -232,14 +222,10 @@ jobs:
           AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           ANTHROPIC_API_KEY: ${{ steps.opts.outputs.credential-kind == 'api-key' && secrets.CLAUDE_API_KEY || '' }}
-          OPENAI_API_KEY: ${{ vars.METERED_API_KEYS_ENABLED == 'true' && secrets.OPENAI_API_KEY || '' }}
-          GEMINI_API_KEY: ${{ vars.METERED_API_KEYS_ENABLED == 'true' && secrets.GEMINI_API_KEY || '' }}
           METERED_API_KEYS_ENABLED: ${{ vars.METERED_API_KEYS_ENABLED }}
-          CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
           FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
           AUTOMATION_INVOKE_PROVIDER_ID: ${{ steps.prepare.outputs.provider }}
           AUTOMATION_INVOKE_HARNESS: ${{ steps.opts.outputs.harness }}
-          AUTOMATION_INVOKE_ADAPTER_COMMAND: ${{ steps.prepare.outputs.adapter-command }}
           AUTOMATION_INVOKE_CREDENTIAL_KIND: ${{ steps.opts.outputs.credential-kind }}
           AUTOMATION_INVOKE_PROMPT_PATH: ${{ steps.prepare.outputs.resolved-prompt-file || steps.opts.outputs.prompt-file }}
           AUTOMATION_INVOKE_SCHEMA_PATH: ${{ steps.prepare.outputs.resolved-schema-file || steps.opts.outputs.json-schema-file }}

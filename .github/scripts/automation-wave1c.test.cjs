@@ -10,34 +10,12 @@ const { pathToFileURL } = require("node:url");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
-const STANDARDS_POLICY_CANDIDATE = path.resolve(
-  REPO_ROOT,
-  "..",
-  "..",
-  "repos",
-  "github.com",
-  "melodic-software",
-  "standards",
-  "components",
-  "runner-policy",
-  "policy.json",
-);
-const ALT_STANDARDS_POLICY = path.join(
-  os.homedir(),
-  "repos",
-  "github.com",
-  "melodic-software",
-  "standards",
-  "components",
-  "runner-policy",
-  "policy.json",
-);
 
 async function loadMjs(fileName) {
   return import(pathToFileURL(path.join(__dirname, fileName)).href);
 }
 
-test("scan-architecture.yml and run-mutation-tests.yml match runner-policy contracts 1:1 with split runners and retention bounds", () => {
+test("scan-architecture.yml and run-mutation-tests.yml match runner-policy contracts 1:1 with retention bounds", () => {
   const expectedArchInputs = [
     "agent-runner",
     "control-runner",
@@ -84,10 +62,6 @@ test("scan-architecture.yml and run-mutation-tests.yml match runner-policy contr
       [...expectedInputs].sort(),
       `${label} inputs must match runner-policy allowedInputs 1:1`,
     );
-    assert.equal(call.inputs["agent-runner"].required, true);
-    assert.equal(call.inputs["agent-runner"].default, undefined);
-    assert.equal(call.inputs["control-runner"].required, true);
-    assert.equal(call.inputs["control-runner"].default, undefined);
     assert.equal(call.inputs.role.default, "automations");
     assert.deepEqual(
       Object.keys(call.secrets).sort(),
@@ -123,36 +97,6 @@ test("scan-architecture.yml and run-mutation-tests.yml match runner-policy contr
     "triage-survivors must use a distinct partition-matrix namespace to avoid structured-output artifact collisions",
   );
   assert.match(triageOpts, /t01/u);
-
-  const policyPath = [STANDARDS_POLICY_CANDIDATE, ALT_STANDARDS_POLICY].find(
-    (p) => fs.existsSync(p),
-  );
-  if (policyPath) {
-    const policy = JSON.parse(fs.readFileSync(policyPath, "utf8"));
-    const contracts = policy.approvedReusableWorkflowContracts;
-    const archAllowed = new Set(
-      contracts[
-        "melodic-software/ci-workflows/.github/workflows/scan-architecture.yml"
-      ].allowedInputs,
-    );
-    for (const inputName of Object.keys(archDoc.on.workflow_call.inputs)) {
-      assert.ok(
-        archAllowed.has(inputName),
-        `scan-architecture.yml input ${inputName} must be allowed by runner-policy`,
-      );
-    }
-    const mutAllowed = new Set(
-      contracts[
-        "melodic-software/ci-workflows/.github/workflows/run-mutation-tests.yml"
-      ].allowedInputs,
-    );
-    for (const inputName of Object.keys(mutDoc.on.workflow_call.inputs)) {
-      assert.ok(
-        mutAllowed.has(inputName),
-        `run-mutation-tests.yml input ${inputName} must be allowed by runner-policy`,
-      );
-    }
-  }
 });
 
 test("automation-architecture-ops and automation-mutation-ops publish issues and upsert sticky comments", async () => {

@@ -221,7 +221,7 @@
     },
     "capabilityTier": {
       "type": "string",
-      "enum": ["frontier", "balanced", "fast"]
+      "enum": ["frontier", "strong", "balanced", "fast"]
     },
     "effort": {
       "type": "string",

@@ -1,7 +1,8 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 import { buildSemanticClassifierContext } from "../../packages/automation-core/src/capabilities/merge-risk-classifier/index.ts";
 import {
   buildPolicyDiscoveryPlan,
@@ -11,6 +12,11 @@ import {
 import { CODEX_FALLBACK_PROVENANCE } from "../../packages/automation-core/src/capabilities/pull-request-review/codex-fallback.ts";
 import { scoreMergeRisk } from "../../packages/automation-core/src/capabilities/pull-request-review/merge-risk.ts";
 import { sanitizeJudgeProvenance } from "../../packages/automation-core/src/shared/presentation/sticky-comment.ts";
+import {
+  DEFAULT_SOURCE_CONTROL_FILE,
+  evaluateStandardsOptIn,
+} from "../actions/_shared/standards-opt-in.mjs";
+import { readConfinedRegularFile } from "../actions/collect-review-standards/collect.mjs";
 import {
   listPartitions,
   loadPrVerdictArtifacts,
@@ -31,6 +37,9 @@ const SHA_PATTERN = /^[0-9a-f]{40}$/u;
 const OWNER_THREAT_MODEL_PATH = "docs/review/owner-threat-model.md";
 const OWNER_THREAT_MODEL_FALLBACK =
   "No owner threat model is defined on the base branch.\n";
+const STANDARDS_CHECKOUT_SCRIPT = fileURLToPath(
+  new URL("../actions/download-standards/checkout.sh", import.meta.url),
+);
 
 /**
  * Resolve the PR base SHA from `META_FILE` API metadata and the event values,
@@ -195,6 +204,34 @@ function readDefaultBranchPolicyBundle(env, changedFiles) {
     fallbackThreatModel: blobToPolicyDoc(threatBlob, OWNER_THREAT_MODEL_PATH),
     nestedPolicies,
   };
+}
+
+function readOrganizationDefaults(env, defaultsPath) {
+  const { optedIn } = evaluateStandardsOptIn({
+    repository: env.GITHUB_REPOSITORY,
+    yamlText: env.GITHUB_WORKSPACE
+      ? readConfinedRegularFile({
+          rootDir: env.GITHUB_WORKSPACE,
+          relativePath: DEFAULT_SOURCE_CONTROL_FILE,
+        })
+      : null,
+  });
+  if (!optedIn) return null;
+  const checkout = execFileSync("bash", [STANDARDS_CHECKOUT_SCRIPT], {
+    env: { ...process.env, ...env },
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+  }).trim();
+  const content = readConfinedRegularFile({
+    rootDir: checkout,
+    relativePath: defaultsPath,
+  });
+  if (!content?.trim()) {
+    throw new Error(
+      `melodic-software/standards at ${path.basename(checkout)} has no text in ${defaultsPath}, and every review applies it first. Fix: restore ${defaultsPath} on main in melodic-software/standards, then re-run this job. Not a fix: placeholder text in that file, or removing this repository's use of standards.`,
+    );
+  }
+  return { path: defaultsPath, content };
 }
 
 const MAX_REASONS = 20;
@@ -501,6 +538,7 @@ function handleOwnerThreatModel(env) {
     policySelfEdit: plan.selfEdit.policySelfEdit,
   });
   const mergedPolicy = mergePolicyCascade({
+    orgDefaults: readOrganizationDefaults(env, plan.orgDefaultsPath),
     repoPolicy: bundle?.repoPolicy ?? null,
     fallbackThreatModel: bundle?.fallbackThreatModel ?? null,
     nestedPolicies: bundle?.nestedPolicies ?? [],

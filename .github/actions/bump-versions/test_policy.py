@@ -5,7 +5,6 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
-import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,7 +15,7 @@ import pins
 import publish
 import runtime
 from test_bump import DISARMED, NOW, SCRIPT, THIRD, bump
-from test_helpers import publish_context
+from test_helpers import needs_yq, publish_context, publish_open_bump
 
 
 class StandardsCooldownTest(unittest.TestCase):
@@ -52,6 +51,9 @@ class StandardsCooldownTest(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
 
+    def standards_say(self, doc: dict[str, Any]) -> None:
+        self.standards_policy.write_text(json.dumps(doc), encoding="utf-8")
+
     def load_with_checkout(
         self, yaml_doc: dict[str, Any]
     ) -> tuple[dict[str, Any], mock.Mock]:
@@ -67,7 +69,7 @@ class StandardsCooldownTest(unittest.TestCase):
         return self.load_with_checkout(yaml_doc)[0]
 
     def test_policy_without_cooldown_takes_the_standards_classes(self) -> None:
-        self.standards_policy.write_text(json.dumps(self.STANDARDS), encoding="utf-8")
+        self.standards_say(self.STANDARDS)
         policy, checkout = self.load_with_checkout({"tools": {}})
         checkout.assert_called_once_with()
         self.assertEqual(
@@ -77,7 +79,7 @@ class StandardsCooldownTest(unittest.TestCase):
         self.assertEqual(bump.cooldown_days(policy, THIRD, "1.0.0", "1.0.1"), 3)
 
     def test_policy_cooldown_wins_over_the_standards_policy(self) -> None:
-        self.standards_policy.write_text(json.dumps(self.STANDARDS), encoding="utf-8")
+        self.standards_say(self.STANDARDS)
         own = {"own": 1, "patch": 2, "minor": 4, "major": 9}
         policy = self.load({"cooldownDays": own, "tools": {}})
         self.assertEqual(policy["cooldownDays"], own)
@@ -94,18 +96,13 @@ class StandardsCooldownTest(unittest.TestCase):
         self.assertIn(str(self.standards_policy), str(raised.exception))
 
     def test_standards_policy_missing_a_class_fails(self) -> None:
-        self.standards_policy.write_text(
-            json.dumps({"cooldownDays": {"own": 0, "patch": 3, "minor": 3}}),
-            encoding="utf-8",
-        )
+        self.standards_say({"cooldownDays": {"own": 0, "patch": 3, "minor": 3}})
         with self.assertRaisesRegex(SystemExit, "own, patch, minor, major"):
             self.load({"tools": {}})
 
     def test_standards_policy_with_a_non_integer_class_fails(self) -> None:
         days = {"own": False, "patch": 3, "minor": 3, "major": 7}
-        self.standards_policy.write_text(
-            json.dumps({"cooldownDays": days}), encoding="utf-8"
-        )
+        self.standards_say({"cooldownDays": days})
         with self.assertRaisesRegex(SystemExit, "non-negative integer"):
             self.load({"tools": {}})
 
@@ -121,7 +118,7 @@ class StandardsCooldownTest(unittest.TestCase):
                 {"cooldownDays": {"own": 1, "patch": 2, "minor": 4, "major": 8}}
             ),
         )
-        self.standards_policy.write_text(json.dumps(self.STANDARDS), encoding="utf-8")
+        self.standards_say(self.STANDARDS)
         policy, checkout = self.load_with_checkout({"tools": {}})
         checkout.assert_called_once_with()
         self.assertEqual(policy["cooldownDays"], self.STANDARDS["cooldownDays"])
@@ -134,7 +131,7 @@ class StandardsCooldownTest(unittest.TestCase):
 
     def test_naming_no_standards_repository_fails_closed(self) -> None:
         self.write(self.SYNCED_COPY, json.dumps(self.STANDARDS))
-        self.standards_policy.write_text(json.dumps(self.STANDARDS), encoding="utf-8")
+        self.standards_say(self.STANDARDS)
         for label, source_control, shown in [
             ("no source-control.yaml", None, "no standards_repository"),
             ("no key", "convention: conventional\n", "no standards_repository"),
@@ -177,7 +174,7 @@ class StandardsCooldownTest(unittest.TestCase):
             bump.load_policy(self.yaml)
 
     def test_cpython_source_waits_the_standards_patch_cooldown(self) -> None:
-        self.standards_policy.write_text(json.dumps(self.STANDARDS), encoding="utf-8")
+        self.standards_say(self.STANDARDS)
         policy = self.load({"tools": {}})
         uv = {
             "draft": False,
@@ -198,7 +195,7 @@ REPO = SCRIPT.parents[3]
 OWN_POLICY = REPO / ".github" / "version-bump" / "policy.yaml"
 
 
-@unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
+@needs_yq
 class OwnPolicyPinsTest(unittest.TestCase):
     """This repository's own policy: every pin it names is one line a bump can rewrite."""
 
@@ -239,9 +236,9 @@ class OwnPolicyPinsTest(unittest.TestCase):
                 versions = {
                     bump.pinned_version(
                         tools[n],
-                        self.assert_one_line(
+                        pins.pin_for(
                             tools[n]["version"], REPO / tools[n]["file"]
-                        ),
+                        ).read(),
                     )
                     for n in names
                 }
@@ -328,15 +325,6 @@ class LaneGateTest(unittest.TestCase):
                 {"current": "0.24.2", "target": "1.0.0"},
             ],
         }
-        marker = "<!-- version-bump-targets: t -->"
-        open_pr = {"number": 9, "body": marker, "mergeable": "MERGEABLE"}
-        tip = {
-            "sha": sha,
-            "date": (dt.datetime.now(dt.UTC) - dt.timedelta(days=1)).isoformat(),
-        }
-        hooks = publish.PublishHooks(
-            own_prs=lambda *_: [open_pr], branch_tip=lambda *_: tip
-        )
         for (name, (comments, waiting)), (kind, rows) in (
             (c, r) for c in cases.items() for r in rowsets.items()
         ):
@@ -352,15 +340,8 @@ class LaneGateTest(unittest.TestCase):
                 )
                 return _comments
 
-            with (
-                self.subTest(name, rows=kind),
-                mock.patch.object(runtime, "run", side_effect=fake_run),
-                mock.patch.object(runtime, "run_raw", return_value=DISARMED) as run_raw,
-            ):
-                pin = {"branch": "b", "name": "n", "targets": "t"}
-                bump.publish_bump(pin, rows, publish_context(Path(), hooks))
-                merges = [c.args[0] for c in run_raw.call_args_list]
-                armed = [args for args in merges if "--auto" in args]
+            with self.subTest(name, rows=kind):
+                pin, armed = publish_open_bump(9, sha, rows, fake_run)
                 if waiting is None:
                     command = [
                         "gh",

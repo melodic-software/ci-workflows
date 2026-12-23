@@ -8,7 +8,8 @@ import workflowCommands from "../../scripts/workflow-commands.cjs";
 
 const { escapeData, escapeProperty } = workflowCommands;
 const NAMING_POLICY = "check-workflow-naming";
-const ANALYZED_POLICIES = ["runner-policy", "concurrency-policy"] as const;
+const ANALYZED_POLICIES = ["runner-policy", "concurrency-policy"];
+const ALL_POLICIES = [...ANALYZED_POLICIES, NAMING_POLICY];
 const POLICY_DOCS =
   "https://github.com/melodic-software/standards/tree/main/components";
 
@@ -33,6 +34,15 @@ function parseMode(raw: string | undefined): Mode {
   if (raw === "advisory" || raw === "enforcing") return raw;
   throw new Error(
     `mode must be advisory or enforcing, got "${raw ?? ""}". Fix: set checks.runChecks.workflowPolicies in automation.json to one of the two. Not a fix: removing the check.`,
+  );
+}
+
+function parsePolicies(raw: string | undefined): readonly string[] {
+  const names = (raw ?? "").split(/\s+/u).filter((name) => name !== "");
+  const unknown = names.find((name) => !ALL_POLICIES.includes(name));
+  if (unknown === undefined) return names;
+  throw new Error(
+    `"${unknown}" is not a policy. Fix: name one of ${ALL_POLICIES.join(", ")} in the inputs of the calling step.`,
   );
 }
 
@@ -77,7 +87,7 @@ function describe(result: PolicyResult): string[] {
   ];
 }
 
-function namingResult(outcome: string, mode: Mode): PolicyResult {
+function namingResult(outcome: string, enforcing: boolean): PolicyResult {
   const base = { policy: NAMING_POLICY, findings: [] };
   if (outcome !== "success") {
     return {
@@ -85,7 +95,7 @@ function namingResult(outcome: string, mode: Mode): PolicyResult {
       problem: "found wrong names or could not run; its own report above says",
     };
   }
-  return mode === "enforcing"
+  return enforcing
     ? base
     : { ...base, note: "finished; its own report above lists any finding" };
 }
@@ -99,19 +109,31 @@ function printAnnotations(result: PolicyResult, level: string): void {
   }
 }
 
-function writeSummary(mode: Mode, results: readonly PolicyResult[]): void {
+function writeSummary(heading: string, results: readonly PolicyResult[]): void {
   const summaryFile = process.env.GITHUB_STEP_SUMMARY;
   if (!summaryFile) return;
   const lines = results.flatMap(describe).join("\n");
   fs.appendFileSync(
     summaryFile,
-    `### Workflow policies (${mode})\n\`\`\`text\n${lines}\n\`\`\`\n`,
+    `### Workflow policies (${heading})\n\`\`\`text\n${lines}\n\`\`\`\n`,
     "utf8",
   );
 }
 
-function firstInstallProblem(standardsRoot: string): string | undefined {
-  for (const policy of ANALYZED_POLICIES) {
+function reportFailures(results: readonly PolicyResult[], level: string): void {
+  if (results.length === 0) return;
+  const names = results.map(({ policy }) => policy).join(", ");
+  const advice = `Fix: change each workflow named above until the rule in its message holds; ${POLICY_DOCS} explains every rule. If a policy could not run, correct the file it names, or re-run the job after a download error. Not a fix: an exception entry for a workflow that can follow the rule, or setting checks.runChecks.workflowPolicies to advisory.`;
+  process.stdout.write(
+    `::${level} title=Workflow policies::${escapeData(`${names} did not pass. ${advice}`)}\n`,
+  );
+}
+
+function firstInstallProblem(
+  standardsRoot: string,
+  policies: readonly string[],
+): string | undefined {
+  for (const policy of policies) {
     const { problem } = installStandardsComponent({
       standardsRoot,
       component: policy,
@@ -124,36 +146,44 @@ function firstInstallProblem(standardsRoot: string): string | undefined {
 
 function main(): void {
   const mode = parseMode(process.env.MODE);
+  const named = parsePolicies(process.env.POLICIES);
+  const alwaysEnforced = parsePolicies(process.env.ENFORCED_POLICIES);
+  const selected = named.length === 0 ? ALL_POLICIES : named;
+  const isEnforced = (policy: string): boolean =>
+    mode === "enforcing" || alwaysEnforced.includes(policy);
   const standardsRoot = process.env.STANDARDS_ROOT ?? "";
-  const installProblem = firstInstallProblem(standardsRoot);
-  const results = [
-    ...ANALYZED_POLICIES.map((policy) =>
-      installProblem === undefined
-        ? analyze(standardsRoot, policy)
-        : {
-            policy,
-            findings: [],
-            problem: `could not run: ${installProblem}`,
-          },
-    ),
-    namingResult(process.env.NAMING_OUTCOME ?? "", mode),
-  ];
-  const level = mode === "enforcing" ? "error" : "warning";
+  const analyzed = ANALYZED_POLICIES.filter((name) => selected.includes(name));
+  const installProblem = firstInstallProblem(standardsRoot, analyzed);
+  const results = analyzed.map((policy) =>
+    installProblem === undefined
+      ? analyze(standardsRoot, policy)
+      : { policy, findings: [], problem: `could not run: ${installProblem}` },
+  );
+  if (selected.includes(NAMING_POLICY)) {
+    results.push(
+      namingResult(process.env.NAMING_OUTCOME ?? "", isEnforced(NAMING_POLICY)),
+    );
+  }
   for (const result of results) {
     process.stdout.write(`${describe(result).join("\n")}\n`);
-    printAnnotations(result, level);
+    printAnnotations(result, isEnforced(result.policy) ? "error" : "warning");
   }
-  writeSummary(mode, results);
+  writeSummary(
+    mode === "advisory" && alwaysEnforced.length > 0
+      ? `advisory; enforcing: ${alwaysEnforced.join(", ")}`
+      : mode,
+    results,
+  );
   const failed = results.filter(
     ({ findings, problem }) => findings.length > 0 || problem !== undefined,
   );
-  if (failed.length === 0) return;
-  const names = failed.map(({ policy }) => policy).join(", ");
-  const advice = `Fix: change each workflow named above until the rule in its message holds; ${POLICY_DOCS} explains every rule. If a policy could not run, correct the file it names, or re-run the job after a download error. Not a fix: an exception entry for a workflow that can follow the rule, or setting checks.runChecks.workflowPolicies to advisory.`;
-  process.stdout.write(
-    `::${level} title=Workflow policies::${escapeData(`${names} did not pass. ${advice}`)}\n`,
+  const blocking = failed.filter(({ policy }) => isEnforced(policy));
+  reportFailures(blocking, "error");
+  reportFailures(
+    failed.filter(({ policy }) => !isEnforced(policy)),
+    "warning",
   );
-  if (mode === "enforcing") process.exitCode = 1;
+  if (blocking.length > 0) process.exitCode = 1;
 }
 
 if (

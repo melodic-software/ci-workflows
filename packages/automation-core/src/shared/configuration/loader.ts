@@ -187,7 +187,6 @@ export function parseAutomationConfig(
   const capabilities = parseCapabilitySwitches(root.capabilities, rejections);
   const { policyStages, executionStages } = parseStageConfigurations(
     root.stages,
-    switches,
     rejections,
     executionBase.stages,
   );

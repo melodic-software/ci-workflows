@@ -1,6 +1,6 @@
 name: Run Go Checks
 description: >-
-  Run verified Go quality checks (golangci-lint on Linux or Windows, gofmt,
+  Run verified Go quality checks (golangci-lint on a Linux runner, gofmt,
   go mod tidy -diff, or Windows mingw-w64 race detector toolchain verification).
 
 inputs:
@@ -19,27 +19,23 @@ inputs:
     description: Absolute path to the verified golangci-lint binary (required for `golangci-lint`).
     required: false
     default: ""
+  goos:
+    description: Target GOOS whose files `golangci-lint` checks; empty checks the runner's own.
+    required: false
+    default: ""
 
 runs:
   using: composite
   steps:
-    - name: Verify config and run golangci-lint (Linux)
-      if: ${{ inputs.mode == 'golangci-lint' && runner.os != 'Windows' }}
+    - name: Verify config and run golangci-lint
+      if: ${{ inputs.mode == 'golangci-lint' }}
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
         CONFIG: ${{ inputs.config }}
         GOLANGCI_LINT: ${{ inputs.golangci-lint-bin }}
+        GOOS: ${{ inputs.goos }}
       run: bash "$GITHUB_ACTION_PATH/run-golangci.sh"
-
-    - name: Verify config and run golangci-lint (Windows)
-      if: ${{ inputs.mode == 'golangci-lint' && runner.os == 'Windows' }}
-      shell: pwsh
-      working-directory: ${{ inputs.working-directory }}
-      env:
-        CONFIG: ${{ inputs.config }}
-        GOLANGCI_LINT: ${{ inputs.golangci-lint-bin }}
-      run: '& "$env:GITHUB_ACTION_PATH/run-golangci.ps1"'
 
     - name: Check Go formatting
       if: ${{ inputs.mode == 'gofmt' }}

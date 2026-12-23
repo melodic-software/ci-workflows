@@ -11,8 +11,6 @@ import {
   DEFAULT_STAGE_INCREMENTAL_CONFIG,
   normalizeCapabilityTier,
   normalizeStageKey,
-  requireCatalogModel,
-  resolveCatalogModel,
   resolveEffectiveSwitches,
   resolveTierForAdapter,
   type StageExecutionConfig,
@@ -21,7 +19,8 @@ import { renderStageStepSummary } from "#automation-core/presentation";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import {
   DEFAULT_STAGE_ROUTING,
-  loadPromotableWorkspaceConfig,
+  loadWorkspaceConfig,
+  MODEL_BY_LEVEL,
   readOptionalPayload,
   resolvePromptOrSchemaFile,
 } from "./shared.ts";
@@ -56,24 +55,7 @@ function resolveEffectiveEffort(
 function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
   const { stage, payloadFile, payload: inlinePayload } = ctx;
   const payload = readOptionalPayload(payloadFile, inlinePayload);
-  const { config, source, promotions } = loadPromotableWorkspaceConfig(
-    ctx,
-    payload,
-  );
-  const warn =
-    typeof ctx.warn === "function"
-      ? ctx.warn
-      : (message: string) => {
-          process.stderr.write(`::warning::${message}\n`);
-        };
-  for (const promotion of promotions) {
-    if (stage === "" || promotion.stage === stage) {
-      warn(
-        `Auto-promoted stale base ${source} verifier "${promotion.stage}" from tier "${promotion.fromTier}" to "${promotion.toTier}": ${promotion.reason}`,
-      );
-    }
-  }
-
+  const { config, source } = loadWorkspaceConfig(ctx);
   const canonicalStage = stage ? normalizeStageKey(stage) : "";
   const stagePolicy = canonicalStage
     ? config.stages[canonicalStage]
@@ -99,10 +81,6 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
       ? (DEFAULT_STAGE_ROUTING[canonicalStage] ?? fallbackDefaults)
       : fallbackDefaults;
   const defaultTier = defaults.profile?.capabilityTier ?? "balanced";
-  const defaultModel = requireCatalogModel({
-    tier: defaultTier,
-    harness: "claude-code",
-  }).id;
   const defaultEffort = defaults.effort ?? "medium";
   const defaultMaxTurns = defaults.maxTurns ?? 25;
   const defaultPrompt = defaults.prompt ?? "";
@@ -145,23 +123,12 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
   const effectiveTier = resolveTierForAdapter(requestedTier, defaultTier);
   const preserveStageModel =
     !overrideProvider && !overrideHarness && stageExec?.model !== undefined;
-  const catalogEntry = resolveCatalogModel({
-    ...(preserveStageModel ? { modelId: stageExec.model } : {}),
-    tier: effectiveTier,
-    provider: providerMeta.id,
-    harness,
-  });
   const model =
     (preserveStageModel ? stageExec.model : undefined) ??
-    catalogEntry?.id ??
-    defaultModel;
+    MODEL_BY_LEVEL[effectiveTier];
   const escalateOn = stageExec?.escalateOn ?? defaults.escalateOn ?? [];
-  const configuredEscalationEffort =
-    stageExec?.escalationEffort ?? defaults.escalationEffort;
   const escalationEffort =
-    (catalogEntry?.supportsEffort ?? true) && configuredEscalationEffort
-      ? configuredEscalationEffort
-      : "";
+    stageExec?.escalationEffort ?? defaults.escalationEffort ?? "";
   const effort = resolveEffectiveEffort(
     stageExec?.effort ?? defaultEffort,
     escalationEffort,
@@ -175,10 +142,6 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
     stageExec?.prePushSimplify ??
     (canonicalStage === "work-implementation" &&
       simplifyTrigger === "pre-review");
-  const adapterCommand =
-    stageExec?.command && stageExec.command.length > 0
-      ? JSON.stringify(stageExec.command)
-      : "";
   const incrementalConfig =
     stageExec?.incremental ??
     stagePolicy?.incremental ??
@@ -192,7 +155,6 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
     mode: effectiveMode,
     provider: String(rawProvider),
     harness: String(harness),
-    adapterCommand,
     model: String(model),
     effort: String(effort),
     escalationEffort: String(escalationEffort),
@@ -217,7 +179,6 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
       "stage-mode": effectiveMode,
       provider: String(rawProvider),
       harness: String(harness),
-      "adapter-command": adapterCommand,
       "provider-credential-env": String(credentialEnv),
       model: String(model),
       effort: String(effort),
@@ -292,7 +253,7 @@ function handleResolvePrompt(ctx: CommandExecutionContext): CommandResult {
 function handlePlanStageDag(ctx: CommandExecutionContext): CommandResult {
   const { payloadFile, payload: inlinePayload } = ctx;
   const payload = readOptionalPayload(payloadFile, inlinePayload);
-  const { config } = loadPromotableWorkspaceConfig(ctx, payload);
+  const { config } = loadWorkspaceConfig(ctx);
   const enabledStages = Array.isArray(payload.enabledStages)
     ? payload.enabledStages.filter(
         (s): s is string => typeof s === "string" && s !== "",

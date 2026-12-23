@@ -9,28 +9,53 @@ import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { resolveGolangciConfig } from "./tools/golangci.mjs";
 
-const SYNCED_CONFIG = ".github/standards/go-analysis/golangci-complexity.yml";
+const PRESET = "components/go-analysis/golangci-complexity.yml";
+const REPOSITORY_PRESET =
+  ".github/standards/go-analysis/golangci-complexity.yml";
 const UNCHECKED_ERROR =
   "// finding errcheck Error return value is not checked\nfile.Close()";
 
-const FAKE_GOLANGCI = `#!/usr/bin/env node
+const FAKE_GO_TOOLS = `#!/usr/bin/env node
 const fs = require("node:fs");
 const path = require("node:path");
+
+const moduleDir = process.env.PWD;
+
+function goFilesIn(packageDir) {
+  return fs
+    .readdirSync(packageDir)
+    .filter((name) => name.endsWith(".go"))
+    .map((name) => path.join(packageDir, name))
+    .filter((file) => !fs.readFileSync(file, "utf8").startsWith("//go:build windows"));
+}
+
+function packageDirsUnder(dir) {
+  const nested = fs
+    .readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && !/^[._]/u.test(entry.name))
+    .map((entry) => path.join(dir, entry.name))
+    .filter((child) => !fs.existsSync(path.join(child, "go.mod")));
+  return [
+    ...(goFilesIn(dir).length > 0 ? [dir] : []),
+    ...nested.flatMap(packageDirsUnder),
+  ];
+}
+
+if (path.basename(process.argv[1]) === "go") {
+  if (fs.existsSync(path.join(moduleDir, "go-list-fails"))) process.exit(1);
+  process.stdout.write(packageDirsUnder(moduleDir).join("\\n"));
+  process.exit(0);
+}
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) =>
   args.find((arg) => arg.startsWith(name + "="))?.slice(name.length + 1) ?? fallback;
 const configDir = path.dirname(args[args.indexOf("--config") + 1]);
-
-function goFiles(dir) {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      return fs.existsSync(path.join(full, "go.mod")) ? [] : goFiles(full);
-    }
-    return entry.name.endsWith(".go") ? [full] : [];
-  });
-}
+const packages = args.filter((arg) => arg.startsWith("./"));
+fs.appendFileSync(
+  process.env.FAKE_GOLANGCI_LOG,
+  JSON.stringify({ moduleDir, packages }) + "\\n",
+);
 
 function capped(issues, key, limit) {
   const seen = new Map();
@@ -74,7 +99,12 @@ function firstPerLine(issues) {
   });
 }
 
-const found = goFiles(process.env.PWD).flatMap(findingsIn);
+const compiled = packages
+  .flatMap((pattern) =>
+    pattern === "./..." ? packageDirsUnder(moduleDir) : [path.join(moduleDir, pattern)],
+  )
+  .map(goFilesIn);
+const found = compiled.flat().flatMap(findingsIn);
 const compileErrors = found.filter(({ FromLinter }) => FromLinter === "typecheck");
 const visible = compileErrors.length > 0 ? compileErrors : found;
 const issues =
@@ -85,20 +115,25 @@ const reported = capped(
   Number(flag("--max-issues-per-linter", "50")),
 );
 process.stdout.write(JSON.stringify({ Issues: reported }));
-process.exit(reported.length > 0 ? 1 : 0);
+if (reported.length > 0) process.exit(1);
+process.exit(compiled.some((files) => files.length === 0) ? 7 : 0);
 `;
 
 let fakeBin = "";
+let standards = "";
 
 before(() => {
   fakeBin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-golangci-bin-"));
-  fs.writeFileSync(path.join(fakeBin, "golangci-lint"), FAKE_GOLANGCI, {
-    mode: 0o755,
-  });
+  for (const name of ["go", "golangci-lint"]) {
+    fs.writeFileSync(path.join(fakeBin, name), FAKE_GO_TOOLS, { mode: 0o755 });
+  }
+  standards = fs.mkdtempSync(path.join(os.tmpdir(), "sa-go-std-"));
+  writeFiles(standards, { [PRESET]: "version: '2'\n" });
 });
 
 after(() => {
   fs.rmSync(fakeBin, { recursive: true, force: true });
+  fs.rmSync(standards, { recursive: true, force: true });
 });
 
 function applyChange(dir, gitEnv, changedFiles) {
@@ -109,24 +144,39 @@ function applyChange(dir, gitEnv, changedFiles) {
   execFileSync("git", ["add", "-A"], { cwd: dir, env: gitEnv });
 }
 
-function golangciAfter(baseFiles, changedFiles, rootOf = (dir) => dir) {
-  const { dir, gitEnv } = initFixtureRepo({
-    [SYNCED_CONFIG]: "version: '2'\n",
-    ...baseFiles,
-  });
+function golangciRun(baseFiles, changedFiles, rootOf = (dir) => dir) {
+  const log = path.join(fakeBin, "scans.jsonl");
+  fs.writeFileSync(log, "");
+  const { dir, gitEnv } = initFixtureRepo(baseFiles);
   try {
     applyChange(dir, gitEnv, changedFiles);
-    return runStaticAnalysisCheck({
+    const rootDir = rootOf(dir);
+    const result = runStaticAnalysisCheck({
       tool: "golangci",
-      rootDir: rootOf(dir),
+      rootDir,
       mode: "auto",
       baseRef: "HEAD",
-      env: { ...gitEnv, PATH: `${fakeBin}:${gitEnv.PATH || ""}` },
+      standardsDir: standards,
+      env: {
+        ...gitEnv,
+        FAKE_GOLANGCI_LOG: log,
+        PATH: `${fakeBin}:${gitEnv.PATH || ""}`,
+      },
     });
+    const baseScans = fs
+      .readFileSync(log, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line))
+      .filter(({ moduleDir }) => !moduleDir.startsWith(rootDir))
+      .map(({ packages }) => packages);
+    return { result, baseScans };
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
+
+const golangciAfter = (...change) => golangciRun(...change).result;
 
 const complexFunction = (complexity, name = "Step") =>
   `// finding gocyclo cyclomatic complexity ${String(complexity)} of func \`${name}\` is high (> 15)\nfunc ${name}() {}`;
@@ -226,6 +276,112 @@ test("golangci counts every finding on a line that has several", () => {
     { "main.go": unused },
   );
   assert.equal(better.ok, true, better.remedy.join("\n"));
+});
+
+const EVERY_PACKAGE = ["./..."];
+
+test("golangci does not scan the base branch when the head has no findings", () => {
+  const { result, baseScans } = golangciRun(
+    { ...GO_MOD, "main.go": `package main\n${complexFunction(21)}\n` },
+    { "main.go": "package main\n" },
+  );
+  assert.equal(result.ok, true);
+  assert.deepEqual(baseScans, []);
+});
+
+test("golangci scans only the changed packages and those with findings on the base branch", () => {
+  const { result, baseScans } = golangciRun(
+    {
+      ...GO_MOD,
+      "changed/a.go": "package changed\n",
+      "clean/a.go": "package clean\n",
+      "old/a.go": `package old\n${complexFunction(21)}\n`,
+      "tools/go.mod": "module example.com/tools\n",
+      "tools/a.go": "package tools\n",
+    },
+    {
+      "changed/a.go": "package changed\n\n",
+      "added/a.go": "package added\n",
+    },
+  );
+  assert.equal(result.ok, true);
+  assert.deepEqual(baseScans, [["./changed", "./old"]]);
+});
+
+test("golangci scans the whole base module before it blocks", () => {
+  const { result, baseScans } = golangciRun(
+    {
+      ...GO_MOD,
+      "a/a.go": `package a\n${complexFunction(21)}\n`,
+      "b/b.go": "package b\n",
+    },
+    { "a/a.go": `package a\n${complexFunction(21)}\n${complexFunction(17)}\n` },
+  );
+  assert.deepEqual(blockedPaths(result), [
+    ["a/a.go", "gocyclo"],
+    ["a/a.go", "gocyclo"],
+  ]);
+  assert.deepEqual(baseScans, [["./a"], EVERY_PACKAGE]);
+});
+
+for (const [change, apply] of [
+  ["edits", `package old\n\n`],
+  ["deletes", null],
+]) {
+  test(`golangci blocks a new complex function when the change also ${change} a broken file that Go ignores`, () => {
+    const file = "a/a.go";
+    const old = `package a\n${complexFunction(21)}\n`;
+    for (const ignored of ["_old/x.go", ".github/tools/x.go"]) {
+      const result = golangciAfter(
+        {
+          ...GO_MOD,
+          [file]: old,
+          [ignored]:
+            "package old\n// finding typecheck undefined: x\nvar broken = x\n",
+        },
+        { [file]: `${old}${complexFunction(17, "Added")}\n`, [ignored]: apply },
+      );
+      assert.deepEqual(blockedPaths(result), [
+        [file, "gocyclo"],
+        [file, "gocyclo"],
+      ]);
+    }
+  });
+}
+
+test("golangci blocks a complex function moved out of a directory that Go ignores", () => {
+  const content = `package a\n${complexFunction(21)}\n`;
+  const result = golangciAfter(
+    { ...GO_MOD, "a/a.go": "package a\n", "_old/x.go": content },
+    { "_old/x.go": null, "a/x.go": content },
+  );
+  assert.deepEqual(blockedPaths(result), [["a/x.go", "gocyclo"]]);
+});
+
+test("golangci scans the whole base module when no compared package exists there for this platform", () => {
+  const { result, baseScans } = golangciRun(
+    {
+      ...GO_MOD,
+      "gen/a.go": `package gen\n//line ../old.tmpl:1\n${complexFunction(21)}\n`,
+      "win/a.go": "//go:build windows\npackage win\n",
+    },
+    { "win/a.go": "//go:build windows\npackage win\n\n" },
+  );
+  assert.equal(result.ok, true, result.remedy.join("\n"));
+  assert.deepEqual(baseScans, [EVERY_PACKAGE]);
+});
+
+test("golangci scans the whole base module when its packages cannot be listed", () => {
+  const { result, baseScans } = golangciRun(
+    {
+      ...GO_MOD,
+      "go-list-fails": "",
+      "main.go": `package main\n${complexFunction(21)}\n`,
+    },
+    { "main.go": `package main\n\n${complexFunction(21)}\n` },
+  );
+  assert.equal(result.ok, true);
+  assert.deepEqual(baseScans, [EVERY_PACKAGE]);
 });
 
 const FILLER = Array.from(
@@ -336,23 +492,21 @@ test("golangci names files relative to a root reached through a symbolic link", 
   }
 });
 
-test("golangci prefers the synced complexity config over the downloaded standards copy", () => {
-  const { dir } = initFixtureRepo({ [SYNCED_CONFIG]: "version: '2'\n" });
-  const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-go-std-"));
-  const standardsConfig = "components/go-analysis/golangci-complexity.yml";
+test("golangci takes its preset from standards, not from a copy in the repository", () => {
+  const { dir } = initFixtureRepo({
+    [REPOSITORY_PRESET]: "version: '2'\nlinters:\n  default: none\n",
+    ".golangci.yml": "version: '2'\n",
+  });
   try {
-    writeFiles(standardsDir, { [standardsConfig]: "version: '2'\n" });
     assert.equal(
-      resolveGolangciConfig(dir, standardsDir),
-      path.join(dir, SYNCED_CONFIG),
+      resolveGolangciConfig(dir, standards),
+      path.join(standards, PRESET),
     );
-    fs.rmSync(path.join(dir, SYNCED_CONFIG));
     assert.equal(
-      resolveGolangciConfig(dir, standardsDir),
-      path.join(standardsDir, standardsConfig),
+      resolveGolangciConfig(dir, ""),
+      path.join(dir, ".golangci.yml"),
     );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
-    fs.rmSync(standardsDir, { recursive: true, force: true });
   }
 });

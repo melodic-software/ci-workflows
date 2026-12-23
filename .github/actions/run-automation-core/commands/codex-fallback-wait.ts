@@ -234,7 +234,7 @@ export async function handleAwaitCodexFallback(
       });
 
       if (decision.action === "done") {
-        waitReason = decision.reason ?? "done";
+        waitReason = decision.reason;
         done = true;
         break;
       }

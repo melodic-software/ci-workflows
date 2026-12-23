@@ -189,28 +189,19 @@ test("step summary renders badges, 7-char SHA, partitions, and frontier without 
   assert.equal(formatOutcomeBadge("clean"), "PASS");
   assert.equal(formatSeverityBadge("critical"), "[CRITICAL]");
 
-  const summary = renderStageStepSummary({
+  const input = {
     stage: "Review Pull Request",
     outcome: "fail",
     sha: "1234567890abcdef",
     findingsCount: 2,
     durationMs: 420,
     detailsBody: "Two issues found.",
-  });
+  };
+  const summary = renderStageStepSummary(input);
   assert.match(summary, /FAIL/);
   assert.match(summary, /`1234567`/);
   assert.match(summary, /<details open>/);
-  assert.equal(
-    summary,
-    formatStageStepSummary({
-      stage: "Review Pull Request",
-      outcome: "fail",
-      sha: "1234567890abcdef",
-      findingsCount: 2,
-      durationMs: 420,
-      detailsBody: "Two issues found.",
-    }),
-  );
+  assert.equal(summary, formatStageStepSummary(input));
 
   const frontier = formatFrontierStepSummary({
     heading: "Merge Queue Frontier",

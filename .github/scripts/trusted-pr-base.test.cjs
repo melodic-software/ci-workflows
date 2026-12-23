@@ -47,14 +47,14 @@ function readAction(name) {
 }
 
 test("trusted PR base resolves a workflow_dispatch from the API metadata", async () => {
-  assert.deepEqual(
+  assert.equal(
     await resolveBase({ baseRef: "main", baseSha: API_SHA }, {}),
     API_SHA,
   );
 });
 
 test("trusted PR base keeps pull_request event values when they agree with the API", async () => {
-  assert.deepEqual(
+  assert.equal(
     await resolveBase(
       { baseRef: "main", baseSha: API_SHA },
       { EVENT_BASE_REF: "main", EVENT_BASE_SHA: API_SHA },
@@ -73,7 +73,7 @@ test("trusted PR base refuses disagreement, a non-default base, a bad SHA, or th
     [{ baseRef: "main", baseSha: HEAD_SHA }, {}],
     [{ baseRef: "main", baseSha: API_SHA }, { DEFAULT_BRANCH: "" }],
   ]) {
-    assert.deepEqual(
+    assert.equal(
       await resolveBase(meta, env),
       "",
       JSON.stringify({ meta, env }),

@@ -12,9 +12,9 @@ The capabilities below each operate within one set of bounded effects:
 | Read-Only AI Critique & Analysis | Structured JSON diagnostics and sticky PR comments | `review-pull-request`, `explore`, `research`, `scan-architecture`, `run-mutation-tests` |
 | Isolated-Patch Scoped Writes | Patch export in sandbox with control-plane verified commit; issue labels and comments for `triage-work-item` | `triage-work-item`, `implement-work-item`, `unblock-pull-request`, `simplify-code`, `tidy-code` |
 
-Agent execution jobs run without write repository tokens. An agent reads text outsiders can write, such as issue bodies and the release notes a Dependabot pull request body quotes, and one steered by that text must not be able to push, merge, close or comment. Only hosted control-plane jobs (`control-runner`) mint short-lived scoped tokens via OIDC (`request-lane-token`) and apply validated patches through `publish-verified-commit` (enforcing symlink, binary, and restricted CI/config path guards, and scanning the change for secrets and machine-specific paths). The stale-base sync merges the base branch, or the merge group's base commit after a queue ejection, through GitHub's merges endpoint. That merge does not pass these guards, so a workflow change already on that side reaches the pull request branch unchecked. This is accepted: the change comes from the base side, not from this run's agent patch.
+Agent execution jobs run without write repository tokens. An agent reads text outsiders can write, such as issue bodies and the release notes a Dependabot pull request body quotes, and one steered by that text must not be able to push, merge, close or comment. Only control-plane jobs on a hosted runner role mint short-lived scoped tokens via OIDC (`request-lane-token`) and apply validated patches through `publish-verified-commit` (enforcing symlink, binary, and restricted CI/config path guards, and scanning the change for secrets and machine-specific paths). The stale-base sync merges the base branch, or the merge group's base commit after a queue ejection, through GitHub's merges endpoint. That merge does not pass these guards, so a workflow change already on that side reaches the pull request branch unchecked. This is accepted: the change comes from the base side, not from this run's agent patch.
 
-The job that posts an unblock escalation takes the hold status and reason from the agent's output, which may have been steered by untrusted text. A false reason can only hold the pull request. The text is sanitized before it is posted (HTML comments and mentions are neutralized), and the hidden markers later runs read are added separately from the job's own values, so agent text cannot forge one.
+The job that posts an unblock escalation takes the hold status and reason from the agent's output, which may have been steered by untrusted text. A false reason can only hold the pull request. The agent may instead name one of five causes outside the pull request, which leaves the hold label off. That claim counts only while a check is failing, and only from a run that succeeded and exported no edit. A run that fails twice on one commit also leaves the label off when a usage limit, a refused token or an overloaded provider stopped both runs, again only while a check is failing. Neither changes a check, so a red required check still blocks the merge. The failing check may also be one that no ruleset requires, such as an AI review, or one that failed only in the merge queue. Then nothing from this job holds the pull request: every required check, also in the merge queue, must still pass, and automatic merging still needs a passing review of the current commit, but a person can merge without that review. The text is sanitized before it is posted (HTML comments and mentions are neutralized), and the hidden markers later runs read are added separately from the job's own values, so agent text cannot forge one.
 
 ## 2. Monotonic Policy Ratchets
 
@@ -42,16 +42,20 @@ When an explicit `config-path` names a file that does not exist, the first probe
 **Model Routing & Verifier Floors:**
 
 - Zero `fast`-tier default routing profiles exist anywhere in configuration defaults.
-- Work triage enforces a `balanced` tier floor (`DEFAULT_STAGE_ROUTING`).
-- Configured verifier stages using weaker tiers are automatically promoted upward via `applyVerifierRoutingPolicy` when `promoteStaleVerifiers` is enabled.
+- `levels.json` in `.github/actions/run-automation-core` names the model of each level. The standards sync delivers it.
+- A `capabilityTier` in `automation.json` below the default level of its stage has no effect. A `model` there replaces the level.
 
 **Files the checks leave out:** `checks.runChecks` takes `typosExclude` (globs in gitignore syntax, where a later `!glob` puts files back), `editorconfigExclude` (regular expressions), and `typosPaths` (what `typos` reads, `.` by default; name a hidden folder to include it, as in `. .changes`; a path the checkout lacks is skipped with a notice, and the check fails when none exists). Each is one string with spaces between entries. An exclusion is for files that must keep their exact content, such as vendored sources. To clear a finding, correct the file.
 
 A static-analysis tool that reads single files (not `osv-scanner`, `golangci` or `knip`) takes `exclude` under `checks.staticAnalysis.tools`: `"tombi": { "exclude": [{ "glob": ".chezmoiexternal.toml", "reason": "a Go template, not TOML" }] }`. Globs start at the repository root, and `**/` matches any depth. Each run prints the glob, the reason and how many files it left out.
 
+**Runs without a change:** on `schedule` and `workflow_dispatch`, `osv-scanner` in `auto` mode fails on any finding, and the comment lint judges the whole repository. It fails above `checks.runChecks.commentLintMaxFindings`. When that is unset it only lists its findings, unless the repository sets `commentLintScope` to `repo`: then any finding fails.
+
 **Configuration schemas:** `run-checks` always validates `automation.json` against `schemas/v1/automation.schema.json`, and `.github/dependabot.yml` when it exists. No setting turns this off. `checkJsonschemaFiles` is only for other files.
 
-**Workflow audit:** `run-zizmor: true` is the one input a caller needs. It runs zizmor over the whole repository, checks that `actions.lock` is present and fresh when a workflow step uses an external action, validates the workflow files against their schema, and checks runner labels, concurrency and naming against the policies of `melodic-software/standards`. `checks.runChecks.workflowPolicies` sets the mode of those three policies: `advisory` (the default) lists findings and passes, `enforcing` fails on them. New callers use this instead of `pr-audit-workflows.yml`.
+**Runner policy:** `run-checks` runs the runner policy of `melodic-software/standards` in every private repository and in any repository with `.github/runner-policy.json`, when a file under `.github`, an action or `automation.json` changes. It fails on a finding, and no setting turns it off. A private repository without that file has no exceptions: its jobs must follow every rule for private repositories.
+
+**Workflow audit:** `run-zizmor: true` is the one input a caller needs. It runs zizmor over the whole repository, checks that `actions.lock` is present and fresh when a workflow step uses an external action, validates the workflow files against their schema, and checks shared-workflow calls, concurrency and naming against the policies of `melodic-software/standards`. `checks.runChecks.workflowPolicies` sets the mode of those three policies: `advisory` (the default) lists findings and passes, `enforcing` fails on them. The runner policy fails in both modes where the paragraph above applies. New callers use this instead of `pr-audit-workflows.yml`.
 
 ### A change cannot loosen its own checks
 
@@ -60,10 +64,13 @@ On `pull_request` and `merge_group`, `resolve-run-checks-options` also reads `au
 - A check runs if either side enables it, and the stricter of the two modes applies.
 - An exclusion counts only when both sides list it. A `:(exclude)` path also counts when it lies inside a folder the base excludes, so it can be narrowed at once. A file glob can be added but not removed. A `!glob` in `typosExclude` counts when either side lists it. Entries of a tool's `exclude` are compared by `glob`; when the base branch has no config file, the change's own entries apply.
 - The comment-lint ceiling can only fall. The comment-lint scope, the JSON schema, the zizmor paths and the managed-files ref come from the base.
+- The ceilings and modes in `.github/static-analysis-ratchets.json` also take the stricter side. An edited `knip.json` is judged with the edited version on both sides; an edited `knip.ts` or `knip.js` skips `knip`.
 - A check the base leaves off takes all its settings from the change that turns it on.
 - A check found from a config file, such as `tsc` from `tsconfig.json`, stops when a change removes that file, even if the code it reads stays. The run prints a notice. A check the base enables by name keeps running.
 
 A base with no config file counts as the shipped defaults. An invalid base setting counts as its shipped default, and a base file that is not a JSON object counts as the shipped defaults throughout; both print a warning. The run fails when the base branch cannot be fetched or its config is not a regular file. Without a base branch (push or schedule runs) the working-tree config applies alone. The run prints a notice naming each setting it kept.
+
+The settings files that `shellcheck`, `actionlint`, `gitleaks`, `editorconfig-checker` and `psscriptanalyzer` read, such as `.shellcheckrc`, follow the same rule in every workflow that uses those actions. When a pull request or merge group edits, adds or removes one, the check runs twice and both runs must pass: first with the file as it is on the base branch, then with the file of the change. When the base branch has no such file, the first run uses the one from `melodic-software/standards`. An edit that both loosens a rule and adds code that needs it fails the first run, so merge the edit alone first. The edit alone also fails when the base branch does not pass its own settings, for example after a tool update; correct the code, or use the tool's ignore comment, instead. When the first run fails, the second does not start. The check fails when the base version cannot be read. A run that is not a pull request or merge group uses the file in the checkout alone. `.editorconfig`, `.gitleaksignore` and ignore comments in the code are not settings files in this sense: the change's own version applies.
 
 `run-checks` skips a check when no changed file matches its group in `.github/actions/detect-changes/default-filters.txt`. The caller's `filters` can add patterns to a group but not narrow it, and a check with no group always runs. A caller that points a check at files its group does not cover, for example with `markdownExtraGlobs`, adds those files to the group. The comment lint, line cap and policy ratchets ignore the caller's `filters` too, since each picks its own files.
 
@@ -74,6 +81,10 @@ To change a setting that is held, merge that edit alone first: it is judged by t
 - Moving an excluded file: add the new exclusion and keep the old one, then move the file, then remove the old one.
 - Narrowing any other exclusion: keep the broad entry beside the narrow one, then remove it.
 - Deleting the files that `check-jsonschema` validates: switch it off, then delete them.
+
+### A change must work for every current caller
+
+Callers follow `@main`, so a merge here is live at once. When a workflow or `action.yml` changes, `check-workflow-call-surface.cjs` compares it with the callers on `main`: this repository, the templates in `melodic-software/standards`, and every public repository. It fails when the change stops one: a permission the calling job does not grant (nested calls included), an input, secret, output, file or required check that is gone, a new required input or secret, or a value of the wrong type. It also fails when a caller cannot be read. Make the change work for old callers first, then update the callers, then remove the old way. Workflows that a private repository wrote itself are not covered, because the log here is public. Option names inside `options-json`, and changes in what a check does, are not covered either.
 
 ### When a check itself is broken
 
@@ -88,12 +99,22 @@ Turn the check back on once it is fixed. Loosening the caller workflow, raising 
 All lane execution obeys single-source switch precedence in `standards/components/configuration-switches/switches.json` and caller contracts in `standards/components/runner-policy/policy.json`:
 
 - **Kill Switches**: `AUTOMATION_LANES_ENABLED` (org) and `AUTOMATION_LANES_REPO_ENABLED` (repo) fail closed when disabled. Per-lane opt-out variables halt execution cleanly without failing checks (`request-lane-token` treats HTTP 403 `kill-switch` as a clean skip). `recover-red-main.yml` also stops cleanly when the default branch's `automation.json` sets `capabilities.recover-red-main.enabled` to `false`; a missing value counts as enabled.
-- **Split Runners & $0 Extra Spend**: Private-repo jobs name a self-hosted label or one of three organization-variable switches, written exactly as below (`check-hosted-runners`). A set variable moves the jobs to GitHub-hosted runners within the included compute; clearing it returns them to the self-hosted label. Agent execution stays split from the `control-runner` jobs that coordinate and publish. Jobs that mint through `request-lane-token` still need a GitHub-hosted runner.
-  - Normal jobs: `${{ vars.PRIVATE_CI_RUNNER || 'melodic-ubuntu-24.04-x64' }}`
-  - Short control jobs: `${{ vars.PRIVATE_CI_CONTROL_RUNNER || 'melodic-ubuntu-24.04-x64' }}`
-  - Agent jobs: `${{ vars.PRIVATE_CI_REVIEW_RUNNER || 'melodic-review-ubuntu-24.04-x64' }}`
+- **Runner Roles**: Each job names a role, never a machine, and a caller passes no runner. github-iac maps a role to a machine in one organization variable per role, which only private repositories can read. Everywhere else the variable is empty and the job uses the free fallback, `ubuntu-24.04`.
+
+  | Role | Use it for |
+  | --- | --- |
+  | `LIGHT` | Short checks and planning, 15 minutes or less |
+  | `BUILD` | Longer or heavier work, and containers |
+  | `AGENT` | Model agents. It may hold model keys, but no other secret |
+  | `HOSTED_LIGHT` | Short jobs that hold a credential |
+  | `HOSTED_BUILD` | Longer jobs that hold a credential, and containers |
+
+  - Write `runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}` with the role you need. A public repository's platform checks keep literal labels such as `windows-2025`.
+  - `LIGHT`, `BUILD` and `AGENT` may move to another provider, so they hold no write permission except `issues` and `pull-requests`, no stored secret and, apart from `AGENT`, no deployment environment. The hosted roles always stay on GitHub.
+  - A repository that needs another size for its shared checks passes `runner-role: LIGHT` to `run-checks.yml`.
+  - `run-checks` enforces this on every run in this organization (`check-runner-roles`). A repository of another owner does not receive the role variables, so the check skips it. In a repository that is not public it also fails when a role variable is missing or a hosted role leaves GitHub.
 - **Zero-LLM Strictness**: `admit-work-items.yml` and `analyze-telemetry.yml` accept zero model credentials (`allowedSecrets: {}`) and perform zero reasoning calls.
-- **Subscription First**: Agent stages consume subscription OAuth credentials (`CLAUDE_CODE_OAUTH_TOKEN`) or BYO `AGENT_CREDENTIAL` first; metered API keys of every provider (Claude, OpenAI, Gemini) activate only when `METERED_API_KEYS_ENABLED` is `true`. A metered Claude run without an active API key uses the subscription token it was passed.
+- **Subscription First**: Agent stages consume subscription OAuth credentials (`CLAUDE_CODE_OAUTH_TOKEN`) or BYO `AGENT_CREDENTIAL` first; a metered Claude API key activates only when `METERED_API_KEYS_ENABLED` is `true`. A metered Claude run without an active API key uses the subscription token it was passed.
 
 ## 5. Artifact Retention & Presentation
 

@@ -37,7 +37,7 @@ test("runBiome fails with exit code 2 when config file is absent or a directory"
     assert.equal(called, false);
     assert.match(
       out.join(""),
-      /::error::biome: config file not found: missing\.json/u,
+      /::error::biome: config file not found: missing\.json\. Fix: .+ Not a fix: /u,
     );
 
     fs.mkdirSync(path.join(dir, "config-dir"));

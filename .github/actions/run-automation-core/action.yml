@@ -32,7 +32,7 @@ inputs:
     description: >-
       Optional JSON object carrying kebab-case automation-core options
       (prompt-file, json-schema-file, allow-workspace-override,
-      promote-stale-verifiers, payload-json, entity-kind, entity-id, etc.).
+      payload-json, entity-kind, entity-id, etc.).
     required: false
     default: "{}"
 
@@ -53,14 +53,11 @@ outputs:
     description: "Resolved stage `mode` (`advisory`, `enforcing`, ...), or empty when the stage has none. Review Pull Request keeps a spec-verify fail or hold out of the verdict only for `advisory`."
     value: ${{ steps.run.outputs.stage-mode }}
   provider:
-    description: Resolved agent provider (`claude`, `codex`, `gemini`, `opencode`, `openai-compatible-http`, `custom-command`).
+    description: Resolved agent provider (`claude` or `anthropic`).
     value: ${{ steps.run.outputs.provider }}
   harness:
     description: Resolved harness identifier for agent execution.
     value: ${{ steps.run.outputs.harness }}
-  adapter-command:
-    description: JSON argv array for custom-command provider, or empty.
-    value: ${{ steps.run.outputs.adapter-command }}
   provider-credential-env:
     description: Canonical credential environment variable name for the resolved provider.
     value: ${{ steps.run.outputs.provider-credential-env }}
@@ -307,6 +304,9 @@ outputs:
   unblock-reason:
     description: Human-readable reason for the unblock eligibility outcome.
     value: ${{ steps.run.outputs.unblock-reason }}
+  unblock-target-mode:
+    description: Work of the unblock round (`fix-checks`, `resolve-threads`, `rebase`, or `none`).
+    value: ${{ steps.run.outputs.unblock-target-mode }}
   unblock-attempt-key:
     description: Deduplication key computed for the unblock attempt (`headSha` or `merge_group`-scoped key).
     value: ${{ steps.run.outputs.unblock-attempt-key }}

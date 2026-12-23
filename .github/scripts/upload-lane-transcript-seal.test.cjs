@@ -17,6 +17,10 @@ const ACTION = parseWorkflow(
     "utf8",
   ),
 );
+const SEAL_SCRIPT = path.join(
+  __dirname,
+  "../actions/upload-lane-transcript/seal-transcript.cjs",
+);
 const SPKI_PREFIX = Buffer.from("302a300506032b656e032100", "hex");
 const MARKER = "plaintext-marker-7f3c";
 const TRANSCRIPT = JSON.stringify([
@@ -91,31 +95,28 @@ function workspace() {
   return { dir, file };
 }
 
-function run(dir, { key, file = "", jobId = JOB }) {
+function spawnSeal(dir, args, env) {
   const output = path.join(dir, "github-output");
   fs.writeFileSync(output, "");
-  const result = spawnSync(
-    process.execPath,
-    [
-      path.join(
-        __dirname,
-        "../actions/upload-lane-transcript/seal-transcript.cjs",
-      ),
-    ],
-    {
-      env: {
-        PATH: process.env.PATH,
-        GITHUB_OUTPUT: output,
-        RUNNER_TEMP: dir,
-        GITHUB_RUN_ID: "42",
-        PUBLIC_KEY: key,
-        EXECUTION_FILE: file,
-        JOB_ID: jobId,
-      },
-      encoding: "utf8",
+  const result = spawnSync(process.execPath, [SEAL_SCRIPT, ...args], {
+    env: {
+      PATH: process.env.PATH,
+      GITHUB_OUTPUT: output,
+      RUNNER_TEMP: dir,
+      ...env,
     },
-  );
+    encoding: "utf8",
+  });
   return { ...result, output: fs.readFileSync(output, "utf8") };
+}
+
+function run(dir, { key, file = "", jobId = JOB }) {
+  return spawnSeal(dir, [], {
+    GITHUB_RUN_ID: "42",
+    PUBLIC_KEY: key,
+    EXECUTION_FILE: file,
+    JOB_ID: jobId,
+  });
 }
 
 const sealedPath = (result) => result.output.trim().replace(/^file=/u, "");
@@ -217,36 +218,12 @@ test("the step conditions skip the scan on an empty key and seal only after a cl
 });
 
 function stage(dir, { file, format, jobId = JOB }) {
-  const output = path.join(dir, "stage-output");
-  fs.writeFileSync(output, "");
-  const result = spawnSync(
-    process.execPath,
-    [
-      path.join(
-        __dirname,
-        "../actions/upload-lane-transcript/seal-transcript.cjs",
-      ),
-      "stage",
-    ],
-    {
-      env: {
-        PATH: process.env.PATH,
-        GITHUB_OUTPUT: output,
-        RUNNER_TEMP: dir,
-        EXECUTION_FILE: file,
-        TRANSCRIPT_FORMAT: format,
-        JOB_ID: jobId,
-      },
-      encoding: "utf8",
-    },
-  );
-  return {
-    ...result,
-    file: fs
-      .readFileSync(output, "utf8")
-      .trim()
-      .replace(/^file=/u, ""),
-  };
+  const result = spawnSeal(dir, ["stage"], {
+    EXECUTION_FILE: file,
+    TRANSCRIPT_FORMAT: format,
+    JOB_ID: jobId,
+  });
+  return { ...result, file: sealedPath(result) };
 }
 
 test("a json transcript is scanned and sealed as given", () => {
@@ -328,31 +305,12 @@ const OTEL = `${JSON.stringify({ event: OTEL_MARKER })}\n`;
 const OTEL_ENTRY = "otel.jsonl.gz.sealed";
 
 function runTelemetry(dir, { key, file, jobId = JOB }) {
-  const output = path.join(dir, "github-output");
-  fs.writeFileSync(output, "");
-  const result = spawnSync(
-    process.execPath,
-    [
-      path.join(
-        __dirname,
-        "../actions/upload-lane-transcript/seal-transcript.cjs",
-      ),
-      "telemetry",
-    ],
-    {
-      env: {
-        PATH: process.env.PATH,
-        GITHUB_OUTPUT: output,
-        RUNNER_TEMP: dir,
-        GITHUB_RUN_ID: "42",
-        PUBLIC_KEY: key,
-        OTEL_FILE: file,
-        JOB_ID: jobId,
-      },
-      encoding: "utf8",
-    },
-  );
-  return { ...result, output: fs.readFileSync(output, "utf8") };
+  return spawnSeal(dir, ["telemetry"], {
+    GITHUB_RUN_ID: "42",
+    PUBLIC_KEY: key,
+    OTEL_FILE: file,
+    JOB_ID: jobId,
+  });
 }
 
 function sealedLeg() {

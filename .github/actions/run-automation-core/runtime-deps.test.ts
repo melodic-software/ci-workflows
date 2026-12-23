@@ -56,6 +56,12 @@ function createCleanRunnerTree(tmp: string): string {
   return cleanRoot;
 }
 
+function lockHashOf(cleanRoot: string): string {
+  return createHash("sha256")
+    .update(readFileSync(path.join(cleanRoot, "package-lock.json")))
+    .digest("hex");
+}
+
 function writeFakeProvisioningBins(
   fakeBin: string,
   npmLogPath: string,
@@ -84,10 +90,6 @@ if (argv[0] === "ci") {
   for (const dep of ["ajv", "ajv-formats", "fast-deep-equal", "fast-uri", "json-schema-traverse", "require-from-string"]) {
     fs.cpSync(path.join(${JSON.stringify(nodeModulesSrc)}, dep), path.join(prefixDir, "node_modules", dep), { recursive: true });
   }
-} else {
-  const binDir = path.join(prefixDir, "node_modules", ".bin");
-  fs.mkdirSync(binDir, { recursive: true });
-  fs.writeFileSync(path.join(binDir, "codex"), "#!/usr/bin/env bash\\necho ok\\n", { mode: 0o755 });
 }
 `;
   writeFileSync(path.join(fakeBin, "npm"), fakeNpmScript, { mode: 0o755 });
@@ -179,10 +181,7 @@ test("install-provider-cli.sh installs the signed Claude Code over one already o
     });
     assert.equal(run.status, 0, run.stdout);
     assert.match(run.stdout, /^9\.9\.9-signed$/mu);
-    assert.equal(
-      run.ghPath,
-      `${path.join(tmp, "cli-cache", "anthropic-latest")}\n`,
-    );
+    assert.equal(run.ghPath, `${path.join(tmp, "cli-cache", "claude")}\n`);
     assert.equal(run.npmLog, "");
   } finally {
     rmSync(tmp, { recursive: true, force: true });
@@ -206,16 +205,21 @@ test("install-provider-cli.sh fails when the Claude Code signature is bad, and n
   }
 });
 
-test("install-provider-cli.sh installs Codex from npm", () => {
-  const tmp = mkdtempSync(path.join(os.tmpdir(), "auto-provider-codex-"));
+test("install-provider-cli.sh installs nothing without a Claude credential and refuses another provider", () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "auto-provider-none-"));
   try {
-    const run = installProviderCli(tmp, {
-      PROVIDER_NAME: "codex",
-      HAS_OPENAI_KEY: "true",
-      METERED_API_KEYS_ENABLED: "true",
-    });
-    assert.equal(run.status, 0, run.stdout);
-    assert.match(run.ghPath, /codex-[\d.]+\/node_modules\/\.bin/u);
+    for (const [provider, credential, status] of [
+      ["claude", "false", 0],
+      ["codex", "true", 1],
+    ] as const) {
+      const run = installProviderCli(tmp, {
+        PROVIDER_NAME: provider,
+        HAS_CLAUDE_CREDENTIAL: credential,
+      });
+      assert.equal(run.status, status, provider);
+      assert.equal(run.ghPath, "");
+      assert.equal(run.npmLog, "");
+    }
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -346,16 +350,7 @@ test("ensure-runtime-deps.sh returns cached $RUNNER_TEMP deps via .ready fast-pa
     const fakeBin = path.join(tmp, "fake-bin");
     mkdirSync(fakeBin, { recursive: true });
 
-    const lockHashRes = spawnSync(
-      "bash",
-      [
-        "-c",
-        `sha256sum "${path.join(cleanRoot, "package-lock.json")}" | awk '{print $1}'`,
-      ],
-      { encoding: "utf8" },
-    );
-    assert.equal(lockHashRes.status, 0, lockHashRes.stderr);
-    const lockHash = lockHashRes.stdout.trim();
+    const lockHash = lockHashOf(cleanRoot);
     const readyDir = path.join(depsCache, lockHash);
     mkdirSync(path.join(readyDir, "node_modules", "ajv"), { recursive: true });
     mkdirSync(path.join(readyDir, "node_modules", "ajv-formats"), {
@@ -404,9 +399,7 @@ function provisionWith(
   const depsCache = path.join(tmp, "deps-cache");
   const fakeBin = path.join(tmp, "bin");
   const resultFile = path.join(tmp, "result");
-  const lockHash = createHash("sha256")
-    .update(readFileSync(path.join(cleanRoot, "package-lock.json")))
-    .digest("hex");
+  const lockHash = lockHashOf(cleanRoot);
   const lockPath = path.join(depsCache, `${lockHash}.lock`);
   mkdirSync(fakeBin, { recursive: true });
   writeFileSync(resultFile, "");

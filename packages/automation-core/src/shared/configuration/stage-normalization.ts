@@ -1,10 +1,12 @@
+import { STAGE_IDS } from "#shared/kernel/index.ts";
+import { closestName } from "./closest-name.ts";
 import { DEFAULT_STAGE_ROUTING } from "./defaults.ts";
 import type {
   Rejection,
   StageExecutionConfig,
   StagePolicyEntry,
 } from "./types.ts";
-import { readOptionalBoolean } from "./validators.ts";
+import { readOptionalBoolean, unknownKeyMessage } from "./validators.ts";
 
 const STAGE_KEY_ALIASES: Readonly<Record<string, string>> = Object.freeze({
   specVerify: "spec-verify",
@@ -13,6 +15,39 @@ const STAGE_KEY_ALIASES: Readonly<Record<string, string>> = Object.freeze({
   mergeRisk: "merge-risk",
   mergeRiskClassifier: "merge-risk-classifier",
 });
+
+export const ACCEPTED_STAGE_NAMES: ReadonlySet<string> = new Set([
+  ...STAGE_IDS,
+  ...Object.keys(DEFAULT_STAGE_ROUTING),
+  ...Object.keys(STAGE_KEY_ALIASES),
+]);
+
+const CANONICAL_STAGE_NAMES: readonly string[] = [...ACCEPTED_STAGE_NAMES]
+  .filter((name) => normalizeStageKey(name) === name)
+  .sort();
+
+function stageNameHint(name: string): string {
+  const closest = closestName(name, CANONICAL_STAGE_NAMES);
+  return closest === undefined
+    ? `accepted names: ${CANONICAL_STAGE_NAMES.join(", ")}`
+    : `closest accepted name: "${closest}"`;
+}
+
+export function acceptedStageEntries(
+  stageMap: Readonly<Record<string, unknown>>,
+  path: string,
+  rejections: Rejection[],
+): readonly (readonly [string, unknown])[] {
+  return Object.entries(stageMap).filter(([name]) => {
+    if (ACCEPTED_STAGE_NAMES.has(name)) return true;
+    rejections.push({
+      path: `${path}.${name}`,
+      message: unknownKeyMessage("stage", name, stageNameHint(name)),
+      code: "unknown-property",
+    });
+    return false;
+  });
+}
 
 /** Normalize camelCase legacy/schema stage aliases to canonical kebab-case stage keys. */
 export function normalizeStageKey(stageId: string): string {

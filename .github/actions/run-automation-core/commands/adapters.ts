@@ -26,7 +26,6 @@ import {
   formatAdapterResult,
   parseAllowedEffects,
   parseCapabilityTier,
-  parseCommandArray,
   parseEffortLevel,
   readInvokePayload,
   resolveJudgeProvenance,
@@ -35,56 +34,27 @@ import {
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readTrimmedString } from "./payload.ts";
 import { loadWorkspaceConfig, readOptionalPayload } from "./shared.ts";
-import {
-  assertTrustedCustomCommandBinary,
-  assertTrustedRunBinaries,
-  pluginDirsForRun,
-  runsTrustedOnly,
-} from "./trusted-inputs.ts";
+import { assertTrustedRunBinary, pluginDirsForRun } from "./trusted-inputs.ts";
 import * as legLog from "./zero-turn-log.ts";
 
 function resolveTransportOverride(
   ctx: CommandExecutionContext,
-  providerId: string,
-  command: readonly string[] | undefined,
   binary: unknown,
 ): ExecutionTransport | undefined {
-  if (providerId === "custom-command" && command && command.length > 0) {
-    const base = createProcessTransport(ctx.runProcess);
-    const [bin, ...prefixArgs] = command;
-    return {
-      kind: "process",
-      execute: (request) =>
-        base.execute({
-          ...request,
-          command: bin ?? request.command,
-          args: [...prefixArgs, ...(request.args ?? [])],
-        }),
-    };
-  }
   const overrideBin = readTrimmedString(binary);
-  if (overrideBin !== "") {
-    const base = createProcessTransport(ctx.runProcess);
-    return {
-      kind: "process",
-      execute: (request) =>
-        base.execute({
-          ...request,
-          command: overrideBin,
-        }),
-    };
+  if (overrideBin === "") {
+    return undefined;
   }
-  return undefined;
+  const base = createProcessTransport(ctx.runProcess);
+  return {
+    execute: (request) => base.execute({ ...request, command: overrideBin }),
+  };
 }
 
 function handleResolveAdapter(ctx: CommandExecutionContext): CommandResult {
-  const { workspaceDir, stage, allowWorkspaceOverride } = ctx;
+  const { stage } = ctx;
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
-  const { config } = loadWorkspaceConfig(ctx, {
-    promoteStaleVerifiers: Boolean(
-      ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
-    ),
-  });
+  const { config } = loadWorkspaceConfig(ctx);
   const rawStageKey =
     typeof payload.stage === "string" && payload.stage !== ""
       ? payload.stage
@@ -93,11 +63,6 @@ function handleResolveAdapter(ctx: CommandExecutionContext): CommandResult {
   const rawProvider =
     readTrimmedString(payload.provider) ||
     readTrimmedString(process.env.AUTOMATION_PROVIDER);
-  const overrideCommand = parseCommandArray(
-    payload.adapterCommand !== undefined && payload.adapterCommand !== ""
-      ? payload.adapterCommand
-      : process.env.AUTOMATION_ADAPTER_COMMAND,
-  );
 
   const stageExec = config.execution.stages[stageKey];
   const stageResolved = rawProvider
@@ -108,39 +73,11 @@ function handleResolveAdapter(ctx: CommandExecutionContext): CommandResult {
   const meta = getProviderMetadata(providerInput);
   const harness =
     stageExec?.harness ?? stageResolved?.harness ?? meta.defaultHarness;
-  const effectiveCommand =
-    overrideCommand ??
-    (allowWorkspaceOverride ? stageExec?.command : undefined);
-
-  if (
-    meta.id === "custom-command" &&
-    (!effectiveCommand || effectiveCommand.length === 0)
-  ) {
-    throw new Error(
-      `${meta.id} adapter requires a non-empty "adapter-command" JSON array${
-        allowWorkspaceOverride
-          ? ""
-          : "; workspace config commands are ignored when allow-workspace-override is false, so set trusted-prompts-only to false or pass an adapter-command input where the calling workflow accepts one"
-      }`,
-    );
-  }
-  if (
-    !allowWorkspaceOverride &&
-    meta.id === "custom-command" &&
-    effectiveCommand
-  ) {
-    assertTrustedCustomCommandBinary(
-      effectiveCommand,
-      workspaceDir,
-      workspaceDir,
-    );
-  }
 
   const resolved = {
     providerId: rawProvider || meta.id,
     harness,
     credentialEnvVar: meta.defaultEnvVar,
-    ...(effectiveCommand ? { command: effectiveCommand } : {}),
   };
 
   return {
@@ -148,9 +85,6 @@ function handleResolveAdapter(ctx: CommandExecutionContext): CommandResult {
       "result-json": JSON.stringify(resolved),
       provider: String(resolved.providerId),
       harness: String(resolved.harness),
-      "adapter-command": resolved.command
-        ? JSON.stringify(resolved.command)
-        : "",
       "provider-credential-env": String(resolved.credentialEnvVar),
     },
     summaryMarkdown: "",
@@ -164,17 +98,12 @@ async function handleInvokeAgentAdapter(
   const meta = getProviderMetadata(String(payload.providerId ?? "claude"));
   const harnessInput = readTrimmedString(payload.harness) || meta.id;
   const driver = getHarnessDriver(harnessInput);
-  const command = parseCommandArray(payload.command);
-  const trustedInputsOnly = runsTrustedOnly(ctx, payload);
   const workingDir = String(payload.workingDir ?? ctx.workspaceDir);
-  const customCommand = meta.id === "custom-command" ? command : undefined;
-  assertTrustedRunBinaries(ctx, payload, customCommand, workingDir);
+  assertTrustedRunBinary(ctx, payload, workingDir);
 
   const model = readTrimmedString(payload.model);
   const credResult = await loadAdapterCredential({
     providerId: meta.id,
-    harnessId: driver.id,
-    defaultAuthMode: meta.defaultAuthMode,
     credentialKind: payload.credentialKind,
     explicitEnvVar: payload.credentialEnvVar,
     explicitSecretName: payload.secretName,
@@ -214,11 +143,7 @@ async function handleInvokeAgentAdapter(
   const blockOutsideReads = payload.blockOutsideReads === true;
   const allowNetworkHosts = Array.isArray(payload.allowNetworkHosts)
     ? toStringArray(payload.allowNetworkHosts)
-    : meta.id === "openai"
-      ? ["api.openai.com"]
-      : meta.id === "google"
-        ? ["generativelanguage.googleapis.com"]
-        : [];
+    : [];
   const traceparent =
     typeof payload.traceparent === "string" && payload.traceparent !== ""
       ? payload.traceparent
@@ -231,12 +156,7 @@ async function handleInvokeAgentAdapter(
     path.join(baseTmp, `automation-adapter-${runId}-${process.pid}`);
   mkdirSync(outputDir, { recursive: true });
 
-  const customTransport = resolveTransportOverride(
-    ctx,
-    meta.id,
-    command,
-    payload.binary,
-  );
+  const customTransport = resolveTransportOverride(ctx, payload.binary);
   const promptPath = String(payload.promptPath ?? "");
   const jsonSchemaPath =
     typeof payload.jsonSchemaPath === "string" && payload.jsonSchemaPath !== ""
@@ -288,7 +208,6 @@ async function handleInvokeAgentAdapter(
       ...(pluginDirs.length > 0 ? { pluginDirs } : {}),
       ...(permissionMode !== undefined ? { permissionMode } : {}),
       ...(blockOutsideReads ? { blockOutsideReads: true } : {}),
-      ...(trustedInputsOnly ? { trustedInputsOnly } : {}),
       sandbox: {
         workspaceDir: workingDir,
         allowNetworkHosts,

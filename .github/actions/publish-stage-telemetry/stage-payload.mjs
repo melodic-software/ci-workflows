@@ -136,6 +136,7 @@ const TELEMETRY_OPTION_SPECS = [
   { key: "partition-id", envVar: "PARTITION_ID", defaultValue: "" },
   { key: "core-engine", envVar: "CORE_ENGINE", defaultValue: "automation" },
   { key: "task-result", envVar: "TASK_RESULT", defaultValue: "" },
+  { key: "push-result", envVar: "PUSH_RESULT", defaultValue: "" },
   { key: "failure-class", envVar: "FAILURE_CLASS", defaultValue: "" },
   { key: "handoff", envVar: "HANDOFF", defaultValue: "" },
   { key: "handoff-reason", envVar: "HANDOFF_REASON", defaultValue: "" },
@@ -175,11 +176,18 @@ const TELEMETRY_OPTION_SPECS = [
   { key: "retention-days", envVar: "RETENTION_DAYS", defaultValue: "1" },
 ];
 
+function pushDidNotFinish(env) {
+  return env.PUSH_RESULT === "failure" || env.PUSH_RESULT === "cancelled";
+}
+
 export function resolveTelemetryEnv(rawEnv) {
   const merged = mergeActionOptions({
     env: rawEnv,
     specs: TELEMETRY_OPTION_SPECS,
   });
+  if (merged.TASK_RESULT !== "failure" && pushDidNotFinish(merged)) {
+    merged.TASK_RESULT = merged.PUSH_RESULT;
+  }
   const stem = (merged.FILE_STEM || "").trim();
   const runnerTemp = (merged.RUNNER_TEMP || "").trim();
   const origStem = (rawEnv.FILE_STEM || "").trim();

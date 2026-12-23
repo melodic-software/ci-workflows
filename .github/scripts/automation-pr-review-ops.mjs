@@ -47,7 +47,6 @@ const UNBLOCK_NEEDS_SESSION_STATUSES = new Set([
 const ISSUE_EVENTS_PER_PAGE = 100;
 const MAX_ISSUE_EVENT_PAGES = 10;
 const LABEL_EVENT_GRACE_MS = 120_000;
-const MIN_SHA_PREFIX_LEN = 7;
 const SHA_HEX_RE = /^[0-9a-f]{7,40}$/u;
 const SHA_TOKEN_RE = /(?<![0-9a-f])[0-9a-f]{7,40}(?![0-9a-f])/giu;
 const MERGE_QUEUE_ESCALATION_MARKER_RE =
@@ -241,12 +240,20 @@ function baseChange(pr, checkedBase, prNumber) {
   return `The base branch of #${prNumber} changed from '${checkedBase}' to '${pr.base?.ref ?? ""}' after this run read it. A rerun of this run stops again; a new run for the current base branch reviews it.`;
 }
 
+function hasDependabotLogin(actor) {
+  return (
+    String(actor?.login || "").toLowerCase() ===
+    BOT_ACTORS.DEPENDABOT.login.toLowerCase()
+  );
+}
+
+function isVerifiedDependabot(actor) {
+  return Number(actor?.id) === DEPENDABOT_USER_ID && hasDependabotLogin(actor);
+}
+
 function isTrustedDependabotActor(actor) {
   if (!actor || typeof actor !== "object") return false;
-  const loginMatches =
-    String(actor.login || "").toLowerCase() ===
-    BOT_ACTORS.DEPENDABOT.login.toLowerCase();
-  if (!loginMatches) return false;
+  if (!hasDependabotLogin(actor)) return false;
   if (actor.id !== undefined && actor.id !== null) {
     return Number(actor.id) === DEPENDABOT_USER_ID;
   }
@@ -258,16 +265,9 @@ function assertTrustedPullRequestTarget(pr, context, env, sameRepo) {
     context?.eventName || env.GITHUB_EVENT_NAME || "",
   ).trim();
   if (eventName !== "pull_request_target") return;
-  const prUserOk =
-    Number(pr?.user?.id) === DEPENDABOT_USER_ID &&
-    String(pr?.user?.login || "").toLowerCase() ===
-      BOT_ACTORS.DEPENDABOT.login.toLowerCase();
+  const prUserOk = isVerifiedDependabot(pr?.user);
   const payloadSender = context?.payload?.sender;
-  const senderOk =
-    !payloadSender ||
-    (Number(payloadSender.id) === DEPENDABOT_USER_ID &&
-      String(payloadSender.login || "").toLowerCase() ===
-        BOT_ACTORS.DEPENDABOT.login.toLowerCase());
+  const senderOk = !payloadSender || isVerifiedDependabot(payloadSender);
   const defaultBranch = String(
     pr?.base?.repo?.default_branch ||
       context?.payload?.repository?.default_branch ||
@@ -418,12 +418,6 @@ function extractShaTokens(rawValue) {
 }
 
 function shaMatchesHead(candidate, headSha) {
-  if (
-    candidate.length < MIN_SHA_PREFIX_LEN ||
-    headSha.length < MIN_SHA_PREFIX_LEN
-  ) {
-    return false;
-  }
   return headSha.startsWith(candidate) || candidate.startsWith(headSha);
 }
 
@@ -458,7 +452,6 @@ function extractEscalationTokensFromComment(comment) {
     }
   }
   if (isMergeQueueEscalation) {
-    MERGE_QUEUE_FINGERPRINT_RE.lastIndex = 0;
     for (const match of body.matchAll(MERGE_QUEUE_FINGERPRINT_RE)) {
       tokens.push(...extractShaTokens(match[1]));
     }
@@ -851,7 +844,7 @@ export async function publishPrVerdict({
       specVerify: specProvenance
         ? `${specStatus} (verifyHold=${verifyHold}, provenance: ${specProvenance})`
         : `${specStatus} (verifyHold=${verifyHold})`,
-      botThreadsResolved: `${resolvedCount} (invariant-protected: ${env.INVARIANT_COUNT || env.INVARIANT_PROTECTED || "0"})`,
+      botThreadsResolved: `${resolvedCount} (invariant-protected: ${env.INVARIANT_COUNT || "0"})`,
       pipelineOutcome: outcome,
     },
   };

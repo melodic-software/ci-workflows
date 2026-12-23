@@ -48,23 +48,22 @@ function createGitRepo(files) {
     GIT_COMMITTER_NAME: "Test",
     GIT_COMMITTER_EMAIL: "test@example.com",
   };
-  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: dir, env: gitEnv });
+  const git = (...args) =>
+    execFileSync("git", args, {
+      cwd: dir,
+      env: gitEnv,
+      encoding: "utf8",
+    }).trim();
+  git("init", "-q", "-b", "main");
   for (const [rel, content] of Object.entries(files)) {
     const abs = path.join(dir, rel);
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     fs.writeFileSync(abs, content, "utf8");
   }
-  execFileSync("git", ["add", "."], { cwd: dir, env: gitEnv });
-  execFileSync("git", ["commit", "-q", "-m", "base"], {
-    cwd: dir,
-    env: gitEnv,
-  });
-  const headSha = execFileSync("git", ["rev-parse", "HEAD"], {
-    cwd: dir,
-    env: gitEnv,
-    encoding: "utf8",
-  }).trim();
-  return { dir, gitEnv, headSha };
+  git("add", ".");
+  git("commit", "-q", "-m", "base");
+  const headSha = git("rev-parse", "HEAD");
+  return { dir, headSha, stageAll: () => git("add", "-A") };
 }
 
 async function startMockGitHub(handler) {
@@ -92,8 +91,36 @@ async function startMockGitHub(handler) {
   };
 }
 
+const commitTo = (mock, dir, options) =>
+  createVerifiedCommit({
+    cwd: dir,
+    standardsDir,
+    token: "ghs_test",
+    repository: "o/r",
+    apiUrl: mock.baseUrl,
+    graphqlUrl: `${mock.baseUrl}/graphql`,
+    ...options,
+  });
+
+function gitDataHandler(headSha, routes) {
+  const replies = {
+    [`GET /repos/o/r/git/commits/${headSha}`]: {
+      status: 200,
+      body: { tree: { sha: "1".repeat(40) } },
+    },
+    "POST /repos/o/r/git/blobs": { status: 201, body: { sha: "2".repeat(40) } },
+    "POST /repos/o/r/git/trees": { status: 201, body: { sha: "3".repeat(40) } },
+    ...routes,
+  };
+  return (method, url) =>
+    replies[`${method} ${url}`] ?? {
+      status: 404,
+      body: { message: `unhandled ${method} ${url}` },
+    };
+}
+
 test("createVerifiedCommit pushes verified GraphQL createCommitOnBranch with base64 additions and deletions", async () => {
-  const { dir, gitEnv, headSha } = createGitRepo({
+  const { dir, headSha, stageAll } = createGitRepo({
     "src/keep.mjs": "export const a = 1;\n",
     "src/remove.mjs": "export const old = 0;\n",
   });
@@ -120,15 +147,9 @@ test("createVerifiedCommit pushes verified GraphQL createCommitOnBranch with bas
   try {
     fs.writeFileSync(path.join(dir, "src/keep.mjs"), "export const a = 2;\n");
     fs.unlinkSync(path.join(dir, "src/remove.mjs"));
-    execFileSync("git", ["add", "-A"], { cwd: dir, env: gitEnv });
+    stageAll();
 
-    const res = await createVerifiedCommit({
-      cwd: dir,
-      standardsDir,
-      token: "ghs_test",
-      repository: "o/r",
-      apiUrl: mock.baseUrl,
-      graphqlUrl: `${mock.baseUrl}/graphql`,
+    const res = await commitTo(mock, dir, {
       branch: "feat/unblock",
       expectedHeadOid: headSha,
       headline: "fix(unblock): remediate PR #10 failures",
@@ -160,7 +181,7 @@ test("createVerifiedCommit pushes verified GraphQL createCommitOnBranch with bas
 });
 
 test("createVerifiedCommit exits pushed=false without clobbering when remote PR head moved", async () => {
-  const { dir, gitEnv, headSha } = createGitRepo({
+  const { dir, headSha, stageAll } = createGitRepo({
     "src/app.mjs": "export const x = 1;\n",
   });
   const movedSha = "c".repeat(40);
@@ -173,15 +194,9 @@ test("createVerifiedCommit exits pushed=false without clobbering when remote PR 
 
   try {
     fs.writeFileSync(path.join(dir, "src/app.mjs"), "export const x = 2;\n");
-    execFileSync("git", ["add", "-A"], { cwd: dir, env: gitEnv });
+    stageAll();
 
-    const res = await createVerifiedCommit({
-      cwd: dir,
-      standardsDir,
-      token: "ghs_test",
-      repository: "o/r",
-      apiUrl: mock.baseUrl,
-      graphqlUrl: `${mock.baseUrl}/graphql`,
+    const res = await commitTo(mock, dir, {
       branch: "feat/pr",
       expectedHeadOid: headSha,
       headline: "fix(unblock): remediate PR #10 failures",
@@ -254,13 +269,7 @@ test("createVerifiedCommit creates missing branch at baseSha and retries optimis
   });
 
   try {
-    const res = await createVerifiedCommit({
-      cwd: dir,
-      standardsDir,
-      token: "ghs_test",
-      repository: "o/r",
-      apiUrl: mock.baseUrl,
-      graphqlUrl: `${mock.baseUrl}/graphql`,
+    const res = await commitTo(mock, dir, {
       branch: "dossier/issue-5",
       baseSha: headSha,
       createBranch: true,
@@ -281,7 +290,7 @@ test("createVerifiedCommit creates missing branch at baseSha and retries optimis
 });
 
 test("createVerifiedCommit rejects restricted paths without calling GitHub API", async () => {
-  const { dir, gitEnv, headSha } = createGitRepo({
+  const { dir, headSha, stageAll } = createGitRepo({
     "automation.json": "{}\n",
   });
   const mock = await startMockGitHub(() => ({
@@ -291,15 +300,9 @@ test("createVerifiedCommit rejects restricted paths without calling GitHub API",
 
   try {
     fs.writeFileSync(path.join(dir, "automation.json"), '{"bad":true}\n');
-    execFileSync("git", ["add", "-A"], { cwd: dir, env: gitEnv });
+    stageAll();
 
-    const res = await createVerifiedCommit({
-      cwd: dir,
-      standardsDir,
-      token: "ghs_test",
-      repository: "o/r",
-      apiUrl: mock.baseUrl,
-      graphqlUrl: `${mock.baseUrl}/graphql`,
+    const res = await commitTo(mock, dir, {
       branch: "feat/pr",
       expectedHeadOid: headSha,
       headline: "fix(unblock): blocked",
@@ -315,40 +318,27 @@ test("createVerifiedCommit rejects restricted paths without calling GitHub API",
 });
 
 test("createVerifiedCommit preserves 100755 executable mode via verified REST Git Data API omitting author/committer", async () => {
-  const { dir, gitEnv, headSha } = createGitRepo({
+  const { dir, headSha, stageAll } = createGitRepo({
     "README.md": "# demo\n",
   });
   const newSha = "f".repeat(40);
-  const mock = await startMockGitHub((method, url) => {
-    if (
-      method === "GET" &&
-      url === "/repos/o/r/git/ref/heads/automation/issue-9"
-    ) {
-      return { status: 404, body: { message: "Not Found" } };
-    }
-    if (method === "POST" && url === "/repos/o/r/git/refs") {
-      return { status: 201, body: { object: { sha: headSha } } };
-    }
-    if (method === "GET" && url === `/repos/o/r/git/commits/${headSha}`) {
-      return { status: 200, body: { tree: { sha: "1".repeat(40) } } };
-    }
-    if (method === "POST" && url === "/repos/o/r/git/blobs") {
-      return { status: 201, body: { sha: "2".repeat(40) } };
-    }
-    if (method === "POST" && url === "/repos/o/r/git/trees") {
-      return { status: 201, body: { sha: "3".repeat(40) } };
-    }
-    if (method === "POST" && url === "/repos/o/r/git/commits") {
-      return { status: 201, body: { sha: newSha } };
-    }
-    if (
-      method === "PATCH" &&
-      url === "/repos/o/r/git/refs/heads/automation/issue-9"
-    ) {
-      return { status: 200, body: { object: { sha: newSha } } };
-    }
-    return { status: 404, body: { message: `unhandled ${method} ${url}` } };
-  });
+  const mock = await startMockGitHub(
+    gitDataHandler(headSha, {
+      "GET /repos/o/r/git/ref/heads/automation/issue-9": {
+        status: 404,
+        body: { message: "Not Found" },
+      },
+      "POST /repos/o/r/git/refs": {
+        status: 201,
+        body: { object: { sha: headSha } },
+      },
+      "POST /repos/o/r/git/commits": { status: 201, body: { sha: newSha } },
+      "PATCH /repos/o/r/git/refs/heads/automation/issue-9": {
+        status: 200,
+        body: { object: { sha: newSha } },
+      },
+    }),
+  );
 
   try {
     fs.mkdirSync(path.join(dir, "scripts"), { recursive: true });
@@ -357,15 +347,9 @@ test("createVerifiedCommit preserves 100755 executable mode via verified REST Gi
       "#!/usr/bin/env bash\necho ok\n",
       { mode: 0o755 },
     );
-    execFileSync("git", ["add", "-A"], { cwd: dir, env: gitEnv });
+    stageAll();
 
-    const res = await createVerifiedCommit({
-      cwd: dir,
-      standardsDir,
-      token: "ghs_test",
-      repository: "o/r",
-      apiUrl: mock.baseUrl,
-      graphqlUrl: `${mock.baseUrl}/graphql`,
+    const res = await commitTo(mock, dir, {
       branch: "automation/issue-9",
       baseSha: headSha,
       createBranch: true,
@@ -388,50 +372,30 @@ test("createVerifiedCommit preserves 100755 executable mode via verified REST Gi
 });
 
 test("createVerifiedCommit with resetToBase builds verified replacement commit before one atomic ref PATCH", async () => {
-  const { dir, gitEnv, headSha } = createGitRepo({
+  const { dir, headSha, stageAll } = createGitRepo({
     "src/app.mjs": "export const v = 1;\n",
   });
   const oldBranchSha = "9".repeat(40);
   const newSha = "a".repeat(40);
-  const mock = await startMockGitHub((method, url) => {
-    if (
-      method === "GET" &&
-      url === "/repos/o/r/git/ref/heads/automation/issue-42"
-    ) {
-      return { status: 200, body: { object: { sha: oldBranchSha } } };
-    }
-    if (method === "GET" && url === `/repos/o/r/git/commits/${headSha}`) {
-      return { status: 200, body: { tree: { sha: "1".repeat(40) } } };
-    }
-    if (method === "POST" && url === "/repos/o/r/git/blobs") {
-      return { status: 201, body: { sha: "2".repeat(40) } };
-    }
-    if (method === "POST" && url === "/repos/o/r/git/trees") {
-      return { status: 201, body: { sha: "3".repeat(40) } };
-    }
-    if (method === "POST" && url === "/repos/o/r/git/commits") {
-      return { status: 201, body: { sha: newSha } };
-    }
-    if (
-      method === "PATCH" &&
-      url === "/repos/o/r/git/refs/heads/automation/issue-42"
-    ) {
-      return { status: 200, body: { object: { sha: newSha } } };
-    }
-    return { status: 404, body: { message: `unhandled ${method} ${url}` } };
-  });
+  const mock = await startMockGitHub(
+    gitDataHandler(headSha, {
+      "GET /repos/o/r/git/ref/heads/automation/issue-42": {
+        status: 200,
+        body: { object: { sha: oldBranchSha } },
+      },
+      "POST /repos/o/r/git/commits": { status: 201, body: { sha: newSha } },
+      "PATCH /repos/o/r/git/refs/heads/automation/issue-42": {
+        status: 200,
+        body: { object: { sha: newSha } },
+      },
+    }),
+  );
 
   try {
     fs.writeFileSync(path.join(dir, "src/app.mjs"), "export const v = 2;\n");
-    execFileSync("git", ["add", "-A"], { cwd: dir, env: gitEnv });
+    stageAll();
 
-    const res = await createVerifiedCommit({
-      cwd: dir,
-      standardsDir,
-      token: "ghs_test",
-      repository: "o/r",
-      apiUrl: mock.baseUrl,
-      graphqlUrl: `${mock.baseUrl}/graphql`,
+    const res = await commitTo(mock, dir, {
       branch: "automation/issue-42",
       baseSha: headSha,
       createBranch: true,
@@ -460,45 +424,30 @@ test("createVerifiedCommit with resetToBase builds verified replacement commit b
 });
 
 test("createVerifiedCommit with resetToBase never mutates live branch ref when commit creation fails", async () => {
-  const { dir, gitEnv, headSha } = createGitRepo({
+  const { dir, headSha, stageAll } = createGitRepo({
     "src/app.mjs": "export const v = 1;\n",
   });
   const oldBranchSha = "8".repeat(40);
-  const mock = await startMockGitHub((method, url) => {
-    if (
-      method === "GET" &&
-      url === "/repos/o/r/git/ref/heads/automation/issue-43"
-    ) {
-      return { status: 200, body: { object: { sha: oldBranchSha } } };
-    }
-    if (method === "GET" && url === `/repos/o/r/git/commits/${headSha}`) {
-      return { status: 200, body: { tree: { sha: "1".repeat(40) } } };
-    }
-    if (method === "POST" && url === "/repos/o/r/git/blobs") {
-      return { status: 201, body: { sha: "2".repeat(40) } };
-    }
-    if (method === "POST" && url === "/repos/o/r/git/trees") {
-      return { status: 201, body: { sha: "3".repeat(40) } };
-    }
-    if (method === "POST" && url === "/repos/o/r/git/commits") {
-      return { status: 500, body: { message: "transient GitHub error" } };
-    }
-    return { status: 404, body: { message: `unhandled ${method} ${url}` } };
-  });
+  const mock = await startMockGitHub(
+    gitDataHandler(headSha, {
+      "GET /repos/o/r/git/ref/heads/automation/issue-43": {
+        status: 200,
+        body: { object: { sha: oldBranchSha } },
+      },
+      "POST /repos/o/r/git/commits": {
+        status: 500,
+        body: { message: "transient GitHub error" },
+      },
+    }),
+  );
 
   try {
     fs.writeFileSync(path.join(dir, "src/app.mjs"), "export const v = 2;\n");
-    execFileSync("git", ["add", "-A"], { cwd: dir, env: gitEnv });
+    stageAll();
 
     await assert.rejects(
       () =>
-        createVerifiedCommit({
-          cwd: dir,
-          standardsDir,
-          token: "ghs_test",
-          repository: "o/r",
-          apiUrl: mock.baseUrl,
-          graphqlUrl: `${mock.baseUrl}/graphql`,
+        commitTo(mock, dir, {
           branch: "automation/issue-43",
           baseSha: headSha,
           createBranch: true,
@@ -519,7 +468,7 @@ test("createVerifiedCommit with resetToBase never mutates live branch ref when c
 });
 
 test("createVerifiedCommit with createBranch checks expectedHeadOid only when it resets the branch", async () => {
-  const { dir, gitEnv, headSha } = createGitRepo({
+  const { dir, headSha, stageAll } = createGitRepo({
     "src/app.mjs": "export const v = 1;\n",
   });
   const remoteSha = "7".repeat(40);
@@ -537,15 +486,9 @@ test("createVerifiedCommit with createBranch checks expectedHeadOid only when it
 
   try {
     fs.writeFileSync(path.join(dir, "src/app.mjs"), "export const v = 2;\n");
-    execFileSync("git", ["add", "-A"], { cwd: dir, env: gitEnv });
+    stageAll();
     const commit = (resetToBase) =>
-      createVerifiedCommit({
-        cwd: dir,
-        standardsDir,
-        token: "ghs_test",
-        repository: "o/r",
-        apiUrl: mock.baseUrl,
-        graphqlUrl: `${mock.baseUrl}/graphql`,
+      commitTo(mock, dir, {
         branch: "automation/issue-44",
         baseSha: headSha,
         createBranch: true,
@@ -599,35 +542,23 @@ test("createVerifiedCommit returns explicit rejectedReason when structured outpu
       "utf8",
     );
 
-    const unverifiedRes = await createVerifiedCommit({
-      cwd: dir,
-      standardsDir,
-      token: "ghs_test",
-      repository: "o/r",
-      apiUrl: mock.baseUrl,
-      graphqlUrl: `${mock.baseUrl}/graphql`,
-      branch: "feat/unblock",
-      expectedHeadOid: headSha,
-      headline: "fix(unblock): test",
-      structuredOutputFile: structuredPath,
-      patchFile: patchPath,
-    });
+    const attempt = (overrides) =>
+      commitTo(mock, dir, {
+        branch: "feat/unblock",
+        expectedHeadOid: headSha,
+        headline: "fix(unblock): test",
+        structuredOutputFile: structuredPath,
+        patchFile: patchPath,
+        ...overrides,
+      });
+
+    const unverifiedRes = await attempt();
     assert.equal(unverifiedRes.pushed, false);
     assert.match(unverifiedRes.rejectedReason, /verification_passed=false/u);
     assert.equal(mock.requests.length, 0);
 
-    const missingStructuredRes = await createVerifiedCommit({
-      cwd: dir,
-      standardsDir,
-      token: "ghs_test",
-      repository: "o/r",
-      apiUrl: mock.baseUrl,
-      graphqlUrl: `${mock.baseUrl}/graphql`,
-      branch: "feat/unblock",
-      expectedHeadOid: headSha,
-      headline: "fix(unblock): test",
+    const missingStructuredRes = await attempt({
       structuredOutputFile: path.join(dir, "does-not-exist.json"),
-      patchFile: patchPath,
     });
     assert.equal(missingStructuredRes.pushed, false);
     assert.match(
@@ -641,19 +572,7 @@ test("createVerifiedCommit returns explicit rejectedReason when structured outpu
       "utf8",
     );
     fs.writeFileSync(patchPath, "not a valid git patch\n", "utf8");
-    const badSummaryRes = await createVerifiedCommit({
-      cwd: dir,
-      standardsDir,
-      token: "ghs_test",
-      repository: "o/r",
-      apiUrl: mock.baseUrl,
-      graphqlUrl: `${mock.baseUrl}/graphql`,
-      branch: "feat/unblock",
-      expectedHeadOid: headSha,
-      headline: "fix(unblock): test",
-      structuredOutputFile: structuredPath,
-      patchFile: patchPath,
-    });
+    const badSummaryRes = await attempt();
     assert.equal(badSummaryRes.pushed, false);
     assert.match(
       badSummaryRes.rejectedReason,
@@ -665,19 +584,7 @@ test("createVerifiedCommit returns explicit rejectedReason when structured outpu
       "diff --git a/docs/guide.md b/docs/guide.md\n--- a/docs/guide.md\n+++ b/docs/guide.md\n@@ -1 +1 @@\n-# Other\n+# Updated Guide\n",
       "utf8",
     );
-    const badCheckRes = await createVerifiedCommit({
-      cwd: dir,
-      standardsDir,
-      token: "ghs_test",
-      repository: "o/r",
-      apiUrl: mock.baseUrl,
-      graphqlUrl: `${mock.baseUrl}/graphql`,
-      branch: "feat/unblock",
-      expectedHeadOid: headSha,
-      headline: "fix(unblock): test",
-      structuredOutputFile: structuredPath,
-      patchFile: patchPath,
-    });
+    const badCheckRes = await attempt();
     assert.equal(badCheckRes.pushed, false);
     assert.match(badCheckRes.rejectedReason, /patch failed git apply --check/u);
     assert.equal(mock.requests.length, 0);
@@ -720,7 +627,9 @@ function publishStagedFiles(files, overrides = {}) {
   const summaryFile = path.join(outputDir, "summary.md");
   try {
     for (const [name, content] of Object.entries(files)) {
-      fs.writeFileSync(path.join(dir, name), content);
+      const file = path.join(dir, name);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, content);
     }
     execFileSync("git", ["add", "-A"], { cwd: dir });
     const run = spawnSync(process.execPath, [actionPath("run.mjs")], {
@@ -785,10 +694,23 @@ for (const { name, planted, location, rule } of [
       new RegExp(`^rejected-reason=.*${location}: .*${rule}`, "mu"),
     );
     assert.match(outputs, /placeholder.*Not a fix: /u);
+    assert.equal(outputs.split("Not a fix: ").length, 2);
     assert.ok(!everythingPrinted.includes(planted));
     assert.equal(pendingChanges, "");
   });
 }
+
+test("a token under tests/fixtures/ is rejected", () => {
+  const { outputs, everythingPrinted } = publishStagedFiles({
+    "tests/fixtures/config.txt": `value=${plantedToken}\n`,
+  });
+  assert.match(outputs, /^pushed=false$/mu);
+  assert.match(
+    outputs,
+    /^rejected-reason=.*tests\/fixtures\/config\.txt:1: .*GitHub PAT/mu,
+  );
+  assert.ok(!everythingPrinted.includes(plantedToken));
+});
 
 test("many findings are shortened without losing the fix", () => {
   const { outputs } = publishStagedFiles(
@@ -877,6 +799,7 @@ test("a clean patch is rejected when the scanner or its rules are missing", () =
     );
     assert.match(outputs, /^pushed=false$/mu);
     assert.match(outputs, reason);
+    assert.match(outputs, /Not a fix: /u);
     assert.equal(pendingChanges, "");
   }
 });

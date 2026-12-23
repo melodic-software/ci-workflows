@@ -35,6 +35,21 @@ function withTempRepo(
   }
 }
 
+test("the runner policy is enforced in a private repository and where its file exists", () => {
+  const POLICY = { ".github/runner-policy.json": "{}" };
+  for (const [files, isPrivate, expected] of [
+    [{}, false, ""],
+    [{}, true, "runner-policy"],
+    [POLICY, false, "runner-policy"],
+    [POLICY, true, "runner-policy"],
+  ] as const) {
+    withTempRepo(files, (dir) => {
+      const out = resolveRunChecksOptions({ rootDir: dir, isPrivate });
+      assert.equal(out["enforced-policies"], expected);
+    });
+  }
+});
+
 test("defaults enable standard checks, keep opt-in checks disabled, and emit static-analysis payload", () => {
   withTempRepo({}, (dir) => {
     const out = resolveRunChecksOptions({ rootDir: dir });
@@ -360,7 +375,6 @@ test("optional repo-code checks auto-detect from repo files and honor automation
       "tsconfig.json": "{}",
       "pyrightconfig.json": "{}",
       "scripts/check.sh": "#!/usr/bin/env bash\n",
-      "PSScriptAnalyzerSettings.psd1": "@{}",
       "global.json": '{"sdk":{"version":"10.0.100"}}',
       "src/App.csproj": "<Project />",
     },
@@ -369,7 +383,6 @@ test("optional repo-code checks auto-detect from repo files and honor automation
       assert.equal(detected.tsc, "true");
       assert.equal(detected.pyright, "true");
       assert.equal(detected.shfmt, "true");
-      assert.equal(detected.psscriptanalyzer, "true");
       assert.equal(detected["dotnet-format"], "true");
     },
   );
@@ -379,7 +392,7 @@ test("optional repo-code checks auto-detect from repo files and honor automation
       "tsconfig.json": "{}",
       "pyrightconfig.json": "{}",
       "scripts/check.sh": "#!/usr/bin/env bash\n",
-      "PSScriptAnalyzerSettings.psd1": "@{}",
+      "Deploy.ps1": "",
       "global.json": '{"sdk":{"version":"10.0.100"}}',
       "App.sln": "",
       "automation.json": JSON.stringify({
@@ -436,6 +449,106 @@ test("optional repo-code checks auto-detect from repo files and honor automation
   );
 });
 
+test("a tracked PowerShell script switches psscriptanalyzer on, and automation.json can switch it off", () => {
+  const psscriptanalyzerFor = (
+    files: Readonly<Record<string, string>>,
+    untracked: Readonly<Record<string, string>> = {},
+  ): string | undefined => {
+    let enabled: string | undefined;
+    withTempRepo({ ...files, ...untracked }, (dir) => {
+      const git = (...args: string[]) =>
+        execFileSync("git", args, { cwd: dir, stdio: "ignore" });
+      git("init", "--quiet");
+      git("add", "--", ...Object.keys(files));
+      enabled = resolveRunChecksOptions({ rootDir: dir }).psscriptanalyzer;
+    });
+    return enabled;
+  };
+  const optOut = JSON.stringify({
+    checks: { runChecks: { psscriptanalyzer: false } },
+  });
+  for (const script of ["a/b/c/d/bin/Deploy.ps1", "Tools.psm1", "UPPER.PS1"]) {
+    assert.equal(psscriptanalyzerFor({ [script]: "" }), "true", script);
+    assert.equal(
+      psscriptanalyzerFor({ [script]: "", "automation.json": optOut }),
+      "false",
+      script,
+    );
+  }
+  assert.equal(
+    psscriptanalyzerFor({ "PSScriptAnalyzerSettings.psd1": "@{}" }),
+    "false",
+  );
+  assert.equal(
+    psscriptanalyzerFor({ "README.md": "" }, { "Generated.ps1": "" }),
+    "false",
+  );
+});
+
+for (const eventName of ["schedule", "workflow_dispatch"]) {
+  test(`a ${eventName} run judges the whole repository`, () => {
+    const resolve = (checks: unknown, options: unknown = {}) => {
+      let outputs: Record<string, string> = {};
+      withTempRepo({ "automation.json": JSON.stringify({ checks }) }, (dir) => {
+        outputs = resolveRunChecksOptions({
+          rootDir: dir,
+          eventName,
+          optionsJson: JSON.stringify(options),
+        });
+      });
+      const osv = JSON.parse(
+        outputs["osv-scanner-options-json"] ?? "{}",
+      ) as Record<string, string>;
+      return {
+        scope: outputs["comment-lint-scope"],
+        ceiling: outputs["comment-lint-max-findings"],
+        osv: osv["osv-scanner-mode"],
+        biome: outputs["biome-mode"],
+      };
+    };
+    const wholeRepository = { scope: "repo", osv: "enforcing", biome: "auto" };
+    assert.deepEqual(resolve({}), { ...wholeRepository, ceiling: "unlimited" });
+    for (const ceiling of [0, 12]) {
+      assert.deepEqual(
+        resolve({ runChecks: { commentLintMaxFindings: ceiling } }),
+        { ...wholeRepository, ceiling: String(ceiling) },
+      );
+    }
+    assert.equal(
+      resolve({ runChecks: { commentLintScope: "repo" } }).ceiling,
+      "",
+      "a repository that chose the whole-repository scan keeps failing on any finding",
+    );
+    assert.equal(
+      resolve({ runChecks: { osvScannerMode: "advisory" } }).osv,
+      "advisory",
+    );
+    assert.equal(resolve({}, { "osv-scanner-mode": "auto" }).osv, "enforcing");
+  });
+}
+
+test("a run that judges a change keeps the diff scope and the osv-scanner mode", () => {
+  withTempRepo(
+    {
+      "automation.json": JSON.stringify({
+        checks: { runChecks: { commentLintMaxFindings: 12 } },
+      }),
+    },
+    (dir) => {
+      const withoutEvent = resolveRunChecksOptions({ rootDir: dir });
+      assert.equal(withoutEvent["comment-lint-scope"], "diff");
+      assert.equal(withoutEvent["osv-scanner-mode"], "auto");
+      for (const eventName of ["pull_request", "merge_group", "push"]) {
+        assert.deepEqual(
+          resolveRunChecksOptions({ rootDir: dir, eventName }),
+          withoutEvent,
+          eventName,
+        );
+      }
+    },
+  );
+});
+
 test("resolver fails closed on invalid JSON, invalid mode, and secret keys", () => {
   withTempRepo({}, (dir) => {
     assert.throws(
@@ -483,12 +596,14 @@ test("CLI writes single-line and multiline outputs cleanly to GITHUB_OUTPUT", ()
           GITHUB_WORKSPACE: dir,
           GITHUB_OUTPUT: outputFile,
           CONFIG_PATH: "automation.json",
+          GITHUB_EVENT_NAME: "schedule",
           OPTIONS_JSON: JSON.stringify({ hadolint: false }),
         },
         encoding: "utf8",
       });
       const written = fs.readFileSync(outputFile, "utf8");
       assert.match(written, /^ty=false$/mu);
+      assert.match(written, /^comment-lint-scope=repo$/mu);
       assert.match(written, /^hadolint=false$/mu);
       assert.match(
         written,

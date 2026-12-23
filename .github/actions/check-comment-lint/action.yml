@@ -2,12 +2,17 @@ name: Check Comment Lint
 description: >-
   Run the comment lint of melodic-software/standards
   (`components/lefthook/comment-lint`, the engine the lefthook remote runs) over
-  a pull request's diff, so a commit that skipped the git hook is judged too.
+  a pull request's diff, so a commit that skipped the git hook is judged too,
+  or over the whole repository.
   The engine and its hash-pinned pygments come from the job's standards
   checkout (see the download-standards action). When no changed file is of a
   type the lint reads, the step passes without installing anything. Otherwise
   the caller repository's own comment settings at the merge base choose the
-  level: `off` ends the step without installing anything, `report` prints
+  level, over the organization policy: the repository's
+  `docs/conventions/comment-policy.org.yaml` or, without one, the policy in the
+  standards checkout when its `docs/conventions/source-control.yaml` sets
+  `standards_repository: melodic-software/standards`. A repository with neither
+  takes no organization policy. `off` ends the step without installing anything, `report` prints
   findings and passes, `block` fails on a finding.
 
 inputs:
@@ -33,8 +38,9 @@ inputs:
     default: diff
   max-findings:
     description: >-
-      Optional non-negative integer ratchet ceiling for `scope: repo`. When set,
-      findings at or below the ceiling pass; findings above fail.
+      Optional ratchet ceiling for `scope: repo`: a non-negative integer, where
+      findings at or below it pass and findings above it fail, or `unlimited`,
+      which lists the findings and passes. Empty fails on any finding.
     default: ''
 
 runs:

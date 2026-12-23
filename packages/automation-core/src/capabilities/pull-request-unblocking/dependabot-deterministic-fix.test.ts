@@ -64,6 +64,29 @@ const makeReqTxt = (version: string) =>
     "",
   ].join("\n");
 
+const laggingFiles = (
+  overrides: Record<string, string> = {},
+): Record<string, string> => ({
+  "lib/media-render/requirements.in": "playwright==1.66.1\n",
+  "lib/media-render/requirements.txt": makeReqTxt("1.66.1"),
+  "plugins/explainer-video/requirements.in": "playwright==1.66.0\n",
+  "plugins/explainer-video/requirements.txt": makeReqTxt("1.66.0"),
+  ...overrides,
+});
+
+const planFrom = (
+  files: Record<string, string>,
+  dependabotYaml = PLAYWRIGHT_DEPENDABOT_YML,
+) =>
+  planPipGroupParityFix({
+    dependabotYaml,
+    changedFiles: [
+      "lib/media-render/requirements.in",
+      "lib/media-render/requirements.txt",
+    ],
+    readHeadFile: async (repoPath) => files[repoPath] ?? null,
+  });
+
 describe("planAllowScriptsPinFix", () => {
   it("plans a single-key allowScripts pin sync matching package.json and package-lock.json", () => {
     const pkg = makePackageJson("2.1.353", {
@@ -122,9 +145,58 @@ describe("planAllowScriptsPinFix", () => {
       null,
     );
   });
+
+  it("returns null when the manifest already holds both the old and the new pin", () => {
+    assert.equal(
+      planAllowScriptsPinFix(
+        makePackageJson("2.1.353", {
+          "@anthropic-ai/claude-code@2.1.352": true,
+          "@anthropic-ai/claude-code@2.1.353": true,
+        }),
+        makePackageLock("2.1.353"),
+      ),
+      null,
+    );
+  });
 });
 
 describe("planPipGroupParityFix", () => {
+  it("accepts only a lock file in which the moved package is pinned and hashed", async () => {
+    const planWithLock = async (lock: string) => {
+      const files: Record<string, string> = {
+        "lib/media-render/requirements.in": "playwright==1.66.1\n",
+        "lib/media-render/requirements.txt": lock,
+        "plugins/explainer-video/requirements.in": "playwright==1.66.0\n",
+        "plugins/explainer-video/requirements.txt": makeReqTxt("1.66.0"),
+      };
+      const plan = await planPipGroupParityFix({
+        dependabotYaml: PLAYWRIGHT_DEPENDABOT_YML,
+        changedFiles: [
+          "lib/media-render/requirements.in",
+          "lib/media-render/requirements.txt",
+        ],
+        readHeadFile: async (repoPath) => files[repoPath] ?? null,
+      });
+      return plan !== null;
+    };
+    const hash = `    --hash=sha256:${HASH_A}`;
+    assert.deepEqual(
+      await Promise.all(
+        [
+          `Playwright[x,y]==1.66.1 ; python_version >= '3.12' \\\n${hash}\n`,
+          "",
+          "playwright==1.66.1\n",
+          `${hash}\nplaywright==1.66.1 \\\n${hash}\n`,
+          `playwright==1.66.10 \\\n${hash}\n`,
+          `greenlet==3.5.6\nplaywright==1.66.1 \\\n${hash}\n`,
+          `playwright==1.66.1 \\\n${hash}\ngreenlet==3.5.6\n`,
+          `playwright[x y]==1.66.1 \\\n${hash}\n`,
+        ].map(planWithLock),
+      ),
+      [true, false, false, false, false, false, false, false],
+    );
+  });
+
   it("parses pip group-by dependency-name multi-directory groups", () => {
     assert.deepEqual(parsePipDependencyGroups(PLAYWRIGHT_DEPENDABOT_YML), [
       {
@@ -137,22 +209,13 @@ describe("planPipGroupParityFix", () => {
   });
 
   it("syncs an identical-input lagging pip group directory with validated hash-locked requirements.txt", async () => {
-    const files: Record<string, string> = {
+    const files = laggingFiles({
       "lib/media-render/requirements.in":
         "# Frame capture.\nplaywright==1.66.1\n",
-      "lib/media-render/requirements.txt": makeReqTxt("1.66.1"),
       "plugins/explainer-video/requirements.in":
         "# Frame capture for stills.\nplaywright==1.66.0\n",
-      "plugins/explainer-video/requirements.txt": makeReqTxt("1.66.0"),
-    };
-    const plan = await planPipGroupParityFix({
-      dependabotYaml: PLAYWRIGHT_DEPENDABOT_YML,
-      changedFiles: [
-        "lib/media-render/requirements.in",
-        "lib/media-render/requirements.txt",
-      ],
-      readHeadFile: async (repoPath) => files[repoPath] ?? null,
     });
+    const plan = await planFrom(files);
     assert.ok(plan);
     assert.equal(plan.kind, "pip-group-parity");
     assert.equal(
@@ -172,42 +235,16 @@ describe("planPipGroupParityFix", () => {
   });
 
   it("refuses when lagging directory has different requirements.in packages or unsafe requirements.txt", async () => {
-    const differentSet: Record<string, string> = {
-      "lib/media-render/requirements.in": "playwright==1.66.1\n",
-      "lib/media-render/requirements.txt": makeReqTxt("1.66.1"),
+    const differentSet = laggingFiles({
       "plugins/explainer-video/requirements.in":
         "manim==0.21.0\nplaywright==1.66.0\n",
-      "plugins/explainer-video/requirements.txt": makeReqTxt("1.66.0"),
-    };
-    assert.equal(
-      await planPipGroupParityFix({
-        dependabotYaml: PLAYWRIGHT_DEPENDABOT_YML,
-        changedFiles: [
-          "lib/media-render/requirements.in",
-          "lib/media-render/requirements.txt",
-        ],
-        readHeadFile: async (repoPath) => differentSet[repoPath] ?? null,
-      }),
-      null,
-    );
+    });
+    assert.equal(await planFrom(differentSet), null);
 
-    const unsafeLock: Record<string, string> = {
-      "lib/media-render/requirements.in": "playwright==1.66.1\n",
+    const unsafeLock = laggingFiles({
       "lib/media-render/requirements.txt": `--index-url https://evil.example/simple\n${makeReqTxt("1.66.1")}`,
-      "plugins/explainer-video/requirements.in": "playwright==1.66.0\n",
-      "plugins/explainer-video/requirements.txt": makeReqTxt("1.66.0"),
-    };
-    assert.equal(
-      await planPipGroupParityFix({
-        dependabotYaml: PLAYWRIGHT_DEPENDABOT_YML,
-        changedFiles: [
-          "lib/media-render/requirements.in",
-          "lib/media-render/requirements.txt",
-        ],
-        readHeadFile: async (repoPath) => unsafeLock[repoPath] ?? null,
-      }),
-      null,
-    );
+    });
+    assert.equal(await planFrom(unsafeLock), null);
   });
 
   it("honors exclude-patterns precedence over wildcard patterns", async () => {
@@ -227,22 +264,6 @@ updates:
         exclude-patterns:
           - "playwright"
 `;
-    const files: Record<string, string> = {
-      "lib/media-render/requirements.in": "playwright==1.66.1\n",
-      "lib/media-render/requirements.txt": makeReqTxt("1.66.1"),
-      "plugins/explainer-video/requirements.in": "playwright==1.66.0\n",
-      "plugins/explainer-video/requirements.txt": makeReqTxt("1.66.0"),
-    };
-    assert.equal(
-      await planPipGroupParityFix({
-        dependabotYaml: excludedYaml,
-        changedFiles: [
-          "lib/media-render/requirements.in",
-          "lib/media-render/requirements.txt",
-        ],
-        readHeadFile: async (repoPath) => files[repoPath] ?? null,
-      }),
-      null,
-    );
+    assert.equal(await planFrom(laggingFiles(), excludedYaml), null);
   });
 });

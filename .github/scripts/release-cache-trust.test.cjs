@@ -52,40 +52,43 @@ fs.mkdirSync(HIT_CACHE_DIR, { recursive: true });
 fs.mkdirSync(MISS_CACHE_DIR, { recursive: true });
 fs.writeFileSync(path.join(HIT_CACHE_DIR, "asset"), ASSET_PAYLOAD);
 
-const checkAssetCache = new Map();
-function evaluateCheckCachedAsset(event, ref, defaultBranch, localHit) {
-  const key = `${event}\0${ref}\0${defaultBranch}\0${localHit}`;
-  if (checkAssetCache.has(key)) return checkAssetCache.get(key);
-  const outFile = path.join(
-    checkCacheFixtureDir,
-    `out-${String(checkAssetCache.size)}`,
-  );
+function runCheckCachedAsset(outName, env) {
+  const outFile = path.join(checkCacheFixtureDir, outName);
   fs.writeFileSync(outFile, "");
   execFileSync("bash", [CHECK_CACHED_ASSET_SH], {
     env: {
       PATH: process.env.PATH,
       BIN: "demo",
       SHA256: ASSET_SHA,
-      CACHE_DIR: localHit ? HIT_CACHE_DIR : MISS_CACHE_DIR,
       RUNNER_TEMP: checkCacheFixtureDir,
       GITHUB_OUTPUT: outFile,
-      EVENT_NAME: event,
-      GITHUB_REF: ref,
-      DEFAULT_BRANCH: defaultBranch,
+      ...env,
     },
   });
-  const parsed = Object.fromEntries(
+  return Object.fromEntries(
     fs
       .readFileSync(outFile, "utf8")
       .trim()
       .split(/\r?\n/u)
       .map((line) => line.split("=")),
   );
+}
+
+const checkAssetCache = new Map();
+function evaluateCheckCachedAsset(event, ref, defaultBranch, localHit) {
+  const key = `${event}\0${ref}\0${defaultBranch}\0${localHit}`;
+  if (checkAssetCache.has(key)) return checkAssetCache.get(key);
+  const parsed = runCheckCachedAsset(`out-${String(checkAssetCache.size)}`, {
+    CACHE_DIR: localHit ? HIT_CACHE_DIR : MISS_CACHE_DIR,
+    EVENT_NAME: event,
+    GITHUB_REF: ref,
+    DEFAULT_BRANCH: defaultBranch,
+  });
   checkAssetCache.set(key, parsed);
   return parsed;
 }
 
-async function runs(
+function runs(
   { step, kind },
   event,
   ref,
@@ -169,41 +172,27 @@ test("the release caches are found", () => {
   assert.deepEqual(found, expected);
 });
 
-test("every release cache runs on the default branch or a schedule after a miss", async () => {
+test("every release cache runs on the default branch or a schedule after a miss", () => {
   for (const entry of steps) {
     const label = `${entry.dir}: ${entry.step.name}`;
     for (const output of ["", "false"]) {
-      assert.equal(
-        await runs(entry, "push", "refs/heads/main", "main", output),
-        true,
-        label,
-      );
-      assert.equal(
-        await runs(entry, "schedule", "refs/heads/main", "main", output),
-        true,
-        label,
-      );
-      assert.equal(
-        await runs(entry, "schedule", "refs/heads/main", "", output),
-        true,
-        label,
-      );
-      assert.equal(
-        await runs(
-          entry,
-          "workflow_dispatch",
-          "refs/heads/main",
-          "main",
-          output,
-        ),
-        true,
-        label,
-      );
+      for (const [event, defaultBranch] of [
+        ["push", "main"],
+        ["schedule", "main"],
+        ["schedule", ""],
+        ["workflow_dispatch", "main"],
+      ]) {
+        assert.equal(
+          runs(entry, event, "refs/heads/main", defaultBranch, output),
+          true,
+          label,
+        );
+      }
     }
   }
 });
 
-test("release cache save never runs for a pull request or another ref, while read-only restore runs on PRs and merge_group", async () => {
+test("release cache save never runs for a pull request or another ref, while read-only restore runs on PRs and merge_group", () => {
   const restoreAllowedOnPr = new Set(["pull_request", "merge_group"]);
   const cases = [
     ["pull_request", "refs/pull/7/merge"],
@@ -226,7 +215,7 @@ test("release cache save never runs for a pull request or another ref, while rea
           restoreAllowedOnPr.has(event) &&
           !(hasPriorHitGuard && output === "true");
         assert.equal(
-          await runs(entry, event, ref, "main", output),
+          runs(entry, event, ref, "main", output),
           expected,
           `${label} ${event} ${ref} output=${output}`,
         );
@@ -236,29 +225,13 @@ test("release cache save never runs for a pull request or another ref, while rea
 });
 
 test("check-cached-asset.sh honors SAVE_CACHE=false to disable saves while preserving restore", () => {
-  const outFile = path.join(checkCacheFixtureDir, "out-save-cache-false");
-  fs.writeFileSync(outFile, "");
-  execFileSync("bash", [CHECK_CACHED_ASSET_SH], {
-    env: {
-      PATH: process.env.PATH,
-      BIN: "demo",
-      SHA256: ASSET_SHA,
-      CACHE_DIR: MISS_CACHE_DIR,
-      RUNNER_TEMP: checkCacheFixtureDir,
-      GITHUB_OUTPUT: outFile,
-      EVENT_NAME: "schedule",
-      GITHUB_REF: "refs/heads/main",
-      DEFAULT_BRANCH: "main",
-      SAVE_CACHE: "false",
-    },
+  const parsed = runCheckCachedAsset("out-save-cache-false", {
+    CACHE_DIR: MISS_CACHE_DIR,
+    EVENT_NAME: "schedule",
+    GITHUB_REF: "refs/heads/main",
+    DEFAULT_BRANCH: "main",
+    SAVE_CACHE: "false",
   });
-  const parsed = Object.fromEntries(
-    fs
-      .readFileSync(outFile, "utf8")
-      .trim()
-      .split(/\r?\n/u)
-      .map((line) => line.split("=")),
-  );
   assert.equal(parsed["should-restore"], "true");
   assert.equal(parsed["should-save"], "false");
 });

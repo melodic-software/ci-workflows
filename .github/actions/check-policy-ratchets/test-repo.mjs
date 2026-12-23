@@ -3,11 +3,32 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import * as ratchets from "./run.mjs";
 
 const EMPTY_GIT_CONFIG = path.join(
   os.tmpdir(),
   `policy-ratchets-gitconfig-${String(process.pid)}-${String(Math.random()).slice(2)}`,
 );
+
+/** `REAL_STANDARDS_ROOT` when set, else this machine's download of standards. */
+export const standardsDir =
+  process.env.REAL_STANDARDS_ROOT ||
+  execFileSync(
+    "bash",
+    [
+      fileURLToPath(
+        new URL("../download-standards/checkout.sh", import.meta.url),
+      ),
+    ],
+    { env: { RUNNER_TEMP: os.tmpdir(), ...process.env }, encoding: "utf8" },
+  ).trim();
+
+export const engine = await ratchets.loadRatchetEngine(standardsDir);
+
+export const runPolicyRatchets = (options) =>
+  ratchets.runPolicyRatchets({ engine, ...options });
 
 before(() => {
   fs.writeFileSync(EMPTY_GIT_CONFIG, "", "utf8");

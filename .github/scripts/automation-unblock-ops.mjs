@@ -1,9 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import { upsertIssueComment } from "#automation-core/code-hosting";
-import { stripBiDiControlChars } from "../../packages/automation-core/src/shared/presentation/sanitizer.ts";
-import { redactSensitiveTokens } from "../../packages/automation-core/src/shared/runtime/token-redaction.ts";
+import {
+  isTrustedAutomationBotComment,
+  normalizeBotBaseLogin,
+  upsertIssueComment,
+} from "#automation-core/code-hosting";
 import {
   loadTrustedList,
   trustedListPath,
@@ -12,7 +14,12 @@ import {
   rearmPullRequestAutoMerge,
   resolvePrePushAutoMergeState,
 } from "./automation-unblock-automerge.mjs";
-import { isTrustedBotComment } from "./automation-work-markers.mjs";
+import {
+  agentOutsideCause,
+  describeOutsideCause,
+  runOutsideCause,
+} from "./automation-unblock-outside-cause.mjs";
+import { sanitizeFallback } from "./automation-unblock-text.mjs";
 
 const REPLY_MUTATION = `mutation($threadId: ID!, $body: String!) {
   addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $threadId, body: $body }) {
@@ -52,7 +59,7 @@ const RESOLVE_MUTATION = `mutation($threadId: ID!) {
 }`;
 
 const PUSH_FAILURE_MARKER_RE =
-  /<!--\s*automation-unblock-push-failures:\s*(\d+)\s+head=([0-9a-f]{40})\s*-->/giu;
+  /<!--\s*automation-unblock-push-failures:\s*(\d+)\s+head=([0-9a-f]{40})(\s+cause=outside)?\s*-->/giu;
 const MARKER_HEAD_RE = /\bhead=([0-9a-f]{40})\b/iu;
 const SHA_RE = /^[0-9a-f]{40}$/u;
 export const MAX_PUSH_FAILURES_PER_HEAD = 2;
@@ -63,36 +70,32 @@ const FAILED_STATUSES = new Set([
 ]);
 const ALLOWED_ESCALATION_LABELS = new Set(["needs-human", "needs-session"]);
 
-export function countPushFailuresForHead(comments, headSha) {
-  if (!SHA_RE.test(headSha)) return 0;
+/** The failed runs recorded for `headSha`, and whether an outside cause stopped every one. */
+function pushFailuresForHead(comments, headSha) {
   let maxCount = 0;
   let occurrences = 0;
+  let allOutside = true;
   for (const comment of comments || []) {
-    if (!isTrustedBotComment(comment) || typeof comment.body !== "string") {
+    if (
+      !isTrustedAutomationBotComment(comment) ||
+      typeof comment.body !== "string"
+    ) {
       continue;
     }
-    PUSH_FAILURE_MARKER_RE.lastIndex = 0;
     for (const match of comment.body.matchAll(PUSH_FAILURE_MARKER_RE)) {
-      if (String(match[2] || "").toLowerCase() !== headSha) continue;
-      const parsed = Number.parseInt(match[1] || "0", 10);
-      if (Number.isInteger(parsed) && parsed > maxCount) maxCount = parsed;
+      if (match[2].toLowerCase() !== headSha) continue;
+      maxCount = Math.max(maxCount, Number.parseInt(match[1], 10));
       occurrences += 1;
+      allOutside &&= match[3] !== undefined;
     }
   }
-  return Math.max(maxCount, occurrences);
+  return { count: Math.max(maxCount, occurrences), allOutside };
 }
 
-export function sanitizeFallback(value, maxLen) {
-  const line = stripBiDiControlChars(String(value || "")).replace(
-    /[\r\n]+/gu,
-    " ",
-  );
-  return redactSensitiveTokens(line)
-    .replace(/`/gu, "'")
-    .replace(/@/gu, "@\u200B")
-    .replace(/</gu, "&lt;")
-    .trim()
-    .slice(0, maxLen);
+export function countPushFailuresForHead(comments, headSha) {
+  return SHA_RE.test(headSha)
+    ? pushFailuresForHead(comments, headSha).count
+    : 0;
 }
 
 /** Matches the words anywhere, so "not critical" also leaves a thread to a person. */
@@ -103,11 +106,7 @@ const LOWER_RATING_RE =
   /(?<![\s\S])[^\n]{0,20}!\[P[1-3] Badge\]|(?<![\s\S])\s{0,10}\*\*(?:important|suggestion)(?:\*\*|[:,]|\s\()|^[>*_`#\s]{0,10}severity\b[*_`:\s]{1,10}(?:important|suggestion)\b/imu;
 
 const botLogin = (actor) =>
-  actor?.__typename === "Bot"
-    ? String(actor.login || "")
-        .replace(/\[bot\]$/iu, "")
-        .toLowerCase()
-    : "";
+  actor?.__typename === "Bot" ? normalizeBotBaseLogin(actor.login) : "";
 
 /** Whether GitHub's complete history shows no editor but the comment's author. */
 function isEditedOnlyByAuthor({
@@ -155,7 +154,7 @@ function reasonToLeaveOpen(
   }
   for (const comment of comments) {
     const login = botLogin(comment.author);
-    if (!reviewers.has(login) || isTrustedBotComment(comment)) {
+    if (!reviewers.has(login) || isTrustedAutomationBotComment(comment)) {
       return "not every comment is by a configured reviewer bot";
     }
     if (!isEditedOnlyByAuthor(comment))
@@ -248,6 +247,13 @@ export async function replyToResolvedThreads({
   }
 }
 
+function setStaleBaseOutputs(core, values) {
+  core.setOutput("stale-base-outcome", values.outcome);
+  core.setOutput("stale-base-verdict", values.verdict);
+  core.setOutput("stale-base-commit-sha", values.commitSha || "");
+  core.setOutput("stale-base-message", values.message || "");
+}
+
 export async function syncStaleBaseBranch({
   github,
   context,
@@ -255,19 +261,12 @@ export async function syncStaleBaseBranch({
   env = process.env,
 }) {
   const rawPlan = String(env.STALE_BASE_PLAN_JSON || "").trim();
-  if (!rawPlan) {
-    core.setOutput("stale-base-outcome", "skipped");
-    core.setOutput("stale-base-verdict", "proceed-to-agent");
-    core.setOutput("stale-base-commit-sha", "");
-    core.setOutput("stale-base-message", "");
-    return;
-  }
-  const plan = JSON.parse(rawPlan);
+  const plan = rawPlan ? JSON.parse(rawPlan) : null;
   if (typeof plan?.shouldMerge !== "boolean" || !plan.shouldMerge) {
-    core.setOutput("stale-base-outcome", "skipped");
-    core.setOutput("stale-base-verdict", "proceed-to-agent");
-    core.setOutput("stale-base-commit-sha", "");
-    core.setOutput("stale-base-message", "");
+    setStaleBaseOutputs(core, {
+      outcome: "skipped",
+      verdict: "proceed-to-agent",
+    });
     return;
   }
   const { createOctokitBranchMergePort, executeStaleBaseMerge } = await import(
@@ -282,10 +281,11 @@ export async function syncStaleBaseBranch({
   if (prePushAutoMerge.isInMergeQueue) {
     const skipMsg =
       "Skipped stale-base merge because PR is already in the merge queue.";
-    core.setOutput("stale-base-outcome", "skipped");
-    core.setOutput("stale-base-verdict", "exit-no-work");
-    core.setOutput("stale-base-commit-sha", "");
-    core.setOutput("stale-base-message", skipMsg);
+    setStaleBaseOutputs(core, {
+      outcome: "skipped",
+      verdict: "exit-no-work",
+      message: skipMsg,
+    });
     core.info(skipMsg);
     return;
   }
@@ -304,16 +304,15 @@ export async function syncStaleBaseBranch({
       newHeadOid: result.commitSha,
     });
   }
-  core.setOutput("stale-base-outcome", result.outcome);
-  core.setOutput("stale-base-verdict", verdict.action);
-  core.setOutput(
-    "stale-base-commit-sha",
-    result.outcome === "merged" ? result.commitSha : "",
-  );
-  core.setOutput(
-    "stale-base-message",
-    result.outcome === "conflict" ? sanitizeFallback(result.message, 300) : "",
-  );
+  setStaleBaseOutputs(core, {
+    outcome: result.outcome,
+    verdict: verdict.action,
+    commitSha: result.outcome === "merged" ? result.commitSha : "",
+    message:
+      result.outcome === "conflict"
+        ? sanitizeFallback(result.message, 300)
+        : "",
+  });
   core.info(
     `Stale-base merge (${plan.sourceRef} -> ${plan.targetBranch}): outcome=${result.outcome}, verdict=${verdict.action}`,
   );
@@ -330,6 +329,7 @@ export {
   snapshotUnblockAutoMerge,
 } from "./automation-unblock-automerge.mjs";
 export { applyDeterministicDependabotFix } from "./automation-unblock-deterministic.mjs";
+export { sanitizeFallback };
 
 function normalizeResolutionField(value) {
   return String(value ?? "").trim();
@@ -468,6 +468,7 @@ export async function stageUnblockPublish({
   let summary = env.REASON || "Skipped unblock run";
   let verificationCommand = "";
   let escalationReason = "";
+  let outsideCause = "";
 
   if (skippedInMergeQueue) {
     status = "skipped";
@@ -508,19 +509,26 @@ export async function stageUnblockPublish({
         data.status !== "needs-session" &&
         env.CLOSING_FAILED === "true" &&
         data.resolved_threads?.length > 0;
-      if (env.PUSH_REJECTED_REASON) {
-        status = "needs-session";
+      const stopReason =
+        env.PUSH_REJECTED_REASON ||
+        (isMaxTurns && env.PUSHED !== "true"
+          ? "unblock agent exceeded max-turns cap"
+          : "");
+      if (stopReason) {
+        status =
+          data.status === "needs-human" ? "needs-human" : "needs-session";
         escalationReason = escalationReason
-          ? `${env.PUSH_REJECTED_REASON}: ${escalationReason}`
-          : env.PUSH_REJECTED_REASON;
-      } else if (isMaxTurns && env.PUSHED !== "true") {
-        status = "needs-session";
-        escalationReason =
-          escalationReason || "unblock agent exceeded max-turns cap";
+          ? `${stopReason}: ${escalationReason}`
+          : stopReason;
       } else if (data.status === "needs-human") {
         status = "needs-human";
       } else if (data.status === "needs-session") {
         status = "needs-session";
+        outsideCause = agentOutsideCause(data, {
+          targetMode: env.TARGET_MODE,
+          agentOutcome: env.AGENT_OUTCOME,
+          hasPatch,
+        });
       } else if (
         data.status === "fixed" &&
         typeof data.verification_passed === "boolean" &&
@@ -587,7 +595,7 @@ export async function stageUnblockPublish({
     });
     existing = comments.findLast(
       (c) =>
-        isTrustedBotComment(c) &&
+        isTrustedAutomationBotComment(c) &&
         typeof c.body === "string" &&
         corePkg.isUnblockStickyComment(c.body),
     );
@@ -613,11 +621,22 @@ export async function stageUnblockPublish({
         ? markerHeadMatch[1].toLowerCase()
         : "";
     if (targetHeadSha) {
-      const nextCount = countPushFailuresForHead(comments, targetHeadSha) + 1;
-      pushFailureMarker = `<!-- automation-unblock-push-failures: ${nextCount} head=${targetHeadSha} -->`;
+      const earlier = pushFailuresForHead(comments, targetHeadSha);
+      const nextCount = earlier.count + 1;
+      const cause = earlier.allOutside
+        ? runOutsideCause({
+            targetMode: env.TARGET_MODE,
+            agentFailed: agentLegFailed,
+            harness: env.HARNESS,
+            failureClass,
+            mintOutcome: env.MINT_OUTCOME,
+          })
+        : "";
+      pushFailureMarker = `<!-- automation-unblock-push-failures: ${nextCount} head=${targetHeadSha}${cause && " cause=outside"} -->`;
       pushFailureCapReached = nextCount >= MAX_PUSH_FAILURES_PER_HEAD;
       if (pushFailureCapReached) {
         status = "needs-session";
+        outsideCause = cause;
         escalationReason = escalationReason
           ? `${escalationReason}; ${pushNote} (${nextCount} attempts on head ${targetHeadSha.slice(0, 7)})`
           : `${pushNote} across ${nextCount} consecutive attempts on head ${targetHeadSha.slice(0, 7)}`;
@@ -627,6 +646,10 @@ export async function stageUnblockPublish({
     }
   }
 
+  if (outsideCause) {
+    status = "outside-cause";
+    summary = describeOutsideCause(outsideCause, summary);
+  }
   const escalationLabel =
     status === "needs-human"
       ? "needs-human"
@@ -639,6 +662,7 @@ export async function stageUnblockPublish({
     (!(pushFailed || closingFailed || agentLegFailed) ||
       pushFailureCapReached ||
       isMaxTurns ||
+      outsideCause !== "" ||
       escalationLabel !== "")
       ? env.MARKER || ""
       : "";
@@ -672,9 +696,11 @@ export async function stageUnblockPublish({
           ? "pass"
           : escalationLabel !== ""
             ? escalationLabel
-            : stageStatus === "skip"
-              ? "skipped"
-              : "fail",
+            : outsideCause !== ""
+              ? "blocked"
+              : stageStatus === "skip"
+                ? "skipped"
+                : "fail",
       status,
       round,
       maxRounds,

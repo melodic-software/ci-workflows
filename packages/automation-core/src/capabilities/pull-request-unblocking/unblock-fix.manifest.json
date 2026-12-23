@@ -6,6 +6,6 @@
   "workType": "coding",
   "allowedEffects": ["read-only", "branch-push", "pull-request-write"],
   "outputSchema": "packages/automation-core/src/capabilities/pull-request-unblocking/unblock-fix.schema.json",
-  "maxBytes": 2560,
+  "maxBytes": 2816,
   "requireRunProvenEvidence": true
 }

@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import {
+  compileAutomationSchema,
+  findRepoRoot,
+} from "#shared/runtime/automation-schema.fixture.ts";
 import { compileSchemaFromFile } from "#shared/runtime/index.ts";
 import {
   ALLOWED_EFFECTS,
@@ -11,7 +15,6 @@ import {
   CAPABILITY_IDS,
   CAPABILITY_METADATA,
   CAPABILITY_TIERS,
-  CONFIGURATION_SWITCHES,
   COST_SOURCES,
   DEFAULT_CAPABILITY_TIER,
   EFFORT_LEVELS,
@@ -20,16 +23,11 @@ import {
   inferAgentEffectsForStage,
   JUDGED_STAGE_IDS,
   LIFECYCLE_EVENT_TYPES,
-  POLARITIES,
-  PROVIDER_IDS,
   REMEDIATION_KINDS,
   ROUTING_ENFORCEMENTS,
-  SCOPES,
   SECRET_PROVIDERS,
   STAGE_IDS,
   STOP_REASONS,
-  SWITCH_KINDS,
-  UNSET_STATES,
   WORK_TYPES,
 } from "./index.ts";
 
@@ -37,29 +35,11 @@ interface JsonObject {
   readonly [key: string]: unknown;
 }
 
-function findRepoRoot(startDir: string): string {
-  let current = startDir;
-  for (let depth = 0; depth < 12; depth += 1) {
-    if (
-      fs.existsSync(path.join(current, "schemas", "v1")) &&
-      fs.existsSync(path.join(current, "package.json"))
-    ) {
-      return current;
-    }
-    const parent = path.dirname(current);
-    if (parent === current) {
-      break;
-    }
-    current = parent;
-  }
-  throw new Error(`Unable to locate repository root from ${startDir}`);
-}
-
 function readJson(filePath: string): JsonObject {
   return JSON.parse(fs.readFileSync(filePath, "utf8")) as JsonObject;
 }
 
-const repoRoot = findRepoRoot(import.meta.dirname);
+const repoRoot = findRepoRoot();
 const schemasDir = path.join(repoRoot, "schemas", "v1");
 
 test("CAPABILITY_METADATA covers all 15 capabilities without any fast-tier stage default", () => {
@@ -145,64 +125,6 @@ test("domain-values matches every enum in root schemas/v1/*.schema.json", () => 
   );
 });
 
-test("domain-values matches standards enums and switches when standards repo exists", () => {
-  const standardsDir = [path.join(path.dirname(repoRoot), "standards")].find(
-    (dir) =>
-      fs.existsSync(
-        path.join(dir, "schemas", "v1", "domain-enums.schema.json"),
-      ),
-  );
-  if (standardsDir === undefined) {
-    assert.ok(CONFIGURATION_SWITCHES.length >= 10);
-    return;
-  }
-
-  const domainEnums = readJson(
-    path.join(standardsDir, "schemas", "v1", "domain-enums.schema.json"),
-  );
-  const defs = domainEnums.$defs as JsonObject;
-  assert.deepEqual((defs.harness as JsonObject).enum, HARNESS_IDS);
-  assert.deepEqual((defs.provider as JsonObject).enum, PROVIDER_IDS);
-  assert.deepEqual((defs.capabilityTier as JsonObject).enum, CAPABILITY_TIERS);
-  assert.deepEqual((defs.effort as JsonObject).enum, EFFORT_LEVELS);
-  assert.deepEqual((defs.workType as JsonObject).enum, WORK_TYPES);
-  assert.deepEqual(
-    (defs.remediationKind as JsonObject).enum,
-    REMEDIATION_KINDS,
-  );
-  assert.deepEqual((defs.authMode as JsonObject).enum, AUTH_MODES);
-  assert.deepEqual((defs.secretProvider as JsonObject).enum, SECRET_PROVIDERS);
-  assert.deepEqual((defs.allowedEffect as JsonObject).enum, ALLOWED_EFFECTS);
-  assert.deepEqual((defs.stopReason as JsonObject).enum, STOP_REASONS);
-  assert.deepEqual((defs.scope as JsonObject).enum, SCOPES);
-  assert.deepEqual((defs.polarity as JsonObject).enum, POLARITIES);
-  assert.deepEqual((defs.unsetState as JsonObject).enum, UNSET_STATES);
-  assert.deepEqual((defs.switchKind as JsonObject).enum, SWITCH_KINDS);
-
-  const switchesFile = readJson(
-    path.join(
-      standardsDir,
-      "components",
-      "configuration-switches",
-      "switches.json",
-    ),
-  );
-  const catalogSwitches = switchesFile.switches as readonly JsonObject[];
-  assert.equal(CONFIGURATION_SWITCHES.length, catalogSwitches.length);
-  for (let i = 0; i < catalogSwitches.length; i += 1) {
-    assert.equal(CONFIGURATION_SWITCHES[i]?.name, catalogSwitches[i]?.name);
-    assert.equal(CONFIGURATION_SWITCHES[i]?.scope, catalogSwitches[i]?.scope);
-    assert.equal(
-      CONFIGURATION_SWITCHES[i]?.polarity,
-      catalogSwitches[i]?.polarity,
-    );
-    assert.equal(
-      CONFIGURATION_SWITCHES[i]?.failClosed,
-      catalogSwitches[i]?.failClosed,
-    );
-  }
-});
-
 test("bot actors preserve exact verified GitHub App IDs", () => {
   assert.equal(BOT_ACTORS.DEPENDABOT.id, 49699333);
   assert.equal(BOT_ACTORS.WEB_FLOW.id, 19864447);
@@ -255,9 +177,7 @@ test("agent-execution-result schema rejects a missing judgeProvenance", () => {
 });
 
 test("automation schema accepts integer per-file workflow input limits and rejects others", () => {
-  const validate = compileSchemaFromFile(
-    path.join(schemasDir, "automation.schema.json"),
-  );
+  const validate = compileAutomationSchema();
   const withLimit = (limit: unknown): JsonObject => ({
     schemaVersion: 1,
     checks: {

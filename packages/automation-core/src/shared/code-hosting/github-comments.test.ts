@@ -9,9 +9,22 @@ import {
 import {
   ensureOpenPullRequest,
   findLatestTrustedStickyComment,
+  type GitHubIssuesApi,
   upsertIssueComment,
   upsertStickyComment,
 } from "./github-comments.ts";
+
+const httpError = (message: string, status: number) =>
+  Object.assign(new Error(message), { status });
+
+const fakeIssues = (
+  overrides: Partial<GitHubIssuesApi> = {},
+): GitHubIssuesApi => ({
+  listComments: async () => ({ data: [] }),
+  updateComment: async () => {},
+  createComment: async () => ({ data: { id: 1 } }),
+  ...overrides,
+});
 
 test("trusted automation bot login and comment helpers normalize REST and GraphQL actors", () => {
   assert.equal(normalizeBotBaseLogin("GitHub-Actions[bot] "), "github-actions");
@@ -72,20 +85,15 @@ test("upsertStickyComment ignores untrusted markers, updates latest trusted comm
       },
     ],
     rest: {
-      issues: {
-        listComments: async () => ({ data: [] }),
-        updateComment: async ({
-          comment_id,
-        }: {
-          readonly comment_id: number;
-        }) => {
+      issues: fakeIssues({
+        updateComment: async ({ comment_id }) => {
           calls.push(`update:${comment_id}`);
         },
         createComment: async () => {
           calls.push("create");
           return { data: { id: 99 } };
         },
-      },
+      }),
     },
   };
 
@@ -109,19 +117,16 @@ test("upsertStickyComment ignores untrusted markers, updates latest trusted comm
   const resFallback = await upsertIssueComment({
     github: {
       rest: {
-        issues: {
-          listComments: async () => ({ data: [] }),
+        issues: fakeIssues({
           updateComment: async () => {
             fallbackCalls.push("update-404");
-            const err = new Error("Not Found") as Error & { status?: number };
-            err.status = 404;
-            throw err;
+            throw httpError("Not Found", 404);
           },
           createComment: async () => {
             fallbackCalls.push("create");
             return { data: { id: 42 } };
           },
-        },
+        }),
       },
     },
     repo: { owner: "melodic-software", repo: "ci-workflows" },
@@ -144,21 +149,16 @@ test("upsertStickyComment ignores untrusted markers, updates latest trusted comm
         },
       ],
       rest: {
-        issues: {
-          listComments: async () => ({ data: [] }),
+        issues: fakeIssues({
           updateComment: async () => {
             forbiddenCalls.push("update-403");
-            const err = new Error(
-              "Resource not accessible by integration",
-            ) as Error & { status?: number };
-            err.status = 403;
-            throw err;
+            throw httpError("Resource not accessible by integration", 403);
           },
           createComment: async () => {
             forbiddenCalls.push("create");
             return { data: { id: 55 } };
           },
-        },
+        }),
       },
     },
     repo: { owner: "melodic-software", repo: "ci-workflows" },
@@ -174,19 +174,14 @@ test("upsertStickyComment ignores untrusted markers, updates latest trusted comm
       upsertIssueComment({
         github: {
           rest: {
-            issues: {
-              listComments: async () => ({ data: [] }),
+            issues: fakeIssues({
               updateComment: async () => {
-                const err = new Error("Forbidden") as Error & {
-                  status?: number;
-                };
-                err.status = 403;
-                throw err;
+                throw httpError("Forbidden", 403);
               },
               createComment: async () => {
                 throw new Error("should not create when opt-out");
               },
-            },
+            }),
           },
         },
         repo: { owner: "melodic-software", repo: "ci-workflows" },
@@ -203,11 +198,7 @@ test("ensureOpenPullRequest reuses existing open PR or creates a new one", async
   const existing = await ensureOpenPullRequest({
     github: {
       rest: {
-        issues: {
-          listComments: async () => ({ data: [] }),
-          updateComment: async () => {},
-          createComment: async () => ({ data: { id: 1 } }),
-        },
+        issues: fakeIssues(),
         pulls: {
           list: async () => ({ data: [{ number: 55 }] }),
           create: async () => {
@@ -227,11 +218,7 @@ test("ensureOpenPullRequest reuses existing open PR or creates a new one", async
   const created = await ensureOpenPullRequest({
     github: {
       rest: {
-        issues: {
-          listComments: async () => ({ data: [] }),
-          updateComment: async () => {},
-          createComment: async () => ({ data: { id: 1 } }),
-        },
+        issues: fakeIssues(),
         pulls: {
           list: async () => ({ data: [] }),
           create: async () => ({ data: { number: 77 } }),
@@ -257,20 +244,20 @@ test("upsertStickyComment passes its page cap, trust and tolerance options on", 
   const params = {
     github: {
       rest: {
-        issues: {
-          listComments: async ({ page }: { readonly page?: number }) => {
+        issues: fakeIssues({
+          listComments: async ({ page }) => {
             calls.push(`list:${page}`);
             return { data: Array.from({ length: 100 }, () => release) };
           },
           updateComment: async () => {
             calls.push("update");
-            throw Object.assign(new Error("Forbidden"), { status: 403 });
+            throw httpError("Forbidden", 403);
           },
           createComment: async () => {
             calls.push("create");
             return { data: { id: 8 } };
           },
-        },
+        }),
       },
     },
     repo: { owner: "o", repo: "r" },

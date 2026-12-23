@@ -1,26 +1,21 @@
 /**
  * Clean ExecutionTransport abstraction replacing `createProcessTerminalAdapter` LSP violations
- * with cohesive process and HTTPS/loopback transports.
+ * with a cohesive process transport.
  */
 
 import { spawn } from "node:child_process";
 import type { ProcessExecutor } from "#shared/kernel/index.ts";
-import { validateOtlpEndpoint } from "#shared/telemetry/index.ts";
 import {
   DEFAULT_COMMAND_TIMEOUT_MS,
   DEFAULT_OUTPUT_MAX_BYTES,
 } from "./constants.ts";
 
 export interface TransportRequest {
-  readonly kind: "process" | "http";
   readonly command?: string | undefined;
   readonly args?: readonly string[] | undefined;
   readonly cwd: string;
   readonly env: Readonly<Record<string, string>>;
   readonly stdinText: string;
-  readonly endpointUrl?: string | undefined;
-  readonly headers?: Readonly<Record<string, string>> | undefined;
-  readonly allowInsecureLocalHttp?: boolean | undefined;
   readonly timeoutMs?: number | undefined;
   readonly signal?: AbortSignal | undefined;
 }
@@ -32,11 +27,9 @@ export interface TransportResponse {
   readonly timedOut: boolean;
   /** The stream that lost output past the size cap; `stdout` when both did. */
   readonly outputCut?: "stdout" | "stderr" | undefined;
-  readonly httpStatus?: number | undefined;
 }
 
 export interface ExecutionTransport {
-  readonly kind: "process" | "http";
   execute(request: TransportRequest): Promise<TransportResponse>;
 }
 
@@ -135,7 +128,6 @@ export function createProcessTransport(
 ): ExecutionTransport {
   const run = executor ?? defaultSpawnExecutor;
   return Object.freeze({
-    kind: "process" as const,
     async execute(request: TransportRequest): Promise<TransportResponse> {
       const command = request.command ?? "";
       if (command.trim() === "") {
@@ -159,58 +151,6 @@ export function createProcessTransport(
         stderr: raw.stderr,
         timedOut: Boolean(raw.timedOut),
         ...(raw.outputCut ? { outputCut: raw.outputCut } : {}),
-      });
-    },
-  });
-}
-
-export type HttpFetchLike = (
-  url: string,
-  init: {
-    readonly method: string;
-    readonly headers: Readonly<Record<string, string>>;
-    readonly body: string;
-    readonly signal: AbortSignal;
-  },
-) => Promise<{
-  readonly ok: boolean;
-  readonly status: number;
-  readonly text: () => Promise<string>;
-}>;
-
-/** Creates a cohesive OpenAI-compatible HTTP transport validating SSRF rules before sending requests. */
-export function createHttpTransport(
-  fetchFn?: HttpFetchLike,
-): ExecutionTransport {
-  const httpFetch: HttpFetchLike = fetchFn ?? ((url, init) => fetch(url, init));
-  return Object.freeze({
-    kind: "http" as const,
-    async execute(request: TransportRequest): Promise<TransportResponse> {
-      const targetUrl = validateOtlpEndpoint(request.endpointUrl ?? "", {
-        allowInsecureLocalHttp: request.allowInsecureLocalHttp,
-      });
-      const timeoutMs = request.timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS;
-      const combinedSignal =
-        request.signal !== undefined
-          ? AbortSignal.any([request.signal, AbortSignal.timeout(timeoutMs)])
-          : AbortSignal.timeout(timeoutMs);
-
-      const response = await httpFetch(targetUrl.toString(), {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          ...(request.headers ?? {}),
-        },
-        body: request.stdinText,
-        signal: combinedSignal,
-      });
-      const body = await response.text();
-      return Object.freeze({
-        exitCode: response.ok ? 0 : 1,
-        stdout: response.ok ? body : "",
-        stderr: response.ok ? "" : `HTTP ${response.status}: ${body}`,
-        timedOut: false,
-        httpStatus: response.status,
       });
     },
   });

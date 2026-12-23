@@ -51,6 +51,26 @@ function createPromptFixture(options: FixtureOptions): string {
   return tmp;
 }
 
+function validateFixture(options: FixtureOptions) {
+  const tmp = createPromptFixture(options);
+  try {
+    return validatePrompts({ repoRoot: tmp });
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+function assertRejected(
+  result: ReturnType<typeof validatePrompts>,
+  ...texts: readonly string[]
+): void {
+  assert.equal(result.ok, false);
+  assert.ok(
+    result.errors.some((err) => texts.every((text) => err.includes(text))),
+    result.errors.join("\n"),
+  );
+}
+
 test("repository capability prompts and outputSchemas pass validation", () => {
   const result = validatePrompts({ repoRoot: REPO_ROOT });
   assert.equal(result.ok, true, result.errors.join("\n"));
@@ -63,14 +83,9 @@ test("validatePrompts accepts Draft-07 and omitted $schema", () => {
     { $schema: DRAFT_07_SCHEMA, type: "object" },
     { type: "object" },
   ]) {
-    const tmp = createPromptFixture({ schemaContent: JSON.stringify(schema) });
-    try {
-      const result = validatePrompts({ repoRoot: tmp });
-      assert.equal(result.ok, true, result.errors.join("\n"));
-      assert.equal(result.checked, 1);
-    } finally {
-      rmSync(tmp, { recursive: true, force: true });
-    }
+    const result = validateFixture({ schemaContent: JSON.stringify(schema) });
+    assert.equal(result.ok, true, result.errors.join("\n"));
+    assert.equal(result.checked, 1);
   }
 });
 
@@ -81,55 +96,24 @@ test("validatePrompts rejects Draft 2020-12, Draft-04 and unknown $schema declar
     "https://json-schema.org/draft/2019-09/schema",
     "http://json-schema.org/draft-04/schema#",
   ]) {
-    const tmp = createPromptFixture({
+    const result = validateFixture({
       schemaContent: JSON.stringify({ $schema: badSchemaUri, type: "object" }),
     });
-    try {
-      const result = validatePrompts({ repoRoot: tmp });
-      assert.equal(result.ok, false);
-      assert.ok(
-        result.errors.some(
-          (err) =>
-            err.includes("outputSchema $schema must be") &&
-            err.includes(badSchemaUri),
-        ),
-        result.errors.join("\n"),
-      );
-    } finally {
-      rmSync(tmp, { recursive: true, force: true });
-    }
+    assertRejected(result, "outputSchema $schema must be", badSchemaUri);
   }
 });
 
 test("validatePrompts rejects BiDi Unicode characters and byte-budget overflows", () => {
-  const bidiTmp = createPromptFixture({
+  const bidi = validateFixture({
     promptContent: "Safe prefix\u202Eunsafe suffix.\n",
   });
-  try {
-    const result = validatePrompts({ repoRoot: bidiTmp });
-    assert.equal(result.ok, false);
-    assert.ok(
-      result.errors.some((err) => err.includes("BiDi/invisible Unicode")),
-      result.errors.join("\n"),
-    );
-  } finally {
-    rmSync(bidiTmp, { recursive: true, force: true });
-  }
+  assertRejected(bidi, "BiDi/invisible Unicode");
 
-  const overTmp = createPromptFixture({
+  const overBudget = validateFixture({
     promptContent: "x".repeat(600),
     manifestOverrides: { maxBytes: 512 },
   });
-  try {
-    const result = validatePrompts({ repoRoot: overTmp });
-    assert.equal(result.ok, false);
-    assert.ok(
-      result.errors.some((err) => err.includes("exceeds budget")),
-      result.errors.join("\n"),
-    );
-  } finally {
-    rmSync(overTmp, { recursive: true, force: true });
-  }
+  assertRejected(overBudget, "exceeds budget");
 });
 
 test("validatePrompts rejects an outputSchema that Ajv strict mode refuses", () => {
@@ -152,66 +136,32 @@ test("validatePrompts rejects an outputSchema that Ajv strict mode refuses", () 
     ["unknown type", { type: "text" }, /schema is invalid/u],
   ];
   for (const [name, schema, message] of cases) {
-    const tmp = createPromptFixture({ schemaContent: JSON.stringify(schema) });
-    try {
-      const result = validatePrompts({ repoRoot: tmp });
-      assert.equal(result.ok, false, name);
-      assert.equal(result.errors.length, 1, result.errors.join("\n"));
-      assert.match(
-        result.errors[0] ?? "",
-        /does not compile in Ajv strict mode/u,
-      );
-      assert.match(result.errors[0] ?? "", message);
-    } finally {
-      rmSync(tmp, { recursive: true, force: true });
-    }
+    const result = validateFixture({ schemaContent: JSON.stringify(schema) });
+    assert.equal(result.ok, false, name);
+    assert.equal(result.errors.length, 1, result.errors.join("\n"));
+    assert.match(
+      result.errors[0] ?? "",
+      /does not compile in Ajv strict mode/u,
+    );
+    assert.match(result.errors[0] ?? "", message);
   }
 });
 
 test("validatePrompts rejects invalid JSON or non-object outputSchema files", () => {
   for (const badContent of ["{not-json", "[]", "null"]) {
-    const tmp = createPromptFixture({ schemaContent: badContent });
-    try {
-      const result = validatePrompts({ repoRoot: tmp });
-      assert.equal(result.ok, false);
-      assert.ok(
-        result.errors.some((err) => err.includes("outputSchema")),
-        result.errors.join("\n"),
-      );
-    } finally {
-      rmSync(tmp, { recursive: true, force: true });
-    }
+    const result = validateFixture({ schemaContent: badContent });
+    assertRejected(result, "outputSchema");
   }
 });
 
 test("validatePrompts rejects invalid allowedEffects and legacy lane manifests", () => {
-  const badEffects = createPromptFixture({
+  const badEffects = validateFixture({
     manifestOverrides: { allowedEffects: ["read"] },
   });
-  try {
-    const result = validatePrompts({ repoRoot: badEffects });
-    assert.equal(result.ok, false);
-    assert.ok(
-      result.errors.some((err) => err.includes("invalid allowedEffects")),
-      result.errors.join("\n"),
-    );
-  } finally {
-    rmSync(badEffects, { recursive: true, force: true });
-  }
+  assertRejected(badEffects, "invalid allowedEffects");
 
-  const missingCap = createPromptFixture({
+  const missingCap = validateFixture({
     manifestOverrides: { capability: "" },
   });
-  try {
-    const result = validatePrompts({ repoRoot: missingCap });
-    assert.equal(result.ok, false);
-    assert.ok(
-      result.errors.some((err) =>
-        err.includes("invalid capability identifier"),
-      ),
-      result.errors.join("\n"),
-    );
-  } finally {
-    rmSync(missingCap, { recursive: true, force: true });
-  }
+  assertRejected(missingCap, "invalid capability identifier");
 });

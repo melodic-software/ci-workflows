@@ -2,18 +2,11 @@ export { parseAdmissionConfig } from "./admission-parsers.ts";
 export {
   CAPABILITY_TIER_RANK,
   CAPABILITY_TIERS,
-  type CatalogModelEntry,
   DEFAULT_CAPABILITY_TIER,
   EFFORT_ESCALATION,
   HARNESS_PROVIDER_MAP,
-  MODEL_CATALOG,
-  MODEL_CATALOG_UPDATED_AT,
   normalizeCapabilityTier,
   PROVIDER_CREDENTIAL_ENV,
-  promoteCapabilityTier,
-  type ResolveCatalogModelOptions,
-  requireCatalogModel,
-  resolveCatalogModel,
   resolveTierForAdapter,
 } from "./catalog.ts";
 export {
@@ -61,7 +54,6 @@ export { parseRatchetConfig } from "./ratchet-parsers.ts";
 export {
   activeBreaker,
   validateStageEscalation,
-  validateStageModel,
 } from "./routing-policy.ts";
 export { WORKFLOW_POLICY_MODES } from "./run-checks-parsers.ts";
 export {
@@ -121,10 +113,3 @@ export type {
   WorkType,
 } from "./types.ts";
 export { ConfigValidationError } from "./validators.ts";
-export {
-  applyVerifierRoutingPolicy,
-  type VerifierPolicyOptions,
-  type VerifierPolicyViolation,
-  type VerifierPromotion,
-  type VerifierRoutingResult,
-} from "./verifier-policy.ts";

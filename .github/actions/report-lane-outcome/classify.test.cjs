@@ -1387,19 +1387,7 @@ test("a denied call left off permission_denials is still not counted, by its CLI
   }
   const arrayed = ["x", "y", "z"].flatMap((id) => [
     shellUse(id),
-    {
-      type: "user",
-      message: {
-        content: [
-          {
-            type: "tool_result",
-            tool_use_id: id,
-            content: [{ type: "text", text: DENIED_TEXTS[0] }],
-            is_error: true,
-          },
-        ],
-      },
-    },
+    textResult(id, [{ type: "text", text: DENIED_TEXTS[0] }]),
   ]);
   assert.equal(failedShellCalls([...arrayed, runResult()]), 0);
   const quoted = ["x", "y", "z"].flatMap((id) => [

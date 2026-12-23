@@ -9,9 +9,11 @@ import { utf8ByteLength } from "#shared/runtime/index.ts";
 
 import {
   classifyDiffFile,
+  type DiffFileCategory,
   type DiffFileInput,
   deduplicateIdenticalPatchCopies,
   deduplicateSyncedPluginCopies,
+  TIER2_MAX_FILES_FOR_FETCH,
 } from "./diff-classify.ts";
 import {
   type ClassifiedDiffFile,
@@ -19,18 +21,20 @@ import {
   type DiffCoverageMode,
   expandPieces,
   type FinalizedPartition,
+  finalizePackedPartitions,
   finalizePartition,
   PARTITION_MAX_BYTES,
   PARTITION_MAX_FILES,
   type PartitionPrMeta,
   packPiecesIntoPartitions,
+  statFileMeta,
 } from "./diff-summary.ts";
 import { buildTier3Partitions } from "./diff-tier3.ts";
 
 export const TIER1_MAX_BYTES = 150 * BYTES_PER_KB;
 export const TIER1_MAX_FILES = 30;
 export const TIER2_MAX_BYTES = 1800 * BYTES_PER_KB;
-export const TIER2_MAX_FILES = 300;
+export const TIER2_MAX_FILES = TIER2_MAX_FILES_FOR_FETCH;
 export const MAX_PARTITIONS = 12;
 export { PARTITION_MAX_BYTES, PARTITION_MAX_FILES };
 
@@ -145,28 +149,23 @@ function collectClassifiedFiles(
 function buildDedupedSummary(
   allFiles: readonly ClassifiedDiffFile[],
 ): DedupedSummary {
+  const filesIn = (category: DiffFileCategory) =>
+    allFiles.filter((f) => f.category === category);
+  const namesIn = (category: DiffFileCategory) =>
+    Object.freeze(filesIn(category).map((f) => f.filename));
+  const renamesIn = (category: DiffFileCategory) =>
+    Object.freeze(
+      filesIn(category).map((f) => ({
+        filename: f.filename,
+        old_filename: f.oldFilename,
+      })),
+    );
   return Object.freeze({
-    pure_renames: Object.freeze(
-      allFiles
-        .filter((f) => f.category === "pure_rename")
-        .map((f) => ({ filename: f.filename, old_filename: f.oldFilename })),
-    ),
-    copies_unchanged: Object.freeze(
-      allFiles
-        .filter((f) => f.category === "copy_unchanged")
-        .map((f) => ({ filename: f.filename, old_filename: f.oldFilename })),
-    ),
-    generated_media: Object.freeze(
-      allFiles
-        .filter((f) => f.category === "generated_media")
-        .map((f) => f.filename),
-    ),
-    binaries: Object.freeze(
-      allFiles.filter((f) => f.category === "binary").map((f) => f.filename),
-    ),
-    submodules: Object.freeze(
-      allFiles.filter((f) => f.category === "submodule").map((f) => f.filename),
-    ),
+    pure_renames: renamesIn("pure_rename"),
+    copies_unchanged: renamesIn("copy_unchanged"),
+    generated_media: namesIn("generated_media"),
+    binaries: namesIn("binary"),
+    submodules: namesIn("submodule"),
   });
 }
 
@@ -211,13 +210,7 @@ function buildTier1Partitions(
       partitionMode: "full",
       diffFile: "pr.diff",
       diffText,
-      filesMeta: reviewable.map((f) => ({
-        filename: f.filename,
-        status: f.status,
-        risk_tier: f.riskTier,
-        additions: f.additions,
-        deletions: f.deletions,
-      })),
+      filesMeta: reviewable.map(statFileMeta),
       requiredFilesReviewed: reviewable.map((f) => f.filename),
       dedupedSummary,
       prMeta,
@@ -250,37 +243,6 @@ function buildPlanResponse(params: {
       coverageMode: params.coverageMode,
     }),
   });
-}
-
-function buildTier2Partitions(params: {
-  readonly packed: ReturnType<typeof packPiecesIntoPartitions>;
-  readonly dedupedSummary: DedupedSummary;
-  readonly prMeta: PartitionPrMeta;
-}): readonly FinalizedPartition[] {
-  return Object.freeze(
-    params.packed.map((partition, idx) =>
-      finalizePartition({
-        index: idx + 1,
-        totalPartitions: params.packed.length,
-        tier: 2,
-        coverageMode: "partitioned",
-        partitionMode: "full",
-        diffFile: `partition-${String(idx + 1).padStart(2, "0")}.diff`,
-        diffText: partition.pieces.map((p) => p.text).join(""),
-        filesMeta: partition.pieces.map((p) => ({
-          filename: p.filename,
-          status: p.status,
-          risk_tier: p.riskTier,
-          part: p.partTotal > 1 ? `${p.partIndex}/${p.partTotal}` : undefined,
-          line_start: p.lineStart,
-          line_end: p.lineEnd,
-        })),
-        requiredFilesReviewed: [...partition.files],
-        dedupedSummary: params.dedupedSummary,
-        prMeta: params.prMeta,
-      }),
-    ),
-  );
 }
 
 /** Build an adaptive 3-tier partition plan for a pull request diff. */
@@ -364,7 +326,13 @@ export function partitionPrDiff({
         ...base,
         tier: 2,
         coverageMode: "partitioned",
-        partitions: buildTier2Partitions({ packed, dedupedSummary, prMeta }),
+        partitions: finalizePackedPartitions(packed, {
+          totalPartitions: packed.length,
+          tier: 2,
+          coverageMode: "partitioned",
+          dedupedSummary,
+          prMeta,
+        }),
       });
     }
   }

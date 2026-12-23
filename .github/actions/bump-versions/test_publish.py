@@ -16,20 +16,31 @@ from unittest import mock
 
 import publish
 import runtime
-from test_bump import DISARMED, NOW, bump, init_temp_git_repo
+from test_bump import DISARMED, NOW, ReviewedLanesCase, bump, init_temp_git_repo
 from test_helpers import (
+    local_tree_reply,
     make_publish_fake_run,
     make_publish_fake_run_raw,
     publish_context,
+    sample_pin,
+    sample_row,
 )
 
 
-class PublishGuardTest(unittest.TestCase):
-    def setUp(self) -> None:
-        lanes = mock.patch.object(bump, "unreviewed_lanes", return_value=[])
-        lanes.start()
-        self.addCleanup(lanes.stop)
+def prepared_jq_repo(case: unittest.TestCase, tmp: Path) -> tuple[str, Path]:
+    """Change into a git repo with a prepared jq bump: its HEAD and the --out folder."""
+    repo_dir, out = tmp / "repo", tmp / "out"
+    repo_dir.mkdir()
+    base = init_temp_git_repo(repo_dir, {"pins.yaml": b'version: "1.0.0"\n'})
+    prepared = out / "bumps" / "jq" / "files"
+    prepared.mkdir(parents=True)
+    (prepared / "0").write_bytes(b'version: "1.1.0"\n')
+    case.addCleanup(os.chdir, Path.cwd())
+    os.chdir(repo_dir)
+    return base, out
 
+
+class PublishGuardTest(ReviewedLanesCase):
     def test_own_prs_reads_again_while_mergeable_is_unknown(self) -> None:
         def pr(state: str) -> dict[str, Any]:
             return {
@@ -126,25 +137,11 @@ class PublishGuardTest(unittest.TestCase):
 
     def test_release_source_arms_at_once(self) -> None:
         row = {"pr": 9, "tagCooldown": 0}
-        now = dt.datetime.now(dt.UTC).isoformat()
-        with mock.patch.object(runtime, "run_raw", return_value=DISARMED) as run:
-            bump.arm_auto_merge(row, [], "o/r", {"sha": "a" * 40, "date": now})
-            run.assert_called_once()
-            self.assertIn("--auto", run.call_args.args[0])
-        self.assertTrue(row["autoMerge"])
+        self.assert_armed(row, [])
 
     def test_a_group_with_a_failed_tool_is_not_armed(self) -> None:
         row = {"pr": 9, "tagCooldown": 0, "failedTools": ["shfmt"]}
-        now = dt.datetime.now(dt.UTC).isoformat()
-        with (
-            mock.patch.object(runtime, "run") as run,
-            mock.patch.object(runtime, "run_raw", return_value=DISARMED) as run_raw,
-        ):
-            bump.arm_auto_merge(row, [], "o/r", {"sha": "a" * 40, "date": now})
-            run.assert_not_called()
-            run_raw.assert_called_once()
-            self.assertIn("--disable-auto", run_raw.call_args.args[0])
-        self.assertFalse(row["autoMerge"])
+        self.assert_disarmed(row, [])
         self.assertEqual(
             row["detail"], "shfmt failed in this run; waits for the whole group"
         )
@@ -189,12 +186,7 @@ class PublishGuardTest(unittest.TestCase):
     def test_a_minor_move_below_one_is_armed(self) -> None:
         row = {"pr": 9, "tagCooldown": 0}
         rows = [{"current": "0.24.2", "target": "0.25.0"}]
-        now = dt.datetime.now(dt.UTC).isoformat()
-        with mock.patch.object(runtime, "run_raw", return_value=DISARMED) as run:
-            bump.arm_auto_merge(row, rows, "o/r", {"sha": "a" * 40, "date": now})
-            run.assert_called_once()
-            self.assertIn("--auto", run.call_args.args[0])
-        self.assertTrue(row["autoMerge"])
+        self.assert_armed(row, rows)
 
 
 class PublishPathTest(unittest.TestCase):
@@ -276,13 +268,7 @@ class PublishPathTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("git"), "needs git")
     def test_signed_commit_creates_verified_commit_matching_local_tree(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            repo_dir = Path(tmp) / "repo"
-            repo_dir.mkdir()
-            base = init_temp_git_repo(repo_dir, {"pins.yaml": b'version: "1.0.0"\n'})
-            out = Path(tmp) / "out"
-            prepared = out / "bumps" / "jq" / "files"
-            prepared.mkdir(parents=True)
-            (prepared / "0").write_bytes(b'version: "1.1.0"\n')
+            base, out = prepared_jq_repo(self, Path(tmp))
 
             real_run = runtime.run
             gh_calls: list[tuple[list[str], dict[str, Any]]] = []
@@ -295,11 +281,7 @@ class PublishPathTest(unittest.TestCase):
                 payload = json.loads(kwargs["input_text"])
                 gh_calls.append((args, payload))
                 if args[2] == "repos/o/r/git/trees":
-                    expected_tree = real_run(
-                        ["git", "write-tree"],
-                        env={"GIT_INDEX_FILE": str(out / "bumps" / "jq" / "index")},
-                    ).strip()
-                    return json.dumps({"sha": expected_tree})
+                    return local_tree_reply(real_run, out)
                 if args[2] == "repos/o/r/git/commits":
                     return json.dumps(
                         {
@@ -313,9 +295,6 @@ class PublishPathTest(unittest.TestCase):
                     )
                 raise AssertionError(f"unexpected gh call: {args}")
 
-            prev = Path.cwd()
-            os.chdir(repo_dir)
-            self.addCleanup(os.chdir, prev)
             with mock.patch.object(runtime, "run", side_effect=fake_run):
                 spec = publish.CommitSpec(
                     out=out,
@@ -353,19 +332,9 @@ class PublishPathTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("git"), "needs git")
     def test_signed_commit_rejects_tree_mismatch_and_unsigned_commit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            repo_dir = Path(tmp) / "repo"
-            repo_dir.mkdir()
-            base = init_temp_git_repo(repo_dir, {"pins.yaml": b'version: "1.0.0"\n'})
-            out = Path(tmp) / "out"
-            prepared = out / "bumps" / "jq" / "files"
-            prepared.mkdir(parents=True)
-            (prepared / "0").write_bytes(b'version: "1.1.0"\n')
+            base, out = prepared_jq_repo(self, Path(tmp))
             real_run = runtime.run
             spec = publish.CommitSpec(out, "o/r", base, "t", "p")
-
-            prev = Path.cwd()
-            os.chdir(repo_dir)
-            self.addCleanup(os.chdir, prev)
 
             def bad_tree(args: list[str], **kwargs: Any) -> str:
                 if args[0] != "gh":
@@ -384,11 +353,7 @@ class PublishPathTest(unittest.TestCase):
                 if args[0] != "gh":
                     return real_run(args, **kwargs)
                 if args[2] == "repos/o/r/git/trees":
-                    expected = real_run(
-                        ["git", "write-tree"],
-                        env={"GIT_INDEX_FILE": str(out / "bumps" / "jq" / "index")},
-                    ).strip()
-                    return json.dumps({"sha": expected})
+                    return local_tree_reply(real_run, out)
                 return json.dumps(
                     {
                         "sha": "d" * 40,
@@ -470,26 +435,12 @@ class PublishPathTest(unittest.TestCase):
         run.assert_not_called()
 
     def test_publish_bump_opens_new_pr_and_updates_existing_pr(self) -> None:
-        row = {
-            "tool": "jq",
-            "current": "1.8.1",
-            "target": "1.8.2",
-            "class": "third-party",
-            "releaseUrl": "https://example.test/jq/1.8.2",
-            "targetCooldown": 3,
-            "verification": "verified",
-            "edits": [{"path": ".jq.version", "old": "1.8.1", "new": "1.8.2"}],
-        }
+        row = sample_row()
         commit = {"sha": "c" * 40, "date": NOW.isoformat()}
 
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
-            pin = {
-                "name": "jq",
-                "branch": "version-bump/jq",
-                "targets": "jq=1.8.2",
-                "paths": ["pins.yaml"],
-            }
+            pin = sample_pin()
             sc, ur, arm = mock.Mock(return_value=commit), mock.Mock(), mock.Mock()
             hooks = publish.PublishHooks(
                 own_prs=lambda *_: [],
@@ -517,12 +468,7 @@ class PublishPathTest(unittest.TestCase):
                 "mergeable": "MERGEABLE",
             }
             old_tip = {"sha": "e" * 40, "date": NOW.isoformat()}
-            pin2 = {
-                "name": "jq",
-                "branch": "version-bump/jq",
-                "targets": "jq=1.8.2",
-                "paths": ["pins.yaml"],
-            }
+            pin2 = sample_pin()
             ur, arm = mock.Mock(), mock.Mock()
             hooks = publish.PublishHooks(
                 own_prs=lambda *_: [existing],
@@ -586,13 +532,7 @@ class PublishPathTest(unittest.TestCase):
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            repo_dir = Path(tmp) / "repo"
-            repo_dir.mkdir()
-            init_temp_git_repo(repo_dir, {"pins.yaml": b'version: "1.0.0"\n'})
-            out = Path(tmp) / "out"
-            prepared = out / "bumps" / "jq" / "files"
-            prepared.mkdir(parents=True)
-            (prepared / "0").write_bytes(b'version: "1.1.0"\n')
+            _, out = prepared_jq_repo(self, Path(tmp))
 
             results_doc = {
                 "policy": "policy.yaml",
@@ -649,9 +589,6 @@ class PublishPathTest(unittest.TestCase):
                 fresh_stamp, runtime.run_raw, DISARMED
             )
 
-            prev = Path.cwd()
-            os.chdir(repo_dir)
-            self.addCleanup(os.chdir, prev)
             with (
                 mock.patch.dict(
                     os.environ, {"GITHUB_REPOSITORY": "o/r", "RUN_URL": "https://run"}
@@ -731,21 +668,11 @@ class PublishPathTest(unittest.TestCase):
                     arm_auto_merge=lambda *_a: None,
                     ci_status_failed=lambda *_a: ci_failed,
                 )
-                ctx = publish.PublishContext(
-                    out=out,
-                    repo="o/r",
-                    base=base_sha,
-                    app_slug="melodic-ai",
-                    workflow_url="https://run",
-                    results={"policy": "policy.yaml", "prNotes": []},
-                    base_branch="main",
-                    hooks=hooks,
-                )
                 with (
                     mock.patch.object(publish.github_pr, "disarm_auto_merge"),
                     mock.patch.object(runtime, "run", return_value=""),
                 ):
-                    publish.publish_bump(bump_doc, rows, ctx)
+                    publish.publish_bump(bump_doc, rows, publish_context(out, hooks))
                 return bump_doc
 
             rebuilt = run_case(old_base, True)

@@ -71,13 +71,15 @@ rm -f -- "$capture"
 run "$action_directory/run.sh" docs/lychee.toml
 [[ "$rc" -eq 2 ]] || fail "missing custom config: exit $rc, want 2"
 [[ ! -f "$capture" ]] || fail "missing custom config: lychee ran"
+[[ "$out" == *"::error::config file not found: docs/lychee.toml. Fix: "*"Not a fix: "* ]] ||
+  fail "missing custom config: the message gives no fix ($out)"
 
 rm -f -- "$capture"
 git -C "$standards" rm -q lychee.toml
 git -C "$standards" -c user.name=t -c user.email=t@example.invalid commit -qm 'drop lychee.toml'
 STANDARDS_REF="$(git -C "$standards" rev-parse HEAD)" run "$action_directory/run.sh" lychee.toml
 [[ "$rc" -eq 2 ]] || fail "missing standards config: exit $rc, want 2"
-[[ "$out" == *"has no lychee.toml"* ]] || fail "missing standards config: unexpected message ($out)"
+[[ "$out" == *"has no lychee.toml. Fix: "*"Not a fix: "* ]] || fail "missing standards config: unexpected message ($out)"
 [[ ! -f "$capture" ]] || fail "missing standards config: lychee ran"
 
 run "$action_directory/run.sh" lychee.toml '(^|/)fixtures/ docs/*/captured/'
