@@ -1,0 +1,59 @@
+name: On CI Budget Failover
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Evaluate transitions without mutating organization runner role variables.
+        type: boolean
+        required: false
+        default: true
+      simulated-spend:
+        description: Optional simulated private Actions spend in USD for dry-run drills.
+        type: string
+        required: false
+        default: ''
+      target-tier:
+        description: Optional manual tier override or rollback target ID.
+        type: string
+        required: false
+        default: ''
+      tier-usage-json:
+        description: Optional JSON map of overflow tier usage counters.
+        type: string
+        required: false
+        default: ''
+      override-reason:
+        description: Optional operator reason recorded for a manual tier override.
+        type: string
+        required: false
+        default: ''
+
+permissions: {}
+
+concurrency:
+  group: on-ci-budget-failover
+  cancel-in-progress: false
+
+jobs:
+  reconcile-ci-budget-failover:
+    name: Reconcile CI Budget Failover
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    cache-mode: none
+    permissions:
+      contents: read
+    steps:
+      - name: Reconcile CI budget failover
+        id: failover
+        uses: $/.github/actions/reconcile-ci-budget-failover
+        env:
+          OVERRIDE_REASON: ${{ inputs.override-reason }}
+        with:
+          dry-run: ${{ inputs.dry-run && 'true' || 'false' }}
+          simulated-spend: ${{ inputs.simulated-spend }}
+          target-tier: ${{ inputs.target-tier }}
+          enterprise: ${{ vars.CI_BUDGET_ENTERPRISE_SLUG || '' }}
+          organization: ${{ github.repository_owner }}
+          tier-usage-json: ${{ inputs.tier-usage-json }}
+          token: ${{ secrets.CI_BUDGET_FAILOVER_TOKEN }}
