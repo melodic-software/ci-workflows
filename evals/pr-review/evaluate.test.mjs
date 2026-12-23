@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+
+import {
+  EVAL_MODES,
+  loadValidatedFixtureCollections,
+  runPrReviewOutcomeEvals,
+} from "./evaluate.mjs";
+import {
+  loadRecordedVerdictsFile,
+  SYNTHETIC_HEAD_SHA,
+} from "./verdict-provider.mjs";
+
+function buildRecordedVerdictsMap(headSha = SYNTHETIC_HEAD_SHA) {
+  const collections = loadValidatedFixtureCollections();
+  const map = {};
+  for (const collection of collections) {
+    for (const item of collection.cases) {
+      map[item.id] = {
+        head_sha: headSha,
+        ...item.simulatedClassifierVerdict,
+      };
+    }
+  }
+  return map;
+}
+
+test("deterministic mode passes baseline across all validated fixtures", () => {
+  assert.deepEqual(EVAL_MODES, ["deterministic", "live"]);
+  const { summary, otelRecord } = runPrReviewOutcomeEvals({
+    mode: "deterministic",
+  });
+  assert.equal(summary.mode, "deterministic");
+  assert.equal(summary.baselinePass, true);
+  assert.equal(summary.recall, 1);
+  assert.equal(summary.precision, 1);
+  assert.ok(summary.casesEvaluated >= 15);
+  assert.equal(
+    otelRecord.resourceSpans[0].scopeSpans[0].spans[0].status.code,
+    1,
+  );
+});
+
+test("live mode scores recorded verdicts from JSON and JSONL files", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pr-review-evals-"));
+  try {
+    const map = buildRecordedVerdictsMap();
+    const jsonPath = path.join(tmpDir, "verdicts.json");
+    fs.writeFileSync(jsonPath, JSON.stringify(map), "utf8");
+    const jsonRun = runPrReviewOutcomeEvals({
+      mode: "live",
+      verdictsFile: jsonPath,
+    });
+    assert.equal(jsonRun.summary.mode, "live");
+    assert.equal(jsonRun.summary.baselinePass, true);
+    assert.equal(jsonRun.summary.recall, 1);
+    assert.equal(jsonRun.summary.precision, 1);
+
+    const jsonlPath = path.join(tmpDir, "verdicts.jsonl");
+    const lines = Object.entries(map).map(([caseId, verdict]) =>
+      JSON.stringify({ caseId, verdict }),
+    );
+    fs.writeFileSync(jsonlPath, `${lines.join("\n")}\n`, "utf8");
+    const loaded = loadRecordedVerdictsFile(jsonlPath);
+    assert.equal(Object.keys(loaded).length, Object.keys(map).length);
+    const jsonlRun = runPrReviewOutcomeEvals({
+      mode: "live",
+      verdictsFile: jsonlPath,
+    });
+    assert.equal(jsonlRun.summary.baselinePass, true);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("live mode fails closed on missing or SHA-mismatched verdicts", () => {
+  const map = buildRecordedVerdictsMap();
+  const cleanId = loadValidatedFixtureCollections().find(
+    (c) => c.category === "cleanControls",
+  ).cases[0].id;
+  map[cleanId] = { ...map[cleanId], head_sha: "f".repeat(40) };
+
+  const { summary } = runPrReviewOutcomeEvals({
+    mode: "live",
+    verdictsByCaseId: map,
+  });
+  assert.equal(summary.baselinePass, false);
+  assert.equal(summary.falsePositives, 1);
+  assert.equal(summary.failures[0].id, cleanId);
+});
+
+test("live mode rejects invocation without verdicts source", () => {
+  assert.throws(
+    () => runPrReviewOutcomeEvals({ mode: "live" }),
+    /requires verdictProvider, verdictsByCaseId, or --verdicts-file/u,
+  );
+});
