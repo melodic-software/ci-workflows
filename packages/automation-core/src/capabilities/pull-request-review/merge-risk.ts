@@ -13,26 +13,35 @@ import type {
   SpecVerifySkipDecision,
 } from "#shared/kernel/index.ts";
 
-export const SECURITY_PATH_PATTERN =
-  /(?:^|\/)\.github\/workflows\/|security|auth|rbac|oauth|token|secret|sandbox|permission|trust|zizmor|gitleaks/iu;
+import {
+  BILLING_PATH_PATTERN,
+  isRoutineDocOrTestPath,
+  NEVER_SKIP_SPEC_PATTERNS,
+  SECURITY_PATH_PATTERN,
+} from "./merge-risk-patterns.ts";
+
+export { NEVER_SKIP_SPEC_PATTERNS, SECURITY_PATH_PATTERN };
 
 const PATH_RISK_RULES: readonly {
   readonly id: string;
   readonly weight: number;
   readonly reason: string;
   readonly pattern: RegExp;
+  readonly excludeRoutinePaths?: boolean;
 }[] = Object.freeze([
   Object.freeze({
     id: "security-path",
     weight: 35,
     reason: "touches security, auth, permission, secret, or sandbox paths",
     pattern: SECURITY_PATH_PATTERN,
+    excludeRoutinePaths: true,
   }),
   Object.freeze({
     id: "billing",
     weight: 30,
     reason: "touches infrastructure, runner, or billing-sensitive paths",
-    pattern: /billing|cost|runner|pulumi|terraform|bicep|azure|iac|quota/iu,
+    pattern: BILLING_PATH_PATTERN,
+    excludeRoutinePaths: true,
   }),
   Object.freeze({
     id: "migration",
@@ -108,7 +117,11 @@ function collectRiskSignals(params: {
   for (const rule of PATH_RISK_RULES) {
     const matchedPaths = params.files
       .map((f) => f.filename)
-      .filter((name) => rule.pattern.test(name));
+      .filter(
+        (name) =>
+          !(rule.excludeRoutinePaths && isRoutineDocOrTestPath(name)) &&
+          rule.pattern.test(name),
+      );
     if (matchedPaths.length > 0) {
       signals.push(
         Object.freeze({
@@ -211,14 +224,6 @@ export function scoreMergeRisk({
     truncated,
   });
 }
-
-export const NEVER_SKIP_SPEC_PATTERNS = Object.freeze([
-  /^\.github\/prompts\//u,
-  /^packages\/automation-core\/src\/capabilities\/[^/]+\/(?:[^/]+\.md|[^/]+\.(?:manifest|schema)\.json)$/u,
-  /^\.github\/(?:workflows|actions)\//u,
-  /^\.claude\//u,
-  /(?:^|\/)(?:AGENTS|CLAUDE|SKILL)\.md$/u,
-]);
 
 export interface ShouldSkipSpecVerifyParams {
   readonly files: readonly Pick<PullFileIR, "filename">[];
