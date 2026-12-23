@@ -1,4 +1,4 @@
-def data: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
+include "workflow-command" {"search": "../_shared"};
 
 def symbol:
   if (.receiver // "") == "" then "\(.package).\(.function)" else "\(.package).\(.receiver).\(.function)" end;
@@ -11,24 +11,37 @@ def nearest_own_call:
 
 def not_a_fix: "Not a fix: another govulncheck version or database, or skipping this job.";
 
-def removal: "remove every call that reaches the vulnerable functions (`govulncheck ./...` lists them)";
+def removal($scan):
+  "remove every call that reaches the vulnerable functions. `\($scan)` shows one call for each function; run it again after each removal until it shows none.";
 
-def upgrade_target: "With several findings for the same module, use the highest fixed version.";
+def semver_order:
+  capture("^v(?<release>[0-9.]+)(-(?<prerelease>[^+]+))?")
+  | [
+      (.release | split(".") | map(tonumber)),
+      .prerelease == null,
+      ((.prerelease // "") | split(".") | map(tonumber? // .))
+    ];
 
-def remedy($module; $version; $fixed):
-  if $fixed == "" then
-    "Module \($module) is at \($version); no fixed version is known. Fix: \(removal), for example by using another module."
+def highest_fix: map(.fixed_version // empty) | max_by(semver_order);
+
+def versions($current; $fixed; $highest):
+  "is at \($current); fixed in \($fixed)\(if $fixed == $highest then "" else "; other findings for it need \($highest)" end).";
+
+def remedy($module; $current; $fixed; $highest):
+  if $fixed == null then
+    "Module \($module) is at \($current); no fixed version is known. Fix: use another module, or \(removal("govulncheck ./..."))"
   elif $module == "stdlib" then
-    ($fixed | ltrimstr("v")) as $go
-    | "The Go standard library is at \($version | ltrimstr("v")); fixed in \($go). \(upgrade_target) Fix: set Go \($go) or later in the file that go-version-file names (for go.mod, run `go get go@\($go)`), or \(removal)."
+    ($current | ltrimstr("v")) as $current
+    | ($highest | ltrimstr("v")) as $highest
+    | "The Go standard library \(versions($current; $fixed | ltrimstr("v"); $highest)) Fix: set Go \($highest) or later in the file that go-version-file names (for go.mod, run `go get go@\($highest)`), or \(removal("GOTOOLCHAIN=go\($current) govulncheck ./..."))"
   else
-    "Module \($module) is at \($version); fixed in \($fixed). \(upgrade_target) Fix: run `go get \($module)@\($fixed) && go mod tidy` in the module directory, or \(removal)."
+    "Module \($module) \(versions($current; $fixed; $highest)) Fix: run `go get \($module)@\($highest) && go mod tidy` in the module directory (if go.mod replaces this module, change the version in the replace line instead), or \(removal("govulncheck ./..."))"
   end;
 
-def annotation:
+def annotation($highest):
   .osv as $id
   | .trace[0] as $vulnerable
-  | "\(.trace | nearest_own_call) reaches a function with the known vulnerability \($id) (https://pkg.go.dev/vuln/\($id)): \($vulnerable | symbol). \(remedy($vulnerable.module; $vulnerable.version; .fixed_version // "")) \(not_a_fix)"
+  | "\(.trace | nearest_own_call) reaches a function with the known vulnerability \($id) (https://pkg.go.dev/vuln/\($id)): \($vulnerable | symbol). \(remedy($vulnerable.module; $vulnerable.version; .fixed_version; $highest)) \(not_a_fix)"
   | "::error title=govulncheck \($id)::\(data)";
 
 def reachable_annotations($ids):
@@ -36,5 +49,10 @@ def reachable_annotations($ids):
   | if ($reachable | map(.osv) | unique) != ($ids | unique) then
       error("the SARIF errors and the reachable findings name different vulnerabilities")
     else
-      $reachable | group_by([.osv, .trace[0].module])[] | min_by(.trace | length) | annotation
+      $reachable
+      | group_by(.trace[0].module)[]
+      | highest_fix as $highest
+      | group_by(.osv)[]
+      | min_by(.trace | length)
+      | annotation($highest)
     end;

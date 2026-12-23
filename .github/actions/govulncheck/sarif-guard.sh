@@ -61,9 +61,8 @@ if ! jq -e --arg version "$expected_version" '
   fail_output "$GOVULNCHECK_SARIF: the SARIF is malformed or violates the pinned provenance schema of govulncheck $expected_version"
 fi
 
-read -r error_count warning_count note_count < <(jq -r '
+read -r warning_count note_count < <(jq -r '
   [
-    ([.runs[0].results[] | select(.level == "error")] | length),
     ([.runs[0].results[] | select(.level == "warning")] | length),
     ([.runs[0].results[] | select(.level == "note")] | length)
   ] | @tsv
@@ -73,13 +72,13 @@ if ((warning_count > 0 || note_count > 0)); then
   printf '::notice::govulncheck reported %s imported-package warning(s) and %s vulnerable-module note(s); neither is a reachable symbol finding.\n' \
     "$warning_count" "$note_count"
 fi
-if ((error_count > 0)); then
-  annotations="$(
-    jq -rs -L "$(dirname -- "${BASH_SOURCE[0]}")" --slurpfile sarif "$GOVULNCHECK_SARIF" '
-      include "annotations";
-      reachable_annotations([$sarif[0].runs[0].results[] | select(.level == "error") | .ruleId])
-    ' "$GOVULNCHECK_FINDINGS"
-  )" || fail_output "$GOVULNCHECK_FINDINGS and $GOVULNCHECK_SARIF do not describe the same scan"
+annotations="$(
+  jq -rs -L "$(dirname -- "${BASH_SOURCE[0]}")" --slurpfile sarif "$GOVULNCHECK_SARIF" '
+    include "annotations";
+    reachable_annotations([$sarif[0].runs[0].results[] | select(.level == "error") | .ruleId])
+  ' "$GOVULNCHECK_FINDINGS"
+)" || fail_output "$GOVULNCHECK_FINDINGS and $GOVULNCHECK_SARIF do not describe the same scan"
+if [[ -n "$annotations" ]]; then
   printf '%s\n' "$annotations" >&2
   exit 1
 fi

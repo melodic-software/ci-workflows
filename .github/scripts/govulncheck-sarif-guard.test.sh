@@ -33,7 +33,7 @@ fail_case() {
 
 run_case() {
   local name="$1" expected="$4" pattern
-  run_guard "$1" "$2" "$3"
+  run_guard "$1" "$2" "$3" "${findings_beside_sarif:-}"
   [[ "$status" == "$expected" ]] || fail_case "$name (status $status, expected $expected)"
   for pattern in "${@:5}"; do
     grep -Fq -- "$pattern" "$output" || fail_case "$name does not say: $pattern"
@@ -43,7 +43,7 @@ run_case() {
 
 run_finding_case() {
   local name="$1" findings="$2" expected
-  run_guard "$name" 0 "$(base_sarif "$finding")" "$findings"
+  run_guard "$name" 0 "$(base_sarif "${reported:-$finding}")" "$findings"
   [[ "$status" == 1 ]] || fail_case "$name (status $status, expected 1)"
   for expected in "${@:3}"; do
     grep -Fxq -- "$expected" "$output" || fail_case "$name does not print the line: $expected"
@@ -61,7 +61,9 @@ run_case clean 0 "$(base_sarif "$clean")" 0 "no reachable vulnerable-symbol find
 run_case informational 0 "$(base_sarif "$informational")" 0 "neither is a reachable symbol finding"
 run_case finding-without-details 0 "$(base_sarif "$finding")" 2 "do not describe the same scan"
 run_case scanner-error 1 "$(base_sarif "$clean")" 2 "exited with status 1" 'log of the step "Install and run govulncheck"' "Fix: correct the package or build error" "only if the log shows a failed download or an unreachable vulnerability database" "Not a fix:"
-run_case scanner-timeout 124 "$(base_sarif "$clean")" 2 "time limit in run-govulncheck/scan.sh" "Not a fix: a longer limit"
+for stopped in 124 137; do
+  run_case "scanner-stopped-$stopped" "$stopped" "$(base_sarif "$clean")" 2 "time limit in run-govulncheck/scan.sh" "Not a fix: a longer limit"
+done
 run_case malformed-exit-code none "$(base_sarif "$clean")" 2 "exit code is 'none', not a number"
 run_case malformed 0 '{' 2 "SARIF is malformed"
 run_case unknown-level 0 "$(base_sarif "$unknown")" 2 "violates the pinned provenance schema"
@@ -76,20 +78,43 @@ short_trace="{\"finding\":{\"osv\":\"GO-3\",\"fixed_version\":\"v1.2.4\",\"trace
 standard_library_trace="{\"finding\":{\"osv\":\"GO-3\",\"fixed_version\":\"v1.26.9\",\"trace\":[{\"module\":\"stdlib\",\"version\":\"v1.26.5\",\"package\":\"net/http\",\"function\":\"Get\"},$entry_frame]}}"
 unfixed_trace="{\"finding\":{\"osv\":\"GO-3\",\"trace\":[$vulnerable_frame,$entry_frame]}}"
 unpositioned_trace="{\"finding\":{\"osv\":\"GO-3\",\"fixed_version\":\"v1.2.4\",\"trace\":[$vulnerable_frame,{\"module\":\"example.com/app\",\"package\":\"example.com/app\",\"function\":\"init\"}]}}"
+with_fix() {
+  sed "s/GO-3/$1/g; s/v1\.2\.4/$2/" <<<"$short_trace"
+}
 unrelated='{"finding":{"osv":"GO-9","trace":[{"module":"example.com/other","version":"v1.0.0"}]}}'
 module_only='{"finding":{"osv":"GO-3","fixed_version":"v1.2.4","trace":[{"module":"example.com/lib","version":"v1.2.0"}]}}'
 
 not_a_fix='Not a fix: another govulncheck version or database, or skipping this job.'
-upgrade_target="With several findings for the same module, use the highest fixed version."
-module_fix="$upgrade_target Fix: run \`go get example.com/lib@v1.2.4 && go mod tidy\` in the module directory, or remove every call that reaches the vulnerable functions (\`govulncheck ./...\` lists them)."
-start='::error title=govulncheck GO-3::'
-rule='reaches a function with the known vulnerability GO-3 (https://pkg.go.dev/vuln/GO-3):'
-library_finding="$start""internal/100%25.go:12:3 in module example.com/app $rule example.com/lib/parse.*Decoder.Read. Module example.com/lib is at v1.2.0; fixed in v1.2.4. $module_fix $not_a_fix"
-standard_library_finding="$start""main.go:5:2 in module example.com/app $rule net/http.Get. The Go standard library is at 1.26.5; fixed in 1.26.9. $upgrade_target Fix: set Go 1.26.9 or later in the file that go-version-file names (for go.mod, run \`go get go@1.26.9\`), or remove every call that reaches the vulnerable functions (\`govulncheck ./...\` lists them). $not_a_fix"
+calls_shown='shows one call for each function; run it again after each removal until it shows none.'
+removal='remove every call that reaches the vulnerable functions.'
+module_fix() {
+  printf '%s' "Fix: run \`go get example.com/lib@$1 && go mod tidy\` in the module directory (if go.mod replaces this module, change the version in the replace line instead), or $removal \`govulncheck ./...\` $calls_shown $not_a_fix"
+}
+heading() {
+  printf '%s' "::error title=govulncheck $1::$2 in module example.com/app reaches a function with the known vulnerability $1 (https://pkg.go.dev/vuln/$1): $3."
+}
+library_error() {
+  printf '%s' "$(heading "$1" "$2" 'example.com/lib/parse.*Decoder.Read') Module example.com/lib is at v1.2.0; $3"
+}
+helper_call='internal/100%25.go:12:3'
+library_finding="$(library_error GO-3 "$helper_call" "fixed in v1.2.4. $(module_fix v1.2.4)")"
+standard_library_finding="$(heading GO-3 main.go:5:2 net/http.Get) The Go standard library is at 1.26.5; fixed in 1.26.9. Fix: set Go 1.26.9 or later in the file that go-version-file names (for go.mod, run \`go get go@1.26.9\`), or $removal \`GOTOOLCHAIN=go1.26.5 govulncheck ./...\` $calls_shown $not_a_fix"
 
 run_finding_case nearest-call "$unrelated$module_only$long_trace$short_trace" "$library_finding"
 run_finding_case one-error-per-module "$standard_library_trace$short_trace" "$library_finding" "$standard_library_finding"
 run_finding_case no-fixed-version "$unfixed_trace" \
-  "$start""main.go:5:2 in module example.com/app $rule example.com/lib/parse.*Decoder.Read. Module example.com/lib is at v1.2.0; no fixed version is known. Fix: remove every call that reaches the vulnerable functions (\`govulncheck ./...\` lists them), for example by using another module. $not_a_fix"
+  "$(library_error GO-3 main.go:5:2 "no fixed version is known. Fix: use another module, or $removal \`govulncheck ./...\` $calls_shown $not_a_fix")"
 run_finding_case call-without-position "$unpositioned_trace" \
-  "$start""example.com/app.init in module example.com/app $rule example.com/lib/parse.*Decoder.Read. Module example.com/lib is at v1.2.0; fixed in v1.2.4. $module_fix $not_a_fix"
+  "$(library_error GO-3 example.com/app.init "fixed in v1.2.4. $(module_fix v1.2.4)")"
+
+reported="${finding%]},${finding#[}"
+reported="${reported/GO-3/GO-5}"
+run_finding_case highest-fix-in-every-error "$(with_fix GO-3 v1.2.4)$(with_fix GO-5 v1.10.0)" \
+  "$(library_error GO-3 "$helper_call" "fixed in v1.2.4; other findings for it need v1.10.0. $(module_fix v1.10.0)")" \
+  "$(library_error GO-5 "$helper_call" "fixed in v1.10.0. $(module_fix v1.10.0)")"
+run_finding_case release-is-higher-than-its-prerelease "$(with_fix GO-3 v1.10.0)$(with_fix GO-5 v1.10.0-rc.1)" \
+  "$(library_error GO-3 "$helper_call" "fixed in v1.10.0. $(module_fix v1.10.0)")" \
+  "$(library_error GO-5 "$helper_call" "fixed in v1.10.0-rc.1; other findings for it need v1.10.0. $(module_fix v1.10.0)")"
+
+findings_beside_sarif="$short_trace"
+run_case finding-missing-from-sarif 0 "$(base_sarif "$clean")" 2 "do not describe the same scan"

@@ -9,8 +9,9 @@ trap 'rm -rf -- "${work:?}"' EXIT
 cat >"$work/govulncheck" <<'FAKE'
 #!/usr/bin/env bash
 case "$*" in
-  *-mode=convert*) sed 's/^/converted /'; exit "$CONVERT_EXIT" ;;
-  *) echo findings; exit "$SCAN_EXIT" ;;
+  '-mode=convert -format=sarif') sed 's/^/converted /'; exit "$CONVERT_EXIT" ;;
+  '-db=https://vuln.go.dev -format=json ./...') echo findings; exit "$SCAN_EXIT" ;;
+  *) exit 99 ;;
 esac
 FAKE
 chmod +x "$work/govulncheck"
