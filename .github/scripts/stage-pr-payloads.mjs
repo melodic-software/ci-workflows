@@ -628,6 +628,29 @@ function computeBaseReviewFlags(env, isAutoTier) {
   };
 }
 
+/**
+ * Record in every staged partition manifest whether `security-review` covers this
+ * pull request: it runs, or its earlier pass is carried forward.
+ * When it does not, `code-review` reports security defects too.
+ */
+function handleSecurityCoverage(env) {
+  const plan = JSON.parse(env.SECURITY_PLAN_JSON);
+  const runs =
+    computeBaseReviewFlags(plan, false).runSec && plan.SEC_DISABLED !== "true";
+  const covered = runs || plan.SEC_CARRIED_FORWARD === "true";
+  for (const dir of collectPolicyTargetDirs(
+    env.CONTEXT_DIR,
+    env.PARTITIONS_OUT_DIR,
+  )) {
+    const file = path.join(dir, "manifest.json");
+    if (!fs.existsSync(file)) continue;
+    const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
+    manifest.security_reviewed_separately = covered;
+    fs.writeFileSync(file, JSON.stringify(manifest, null, 2), "utf8");
+  }
+  return "";
+}
+
 function handlePrPlanStages(env) {
   const callerWorkflowPath = extractCallerWorkflowPath(env.WORKFLOW_REF);
   const workflowModifiedSkip =
@@ -986,6 +1009,7 @@ const PAYLOAD_HANDLERS = {
   "pr-partition-payload": handlePrPartitionPayload,
   "owner-threat-model": handleOwnerThreatModel,
   "dependabot-tier-payload": handleDependabotTierPayload,
+  "security-coverage": handleSecurityCoverage,
   "pr-plan-stages": handlePrPlanStages,
   "pr-reduce-payload": handlePrReducePayload,
   "pr-verdict-comment-payload": handlePrVerdictCommentPayload,

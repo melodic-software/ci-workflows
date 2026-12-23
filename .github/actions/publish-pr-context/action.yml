@@ -28,6 +28,10 @@ inputs:
     description: Number of diff partitions staged for review.
     required: false
     default: "1"
+  security-plan-json:
+    description: JSON object of the values that decide whether `security-review` runs. When set, each partition manifest records the answer for `code-review`.
+    required: false
+    default: ""
 
 outputs:
   dependabot-tier:
@@ -73,6 +77,17 @@ runs:
         config-path: ${{ inputs.config-path }}
         payload-file: ${{ runner.temp }}/dependabot-tier-payload.json
         write-summary: "false"
+
+    - name: Record whether security-review covers this PR
+      if: ${{ inputs.all-ai-disabled != 'true' && inputs.security-plan-json != '' }}
+      uses: $/.github/actions/run-automation-script
+      env:
+        SECURITY_PLAN_JSON: ${{ inputs.security-plan-json }}
+        CONTEXT_DIR: ${{ runner.temp }}/pr-context
+        PARTITIONS_OUT_DIR: ${{ runner.temp }}/pr-partitions
+      with:
+        runner: bash
+        script: stage-workflow-payload:security-coverage
 
     - name: Upload PR context artifact
       if: ${{ inputs.all-ai-disabled != 'true' && inputs.context-artifact != '' }}
