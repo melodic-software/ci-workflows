@@ -41,6 +41,12 @@ $cases = @(
         Before   = $bracesOff.Replace("`n", "`r`n")
         After    = $indented.Replace("`n", "`r`n")
     }
+    @{
+        Name     = 'broken.ps1'
+        Encoding = $utf8
+        Before   = $unindented.TrimEnd("}`n")
+        After    = $unindented.TrimEnd("}`n")
+    }
     @{ Name = 'not-utf8.ps1'; Encoding = $latin1; Before = $unindented; After = $unindented }
 )
 
@@ -86,6 +92,7 @@ try {
     foreach ($expected in @(
             '(?m)^Formatted indentation\.ps1\r?$'
             '(?m)^plural-function-name\.ps1:1:10 .*\[PSUseSingularNouns\]\r?$'
+            '(?m)^broken\.ps1:1:23 .*\[MissingEndCurlyBrace\]\r?$'
             '(?m)^PSScriptAnalyzer could not format not-utf8\.ps1: '
         )) {
         if ($output -notmatch $expected) {

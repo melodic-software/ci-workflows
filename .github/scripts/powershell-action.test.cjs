@@ -205,6 +205,16 @@ for (const name of ["Deploy[1].ps1", "UPPER.PS1", "Mixed.Psm1"]) {
   });
 }
 
+test("a script that does not parse is a finding, except for a module that is not installed", () => {
+  const { status, lines } = analyzeTracked({
+    "broken.ps1": "function Get-A {\n",
+    "needs-module.ps1": "using module AbsentModule\n",
+  });
+  assert.equal(status, 1);
+  assert.match(lines[0], /^broken\.ps1:1:\d+ .+ \[MissingEndCurlyBrace\]$/u);
+  assert.ok(lines.includes("PSScriptAnalyzer: 1 finding(s) across 2 file(s)."));
+});
+
 function copyRunnerBeside(metadata) {
   const directory = makeTemporaryDirectory("psscriptanalyzer-version-");
   const script = path.join(directory, "Invoke-Pssa.ps1");
@@ -265,7 +275,7 @@ test("a missing analyzer warns and passes, or fails with the install command", (
   assert.equal(required.status, 2);
   assert.match(
     required.stderr,
-    /'Install-PSResource PSScriptAnalyzer -Version 9\.9\.9'\. Dropping -RequireAnalyzer is not a fix\./u,
+    /'Install-PSResource PSScriptAnalyzer -Version 9\.9\.9 -TrustRepository'\. Dropping -RequireAnalyzer is not a fix\./u,
   );
 });
 
@@ -293,27 +303,28 @@ for (const { name, run, status, message } of [
     run: { isRepository: false },
     status: 2,
     message:
-      /git ls-files failed\. Run this inside a Git checkout, or pass the files with -Path\./u,
+      /git ls-files failed\. Run this inside a Git checkout, or name the files after the script, without -Path\./u,
   },
   {
     name: "a path that does not exist",
     run: { args: ["absent.ps1"] },
     status: 2,
-    message: /Path not found: absent\.ps1\. Correct the path given to -Path\./u,
+    message:
+      /Path not found: absent\.ps1\. Correct it\. Name several files after the script as separate arguments, without -Path\./u,
   },
   {
     name: "no matching file under -FailOnNoFiles",
     run: { args: ["-FailOnNoFiles"] },
     status: 1,
     message:
-      /-FailOnNoFiles is set\. Correct -Path or -ExcludePath\. Dropping -FailOnNoFiles is not a fix while the repository has PowerShell files\./u,
+      /-FailOnNoFiles is set\. Correct the paths or -ExcludePath\. Dropping -FailOnNoFiles is not a fix while the repository has PowerShell files\./u,
   },
   {
     name: "a module that does not import",
     run: { files: { "a.ps1": "fine\n" }, module: "throw 'planted'\n" },
     status: 2,
     message:
-      /Import-Module failed: .*Reinstall the analyzer with 'Install-PSResource PSScriptAnalyzer -Version 0\.0\.1 -Reinstall'\./su,
+      /Import-Module failed: .*Reinstall the analyzer with 'Install-PSResource PSScriptAnalyzer -Version 0\.0\.1 -TrustRepository -Reinstall'\./su,
   },
   {
     name: "settings that are not PowerShell data",

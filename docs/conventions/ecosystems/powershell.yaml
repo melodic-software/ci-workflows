@@ -7,7 +7,7 @@ check-cmd: "pwsh -NoProfile -File .github/actions/psscriptanalyzer/Invoke-Pssa.p
 fix-cmd: "pwsh -NoProfile -File .github/actions/psscriptanalyzer/Invoke-Pssa.ps1 -Fix"
 code-fix-cmd: null
 opt-in: "PSScriptAnalyzerSettings.psd1 at the repository root"
-install-hint: "pwsh 7.4 or later; Install-PSResource PSScriptAnalyzer -Version 1.25.0 (the version CI pins); yq (mikefarah) for the composite test"
+install-hint: "pwsh 7.4 or later; Install-PSResource PSScriptAnalyzer -Version 1.25.0 -TrustRepository (the version CI pins); yq (mikefarah) for the composite test"
 tool-pin:
   PSScriptAnalyzer: "1.25.0"
 gates: []

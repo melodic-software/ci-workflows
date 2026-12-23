@@ -423,7 +423,7 @@ tools:
     version: '.["tool-pin"].PSScriptAnalyzer'
     source: {type: psgallery, package: PSScriptAnalyzer}
     fields:
-      - path: {regex: 'Install-PSResource PSScriptAnalyzer -Version ([0-9.]+) \('}
+      - path: {regex: 'Install-PSResource PSScriptAnalyzer -Version ([0-9.]+) -TrustRepository \('}
         template: '{version}'
       - path: {regex: 'Invoke-Pssa\.ps1 exits 0 with a warning when PSScriptAnalyzer ([0-9.]+) is not installed'}
         template: '{version}'

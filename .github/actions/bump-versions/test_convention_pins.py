@@ -149,7 +149,8 @@ class PowerShellInstallHintTest(unittest.TestCase):
     """The bot may move the analyzer version in powershell.yaml's install-hint and nothing else."""
 
     INSTALL_HINT = (
-        'install-hint: "Install-PSResource PSScriptAnalyzer -Version {} (CI pins it)"'
+        'install-hint: "Install-PSResource PSScriptAnalyzer -Version {}'
+        ' -TrustRepository (CI pins it)"'
     )
     tool: dict[str, Any]
 

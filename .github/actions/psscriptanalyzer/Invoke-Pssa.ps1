@@ -16,7 +16,8 @@
     Linux pwsh.
 
 .PARAMETER Path
-    Files and/or directories to analyze, so a list of files can follow -File.
+    Files and/or directories to analyze. List several after the script without
+    naming -Path, because pwsh -File binds only one value to a named parameter.
     Directories are searched recursively. A .psd1 file is analyzed only when it
     is named here. Empty (the default) runs git-tracked discovery over the whole
     repo; pass explicit paths to opt into a raw filesystem walk of exactly those
@@ -122,6 +123,20 @@ function Get-FormattingSetting {
     return $formatting
 }
 
+function Get-ParseError {
+    [CmdletBinding()]
+    [OutputType([System.Management.Automation.Language.ParseError])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$File
+    )
+
+    $parseErrors = $null
+    [void][System.Management.Automation.Language.Parser]::ParseFile($File, [ref]$null, [ref]$parseErrors)
+    $dependsOnInstalledModules = 'TypeNotFound', 'ModuleNotFoundDuringParse'
+    $parseErrors | Where-Object ErrorId -NotIn $dependsOnInstalledModules
+}
+
 function Update-FileFormat {
     [CmdletBinding(SupportsShouldProcess)]
     [OutputType([bool])]
@@ -163,7 +178,7 @@ if (-not $AnalyzerVersion) {
     }
     $AnalyzerVersion = $Matches[1]
 }
-$installCommand = "Install-PSResource PSScriptAnalyzer -Version $AnalyzerVersion"
+$installCommand = "Install-PSResource PSScriptAnalyzer -Version $AnalyzerVersion -TrustRepository"
 
 $module = Get-Module -ListAvailable -Name PSScriptAnalyzer |
     Where-Object { $_.Version -eq [version]$AnalyzerVersion } |
@@ -198,8 +213,8 @@ $candidates = [System.Collections.Generic.List[string]]::new()
 if ($Path.Count -eq 0) {
     $raw = & git -c core.quotePath=false ls-files -z -- ':(icase)*.ps1' ':(icase)*.psm1'
     if ($LASTEXITCODE -ne 0) {
-        Write-Error ('git ls-files failed. Run this inside a Git checkout, or pass the files with ' +
-            '-Path.') -ErrorAction Continue
+        Write-Error ('git ls-files failed. Run this inside a Git checkout, or name the files after the script, ' +
+            'without -Path.') -ErrorAction Continue
         exit 2
     }
     foreach ($rel in ($raw -join "`n") -split "`0" | Where-Object { $_ }) {
@@ -216,7 +231,8 @@ if ($Path.Count -eq 0) {
                 Where-Object Extension -NE '.psd1' |
                 ForEach-Object { $candidates.Add($_.FullName) }
         } else {
-            Write-Error "Path not found: $entry. Correct the path given to -Path." -ErrorAction Continue
+            Write-Error ("Path not found: $entry. Correct it. Name several files after the script as separate " +
+                'arguments, without -Path.') -ErrorAction Continue
             exit 2
         }
     }
@@ -228,7 +244,7 @@ $files = @($candidates | Where-Object {
 
 if ($files.Count -eq 0) {
     if ($FailOnNoFiles) {
-        Write-Error ('No .ps1/.psm1 files matched, but -FailOnNoFiles is set. Correct -Path or -ExcludePath. ' +
+        Write-Error ('No .ps1/.psm1 files matched, but -FailOnNoFiles is set. Correct the paths or -ExcludePath. ' +
             'Dropping -FailOnNoFiles is not a fix while the repository has PowerShell files.') -ErrorAction Continue
         exit 1
     }
@@ -251,6 +267,15 @@ $formatting = Get-FormattingSetting -Ruleset $ruleset
 
 foreach ($file in $files) {
     $location = [System.IO.Path]::GetRelativePath($PWD.Path, $file)
+    $parseErrors = @(Get-ParseError -File $file)
+    if ($parseErrors) {
+        $parseErrors | ForEach-Object {
+            Write-Output ('{0}:{1}:{2} {3} [{4}]' -f $location, $_.Extent.StartLineNumber,
+                $_.Extent.StartColumnNumber, $_.Message, $_.ErrorId)
+        }
+        $findingCount += $parseErrors.Count
+        continue
+    }
     if ($Fix -and $formatting.IncludeRules) {
         try {
             if (Update-FileFormat -File $file -Formatting $formatting) {
