@@ -267,6 +267,12 @@ jobs:
           - name: Test changed-file listing
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: node --test .github/actions/detect-changes/*.test.cjs
+          - name: Test check-filter-coverage action
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: node --test .github/actions/check-filter-coverage/*.test.cjs
+          - name: Test report-step-outcomes action
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: bash .github/actions/report-step-outcomes/run.test.sh
           - name: Test Claude lane outcome classifier
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: node --test .github/actions/report-lane-outcome/*.test.cjs

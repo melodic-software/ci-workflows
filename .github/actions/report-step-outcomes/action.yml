@@ -1,0 +1,22 @@
+name: Report Step Outcomes
+description: >-
+  Turn the outcomes of a job's `continue-on-error` steps into one verdict: list
+  every step in the log and the job summary, and fail when any of them failed.
+
+inputs:
+  outcomes:
+    description: >-
+      One `name=outcome` line per step, with the step's `outcome` as the value.
+      `failure` fails; `success`, `skipped`, `cancelled` and an empty value (a
+      step that never ran) pass. An empty list or any other line is rejected
+      with exit code 2.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Report step outcomes
+      shell: bash
+      env:
+        OUTCOMES: ${{ inputs.outcomes }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh"
