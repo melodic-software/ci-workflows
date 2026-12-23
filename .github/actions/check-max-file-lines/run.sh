@@ -7,24 +7,11 @@ normalize_base_ref() {
   local raw="${1:-}"
   raw="${raw#"${raw%%[![:space:]]*}"}"
   raw="${raw%"${raw##*[![:space:]]}"}"
-  if [[ -z "$raw" ]]; then
-    printf ''
-    return 0
-  fi
-  if [[ "$raw" == refs/heads/* ]]; then
-    local stripped="${raw#refs/heads/}"
-    if [[ -z "$stripped" ]]; then
-      echo "check-max-file-lines: base-ref '$raw' is not a branch; pass a branch name or refs/heads/<branch>" >&2
-      return 1
-    fi
-    printf '%s' "$stripped"
-    return 0
-  fi
-  if [[ "$raw" == refs/* ]]; then
+  if [[ "$raw" == refs/* && "$raw" != refs/heads/?* ]]; then
     echo "check-max-file-lines: base-ref '$raw' is not a branch; pass a branch name or refs/heads/<branch>" >&2
     return 1
   fi
-  printf '%s' "$raw"
+  printf '%s' "${raw#refs/heads/}"
 }
 
 inspect_history() {
@@ -137,9 +124,8 @@ case "$subcommand" in
     fi
     case "$mode" in
       auto)
-        if [[ "$has_base_ref" == "true" ]] && git cat-file -e "refs/remotes/origin/${base_ref}:.github/max-file-lines.json" 2>/dev/null; then
-          effective_mode="enforcing"
-        elif [[ -f ".github/max-file-lines.json" ]]; then
+        if [[ -f ".github/max-file-lines.json" ]] ||
+          { [[ "$has_base_ref" == "true" ]] && git cat-file -e "refs/remotes/origin/${base_ref}:.github/max-file-lines.json" 2>/dev/null; }; then
           effective_mode="enforcing"
         else
           effective_mode="advisory"

@@ -7,6 +7,7 @@ const {
   collectUnblockContext,
 } = require("../actions/collect-unblock-context/collect.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 
 const SHA_A = "a".repeat(40);
 
@@ -49,7 +50,7 @@ async function runCollect({ pullRequest, rest, env }) {
     },
     context: { repo: { owner: "acme", repo: "demo" } },
     core: { info: () => {}, setOutput: () => {} },
-    env: { EVAL_PAYLOAD_FILE: payloadFile, ...env },
+    env: { EVAL_PAYLOAD_FILE: payloadFile, STANDARDS_DIR, ...env },
   });
   return JSON.parse(fs.readFileSync(payloadFile, "utf8"));
 }

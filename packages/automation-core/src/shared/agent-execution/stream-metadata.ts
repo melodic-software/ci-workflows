@@ -4,6 +4,7 @@
  */
 
 import type { AgentUsage } from "#shared/kernel/index.ts";
+import { toNonNegativeInt } from "#shared/telemetry/otel-telemetry.ts";
 
 /** Normalizes a numeric Unix epoch value (seconds or milliseconds) to an ISO-8601 UTC string. */
 export function normalizeEpochTimestamp(value: number): string | null {
@@ -55,19 +56,12 @@ function asFiniteNumber(raw: unknown): number | null {
   return null;
 }
 
-/** Extracts total USD cost from heterogeneous CLI result payloads without synthesizing unprinted spend. */
-export function extractResultCostUsd(
-  record: Readonly<Record<string, unknown>>,
-): number | null {
-  const candidates = [
-    record.total_cost_usd,
-    record.cost_usd,
-    record.costUsd,
-    (record.cost as Record<string, unknown> | undefined)?.amountUsd,
-    (record.usage as Record<string, unknown> | undefined)?.cost_usd,
-  ];
+function firstParsed<T>(
+  candidates: readonly unknown[],
+  parse: (candidate: unknown) => T | null,
+): T | null {
   for (const candidate of candidates) {
-    const parsed = asFiniteNumber(candidate);
+    const parsed = parse(candidate);
     if (parsed !== null) {
       return parsed;
     }
@@ -75,38 +69,47 @@ export function extractResultCostUsd(
   return null;
 }
 
+/** Extracts total USD cost from heterogeneous CLI result payloads without synthesizing unprinted spend. */
+export function extractResultCostUsd(
+  record: Readonly<Record<string, unknown>>,
+): number | null {
+  return firstParsed(
+    [
+      record.total_cost_usd,
+      record.cost_usd,
+      record.costUsd,
+      (record.cost as Record<string, unknown> | undefined)?.amountUsd,
+      (record.usage as Record<string, unknown> | undefined)?.cost_usd,
+    ],
+    asFiniteNumber,
+  );
+}
+
 /** Extracts non-negative integer duration in milliseconds from CLI result payloads. */
 export function extractResultDurationMs(
   record: Readonly<Record<string, unknown>>,
 ): number | null {
-  const candidates = [record.duration_ms, record.durationMs, record.elapsed_ms];
-  for (const candidate of candidates) {
-    const parsed = asFiniteNumber(candidate);
-    if (parsed !== null) {
-      return Math.trunc(parsed);
-    }
-  }
-  return null;
+  const parsed = firstParsed(
+    [record.duration_ms, record.durationMs, record.elapsed_ms],
+    asFiniteNumber,
+  );
+  return parsed === null ? null : Math.trunc(parsed);
 }
 
 /** Extracts reset timestamp from structured stream payloads or rate-limit headers. */
 export function extractResetsAt(
   record: Readonly<Record<string, unknown>>,
 ): string | null {
-  const candidates = [
-    record.resets_at,
-    record.resetsAt,
-    record.reset_at,
-    record.resetAt,
-    record.rate_limit_reset,
-  ];
-  for (const candidate of candidates) {
-    const normalized = normalizeResetTimestamp(candidate);
-    if (normalized !== null) {
-      return normalized;
-    }
-  }
-  return null;
+  return firstParsed(
+    [
+      record.resets_at,
+      record.resetsAt,
+      record.reset_at,
+      record.resetAt,
+      record.rate_limit_reset,
+    ],
+    normalizeResetTimestamp,
+  );
 }
 
 /** Returns a canonical zero-initialized `AgentUsage` object. */
@@ -132,19 +135,14 @@ export function mergeAgentUsage(
       : base.contextWindowTokens;
 
   return Object.freeze({
-    inputTokens:
-      base.inputTokens + Math.max(0, Math.trunc(delta.inputTokens ?? 0)),
-    outputTokens:
-      base.outputTokens + Math.max(0, Math.trunc(delta.outputTokens ?? 0)),
+    inputTokens: base.inputTokens + toNonNegativeInt(delta.inputTokens ?? 0),
+    outputTokens: base.outputTokens + toNonNegativeInt(delta.outputTokens ?? 0),
     cacheReadTokens:
-      base.cacheReadTokens +
-      Math.max(0, Math.trunc(delta.cacheReadTokens ?? 0)),
+      base.cacheReadTokens + toNonNegativeInt(delta.cacheReadTokens ?? 0),
     cacheWriteTokens:
-      base.cacheWriteTokens +
-      Math.max(0, Math.trunc(delta.cacheWriteTokens ?? 0)),
+      base.cacheWriteTokens + toNonNegativeInt(delta.cacheWriteTokens ?? 0),
     reasoningTokens:
-      base.reasoningTokens +
-      Math.max(0, Math.trunc(delta.reasoningTokens ?? 0)),
+      base.reasoningTokens + toNonNegativeInt(delta.reasoningTokens ?? 0),
     contextWindowTokens: contextWindow,
   });
 }

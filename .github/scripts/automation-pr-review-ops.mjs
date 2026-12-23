@@ -11,6 +11,10 @@ import {
   renderStageStepSummary,
 } from "#automation-core/presentation";
 import { BOT_ACTORS, DEPENDABOT_USER_ID } from "#automation-core/types";
+import {
+  isTrustedAccount,
+  readTrustedList,
+} from "../actions/check-trusted-trigger/trusted-actors.mjs";
 
 const PR_REVIEW_THREADS_QUERY =
   "query($owner: String!, $repo: String!, $number: Int!, $cursor: String) { repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { id isResolved isOutdated path comments(first: 1) { nodes { body author { __typename login } } } } } } } }";
@@ -29,12 +33,11 @@ const RESOLVE_REVIEW_THREAD_MUTATION = `
 const MAX_REVIEW_THREAD_PAGES = 20;
 const MAX_OPEN_PR_PAGES = 4;
 const MAX_CLOSING_ISSUES = 10;
-const CLOSING_ISSUES_QUERY = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){closingIssuesReferences(first:${MAX_CLOSING_ISSUES}){totalCount nodes{number state body authorAssociation author{__typename login} editor{__typename login} lastEditedAt userContentEdits(first:20){totalCount nodes{editor{__typename login}}} repository{nameWithOwner}}}}}}`;
+const CLOSING_ISSUES_QUERY = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){closingIssuesReferences(first:${MAX_CLOSING_ISSUES}){totalCount nodes{number state body authorAssociation author{__typename login ... on User{databaseId}} editor{__typename login} lastEditedAt userContentEdits(first:20){totalCount nodes{editor{__typename login}}} repository{nameWithOwner}}}}}}`;
 const NON_CLOSING_MARKDOWN =
   /<!--[\s\S]*?(?:-->|(?![\s\S]))|(?<![^\n]) {0,3}(`{3,}(?=[^`\n]*\n)|~{3,}(?!~))[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))|(?<!`)(`+)(?!`)[^\n]*?(?<!`)\2(?!`)/gmu;
 const CLOSING_REFERENCE =
   /(?<!\w)(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)[ \t]{0,20}:?[ \t]{0,20}(?:([\w.-]{1,100}\/[\w.-]{1,100})?#|https:\/\/github\.com\/([\w.-]{1,100}\/[\w.-]{1,100})\/issues\/)(\d{1,10})(?!\w)/giu;
-const TRUSTED_ISSUE_AUTHOR_ASSOCIATIONS = new Set(["OWNER", "MEMBER"]);
 const TRUSTED_VERDICT_MARKERS = ["<!-- automation-review-pull-request -->"];
 const NEEDS_SESSION_LABEL = "needs-session";
 const UNBLOCK_NEEDS_SESSION_STATUSES = new Set([
@@ -102,12 +105,13 @@ function actorKey(actor) {
   return login === "" || type === "" ? "" : `${type}:${login}`;
 }
 
-function isTrustedIssueBody(issue) {
+function isTrustedIssueBody(issue, people) {
   const author = actorKey(issue?.author);
   if (
     author === "" ||
-    !TRUSTED_ISSUE_AUTHOR_ASSOCIATIONS.has(
-      String(issue?.authorAssociation || "").toUpperCase(),
+    !isTrustedAccount(
+      { id: issue.author.databaseId, association: issue.authorAssociation },
+      people,
     )
   ) {
     return false;
@@ -139,9 +143,9 @@ function closingKeywordIssues(body, repoFull) {
 async function fetchSameRepoClosingIssues(
   github,
   repo,
-  pullNumber,
-  pullBody,
+  { pullNumber, pullBody },
   core,
+  env,
 ) {
   const repoFull = `${repo.owner}/${repo.repo}`.toLowerCase();
   try {
@@ -177,10 +181,11 @@ async function fetchSameRepoClosingIssues(
         `Ignored ${sameRepoNodes.length - openNodes.length} closed closing issue(s) for #${pullNumber}`,
       );
     }
-    const trusted = openNodes.filter((n) => isTrustedIssueBody(n));
+    const { humans } = readTrustedList(env, (message) => core.warning(message));
+    const trusted = openNodes.filter((n) => isTrustedIssueBody(n, humans));
     if (trusted.length < openNodes.length) {
       core.info(
-        `Ignored ${openNodes.length - trusted.length} closing issue(s) for #${pullNumber} whose author is not an organization member, or whose edit history is incomplete or includes another account`,
+        `Ignored ${openNodes.length - trusted.length} closing issue(s) for #${pullNumber} whose author is neither an organization member nor a listed person, or whose edit history is incomplete or includes another account`,
       );
     }
     return {
@@ -309,10 +314,13 @@ export async function fetchPrMetadataAndThreads({
     fetchSameRepoClosingIssues(
       github,
       context.repo,
-      pullNumber,
-      // https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue
-      pr.base?.ref === pr.base?.repo?.default_branch ? pr.body : "",
+      {
+        pullNumber,
+        // https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue
+        pullBody: pr.base?.ref === pr.base?.repo?.default_branch ? pr.body : "",
+      },
       core,
+      env,
     ),
     isDependabot
       ? github.paginate(github.rest.pulls.listCommits, {

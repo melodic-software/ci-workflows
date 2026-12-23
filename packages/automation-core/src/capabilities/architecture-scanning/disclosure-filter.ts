@@ -97,34 +97,32 @@ const SECURITY_DISCLOSURE_RULES: readonly SecurityRule[] = [
 ];
 
 function matchSecurityRule(text: string): SecurityRule | undefined {
-  for (const rule of SECURITY_DISCLOSURE_RULES) {
-    if (rule.pattern.test(text)) {
-      return rule;
-    }
+  return SECURITY_DISCLOSURE_RULES.find((rule) => rule.pattern.test(text));
+}
+
+function stripAndCountComments(
+  value: string,
+  counters: { commentsStripped: number },
+): string {
+  const withoutComments = stripHtmlComments(value);
+  if (withoutComments !== value) {
+    counters.commentsStripped += 1;
   }
-  return undefined;
+  return withoutComments;
 }
 
 function cleanTextField(
   value: string,
   counters: { commentsStripped: number },
 ): string {
-  const withoutComments = stripHtmlComments(value);
-  if (withoutComments !== value) {
-    counters.commentsStripped += 1;
-  }
-  return sanitizeMultilineText(withoutComments);
+  return sanitizeMultilineText(stripAndCountComments(value, counters));
 }
 
 function stripAndSanitizeInline(
   value: string,
   counters: { commentsStripped: number },
 ): string {
-  const withoutComments = stripHtmlComments(value);
-  if (withoutComments !== value) {
-    counters.commentsStripped += 1;
-  }
-  return sanitizeInlineText(withoutComments)
+  return sanitizeInlineText(stripAndCountComments(value, counters))
     .replaceAll(/\s{2,}/gu, " ")
     .trim();
 }

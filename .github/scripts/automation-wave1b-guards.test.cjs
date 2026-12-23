@@ -13,6 +13,7 @@ const {
   silentCore,
 } = require("./automation-wave1b-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 
 test("admission honors size:large, max-turns, exhausted attempts, cooldown, and explicit dep states", async () => {
   const admissionOps = await import("./automation-admission-ops.mjs");
@@ -54,7 +55,7 @@ test("admission honors size:large, max-turns, exhausted attempts, cooldown, and 
     ]),
     context: repoContext({ runId: 30 }),
     core: { setOutput: () => {}, info: (m) => infos.push(m) },
-    env: { PAYLOAD_FILE: queuePayloadFile, RUN_ATTEMPT: "1" },
+    env: { PAYLOAD_FILE: queuePayloadFile, RUN_ATTEMPT: "1", STANDARDS_DIR },
     now,
   });
 
@@ -110,6 +111,7 @@ test("admission honors size:large, max-turns, exhausted attempts, cooldown, and 
     env: {
       EXPLICIT_ISSUE: "20",
       IS_MANUAL_DISPATCH: "false",
+      STANDARDS_DIR,
       PAYLOAD_FILE: explicitClosedDepFile,
       RUN_ATTEMPT: "1",
     },
@@ -223,6 +225,7 @@ test("private brokerless runs avoid forbidden pulls.list calls safely across all
       core: silentCore,
       env: {
         HAS_READ_TOKEN: "false",
+        STANDARDS_DIR,
         PAYLOAD_FILE: path.join(tmpDir, "admit.json"),
       },
     }),

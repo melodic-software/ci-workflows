@@ -3,9 +3,7 @@
  */
 
 import {
-  asWorkItemId,
   buildTriageInvestigationHandoffPayload,
-  classifyActorTrust,
   evaluateWorkTriageAdmission,
   evaluateWorkTriageDeduplication,
   findTrustedTriageComment,
@@ -18,6 +16,7 @@ import {
 } from "#automation-core";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import {
+  nonBlankString,
   readPayload,
   toNonEmptyStrings,
   writeRequestedOutputFile,
@@ -27,6 +26,7 @@ import {
   loadWorkspaceScopeFiles,
   normalizeOpenPrRefs,
   normalizeWorkComments,
+  readWorkItemId,
 } from "./triage-helpers.ts";
 
 const TRIAGE_OUTCOMES = Object.keys({
@@ -79,7 +79,6 @@ function handleEvaluateWorkTriageAdmission(
     scopeEntries,
   );
   const decision = evaluateWorkTriageAdmission(workItem, {
-    trustedBots: toNonEmptyStrings(payload.trustedBots),
     holdLabels: toNonEmptyStrings(payload.holdLabels),
     ...(typeof payload.requireAcceptanceCriteria === "boolean"
       ? { requireAcceptanceCriteria: payload.requireAcceptanceCriteria }
@@ -114,9 +113,7 @@ function handleEvaluateWorkTriageDedup(
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const workItem = buildWorkItemSnapshot(payload);
   const comments = normalizeWorkComments(payload.comments);
-  const trustedTriage = findTrustedTriageComment(comments, {
-    trustedBots: toNonEmptyStrings(payload.trustedBots),
-  });
+  const trustedTriage = findTrustedTriageComment(comments);
   const lastTriagedBodySha =
     typeof payload.lastTriagedBodySha === "string" &&
     payload.lastTriagedBodySha !== ""
@@ -146,9 +143,7 @@ function handleRenderTriageComment(
   ctx: CommandExecutionContext,
 ): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const workItemId = asWorkItemId(
-    String(payload.workItemId ?? payload.issueNumber ?? "item-0"),
-  );
+  const workItemId = readWorkItemId(payload);
   const outcome = TRIAGE_OUTCOMES.find((o) => o === payload.outcome);
   const nextAction = TRIAGE_NEXT_ACTIONS.find((a) => a === payload.nextAction);
   if (outcome === undefined || nextAction === undefined) {
@@ -185,20 +180,7 @@ function handlePreclassifyWorkTriage(
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const workItem = buildWorkItemSnapshot(payload);
   const pre = preclassifyWorkTriage(workItem);
-  const trustClass = classifyActorTrust(
-    {
-      login: workItem.authorLogin,
-      ...(workItem.authorAssociation !== undefined
-        ? { authorAssociation: workItem.authorAssociation }
-        : {}),
-    },
-    {
-      trustedBots: toNonEmptyStrings(
-        payload.trustedOrgBots ?? payload.trustedBots,
-      ),
-    },
-  );
-  const isTrusted = trustClass !== "untrusted";
+  const trusted = workItem.authorTrusted ?? false;
   const deterministicFeature =
     pre.workType === "feature" &&
     workItem.labels.some((l) => l.toLowerCase() === "feature");
@@ -206,14 +188,13 @@ function handlePreclassifyWorkTriage(
     outputs: {
       "result-json": JSON.stringify({
         ...pre,
-        trustClass,
-        trusted: isTrusted,
+        trusted,
         deterministicFeature,
       }),
       "deterministic-feature": String(deterministicFeature),
       "preclassify-reason": `workType=${pre.workType}, tier=${pre.recommendedTier}`,
-      "trusted-org-author": String(isTrusted),
-      "trusted-actor-reason": trustClass,
+      "trusted-org-author": String(trusted),
+      "trusted-actor-reason": trusted ? "trusted" : "untrusted",
     },
     summaryMarkdown: "",
   };
@@ -224,12 +205,9 @@ function handleBuildTriageInvestigationHandoff(
 ): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const traceparent =
-    typeof ctx.traceparent === "string" && ctx.traceparent.trim() !== ""
-      ? ctx.traceparent.trim()
-      : String(payload.traceparent ?? "");
-  const workItemId = asWorkItemId(
-    String(payload.workItemId ?? payload.issueNumber ?? "item-0"),
-  );
+    nonBlankString(ctx.traceparent)?.trim() ??
+    String(payload.traceparent ?? "");
+  const workItemId = readWorkItemId(payload);
   const cmdLabel = String(payload.commandLabel ?? "");
   const nextAction = INVESTIGATION_NEXT_ACTIONS.find(
     (a) => a === payload.nextAction,
@@ -260,10 +238,7 @@ function handleBuildTriageInvestigationHandoff(
   const encoded = `${JSON.stringify(handoff, null, 2)}\n`;
   writeRequestedOutputFile(payload, encoded);
   const artifactName =
-    typeof payload.artifactName === "string" &&
-    payload.artifactName.trim() !== ""
-      ? payload.artifactName.trim()
-      : "automation-triage-handoff";
+    nonBlankString(payload.artifactName)?.trim() ?? "automation-triage-handoff";
   return {
     outputs: {
       "result-json": JSON.stringify({ ...handoff, artifactName }),

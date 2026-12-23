@@ -2,7 +2,6 @@ import type { CapabilityTier } from "#shared/configuration/index.ts";
 import { parseIssueBodySections } from "#shared/presentation/index.ts";
 import {
   hasHumanHoldLabel,
-  isTrustedActor,
   type WorkItemSnapshot,
 } from "#shared/work-tracking/index.ts";
 
@@ -48,12 +47,10 @@ const REFACTOR_TERMS = ["refactor", "cleanup", "simplify", "rename", "extract"];
 export function evaluateWorkTriageAdmission(
   workItem: WorkItemSnapshot,
   options: {
-    readonly trustedBots?: readonly string[];
     readonly holdLabels?: readonly string[];
     readonly requireAcceptanceCriteria?: boolean;
   } = {},
 ): WorkTriageAdmissionDecision {
-  const reasons: string[] = [];
   if (workItem.state !== "open") {
     return {
       admitted: false,
@@ -70,17 +67,11 @@ export function evaluateWorkTriageAdmission(
       hasAcceptanceCriteria: false,
     };
   }
-  const actor = {
-    login: workItem.authorLogin,
-    ...(workItem.authorAssociation === undefined
-      ? {}
-      : { authorAssociation: workItem.authorAssociation }),
-  };
-  if (!isTrustedActor(actor, options)) {
+  if (!workItem.authorTrusted) {
     return {
       admitted: false,
       outcome: "untrusted-author",
-      reasons: ["Author is not an organization member"],
+      reasons: ["Author is neither an organization member nor a listed person"],
       hasAcceptanceCriteria: false,
     };
   }
@@ -88,18 +79,17 @@ export function evaluateWorkTriageAdmission(
   const criteriaText = sections["Acceptance Criteria"] ?? "";
   const hasAcceptanceCriteria = criteriaText.trim().length > 0;
   if ((options.requireAcceptanceCriteria ?? true) && !hasAcceptanceCriteria) {
-    reasons.push("Missing non-empty Acceptance Criteria section");
     return {
       admitted: false,
       outcome: "needs-clarification",
-      reasons,
+      reasons: ["Missing non-empty Acceptance Criteria section"],
       hasAcceptanceCriteria,
     };
   }
   return {
     admitted: true,
     outcome: "ready",
-    reasons,
+    reasons: [],
     hasAcceptanceCriteria,
   };
 }

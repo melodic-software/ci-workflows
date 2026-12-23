@@ -36,15 +36,6 @@ on:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
         description: Central fallback OAuth token.
         required: false
-      CUSTOM_AGENT_TOKEN:
-        description: Custom agent provider bearer token.
-        required: false
-      GEMINI_API_KEY:
-        description: Google Gemini API key.
-        required: false
-      OPENAI_API_KEY:
-        description: OpenAI API key.
-        required: false
     outputs:
       status:
         description: Tidying outcome (`changes-proposed`, `clean`, `skipped`, or `failed`).
@@ -136,7 +127,6 @@ jobs:
         env:
           ANTHROPIC_PROVIDER_DISABLED: ${{ vars.ANTHROPIC_PROVIDER_DISABLED == 'true' }}
           OPENAI_PROVIDER_DISABLED: ${{ vars.OPENAI_PROVIDER_DISABLED == 'true' }}
-          GOOGLE_PROVIDER_DISABLED: ${{ vars.GOOGLE_PROVIDER_DISABLED == 'true' }}
         with:
           command: resolve-config
           config-path: ${{ steps.opts.outputs.config-path }}
@@ -226,9 +216,6 @@ jobs:
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
   push-tidying:
     name: Push Tidying

@@ -2,7 +2,7 @@
  * Architecture scanning filter, sealing, and proposal planning subcommand (`filter-architecture-disclosures`).
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
@@ -18,7 +18,13 @@ import {
   sealLanePayload,
 } from "#automation-core";
 import { writeIsolatedOutputFile } from "#automation-core/agent-execution";
+import { asRecord } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
+import {
+  nonBlankString,
+  readCardProvenance,
+  writeTextFile,
+} from "./payload.ts";
 import { legPriority } from "./pr-verdict-artifacts.ts";
 import {
   collectJsonFiles,
@@ -75,12 +81,10 @@ function collectPartitionOutputs(payload: Readonly<Record<string, unknown>>): {
   const harnessProblems: string[] = [];
   const inputs: { readonly data: unknown; readonly partition?: string }[] = [];
 
-  if (
-    typeof payload.structuredOutputsDir === "string" &&
-    payload.structuredOutputsDir.trim() !== ""
-  ) {
+  const outputsDir = nonBlankString(payload.structuredOutputsDir)?.trim();
+  if (outputsDir !== undefined) {
     const winningFiles = selectWinningPartitionFiles(
-      collectJsonFiles(payload.structuredOutputsDir.trim()),
+      collectJsonFiles(outputsDir),
     );
     for (const file of winningFiles) {
       const partMatch = STRUCTURED_PARTITION_FILE_RE.exec(path.basename(file));
@@ -114,8 +118,8 @@ function collectPartitionOutputs(payload: Readonly<Record<string, unknown>>): {
   }
   if (Array.isArray(payload.partitionOutputs)) {
     for (const part of payload.partitionOutputs) {
-      if (typeof part === "object" && part !== null && !Array.isArray(part)) {
-        const rec = part as Readonly<Record<string, unknown>>;
+      const rec = asRecord(part);
+      if (rec !== null) {
         inputs.push({
           data: rec.output ?? rec,
           ...(typeof rec.partition === "string"
@@ -153,11 +157,8 @@ function readExistingIssues(
   if (!Array.isArray(rawList)) return [];
   const issues: ExistingArchitectureIssue[] = [];
   for (const entry of rawList) {
-    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
-      continue;
-    }
-    const rec = entry as Readonly<Record<string, unknown>>;
-    if (typeof rec.number !== "number" || typeof rec.title !== "string") {
+    const rec = asRecord(entry);
+    if (typeof rec?.number !== "number" || typeof rec.title !== "string") {
       continue;
     }
     const labels = Array.isArray(rec.labels)
@@ -191,10 +192,7 @@ function writeOptionalSealedEnvelope(
   configSealKey: string | undefined,
 ): { readonly file: string; readonly written: boolean } {
   const rawSealKey =
-    (typeof payload.sealPublicKey === "string" &&
-    payload.sealPublicKey.trim() !== ""
-      ? payload.sealPublicKey.trim()
-      : undefined) ??
+    nonBlankString(payload.sealPublicKey)?.trim() ??
     configSealKey ??
     process.env.SCAN_SEAL_PUBLIC_KEY ??
     process.env.LANE_TRANSCRIPT_PUBLIC_KEY;
@@ -220,15 +218,13 @@ function writeOptionalSealedEnvelope(
   const envelope = sealLanePayload(JSON.stringify(sealedPayload), publicKey);
   const serializedEnvelope = `${JSON.stringify(envelope, null, 2)}\n`;
   const target =
-    typeof payload.sealedOutputFile === "string" &&
-    payload.sealedOutputFile.trim() !== ""
-      ? payload.sealedOutputFile
-      : path.join(
-          ctx.workspaceDir,
-          ".automation-context",
-          "sealed",
-          "sealed-architecture-disclosures.v1.json",
-        );
+    nonBlankString(payload.sealedOutputFile) ??
+    path.join(
+      ctx.workspaceDir,
+      ".automation-context",
+      "sealed",
+      "sealed-architecture-disclosures.v1.json",
+    );
   const writtenPath = writeIsolatedOutputFile(
     path.dirname(target),
     path.basename(target),
@@ -243,24 +239,13 @@ function writeOptionalReportOutputs(
   accepted: readonly unknown[],
   cardMarkdown: string,
 ): void {
-  if (
-    typeof payload.reportOutputFile === "string" &&
-    payload.reportOutputFile.trim() !== ""
-  ) {
-    writePrettyJsonFile(payload.reportOutputFile, publicResult);
-  }
-  if (
-    typeof payload.proposalsOutputFile === "string" &&
-    payload.proposalsOutputFile.trim() !== ""
-  ) {
-    writePrettyJsonFile(payload.proposalsOutputFile, accepted);
-  }
-  if (
-    typeof payload.summaryOutputFile === "string" &&
-    payload.summaryOutputFile.trim() !== ""
-  ) {
-    mkdirSync(path.dirname(payload.summaryOutputFile), { recursive: true });
-    writeFileSync(payload.summaryOutputFile, `${cardMarkdown}\n`);
+  const reportFile = nonBlankString(payload.reportOutputFile);
+  if (reportFile !== undefined) writePrettyJsonFile(reportFile, publicResult);
+  const proposalsFile = nonBlankString(payload.proposalsOutputFile);
+  if (proposalsFile !== undefined) writePrettyJsonFile(proposalsFile, accepted);
+  const summaryFile = nonBlankString(payload.summaryOutputFile);
+  if (summaryFile !== undefined) {
+    writeTextFile(summaryFile, `${cardMarkdown}\n`);
   }
 }
 
@@ -312,19 +297,7 @@ function handleFilterArchitectureDisclosures(
       ? { sealedArtifactName: "sealed-architecture-disclosures" }
       : {}),
     telemetryAvailable: payload.telemetryAvailable === true,
-    ...(typeof payload.headSha === "string"
-      ? { headSha: payload.headSha }
-      : {}),
-    ...(typeof payload.model === "string" ? { model: payload.model } : {}),
-    ...(typeof payload.provider === "string"
-      ? { provider: payload.provider }
-      : {}),
-    ...(typeof payload.harness === "string"
-      ? { harness: payload.harness }
-      : {}),
-    ...(typeof payload.workflowRunUrl === "string"
-      ? { workflowRunUrl: payload.workflowRunUrl }
-      : {}),
+    ...readCardProvenance(payload),
   });
 
   const publicResult = {

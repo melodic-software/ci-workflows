@@ -60,6 +60,7 @@ const FILES_CHECKED = {
 };
 
 const FILES_READ_BY_OTHER_CHECKS = {
+  ty: ["requirements.txt", "tool/requirements.txt"],
   golangci: ["go.mod", "tools/go.sum"],
   "dotnet-format": ["src/App.cs", "src/App.csproj"],
   psscriptanalyzer: ["a.ps1", "lib/a.psm1", "lib/a.PSD1"],

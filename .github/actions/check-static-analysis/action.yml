@@ -4,7 +4,9 @@ description: >-
   `knip`, `vulture`, `ast-grep`, `golangci`, `ty`, `hadolint`, `yamllint`, or
   `tombi`) individually or batched in a single pass with fleet-safe
   auto-activation and shrinking-ratchet enforcement via
-  `@melodic-software/automation-core`.
+  `@melodic-software/automation-core`. `ty` resolves third-party imports from
+  the wheels of a hash-pinned `requirements.txt` beside the scanned file, which
+  are unpacked but never run.
 
 inputs:
   tool:

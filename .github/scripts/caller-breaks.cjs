@@ -17,7 +17,7 @@ const DEFINITIONS =
   /^\.github\/(?:workflows\/[^/]+|actions\/.+\/action)\.ya?ml$/u;
 const TEMPLATES = /^components\/(?!.*\/fixtures\/).+\.ya?ml$/u;
 const NEXT_STEP =
-  "How to fix a caller break: keep the old way working in this pull request and merge that first. Then update the callers (change a file that standards syncs in its standards component, and let the sync merge). Remove the old way last, in a later pull request.";
+  "How to fix a caller break: keep the old way working in this pull request and merge that first. Then update the callers (change a file that standards syncs in its standards component, and let the sync merge). Remove the old way last, in a later pull request. Where standards components/runner-policy/policy.json is named as a caller, a private repository may be the one that uses it: change that repository too, then take the name out of approvedActionContracts, and rerun this check.";
 
 class CallerReadError extends Error {}
 
@@ -400,10 +400,33 @@ function cloneCaller(name, root) {
 }
 
 /**
- * Every public repository of the owner, plus the caller templates that standards
- * syncs. Only names from the public list are read, so the log stays public.
+ * The action calls that standards lists, as one caller. It stands for the private
+ * repositories, whose own files must not be read into this public log.
  */
-function readCallers({ repository, standards }) {
+function listedCaller(repository, actionContracts) {
+  const steps = Object.entries(actionContracts).flatMap(
+    ([action, { allowedInputs = [], allowedOutputs = [] }], index) => {
+      const read = allowedOutputs.map(
+        (name) => `\${{ steps.call-${index}.outputs.${name} }}`,
+      );
+      return [
+        {
+          id: `call-${index}`,
+          uses: `${action}@main`,
+          with: Object.fromEntries(allowedInputs.map((name) => [name, ""])),
+        },
+        { run: read.join(" ") },
+      ];
+    },
+  );
+  const list = "components/runner-policy/policy.json";
+  return {
+    repository,
+    files: new Map([[list, { jobs: { calls: { steps } } }]]),
+  };
+}
+
+function readCallers({ repository, standards, actionContracts }) {
   const [owner] = repository.split("/");
   const listed = reading(`the public repositories of ${owner}`, () => {
     const all = api(`orgs/${owner}/repos?type=public&per_page=100`);
@@ -431,6 +454,7 @@ function readCallers({ repository, standards }) {
     return [
       { repository, own: true, rules: readRules(source, source.id) },
       templates,
+      listedCaller(templates.repository, actionContracts),
       ...listed
         .filter((entry) => entry.full_name !== repository)
         .map((entry) => ({

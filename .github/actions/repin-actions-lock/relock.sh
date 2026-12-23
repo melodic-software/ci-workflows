@@ -250,7 +250,11 @@ advance_entry() {
 # https://github.com/github/gh-actions-lock/blob/v0.5.1/internal/pin/plan.go#L112-L201
 list_added_workflows_with_other_locked_refs() {
   local refs wf
-  refs="$(grep "^        - '" "$lockfile" | grep -viF -- "'$repository@" | sort -u)" || return 0
+  if [[ "$own" == true ]]; then
+    refs="$(grep "^        - '" "$lockfile" | grep -viF -- "'$repository@" | sort -u)" || return 0
+  else
+    refs="$(grep "^        - '" "$lockfile" | sort -u)" || return 0
+  fi
   {
     sed '/^workflows:/q' "$lockfile" &&
       for wf in "${added_workflows[@]}"; do
@@ -376,8 +380,14 @@ advance_official() {
 
 run_advance() {
   local policy="${RELOCK_OFFICIAL_POLICY:-}" own=false failed=0
+  local advance_own_flag="${RELOCK_ADVANCE_OWN:-true}"
   local managed_raw="${RELOCK_MANAGED_WORKFLOWS:-}" retired_raw="${RELOCK_RETIRED_WORKFLOWS:-}" wf
-  if [[ -f "$lockfile" ]] && grep -qiF "$repository@" "$lockfile"; then own=true; fi
+  if [[ "$advance_own_flag" != "true" && "$advance_own_flag" != "false" ]]; then
+    emit_output failure-classes tool-failure
+    printf 'relock.sh: RELOCK_ADVANCE_OWN must be true or false, got %s\n' "$advance_own_flag" >&2
+    exit 1
+  fi
+  if [[ "$advance_own_flag" == "true" && -f "$lockfile" ]] && grep -qiF "$repository@" "$lockfile"; then own=true; fi
   if [[ ! -f "$lockfile" ]] || [[ "$own" == false && -z "$policy" && -z "$managed_raw$retired_raw" ]]; then
     emit_output changed false
     return 0

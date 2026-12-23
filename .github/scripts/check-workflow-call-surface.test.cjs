@@ -56,9 +56,10 @@ const withPermissions = (...permissions) =>
 const callerOf = (uses, ...permissions) =>
   `on: push\npermissions: {}\njobs:\n  call:\n    permissions:\n${permissions.map((entry) => `      ${entry}\n`).join("")}    uses: ${uses}\n    with:\n      runner: x\n    secrets: inherit\n`;
 
-function policy(contract) {
+function policy(contract, approvedActionContracts = {}) {
   return JSON.stringify({
     schemaVersion: 5,
+    approvedActionContracts,
     approvedReusableWorkflowContracts: {
       [KEY]: {
         routing: "runner-input",
@@ -227,6 +228,17 @@ test("removing an input the contract still lists fails, naming it and the order"
     /remove 'label' from every caller, then from this path's contract/u,
   );
   assert.match(error, /Contract revision lockstep/u);
+});
+
+test("a reusable that opens with a document-start marker is compared", () => {
+  const { status, output } = check({
+    base: { [REUSABLE]: BASE_REUSABLE },
+    head: { [REUSABLE]: `---\n${WITHOUT_LABEL}` },
+  });
+  assert.equal(status, 1);
+  const found = errors(output);
+  assert.equal(found.length, 1, output);
+  assert.match(found[0], /input 'label' was removed or renamed/u);
 });
 
 test("renaming an input the contract still lists fails on the old name", () => {
@@ -561,17 +573,23 @@ test("an unparsable policy file fails with a named error", () => {
   assert.match(found[0], /^::error::runner-policy contract unparsable: /u);
 });
 
-test("a policy without approvedReusableWorkflowContracts fails with a named error", () => {
-  const { status, output } = check({
-    policyText: JSON.stringify({ schemaVersion: 5 }),
-    base: { [REUSABLE]: BASE_REUSABLE },
-    head: { [REUSABLE]: WITHOUT_LABEL },
-  });
-  assert.equal(status, 1);
-  assert.match(
-    errors(output)[0],
-    /has no approvedReusableWorkflowContracts object/u,
-  );
+test("a policy that lacks either kind of contract fails with a named error", () => {
+  for (const missing of [
+    "approvedReusableWorkflowContracts",
+    "approvedActionContracts",
+  ]) {
+    const { [missing]: _, ...rest } = JSON.parse(policy());
+    const { status, output } = check({
+      policyText: JSON.stringify(rest),
+      base: { [REUSABLE]: BASE_REUSABLE },
+      head: { [REUSABLE]: `${BASE_REUSABLE}# edited\n` },
+    });
+    assert.equal(status, 1);
+    assert.match(
+      errors(output)[0],
+      new RegExp(`has no ${missing} object`, "u"),
+    );
+  }
 });
 
 test("adding a permission the contract does not list fails, naming it and the changeover", () => {
@@ -834,6 +852,43 @@ test("a change that breaks a public caller fails, names it and gives the order",
   ]);
   assert.match(output, /keep the old way working in this pull request/u);
   assert.doesNotMatch(output, /secret/u);
+});
+
+test("a change that breaks an action call listed in standards fails; one that keeps it passes", () => {
+  const action = ({ inputs = ["name"], outputs = ["text"], required = "" }) =>
+    `name: Greet\ndescription: d\ninputs:\n${inputs.map((name) => `  ${name}: { description: d, required: ${name === required} }\n`).join("")}outputs:\n${outputs.map((name) => `  ${name}: { description: d, value: x }\n`).join("")}runs:\n  using: composite\n  steps: []\n`;
+  const listed = {
+    [`${REPOSITORY}/${path.dirname(ACTION)}`]: {
+      allowedInputs: ["name"],
+      allowedOutputs: ["text"],
+    },
+  };
+  for (const [after, problem] of [
+    [null, "the file is gone"],
+    [action({ inputs: ["who"] }), "it does not accept input 'name'"],
+    [action({ outputs: ["size"] }), "it has no output 'text'"],
+    [
+      action({ inputs: ["name", "who"], required: "who" }),
+      "it requires input 'who'",
+    ],
+    [action({ inputs: ["name", "who"], outputs: ["text", "size"] })],
+    [action({ required: "name" })],
+  ]) {
+    const { status, output } = check({
+      policyText: policy({}, listed),
+      base: { [ACTION]: action({}) },
+      head: { [ACTION]: after },
+    });
+    assert.equal(status, problem ? 1 : 0, output);
+    assert.deepEqual(
+      errors(output),
+      problem
+        ? [
+            `::error::${ACTION}: ${problem}; this would break 1 caller(s) on main: ${OWNER}/standards components/runner-policy/policy.json`,
+          ]
+        : [],
+    );
+  }
 });
 
 function brokenGh() {

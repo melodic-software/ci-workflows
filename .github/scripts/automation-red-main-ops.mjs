@@ -374,8 +374,7 @@ async function evaluateCulpritPlan({
 function parseAssessInputs(env) {
   const options = JSON.parse(String(env.OPTIONS_JSON || "{}") || "{}");
   const config = resolveRedMainRecoveryConfig({
-    dryRun:
-      typeof options["auto-revert"] === "boolean" && !options["auto-revert"],
+    dryRun: String(options["auto-revert"]) === "false",
     ...(options.config && typeof options.config === "object"
       ? options.config
       : {}),

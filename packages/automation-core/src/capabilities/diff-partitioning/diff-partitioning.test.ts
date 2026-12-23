@@ -122,6 +122,23 @@ test("partitionPrDiff assigns Tier 1 full, Tier 2 partitioned, and Tier 3 risk-p
   assert.equal(byFile.size, 1);
 });
 
+test("splitUnifiedDiffByFile decodes git-quoted paths that hold raw and escaped multi-byte characters", () => {
+  const quoted = String.raw`docs/\"\360\237\232\200 🚀 é\303\251\\\t.md`;
+  const patch = [
+    `diff --git "a/${quoted}" "b/${quoted}"`,
+    `--- "a/${quoted}"`,
+    `+++ "b/${quoted}"`,
+    "@@ -1 +1 @@",
+    "-old",
+    "+new",
+    "",
+  ].join("\n");
+  assert.deepEqual(
+    [...splitUnifiedDiffByFile(patch).keys()],
+    ['docs/"🚀 🚀 éé\\\t.md'],
+  );
+});
+
 test("selectPathsForPatchFetch and partitionPrDiff deduplicate blob-identical synced copies before >300 cutoff while keeping diverged copies reviewable", () => {
   const oldOid = "1111111111111111111111111111111111111111";
   const newOid = "2222222222222222222222222222222222222222";

@@ -6,6 +6,7 @@ const { pathToFileURL } = require("node:url");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
+const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 
 const parsedFiles = new Map();
 
@@ -175,6 +176,7 @@ async function fetchMetaWithClosingIssues(
     PR_NUMBER: "7",
     HEAD_SHA: "a".repeat(40),
     RUN_ATTEMPT: "1",
+    STANDARDS_DIR,
     META_FILE: path.join(tmpDir, "meta.json"),
     THREADS_FILE: path.join(tmpDir, "threads.json"),
     ...eventVars,
@@ -350,6 +352,7 @@ test("fetchPrMetadataAndThreads keeps trusted same-repo closing issues and passe
   const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
   const partitionPayload = path.join(tmpDir, "partition.json");
   stageWorkflowPayload("pr-partition-payload", {
+    STANDARDS_DIR,
     META_FILE: metaFile,
     PARTITION_PAYLOAD: partitionPayload,
   });

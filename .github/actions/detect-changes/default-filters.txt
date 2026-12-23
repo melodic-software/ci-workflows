@@ -110,6 +110,7 @@ ty:
   **/*.pyi
   **/ty.toml
   **/pyproject.toml
+  **/requirements.txt
   automation.json
   .github/automation.json
   .github/workflows/*pr-*-checks.yml

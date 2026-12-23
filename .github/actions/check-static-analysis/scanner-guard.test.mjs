@@ -49,6 +49,7 @@ before(() => {
   standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-guard-std-"));
   writeFiles(standardsDir, {
     ".hadolint.yaml": "",
+    ".yamllint.yaml": "",
     "components/ast-grep/sgconfig.yaml": "",
   });
   fakeBin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-guard-bin-"));

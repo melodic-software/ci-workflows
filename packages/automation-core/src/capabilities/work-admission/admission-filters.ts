@@ -7,12 +7,14 @@ import type {
   ResolvedAutomationConfig,
   WorkItemId,
 } from "#shared/kernel/index.ts";
-import { hasHumanHoldLabel } from "#shared/work-tracking/index.ts";
 import {
-  type AdmissionCandidateInput,
-  type AdmissionReasonCode,
+  hasHumanHoldLabel,
   PRIORITY_RANK,
-  type WorkAdmissionState,
+} from "#shared/work-tracking/index.ts";
+import type {
+  AdmissionCandidateInput,
+  AdmissionReasonCode,
+  WorkAdmissionState,
 } from "./admission-types.ts";
 
 function compareWorkItemIds(left: WorkItemId, right: WorkItemId): number {

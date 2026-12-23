@@ -6,7 +6,6 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import {
-  asWorkItemId,
   evaluateDeterministicExistingFixPrecheck,
   type InvestigationPhaseId,
   type MergedCommitRef,
@@ -21,13 +20,14 @@ import {
   toNonEmptyStrings,
   writeRequestedOutputFile,
 } from "./payload.ts";
+import { readWorkItemId } from "./triage-helpers.ts";
 
 function normalizeCommits(raw: unknown): readonly MergedCommitRef[] {
   if (!Array.isArray(raw)) return [];
   const commits: MergedCommitRef[] = [];
   for (const item of raw) {
-    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
-    const rec = item as Record<string, unknown>;
+    const rec = asRecord(item);
+    if (rec === null) continue;
     commits.push({
       sha: String(rec.sha ?? ""),
       message: String(rec.message ?? ""),
@@ -41,9 +41,7 @@ function handleEvaluateExistingFixPrecheck(
   ctx: CommandExecutionContext,
 ): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const workItemId = asWorkItemId(
-    String(payload.workItemId ?? payload.issueNumber ?? "item-0"),
-  );
+  const workItemId = readWorkItemId(payload);
   const result = evaluateDeterministicExistingFixPrecheck({
     workItemId,
     candidatePaths: toNonEmptyStrings(
@@ -124,9 +122,7 @@ function handleRenderInvestigationComment(
   ctx: CommandExecutionContext,
 ): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const workItemId = asWorkItemId(
-    String(payload.workItemId ?? payload.issueNumber ?? "item-0"),
-  );
+  const workItemId = readWorkItemId(payload);
   const files = readStageInvestigationFiles(payload.stageDir, payload.files);
   const events = Array.isArray(payload.events)
     ? payload.events.map((e) => String(e ?? ""))
@@ -185,9 +181,7 @@ function handlePlanInvestigationCompensation(
   ctx: CommandExecutionContext,
 ): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const workItemId = asWorkItemId(
-    String(payload.workItemId ?? payload.issueNumber ?? "item-0"),
-  );
+  const workItemId = readWorkItemId(payload);
   const branchName = String(
     payload.branchName ?? payload.investigationBranch ?? "",
   );

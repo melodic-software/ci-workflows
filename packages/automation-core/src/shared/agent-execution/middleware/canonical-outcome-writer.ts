@@ -10,19 +10,17 @@ import type {
   AgentExecutionResult,
   AgentOutcome,
   AgentUsage,
-  StopReason,
 } from "#shared/kernel/index.ts";
 import { buildRunResult } from "#shared/telemetry/index.ts";
 import { formatCanonicalTranscriptJsonl } from "../canonical-transcript.ts";
 import {
   type ClassifiedExecutionFailure,
   classifyExecutionFailure,
-  handoffReasonForFailureClass,
 } from "../failure-classifier.ts";
 import {
   scrubCredentials,
   scrubValueCredentials,
-  writeIsolatedOutputFile,
+  writeOutputArtifact,
 } from "../security.ts";
 import { emptyAgentUsage } from "../stream-metadata.ts";
 import { asRecord } from "../stream-state.ts";
@@ -61,7 +59,6 @@ function stoppedAtLimitAfterRefusedDocument(
 function resolveFailureClassification(ctx: ExecutionContext): {
   readonly status: AgentExecutionResult["status"];
   readonly classified?: ClassifiedExecutionFailure | undefined;
-  readonly stopReason: StopReason;
 } {
   const resp = ctx.transportResponse;
   const reachedTurnCap =
@@ -69,7 +66,6 @@ function resolveFailureClassification(ctx: ExecutionContext): {
   if (ctx.schemaValidationError !== undefined && !reachedTurnCap) {
     return {
       status: "error",
-      stopReason: "schema-invalid",
       classified: classifyExecutionFailure({
         exitCode: resp?.exitCode ?? 1,
         explicitFailureClass: "schema-invalid",
@@ -80,7 +76,6 @@ function resolveFailureClassification(ctx: ExecutionContext): {
   if (ctx.workspaceViolations.length > 0) {
     return {
       status: "fail",
-      stopReason: "policy-blocked",
       classified: classifyExecutionFailure({
         exitCode: 1,
         explicitFailureClass: "policy-denied",
@@ -91,7 +86,6 @@ function resolveFailureClassification(ctx: ExecutionContext): {
   if (reachedTurnCap) {
     return {
       status: "error",
-      stopReason: "max-turns",
       classified: classifyExecutionFailure({
         exitCode: resp?.exitCode ?? 0,
         explicitFailureClass: "max-turns",
@@ -118,13 +112,12 @@ function resolveFailureClassification(ctx: ExecutionContext): {
       );
       return {
         status,
-        stopReason: classified.stopReason,
         classified: { ...classified, failureClass: "schema-invalid" },
       };
     }
-    return { status, stopReason: classified.stopReason, classified };
+    return { status, classified };
   }
-  return { status: "pass", stopReason: "completed" };
+  return { status: "pass" };
 }
 
 const ZERO_TURN_STDERR_MAX_CHARS = 220;
@@ -239,6 +232,23 @@ function zeroTurnExitProblems(ctx: ExecutionContext): readonly string[] {
   ];
 }
 
+export function updateRunResult(
+  ctx: ExecutionContext,
+  { artifacts, ...fields }: Partial<AgentExecutionResult>,
+): void {
+  if (ctx.runResult === undefined) return;
+  ctx.runResult = Object.freeze({
+    ...ctx.runResult,
+    ...fields,
+    artifacts: Object.freeze({ ...ctx.runResult.artifacts, ...artifacts }),
+  });
+  writeOutputArtifact(
+    ctx.outputDir,
+    "run-result.v1.json",
+    JSON.stringify(ctx.runResult, null, 2),
+  );
+}
+
 export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (
   ctx,
   next,
@@ -246,21 +256,19 @@ export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (
   await next();
 
   const stdout = ctx.transportResponse?.stdout ?? "";
-  const transcriptPath = writeIsolatedOutputFile(
+  const transcriptPath = writeOutputArtifact(
     ctx.outputDir,
-    path.join(ctx.outputDir, "transcript.jsonl"),
+    "transcript.jsonl",
     stdout,
-    0o600,
   );
 
   const canonicalText = formatCanonicalTranscriptJsonl(
     ctx.parsedStream?.canonicalEvents ?? [],
   );
-  const canonicalTranscriptPath = writeIsolatedOutputFile(
+  const canonicalTranscriptPath = writeOutputArtifact(
     ctx.outputDir,
-    path.join(ctx.outputDir, "canonical-transcript.v1.jsonl"),
+    "canonical-transcript.v1.jsonl",
     canonicalText,
-    0o600,
   );
 
   const verdict = resolveFailureClassification(ctx);
@@ -273,11 +281,10 @@ export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (
       ? scrubValueCredentials(ctx.validatedStructuredOutput, ctx.secretsToScrub)
       : undefined;
   if (scrubbedOutput !== undefined) {
-    structuredOutputPath = writeIsolatedOutputFile(
+    structuredOutputPath = writeOutputArtifact(
       ctx.outputDir,
-      path.join(ctx.outputDir, "structured-output.json"),
+      "structured-output.json",
       JSON.stringify(scrubbedOutput, null, 2),
-      0o600,
     );
   }
 
@@ -302,9 +309,7 @@ export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (
   ].map((line) => scrubCredentials(line, ctx.secretsToScrub));
   const rawProblems = [...new Set(mergedRawProblems)];
 
-  const handoffReason =
-    verdict.classified?.handoffReason ??
-    handoffReasonForFailureClass(verdict.classified?.failureClass);
+  const handoffReason = verdict.classified?.handoffReason;
 
   const outcome: AgentOutcome = Object.freeze({
     transcriptPath,
@@ -322,7 +327,7 @@ export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (
     costUsd: ctx.parsedStream?.costUsd ?? null,
     usage: parsedUsage,
     turnsUsed: ctx.parsedStream?.turnsUsed ?? 0,
-    stopReason: verdict.stopReason,
+    stopReason: verdict.classified?.stopReason ?? "completed",
     ...(handoffReason !== undefined ? { handoffReason } : {}),
     ...(rawProblems.length > 0
       ? { harnessProblems: Object.freeze(rawProblems) }
@@ -359,11 +364,10 @@ export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (
     rework: ctx.rework,
   });
 
-  const runResultPath = writeIsolatedOutputFile(
+  const runResultPath = writeOutputArtifact(
     ctx.outputDir,
-    path.join(ctx.outputDir, "run-result.v1.json"),
+    "run-result.v1.json",
     JSON.stringify(runResult, null, 2),
-    0o600,
   );
 
   ctx.runResult = runResult;

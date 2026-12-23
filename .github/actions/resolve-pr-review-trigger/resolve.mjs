@@ -3,6 +3,11 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import {
+  isTrustedAccount,
+  loadTrustedList,
+  trustedListPath,
+} from "../check-trusted-trigger/trusted-actors.mjs";
 import { standardsSyncNeedsReview } from "./standards-sync-review.mjs";
 
 const KERNEL_DOMAIN_VALUES_REL = path.join(
@@ -87,6 +92,19 @@ export function validateDispatchedPullRequest(
   };
 }
 
+function findUntrusted(pr, sender, trustedIds) {
+  const author = {
+    role: "author",
+    id: pr.user?.id,
+    association: pr.author_association,
+  };
+  const accounts =
+    sender?.id === author.id
+      ? [author]
+      : [author, { role: "sender", id: sender?.id }];
+  return accounts.find((account) => !isTrustedAccount(account, trustedIds));
+}
+
 export function evaluateReviewTrigger(options) {
   const {
     eventName,
@@ -98,6 +116,7 @@ export function evaluateReviewTrigger(options) {
     inputHeadSha = "",
     payload = {},
     reviewStandardsSync = false,
+    trustedIds = new Set(),
   } = options;
 
   if (eventName === "workflow_dispatch") {
@@ -192,6 +211,15 @@ export function evaluateReviewTrigger(options) {
     return { proceed: false, reason: "pull-request-target-non-default-base" };
   }
 
+  const untrusted = findUntrusted(pr, payload.sender, trustedIds);
+  if (untrusted) {
+    return {
+      proceed: false,
+      reason: `untrusted-${untrusted.role}`,
+      accountId: untrusted.id,
+    };
+  }
+
   const headSha = String(pr.head?.sha ?? "");
   if (!SHA_RE.test(headSha)) {
     return { proceed: false, reason: "invalid-head-sha" };
@@ -268,7 +296,19 @@ function writeStopOutputs(reason, outputFile) {
   );
 }
 
-async function main(env = process.env) {
+const readTrustedIds = (eventName, env) =>
+  eventName === "workflow_dispatch"
+    ? new Set()
+    : loadTrustedList(trustedListPath(env)).ids;
+
+function warnUntrusted({ reason, accountId }) {
+  if (!reason.startsWith("untrusted-")) return;
+  process.stdout.write(
+    `::warning::No review: ${reason}, account id ${accountId ?? "unknown"} is neither an organization member nor on the trusted-actor list.\n`,
+  );
+}
+
+export async function main(env = process.env) {
   const payload = env.GITHUB_EVENT_PATH
     ? JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8"))
     : {};
@@ -276,9 +316,10 @@ async function main(env = process.env) {
     apiUrl: env.GITHUB_API_URL || "https://api.github.com",
     token: env.GH_TOKEN,
   });
+  const eventName = env.EVENT_NAME || env.GITHUB_EVENT_NAME || "";
   const decision = await resolveReviewTrigger(
     {
-      eventName: env.EVENT_NAME || env.GITHUB_EVENT_NAME || "",
+      eventName,
       ref: env.GITHUB_REF || "",
       repository: env.GITHUB_REPOSITORY || "",
       repositoryId: env.GITHUB_REPOSITORY_ID || "",
@@ -286,11 +327,13 @@ async function main(env = process.env) {
       inputPrNumber: env.INPUT_PR_NUMBER || "",
       inputHeadSha: env.INPUT_HEAD_SHA || "",
       payload,
+      trustedIds: readTrustedIds(eventName, env),
     },
     request,
   );
 
   if (!decision.proceed) {
+    warnUntrusted(decision);
     writeStopOutputs(decision.reason, env.GITHUB_OUTPUT);
     return;
   }

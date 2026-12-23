@@ -270,6 +270,30 @@ tools:
       - path: {regex: 'golangci-lint ([0-9.]+) and govulncheck '}
         template: '{version}'
 
+  stylua:
+    class: third-party
+    line: any-minor
+    file: .github/actions/check-lua/action.yml
+    version: .runs.steps[0].env.STYLUA_VERSION
+    source: {type: github-release, repo: JohnnyMorganz/StyLua, tagPrefix: v}
+    verify:
+      unverified: JohnnyMorganz/StyLua publishes no checksum file or build provenance; the digest is of the archive GitHub serves after the cooldown.
+    fields:
+      - path: .runs.steps[0].env.STYLUA_SHA256
+        digest: {assetFile: stylua-linux-x86_64.zip}
+
+  selene:
+    class: third-party
+    line: any-minor
+    file: .github/actions/check-lua/action.yml
+    version: .runs.steps[0].env.SELENE_VERSION
+    source: {type: github-release, repo: Kampfkarren/selene}
+    verify:
+      unverified: Kampfkarren/selene publishes no checksum file or build provenance; the digest is of the archive GitHub serves after the cooldown.
+    fields:
+      - path: .runs.steps[0].env.SELENE_SHA256
+        digest: {assetFile: 'selene-light-{version}-linux.zip'}
+
   gh-actions-lock:
     class: third-party
     cooldownDays: 1

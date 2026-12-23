@@ -1,9 +1,0 @@
-{
-  "schemaVersion": 1,
-  "exceptions": {
-    ".github/workflows/on-pull-request-review.yml": {
-      "reason": "delegated-job-level",
-      "justification": "The review-pull-request job sets its concurrency after resolve-dispatch-head decides whether the event asks for a review, so an unrelated edit or label event cannot cancel an active review, and a manual run shares the group of the pull request it names."
-    }
-  }
-}

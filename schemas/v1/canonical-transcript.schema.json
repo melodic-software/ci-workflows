@@ -25,11 +25,7 @@
     },
     "harness": {
       "enum": [
-        "claude-code",
-        "codex-cli",
-        "gemini-cli",
-        "opencode",
-        "openai-compatible-http"
+        "claude-code"
       ]
     },
     "role": { "enum": ["system", "user", "assistant", "tool"] },

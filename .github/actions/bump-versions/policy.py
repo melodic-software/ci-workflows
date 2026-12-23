@@ -171,6 +171,24 @@ def iso(d: dt.datetime | None) -> str | None:
     return None if d is None or d.year == dt.MAXYEAR else d.isoformat()
 
 
+def parse_batch_mode(raw: Any) -> str:
+    """Normalize a policy/CLI batch setting to '', 'repo', or 'ecosystem'."""
+    if raw is None or raw is False:
+        return ""
+    if raw is True:
+        return "repo"
+    text = str(raw).strip().lower()
+    if text in {"", "false", "0"}:
+        return ""
+    if text in {"true", "1", "repo"}:
+        return "repo"
+    if text == "ecosystem":
+        return "ecosystem"
+    raise SystemExit(
+        f"invalid batch mode {raw!r}; expected false, true, repo, or ecosystem"
+    )
+
+
 def group_units(tools: dict[str, dict[str, Any]]) -> dict[str, list[str]]:
     """Bump name -> its tools: a tool's group, else the tool alone.
 
@@ -183,6 +201,27 @@ def group_units(tools: dict[str, dict[str, Any]]) -> dict[str, list[str]]:
     for name, tool in tools.items():
         units.setdefault(tool.get("group", name), []).append(name)
     return units
+
+
+def batch_units(
+    tools: dict[str, dict[str, Any]], batch_mode: str = ""
+) -> dict[str, list[str]]:
+    """Bump name -> its tools under batch_mode ('', 'repo', or 'ecosystem')."""
+    if not batch_mode:
+        return group_units(tools)
+    if batch_mode == "repo":
+        return {"batch": list(tools)} if tools else {}
+    if batch_mode == "ecosystem":
+        units: dict[str, list[str]] = {}
+        for name, tool in tools.items():
+            source = tool.get("source")
+            source_type = source.get("type") if isinstance(source, dict) else None
+            ecosystem = str(tool.get("ecosystem") or source_type or "other")
+            units.setdefault(f"batch-{ecosystem}", []).append(name)
+        return units
+    raise SystemExit(
+        f"invalid batch mode {batch_mode!r}; expected false, true, repo, or ecosystem"
+    )
 
 
 def targets_marker(rows: list[dict[str, Any]]) -> str:
@@ -301,7 +340,7 @@ def standards_cooldown_days(
     return {c: days[c] for c in COOLDOWN_CLASSES}
 
 
-def check_branches(tools: dict[str, dict[str, Any]]) -> None:
+def check_branches(tools: dict[str, dict[str, Any]], batch_mode: str = "") -> None:
     """Fail when two units would share a branch: a bump of either would overwrite the other.
 
     Every group and every tool (which a major or changed-manifest move splits out onto its
@@ -309,7 +348,8 @@ def check_branches(tools: dict[str, dict[str, Any]]) -> None:
     different names can land on one.
     """
     owners: dict[str, str] = {}
-    for name in sorted({*group_units(tools), *tools}):
+    unit_names = batch_units(tools, batch_mode) if batch_mode else group_units(tools)
+    for name in sorted({*unit_names, *group_units(tools), *tools}):
         branch = branch_name(name)
         if owners.setdefault(branch, name) != name:
             raise SystemExit(
@@ -388,10 +428,11 @@ def load_policy(
     if "cooldownDays" not in policy:
         policy["cooldownDays"] = standards_cooldown_days(path, checkout=checkout)
     if "tools" in policy:
+        batch_mode = parse_batch_mode(policy.get("batch"))
         policy["tools"] = expand_each(policy["tools"])
         validate_trust_tiers(policy["tools"])
         validate_lines(policy["tools"], path)
-        check_branches(policy["tools"])
+        check_branches(policy["tools"], batch_mode=batch_mode)
     return policy
 
 

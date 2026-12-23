@@ -13,6 +13,8 @@ const RUN_PATH = fileURLToPath(new URL("run.mjs", import.meta.url));
 
 const FAKE_YAMLLINT = `#!/usr/bin/env bash
 status=0
+while [[ "$1" != -- ]]; do shift; done
+shift
 for target in "$@"; do
   echo "$target" >>"$0.targets"
   if [[ "$target" == *.y*ml ]]; then
@@ -41,6 +43,7 @@ function fixture(t, files, tools) {
   for (const [name, script] of Object.entries(tools)) {
     fs.writeFileSync(path.join(bin, name), script, { mode: 0o755 });
   }
+  writeFiles(bin, { ".yamllint.yaml": "" });
   t.after(() => {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(bin, { recursive: true, force: true });
@@ -52,6 +55,7 @@ function fixture(t, files, tools) {
       .filter((target) => /\.ya?ml$/u.test(target));
   return {
     dir,
+    standardsDir: bin,
     env: { ...gitEnv, PATH: `${bin}:${gitEnv.PATH ?? ""}` },
     receivedYamlFiles,
   };
@@ -69,7 +73,9 @@ const TEMPLATES = {
 };
 
 test("a glob leaves out its files from the repository root, at any depth with **/, and with Windows separators", (t) => {
-  const { dir, env } = fixture(t, TEMPLATES, { yamllint: FAKE_YAMLLINT });
+  const { dir, env, standardsDir } = fixture(t, TEMPLATES, {
+    yamllint: FAKE_YAMLLINT,
+  });
   for (const [glob, judged] of [
     [
       "template.yaml",
@@ -89,6 +95,7 @@ test("a glob leaves out its files from the repository root, at any depth with **
     const result = runStaticAnalysisCheck({
       tool: "yamllint",
       rootDir: dir,
+      standardsDir,
       mode: "enforcing",
       env: {
         ...env,
@@ -102,12 +109,15 @@ test("a glob leaves out its files from the repository root, at any depth with **
 });
 
 test("a changed file that is excluded is judged on neither side, and its sibling still is", (t) => {
-  const { dir, env } = fixture(t, TEMPLATES, { yamllint: FAKE_YAMLLINT });
+  const { dir, env, standardsDir } = fixture(t, TEMPLATES, {
+    yamllint: FAKE_YAMLLINT,
+  });
   writeFiles(dir, { "template.yaml": "{{ y }}\n", "new.yml": "a: 1\n" });
   spawnSync("git", ["add", "."], { cwd: dir, env });
   const result = runStaticAnalysisCheck({
     tool: "yamllint",
     rootDir: dir,
+    standardsDir,
     mode: "auto",
     baseRef: "HEAD",
     env: {
@@ -126,13 +136,18 @@ test("the tool never receives an excluded file, in a full scan or a comparison w
     { mode: "enforcing" },
     { mode: "auto", baseRef: "HEAD" },
   ]) {
-    const { dir, env, receivedYamlFiles } = fixture(t, TEMPLATES, {
-      yamllint: FAKE_YAMLLINT,
-    });
+    const { dir, env, standardsDir, receivedYamlFiles } = fixture(
+      t,
+      TEMPLATES,
+      {
+        yamllint: FAKE_YAMLLINT,
+      },
+    );
     writeFiles(dir, { "template.yaml": "{{ y }}\n", "kept.yml": "a: 2\n" });
     runStaticAnalysisCheck({
       tool: "yamllint",
       rootDir: dir,
+      standardsDir,
       ...mode,
       env: {
         ...env,
@@ -186,12 +201,13 @@ test("a tool that scans the whole folder leaves out and counts every excluded fi
   assert.deepEqual(scan("**/*.js"), { judged: ["data.json"], counts: [2] });
 });
 
-const runWithExclusions = ({ dir, env }, exclude) =>
+const runWithExclusions = ({ dir, env, standardsDir }, exclude) =>
   spawnSync("node", [RUN_PATH], {
     encoding: "utf8",
     env: {
       ...env,
       ROOT_DIR: dir,
+      STANDARDS_DIR: standardsDir,
       GITHUB_OUTPUT: "",
       GITHUB_STEP_SUMMARY: "",
       OPTIONS_JSON: JSON.stringify({

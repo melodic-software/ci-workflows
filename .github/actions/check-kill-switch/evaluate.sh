@@ -18,15 +18,14 @@ fi
 
 switch_ok="$lanes_ok"
 if [[ -n "$SWITCH_NAME" ]]; then
-  switch_ok="false"
   if [[ ! "$SWITCH_NAME" =~ ^[A-Z][A-Z0-9_]*$ ]]; then
-    :
+    switch_ok="false"
   elif [[ -n "$SWITCH_EXPECTED" ]]; then
-    [[ "$lanes_ok" == "true" && "$NAMED_VAR" == "$SWITCH_EXPECTED" ]] && switch_ok="true"
+    [[ "$NAMED_VAR" == "$SWITCH_EXPECTED" ]] || switch_ok="false"
   elif [[ "$SWITCH_NAME" == *_ENABLED ]]; then
-    [[ "$lanes_ok" == "true" && "$NAMED_VAR" == "true" ]] && switch_ok="true"
-  elif [[ "$lanes_ok" == "true" && "$NAMED_VAR" != "true" ]]; then
-    switch_ok="true"
+    [[ "$NAMED_VAR" == "true" ]] || switch_ok="false"
+  elif [[ "$NAMED_VAR" == "true" ]]; then
+    switch_ok="false"
   fi
 fi
 
@@ -41,10 +40,10 @@ if [[ "$trigger_trusted" != "true" ]]; then
   :
 elif [[ "$lanes_ok" != "true" ]]; then
   reason="automation-lanes-disabled"
-elif [[ "$switch_ok" != "true" ]]; then
-  reason="switch-disabled"
-else
+elif [[ "$switch_ok" == "true" ]]; then
   proceed="true"
+else
+  reason="switch-disabled"
 fi
 
 printf 'proceed=%s\nreason=%s\nswitch-enabled=%s\ntrigger-trusted=%s\n' \

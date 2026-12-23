@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import process from "node:process";
+import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import {
   getCandidateSkipReason,
   parseLatestFailureMarker,
@@ -126,6 +127,7 @@ async function fetchExplicitAdmissionCandidate({
   isManualDispatch,
   core,
   nowMs,
+  trustedList,
 }) {
   const res = await withBoundedRetry(() =>
     github.rest.issues.get({ ...repo, issue_number: issueNumber }),
@@ -169,7 +171,7 @@ async function fetchExplicitAdmissionCandidate({
   if (
     !isManualDispatch &&
     workStatus === "agent-ready" &&
-    (await isIssueHeld({ github, repo, core, item: issue }))
+    (await isIssueHeld({ github, repo, core, item: issue, trustedList }))
   ) {
     return [];
   }
@@ -225,7 +227,12 @@ export async function fetchAdmissionState({
       "Private repositories require broker-url and broker-audience for OIDC read token minting because admit-work-items workflow permissions omit pull-requests: read.",
     );
   }
-  const openPullRequests = await listAllOpenPullRequests(github, context.repo);
+  const trustedList = readTrustedList(env, (message) => core.warning(message));
+  const openPullRequests = await listAllOpenPullRequests(
+    github,
+    context.repo,
+    trustedList,
+  );
   const activeWork =
     typeof github.rest?.actions?.getWorkflowRun === "function"
       ? await listActiveWork({ github, context, core })
@@ -245,6 +252,7 @@ export async function fetchAdmissionState({
         isManualDispatch,
         core,
         nowMs,
+        trustedList,
       })),
     );
   } else {
@@ -283,7 +291,13 @@ export async function fetchAdmissionState({
       }
       if (
         isMarkedReady &&
-        (await isIssueHeld({ github, repo: context.repo, core, item }))
+        (await isIssueHeld({
+          github,
+          repo: context.repo,
+          core,
+          item,
+          trustedList,
+        }))
       ) {
         continue;
       }

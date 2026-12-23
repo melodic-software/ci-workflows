@@ -52,7 +52,7 @@ if [[ -n "$py_files" ]]; then
   if [[ "$tools" == *",vulture,"* ]] && ! command -v vulture >/dev/null 2>&1; then
     needs_uv="true"
   fi
-  if [[ "$tools" == *",ty,"* ]] && ! command -v ty >/dev/null 2>&1; then
+  if [[ "$tools" == *",ty,"* ]] && ! { command -v ty && command -v uv; } >/dev/null 2>&1; then
     needs_uv="true"
   fi
 fi

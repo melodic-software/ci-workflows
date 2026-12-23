@@ -45,8 +45,8 @@ export {
   DEFAULT_SEMANTIC_CLASSIFIER_CONFIG,
   parsePolicyCascadeConfig,
   parseSemanticClassifierConfig,
+  resolveSemanticClassifierConfig,
 } from "./policy-cascade-parsers.ts";
-export { parseRatchetConfig } from "./ratchet-parsers.ts";
 export {
   activeBreaker,
   validateStageEscalation,
@@ -95,8 +95,8 @@ export type {
   PrContractChecksConfig,
   PrContractDraftPolicy,
   PrContractLinkageMode,
+  PrContractTitleMode,
   ProviderId,
-  RatchetMode,
   Rejection,
   ResolvedAutomationConfig,
   SecretProvider,

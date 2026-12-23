@@ -64,6 +64,36 @@ const analysis = (category, commit_sha, ageMs) => ({
   created_at: new Date(NOW_MS - ageMs).toISOString(),
 });
 
+const setupCommit = (ageMs) => ({
+  commit: { committer: { date: new Date(NOW_MS - ageMs).toISOString() } },
+});
+
+const api =
+  ({
+    analyses,
+    comparison = { status: 500 },
+    setup = { body: [setupCommit(30 * DAY_MS)] },
+    urls = [],
+  }) =>
+  async (url) => {
+    urls.push(url);
+    if (url.includes("/compare/")) return mockResponse(comparison);
+    if (url.includes("/commits?")) return mockResponse(setup);
+    return mockResponse({ body: analyses });
+  };
+
+const changed = (...files) => ({
+  body: {
+    status: "ahead",
+    files: files.map((file) =>
+      typeof file === "string" ? { filename: file } : file,
+    ),
+  },
+});
+
+const scannedLanguages = (result) =>
+  result.matrix.include.map(({ language }) => language);
+
 const scan = (options) =>
   resolveCodeqlScan({
     token: "test-token",
@@ -191,57 +221,157 @@ test("skips with unchanged-within-freshness-window when every language matches h
   const result = await scan({
     languages: '["actions","python"]',
     maxAgeDays: "7",
-    fetchImpl: async () =>
-      mockResponse({
-        body: [
-          analysis("/language:actions", OLD_SHA, 10 * DAY_MS),
-          analysis("/language:actions", HEAD_SHA, 2 * DAY_MS),
-          analysis("language:python", HEAD_SHA, 2 * DAY_MS),
-        ],
-      }),
+    fetchImpl: api({
+      analyses: [
+        analysis("/language:actions", OLD_SHA, 10 * DAY_MS),
+        analysis("/language:actions", HEAD_SHA, 2 * DAY_MS),
+        analysis("language:python", HEAD_SHA, 2 * DAY_MS),
+      ],
+    }),
   });
   assert.equal(result.shouldRun, false);
   assert.equal(result.skipReason, "unchanged-within-freshness-window");
 });
 
-test("runs with stale-analysis when unchanged analysis is >= maxAgeDays old", async () => {
+test("runs only the languages whose unchanged analysis is >= maxAgeDays old", async () => {
   const result = await scan({
     languages: '["actions","python"]',
     maxAgeDays: "7",
-    fetchImpl: async () =>
-      mockResponse({
-        body: [
-          analysis("/language:actions", HEAD_SHA, DAY_MS),
-          analysis("/language:python", HEAD_SHA, 7 * DAY_MS),
-        ],
-      }),
+    fetchImpl: api({
+      analyses: [
+        analysis("/language:actions", HEAD_SHA, DAY_MS),
+        analysis("/language:python", HEAD_SHA, 7 * DAY_MS),
+      ],
+    }),
   });
   assert.equal(result.shouldRun, true);
   assert.equal(result.skipReason, "stale-analysis");
+  assert.deepEqual(scannedLanguages(result), ["python"]);
 });
 
-test("runs with new-commits when latest analysis has a different commit_sha", async () => {
-  const result = await scan({
-    languages: '["javascript-typescript"]',
-    fetchImpl: async () =>
-      mockResponse({
-        body: [analysis("/language:javascript-typescript", OLD_SHA, HOUR_MS)],
-      }),
+const EVERY_LANGUAGE = [
+  "actions",
+  "csharp",
+  "go",
+  "javascript-typescript",
+  "python",
+];
+
+const scanAfterCommits = (options) =>
+  scan({
+    languages: JSON.stringify(EVERY_LANGUAGE),
+    fetchImpl: api({
+      analyses: EVERY_LANGUAGE.map((language) =>
+        analysis(`/language:${language}`, OLD_SHA, 2 * DAY_MS),
+      ),
+      ...options,
+    }),
   });
-  assert.equal(result.shouldRun, true);
-  assert.equal(result.skipReason, "new-commits");
+
+for (const [files, expected] of [
+  [[".github/workflows/ci.yml"], ["actions", "javascript-typescript"]],
+  [["tools/action.yaml"], ["actions", "javascript-typescript"]],
+  [["src/App.cs"], ["csharp"]],
+  [["src/App.csproj"], ["csharp"]],
+  [["cmd/main.go"], ["go"]],
+  [["go.sum", "README.md"], ["go"]],
+  [["web/app.tsx"], ["javascript-typescript"]],
+  [["lib/util.CJS"], ["javascript-typescript"]],
+  [["bin/cli"], ["javascript-typescript"]],
+  [["package.json"], ["csharp", "javascript-typescript"]],
+  [["tools/run.py", "docs/guide.md"], ["python"]],
+  [[{ filename: "a.txt", previous_filename: "a.py" }], ["python"]],
+  [[".github/workflows/maintenance-scan-codeql.yml"], EVERY_LANGUAGE],
+  [[".github/codeql/notes.md"], EVERY_LANGUAGE],
+]) {
+  test(`scans ${expected.join(", ")} after a change to ${JSON.stringify(files)}`, async () => {
+    const result = await scanAfterCommits({ comparison: changed(...files) });
+    assert.equal(result.shouldRun, true);
+    assert.equal(result.skipReason, "new-commits");
+    assert.deepEqual(scannedLanguages(result), expected);
+  });
+}
+
+test("skips new commits that change no scanned file, and asks the API once per question", async () => {
+  const urls = [];
+  const result = await scanAfterCommits({
+    comparison: changed(
+      "README.md",
+      "scripts/run.sh",
+      ".github/workflows/actions.lock",
+    ),
+    urls,
+  });
+  assert.equal(result.shouldRun, false);
+  assert.equal(result.skipReason, "unchanged-within-freshness-window");
+  assert.deepEqual(urls.slice(1), [
+    `https://api.github.com/repos/melodic-software/ci-workflows/compare/${OLD_SHA}...${HEAD_SHA}?per_page=1`,
+    "https://api.github.com/repos/melodic-software/ci-workflows/commits?path=.github%2Fcodeql&per_page=1",
+    "https://api.github.com/repos/melodic-software/ci-workflows/commits?path=.github%2Fworkflows%2Fmaintenance-scan-codeql.yml&per_page=1",
+  ]);
 });
 
-test("runs with missing-language when any requested language lacks a prior analysis", async () => {
+for (const [name, options] of [
+  ["the comparison fails", { comparison: { status: 404 } }],
+  [
+    "the history was rewritten",
+    { comparison: { body: { status: "diverged", files: [] } } },
+  ],
+  [
+    "the comparison has no file list",
+    { comparison: { body: { status: "ahead" } } },
+  ],
+  [
+    "the file list is cut off",
+    { comparison: changed(...Array(300).fill("README.md")) },
+  ],
+  [
+    "the scan setup can't be read",
+    { comparison: changed("README.md"), setup: { status: 500 } },
+  ],
+  [
+    "the scan setup has no history",
+    { comparison: changed("README.md"), setup: { body: [] } },
+  ],
+]) {
+  test(`scans every language when ${name}`, async () => {
+    const result = await scanAfterCommits(options);
+    assert.equal(result.skipReason, "unknown-changes");
+    assert.deepEqual(scannedLanguages(result), EVERY_LANGUAGE);
+  });
+}
+
+test("scans every language when the scan setup changed after, or up to a day before, the last scan", async () => {
+  for (const [setupAgeDays, expected] of [
+    [1, "scan-setup-changed"],
+    [2.9, "scan-setup-changed"],
+    [3.1, "unchanged-within-freshness-window"],
+  ]) {
+    const result = await scanAfterCommits({
+      comparison: changed("README.md"),
+      setup: { body: [setupCommit(setupAgeDays * DAY_MS)] },
+    });
+    assert.equal(result.skipReason, expected);
+    assert.deepEqual(scannedLanguages(result), EVERY_LANGUAGE);
+  }
+});
+
+test("scans a language that has no usable prior analysis", async () => {
   const result = await scan({
-    languages: '["actions","csharp"]',
-    fetchImpl: async () =>
-      mockResponse({
-        body: [analysis("/language:actions", HEAD_SHA, HOUR_MS)],
-      }),
+    languages: '["actions","csharp","python"]',
+    fetchImpl: api({
+      analyses: [
+        analysis("/language:actions", HEAD_SHA, HOUR_MS),
+        {
+          ...analysis("/language:python", HEAD_SHA, HOUR_MS),
+          error: "upload failed",
+        },
+      ],
+    }),
   });
   assert.equal(result.shouldRun, true);
-  assert.equal(result.skipReason, "missing-language");
+  assert.equal(result.skipReason, "no-prior-analysis");
+  assert.deepEqual(scannedLanguages(result), ["csharp", "python"]);
 });
 
 test("throws on unsupported language before calling fetch", async () => {

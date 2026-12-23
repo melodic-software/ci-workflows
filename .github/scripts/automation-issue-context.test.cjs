@@ -7,10 +7,21 @@ const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const {
+  LANES_BOT,
+  LISTED_PERSON,
+  STANDARDS_DIR,
+} = require("./trusted-list-fixture.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPORTER = { __typename: "User", login: "reporter" };
 const OUTSIDER = { __typename: "User", login: "someone" };
+const WORKFLOW_BOT = {
+  __typename: "Bot",
+  login: "github-actions",
+  databaseId: 41898282,
+};
+const TRIAGE_MARKER = "<!-- automation-work-triage -->";
 
 /** A comment as GitHub's GraphQL API returns it. */
 const comment = (author, body, overrides = {}) => ({
@@ -66,7 +77,11 @@ async function stage([, file, step], comments, user = REPORTER, issue = {}) {
               ...(mediaType?.format === "full" && { body_text: bodyText }),
               labels: [],
               ...fields,
-              user: user && { type: user.__typename, login: user.login },
+              user: user && {
+                type: user.__typename,
+                login: user.login,
+                id: user.databaseId,
+              },
             },
           }),
         },
@@ -77,6 +92,7 @@ async function stage([, file, step], comments, user = REPORTER, issue = {}) {
     env: {
       ISSUE_NUMBER: "7",
       CONTEXT_DIR: dir,
+      STANDARDS_DIR,
       DEDUP_INPUT_FILE: dedupFile,
     },
   });
@@ -107,9 +123,10 @@ for (const lane of LANES) {
         authorAssociation: "MEMBER",
       }),
     ],
+    ["one of our lanes", comment(LANES_BOT, "x")],
     [
-      "one of our lanes",
-      comment({ __typename: "Bot", login: "melodic-automation-lanes" }, "x"),
+      "a listed person",
+      comment(LISTED_PERSON, "x", { authorAssociation: "CONTRIBUTOR" }),
     ],
     ["the reporter", comment(REPORTER, "x")],
     [
@@ -137,6 +154,19 @@ for (const lane of LANES) {
       "a bot with the reporter's login",
       comment({ ...REPORTER, __typename: "Bot" }, "secret text"),
     ],
+    [
+      "another app with one of our lanes' names",
+      comment({ ...LANES_BOT, databaseId: 99 }, "secret text"),
+    ],
+    ["the workflow bot", comment(WORKFLOW_BOT, "secret text")],
+    [
+      "the workflow bot, with a marker later on",
+      comment(WORKFLOW_BOT, `secret text ${TRIAGE_MARKER}`),
+    ],
+    [
+      "an outside collaborator",
+      comment(OUTSIDER, "secret text", { authorAssociation: "COLLABORATOR" }),
+    ],
     ["a deleted account", comment(null, "secret text")],
     ["a deleted account on its own issue", comment(null, "secret text"), null],
     [
@@ -158,6 +188,12 @@ for (const lane of LANES) {
       assert.equal(result.notShown, 1);
     });
   }
+
+  test(`${lane[0]} shows what the workflow bot posts for a lane`, async () => {
+    const body = `${TRIAGE_MARKER}\nReady.`;
+    const { shown } = await stage(lane, [comment(WORKFLOW_BOT, body)]);
+    assert.deepEqual(shown, [body]);
+  });
 
   test(`${lane[0]} counts the comments its limit leaves out`, async () => {
     const many = Array.from({ length: 31 }, (_, n) =>

@@ -371,4 +371,13 @@ run_case 0 'LINKAGE_LABEL=needs-issue-linkage-é'
 expect_output 'linkage=pass'
 expect_gh_call "DELETE repos/${repository}/issues/${pr_number}/labels/needs-issue-linkage-%C3%A9"
 
+echo 'case: linkage-mode off reads no body and clears what an earlier run left'
+set_comments "[$(bot_comment 900 '<!-- check-contract:linkage -->\nold')]"
+set_pull 'feat: add check-contract' 'nothing here' someone 'needs-issue-linkage'
+run_case 0 'OPTIONS_JSON={"linkage-mode":"off"}'
+expect_output 'linkage=skipped'
+expect_no_log 'issue-linkage contract'
+expect_gh_call "DELETE repos/${repository}/issues/comments/900"
+expect_gh_call "DELETE repos/${repository}/issues/${pr_number}/labels/needs-issue-linkage"
+
 report_contract_tests 'check-contract linkage'

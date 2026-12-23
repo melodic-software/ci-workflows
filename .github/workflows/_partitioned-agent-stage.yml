@@ -36,15 +36,6 @@ on:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
         description: Central fallback OAuth token secret.
         required: false
-      OPENAI_API_KEY:
-        description: OpenAI API key secret.
-        required: false
-      GEMINI_API_KEY:
-        description: Google Gemini API key secret.
-        required: false
-      CUSTOM_AGENT_TOKEN:
-        description: Custom command bearer token secret.
-        required: false
     outputs:
       provider:
         description: Effective agent provider from the winning unit.
@@ -100,9 +91,6 @@ jobs:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
   select-fallback-partitions:
     name: Select Fallback Partitions

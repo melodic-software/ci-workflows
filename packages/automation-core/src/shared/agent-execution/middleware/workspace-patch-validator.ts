@@ -127,6 +127,12 @@ export const withWorkspacePatchValidator: ExecutionMiddleware = async (
   }
 
   if (ctx.exportPatchOnSuccess !== false && postPaths.size > 0) {
+    if ([...postPaths.values()].includes(UNTRACKED)) {
+      await runGit(
+        ["add", "--intent-to-add", "--", ".", ":(exclude).automation-context"],
+        workingDir,
+      );
+    }
     const diffRes = await runGit(["diff", "HEAD"], workingDir);
     if (diffRes.exitCode === 0 && diffRes.stdout.trim() !== "") {
       ctx.patchPath = writeIsolatedOutputFile(

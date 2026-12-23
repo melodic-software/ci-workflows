@@ -4,6 +4,7 @@ import type {
   PrContractChecksConfig,
   PrContractDraftPolicy,
   PrContractLinkageMode,
+  PrContractTitleMode,
 } from "#shared/kernel/index.ts";
 import type { Rejection } from "./types.ts";
 import { isPlainObject } from "./validators.ts";
@@ -16,14 +17,13 @@ const VALID_CODEQL_LANGUAGES = new Set<CodeqlLanguage>([
   "python",
 ]);
 
-const VALID_DRAFT_POLICIES = new Set<PrContractDraftPolicy>([
-  "allow",
-  "refuse",
-]);
-
-const VALID_LINKAGE_MODES = new Set<PrContractLinkageMode>([
-  "advisory",
-  "enforce",
+const PR_CONTRACT_ENUMS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["draft", ["allow", "refuse"] satisfies PrContractDraftPolicy[]],
+  ["titleMode", ["enforce", "off"] satisfies PrContractTitleMode[]],
+  [
+    "linkageMode",
+    ["advisory", "enforce", "off"] satisfies PrContractLinkageMode[],
+  ],
 ]);
 
 const PR_CONTRACT_BOOLEAN_KEYS = new Set([
@@ -196,31 +196,14 @@ function parsePrContractSpecialField(
   rejections: Rejection[],
 ): boolean {
   const fieldPath = `checks.prContract.${key}`;
-  if (key === "draft") {
-    if (
-      typeof value === "string" &&
-      VALID_DRAFT_POLICIES.has(value as PrContractDraftPolicy)
-    ) {
-      out.draft = value;
+  const allowed = PR_CONTRACT_ENUMS.get(key);
+  if (allowed !== undefined) {
+    if (typeof value === "string" && allowed.includes(value)) {
+      out[key] = value;
     } else {
       rejections.push({
         path: fieldPath,
-        message: 'Expected "allow" or "refuse"',
-        code: "invalid-enum",
-      });
-    }
-    return true;
-  }
-  if (key === "linkageMode") {
-    if (
-      typeof value === "string" &&
-      VALID_LINKAGE_MODES.has(value as PrContractLinkageMode)
-    ) {
-      out.linkageMode = value;
-    } else {
-      rejections.push({
-        path: fieldPath,
-        message: 'Expected "advisory" or "enforce"',
+        message: `Expected ${allowed.map((item) => `"${item}"`).join(" or ")}`,
         code: "invalid-enum",
       });
     }
