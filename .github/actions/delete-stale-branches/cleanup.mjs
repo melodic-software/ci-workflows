@@ -2,7 +2,7 @@ import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { BudgetSpent, budgetedClient, pages } from "./github-rest.mjs";
+import { BudgetSpent, budgetedClient, pages } from "../_shared/github-rest.mjs";
 import {
   excluded,
   laneIssue,

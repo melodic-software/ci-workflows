@@ -75,6 +75,19 @@ if [[ "$(git -C "$shallow_repository" rev-parse --is-shallow-repository)" != tru
   exit 1
 fi
 
+scan_env=(
+  env
+  CAPTURED_ARGS="$temporary_directory/args"
+  CONFIG="$temporary_directory/config.toml"
+  GITHUB_WORKSPACE="$temporary_directory"
+  PATH="$temporary_directory/bin:$PATH"
+  PATH_TO_SCAN="$temporary_directory"
+  REDACT=true
+  REPORT_FORMAT=''
+  REPORT_PATH=''
+  SCAN_MODE=dir
+)
+
 run_case() {
   local name="$1" expected="$2" mode="$3" format="${4:-}" path="${5:-}" redact="${6:-false}"
   local scan_mode="${7:-dir}" scan_path="${8:-$temporary_directory}"
@@ -82,11 +95,8 @@ run_case() {
   rm -f -- "$temporary_directory/report" "$temporary_directory/args"
   set +e
   output="$(
-    CAPTURED_ARGS="$temporary_directory/args" \
-      CONFIG="$temporary_directory/config.toml" \
+    "${scan_env[@]}" \
       FAKE_MODE="$mode" \
-      GITHUB_WORKSPACE="$temporary_directory" \
-      PATH="$temporary_directory/bin:$PATH" \
       PATH_TO_SCAN="$scan_path" \
       REDACT="$redact" \
       REPORT_FORMAT="$format" \
@@ -101,17 +111,9 @@ run_case() {
     echo "$output" >&2
     return 1
   fi
-  if [[ -f "$temporary_directory/args" ]]; then
-    local argument forced_redaction=false
-    while IFS= read -r -d '' argument; do
-      if [[ "$argument" == --redact ]]; then
-        forced_redaction=true
-      fi
-    done <"$temporary_directory/args"
-    if [[ "$forced_redaction" != true ]]; then
-      echo "$name: scanner was not forced to redact" >&2
-      return 1
-    fi
+  if [[ -f "$temporary_directory/args" ]] && ! grep -zqx -e '--redact' "$temporary_directory/args"; then
+    echo "$name: scanner was not forced to redact" >&2
+    return 1
   fi
   if grep -F 'raw-test-secret' <<<"$output" >/dev/null; then
     echo "$name: raw secret reached action output" >&2
@@ -152,16 +154,11 @@ run_git_preflight_rejection() {
   rm -f -- "$temporary_directory/args"
   set +e
   output="$(
-    CAPTURED_ARGS="$temporary_directory/args" \
-      CONFIG="$temporary_directory/config.toml" \
+    "${scan_env[@]}" \
       FAKE_GIT_MODE="$fake_git_mode" \
       FAKE_MODE=clean \
-      GITHUB_WORKSPACE="$temporary_directory" \
       PATH="$path_value" \
       PATH_TO_SCAN="$scan_path" \
-      REDACT=true \
-      REPORT_FORMAT='' \
-      REPORT_PATH='' \
       SCAN_MODE=git \
       bash "$action_dir/scan.sh" 2>&1
   )"
@@ -215,13 +212,9 @@ run_git_preflight_rejection 'non-repository fails closed' "$temporary_directory"
 run_slow_case() {
   local name="$1" scan_mode="$2" scan_path="$3" remedy="$4" output status=0
   output="$(
-    CAPTURED_ARGS="$temporary_directory/args" \
-      CONFIG="$temporary_directory/config.toml" \
+    "${scan_env[@]}" \
       FAKE_MODE=slow \
-      GITHUB_WORKSPACE="$temporary_directory" \
-      PATH="$temporary_directory/bin:$PATH" \
       PATH_TO_SCAN="$scan_path" \
-      REDACT=true \
       SCAN_MODE="$scan_mode" \
       TIME_LIMIT=1s \
       bash "$action_dir/scan.sh" 2>&1
@@ -317,18 +310,14 @@ run_report_only_case() {
   rm -rf -- "$temporary_directory/report-only-temp"
   mkdir -- "$temporary_directory/report-only-temp"
   output="$(
-    CAPTURED_ARGS="$temporary_directory/args" \
-      CONFIG="$temporary_directory/config.toml" \
+    "${scan_env[@]}" \
       FAKE_MODE="$mode" \
       FAKE_REPORT="$temporary_directory/history-report.json" \
       GITHUB_REPOSITORY=owner/private \
       GITHUB_SERVER_URL=https://github.com \
       GITHUB_STEP_SUMMARY="$temporary_directory/summary" \
-      GITHUB_WORKSPACE="$temporary_directory" \
       LOG_OPTS=--all \
-      PATH="$temporary_directory/bin:$PATH" \
       PATH_TO_SCAN="$full_repository" \
-      REDACT=true \
       REPORT_ONLY=true \
       RUNNER_TEMP="$temporary_directory/report-only-temp" \
       SCAN_MODE="${5:-git}" \
@@ -403,16 +392,10 @@ run_case 'empty SARIF runs fail closed' 2 empty-sarif-runs sarif "$temporary_dir
 run_case 'explicit redaction remains clean' 0 clean '' '' true
 
 annotation_output="$(
-  CAPTURED_ARGS="$temporary_directory/args" \
-    CONFIG="$temporary_directory/config.toml" \
+  "${scan_env[@]}" \
     FAKE_MODE=finding-sarif \
-    GITHUB_WORKSPACE="$temporary_directory" \
-    PATH="$temporary_directory/bin:$PATH" \
-    PATH_TO_SCAN="$temporary_directory" \
-    REDACT=true \
     REPORT_FORMAT=sarif \
     REPORT_PATH="$temporary_directory/report.sarif" \
-    SCAN_MODE=dir \
     bash "$action_dir/scan.sh" 2>&1 || true
 )"
 grep -F '::error file=src/test%3Afile.js,line=7::Secret detected by Gitleaks (rule: test,rule).' <<<"$annotation_output" >/dev/null
@@ -450,7 +433,7 @@ if [[ "$(uname -s)" == Linux* || "$(uname -s)" == MINGW* ]]; then
           exit 1
           ;;
       esac
-      if CAPTURED_ARGS="$temporary_directory/args" CONFIG="$config" FAKE_MODE=clean GITHUB_WORKSPACE="$temporary_directory" PATH="$temporary_directory/bin:$PATH" PATH_TO_SCAN="$scan" SCAN_MODE=dir REPORT_FORMAT="$format" REPORT_PATH="$report" REDACT=true bash "$action_dir/scan.sh" >/dev/null 2>&1; then
+      if "${scan_env[@]}" CONFIG="$config" FAKE_MODE=clean PATH_TO_SCAN="$scan" REPORT_FORMAT="$format" REPORT_PATH="$report" bash "$action_dir/scan.sh" >/dev/null 2>&1; then
         echo "$contract symlink unexpectedly passed" >&2
         exit 1
       fi
@@ -476,10 +459,9 @@ fallback_workspace="$temporary_directory/fallback-workspace"
 mkdir -- "$fallback_workspace" "$temporary_directory/runner-temp"
 scan_default_config() {
   (cd "$fallback_workspace" &&
-    CAPTURED_ARGS="$temporary_directory/args" CONFIG=.gitleaks.toml FAKE_MODE=clean \
-      GITHUB_WORKSPACE="$fallback_workspace" PATH="$temporary_directory/bin:$PATH" PATH_TO_SCAN=. \
-      RUNNER_TEMP="$temporary_directory/runner-temp" SCAN_MODE=dir REPORT_FORMAT='' REPORT_PATH='' \
-      REDACT=true STANDARDS_REF=main STANDARDS_URL="file://$standards" GITHUB_STEP_SUMMARY='' \
+    "${scan_env[@]}" CONFIG=.gitleaks.toml FAKE_MODE=clean GITHUB_WORKSPACE="$fallback_workspace" PATH_TO_SCAN=. \
+      RUNNER_TEMP="$temporary_directory/runner-temp" STANDARDS_REF=main STANDARDS_URL="file://$standards" \
+      GITHUB_STEP_SUMMARY='' \
       bash "$action_dir/scan.sh" >/dev/null 2>&1)
 }
 scan_default_config

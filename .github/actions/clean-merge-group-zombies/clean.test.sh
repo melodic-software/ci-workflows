@@ -19,6 +19,9 @@ if [[ "${1:-}" == "api" && "${2:-}" == "graphql" ]]; then
     exit 1
   fi
   printf '%s\n' "${MOCK_QUEUE_JSON:-}"
+  if [[ -n "${MOCK_QUEUE_PAGE_2_JSON:-}" && "$*" == *--paginate* && "$*" == *'after: $endCursor'* && "$*" == *hasNextPage* ]]; then
+    printf '%s\n' "$MOCK_QUEUE_PAGE_2_JSON"
+  fi
   exit 0
 fi
 if [[ "${1:-}" == "api" && "${2:-}" == "--method" && "${3:-}" == "POST" ]]; then
@@ -55,6 +58,19 @@ assert_eq() {
   fi
 }
 
+clean_env=(
+  env
+  PATH="$shim_bin:$PATH"
+  CANCEL_LOG="$cancel_log"
+  GITHUB_OUTPUT="$out_file"
+  GITHUB_REPOSITORY=acme/demo
+  BASE_BRANCH=main
+  TARGET_WORKFLOW=pr-require-checks.yml
+  CURRENT_HEAD_SHA=''
+  MIN_AGE_SECONDS=20
+  NOW_EPOCH=1767225660
+)
+
 active_sha="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 current_sha="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 zombie_sha="cccccccccccccccccccccccccccccccccccccccc"
@@ -78,9 +94,7 @@ in_prog_json="$(jq -cn --arg c "$current_sha" --arg z "$zombie_sha" '{
 
 : >"$cancel_log"
 : >"$out_file"
-PATH="$shim_bin:$PATH" CANCEL_LOG="$cancel_log" GITHUB_OUTPUT="$out_file" \
-  GITHUB_REPOSITORY="acme/demo" BASE_BRANCH="refs/heads/main" TARGET_WORKFLOW="pr-require-checks.yml" \
-  CURRENT_HEAD_SHA="$current_sha" MIN_AGE_SECONDS="20" NOW_EPOCH="1767225660" \
+"${clean_env[@]}" BASE_BRANCH=refs/heads/main CURRENT_HEAD_SHA="$current_sha" \
   MOCK_QUEUE_JSON="$queue_json" MOCK_QUEUED_JSON="$queued_json" MOCK_IN_PROGRESS_JSON="$in_prog_json" \
   bash "$clean_sh" >/dev/null
 assert_eq "reaped-count=2" "$(cat "$out_file")" "reaps only old superseded runs on target base branch"
@@ -88,19 +102,22 @@ assert_eq "$(printf 'repos/acme/demo/actions/runs/102/cancel\nrepos/acme/demo/ac
 
 : >"$cancel_log"
 : >"$out_file"
-PATH="$shim_bin:$PATH" CANCEL_LOG="$cancel_log" GITHUB_OUTPUT="$out_file" \
-  GITHUB_REPOSITORY="acme/demo" BASE_BRANCH="main" TARGET_WORKFLOW="pr-require-checks.yaml" \
-  CURRENT_HEAD_SHA="" MIN_AGE_SECONDS="20" NOW_EPOCH="1767225660" MOCK_GRAPHQL_FAIL="1" \
-  bash "$clean_sh" >/dev/null
+"${clean_env[@]}" TARGET_WORKFLOW=pr-require-checks.yaml MOCK_GRAPHQL_FAIL=1 bash "$clean_sh" >/dev/null
 assert_eq "reaped-count=0" "$(cat "$out_file")" "handles transient graphql failure gracefully"
 
-clean_out="$(PATH="$shim_bin:$PATH" CANCEL_LOG="$cancel_log" GITHUB_OUTPUT="$out_file" \
-  GITHUB_REPOSITORY="acme/demo" BASE_BRANCH="main" TARGET_WORKFLOW="pr-require-checks.yml" \
-  CURRENT_HEAD_SHA="" MIN_AGE_SECONDS="20" NOW_EPOCH="1767225660" MOCK_QUEUE_JSON="$queue_json" \
-  bash "$clean_sh")"
+clean_out="$("${clean_env[@]}" MOCK_QUEUE_JSON="$queue_json" bash "$clean_sh")"
 assert_eq "Cleaned 0 superseded merge_group run(s) for pr-require-checks.yml." "$clean_out" "reports a run without superseded runs"
 assert_eq "$(printf 'reaped-count=0\nreaped-count=0')" "$(cat "$out_file")" "writes one zero count without superseded runs"
 assert_eq "" "$(cat "$cancel_log")" "cancels nothing without superseded runs"
+
+later_queue_json="$(jq -cn --arg sha "$zombie_sha" '{data:{repository:{mergeQueue:{entries:{nodes:[{headCommit:{oid:$sha}}]}}}}}')"
+: >"$cancel_log"
+PATH="$shim_bin:$PATH" CANCEL_LOG="$cancel_log" GITHUB_OUTPUT="$out_file" \
+  GITHUB_REPOSITORY="acme/demo" BASE_BRANCH="main" TARGET_WORKFLOW="pr-require-checks.yml" \
+  CURRENT_HEAD_SHA="" MIN_AGE_SECONDS="20" NOW_EPOCH="1767225660" \
+  MOCK_QUEUE_JSON="$queue_json" MOCK_QUEUE_PAGE_2_JSON="$later_queue_json" MOCK_QUEUED_JSON="$queued_json" \
+  bash "$clean_sh" >/dev/null
+assert_eq "" "$(cat "$cancel_log")" "keeps runs of entries on a later merge queue page"
 
 for bad_case in \
   "acme/demo|../evil.yml|main|$current_sha|20" \
@@ -113,9 +130,8 @@ for bad_case in \
   "acme/demo|pr-checks.yml|main|$current_sha|-5" \
   "invalid-repo|pr-checks.yml|main|$current_sha|20"; do
   IFS='|' read -r r wf br sha age <<<"$bad_case"
-  if PATH="$shim_bin:$PATH" CANCEL_LOG="$cancel_log" GITHUB_OUTPUT="$out_file" \
-    GITHUB_REPOSITORY="$r" TARGET_WORKFLOW="$wf" BASE_BRANCH="$br" CURRENT_HEAD_SHA="$sha" MIN_AGE_SECONDS="$age" \
-    bash "$clean_sh" >/dev/null 2>&1; then
+  if "${clean_env[@]}" GITHUB_REPOSITORY="$r" TARGET_WORKFLOW="$wf" BASE_BRANCH="$br" CURRENT_HEAD_SHA="$sha" \
+    MIN_AGE_SECONDS="$age" bash "$clean_sh" >/dev/null 2>&1; then
     echo "FAIL invalid input should fail closed: $bad_case" >&2
     fail=$((fail + 1))
   else

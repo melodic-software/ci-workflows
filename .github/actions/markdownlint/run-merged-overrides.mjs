@@ -22,24 +22,11 @@ function writeStderr(message) {
   process.stderr.write(`${message}\n`);
 }
 
-function makeVirtualRootFs(cwd, targetPath, mergedContent, synthesizeAccess) {
+function makeVirtualRootFs(cwd, targetPath, mergedContent) {
   return {
     ...fsNode,
     promises: {
       ...fsNode.promises,
-      ...(synthesizeAccess
-        ? {
-            access(filePath, ...rest) {
-              if (
-                typeof filePath === "string" &&
-                path.resolve(cwd, filePath) === targetPath
-              ) {
-                return Promise.resolve();
-              }
-              return fsNode.promises.access(filePath, ...rest);
-            },
-          }
-        : {}),
       readFile(filePath, ...rest) {
         if (
           typeof filePath === "string" &&
@@ -167,7 +154,7 @@ export async function runMergedOverrides({
           ...parsed,
           overrides: [...parsed.overrides, ...standardsOverrides],
         });
-        customFs = makeVirtualRootFs(cwd, rootConfigPath, mergedContent, false);
+        customFs = makeVirtualRootFs(cwd, rootConfigPath, mergedContent);
       }
     }
   }

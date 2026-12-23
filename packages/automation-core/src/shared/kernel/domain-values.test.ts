@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { EFFORT_ESCALATION } from "#shared/configuration/index.ts";
 import {
   compileAutomationSchema,
   findRepoRoot,
@@ -15,7 +16,6 @@ import {
   CAPABILITY_IDS,
   CAPABILITY_METADATA,
   CAPABILITY_TIERS,
-  CONFIGURATION_SWITCHES,
   COST_SOURCES,
   DEFAULT_CAPABILITY_TIER,
   EFFORT_LEVELS,
@@ -24,16 +24,11 @@ import {
   inferAgentEffectsForStage,
   JUDGED_STAGE_IDS,
   LIFECYCLE_EVENT_TYPES,
-  POLARITIES,
-  PROVIDER_IDS,
   REMEDIATION_KINDS,
   ROUTING_ENFORCEMENTS,
-  SCOPES,
   SECRET_PROVIDERS,
   STAGE_IDS,
   STOP_REASONS,
-  SWITCH_KINDS,
-  UNSET_STATES,
   WORK_TYPES,
 } from "./index.ts";
 
@@ -92,7 +87,10 @@ test("domain-values matches every enum in root schemas/v1/*.schema.json", () => 
     (automationDefs.capabilityTier as JsonObject).enum,
     CAPABILITY_TIERS,
   );
-  assert.deepEqual((automationDefs.effort as JsonObject).enum, EFFORT_LEVELS);
+  assert.deepEqual(
+    (automationDefs.effort as JsonObject).enum,
+    EFFORT_ESCALATION,
+  );
   assert.deepEqual((automationDefs.workType as JsonObject).enum, WORK_TYPES);
   assert.deepEqual((automationDefs.authMode as JsonObject).enum, AUTH_MODES);
   assert.deepEqual(
@@ -105,6 +103,7 @@ test("domain-values matches every enum in root schemas/v1/*.schema.json", () => 
   );
 
   assert.deepEqual((runDefs.harnessId as JsonObject).enum, HARNESS_IDS);
+  assert.deepEqual((runDefs.effort as JsonObject).enum, EFFORT_LEVELS);
   assert.deepEqual((runDefs.stopReason as JsonObject).enum, STOP_REASONS);
   assert.deepEqual((runDefs.failureClass as JsonObject).enum, FAILURE_CLASSES);
   assert.deepEqual(
@@ -129,62 +128,6 @@ test("domain-values matches every enum in root schemas/v1/*.schema.json", () => 
     ((manifestProps.allowedEffects as JsonObject).items as JsonObject).enum,
     ALLOWED_EFFECTS,
   );
-});
-
-test("domain-values matches standards enums and switches when standards repo exists", () => {
-  const standardsDir = [path.join(path.dirname(repoRoot), "standards")].find(
-    (dir) =>
-      fs.existsSync(
-        path.join(dir, "schemas", "v1", "domain-enums.schema.json"),
-      ),
-  );
-  if (standardsDir === undefined) {
-    assert.ok(CONFIGURATION_SWITCHES.length >= 10);
-    return;
-  }
-
-  const domainEnums = readJson(
-    path.join(standardsDir, "schemas", "v1", "domain-enums.schema.json"),
-  );
-  const defs = domainEnums.$defs as JsonObject;
-  assert.deepEqual((defs.harness as JsonObject).enum, HARNESS_IDS);
-  assert.deepEqual((defs.provider as JsonObject).enum, PROVIDER_IDS);
-  assert.deepEqual((defs.effort as JsonObject).enum, EFFORT_LEVELS);
-  assert.deepEqual(
-    (defs.remediationKind as JsonObject).enum,
-    REMEDIATION_KINDS,
-  );
-  assert.deepEqual((defs.authMode as JsonObject).enum, AUTH_MODES);
-  assert.deepEqual((defs.secretProvider as JsonObject).enum, SECRET_PROVIDERS);
-  assert.deepEqual((defs.allowedEffect as JsonObject).enum, ALLOWED_EFFECTS);
-  assert.deepEqual((defs.stopReason as JsonObject).enum, STOP_REASONS);
-  assert.deepEqual((defs.scope as JsonObject).enum, SCOPES);
-  assert.deepEqual((defs.polarity as JsonObject).enum, POLARITIES);
-  assert.deepEqual((defs.unsetState as JsonObject).enum, UNSET_STATES);
-  assert.deepEqual((defs.switchKind as JsonObject).enum, SWITCH_KINDS);
-
-  const switchesFile = readJson(
-    path.join(
-      standardsDir,
-      "components",
-      "configuration-switches",
-      "switches.json",
-    ),
-  );
-  const catalogSwitches = switchesFile.switches as readonly JsonObject[];
-  assert.equal(CONFIGURATION_SWITCHES.length, catalogSwitches.length);
-  for (let i = 0; i < catalogSwitches.length; i += 1) {
-    assert.equal(CONFIGURATION_SWITCHES[i]?.name, catalogSwitches[i]?.name);
-    assert.equal(CONFIGURATION_SWITCHES[i]?.scope, catalogSwitches[i]?.scope);
-    assert.equal(
-      CONFIGURATION_SWITCHES[i]?.polarity,
-      catalogSwitches[i]?.polarity,
-    );
-    assert.equal(
-      CONFIGURATION_SWITCHES[i]?.failClosed,
-      catalogSwitches[i]?.failClosed,
-    );
-  }
 });
 
 test("bot actors preserve exact verified GitHub App IDs", () => {

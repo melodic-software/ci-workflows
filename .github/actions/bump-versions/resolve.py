@@ -233,6 +233,8 @@ def resolve_tool(
         sel = policy_mod.security_fix(sel, row["current"], found, package)
     if sel.beyond_line:
         row["latestOutsideLine"] = sel.beyond_line.version
+    if sel.beyond_line_ready:
+        row["outsideLinePastCooldown"] = sel.beyond_line_ready.version
     row |= {
         "latest": sel.latest.version if sel.latest else row["current"],
         "latestDate": policy_mod.iso(sel.latest.date) if sel.latest else None,

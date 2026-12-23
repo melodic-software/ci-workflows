@@ -49,7 +49,11 @@ description: >-
   the leg's token usage and each subscription window's highest utilization,
   reset and last status; pass it to report-lane-outcome's log-file for the
   lane-outcome record. A window at allowed_warning or rejected, or at 0.70
-  utilization or more, adds one warning annotation naming the secret. A
+  utilization or more, adds one warning annotation naming the secret. When no
+  model of the asked family (`model`, an alias or a full ID) answered, the leg
+  does not fail: one warning annotation and a job summary line name both, and
+  the log's other_family_answered is true. An alias that names no family,
+  such as `best`, is not judged. A
   subscription token the API refused (401 or 402) that hands off to the
   fallback job adds one warning annotation naming the secret, so a green
   run still shows the dead token; that leg's summary row says the fallback

@@ -32,6 +32,7 @@ export interface ChecksRatchetsConfig {
   readonly requireShaPins?: RatchetMode;
   readonly requireShaPinsStrict?: boolean;
   readonly banLegacyGithubJs?: RatchetMode;
+  readonly noSuppressionGrowth?: RatchetMode;
   readonly contextBudgetsKb: Readonly<Record<string, number>>;
   readonly contextBudgets?: Readonly<Record<string, ExactContextBudget>>;
 }
