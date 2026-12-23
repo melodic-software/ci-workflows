@@ -3,13 +3,15 @@
  */
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 import { parseTyConciseFindings } from "#automation-core/checks";
 
 import { runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
-import { PY_PATTERN } from "./git-snapshots.mjs";
+import { baseFile, PY_PATTERN } from "./git-snapshots.mjs";
 import { hasCommand, runScanner } from "./npm-provisioner.mjs";
+import { createPackageFolders } from "./pinned-packages.mjs";
 import {
   parseRequiresPythonTargetVersion,
   parseTomlStringEntries,
@@ -63,35 +65,66 @@ const raisedVersionArgs = (cwd, changedMinor) =>
     ? ["--python-version", `3.${String(changedMinor)}`]
     : [];
 
-/**
- * Execute `ty check --output-format concise` over `targets` in `cwd`.
- * @param {string} cwd
- * @param {readonly string[]} targets
- * @param {{ readonly standardsDir?: string; readonly env: NodeJS.ProcessEnv; readonly changedMinor?: number }} judged
- */
-function runTy(cwd, targets, { standardsDir, env, changedMinor }) {
-  if (targets.length === 0) return [];
-  const cmd = hasCommand("ty", env)
+const requirementsBeside = (file) =>
+  path.posix.join(path.posix.dirname(file), "requirements.txt");
+
+function readPinsBeside(rootDir, target, base) {
+  if (base) {
+    const file = requirementsBeside(base.pathOf(target));
+    const text = baseFile(rootDir, base.ref, file)?.toString("utf8") ?? "";
+    return { file, text, baseRef: base.ref };
+  }
+  const file = requirementsBeside(target);
+  const absolute = path.join(rootDir, file);
+  const isRegularFile = fs
+    .lstatSync(absolute, { throwIfNoEntry: false })
+    ?.isFile();
+  return { file, text: isRegularFile ? fs.readFileSync(absolute, "utf8") : "" };
+}
+
+function withFilesBesideChangedPins(snapshot) {
+  const { changedAll, renames, repoFiles } = snapshot;
+  if (!changedAll) return snapshot;
+  const changed = new Set([...changedAll, ...renames.keys()]);
+  const beside = repoFiles.filter(
+    (file) => PY_PATTERN.test(file) && changed.has(requirementsBeside(file)),
+  );
+  return { ...snapshot, changedAll: [...new Set([...changedAll, ...beside])] };
+}
+
+const explainUnresolvedImport = (finding) =>
+  finding.code === "import-not-found"
+    ? {
+        ...finding,
+        message: `${finding.message}. If it is a package, pin it with its hash in ${requirementsBeside(finding.file)} (uv pip compile --generate-hashes)`,
+      }
+    : finding;
+
+function runTy(cwd, files, packages, { standardsDir, env, changedMinor }) {
+  const launcher = hasCommand("ty", env)
     ? ["ty"]
     : ["uvx", `ty@${PINNED_TY_VERSION}`];
   return runScanner({
     tool: "ty",
     command: [
-      ...cmd,
+      ...launcher,
       "check",
       "--force-exclude",
       "--output-format",
       "concise",
       "--no-progress",
       ...raisedVersionArgs(cwd, changedMinor),
+      ...(packages === "" ? [] : ["--python", packages]),
       "--",
-      ...targets,
+      ...files,
     ],
     cwd,
     env: buildTyEnv(standardsDir ?? "", env),
     findingsExitCodes: [1],
     parse: ({ stdout, stderr }) =>
-      parseTyConciseFindings(`${stdout}\n${stderr}`, cwd),
+      parseTyConciseFindings(`${stdout}\n${stderr}`, cwd).map(
+        explainUnresolvedImport,
+      ),
   });
 }
 
@@ -100,13 +133,29 @@ function runTy(cwd, targets, { standardsDir, env, changedMinor }) {
  * @param {Record<string, any>} ctx
  */
 export function checkTy(ctx) {
-  return runConfiguredFileScopedRatchet(ctx, {
-    tool: "ty",
-    isConfig: (file) => file === "ty.toml" || file === "pyproject.toml",
-    isUnusedSuppression: ({ code }) => code === "unused-ignore-comment",
-    readChange: () => ({ changedMinor: readPythonMinor(ctx.rootDir) }),
-    filePattern: PY_PATTERN,
-    emptyMessage: "No Python files found",
-    scanDir: runTy,
-  });
+  const installRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ty-"));
+  const packageFolder = createPackageFolders(installRoot, ctx.env);
+  try {
+    return runConfiguredFileScopedRatchet(
+      { ...ctx, snapshot: withFilesBesideChangedPins(ctx.snapshot) },
+      {
+        tool: "ty",
+        isConfig: (file) => file === "ty.toml" || file === "pyproject.toml",
+        isUnusedSuppression: ({ code }) => code === "unused-ignore-comment",
+        readChange: () => ({ changedMinor: readPythonMinor(ctx.rootDir) }),
+        filePattern: PY_PATTERN,
+        emptyMessage: "No Python files found",
+        scanDir: (cwd, targets, judged, base) => {
+          const filesByPackages = Map.groupBy(targets, (target) =>
+            packageFolder(readPinsBeside(cwd, target, base)),
+          );
+          return [...filesByPackages].flatMap(([packages, files]) =>
+            runTy(cwd, files, packages, judged),
+          );
+        },
+      },
+    );
+  } finally {
+    fs.rmSync(installRoot, { recursive: true, force: true });
+  }
 }
