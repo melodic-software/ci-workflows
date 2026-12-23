@@ -61,11 +61,7 @@ function repoWithOneOldFinding(t, baseRatchets, baseFiles = {}) {
     git("commit", "-q", "-m", "change");
   };
   const stepLog = (options = {}) => {
-    const {
-      GITHUB_OUTPUT: _output,
-      GITHUB_STEP_SUMMARY: _summary,
-      ...stepEnv
-    } = env;
+    const { GITHUB_OUTPUT: _output, GITHUB_STEP_SUMMARY: _summary, ...stepEnv } = env;
     return spawnSync(process.execPath, [RUN_PATH, "--tool=yamllint"], {
       cwd: dir,
       encoding: "utf8",
@@ -76,10 +72,7 @@ function repoWithOneOldFinding(t, baseRatchets, baseFiles = {}) {
 }
 
 test("a change that raises or drops a ceiling is judged by the base branch's ceiling", (t) => {
-  const { dir, check } = repoWithOneOldFinding(
-    t,
-    ratchets({ yamllint: { maxFindings: 0 } }),
-  );
+  const { dir, check } = repoWithOneOldFinding(t, ratchets({ yamllint: { maxFindings: 0 } }));
   for (const [label, change] of [
     [
       "raised",
@@ -88,10 +81,7 @@ test("a change that raises or drops a ceiling is judged by the base branch's cei
           [RATCHETS]: ratchets({ yamllint: { maxFindings: 5 } }),
         }),
     ],
-    [
-      "entry removed",
-      () => writeFiles(dir, { [RATCHETS]: ratchets({ knip: {} }) }),
-    ],
+    ["entry removed", () => writeFiles(dir, { [RATCHETS]: ratchets({ knip: {} }) })],
     ["file removed", () => fs.rmSync(path.join(dir, RATCHETS))],
   ]) {
     change();
@@ -123,10 +113,7 @@ test("the stricter mode of the base branch and the change wins", (t) => {
     ["advisory", "enforcing", "enforcing"],
     ["auto", "advisory", "auto"],
   ]) {
-    const { dir, check } = repoWithOneOldFinding(
-      t,
-      ratchets({ yamllint: { mode: base } }),
-    );
+    const { dir, check } = repoWithOneOldFinding(t, ratchets({ yamllint: { mode: base } }));
     writeFiles(dir, { [RATCHETS]: ratchets({ yamllint: { mode: head } }) });
     assert.equal(check().mode, expected);
   }
@@ -153,10 +140,7 @@ test("a mode that only the change sets can't loosen the caller's mode", (t) => {
 });
 
 test("a change that removes a looser mode is judged by the caller's mode at once", (t) => {
-  const { dir, check } = repoWithOneOldFinding(
-    t,
-    ratchets({ yamllint: { mode: "advisory" } }),
-  );
+  const { dir, check } = repoWithOneOldFinding(t, ratchets({ yamllint: { mode: "advisory" } }));
   fs.rmSync(path.join(dir, RATCHETS));
   const result = check("main", { mode: "enforcing" });
   assert.equal(result.mode, "enforcing");

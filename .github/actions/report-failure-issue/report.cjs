@@ -45,13 +45,9 @@ async function listOpen(github, repo, labels) {
 
 async function findOpen(github, repo, marker, key, labels) {
   const realIssues = await listOpen(github, repo, labels);
-  const byMarker = realIssues.filter((i) =>
-    String(i.body ?? "").includes(marker),
-  );
+  const byMarker = realIssues.filter((i) => String(i.body ?? "").includes(marker));
   if (byMarker.length > 0) return byMarker;
-  return realIssues.filter(
-    (i) => !String(i.body ?? "").includes(MARKER_PREFIX) && i.title === key,
-  );
+  return realIssues.filter((i) => !String(i.body ?? "").includes(MARKER_PREFIX) && i.title === key);
 }
 
 function sanitizeBodyMarkdown(text) {
@@ -61,22 +57,12 @@ function sanitizeBodyMarkdown(text) {
 function buildIssueBody(rawBody, title, runUrl, marker, wording) {
   const sanitized = sanitizeBodyMarkdown(rawBody).trim();
   const hasH2 = /^\s*##\s+/mu.test(sanitized);
-  const content = hasH2
-    ? sanitized
-    : `## Summary\n\n${sanitized || sanitizeBodyMarkdown(title)}`;
-  const heading = /^\s*##\s+Evidence\b/imu.test(sanitized)
-    ? ""
-    : "## Evidence\n\n";
+  const content = hasH2 ? sanitized : `## Summary\n\n${sanitized || sanitizeBodyMarkdown(title)}`;
+  const heading = /^\s*##\s+Evidence\b/imu.test(sanitized) ? "" : "## Evidence\n\n";
   return `${content}\n\n${heading}${wording.run}: ${runUrl}\n\n${wording.closes}\n\n${marker}`;
 }
 
-async function run({
-  github,
-  context,
-  core,
-  env = process.env,
-  wording = FAILURE_WORDING,
-}) {
+async function run({ github, context, core, env = process.env, wording = FAILURE_WORDING }) {
   const key = input(env, "ISSUE_KEY");
   validateOneLine(key, "key");
   const title = input(env, "ISSUE_TITLE") || key;
@@ -93,18 +79,13 @@ async function run({
   const open = await findOpen(github, repo, marker, key, labels);
   const [issue] = open;
   if (open.length > 1)
-    core.warning(
-      `${open.length} open issues match "${markerId}"; tracking #${issue.number}.`,
-    );
+    core.warning(`${open.length} open issues match "${markerId}"; tracking #${issue.number}.`);
 
   let action = "none";
   let number = issue?.number;
   if (failed === "true") {
     const rawBody = input(env, "BODY");
-    const commentBody = [
-      sanitizeBodyMarkdown(rawBody),
-      `${wording.run}: ${runUrl}`,
-    ]
+    const commentBody = [sanitizeBodyMarkdown(rawBody), `${wording.run}: ${runUrl}`]
       .filter(Boolean)
       .join("\n\n");
     if (issue) {
@@ -145,9 +126,10 @@ async function run({
 
 async function runWithBudget({ github, context, core, actionPath }) {
   const path = require("node:path");
-  require(
-    path.join(actionPath, "..", "report-api-budget", "api-budget.cjs"),
-  ).watch(github, "github-token");
+  require(path.join(actionPath, "..", "report-api-budget", "api-budget.cjs")).watch(
+    github,
+    "github-token",
+  );
   return await run({ github, context, core });
 }
 

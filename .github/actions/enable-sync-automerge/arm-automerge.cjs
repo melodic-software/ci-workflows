@@ -22,10 +22,7 @@ async function withTransientRetry({ core, sleep, backoffMs }, operation) {
     try {
       return await operation();
     } catch (error) {
-      if (
-        attempt >= MAX_TRANSIENT_ATTEMPTS ||
-        !isTransientGraphqlError(error)
-      ) {
+      if (attempt >= MAX_TRANSIENT_ATTEMPTS || !isTransientGraphqlError(error)) {
         throw error;
       }
       core.info(
@@ -36,12 +33,7 @@ async function withTransientRetry({ core, sleep, backoffMs }, operation) {
   }
 }
 
-async function enableSyncAutomerge({
-  github,
-  core,
-  env = process.env,
-  sleep = defaultSleep,
-}) {
+async function enableSyncAutomerge({ github, core, env = process.env, sleep = defaultSleep }) {
   try {
     await armAutomerge({ github, core, env, sleep });
   } catch (error) {
@@ -67,10 +59,8 @@ async function armAutomerge({ github, core, env, sleep }) {
     parsedBackoff >= 0
       ? parsedBackoff
       : DEFAULT_TRANSIENT_BACKOFF_MS;
-  const headMismatch =
-    /expected head oid does not match the current head oid/iu;
-  const retryTransient = (operation) =>
-    withTransientRetry({ core, sleep, backoffMs }, operation);
+  const headMismatch = /expected head oid does not match the current head oid/iu;
+  const retryTransient = (operation) => withTransientRetry({ core, sleep, backoffMs }, operation);
 
   const readPull = async () => {
     const { repository } = await retryTransient(() =>
@@ -95,13 +85,10 @@ async function armAutomerge({ github, core, env, sleep }) {
   const pull = await readPull();
   if (!pull) {
     core.setOutput("armed", "false");
-    core.warning(
-      `Could not read ${owner}/${repo}#${pullNumber} to arm auto-merge.`,
-    );
+    core.warning(`Could not read ${owner}/${repo}#${pullNumber} to arm auto-merge.`);
     return;
   }
-  const everArmed =
-    pull.autoMergeRequest || pull.timelineItems.nodes.length > 0;
+  const everArmed = pull.autoMergeRequest || pull.timelineItems.nodes.length > 0;
   if (everArmed && !headChanged) {
     core.setOutput("armed", pull.autoMergeRequest ? "true" : "false");
     core.info(
@@ -162,18 +149,14 @@ async function armAutomerge({ github, core, env, sleep }) {
       await arm(armedHeadOid);
     } catch (error) {
       if (!headMismatch.test(error.message)) throw error;
-      core.info(
-        `Head of ${owner}/${repo}#${pullNumber} moved before the arm; re-reading it once.`,
-      );
+      core.info(`Head of ${owner}/${repo}#${pullNumber} moved before the arm; re-reading it once.`);
       await sleep(retrySeconds * 1000);
       armedHeadOid = (await readPull())?.headRefOid;
       if (!armedHeadOid) throw error;
       if (refuseForeignHead(armedHeadOid)) return;
       await arm(armedHeadOid);
     }
-    core.info(
-      `Armed auto-merge on ${owner}/${repo}#${pullNumber} at ${armedHeadOid}.`,
-    );
+    core.info(`Armed auto-merge on ${owner}/${repo}#${pullNumber} at ${armedHeadOid}.`);
     core.setOutput("armed", "true");
   } catch (error) {
     core.setOutput("armed", "false");

@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { compileSchemaFromFile } from "#automation-core/runtime";
+
 import { executeCommandAsync } from "./cli.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -37,8 +38,7 @@ interface SpanRecord {
 }
 
 function spanAttributes(record: Record<string, unknown> | undefined) {
-  const span = (record as SpanRecord | undefined)?.resourceSpans[0]
-    ?.scopeSpans[0]?.spans[0];
+  const span = (record as SpanRecord | undefined)?.resourceSpans[0]?.scopeSpans[0]?.spans[0];
   return new Map(span?.attributes.map(({ key, value }) => [key, value]));
 }
 
@@ -152,10 +152,9 @@ test("emit-telemetry round-trips usage, costUsd, turns, maxTurns, models, and sa
     assert.deepEqual(spanAttrs.get("gen_ai.usage.cache_read_input_tokens"), {
       intValue: "8000",
     });
-    assert.deepEqual(
-      spanAttrs.get("gen_ai.usage.cache_creation_input_tokens"),
-      { intValue: "1500" },
-    );
+    assert.deepEqual(spanAttrs.get("gen_ai.usage.cache_creation_input_tokens"), {
+      intValue: "1500",
+    });
 
     const [lifecycleEvent] = readJsonl(lifecycleOutputFile);
     assert.ok(lifecycleEvent);
@@ -191,10 +190,7 @@ test("emit-telemetry round-trips usage, costUsd, turns, maxTurns, models, and sa
     });
     const [secretEvent] = readJsonl(secretLifecycleFile);
     assert.ok(secretEvent);
-    assert.equal(
-      (secretEvent.dispatchMetadata as Record<string, unknown>).credential,
-      "redacted",
-    );
+    assert.equal((secretEvent.dispatchMetadata as Record<string, unknown>).credential, "redacted");
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -210,10 +206,7 @@ test("report-harness-problems reads run-result.v1.json and publishes only a coun
     writeFileSync(
       runResultFile,
       JSON.stringify({
-        harnessProblems: [
-          `curl failed with ${leakedToken}`,
-          "bwrap denied /tmp",
-        ],
+        harnessProblems: [`curl failed with ${leakedToken}`, "bwrap denied /tmp"],
       }),
       "utf8",
     );
@@ -241,10 +234,7 @@ test("report-harness-problems reads run-result.v1.json and publishes only a coun
         stopReason: "max-turns",
         harnessProblemsCount: 2,
         effort: "high",
-        harnessProblems: [
-          `curl failed with ${leakedToken}`,
-          "bwrap denied /tmp",
-        ],
+        harnessProblems: [`curl failed with ${leakedToken}`, "bwrap denied /tmp"],
         otelOutputFile,
         lifecycleOutputFile,
       },

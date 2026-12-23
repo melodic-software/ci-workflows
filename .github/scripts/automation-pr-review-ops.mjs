@@ -738,6 +738,10 @@ async function clearStaleNeedsSessionLabel({
   });
 }
 
+function provenanceSuffix(provenance) {
+  return provenance ? `, provenance: ${provenance}` : "";
+}
+
 export async function publishPrVerdict({
   github,
   context,
@@ -812,15 +816,11 @@ export async function publishPrVerdict({
   const summaryFindings = Array.isArray(reduced.findingsSummary)
     ? reduced.findingsSummary
     : [];
-  const codeMetric = codeProvenance
-    ? `${codeVerdict} (${reduced.codeFindingsCount ?? "unknown"} finding(s), provenance: ${codeProvenance})`
-    : `${codeVerdict} (${reduced.codeFindingsCount ?? "unknown"} finding(s))`;
+  const codeMetric = `${codeVerdict} (${reduced.codeFindingsCount ?? "unknown"} finding(s)${provenanceSuffix(codeProvenance)})`;
   const secMetric =
     secVerdict === "skip" && secSkipReason
       ? `skip (reason: ${secSkipReason})`
-      : secProvenance
-        ? `${secVerdict} (${reduced.securityFindingsCount ?? "unknown"} finding(s), provenance: ${secProvenance})`
-        : `${secVerdict} (${reduced.securityFindingsCount ?? "unknown"} finding(s))`;
+      : `${secVerdict} (${reduced.securityFindingsCount ?? "unknown"} finding(s)${provenanceSuffix(secProvenance)})`;
 
   const summaryInput = {
     stageId: `review-pull-request (PR #${env.PR_NUMBER})`,
@@ -841,9 +841,7 @@ export async function publishPrVerdict({
           : "n/a",
       codeReview: codeMetric,
       securityReview: secMetric,
-      specVerify: specProvenance
-        ? `${specStatus} (verifyHold=${verifyHold}, provenance: ${specProvenance})`
-        : `${specStatus} (verifyHold=${verifyHold})`,
+      specVerify: `${specStatus} (verifyHold=${verifyHold}${provenanceSuffix(specProvenance)})`,
       botThreadsResolved: `${resolvedCount} (invariant-protected: ${env.INVARIANT_COUNT || "0"})`,
       pipelineOutcome: outcome,
     },

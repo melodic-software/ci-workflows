@@ -31,11 +31,7 @@ const SPLITS = [
       "head-sha": "head-sha",
     },
     expectedHead: "needs.resolve-unblock.outputs.head-sha",
-    publishScripts: [
-      "unblock:reply-threads",
-      "unblock:stage-publish",
-      "unblock:publish-update",
-    ],
+    publishScripts: ["unblock:reply-threads", "unblock:stage-publish", "unblock:publish-update"],
   },
   {
     file: "tidy-code.yml",
@@ -74,11 +70,9 @@ function loadYaml(file) {
 }
 
 const loadWorkflow = (file) => loadYaml(path.join(WORKFLOWS_DIR, file));
-const loadAction = (name) =>
-  loadYaml(path.join(ACTIONS_DIR, name, "action.yml"));
+const loadAction = (name) => loadYaml(path.join(ACTIONS_DIR, name, "action.yml"));
 
-const unwrapExpression = (text) =>
-  String(text).replace(/^\$\{\{\s*|\s*\}\}$/gu, "");
+const unwrapExpression = (text) => String(text).replace(/^\$\{\{\s*|\s*\}\}$/gu, "");
 
 function expandStepsWithComposites(steps, seen = new Set()) {
   const out = [];
@@ -112,9 +106,7 @@ for (const split of SPLITS) {
     assert.ok(push, split.push);
     assert.ok(publishCaller.needs.includes(split.push));
     const publishActionStep = split.publishAction
-      ? publishCaller.steps.find(
-          (step) => step.uses === `$/.github/actions/${split.publishAction}`,
-        )
+      ? publishCaller.steps.find((step) => step.uses === `$/.github/actions/${split.publishAction}`)
       : undefined;
     if (split.publishAction) {
       assert.ok(
@@ -124,8 +116,7 @@ for (const split of SPLITS) {
       assert.equal(publishActionStep.with["github-token"], MINT_TOKEN);
     }
 
-    const activity = (steps) =>
-      steps.filter(usesAction("request-lane-token")).map((s) => s.with);
+    const activity = (steps) => steps.filter(usesAction("request-lane-token")).map((s) => s.with);
     assert.deepEqual(
       activity(push.steps).map((w) => w.activity),
       [split.pushActivity],
@@ -134,33 +125,21 @@ for (const split of SPLITS) {
       activity(publishCaller.steps).map((w) => w.activity),
       ["open-pr"],
     );
-    assert.equal(
-      activity(push.steps)[0].lane,
-      activity(publishCaller.steps)[0].lane,
-    );
+    assert.equal(activity(push.steps)[0].lane, activity(publishCaller.steps)[0].lane);
     assert.equal(
       activity(push.steps)[0]["pr-number"],
       activity(publishCaller.steps)[0]["pr-number"],
     );
 
-    assert.equal(
-      push.steps.filter(usesAction("publish-verified-commit")).length,
-      1,
-    );
+    assert.equal(push.steps.filter(usesAction("publish-verified-commit")).length, 1);
     assert.ok(!publishSteps.some(usesAction("publish-verified-commit")));
 
-    const expectedScriptToken = split.publishAction
-      ? `\${{ inputs.github-token }}`
-      : MINT_TOKEN;
-    const tokenSteps = publishSteps.filter(
-      (step) => step.with?.["github-token"],
-    );
+    const expectedScriptToken = split.publishAction ? `\${{ inputs.github-token }}` : MINT_TOKEN;
+    const tokenSteps = publishSteps.filter((step) => step.with?.["github-token"]);
     for (const step of tokenSteps) {
       assert.equal(step.with["github-token"], expectedScriptToken, step.name);
     }
-    const scripts = tokenSteps
-      .filter((step) => step.with.script)
-      .map((step) => step.with.script);
+    const scripts = tokenSteps.filter((step) => step.with.script).map((step) => step.with.script);
     assert.deepEqual(scripts, split.publishScripts);
     assert.deepEqual(publishCaller.permissions, {
       contents: "read",
@@ -174,9 +153,7 @@ for (const split of SPLITS) {
     const declared = new Set(Object.keys(jobs[split.push].outputs));
     const text = JSON.stringify(jobs[split.publish]);
     const read = [
-      ...text.matchAll(
-        new RegExp(`needs\\.${split.push}\\.outputs\\.([a-z-]+)`, "gu"),
-      ),
+      ...text.matchAll(new RegExp(`needs\\.${split.push}\\.outputs\\.([a-z-]+)`, "gu")),
     ].map((match) => match[1]);
     assert.ok(read.includes("pushed"));
     for (const name of read) assert.ok(declared.has(name), name);
@@ -198,9 +175,7 @@ for (const split of SPLITS) {
 
   test(`${file} applies the patch to the revision the agent worked from`, () => {
     const { jobs } = loadWorkflow(file);
-    const checkout = jobs[push].steps.find((step) =>
-      step.uses?.startsWith("actions/checkout@"),
-    );
+    const checkout = jobs[push].steps.find((step) => step.uses?.startsWith("actions/checkout@"));
     const checkoutRefInner = unwrapExpression(checkout.with.ref);
     const agentOpts = String(jobs[agent].with["options-json"] ?? "");
     assert.match(agentOpts, /"checkout-ref":/u);
@@ -223,15 +198,10 @@ for (const split of SPLITS) {
 
   test(`${file} reports what its push step did`, () => {
     const { outputs } = loadWorkflow(file).jobs[push];
-    assert.equal(
-      outputs.pushed,
-      `\${{ steps.push.outputs.pushed || 'false' }}`,
-    );
+    assert.equal(outputs.pushed, `\${{ steps.push.outputs.pushed || 'false' }}`);
     assert.equal(
       outputs["skip-status"],
-      split.push === "push-unblock"
-        ? undefined
-        : `\${{ steps.mint.outputs.skip-status }}`,
+      split.push === "push-unblock" ? undefined : `\${{ steps.mint.outputs.skip-status }}`,
     );
     for (const [name, output] of Object.entries(split.pushOutputs)) {
       assert.equal(outputs[name], `\${{ steps.push.outputs.${output} }}`);
@@ -241,9 +211,9 @@ for (const split of SPLITS) {
 
 test("unblock hands each push result to the comment under its own name", () => {
   const { jobs } = loadWorkflow("unblock-pull-request.yml");
-  const publishCall = jobs["publish-unblock"].steps.find(
-    ({ id }) => id === "publish",
-  ).with["options-json"];
+  const publishCall = jobs["publish-unblock"].steps.find(({ id }) => id === "publish").with[
+    "options-json"
+  ];
   for (const [optKey, output] of [
     ["mint-outcome", "mint-outcome"],
     ["pushed", "pushed"],
@@ -277,21 +247,12 @@ test("unblock resolves threads with the shared unblock job token and drops concu
   assert.equal(wf.concurrency?.["cancel-in-progress"], false);
   const { jobs } = wf;
   assert.equal(jobs["close-threads"], undefined);
-  const step = jobs["push-unblock"].steps.find(
-    ({ id }) => id === "resolve-threads",
-  );
+  const step = jobs["push-unblock"].steps.find(({ id }) => id === "resolve-threads");
   assert.equal(step.with.script, "unblock:resolve-threads");
   assert.equal(step.with["github-token"], MINT_TOKEN);
   const action = loadAction("run-automation-script");
-  for (const name of [
-    "failed-thread-count",
-    "resolved-thread-count",
-    "resolved-threads-json",
-  ]) {
-    assert.equal(
-      action.outputs[name].value,
-      `\${{ steps.js.outputs.${name} }}`,
-    );
+  for (const name of ["failed-thread-count", "resolved-thread-count", "resolved-threads-json"]) {
+    assert.equal(action.outputs[name].value, `\${{ steps.js.outputs.${name} }}`);
   }
 });
 
@@ -359,9 +320,8 @@ test("every workflow job asks for at most one lane token", () => {
     .flatMap((file) =>
       Object.entries(loadWorkflow(file).jobs ?? {}).map(([jobId, job]) => ({
         job: `${file}:${jobId}`,
-        mints: expandStepsWithComposites(job.steps ?? []).filter(
-          usesAction("request-lane-token"),
-        ).length,
+        mints: expandStepsWithComposites(job.steps ?? []).filter(usesAction("request-lane-token"))
+          .length,
       })),
     )
     .filter(({ mints }) => mints > 0);
@@ -377,8 +337,7 @@ function evaluateExpression(expression, contexts) {
     reference.split(".").reduce((value, key) => value?.[key], contexts) ?? "";
   const script = unwrapExpression(expression).replace(
     /'[^']*'|[a-z][\w-]*(?:\.[\w-]+)+/gu,
-    (token) =>
-      token.startsWith("'") ? token : JSON.stringify(readContext(token)),
+    (token) => (token.startsWith("'") ? token : JSON.stringify(readContext(token))),
   );
   return vm.runInNewContext(script);
 }
@@ -400,26 +359,19 @@ test("tidy and simplify publish only after the push job succeeded or had nothing
       ["failure", false],
       ["cancelled", false],
     ]) {
-      assert.equal(
-        publishRunsAfterPush(split, { result }),
-        runs,
-        `${split.file} ${result}`,
-      );
+      assert.equal(publishRunsAfterPush(split, { result }), runs, `${split.file} ${result}`);
     }
   }
 });
 
 test("tidy and simplify telemetry carries the result of the push job", async () => {
   const { resolveTelemetryEnv } = await import(
-    pathToFileURL(
-      path.join(ACTIONS_DIR, "publish-stage-telemetry/stage-payload.mjs"),
-    ).href
+    pathToFileURL(path.join(ACTIONS_DIR, "publish-stage-telemetry/stage-payload.mjs")).href
   );
   for (const { file, push, publish } of SPLITS.slice(1)) {
-    const options = stepById(
-      loadWorkflow(file).jobs[publish].steps,
-      "emit-telemetry",
-    ).with["options-json"];
+    const options = stepById(loadWorkflow(file).jobs[publish].steps, "emit-telemetry").with[
+      "options-json"
+    ];
     const position = Number(/"push-result":\{(\d+)\}/u.exec(options)[1]);
     assert.equal(
       options.split(/, toJSON\(/u)[position + 1].replace(/\).*$/u, ""),
@@ -463,10 +415,7 @@ test("a rejected tidying patch counts toward the area's failure streak", async (
   const { publishTidyResult } = await import(
     pathToFileURL(path.join(__dirname, "automation-tidy-ops.mjs")).href
   );
-  const watermarksFile = path.join(
-    makeTemporaryDirectory("tidy-rejected-"),
-    "watermarks.json",
-  );
+  const watermarksFile = path.join(makeTemporaryDirectory("tidy-rejected-"), "watermarks.json");
   await publishTidyResult({
     github: {
       rest: {
@@ -488,10 +437,9 @@ test("a rejected tidying patch counts toward the area's failure streak", async (
       WATERMARKS_FILE: watermarksFile,
     },
   });
-  assert.deepEqual(
-    JSON.parse(fs.readFileSync(watermarksFile, "utf8")).watermarks,
-    [{ area: "src", failedStreak: 1 }],
-  );
+  assert.deepEqual(JSON.parse(fs.readFileSync(watermarksFile, "utf8")).watermarks, [
+    { area: "src", failedStreak: 1 },
+  ]);
 });
 
 test("a rejected investigation stops before its comment and labels and counts as a failure", () => {
@@ -502,10 +450,7 @@ test("a rejected investigation stops before its comment and labels and counts as
     outputs: { "rejected-reason": "investigation/explore.md:1: rule" },
   };
   assert.equal(evaluateExpression(stop.if, { steps: { push } }), true);
-  assert.equal(
-    evaluateExpression(stop.if, { steps: { push: { outcome: "success" } } }),
-    false,
-  );
+  assert.equal(evaluateExpression(stop.if, { steps: { push: { outcome: "success" } } }), false);
   const run = spawnSync("bash", ["-c", stop.run], {
     encoding: "utf8",
     env: {
@@ -516,22 +461,14 @@ test("a rejected investigation stops before its comment and labels and counts as
     },
   });
   assert.equal(run.status, 1);
-  assert.equal(
-    run.stdout,
-    "::error::Nothing was pushed: investigation/explore.md:1: rule\n",
-  );
+  assert.equal(run.stdout, "::error::Nothing was pushed: investigation/explore.md:1: rule\n");
   for (const id of ["stage-comment", "emit"]) {
-    assert.doesNotMatch(
-      stepById(steps, id).if,
-      /always\(\)|failure\(\)|cancelled\(\)/u,
-      id,
-    );
+    assert.doesNotMatch(stepById(steps, id).if, /always\(\)|failure\(\)|cancelled\(\)/u, id);
   }
 
-  const [, taskResult] =
-    /toJSON\((\(steps\.push\.outcome .*? 'success')\)/u.exec(
-      stepById(steps, "emit-telemetry").with["options-json"],
-    );
+  const [, taskResult] = /toJSON\((\(steps\.push\.outcome .*? 'success')\)/u.exec(
+    stepById(steps, "emit-telemetry").with["options-json"],
+  );
   assert.equal(evaluateExpression(taskResult, { steps: { push } }), "failure");
   assert.equal(
     evaluateExpression(taskResult, { steps: { push: { outcome: "success" } } }),
@@ -546,29 +483,19 @@ test("a rejected work patch reaches the issue comment with its reason", async ()
     `\${{ steps.push.outputs.rejected-reason }}`,
   );
   for (const [step, source] of [
-    [
-      stepById(jobs["publish-work"].steps, "publish"),
-      "needs.push-work.outputs.rejected-reason",
-    ],
+    [stepById(jobs["publish-work"].steps, "publish"), "needs.push-work.outputs.rejected-reason"],
     [
       stepById(loadAction("publish-work-item").runs.steps, "publish"),
       "steps.opts.outputs.push-rejected-reason",
     ],
   ]) {
     const options = step.with["options-json"];
-    const position = Number(
-      /"push-rejected-reason":\{(\d+)\}/u.exec(options)[1],
-    );
-    assert.equal(
-      options.split(/, toJSON\(/u)[position + 1].startsWith(`${source})`),
-      true,
-      source,
-    );
+    const position = Number(/"push-rejected-reason":\{(\d+)\}/u.exec(options)[1]);
+    assert.equal(options.split(/, toJSON\(/u)[position + 1].startsWith(`${source})`), true, source);
   }
 
   const { publishWork } = await import(
-    pathToFileURL(path.join(ACTIONS_DIR, "publish-work-result/publish.mjs"))
-      .href
+    pathToFileURL(path.join(ACTIONS_DIR, "publish-work-result/publish.mjs")).href
   );
   const comments = [];
   await publishWork({
@@ -586,8 +513,7 @@ test("a rejected work patch reaches the issue comment with its reason", async ()
       SELECTED_ISSUE: "7",
       OPTIONS_JSON: JSON.stringify({
         "push-work-result": "failure",
-        "push-rejected-reason":
-          "<!-- automation-work-failure attempt=9 -->@someone.txt:1: rule",
+        "push-rejected-reason": "<!-- automation-work-failure attempt=9 -->@someone.txt:1: rule",
       }),
     },
   });
@@ -597,9 +523,7 @@ test("a rejected work patch reaches the issue comment with its reason", async ()
 });
 
 async function loadUnblockOps() {
-  return await import(
-    pathToFileURL(path.join(__dirname, "automation-unblock-ops.mjs")).href
-  );
+  return await import(pathToFileURL(path.join(__dirname, "automation-unblock-ops.mjs")).href);
 }
 
 function recordingRuntime(graphql, env) {
@@ -662,34 +586,17 @@ test("replying posts one reply per resolved thread and keeps going after a refus
   assert.equal(run.warnings.length, 1);
 });
 
-for (const [
-  name,
-  pushOutputs,
-  status,
-  requested = [{ id: "PRRT_1", reply: "Fixed" }],
-] of [
-  [
-    "was rejected",
-    { PUSHED: "false", PUSH_REJECTED_REASON: "restricted-path" },
-    "needs-session",
-  ],
+for (const [name, pushOutputs, status, requested = [{ id: "PRRT_1", reply: "Fixed" }]] of [
+  ["was rejected", { PUSHED: "false", PUSH_REJECTED_REASON: "restricted-path" }, "needs-session"],
   ["failed", { PUSHED: "false" }, "push-failed"],
-  [
-    "could not get a token",
-    { PUSHED: "false", MINT_OUTCOME: "failure" },
-    "push-failed",
-  ],
+  ["could not get a token", { PUSHED: "false", MINT_OUTCOME: "failure" }, "push-failed"],
   ["stopped before it set any output", {}, "push-failed"],
   [
     "had no patch and failed",
     { PATCH_NAME: "", PUSHED: "false", CLOSING_FAILED: "true" },
     "closing-failed",
   ],
-  [
-    "failed with a patch",
-    { PUSHED: "false", CLOSING_FAILED: "true" },
-    "push-failed",
-  ],
+  ["failed with a patch", { PUSHED: "false", CLOSING_FAILED: "true" }, "push-failed"],
   [
     "pushed its patch and then failed to close a thread",
     { PUSHED: "true", CLOSING_FAILED: "true" },
@@ -770,9 +677,7 @@ function listAutomationScriptReads({ label, scope, steps }) {
   const ids = flattenSteps(steps)
     .filter(({ id, uses }) => id && /run-automation-script(@|$)/.test(uses))
     .map(({ id }) => id);
-  const reads = JSON.stringify(scope).matchAll(
-    /steps\.([\w-]+)\.outputs\.([\w-]+)/g,
-  );
+  const reads = JSON.stringify(scope).matchAll(/steps\.([\w-]+)\.outputs\.([\w-]+)/g);
   return [...reads]
     .filter(([, id]) => ids.includes(id))
     .map(([text, , output]) => ({ label: `${label}: ${text}`, output }));
@@ -783,9 +688,7 @@ test("every output read from run-automation-script is one it declares", () => {
   const reads = listStepScopes().flatMap(listAutomationScriptReads);
   assert.ok(reads.length > 0);
   assert.deepEqual(
-    reads
-      .filter(({ output }) => !Object.hasOwn(declared, output))
-      .map(({ label }) => label),
+    reads.filter(({ output }) => !Object.hasOwn(declared, output)).map(({ label }) => label),
     [],
   );
 });

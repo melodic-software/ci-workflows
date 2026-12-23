@@ -22,7 +22,8 @@ const SEQUENCE_ITEM = /^-(?:\s|$)/u;
 const QUOTE = /^["']/u;
 const FLOW_START = /^[[{]/u;
 const FLOW_END = /^[\]}]/u;
-const FLOW_TOKEN_START = /[[{,:]/u;
+const FLOW_TOKEN_START = /[[{,]/u;
+const FLOW_VALUE_COLON = /^:(?:[\s,[\]{}]|$)/u;
 const MERGE_KEY = /^<<\s*:(?:\s|$)/u;
 const QUOTED_KEY_COLON = /^\s*:(?:\s|$)/u;
 const PLAIN_KEY = /^([^\s:#][^:#]*?)\s*:(?:\s+(.*))?$/u;
@@ -116,9 +117,19 @@ function anchorPrefixLength(text, index) {
   return match === null ? 0 : match[0].length;
 }
 
+function quotedSpanEnd(text, index) {
+  return QUOTE.test(text[index]) ? closingQuote(text.slice(index)) : 0;
+}
+
+function opensFlowToken(text, index, afterJsonNode) {
+  if (text[index] !== ":") return FLOW_TOKEN_START.test(text[index]);
+  return afterJsonNode || FLOW_VALUE_COLON.test(text.slice(index, index + 2));
+}
+
 /** Each character outside quoted spans, with its index. A quote that never closes comes last, marked `true`. */
 function* unquoted(text, inFlow = true) {
   let atTokenStart = true;
+  let afterJsonNode = false;
   for (let index = 0; index < text.length; index += 1) {
     const anchorLength = atTokenStart ? anchorPrefixLength(text, index) : 0;
     if (anchorLength > 0) {
@@ -126,11 +137,13 @@ function* unquoted(text, inFlow = true) {
       continue;
     }
     const char = text[index];
-    const end =
-      atTokenStart && QUOTE.test(char) ? closingQuote(text.slice(index)) : 0;
+    const end = atTokenStart ? quotedSpanEnd(text, index) : 0;
     if (end <= 0) yield [index, char, end < 0];
     if (end < 0) return;
-    if (/\S/u.test(char)) atTokenStart = inFlow && FLOW_TOKEN_START.test(char);
+    if (/\S/u.test(char)) {
+      atTokenStart = inFlow && opensFlowToken(text, index, afterJsonNode);
+      afterJsonNode = end > 0 || FLOW_END.test(char);
+    }
     index += end;
   }
 }
@@ -504,7 +517,7 @@ class Reader {
         throw new WorkflowYamlError("unclosed flow collection", lineNumber);
       }
       this.take();
-      text += ` ${stripComment(line.text, true).trim()}`;
+      text = stripComment(`${text} ${line.text}`, true).trimEnd();
     }
     return text;
   }

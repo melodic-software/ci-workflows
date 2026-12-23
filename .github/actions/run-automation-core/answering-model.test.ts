@@ -4,10 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 
-import {
-  renderStickyCard,
-  sanitizeJudgeProvenance,
-} from "#automation-core/presentation";
+import { renderStickyCard, sanitizeJudgeProvenance } from "#automation-core/presentation";
+
 import { executeCommandAsync } from "./cli.ts";
 
 const STARTED = { type: "system", subtype: "init", model: "started-model" };
@@ -29,11 +27,9 @@ function response(model: string, id: string, parent: string | null = null) {
 
 function readSpanModels(file: string) {
   const [line = ""] = readFileSync(file, "utf8").split("\n");
-  const { attributes } =
-    JSON.parse(line).resourceSpans[0].scopeSpans[0].spans[0];
+  const { attributes } = JSON.parse(line).resourceSpans[0].scopeSpans[0].spans[0];
   const read = (key: string) =>
-    attributes.find((entry: { key: string }) => entry.key === key)?.value
-      .stringValue;
+    attributes.find((entry: { key: string }) => entry.key === key)?.value.stringValue;
   return {
     requested: read("gen_ai.request.model"),
     answered: read("gen_ai.response.model"),
@@ -73,9 +69,7 @@ async function review(t: TestContext, events: readonly object[]) {
       allowedTools: ["Read"],
     },
   });
-  const runResult = JSON.parse(
-    readFileSync(outputs["run-result-file"] ?? "", "utf8"),
-  );
+  const runResult = JSON.parse(readFileSync(outputs["run-result-file"] ?? "", "utf8"));
   const judgeProvenance = sanitizeJudgeProvenance(runResult.judgeProvenance);
   assert.ok(judgeProvenance);
   const published = path.join(dir, "published.jsonl");

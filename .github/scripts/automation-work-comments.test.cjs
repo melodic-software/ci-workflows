@@ -9,8 +9,7 @@ const { pathToFileURL } = require("node:url");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { LANES_BOT, STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 
-const loadEsm = (relPath) =>
-  import(pathToFileURL(path.join(__dirname, relPath)).href);
+const loadEsm = (relPath) => import(pathToFileURL(path.join(__dirname, relPath)).href);
 
 const OWNER = { __typename: "User", login: "owner" };
 
@@ -72,15 +71,11 @@ async function stage(nodes, github = {}) {
       STANDARDS_DIR,
     },
   });
-  return JSON.parse(
-    fs.readFileSync(path.join(contextDir, "context.json"), "utf8"),
-  );
+  return JSON.parse(fs.readFileSync(path.join(contextDir, "context.json"), "utf8"));
 }
 
 test("the work context keeps an owner's comment", async () => {
-  const context = await stage([
-    comment({ body: "<!-- internal -->\u202EUse option C." }),
-  ]);
+  const context = await stage([comment({ body: "<!-- internal -->\u202EUse option C." })]);
   assert.deepEqual(context.comments, [
     {
       id: 1,
@@ -150,21 +145,14 @@ test("the work context keeps the comments our lanes write on issues", async () =
   }
   assert.deepEqual(
     comments.slice(3).map(({ body }) => body),
-    [
-      "Refined criteria",
-      "Older triage",
-      "Older investigation",
-      "Older outcome",
-    ],
+    ["Refined criteria", "Older triage", "Older investigation", "Older outcome"],
   );
 });
 
 const OUTCOME = "<!-- automation-work-outcome -->\nOutcome";
 
 async function failureRecord(rejectedReason, overrides = {}) {
-  const { buildFailureComment } = await loadEsm(
-    "../actions/publish-work-result/work-status.mjs",
-  );
+  const { buildFailureComment } = await loadEsm("../actions/publish-work-result/work-status.mjs");
   return botComment(
     buildFailureComment({
       failureClass: "push-work",
@@ -211,18 +199,13 @@ test("the work context does not call an old rejection the current state", async 
     comments.map(({ id }) => id),
     [1, 9],
   );
-  assert.match(
-    comments[1].body,
-    /^An earlier patch for this issue was rejected and not pushed\./u,
-  );
+  assert.match(comments[1].body, /^An earlier patch for this issue was rejected and not pushed\./u);
 });
 
 test("the last rejection stays in a work context full of newer comments", async () => {
   const context = await stage([
     await failureRecord("a.txt:1: rule", { databaseId: 99 }),
-    ...Array.from({ length: 22 }, (_, index) =>
-      comment({ databaseId: index + 1 }),
-    ),
+    ...Array.from({ length: 22 }, (_, index) => comment({ databaseId: index + 1 })),
   ]);
   assert.equal(context.comments.length, 20);
   assert.equal(context.comments.at(-1).id, 99);
@@ -241,10 +224,7 @@ test("the work context takes a rejection only from our lanes' unedited records",
       }),
     ],
     ["a bot's quote of a record", botComment(`CI finished\n${body}`)],
-    [
-      "the same sentence outside a record",
-      botComment("Nothing was pushed: a.txt:1: rule"),
-    ],
+    ["the same sentence outside a record", botComment("Nothing was pushed: a.txt:1: rule")],
   ]) {
     assert.deepEqual((await stage([forged])).comments, [], name);
   }
@@ -254,10 +234,7 @@ for (const [name, dropped] of [
   ["an outside collaborator", comment({ authorAssociation: "COLLABORATOR" })],
   ["an unknown author association", comment({ authorAssociation: undefined })],
   ["a deleted author", comment({ author: null })],
-  [
-    "an author without an account type",
-    comment({ author: { login: "owner" } }),
-  ],
+  ["an author without an account type", comment({ author: { login: "owner" } })],
   [
     "a comment another account edited",
     comment({
@@ -265,10 +242,7 @@ for (const [name, dropped] of [
       lastEditedAt: "2026-12-10T02:00:00Z",
     }),
   ],
-  [
-    "an edited comment whose editor is unknown",
-    comment({ lastEditedAt: "2026-12-10T02:00:00Z" }),
-  ],
+  ["an edited comment whose editor is unknown", comment({ lastEditedAt: "2026-12-10T02:00:00Z" })],
   [
     "an editor without an account type",
     comment({
@@ -276,10 +250,7 @@ for (const [name, dropped] of [
       lastEditedAt: "2026-12-10T02:00:00Z",
     }),
   ],
-  [
-    "Dependabot",
-    botComment(OUTCOME, { author: { __typename: "Bot", login: "dependabot" } }),
-  ],
+  ["Dependabot", botComment(OUTCOME, { author: { __typename: "Bot", login: "dependabot" } })],
   [
     "the Codex bot",
     botComment(OUTCOME, {
@@ -299,15 +270,10 @@ for (const [name, dropped] of [
     }),
   ],
   ["one of our bots without a marker", botComment("CI finished")],
-  [
-    "one of our bots quoting a marker later on",
-    botComment(`CI finished\n${OUTCOME}`),
-  ],
+  ["one of our bots quoting a marker later on", botComment(`CI finished\n${OUTCOME}`)],
   [
     "a work failure record",
-    botComment(
-      `${OUTCOME}\n<!-- automation-work-failure class=other attempt=1 -->`,
-    ),
+    botComment(`${OUTCOME}\n<!-- automation-work-failure class=other attempt=1 -->`),
   ],
   [
     "one of our bots' comments that a person edited",
@@ -332,15 +298,14 @@ test("the work context drops the investigation lane's failure record", async () 
   const { buildInvestigationFailureComment } = await loadEsm(
     "automation-investigation-failure.mjs",
   );
-  const { comments } = await stage([
-    botComment(buildInvestigationFailureComment({})),
-  ]);
+  const { comments } = await stage([botComment(buildInvestigationFailureComment({}))]);
   assert.deepEqual(comments, []);
 });
 
 test("buildInvestigationFailureComment strips nested HTML comment markers and angle brackets", async () => {
-  const { buildInvestigationFailureComment, INVESTIGATION_FAILURE_MARKER } =
-    await loadEsm("automation-investigation-failure.mjs");
+  const { buildInvestigationFailureComment, INVESTIGATION_FAILURE_MARKER } = await loadEsm(
+    "automation-investigation-failure.mjs",
+  );
   const body = buildInvestigationFailureComment({
     commandLabel: "<!<!-- -->--",
     runExplore: true,
@@ -369,12 +334,9 @@ test("the work context keeps a lane comment that the lane updated", async () => 
 });
 
 test("the work context keeps code and references as the owner wrote them", async () => {
-  const body = [
-    "Use actions/checkout@v5 and @types/node.",
-    "```html",
-    "<details>",
-    "```",
-  ].join("\n");
+  const body = ["Use actions/checkout@v5 and @types/node.", "```html", "<details>", "```"].join(
+    "\n",
+  );
   const { comments } = await stage([comment({ body })]);
   assert.equal(comments[0].body, body);
 });
@@ -383,10 +345,7 @@ test("the work context shows where an owner's comment lost text", async () => {
   const { comments } = await stage([
     comment({ body: "Keep the guard.\n<!-- hidden -->\nShip it." }),
   ]);
-  assert.equal(
-    comments[0].body,
-    "Keep the guard.\n[HTML comment removed]\nShip it.",
-  );
+  assert.equal(comments[0].body, "Keep the guard.\n[HTML comment removed]\nShip it.");
 });
 
 test("a member's pasted marker does not turn the comment into a bot's", async () => {
@@ -427,24 +386,18 @@ test("the work context reads older pages of comments first", async () => {
   const pages = {
     last: {
       pageInfo: { hasPreviousPage: true, startCursor: "older" },
-      nodes: Array.from({ length: 15 }, (_, index) =>
-        comment({ databaseId: index + 11 }),
-      ),
+      nodes: Array.from({ length: 15 }, (_, index) => comment({ databaseId: index + 11 })),
     },
     older: {
       pageInfo: { hasPreviousPage: false, startCursor: null },
-      nodes: Array.from({ length: 10 }, (_, index) =>
-        comment({ databaseId: index + 1 }),
-      ),
+      nodes: Array.from({ length: 10 }, (_, index) => comment({ databaseId: index + 1 })),
     },
   };
   const context = await stage([], {
     graphql: async (_query, variables) => ({
       repository: {
         issue: {
-          comments: Object.values(variables).includes("older")
-            ? pages.older
-            : pages.last,
+          comments: Object.values(variables).includes("older") ? pages.older : pages.last,
         },
       },
     }),

@@ -30,9 +30,7 @@ test("PR_UNBLOCK_CONTEXT_QUERY queries mergeable/mergeStateStatus and collectUnb
           if (ref === SHA_A) {
             return {
               data: {
-                check_runs: [
-                  { id: 1, name: "Unit Tests", conclusion: "success" },
-                ],
+                check_runs: [{ id: 1, name: "Unit Tests", conclusion: "success" }],
               },
             };
           }
@@ -45,8 +43,7 @@ test("PR_UNBLOCK_CONTEXT_QUERY queries mergeable/mergeStateStatus and collectUnb
                     name: "Queue Integration",
                     conclusion: "failure",
                     app: { slug: "github-actions" },
-                    details_url:
-                      "https://github.com/acme/demo/actions/runs/500/job/701",
+                    details_url: "https://github.com/acme/demo/actions/runs/500/job/701",
                     output: { title: "", summary: "" },
                   },
                 ],
@@ -56,9 +53,7 @@ test("PR_UNBLOCK_CONTEXT_QUERY queries mergeable/mergeStateStatus and collectUnb
           return { data: { check_runs: [] } };
         },
         listAnnotations: async () => ({
-          data: [
-            { annotation_level: "failure", message: "Merge conflict in API" },
-          ],
+          data: [{ annotation_level: "failure", message: "Merge conflict in API" }],
         }),
       },
       actions: {
@@ -124,15 +119,13 @@ test("collectMergeGroupFailingChecks falls back to failedRunId workflow jobs whe
                   id: 801,
                   name: "Passing Job",
                   conclusion: "success",
-                  html_url:
-                    "https://github.com/acme/demo/actions/runs/50079927212/job/801",
+                  html_url: "https://github.com/acme/demo/actions/runs/50079927212/job/801",
                 },
                 {
                   id: 802,
                   name: "Contract Suite",
                   conclusion: "failure",
-                  html_url:
-                    "https://github.com/acme/demo/actions/runs/50079927212/job/802",
+                  html_url: "https://github.com/acme/demo/actions/runs/50079927212/job/802",
                   steps: [
                     { name: "Checkout", conclusion: "success" },
                     { name: "Run contract tests", conclusion: "failure" },
@@ -260,8 +253,7 @@ test("collectMergeGroupFailingChecks rejects malformed ids/shas and preserves fa
                   id: 902,
                   name: "Queue Check",
                   conclusion: "failure",
-                  html_url:
-                    "https://github.com/acme/demo/actions/runs/50079927212/job/902",
+                  html_url: "https://github.com/acme/demo/actions/runs/50079927212/job/902",
                   steps: [{ name: "Verify schema", conclusion: "failure" }],
                 },
               ],

@@ -38,8 +38,7 @@ export function buildDiffMutationSummaryReport(input: {
 }): DiffMutationSummaryReport {
   const limit = Math.max(1, Math.trunc(input.maxReportItems ?? 25));
   const diffScopedAll = input.survivors.filter((item) => item.inChangedDiff);
-  const suppressedOutsideDiffCount =
-    input.survivors.length - diffScopedAll.length;
+  const suppressedOutsideDiffCount = input.survivors.length - diffScopedAll.length;
   const diffScopedSurvivors = diffScopedAll.slice(0, limit);
 
   return {
@@ -56,9 +55,7 @@ export function buildDiffMutationSummaryReport(input: {
 }
 
 /** Render a concise Markdown surviving-mutant diagnostic table for PR review context. */
-export function formatDiffMutationMarkdown(
-  report: DiffMutationSummaryReport,
-): string {
+export function formatDiffMutationMarkdown(report: DiffMutationSummaryReport): string {
   if (report.diffScopedSurvivors.length === 0) {
     return `### Mutation Testing - ${sanitizeInlineText(report.summary)}`;
   }

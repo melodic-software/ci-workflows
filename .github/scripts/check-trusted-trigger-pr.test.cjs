@@ -18,12 +18,7 @@ const {
 } = require("./check-trusted-trigger-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
-const BUDGET_LIBRARY = path.join(
-  REPO_ROOT,
-  ".github",
-  "actions",
-  "setup-api-budget",
-);
+const BUDGET_LIBRARY = path.join(REPO_ROOT, ".github", "actions", "setup-api-budget");
 
 const ACTORS = {
   human: { id: 101, kind: "human", login: "owner-user" },
@@ -35,9 +30,7 @@ const SHA_PR = "2".repeat(40);
 test("evaluateTrigger require-pr=true validates PR fork, base branch, author, GraphQL fallback, and CLI + report-api-budget integration", async () => {
   const dir = makeTemporaryDirectory("ctt-pr-cli-");
   const listPath = makeListFile(dir, ACTORS);
-  const { createGitHub, GitHubError } = await import(
-    moduleUrl("github-client.mjs")
-  );
+  const { createGitHub, GitHubError } = await import(moduleUrl("github-client.mjs"));
   const { loadTrustedList, evaluateTrigger, main } = await import(
     moduleUrl("check-trusted-trigger.mjs")
   );
@@ -117,10 +110,9 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
     github: createFakeGitHub(
       {
         ...pullRoutes,
-        [`GET /repos/acme/repo/commits/${SHA_PR}/pulls?per_page=100&page=1`]:
-          () => {
-            throw new GitHubError(500, "rest fail");
-          },
+        [`GET /repos/acme/repo/commits/${SHA_PR}/pulls?per_page=100&page=1`]: () => {
+          throw new GitHubError(500, "rest fail");
+        },
         "POST /graphql": {
           data: {
             repository: {
@@ -183,16 +175,13 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
           },
           {
             GitHubError,
-            onRequest: ({ method, apiPath }) =>
-              headLagRequested.push(`${method} ${apiPath}`),
+            onRequest: ({ method, apiPath }) => headLagRequested.push(`${method} ${apiPath}`),
           },
         ),
       }),
     (e) => e.reason === "head-lag",
   );
-  assert.ok(
-    headLagRequested.includes("GET /repos/acme/repo/git/ref/heads/feat/x"),
-  );
+  assert.ok(headLagRequested.includes("GET /repos/acme/repo/git/ref/heads/feat/x"));
 
   const runnerTemp = path.join(dir, "runner-temp");
   fs.mkdirSync(runnerTemp, { recursive: true });
@@ -238,9 +227,7 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
                         __typename: "IssueFieldSingleSelect",
                         fullDatabaseId: "48000001",
                         name: "Work status",
-                        options: [
-                          { fullDatabaseId: "84000001", name: "agent-ready" },
-                        ],
+                        options: [{ fullDatabaseId: "84000001", name: "agent-ready" }],
                       },
                     ],
                   },
@@ -298,15 +285,7 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
 
     const reportOut = spawnSync(
       "bash",
-      [
-        path.join(
-          REPO_ROOT,
-          ".github",
-          "actions",
-          "_shared",
-          "report-api-budget.sh",
-        ),
-      ],
+      [path.join(REPO_ROOT, ".github", "actions", "_shared", "report-api-budget.sh")],
       {
         encoding: "utf8",
         env: {
@@ -317,8 +296,7 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
           GITHUB_STEP_SUMMARY: summaryPath,
           GITHUB_OUTPUT: outputPath,
           TOKENS: "github-token",
-          GITHUB_WORKFLOW_REF:
-            "acme/repo/.github/workflows/verify-trigger.yml@refs/heads/main",
+          GITHUB_WORKFLOW_REF: "acme/repo/.github/workflows/verify-trigger.yml@refs/heads/main",
           GITHUB_JOB: "verify-trigger",
           GITHUB_RUN_ID: RUN_ID,
           GITHUB_RUN_ATTEMPT: "1",
@@ -331,19 +309,15 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
 
     const cliOutPath = path.join(dir, "sub-out");
     fs.writeFileSync(cliOutPath, "");
-    const cli = spawnSync(
-      process.execPath,
-      [path.join(ACTION_DIR, "check-trusted-trigger.mjs")],
-      {
-        encoding: "utf8",
-        env: {
-          PATH: process.env.PATH,
-          TRUSTED_ACTORS_PATH: listPath,
-          EVENT_PATH: path.join(dir, "missing.json"),
-          GITHUB_OUTPUT: cliOutPath,
-        },
+    const cli = spawnSync(process.execPath, [path.join(ACTION_DIR, "check-trusted-trigger.mjs")], {
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        TRUSTED_ACTORS_PATH: listPath,
+        EVENT_PATH: path.join(dir, "missing.json"),
+        GITHUB_OUTPUT: cliOutPath,
       },
-    );
+    });
     assert.equal(cli.status, 0, cli.stderr);
     const cliOut = parseOutputs(fs.readFileSync(cliOutPath, "utf8"));
     assert.equal(cliOut.proceed, "false");

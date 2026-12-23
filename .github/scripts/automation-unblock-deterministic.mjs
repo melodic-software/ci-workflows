@@ -23,9 +23,7 @@ function decodeGithubContent(data) {
   }
   const encoding = String(data.encoding || "base64").toLowerCase();
   if (encoding === "base64") {
-    return Buffer.from(data.content.replace(/\s+/gu, ""), "base64").toString(
-      "utf8",
-    );
+    return Buffer.from(data.content.replace(/\s+/gu, ""), "base64").toString("utf8");
   }
   return data.content;
 }
@@ -53,9 +51,7 @@ async function listPullChangedFiles({ github, repo, prNumber }) {
   if (!Array.isArray(data) || data.length === 0 || data.length >= 100) {
     return null;
   }
-  return data
-    .map((file) => String(file?.filename || "").trim())
-    .filter(Boolean);
+  return data.map((file) => String(file?.filename || "").trim()).filter(Boolean);
 }
 
 function setDeterministicFixOutputs(core, values) {
@@ -65,12 +61,7 @@ function setDeterministicFixOutputs(core, values) {
   core.setOutput("deterministic-fix-message", values.message || "");
 }
 
-async function resolveDeterministicDependabotPlan({
-  github,
-  repo,
-  payload,
-  corePkg,
-}) {
+async function resolveDeterministicDependabotPlan({ github, repo, payload, corePkg }) {
   const changedFiles = await listPullChangedFiles({
     github,
     repo,
@@ -81,10 +72,7 @@ async function resolveDeterministicDependabotPlan({
   const readHeadFile = (filePath) =>
     readRepoFileAtRef({ github, repo, filePath, ref: payload.headSha });
 
-  if (
-    changedFiles.includes("package.json") &&
-    changedFiles.includes("package-lock.json")
-  ) {
+  if (changedFiles.includes("package.json") && changedFiles.includes("package-lock.json")) {
     const [pkgText, lockText] = await Promise.all([
       readHeadFile("package.json"),
       readHeadFile("package-lock.json"),
@@ -128,13 +116,7 @@ function isEligibleDependabotPayload(payload) {
   );
 }
 
-async function publishDeterministicFixCommit({
-  github,
-  repo,
-  payload,
-  plan,
-  corePkg,
-}) {
+async function publishDeterministicFixCommit({ github, repo, payload, plan, corePkg }) {
   const variables = corePkg.buildCreateCommitOnBranchVariables({
     repositoryNameWithOwner: `${repo.owner}/${repo.repo}`,
     branchName: payload.headRef,

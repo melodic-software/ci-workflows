@@ -12,9 +12,7 @@ export const SIGNALS = Object.freeze({
 export const MAX_RESET = 999_999_999_999;
 
 export const headerReader = (headers) =>
-  typeof headers?.get === "function"
-    ? (name) => headers.get(name)
-    : (name) => headers?.[name];
+  typeof headers?.get === "function" ? (name) => headers.get(name) : (name) => headers?.[name];
 
 export const intHeader = (get, name) => {
   const value = String(get(name) ?? "");
@@ -46,15 +44,13 @@ function readSignals({ url, status, body }, remaining, secondaryOn429) {
     message: says(SIGNALS.message),
     graphql: errors.some((error) => error?.type === SIGNALS.graphqlErrorType),
     tooMany,
-    secondary:
-      says(SIGNALS.secondary) || (secondaryOn429 && tooMany && remaining !== 0),
+    secondary: says(SIGNALS.secondary) || (secondaryOn429 && tooMany && remaining !== 0),
   };
 }
 
 function resetAt({ retryAfter, reset, secondary, now }) {
   const nowSeconds = Math.floor(now / 1000);
-  const retryAt =
-    retryAfter > 0 ? Math.ceil(now / 1000) + retryAfter : nowSeconds;
+  const retryAt = retryAfter > 0 ? Math.ceil(now / 1000) + retryAfter : nowSeconds;
   const [best] = [
     [retryAfter === null ? null : retryAt, "retry-after"],
     [reset, "x-ratelimit-reset"],
@@ -62,10 +58,7 @@ function resetAt({ retryAfter, reset, secondary, now }) {
     .filter(([at]) => at !== null)
     .sort(([a], [b]) => b - a);
   if (best?.[0] > nowSeconds) return best;
-  const hold =
-    best || secondary
-      ? SIGNALS.fallbackSeconds
-      : SIGNALS.primaryFallbackSeconds;
+  const hold = best || secondary ? SIGNALS.fallbackSeconds : SIGNALS.primaryFallbackSeconds;
   return [nowSeconds + hold, "fallback"];
 }
 
@@ -80,8 +73,8 @@ export function classify(
   } = {},
 ) {
   const get = headerReader(headers);
-  const [remaining, limit, reset] = ["remaining", "limit", "reset"].map(
-    (name) => intHeader(get, `x-ratelimit-${name}`),
+  const [remaining, limit, reset] = ["remaining", "limit", "reset"].map((name) =>
+    intHeader(get, `x-ratelimit-${name}`),
   );
   const retryAfter = intHeader(get, "retry-after");
   const { message, graphql, tooMany, secondary } = readSignals(
@@ -109,10 +102,7 @@ export function classify(
     now,
   });
   const resource = String(get("x-ratelimit-resource") ?? "");
-  const every =
-    retryAfter !== null ||
-    secondary ||
-    ((message || tooMany) && remaining !== 0);
+  const every = retryAfter !== null || secondary || ((message || tooMany) && remaining !== 0);
   const named = /^[a-z_]+$/.test(resource) ? resource : poolOf(url);
   return {
     latched,
@@ -123,8 +113,7 @@ export function classify(
   };
 }
 
-export const resetLabel = (seconds) =>
-  new Date(seconds * 1000).toISOString().replace(".000Z", "Z");
+export const resetLabel = (seconds) => new Date(seconds * 1000).toISOString().replace(".000Z", "Z");
 
 export const RESEND = Symbol.for("rate-guard.resend");
 
@@ -135,8 +124,7 @@ export async function refusedForLimit(response) {
   try {
     const errors = JSON.parse(await response.clone().text())?.errors;
     return (
-      Array.isArray(errors) &&
-      errors.some((error) => error?.type === SIGNALS.graphqlErrorType)
+      Array.isArray(errors) && errors.some((error) => error?.type === SIGNALS.graphqlErrorType)
     );
   } catch {
     return false;

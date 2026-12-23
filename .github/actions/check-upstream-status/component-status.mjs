@@ -30,10 +30,7 @@ const verdictOf = (status) => {
   return status === "operational" ? "operational" : "degraded";
 };
 
-export async function readComponents({
-  fetchStatus: read = fetchStatus,
-  components,
-}) {
+export async function readComponents({ fetchStatus: read = fetchStatus, components }) {
   return Promise.all(
     components.map(async ({ url, name }) => {
       const host = new URL(url).host;
@@ -48,9 +45,7 @@ export async function readComponents({
       try {
         page = await read(url);
       } catch (error) {
-        return unknown(
-          `${host} could not be read (${error?.message ?? error})`,
-        );
+        return unknown(`${host} could not be read (${error?.message ?? error})`);
       }
       const status = componentStatus(page, name);
       const verdict = verdictOf(status);

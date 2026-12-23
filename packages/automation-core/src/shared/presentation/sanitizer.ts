@@ -115,9 +115,7 @@ export function sanitizeMultilineText(text: string, maxChars?: number): string {
 
 /** Sanitize and escape pipe characters for safe inclusion in a Markdown table cell. */
 export function escapeMarkdownTableCell(text: string): string {
-  return sanitizeInlineText(text)
-    .replaceAll("\\", "\\\\")
-    .replaceAll("|", "\\|");
+  return sanitizeInlineText(text).replaceAll("\\", "\\\\").replaceAll("|", "\\|");
 }
 
 /** Neutralize untrusted URL strings for safe Markdown links (allows only http/https). */

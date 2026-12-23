@@ -4,11 +4,10 @@
  */
 
 import { spawn } from "node:child_process";
+
 import type { ProcessExecutor } from "#shared/kernel/index.ts";
-import {
-  DEFAULT_COMMAND_TIMEOUT_MS,
-  DEFAULT_OUTPUT_MAX_BYTES,
-} from "./constants.ts";
+
+import { DEFAULT_COMMAND_TIMEOUT_MS, DEFAULT_OUTPUT_MAX_BYTES } from "./constants.ts";
 
 export interface TransportRequest {
   readonly command?: string | undefined;
@@ -94,8 +93,7 @@ function defaultSpawnExecutor(
       resolve({
         exitCode: 127,
         stdout: Buffer.concat(stdoutChunks).toString("utf8"),
-        stderr:
-          `${Buffer.concat(stderrChunks).toString("utf8")}\n${err.message}`.trim(),
+        stderr: `${Buffer.concat(stderrChunks).toString("utf8")}\n${err.message}`.trim(),
         timedOut,
         outputCut,
       });
@@ -113,9 +111,7 @@ function defaultSpawnExecutor(
 
     child.stdin.on("error", (err: NodeJS.ErrnoException) => {
       if (err.code !== "EPIPE" && err.code !== "ERR_STREAM_DESTROYED") {
-        stderrChunks.push(
-          Buffer.from(`\nstdin error: ${err.message}\n`, "utf8"),
-        );
+        stderrChunks.push(Buffer.from(`\nstdin error: ${err.message}\n`, "utf8"));
       }
     });
     child.stdin.end(options.stdinText);
@@ -123,9 +119,7 @@ function defaultSpawnExecutor(
 }
 
 /** Creates a cohesive child-process transport with optional injected `ProcessExecutor` for tests. */
-export function createProcessTransport(
-  executor?: ProcessExecutor,
-): ExecutionTransport {
+export function createProcessTransport(executor?: ProcessExecutor): ExecutionTransport {
   const run = executor ?? defaultSpawnExecutor;
   return Object.freeze({
     async execute(request: TransportRequest): Promise<TransportResponse> {

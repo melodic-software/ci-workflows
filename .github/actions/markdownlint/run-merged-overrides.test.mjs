@@ -5,11 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import {
-  findMarkdownlintCli2Dir,
-  parseArgs,
-  runMergedOverrides,
-} from "./run-merged-overrides.mjs";
+
+import { findMarkdownlintCli2Dir, parseArgs, runMergedOverrides } from "./run-merged-overrides.mjs";
 
 function makeTempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -65,17 +62,11 @@ export async function main(params) {
 }
 
 test("parseArgs separates --config and globs after --", () => {
-  assert.deepEqual(
-    parseArgs(["--config", "/tmp/std.jsonc", "--", "**/*.md", "!bad/**"]),
-    {
-      configPath: "/tmp/std.jsonc",
-      globs: ["**/*.md", "!bad/**"],
-    },
-  );
-  assert.throws(
-    () => parseArgs(["--", "**/*.md"]),
-    /missing required --config/u,
-  );
+  assert.deepEqual(parseArgs(["--config", "/tmp/std.jsonc", "--", "**/*.md", "!bad/**"]), {
+    configPath: "/tmp/std.jsonc",
+    globs: ["**/*.md", "!bad/**"],
+  });
+  assert.throws(() => parseArgs(["--", "**/*.md"]), /missing required --config/u);
 });
 
 test("findMarkdownlintCli2Dir resolves symlinked package dir and skips non-package binaries", () => {
@@ -136,9 +127,7 @@ test("appends standards overrides after root jsonc overrides without touching di
     fs.writeFileSync(
       subFile,
       JSON.stringify({
-        overrides: [
-          { filter: ["notes.md"], config: { MD041: false }, combine: "merge" },
-        ],
+        overrides: [{ filter: ["notes.md"], config: { MD041: false }, combine: "merge" }],
       }),
     );
 
@@ -184,9 +173,7 @@ test("leaves root config untouched when root config has no overrides", async () 
     fs.writeFileSync(
       stdPath,
       JSON.stringify({
-        overrides: [
-          { filter: ["CLAUDE.md"], config: { MD041: false }, combine: "merge" },
-        ],
+        overrides: [{ filter: ["CLAUDE.md"], config: { MD041: false }, combine: "merge" }],
       }),
     );
     const callerDir = path.join(tmp, "caller");
@@ -223,15 +210,10 @@ test("refuses executable .markdownlint-cli2.mjs and .markdownlint-cli2.cjs confi
     fs.writeFileSync(
       stdPath,
       JSON.stringify({
-        overrides: [
-          { filter: ["CLAUDE.md"], config: { MD041: false }, combine: "merge" },
-        ],
+        overrides: [{ filter: ["CLAUDE.md"], config: { MD041: false }, combine: "merge" }],
       }),
     );
-    for (const fileName of [
-      ".markdownlint-cli2.mjs",
-      ".markdownlint-cli2.cjs",
-    ]) {
+    for (const fileName of [".markdownlint-cli2.mjs", ".markdownlint-cli2.cjs"]) {
       const callerDir = path.join(tmp, `caller-${fileName}`);
       const pwned = path.join(tmp, `pwned-${fileName}`);
       fs.mkdirSync(callerDir, { recursive: true });
@@ -263,19 +245,15 @@ test("refuses executable .markdownlint-cli2.mjs and .markdownlint-cli2.cjs confi
 function versionFromStandards() {
   const runnerTemp = makeTempDir("ml-version-");
   try {
-    return execFileSync(
-      "bash",
-      [fileURLToPath(new URL("version.sh", import.meta.url))],
-      {
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          RUNNER_TEMP: runnerTemp,
-          GITHUB_STEP_SUMMARY: "",
-        },
-        timeout: 120_000,
+    return execFileSync("bash", [fileURLToPath(new URL("version.sh", import.meta.url))], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        RUNNER_TEMP: runnerTemp,
+        GITHUB_STEP_SUMMARY: "",
       },
-    ).trim();
+      timeout: 120_000,
+    }).trim();
   } finally {
     fs.rmSync(runnerTemp, { recursive: true, force: true });
   }
@@ -339,10 +317,7 @@ test("the markdownlint-cli2 version standards pins preserves standards overrides
       }),
     );
     fs.writeFileSync(path.join(callerDir, "CLAUDE.md"), "@AGENTS.md\n");
-    fs.writeFileSync(
-      path.join(callerDir, "nested", "CLAUDE.md"),
-      "@AGENTS.md\n",
-    );
+    fs.writeFileSync(path.join(callerDir, "nested", "CLAUDE.md"), "@AGENTS.md\n");
     fs.writeFileSync(path.join(callerDir, "docs", "other.md"), "No heading.\n");
     fs.writeFileSync(path.join(callerDir, "README.md"), "# Valid\n");
 

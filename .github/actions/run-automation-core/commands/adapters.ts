@@ -17,10 +17,8 @@ import {
   resolveStageAdapterConfig,
 } from "#automation-core/agent-execution";
 import { normalizeStageKey } from "#automation-core/config";
-import {
-  inferAgentEffectsForStage,
-  inferWorkTypeForStage,
-} from "#automation-core/types";
+import { inferAgentEffectsForStage, inferWorkTypeForStage } from "#automation-core/types";
+
 import { loadAdapterCredential } from "./adapter-credential.ts";
 import {
   formatAdapterResult,
@@ -56,23 +54,18 @@ function handleResolveAdapter(ctx: CommandExecutionContext): CommandResult {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
   const { config } = loadWorkspaceConfig(ctx);
   const rawStageKey =
-    typeof payload.stage === "string" && payload.stage !== ""
-      ? payload.stage
-      : stage;
+    typeof payload.stage === "string" && payload.stage !== "" ? payload.stage : stage;
   const stageKey = rawStageKey ? normalizeStageKey(rawStageKey) : "";
   const rawProvider =
-    readTrimmedString(payload.provider) ||
-    readTrimmedString(process.env.AUTOMATION_PROVIDER);
+    readTrimmedString(payload.provider) || readTrimmedString(process.env.AUTOMATION_PROVIDER);
 
   const stageExec = config.execution.stages[stageKey];
   const stageResolved = rawProvider
     ? undefined
     : resolveStageAdapterConfig({ config, stage: stageKey });
-  const providerInput =
-    rawProvider || stageResolved?.provider || config.execution.defaultHarness;
+  const providerInput = rawProvider || stageResolved?.provider || config.execution.defaultHarness;
   const meta = getProviderMetadata(providerInput);
-  const harness =
-    stageExec?.harness ?? stageResolved?.harness ?? meta.defaultHarness;
+  const harness = stageExec?.harness ?? stageResolved?.harness ?? meta.defaultHarness;
 
   const resolved = {
     providerId: rawProvider || meta.id,
@@ -91,9 +84,7 @@ function handleResolveAdapter(ctx: CommandExecutionContext): CommandResult {
   };
 }
 
-async function handleInvokeAgentAdapter(
-  ctx: CommandExecutionContext,
-): Promise<CommandResult> {
+async function handleInvokeAgentAdapter(ctx: CommandExecutionContext): Promise<CommandResult> {
   const payload = readInvokePayload(ctx);
   const meta = getProviderMetadata(String(payload.providerId ?? "claude"));
   const harnessInput = readTrimmedString(payload.harness) || meta.id;
@@ -137,9 +128,7 @@ async function handleInvokeAgentAdapter(
       ? payload.timeoutMs
       : undefined;
   const sandboxMode: "bwrap" | "external" =
-    payload.sandboxMode === "external" || payload.sandbox === false
-      ? "external"
-      : "bwrap";
+    payload.sandboxMode === "external" || payload.sandbox === false ? "external" : "bwrap";
   const blockOutsideReads = payload.blockOutsideReads === true;
   const allowNetworkHosts = Array.isArray(payload.allowNetworkHosts)
     ? toStringArray(payload.allowNetworkHosts)
@@ -148,8 +137,7 @@ async function handleInvokeAgentAdapter(
     typeof payload.traceparent === "string" && payload.traceparent !== ""
       ? payload.traceparent
       : `00-${"0".repeat(32)}-${"1".repeat(16)}-01`;
-  const runId =
-    readTrimmedString(payload.runId) || `run-${Date.now()}-${process.pid}`;
+  const runId = readTrimmedString(payload.runId) || `run-${Date.now()}-${process.pid}`;
   const baseTmp = readTrimmedString(process.env.RUNNER_TEMP) || os.tmpdir();
   const outputDir =
     readTrimmedString(payload.outputDir) ||
@@ -166,18 +154,15 @@ async function handleInvokeAgentAdapter(
     stage: stageName,
     model: model || meta.defaultHarness,
     promptPath,
-    ...(jsonSchemaPath !== undefined ? { jsonSchemaPath } : {}),
+    ...(jsonSchemaPath === undefined ? {} : { jsonSchemaPath }),
     explicitCatalogSha: payload.catalogSha,
     explicitRubricHash: payload.rubricHash,
   });
   const pipeline = createExecutionPipeline({
-    ...(ctx.runProcess !== undefined
-      ? { processExecutor: ctx.runProcess }
-      : {}),
+    ...(ctx.runProcess === undefined ? {} : { processExecutor: ctx.runProcess }),
   });
   const allowedEffects =
-    parseAllowedEffects(payload.allowedEffects) ??
-    inferAgentEffectsForStage(stageName);
+    parseAllowedEffects(payload.allowedEffects) ?? inferAgentEffectsForStage(stageName);
   const report = await pipeline.run({
     runId,
     stage: stageName,
@@ -188,25 +173,22 @@ async function handleInvokeAgentAdapter(
     routing: {
       workType: inferWorkTypeForStage(stageName),
       capabilityTier: parseCapabilityTier(payload.capabilityTier),
-      ...(effort !== undefined ? { effort } : {}),
+      ...(effort === undefined ? {} : { effort }),
       enforcement: "catalog-enforced",
     },
     invocation: {
       promptPath,
-      ...(jsonSchemaPath !== undefined ? { jsonSchemaPath } : {}),
+      ...(jsonSchemaPath === undefined ? {} : { jsonSchemaPath }),
       workingDir,
       stage: stageName,
       model,
-      ...(effort !== undefined ? { effort } : {}),
-      maxTurns:
-        Number.isFinite(maxTurns) && maxTurns >= 1
-          ? maxTurns
-          : DEFAULT_MAX_TURNS,
+      ...(effort === undefined ? {} : { effort }),
+      maxTurns: Number.isFinite(maxTurns) && maxTurns >= 1 ? maxTurns : DEFAULT_MAX_TURNS,
       ...(tools.length > 0 ? { tools } : {}),
       allowedTools,
       ...(disallowedTools.length > 0 ? { disallowedTools } : {}),
       ...(pluginDirs.length > 0 ? { pluginDirs } : {}),
-      ...(permissionMode !== undefined ? { permissionMode } : {}),
+      ...(permissionMode === undefined ? {} : { permissionMode }),
       ...(blockOutsideReads ? { blockOutsideReads: true } : {}),
       sandbox: {
         workspaceDir: workingDir,
@@ -218,12 +200,12 @@ async function handleInvokeAgentAdapter(
       credential: effectiveCredential,
     },
     outputDir,
-    ...(judgeProvenance !== undefined ? { judgeProvenance } : {}),
-    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+    ...(judgeProvenance === undefined ? {} : { judgeProvenance }),
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
     ...(typeof payload.exportPatchOnSuccess === "boolean"
       ? { exportPatchOnSuccess: payload.exportPatchOnSuccess }
       : {}),
-    ...(customTransport !== undefined ? { transport: customTransport } : {}),
+    ...(customTransport === undefined ? {} : { transport: customTransport }),
   });
 
   const isSuccess = report.runResult.status === "pass";
@@ -239,8 +221,7 @@ async function handleInvokeAgentAdapter(
     report.outcome.executionFileClean ??
     (report.runResult.stopReason !== "schema-invalid" &&
       report.runResult.stopReason !== "policy-blocked");
-  const handoffReason =
-    report.outcome.handoffReason ?? report.runResult.handoffReason ?? "";
+  const handoffReason = report.outcome.handoffReason ?? report.runResult.handoffReason ?? "";
   const handoff = Boolean(payload.fallbackReady) && handoffReason !== "";
   for (const line of legLog.zeroTurnErrorLines({
     isSuccess,
@@ -251,9 +232,7 @@ async function handleInvokeAgentAdapter(
     process.stderr.write(line);
   }
   const { failureClass } = report.runResult;
-  process.stderr.write(
-    legLog.refusedThenStoppedWarning(failureClass, handoffReason, handoff),
-  );
+  process.stderr.write(legLog.refusedThenStoppedWarning(failureClass, handoffReason, handoff));
 
   return formatAdapterResult({
     resultJson: {

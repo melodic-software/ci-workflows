@@ -1,14 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  CODEX_BOT_USER_ID,
-  CODEX_BOT_USER_LOGIN,
-} from "#shared/kernel/index.ts";
-import {
-  extractCodexReviewStates,
-  parseCodexReviewStateFromBody,
-} from "./codex-comment-parser.ts";
+import { CODEX_BOT_USER_ID, CODEX_BOT_USER_LOGIN } from "#shared/kernel/index.ts";
+
+import { extractCodexReviewStates, parseCodexReviewStateFromBody } from "./codex-comment-parser.ts";
 
 const CODEX = { id: CODEX_BOT_USER_ID, login: CODEX_BOT_USER_LOGIN };
 const STATE = {
@@ -34,19 +29,14 @@ for (const [name, pad] of [
       (payload) => `<!-- codex-review-state:v1${payload}-->`,
     );
     const parsed = { found: true, state: STATE, error: "" };
-    assert.deepEqual(bodies.map(parseCodexReviewStateFromBody), [
-      parsed,
-      parsed,
-    ]);
+    assert.deepEqual(bodies.map(parseCodexReviewStateFromBody), [parsed, parsed]);
 
     const states = extractCodexReviewStates({
       expectedBotUserId: CODEX_BOT_USER_ID,
       comments: bodies.map((body, id) => ({ id, body, user: CODEX })),
     });
     assert.deepEqual(
-      states
-        .slice(0, 2)
-        .map(({ ok, state, reason }) => ({ ok, state, reason })),
+      states.slice(0, 2).map(({ ok, state, reason }) => ({ ok, state, reason })),
       [
         { ok: true, state: STATE, reason: "" },
         { ok: true, state: STATE, reason: "" },

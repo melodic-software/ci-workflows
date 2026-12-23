@@ -3,14 +3,9 @@
  * for the Work Admission FSM. Zero I/O.
  */
 
-import type {
-  ResolvedAutomationConfig,
-  WorkItemId,
-} from "#shared/kernel/index.ts";
-import {
-  hasHumanHoldLabel,
-  PRIORITY_RANK,
-} from "#shared/work-tracking/index.ts";
+import type { ResolvedAutomationConfig, WorkItemId } from "#shared/kernel/index.ts";
+import { hasHumanHoldLabel, PRIORITY_RANK } from "#shared/work-tracking/index.ts";
+
 import type {
   AdmissionCandidateInput,
   AdmissionReasonCode,
@@ -19,9 +14,7 @@ import type {
 
 function compareWorkItemIds(left: WorkItemId, right: WorkItemId): number {
   const leftNum = /^\d+$/u.test(left) ? Number.parseInt(left, 10) : Number.NaN;
-  const rightNum = /^\d+$/u.test(right)
-    ? Number.parseInt(right, 10)
-    : Number.NaN;
+  const rightNum = /^\d+$/u.test(right) ? Number.parseInt(right, 10) : Number.NaN;
   if (Number.isSafeInteger(leftNum) && Number.isSafeInteger(rightNum)) {
     return leftNum - rightNum;
   }
@@ -43,30 +36,21 @@ export function deduplicateAdmissionCandidates(
       byId.set(candidate.workItemId, candidate);
       continue;
     }
-    if (
-      candidate.explicitManualDispatch ||
-      priorityRank(candidate) < priorityRank(existing)
-    ) {
+    if (candidate.explicitManualDispatch || priorityRank(candidate) < priorityRank(existing)) {
       byId.set(candidate.workItemId, candidate);
     }
   }
   return [...byId.values()];
 }
 
-function hasAnyLabel(
-  labels: readonly string[],
-  wanted: readonly string[],
-): boolean {
+function hasAnyLabel(labels: readonly string[], wanted: readonly string[]): boolean {
   if (wanted.length === 0) return false;
   const wantedSet = new Set(wanted.map((w) => w.trim().toLowerCase()));
   return labels.some((label) => wantedSet.has(label.trim().toLowerCase()));
 }
 
 /** Return true if any label matches configured CONWIP bypass tags. */
-export function hasBypassTag(
-  labels: readonly string[],
-  bypassTags: readonly string[],
-): boolean {
+export function hasBypassTag(labels: readonly string[], bypassTags: readonly string[]): boolean {
   return hasAnyLabel(labels, bypassTags);
 }
 
@@ -76,19 +60,14 @@ function matchesTargetScope(
   scopeFilter: string,
 ): boolean {
   if (targetsFilter.length === 0 && scopeFilter === "") return true;
-  const candidateTargets = (candidate.targets ?? []).map((t) =>
-    t.trim().toLowerCase(),
-  );
-  const candidateLabels = (candidate.labels ?? []).map((l) =>
-    l.trim().toLowerCase(),
-  );
+  const candidateTargets = (candidate.targets ?? []).map((t) => t.trim().toLowerCase());
+  const candidateLabels = (candidate.labels ?? []).map((l) => l.trim().toLowerCase());
   if (targetsFilter.length > 0) {
     const matchedTarget = targetsFilter.some((target) => {
       const needle = target.trim().toLowerCase();
       return (
-        candidateTargets.some(
-          (ct) => ct === needle || ct.startsWith(`${needle}/`),
-        ) || candidateLabels.some((lbl) => lbl === `target:${needle}`)
+        candidateTargets.some((ct) => ct === needle || ct.startsWith(`${needle}/`)) ||
+        candidateLabels.some((lbl) => lbl === `target:${needle}`)
       );
     });
     if (!matchedTarget) return false;
@@ -97,9 +76,7 @@ function matchesTargetScope(
   const scopeNeedle = scopeFilter.trim().toLowerCase();
   return (
     candidateTargets.some((ct) => ct.includes(scopeNeedle)) ||
-    candidateLabels.some(
-      (lbl) => lbl === scopeNeedle || lbl === `scope:${scopeNeedle}`,
-    )
+    candidateLabels.some((lbl) => lbl === scopeNeedle || lbl === `scope:${scopeNeedle}`)
   );
 }
 
@@ -114,10 +91,7 @@ function isCandidateReady(
   return hasAnyLabel(candidate.labels ?? [], readyLabels);
 }
 
-function hasCooldownActive(
-  candidate: AdmissionCandidateInput,
-  nowMs: number,
-): boolean {
+function hasCooldownActive(candidate: AdmissionCandidateInput, nowMs: number): boolean {
   if (!candidate.cooldownUntilIso || !Number.isFinite(nowMs)) return false;
   const untilMs = Date.parse(candidate.cooldownUntilIso);
   return Number.isFinite(untilMs) && untilMs > nowMs;
@@ -166,10 +140,7 @@ export function classifyPreCapacityRejection(params: {
   if (candidate.state !== "open") {
     return { state: "closed", reasonCode: "item-closed" };
   }
-  if (
-    candidate.activePullRequestExists ||
-    params.prWorkIds.has(candidate.workItemId)
-  ) {
+  if (candidate.activePullRequestExists || params.prWorkIds.has(candidate.workItemId)) {
     return { state: "claimed-active", reasonCode: "active-open-pr" };
   }
   if (candidate.alreadyClaimed || params.claimedIds.has(candidate.workItemId)) {
@@ -190,9 +161,7 @@ export function classifyPreCapacityRejection(params: {
       reasonCode: "blocked-by-dependency",
     };
   }
-  if (
-    !matchesTargetScope(candidate, params.targetsFilter, params.scopeFilter)
-  ) {
+  if (!matchesTargetScope(candidate, params.targetsFilter, params.scopeFilter)) {
     return { state: "outside-scope", reasonCode: "outside-target-scope" };
   }
   if (!isCandidateReady(candidate, params.readyLabels)) {

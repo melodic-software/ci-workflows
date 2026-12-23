@@ -12,8 +12,7 @@ async function run(
 ): Promise<Readonly<Record<string, string>>> {
   const workspaceDir = mkdtempSync(path.join(os.tmpdir(), "work-normalize-"));
   try {
-    return (await executeCommandAsync({ command, workspaceDir, payload }))
-      .outputs;
+    return (await executeCommandAsync({ command, workspaceDir, payload })).outputs;
   } finally {
     rmSync(workspaceDir, { recursive: true, force: true });
   }
@@ -21,24 +20,19 @@ async function run(
 
 test("validate-resolved-threads writes the same four outputs on every path", async () => {
   const thread = { id: "t1", authorLogin: "claude", autoResolvable: true };
-  assert.deepEqual(
-    await run("validate-resolved-threads", { outputFile: "/nonexistent" }),
-    {
-      "result-json":
-        '{"accepted":[],"rejected":[],"skippedReason":"missing-artifact-file"}',
-      "validated-threads-json": "[]",
-      "rejected-thread-count": "0",
-      "skipped-reason": "missing-artifact-file",
-    },
-  );
+  assert.deepEqual(await run("validate-resolved-threads", { outputFile: "/nonexistent" }), {
+    "result-json": '{"accepted":[],"rejected":[],"skippedReason":"missing-artifact-file"}',
+    "validated-threads-json": "[]",
+    "rejected-thread-count": "0",
+    "skipped-reason": "missing-artifact-file",
+  });
   assert.deepEqual(
     await run("validate-resolved-threads", {
       output: { verification_passed: false },
       unresolvedThreads: [thread],
     }),
     {
-      "result-json":
-        '{"accepted":[],"rejected":[],"skippedReason":"verification-not-passed"}',
+      "result-json": '{"accepted":[],"rejected":[],"skippedReason":"verification-not-passed"}',
       "validated-threads-json": "[]",
       "rejected-thread-count": "0",
       "skipped-reason": "verification-not-passed",
@@ -52,8 +46,7 @@ test("validate-resolved-threads writes the same four outputs on every path", asy
     {
       "result-json":
         '{"accepted":[{"id":"t1","reply":"Resolved by automation unblock"}],"rejected":["t2"],"skippedReason":""}',
-      "validated-threads-json":
-        '[{"id":"t1","reply":"Resolved by automation unblock"}]',
+      "validated-threads-json": '[{"id":"t1","reply":"Resolved by automation unblock"}]',
       "rejected-thread-count": "1",
       "skipped-reason": "",
     },
@@ -66,8 +59,7 @@ test("validate-resolved-threads writes the same four outputs on every path", asy
     {
       "result-json":
         '{"accepted":[{"id":"t1","reply":"Resolved by automation unblock"}],"rejected":["t2"]}',
-      "validated-threads-json":
-        '[{"id":"t1","reply":"Resolved by automation unblock"}]',
+      "validated-threads-json": '[{"id":"t1","reply":"Resolved by automation unblock"}]',
       "rejected-thread-count": "1",
       "skipped-reason": "",
     },
@@ -80,10 +72,7 @@ test("validate-resolved-threads writes the same four outputs on every path", asy
       { id: "t2", isResolved: true },
     ],
   });
-  assert.equal(
-    compared["validated-threads-json"],
-    '[{"id":"t1","reply":"Resolved"}]',
-  );
+  assert.equal(compared["validated-threads-json"], '[{"id":"t1","reply":"Resolved"}]');
   assert.equal(compared["rejected-thread-count"], "1");
   assert.equal(compared["skipped-reason"], "");
 });
@@ -121,10 +110,7 @@ test("resolve-pr-template prefers a non-blank repository template, then the orga
     orgTemplate: " ",
   });
   assert.equal(fallback["pr-template-source"], "default");
-  assert.equal(
-    fallback["required-sections"],
-    '["Summary","Changes","Verification"]',
-  );
+  assert.equal(fallback["required-sections"], '["Summary","Changes","Verification"]');
 });
 
 test("normalize-pr-body and render-unblock-comment write a requested output file and skip a blank one", async () => {

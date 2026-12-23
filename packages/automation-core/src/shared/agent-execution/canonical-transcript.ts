@@ -3,12 +3,9 @@
  * matching `schemas/v1/canonical-transcript.schema.json`.
  */
 
-import type {
-  AgentUsage,
-  HarnessId,
-  StopReason,
-} from "#shared/kernel/index.ts";
+import type { AgentUsage, HarnessId, StopReason } from "#shared/kernel/index.ts";
 import { toNonNegativeInt } from "#shared/telemetry/otel-telemetry.ts";
+
 import { normalizeResetTimestamp } from "./stream-metadata.ts";
 
 export type CanonicalTranscriptKind =
@@ -65,9 +62,7 @@ export interface CanonicalTranscriptEvent {
     | undefined;
 }
 
-export function toCanonicalTranscriptUsage(
-  usage: AgentUsage,
-): CanonicalTranscriptUsage {
+export function toCanonicalTranscriptUsage(usage: AgentUsage): CanonicalTranscriptUsage {
   return Object.freeze({
     inputTokens: toNonNegativeInt(usage.inputTokens),
     outputTokens: toNonNegativeInt(usage.outputTokens),
@@ -101,15 +96,14 @@ export function buildRateLimitEvent(params: {
 }): CanonicalTranscriptEvent {
   const resetsAt = normalizeResetTimestamp(params.rawResetsAt);
   const clampedUtil =
-    typeof params.utilization === "number" &&
-    Number.isFinite(params.utilization)
+    typeof params.utilization === "number" && Number.isFinite(params.utilization)
       ? Math.min(1, Math.max(0, params.utilization))
       : null;
   return buildCanonicalEvent({
     sequence: params.sequence,
     harness: params.harness,
     kind: "rate_limit",
-    ...(params.timestamp !== undefined ? { timestamp: params.timestamp } : {}),
+    ...(params.timestamp === undefined ? {} : { timestamp: params.timestamp }),
     rateLimit: Object.freeze({
       window: params.window || "default",
       status: params.status || "unknown",
@@ -122,8 +116,5 @@ export function buildRateLimitEvent(params: {
 export function formatCanonicalTranscriptJsonl(
   events: readonly CanonicalTranscriptEvent[],
 ): string {
-  return (
-    events.map((event) => JSON.stringify(event)).join("\n") +
-    (events.length > 0 ? "\n" : "")
-  );
+  return events.map((event) => JSON.stringify(event)).join("\n") + (events.length > 0 ? "\n" : "");
 }

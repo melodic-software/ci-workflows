@@ -17,11 +17,7 @@ export function formatGithubOutputEntry(
     throw new Error(`Invalid GITHUB_OUTPUT key: ${JSON.stringify(key)}`);
   }
   const normalized = String(value);
-  if (
-    options.alwaysHeredoc ||
-    normalized.includes("\n") ||
-    normalized.includes("\r")
-  ) {
+  if (options.alwaysHeredoc || normalized.includes("\n") || normalized.includes("\r")) {
     const delimiter = `EOF_${randomUUID().replaceAll("-", "")}`;
     return `${key}<<${delimiter}\n${normalized}\n${delimiter}\n`;
   }

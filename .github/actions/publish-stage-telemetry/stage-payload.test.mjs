@@ -63,9 +63,7 @@ test("buildTelemetryPayload builds review-pull-request telemetry payload with ve
   assert.equal(payload.taskResult, "failure");
   assert.equal(payload.entityKind, "pr");
   assert.equal(payload.entityId, "42");
-  assert.deepEqual(payload.kpiEvents, [
-    { kind: "pr-ci-hold", holdCount: 1, recheckCount: 0 },
-  ]);
+  assert.deepEqual(payload.kpiEvents, [{ kind: "pr-ci-hold", holdCount: 1, recheckCount: 0 }]);
   assert.equal(payload.rollupOutputFile, "/tmp/telemetry/rollup.jsonl");
 
   const emptyHoldPayload = buildTelemetryPayload({
@@ -94,30 +92,18 @@ test("buildTelemetryPayload records the base branch the review checked", () => {
     TELEMETRY_BASE_REF: " feat/parent ",
   });
   assert.equal(payload.baseRef, "feat/parent");
-  assert.equal(
-    buildTelemetryPayload({ TELEMETRY_BASE_REF: " " }).baseRef,
-    undefined,
-  );
+  assert.equal(buildTelemetryPayload({ TELEMETRY_BASE_REF: " " }).baseRef, undefined);
 });
 
 test("review telemetry counts every review hold once", () => {
   const root = path.resolve(import.meta.dirname, "../../..");
   const load = createRequire(import.meta.url);
-  const { evaluate } = load(
-    path.join(root, ".github/scripts/actions-expression.cjs"),
-  );
-  const { parseWorkflow } = load(
-    path.join(root, ".github/scripts/workflow-yaml.cjs"),
-  );
+  const { evaluate } = load(path.join(root, ".github/scripts/actions-expression.cjs"));
+  const { parseWorkflow } = load(path.join(root, ".github/scripts/workflow-yaml.cjs"));
   const { runs } = parseWorkflow(
-    fs.readFileSync(
-      path.join(root, ".github/actions/publish-pr-verdict/action.yml"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(root, ".github/actions/publish-pr-verdict/action.yml"), "utf8"),
   );
-  const { with: inputs } = runs.steps.find(
-    (step) => step.id === "emit-telemetry",
-  );
+  const { with: inputs } = runs.steps.find((step) => step.id === "emit-telemetry");
   const holdCount = (outputs) =>
     buildTelemetryPayload({
       OPTIONS_JSON: String(
@@ -296,14 +282,8 @@ test("buildTelemetryPayload derives URLs and forwards provider, harness, and wor
     OTEL_FILE: "/tmp/telemetry/otel.jsonl",
     LIFECYCLE_FILE: "/tmp/telemetry/lifecycle-event.v1.jsonl",
   });
-  assert.equal(
-    payload.runUrl,
-    "https://github.com/melodic-software/ci-workflows/actions/runs/99",
-  );
-  assert.equal(
-    payload.entityUrl,
-    "https://github.com/melodic-software/ci-workflows/pull/42",
-  );
+  assert.equal(payload.runUrl, "https://github.com/melodic-software/ci-workflows/actions/runs/99");
+  assert.equal(payload.entityUrl, "https://github.com/melodic-software/ci-workflows/pull/42");
   const startedAt = Date.now() - 2500;
   const derivedDuration = buildTelemetryPayload({
     STAGE: "checks",
@@ -352,12 +332,7 @@ test("buildTelemetryPayload derives URLs and forwards provider, harness, and wor
     ajv.addFormat("date-time", /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/u);
     const schema = JSON.parse(
       fs.readFileSync(
-        path.join(
-          process.cwd(),
-          "schemas",
-          "v1",
-          "lifecycle-event.schema.json",
-        ),
+        path.join(process.cwd(), "schemas", "v1", "lifecycle-event.schema.json"),
         "utf8",
       ),
     );
@@ -386,12 +361,7 @@ test("buildTelemetryPayload derives URLs and forwards provider, harness, and wor
 });
 
 test("publish-stage-telemetry lifecycle contract pins required fields for downstream PR verdict and issue consumers", async () => {
-  const schemaPath = path.join(
-    process.cwd(),
-    "schemas",
-    "v1",
-    "lifecycle-event.schema.json",
-  );
+  const schemaPath = path.join(process.cwd(), "schemas", "v1", "lifecycle-event.schema.json");
   const schema = JSON.parse(fs.readFileSync(schemaPath, "utf8"));
   assert.deepEqual(
     schema.required,
@@ -424,9 +394,7 @@ test("publish-stage-telemetry lifecycle contract pins required fields for downst
   ajv.addFormat("date-time", /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/u);
   const validate = ajv.compile(schema);
 
-  const tmpDir = fs.mkdtempSync(
-    path.join(os.tmpdir(), "stage-telemetry-contract-"),
-  );
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "stage-telemetry-contract-"));
   try {
     const prOtelFile = path.join(tmpDir, "pr-telemetry.jsonl");
     const prLifecycleFile = path.join(tmpDir, "pr-lifecycle.v1.jsonl");
@@ -489,9 +457,7 @@ test("publish-stage-telemetry lifecycle contract pins required fields for downst
       .trim()
       .split("\n")
       .map((l) => JSON.parse(l));
-    const embeddedLifecycle = prTelemetryLines.find(
-      (record) => record.schemaVersion === 1,
-    );
+    const embeddedLifecycle = prTelemetryLines.find((record) => record.schemaVersion === 1);
     assert.deepEqual(
       embeddedLifecycle,
       prEvent,
@@ -522,9 +488,7 @@ test("publish-stage-telemetry lifecycle contract pins required fields for downst
       stage: "triage",
       payload: issuePayload,
     });
-    const issueEvent = JSON.parse(
-      fs.readFileSync(issueLifecycleFile, "utf8").trim(),
-    );
+    const issueEvent = JSON.parse(fs.readFileSync(issueLifecycleFile, "utf8").trim());
     assert.equal(validate(issueEvent), true, JSON.stringify(validate.errors));
     assert.deepEqual(issueEvent.workItemRef, {
       provider: "github",
@@ -560,10 +524,7 @@ const SKIPPED_KEY_LEG = Object.freeze({
 
 test("laneRecordLine writes a skipped key leg's lane-outcome record as a notice, as report-lane-outcome did for it", () => {
   const line = laneRecordLine(SKIPPED_KEY_LEG);
-  assert.match(
-    line,
-    /^::notice::upstream-apply-changelog leg recorded\. lane-outcome \{/u,
-  );
+  assert.match(line, /^::notice::upstream-apply-changelog leg recorded\. lane-outcome \{/u);
   assert.deepEqual(recordOf(line), {
     v: 1,
     lane: "upstream-apply-changelog",
@@ -638,47 +599,32 @@ test("laneRecordLine gives a failed leg with no class the class other, since a r
     { outcome: "failure", class: "other" },
   );
   assert.equal(
-    recordOf(
-      laneRecordLine({ ...SKIPPED_KEY_LEG, FAILURE_CLASS: "no-such-class" }),
-    ).class,
+    recordOf(laneRecordLine({ ...SKIPPED_KEY_LEG, FAILURE_CLASS: "no-such-class" })).class,
     "other",
   );
 });
 
 test("laneRecordLine writes nothing when the caller opts out or the leg names no Claude credential", () => {
   assert.notEqual(laneRecordLine(SKIPPED_KEY_LEG), "");
-  assert.equal(
-    laneRecordLine({ ...SKIPPED_KEY_LEG, LANE_RECORD: "false" }),
-    "",
-  );
+  assert.equal(laneRecordLine({ ...SKIPPED_KEY_LEG, LANE_RECORD: "false" }), "");
   assert.equal(laneRecordLine({ ...SKIPPED_KEY_LEG, CREDENTIAL: "" }), "");
-  assert.equal(
-    laneRecordLine({ ...SKIPPED_KEY_LEG, CREDENTIAL: "OPENAI_API_KEY" }),
-    "",
-  );
+  assert.equal(laneRecordLine({ ...SKIPPED_KEY_LEG, CREDENTIAL: "OPENAI_API_KEY" }), "");
 });
 
 test("stage-payload.mjs prints the lane-outcome annotation after staging the payload", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "stage-payload-record-"));
   try {
     const payloadFile = path.join(dir, "payload.json");
-    const run = spawnSync(
-      process.execPath,
-      [path.join(import.meta.dirname, "stage-payload.mjs")],
-      {
-        encoding: "utf8",
-        env: {
-          PATH: process.env.PATH,
-          ...SKIPPED_KEY_LEG,
-          PAYLOAD_FILE: payloadFile,
-        },
+    const run = spawnSync(process.execPath, [path.join(import.meta.dirname, "stage-payload.mjs")], {
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        ...SKIPPED_KEY_LEG,
+        PAYLOAD_FILE: payloadFile,
       },
-    );
+    });
     assert.equal(run.status, 0, run.stderr);
-    assert.equal(
-      JSON.parse(fs.readFileSync(payloadFile, "utf8")).taskResult,
-      "skipped",
-    );
+    assert.equal(JSON.parse(fs.readFileSync(payloadFile, "utf8")).taskResult, "skipped");
     const lines = run.stdout.split("\n").filter((l) => l.startsWith("::"));
     assert.equal(lines.length, 1, run.stdout);
     assert.equal(recordOf(lines[0]).class, "credit-stop");
@@ -732,9 +678,7 @@ test("buildTelemetryPayload forwards sanitized judgeProvenance from AUTOMATION_R
       workspaceDir: dir,
       payloadFile,
     });
-    const event = JSON.parse(
-      fs.readFileSync(lifecycleFile, "utf8").trim().split("\n").at(-1),
-    );
+    const event = JSON.parse(fs.readFileSync(lifecycleFile, "utf8").trim().split("\n").at(-1));
     assert.deepEqual(event.dispatchMetadata.judgeProvenance, {
       catalogSha: "a".repeat(40),
       resolvedModelId: "claude-sonnet-5-5 [REDACTED]",

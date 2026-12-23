@@ -13,25 +13,20 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 const root = path.join(__dirname, "..");
 const workflowsDirectory = path.join(root, "workflows");
 const action = parseWorkflow(
-  fs.readFileSync(
-    path.join(root, "actions", "run-claude-cli", "action.yml"),
-    "utf8",
-  ),
+  fs.readFileSync(path.join(root, "actions", "run-claude-cli", "action.yml"), "utf8"),
 );
 const runStep = action.runs.steps.find((s) => s.id === "run");
-const USES =
-  /^(?:\$|\.|[\w.-]+\/[\w.-]+)\/\.github\/actions\/run-claude-cli(?:@\S+)?$/u;
+const USES = /^(?:\$|\.|[\w.-]+\/[\w.-]+)\/\.github\/actions\/run-claude-cli(?:@\S+)?$/u;
 
 function calls() {
   const found = [];
   for (const file of fs.readdirSync(workflowsDirectory).sort()) {
     if (!/\.ya?ml$/u.test(file)) continue;
     const text = fs.readFileSync(path.join(workflowsDirectory, file), "utf8");
-    const steps = Object.entries(parseWorkflow(text).jobs ?? {}).flatMap(
-      ([job, body]) =>
-        (body.steps ?? [])
-          .filter((s) => USES.test(String(s.uses ?? "")))
-          .map((s) => ({ file, job, step: s })),
+    const steps = Object.entries(parseWorkflow(text).jobs ?? {}).flatMap(([job, body]) =>
+      (body.steps ?? [])
+        .filter((s) => USES.test(String(s.uses ?? "")))
+        .map((s) => ({ file, job, step: s })),
     );
     const lines = text.match(/^\s*(?:-\s+)?uses:\s*\S*run-claude-cli\b/gmu);
     assert.equal(steps.length, lines?.length ?? 0, file);

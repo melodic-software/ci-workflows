@@ -8,17 +8,11 @@ import {
   buildSimulatedBillingSummary,
   UnresolvedRepositoryVisibilityError,
 } from "./billing.ts";
-import {
-  createGitHubBudgetClient,
-  type GitHubBudgetClient,
-} from "./github-client.ts";
+import { createGitHubBudgetClient, type GitHubBudgetClient } from "./github-client.ts";
 import { getPrimaryTier, loadFailoverPolicy } from "./policy.ts";
 import { planFreshEventRequeues } from "./requeue.ts";
 import { evaluateFailoverTransition } from "./state-machine.ts";
-import {
-  renderFailoverStepSummary,
-  serializeGitHubOutputs,
-} from "./summary.ts";
+import { renderFailoverStepSummary, serializeGitHubOutputs } from "./summary.ts";
 import type {
   BillingSnapshot,
   CasualtyRunCandidate,
@@ -27,7 +21,6 @@ import type {
   ManualOverrideRequest,
   RequeuePlan,
   SpilloverRoleVariable,
-  TierUsageCounter,
 } from "./types.ts";
 
 export interface CliRunOptions {
@@ -42,7 +35,6 @@ export interface CliRunOptions {
   readonly apiBaseUrl?: string;
   readonly currentTierId?: string;
   readonly currentRoleValues: Partial<Record<SpilloverRoleVariable, string>>;
-  readonly tierUsage: Readonly<Record<string, TierUsageCounter>>;
   readonly requeueCandidates: readonly CasualtyRunCandidate[];
   readonly priorRequeueCounts: Readonly<Record<string, number>>;
   readonly repositoryVisibilityByName?: Readonly<Record<string, string>>;
@@ -60,10 +52,7 @@ export interface CliExecutionResult {
   readonly outputsText: string;
 }
 
-function parseBooleanFlag(
-  raw: string | undefined,
-  defaultValue: boolean,
-): boolean {
+function parseBooleanFlag(raw: string | undefined, defaultValue: boolean): boolean {
   if (raw === undefined || raw.trim() === "") {
     return defaultValue;
   }
@@ -114,9 +103,7 @@ function trimOptional(raw: string | undefined): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-export function parseCliOptionsFromEnv(
-  env: NodeJS.ProcessEnv = process.env,
-): CliRunOptions {
+export function parseCliOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): CliRunOptions {
   const dryRun = parseBooleanFlag(env.DRY_RUN, true);
   const policyPath = trimOptional(env.POLICY_PATH);
   const simulatedSpendUsd = parseOptionalNumber(env.SIMULATED_SPEND);
@@ -127,11 +114,8 @@ export function parseCliOptionsFromEnv(
   const token = trimOptional(env.FAILOVER_TOKEN ?? env.GITHUB_TOKEN);
   const apiBaseUrl = trimOptional(env.GITHUB_API_URL);
   const currentTierId = trimOptional(env.CURRENT_TIER_ID);
-  const currentRoleValues = parseOptionalJson<
-    Partial<Record<SpilloverRoleVariable, string>>
-  >(env.CURRENT_ROLE_VALUES_JSON, {});
-  const tierUsage = parseOptionalJson<Record<string, TierUsageCounter>>(
-    env.TIER_USAGE_JSON,
+  const currentRoleValues = parseOptionalJson<Partial<Record<SpilloverRoleVariable, string>>>(
+    env.CURRENT_ROLE_VALUES_JSON,
     {},
   );
   const requeueCandidates = parseOptionalJson<CasualtyRunCandidate[]>(
@@ -149,22 +133,19 @@ export function parseCliOptionsFromEnv(
 
   return {
     dryRun,
-    ...(policyPath !== undefined ? { policyPath } : {}),
-    ...(simulatedSpendUsd !== undefined ? { simulatedSpendUsd } : {}),
-    ...(targetTierId !== undefined ? { targetTierId } : {}),
-    ...(overrideReason !== undefined ? { overrideReason } : {}),
-    ...(enterprise !== undefined ? { enterprise } : {}),
-    ...(organization !== undefined ? { organization } : {}),
-    ...(token !== undefined ? { token } : {}),
-    ...(apiBaseUrl !== undefined ? { apiBaseUrl } : {}),
-    ...(currentTierId !== undefined ? { currentTierId } : {}),
+    ...(policyPath === undefined ? {} : { policyPath }),
+    ...(simulatedSpendUsd === undefined ? {} : { simulatedSpendUsd }),
+    ...(targetTierId === undefined ? {} : { targetTierId }),
+    ...(overrideReason === undefined ? {} : { overrideReason }),
+    ...(enterprise === undefined ? {} : { enterprise }),
+    ...(organization === undefined ? {} : { organization }),
+    ...(token === undefined ? {} : { token }),
+    ...(apiBaseUrl === undefined ? {} : { apiBaseUrl }),
+    ...(currentTierId === undefined ? {} : { currentTierId }),
     currentRoleValues,
-    tierUsage,
     requeueCandidates,
     priorRequeueCounts,
-    ...(repositoryVisibilityByName !== undefined
-      ? { repositoryVisibilityByName }
-      : {}),
+    ...(repositoryVisibilityByName === undefined ? {} : { repositoryVisibilityByName }),
     utcNow,
   };
 }
@@ -208,11 +189,7 @@ async function resolveBillingSnapshot(
   if (options.simulatedSpendUsd !== undefined) {
     return {
       ok: true,
-      summary: buildSimulatedBillingSummary(
-        options.simulatedSpendUsd,
-        policy,
-        options.utcNow,
-      ),
+      summary: buildSimulatedBillingSummary(options.simulatedSpendUsd, policy, options.utcNow),
     };
   }
 
@@ -220,26 +197,17 @@ async function resolveBillingSnapshot(
     return {
       ok: false,
       errorCode: "missing-billing-credentials",
-      errorMessage:
-        "Enterprise slug and billing token are required when simulated-spend is unset.",
+      errorMessage: "Enterprise slug and billing token are required when simulated-spend is unset.",
     };
   }
 
   try {
-    const payload = await client.fetchEnterpriseActionsUsage(
-      options.enterprise,
-      options.utcNow,
-    );
-    const repositoryVisibilityByName = await resolveVisibilityLookup(
-      options,
-      client,
-    );
+    const payload = await client.fetchEnterpriseActionsUsage(options.enterprise, options.utcNow);
+    const repositoryVisibilityByName = await resolveVisibilityLookup(options, client);
     const summary = aggregatePrivateActionsBilling(payload, {
       policy,
       utcNow: options.utcNow,
-      ...(repositoryVisibilityByName !== undefined
-        ? { repositoryVisibilityByName }
-        : {}),
+      ...(repositoryVisibilityByName === undefined ? {} : { repositoryVisibilityByName }),
     });
     return { ok: true, summary };
   } catch (error) {
@@ -252,16 +220,13 @@ type RunnerStateResolution =
   | {
       readonly ok: true;
       readonly currentTierId: string;
-      readonly currentRoleValues: Partial<
-        Record<SpilloverRoleVariable, string>
-      >;
+      readonly currentTierSince?: Date | undefined;
+      readonly currentRoleValues: Partial<Record<SpilloverRoleVariable, string>>;
     }
   | {
       readonly ok: false;
       readonly currentTierId: string;
-      readonly currentRoleValues: Partial<
-        Record<SpilloverRoleVariable, string>
-      >;
+      readonly currentRoleValues: Partial<Record<SpilloverRoleVariable, string>>;
       readonly errorCode: string;
       readonly errorMessage: string;
     };
@@ -278,9 +243,7 @@ function resolveBudgetClient(
   }
   return createGitHubBudgetClient({
     token: options.token,
-    ...(options.apiBaseUrl !== undefined
-      ? { apiBaseUrl: options.apiBaseUrl }
-      : {}),
+    ...(options.apiBaseUrl === undefined ? {} : { apiBaseUrl: options.apiBaseUrl }),
   });
 }
 
@@ -304,8 +267,8 @@ async function resolveCurrentRunnerState(
     const liveState = await client.readOrgRunnerState(options.organization);
     return {
       ok: true,
-      currentTierId:
-        options.currentTierId ?? liveState.activeTierId ?? primaryTierId,
+      currentTierId: options.currentTierId ?? liveState.activeTierId ?? primaryTierId,
+      currentTierSince: options.currentTierId === undefined ? liveState.activeTierSince : undefined,
       currentRoleValues: {
         ...liveState.roleValues,
         ...options.currentRoleValues,
@@ -322,17 +285,13 @@ async function resolveCurrentRunnerState(
   }
 }
 
-function buildManualOverride(
-  options: CliRunOptions,
-): ManualOverrideRequest | undefined {
+function buildManualOverride(options: CliRunOptions): ManualOverrideRequest | undefined {
   if (options.targetTierId === undefined) {
     return undefined;
   }
   return {
     targetTierId: options.targetTierId,
-    ...(options.overrideReason !== undefined
-      ? { reason: options.overrideReason }
-      : {}),
+    ...(options.overrideReason === undefined ? {} : { reason: options.overrideReason }),
   };
 }
 
@@ -346,8 +305,7 @@ async function applyLiveEffects(params: {
   readonly appliedPatchCount: number;
   readonly dispatchedRequeueCount: number;
 }> {
-  const { effectiveDryRun, decision, requeuePlan, organization, client } =
-    params;
+  const { effectiveDryRun, decision, requeuePlan, organization, client } = params;
   if (effectiveDryRun || decision.failClosed || client === undefined) {
     return { appliedPatchCount: 0, dispatchedRequeueCount: 0 };
   }
@@ -374,15 +332,10 @@ export async function runFailoverCli(
   const policy = loadFailoverPolicy(options.policyPath);
   const primaryTier = getPrimaryTier(policy);
   const client = resolveBudgetClient(options, clientOverride);
-  const runnerState = await resolveCurrentRunnerState(
-    options,
-    primaryTier.id,
-    client,
-  );
+  const runnerState = await resolveCurrentRunnerState(options, primaryTier.id, client);
 
   const isSimulatedWithoutOverride =
-    options.simulatedSpendUsd !== undefined &&
-    options.targetTierId === undefined;
+    options.simulatedSpendUsd !== undefined && options.targetTierId === undefined;
   const effectiveDryRun = options.dryRun || isSimulatedWithoutOverride;
 
   const billing: BillingSnapshot = runnerState.ok
@@ -397,11 +350,11 @@ export async function runFailoverCli(
   const decision = evaluateFailoverTransition({
     policy,
     currentTierId: runnerState.currentTierId,
+    currentTierSince: runnerState.ok ? runnerState.currentTierSince : undefined,
     currentRoleValues: runnerState.currentRoleValues,
     utcNow: options.utcNow,
     billing,
-    tierUsage: options.tierUsage,
-    ...(manualOverride !== undefined ? { manualOverride } : {}),
+    ...(manualOverride === undefined ? {} : { manualOverride }),
   });
 
   const requeuePlan = planFreshEventRequeues(options.requeueCandidates, {
@@ -439,9 +392,7 @@ export async function runFailoverCli(
   };
 }
 
-export async function main(
-  env: NodeJS.ProcessEnv = process.env,
-): Promise<number> {
+export async function main(env: NodeJS.ProcessEnv = process.env): Promise<number> {
   const options = parseCliOptionsFromEnv(env);
   const result = await runFailoverCli(options);
 
@@ -455,19 +406,14 @@ export async function main(
   return result.exitCode;
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   main()
     .then((code) => {
       process.exitCode = code;
     })
     .catch((error: unknown) => {
       const message = error instanceof Error ? error.message : String(error);
-      process.stderr.write(
-        `::error::reconcile-ci-budget-failover: ${message}\n`,
-      );
+      process.stderr.write(`::error::reconcile-ci-budget-failover: ${message}\n`);
       process.exitCode = 1;
     });
 }

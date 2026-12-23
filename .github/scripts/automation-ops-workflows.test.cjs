@@ -18,64 +18,52 @@ async function loadEsm(relPath) {
 test("automation-pr-switch-matrix.sh fails closed when METERED_API_KEYS_ENABLED is unset and enables only when METERED_ON=true", () => {
   const tmpDir = makeTemporaryDirectory("switch-matrix-");
   const ghOut = path.join(tmpDir, "out.txt");
-  execFileSync(
-    "bash",
-    [path.join(__dirname, "automation-pr-switch-matrix.sh")],
-    {
-      env: {
-        PATH: process.env.PATH,
-        GITHUB_OUTPUT: ghOut,
-        ORG_ON: "true",
-        REPO_ON: "true",
-        HAS_CLAUDE_KEY: "true",
-        CODE_PROV: "claude",
-        SEC_PROV: "claude",
-        SPEC_PROV: "claude",
-      },
+  execFileSync("bash", [path.join(__dirname, "automation-pr-switch-matrix.sh")], {
+    env: {
+      PATH: process.env.PATH,
+      GITHUB_OUTPUT: ghOut,
+      ORG_ON: "true",
+      REPO_ON: "true",
+      HAS_CLAUDE_KEY: "true",
+      CODE_PROV: "claude",
+      SEC_PROV: "claude",
+      SPEC_PROV: "claude",
     },
-  );
+  });
   const out = fs.readFileSync(ghOut, "utf8");
   assert.match(out, /use-metered-api-keys=false/);
   assert.match(out, /code-has-primary-key=false/);
 
   const meteredOut = path.join(tmpDir, "out-metered.txt");
-  execFileSync(
-    "bash",
-    [path.join(__dirname, "automation-pr-switch-matrix.sh")],
-    {
-      env: {
-        PATH: process.env.PATH,
-        GITHUB_OUTPUT: meteredOut,
-        ORG_ON: "true",
-        REPO_ON: "true",
-        METERED_ON: "true",
-        HAS_CLAUDE_KEY: "true",
-        CODE_PROV: "claude",
-        SEC_PROV: "claude",
-        SPEC_PROV: "claude",
-      },
+  execFileSync("bash", [path.join(__dirname, "automation-pr-switch-matrix.sh")], {
+    env: {
+      PATH: process.env.PATH,
+      GITHUB_OUTPUT: meteredOut,
+      ORG_ON: "true",
+      REPO_ON: "true",
+      METERED_ON: "true",
+      HAS_CLAUDE_KEY: "true",
+      CODE_PROV: "claude",
+      SEC_PROV: "claude",
+      SPEC_PROV: "claude",
     },
-  );
+  });
   const outMetered = fs.readFileSync(meteredOut, "utf8");
   assert.match(outMetered, /use-metered-api-keys=true/);
   assert.match(outMetered, /code-has-primary-key=true/);
 
   const repoUnsetOut = path.join(tmpDir, "out-repo-unset.txt");
-  execFileSync(
-    "bash",
-    [path.join(__dirname, "automation-pr-switch-matrix.sh")],
-    {
-      env: {
-        PATH: process.env.PATH,
-        GITHUB_OUTPUT: repoUnsetOut,
-        ORG_ON: "true",
-        REPO_ON: "",
-        CODE_PROV: "claude",
-        SEC_PROV: "claude",
-        SPEC_PROV: "claude",
-      },
+  execFileSync("bash", [path.join(__dirname, "automation-pr-switch-matrix.sh")], {
+    env: {
+      PATH: process.env.PATH,
+      GITHUB_OUTPUT: repoUnsetOut,
+      ORG_ON: "true",
+      REPO_ON: "",
+      CODE_PROV: "claude",
+      SEC_PROV: "claude",
+      SPEC_PROV: "claude",
     },
-  );
+  });
   const outRepoUnset = fs.readFileSync(repoUnsetOut, "utf8");
   assert.match(outRepoUnset, /all-ai-disabled=true/);
   assert.match(outRepoUnset, /"automationOff":true/);
@@ -84,8 +72,7 @@ test("automation-pr-switch-matrix.sh fails closed when METERED_API_KEYS_ENABLED 
 test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates field-ready and manual work cleanly", async () => {
   const { fetchCandidateQueue } = await loadEsm("automation-work-queue.mjs");
   const { executeCommandAsync } = await import(
-    pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts"))
-      .href
+    pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts")).href
   );
   const workflowText = fs.readFileSync(
     path.join(__dirname, "../workflows/implement-work-item.yml"),
@@ -96,10 +83,7 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates field-rea
     (step) => step.name === "Fetch candidate queue and WIP counts",
   );
   assert.ok(fetchStep);
-  assert.equal(
-    fetchStep.env?.PAYLOAD_FILE,
-    `${"$"}{{ runner.temp }}/work-alloc-input.json`,
-  );
+  assert.equal(fetchStep.env?.PAYLOAD_FILE, `${"$"}{{ runner.temp }}/work-alloc-input.json`);
   assert.equal(fetchStep.env?.ALLOCATION_PAYLOAD, undefined);
 
   const tmpDir = makeTemporaryDirectory("work-queue-alloc-");
@@ -148,9 +132,7 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates field-rea
               authorAssociation: "MEMBER",
               labels: { nodes: [] },
               issueFieldValues: {
-                nodes: [
-                  { name: "agent-ready", field: { name: "Work status" } },
-                ],
+                nodes: [{ name: "agent-ready", field: { name: "Work status" } }],
               },
               comments: { nodes: [] },
             },
@@ -160,9 +142,7 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates field-rea
               authorAssociation: "MEMBER",
               labels: { nodes: [] },
               issueFieldValues: {
-                nodes: [
-                  { name: "agent-ready", field: { name: "Work status" } },
-                ],
+                nodes: [{ name: "agent-ready", field: { name: "Work status" } }],
               },
               comments: { nodes: [] },
             },
@@ -172,9 +152,7 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates field-rea
               authorAssociation: "MEMBER",
               labels: { nodes: [{ name: "priority: high" }] },
               issueFieldValues: {
-                nodes: [
-                  { name: "agent-ready", field: { name: "Work status" } },
-                ],
+                nodes: [{ name: "agent-ready", field: { name: "Work status" } }],
               },
               comments: { nodes: [] },
             },
@@ -298,10 +276,7 @@ test("review-pull-request.yml extracts selected path diffs with xargs -0 git dif
     cwd: repoDir,
     env: gitEnv,
   });
-  fs.writeFileSync(
-    path.join(repoDir, "src/keep file.ts"),
-    "export const a = 1;\n",
-  );
+  fs.writeFileSync(path.join(repoDir, "src/keep file.ts"), "export const a = 1;\n");
   fs.writeFileSync(path.join(repoDir, "src/skip.ts"), "export const b = 1;\n");
   execFileSync("git", ["add", "."], { cwd: repoDir, env: gitEnv });
   execFileSync("git", ["commit", "-q", "-m", "base"], {
@@ -313,10 +288,7 @@ test("review-pull-request.yml extracts selected path diffs with xargs -0 git dif
     env: gitEnv,
     encoding: "utf8",
   }).trim();
-  fs.writeFileSync(
-    path.join(repoDir, "src/keep file.ts"),
-    "export const a = 2;\n",
-  );
+  fs.writeFileSync(path.join(repoDir, "src/keep file.ts"), "export const a = 2;\n");
   fs.writeFileSync(path.join(repoDir, "src/skip.ts"), "export const b = 2;\n");
   execFileSync("git", ["add", "."], { cwd: repoDir, env: gitEnv });
   execFileSync("git", ["commit", "-q", "-m", "head"], {
@@ -366,10 +338,7 @@ test("reusable workflows never invoke .github/scripts directly from caller works
   const outFile = path.join(tmpDir, "out.txt");
   const payloadFile = path.join(tmpDir, "work-body-input.json");
   const automationAction = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../actions/run-automation-script/action.yml"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(__dirname, "../actions/run-automation-script/action.yml"), "utf8"),
   );
   const bashStep = automationAction.runs.steps.find((s) => s.id === "bash");
   assert.ok(bashStep?.run);
@@ -377,10 +346,7 @@ test("reusable workflows never invoke .github/scripts directly from caller works
     cwd: tmpDir,
     env: {
       PATH: process.env.PATH,
-      GITHUB_ACTION_PATH: path.join(
-        __dirname,
-        "../actions/run-automation-script",
-      ),
+      GITHUB_ACTION_PATH: path.join(__dirname, "../actions/run-automation-script"),
       GITHUB_OUTPUT: outFile,
       AUTOMATION_SCRIPT: "stage-workflow-payload:work-push-payload",
       NORMALIZE_INPUT: payloadFile,
@@ -394,19 +360,13 @@ test("reusable workflows never invoke .github/scripts directly from caller works
 
 test("_execute-agent.yml forwards sandbox and block-outside-reads inputs into invoke-agent-adapter", () => {
   const wf = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../workflows/_execute-agent.yml"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(__dirname, "../workflows/_execute-agent.yml"), "utf8"),
   );
   const adapterStep = Object.values(wf.jobs)
     .flatMap((j) => j.steps || [])
     .find((s) => s.id === "adapter");
   assert.ok(adapterStep?.env, "expected adapter step env");
-  assert.equal(
-    adapterStep.env.AUTOMATION_INVOKE_SANDBOX,
-    `\${{ steps.opts.outputs.sandbox }}`,
-  );
+  assert.equal(adapterStep.env.AUTOMATION_INVOKE_SANDBOX, `\${{ steps.opts.outputs.sandbox }}`);
   assert.equal(
     adapterStep.env.AUTOMATION_INVOKE_BLOCK_OUTSIDE_READS,
     `\${{ steps.opts.outputs.block-outside-reads }}`,

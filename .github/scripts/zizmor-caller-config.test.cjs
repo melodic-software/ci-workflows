@@ -19,12 +19,7 @@ const { steps } = parseWorkflow(
 ).jobs.zizmor;
 const step = steps.find((entry) => entry?.id === "config");
 const checkout = steps.find((entry) => entry?.id === "checkout");
-const actionDir = path.join(
-  repositoryRoot,
-  ".github",
-  "actions",
-  "resolve-zizmor-config",
-);
+const actionDir = path.join(repositoryRoot, ".github", "actions", "resolve-zizmor-config");
 const findCallerConfigScript = path.join(actionDir, "find-caller-config.sh");
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "zizmor-caller-config-"));
@@ -65,10 +60,7 @@ function pullRequestMergeCheckout(name, baseConfig, { linked = false } = {}) {
   if (linked) {
     fs.mkdirSync(path.join(dir, "config"));
     fs.writeFileSync(path.join(dir, "config", "zizmor.yml"), baseConfig);
-    fs.symlinkSync(
-      "../config/zizmor.yml",
-      path.join(dir, ".github", "zizmor.yml"),
-    );
+    fs.symlinkSync("../config/zizmor.yml", path.join(dir, ".github", "zizmor.yml"));
   } else if (baseConfig !== undefined) {
     fs.writeFileSync(path.join(dir, ".github", "zizmor.yml"), baseConfig);
   }
@@ -76,25 +68,12 @@ function pullRequestMergeCheckout(name, baseConfig, { linked = false } = {}) {
   git(dir, "commit", "-q", "-m", "base");
   const base = git(dir, "rev-parse", "HEAD");
   fs.rmSync(path.join(dir, ".github", "zizmor.yml"), { force: true });
-  fs.writeFileSync(
-    path.join(dir, ".github", "zizmor.yml"),
-    "rules: {head: edit}\n",
-  );
+  fs.writeFileSync(path.join(dir, ".github", "zizmor.yml"), "rules: {head: edit}\n");
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "head");
   const head = git(dir, "rev-parse", "HEAD");
   const tree = git(dir, "rev-parse", "HEAD^{tree}");
-  const merge = git(
-    dir,
-    "commit-tree",
-    tree,
-    "-p",
-    base,
-    "-p",
-    head,
-    "-m",
-    "merge",
-  );
+  const merge = git(dir, "commit-tree", tree, "-p", base, "-p", head, "-m", "merge");
   git(dir, "checkout", "-q", "--detach", merge);
   return { dir, base, head };
 }
@@ -137,9 +116,7 @@ test("the workflow delegates caller zizmor config resolution to the resolve-zizm
   );
   assert.equal(step.with.repository, `\${{ github.repository }}`);
   assert.equal(step.with.token, `\${{ github.token }}`);
-  const actionDoc = parseWorkflow(
-    fs.readFileSync(path.join(actionDir, "action.yml"), "utf8"),
-  );
+  const actionDoc = parseWorkflow(fs.readFileSync(path.join(actionDir, "action.yml"), "utf8"));
   assert.equal(
     actionDoc.runs.steps[0].run.trim(),
     'bash "$GITHUB_ACTION_PATH/find-caller-config.sh"',
@@ -151,36 +128,25 @@ test("the checkout fetches the merge commit's parents, so the base commit is loc
 });
 
 test("base is the merge commit's first parent: its config is read with git, no API call", () => {
-  const { dir, base } = pullRequestMergeCheckout(
-    "local-config",
-    "rules: {base: yes}\n",
-  );
+  const { dir, base } = pullRequestMergeCheckout("local-config", "rules: {base: yes}\n");
   const result = run(dir, base);
   assert.equal(result.status, 0, result.log);
   assert.deepEqual(result.calls, []);
   assert.equal(fs.readFileSync(result.file, "utf8"), "rules: {base: yes}\n");
   assert.match(
     result.log,
-    new RegExp(
-      `zizmor config: \\.github/zizmor\\.yml at the base commit ${base}`,
-      "u",
-    ),
+    new RegExp(`zizmor config: \\.github/zizmor\\.yml at the base commit ${base}`, "u"),
   );
 });
 
 test("base is local but its config is a symlink: the API read resolves it, never the link text", () => {
-  const { dir, base } = pullRequestMergeCheckout(
-    "local-link",
-    "rules: {linked: yes}\n",
-    { linked: true },
-  );
+  const { dir, base } = pullRequestMergeCheckout("local-link", "rules: {linked: yes}\n", {
+    linked: true,
+  });
   const result = run(dir, base, "ok");
   assert.equal(result.status, 0, result.log);
   assert.equal(result.calls.length, 1);
-  assert.match(
-    result.calls[0],
-    new RegExp(`contents/\\.github/zizmor\\.yml\\?ref=${base}`, "u"),
-  );
+  assert.match(result.calls[0], new RegExp(`contents/\\.github/zizmor\\.yml\\?ref=${base}`, "u"));
   assert.equal(fs.readFileSync(result.file, "utf8"), "rules: {}\n");
 });
 
@@ -199,17 +165,11 @@ test("base is not the first parent: each candidate is read through the API, and 
   assert.equal(result.calls.length, 4);
   assert.match(
     result.calls[0],
-    new RegExp(
-      `repos/octo/repo/contents/\\.github/zizmor\\.yaml\\?ref=${head}`,
-      "u",
-    ),
+    new RegExp(`repos/octo/repo/contents/\\.github/zizmor\\.yaml\\?ref=${head}`, "u"),
   );
   assert.match(
     result.calls[1],
-    new RegExp(
-      `repos/octo/repo/contents/\\.github/zizmor\\.yml\\?ref=${head}`,
-      "u",
-    ),
+    new RegExp(`repos/octo/repo/contents/\\.github/zizmor\\.yml\\?ref=${head}`, "u"),
   );
   assert.equal(result.file, "");
 });

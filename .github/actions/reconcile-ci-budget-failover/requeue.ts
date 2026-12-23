@@ -32,13 +32,9 @@ export function buildRequeueKey(
   return `${repo}::${String(workflowId)}::${headSha}`;
 }
 
-export function findSpendingLimitAnnotation(
-  annotations: readonly string[],
-): string | undefined {
+export function findSpendingLimitAnnotation(annotations: readonly string[]): string | undefined {
   for (const annotation of annotations) {
-    const matched = SPENDING_LIMIT_ANNOTATION_PATTERNS.some((pattern) =>
-      pattern.test(annotation),
-    );
+    const matched = SPENDING_LIMIT_ANNOTATION_PATTERNS.some((pattern) => pattern.test(annotation));
     if (matched) {
       return annotation;
     }
@@ -74,19 +70,13 @@ export function planFreshEventRequeues(
   options: RequeuePlanningOptions = {},
 ): RequeuePlan {
   const maxRequeues = options.maxRequeuesPerRunKey ?? DEFAULT_MAX_REQUEUES;
-  const counts = new Map<string, number>(
-    Object.entries(options.priorRequeueCounts ?? {}),
-  );
+  const counts = new Map<string, number>(Object.entries(options.priorRequeueCounts ?? {}));
 
   const dispatches: PlannedWorkflowDispatch[] = [];
   const skipped: SkippedCasualty[] = [];
 
   for (const candidate of candidates) {
-    const key = buildRequeueKey(
-      candidate.repo,
-      candidate.workflowId,
-      candidate.headSha,
-    );
+    const key = buildRequeueKey(candidate.repo, candidate.workflowId, candidate.headSha);
 
     if (candidate.conclusion !== FAILURE_CONCLUSION) {
       skipped.push(

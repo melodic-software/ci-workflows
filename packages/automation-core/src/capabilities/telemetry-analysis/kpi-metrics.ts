@@ -65,9 +65,7 @@ export interface KpiRollupSummary {
   readonly totalCacheReadTokens: number;
   readonly delivery: DoraDeliverySummary;
   readonly rework: ReworkSummary;
-  readonly semanticClassifierCalibration?:
-    | SemanticClassifierCalibrationSummary
-    | undefined;
+  readonly semanticClassifierCalibration?: SemanticClassifierCalibrationSummary | undefined;
 }
 
 function computeMedian(values: readonly number[]): number {
@@ -89,31 +87,20 @@ function computePercentile95(values: readonly number[]): number {
     return 0;
   }
   const sorted = [...values].sort((a, b) => a - b);
-  const index = Math.min(
-    sorted.length - 1,
-    Math.ceil(sorted.length * 0.95) - 1,
-  );
+  const index = Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1);
   return sorted[index] ?? 0;
 }
 
 /** Purely compute DORA delivery and recovery metrics across telemetry samples. */
-export function computeDoraMetrics(
-  samples: readonly KpiRunSample[],
-): DoraDeliverySummary {
-  const deployments = samples.filter((sample) =>
-    Boolean(sample.mergedDeployment),
-  );
+export function computeDoraMetrics(samples: readonly KpiRunSample[]): DoraDeliverySummary {
+  const deployments = samples.filter((sample) => Boolean(sample.mergedDeployment));
   const mergedDeployments = deployments.length;
   const leadTimes = deployments
     .map((sample) => sample.leadTimeMs)
-    .filter(
-      (value): value is number => value !== undefined && Number.isFinite(value),
-    );
+    .filter((value): value is number => value !== undefined && Number.isFinite(value));
   const recoveryTimes = samples
     .map((sample) => sample.recoveryTimeMs)
-    .filter(
-      (value): value is number => value !== undefined && Number.isFinite(value),
-    );
+    .filter((value): value is number => value !== undefined && Number.isFinite(value));
 
   return {
     mergedDeployments,
@@ -123,9 +110,7 @@ export function computeDoraMetrics(
 }
 
 /** Purely compute rework metrics (unblock retries + fixup commit churn). */
-export function computeReworkMetrics(
-  samples: readonly KpiRunSample[],
-): ReworkSummary {
+export function computeReworkMetrics(samples: readonly KpiRunSample[]): ReworkSummary {
   let unblockAttemptsTotal = 0;
   let fixupCommitsTotal = 0;
   let reworkedRuns = 0;
@@ -142,10 +127,7 @@ export function computeReworkMetrics(
   }
 
   return {
-    reworkRate:
-      samples.length === 0
-        ? 0
-        : Number((reworkedRuns / samples.length).toFixed(4)),
+    reworkRate: samples.length === 0 ? 0 : Number((reworkedRuns / samples.length).toFixed(4)),
     unblockAttemptsTotal,
     fixupCommitsTotal,
   };
@@ -161,9 +143,7 @@ export function computeKpiRollup(
   window: {
     readonly startIso?: string;
     readonly endIso?: string;
-    readonly calibrationOptions?:
-      | SemanticClassifierCalibrationOptions
-      | undefined;
+    readonly calibrationOptions?: SemanticClassifierCalibrationOptions | undefined;
   } = {},
 ): KpiRollupSummary {
   let passCount = 0;
@@ -204,16 +184,11 @@ export function computeKpiRollup(
 
   const semanticClassifierCalibration =
     classifierSamples.length > 0
-      ? computeSemanticClassifierCalibration(
-          classifierSamples,
-          window.calibrationOptions,
-        )
+      ? computeSemanticClassifierCalibration(classifierSamples, window.calibrationOptions)
       : undefined;
 
   return {
-    ...(window.startIso === undefined
-      ? {}
-      : { windowStartIso: window.startIso }),
+    ...(window.startIso === undefined ? {} : { windowStartIso: window.startIso }),
     ...(window.endIso === undefined ? {} : { windowEndIso: window.endIso }),
     runsTotal: samples.length,
     passCount,
@@ -227,8 +202,6 @@ export function computeKpiRollup(
     totalCacheReadTokens,
     delivery: computeDoraMetrics(samples),
     rework: computeReworkMetrics(samples),
-    ...(semanticClassifierCalibration === undefined
-      ? {}
-      : { semanticClassifierCalibration }),
+    ...(semanticClassifierCalibration === undefined ? {} : { semanticClassifierCalibration }),
   };
 }

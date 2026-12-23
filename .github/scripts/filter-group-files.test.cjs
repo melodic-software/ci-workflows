@@ -16,13 +16,9 @@ const isInRepository = (target) =>
 
 const gate = ".github/workflows/pr-require-checks.yml";
 const { jobs } = parseWorkflow(read(gate));
-const jobFilters = jobs["detect-changes"].steps.find(
-  ({ id }) => id === "detect",
-).with.filters;
+const jobFilters = jobs["detect-changes"].steps.find(({ id }) => id === "detect").with.filters;
 const checkFilters = jobs["pr-run-checks"].with.filters;
-const defaultCheckFilters = read(
-  ".github/actions/detect-changes/default-filters.txt",
-);
+const defaultCheckFilters = read(".github/actions/detect-changes/default-filters.txt");
 
 const namesGroup =
   (group) =>
@@ -46,8 +42,7 @@ const gatedSteps = [
     groups: ["lua"],
     filters: [jobFilters],
     workflow: ".github/workflows/_pr-test-contracts.yml",
-    isGated: (step) =>
-      JSON.stringify(step).includes(".github/actions/check-lua"),
+    isGated: (step) => JSON.stringify(step).includes(".github/actions/check-lua"),
   },
   ...["markdown", "psscriptanalyzer"].map((group) => ({
     groups: [group],
@@ -64,9 +59,7 @@ const gatedSteps = [
 ];
 
 function patternsOf(group, filters) {
-  const block = filters
-    .split(/^(?=\S)/mu)
-    .find((text) => text.startsWith(`${group}:\n`));
+  const block = filters.split(/^(?=\S)/mu).find((text) => text.startsWith(`${group}:\n`));
   return block?.slice(block.indexOf("\n") + 1) ?? "";
 }
 
@@ -75,19 +68,15 @@ function detectChanges(changedFile, filters) {
   const list = path.join(directory, "files");
   const output = path.join(directory, "output");
   fs.writeFileSync(list, `${changedFile}\n`);
-  execFileSync(
-    "bash",
-    [path.join(repositoryRoot, ".github/actions/detect-changes/match.sh")],
-    {
-      env: {
-        PATH: process.env.PATH,
-        EVENT_NAME: "pull_request",
-        FILTERS: filters,
-        FILES_LIST_PATH: list,
-        GITHUB_OUTPUT: output,
-      },
+  execFileSync("bash", [path.join(repositoryRoot, ".github/actions/detect-changes/match.sh")], {
+    env: {
+      PATH: process.env.PATH,
+      EVENT_NAME: "pull_request",
+      FILTERS: filters,
+      FILES_LIST_PATH: list,
+      GITHUB_OUTPUT: output,
     },
-  );
+  });
   return Object.fromEntries(
     fs
       .readFileSync(output, "utf8")
@@ -99,10 +88,7 @@ function detectChanges(changedFile, filters) {
 
 function groupsSkippedBy(changedFile, { groups, filters }) {
   const groupFilters = groups
-    .flatMap((group) => [
-      `${group}:`,
-      ...filters.map((text) => patternsOf(group, text)),
-    ])
+    .flatMap((group) => [`${group}:`, ...filters.map((text) => patternsOf(group, text))])
     .join("\n");
   const started = JSON.parse(detectChanges(changedFile, groupFilters).results);
   return groups.filter((group) => started[group] !== "true");
@@ -148,9 +134,7 @@ for (const gated of gatedSteps) {
     const files = filesBehind(gated);
     assert.ok(files.length > 2, `no gated step in ${gated.workflow}`);
     assert.deepEqual(
-      files.flatMap((file) =>
-        groupsSkippedBy(file, gated).map((group) => `${group}: ${file}`),
-      ),
+      files.flatMap((file) => groupsSkippedBy(file, gated).map((group) => `${group}: ${file}`)),
       [],
       `A change to these files skips the steps that use them. Fix: add each file, or its folder, to the group named before it, under \`filters\` in ${gate}. Not a fix: leaving a file out of this test.`,
     );
@@ -160,10 +144,7 @@ for (const gated of gatedSteps) {
 for (const group of ["go", "dotnet", "lua", "psscriptanalyzer"]) {
   test(`a change to a file the ${group} steps do not use skips them`, () => {
     const gated = gatedSteps.find(({ groups }) => groups.includes(group));
-    for (const file of [
-      "docs/automation-policy.md",
-      ".github/actions/typos/run.sh",
-    ]) {
+    for (const file of ["docs/automation-policy.md", ".github/actions/typos/run.sh"]) {
       assert.deepEqual(groupsSkippedBy(file, gated), [group], file);
     }
   });
@@ -171,9 +152,7 @@ for (const group of ["go", "dotnet", "lua", "psscriptanalyzer"]) {
 
 test("a Lua file in any folder starts the contract tests", () => {
   const { "scope-outputs": scopeOutputs } = JSON.parse(
-    jobs["ci-status"].steps.find(({ id }) => id === "report").with[
-      "options-json"
-    ],
+    jobs["ci-status"].steps.find(({ id }) => id === "report").with["options-json"],
   );
   for (const [file, starts] of [
     ["scripts/host.lua", true],
@@ -181,15 +160,8 @@ test("a Lua file in any folder starts the contract tests", () => {
   ]) {
     const outputs = detectChanges(file, jobFilters);
     const needs = { "detect-changes": { outputs } };
-    for (const condition of [
-      jobs["test-contracts"].if,
-      scopeOutputs["test-contracts"],
-    ]) {
-      assert.equal(
-        evaluate(condition, { needs }),
-        starts,
-        `${file}: ${condition}`,
-      );
+    for (const condition of [jobs["test-contracts"].if, scopeOutputs["test-contracts"]]) {
+      assert.equal(evaluate(condition, { needs }), starts, `${file}: ${condition}`);
     }
   }
 });

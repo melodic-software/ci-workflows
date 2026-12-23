@@ -22,27 +22,17 @@ function readDropIn(file, name, { read = fs.readFileSync } = {}) {
       problem: `drop-in-file ${file} is not readable JSON (${error.message})`,
     };
   }
-  if (
-    settings === null ||
-    typeof settings !== "object" ||
-    Array.isArray(settings)
-  ) {
+  if (settings === null || typeof settings !== "object" || Array.isArray(settings)) {
     return { problem: `drop-in-file ${file} is not a JSON object` };
   }
-  const extra = Object.keys(settings).filter(
-    (key) => !ALLOWED_KEYS.includes(key),
-  );
+  const extra = Object.keys(settings).filter((key) => !ALLOWED_KEYS.includes(key));
   if (extra.length > 0) {
     return {
       problem: `drop-in-file ${file} sets ${extra.join(", ")}; a drop-in may set only ${ALLOWED_KEYS.join(", ")}`,
     };
   }
   const configs = settings.pluginConfigs;
-  if (
-    configs === null ||
-    typeof configs !== "object" ||
-    Array.isArray(configs)
-  ) {
+  if (configs === null || typeof configs !== "object" || Array.isArray(configs)) {
     return { problem: `drop-in-file ${file} has no pluginConfigs object` };
   }
   return { json: `${JSON.stringify(settings, null, 2)}\n` };
@@ -51,14 +41,9 @@ function readDropIn(file, name, { read = fs.readFileSync } = {}) {
 module.exports = { readDropIn };
 
 if (require.main === module) {
-  const verdict = readDropIn(
-    process.env.DROP_IN_FILE,
-    process.env.DROP_IN_NAME,
-  );
+  const verdict = readDropIn(process.env.DROP_IN_FILE, process.env.DROP_IN_NAME);
   if (verdict.problem) {
-    process.stdout.write(
-      `::error title=apply-claude-managed-settings::${verdict.problem}\n`,
-    );
+    process.stdout.write(`::error title=apply-claude-managed-settings::${verdict.problem}\n`);
     process.exit(1);
   }
   process.stdout.write(verdict.json);

@@ -59,14 +59,14 @@ test("a marker inside the window skips, citing its run; the newest wins in any o
     skip: true,
     origin: "10",
   });
-  assert.deepEqual(
-    judgeMarkers([marker(10, 5), marker(12, 0.5), marker(11, 3)], NAME, SINCE),
-    { skip: true, origin: "12" },
-  );
-  assert.deepEqual(
-    judgeMarkers([marker(12, 0.5), marker(10, 5)], NAME, SINCE),
-    { skip: true, origin: "12" },
-  );
+  assert.deepEqual(judgeMarkers([marker(10, 5), marker(12, 0.5), marker(11, 3)], NAME, SINCE), {
+    skip: true,
+    origin: "12",
+  });
+  assert.deepEqual(judgeMarkers([marker(12, 0.5), marker(10, 5)], NAME, SINCE), {
+    skip: true,
+    origin: "12",
+  });
 });
 
 test("a marker older than the window runs the key, so a topped-up key is tried on the first run after it", () => {
@@ -86,30 +86,19 @@ test("no marker, an expired one, another name or a malformed one runs the key", 
     [marker(10, 1, { workflow_run: { id: "10" } })],
     [null, 3],
   ]) {
-    assert.equal(
-      judgeMarkers(artifacts, NAME, SINCE).skip,
-      false,
-      JSON.stringify(artifacts),
-    );
+    assert.equal(judgeMarkers(artifacts, NAME, SINCE).skip, false, JSON.stringify(artifacts));
   }
 });
 
 test("only a marker from a run whose head is this repository counts, so a fork cannot forge one", () => {
   const run = (ids) => ({ workflow_run: { id: 10, ...ids } });
   assert.equal(
-    judgeMarkers(
-      [marker(10, 1, run({ repository_id: 1, head_repository_id: 2 }))],
-      NAME,
-      SINCE,
-    ).skip,
+    judgeMarkers([marker(10, 1, run({ repository_id: 1, head_repository_id: 2 }))], NAME, SINCE)
+      .skip,
     false,
   );
   assert.deepEqual(
-    judgeMarkers(
-      [marker(10, 1, run({ repository_id: 1, head_repository_id: 1 }))],
-      NAME,
-      SINCE,
-    ),
+    judgeMarkers([marker(10, 1, run({ repository_id: 1, head_repository_id: 1 }))], NAME, SINCE),
     { skip: true, origin: "10" },
   );
   for (const ids of [
@@ -173,8 +162,7 @@ function env(dir, extra = {}) {
     KEY_SECRET: SECRET,
     WINDOW_HOURS: "6",
     PROBE_MINUTES: "15",
-    WORKFLOW_REF:
-      "o/r/.github/workflows/pr-review-hosted.yml@refs/pull/1/merge",
+    WORKFLOW_REF: "o/r/.github/workflows/pr-review-hosted.yml@refs/pull/1/merge",
     GITHUB_REPOSITORY: "o/r",
     GITHUB_RUN_ID: "100",
     GITHUB_TOKEN: "t",
@@ -221,12 +209,7 @@ async function runGate(routes, extra) {
   return { dir, urls, verdict, lines, written };
 }
 
-const outputText = ({
-  skip = false,
-  origin = "",
-  marker = NAME,
-  probing = "",
-} = {}) =>
+const outputText = ({ skip = false, origin = "", marker = NAME, probing = "" } = {}) =>
   `skip-key=${skip}\norigin-run=${origin}\nmarker=${marker}\nprobing-marker=${probing}\n`;
 
 test("main skips on a marker in the window with one call, reads no run or job list, and says which run", async () => {
@@ -254,9 +237,7 @@ test("main runs the key with one call when no credit-stop marker counts", async 
     workflow_run: { id: 98, repository_id: 1, head_repository_id: 2 },
   });
   for (const artifacts of [[], [fork]]) {
-    const { urls, written, verdict, lines } = await runGate([
-      [ARTIFACTS, { artifacts }],
-    ]);
+    const { urls, written, verdict, lines } = await runGate([[ARTIFACTS, { artifacts }]]);
     assert.equal(verdict.skip, false, JSON.stringify(artifacts));
     assert.equal(urls.length, 1);
     assert.match(
@@ -287,8 +268,7 @@ test("main runs the key on a refused read, an unreadable ref or a window of 0, s
 const PROBE = "key-credit-probing-REVIEWS_CLAUDE_API_KEY";
 const PROBES =
   /^https:\/\/api\.example\/repos\/o\/r\/actions\/artifacts\?name=key-credit-probing-REVIEWS_CLAUDE_API_KEY&per_page=100$/u;
-const minutesAgo = (minutes) =>
-  new Date(NOW - minutes * 60 * 1000).toISOString();
+const minutesAgo = (minutes) => new Date(NOW - minutes * 60 * 1000).toISOString();
 const probe = (run, minutes, extra = {}) =>
   marker(run, 0, { name: PROBE, created_at: minutesAgo(minutes), ...extra });
 
@@ -375,10 +355,7 @@ test("a failed probing-marker read runs the key and writes no probe", async () =
       "check-key-credit: claude-review-key runs the key: the probing marker list was not a list",
     ],
   ]) {
-    const routes = [
-      [ARTIFACTS, { artifacts: [marker(90, 7)] }],
-      ...extraRoutes,
-    ];
+    const routes = [[ARTIFACTS, { artifacts: [marker(90, 7)] }], ...extraRoutes];
     const { urls, written, verdict, lines } = await runGate(routes);
     assert.equal(verdict.skip, false, label);
     assert.equal(urls.length, 2, label);
@@ -417,10 +394,9 @@ test("an empty window or probe window is the 1-hour and 15-minute default; 0 sta
     [" ", true],
     ["0", false],
   ]) {
-    const { urls, verdict } = await runGate(
-      [[ARTIFACTS, { artifacts: [marker(98, 0.5)] }]],
-      { WINDOW_HOURS: window },
-    );
+    const { urls, verdict } = await runGate([[ARTIFACTS, { artifacts: [marker(98, 0.5)] }]], {
+      WINDOW_HOURS: window,
+    });
     assert.equal(verdict.skip, skip, JSON.stringify(window));
     assert.equal(urls.length, skip ? 1 : 0, JSON.stringify(window));
   }
@@ -441,8 +417,7 @@ test("an empty window or probe window is the 1-hour and 15-minute default; 0 sta
 
 const HOUR = 3600 * 1000;
 const PROBE_MS = 15 * 60 * 1000;
-const stopsAt = (...hours) =>
-  hours.map((h, i) => ({ created: h * HOUR, run: i + 1 }));
+const stopsAt = (...hours) => hours.map((h, i) => ({ created: h * HOUR, run: i + 1 }));
 
 test("each consecutive credit stop doubles a 1-hour base: 1, 2, 4, 8, 16, then 24 hours and no more", () => {
   for (const lagMs of [0, 30 * 60 * 1000]) {
@@ -486,18 +461,12 @@ test("a probe with no credit stop after it is a key run that worked, so the next
     steps: 1,
     windowMs: HOUR,
   });
-  assert.equal(
-    backoff(stopsAt(0, 1, 3.05), [probe(3)], HOUR, PROBE_MS).steps,
-    3,
-  );
+  assert.equal(backoff(stopsAt(0, 1, 3.05), [probe(3)], HOUR, PROBE_MS).steps, 3);
   assert.equal(backoff(stopsAt(5, 6), [probe(1)], HOUR, PROBE_MS).steps, 2);
 });
 
 test("a base above 24 hours never backs off; a base of 6 caps at 24", () => {
-  assert.equal(
-    backoff(stopsAt(0, 48, 144), [], 48 * HOUR, PROBE_MS).windowMs,
-    48 * HOUR,
-  );
+  assert.equal(backoff(stopsAt(0, 48, 144), [], 48 * HOUR, PROBE_MS).windowMs, 48 * HOUR);
   assert.deepEqual(
     [stopsAt(0), stopsAt(0, 6), stopsAt(0, 6, 18), stopsAt(0, 6, 18, 42)].map(
       (stops) => backoff(stops, [], 6 * HOUR, PROBE_MS).windowMs / HOUR,
@@ -507,14 +476,8 @@ test("a base above 24 hours never backs off; a base of 6 caps at 24", () => {
 });
 
 test("reset-at takes the rotation tool's ISO-8601 UTC time and nothing looser", () => {
-  assert.equal(
-    parseReset("2026-11-06T12:00:00Z"),
-    Date.parse("2026-11-06T12:00:00Z"),
-  );
-  assert.equal(
-    parseReset("2026-11-06T12:00:00.123Z"),
-    Date.parse("2026-11-06T12:00:00.123Z"),
-  );
+  assert.equal(parseReset("2026-11-06T12:00:00Z"), Date.parse("2026-11-06T12:00:00Z"));
+  assert.equal(parseReset("2026-11-06T12:00:00.123Z"), Date.parse("2026-11-06T12:00:00.123Z"));
   for (const text of [
     "",
     undefined,
@@ -526,7 +489,7 @@ test("reset-at takes the rotation tool's ISO-8601 UTC time and nothing looser", 
     "2026-11-06 12:00:00Z",
     "2026-13-45T99:99:99Z",
   ]) {
-    assert.equal(parseReset(text), -Infinity, String(text));
+    assert.equal(parseReset(text), Number.NEGATIVE_INFINITY, String(text));
   }
 });
 
@@ -553,10 +516,7 @@ test("main skips inside the backed-off window, naming the step, with the two cal
 test("main probes the key once the backed-off window ends", async () => {
   const { written, verdict } = await runGate(
     [
-      [
-        ARTIFACTS,
-        { artifacts: [marker(91, 7.5), marker(92, 6.5), marker(93, 4.5)] },
-      ],
+      [ARTIFACTS, { artifacts: [marker(91, 7.5), marker(92, 6.5), marker(93, 4.5)] }],
       [PROBES, { artifacts: [] }],
     ],
     { WINDOW_HOURS: "1" },
@@ -569,11 +529,7 @@ test("main probes the key once the backed-off window ends", async () => {
 test("reset-at counts only the credit stops after it", async () => {
   for (const [resetAt, expected, calls] of [
     [seconds(5.5), { skip: false, probe: true }, 2],
-    [
-      seconds(1),
-      { skip: false, reason: "no credit-stop marker in the window" },
-      1,
-    ],
+    [seconds(1), { skip: false, reason: "no credit-stop marker in the window" }, 1],
     ["", { skip: true, origin: "93", steps: 3, hours: 4 }, 2],
     ["2026", { skip: true, origin: "93", steps: 3, hours: 4 }, 2],
   ]) {
@@ -589,10 +545,10 @@ test("reset-at counts only the credit stops after it", async () => {
     }
     assert.equal(urls.length, calls, resetAt);
   }
-  const { urls, verdict } = await runGate(
-    [[ARTIFACTS, { artifacts: [marker(98, 0.5)] }]],
-    { WINDOW_HOURS: "1", RESET_AT: seconds(0.25) },
-  );
+  const { urls, verdict } = await runGate([[ARTIFACTS, { artifacts: [marker(98, 0.5)] }]], {
+    WINDOW_HOURS: "1",
+    RESET_AT: seconds(0.25),
+  });
   assert.equal(verdict.skip, false);
   assert.equal(urls.length, 1);
 });

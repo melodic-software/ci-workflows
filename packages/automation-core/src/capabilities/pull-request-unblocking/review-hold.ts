@@ -26,11 +26,7 @@ export function isReviewOnHold(
   headSha: string,
 ): boolean {
   const verdict = findLatestStickyPrVerdictComment(comments);
-  return (
-    headSha !== "" &&
-    verdict?.headSha === headSha &&
-    verdict.marker.meta.outcome === "hold"
-  );
+  return headSha !== "" && verdict?.headSha === headSha && verdict.marker.meta.outcome === "hold";
 }
 
 /**
@@ -43,11 +39,7 @@ export function isReviewVerdictCheck(checkName: string): boolean {
   }
   const lastBreak = lastLineBreakIndex(checkName);
   for (const prefix of REVIEW_STAGE_PREFIXES) {
-    if (
-      lastBreak === -1 &&
-      checkName.startsWith(prefix) &&
-      checkName.length > prefix.length
-    ) {
+    if (lastBreak === -1 && checkName.startsWith(prefix) && checkName.length > prefix.length) {
       return true;
     }
     const marker = ` / ${prefix}`;

@@ -49,8 +49,7 @@ const FILES = {
     entry: ["src/index.mjs"],
     project: ["src/**/*.mjs"],
   }),
-  "src/index.mjs":
-    'import { used } from "./lib.mjs";\nexport const out = used;\n',
+  "src/index.mjs": 'import { used } from "./lib.mjs";\nexport const out = used;\n',
   "src/lib.mjs": "export const used = 1;\n",
 };
 const NPM_THAT_INSTALLS_DEMO_PACKAGE = `#!/usr/bin/env bash
@@ -128,37 +127,30 @@ test(
   },
 );
 
-test(
-  "knip misjudges packages when they can't be installed, and says so",
-  POSIX_ONLY,
-  (t) => {
-    const { "package-lock.json": _lock, ...withoutLock } = FILES;
-    for (const [files, env, cause] of [
-      [
-        FILES,
-        { STATIC_ANALYSIS_DEFAULT_BRANCH: "other" },
-        /^\[warn\] knip: dependencies not installed: .* may be wrong\.$/mu,
-      ],
-      [
-        withoutLock,
-        {},
-        /^\[warn\] knip: dependencies of \. not installed: package-lock\.json is not .* may be wrong\.$/mu,
-      ],
-    ]) {
-      const { knip, installs } = fixture(t, files);
-      const { mock } = t.mock.method(process.stderr, "write", () => true);
-      const result = knip({ env });
-      const log = mock.calls.map(({ arguments: [line] }) => line).join("");
-      mock.restore();
-      assert.deepEqual(installs(), []);
-      assert.deepEqual(findings(result), [
-        "package.json binaries",
-        "package.json devDependencies",
-      ]);
-      assert.match(log, cause);
-    }
-  },
-);
+test("knip misjudges packages when they can't be installed, and says so", POSIX_ONLY, (t) => {
+  const { "package-lock.json": _lock, ...withoutLock } = FILES;
+  for (const [files, env, cause] of [
+    [
+      FILES,
+      { STATIC_ANALYSIS_DEFAULT_BRANCH: "other" },
+      /^\[warn\] knip: dependencies not installed: .* may be wrong\.$/mu,
+    ],
+    [
+      withoutLock,
+      {},
+      /^\[warn\] knip: dependencies of \. not installed: package-lock\.json is not .* may be wrong\.$/mu,
+    ],
+  ]) {
+    const { knip, installs } = fixture(t, files);
+    const { mock } = t.mock.method(process.stderr, "write", () => true);
+    const result = knip({ env });
+    const log = mock.calls.map(({ arguments: [line] }) => line).join("");
+    mock.restore();
+    assert.deepEqual(installs(), []);
+    assert.deepEqual(findings(result), ["package.json binaries", "package.json devDependencies"]);
+    assert.match(log, cause);
+  }
+});
 
 test(
   "knip still installs the base branch's packages when the change deletes the lockfile",
@@ -244,33 +236,19 @@ test(
     };
     assert.deepEqual(change("new-host", locked("new-host", needsPeer)), []);
     assert.deepEqual(change("demo-package", { ...upgraded, ...needsPeer }), []);
-    assert.deepEqual(change("demo-package", upgraded), [
-      "package.json dependencies",
-    ]);
+    assert.deepEqual(change("demo-package", upgraded), ["package.json dependencies"]);
   },
 );
 
 test("a root manifest may set overrides to registry ranges, and only a root manifest may", () => {
   const manifest = (overrides) => JSON.stringify({ overrides });
-  for (const overrides of [
-    { a: ">=0.18.2" },
-    { a: { ".": "1.0.0", b: "npm:c@^1" } },
-  ]) {
+  for (const overrides of [{ a: ">=0.18.2" }, { a: { ".": "1.0.0", b: "npm:c@^1" } }]) {
     assert.equal(manifestProblem(manifest(overrides), ROOT), "");
-    assert.equal(
-      manifestProblem(manifest(overrides)),
-      "package.json sets overrides",
-    );
+    assert.equal(manifestProblem(manifest(overrides)), "package.json sets overrides");
   }
   for (const [overrides, problem] of [
-    [
-      { a: "git+https://example.invalid/a.git" },
-      "overrides.a is not a registry version range",
-    ],
-    [
-      { a: { b: "file:../b" } },
-      "overrides.a.b is not a registry version range",
-    ],
+    [{ a: "git+https://example.invalid/a.git" }, "overrides.a is not a registry version range"],
+    [{ a: { b: "file:../b" } }, "overrides.a.b is not a registry version range"],
     [{ a: "$b" }, "overrides.a is not a registry version range"],
     [{ a: null }, "overrides.a is not a registry version range"],
     ["a", "overrides is not an object"],
@@ -288,10 +266,7 @@ test("a root lockfile may link its workspaces, and their packages still come fro
   assert.notEqual(lockfileProblem(lock(LOCKED)), "");
   const member = { resolved: "packages/member", link: true };
   for (const [packages, problem] of [
-    [
-      { "node_modules/member": member },
-      /^node_modules\/member is not a public/u,
-    ],
+    [{ "node_modules/member": member }, /^node_modules\/member is not a public/u],
     [
       {
         "node_modules/member": { resolved: "../member", link: true },
@@ -299,10 +274,7 @@ test("a root lockfile may link its workspaces, and their packages still come fro
       },
       /^node_modules\/member is not a public/u,
     ],
-    [
-      { ...LOCKED, "packages/other": {} },
-      /^packages\/other is not a node_modules path$/u,
-    ],
+    [{ ...LOCKED, "packages/other": {} }, /^packages\/other is not a node_modules path$/u],
     [
       { ...LOCKED, "packages/member/node_modules/x": { link: true } },
       /^packages\/member\/node_modules\/x is not a public/u,

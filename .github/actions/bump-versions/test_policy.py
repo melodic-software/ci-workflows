@@ -154,10 +154,64 @@ class StandardsCooldownTest(unittest.TestCase):
                     bump.load_policy(self.yaml)
                 checkout.assert_not_called()
                 self.assertIn(
-                    f"source-control.yaml names {shown}, not melodic-software/standards,"
+                    f"automation.json#conventions.standardsRepository / docs/conventions/source-control.yaml names {shown}, not melodic-software/standards,"
                     " so no dependabot policy is read",
                     str(raised.exception),
                 )
+
+    def test_automation_json_standards_repository_works_without_source_control_yaml(
+        self,
+    ) -> None:
+        (self.root / bump.SOURCE_CONTROL).unlink(missing_ok=True)
+        self.write(
+            policy_mod.AUTOMATION_JSON,
+            json.dumps(
+                {
+                    "schemaVersion": 1,
+                    "conventions": {
+                        "standardsRepository": "melodic-software/standards"
+                    },
+                }
+            ),
+        )
+        self.standards_say(self.STANDARDS)
+        policy, checkout = self.load_with_checkout({"tools": {}})
+        checkout.assert_called_once_with()
+        self.assertEqual(policy["cooldownDays"], self.STANDARDS["cooldownDays"])
+
+    def test_automation_json_without_conventions_falls_back_to_source_control_yaml(
+        self,
+    ) -> None:
+        self.write(policy_mod.AUTOMATION_JSON, json.dumps({"schemaVersion": 1}))
+        self.standards_say(self.STANDARDS)
+        policy, checkout = self.load_with_checkout({"tools": {}})
+        checkout.assert_called_once_with()
+        self.assertEqual(policy["cooldownDays"], self.STANDARDS["cooldownDays"])
+
+    def test_automation_json_other_standards_repository_overrides_source_control_yaml(
+        self,
+    ) -> None:
+        self.write(
+            policy_mod.AUTOMATION_JSON,
+            json.dumps(
+                {
+                    "schemaVersion": 1,
+                    "conventions": {"standardsRepository": "other/standards"},
+                }
+            ),
+        )
+        self.standards_say(self.STANDARDS)
+        with (
+            mock.patch.object(runtime, "yq_json", return_value={"tools": {}}),
+            mock.patch.object(bump, "standards_checkout") as checkout,
+            self.assertRaises(SystemExit) as raised,
+        ):
+            bump.load_policy(self.yaml)
+        checkout.assert_not_called()
+        self.assertIn(
+            "automation.json#conventions.standardsRepository / docs/conventions/source-control.yaml names other/standards, not melodic-software/standards",
+            str(raised.exception),
+        )
 
     def test_unreadable_standards_fails_closed(self) -> None:
         """The real download-standards read: a ref it cannot resolve fails the run."""

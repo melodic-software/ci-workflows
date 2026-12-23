@@ -1,8 +1,5 @@
 import type { JudgeProvenance, WorkItemId } from "#shared/kernel/index.ts";
-import {
-  renderStickyCard,
-  type StickyCardLink,
-} from "#shared/presentation/index.ts";
+import { renderStickyCard, type StickyCardLink } from "#shared/presentation/index.ts";
 
 export interface ExplorationCommentInput {
   readonly workItemId: WorkItemId;
@@ -16,15 +13,11 @@ export interface ExplorationCommentInput {
 }
 
 /** Render a canonical `<!-- automation-exploration -->` sticky work-item comment. */
-export function renderExplorationComment(
-  input: ExplorationCommentInput,
-): string {
+export function renderExplorationComment(input: ExplorationCommentInput): string {
   const stickyOutcome = input.outcome === "blocked" ? "blocked" : "pass";
   const bullets = [
     ...(input.findings ?? []),
-    ...(input.disclosedLimits ?? []).map(
-      (limit) => `Disclosed limit: ${limit}`,
-    ),
+    ...(input.disclosedLimits ?? []).map((limit) => `Disclosed limit: ${limit}`),
   ];
 
   return renderStickyCard({

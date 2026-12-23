@@ -23,14 +23,7 @@ function isVariableUnavailable(error) {
   return status === 404 || status === 403;
 }
 
-async function resolveFallback({
-  github,
-  context,
-  core,
-  property,
-  status,
-  env,
-}) {
+async function resolveFallback({ github, context, core, property, status, env }) {
   const fallbackValue = String(env.FALLBACK_VALUE ?? "").trim();
   if (fallbackValue.length > 0) {
     const enabled = fallbackValue.toLowerCase() === "true";
@@ -44,10 +37,10 @@ async function resolveFallback({
   const fallbackVariable = String(env.FALLBACK_VARIABLE ?? "").trim();
   if (fallbackVariable.length > 0) {
     try {
-      const { data } = await github.request(
-        "GET /repos/{owner}/{repo}/actions/variables/{name}",
-        { ...context.repo, name: fallbackVariable },
-      );
+      const { data } = await github.request("GET /repos/{owner}/{repo}/actions/variables/{name}", {
+        ...context.repo,
+        name: fallbackVariable,
+      });
       const value = String(data?.value ?? "").trim();
       const enabled = value.toLowerCase() === "true";
       core.notice(
@@ -86,10 +79,7 @@ async function readOptInProperty({ github, context, core, env = process.env }) {
   }
   let data;
   try {
-    ({ data } = await github.request(
-      "GET /repos/{owner}/{repo}/properties/values",
-      context.repo,
-    ));
+    ({ data } = await github.request("GET /repos/{owner}/{repo}/properties/values", context.repo));
   } catch (error) {
     if (!isCustomPropertiesUnavailable(error)) throw error;
     const enabled = await resolveFallback({

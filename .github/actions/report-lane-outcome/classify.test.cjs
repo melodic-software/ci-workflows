@@ -5,9 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-const {
-  makeTemporaryDirectory,
-} = require("../../scripts/temporary-directories.cjs");
+const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 const {
   apiErrorFacts,
   classifyExecutionFile,
@@ -22,14 +20,12 @@ const {
 } = require("./classify.cjs");
 
 function recordOf(run, inputs) {
-  return laneReport(run, { laneId: "pr-review", outcome: "failure", ...inputs })
-    .record;
+  return laneReport(run, { laneId: "pr-review", outcome: "failure", ...inputs }).record;
 }
 
 const CANARY = "canary-never-publish-this";
 
-const DIAGNOSTIC =
-  "[ede_diagnostic] result_type=api_error last_content_type=text stop_reason=null"; // spellchecker:disable-line
+const DIAGNOSTIC = "[ede_diagnostic] result_type=api_error last_content_type=text stop_reason=null"; // spellchecker:disable-line
 
 const temporaryDirectory = makeTemporaryDirectory("classify-");
 const executionFile = path.join(temporaryDirectory, "execution.json");
@@ -82,11 +78,7 @@ function run(contents) {
 
 function assertClass(label, expectedClass, contents) {
   const { reviewDetail, failureClass } = run(contents);
-  assert.equal(
-    failureClass,
-    expectedClass,
-    `${label}: class (detail: ${reviewDetail})`,
-  );
+  assert.equal(failureClass, expectedClass, `${label}: class (detail: ${reviewDetail})`);
   assert.ok(
     !`${reviewDetail}${failureClass}`.includes(CANARY),
     `${label}: free-text field reached an output surface`,
@@ -121,11 +113,7 @@ test("a status present but null is treated as absent, so the substring pass runs
 });
 
 function assertTypeClass(errorType, expectedClass) {
-  assertClass(
-    errorType,
-    expectedClass,
-    errorMessage([DIAGNOSTIC, apiErrorBody(errorType)]),
-  );
+  assertClass(errorType, expectedClass, errorMessage([DIAGNOSTIC, apiErrorBody(errorType)]));
 }
 
 test("the error-variant substring pass, one case per allowlisted token", () => {
@@ -196,9 +184,7 @@ test("an error result keeps its errors[] class", () => {
       subtype: "error_during_execution",
       is_error: true,
       num_turns: 20,
-      errors: [
-        'APIError: {"type":"error","error":{"type":"authentication_error","message":"x"}}',
-      ],
+      errors: ['APIError: {"type":"error","error":{"type":"authentication_error","message":"x"}}'],
     },
   ]);
   assert.equal(classifyExecutionFile(file).failureClass, "auth");
@@ -215,18 +201,13 @@ test("a success result is not a turn stop, however many turns it reports", () =>
     },
   ]);
   assert.equal(classifyExecutionFile(executionFile).failureClass, "other");
-  assertClass(
-    "429 after many turns",
-    "rate-limit",
-    resultMessage(429, { num_turns: 16 }),
-  );
+  assertClass("429 after many turns", "rate-limit", resultMessage(429, { num_turns: 16 }));
 });
 
 test("a step that ran its whole budget classifies as timeout, file or not", () => {
-  const missing = classifyExecutionFile(
-    path.join(temporaryDirectory, "never-written.json"),
-    { timedOut: true },
-  );
+  const missing = classifyExecutionFile(path.join(temporaryDirectory, "never-written.json"), {
+    timedOut: true,
+  });
   assert.equal(missing.failureClass, "timeout");
   assert.equal(missing.reviewDetail, "(no execution file was produced)");
 
@@ -267,8 +248,7 @@ test("a failed Bun install with no execution file classifies as install-failed",
   assert.equal(result.reviewDetail, "(no execution file was produced)");
 
   assert.equal(
-    classifyExecutionFile("", { installFailed: true, timedOut: true })
-      .failureClass,
+    classifyExecutionFile("", { installFailed: true, timedOut: true }).failureClass,
     "timeout",
   );
 
@@ -281,9 +261,7 @@ test("a failed Bun install with no execution file classifies as install-failed",
 });
 
 test("error_type carries the matched allowlist token on the substring path only", () => {
-  const substring = run(
-    errorMessage([DIAGNOSTIC, apiErrorBody("billing_error")]),
-  );
+  const substring = run(errorMessage([DIAGNOSTIC, apiErrorBody("billing_error")]));
   const substringProjection = JSON.parse(substring.reviewDetail);
   assert.equal(substring.failureClass, "auth");
   assert.equal(substringProjection.error_type, "billing_error");
@@ -329,20 +307,10 @@ test("the run record reads turns and modelUsage keys from the result message", (
 });
 
 test("the run record's costUsd is the result's total_cost_usd, a finite non-negative number", () => {
-  assert.equal(
-    record([{ type: "result", num_turns: 1, total_cost_usd: 0.25 }]).costUsd,
-    0.25,
-  );
-  assert.equal(
-    record([{ type: "result", num_turns: 1, total_cost_usd: 0 }]).costUsd,
-    0,
-  );
+  assert.equal(record([{ type: "result", num_turns: 1, total_cost_usd: 0.25 }]).costUsd, 0.25);
+  assert.equal(record([{ type: "result", num_turns: 1, total_cost_usd: 0 }]).costUsd, 0);
   for (const bad of [-1, "0.25", null, true, { usd: 1 }]) {
-    assert.equal(
-      record([{ type: "result", total_cost_usd: bad }]).costUsd,
-      null,
-      String(bad),
-    );
+    assert.equal(record([{ type: "result", total_cost_usd: bad }]).costUsd, null, String(bad));
   }
   assert.equal(record([{ type: "result", num_turns: 1 }]).costUsd, null);
 });
@@ -465,13 +433,7 @@ test("record facts: a fallback reason rides on the record only from its vocabula
   });
   assert.deepEqual(fallback.fallback, { reason: "limit-stop" });
   assert.equal(fallback.credential.role, "FALLBACK");
-  for (const forged of [
-    "",
-    "Auth",
-    "Credit-Stop",
-    " no-key",
-    "credit-stop\n::error::x",
-  ]) {
+  for (const forged of ["", "Auth", "Credit-Stop", " no-key", "credit-stop\n::error::x"]) {
     assert.equal(
       "fallback" in recordOf(run, { credential, fallbackReason: forged }),
       false,
@@ -556,10 +518,7 @@ const OBSERVED_SPEND_LIMIT = [
 test("credit-stop: the observed workspace spend-limit result (CLI 2.1.302)", () => {
   const options = { detectCreditStop: true, exitCode: 1 };
   assert.equal(classifyStop(OBSERVED_SPEND_LIMIT, options), "credit-stop");
-  assert.equal(
-    creditStopResetsAt(OBSERVED_SPEND_LIMIT),
-    "2026-11-01T00:00:00Z",
-  );
+  assert.equal(creditStopResetsAt(OBSERVED_SPEND_LIMIT), "2026-11-01T00:00:00Z");
 });
 
 test("auth: the observed rejected-key result (CLI 2.1.302) is never credit-stop", () => {
@@ -588,23 +547,14 @@ test("auth: the observed rejected-key result (CLI 2.1.302) is never credit-stop"
       usage: { input_tokens: 0, output_tokens: 0 },
     },
   ];
-  assert.equal(
-    classifyStop(rejected, { detectCreditStop: true, exitCode: 1 }),
-    "auth",
-  );
+  assert.equal(classifyStop(rejected, { detectCreditStop: true, exitCode: 1 }), "auth");
 });
 
 test("credit-stop: callers that do not opt in keep the existing class", () => {
   assert.equal(classifyStop(stopMessages(), {}), "other");
+  assert.equal(classifyStop(stopMessages({ status: 402, error: "billing_error" }), {}), "auth");
   assert.equal(
-    classifyStop(stopMessages({ status: 402, error: "billing_error" }), {}),
-    "auth",
-  );
-  assert.equal(
-    classifyStop(
-      stopMessages({ status: 429, error: "rate_limit", text: TIER_CAP_TEXT }),
-      {},
-    ),
+    classifyStop(stopMessages({ status: 429, error: "rate_limit", text: TIER_CAP_TEXT }), {}),
     "rate-limit",
   );
 });
@@ -621,26 +571,18 @@ test("credit-stop: self-set spend limit, tier spend cap and 402 billing", () => 
     "credit-stop",
   );
   assert.equal(
-    classifyStop(
-      stopMessages({ status: 429, error: "rate_limit", text: TIER_CAP_TEXT }),
-      options,
-    ),
+    classifyStop(stopMessages({ status: 429, error: "rate_limit", text: TIER_CAP_TEXT }), options),
     "credit-stop",
   );
   assert.equal(
-    classifyStop(
-      stopMessages({ status: null, error: "billing_error" }),
-      options,
-    ),
+    classifyStop(stopMessages({ status: null, error: "billing_error" }), options),
     "credit-stop",
   );
 });
 
 test("credit-stop: the tier spend cap's documented regain time is its reset", () => {
   assert.equal(
-    creditStopResetsAt(
-      stopMessages({ status: 429, error: "rate_limit", text: TIER_CAP_TEXT }),
-    ),
+    creditStopResetsAt(stopMessages({ status: 429, error: "rate_limit", text: TIER_CAP_TEXT })),
     "2026-09-01T00:00:00Z",
   );
   assert.equal(creditStopResetsAt(stopMessages()), null);
@@ -659,10 +601,7 @@ test("credit-stop: never on a throttle 429, an auth failure or exit 0", () => {
     false,
   );
   assert.equal(
-    isCreditStop(
-      stopMessages({ status: 401, error: "authentication_failed" }),
-      { exitCode: 1 },
-    ),
+    isCreditStop(stopMessages({ status: 401, error: "authentication_failed" }), { exitCode: 1 }),
     false,
   );
   assert.equal(isCreditStop(stopMessages(), { exitCode: 0 }), false);
@@ -671,10 +610,7 @@ test("credit-stop: never on a throttle 429, an auth failure or exit 0", () => {
 test("credit-stop: never when the model could have written the text", () => {
   const options = { exitCode: 1 };
   assert.equal(isCreditStop(stopMessages({ toolUse: true }), options), false);
-  assert.equal(
-    isCreditStop(stopMessages({ outputTokens: 12 }), options),
-    false,
-  );
+  assert.equal(isCreditStop(stopMessages({ outputTokens: 12 }), options), false);
   assert.equal(
     isCreditStop(
       stopMessages({
@@ -717,10 +653,7 @@ test("api error facts: a 403's type, error_code and request_id from the CLI's ow
     requestId: "req_fake0000000000000000",
   });
   const none = { errorType: null, errorCode: null, requestId: null };
-  assert.deepEqual(
-    apiErrorFacts(permissionMessages({ outputTokens: 3 })),
-    none,
-  );
+  assert.deepEqual(apiErrorFacts(permissionMessages({ outputTokens: 3 })), none);
   assert.deepEqual(
     apiErrorFacts(
       permissionMessages({
@@ -745,10 +678,7 @@ test("record facts: error facts ride on the record only on a failure", () => {
     code: "workspace_access_denied",
     requestId: "req_fake0000000000000000",
   });
-  assert.equal(
-    "error" in recordOf(run, { outcome: "success", credential }),
-    false,
-  );
+  assert.equal("error" in recordOf(run, { outcome: "success", credential }), false);
 });
 
 test("credit-stop: a 403 is never a credit stop, whatever its text", () => {
@@ -759,11 +689,7 @@ test("credit-stop: a 403 is never a credit stop, whatever its text", () => {
       text: "Your credit balance is too low",
     });
     assert.equal(isCreditStop(messages, { exitCode: 1 }), false, error);
-    assert.equal(
-      classifyStop(messages, { detectCreditStop: true, exitCode: 1 }),
-      "auth",
-      error,
-    );
+    assert.equal(classifyStop(messages, { detectCreditStop: true, exitCode: 1 }), "auth", error);
   }
 });
 
@@ -806,10 +732,7 @@ test("lane record: the credential's kind and role come from the secret name", ()
         role: "PR_REVIEW",
       },
     ],
-    [
-      "CLAUDE_CODE_OAUTH_TOKEN",
-      { secret: "CLAUDE_CODE_OAUTH_TOKEN", kind: "oauth-token" },
-    ],
+    ["CLAUDE_CODE_OAUTH_TOKEN", { secret: "CLAUDE_CODE_OAUTH_TOKEN", kind: "oauth-token" }],
   ]) {
     const { record, missing } = laneReport(run, {
       laneId: "pr-review",
@@ -839,13 +762,7 @@ test("lane record: the credential's kind and role come from the secret name", ()
 
 test("lane record: a lane id outside the pattern writes no record", () => {
   const run = { turns: null, models: [] };
-  for (const laneId of [
-    "",
-    "Pr-review",
-    "-pr-review",
-    "pr_review",
-    "a".repeat(65),
-  ]) {
+  for (const laneId of ["", "Pr-review", "-pr-review", "pr_review", "a".repeat(65)]) {
     const { record, missing } = laneReport(run, {
       laneId,
       outcome: "success",
@@ -1004,12 +921,7 @@ test("lane record: costUsd rides on every outcome and is omitted when unknown", 
   assert.equal("costUsd" in unknown.record, false);
 });
 
-const windowEvent = (
-  status,
-  rateLimitType,
-  utilization,
-  resetsAt = NEW_YEAR,
-) => ({
+const windowEvent = (status, rateLimitType, utilization, resetsAt = NEW_YEAR) => ({
   type: "rate_limit_event",
   rate_limit_info: { status, resetsAt, rateLimitType, utilization },
 });
@@ -1064,10 +976,7 @@ test("rate-limit windows: only the documented windows, statuses and 0-1 fraction
 
 const legLogFile = path.join(temporaryDirectory, "run-claude-cli-log.jsonl");
 function legLog(...records) {
-  fs.writeFileSync(
-    legLogFile,
-    `${records.map((r) => JSON.stringify(r)).join("\n")}\n`,
-  );
+  fs.writeFileSync(legLogFile, `${records.map((r) => JSON.stringify(r)).join("\n")}\n`);
   return readLegLog(legLogFile);
 }
 
@@ -1140,10 +1049,7 @@ test("the leg log's values are re-checked: a forged value is dropped, the rest k
   fs.writeFileSync(legLogFile, "not json\n");
   assert.deepEqual(readLegLog(legLogFile), none);
   assert.deepEqual(readLegLog(""), none);
-  assert.deepEqual(
-    readLegLog(path.join(temporaryDirectory, "never-written.jsonl")),
-    none,
-  );
+  assert.deepEqual(readLegLog(path.join(temporaryDirectory, "never-written.jsonl")), none);
 });
 
 test("lane record: usage and windows ride on the record", () => {
@@ -1190,13 +1096,7 @@ test("lane record: past 1,024 characters models go first, then usage, and the re
     cacheCreation: Number.MAX_SAFE_INTEGER,
   };
   const windows = Object.fromEntries(
-    [
-      "five_hour",
-      "seven_day",
-      "seven_day_opus",
-      "seven_day_sonnet",
-      "overage",
-    ].map((w) => [
+    ["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet", "overage"].map((w) => [
       w,
       {
         utilization: 0.99,
@@ -1247,12 +1147,7 @@ test("lane record: past 1,024 characters models go first, then usage, and the re
 });
 
 test("rate-limit windows read the snake_case form as well as the camelCase one", () => {
-  const snake = (
-    status,
-    rate_limit_type,
-    utilization,
-    resets_at = NEW_YEAR,
-  ) => ({
+  const snake = (status, rate_limit_type, utilization, resets_at = NEW_YEAR) => ({
     type: "rate_limit_event",
     rate_limit_info: { status, rate_limit_type, utilization, resets_at },
   });
@@ -1298,9 +1193,7 @@ test("resets and its window come from a rejected event in either field form", ()
 const shellUse = (id, name = "Bash") => ({
   type: "assistant",
   message: {
-    content: [
-      { type: "tool_use", id, name, input: { command: "gh pr diff 7" } },
-    ],
+    content: [{ type: "tool_use", id, name, input: { command: "gh pr diff 7" } }],
   },
 });
 const shellResult = (id, isError) => ({
@@ -1333,19 +1226,10 @@ const calls = (ids, ok = []) =>
 test("a run whose allowed Bash calls all failed, at least three of them, counts those calls", () => {
   for (const [label, messages, expected] of [
     ["three failed calls", [...calls(["a", "b", "c"]), runResult()], 3],
-    [
-      "four failed beside a denied one",
-      [...calls(["a", "b", "c", "e", "d"]), runResult(["d"])],
-      4,
-    ],
+    ["four failed beside a denied one", [...calls(["a", "b", "c", "e", "d"]), runResult(["d"])], 4],
     [
       "a successful Read is not a working shell",
-      [
-        shellUse("r", "Read"),
-        shellResult("r", false),
-        ...calls(["a", "b", "c"]),
-        runResult(),
-      ],
+      [shellUse("r", "Read"), shellResult("r", false), ...calls(["a", "b", "c"]), runResult()],
       3,
     ],
   ]) {
@@ -1366,24 +1250,15 @@ const DENIED_TEXTS = [
 const textResult = (id, text) => ({
   type: "user",
   message: {
-    content: [
-      { type: "tool_result", tool_use_id: id, content: text, is_error: true },
-    ],
+    content: [{ type: "tool_result", tool_use_id: id, content: text, is_error: true }],
   },
 });
 
 test("a denied call left off permission_denials is still not counted, by its CLI denial text", () => {
   for (const text of DENIED_TEXTS) {
-    const denials = ["x", "y", "z"].flatMap((id) => [
-      shellUse(id),
-      textResult(id, text),
-    ]);
+    const denials = ["x", "y", "z"].flatMap((id) => [shellUse(id), textResult(id, text)]);
     assert.equal(failedShellCalls([...denials, runResult()]), 0, text);
-    assert.equal(
-      failedShellCalls([...denials, ...calls(["a", "b", "c"]), runResult()]),
-      3,
-      text,
-    );
+    assert.equal(failedShellCalls([...denials, ...calls(["a", "b", "c"]), runResult()]), 3, text);
   }
   const arrayed = ["x", "y", "z"].flatMap((id) => [
     shellUse(id),
@@ -1399,31 +1274,16 @@ test("a denied call left off permission_denials is still not counted, by its CLI
 
 test("a run with a working, denied-only, too-short, absent or unanswered shell is not shell-failed", () => {
   for (const [label, messages] of [
-    [
-      "one success among failures",
-      [...calls(["a", "b", "c", "e"], ["e"]), runResult()],
-    ],
+    ["one success among failures", [...calls(["a", "b", "c", "e"], ["e"]), runResult()]],
     ["one normal non-zero exit", [...calls(["a"]), runResult()]],
-    [
-      "two failed calls, below the default 3",
-      [...calls(["a", "b"]), runResult()],
-    ],
+    ["two failed calls, below the default 3", [...calls(["a", "b"]), runResult()]],
     [
       "two failed and a denied call, which does not count",
       [...calls(["a", "b", "d"]), runResult(["d"])],
     ],
-    [
-      "only denied calls",
-      [...calls(["a", "b", "c"]), runResult(["a", "b", "c"])],
-    ],
-    [
-      "no Bash calls",
-      [shellUse("r", "Read"), shellResult("r", true), runResult()],
-    ],
-    [
-      "Bash calls with no result",
-      [shellUse("a"), shellUse("b"), shellUse("c"), runResult()],
-    ],
+    ["only denied calls", [...calls(["a", "b", "c"]), runResult(["a", "b", "c"])]],
+    ["no Bash calls", [shellUse("r", "Read"), shellResult("r", true), runResult()]],
+    ["Bash calls with no result", [shellUse("a"), shellUse("b"), shellUse("c"), runResult()]],
     ["no messages", []],
   ]) {
     assert.equal(failedShellCalls(messages), 0, label);

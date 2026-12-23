@@ -8,6 +8,7 @@ import {
   type SimplifyTrigger,
   selectSimplifyTargets,
 } from "#automation-core";
+
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import {
   readRawLaneOutput,
@@ -26,10 +27,7 @@ function planSimplifyExecution(
   const prNumber = Number(payload.prNumber ?? 0);
   const explicitTargets = toStringArray(payload.targets);
   const explicitHead = nonBlankString(payload.explicitHeadSha) !== undefined;
-  const isManual =
-    payload.manualDispatch === true ||
-    explicitTargets.length > 0 ||
-    explicitHead;
+  const isManual = payload.manualDispatch === true || explicitTargets.length > 0 || explicitHead;
   const explicitTrigger =
     payload.trigger === "pre-review" ||
     payload.trigger === "post-merge-count" ||
@@ -37,13 +35,8 @@ function planSimplifyExecution(
       ? payload.trigger
       : undefined;
   const trigger: SimplifyTrigger =
-    explicitTrigger ??
-    (prNumber > 0 ? "pre-review" : config.simplification.trigger);
-  const {
-    cadence: configuredCadence,
-    everyMerges,
-    intervalHours,
-  } = config.simplification;
+    explicitTrigger ?? (prNumber > 0 ? "pre-review" : config.simplification.trigger);
+  const { cadence: configuredCadence, everyMerges, intervalHours } = config.simplification;
   let policyCadence = configuredCadence;
   if (
     trigger === "post-merge-interval" &&
@@ -63,19 +56,17 @@ function planSimplifyExecution(
     mergesSinceLastRun: Number(payload.mergesSinceLastRun ?? 0),
     commitsSinceLastRun: Number(payload.commitsSinceLastRun ?? 0),
     hoursSinceLastRun: Number(payload.hoursSinceLastRun ?? 0),
-    ...(typeof payload.hasPriorRun === "boolean"
-      ? { hasPriorRun: payload.hasPriorRun }
-      : {}),
+    ...(typeof payload.hasPriorRun === "boolean" ? { hasPriorRun: payload.hasPriorRun } : {}),
     preReviewRequested: prNumber > 0 || isManual,
   });
   const changedFiles = toStringArray(payload.changedFiles);
-  const candidates = (
-    explicitTargets.length > 0 ? explicitTargets : changedFiles
-  ).map((p, idx) => ({
-    path: p,
-    lineDelta: 10,
-    complexityScore: Math.max(1, 100 - idx),
-  }));
+  const candidates = (explicitTargets.length > 0 ? explicitTargets : changedFiles).map(
+    (p, idx) => ({
+      path: p,
+      lineDelta: 10,
+      complexityScore: Math.max(1, 100 - idx),
+    }),
+  );
   const maxFiles =
     typeof payload.maxFiles === "number" && payload.maxFiles > 0
       ? Math.trunc(payload.maxFiles)
@@ -93,21 +84,19 @@ function planSimplifyExecution(
       "simplify-should-run": String(shouldRun),
       "simplify-pre-review": String(trigger === "pre-review"),
       "simplify-trigger": trigger,
-      "simplify-reason": !stageEnabled
-        ? "Stage code-simplification disabled in configuration"
-        : plan.targetPaths.length === 0
+      "simplify-reason": stageEnabled
+        ? plan.targetPaths.length === 0
           ? "No changed or target files found in simplification scope"
           : payload.hasOpenSimplifyPr === true
             ? "An open chore/simplify-batch pull request already exists"
-            : cadence.reason,
+            : cadence.reason
+        : "Stage code-simplification disabled in configuration",
     },
     summaryMarkdown: "",
   };
 }
 
-function evaluateSimplifyOutput(
-  payload: Readonly<Record<string, unknown>>,
-): CommandResult {
+function evaluateSimplifyOutput(payload: Readonly<Record<string, unknown>>): CommandResult {
   const evaluated = evaluateSimplifyResult({
     rawOutput: readRawLaneOutput(payload),
     hasPatchArtifact: Boolean(payload.hasPatchArtifact),
@@ -120,9 +109,7 @@ function evaluateSimplifyOutput(
     ...(typeof payload.baseBranch === "string" && payload.baseBranch !== ""
       ? { baseBranch: payload.baseBranch }
       : {}),
-    ...(Array.isArray(payload.targets)
-      ? { targets: toStringArray(payload.targets) }
-      : {}),
+    ...(Array.isArray(payload.targets) ? { targets: toStringArray(payload.targets) } : {}),
   });
   writeLaneDocuments(payload, evaluated);
   return {

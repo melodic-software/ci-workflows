@@ -2,18 +2,18 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+
 import {
   compileAutomationSchema,
   findRepoRoot,
 } from "#shared/runtime/automation-schema.fixture.ts";
+
 import { loadConfigStrict, parseAutomationConfig } from "./index.ts";
 
 function rejectionsFor(config: Readonly<Record<string, unknown>>): string[] {
   const outcome = parseAutomationConfig({ schemaVersion: 1, ...config });
   assert.equal(outcome.ok, false);
-  return outcome.rejections.map(
-    ({ path, message, code }) => `${path} | ${message} | ${code}`,
-  );
+  return outcome.rejections.map(({ path, message, code }) => `${path} | ${message} | ${code}`);
 }
 
 test("invalid enum, boolean, and integer fields keep their exact rejection text and order", () => {
@@ -63,18 +63,12 @@ test("invalid enum, boolean, and integer fields keep their exact rejection text 
 
 test("checks takes exactly the keys of the schema and rejects others by name", () => {
   const { checks } = JSON.parse(
-    readFileSync(
-      path.join(findRepoRoot(), "schemas/v1/automation.schema.json"),
-      "utf8",
-    ),
+    readFileSync(path.join(findRepoRoot(), "schemas/v1/automation.schema.json"), "utf8"),
   ).properties;
   const outcome = parseAutomationConfig({
     schemaVersion: 1,
     checks: Object.fromEntries(
-      [...Object.keys(checks.properties), "runCheck"].map((key) => [
-        key,
-        undefined,
-      ]),
+      [...Object.keys(checks.properties), "runCheck"].map((key) => [key, undefined]),
     ),
   });
   assert.equal(outcome.ok, false);
@@ -158,10 +152,7 @@ test("capabilities keep every setting they are given, leave a missing value out,
 
 test("a capability and its activities take exactly the keys of the schema, and both reject a misspelled switch", () => {
   const { properties } = JSON.parse(
-    readFileSync(
-      path.join(findRepoRoot(), "schemas/v1/automation.schema.json"),
-      "utf8",
-    ),
+    readFileSync(path.join(findRepoRoot(), "schemas/v1/automation.schema.json"), "utf8"),
   ).$defs.capabilityPolicy;
   const withCapability = (entry: object) => ({
     capabilities: { "recover-red-main": entry },
@@ -169,9 +160,7 @@ test("a capability and its activities take exactly the keys of the schema, and b
   const withActivity = (entry: object) =>
     withCapability({ activities: { "push-red-main-revert": entry } });
   const everyKeyOf = (schemaProperties: object) =>
-    Object.fromEntries(
-      Object.keys(schemaProperties).map((key) => [key, undefined]),
-    );
+    Object.fromEntries(Object.keys(schemaProperties).map((key) => [key, undefined]));
   for (const config of [
     withCapability(everyKeyOf(properties)),
     withActivity({
@@ -184,11 +173,7 @@ test("a capability and its activities take exactly the keys of the schema, and b
 
   const validate = compileAutomationSchema();
   for (const [config, where, label] of [
-    [
-      withCapability({ enable: false }),
-      "capabilities.recover-red-main",
-      "capability property",
-    ],
+    [withCapability({ enable: false }), "capabilities.recover-red-main", "capability property"],
     [
       withActivity({ enable: false, effect: "branch-push" }),
       "capabilities.recover-red-main.activities.push-red-main-revert",
@@ -239,10 +224,7 @@ test("a configured implementation.inlineRefine.enabled reaches the resolved conf
 test("loadConfigStrict accepts every form of its input and still rejects a document with an option name", () => {
   const jsonText = JSON.stringify({ schemaVersion: 1 });
   assert.deepEqual(loadConfigStrict({ jsonText }), loadConfigStrict(jsonText));
-  assert.equal(
-    loadConfigStrict({ sourcePath: "x.json", env: {} }).policy.path,
-    "x.json",
-  );
+  assert.equal(loadConfigStrict({ sourcePath: "x.json", env: {} }).policy.path, "x.json");
   assert.throws(
     () => loadConfigStrict({ schemaVersion: 1, env: {} }),
     /Unknown top-level key "env"/u,

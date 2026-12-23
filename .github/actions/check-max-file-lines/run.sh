@@ -118,36 +118,22 @@ case "$subcommand" in
     fi
     mode="${MODE:-auto}"
     base_ref="$(normalize_base_ref "${BASE_REF:-}")"
-    has_base_ref=false
-    if [[ -n "$base_ref" ]] && git rev-parse --verify --quiet "refs/remotes/origin/${base_ref}" >/dev/null; then
-      has_base_ref=true
-    fi
     case "$mode" in
       auto)
-        if [[ -f ".github/max-file-lines.json" ]] ||
-          { [[ "$has_base_ref" == "true" ]] && git cat-file -e "refs/remotes/origin/${base_ref}:.github/max-file-lines.json" 2>/dev/null; }; then
-          effective_mode="enforcing"
-        else
-          effective_mode="advisory"
-        fi
+        mode=enforcing
         ;;
-      enforcing | advisory)
-        effective_mode="$mode"
-        ;;
+      enforcing | advisory) ;;
       *)
         echo "check-max-file-lines: invalid mode '$mode' (expected auto, enforcing, or advisory)" >&2
         exit 1
         ;;
     esac
-    args=(--root . --mode "$effective_mode")
+    args=(--root . --mode "$mode")
     if [[ -n "${REPO:-}" ]]; then
       args+=(--repo "$REPO")
     fi
-    if [[ "$has_base_ref" == "true" ]]; then
-      args+=(--base-ref "origin/${base_ref}")
-    fi
-    if [[ "${STRICT_RATCHET:-false}" == "true" ]]; then
-      args+=(--strict-ratchet)
+    if [[ -n "$base_ref" ]]; then
+      args+=(--base-ref "refs/remotes/origin/${base_ref}")
     fi
     node "$checker" "${args[@]}"
     ;;

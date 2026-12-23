@@ -1,26 +1,16 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const SCRIPT = fileURLToPath(
-  new URL("resolve-effective-config.sh", import.meta.url),
-);
+const SCRIPT = fileURLToPath(new URL("resolve-effective-config.sh", import.meta.url));
 const FULL_CONFIG =
   'rules:\n  unpinned-uses:\n    config:\n      policies:\n        "*": hash-pin\n';
-const STEP_OVERLAY =
-  "rules:\n  github-app:\n    ignore:\n      - release.yml#token\n";
-const TOKEN_JOB =
-  "jobs:\n  publish:\n    steps:\n      - id: token\n        uses: x/y@v1\n";
+const STEP_OVERLAY = "rules:\n  github-app:\n    ignore:\n      - release.yml#token\n";
+const TOKEN_JOB = "jobs:\n  publish:\n    steps:\n      - id: token\n        uses: x/y@v1\n";
 const NO_TOKEN_JOB = "jobs:\n  publish:\n    steps:\n      - run: 'true'\n";
 
 type Overlays = {
@@ -53,9 +43,7 @@ function resolve(context: TestContext, { base, localBase, head }: Overlays) {
       GITHUB_OUTPUT: output,
       CALLER_CONFIG: path.join(root, "temp", "zizmor-base-config.yml"),
       LOCAL_OVERLAY:
-        localBase === undefined
-          ? ""
-          : write("temp/zizmor-base-local-overlay.yml", localBase),
+        localBase === undefined ? "" : write("temp/zizmor-base-local-overlay.yml", localBase),
       STANDARDS_CHECKOUT: path.join(root, "standards"),
     },
   });

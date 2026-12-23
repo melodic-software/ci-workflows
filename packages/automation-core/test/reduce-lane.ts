@@ -8,9 +8,7 @@ export const HEAD_SHA = "a".repeat(40);
 
 export type ReviewLane = "code-review" | "security-review";
 
-type CodexFallback = NonNullable<
-  ReducePrPipelineVerdictsParams["codexFallback"]
->;
+type CodexFallback = NonNullable<ReducePrPipelineVerdictsParams["codexFallback"]>;
 
 /** Reduces a pull request where only one review lane ran, over one partition. */
 export function reduceReviewLane(
@@ -39,11 +37,6 @@ export function reduceReviewLane(
   });
 }
 
-export function findingsCountOf(
-  lane: ReviewLane,
-  result: ReducedPipelineVerdicts,
-): number | null {
-  return lane === "code-review"
-    ? result.codeFindingsCount
-    : result.securityFindingsCount;
+export function findingsCountOf(lane: ReviewLane, result: ReducedPipelineVerdicts): number | null {
+  return lane === "code-review" ? result.codeFindingsCount : result.securityFindingsCount;
 }

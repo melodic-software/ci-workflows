@@ -10,20 +10,9 @@ const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const { readOptInProperty } = require(
-  path.join(
-    __dirname,
-    "..",
-    "actions",
-    "check-opt-in-property",
-    "read-property.cjs",
-  ),
+  path.join(__dirname, "..", "actions", "check-opt-in-property", "read-property.cjs"),
 );
-const reportActionDir = path.join(
-  __dirname,
-  "..",
-  "actions",
-  "report-online-links",
-);
+const reportActionDir = path.join(__dirname, "..", "actions", "report-online-links");
 const reportScript = path.join(reportActionDir, "write-report.sh");
 const resolveConfigScript = path.join(
   __dirname,
@@ -46,23 +35,9 @@ const source = fs.readFileSync(
 );
 const workflow = parseWorkflow(source);
 const job = workflow.jobs["check-links"];
-const [
-  gate,
-  checkout,
-  config,
-  standards,
-  installLychee,
-  lychee,
-  report,
-  dead,
-  upload,
-] = job.steps;
+const [gate, checkout, config, standards, installLychee, lychee, report, dead, upload] = job.steps;
 
-async function runGate({
-  eventName,
-  properties,
-  optInProperty = "link-check-online",
-}) {
+async function runGate({ eventName, properties, optInProperty = "link-check-online" }) {
   const outputs = {};
   const failed = [];
   const requests = [];
@@ -149,12 +124,8 @@ exit "$FAKE_EXIT"
     status: result.status,
     log: `${result.stdout}${result.stderr}`,
     output: fs.readFileSync(outputPath, "utf8"),
-    argv: fs.existsSync(capturePath)
-      ? JSON.parse(fs.readFileSync(capturePath, "utf8"))
-      : undefined,
-    token: fs.existsSync(tokenPath)
-      ? fs.readFileSync(tokenPath, "utf8")
-      : undefined,
+    argv: fs.existsSync(capturePath) ? JSON.parse(fs.readFileSync(capturePath, "utf8")) : undefined,
+    token: fs.existsSync(tokenPath) ? fs.readFileSync(tokenPath, "utf8") : undefined,
   };
 }
 
@@ -172,10 +143,7 @@ test("lychee installs via shared install-lychee and hands a verbose JSON report 
   assert.equal(gate.with["opt-in-property"], `\${{ inputs.opt-in-property }}`);
   assert.equal(report.uses, "$/.github/actions/report-online-links");
   assert.equal(report.with.report, lychee.env.REPORT);
-  assert.equal(
-    report.with["lychee-exit"],
-    `\${{ steps.lychee.outputs.exit_code }}`,
-  );
+  assert.equal(report.with["lychee-exit"], `\${{ steps.lychee.outputs.exit_code }}`);
   assert.equal(checkout.with["persist-credentials"], false);
 
   const run = runLycheeStep({
@@ -249,12 +217,7 @@ test("globs split like extra args: empty adds nothing and malformed quotes fail"
     globs: "'docs/**/*.md' README.md",
   });
   assert.equal(several.status, 0, several.log);
-  assert.deepEqual(several.argv.slice(-4), [
-    "--exclude",
-    "a b",
-    "docs/**/*.md",
-    "README.md",
-  ]);
+  assert.deepEqual(several.argv.slice(-4), ["--exclude", "a b", "docs/**/*.md", "README.md"]);
 
   const malformed = runLycheeStep({ globs: "'unterminated" });
   assert.equal(malformed.status, 1);
@@ -291,10 +254,7 @@ test("the default path layers the caller's lychee.toml over standards'; a named 
     standards.if,
     "steps.gate.outputs.run == 'true' && steps.config.outputs.standards == 'true'",
   );
-  assert.equal(
-    runConfig("lychee.toml", { withFile: false }).output,
-    "standards=true\nfile=\n",
-  );
+  assert.equal(runConfig("lychee.toml", { withFile: false }).output, "standards=true\nfile=\n");
   assert.equal(
     runConfig("lychee.toml", { withFile: true }).output,
     "standards=true\nfile=lychee.toml\n",
@@ -421,10 +381,7 @@ test("broken links fail the job and every list reaches the summary", () => {
   const { status, summary } = runReport(JSON.stringify(recorded), "2");
   assert.equal(status, 1);
   const broken = section(summary, "Broken links");
-  assert.match(
-    broken,
-    /<http:\/\/127\.0\.0\.1:18766\/404\/y> in `docs\/links\.md` at 5:2/u,
-  );
+  assert.match(broken, /<http:\/\/127\.0\.0\.1:18766\/404\/y> in `docs\/links\.md` at 5:2/u);
   assert.match(broken, /\/410\/y>/u);
   assert.match(broken, /\/403\/y>/u);
   assert.match(section(summary, "Timeouts"), /\/hang\/y>/u);
@@ -440,10 +397,7 @@ test("timeouts and accepted 429 and 5xx responses are listed without failing the
   assert.equal(status, 0);
   assert.equal(section(summary, "Broken links"), "");
   assert.match(section(summary, "Timeouts"), /\/hang\/y>/u);
-  assert.match(
-    section(summary, "Accepted 429 and 5xx"),
-    /\/429\/y>[\s\S]*\/503\/y>/u,
-  );
+  assert.match(section(summary, "Accepted 429 and 5xx"), /\/429\/y>[\s\S]*\/503\/y>/u);
 });
 
 test("a run that found no links fails the job", () => {
@@ -513,10 +467,7 @@ test("entries render without a code, without a column, and with odd input names"
       ],
     },
   };
-  const broken = section(
-    runReport(JSON.stringify(odd), "2").summary,
-    "Broken links",
-  );
+  const broken = section(runReport(JSON.stringify(odd), "2").summary, "Broken links");
   assert.equal(
     broken.trim().split("\n").at(-1),
     "* [Network error] <http://127.0.0.1:18766/reset/y> in `` docs/a`b.md `` at 9 | connection reset by peer",
@@ -537,10 +488,7 @@ test("sections are sorted by input and URL and capped with a remainder line", ()
       "a.md": [entry("b"), entry("a")],
     },
   };
-  const broken = section(
-    runReport(JSON.stringify(many), "2", 3).summary,
-    "Broken links",
-  );
+  const broken = section(runReport(JSON.stringify(many), "2", 3).summary, "Broken links");
   const rows = broken.trim().split("\n").slice(2);
   assert.deepEqual(
     rows.map((row) => row.match(/404\/(\w)>|^\* \+\d+ more$/u)[1] ?? row),
@@ -569,9 +517,7 @@ function runDead(reportBody) {
   return {
     status: result.status,
     output: fs.readFileSync(outputPath, "utf8"),
-    links: fs.existsSync(deadPath)
-      ? JSON.parse(fs.readFileSync(deadPath, "utf8"))
-      : undefined,
+    links: fs.existsSync(deadPath) ? JSON.parse(fs.readFileSync(deadPath, "utf8")) : undefined,
   };
 }
 
@@ -591,10 +537,7 @@ test("the workflow names a short-lived dead-links artifact in its outputs, with 
   assert.equal(upload.with.name, `\${{ steps.dead.outputs.artifact }}`);
   assert.equal(upload.with["retention-days"], 3);
   assert.equal(dead.with.report, lychee.env.REPORT);
-  assert.equal(
-    path.basename(dead.with["dead-links"]),
-    path.basename(upload.with.path),
-  );
+  assert.equal(path.basename(dead.with["dead-links"]), path.basename(upload.with.path));
 });
 
 test("broken links become one entry per URL with every location, sorted by URL", () => {
@@ -664,10 +607,7 @@ test("a scheduled run checks links when the property is true", async () => {
     properties: [{ property_name: "link-check-online", value: "true" }],
   });
   assert.deepEqual(outputs, { run: "true" });
-  assert.equal(
-    requests[0].route,
-    "GET /repos/{owner}/{repo}/properties/values",
-  );
+  assert.equal(requests[0].route, "GET /repos/{owner}/{repo}/properties/values");
   assert.deepEqual(requests[0].params, { owner: "o", repo: "r" });
 });
 
@@ -688,8 +628,5 @@ test("a scheduled run skips when the property is unset or false", async () => {
 });
 
 test("a scheduled run whose property read errors fails instead of skipping", async () => {
-  await assert.rejects(
-    runGate({ eventName: "schedule", properties: new Error("403") }),
-    /403/u,
-  );
+  await assert.rejects(runGate({ eventName: "schedule", properties: new Error("403") }), /403/u);
 });

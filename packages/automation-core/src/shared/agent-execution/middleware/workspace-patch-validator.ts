@@ -7,6 +7,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
+
 import { writeIsolatedOutputFile } from "../security.ts";
 import type { ExecutionContext, ExecutionMiddleware } from "./types.ts";
 
@@ -32,10 +33,7 @@ async function defaultGitExecutor(
 
 function isAutomationContextPath(filePath: string): boolean {
   const normalized = filePath.replaceAll("\\", "/").replace(/^\.\//u, "");
-  return (
-    normalized === ".automation-context" ||
-    normalized.startsWith(".automation-context/")
-  );
+  return normalized === ".automation-context" || normalized.startsWith(".automation-context/");
 }
 
 const UNTRACKED = "??";
@@ -67,8 +65,7 @@ function recordReadOnlyChanges(
   after: ReadonlyMap<string, string>,
 ): void {
   const changed = [...after].filter(([entry]) => !before.has(entry));
-  const isLeftover = (code: string) =>
-    code === UNTRACKED && !ctx.exportPatchOnSuccess;
+  const isLeftover = (code: string) => code === UNTRACKED && !ctx.exportPatchOnSuccess;
   const list = (leftover: boolean) =>
     changed
       .filter(([, code]) => isLeftover(code) === leftover)
@@ -77,26 +74,17 @@ function recordReadOnlyChanges(
   const violations = list(false);
   const leftovers = list(true);
   if (violations !== "") {
-    ctx.workspaceViolations.push(
-      `Read-only stage modified workspace paths: ${violations}`,
-    );
+    ctx.workspaceViolations.push(`Read-only stage modified workspace paths: ${violations}`);
   }
   if (leftovers !== "") {
-    ctx.extraProblems.push(
-      `Read-only stage left untracked files: ${leftovers}`,
-    );
+    ctx.extraProblems.push(`Read-only stage left untracked files: ${leftovers}`);
   }
 }
 
-export const withWorkspacePatchValidator: ExecutionMiddleware = async (
-  ctx,
-  next,
-) => {
+export const withWorkspacePatchValidator: ExecutionMiddleware = async (ctx, next) => {
   const workingDir = ctx.invocation.workingDir;
   const runGit = ctx.gitExecutor ?? defaultGitExecutor;
-  const hasGitRepo =
-    fs.existsSync(path.join(workingDir, ".git")) ||
-    ctx.gitExecutor !== undefined;
+  const hasGitRepo = fs.existsSync(path.join(workingDir, ".git")) || ctx.gitExecutor !== undefined;
   const canMutateFiles = ctx.allowedEffects.some(
     (effect) => effect === "branch-push" || effect === "pull-request-write",
   );

@@ -6,6 +6,7 @@
  */
 
 import type { SemanticClassifierOutcome } from "#shared/kernel/index.ts";
+
 import type { ReviewFindingRecord } from "./verdict-types.ts";
 
 export const SECURITY_HOLD_REASON =
@@ -13,9 +14,7 @@ export const SECURITY_HOLD_REASON =
 
 const BLOCKING_SECURITY_SEVERITIES = new Set(["error", "critical"]);
 
-export function hasBlockingSecurityFinding(
-  findings: readonly ReviewFindingRecord[],
-): boolean {
+export function hasBlockingSecurityFinding(findings: readonly ReviewFindingRecord[]): boolean {
   return findings.some((finding) =>
     BLOCKING_SECURITY_SEVERITIES.has(
       String(finding?.severity ?? "")

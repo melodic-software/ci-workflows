@@ -64,8 +64,7 @@ export interface FailureDetail {
 }
 
 export type Result<T, E = FailureDetail> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly error: E };
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: E };
 
 export interface AgentCredential {
   readonly provider: SecretProvider;
@@ -183,9 +182,7 @@ export interface StageReport {
   readonly stageId: string;
   readonly status: "pass" | "fail" | "skip" | "hold";
   readonly summary: string;
-  readonly metrics?:
-    | Readonly<Record<string, number | string | boolean>>
-    | undefined;
+  readonly metrics?: Readonly<Record<string, number | string | boolean>> | undefined;
   readonly findings?: readonly StageFinding[] | undefined;
   readonly judgeProvenance?: JudgeProvenance | undefined;
 }
@@ -207,10 +204,7 @@ export interface StageContext {
 }
 
 export type StageNext = () => Promise<Result<StageReport>>;
-export type StageMiddleware = (
-  ctx: StageContext,
-  next: StageNext,
-) => Promise<Result<StageReport>>;
+export type StageMiddleware = (ctx: StageContext, next: StageNext) => Promise<Result<StageReport>>;
 
 export interface StageHandler {
   readonly stageId: string;

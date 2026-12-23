@@ -50,9 +50,7 @@ interface CompletePartitions {
 }
 
 /** Pack file-chunk pieces into partitions respecting byte & unique-file limits. */
-export function packPiecesIntoPartitions(
-  pieces: readonly DiffPiece[],
-): readonly PackedPartition[] {
+export function packPiecesIntoPartitions(pieces: readonly DiffPiece[]): readonly PackedPartition[] {
   const buckets: MutablePackedBucket[] = [];
   const tierOrder: Record<DiffRiskTier, number> = { A: 0, B: 1, C: 2 };
   const sorted = [...pieces].sort(
@@ -95,16 +93,11 @@ export function packPiecesIntoPartitions(
   );
 }
 
-export function expandPieces(
-  list: readonly ClassifiedDiffFile[],
-): readonly DiffPiece[] {
+export function expandPieces(list: readonly ClassifiedDiffFile[]): readonly DiffPiece[] {
   const out: DiffPiece[] = [];
   for (const f of list) {
     if (!f.patchText) continue;
-    for (const c of splitPatchIntoLineBoundedChunks(
-      f.patchText,
-      PARTITION_MAX_BYTES - 256,
-    )) {
+    for (const c of splitPatchIntoLineBoundedChunks(f.patchText, PARTITION_MAX_BYTES - 256)) {
       out.push(
         Object.freeze({
           filename: f.filename,
@@ -151,9 +144,7 @@ export function selectCompletePartitions(
   const candidate = packed.slice(0, slots);
   const cutFiles = new Set(packed.slice(slots).flatMap((p) => [...p.files]));
   const completeSet = new Set(
-    candidate
-      .flatMap((p) => [...p.files])
-      .filter((filename) => !cutFiles.has(filename)),
+    candidate.flatMap((p) => [...p.files]).filter((filename) => !cutFiles.has(filename)),
   );
   const kept: PackedPartition[] = [];
   for (const partition of candidate) {
@@ -171,9 +162,7 @@ export function selectCompletePartitions(
   }
   return Object.freeze({
     kept: Object.freeze(kept),
-    overflow: Object.freeze(
-      groupFiles.filter((f) => !completeSet.has(f.filename)),
-    ),
+    overflow: Object.freeze(groupFiles.filter((f) => !completeSet.has(f.filename))),
   });
 }
 
@@ -208,8 +197,7 @@ function appendSampledHunks(
     const sampleBudget = Math.min(4096, PARTITION_MAX_BYTES - usedBytes - 64);
     if (sampleBudget < 256) break;
     const sample = truncateUtf8ToBytes(f.patchText, sampleBudget);
-    const suffix =
-      sample.length < f.patchText.length ? "... [truncated sample]\n" : "";
+    const suffix = sample.length < f.patchText.length ? "... [truncated sample]\n" : "";
     const block = `${sample}${sample.endsWith("\n") ? "" : "\n"}${suffix}`;
     const b = utf8ByteLength(block);
     if (usedBytes + b > PARTITION_MAX_BYTES) break;
@@ -229,8 +217,7 @@ export function buildStatSampledText(files: readonly ClassifiedDiffFile[]): {
   readonly text: string;
   readonly sampledFiles: readonly string[];
 } {
-  const header =
-    "# Risk-Prioritized Summary Partition (stat + sampled hunks)\n\n";
+  const header = "# Risk-Prioritized Summary Partition (stat + sampled hunks)\n\n";
   const statLines = files.map(
     (f) =>
       `- ${f.filename} | +${f.additions} -${f.deletions} | ${f.status} | tier=${f.riskTier} (${f.category})`,
@@ -280,9 +267,7 @@ export function finalizePackedPartitions(
           status: p.status,
           risk_tier: p.riskTier,
           part: p.partTotal > 1 ? `${p.partIndex}/${p.partTotal}` : undefined,
-          ...(shared.tier === 2
-            ? { line_start: p.lineStart, line_end: p.lineEnd }
-            : {}),
+          ...(shared.tier === 2 ? { line_start: p.lineStart, line_end: p.lineEnd } : {}),
         })),
         requiredFilesReviewed: [...partition.files],
       }),

@@ -11,10 +11,7 @@ const workflowsDir = path.join(__dirname, "../workflows");
 const workflows = fs
   .readdirSync(workflowsDir)
   .filter((name) => /\.ya?ml$/u.test(name))
-  .map((name) => [
-    name,
-    parseWorkflow(fs.readFileSync(path.join(workflowsDir, name), "utf8")),
-  ]);
+  .map((name) => [name, parseWorkflow(fs.readFileSync(path.join(workflowsDir, name), "utf8"))]);
 const workflowByName = Object.fromEntries(workflows);
 const trustedPromptInputs = Object.fromEntries(
   workflows.flatMap(([name, wf]) => {
@@ -22,8 +19,7 @@ const trustedPromptInputs = Object.fromEntries(
     if (topInput !== undefined) return [[name, topInput.default]];
     for (const job of Object.values(wf.jobs ?? {})) {
       for (const step of job.steps ?? []) {
-        if (step.uses !== "$/.github/actions/resolve-workflow-options")
-          continue;
+        if (step.uses !== "$/.github/actions/resolve-workflow-options") continue;
         const defaultsRaw = step.with?.["defaults-json"];
         if (typeof defaultsRaw !== "string") continue;
         const parsed = JSON.parse(defaultsRaw);
@@ -40,9 +36,7 @@ test("workflows default trusted-prompts-only to true, and each call site passes 
   assert.ok("_execute-agent.yml" in trustedPromptInputs);
   assert.deepEqual(
     trustedPromptInputs,
-    Object.fromEntries(
-      Object.keys(trustedPromptInputs).map((name) => [name, true]),
-    ),
+    Object.fromEntries(Object.keys(trustedPromptInputs).map((name) => [name, true])),
   );
 
   const passes = workflows.flatMap(([name, wf]) =>
@@ -51,9 +45,7 @@ test("workflows default trusted-prompts-only to true, and each call site passes 
         ([, job]) =>
           job.with &&
           ("trusted-prompts-only" in job.with ||
-            String(job.with["options-json"] ?? "").includes(
-              '"trusted-prompts-only":',
-            )),
+            String(job.with["options-json"] ?? "").includes('"trusted-prompts-only":')),
       )
       .map(([jobName, job]) => [
         name,
@@ -99,18 +91,14 @@ test("in workflows declaring trusted-prompts-only, automation-core steps that re
     .flatMap(([name, wf]) =>
       Object.values(wf.jobs ?? {})
         .flatMap((job) => job.steps ?? [])
-        .filter((step) =>
-          /\/run-automation-core(?:@[^/]+)?$/u.test(String(step.uses ?? "")),
-        )
+        .filter((step) => /\/run-automation-core(?:@[^/]+)?$/u.test(String(step.uses ?? "")))
         .map((step) => [`${name}:${step.id ?? step.name}`, step.with ?? {}]),
     );
   assert.deepEqual(
     steps.filter(([, inputs]) => !knownCommands.includes(inputs.command)),
     [],
   );
-  const gated = steps.filter(([, inputs]) =>
-    gatedCommands.includes(inputs.command),
-  );
+  const gated = steps.filter(([, inputs]) => gatedCommands.includes(inputs.command));
   assert.ok(gated.length > 0);
   const gatedInner = `steps.opts.outputs.trusted-prompts-only == 'true' && 'false' || 'true'`;
   const gatedExpressionText = `\${{ ${gatedInner} }}`;
@@ -121,8 +109,7 @@ test("in workflows declaring trusted-prompts-only, automation-core steps that re
       }
       const opts = String(inputs["options-json"] ?? "");
       return !(
-        opts.includes('"allow-workspace-override":') &&
-        opts.includes(`toJSON(${gatedInner})`)
+        opts.includes('"allow-workspace-override":') && opts.includes(`toJSON(${gatedInner})`)
       );
     }),
     [],
@@ -143,13 +130,9 @@ test("in workflows declaring trusted-prompts-only, automation-core steps that re
   const unsafeBatchEntries = gatedBatches.flatMap(([where, inputs]) => {
     let rawPayload = inputs["payload-json"];
     if (typeof rawPayload !== "string") {
-      const m = /"payload-json":"((?:\\.|[^"\\])*)"/u.exec(
-        String(inputs["options-json"] ?? ""),
-      );
+      const m = /"payload-json":"((?:\\.|[^"\\])*)"/u.exec(String(inputs["options-json"] ?? ""));
       assert.ok(m, `${where} batch step has no payload-json in options-json`);
-      rawPayload = JSON.parse(`"${m[1]}"`)
-        .replaceAll("{{", "{")
-        .replaceAll("}}", "}");
+      rawPayload = JSON.parse(`"${m[1]}"`).replaceAll("{{", "{").replaceAll("}}", "}");
     }
     const payload = JSON.parse(rawPayload);
     const entries = Array.isArray(payload) ? payload : payload.steps;
@@ -157,9 +140,7 @@ test("in workflows declaring trusted-prompts-only, automation-core steps that re
     return entries
       .filter(
         (entry) =>
-          Object.keys(entry).some(
-            (key) => !["id", "command", "stage"].includes(key),
-          ) ||
+          Object.keys(entry).some((key) => !["id", "command", "stage"].includes(key)) ||
           entry.command === "batch" ||
           !knownCommands.includes(entry.command),
       )
@@ -214,15 +195,10 @@ test("_partitioned-agent-stage and _execute-agent forward bespoke stage inputs a
 });
 
 test("_execute-agent passes the Claude API key only to an api-key run, and counts the subscription token for it", () => {
-  const source = fs.readFileSync(
-    path.join(__dirname, "../workflows/_execute-agent.yml"),
-    "utf8",
-  );
+  const source = fs.readFileSync(path.join(__dirname, "../workflows/_execute-agent.yml"), "utf8");
   const lines = source
     .split("\n")
-    .filter((line) =>
-      /CLAUDE_API_KEY|toJSON\(\s*secrets|secrets\[/iu.test(line),
-    );
+    .filter((line) => /CLAUDE_API_KEY|toJSON\(\s*secrets|secrets\[/iu.test(line));
   assert.equal(lines.length, 3);
   assert.equal(lines[0].trim(), "CLAUDE_API_KEY:");
   const { jobs } = parseWorkflow(source);

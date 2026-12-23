@@ -22,8 +22,7 @@ interface ParsedHunkHeader {
   readonly contextSuffix: string;
 }
 
-export const HUNK_HEADER_RE =
-  /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/u;
+export const HUNK_HEADER_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/u;
 
 interface MutableHunkBucket {
   lines: string[];
@@ -68,10 +67,7 @@ function advanceBucketCursors(
 function boundLineLength(rawLine: string, maxSingleLineBytes: number): string {
   if (utf8ByteLength(rawLine) <= maxSingleLineBytes) return rawLine;
   const origBytes = utf8ByteLength(rawLine);
-  const clipped = truncateUtf8ToBytes(
-    rawLine,
-    Math.min(8192, maxSingleLineBytes),
-  );
+  const clipped = truncateUtf8ToBytes(rawLine, Math.min(8192, maxSingleLineBytes));
   return `${clipped} ... [truncated line: ${origBytes} B]`;
 }
 
@@ -142,10 +138,7 @@ function splitOversizedHunk(
   });
 }
 
-function collectRawHunks(
-  lines: readonly string[],
-  firstHunkIdx: number,
-): string[][] {
+function collectRawHunks(lines: readonly string[], firstHunkIdx: number): string[][] {
   const hunks: string[][] = [];
   let currentHunk: string[] = [];
   for (let i = firstHunkIdx; i < lines.length; i += 1) {
@@ -241,10 +234,7 @@ export function splitPatchIntoLineBoundedChunks(
   if (lines[lines.length - 1] === "") lines.pop();
   const firstHunkIdx = lines.findIndex((l) => l.startsWith("@@ "));
   if (firstHunkIdx < 0) {
-    const bounded = truncateUtf8ToBytes(
-      normalized,
-      Math.max(256, maxBytes - 64),
-    );
+    const bounded = truncateUtf8ToBytes(normalized, Math.max(256, maxBytes - 64));
     return Object.freeze([
       Object.freeze({
         text: `${bounded}\n`,

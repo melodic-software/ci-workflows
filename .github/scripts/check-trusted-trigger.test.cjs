@@ -38,8 +38,9 @@ const runRoute = (actorId, attempt = 1) => ({
 
 test("check-trusted-trigger GraphQL and config app-field resolution and fail-closed errors", async () => {
   const dir = makeTemporaryDirectory("ctt-app-field-");
-  const { resolveAppFieldFromConfig, resolveAppFieldFromGraphQL } =
-    await import(moduleUrl("app-field.mjs"));
+  const { resolveAppFieldFromConfig, resolveAppFieldFromGraphQL } = await import(
+    moduleUrl("app-field.mjs")
+  );
   const { Stop } = await import(moduleUrl("pull-checks.mjs"));
 
   const jsonPath = path.join(dir, "automation-field-config.json");
@@ -143,10 +144,7 @@ test("check-trusted-trigger GraphQL and config app-field resolution and fail-clo
         name: "Work status",
         option: "agent-ready",
       }),
-    (err) =>
-      err instanceof Stop &&
-      err.reason === "list-unreadable" &&
-      err.fault === true,
+    (err) => err instanceof Stop && err.reason === "list-unreadable" && err.fault === true,
   );
 });
 
@@ -154,9 +152,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
   const dir = makeTemporaryDirectory("ctt-actors-");
   const listPath = makeListFile(dir, ACTORS);
   const { GitHubError } = await import(moduleUrl("github-client.mjs"));
-  const { loadTrustedList, main } = await import(
-    moduleUrl("check-trusted-trigger.mjs")
-  );
+  const { loadTrustedList, main } = await import(moduleUrl("check-trusted-trigger.mjs"));
   loadTrustedList(listPath);
 
   const baseRoutes = {
@@ -467,9 +463,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
 
   const page1Body = {
     total_count: 2,
-    jobs: [
-      { name: "Other / Lint", status: "completed", conclusion: "success" },
-    ],
+    jobs: [{ name: "Other / Lint", status: "completed", conclusion: "success" }],
   };
   Object.defineProperty(page1Body, Symbol.for("github.link"), {
     value: `<https://api.github.com/repos/acme/repo/actions/runs/9001/attempts/1/jobs?per_page=100&page=2>; rel="next"`,
@@ -479,19 +473,17 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
     event: wrEvent,
     routes: {
       ...wrRoutes,
-      "GET /repos/acme/repo/actions/runs/9001/attempts/1/jobs?per_page=100":
-        page1Body,
-      "GET /repos/acme/repo/actions/runs/9001/attempts/1/jobs?per_page=100&page=2":
-        {
-          total_count: 2,
-          jobs: [
-            {
-              name: "Merge / Reconcile",
-              status: "completed",
-              conclusion: "success",
-            },
-          ],
-        },
+      "GET /repos/acme/repo/actions/runs/9001/attempts/1/jobs?per_page=100": page1Body,
+      "GET /repos/acme/repo/actions/runs/9001/attempts/1/jobs?per_page=100&page=2": {
+        total_count: 2,
+        jobs: [
+          {
+            name: "Merge / Reconcile",
+            status: "completed",
+            conclusion: "success",
+          },
+        ],
+      },
     },
     trustedWorkflowRunPath: ".github/workflows/merge-pull-request.yml",
     trustedWorkflowRunJob: "Merge",
@@ -588,9 +580,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
       event: "push",
     },
     "GET /repos/acme/repo/actions/runs/9001/attempts/1/jobs?per_page=100": {
-      jobs: [
-        { name: "Eval / Suite", status: "completed", conclusion: "failure" },
-      ],
+      jobs: [{ name: "Eval / Suite", status: "completed", conclusion: "failure" }],
     },
   };
   const wrFailedEvent = {
@@ -730,19 +720,11 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
 test("verify-trigger.yml switch script handles expected values, opt-ins, and opt-outs", () => {
   const dir = makeTemporaryDirectory("verify-trigger-switches-");
   const wf = parseWorkflow(
-    fs.readFileSync(
-      path.join(REPO_ROOT, ".github/workflows/verify-trigger.yml"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/verify-trigger.yml"), "utf8"),
   );
-  const step = wf.jobs["verify-trigger"].steps.find(
-    (item) => item.id === "switches",
-  );
+  const step = wf.jobs["verify-trigger"].steps.find((item) => item.id === "switches");
   assert.equal(step?.uses, "$/.github/actions/check-kill-switch");
-  const scriptPath = path.join(
-    __dirname,
-    "../actions/check-kill-switch/evaluate.sh",
-  );
+  const scriptPath = path.join(__dirname, "../actions/check-kill-switch/evaluate.sh");
 
   function evalSwitches(extraEnv) {
     const outPath = path.join(dir, `out-${Math.random()}`);
@@ -880,8 +862,9 @@ test("verify-trigger.yml switch script handles expected values, opt-ins, and opt
 });
 
 test("loadAutomationTriggerDefaults defaults to automation.json when config-path is omitted and honors explicit empty opt-out", async () => {
-  const { loadAutomationTriggerDefaults, resolveTrustedTriggerEnv } =
-    await import(moduleUrl("check-trusted-trigger.mjs"));
+  const { loadAutomationTriggerDefaults, resolveTrustedTriggerEnv } = await import(
+    moduleUrl("check-trusted-trigger.mjs")
+  );
   const workspace = makeTemporaryDirectory("trigger-default-config-");
   try {
     fs.writeFileSync(
@@ -903,10 +886,7 @@ test("loadAutomationTriggerDefaults defaults to automation.json when config-path
     const resolved = resolveTrustedTriggerEnv({
       GITHUB_WORKSPACE: workspace,
     });
-    assert.equal(
-      resolved.VERIFY_TRIGGER_SWITCH_NAME,
-      "AUTOMATION_REVIEWS_ENABLED",
-    );
+    assert.equal(resolved.VERIFY_TRIGGER_SWITCH_NAME, "AUTOMATION_REVIEWS_ENABLED");
     assert.equal(resolved.VERIFY_TRIGGER_SWITCH_EXPECTED_VALUE, "true");
 
     const optedOut = loadAutomationTriggerDefaults({

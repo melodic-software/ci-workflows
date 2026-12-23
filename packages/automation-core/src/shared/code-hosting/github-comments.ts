@@ -143,9 +143,7 @@ export async function listIssueComments(
       issue_number: issueNumber,
       per_page: COMMENTS_PER_PAGE,
     });
-    return Array.isArray(paged)
-      ? (paged as readonly GitHubCommentRecord[])
-      : [];
+    return Array.isArray(paged) ? (paged as readonly GitHubCommentRecord[]) : [];
   }
   const maxPages = params.maxPages ?? DEFAULT_MAX_COMMENT_PAGES;
   const collected: GitHubCommentRecord[] = [];
@@ -204,8 +202,7 @@ export async function upsertIssueComment(
     issue_number: issueNumber,
     body,
   });
-  const createdId =
-    typeof created?.data?.id === "number" ? created.data.id : null;
+  const createdId = typeof created?.data?.id === "number" ? created.data.id : null;
   return { id: createdId, action: "created" };
 }
 
@@ -215,9 +212,7 @@ export async function upsertStickyComment(
   const comments = params.comments ?? (await listIssueComments(params));
   const existing = findLatestTrustedStickyComment({ ...params, comments });
   const existingId =
-    typeof existing?.id === "number" && Number.isInteger(existing.id)
-      ? existing.id
-      : null;
+    typeof existing?.id === "number" && Number.isInteger(existing.id) ? existing.id : null;
   return upsertIssueComment({ ...params, existingCommentId: existingId });
 }
 

@@ -13,10 +13,7 @@ import type {
 } from "./verdict-types.ts";
 
 const LANE_VERDICT_PRIORITY: Readonly<
-  Record<
-    ValidatePartitionReviewParams["lane"],
-    Readonly<Record<string, number>>
-  >
+  Record<ValidatePartitionReviewParams["lane"], Readonly<Record<string, number>>>
 > = Object.freeze({
   "code-review": Object.freeze({
     fail: 4,
@@ -89,13 +86,8 @@ export function validatePartitionReviewOutput({
   }
 
   const verdict = String(data.verdict ?? "");
-  const findings = Object.freeze(
-    Array.isArray(data.findings) ? data.findings : [],
-  );
-  if (
-    !Object.hasOwn(LANE_VERDICT_PRIORITY[lane], verdict) ||
-    verdict === "fail"
-  ) {
+  const findings = Object.freeze(Array.isArray(data.findings) ? data.findings : []);
+  if (!Object.hasOwn(LANE_VERDICT_PRIORITY[lane], verdict) || verdict === "fail") {
     if (lane === "security-review" && verdict === "fail") {
       return Object.freeze({
         ok: true,
@@ -119,9 +111,7 @@ export interface ReducePartitionLaneResult {
 export function reducePartitionLane(params: {
   readonly lane: "code-review" | "security-review";
   readonly partitions: readonly IndexedPartitionContract[];
-  readonly verdictsByPartition: Readonly<
-    Record<string, PartitionVerdictEntry | null>
-  >;
+  readonly verdictsByPartition: Readonly<Record<string, PartitionVerdictEntry | null>>;
   readonly headSha: string;
   readonly expectedCoverageMode: CoverageMode;
   readonly failureReasons: string[];
@@ -151,9 +141,7 @@ export function reducePartitionLane(params: {
   const missingPartitionIds: string[] = [];
   for (const partition of partitions) {
     const entry =
-      verdictsByPartition[partition.partitionId] ??
-      verdictsByPartition[partition.id] ??
-      null;
+      verdictsByPartition[partition.partitionId] ?? verdictsByPartition[partition.id] ?? null;
     const isMissing = !entry?.data || typeof entry.data !== "object";
     if (isMissing) missingPartitionIds.push(partition.partitionId);
     const res = validatePartitionReviewOutput({

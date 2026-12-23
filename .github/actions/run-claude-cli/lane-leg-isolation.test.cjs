@@ -52,24 +52,14 @@ test("each leg gets the scrub, a bounded watchdog, the flags and the preamble", 
   assert.equal(call.scrub, "1");
   assert.equal(call.watchdog, "1");
   assert.equal(call.wait, "1800000");
-  for (const flag of [
-    "--restricted",
-    "--strict-mcp-config",
-    "--permission-prompts",
-  ]) {
+  for (const flag of ["--restricted", "--strict-mcp-config", "--permission-prompts"]) {
     assert.ok(call.args.includes(flag), flag);
   }
   assert.equal(call.args.includes("--setting-sources"), false);
-  assert.equal(
-    call.args[call.args.indexOf("--permission-prompts") + 1],
-    "none",
-  );
+  assert.equal(call.args[call.args.indexOf("--permission-prompts") + 1], "none");
   assert.equal(call.args[call.args.indexOf("--permission-mode") + 1], "auto");
   assert.equal(call.args[call.args.indexOf("--tools") + 1], "Read,Bash");
-  assert.equal(
-    call.args[call.args.indexOf("--json-schema") + 1],
-    '{"type":"object"}',
-  );
+  assert.equal(call.args[call.args.indexOf("--json-schema") + 1], '{"type":"object"}');
   assert.deepEqual(call.args.slice(-5), [
     "--disallowedTools",
     "WebFetch",
@@ -81,9 +71,7 @@ test("each leg gets the scrub, a bounded watchdog, the flags and the preamble", 
 });
 
 test("legEnv removes every inherited credential and sets exactly one", async () => {
-  const base = Object.fromEntries(
-    CREDENTIAL_VARIABLES.map((n) => [n, "inherited"]),
-  );
+  const base = Object.fromEntries(CREDENTIAL_VARIABLES.map((n) => [n, "inherited"]));
   const config = { watchdogMaxWaitMs: "60000" };
   const key = legEnv(base, { leg: "api-key", value: KEY }, config);
   const sub = legEnv(base, { leg: "subscription", value: TOKEN }, config);
@@ -97,10 +85,7 @@ test("legEnv removes every inherited credential and sets exactly one", async () 
     ["CLAUDE_CODE_OAUTH_TOKEN"],
   );
   assert.equal(sub.CLAUDE_CODE_OAUTH_TOKEN, TOKEN);
-  assert.equal(
-    "CLAUDE_CODE_ENTRYPOINT" in key || "CLAUDE_CODE_ENTRYPOINT" in sub,
-    false,
-  );
+  assert.equal("CLAUDE_CODE_ENTRYPOINT" in key || "CLAUDE_CODE_ENTRYPOINT" in sub, false);
   const fallback = legEnv(
     { LANE_FALLBACK_TOKEN: FALLBACK_TOKEN, LANE_SUBSCRIPTION_TOKEN: TOKEN },
     { leg: "fallback", value: FALLBACK_TOKEN },
@@ -113,9 +98,7 @@ test("legEnv removes every inherited credential and sets exactly one", async () 
 });
 
 test("legEnv removes every workflow file-command variable", async () => {
-  const base = Object.fromEntries(
-    FILE_COMMAND_VARIABLES.map((n) => [n, `/runner/${n}`]),
-  );
+  const base = Object.fromEntries(FILE_COMMAND_VARIABLES.map((n) => [n, `/runner/${n}`]));
   const env = legEnv(
     base,
     { leg: "api-key", value: KEY },
@@ -146,11 +129,7 @@ test("legEnv's TRACEPARENT carries the run attempt's lane-outcome trace id", () 
     "00-33284f6935ab289df17507682acc6c66-f2dbb4000de882fa-01",
     "trace id: printf lane-outcome:42:1 | sha256sum; parent id: printf run-claude-cli:<trace id>:triage:intake:AUTOMATIONS_CLAUDE_API_KEY | sha256sum",
   );
-  const other = legEnv(
-    { ...RUN_42, GITHUB_RUN_ID: "501" },
-    TRACE_LEG,
-    TRACE_CONFIG,
-  );
+  const other = legEnv({ ...RUN_42, GITHUB_RUN_ID: "501" }, TRACE_LEG, TRACE_CONFIG);
   assert.equal(
     other.TRACEPARENT.split("-")[1],
     "c3f85a11a86f557a30cd8b2237437278",
@@ -233,14 +212,8 @@ test("what a leg appends to GITHUB_OUTPUT, GITHUB_STEP_SUMMARY or GITHUB_STATE i
     sub: SUCCESS,
     extraEnv: { ...files, FAKE_APPEND: Object.values(files).join(":") },
   });
-  assert.equal(
-    fs.readFileSync(files.GITHUB_OUTPUT, "utf8"),
-    "cli-version=2.1.302\n",
-  );
-  assert.equal(
-    fs.readFileSync(files.GITHUB_STEP_SUMMARY, "utf8"),
-    "### earlier step\n",
-  );
+  assert.equal(fs.readFileSync(files.GITHUB_OUTPUT, "utf8"), "cli-version=2.1.302\n");
+  assert.equal(fs.readFileSync(files.GITHUB_STEP_SUMMARY, "utf8"), "### earlier step\n");
   assert.equal(fs.readFileSync(files.GITHUB_STATE, "utf8"), "");
 });
 
@@ -376,76 +349,64 @@ test(
   },
 );
 
-test(
-  "under bwrap a leg cannot put the write bits back on _work/_actions",
-  withBwrap,
-  async () => {
-    let action;
-    const { calls } = await runCase({
-      key: SUCCESS,
-      prepare: (dir) => {
-        const work = path.join(dir, "_work");
-        fs.mkdirSync(path.join(work, "repo"), { recursive: true });
-        action = writableTree(path.join(work, "_actions", "owner", "action"));
-        return {
-          RUNNER_WORKSPACE: path.join(work, "repo"),
-          FAKE_CHMOD: action,
-          FAKE_WRITE: action,
-        };
-      },
-      spawn: spawnChild,
-    });
-    assert.deepEqual(calls[0].chmods, ["EROFS"]);
-    assert.notEqual(calls[0].writes[0], "written");
-    assert.equal(fs.readFileSync(action, "utf8"), "original\n");
-    assert.equal(fs.statSync(action).mode & 0o777, 0o755);
-  },
-);
+test("under bwrap a leg cannot put the write bits back on _work/_actions", withBwrap, async () => {
+  let action;
+  const { calls } = await runCase({
+    key: SUCCESS,
+    prepare: (dir) => {
+      const work = path.join(dir, "_work");
+      fs.mkdirSync(path.join(work, "repo"), { recursive: true });
+      action = writableTree(path.join(work, "_actions", "owner", "action"));
+      return {
+        RUNNER_WORKSPACE: path.join(work, "repo"),
+        FAKE_CHMOD: action,
+        FAKE_WRITE: action,
+      };
+    },
+    spawn: spawnChild,
+  });
+  assert.deepEqual(calls[0].chmods, ["EROFS"]);
+  assert.notEqual(calls[0].writes[0], "written");
+  assert.equal(fs.readFileSync(action, "utf8"), "original\n");
+  assert.equal(fs.statSync(action).mode & 0o777, 0o755);
+});
 
-test(
-  "a CLI under bwrap does not outlive a timed-out leg",
-  withBwrap,
-  async () => {
-    let survived;
-    const { outputs } = await runCase({
-      key: SUCCESS,
-      keySleep: true,
-      legTimeoutMs: HANG_LEG_TIMEOUT_MS,
-      prepare: (dir) => {
-        writableTree(path.join(dir, "cli"));
-        survived = path.join(dir, "survived");
-        return { FAKE_SURVIVED: survived };
-      },
-      spawn: spawnChild,
-    });
-    assert.equal(outputs["lane-class"], "timeout");
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 6000);
-    assert.equal(fs.existsSync(survived), false);
-  },
-);
+test("a CLI under bwrap does not outlive a timed-out leg", withBwrap, async () => {
+  let survived;
+  const { outputs } = await runCase({
+    key: SUCCESS,
+    keySleep: true,
+    legTimeoutMs: HANG_LEG_TIMEOUT_MS,
+    prepare: (dir) => {
+      writableTree(path.join(dir, "cli"));
+      survived = path.join(dir, "survived");
+      return { FAKE_SURVIVED: survived };
+    },
+    spawn: spawnChild,
+  });
+  assert.equal(outputs["lane-class"], "timeout");
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 6000);
+  assert.equal(fs.existsSync(survived), false);
+});
 
-test(
-  "the install tree is writable again when a leg throws",
-  asNonRoot,
-  async () => {
-    let installed;
-    await assert.rejects(
-      () =>
-        runCase({
-          key: SUCCESS,
-          prepare: (dir) => {
-            installed = writableTree(path.join(dir, "cli"));
-            return {};
-          },
-          spawn: () => {
-            throw new Error("spawn failed");
-          },
-        }),
-      /spawn failed/u,
-    );
-    assert.equal(fs.statSync(installed).mode & 0o777, 0o755);
-  },
-);
+test("the install tree is writable again when a leg throws", asNonRoot, async () => {
+  let installed;
+  await assert.rejects(
+    () =>
+      runCase({
+        key: SUCCESS,
+        prepare: (dir) => {
+          installed = writableTree(path.join(dir, "cli"));
+          return {};
+        },
+        spawn: () => {
+          throw new Error("spawn failed");
+        },
+      }),
+    /spawn failed/u,
+  );
+  assert.equal(fs.statSync(installed).mode & 0o777, 0o755);
+});
 
 test("a failed mode restore still cuts off what a leg appended to the step files", async () => {
   const chmodSync = fs.chmodSync;

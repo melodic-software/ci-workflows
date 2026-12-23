@@ -9,6 +9,7 @@ import {
   type StickyJudgeProvenance,
   sanitizeJudgeProvenance,
 } from "#automation-core/presentation";
+
 import { asRecord } from "./auto-merge-snapshot.ts";
 import { readTrimmedString, writeTextFile } from "./payload.ts";
 import {
@@ -44,9 +45,7 @@ function buildDetailLines(
 ): readonly string[] {
   return [
     ...buildPolicyReasonLines(reduced),
-    ...ctx.highRiskFiles.map(
-      (filePath) => `- High-risk file: ${inlineText(filePath)}`,
-    ),
+    ...ctx.highRiskFiles.map((filePath) => `- High-risk file: ${inlineText(filePath)}`),
     ...ctx.overlaps.map(formatOverlapLine),
     ...buildFindingLines(reduced),
   ];
@@ -59,8 +58,7 @@ function buildArtifactPointerParts(
 ): string[] {
   const totalFindings = Math.max(
     reduced.findingsSummary.length,
-    Number(reduced.codeFindingsCount ?? 0) +
-      Number(reduced.securityFindingsCount ?? 0),
+    Number(reduced.codeFindingsCount ?? 0) + Number(reduced.securityFindingsCount ?? 0),
   );
   const unlistedFindings = Math.max(0, totalFindings - listedCount);
   const parts: string[] = [];
@@ -87,18 +85,12 @@ function buildStickyDetailLines(
     .filter((f) => String(f.severity ?? "").toLowerCase() === "warning")
     .slice(0, MAX_WARNING_LINES);
   const listedFindings = [...blockingFindings, ...warnings];
-  const pointerParts = buildArtifactPointerParts(
-    reduced,
-    ctx,
-    listedFindings.length,
-  );
+  const pointerParts = buildArtifactPointerParts(reduced, ctx, listedFindings.length);
   return [
     ...buildPolicyReasonLines(reduced),
     ...listedFindings.map(formatFindingLine),
     ...(pointerParts.length > 0
-      ? [
-          `- Full report in the \`pr-review-verdict\` PR artifact (${pointerParts.join(", ")}).`,
-        ]
+      ? [`- Full report in the \`pr-review-verdict\` PR artifact (${pointerParts.join(", ")}).`]
       : []),
   ];
 }
@@ -108,9 +100,7 @@ function normalizeCommentContext(
 ): NormalizedCommentContext {
   const ctx = asRecord(payload.commentContext) ?? {};
   return {
-    highRiskFiles: Array.isArray(ctx.highRiskFiles)
-      ? ctx.highRiskFiles.map(String)
-      : [],
+    highRiskFiles: Array.isArray(ctx.highRiskFiles) ? ctx.highRiskFiles.map(String) : [],
     overlaps: parseOverlapMatches(ctx.overlapFindings),
     partitionCount: String(ctx.partitionCount || "1"),
     coverageMode: String(ctx.coverageMode || "full"),
@@ -171,9 +161,9 @@ function renderStickyCommentBody(options: {
     heading: headingForOutcome(reduced),
     outcome: reduced.pipelineOutcome,
     meta: verdictCommentMeta(reduced, headSha, reduced.pipelineOutcome),
-    ...(headSha !== "" ? { sha: headSha } : {}),
+    ...(headSha === "" ? {} : { sha: headSha }),
     summary,
-    ...(judgeProvenance !== undefined ? { judgeProvenance } : {}),
+    ...(judgeProvenance === undefined ? {} : { judgeProvenance }),
     ...(detailLines.length > 0
       ? { detailsSummary: "Details", detailsBody: detailLines.join("\n") }
       : {}),
@@ -192,11 +182,8 @@ export function renderVerdictCommentIfRequested(
 ): void {
   const commentOutFile = readTrimmedString(payload.commentOutFile);
   const artifactsDisabled =
-    Boolean(payload.artifactsDisabled) ||
-    process.env.GH_ARTIFACTS_DISABLED === "true";
-  const artifactOutFile = artifactsDisabled
-    ? ""
-    : readTrimmedString(payload.artifactOutFile);
+    Boolean(payload.artifactsDisabled) || process.env.GH_ARTIFACTS_DISABLED === "true";
+  const artifactOutFile = artifactsDisabled ? "" : readTrimmedString(payload.artifactOutFile);
   if (commentOutFile === "" && artifactOutFile === "") return;
 
   const ctx = normalizeCommentContext(payload);
@@ -222,7 +209,7 @@ export function renderVerdictCommentIfRequested(
         reduced,
         headSha,
         ctx,
-        ...(judgeProvenance !== undefined ? { judgeProvenance } : {}),
+        ...(judgeProvenance === undefined ? {} : { judgeProvenance }),
       }),
     );
   }

@@ -5,23 +5,15 @@
 
 import fs from "node:fs";
 import path from "node:path";
+
 import { SecurityGuardError } from "#shared/kernel/index.ts";
-import {
-  assertAllowedEffectsMatched,
-  resolveToolsForHarness,
-} from "../../capabilities.ts";
+
+import { assertAllowedEffectsMatched, resolveToolsForHarness } from "../../capabilities.ts";
 import { buildStageLimits, selectStageMcpServers } from "../driver-common.ts";
-import {
-  buildIsolatedDriverEnv,
-  createIsolatedHomeLayout,
-} from "../isolated-home.ts";
+import { buildIsolatedDriverEnv, createIsolatedHomeLayout } from "../isolated-home.ts";
 import { buildHarnessManifestSubset } from "../manifest-subset.ts";
 import { writeMcpConfigForHarness } from "../mcp-config.ts";
-import type {
-  HarnessDriver,
-  PreparedHarnessInvocation,
-  PrepareHarnessInput,
-} from "../types.ts";
+import type { HarnessDriver, PreparedHarnessInvocation, PrepareHarnessInput } from "../types.ts";
 import {
   findRunnerInstallRoot,
   missingRunnerRootProblem,
@@ -34,11 +26,7 @@ import {
 const UNSUPPORTED_CLAUDE_SCHEMA_KEYS = new Set(["if", "then", "else"]);
 // `--restricted` removes these built-in tools unless `--tools` names them
 // (https://code.claude.com/docs/en/cli-reference), so `--allowedTools` alone grants nothing.
-const RESTRICTED_REMOVED_TOOLS = Object.freeze([
-  "Bash",
-  "PowerShell",
-  "WebFetch",
-]);
+const RESTRICTED_REMOVED_TOOLS = Object.freeze(["Bash", "PowerShell", "WebFetch"]);
 
 function toolBaseName(rule: string): string {
   const paren = rule.indexOf("(");
@@ -52,10 +40,7 @@ function assertRestrictedToolsLoaded(input: PrepareHarnessInput): void {
     ...new Set(
       resolveToolsForHarness(invocation.allowedTools)
         .map(toolBaseName)
-        .filter(
-          (tool) =>
-            RESTRICTED_REMOVED_TOOLS.includes(tool) && !loaded.has(tool),
-        ),
+        .filter((tool) => RESTRICTED_REMOVED_TOOLS.includes(tool) && !loaded.has(tool)),
     ),
   ];
   if (missing.length > 0) {
@@ -69,11 +54,7 @@ function assertRestrictedToolsLoaded(input: PrepareHarnessInput): void {
 function assertRunnerTempReadBlocked(): void {
   const env = process.env;
   const runnerTemp = (env.RUNNER_TEMP ?? "").trim();
-  if (
-    runnerTemp === ""
-      ? env.GITHUB_ACTIONS !== "true"
-      : underReadBlockedRoot(runnerTemp)
-  ) {
+  if (runnerTemp === "" ? env.GITHUB_ACTIONS !== "true" : underReadBlockedRoot(runnerTemp)) {
     return;
   }
   throw new SecurityGuardError(
@@ -85,9 +66,7 @@ function assertRunnerTempReadBlocked(): void {
 /** On a GitHub Actions runner, harness state goes under `RUNNER_TEMP` so the read block covers it. */
 function harnessTempBase(): string | undefined {
   const runnerTemp = (process.env.RUNNER_TEMP ?? "").trim();
-  return process.env.GITHUB_ACTIONS === "true" && runnerTemp !== ""
-    ? runnerTemp
-    : undefined;
+  return process.env.GITHUB_ACTIONS === "true" && runnerTemp !== "" ? runnerTemp : undefined;
 }
 
 function sanitizeClaudeOutputSchema(
@@ -125,10 +104,7 @@ function pushOptionalClaudeFlags(
   if (allowedTools.length > 0) {
     args.push("--allowedTools", allowedTools.join(","));
   }
-  if (
-    invocation.disallowedTools !== undefined &&
-    invocation.disallowedTools.length > 0
-  ) {
+  if (invocation.disallowedTools !== undefined && invocation.disallowedTools.length > 0) {
     const disallowed = resolveToolsForHarness(invocation.disallowedTools);
     args.push("--disallowedTools", disallowed.join(","));
   }
@@ -143,12 +119,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
   id: "claude-code" as const,
   supportsNativeOutputSchema: true,
   defaultEnvVar: "CLAUDE_CODE_OAUTH_TOKEN",
-  ownedConfigKeys: Object.freeze([
-    "permissionMode",
-    "strictMcpConfig",
-    "hooks",
-    "restricted",
-  ]),
+  ownedConfigKeys: Object.freeze(["permissionMode", "strictMcpConfig", "hooks", "restricted"]),
 
   prepareInvocation(input: PrepareHarnessInput): PreparedHarnessInvocation {
     const { invocation } = input;
@@ -167,10 +138,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       runnerRoot = findRunnerInstallRoot();
       const problem = missingRunnerRootProblem(runnerRoot);
       if (problem !== undefined) {
-        throw new SecurityGuardError(
-          "RUNNER_ROOT_NOT_FOUND",
-          `claude-code driver ${problem}`,
-        );
+        throw new SecurityGuardError("RUNNER_ROOT_NOT_FOUND", `claude-code driver ${problem}`);
       }
       if (runnerRoot === undefined && process.platform === "linux") {
         process.stderr.write(
@@ -178,9 +146,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         );
       }
     }
-    const layout = createIsolatedHomeLayout(
-      input.tempRootDir ?? harnessTempBase(),
-    );
+    const layout = createIsolatedHomeLayout(input.tempRootDir ?? harnessTempBase());
     try {
       if (
         invocation.blockOutsideReads &&
@@ -201,9 +167,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         maxTurns: invocation.maxTurns,
         allowedTools: resolveToolsForHarness(invocation.allowedTools),
         allowedEffects,
-        hasOutputSchema:
-          input.jsonSchema !== undefined ||
-          invocation.jsonSchemaPath !== undefined,
+        hasOutputSchema: input.jsonSchema !== undefined || invocation.jsonSchemaPath !== undefined,
         pluginDirs: invocation.pluginDirs,
         skills: invocation.skills,
       });
@@ -212,11 +176,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         JSON.stringify(subset, null, 2),
       );
       const allowedDomains = [
-        ...new Set([
-          "github.com",
-          "api.github.com",
-          ...invocation.sandbox.allowNetworkHosts,
-        ]),
+        ...new Set(["github.com", "api.github.com", ...invocation.sandbox.allowNetworkHosts]),
       ];
       const mcpEntries = selectStageMcpServers(input, stage);
       const mcpConfigPath = writeMcpConfigForHarness(layout, mcpEntries);
@@ -287,9 +247,9 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       }
 
       const schemaJsonText =
-        input.jsonSchema !== undefined
-          ? JSON.stringify(sanitizeClaudeOutputSchema(input.jsonSchema))
-          : undefined;
+        input.jsonSchema === undefined
+          ? undefined
+          : JSON.stringify(sanitizeClaudeOutputSchema(input.jsonSchema));
       pushOptionalClaudeFlags(args, input, schemaJsonText);
 
       const { discloseLimits, limitsNotice } = buildStageLimits(input, stage);

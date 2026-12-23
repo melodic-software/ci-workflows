@@ -5,30 +5,15 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-const workflowPath = path.join(
-  __dirname,
-  "..",
-  "workflows",
-  "sync-standards.yml",
-);
+const workflowPath = path.join(__dirname, "..", "workflows", "sync-standards.yml");
 const workflow = fs.readFileSync(workflowPath, "utf8");
 const workflowLines = workflow.split(/\r?\n/u);
 const armingStepIndex = workflowLines.findIndex((line) =>
   line.includes("- name: Arm auto-merge on the sync PR"),
 );
-const armActionDir = path.join(
-  __dirname,
-  "..",
-  "actions",
-  "enable-sync-automerge",
-);
-const armingScript = fs.readFileSync(
-  path.join(armActionDir, "arm-automerge.cjs"),
-  "utf8",
-);
-const { enableSyncAutomerge } = require(
-  path.join(armActionDir, "arm-automerge.cjs"),
-);
+const armActionDir = path.join(__dirname, "..", "actions", "enable-sync-automerge");
+const armingScript = fs.readFileSync(path.join(armActionDir, "arm-automerge.cjs"), "utf8");
+const { enableSyncAutomerge } = require(path.join(armActionDir, "arm-automerge.cjs"));
 
 test("the arming step runs for any existing sync PR, gated on matrix.automerge", () => {
   const ifLine = workflowLines[armingStepIndex + 1];
@@ -38,9 +23,7 @@ test("the arming step runs for any existing sync PR, gated on matrix.automerge",
 });
 
 test("the arming step uses the target-scoped App token, not the caller's default token", () => {
-  const block = workflowLines
-    .slice(armingStepIndex, armingStepIndex + 13)
-    .join("\n");
+  const block = workflowLines.slice(armingStepIndex, armingStepIndex + 13).join("\n");
   assert.match(block, /uses: \$\/\.github\/actions\/enable-sync-automerge/u);
   assert.match(block, /token: \$\{\{ steps\.token\.outputs\.token \}\}/u);
 });
@@ -68,15 +51,11 @@ test("the arming history covers every merge method's enabled event", () => {
 });
 
 function mutationCalls(graphqlCalls) {
-  return graphqlCalls.filter((call) =>
-    /enablePullRequestAutoMerge/u.test(call.query),
-  );
+  return graphqlCalls.filter((call) => /enablePullRequestAutoMerge/u.test(call.query));
 }
 
 function disarmCalls(graphqlCalls) {
-  return graphqlCalls.filter((call) =>
-    /disablePullRequestAutoMerge/u.test(call.query),
-  );
+  return graphqlCalls.filter((call) => /disablePullRequestAutoMerge/u.test(call.query));
 }
 
 const armed = { autoMergeRequest: { enabledAt: "2026-07-22T00:00:00Z" } };
@@ -96,17 +75,8 @@ async function runArming({
   disarmErrors = [],
   armErrors = [],
 } = {}) {
-  const keys = [
-    "OWNER",
-    "REPO",
-    "PR_NUMBER",
-    "OPERATION",
-    "HEAD_SHA",
-    "HEAD_RETRY_SECONDS",
-  ];
-  const originalValues = Object.fromEntries(
-    keys.map((key) => [key, process.env[key]]),
-  );
+  const keys = ["OWNER", "REPO", "PR_NUMBER", "OPERATION", "HEAD_SHA", "HEAD_RETRY_SECONDS"];
+  const originalValues = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
   Object.assign(process.env, {
     OWNER: owner,
     REPO: repo,
@@ -164,9 +134,7 @@ async function runArming({
           autoMergeRequest: pullRequest.autoMergeRequest ?? null,
           timelineItems: {
             totalCount: 4,
-            nodes: pullRequest.wasEverArmed
-              ? [{ __typename: "AutoSquashEnabledEvent" }]
-              : [],
+            nodes: pullRequest.wasEverArmed ? [{ __typename: "AutoSquashEnabledEvent" }] : [],
           },
         },
       },
@@ -219,17 +187,9 @@ test("arms auto-merge with the target PR's node id and squash merge method", asy
 const newHead = "2222222222222222222222222222222222222222";
 
 test("the workflow hands the arming step the PR operation and head sha", () => {
-  const block = workflowLines
-    .slice(armingStepIndex, armingStepIndex + 13)
-    .join("\n");
-  assert.match(
-    block,
-    /operation: \$\{\{ steps\.cpr\.outputs\.pull-request-operation \}\}/u,
-  );
-  assert.match(
-    block,
-    /head-sha: \$\{\{ steps\.cpr\.outputs\.pull-request-head-sha \}\}/u,
-  );
+  const block = workflowLines.slice(armingStepIndex, armingStepIndex + 13).join("\n");
+  assert.match(block, /operation: \$\{\{ steps\.cpr\.outputs\.pull-request-operation \}\}/u);
+  assert.match(block, /head-sha: \$\{\{ steps\.cpr\.outputs\.pull-request-head-sha \}\}/u);
 });
 
 test("a newly created PR is armed at the head the sync pushed", async () => {
@@ -272,9 +232,7 @@ test("an armed PR whose head the sync replaced is disarmed, then re-armed at the
   const disarmIndex = graphqlCalls.findIndex((call) =>
     /disablePullRequestAutoMerge/u.test(call.query),
   );
-  const armIndex = graphqlCalls.findIndex((call) =>
-    /enablePullRequestAutoMerge/u.test(call.query),
-  );
+  const armIndex = graphqlCalls.findIndex((call) => /enablePullRequestAutoMerge/u.test(call.query));
   assert.notEqual(disarmIndex, -1, "the stale arm must be dropped");
   assert.ok(disarmIndex < armIndex, "disarm must precede the re-arm");
   assert.equal(graphqlCalls[armIndex].variables.expectedHeadOid, newHead);
@@ -430,14 +388,10 @@ test("any other arm error is not retried", async () => {
 });
 
 test("dry runs and real syncs never share a concurrency slot", () => {
-  const block =
-    /^concurrency:\n {2}group: (?<group>.+)\n {2}cancel-in-progress: false$/mu.exec(
-      workflow,
-    );
-  assert.ok(
-    block,
-    "top-level concurrency with cancel-in-progress: false must exist",
+  const block = /^concurrency:\n {2}group: (?<group>.+)\n {2}cancel-in-progress: false$/mu.exec(
+    workflow,
   );
+  assert.ok(block, "top-level concurrency with cancel-in-progress: false must exist");
   assert.match(block.groups.group, /inputs\.dry-run/u);
 });
 
@@ -472,18 +426,17 @@ const httpError = (status, message = `HTTP ${status} internal failure`) =>
   Object.assign(new Error(message), { status, response: { status } });
 
 test("transient GraphQL HTTP 500 on read, disarm, and arm is retried with bounded backoff without leaking error text", async () => {
-  const { graphqlCalls, sleepCalls, infos, warnings, failures, outputs } =
-    await runArming({
-      operation: "updated",
-      headSha: newHead,
-      pullRequest: armed,
-      readErrors: [httpError(500, "secret-target-payload-read")],
-      disarmErrors: [httpError(502, "secret-target-payload-disarm")],
-      armErrors: [
-        httpError(500, "secret-target-payload-arm-1"),
-        httpError(503, "secret-target-payload-arm-2"),
-      ],
-    });
+  const { graphqlCalls, sleepCalls, infos, warnings, failures, outputs } = await runArming({
+    operation: "updated",
+    headSha: newHead,
+    pullRequest: armed,
+    readErrors: [httpError(500, "secret-target-payload-read")],
+    disarmErrors: [httpError(502, "secret-target-payload-disarm")],
+    armErrors: [
+      httpError(500, "secret-target-payload-arm-1"),
+      httpError(503, "secret-target-payload-arm-2"),
+    ],
+  });
   assert.equal(failures.length, 0);
   assert.equal(warnings.length, 0);
   assert.equal(outputs.armed, "true");

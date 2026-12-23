@@ -1,10 +1,5 @@
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
-import type {
-  AuthMode,
-  Rejection,
-  ResolvedAutomationConfig,
-  SecretProvider,
-} from "./types.ts";
+import type { AuthMode, Rejection, ResolvedAutomationConfig, SecretProvider } from "./types.ts";
 import {
   isPlainObject,
   readOptionalBoolean,
@@ -110,12 +105,7 @@ export function parseSecretsSeam(
       code: "invalid-object",
     });
   }
-  const command = readOptionalStringArray(
-    raw,
-    "command",
-    "secrets",
-    rejections,
-  );
+  const command = readOptionalStringArray(raw, "command", "secrets", rejections);
   const envMapping = readStringMap(
     raw.envMapping,
     defaults.envMapping,
@@ -159,14 +149,8 @@ export function parseWorkTrackingSeam(
       rejections,
     ) ?? defaults.provider;
   const statusField =
-    readOptionalString(raw, "statusField", "workTracking", rejections) ??
-    defaults.statusField;
-  const project = readOptionalString(
-    raw,
-    "project",
-    "workTracking",
-    rejections,
-  );
+    readOptionalString(raw, "statusField", "workTracking", rejections) ?? defaults.statusField;
+  const project = readOptionalString(raw, "project", "workTracking", rejections);
   return {
     provider,
     statusField,
@@ -193,11 +177,9 @@ export function parseComputeSeam(
   }
   return {
     agentRunner:
-      readOptionalString(raw, "agentRunner", "compute", rejections) ??
-      defaults.agentRunner,
+      readOptionalString(raw, "agentRunner", "compute", rejections) ?? defaults.agentRunner,
     controlRunner:
-      readOptionalString(raw, "controlRunner", "compute", rejections) ??
-      defaults.controlRunner,
+      readOptionalString(raw, "controlRunner", "compute", rejections) ?? defaults.controlRunner,
     tokenBrokerRunner:
       readOptionalString(raw, "tokenBrokerRunner", "compute", rejections) ??
       defaults.tokenBrokerRunner,
@@ -232,18 +214,10 @@ export function parseDependabotSection(
       readOptionalBoolean(raw, "autoTierEnabled", "dependabot", rejections) ??
       defaults.autoTierEnabled,
     reviewOnlyDependencies:
-      readOptionalStringArray(
-        raw,
-        "reviewOnlyDependencies",
-        "dependabot",
-        rejections,
-      ) ?? defaults.reviewOnlyDependencies,
+      readOptionalStringArray(raw, "reviewOnlyDependencies", "dependabot", rejections) ??
+      defaults.reviewOnlyDependencies,
     protectedPathPrefixes:
-      readOptionalStringArray(
-        raw,
-        "protectedPathPrefixes",
-        "dependabot",
-        rejections,
-      ) ?? defaults.protectedPathPrefixes,
+      readOptionalStringArray(raw, "protectedPathPrefixes", "dependabot", rejections) ??
+      defaults.protectedPathPrefixes,
   };
 }

@@ -65,8 +65,6 @@
       "items": {
         "oneOf": [
           { "$ref": "#/$defs/primaryBudgetTier" },
-          { "$ref": "#/$defs/freeMinutesTier" },
-          { "$ref": "#/$defs/paidMeteredTier" },
           { "$ref": "#/$defs/pauseTier" }
         ]
       }
@@ -112,48 +110,6 @@
         "tripPercent": { "type": "number", "exclusiveMinimum": 0, "maximum": 100 },
         "hardAlertPercent": { "type": "number", "exclusiveMinimum": 0, "maximum": 100 },
         "protectedReservePercent": { "type": "number", "minimum": 0, "maximum": 100 },
-        "roleTargets": { "$ref": "#/$defs/roleTargets" }
-      }
-    },
-    "freeMinutesTier": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "id",
-        "displayName",
-        "kind",
-        "freeMinutesCap",
-        "tripMinutes",
-        "roleTargets"
-      ],
-      "properties": {
-        "id": { "$ref": "#/$defs/tierId" },
-        "displayName": { "type": "string", "minLength": 1 },
-        "kind": { "const": "free-minutes" },
-        "freeMinutesCap": { "type": "number", "exclusiveMinimum": 0 },
-        "tripMinutes": { "type": "number", "exclusiveMinimum": 0 },
-        "roleTargets": { "$ref": "#/$defs/roleTargets" }
-      }
-    },
-    "paidMeteredTier": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "id",
-        "displayName",
-        "kind",
-        "ratePerMinuteUsd",
-        "softAlertUsd",
-        "hardStopUsd",
-        "roleTargets"
-      ],
-      "properties": {
-        "id": { "$ref": "#/$defs/tierId" },
-        "displayName": { "type": "string", "minLength": 1 },
-        "kind": { "const": "paid-metered" },
-        "ratePerMinuteUsd": { "type": "number", "exclusiveMinimum": 0 },
-        "softAlertUsd": { "type": "number", "exclusiveMinimum": 0 },
-        "hardStopUsd": { "type": "number", "exclusiveMinimum": 0 },
         "roleTargets": { "$ref": "#/$defs/roleTargets" }
       }
     },

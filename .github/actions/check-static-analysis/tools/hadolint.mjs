@@ -21,11 +21,7 @@ function runHadolint(cwd, targets, standardsDir, env) {
   if (!hasCommand("hadolint", env)) {
     throw new Error("hadolint is not on PATH");
   }
-  const configPath = requireStandardsConfig(
-    "hadolint",
-    standardsDir,
-    ".hadolint.yaml",
-  );
+  const configPath = requireStandardsConfig("hadolint", standardsDir, ".hadolint.yaml");
   return runScanner({
     tool: "hadolint",
     command: ["hadolint", "-f", "json", "--config", configPath, ...targets],

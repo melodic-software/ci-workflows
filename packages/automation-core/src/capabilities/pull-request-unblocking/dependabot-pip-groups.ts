@@ -5,8 +5,7 @@
 
 import { trimChar } from "#shared/runtime/index.ts";
 
-const DEPENDABOT_ENTRY_RE =
-  /^(\s*)-\s+package-ecosystem:\s*["']?([A-Za-z0-9_-]+)/u;
+const DEPENDABOT_ENTRY_RE = /^(\s*)-\s+package-ecosystem:\s*["']?([A-Za-z0-9_-]+)/u;
 const DEPENDABOT_KEY_RE = /^\s*([A-Za-z0-9_-]+):\s*(.*)$/u;
 const DEPENDABOT_ITEM_RE = /^\s*-\s+(.+)$/u;
 
@@ -43,10 +42,7 @@ function unquoteYaml(raw: string): string {
   return raw.trim().replace(/^(["'])(.*)\1$/u, "$2");
 }
 
-function appendGroupListItem(
-  state: DependabotParseState,
-  rawValue: string,
-): void {
+function appendGroupListItem(state: DependabotParseState, rawValue: string): void {
   if (!state.group) return;
   const value = unquoteYaml(rawValue);
   if (state.field === "patterns") {
@@ -86,11 +82,7 @@ function applyDependabotGroupsLine(
   }
 }
 
-function applyDependabotEntryLine(
-  state: DependabotParseState,
-  line: string,
-  indent: number,
-): void {
+function applyDependabotEntryLine(state: DependabotParseState, line: string, indent: number): void {
   if (!state.entry) return;
   const keyMatch = DEPENDABOT_KEY_RE.exec(line);
   const itemMatch = DEPENDABOT_ITEM_RE.exec(line);
@@ -136,9 +128,7 @@ function extractPipGroupsFromEntries(
 }
 
 /** Parse `pip` `group-by: dependency-name` multi-directory groups from `.github/dependabot.yml`. */
-export function parsePipDependencyGroups(
-  dependabotYaml: string,
-): PipDependencyGroup[] {
+export function parsePipDependencyGroups(dependabotYaml: string): PipDependencyGroup[] {
   const entries: DependabotEntryDraft[] = [];
   const state: DependabotParseState = {
     entry: null,

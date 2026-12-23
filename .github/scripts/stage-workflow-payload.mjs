@@ -2,7 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+
 import { appendGithubOutputRaw } from "#automation-core/runtime";
+
 import { runPrPayloadAction } from "./stage-pr-payloads.mjs";
 import { runWave1cPayloadAction } from "./stage-wave1c-payloads.mjs";
 
@@ -10,10 +12,7 @@ const blankAsSkipped = (value) => (value === "" ? "skipped" : value);
 
 /** Write the `evaluate-result` payload both cleanup modes share; undefined fields are omitted. */
 function writeCleanupEvalPayload(env, { advisoryCloneCount, prNumber }) {
-  const outFile =
-    env.OUT_ARTIFACT && env.OUT_DIR
-      ? path.join(env.OUT_DIR, env.OUT_ARTIFACT)
-      : "";
+  const outFile = env.OUT_ARTIFACT && env.OUT_DIR ? path.join(env.OUT_DIR, env.OUT_ARTIFACT) : "";
   fs.writeFileSync(
     env.EVAL_PAYLOAD,
     JSON.stringify({
@@ -102,9 +101,7 @@ export function stageWorkflowPayload(kind, env = process.env) {
 
   if (kind === "work-push-payload") {
     let should = false;
-    const fp = env.ARTIFACT_NAME
-      ? path.join(env.OUTPUT_DIR, env.ARTIFACT_NAME)
-      : "";
+    const fp = env.ARTIFACT_NAME ? path.join(env.OUTPUT_DIR, env.ARTIFACT_NAME) : "";
     if (fp && env.PUSHED === "true" && env.BRANCH && fs.existsSync(fp)) {
       const data = JSON.parse(fs.readFileSync(fp, "utf8"));
       if (String(data.status || "needs-human") === "ready") {
@@ -112,9 +109,7 @@ export function stageWorkflowPayload(kind, env = process.env) {
         try {
           const p = JSON.parse(env.REQUIRED_SECTIONS || "[]");
           if (Array.isArray(p) && p.length > 0) {
-            requiredSections = p
-              .map((s) => String(s || "").trim())
-              .filter(Boolean);
+            requiredSections = p.map((s) => String(s || "").trim()).filter(Boolean);
           }
         } catch {}
         const tdd = data.tdd_proof || {};
@@ -139,10 +134,7 @@ export function stageWorkflowPayload(kind, env = process.env) {
         should = true;
       }
     }
-    appendGithubOutputRaw(
-      `should-normalize=${String(should)}\n`,
-      env.GITHUB_OUTPUT,
-    );
+    appendGithubOutputRaw(`should-normalize=${String(should)}\n`, env.GITHUB_OUTPUT);
     return "";
   }
 
@@ -169,10 +161,7 @@ export function stageWorkflowPayload(kind, env = process.env) {
   if (kind === "unblock-stage-context") {
     const contextDir = env.CONTEXT_DIR;
     fs.mkdirSync(contextDir, { recursive: true });
-    fs.copyFileSync(
-      env.EVAL_PAYLOAD_FILE,
-      path.join(contextDir, "context.json"),
-    );
+    fs.copyFileSync(env.EVAL_PAYLOAD_FILE, path.join(contextDir, "context.json"));
     const basePrompt = env.UNBLOCK_PROMPT || "";
     const staleBaseOutcome = String(env.STALE_BASE_OUTCOME || "").trim();
     const staleBaseMessage = String(env.STALE_BASE_MESSAGE || "").trim();
@@ -208,10 +197,7 @@ export function stageWorkflowPayload(kind, env = process.env) {
   throw new Error(`Unsupported stage-workflow-payload kind: ${kind}`);
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const kind = process.argv[2] || "";
   const out = stageWorkflowPayload(kind, process.env);
   if (out) process.stdout.write(out);

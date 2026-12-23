@@ -7,13 +7,9 @@ const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
-const {
-  LANES_BOT: LANES,
-  STANDARDS_DIR,
-} = require("./trusted-list-fixture.cjs");
+const { LANES_BOT: LANES, STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 
-const loadEsm = (file) =>
-  import(pathToFileURL(path.join(__dirname, file)).href);
+const loadEsm = (file) => import(pathToFileURL(path.join(__dirname, file)).href);
 
 const OUTSIDER = { __typename: "User", login: "someone" };
 const MEMBER = { __typename: "User", login: "member" };
@@ -143,8 +139,7 @@ async function runStep(file, name, issue, options, env = {}) {
     },
     now: () => Date.parse(at(5)),
   });
-  const file_ =
-    name === "stageWorkContext" ? path.join(dir, "context.json") : payload;
+  const file_ = name === "stageWorkContext" ? path.join(dir, "context.json") : payload;
   return { ...JSON.parse(fs.readFileSync(file_, "utf8")), messages };
 }
 
@@ -156,11 +151,7 @@ const ROUTES = [{}, { EXPLICIT_ISSUE: "7" }];
 
 const BOT_MARKS = [
   ["alone", false, {}],
-  [
-    "that a person also marked",
-    true,
-    { events: [marked(3, "Bot"), marked(4, "User")] },
-  ],
+  ["that a person also marked", true, { events: [marked(3, "Bot"), marked(4, "User")] }],
   ["by a member", true, { author: MEMBER, authorAssociation: "MEMBER" }],
 ];
 const markedByBot = (overrides) =>
@@ -265,18 +256,10 @@ for (const [picker, file, step] of PICKERS) {
       [chatter(31), { unreadable: true }],
     ]) {
       for (const env of ROUTES) {
-        const run = await runStep(
-          file,
-          step,
-          readyIssue({ comments }),
-          options,
-          env,
-        );
+        const run = await runStep(file, step, readyIssue({ comments }), options, env);
         assert.deepEqual(run.candidates, []);
         assert.ok(
-          run.messages.some((message) =>
-            message.includes("not all of its comments could be read"),
-          ),
+          run.messages.some((message) => message.includes("not all of its comments could be read")),
         );
       }
     }
@@ -361,17 +344,11 @@ for (const [name, author, association, body, shown, expected, left = 0] of [
       body,
       bodyText: shown,
     });
-    const context = await runStep(
-      "automation-work-ops.mjs",
-      "stageWorkContext",
-      issue,
-    );
+    const context = await runStep("automation-work-ops.mjs", "stageWorkContext", issue);
     assert.equal(context.body, expected);
     assert.deepEqual(
       context.messages.filter((message) => message.includes("HTML comment")),
-      left > 0
-        ? [`Left ${left} HTML comment(s) out of our bot's issue text.`]
-        : [],
+      left > 0 ? [`Left ${left} HTML comment(s) out of our bot's issue text.`] : [],
     );
   });
 }

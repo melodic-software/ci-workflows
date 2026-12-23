@@ -14,9 +14,7 @@ function read(relativePath) {
 }
 
 function inputDefault(actionName, inputName) {
-  const { inputs } = parseWorkflow(
-    read(path.join(".github", "actions", actionName, "action.yml")),
-  );
+  const { inputs } = parseWorkflow(read(path.join(".github", "actions", actionName, "action.yml")));
   const input = inputs?.[inputName];
   assert.ok(input, `missing ${actionName} input ${inputName}`);
   assert.ok(input.default, `missing ${actionName} inputs.${inputName}.default`);
@@ -24,15 +22,8 @@ function inputDefault(actionName, inputName) {
 }
 
 test("Python action defaults are the same exact patch release", () => {
-  const actionNames = [
-    "ruff",
-    "pyright",
-    "check-jsonschema",
-    "check-comment-lint",
-  ];
-  const versions = actionNames.map((name) =>
-    inputDefault(name, "python-version"),
-  );
+  const actionNames = ["ruff", "pyright", "check-jsonschema", "check-comment-lint"];
+  const versions = actionNames.map((name) => inputDefault(name, "python-version"));
 
   for (const [index, version] of versions.entries()) {
     assert.match(

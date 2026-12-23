@@ -7,6 +7,7 @@
 
 import type { StageReport, WorkItemId } from "#shared/kernel/index.ts";
 import { renderStageStepSummary } from "#shared/presentation/index.ts";
+
 import {
   classifyPreCapacityRejection,
   deduplicateAdmissionCandidates,
@@ -51,16 +52,9 @@ function partitionCandidates(params: {
   readonly decisions: WorkAdmissionDecision[];
 } {
   const unique = deduplicateAdmissionCandidates(params.input.candidates);
-  const openIds = new Set(
-    unique.filter((c) => c.state === "open").map((c) => c.workItemId),
-  );
-  const nowMs = params.input.nowIso
-    ? Date.parse(params.input.nowIso)
-    : Number.NaN;
-  const sorted = sortAdmissionCandidates(
-    unique,
-    params.input.policy.bypassTags,
-  );
+  const openIds = new Set(unique.filter((c) => c.state === "open").map((c) => c.workItemId));
+  const nowMs = params.input.nowIso ? Date.parse(params.input.nowIso) : Number.NaN;
+  const sorted = sortAdmissionCandidates(unique, params.input.policy.bypassTags);
   const runnable: AdmissionCandidateInput[] = [];
   const decisions: WorkAdmissionDecision[] = [];
   for (const candidate of sorted) {
@@ -81,10 +75,7 @@ function partitionCandidates(params: {
         workItemId: candidate.workItemId,
         state: rejection.state,
         reasonCode: rejection.reasonCode,
-        urgentBypass: hasBypassTag(
-          candidate.labels ?? [],
-          params.input.policy.bypassTags,
-        ),
+        urgentBypass: hasBypassTag(candidate.labels ?? [], params.input.policy.bypassTags),
         priority: candidate.priority ?? "none",
       });
       continue;
@@ -110,17 +101,12 @@ function tryAssignSingleSlot(params: {
   readonly usedBypass: boolean;
 } {
   const isManual = Boolean(params.candidate.explicitManualDispatch);
-  const isBypass = hasBypassTag(
-    params.candidate.labels ?? [],
-    params.bypassTags,
-  );
+  const isBypass = hasBypassTag(params.candidate.labels ?? [], params.bypassTags);
   const canFillStandard =
     params.activeSlots < params.effectiveHighWater &&
     (isManual || params.occupiedCount <= params.effectiveLowWater);
   const canFillBypass =
-    isBypass &&
-    !params.bypassGranted &&
-    params.activeSlots < params.effectiveHighWater + 1;
+    isBypass && !params.bypassGranted && params.activeSlots < params.effectiveHighWater + 1;
   const defer = (reasonCode: AdmissionReasonCode) => ({
     admitted: false,
     usedBypass: false,
@@ -140,9 +126,7 @@ function tryAssignSingleSlot(params: {
         : "conwip-ceiling-reached";
     return defer(reasonCode);
   }
-  const nextSlot = params.slotPool.find(
-    (slot) => !params.occupiedSlots.has(slot),
-  );
+  const nextSlot = params.slotPool.find((slot) => !params.occupiedSlots.has(slot));
   if (nextSlot === undefined) {
     return defer("no-free-slot");
   }
@@ -225,9 +209,7 @@ function summarizeAdmissionCounts(
 }
 
 /** Deterministically evaluate work candidates through the Work Admission FSM. */
-export function evaluateWorkAdmission(
-  input: EvaluateWorkAdmissionInput,
-): WorkAdmissionFsmResult {
+export function evaluateWorkAdmission(input: EvaluateWorkAdmissionInput): WorkAdmissionFsmResult {
   const highBase =
     input.maxConcurrent !== undefined && input.maxConcurrent > 0
       ? Math.trunc(input.maxConcurrent)
@@ -237,10 +219,7 @@ export function evaluateWorkAdmission(
     effectiveHighWater,
     Math.max(0, Math.trunc(input.policy.lowWater)),
   );
-  const slotPool = Array.from(
-    { length: effectiveHighWater + 1 },
-    (_, i) => `slot-${i + 1}`,
-  );
+  const slotPool = Array.from({ length: effectiveHighWater + 1 }, (_, i) => `slot-${i + 1}`);
   const occupied = resolveOccupiedState(
     input.openPullRequests ?? [],
     input.activeWork ?? [],
@@ -273,7 +252,7 @@ export function evaluateWorkAdmission(
   const countsByState = summarizeAdmissionCounts(decisions);
   const report: StageReport = Object.freeze({
     stageId: "work-admission",
-    status: !input.policy.enabled ? "skip" : "pass",
+    status: input.policy.enabled ? "pass" : "skip",
     summary:
       admitted.length > 0
         ? `Admitted ${admitted.length} work item(s) (${band}, ${activeSlots}/${effectiveHighWater} slots)`

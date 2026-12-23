@@ -56,11 +56,6 @@ jobs:
         with:
           paths: fixtures/typescript/good
           config: fixtures/typescript/good/biome.json
-      - name: Lint and format-check repo scripts, actions, hooks, prompts, and packages
-        if: ${{ !contains(inputs.skipped, ',typescript,') }}
-        uses: $/.github/actions/biome
-        with:
-          paths: .github/scripts .github/actions .lefthook packages/automation-core
       - name: Build .NET contract fixture
         if: ${{ !contains(inputs.skipped, ',dotnet,') }}
         uses: $/.github/actions/dotnet-build
@@ -134,7 +129,7 @@ jobs:
         env:
           REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
         run: node --test .github/actions/check-workflow-policies/run.test.ts
-      - name: Download standards for the comment policy test
+      - name: Download standards for the comment policy and line cap tests
         id: comment-policy-standards
         if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
         uses: $/.github/actions/download-standards
@@ -148,6 +143,11 @@ jobs:
         env:
           REAL_STANDARDS_ROOT: ${{ steps.comment-policy-standards.outputs.path }}
         run: bash .github/actions/check-managed-files/standards-link.test.sh
+      - name: Test which files the line cap blocks
+        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+        env:
+          REAL_STANDARDS_ROOT: ${{ steps.comment-policy-standards.outputs.path }}
+        run: bash .github/actions/check-max-file-lines/enforcement.test.sh
       - name: Download standards for zizmor config
         id: zizmor-standards
         if: ${{ !contains(inputs.skipped, ',zizmor-fleet,') }}

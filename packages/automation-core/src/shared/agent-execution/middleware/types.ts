@@ -19,6 +19,7 @@ import type {
   WorkType,
 } from "#shared/kernel/index.ts";
 import type { OtlpSpanRecord, TraceContext } from "#shared/telemetry/index.ts";
+
 import type { ClassifiedExecutionFailure } from "../failure-classifier.ts";
 import type { PreparedHarnessInvocation } from "../harnesses/types.ts";
 import type { ParsedStreamResult } from "../stream-parser.ts";
@@ -95,7 +96,4 @@ export interface ExecutionContext {
 
 export type MiddlewareNext = () => Promise<void>;
 
-export type ExecutionMiddleware = (
-  ctx: ExecutionContext,
-  next: MiddlewareNext,
-) => Promise<void>;
+export type ExecutionMiddleware = (ctx: ExecutionContext, next: MiddlewareNext) => Promise<void>;

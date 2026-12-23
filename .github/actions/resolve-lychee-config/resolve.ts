@@ -32,11 +32,10 @@ export function resolveLycheeConfig(
     standards = true;
     if (!pathExistsOrSymlink(path.resolve(cwd, configInput))) {
       file = "";
-      notice =
-        "The repository has no lychee.toml; using standards' canonical one alone.";
+      notice = "The repository has no lychee.toml; using standards' canonical one alone.";
     }
   }
-  return { standards, file, ...(notice !== undefined ? { notice } : {}) };
+  return { standards, file, ...(notice === undefined ? {} : { notice }) };
 }
 
 export function main(env: NodeJS.ProcessEnv = process.env): number {
@@ -61,9 +60,6 @@ export function main(env: NodeJS.ProcessEnv = process.env): number {
   return 0;
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   process.exitCode = main();
 }

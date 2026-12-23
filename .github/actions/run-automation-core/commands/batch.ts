@@ -75,9 +75,7 @@ export function readBatchSteps(
       ? (raw as { readonly steps: unknown[] }).steps
       : null;
   if (!steps) {
-    throw new Error(
-      "batch payload must be a JSON array of steps or an object with a steps array",
-    );
+    throw new Error("batch payload must be a JSON array of steps or an object with a steps array");
   }
   const seenIds = new Set<string>();
   for (const step of steps) {
@@ -88,9 +86,7 @@ export function readBatchSteps(
     const id = typeof rec.id === "string" ? rec.id.trim() : "";
     const cmd = typeof rec.command === "string" ? rec.command.trim() : "";
     if (!id || !cmd) {
-      throw new Error(
-        "each batch step requires non-empty string 'id' and 'command'",
-      );
+      throw new Error("each batch step requires non-empty string 'id' and 'command'");
     }
     if (cmd === "batch") {
       throw new Error("nested batch commands are not supported");
@@ -110,20 +106,13 @@ export function buildStepContext(
   return {
     ...base,
     command: step.command,
-    ...(typeof step.configPath === "string"
-      ? { configPath: step.configPath }
-      : {}),
+    ...(typeof step.configPath === "string" ? { configPath: step.configPath } : {}),
     ...(typeof step.stage === "string" ? { stage: step.stage } : {}),
-    ...(typeof step.promptFile === "string"
-      ? { promptFile: step.promptFile }
-      : {}),
-    ...(typeof step.jsonSchemaFile === "string"
-      ? { jsonSchemaFile: step.jsonSchemaFile }
-      : {}),
+    ...(typeof step.promptFile === "string" ? { promptFile: step.promptFile } : {}),
+    ...(typeof step.jsonSchemaFile === "string" ? { jsonSchemaFile: step.jsonSchemaFile } : {}),
     ...(typeof step.allowWorkspaceOverride === "boolean"
       ? {
-          allowWorkspaceOverride:
-            base.allowWorkspaceOverride && step.allowWorkspaceOverride,
+          allowWorkspaceOverride: base.allowWorkspaceOverride && step.allowWorkspaceOverride,
         }
       : {}),
     payloadFile:
@@ -136,9 +125,7 @@ export function buildStepContext(
   };
 }
 
-export function finalizeBatchResult(
-  executed: readonly ExecutedBatchStep[],
-): CommandResult {
+export function finalizeBatchResult(executed: readonly ExecutedBatchStep[]): CommandResult {
   const mergedOutputs: Record<string, string> = {};
   const results: Record<
     string,

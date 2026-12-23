@@ -26,8 +26,7 @@ test("D3 shouldSkipSpecVerify short-circuits missing linked-issue criteria befor
     { filename: ".github/workflows/ci.yml" },
     { filename: "AGENTS.md" },
     {
-      filename:
-        "packages/automation-core/src/capabilities/pull-request-review/spec-verify.md",
+      filename: "packages/automation-core/src/capabilities/pull-request-review/spec-verify.md",
     },
   ];
 
@@ -141,9 +140,7 @@ test("scoreMergeRisk and shouldSkipSecurityReview remain strictly fail-closed", 
   assert.equal(criticalRisk.escalateToLlm, true);
 
   const zeroOrDerivedChanges = scoreMergeRisk({
-    files: [
-      JSON.parse('{"filename":"src/app.ts","additions":300,"deletions":250}'),
-    ],
+    files: [JSON.parse('{"filename":"src/app.ts","additions":300,"deletions":250}')],
   });
   assert.equal(zeroOrDerivedChanges.totalChangedLines, 550);
   assert.equal(
@@ -155,9 +152,7 @@ test("scoreMergeRisk and shouldSkipSecurityReview remain strictly fail-closed", 
   );
   assert.equal(
     shouldSkipSecurityReview({
-      files: [
-        { filename: "docs/guide.md", oldMode: "100644", newMode: "100644" },
-      ],
+      files: [{ filename: "docs/guide.md", oldMode: "100644", newMode: "100644" }],
       mergeRiskTier: "low",
     }).skip,
     true,
@@ -246,9 +241,7 @@ test("scoreMergeRisk and shouldSkipSecurityReview remain strictly fail-closed", 
   );
   assert.equal(
     shouldSkipSecurityReview({
-      files: [
-        { filename: "docs/guide.md", oldMode: "100644", newMode: "100644" },
-      ],
+      files: [{ filename: "docs/guide.md", oldMode: "100644", newMode: "100644" }],
       mergeRiskTier: "low",
       filesTruncated: true,
     }).skip,
@@ -256,9 +249,7 @@ test("scoreMergeRisk and shouldSkipSecurityReview remain strictly fail-closed", 
   );
   assert.equal(
     shouldSkipSecurityReview({
-      files: [
-        { filename: "docs/guide.md", oldMode: "100644", newMode: "100644" },
-      ],
+      files: [{ filename: "docs/guide.md", oldMode: "100644", newMode: "100644" }],
       mergeRiskTier: "medium",
     }).skip,
     false,
@@ -284,16 +275,12 @@ test("D6 detectOpenPrOverlap warns advisories on normal overlap and escalates on
       "schemas/v1/otel-span.schema.json",
       "packages/automation-core/src/shared/kernel/types.ts",
     ],
-    openPrs: [
-      { prNumber: 15, changedFiles: ["schemas/v1/otel-span.schema.json"] },
-    ],
+    openPrs: [{ prNumber: 15, changedFiles: ["schemas/v1/otel-span.schema.json"] }],
   });
   assert.equal(escalated.hasOverlap, true);
   assert.equal(escalated.shouldEscalate, true);
   assert.equal(escalated.severity, "escalate");
-  assert.deepEqual(escalated.restrictedOverlappingFiles, [
-    "schemas/v1/otel-span.schema.json",
-  ]);
+  assert.deepEqual(escalated.restrictedOverlappingFiles, ["schemas/v1/otel-span.schema.json"]);
 });
 
 test("spec-verify soundness rejects empty criteria, missing evidence or a non-zero exit code on pass", () => {
@@ -422,10 +409,7 @@ test("verdict reducer validates partitions cleanly and enforces spec-verify and 
     degradation: { isSameRepo: true, automationDisabled: true },
   });
   assert.equal(sameRepoOff.pipelineOutcome, "pass");
-  assert.equal(
-    sameRepoOff.codeProvenance,
-    AUTOMATION_OFF_DETERMINISTIC_PROVENANCE,
-  );
+  assert.equal(sameRepoOff.codeProvenance, AUTOMATION_OFF_DETERMINISTIC_PROVENANCE);
   assert.ok(CODEX_CODE_REQUEST_MARKER_PREFIX.includes("automation-codex"));
 });
 
@@ -499,16 +483,11 @@ test("advisory spec-verify mode reports a spec failure without failing the verdi
     "spec-verify failed criteria check (advisory: does not block)",
   ]);
 
-  for (const blocking of [
-    unverifiableSpec("enforcing"),
-    unverifiableSpec(undefined),
-  ]) {
+  for (const blocking of [unverifiableSpec("enforcing"), unverifiableSpec(undefined)]) {
     assert.equal(blocking.specStatus, "fail");
     assert.equal(blocking.pipelineOutcome, "fail");
     assert.equal(blocking.shouldSetFailed, true);
-    assert.deepEqual(blocking.failureReasons, [
-      "spec-verify failed criteria check",
-    ]);
+    assert.deepEqual(blocking.failureReasons, ["spec-verify failed criteria check"]);
     assert.deepEqual(blocking.advisoryReasons, []);
   }
 
@@ -535,9 +514,7 @@ test("advisory spec-verify mode reports a spec failure without failing the verdi
 });
 
 test("advisory spec-verify mode never relaxes a code-review failure, a failed context, or a risk-prioritized hold", () => {
-  const advisoryWith = (
-    overrides: Partial<Parameters<typeof reducePrPipelineVerdicts>[0]>,
-  ) =>
+  const advisoryWith = (overrides: Partial<Parameters<typeof reducePrPipelineVerdicts>[0]>) =>
     reducePrPipelineVerdicts({
       headSha: HEAD_SHA,
       ctxResult: "success",
@@ -594,9 +571,7 @@ test("advisory spec-verify mode never relaxes a code-review failure, a failed co
 
   const ctxFail = advisoryWith({ ctxResult: "failure" });
   assert.equal(ctxFail.pipelineOutcome, "fail");
-  assert.deepEqual(ctxFail.failureReasons, [
-    "resolve-pr-context ended with 'failure'",
-  ]);
+  assert.deepEqual(ctxFail.failureReasons, ["resolve-pr-context ended with 'failure'"]);
 
   const riskHold = advisoryWith({ expectedCoverageMode: "risk-prioritized" });
   assert.equal(riskHold.pipelineOutcome, "hold");
@@ -806,15 +781,9 @@ test("SECURITY_PATH_PATTERN preserves path matching without polynomial backtrack
     }),
     false,
   );
-  assert.deepEqual(
-    scoreMergeRisk({ files: [fileChange(pathological)] }).signals,
-    [],
-  );
+  assert.deepEqual(scoreMergeRisk({ files: [fileChange(pathological)] }).signals, []);
   const elapsedMs = performance.now() - startedAt;
-  assert.ok(
-    elapsedMs < 200,
-    `expected linear match under 200ms, got ${elapsedMs.toFixed(1)}ms`,
-  );
+  assert.ok(elapsedMs < 200, `expected linear match under 200ms, got ${elapsedMs.toFixed(1)}ms`);
 });
 
 test("reducePrPipelineVerdicts downgrades warning-only security escalate to advisory pass while keeping error/critical escalate and fail blocking", () => {
@@ -836,10 +805,7 @@ test("reducePrPipelineVerdicts downgrades warning-only security escalate to advi
       },
     },
   });
-  const reduceWithSecurity = (
-    verdict: string,
-    findings: readonly Record<string, unknown>[],
-  ) =>
+  const reduceWithSecurity = (verdict: string, findings: readonly Record<string, unknown>[]) =>
     reducePrPipelineVerdicts({
       headSha: HEAD_SHA,
       ctxResult: "success",

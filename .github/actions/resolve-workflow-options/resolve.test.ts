@@ -5,15 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import {
-  formatGithubOutputs,
-  main,
-  resolveWorkflowOptions,
-} from "./resolve.ts";
+import { formatGithubOutputs, main, resolveWorkflowOptions } from "./resolve.ts";
 
-const { parseWorkflow } = createRequire(import.meta.url)(
-  "../../scripts/workflow-yaml.cjs",
-);
+const { parseWorkflow } = createRequire(import.meta.url)("../../scripts/workflow-yaml.cjs");
 
 test("explicit non-default legacy inputs take precedence over options-json and defaults", () => {
   const resolved = resolveWorkflowOptions({
@@ -240,10 +234,7 @@ test("multiline option values serialize with safe heredoc delimiters in GITHUB_O
     assert.equal(code, 0);
     const written = fs.readFileSync(outFile, "utf8");
     assert.match(written, /^model=claude-sonnet-4-6$/mu);
-    assert.match(
-      written,
-      /^tools<<__RWO_[0-9a-f]+__\nRead\nGrep\nGlob\n__RWO_[0-9a-f]+__$/mu,
-    );
+    assert.match(written, /^tools<<__RWO_[0-9a-f]+__\nRead\nGrep\nGlob\n__RWO_[0-9a-f]+__$/mu);
     const formatted = formatGithubOutputs({ a: "1" });
     assert.match(formatted, /^resolved-json=\{"a":"1"\}$/mu);
   } finally {
@@ -302,10 +293,7 @@ const DECOMPOSED_MONOLITHS = [
   "tidy-code.yml",
 ];
 
-const NEW_CHILD_WORKFLOWS = [
-  "_resolve-pr-context.yml",
-  "_build-mutation-partitions.yml",
-];
+const NEW_CHILD_WORKFLOWS = ["_resolve-pr-context.yml", "_build-mutation-partitions.yml"];
 
 const OIDC_PUBLISH_ACTIONS = [
   "publish-pr-verdict",
@@ -320,8 +308,7 @@ function inputNames(yamlText: string): string[] {
   return Object.keys((document.on?.workflow_call ?? document).inputs ?? {});
 }
 
-const USES_RESOLVER =
-  /uses:\s*\$\/\.github\/actions\/resolve-workflow-options/u;
+const USES_RESOLVER = /uses:\s*\$\/\.github\/actions\/resolve-workflow-options/u;
 
 const RESOLVING_CHILDREN = new Map([
   ["review-pull-request.yml", "_resolve-pr-context.yml"],
@@ -352,18 +339,12 @@ test("all 7 decomposed monoliths and child workflows stay <= 500 lines and child
   for (const name of [...DECOMPOSED_MONOLITHS, ...NEW_CHILD_WORKFLOWS]) {
     const text = readWorkflow(name);
     const lineCount = text.split(/\r?\n/u).length;
-    assert.ok(
-      lineCount <= 500,
-      `${name} has ${lineCount} lines (must be <= 500)`,
-    );
+    assert.ok(lineCount <= 500, `${name} has ${lineCount} lines (must be <= 500)`);
   }
   for (const name of NEW_CHILD_WORKFLOWS) {
     const text = readWorkflow(name);
     const inputs = inputNames(text);
-    assert.ok(
-      inputs.length <= 7,
-      `${name} declares ${inputs.length} inputs (must be <= 7)`,
-    );
+    assert.ok(inputs.length <= 7, `${name} declares ${inputs.length} inputs (must be <= 7)`);
   }
 });
 
@@ -373,22 +354,11 @@ test("internal publish/context composite actions declare <= 7 inputs and accept 
     "publish-work-result",
     ...OIDC_PUBLISH_ACTIONS,
   ]) {
-    const file = path.join(
-      REPO_ROOT,
-      ".github/actions",
-      actionName,
-      "action.yml",
-    );
+    const file = path.join(REPO_ROOT, ".github/actions", actionName, "action.yml");
     const text = fs.readFileSync(file, "utf8");
     const inputs = inputNames(text);
-    assert.ok(
-      inputs.length <= 7,
-      `${actionName} declares ${inputs.length} inputs (must be <= 7)`,
-    );
-    assert.ok(
-      inputs.includes("options-json"),
-      `${actionName} must declare options-json`,
-    );
+    assert.ok(inputs.length <= 7, `${actionName} declares ${inputs.length} inputs (must be <= 7)`);
+    assert.ok(inputs.includes("options-json"), `${actionName} must declare options-json`);
     if (OIDC_PUBLISH_ACTIONS.includes(actionName)) {
       assert.match(
         text,

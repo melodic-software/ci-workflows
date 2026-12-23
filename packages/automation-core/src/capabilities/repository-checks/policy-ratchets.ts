@@ -6,10 +6,7 @@
 import type { StageReport } from "#shared/kernel/index.ts";
 import { renderStageStepSummary } from "#shared/presentation/index.ts";
 
-import type {
-  DiffMutationReport,
-  RatchetViolationFinding,
-} from "./policy-ratchet-types.ts";
+import type { DiffMutationReport, RatchetViolationFinding } from "./policy-ratchet-types.ts";
 
 function buildPolicyRatchetsReport(params: {
   readonly configPath: string;
@@ -53,9 +50,10 @@ function buildPolicyRatchetsReport(params: {
 }
 
 /** Build the stage report and step summary for already-classified findings. */
-export function summarizePolicyRatchets(
-  params: Parameters<typeof buildPolicyRatchetsReport>[0],
-): { readonly report: StageReport; readonly summaryMarkdown: string } {
+export function summarizePolicyRatchets(params: Parameters<typeof buildPolicyRatchetsReport>[0]): {
+  readonly report: StageReport;
+  readonly summaryMarkdown: string;
+} {
   const report = buildPolicyRatchetsReport(params);
   return Object.freeze({
     report,

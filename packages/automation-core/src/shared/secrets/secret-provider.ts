@@ -5,12 +5,14 @@
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+
 import {
   type AgentCredential,
   type AuthMode,
   type SecretProvider,
   SecurityGuardError,
 } from "#shared/kernel/index.ts";
+
 import { parseStructuredAgentCredential } from "./credential-extract.ts";
 
 const execFileAsync = promisify(execFile);
@@ -65,11 +67,7 @@ function buildSanitizedEnv(
   return Object.freeze(clean);
 }
 
-const defaultCommandExecutor: SecretCommandExecutor = async (
-  command,
-  args,
-  options,
-) => {
+const defaultCommandExecutor: SecretCommandExecutor = async (command, args, options) => {
   const result = await execFileAsync(command, [...args], {
     env: options.env,
     timeout: options.timeoutMs,
@@ -80,18 +78,12 @@ const defaultCommandExecutor: SecretCommandExecutor = async (
   return { stdout: result.stdout, stderr: result.stderr };
 };
 
-function validateBrokerEndpoint(
-  rawUrl: string,
-  allowInsecureLocalHttp: boolean,
-): URL {
+function validateBrokerEndpoint(rawUrl: string, allowInsecureLocalHttp: boolean): URL {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
   } catch {
-    throw new SecurityGuardError(
-      "SECRET_BROKER_URL_INVALID",
-      "invalid OIDC broker URL",
-    );
+    throw new SecurityGuardError("SECRET_BROKER_URL_INVALID", "invalid OIDC broker URL");
   }
   if (parsed.protocol === "https:") {
     return parsed;
@@ -139,10 +131,7 @@ async function resolveViaOidcBroker(
     );
   }
   if (options.oidcToken === undefined || options.oidcToken.trim() === "") {
-    throw new SecurityGuardError(
-      "SECRET_MISSING",
-      "oidc-token-broker requires an OIDC token",
-    );
+    throw new SecurityGuardError("SECRET_MISSING", "oidc-token-broker requires an OIDC token");
   }
   const endpoint = validateBrokerEndpoint(
     options.brokerUrl.trim(),
@@ -155,7 +144,7 @@ async function resolveViaOidcBroker(
         method: init.method,
         headers: { ...init.headers },
         body: init.body,
-        ...(init.signal !== undefined ? { signal: init.signal } : {}),
+        ...(init.signal === undefined ? {} : { signal: init.signal }),
       }));
   const response = await fetchFn(endpoint.toString(), {
     method: "POST",

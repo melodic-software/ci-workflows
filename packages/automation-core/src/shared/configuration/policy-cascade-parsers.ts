@@ -29,31 +29,24 @@ const SEMANTIC_CLASSIFIER_KNOWN_KEYS = new Set([
   "allowScopeDeltaCarryForward",
 ]);
 
-const SEMANTIC_CLASSIFIER_MODES = new Set<SemanticClassifierMode>([
-  "off",
-  "advisory",
-  "enforcing",
-]);
+const SEMANTIC_CLASSIFIER_MODES = new Set<SemanticClassifierMode>(["off", "advisory", "enforcing"]);
 
-export const DEFAULT_POLICY_CASCADE_CONFIG: PolicyCascadeConfig = Object.freeze(
-  {
-    enabled: true,
-    orgDefaultsPath: "standards/review/policy-defaults.md",
-    repoPolicyPath: "docs/review/policy.md",
-    fallbackThreatModelPath: "docs/review/owner-threat-model.md",
-    nestedFilename: "REVIEW-POLICY.md",
-    failClosedOnSelfEdit: true,
-    breakGlassLabels: Object.freeze(["break-glass", "auto-revert"]),
-  },
-);
+export const DEFAULT_POLICY_CASCADE_CONFIG: PolicyCascadeConfig = Object.freeze({
+  enabled: true,
+  orgDefaultsPath: "standards/review/policy-defaults.md",
+  repoPolicyPath: "docs/review/policy.md",
+  fallbackThreatModelPath: "docs/review/owner-threat-model.md",
+  nestedFilename: "REVIEW-POLICY.md",
+  failClosedOnSelfEdit: true,
+  breakGlassLabels: Object.freeze(["break-glass", "auto-revert"]),
+});
 
-export const DEFAULT_SEMANTIC_CLASSIFIER_CONFIG: SemanticClassifierConfig =
-  Object.freeze({
-    enabled: true,
-    mode: "advisory",
-    confidenceThreshold: 0.7,
-    allowScopeDeltaCarryForward: true,
-  });
+export const DEFAULT_SEMANTIC_CLASSIFIER_CONFIG: SemanticClassifierConfig = Object.freeze({
+  enabled: true,
+  mode: "advisory",
+  confidenceThreshold: 0.7,
+  allowScopeDeltaCarryForward: true,
+});
 
 function readOptionalUnitInterval(
   raw: Readonly<Record<string, unknown>>,
@@ -63,12 +56,7 @@ function readOptionalUnitInterval(
 ): number | undefined {
   const value = raw[key];
   if (value === undefined) return undefined;
-  if (
-    typeof value !== "number" ||
-    !Number.isFinite(value) ||
-    value < 0 ||
-    value > 1
-  ) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1) {
     rejections.push({
       path: `${pathPrefix}.${key}`,
       message: `${key} must be a finite number between 0 and 1`,
@@ -95,12 +83,7 @@ export function parsePolicyCascadeConfig(
     });
     return DEFAULT_POLICY_CASCADE_CONFIG;
   }
-  rejectUnknownKeys(
-    raw,
-    POLICY_CASCADE_KNOWN_KEYS,
-    "policyCascade",
-    rejections,
-  );
+  rejectUnknownKeys(raw, POLICY_CASCADE_KNOWN_KEYS, "policyCascade", rejections);
   return Object.freeze({
     enabled:
       readOptionalBoolean(raw, "enabled", "policyCascade", rejections) ??
@@ -112,29 +95,18 @@ export function parsePolicyCascadeConfig(
       readOptionalString(raw, "repoPolicyPath", "policyCascade", rejections) ??
       DEFAULT_POLICY_CASCADE_CONFIG.repoPolicyPath,
     fallbackThreatModelPath:
-      readOptionalString(
-        raw,
-        "fallbackThreatModelPath",
-        "policyCascade",
-        rejections,
-      ) ?? DEFAULT_POLICY_CASCADE_CONFIG.fallbackThreatModelPath,
+      readOptionalString(raw, "fallbackThreatModelPath", "policyCascade", rejections) ??
+      DEFAULT_POLICY_CASCADE_CONFIG.fallbackThreatModelPath,
     nestedFilename:
       readOptionalString(raw, "nestedFilename", "policyCascade", rejections) ??
       DEFAULT_POLICY_CASCADE_CONFIG.nestedFilename,
     failClosedOnSelfEdit:
-      readOptionalBoolean(
-        raw,
-        "failClosedOnSelfEdit",
-        "policyCascade",
-        rejections,
-      ) ?? DEFAULT_POLICY_CASCADE_CONFIG.failClosedOnSelfEdit,
+      readOptionalBoolean(raw, "failClosedOnSelfEdit", "policyCascade", rejections) ??
+      DEFAULT_POLICY_CASCADE_CONFIG.failClosedOnSelfEdit,
     breakGlassLabels: Object.freeze(
-      readOptionalStringArray(
-        raw,
-        "breakGlassLabels",
-        "policyCascade",
-        rejections,
-      ) ?? [...DEFAULT_POLICY_CASCADE_CONFIG.breakGlassLabels],
+      readOptionalStringArray(raw, "breakGlassLabels", "policyCascade", rejections) ?? [
+        ...DEFAULT_POLICY_CASCADE_CONFIG.breakGlassLabels,
+      ],
     ),
   });
 }
@@ -171,35 +143,18 @@ export function parseSemanticClassifierConfig(
       });
     }
   }
-  const explicitEnabled = readOptionalBoolean(
-    raw,
-    "enabled",
-    scPath,
-    rejections,
-  );
+  const explicitEnabled = readOptionalBoolean(raw, "enabled", scPath, rejections);
   const enabled =
-    explicitEnabled !== undefined
-      ? explicitEnabled
-      : mode === "off"
-        ? false
-        : fallback.enabled;
+    explicitEnabled === undefined ? (mode === "off" ? false : fallback.enabled) : explicitEnabled;
   return Object.freeze({
     enabled,
     mode: enabled ? mode : "off",
     confidenceThreshold:
-      readOptionalUnitInterval(
-        raw,
-        "confidenceThreshold",
-        scPath,
-        rejections,
-      ) ?? fallback.confidenceThreshold,
+      readOptionalUnitInterval(raw, "confidenceThreshold", scPath, rejections) ??
+      fallback.confidenceThreshold,
     allowScopeDeltaCarryForward:
-      readOptionalBoolean(
-        raw,
-        "allowScopeDeltaCarryForward",
-        scPath,
-        rejections,
-      ) ?? fallback.allowScopeDeltaCarryForward,
+      readOptionalBoolean(raw, "allowScopeDeltaCarryForward", scPath, rejections) ??
+      fallback.allowScopeDeltaCarryForward,
   });
 }
 
@@ -210,17 +165,11 @@ export function parseSemanticClassifierConfig(
  */
 export function resolveSemanticClassifierConfig(config: {
   readonly stages: Readonly<
-    Record<
-      string,
-      { readonly semanticClassifier?: SemanticClassifierConfig | undefined }
-    >
+    Record<string, { readonly semanticClassifier?: SemanticClassifierConfig | undefined }>
   >;
   readonly execution: {
     readonly stages: Readonly<
-      Record<
-        string,
-        { readonly semanticClassifier?: SemanticClassifierConfig | undefined }
-      >
+      Record<string, { readonly semanticClassifier?: SemanticClassifierConfig | undefined }>
     >;
   };
 }): SemanticClassifierConfig | undefined {

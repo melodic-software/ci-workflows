@@ -25,11 +25,9 @@ export function parseAdmissionConfig(
     return defaults;
   }
   const lowWater =
-    readOptionalPositiveInt(raw, "lowWater", "workAdmission", rejections, 0) ??
-    defaults.lowWater;
+    readOptionalPositiveInt(raw, "lowWater", "workAdmission", rejections, 0) ?? defaults.lowWater;
   const highWater =
-    readOptionalPositiveInt(raw, "highWater", "workAdmission", rejections, 1) ??
-    defaults.highWater;
+    readOptionalPositiveInt(raw, "highWater", "workAdmission", rejections, 1) ?? defaults.highWater;
   if (highWater < lowWater) {
     rejections.push({
       path: "workAdmission.highWater",
@@ -38,20 +36,14 @@ export function parseAdmissionConfig(
     });
   }
   return {
-    enabled:
-      readOptionalBoolean(raw, "enabled", "workAdmission", rejections) ??
-      defaults.enabled,
+    enabled: readOptionalBoolean(raw, "enabled", "workAdmission", rejections) ?? defaults.enabled,
     lowWater,
     highWater,
     bypassTags:
       readOptionalStringArray(raw, "bypassTags", "workAdmission", rejections) ??
       defaults.bypassTags,
     scopeMemoryPaths:
-      readOptionalStringArray(
-        raw,
-        "scopeMemoryPaths",
-        "workAdmission",
-        rejections,
-      ) ?? defaults.scopeMemoryPaths,
+      readOptionalStringArray(raw, "scopeMemoryPaths", "workAdmission", rejections) ??
+      defaults.scopeMemoryPaths,
   };
 }

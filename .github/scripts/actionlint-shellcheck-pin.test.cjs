@@ -27,27 +27,13 @@ function inputDefault(source, inputName) {
 }
 
 test("actionlint installs the canonical checksum-pinned ShellCheck release", () => {
-  const actionlint = fs.readFileSync(
-    path.join(actionsRoot, "actionlint", "action.yml"),
-    "utf8",
-  );
-  const shellcheck = fs.readFileSync(
-    path.join(actionsRoot, "shellcheck", "action.yml"),
-    "utf8",
-  );
+  const actionlint = fs.readFileSync(path.join(actionsRoot, "actionlint", "action.yml"), "utf8");
+  const shellcheck = fs.readFileSync(path.join(actionsRoot, "shellcheck", "action.yml"), "utf8");
 
-  assert.equal(
-    inputDefault(actionlint, "shellcheck-version"),
-    inputDefault(shellcheck, "version"),
-  );
-  assert.equal(
-    inputDefault(actionlint, "shellcheck-sha256"),
-    inputDefault(shellcheck, "sha256"),
-  );
+  assert.equal(inputDefault(actionlint, "shellcheck-version"), inputDefault(shellcheck, "version"));
+  assert.equal(inputDefault(actionlint, "shellcheck-sha256"), inputDefault(shellcheck, "sha256"));
 
-  const stepStart = actionlint.indexOf(
-    "    - name: Install ShellCheck for embedded scripts",
-  );
+  const stepStart = actionlint.indexOf("    - name: Install ShellCheck for embedded scripts");
   assert.notEqual(stepStart, -1, "missing dedicated ShellCheck install step");
   const nextStep = actionlint.indexOf("\n    - name:", stepStart + 1);
   assert.notEqual(nextStep, -1, "ShellCheck install step is not bounded");
@@ -67,26 +53,14 @@ test("actionlint installs the canonical checksum-pinned ShellCheck release", () 
     /run: bash "\$GITHUB_ACTION_PATH\/\.\.\/_shared\/install-release\.sh"/u,
   );
 
-  const ciWorkflow = fs.readFileSync(
-    path.join(workflowsRoot, "pr-require-checks.yml"),
-    "utf8",
-  );
-  assert.match(
-    ciWorkflow,
-    /uses: \$\/\.github\/workflows\/_pr-test-contracts\.yml/u,
-  );
+  const ciWorkflow = fs.readFileSync(path.join(workflowsRoot, "pr-require-checks.yml"), "utf8");
+  assert.match(ciWorkflow, /uses: \$\/\.github\/workflows\/_pr-test-contracts\.yml/u);
   const testContractsWorkflow = fs.readFileSync(
     path.join(workflowsRoot, "_pr-test-contracts.yml"),
     "utf8",
   );
-  assert.match(
-    testContractsWorkflow,
-    /node \.github\/scripts\/verify-actionlint-shellcheck\.ts/u,
-  );
-  const verifier = fs.readFileSync(
-    path.join(__dirname, "verify-actionlint-shellcheck.ts"),
-    "utf8",
-  );
+  assert.match(testContractsWorkflow, /node \.github\/scripts\/verify-actionlint-shellcheck\.ts/u);
+  const verifier = fs.readFileSync(path.join(__dirname, "verify-actionlint-shellcheck.ts"), "utf8");
   assert.match(verifier, /actionlint-shellcheck\.txt/u);
   assert.match(verifier, /shellcheck.*--version/u);
   assert.match(verifier, /shellcheck-version:/u);

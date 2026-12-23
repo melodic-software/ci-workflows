@@ -55,9 +55,7 @@ interface RawMatchSpan {
   readonly endLine: number;
 }
 
-function buildCanonicalWindowKey(
-  windowTokens: readonly IndexedToken[],
-): string {
+function buildCanonicalWindowKey(windowTokens: readonly IndexedToken[]): string {
   const idMap = new Map<string, string>();
   let nextSlot = 0;
   const normalized: string[] = [];
@@ -122,10 +120,7 @@ function measureMaximalMatch(
   const leftId = new Map<string, string>();
   const rightId = new Map<string, string>();
   let nextSlot = 0;
-  while (
-    leftStart + len < leftTokens.length &&
-    rightStart + len < rightTokens.length
-  ) {
+  while (leftStart + len < leftTokens.length && rightStart + len < rightTokens.length) {
     const a = leftTokens[leftStart + len];
     const b = rightTokens[rightStart + len];
     if (!a || !b || a.kind !== b.kind) break;
@@ -181,8 +176,7 @@ function compareAndBuildClone(params: {
 }): AdvisoryCloneCandidate | null {
   if (
     params.first.fileIndex === params.second.fileIndex &&
-    Math.abs(params.second.tokenOffset - params.first.tokenOffset) <
-      params.minTokens
+    Math.abs(params.second.tokenOffset - params.first.tokenOffset) < params.minTokens
   ) {
     return null;
   }
@@ -195,13 +189,7 @@ function compareAndBuildClone(params: {
   const lSpan = leftFirst ? params.first : params.second;
   const rSpan = leftFirst ? params.second : params.first;
   if (
-    overlapsExisting(
-      params.candidates,
-      lEntry.path,
-      lSpan.startLine,
-      rEntry.path,
-      rSpan.startLine,
-    )
+    overlapsExisting(params.candidates, lEntry.path, lSpan.startLine, rEntry.path, rSpan.startLine)
   ) {
     return null;
   }
@@ -211,14 +199,9 @@ function compareAndBuildClone(params: {
     rEntry.tokens,
     rSpan.tokenOffset,
   );
-  const lEnd =
-    lEntry.tokens[lSpan.tokenOffset + tokenCount - 1]?.line ?? lSpan.endLine;
-  const rEnd =
-    rEntry.tokens[rSpan.tokenOffset + tokenCount - 1]?.line ?? rSpan.endLine;
-  const lineCount = Math.min(
-    lEnd - lSpan.startLine + 1,
-    rEnd - rSpan.startLine + 1,
-  );
+  const lEnd = lEntry.tokens[lSpan.tokenOffset + tokenCount - 1]?.line ?? lSpan.endLine;
+  const rEnd = rEntry.tokens[rSpan.tokenOffset + tokenCount - 1]?.line ?? rSpan.endLine;
+  const lineCount = Math.min(lEnd - lSpan.startLine + 1, rEnd - rSpan.startLine + 1);
   if (tokenCount < params.minTokens || lineCount < params.minLines) return null;
   return {
     id: `clone-${params.candidates.length + 1}`,

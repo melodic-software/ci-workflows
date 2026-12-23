@@ -62,10 +62,7 @@ function validateScalarFields(raw: Record<string, unknown>): string | null {
   if (typeof raw.humanReviewRequired !== "boolean") {
     return "humanReviewRequired must be boolean";
   }
-  if (
-    typeof raw.axis !== "string" ||
-    !VALID_AXES.has(raw.axis as SemanticRiskAxis)
-  ) {
+  if (typeof raw.axis !== "string" || !VALID_AXES.has(raw.axis as SemanticRiskAxis)) {
     return `invalid semantic risk axis "${String(raw.axis ?? "")}"`;
   }
   const confidence = raw.confidence;
@@ -92,14 +89,10 @@ export function validateSemanticClassifierOutput(
     return failValidation("expectedHeadSha must be a 40-hex commit SHA");
   }
   if (!isPlainObject(params.raw)) {
-    return failValidation(
-      "semantic classifier output is missing or not a JSON object",
-    );
+    return failValidation("semantic classifier output is missing or not a JSON object");
   }
   const headSha =
-    typeof params.raw.head_sha === "string"
-      ? params.raw.head_sha.trim().toLowerCase()
-      : "";
+    typeof params.raw.head_sha === "string" ? params.raw.head_sha.trim().toLowerCase() : "";
   if (headSha !== expectedSha) {
     return failValidation(
       `semantic classifier head_sha mismatch (expected ${expectedSha.slice(0, 12)}, got ${headSha.slice(0, 12) || "missing"})`,
@@ -109,8 +102,7 @@ export function validateSemanticClassifierOutput(
   if (fieldError) {
     return failValidation(fieldError);
   }
-  const rationale =
-    typeof params.raw.rationale === "string" ? params.raw.rationale.trim() : "";
+  const rationale = typeof params.raw.rationale === "string" ? params.raw.rationale.trim() : "";
   if (rationale === "") {
     return failValidation("rationale must be a non-empty string");
   }
@@ -124,18 +116,14 @@ export function validateSemanticClassifierOutput(
       confidence: params.raw.confidence as number,
       scopeDeltaChanged: params.raw.scopeDeltaChanged as boolean,
       breakGlassApproved:
-        typeof params.raw.breakGlassApproved === "boolean"
-          ? params.raw.breakGlassApproved
-          : false,
+        typeof params.raw.breakGlassApproved === "boolean" ? params.raw.breakGlassApproved : false,
       rationale,
       evidencePaths: parseEvidencePaths(params.raw.evidencePaths),
     }),
   });
 }
 
-function holdStatusForMode(
-  mode: SemanticClassifierMode,
-): "hold" | "advisory-hold" {
+function holdStatusForMode(mode: SemanticClassifierMode): "hold" | "advisory-hold" {
   return mode === "enforcing" ? "hold" : "advisory-hold";
 }
 
@@ -146,8 +134,7 @@ function evaluateValidatedVerdict(params: {
   readonly policySelfEdit: boolean;
   readonly breakGlassEligible: boolean;
 }): SemanticClassifierOutcome {
-  const { mode, verdict, threshold, policySelfEdit, breakGlassEligible } =
-    params;
+  const { mode, verdict, threshold, policySelfEdit, breakGlassEligible } = params;
   if (policySelfEdit) {
     return Object.freeze({
       mode,
@@ -163,8 +150,7 @@ function evaluateValidatedVerdict(params: {
   }
 
   const breakGlassApplied = breakGlassEligible && verdict.breakGlassApproved;
-  const meetsThreshold =
-    verdict.humanReviewRequired && verdict.confidence >= threshold;
+  const meetsThreshold = verdict.humanReviewRequired && verdict.confidence >= threshold;
 
   if (meetsThreshold && !breakGlassApplied) {
     return Object.freeze({

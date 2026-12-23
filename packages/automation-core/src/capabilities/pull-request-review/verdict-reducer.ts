@@ -5,14 +5,8 @@
  * Zero Node builtins, zero I/O.
  */
 
-import {
-  CODEX_FALLBACK_PROVENANCE,
-  codexReviewFoundNothing,
-} from "./codex-fallback.ts";
-import {
-  type ResolvedReviewStage,
-  resolveStageWithCodexFallback,
-} from "./degradation.ts";
+import { CODEX_FALLBACK_PROVENANCE, codexReviewFoundNothing } from "./codex-fallback.ts";
+import { type ResolvedReviewStage, resolveStageWithCodexFallback } from "./degradation.ts";
 import { summarizeFindings } from "./finding-summary.ts";
 import { selectReducedJudgeProvenance } from "./judge-provenance.ts";
 import {
@@ -42,9 +36,7 @@ export { normalizeReviewedPath, validatePartitionReviewOutput };
 function resolvePartitionedReviewStage(params: {
   readonly lane: "code-review" | "security-review";
   readonly partitions: readonly IndexedPartitionContract[];
-  readonly verdictsByPartition: Readonly<
-    Record<string, PartitionVerdictEntry | null>
-  >;
+  readonly verdictsByPartition: Readonly<Record<string, PartitionVerdictEntry | null>>;
   readonly headSha: string;
   readonly expectedCoverageMode: CoverageMode;
   readonly failureReasons: string[];
@@ -89,12 +81,8 @@ function initialStageOutcome(
 function evaluateReviewStages(
   params: ReducePrPipelineVerdictsParams & {
     readonly specMode: string;
-    readonly codeVerdictsByPartition: Readonly<
-      Record<string, PartitionVerdictEntry | null>
-    >;
-    readonly securityVerdictsByPartition: Readonly<
-      Record<string, PartitionVerdictEntry | null>
-    >;
+    readonly codeVerdictsByPartition: Readonly<Record<string, PartitionVerdictEntry | null>>;
+    readonly securityVerdictsByPartition: Readonly<Record<string, PartitionVerdictEntry | null>>;
     readonly specResult: string;
     readonly effectiveIsSameRepo: boolean;
     readonly securitySensitive: boolean;
@@ -106,10 +94,12 @@ function evaluateReviewStages(
     readonly securityFindings: ReviewFindingRecord[];
   },
 ) {
-  let { verdict: codeVerdict, provenance: codeProvenance } =
-    initialStageOutcome(params.codeCarriedForward);
-  let { verdict: securityVerdict, provenance: securityProvenance } =
-    initialStageOutcome(params.securityCarriedForward);
+  let { verdict: codeVerdict, provenance: codeProvenance } = initialStageOutcome(
+    params.codeCarriedForward,
+  );
+  let { verdict: securityVerdict, provenance: securityProvenance } = initialStageOutcome(
+    params.securityCarriedForward,
+  );
   let specStatus = "skip";
   let specProvenance = "";
   let verifyHold = false;
@@ -168,10 +158,7 @@ function evaluateReviewStages(
       params.degradedReasons.push(...securityDegradedReasons);
     }
   }
-  if (
-    (params.stage === "all" || params.stage === "spec-verify") &&
-    params.specEnabled
-  ) {
+  if ((params.stage === "all" || params.stage === "spec-verify") && params.specEnabled) {
     const specReasons: string[] = [];
     const reducedSpec = reduceSpecVerifyStage({
       headSha: params.headSha,
@@ -308,9 +295,7 @@ export function reducePrPipelineVerdicts({
     !runSecurityReview;
   if (expectedCoverageMode === "risk-prioritized" && !isDependabotAutoSkip) {
     verifyHold = true;
-    holdReasons.push(
-      "risk-prioritized coverage mode inspected bulk files via stat/sampled hunks",
-    );
+    holdReasons.push("risk-prioritized coverage mode inspected bulk files via stat/sampled hunks");
   }
   if (
     routeSemanticClassifierOutcome({
@@ -339,8 +324,7 @@ export function reducePrPipelineVerdicts({
     provenance: string,
     findings: readonly ReviewFindingRecord[],
   ) =>
-    provenance === CODEX_FALLBACK_PROVENANCE &&
-    !codexReviewFoundNothing(lane, codexFallback)
+    provenance === CODEX_FALLBACK_PROVENANCE && !codexReviewFoundNothing(lane, codexFallback)
       ? null
       : findings.length;
 
@@ -359,8 +343,7 @@ export function reducePrPipelineVerdicts({
     codeProvenance,
     securityVerdict,
     securityProvenance,
-    securitySkipReason:
-      !runSecurityReview && securitySkipReason ? securitySkipReason : "",
+    securitySkipReason: !runSecurityReview && securitySkipReason ? securitySkipReason : "",
     specStatus,
     specProvenance,
     verifyHold,
@@ -370,24 +353,14 @@ export function reducePrPipelineVerdicts({
     holdReasons: Object.freeze(holdReasons),
     degradedReasons: Object.freeze(degradedReasons),
     advisoryReasons: Object.freeze(advisoryReasons),
-    codeFindingsCount: findingsCount(
-      "code-review",
-      codeProvenance,
-      codeFindings,
-    ),
+    codeFindingsCount: findingsCount("code-review", codeProvenance, codeFindings),
     securityFindingsCount:
       securityVerdict === "hold"
         ? null
-        : findingsCount(
-            "security-review",
-            securityProvenance,
-            securityFindings,
-          ),
+        : findingsCount("security-review", securityProvenance, securityFindings),
     findingsSummary: summarizeFindings(securityFindings, codeFindings),
     partitionsEvaluated: partitions.length,
-    ...(semanticClassifierOutcome !== undefined
-      ? { semanticClassifierOutcome }
-      : {}),
-    ...(judgeProvenance !== undefined ? { judgeProvenance } : {}),
+    ...(semanticClassifierOutcome === undefined ? {} : { semanticClassifierOutcome }),
+    ...(judgeProvenance === undefined ? {} : { judgeProvenance }),
   });
 }

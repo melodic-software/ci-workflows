@@ -5,8 +5,7 @@ import path from "node:path";
 const HASH_PINNED_PACKAGE =
   /^[a-z\d][\w.-]*(?:\[[\w,.-]+\])?==[\w.!+]+(?: ?;[\w\s.'"<>=!~()]+)?(?: --hash=sha256:[\da-f]{64})+$/iu;
 const NO_SUCH_WHEEL = "No solution found when resolving dependencies";
-const COMPILE =
-  '"uv pip compile --generate-hashes requirements.in -o requirements.txt"';
+const COMPILE = '"uv pip compile --generate-hashes requirements.in -o requirements.txt"';
 const FIXES = Object.freeze({
   unpinned: `Fix: list the packages by name in requirements.in, without a URL, a path or an option such as -e, then write the file with ${COMPILE}. Not a fix: a "type: ignore" on the import.`,
   noWheel:

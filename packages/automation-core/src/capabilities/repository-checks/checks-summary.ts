@@ -79,8 +79,7 @@ export function evaluateChecksOutcome({
     }
   }
 
-  const outcome: "success" | "failure" =
-    failedChecks.length === 0 ? "success" : "failure";
+  const outcome: "success" | "failure" = failedChecks.length === 0 ? "success" : "failure";
   const report: StageReport = Object.freeze({
     stageId: `repository-checks (${configPath})`,
     status: outcome === "success" ? ("pass" as const) : ("fail" as const),

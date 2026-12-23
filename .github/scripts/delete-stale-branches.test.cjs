@@ -6,11 +6,7 @@ const test = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const load = (name) =>
-  import(
-    pathToFileURL(
-      path.join(__dirname, "../actions/delete-stale-branches", name),
-    ).href
-  );
+  import(pathToFileURL(path.join(__dirname, "../actions/delete-stale-branches", name)).href);
 
 const REPO = "acme/demo";
 const SHA = "a".repeat(40);
@@ -37,10 +33,7 @@ async function capOf(raw) {
 
 test("the delete cap accepts 0 to 100 and falls back to 25", async () => {
   const raws = [undefined, "", "0", "7", "100", "101", "-1", "1.5", "abc"];
-  assert.deepEqual(
-    await Promise.all(raws.map(capOf)),
-    [25, 25, 0, 7, 100, 25, 25, 25, 25],
-  );
+  assert.deepEqual(await Promise.all(raws.map(capOf)), [25, 25, 0, 7, 100, 25, 25, 25, 25]);
 });
 
 test("the delete stage refuses a candidate list over the cap", async () => {
@@ -69,15 +62,7 @@ test("laneIssue reads the issue number of a lane branch only", async () => {
     "work-unblock/issue-12-345-1",
     undefined,
   ];
-  assert.deepEqual(names.map(laneIssue), [
-    12,
-    null,
-    null,
-    null,
-    null,
-    null,
-    null,
-  ]);
+  assert.deepEqual(names.map(laneIssue), [12, null, null, null, null, null, null]);
 });
 
 async function removeWith(tipAfterFailure) {
@@ -86,8 +71,7 @@ async function removeWith(tipAfterFailure) {
   const ledger = [];
   const call = async (method, apiPath) => {
     if (method === "POST") throw new Error("refused");
-    if (apiPath === `/repos/${REPO}`)
-      return { default_branch: "main", node_id: "R_1" };
+    if (apiPath === `/repos/${REPO}`) return { default_branch: "main", node_id: "R_1" };
     if (apiPath.includes("/git/ref/heads/")) {
       tipReads += 1;
       return tipReads === 1 ? { object: { sha: SHA } } : tipAfterFailure();

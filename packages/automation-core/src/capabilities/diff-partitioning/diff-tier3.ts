@@ -37,25 +37,17 @@ export function buildTier3Partitions(params: {
     packedB,
     Math.max(0, maxPartitions - resAInit.kept.length),
   );
-  const summaryCount =
-    resAInit.overflow.length + resBInit.overflow.length + tierCFiles.length;
+  const summaryCount = resAInit.overflow.length + resBInit.overflow.length + tierCFiles.length;
   const maxFull =
-    summaryCount > 0 &&
-    resAInit.kept.length + resBInit.kept.length >= maxPartitions
+    summaryCount > 0 && resAInit.kept.length + resBInit.kept.length >= maxPartitions
       ? maxPartitions - 1
       : maxPartitions;
   const resA =
-    maxFull === maxPartitions
-      ? resAInit
-      : selectCompletePartitions(tierAFiles, packedA, maxFull);
+    maxFull === maxPartitions ? resAInit : selectCompletePartitions(tierAFiles, packedA, maxFull);
   const resB =
     maxFull === maxPartitions
       ? resBInit
-      : selectCompletePartitions(
-          tierBFiles,
-          packedB,
-          Math.max(0, maxFull - resA.kept.length),
-        );
+      : selectCompletePartitions(tierBFiles, packedB, Math.max(0, maxFull - resA.kept.length));
   const fullRaw = [...resA.kept, ...resB.kept];
   const summaryPool = [...resA.overflow, ...resB.overflow, ...tierCFiles];
   const summarySlots = Math.max(1, maxPartitions - fullRaw.length);

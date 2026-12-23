@@ -26,14 +26,8 @@ function createCleanRunnerTree(tmp: string): string {
   mkdirSync(path.join(cleanRoot, "packages", "automation-core"), {
     recursive: true,
   });
-  cpSync(
-    path.join(REPO_ROOT, "package.json"),
-    path.join(cleanRoot, "package.json"),
-  );
-  cpSync(
-    path.join(REPO_ROOT, "package-lock.json"),
-    path.join(cleanRoot, "package-lock.json"),
-  );
+  cpSync(path.join(REPO_ROOT, "package.json"), path.join(cleanRoot, "package.json"));
+  cpSync(path.join(REPO_ROOT, "package-lock.json"), path.join(cleanRoot, "package-lock.json"));
   cpSync(
     path.join(REPO_ROOT, "packages", "automation-core", "package.json"),
     path.join(cleanRoot, "packages", "automation-core", "package.json"),
@@ -43,11 +37,9 @@ function createCleanRunnerTree(tmp: string): string {
     path.join(cleanRoot, "packages", "automation-core", "src"),
     { recursive: true },
   );
-  cpSync(
-    ACTION_DIR,
-    path.join(cleanRoot, ".github", "actions", "run-automation-core"),
-    { recursive: true },
-  );
+  cpSync(ACTION_DIR, path.join(cleanRoot, ".github", "actions", "run-automation-core"), {
+    recursive: true,
+  });
   mkdirSync(path.join(cleanRoot, ".github", "scripts"), { recursive: true });
   cpSync(
     path.join(REPO_ROOT, ".github", "scripts", "merge-action-options.mts"),
@@ -141,29 +133,21 @@ function installProviderCli(
   const fakeBin = path.join(tmp, "bin");
   const npmLog = path.join(tmp, "npm.log");
   const ghPath = path.join(tmp, "github-path.txt");
-  writeFakeProvisioningBins(
-    fakeBin,
-    npmLog,
-    path.join(REPO_ROOT, "node_modules"),
-  );
+  writeFakeProvisioningBins(fakeBin, npmLog, path.join(REPO_ROOT, "node_modules"));
   writeFakeClaudeRelease(fakeBin);
   writeFileSync(npmLog, "");
   writeFileSync(ghPath, "");
   const { GITHUB_OUTPUT: _, ...inherited } = process.env;
-  const run = spawnSync(
-    "bash",
-    [path.join(ACTION_DIR, "install-provider-cli.sh")],
-    {
-      encoding: "utf8",
-      env: {
-        ...inherited,
-        PATH: `${fakeBin}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
-        AUTOMATION_PROVIDER_CLI_CACHE_DIR: path.join(tmp, "cli-cache"),
-        GITHUB_PATH: ghPath,
-        ...env,
-      },
+  const run = spawnSync("bash", [path.join(ACTION_DIR, "install-provider-cli.sh")], {
+    encoding: "utf8",
+    env: {
+      ...inherited,
+      PATH: `${fakeBin}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
+      AUTOMATION_PROVIDER_CLI_CACHE_DIR: path.join(tmp, "cli-cache"),
+      GITHUB_PATH: ghPath,
+      ...env,
     },
-  );
+  });
   return {
     status: run.status,
     stdout: run.stdout,
@@ -248,19 +232,10 @@ test("run-cli.sh provisions and resolves Ajv runtime deps on clean runners witho
       }),
       "utf8",
     );
-    writeFakeProvisioningBins(
-      fakeBin,
-      npmLog,
-      path.join(REPO_ROOT, "node_modules"),
-    );
+    writeFakeProvisioningBins(fakeBin, npmLog, path.join(REPO_ROOT, "node_modules"));
 
     const nodeDir = path.dirname(process.execPath);
-    const cleanActionDir = path.join(
-      cleanRoot,
-      ".github",
-      "actions",
-      "run-automation-core",
-    );
+    const cleanActionDir = path.join(cleanRoot, ".github", "actions", "run-automation-core");
     const invokeEnv: NodeJS.ProcessEnv = {
       ...process.env,
       PATH: `${fakeBin}:${nodeDir}:/usr/bin:/bin`,
@@ -285,23 +260,19 @@ test("run-cli.sh provisions and resolves Ajv runtime deps on clean runners witho
     delete invokeEnv.AUTOMATION_CORE_DEPS_DIR;
 
     const bareOut = path.join(tmp, "github-output-bare.txt");
-    const bareRes = spawnSync(
-      process.execPath,
-      [path.join(cleanActionDir, "cli.ts")],
-      {
-        cwd: cleanRoot,
-        env: { ...invokeEnv, GITHUB_OUTPUT: bareOut },
-        encoding: "utf8",
-      },
-    );
+    const bareRes = spawnSync(process.execPath, [path.join(cleanActionDir, "cli.ts")], {
+      cwd: cleanRoot,
+      env: { ...invokeEnv, GITHUB_OUTPUT: bareOut },
+      encoding: "utf8",
+    });
     assert.notEqual(bareRes.status, 0);
     assert.match(bareRes.stderr, /Cannot find (package|module) 'ajv/u);
 
-    const wrappedRes = spawnSync(
-      "bash",
-      [path.join(cleanActionDir, "run-cli.sh")],
-      { cwd: cleanRoot, env: invokeEnv, encoding: "utf8" },
-    );
+    const wrappedRes = spawnSync("bash", [path.join(cleanActionDir, "run-cli.sh")], {
+      cwd: cleanRoot,
+      env: invokeEnv,
+      encoding: "utf8",
+    });
     assert.equal(wrappedRes.status, 0, wrappedRes.stderr);
 
     const outText = readFileSync(ghOut, "utf8");
@@ -313,16 +284,13 @@ test("run-cli.sh provisions and resolves Ajv runtime deps on clean runners witho
       verdict: "pass",
     });
 
-    const cachedRes = spawnSync(
-      "bash",
-      [path.join(cleanActionDir, "ensure-runtime-deps.sh")],
-      { cwd: cleanRoot, env: invokeEnv, encoding: "utf8" },
-    );
+    const cachedRes = spawnSync("bash", [path.join(cleanActionDir, "ensure-runtime-deps.sh")], {
+      cwd: cleanRoot,
+      env: invokeEnv,
+      encoding: "utf8",
+    });
     assert.equal(cachedRes.status, 0, cachedRes.stderr);
-    const npmCalls = readFileSync(npmLog, "utf8")
-      .trim()
-      .split("\n")
-      .filter(Boolean);
+    const npmCalls = readFileSync(npmLog, "utf8").trim().split("\n").filter(Boolean);
     assert.equal(npmCalls.length, 1);
     assert.match(npmCalls[0] ?? "", /--omit=dev --ignore-scripts/u);
   } finally {
@@ -331,14 +299,8 @@ test("run-cli.sh provisions and resolves Ajv runtime deps on clean runners witho
 });
 
 test("ensure-runtime-deps.sh checks find -mmin +2 stdout rather than exit status before breaking a lock", () => {
-  const src = readFileSync(
-    path.join(ACTION_DIR, "ensure-runtime-deps.sh"),
-    "utf8",
-  );
-  assert.match(
-    src,
-    /\[\[ -n "\$\(find "\$lock_dir" -maxdepth 0 -mmin \+2 2>\/dev\/null\)" \]\]/u,
-  );
+  const src = readFileSync(path.join(ACTION_DIR, "ensure-runtime-deps.sh"), "utf8");
+  assert.match(src, /\[\[ -n "\$\(find "\$lock_dir" -maxdepth 0 -mmin \+2 2>\/dev\/null\)" \]\]/u);
   assert.doesNotMatch(src, /&& find "\$lock_dir" -maxdepth 0 -mmin \+2/u);
 });
 
@@ -364,25 +326,16 @@ test("ensure-runtime-deps.sh returns cached $RUNNER_TEMP deps via .ready fast-pa
       { mode: 0o755 },
     );
 
-    const cleanActionDir = path.join(
-      cleanRoot,
-      ".github",
-      "actions",
-      "run-automation-core",
-    );
-    const res = spawnSync(
-      "bash",
-      [path.join(cleanActionDir, "ensure-runtime-deps.sh")],
-      {
-        cwd: cleanRoot,
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          PATH: `${fakeBin}:/usr/bin:/bin`,
-          AUTOMATION_RUNTIME_DEPS_CACHE_DIR: depsCache,
-        },
+    const cleanActionDir = path.join(cleanRoot, ".github", "actions", "run-automation-core");
+    const res = spawnSync("bash", [path.join(cleanActionDir, "ensure-runtime-deps.sh")], {
+      cwd: cleanRoot,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PATH: `${fakeBin}:/usr/bin:/bin`,
+        AUTOMATION_RUNTIME_DEPS_CACHE_DIR: depsCache,
       },
-    );
+    });
     assert.equal(res.status, 0, res.stderr);
     assert.equal(res.stdout.trim(), readyDir);
   } finally {
@@ -416,12 +369,7 @@ function provisionWith(
   }
   const run = spawnSync(
     "bash",
-    [
-      path.join(
-        cleanRoot,
-        ".github/actions/run-automation-core/ensure-runtime-deps.sh",
-      ),
-    ],
+    [path.join(cleanRoot, ".github/actions/run-automation-core/ensure-runtime-deps.sh")],
     {
       cwd: cleanRoot,
       encoding: "utf8",
@@ -436,9 +384,7 @@ function provisionWith(
   const [lock] = readdirSync(depsCache).filter((f) => f.endsWith(".lock"));
   return {
     result: readFileSync(resultFile, "utf8"),
-    lockOwner: lock
-      ? readFileSync(path.join(depsCache, lock, "owner"), "utf8")
-      : null,
+    lockOwner: lock ? readFileSync(path.join(depsCache, lock, "owner"), "utf8") : null,
   };
 }
 
@@ -474,18 +420,14 @@ test("ensure-runtime-deps.sh leaves a lock another process took over", () => {
 test("ensure-runtime-deps.sh waits again when its new lock is removed before it is marked", () => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), "auto-lock-lost-"));
   try {
-    const { result, lockOwner } = provisionWith(
-      tmp,
-      ['echo installed >>"$RESULT_FILE"'],
-      {
-        mkdir: [
-          '/bin/mkdir "$@" || exit',
-          '[[ "$1" == "$lock" && ! -s "$RESULT_FILE" ]] || exit 0',
-          'echo lost >"$RESULT_FILE"',
-          'rmdir "$lock"',
-        ],
-      },
-    );
+    const { result, lockOwner } = provisionWith(tmp, ['echo installed >>"$RESULT_FILE"'], {
+      mkdir: [
+        '/bin/mkdir "$@" || exit',
+        '[[ "$1" == "$lock" && ! -s "$RESULT_FILE" ]] || exit 0',
+        'echo lost >"$RESULT_FILE"',
+        'rmdir "$lock"',
+      ],
+    });
     assert.equal(result, "lost\ninstalled\n");
     assert.equal(lockOwner, null);
   } finally {
@@ -508,10 +450,7 @@ test("ensure-runtime-deps.sh does not remove a live lock that replaced the stale
         'echo stale >"$RESULT_FILE"',
         'mkdir "$lock" && echo old >"$lock/owner.old"',
       ],
-      find: [
-        'rm "$lock/owner.old" && echo live >"$lock/owner.live"',
-        'echo "$lock"',
-      ],
+      find: ['rm "$lock/owner.old" && echo live >"$lock/owner.live"', 'echo "$lock"'],
     });
     assert.equal(result, "stale\nkept\ninstalled\n");
   } finally {

@@ -23,13 +23,9 @@ const { resolveMergeGroup } = require(path.join(actionDir, "merge-group.cjs"));
 
 const QUEUE_SHA = "0123456789abcdef0123456789abcdef01234567";
 
-const queueRef = (number) =>
-  `refs/heads/gh-readonly-queue/main/pr-${number}-${QUEUE_SHA}`;
+const queueRef = (number) => `refs/heads/gh-readonly-queue/main/pr-${number}-${QUEUE_SHA}`;
 
-function pull(
-  number,
-  { login = "some-contributor", id = 1, ref, base = "main" } = {},
-) {
+function pull(number, { login = "some-contributor", id = 1, ref, base = "main" } = {}) {
   const repo = { full_name: TARGET };
   return {
     number,
@@ -50,9 +46,7 @@ function groupGithub({ pulls, files = {}, commits = {}, getError } = {}) {
           return { data: byNumber.get(pull_number) };
         },
         list: async ({ head }) => ({
-          data: pulls.filter(
-            (pr) => `melodic-software:${pr.head.ref}` === head,
-          ),
+          data: pulls.filter((pr) => `melodic-software:${pr.head.ref}` === head),
         }),
         listFiles: "pulls.listFiles",
         listCommits: "pulls.listCommits",
@@ -140,10 +134,7 @@ test("merge group: a pulls.get failure fails", async () => {
     getError: new Error("Resource not accessible"),
   });
   assert.equal(result.mode, null);
-  assert.match(
-    result.errors,
-    /could not read pull request #7: Resource not accessible/u,
-  );
+  assert.match(result.errors, /could not read pull request #7: Resource not accessible/u);
 });
 
 test("merge group: a sync PR that matched standards main passes", async () => {
@@ -204,10 +195,7 @@ test("merge group: a hand-edit PR touching a managed path fails", async () => {
   });
   assert.equal(result.mode, "hand-edit");
   assert.equal(result.status, 1);
-  assert.match(
-    result.stderr,
-    /Pull request #7 edits sync-manifest-managed files/u,
-  );
+  assert.match(result.stderr, /Pull request #7 edits sync-manifest-managed files/u);
   assert.match(result.stderr, /- managed\/config\.txt/u);
 });
 
@@ -296,10 +284,7 @@ test("merge group: a stack whose base branch has no open PR fails closed", async
     pulls: [pull(8, { ref: "feature/b", base: "feature/a" })],
   });
   assert.equal(result.mode, null);
-  assert.match(
-    result.errors,
-    /#8 targets feature\/a, not main, and 0 open pull requests/u,
-  );
+  assert.match(result.errors, /#8 targets feature\/a, not main, and 0 open pull requests/u);
 });
 
 test("merge group: a sync PR sharing its group fails closed", async () => {
@@ -321,10 +306,7 @@ test("merge group: renaming a managed file away fails on its old path", async ()
     mutateHead: (t) => {
       keepToolAtBase(t);
       fs.mkdirSync(path.join(t, "other"));
-      fs.renameSync(
-        path.join(t, "managed/config.txt"),
-        path.join(t, "other/config.txt"),
-      );
+      fs.renameSync(path.join(t, "managed/config.txt"), path.join(t, "other/config.txt"));
     },
   });
   const result = await runGroup(fx, {

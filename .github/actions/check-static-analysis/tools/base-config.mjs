@@ -22,11 +22,7 @@ function openBaseBranch(rootDir, snapshot) {
       path.posix.relative(prefix, file),
     ),
     read: (file) => {
-      const entry = readBaseEntry(
-        rootDir,
-        resolvedBaseRef,
-        path.posix.join(prefix, file),
-      );
+      const entry = readBaseEntry(rootDir, resolvedBaseRef, path.posix.join(prefix, file));
       if (entry !== BASE_FILE_UNREADABLE) return { file, ...entry };
       throw new Error(
         `cannot read ${file} on ${baseRef}, and a change is not judged by its own configuration alone. Fix: fetch ${baseRef} in full, then run again`,
@@ -39,9 +35,7 @@ function listConfigSources(base, { isConfig, listExtended = () => [] }) {
   const sources = new Set();
   const visited = new Set();
   const readText = (file) => String(base.read(file).content ?? "");
-  const pending = base
-    .listFiles(isConfig)
-    .map((file) => ({ file, readAs: file }));
+  const pending = base.listFiles(isConfig).map((file) => ({ file, readAs: file }));
   for (const { file, readAs } of pending) {
     const { link, content } = base.read(file);
     const folder = path.posix.dirname(file);
@@ -69,11 +63,7 @@ function listConfigSources(base, { isConfig, listExtended = () => [] }) {
 function listChangedConfig(base, tool) {
   const sources = listConfigSources(base, tool);
   return base.changedFiles
-    .filter(
-      (file) =>
-        sources.has(file) ||
-        (tool.isConfig(file) && !SKIP_DIRS_PATTERN.test(file)),
-    )
+    .filter((file) => sources.has(file) || (tool.isConfig(file) && !SKIP_DIRS_PATTERN.test(file)))
     .map((file) => ({ name: file, ...base.read(file) }));
 }
 
@@ -98,9 +88,7 @@ function replaceFile(abs, { content, link }) {
   const headLink = head?.isSymbolicLink() ? fs.readlinkSync(abs) : undefined;
   const bytes = head?.isFile() ? fs.readFileSync(abs) : undefined;
   const createdDir =
-    content === null
-      ? undefined
-      : fs.mkdirSync(path.dirname(abs), { recursive: true });
+    content === null ? undefined : fs.mkdirSync(path.dirname(abs), { recursive: true });
   if (head?.isDirectory()) fs.rmdirSync(abs);
   else fs.rmSync(abs, { force: true });
   if (link !== undefined) fs.symlinkSync(link, abs);
@@ -113,8 +101,7 @@ function replaceFile(abs, { content, link }) {
   };
 }
 
-const removalsFirst = (one, other) =>
-  Number(other.content === null) - Number(one.content === null);
+const removalsFirst = (one, other) => Number(other.content === null) - Number(one.content === null);
 
 export function withFilesReplaced(rootDir, entries, run) {
   const replaced = [];
@@ -140,9 +127,7 @@ export function withFilesReplaced(rootDir, entries, run) {
     }
   });
   if (unrestored.length > 0) {
-    throw new Error(
-      `could not restore the content of this change: ${unrestored.join(", ")}`,
-    );
+    throw new Error(`could not restore the content of this change: ${unrestored.join(", ")}`);
   }
   if (!outcome.ok) throw outcome.error;
   return outcome.value;
@@ -168,9 +153,7 @@ function requireBoth(own, base, files, baseRef) {
     summary: `${own.report.summary}; ${run}: ${base.report.summary}`,
   };
   const known = new Set(own.blockingFindings.map(findingKey));
-  const kept = base.blockingFindings.filter(
-    (item) => !known.has(findingKey(item)),
-  );
+  const kept = base.blockingFindings.filter((item) => !known.has(findingKey(item)));
   if (kept.length === 0) return { ...own, report };
   const marker = `(${run})`;
   const keptKeys = new Set(kept.map(findingKey));
@@ -192,9 +175,7 @@ function requireBoth(own, base, files, baseRef) {
         message: `${item.message} ${marker}`,
       })),
     ],
-    advisoryFindings: own.advisoryFindings.filter(
-      (item) => !keptKeys.has(findingKey(item)),
-    ),
+    advisoryFindings: own.advisoryFindings.filter((item) => !keptKeys.has(findingKey(item))),
     remedy: [...own.remedy, ...remedy],
     summaryMarkdown: `${own.summaryMarkdown}\n${base.summaryMarkdown}\n${remedy.join("\n")}\n`,
   };
@@ -208,14 +189,7 @@ function attempt(run) {
   }
 }
 
-function judgeUnchangedBase({
-  rootDir,
-  snapshot,
-  base,
-  changed,
-  baseCtx,
-  judge,
-}) {
+function judgeUnchangedBase({ rootDir, snapshot, base, changed, baseCtx, judge }) {
   const entries = new Map(
     [...changed, ...base.changedFiles.map(base.read)]
       .filter(({ isSubmodule }) => !isSubmodule)
@@ -261,9 +235,7 @@ export function judgeWithOwnAndBaseConfig(ctx, tool, judge) {
   const changed = tool.changedConfig ?? listChangedConfig(base, tool);
   if (changed.length === 0) return judge(ctx);
   const settingsOf = (side) =>
-    exclusionsOf
-      ? { snapshot: { ...snapshot, exclusions: exclusionsOf[side] } }
-      : {};
+    exclusionsOf ? { snapshot: { ...snapshot, exclusions: exclusionsOf[side] } } : {};
   const own = judge({ ...ctx, ...settingsOf("head") });
   if (ctx.isOffOnBase || (limitsOnBase ?? ctx).mode === "advisory") return own;
   const baseCtx = {
@@ -273,18 +245,16 @@ export function judgeWithOwnAndBaseConfig(ctx, tool, judge) {
     hasBaseConfig: true,
     ...tool.readChange?.(own),
   };
-  const judgeBase = () =>
-    judgeUnchangedBase({ rootDir, snapshot, base, changed, baseCtx, judge });
+  const judgeBase = () => judgeUnchangedBase({ rootDir, snapshot, base, changed, baseCtx, judge });
   const files = changed.map(({ name }) => name).join(", ");
   const { result: withBase, error } = withFilesReplaced(rootDir, changed, () =>
     attempt(() => judge(baseCtx)),
   );
   if (error) {
     if (!judgeBase().error) {
-      throw new Error(
-        `with ${files} as on ${snapshot.baseRef}: ${error.message}`,
-        { cause: error },
-      );
+      throw new Error(`with ${files} as on ${snapshot.baseRef}: ${error.message}`, {
+        cause: error,
+      });
     }
     warn(
       ctx,
@@ -292,8 +262,7 @@ export function judgeWithOwnAndBaseConfig(ctx, tool, judge) {
     );
     return own;
   }
-  const isComparedWithBase =
-    baseCtx.mode === "auto" && baseCtx.maxFindings === undefined;
+  const isComparedWithBase = baseCtx.mode === "auto" && baseCtx.maxFindings === undefined;
   const introduced =
     withBase.ok || isComparedWithBase
       ? withBase

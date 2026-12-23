@@ -19,24 +19,17 @@ const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const WORKFLOW = ".github/workflows/_pr-test-contracts.yml";
 const LANE_WORKFLOW = ".github/workflows/pr-require-checks.yml";
 const LANE = "selector-contract";
-const TEST_FILE =
-  /(?:[-_.]test\.(?:[cm]?[jt]sx?|sh|bash|ps1|py)|(?:^|\/)test_\w+\.py)$/u;
+const TEST_FILE = /(?:[-_.]test\.(?:[cm]?[jt]sx?|sh|bash|ps1|py)|(?:^|\/)test_\w+\.py)$/u;
 const TEST_ROOTS = [".github/actions", ".github/scripts", ".lefthook"];
 
-const flattenSteps = (steps) =>
-  steps.flatMap((step) => step.parallel ?? [step]);
+const flattenSteps = (steps) => steps.flatMap((step) => step.parallel ?? [step]);
 
-const readWorkflow = (file) =>
-  parseWorkflow(fs.readFileSync(path.join(REPO_ROOT, file), "utf8"));
+const readWorkflow = (file) => parseWorkflow(fs.readFileSync(path.join(REPO_ROOT, file), "utf8"));
 
-const workflowSteps = flattenSteps(
-  readWorkflow(WORKFLOW).jobs["test-contracts"].steps,
-);
+const workflowSteps = flattenSteps(readWorkflow(WORKFLOW).jobs["test-contracts"].steps);
 
 const readScripts = (directory) =>
-  JSON.parse(
-    fs.readFileSync(path.join(REPO_ROOT, directory, "package.json"), "utf8"),
-  ).scripts;
+  JSON.parse(fs.readFileSync(path.join(REPO_ROOT, directory, "package.json"), "utf8")).scripts;
 
 const PLAIN_PATH = String.raw`[\w./][\w./-]*`;
 const NODE_TARGET = `(?:'[^' ]+'|${PLAIN_PATH})`;
@@ -50,10 +43,7 @@ const COMMANDS_THAT_RUN_TESTS = [
 ];
 
 function selectedByCommand(command, { rootDir, directory, scripts }) {
-  const npm =
-    /^npm (?:--prefix (?<prefix>\S+) )?(?:run )?(?<name>[\w:]+)$/u.exec(
-      command,
-    );
+  const npm = /^npm (?:--prefix (?<prefix>\S+) )?(?:run )?(?<name>[\w:]+)$/u.exec(command);
   if (npm) {
     const { prefix, name } = npm.groups;
     const nextScripts = prefix ? readScripts(prefix) : scripts;
@@ -66,9 +56,7 @@ function selectedByCommand(command, { rootDir, directory, scripts }) {
   if (command === "node .github/scripts/run-shell-tests.ts") {
     return discoverShellTests(rootDir);
   }
-  const targets = COMMANDS_THAT_RUN_TESTS.map((form) =>
-    form.exec(command),
-  ).find(Boolean)?.groups;
+  const targets = COMMANDS_THAT_RUN_TESTS.map((form) => form.exec(command)).find(Boolean)?.groups;
   if (!targets) return [];
   const patterns = targets.start
     ? [`${targets.start}/${targets.pattern}`]
@@ -79,9 +67,7 @@ function selectedByCommand(command, { rootDir, directory, scripts }) {
 }
 
 function selectedByRun(run, context) {
-  return run
-    .split(/&&|\n/u)
-    .flatMap((command) => selectedByCommand(command.trim(), context));
+  return run.split(/&&|\n/u).flatMap((command) => selectedByCommand(command.trim(), context));
 }
 
 const startsAndGates = (step) =>
@@ -97,18 +83,12 @@ const startsAndGates = (step) =>
 
 function unreachedTests(
   testFiles,
-  {
-    rootDir = REPO_ROOT,
-    scripts = readScripts("."),
-    steps = workflowSteps,
-  } = {},
+  { rootDir = REPO_ROOT, scripts = readScripts("."), steps = workflowSteps } = {},
 ) {
   const reached = new Set(
     steps
       .filter((step) => step.run && startsAndGates(step))
-      .flatMap((step) =>
-        selectedByRun(step.run, { rootDir, directory: ".", scripts }),
-      ),
+      .flatMap((step) => selectedByRun(step.run, { rootDir, directory: ".", scripts })),
   );
   return testFiles.filter((file) => !reached.has(file));
 }
@@ -169,12 +149,9 @@ test("a step that cannot start, cannot fail or runs no test reaches nothing", ()
   const rootDir = makeTemporaryDirectory("test-discovery-");
   fs.mkdirSync(path.join(rootDir, "tools"));
   fs.writeFileSync(path.join(rootDir, file), "");
-  const isReachedBy = (step) =>
-    unreachedTests([file], { rootDir, steps: [step] }).length === 0;
+  const isReachedBy = (step) => unreachedTests([file], { rootDir, steps: [step] }).length === 0;
   const run = `node --test ${file}`;
-  const laneCondition = workflowSteps.find(
-    (step) => step.run === "npm run test:shell",
-  ).if;
+  const laneCondition = workflowSteps.find((step) => step.run === "npm run test:shell").if;
 
   for (const step of [
     { run },
@@ -199,9 +176,9 @@ test("a step that cannot start, cannot fail or runs no test reaches nothing", ()
 });
 
 test("a pull request that adds only a test file starts the lane that checks it", () => {
-  const { filters } = readWorkflow(LANE_WORKFLOW).jobs[
-    "detect-changes"
-  ].steps.find((step) => step.id === "detect").with;
+  const { filters } = readWorkflow(LANE_WORKFLOW).jobs["detect-changes"].steps.find(
+    (step) => step.id === "detect",
+  ).with;
   const scratch = makeTemporaryDirectory("test-discovery-");
   const changedFiles = path.join(scratch, "changed-files");
   const output = path.join(scratch, "output");
@@ -253,15 +230,9 @@ test("the shell runner reports every result and fails on any failing file", asyn
   const directory = path.join(rootDir, ".github", "scripts");
   fs.mkdirSync(directory, { recursive: true });
   fs.writeFileSync(path.join(directory, "good.test.sh"), "echo fine\n");
-  fs.writeFileSync(
-    path.join(directory, "bad.test.sh"),
-    "echo broken >&2\nexit 3\n",
-  );
+  fs.writeFileSync(path.join(directory, "bad.test.sh"), "echo broken >&2\nexit 3\n");
   const files = discoverShellTests(rootDir);
-  assert.deepEqual(files, [
-    ".github/scripts/bad.test.sh",
-    ".github/scripts/good.test.sh",
-  ]);
+  assert.deepEqual(files, [".github/scripts/bad.test.sh", ".github/scripts/good.test.sh"]);
   const reports = new Map();
   const failed = await runShellTests(rootDir, files, (result) =>
     reports.set(result.file, describeResult(result)),

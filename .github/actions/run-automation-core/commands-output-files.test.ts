@@ -75,12 +75,10 @@ export function retry(limitCount, initialMs, seedArg) {
   const context = JSON.parse(contextText);
   assert.equal(contextText, `${JSON.stringify(context, null, 2)}\n`);
   assert.deepEqual(
-    context.advisory_clones.map(
-      (c: { readonly leftFile: string; readonly rightFile: string }) => [
-        c.leftFile,
-        c.rightFile,
-      ],
-    ),
+    context.advisory_clones.map((c: { readonly leftFile: string; readonly rightFile: string }) => [
+      c.leftFile,
+      c.rightFile,
+    ]),
     [["packages/demo/one.ts", "packages/demo/two.ts"]],
   );
 
@@ -145,10 +143,7 @@ test("simplify-code picks the cadence from the explicit trigger, else the config
   assert.match(await cadenceFor(intervalConfig), /47h remaining/);
   assert.match(await cadenceFor(intervalConfig, "post-merge-count"), /merge/i);
   assert.match(
-    await cadenceFor(
-      { everyMerges: 7, intervalHours: 9 },
-      "post-merge-interval",
-    ),
+    await cadenceFor({ everyMerges: 7, intervalHours: 9 }, "post-merge-interval"),
     /8h remaining/,
   );
   assert.match(
@@ -170,15 +165,9 @@ test("select-diff-paths and partition-pr-diff write path lists and one context p
   const rawFile = writeFile(
     tmp,
     "raw.txt",
-    files
-      .map((f, i) => `:100644 100644 ${oid(i + 1)} ${oid(i + 101)} M\0${f}\0`)
-      .join(""),
+    files.map((f, i) => `:100644 100644 ${oid(i + 1)} ${oid(i + 101)} M\0${f}\0`).join(""),
   );
-  const numstatFile = writeFile(
-    tmp,
-    "numstat.txt",
-    files.map((f) => `1\t1\t${f}\0`).join(""),
-  );
+  const numstatFile = writeFile(tmp, "numstat.txt", files.map((f) => `1\t1\t${f}\0`).join(""));
   const line = "x".repeat(4_000);
   const patchFile = writeFile(
     tmp,

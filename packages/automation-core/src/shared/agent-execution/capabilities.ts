@@ -13,23 +13,20 @@ import {
 
 export { CANONICAL_CAPABILITIES };
 
-const TOOL_MAP: Readonly<Record<CanonicalCapability, readonly string[]>> =
-  Object.freeze({
-    read: Object.freeze(["Read"]),
-    search: Object.freeze(["Grep", "Glob"]),
-    edit: Object.freeze(["Edit", "MultiEdit"]),
-    write: Object.freeze(["Write"]),
-    shell: Object.freeze(["Bash"]),
-    web: Object.freeze(["WebFetch", "WebSearch"]),
-  });
+const TOOL_MAP: Readonly<Record<CanonicalCapability, readonly string[]>> = Object.freeze({
+  read: Object.freeze(["Read"]),
+  search: Object.freeze(["Grep", "Glob"]),
+  edit: Object.freeze(["Edit", "MultiEdit"]),
+  write: Object.freeze(["Write"]),
+  shell: Object.freeze(["Bash"]),
+  web: Object.freeze(["WebFetch", "WebSearch"]),
+});
 
 const CANONICAL_SET = new Set<string>(CANONICAL_CAPABILITIES);
 const MUTATING_CAPABILITIES = new Set<string>(["edit", "write"]);
 
 /** Translates canonical capability names (`read`, `search`, ...) or concrete tool names into Claude Code tools. */
-export function resolveToolsForHarness(
-  requestedTools: readonly string[],
-): readonly string[] {
+export function resolveToolsForHarness(requestedTools: readonly string[]): readonly string[] {
   const resolved = new Set<string>();
   for (const tool of requestedTools) {
     const trimmed = tool.trim();
@@ -59,9 +56,7 @@ export function assertAllowedEffectsMatched(
       "permissionMode 'bypassPermissions' is permanently forbidden",
     );
   }
-  const hasWriteEffect = allowedEffects.some(
-    (effect) => effect !== "read-only",
-  );
+  const hasWriteEffect = allowedEffects.some((effect) => effect !== "read-only");
   if (hasWriteEffect) {
     return;
   }

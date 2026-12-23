@@ -5,16 +5,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
-const {
-  collectFailingChecks,
-} = require("../actions/collect-unblock-context/collect.cjs");
+const { collectFailingChecks } = require("../actions/collect-unblock-context/collect.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const SHA = "a".repeat(40);
-const REVIEW_WORKFLOW = path.resolve(
-  __dirname,
-  "../workflows/review-pull-request.yml",
-);
+const REVIEW_WORKFLOW = path.resolve(__dirname, "../workflows/review-pull-request.yml");
 const REVIEW_JOBS = [
   "Review Pull Request / Review Code / Run Agent (p01)",
   "Review Pull Request / Review Security / Run Agent (p01)",
@@ -66,9 +61,7 @@ async function collect(checkRuns) {
 }
 
 const passing = (count, firstId) =>
-  Array.from({ length: count }, (_, index) =>
-    run(`Passing ${index}`, firstId + index, "success"),
-  );
+  Array.from({ length: count }, (_, index) => run(`Passing ${index}`, firstId + index, "success"));
 
 test("failed jobs come before review jobs, and get the log slots first", async () => {
   const jobs = ["Lint Repo", "Test Contracts", "Review Code", "Build / Linux"];
@@ -86,9 +79,7 @@ test("failed jobs come before review jobs, and get the log slots first", async (
 });
 
 test("review jobs still get logs when nothing else failed", async () => {
-  const { failing } = await collect(
-    REVIEW_JOBS.map((name, index) => run(name, index + 1)),
-  );
+  const { failing } = await collect(REVIEW_JOBS.map((name, index) => run(name, index + 1)));
   assert.equal(failing.length, REVIEW_JOBS.length);
   assert.ok(failing.every(({ rawLog }) => rawLog));
 });
@@ -108,10 +99,7 @@ for (const [count, expectedPages] of [
   [250, 3],
 ]) {
   test(`a failed check after ${count} others is found`, async () => {
-    const { failing, pages, info } = await collect([
-      ...passing(count, 1),
-      run("Last Check", 5000),
-    ]);
+    const { failing, pages, info } = await collect([...passing(count, 1), run("Last Check", 5000)]);
     assert.deepEqual(
       failing.map(({ name }) => name),
       ["Last Check"],

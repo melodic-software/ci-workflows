@@ -1,12 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -22,9 +16,7 @@ import {
 } from "./rate-guard.mjs";
 
 const ACTION_DIR = dirname(fileURLToPath(import.meta.url));
-const VECTORS = JSON.parse(
-  readFileSync(join(ACTION_DIR, "rate-guard.vectors.json"), "utf8"),
-);
+const VECTORS = JSON.parse(readFileSync(join(ACTION_DIR, "rate-guard.vectors.json"), "utf8"));
 
 function withTempDir(fn) {
   const dir = mkdtempSync(join(tmpdir(), "setup-api-budget-"));
@@ -61,12 +53,7 @@ test("setup.sh exports script paths to GITHUB_OUTPUT and API_BUDGET_SCRIPT to GI
 
 test("shared report-api-budget.sh emits plain api-calls, api-routes, api-budget, and suppresses zero-call noise", () =>
   withTempDir((dir) => {
-    const sharedReport = join(
-      ACTION_DIR,
-      "..",
-      "_shared",
-      "report-api-budget.sh",
-    );
+    const sharedReport = join(ACTION_DIR, "..", "_shared", "report-api-budget.sh");
     const ghOut = join(dir, "output");
     const ghSummary = join(dir, "summary");
     writeFileSync(ghOut, "");
@@ -116,28 +103,13 @@ test("shared report-api-budget.sh emits plain api-calls, api-routes, api-budget,
       encoding: "utf8",
     });
     assert.equal(report.status, 0, report.stderr);
-    assert.doesNotMatch(
-      report.stdout,
-      /::notice title=api-(calls|routes|budget|uncounted)::/u,
-    );
-    assert.match(
-      report.stdout,
-      /^api-calls github-token=1 core-by-reset=1800000000:1$/mu,
-    );
+    assert.doesNotMatch(report.stdout, /::notice title=api-(calls|routes|budget|uncounted)::/u);
+    assert.match(report.stdout, /^api-calls github-token=1 core-by-reset=1800000000:1$/mu);
     assert.doesNotMatch(report.stdout, /lanes-app/u);
-    assert.doesNotMatch(
-      report.stdout,
-      /not-modified=0|graphql=0|rest=0|core-unread=0/u,
-    );
-    assert.match(
-      report.stdout,
-      /^api-uncounted github-token actions\/checkout$/mu,
-    );
+    assert.doesNotMatch(report.stdout, /not-modified=0|graphql=0|rest=0|core-unread=0/u);
+    assert.match(report.stdout, /^api-uncounted github-token actions\/checkout$/mu);
     assert.match(report.stdout, /^api-routes github-token pulls=1$/mu);
-    assert.match(
-      readFileSync(ghOut, "utf8"),
-      /calls=github-token-calls=1 lanes-app-calls=0/,
-    );
+    assert.match(readFileSync(ghOut, "utf8"), /calls=github-token-calls=1 lanes-app-calls=0/);
   }));
 
 test("createScriptCalls suppresses zero-call output and omits zero counters without notice annotations", () => {
@@ -180,14 +152,8 @@ test("rate-limits.json loads valid defaults and rejects malformed overrides", ()
     const bad = join(dir, "bad.json");
     writeFileSync(bad, "{");
     assert.throws(() => apiLimits({ resolvedPath: "", defaultsPath: bad }));
-    assert.equal(
-      isContentWrite("https://api.github.com/repos/o/r/issues", "POST"),
-      true,
-    );
-    assert.equal(
-      isContentWrite("https://api.github.com/repos/o/r/issues", "GET"),
-      false,
-    );
+    assert.equal(isContentWrite("https://api.github.com/repos/o/r/issues", "POST"), true);
+    assert.equal(isContentWrite("https://api.github.com/repos/o/r/issues", "GET"), false);
   }));
 
 function emitFrom(dir, format) {
@@ -222,16 +188,12 @@ function emitFrom(dir, format) {
 
 function recordOneCall(dir) {
   mkdirSync(join(dir, "api-budget"));
-  writeFileSync(
-    join(dir, "api-budget", "github-token"),
-    "200 5000 4990 10 1800000000 core user\n",
-  );
+  writeFileSync(join(dir, "api-budget", "github-token"), "200 5000 4990 10 1800000000 core user\n");
   writeFileSync(join(dir, "api-budget", "content-creation"), "1000\n1010\n");
 }
 
 const CONTEXT = "workflow=.github/workflows/ci.yml job=lint run=7 attempt=1";
-const READING =
-  "limit=5000 remaining=4990 used=10 reset=1800000000 resource=core cost=na";
+const READING = "limit=5000 remaining=4990 used=10 reset=1800000000 resource=core cost=na";
 
 test("the library writes plain lines without zeros by default", () =>
   withTempDir((dir) => {
@@ -331,10 +293,7 @@ test("the latch reads only complete lines of the job's stop, cause and fallback 
   const dir = mkdtempSync(join(tmpdir(), "setup-api-budget-state-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, "stop"), `core ${RESET}\ncore ${RESET + 9}`);
-  writeFileSync(
-    join(dir, "cause"),
-    `core ${RESET} server-503\ncore ${RESET} limit`,
-  );
+  writeFileSync(join(dir, "cause"), `core ${RESET} server-503\ncore ${RESET} limit`);
   writeFileSync(join(dir, "fallback"), `core ${RESET}`);
   const latch = latchIn(dir, []);
   assert.equal(latch.until(API_URL), RESET);

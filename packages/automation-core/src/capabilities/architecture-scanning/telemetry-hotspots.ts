@@ -16,22 +16,14 @@ export interface TelemetryHotspotSummary {
 
 const MAX_HOTSPOTS = 10;
 
-function readNumber(
-  obj: Readonly<Record<string, unknown>>,
-  key: string,
-): number | undefined {
+function readNumber(obj: Readonly<Record<string, unknown>>, key: string): number | undefined {
   const val = obj[key];
   return typeof val === "number" && Number.isFinite(val) ? val : undefined;
 }
 
-function readString(
-  obj: Readonly<Record<string, unknown>>,
-  key: string,
-): string | undefined {
+function readString(obj: Readonly<Record<string, unknown>>, key: string): string | undefined {
   const val = obj[key];
-  return typeof val === "string" && val.trim().length > 0
-    ? sanitizeInlineText(val)
-    : undefined;
+  return typeof val === "string" && val.trim().length > 0 ? sanitizeInlineText(val) : undefined;
 }
 
 function severityFromRatio(ratio: number): "high" | "medium" | "low" {
@@ -46,8 +38,7 @@ function collectMetricHotspots(
 ): void {
   const rework = isPlainObject(root.rework) ? root.rework : undefined;
   const revertRate =
-    (rework ? readNumber(rework, "revertRate") : undefined) ??
-    readNumber(root, "revertRate");
+    (rework ? readNumber(rework, "revertRate") : undefined) ?? readNumber(root, "revertRate");
   if (revertRate !== undefined && revertRate > 0.05) {
     hotspots.push({
       name: "rework-revert-rate",
@@ -58,8 +49,7 @@ function collectMetricHotspots(
   }
 
   const avgUnblockRounds = rework
-    ? (readNumber(rework, "averageUnblockRounds") ??
-      readNumber(rework, "meanUnblockRounds"))
+    ? (readNumber(rework, "averageUnblockRounds") ?? readNumber(rework, "meanUnblockRounds"))
     : undefined;
   if (avgUnblockRounds !== undefined && avgUnblockRounds >= 1.5) {
     hotspots.push({
@@ -85,23 +75,17 @@ function collectArrayHotspots(
       readString(item, "workflow") ??
       readString(item, "id");
     if (name === undefined) continue;
-    const failureRate =
-      readNumber(item, "failureRate") ?? readNumber(item, "failRate");
-    const failures =
-      readNumber(item, "failureCount") ?? readNumber(item, "failures");
-    const explicitSignal =
-      readString(item, "signal") ?? readString(item, "summary");
+    const failureRate = readNumber(item, "failureRate") ?? readNumber(item, "failRate");
+    const failures = readNumber(item, "failureCount") ?? readNumber(item, "failures");
+    const explicitSignal = readString(item, "signal") ?? readString(item, "summary");
     if (
       (failureRate !== undefined && failureRate >= 0.08) ||
       (failures !== undefined && failures >= 2) ||
       explicitSignal !== undefined
     ) {
       const ratePart =
-        failureRate === undefined
-          ? ""
-          : `${(failureRate * 100).toFixed(0)}% failure rate`;
-      const countPart =
-        failures === undefined ? "" : `${failures} recent failures`;
+        failureRate === undefined ? "" : `${(failureRate * 100).toFixed(0)}% failure rate`;
+      const countPart = failures === undefined ? "" : `${failures} recent failures`;
       const metricPart = [ratePart, countPart].filter(Boolean).join(", ");
       const signal = explicitSignal ?? `${kind} "${name}" showed ${metricPart}`;
       hotspots.push({
@@ -127,17 +111,11 @@ function unavailable(advisoryMarkdown: string): TelemetryHotspotSummary {
  * Tolerantly parse an optional `telemetry-summary.v1.json` payload into
  * bounded advisory hotspot guidance, degrading cleanly when absent or invalid.
  */
-export function extractTelemetryHotspots(
-  rawTelemetrySummary: unknown,
-): TelemetryHotspotSummary {
+export function extractTelemetryHotspots(rawTelemetrySummary: unknown): TelemetryHotspotSummary {
   let parsed: unknown =
-    typeof rawTelemetrySummary === "string"
-      ? rawTelemetrySummary.trim()
-      : rawTelemetrySummary;
+    typeof rawTelemetrySummary === "string" ? rawTelemetrySummary.trim() : rawTelemetrySummary;
   if (parsed === undefined || parsed === null || parsed === "") {
-    return unavailable(
-      "No optional telemetry-summary.v1.json signal provided.",
-    );
+    return unavailable("No optional telemetry-summary.v1.json signal provided.");
   }
   if (typeof parsed === "string") {
     try {
@@ -167,9 +145,7 @@ export function extractTelemetryHotspots(
       ? "Optional telemetry-summary.v1.json loaded with zero elevated failure hotspots."
       : [
           "Optional telemetry hotspots (advisory prioritization signal only):",
-          ...bounded.map(
-            (item) => `- [${item.severity}] \`${item.name}\`: ${item.signal}`,
-          ),
+          ...bounded.map((item) => `- [${item.severity}] \`${item.name}\`: ${item.signal}`),
         ].join("\n");
 
   return {

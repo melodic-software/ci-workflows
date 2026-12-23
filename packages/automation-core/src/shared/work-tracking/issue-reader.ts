@@ -37,9 +37,7 @@ function readFirstString(
   raw: Readonly<Record<string, unknown>>,
   ...keys: readonly string[]
 ): string | undefined {
-  return keys
-    .map((key) => raw[key])
-    .find((value): value is string => typeof value === "string");
+  return keys.map((key) => raw[key]).find((value): value is string => typeof value === "string");
 }
 
 function readAuthorLogin(raw: Readonly<Record<string, unknown>>): string {
@@ -105,26 +103,17 @@ export function normalizeGitHubIssueSnapshot(
     throw new BoundaryParseError("GitHub issue payload requires id or number");
   }
   const number =
-    typeof rawNumber === "number" && Number.isInteger(rawNumber)
-      ? rawNumber
-      : undefined;
+    typeof rawNumber === "number" && Number.isInteger(rawNumber) ? rawNumber : undefined;
   const title = typeof raw.title === "string" ? raw.title : "";
   if (title.trim().length === 0) {
     throw new BoundaryParseError("GitHub issue payload requires title");
   }
   const body = typeof raw.body === "string" ? raw.body : "";
-  const stateRaw =
-    typeof raw.state === "string" ? raw.state.toLowerCase() : "open";
+  const stateRaw = typeof raw.state === "string" ? raw.state.toLowerCase() : "open";
   const state: "open" | "closed" = stateRaw === "closed" ? "closed" : "open";
-  const authorAssociation = readFirstString(
-    raw,
-    "author_association",
-    "authorAssociation",
-  );
+  const authorAssociation = readFirstString(raw, "author_association", "authorAssociation");
   const fallbackUrl =
-    context.owner !== undefined &&
-    context.repo !== undefined &&
-    number !== undefined
+    context.owner !== undefined && context.repo !== undefined && number !== undefined
       ? `https://github.com/${context.owner}/${context.repo}/issues/${number}`
       : `work-item://${String(number ?? rawId)}`;
   const url = readFirstString(raw, "html_url", "url") ?? fallbackUrl;
@@ -140,15 +129,11 @@ export function normalizeGitHubIssueSnapshot(
     ...(authorAssociation === undefined ? {} : { authorAssociation }),
     labels: readLabelNames(raw.labels),
     url,
-    ...(typeof raw.created_at === "string"
-      ? { createdAt: raw.created_at }
-      : {}),
+    ...(typeof raw.created_at === "string" ? { createdAt: raw.created_at } : {}),
     ...(typeof raw.createdAt === "string" && raw.created_at === undefined
       ? { createdAt: raw.createdAt }
       : {}),
-    ...(typeof raw.updated_at === "string"
-      ? { updatedAt: raw.updated_at }
-      : {}),
+    ...(typeof raw.updated_at === "string" ? { updatedAt: raw.updated_at } : {}),
     ...(typeof raw.updatedAt === "string" && raw.updated_at === undefined
       ? { updatedAt: raw.updatedAt }
       : {}),
@@ -164,11 +149,7 @@ export function normalizeGitHubIssueComment(raw: unknown): WorkItemComment {
   if (idValue === undefined || idValue === null) {
     throw new BoundaryParseError("GitHub comment requires identifier");
   }
-  const authorAssociation = readFirstString(
-    raw,
-    "author_association",
-    "authorAssociation",
-  );
+  const authorAssociation = readFirstString(raw, "author_association", "authorAssociation");
   const body = typeof raw.body === "string" ? raw.body : "";
   const createdAt = readFirstString(raw, "created_at", "createdAt") ?? "";
   const url = readFirstString(raw, "html_url", "url");

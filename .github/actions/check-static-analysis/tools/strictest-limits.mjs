@@ -2,13 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { MODES_BY_STRICTNESS } from "../../resolve-run-checks-options/strictest-settings.ts";
-
-import {
-  BASE_FILE_UNREADABLE,
-  isSameContent,
-  readBaseFile,
-  repoPrefix,
-} from "./git-snapshots.mjs";
+import { BASE_FILE_UNREADABLE, isSameContent, readBaseFile, repoPrefix } from "./git-snapshots.mjs";
 
 export function normalizeModeValue(mode) {
   return MODES_BY_STRICTNESS.find((known) => known === mode);
@@ -53,11 +47,7 @@ export function readBaseAndHead(rootDir, configPath, snapshot, parse, log) {
     );
   }
   const readAt = (ref) =>
-    readBaseFile(
-      rootDir,
-      ref,
-      path.posix.join(repoPrefix(rootDir), configPath),
-    );
+    readBaseFile(rootDir, ref, path.posix.join(repoPrefix(rootDir), configPath));
   if (isSameContent(headContent, readAt(snapshot.diffBaseRef))) {
     return { base: head, head };
   }
@@ -80,14 +70,11 @@ export function readBaseAndHead(rootDir, configPath, snapshot, parse, log) {
 }
 
 export function strictestLimits(base, head) {
-  const mode = MODES_BY_STRICTNESS.findLast(
-    (known) => known === base.mode || known === head.mode,
-  );
+  const mode = MODES_BY_STRICTNESS.findLast((known) => known === base.mode || known === head.mode);
   const ceilings = [base.maxFindings, head.maxFindings].filter(Number.isFinite);
   const maxFindings = ceilings.length === 0 ? undefined : Math.min(...ceilings);
   const keptFromBase = [];
-  if (mode !== head.mode)
-    keptFromBase.push(`mode is ${mode}, not ${head.mode}`);
+  if (mode !== head.mode) keptFromBase.push(`mode is ${mode}, not ${head.mode}`);
   if (mode === "auto" && maxFindings !== head.maxFindings) {
     keptFromBase.push(
       `maxFindings is ${String(maxFindings)}, not ${String(head.maxFindings ?? "unset")}`,

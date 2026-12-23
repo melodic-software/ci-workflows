@@ -3,12 +3,14 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
+
 import {
   CODEX_BOT_USER_ID,
   CODEX_BOT_USER_LOGIN,
   isSecuritySensitiveChange,
   reducePrPipelineVerdicts,
 } from "#automation-core";
+
 import { executeCommandAsync } from "./cli.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -17,11 +19,8 @@ const load = createRequire(import.meta.url);
 const { makeTemporaryDirectory } = load(
   path.join(ROOT, ".github/scripts/temporary-directories.cjs"),
 );
-const { parseWorkflow } = load(
-  path.join(ROOT, ".github/scripts/workflow-yaml.cjs"),
-);
-const readYaml = (file: string) =>
-  parseWorkflow(readFileSync(path.join(ROOT, file), "utf8"));
+const { parseWorkflow } = load(path.join(ROOT, ".github/scripts/workflow-yaml.cjs"));
+const readYaml = (file: string) => parseWorkflow(readFileSync(path.join(ROOT, file), "utf8"));
 
 const WORKFLOW_FILE = ".github/workflows/deploy.yml";
 const ORDINARY_FILE = "src/list.ts";
@@ -33,9 +32,10 @@ const codex = (review: object | null) => [
     id: 1,
     user: { id: CODEX_BOT_USER_ID, login: CODEX_BOT_USER_LOGIN, type: "Bot" },
     updated_at: "2026-12-15T00:00:00Z",
-    body: `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ${JSON.stringify(
-      { code_review: review, security_review: review },
-    )} -->`,
+    body: `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ${JSON.stringify({
+      code_review: review,
+      security_review: review,
+    })} -->`,
   },
 ];
 const completed = (findings: boolean | null, more = {}) => ({
@@ -119,12 +119,7 @@ const SIGN_IN = `primary,${LIMIT},true;fallback,failure,auth,auth,`;
 const CASES: readonly [string, Setup, string, string][] = [
   ["clean Codex review", { comments: codex(completed(false)) }, "pass", "pass"],
   ["open Codex findings", { comments: codex(completed(true)) }, "fail", "fail"],
-  [
-    "unknown Codex findings",
-    { comments: codex(completed(null)) },
-    "hold",
-    "pass",
-  ],
+  ["unknown Codex findings", { comments: codex(completed(null)) }, "hold", "pass"],
   [
     "running Codex review",
     { comments: codex(completed(null, { status: "running" })) },
@@ -149,24 +144,14 @@ const CASES: readonly [string, Setup, string, string][] = [
     "hold",
     "pass",
   ],
-  [
-    "clean Codex receipt",
-    { comments: [...codex(completed(null)), receipt(HEAD)] },
-    "pass",
-    "pass",
-  ],
+  ["clean Codex receipt", { comments: [...codex(completed(null)), receipt(HEAD)] }, "pass", "pass"],
   [
     "clean Codex receipt of another commit",
     { comments: [...codex(completed(null)), receipt("b".repeat(40))] },
     "hold",
     "pass",
   ],
-  [
-    "Codex switched off",
-    { switches: { codexProviderDisabled: true } },
-    "hold",
-    "pass",
-  ],
+  ["Codex switched off", { switches: { codexProviderDisabled: true } }, "hold", "pass"],
   ["no Codex security review", { comments: codex(null) }, "hold", "pass"],
   ["no Codex comment", {}, "hold", "pass"],
   ["credit stop without a Codex comment", { rows: CREDIT }, "hold", "pass"],
@@ -198,18 +183,8 @@ const CASES: readonly [string, Setup, string, string][] = [
     "pass",
   ],
   ["automation off", { switches: { automationOff: true } }, "pass", "pass"],
-  [
-    "security provider off",
-    { switches: { securityProviderDisabled: true } },
-    "pass",
-    "pass",
-  ],
-  [
-    "security review switched off",
-    { switches: { securityReviewDisabled: true } },
-    "pass",
-    "pass",
-  ],
+  ["security provider off", { switches: { securityProviderDisabled: true } }, "pass", "pass"],
+  ["security review switched off", { switches: { securityReviewDisabled: true } }, "pass", "pass"],
 ];
 
 for (const [name, setup, sensitive, ordinary] of CASES) {
@@ -230,10 +205,7 @@ test("a held security review says why and how to continue", async () => {
   assert.equal(reduced.securityVerdict, "hold");
   assert.equal(reduced.securityProvenance, "");
   assert.equal(reduced.holdReasons.length, 1);
-  assert.match(
-    reduced.holdReasons[0],
-    /usage or credit limit.*Re-run all jobs/u,
-  );
+  assert.match(reduced.holdReasons[0], /usage or credit limit.*Re-run all jobs/u);
   assert.deepEqual(reduced.failureReasons, []);
   assert.deepEqual(reduced.degradedReasons, []);
 });
@@ -262,9 +234,7 @@ test("a change nobody classified counts as sensitive", async () => {
     partitionSummary: { partitions: [{ id: "01", partitionId: "p01" }] },
     comments: [],
     isSameRepo: true,
-    securityLegOutcomes: [
-      { leg: "fallback", result: "failure", failureClass: "rate-limit" },
-    ],
+    securityLegOutcomes: [{ leg: "fallback", result: "failure", failureClass: "rate-limit" }],
   };
   for (const securitySensitive of [undefined, null, "", 0, "false"]) {
     const { outputs } = await executeCommandAsync({
@@ -306,23 +276,14 @@ for (const [filename, more, expected] of [
 ] as const) {
   test(`${filename} ${JSON.stringify(more)} is ${expected ? "" : "not "}sensitive`, () => {
     const files = [{ filename: ORDINARY_FILE }, { filename, ...more }];
-    assert.equal(
-      isSecuritySensitiveChange({ files, filesTruncated: false }),
-      expected,
-    );
+    assert.equal(isSecuritySensitiveChange({ files, filesTruncated: false }), expected);
   });
 }
 
 test("a change whose files aren't all known is sensitive", () => {
   const files = [{ filename: ORDINARY_FILE }];
-  assert.equal(
-    isSecuritySensitiveChange({ files, filesTruncated: true }),
-    true,
-  );
-  assert.equal(
-    isSecuritySensitiveChange({ files: [], filesTruncated: false }),
-    true,
-  );
+  assert.equal(isSecuritySensitiveChange({ files, filesTruncated: true }), true);
+  assert.equal(isSecuritySensitiveChange({ files: [], filesTruncated: false }), true);
 });
 
 test("scoring reports a cut file list as sensitive", async () => {
@@ -340,19 +301,13 @@ test("the workflow passes the classification from the scoring step to the verdic
   const action = readYaml(".github/actions/run-automation-core/action.yml");
   const contextWorkflow = readYaml(".github/workflows/_resolve-pr-context.yml");
   const reviewWorkflow = readYaml(".github/workflows/review-pull-request.yml");
-  const resolveOptions = readYaml(
-    ".github/actions/resolve-workflow-options/action.yml",
-  );
-  const publishVerdict = readYaml(
-    ".github/actions/publish-pr-verdict/action.yml",
-  );
+  const resolveOptions = readYaml(".github/actions/resolve-workflow-options/action.yml");
+  const publishVerdict = readYaml(".github/actions/publish-pr-verdict/action.yml");
   const context = contextWorkflow.jobs["resolve-pr-context"];
-  const risk = context.steps.find(
-    (step: { id?: string }) => step.id === "risk",
+  const risk = context.steps.find((step: { id?: string }) => step.id === "risk");
+  const publishStep = reviewWorkflow.jobs["publish-pipeline-verdict"].steps.find(
+    (step: { id?: string }) => step.id === "publish",
   );
-  const publishStep = reviewWorkflow.jobs[
-    "publish-pipeline-verdict"
-  ].steps.find((step: { id?: string }) => step.id === "publish");
   const reduce = publishVerdict.runs.steps.find(
     (step: { id?: string }) => step.id === "prepare-reduce",
   );
@@ -377,18 +332,12 @@ test("the workflow passes the classification from the scoring step to the verdic
     reviewWorkflow.jobs["resolve-pr-context"].uses,
     "$/.github/workflows/_resolve-pr-context.yml",
   );
-  assert.match(
-    publishStep.with["options-json"],
-    /toJSON\(needs\.resolve-pr-context\.outputs\)/u,
-  );
+  assert.match(publishStep.with["options-json"], /toJSON\(needs\.resolve-pr-context\.outputs\)/u);
   assert.equal(
     resolveOptions.outputs["security-sensitive"].value,
     `\${{ steps.resolve.outputs.security-sensitive }}`,
   );
-  assert.equal(
-    reduce.env.SEC_SENSITIVE,
-    `\${{ steps.opts.outputs.security-sensitive }}`,
-  );
+  assert.equal(reduce.env.SEC_SENSITIVE, `\${{ steps.opts.outputs.security-sensitive }}`);
 });
 
 test("a held review reaches the comment, the job result and the merge decision", async () => {
@@ -424,8 +373,7 @@ test("a held review reaches the comment, the job result and the merge decision",
       rest: {
         issues: {
           listComments: {},
-          createComment: async ({ body }: { body: string }) =>
-            posted.push(body),
+          createComment: async ({ body }: { body: string }) => posted.push(body),
         },
       },
     },
@@ -483,10 +431,7 @@ test("a held review reaches the comment, the job result and the merge decision",
     });
     return [decided.outputs["should-merge"], decided.outputs["should-disable"]];
   };
-  assert.deepEqual(await decide(outputs["pipeline-outcome"]), [
-    "false",
-    "true",
-  ]);
+  assert.deepEqual(await decide(outputs["pipeline-outcome"]), ["false", "true"]);
   assert.deepEqual(await decide("pass"), ["true", "false"]);
 });
 

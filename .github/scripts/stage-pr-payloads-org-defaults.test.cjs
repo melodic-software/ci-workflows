@@ -90,10 +90,7 @@ async function stagePolicyContext({
   const metaFile = path.join(temporary, "pr-meta.json");
   fs.writeFileSync(metaFile, JSON.stringify({ baseRef, baseSha: target.base }));
   const rawFile = path.join(temporary, "pr-raw.tsv");
-  fs.writeFileSync(
-    rawFile,
-    changedFiles.map((file) => `:100644 100644 a b M\t${file}\n`).join(""),
-  );
+  fs.writeFileSync(rawFile, changedFiles.map((file) => `:100644 100644 a b M\t${file}\n`).join(""));
   const outputFile = path.join(temporary, "github-output");
   stageWorkflowPayload("owner-threat-model", {
     GITHUB_OUTPUT: outputFile,
@@ -130,9 +127,7 @@ test("policy context starts with the organization defaults, then the repository 
     standardsUrl: standardsRepository().url,
   });
   assert.ok(
-    context.endsWith(
-      `\n\n${ORG_HEADING}\n\n${TRUSTED}\n\n${REPO_HEADING}\n\n${REPO_POLICY}\n`,
-    ),
+    context.endsWith(`\n\n${ORG_HEADING}\n\n${TRUSTED}\n\n${REPO_HEADING}\n\n${REPO_POLICY}\n`),
     context,
   );
 });
@@ -244,4 +239,51 @@ test("missing or empty organization defaults stop the review and name the fix", 
       },
     );
   }
+});
+
+test("automation.json conventions.standardsRepository wins over legacy source-control.yaml for organization defaults", async () => {
+  const automationOptIn = JSON.stringify({
+    schemaVersion: 1,
+    conventions: { standardsRepository: "melodic-software/standards" },
+  });
+  const automationOptOut = JSON.stringify({
+    schemaVersion: 1,
+    conventions: { standardsRepository: "none" },
+  });
+
+  const optedInResult = await stagePolicyContext({
+    target: repositoryWithPullRequest({
+      "automation.json": automationOptIn,
+      [SOURCE_CONTROL_PATH]: OPT_OUT,
+    }),
+    standardsUrl: standardsRepository().url,
+    repository: "another-owner/example",
+  });
+  assert.ok(
+    optedInResult.context.includes(`${ORG_HEADING}\n\n${TRUSTED}\n`),
+    optedInResult.context,
+  );
+
+  const optedOutResult = await stagePolicyContext({
+    target: repositoryWithPullRequest({
+      "automation.json": automationOptOut,
+      [SOURCE_CONTROL_PATH]: OPT_IN,
+    }),
+    standardsUrl: UNREACHABLE,
+    repository: "melodic-software/example",
+  });
+  assert.ok(!optedOutResult.context.includes(ORG_HEADING), optedOutResult.context);
+
+  const fallbackResult = await stagePolicyContext({
+    target: repositoryWithPullRequest({
+      "automation.json": JSON.stringify({ schemaVersion: 1 }),
+      [SOURCE_CONTROL_PATH]: OPT_IN,
+    }),
+    standardsUrl: standardsRepository().url,
+    repository: "another-owner/example",
+  });
+  assert.ok(
+    fallbackResult.context.includes(`${ORG_HEADING}\n\n${TRUSTED}\n`),
+    fallbackResult.context,
+  );
 });

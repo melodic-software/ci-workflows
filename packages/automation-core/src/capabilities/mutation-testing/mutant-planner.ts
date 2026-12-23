@@ -72,15 +72,11 @@ const DEFAULT_TIMEOUT_MS = 120_000;
 export function resolveEffectiveMutationSettings(
   config: ResolvedAutomationConfig,
 ): EffectiveMutationSettings {
-  const stageCfg =
-    config.stages["mutation-testing"] ??
-    config.execution.stages["mutation-testing"];
+  const stageCfg = config.stages["mutation-testing"] ?? config.execution.stages["mutation-testing"];
   const checkNew = config.checks.mutationTesting;
   const checkLegacy = config.checks.mutation;
 
-  const pick = <K extends keyof MutationTestingConfig>(
-    key: K,
-  ): MutationTestingConfig[K] =>
+  const pick = <K extends keyof MutationTestingConfig>(key: K): MutationTestingConfig[K] =>
     stageCfg?.[key] ?? checkNew?.[key] ?? checkLegacy?.[key];
 
   const setupCommand = pick("setupCommand");
@@ -89,8 +85,7 @@ export function resolveEffectiveMutationSettings(
   const excludePaths = pick("excludePaths") ?? DEFAULT_MUTATION_EXCLUDES;
   const partitionRules = pick("partitionRules") ?? [];
   const maxMutants = pick("maxMutants") ?? DEFAULT_MAX_MUTANTS;
-  const maxMutantsPerPartition =
-    pick("maxMutantsPerPartition") ?? DEFAULT_MAX_PER_PARTITION;
+  const maxMutantsPerPartition = pick("maxMutantsPerPartition") ?? DEFAULT_MAX_PER_PARTITION;
   const timeoutMs = pick("timeoutMs") ?? DEFAULT_TIMEOUT_MS;
 
   return {
@@ -112,11 +107,7 @@ function normalizeRepoPath(rawPath: string): string {
 
 function hasUnsafePathSegments(filePath: string): boolean {
   if (filePath.startsWith("/") || /^[A-Za-z]:/u.test(filePath)) return true;
-  if (
-    filePath.includes("\0") ||
-    filePath === "" ||
-    filePath.startsWith(".git/")
-  ) {
+  if (filePath.includes("\0") || filePath === "" || filePath.startsWith(".git/")) {
     return true;
   }
   return filePath.split("/").some((segment) => segment === "..");
@@ -169,10 +160,7 @@ export function validateMutantCandidate(
       reason: `Invalid target line ${String(candidate.line)}`,
     };
   }
-  if (
-    candidate.oldString.length === 0 ||
-    candidate.oldString === candidate.newString
-  ) {
+  if (candidate.oldString.length === 0 || candidate.oldString === candidate.newString) {
     return {
       valid: false,
       reason: "Mutant edit must make a non-empty code change",
@@ -254,15 +242,12 @@ export function partitionMutantCandidates(
     const matchingRule = settings.partitionRules.find(
       (rule) =>
         rule.paths.some((glob) => globMatchesPath(glob, filePath)) &&
-        !(rule.excludePaths ?? []).some((glob) =>
-          globMatchesPath(glob, filePath),
-        ),
+        !(rule.excludePaths ?? []).some((glob) => globMatchesPath(glob, filePath)),
     );
     const key =
-      matchingRule !== undefined
-        ? (matchingRule.name ??
-          `rule-${sha256ShortHex(matchingRule.paths.join("|"), 6)}`)
-        : "default";
+      matchingRule === undefined
+        ? "default"
+        : (matchingRule.name ?? `rule-${sha256ShortHex(matchingRule.paths.join("|"), 6)}`);
     let bucket = buckets.get(key);
     if (bucket === undefined) {
       bucket = { id: key, rule: matchingRule, items: [] };
@@ -277,17 +262,9 @@ export function partitionMutantCandidates(
   const partitions: PlannedMutationPartition[] = [];
   for (const bucket of buckets.values()) {
     const setupCommand = bucket.rule?.setupCommand ?? settings.setupCommand;
-    const coveringTestCommand =
-      bucket.rule?.coveringTestCommand ?? settings.coveringTestCommand;
-    for (
-      let offset = 0;
-      offset < bucket.items.length;
-      offset += settings.maxMutantsPerPartition
-    ) {
-      const slice = bucket.items.slice(
-        offset,
-        offset + settings.maxMutantsPerPartition,
-      );
+    const coveringTestCommand = bucket.rule?.coveringTestCommand ?? settings.coveringTestCommand;
+    for (let offset = 0; offset < bucket.items.length; offset += settings.maxMutantsPerPartition) {
+      const slice = bucket.items.slice(offset, offset + settings.maxMutantsPerPartition);
       const chunkSuffix =
         bucket.items.length > settings.maxMutantsPerPartition
           ? `-${Math.floor(offset / settings.maxMutantsPerPartition) + 1}`
@@ -309,9 +286,7 @@ export function firstString(
   record: Readonly<Record<string, unknown>>,
   ...keys: readonly string[]
 ): string | undefined {
-  return keys
-    .map((key) => record[key])
-    .find((value) => typeof value === "string");
+  return keys.map((key) => record[key]).find((value) => typeof value === "string");
 }
 
 /** Normalize raw JSON mutants from `mutation-test.schema.json`. */
@@ -343,12 +318,10 @@ export function normalizeRawMutantCandidates(raw: unknown): {
       path: normalizeRepoPath(pathVal),
       line: lineVal,
       mutator: typeof rec.mutator === "string" ? rec.mutator : "custom",
-      description:
-        typeof rec.description === "string" ? rec.description : "Diff mutant",
+      description: typeof rec.description === "string" ? rec.description : "Diff mutant",
       oldString: oldVal,
       newString: newVal,
-      inChangedDiff:
-        typeof explicitInDiff === "boolean" ? explicitInDiff : true,
+      inChangedDiff: typeof explicitInDiff === "boolean" ? explicitInDiff : true,
     });
   }
   const problems = Array.isArray(obj.harness_problems)

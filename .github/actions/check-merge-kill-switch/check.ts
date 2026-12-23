@@ -10,9 +10,7 @@ export interface MergeKillSwitchResult {
   readonly summaryMarkdown: string;
 }
 
-export function evaluateMergeKillSwitch(
-  env: NodeJS.ProcessEnv,
-): MergeKillSwitchResult {
+export function evaluateMergeKillSwitch(env: NodeJS.ProcessEnv): MergeKillSwitchResult {
   if (env.ORG_ON === "true" && env.REPO_ON === "true") {
     return {
       enabled: true,
@@ -49,9 +47,6 @@ export function main(env: NodeJS.ProcessEnv = process.env): number {
   return 0;
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   process.exitCode = main();
 }

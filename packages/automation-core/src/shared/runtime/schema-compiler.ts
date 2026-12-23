@@ -43,9 +43,7 @@ function attachFormats(require: NodeRequire, ajv: AjvInstance): void {
 
 function createAjv2020Instance(): AjvInstance {
   const require = createRequire(import.meta.url);
-  const mod = require("ajv/dist/2020.js") as
-    | AjvConstructor
-    | { default?: AjvConstructor };
+  const mod = require("ajv/dist/2020.js") as AjvConstructor | { default?: AjvConstructor };
   const Constructor = typeof mod === "function" ? mod : mod?.default;
   if (Constructor === undefined) {
     throw new Error("Ajv 2020 constructor is required to compile JSON schemas");
@@ -63,29 +61,20 @@ export function compileSchemaFromFile(schemaPath: string): JsonSchemaValidator {
   const absPath = path.resolve(schemaPath);
   const schemaDir = path.dirname(absPath);
   const rootName = path.basename(absPath);
-  const rootSchema = JSON.parse(fs.readFileSync(absPath, "utf8")) as Record<
-    string,
-    unknown
-  >;
+  const rootSchema = JSON.parse(fs.readFileSync(absPath, "utf8")) as Record<string, unknown>;
   const rootId =
-    typeof rootSchema.$id === "string" && rootSchema.$id.length > 0
-      ? rootSchema.$id
-      : undefined;
+    typeof rootSchema.$id === "string" && rootSchema.$id.length > 0 ? rootSchema.$id : undefined;
   const ajv = createAjv2020Instance();
 
   for (const entry of fs.readdirSync(schemaDir, { withFileTypes: true })) {
-    if (
-      !entry.isFile() ||
-      !entry.name.endsWith(".schema.json") ||
-      entry.name === rootName
-    ) {
+    if (!entry.isFile() || !entry.name.endsWith(".schema.json") || entry.name === rootName) {
       continue;
     }
-    const sibling = JSON.parse(
-      fs.readFileSync(path.join(schemaDir, entry.name), "utf8"),
-    ) as Record<string, unknown>;
-    const refKey =
-      rootId !== undefined ? new URL(entry.name, rootId).href : entry.name;
+    const sibling = JSON.parse(fs.readFileSync(path.join(schemaDir, entry.name), "utf8")) as Record<
+      string,
+      unknown
+    >;
+    const refKey = rootId === undefined ? entry.name : new URL(entry.name, rootId).href;
     ajv.addSchema(sibling, refKey);
   }
 

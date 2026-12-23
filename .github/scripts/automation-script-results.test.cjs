@@ -11,8 +11,7 @@ const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 
 const REPO = { owner: "acme", repo: "demo" };
 
-const loadEsm = (name) =>
-  import(pathToFileURL(path.join(__dirname, name)).href);
+const loadEsm = (name) => import(pathToFileURL(path.join(__dirname, name)).href);
 
 function recordingCore() {
   const outputs = {};
@@ -77,16 +76,11 @@ for (const [file, step] of [
       core,
       env: { PAYLOAD_FILE: payloadFile, RUN_ATTEMPT: "1", STANDARDS_DIR },
     });
-    assert.deepEqual(
-      JSON.parse(fs.readFileSync(payloadFile, "utf8")).activeWork,
-      [
-        { issueNumber: 42, slotId: "slot-1" },
-        { issueNumber: -1, slotId: "slot-2" },
-      ],
-    );
-    assert.deepEqual(messages, [
-      "Skipping active workflow-run CONWIP check: unreadable run",
+    assert.deepEqual(JSON.parse(fs.readFileSync(payloadFile, "utf8")).activeWork, [
+      { issueNumber: 42, slotId: "slot-1" },
+      { issueNumber: -1, slotId: "slot-2" },
     ]);
+    assert.deepEqual(messages, ["Skipping active workflow-run CONWIP check: unreadable run"]);
   });
 }
 
@@ -97,9 +91,7 @@ for (const [name, issue, blockedBy] of [
   ["an unreadable", null, 1],
 ]) {
   test(`explicit admission counts ${name} issue named in the text`, async () => {
-    const { fetchAdmissionState } = await loadEsm(
-      "automation-admission-ops.mjs",
-    );
+    const { fetchAdmissionState } = await loadEsm("automation-admission-ops.mjs");
     const payloadFile = path.join(makeTemporaryDirectory("deps-"), "p.json");
     await fetchAdmissionState({
       github: {
@@ -132,9 +124,7 @@ for (const [name, issue, blockedBy] of [
         RUN_ATTEMPT: "1",
       },
     });
-    const [candidate] = JSON.parse(
-      fs.readFileSync(payloadFile, "utf8"),
-    ).candidates;
+    const [candidate] = JSON.parse(fs.readFileSync(payloadFile, "utf8")).candidates;
     assert.deepEqual(candidate.labels, ["priority: high", "bug"]);
     assert.deepEqual(candidate.blockedByIds, ["5"]);
     assert.equal(candidate.blockedByCount, blockedBy);
@@ -143,11 +133,7 @@ for (const [name, issue, blockedBy] of [
 
 for (const [file, step, branch] of [
   ["automation-tidy-ops.mjs", "prepareTidyContext", "chore/tidy-code"],
-  [
-    "automation-simplify-run.mjs",
-    "prepareSimplifyContext",
-    "chore/simplify-batch",
-  ],
+  ["automation-simplify-run.mjs", "prepareSimplifyContext", "chore/simplify-batch"],
 ]) {
   test(`${step} looks for an open ${branch} pull request unless it cannot read them`, async () => {
     const ops = await loadEsm(file);

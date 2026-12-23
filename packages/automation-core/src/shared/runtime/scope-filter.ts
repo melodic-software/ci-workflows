@@ -67,9 +67,7 @@ function normalizeTokenList(raw: string): readonly string[] {
     .toLowerCase()
     .split(/[^a-z0-9_.-]+/)
     .map((part) => part.trim())
-    .filter(
-      (part) => part.length >= MIN_KEYWORD_LENGTH && !STOP_WORDS.has(part),
-    );
+    .filter((part) => part.length >= MIN_KEYWORD_LENGTH && !STOP_WORDS.has(part));
   return [...new Set(tokens)];
 }
 
@@ -124,9 +122,7 @@ function buildRuleFromSection(
   bodyLines: readonly string[],
   index: number,
 ): ScopeRule {
-  const trimmedLines = bodyLines
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
+  const trimmedLines = bodyLines.map((line) => line.trim()).filter((line) => line.length > 0);
   const explicitKeywords = extractExplicitKeywords(trimmedLines);
   const pathGlobs = extractBacktickedPaths(trimmedLines);
   const bodyTokens = normalizeTokenList([heading, ...trimmedLines].join(" "));
@@ -158,9 +154,7 @@ export function parseScopeKnowledgeBase(markdown: string): ScopeKnowledgeBase {
     const section = extractMarkdownHeading(line, 2, 3);
     if (section !== null) {
       if (currentHeading !== undefined) {
-        rules.push(
-          buildRuleFromSection(currentHeading, currentBody, rules.length + 1),
-        );
+        rules.push(buildRuleFromSection(currentHeading, currentBody, rules.length + 1));
       }
       currentHeading = section;
       currentBody = [];
@@ -171,9 +165,7 @@ export function parseScopeKnowledgeBase(markdown: string): ScopeKnowledgeBase {
     }
   }
   if (currentHeading !== undefined) {
-    rules.push(
-      buildRuleFromSection(currentHeading, currentBody, rules.length + 1),
-    );
+    rules.push(buildRuleFromSection(currentHeading, currentBody, rules.length + 1));
   }
   return { title, rules };
 }
@@ -195,10 +187,7 @@ export function globMatchesPath(pattern: string, targetPath: string): boolean {
   return new RegExp(`^${escaped}$`).test(normalizedPath);
 }
 
-function matchPathsAgainstRule(
-  paths: readonly string[],
-  rule: ScopeRule,
-): boolean {
+function matchPathsAgainstRule(paths: readonly string[], rule: ScopeRule): boolean {
   for (const targetPath of paths) {
     if (rule.pathGlobs.some((glob) => globMatchesPath(glob, targetPath))) {
       return true;
@@ -236,11 +225,7 @@ export function matchOutOfScopeProposal(
   const paths = candidate.paths ?? [];
 
   for (const rule of knowledgeBase.rules) {
-    if (
-      paths.length > 0 &&
-      rule.pathGlobs.length > 0 &&
-      matchPathsAgainstRule(paths, rule)
-    ) {
+    if (paths.length > 0 && rule.pathGlobs.length > 0 && matchPathsAgainstRule(paths, rule)) {
       return {
         matched: true,
         confidence: "path",

@@ -12,19 +12,13 @@ test("workflows uphold Wave 2 harness problem privacy, detect-failed-shell, and 
     path.join(REPO_ROOT, ".github/workflows/_execute-agent.yml"),
     "utf8",
   );
-  assert.match(
-    executeAgent,
-    /if:\s*\$\{\{\s*always\(\)\s*&&\s*!cancelled\(\)\s*\}\}/u,
-  );
+  assert.match(executeAgent, /if:\s*\$\{\{\s*always\(\)\s*&&\s*!cancelled\(\)\s*\}\}/u);
   assert.match(
     executeAgent,
     /run-result-file:\s*\$\{\{\s*steps\.normalize\.outputs\.run-result-file\s*\}\}/u,
   );
   assert.match(executeAgent, /"detect-failed-shell":\{6\}/u);
-  assert.match(
-    executeAgent,
-    /contains\(steps\.opts\.outputs\.allowed-tools,\s*'Bash'\)/u,
-  );
+  assert.match(executeAgent, /contains\(steps\.opts\.outputs\.allowed-tools,\s*'Bash'\)/u);
   assert.match(executeAgent, /"harness-problems":\{21\}/u);
   assert.doesNotMatch(executeAgent, /harness-problems-json/u);
 
@@ -42,10 +36,7 @@ test("workflows uphold Wave 2 harness problem privacy, detect-failed-shell, and 
     path.join(REPO_ROOT, ".github/workflows/analyze-telemetry.yml"),
     "utf8",
   );
-  assert.doesNotMatch(
-    analyzeTelemetry,
-    /report-failure-issue|harness-problems/u,
-  );
+  assert.doesNotMatch(analyzeTelemetry, /report-failure-issue|harness-problems/u);
 
   const unblockPr = fs.readFileSync(
     path.join(REPO_ROOT, ".github/workflows/unblock-pull-request.yml"),
@@ -61,10 +52,7 @@ test("workflows uphold Wave 2 harness problem privacy, detect-failed-shell, and 
 });
 
 test("capability prompts contain zero retired needs-prototype references and zero ALL-CAPS MUST boosters", () => {
-  const capDir = path.join(
-    REPO_ROOT,
-    "packages/automation-core/src/capabilities",
-  );
+  const capDir = path.join(REPO_ROOT, "packages/automation-core/src/capabilities");
   const promptFiles = [];
   for (const entry of fs.readdirSync(capDir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;

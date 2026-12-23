@@ -6,22 +6,16 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import type {
-  AgentExecutionResult,
-  AgentOutcome,
-  AgentUsage,
-} from "#shared/kernel/index.ts";
+
+import type { AgentExecutionResult, AgentOutcome, AgentUsage } from "#shared/kernel/index.ts";
 import { buildRunResult } from "#shared/telemetry/index.ts";
+
 import { formatCanonicalTranscriptJsonl } from "../canonical-transcript.ts";
 import {
   type ClassifiedExecutionFailure,
   classifyExecutionFailure,
 } from "../failure-classifier.ts";
-import {
-  scrubCredentials,
-  scrubValueCredentials,
-  writeOutputArtifact,
-} from "../security.ts";
+import { scrubCredentials, scrubValueCredentials, writeOutputArtifact } from "../security.ts";
 import { emptyAgentUsage } from "../stream-metadata.ts";
 import { asRecord } from "../stream-state.ts";
 import type { ExecutionContext, ExecutionMiddleware } from "./types.ts";
@@ -47,8 +41,7 @@ function stoppedAtLimitAfterRefusedDocument(
   classified: ClassifiedExecutionFailure,
 ): boolean {
   return (
-    (classified.failureClass === "rate-limit" ||
-      classified.failureClass === "credit-stop") &&
+    (classified.failureClass === "rate-limit" || classified.failureClass === "credit-stop") &&
     (Boolean(ctx.parsedStream?.documentRefused) ||
       ctx.parsedStream?.structuredOutput !== undefined) &&
     ctx.validatedStructuredOutput === undefined &&
@@ -61,8 +54,7 @@ function resolveFailureClassification(ctx: ExecutionContext): {
   readonly classified?: ClassifiedExecutionFailure | undefined;
 } {
   const resp = ctx.transportResponse;
-  const reachedTurnCap =
-    ctx.parsedStream?.stopReasonHint === "max-turns" && !resp?.timedOut;
+  const reachedTurnCap = ctx.parsedStream?.stopReasonHint === "max-turns" && !resp?.timedOut;
   if (ctx.schemaValidationError !== undefined && !reachedTurnCap) {
     return {
       status: "error",
@@ -104,8 +96,7 @@ function resolveFailureClassification(ctx: ExecutionContext): {
       apiErrorStatus: ctx.parsedStream?.apiErrorStatus,
       limitRejected: ctx.parsedStream?.limitRejected,
     });
-    const status =
-      classified.stopReason === "cancelled" ? "cancelled" : "error";
+    const status = classified.stopReason === "cancelled" ? "cancelled" : "error";
     if (stoppedAtLimitAfterRefusedDocument(ctx, classified)) {
       ctx.extraProblems.push(
         `the structured output was refused before the leg stopped (${classified.failureClass})`,
@@ -124,8 +115,7 @@ const ZERO_TURN_STDERR_MAX_CHARS = 220;
 const MAX_SINK_BYTES = 64 * 1024;
 const MAX_SINK_PROBLEMS = 10;
 
-export const HARNESS_PROBLEMS_SINK_RELATIVE_PATH =
-  ".automation-context/harness-problems.jsonl";
+export const HARNESS_PROBLEMS_SINK_RELATIVE_PATH = ".automation-context/harness-problems.jsonl";
 
 function extractJsonProblemText(parsed: unknown): string {
   if (typeof parsed === "string") return parsed.trim();
@@ -150,14 +140,9 @@ function parseHarnessProblemLine(line: string): string {
 }
 
 /** Reads append-only mid-run harness problems written to `.automation-context/harness-problems.jsonl`. */
-export function readMidRunHarnessProblems(
-  workingDir: string,
-): readonly string[] {
+export function readMidRunHarnessProblems(workingDir: string): readonly string[] {
   if (workingDir.trim() === "") return [];
-  const sinkPath = path.resolve(
-    workingDir,
-    HARNESS_PROBLEMS_SINK_RELATIVE_PATH,
-  );
+  const sinkPath = path.resolve(workingDir, HARNESS_PROBLEMS_SINK_RELATIVE_PATH);
   let realRoot: string;
   let realSink: string;
   try {
@@ -242,29 +227,16 @@ export function updateRunResult(
     ...fields,
     artifacts: Object.freeze({ ...ctx.runResult.artifacts, ...artifacts }),
   });
-  writeOutputArtifact(
-    ctx.outputDir,
-    "run-result.v1.json",
-    JSON.stringify(ctx.runResult, null, 2),
-  );
+  writeOutputArtifact(ctx.outputDir, "run-result.v1.json", JSON.stringify(ctx.runResult, null, 2));
 }
 
-export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (
-  ctx,
-  next,
-) => {
+export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (ctx, next) => {
   await next();
 
   const stdout = ctx.transportResponse?.stdout ?? "";
-  const transcriptPath = writeOutputArtifact(
-    ctx.outputDir,
-    "transcript.jsonl",
-    stdout,
-  );
+  const transcriptPath = writeOutputArtifact(ctx.outputDir, "transcript.jsonl", stdout);
 
-  const canonicalText = formatCanonicalTranscriptJsonl(
-    ctx.parsedStream?.canonicalEvents ?? [],
-  );
+  const canonicalText = formatCanonicalTranscriptJsonl(ctx.parsedStream?.canonicalEvents ?? []);
   const canonicalTranscriptPath = writeOutputArtifact(
     ctx.outputDir,
     "canonical-transcript.v1.jsonl",
@@ -294,18 +266,14 @@ export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (
     ...(ctx.transportResponse?.outputCut
       ? ["the harness output passed the size cap and was cut"]
       : []),
-    ...(passDropped
-      ? ["the leg did not succeed, so its passing review is not used"]
-      : []),
+    ...(passDropped ? ["the leg did not succeed, so its passing review is not used"] : []),
     ...readStructuredHarnessProblems(scrubbedOutput),
     ...readMidRunHarnessProblems(ctx.invocation.workingDir),
     ...(ctx.parsedStream?.harnessProblems ?? []),
     ...ctx.workspaceViolations,
     ...ctx.extraProblems,
     ...zeroTurnExitProblems(ctx),
-    ...(ctx.schemaValidationError !== undefined
-      ? [ctx.schemaValidationError]
-      : []),
+    ...(ctx.schemaValidationError === undefined ? [] : [ctx.schemaValidationError]),
   ].map((line) => scrubCredentials(line, ctx.secretsToScrub));
   const rawProblems = [...new Set(mergedRawProblems)];
 
@@ -314,11 +282,9 @@ export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (
   const outcome: AgentOutcome = Object.freeze({
     transcriptPath,
     canonicalTranscriptPath,
-    ...(structuredOutputPath !== undefined ? { structuredOutputPath } : {}),
-    ...(scrubbedOutput !== undefined
-      ? { structuredOutput: scrubbedOutput }
-      : {}),
-    ...(ctx.patchPath !== undefined ? { patchPath: ctx.patchPath } : {}),
+    ...(structuredOutputPath === undefined ? {} : { structuredOutputPath }),
+    ...(scrubbedOutput === undefined ? {} : { structuredOutput: scrubbedOutput }),
+    ...(ctx.patchPath === undefined ? {} : { patchPath: ctx.patchPath }),
     ...(ctx.parsedStream !== undefined && ctx.parsedStream.modelsUsed.length > 0
       ? { modelsUsed: ctx.parsedStream.modelsUsed }
       : {}),
@@ -328,13 +294,11 @@ export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (
     usage: parsedUsage,
     turnsUsed: ctx.parsedStream?.turnsUsed ?? 0,
     stopReason: verdict.classified?.stopReason ?? "completed",
-    ...(handoffReason !== undefined ? { handoffReason } : {}),
-    ...(rawProblems.length > 0
-      ? { harnessProblems: Object.freeze(rawProblems) }
-      : {}),
-    ...(ctx.prepared.discloseLimits !== undefined
-      ? { discloseLimits: ctx.prepared.discloseLimits }
-      : {}),
+    ...(handoffReason === undefined ? {} : { handoffReason }),
+    ...(rawProblems.length > 0 ? { harnessProblems: Object.freeze(rawProblems) } : {}),
+    ...(ctx.prepared.discloseLimits === undefined
+      ? {}
+      : { discloseLimits: ctx.prepared.discloseLimits }),
   });
 
   const answeringModel = outcome.modelsUsed?.[0];

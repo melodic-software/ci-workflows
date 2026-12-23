@@ -22,11 +22,7 @@ function fakeSpawn(lines, exitCode = 0) {
 
 test("run-claude-cli action.yml and runLeg expose cache-creation-tokens, stop-reason, and fallback-reason outputs", async (t) => {
   const actionYml = fs.readFileSync(path.join(__dirname, "action.yml"), "utf8");
-  for (const name of [
-    "cache-creation-tokens",
-    "stop-reason",
-    "fallback-reason",
-  ]) {
+  for (const name of ["cache-creation-tokens", "stop-reason", "fallback-reason"]) {
     assert.match(
       actionYml,
       new RegExp(`^\\s{2}${name}:`, "mu"),

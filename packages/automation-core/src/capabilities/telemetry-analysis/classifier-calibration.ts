@@ -15,8 +15,7 @@ export const SEMANTIC_CALIBRATION_AXES = Object.freeze([
   "cost-risk",
 ] as const);
 
-export type SemanticCalibrationAxis =
-  (typeof SEMANTIC_CALIBRATION_AXES)[number];
+export type SemanticCalibrationAxis = (typeof SEMANTIC_CALIBRATION_AXES)[number];
 
 export const SEMANTIC_CLASSIFIER_PR_RESOLUTIONS = Object.freeze([
   "merged-clean",
@@ -27,8 +26,7 @@ export const SEMANTIC_CLASSIFIER_PR_RESOLUTIONS = Object.freeze([
   "pending",
 ] as const);
 
-export type SemanticClassifierPrResolution =
-  (typeof SEMANTIC_CLASSIFIER_PR_RESOLUTIONS)[number];
+export type SemanticClassifierPrResolution = (typeof SEMANTIC_CLASSIFIER_PR_RESOLUTIONS)[number];
 
 export type SemanticClassifierPromotionStatus =
   "insufficient-data" | "ready-for-enforcing" | "hold-advisory";
@@ -94,12 +92,7 @@ export interface SemanticClassifierCalibrationSummary {
 const VALID_AXES = new Set<string>([...SEMANTIC_CALIBRATION_AXES, "none"]);
 const VALID_CALIBRATION_AXES = new Set<string>(SEMANTIC_CALIBRATION_AXES);
 const VALID_MODES = new Set<string>(["off", "advisory", "enforcing"]);
-const VALID_VERDICT_STATUSES = new Set<string>([
-  "skip",
-  "pass",
-  "advisory-hold",
-  "hold",
-]);
+const VALID_VERDICT_STATUSES = new Set<string>(["skip", "pass", "advisory-hold", "hold"]);
 const VALID_RESOLUTIONS = new Set<string>(SEMANTIC_CLASSIFIER_PR_RESOLUTIONS);
 
 const NEGATIVE_RESOLUTIONS = new Set<SemanticClassifierPrResolution>([
@@ -140,8 +133,7 @@ function recordOutcome(
   sample: SemanticClassifierCalibrationSample,
 ): void {
   counts.evaluatedTotal += 1;
-  const flagged =
-    sample.verdictStatus === "advisory-hold" || sample.verdictStatus === "hold";
+  const flagged = sample.verdictStatus === "advisory-hold" || sample.verdictStatus === "hold";
   if (sample.verdictStatus === "advisory-hold") {
     counts.advisoryHoldTotal += 1;
   } else if (sample.verdictStatus === "hold") {
@@ -192,20 +184,13 @@ function computeRates(
   readonly promotionStatus: SemanticClassifierPromotionStatus;
 } {
   const resolvedFlaggedTotal = counts.truePositives + counts.falsePositives;
-  const effectiveFalsePositiveRate = roundRatio(
-    counts.falsePositives,
-    resolvedFlaggedTotal,
-  );
+  const effectiveFalsePositiveRate = roundRatio(counts.falsePositives, resolvedFlaggedTotal);
   const precision = roundRatio(counts.truePositives, resolvedFlaggedTotal);
-  const recall = roundRatio(
-    counts.truePositives,
-    counts.truePositives + counts.falseNegatives,
-  );
+  const recall = roundRatio(counts.truePositives, counts.truePositives + counts.falseNegatives);
   let promotionStatus: SemanticClassifierPromotionStatus = "insufficient-data";
   if (resolvedFlaggedTotal >= minResolvedFlaggedSamples) {
     const rawFpRate = counts.falsePositives / resolvedFlaggedTotal;
-    promotionStatus =
-      rawFpRate < maxEffectiveFpRate ? "ready-for-enforcing" : "hold-advisory";
+    promotionStatus = rawFpRate < maxEffectiveFpRate ? "ready-for-enforcing" : "hold-advisory";
   }
   return {
     resolvedFlaggedTotal,
@@ -216,25 +201,18 @@ function computeRates(
   };
 }
 
-function resolveThresholdOptions(
-  options: SemanticClassifierCalibrationOptions,
-): {
+function resolveThresholdOptions(options: SemanticClassifierCalibrationOptions): {
   readonly maxEffectiveFpRate: number;
   readonly minResolvedFlaggedSamples: number;
 } {
   const rawMaxFp = options.maxEffectiveFpRate;
   const maxEffectiveFpRate =
-    typeof rawMaxFp === "number" &&
-    Number.isFinite(rawMaxFp) &&
-    rawMaxFp > 0 &&
-    rawMaxFp <= 1
+    typeof rawMaxFp === "number" && Number.isFinite(rawMaxFp) && rawMaxFp > 0 && rawMaxFp <= 1
       ? rawMaxFp
       : DEFAULT_TRICORDER_MAX_FP_RATE;
   const rawMinSamples = options.minResolvedFlaggedSamples;
   const minResolvedFlaggedSamples =
-    typeof rawMinSamples === "number" &&
-    Number.isFinite(rawMinSamples) &&
-    rawMinSamples >= 1
+    typeof rawMinSamples === "number" && Number.isFinite(rawMinSamples) && rawMinSamples >= 1
       ? Math.trunc(rawMinSamples)
       : DEFAULT_MIN_CALIBRATION_SAMPLES;
   return { maxEffectiveFpRate, minResolvedFlaggedSamples };
@@ -249,10 +227,8 @@ export function parseSemanticClassifierCalibrationSample(
   }
   const axis = typeof raw.axis === "string" ? raw.axis.trim() : "";
   const mode = typeof raw.mode === "string" ? raw.mode.trim() : "";
-  const verdictStatus =
-    typeof raw.verdictStatus === "string" ? raw.verdictStatus.trim() : "";
-  const resolution =
-    typeof raw.resolution === "string" ? raw.resolution.trim() : "";
+  const verdictStatus = typeof raw.verdictStatus === "string" ? raw.verdictStatus.trim() : "";
+  const resolution = typeof raw.resolution === "string" ? raw.resolution.trim() : "";
   if (
     !VALID_AXES.has(axis) ||
     !VALID_MODES.has(mode) ||
@@ -269,9 +245,7 @@ export function parseSemanticClassifierCalibrationSample(
       ? raw.confidence
       : undefined;
   const prNumber =
-    typeof raw.prNumber === "number" &&
-    Number.isInteger(raw.prNumber) &&
-    raw.prNumber > 0
+    typeof raw.prNumber === "number" && Number.isInteger(raw.prNumber) && raw.prNumber > 0
       ? raw.prNumber
       : undefined;
   return Object.freeze({
@@ -279,11 +253,9 @@ export function parseSemanticClassifierCalibrationSample(
     mode: mode as SemanticClassifierMode,
     verdictStatus: verdictStatus as SemanticClassifierOutcome["status"],
     resolution: resolution as SemanticClassifierPrResolution,
-    ...(confidence !== undefined ? { confidence } : {}),
-    ...(typeof raw.policySelfEdit === "boolean"
-      ? { policySelfEdit: raw.policySelfEdit }
-      : {}),
-    ...(prNumber !== undefined ? { prNumber } : {}),
+    ...(confidence === undefined ? {} : { confidence }),
+    ...(typeof raw.policySelfEdit === "boolean" ? { policySelfEdit: raw.policySelfEdit } : {}),
+    ...(prNumber === undefined ? {} : { prNumber }),
   });
 }
 
@@ -295,8 +267,7 @@ export function computeSemanticClassifierCalibration(
   samples: readonly SemanticClassifierCalibrationSample[],
   options: SemanticClassifierCalibrationOptions = {},
 ): SemanticClassifierCalibrationSummary {
-  const { maxEffectiveFpRate, minResolvedFlaggedSamples } =
-    resolveThresholdOptions(options);
+  const { maxEffectiveFpRate, minResolvedFlaggedSamples } = resolveThresholdOptions(options);
   const overall = createCounts();
   const perAxis = new Map<SemanticCalibrationAxis, CalibrationCounts>(
     SEMANTIC_CALIBRATION_AXES.map((axis) => [axis, createCounts()]),
@@ -317,26 +288,17 @@ export function computeSemanticClassifierCalibration(
     }
   }
 
-  const byAxis: SemanticClassifierAxisCalibration[] =
-    SEMANTIC_CALIBRATION_AXES.map((axis) => {
-      const counts = perAxis.get(axis) ?? createCounts();
-      const rates = computeRates(
-        counts,
-        maxEffectiveFpRate,
-        minResolvedFlaggedSamples,
-      );
-      return Object.freeze({
-        axis,
-        ...counts,
-        ...rates,
-      });
+  const byAxis: SemanticClassifierAxisCalibration[] = SEMANTIC_CALIBRATION_AXES.map((axis) => {
+    const counts = perAxis.get(axis) ?? createCounts();
+    const rates = computeRates(counts, maxEffectiveFpRate, minResolvedFlaggedSamples);
+    return Object.freeze({
+      axis,
+      ...counts,
+      ...rates,
     });
+  });
 
-  const overallRates = computeRates(
-    overall,
-    maxEffectiveFpRate,
-    minResolvedFlaggedSamples,
-  );
+  const overallRates = computeRates(overall, maxEffectiveFpRate, minResolvedFlaggedSamples);
   const overallWithinThreshold =
     overallRates.promotionStatus === "insufficient-data"
       ? null

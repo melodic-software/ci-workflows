@@ -14,9 +14,7 @@ const LABELED_AT = "2026-12-20T10:00:03Z";
 const MUCH_LATER_AT = "2026-12-20T10:10:00Z";
 
 async function loadPrOps() {
-  return import(
-    pathToFileURL(path.join(__dirname, "automation-pr-review-ops.mjs")).href
-  );
+  return import(pathToFileURL(path.join(__dirname, "automation-pr-review-ops.mjs")).href);
 }
 
 function trustedBotUser(login = "github-actions[bot]") {
@@ -79,9 +77,7 @@ function mergeQueueEscalationComment(
     updated_at: updatedAt,
     body: [
       `<!-- merge-queue-escalation key=${dedupeKey} -->`,
-      ...(fingerprint
-        ? [`<!-- merge-queue-escalation-fingerprint ${fingerprint} -->`]
-        : []),
+      ...(fingerprint ? [`<!-- merge-queue-escalation-fingerprint ${fingerprint} -->`] : []),
       "",
       "Merge queue escalation details.",
     ].join("\n"),
@@ -248,9 +244,7 @@ test("passing verdict on SHA2 removes stale needs-session from trusted escalatin
 
 test("passing verdict on SHA2 removes stale needs-session from trusted merge-queue-escalation comment on SHA1 (including non-paginated listEvents)", async () => {
   const result = await runPublishVerdict({
-    comments: [
-      mergeQueueEscalationComment(`${SHA1}:protected-paths:checks_failed`),
-    ],
+    comments: [mergeQueueEscalationComment(`${SHA1}:protected-paths:checks_failed`)],
     events: [
       labeledEvent({
         actor: trustedBotUser("melodic-automation-lanes[bot]"),
@@ -333,10 +327,7 @@ test("passing verdict on SHA2 does not remove needs-session for non-escalating u
     ["status=skipped", [unblockComment(SHA1, { status: "skipped" })]],
     ["status=needs-human", [unblockComment(SHA1, { status: "needs-human" })]],
     ["status=push-failed", [unblockComment(SHA1, { status: "push-failed" })]],
-    [
-      "status=closing-failed",
-      [unblockComment(SHA1, { status: "closing-failed" })],
-    ],
+    ["status=closing-failed", [unblockComment(SHA1, { status: "closing-failed" })]],
     ["status=agent-failed", [unblockComment(SHA1, { status: "agent-failed" })]],
     [
       "round marker without explicit status",
@@ -496,10 +487,7 @@ test("passing verdict on SHA2 does not remove needs-session for human-applied la
         }),
       ],
     ],
-    [
-      "trusted merge-queue-escalation without fingerprint",
-      [mergeQueueEscalationComment("")],
-    ],
+    ["trusted merge-queue-escalation without fingerprint", [mergeQueueEscalationComment("")]],
     [
       "trusted merge-queue-escalation with non-hex fingerprint",
       [mergeQueueEscalationComment("none:checks_failed")],

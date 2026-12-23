@@ -14,8 +14,7 @@ import {
 } from "./otlp-exporter.ts";
 
 const isSsrfBlocked = (error: unknown): boolean =>
-  error instanceof OtlpEndpointError &&
-  error.code === "OTLP_ENDPOINT_SSRF_BLOCKED";
+  error instanceof OtlpEndpointError && error.code === "OTLP_ENDPOINT_SSRF_BLOCKED";
 
 test("validateOtlpEndpoint blocks trailing-dot metadata hosts, IPv4-mapped IPv6, CGNAT, 0.0.0.0/8, and loopback ranges", () => {
   const blockedUrls = [
@@ -49,11 +48,7 @@ test("validateOtlpEndpoint blocks trailing-dot metadata hosts, IPv4-mapped IPv6,
   ];
 
   for (const url of blockedUrls) {
-    assert.throws(
-      () => validateOtlpEndpoint(url),
-      isSsrfBlocked,
-      `expected SSRF block for ${url}`,
-    );
+    assert.throws(() => validateOtlpEndpoint(url), isSsrfBlocked, `expected SSRF block for ${url}`);
   }
 
   for (const url of [
@@ -111,9 +106,7 @@ test("exportOtlpPayload resolves DNS, blocks private/metadata resolved IPs, and 
         exportOtlpPayload({
           endpoint: "https://rebind.example.com/v1/traces",
           payload: { ok: true },
-          lookupFn: async () => [
-            { address, family: address.includes(":") ? 6 : 4 },
-          ],
+          lookupFn: async () => [{ address, family: address.includes(":") ? 6 : 4 }],
           fetchFn: async () => {
             fetched = true;
             return { ok: true, status: 200 };
@@ -234,13 +227,7 @@ test("resolved addresses just outside each blocked range are accepted", async ()
 });
 
 test("only the exact loopback addresses are accepted for an allowed localhost", async () => {
-  for (const address of [
-    "127.0.0.1",
-    "::1",
-    "::1%lo",
-    "0:0:0:0:0:0:0:1",
-    "::0.0.0.1",
-  ]) {
+  for (const address of ["127.0.0.1", "::1", "::1%lo", "0:0:0:0:0:0:0:1", "::0.0.0.1"]) {
     const url = await resolveTo(address, "localhost");
     assert.equal(url.hostname, "localhost", address);
     await assert.rejects(() => resolveTo(address), {
@@ -388,18 +375,14 @@ test("exportOtlpPayload applies timeoutMs while a proxy tunnel is opening", {
     }),
     { name: "TimeoutError" },
   );
-  assert.deepEqual(connectLines, [
-    "CONNECT collector.example.com:443 HTTP/1.1",
-  ]);
+  assert.deepEqual(connectLines, ["CONNECT collector.example.com:443 HTTP/1.1"]);
 });
 
 test("exportOtlpPayload rejects when the server switches protocols", async () => {
   const server = await listenOnLoopback();
   server.server.on("connection", (socket) => {
     socket.once("data", () => {
-      socket.write(
-        "HTTP/1.1 101 Switching Protocols\r\nupgrade: x\r\nconnection: upgrade\r\n\r\n",
-      );
+      socket.write("HTTP/1.1 101 Switching Protocols\r\nupgrade: x\r\nconnection: upgrade\r\n\r\n");
     });
   });
   try {
@@ -456,10 +439,7 @@ test("exportOtlpPayload refuses the ports fetch blocks before connecting", async
     throw new Error("connected");
   });
   for (const port of [22, 25, 6000, 6667, 10080]) {
-    for (const endpoint of [
-      `http://127.0.0.1:${port}/`,
-      `https://93.184.216.34:${port}/`,
-    ]) {
+    for (const endpoint of [`http://127.0.0.1:${port}/`, `https://93.184.216.34:${port}/`]) {
       await assert.rejects(
         exportOtlpPayload({
           endpoint,

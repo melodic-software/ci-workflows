@@ -56,11 +56,7 @@ test("merge-risk path-segment precision avoids substring, routine doc, and routi
       true,
       `scoreMergeRisk security-path recall: ${securityPath}`,
     );
-    assert.equal(
-      assessment.escalateToLlm,
-      true,
-      `escalateToLlm recall: ${securityPath}`,
-    );
+    assert.equal(assessment.escalateToLlm, true, `escalateToLlm recall: ${securityPath}`);
   }
 
   for (const billingPath of [
@@ -94,11 +90,7 @@ test("merge-risk path-segment precision avoids substring, routine doc, and routi
       true,
       `scoreMergeRisk billing recall: ${billingPath}`,
     );
-    assert.equal(
-      assessment.escalateToLlm,
-      true,
-      `billing escalateToLlm recall: ${billingPath}`,
-    );
+    assert.equal(assessment.escalateToLlm, true, `billing escalateToLlm recall: ${billingPath}`);
   }
 
   for (const benignSubstringPath of [
@@ -172,10 +164,7 @@ test("merge-risk path-segment precision avoids substring, routine doc, and routi
   }
 
   const routineDocRisk = scoreMergeRisk({
-    files: [
-      fileChange("docs/token-usage.md"),
-      fileChange("docs/quota-guide.md"),
-    ],
+    files: [fileChange("docs/token-usage.md"), fileChange("docs/quota-guide.md")],
   });
   assert.equal(routineDocRisk.tier, "low");
   assert.equal(

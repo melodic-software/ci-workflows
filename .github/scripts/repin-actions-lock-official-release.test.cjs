@@ -75,10 +75,7 @@ test("an official action no published release names stays and fails the step, un
   ]) {
     const result = advanceOfficial(t, {}, { releases });
     assert.equal(result.status, 1, result.stderr);
-    assert.match(
-      result.stderr,
-      /^::error::An official action stays as committed/mu,
-    );
+    assert.match(result.stderr, /^::error::An official action stays as committed/mu);
     assert.doesNotMatch(result.stdout + result.stderr, /checkout/u);
     assert.equal(result.after, renderLock(officialLock({ [CI]: NEW })));
   }
@@ -91,24 +88,11 @@ test("a mutable release counts only once GitHub first checked its commit as long
   };
   for (const [runs, status, stays, message] of [
     [{ "actions/checkout": checked(MINUTE) }, 0, true, /^::notice::/mu],
-    [
-      { "actions/checkout": [] },
-      1,
-      true,
-      /^::error::An official action stays/mu,
-    ],
-    [
-      { "actions/checkout": "down" },
-      1,
-      true,
-      /could not read an official action/u,
-    ],
+    [{ "actions/checkout": [] }, 1, true, /^::error::An official action stays/mu],
+    [{ "actions/checkout": "down" }, 1, true, /could not read an official action/u],
     [
       {
-        [`actions/checkout ${commit}`]: [
-          ...checked(MINUTE),
-          ...checked(4 * DAY),
-        ],
+        [`actions/checkout ${commit}`]: [...checked(MINUTE), ...checked(4 * DAY)],
       },
       0,
       false,
@@ -120,9 +104,7 @@ test("a mutable release counts only once GitHub first checked its commit as long
     if (message) assert.match(result.stderr, message);
     assert.equal(
       result.after,
-      renderLock(
-        officialLock(stays ? { [CI]: NEW } : { [CI]: NEW, [CHECKOUT]: commit }),
-      ),
+      renderLock(officialLock(stays ? { [CI]: NEW } : { [CI]: NEW, [CHECKOUT]: commit })),
     );
   }
 });
@@ -141,14 +123,9 @@ test("an immutable release counts without a push run", (t) => {
   assert.equal(result.status, 0, result.stderr);
   assert.equal(
     result.after,
-    renderLock(
-      officialLock({ [CI]: NEW, [CHECKOUT]: commits["actions/checkout"] }),
-    ),
+    renderLock(officialLock({ [CI]: NEW, [CHECKOUT]: commits["actions/checkout"] })),
   );
-  assert.ok(
-    !result.api.some((url) => url.includes("/actions/runs?")),
-    result.api.join("\n"),
-  );
+  assert.ok(!result.api.some((url) => url.includes("/actions/runs?")), result.api.join("\n"));
 });
 
 test("the youngest release that names the commit decides the wait", (t) => {
@@ -162,8 +139,7 @@ test("the youngest release that names the commit decides the wait", (t) => {
 });
 
 test("a GitHub read that fails twice with a server error is tried again", (t) => {
-  const url =
-    "https://api.github.com/repos/actions/checkout/releases/tags/v7.0.1";
+  const url = "https://api.github.com/repos/actions/checkout/releases/tags/v7.0.1";
   const result = advanceOfficial(
     t,
     {},
@@ -176,9 +152,7 @@ test("a GitHub read that fails twice with a server error is tried again", (t) =>
   assert.equal(result.status, 0, result.stderr);
   assert.equal(
     result.after,
-    renderLock(
-      officialLock({ [CI]: NEW, [CHECKOUT]: commits["actions/checkout"] }),
-    ),
+    renderLock(officialLock({ [CI]: NEW, [CHECKOUT]: commits["actions/checkout"] })),
   );
   assert.equal(result.api.filter((line) => line === url).length, 3);
 });
@@ -192,9 +166,7 @@ test("a release that cannot be read fails the step while the others advance", (t
   assert.equal(result.status, 1, result.stderr);
   assert.equal(
     result.after,
-    renderLock(
-      officialLock({ [CI]: NEW, [CODEQL]: commits["github/codeql-action"] }),
-    ),
+    renderLock(officialLock({ [CI]: NEW, [CODEQL]: commits["github/codeql-action"] })),
   );
 });
 
@@ -207,9 +179,7 @@ test("an official publisher the policy no longer rates auto stays", (t) => {
   assert.equal(result.status, 0, result.stderr);
   assert.equal(
     result.after,
-    renderLock(
-      officialLock({ [CI]: NEW, [CODEQL]: commits["github/codeql-action"] }),
-    ),
+    renderLock(officialLock({ [CI]: NEW, [CODEQL]: commits["github/codeql-action"] })),
   );
 });
 
@@ -227,10 +197,7 @@ test("a blocked ci-workflows entry fails the step while an official action advan
   );
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stderr, /changes more than melodic-software/u);
-  assert.equal(
-    result.after,
-    renderLock(officialLock({ [CHECKOUT]: commits["actions/checkout"] })),
-  );
+  assert.equal(result.after, renderLock(officialLock({ [CHECKOUT]: commits["actions/checkout"] })));
   assert.equal(
     result.output,
     "changed=true\nofficial-advanced=true\nfailure-classes=untrusted-tag\n",
@@ -257,10 +224,7 @@ test("ci-workflows advances while an official tag it uses waits, which keeps its
   );
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stderr, /^::notice::/mu);
-  assert.equal(
-    result.after,
-    renderLock(officialLock({ [CI]: NEW, [CHECKOUT]: OLD }, uses)),
-  );
+  assert.equal(result.after, renderLock(officialLock({ [CI]: NEW, [CHECKOUT]: OLD }, uses)));
   assert.equal(result.output, "changed=true\nci-workflows-advanced=true\n");
 });
 
@@ -274,8 +238,7 @@ test("official entries move together in one pass, reading each release once", (t
     steps(CHECKOUT, CLAUDE, CODEQL),
   );
   const one = advanceOfficial(t, { [CI]: null }, steps(CHECKOUT));
-  for (const result of [many, one])
-    assert.equal(result.status, 0, result.stderr);
+  for (const result of [many, one]) assert.equal(result.status, 0, result.stderr);
   assert.equal(
     many.after,
     renderLock(
@@ -297,22 +260,14 @@ test("official entries move together in one pass, reading each release once", (t
 });
 
 test("an official repository that moved, or is not the one locked, stays and fails the step, unnamed", (t) => {
-  for (const repositories of [
-    { "actions/checkout": "moved" },
-    { "actions/checkout": { id: 8 } },
-  ]) {
+  for (const repositories of [{ "actions/checkout": "moved" }, { "actions/checkout": { id: 8 } }]) {
     const result = advanceOfficial(t, { [CODEQL]: OLD }, { repositories });
     assert.equal(result.status, 1, result.stderr);
-    assert.match(
-      result.stderr,
-      /^::error::An official action stays as committed/mu,
-    );
+    assert.match(result.stderr, /^::error::An official action stays as committed/mu);
     assert.doesNotMatch(result.stdout + result.stderr, /checkout|codeql/u);
     assert.equal(
       result.after,
-      renderLock(
-        officialLock({ [CI]: NEW, [CODEQL]: commits["github/codeql-action"] }),
-      ),
+      renderLock(officialLock({ [CI]: NEW, [CODEQL]: commits["github/codeql-action"] })),
     );
   }
 });
@@ -325,16 +280,11 @@ test("an official tag that moved back to an older commit stays and fails the ste
     { compares: { [`actions/checkout ${OLD}...${target}`]: "behind" } },
   );
   assert.equal(result.status, 1, result.stderr);
-  assert.match(
-    result.stderr,
-    /^::error::An official action stays as committed/mu,
-  );
+  assert.match(result.stderr, /^::error::An official action stays as committed/mu);
   assert.doesNotMatch(result.stdout + result.stderr, /checkout|codeql/u);
   assert.equal(
     result.after,
-    renderLock(
-      officialLock({ [CI]: NEW, [CODEQL]: commits["github/codeql-action"] }),
-    ),
+    renderLock(officialLock({ [CI]: NEW, [CODEQL]: commits["github/codeql-action"] })),
   );
 });
 
@@ -353,16 +303,11 @@ test("a push run dates a mutable release only for a commit on the default or a p
     const result = advanceOfficial(t, {}, { compares, branches });
     assert.equal(result.status, moves ? 0 : 1, result.stderr);
     if (!moves) {
-      assert.match(
-        result.stderr,
-        /^::error::An official action stays as committed/mu,
-      );
+      assert.match(result.stderr, /^::error::An official action stays as committed/mu);
     }
     assert.equal(
       result.after,
-      renderLock(
-        officialLock(moves ? { [CI]: NEW, [CHECKOUT]: target } : { [CI]: NEW }),
-      ),
+      renderLock(officialLock(moves ? { [CI]: NEW, [CHECKOUT]: target } : { [CI]: NEW })),
     );
   }
 });
@@ -377,21 +322,11 @@ test("only a push run of the publisher's own default or protected releases/* bra
       false,
     ],
     ["a fork pull_request_target", { event: "pull_request_target" }, {}, false],
-    [
-      "a push from another repository",
-      { head_repository: { id: 99 } },
-      {},
-      false,
-    ],
+    ["a push from another repository", { head_repository: { id: 99 } }, {}, false],
     ["a run with no head repository", { head_repository: null }, {}, false],
     ["a tag push", { head_branch: "v7" }, {}, false],
     ["a push to a feature branch", { head_branch: "feature" }, {}, false],
-    [
-      "a push to an unprotected releases branch",
-      { head_branch: "releases/v7" },
-      protection,
-      false,
-    ],
+    ["a push to an unprotected releases branch", { head_branch: "releases/v7" }, protection, false],
     [
       "a push to a protected releases branch",
       { head_branch: "releases/v7" },
@@ -414,9 +349,7 @@ test("only a push run of the publisher's own default or protected releases/* bra
       result.after,
       renderLock(
         officialLock(
-          moves
-            ? { [CI]: NEW, [CHECKOUT]: commits["actions/checkout"] }
-            : { [CI]: NEW },
+          moves ? { [CI]: NEW, [CHECKOUT]: commits["actions/checkout"] } : { [CI]: NEW },
         ),
       ),
       name,
@@ -452,21 +385,14 @@ test("a tag push named like the default or a protected releases branch does not 
       {
         branches: { "actions/checkout": { "releases/v8": true } },
         runs: {
-          "actions/checkout": [
-            pushRun(30 * DAY, { head_branch: "releases/v8" }),
-            pushRun(MINUTE),
-          ],
+          "actions/checkout": [pushRun(30 * DAY, { head_branch: "releases/v8" }), pushRun(MINUTE)],
         },
       },
     ],
   ]) {
     const result = advanceOfficial(t, {}, options);
     assert.equal(result.status, status, `${name}: ${result.stderr}`);
-    assert.match(
-      result.stderr,
-      status ? /^::error::An official action/mu : /^::notice::/mu,
-      name,
-    );
+    assert.match(result.stderr, status ? /^::error::An official action/mu : /^::notice::/mu, name);
     assert.equal(result.after, renderLock(officialLock({ [CI]: NEW })), name);
   }
 });
@@ -477,10 +403,7 @@ test("a push run on a releases branch that is gone does not date the commit, and
     {},
     {
       runs: {
-        "actions/checkout": [
-          pushRun(30 * DAY, { head_branch: "releases/v9" }),
-          pushRun(MINUTE),
-        ],
+        "actions/checkout": [pushRun(30 * DAY, { head_branch: "releases/v9" }), pushRun(MINUTE)],
       },
     },
   );
@@ -501,9 +424,7 @@ test("a push run on a later page of runs dates the commit", (t) => {
   assert.equal(result.status, 0, result.stderr);
   assert.equal(
     result.after,
-    renderLock(
-      officialLock({ [CI]: NEW, [CHECKOUT]: commits["actions/checkout"] }),
-    ),
+    renderLock(officialLock({ [CI]: NEW, [CHECKOUT]: commits["actions/checkout"] })),
   );
   assert.ok(
     result.api.some((url) => /actions\/runs\?.*&page=2$/u.test(url)),

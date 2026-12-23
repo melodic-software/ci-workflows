@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+
 import { withBoundedRetry } from "./automation-work-queue.mjs";
 
 export function splitTargets(raw) {
@@ -25,13 +26,7 @@ export function listFilenames(files) {
     .filter((name) => typeof name === "string" && name !== "");
 }
 
-export async function hasOpenLanePullRequest({
-  github,
-  context,
-  core,
-  branch,
-  privateBrokerless,
-}) {
+export async function hasOpenLanePullRequest({ github, context, core, branch, privateBrokerless }) {
   if (privateBrokerless) {
     core?.info?.(
       `Skipping open ${branch} PR check on private repository because OIDC broker inputs were omitted (workflow permissions omit pull-requests: read).`,

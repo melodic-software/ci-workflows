@@ -5,9 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-const {
-  LANE_ID_PATTERN,
-} = require("../actions/report-lane-outcome/classify.cjs");
+const { LANE_ID_PATTERN } = require("../actions/report-lane-outcome/classify.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const workflowsDir = path.join(__dirname, "..", "workflows");
@@ -20,34 +18,24 @@ const workflowFiles = fs
 
 const RUNS_CLAUDE =
   /(?:^|\/)anthropics\/claude-code-action@[^@]+$|(?:^|\/)\.github\/actions\/run-claude-cli(?:@[^@]*)?$/u;
-const REPORTS_OUTCOME =
-  /(?:^|\/)\.github\/actions\/report-lane-outcome(?:@[^@]*)?$/u;
+const REPORTS_OUTCOME = /(?:^|\/)\.github\/actions\/report-lane-outcome(?:@[^@]*)?$/u;
 
 const isNonEmpty = (value) => typeof value === "string" && value.trim() !== "";
 
-const jobSteps = (job) =>
-  (job?.steps ?? []).flatMap((step) => step?.parallel ?? [step]);
+const jobSteps = (job) => (job?.steps ?? []).flatMap((step) => step?.parallel ?? [step]);
 
 /** The [jobId, steps] pairs of a workflow's lane jobs: jobs that run Claude. */
 function laneJobs(workflow) {
   return Object.entries(workflow.jobs ?? {})
     .map(([job, definition]) => [job, jobSteps(definition)])
-    .filter(([, steps]) =>
-      steps.some((step) => RUNS_CLAUDE.test(String(step?.uses ?? ""))),
-    );
+    .filter(([, steps]) => steps.some((step) => RUNS_CLAUDE.test(String(step?.uses ?? ""))));
 }
 
 /** The inputs of a report step that are empty, or a literal lane-id the record rejects. */
 function reportGaps(step) {
-  const missing = ["credential", "lane-id"].filter(
-    (input) => !isNonEmpty(step.with?.[input]),
-  );
+  const missing = ["credential", "lane-id"].filter((input) => !isNonEmpty(step.with?.[input]));
   const laneId = step.with?.["lane-id"];
-  if (
-    isNonEmpty(laneId) &&
-    !laneId.includes("${{") &&
-    !LANE_ID_PATTERN.test(laneId)
-  ) {
+  if (isNonEmpty(laneId) && !laneId.includes("${{") && !LANE_ID_PATTERN.test(laneId)) {
     missing.push("lane-id (invalid literal)");
   }
   return missing;
@@ -65,9 +53,7 @@ function reportGaps(step) {
 function findMissingEmitters(workflow) {
   const failures = [];
   for (const [job, steps] of laneJobs(workflow)) {
-    const reports = steps.filter((step) =>
-      REPORTS_OUTCOME.test(String(step?.uses ?? "")),
-    );
+    const reports = steps.filter((step) => REPORTS_OUTCOME.test(String(step?.uses ?? "")));
     if (reports.length === 0) {
       failures.push({ job, missing: ["report-lane-outcome step"] });
     }
@@ -90,10 +76,7 @@ const parseFile = (file) => parseWorkflow(fs.readFileSync(file, "utf8"));
 let parsedWorkflows;
 /** Every workflow file as a [name, parsed workflow] pair. */
 function workflows() {
-  parsedWorkflows ??= workflowFiles.map((name) => [
-    name,
-    parseFile(path.join(workflowsDir, name)),
-  ]);
+  parsedWorkflows ??= workflowFiles.map((name) => [name, parseFile(path.join(workflowsDir, name))]);
   return parsedWorkflows;
 }
 
@@ -137,37 +120,22 @@ test("every report-lane-outcome step has a name the lane-outcome puller reads", 
 });
 
 test("a report step with no name, or another name, also inside a parallel block, is found", () => {
-  assert.deepEqual(
-    misnamedReports(parseFile(path.join(fixturesDir, "misnamed-reports.yml"))),
-    ["(unnamed)", "Publish stage result"],
-  );
+  assert.deepEqual(misnamedReports(parseFile(path.join(fixturesDir, "misnamed-reports.yml"))), [
+    "(unnamed)",
+    "Publish stage result",
+  ]);
 });
 
 for (const [fixture, expected] of [
-  [
-    "missing-call.yml",
-    [{ job: "review", missing: ["report-lane-outcome step"] }],
-  ],
-  [
-    "missing-credential.yml",
-    [{ job: "review", step: "report", missing: ["credential"] }],
-  ],
-  [
-    "missing-lane-id.yml",
-    [{ job: "review", step: "report", missing: ["lane-id"] }],
-  ],
+  ["missing-call.yml", [{ job: "review", missing: ["report-lane-outcome step"] }]],
+  ["missing-credential.yml", [{ job: "review", step: "report", missing: ["credential"] }]],
+  ["missing-lane-id.yml", [{ job: "review", step: "report", missing: ["lane-id"] }]],
   [
     "second-report-missing-lane-id.yml",
     [{ job: "review", step: "second-report", missing: ["lane-id"] }],
   ],
-  [
-    "parallel-missing-lane-id.yml",
-    [{ job: "review", step: "report", missing: ["lane-id"] }],
-  ],
-  [
-    "run-claude-cli-no-report.yml",
-    [{ job: "triage", missing: ["report-lane-outcome step"] }],
-  ],
+  ["parallel-missing-lane-id.yml", [{ job: "review", step: "report", missing: ["lane-id"] }]],
+  ["run-claude-cli-no-report.yml", [{ job: "triage", missing: ["report-lane-outcome step"] }]],
   [
     "invalid-lane-id.yml",
     [{ job: "review", step: "report", missing: ["lane-id (invalid literal)"] }],
@@ -176,9 +144,6 @@ for (const [fixture, expected] of [
   ["secrets-forwarded.yml", []],
 ]) {
   test(`fixture ${fixture}`, () => {
-    assert.deepEqual(
-      findMissingEmitters(parseFile(path.join(fixturesDir, fixture))),
-      expected,
-    );
+    assert.deepEqual(findMissingEmitters(parseFile(path.join(fixturesDir, fixture))), expected);
   });
 }

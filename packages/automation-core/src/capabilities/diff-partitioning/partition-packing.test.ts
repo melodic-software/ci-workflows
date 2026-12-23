@@ -12,8 +12,7 @@ import {
 function patchOf(name: string, hunkCount: number, lineBytes: number): string {
   const hunks = Array.from(
     { length: hunkCount },
-    (_, i) =>
-      `@@ -${i * 10 + 1} +${i * 10 + 1} @@\n+${"x".repeat(lineBytes)}\n`,
+    (_, i) => `@@ -${i * 10 + 1} +${i * 10 + 1} @@\n+${"x".repeat(lineBytes)}\n`,
   );
   return `diff --git a/${name} b/${name}\n--- a/${name}\n+++ b/${name}\n${hunks.join("")}`;
 }
@@ -36,19 +35,13 @@ test("splitPatchIntoLineBoundedChunks fills each piece to the exact byte limit",
   const header = "diff --git a/a b/a\n--- a/a\n+++ b/a\n";
   const twoHunks = `${header}@@ -1 +1 @@\n+${"x".repeat(20)}\n@@ -11 +11 @@\n+${"x".repeat(20)}\n`;
   const ranges = (maxBytes: number) =>
-    splitPatchIntoLineBoundedChunks(patch, maxBytes).map((c) => [
-      c.lineStart,
-      c.lineEnd,
-    ]);
+    splitPatchIntoLineBoundedChunks(patch, maxBytes).map((c) => [c.lineStart, c.lineEnd]);
   assert.deepEqual(ranges(twoHunks.length + 2), [
     [1, 11],
     [21, 31],
     [41, 51],
   ]);
-  assert.equal(
-    splitPatchIntoLineBoundedChunks(patch, twoHunks.length)[0]?.text,
-    twoHunks,
-  );
+  assert.equal(splitPatchIntoLineBoundedChunks(patch, twoHunks.length)[0]?.text, twoHunks);
   assert.deepEqual(ranges(twoHunks.length - 1)[0], [1, 1]);
 });
 
@@ -76,26 +69,17 @@ test("takeCompletePartitions moves files cut by the slot limit or without a patc
 
 test("only Tier 2 manifests carry line ranges", () => {
   const manifestKeys = (fileCount: number) => {
-    const files: DiffFileInput[] = Array.from(
-      { length: fileCount },
-      (_, i) => ({
-        filename: `lib/f${i}.ts`,
-        additions: i + 1,
-        deletions: 0,
-      }),
-    );
+    const files: DiffFileInput[] = Array.from({ length: fileCount }, (_, i) => ({
+      filename: `lib/f${i}.ts`,
+      additions: i + 1,
+      deletions: 0,
+    }));
     const plan = partitionPrDiff({
       files,
-      patchesByPath: new Map(
-        files.map((f) => [f.filename, patchOf(f.filename, 1, 10)]),
-      ),
+      patchesByPath: new Map(files.map((f) => [f.filename, patchOf(f.filename, 1, 10)])),
     });
     const { manifest } = plan.partitions[0] ?? assert.fail("no partition");
-    return [
-      plan.tier,
-      manifest.diff_file,
-      Object.keys(manifest.files[0] ?? {}),
-    ];
+    return [plan.tier, manifest.diff_file, Object.keys(manifest.files[0] ?? {})];
   };
   const shared = ["filename", "status", "risk_tier", "part"];
   assert.deepEqual(manifestKeys(31), [

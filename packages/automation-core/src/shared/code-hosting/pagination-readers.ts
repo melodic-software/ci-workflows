@@ -1,8 +1,4 @@
-import type {
-  PullCommitIR,
-  PullFileIR,
-  ReviewThreadIR,
-} from "#shared/kernel/index.ts";
+import type { PullCommitIR, PullFileIR, ReviewThreadIR } from "#shared/kernel/index.ts";
 import {
   type GraphqlConnectionPage,
   type PaginatedResult,

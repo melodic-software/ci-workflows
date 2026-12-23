@@ -18,8 +18,7 @@ function fakeChild({ stdout = null } = {}) {
     child.stdout.resume();
   };
   child.write = (text) => child.stdout.write(text);
-  child.lines = (messages) =>
-    child.write(messages.map((m) => `${JSON.stringify(m)}\n`).join(""));
+  child.lines = (messages) => child.write(messages.map((m) => `${JSON.stringify(m)}\n`).join(""));
   child.exit = (code) => close(code, null);
   child.kill = (signal) => {
     child.signals.push(signal);
