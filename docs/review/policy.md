@@ -5,7 +5,7 @@ Repository-specific review policy for `melodic-software/ci-workflows` (public re
 ## Risk
 
 - **Supply-chain and execution-plane security:** Changes to `.github/workflows/`, `.github/actions/`, `.github/scripts/`, trusted-trigger guards, OIDC token-broker adapters, `actions.lock`, SHA-pinning rules, or `@stable` channel promotion directly control code execution across every consuming repository. Treat script injection, untrusted PR-head policy loading, loosened actor checks, or unpinned third-party actions as full-severity findings.
-- **Fail-closed policy & billing invariants:** Policy cascade resolution must strictly read from `BASE_SHA` (never an untrusted PR head) and keep `policySelfEdit` fail-closed. Preserve model-routing capability-tier blocks and metered-API cost guardrails.
+- **Fail-closed policy & billing invariants:** Policy cascade resolution must read strictly from the default branch (never the pull request's head or another base branch) and keep `policySelfEdit` fail-closed. Preserve model-routing capability-tier blocks and metered-API cost guardrails.
 - **Public-repository boundary:** Never expose private infrastructure details, tokens, or credentials in fixtures, eval cases, or telemetry outputs.
 
 ## Architecture
@@ -22,4 +22,4 @@ Repository-specific review policy for `melodic-software/ci-workflows` (public re
 ## Break-glass
 
 - Red-`main` recovery reverts and urgent security or fleet-blocking workflow hotfixes labeled `break-glass` may bypass non-security ceremony once `npm run verify` and trusted-trigger tests pass.
-- Break-glass never relaxes SHA-pinning, trusted-trigger verification, `BASE_SHA` policy loading, or `docs/review/policy.md` self-edit review.
+- Break-glass never relaxes SHA-pinning, trusted-trigger verification, default-branch policy loading, or `docs/review/policy.md` self-edit review.

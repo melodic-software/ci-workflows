@@ -12,6 +12,6 @@ An agent that reviews or fixes a pull request works on a checkout of its head, s
 ## Consequences
 
 - Code review and security review get no shell. Spec verification and unblocking do, and can run head code, so their lack of a write token is the limit that matters.
-- On `pull_request`, two inputs still come from the base branch, which may be unprotected: stage settings in `automation.json`, such as whether a review blocks, and the repository's own `REVIEW.md`, which can replace the organization's review criteria.
+- On `pull_request`, some inputs still come from the base branch, which may be unprotected: stage settings in `automation.json`, such as whether a review blocks; the repository's own `REVIEW.md`, which can replace the organization's review criteria; `standards_repository` in `docs/conventions/source-control.yaml`, which can switch those criteria off; and `.github/standards-sync-review-exempt.json`, which decides whether a standards sync pull request is reviewed.
 - Accepted risk: isolating Claude on GitHub-hosted runners turns unprivileged user namespaces back on, for head code too.
 - Accepted risk: on `pull_request`, GitHub runs the workflow file from the pull request's own copy, so an author who can push a branch here can change the job itself.
