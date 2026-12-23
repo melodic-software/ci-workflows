@@ -14,6 +14,14 @@ cat >"$fake_bin/npx" <<'FAKE'
 #!/usr/bin/env bash
 printf '%s\n' "$@" >"$CAPTURE"
 pwd >"$CAPTURE.cwd"
+rm -f -- "$CAPTURE.prefix"
+for ((i = 1; i < $#; i++)); do
+  next=$((i + 1))
+  if [[ ${!i} == --prefix ]]; then
+    { cd -- "${!next}" && pwd && ls -A; } >"$CAPTURE.prefix"
+    break
+  fi
+done
 printf 'ignore_scripts=%s\nuserconfig=%s\nglobalconfig=%s\n' \
   "${npm_config_ignore_scripts:-}" \
   "${npm_config_userconfig:-}" \
@@ -64,6 +72,24 @@ grep -qx -F -- 'ignore_scripts=true' "$capture.env" || fail "default: npm_config
 usercfg="$(grep '^userconfig=' "$capture.env" | cut -d= -f2-)"
 [[ -n "$usercfg" && "$usercfg" != "$caller"* ]] || fail "default: npm_config_userconfig was not isolated ($usercfg)"
 grep -qx -F -- '!fixtures/**' "$capture" || fail "default: a glob was expanded or dropped"
+
+expect_empty_prefix() {
+  local prefix=()
+  [[ ! -f "$capture.prefix" ]] || mapfile -t prefix <"$capture.prefix"
+  [[ ${#prefix[@]} -eq 1 && ${prefix[0]} != "$caller"* ]] ||
+    fail "$1: npx must look for an installed copy in an empty folder outside the caller, got '${prefix[*]}'"
+  [[ ! -e ${prefix[0]:-/nonexistent} ]] || fail "$1: the empty folder ${prefix[0]} was left behind"
+}
+expect_empty_prefix default
+
+printf '{ "overrides": [] }\n' >"$caller/.markdownlint-cli2.jsonc"
+printf '{ "overrides": [] }\n' >"$standards/.markdownlint-cli2.jsonc"
+git -C "$standards" add .markdownlint-cli2.jsonc
+git -C "$standards" -c user.name=t -c user.email=t@example.invalid commit -qm overrides
+STANDARDS_REF="$(git -C "$standards" rev-parse HEAD)" run .markdownlint-cli2.jsonc
+grep -qx -F -- "$action_directory/run-merged-overrides.mjs" "$capture" || fail "merged overrides: the merge script was not run ($out)"
+expect_empty_prefix 'merged overrides'
+git -C "$standards" reset -q --hard "$standards_sha"
 
 printf '{ "config": { "MD013": true } }\n' >"$caller/.markdownlint-cli2.jsonc"
 run .markdownlint-cli2.jsonc
