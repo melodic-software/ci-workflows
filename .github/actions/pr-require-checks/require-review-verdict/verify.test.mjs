@@ -74,6 +74,69 @@ function makeTelemetry({ runId, attempt, pr, repo, baseRef = "main" }) {
   return `${stage}\n${span}\n`;
 }
 
+const passMeta = (sha) => `sha=${sha} outcome=pass code=pass security=pass`;
+
+const makeReviewRun = (id, overrides = {}) => ({
+  id,
+  run_attempt: 1,
+  path: ".github/workflows/on-pull-request-review.yml",
+  head_sha: SHA_A,
+  head_repository: { full_name: "acme/app" },
+  event: "pull_request",
+  pull_requests: [{ number: 9 }],
+  status: "completed",
+  conclusion: "success",
+  check_suite_id: id + 100,
+  html_url: `https://example.test/runs/${id}`,
+  ...overrides,
+});
+
+const makeVerdictCheck = (id, overrides = {}) => ({
+  id,
+  app: { slug: "github-actions" },
+  name: "Review Pull Request / Publish Pipeline Verdict",
+  status: "completed",
+  conclusion: "success",
+  started_at: "2026-12-21T10:00:00Z",
+  completed_at: "2026-12-21T10:00:10Z",
+  ...overrides,
+});
+
+const makeVerdictArtifact = (runId, pr) => ({
+  id: runId + 300,
+  name: `automation-otel-review-${pr}-${runId}-1`,
+  expired: false,
+  workflow_run: { id: runId },
+});
+
+const makeVerdictComment = (id, meta) => ({
+  id,
+  user: { type: "Bot", login: "review-bot[bot]", id: 42 },
+  updated_at: "2026-12-21T10:00:05Z",
+  body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 ${meta} -->`,
+});
+
+const reviewOptions = (extra) =>
+  parseOptions(
+    JSON.stringify({ repository: "acme/app", "base-ref": "main", ...extra }),
+    {},
+  );
+
+const verifyPullRequest = (gh, options) =>
+  verifyReviewVerdict({
+    gh,
+    eventName: "pull_request",
+    prNumber: 9,
+    headSha: SHA_A,
+    options,
+  });
+
+function assertNoWait(harness) {
+  assert.equal(harness.createdSubs.length, 0);
+  assert.equal(harness.listenCalls.length, 0);
+  assert.equal(harness.sleepCalls.length, 0);
+}
+
 function makeMergeGroupGh(upstreamPasses) {
   const routes = new Map([
     [
@@ -93,123 +156,32 @@ function makeMergeGroupGh(upstreamPasses) {
     [
       `head_sha=${SHA_A}`,
       {
-        workflow_runs: upstreamPasses
-          ? [
-              {
-                id: 100,
-                run_attempt: 1,
-                path: ".github/workflows/on-pull-request-review.yml",
-                head_sha: SHA_A,
-                head_repository: { full_name: "acme/app" },
-                event: "pull_request",
-                pull_requests: [{ number: 9 }],
-                status: "completed",
-                conclusion: "success",
-                check_suite_id: 200,
-                html_url: "https://example.test/runs/100",
-              },
-            ]
-          : [],
+        workflow_runs: upstreamPasses ? [makeReviewRun(100)] : [],
       },
     ],
     [
       `head_sha=${SHA_B}`,
       {
         workflow_runs: [
-          {
-            id: 101,
-            run_attempt: 1,
-            path: ".github/workflows/on-pull-request-review.yml",
+          makeReviewRun(101, {
             head_sha: SHA_B,
-            head_repository: { full_name: "acme/app" },
-            event: "pull_request",
             pull_requests: [{ number: 12 }],
-            status: "completed",
-            conclusion: "success",
-            check_suite_id: 201,
-            html_url: "https://example.test/runs/101",
-          },
+          }),
         ],
       },
     ],
-    [
-      "check-suites/200/",
-      {
-        check_runs: [
-          {
-            id: 300,
-            app: { slug: "github-actions" },
-            name: "Review Pull Request / Publish Pipeline Verdict",
-            status: "completed",
-            conclusion: "success",
-            started_at: "2026-12-21T10:00:00Z",
-            completed_at: "2026-12-21T10:00:10Z",
-          },
-        ],
-      },
-    ],
-    [
-      "check-suites/201/",
-      {
-        check_runs: [
-          {
-            id: 301,
-            app: { slug: "github-actions" },
-            name: "Review Pull Request / Publish Pipeline Verdict",
-            status: "completed",
-            conclusion: "success",
-            started_at: "2026-12-21T10:00:00Z",
-            completed_at: "2026-12-21T10:00:10Z",
-          },
-        ],
-      },
-    ],
-    [
-      "runs/100/artifacts",
-      {
-        artifacts: [
-          {
-            id: 400,
-            name: "automation-otel-review-9-100-1",
-            expired: false,
-            workflow_run: { id: 100 },
-          },
-        ],
-      },
-    ],
-    [
-      "runs/101/artifacts",
-      {
-        artifacts: [
-          {
-            id: 401,
-            name: "automation-otel-review-12-101-1",
-            expired: false,
-            workflow_run: { id: 101 },
-          },
-        ],
-      },
-    ],
-    [
-      "issues/9/comments",
-      [
-        {
-          id: 500,
-          user: { type: "Bot", login: "review-bot[bot]", id: 42 },
-          updated_at: "2026-12-21T10:00:05Z",
-          body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${SHA_A} outcome=pass code=pass security=pass -->`,
-        },
-      ],
-    ],
+    ["check-suites/200/", { check_runs: [makeVerdictCheck(300)] }],
+    ["check-suites/201/", { check_runs: [makeVerdictCheck(301)] }],
+    ["runs/100/artifacts", { artifacts: [makeVerdictArtifact(100, 9)] }],
+    ["runs/101/artifacts", { artifacts: [makeVerdictArtifact(101, 12)] }],
+    ["issues/9/comments", [makeVerdictComment(500, passMeta(SHA_A))]],
     [
       "issues/12/comments",
       [
-        {
-          id: 501,
-          user: { type: "Bot", login: "review-bot[bot]", id: 42 },
-          updated_at: "2026-12-21T10:00:05Z",
-          body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${SHA_B} outcome=pass code=pass security=pass security_provenance=carried-forward:${ORIGIN_SHA12} -->`,
-        },
+        makeVerdictComment(
+          501,
+          `${passMeta(SHA_B)} security_provenance=carried-forward:${ORIGIN_SHA12}`,
+        ),
       ],
     ],
   ]);
@@ -251,15 +223,10 @@ function makeMergeGroupGh(upstreamPasses) {
 describe("require-review-verdict", () => {
   test("parses verdict comment with carried-forward:<sha12> provenance", () => {
     const comments = [
-      {
-        id: 10,
-        user: { type: "Bot", login: "review-bot[bot]", id: 42 },
-        updated_at: "2026-12-21T10:00:05Z",
-        body: [
-          "<!-- automation-review-pull-request -->",
-          `<!-- automation-review-pull-request:v1 sha=${SHA_A} outcome=pass code=pass security=pass security_findings=0 security_provenance=carried-forward:${ORIGIN_SHA12} -->`,
-        ].join("\n"),
-      },
+      makeVerdictComment(
+        10,
+        `${passMeta(SHA_A)} security_findings=0 security_provenance=carried-forward:${ORIGIN_SHA12}`,
+      ),
     ];
     const res = evaluateVerdictComment({
       comments,
@@ -282,14 +249,7 @@ describe("require-review-verdict", () => {
       `sha=${SHA_A} outcome=pass code=pass security=pass duplicate=1 duplicate=2`,
     ]) {
       const res = evaluateVerdictComment({
-        comments: [
-          {
-            id: 11,
-            user: { type: "Bot", login: "review-bot[bot]", id: 42 },
-            updated_at: "2026-12-21T10:00:05Z",
-            body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 ${meta} -->`,
-          },
-        ],
+        comments: [makeVerdictComment(11, meta)],
         headSha: SHA_A,
         startedAt: "2026-12-21T10:00:00Z",
         completedAt: "2026-12-21T10:00:10Z",
@@ -404,17 +364,12 @@ describe("require-review-verdict", () => {
   });
 
   test("verifies merge_group across own and upstream PRs and fails closed on upstream failure", () => {
-    const options = parseOptions(
-      JSON.stringify({
-        repository: "acme/app",
-        "github-ref": `refs/heads/gh-readonly-queue/main/pr-12-${SHA_B}`,
-        "base-ref": "main",
-        "verdict-bot-login": "review-bot[bot]",
-        "verdict-bot-id": 42,
-        "poll-attempts": 1,
-      }),
-      {},
-    );
+    const options = reviewOptions({
+      "github-ref": `refs/heads/gh-readonly-queue/main/pr-12-${SHA_B}`,
+      "verdict-bot-login": "review-bot[bot]",
+      "verdict-bot-id": 42,
+      "poll-attempts": 1,
+    });
 
     const passRes = verifyReviewVerdict({
       gh: makeMergeGroupGh(true),
@@ -484,41 +439,13 @@ describe("require-review-verdict", () => {
           return { workflow_runs: snap };
         }
         if (endpoint.includes("check-suites/200/")) {
-          return {
-            check_runs: [
-              {
-                id: 300,
-                app: { slug: "github-actions" },
-                name: "Review Pull Request / Publish Pipeline Verdict",
-                status: "completed",
-                conclusion: "success",
-                started_at: "2026-12-21T10:00:00Z",
-                completed_at: "2026-12-21T10:00:10Z",
-              },
-            ],
-          };
+          return { check_runs: [makeVerdictCheck(300)] };
         }
         if (endpoint.includes("runs/100/artifacts")) {
-          return {
-            artifacts: [
-              {
-                id: 400,
-                name: "automation-otel-review-9-100-1",
-                expired: false,
-                workflow_run: { id: 100 },
-              },
-            ],
-          };
+          return { artifacts: [makeVerdictArtifact(100, 9)] };
         }
         if (endpoint.includes("issues/9/comments")) {
-          return [
-            {
-              id: 500,
-              user: { type: "Bot", login: "review-bot[bot]", id: 42 },
-              updated_at: "2026-12-21T10:00:05Z",
-              body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${SHA_A} outcome=pass code=pass security=pass -->`,
-            },
-          ];
+          return [makeVerdictComment(500, passMeta(SHA_A))];
         }
         return { workflow_runs: [] };
       },
@@ -553,31 +480,14 @@ describe("require-review-verdict", () => {
     };
   }
 
-  const inProgressRun = {
-    id: 100,
-    run_attempt: 1,
-    path: ".github/workflows/on-pull-request-review.yml",
-    head_sha: SHA_A,
-    head_repository: { full_name: "acme/app" },
-    event: "pull_request",
-    pull_requests: [{ number: 9 }],
+  const inProgressRun = makeReviewRun(100, {
     status: "in_progress",
     conclusion: null,
-    check_suite_id: 200,
-    html_url: "https://example.test/runs/100",
-  };
+  });
 
-  const completedPassRun = {
-    ...inProgressRun,
-    status: "completed",
-    conclusion: "success",
-  };
+  const completedPassRun = makeReviewRun(100);
 
-  const completedFailRun = {
-    ...inProgressRun,
-    status: "completed",
-    conclusion: "failure",
-  };
+  const completedFailRun = makeReviewRun(100, { conclusion: "failure" });
 
   test("merge_group performs strictly 0 wait even when review run is in_progress", () => {
     const harness = makePullRequestWaitHarness({
@@ -593,15 +503,10 @@ describe("require-review-verdict", () => {
       }
       return origRest(endpoint);
     };
-    const options = parseOptions(
-      JSON.stringify({
-        repository: "acme/app",
-        "github-ref": `refs/heads/gh-readonly-queue/main/pr-9-${SHA_A}`,
-        "base-ref": "main",
-        "wait-budget-seconds": 240,
-      }),
-      {},
-    );
+    const options = reviewOptions({
+      "github-ref": `refs/heads/gh-readonly-queue/main/pr-9-${SHA_A}`,
+      "wait-budget-seconds": 240,
+    });
     assert.throws(
       () =>
         verifyReviewVerdict({
@@ -613,79 +518,41 @@ describe("require-review-verdict", () => {
         }),
       /did not pass \(status=in_progress/u,
     );
-    assert.equal(harness.createdSubs.length, 0);
-    assert.equal(harness.listenCalls.length, 0);
-    assert.equal(harness.sleepCalls.length, 0);
+    assertNoWait(harness);
   });
 
   test("pull_request with no active review performs 0 wait and fails closed immediately", () => {
-    const options = parseOptions(
-      JSON.stringify({
-        repository: "acme/app",
-        "base-ref": "main",
-        "wait-budget-seconds": 240,
-      }),
-      {},
-    );
+    const options = reviewOptions({ "wait-budget-seconds": 240 });
 
     const noRunHarness = makePullRequestWaitHarness({
       runSnapshots: [[]],
     });
     assert.throws(
-      () =>
-        verifyReviewVerdict({
-          gh: noRunHarness.gh,
-          eventName: "pull_request",
-          prNumber: 9,
-          headSha: SHA_A,
-          options,
-        }),
+      () => verifyPullRequest(noRunHarness.gh, options),
       /no passing trusted review run found/u,
     );
-    assert.equal(noRunHarness.createdSubs.length, 0);
-    assert.equal(noRunHarness.listenCalls.length, 0);
-    assert.equal(noRunHarness.sleepCalls.length, 0);
+    assertNoWait(noRunHarness);
 
     const failedHarness = makePullRequestWaitHarness({
       runSnapshots: [[completedFailRun]],
     });
     assert.throws(
-      () =>
-        verifyReviewVerdict({
-          gh: failedHarness.gh,
-          eventName: "pull_request",
-          prNumber: 9,
-          headSha: SHA_A,
-          options,
-        }),
+      () => verifyPullRequest(failedHarness.gh, options),
       /did not pass \(status=completed, conclusion=failure\)/u,
     );
-    assert.equal(failedHarness.createdSubs.length, 0);
-    assert.equal(failedHarness.listenCalls.length, 0);
-    assert.equal(failedHarness.sleepCalls.length, 0);
+    assertNoWait(failedHarness);
   });
 
   test("pull_request event-driven wake passes and explicitly deletes subscription", () => {
     const harness = makePullRequestWaitHarness({
       runSnapshots: [[inProgressRun], [inProgressRun], [completedPassRun]],
     });
-    const options = parseOptions(
-      JSON.stringify({
-        repository: "acme/app",
-        "base-ref": "main",
-        "verdict-bot-login": "review-bot[bot]",
-        "verdict-bot-id": 42,
-        "wait-budget-seconds": 240,
-      }),
-      {},
-    );
-    const res = verifyReviewVerdict({
-      gh: harness.gh,
-      eventName: "pull_request",
-      prNumber: 9,
-      headSha: SHA_A,
-      options,
+    const options = reviewOptions({
+      "verdict-bot-login": "review-bot[bot]",
+      "verdict-bot-id": 42,
+      "wait-budget-seconds": 240,
     });
+    const res = verifyPullRequest(harness.gh, options);
     assert.equal(res.verdict, "pass");
     assert.equal(res.provenance, "fresh");
     assert.equal(harness.createdSubs.length, 1);
@@ -712,24 +579,13 @@ describe("require-review-verdict", () => {
         );
       },
     });
-    const options = parseOptions(
-      JSON.stringify({
-        repository: "acme/app",
-        "base-ref": "main",
-        "verdict-bot-login": "review-bot[bot]",
-        "verdict-bot-id": 42,
-        "wait-budget-seconds": 240,
-        "fallback-poll-interval-seconds": 15,
-      }),
-      {},
-    );
-    const res = verifyReviewVerdict({
-      gh: harness.gh,
-      eventName: "pull_request",
-      prNumber: 9,
-      headSha: SHA_A,
-      options,
+    const options = reviewOptions({
+      "verdict-bot-login": "review-bot[bot]",
+      "verdict-bot-id": 42,
+      "wait-budget-seconds": 240,
+      "fallback-poll-interval-seconds": 15,
     });
+    const res = verifyPullRequest(harness.gh, options);
     assert.equal(res.verdict, "pass");
     assert.equal(harness.createdSubs.length, 1);
     assert.equal(harness.listenCalls.length, 0);
@@ -749,24 +605,12 @@ describe("require-review-verdict", () => {
         return { status: "timeout", output: "" };
       },
     });
-    const options = parseOptions(
-      JSON.stringify({
-        repository: "acme/app",
-        "base-ref": "main",
-        "wait-budget-seconds": 120,
-        "event-listen-slice-seconds": 60,
-      }),
-      {},
-    );
+    const options = reviewOptions({
+      "wait-budget-seconds": 120,
+      "event-listen-slice-seconds": 60,
+    });
     assert.throws(
-      () =>
-        verifyReviewVerdict({
-          gh: harness.gh,
-          eventName: "pull_request",
-          prNumber: 9,
-          headSha: SHA_A,
-          options,
-        }),
+      () => verifyPullRequest(harness.gh, options),
       /did not pass \(status=in_progress/u,
     );
     assert.equal(harness.createdSubs.length, 1);
@@ -776,25 +620,6 @@ describe("require-review-verdict", () => {
     );
     assert.deepEqual(harness.deletedSubs, ["sub_review_1"]);
     assert.equal(harness.sleepCalls.length, 0);
-  });
-
-  const makeReviewRun = (id, overrides = {}) => ({
-    ...completedPassRun,
-    id,
-    check_suite_id: id + 100,
-    html_url: `https://example.test/runs/${id}`,
-    ...overrides,
-  });
-
-  const makeVerdictCheck = (id, overrides = {}) => ({
-    id,
-    app: { slug: "github-actions" },
-    name: "Review Pull Request / Publish Pipeline Verdict",
-    status: "completed",
-    conclusion: "success",
-    started_at: "2026-12-21T10:00:00Z",
-    completed_at: "2026-12-21T10:00:10Z",
-    ...overrides,
   });
 
   function runWalkback(runs, checksBySuite, extraOptions = {}) {
@@ -809,27 +634,10 @@ describe("require-review-verdict", () => {
         }
         const artMatch = /runs\/(\d+)\/artifacts/u.exec(endpoint);
         if (artMatch) {
-          const runId = Number(artMatch[1]);
-          return {
-            artifacts: [
-              {
-                id: runId + 300,
-                name: `automation-otel-review-9-${runId}-1`,
-                expired: false,
-                workflow_run: { id: runId },
-              },
-            ],
-          };
+          return { artifacts: [makeVerdictArtifact(Number(artMatch[1]), 9)] };
         }
         if (endpoint.includes("issues/9/comments")) {
-          return [
-            {
-              id: 500,
-              user: { type: "Bot", login: "review-bot[bot]", id: 42 },
-              updated_at: "2026-12-21T10:00:05Z",
-              body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${SHA_A} outcome=pass code=pass security=pass -->`,
-            },
-          ];
+          return [makeVerdictComment(500, passMeta(SHA_A))];
         }
         return { workflow_runs: [] };
       },
@@ -844,24 +652,13 @@ describe("require-review-verdict", () => {
           : "",
       sleep() {},
     };
-    const options = parseOptions(
-      JSON.stringify({
-        repository: "acme/app",
-        "base-ref": "main",
-        "verdict-bot-login": "review-bot[bot]",
-        "verdict-bot-id": 42,
-        "wait-budget-seconds": 0,
-        ...extraOptions,
-      }),
-      {},
-    );
-    return verifyReviewVerdict({
-      gh,
-      eventName: "pull_request",
-      prNumber: 9,
-      headSha: SHA_A,
-      options,
+    const options = reviewOptions({
+      "verdict-bot-login": "review-bot[bot]",
+      "verdict-bot-id": 42,
+      "wait-budget-seconds": 0,
+      ...extraOptions,
     });
+    return verifyPullRequest(gh, options);
   }
 
   test("walks past newer verdictless unrelated-label success run to older passing verdict run", () => {

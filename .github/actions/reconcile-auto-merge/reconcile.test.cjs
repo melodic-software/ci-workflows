@@ -11,6 +11,17 @@ const {
 } = require("../../scripts/temporary-directories.cjs");
 const reconcile = require("./reconcile.mjs");
 
+const mergeWorkflow = fs.readFileSync(
+  path.join(__dirname, "../../workflows/merge-pull-request.yml"),
+  "utf8",
+);
+
+const stepText = (text, name, nextName) =>
+  text.slice(
+    text.indexOf(`- name: ${name}`),
+    text.indexOf(`- name: ${nextName}`),
+  );
+
 function createFakeCore() {
   const outputs = {};
   const infos = [];
@@ -144,47 +155,43 @@ test("fetchState keeps a verdict only for the base branch it was given", async (
 
 test("the merge step passes the caller's checked base branch, else the event's", () => {
   const action = fs.readFileSync(path.join(__dirname, "action.yml"), "utf8");
-  const fetchStep = action.slice(
-    action.indexOf("- name: Fetch PR auto-merge state via GraphQL"),
-    action.indexOf("- name: Evaluate auto-merge eligibility"),
+  const fetchStep = stepText(
+    action,
+    "Fetch PR auto-merge state via GraphQL",
+    "Evaluate auto-merge eligibility",
   );
   assert.match(fetchStep, /^ {8}BASE_REF: ""$/mu);
   assert.match(
     fetchStep,
     /^ {8}OPTIONS_JSON: \$\{\{ inputs\.options-json \}\}$/mu,
   );
-  const workflow = fs.readFileSync(
-    path.join(__dirname, "../../workflows/merge-pull-request.yml"),
-    "utf8",
-  );
-  const reconcileStep = workflow.slice(
-    workflow.indexOf("- name: Reconcile auto-merge state"),
-    workflow.indexOf("- name: Publish merge trace telemetry"),
+  const reconcileStep = stepText(
+    mergeWorkflow,
+    "Reconcile auto-merge state",
+    "Publish merge trace telemetry",
   );
   assert.match(reconcileStep, /"base-ref":\{7\}/u);
   assert.match(
     reconcileStep,
     /toJSON\(steps\.opts\.outputs\.base-ref \|\| github\.event\.pull_request\.base\.ref\)/u,
   );
-  assert.match(workflow, /resolve-workflow-options[\s\S]*?"base-ref":""/u);
+  assert.match(mergeWorkflow, /resolve-workflow-options[\s\S]*?"base-ref":""/u);
 });
 
 test("the merge step fails when it has no base branch to check against", () => {
-  const workflow = fs.readFileSync(
-    path.join(__dirname, "../../workflows/merge-pull-request.yml"),
-    "utf8",
-  );
-  const reconcileStep = workflow.slice(
-    workflow.indexOf("- name: Reconcile auto-merge state"),
-    workflow.indexOf("- name: Publish merge trace telemetry"),
+  const reconcileStep = stepText(
+    mergeWorkflow,
+    "Reconcile auto-merge state",
+    "Publish merge trace telemetry",
   );
   assert.match(
     reconcileStep,
     /"pipeline-outcome":\{2\}[\s\S]*?toJSON\(\(steps\.opts\.outputs\.base-ref \|\| github\.event\.pull_request\.base\.ref\) && inputs\.pipeline-outcome \|\| 'fail'\)/u,
   );
-  const reportStep = workflow.slice(
-    workflow.indexOf("- name: Report a missing base branch"),
-    workflow.indexOf("- name: Reconcile auto-merge state"),
+  const reportStep = stepText(
+    mergeWorkflow,
+    "Report a missing base branch",
+    "Reconcile auto-merge state",
   );
   assert.match(
     reportStep,
@@ -675,21 +682,24 @@ test("dequeue posts idempotent sticky diagnostic when needs-human unblock commen
     },
   };
 
+  const dequeue = (core) =>
+    reconcile.dequeue({
+      github,
+      context: {
+        repo: { owner: "melodic-software", repo: "claude-code-plugins" },
+      },
+      core,
+      env: {
+        PR_NUMBER: "22672",
+        HEAD_SHA: headSha,
+        AUTO_MERGE_REASON: "Human-hold label present on pull request",
+        MUTATION_INPUT: JSON.stringify({ pullRequestId: "PR_22672" }),
+        PAYLOAD_FILE: payloadFile,
+      },
+    });
+
   const first = createFakeCore();
-  await reconcile.dequeue({
-    github,
-    context: {
-      repo: { owner: "melodic-software", repo: "claude-code-plugins" },
-    },
-    core: first.core,
-    env: {
-      PR_NUMBER: "22672",
-      HEAD_SHA: headSha,
-      AUTO_MERGE_REASON: "Human-hold label present on pull request",
-      MUTATION_INPUT: JSON.stringify({ pullRequestId: "PR_22672" }),
-      PAYLOAD_FILE: payloadFile,
-    },
-  });
+  await dequeue(first.core);
 
   assert.equal(first.outputs["auto-merge-status"], "dequeued");
   assert.equal(removeLabelCalls, 0);
@@ -705,20 +715,7 @@ test("dequeue posts idempotent sticky diagnostic when needs-human unblock commen
   assert.match(created[0].body, /a6fad6f/u);
 
   const second = createFakeCore();
-  await reconcile.dequeue({
-    github,
-    context: {
-      repo: { owner: "melodic-software", repo: "claude-code-plugins" },
-    },
-    core: second.core,
-    env: {
-      PR_NUMBER: "22672",
-      HEAD_SHA: headSha,
-      AUTO_MERGE_REASON: "Human-hold label present on pull request",
-      MUTATION_INPUT: JSON.stringify({ pullRequestId: "PR_22672" }),
-      PAYLOAD_FILE: payloadFile,
-    },
-  });
+  await dequeue(second.core);
 
   assert.equal(created.length, 1);
   assert.equal(updated.length, 1);
@@ -868,9 +865,10 @@ test("dequeue keeps auto-merge-status dequeued when stale-hold comment upsert fa
 
 test("reconcile-auto-merge action dequeue step passes context and PAYLOAD_FILE", () => {
   const action = fs.readFileSync(path.join(__dirname, "action.yml"), "utf8");
-  const dequeueStep = action.slice(
-    action.indexOf("- name: Dequeue PR from merge queue"),
-    action.indexOf("- name: Disarm native squash auto-merge"),
+  const dequeueStep = stepText(
+    action,
+    "Dequeue PR from merge queue",
+    "Disarm native squash auto-merge",
   );
   assert.match(
     dequeueStep,
