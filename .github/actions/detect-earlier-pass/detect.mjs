@@ -73,7 +73,7 @@ async function readQueue({ read, env, event }) {
 
 // A pull_request run takes its workflow from the merge with the base, so another base could bring a workflow that prints any title:
 // https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request
-async function requireOneBase({ read, repo, pull }) {
+async function requireOneBase({ read, repo, pull, earlier }) {
   const [owner] = pull.head.repo.full_name.split("/");
   const [sameBranch, events] = await Promise.all([
     pages(
@@ -86,6 +86,16 @@ async function requireOneBase({ read, repo, pull }) {
     sameBranch.filter((other) => other.head?.sha === pull.head.sha).length ===
       1,
     "the commit is not the head of exactly one pull request",
+  );
+  // Write access is enough to delete a newer run, so the newest one left can belong to a pull request that has moved on to another commit:
+  // https://docs.github.com/en/rest/actions/workflow-runs#delete-a-workflow-run
+  must(
+    sameBranch.every(
+      (other) =>
+        other.number === pull.number ||
+        Date.parse(other.closed_at) < Date.parse(earlier.created_at),
+    ),
+    "another pull request used this branch during or after the earlier run",
   );
   must(
     Array.isArray(events) &&
