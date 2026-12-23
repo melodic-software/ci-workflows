@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { writeIsolatedOutputFile } from "../security.ts";
-import type { ExecutionMiddleware } from "./types.ts";
+import type { ExecutionContext, ExecutionMiddleware } from "./types.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -38,17 +38,54 @@ function isAutomationContextPath(filePath: string): boolean {
   );
 }
 
-function parsePorcelainPaths(statusOutput: string): Set<string> {
-  const paths = new Set<string>();
+const UNTRACKED = "??";
+
+/**
+ * Maps each changed path to its two-letter `git status --porcelain` code. Git lists a file taken
+ * out of the index twice, tracked code first, so the first code is kept.
+ */
+function parsePorcelainPaths(statusOutput: string): Map<string, string> {
+  const paths = new Map<string, string>();
   for (const line of statusOutput.split(/\r?\n/u)) {
     if (line.length > 3) {
       const entry = line.slice(3).trim();
-      if (!isAutomationContextPath(entry)) {
-        paths.add(entry);
+      if (!paths.has(entry) && !isAutomationContextPath(entry)) {
+        paths.set(entry, line.slice(0, 2));
       }
     }
   }
   return paths;
+}
+
+/**
+ * Fails a read-only stage on a tracked change. An untracked leftover is only a problem report,
+ * unless the workflow exports a patch, which would carry the file out of the workspace.
+ */
+function recordReadOnlyChanges(
+  ctx: ExecutionContext,
+  before: ReadonlyMap<string, string>,
+  after: ReadonlyMap<string, string>,
+): void {
+  const changed = [...after].filter(([entry]) => !before.has(entry));
+  const isLeftover = (code: string) =>
+    code === UNTRACKED && !ctx.exportPatchOnSuccess;
+  const list = (leftover: boolean) =>
+    changed
+      .filter(([, code]) => isLeftover(code) === leftover)
+      .map(([entry]) => entry)
+      .join(", ");
+  const violations = list(false);
+  const leftovers = list(true);
+  if (violations !== "") {
+    ctx.workspaceViolations.push(
+      `Read-only stage modified workspace paths: ${violations}`,
+    );
+  }
+  if (leftovers !== "") {
+    ctx.extraProblems.push(
+      `Read-only stage left untracked files: ${leftovers}`,
+    );
+  }
 }
 
 export const withWorkspacePatchValidator: ExecutionMiddleware = async (
@@ -64,7 +101,7 @@ export const withWorkspacePatchValidator: ExecutionMiddleware = async (
     (effect) => effect === "branch-push" || effect === "pull-request-write",
   );
 
-  let preStatus = new Set<string>();
+  let preStatus = new Map<string, string>();
   if (hasGitRepo) {
     const pre = await runGit(["status", "--porcelain"], workingDir);
     if (pre.exitCode === 0) {
@@ -83,20 +120,13 @@ export const withWorkspacePatchValidator: ExecutionMiddleware = async (
     return;
   }
   const postPaths = parsePorcelainPaths(post.stdout);
-  const newDirtyPaths = [...postPaths].filter((entry) => !preStatus.has(entry));
 
-  if (!canMutateFiles && newDirtyPaths.length > 0) {
-    ctx.workspaceViolations.push(
-      `Read-only stage modified workspace paths: ${newDirtyPaths.join(", ")}`,
-    );
+  if (!canMutateFiles) {
+    recordReadOnlyChanges(ctx, preStatus, postPaths);
     return;
   }
 
-  if (
-    canMutateFiles &&
-    ctx.exportPatchOnSuccess !== false &&
-    postPaths.size > 0
-  ) {
+  if (ctx.exportPatchOnSuccess !== false && postPaths.size > 0) {
     const diffRes = await runGit(["diff", "HEAD"], workingDir);
     if (diffRes.exitCode === 0 && diffRes.stdout.trim() !== "") {
       ctx.patchPath = writeIsolatedOutputFile(

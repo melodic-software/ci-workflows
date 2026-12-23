@@ -125,6 +125,7 @@ runs:
         INVESTIGATION_BRANCH: ${{ inputs.investigation-branch }}
         EVENTS: ${{ steps.stage.outputs.events }}
         PIVOT: ${{ steps.stage.outputs.pivot }}
+        SUMMARIES: ${{ steps.stage.outputs.summaries }}
         STAGE_DIR: ${{ runner.temp }}/investigation-staged
         COMMENT_PAYLOAD: ${{ runner.temp }}/investigation-comment-payload.json
         COMMENT_OUT: ${{ runner.temp }}/investigation-comment.md

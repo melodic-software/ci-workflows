@@ -35,9 +35,13 @@ export function getStagePacingNotice(stage?: string | undefined): string {
   return "Pacing: use the available budget purposefully for verified progress and finish cleanly before turn or timeout exhaustion.";
 }
 
-/** Builds a frozen `DiscloseLimitsConfig` with turn disclosure, resolved timeout/deadline, and stage pacing. */
+/**
+ * Builds a frozen `DiscloseLimitsConfig` with turn disclosure, resolved timeout/deadline, and stage
+ * pacing. Only Claude Code enforces a turn cap, so the other drivers pass `maxTurns: false`.
+ */
 export function buildStageDiscloseLimits(params: {
   readonly stage?: string | undefined;
+  readonly maxTurns?: boolean | undefined;
   readonly timeoutMs?: number | undefined;
   readonly startedAtMs?: number | undefined;
   readonly notice?: string | undefined;
@@ -65,7 +69,7 @@ export function buildStageDiscloseLimits(params: {
       ? params.notice.trim()
       : getStagePacingNotice(params.stage);
   return Object.freeze({
-    maxTurns: true,
+    maxTurns: params.maxTurns ?? true,
     ...(timeoutMs !== undefined ? { timeoutMs, startedAt, deadlineAt } : {}),
     notice,
   });

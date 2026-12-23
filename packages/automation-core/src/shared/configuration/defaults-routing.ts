@@ -9,7 +9,6 @@ const DEFAULT_TRIAGE_EXECUTION: StageExecutionConfig = Object.freeze({
   profile: Object.freeze({ capabilityTier: "balanced" }),
   effort: "low",
   maxTurns: 25,
-  escalateOn: Object.freeze(["uncertain"]),
   prompt:
     "packages/automation-core/src/capabilities/work-triage/work-triage.md",
   schema:
@@ -76,7 +75,6 @@ export const DEFAULT_STAGE_ROUTING: Readonly<
     effort: "medium",
     maxTurns: 35,
     mode: "enforcing",
-    escalateOn: Object.freeze(["findings"]),
     prompt:
       "packages/automation-core/src/capabilities/pull-request-review/code-review.md",
     schema:
@@ -88,7 +86,6 @@ export const DEFAULT_STAGE_ROUTING: Readonly<
     effort: "high",
     maxTurns: 40,
     mode: "enforcing",
-    escalateOn: Object.freeze(["findings"]),
     prompt:
       "packages/automation-core/src/capabilities/pull-request-review/security-review.md",
     schema:

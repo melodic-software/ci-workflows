@@ -97,6 +97,7 @@ export function stageInvestigationFiles({ core, env = process.env }) {
   fs.mkdirSync(env.STAGE_DIR, { recursive: true });
   let pivot = env.PRECHECK_PIVOT === "true";
   const events = [];
+  const summaries = {};
   for (const [envKey, targetName, evt] of [
     ["EXPLORE_ART", "explore.md", "explored"],
     ["RESEARCH_ART", "research.md", "researched"],
@@ -117,10 +118,15 @@ export function stageInvestigationFiles({ core, env = process.env }) {
         "utf8",
       );
       events.push(evt);
+      summaries[targetName] = {
+        summary: payload.summary,
+        affectedFiles: payload.affected_files,
+      };
     }
   }
   core.setOutput("pivot", String(pivot));
   core.setOutput("events", events.join(","));
+  core.setOutput("summaries", JSON.stringify(summaries));
 }
 
 export async function postInvestigationComment({

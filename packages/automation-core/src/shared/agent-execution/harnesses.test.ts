@@ -200,6 +200,7 @@ test("claude-code driver enforces --restricted, --strict-mcp-config, --mcp-confi
   try {
     const args = prepared.args ?? [];
     assert.ok(args.includes("--restricted"));
+    assert.equal(args[args.indexOf("--permission-prompts") + 1], "none");
     assert.ok(args.includes("--strict-mcp-config"));
     assert.ok(args.includes("--mcp-config"));
     assert.ok(args.includes("--settings"));
@@ -872,7 +873,8 @@ test("all 5 harness drivers disclose maxTurns, timeoutMs, UTC timestamps, and st
       allowInsecureLocalHttp: true,
     });
     try {
-      assert.equal(thorough.discloseLimits?.maxTurns, true, harnessId);
+      const capsTurns = harnessId === "claude-code";
+      assert.equal(thorough.discloseLimits?.maxTurns, capsTurns, harnessId);
       assert.equal(thorough.discloseLimits?.timeoutMs, timeoutMs, harnessId);
       assert.equal(
         thorough.discloseLimits?.startedAt,
@@ -901,7 +903,11 @@ test("all 5 harness drivers disclose maxTurns, timeoutMs, UTC timestamps, and st
             ).messages[0]?.content ?? "")
           : fast.stdinText;
       assert.match(thoroughPrompt, /\[execution-limits\]/u, harnessId);
-      assert.match(thoroughPrompt, /max_turns=40/u, harnessId);
+      assert.equal(
+        /max_turns=40/u.test(thoroughPrompt),
+        capsTurns,
+        `${harnessId}: only an enforced turn cap is stated`,
+      );
       assert.match(thoroughPrompt, /timeout=2700s/u, harnessId);
       assert.match(
         thoroughPrompt,

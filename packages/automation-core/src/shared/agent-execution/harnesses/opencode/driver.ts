@@ -107,6 +107,7 @@ export const opencodeDriver: HarnessDriver = Object.freeze({
 
     const discloseLimits = buildStageDiscloseLimits({
       stage,
+      maxTurns: false,
       timeoutMs: input.timeoutMs,
       startedAtMs: input.startedAtMs,
     });

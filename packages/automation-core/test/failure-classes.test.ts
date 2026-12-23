@@ -148,17 +148,12 @@ const CASES: readonly Case[] = [
     undefined,
     { stderr: "Credit balance is too low", outputCut: "stderr" },
   ],
-  [
-    "the turn cap",
-    [...read("rate limit"), TURN_CAP],
-    "max-turns",
-    "limit-stop",
-  ],
+  ["the turn cap", [...read("rate limit"), TURN_CAP], "max-turns", undefined],
   [
     "the turn cap after a refused document",
     [...REFUSED, PROSE("maybe"), TURN_CAP],
     "max-turns",
-    "limit-stop",
+    undefined,
   ],
   [
     "a timeout after the turn cap",
@@ -171,7 +166,7 @@ const CASES: readonly Case[] = [
     "the turn cap with a limit in stderr",
     [TURN_CAP],
     "max-turns",
-    "limit-stop",
+    undefined,
     { stderr: "HTTP 429 Too Many Requests" },
   ],
   [
@@ -342,6 +337,21 @@ test("the turns used are the ones the result reports", () => {
     const stream = [...turns, result].map((event) => JSON.stringify(event));
     assert.equal(parseAgentStream(stream.join("\n")).turnsUsed, used);
   }
+});
+
+test("four parallel tool calls and an answer use two turns, as --max-turns 2 allows, though num_turns is 5", () => {
+  const block = (id: string, more: object = {}) => ({
+    type: "assistant",
+    message: { id, model: "claude-opus-5-6", content: [] },
+    ...more,
+  });
+  const stream = [
+    ...Array.from({ length: 4 }, () => block("msg_1")),
+    block("msg_sub", { parent_tool_use_id: "toolu_1" }),
+    block("msg_2"),
+    { type: "result", subtype: "success", num_turns: 5 },
+  ].map((event) => JSON.stringify(event));
+  assert.equal(parseAgentStream(stream.join("\n")).turnsUsed, 2);
 });
 
 test("JSON in the agent's prose never replaces a refused document", async () => {

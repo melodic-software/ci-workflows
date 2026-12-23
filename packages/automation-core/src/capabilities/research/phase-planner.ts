@@ -63,7 +63,7 @@ export function buildInvestigationBranchName(
 
 /**
  * Plan ordered single-owner `#1456` `research` phases while excluding duplicated
- * exploration search and preventing silent `needs-prototype` no-ops.
+ * exploration search.
  */
 export function planInvestigationPhases(input: {
   readonly workItemId: WorkItemId;
