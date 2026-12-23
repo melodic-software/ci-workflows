@@ -94,8 +94,10 @@ jobs:
               **/action.yaml
             selector-contract:
               .github/**
+              .lefthook/**
               .node-version
               docs/conventions/ecosystems/**
+              fixtures/composite-action/**
               package*.json
               packages/automation-core/**
               schemas/**

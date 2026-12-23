@@ -1,7 +1,6 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
@@ -14,46 +13,26 @@ const TIER_B_ACTIONS = [
   {
     dir: ".github/actions/resolve-diff-base",
     expectedName: "Resolve Diff Base",
-    testCmd: ["bash", ".github/actions/resolve-diff-base/resolve.test.sh"],
   },
   {
     dir: ".github/actions/clean-merge-group-zombies",
     expectedName: "Clean Merge Group Zombies",
-    testCmd: [
-      "bash",
-      ".github/actions/clean-merge-group-zombies/clean.test.sh",
-    ],
   },
   {
     dir: ".github/actions/pr-require-checks/require-review-verdict",
     expectedName: "Require Review Verdict",
-    testCmd: [
-      process.execPath,
-      "--test",
-      ".github/actions/pr-require-checks/require-review-verdict/verify.test.mjs",
-    ],
   },
   {
     dir: ".github/actions/pr-require-checks/check-queue-holds",
     expectedName: "Check Queue Holds",
-    testCmd: [
-      process.execPath,
-      "--test",
-      ".github/actions/pr-require-checks/check-queue-holds/check.test.mjs",
-    ],
   },
   {
     dir: ".github/actions/pr-require-checks/report-ci-status",
     expectedName: "Report CI Status",
-    testCmd: [
-      "bash",
-      ".github/actions/pr-require-checks/report-ci-status/run.test.sh",
-    ],
   },
   {
     dir: ".github/actions/request-lane-token",
     expectedName: "Request Lane Token",
-    testCmd: ["bash", ".github/actions/request-lane-token/mint.test.sh"],
   },
 ];
 
@@ -86,18 +65,3 @@ test("every Tier B primitive action satisfies input cap (<=7), exact Title Case 
     }
   }
 });
-
-for (const { dir, testCmd } of TIER_B_ACTIONS) {
-  test(`Tier B primitive unit tests pass: ${dir}`, () => {
-    const [cmd, ...args] = testCmd;
-    const res = spawnSync(cmd, args, {
-      cwd: REPO_ROOT,
-      encoding: "utf8",
-    });
-    assert.equal(
-      res.status,
-      0,
-      `${dir} test failed:\nSTDOUT:\n${res.stdout}\nSTDERR:\n${res.stderr}`,
-    );
-  });
-}

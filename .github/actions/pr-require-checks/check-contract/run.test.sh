@@ -1267,9 +1267,6 @@ set_pull 'feat: add check-contract' "$conforming_body" someone ''
 run_case 0 GITHUB_STEP_SUMMARY="$temporary_directory"
 expect_log 'api-calls github-token=1 graphql=1'
 expect_no_log 'Is a directory'
-for subsuite in pr-template merge-group fork-guard reserved-branch-guard; do
-  bash "$script_directory/${subsuite}.test.sh" || failures=$((failures + 1))
-done
 if [[ "$failures" -gt 0 ]]; then
   echo "$failures test(s) failed."
   exit 1
