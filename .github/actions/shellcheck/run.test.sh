@@ -170,9 +170,9 @@ grep -F 'No shell scripts to check.' <<<"$ACTION_OUTPUT" >/dev/null
 printf 'PASS: empty primary and extra discovery exits cleanly\n'
 
 find_output="$temporary_directory/find-output"
-run_action 0 FIND_ONLY=true GITHUB_OUTPUT="$find_output"
+run_action 0 FIND_ONLY=true GITHUB_OUTPUT="$find_output" RCFILE=absent.shellcheckrc
 [[ ! -e "$captures/1.args" && "$(<"$find_output")" == found=true ]]
-printf 'PASS: a search reports the shell scripts without running ShellCheck\n'
+printf 'PASS: a search reports the shell scripts without reading settings or running ShellCheck\n'
 : >"$find_output"
 run_action 0 FIND_ONLY=true GITHUB_OUTPUT="$find_output" PATHS=empty
 [[ ! -s "$find_output" ]]

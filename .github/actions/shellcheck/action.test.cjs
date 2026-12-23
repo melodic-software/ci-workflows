@@ -50,11 +50,16 @@ test("a repository with shell scripts restores, installs, saves and runs ShellCh
   ]);
 });
 
-test("the search reads the same settings as the run", () => {
+test("the search looks for the same scripts as the run", () => {
   const settingsOf = (name) => steps.find((step) => step.name === name).env;
-  assert.deepEqual(settingsOf("Look for shell scripts"), {
-    ...settingsOf("Run ShellCheck"),
-    FIND_ONLY: "true",
-  });
-  assert.equal(settingsOf("Run ShellCheck").FIND_ONLY, "false");
+  const search = settingsOf("Look for shell scripts");
+  const run = settingsOf("Run ShellCheck");
+  assert.deepEqual(
+    Object.keys(run)
+      .filter((name) => run[name] !== search[name])
+      .sort(),
+    ["BASE_SETTINGS", "BASE_SHA", "EVENT_NAME", "FIND_ONLY", "GH_TOKEN"],
+  );
+  assert.equal(search.FIND_ONLY, "true");
+  assert.equal(run.FIND_ONLY, "false");
 });
