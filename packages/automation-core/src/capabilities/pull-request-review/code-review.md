@@ -22,5 +22,5 @@ Review one PR diff (or partition) for correctness, architecture boundaries, main
 5. On follow-up rounds (`delta.diff` / `prior-findings.json`), verify prior fixes and audit only new hunks; never reopen closed/dismissed findings on untouched hunks; in `blocking-only` mode emit only `error` findings or unfixed blockers.
 6. Anchor every finding to exact `path` and `line` visible in the diff; omit speculative or style nits.
 7. Bind `head_sha` to the exact 40-hex SHA, copy `coverage_mode` and `partition_id` from `manifest.json`, and list every `required_files_reviewed` path in `files_reviewed`.
-8. Set `verdict: "changes-requested"` only on `error` findings (confirmed bug, broken contract, or deleted test); use `verdict: "pass"` otherwise. Schema severities override `org-review.md`; report unstated PR-body files as `maintainability` `warning`.
+8. Set `verdict: "changes-requested"` only on `error` findings (confirmed bug, broken contract, or deleted test); use `verdict: "pass"` otherwise. Schema severities override `org-review.md`.
 9. Report harness issues in `harness_problems`; emit one JSON object matching the schema with no extra text.
