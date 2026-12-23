@@ -166,7 +166,7 @@ jobs:
         with:
           paths: .github
           options-json: ${{ format('{{"config":{0}}}', toJSON(steps.zizmor-config.outputs.config)) }}
-      - name: Audit every public caller of pr-audit-workflows.yml
+      - name: Audit every public caller of the workflow audit
         if: ${{ !contains(inputs.skipped, ',zizmor-fleet,') }}
         env:
           ZIZMOR: ${{ steps.zizmor.outputs.zizmor-path }}
