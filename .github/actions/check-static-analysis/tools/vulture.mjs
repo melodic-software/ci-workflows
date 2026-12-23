@@ -4,7 +4,7 @@
 
 import { parseVultureTextFindings } from "#automation-core/checks";
 
-import { runFileScopedRatchet } from "./file-scoped.mjs";
+import { runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
 import { PY_PATTERN } from "./git-snapshots.mjs";
 import { hasCommand, runScanner } from "./npm-provisioner.mjs";
 
@@ -29,6 +29,7 @@ function runVulture(cwd, targets, env) {
       "80",
       "--exclude",
       ".git,node_modules,fixtures,testdata,__pycache__,.venv,vendor",
+      "--",
       ...targets,
     ],
     cwd,
@@ -43,15 +44,11 @@ function runVulture(cwd, targets, env) {
  * @param {Record<string, any>} ctx
  */
 export function checkVulture(ctx) {
-  const { rootDir, env, mode, maxFindings, snapshot } = ctx;
-  return runFileScopedRatchet({
+  return runConfiguredFileScopedRatchet(ctx, {
     tool: "vulture",
-    rootDir,
-    mode,
-    maxFindings,
-    snapshot,
+    isConfig: (file) => file === "pyproject.toml",
     filePattern: PY_PATTERN,
     emptyMessage: "No Python files found",
-    scanDir: (cwd, targets) => runVulture(cwd, targets, env),
+    scanDir: (cwd, targets) => runVulture(cwd, targets, ctx.env),
   });
 }
