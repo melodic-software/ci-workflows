@@ -42,12 +42,56 @@ function makeInvocation(
   };
 }
 
-test("7-step pipeline scrubs recursive AGENT_CREDENTIAL BEFORE parsing/writing artifacts and emits OTel + run-result", async () => {
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "auto-pipeline-"));
-  const outputDir = path.join(tempRoot, "out");
-  fs.mkdirSync(outputDir, { recursive: true });
-
+async function withTempRoot(
+  prefix: string,
+  run: (tempRoot: string, outputDir: string) => Promise<void>,
+): Promise<void> {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   try {
+    const outputDir = path.join(tempRoot, "out");
+    fs.mkdirSync(outputDir, { recursive: true });
+    await run(tempRoot, outputDir);
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+}
+
+const successExecutor =
+  (fields: Readonly<Record<string, unknown>>) => async () => ({
+    exitCode: 0,
+    stderr: "",
+    stdout: JSON.stringify({
+      type: "result",
+      subtype: "success",
+      num_turns: 1,
+      ...fields,
+    }),
+  });
+
+function dirtyAfterFirstStatus(dirtyStatus: string, otherStdout = "") {
+  let statusCalls = 0;
+  return async (args: readonly string[]) => {
+    if (args[0] !== "status") {
+      return { exitCode: 0, stdout: otherStdout };
+    }
+    statusCalls += 1;
+    return { exitCode: 0, stdout: statusCalls === 1 ? "" : dirtyStatus };
+  };
+}
+
+const EXPLORATION_REQUEST = {
+  stage: "exploration",
+  harness: "claude-code",
+  provider: "anthropic",
+  routing: {
+    workType: "exploration",
+    capabilityTier: "balanced",
+    enforcement: "catalog-enforced",
+  },
+} as const;
+
+test("7-step pipeline scrubs recursive AGENT_CREDENTIAL BEFORE parsing/writing artifacts and emits OTel + run-result", async () => {
+  await withTempRoot("auto-pipeline-", async (tempRoot, outputDir) => {
     const pipeline = createExecutionPipeline({
       processExecutor: async () => ({
         exitCode: 0,
@@ -130,28 +174,15 @@ test("7-step pipeline scrubs recursive AGENT_CREDENTIAL BEFORE parsing/writing a
       assert.equal(writtenOtel.includes(secret), false);
     }
     assert.equal(writtenOtel.includes("factory."), false);
-  } finally {
-    fs.rmSync(tempRoot, { recursive: true, force: true });
-  }
+  });
 });
 
 test("mandatory Ajv structured output validator rejects invalid output even when harness claims native schema support", async () => {
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "auto-ajv-fail-"));
-  const outputDir = path.join(tempRoot, "out");
-  fs.mkdirSync(outputDir, { recursive: true });
-
-  try {
+  await withTempRoot("auto-ajv-fail-", async (tempRoot, outputDir) => {
     const pipeline = createExecutionPipeline({
-      processExecutor: async () => ({
-        exitCode: 0,
-        stderr: "",
-        stdout: JSON.stringify({
-          type: "result",
-          subtype: "success",
-          num_turns: 1,
-          usage: { input_tokens: 10, output_tokens: 5 },
-          structured_output: { verdict: "invalid-token" },
-        }),
+      processExecutor: successExecutor({
+        usage: { input_tokens: 10, output_tokens: 5 },
+        structured_output: { verdict: "invalid-token" },
       }),
     });
 
@@ -180,59 +211,25 @@ test("mandatory Ajv structured output validator rejects invalid output even when
     assert.equal(report.runResult.status, "error");
     assert.equal(report.runResult.failureClass, "schema-invalid");
     assert.equal(report.runResult.stopReason, "schema-invalid");
-  } finally {
-    fs.rmSync(tempRoot, { recursive: true, force: true });
-  }
+  });
 });
 
 test("workspace patch validator detects read-only violations and exports diff patches on write stages", async () => {
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "auto-patch-"));
-  const outRo = path.join(tempRoot, "out-ro");
-  const outRw = path.join(tempRoot, "out-rw");
-  fs.mkdirSync(outRo, { recursive: true });
-  fs.mkdirSync(outRw, { recursive: true });
-
-  try {
-    let callCount = 0;
+  await withTempRoot("auto-patch-", async (tempRoot, outRo) => {
+    const outRw = path.join(tempRoot, "out-rw");
+    fs.mkdirSync(outRw, { recursive: true });
     const pipeline = createExecutionPipeline({
-      processExecutor: async () => ({
-        exitCode: 0,
-        stderr: "",
-        stdout: JSON.stringify({
-          type: "result",
-          subtype: "success",
-          num_turns: 1,
-          result: "done",
-        }),
-      }),
+      processExecutor: successExecutor({ result: "done" }),
     });
 
     const roReport = await pipeline.run({
       runId: "gh-run-102",
-      stage: "exploration",
-      harness: "claude-code",
-      provider: "anthropic",
+      ...EXPLORATION_REQUEST,
       allowedEffects: ["read-only"],
-      routing: {
-        workType: "exploration",
-        capabilityTier: "balanced",
-        enforcement: "catalog-enforced",
-      },
-      invocation: makeInvocation(tempRoot, {
-        stage: "exploration",
-      }),
+      invocation: makeInvocation(tempRoot, { stage: "exploration" }),
       outputDir: outRo,
       promptText: "Explore",
-      gitExecutor: async (args) => {
-        if (args[0] === "status") {
-          callCount += 1;
-          return {
-            exitCode: 0,
-            stdout: callCount === 1 ? "" : " M unauthorized-file.ts\n",
-          };
-        }
-        return { exitCode: 0, stdout: "" };
-      },
+      gitExecutor: dirtyAfterFirstStatus(" M unauthorized-file.ts\n"),
     });
     assert.equal(roReport.runResult.status, "fail");
     assert.equal(roReport.runResult.failureClass, "policy-denied");
@@ -243,28 +240,15 @@ test("workspace patch validator detects read-only violations and exports diff pa
       ["?? coverage/\n", true, "fail", "modified workspace paths: coverage/"],
       ["D  a.ts\n?? a.ts\n", false, "fail", "modified workspace paths: a.ts"],
     ] as const) {
-      let statusCalls = 0;
       const report = await pipeline.run({
         runId: "gh-run-104",
-        stage: "exploration",
-        harness: "claude-code",
-        provider: "anthropic",
+        ...EXPLORATION_REQUEST,
         allowedEffects: ["read-only"],
-        routing: {
-          workType: "exploration",
-          capabilityTier: "balanced",
-          enforcement: "catalog-enforced",
-        },
-        invocation: makeInvocation(tempRoot, {
-          stage: "exploration",
-        }),
+        invocation: makeInvocation(tempRoot, { stage: "exploration" }),
         outputDir: outRo,
         promptText: "Explore",
         exportPatchOnSuccess,
-        gitExecutor: async () => {
-          statusCalls += 1;
-          return { exitCode: 0, stdout: statusCalls === 1 ? "" : stdout };
-        },
+        gitExecutor: dirtyAfterFirstStatus(stdout),
       });
       assert.equal(report.runResult.status, status, problem);
       assert.equal(report.outcome.patchPath, undefined);
@@ -273,7 +257,6 @@ test("workspace patch validator detects read-only violations and exports diff pa
       ]);
     }
 
-    let rwStatusCalls = 0;
     const rwReport = await pipeline.run({
       runId: "gh-run-103",
       stage: "work-implementation",
@@ -285,42 +268,24 @@ test("workspace patch validator detects read-only violations and exports diff pa
         capabilityTier: "balanced",
         enforcement: "catalog-enforced",
       },
-      invocation: makeInvocation(tempRoot, {
-        stage: "work-implementation",
-      }),
+      invocation: makeInvocation(tempRoot, { stage: "work-implementation" }),
       outputDir: outRw,
       promptText: "Implement",
-      gitExecutor: async (args) => {
-        if (args[0] === "status") {
-          rwStatusCalls += 1;
-          return {
-            exitCode: 0,
-            stdout: rwStatusCalls === 1 ? "" : " M feature.ts\n",
-          };
-        }
-        return {
-          exitCode: 0,
-          stdout: "diff --git a/feature.ts b/feature.ts\n+ok\n",
-        };
-      },
+      gitExecutor: dirtyAfterFirstStatus(
+        " M feature.ts\n",
+        "diff --git a/feature.ts b/feature.ts\n+ok\n",
+      ),
     });
     assert.equal(rwReport.runResult.status, "pass");
     assert.ok(rwReport.outcome.patchPath !== undefined);
     assert.match(fs.readFileSync(rwReport.outcome.patchPath, "utf8"), /\+ok/u);
-  } finally {
-    fs.rmSync(tempRoot, { recursive: true, force: true });
-  }
+  });
 });
 
 test("mid-run .automation-context/harness-problems.jsonl merges into run-result.v1.json on max-turns without tripping read-only workspace checks", async () => {
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "auto-sink-"));
-  const outputDir = path.join(tempRoot, "out");
-  const contextDir = path.join(tempRoot, ".automation-context");
-  fs.mkdirSync(outputDir, { recursive: true });
-  fs.mkdirSync(contextDir, { recursive: true });
-
-  try {
-    let statusCalls = 0;
+  await withTempRoot("auto-sink-", async (tempRoot, outputDir) => {
+    const contextDir = path.join(tempRoot, ".automation-context");
+    fs.mkdirSync(contextDir, { recursive: true });
     const pipeline = createExecutionPipeline({
       processExecutor: async () => {
         fs.writeFileSync(
@@ -349,32 +314,15 @@ test("mid-run .automation-context/harness-problems.jsonl merges into run-result.
 
     const report = await pipeline.run({
       runId: "gh-run-105",
-      stage: "exploration",
-      harness: "claude-code",
-      provider: "anthropic",
+      ...EXPLORATION_REQUEST,
       allowedEffects: ["read-only"],
-      routing: {
-        workType: "exploration",
-        capabilityTier: "balanced",
-        enforcement: "catalog-enforced",
-      },
       invocation: makeInvocation(tempRoot, { stage: "exploration" }),
       outputDir,
       promptText: "Explore repo.",
       timeoutMs: 120_000,
-      gitExecutor: async (args) => {
-        if (args[0] === "status") {
-          statusCalls += 1;
-          return {
-            exitCode: 0,
-            stdout:
-              statusCalls === 1
-                ? ""
-                : "?? .automation-context/harness-problems.jsonl\n",
-          };
-        }
-        return { exitCode: 0, stdout: "" };
-      },
+      gitExecutor: dirtyAfterFirstStatus(
+        "?? .automation-context/harness-problems.jsonl\n",
+      ),
     });
 
     assert.equal(report.runResult.stopReason, "max-turns");
@@ -396,42 +344,20 @@ test("mid-run .automation-context/harness-problems.jsonl merges into run-result.
     const otelText = fs.readFileSync(report.outcome.otelFile ?? "", "utf8");
     assert.match(otelText, /"automation\.harness_problems_count"/u);
     assert.equal(otelText.includes("super-secret-oauth-9876"), false);
-  } finally {
-    fs.rmSync(tempRoot, { recursive: true, force: true });
-  }
+  });
 });
 
 test("the OTel span and the run result share a trace when the trace step is absent and the traceparent is invalid", async () => {
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "auto-trace-"));
-  const outputDir = path.join(tempRoot, "out");
-  fs.mkdirSync(outputDir, { recursive: true });
-
-  try {
+  await withTempRoot("auto-trace-", async (tempRoot, outputDir) => {
     const pipeline = createExecutionPipeline({
       middlewares: DEFAULT_EXECUTION_MIDDLEWARES.filter(
         (step) => step !== withTraceContext,
       ),
-      processExecutor: async () => ({
-        exitCode: 0,
-        stderr: "",
-        stdout: JSON.stringify({
-          type: "result",
-          subtype: "success",
-          num_turns: 1,
-          result: "done",
-        }),
-      }),
+      processExecutor: successExecutor({ result: "done" }),
     });
     const report = await pipeline.run({
       runId: "gh-run-106",
-      stage: "exploration",
-      harness: "claude-code",
-      provider: "anthropic",
-      routing: {
-        workType: "exploration",
-        capabilityTier: "balanced",
-        enforcement: "catalog-enforced",
-      },
+      ...EXPLORATION_REQUEST,
       invocation: makeInvocation(tempRoot, {
         stage: "exploration",
         traceparent: "invalid",
@@ -445,7 +371,5 @@ test("the OTel span and the run result share a trace when the trace step is abse
     const span = resourceSpans[0].scopeSpans[0].spans[0];
     assert.equal(span.traceId, report.runResult.traceId);
     assert.equal(span.spanId, report.runResult.spanId);
-  } finally {
-    fs.rmSync(tempRoot, { recursive: true, force: true });
-  }
+  });
 });

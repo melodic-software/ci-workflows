@@ -13,17 +13,26 @@ import {
   validateResolvedThreads,
 } from "./index.ts";
 
-test("unblock eligibility respects human holds, attempt caps, and mode routing", () => {
-  const snapshot = parseGitHubPrSnapshot({
-    number: 301,
-    headSha: "112233445566",
+const openSnapshot = (fields: {
+  readonly number: number;
+  readonly headSha: string;
+  readonly checks: readonly Record<string, unknown>[];
+}) =>
+  parseGitHubPrSnapshot({
     baseRef: "main",
     state: "OPEN",
     isDraft: false,
     mergeable: "MERGEABLE",
     reviewDecision: null,
-    checks: [{ name: "unit-tests", kind: "check", state: "FAILURE" }],
     unresolvedThreads: [],
+    ...fields,
+  });
+
+test("unblock eligibility respects human holds, attempt caps, and mode routing", () => {
+  const snapshot = openSnapshot({
+    number: 301,
+    headSha: "112233445566",
+    checks: [{ name: "unit-tests", kind: "check", state: "FAILURE" }],
   });
 
   const eligible = evaluateUnblockEligibility({
@@ -90,16 +99,10 @@ test("unblock eligibility respects human holds, attempt caps, and mode routing",
 });
 
 test("failing check normalizer applies D4 log elision and builds CQS-clean prompt", () => {
-  const snapshot = parseGitHubPrSnapshot({
+  const snapshot = openSnapshot({
     number: 301,
     headSha: "112233445566",
-    baseRef: "main",
-    state: "OPEN",
-    isDraft: false,
-    mergeable: "MERGEABLE",
-    reviewDecision: null,
     checks: [{ name: "ci", kind: "check", state: "FAILURE" }],
-    unresolvedThreads: [],
   });
 
   const rawLog = [
@@ -237,16 +240,10 @@ test("computeAttemptKey scopes merge_group failures without masking prior non-pu
 });
 
 test("evaluateUnblockEligibility admits BEHIND PRs only when syncStaleBase is enabled and preserves merge_group source in prompt", () => {
-  const cleanSnapshot = parseGitHubPrSnapshot({
+  const cleanSnapshot = openSnapshot({
     number: 302,
     headSha: "112233445566",
-    baseRef: "main",
-    state: "OPEN",
-    isDraft: false,
-    mergeable: "MERGEABLE",
-    reviewDecision: null,
     checks: [],
-    unresolvedThreads: [],
   });
 
   assert.equal(
@@ -302,16 +299,10 @@ test("evaluateUnblockEligibility admits BEHIND PRs only when syncStaleBase is en
 });
 
 test("evaluateUnblockEligibility pauses non-break-glass PRs when baseBranchHealth is red and permits deterministic-only Dependabot fixes", () => {
-  const failingSnapshot = parseGitHubPrSnapshot({
+  const failingSnapshot = openSnapshot({
     number: 305,
     headSha: "223344556677",
-    baseRef: "main",
-    state: "OPEN",
-    isDraft: false,
-    mergeable: "MERGEABLE",
-    reviewDecision: null,
     checks: [{ name: "unit-tests", kind: "check", state: "FAILURE" }],
-    unresolvedThreads: [],
   });
 
   const pausedOnRedMain = evaluateUnblockEligibility({

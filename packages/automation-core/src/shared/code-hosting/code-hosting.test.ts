@@ -24,11 +24,26 @@ import {
   parseGitRawCachedDiff,
   REGULAR_MODE,
   RESTRICTED_EXACT_PATHS,
+  type StagedDiffEntry,
   SYMLINK_MODE,
   toChangeRef,
   validateStagedEntries,
   WEB_FLOW_USER_LOGIN,
 } from "./index.ts";
+
+const stagedEntry = (
+  path: string,
+  overrides: Partial<StagedDiffEntry> = {},
+): StagedDiffEntry => ({
+  oldMode: REGULAR_MODE,
+  newMode: REGULAR_MODE,
+  status: "M",
+  path,
+  ...overrides,
+});
+
+const verdictBody = (fields: string) =>
+  `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=deadbeef1234 ${fields} -->`;
 
 test("bot identity helpers recognize canonical GitHub bot accounts", () => {
   assert.equal(isCodexBotActor({ id: CODEX_BOT_USER_ID }), true);
@@ -106,13 +121,13 @@ test("PR reader normalizes PrSnapshotIR and reads canonical verdict markers", ()
     {
       id: "c1",
       authorLogin: "evil-user",
-      body: "<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=deadbeef1234 outcome=pass -->",
+      body: verdictBody("outcome=pass"),
       createdAt: "2026-12-13T00:00:00Z",
     },
     {
       id: "c2",
       authorLogin: "github-actions[bot]",
-      body: "<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=deadbeef1234 outcome=pass code=pass -->",
+      body: verdictBody("outcome=pass code=pass"),
       createdAt: "2026-12-13T01:00:00Z",
     },
   ];
@@ -126,19 +141,19 @@ test("PR reader normalizes PrSnapshotIR and reads canonical verdict markers", ()
     {
       id: "c3",
       authorLogin: "melodic-automation-lanes[bot]",
-      body: "<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=deadbeef1234 outcome=hold -->",
+      body: verdictBody("outcome=hold"),
       createdAt: "2026-12-13T02:00:00Z",
     },
     {
       id: "c4",
       authorLogin: "melodic-automation-lanes",
-      body: "<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=deadbeef1234 outcome=pass -->",
+      body: verdictBody("outcome=pass"),
       createdAt: "2026-12-13T03:00:00Z",
     },
     {
       id: "c5",
       authorLogin: "other[bot]",
-      body: "<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=deadbeef1234 outcome=pass -->",
+      body: verdictBody("outcome=pass"),
       createdAt: "2026-12-13T04:00:00Z",
     },
   ]);
@@ -213,23 +228,13 @@ test("verified-commit helpers parse raw diffs, enforce restricted automation.jso
   assert.equal(validateStagedEntries([]).ok, false);
   assert.equal(
     validateStagedEntries([
-      {
-        oldMode: REGULAR_MODE,
-        newMode: SYMLINK_MODE,
-        status: "A",
-        path: "bad-link",
-      },
+      stagedEntry("bad-link", { newMode: SYMLINK_MODE, status: "A" }),
     ]).ok,
     false,
   );
   assert.equal(
     validateStagedEntries([
-      {
-        oldMode: REGULAR_MODE,
-        newMode: GITLINK_MODE,
-        status: "A",
-        path: "submodule",
-      },
+      stagedEntry("submodule", { newMode: GITLINK_MODE, status: "A" }),
     ]).ok,
     false,
   );
@@ -239,29 +244,14 @@ test("verified-commit helpers parse raw diffs, enforce restricted automation.jso
     ".github/workflows/ci.yml",
     "../escape.txt",
   ]) {
-    const blocked = validateStagedEntries([
-      {
-        oldMode: REGULAR_MODE,
-        newMode: REGULAR_MODE,
-        status: "M",
-        path: restricted,
-      },
-    ]);
+    const blocked = validateStagedEntries([stagedEntry(restricted)]);
     assert.equal(blocked.ok, false, `Expected ${restricted} to be blocked`);
     assert.match(blocked.reason, /restricted/);
   }
 
-  const relaxed = validateStagedEntries(
-    [
-      {
-        oldMode: REGULAR_MODE,
-        newMode: REGULAR_MODE,
-        status: "M",
-        path: "automation.json",
-      },
-    ],
-    { enforceRestrictedPaths: false },
-  );
+  const relaxed = validateStagedEntries([stagedEntry("automation.json")], {
+    enforceRestrictedPaths: false,
+  });
   assert.equal(relaxed.ok, true);
 
   const vars = buildCreateCommitOnBranchVariables({
