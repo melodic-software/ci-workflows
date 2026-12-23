@@ -362,9 +362,7 @@ export function hasTrustedCleanCodexSecurityReceipt(params: {
   readonly expectedBotLogin?: string | undefined;
   readonly baseChangedAt?: string | null | undefined;
 }): boolean {
-  const headSha = String(params.headSha ?? "")
-    .trim()
-    .toLowerCase();
+  const headSha = params.headSha.trim().toLowerCase();
   if (!SHA_PATTERN.test(headSha)) return false;
 
   const expectedBotLogin = params.expectedBotLogin ?? DEFAULT_CODEX_BOT_LOGIN;
