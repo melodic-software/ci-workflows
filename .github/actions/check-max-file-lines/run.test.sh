@@ -135,6 +135,30 @@ if [[ "$actual_mb_prefetched" != "$m0_sha" ]]; then
   fail "expected prefetched shallow fetch merge-base $m0_sha, got: ${actual_mb_prefetched:-<none>}"
 fi
 
+echo 'case: fetch finds the merge-base when GitHub replaced the pull merge commit after checkout'
+git -C "$origin_repo" config uploadpack.allowAnySHA1InWant true
+git -C "$origin_repo" update-ref refs/pull/2/merge "$merge_sha"
+ws_replaced="$temporary_directory/ws-replaced"
+init_repo "$ws_replaced"
+git -C "$ws_replaced" remote add origin "file://$origin_repo"
+git -C "$ws_replaced" fetch -q --no-tags --depth=1 origin refs/pull/2/merge:refs/remotes/pull/2/merge
+git -C "$ws_replaced" checkout -q --detach refs/remotes/pull/2/merge
+git -C "$origin_repo" checkout -q --detach main
+git -C "$origin_repo" merge -q --no-ff -m 'Merge P1 into M60' "$p1_sha"
+git -C "$origin_repo" update-ref refs/pull/2/merge HEAD
+git -C "$origin_repo" update-ref -d refs/pull/1/merge
+git -C "$origin_repo" checkout -q main
+(
+  cd "$ws_replaced"
+  env -u GITHUB_REF BASE_REF=main bash "$action_dir/run.sh" fetch
+)
+actual_mb_replaced="$(git -C "$ws_replaced" merge-base refs/remotes/origin/main HEAD 2>/dev/null || true)"
+if [[ "$actual_mb_replaced" != "$m0_sha" ]]; then
+  fail "expected replaced pull merge fetch merge-base $m0_sha, got: ${actual_mb_replaced:-<none>}"
+fi
+git -C "$origin_repo" update-ref refs/pull/1/merge "$merge_sha"
+git -C "$origin_repo" config --unset uploadpack.allowAnySHA1InWant
+
 echo 'case: fetch on a full clone does not turn the repository shallow'
 ws_full="$temporary_directory/ws-full"
 git clone -q --branch pr "file://$origin_repo" "$ws_full"
