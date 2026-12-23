@@ -84,11 +84,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/verify-actionlint-attestation.test.sh
+      - name: Ensure Node for the embedded-script check
+        if: ${{ !contains(inputs.skipped, ',actionlint,') }}
+        run: bash .github/actions/setup-pinned-node/ensure-node.sh
       - name: Prove embedded scripts are checked by ShellCheck
         if: ${{ !contains(inputs.skipped, ',actionlint,') }}
-        run: |
-          bash .github/actions/setup-pinned-node/ensure-node.sh
-          node .github/scripts/verify-actionlint-shellcheck.ts
+        run: node .github/scripts/verify-actionlint-shellcheck.ts
       - name: Lint composite action shell
         if: ${{ !contains(inputs.skipped, ',actionlint,') }}
         run: bash .github/scripts/composite-run-shellcheck.sh

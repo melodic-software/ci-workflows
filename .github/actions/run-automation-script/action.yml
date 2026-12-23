@@ -457,6 +457,13 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Ensure Node for a script that runs it
+      if: >-
+        ${{ inputs.runner == 'bash' && (inputs.script == 'automation-pr-diff-stage.sh'
+        || startsWith(inputs.script, 'stage-workflow-payload:')) }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
     - name: Run allowlisted automation shell script
       id: bash
       if: ${{ inputs.runner == 'bash' }}
