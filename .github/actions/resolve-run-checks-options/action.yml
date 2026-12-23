@@ -96,7 +96,7 @@ outputs:
     description: Effective boolean toggle (`true` or `false`) for `shellcheck`.
     value: ${{ steps.resolve.outputs.shellcheck }}
   shell-globs:
-    description: Effective newline-separated extra pathspecs for `shellcheck`.
+    description: Effective newline-separated extra pathspecs for `shellcheck` and `check-shfmt`.
     value: ${{ steps.resolve.outputs.shell-globs }}
   shell-extra-exclude-codes:
     description: Effective comma-separated ShellCheck codes suppressed on `shell-globs`.
@@ -282,7 +282,7 @@ runs:
         GITHUB_SERVER_URL: ${{ github.server_url }}
       run: |
         bash "$GITHUB_ACTION_PATH/../check-max-file-lines/run.sh" fetch || {
-          echo "::error::resolve-run-checks-options: cannot fetch the base branch $BASE_REF. A change may not be judged by its own check settings alone, so this run stops. Fix: re-run the job; if it fails again, correct the cause git names above. Not a fix: editing automation.json or emptying base-ref." >&2
+          echo "::error::resolve-run-checks-options: cannot fetch the base branch $BASE_REF. A change may not be judged by its own check settings alone, so this run stops. Fix: re-run the job; if it fails again, correct the cause named above. Not a fix: editing automation.json or emptying base-ref." >&2
           exit 1
         }
     - name: Ensure Node is available

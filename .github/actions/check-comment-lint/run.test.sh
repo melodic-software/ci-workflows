@@ -268,6 +268,48 @@ for judged in app.py settings.YAML run-me; do
   grep -q "^lint $head_sha " "$LOG" || fail "a change adding $judged: the lint did not run ($(<"$tmp/out"))"
 done
 
+fetch_log="$tmp/fetches"
+cat >"$tmp/bin/git" <<SH
+#!/usr/bin/env bash
+[[ " \$* " != *' fetch '* ]] || printf '%s\n' "\$*" >>"$fetch_log"
+exec "$(command -v git)" "\$@"
+SH
+chmod +x "$tmp/bin/git"
+
+fetch_in_workspace() {
+  : >"$fetch_log"
+  rc=0
+  HEAD_SHA="$1" BASE_REF=main timeout 60 env -C "$tmp/workspace" bash "$action_directory/run.sh" fetch >"$tmp/out" 2>&1 || rc=$?
+  mapfile -t fetches <"$fetch_log"
+}
+
+shallow_workspace() {
+  rm -rf -- "$tmp/workspace"
+  git clone -q --depth 1 --branch main "file://$origin" "$tmp/workspace"
+}
+
+feature_sha="$(git -C "$origin" rev-parse feature)"
+shallow_workspace
+fetch_in_workspace "$feature_sha"
+[[ $rc -eq 0 && ${#fetches[@]} -ge 4 ]] || fail "a merge base 120 commits down: exit $rc after ${#fetches[@]} fetches, want 0 after two rounds or more ($(<"$tmp/out"))"
+for fetch in "${fetches[@]}"; do
+  [[ $fetch != *"$feature_sha"*refs/heads/main* ]] || fail "the change and its base were asked for in one fetch: $fetch"
+done
+fetch_in_workspace "$feature_sha"
+[[ $rc -eq 0 && ${#fetches[@]} -eq 0 ]] || fail "a merge base that is present: exit $rc after ${#fetches[@]} fetches, want 0 after none"
+
+git -C "$origin" checkout -q --orphan unrelated
+commit_in "$origin" 'no common commit'
+unrelated_sha="$(git -C "$origin" rev-parse HEAD)"
+git -C "$origin" checkout -q main
+shallow_workspace
+git -C "$tmp/workspace" fetch -q --depth 1 origin "$feature_sha:refs/remotes/pull/1/merge"
+fetch_in_workspace "$unrelated_sha"
+[[ $rc -eq 1 ]] || fail "unrelated histories: exit $rc, want 1"
+grep -q 'share no commit.*Fix: recreate the branch from main.*Not a fix: ' "$tmp/out" ||
+  fail "unrelated histories: the error does not say why and how to fix it ($(<"$tmp/out"))"
+rm -- "$tmp/bin/git"
+
 for file in comment-lint-ci.sh comment-lint.sh code-extensions.txt requirements.txt; do
   git -C "$standards" rm -q "$engine_folder/$file"
   commit_in "$standards" "drop $file"

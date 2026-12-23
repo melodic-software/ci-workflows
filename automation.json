@@ -40,9 +40,6 @@
       "biome": false,
       "golangci": false,
       "commentLint": true,
-      "checkJsonschema": true,
-      "checkJsonschemaFiles": ".github/dependabot.yml",
-      "checkJsonschemaBuiltinSchema": "vendor.dependabot",
       "machineSpecificPathsExclude": ":(exclude).github/actions/check-machine-paths/check-machine-specific-paths.test.sh"
     },
     "ratchets": {

@@ -64,6 +64,7 @@ On `pull_request` and `merge_group`, `resolve-run-checks-options` also reads `au
 - A check runs if either side enables it, and the stricter of the two modes applies.
 - An exclusion counts only when both sides list it. A `:(exclude)` path also counts when it lies inside a folder the base excludes, so it can be narrowed at once. A file glob can be added but not removed. A `!glob` in `typosExclude` counts when either side lists it. Entries of a tool's `exclude` are compared by `glob`; when the base branch has no config file, the change's own entries apply.
 - The comment-lint ceiling can only fall. The comment-lint scope, the JSON schema, the zizmor paths and the managed-files ref come from the base.
+- The ceilings and modes in `.github/static-analysis-ratchets.json` also take the stricter side. An edited `knip.json` is judged with the edited version on both sides; an edited `knip.ts` or `knip.js` skips `knip`.
 - A check the base leaves off takes all its settings from the change that turns it on.
 - A check found from a config file, such as `tsc` from `tsconfig.json`, stops when a change removes that file, even if the code it reads stays. The run prints a notice. A check the base enables by name keeps running.
 

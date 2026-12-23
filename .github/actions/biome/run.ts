@@ -29,7 +29,9 @@ export function runBiome(options: BiomeRunOptions): number {
 
   const resolvedConfig = path.resolve(cwd, options.config);
   if (!fs.existsSync(resolvedConfig) || !fs.statSync(resolvedConfig).isFile()) {
-    writeOut(`::error::biome: config file not found: ${options.config}\n`);
+    writeOut(
+      `::error::biome: config file not found: ${options.config}. Fix: correct the config path that the calling workflow passes to this step, or commit the file there. Not a fix: an empty file at that path.\n`,
+    );
     return 2;
   }
 
