@@ -91,7 +91,11 @@ const assertFails = ({ status, output }, expected) => {
 };
 
 test("a group covers by directory and by root glob", () => {
-  const root = repository(["src/a.js", "biome.json"]);
+  const filters = FILTERS.replace("manifests:", "  [Mm]akefile\nmanifests:");
+  const root = repository(
+    ["src/a.js", "biome.json", "Makefile"],
+    callerWorkflow(reusableCall(filters)),
+  );
   const { status, output } = check(root);
   assert.equal(status, 0, output);
   assert.match(output, /except these documentation roots: none\./u);
@@ -99,7 +103,16 @@ test("a group covers by directory and by root glob", () => {
 
 test("a pattern that leaves out files of a directory does not cover it", () => {
   const files = ["src/a.js", "tools/README.md", "tools/deep/run.sh"];
-  for (const partial of ["tools/README.md", "tools/deep/**", "**/*.sh"]) {
+  const partialPatterns = [
+    "tools/README.md",
+    "tools/deep/**",
+    "tools/*/**",
+    "tools/*-*",
+    "tools/[0-9a-f]*",
+    "tools/[!z]*",
+    "**/*.sh",
+  ];
+  for (const partial of partialPatterns) {
     const filters = FILTERS.replace("manifests:", `  ${partial}\nmanifests:`);
     const root = repository(files, callerWorkflow(reusableCall(filters)));
     assertFails(check(root), /does not cover all of tools\/\*\*,/u);

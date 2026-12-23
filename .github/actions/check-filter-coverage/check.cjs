@@ -1,7 +1,6 @@
 "use strict";
 
 const { execFileSync, spawnSync } = require("node:child_process");
-const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -10,6 +9,7 @@ const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
 const MATCHER = path.join(__dirname, "../detect-changes/match.sh");
 const GROUP_HEADER = /^(?=[^\s#].*:[ \t\r]*$)/mu;
 const ONLY_WILDCARDS = /^[*?./]+$/u;
+const NAME_NO_PATTERN_SPELLS_OUT = "\u{E000}";
 
 class CoverageError extends Error {}
 
@@ -65,9 +65,10 @@ function trackedRoots() {
         ? {
             name,
             pattern: `${name}/**`,
-            changedFile: `${name}/${randomUUID()}`,
+            changedFile: `${name}/${NAME_NO_PATTERN_SPELLS_OUT}`,
+            isDirectory,
           }
-        : { name, pattern: name, changedFile: name };
+        : { name, pattern: name, changedFile: name, isDirectory };
     });
 }
 
@@ -98,13 +99,20 @@ function groupMatches({ group, filters, changedFile, scratch }) {
   return JSON.parse(results[1])[group] === "true";
 }
 
+const withLiteralBrackets = (filters) => filters.replaceAll("[", "\\[");
+
 function uncoveredPatterns({ group, filters, roots }) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "filter-coverage-"));
   try {
     return roots
       .filter(
-        ({ changedFile }) =>
-          !groupMatches({ group, filters, changedFile, scratch }),
+        ({ changedFile, isDirectory }) =>
+          !groupMatches({
+            group,
+            filters: isDirectory ? withLiteralBrackets(filters) : filters,
+            changedFile,
+            scratch,
+          }),
       )
       .map(({ pattern }) => pattern);
   } finally {
