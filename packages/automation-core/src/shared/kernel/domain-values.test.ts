@@ -86,7 +86,6 @@ test("domain-values matches every enum in root schemas/v1/*.schema.json", () => 
     (automationDefs.capabilityTier as JsonObject).enum,
     CAPABILITY_TIERS,
   );
-  assert.deepEqual((automationDefs.effort as JsonObject).enum, EFFORT_LEVELS);
   assert.deepEqual((automationDefs.workType as JsonObject).enum, WORK_TYPES);
   assert.deepEqual((automationDefs.authMode as JsonObject).enum, AUTH_MODES);
   assert.deepEqual(
@@ -99,6 +98,7 @@ test("domain-values matches every enum in root schemas/v1/*.schema.json", () => 
   );
 
   assert.deepEqual((runDefs.harnessId as JsonObject).enum, HARNESS_IDS);
+  assert.deepEqual((runDefs.effort as JsonObject).enum, EFFORT_LEVELS);
   assert.deepEqual((runDefs.stopReason as JsonObject).enum, STOP_REASONS);
   assert.deepEqual((runDefs.failureClass as JsonObject).enum, FAILURE_CLASSES);
   assert.deepEqual(
