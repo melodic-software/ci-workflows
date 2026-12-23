@@ -67,8 +67,17 @@ resolve_engine() {
   done
 }
 
+fetch_change_then_base() {
+  retry "git fetch of the change" git fetch -q --no-tags "$@" origin "+$HEAD_SHA:refs/ci-workflows/comment-lint-head"
+  retry "git fetch of its base" git fetch -q --no-tags "$@" origin "+refs/heads/$BASE_REF:$base_tracking"
+}
+
 fetch_change() {
   if [[ $scope == repo ]]; then
+    return 0
+  fi
+  base_tracking="refs/remotes/origin/$BASE_REF"
+  if git merge-base "$base_tracking" "$HEAD_SHA" >/dev/null 2>&1; then
     return 0
   fi
   if [[ -n ${GIT_TOKEN:-} ]]; then
@@ -79,24 +88,17 @@ fetch_change() {
   fi
   unset GIT_TOKEN basic
 
-  base_tracking="refs/remotes/origin/$BASE_REF"
-  head_ref=refs/ci-workflows/comment-lint-head
-  refspecs=("+$HEAD_SHA:$head_ref" "+refs/heads/$BASE_REF:$base_tracking")
+  local depth=50 whole_history=2147483647
   if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then
-    retry "git fetch of the change and its base" git fetch -q --no-tags --depth=50 origin "${refspecs[@]}"
+    fetch_change_then_base --depth="$depth"
   else
-    retry "git fetch of the change and its base" git fetch -q --no-tags origin "${refspecs[@]}"
+    fetch_change_then_base
   fi
-  deepen=50
-  until git merge-base "$base_tracking" "$head_ref" >/dev/null 2>&1; do
-    [[ "$(git rev-parse --is-shallow-repository)" == true ]] ||
-      fail "$HEAD_SHA and origin/$BASE_REF share no merge base"
-    if ((deepen > 1600)); then
-      retry "git fetch of the whole history" git fetch -q --no-tags --unshallow origin "${refspecs[@]}"
-    else
-      retry "git fetch of $deepen more commits" git fetch -q --no-tags --deepen="$deepen" origin "${refspecs[@]}"
-      deepen=$((deepen * 2))
-    fi
+  until git merge-base "$base_tracking" "$HEAD_SHA" >/dev/null 2>&1; do
+    [[ "$(git rev-parse --is-shallow-repository)" == true && $depth -ne $whole_history ]] ||
+      fail "$HEAD_SHA and origin/$BASE_REF share no commit, so the lint cannot tell which comments the change adds. Fix: recreate the branch from $BASE_REF, cherry-pick its own commits onto it, and push it. Not a fix: turning the comment lint off."
+    depth=$((depth > 1600 ? whole_history : depth * 2))
+    fetch_change_then_base --depth="$depth"
   done
 }
 
