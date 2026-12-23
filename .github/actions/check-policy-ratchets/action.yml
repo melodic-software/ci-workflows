@@ -2,8 +2,9 @@ name: Check Policy Ratchets
 description: >-
   Evaluate policy ratchets (`bidiUnicode`, `contextBudgetsKb`, `maxInlineRunLines`,
   `maxInlineScriptLines`, `maxParams`, `noDeepParentTraversal`, `cantFailTests`,
-  and diff-scoped surviving-mutant reporting) via `@melodic-software/automation-core`
-  using monotonic comparison against the base branch. When a base branch is
+  and diff-scoped surviving-mutant reporting) with the engine in
+  melodic-software/standards, using monotonic comparison against the base
+  branch. The check fails when the engine cannot be read. When a base branch is
   set, findings block under either the base revision's ratchet settings or
   the working tree's, so a change can tighten its limits but not raise them.
 

@@ -3,8 +3,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { runPolicyRatchets } from "./run.mjs";
-import { git, ratchetConfig, withRepo } from "./test-repo.mjs";
+import {
+  git,
+  ratchetConfig,
+  runPolicyRatchets,
+  withRepo,
+} from "./test-repo.mjs";
 
 test("a base ref that does not resolve fails closed instead of falling back to the head config", () => {
   withRepo(
