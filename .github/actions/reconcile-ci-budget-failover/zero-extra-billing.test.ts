@@ -35,6 +35,10 @@ describe("owner's rule: zero extra billing", () => {
       [{ const: "primary-budget" }, { const: "pause" }],
     );
 
+    assert.deepEqual(
+      DEFAULT_POLICY.tiers.map((tier) => tier.kind),
+      ["primary-budget", "pause"],
+    );
     const labels = DEFAULT_POLICY.tiers.flatMap((tier) =>
       Object.values(tier.roleTargets),
     );
