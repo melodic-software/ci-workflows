@@ -5,6 +5,7 @@ const { isDeepStrictEqual } = require("node:util");
 
 const {
   fixesCommit,
+  ownsKey,
   parseOfficial,
   readPolicy,
   usesPattern,
@@ -16,9 +17,7 @@ const { readLock } = require("./read-lock.cjs");
 const REWRITTEN = new Set(["unreachable-pin", "tag-commit-mismatch"]);
 
 function isMutableOwnKey(key, repository) {
-  if (!repository || !key) return false;
-  const prefix = `${repository.toLowerCase()}@`;
-  return key.toLowerCase().startsWith(prefix) && !fixesCommit(key);
+  return ownsKey(repository, key) && !fixesCommit(key);
 }
 
 /**
@@ -62,15 +61,11 @@ function classifyFindings(lockFile, findingsFile, repository, policyFile) {
       `not only official entries off their tag or drifted: ${category ?? "unknown"}`,
     );
   }
-  const aside =
-    asideSeeds.length > 0 ? withHolders(asideSeeds, dependencies) : [];
+  const aside = withHolders(asideSeeds, dependencies);
   const asideSet = new Set(aside);
-  const drifted =
-    driftedSeeds.length > 0
-      ? withHolders(driftedSeeds, dependencies).filter(
-          (key) => !asideSet.has(key),
-        )
-      : [];
+  const drifted = withHolders(driftedSeeds, dependencies).filter(
+    (key) => !asideSet.has(key),
+  );
   return { aside, drifted };
 }
 

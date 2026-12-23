@@ -46,6 +46,13 @@ function lockKey(key) {
   return `${key.slice(0, at).toLowerCase()}${key.slice(at)}`;
 }
 
+function ownsKey(repository, key) {
+  return (
+    Boolean(repository) &&
+    key.toLowerCase().startsWith(`${repository.toLowerCase()}@`)
+  );
+}
+
 function fixesCommit(key) {
   return /@[0-9a-f]{40}$/iu.test(key);
 }
@@ -327,16 +334,10 @@ function normalizeRelativeActionPath(rawPath) {
   return isWorkflowPath(normalized) ? null : normalized;
 }
 
-/** Extract a `$/...` self-repository action directory path, or null when not one. */
-function parseSelfRepoActionPath(uses) {
-  if (!uses.startsWith("$/")) return null;
-  return normalizeRelativeActionPath(uses.slice(2));
-}
-
-/** Extract a `./...` or `$/...` in-repository action directory path, or null when not one. */
-function parseInRepoActionPath(uses) {
-  if (!uses.startsWith("./") && !uses.startsWith("$/")) return null;
-  return normalizeRelativeActionPath(uses.slice(2));
+function parseActionPath(uses, prefixes) {
+  return prefixes.some((prefix) => uses.startsWith(prefix))
+    ? normalizeRelativeActionPath(uses.slice(2))
+    : null;
 }
 
 function isSameActionSource(uses, repository, ref) {
@@ -346,24 +347,22 @@ function isSameActionSource(uses, repository, ref) {
   );
 }
 
-function enqueueUnique(queue, seen, value) {
-  if (seen.has(value)) return;
-  seen.add(value);
-  queue.push(value);
+function readRegularFile(file) {
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+  return stat?.isFile() ? fs.readFileSync(file, "utf8") : null;
 }
 
 function localActionText(root, dir) {
-  for (const name of ["action.yml", "action.yaml"]) {
-    const file = `${root}/${dir}/${name}`;
-    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
-    if (stat?.isFile()) return fs.readFileSync(file, "utf8");
-  }
-  return "";
+  return (
+    readRegularFile(`${root}/${dir}/action.yml`) ??
+    readRegularFile(`${root}/${dir}/action.yaml`) ??
+    ""
+  );
 }
 
 function collectLocalAndReferencedPaths(text, context) {
   for (const rawUses of extractUsesValues(text)) {
-    const inRepoPath = parseInRepoActionPath(rawUses);
+    const inRepoPath = parseActionPath(rawUses, ["./", "$/"]);
     if (inRepoPath) {
       if (!context.seen.has(inRepoPath)) {
         context.seen.add(inRepoPath);
@@ -390,10 +389,7 @@ function collectLocalAndReferencedPaths(text, context) {
 function referencedPaths({ repository, ref }, root, workflows = []) {
   const texts = workflows
     .filter((file) => /^\.github\/workflows\/[^/]+\.ya?ml$/u.test(file))
-    .map((file) => {
-      const stat = fs.lstatSync(`${root}/${file}`, { throwIfNoEntry: false });
-      return stat?.isFile() ? fs.readFileSync(`${root}/${file}`, "utf8") : "";
-    });
+    .map((file) => readRegularFile(`${root}/${file}`) ?? "");
   const context = {
     repository,
     ref,
@@ -423,16 +419,16 @@ function readActionFile(repository, path, commit) {
 }
 
 function recordDeclaredUse(rawUses, context) {
-  const selfPath = parseSelfRepoActionPath(rawUses);
+  const selfPath = parseActionPath(rawUses, ["$/"]);
   if (selfPath) {
-    enqueueUnique(context.queue, context.seen, selfPath);
+    context.paths.add(selfPath);
     return;
   }
   const remote = parseRemoteUses(rawUses);
   if (!remote) return;
   if (isSameActionSource(remote, context.repository, context.ref)) {
     if (!isWorkflowPath(remote.path)) {
-      enqueueUnique(context.queue, context.seen, remote.path);
+      context.paths.add(remote.path);
     }
     return;
   }
@@ -445,15 +441,13 @@ function recordDeclaredUse(rawUses, context) {
  * composite actions they use in turn.
  */
 function declaredUses({ repository, ref }, commit, root, workflows) {
-  const queue = referencedPaths({ repository, ref }, root, workflows);
   const context = {
     repository,
     ref,
-    queue,
-    seen: new Set(queue),
+    paths: new Set(referencedPaths({ repository, ref }, root, workflows)),
     declared: new Set(),
   };
-  for (const actionPath of queue) {
+  for (const actionPath of context.paths) {
     const actionText = readActionFile(repository, actionPath, commit);
     for (const rawUses of extractUsesValues(actionText)) {
       recordDeclaredUse(rawUses, context);
@@ -598,11 +592,10 @@ function pending(lockFile, policy, keys) {
 function advancedKinds(policy, beforeFile, afterFile, repository) {
   const before = readLock(beforeFile).dependencies;
   const after = readLock(afterFile).dependencies;
-  const own = `${repository.toLowerCase()}@`;
   const kinds = new Set();
   for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
     if (isDeepStrictEqual(before[key], after[key])) continue;
-    if (key.toLowerCase().startsWith(own)) kinds.add("ci-workflows");
+    if (ownsKey(repository, key)) kinds.add("ci-workflows");
     if (parseOfficial(key, policy)) kinds.add("official");
   }
   for (const kind of kinds) console.log(kind);
@@ -632,11 +625,12 @@ if (require.main === module) {
 
 module.exports = {
   ancestryProblem,
-  declaredUses,
+  commitOf,
   fixesCommit,
   holdOf,
   identityProblem,
   lockKey,
+  ownsKey,
   parseOfficial,
   readPolicy,
   tagTarget,

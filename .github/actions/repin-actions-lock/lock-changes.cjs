@@ -5,10 +5,12 @@ const { isDeepStrictEqual, parseArgs } = require("node:util");
 
 const {
   ancestryProblem,
+  commitOf,
   fixesCommit,
   holdOf,
   identityProblem,
   lockKey,
+  ownsKey,
   parseOfficial,
   readPolicy,
   tagTarget,
@@ -30,9 +32,7 @@ function keepsIdentity(before, after) {
 
 /** Whether `to` is `from` or a later commit on the branch `history` last fetched. */
 function advances(history, from, to) {
-  const [old, next] = [from, to].map(
-    (commit) => /^sha1-([0-9a-f]{40})$/u.exec(commit)?.[1],
-  );
+  const [old, next] = [from, to].map(commitOf);
   if (!old || !next) return false;
   const isAncestor = (a, b) =>
     spawnSync("git", ["-C", history, "merge-base", "--is-ancestor", a, b])
@@ -103,7 +103,6 @@ function unexplainedChanges(
   if (!restChangesAllowed(before.rest, after.rest, addedWorkflows)) {
     problems.push("lines outside dependencies changed");
   }
-  const own = repository && `${repository.toLowerCase()}@`;
   const keys = new Set([
     ...Object.keys(before.dependencies),
     ...Object.keys(after.dependencies),
@@ -119,8 +118,7 @@ function unexplainedChanges(
   for (const key of keys) {
     const old = before.dependencies[key];
     const next = after.dependencies[key];
-    const explained =
-      parseOfficial(key, policy) || (own && key.toLowerCase().startsWith(own));
+    const explained = parseOfficial(key, policy) || ownsKey(repository, key);
     if (!old || !next || !explained || old.commit === next.commit) continue;
     const [was, is] = [old, next].map(
       (entry) => new Set((entry.uses ?? []).map(lockKey)),
@@ -195,7 +193,7 @@ function unexplainedChanges(
       continue;
     }
     const pinned = old && next && fixesCommit(key);
-    if (own && key.toLowerCase().startsWith(own) && !pinned) {
+    if (ownsKey(repository, key) && !pinned) {
       if (!keepsIdentity(old, next)) {
         problems.push(`${key}: more than its commit and uses changed`);
       } else if (history && !advances(history, old.commit, next.commit)) {

@@ -116,6 +116,32 @@ async function writeFailureSummary(core, heading, message) {
     .write();
 }
 
+async function writeOutcomeSummary(core, heading, rows) {
+  await core.summary
+    .addHeading(heading, 4)
+    .addTable([
+      [
+        { data: "Field", header: true },
+        { data: "Value", header: true },
+      ],
+      ...rows,
+    ])
+    .write();
+}
+
+async function mutateOrFail({ github, core, env, mutation, failure }) {
+  try {
+    return await github.graphql(mutation, JSON.parse(env.MUTATION_INPUT));
+  } catch (error) {
+    await writeFailureSummary(
+      core,
+      `${failure}: PR #${env.PR_NUMBER}`,
+      error.message,
+    );
+    throw error;
+  }
+}
+
 export async function fetchState({
   github,
   context,
@@ -190,78 +216,51 @@ export async function arm({ github, core, env: rawEnv = process.env }) {
     core.info(`Auto-merge skipped on #${env.PR_NUMBER}: ${detail}`);
   }
   core.setOutput("auto-merge-status", status);
-  await core.summary
-    .addHeading(`Auto-Merge: PR #${env.PR_NUMBER}`, 4)
-    .addTable([
-      [
-        { data: "Field", header: true },
-        { data: "Value", header: true },
-      ],
-      ["Status", `\`${status}\``],
-      ["Merge method", "`SQUASH`"],
-      ["Head SHA", `\`${env.HEAD_SHA}\``],
-      ["Detail", detail],
-    ])
-    .write();
+  await writeOutcomeSummary(core, `Auto-Merge: PR #${env.PR_NUMBER}`, [
+    ["Status", `\`${status}\``],
+    ["Merge method", "`SQUASH`"],
+    ["Head SHA", `\`${env.HEAD_SHA}\``],
+    ["Detail", detail],
+  ]);
 }
 
 export async function enqueue({ github, core, env: rawEnv = process.env }) {
   const env = resolveReconcileEnv(rawEnv);
-  let detail = "";
-  try {
-    const res = await github.graphql(
-      ENQUEUE_MUTATION,
-      JSON.parse(env.MUTATION_INPUT),
-    );
-    detail = res?.enqueuePullRequest?.mergeQueueEntry?.id || "enqueued";
-  } catch (error) {
-    await writeFailureSummary(
-      core,
-      `Merge Queue Enqueue Failed: PR #${env.PR_NUMBER}`,
-      error.message,
-    );
-    throw error;
-  }
+  const res = await mutateOrFail({
+    github,
+    core,
+    env,
+    mutation: ENQUEUE_MUTATION,
+    failure: "Merge Queue Enqueue Failed",
+  });
+  const detail = res?.enqueuePullRequest?.mergeQueueEntry?.id || "enqueued";
   core.setOutput("auto-merge-status", "enqueued");
-  await core.summary
-    .addHeading(`Merge Queue Enqueued: PR #${env.PR_NUMBER}`, 4)
-    .addTable([
-      [
-        { data: "Field", header: true },
-        { data: "Value", header: true },
-      ],
+  await writeOutcomeSummary(
+    core,
+    `Merge Queue Enqueued: PR #${env.PR_NUMBER}`,
+    [
       ["Status", "`enqueued`"],
       ["Head SHA", `\`${env.HEAD_SHA}\``],
       ["Entry", detail],
-    ])
-    .write();
+    ],
+  );
 }
 
 export async function merge({ github, core, env: rawEnv = process.env }) {
   const env = resolveReconcileEnv(rawEnv);
-  try {
-    await github.graphql(MERGE_MUTATION, JSON.parse(env.MUTATION_INPUT));
-  } catch (error) {
-    await writeFailureSummary(
-      core,
-      `Squash-Merge Failed: PR #${env.PR_NUMBER}`,
-      error.message,
-    );
-    throw error;
-  }
+  await mutateOrFail({
+    github,
+    core,
+    env,
+    mutation: MERGE_MUTATION,
+    failure: "Squash-Merge Failed",
+  });
   core.setOutput("auto-merge-status", "merged");
-  await core.summary
-    .addHeading(`Squash-Merged: PR #${env.PR_NUMBER}`, 4)
-    .addTable([
-      [
-        { data: "Field", header: true },
-        { data: "Value", header: true },
-      ],
-      ["Status", "`merged`"],
-      ["Merge method", "`SQUASH`"],
-      ["Head SHA", `\`${env.HEAD_SHA}\``],
-    ])
-    .write();
+  await writeOutcomeSummary(core, `Squash-Merged: PR #${env.PR_NUMBER}`, [
+    ["Status", "`merged`"],
+    ["Merge method", "`SQUASH`"],
+    ["Head SHA", `\`${env.HEAD_SHA}\``],
+  ]);
 }
 
 export async function dequeue({
@@ -271,16 +270,13 @@ export async function dequeue({
   env: rawEnv = process.env,
 }) {
   const env = resolveReconcileEnv(rawEnv);
-  try {
-    await github.graphql(DEQUEUE_MUTATION, JSON.parse(env.MUTATION_INPUT));
-  } catch (error) {
-    await writeFailureSummary(
-      core,
-      `Merge Queue Dequeue Failed: PR #${env.PR_NUMBER}`,
-      error.message,
-    );
-    throw error;
-  }
+  await mutateOrFail({
+    github,
+    core,
+    env,
+    mutation: DEQUEUE_MUTATION,
+    failure: "Merge Queue Dequeue Failed",
+  });
   await maybePostStaleNeedsHumanDequeueDiagnostic({
     github,
     context,
@@ -288,18 +284,15 @@ export async function dequeue({
     env,
   });
   core.setOutput("auto-merge-status", "dequeued");
-  await core.summary
-    .addHeading(`Merge Queue Dequeued: PR #${env.PR_NUMBER}`, 4)
-    .addTable([
-      [
-        { data: "Field", header: true },
-        { data: "Value", header: true },
-      ],
+  await writeOutcomeSummary(
+    core,
+    `Merge Queue Dequeued: PR #${env.PR_NUMBER}`,
+    [
       ["Status", "`dequeued`"],
       ["Head SHA", `\`${env.HEAD_SHA}\``],
       ["Reason", clean(env.AUTO_MERGE_REASON)],
-    ])
-    .write();
+    ],
+  );
 }
 
 export async function disarm({ github, core, env: rawEnv = process.env }) {
@@ -325,16 +318,9 @@ export async function disarm({ github, core, env: rawEnv = process.env }) {
     core.info(`Auto-merge disarm skipped on #${env.PR_NUMBER}: ${detail}`);
   }
   core.setOutput("auto-merge-status", status);
-  await core.summary
-    .addHeading(`Auto-Merge Disarmed: PR #${env.PR_NUMBER}`, 4)
-    .addTable([
-      [
-        { data: "Field", header: true },
-        { data: "Value", header: true },
-      ],
-      ["Status", `\`${status}\``],
-      ["Head SHA", `\`${env.HEAD_SHA}\``],
-      ["Reason", detail],
-    ])
-    .write();
+  await writeOutcomeSummary(core, `Auto-Merge Disarmed: PR #${env.PR_NUMBER}`, [
+    ["Status", `\`${status}\``],
+    ["Head SHA", `\`${env.HEAD_SHA}\``],
+    ["Reason", detail],
+  ]);
 }
