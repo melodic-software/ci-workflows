@@ -105,16 +105,13 @@ function listenOnce({ gh, subscriptionId, sliceSec, log }) {
 
 function listenUntilSettled({
   gh,
+  now,
+  log,
   subscriptionId,
   options,
   deadlineMs,
   findLatest,
 }) {
-  const now = typeof gh.now === "function" ? () => gh.now() : () => Date.now();
-  const log =
-    typeof gh.logNotice === "function"
-      ? (msg) => gh.logNotice(msg)
-      : (msg) => process.stderr.write(`${msg}\n`);
   let latest = findLatest();
 
   for (
@@ -182,6 +179,8 @@ export function waitForActiveReviewRun({
     if (subscriptionId) {
       const listened = listenUntilSettled({
         gh,
+        now,
+        log,
         subscriptionId,
         options,
         deadlineMs,

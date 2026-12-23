@@ -5,6 +5,14 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 import {
+  flattenPages,
+  ghGraphql,
+  ghRest,
+  isPlainObject,
+  isPositiveInt,
+  parseMergeGroupRef,
+} from "../merge-queue.mjs";
+import {
   isActiveReviewRun,
   isEventWaitEligible,
   waitForActiveReviewRun,
@@ -17,9 +25,6 @@ import {
   evaluateExemptBot,
   evaluateVerdictComment,
   extractMergeQueuePrs,
-  isPlainObject,
-  isPositiveInt,
-  parseMergeGroupRef,
   parseOptions,
   parseTelemetryVerdict,
 } from "./verdict-schema.mjs";
@@ -56,26 +61,8 @@ const MERGE_QUEUE_QUERY = `query($o: String!, $r: String!, $b: String!) {
 
 function createGhClient() {
   return {
-    rest(endpoint, { paginate = false } = {}) {
-      const args = ["api", endpoint];
-      if (paginate) args.push("--paginate", "--slurp");
-      const out = execFileSync("gh", args, {
-        encoding: "utf8",
-        maxBuffer: 32 * 1024 * 1024,
-      });
-      return JSON.parse(out);
-    },
-    queryMergeQueue(vars) {
-      const args = ["api", "graphql", "-f", `query=${MERGE_QUEUE_QUERY}`];
-      for (const [key, val] of Object.entries(vars)) {
-        args.push("-F", `${key}=${val}`);
-      }
-      const out = execFileSync("gh", args, {
-        encoding: "utf8",
-        maxBuffer: 16 * 1024 * 1024,
-      });
-      return JSON.parse(out);
-    },
+    rest: ghRest,
+    queryMergeQueue: (vars) => ghGraphql(MERGE_QUEUE_QUERY, vars),
     readArtifactFile(repo, artifactId, memberName) {
       const tmpDir = mkdtempSync(path.join(os.tmpdir(), "verdict-art-"));
       try {
@@ -176,11 +163,6 @@ function createGhClient() {
   };
 }
 
-function flattenPages(pages) {
-  if (!Array.isArray(pages) || pages.length === 0) return [];
-  return Array.isArray(pages[0]) ? pages.flat() : pages;
-}
-
 function flattenFieldPages(pages, field) {
   if (isPlainObject(pages) && Array.isArray(pages[field])) return pages[field];
   if (!Array.isArray(pages)) return [];
@@ -216,6 +198,53 @@ function readTrustedHumans(actorsFile) {
   return (doc.actors ?? [])
     .filter((a) => a.kind === "human" && isPositiveInt(a.id))
     .map((a) => a.id);
+}
+
+function exemptResult(exemption, run) {
+  return {
+    verdict: "exempt",
+    provenance: `exempt:${exemption.label}`,
+    runUrl: String(run?.html_url ?? ""),
+  };
+}
+
+function listRunArtifacts(gh, options, runId) {
+  return flattenFieldPages(
+    gh.rest(
+      `repos/${options.repository}/actions/runs/${runId}/artifacts?per_page=100`,
+      { paginate: true },
+    ),
+    "artifacts",
+  ).filter((a) => a.workflow_run?.id === runId);
+}
+
+const otelArtifactName = (prNumber, runId, runAttempt) =>
+  `automation-otel-review-${prNumber}-${runId}-${runAttempt}`;
+
+function readVerdictComment({
+  gh,
+  options,
+  prNumber,
+  headSha,
+  verdictCheck,
+  exempt,
+}) {
+  const comments = flattenPages(
+    gh.rest(
+      `repos/${options.repository}/issues/${prNumber}/comments?per_page=100`,
+      { paginate: true },
+    ),
+  );
+  return evaluateVerdictComment({
+    comments,
+    headSha,
+    startedAt: verdictCheck.started_at,
+    completedAt: verdictCheck.completed_at,
+    botLogin: options.verdictBotLogin,
+    botId: options.verdictBotId,
+    exempt,
+    allowCarriedForward: options.allowCarriedForward,
+  });
 }
 
 function resolveExemptStatus({ gh, options, prNumber, headSha, prAuthor }) {
@@ -255,15 +284,8 @@ function resolveExemptStatus({ gh, options, prNumber, headSha, prAuthor }) {
 function verifyArtifactTelemetry({ gh, options, run, prNumber, exempt }) {
   const runId = run.id;
   const runAttempt = run.run_attempt ?? 1;
-  const artifacts = flattenFieldPages(
-    gh.rest(
-      `repos/${options.repository}/actions/runs/${runId}/artifacts?per_page=100`,
-      { paginate: true },
-    ),
-    "artifacts",
-  ).filter((a) => a.workflow_run?.id === runId);
-
-  const expectedName = `automation-otel-review-${prNumber}-${runId}-${runAttempt}`;
+  const artifacts = listRunArtifacts(gh, options, runId);
+  const expectedName = otelArtifactName(prNumber, runId, runAttempt);
   const suffix = `-${runId}-${runAttempt}`;
   const other = artifacts.some(
     (a) =>
@@ -351,21 +373,13 @@ function verifyDispatchRunEvidence({
       };
     }
   }
-  const comments = flattenPages(
-    gh.rest(
-      `repos/${options.repository}/issues/${prNumber}/comments?per_page=100`,
-      { paginate: true },
-    ),
-  );
-  const commentEval = evaluateVerdictComment({
-    comments,
+  const commentEval = readVerdictComment({
+    gh,
+    options,
+    prNumber,
     headSha,
-    startedAt: verdictCheck.started_at,
-    completedAt: verdictCheck.completed_at,
-    botLogin: options.verdictBotLogin,
-    botId: options.verdictBotId,
+    verdictCheck,
     exempt,
-    allowCarriedForward: options.allowCarriedForward,
   });
   if (commentEval.status !== "valid") {
     throw new Error(
@@ -389,14 +403,8 @@ function verifyDispatchCandidate({
   exempt,
 }) {
   const attempt = run.run_attempt ?? 1;
-  const artifacts = flattenFieldPages(
-    gh.rest(
-      `repos/${options.repository}/actions/runs/${run.id}/artifacts?per_page=100`,
-      { paginate: true },
-    ),
-    "artifacts",
-  ).filter((a) => a.workflow_run?.id === run.id);
-  const otelName = `automation-otel-review-${prNumber}-${run.id}-${attempt}`;
+  const artifacts = listRunArtifacts(gh, options, run.id);
+  const otelName = otelArtifactName(prNumber, run.id, attempt);
   const ctxName = `automation-pr-context-${prNumber}-${attempt}`;
   if (!artifacts.some((a) => a.name === otelName || a.name === ctxName)) {
     return null;
@@ -519,21 +527,13 @@ function verifyPassingCommentIfConfigured({
   if (!options.verdictBotLogin || !isPositiveInt(options.verdictBotId)) {
     return "fresh";
   }
-  const comments = flattenPages(
-    gh.rest(
-      `repos/${options.repository}/issues/${prNumber}/comments?per_page=100`,
-      { paginate: true },
-    ),
-  );
-  const commentEval = evaluateVerdictComment({
-    comments,
+  const commentEval = readVerdictComment({
+    gh,
+    options,
+    prNumber,
     headSha,
-    startedAt: verdictCheck.started_at,
-    completedAt: verdictCheck.completed_at,
-    botLogin: options.verdictBotLogin,
-    botId: options.verdictBotId,
+    verdictCheck,
     exempt,
-    allowCarriedForward: options.allowCarriedForward,
   });
   if (commentEval.status !== "valid") {
     throw new Error(
@@ -567,11 +567,7 @@ function evaluateVerdictRun({
     exempt: exemption.exempt,
   });
   if (tel.status === "missing" && exemption.exempt) {
-    return {
-      verdict: "exempt",
-      provenance: `exempt:${exemption.label}`,
-      runUrl: String(run.html_url ?? ""),
-    };
+    return exemptResult(exemption, run);
   }
   if (tel.status !== "valid") {
     throw new Error(
@@ -621,11 +617,7 @@ function evaluateMatchedRun({
     exemption.exempt &&
     (latest.conclusion === "skipped" || latest.status !== "completed")
   ) {
-    return {
-      verdict: "exempt",
-      provenance: `exempt:${exemption.label}`,
-      runUrl: String(latest.html_url ?? ""),
-    };
+    return exemptResult(exemption, latest);
   }
   const resolved = resolveVerdictCandidate({
     latestCheckRun: (suiteId) =>
@@ -646,11 +638,7 @@ function evaluateMatchedRun({
     if (res) return res;
   }
   if (isExemptWithoutVerdict(exemption, resolved, latest)) {
-    return {
-      verdict: "exempt",
-      provenance: `exempt:${exemption.label}`,
-      runUrl: String(latest.html_url ?? ""),
-    };
+    return exemptResult(exemption, latest);
   }
   const dispatchResult = tryWorkflowDispatchVerdict({
     gh,
@@ -777,11 +765,7 @@ export function verifySinglePr(params) {
       });
     }
     if (exemption.exempt) {
-      return {
-        verdict: "exempt",
-        provenance: `exempt:${exemption.label}`,
-        runUrl: "",
-      };
+      return exemptResult(exemption);
     }
     const dispatchResult = tryWorkflowDispatchVerdict({
       gh,

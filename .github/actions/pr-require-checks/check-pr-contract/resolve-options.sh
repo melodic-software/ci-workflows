@@ -3,18 +3,13 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
+# shellcheck source=../gate-helpers.sh
+source "${BASH_SOURCE[0]%/*}/../gate-helpers.sh"
+
 options_json="${OPTIONS_JSON:-}"
 if [[ -z "$options_json" ]]; then
   options_json='{}'
 fi
-
-escape_annotation() {
-  local text="$1"
-  text="${text//'%'/%25}"
-  text="${text//$'\r'/%0D}"
-  text="${text//$'\n'/%0A}"
-  printf '%s' "$text"
-}
 
 reject() {
   local problem="$1" fix="$2"
@@ -156,9 +151,6 @@ if [[ -z "$skip_remote" || "$skip_remote" == false || "$skip_remote" == 0 ]] &&
     reject "base-ref must be a branch name, got '${BASE_REF}'" 'run this action on a pull_request or merge_group event, which supplies it'
   fi
   raw_config_path="${CONFIG_PATH:-automation.json}"
-  if [[ -z "$raw_config_path" ]]; then
-    raw_config_path="automation.json"
-  fi
   # shellcheck disable=SC2310 # validate_config_path reports validation failure via its return code.
   if ! normalized_config_path="$(validate_config_path "$raw_config_path")"; then
     reject "invalid config-path '${raw_config_path}'" "set this step's config-path to a path relative to the repository root, such as automation.json"
@@ -180,13 +172,11 @@ if [[ -z "$skip_remote" || "$skip_remote" == false || "$skip_remote" == 0 ]] &&
   fi
 
   encoded_ref="$(jq -rn --arg ref "$normalized_base_ref" '$ref | @uri')"
-  found_config=false
   found_path=""
   for candidate in "${candidate_paths[@]}"; do
     encoded_path="$(jq -rn --arg p "$candidate" '$p | split("/") | map(@uri) | join("/")')"
     # shellcheck disable=SC2310 # gh_api handles its own errexit; caller inspects GH_HTTP_STATUS.
     if gh_api GET "repos/${REPOSITORY}/contents/${encoded_path}?ref=${encoded_ref}" -H "Accept: application/vnd.github.raw+json"; then
-      found_config=true
       found_path="$candidate"
       break
     elif [[ "$GH_HTTP_STATUS" == "404" ]]; then
@@ -196,7 +186,7 @@ if [[ -z "$skip_remote" || "$skip_remote" == false || "$skip_remote" == 0 ]] &&
     fi
   done
 
-  if [[ "$found_config" == true ]]; then
+  if [[ -n "$found_path" ]]; then
     config_fix="open a pull request that corrects ${found_path}. This check reads the copy on ${normalized_base_ref}, so it stays red on that pull request too, and an organization owner has to merge it"
     if ! jq -e 'type == "object"' <"$gh_stdout" >/dev/null 2>&1; then
       reject "${found_path} at ${REPOSITORY}@${normalized_base_ref} must be a valid JSON object" "$config_fix"
@@ -215,18 +205,15 @@ exempt_authors=""
 enforce_hold_label="true"
 allow_forks="false"
 
-if jq -e 'has("draft") and (.draft != null)' <<<"$config_options_json" >/dev/null 2>&1; then
-  draft="$(jq -r '.draft | tostring' <<<"$config_options_json")"
-fi
-if jq -e 'has("exempt-authors") and (.["exempt-authors"] != null)' <<<"$config_options_json" >/dev/null 2>&1; then
-  exempt_authors="$(jq -r '.["exempt-authors"] | tostring' <<<"$config_options_json")"
-fi
-if jq -e 'has("enforce-hold-label") and (.["enforce-hold-label"] != null)' <<<"$config_options_json" >/dev/null 2>&1; then
-  enforce_hold_label="$(jq -r '.["enforce-hold-label"] | tostring' <<<"$config_options_json")"
-fi
-if jq -e 'has("allow-forks") and (.["allow-forks"] != null)' <<<"$config_options_json" >/dev/null 2>&1; then
-  allow_forks="$(jq -r '.["allow-forks"] | tostring' <<<"$config_options_json")"
-fi
+read_policy_options() {
+  local json="$1"
+  read_json_option "$json" draft draft
+  read_json_option "$json" exempt-authors exempt_authors
+  read_json_option "$json" enforce-hold-label enforce_hold_label
+  read_json_option "$json" allow-forks allow_forks
+}
+
+read_policy_options "$config_options_json"
 
 if [[ -n "${DRAFT:-}" ]]; then
   draft="$DRAFT"
@@ -241,18 +228,7 @@ if [[ -n "${ALLOW_FORKS:-}" ]]; then
   allow_forks="$ALLOW_FORKS"
 fi
 
-if jq -e 'has("draft") and (.draft != null)' <<<"$options_json" >/dev/null 2>&1; then
-  draft="$(jq -r '.draft | tostring' <<<"$options_json")"
-fi
-if jq -e 'has("exempt-authors") and (.["exempt-authors"] != null)' <<<"$options_json" >/dev/null 2>&1; then
-  exempt_authors="$(jq -r '.["exempt-authors"] | tostring' <<<"$options_json")"
-fi
-if jq -e 'has("enforce-hold-label") and (.["enforce-hold-label"] != null)' <<<"$options_json" >/dev/null 2>&1; then
-  enforce_hold_label="$(jq -r '.["enforce-hold-label"] | tostring' <<<"$options_json")"
-fi
-if jq -e 'has("allow-forks") and (.["allow-forks"] != null)' <<<"$options_json" >/dev/null 2>&1; then
-  allow_forks="$(jq -r '.["allow-forks"] | tostring' <<<"$options_json")"
-fi
+read_policy_options "$options_json"
 
 exempt_authors="$(jq -rn --arg shared "$shared_exempt_authors" --arg added "$exempt_authors" '
   reduce ("\($shared),\($added)" | split(",")[] | gsub("^\\s+|\\s+$"; "") | select(. != "")) as $author
