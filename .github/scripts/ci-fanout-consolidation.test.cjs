@@ -628,7 +628,7 @@ test("ci-status passes a skipped lane only when change detection or the event ex
     gated,
   );
   for (const [lane, scope] of [
-    ["test-contracts", "shell"],
+    ["test-contracts", "python"],
     ["pr-audit-workflows", "zizmor"],
     ["pr-run-checks-go", "go"],
   ]) {
@@ -852,19 +852,10 @@ test("root CI runs this repository's own test suite in a gating lane", () => {
   );
   const lane = ciWorkflow.slice(laneStart, laneEnd);
   assert.match(lane, /uses: \$\/\.github\/workflows\/_pr-test-contracts\.yml/u);
-  const childWorkflow = fs.readFileSync(
-    path.join(repositoryRoot, ".github", "workflows", "_pr-test-contracts.yml"),
-    "utf8",
-  );
   assert.match(ciWorkflow, /needs: \[[^\]]*test-contracts[^\]]*\]/u);
   assert.match(
     ciWorkflow,
     /^ {12}selector-contract:\n {14}\.github\/\*\*$/mu,
     "the lane's path filter must admit a .github/scripts change",
-  );
-  assert.match(
-    childWorkflow,
-    /- name: Check shell formatting\n {8}uses: \S+\/\.github\/actions\/shfmt\n {6}- /u,
-    "shfmt must take no paths input, so its tracked-file discovery covers .github/scripts",
   );
 });

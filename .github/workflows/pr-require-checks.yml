@@ -77,12 +77,6 @@ jobs:
               **/NuGet.Config
               **/.editorconfig
               global.json
-            shell:
-              .github/**
-              fixtures/shell/**
-              **/*.sh
-              **/*.bash
-              **/.editorconfig
             actionlint:
               .github/**
               fixtures/composite-action/**
@@ -91,8 +85,6 @@ jobs:
               fixtures/workflow-naming/**
             jsonschema:
               .github/**
-              automation.json
-              schemas/**
               **/action.yml
               **/action.yaml
             selector-contract:
@@ -166,6 +158,10 @@ jobs:
           .github/**
         osv-scanner:
           .github/**
+        psscriptanalyzer:
+          .github/actions/download-standards/**
+          .github/actions/psscriptanalyzer/**
+          .github/workflows/run-checks.yml
 
   check-managed-files:
     name: Check Managed Files
@@ -188,7 +184,7 @@ jobs:
   test-contracts:
     name: Test Contracts
     needs: detect-changes
-    if: ${{ !cancelled() && !startsWith(needs.detect-changes.outputs.skipped, ',powershell,reference-integrity,python,typescript,dotnet,shell,actionlint,workflow-naming,jsonschema,selector-contract,zizmor-fleet,') }}
+    if: ${{ !cancelled() && !startsWith(needs.detect-changes.outputs.skipped, ',powershell,reference-integrity,python,typescript,dotnet,actionlint,workflow-naming,jsonschema,selector-contract,zizmor-fleet,') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_pr-test-contracts.yml
@@ -238,7 +234,7 @@ jobs:
             {
               "scope-job": "detect-changes",
               "scope-outputs": {
-                "test-contracts": "${{ !startsWith(needs.detect-changes.outputs.skipped, ',powershell,reference-integrity,python,typescript,dotnet,shell,actionlint,workflow-naming,jsonschema,selector-contract,zizmor-fleet,') }}",
+                "test-contracts": "${{ !startsWith(needs.detect-changes.outputs.skipped, ',powershell,reference-integrity,python,typescript,dotnet,actionlint,workflow-naming,jsonschema,selector-contract,zizmor-fleet,') }}",
                 "pr-audit-workflows": "${{ !contains(needs.detect-changes.outputs.skipped, ',zizmor,') }}",
                 "pr-run-checks-go": "${{ !contains(needs.detect-changes.outputs.skipped, ',go,') }}"
               },
