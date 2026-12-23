@@ -50,6 +50,7 @@ export const withOtelTelemetry: ExecutionMiddleware = async (ctx, next) => {
     credentialRef: ctx.invocation.credential.envVar,
     runId: ctx.runId,
     model: ctx.invocation.model,
+    responseModel: ctx.outcome?.modelsUsed?.[0],
     genAiSystem,
     turnsUsed: ctx.outcome?.turnsUsed ?? 0,
     ...(ctx.invocation.maxTurns !== undefined

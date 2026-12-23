@@ -250,6 +250,9 @@ export function buildAutomationSpanAttributes(
     attrs["automation.cost_usd"] = input.costUsd;
   }
   setOptionalText(attrs, "automation.capability", input.capability);
+  if (input.turnsUsed > 0) {
+    setOptionalText(attrs, "gen_ai.response.model", input.responseModel);
+  }
   if (failureClass !== undefined) {
     attrs["automation.failure_class"] = failureClass;
   }

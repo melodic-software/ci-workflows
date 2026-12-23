@@ -332,6 +332,7 @@ export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (
       : {}),
   });
 
+  const answeringModel = outcome.modelsUsed?.[0];
   const runResult = buildRunResult({
     runId: ctx.runId,
     runAttempt: ctx.runAttempt,
@@ -347,7 +348,10 @@ export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (
     routing: ctx.routing,
     outcome,
     maxTurns: ctx.invocation.maxTurns,
-    judgeProvenance: ctx.judgeProvenance,
+    judgeProvenance:
+      ctx.judgeProvenance !== undefined && answeringModel !== undefined
+        ? { ...ctx.judgeProvenance, resolvedModelId: answeringModel }
+        : ctx.judgeProvenance,
     workItemRef: ctx.workItemRef,
     changeRef: ctx.changeRef,
     delivery: ctx.delivery,

@@ -65,6 +65,9 @@ function recordMainResponse(
     msg.model !== "<synthetic>"
   ) {
     state.mainMessageIds.add(msg.id);
+    if (typeof msg.model === "string") {
+      state.answeringModel = msg.model;
+    }
   }
 }
 

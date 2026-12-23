@@ -36,10 +36,6 @@ test("DEFAULT_STAGE_ROUTING sets unhobbled turn backstops, default-on pre-push c
   assert.equal(DEFAULT_STAGE_ROUTING["security-review"]?.maxTurns, 40);
   assert.equal(DEFAULT_STAGE_ROUTING["code-simplification"]?.maxTurns, 45);
   assert.equal(DEFAULT_STAGE_ROUTING["code-tidying"]?.maxTurns, 35);
-  assert.equal(
-    DEFAULT_STAGE_ROUTING["spec-verify"]?.profile?.capabilityTier,
-    "balanced",
-  );
   assert.equal(DEFAULT_STAGE_ROUTING["spec-verify"]?.enabled, false);
   assert.equal(DEFAULT_STAGE_ROUTING["spec-verify"]?.maxTurns, 35);
   assert.equal(DEFAULT_STAGE_ROUTING["spec-verify"]?.mode, "enforcing");
@@ -57,4 +53,33 @@ test("DEFAULT_STAGE_ROUTING sets unhobbled turn backstops, default-on pre-push c
     DEFAULT_AUTOMATION_CONFIG.implementation.inlineRefine.enabled,
     false,
   );
+});
+
+test("each default stage names its level", () => {
+  const levels = Object.fromEntries(
+    Object.entries(DEFAULT_STAGE_ROUTING).map(([stage, { profile }]) => [
+      stage,
+      profile?.capabilityTier,
+    ]),
+  );
+  assert.deepEqual(levels, {
+    "work-triage": "balanced",
+    "triage-work-item": "balanced",
+    triage: "balanced",
+    exploration: "balanced",
+    research: "frontier",
+    "work-implementation": "frontier",
+    "code-review": "frontier",
+    "security-review": "frontier",
+    "spec-verify": "frontier",
+    specVerify: "frontier",
+    "merge-risk-classifier": "frontier",
+    "pull-request-unblocking": "balanced",
+    "code-simplification": "balanced",
+    "code-tidying": "balanced",
+    "architecture-scanning": "frontier",
+    "mutation-testing": "balanced",
+  });
+  assert.equal(DEFAULT_STAGE_ROUTING["code-review"]?.effort, "medium");
+  assert.equal(DEFAULT_STAGE_ROUTING["spec-verify"]?.effort, "medium");
 });
