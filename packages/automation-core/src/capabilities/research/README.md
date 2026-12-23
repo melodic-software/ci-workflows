@@ -4,6 +4,6 @@ Zero-I/O single-owner `#1456` architecture research planning and compensation ca
 
 ## Exports
 
-- `planInvestigationPhases` & `buildInvestigationBranchName`: produces deterministic research phases, handles `needs-prototype` with an explicit spike phase instead of silent no-op, and sets `investigation/item-<id>` branch naming.
+- `planInvestigationPhases` & `buildInvestigationBranchName`: produces deterministic research phases and sets `investigation/item-<id>` branch naming.
 - `planInvestigationCompensation`: plans branch cleanup and escalation steps when research fails mid-flight.
 - `renderInvestigationComment`: renders `<!-- automation-research -->` sticky cards.

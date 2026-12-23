@@ -77,6 +77,7 @@ export {
   EXECUTABLE_MODE,
   GITLINK_MODE,
   isExpectedHeadMismatchError,
+  isRestrictedPath,
   parseGitRawCachedDiff,
   REGULAR_MODE,
   RESTRICTED_EXACT_PATHS,

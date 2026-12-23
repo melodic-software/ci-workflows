@@ -74,6 +74,14 @@ runs:
         stage: ${{ inputs.stage }}
         payload-file: ${{ inputs.structured-output-file || inputs.run-result-file }}
 
+    - name: Warn about harness problems
+      if: ${{ steps.harness-problems.outputs.harness-problems != '' && steps.harness-problems.outputs.harness-problems != '0' }}
+      shell: bash
+      env:
+        STAGE: ${{ inputs.stage }}
+        COUNT: ${{ steps.harness-problems.outputs.harness-problems }}
+      run: echo "::warning title=Harness problems::$STAGE reported $COUNT problem(s) with its task or environment; the job summary lists them."
+
     - name: Upload workspace patch artifact
       if: ${{ inputs.patch-artifact-path != '' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -234,6 +234,42 @@ test("workspace patch validator detects read-only violations and exports diff pa
     assert.equal(roReport.runResult.failureClass, "policy-denied");
     assert.equal(roReport.runResult.stopReason, "policy-blocked");
 
+    for (const [stdout, exportPatchOnSuccess, status, problem] of [
+      ["?? coverage/\n", false, "pass", "left untracked files: coverage/"],
+      ["?? coverage/\n", true, "fail", "modified workspace paths: coverage/"],
+      ["D  a.ts\n?? a.ts\n", false, "fail", "modified workspace paths: a.ts"],
+    ] as const) {
+      let statusCalls = 0;
+      const report = await pipeline.run({
+        runId: "gh-run-104",
+        stage: "exploration",
+        harness: "codex-cli",
+        provider: "openai",
+        allowedEffects: ["read-only"],
+        routing: {
+          workType: "exploration",
+          capabilityTier: "balanced",
+          enforcement: "catalog-enforced",
+        },
+        invocation: makeInvocation(tempRoot, {
+          model: "gpt-5.4",
+          stage: "exploration",
+        }),
+        outputDir: outRo,
+        promptText: "Explore",
+        exportPatchOnSuccess,
+        gitExecutor: async () => {
+          statusCalls += 1;
+          return { exitCode: 0, stdout: statusCalls === 1 ? "" : stdout };
+        },
+      });
+      assert.equal(report.runResult.status, status, problem);
+      assert.equal(report.outcome.patchPath, undefined);
+      assert.deepEqual(report.runResult.harnessProblems, [
+        `Read-only stage ${problem}`,
+      ]);
+    }
+
     let rwStatusCalls = 0;
     const rwReport = await pipeline.run({
       runId: "gh-run-103",
@@ -338,7 +374,7 @@ test("openai-compatible-http transport executes over loopback HTTP without leaki
     });
     assert.equal(report.runResult.status, "pass");
     assert.deepEqual(report.outcome.structuredOutput, { status: "pass" });
-    assert.equal(report.runResult.discloseLimits?.maxTurns, true);
+    assert.equal(report.runResult.discloseLimits?.maxTurns, false);
     assert.ok(
       typeof report.runResult.discloseLimits?.timeoutMs === "number" &&
         report.runResult.discloseLimits.timeoutMs > 0,

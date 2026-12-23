@@ -11,7 +11,7 @@ Run a Loop 3 scheduled/manual maintenance tidying pass across the target scope i
 
 ## Rules
 
-1. Scope edits strictly to `targets` and `scope` (never modify frozen legacy directories, lockfiles, or unrelated modules).
+1. Scope edits strictly to `targets` and `scope` (never modify frozen legacy directories, lockfiles, or unrelated modules). Leave `.github/`, `.claude/`, `.githooks/`, `.gitmodules`, `automation.json`, and `lefthook.yml` unchanged: the publisher rejects the whole patch if it touches any of them.
 2. Protect public exports, schema contracts, and tested extension points (`protectedSkipped`); remove only provably dead code, unused imports/branches, and zero-info comments.
 3. Review `advisory_clones` as optional hints only; consolidate genuine structural duplication into shared helpers only when behavior stays identical and tests remain green, ignoring any coincidental matches.
 4. Run repository build, typecheck, lint, and unit test verification after all edits and record exact `verification_command` and `verification_passed` values.

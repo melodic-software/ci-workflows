@@ -14,6 +14,7 @@ import {
   renderInvestigationComment,
   renderStageStepSummary,
 } from "#automation-core";
+import { asRecord } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readPayload } from "./shared.ts";
 
@@ -96,6 +97,28 @@ function readStageInvestigationFiles(
   return files;
 }
 
+const MAX_LISTED_FILES = 20;
+
+/** The report's own summary and file list. The implementing agent sees these, not the report. */
+function describeInvestigationFile(
+  file: { readonly fileName: string; readonly content: string },
+  summaries: unknown,
+): readonly string[] {
+  const entry = asRecord(asRecord(summaries)?.[file.fileName]);
+  const summary =
+    typeof entry?.summary === "string" ? entry.summary.trim() : "";
+  const affected = toStringArray(entry?.affectedFiles);
+  const more = affected.length - MAX_LISTED_FILES;
+  return [
+    `${file.fileName}: ${summary || file.content.slice(0, 120)}`,
+    ...(affected.length > 0
+      ? [
+          `${file.fileName} affected files: ${affected.slice(0, MAX_LISTED_FILES).join(", ")}${more > 0 ? `, and ${more} more` : ""}`,
+        ]
+      : []),
+  ];
+}
+
 function handleRenderInvestigationComment(
   ctx: CommandExecutionContext,
 ): CommandResult {
@@ -128,7 +151,7 @@ function handleRenderInvestigationComment(
         : `Investigation updated (${files.length} file(s), events: ${events.join(", ") || "none"})`,
     recommendations: [
       ...toStringArray(payload.recommendations),
-      ...files.map((f) => `${f.fileName}: ${f.content.slice(0, 120)}`),
+      ...files.flatMap((f) => describeInvestigationFile(f, payload.summaries)),
     ],
   });
   if (

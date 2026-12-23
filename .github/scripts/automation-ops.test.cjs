@@ -583,6 +583,16 @@ test("partitioned-leg-ops honors stageFlags provider and single-partition fallba
   assert.equal(claudeFail.run, true);
   assert.equal(claudeFail.fallbackReason, "limit-stop");
 
+  const turnCap = selectPendingPartitionsPlan({
+    stage: "work-implementation",
+    stageFlags: "primary=true;metered=false;partitions=1;provider=claude",
+    priorLeg: "primary",
+    priorResult: "failure",
+    priorFailureClass: "max-turns",
+    partitionMatrixJson: singleMatrix,
+  });
+  assert.equal(turnCap.run, false);
+
   const anthropicHandoff = selectPendingPartitionsPlan({
     stage: "code-review",
     stageFlags: "primary=true;metered=false;partitions=1;provider=anthropic",

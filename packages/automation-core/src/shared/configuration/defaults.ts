@@ -119,12 +119,10 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
     "code-review": {
       enabled: true,
       mode: "enforcing",
-      escalateOn: ["findings"],
     },
     "security-review": {
       enabled: true,
       mode: "enforcing",
-      escalateOn: ["findings"],
     },
     "spec-verify": {
       enabled: false,

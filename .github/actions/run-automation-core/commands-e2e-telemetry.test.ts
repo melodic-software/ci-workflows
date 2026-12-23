@@ -276,6 +276,7 @@ test("report-harness-problems reads run-result.v1.json and publishes only a coun
         failureClass: "max-turns",
         stopReason: "max-turns",
         harnessProblemsCount: 2,
+        effort: "high",
         harnessProblems: [
           `curl failed with ${leakedToken}`,
           "bwrap denied /tmp",
@@ -319,6 +320,7 @@ test("report-harness-problems reads run-result.v1.json and publishes only a coun
 
     const meta = lifecycleRecord?.dispatchMetadata as Record<string, unknown>;
     assert.equal(meta.harnessProblemsCount, 2);
+    assert.equal(meta.effort, "high");
     assert.equal("harnessProblems" in meta, false);
     for (const file of [otelOutputFile, lifecycleOutputFile]) {
       assert.doesNotMatch(readFileSync(file, "utf8"), /curl failed|bwrap/u);

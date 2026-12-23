@@ -57,6 +57,25 @@ function recordClaudeAssistantBlock(
   }
 }
 
+/**
+ * `--max-turns` stops the main agent after that many model responses. Claude Code writes one event
+ * per content block, so a response is its message id. The result's `num_turns` also counts every
+ * tool result, so a run with parallel tool calls reports more turns than its cap and still succeeds.
+ */
+function recordMainResponse(
+  state: MutableParseState,
+  obj: Record<string, unknown>,
+): void {
+  const msg = asRecord(obj.message);
+  if (
+    typeof obj.parent_tool_use_id !== "string" &&
+    typeof msg?.id === "string" &&
+    msg.model !== "<synthetic>"
+  ) {
+    state.mainMessageIds.add(msg.id);
+  }
+}
+
 /** Tracks whether the last result for a document of the main agent was a refusal. */
 function recordDocumentCalls(
   state: MutableParseState,
@@ -110,7 +129,10 @@ function handleClaudeResult(
   state.usage = usage;
   state.costUsd = extractResultCostUsd(obj) ?? state.costUsd;
   state.durationMs = extractResultDurationMs(obj) ?? state.durationMs;
-  if (typeof obj.num_turns === "number" && obj.num_turns > 0) {
+  if (state.mainMessageIds.size > 0) {
+    state.turnsUsed = state.mainMessageIds.size;
+    state.mainMessageIds.clear();
+  } else if (typeof obj.num_turns === "number" && obj.num_turns > 0) {
     state.turnsUsed = Math.trunc(obj.num_turns);
   }
   if (obj.structured_output !== undefined) {
@@ -183,6 +205,7 @@ export function handleClaudeEvent(
   }
   if (eventType === "assistant") {
     recordDocumentCalls(state, obj);
+    recordMainResponse(state, obj);
     state.turnsUsed += 1;
     const msg = asRecord(obj.message);
     const model = typeof msg?.model === "string" ? msg.model : undefined;

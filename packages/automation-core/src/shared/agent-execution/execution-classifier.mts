@@ -9,7 +9,6 @@ import type { FailureClass } from "#shared/kernel/index.ts";
 
 export interface ClassifyExecutionFileOptions {
   readonly timedOut?: boolean | undefined;
-  readonly maxTurns?: string | undefined;
   readonly installFailed?: boolean | undefined;
   readonly detectCreditStop?: boolean | undefined;
   readonly exitCode?: number | null | undefined;
@@ -292,7 +291,6 @@ function resolveLastMessageClass(
 ): { readonly failureClass: FailureClass; readonly errorType: string | null } {
   const {
     timedOut = false,
-    maxTurns = "",
     detectCreditStop = false,
     exitCode = null,
   } = options;
@@ -304,13 +302,7 @@ function resolveLastMessageClass(
   if (typeof status === "number") {
     return { failureClass: classFromStatus(status), errorType: null };
   }
-  const exceededTurns =
-    last.subtype === "success" &&
-    /^\d{1,6}$/u.test(maxTurns) &&
-    typeof last.num_turns === "number" &&
-    Number.isInteger(last.num_turns) &&
-    last.num_turns > Number(maxTurns);
-  if (last.subtype === "error_max_turns" || exceededTurns) {
+  if (last.subtype === "error_max_turns") {
     return { failureClass: "max-turns", errorType: null };
   }
   const text = (Array.isArray(last.errors) ? last.errors : [])

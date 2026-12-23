@@ -189,7 +189,7 @@ test("a run that used every turn classifies as max-turns", () => {
   ]);
 });
 
-test("an error result past the caller's cap keeps its errors[] class", () => {
+test("an error result keeps its errors[] class", () => {
   const file = writeExecution([
     {
       type: "result",
@@ -201,13 +201,10 @@ test("an error result past the caller's cap keeps its errors[] class", () => {
       ],
     },
   ]);
-  assert.equal(
-    classifyExecutionFile(file, { maxTurns: "15" }).failureClass,
-    "auth",
-  );
+  assert.equal(classifyExecutionFile(file).failureClass, "auth");
 });
 
-test("a success result past the caller's cap classifies as max-turns", () => {
+test("a success result is not a turn stop, however many turns it reports", () => {
   writeExecution([
     {
       type: "result",
@@ -217,19 +214,9 @@ test("a success result past the caller's cap classifies as max-turns", () => {
       duration_ms: 65265,
     },
   ]);
-  const classify = (maxTurns) =>
-    classifyExecutionFile(executionFile, { maxTurns }).failureClass;
-  assert.equal(classify("15"), "max-turns");
-  assert.equal(classify("16"), "other");
-  assert.equal(classify(""), "other");
-  assert.equal(classify("fifteen"), "other");
-  assert.equal(
-    classifyExecutionFile(executionFile, { maxTurns: "15", timedOut: true })
-      .failureClass,
-    "timeout",
-  );
+  assert.equal(classifyExecutionFile(executionFile).failureClass, "other");
   assertClass(
-    "429 past the cap",
+    "429 after many turns",
     "rate-limit",
     resultMessage(429, { num_turns: 16 }),
   );

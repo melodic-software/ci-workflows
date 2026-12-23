@@ -66,6 +66,7 @@ export function parseAgentStream(
     modelsUsed: new Set(),
     problems: [],
     documentCallIds: new Set(),
+    mainMessageIds: new Set(),
     documentRefused: false,
     limitRejected: false,
     apiErrorStatus: undefined,

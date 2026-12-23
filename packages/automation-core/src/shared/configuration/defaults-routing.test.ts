@@ -24,6 +24,13 @@ test("DEFAULT_STAGE_ROUTING sets unhobbled turn backstops, default-on pre-push c
     DEFAULT_STAGE_ROUTING["pull-request-unblocking"]?.escalationEffort,
     "xhigh",
   );
+  for (const [stage, config] of Object.entries(DEFAULT_STAGE_ROUTING)) {
+    assert.equal(
+      config.escalateOn === undefined,
+      config.escalationEffort === undefined,
+      `${stage}: escalateOn does nothing without an escalationEffort`,
+    );
+  }
   assert.equal(DEFAULT_STAGE_ROUTING["work-triage"]?.maxTurns, 25);
   assert.equal(DEFAULT_STAGE_ROUTING["code-review"]?.maxTurns, 35);
   assert.equal(DEFAULT_STAGE_ROUTING["security-review"]?.maxTurns, 40);

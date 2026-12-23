@@ -262,7 +262,6 @@ function reportLaneOutcome({
   const timedOut = now() / 1000 - startedAt >= budgetMinutes * 60;
   const classified = classifyExecutionFile(executionFile, {
     timedOut,
-    maxTurns: env.MAX_TURNS ?? "",
     installFailed: env.INSTALL_OUTCOME === "failure",
   });
   const { reviewDetail } = classified;

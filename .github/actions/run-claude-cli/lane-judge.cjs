@@ -225,7 +225,6 @@ function judgeLeg({
   executionFile,
   exitCode,
   timedOut,
-  maxTurns,
   limitResets = null,
 }) {
   const messages = readMessages(executionFile) ?? [];
@@ -238,7 +237,6 @@ function judgeLeg({
   }
   let { failureClass } = classifyExecutionFile(executionFile, {
     timedOut,
-    maxTurns,
     detectCreditStop: leg.leg === "api-key",
     exitCode,
   });
