@@ -270,6 +270,9 @@ test("an exclusion list that cannot be used stops the check", () => {
     "not json",
     '[{"glob":"**"}]',
     '[{"glob":"**","reason":" "}]',
+    '[{"glob":"**","rule":"","reason":"x"}]',
+    '[{"glob":"**","rule":["PSPlanted"],"reason":"x"}]',
+    '[{"glob":"**","rules":"PSPlanted","reason":"x"}]',
     '["**"]',
   ]) {
     const { status, stderr } = analyzeWithExclusions(exclusions, {

@@ -132,8 +132,12 @@ function ConvertFrom-ExclusionList {
     )
 
     foreach ($entry in ($Json.Trim() ? ($Json | ConvertFrom-Json -AsHashtable -NoEnumerate) : @())) {
-        if ($entry -isnot [hashtable] -or -not "$($entry['glob'])".Trim() -or -not "$($entry['reason'])".Trim()) {
-            throw 'an entry has no glob or no reason'
+        $isUsable = $entry -is [hashtable] -and $entry.ContainsKey('glob') -and $entry.ContainsKey('reason') -and
+        -not ($entry.GetEnumerator() | Where-Object {
+                $_.Key -cnotin 'glob', 'rule', 'reason' -or $_.Value -isnot [string] -or -not $_.Value.Trim()
+            })
+        if (-not $isUsable) {
+            throw 'an entry takes only a glob, a reason and an optional rule, each a text that is not blank'
         }
         @{
             Glob    = $entry.glob
