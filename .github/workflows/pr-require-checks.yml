@@ -62,7 +62,10 @@ jobs:
               **/*.tsx
               **/biome.json
             dotnet:
-              .github/**
+              .github/workflows/pr-require-checks.yml
+              .github/workflows/_pr-test-contracts.yml
+              .github/actions/dotnet-build/**
+              .github/actions/dotnet-format/**
               fixtures/dotnet/**
               **/*.cs
               **/*.csproj
@@ -119,12 +122,19 @@ jobs:
               .github/scripts/check-workflow-call-surface.cjs
               .github/actions/download-standards/**
             go:
-              .github/**
+              .github/workflows/pr-require-checks.yml
+              .github/workflows/pr-run-checks-go.yml
+              .github/actions/_shared/**
+              .github/actions/govulncheck/**
+              .github/actions/install-golangci-lint/**
+              .github/actions/run-go-checks/**
+              .github/actions/run-govulncheck/**
+              .github/actions/validate-go-paths/**
               fixtures/go/**
               **/*.go
               **/go.mod
               **/go.sum
-              **/.golangci.yml
+              **/.golangci*.yml
             zizmor:
               .github/**
               **/action.yml
