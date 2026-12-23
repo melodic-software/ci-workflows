@@ -1,4 +1,5 @@
 import type { ExactContextBudget } from "#shared/kernel/index.ts";
+import { DEFAULT_RATCHETS_FROM_POLICY } from "./defaults.ts";
 import type { Rejection } from "./types.ts";
 import { isPlainObject, readOptionalPositiveInt } from "./validators.ts";
 
@@ -67,7 +68,7 @@ export function parseContextBudgets(
   raw: unknown,
   rejections: Rejection[],
 ): Readonly<Record<string, ExactContextBudget>> {
-  if (raw === undefined) return {};
+  if (raw === undefined) return DEFAULT_RATCHETS_FROM_POLICY.contextBudgets;
   if (!isPlainObject(raw)) {
     rejections.push({
       path: "checks.ratchets.contextBudgets",

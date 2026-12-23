@@ -37,6 +37,10 @@ const CHECKS_KEYS: ReadonlySet<string> = new Set([
   "statefulVerification",
 ]);
 const EXECUTION_MODES = new Set<PipelineExecutionMode>(["parallel", "sync"]);
+const CUSTOM_CHECK_MODES = new Set<"advisory" | "enforcing">([
+  "advisory",
+  "enforcing",
+]);
 const STATEFUL_MODES = new Set<"tui" | "web" | "api">(["tui", "web", "api"]);
 const TELEMETRY_SINKS = new Set<
   "step-summary" | "jsonl-artifact" | "otlp-http"
@@ -76,9 +80,16 @@ function parseCustomChecks(
     }
     const id = readOptionalString(entry, "id", path, rejections);
     const command = readOptionalString(entry, "command", path, rejections);
-    const modeRaw = readOptionalString(entry, "mode", path, rejections);
-    const mode =
-      modeRaw === "advisory" || modeRaw === "enforcing" ? modeRaw : undefined;
+    const mode = readOptionalEnum(
+      entry,
+      "mode",
+      path,
+      {
+        allowed: CUSTOM_CHECK_MODES,
+        message: 'Expected "advisory" or "enforcing"',
+      },
+      rejections,
+    );
     const paths = readOptionalStringArray(entry, "paths", path, rejections);
     if (id !== undefined && command !== undefined) {
       parsed.push({
