@@ -4,8 +4,15 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 import { parseOptionsObject } from "../../scripts/merge-action-options.mts";
+import { isOnBaseBranch, readBaseDocument } from "./base-document.ts";
+import {
+  MODES_BY_STRICTNESS,
+  type Settings,
+  settingsKeptFromBase,
+  strictestSettings,
+} from "./strictest-settings.ts";
 
-export type CheckMode = "auto" | "enforcing" | "advisory";
+export type CheckMode = (typeof MODES_BY_STRICTNESS)[number];
 
 export interface ResolveRunChecksParams {
   readonly rootDir?: string;
@@ -13,9 +20,28 @@ export interface ResolveRunChecksParams {
   readonly optionsJson?: string;
   readonly runManagedFilesGuard?: boolean | string;
   readonly runZizmor?: boolean | string;
+  readonly baseRef?: string;
 }
 
-const VALID_MODES = new Set<CheckMode>(["auto", "enforcing", "advisory"]);
+export interface ResolvedRunChecks {
+  readonly outputs: Record<string, string>;
+  readonly keptFromBase: readonly string[];
+  readonly baseSource: string;
+  readonly baseWarning: string;
+  readonly removedConfigs: readonly RemovedConfig[];
+}
+
+interface RemovedConfig {
+  readonly check: string;
+  readonly file: string;
+}
+
+const POLICY_DOC =
+  "https://github.com/melodic-software/ci-workflows/blob/main/docs/automation-policy.md";
+const SETTINGS_GUIDE = `${POLICY_DOC}#a-change-cannot-loosen-its-own-checks`;
+const BROKEN_CHECK_GUIDE = `${POLICY_DOC}#when-a-check-itself-is-broken`;
+
+const VALID_MODES = new Set<CheckMode>(MODES_BY_STRICTNESS);
 const FORBIDDEN_KEYS = new Set(["token", "github-token", "gh-token"]);
 const BASE_MARKDOWN_GLOB = "**/*.md";
 
@@ -172,34 +198,36 @@ function hasMatchingFile(
   return false;
 }
 
+const DETECTING_CONFIG_FILES: Readonly<Record<string, string>> = {
+  tsc: "tsconfig.json",
+  pyright: "pyrightconfig.json",
+  psscriptanalyzer: "PSScriptAnalyzerSettings.psd1",
+  "dotnet-format": "global.json",
+};
+
 function detectOptionalRepoCodeCheck(rootDir: string, key: string): boolean {
+  const configFile = DETECTING_CONFIG_FILES[key];
+  if (configFile && !fs.existsSync(path.join(rootDir, configFile))) {
+    return false;
+  }
   switch (key) {
-    case "tsc":
-      return fs.existsSync(path.join(rootDir, "tsconfig.json"));
-    case "pyright":
-      return fs.existsSync(path.join(rootDir, "pyrightconfig.json"));
     case "shfmt":
       return hasMatchingFile(
         rootDir,
         (name) => name.endsWith(".sh") || name.endsWith(".bash"),
         3,
       );
-    case "psscriptanalyzer":
-      return fs.existsSync(path.join(rootDir, "PSScriptAnalyzerSettings.psd1"));
     case "dotnet-format":
-      return (
-        fs.existsSync(path.join(rootDir, "global.json")) &&
-        hasMatchingFile(
-          rootDir,
-          (name) =>
-            name.endsWith(".sln") ||
-            name.endsWith(".slnx") ||
-            name.endsWith(".csproj"),
-          2,
-        )
+      return hasMatchingFile(
+        rootDir,
+        (name) =>
+          name.endsWith(".sln") ||
+          name.endsWith(".slnx") ||
+          name.endsWith(".csproj"),
+        2,
       );
     default:
-      return false;
+      return configFile !== undefined;
   }
 }
 
@@ -304,16 +332,17 @@ function coerceGlobList(
   throw new Error(`${label} must be a string or array of strings`);
 }
 
+function configCandidates(configPath: string): readonly string[] {
+  return configPath === "automation.json"
+    ? ["automation.json", ".github/automation.json"]
+    : [configPath];
+}
+
 function loadAutomationDocument(
   rootDir: string,
   configPath: string,
 ): Record<string, unknown> | undefined {
-  const trimmed = configPath.trim();
-  const candidates =
-    trimmed === "" || trimmed === "automation.json"
-      ? ["automation.json", ".github/automation.json"]
-      : [trimmed];
-  for (const candidate of candidates) {
+  for (const candidate of configCandidates(configPath)) {
     const abs = path.resolve(rootDir, candidate);
     if (!fs.existsSync(abs)) continue;
     const rawText = fs.readFileSync(abs, "utf8");
@@ -523,44 +552,26 @@ function resolveMarkdownGlobs(layers: ResolutionLayers): {
 }
 
 function buildStaticAnalysisOptionsJson(
-  booleans: Readonly<Record<string, boolean>>,
-  modes: Readonly<Record<string, CheckMode>>,
+  settings: Settings,
   tools: readonly string[],
 ): string {
   const payload: Record<string, string> = {
     tools: tools.join(","),
-    "biome-include-plugins": booleans["biome-include-plugins"]
-      ? "true"
-      : "false",
+    "biome-include-plugins": settings["biome-include-plugins"] ?? "false",
   };
   for (const tool of tools) {
-    payload[`${tool}-enabled`] = booleans[tool] ? "true" : "false";
-    payload[`${tool}-mode`] = modes[`${tool}-mode`] ?? "auto";
+    payload[`${tool}-enabled`] = settings[tool] ?? "false";
+    payload[`${tool}-mode`] = settings[`${tool}-mode`] ?? "auto";
   }
   return JSON.stringify(payload);
 }
 
-export function resolveRunChecksOptions(
-  params: ResolveRunChecksParams = {},
-): Record<string, string> {
-  const rootDir = path.resolve(params.rootDir ?? process.cwd());
-  const options = parseJsonLayer(params.optionsJson, "options-json", true);
-  const effectiveConfigPath = Object.hasOwn(options, "config-path")
-    ? coerceString(
-        options["config-path"],
-        'options-json "config-path"',
-      ).trim() || "automation.json"
-    : (params.configPath ?? "automation.json").trim() || "automation.json";
-  const doc = loadAutomationDocument(rootDir, effectiveConfigPath);
-  const layers: ResolutionLayers = {
-    options,
-    automation: extractAutomationLayer(doc),
-  };
-
-  const booleans: Record<string, boolean> = {};
-  const outputs: Record<string, string> = {
-    "config-path": effectiveConfigPath,
-  };
+function resolveSettings(
+  layers: ResolutionLayers,
+  detectedChecks: ReadonlySet<string>,
+  params: ResolveRunChecksParams,
+): Settings {
+  const settings: Record<string, string> = {};
 
   const isEnabledFlag = (value: boolean | string | undefined): boolean =>
     value === "true" || (typeof value === "boolean" && value);
@@ -576,9 +587,7 @@ export function resolveRunChecksOptions(
     if (key === "zizmor" && isEnabledFlag(params.runZizmor)) {
       effectiveDefault = true;
     }
-    const resolved = resolveBooleanOption(key, effectiveDefault, layers);
-    booleans[key] = resolved;
-    outputs[key] = resolved ? "true" : "false";
+    settings[key] = String(resolveBooleanOption(key, effectiveDefault, layers));
   }
 
   for (const key of OPTIONAL_REPO_CODE_CHECKS) {
@@ -586,22 +595,18 @@ export function resolveRunChecksOptions(
       Object.hasOwn(layers.options, key) ||
       Object.hasOwn(layers.automation, key)
         ? resolveBooleanOption(key, false, layers)
-        : detectOptionalRepoCodeCheck(rootDir, key);
-    booleans[key] = resolved;
-    outputs[key] = resolved ? "true" : "false";
+        : detectedChecks.has(key);
+    settings[key] = String(resolved);
   }
 
-  const modes: Record<string, CheckMode> = {};
   for (const key of MODE_KEYS) {
-    const resolved = resolveModeOption(key, layers);
-    modes[key] = resolved;
-    outputs[key] = resolved;
+    settings[key] = resolveModeOption(key, layers);
   }
 
   for (const [key, defaultValue] of Object.entries(STRING_DEFAULTS)) {
     if (key === "markdown-extra-globs") continue;
     if (key === "comment-lint-scope") {
-      outputs[key] = Object.hasOwn(layers.options, key)
+      settings[key] = Object.hasOwn(layers.options, key)
         ? coerceCommentLintScope(layers.options[key], `options-json "${key}"`)
         : Object.hasOwn(layers.automation, key)
           ? coerceCommentLintScope(
@@ -612,7 +617,7 @@ export function resolveRunChecksOptions(
       continue;
     }
     if (key === "comment-lint-max-findings") {
-      outputs[key] = Object.hasOwn(layers.options, key)
+      settings[key] = Object.hasOwn(layers.options, key)
         ? coerceCommentLintMaxFindings(
             layers.options[key],
             `options-json "${key}"`,
@@ -625,46 +630,175 @@ export function resolveRunChecksOptions(
           : defaultValue;
       continue;
     }
-    outputs[key] = resolveStringOption(key, defaultValue, layers);
+    settings[key] = resolveStringOption(key, defaultValue, layers);
   }
 
   const { markdownGlobs, markdownExtraGlobs } = resolveMarkdownGlobs(layers);
-  outputs["markdown-globs"] = markdownGlobs;
-  outputs["markdown-extra-globs"] = markdownExtraGlobs;
-  outputs["shell-globs"] = resolveGlobOption("shell-globs", "\n", layers);
+  settings["markdown-globs"] = markdownGlobs;
+  settings["markdown-extra-globs"] = markdownExtraGlobs;
+  settings["shell-globs"] = resolveGlobOption("shell-globs", "\n", layers);
+  return settings;
+}
 
+function deriveJobOutputs(settings: Settings): Record<string, string> {
   const shellcheckPayload: Record<string, string> = {};
-  if (outputs["shell-globs"] !== "") {
-    shellcheckPayload["extra-globs"] = outputs["shell-globs"];
+  if (settings["shell-globs"]) {
+    shellcheckPayload["extra-globs"] = settings["shell-globs"];
   }
-  if (outputs["shell-extra-exclude-codes"] !== "") {
+  if (settings["shell-extra-exclude-codes"]) {
     shellcheckPayload["extra-exclude-codes"] =
-      outputs["shell-extra-exclude-codes"];
+      settings["shell-extra-exclude-codes"];
   }
-  outputs["shellcheck-options-json"] = JSON.stringify(shellcheckPayload);
 
   const inRepoCodeJob = (check: string) => REPO_CODE_CHECKS.includes(check);
   const readsStandards = (checks: readonly string[]) =>
-    checks.some((key) => booleans[key]) ? "true" : "false";
-  outputs["needs-standards"] = readsStandards(
-    STANDARDS_READING_CHECKS.filter((check) => !inRepoCodeJob(check)),
-  );
-  outputs["repo-code-needs-standards"] = readsStandards(
-    STANDARDS_READING_CHECKS.filter(inRepoCodeJob),
-  );
-  outputs["osv-scanner-options-json"] = buildStaticAnalysisOptionsJson(
-    booleans,
-    modes,
-    STATIC_ANALYSIS_TOOLS.filter((tool) => !inRepoCodeJob(tool)),
-  );
-  outputs["repo-code-static-analysis-options-json"] =
-    buildStaticAnalysisOptionsJson(
-      booleans,
-      modes,
+    String(checks.some((key) => settings[key] === "true"));
+  return {
+    "shellcheck-options-json": JSON.stringify(shellcheckPayload),
+    "needs-standards": readsStandards(
+      STANDARDS_READING_CHECKS.filter((check) => !inRepoCodeJob(check)),
+    ),
+    "repo-code-needs-standards": readsStandards(
+      STANDARDS_READING_CHECKS.filter(inRepoCodeJob),
+    ),
+    "osv-scanner-options-json": buildStaticAnalysisOptionsJson(
+      settings,
+      STATIC_ANALYSIS_TOOLS.filter((tool) => !inRepoCodeJob(tool)),
+    ),
+    "repo-code-static-analysis-options-json": buildStaticAnalysisOptionsJson(
+      settings,
       STATIC_ANALYSIS_TOOLS.filter(inRepoCodeJob),
+    ),
+  };
+}
+
+interface BaseSettings {
+  readonly settings: Settings;
+  readonly layer: Readonly<Record<string, unknown>>;
+  readonly source: string;
+  readonly warning: string;
+}
+
+type SettingsFromLayer = (layer: Readonly<Record<string, unknown>>) => Settings;
+
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+function separateInvalidSettings(
+  layer: Readonly<Record<string, unknown>>,
+  settingsFrom: SettingsFromLayer,
+): { valid: Record<string, unknown>; problems: string[] } {
+  const valid: Record<string, unknown> = {};
+  const problems: string[] = [];
+  for (const [key, value] of Object.entries(layer)) {
+    try {
+      settingsFrom({ [key]: value });
+      valid[key] = value;
+    } catch (error) {
+      problems.push(messageOf(error));
+    }
+  }
+  return { valid, problems };
+}
+
+const REPAIR_ADVICE = `Fix: correct that file, in this change or another. If a check that this turns on, or whose exclusions it drops, then fails on code the repair does not touch, an organization owner merges the repair: ${BROKEN_CHECK_GUIDE}. Not a fix: deleting the file.`;
+
+function resolveBaseSettings(
+  rootDir: string,
+  baseRef: string,
+  configPath: string,
+  settingsFrom: SettingsFromLayer,
+): BaseSettings {
+  const shippedDefaults = { settings: settingsFrom({}), layer: {} };
+  const base = readBaseDocument(rootDir, baseRef, configCandidates(configPath));
+  if (!base) {
+    return {
+      ...shippedDefaults,
+      source: `the shipped defaults, because the base branch has no ${configPath}`,
+      warning: "",
+    };
+  }
+  let document: Record<string, unknown>;
+  try {
+    document = parseOptionsObject(base.text, base.source);
+  } catch (error) {
+    return {
+      ...shippedDefaults,
+      source: `the shipped defaults, because ${base.source} is invalid`,
+      warning: `${messageOf(error)}. The shipped defaults stand in for the whole file. ${REPAIR_ADVICE}`,
+    };
+  }
+  const { valid, problems } = separateInvalidSettings(
+    extractAutomationLayer(document),
+    settingsFrom,
+  );
+  return {
+    settings: settingsFrom(valid),
+    layer: valid,
+    source: base.source,
+    warning:
+      problems.length === 0
+        ? ""
+        : `${base.source} has invalid settings: ${problems.join("; ")}. The shipped default stands in for each; the other settings still apply. ${REPAIR_ADVICE}`,
+  };
+}
+
+export function resolveRunChecks(
+  params: ResolveRunChecksParams = {},
+): ResolvedRunChecks {
+  const rootDir = path.resolve(params.rootDir ?? process.cwd());
+  const options = parseJsonLayer(params.optionsJson, "options-json", true);
+  const configPath =
+    (Object.hasOwn(options, "config-path")
+      ? coerceString(options["config-path"], 'options-json "config-path"')
+      : (params.configPath ?? "")
+    ).trim() || "automation.json";
+  const detectedChecks = new Set<string>(
+    OPTIONAL_REPO_CODE_CHECKS.filter((key) =>
+      detectOptionalRepoCodeCheck(rootDir, key),
+    ),
+  );
+  const settingsFrom: SettingsFromLayer = (automation) =>
+    resolveSettings({ options, automation }, detectedChecks, params);
+
+  const head = settingsFrom(
+    extractAutomationLayer(loadAutomationDocument(rootDir, configPath)),
+  );
+  const baseRef = (params.baseRef ?? "").trim();
+  const base =
+    baseRef === ""
+      ? undefined
+      : resolveBaseSettings(rootDir, baseRef, configPath, settingsFrom);
+  const settings = base ? strictestSettings(base.settings, head) : head;
+  const setByName = { ...base?.layer, ...options };
+  const removedConfigs = Object.entries(DETECTING_CONFIG_FILES)
+    .map(([check, file]) => ({ check, file }))
+    .filter(
+      ({ check, file }) =>
+        base !== undefined &&
+        settings[check] === "false" &&
+        !Object.hasOwn(setByName, check) &&
+        !fs.existsSync(path.join(rootDir, file)) &&
+        isOnBaseBranch(rootDir, baseRef, file),
     );
 
-  return outputs;
+  return {
+    outputs: {
+      "config-path": configPath,
+      ...settings,
+      ...deriveJobOutputs(settings),
+    },
+    keptFromBase: settingsKeptFromBase(settings, head),
+    baseSource: base?.source ?? "",
+    baseWarning: base?.warning ?? "",
+    removedConfigs,
+  };
+}
+
+export function resolveRunChecksOptions(
+  params: ResolveRunChecksParams = {},
+): Record<string, string> {
+  return resolveRunChecks(params).outputs;
 }
 
 export function formatGithubOutput(
@@ -687,15 +821,40 @@ export function formatGithubOutput(
   return chunks.join("");
 }
 
+function annotate(level: "notice" | "warning" | "error", text: string): void {
+  const data = text
+    .replaceAll("%", "%25")
+    .replaceAll("\r", "%0D")
+    .replaceAll("\n", "%0A");
+  process.stderr.write(`::${level}::resolve-run-checks-options: ${data}\n`);
+}
+
+function reportBaseSettings(resolved: ResolvedRunChecks): void {
+  if (resolved.baseWarning !== "") annotate("warning", resolved.baseWarning);
+  for (const { check, file } of resolved.removedConfigs) {
+    annotate(
+      "notice",
+      `${file} is on the base branch but not in this change, so ${check} does not run. Fix: if code that ${check} reads is still here, restore ${file}. Not a fix: keeping the file under another name.`,
+    );
+  }
+  if (resolved.keptFromBase.length === 0) return;
+  annotate(
+    "notice",
+    `this change loosens or replaces check settings from ${resolved.baseSource}. Until it merges, these apply: ${resolved.keptFromBase.join("; ")}. Fix: correct what those checks report. If you mean to change a setting, merge that edit on its own first, with any old exclusion kept beside the new one: ${SETTINGS_GUIDE}. Not a fix: setting the same options in the caller workflow. If a check itself is broken: ${BROKEN_CHECK_GUIDE}`,
+  );
+}
+
 function main(): void {
-  const outputs = resolveRunChecksOptions({
+  const resolved = resolveRunChecks({
     rootDir: process.env.GITHUB_WORKSPACE || process.cwd(),
     configPath: process.env.CONFIG_PATH || "automation.json",
     optionsJson: process.env.OPTIONS_JSON || "{}",
     runManagedFilesGuard: process.env.RUN_MANAGED_FILES_GUARD || "false",
     runZizmor: process.env.RUN_ZIZMOR || "false",
+    baseRef: process.env.BASE_REF || "",
   });
-  const formatted = formatGithubOutput(outputs);
+  reportBaseSettings(resolved);
+  const formatted = formatGithubOutput(resolved.outputs);
   if (process.env.GITHUB_OUTPUT) {
     fs.appendFileSync(process.env.GITHUB_OUTPUT, formatted, "utf8");
   } else {
@@ -710,8 +869,7 @@ if (
   try {
     main();
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    process.stderr.write(`::error::resolve-run-checks-options: ${message}\n`);
+    annotate("error", messageOf(error));
     process.exitCode = 2;
   }
 }

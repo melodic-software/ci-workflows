@@ -45,6 +45,36 @@ When an explicit `config-path` names a file that does not exist, the first probe
 - Work triage enforces a `balanced` tier floor (`DEFAULT_STAGE_ROUTING`).
 - Configured verifier stages using weaker tiers are automatically promoted upward via `applyVerifierRoutingPolicy` when `promoteStaleVerifiers` is enabled.
 
+### A change cannot loosen its own checks
+
+On `pull_request` and `merge_group`, `resolve-run-checks-options` also reads `automation.json` from the tip of the base branch and applies the stricter side of each setting:
+
+- A check runs if either side enables it, and the stricter of the two modes applies.
+- An exclusion counts only when both sides list it. A `:(exclude)` path also counts when it lies inside a folder the base excludes, so it can be narrowed at once. A file glob can be added but not removed.
+- The comment-lint ceiling can only fall. The comment-lint scope, the JSON schema, the zizmor paths and the managed-files ref come from the base.
+- A check the base leaves off takes all its settings from the change that turns it on.
+- A check found from a config file, such as `tsc` from `tsconfig.json`, stops when a change removes that file, even if the code it reads stays. The run prints a notice. A check the base enables by name keeps running.
+
+A base with no config file counts as the shipped defaults. An invalid base setting counts as its shipped default, and a base file that is not a JSON object counts as the shipped defaults throughout; both print a warning. The run fails when the base branch cannot be fetched or its config is not a regular file. Without a base branch (push or schedule runs) the working-tree config applies alone. The run prints a notice naming each setting it kept.
+
+The comment lint, line cap and policy ratchets also ignore the caller's `filters`, since each picks its own files.
+
+The limits in section 2 apply here too: `options-json` in the calling workflow still overrides both sides, and a change can edit that workflow. A check that passed against a looser base stays green after the pull request is retargeted, unless the caller re-runs on `edited` or uses a merge queue.
+
+To change a setting that is held, merge that edit alone first: it is judged by the old setting and applies from the next change.
+
+- Moving an excluded file: add the new exclusion and keep the old one, then move the file, then remove the old one.
+- Narrowing any other exclusion: keep the broad entry beside the narrow one, then remove it.
+- Deleting the files that `check-jsonschema` validates: switch it off, then delete them.
+
+### When a check itself is broken
+
+1. Fix the check where it lives: this repository for an action, `melodic-software/standards` for its rules. Callers on `@main` use the fix on their next run.
+2. If the fix must wait, merge an `automation.json` edit that turns the check off, alone. This works while the check still passes on that edit.
+3. If the check fails on every change, that edit included, ask an organization owner to merge the fix or the edit past `ci-status`. Only an owner may do this, and each use needs a break-glass issue within 24 hours (github-iac ADR 0018).
+
+Turn the check back on once it is fixed. Loosening the caller workflow, raising a limit or adding an exclusion does not repair a check.
+
 ## 4. Kill Switches, Runners, and Secrets
 
 All lane execution obeys single-source switch precedence in `standards/components/configuration-switches/switches.json` and caller contracts in `standards/components/runner-policy/policy.json`:

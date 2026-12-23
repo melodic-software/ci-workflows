@@ -1,7 +1,9 @@
 name: Resolve Run Checks Options
 description: >-
   Resolve effective run-checks options by merging options-json,
-  automation.json, and defaults into flat step outputs.
+  automation.json, and defaults into flat step outputs. With a base branch,
+  automation.json is read there too and the stricter setting of the two wins,
+  so a change cannot switch off or loosen the checks that judge it.
 
 inputs:
   config-path:
@@ -20,6 +22,18 @@ inputs:
     description: Optional opt-in toggle (`true` or `false`) enabling `zizmor` unless overridden in `options-json`.
     required: false
     default: 'false'
+  base-ref:
+    description: >-
+      Base branch (branch name or `refs/heads/<branch>`, defaulting to the pull
+      request or merge group base). Empty uses the working tree's settings alone.
+    required: false
+    default: ${{ github.base_ref || github.event.merge_group.base_ref }}
+  token:
+    description: >-
+      Token used strictly in the isolated base-ref fetch step for private
+      repositories. Never exposed to the resolver step.
+    required: false
+    default: ${{ github.token }}
 
 outputs:
   config-path:
@@ -241,6 +255,18 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Fetch the base branch's settings
+      if: ${{ inputs.base-ref != '' }}
+      shell: bash
+      env:
+        BASE_REF: ${{ inputs.base-ref }}
+        GIT_TOKEN: ${{ inputs.token }}
+        GITHUB_SERVER_URL: ${{ github.server_url }}
+      run: |
+        bash "$GITHUB_ACTION_PATH/../check-max-file-lines/run.sh" fetch || {
+          echo "::error::resolve-run-checks-options: cannot fetch the base branch $BASE_REF. A change may not be judged by its own check settings alone, so this run stops. Fix: re-run the job; if it fails again, correct the cause git names above. Not a fix: editing automation.json or emptying base-ref." >&2
+          exit 1
+        }
     - name: Ensure Node is available
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
@@ -252,4 +278,5 @@ runs:
         OPTIONS_JSON: ${{ inputs.options-json }}
         RUN_MANAGED_FILES_GUARD: ${{ inputs.run-managed-files-guard }}
         RUN_ZIZMOR: ${{ inputs.run-zizmor }}
+        BASE_REF: ${{ inputs.base-ref }}
       run: node "$GITHUB_ACTION_PATH/resolve.ts"
