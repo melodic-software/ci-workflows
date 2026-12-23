@@ -64,6 +64,9 @@ test("parseRequiresPythonTargetVersion maps PEP 440 [project].requires-python fl
     ['[project]\nrequires-python = "===3.10.*"\n', ""],
     ['[project]\nrequires-python = "===3.12, >=3.10"\n', "py310"],
     ['[project]\nrequires-python = ">=3.9, >=3.12"\n', "py39"],
+    ['[project]\nrequires-python = ">=3, >=3.12"\n', "py312"],
+    ['[project]\nrequires-python = ">=2, >=3.10"\n', "py310"],
+    ['[project]\nrequires-python = ">=3"\n', ""],
     ['[project]\nrequires-python = ">=3.6"\n', ""],
     ['[project]\nrequires-python = ">=3.16"\n', ""],
     ['[project]\nrequires-python = "<3.13"\n', ""],
@@ -239,7 +242,7 @@ const blockedRules = (result) =>
 
 function runNamedFix({ message }, { dir, env }) {
   const [, command] = /Fix: run `([^`]+)`/u.exec(message) ?? [];
-  assert.match(command, /\bformat\b.* app\.py$/u);
+  assert.match(command, /\bformat\b.*\.py'$/u);
   execFileSync("bash", ["-c", command], { cwd: dir, env, stdio: "pipe" });
 }
 
@@ -282,6 +285,15 @@ test("the fix that the format finding names clears it, with the settings that ju
   }
 });
 
+test("the fix that the format finding names formats a file whose name the shell would split or expand", (t) => {
+  const name = "it's $(touch injected);my file.py";
+  const fixture = checkFormatFixture(t, { files: { [name]: UNFORMATTED } });
+  const [finding] = fixture.run().blockingFindings;
+  runNamedFix(finding, fixture);
+  assert.deepEqual(fixture.run().blockingFindings, []);
+  assert.equal(fs.existsSync(path.join(fixture.dir, "injected")), false);
+});
+
 test("ruff auto mode blocks a file that became unformatted, and not one that already was", (t) => {
   const { run } = checkFormatFixture(t, {
     files: {
@@ -318,6 +330,25 @@ test("ruff does not judge the format of a file that the config excludes from for
   ]);
 });
 
+test("ruff passes when its config or its default excludes cover every scanned file", (t) => {
+  for (const { files, changed } of [
+    {
+      files: { "ruff.toml": 'exclude = ["generated/**"]\n' },
+      changed: "generated/a.py",
+    },
+    { files: {}, changed: "dist/release.py" },
+  ]) {
+    for (const mode of ["auto", "enforcing"]) {
+      const { run } = checkFormatFixture(t, {
+        files: { ...files, [changed]: FORMATTED },
+        changes: { [changed]: UNFORMATTED },
+        mode,
+      });
+      assert.equal(run().ok, true, `${mode} ${changed}`);
+    }
+  }
+});
+
 test("a disabled ruff toggle also turns the format pass off", (t) => {
   const { run } = checkFormatFixture(t, {
     files: { "app.py": UNFORMATTED },
@@ -333,6 +364,22 @@ test("ruff reports a syntax error once, not again from the format pass", (t) => 
   );
   assert.ok(findings.some((finding) => finding.startsWith("invalid-syntax 1")));
   assert.deepEqual(findings, [...new Set(findings)]);
+});
+
+test("ruff reports an unreadable file once, whichever pass sees it", (t) => {
+  const unreadable = Buffer.from([0x78, 0xff]);
+  for (const { files, expected } of [
+    { files: {}, expected: ["app.py E902"] },
+    {
+      files: { "ruff.toml": '[lint]\nselect = ["I"]\n' },
+      expected: ["app.py io"],
+    },
+  ]) {
+    const { run } = checkFormatFixture(t, {
+      files: { ...files, "app.py": unreadable },
+    });
+    assert.deepEqual(blockedRules(run()), expected);
+  }
 });
 
 test("ruff auto mode passes a change that repairs a syntax error on the base", (t) => {

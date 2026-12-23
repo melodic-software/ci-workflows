@@ -8,6 +8,7 @@ import path from "node:path";
 
 import { parseRuffJsonFindings } from "#automation-core/checks";
 
+import { shellQuote } from "../../../scripts/merge-action-options.mts";
 import { runFileScopedRatchet } from "./file-scoped.mjs";
 import { PY_PATTERN } from "./git-snapshots.mjs";
 import {
@@ -18,7 +19,10 @@ import {
 
 const PINNED_RUFF_VERSION = "0.17.8";
 const COMPLEXITY_RULE_CODES = Object.freeze(["C901", "PLR0913"]);
-const SYNTAX_ERROR_CODE = "invalid-syntax";
+const LINT_CODE_BY_FORMAT_CODE = Object.freeze({
+  "invalid-syntax": "invalid-syntax",
+  io: "E902",
+});
 const MIN_RUFF_PYTHON_MINOR = 7;
 const MAX_RUFF_PYTHON_MINOR = 15;
 const MAX_EXTEND_DEPTH = 10;
@@ -232,13 +236,13 @@ export function parseRequiresPythonTargetVersion(pyprojectContent) {
   let lowerMinor = null;
   for (const clause of spec.split(",")) {
     const match =
-      /^(?!===.*\*)(?:>=|>|===?|~=)\s*(\d+)(?:\.(\d+))?(?:\.(?:\d+|\*))?(?:[A-Za-z0-9._+-]*)?$/u.exec(
+      /^(?!===.*\*)(?:>=|>|===?|~=)\s*(\d+)\.(\d+)(?:\.(?:\d+|\*))?(?:[A-Za-z0-9._+-]*)?$/u.exec(
         clause.trim(),
       );
     if (!match) continue;
     const major = Number(match[1]);
     if (major !== 3) return "";
-    const minor = match[2] === undefined ? 0 : Number(match[2]);
+    const minor = Number(match[2]);
     lowerMinor = lowerMinor === null ? minor : Math.min(lowerMinor, minor);
   }
   if (
@@ -412,7 +416,7 @@ function describeFormatFix(rootDir, standardsDir, inv, file) {
     ...inv.cmd,
     "format",
     ...resolvedSettingsArgs({ ...inv, configPath }),
-    file,
+    shellQuote(file),
   ].join(" ");
   const setup = fromStandards
     ? " with STANDARDS_DIR set to a checkout of melodic-software/standards"
@@ -435,22 +439,22 @@ function runRuffFormat(cwd, targets, inv, env, standardsDir) {
     cwd,
     env,
     findingsExitCodes: [1, 2],
-    parse: ({ stdout, stderr }) => {
+    parse: ({ status, stdout, stderr }) => {
+      const everyTargetExcluded = status === 0 && stdout.trim() === "";
+      if (everyTargetExcluded) return [];
       assertValidJsonPayload("ruff", stdout, "array", stderr);
       return parseRuffJsonFindings(stdout, cwd);
     },
   });
-  return findings
-    .filter(({ code }) => code !== SYNTAX_ERROR_CODE)
-    .map((finding) =>
-      finding.code === "unformatted"
-        ? {
-            ...finding,
-            code: "format",
-            message: describeFormatFix(cwd, standardsDir, inv, finding.file),
-          }
-        : finding,
-    );
+  return findings.map((finding) =>
+    finding.code === "unformatted"
+      ? {
+          ...finding,
+          code: "format",
+          message: describeFormatFix(cwd, standardsDir, inv, finding.file),
+        }
+      : finding,
+  );
 }
 
 /**
@@ -484,6 +488,16 @@ function runRuffCheck(cwd, targets, inv, env) {
   });
 }
 
+function withoutLintDuplicates(formatFindings, lintFindings) {
+  return formatFindings.filter(
+    ({ file, code }) =>
+      !lintFindings.some(
+        (lint) =>
+          lint.file === file && lint.code === LINT_CODE_BY_FORMAT_CODE[code],
+      ),
+  );
+}
+
 /**
  * Run Ruff ratchet check against `ctx.rootDir` using the shared repository snapshot.
  * @param {Record<string, any>} ctx
@@ -503,9 +517,17 @@ export function checkRuff(ctx) {
     scanDir: (cwd, targets) => {
       if (targets.length === 0) return [];
       if (!inv) inv = resolveRuffInvocation(rootDir, standardsDir, env);
+      const lintFindings = runRuffCheck(cwd, targets, inv, env);
+      const formatFindings = runRuffFormat(
+        cwd,
+        targets,
+        inv,
+        env,
+        standardsDir,
+      );
       return [
-        ...runRuffCheck(cwd, targets, inv, env),
-        ...runRuffFormat(cwd, targets, inv, env, standardsDir),
+        ...lintFindings,
+        ...withoutLintDuplicates(formatFindings, lintFindings),
       ];
     },
   });
