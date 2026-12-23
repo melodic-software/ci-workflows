@@ -20,7 +20,7 @@ concurrency:
 jobs:
   tag:
     name: Tag
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     environment: plugin-release

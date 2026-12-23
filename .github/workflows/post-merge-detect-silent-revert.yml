@@ -4,9 +4,9 @@ on:
   workflow_call:
     inputs:
       runner:
-        description: Runner label for the silent-revert canary job. Required with no default.
+        description: Ignored. Each job names its own runner role.
         type: string
-        required: true
+        default: ''
       event-before:
         description: Git SHA before the push event, or empty on dispatch.
         type: string
@@ -44,7 +44,7 @@ permissions:
 jobs:
   detect-silent-revert:
     name: Silent-Revert Canary
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_BUILD || 'ubuntu-24.04' }}
     timeout-minutes: 15
     cache-mode: none
     env:

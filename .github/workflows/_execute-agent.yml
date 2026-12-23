@@ -3,10 +3,6 @@ name: _Execute Agent
 on:
   workflow_call:
     inputs:
-      runner:
-        description: Runner label for isolated agent execution. Required with no default.
-        type: string
-        required: true
       environment:
         description: Optional GitHub Actions environment holding execution secrets.
         type: string
@@ -103,7 +99,7 @@ permissions:
 jobs:
   run-agent:
     name: Run Agent
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_AGENT || 'ubuntu-24.04' }}
     environment: ${{ inputs.environment }}
     timeout-minutes: 90
     cache-mode: none

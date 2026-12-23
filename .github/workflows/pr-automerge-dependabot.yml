@@ -4,9 +4,9 @@ on:
   workflow_call:
     inputs:
       runner:
-        description: Runner label selected by the caller.
+        description: Ignored. Each job names its own runner role.
         type: string
-        default: ubuntu-24.04
+        default: ''
       package-auto-merge:
         description: >-
           Also arm npm, pip, uv, NuGet, dotnet-sdk, gomod and Docker bumps.
@@ -39,7 +39,7 @@ jobs:
   enable-auto-merge:
     name: Enable Auto Merge
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.id == 49699333 }}
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
@@ -66,7 +66,7 @@ jobs:
   enable-auto-merge-after-review:
     name: Enable Auto Merge After Review
     if: ${{ github.event_name != 'pull_request' }}
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:

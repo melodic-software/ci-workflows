@@ -4,9 +4,9 @@ on:
   workflow_call:
     inputs:
       runner:
-        description: Runner label selected by the caller.
+        description: Ignored. Each job names its own runner role.
         type: string
-        required: true
+        default: ''
       pr-number:
         description: Pull request number of the version-bump PR to arm once AI review passes.
         type: string
@@ -25,7 +25,7 @@ permissions: {}
 jobs:
   enable-auto-merge:
     name: Enable Auto Merge
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 5
     cache-mode: none
     permissions:

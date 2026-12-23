@@ -3,10 +3,6 @@ name: _Build Mutation Partitions
 on:
   workflow_call:
     inputs:
-      runner:
-        description: Runner label for mutation partition validation and sealing. Required with no default.
-        type: string
-        required: true
       base-sha:
         description: Base commit SHA bounding the diff scoped for mutation testing.
         type: string
@@ -39,7 +35,7 @@ permissions:
 jobs:
   build-mutation-partitions:
     name: Build
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:

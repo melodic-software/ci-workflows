@@ -1,0 +1,29 @@
+name: Check Runner Roles
+description: >-
+  Fail a workflow job that names a machine instead of a runner role, or that
+  uses a role its credentials, containers or time limit do not fit. In a
+  repository that is not public, also fail when a `RUNNER_ROLE_*` variable is
+  missing or a hosted role leaves GitHub. Offline and read-only over
+  `.github/workflows` under `root`.
+
+inputs:
+  root:
+    description: Repository root directory to check.
+    required: false
+    default: "."
+  visibility:
+    description: >-
+      Repository visibility. Any value but `public` also checks `variables`.
+    required: false
+    default: ${{ github.event.repository.visibility }}
+  variables:
+    description: >-
+      JSON object of the variables a repository that is not public can read,
+      from `toJSON(vars)`. Empty counts as no variables. The step's log shows
+      it, so a public repository passes nothing.
+    required: false
+    default: ""
+
+runs:
+  using: node24
+  main: index.cjs

@@ -4,9 +4,9 @@ on:
   workflow_call:
     inputs:
       runner:
-        description: Runner label selected by the caller's governed selector.
+        description: Ignored. Each job names its own runner role.
         type: string
-        default: ubuntu-24.04
+        default: ''
       manifest:
         description: Repository-relative manifest path in the standards checkout.
         type: string
@@ -62,7 +62,7 @@ concurrency:
 jobs:
   build-sync-matrix:
     name: Build Sync Matrix
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_BUILD || 'ubuntu-24.04' }}
     timeout-minutes: 15
     cache-mode: none
     permissions:
@@ -123,7 +123,7 @@ jobs:
     environment:
       name: ${{ inputs.environment }}
       deployment: false
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_BUILD || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
@@ -168,7 +168,7 @@ jobs:
     environment:
       name: ${{ inputs.environment }}
       deployment: false
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_BUILD || 'ubuntu-24.04' }}
     timeout-minutes: 15
     cache-mode: none
     permissions:

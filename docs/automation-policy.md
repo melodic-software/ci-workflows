@@ -12,7 +12,7 @@ The capabilities below each operate within one set of bounded effects:
 | Read-Only AI Critique & Analysis | Structured JSON diagnostics and sticky PR comments | `review-pull-request`, `explore`, `research`, `scan-architecture`, `run-mutation-tests` |
 | Isolated-Patch Scoped Writes | Patch export in sandbox with control-plane verified commit; issue labels and comments for `triage-work-item` | `triage-work-item`, `implement-work-item`, `unblock-pull-request`, `simplify-code`, `tidy-code` |
 
-Agent execution jobs run without write repository tokens. An agent reads text outsiders can write, such as issue bodies and the release notes a Dependabot pull request body quotes, and one steered by that text must not be able to push, merge, close or comment. Only hosted control-plane jobs (`control-runner`) mint short-lived scoped tokens via OIDC (`request-lane-token`) and apply validated patches through `publish-verified-commit` (enforcing symlink, binary, and restricted CI/config path guards, and scanning the change for secrets and machine-specific paths). The stale-base sync merges the base branch, or the merge group's base commit after a queue ejection, through GitHub's merges endpoint. That merge does not pass these guards, so a workflow change already on that side reaches the pull request branch unchecked. This is accepted: the change comes from the base side, not from this run's agent patch.
+Agent execution jobs run without write repository tokens. An agent reads text outsiders can write, such as issue bodies and the release notes a Dependabot pull request body quotes, and one steered by that text must not be able to push, merge, close or comment. Only control-plane jobs on a hosted runner role mint short-lived scoped tokens via OIDC (`request-lane-token`) and apply validated patches through `publish-verified-commit` (enforcing symlink, binary, and restricted CI/config path guards, and scanning the change for secrets and machine-specific paths). The stale-base sync merges the base branch, or the merge group's base commit after a queue ejection, through GitHub's merges endpoint. That merge does not pass these guards, so a workflow change already on that side reaches the pull request branch unchecked. This is accepted: the change comes from the base side, not from this run's agent patch.
 
 The job that posts an unblock escalation takes the hold status and reason from the agent's output, which may have been steered by untrusted text. A false reason can only hold the pull request. The text is sanitized before it is posted (HTML comments and mentions are neutralized), and the hidden markers later runs read are added separately from the job's own values, so agent text cannot forge one.
 
@@ -55,7 +55,7 @@ A static-analysis tool that reads single files (not `osv-scanner`, `golangci` or
 
 **Runner policy:** `run-checks` runs the runner policy of `melodic-software/standards` in every private repository and in any repository with `.github/runner-policy.json`, when a file under `.github`, an action or `automation.json` changes. It fails on a finding, and no setting turns it off. A private repository without that file has no exceptions: its jobs must follow every rule for private repositories.
 
-**Workflow audit:** `run-zizmor: true` is the one input a caller needs. It runs zizmor over the whole repository, checks that `actions.lock` is present and fresh when a workflow step uses an external action, validates the workflow files against their schema, and checks runner labels, concurrency and naming against the policies of `melodic-software/standards`. `checks.runChecks.workflowPolicies` sets the mode of those three policies: `advisory` (the default) lists findings and passes, `enforcing` fails on them. The runner policy fails in both modes where the paragraph above applies. New callers use this instead of `pr-audit-workflows.yml`.
+**Workflow audit:** `run-zizmor: true` is the one input a caller needs. It runs zizmor over the whole repository, checks that `actions.lock` is present and fresh when a workflow step uses an external action, validates the workflow files against their schema, and checks shared-workflow calls, concurrency and naming against the policies of `melodic-software/standards`. `checks.runChecks.workflowPolicies` sets the mode of those three policies: `advisory` (the default) lists findings and passes, `enforcing` fails on them. The runner policy fails in both modes where the paragraph above applies. New callers use this instead of `pr-audit-workflows.yml`.
 
 ### A change cannot loosen its own checks
 
@@ -98,10 +98,20 @@ Turn the check back on once it is fixed. Loosening the caller workflow, raising 
 All lane execution obeys single-source switch precedence in `standards/components/configuration-switches/switches.json` and caller contracts in `standards/components/runner-policy/policy.json`:
 
 - **Kill Switches**: `AUTOMATION_LANES_ENABLED` (org) and `AUTOMATION_LANES_REPO_ENABLED` (repo) fail closed when disabled. Per-lane opt-out variables halt execution cleanly without failing checks (`request-lane-token` treats HTTP 403 `kill-switch` as a clean skip). `recover-red-main.yml` also stops cleanly when the default branch's `automation.json` sets `capabilities.recover-red-main.enabled` to `false`; a missing value counts as enabled.
-- **Split Runners & $0 Extra Spend**: Private-repo jobs name a self-hosted label or one of three organization-variable switches, written exactly as below (`check-hosted-runners`). A set variable moves the jobs to GitHub-hosted runners within the included compute; clearing it returns them to the self-hosted label. Agent execution stays split from the `control-runner` jobs that coordinate and publish. Jobs that mint through `request-lane-token` still need a GitHub-hosted runner.
-  - Normal jobs: `${{ vars.PRIVATE_CI_RUNNER || 'melodic-ubuntu-24.04-x64' }}`
-  - Short control jobs: `${{ vars.PRIVATE_CI_CONTROL_RUNNER || 'melodic-ubuntu-24.04-x64' }}`
-  - Agent jobs: `${{ vars.PRIVATE_CI_REVIEW_RUNNER || 'melodic-review-ubuntu-24.04-x64' }}`
+- **Runner Roles**: Each job names a role, never a machine, and a caller passes no runner. github-iac maps a role to a machine in one organization variable per role, which only private repositories can read. Everywhere else the variable is empty and the job uses the free fallback, `ubuntu-24.04`.
+
+  | Role | Use it for |
+  | --- | --- |
+  | `LIGHT` | Short checks and planning, 15 minutes or less |
+  | `BUILD` | Longer or heavier work, and containers |
+  | `AGENT` | Model agents. It may hold model keys, but no other secret |
+  | `HOSTED_LIGHT` | Short jobs that hold a credential |
+  | `HOSTED_BUILD` | Longer jobs that hold a credential, and containers |
+
+  - Write `runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}` with the role you need. A public repository's platform checks keep literal labels such as `windows-2025`.
+  - `LIGHT`, `BUILD` and `AGENT` may move to another provider, so they hold no write permission except `issues` and `pull-requests`, no stored secret and, apart from `AGENT`, no deployment environment. The hosted roles always stay on GitHub.
+  - A repository that needs another size for its shared checks passes `runner-role: LIGHT` to `run-checks.yml`.
+  - `run-checks` enforces this on every run (`check-runner-roles`). In a repository that is not public it also fails when a role variable is missing or a hosted role leaves GitHub.
 - **Zero-LLM Strictness**: `admit-work-items.yml` and `analyze-telemetry.yml` accept zero model credentials (`allowedSecrets: {}`) and perform zero reasoning calls.
 - **Subscription First**: Agent stages consume subscription OAuth credentials (`CLAUDE_CODE_OAUTH_TOKEN`) or BYO `AGENT_CREDENTIAL` first; a metered Claude API key activates only when `METERED_API_KEYS_ENABLED` is `true`. A metered Claude run without an active API key uses the subscription token it was passed.
 

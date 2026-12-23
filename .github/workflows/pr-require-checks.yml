@@ -19,7 +19,7 @@ concurrency:
 jobs:
   detect-changes:
     name: Detect Changes
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 5
     cache-mode: none
     permissions:
@@ -146,7 +146,6 @@ jobs:
       pull-requests: read
     uses: $/.github/workflows/run-checks.yml
     with:
-      runner: ubuntu-24.04-arm
       run-zizmor: true
       options-json: '{"zizmor-paths":".github"}'
       filters: |
@@ -168,7 +167,7 @@ jobs:
   check-managed-files:
     name: Check Managed Files
     if: ${{ contains(',pull_request,merge_group,', format(',{0},', github.event_name)) }}
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
@@ -209,7 +208,7 @@ jobs:
     name: CI Status
     if: ${{ always() }}
     needs: [detect-changes, pr-run-checks, check-managed-files, test-contracts, pr-run-checks-go]
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 12
     cache-mode: none
     permissions:

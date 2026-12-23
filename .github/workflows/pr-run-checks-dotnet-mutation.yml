@@ -4,9 +4,9 @@ on:
   workflow_call:
     inputs:
       runner:
-        description: Runner label selected by the caller.
+        description: Ignored. Each job names its own runner role.
         type: string
-        default: ubuntu-24.04
+        default: ''
       working-directory:
         description: Working directory containing the .NET solution or project.
         type: string
@@ -40,7 +40,7 @@ permissions:
 jobs:
   run-mutation-tests:
     name: Run .NET Mutation Tests
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_BUILD || 'ubuntu-24.04' }}
     timeout-minutes: 30
     cache-mode: none
     permissions:

@@ -50,7 +50,6 @@ test("the reusable takes only runner, paths, fail-on-severity, require-lockfile 
     "require-lockfile",
     "validate-workflow-schemas",
   ]);
-  assert.equal(inputs.runner.default, "ubuntu-24.04");
   assert.equal(inputs.paths.default, ".");
   assert.equal(action.inputs.paths.default, inputs.paths.default);
   assert.equal(inputs["fail-on-severity"].default, "low");
@@ -58,7 +57,6 @@ test("the reusable takes only runner, paths, fail-on-severity, require-lockfile 
   assert.equal(inputs["validate-workflow-schemas"].default, "true");
   assert.deepEqual(workflow.permissions, { contents: "read" });
   assert.deepEqual(workflow.jobs.zizmor.permissions, { contents: "read" });
-  assert.equal(workflow.jobs.zizmor["runs-on"], `\${{ inputs.runner }}`);
   assert.equal(step("checkout").with["persist-credentials"], false);
 });
 

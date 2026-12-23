@@ -4,9 +4,9 @@ on:
   workflow_call:
     inputs:
       runner:
-        description: Runner label for resolve and analyze jobs. Required with no default.
+        description: Ignored. Each job names its own runner role.
         type: string
-        required: true
+        default: ''
       languages:
         description: Optional JSON array of CodeQL languages to scan; when empty or auto, resolves from automation.json on the default branch.
         type: string
@@ -33,7 +33,7 @@ permissions: {}
 jobs:
   resolve:
     name: Resolve CodeQL Scan
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_BUILD || 'ubuntu-24.04' }}
     cache-mode: none
     timeout-minutes: 5
     permissions:
@@ -75,7 +75,7 @@ jobs:
     name: Analyze
     needs: [resolve]
     if: ${{ needs.resolve.outputs.should-run == 'true' }}
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_BUILD || 'ubuntu-24.04' }}
     cache-mode: none
     timeout-minutes: 45
     permissions:
