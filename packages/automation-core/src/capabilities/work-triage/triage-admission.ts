@@ -68,7 +68,7 @@ export function evaluateWorkTriageAdmission(
       hasAcceptanceCriteria: false,
     };
   }
-  if (workItem.authorTrusted !== true) {
+  if (!workItem.authorTrusted) {
     return {
       admitted: false,
       outcome: "untrusted-author",

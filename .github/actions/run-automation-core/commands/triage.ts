@@ -181,7 +181,7 @@ function handlePreclassifyWorkTriage(
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const workItem = buildWorkItemSnapshot(payload);
   const pre = preclassifyWorkTriage(workItem);
-  const trusted = workItem.authorTrusted === true;
+  const trusted = workItem.authorTrusted ?? false;
   const deterministicFeature =
     pre.workType === "feature" &&
     workItem.labels.some((l) => l.toLowerCase() === "feature");

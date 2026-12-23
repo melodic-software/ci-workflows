@@ -57,7 +57,7 @@ export function selectWorkItemComments(
     if (selected.length >= maxComments) {
       break;
     }
-    if (comment.authorTrusted !== true) {
+    if (!comment.authorTrusted) {
       continue;
     }
     const sanitizedBody = sanitizeBoundedWorkItemComment(
@@ -94,7 +94,7 @@ export function findLatestStickyWorkComment(
     if (comment === undefined) {
       continue;
     }
-    if (comment.authorTrusted !== true) {
+    if (!comment.authorTrusted) {
       continue;
     }
     const marker = readStickyMarker(comment.body, capability);
