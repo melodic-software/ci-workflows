@@ -75,7 +75,7 @@ export function ghRest(endpoint, { paginate = false } = {}) {
 export function ghGraphql(query, vars) {
   const args = ["api", "graphql", "-f", `query=${query}`];
   for (const [key, val] of Object.entries(vars)) {
-    args.push("-F", `${key}=${val}`);
+    args.push("-f", `${key}=${val}`);
   }
   const out = execFileSync("gh", args, {
     encoding: "utf8",

@@ -223,6 +223,39 @@ export function repoPrefix(rootDir) {
 /** Returned by {@link readBaseFile} when the base entry can't be read as a regular file. */
 export const BASE_FILE_UNREADABLE = Symbol("base file unreadable");
 
+const LINK_MODE = "120000";
+const FOLDER_MODE = "040000";
+const SUBMODULE_MODE = "160000";
+
+export function readBaseEntry(rootDir, baseRef, relPath) {
+  const tree = spawnSync(
+    "git",
+    [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      baseRef,
+      "--",
+      relPath.replace(/\/+$/u, ""),
+    ],
+    { cwd: rootDir, encoding: "utf8" },
+  );
+  if (tree.status !== 0) return BASE_FILE_UNREADABLE;
+  if (tree.stdout === "") return { content: null };
+  const [mode, , id] = tree.stdout.split(/[ \t]/u);
+  if (mode === FOLDER_MODE) return { content: null, isFolder: true };
+  if (mode === SUBMODULE_MODE) return { content: null, isSubmodule: true };
+  const blob = spawnSync("git", ["cat-file", "blob", id], {
+    cwd: rootDir,
+    encoding: "buffer",
+    maxBuffer: Number.POSITIVE_INFINITY,
+  });
+  if (blob.status !== 0) return BASE_FILE_UNREADABLE;
+  return mode === LINK_MODE
+    ? { link: blob.stdout.toString("utf8") }
+    : { content: blob.stdout };
+}
+
 /**
  * The bytes of the regular file `relPath` (repository-root relative) on `baseRef`, `null`
  * when it is absent there, or {@link BASE_FILE_UNREADABLE} when it is not a regular file
@@ -233,21 +266,13 @@ export const BASE_FILE_UNREADABLE = Symbol("base file unreadable");
  * @returns {Buffer | null | typeof BASE_FILE_UNREADABLE}
  */
 export function readBaseFile(rootDir, baseRef, relPath) {
-  const tree = spawnSync(
-    "git",
-    ["ls-tree", "-z", "--full-tree", baseRef, "--", relPath],
-    { cwd: rootDir, encoding: "utf8" },
-  );
-  if (tree.status !== 0) return BASE_FILE_UNREADABLE;
-  if (tree.stdout === "") return null;
-  const match = /^(?:100644|100755) blob ([0-9a-f]+)\t/u.exec(tree.stdout);
-  if (!match) return BASE_FILE_UNREADABLE;
-  const blob = spawnSync("git", ["cat-file", "blob", match[1]], {
-    cwd: rootDir,
-    encoding: "buffer",
-    maxBuffer: 32 * 1024 * 1024,
-  });
-  return blob.status === 0 ? blob.stdout : BASE_FILE_UNREADABLE;
+  const entry = readBaseEntry(rootDir, baseRef, relPath);
+  const isRegularOrAbsent =
+    entry !== BASE_FILE_UNREADABLE &&
+    entry.link === undefined &&
+    !entry.isFolder &&
+    !entry.isSubmodule;
+  return isRegularOrAbsent ? entry.content : BASE_FILE_UNREADABLE;
 }
 
 export function isSameContent(one, other) {
@@ -328,7 +353,7 @@ let signalsDeferred = false;
  * Keep a termination signal from killing the process while files are swapped: the run is
  * synchronous, so the handler only fires after the swap has been restored.
  */
-function deferTerminationSignals() {
+export function deferTerminationSignals() {
   if (signalsDeferred) return;
   signalsDeferred = true;
   for (const signal of DEFERRED_SIGNALS) {

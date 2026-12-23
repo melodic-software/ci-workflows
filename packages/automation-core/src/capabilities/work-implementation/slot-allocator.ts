@@ -1,16 +1,13 @@
 import { asWorkItemId, type WorkItemId } from "#shared/kernel/index.ts";
-import { hasHumanHoldLabel } from "#shared/work-tracking/index.ts";
+import {
+  hasHumanHoldLabel,
+  PRIORITY_RANK,
+} from "#shared/work-tracking/index.ts";
 import {
   classifyOpenPullRequestsForWip,
   type OpenWorkPullRequestInfo,
   type WipClassificationResult,
 } from "./open-pr-classifier.ts";
-
-export {
-  classifyOpenPullRequestsForWip,
-  type OpenWorkPullRequestInfo,
-  type WipClassificationResult,
-};
 
 export interface ActiveWipWorkEntry {
   readonly workItemId?: WorkItemId;
@@ -47,14 +44,6 @@ export interface AllocateWipSlotsResult {
   readonly skipped: Readonly<Record<string, string>>;
   readonly finalOccupiedSlotIds: ReadonlySet<string>;
 }
-
-const PRIORITY_RANK: Readonly<Record<string, number>> = {
-  critical: 0,
-  high: 1,
-  medium: 2,
-  low: 3,
-  none: 4,
-};
 
 function isCandidateReady(
   candidate: WipCandidateWorkItem,
@@ -107,8 +96,10 @@ function sortCandidatesByPriority(
     if (leftManual !== rightManual) {
       return leftManual - rightManual;
     }
-    const leftRank = PRIORITY_RANK[left.priority ?? "none"] ?? 4;
-    const rightRank = PRIORITY_RANK[right.priority ?? "none"] ?? 4;
+    const leftRank =
+      PRIORITY_RANK[left.priority ?? "none"] ?? PRIORITY_RANK.none;
+    const rightRank =
+      PRIORITY_RANK[right.priority ?? "none"] ?? PRIORITY_RANK.none;
     return leftRank - rightRank;
   });
 }
@@ -118,7 +109,7 @@ function reserveActiveSlotEntry(
   wipState: WipClassificationResult,
   occupied: Set<string>,
   claimedItems: Set<string>,
-): { deltaAdditional: number } {
+): number {
   const workId = resolveActiveEntryWorkId(entry);
   const slotId = entry.slotId?.trim() || undefined;
   if (workId !== undefined) {
@@ -126,19 +117,19 @@ function reserveActiveSlotEntry(
     if (wipState.unnamedAutonomousWorkItemIds.has(workId)) {
       if (slotId !== undefined && !occupied.has(slotId)) {
         occupied.add(slotId);
-        return { deltaAdditional: -1 };
+        return -1;
       }
-      return { deltaAdditional: 0 };
+      return 0;
     }
     if (wipState.autonomousWorkItemIds.has(workId)) {
-      return { deltaAdditional: 0 };
+      return 0;
     }
   }
   if (slotId !== undefined && !occupied.has(slotId)) {
     occupied.add(slotId);
-    return { deltaAdditional: 0 };
+    return 0;
   }
-  return { deltaAdditional: 1 };
+  return 1;
 }
 
 function reservePreexistingSlots(
@@ -147,27 +138,27 @@ function reservePreexistingSlots(
   activeWork: readonly ActiveWipWorkEntry[],
   claimedItems: Set<string>,
 ): { occupied: Set<string>; overflowSlots: number } {
-  let occupied = new Set(wipState.occupiedSlotIds);
+  const occupied = new Set(wipState.occupiedSlotIds);
   let additionalSlots = wipState.unnamedAutonomousCount;
 
   for (const entry of activeWork) {
-    const { deltaAdditional } = reserveActiveSlotEntry(
+    const delta = reserveActiveSlotEntry(
       entry,
       wipState,
       occupied,
       claimedItems,
     );
-    additionalSlots = Math.max(0, additionalSlots + deltaAdditional);
+    additionalSlots = Math.max(0, additionalSlots + delta);
   }
 
   let overflowSlots = 0;
   for (let index = 0; index < additionalSlots; index += 1) {
-    const claim = claimNextSlotId(boundedPool, occupied);
-    if (claim.claimedSlotId === undefined) {
+    const { claimedSlotId } = claimNextSlotId(boundedPool, occupied);
+    if (claimedSlotId === undefined) {
       overflowSlots += 1;
       continue;
     }
-    occupied = new Set(claim.nextOccupiedSlotIds);
+    occupied.add(claimedSlotId);
   }
   return { occupied, overflowSlots };
 }
@@ -244,25 +235,28 @@ export function allocateWipSlots(input: {
   readonly availableSlotIds?: readonly string[];
   readonly readyLabels?: readonly string[];
   readonly holdLabels?: readonly string[];
+  readonly repository?: string | undefined;
 }): AllocateWipSlotsResult {
   const limit = Math.max(0, Math.trunc(input.maxOpenWorkPullRequests));
   const pool =
     input.availableSlotIds ??
     Array.from({ length: limit }, (_, index) => `slot-${index + 1}`);
   const boundedPool = pool.slice(0, limit);
-  const wipState = classifyOpenPullRequestsForWip(input.openPullRequests);
+  const wipState = classifyOpenPullRequestsForWip(
+    input.openPullRequests,
+    input.repository,
+  );
 
   const claimedItems = new Set(wipState.claimedWorkItemIds);
   for (const claimedId of input.claimedWorkItemIds ?? []) {
     claimedItems.add(claimedId);
   }
-  const reserved = reservePreexistingSlots(
+  const { occupied, overflowSlots } = reservePreexistingSlots(
     boundedPool,
     wipState,
     input.activeWork ?? [],
     claimedItems,
   );
-  let occupied = reserved.occupied;
   const allocations: AllocatedWipSlot[] = [];
   const skipped: Record<string, string> = {};
 
@@ -280,20 +274,20 @@ export function allocateWipSlots(input: {
       skipped[candidate.workItemId] = skipReason;
       continue;
     }
-    if (occupied.size + reserved.overflowSlots >= limit) {
+    if (occupied.size + overflowSlots >= limit) {
       skipped[candidate.workItemId] = "conwip-limit-reached";
       continue;
     }
-    const claim = claimNextSlotId(boundedPool, occupied);
-    if (claim.claimedSlotId === undefined) {
+    const { claimedSlotId } = claimNextSlotId(boundedPool, occupied);
+    if (claimedSlotId === undefined) {
       skipped[candidate.workItemId] = "no-free-slot";
       continue;
     }
-    occupied = new Set(claim.nextOccupiedSlotIds);
+    occupied.add(claimedSlotId);
     claimedItems.add(candidate.workItemId);
     allocations.push({
       workItemId: candidate.workItemId,
-      slotId: claim.claimedSlotId,
+      slotId: claimedSlotId,
     });
   }
 

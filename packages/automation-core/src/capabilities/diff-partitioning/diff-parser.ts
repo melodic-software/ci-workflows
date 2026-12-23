@@ -148,42 +148,29 @@ export function parseGitDiffNumstat(
   return Object.freeze(entries);
 }
 
-function decodeEscapeAt(
-  inner: string,
-  slashIdx: number,
-): { readonly bytes: readonly number[]; readonly nextIdx: number } {
-  const oct = /^([0-7]{3})/u.exec(inner.slice(slashIdx + 1));
-  if (oct) {
-    return {
-      bytes: [Number.parseInt(oct[1] ?? "0", 8)],
-      nextIdx: slashIdx + 3,
-    };
-  }
-  const next = inner[slashIdx + 1] ?? "";
-  const mapped = Object.hasOwn(ESCAPE_BYTE_MAP, next)
-    ? ESCAPE_BYTE_MAP[next]
+const QUOTED_PATH_TOKEN_RE = /\\([0-7]{3}|[\s\S])|[^\\]+|\\/gu;
+
+function decodeEscape(escaped: string): Iterable<number> {
+  if (escaped.length === 3) return [Number.parseInt(escaped, 8)];
+  const mapped = Object.hasOwn(ESCAPE_BYTE_MAP, escaped)
+    ? ESCAPE_BYTE_MAP[escaped]
     : undefined;
-  return {
-    bytes: mapped === undefined ? [...TEXT_ENCODER.encode(next)] : [mapped],
-    nextIdx: slashIdx + 1,
-  };
+  return mapped === undefined ? TEXT_ENCODER.encode(escaped) : [mapped];
 }
 
 function unquoteGitPath(raw: string): string {
   if (!raw.startsWith('"') || !raw.endsWith('"')) {
     return trimTrailingChar(raw, "\t");
   }
-  const inner = raw.slice(1, -1);
   const bytes: number[] = [];
-  for (let i = 0; i < inner.length; i += 1) {
-    const ch = inner[i] ?? "";
-    if (ch !== "\\" || i + 1 >= inner.length) {
-      bytes.push(...TEXT_ENCODER.encode(ch));
-      continue;
-    }
-    const decoded = decodeEscapeAt(inner, i);
-    bytes.push(...decoded.bytes);
-    i = decoded.nextIdx;
+  for (const [token, escaped] of raw
+    .slice(1, -1)
+    .matchAll(QUOTED_PATH_TOKEN_RE)) {
+    bytes.push(
+      ...(escaped === undefined
+        ? TEXT_ENCODER.encode(token)
+        : decodeEscape(escaped)),
+    );
   }
   return TEXT_DECODER.decode(Uint8Array.from(bytes));
 }

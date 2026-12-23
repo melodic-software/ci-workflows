@@ -6,7 +6,6 @@ import process from "node:process";
 
 import {
   computeKpiRollup,
-  formatKpiRollupNdjson,
   type KpiRunSample,
   renderKpiRollupMarkdown,
 } from "#automation-core/capabilities/telemetry-analysis";
@@ -342,10 +341,7 @@ async function handleEmitTelemetry(
     typeof payload.rollupOutputFile === "string" &&
     payload.rollupOutputFile !== ""
   ) {
-    await appendJsonlRecord(
-      payload.rollupOutputFile,
-      JSON.parse(formatKpiRollupNdjson(rollup)) as unknown,
-    );
+    await appendJsonlRecord(payload.rollupOutputFile, rollup);
   }
 
   const exportResult =

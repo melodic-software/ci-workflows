@@ -179,12 +179,12 @@ function listYamlFiles(root) {
     .map((entry) => path.join(root, entry));
 }
 
-function collectRestoreSteps(doc) {
+function collectCacheSteps(doc) {
   const steps = [
     ...Object.values(doc.jobs ?? {}).flatMap((j) => j.steps ?? []),
     ...(doc.runs?.steps ?? []),
   ].flatMap((s) => s?.parallel ?? [s]);
-  return steps.filter((s) => /^actions\/cache\/restore@/u.test(s?.uses ?? ""));
+  return steps.filter((s) => /^actions\/cache(?:\/\w+)?@/u.test(s?.uses ?? ""));
 }
 
 test("every actions/cache key across workflows and actions includes runner architecture", () => {
@@ -195,13 +195,16 @@ test("every actions/cache key across workflows and actions includes runner archi
   for (const full of files) {
     const doc = parseWorkflow(fs.readFileSync(full, "utf8"));
     const rel = path.relative(REPO_ROOT, full);
-    for (const step of collectRestoreSteps(doc)) {
+    for (const step of collectCacheSteps(doc)) {
       const key = String(step.with?.key ?? "");
       assert.ok(
         key.includes("runner.arch") ||
           key.includes("steps.plan.outputs.") ||
-          key.includes("steps.key.outputs."),
-        `${rel}: cache restore key "${key}" must include runner.arch`,
+          key.includes("steps.key.outputs.") ||
+          /^\$\{\{ (?:steps\.[\w-]+\.outputs\.cache-primary-key|inputs\.cache-key) \}\}$/u.test(
+            key,
+          ),
+        `${rel}: cache key "${key}" must include runner.arch`,
       );
     }
   }

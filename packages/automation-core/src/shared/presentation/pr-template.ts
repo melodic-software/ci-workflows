@@ -45,6 +45,20 @@ export function extractClosingIssueNumbers(body: string): readonly string[] {
   return [...new Set(refs)];
 }
 
+export function extractClosedIssueIds(
+  body: string,
+  repository = "",
+): readonly string[] {
+  const local = repository.toLowerCase();
+  return extractClosingIssueNumbers(body)
+    .map((ref) => ref.split("#"))
+    .filter(
+      ([owner = ""]) =>
+        owner === "" || local === "" || owner.toLowerCase() === local,
+    )
+    .map(([, number = ""]) => number);
+}
+
 /** Parse level-2 Markdown template sections (`## Heading`) while ignoring fenced blocks. */
 export function parsePrTemplateSections(
   markdown: string,

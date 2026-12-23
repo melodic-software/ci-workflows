@@ -79,6 +79,10 @@ class WingetState:
     manifests: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
 
 
+def _log_event(event: dict[str, Any]) -> None:
+    print(json.dumps(event), file=sys.stderr, flush=True)
+
+
 def _state(ctx: RunContext) -> WingetState:
     return ctx.state("winget-pkgs", WingetState)
 
@@ -144,26 +148,15 @@ def winget_rest(path: str, ctx: RunContext) -> Any:
                 f"GitHub rate-limited winget-pkgs reads (HTTP {status}) past the run's"
                 f" {RATE_LIMIT_BUDGET:.0f}s wait budget; deferred to the next run"
             )
-            print(json.dumps({**event, "deferred": True}), file=sys.stderr, flush=True)
+            _log_event({**event, "deferred": True})
             raise RateLimitedError(throttle.deferred)
-        print(json.dumps(event), file=sys.stderr, flush=True)
+        _log_event(event)
         throttle.waited += wait
         time.sleep(wait)
         attempt += 1
 
 
-def load_index(
-    ctx: RunContext,
-) -> tuple[dict[str, dict[str, WingetEntry]], dt.datetime] | BumpError:
-    """Every package id's versions in the community source index, read once per run.
-
-    A failed read is stored rather than raised, so every winget record in the run fails on
-    it without downloading the index again.
-    """
-    state = _state(ctx)
-    if state.index is not None:
-        return state.index
-    versions: dict[str, dict[str, WingetEntry]] = {}
+def _read_index() -> tuple[dict[str, dict[str, WingetEntry]], dt.datetime]:
     try:
         with tempfile.TemporaryDirectory() as tmp:
             msix = runtime.fetch(WINGET_INDEX, Path(tmp) / "source.msix")
@@ -189,28 +182,34 @@ def load_index(
             finally:
                 con.close()
     except (BumpError, KeyError, OSError, zipfile.BadZipFile, sqlite3.Error) as exc:
-        state.index = BumpError(
+        raise BumpError(
             f"winget source index {WINGET_INDEX} unreadable: {failure_text(exc)}"
-        )
-        return state.index
+        ) from exc
     if written is None:
-        state.index = BumpError(
-            f"winget source index {WINGET_INDEX} has no lastwritetime"
-        )
-        return state.index
+        raise BumpError(f"winget source index {WINGET_INDEX} has no lastwritetime")
+    versions: dict[str, dict[str, WingetEntry]] = {}
     for package, version, path, sha in rows:
         versions.setdefault(package, {})[version] = (path, bytes(sha or b"").hex())
-    state.index = (versions, dt.datetime.fromtimestamp(int(written[0]), dt.UTC))
-    return state.index
+    return versions, dt.datetime.fromtimestamp(int(written[0]), dt.UTC)
 
 
 def winget_versions(
     ctx: RunContext,
 ) -> tuple[dict[str, dict[str, WingetEntry]], dt.datetime]:
-    index = load_index(ctx)
-    if isinstance(index, BumpError):
-        raise index
-    return index
+    """Every package id's versions in the community source index, read once per run.
+
+    A failed read is stored too, so every winget record in the run fails on it without
+    downloading the index again.
+    """
+    state = _state(ctx)
+    if state.index is None:
+        try:
+            state.index = _read_index()
+        except BumpError as exc:
+            state.index = exc
+    if isinstance(state.index, BumpError):
+        raise state.index
+    return state.index
 
 
 def list_releases(
@@ -230,17 +229,13 @@ def list_releases(
     out: list[Release] = []
     for version in versions[package]:
         if parse_version(version) is None:
-            print(
-                json.dumps(
-                    {
-                        "event": "version-dropped",
-                        "package": package,
-                        "version": version,
-                        "reason": "not dotted-numeric",
-                    }
-                ),
-                file=sys.stderr,
-                flush=True,
+            _log_event(
+                {
+                    "event": "version-dropped",
+                    "package": package,
+                    "version": version,
+                    "reason": "not dotted-numeric",
+                }
             )
             continue
         meta = _WingetMeta(path=f"{package_dir(package)}/{version}")
@@ -274,7 +269,7 @@ def date_release(_source: dict[str, Any], rel: Release, ctx: RunContext) -> Rele
         ).get("verified")
         if not signed:
             event = {"event": "undated", "path": path, "commit": oldest.get("sha", "?")}
-            print(json.dumps(event), file=sys.stderr, flush=True)
+            _log_event(event)
         state.dates[path] = (
             parse_date(commit["committer"]["date"]) if signed else UNDATED
         )
@@ -306,11 +301,7 @@ def load_manifest(package: str, version: str, ctx: RunContext) -> dict[str, Any]
             "The winget CDN rate-limited manifest reads (HTTP 429) past curl's retries;"
             " deferred to the next run"
         )
-        print(
-            json.dumps({"event": "rate-limited", "url": url, "deferred": True}),
-            file=sys.stderr,
-            flush=True,
-        )
+        _log_event({"event": "rate-limited", "url": url, "deferred": True})
         raise RateLimitedError(state.throttle.deferred) from exc
     got = hashlib.sha256(data).hexdigest()
     if got != sha:
@@ -330,21 +321,13 @@ def load_manifest(package: str, version: str, ctx: RunContext) -> dict[str, Any]
     return manifest
 
 
-def winget_installers(
-    package: str, version: str, ctx: RunContext
-) -> tuple[dict[str, Any], str]:
-    """A version's installer manifest and its Publisher, both in its one merged manifest."""
-    manifest = load_manifest(package, version, ctx)
-    return manifest, str(manifest.get("Publisher"))
-
-
 def release_url(_source: dict[str, Any], rel: Release) -> str:
     return f"https://github.com/{WINGET_REPO}/tree/master/{_meta(rel).path}"
 
 
 def verify(verifier: RegistryVerifier, source: dict[str, Any], rel: Release) -> str:
     package = source["package"]
-    manifest, _ = winget_installers(package, rel.version, verifier.ctx)
+    manifest = load_manifest(package, rel.version, verifier.ctx)
     installers: list[dict[str, Any]] = manifest.get("Installers") or []
     unhashed = [
         i.get("InstallerUrl")
@@ -370,7 +353,7 @@ def winget_facts(
     are told apart by Scope and InstallerType (read through the manifest-level default),
     so list order does not matter; position only breaks a tie left after that.
     """
-    manifest, publisher = winget_installers(package, version, ctx)
+    manifest = load_manifest(package, version, ctx)
     installers: list[dict[str, Any]] = manifest.get("Installers") or []
 
     def text(value: Any) -> str:
@@ -396,7 +379,7 @@ def winget_facts(
             **{k: text(i.get(k, manifest.get(k))) for k in WINGET_FACTS[:3]},
             "Installer URL host": text(urlparse(str(i.get("InstallerUrl"))).hostname),
         }
-    return facts, publisher
+    return facts, str(manifest.get("Publisher"))
 
 
 def winget_changes(

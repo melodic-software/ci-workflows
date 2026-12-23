@@ -4,7 +4,11 @@
  * Zero Node builtins, zero I/O, zero hardcoded numeric GitHub user IDs.
  */
 
-import { CODEX_BOT_USER_LOGIN, SHA_PATTERN } from "#shared/kernel/index.ts";
+import {
+  CODEX_BOT_USER_LOGIN,
+  isPlainObject,
+  SHA_PATTERN,
+} from "#shared/kernel/index.ts";
 
 export const DEFAULT_CODEX_BOT_LOGIN = CODEX_BOT_USER_LOGIN;
 
@@ -60,12 +64,6 @@ export interface CodexStateExtractionResult {
   readonly commentId: number | string | null;
   /** The reviews in this state that aren't known to be newer than the latest base change. */
   readonly outdated?: readonly CodexReviewLane[] | undefined;
-}
-
-export function isPlainObject(
-  value: unknown,
-): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 /**

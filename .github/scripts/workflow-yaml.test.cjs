@@ -162,6 +162,22 @@ after: 1
   });
 });
 
+test("a quote opens a quoted span only where a value or key starts", () => {
+  const document = parseWorkflow(`name: Don't stop # note
+quoted: 'a # b' # note
+plain: a, 'b # note
+flow: [don't, 'x, y', it's] # note
+keys: { "x:y": 1, 'a: b': "c:d", "e":'f' }
+`);
+  assert.deepEqual(document, {
+    name: "Don't stop",
+    quoted: "a # b",
+    plain: "a, 'b",
+    flow: ["don't", "x, y", "it's"],
+    keys: { "x:y": 1, "a: b": "c:d", e: "f" },
+  });
+});
+
 test("a sequence may sit at its key's own column or be indented past it", () => {
   const flush = parseWorkflow("paths:\n- a\n- b\n");
   const indented = parseWorkflow("paths:\n  - a\n  - b\n");

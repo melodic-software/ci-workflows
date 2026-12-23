@@ -120,8 +120,13 @@ test("simplify-code picks the cadence from the explicit trigger, else the config
   const cadenceFor = async (
     simplification: Readonly<Record<string, unknown>>,
     trigger?: string,
+    stages: Readonly<Record<string, unknown>> = {},
   ) => {
-    writeJson(tmp, "automation.json", { schemaVersion: 1, simplification });
+    writeJson(tmp, "automation.json", {
+      schemaVersion: 1,
+      simplification,
+      stages,
+    });
     const outputs = await run(tmp, "simplify-code", {
       mode: "plan",
       hasPriorRun: true,
@@ -149,6 +154,12 @@ test("simplify-code picks the cadence from the explicit trigger, else the config
   assert.match(
     await cadenceFor({ trigger: "post-merge-interval", intervalHours: 9 }),
     /8h remaining/,
+  );
+  assert.equal(
+    await cadenceFor(intervalConfig, undefined, {
+      "code-simplification": { enabled: false },
+    }),
+    "Stage code-simplification disabled in configuration",
   );
 });
 

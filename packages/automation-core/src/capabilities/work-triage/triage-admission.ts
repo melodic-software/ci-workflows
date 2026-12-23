@@ -53,7 +53,6 @@ export function evaluateWorkTriageAdmission(
     readonly requireAcceptanceCriteria?: boolean;
   } = {},
 ): WorkTriageAdmissionDecision {
-  const reasons: string[] = [];
   if (workItem.state !== "open") {
     return {
       admitted: false,
@@ -88,18 +87,17 @@ export function evaluateWorkTriageAdmission(
   const criteriaText = sections["Acceptance Criteria"] ?? "";
   const hasAcceptanceCriteria = criteriaText.trim().length > 0;
   if ((options.requireAcceptanceCriteria ?? true) && !hasAcceptanceCriteria) {
-    reasons.push("Missing non-empty Acceptance Criteria section");
     return {
       admitted: false,
       outcome: "needs-clarification",
-      reasons,
+      reasons: ["Missing non-empty Acceptance Criteria section"],
       hasAcceptanceCriteria,
     };
   }
   return {
     admitted: true,
     outcome: "ready",
-    reasons,
+    reasons: [],
     hasAcceptanceCriteria,
   };
 }

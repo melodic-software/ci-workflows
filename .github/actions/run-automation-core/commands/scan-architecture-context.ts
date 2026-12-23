@@ -7,24 +7,14 @@ import path from "node:path";
 
 import { extractTelemetryHotspots } from "#automation-core";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
+import { nonBlankString } from "./payload.ts";
 import {
   collectJsonFiles,
   loadWorkspaceConfig,
   readOptionalPayload,
+  resolveSafeFile,
   writePrettyJsonFile,
 } from "./shared.ts";
-
-function resolveSafeFile(
-  workspaceDir: string,
-  candidatePath: string,
-): string | undefined {
-  const resolved = path.resolve(workspaceDir, candidatePath);
-  const rel = path.relative(workspaceDir, resolved);
-  if (rel.startsWith("..") || path.isAbsolute(rel)) {
-    return undefined;
-  }
-  return existsSync(resolved) ? resolved : undefined;
-}
 
 function readOptionalTelemetryText(
   workspaceDir: string,
@@ -41,11 +31,7 @@ function readOptionalTelemetryText(
   ) {
     return JSON.stringify(payload.telemetrySummary);
   }
-  const explicitDir =
-    typeof payload.telemetryDir === "string" &&
-    payload.telemetryDir.trim() !== ""
-      ? payload.telemetryDir.trim()
-      : undefined;
+  const explicitDir = nonBlankString(payload.telemetryDir)?.trim();
   if (explicitDir !== undefined && existsSync(explicitDir)) {
     const match = collectJsonFiles(explicitDir).find((f) =>
       path.basename(f).includes("telemetry-summary"),
@@ -137,10 +123,8 @@ function handlePrepareArchitectureContext(
   };
 
   const contextOutputFile =
-    typeof payload.contextOutputFile === "string" &&
-    payload.contextOutputFile.trim() !== ""
-      ? payload.contextOutputFile
-      : path.join(ctx.workspaceDir, ".automation-context", "context.json");
+    nonBlankString(payload.contextOutputFile) ??
+    path.join(ctx.workspaceDir, ".automation-context", "context.json");
   writePrettyJsonFile(contextOutputFile, contextDoc);
 
   return {

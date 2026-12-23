@@ -6,6 +6,8 @@ set -euo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/prepend-ci-bin.sh"
 # shellcheck source=../_shared/shell-files.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/shell-files.sh"
+# shellcheck source=../_shared/run-in-batches.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/run-in-batches.sh"
 
 paths="${PATHS:-}"
 extra_globs="${EXTRA_GLOBS:-}"
@@ -63,35 +65,4 @@ if ((${#files[@]} <= batch_size)); then
   exit $?
 fi
 
-run_shfmt() {
-  local capture batch=0 index=0 count=$# status=0 list log rc
-  capture="$(mktemp -d)"
-  while ((index < count)); do
-    printf '%s\0' "${@:index+1:batch_size}" >"$capture/$(printf '%06d' "$batch").files"
-    index=$((index + batch_size))
-    batch=$((batch + 1))
-  done
-  # shellcheck disable=SC2016 # xargs bash -c expands variables inside the child worker.
-  printf '%s\0' "$capture"/*.files | xargs -0 -n 1 -P "$jobs" bash -c '
-    list="${!#}"
-    mapfile -d "" -t batch <"$list"
-    shfmt -d -- "${batch[@]}" >"${list%.files}.log" 2>&1
-    echo "$?" >"${list%.files}.rc"
-  ' _
-  for list in "$capture"/*.files; do
-    log="${list%.files}.log"
-    [[ ! -f "$log" ]] || cat -- "$log"
-    if [[ -f "${list%.files}.rc" ]]; then
-      rc="$(<"${list%.files}.rc")"
-    else
-      echo "::error::shfmt: batch ${list##*/} finished without reporting a status."
-      rc=2
-    fi
-    ((rc <= status)) || status=$rc
-  done
-  rm -rf -- "$capture"
-  return "$status"
-}
-
-run_shfmt "${files[@]}"
-exit 0
+run_in_batches shfmt "$jobs" "$batch_size" shfmt -d -- "${files[@]}"

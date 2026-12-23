@@ -2,8 +2,8 @@
  * Mutation config resolution and partition planning subcommands.
  */
 
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import {
@@ -16,11 +16,25 @@ import {
   validateMutantCandidate,
 } from "#automation-core";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
+import { nonBlankString, readJsonDocuments } from "./payload.ts";
 import {
-  collectJsonFiles,
   loadWorkspaceConfig,
   readOptionalPayload,
+  resolveSafeFile,
+  writePrettyJsonFile,
 } from "./shared.ts";
+
+function listGitPaths(
+  workspaceDir: string,
+  args: readonly string[],
+): readonly string[] {
+  return execFileSync("git", ["-C", workspaceDir, ...args], {
+    encoding: "utf8",
+    maxBuffer: 8 * 1024 * 1024,
+  })
+    .split("\0")
+    .filter(Boolean);
+}
 
 function extractChangedFilesAndLines(
   workspaceDir: string,
@@ -39,28 +53,19 @@ function extractChangedFilesAndLines(
   const rangeArgs =
     baseSha && headSha ? [`${baseSha}..${headSha}`] : ["HEAD~1..HEAD"];
   try {
-    const namesRaw = execFileSync(
-      "git",
-      [
-        "-C",
-        workspaceDir,
-        "diff",
-        "--name-only",
-        "--diff-filter=AM",
-        ...rangeArgs,
-      ],
-      { encoding: "utf8" },
-    );
-    const files = namesRaw
-      .split(/\r?\n/u)
-      .map((line) => line.trim())
-      .filter(Boolean);
-    const diffExcerpt = execFileSync(
+    const files = listGitPaths(workspaceDir, [
+      "diff",
+      "--name-only",
+      "--diff-filter=AM",
+      "-z",
+      ...rangeArgs,
+    ]);
+    const diff = spawnSync(
       "git",
       ["-C", workspaceDir, "diff", "--unified=1", "--no-color", ...rangeArgs],
       { encoding: "utf8", maxBuffer: 2 * 1024 * 1024 },
-    ).slice(0, 48_000);
-    return { files, diffExcerpt };
+    );
+    return { files, diffExcerpt: (diff.stdout ?? "").slice(0, 48_000) };
   } catch {
     return { files: [], diffExcerpt: "" };
   }
@@ -98,16 +103,9 @@ function handleResolveMutationConfig(
   };
 
   const contextFile =
-    typeof payload.contextOutputFile === "string" &&
-    payload.contextOutputFile.trim() !== ""
-      ? payload.contextOutputFile
-      : path.join(
-          ctx.workspaceDir,
-          ".automation-context",
-          "mutation-context.json",
-        );
-  mkdirSync(path.dirname(contextFile), { recursive: true });
-  writeFileSync(contextFile, `${JSON.stringify(contextDoc, null, 2)}\n`);
+    nonBlankString(payload.contextOutputFile) ??
+    path.join(ctx.workspaceDir, ".automation-context", "mutation-context.json");
+  writePrettyJsonFile(contextFile, contextDoc);
 
   return {
     outputs: {
@@ -122,19 +120,6 @@ function handleResolveMutationConfig(
   };
 }
 
-function listTrackedFiles(workspaceDir: string): ReadonlySet<string> {
-  const stdout = execFileSync("git", ["-C", workspaceDir, "ls-files"], {
-    encoding: "utf8",
-    maxBuffer: 8 * 1024 * 1024,
-  });
-  return new Set(
-    stdout
-      .split(/\r?\n/u)
-      .map((line) => line.trim())
-      .filter(Boolean),
-  );
-}
-
 function loadCandidateFileContents(
   workspaceDir: string,
   mutants: readonly MutantCandidate[],
@@ -146,11 +131,8 @@ function loadCandidateFileContents(
     if (!trackedFiles.has(cleanPath) || cleanPath in contents) {
       continue;
     }
-    const absPath = path.resolve(workspaceDir, cleanPath);
-    const rel = path.relative(workspaceDir, absPath);
-    if (rel.startsWith("..") || path.isAbsolute(rel) || !existsSync(absPath)) {
-      continue;
-    }
+    const absPath = resolveSafeFile(workspaceDir, cleanPath);
+    if (absPath === undefined) continue;
     contents[cleanPath] = readFileSync(absPath, "utf8");
   }
   return contents;
@@ -159,23 +141,12 @@ function loadCandidateFileContents(
 function readGeneratedMutantsInput(
   payload: Readonly<Record<string, unknown>>,
 ): ReturnType<typeof normalizeRawMutantCandidates> {
-  if (
-    typeof payload.structuredOutputsDir === "string" &&
-    payload.structuredOutputsDir.trim() !== ""
-  ) {
+  const outputsDir = nonBlankString(payload.structuredOutputsDir)?.trim();
+  if (outputsDir !== undefined) {
     const mutants: MutantCandidate[] = [];
     const harnessProblems: string[] = [];
-    for (const file of collectJsonFiles(payload.structuredOutputsDir.trim())) {
-      const parsed = JSON.parse(readFileSync(file, "utf8")) as unknown;
-      if (
-        typeof parsed === "object" &&
-        parsed !== null &&
-        "mode" in parsed &&
-        (parsed as { readonly mode?: unknown }).mode === "classify-survivors"
-      ) {
-        continue;
-      }
-      const normalized = normalizeRawMutantCandidates(parsed);
+    for (const doc of readJsonDocuments(outputsDir, "classify-survivors")) {
+      const normalized = normalizeRawMutantCandidates(doc);
       mutants.push(...normalized.mutants);
       harnessProblems.push(...normalized.harnessProblems);
     }
@@ -206,7 +177,7 @@ function handleBuildMutationPartitions(
     ? new Set(
         payload.trackedFiles.filter((f): f is string => typeof f === "string"),
       )
-    : listTrackedFiles(ctx.workspaceDir);
+    : new Set(listGitPaths(ctx.workspaceDir, ["ls-files", "-z"]));
   const fileContents =
     payload.fileContents &&
     typeof payload.fileContents === "object" &&
@@ -265,37 +236,25 @@ function handleBuildMutationPartitions(
   });
   const expectedPartitionIds = partitions.map((part) => part.partitionId);
   const partitionsDir =
-    typeof payload.partitionsDir === "string" &&
-    payload.partitionsDir.trim() !== ""
-      ? payload.partitionsDir
-      : path.join(
-          ctx.workspaceDir,
-          ".automation-context",
-          "mutation-partitions",
-        );
-  mkdirSync(partitionsDir, { recursive: true });
-  writeFileSync(
-    path.join(partitionsDir, "generation-chain.v1.json"),
-    `${JSON.stringify({ generation, mutants: scheduledMutants, rejectedMutants, expectedPartitionIds }, null, 2)}\n`,
-  );
+    nonBlankString(payload.partitionsDir) ??
+    path.join(ctx.workspaceDir, ".automation-context", "mutation-partitions");
+  writePrettyJsonFile(path.join(partitionsDir, "generation-chain.v1.json"), {
+    generation,
+    mutants: scheduledMutants,
+    rejectedMutants,
+    expectedPartitionIds,
+  });
 
   const matrixItems = partitions.map((part) => {
     const specFile = path.join(
       partitionsDir,
       `partition-${String(part.partitionIndex).padStart(2, "0")}.v1.json`,
     );
-    writeFileSync(
-      specFile,
-      `${JSON.stringify(
-        {
-          generationDigest: generation.chainDigest,
-          timeoutMs: settings.timeoutMs,
-          ...part,
-        },
-        null,
-        2,
-      )}\n`,
-    );
+    writePrettyJsonFile(specFile, {
+      generationDigest: generation.chainDigest,
+      timeoutMs: settings.timeoutMs,
+      ...part,
+    });
     return {
       index: part.partitionIndex,
       id: part.partitionId,

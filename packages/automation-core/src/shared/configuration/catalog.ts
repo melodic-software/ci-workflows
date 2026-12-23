@@ -28,6 +28,17 @@ export const EFFORT_ESCALATION: readonly EffortLevel[] = [
   "xhigh",
 ];
 
+export function higherEffort(
+  escalation: EffortLevel | undefined,
+  effort: EffortLevel | undefined,
+): EffortLevel | undefined {
+  if (escalation === undefined || effort === undefined) return escalation;
+  return EFFORT_ESCALATION.indexOf(effort) >
+    EFFORT_ESCALATION.indexOf(escalation)
+    ? effort
+    : escalation;
+}
+
 export const PROVIDER_CREDENTIAL_ENV: Readonly<Record<ProviderId, string>> = {
   anthropic: "ANTHROPIC_API_KEY",
   openai: "OPENAI_API_KEY",

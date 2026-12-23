@@ -91,6 +91,16 @@ findings_at "$swallowed" 7 "$unterminated" | grep -F 'SC2086'
 intact=fixtures/composite-action/unterminated-expression/action.fixture.yml.step-1.bash
 findings_at "$intact" 4 "$unterminated" | grep -F 'SC1073'
 
+stubs="$(mktemp -d "$temp/composite-run-shellcheck-stubs.XXXXXXXX")"
+printf '#!/usr/bin/env bash\nkill -KILL "$PPID"\n' >"$stubs/shellcheck"
+chmod +x "$stubs/shellcheck"
+killed="$temp/composite-run-shellcheck-killed.txt"
+PATH="$stubs:$PATH" expect_check_failure "$killed" \
+  'A batch whose worker was killed unexpectedly passed.' \
+  fixtures/composite-action/expression-spans/action.fixture.yml
+rm -rf -- "$stubs"
+grep -F 'finished without reporting a status' "$killed"
+
 outside="$temp/composite-run-shellcheck-outside.txt"
 for bad in "$PWD/fixtures/composite-action/bad/action.fixture.yml" ../action.yml; do
   expect_check_failure "$outside" \

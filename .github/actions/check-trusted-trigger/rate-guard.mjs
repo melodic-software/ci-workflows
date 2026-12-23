@@ -3,19 +3,21 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 
 import {
-  apiLimits,
   classify,
-  countRequests,
-  countsRequests,
-  entryOf,
   MAX_RESET,
-  poolOf,
-  RateLimitStop,
   RESEND,
   refusedForLimit,
   resetLabel,
-  SERVER_RETRY_BUDGET_MS,
   SIGNALS,
+} from "../setup-api-budget/rate-limit-classify.mjs";
+import {
+  apiLimits,
+  countRequests,
+  countsRequests,
+  entryOf,
+  poolOf,
+  RateLimitStop,
+  SERVER_RETRY_BUDGET_MS,
   waitBudgetMs,
 } from "./rate-guard-classify.mjs";
 

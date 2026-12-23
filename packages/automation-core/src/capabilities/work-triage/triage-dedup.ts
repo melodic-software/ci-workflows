@@ -60,36 +60,17 @@ export function evaluateWorkTriageDeduplication(
     )
     .map((pr) => pr.number);
 
-  if (input.workItem.state === "closed") {
-    return {
-      skipTriage: true,
-      reason: "work-item-closed",
-      bodySha256,
-      matchingPrNumbers,
-    };
-  }
-  if (matchingPrNumbers.length > 0) {
-    return {
-      skipTriage: true,
-      reason: "active-open-pr",
-      bodySha256,
-      matchingPrNumbers,
-    };
-  }
-  if (
-    input.lastTriagedBodySha !== undefined &&
-    input.lastTriagedBodySha === bodySha256
-  ) {
-    return {
-      skipTriage: true,
-      reason: "body-unchanged",
-      bodySha256,
-      matchingPrNumbers,
-    };
-  }
+  const reason =
+    input.workItem.state === "closed"
+      ? "work-item-closed"
+      : matchingPrNumbers.length > 0
+        ? "active-open-pr"
+        : input.lastTriagedBodySha === bodySha256
+          ? "body-unchanged"
+          : "none";
   return {
-    skipTriage: false,
-    reason: "none",
+    skipTriage: reason !== "none",
+    reason,
     bodySha256,
     matchingPrNumbers,
   };

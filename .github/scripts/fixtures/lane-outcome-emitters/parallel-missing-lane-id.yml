@@ -1,0 +1,17 @@
+name: Fixture lane whose steps sit in parallel blocks
+on: workflow_call
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    steps:
+      - parallel:
+          - name: Run Claude
+            uses: $/.github/actions/run-claude-cli
+            with:
+              options-json: '{"prompt-file":"prompt.md"}'
+      - parallel:
+          - name: Record leg
+            id: report
+            uses: $/.github/actions/report-lane-outcome
+            with:
+              credential: ${{ inputs.credential-name }}

@@ -193,3 +193,27 @@ test("allocateWipSlots admits field-ready and manual-dispatch candidates while d
   );
   assert.equal(allocation.skipped["502"], "conwip-limit-reached");
 });
+
+test("allocateWipSlots keeps an item free when a PR closes the same number in another repository", () => {
+  const { allocations, skipped } = allocateWipSlots({
+    repository: "example/app",
+    maxOpenWorkPullRequests: 5,
+    openPullRequests: [
+      {
+        number: 1,
+        headRefName: "fix/a",
+        body: "Closes example/other#104\nCloses example/app#105",
+      },
+    ],
+    candidates: ["104", "105"].map((id) => ({
+      workItemId: asWorkItemId(id),
+      state: "open",
+      labels: ["agent-ready"],
+    })),
+  });
+  assert.deepEqual(
+    allocations.map((entry) => entry.workItemId),
+    ["104"],
+  );
+  assert.deepEqual(skipped, { 105: "active-open-pr" });
+});

@@ -26,14 +26,9 @@ export function sanitizeHarnessProblemLine(item: string): string {
 function collectRawProblemStrings(
   output: Readonly<Record<string, unknown>>,
 ): string[] {
-  const candidates: unknown[] = [];
-  if (Array.isArray(output.harness_problems)) {
-    candidates.push(...output.harness_problems);
-  }
-  if (Array.isArray(output.harnessProblems)) {
-    candidates.push(...output.harnessProblems);
-  }
-  return candidates.filter((item): item is string => typeof item === "string");
+  return [output.harness_problems, output.harnessProblems]
+    .flatMap((list): unknown[] => (Array.isArray(list) ? list : []))
+    .filter((item): item is string => typeof item === "string");
 }
 
 export function readHarnessProblems(
