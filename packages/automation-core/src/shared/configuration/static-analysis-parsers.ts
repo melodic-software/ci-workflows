@@ -73,7 +73,6 @@ function parseStaticAnalysisExclusions(
   });
 }
 
-/** The entries of an `exclude` list, or an error that names every invalid one. */
 export function requireStaticAnalysisExclusions(
   raw: unknown,
   path: string,

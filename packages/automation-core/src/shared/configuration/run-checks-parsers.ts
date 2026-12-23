@@ -4,7 +4,11 @@ import type {
   StringOrStringArray,
 } from "#shared/kernel/index.ts";
 import type { Rejection } from "./types.ts";
-import { isPlainObject, STATIC_ANALYSIS_MODES } from "./validators.ts";
+import {
+  isPlainObject,
+  STATIC_ANALYSIS_MODES,
+  unknownKeyMessage,
+} from "./validators.ts";
 
 const BOOLEAN_KEYS = new Set([
   "typos",
@@ -186,7 +190,7 @@ export function parseRunChecksConfig(
     }
     rejections.push({
       path: fieldPath,
-      message: `Unknown runChecks property '${key}'`,
+      message: unknownKeyMessage("runChecks property", key),
       code: "unknown-property",
     });
   }
