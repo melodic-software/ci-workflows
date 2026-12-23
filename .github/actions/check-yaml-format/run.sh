@@ -3,7 +3,6 @@ set -euo pipefail
 shopt -s inherit_errexit
 
 CONFIG_FILE="${CONFIG_FILE:-}"
-STANDARDS_REF="${STANDARDS_REF:-main}"
 PATHS="${PATHS:-}"
 here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../_shared/prepend-ci-bin.sh
@@ -40,9 +39,4 @@ if [[ ${#targets[@]} -eq 0 ]]; then
   exit 0
 fi
 
-args=(-lint)
-if [[ -n "${CONFIG_FILE// /}" ]]; then
-  args+=(-conf "$CONFIG_FILE")
-fi
-
-yamlfmt "${args[@]}" "${targets[@]}"
+yamlfmt -lint -conf "$CONFIG_FILE" "${targets[@]}"

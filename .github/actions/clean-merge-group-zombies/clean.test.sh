@@ -94,6 +94,14 @@ PATH="$shim_bin:$PATH" CANCEL_LOG="$cancel_log" GITHUB_OUTPUT="$out_file" \
   bash "$clean_sh" >/dev/null
 assert_eq "reaped-count=0" "$(cat "$out_file")" "handles transient graphql failure gracefully"
 
+clean_out="$(PATH="$shim_bin:$PATH" CANCEL_LOG="$cancel_log" GITHUB_OUTPUT="$out_file" \
+  GITHUB_REPOSITORY="acme/demo" BASE_BRANCH="main" TARGET_WORKFLOW="pr-require-checks.yml" \
+  CURRENT_HEAD_SHA="" MIN_AGE_SECONDS="20" NOW_EPOCH="1767225660" MOCK_QUEUE_JSON="$queue_json" \
+  bash "$clean_sh")"
+assert_eq "Cleaned 0 superseded merge_group run(s) for pr-require-checks.yml." "$clean_out" "reports a run without superseded runs"
+assert_eq "$(printf 'reaped-count=0\nreaped-count=0')" "$(cat "$out_file")" "writes one zero count without superseded runs"
+assert_eq "" "$(cat "$cancel_log")" "cancels nothing without superseded runs"
+
 for bad_case in \
   "acme/demo|../evil.yml|main|$current_sha|20" \
   "acme/demo|pr-checks.sh|main|$current_sha|20" \

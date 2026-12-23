@@ -126,43 +126,54 @@ function decodeLogPayload(data) {
   return "";
 }
 
-async function listCheckRuns({ github, repo, core, headSha }) {
-  const checkRuns = new Map();
+async function listPaged({ readPage, onCapped }) {
+  const items = new Map();
   for (let page = 1; page <= MAX_CHECK_PAGES; page += 1) {
-    const { data } = await github.rest.checks.listForRef({
-      ...repo,
-      ref: headSha,
-      per_page: CHECKS_PER_PAGE,
-      page,
-    });
-    const pageRuns = data.check_runs || [];
-    for (const run of pageRuns) checkRuns.set(run.id ?? run, run);
-    if (pageRuns.length < CHECKS_PER_PAGE) break;
-    if (page === MAX_CHECK_PAGES) {
-      core.info(`Read the first ${checkRuns.size} check runs of ${headSha}.`);
-    }
+    const pageItems = await readPage({ per_page: CHECKS_PER_PAGE, page });
+    for (const item of pageItems) items.set(item.id ?? item, item);
+    if (pageItems.length < CHECKS_PER_PAGE) break;
+    if (page === MAX_CHECK_PAGES) onCapped(items.size);
   }
-  return [...checkRuns.values()];
+  return [...items.values()];
 }
 
-async function listWorkflowRunJobs({ github, repo, core, runId }) {
-  const jobs = new Map();
-  for (let page = 1; page <= MAX_CHECK_PAGES; page += 1) {
-    const { data } = await github.rest.actions.listJobsForWorkflowRun({
-      ...repo,
-      run_id: runId,
-      per_page: CHECKS_PER_PAGE,
-      page,
-    });
-    const pageJobs = data.jobs || [];
-    for (const job of pageJobs) jobs.set(job.id ?? job, job);
-    if (pageJobs.length < CHECKS_PER_PAGE) break;
-    if (page === MAX_CHECK_PAGES) {
-      core.info(`Read the first ${jobs.size} jobs of workflow run ${runId}.`);
-    }
-  }
-  return [...jobs.values()];
-}
+const listCheckRuns = ({ github, repo, core, headSha }) =>
+  listPaged({
+    readPage: async (paging) => {
+      const { data } = await github.rest.checks.listForRef({
+        ...repo,
+        ref: headSha,
+        ...paging,
+      });
+      return data.check_runs || [];
+    },
+    onCapped: (count) =>
+      core.info(`Read the first ${count} check runs of ${headSha}.`),
+  });
+
+const listWorkflowRunJobs = ({ github, repo, core, runId }) =>
+  listPaged({
+    readPage: async (paging) => {
+      const { data } = await github.rest.actions.listJobsForWorkflowRun({
+        ...repo,
+        run_id: runId,
+        ...paging,
+      });
+      return data.jobs || [];
+    },
+    onCapped: (count) =>
+      core.info(`Read the first ${count} jobs of workflow run ${runId}.`),
+  });
+
+const isReviewCheck = ({ name }) =>
+  REVIEW_CHECK_NAME_RE.test(String(name || ""));
+
+const selectFailing = (checks) =>
+  checks
+    .filter(({ conclusion }) =>
+      FAILING_CONCLUSIONS.has(String(conclusion || "")),
+    )
+    .sort((a, b) => Number(isReviewCheck(a)) - Number(isReviewCheck(b)));
 
 function summarizeFailedJobSteps(job) {
   const failedSteps = (job?.steps || [])
@@ -263,11 +274,9 @@ async function enrichFailingChecks({ rawFailed, github, repo, core, source }) {
  * verdict comment is in the worker's `context.json` under `comments`.
  */
 async function collectFailingChecks({ github, repo, core, headSha, source }) {
-  const isReviewCheck = (check) =>
-    REVIEW_CHECK_NAME_RE.test(String(check.name || ""));
-  const rawFailed = (await listCheckRuns({ github, repo, core, headSha }))
-    .filter((check) => FAILING_CONCLUSIONS.has(String(check.conclusion || "")))
-    .sort((a, b) => Number(isReviewCheck(a)) - Number(isReviewCheck(b)));
+  const rawFailed = selectFailing(
+    await listCheckRuns({ github, repo, core, headSha }),
+  );
   return await enrichFailingChecks({ rawFailed, github, repo, core, source });
 }
 
@@ -319,26 +328,21 @@ async function collectMergeGroupFailingChecks({
     github.rest.actions?.listJobsForWorkflowRun
   ) {
     try {
-      const isReviewCheck = (check) =>
-        REVIEW_CHECK_NAME_RE.test(String(check.name || ""));
       const jobs = await listWorkflowRunJobs({
         github,
         repo,
         core,
         runId: parsedRunId,
       });
-      const rawFailed = jobs
-        .filter((job) => FAILING_CONCLUSIONS.has(String(job.conclusion || "")))
-        .map((job) => ({
-          id: job.id,
-          name: job.name || "job",
-          conclusion: job.conclusion || "failure",
-          app: { slug: "github-actions" },
-          details_url: job.html_url || "",
-          output: { title: "", summary: "" },
-          _fallbackExcerpt: summarizeFailedJobSteps(job),
-        }))
-        .sort((a, b) => Number(isReviewCheck(a)) - Number(isReviewCheck(b)));
+      const rawFailed = selectFailing(jobs).map((job) => ({
+        id: job.id,
+        name: job.name || "job",
+        conclusion: job.conclusion,
+        app: { slug: "github-actions" },
+        details_url: job.html_url || "",
+        output: { title: "", summary: "" },
+        _fallbackExcerpt: summarizeFailedJobSteps(job),
+      }));
       return await enrichFailingChecks({
         rawFailed,
         github,

@@ -27,39 +27,14 @@ const KNOWN_WORKFLOW_RUN_CONCLUSIONS = new Set([
 const EVENT_NAME_TOKEN = /^[a-z][a-z0-9_]{0,39}$/;
 const WORKFLOW_FILE_PATH = /^\.github\/workflows\/[A-Za-z0-9._-]+\.ya?ml$/;
 
-function parseTrustedWorkflowPaths(raw) {
+const isWorkflowPath = (token) =>
+  WORKFLOW_FILE_PATH.test(token) && !token.includes("..");
+
+function parseTokens(raw, isValid, { allowEmpty = false } = {}) {
   const tokens = String(raw ?? "")
     .split(/[\s,]+/)
     .filter(Boolean);
-  if (tokens.length === 0) {
-    throw new Stop("untrusted-actor");
-  }
-  for (const token of tokens) {
-    if (!WORKFLOW_FILE_PATH.test(token) || token.includes("..")) {
-      throw new Stop("untrusted-actor");
-    }
-  }
-  return new Set(tokens);
-}
-
-function parseTrustedConclusions(raw) {
-  const tokens = String(raw ?? "success")
-    .split(/[\s,]+/)
-    .filter(Boolean);
-  if (
-    tokens.length === 0 ||
-    tokens.some((token) => !KNOWN_WORKFLOW_RUN_CONCLUSIONS.has(token))
-  ) {
-    throw new Stop("untrusted-actor");
-  }
-  return new Set(tokens);
-}
-
-function parseTrustedEvents(raw) {
-  const tokens = String(raw ?? "")
-    .split(/[\s,]+/)
-    .filter(Boolean);
-  if (tokens.some((token) => !EVENT_NAME_TOKEN.test(token))) {
+  if ((tokens.length === 0 && !allowEmpty) || !tokens.every(isValid)) {
     throw new Stop("untrusted-actor");
   }
   return new Set(tokens);
@@ -81,15 +56,11 @@ async function verifyRunActor({
     String(runAttempt) === "1" &&
     (list.ids.has(rerunnerId) ||
       rerunnerId === ACTIONS_BOT_ID ||
-      rerunnerId === MERGE_QUEUE_BOT_ID) &&
-    !deniedIds.has(rerunnerId);
+      rerunnerId === MERGE_QUEUE_BOT_ID);
   const rerunTrusted =
-    (pool.has(rerunnerId) ||
-      (lanesAppId !== null &&
-        rerunnerId === lanesAppId &&
-        list.ids.has(rerunnerId))) &&
-    !deniedIds.has(rerunnerId);
-  if (!firstAttemptTrusted && !rerunTrusted) {
+    pool.has(rerunnerId) ||
+    (rerunnerId === lanesAppId && list.ids.has(rerunnerId));
+  if (deniedIds.has(rerunnerId) || !(firstAttemptTrusted || rerunTrusted)) {
     throw new Stop("untrusted-rerunner");
   }
 }
@@ -111,14 +82,10 @@ async function listAttemptJobs({ github, repository, runId, attempt }) {
       apiPath = next;
       continue;
     }
-    if (next || (totalCount !== null && jobs.length < totalCount)) {
-      if (next || pageJobs.length === 0 || page === MAX_JOB_PAGES) {
-        throw new Stop("upstream-job-skipped");
-      }
-      apiPath = `${basePath}?per_page=100&page=${page + 1}`;
-      continue;
-    }
-    return jobs;
+    if (next) throw new Stop("upstream-job-skipped");
+    if (totalCount === null || jobs.length >= totalCount) return jobs;
+    if (pageJobs.length === 0) throw new Stop("upstream-job-skipped");
+    apiPath = `${basePath}?per_page=100&page=${page + 1}`;
   }
   throw new Stop("upstream-job-skipped");
 }
@@ -169,11 +136,16 @@ export async function checkTrustedWorkflowRun({
   runId,
   runAttempt,
 }) {
-  const allowedPaths = parseTrustedWorkflowPaths(trustedWorkflowRunPath);
-  const allowedConclusions = parseTrustedConclusions(
-    trustedWorkflowRunConclusions,
+  const allowedPaths = parseTokens(trustedWorkflowRunPath, isWorkflowPath);
+  const allowedConclusions = parseTokens(
+    trustedWorkflowRunConclusions ?? "success",
+    (token) => KNOWN_WORKFLOW_RUN_CONCLUSIONS.has(token),
   );
-  const allowedEvents = parseTrustedEvents(trustedWorkflowRunEvents);
+  const allowedEvents = parseTokens(
+    trustedWorkflowRunEvents,
+    (token) => EVENT_NAME_TOKEN.test(token),
+    { allowEmpty: true },
+  );
   const defaultBranch = event.repository?.default_branch;
   const run = event.workflow_run;
   if (

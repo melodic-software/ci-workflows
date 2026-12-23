@@ -11,15 +11,11 @@ if [[ ! -f "$project" ]]; then
   exit 0
 fi
 
+if [[ ! -x node_modules/.bin/tsc && -f package-lock.json ]]; then
+  npm ci --ignore-scripts --no-audit --no-fund
+fi
 if [[ -x node_modules/.bin/tsc ]]; then
   exec node_modules/.bin/tsc --noEmit -p "$project"
-fi
-
-if [[ -f package-lock.json ]]; then
-  npm ci --ignore-scripts --no-audit --no-fund
-  if [[ -x node_modules/.bin/tsc ]]; then
-    exec node_modules/.bin/tsc --noEmit -p "$project"
-  fi
 fi
 
 if command -v tsc >/dev/null 2>&1; then

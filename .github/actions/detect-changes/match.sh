@@ -52,16 +52,18 @@ if [[ "${#names[@]}" -eq 0 ]]; then
   exit 1
 fi
 
-for file in "${group_files[@]}"; do
-  if grep -qE '^!' "$file"; then
-    echo "::error::A filter pattern uses '!' negation. This matcher uses gitignore rules, where '!' does not re-include as GitHub Actions defines it. Narrow the positive patterns instead."
-    exit 1
-  fi
-  if grep -qE '[?+]' "$file"; then
-    echo "::error::A filter pattern contains '?' or '+'. Both are valid GitHub Actions path-filter syntax but mean something different under this matcher's gitignore rules, and they silently match FEWER files — which would skip a lane that should have run. Rewrite with '*' / '**' globs."
-    exit 1
-  fi
-done
+if grep -qE '^!|[?+]' "${group_files[@]}"; then
+  for file in "${group_files[@]}"; do
+    if grep -qE '^!' "$file"; then
+      echo "::error::A filter pattern uses '!' negation. This matcher uses gitignore rules, where '!' does not re-include as GitHub Actions defines it. Narrow the positive patterns instead."
+      exit 1
+    fi
+    if grep -qE '[?+]' "$file"; then
+      echo "::error::A filter pattern contains '?' or '+'. Both are valid GitHub Actions path-filter syntax but mean something different under this matcher's gitignore rules, and they silently match FEWER files — which would skip a lane that should have run. Rewrite with '*' / '**' globs."
+      exit 1
+    fi
+  done
+fi
 
 emit_results() {
   local results="{" skipped="" index
