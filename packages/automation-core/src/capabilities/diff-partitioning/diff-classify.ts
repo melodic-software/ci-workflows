@@ -88,10 +88,11 @@ export function classifyDiffFile(entry: DiffFileInput): DiffFileClassification {
   const deletions = entry.deletions ?? 0;
   const changes = additions + deletions;
   const isTierA = TIER_A_PATTERNS.some((re) => re.test(filename));
+  const isGeneratedMedia =
+    !isTierA && GENERATED_MEDIA_PATTERNS.some((re) => re.test(filename));
   const riskTier: DiffRiskTier = isTierA
     ? "A"
-    : TIER_C_PATTERNS.some((re) => re.test(filename)) ||
-        GENERATED_MEDIA_PATTERNS.some((re) => re.test(filename))
+    : isGeneratedMedia || TIER_C_PATTERNS.some((re) => re.test(filename))
       ? "C"
       : "B";
 
@@ -104,10 +105,7 @@ export function classifyDiffFile(entry: DiffFileInput): DiffFileClassification {
     category = "copy_unchanged";
   } else if (status.startsWith("R") && changes === 0) {
     category = "pure_rename";
-  } else if (
-    !isTierA &&
-    GENERATED_MEDIA_PATTERNS.some((re) => re.test(filename))
-  ) {
+  } else if (isGeneratedMedia) {
     category = "generated_media";
   }
 
@@ -204,14 +202,9 @@ export function selectPathsForPatchFetch(entries: readonly DiffFileInput[]): {
     .filter((f) => f.riskTier === "B")
     .slice(0, TIER2_MAX_FILES_FOR_FETCH);
   const tierC = reviewable.filter((f) => f.riskTier === "C").slice(0, 60);
-  const seen = new Set<string>();
-  const pathsToFetch: string[] = [];
-  for (const item of [...tierA, ...tierB, ...tierC]) {
-    if (!seen.has(item.filename)) {
-      seen.add(item.filename);
-      pathsToFetch.push(item.filename);
-    }
-  }
+  const pathsToFetch = [
+    ...new Set([...tierA, ...tierB, ...tierC].map((f) => f.filename)),
+  ];
   return Object.freeze({
     pathsToFetch: Object.freeze(pathsToFetch),
     preclassifiedTier3: true,

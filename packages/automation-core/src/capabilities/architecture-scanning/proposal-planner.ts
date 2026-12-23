@@ -59,6 +59,7 @@ export interface ArchitectureSummaryCardInput {
 
 const FP_MARKER_PATTERN = /<!--\s*automation-arch-fp:([0-9a-f]{8,16})\s*-->/u;
 const SCAN_MARKER = "<!-- automation-scan-architecture -->";
+const TITLE_PREFIX_PATTERN = /^\[(?:arch(?:itecture)?|scan)\]\s*/iu;
 const GENERIC_PROPOSAL_LABELS = new Set(["automation", "proposal"]);
 
 export function normalizeProposalTitleKey(title: string): string {
@@ -126,14 +127,14 @@ export function renderArchitectureProposalIssue(
   return [
     structuredBody,
     "",
-    `<!-- automation-scan-architecture -->`,
+    SCAN_MARKER,
     `<!-- automation-arch-fp:${fingerprint} -->`,
   ].join("\n");
 }
 
 function isArchitectureProposalIssue(
   issue: ExistingArchitectureIssue,
-  configuredLabels: readonly string[],
+  trackedLabels: ReadonlySet<string>,
 ): boolean {
   if (
     issue.body !== undefined &&
@@ -141,15 +142,9 @@ function isArchitectureProposalIssue(
   ) {
     return true;
   }
-  if (/^\[(?:arch(?:itecture)?|scan)\]/iu.test(issue.title)) {
+  if (TITLE_PREFIX_PATTERN.test(issue.title)) {
     return true;
   }
-  const trackedLabels = new Set(
-    configuredLabels
-      .map((l) => l.trim().toLowerCase())
-      .filter((l) => l !== "" && !GENERIC_PROPOSAL_LABELS.has(l)),
-  );
-  trackedLabels.add("architecture");
   return (issue.labels ?? []).some((label) =>
     trackedLabels.has(label.trim().toLowerCase()),
   );
@@ -163,6 +158,12 @@ function collectKnownFingerprintsAndTitles(
   readonly fingerprints: Set<string>;
   readonly normalizedTitles: Set<string>;
 } {
+  const trackedLabels = new Set(
+    configuredLabels
+      .map((l) => l.trim().toLowerCase())
+      .filter((l) => l !== "" && !GENERIC_PROPOSAL_LABELS.has(l)),
+  );
+  trackedLabels.add("architecture");
   let openCount = 0;
   const fingerprints = new Set<string>();
   const normalizedTitles = new Set<string>();
@@ -170,7 +171,7 @@ function collectKnownFingerprintsAndTitles(
   for (const issue of existingIssues) {
     if (
       issue.state === "open" &&
-      isArchitectureProposalIssue(issue, configuredLabels)
+      isArchitectureProposalIssue(issue, trackedLabels)
     ) {
       openCount += 1;
     }
@@ -222,10 +223,7 @@ export function planArchitectureProposals(
     fingerprints.add(fp);
     normalizedTitles.add(titleKey);
     const cleanTitle = sanitizeInlineText(proposal.title);
-    const issueTitle = cleanTitle.replace(
-      /^\[(?:arch(?:itecture)?|scan)\]\s*/iu,
-      "",
-    );
+    const issueTitle = cleanTitle.replace(TITLE_PREFIX_PATTERN, "");
     accepted.push({
       proposal,
       fingerprint: fp,
@@ -295,7 +293,7 @@ export function renderArchitectureSummaryCard(
     stageId: "architecture-scanning",
     status: input.status === "warn" ? "skip" : input.status,
     summary: input.summary,
-    ...(input.headSha === undefined ? {} : { sha: input.headSha }),
+    sha: input.headSha,
     detailsBody,
   });
 

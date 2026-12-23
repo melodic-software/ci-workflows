@@ -22,6 +22,9 @@ interface ParsedHunkHeader {
   readonly contextSuffix: string;
 }
 
+export const HUNK_HEADER_RE =
+  /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/u;
+
 interface MutableHunkBucket {
   lines: string[];
   oldStart: number;
@@ -32,7 +35,7 @@ interface MutableHunkBucket {
 }
 
 function parseHunkHeader(line: string): ParsedHunkHeader | null {
-  const m = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/u.exec(line);
+  const m = HUNK_HEADER_RE.exec(line);
   if (!m) return null;
   return {
     oldStart: Number.parseInt(m[1] ?? "1", 10),
@@ -72,6 +75,20 @@ function boundLineLength(rawLine: string, maxSingleLineBytes: number): string {
   return `${clipped} ... [truncated line: ${origBytes} B]`;
 }
 
+function newBucket(cursors: {
+  readonly oldCursor: number;
+  readonly newCursor: number;
+}): MutableHunkBucket {
+  return {
+    lines: [],
+    oldStart: cursors.oldCursor,
+    newStart: cursors.newCursor,
+    oldCount: 0,
+    newCount: 0,
+    bytes: 0,
+  };
+}
+
 function splitOversizedHunk(
   fileHeader: string,
   hunkLines: readonly string[],
@@ -92,28 +109,14 @@ function splitOversizedHunk(
   };
 
   const buckets: MutableHunkBucket[] = [];
-  let active: MutableHunkBucket = {
-    lines: [],
-    oldStart: cursors.oldCursor,
-    newStart: cursors.newCursor,
-    oldCount: 0,
-    newCount: 0,
-    bytes: 0,
-  };
+  let active = newBucket(cursors);
 
   for (let i = 1; i < hunkLines.length; i += 1) {
     const rawLine = boundLineLength(hunkLines[i] ?? "", maxSingleLineBytes);
     const lineBytes = utf8ByteLength(rawLine) + 1;
     if (active.lines.length > 0 && active.bytes + lineBytes > budgetForBody) {
       buckets.push(active);
-      active = {
-        lines: [],
-        oldStart: cursors.oldCursor,
-        newStart: cursors.newCursor,
-        oldCount: 0,
-        newCount: 0,
-        bytes: 0,
-      };
+      active = newBucket(cursors);
     }
     active.lines.push(rawLine);
     active.bytes += lineBytes;
@@ -179,7 +182,9 @@ function packHunksIntoBoundedPieces(
     lineStart: number | null;
     lineEnd: number | null;
   }[] = [];
+  const headerBytes = utf8ByteLength(fileHeader);
   let buffered: string[] = [];
+  let bufferedBytes = headerBytes;
   let startLine: number | null = null;
   let endLine: number | null = null;
 
@@ -191,25 +196,23 @@ function packHunksIntoBoundedPieces(
       lineEnd: endLine,
     });
     buffered = [];
+    bufferedBytes = headerBytes;
     startLine = null;
     endLine = null;
   };
 
   for (const hunk of hunks) {
-    const hunkText = `${hunk.join("\n")}\n`;
-    const candidate = `${fileHeader}${hunkText}`;
-    if (utf8ByteLength(candidate) > maxBytes) {
+    const hunkBody = hunk.join("\n");
+    const hunkBytes = utf8ByteLength(hunkBody) + 1;
+    if (headerBytes + hunkBytes > maxBytes) {
       flush();
       rawPieces.push(...splitOversizedHunk(fileHeader, hunk, maxBytes));
       continue;
     }
     const range = resolveHunkRange(hunk[0] ?? "");
-    const combined =
-      buffered.length === 0
-        ? candidate
-        : `${fileHeader}${buffered.join("\n")}\n${hunkText}`;
-    if (buffered.length > 0 && utf8ByteLength(combined) > maxBytes) flush();
-    buffered.push(hunkText.slice(0, -1));
+    if (bufferedBytes + hunkBytes > maxBytes) flush();
+    buffered.push(hunkBody);
+    bufferedBytes += hunkBytes;
     startLine ??= range.start;
     if (range.end !== null) endLine = range.end;
   }

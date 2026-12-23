@@ -60,37 +60,27 @@ function parseRawAgentOutput(raw: unknown): SimplifyAgentOutput | null {
   ) {
     return null;
   }
-  const commitsReviewed =
-    typeof rec.commits_reviewed === "number" &&
-    Number.isInteger(rec.commits_reviewed) &&
-    rec.commits_reviewed >= 0
-      ? rec.commits_reviewed
-      : -1;
-  if (commitsReviewed < 0) return null;
-  const filesSimplified = Array.isArray(rec.files_simplified)
-    ? rec.files_simplified.filter(
-        (v): v is string => typeof v === "string" && v.trim() !== "",
-      )
-    : null;
-  if (filesSimplified === null) return null;
+  const commitsReviewed = rec.commits_reviewed;
+  if (
+    typeof commitsReviewed !== "number" ||
+    !Number.isInteger(commitsReviewed) ||
+    commitsReviewed < 0
+  ) {
+    return null;
+  }
+  if (!Array.isArray(rec.files_simplified)) return null;
   if (typeof rec.verification_command !== "string") return null;
   if (typeof rec.verification_passed !== "boolean") return null;
   if (typeof rec.summary !== "string" || rec.summary.trim() === "") return null;
-  const problems = Array.isArray(rec.harness_problems)
-    ? rec.harness_problems.filter(
-        (v): v is string => typeof v === "string" && v.trim() !== "",
-      )
-    : undefined;
   return {
     status,
     commits_reviewed: commitsReviewed,
-    files_simplified: filesSimplified,
+    files_simplified: rec.files_simplified.filter(
+      (v): v is string => typeof v === "string" && v.trim() !== "",
+    ),
     verification_command: rec.verification_command.trim(),
     verification_passed: rec.verification_passed,
     summary: rec.summary.trim(),
-    ...(problems !== undefined && problems.length > 0
-      ? { harness_problems: problems }
-      : {}),
   };
 }
 
@@ -194,9 +184,7 @@ export function evaluateSimplifyResult(
       ? "fail"
       : parsed.status === "changes-proposed"
         ? "pass"
-        : parsed.status === "clean"
-          ? "clean"
-          : "skipped";
+        : parsed.status;
   const prBody = buildSimplifyPrBody({
     parsed,
     headSha: input.headSha,

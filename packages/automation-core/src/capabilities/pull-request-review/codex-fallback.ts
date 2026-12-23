@@ -4,6 +4,8 @@
  * Zero Node builtins, zero I/O, zero hardcoded numeric GitHub user IDs.
  */
 
+import { SHA_PATTERN } from "#shared/kernel/index.ts";
+
 import {
   type CodexCommentInput,
   type CodexStateExtractionResult,
@@ -41,7 +43,6 @@ export const CODEX_ELIGIBLE_FAILURE_CLASSES: ReadonlySet<string> = new Set([
   "rate-limit",
   "credit-stop",
 ]);
-const HEX_40_REGEX = /^[0-9a-f]{40}$/iu;
 
 export interface CodexFallbackEligibilityResult {
   readonly eligible: boolean;
@@ -158,15 +159,16 @@ function checkFailedLegsEligibility(
  * ONLY when Claude review was disabled by switch or every missing partition
  * failed strictly due to `rate-limit` or `credit-stop`.
  */
-export function evaluateCodexFallbackEligibility(params: {
-  readonly claudeDisabledByFlag?: boolean | undefined;
-  readonly legOutcomes?: readonly StageLegOutcomeInput[] | undefined;
-  readonly missingPartitionIds: readonly string[];
-  readonly partitionFailureClasses?:
-    | Readonly<Record<string, string | null>>
-    | undefined;
-  readonly totalPartitionCount: number;
-}): CodexFallbackEligibilityResult {
+export function evaluateCodexFallbackEligibility(
+  params: Pick<
+    EvaluateCodexFallbackParams,
+    | "claudeDisabledByFlag"
+    | "legOutcomes"
+    | "missingPartitionIds"
+    | "partitionFailureClasses"
+    | "totalPartitionCount"
+  >,
+): CodexFallbackEligibilityResult {
   const {
     claudeDisabledByFlag = false,
     legOutcomes = [],
@@ -344,7 +346,7 @@ export function evaluateCodexFallbackForStage(
   params: EvaluateCodexFallbackParams,
 ): CodexFallbackStageDecision {
   const headSha = params.headSha.trim().toLowerCase();
-  if (!HEX_40_REGEX.test(headSha)) {
+  if (!SHA_PATTERN.test(headSha)) {
     return rejectFallback(
       false,
       "",
@@ -353,13 +355,7 @@ export function evaluateCodexFallbackForStage(
     );
   }
 
-  const eligibility = evaluateCodexFallbackEligibility({
-    claudeDisabledByFlag: params.claudeDisabledByFlag,
-    legOutcomes: params.legOutcomes,
-    missingPartitionIds: params.missingPartitionIds,
-    partitionFailureClasses: params.partitionFailureClasses,
-    totalPartitionCount: params.totalPartitionCount,
-  });
+  const eligibility = evaluateCodexFallbackEligibility(params);
   if (!eligibility.eligible) {
     return rejectFallback(false, "", null, eligibility.reason);
   }
