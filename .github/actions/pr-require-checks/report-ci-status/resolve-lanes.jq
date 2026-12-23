@@ -35,7 +35,7 @@ def lane_result($lane; $v):
     if $explicit_scope != null then $explicit_scope
     elif $has_scope_job and ($needs[$scope_job] | type) == "object" and (($needs[$scope_job].outputs // null) | type) == "object" then
       $needs[$scope_job].outputs
-      | if (.results | type) == "string" then (.results | fromjson? | objects) // {} else . end
+      | . + ((.results | strings | fromjson? | objects) // {})
     else {}
     end
   ) as $scope_outputs

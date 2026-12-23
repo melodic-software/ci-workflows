@@ -271,6 +271,10 @@ run_named_lanes_case "a results output that is not a JSON object allows no skip"
   "$(scoped_needs_json success '{"results":"5"}')" "$scope_options"
 run_named_lanes_case "a scope job with one output per filter group allows a skip" 0 "All jobs passed." \
   "$(scoped_needs_json success '{"code":"false"}')" "$scope_options"
+run_named_lanes_case "an output beside results still allows a skip" 0 "All jobs passed." \
+  "$(scoped_needs_json success '{"results":"{\"docs\":\"true\"}","code":"false"}')" "$scope_options"
+run_named_lanes_case "the results output wins over an output of the same name" 1 "Skipped but required: test. " \
+  "$(scoped_needs_json success '{"results":"{\"code\":\"true\"}","code":"false"}')" "$scope_options"
 run_named_lanes_case "scope-outputs wins over the scope job's results output" 1 "Skipped but required: test. " \
   "$(scoped_needs_json success '{"results":"{\"code\":\"false\"}"}')" \
   '{"scope-job":"scope","scope-map":{"test":"code"},"scope-outputs":{"code":"true"}}'
