@@ -21,7 +21,13 @@ const failureMarker =
   "<!-- automation-work-failure class=infrastructure attempt=1 -->";
 
 /** An issue client whose `Work status` field holds `current` and offers `options`. */
-const issueClient = ({ current, options = [], write = async () => ({}) }) => ({
+const issueClient = ({
+  current,
+  options = [],
+  write = async () => ({}),
+  user = { login: "github-actions[bot]", type: "Bot" },
+  posted = [],
+}) => ({
   graphql: async (query) => {
     if (!query.startsWith("query")) return write();
     return {
@@ -46,9 +52,12 @@ const issueClient = ({ current, options = [], write = async () => ({}) }) => ({
       },
     };
   },
-  paginate: async () => [{ body: failureMarker }],
+  paginate: async () => [{ body: failureMarker, user }],
   rest: {
-    issues: { listComments() {}, createComment: async () => ({ data: {} }) },
+    issues: {
+      listComments() {},
+      createComment: async ({ body }) => ({ data: posted.push(body) }),
+    },
   },
 });
 
@@ -116,7 +125,13 @@ test("a failed work run reports how its work-status escalation ended", async () 
 test("a held work result reports how its work-status escalation ended", async () => {
   const option = "needs-owner-decision";
   const actions = [];
-  for (const client of [{ options: [option] }, { current: option }, {}]) {
+  const posted = [];
+  for (const client of [
+    { options: [option] },
+    { current: option },
+    { options: [option], write: failingWrite, posted },
+    {},
+  ]) {
     const { issueAction } = await publishResult(issueClient(client), {
       status: "needs-human",
     });
@@ -125,14 +140,19 @@ test("a held work result reports how its work-status escalation ended", async ()
   assert.deepEqual(actions, [
     "escalated-needs-owner-decision",
     "escalated-already-needs-owner-decision",
+    "escalated-work-status-error",
     "escalated-work-status-missing",
   ]);
-  await assert.rejects(
-    publishResult(issueClient({ options: [option], write: failingWrite }), {
-      status: "needs-human",
-    }),
-    /boom/u,
-  );
+  assert.equal(posted.length, 1);
+  assert.match(posted[0], /due to an API error/u);
+});
+
+test("only the automation's own failure markers count as earlier attempts", async () => {
+  const action = await failedWorkAction("infrastructure", {
+    options: ["needs-owner-decision"],
+    user: { login: "someone", type: "User" },
+  });
+  assert.equal(action, "recorded-failure-cooldown");
 });
 
 test("a ready work result reuses the branch's open pull request", async () => {

@@ -31,7 +31,7 @@ function scan_file(path,   line, lineno, infence, skipnext, skipthis, tmp, fc, f
   while ((getline line < path) > 0) {
     lineno++
     sub(/\r$/, "", line)
-    if (lineno == 1 && index(line, BOM) == 1) line = substr(line, 4)
+    if (lineno == 1) sub("^" BOM, "", line)
     skipthis = skipnext
     skipnext = 0
     if (index(line, "<!-- heading-cite-ignore-line -->") > 0) skipthis = 1

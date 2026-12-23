@@ -43,18 +43,13 @@ export function runCheckGraphqlOperations(
   );
 
   try {
-    fs.copyFileSync(
+    for (const file of [
       path.join(repoRoot, "package.json"),
-      path.join(workDir, "package.json"),
-    );
-    fs.copyFileSync(
       path.join(repoRoot, "package-lock.json"),
-      path.join(workDir, "package-lock.json"),
-    );
-    fs.copyFileSync(
       path.join(actionDir, "check.cjs"),
-      path.join(workDir, "check.cjs"),
-    );
+    ]) {
+      fs.copyFileSync(file, path.join(workDir, path.basename(file)));
+    }
 
     const install = spawn(
       "npm",
@@ -71,10 +66,7 @@ export function runCheckGraphqlOperations(
     );
     if (install.status !== 0) return install.status ?? 1;
 
-    const paths = (env.PATHS ?? "")
-      .split(/\s+/u)
-      .map((entry) => entry.trim())
-      .filter((entry) => entry.length > 0);
+    const paths = (env.PATHS ?? "").split(/\s+/u).filter(Boolean);
     const args = [
       path.join(workDir, "check.cjs"),
       "--root",
@@ -82,7 +74,7 @@ export function runCheckGraphqlOperations(
       "--schema",
       path.join(repoRoot, "schemas", "github", "schema.docs.graphql.gz"),
     ];
-    if (env.ALLOWLIST && env.ALLOWLIST.length > 0) {
+    if (env.ALLOWLIST) {
       args.push("--allowlist", env.ALLOWLIST);
     }
     args.push(...paths);

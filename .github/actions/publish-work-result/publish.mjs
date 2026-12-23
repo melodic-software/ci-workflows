@@ -16,7 +16,6 @@ import {
   parseFailureMarkers,
   RATE_LIMIT_COOLDOWN_MS,
   safeTransitionWorkStatus,
-  transitionWorkStatus,
 } from "./work-status.mjs";
 
 export * from "./work-status.mjs";
@@ -40,13 +39,19 @@ async function recordWorkFailure({
   failureClass,
   nowMs,
 }) {
-  const { listIssueComments } = await import("#automation-core/code-hosting");
+  const { isTrustedAutomationBotComment, listIssueComments } = await import(
+    "#automation-core/code-hosting"
+  );
   const comments = await listIssueComments({
     github: issueClient,
     repo: context.repo,
     issueNumber,
   });
-  const priorMarkers = parseFailureMarkers(comments.map((c) => c?.body || ""));
+  const priorMarkers = parseFailureMarkers(
+    comments
+      .filter((comment) => isTrustedAutomationBotComment(comment))
+      .map(({ body }) => body),
+  );
   const nonRateLimitMarkers = priorMarkers.filter(
     (m) => m.failureClass !== "rate-limit",
   );
@@ -268,11 +273,12 @@ export async function publishWork({
       status !== "skipped" &&
       issueNumber !== null
     ) {
-      const transition = await transitionWorkStatus({
+      const transition = await safeTransitionWorkStatus({
         github: issueClient,
         context,
         core,
         issueNumber,
+        targetOptionName: HOLD_WORK_STATUS_OPTION,
       });
       const body = buildIssueOutcomeComment({
         status,
