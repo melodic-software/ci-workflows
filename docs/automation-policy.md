@@ -49,7 +49,7 @@ When an explicit `config-path` names a file that does not exist, the first probe
 
 A static-analysis tool that reads single files (not `osv-scanner`, `golangci` or `knip`) takes `exclude` under `checks.staticAnalysis.tools`: `"tombi": { "exclude": [{ "glob": ".chezmoiexternal.toml", "reason": "a Go template, not TOML" }] }`. Globs start at the repository root, and `**/` matches any depth. Each run prints the glob, the reason and how many files it left out.
 
-**Runs without a change:** on `schedule` and `workflow_dispatch`, `osv-scanner` in `auto` mode fails on any finding, and the comment lint reads every tracked file. It fails above `checks.runChecks.commentLintMaxFindings`, and only lists its findings when that is unset.
+**Runs without a change:** on `schedule` and `workflow_dispatch`, `osv-scanner` in `auto` mode fails on any finding, and the comment lint judges the whole repository. It fails above `checks.runChecks.commentLintMaxFindings`. When that is unset it only lists its findings, unless the repository sets `commentLintScope` to `repo`: then any finding fails.
 
 **Configuration schemas:** `run-checks` always validates `automation.json` against `schemas/v1/automation.schema.json`, and `.github/dependabot.yml` when it exists. No setting turns this off. `checkJsonschemaFiles` is only for other files.
 

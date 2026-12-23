@@ -100,18 +100,28 @@ fetch_change() {
   done
 }
 
+export_head_as_committed() {
+  local folder="$1" objects tree
+  objects="$(git rev-parse --path-format=absolute --git-path objects)"
+  tree="$(git rev-parse 'HEAD^{tree}')"
+  git -c init.defaultBranch=main init -q "$folder"
+  mkdir -p "$folder/.git/info"
+  printf '%s\n' "$objects" >"$folder/.git/objects/info/alternates"
+  printf '* -text !working-tree-encoding !filter !ident\n' >"$folder/.git/info/attributes"
+  git -C "$folder" read-tree "$tree"
+  git -C "$folder" checkout-index -a
+}
+
 run_repo_lint() {
   local output_file status findings scratch
   output_file="$root/repo-lint-output.txt"
   status=0
   scratch="$(mktemp -d "$root/repo-scan.XXXXXX")"
   trap 'rm -rf -- "$scratch"' RETURN
-  git archive HEAD | tar -x -C "$scratch"
-  git -C "$scratch" -c init.defaultBranch=main init -q
-  git -C "$scratch" add -A --force
+  export_head_as_committed "$scratch"
   (cd "$scratch" && AI_AGENT=ci sh "$engine/comment-lint.sh" --worktree) >"$output_file" 2>&1 || status=$?
   cat "$output_file" >&2
-  findings="$(grep -cE '^[^:]+:[0-9]+:' "$output_file" || true)"
+  findings="$(grep -cE '^.+:[0-9]+: ' "$output_file" || true)"
   if ((status > 1)) || ((status != 0 && findings == 0)); then
     fail "whole-repo scan exited $status with $findings finding(s); refusing to treat a scanner failure as clean"
   fi

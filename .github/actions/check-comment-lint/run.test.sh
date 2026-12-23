@@ -42,6 +42,7 @@ EOF
 cat >"$engine/comment-lint.sh" <<'EOF'
 #!/bin/sh
 printf 'repo mode=%s files=%s python3=%s token=%s\n' "$*" "$(git ls-files | tr '\n' ' ')" "$(command -v python3)" "${GIT_TOKEN-unset}" >>"$LOG"
+[ -z "${STUB_SCANNED_COPY:-}" ] || cp -R . "$STUB_SCANNED_COPY"
 printf '%b' "${STUB_REPO_OUTPUT:-}" >&2
 exit "${STUB_STATUS:-0}"
 EOF
@@ -191,9 +192,9 @@ HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=2 STUB
 [[ $rc -eq 0 ]] || fail "repo findings within ratchet: exit $rc, want 0 ($(<"$tmp/out"))"
 grep -q 'whole-repo scan found 2 finding(s) (ratchet ceiling: 2)' "$tmp/out" || fail "repo within ratchet: missing notice ($(<"$tmp/out"))"
 
-HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=1 STUB_LEVEL=block STUB_STATUS=1 STUB_REPO_OUTPUT='sub folder/a.py:1: narration\nb.py:2: narration\n' run
-[[ $rc -eq 1 ]] || fail "a finding in a path with a space: exit $rc, want 1 ($(<"$tmp/out"))"
-grep -q 'found 2 finding(s)' "$tmp/out" || fail "a finding in a path with a space: not counted ($(<"$tmp/out"))"
+HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=2 STUB_LEVEL=block STUB_STATUS=1 STUB_REPO_OUTPUT='sub folder/a.py:1: narration\na:b.py:2: narration\nb.py:3: narration\nNot a fix: a reworded comment.\n' run
+[[ $rc -eq 1 ]] || fail "findings in paths with a space and a colon: exit $rc, want 1 ($(<"$tmp/out"))"
+grep -q 'found 3 finding(s)' "$tmp/out" || fail "findings in paths with a space and a colon: not all counted ($(<"$tmp/out"))"
 
 for engine_result in 'block 1' 'report 0'; do
   HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=unlimited STUB_LEVEL="${engine_result% *}" STUB_STATUS="${engine_result#* }" STUB_REPO_OUTPUT='a.py:1: narration\nb.py:2: narration\n' run
@@ -206,12 +207,20 @@ done
 HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=unlimited STUB_LEVEL=block STUB_STATUS=1 STUB_REPO_OUTPUT='ModuleNotFoundError: No module named pygments\n' run
 [[ $rc -eq 1 ]] || fail "repo scanner crash without a ceiling: exit $rc, want 1 ($(<"$tmp/out"))"
 
-printf 'app.py\n' >"$origin/.gitignore"
-printf 'x = 1\n' >"$origin/app.py"
-git -C "$origin" add --force app.py
-commit_in "$origin" 'track an ignored file'
-HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo STUB_LEVEL=block STUB_STATUS=0 run
-grep -q '^repo .*files=.*app\.py ' "$LOG" || fail "repo with a tracked but ignored file: it was not judged ($(<"$LOG"))"
+for name in ignored dropped windows; do
+  printf 'x = 1\n' >"$origin/$name.py"
+done
+printf '\377\376x\0 \0=\0 \0001\0\n\0' >"$origin/encoded.py"
+printf 'ignored.py\n' >"$origin/.gitignore"
+printf '%s\n' 'dropped.py export-ignore' 'encoded.py working-tree-encoding=UTF-16LE-BOM' 'windows.py eol=crlf' >"$origin/.gitattributes"
+git -C "$origin" add --force ignored.py
+commit_in "$origin" 'files that an archive or a checkout leaves out or converts'
+HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo STUB_LEVEL=block STUB_STATUS=0 STUB_SCANNED_COPY="$tmp/scanned" run
+[[ $rc -eq 0 ]] || fail "repo with ignored or converted files: exit $rc, want 0 ($(<"$tmp/out"))"
+for name in ignored dropped windows encoded; do
+  printf 'x = 1\n' | cmp -s - "$tmp/scanned/$name.py" || fail "repo with $name.py: the engine did not read its committed text"
+  grep -q "^repo .*files=.*\b$name\.py " "$LOG" || fail "repo with $name.py: the engine did not list it ($(<"$LOG"))"
+done
 git -C "$origin" reset -q --hard HEAD~1
 
 HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=1 STUB_LEVEL=block STUB_STATUS=1 STUB_REPO_OUTPUT='a.py:1: narration\nb.py:2: narration\n' run
