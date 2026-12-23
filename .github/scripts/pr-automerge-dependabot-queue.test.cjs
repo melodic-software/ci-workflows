@@ -2,10 +2,10 @@
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const actionDir = path.join(__dirname, "..", "actions", "automerge-dependabot");
@@ -226,7 +226,7 @@ async function runWithFakes({
   reviewOnlyLockfile = undefined,
   lockfileText = undefined,
 } = {}) {
-  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "queue-workspace-"));
+  const workspace = makeTemporaryDirectory("queue-workspace-");
   const write = (relative, text) => {
     const file = path.join(workspace, relative);
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -317,7 +317,6 @@ async function runWithFakes({
       REVIEW_ONLY_LOCKFILE: reviewOnlyLockfile,
     },
   });
-  fs.rmSync(workspace, { recursive: true, force: true });
   return {
     counts,
     reads,

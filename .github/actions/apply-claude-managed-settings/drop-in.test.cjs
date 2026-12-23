@@ -3,18 +3,20 @@
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
 const { readDropIn } = require("./drop-in.cjs");
 
+const {
+  makeTemporaryDirectory,
+} = require("../../scripts/temporary-directories.cjs");
 const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
 
 const action = parseWorkflow(
   fs.readFileSync(path.join(__dirname, "action.yml"), "utf8"),
 );
-const root = fs.mkdtempSync(path.join(os.tmpdir(), "drop-in-"));
+const root = makeTemporaryDirectory("drop-in-");
 const OPTIONS = {
   pluginConfigs: {
     "source-control@melodic-software": { options: { a: ["b"] } },

@@ -185,6 +185,12 @@ jobs:
       - name: Install the version-bump engine's pinned yq
         if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
         run: bash .github/actions/bump-versions/install-tools.sh
+      - name: Install bubblewrap for the agent sandbox tests
+        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+        timeout-minutes: 5
+        uses: $/.github/actions/install-subprocess-isolation
+        with:
+          budget-seconds: '240'
       - parallel:
           - name: Test selector and generated workflow contracts
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}

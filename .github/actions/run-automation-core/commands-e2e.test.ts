@@ -750,6 +750,7 @@ test("invoke-agent-adapter parses AUTOMATION_INVOKE_PLUGIN_DIRS and forwards --p
     AUTOMATION_INVOKE_PROMPT_PATH: process.env.AUTOMATION_INVOKE_PROMPT_PATH,
     AUTOMATION_INVOKE_STAGE: process.env.AUTOMATION_INVOKE_STAGE,
     AUTOMATION_INVOKE_PLUGIN_DIRS: process.env.AUTOMATION_INVOKE_PLUGIN_DIRS,
+    RUNNER_TEMP: process.env.RUNNER_TEMP,
   };
   let capturedArgs: readonly string[] = [];
   try {
@@ -759,6 +760,7 @@ test("invoke-agent-adapter parses AUTOMATION_INVOKE_PLUGIN_DIRS and forwards --p
     process.env.CLAUDE_CODE_OAUTH_TOKEN = "sk-ant-oat01-plugin-test-token-123";
     process.env.AUTOMATION_INVOKE_PROVIDER_ID = "claude";
     process.env.AUTOMATION_INVOKE_PROMPT_PATH = promptPath;
+    process.env.RUNNER_TEMP = tmp;
     process.env.AUTOMATION_INVOKE_STAGE = "measure-skill-edit";
     process.env.AUTOMATION_INVOKE_PLUGIN_DIRS =
       '["plugins/review", "plugins/tidy"]';

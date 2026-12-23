@@ -59,6 +59,7 @@ function simulateGhActionsLock() {
     renderLock,
     upstream,
     failVerifyCall,
+    failVerifyFinding = { category: "not-pinned" },
     driftOn,
     rewritten,
     incomplete = [],
@@ -83,9 +84,6 @@ function simulateGhActionsLock() {
         .readdirSync(".github/workflows")
         .filter((name) => name.endsWith(".yml"))
         .map((name) => `.github/workflows/${name}`);
-  if (!args.some((arg) => arg.startsWith("--json"))) {
-    console.log(scanned.join("\n"));
-  }
   const usesIn = (file) =>
     [
       ...fs
@@ -122,9 +120,24 @@ function simulateGhActionsLock() {
         required_by: requiredBy,
       })),
   ];
+  const moved = [...reached]
+    .filter(
+      (key) =>
+        dependencies[key] &&
+        upstream[key] &&
+        dependencies[key].commit !== upstream[key].commit,
+    )
+    .map((dependency) => ({
+      category: "ref-moved",
+      severity: "warning",
+      dependency,
+    }));
   const report = (found) => {
     if (args.some((arg) => arg.startsWith("--json"))) {
-      fs.writeSync(1, JSON.stringify({ findings: found }));
+      fs.writeSync(
+        1,
+        `${JSON.stringify({ findings: [...found, ...moved] })}\n`,
+      );
     }
   };
   if (args.includes("--verify-local")) {
@@ -137,10 +150,15 @@ function simulateGhActionsLock() {
   if (args.includes("--verify")) {
     const call = calls.filter((line) => line.startsWith("--verify")).length;
     const missing = scanned.flatMap(used).filter((key) => !dependencies[key]);
+    if (call === failVerifyCall && !failVerifyFinding) process.exit(2);
     const failed = call === failVerifyCall || missing.length > 0;
     report(
       failed
-        ? [{ category: "not-pinned", severity: "error", workflow: scanned[0] }]
+        ? [failVerifyFinding].flat().map((finding) => ({
+            severity: "error",
+            workflow: scanned[0],
+            ...finding,
+          }))
         : [],
     );
     process.exit(failed ? 1 : 0);
@@ -160,7 +178,13 @@ function simulateGhActionsLock() {
         process.exit(1);
       }
       if (dependencies[key] && unrecorded.length > 0) {
-        console.error(`incomplete-lockfile ${key}`);
+        report([
+          {
+            category: "incomplete-lockfile",
+            severity: "error",
+            dependency: key,
+          },
+        ]);
         process.exit(1);
       }
     }
@@ -190,6 +214,7 @@ function simulateGhActionsLock() {
     render({ workflows, dependencies: kept }),
   );
   fs.renameSync(`${lockPath}.tmp`, lockPath);
+  report([]);
 }
 
 function simulateGitHubApi() {
@@ -380,6 +405,7 @@ function advance(
     committed = COMMITTED,
     upstream = UPSTREAM,
     failVerifyCall,
+    failVerifyFinding,
     driftOn,
     locked = true,
     quoted = true,
@@ -497,6 +523,7 @@ function advance(
         renderLock: renderLock.toString(),
         upstream,
         failVerifyCall,
+        failVerifyFinding,
         driftOn,
         rewritten,
         incomplete,

@@ -2,10 +2,6 @@
   "$schema": "https://raw.githubusercontent.com/melodic-software/standards/main/components/max-file-lines/repository-config.schema.json",
   "schemaVersion": 1,
   "ratchets": {
-    ".github/actions/pr-require-checks/check-contract/run.test.sh": {
-      "maxLines": 1274,
-      "reason": "Legacy check-contract test suite pending split"
-    },
     ".github/actions/report-lane-outcome/classify.test.cjs": {
       "maxLines": 1457,
       "reason": "Legacy classify test suite pending split"
@@ -13,14 +9,6 @@
     ".github/actions/report-lane-outcome/outcome-step.test.cjs": {
       "maxLines": 2078,
       "reason": "Legacy outcome-step test suite pending split"
-    },
-    ".github/actions/run-claude-cli/lane.test.cjs": {
-      "maxLines": 4059,
-      "reason": "Legacy Claude CLI test suite pending split"
-    },
-    ".github/scripts/check-managed-files-sync.test.cjs": {
-      "maxLines": 1025,
-      "reason": "Legacy managed-files-sync test suite pending split"
     },
     ".github/scripts/pr-automerge-dependabot.test.cjs": {
       "maxLines": 1273,

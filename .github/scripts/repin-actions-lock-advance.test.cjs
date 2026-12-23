@@ -25,7 +25,10 @@ const {
   officialLock,
   MOVED,
   advanceOfficial,
+  CLAUDE,
+  UNREADABLE,
 } = require("./repin-actions-lock-fixtures.cjs");
+const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 test("a moved ci-workflows main advances while a moved third-party tag keeps its commit", (t) => {
   const result = advance(t);
@@ -312,6 +315,164 @@ test("a failed advance keeps the sync going and then fails the target's job", ()
   const block = stepBlock(last);
   assert.match(block, /if: steps\.advance-lock\.outcome == 'failure'/u);
   assert.match(block, /exit 1/u);
+  assert.match(
+    block,
+    /FAILURE_CLASSES: \$\{\{ steps\.advance-lock\.outputs\.failure-classes \|\| 'tool-failure' \}\}/u,
+  );
+});
+
+const [reportStep] = parseWorkflow(
+  stepBlock("Fail when the lock could not be advanced"),
+);
+const FIXTURE_NAMES =
+  /bump\.yml|setup-python|actions\/checkout|claude-code-action|anthropics/u;
+
+function reportFailure(classes) {
+  return spawnSync("bash", ["-e", "-c", reportStep.run], {
+    encoding: "utf8",
+    env: { ...process.env, FAILURE_CLASSES: classes },
+  });
+}
+
+for (const [cause, failureClass, nextStep, fail] of [
+  [
+    "a ref that is gone",
+    "missing-ref",
+    /Fix: point that uses: line at one that exists/u,
+    (t) =>
+      advance(t, {
+        failVerifyCall: 1,
+        failVerifyFinding: { category: "ref-missing", dependency: CHECKOUT },
+      }),
+  ],
+  [
+    "a repository that is gone, whose use is then also not locked",
+    "missing-ref",
+    /together with the lock that gh actions-lock --no-narrow --no-interactive writes/u,
+    (t) =>
+      advance(t, {
+        failVerifyCall: 1,
+        failVerifyFinding: [
+          { category: "not-pinned", dependency: CHECKOUT },
+          { category: "repo-unavailable", dependency: CHECKOUT },
+        ],
+      }),
+  ],
+  ...["invalid-workflow", "local-action", "invalid-self-repository-ref"].map(
+    (category) => [
+      `a file with the finding ${category}`,
+      "invalid-workflow",
+      /Fix: correct that file \(write \$\/ instead of \.\/ /u,
+      (t) => advance(t, { failVerifyCall: 1, failVerifyFinding: { category } }),
+    ],
+  ),
+  [
+    "a rewritten official tag",
+    "untrusted-tag",
+    /Fix: a person compares the locked commit/u,
+    (t) =>
+      advanceOfficial(
+        t,
+        { [CLAUDE]: OLD },
+        { rewritten: { [CLAUDE]: "tag-commit-mismatch" } },
+      ),
+  ],
+  [
+    "a third-party tag that moves along",
+    "untrusted-tag",
+    /gh actions-lock --no-narrow --no-interactive --relock, .* check every changed commit/u,
+    (t) => advance(t, { driftOn: CHECKOUT }),
+  ],
+  [
+    "a lock that does not verify",
+    "lock-mismatch",
+    /Fix: in the target, restore the lock .* run gh actions-lock --no-narrow --no-interactive/u,
+    (t) => advance(t, { failVerifyCall: 1 }),
+  ],
+  [
+    "a lock the tool did not write",
+    "lock-mismatch",
+    /merge the result/u,
+    (t) => advance(t, { quoted: false }),
+  ],
+  [
+    "a repository that cannot be read",
+    "api-error",
+    /Fix: run the sync again once https:\/\/www\.githubstatus\.com/u,
+    (t) => advanceOfficial(t, { [UNREADABLE]: OLD }),
+  ],
+  [
+    "a check GitHub did not answer",
+    "api-error",
+    /look for a repository in the lock that was deleted or made private/u,
+    (t) =>
+      advance(t, {
+        failVerifyCall: 2,
+        failVerifyFinding: {
+          category: "reachability-unknown",
+          retryable: true,
+          dependency: CHECKOUT,
+        },
+      }),
+  ],
+  [
+    "a tool that crashes",
+    "tool-failure",
+    /Fix: run the sync again\. If it repeats, correct repin-actions-lock/u,
+    (t) => advance(t, { failVerifyCall: 1, failVerifyFinding: null }),
+  ],
+]) {
+  test(`${cause} is reported as ${failureClass} with its next step, unnamed`, (t) => {
+    const result = fail(t);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(
+      result.output,
+      new RegExp(`^failure-classes=${failureClass}$`, "mu"),
+    );
+    const report = reportFailure(failureClass);
+    assert.equal(report.status, 1, report.stderr);
+    const errors = report.stdout
+      .split("\n")
+      .filter((line) => line.startsWith("::error::"));
+    assert.equal(errors.length, 1, report.stdout);
+    assert.match(errors[0], new RegExp(`\\(${failureClass}\\)`, "u"));
+    assert.match(errors[0], nextStep);
+    assert.match(errors[0], /Not a fix: editing actions\.lock by hand/u);
+    assert.doesNotMatch(
+      result.stdout + result.stderr + result.output + report.stdout,
+      FIXTURE_NAMES,
+    );
+  });
+}
+
+test("a failed advance reports each class once, and an unknown class as a tool failure", (t) => {
+  const both = advanceOfficial(
+    t,
+    {
+      [UNREADABLE]: OLD,
+      [CHECKOUT]: OLD,
+      [CLAUDE]: OLD,
+    },
+    { rewritten: { [CLAUDE]: "tag-commit-mismatch" } },
+  );
+  assert.match(both.output, /^failure-classes=api-error untrusted-tag$/mu);
+  const report = reportFailure("api-error untrusted-tag surprise");
+  assert.deepEqual(report.stdout.match(/(?<=^::error::.*\()[a-z-]+(?=\))/gmu), [
+    "api-error",
+    "untrusted-tag",
+    "tool-failure",
+  ]);
+});
+
+test("a release that is only waiting out its cooldown reports no failure class", (t) => {
+  const result = advanceOfficial(
+    t,
+    { [CHECKOUT]: OLD },
+    { releases: { "actions/checkout v7.0.1": published(MINUTE) } },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /^::notice::/mu);
+  assert.doesNotMatch(result.output, /failure-classes/u);
 });
 
 test("a newly synced managed workflow is registered in the lock and advances cleanly", (t) => {

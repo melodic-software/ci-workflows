@@ -3,9 +3,10 @@
 const assert = require("node:assert/strict");
 const { execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const util = require("node:util");
+
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const repoRoot = path.join(__dirname, "..", "..");
 const workflow = fs.readFileSync(
@@ -142,12 +143,7 @@ function assertQuiet(log) {
 }
 
 function withTempDir(fn) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "sync-quiet-log-"));
-  try {
-    return fn(root);
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
+  return fn(makeTemporaryDirectory("sync-quiet-log-"));
 }
 
 function prepareSync(root, { addBaseFiles, changeTarget = () => {} } = {}) {
@@ -440,12 +436,8 @@ async function runPublish(root, prepared, fake, options = {}) {
 const callNames = (calls) => calls.map((call) => call.name);
 
 async function withPrepared(fn, fixture) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "sync-quiet-log-"));
-  try {
-    return await fn(root, prepareSync(root, fixture));
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
+  const root = makeTemporaryDirectory("sync-quiet-log-");
+  return await fn(root, prepareSync(root, fixture));
 }
 
 const richTarget = {

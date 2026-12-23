@@ -72,7 +72,7 @@ assert_failure_text "rejects unknown option key" \
   "::error::check-pr-contract: this step's options-json contains unsupported key(s): bogus. Fix: use only draft, exempt-authors, enforce-hold-label, allow-forks, hold-label, types, require-scope, do-not-merge-label, linkage-label, linkage-mode, issue-ref-pattern, pr-template-path, rate-limit-wait-seconds. Not a fix: removing this check." \
   run_resolve env OPTIONS_JSON='{"bogus":true}'
 assert_failure_text "rejects options-json that is not an object" \
-  "::error::check-pr-contract: this step's options-json must be a JSON object. Fix: correct its JSON syntax in the calling workflow. Not a fix: removing this check." \
+  "::error::check-pr-contract: this step's options-json must be a JSON object. Fix: pass a JSON object in the calling workflow, such as {\"linkage-mode\":\"enforce\"}. Not a fix: removing this check." \
   run_resolve env OPTIONS_JSON='[]'
 
 pull_request_url=https://github.com/melodic-software/example/pull/7
@@ -98,7 +98,7 @@ report_after_contract() {
 }
 
 assert_failure_text "an unreadable hold label says to re-run" \
-  "::error::check-contract: cannot read a pull request number from the merge-group head ref 'unreadable'
+  "::error::check-contract: cannot read a pull request number from the merge-group head ref 'unreadable', which GitHub writes as gh-readonly-queue/<base branch>/pr-<number>-<commit SHA>. Fix: run this action only on the merge_group event that GitHub sends, and queue the pull request again. If GitHub changed that form, correct merge_group_ref_pattern in pr-require-checks/check-contract/run.sh of melodic-software/ci-workflows. Not a fix: removing this check.
 ::error::check-pr-contract: $pull_request_url: $hold_text" \
   report_after_contract EVENT_NAME=merge_group MERGE_GROUP_HEAD_REF=unreadable
 assert_failure_text "an invalid contract setting says where to correct it" \
@@ -309,11 +309,18 @@ assert_eq "SKIP_REMOTE_CONFIG skips remote fetch" "draft=allow" "$(grep '^draft=
 assert_eq "SKIP_REMOTE_CONFIG makes zero gh calls" "" "$(cat "$gh_log")"
 
 assert_failure_text "an unsupported prContract key names the base-branch file to correct" \
-  "::error::check-pr-contract: invalid automation.json at melodic-software/example@main: checks.prContract contains unsupported key(s): bogusKey. Fix: open a pull request that corrects automation.json. This check reads the copy on main, so it stays red on that pull request too, and an organization owner has to merge it. Not a fix: removing this check." \
+  "::error::check-pr-contract: invalid automation.json at melodic-software/example@main: checks.prContract contains unsupported key(s): bogusKey; supported keys: draft, exemptAuthors, enforceHoldLabel, allowForks, holdLabel, types, requireScope, doNotMergeLabel, linkageLabel, linkageMode, issueRefPattern, prTemplatePath, rateLimitWaitSeconds. Fix: open a pull request that corrects automation.json. This check reads the copy on main, so it stays red on that pull request too, and an organization owner has to merge it. Not a fix: removing this check." \
   run_remote_resolve unknown-key env REPOSITORY=melodic-software/example BASE_REF=main
 assert_failure_text "an unreadable automation.json says to re-run first" \
-  "::error::check-pr-contract: failed to read automation.json from melodic-software/example@main (HTTP 500): boom. Fix: re-run this job; if it fails again with HTTP 401 or 403, give its token contents: read. Not a fix: removing this check." \
+  "::error::check-pr-contract: failed to read automation.json from melodic-software/example@main (HTTP 500): boom. Fix: re-run this job. If it fails again with HTTP 401 or 403, give its token contents: read; with HTTP 5xx, wait until https://www.githubstatus.com reports no incident. Not a fix: removing this check." \
   run_remote_resolve server-error env REPOSITORY=melodic-software/example BASE_REF=main
+
+assert_failure_text "an invalid base-ref names the allowed form" \
+  "::error::check-pr-contract: base-ref must be a branch name, got '../escape'. Fix: run this action on a pull_request or merge_group event, which supplies it. Not a fix: removing this check." \
+  run_remote_resolve full-root env REPOSITORY=melodic-software/example BASE_REF='../escape'
+assert_failure_text "an invalid config-path names the allowed form" \
+  "::error::check-pr-contract: invalid config-path '/automation.json'. Fix: set this step's config-path to a path relative to the repository root, such as automation.json. Not a fix: removing this check." \
+  run_remote_resolve full-root env REPOSITORY=melodic-software/example BASE_REF=main CONFIG_PATH=/automation.json
 
 for fail_mode in invalid-json unknown-key invalid-value server-error; do
   # shellcheck disable=SC2310 # run_remote_resolve returns the script exit code for negative assertions.

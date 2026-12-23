@@ -10,15 +10,24 @@ out_file="${GITHUB_OUTPUT:-/dev/null}"
 patch_dir="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+record_failure() {
+  printf '%s\n' "$1" >>"$failures"
+}
+
 die() {
-  local rc="$1"
-  shift
-  printf 'relock.sh: %s\n' "$*" >&2
-  exit "$rc"
+  record_failure "$1"
+  printf 'relock.sh: %s\n' "$2" >&2
+  exit 1
 }
 
 emit_output() {
   printf '%s=%s\n' "$1" "$2" >>"$out_file"
+}
+
+finish() {
+  [[ ! -s "$failures" ]] ||
+    emit_output failure-classes "$(sort -u -- "$failures" | paste -sd ' ' -)"
+  rm -rf -- "${scratch:?}"
 }
 
 install_actions_lock() {
@@ -29,7 +38,7 @@ install_actions_lock() {
     SHA256_ARM64="${RELOCK_SHA256_ARM64:-}" \
     BIN=gh-actions-lock \
     bash "$script_dir/../_shared/install-release.sh" ||
-    die 1 "failed to install gh-actions-lock $RELOCK_VERSION"
+    die tool-failure "failed to install gh-actions-lock $RELOCK_VERSION"
   lock_bin="${RUNNER_TEMP%/}/ci-workflows/bin/gh-actions-lock"
 }
 
@@ -40,12 +49,12 @@ copy_without_links() {
       find "$scratch/tree" -type l -delete &&
       cp -- "$1" "$scratch/tree/$lockfile" &&
       cd "$scratch/tree"
-  } 2>&3 || die 1 "could not copy the target to a scratch directory"
+  } 2>&3 || die tool-failure "could not copy the target to a scratch directory"
 }
 
 keep_lock_as() {
   cp -- "$lockfile" "$scratch/$1" 2>&3 ||
-    die 1 "could not copy the lock to a scratch directory"
+    die tool-failure "could not copy the lock to a scratch directory"
 }
 
 hide_uses() {
@@ -60,7 +69,7 @@ official_tags() {
 stage() {
   copy_without_links "$1"
   [[ ! -s "$scratch/aside" ]] || hide_uses "$(head -n 1 -- "$scratch/aside")" ||
-    die 1 "could not set aside an official action"
+    die lock-mismatch "could not set aside an official action"
 }
 
 classify_committed() {
@@ -69,25 +78,62 @@ classify_committed() {
     "$scratch/aside" "$scratch/drifted" 2>&3
 }
 
+run_lock_tool() {
+  local status=0
+  "$lock_bin" "$@" >"$scratch/findings" 2>&3 || status=$?
+  cat -- "$scratch/findings" >&3
+  return "$status"
+}
+
 relock_tree() {
-  "$lock_bin" --no-narrow --no-interactive -- "$@" >&3 2>&1
+  run_lock_tool --no-narrow --no-interactive --json=valid,findings -- "$@"
 }
 
 verify_tree() {
-  "$lock_bin" --verify -- "$@" >&3 2>&1
+  run_lock_tool --verify --json=valid,findings -- "$@"
+}
+
+tool_failure_classes() {
+  jq -r '
+    def class:
+      if .retryable or (.category | IN("reachability-unknown", "ancestry-unknown")) then "api-error"
+      elif .category | IN("ref-missing", "repo-unavailable") then "missing-ref"
+      elif .category | IN("invalid-workflow", "local-action", "invalid-self-repository-ref") then "invalid-workflow"
+      elif .category | IN("unreachable-pin", "tag-commit-mismatch", "misleading-sha", "repo-replaced") then "untrusted-tag"
+      else "lock-mismatch"
+      end;
+    [.findings[] | select(.severity == "error") | class] | unique
+    | if length > 1 then . - ["lock-mismatch"] else . end
+    | .[]
+  ' <"$scratch/findings" 2>&3 | grep . || echo tool-failure
+}
+
+accept_changes() {
+  local status=0
+  node "$script_dir/lock-changes.cjs" "$@" >"$scratch/changes" 2>&1 || status=$?
+  cat -- "$scratch/changes" >&3
+  return "$status"
+}
+
+change_failure_class() {
+  if grep -qF 'the locks could not be compared' "$scratch/changes"; then
+    echo api-error
+  else
+    echo untrusted-tag
+  fi
 }
 
 replace_lock() {
   local next=""
   trap 'rm -f -- ${next:+"$next"}' EXIT
-  cd -- "$root" 2>&3 || die 1 "could not return to the target"
+  cd -- "$root" 2>&3 || die tool-failure "could not return to the target"
   rm -rf -- "${scratch:?}/tree"
   {
     next="$(mktemp -- "$root/$lockfile.XXXXXX")" &&
       cp -- "$scratch/$1" "$next" &&
       cp -- "$scratch/$2" "$scratch/base" &&
       mv -fT -- "$next" "$root/$lockfile"
-  } 2>&3 || die 1 "could not replace $lockfile; left unchanged"
+  } 2>&3 || die tool-failure "could not replace $lockfile; left unchanged"
 }
 
 report_once() {
@@ -99,29 +145,28 @@ report_once() {
 
 verify_committed() {
   copy_without_links "$root/$lockfile"
-  if "$lock_bin" --verify --json=valid,findings -- "${workflows[@]}" >"$scratch/findings" 2>&3; then
+  if verify_tree "${workflows[@]}"; then
     keep_lock_as base
     return 0
   fi
-  cat -- "$scratch/findings" >&3
   classify_committed ||
-    die 1 "the committed lock does not verify; left unchanged"
+    die "$(tool_failure_classes)" "the committed lock does not verify; left unchanged"
   stage "$root/$lockfile"
   if [[ -s "$scratch/drifted" ]]; then
     hide_uses "$(head -n 1 -- "$scratch/drifted")" ||
-      die 1 "could not set aside a drifted lock entry"
+      die lock-mismatch "could not set aside a drifted lock entry"
   fi
   relock_tree "${workflows[@]}" ||
-    die 1 "could not set aside an official action"
+    die "$(tool_failure_classes)" "could not set aside an official action"
   verify_tree "${workflows[@]}" ||
-    die 1 "the committed lock does not verify; left unchanged"
+    die "$(tool_failure_classes)" "the committed lock does not verify; left unchanged"
   if [[ -s "$scratch/drifted" ]]; then
     keep_lock_as without_drifted
     stage "$scratch/without_drifted"
     relock_tree "${workflows[@]}" ||
-      die 1 "could not re-lock a drifted lock entry; left unchanged"
+      die "$(tool_failure_classes)" "could not re-lock a drifted lock entry; left unchanged"
     verify_tree "${workflows[@]}" ||
-      die 1 "the recovered lock does not verify; left unchanged"
+      die "$(tool_failure_classes)" "the recovered lock does not verify; left unchanged"
   fi
   keep_lock_as base
 }
@@ -133,6 +178,7 @@ prepare_tool() {
   prepared=true
   [[ -s "$scratch/aside" ]] || return 0
   echo "::error::An official action's locked commit is not what its tag names, or not in the tag's history: the tag was moved or deleted, or this lock was edited. Check the locked commit first, then the tag's. Its entry stays as committed; the other entries still move." >&2
+  record_failure untrusted-tag
   failed=1
 }
 
@@ -147,9 +193,10 @@ report_advance() {
       sed 's/$/-advanced/' -- "$scratch/kinds"
     else
       printf 'relock.sh: could not tell which kinds of entry advanced\n' >&2
+      record_failure tool-failure
       : >"$scratch/unreported"
     fi
-  } >"$scratch/report" || die 1 "could not record what advanced"
+  } >"$scratch/report" || die tool-failure "could not record what advanced"
   while IFS= read -r name; do
     report_once "$name"
   done <"$scratch/report"
@@ -164,35 +211,35 @@ advance_entry() {
   [[ -z "$policy" ]] || official=(--official "$policy" --wait)
 
   stage "$scratch/base"
-  hide_uses "$uses" || die 1 "no workflow or action uses $entry, but the lock does"
+  hide_uses "$uses" || die lock-mismatch "no workflow or action uses $entry, but the lock does"
   relock_tree "${workflows[@]}" ||
-    die 1 "could not drop $entry from the lock"
+    die "$(tool_failure_classes)" "could not drop $entry from the lock"
   for held; do
     ! grep -qiF -- "$held" "$lockfile" ||
-      die 1 "the lock still holds $entry after its uses were dropped"
+      die lock-mismatch "the lock still holds $entry after its uses were dropped"
   done
   keep_lock_as without
 
   stage "$scratch/without"
   relock_tree "${workflows[@]}" ||
-    die 1 "could not lock $entry at its current head"
+    die "$(tool_failure_classes)" "could not lock $entry at its current head"
   keep_lock_as advanced
 
   stage "$scratch/advanced"
   verify_tree "${workflows[@]}" ||
-    die 1 "the advanced lock does not verify; left unchanged"
+    die "$(tool_failure_classes)" "the advanced lock does not verify; left unchanged"
   keep_lock_as complete
   if [[ -s "$scratch/aside" || -s "$scratch/waiting" ]]; then
     node "$script_dir/rewritten-tags.cjs" restore "$root/$lockfile" "$scratch/advanced" \
       "$scratch/aside" "$scratch/waiting" >"$scratch/complete" 2>&3 ||
-      die 1 "could not restore the entries that stay; left unchanged"
+      die tool-failure "could not restore the entries that stay; left unchanged"
     copy_without_links "$scratch/complete"
     "$lock_bin" --verify-local -- "${workflows[@]}" >&3 2>&1 ||
-      die 1 "the restored lock does not cover its workflows; left unchanged"
+      die lock-mismatch "the restored lock does not cover its workflows; left unchanged"
   fi
-  node "$script_dir/lock-changes.cjs" "${official[@]}" --root "$scratch/tree" \
-    "$root/$lockfile" "$scratch/complete" "$repository" >&3 2>&1 ||
-    die 1 "the advanced lock changes more than $entry; left unchanged"
+  accept_changes "${official[@]}" --root "$scratch/tree" \
+    "$root/$lockfile" "$scratch/complete" "$repository" ||
+    die "$(change_failure_class)" "the advanced lock changes more than $entry; left unchanged"
 
   ! cmp -s -- "$scratch/complete" "$root/$lockfile" || return 0
   replace_lock complete advanced
@@ -225,15 +272,15 @@ register_added_workflows() {
 
   stage "$root/$lockfile"
   list_added_workflows_with_other_locked_refs 2>&3 ||
-    die 1 "could not list newly synced workflows in the lock"
+    die tool-failure "could not list newly synced workflows in the lock"
   relock_tree "${all_workflows[@]}" ||
-    die 1 "could not register newly synced workflows in the lock"
+    die "$(tool_failure_classes)" "could not register newly synced workflows in the lock"
   verify_tree "${all_workflows[@]}" ||
-    die 1 "the lock with newly synced workflows does not verify; left unchanged"
+    die "$(tool_failure_classes)" "the lock with newly synced workflows does not verify; left unchanged"
   keep_lock_as registered
-  node "$script_dir/lock-changes.cjs" --root "$scratch/tree" "${added_args[@]}" \
-    "$root/$lockfile" "$scratch/registered" "$repository" >&3 2>&1 ||
-    die 1 "registering newly synced workflows changed more than those workflow entries; left unchanged"
+  accept_changes --root "$scratch/tree" "${added_args[@]}" \
+    "$root/$lockfile" "$scratch/registered" "$repository" ||
+    die "$(change_failure_class)" "registering newly synced workflows changed more than those workflow entries; left unchanged"
 
   ! cmp -s -- "$scratch/registered" "$root/$lockfile" || return 0
   replace_lock registered registered
@@ -253,6 +300,7 @@ advance_own() {
 classify_official() {
   official_tags classify "$policy" "$lockfile" >"$scratch/classes" || {
     printf 'relock.sh: could not read an official action tag, release or repository; the entries it could read still move\n' >&2
+    record_failure api-error
     failed=1
   }
   { grep -E '^(wait|stuck)'$'\t' "$scratch/classes" || true; } | cut -f2 >"$scratch/waiting"
@@ -261,6 +309,7 @@ classify_official() {
     echo "::notice::An official action's release, or the commit it names, is younger than the policy's wait. Its entry moves on a later run." >&2
   if grep -q '^stuck' "$scratch/classes"; then
     echo "::error::An official action stays as committed: no published release names the commit its tag names, no push to its default or a protected releases/* branch dates that commit, or its repository is not the one the lock records. A person has to check it." >&2
+    record_failure untrusted-tag
     failed=1
   fi
 }
@@ -269,7 +318,7 @@ advance_keys() {
   local pattern key
   local -a held=()
   pattern="$(official_tags pattern "$policy" "$scratch/base" "$@")" ||
-    die 1 "could not read the lock's official actions"
+    die tool-failure "could not read the lock's official actions"
   for key; do held+=("'$key'"); done
   advance_entry "an official action" "$pattern" "${held[@]}"
 }
@@ -285,12 +334,16 @@ advance_official() {
   ((${#moved[@]} > 0)) || return 0
   official_tags pending "$policy" "$scratch/base" "${moved[@]}" >"$scratch/pending" || {
     printf 'relock.sh: could not read an official action tag\n' >&2
+    record_failure api-error
     failed=1
     return 0
   }
   mapfile -t keys <"$scratch/pending"
   ((${#keys[@]} > 0)) || return 0
-  if ((${#keys[@]} > 1)) && (advance_keys "${keys[@]}") 2>&3; then return 0; fi
+  if ((${#keys[@]} > 1)) && (
+    failures=/dev/null
+    advance_keys "${keys[@]}"
+  ) 2>&3; then return 0; fi
   for key in "${keys[@]}"; do
     (advance_keys "$key") || failed=1
   done
@@ -305,15 +358,17 @@ run_advance() {
     return 0
   fi
   root="$(pwd -P)"
-  [[ "$(realpath -- "$lockfile")" == "$root/$lockfile" ]] ||
-    die 1 "$lockfile is reached through a symlink; left unchanged"
   scratch="$(mktemp -d "$patch_dir/advance-lock.XXXXXX")"
-  trap 'rm -rf -- "${scratch:?}"' EXIT
+  failures="$scratch/failures"
+  : >"$failures"
+  trap finish EXIT
+  [[ "$(realpath -- "$lockfile")" == "$root/$lockfile" ]] ||
+    die lock-mismatch "$lockfile is reached through a symlink; left unchanged"
   export RELOCK_API_CACHE="$scratch/api.json"
   if [[ "${RELOCK_SHOW_DETAILS:-false}" == "true" ]]; then exec 3>&2; else exec 3>/dev/null; fi
   local names
   names="$(node "$script_dir/read-lock.cjs" "$lockfile" 2>&3)" ||
-    die 1 "$lockfile is not one gh-actions-lock writes, or it names a file outside .github/workflows"
+    die lock-mismatch "$lockfile is not one gh-actions-lock writes, or it names a file outside .github/workflows"
   local -a workflows added_workflows=()
   mapfile -t workflows <<<"$names"
   declare -A existing_wf=()
@@ -342,6 +397,7 @@ run_advance() {
   : >"$scratch/reported"
   if [[ -n "$policy" ]] && ! official_tags check "$policy"; then
     printf 'relock.sh: could not read the publisher policy; no official action moves\n' >&2
+    record_failure tool-failure
     policy=""
     failed=1
   fi

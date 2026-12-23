@@ -27,6 +27,7 @@ while IFS=$'\\t' read -r t source dest; do
   [[ $t == "$target" ]] || continue
   case $command in
     dest-paths) printf '%s\\n' "$dest" ;;
+    mappings) printf -- '- **config**: \`%s\` → \`%s\` (mode \`100644\`)\\n' "$source" "$dest" ;;
     retired-paths) ;;
     apply)
       mkdir -p "$(dirname "$target_root/$dest")"
@@ -103,9 +104,11 @@ test("check-managed-files run.sh and verify-sync.sh each emit one %0A-encoded ::
     [
       "run.sh",
       [
-        "This PR edits sync-manifest-managed files.",
+        "This PR edits sync-manifest-managed files, which belong to melodic-software/standards.",
+        "Fix: undo the change to each path below here, and make it in the source file in melodic-software/standards.",
+        "Not a fix: a local edit here,",
         "Managed paths touched:",
-        "  - managed/config.txt",
+        "  - managed/config.txt (source: src/config.txt in melodic-software/standards)",
       ],
     ],
     [
@@ -148,4 +151,34 @@ test("check-managed-files run.sh and verify-sync.sh each emit one %0A-encoded ::
       cursor = idx;
     }
   }
+});
+
+test("the stated fix for a hand-edit clears the check, and an unmapped path points at the manifest", (t) => {
+  const fx = makeFixture(t);
+  const engine = path.join(fx.standards, "distribution", "sync-manifest.sh");
+  const runCheck = () =>
+    spawnSync("bash", [path.join(actionDir, "run.sh")], {
+      cwd: fx.target,
+      env: {
+        ...gitEnv,
+        REPOSITORY: TARGET,
+        BASE_REF: fx.base,
+        HEAD_REF: "HEAD",
+        STANDARDS_ROOT: fx.standards,
+      },
+      encoding: "utf8",
+    });
+
+  fs.writeFileSync(engine, STUB_ENGINE.replace("mappings)", "unknown)"));
+  const unmapped = runCheck();
+  assert.equal(unmapped.status, 1, unmapped.stderr);
+  assert.match(
+    unmapped.stderr,
+    /- managed\/config\.txt \(source: see distribution\/sync-manifest\.yml in melodic-software\/standards\)/u,
+  );
+
+  git(fx.target, "checkout", "--quiet", fx.base, "--", "managed/config.txt");
+  git(fx.target, "commit", "--quiet", "--message", "undo");
+  const undone = runCheck();
+  assert.equal(undone.status, 0, undone.stderr);
 });

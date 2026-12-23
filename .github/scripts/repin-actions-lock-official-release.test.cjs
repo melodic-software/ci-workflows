@@ -231,7 +231,10 @@ test("a blocked ci-workflows entry fails the step while an official action advan
     result.after,
     renderLock(officialLock({ [CHECKOUT]: commits["actions/checkout"] })),
   );
-  assert.equal(result.output, "changed=true\nofficial-advanced=true\n");
+  assert.equal(
+    result.output,
+    "changed=true\nofficial-advanced=true\nfailure-classes=untrusted-tag\n",
+  );
 });
 
 test("a missing policy fails the step while ci-workflows advances", (t) => {

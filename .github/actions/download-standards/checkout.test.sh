@@ -116,10 +116,11 @@ config .gitleaks.toml .gitleaks.toml .gitleaks.toml
   fail "no in-tree copy: the log does not name the standards commit"
 
 config docs/.gitleaks.toml .gitleaks.toml .gitleaks.toml
-[[ $rc -eq 2 && -z $out ]] || fail "missing non-default path: got '$out' (exit $rc)"
+[[ $rc -eq 2 && -z $out && $err == *"config file not found: docs/.gitleaks.toml. Fix: correct the config path that the calling workflow passes to this step, or commit the file there. To use the shared file from melodic-software/standards, leave that input out."* ]] ||
+  fail "missing non-default path: got '$out' (exit $rc, $err)"
 
 config .gitleaks.toml .gitleaks.toml absent.toml
-[[ $rc -eq 2 && $err == *"has no absent.toml"* ]] || fail "missing standards file: exit $rc ($err)"
+[[ $rc -eq 2 && $err == *"has no absent.toml. Fix: restore absent.toml in melodic-software/standards, or commit .gitleaks.toml in this repository if it needs its own rules."* ]] || fail "missing standards file: exit $rc ($err)"
 
 new_job 6
 STANDARDS_URL="file://$temporary_directory/absent" config .gitleaks.toml .gitleaks.toml .gitleaks.toml

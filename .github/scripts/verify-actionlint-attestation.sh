@@ -25,7 +25,9 @@ for name in version sha256 signer_workflow source_digest; do
 done
 
 asset_name="actionlint_${version}_linux_amd64.tar.gz"
-asset="$(mktemp -d)/$asset_name"
+download_dir="$(mktemp -d)"
+trap 'rm -rf -- "$download_dir"' EXIT
+asset="$download_dir/$asset_name"
 curl -q --fail --silent --show-error --location \
   --proto '=https' --proto-redir '=https' \
   --connect-timeout 10 --max-time 120 \

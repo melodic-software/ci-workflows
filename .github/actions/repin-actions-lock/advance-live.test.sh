@@ -161,7 +161,7 @@ synced=.github/workflows/synced.yml
 ! advance "$synced" 2>"$tmp/errors" || fail "an official action no push run dates must fail the step"
 grep -q "^::error::An official action stays as committed" "$tmp/errors" ||
   fail "the official action no push run dates was not reported"
-expect_output changed=true ci-workflows-advanced=true official-advanced=true
+expect_output changed=true ci-workflows-advanced=true official-advanced=true failure-classes=untrusted-tag
 new_ci_workflows="$(locked_ci_workflows)"
 [[ "$new_ci_workflows" != "$old_ci_workflows" ]] || fail "melodic-software/ci-workflows@main did not advance"
 sed -e "s/$old_ci_workflows/$new_ci_workflows/" -e "s/$old_checkout/$live_checkout/" "$tmp/before" >"$tmp/current"
@@ -181,7 +181,7 @@ cp -- "$tmp/off-tag" "$lock"
 ! advance 2>"$tmp/errors" || fail "a locked commit off its tag must fail the step"
 grep -q "^::error::An official action's locked commit is not what its tag names" "$tmp/errors" ||
   fail "the locked commit off its tag was not reported"
-expect_output changed=true ci-workflows-advanced=true
+expect_output changed=true ci-workflows-advanced=true failure-classes=untrusted-tag
 diff <(sed "s/$old_ci_workflows/$(locked_ci_workflows)/" "$tmp/off-tag") "$lock" ||
   fail "only ci-workflows may move while actions/checkout's locked commit is off its tag"
 echo "actions/checkout@v7 stayed at $other_branch, outside the tag's history, while ci-workflows advanced"

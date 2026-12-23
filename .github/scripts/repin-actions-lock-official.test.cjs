@@ -55,7 +55,7 @@ test("an advanced lock whose kinds cannot be read fails the step and reports onl
   );
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stderr, /could not tell which kinds of entry advanced/u);
-  assert.equal(result.output, "changed=true\n");
+  assert.equal(result.output, "changed=true\nfailure-classes=tool-failure\n");
   assert.notEqual(result.after, result.before);
 });
 
@@ -221,7 +221,7 @@ test("one publisher that cannot be read fails the step while the others advance"
   );
   assert.equal(
     result.output,
-    "changed=true\nci-workflows-advanced=true\nofficial-advanced=true\n",
+    "changed=true\nci-workflows-advanced=true\nofficial-advanced=true\nfailure-classes=api-error\n",
   );
 });
 
@@ -245,7 +245,7 @@ test("a blocked official action fails the step, unnamed, while another and ci-wo
   );
   assert.equal(
     result.output,
-    "changed=true\nci-workflows-advanced=true\nofficial-advanced=true\n",
+    "changed=true\nci-workflows-advanced=true\nofficial-advanced=true\nfailure-classes=untrusted-tag\n",
   );
 });
 
@@ -273,7 +273,7 @@ test("a rewritten official tag keeps its entry and is reported, unnamed, while t
     );
     assert.equal(
       result.output,
-      "changed=true\nci-workflows-advanced=true\nofficial-advanced=true\n",
+      "changed=true\nci-workflows-advanced=true\nofficial-advanced=true\nfailure-classes=untrusted-tag\n",
     );
   }
 });
@@ -436,7 +436,7 @@ test("drifted ci-workflows incomplete-lockfile recovers cleanly even alongside a
   );
   assert.equal(
     result.output,
-    "changed=true\nci-workflows-advanced=true\nofficial-advanced=true\n",
+    "changed=true\nci-workflows-advanced=true\nofficial-advanced=true\nfailure-classes=untrusted-tag\n",
   );
 });
 

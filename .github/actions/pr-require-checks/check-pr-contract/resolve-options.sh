@@ -23,7 +23,7 @@ reject() {
 }
 
 if ! jq -e 'type == "object"' <<<"$options_json" >/dev/null 2>&1; then
-  reject "this step's options-json must be a JSON object" 'correct its JSON syntax in the calling workflow'
+  reject "this step's options-json must be a JSON object" 'pass a JSON object in the calling workflow, such as {"linkage-mode":"enforce"}'
 fi
 
 supported_options='["draft","exempt-authors","enforce-hold-label","allow-forks","hold-label","types","require-scope","do-not-merge-label","linkage-label","linkage-mode","issue-ref-pattern","pr-template-path","rate-limit-wait-seconds"]'
@@ -74,7 +74,7 @@ elif (.checks.prContract | type != "object") then
   error("checks.prContract must be a JSON object")
 else
   .checks.prContract as $c |
-  ($c | keys - [
+  [
     "draft",
     "exemptAuthors",
     "enforceHoldLabel",
@@ -88,9 +88,10 @@ else
     "issueRefPattern",
     "prTemplatePath",
     "rateLimitWaitSeconds"
-  ]) as $unknown |
+  ] as $supported |
+  ($c | keys - $supported) as $unknown |
   if ($unknown | length) > 0 then
-    error("checks.prContract contains unsupported key(s): " + ($unknown | join(", ")))
+    error("checks.prContract contains unsupported key(s): " + ($unknown | join(", ")) + "; supported keys: " + ($supported | join(", ")))
   else
     def non_empty_str($k):
       if ($c | has($k)) then
@@ -152,7 +153,7 @@ if [[ -z "$skip_remote" || "$skip_remote" == false || "$skip_remote" == 0 ]] &&
   fi
   # shellcheck disable=SC2310 # validate_base_ref reports validation failure via its return code.
   if ! normalized_base_ref="$(validate_base_ref "$BASE_REF")"; then
-    reject "invalid base-ref '${BASE_REF}'" 'run this action on a pull_request or merge_group event, which supplies it'
+    reject "base-ref must be a branch name, got '${BASE_REF}'" 'run this action on a pull_request or merge_group event, which supplies it'
   fi
   raw_config_path="${CONFIG_PATH:-automation.json}"
   if [[ -z "$raw_config_path" ]]; then
@@ -191,7 +192,7 @@ if [[ -z "$skip_remote" || "$skip_remote" == false || "$skip_remote" == 0 ]] &&
     elif [[ "$GH_HTTP_STATUS" == "404" ]]; then
       continue
     else
-      reject "failed to read ${candidate} from ${REPOSITORY}@${normalized_base_ref} (HTTP ${GH_HTTP_STATUS:-unknown}): ${GH_MESSAGE}" 're-run this job; if it fails again with HTTP 401 or 403, give its token contents: read'
+      reject "failed to read ${candidate} from ${REPOSITORY}@${normalized_base_ref} (HTTP ${GH_HTTP_STATUS:-unknown}): ${GH_MESSAGE}" 're-run this job. If it fails again with HTTP 401 or 403, give its token contents: read; with HTTP 5xx, wait until https://www.githubstatus.com reports no incident'
     fi
   done
 
