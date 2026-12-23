@@ -152,7 +152,20 @@ if [[ -n "${REPORT_FORMAT// /}" ]]; then
 fi
 
 status=0
-gitleaks "${args[@]}" || status=$?
+timeout --kill-after=10s "${TIME_LIMIT:?TIME_LIMIT is required}" gitleaks "${args[@]}" || status=$?
+
+if ((status == 124)); then
+  scanned="$PATH_TO_SCAN"
+  fix='Fix: take large generated files (build output, dependencies, data dumps) out of the working tree and your unmerged commits. If there are none, open an issue in melodic-software/ci-workflows with a link to this run.'
+  if [[ "$SCAN_MODE" == git ]]; then
+    scanned="$LOG_OPTS in $PATH_TO_SCAN"
+    if git -C "$resolved_scan" config --get-regexp '^remote\..*\.partialclonefilter$' >/dev/null; then
+      fix="This is a partial clone, so git downloads old file contents one commit at a time. Fix: run the download-full-history action with full-blobs: 'true' before this scan."
+    fi
+  fi
+  echo "::error::gitleaks: stopped after $TIME_LIMIT without finishing the scan of $scanned, so it proves nothing. $fix Not a fix: raising the limit, narrowing log-opts, excluding paths, skipping the scan or rewriting merged history."
+  exit "$status"
+fi
 
 if ((status != 0 && status != 1)); then
   echo "::error::gitleaks failed before completing a trustworthy scan (exit $status)."

@@ -3,6 +3,7 @@ set -euo pipefail
 
 FETCH_BASE="${FETCH_BASE:-}"
 FETCH_TOKEN="${FETCH_TOKEN:-}"
+FULL_BLOBS="${FULL_BLOBS:-false}"
 REPO_VISIBILITY="${REPO_VISIBILITY:-private}"
 
 if [[ -n "$FETCH_TOKEN" ]]; then
@@ -15,11 +16,18 @@ if [[ -n "$FETCH_TOKEN" ]]; then
 fi
 
 if [[ "$(git rev-parse --is-shallow-repository)" == "true" ]]; then
-  if [[ "$REPO_VISIBILITY" == "public" ]]; then
+  if [[ "$FULL_BLOBS" == "true" ]]; then
+    git fetch --prune --unshallow --no-tags --no-filter
+  elif [[ "$REPO_VISIBILITY" == "public" ]]; then
     git fetch --prune --unshallow --no-tags --filter=blob:none
   else
     git fetch --prune --unshallow --no-tags
   fi
+fi
+
+if [[ "$FULL_BLOBS" == "true" ]] && git config --get remote.origin.partialclonefilter >/dev/null; then
+  git rev-parse HEAD --all | git fetch --no-tags --refetch --no-filter --stdin origin
+  git config --unset-all remote.origin.partialclonefilter
 fi
 
 if [[ -n "$FETCH_BASE" ]]; then

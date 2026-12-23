@@ -1,14 +1,21 @@
 name: Download Full History
 description: >-
   Deepen a shallow checkout to full commit history and fetch the base branch on
-  pull_request events. Uses --filter=blob:none on public repositories only,
-  falling back to a complete unshallow fetch on private repositories.
+  pull_request events. On public repositories it leaves out the file contents
+  of older commits (--filter=blob:none) unless full-blobs is `true`.
 
 inputs:
   token:
     description: GitHub token with contents:read used as a masked transient http.extraheader.
     required: false
     default: ${{ github.token }}
+  full-blobs:
+    description: >-
+      When `true`, download the file contents of every commit. Set it when a
+      later step reads old contents, such as a gitleaks scan of all history;
+      without them git downloads each commit's files one commit at a time.
+    required: false
+    default: 'false'
 
 runs:
   using: composite
@@ -18,5 +25,6 @@ runs:
       env:
         FETCH_BASE: ${{ github.event_name == 'pull_request' && github.base_ref || '' }}
         FETCH_TOKEN: ${{ inputs.token }}
+        FULL_BLOBS: ${{ inputs.full-blobs }}
         REPO_VISIBILITY: ${{ github.event.repository.visibility || 'private' }}
       run: bash "$GITHUB_ACTION_PATH/deepen.sh"
