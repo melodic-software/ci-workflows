@@ -59,13 +59,15 @@ set_case_sensitivity() {
 scan_declarative_comment_line() {
   local lineno="${1%%:*}"
   local line="${1#*:}"
-  local idx regex
+  local idx regex previous
 
   for ((idx = 0; idx < ${#strip_regexes[@]}; idx += 1)); do
     regex="${strip_regexes[$idx]}"
     set_case_sensitivity "${strip_case_flags[$idx]}"
     while [[ "$line" =~ $regex ]]; do
+      previous="$line"
       line="${line/"${BASH_REMATCH[0]}"/"${BASH_REMATCH[1]:-} "}"
+      [[ "$line" != "$previous" && ${#line} -le ${#previous} ]] || break
     done
   done
 
@@ -113,7 +115,7 @@ matches=$(mktemp)
 errfile=$(mktemp)
 trap 'rm -f "$matches" "$errfile"' EXIT
 grep_rc=0
-git grep -niE "$coarse_re" -- "${scan_globs[@]}" "${excludes[@]}" >"$matches" 2>"$errfile" || grep_rc=$?
+git grep -z -IniE "$coarse_re" -- "${scan_globs[@]}" "${excludes[@]}" >"$matches" 2>"$errfile" || grep_rc=$?
 if [[ "$grep_rc" -ne 0 && "$grep_rc" -ne 1 ]]; then
   echo "comment-hygiene: git grep failed (exit $grep_rc):" >&2
   cat "$errfile" >&2
@@ -121,13 +123,7 @@ if [[ "$grep_rc" -ne 0 && "$grep_rc" -ne 1 ]]; then
 fi
 
 reported=0
-while IFS= read -r match; do
-  [[ -z "$match" ]] && continue
-  file="${match%%:*}"
-  rest="${match#*:}"
-  lineno="${rest%%:*}"
-  content="${rest#*:}"
-
+while IFS= read -r -d '' file && IFS= read -r -d '' lineno && IFS= read -r content; do
   scan_hits=()
   set +e
   chp::scan_text "$content"

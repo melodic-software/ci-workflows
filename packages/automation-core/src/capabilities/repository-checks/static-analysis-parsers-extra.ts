@@ -4,9 +4,10 @@
  */
 
 import {
+  collectLineFindings,
   normalizeFindingPath,
+  type ParsedLineFinding,
   type StaticAnalysisFinding,
-  type StaticAnalysisTool,
   safeJsonParse,
 } from "./static-analysis-parsers.ts";
 
@@ -77,39 +78,6 @@ function splitFileLineColPrefix(prefix: string): {
   if (!/^\d+$/u.test(lineStr)) return null;
   const file = prefix.slice(0, prevColon);
   return { file, line: Number.parseInt(lineStr, 10) };
-}
-
-interface ParsedLineFinding {
-  readonly file: string;
-  readonly line: number;
-  readonly code: string;
-  readonly message: string;
-}
-
-function collectLineFindings(params: {
-  readonly tool: StaticAnalysisTool;
-  readonly text: string;
-  readonly rootDir: string;
-  readonly parseLine: (trimmed: string) => ParsedLineFinding | null;
-}): readonly StaticAnalysisFinding[] {
-  const { tool, text, rootDir, parseLine } = params;
-  const findings: StaticAnalysisFinding[] = [];
-  for (const rawLine of String(text || "").split(/\r?\n/u)) {
-    const parsed = parseLine(rawLine.trim());
-    if (!parsed) continue;
-    findings.push(
-      Object.freeze({
-        tool,
-        file: normalizeFindingPath(parsed.file, rootDir),
-        ...(Number.isInteger(parsed.line) && parsed.line > 0
-          ? { line: parsed.line }
-          : {}),
-        code: parsed.code || tool,
-        message: parsed.message,
-      }),
-    );
-  }
-  return Object.freeze(findings);
 }
 
 function parseTyConciseLine(trimmed: string): ParsedLineFinding | null {
@@ -225,6 +193,20 @@ export function parseYamllintParsableFindings(
   });
 }
 
+function parseTombiGithubLine(trimmed: string): ParsedLineFinding | null {
+  const match =
+    /^::(?:error|warning)[ \t]+file=([^,]+),line=(\d+)(?:,[^:]*)?::([^\r\n]+)$/u.exec(
+      trimmed,
+    );
+  if (!match) return null;
+  return {
+    file: match[1] ?? "",
+    line: Number.parseInt(match[2] ?? "0", 10),
+    code: extractTombiTitleCode(trimmed) ?? "tombi",
+    message: (match[3] ?? "tombi diagnostic").trim(),
+  };
+}
+
 /**
  * Parse `tombi lint --diagnostics-format github` workflow command lines.
  */
@@ -232,24 +214,10 @@ export function parseTombiGithubFindings(
   text: string,
   rootDir = "",
 ): readonly StaticAnalysisFinding[] {
-  const findings: StaticAnalysisFinding[] = [];
-  for (const rawLine of String(text || "").split(/\r?\n/u)) {
-    const match =
-      /^::(?:error|warning)[ \t]+file=([^,]+),line=(\d+)(?:,[^:]*)?::([^\r\n]+)$/u.exec(
-        rawLine.trim(),
-      );
-    if (!match) continue;
-    const line = Number.parseInt(match[2] ?? "0", 10);
-    const code = extractTombiTitleCode(rawLine);
-    findings.push(
-      Object.freeze({
-        tool: "tombi" as const,
-        file: normalizeFindingPath(match[1] ?? "", rootDir),
-        ...(Number.isInteger(line) && line > 0 ? { line } : {}),
-        code: code ?? "tombi",
-        message: (match[3] ?? "tombi diagnostic").trim(),
-      }),
-    );
-  }
-  return Object.freeze(findings);
+  return collectLineFindings({
+    tool: "tombi",
+    text,
+    rootDir,
+    parseLine: parseTombiGithubLine,
+  });
 }

@@ -5,10 +5,10 @@
 
 import crypto, { type KeyObject } from "node:crypto";
 import fs from "node:fs";
-import path from "node:path";
 import { SecurityGuardError } from "#shared/kernel/index.ts";
 import { SEAL_ALGORITHM_ID, SEAL_FORMAT_VERSION } from "../constants.ts";
-import { writeIsolatedOutputFile } from "../security.ts";
+import { writeOutputArtifact } from "../security.ts";
+import { updateRunResult } from "./canonical-outcome-writer.ts";
 import type { ExecutionMiddleware } from "./types.ts";
 
 const SEAL_HKDF_INFO = Buffer.from("automation-seal/v1", "utf8");
@@ -151,11 +151,10 @@ function sealArtifactFile(
   }
   const plaintext = fs.readFileSync(sourcePath, "utf8");
   const sealed = sealLanePayload(plaintext, publicKey);
-  return writeIsolatedOutputFile(
+  return writeOutputArtifact(
     outputDir,
-    path.join(outputDir, targetFileName),
+    targetFileName,
     JSON.stringify(sealed, null, 2),
-    0o600,
   );
 }
 
@@ -182,28 +181,12 @@ export const withTranscriptSealing: ExecutionMiddleware = async (ctx, next) => {
     publicKey,
   );
 
-  ctx.outcome = Object.freeze({
-    ...ctx.outcome,
+  const sealedPaths = {
     ...(sealedTranscriptPath !== undefined ? { sealedTranscriptPath } : {}),
     ...(sealedOtelPath !== undefined ? { sealedOtelPath } : {}),
-  });
-  if (
-    ctx.runResult !== undefined &&
-    (sealedTranscriptPath !== undefined || sealedOtelPath !== undefined)
-  ) {
-    ctx.runResult = Object.freeze({
-      ...ctx.runResult,
-      artifacts: Object.freeze({
-        ...ctx.runResult.artifacts,
-        ...(sealedTranscriptPath !== undefined ? { sealedTranscriptPath } : {}),
-        ...(sealedOtelPath !== undefined ? { sealedOtelPath } : {}),
-      }),
-    });
-    writeIsolatedOutputFile(
-      ctx.outputDir,
-      path.join(ctx.outputDir, "run-result.v1.json"),
-      JSON.stringify(ctx.runResult, null, 2),
-      0o600,
-    );
+  };
+  ctx.outcome = Object.freeze({ ...ctx.outcome, ...sealedPaths });
+  if (Object.keys(sealedPaths).length > 0) {
+    updateRunResult(ctx, { artifacts: sealedPaths });
   }
 };

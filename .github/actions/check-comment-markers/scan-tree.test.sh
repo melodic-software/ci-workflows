@@ -13,7 +13,7 @@ run_case() {
   set +e
   CASE_STDOUT="$(
     cd "$repo"
-    env PATTERNS_FILE="$patterns" EXTENSIONS='*.sh' bash "$action_dir/scan-tree.sh" 2>"$temporary_directory/stderr"
+    env PATTERNS_FILE="$patterns" EXTENSIONS='*.sh' timeout 60 bash "$action_dir/scan-tree.sh" 2>"$temporary_directory/stderr"
   )"
   status=$?
   set -e
@@ -132,6 +132,22 @@ else
   printf 'FAIL: declarative JSON reported:\n%s\n' "$CASE_STDOUT" >&2
   failures=$((failures + 1))
 fi
+
+colon="$temporary_directory/colon"
+init_repo "$colon"
+printf 'echo ok\n# TODO later\n' >"$colon/a:b.sh"
+commit_all "$colon"
+run_case 'a marker in a file whose name holds a colon is flagged' 1 "$colon" ''
+expect_stdout 'the whole file name and its line are reported' 'a:b.sh:2:warning-marker:TODO'
+
+endless_json="$temporary_directory/endless-patterns.json"
+cat >"$endless_json" <<'JSON'
+{
+  "stripPatterns": [{ "regex": "(TODO)" }, { "regex": "Z*" }],
+  "rules": [{ "kind": "warning-marker", "detail": "TODO", "regex": "TODO" }]
+}
+JSON
+run_case 'a strip pattern that keeps matching its own replacement ends' 1 "$dirty" "$endless_json"
 
 clean="$temporary_directory/clean"
 init_repo "$clean"

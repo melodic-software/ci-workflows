@@ -45,7 +45,7 @@ export function isExplicitTrue(value: unknown): boolean {
   return typeof value === "boolean" && value;
 }
 
-function toCheckState(raw: unknown): CheckState {
+export function toCheckState(raw: unknown): CheckState {
   const s = String(raw ?? "").toUpperCase();
   if (
     s === "SUCCESS" ||

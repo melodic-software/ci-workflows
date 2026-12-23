@@ -287,7 +287,10 @@ test("compareKnipConfig compares with moving refs/remotes/origin/main rather tha
     git(dir, ["checkout", "-q", "pr-branch"]);
     const snapshot = createRepoSnapshot(dir, "main");
     assert.equal(snapshot.resolvedBaseRef, "refs/remotes/origin/main");
-    assert.deepEqual(compareKnipConfig(dir, snapshot).edited, ["knip.json"]);
+    assert.deepEqual(
+      compareKnipConfig(dir, snapshot).edited.map(({ name }) => name),
+      ["knip.json"],
+    );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

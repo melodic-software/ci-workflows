@@ -38,6 +38,21 @@ const who = (actor) =>
     ? `\`${actor.login}\``
     : "an account whose login could not be read";
 
+function eventSubject(payload) {
+  const content =
+    payload.comment ??
+    payload.review ??
+    payload.pull_request ??
+    payload.issue ??
+    {};
+  const sender = payload.sender ?? {};
+  const bySender =
+    SENDER_ACTIONS.has(payload.action) &&
+    Number.isInteger(sender.id) &&
+    sender.id !== content.user?.id;
+  return { content, sender, bySender };
+}
+
 export function shouldProcessEvent(
   eventName,
   payload,
@@ -48,24 +63,14 @@ export function shouldProcessEvent(
   if (payload.action === "unlabeled") {
     return payload.label?.name === labelName;
   }
-  const sender = payload.sender ?? {};
+  const { content, sender, bySender } = eventSubject(payload);
   const isForkPr =
     eventName === "pull_request_target" &&
     payload.pull_request?.head?.repo?.full_name !== repository;
   if (sender.type === "Bot" && !isForkPr) {
     return false;
   }
-  const content =
-    payload.comment ??
-    payload.review ??
-    payload.pull_request ??
-    payload.issue ??
-    {};
-  const byDifferentSender =
-    SENDER_ACTIONS.has(payload.action) &&
-    Number.isInteger(sender.id) &&
-    sender.id !== content.user?.id;
-  if (byDifferentSender) return true;
+  if (bySender) return true;
   return !TRUSTED_ASSOCIATIONS.has(content.author_association);
 }
 
@@ -90,21 +95,11 @@ export function loadTrustedList(filePath) {
 }
 
 export function readEvent(eventName, payload) {
-  const content =
-    payload.comment ??
-    payload.review ??
-    payload.pull_request ??
-    payload.issue ??
-    {};
   const number = itemNumber(payload);
   if (number === null || !Object.hasOwn(KINDS, eventName)) {
     return null;
   }
-  const sender = payload.sender ?? {};
-  const bySender =
-    SENDER_ACTIONS.has(payload.action) &&
-    Number.isInteger(sender.id) &&
-    sender.id !== content.user?.id;
+  const { content, sender, bySender } = eventSubject(payload);
   const user = (bySender ? sender : content.user) ?? {};
   return {
     number,
@@ -173,7 +168,7 @@ export function removalBody(remover, labelName, needsHumanLabel) {
 }
 
 function createGitHub({ token, apiUrl = "https://api.github.com" }) {
-  return async (method, apiPath, body, extraHeaders = {}) => {
+  return async (method, apiPath, body) => {
     const hasBody = body !== undefined;
     const response = await fetch(`${apiUrl}${apiPath}`, {
       method,
@@ -182,7 +177,6 @@ function createGitHub({ token, apiUrl = "https://api.github.com" }) {
         authorization: `Bearer ${token}`,
         "x-github-api-version": "2022-11-28",
         ...(hasBody && { "content-type": "application/json" }),
-        ...extraHeaders,
       },
       ...(hasBody && { body: JSON.stringify(body) }),
     });
@@ -197,9 +191,9 @@ function createGitHub({ token, apiUrl = "https://api.github.com" }) {
   };
 }
 
-async function paginate(github, apiPath, maxPages = 10) {
+async function paginate(github, apiPath) {
   const items = [];
-  for (let page = 1; page <= maxPages; page += 1) {
+  for (let page = 1; page <= 10; page += 1) {
     const sep = apiPath.includes("?") ? "&" : "?";
     const batch = await github(
       "GET",

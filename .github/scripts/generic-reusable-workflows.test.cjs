@@ -22,7 +22,7 @@ const GENERIC_WORKFLOWS = [
   "post-merge-detect-silent-revert.yml",
 ];
 
-test("all 5 promoted generic reusable workflows enforce <= 7 inputs, zero comments, and zero fromJSON", () => {
+test("all 5 promoted generic reusable workflows enforce <= 7 inputs and zero fromJSON", () => {
   for (const name of GENERIC_WORKFLOWS) {
     const raw = fs.readFileSync(
       path.join(REPO_ROOT, ".github/workflows", name),

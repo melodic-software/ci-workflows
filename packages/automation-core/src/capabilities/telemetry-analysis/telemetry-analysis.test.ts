@@ -75,6 +75,36 @@ test("telemetry analysis computes DORA, rework, cost, and P95 metrics purely", (
   assert.doesNotMatch(md, /Change Failure Rate/);
 });
 
+test("buildTelemetrySummaryV1 counts budget stops as quota events but not as rate-limit stops", () => {
+  const run = {
+    stageId: "code-review",
+    status: "fail" as const,
+    durationMs: 1,
+    costUsd: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+  };
+  const { totals } = buildTelemetrySummaryV1({
+    samples: [
+      { ...run, runId: "r1", stopReason: "rate-limited" },
+      { ...run, runId: "r2", failureClass: "rate-limit" },
+      { ...run, runId: "r3", handoffReason: "limit-stop" },
+      { ...run, runId: "r4", fallbackReason: "limit-stop" },
+      { ...run, runId: "r5", stopReason: "budget-exhausted" },
+      { ...run, runId: "r6", handoffReason: "credit-stop" },
+      { ...run, runId: "r7", fallbackReason: "credit-stop" },
+    ],
+    repository: "melodic-software/ci-workflows",
+    generatedAt: "2026-12-13T18:00:00Z",
+    windowStartIso: "2026-11-29T18:00:00Z",
+    windowEndIso: "2026-12-13T18:00:00Z",
+    lookbackDays: 14,
+  });
+  assert.equal(totals.quotaEventsTotal, 7);
+  assert.equal(totals.rateLimitStopsTotal, 4);
+});
+
 test("buildTelemetrySummaryV1 emits schema-valid telemetry-summary.v1.json and deterministic remediations", () => {
   const samples = [
     {

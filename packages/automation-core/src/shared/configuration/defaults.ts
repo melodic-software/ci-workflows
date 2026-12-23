@@ -14,9 +14,12 @@ const {
   mode: _mode,
   ...shippedRatchets
 } = policyRatchetDefaults;
-const DEFAULT_RATCHETS_FROM_POLICY = Object.freeze(
-  shippedRatchets,
-) as ResolvedAutomationConfig["checks"]["ratchets"];
+type RatchetDefaults = Required<
+  Omit<ResolvedAutomationConfig["checks"]["ratchets"], "mode">
+>;
+export const DEFAULT_RATCHETS_FROM_POLICY = Object.freeze(
+  shippedRatchets satisfies Record<keyof RatchetDefaults, unknown>,
+) as Readonly<RatchetDefaults>;
 
 export const DEFAULT_CONFIG_PATH = "automation.json";
 export const CONFIG_DISCOVERY_PATHS: readonly string[] = [

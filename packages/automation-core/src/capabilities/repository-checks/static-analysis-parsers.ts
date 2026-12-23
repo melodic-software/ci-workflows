@@ -296,18 +296,47 @@ export function parseKnipJsonFindings(
   return Object.freeze(findings);
 }
 
-function parseVultureLine(trimmed: string): {
+export interface ParsedLineFinding {
   readonly file: string;
   readonly line: number;
+  readonly code: string;
   readonly message: string;
-} | null {
+}
+
+export function collectLineFindings(params: {
+  readonly tool: StaticAnalysisTool;
+  readonly text: string;
+  readonly rootDir: string;
+  readonly parseLine: (trimmed: string) => ParsedLineFinding | null;
+}): readonly StaticAnalysisFinding[] {
+  const { tool, text, rootDir, parseLine } = params;
+  const findings: StaticAnalysisFinding[] = [];
+  for (const rawLine of String(text || "").split(/\r?\n/u)) {
+    const parsed = parseLine(rawLine.trim());
+    if (!parsed) continue;
+    findings.push(
+      Object.freeze({
+        tool,
+        file: normalizeFindingPath(parsed.file, rootDir),
+        ...(Number.isInteger(parsed.line) && parsed.line > 0
+          ? { line: parsed.line }
+          : {}),
+        code: parsed.code || tool,
+        message: parsed.message,
+      }),
+    );
+  }
+  return Object.freeze(findings);
+}
+
+function parseVultureLine(trimmed: string): ParsedLineFinding | null {
   const marker = /:(\d+):[ \t]+/u.exec(trimmed);
   if (!marker || marker.index === 0) return null;
   const file = trimmed.slice(0, marker.index);
   const line = Number.parseInt(marker[1] ?? "0", 10);
   const message = trimmed.slice(marker.index + marker[0].length).trim();
   if (message.length === 0) return null;
-  return { file, line, message };
+  return { file, line, code: vultureKindCode(message), message };
 }
 
 function vultureKindCode(message: string): string {
@@ -323,24 +352,12 @@ export function parseVultureTextFindings(
   text: string,
   rootDir = "",
 ): readonly StaticAnalysisFinding[] {
-  const findings: StaticAnalysisFinding[] = [];
-  for (const rawLine of String(text || "").split(/\r?\n/u)) {
-    const parsed = parseVultureLine(rawLine.trim());
-    if (!parsed) continue;
-    const file = normalizeFindingPath(parsed.file, rootDir);
-    findings.push(
-      Object.freeze({
-        tool: "vulture" as const,
-        file,
-        ...(Number.isInteger(parsed.line) && parsed.line > 0
-          ? { line: parsed.line }
-          : {}),
-        code: vultureKindCode(parsed.message),
-        message: parsed.message,
-      }),
-    );
-  }
-  return Object.freeze(findings);
+  return collectLineFindings({
+    tool: "vulture",
+    text,
+    rootDir,
+    parseLine: parseVultureLine,
+  });
 }
 
 /**

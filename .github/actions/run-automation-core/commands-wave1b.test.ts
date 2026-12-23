@@ -176,6 +176,7 @@ export function ${name}(limitCount, initialMs, seedArg) {
     writeFileSync(
       path.join(cfgCadenceDir, "automation.json"),
       JSON.stringify({
+        schemaVersion: 1,
         simplification: { cadence: { kind: "interval-hours", threshold: 48 } },
       }),
       "utf8",

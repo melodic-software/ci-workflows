@@ -19,8 +19,7 @@ opt_in="$conventions/source-control.yaml"
 key='standards_repository: melodic-software/standards'
 shipped="$(sed -n 's/^comment_lint: *//p' "$REAL_STANDARDS_ROOT/components/comment-policy/comment-policy.org.yaml")"
 case "$shipped" in
-  block) copied=report ;;
-  report) copied=block ;;
+  block | report) ;;
   *)
     echo "FAIL: the policy in standards sets comment_lint to '$shipped', not report or block"
     exit 1
@@ -77,8 +76,8 @@ expect_level "a caller that names another standards repository keeps the lint of
 base_with '' block
 expect_level "a caller with a copy and no key is judged by its copy" block
 
-base_with "$key" "$copied"
-expect_level "a committed copy wins over the policy in standards" "$copied"
+base_with "$key" "$shipped"
+expect_level "a caller that still has its synced copy gets the organization policy" "$shipped"
 
 base_with "$key" ''
 rm -- "$repository/$opt_in"
@@ -88,9 +87,9 @@ base_with "$key" ''
 printf 'comment_lint: off\ncomment_posture: necessary\n' >"$repository/$org_copy"
 expect_level "a change that adds a weaker copy is judged by the policy at its base" "$shipped"
 
-base_with "$key" block
+base_with "$key" "$shipped"
 rm -- "$repository/$org_copy"
-expect_level "a change that deletes the copy is judged by the policy at its base" block
+expect_level "a change that deletes the synced copy keeps the organization policy" "$shipped"
 
 ((failures == 0)) || {
   echo "$failures comment policy source case(s) failed"

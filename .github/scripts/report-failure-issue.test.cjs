@@ -51,14 +51,23 @@ const env = (over) => ({
   ...over,
 });
 
+const PARITY = {
+  ISSUE_TITLE: "Reconcile Windows and WSL pins for uv",
+  ISSUE_MARKER: "parity:uv/astral-sh.uv",
+};
+
+async function report(issues, over) {
+  const f = fake(issues);
+  const result = await run({ ...f, context, env: env(over) });
+  return { ...f, result };
+}
+
 test("a failure with no open issue opens one with the labels and run link", async () => {
-  const f = fake([{ number: 3, title: "other" }]);
-  const result = await run({
-    ...f,
-    context,
-    env: env({ BODY: "Bump failed.", LABELS: "package-sync, ci" }),
+  const f = await report([{ number: 3, title: "other" }], {
+    BODY: "Bump failed.",
+    LABELS: "package-sync, ci",
   });
-  assert.deepEqual(result, { action: "opened", issue: 7 });
+  assert.deepEqual(f.result, { action: "opened", issue: 7 });
   const [, args] = f.calls.find(([n]) => n === "create");
   assert.equal(args.title, KEY);
   assert.deepEqual(args.labels, ["package-sync", "ci"]);
@@ -71,9 +80,8 @@ test("a failure with no open issue opens one with the labels and run link", asyn
 });
 
 test("a failure with the issue open comments and opens no second one", async () => {
-  const f = fake([{ number: 5, title: KEY }]);
-  const result = await run({ ...f, context, env: env() });
-  assert.deepEqual(result, { action: "commented", issue: 5 });
+  const f = await report([{ number: 5, title: KEY }]);
+  assert.deepEqual(f.result, { action: "commented", issue: 5 });
   assert.deepEqual(
     f.calls.filter(([n]) => n !== "list"),
     [
@@ -86,9 +94,8 @@ test("a failure with the issue open comments and opens no second one", async () 
 });
 
 test("a pass closes the open issue as completed", async () => {
-  const f = fake([{ number: 5, title: KEY }]);
-  const result = await run({ ...f, context, env: env({ FAILED: "false" }) });
-  assert.deepEqual(result, { action: "closed", issue: 5 });
+  const f = await report([{ number: 5, title: KEY }], { FAILED: "false" });
+  assert.deepEqual(f.result, { action: "closed", issue: 5 });
   assert.deepEqual(f.calls.filter(([n]) => n === "update")[0][1], {
     owner: "o",
     repo: "r",
@@ -99,28 +106,22 @@ test("a pass closes the open issue as completed", async () => {
 });
 
 test("a pass with no open issue does nothing", async () => {
-  const f = fake([]);
-  assert.deepEqual(
-    await run({ ...f, context, env: env({ FAILED: "false" }) }),
-    {
-      action: "none",
-      issue: undefined,
-    },
-  );
+  const f = await report([], { FAILED: "false" });
+  assert.deepEqual(f.result, { action: "none", issue: undefined });
   assert.deepEqual(f.outputs, { issue: "", action: "none" });
 });
 
 test("pull requests and other titles never match", async () => {
-  const f = fake([{ number: 9, title: KEY, pull_request: {} }]);
-  assert.equal((await run({ ...f, context, env: env() })).action, "opened");
+  const f = await report([{ number: 9, title: KEY, pull_request: {} }]);
+  assert.equal(f.result.action, "opened");
 });
 
 test("two open issues with the key: the first is tracked, with a warning", async () => {
-  const f = fake([
+  const f = await report([
     { number: 5, title: KEY },
     { number: 6, title: KEY },
   ]);
-  assert.equal((await run({ ...f, context, env: env() })).issue, 5);
+  assert.equal(f.result.issue, 5);
   assert.ok(f.calls.some(([n]) => n === "warning"));
 });
 
@@ -141,107 +142,61 @@ test("a bad key, title, marker, or failed value fails before any API call", asyn
 });
 
 test("embeds a hidden HTML-comment marker and matches it even after the issue is retitled", async () => {
-  const f1 = fake([]);
-  await run({
-    ...f1,
-    context,
-    env: env({
-      ISSUE_TITLE: "Reconcile Windows and WSL pins for uv",
-      ISSUE_MARKER: "parity:uv/astral-sh.uv",
-      LABELS: "recurring, package-sync",
-    }),
+  const f1 = await report([], {
+    ...PARITY,
+    LABELS: "recurring, package-sync",
   });
   const [, created] = f1.calls.find(([n]) => n === "create");
-  assert.equal(created.title, "Reconcile Windows and WSL pins for uv");
+  assert.equal(created.title, PARITY.ISSUE_TITLE);
   assert.ok(
     created.body.includes(
       "<!-- report-failure-issue: parity:uv/astral-sh.uv -->",
     ),
   );
 
-  const f2 = fake([
-    {
-      number: 11,
-      title: "Completely edited title",
-      body: "Earlier report\n\n<!-- report-failure-issue: parity:uv/astral-sh.uv -->",
-    },
-  ]);
-  const res = await run({
-    ...f2,
-    context,
-    env: env({
-      ISSUE_TITLE: "Reconcile Windows and WSL pins for uv",
-      ISSUE_MARKER: "parity:uv/astral-sh.uv",
-      FAILED: "false",
-    }),
-  });
-  assert.deepEqual(res, { action: "closed", issue: 11 });
+  const f2 = await report(
+    [
+      {
+        number: 11,
+        title: "Completely edited title",
+        body: "Earlier report\n\n<!-- report-failure-issue: parity:uv/astral-sh.uv -->",
+      },
+    ],
+    { ...PARITY, FAILED: "false" },
+  );
+  assert.deepEqual(f2.result, { action: "closed", issue: 11 });
 });
 
 test("legacy fallback matches an unmarked issue titled key and ignores differently marked issues", async () => {
-  const f1 = fake([
-    {
-      number: 10,
-      title: "[parity] uv/astral-sh.uv",
-      body: "Other stream\n\n<!-- report-failure-issue: other-stream -->",
-    },
-    {
-      number: 12,
-      title: "[parity] uv/astral-sh.uv",
-      body: "Legacy unmarked body",
-    },
-  ]);
-  const res1 = await run({
-    ...f1,
-    context,
-    env: env({
-      ISSUE_KEY: "[parity] uv/astral-sh.uv",
-      ISSUE_TITLE: "Reconcile Windows and WSL pins for uv",
-      ISSUE_MARKER: "parity:uv/astral-sh.uv",
-      FAILED: "false",
-    }),
-  });
-  assert.deepEqual(res1, { action: "closed", issue: 12 });
+  const legacy = { ...PARITY, ISSUE_KEY: "[parity] uv/astral-sh.uv" };
+  const otherStream = {
+    number: 10,
+    title: legacy.ISSUE_KEY,
+    body: "Other stream\n\n<!-- report-failure-issue: other-stream -->",
+  };
+  const f1 = await report(
+    [
+      otherStream,
+      { number: 12, title: legacy.ISSUE_KEY, body: "Legacy unmarked body" },
+    ],
+    { ...legacy, FAILED: "false" },
+  );
+  assert.deepEqual(f1.result, { action: "closed", issue: 12 });
 
-  const f2 = fake([
-    {
-      number: 10,
-      title: "[parity] uv/astral-sh.uv",
-      body: "Other stream\n\n<!-- report-failure-issue: other-stream -->",
-    },
-  ]);
-  const res2 = await run({
-    ...f2,
-    context,
-    env: env({
-      ISSUE_KEY: "[parity] uv/astral-sh.uv",
-      ISSUE_TITLE: "Reconcile Windows and WSL pins for uv",
-      ISSUE_MARKER: "parity:uv/astral-sh.uv",
-    }),
-  });
-  assert.equal(res2.action, "opened");
-  assert.equal(res2.issue, 7);
+  const f2 = await report([otherStream], legacy);
+  assert.equal(f2.result.action, "opened");
+  assert.equal(f2.result.issue, 7);
 });
 
 test("sanitizes col-0 bare issue refs and preserves caller-supplied ## headings", async () => {
-  const f1 = fake([]);
-  await run({
-    ...f1,
-    context,
-    env: env({ BODY: "#42 failed during sync." }),
-  });
+  const f1 = await report([], { BODY: "#42 failed during sync." });
   const [, created1] = f1.calls.find(([n]) => n === "create");
   assert.match(created1.body, /^## Summary\n\nIssue #42 failed during sync\./u);
   assert.match(created1.body, /\n## Evidence\n\nFailed run: /u);
   assert.doesNotMatch(created1.body, /^#42\b/mu);
 
-  const f2 = fake([]);
-  await run({
-    ...f2,
-    context,
-    env: env({
-      BODY: "## Summary\n\nCustom structured report.\n\n#99 details.",
-    }),
+  const f2 = await report([], {
+    BODY: "## Summary\n\nCustom structured report.\n\n#99 details.",
   });
   const [, created2] = f2.calls.find(([n]) => n === "create");
   assert.equal((created2.body.match(/^## Summary$/gmu) || []).length, 1);
