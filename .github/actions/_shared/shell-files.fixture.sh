@@ -1,6 +1,9 @@
 # shellcheck shell=bash
 
-shell_commands=(env-bash env-path env-split env-split-path env-assignment posix crlf dash)
+shell_commands=(
+  env-bash env-path env-split env-split-path env-split-joined env-split-long
+  env-split-unset env-split-chdir env-assignment posix crlf dash
+)
 other_commands=(node-tool env-node zsh-tool late-shebang empty template.tmpl linked)
 
 write_commands() {
@@ -10,6 +13,10 @@ write_commands() {
     ['env-path']='#!/usr/bin/env /bin/bash'
     ['env-split']='#!/usr/bin/env -S bash -eu'
     ['env-split-path']='#!/usr/bin/env -S /bin/bash -e'
+    ['env-split-joined']='#!/usr/bin/env -Sbash -e'
+    ['env-split-long']='#!/usr/bin/env --split-string=bash -e'
+    ['env-split-unset']='#!/usr/bin/env -S -u LC_ALL bash'
+    ['env-split-chdir']='#!/usr/bin/env -S --chdir / bash'
     ['env-assignment']='#!/usr/bin/env -S LC_ALL=C bash'
     ['posix']='#!/bin/sh'
     ['crlf']=$'#!/bin/sh\r'
@@ -51,4 +58,16 @@ assert_option_like_file_is_an_operand() {
   done
   printf 'FAIL: a tracked file named %s is passed as an option\n' "$name" >&2
   return 1
+}
+
+assert_unmatched_globs_warned() {
+  local tool="$1" output="$2" expected actual
+  shift 2
+  expected="$(printf '%s\n' "$@")"
+  actual="$(sed -n "s/^::warning::$tool: extra-globs entry '\(.*\)' matches no tracked file.*/\1/p" <<<"$output")"
+  if [[ "$actual" != "$expected" ]]; then
+    printf 'FAIL: expected a warning for each of [%s], got [%s]\n' "$expected" "$actual" >&2
+    return 1
+  fi
+  printf 'PASS: warned for %s unmatched extra-globs entries\n' "$#"
 }

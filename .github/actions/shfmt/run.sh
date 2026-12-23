@@ -33,8 +33,8 @@ extra_pathspecs=()
 read_pathspecs extra_pathspecs "$extra_globs"
 if [[ ${#extra_pathspecs[@]} -gt 0 ]]; then
   extra_files=()
-  collect_paths "shfmt: git could not read an 'extra-globs' entry or found no tracked file for it; its error is above. Correct that Git pathspec where the action is called, or remove it if its files were deleted. Removing it while the files exist is not a fix: nothing would check them." \
-    extra_files git ls-files -z --error-unmatch -- "${extra_pathspecs[@]}"
+  list_extra_files shfmt extra_files "${extra_pathspecs[@]}"
+  warn_unmatched_globs shfmt "${extra_pathspecs[@]}"
   mapfile -d '' -t files < <(printf '%s\0' "${files[@]}" "${extra_files[@]}" | sort -zu)
 fi
 

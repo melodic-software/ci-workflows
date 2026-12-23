@@ -18,7 +18,7 @@ inputs:
     description: >-
       Git pathspecs, one per line, for tracked shell files that have neither a
       shell extension nor a shebang (e.g. dot_bashrc). An entry that matches
-      no tracked file fails the check.
+      no tracked file gives a warning.
     default: ''
   exclude:
     description: >-

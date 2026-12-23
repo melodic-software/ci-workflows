@@ -157,12 +157,21 @@ if [[ "$(printf '%s\n' "${captured_args[@]}" | grep -cx script.sh)" -ne 1 ]]; th
 fi
 printf 'PASS: a script matched by extra-globs is checked once\n'
 
-for unusable in ':(attr' $'dot_bashrc\nno-such-file'; do
-  run_action 2 EXTRA_GLOBS="$unusable"
-  [[ ! -e "$captures/1.args" ]]
-  grep -F "shfmt: git could not read an 'extra-globs' entry or found no tracked file for it" <<<"$ACTION_OUTPUT" >/dev/null
-done
-printf 'PASS: an invalid or unmatched extra pathspec fails closed before shfmt\n'
+run_action 2 EXTRA_GLOBS=':(attr'
+[[ ! -e "$captures/1.args" ]]
+grep -F "shfmt: git could not read an 'extra-globs' entry" <<<"$ACTION_OUTPUT" >/dev/null
+printf 'PASS: an invalid extra pathspec fails closed before shfmt\n'
+
+run_action 0 EXTRA_GLOBS=$'dot_bashrc\ngone'
+load_args 1
+assert_contains 'an unmatched extra glob keeps the matching ones' dot_bashrc "${captured_args[@]}"
+assert_unmatched_globs_warned shfmt "$ACTION_OUTPUT" gone
+
+mkdir -p -- "$repository/empty"
+run_action 0 PATHS=empty EXTRA_GLOBS=gone
+[[ ! -e "$captures/1.args" ]]
+grep -F 'No shell scripts to check.' <<<"$ACTION_OUTPUT" >/dev/null
+assert_unmatched_globs_warned shfmt "$ACTION_OUTPUT" gone
 
 run_action 0 EXCLUDE=nested
 load_args 1

@@ -1,8 +1,11 @@
 # shellcheck shell=bash
 
 DIRECTORY_PREFIX='([^[:space:]=]*/)?'
-ENV_OPTION_OR_ASSIGNMENT='(-[^[:space:]]+|[^[:space:]=]+=[^[:space:]]*)[[:blank:]]+'
-SHELL_SHEBANG="^#![[:blank:]]*/$DIRECTORY_PREFIX(env[[:blank:]]+($ENV_OPTION_OR_ASSIGNMENT)*$DIRECTORY_PREFIX)?(sh|bash|dash)([[:space:]]|\$)"
+ENV_OPTION_WITH_VALUE='(-u|--unset|-C|--chdir)[[:blank:]]+[^[:space:]]+'
+ENV_ARGUMENT="($ENV_OPTION_WITH_VALUE|-[^[:space:]]+|[^[:space:]=]+=[^[:space:]]*)[[:blank:]]+"
+ENV_JOINED_SPLIT='(-[[:alpha:]]*S|--split-string=)'
+ENV_PREFIX="env[[:blank:]]+($ENV_ARGUMENT|$ENV_JOINED_SPLIT)*$DIRECTORY_PREFIX"
+SHELL_SHEBANG="^#![[:blank:]]*/$DIRECTORY_PREFIX($ENV_PREFIX)?(sh|bash|dash)([[:space:]]|\$)"
 
 is_shell_file() {
   local first_line=''
@@ -48,6 +51,22 @@ collect_paths() {
   fi
   mapfile -d '' -t "$into" <"$output"
   rm -f -- "$output"
+}
+
+list_extra_files() {
+  local tool="$1" into="$2"
+  shift 2
+  collect_paths "$tool: git could not read an 'extra-globs' entry; its error is above. Correct that Git pathspec in the shellGlobs list of automation.json or where the action is called. Removing it is not a fix: nothing would check its files." \
+    "$into" git ls-files -z -- "$@"
+}
+
+warn_unmatched_globs() {
+  local tool="$1" entry
+  shift
+  for entry in "$@"; do
+    [[ -z "$(git ls-files -- "$entry")" ]] || continue
+    echo "::warning::$tool: extra-globs entry '${entry//'%'/%25}' matches no tracked file, so it checks nothing. Correct it in the shellGlobs list of automation.json or where the action is called, or remove it if its files were deleted. Removing it while its files exist is not a fix: they could go unchecked. A pull request also reads the shellGlobs of the base branch, so for an entry from there this warning can stay until the change is merged."
+  done
 }
 
 list_tracked_shell_files() {
