@@ -15,6 +15,8 @@ const {
   NEW,
   SETUP,
   renderLock,
+  MINUTE,
+  published,
   COMMITTED,
   UPSTREAM,
   advance,
@@ -340,6 +342,96 @@ test("a newly synced managed workflow is registered in the lock and advances cle
     }),
   );
   assert.match(result.output, /^changed=true$/mu);
+});
+
+test("registering newly synced workflows keeps the locked commit of a moved tag they share", (t) => {
+  const steps = ".github/workflows/on-review.yml";
+  const calls = ".github/workflows/on-schedule.yml";
+  const result = advance(t, {
+    files: {
+      [steps]: `jobs:\n  a:\n    steps:\n      - uses: ${CHECKOUT}\n      - uses: ${CI}\n`,
+      [calls]: "on: push\n",
+    },
+    managedWorkflows: [steps, calls],
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(
+    result.after,
+    renderLock({
+      workflows: {
+        ...COMMITTED.workflows,
+        [steps]: [CHECKOUT, CI],
+        [calls]: [],
+      },
+      dependencies: {
+        ...COMMITTED.dependencies,
+        [CI]: { commit: NEW, uses: [SETUP] },
+      },
+    }),
+  );
+});
+
+test("a newly synced workflow brings what its ci-workflows action uses, whether the lock is behind or current", (t) => {
+  const added = ".github/workflows/on-links.yml";
+  const action = "melodic-software/ci-workflows/.github/actions/links";
+  const cache = `actions/cache@${"c".repeat(40)}`;
+  const upstream = { ...UPSTREAM, [cache]: { commit: "c".repeat(40) } };
+  for (const commit of [OLD, NEW]) {
+    const result = advance(t, {
+      committed: {
+        ...COMMITTED,
+        dependencies: {
+          ...COMMITTED.dependencies,
+          [CI]: { commit, uses: [SETUP] },
+        },
+      },
+      upstream,
+      nestedUses: { [action]: [cache] },
+      files: { [added]: `steps:\n  - uses: ${action}@main\n` },
+      managedWorkflows: [added],
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(
+      result.after,
+      renderLock({
+        workflows: { ...COMMITTED.workflows, [added]: [CI] },
+        dependencies: {
+          ...COMMITTED.dependencies,
+          [CI]: { commit: NEW, uses: [SETUP, cache] },
+          [cache]: upstream[cache],
+        },
+      }),
+    );
+  }
+});
+
+test("a newly synced workflow registers while an official action ci-workflows uses still waits", (t) => {
+  const added = ".github/workflows/on-schedule.yml";
+  const result = advanceOfficial(
+    t,
+    { [CHECKOUT]: OLD },
+    {
+      uses: { [CI]: [CHECKOUT] },
+      files: {
+        [WORKFLOW]: `steps:\n  - uses: ${CI}\n`,
+        [added]: `steps:\n  - uses: ${CI}\n`,
+      },
+      managedWorkflows: [added],
+      upstream: { ...MOVED, [CI]: { commit: NEW, uses: [CHECKOUT] } },
+      releases: { "actions/checkout v7.0.1": published(MINUTE) },
+    },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(
+    result.after,
+    renderLock({
+      workflows: { [WORKFLOW]: [CI], [added]: [CI] },
+      dependencies: {
+        [CI]: { commit: NEW, uses: [CHECKOUT] },
+        [CHECKOUT]: { commit: OLD },
+      },
+    }),
+  );
 });
 
 test("an already-drifted ci-workflows entry with incomplete-lockfile recovers and advances cleanly", (t) => {

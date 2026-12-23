@@ -182,6 +182,20 @@ advance_entry() {
   report_advance
 }
 
+# The tool fails when an unlisted ref's head differs from its locked commit, and reads nested uses only for unlisted refs:
+# https://github.com/github/gh-actions-lock/blob/v0.5.1/internal/pin/plan.go#L112-L201
+list_added_workflows_with_other_locked_refs() {
+  local refs wf
+  refs="$(grep "^        - '" "$lockfile" | grep -viF -- "'$repository@" | sort -u)" || return 0
+  {
+    sed '/^workflows:/q' "$lockfile" &&
+      for wf in "${added_workflows[@]}"; do
+        printf "    '%s':\n%s\n" "$wf" "$refs"
+      done &&
+      sed '1,/^workflows:/d' "$lockfile"
+  } >"$scratch/listed" && cp -- "$scratch/listed" "$lockfile"
+}
+
 register_added_workflows() {
   ((${#added_workflows[@]} > 0)) || return 0
   prepare_tool
@@ -193,7 +207,9 @@ register_added_workflows() {
   done
   trap 'rm -f -- ${next:+"$next"}' EXIT
 
-  stage "$scratch/base"
+  stage "$root/$lockfile"
+  list_added_workflows_with_other_locked_refs 2>&3 ||
+    die 1 "could not list newly synced workflows in the lock"
   "$lock_bin" --no-narrow --no-interactive -- "${all_workflows[@]}" >&3 2>&1 ||
     die 1 "could not register newly synced workflows in the lock"
   "$lock_bin" --verify -- "${all_workflows[@]}" >&3 2>&1 ||
@@ -325,6 +341,8 @@ run_advance() {
     failed=1
   fi
 
+  [[ -z "$policy" ]] || classify_official
+  [[ "$own" == false ]] || advance_own
   if ((${#added_workflows[@]} > 0)); then
     if (register_added_workflows); then
       workflows+=("${added_workflows[@]}")
@@ -332,8 +350,6 @@ run_advance() {
       failed=1
     fi
   fi
-  [[ -z "$policy" ]] || classify_official
-  [[ "$own" == false ]] || advance_own
   [[ -z "$policy" ]] || advance_official
 
   ! cmp -s -- "$scratch/committed" "$lockfile" || emit_output changed false
