@@ -92,11 +92,11 @@ jobs:
         if: ${{ steps.opts.outputs.needs-standards == 'true' }}
         uses: $/.github/actions/download-standards
       - parallel:
-          - name: Lint comments added by the change
+          - name: Lint comments
             id: comment_lint
             if: ${{ steps.opts.outputs.comment-lint == 'true' }}
             continue-on-error: true
-            timeout-minutes: 8
+            timeout-minutes: ${{ steps.opts.outputs.comment-lint-scope == 'repo' && 12 || 8 }}
             uses: $/.github/actions/check-comment-lint
             with:
               scope: ${{ steps.opts.outputs.comment-lint-scope }}
