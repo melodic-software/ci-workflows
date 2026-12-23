@@ -321,7 +321,7 @@ function countTopLevelInputs(yamlText: string): string[] {
       const m = /^(\s*)inputs:\s*$/u.exec(line);
       if (m) {
         inInputs = true;
-        inputsIndent = m[1].length;
+        inputsIndent = (m[1] ?? "").length;
       }
       continue;
     }
@@ -330,8 +330,8 @@ function countTopLevelInputs(yamlText: string): string[] {
     if (indent <= inputsIndent) break;
     if (itemIndent === -1) itemIndent = indent;
     if (indent === itemIndent) {
-      const km = /^\s*([a-z0-9-]+):\s*$/u.exec(line);
-      if (km) names.push(km[1]);
+      const name = /^\s*([a-z0-9-]+):\s*$/u.exec(line)?.[1];
+      if (name) names.push(name);
     }
   }
   return names;
@@ -434,6 +434,7 @@ test("publish-work-result unpacks OPTIONS_JSON for reduced action surface", asyn
     const outputs: Record<string, string> = {};
     const result = await publishWork({
       github: {},
+      issueGithub: {},
       context: { repo: { owner: "acme", repo: "demo" } },
       core: {
         setOutput: (k: string, v: string) => {

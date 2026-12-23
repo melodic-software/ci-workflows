@@ -2,25 +2,7 @@ enabled: true
 globs: ["*.sh", "*.bash"]
 project-discovery: []
 build-cmd: null
-test-cmd: >-
-  bash .github/actions/shellcheck/run.test.sh &&
-  bash .github/actions/check-exec-bit/check-exec-bit.test.sh &&
-  bash .github/actions/check-line-endings/check-eol.test.sh &&
-  bash .github/actions/lychee-offline/run.test.sh &&
-  bash .github/actions/shfmt/run.test.sh &&
-  bash .github/scripts/composite-run-shellcheck.test.sh &&
-  bash .github/actions/detect-changes/match.test.sh &&
-  bash .github/scripts/osv-scan-guard.test.sh &&
-  bash .github/actions/gitleaks/scan.test.sh &&
-  bash .github/actions/check-comment-markers/superset-test.sh &&
-  bash .github/actions/check-machine-paths/check-machine-specific-paths.test.sh &&
-  bash .github/actions/check-comment-markers/scan-tree.test.sh &&
-  bash .github/actions/check-workflow-naming/run.test.sh &&
-  bash .github/actions/pr-require-checks/check-contract/run.test.sh &&
-  bash .github/actions/pr-require-checks/aggregate-results/run.test.sh &&
-  bash .github/actions/pr-require-checks/report-ci-status/run.test.sh &&
-  bash .github/actions/verify-pulumi-deploy-policy/guard.test.sh &&
-  bash .github/scripts/govulncheck-sarif-guard.test.sh
+test-cmd: "npm run test:shell"
 check-cmd: >-
   shellcheck --rcfile="${STANDARDS_DIR:-$(git config --path --get ghq.root || printf '%s' "$HOME/ghq")/github.com/melodic-software/standards}/.shellcheckrc" <files> &&
   bash .github/actions/shfmt/run.sh
@@ -36,4 +18,4 @@ tool-pin:
   shellcheck: "0.11.0"
   shfmt: "3.14.1"
 gates: []
-notes: "Pins: .github/actions/shellcheck/action.yml, .github/actions/shfmt/action.yml. CI lints and format-checks every tracked *.sh and *.bash; check-cmd lints only the changed ones and format-checks every tracked one. The check-cmd stops at the first failing tool; CI runs the two lanes as separate jobs. Skips that still exit 0: check-workflow-naming/run.test.sh skips its real-analyzer cases without REAL_STANDARDS_ROOT (run.test.sh), which CI sets only in its check-workflow-naming job (pr-require-checks.yml, a clone of melodic-software/standards); gitleaks/scan.test.sh skips its symlink cases on a filesystem without symlinks. Left out because they need a GitHub token: verify-actionlint-attestation.sh and its test (pr-require-checks.yml). Glob gaps: CI's shell filter also fires on any .github/** change, fixtures/shell/**, **/.editorconfig and .shellcheckrc (pr-require-checks.yml), and its test-contracts tests on any .github/** change; these globs select only *.sh and *.bash."
+notes: "Pins: .github/actions/shellcheck/action.yml, .github/actions/shfmt/action.yml. CI lints and format-checks every tracked *.sh and *.bash; check-cmd lints only the changed ones and format-checks every tracked one. The check-cmd stops at the first failing tool; CI runs the two lanes as separate jobs. Skips that still exit 0: check-workflow-naming/run.test.sh skips its real-analyzer cases without REAL_STANDARDS_ROOT, which CI sets in a step of its own (_pr-test-contracts.yml); gitleaks/scan.test.sh skips its symlink cases on a filesystem without symlinks. The tests that need a GitHub token are left out; test:shell names them. Glob gaps: CI's shell filter also fires on any .github/** change, fixtures/shell/**, **/.editorconfig and .shellcheckrc (pr-require-checks.yml), and its test-contracts tests on any .github/** change; these globs select only *.sh and *.bash."

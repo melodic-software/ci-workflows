@@ -117,7 +117,8 @@ test("verifyActionlintShellcheck uses a unique temp directory and cleans it up w
   );
   assert.equal(rc, 0);
   assert.equal(writtenPaths.length, 1);
-  const outputPath = writtenPaths[0];
+  const [outputPath] = writtenPaths;
+  assert.ok(outputPath);
   assert.notEqual(
     outputPath,
     path.join(os.tmpdir(), "actionlint-shellcheck.txt"),

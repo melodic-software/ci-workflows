@@ -767,10 +767,6 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
     );
   }
 
-  const flattenSteps = (steps) =>
-    (Array.isArray(steps) ? steps : []).flatMap((step) =>
-      Array.isArray(step?.parallel) ? flattenSteps(step.parallel) : [step],
-    );
   const testContractsWorkflow = fs.readFileSync(
     path.join(repositoryRoot, ".github", "workflows", "_pr-test-contracts.yml"),
     "utf8",
@@ -788,19 +784,6 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
   assert.equal(
     parsedCiWorkflow.jobs?.["pr-audit-workflows"]?.with?.runner,
     "ubuntu-24.04-arm",
-  );
-  const allSteps = [
-    ...Object.values(parsedCiWorkflow.jobs ?? {}),
-    ...Object.values(parsedTestContracts.jobs ?? {}),
-  ].flatMap((job) => flattenSteps(job?.steps));
-  assert.ok(
-    allSteps.some(
-      (step) =>
-        typeof step?.run === "string" &&
-        step.run.trim() ===
-          "bash .github/actions/check-comment-markers/superset-test.sh",
-    ),
-    "pr-require-checks.yml (via _pr-test-contracts.yml) must run check-comment-markers/superset-test.sh as a job step",
   );
 });
 
@@ -872,11 +855,6 @@ test("root CI runs this repository's own test suite in a gating lane", () => {
   const childWorkflow = fs.readFileSync(
     path.join(repositoryRoot, ".github", "workflows", "_pr-test-contracts.yml"),
     "utf8",
-  );
-  assert.match(childWorkflow, /node --test \.github\/scripts\/\*\.test\.cjs/u);
-  assert.match(
-    childWorkflow,
-    /bash \.github\/scripts\/osv-scan-guard\.test\.sh/u,
   );
   assert.match(ciWorkflow, /needs: \[[^\]]*test-contracts[^\]]*\]/u);
   assert.match(

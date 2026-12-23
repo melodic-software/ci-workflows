@@ -23,6 +23,7 @@ const CONTEXTS = [
   "github",
   "inputs",
   "job",
+  "jobs",
   "needs",
   "steps",
   "vars",

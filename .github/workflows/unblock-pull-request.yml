@@ -48,7 +48,7 @@ on:
     outputs:
       unblock-status:
         description: Final unblock outcome (`unblocked`, `no-changes`, `agent-failed`, `push-failed`, `closing-failed`, `escalate-max-rounds`, `already-attempted-head`, `needs-session`, `needs-human`, or `skipped`).
-        value: ${{ jobs.publish-unblock.outputs.unblock-status }}
+        value: ${{ jobs.publish-unblock.result == 'skipped' && 'skipped' || jobs.publish-unblock.outputs.unblock-status }}
       rounds-attempted:
         description: Current or next unblock round count.
         value: ${{ jobs.resolve-unblock.outputs.round }}
@@ -90,6 +90,7 @@ jobs:
       contents: read
       id-token: write
     outputs:
+      stage-enabled: ${{ steps.config.outputs.stage-enabled }}
       eligible: ${{ steps.finalize.outputs.eligible }}
       eval-status: ${{ steps.finalize.outputs.eval-status }}
       should-escalate: ${{ steps.finalize.outputs.should-escalate }}
@@ -400,7 +401,7 @@ jobs:
   publish-unblock:
     name: Publish Unblock
     needs: [resolve-unblock, unblock-pr, push-unblock]
-    if: ${{ always() && !cancelled() }}
+    if: ${{ always() && !cancelled() && needs.resolve-unblock.result != 'skipped' && needs.resolve-unblock.outputs.stage-enabled != 'false' }}
     runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 10
     cache-mode: none

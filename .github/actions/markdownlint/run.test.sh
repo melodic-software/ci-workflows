@@ -148,13 +148,6 @@ run custom.cjs
 [[ ! -f "$capture" ]] || fail "explicit cjs config: npx ran despite explicit .cjs config"
 rm -- "$caller/custom.cjs"
 
-if command -v node >/dev/null 2>&1; then
-  node --test "$action_directory/run-merged-overrides.test.mjs" ||
-    fail "run-merged-overrides.test.mjs failed"
-else
-  fail "node not found on PATH to run run-merged-overrides.test.mjs"
-fi
-
 if [[ "$failures" -ne 0 ]]; then
   printf '%s failure(s)\n' "$failures"
   exit 1

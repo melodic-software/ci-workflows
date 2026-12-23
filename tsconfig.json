@@ -4,6 +4,7 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "resolveJsonModule": true,
+    "allowJs": true,
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
@@ -14,7 +15,18 @@
     "noFallthroughCasesInSwitch": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "types": ["node"]
+    "types": [
+      "node"
+    ]
   },
-  "include": ["*.ts", "commands/**/*.ts"]
+  "include": [
+    ".github/actions/**/*.ts",
+    ".github/actions/**/*.mts",
+    ".github/scripts/**/*.ts",
+    ".github/scripts/**/*.mts"
+  ],
+  "exclude": [
+    "**/fixtures",
+    "**/node_modules"
+  ]
 }
