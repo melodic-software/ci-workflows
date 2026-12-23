@@ -18,9 +18,17 @@ const VARIABLES = Object.freeze({
   RUNNER_ROLE_HOSTED_LIGHT: "ubuntu-slim",
   RUNNER_ROLE_HOSTED_BUILD: "ubuntu-24.04",
 });
-const CHOSEN = `\${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || 'ubuntu-24.04' }}`;
+const CHOSEN = `\${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || (contains(inputs.runner-role, 'LIGHT') && 'ubuntu-slim' || 'ubuntu-24.04') }}`;
+const ROLE_FALLBACKS = Object.freeze({
+  LIGHT: "ubuntu-slim",
+  BUILD: "ubuntu-24.04",
+  AGENT: "ubuntu-24.04",
+  HOSTED_LIGHT: "ubuntu-slim",
+  HOSTED_BUILD: "ubuntu-24.04",
+});
 
-const named = (role) => `\${{ vars.RUNNER_ROLE_${role} || 'ubuntu-24.04' }}`;
+const named = (role, fallback = ROLE_FALLBACKS[role] ?? "ubuntu-24.04") =>
+  `\${{ vars.RUNNER_ROLE_${role} || '${fallback}' }}`;
 
 function job(runsOn, lines = [], { minutes = 5, permissions = "{}" } = {}) {
   return [
@@ -86,15 +94,29 @@ test("a job names one of the five roles in the exact form", () => {
     accepts(job(named(role)));
   refuses(job(named("HUGE")), /unknown runner role 'HUGE'/u);
   refuses(
-    job(`\${{vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04'}}`),
+    job(`\${{vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim'}}`),
     /no runner role/u,
   );
   refuses(job(`\${{ vars.RUNNER_ROLE_LIGHT }}`), /no runner role/u);
   refuses(job(`["${named("LIGHT")}"]`), /no runner role/u);
-  refuses(
-    job(`\${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}`),
-    /falls back to 'ubuntu-slim'/u,
-  );
+  for (const role of ["LIGHT", "HOSTED_LIGHT"]) {
+    accepts(job(named(role, "ubuntu-24.04")));
+    refuses(
+      job(named(role, "ubuntu-latest")),
+      new RegExp(
+        `falls back to 'ubuntu-latest'; ${role} falls back to 'ubuntu-slim'`,
+        "u",
+      ),
+    );
+  }
+  for (const role of ["BUILD", "AGENT", "HOSTED_BUILD"])
+    refuses(
+      job(named(role, "ubuntu-slim")),
+      new RegExp(
+        `falls back to 'ubuntu-slim'; ${role} falls back to 'ubuntu-24\\.04'`,
+        "u",
+      ),
+    );
 });
 
 test("a role a matrix picks is refused until a repository needs it", () => {
@@ -108,11 +130,16 @@ test("a role a matrix picks is refused until a repository needs it", () => {
 });
 
 test("a repository that is not public needs all five variables, whatever roles it names", () => {
-  for (const name of Object.keys(VARIABLES)) {
+  for (const [name, expectedFallback] of Object.entries(VARIABLES)) {
     const { [name]: _, ...variables } = VARIABLES;
-    refuses(job(named("LIGHT")), new RegExp(`${name} is missing`, "u"), {
-      variables,
-    });
+    refuses(
+      job(named("LIGHT")),
+      new RegExp(
+        `${name} is missing, so its jobs run on ${expectedFallback}`,
+        "u",
+      ),
+      { variables },
+    );
   }
   accepts(job(named("LIGHT")), { isPublic: true, variables: {} });
 });
@@ -192,6 +219,30 @@ test("only AGENT holds model keys, and no other secret", () => {
 
 test("a job whose caller picks the role is safe on every role", () => {
   accepts(job(CHOSEN, [], { minutes: 15 }));
+  refuses(
+    job(
+      `\${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || 'ubuntu-24.04' }}`,
+      [],
+      { minutes: 15 },
+    ),
+    /falls back to 'ubuntu-24\.04'/u,
+  );
+  refuses(
+    job(
+      `\${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || 'ubuntu-slim' }}`,
+      [],
+      { minutes: 15 },
+    ),
+    /falls back to 'ubuntu-slim'/u,
+  );
+  refuses(
+    job(
+      `\${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || (contains(inputs.runner-role, 'LIGHT') && 'ubuntu-24.04' || 'ubuntu-slim') }}`,
+      [],
+      { minutes: 15 },
+    ),
+    /unexpected fallback expression/u,
+  );
   refuses(
     job(CHOSEN, [], { permissions: "{ contents: write }" }),
     /contents: write/u,
@@ -369,6 +420,31 @@ test("this repository's workflows pass", () => {
     checkRunnerRoles({ root: REPO_ROOT, isPublic: true }).findings,
     [],
   );
+});
+
+test("every LIGHT and HOSTED_LIGHT job in this repository falls back to ubuntu-slim", () => {
+  const directory = path.join(REPO_ROOT, ".github/workflows");
+  const violations = fs
+    .readdirSync(directory)
+    .filter((name) => /\.ya?ml$/u.test(name))
+    .sort()
+    .flatMap((name) => {
+      const workflow = parseWorkflow(
+        fs.readFileSync(path.join(directory, name), "utf8"),
+      );
+      return Object.entries(workflow.jobs ?? {}).flatMap(([jobId, target]) => {
+        const runsOn =
+          typeof target["runs-on"] === "string" ? target["runs-on"] : "";
+        const match =
+          /^\$\{\{ vars\.RUNNER_ROLE_(LIGHT|HOSTED_LIGHT) \|\| '([^']+)' \}\}$/u.exec(
+            runsOn,
+          );
+        return match && match[2] !== "ubuntu-slim"
+          ? [`${name}::${jobId} (${match[1]} -> '${match[2]}')`]
+          : [];
+      });
+    });
+  assert.deepEqual(violations, []);
 });
 
 test("run-checks checks the roles on every run, and keeps variables out of public logs", () => {

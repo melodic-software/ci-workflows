@@ -91,7 +91,7 @@ test("_partitioned-agent-stage plans fallbacks on LIGHT without id-token: write"
   assert.ok(job, `_partitioned-agent-stage.yml missing job ${jobId}`);
   assert.equal(
     job["runs-on"],
-    `\${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}`,
+    `\${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}`,
     `${jobId} is a short planning job`,
   );
   assert.equal(

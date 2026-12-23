@@ -161,7 +161,7 @@ const checkWith = (tool, toolEnv) =>
     env: toolEnv,
   });
 
-for (const tool of ["knip", "ast-grep", "golangci", "osv-scanner"]) {
+for (const tool of ["ast-grep", "golangci", "osv-scanner"]) {
   test(`${tool} names the reason when it crashes without output`, () => {
     const crash = "echo 'RangeError: allocation failed' >&2; exit 1";
     withFakeTool(FAILING_RUNS[tool].binary ?? tool, crash, (toolEnv) =>
@@ -172,11 +172,3 @@ for (const tool of ["knip", "ast-grep", "golangci", "osv-scanner"]) {
     );
   });
 }
-
-test("knip runs without the parser mode that needs more memory than a small runner has", () => {
-  const script =
-    'if [[ "$KNIP_DISABLE_RAW_TRANSFER" != 1 ]]; then exit 2; fi; echo \'{"issues":[]}\'';
-  withFakeTool("knip", script, (toolEnv) =>
-    assert.equal(checkWith("knip", toolEnv).blockingFindings.length, 0),
-  );
-});

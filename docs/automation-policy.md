@@ -110,7 +110,7 @@ Turn the check back on once it is fixed. Loosening the caller workflow, raising 
 All lane execution obeys single-source switch precedence in `standards/components/configuration-switches/switches.json` and caller contracts in `standards/components/runner-policy/policy.json`:
 
 - **Kill Switches**: `AUTOMATION_LANES_ENABLED` (org) and `AUTOMATION_LANES_REPO_ENABLED` (repo) fail closed when disabled. Per-lane opt-out variables halt execution cleanly without failing checks (`request-lane-token` treats HTTP 403 `kill-switch` as a clean skip). `recover-red-main.yml` also stops cleanly when the default branch's `automation.json` sets `capabilities.recover-red-main.enabled` to `false`; a missing value counts as enabled.
-- **Runner Roles**: Each job names a role, never a machine, and a caller passes no runner. github-iac maps a role to a machine in one organization variable per role, which only private repositories can read. Everywhere else the variable is empty and the job uses the free fallback, `ubuntu-24.04`.
+- **Runner Roles**: Each job names a role, never a machine, and a caller passes no runner. github-iac maps a role to a machine in one organization variable per role, which only private repositories can read. Everywhere else the variable is empty and the job uses its role's free fallback (`ubuntu-slim` for `LIGHT` and `HOSTED_LIGHT`, `ubuntu-24.04` for `BUILD`, `AGENT`, and `HOSTED_BUILD`).
 
   | Role | Use it for |
   | --- | --- |
@@ -120,7 +120,7 @@ All lane execution obeys single-source switch precedence in `standards/component
   | `HOSTED_LIGHT` | Short jobs that hold a credential |
   | `HOSTED_BUILD` | Longer jobs that hold a credential, and containers |
 
-  - Write `runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}` with the role you need. A public repository's platform checks keep literal labels such as `windows-2025`.
+  - Write `runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}` for `LIGHT` / `HOSTED_LIGHT` or `runs-on: ${{ vars.RUNNER_ROLE_BUILD || 'ubuntu-24.04' }}` for `BUILD` / `AGENT` / `HOSTED_BUILD`. A public repository's platform checks keep literal labels such as `windows-2025`.
   - `LIGHT`, `BUILD` and `AGENT` may move to another provider, so they hold no write permission except `issues` and `pull-requests`, no stored secret and, apart from `AGENT`, no deployment environment. The hosted roles are for GitHub-hosted runners only. The organization variable is the default, and a repository variable of the same name overrides it. In a repository that is not public, `check-runner-roles` refuses a value for them that is not a GitHub-hosted Ubuntu label.
   - A repository that needs another size for its shared checks passes `runner-role: LIGHT` to `run-checks.yml`.
   - `run-checks` enforces this on every run in this organization (`check-runner-roles`). A repository of another owner does not receive the role variables, so the check skips it. In a repository that is not public it also fails when a role variable is missing or a hosted role leaves GitHub.

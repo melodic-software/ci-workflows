@@ -30,7 +30,7 @@ jobs:
   select-stale-branches:
     name: Select Stale Branches
     if: ${{ vars.AUTOMATION_LANES_ENABLED == 'true' && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
-    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 15
     cache-mode: none
     permissions:
@@ -84,7 +84,7 @@ jobs:
       ${{ !inputs.dry-run
       && needs.select-stale-branches.outputs.planned != ''
       && needs.select-stale-branches.outputs.planned != '0' }}
-    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 15
     cache-mode: none
     permissions:

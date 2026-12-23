@@ -37,8 +37,6 @@ import {
 } from "./package-deps.mjs";
 
 const PINNED_KNIP_VERSION = "6.57.0";
-/** https://knip.dev/reference/known-issues#raw-transfer-memory-errors */
-const LOW_MEMORY_ENV = { KNIP_DISABLE_RAW_TRANSFER: "1" };
 const UNUSED_FILE_MESSAGE =
   'knip finds nothing that uses this file. Fix: delete it. If a workflow, a shell script or a computed path uses it, name its path, without wildcards, in "entry" of the knip configuration instead. Not a fix: naming a file there that nothing uses.';
 
@@ -274,7 +272,10 @@ function runKnip(cwd, env) {
     tool: "knip",
     command: [...cmd, "--reporter", "json", "--no-config-hints"],
     cwd,
-    env: { ...env, ...LOW_MEMORY_ENV },
+    env: {
+      ...env,
+      KNIP_DISABLE_RAW_TRANSFER: env.KNIP_DISABLE_RAW_TRANSFER ?? "1",
+    },
     findingsExitCodes: [1],
     parse: ({ stdout, stderr }) => {
       assertValidJsonPayload("knip", stdout, "object", stderr);
