@@ -19,6 +19,9 @@ if [[ "${1:-}" == "api" && "${2:-}" == "graphql" ]]; then
     exit 1
   fi
   printf '%s\n' "${MOCK_QUEUE_JSON:-}"
+  if [[ -n "${MOCK_QUEUE_PAGE_2_JSON:-}" && "$*" == *--paginate* && "$*" == *'after: $endCursor'* && "$*" == *hasNextPage* ]]; then
+    printf '%s\n' "$MOCK_QUEUE_PAGE_2_JSON"
+  fi
   exit 0
 fi
 if [[ "${1:-}" == "api" && "${2:-}" == "--method" && "${3:-}" == "POST" ]]; then
@@ -106,6 +109,15 @@ clean_out="$("${clean_env[@]}" MOCK_QUEUE_JSON="$queue_json" bash "$clean_sh")"
 assert_eq "Cleaned 0 superseded merge_group run(s) for pr-require-checks.yml." "$clean_out" "reports a run without superseded runs"
 assert_eq "$(printf 'reaped-count=0\nreaped-count=0')" "$(cat "$out_file")" "writes one zero count without superseded runs"
 assert_eq "" "$(cat "$cancel_log")" "cancels nothing without superseded runs"
+
+later_queue_json="$(jq -cn --arg sha "$zombie_sha" '{data:{repository:{mergeQueue:{entries:{nodes:[{headCommit:{oid:$sha}}]}}}}}')"
+: >"$cancel_log"
+PATH="$shim_bin:$PATH" CANCEL_LOG="$cancel_log" GITHUB_OUTPUT="$out_file" \
+  GITHUB_REPOSITORY="acme/demo" BASE_BRANCH="main" TARGET_WORKFLOW="pr-require-checks.yml" \
+  CURRENT_HEAD_SHA="" MIN_AGE_SECONDS="20" NOW_EPOCH="1767225660" \
+  MOCK_QUEUE_JSON="$queue_json" MOCK_QUEUE_PAGE_2_JSON="$later_queue_json" MOCK_QUEUED_JSON="$queued_json" \
+  bash "$clean_sh" >/dev/null
+assert_eq "" "$(cat "$cancel_log")" "keeps runs of entries on a later merge queue page"
 
 for bad_case in \
   "acme/demo|../evil.yml|main|$current_sha|20" \

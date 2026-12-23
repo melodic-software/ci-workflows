@@ -82,6 +82,27 @@ def file_digest(path: Path, algo: str) -> str:
     return hashlib.new(algo, path.read_bytes()).hexdigest()
 
 
+def parse_sums(text: str) -> dict[str, list[str]]:
+    """`<hash>  <name>` lines (also `./name` and `*name`) to name -> hashes."""
+    sums: dict[str, list[str]] = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) != 2 or not re.fullmatch(r"[0-9a-fA-F]{32,128}", parts[0]):
+            continue
+        name = parts[1].lstrip("*").removeprefix("./")
+        sums.setdefault(name, []).append(parts[0].lower())
+    return sums
+
+
+def lookup_sum(sums: dict[str, list[str]], name: str, algo: str) -> str:
+    found = sums.get(name, [])
+    if len(found) != 1 or len(found[0]) != HEX[algo]:
+        raise BumpError(
+            f"the checksums list '{name}' {len(found)} times, not exactly once as {algo}"
+        )
+    return found[0]
+
+
 def nupkg_hash_matches(data: bytes, package_hash: str, algo: str) -> bool:
     """PSGallery and NuGet PackageHash: base64 digest of the .nupkg bytes."""
     digest = hashlib.new(algo.lower(), data).digest()
