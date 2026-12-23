@@ -107,7 +107,7 @@ for (const [source, files] of [
     });
     try {
       assert.equal(
-        resolveBiomeInvocation(dir, standardsDir, gitEnv).complexityPath,
+        resolveBiomeInvocation(dir, standardsDir, gitEnv).configPaths.at(-1),
         path.join(standardsDir, "components", "biome", "biome-complexity.json"),
       );
 
@@ -135,6 +135,80 @@ for (const [source, files] of [
     }
   });
 }
+
+const STANDARDS_RULES = JSON.stringify({
+  root: false,
+  linter: { rules: { suspicious: { noConsole: "error" } } },
+  formatter: { indentStyle: "space", lineWidth: 100 },
+});
+
+const SIX_PARAMETERS_AND_CONSOLE =
+  "export function report(a: number, b: number, c: number, d: number, e: number, f: number): void {\n  console.log(a + b + c + d + e + f);\n}\n";
+
+function blockedByStandardsUnder(t, rootFile, changedRootFile = rootFile) {
+  const standardsDir = standardsWithBiomePreset(t);
+  writeFiles(standardsDir, { "components/biome/biome.json": STANDARDS_RULES });
+  const { dir, gitEnv } = initFixtureRepo({
+    "biome.json": JSON.stringify({ root: true, ...rootFile }),
+  });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  writeFiles(dir, {
+    "biome.json": JSON.stringify({ root: true, ...changedRootFile }),
+    "src/report.ts": SIX_PARAMETERS_AND_CONSOLE,
+    "generated/report.ts": SIX_PARAMETERS_AND_CONSOLE,
+  });
+  execFileSync("git", ["add", "."], { cwd: dir, env: gitEnv });
+  return runStaticAnalysisCheck({
+    tool: "biome",
+    rootDir: dir,
+    mode: "auto",
+    baseRef: "HEAD",
+    standardsDir,
+    env: gitEnv,
+  })
+    .blockingFindings.map(({ file, code }) => `${file} ${code}`)
+    .sort();
+}
+
+test("biome applies the standards rules under a root file that only sets the scope", (t) => {
+  assert.deepEqual(
+    blockedByStandardsUnder(t, { files: { includes: ["src/**"] } }),
+    [
+      "src/report.ts lint/complexity/useMaxParams",
+      "src/report.ts lint/suspicious/noConsole",
+    ],
+  );
+});
+
+test("biome lets a root file change the standards rules but not the complexity preset", (t) => {
+  assert.deepEqual(
+    blockedByStandardsUnder(t, {
+      files: { includes: ["src/**"] },
+      linter: {
+        rules: {
+          complexity: { useMaxParams: "off" },
+          suspicious: { noConsole: "off" },
+        },
+      },
+    }),
+    ["src/report.ts lint/complexity/useMaxParams"],
+  );
+});
+
+test("biome keeps a standards rule for the change that turns it off in the root file", (t) => {
+  const files = { includes: ["src/**"] };
+  assert.deepEqual(
+    blockedByStandardsUnder(
+      t,
+      { files },
+      { files, linter: { rules: { suspicious: { noConsole: "off" } } } },
+    ),
+    [
+      "src/report.ts lint/complexity/useMaxParams",
+      "src/report.ts lint/suspicious/noConsole",
+    ],
+  );
+});
 
 for (const mode of ["auto", "enforcing"]) {
   test(`biome ${mode} mode passes a change that only touches files its configuration ignores`, () => {
