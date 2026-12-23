@@ -21,8 +21,29 @@ read_pinned_version() {
   fi
 }
 
+check_floor() {
+  local version=$1 floor=$2 i
+  local -a have want
+  IFS=. read -r -a have <<<"${version%%[-+]*}"
+  IFS=. read -r -a want <<<"$floor"
+  floor_met=true
+  for i in "${!want[@]}"; do
+    if ((10#${have[i]} > 10#${want[i]})); then
+      return 0
+    elif ((10#${have[i]} < 10#${want[i]})); then
+      floor_met=false
+      return 0
+    fi
+  done
+  if [[ ${#want[@]} -eq 3 && ${version%%+*} == *-* ]]; then
+    floor_met=false
+  fi
+}
+
+declare -A refused_nodes=()
+
 check_node() {
-  local bin=$1 min_major=$2 real_bin real_ws ver
+  local bin=$1 floor=$2 real_bin real_ws ver
   node_checked_bin=""
   node_checked_version=""
   [[ -x $bin && $bin != */mise/shims/* ]] || return 0
@@ -35,19 +56,25 @@ check_node() {
       return 0
     fi
   fi
+  [[ -z ${refused_nodes[$real_bin]:-} ]] || return 0
   ver=$(cd "${RUNNER_TEMP:-/tmp}" && "$real_bin" --version 2>/dev/null || true)
   ver=${ver#v}
-  if [[ $ver =~ ^([0-9]+)\.[0-9]+\.[0-9]+([+-].*)?$ ]] && ((BASH_REMATCH[1] >= min_major)); then
+  [[ $ver =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-].*)?$ ]] || return 0
+  check_floor "$ver" "$floor"
+  if [[ $floor_met == true ]]; then
     node_checked_bin=$real_bin
     node_checked_version=$ver
+  else
+    refused_nodes[$real_bin]=$ver
+    echo "Skipping preinstalled node (v$ver) @ $real_bin: below the required v$floor"
   fi
 }
 
 check_path_node() {
-  local min_major=$1 current
+  local floor=$1 current
   node_checked_bin=""
   if current=$(command -v node 2>/dev/null) && [[ $current != */mise/shims/node ]]; then
-    check_node "$current" "$min_major"
+    check_node "$current" "$floor"
   fi
 }
 
@@ -112,9 +139,9 @@ collect_candidate_dirs() {
 }
 
 check_candidate_dirs() {
-  local min_major=$1 dir
+  local floor=$1 dir
   for dir in "${candidate_dirs[@]}"; do
-    check_node "$dir/node" "$min_major"
+    check_node "$dir/node" "$floor"
     if [[ -n $node_checked_bin ]]; then
       node_checked_dir=$dir
       return 0
@@ -130,15 +157,23 @@ if [[ -z $version_file ]]; then
   find_node_version_file "$script_dir"
 fi
 read_pinned_version
+floor=24
+if [[ $pinned =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  check_floor "$pinned" "$floor"
+  if [[ $floor_met == true ]]; then
+    floor=$pinned
+  fi
+fi
 
-check_path_node 24
+check_path_node "$floor"
 if [[ -n $node_checked_bin ]]; then
+  echo "Using preinstalled node (v$node_checked_version) @ ${node_checked_bin%/*}"
   exit 0
 fi
 
 collect_candidate_dirs
 candidate_dirs+=("/usr/local/bin")
-check_candidate_dirs 24
+check_candidate_dirs "$floor"
 if [[ -n $node_checked_bin ]]; then
   echo "Using preinstalled node (v$node_checked_version) @ $node_checked_dir"
   if [[ -n ${GITHUB_PATH:-} ]]; then

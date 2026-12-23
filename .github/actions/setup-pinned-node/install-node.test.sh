@@ -41,18 +41,18 @@ cached_node() {
 }
 
 make_dist() {
-  local dist=$1 sums=$2 home=${3:-$T/signer} arch=${4:-x64}
-  local pkg=$T/pkg/node-v24.21.0-linux-$arch
-  local tarball=node-v24.21.0-linux-$arch.tar.gz
-  mkdir -p "$dist/v24.21.0"
-  fake_node "$pkg/bin" v24.21.0
-  tar -czf "$dist/v24.21.0/$tarball" -C "$T/pkg" "node-v24.21.0-linux-$arch"
+  local dist=$1 sums=$2 home=${3:-$T/signer} arch=${4:-x64} version=${5:-24.21.0}
+  local pkg=$T/pkg/node-v$version-linux-$arch
+  local tarball=node-v$version-linux-$arch.tar.gz
+  mkdir -p "$dist/v$version"
+  fake_node "$pkg/bin" "v$version"
+  tar -czf "$dist/v$version/$tarball" -C "$T/pkg" "node-v$version-linux-$arch"
   if [[ $sums == good ]]; then
-    (cd "$dist/v24.21.0" && sha256sum "$tarball" >SHASUMS256.txt)
+    (cd "$dist/v$version" && sha256sum "$tarball" >SHASUMS256.txt)
   else
-    printf '%s\n' "$sums" >"$dist/v24.21.0/SHASUMS256.txt"
+    printf '%s\n' "$sums" >"$dist/v$version/SHASUMS256.txt"
   fi
-  gpg_in "$home" --detach-sign --output "$dist/v24.21.0/SHASUMS256.txt.sig" "$dist/v24.21.0/SHASUMS256.txt"
+  gpg_in "$home" --detach-sign --output "$dist/v$version/SHASUMS256.txt.sig" "$dist/v$version/SHASUMS256.txt"
 }
 
 run() {
@@ -69,7 +69,7 @@ run() {
 
 run_ensure() {
   local c=$1
-  local -a version_file=("$T/ensure-mise/.node-version")
+  local -a version_file=("${VERSION_FILE:-$T/ensure-mise/.node-version}")
   shift
   [[ -z ${ENTRY:-} ]] || version_file=()
   mkdir -p "$T/$c"
@@ -222,12 +222,12 @@ for tool in bash sh dirname tr readlink; do
   ln -s "$(command -v "$tool")" "$T/ensure-mise/bin/$tool"
 done
 fake_node "$T/ensure-mise/home/.local/share/mise/shims" v24.99.0
-want_mise_bin="$T/ensure-mise/home/.local/share/mise/installs/node/24.14.0/bin"
-fake_node "$want_mise_bin" v24.14.0
+want_mise_bin="$T/ensure-mise/home/.local/share/mise/installs/node/24.22.0/bin"
+fake_node "$want_mise_bin" v24.22.0
 printf '24.21.0\n' >"$T/ensure-mise/.node-version"
 run_ensure ensure-mise PATH="$T/ensure-mise/home/.local/share/mise/shims:$T/ensure-mise/bin" \
   HOME="$T/ensure-mise/home" RUNNER_TOOL_CACHE="$T/cache-empty" RUNNER_TEMP="$T"
-if [[ $rc -eq 0 && $path_line == "$want_mise_bin" && $out == *"Using preinstalled node (v24.14.0)"* ]]; then
+if [[ $rc -eq 0 && $path_line == "$want_mise_bin" && $out == *"Using preinstalled node (v24.22.0)"* ]]; then
   ok "ensure-node ignores mise/shims and exports immutable mise/installs bin onto GITHUB_PATH"
 else
   bad "ensure-node ignores mise/shims and exports immutable mise/installs bin" "rc=$rc path=$path_line out=$out"
@@ -237,11 +237,11 @@ mkdir -p "$T/ensure-ws/cache/node/24.21.0/x64/bin"
 fake_node "$T/ensure-ws/workspace/bin" v24.99.0
 ln -s "$T/ensure-ws/workspace/bin/node" "$T/ensure-ws/cache/node/24.21.0/x64/bin/node"
 touch "$T/ensure-ws/cache/node/24.21.0/x64.complete"
-want_ws_fallback="$T/ensure-ws/home/.local/share/mise/installs/node/24.14.0/bin"
-fake_node "$want_ws_fallback" v24.14.0
+want_ws_fallback="$T/ensure-ws/home/.local/share/mise/installs/node/24.22.0/bin"
+fake_node "$want_ws_fallback" v24.22.0
 run_ensure ensure-ws PATH="$T/ensure-mise/bin" \
   HOME="$T/ensure-ws/home" RUNNER_TOOL_CACHE="$T/ensure-ws/cache" GITHUB_WORKSPACE="$T/ensure-ws/workspace" RUNNER_TEMP="$T"
-if [[ $rc -eq 0 && $path_line == "$want_ws_fallback" && $out == *"Using preinstalled node (v24.14.0)"* ]]; then
+if [[ $rc -eq 0 && $path_line == "$want_ws_fallback" && $out == *"Using preinstalled node (v24.22.0)"* ]]; then
   ok "ensure-node rejects binaries resolving inside GITHUB_WORKSPACE"
 else
   bad "ensure-node rejects workspace binaries" "rc=$rc path=$path_line out=$out"
@@ -269,10 +269,73 @@ fi
 fake_node "$T/preinstalled-path/bin" v26.14.0
 run_ensure preinstalled-path PATH="$T/preinstalled-path/bin:$T/ensure-mise/bin" \
   RUNNER_TOOL_CACHE="$T/cache-empty" RUNNER_TEMP="$T"
-if [[ $rc -eq 0 && -z $path_line ]]; then
+if [[ $rc -eq 0 && -z $path_line && $out == "Using preinstalled node (v26.14.0) @ $T/preinstalled-path/bin" ]]; then
   ok "ensure-node reuses supported preinstalled node on PATH without downloading"
 else
   bad "ensure-node reuses supported preinstalled node on PATH" "rc=$rc path=$path_line out=$out"
+fi
+
+run_on_path() {
+  fake_node "$T/$1/bin" "$2"
+  run_ensure "$1" PATH="$T/$1/bin:$T/ensure-mise/bin" HOME="$T/ensure-old/empty" \
+    RUNNER_TOOL_CACHE="$T/ensure-old/cache"
+}
+
+for version in v24.21.0 v24.21.1 v24.22.0 v25.0.0 v26.0.0 v24.21.0+build.1 v24.100.0; do
+  run_on_path "floor-accepts-$version" "$version"
+  if [[ $rc -eq 0 && -z $path_line && $out == "Using preinstalled node ($version) @ $T/floor-accepts-$version/bin" ]]; then
+    ok "ensure-node accepts $version on PATH when v24.21.0 is pinned"
+  else
+    bad "ensure-node accepts $version on PATH" "rc=$rc path=$path_line out=$out"
+  fi
+done
+
+for version in v24.20.9 v24.9.99 v24.21.0-rc.1 v24.21.0-nightly+1 v23.99.0; do
+  run_on_path "floor-refuses-$version" "$version"
+  if [[ $rc -eq 0 && $path_line == "$T/ensure-old/cache/node/24.21.0/x64/bin" &&
+    $out == "Skipping preinstalled node ($version) @ $T/floor-refuses-$version/bin/node: below the required v24.21.0"$'\n'"Using preinstalled node (v24.21.0)"* ]]; then
+    ok "ensure-node refuses $version on PATH and uses the pinned v24.21.0"
+  else
+    bad "ensure-node refuses $version on PATH" "rc=$rc path=$path_line out=$out"
+  fi
+done
+
+stale_installs="$T/floor-mise/home/.local/share/mise/installs/node"
+fake_node "$stale_installs/24.14.0/bin" v24.14.0
+ln -s 24.14.0 "$stale_installs/24"
+mkdir -p "$T/install-tools"
+for tool in awk bash basenc cp curl cut dirname gpgv gzip mkdir mktemp readlink rm sha256sum sort tar touch tr; do
+  ln -s "$(type -P "$tool")" "$T/install-tools/$tool"
+done
+make_dist "$T/dist-floor" good "$T/signer" x64 99.0.0
+printf '99.0.0\n' >"$T/floor-mise/.node-version"
+VERSION_FILE=$T/floor-mise/.node-version run_ensure floor-mise PATH="$T/install-tools" \
+  HOME="$T/floor-mise/home" RUNNER_TOOL_CACHE="$T/floor-mise/cache" \
+  NODE_DIST_URL="file://$T/dist-floor" NODE_RELEASE_KEYRING="$T/signer/pubring.kbx"
+skipped="Skipping preinstalled node (v24.14.0) @ $stale_installs/24.14.0/bin/node: below the required v99.0.0"
+if [[ $rc -eq 0 && $path_line == "$T/floor-mise/cache/node/99.0.0/x64/bin" &&
+  $(grep -cF "$skipped" <<<"$out") == 1 && $out == *"Installed node-v99.0.0-linux-x64.tar.gz"* ]]; then
+  ok "a stale node in the mise folder is refused once, and the pinned version is installed"
+else
+  bad "a stale node in the mise folder leads to installation" "rc=$rc path=$path_line out=$out"
+fi
+
+fake_node "$T/floor-unreadable/bin" v24.0.0
+VERSION_FILE=$T/no-such-version run_ensure floor-unreadable \
+  PATH="$T/floor-unreadable/bin:$T/ensure-mise/bin"
+if [[ $rc -eq 0 && -z $path_line && $out == "Using preinstalled node (v24.0.0) @ $T/floor-unreadable/bin" ]]; then
+  ok "without a readable version file, ensure-node accepts major 24"
+else
+  bad "without a readable version file, ensure-node accepts major 24" "rc=$rc path=$path_line out=$out"
+fi
+
+fake_node "$T/floor-unreadable-old/bin" v23.9.0
+VERSION_FILE=$T/no-such-version run_ensure floor-unreadable-old HOME="$T/ensure-old/empty" \
+  PATH="$T/floor-unreadable-old/bin:$T/ensure-mise/bin"
+if [[ $out == "Skipping preinstalled node (v23.9.0) @ $T/floor-unreadable-old/bin/node: below the required v24"* ]]; then
+  ok "without a readable version file, ensure-node still refuses major 23"
+else
+  bad "without a readable version file, ensure-node still refuses major 23" "rc=$rc path=$path_line out=$out"
 fi
 
 mkdir -p "$T/dynamic-root/.github/actions/setup-pinned-node"

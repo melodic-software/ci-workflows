@@ -24,9 +24,9 @@ inputs:
     default: ""
   allow-preinstalled:
     description: >-
-      When `'true'`, accept a compatible preinstalled Node binary on PATH or in
-      mise/tool-cache directories before falling back to installing the exact
-      pinned release.
+      When `'true'`, accept a preinstalled Node binary on PATH or in
+      mise/tool-cache directories when its version is at or above the pinned
+      one, before falling back to installing the exact pinned release.
     required: false
     default: "false"
 
