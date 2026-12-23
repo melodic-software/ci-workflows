@@ -15,8 +15,8 @@ function buildTokenBranches(spec: PathTokenSpec): readonly string[] {
   const titledForms = [title, ...(spec.mixedCases ?? [])].join("|");
   return [
     `(?:^|[/_.-])${lb}${lower}${suffix}(?=$|[/_.-]|[A-Z])`,
-    `(?:^|[/_a-z.-])${lb}(?:${titledForms})${suffix}(?=$|[/_.-]|[A-Z])`,
-    `(?:^|[/_a-z.-])${lb}${upper}${upperSuffix}(?=$|[/_.-]|[A-Z][a-z])`,
+    `(?:^|[/_A-Za-z0-9.-])${lb}(?:${titledForms})${suffix}(?=$|[/_.-]|[A-Z])`,
+    `(?:^|[/_a-z0-9.-])${lb}${upper}${upperSuffix}(?=$|[/_.-]|[A-Z][a-z])`,
   ];
 }
 

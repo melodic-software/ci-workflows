@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { scoreMergeRisk, shouldSkipSecurityReview } from "./index.ts";
+import {
+  isAllowedTestOnlyDeltaFile,
+  isSecuritySensitiveChange,
+  scoreMergeRisk,
+  shouldSkipSecurityReview,
+} from "./index.ts";
 import { SECURITY_PATH_PATTERN } from "./merge-risk.ts";
 
 test("merge-risk path-segment precision avoids substring, routine doc, and routine test false positives while keeping full recall", () => {
@@ -19,12 +24,17 @@ test("merge-risk path-segment precision avoids substring, routine doc, and routi
     ".github/CODEOWNERS",
     "src/AuthMiddleware.ts",
     "src/myAuthClient.ts",
+    "src/OIDCAuth.ts",
     "src/authn.ts",
     "src/authz.ts",
     "src/OAuth2Provider.ts",
     "src/TokenBroker.cs",
+    "src/JWTToken.ts",
+    "src/OAuth2Token.ts",
     "src/laneTokens.ts",
     "src/SecretManager.ts",
+    "src/APISecret.ts",
+    "src/v2Secret.ts",
     "src/PermissionGuard.ts",
     "src/TrustRoot.ts",
     "src/untrusted-input.ts",
@@ -56,8 +66,10 @@ test("merge-risk path-segment precision avoids substring, routine doc, and routi
   for (const billingPath of [
     "infra/billing/plan.ts",
     "src/BillingService.cs",
+    "src/AWSBilling.ts",
     "src/cost-guard.ts",
     "src/CostEstimator.ts",
+    "src/APICost.ts",
     "infra/runner.tf",
     "src/ci-runner.ts",
     "src/RunnerPool.cs",
@@ -97,6 +109,7 @@ test("merge-risk path-segment precision avoids substring, routine doc, and routi
     "packages/automation-core/src/capabilities/code-tidying/clone-tokenizer.ts",
     "src/tokenize.ts",
     "src/Tokenizer.cs",
+    "src/JWTTokenizer.ts",
     "src/TOKENIZER.md",
     "src/secretary.ts",
     "src/entrust.ts",
@@ -111,6 +124,7 @@ test("merge-risk path-segment precision avoids substring, routine doc, and routi
     "src/frontrunner.ts",
     "src/test-runner.ts",
     "src/TestRunner.ts",
+    "src/TESTRunner.ts",
     "scripts/spec-runner.mjs",
   ]) {
     assert.equal(
@@ -181,5 +195,22 @@ test("merge-risk path-segment precision avoids substring, routine doc, and routi
       mergeRiskTier: routineDocRisk.tier,
     }).skip,
     true,
+  );
+
+  assert.equal(
+    isSecuritySensitiveChange({
+      files: [{ filename: "src/JWTToken.ts" }],
+      filesTruncated: false,
+    }),
+    true,
+  );
+  assert.equal(
+    isAllowedTestOnlyDeltaFile({
+      filename: "packages/core/src/OIDCAuth.test.ts",
+      status: "M",
+      oldMode: "100644",
+      newMode: "100644",
+    }),
+    false,
   );
 });
