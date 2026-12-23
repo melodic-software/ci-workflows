@@ -69,6 +69,34 @@ classify_committed() {
     "$scratch/aside" "$scratch/drifted" 2>&3
 }
 
+relock_tree() {
+  "$lock_bin" --no-narrow --no-interactive -- "$@" >&3 2>&1
+}
+
+verify_tree() {
+  "$lock_bin" --verify -- "$@" >&3 2>&1
+}
+
+replace_lock() {
+  local next=""
+  trap 'rm -f -- ${next:+"$next"}' EXIT
+  cd -- "$root" 2>&3 || die 1 "could not return to the target"
+  rm -rf -- "${scratch:?}/tree"
+  {
+    next="$(mktemp -- "$root/$lockfile.XXXXXX")" &&
+      cp -- "$scratch/$1" "$next" &&
+      cp -- "$scratch/$2" "$scratch/base" &&
+      mv -fT -- "$next" "$root/$lockfile"
+  } 2>&3 || die 1 "could not replace $lockfile; left unchanged"
+}
+
+report_once() {
+  grep -qxF -- "$1" "$scratch/reported" || {
+    emit_output "$1" true
+    printf '%s\n' "$1" >>"$scratch/reported"
+  }
+}
+
 verify_committed() {
   copy_without_links "$root/$lockfile"
   if "$lock_bin" --verify --json=valid,findings -- "${workflows[@]}" >"$scratch/findings" 2>&3; then
@@ -83,16 +111,16 @@ verify_committed() {
     hide_uses "$(head -n 1 -- "$scratch/drifted")" ||
       die 1 "could not set aside a drifted lock entry"
   fi
-  "$lock_bin" --no-narrow --no-interactive -- "${workflows[@]}" >&3 2>&1 ||
+  relock_tree "${workflows[@]}" ||
     die 1 "could not set aside an official action"
-  "$lock_bin" --verify -- "${workflows[@]}" >&3 2>&1 ||
+  verify_tree "${workflows[@]}" ||
     die 1 "the committed lock does not verify; left unchanged"
   if [[ -s "$scratch/drifted" ]]; then
     keep_lock_as without_drifted
     stage "$scratch/without_drifted"
-    "$lock_bin" --no-narrow --no-interactive -- "${workflows[@]}" >&3 2>&1 ||
+    relock_tree "${workflows[@]}" ||
       die 1 "could not re-lock a drifted lock entry; left unchanged"
-    "$lock_bin" --verify -- "${workflows[@]}" >&3 2>&1 ||
+    verify_tree "${workflows[@]}" ||
       die 1 "the recovered lock does not verify; left unchanged"
   fi
   keep_lock_as base
@@ -123,25 +151,21 @@ report_advance() {
     fi
   } >"$scratch/report" || die 1 "could not record what advanced"
   while IFS= read -r name; do
-    grep -qxF -- "$name" "$scratch/reported" || {
-      emit_output "$name" true
-      printf '%s\n' "$name" >>"$scratch/reported"
-    }
+    report_once "$name"
   done <"$scratch/report"
 }
 
 # Only a run without --relock keeps the locked commit of every other branch and partial version:
 # https://github.com/github/gh-actions-lock/blob/v0.5.1/docs/troubleshooting.md#ref-moved
 advance_entry() {
-  local entry="$1" uses="$2" held next=""
+  local entry="$1" uses="$2" held
   shift 2
   local -a official=()
   [[ -z "$policy" ]] || official=(--official "$policy" --wait)
-  trap 'rm -f -- ${next:+"$next"}' EXIT
 
   stage "$scratch/base"
   hide_uses "$uses" || die 1 "no workflow or action uses $entry, but the lock does"
-  "$lock_bin" --no-narrow --no-interactive -- "${workflows[@]}" >&3 2>&1 ||
+  relock_tree "${workflows[@]}" ||
     die 1 "could not drop $entry from the lock"
   for held; do
     ! grep -qiF -- "$held" "$lockfile" ||
@@ -150,12 +174,12 @@ advance_entry() {
   keep_lock_as without
 
   stage "$scratch/without"
-  "$lock_bin" --no-narrow --no-interactive -- "${workflows[@]}" >&3 2>&1 ||
+  relock_tree "${workflows[@]}" ||
     die 1 "could not lock $entry at its current head"
   keep_lock_as advanced
 
   stage "$scratch/advanced"
-  "$lock_bin" --verify -- "${workflows[@]}" >&3 2>&1 ||
+  verify_tree "${workflows[@]}" ||
     die 1 "the advanced lock does not verify; left unchanged"
   keep_lock_as complete
   if [[ -s "$scratch/aside" || -s "$scratch/waiting" ]]; then
@@ -171,14 +195,7 @@ advance_entry() {
     die 1 "the advanced lock changes more than $entry; left unchanged"
 
   ! cmp -s -- "$scratch/complete" "$root/$lockfile" || return 0
-  cd -- "$root" 2>&3 || die 1 "could not return to the target"
-  rm -rf -- "${scratch:?}/tree"
-  {
-    next="$(mktemp -- "$root/$lockfile.XXXXXX")" &&
-      cp -- "$scratch/complete" "$next" &&
-      cp -- "$scratch/advanced" "$scratch/base" &&
-      mv -fT -- "$next" "$root/$lockfile"
-  } 2>&3 || die 1 "could not replace $lockfile; left unchanged"
+  replace_lock complete advanced
   report_advance
 }
 
@@ -199,40 +216,28 @@ list_added_workflows_with_other_locked_refs() {
 register_added_workflows() {
   ((${#added_workflows[@]} > 0)) || return 0
   prepare_tool
-  local next="" wf
+  local wf
   local -a all_workflows=("${workflows[@]}" "${added_workflows[@]}")
   local -a added_args=()
   for wf in "${added_workflows[@]}"; do
     added_args+=(--added-workflow "$wf")
   done
-  trap 'rm -f -- ${next:+"$next"}' EXIT
 
   stage "$root/$lockfile"
   list_added_workflows_with_other_locked_refs 2>&3 ||
     die 1 "could not list newly synced workflows in the lock"
-  "$lock_bin" --no-narrow --no-interactive -- "${all_workflows[@]}" >&3 2>&1 ||
+  relock_tree "${all_workflows[@]}" ||
     die 1 "could not register newly synced workflows in the lock"
-  "$lock_bin" --verify -- "${all_workflows[@]}" >&3 2>&1 ||
+  verify_tree "${all_workflows[@]}" ||
     die 1 "the lock with newly synced workflows does not verify; left unchanged"
   keep_lock_as registered
   node "$script_dir/lock-changes.cjs" --root "$scratch/tree" "${added_args[@]}" \
     "$root/$lockfile" "$scratch/registered" "$repository" >&3 2>&1 ||
     die 1 "registering newly synced workflows changed more than those workflow entries; left unchanged"
 
-  if ! cmp -s -- "$scratch/registered" "$root/$lockfile"; then
-    cd -- "$root" 2>&3 || die 1 "could not return to the target"
-    rm -rf -- "${scratch:?}/tree"
-    {
-      next="$(mktemp -- "$root/$lockfile.XXXXXX")" &&
-        cp -- "$scratch/registered" "$next" &&
-        cp -- "$scratch/registered" "$scratch/base" &&
-        mv -fT -- "$next" "$root/$lockfile"
-    } 2>&3 || die 1 "could not replace $lockfile; left unchanged"
-    if ! grep -qxF -- changed "$scratch/reported"; then
-      emit_output changed true
-      printf 'changed\n' >>"$scratch/reported"
-    fi
-  fi
+  ! cmp -s -- "$scratch/registered" "$root/$lockfile" || return 0
+  replace_lock registered registered
+  report_once changed
 }
 
 advance_own() {

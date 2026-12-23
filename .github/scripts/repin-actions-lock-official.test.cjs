@@ -1,9 +1,14 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
 const test = require("node:test");
 
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const {
+  actionsDir,
   WORKFLOW,
   CI,
   OLD,
@@ -17,6 +22,7 @@ const {
   CODEQL,
   UNREADABLE,
   THIRD,
+  POLICY,
   officialLock,
   MOVED,
   advanceOfficial,
@@ -432,4 +438,32 @@ test("drifted ci-workflows incomplete-lockfile recovers cleanly even alongside a
     result.output,
     "changed=true\nci-workflows-advanced=true\nofficial-advanced=true\n",
   );
+});
+
+test("rewritten-tags find prints the uses pattern and each official entry off its tag", () => {
+  const dir = makeTemporaryDirectory("rewritten-tags-");
+  const lockFile = path.join(dir, "actions.lock");
+  const findingsFile = path.join(dir, "findings.json");
+  const finding = {
+    severity: "error",
+    category: "unreachable-pin",
+    dependency: CHECKOUT,
+  };
+  fs.writeFileSync(lockFile, renderLock(officialLock({})));
+  fs.writeFileSync(findingsFile, JSON.stringify({ findings: [finding] }));
+  const result = spawnSync(
+    process.execPath,
+    [
+      path.join(actionsDir, "repin-actions-lock", "rewritten-tags.cjs"),
+      "find",
+      lockFile,
+      POLICY,
+      findingsFile,
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  const [pattern, ...keys] = result.stdout.trimEnd().split("\n");
+  assert.match(pattern, /^uses:.*actions\/checkout/u);
+  assert.deepEqual(keys, [CHECKOUT]);
 });

@@ -52,15 +52,13 @@ function sanitizeBodyMarkdown(text) {
 function buildIssueBody(rawBody, title, runUrl, marker) {
   const sanitized = sanitizeBodyMarkdown(rawBody).trim();
   const hasH2 = /^\s*##\s+/mu.test(sanitized);
-  if (hasH2) {
-    const hasEvidence = /^\s*##\s+Evidence\b/imu.test(sanitized);
-    const evidenceBlock = hasEvidence
-      ? `Failed run: ${runUrl}`
-      : `## Evidence\n\nFailed run: ${runUrl}`;
-    return `${sanitized}\n\n${evidenceBlock}\n\nThis issue closes itself when the next run passes.\n\n${marker}`;
-  }
-  const summaryText = sanitized || sanitizeBodyMarkdown(title);
-  return `## Summary\n\n${summaryText}\n\n## Evidence\n\nFailed run: ${runUrl}\n\nThis issue closes itself when the next run passes.\n\n${marker}`;
+  const content = hasH2
+    ? sanitized
+    : `## Summary\n\n${sanitized || sanitizeBodyMarkdown(title)}`;
+  const heading = /^\s*##\s+Evidence\b/imu.test(sanitized)
+    ? ""
+    : "## Evidence\n\n";
+  return `${content}\n\n${heading}Failed run: ${runUrl}\n\nThis issue closes itself when the next run passes.\n\n${marker}`;
 }
 
 async function run({ github, context, core, env = process.env }) {
