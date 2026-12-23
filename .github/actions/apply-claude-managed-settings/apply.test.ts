@@ -110,3 +110,42 @@ test("main rejects unknown mode", () => {
   assert.equal(rc, 1);
   assert.match(stderr.join(""), /expected mode 'settings' or 'drop-in'/u);
 });
+
+test("applyDropIn stops at the first failing sudo step and returns its status", () => {
+  const stderr: string[] = [];
+  const calls: Array<{ line: string; input: string | undefined }> = [];
+  const rc = applyDropIn(
+    { DROP_IN_NAME: "x" },
+    {
+      nodePath: "node",
+      actionDir: "/actions/apply-claude-managed-settings",
+      spawn: (command, args, options) => {
+        calls.push({
+          line: [command, ...args].join(" "),
+          input: options.input,
+        });
+        return args[0] === "chown"
+          ? { status: 4, stdout: "", stderr: "chown refused\n" }
+          : { status: 0, stdout: "checked", stderr: "" };
+      },
+      writeStdout: () => {},
+      writeStderr: (chunk) => stderr.push(chunk),
+    },
+  );
+  const target = "/etc/claude-code/managed-settings.d/x.json";
+  assert.equal(rc, 4);
+  assert.deepEqual(stderr, ["chown refused\n"]);
+  assert.deepEqual(calls, [
+    {
+      line: "node /actions/apply-claude-managed-settings/drop-in.cjs",
+      input: undefined,
+    },
+    { line: "sudo -n true", input: undefined },
+    {
+      line: "sudo install -d -o root -g root -m 755 /etc/claude-code /etc/claude-code/managed-settings.d",
+      input: undefined,
+    },
+    { line: `sudo tee ${target}`, input: "checked" },
+    { line: `sudo chown root:root ${target}`, input: undefined },
+  ]);
+});

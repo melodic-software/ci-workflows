@@ -30,18 +30,16 @@ if [[ -n "${REFS//[[:space:],]/}" ]]; then
     if [[ "$raw_ref" =~ ^[0-9]+$ ]]; then
       raw_ref="#${raw_ref}"
     fi
-    if [[ "$raw_ref" =~ $qualified_ref_pattern ]]; then
-      linkage_lines+=("Refs: ${raw_ref}")
-    elif [[ "$raw_ref" =~ $bare_ref_pattern ]]; then
-      if [[ "${TARGET_COUNT:-0}" != '1' ]]; then
-        echo "::error::Bare issue ref '${raw_ref}' is ambiguous across ${TARGET_COUNT:-unknown} sync targets; use owner/repo#N or narrow targets to one repository." >&2
+    if [[ "$raw_ref" =~ $bare_ref_pattern ]]; then
+      if [[ "$TARGET_COUNT" != '1' ]]; then
+        echo "::error::Bare issue ref '${raw_ref}' is ambiguous across ${TARGET_COUNT} sync targets; use owner/repo#N or narrow targets to one repository." >&2
         exit 1
       fi
-      linkage_lines+=("Refs: ${raw_ref}")
-    else
+    elif [[ ! "$raw_ref" =~ $qualified_ref_pattern ]]; then
       echo "::error::Invalid refs entry '${raw_ref}'; expected owner/repo#N (or #N for a single target)." >&2
       exit 1
     fi
+    linkage_lines+=("Refs: ${raw_ref}")
   done < <(printf '%s\n' "$REFS" | tr ',' '\n')
 else
   linkage_lines+=('No related issue: recurring automated distribution, not tied to a tracked change.')

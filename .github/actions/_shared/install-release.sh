@@ -9,14 +9,13 @@ set -euo pipefail
 : "${RUNNER_OS:?install-release: RUNNER_OS is required}"
 : "${RUNNER_ARCH:?install-release: RUNNER_ARCH is required}"
 
-if [[ "$RUNNER_OS" == Linux && ("$RUNNER_ARCH" == X64 || "$RUNNER_ARCH" == ARM64) ]]; then
-  :
-elif [[ "$RUNNER_OS" == Windows && "$RUNNER_ARCH" == X64 ]]; then
-  :
-else
-  echo "install-release: only GitHub Actions Linux X64, Linux ARM64, and Windows X64 runners are supported" >&2
-  exit 2
-fi
+case "$RUNNER_OS/$RUNNER_ARCH" in
+  Linux/X64 | Linux/ARM64 | Windows/X64) ;;
+  *)
+    echo "install-release: only GitHub Actions Linux X64, Linux ARM64, and Windows X64 runners are supported" >&2
+    exit 2
+    ;;
+esac
 
 if [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == ARM64 ]]; then
   if [[ -n "${URL_ARM64:-}" || -n "${SHA256_ARM64:-}" ]]; then

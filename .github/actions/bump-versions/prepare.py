@@ -108,7 +108,7 @@ def apply_bump(
             shutil.copyfile(p, dest / str(i))
         bump["paths"] = paths
     finally:
-        tracked = runtime.run(["git", "diff", "--name-only"]).split()
+        tracked = changed_paths()
         if tracked:
             runtime.run(["git", "restore", "--source=HEAD", "--", *tracked])
 

@@ -510,3 +510,77 @@ test("runReviewEvent arms a gated community Dependabot PR after AI review comple
   ]);
   assert.match(infos[0], /Squash-merged #42/u);
 });
+
+async function reviewNotices({ payload, env, sourceControl, readStandards }) {
+  const requested = [];
+  const notices = [];
+  const pr = {
+    number: 42,
+    state: "open",
+    user: { id: DEPENDABOT_ID },
+    head: { sha: HEAD, ref: "dependabot/npm_and_yarn/left-pad-1.2.1" },
+    base: { sha: BASE },
+    auto_merge: null,
+  };
+  const message = [
+    "---",
+    "updated-dependencies:",
+    "- dependency-name: left-pad",
+    "  dependency-version: 1.2.1",
+    "...",
+  ].join("\n");
+  await runReviewEvent({
+    github: {
+      rest: {
+        pulls: {
+          get: async (params) => {
+            requested.push(params);
+            return { data: pr };
+          },
+        },
+        repos: { getContent: async () => ({ data: sourceControl }) },
+      },
+      paginate: async () => [{ sha: HEAD, commit: { message } }],
+    },
+    context: {
+      repo: { owner: "melodic-software", repo: "medley" },
+      payload,
+    },
+    core: { notice: (m) => notices.push(m) },
+    env,
+    readStandards,
+  });
+  return { notices, requested };
+}
+
+test("runReviewEvent reports the base policy failure for an explicit pull request number", async () => {
+  const { notices, requested } = await reviewNotices({
+    payload: {},
+    env: { PR_NUMBER: "42", REVIEW_ONLY_DEPENDENCIES: "[]" },
+    sourceControl: NAMES_STANDARDS,
+    readStandards: () => ({ failure: "the policy is unreadable" }),
+  });
+  assert.deepEqual(requested, [
+    { owner: "melodic-software", repo: "medley", pull_number: 42 },
+  ]);
+  assert.deepEqual(notices, [
+    "Auto-merge not armed: the policy is unreadable.",
+  ]);
+});
+
+test("runReviewEvent reports an invalid policy for a pull request comment", async () => {
+  const { notices, requested } = await reviewNotices({
+    payload: { issue: { number: 42, pull_request: {} } },
+    env: { REVIEW_ONLY_DEPENDENCIES: "[]" },
+    sourceControl: NAMES_STANDARDS,
+    readStandards: () => ({ text: "not JSON" }),
+  });
+  assert.deepEqual(requested, [
+    { owner: "melodic-software", repo: "medley", pull_number: 42 },
+  ]);
+  assert.equal(notices.length, 1);
+  assert.match(
+    notices[0],
+    /^Auto-merge not armed: .* is not a readable dependabot policy/u,
+  );
+});

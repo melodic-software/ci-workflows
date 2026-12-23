@@ -112,10 +112,6 @@ def json_value_span(text: str, path: str) -> tuple[int, int]:
     return pos, end
 
 
-def pin_label(path: PinPath) -> str:
-    return path["regex"] if isinstance(path, dict) else path
-
-
 def _require_string_scalar(path: str, file: Path) -> str:
     old = runtime.yq_json(path, file)
     if not isinstance(old, str):

@@ -55,15 +55,15 @@ export function buildSyncPreparedTree(
     return fail("locate the throwaway index file", writeStdout);
   }
 
-  const gitDirRes = spawn("git", ["rev-parse", "--absolute-git-dir"], {
-    cwd,
-    env,
-    encoding: "utf8",
-  });
-  if (gitDirRes.status !== 0) {
+  const git = (...args: readonly string[]): string | null => {
+    const result = spawn("git", args, { cwd, env, encoding: "utf8" });
+    return result.status === 0 ? (result.stdout ?? "").trim() : null;
+  };
+
+  const gitDir = git("rev-parse", "--absolute-git-dir");
+  if (gitDir === null) {
     return fail("find the target's git directory", writeStdout);
   }
-  const gitDir = (gitDirRes.stdout ?? "").trim();
 
   try {
     fs.copyFileSync(path.join(gitDir, "index"), indexFile);
@@ -71,36 +71,24 @@ export function buildSyncPreparedTree(
     return fail("copy the target's git index", writeStdout);
   }
 
-  const addRes = spawn("git", ["add", "-A"], { cwd, env, encoding: "utf8" });
-  if (addRes.status !== 0) {
+  if (git("add", "-A") === null) {
     return fail("stage the prepared sync tree", writeStdout);
   }
 
-  const baseShaRes = spawn("git", ["rev-parse", "HEAD"], {
-    cwd,
-    env,
-    encoding: "utf8",
-  });
-  if (baseShaRes.status !== 0) {
+  const baseSha = git("rev-parse", "HEAD");
+  if (baseSha === null) {
     return fail("read the target's head commit", writeStdout);
   }
-  const baseSha = (baseShaRes.stdout ?? "").trim();
 
-  const baseTreeRes = spawn("git", ["rev-parse", "HEAD^{tree}"], {
-    cwd,
-    env,
-    encoding: "utf8",
-  });
-  if (baseTreeRes.status !== 0) {
+  const baseTree = git("rev-parse", "HEAD^{tree}");
+  if (baseTree === null) {
     return fail("read the target's head tree", writeStdout);
   }
-  const baseTree = (baseTreeRes.stdout ?? "").trim();
 
-  const treeRes = spawn("git", ["write-tree"], { cwd, env, encoding: "utf8" });
-  if (treeRes.status !== 0) {
+  const tree = git("write-tree");
+  if (tree === null) {
     return fail("write the prepared sync tree", writeStdout);
   }
-  const tree = (treeRes.stdout ?? "").trim();
 
   if (env.GITHUB_OUTPUT) {
     fs.appendFileSync(

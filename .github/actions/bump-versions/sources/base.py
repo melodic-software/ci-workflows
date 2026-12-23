@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import datetime as dt
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
 
-from runtime import RunContext
+import runtime
+from runtime import RunContext, parse_date
 
 
 class RegistryVerifier(Protocol):
@@ -29,6 +30,12 @@ class Release:
     tag: str
     date: dt.datetime
     meta: Any = field(default=None, compare=False)
+
+
+def date_by_tag_commit(repo: str, rel: Release, ctx: RunContext) -> Release:
+    """Date rel by the committer date of its tag's commit in the GitHub repository."""
+    commit = runtime.gh_json(f"repos/{repo}/commits/{rel.tag}", ctx=ctx)["commit"]
+    return replace(rel, date=parse_date(commit["committer"]["date"]))
 
 
 Lister = Callable[

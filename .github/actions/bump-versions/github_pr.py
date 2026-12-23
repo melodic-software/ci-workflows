@@ -23,17 +23,10 @@ MERGEABLE_TRIES = 5
 MERGEABLE_WAIT = 3.0
 REVIEW_LANES = ("claude-review", "claude-security-review")
 LANE_AUTHORS = ("github-actions[bot]", "melodic-automation-lanes[bot]")
-LANE_AUTHOR = LANE_AUTHORS[0]
 BLOCKING_FINDING_RE = re.compile(
     r"^\s*-\s+\[(?:error|critical)\]\s+", re.IGNORECASE | re.MULTILINE
 )
 AUTOMATION_VERDICT_MARKER = "<!-- automation-review-pull-request -->"
-PIPELINE_VERDICT_MARKERS = frozenset({AUTOMATION_VERDICT_MARKER})
-PIPELINE_VERDICT_META_PAIRS = {
-    AUTOMATION_VERDICT_MARKER: re.compile(
-        r"^<!-- automation-review-pull-request:v1 ([^\n]+) -->$"
-    ),
-}
 PIPELINE_VERDICT_META_RE = re.compile(
     r"^<!-- automation-review-pull-request:v1 ([^\n]+) -->$"
 )
@@ -44,6 +37,10 @@ PRE_AI_PROVENANCES = frozenset(
     }
 )
 REVIEW_STALL_DAYS = 3
+MANIFEST_CHANGE_BANNER = (
+    "This release changes what the pin had, so this bump waits for review:"
+)
+TAG_COOLDOWN_HOLD = "auto-merge waits for the cooldown from first sighting"
 SUMMARY_COLUMNS = (
     "Tool",
     "Current",
@@ -75,7 +72,7 @@ def manifest_table(rows: list[dict[str, Any]]) -> str:
     lines = [
         "",
         "",
-        "This release changes what the pin had, so this bump waits for review:",
+        MANIFEST_CHANGE_BANNER,
         "",
         "| Tool | Field | Old | New |",
         "|---|---|---|---|",
@@ -156,6 +153,10 @@ def bot_prs(branch: str, repo: str | None = None) -> list[dict[str, Any]]:
     return [p for p in prs if not p["isCrossRepository"] and p["author"].get("is_bot")]
 
 
+def _app_logins(app_slug: str) -> set[str]:
+    return {f"app/{app_slug}", f"{app_slug}[bot]"}
+
+
 def own_prs(
     branch: str,
     repo: str,
@@ -170,7 +171,7 @@ def own_prs(
     would be left as it is. So an UNKNOWN pull request is read again, a few seconds apart.
     """
     fetch_prs = list_prs or bot_prs
-    logins = {f"app/{app_slug}", f"{app_slug}[bot]"}
+    logins = _app_logins(app_slug)
     for _ in range(MERGEABLE_TRIES - 1):
         prs = [p for p in fetch_prs(branch, repo) if p["author"]["login"] in logins]
         if not prs or prs[0].get("mergeable") != "UNKNOWN":
@@ -191,12 +192,9 @@ def tag_cooldown(rows: list[dict[str, Any]]) -> int:
 def _pipeline_verdict_meta(sha: str, body: str) -> dict[str, str] | None:
     """The metadata of a pipeline verdict comment on ``sha``, else None."""
     lines = body.splitlines()
-    if len(lines) < 2:
+    if len(lines) < 2 or lines[0] != AUTOMATION_VERDICT_MARKER:
         return None
-    meta_re = PIPELINE_VERDICT_META_PAIRS.get(lines[0])
-    if meta_re is None:
-        return None
-    match = meta_re.match(lines[1])
+    match = PIPELINE_VERDICT_META_RE.match(lines[1])
     if not match:
         return None
     meta = dict(pair.split("=", 1) for pair in match.group(1).split() if "=" in pair)
@@ -285,9 +283,6 @@ def disarm_auto_merge(pr: int, repo: str) -> None:
         )
 
 
-MANIFEST_CHANGE_BANNER = (
-    "This release changes what the pin had, so this bump waits for review:"
-)
 CRYPTO_VERIFICATION_TOKENS = (
     "sums from",
     "signature checked",
@@ -351,6 +346,16 @@ def _merge_or_arm(pr: int, repo: str, sha: str) -> None:
     raise BumpError(f"gh pr merge --auto failed on #{pr}: {proc.stderr.strip()[-400:]}")
 
 
+def _hold(bump: dict[str, Any], repo: str, detail: str) -> None:
+    disarm_auto_merge(bump["pr"], repo)
+    bump["autoMerge"] = False
+    bump["detail"] = detail
+
+
+def _within_tag_cooldown(tip_date: str, wait: int, now: dt.datetime) -> bool:
+    return (now - parse_date(tip_date)).total_seconds() < wait * 86400
+
+
 def arm_auto_merge(
     bump: dict[str, Any],
     rows: list[dict[str, Any]],
@@ -378,9 +383,7 @@ def arm_auto_merge(
         else None
     )
     if held:
-        disarm_auto_merge(bump["pr"], repo)
-        bump["autoMerge"] = False
-        bump["detail"] = held
+        _hold(bump, repo, held)
         age = dt.datetime.now(dt.UTC) - parse_date(tip["date"])
         if missing and age >= dt.timedelta(days=REVIEW_STALL_DAYS):
             raise BumpError(
@@ -388,13 +391,9 @@ def arm_auto_merge(
             )
         return
     wait = int(bump.get("tagCooldown", 0))
-    if wait:
-        age = dt.datetime.now(dt.UTC) - parse_date(tip["date"])
-        if age.total_seconds() < wait * 86400:
-            disarm_auto_merge(bump["pr"], repo)
-            bump["autoMerge"] = False
-            bump["detail"] = "auto-merge waits for the cooldown from first sighting"
-            return
+    if wait and _within_tag_cooldown(tip["date"], wait, dt.datetime.now(dt.UTC)):
+        _hold(bump, repo, TAG_COOLDOWN_HOLD)
+        return
     runtime.run(
         [
             *["gh", "pr", "merge", str(bump["pr"]), "-R", repo, "--auto", "--squash"],
@@ -446,11 +445,8 @@ def _tag_cooldown_hold(
         return None
     tip_date = _pr_head_commit_date(pr, repo, head_sha)
     current_time = now or dt.datetime.now(dt.UTC)
-    if (
-        not tip_date
-        or (current_time - parse_date(tip_date)).total_seconds() < wait * 86400
-    ):
-        return "auto-merge waits for the cooldown from first sighting"
+    if not tip_date or _within_tag_cooldown(tip_date, wait, current_time):
+        return TAG_COOLDOWN_HOLD
     return None
 
 
@@ -479,8 +475,7 @@ def arm_reviewed_pr(
             "reason": f"branch {branch!r} is not a version-bump branch",
         }
     author_login = str((pr.get("author") or {}).get("login") or "")
-    expected_logins = {f"app/{app_slug}", f"{app_slug}[bot]"}
-    if author_login not in expected_logins:
+    if author_login not in _app_logins(app_slug):
         return {"armed": False, "reason": f"author {author_login!r} is not {app_slug}"}
     body = str(pr.get("body") or "")
     if not TARGETS_MARKER.search(body):

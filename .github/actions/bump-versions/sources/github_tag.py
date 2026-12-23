@@ -6,9 +6,9 @@ import datetime as dt
 from typing import Any
 
 import runtime
-from runtime import UNDATED, RunContext, parse_date, parse_version
+from runtime import UNDATED, RunContext, parse_version
 
-from sources.base import Release, SourceType
+from sources.base import Release, SourceType, date_by_tag_commit
 
 
 def list_releases(
@@ -25,12 +25,7 @@ def list_releases(
 
 
 def date_release(source: dict[str, Any], rel: Release, ctx: RunContext) -> Release:
-    commit = runtime.gh_json(f"repos/{source['repo']}/commits/{rel.tag}", ctx=ctx)[
-        "commit"
-    ]
-    return Release(
-        rel.version, rel.tag, parse_date(commit["committer"]["date"]), rel.meta
-    )
+    return date_by_tag_commit(source["repo"], rel, ctx)
 
 
 def release_url(source: dict[str, Any], rel: Release) -> str:
