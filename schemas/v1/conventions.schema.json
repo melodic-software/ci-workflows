@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Repository conventions",
+  "description": "Canonical conventions block for automation.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "standardsRepository": { "type": "string", "minLength": 1 },
+    "sourceControl": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "subjectPattern": { "type": "string", "minLength": 1 },
+        "prTitlePattern": { "type": "string", "minLength": 1 },
+        "worktreeRegenerableFolders": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "contentScanExempt": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "workspaceEnvironmentDown": { "type": "boolean" }
+      }
+    },
+    "commentPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "posture": { "enum": ["explanatory", "necessary", "none"] },
+        "lint": { "enum": ["off", "report", "block"] },
+        "keepList": { "type": "string", "minLength": 1 },
+        "classCMaxLines": { "type": "integer", "minimum": 1 },
+        "adrDir": { "type": "string", "minLength": 1 },
+        "docScope": { "enum": ["all", "public", "none"] },
+        "docMaxLines": { "type": "integer", "minimum": 1 },
+        "allow": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "exclude": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "keepOpening": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "ecosystems": {
+      "type": "object",
+      "additionalProperties": { "type": "object" }
+    }
+  }
+}

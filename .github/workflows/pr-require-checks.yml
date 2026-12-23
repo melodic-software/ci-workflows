@@ -92,6 +92,8 @@ jobs:
               .lefthook/**
               .node-version
               .npmrc
+              automation.json
+              config/ecosystems/**
               docs/conventions/ecosystems/**
               evals/**
               fixtures/composite-action/**

@@ -3,6 +3,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import {
+  DEFAULT_AUTOMATION_FILE,
   DEFAULT_SOURCE_CONTROL_FILE,
   DEFAULT_STANDARDS_REPOSITORY,
   evaluateStandardsOptIn,
@@ -212,15 +213,27 @@ export function writeGithubOutputs({ outputFile, outputs = {} } = {}) {
 
 export function runOptIn({ env = process.env, cwd = process.cwd() } = {}) {
   const repository = String(env.REPOSITORY || "").trim();
+  const automationFile = String(
+    env.AUTOMATION_FILE || DEFAULT_AUTOMATION_FILE,
+  ).trim();
   const sourceControlFile = String(
     env.SOURCE_CONTROL_FILE || DEFAULT_SOURCE_CONTROL_FILE,
   ).trim();
+  const automationJsonText = readConfinedRegularFile({
+    rootDir: cwd,
+    relativePath: automationFile,
+    required: false,
+  });
   const yamlText = readConfinedRegularFile({
     rootDir: cwd,
     relativePath: sourceControlFile,
     required: false,
   });
-  const result = evaluateStandardsOptIn({ repository, yamlText });
+  const result = evaluateStandardsOptIn({
+    repository,
+    automationJsonText,
+    yamlText,
+  });
   writeGithubOutputs({
     outputFile: env.GITHUB_OUTPUT,
     outputs: {

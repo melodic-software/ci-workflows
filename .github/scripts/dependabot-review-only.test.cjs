@@ -377,3 +377,26 @@ test("signed commit metadata classifies grouped Dependabot bumps without payload
     "review-required",
   );
 });
+
+test("dependabot-tier-payload policyError names both automation.json and docs/conventions/source-control.yaml", async () => {
+  const dir = makeTemporaryDirectory("dependabot-policy-error-");
+  const at = (name) => path.join(dir, name);
+  fs.writeFileSync(
+    at("dependabot.json"),
+    JSON.stringify({ repository: REPOSITORY }),
+  );
+  fs.writeFileSync(at("raw.tsv"), "");
+  const { runPrPayloadAction } = await load("stage-pr-payloads.mjs");
+  runPrPayloadAction("dependabot-tier-payload", {
+    DEPENDABOT_FILE: at("dependabot.json"),
+    RAW_FILE: at("raw.tsv"),
+    STANDARDS_DIR: "",
+    STANDARDS_OPT_IN: "false",
+    PAYLOAD_FILE: at("payload.json"),
+  });
+  const payload = JSON.parse(fs.readFileSync(at("payload.json"), "utf8"));
+  assert.equal(
+    payload.policyError,
+    "automation.json (conventions.standardsRepository) / docs/conventions/source-control.yaml does not opt into melodic-software/standards",
+  );
+});

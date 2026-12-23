@@ -173,6 +173,40 @@ export interface PolicyCascadeConfig {
   readonly breakGlassLabels: readonly string[];
 }
 
+export type CommentPolicyPosture = "explanatory" | "necessary" | "none";
+export type CommentPolicyLintMode = "off" | "report" | "block";
+export type CommentPolicyDocScope = "all" | "public" | "none";
+
+export interface SourceControlConventionsConfig {
+  readonly subjectPattern?: string | undefined;
+  readonly prTitlePattern?: string | undefined;
+  readonly worktreeRegenerableFolders?: readonly string[] | undefined;
+  readonly contentScanExempt?: readonly string[] | undefined;
+  readonly workspaceEnvironmentDown?: boolean | undefined;
+}
+
+export interface CommentPolicyConventionsConfig {
+  readonly posture?: CommentPolicyPosture | undefined;
+  readonly lint?: CommentPolicyLintMode | undefined;
+  readonly keepList?: string | undefined;
+  readonly classCMaxLines?: number | undefined;
+  readonly adrDir?: string | undefined;
+  readonly docScope?: CommentPolicyDocScope | undefined;
+  readonly docMaxLines?: number | undefined;
+  readonly allow?: readonly string[] | undefined;
+  readonly exclude?: readonly string[] | undefined;
+  readonly keepOpening?: readonly string[] | undefined;
+}
+
+export interface ConventionsConfig {
+  readonly standardsRepository?: string | undefined;
+  readonly sourceControl?: SourceControlConventionsConfig | undefined;
+  readonly commentPolicy?: CommentPolicyConventionsConfig | undefined;
+  readonly ecosystems?:
+    | Readonly<Record<string, Readonly<Record<string, unknown>>>>
+    | undefined;
+}
+
 export interface StageProfileConfig {
   readonly workType?: WorkType | undefined;
   readonly capabilityTier?: CapabilityTier | undefined;
@@ -305,5 +339,6 @@ export interface ResolvedAutomationConfig {
   readonly dependabot: DependabotConfig;
   readonly reviewers: ReviewersConfig;
   readonly policyCascade?: PolicyCascadeConfig | undefined;
+  readonly conventions?: ConventionsConfig | undefined;
   readonly extensions: Readonly<Record<string, unknown>>;
 }

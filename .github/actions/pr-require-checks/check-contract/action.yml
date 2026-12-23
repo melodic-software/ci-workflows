@@ -67,9 +67,10 @@ inputs:
       `linkage-mode` (`advisory`, `enforce` or `off`), `issue-ref-pattern` (POSIX ERE),
       `pr-template-path`, and `rate-limit-wait-seconds` (`0`-`3600`, default
       `60`). Also accepts `exempt-authors`, `enforce-hold-label`, `allow-forks`,
-      `repository`, and `pr-number`. Without `types`, the title rule is the
-      `pr_title_pattern` or `subject_pattern` of
-      `docs/conventions/source-control.yaml` on the base branch, then the
+      `repository`, and `pr-number`. Without `types`, the title rule is
+      `conventions.sourceControl.prTitlePattern` or `subjectPattern` in
+      `automation.json` on the base branch, else `pr_title_pattern` or
+      `subject_pattern` in `docs/conventions/source-control.yaml`, then the
       commit convention of `melodic-software/standards`.
     default: '{}'
 
