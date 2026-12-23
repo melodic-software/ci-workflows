@@ -719,6 +719,7 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
   assert.match(checksJob, /^ {6}contents: read$/mu);
   assert.match(checksJob, /^ {6}pull-requests: read$/mu);
   assert.match(checksJob, /^ {6}runner: ubuntu-24\.04-arm$/mu);
+  assert.match(checksJob, /^ {6}run-zizmor: true$/mu);
   const automationConfig = JSON.parse(
     fs.readFileSync(path.join(repositoryRoot, "automation.json"), "utf8"),
   );

@@ -147,6 +147,8 @@ jobs:
     uses: $/.github/workflows/run-checks.yml
     with:
       runner: ubuntu-24.04-arm
+      run-zizmor: true
+      options-json: '{"zizmor-paths":".github"}'
       filters: |
         markdown:
           .github/**
