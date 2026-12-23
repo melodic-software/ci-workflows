@@ -55,6 +55,7 @@ function toAdmissionPrs(raw: unknown): readonly AdmissionOpenPrInput[] {
   return normalizeOpenWorkPrs(raw).map((pr) => ({
     prNumber: pr.number,
     headRef: pr.headRefName,
+    ...(pr.authorLogin !== undefined ? { authorLogin: pr.authorLogin } : {}),
     ...(pr.body !== undefined ? { body: pr.body } : {}),
     ...(pr.slotId !== undefined ? { slotId: pr.slotId } : {}),
     ...(pr.workItemId !== undefined ? { workItemIds: [pr.workItemId] } : {}),

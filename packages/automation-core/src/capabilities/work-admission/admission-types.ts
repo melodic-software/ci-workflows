@@ -64,6 +64,7 @@ export interface AdmissionOpenPrInput {
   readonly prNumber?: number | undefined;
   readonly body?: string | undefined;
   readonly headRef?: string | undefined;
+  readonly authorLogin?: string | undefined;
   readonly title?: string | undefined;
   readonly workItemIds?: readonly WorkItemId[] | undefined;
   readonly slotId?: string | undefined;
@@ -139,7 +140,10 @@ function extractPrClaimedIds(
     if (issueMatch?.[1]) {
       prWorkIds.add(asWorkItemId(issueMatch[1]));
     }
-    const prose = isDependencyBotPullRequest({ headRefName: headRef })
+    const prose = isDependencyBotPullRequest({
+      headRefName: headRef,
+      authorLogin: pr.authorLogin,
+    })
       ? ""
       : `${pr.title ?? ""}\n${pr.body ?? ""}`;
     for (const id of extractClosedIssueIds(prose, repository)) {
