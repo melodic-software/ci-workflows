@@ -24,8 +24,12 @@ export function isPlainObject(
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export const unknownKeyMessage = (label: string, key: string): string =>
-  `Unknown ${label} "${key}". Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file`;
+export const unknownKeyMessage = (
+  label: string,
+  key: string,
+  hint?: string,
+): string =>
+  `Unknown ${label} "${key}"${hint === undefined ? "" : ` (${hint})`}. Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file`;
 
 export function rejectUnknownKeys(
   raw: Readonly<Record<string, unknown>>,
