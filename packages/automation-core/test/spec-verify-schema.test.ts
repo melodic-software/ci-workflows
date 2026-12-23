@@ -7,7 +7,6 @@ import { Ajv } from "ajv";
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
 const SCHEMA_FILE =
   "packages/automation-core/src/capabilities/pull-request-review/spec-verify.schema.json";
-const read = (file: string) => readFileSync(path.join(REPO_ROOT, file), "utf8");
 
 const CRITERION = {
   criterion: "Schema rejects missing evidence",
@@ -25,7 +24,7 @@ const artifact = (verdict: string, criteria: readonly object[]) => ({
 
 test("a spec-verify pass needs every criterion to pass with proof", () => {
   const validate = new Ajv({ strict: true }).compile(
-    JSON.parse(read(SCHEMA_FILE)),
+    JSON.parse(readFileSync(path.join(REPO_ROOT, SCHEMA_FILE), "utf8")),
   );
   const failed = { ...CRITERION, status: "fail", exit_code: 1 };
   for (const [name, document, expected] of [
