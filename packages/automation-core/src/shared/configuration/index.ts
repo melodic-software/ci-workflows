@@ -109,7 +109,4 @@ export type {
   WorkType,
 } from "./types.ts";
 export { ConfigValidationError } from "./validators.ts";
-export {
-  parseImplementationConfig,
-  parseInvestigationConfig,
-} from "./work-item-parsers.ts";
+export { parseInvestigationConfig } from "./work-parsers.ts";

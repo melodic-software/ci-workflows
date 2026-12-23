@@ -3,7 +3,7 @@ import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
-import { budgetedClient } from "./github-rest.mjs";
+import { budgetedClient } from "../_shared/github-rest.mjs";
 
 export const RECURRING = "recurring";
 export const SCHEDULE_MARKER = /^<!-- recurring-schedule id=(\S+) -->\r?$/gmu;

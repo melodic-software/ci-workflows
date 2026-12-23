@@ -55,9 +55,7 @@ export const errorLabel = (error) =>
     .filter(Boolean)
     .join(" ");
 
-export async function brokenBody(response) {
-  if (response.status !== 200) return false;
-  const text = await response.clone().text();
+function brokenText(response, text) {
   if (text === "") return true;
   if (!/json/i.test(response.headers.get("content-type") ?? "")) return false;
   try {
@@ -66,6 +64,17 @@ export async function brokenBody(response) {
   } catch {
     return true;
   }
+}
+
+export const brokenBody = async (response) =>
+  response.status === 200 &&
+  brokenText(response, await response.clone().text());
+
+function failureText({ response, error, broken }) {
+  if (error !== undefined) return `failed (${errorLabel(error)})`;
+  return broken
+    ? `answered ${response.status} with an empty or unparsable body`
+    : `answered ${response.status}`;
 }
 
 export function retryServerErrors(fetchImpl, options = {}) {
@@ -127,12 +136,8 @@ export function retryServerErrors(fetchImpl, options = {}) {
         attempt === 0
       ) {
         await response?.body?.cancel().catch(() => {});
-        const what =
-          error !== undefined
-            ? `failed (${errorLabel(error)})`
-            : `answered ${response.status}`;
         log(
-          `::warning::${method} ${url} ${what}; sending again in ${WRITE_RETRY_DELAY_MS} ms`,
+          `::warning::${method} ${url} ${failureText({ response, error, broken })}; sending again in ${WRITE_RETRY_DELAY_MS} ms`,
         );
         await sleep(WRITE_RETRY_DELAY_MS);
         continue;
@@ -148,14 +153,8 @@ export function retryServerErrors(fetchImpl, options = {}) {
       }
       await response?.body?.cancel().catch(() => {});
       if (limited) continue;
-      const what =
-        error !== undefined
-          ? `failed (${errorLabel(error)})`
-          : broken
-            ? `answered ${response.status} with an empty or unparsable body`
-            : `answered ${response.status}`;
       log(
-        `::warning::${method} ${url} ${what}; retrying in ${wait} ms (attempt ${attempt + 1})`,
+        `::warning::${method} ${url} ${failureText({ response, error, broken })}; retrying in ${wait} ms (attempt ${attempt + 1})`,
       );
       spent += wait;
       await sleep(wait);
@@ -244,18 +243,16 @@ export function conditionalReads(send, store = readStore()) {
       return new Response(kept.body, { status: 200, headers });
     }
     const etag = response.headers?.get?.("etag");
-    if (
-      key !== null &&
-      etag &&
-      response.status === 200 &&
-      !(await brokenBody(response))
-    ) {
-      store.set(key, {
-        url: String(url),
-        etag,
-        body: await response.clone().text(),
-        headers: [...response.headers],
-      });
+    if (key !== null && etag && response.status === 200) {
+      const body = await response.clone().text();
+      if (!brokenText(response, body)) {
+        store.set(key, {
+          url: String(url),
+          etag,
+          body,
+          headers: [...response.headers],
+        });
+      }
     }
     return response;
   };

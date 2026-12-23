@@ -339,26 +339,16 @@ export function runStage({ env = process.env, cwd = process.cwd() } = {}) {
     isSelfRepo,
   });
 
-  let criteriaStaged = false;
-  let stagedPaths = [];
-  let stagedDirs = [];
-  if (mode !== "none") {
-    const staged = stageTrustedFiles({
-      entries: [{ filename: outputName, content }],
-      targetDirs,
-    });
-    criteriaStaged = true;
-    stagedPaths = staged.stagedPaths;
-    stagedDirs = staged.targetDirs;
-    const bytes = Buffer.byteLength(content, "utf8");
-    process.stdout.write(
-      `collect-review-standards: staged ${outputName} (mode=${mode}, standards_sha=${standardsSha || "none"}, bytes=${bytes}, targets=${stagedDirs.length})\n`,
-    );
-  } else {
-    process.stdout.write(
-      `collect-review-standards: skipped ${outputName} (mode=none, standards_sha=${standardsSha || "none"}, bytes=0, targets=0)\n`,
-    );
-  }
+  const criteriaStaged = mode !== "none";
+  const { stagedPaths, targetDirs: stagedDirs } = criteriaStaged
+    ? stageTrustedFiles({
+        entries: [{ filename: outputName, content }],
+        targetDirs,
+      })
+    : { stagedPaths: [], targetDirs: [] };
+  process.stdout.write(
+    `collect-review-standards: ${criteriaStaged ? "staged" : "skipped"} ${outputName} (mode=${mode}, standards_sha=${standardsSha || "none"}, bytes=${Buffer.byteLength(content, "utf8")}, targets=${stagedDirs.length})\n`,
+  );
 
   stageGlossaries({ standardsDir: optedIn && standardsDir, cwd, targetDirs });
 

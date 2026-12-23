@@ -1,4 +1,5 @@
 import { parseAdmissionConfig } from "./admission-parsers.ts";
+import { parseCapabilitiesConfig } from "./capability-parsers.ts";
 import { DEFAULT_AUTOMATION_CONFIG, DEFAULT_CONFIG_PATH } from "./defaults.ts";
 import { parseExecutionSeam } from "./execution-seam-parser.ts";
 import {
@@ -9,7 +10,6 @@ import {
 } from "./pipeline-parsers.ts";
 import { parsePolicyCascadeConfig } from "./policy-cascade-parsers.ts";
 import {
-  parseCapabilitySwitches,
   parseComputeSeam,
   parseDependabotSection,
   parseSecretsSeam,
@@ -29,12 +29,13 @@ import type {
 import {
   ConfigValidationError,
   isPlainObject,
+  requireSchemaVersion,
   validateRawRootObject,
 } from "./validators.ts";
 import {
   parseImplementationConfig,
   parseInvestigationConfig,
-} from "./work-item-parsers.ts";
+} from "./work-parsers.ts";
 
 const KNOWN_TOP_LEVEL_KEYS = new Set([
   "$schema",
@@ -65,7 +66,6 @@ export interface LoadConfigInput {
   readonly jsonText?: string;
   readonly sourcePath?: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
-  readonly strict?: boolean;
 }
 
 const LOAD_CONFIG_INPUT_KEYS: readonly string[] = [
@@ -73,7 +73,6 @@ const LOAD_CONFIG_INPUT_KEYS: readonly string[] = [
   "jsonText",
   "sourcePath",
   "env",
-  "strict",
 ] satisfies (keyof LoadConfigInput)[];
 
 export type ConfigLoadResult =
@@ -141,14 +140,17 @@ function decodeRawInput(
       return { raw: undefined, options: opts };
     }
   }
-  return { raw: opts.raw ?? {}, options: opts };
+  const raw = opts.raw === undefined ? { schemaVersion: 1 } : opts.raw;
+  return { raw, options: opts };
 }
 
 /**
  * Parse canonical `automation.json` cleanly without side effects or I/O.
  */
 export function parseAutomationConfig(
-  input: LoadConfigInput | Readonly<Record<string, unknown>> | string = {},
+  input: LoadConfigInput | Readonly<Record<string, unknown>> | string = {
+    raw: undefined,
+  },
 ): ConfigLoadResult {
   const rejections: Rejection[] = [];
   const warnings: ConfigWarning[] = [];
@@ -164,6 +166,7 @@ export function parseAutomationConfig(
   }
 
   const root = decoded.raw;
+  requireSchemaVersion(root.schemaVersion, rejections);
   const checks = parseChecksConfig(root.checks, rejections);
   const reviewers = parseReviewersConfig(root.reviewers, rejections);
   const telemetry = parseTelemetryConfig(root.telemetry, rejections);
@@ -187,7 +190,7 @@ export function parseAutomationConfig(
     root.policyCascade,
     rejections,
   );
-  const capabilities = parseCapabilitySwitches(root.capabilities, rejections);
+  const capabilities = parseCapabilitiesConfig(root.capabilities, rejections);
   const { policyStages, executionStages } = parseStageConfigurations(
     root.stages,
     rejections,
@@ -248,7 +251,6 @@ export function loadConfig(
   return outcome.config;
 }
 
-/** Canonical configuration loader enforcing strict validation. */
 export function loadConfigStrict(
   input: LoadConfigInput | Readonly<Record<string, unknown>> | string,
 ): ResolvedAutomationConfig {

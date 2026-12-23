@@ -2,9 +2,19 @@ import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
 import type { Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
   isPlainObject,
+  readObject,
   readOptionalBoolean,
   readOptionalString,
+  rejectUnknownKeys,
 } from "./validators.ts";
+
+const IMPLEMENTATION_KEYS: ReadonlySet<string> = new Set([
+  "inlineRefine",
+] satisfies (keyof ResolvedAutomationConfig["implementation"])[]);
+
+const INLINE_REFINE_KEYS: ReadonlySet<string> = new Set([
+  "enabled",
+] satisfies (keyof ResolvedAutomationConfig["implementation"]["inlineRefine"])[]);
 
 /** Parse investigation branch prefix settings. */
 export function parseInvestigationConfig(
@@ -33,7 +43,6 @@ export function parseInvestigationConfig(
   };
 }
 
-/** Parse the `implementation` section (`implementation.inlineRefine.enabled`). */
 export function parseImplementationConfig(
   raw: unknown,
   rejections: Rejection[],
@@ -42,32 +51,50 @@ export function parseImplementationConfig(
   if (raw === undefined) {
     return defaults;
   }
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "implementation",
-      message: "Expected implementation to be an object",
-      code: "invalid-object",
-    });
+  const implementation = readObject(
+    raw,
+    "implementation",
+    "implementation",
+    rejections,
+  );
+  if (implementation === undefined) {
     return defaults;
   }
-  const { inlineRefine } = raw;
+  rejectUnknownKeys(
+    implementation,
+    IMPLEMENTATION_KEYS,
+    "implementation",
+    rejections,
+    "implementation property",
+  );
+  if (implementation.inlineRefine === undefined) {
+    return defaults;
+  }
+  const inlineRefine = readObject(
+    implementation.inlineRefine,
+    "implementation.inlineRefine",
+    "inlineRefine",
+    rejections,
+  );
   if (inlineRefine === undefined) {
     return defaults;
   }
-  const path = "implementation.inlineRefine";
-  if (!isPlainObject(inlineRefine)) {
-    rejections.push({
-      path,
-      message: "Expected inlineRefine to be an object",
-      code: "invalid-object",
-    });
-    return defaults;
-  }
+  rejectUnknownKeys(
+    inlineRefine,
+    INLINE_REFINE_KEYS,
+    "implementation.inlineRefine",
+    rejections,
+    "inlineRefine property",
+  );
   return {
     inlineRefine: {
       enabled:
-        readOptionalBoolean(inlineRefine, "enabled", path, rejections) ??
-        defaults.inlineRefine.enabled,
+        readOptionalBoolean(
+          inlineRefine,
+          "enabled",
+          "implementation.inlineRefine",
+          rejections,
+        ) ?? defaults.inlineRefine.enabled,
     },
   };
 }

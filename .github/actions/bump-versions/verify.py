@@ -13,7 +13,15 @@ from urllib.parse import urlencode
 import policy as policy_mod
 import runtime
 import sources
-from runtime import CURL_OPTIONS, HEX, BumpError, RunContext, file_digest
+from runtime import (
+    CURL_OPTIONS,
+    HEX,
+    BumpError,
+    RunContext,
+    file_digest,
+    lookup_sum,
+    parse_sums,
+)
 from sources.base import Release
 
 OCI_ACCEPT = (
@@ -22,27 +30,6 @@ OCI_ACCEPT = (
     "application/vnd.oci.image.manifest.v1+json, "
     "application/vnd.docker.distribution.manifest.v2+json"
 )
-
-
-def parse_sums(text: str) -> dict[str, list[str]]:
-    """`<hash>  <name>` lines (also `./name` and `*name`) to name -> hashes."""
-    sums: dict[str, list[str]] = {}
-    for line in text.splitlines():
-        parts = line.split()
-        if len(parts) != 2 or not re.fullmatch(r"[0-9a-fA-F]{32,128}", parts[0]):
-            continue
-        name = parts[1].lstrip("*").removeprefix("./")
-        sums.setdefault(name, []).append(parts[0].lower())
-    return sums
-
-
-def lookup_sum(sums: dict[str, list[str]], name: str, algo: str) -> str:
-    found = sums.get(name, [])
-    if len(found) != 1 or len(found[0]) != HEX[algo]:
-        raise BumpError(
-            f"the checksums list '{name}' {len(found)} times, not exactly once as {algo}"
-        )
-    return found[0]
 
 
 def apply_case(digest: str, case: str | None) -> str:

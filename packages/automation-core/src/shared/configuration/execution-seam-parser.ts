@@ -182,6 +182,7 @@ function applyStageMap(
   )) {
     const canonicalId = normalizeStageKey(stageId);
     stages[canonicalId] = parseSingleExecutionStage(
+      path,
       stageId,
       value,
       stages[canonicalId] ?? {},

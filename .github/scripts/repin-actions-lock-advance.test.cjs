@@ -503,6 +503,62 @@ test("a newly synced managed workflow is registered in the lock and advances cle
   assert.match(result.output, /^changed=true$/mu);
 });
 
+test("a workflow the sync renamed changes its name in the lock", (t) => {
+  const retired = ".github/workflows/on-review-hosted.yml";
+  const added = ".github/workflows/on-review.yml";
+  const committed = {
+    ...COMMITTED,
+    workflows: { ...COMMITTED.workflows, [retired]: [CI] },
+  };
+  const options = {
+    committed,
+    files: { [added]: `steps:\n  - uses: ${CI}\n` },
+    managedWorkflows: [added],
+  };
+  const result = advance(t, { ...options, retiredWorkflows: [retired] });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(
+    result.after,
+    renderLock({
+      workflows: { ...COMMITTED.workflows, [added]: [CI] },
+      dependencies: {
+        ...COMMITTED.dependencies,
+        [CI]: { commit: NEW, uses: [SETUP] },
+      },
+    }),
+  );
+});
+
+test("a retired workflow takes the official action that only it used out of the lock", (t) => {
+  const retired = ".github/workflows/on-review-hosted.yml";
+  const committed = officialLock({ [CLAUDE]: OLD });
+  committed.workflows = { [WORKFLOW]: [CHECKOUT, CI], [retired]: [CLAUDE] };
+  const result = advanceOfficial(
+    t,
+    {},
+    { committed, retiredWorkflows: [retired] },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.after.includes(CHECKOUT));
+  assert.ok(!result.after.includes(retired));
+  assert.ok(!result.after.includes(CLAUDE));
+});
+
+test("a retired workflow that the sync did not delete keeps its lock entry", (t) => {
+  const kept = ".github/workflows/on-review-hosted.yml";
+  const committed = {
+    ...COMMITTED,
+    workflows: { ...COMMITTED.workflows, [kept]: [CI] },
+  };
+  const result = advance(t, {
+    committed,
+    files: { [kept]: `steps:\n  - uses: ${CI}\n` },
+    retiredWorkflows: [kept],
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.after.includes(`'${kept}':`));
+});
+
 test("registering newly synced workflows keeps the locked commit of a moved tag they share", (t) => {
   const steps = ".github/workflows/on-review.yml";
   const calls = ".github/workflows/on-schedule.yml";

@@ -6,7 +6,12 @@ import type {
   StageExecutionConfig,
   StagePolicyEntry,
 } from "./types.ts";
-import { readOptionalBoolean, unknownKeyMessage } from "./validators.ts";
+import {
+  DEFAULT_THEN_APPLIES,
+  readOptionalBoolean,
+  readOptionalEnumValue,
+  unknownKeyMessage,
+} from "./validators.ts";
 
 const STAGE_KEY_ALIASES: Readonly<Record<string, string>> = Object.freeze({
   specVerify: "spec-verify",
@@ -88,34 +93,6 @@ export function mergeStageMode(
   return clearsInheritedOff ? undefined : (mode ?? inherited);
 }
 
-const STAGE_MODES = new Set<NonNullable<StagePolicyEntry["mode"]>>([
-  "off",
-  "advisory",
-  "enforcing",
-  "deterministic",
-  "tiered",
-  "llm",
-]);
-
-function parseStageMode(
-  raw: unknown,
-  path: string,
-  rejections: Rejection[],
-): StagePolicyEntry["mode"] {
-  if (typeof raw !== "string") {
-    return undefined;
-  }
-  if (STAGE_MODES.has(raw as NonNullable<StagePolicyEntry["mode"]>)) {
-    return raw as NonNullable<StagePolicyEntry["mode"]>;
-  }
-  rejections.push({
-    path,
-    message: `Invalid stage mode "${raw}"`,
-    code: "invalid-enum",
-  });
-  return undefined;
-}
-
 /**
  * Derive effective `enabled` and `mode` so setting `mode: "off"` disables a
  * stage even when `enabled` is inherited from defaults, and later `enabled: true`
@@ -125,6 +102,7 @@ export function resolveStageEnabledAndMode(params: {
   readonly rawStage: Readonly<Record<string, unknown>>;
   readonly base: StageExecutionConfig;
   readonly path: string;
+  readonly allowedModes: readonly NonNullable<StagePolicyEntry["mode"]>[];
   readonly rejections: Rejection[];
 }): {
   readonly enabled: boolean | undefined;
@@ -136,9 +114,14 @@ export function resolveStageEnabledAndMode(params: {
     params.path,
     params.rejections,
   );
-  const explicitMode = parseStageMode(
+  const explicitMode = readOptionalEnumValue(
     params.rawStage.mode,
     `${params.path}.mode`,
+    {
+      allowed: params.allowedModes,
+      label: "stage mode",
+      notAFix: DEFAULT_THEN_APPLIES,
+    },
     params.rejections,
   );
   let enabled = params.base.enabled;

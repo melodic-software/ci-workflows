@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 set -euo pipefail
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_CONFIG_COUNT
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_CONFIG_COUNT PATHS
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
 action_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -175,7 +175,6 @@ expect_contains 'scoped scan lists skip/stale.txt' 'skip/stale.txt (index=crlf, 
 PATHS="$temporary_directory" run_case 'a path outside the repository is an error, not a clean result' 2 "$scoped"
 expect_contains 'git failure says nothing was checked' 'so nothing was checked'
 expect_not_contains 'git failure does not report a clean index' "$clean_message"
-unset PATHS
 
 if [[ "$failures" -ne 0 ]]; then
   printf 'FAIL: %s line-ending test(s) failed\n' "$failures" >&2

@@ -1,7 +1,5 @@
 /**
- * Pure closed domain vocabularies synchronized 1:1 with `standards/schemas/v1/domain-enums.schema.json`,
- * `standards/components/configuration-switches/switches.json`, and `schemas/v1/*.schema.json`.
- * Zero Node builtins, zero I/O.
+ * Pure closed domain vocabularies. Zero Node builtins, zero I/O.
  */
 
 export const HARNESS_IDS = Object.freeze([

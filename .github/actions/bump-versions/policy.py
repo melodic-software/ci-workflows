@@ -22,6 +22,7 @@ DOWNLOAD_STANDARDS = Path(__file__).resolve().parent.parent / "download-standard
 COOLDOWN_CLASSES = ("own", "patch", "minor", "major")
 TRUST_TIERS = frozenset({"own", "platform", "ecosystem", "community"})
 FAST_TRACK_TIERS = frozenset({"own", "platform", "ecosystem"})
+LINE_WIDTHS = {"major": 1, "any-minor": 1, "minor": 2}
 ENTRY_KEYS = frozenset(
     {"each", "where", "key", "file", "version", "source", "overrides"}
 )
@@ -55,11 +56,13 @@ def cooldown_days(
 def in_line(
     current: tuple[int, ...], candidate: tuple[int, ...], line: str | None
 ) -> bool:
-    """line major keeps the first number, minor the first two; None allows any release.
+    """line major and any-minor keep the first number, minor the first two; None allows any
+    release.
 
-    Below 1.0 the minor number is the breaking one, so line major keeps it too.
+    Below 1.0 the minor number is the breaking one, so line major keeps it too; any-minor
+    does not, so a 0.x tool takes every minor and only 1.0 is held back.
     """
-    width = {"major": 1, "minor": 2}.get(line or "", 0)
+    width = LINE_WIDTHS[line] if line else 0
     if line == "major" and current[:1] == (0,):
         width = 2
     return candidate[:width] == current[:width]
@@ -72,6 +75,7 @@ class Selection:
     oldest_newer: Release | None
     cooldown: int
     beyond_line: Release | None = None
+    beyond_line_ready: Release | None = None
     bypass: tuple[str, ...] = ()
     newer: tuple[Release, ...] = ()
 
@@ -93,30 +97,36 @@ def select(
         reverse=True,
     )
     line = tool.get("line")
+
+    def newest_past_cooldown(candidates: list[Release]) -> Release | None:
+        return next(
+            (
+                r
+                for r in candidates
+                if (now - r.date).total_seconds()
+                >= cooldown_days(policy, tool, current, r.version) * 86400
+            ),
+            None,
+        )
+
     newer = [r for r in above if in_line(cur, parse_version(r.version) or (), line)]
-    beyond = next(
-        (r for r in above if not in_line(cur, parse_version(r.version) or (), line)),
-        None,
-    )
+    beyond = [
+        r for r in above if not in_line(cur, parse_version(r.version) or (), line)
+    ]
+    beyond_line = beyond[0] if beyond else None
+    beyond_line_ready = newest_past_cooldown(beyond)
     if not newer:
-        return Selection(None, None, None, 0, beyond)
+        return Selection(None, None, None, 0, beyond_line, beyond_line_ready)
     latest = newer[0]
-    chosen = next(
-        (
-            r
-            for r in newer
-            if (now - r.date).total_seconds()
-            >= cooldown_days(policy, tool, current, r.version) * 86400
-        ),
-        None,
-    )
+    chosen = newest_past_cooldown(newer)
     oldest = min(newer, key=lambda r: r.date)
     return Selection(
         latest,
         chosen,
         oldest,
         cooldown_days(policy, tool, current, latest.version),
-        beyond,
+        beyond_line,
+        beyond_line_ready,
         newer=tuple(newer),
     )
 
@@ -224,6 +234,20 @@ def validate_trust_tiers(tools: dict[str, dict[str, Any]]) -> None:
             allowed = ", ".join(sorted(TRUST_TIERS))
             raise SystemExit(
                 f"{name}: invalid trustTier {tier!r}; expected one of {allowed}"
+            )
+
+
+def validate_lines(tools: dict[str, dict[str, Any]], policy_path: Path) -> None:
+    """Fail when any tool sets a line that names no release line."""
+    for name, tool in tools.items():
+        if "line" not in tool:
+            continue
+        line = tool["line"]
+        if not isinstance(line, str) or line not in LINE_WIDTHS:
+            raise SystemExit(
+                f"{policy_path}: tool {name}: line {line!r} is not one of"
+                f" {', '.join(sorted(LINE_WIDTHS))}. Set the one that names the releases this"
+                " tool may take; deleting line is not a fix, because it allows every release"
             )
 
 
@@ -366,6 +390,7 @@ def load_policy(
     if "tools" in policy:
         policy["tools"] = expand_each(policy["tools"])
         validate_trust_tiers(policy["tools"])
+        validate_lines(policy["tools"], path)
         check_branches(policy["tools"])
     return policy
 

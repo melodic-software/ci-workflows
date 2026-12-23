@@ -1,8 +1,6 @@
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
 import type {
   AuthMode,
-  CapabilityActivityPolicy,
-  CapabilityGrantPolicy,
   Rejection,
   ResolvedAutomationConfig,
   SecretProvider,
@@ -13,7 +11,6 @@ import {
   readOptionalEnum,
   readOptionalString,
   readOptionalStringArray,
-  rejectUnknownKeys,
 } from "./validators.ts";
 
 const SECRET_PROVIDERS = new Set<SecretProvider>([
@@ -249,83 +246,4 @@ export function parseDependabotSection(
         rejections,
       ) ?? defaults.protectedPathPrefixes,
   };
-}
-
-const CAPABILITY_KEYS: ReadonlySet<string> = new Set([
-  "enabled",
-  "allowedEffects",
-  "activities",
-] satisfies (keyof CapabilityGrantPolicy)[]);
-
-const CAPABILITY_ACTIVITY_KEYS: ReadonlySet<string> = new Set([
-  "enabled",
-  "effect",
-] satisfies (keyof CapabilityActivityPolicy)[]);
-
-function rejectUnknownActivityKeys(
-  activities: unknown,
-  path: string,
-  rejections: Rejection[],
-): void {
-  if (!isPlainObject(activities)) {
-    return;
-  }
-  for (const [name, activity] of Object.entries(activities)) {
-    if (isPlainObject(activity)) {
-      rejectUnknownKeys(
-        activity,
-        CAPABILITY_ACTIVITY_KEYS,
-        `${path}.${name}`,
-        rejections,
-        "activity property",
-      );
-    }
-  }
-}
-
-/** Parse the per-capability `enabled` switches of the `capabilities` section. */
-export function parseCapabilitySwitches(
-  raw: unknown,
-  rejections: Rejection[],
-): ResolvedAutomationConfig["capabilities"] {
-  if (raw === undefined) {
-    return DEFAULT_AUTOMATION_CONFIG.capabilities;
-  }
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "capabilities",
-      message: "Expected capabilities to be an object",
-      code: "invalid-object",
-    });
-    return DEFAULT_AUTOMATION_CONFIG.capabilities;
-  }
-  const switches: [string, { readonly enabled: boolean }][] = [];
-  for (const [id, entry] of Object.entries(raw)) {
-    const path = `capabilities.${id}`;
-    if (!isPlainObject(entry)) {
-      rejections.push({
-        path,
-        message: "Expected capability to be an object",
-        code: "invalid-object",
-      });
-      continue;
-    }
-    rejectUnknownKeys(
-      entry,
-      CAPABILITY_KEYS,
-      path,
-      rejections,
-      "capability property",
-    );
-    rejectUnknownActivityKeys(
-      entry.activities,
-      `${path}.activities`,
-      rejections,
-    );
-    const enabled = readOptionalBoolean(entry, "enabled", path, rejections);
-    if (enabled !== undefined) {
-      switches.push([id, { enabled }]);
-    }
-  }
-  return Object.fromEntries(switches);
 }

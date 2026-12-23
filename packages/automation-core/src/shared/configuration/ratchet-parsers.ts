@@ -223,6 +223,7 @@ export function parseRatchetConfig(
     requireShaPins: readMode("requireShaPins"),
     requireShaPinsStrict: parseRequireShaPinsStrict(raw, rejections),
     banLegacyGithubJs: readMode("banLegacyGithubJs"),
+    noSuppressionGrowth: readMode("noSuppressionGrowth"),
     contextBudgetsKb: parseContextBudgetsKb(raw.contextBudgetsKb, rejections),
     contextBudgets: parseContextBudgets(raw.contextBudgets, rejections),
   };
