@@ -146,7 +146,7 @@ test("an immutable release counts without a push run", (t) => {
     ),
   );
   assert.ok(
-    !result.api.some((url) => url.includes("check-runs")),
+    !result.api.some((url) => url.includes("/actions/runs?")),
     result.api.join("\n"),
   );
 });
