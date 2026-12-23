@@ -106,7 +106,7 @@ fi
 if jq -e 'has("needs-status") and (."needs-status" != null)' <<<"$OPTIONS_JSON" >/dev/null 2>&1; then
   # shellcheck disable=SC2016 # jq variables, not shell expansion
   if ! resolved_results="$(
-    jq -r --arg event "$event_name" --arg input "$lanes_input" --arg earlier "$earlier_run_url" '
+    jq -r --arg event "$event_name" --arg input "$lanes_input" '
       def lane_result($lane; $v):
         (if ($v | type) == "object" then $v.result else $v end) as $result
         | if (["success", "failure", "cancelled", "skipped"] | index([$result])) != null then $result
@@ -153,7 +153,6 @@ if jq -e 'has("needs-status") and (."needs-status" != null)' <<<"$OPTIONS_JSON" 
           lane_result($lane; .value) as $res |
           if $res == "skipped" then
             if ($event_lanes | index($lane)) != null then "not-run-for-event"
-            elif $earlier != "" then "passed-earlier"
             elif $scope_ok and (
               if ($scope_map | has($lane)) then
                 ($scope_outputs[$scope_map[$lane]] // null) == "false"
@@ -170,6 +169,9 @@ if jq -e 'has("needs-status") and (."needs-status" != null)' <<<"$OPTIONS_JSON" 
     ' <<<"$OPTIONS_JSON" 2>&1
   )"; then
     reject_lanes "$resolved_results"
+  fi
+  if [[ -n "$earlier_run_url" ]]; then
+    resolved_results="${resolved_results//=skipped/=passed-earlier}"
   fi
   report_lanes_not_run
   resolved_results="${resolved_results//=not-needed/=success}"
