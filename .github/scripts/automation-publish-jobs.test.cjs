@@ -30,7 +30,7 @@ const SPLITS = [
       "rejected-reason": "rejected-reason",
       "head-sha": "head-sha",
     },
-    expectedHead: `\${{ needs.resolve-unblock.outputs.head-sha }}`,
+    expectedHead: "needs.resolve-unblock.outputs.head-sha",
     publishScripts: [
       "unblock:reply-threads",
       "unblock:stage-publish",
@@ -58,20 +58,27 @@ const SPLITS = [
     pushIf:
       "needs.select-simplify-targets.outputs.can-publish == 'true' && needs.simplify-code.outputs.patch-artifact != ''",
     pushOutputs: { branch: "branch" },
-    expectedHead: `\${{ needs.select-simplify-targets.outputs.pr-number != '' && needs.select-simplify-targets.outputs.head-sha || '' }}`,
+    expectedHead:
+      "needs.select-simplify-targets.outputs.pr-number != '' && needs.select-simplify-targets.outputs.head-sha || ''",
     publishScripts: ["simplify:publish-result"],
   },
 ];
 
-function loadWorkflow(file) {
-  return parseWorkflow(fs.readFileSync(path.join(WORKFLOWS_DIR, file), "utf8"));
+const parsedFiles = new Map();
+
+function loadYaml(file) {
+  if (!parsedFiles.has(file)) {
+    parsedFiles.set(file, parseWorkflow(fs.readFileSync(file, "utf8")));
+  }
+  return parsedFiles.get(file);
 }
 
-function loadAction(name) {
-  return parseWorkflow(
-    fs.readFileSync(path.join(ACTIONS_DIR, name, "action.yml"), "utf8"),
-  );
-}
+const loadWorkflow = (file) => loadYaml(path.join(WORKFLOWS_DIR, file));
+const loadAction = (name) =>
+  loadYaml(path.join(ACTIONS_DIR, name, "action.yml"));
+
+const unwrapExpression = (text) =>
+  String(text).replace(/^\$\{\{\s*|\s*\}\}$/gu, "");
 
 function expandStepsWithComposites(steps, seen = new Set()) {
   const out = [];
@@ -84,7 +91,7 @@ function expandStepsWithComposites(steps, seen = new Set()) {
       seen.add(actionName);
       const actionPath = path.join(ACTIONS_DIR, actionName, "action.yml");
       if (fs.existsSync(actionPath)) {
-        const doc = parseWorkflow(fs.readFileSync(actionPath, "utf8"));
+        const doc = loadAction(actionName);
         out.push(...expandStepsWithComposites(doc.runs?.steps ?? [], seen));
       }
     }
@@ -194,9 +201,7 @@ for (const split of SPLITS) {
     const checkout = jobs[push].steps.find((step) =>
       step.uses?.startsWith("actions/checkout@"),
     );
-    const checkoutRefInner = String(checkout.with.ref)
-      .replace(/^\$\{\{\s*/u, "")
-      .replace(/\s*\}\}$/u, "");
+    const checkoutRefInner = unwrapExpression(checkout.with.ref);
     const agentOpts = String(jobs[agent].with["options-json"] ?? "");
     assert.match(agentOpts, /"checkout-ref":/u);
     assert.ok(
@@ -208,13 +213,10 @@ for (const split of SPLITS) {
     if (split.expectedHead === undefined) {
       assert.doesNotMatch(pushOpts, /"expected-head-oid":/u);
     } else {
-      const expectedInner = String(split.expectedHead)
-        .replace(/^\$\{\{\s*/u, "")
-        .replace(/\s*\}\}$/u, "");
       assert.match(pushOpts, /"expected-head-oid":/u);
       assert.ok(
-        pushOpts.includes(`toJSON(${expectedInner})`),
-        `${file} push options-json must forward expected-head-oid ${expectedInner}`,
+        pushOpts.includes(`toJSON(${split.expectedHead})`),
+        `${file} push options-json must forward expected-head-oid ${split.expectedHead}`,
       );
     }
   });
@@ -280,12 +282,7 @@ test("unblock resolves threads with the shared unblock job token and drops concu
   );
   assert.equal(step.with.script, "unblock:resolve-threads");
   assert.equal(step.with["github-token"], MINT_TOKEN);
-  const action = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../actions/run-automation-script/action.yml"),
-      "utf8",
-    ),
-  );
+  const action = loadAction("run-automation-script");
   for (const name of [
     "failed-thread-count",
     "resolved-thread-count",
@@ -378,11 +375,11 @@ test("every workflow job asks for at most one lane token", () => {
 function evaluateExpression(expression, contexts) {
   const readContext = (reference) =>
     reference.split(".").reduce((value, key) => value?.[key], contexts) ?? "";
-  const script = String(expression)
-    .replace(/^\$\{\{\s*|\s*\}\}$/gu, "")
-    .replace(/'[^']*'|[a-z][\w-]*(?:\.[\w-]+)+/gu, (token) =>
+  const script = unwrapExpression(expression).replace(
+    /'[^']*'|[a-z][\w-]*(?:\.[\w-]+)+/gu,
+    (token) =>
       token.startsWith("'") ? token : JSON.stringify(readContext(token)),
-    );
+  );
   return vm.runInNewContext(script);
 }
 
@@ -706,26 +703,22 @@ for (const [
   });
 }
 
-const readYaml = (file) => parseWorkflow(fs.readFileSync(file, "utf8"));
-
 function listStepScopes() {
   const jobs = fs
     .readdirSync(WORKFLOWS_DIR)
     .filter((file) => file.endsWith(".yml"))
     .flatMap((file) =>
-      Object.entries(readYaml(path.join(WORKFLOWS_DIR, file)).jobs ?? {}).map(
-        ([id, job]) => ({
-          label: `${file} ${id}`,
-          scope: job,
-          steps: job.steps ?? [],
-        }),
-      ),
+      Object.entries(loadWorkflow(file).jobs ?? {}).map(([id, job]) => ({
+        label: `${file} ${id}`,
+        scope: job,
+        steps: job.steps ?? [],
+      })),
     );
   const actions = fs
     .readdirSync(ACTIONS_DIR)
     .filter((name) => fs.existsSync(path.join(ACTIONS_DIR, name, "action.yml")))
     .map((name) => {
-      const scope = readYaml(path.join(ACTIONS_DIR, name, "action.yml"));
+      const scope = loadAction(name);
       return { label: name, scope, steps: scope.runs.steps ?? [] };
     });
   return [...jobs, ...actions];
@@ -744,9 +737,7 @@ function listAutomationScriptReads({ label, scope, steps }) {
 }
 
 test("every output read from run-automation-script is one it declares", () => {
-  const declared = readYaml(
-    path.join(ACTIONS_DIR, "run-automation-script", "action.yml"),
-  ).outputs;
+  const declared = loadAction("run-automation-script").outputs;
   const reads = listStepScopes().flatMap(listAutomationScriptReads);
   assert.ok(reads.length > 0);
   assert.deepEqual(

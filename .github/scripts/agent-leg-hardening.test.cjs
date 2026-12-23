@@ -24,6 +24,23 @@ function readWorkflow(name) {
   );
 }
 
+function linkHostTools(directory, tools) {
+  const { stdout } = spawnSync(
+    "bash",
+    ["-c", 'for tool; do command -v "$tool"; done', "_", ...tools],
+    { encoding: "utf8" },
+  );
+  const resolved = stdout.trim().split("\n");
+  assert.equal(resolved.length, tools.length, stdout);
+  for (const [index, tool] of tools.entries()) {
+    fs.symlinkSync(resolved[index], path.join(directory, tool));
+  }
+}
+
+function runInstaller(env, bash = "bash") {
+  return spawnSync(bash, [INSTALL_SCRIPT], { encoding: "utf8", env });
+}
+
 test("_execute-agent.yml probes bubblewrap on self-hosted Linux before a claude-code leg runs", () => {
   const steps = readWorkflow("_execute-agent.yml").jobs["run-agent"].steps;
   const probeAt = steps.findIndex(
@@ -188,13 +205,10 @@ test("_execute-agent.yml clears the context folder right before it stages the co
 test("install-check-tools.sh exits cleanly when AUTOMATION_CHECK_TOOLS is empty or []", () => {
   const root = makeTemporaryDirectory("automation-tools-empty-");
   for (const val of ["", "[]", "   "]) {
-    const install = spawnSync("bash", [INSTALL_SCRIPT], {
-      encoding: "utf8",
-      env: {
-        PATH: process.env.PATH,
-        RUNNER_TEMP: root,
-        AUTOMATION_CHECK_TOOLS: val,
-      },
+    const install = runInstaller({
+      PATH: process.env.PATH,
+      RUNNER_TEMP: root,
+      AUTOMATION_CHECK_TOOLS: val,
     });
     assert.equal(install.status, 0, install.stderr);
   }
@@ -205,7 +219,7 @@ test("install-check-tools.sh installs uv tool binaries into RUNNER_TEMP/ci-workf
   const root = makeTemporaryDirectory("automation-tools-uv-");
   const fakeBin = path.join(root, "bin");
   fs.mkdirSync(fakeBin);
-  for (const tool of [
+  linkHostTools(fakeBin, [
     "bash",
     "awk",
     "grep",
@@ -215,12 +229,7 @@ test("install-check-tools.sh installs uv tool binaries into RUNNER_TEMP/ci-workf
     "rm",
     "mkdir",
     "cat",
-  ]) {
-    const resolved = spawnSync("bash", ["-c", `command -v ${tool}`], {
-      encoding: "utf8",
-    }).stdout.trim();
-    fs.symlinkSync(resolved, path.join(fakeBin, tool));
-  }
+  ]);
   const record = path.join(root, "uv-env");
   fs.writeFileSync(
     path.join(fakeBin, "uv"),
@@ -229,15 +238,15 @@ test("install-check-tools.sh installs uv tool binaries into RUNNER_TEMP/ci-workf
   );
   const githubPath = path.join(root, "github-path");
   fs.writeFileSync(githubPath, "");
-  const install = spawnSync(path.join(fakeBin, "bash"), [INSTALL_SCRIPT], {
-    encoding: "utf8",
-    env: {
+  const install = runInstaller(
+    {
       PATH: fakeBin,
       RUNNER_TEMP: root,
       GITHUB_PATH: githubPath,
       AUTOMATION_CHECK_TOOLS: '["ruff"]',
     },
-  });
+    path.join(fakeBin, "bash"),
+  );
   assert.equal(install.status, 0, install.stderr);
   const binDir = path.join(root, "ci-workflows", "bin");
   assert.deepEqual(fs.readFileSync(record, "utf8").trim().split("\n"), [
@@ -251,13 +260,10 @@ test("install-check-tools.sh installs uv tool binaries into RUNNER_TEMP/ci-workf
 
 test("install-check-tools.sh warns on unallowlisted tools while succeeding", () => {
   const root = makeTemporaryDirectory("automation-tools-warn-");
-  const install = spawnSync("bash", [INSTALL_SCRIPT], {
-    encoding: "utf8",
-    env: {
-      PATH: process.env.PATH,
-      RUNNER_TEMP: root,
-      AUTOMATION_CHECK_TOOLS: '["unknown-tool"]',
-    },
+  const install = runInstaller({
+    PATH: process.env.PATH,
+    RUNNER_TEMP: root,
+    AUTOMATION_CHECK_TOOLS: '["unknown-tool"]',
   });
   assert.equal(install.status, 0, install.stderr);
   assert.match(install.stdout + install.stderr, /unknown-tool/u);
@@ -267,25 +273,20 @@ function runShfmtFloor(hostVersion) {
   const root = makeTemporaryDirectory("automation-tools-shfmt-");
   const fakeBin = path.join(root, "bin");
   fs.mkdirSync(fakeBin);
-  for (const tool of ["bash", "awk", "dirname"]) {
-    const resolved = spawnSync("bash", ["-c", `command -v ${tool}`], {
-      encoding: "utf8",
-    }).stdout.trim();
-    fs.symlinkSync(resolved, path.join(fakeBin, tool));
-  }
+  linkHostTools(fakeBin, ["bash", "awk", "dirname"]);
   fs.writeFileSync(
     path.join(fakeBin, "shfmt"),
     `#!/bin/sh\nprintf '%s\\n' 'v${hostVersion}'\n`,
     { mode: 0o755 },
   );
-  return spawnSync(path.join(fakeBin, "bash"), [INSTALL_SCRIPT], {
-    encoding: "utf8",
-    env: {
+  return runInstaller(
+    {
       PATH: fakeBin,
       RUNNER_TEMP: root,
       AUTOMATION_CHECK_TOOLS: '["shfmt"]',
     },
-  });
+    path.join(fakeBin, "bash"),
+  );
 }
 
 test("install-check-tools.sh keeps a host shfmt only when it is the shfmt action's pinned version", () => {
@@ -339,7 +340,7 @@ test("install-check-tools.sh installs pinned @biomejs/biome into RUNNER_TEMP and
   const root = makeTemporaryDirectory("automation-tools-biome-");
   const fakeBin = path.join(root, "bin");
   fs.mkdirSync(fakeBin);
-  for (const tool of [
+  linkHostTools(fakeBin, [
     "bash",
     "awk",
     "grep",
@@ -347,12 +348,7 @@ test("install-check-tools.sh installs pinned @biomejs/biome into RUNNER_TEMP and
     "install",
     "mkdir",
     "chmod",
-  ]) {
-    const resolved = spawnSync("bash", ["-c", `command -v ${tool}`], {
-      encoding: "utf8",
-    }).stdout.trim();
-    fs.symlinkSync(resolved, path.join(fakeBin, tool));
-  }
+  ]);
   const npmArgsLog = path.join(root, "npm-args");
   fs.writeFileSync(
     path.join(fakeBin, "npm"),
@@ -376,15 +372,15 @@ test("install-check-tools.sh installs pinned @biomejs/biome into RUNNER_TEMP and
   const githubPath = path.join(root, "github-path");
   fs.writeFileSync(githubPath, "");
 
-  const installed = spawnSync(path.join(fakeBin, "bash"), [INSTALL_SCRIPT], {
-    encoding: "utf8",
-    env: {
+  const installed = runInstaller(
+    {
       PATH: fakeBin,
       RUNNER_TEMP: root,
       GITHUB_PATH: githubPath,
       AUTOMATION_CHECK_TOOLS: '["biome"]',
     },
-  });
+    path.join(fakeBin, "bash"),
+  );
   assert.equal(installed.status, 0, installed.stderr);
   assert.doesNotMatch(installed.stderr, /unallowlisted|failed to install/u);
   const recordedArgs = fs.readFileSync(npmArgsLog, "utf8").trim().split("\n");
@@ -408,15 +404,15 @@ test("install-check-tools.sh installs pinned @biomejs/biome into RUNNER_TEMP and
     `#!/bin/sh\necho "Version: ${pinned}"\n`,
     { mode: 0o755 },
   );
-  const satisfied = spawnSync(path.join(fakeBin, "bash"), [INSTALL_SCRIPT], {
-    encoding: "utf8",
-    env: {
+  const satisfied = runInstaller(
+    {
       PATH: fakeBin,
       RUNNER_TEMP: root,
       GITHUB_PATH: githubPath,
       AUTOMATION_CHECK_TOOLS: '["biome"]',
     },
-  });
+    path.join(fakeBin, "bash"),
+  );
   assert.equal(satisfied.status, 0, satisfied.stderr);
   assert.equal(fs.existsSync(npmArgsLog), false);
 });
@@ -443,12 +439,7 @@ test("install-check-tools.sh keeps a host tool at its floor and replaces one bel
   };
   const replaced = (versionOf) => {
     const root = makeTemporaryDirectory("automation-tools-floor-");
-    for (const tool of ["bash", "awk", "dirname"]) {
-      const { stdout } = spawnSync("bash", ["-c", `command -v ${tool}`], {
-        encoding: "utf8",
-      });
-      fs.symlinkSync(stdout.trim(), path.join(root, tool));
-    }
+    linkHostTools(root, ["bash", "awk", "dirname"]);
     for (const [tool, [floor, banner]] of Object.entries(floors)) {
       fs.writeFileSync(
         path.join(root, tool),
@@ -456,14 +447,14 @@ test("install-check-tools.sh keeps a host tool at its floor and replaces one bel
         { mode: 0o755 },
       );
     }
-    const { stderr } = spawnSync(path.join(root, "bash"), [INSTALL_SCRIPT], {
-      encoding: "utf8",
-      env: {
+    const { stderr } = runInstaller(
+      {
         PATH: root,
         RUNNER_TEMP: root,
         AUTOMATION_CHECK_TOOLS: JSON.stringify(Object.keys(floors)),
       },
-    });
+      path.join(root, "bash"),
+    );
     return [...stderr.matchAll(/optional check tool '([^']+)'/gu)].map(
       ([, tool]) => tool,
     );
