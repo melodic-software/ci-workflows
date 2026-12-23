@@ -245,6 +245,7 @@ jobs:
     outputs:
       pushed: ${{ steps.push.outputs.pushed || 'false' }}
       branch: ${{ steps.push.outputs.branch }}
+      rejected-reason: ${{ steps.push.outputs.rejected-reason }}
       skip-status: ${{ steps.mint.outputs.skip-status }}
     steps:
       - name: Check out target revision
@@ -354,7 +355,7 @@ jobs:
 
       - name: Publish tidying PR and sticky comment
         id: publish
-        if: ${{ (needs.push-tidying.result == 'success' || needs.push-tidying.result == 'skipped') && needs.push-tidying.outputs.skip-status != 'skipped-kill-switch' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        if: ${{ (needs.push-tidying.result == 'success' || needs.push-tidying.result == 'skipped' || needs.push-tidying.outputs.rejected-reason != '') && needs.push-tidying.outputs.skip-status != 'skipped-kill-switch' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
         uses: $/.github/actions/run-automation-script
         env:
           PUSHED: ${{ needs.push-tidying.outputs.pushed || 'false' }}
@@ -388,7 +389,7 @@ jobs:
         continue-on-error: true
         uses: $/.github/actions/publish-stage-telemetry
         with:
-          task-result: ${{ steps.evaluate.outputs.outcome == 'failed' && 'failure' || (steps.evaluate.outputs.outcome == 'skipped' && 'skipped' || 'success') }}
+          task-result: ${{ (steps.evaluate.outputs.outcome == 'failed' || needs.push-tidying.result == 'failure') && 'failure' || (steps.evaluate.outputs.outcome == 'skipped' && 'skipped' || 'success') }}
           entity-kind: ${{ steps.publish.outputs.pr-number != '' && 'pr' || 'repo' }}
           entity-id: ${{ steps.publish.outputs.pr-number || github.run_id }}
           options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"tidy-code","task-name":"code-tidying","stage":"code-tidying","capability":"code-tidying","parent-traceparent":{0},"artifact-name":{1},"file-stem":{2},"retention-days":"7"}}', toJSON(needs.select-tidy-targets.outputs.traceparent), toJSON(format('automation-otel-tidy-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('tidy-{0}-{1}', github.run_id, github.run_attempt))) }}

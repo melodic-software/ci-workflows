@@ -8,6 +8,7 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import workflowYaml from "../../scripts/workflow-yaml.cjs";
+import { findContentRejection } from "./content-scan.mjs";
 import { createVerifiedCommit, formatCommitSummary } from "./run.mjs";
 
 const actionPath = (relative) =>
@@ -753,7 +754,39 @@ test("a file the scan refuses to read is rejected", () => {
     "large.txt": "plain text\n".repeat(100_000),
   });
   assert.match(outputs, /^pushed=false$/mu);
-  assert.match(outputs, /^rejected-reason=.*large\.txt is over/mu);
+  assert.match(
+    outputs,
+    /^rejected-reason=.*large\.txt is over.*Fix: leave the named file out .*Not a fix: checking the file by hand/mu,
+  );
+});
+
+test("a secret in a file name is not printed", () => {
+  const { outputs, everythingPrinted } = publishStagedFiles({
+    [`x_${plantedToken}.txt`]: `value=${plantedToken}\n`,
+  });
+  assert.match(
+    outputs,
+    /^rejected-reason=.*\[a file whose name contains a secret; rename it\]:1: .*GitHub PAT/mu,
+  );
+  assert.ok(!everythingPrinted.includes(plantedToken));
+});
+
+test("a clean patch that replaces many files is not rejected", () => {
+  const { dir } = createGitRepo(
+    Object.fromEntries(
+      Array.from({ length: 1100 }, (_, i) => [`old-${i}.txt`, `old ${i}\n`]),
+    ),
+  );
+  try {
+    for (let i = 0; i < 1100; i += 1) {
+      fs.rmSync(path.join(dir, `old-${i}.txt`));
+      fs.writeFileSync(path.join(dir, `new-${i}.md`), `replacement ${i}\n`);
+    }
+    execFileSync("git", ["add", "-A"], { cwd: dir });
+    assert.equal(findContentRejection({ cwd: dir, standardsDir }), "");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("a clean patch is rejected when the scanner or its rules are missing", () => {
