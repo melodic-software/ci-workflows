@@ -218,6 +218,10 @@ test("review prompts reference org-review.md within manifest caps and exclude sp
     codePrompt.includes(".automation-context/org-review.md"),
     "code-review.md must reference .automation-context/org-review.md",
   );
+  assert.ok(
+    codePrompt.includes(".automation-context/glossary.md"),
+    "code-review.md must reference .automation-context/glossary.md",
+  );
   assert.equal(
     codePrompt.includes("When `AGENTS.md`, `CLAUDE.md`, or a rules file"),
     false,
@@ -658,6 +662,156 @@ test("collect.mjs fails closed on missing/empty standards REVIEW.md and zero exi
       }),
     /No existing target directories/u,
   );
+});
+
+function runGlossaryStage({
+  repositoryFiles = {},
+  standardsFiles = {},
+  env = {},
+}) {
+  const root = makeTemporaryDirectory("collect-glossary-");
+  const directories = {};
+  for (const name of ["workspace", "standards", "context", "partitions"]) {
+    directories[name] = path.join(root, name);
+    fs.mkdirSync(directories[name]);
+  }
+  for (const [directory, files] of [
+    [directories.workspace, repositoryFiles],
+    [
+      directories.standards,
+      { "REVIEW.md": "# Org Criteria\n", ...standardsFiles },
+    ],
+  ]) {
+    for (const [name, content] of Object.entries(files)) {
+      writeFile(path.join(directory, name), content);
+    }
+  }
+  const outputFile = path.join(root, "github-output.txt");
+  const result = runCollectCli("stage", {
+    cwd: directories.workspace,
+    env: {
+      OPTED_IN: "true",
+      STANDARDS_DIR: directories.standards,
+      REPOSITORY: "melodic-software/demo",
+      TARGET_DIRS: `${directories.context}\n${directories.partitions}`,
+      GITHUB_OUTPUT: outputFile,
+      ...env,
+    },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const [context, partitions] = [
+    directories.context,
+    directories.partitions,
+  ].map((directory) => {
+    const file = path.join(directory, "glossary.md");
+    return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+  });
+  assert.equal(partitions, context);
+  return {
+    glossary: context,
+    outputs: fs.readFileSync(outputFile, "utf8"),
+    stdout: result.stdout,
+  };
+}
+
+const SHARED_GLOSSARY = "standards/process/automation-glossary.md";
+const SHARED_SECTION = `<!-- melodic-software/standards: ${SHARED_GLOSSARY} -->\n\nShared words.\n`;
+const CRITERIA_OUTPUTS = "criteria-staged=true\ncriteria-mode=org\n";
+
+test("the review gets the shared glossary and the first glossary of the repository", () => {
+  const standardsFiles = { [SHARED_GLOSSARY]: "Shared words.\n" };
+  for (const [repositoryFiles, expected] of [
+    [{}, SHARED_SECTION],
+    [
+      { "GLOSSARY.md": "Own words.\n", "docs/glossary.md": "Other words.\n" },
+      `${SHARED_SECTION}\n<!-- this repository: GLOSSARY.md -->\n\nOwn words.\n`,
+    ],
+    [
+      { "docs/glossary.md": "Own words.\n" },
+      `${SHARED_SECTION}\n<!-- this repository: docs/glossary.md -->\n\nOwn words.\n`,
+    ],
+  ]) {
+    const { glossary, outputs } = runGlossaryStage({
+      repositoryFiles,
+      standardsFiles,
+    });
+    assert.equal(glossary, expected);
+    assert.equal(outputs, CRITERIA_OUTPUTS);
+  }
+});
+
+test("a repository that does not use the standards gets only its own glossary", () => {
+  const { glossary, outputs } = runGlossaryStage({
+    repositoryFiles: { "GLOSSARY.md": "Own words.\n" },
+    standardsFiles: { [SHARED_GLOSSARY]: "Shared words.\n" },
+    env: { OPTED_IN: "false", STANDARDS_DIR: "" },
+  });
+  assert.equal(
+    glossary,
+    "<!-- this repository: GLOSSARY.md -->\n\nOwn words.\n",
+  );
+  assert.equal(outputs, "criteria-staged=false\ncriteria-mode=none\n");
+});
+
+test("a glossary that is missing, too long or unreadable leaves the rest of the review context as it is", () => {
+  const standardsFiles = { [SHARED_GLOSSARY]: "Shared words.\n" };
+
+  assert.equal(runGlossaryStage({}).glossary, null);
+  assert.equal(runGlossaryStage({}).outputs, CRITERIA_OUTPUTS);
+
+  const atLimit = runGlossaryStage({
+    repositoryFiles: { "GLOSSARY.md": "a".repeat(8192) },
+  });
+  assert.ok(atLimit.glossary.endsWith(`${"a".repeat(8192)}\n`));
+
+  const tooLong = runGlossaryStage({
+    repositoryFiles: { "GLOSSARY.md": "a".repeat(8193) },
+    standardsFiles,
+  });
+  assert.equal(tooLong.glossary, SHARED_SECTION);
+  assert.equal(tooLong.outputs, CRITERIA_OUTPUTS);
+  assert.match(tooLong.stdout, /::notice::.*GLOSSARY\.md has 8193 bytes/u);
+
+  const directory = runGlossaryStage({
+    repositoryFiles: { "GLOSSARY.md/page.md": "Own words.\n" },
+    standardsFiles,
+  });
+  assert.equal(directory.glossary, SHARED_SECTION);
+  assert.equal(directory.outputs, CRITERIA_OUTPUTS);
+  assert.match(directory.stdout, /::notice::/u);
+});
+
+test("a glossary symlink is refused and does not stop the review", async () => {
+  const { runStage } = await loadModule(COLLECT_CLI);
+  const workspace = makeTemporaryDirectory("collect-glossary-link-");
+  const target = makeTemporaryDirectory("collect-glossary-link-target-");
+  const outside = makeTemporaryDirectory("collect-glossary-link-outside-");
+  writeFile(path.join(outside, "secret.md"), "Secret.\n");
+  writeFile(path.join(workspace, "REVIEW.md"), "# Repo Criteria\n");
+  fs.symlinkSync(
+    path.join(outside, "secret.md"),
+    path.join(workspace, "GLOSSARY.md"),
+  );
+  const result = runStage({
+    cwd: workspace,
+    env: { REPOSITORY: "another-owner/demo", TARGET_DIRS: target },
+  });
+  assert.equal(result.mode, "repo-only");
+  assert.deepEqual(fs.readdirSync(target), ["org-review.md"]);
+});
+
+test("a glossary alone does not fail a run without target directories", async () => {
+  const { runStage } = await loadModule(COLLECT_CLI);
+  const workspace = makeTemporaryDirectory("collect-glossary-no-target-");
+  writeFile(path.join(workspace, "GLOSSARY.md"), "Own words.\n");
+  const result = runStage({
+    cwd: workspace,
+    env: {
+      REPOSITORY: "another-owner/demo",
+      TARGET_DIRS: path.join(workspace, "missing"),
+    },
+  });
+  assert.equal(result.mode, "none");
 });
 
 test("E2E: collect.mjs CLI and _execute-agent.yml flattening deliver org-review.md for Tier 1 and Tier 2", async () => {

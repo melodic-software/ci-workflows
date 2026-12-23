@@ -2,7 +2,7 @@ name: Collect Review Standards
 description: >-
   Resolve organization standards opt-in for the target repository, download
   melodic-software/standards fail-closed when opted in, and stage composed
-  review criteria into each existing target directory.
+  review criteria and the glossaries into each existing target directory.
 
 inputs:
   repository:
@@ -14,7 +14,7 @@ inputs:
     required: false
     default: main
   stage-review:
-    description: "`true` to compose and stage org-review.md into existing target directories."
+    description: "`true` to compose and stage org-review.md and glossary.md into existing target directories."
     required: false
     default: 'true'
   target-dirs:
