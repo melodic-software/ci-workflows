@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -282,6 +283,52 @@ test("workspace patch validator detects read-only violations and exports diff pa
   });
 });
 
+test("the exported patch of a write stage includes files the stage created", async () => {
+  await withTempRoot("auto-new-file-", async (tempRoot, outputDir) => {
+    const repo = path.join(tempRoot, "repo");
+    fs.mkdirSync(path.join(repo, ".automation-context"), { recursive: true });
+    const gitExecutor = async (args: readonly string[], cwd: string) => ({
+      exitCode: 0,
+      stdout: execFileSync("git", args, {
+        cwd,
+        encoding: "utf8",
+        env: { PATH: process.env.PATH ?? "" },
+      }),
+    });
+    await gitExecutor(["init", "--quiet"], repo);
+    const identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+    await gitExecutor(
+      [...identity, "commit", "--quiet", "--allow-empty", "-m", "base"],
+      repo,
+    );
+    const succeed = successExecutor({ result: "done" });
+    const pipeline = createExecutionPipeline({
+      processExecutor: async () => {
+        fs.writeFileSync(path.join(repo, "created.ts"), "created\n");
+        fs.writeFileSync(
+          path.join(repo, ".automation-context", "input.txt"),
+          "context\n",
+        );
+        return succeed();
+      },
+    });
+
+    const { outcome } = await pipeline.run({
+      runId: "gh-run-107",
+      ...EXPLORATION_REQUEST,
+      stage: "work-implementation",
+      allowedEffects: ["read-only", "branch-push"],
+      invocation: makeInvocation(repo, { stage: "work-implementation" }),
+      outputDir,
+      promptText: "Implement",
+      gitExecutor,
+    });
+    const patch = fs.readFileSync(outcome.patchPath ?? "", "utf8");
+    assert.match(patch, /^\+created$/mu);
+    assert.doesNotMatch(patch, /automation-context/u);
+  });
+});
+
 test("mid-run .automation-context/harness-problems.jsonl merges into run-result.v1.json on max-turns without tripping read-only workspace checks", async () => {
   await withTempRoot("auto-sink-", async (tempRoot, outputDir) => {
     const contextDir = path.join(tempRoot, ".automation-context");
@@ -371,5 +418,27 @@ test("the OTel span and the run result share a trace when the trace step is abse
     const span = resourceSpans[0].scopeSpans[0].spans[0];
     assert.equal(span.traceId, report.runResult.traceId);
     assert.equal(span.spanId, report.runResult.spanId);
+  });
+});
+
+test("a failed OTLP export is reported in the outcome and run-result.v1.json", async () => {
+  await withTempRoot("auto-otlp-fail-", async (tempRoot, outputDir) => {
+    const { outcome } = await createExecutionPipeline({
+      processExecutor: successExecutor({ result: "done" }),
+    }).run({
+      ...EXPLORATION_REQUEST,
+      runId: "gh-run-otlp",
+      invocation: makeInvocation(tempRoot, { stage: "exploration" }),
+      outputDir,
+      otlpEndpoint: "http://collector.example",
+    });
+
+    const expected = ["OTLP export warning: OTLP endpoint must use https"];
+    assert.deepEqual(outcome.harnessProblems, expected);
+    const written = JSON.parse(
+      fs.readFileSync(path.join(outputDir, "run-result.v1.json"), "utf8"),
+    );
+    assert.deepEqual(written.harnessProblems, expected);
+    assert.equal(written.artifacts.otelPath, outcome.otelFile);
   });
 });

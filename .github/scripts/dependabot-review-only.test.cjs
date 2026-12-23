@@ -62,7 +62,7 @@ async function tierOf({
     fs.mkdirSync(path.dirname(at(name)), { recursive: true });
     fs.writeFileSync(at(name), text);
   };
-  write("automation.json", JSON.stringify(config));
+  write("automation.json", JSON.stringify({ schemaVersion: 1, ...config }));
   write("raw.tsv", "");
   write(
     "dependabot.json",

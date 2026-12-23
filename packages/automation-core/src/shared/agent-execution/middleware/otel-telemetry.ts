@@ -3,16 +3,31 @@
  * writes `otel.jsonl`, and optionally exports over SSRF-validated OTLP HTTP.
  */
 
-import path from "node:path";
 import {
   buildAutomationSpanAttributes,
   buildOtlpSpanRecord,
   deriveTraceContext,
   exportOtlpPayload,
+  sanitizeHarnessProblems,
 } from "#shared/telemetry/index.ts";
-import { writeIsolatedOutputFile } from "../security.ts";
+import { scrubCredentials, writeOutputArtifact } from "../security.ts";
 import { emptyAgentUsage } from "../stream-metadata.ts";
-import type { ExecutionMiddleware } from "./types.ts";
+import { updateRunResult } from "./canonical-outcome-writer.ts";
+import type { ExecutionContext, ExecutionMiddleware } from "./types.ts";
+
+function recordExportProblem(ctx: ExecutionContext, error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error);
+  const harnessProblems = Object.freeze([
+    ...(ctx.outcome?.harnessProblems ?? []),
+    scrubCredentials(`OTLP export warning: ${message}`, ctx.secretsToScrub),
+  ]);
+  if (ctx.outcome !== undefined) {
+    ctx.outcome = Object.freeze({ ...ctx.outcome, harnessProblems });
+  }
+  updateRunResult(ctx, {
+    harnessProblems: sanitizeHarnessProblems(harnessProblems),
+  });
+}
 
 export const withOtelTelemetry: ExecutionMiddleware = async (ctx, next) => {
   await next();
@@ -47,28 +62,17 @@ export const withOtelTelemetry: ExecutionMiddleware = async (ctx, next) => {
     model: ctx.invocation.model,
     responseModel: ctx.outcome?.modelsUsed?.[0],
     turnsUsed: ctx.outcome?.turnsUsed ?? 0,
-    ...(ctx.invocation.maxTurns !== undefined
-      ? { maxTurns: ctx.invocation.maxTurns }
-      : {}),
+    maxTurns: ctx.invocation.maxTurns,
     durationMs: ctx.durationMs ?? ctx.outcome?.durationMs ?? 0,
-    ...(ctx.outcome?.costUsd !== undefined && ctx.outcome.costUsd !== null
-      ? { costUsd: ctx.outcome.costUsd }
-      : {}),
+    costUsd: ctx.outcome?.costUsd ?? undefined,
     inputTokens: usage.inputTokens,
     outputTokens: usage.outputTokens,
     cacheReadTokens: usage.cacheReadTokens,
     cacheWriteTokens: usage.cacheWriteTokens,
     reasoningTokens: usage.reasoningTokens,
-    ...((ctx.runResult?.harnessProblems ?? ctx.outcome?.harnessProblems) !==
-    undefined
-      ? {
-          harnessProblemsCount: (
-            ctx.runResult?.harnessProblems ??
-            ctx.outcome?.harnessProblems ??
-            []
-          ).length,
-        }
-      : {}),
+    harnessProblemsCount: (
+      ctx.runResult?.harnessProblems ?? ctx.outcome?.harnessProblems
+    )?.length,
   });
 
   const payload = buildOtlpSpanRecord({
@@ -84,43 +88,27 @@ export const withOtelTelemetry: ExecutionMiddleware = async (ctx, next) => {
     attributes: attrs,
   });
 
-  const otelFile = writeIsolatedOutputFile(
+  const otelFile = writeOutputArtifact(
     ctx.outputDir,
-    path.join(ctx.outputDir, "otel.jsonl"),
+    "otel.jsonl",
     `${JSON.stringify(payload)}\n`,
-    0o600,
   );
   ctx.otelPayload = payload;
   if (ctx.outcome !== undefined) {
     ctx.outcome = Object.freeze({ ...ctx.outcome, otelFile });
   }
-  if (ctx.runResult !== undefined) {
-    ctx.runResult = Object.freeze({
-      ...ctx.runResult,
-      artifacts: Object.freeze({
-        ...ctx.runResult.artifacts,
-        otelPath: otelFile,
-      }),
-    });
-    writeIsolatedOutputFile(
-      ctx.outputDir,
-      path.join(ctx.outputDir, "run-result.v1.json"),
-      JSON.stringify(ctx.runResult, null, 2),
-      0o600,
-    );
-  }
+  updateRunResult(ctx, { artifacts: { otelPath: otelFile } });
 
   if (ctx.otlpEndpoint !== undefined && ctx.otlpEndpoint.trim() !== "") {
     try {
-      await exportOtlpPayload({
+      const { ok, status: httpStatus } = await exportOtlpPayload({
         endpoint: ctx.otlpEndpoint,
         payload,
         allowInsecureLocalHttp: ctx.allowInsecureLocalHttp,
       });
+      if (!ok) throw new Error(`OTLP endpoint answered HTTP ${httpStatus}`);
     } catch (error) {
-      ctx.extraProblems.push(
-        `OTLP export warning: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      recordExportProblem(ctx, error);
     }
   }
 };

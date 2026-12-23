@@ -3,6 +3,7 @@
  */
 
 import { type CheckRunIR, isReviewVerdictCheck } from "#automation-core";
+import { asRecord, toCheckState } from "./auto-merge-snapshot.ts";
 
 /**
  * Order the evidence for `elideCiLog`, which keeps error lines and the last lines:
@@ -11,10 +12,9 @@ import { type CheckRunIR, isReviewVerdictCheck } from "#automation-core";
  */
 export function extractRawLog(rec: Readonly<Record<string, unknown>>): string {
   const parts: string[] = [];
-  if (typeof rec.excerpt === "string" && rec.excerpt) parts.push(rec.excerpt);
-  if (typeof rec.logTail === "string" && rec.logTail) parts.push(rec.logTail);
-  if (typeof rec.text === "string" && rec.text) parts.push(rec.text);
-  if (typeof rec.summary === "string" && rec.summary) parts.push(rec.summary);
+  for (const value of [rec.excerpt, rec.logTail, rec.text, rec.summary]) {
+    if (typeof value === "string" && value) parts.push(value);
+  }
   const failures: string[] = [];
   const others: string[] = [];
   if (Array.isArray(rec.annotations)) {
@@ -61,22 +61,10 @@ export function buildUnblockChecks(
   const checks: CheckRunIR[] = [];
   const rawLogsByCheckName: Record<string, string> = {};
   for (const item of rawChecks) {
-    if (item === null || typeof item !== "object" || Array.isArray(item)) {
-      continue;
-    }
-    const rec = item as Record<string, unknown>;
+    const rec = asRecord(item);
+    if (rec === null) continue;
     const name = String(rec.name ?? "check");
     if (reviewOnHold && isReviewVerdictCheck(name)) continue;
-    const conclusion = String(
-      rec.state ?? rec.conclusion ?? "FAILURE",
-    ).toUpperCase();
-    const state: CheckRunIR["state"] =
-      conclusion === "SUCCESS" ||
-      conclusion === "SKIPPED" ||
-      conclusion === "NEUTRAL" ||
-      conclusion === "PENDING"
-        ? conclusion
-        : "FAILURE";
     const url =
       typeof (rec.url ?? rec.htmlUrl ?? rec.detailsUrl) === "string"
         ? String(rec.url ?? rec.htmlUrl ?? rec.detailsUrl)
@@ -88,7 +76,7 @@ export function buildUnblockChecks(
     checks.push({
       name,
       kind: rec.kind === "code-review-gate" ? "code-review-gate" : "check",
-      state,
+      state: toCheckState(rec.state ?? rec.conclusion),
       ...(url ? { url } : {}),
       ...(source !== undefined ? { source } : {}),
     });

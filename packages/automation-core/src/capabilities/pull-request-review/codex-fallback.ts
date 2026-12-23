@@ -88,6 +88,17 @@ function isStrictTrue(value: boolean | null | undefined): boolean {
   return typeof value === "boolean" && value;
 }
 
+function ineligible(reason: string): CodexFallbackEligibilityResult {
+  return Object.freeze({ eligible: false, trigger: "", reason });
+}
+
+function eligible(
+  trigger: string,
+  reason: string,
+): CodexFallbackEligibilityResult {
+  return Object.freeze({ eligible: true, trigger, reason });
+}
+
 function checkDisabledEligibility(
   executedLegs: readonly StageLegOutcomeInput[],
 ): CodexFallbackEligibilityResult {
@@ -97,17 +108,14 @@ function checkDisabledEligibility(
       !CODEX_ELIGIBLE_FAILURE_CLASSES.has(legFailureToken(leg)),
   );
   if (nonQuota) {
-    return Object.freeze({
-      eligible: false,
-      trigger: "",
-      reason: `non-quota leg failure '${legFailureToken(nonQuota) || "unknown"}'`,
-    });
+    return ineligible(
+      `non-quota leg failure '${legFailureToken(nonQuota) || "unknown"}'`,
+    );
   }
-  return Object.freeze({
-    eligible: true,
-    trigger: "claude-lanes-disabled",
-    reason: "Claude review skipped by automation/provider switch",
-  });
+  return eligible(
+    "claude-lanes-disabled",
+    "Claude review skipped by automation/provider switch",
+  );
 }
 
 function checkMultiPartitionEligibility(
@@ -118,40 +126,31 @@ function checkMultiPartitionEligibility(
   for (const partitionId of missingPartitionIds) {
     const token = String(partitionFailureClasses[partitionId] ?? "").trim();
     if (!CODEX_ELIGIBLE_FAILURE_CLASSES.has(token)) {
-      return Object.freeze({
-        eligible: false,
-        trigger: "",
-        reason: `partition ${partitionId} failure class '${token || "unknown"}' is not rate-limit/credit-stop`,
-      });
+      return ineligible(
+        `partition ${partitionId} failure class '${token || "unknown"}' is not rate-limit/credit-stop`,
+      );
     }
     triggers.add(token);
   }
   const sorted = [...triggers].sort((a, b) => a.localeCompare(b));
-  return Object.freeze({
-    eligible: true,
-    trigger: sorted.join("+"),
-    reason: `all ${missingPartitionIds.length} missing partition(s) hit ${sorted.join("/")}`,
-  });
+  return eligible(
+    sorted.join("+"),
+    `all ${missingPartitionIds.length} missing partition(s) hit ${sorted.join("/")}`,
+  );
 }
 
 function checkFailedLegsEligibility(
   failedLegs: readonly StageLegOutcomeInput[],
 ): CodexFallbackEligibilityResult {
   const tokens = failedLegs.map(legFailureToken);
-  if (tokens.some((t) => !CODEX_ELIGIBLE_FAILURE_CLASSES.has(t))) {
-    const bad = tokens.find((t) => !CODEX_ELIGIBLE_FAILURE_CLASSES.has(t));
-    return Object.freeze({
-      eligible: false,
-      trigger: "",
-      reason: `Claude leg failure class '${bad || "unknown"}' is not rate-limit/credit-stop`,
-    });
+  const bad = tokens.find((t) => !CODEX_ELIGIBLE_FAILURE_CLASSES.has(t));
+  if (bad !== undefined) {
+    return ineligible(
+      `Claude leg failure class '${bad || "unknown"}' is not rate-limit/credit-stop`,
+    );
   }
   const unique = [...new Set(tokens)].sort((a, b) => a.localeCompare(b));
-  return Object.freeze({
-    eligible: true,
-    trigger: unique.join("+"),
-    reason: `Claude hit ${unique.join("/")}`,
-  });
+  return eligible(unique.join("+"), `Claude hit ${unique.join("/")}`);
 }
 
 /**
@@ -178,11 +177,7 @@ export function evaluateCodexFallbackEligibility(
   } = params;
 
   if (missingPartitionIds.length === 0) {
-    return Object.freeze({
-      eligible: false,
-      trigger: "",
-      reason: "no missing partition verdicts",
-    });
+    return ineligible("no missing partition verdicts");
   }
 
   const executedLegs = legOutcomes.filter(
@@ -206,18 +201,12 @@ export function evaluateCodexFallbackEligibility(
   if (Object.hasOwn(partitionFailureClasses, singleId)) {
     const token = String(partitionFailureClasses[singleId] ?? "").trim();
     if (token !== "" && !CODEX_ELIGIBLE_FAILURE_CLASSES.has(token)) {
-      return Object.freeze({
-        eligible: false,
-        trigger: "",
-        reason: `partition ${singleId} failure class '${token}' is not rate-limit/credit-stop`,
-      });
+      return ineligible(
+        `partition ${singleId} failure class '${token}' is not rate-limit/credit-stop`,
+      );
     }
     if (CODEX_ELIGIBLE_FAILURE_CLASSES.has(token)) {
-      return Object.freeze({
-        eligible: true,
-        trigger: token,
-        reason: `Claude hit ${token}`,
-      });
+      return eligible(token, `Claude hit ${token}`);
     }
   }
 
@@ -227,18 +216,12 @@ export function evaluateCodexFallbackEligibility(
   const lastExecuted = executedLegs[executedLegs.length - 1];
   const lastToken = lastExecuted ? legFailureToken(lastExecuted) : "";
   if (CODEX_ELIGIBLE_FAILURE_CLASSES.has(lastToken)) {
-    return Object.freeze({
-      eligible: true,
-      trigger: lastToken,
-      reason: `Claude hit ${lastToken}`,
-    });
+    return eligible(lastToken, `Claude hit ${lastToken}`);
   }
 
-  return Object.freeze({
-    eligible: false,
-    trigger: "",
-    reason: `Claude failure class '${lastToken || "unknown"}' is not rate-limit/credit-stop`,
-  });
+  return ineligible(
+    `Claude failure class '${lastToken || "unknown"}' is not rate-limit/credit-stop`,
+  );
 }
 
 /** True when the Codex review that stood in for a lane never reported a finding. */

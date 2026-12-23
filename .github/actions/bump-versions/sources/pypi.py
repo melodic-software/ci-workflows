@@ -93,7 +93,7 @@ def provenance_changes(
         return level, f"{n} of {len(names)} files"
 
     if not pinned:
-        why = "not listed" if current not in releases else "has no unyanked file"
+        why = "has no unyanked file" if current in releases else "not listed"
         old = f"unknown ({current} {why})"
         return [
             {"field": "Provenance attestation", "old": old, "new": attested(chosen)[1]}

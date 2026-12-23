@@ -1,22 +1,9 @@
-import policyRatchetDefaults from "../../capabilities/repository-checks/standards/components/policy-ratchets/policy.json" with {
-  type: "json",
-};
 import {
   DEFAULT_PR_PIPELINE_STAGE_ORDER,
   DEFAULT_STAGE_ROUTING,
 } from "./defaults-routing.ts";
 import { DEFAULT_POLICY_CASCADE_CONFIG } from "./policy-cascade-parsers.ts";
 import type { ResolvedAutomationConfig } from "./types.ts";
-
-const {
-  $schema: _schema,
-  schemaVersion: _schemaVersion,
-  mode: _mode,
-  ...shippedRatchets
-} = policyRatchetDefaults;
-const DEFAULT_RATCHETS_FROM_POLICY = Object.freeze(
-  shippedRatchets,
-) as ResolvedAutomationConfig["checks"]["ratchets"];
 
 export const DEFAULT_CONFIG_PATH = "automation.json";
 export const CONFIG_DISCOVERY_PATHS: readonly string[] = [
@@ -35,13 +22,9 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
     provider: "env",
     credentialModes: {
       anthropic: "oauth-secret",
-      openai: "metered-api-key",
-      google: "metered-api-key",
     },
     envMapping: {
       anthropic: "ANTHROPIC_API_KEY",
-      openai: "OPENAI_API_KEY",
-      google: "GEMINI_API_KEY",
     },
   },
   workTracking: {
@@ -57,7 +40,6 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
   checks: {
     languages: ["typescript"],
     tools: ["biome", "ast-grep", "osv-scanner"],
-    ratchets: DEFAULT_RATCHETS_FROM_POLICY,
     customChecks: [],
   },
   execution: {

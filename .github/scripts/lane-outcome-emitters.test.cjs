@@ -25,13 +25,13 @@ const REPORTS_OUTCOME =
 
 const isNonEmpty = (value) => typeof value === "string" && value.trim() !== "";
 
+const jobSteps = (job) =>
+  (job?.steps ?? []).flatMap((step) => step?.parallel ?? [step]);
+
 /** The [jobId, steps] pairs of a workflow's lane jobs: jobs that run Claude. */
 function laneJobs(workflow) {
   return Object.entries(workflow.jobs ?? {})
-    .map(([job, definition]) => [
-      job,
-      Array.isArray(definition?.steps) ? definition.steps : [],
-    ])
+    .map(([job, definition]) => [job, jobSteps(definition)])
     .filter(([, steps]) =>
       steps.some((step) => RUNS_CLAUDE.test(String(step?.uses ?? ""))),
     );
@@ -121,8 +121,7 @@ const LANE_STEP = /^(Record|Report) .*\b(leg|outcome)\b/u;
 /** The names of a workflow's report steps that the lane-outcome puller does not read. */
 function misnamedReports(workflow) {
   return Object.values(workflow.jobs ?? {})
-    .flatMap((job) => job?.steps ?? [])
-    .flatMap((step) => step?.parallel ?? [step])
+    .flatMap(jobSteps)
     .filter((step) => REPORTS_OUTCOME.test(String(step?.uses ?? "")))
     .map((step) => step.name ?? "(unnamed)")
     .filter((name) => !LANE_STEP.test(name));
@@ -160,6 +159,10 @@ for (const [fixture, expected] of [
   [
     "second-report-missing-lane-id.yml",
     [{ job: "review", step: "second-report", missing: ["lane-id"] }],
+  ],
+  [
+    "parallel-missing-lane-id.yml",
+    [{ job: "review", step: "report", missing: ["lane-id"] }],
   ],
   [
     "run-claude-cli-no-report.yml",

@@ -5,6 +5,7 @@
  */
 
 import {
+  isPlainObject,
   type PullRequestMergeMethod,
   SHA_PATTERN,
 } from "#shared/kernel/index.ts";
@@ -71,10 +72,6 @@ export interface ExecuteAutoMergeRearmInput {
   readonly port: AutoMergeRearmPort;
 }
 
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /**
  * Normalize a raw GitHub `PullRequestMergeMethod` enum string (`SQUASH`,
  * `MERGE`, `REBASE`), returning `undefined` for empty or unsupported values.
@@ -113,7 +110,7 @@ function readPullRequestId(raw: Readonly<Record<string, unknown>>): string {
  * `autoMergeRequest`).
  */
 export function snapshotPrAutoMergeState(raw: unknown): PrAutoMergeState {
-  if (!isRecord(raw)) {
+  if (!isPlainObject(raw)) {
     return {
       pullRequestId: "",
       isInMergeQueue: false,
@@ -124,14 +121,14 @@ export function snapshotPrAutoMergeState(raw: unknown): PrAutoMergeState {
   const isInMergeQueue = Boolean(raw.isInMergeQueue);
   const rawAutoMerge = raw.autoMergeRequest;
   const objectEnabled =
-    isRecord(rawAutoMerge) &&
+    isPlainObject(rawAutoMerge) &&
     (typeof rawAutoMerge.enabled !== "boolean" || rawAutoMerge.enabled);
   const flagEnabled =
     typeof raw.autoMergeEnabled === "boolean" && raw.autoMergeEnabled;
   if (!objectEnabled && !flagEnabled) {
     return { pullRequestId, isInMergeQueue, autoMergeEnabled: false };
   }
-  const rawMethod = isRecord(rawAutoMerge)
+  const rawMethod = isPlainObject(rawAutoMerge)
     ? rawAutoMerge.mergeMethod
     : (raw.mergeMethod ?? raw.autoMergeMethod);
   const mergeMethod = normalizePullRequestMergeMethod(rawMethod);

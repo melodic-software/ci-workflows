@@ -12,7 +12,7 @@ const {
   readCallers,
   readTree,
 } = require("./caller-breaks.cjs");
-const { parseWorkflow } = require("./workflow-yaml.cjs");
+const { parseWorkflowDocument } = require("./workflow-yaml.cjs");
 
 const STANDARDS_POLICY_PATH = "components/runner-policy/policy.json";
 const DOWNLOAD_STANDARDS = join(
@@ -63,7 +63,6 @@ function readPolicy() {
   };
 }
 
-/** Parse the contract, failing with a named error the author can act on. */
 function loadContracts({ text, source }) {
   let policy;
   try {
@@ -73,17 +72,19 @@ function loadContracts({ text, source }) {
       `runner-policy contract unparsable: ${source}: ${error.message}.`,
     );
   }
-  const contracts = policy?.approvedReusableWorkflowContracts;
-  if (
-    contracts === null ||
-    typeof contracts !== "object" ||
-    Array.isArray(contracts)
-  ) {
-    throw new SurfaceCheckError(
-      `runner-policy contract unparsable: ${source} has no approvedReusableWorkflowContracts object.`,
-    );
-  }
-  return contracts;
+  return (field) => {
+    const contracts = policy?.[field];
+    if (
+      contracts === null ||
+      typeof contracts !== "object" ||
+      Array.isArray(contracts)
+    ) {
+      throw new SurfaceCheckError(
+        `runner-policy contract unparsable: ${source} has no ${field} object.`,
+      );
+    }
+    return contracts;
+  };
 }
 
 /**
@@ -284,7 +285,7 @@ function parseAt(revision, path, label) {
   const source = readAt(revision, path);
   if (source === null) return null;
   try {
-    return parseWorkflow(source);
+    return parseWorkflowDocument(source);
   } catch (error) {
     throw new SurfaceCheckError(
       `${path} at the ${label} could not be parsed: ${error.message}`,
@@ -293,12 +294,12 @@ function parseAt(revision, path, label) {
 }
 
 /** What the change breaks for the callers on main, this repository's own included. */
-function callerFindings({ repository, mergeBase, standards }) {
+function callerFindings({ repository, mergeBase, ...sources }) {
   const tree = (revision) => readTree({ directory: ".", revision, repository });
   const breaks = newBreaks({
     before: tree(mergeBase),
     after: tree("HEAD"),
-    callers: readCallers({ repository, standards }),
+    callers: readCallers({ repository, ...sources }),
     repository,
   });
   if (breaks.length > 0) console.log(`::notice::${NEXT_STEP}`);
@@ -307,7 +308,8 @@ function callerFindings({ repository, mergeBase, standards }) {
 
 function run({ baseRef, repository }) {
   const policy = readPolicy();
-  const contracts = loadContracts(policy);
+  const contractsOf = loadContracts(policy);
+  const contracts = contractsOf("approvedReusableWorkflowContracts");
   const mergeBase = git(["merge-base", baseRef, "HEAD"]).trim();
   const definitions = git([
     "diff",
@@ -343,7 +345,12 @@ function run({ baseRef, repository }) {
   }
   if (definitions.length > 0) {
     findings.push(
-      ...callerFindings({ repository, mergeBase, standards: policy.checkout }),
+      ...callerFindings({
+        repository,
+        mergeBase,
+        standards: policy.checkout,
+        actionContracts: contractsOf("approvedActionContracts"),
+      }),
     );
   }
   return {

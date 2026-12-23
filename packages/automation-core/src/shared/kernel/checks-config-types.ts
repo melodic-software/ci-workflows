@@ -3,7 +3,7 @@
  * Zero Node builtins, zero I/O. Every exported interface declares readonly properties.
  */
 
-import type { StaticAnalysisMode } from "./ratchet-types.ts";
+export type StaticAnalysisMode = "auto" | "enforcing" | "advisory";
 
 export interface StaticAnalysisExclusion {
   readonly glob: string;
@@ -100,7 +100,8 @@ export interface CodeqlChecksConfig {
 }
 
 export type PrContractDraftPolicy = "allow" | "refuse";
-export type PrContractLinkageMode = "advisory" | "enforce";
+export type PrContractTitleMode = "enforce" | "off";
+export type PrContractLinkageMode = "advisory" | "enforce" | "off";
 
 export interface PrContractChecksConfig {
   readonly draft?: PrContractDraftPolicy | undefined;
@@ -108,6 +109,7 @@ export interface PrContractChecksConfig {
   readonly enforceHoldLabel?: boolean | undefined;
   readonly allowForks?: boolean | undefined;
   readonly holdLabel?: string | undefined;
+  readonly titleMode?: PrContractTitleMode | undefined;
   readonly types?: readonly string[] | undefined;
   readonly requireScope?: boolean | undefined;
   readonly doNotMergeLabel?: string | undefined;

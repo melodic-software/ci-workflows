@@ -69,7 +69,7 @@ assert_failure_text "rejects invalid enforce-hold-label value" \
   "::error::check-pr-contract: enforce-hold-label must be true or false, got 'invalid'. $option_fix" \
   run_resolve env ENFORCE_HOLD_LABEL=invalid
 assert_failure_text "rejects unknown option key" \
-  "::error::check-pr-contract: this step's options-json contains unsupported key(s): bogus. Fix: use only draft, exempt-authors, enforce-hold-label, allow-forks, hold-label, types, require-scope, do-not-merge-label, linkage-label, linkage-mode, issue-ref-pattern, pr-template-path, rate-limit-wait-seconds. Not a fix: removing this check." \
+  "::error::check-pr-contract: this step's options-json contains unsupported key(s): bogus. Fix: use only draft, exempt-authors, enforce-hold-label, allow-forks, hold-label, title-mode, types, require-scope, do-not-merge-label, linkage-label, linkage-mode, issue-ref-pattern, pr-template-path, rate-limit-wait-seconds. Not a fix: removing this check." \
   run_resolve env OPTIONS_JSON='{"bogus":true}'
 assert_failure_text "rejects options-json that is not an object" \
   "::error::check-pr-contract: this step's options-json must be a JSON object. Fix: pass a JSON object in the calling workflow, such as {\"linkage-mode\":\"enforce\"}. Not a fix: removing this check." \
@@ -175,11 +175,12 @@ case "${STUB_GH_MODE:-}" in
       "enforceHoldLabel": true,
       "allowForks": true,
       "holdLabel": "hold-me",
+      "titleMode": "off",
       "types": ["feat", "fix", "chore"],
       "requireScope": true,
       "doNotMergeLabel": "wip-hold",
       "linkageLabel": "missing-issue",
-      "linkageMode": "enforce",
+      "linkageMode": "off",
       "issueRefPattern": "#[0-9]+",
       "prTemplatePath": ".github/PULL_REQUEST_TEMPLATE.md",
       "rateLimitWaitSeconds": 120
@@ -262,7 +263,7 @@ assert_eq "loads draft from base-branch automation.json" "draft=refuse" "$(grep 
 assert_eq "loads exempt-authors from base-branch automation.json" "exempt-authors=dependabot[bot],melodic-standards-sync[bot]" "$(grep '^exempt-authors=' <<<"$out")"
 assert_eq "loads enforce-hold-label from base-branch automation.json" "enforce-hold-label=true" "$(grep '^enforce-hold-label=' <<<"$out")"
 assert_eq "loads allow-forks from base-branch automation.json" "allow-forks=true" "$(grep '^allow-forks=' <<<"$out")"
-expected_contract_json='{"hold-label":"hold-me","types":"feat,fix,chore","require-scope":true,"do-not-merge-label":"wip-hold","linkage-label":"missing-issue","linkage-mode":"enforce","issue-ref-pattern":"#[0-9]+","pr-template-path":".github/PULL_REQUEST_TEMPLATE.md","rate-limit-wait-seconds":120}'
+expected_contract_json='{"hold-label":"hold-me","title-mode":"off","types":"feat,fix,chore","require-scope":true,"do-not-merge-label":"wip-hold","linkage-label":"missing-issue","linkage-mode":"off","issue-ref-pattern":"#[0-9]+","pr-template-path":".github/PULL_REQUEST_TEMPLATE.md","rate-limit-wait-seconds":120}'
 assert_eq "translates all checks.prContract keys into contract-options-json" "contract-options-json=${expected_contract_json}" "$(grep '^contract-options-json=' <<<"$out")"
 
 out="$(run_remote_resolve full-root env REPOSITORY=melodic-software/example BASE_REF=main DRAFT=allow ENFORCE_HOLD_LABEL=false ALLOW_FORKS=false EXEMPT_AUTHORS='custom[bot]' OPTIONS_JSON='{"linkage-mode":"advisory","hold-label":"override-hold"}')"
@@ -312,7 +313,7 @@ assert_eq "SKIP_REMOTE_CONFIG skips remote fetch" "draft=allow" "$(grep '^draft=
 assert_eq "SKIP_REMOTE_CONFIG makes zero gh calls" "" "$(cat "$gh_log")"
 
 assert_failure_text "an unsupported prContract key names the base-branch file to correct" \
-  "::error::check-pr-contract: invalid automation.json at melodic-software/example@main: checks.prContract contains unsupported key(s): bogusKey; supported keys: draft, exemptAuthors, enforceHoldLabel, allowForks, holdLabel, types, requireScope, doNotMergeLabel, linkageLabel, linkageMode, issueRefPattern, prTemplatePath, rateLimitWaitSeconds. Fix: open a pull request that corrects automation.json. This check reads the copy on main, so it stays red on that pull request too, and an organization owner has to merge it. Not a fix: removing this check." \
+  "::error::check-pr-contract: invalid automation.json at melodic-software/example@main: checks.prContract contains unsupported key(s): bogusKey; supported keys: draft, exemptAuthors, enforceHoldLabel, allowForks, holdLabel, titleMode, types, requireScope, doNotMergeLabel, linkageLabel, linkageMode, issueRefPattern, prTemplatePath, rateLimitWaitSeconds. Fix: open a pull request that corrects automation.json. This check reads the copy on main, so it stays red on that pull request too, and an organization owner has to merge it. Not a fix: removing this check." \
   run_remote_resolve unknown-key env REPOSITORY=melodic-software/example BASE_REF=main
 assert_failure_text "an unreadable automation.json says to re-run first" \
   "::error::check-pr-contract: failed to read automation.json from melodic-software/example@main (HTTP 500): boom. Fix: re-run this job. If it fails again with HTTP 401 or 403, give its token contents: read; with HTTP 5xx, wait until https://www.githubstatus.com reports no incident. Not a fix: removing this check." \

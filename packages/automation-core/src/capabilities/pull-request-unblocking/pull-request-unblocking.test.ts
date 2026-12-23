@@ -17,6 +17,7 @@ const openSnapshot = (fields: {
   readonly number: number;
   readonly headSha: string;
   readonly checks: readonly Record<string, unknown>[];
+  readonly mergeable?: string;
 }) =>
   parseGitHubPrSnapshot({
     baseRef: "main",
@@ -296,6 +297,23 @@ test("evaluateUnblockEligibility admits BEHIND PRs only when syncStaleBase is en
     failingChecks: normalized,
   });
   assert.match(prompt.promptText, /Queue Check \(source: merge_group\)/u);
+});
+
+test("evaluateUnblockEligibility rebases a PR whose merge state is DIRTY", () => {
+  const decision = evaluateUnblockEligibility({
+    snapshot: openSnapshot({
+      number: 306,
+      headSha: "334455667788",
+      checks: [],
+      mergeable: "UNKNOWN",
+    }),
+    labels: [],
+    authorLogin: "octocat",
+    attemptCount: 0,
+    mergeStateStatus: "DIRTY",
+  });
+  assert.equal(decision.eligible, true);
+  assert.equal(decision.targetMode, "rebase");
 });
 
 test("evaluateUnblockEligibility pauses non-break-glass PRs when baseBranchHealth is red and permits deterministic-only Dependabot fixes", () => {

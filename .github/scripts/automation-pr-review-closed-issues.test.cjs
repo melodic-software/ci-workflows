@@ -8,6 +8,7 @@ const { pathToFileURL } = require("node:url");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
+const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 
 async function loadPrOps() {
   return import(
@@ -81,6 +82,7 @@ test("fetchPrMetadataAndThreads ignores CLOSED closing issues without warning an
       env: {
         PR_NUMBER: "7",
         HEAD_SHA: "a".repeat(40),
+        STANDARDS_DIR,
         META_FILE: metaFile,
         THREADS_FILE: threadsFile,
       },

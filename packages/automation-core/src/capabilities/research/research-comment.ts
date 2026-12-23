@@ -35,13 +35,9 @@ export function renderInvestigationComment(
       branch: input.branchName,
     },
     summary: input.summary,
-    ...(input.judgeProvenance === undefined
-      ? {}
-      : { judgeProvenance: input.judgeProvenance }),
-    ...(input.links === undefined ? {} : { links: input.links }),
+    judgeProvenance: input.judgeProvenance,
+    links: input.links,
     detailsSummary: "Investigation findings & branch details",
-    ...(input.recommendations === undefined
-      ? {}
-      : { bulletItems: input.recommendations }),
+    bulletItems: input.recommendations,
   });
 }

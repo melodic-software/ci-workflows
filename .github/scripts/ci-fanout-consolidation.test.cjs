@@ -355,12 +355,13 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
       payload: {
         action: "edited",
         changes,
-        sender: { login: "kyle-sexton" },
+        sender: { id: 1, login: "kyle-sexton" },
         pull_request: {
           number: 42,
           draft: false,
           labels: [],
-          user: { login: "kyle-sexton" },
+          user: { id: 1, login: "kyle-sexton" },
+          author_association: "MEMBER",
           head: {
             ref: "feat",
             sha: "a".repeat(40),
@@ -405,6 +406,7 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
       eventName: "pull_request_target",
       repository: "melodic-software/ci-workflows",
       repositoryId: "1",
+      trustedIds: new Set([DEPENDABOT_USER_ID]),
       payload: {
         action: "opened",
         repository: { default_branch: "main" },

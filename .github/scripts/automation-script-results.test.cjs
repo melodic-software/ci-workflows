@@ -7,6 +7,7 @@ const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 
 const REPO = { owner: "acme", repo: "demo" };
 
@@ -74,7 +75,7 @@ for (const [file, step] of [
       },
       context: { repo: REPO, runId: 7 },
       core,
-      env: { PAYLOAD_FILE: payloadFile, RUN_ATTEMPT: "1" },
+      env: { PAYLOAD_FILE: payloadFile, RUN_ATTEMPT: "1", STANDARDS_DIR },
     });
     assert.deepEqual(
       JSON.parse(fs.readFileSync(payloadFile, "utf8")).activeWork,

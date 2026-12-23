@@ -8,6 +8,7 @@ report() {
 }
 
 report "${AUTOMATION_CONFIG:-}" automation.json 'ci-workflows schemas/v1/automation.schema.json'
+report "${AUTOMATION_CONFIG_LOAD:-}" automation.json 'the rules of the loader that the automation lanes use'
 report "${DEPENDABOT_CONFIG:-}" .github/dependabot.yml "the vendor.dependabot schema of check-jsonschema"
 report "${WORKFLOWS:-}" .github/workflows "the vendor.github-workflows schema of check-jsonschema"
 exit 1

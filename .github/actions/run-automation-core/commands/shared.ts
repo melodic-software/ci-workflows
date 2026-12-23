@@ -152,3 +152,16 @@ export function liesInside(directory: string, candidate: string): boolean {
     !relative.startsWith(`..${path.sep}`)
   );
 }
+
+/** The absolute path of an existing file inside the workspace, otherwise undefined. */
+export function resolveSafeFile(
+  workspaceDir: string,
+  candidatePath: string,
+): string | undefined {
+  const resolved = path.resolve(workspaceDir, candidatePath);
+  const rel = path.relative(workspaceDir, resolved);
+  if (rel.startsWith("..") || path.isAbsolute(rel)) {
+    return undefined;
+  }
+  return existsSync(resolved) ? resolved : undefined;
+}

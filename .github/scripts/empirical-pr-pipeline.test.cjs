@@ -35,9 +35,10 @@ test("evals/pr-review outcome suite validates fixtures, hits baseline thresholds
   assert.ok(summary.casesEvaluated >= 15);
   assert.equal(summary.recall, 1);
   assert.equal(summary.precision, 1);
-  assert.ok(
-    summary.regexOnlyFalsePositives >= 3,
-    "expected keyword-trap clean controls to demonstrate regex-only FP reduction",
+  assert.equal(
+    summary.regexOnlyFalsePositives,
+    1,
+    "expected routine doc/test keyword traps to avoid regex escalation while preserving genuine code-path trap for semantic disambiguation",
   );
   const { compileSchemaFromFile } = await loadEsm(
     "packages/automation-core/src/shared/runtime/index.ts",
@@ -70,8 +71,8 @@ test("evals/pr-review refuses a mode it does not implement and offers only the o
   );
   const outDir = makeTemporaryDirectory("eval-pr-review-mode-");
   assert.throws(
-    () => runPrReviewOutcomeEvals({ outDir, mode: "live" }),
-    /mode must be one of: deterministic; got "live"/u,
+    () => runPrReviewOutcomeEvals({ outDir, mode: "unsupported" }),
+    /mode must be one of: deterministic, live; got "unsupported"/u,
   );
   assert.deepEqual(fs.readdirSync(outDir), []);
 
@@ -202,7 +203,7 @@ test("detect-silent-revert run-scan.sh skips gracefully when default script is a
   assert.notEqual(customMissing.status, 0);
 });
 
-test("new Wave 1A workflows satisfy input caps, zero comments, line limits, and contract alignment", () => {
+test("new Wave 1A workflows satisfy line limits and set timeouts, and recover-red-main keeps its inputs", () => {
   const recoverPath = path.join(
     REPO_ROOT,
     ".github/workflows/recover-red-main.yml",

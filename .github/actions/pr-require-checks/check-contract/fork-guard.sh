@@ -17,10 +17,10 @@ check_fork_pr_guard() {
 
   if [[ -z "${PR_HEAD_REPO_ID+x}" && -z "${PR_HEAD_REPO_FULL_NAME+x}" && -z "${PR_BASE_REPO_ID+x}" && -z "${PR_BASE_REPO_FULL_NAME+x}" ]] &&
     [[ -n "${GITHUB_EVENT_PATH:-}" && -f "${GITHUB_EVENT_PATH:-}" ]]; then
-    head_id="$(jq -r 'if .pull_request.head.repo == null then "" else (.pull_request.head.repo.id // "" | tostring) end' "$GITHUB_EVENT_PATH" 2>/dev/null || true)"
-    head_name="$(jq -r 'if .pull_request.head.repo == null then "" else (.pull_request.head.repo.full_name // "") end' "$GITHUB_EVENT_PATH" 2>/dev/null || true)"
-    base_id="$(jq -r 'if .pull_request.base.repo == null then "" else (.pull_request.base.repo.id // "" | tostring) end' "$GITHUB_EVENT_PATH" 2>/dev/null || true)"
-    base_name="$(jq -r 'if .pull_request.base.repo == null then "" else (.pull_request.base.repo.full_name // "") end' "$GITHUB_EVENT_PATH" 2>/dev/null || true)"
+    head_id="$(jq -r '.pull_request.head.repo.id // ""' "$GITHUB_EVENT_PATH" 2>/dev/null || true)"
+    head_name="$(jq -r '.pull_request.head.repo.full_name // ""' "$GITHUB_EVENT_PATH" 2>/dev/null || true)"
+    base_id="$(jq -r '.pull_request.base.repo.id // ""' "$GITHUB_EVENT_PATH" 2>/dev/null || true)"
+    base_name="$(jq -r '.pull_request.base.repo.full_name // ""' "$GITHUB_EVENT_PATH" 2>/dev/null || true)"
   fi
 
   if [[ -z "$head_id" || -z "$head_name" ]]; then

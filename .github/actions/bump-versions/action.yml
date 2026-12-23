@@ -22,7 +22,7 @@ inputs:
   options-json:
     description: >-
       Optional JSON object carrying kebab-case action options (policy,
-      standards-ref, out, only, dry-run, app-slug, osslsigncode,
+      standards-ref, out, only, dry-run, batch, app-slug, osslsigncode,
       max-prs-per-run, pr-delay-seconds). Secrets such as token must be passed
       as dedicated inputs.
     required: false
@@ -70,6 +70,7 @@ runs:
         BUMP_OUT: .work/version-bump
         BUMP_ONLY: ''
         BUMP_DRY_RUN: 'false'
+        BUMP_BATCH: ''
         BUMP_APP_SLUG: ''
         BUMP_MAX_PRS_PER_RUN: '0'
         BUMP_PR_DELAY_SECONDS: '0'

@@ -246,6 +246,7 @@ export function evaluateWorkAdmission(
     input.activeWork ?? [],
     input.claimedWorkItemIds ?? [],
     slotPool,
+    input.repository,
   );
   const band: WorkAdmissionFsmResult["band"] =
     occupied.occupiedCount <= effectiveLowWater

@@ -9,9 +9,11 @@ import type {
   PrContractChecksConfig,
   PrContractDraftPolicy,
   PrContractLinkageMode,
+  PrContractTitleMode,
   RunChecksConfig,
   StaticAnalysisChecksConfig,
   StaticAnalysisExclusion,
+  StaticAnalysisMode,
   StaticAnalysisToolConfig,
   StringOrStringArray,
 } from "./checks-config-types.ts";
@@ -26,22 +28,13 @@ import type {
   WorkType,
 } from "./domain-values.ts";
 
-import type {
-  ChecksRatchetsConfig,
-  ExactContextBudget,
-  RatchetMode,
-  StaticAnalysisMode,
-} from "./ratchet-types.ts";
-
 export type {
-  ChecksRatchetsConfig,
   CodeqlChecksConfig,
   CodeqlLanguage,
-  ExactContextBudget,
   PrContractChecksConfig,
   PrContractDraftPolicy,
   PrContractLinkageMode,
-  RatchetMode,
+  PrContractTitleMode,
   RunChecksConfig,
   StaticAnalysisChecksConfig,
   StaticAnalysisExclusion,
@@ -120,7 +113,6 @@ export interface ChecksConfig {
   readonly affectedTestCommand?: string | undefined;
   readonly mutation?: MutationTestingConfig | undefined;
   readonly mutationTesting?: MutationTestingConfig | undefined;
-  readonly ratchets: ChecksRatchetsConfig;
   readonly customChecks: readonly CustomCheckConfig[];
   readonly statefulVerification?: StatefulVerificationConfig | undefined;
 }

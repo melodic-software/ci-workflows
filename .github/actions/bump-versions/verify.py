@@ -329,7 +329,7 @@ class Verifier:
         der = runtime.fetch(spec["caUrl"], self.work / "ca.der")
         if file_digest(der, "sha256") != spec["caSha256"].lower():
             raise BumpError(f"{spec['caUrl']} is not the pinned root certificate")
-        ca = self.work / "ca.pem"
+        ca = self.work / "authenticode-ca.pem"
         runtime.run(
             ["openssl", "x509", "-inform", "DER", "-in", str(der), "-out", str(ca)]
         )

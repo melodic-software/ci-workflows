@@ -4,9 +4,10 @@
 
 import process from "node:process";
 
-import type {
-  KpiRunSample,
-  TelemetrySampleExtended,
+import {
+  type KpiRunSample,
+  parseSemanticClassifierCalibrationSample,
+  type TelemetrySampleExtended,
 } from "#automation-core/capabilities/telemetry-analysis";
 import {
   deriveTraceContext,
@@ -165,6 +166,9 @@ export function normalizeExtraKpiSample(
         : statusRaw === "hold"
           ? "hold"
           : "fail";
+  const semanticClassifier = parseSemanticClassifierCalibrationSample(
+    rec.semanticClassifier,
+  );
   return {
     runId: stringField(rec.runId, fallbackRunId),
     stageId: stringField(rec.stageId || rec.stage, fallbackStage),
@@ -174,6 +178,7 @@ export function normalizeExtraKpiSample(
     inputTokens: optionalFiniteNumber(rec.inputTokens) ?? 0,
     outputTokens: optionalFiniteNumber(rec.outputTokens) ?? 0,
     cacheReadTokens: optionalFiniteNumber(rec.cacheReadTokens) ?? 0,
+    ...(semanticClassifier !== null ? { semanticClassifier } : {}),
   };
 }
 

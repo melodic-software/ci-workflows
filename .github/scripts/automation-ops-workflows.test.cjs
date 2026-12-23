@@ -8,6 +8,7 @@ const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 async function loadEsm(relPath) {
@@ -191,6 +192,7 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates field-rea
       EXPLICIT_ISSUE: "",
       IS_MANUAL_DISPATCH: "false",
       MAX_CONCURRENT: "2",
+      STANDARDS_DIR,
       PAYLOAD_FILE: payloadFile,
     },
   });
@@ -211,6 +213,7 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates field-rea
       EXPLICIT_ISSUE: "205",
       IS_MANUAL_DISPATCH: "true",
       MAX_CONCURRENT: "2",
+      STANDARDS_DIR,
       PAYLOAD_FILE: manualPayloadFile,
     },
   });

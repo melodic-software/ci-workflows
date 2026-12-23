@@ -40,15 +40,6 @@ on:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
         description: Central fallback OAuth token secret.
         required: false
-      OPENAI_API_KEY:
-        description: OpenAI API key secret for `codex` execution.
-        required: false
-      GEMINI_API_KEY:
-        description: Google Gemini API key secret for `gemini` execution.
-        required: false
-      CUSTOM_AGENT_TOKEN:
-        description: Optional bearer token secret for `custom-command` execution.
-        required: false
     outputs:
       provider:
         description: Effective agent provider identifier.

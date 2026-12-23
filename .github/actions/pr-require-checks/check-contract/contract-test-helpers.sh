@@ -151,6 +151,21 @@ echo 0
 DATE_SHIM
 chmod +x "$shim_directory/date"
 
+standards_directory="$temporary_directory/standards"
+standards_sha=0123456789abcdef0123456789abcdef01234567
+organization_convention="$standards_directory/$standards_sha/components/commit-convention/commit-convention.yml"
+mkdir -p "$(dirname "$organization_convention")"
+organization_pattern='^((build|chore|ci|docs|feat|fix|perf|refactor|revert|security|style|test)(\(.+\))?!?: .+|Merge .+|Revert ".+)'
+set_organization_convention() {
+  printf "dialect: posix-ere\nsubject_pattern: '%s'\npr_title_pattern: Same as \`subject_pattern\`.\n" "$1" >"$organization_convention"
+}
+set_organization_convention "$organization_pattern"
+
+own_convention=null
+set_own_convention() {
+  own_convention="$(jq -n --arg text "$1" '{text: $text}')"
+}
+
 graphql_pull="$fixtures/graphql-pull.json"
 graphql_comments="$fixtures/graphql-comments.json"
 graphql_queue="$fixtures/graphql-queue.json"
@@ -159,8 +174,8 @@ compose_pull_read() {
   if [[ -f "$graphql_queue" ]]; then
     queue="$(jq '{mergeQueue: .}' "$graphql_queue")"
   fi
-  jq -n --slurpfile pr "$graphql_pull" --slurpfile comments "$graphql_comments" --argjson queue "$queue" \
-    '{data: {repository: ({pullRequest: ($pr[0] + {comments: $comments[0]})} + $queue)}}' >"$fixtures/${pull_key}.json"
+  jq -n --slurpfile pr "$graphql_pull" --slurpfile comments "$graphql_comments" --argjson queue "$queue" --argjson convention "$own_convention" \
+    '{data: {repository: ({pullRequest: ($pr[0] + {comments: $comments[0]}), convention: $convention} + $queue)}}' >"$fixtures/${pull_key}.json"
 }
 
 set_queue() {
@@ -250,7 +265,8 @@ run_case() {
     GITHUB_OUTPUT="$output_file" \
     REPOSITORY="$repository" \
     PR_NUMBER="$pr_number" \
-    TYPES='build,chore,ci,docs,feat,fix,perf,refactor,revert,security,style,test' \
+    STANDARDS_DIR="$standards_directory" \
+    STANDARDS_REF="$standards_sha" \
     REQUIRE_SCOPE=false \
     DO_NOT_MERGE_LABEL=do-not-merge \
     EXEMPT_AUTHORS='' \
