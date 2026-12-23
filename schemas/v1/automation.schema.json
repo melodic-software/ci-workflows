@@ -825,7 +825,7 @@
         },
         "typosPaths": {
           "type": "string",
-          "description": "Space-separated files or folders that `typos` reads. The default is `.`, which leaves out hidden folders."
+          "description": "Space-separated files or folders that `typos` reads. The default is `.`."
         },
         "gitleaks": { "type": "boolean" },
         "editorconfig": { "type": "boolean" },

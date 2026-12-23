@@ -45,7 +45,7 @@ When an explicit `config-path` names a file that does not exist, the first probe
 - `levels.json` in `.github/actions/run-automation-core` names the model of each level. The standards sync delivers it.
 - A `capabilityTier` in `automation.json` below the default level of its stage has no effect. A `model` there replaces the level.
 
-**Files the checks leave out:** `checks.runChecks` takes `typosExclude` (globs in gitignore syntax, where a later `!glob` puts files back), `editorconfigExclude` (regular expressions), and `typosPaths` (what `typos` reads, `.` by default; name a hidden folder to include it, as in `. .changes`; a path the checkout lacks is skipped with a notice, and the check fails when none exists). Each is one string with spaces between entries. An exclusion is for files that must keep their exact content, such as vendored sources. To clear a finding, correct the file.
+**Files the checks leave out:** `checks.runChecks` takes `typosExclude` (globs in gitignore syntax, where a later `!glob` puts files back), `editorconfigExclude` (regular expressions), and `typosPaths` (what `typos` reads, `.` by default; a path the checkout lacks is skipped with a notice, and the check fails when none exists). Each is one string with spaces between entries. An exclusion is for files that must keep their exact content, such as vendored sources. To clear a finding, correct the file.
 
 A static-analysis tool that reads single files (not `osv-scanner`, `golangci` or `knip`) takes `exclude` under `checks.staticAnalysis.tools`: `"tombi": { "exclude": [{ "glob": ".chezmoiexternal.toml", "reason": "a Go template, not TOML" }] }`. Globs start at the repository root, and `**/` matches any depth. Each run prints the glob, the reason and how many files it left out.
 
@@ -121,7 +121,7 @@ All lane execution obeys single-source switch precedence in `standards/component
   | `HOSTED_BUILD` | Longer jobs that hold a credential, and containers |
 
   - Write `runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}` with the role you need. A public repository's platform checks keep literal labels such as `windows-2025`.
-  - `LIGHT`, `BUILD` and `AGENT` may move to another provider, so they hold no write permission except `issues` and `pull-requests`, no stored secret and, apart from `AGENT`, no deployment environment. The hosted roles always stay on GitHub.
+  - `LIGHT`, `BUILD` and `AGENT` may move to another provider, so they hold no write permission except `issues` and `pull-requests`, no stored secret and, apart from `AGENT`, no deployment environment. The hosted roles are for GitHub-hosted runners only. The organization variable is the default, and a repository variable of the same name overrides it. In a repository that is not public, `check-runner-roles` refuses a value for them that is not a GitHub-hosted Ubuntu label.
   - A repository that needs another size for its shared checks passes `runner-role: LIGHT` to `run-checks.yml`.
   - `run-checks` enforces this on every run in this organization (`check-runner-roles`). A repository of another owner does not receive the role variables, so the check skips it. In a repository that is not public it also fails when a role variable is missing or a hosted role leaves GitHub.
 - **Zero-LLM Strictness**: `admit-work-items.yml` and `analyze-telemetry.yml` accept zero model credentials (`allowedSecrets: {}`) and perform zero reasoning calls.
