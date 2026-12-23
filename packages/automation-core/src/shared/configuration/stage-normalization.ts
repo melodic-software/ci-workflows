@@ -42,6 +42,17 @@ export function buildCanonicalExecutionStages(
   return executionStages;
 }
 
+/** Merge a stage mode, where an explicit `enabled: true` clears an inherited `mode: "off"`. */
+export function mergeStageMode(
+  enabled: boolean | undefined,
+  mode: StagePolicyEntry["mode"],
+  inherited: StagePolicyEntry["mode"],
+): StagePolicyEntry["mode"] {
+  const clearsInheritedOff =
+    Boolean(enabled) && mode === undefined && inherited === "off";
+  return clearsInheritedOff ? undefined : (mode ?? inherited);
+}
+
 /**
  * Derive effective `enabled` and `mode` so setting `mode: "off"` disables a
  * stage even when `enabled` is inherited from defaults, and later `enabled: true`
@@ -80,10 +91,6 @@ export function resolveStageEnabledAndMode(params: {
   } else if (explicitMode !== undefined && params.base.mode === "off") {
     enabled = true;
   }
-  const clearedOffMode =
-    Boolean(explicitEnabled) &&
-    explicitMode === undefined &&
-    params.base.mode === "off";
-  const mode = clearedOffMode ? undefined : (explicitMode ?? params.base.mode);
+  const mode = mergeStageMode(explicitEnabled, explicitMode, params.base.mode);
   return { enabled, mode };
 }

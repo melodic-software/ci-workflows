@@ -8,6 +8,7 @@ import type {
 import {
   isPlainObject,
   readOptionalBoolean,
+  readOptionalEnum,
   readOptionalString,
   readOptionalStringArray,
 } from "./validators.ts";
@@ -79,24 +80,14 @@ export function parseSecretsSeam(
     });
     return defaults;
   }
-  const providerRaw = readOptionalString(
-    raw,
-    "provider",
-    "secrets",
-    rejections,
-  );
-  let provider = defaults.provider;
-  if (providerRaw !== undefined) {
-    if (SECRET_PROVIDERS.has(providerRaw as SecretProvider)) {
-      provider = providerRaw as SecretProvider;
-    } else {
-      rejections.push({
-        path: "secrets.provider",
-        message: "Unknown secrets provider",
-        code: "invalid-enum",
-      });
-    }
-  }
+  const provider =
+    readOptionalEnum(
+      raw,
+      "provider",
+      "secrets",
+      { allowed: SECRET_PROVIDERS, message: "Unknown secrets provider" },
+      rejections,
+    ) ?? defaults.provider;
   const credentialModesRaw = isPlainObject(raw.credentialModes)
     ? raw.credentialModes
     : undefined;
@@ -153,29 +144,17 @@ export function parseWorkTrackingSeam(
     });
     return defaults;
   }
-  const providerRaw = readOptionalString(
-    raw,
-    "provider",
-    "workTracking",
-    rejections,
-  );
-  let provider = defaults.provider;
-  if (providerRaw !== undefined) {
-    if (
-      WORK_TRACKING_PROVIDERS.has(
-        providerRaw as ResolvedAutomationConfig["workTracking"]["provider"],
-      )
-    ) {
-      provider =
-        providerRaw as ResolvedAutomationConfig["workTracking"]["provider"];
-    } else {
-      rejections.push({
-        path: "workTracking.provider",
+  const provider =
+    readOptionalEnum(
+      raw,
+      "provider",
+      "workTracking",
+      {
+        allowed: WORK_TRACKING_PROVIDERS,
         message: "Unknown workTracking provider",
-        code: "invalid-enum",
-      });
-    }
-  }
+      },
+      rejections,
+    ) ?? defaults.provider;
   const statusField =
     readOptionalString(raw, "statusField", "workTracking", rejections) ??
     defaults.statusField;

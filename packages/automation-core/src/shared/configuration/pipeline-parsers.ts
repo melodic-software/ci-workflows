@@ -15,6 +15,7 @@ import type {
 import {
   isPlainObject,
   readOptionalBoolean,
+  readOptionalEnum,
   readOptionalString,
   readOptionalStringArray,
 } from "./validators.ts";
@@ -255,23 +256,17 @@ export function parseTelemetryConfig(
   const stepSummary =
     readOptionalBoolean(raw, "stepSummary", "telemetry", rejections) ??
     defaults.stepSummary;
-  const sinkRaw = readOptionalString(raw, "sink", "telemetry", rejections);
-  let sink = defaults.sink;
-  if (sinkRaw !== undefined) {
-    if (
-      TELEMETRY_SINKS.has(
-        sinkRaw as "step-summary" | "jsonl-artifact" | "otlp-http",
-      )
-    ) {
-      sink = sinkRaw as "step-summary" | "jsonl-artifact" | "otlp-http";
-    } else {
-      rejections.push({
-        path: "telemetry.sink",
+  const sink =
+    readOptionalEnum(
+      raw,
+      "sink",
+      "telemetry",
+      {
+        allowed: TELEMETRY_SINKS,
         message: 'Expected "step-summary", "jsonl-artifact", or "otlp-http"',
-        code: "invalid-enum",
-      });
-    }
-  }
+      },
+      rejections,
+    ) ?? defaults.sink;
   return { otel, stepSummary, sink };
 }
 
@@ -292,24 +287,14 @@ export function parsePipelineConfig(
     });
     return defaults;
   }
-  const modeRaw = readOptionalString(
-    raw,
-    "executionMode",
-    "pipeline",
-    rejections,
-  );
-  let executionMode = defaults.executionMode;
-  if (modeRaw !== undefined) {
-    if (EXECUTION_MODES.has(modeRaw as PipelineExecutionMode)) {
-      executionMode = modeRaw as PipelineExecutionMode;
-    } else {
-      rejections.push({
-        path: "pipeline.executionMode",
-        message: 'Expected "parallel" or "sync"',
-        code: "invalid-enum",
-      });
-    }
-  }
+  const executionMode =
+    readOptionalEnum(
+      raw,
+      "executionMode",
+      "pipeline",
+      { allowed: EXECUTION_MODES, message: 'Expected "parallel" or "sync"' },
+      rejections,
+    ) ?? defaults.executionMode;
   const stageOrder =
     readOptionalStringArray(raw, "stageOrder", "pipeline", rejections) ??
     defaults.stageOrder;

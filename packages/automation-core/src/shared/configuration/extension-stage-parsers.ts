@@ -14,6 +14,7 @@ import {
   readOptionalPositiveInt,
   readOptionalString,
   readOptionalStringArray,
+  rejectUnknownKeys,
 } from "./validators.ts";
 
 function parsePartitionRules(
@@ -227,22 +228,6 @@ export const DEFAULT_STAGE_INCREMENTAL_CONFIG: StageIncrementalConfig =
     convergeAfterRound: 2,
   });
 
-function rejectUnknownIncrementalKeys(
-  raw: Readonly<Record<string, unknown>>,
-  incPath: string,
-  rejections: Rejection[],
-): void {
-  for (const key of Object.keys(raw)) {
-    if (!INCREMENTAL_KNOWN_KEYS.has(key)) {
-      rejections.push({
-        path: `${incPath}.${key}`,
-        message: `Unknown incremental option "${key}"`,
-        code: "unknown-property",
-      });
-    }
-  }
-}
-
 function parseIncrementalFollowUpMode(
   raw: Readonly<Record<string, unknown>>,
   incPath: string,
@@ -286,7 +271,13 @@ export function parseStageIncrementalConfig(
     });
     return base;
   }
-  rejectUnknownIncrementalKeys(raw, incPath, rejections);
+  rejectUnknownKeys(
+    raw,
+    INCREMENTAL_KNOWN_KEYS,
+    incPath,
+    rejections,
+    "incremental option",
+  );
   const fallback = base ?? DEFAULT_STAGE_INCREMENTAL_CONFIG;
   const convergeAfterRound =
     readOptionalPositiveInt(
@@ -330,54 +321,38 @@ export function parseStageIncrementalConfig(
   });
 }
 
+const STAGE_POLICY_FIELDS = [
+  "escalateOn",
+  "skipPaths",
+  "incremental",
+  "semanticClassifier",
+  "setupCommand",
+  "coveringTestCommand",
+  "mutateGlobs",
+  "excludePaths",
+  "partitionRules",
+  "maxMutants",
+  "maxMutantsPerPartition",
+  "timeoutMs",
+  "maxOpenIssues",
+  "maxProposalsPerRun",
+  "cadenceDays",
+  "labels",
+  "telemetrySummaryEnabled",
+  "telemetrySummaryPath",
+  "sealPublicKey",
+] as const satisfies readonly (keyof StageExecutionConfig &
+  keyof StagePolicyEntry)[];
+
 /** Merge optional extension fields from `StageExecutionConfig` onto `StagePolicyEntry`. */
 export function pickStageExtensionPolicyFields(
   execConfig: StageExecutionConfig,
   prevPolicy: StagePolicyEntry,
 ): Partial<StagePolicyEntry> {
-  const incremental = execConfig.incremental ?? prevPolicy.incremental;
-  const semanticClassifier =
-    execConfig.semanticClassifier ?? prevPolicy.semanticClassifier;
-  const setupCommand = execConfig.setupCommand ?? prevPolicy.setupCommand;
-  const coveringTestCommand =
-    execConfig.coveringTestCommand ?? prevPolicy.coveringTestCommand;
-  const mutateGlobs = execConfig.mutateGlobs ?? prevPolicy.mutateGlobs;
-  const excludePaths = execConfig.excludePaths ?? prevPolicy.excludePaths;
-  const partitionRules = execConfig.partitionRules ?? prevPolicy.partitionRules;
-  const maxMutants = execConfig.maxMutants ?? prevPolicy.maxMutants;
-  const maxMutantsPerPartition =
-    execConfig.maxMutantsPerPartition ?? prevPolicy.maxMutantsPerPartition;
-  const timeoutMs = execConfig.timeoutMs ?? prevPolicy.timeoutMs;
-  const maxOpenIssues = execConfig.maxOpenIssues ?? prevPolicy.maxOpenIssues;
-  const maxProposalsPerRun =
-    execConfig.maxProposalsPerRun ?? prevPolicy.maxProposalsPerRun;
-  const cadenceDays = execConfig.cadenceDays ?? prevPolicy.cadenceDays;
-  const labels = execConfig.labels ?? prevPolicy.labels;
-  const telemetrySummaryEnabled =
-    execConfig.telemetrySummaryEnabled ?? prevPolicy.telemetrySummaryEnabled;
-  const telemetrySummaryPath =
-    execConfig.telemetrySummaryPath ?? prevPolicy.telemetrySummaryPath;
-  const sealPublicKey = execConfig.sealPublicKey ?? prevPolicy.sealPublicKey;
-
-  return {
-    ...(incremental === undefined ? {} : { incremental }),
-    ...(semanticClassifier === undefined ? {} : { semanticClassifier }),
-    ...(setupCommand === undefined ? {} : { setupCommand }),
-    ...(coveringTestCommand === undefined ? {} : { coveringTestCommand }),
-    ...(mutateGlobs === undefined ? {} : { mutateGlobs }),
-    ...(excludePaths === undefined ? {} : { excludePaths }),
-    ...(partitionRules === undefined ? {} : { partitionRules }),
-    ...(maxMutants === undefined ? {} : { maxMutants }),
-    ...(maxMutantsPerPartition === undefined ? {} : { maxMutantsPerPartition }),
-    ...(timeoutMs === undefined ? {} : { timeoutMs }),
-    ...(maxOpenIssues === undefined ? {} : { maxOpenIssues }),
-    ...(maxProposalsPerRun === undefined ? {} : { maxProposalsPerRun }),
-    ...(cadenceDays === undefined ? {} : { cadenceDays }),
-    ...(labels === undefined ? {} : { labels }),
-    ...(telemetrySummaryEnabled === undefined
-      ? {}
-      : { telemetrySummaryEnabled }),
-    ...(telemetrySummaryPath === undefined ? {} : { telemetrySummaryPath }),
-    ...(sealPublicKey === undefined ? {} : { sealPublicKey }),
-  };
+  return Object.fromEntries(
+    STAGE_POLICY_FIELDS.map((key) => [
+      key,
+      execConfig[key] ?? prevPolicy[key],
+    ]).filter(([, value]) => value !== undefined),
+  );
 }

@@ -1,4 +1,8 @@
-import { EFFORT_ESCALATION, normalizeCapabilityTier } from "./catalog.ts";
+import {
+  EFFORT_ESCALATION,
+  HARNESS_SET,
+  normalizeCapabilityTier,
+} from "./catalog.ts";
 import {
   DEFAULT_AUTOMATION_CONFIG,
   DEFAULT_STAGE_ROUTING,
@@ -9,17 +13,14 @@ import {
   parseStageIncrementalConfig,
   pickStageExtensionPolicyFields,
 } from "./extension-stage-parsers.ts";
-import {
-  extractArchitectureBase,
-  extractMutationBase,
-  parseSemanticClassifierConfig,
-} from "./policy-cascade-parsers.ts";
+import { parseSemanticClassifierConfig } from "./policy-cascade-parsers.ts";
 import {
   validateStageEscalation,
   validateStageModel,
 } from "./routing-policy.ts";
 import {
   buildCanonicalExecutionStages,
+  mergeStageMode,
   normalizeStageKey,
   resolveStageEnabledAndMode,
 } from "./stage-normalization.ts";
@@ -27,7 +28,6 @@ import type { EffectiveSwitches } from "./switches.ts";
 import type {
   CapabilityTier,
   EffortLevel,
-  HarnessId,
   Rejection,
   StageExecutionConfig,
   StagePolicyEntry,
@@ -36,18 +36,13 @@ import type {
 import {
   isPlainObject,
   readOptionalBoolean,
+  readOptionalEnum,
   readOptionalPositiveInt,
   readOptionalString,
   readOptionalStringArray,
 } from "./validators.ts";
 
-const HARNESS_SET = new Set<HarnessId>([
-  "claude-code",
-  "codex-cli",
-  "gemini-cli",
-  "opencode",
-  "openai-compatible-http",
-]);
+const EFFORT_SET: ReadonlySet<EffortLevel> = new Set(EFFORT_ESCALATION);
 
 const STAGE_MODES = new Set<NonNullable<StagePolicyEntry["mode"]>>([
   "off",
@@ -149,37 +144,22 @@ export function parseSingleExecutionStage(
       `${path}.profile`,
       rejections,
     ) ?? base.profile;
-  const effortRaw = readOptionalString(rawStage, "effort", path, rejections);
-  let effort = base.effort;
-  if (effortRaw !== undefined) {
-    if (EFFORT_ESCALATION.includes(effortRaw as EffortLevel)) {
-      effort = effortRaw as EffortLevel;
-    } else {
-      rejections.push({
-        path: `${path}.effort`,
-        message: "Invalid effort",
-        code: "invalid-enum",
-      });
-    }
-  }
-  const escalationEffortRaw = readOptionalString(
-    rawStage,
-    "escalationEffort",
-    path,
-    rejections,
-  );
-  let escalationEffort = base.escalationEffort;
-  if (escalationEffortRaw !== undefined) {
-    if (EFFORT_ESCALATION.includes(escalationEffortRaw as EffortLevel)) {
-      escalationEffort = escalationEffortRaw as EffortLevel;
-    } else {
-      rejections.push({
-        path: `${path}.escalationEffort`,
-        message: "Invalid escalationEffort",
-        code: "invalid-enum",
-      });
-    }
-  }
+  const effort =
+    readOptionalEnum(
+      rawStage,
+      "effort",
+      path,
+      { allowed: EFFORT_SET, message: "Invalid effort" },
+      rejections,
+    ) ?? base.effort;
+  const escalationEffort =
+    readOptionalEnum(
+      rawStage,
+      "escalationEffort",
+      path,
+      { allowed: EFFORT_SET, message: "Invalid escalationEffort" },
+      rejections,
+    ) ?? base.escalationEffort;
   const provider =
     readOptionalString(rawStage, "provider", path, rejections) ?? base.provider;
   const command =
@@ -192,19 +172,14 @@ export function parseSingleExecutionStage(
   const maxTurns =
     readOptionalPositiveInt(rawStage, "maxTurns", path, rejections, 1) ??
     base.maxTurns;
-  const harnessRaw = readOptionalString(rawStage, "harness", path, rejections);
-  let harness = base.harness;
-  if (harnessRaw !== undefined) {
-    if (HARNESS_SET.has(harnessRaw as HarnessId)) {
-      harness = harnessRaw as HarnessId;
-    } else {
-      rejections.push({
-        path: `${path}.harness`,
-        message: "Unknown harness",
-        code: "invalid-enum",
-      });
-    }
-  }
+  const harness =
+    readOptionalEnum(
+      rawStage,
+      "harness",
+      path,
+      { allowed: HARNESS_SET, message: "Unknown harness" },
+      rejections,
+    ) ?? base.harness;
   const skipPaths =
     readOptionalStringArray(rawStage, "skipPaths", path, rejections) ??
     base.skipPaths;
@@ -230,13 +205,13 @@ export function parseSingleExecutionStage(
     rawStage,
     path,
     rejections,
-    extractMutationBase(base),
+    base,
   );
   const archExt = parseArchitectureStageConfig(
     rawStage,
     path,
     rejections,
-    extractArchitectureBase(base),
+    base,
   );
 
   return {
@@ -266,26 +241,14 @@ function mergePolicyFromExecution(
   prevPolicy: StagePolicyEntry,
   execConfig: StageExecutionConfig,
 ): StagePolicyEntry {
-  const clearedOffMode =
-    Boolean(execConfig.enabled) &&
-    execConfig.mode === undefined &&
-    prevPolicy.mode === "off";
-  const nextMode = clearedOffMode
-    ? undefined
-    : (execConfig.mode ?? prevPolicy.mode);
+  const nextMode = mergeStageMode(
+    execConfig.enabled,
+    execConfig.mode,
+    prevPolicy.mode,
+  );
   return {
     enabled: execConfig.enabled ?? prevPolicy.enabled,
     ...(nextMode === undefined ? {} : { mode: nextMode }),
-    ...(execConfig.escalateOn === undefined
-      ? prevPolicy.escalateOn === undefined
-        ? {}
-        : { escalateOn: prevPolicy.escalateOn }
-      : { escalateOn: execConfig.escalateOn }),
-    ...(execConfig.skipPaths === undefined
-      ? prevPolicy.skipPaths === undefined
-        ? {}
-        : { skipPaths: prevPolicy.skipPaths }
-      : { skipPaths: execConfig.skipPaths }),
     ...pickStageExtensionPolicyFields(execConfig, prevPolicy),
   };
 }
@@ -314,15 +277,8 @@ export function parseStageConfigurations(
       execConfig,
     );
   }
-  if (rawStages === undefined) {
-    for (const [stageId, execConfig] of Object.entries(baseExecutionStages)) {
-      const canonicalId = normalizeStageKey(stageId);
-      validateStageModel(canonicalId, execConfig, switches, rejections);
-      validateStageEscalation(canonicalId, execConfig, rejections);
-    }
-    return { policyStages, executionStages };
-  }
-  if (!isPlainObject(rawStages)) {
+  const overrides = rawStages === undefined ? {} : rawStages;
+  if (!isPlainObject(overrides)) {
     rejections.push({
       path: "stages",
       message: "Expected stages map object",
@@ -331,14 +287,10 @@ export function parseStageConfigurations(
     return { policyStages, executionStages };
   }
   const overridden = new Set<string>();
-  for (const [stageId, rawStage] of Object.entries(rawStages)) {
+  for (const [stageId, rawStage] of Object.entries(overrides)) {
     const canonicalId = normalizeStageKey(stageId);
     overridden.add(canonicalId);
-    const baseExec =
-      executionStages[canonicalId] ??
-      DEFAULT_STAGE_ROUTING[canonicalId] ??
-      DEFAULT_STAGE_ROUTING[stageId] ??
-      {};
+    const baseExec = executionStages[canonicalId] ?? {};
     const parsedExec = parseSingleExecutionStage(
       stageId,
       rawStage,

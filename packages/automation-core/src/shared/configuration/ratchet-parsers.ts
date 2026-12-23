@@ -1,3 +1,4 @@
+import type { StaticAnalysisMode } from "#shared/kernel/index.ts";
 import { parseContextBudgets } from "./context-budget-parser.ts";
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
 import type {
@@ -9,29 +10,25 @@ import {
   isPlainObject,
   readOptionalPositiveInt,
   readOptionalStringArray,
+  STATIC_ANALYSIS_MODES,
 } from "./validators.ts";
 
 const RATCHET_MODES = new Set<RatchetMode>(["off", "warn", "error"]);
-const ENFORCEMENT_MODES = new Set<"auto" | "enforcing" | "advisory">([
-  "auto",
-  "enforcing",
-  "advisory",
-]);
 const WORKFLOW_PATH_RE = /^\.github\/workflows\/[^/\\]+\.ya?ml$/u;
 
 function parseEnforcementMode(
   raw: Readonly<Record<string, unknown>>,
   rejections: Rejection[],
-): "auto" | "enforcing" | "advisory" | undefined {
-  if (!("mode" in raw) || raw.mode === undefined) {
+): StaticAnalysisMode | undefined {
+  const value = raw.mode;
+  if (value === undefined) {
     return undefined;
   }
-  const value = raw.mode;
   if (
     typeof value === "string" &&
-    ENFORCEMENT_MODES.has(value as "auto" | "enforcing" | "advisory")
+    STATIC_ANALYSIS_MODES.has(value as StaticAnalysisMode)
   ) {
-    return value as "auto" | "enforcing" | "advisory";
+    return value as StaticAnalysisMode;
   }
   rejections.push({
     path: "checks.ratchets.mode",
@@ -47,10 +44,10 @@ function parseRatchetMode(
   fallback: RatchetMode,
   rejections: Rejection[],
 ): RatchetMode {
-  if (!(key in raw) || raw[key] === undefined) {
+  const value = raw[key];
+  if (value === undefined) {
     return fallback;
   }
-  const value = raw[key];
   if (typeof value === "boolean") {
     return value ? "error" : "off";
   }
@@ -154,54 +151,20 @@ export function parseRatchetConfig(
     });
     return defaults;
   }
+  const readLimit = (key: string, min: number) =>
+    readOptionalPositiveInt(raw, key, "checks.ratchets", rejections, min);
   const mode = parseEnforcementMode(raw, rejections);
   const maxInlineRunLines =
-    readOptionalPositiveInt(
-      raw,
-      "maxInlineRunLines",
-      "checks.ratchets",
-      rejections,
-      1,
-    ) ??
-    readOptionalPositiveInt(
-      raw,
-      "inlineRunLines",
-      "checks.ratchets",
-      rejections,
-      1,
-    ) ??
+    readLimit("maxInlineRunLines", 1) ??
+    readLimit("inlineRunLines", 1) ??
     defaults.maxInlineRunLines;
   const maxInlineScriptLines =
-    readOptionalPositiveInt(
-      raw,
-      "maxInlineScriptLines",
-      "checks.ratchets",
-      rejections,
-      1,
-    ) ??
-    readOptionalPositiveInt(
-      raw,
-      "inlineScriptLines",
-      "checks.ratchets",
-      rejections,
-      1,
-    ) ??
+    readLimit("maxInlineScriptLines", 1) ??
+    readLimit("inlineScriptLines", 1) ??
     defaults.maxInlineScriptLines;
   const maxParams =
-    readOptionalPositiveInt(
-      raw,
-      "maxParams",
-      "checks.ratchets",
-      rejections,
-      1,
-    ) ??
-    readOptionalPositiveInt(
-      raw,
-      "functionParams",
-      "checks.ratchets",
-      rejections,
-      1,
-    ) ??
+    readLimit("maxParams", 1) ??
+    readLimit("functionParams", 1) ??
     defaults.maxParams;
 
   const bidiUnicode = parseRatchetMode(
@@ -236,15 +199,7 @@ export function parseRatchetConfig(
     rejections,
   );
   const maxIfOperators =
-    readOptionalPositiveInt(
-      raw,
-      "maxIfOperators",
-      "checks.ratchets",
-      rejections,
-      0,
-    ) ??
-    defaults.maxIfOperators ??
-    0;
+    readLimit("maxIfOperators", 0) ?? defaults.maxIfOperators ?? 0;
   const banIfFormatPacking = parseRatchetMode(
     raw,
     "banIfFormatPacking",
@@ -252,29 +207,13 @@ export function parseRatchetConfig(
     rejections,
   );
   const maxWorkflowInputs =
-    readOptionalPositiveInt(
-      raw,
-      "maxWorkflowInputs",
-      "checks.ratchets",
-      rejections,
-      0,
-    ) ??
-    defaults.maxWorkflowInputs ??
-    0;
+    readLimit("maxWorkflowInputs", 0) ?? defaults.maxWorkflowInputs ?? 0;
   const maxWorkflowInputsByFile = parseMaxWorkflowInputsByFile(
     raw.maxWorkflowInputsByFile,
     rejections,
   );
   const maxActionInputs =
-    readOptionalPositiveInt(
-      raw,
-      "maxActionInputs",
-      "checks.ratchets",
-      rejections,
-      0,
-    ) ??
-    defaults.maxActionInputs ??
-    0;
+    readLimit("maxActionInputs", 0) ?? defaults.maxActionInputs ?? 0;
   const zeroWorkflowComments = parseRatchetMode(
     raw,
     "zeroWorkflowComments",
@@ -282,15 +221,7 @@ export function parseRatchetConfig(
     rejections,
   );
   const maxWorkflowLines =
-    readOptionalPositiveInt(
-      raw,
-      "maxWorkflowLines",
-      "checks.ratchets",
-      rejections,
-      0,
-    ) ??
-    defaults.maxWorkflowLines ??
-    0;
+    readLimit("maxWorkflowLines", 0) ?? defaults.maxWorkflowLines ?? 0;
   const requireJobTimeout = parseRatchetMode(
     raw,
     "requireJobTimeout",
@@ -304,7 +235,7 @@ export function parseRatchetConfig(
     rejections,
   );
   let requireShaPinsStrict = defaults.requireShaPinsStrict ?? false;
-  if ("requireShaPinsStrict" in raw && raw.requireShaPinsStrict !== undefined) {
+  if (raw.requireShaPinsStrict !== undefined) {
     if (typeof raw.requireShaPinsStrict === "boolean") {
       requireShaPinsStrict = raw.requireShaPinsStrict;
     } else {

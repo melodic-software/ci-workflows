@@ -1,17 +1,15 @@
 import type {
-  ArchitectureScanningConfig,
-  MutationTestingConfig,
   PolicyCascadeConfig,
   Rejection,
   SemanticClassifierConfig,
   SemanticClassifierMode,
-  StageExecutionConfig,
 } from "./types.ts";
 import {
   isPlainObject,
   readOptionalBoolean,
   readOptionalString,
   readOptionalStringArray,
+  rejectUnknownKeys,
 } from "./validators.ts";
 
 const POLICY_CASCADE_KNOWN_KEYS = new Set([
@@ -56,23 +54,6 @@ export const DEFAULT_SEMANTIC_CLASSIFIER_CONFIG: SemanticClassifierConfig =
     confidenceThreshold: 0.7,
     allowScopeDeltaCarryForward: true,
   });
-
-function rejectUnknownKeys(
-  raw: Readonly<Record<string, unknown>>,
-  allowed: ReadonlySet<string>,
-  pathPrefix: string,
-  rejections: Rejection[],
-): void {
-  for (const key of Object.keys(raw)) {
-    if (!allowed.has(key)) {
-      rejections.push({
-        path: `${pathPrefix}.${key}`,
-        message: `Unknown configuration property "${key}"`,
-        code: "unknown-property",
-      });
-    }
-  }
-}
 
 function readOptionalUnitInterval(
   raw: Readonly<Record<string, unknown>>,
@@ -220,59 +201,4 @@ export function parseSemanticClassifierConfig(
         rejections,
       ) ?? fallback.allowScopeDeltaCarryForward,
   });
-}
-
-/** Extract mutation base fields from a stage config for additive merging. */
-export function extractMutationBase(
-  base: StageExecutionConfig,
-): MutationTestingConfig {
-  return {
-    ...(base.setupCommand === undefined
-      ? {}
-      : { setupCommand: base.setupCommand }),
-    ...(base.coveringTestCommand === undefined
-      ? {}
-      : { coveringTestCommand: base.coveringTestCommand }),
-    ...(base.mutateGlobs === undefined
-      ? {}
-      : { mutateGlobs: base.mutateGlobs }),
-    ...(base.excludePaths === undefined
-      ? {}
-      : { excludePaths: base.excludePaths }),
-    ...(base.partitionRules === undefined
-      ? {}
-      : { partitionRules: base.partitionRules }),
-    ...(base.maxMutants === undefined ? {} : { maxMutants: base.maxMutants }),
-    ...(base.maxMutantsPerPartition === undefined
-      ? {}
-      : { maxMutantsPerPartition: base.maxMutantsPerPartition }),
-    ...(base.timeoutMs === undefined ? {} : { timeoutMs: base.timeoutMs }),
-  };
-}
-
-/** Extract architecture base fields from a stage config for additive merging. */
-export function extractArchitectureBase(
-  base: StageExecutionConfig,
-): ArchitectureScanningConfig {
-  return {
-    ...(base.maxOpenIssues === undefined
-      ? {}
-      : { maxOpenIssues: base.maxOpenIssues }),
-    ...(base.maxProposalsPerRun === undefined
-      ? {}
-      : { maxProposalsPerRun: base.maxProposalsPerRun }),
-    ...(base.cadenceDays === undefined
-      ? {}
-      : { cadenceDays: base.cadenceDays }),
-    ...(base.labels === undefined ? {} : { labels: base.labels }),
-    ...(base.telemetrySummaryEnabled === undefined
-      ? {}
-      : { telemetrySummaryEnabled: base.telemetrySummaryEnabled }),
-    ...(base.telemetrySummaryPath === undefined
-      ? {}
-      : { telemetrySummaryPath: base.telemetrySummaryPath }),
-    ...(base.sealPublicKey === undefined
-      ? {}
-      : { sealPublicKey: base.sealPublicKey }),
-  };
 }

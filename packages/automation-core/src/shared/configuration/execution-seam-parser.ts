@@ -1,4 +1,4 @@
-import { normalizeCapabilityTier } from "./catalog.ts";
+import { HARNESS_SET, normalizeCapabilityTier } from "./catalog.ts";
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
 import {
   buildCanonicalExecutionStages,
@@ -15,17 +15,10 @@ import type {
 } from "./types.ts";
 import {
   isPlainObject,
+  readOptionalEnum,
   readOptionalString,
   readOptionalStringArray,
 } from "./validators.ts";
-
-const HARNESS_SET = new Set<HarnessId>([
-  "claude-code",
-  "codex-cli",
-  "gemini-cli",
-  "opencode",
-  "openai-compatible-http",
-]);
 
 function parseMcpServerList(
   raw: unknown,
@@ -211,24 +204,14 @@ export function parseExecutionSeam(
     readOptionalString(raw, "catalogRef", "execution", rejections) ??
     defaults.catalogRef;
   const blockedCapabilityTiers = parseBlockedCapabilityTiers(raw, rejections);
-  const defaultHarnessRaw = readOptionalString(
-    raw,
-    "defaultHarness",
-    "execution",
-    rejections,
-  );
-  let defaultHarness = defaults.defaultHarness;
-  if (defaultHarnessRaw !== undefined) {
-    if (HARNESS_SET.has(defaultHarnessRaw as HarnessId)) {
-      defaultHarness = defaultHarnessRaw as HarnessId;
-    } else {
-      rejections.push({
-        path: "execution.defaultHarness",
-        message: "Unknown harness id",
-        code: "invalid-enum",
-      });
-    }
-  }
+  const defaultHarness =
+    readOptionalEnum(
+      raw,
+      "defaultHarness",
+      "execution",
+      { allowed: HARNESS_SET, message: "Unknown harness id" },
+      rejections,
+    ) ?? defaults.defaultHarness;
   const harnessesRaw = readOptionalStringArray(
     raw,
     "harnesses",

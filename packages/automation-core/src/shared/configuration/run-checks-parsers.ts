@@ -4,13 +4,7 @@ import type {
   StringOrStringArray,
 } from "#shared/kernel/index.ts";
 import type { Rejection } from "./types.ts";
-import { isPlainObject } from "./validators.ts";
-
-const VALID_MODES = new Set<StaticAnalysisMode>([
-  "auto",
-  "enforcing",
-  "advisory",
-]);
+import { isPlainObject, STATIC_ANALYSIS_MODES } from "./validators.ts";
 
 const BOOLEAN_KEYS = new Set([
   "typos",
@@ -136,7 +130,7 @@ export function parseRunChecksConfig(
     if (MODE_KEYS.has(key)) {
       if (
         typeof value === "string" &&
-        VALID_MODES.has(value as StaticAnalysisMode)
+        STATIC_ANALYSIS_MODES.has(value as StaticAnalysisMode)
       ) {
         out[key] = value;
       } else {

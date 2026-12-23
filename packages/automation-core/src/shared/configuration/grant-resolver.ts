@@ -21,7 +21,6 @@ const READ_ONLY_CAPABILITY_STAGES = new Set([
   "code-review",
   "security-review",
   "spec-verify",
-  "specVerify",
   "exploration",
   "architecture-scanning",
   "telemetry-analysis",
@@ -45,8 +44,7 @@ export function resolveStageGrants(
     config.capabilities[stageId]?.allowedEffects;
   const allowedEffects =
     configuredEffects ??
-    (READ_ONLY_CAPABILITY_STAGES.has(canonicalId) ||
-    READ_ONLY_CAPABILITY_STAGES.has(stageId)
+    (READ_ONLY_CAPABILITY_STAGES.has(canonicalId)
       ? ["read-only"]
       : ["read-only", "comment", "pull-request-write"]);
 
