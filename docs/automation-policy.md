@@ -87,7 +87,7 @@ Turn the check back on once it is fixed. Loosening the caller workflow, raising 
 
 All lane execution obeys single-source switch precedence in `standards/components/configuration-switches/switches.json` and caller contracts in `standards/components/runner-policy/policy.json`:
 
-- **Kill Switches**: `AUTOMATION_LANES_ENABLED` (org) and `AUTOMATION_LANES_REPO_ENABLED` (repo) fail closed when disabled. Per-lane opt-out variables halt execution cleanly without failing checks (`request-lane-token` treats HTTP 403 `kill-switch` as a clean skip).
+- **Kill Switches**: `AUTOMATION_LANES_ENABLED` (org) and `AUTOMATION_LANES_REPO_ENABLED` (repo) fail closed when disabled. Per-lane opt-out variables halt execution cleanly without failing checks (`request-lane-token` treats HTTP 403 `kill-switch` as a clean skip). `recover-red-main.yml` also stops cleanly when the default branch's `automation.json` sets `capabilities.recover-red-main.enabled` to `false`; a missing value counts as enabled.
 - **Split Runners & $0 Extra Spend**: Private-repo jobs name a self-hosted label or one of three organization-variable switches, written exactly as below (`check-hosted-runners`). A set variable moves the jobs to GitHub-hosted runners within the included compute; clearing it returns them to the self-hosted label. Agent execution stays split from the `control-runner` jobs that coordinate and publish. Jobs that mint through `request-lane-token` still need a GitHub-hosted runner.
   - Normal jobs: `${{ vars.PRIVATE_CI_RUNNER || 'melodic-ubuntu-24.04-x64' }}`
   - Short control jobs: `${{ vars.PRIVATE_CI_CONTROL_RUNNER || 'melodic-ubuntu-24.04-x64' }}`

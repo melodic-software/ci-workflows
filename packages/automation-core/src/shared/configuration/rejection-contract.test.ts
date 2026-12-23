@@ -120,3 +120,31 @@ test("stage policy inherits every execution stage field, in a stable key order",
     JSON.stringify({ enabled: true, ...inherited, maxMutants: 9 }),
   );
 });
+
+test("capability switches keep an explicit false, leave a missing value out, and reject malformed entries", () => {
+  const outcome = parseAutomationConfig({
+    schemaVersion: 1,
+    capabilities: {
+      "recover-red-main": { enabled: false, allowedEffects: ["read-only"] },
+      "run-checks": { enabled: true },
+      explore: { allowedEffects: ["read-only"] },
+    },
+  });
+  assert.equal(outcome.ok, true);
+  assert.deepEqual(outcome.config.capabilities, {
+    "recover-red-main": { enabled: false },
+    "run-checks": { enabled: true },
+  });
+  assert.deepEqual(rejectionsFor({ capabilities: [] }), [
+    "capabilities | Expected capabilities to be an object | invalid-object",
+  ]);
+  assert.deepEqual(
+    rejectionsFor({
+      capabilities: { explore: true, "run-checks": { enabled: "false" } },
+    }),
+    [
+      "capabilities.explore | Expected capability to be an object | invalid-object",
+      "capabilities.run-checks.enabled | Expected boolean value | invalid-boolean",
+    ],
+  );
+});

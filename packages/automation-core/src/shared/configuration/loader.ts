@@ -13,6 +13,7 @@ import {
 } from "./pipeline-parsers.ts";
 import { parsePolicyCascadeConfig } from "./policy-cascade-parsers.ts";
 import {
+  parseCapabilitySwitches,
   parseComputeSeam,
   parseDependabotSection,
   parseSecretsSeam,
@@ -183,6 +184,7 @@ export function parseAutomationConfig(
     root.policyCascade,
     rejections,
   );
+  const capabilities = parseCapabilitySwitches(root.capabilities, rejections);
   const { policyStages, executionStages } = parseStageConfigurations(
     root.stages,
     switches,
@@ -213,7 +215,7 @@ export function parseAutomationConfig(
       execution,
       stages: policyStages,
       pipeline,
-      capabilities: DEFAULT_AUTOMATION_CONFIG.capabilities,
+      capabilities,
       workAdmission,
       investigation,
       implementation: DEFAULT_AUTOMATION_CONFIG.implementation,
