@@ -48,7 +48,7 @@ async function loadOps(): Promise<Ops> {
   );
 }
 
-function fakeGithub(issueComments: unknown[], posted: string[]) {
+function fakeGithub(issueComments: unknown[]) {
   return {
     graphql: async (query: string) => ({
       repository: {
@@ -74,9 +74,7 @@ function fakeGithub(issueComments: unknown[], posted: string[]) {
           },
         }),
         addLabels: async () => ({}),
-        createComment: async ({ body }: { body: string }) => {
-          posted.push(body);
-        },
+        createComment: async () => ({}),
       },
     },
   };
@@ -85,7 +83,7 @@ function fakeGithub(issueComments: unknown[], posted: string[]) {
 async function stageAndDedup(ops: Ops, dir: string, comments: unknown[]) {
   const dedupFile = path.join(dir, "dedup.json");
   await ops.stageWorkTriageContext?.({
-    github: fakeGithub(comments, []),
+    github: fakeGithub(comments),
     context: { repo: { owner: "acme", repo: "demo" } },
     core: { setOutput() {} },
     env: {
@@ -118,7 +116,7 @@ async function applyAndRender(
   const payloadFile = path.join(dir, "comment-payload.json");
   const outputs: Record<string, string> = {};
   await ops.applyWorkTriage?.({
-    github: fakeGithub([], []),
+    github: fakeGithub([]),
     context: { repo: { owner: "acme", repo: "demo" } },
     core: {
       setOutput(name: string, value: string) {
@@ -197,6 +195,37 @@ const ROUTINE = {
   escalation_reason: "",
   triage_summary: "Routine bug.",
 };
+
+async function renderRoutine(fields: object): Promise<string> {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
+  try {
+    const { body } = await applyAndRender(await loadOps(), dir, {
+      ...ROUTINE,
+      ...fields,
+    });
+    return body;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function readyCard(
+  dir: string,
+  bodySha256: string | undefined,
+): Promise<string | undefined> {
+  const { outputs } = await executeCommandAsync({
+    command: "render-triage-comment",
+    workspaceDir: dir,
+    payload: {
+      workItemId: "7",
+      outcome: "ready",
+      nextAction: "implement",
+      bodySha256,
+      summary: "x",
+    },
+  });
+  return outputs["comment-body"];
+}
 
 const NOT_ADMITTED = "Not admitted for autonomous implementation";
 
@@ -393,7 +422,7 @@ test("the admission check sees the issue author", async () => {
   ]) {
     const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
     try {
-      const github = fakeGithub([], []);
+      const github = fakeGithub([]);
       github.rest.issues.get = async () => ({
         data: {
           title: "Retries never stop",
@@ -483,89 +512,63 @@ test("the admission result reaches the workflow output callers read", () => {
 });
 
 test("the agent's comment is shown as plain text and cannot close the details block", async () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
-  try {
-    const comment =
-      "</details>\n<img src=x onerror=alert(1)>\n```\n`code` &lt; <b>done</b>";
-    const { body } = await applyAndRender(await loadOps(), dir, {
-      ...ROUTINE,
-      comment,
-    });
-    const lines = body.split("\n");
-    const open = lines.indexOf("````text");
-    assert.notEqual(open, -1, body);
-    assert.deepEqual(lines.slice(open + 1, open + 5), comment.split("\n"));
-    assert.deepEqual(lines.slice(open + 5), ["````", "", "</details>"]);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const comment =
+    "</details>\n<img src=x onerror=alert(1)>\n```\n`code` &lt; <b>done</b>";
+  const body = await renderRoutine({
+    comment,
+  });
+  const lines = body.split("\n");
+  const open = lines.indexOf("````text");
+  assert.notEqual(open, -1, body);
+  assert.deepEqual(lines.slice(open + 1, open + 5), comment.split("\n"));
+  assert.deepEqual(lines.slice(open + 5), ["````", "", "</details>"]);
 });
 
 test("invisible characters cannot rebuild a fence that closes the agent's comment", async () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
-  try {
-    const { body } = await applyAndRender(await loadOps(), dir, {
-      ...ROUTINE,
-      comment: "`\u200b`\u200b`\ufeff`\n</details><h1>x</h1>",
-    });
-    const lines = body.split("\n");
-    const open = lines.indexOf("`````text");
-    assert.notEqual(open, -1, body);
-    assert.deepEqual(lines.slice(open + 1), [
-      "````",
-      "</details><h1>x</h1>",
-      "`````",
-      "",
-      "</details>",
-    ]);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const body = await renderRoutine({
+    comment: "`\u200b`\u200b`\ufeff`\n</details><h1>x</h1>",
+  });
+  const lines = body.split("\n");
+  const open = lines.indexOf("`````text");
+  assert.notEqual(open, -1, body);
+  assert.deepEqual(lines.slice(open + 1), [
+    "````",
+    "</details><h1>x</h1>",
+    "`````",
+    "",
+    "</details>",
+  ]);
 });
 
 test("agent text in the summary and reasons cannot open a fence or form an entity", async () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
-  try {
-    const { body } = await applyAndRender(await loadOps(), dir, {
-      ...ROUTINE,
-      needs_human: true,
-      escalation_reason: "```",
-      triage_summary: "~~~\n`\u200b`\u200b`\n&commat;someone \\`x`",
-      comment: "ok",
-    });
-    assert.ok(
-      body.includes(
-        "\n\\~\\~\\~\n\\`\\`\\`\n&amp;commat;someone \\\\\\`x\\`\n",
-      ),
-      body,
-    );
-    assert.ok(body.includes("\n- Escalation: \\`\\`\\`\n"), body);
-    assert.deepEqual(
-      body.split("\n").filter((line) => /^\s*(?:`{3,}|~{3,})/u.test(line)),
-      ["```text", "```"],
-    );
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const body = await renderRoutine({
+    needs_human: true,
+    escalation_reason: "```",
+    triage_summary: "~~~\n`\u200b`\u200b`\n&commat;someone \\`x`",
+    comment: "ok",
+  });
+  assert.ok(
+    body.includes("\n\\~\\~\\~\n\\`\\`\\`\n&amp;commat;someone \\\\\\`x\\`\n"),
+    body,
+  );
+  assert.ok(body.includes("\n- Escalation: \\`\\`\\`\n"), body);
+  assert.deepEqual(
+    body.split("\n").filter((line) => /^\s*(?:`{3,}|~{3,})/u.test(line)),
+    ["```text", "```"],
+  );
 });
 
 test("secrets in the summary and reasons are redacted before escaping", async () => {
   for (const lineBreak of ["\r", "\n", "\r\n"]) {
-    const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
-    try {
-      const { body } = await applyAndRender(await loadOps(), dir, {
-        ...ROUTINE,
-        needs_human: true,
-        escalation_reason: `Bearer${lineBreak}abc~def\u200bghijklmnopqrstu`,
-        triage_summary: "see https://bot:p~ss@example.com/x",
-      });
-      const label = JSON.stringify(lineBreak);
-      assert.doesNotMatch(body, /p\\?~ss|defghijklmnopqrstu/u, label);
-      assert.match(body, /- Escalation: Bearer \[REDACTED\]/u, label);
-      assert.match(body, /https:\/\/bot:\[REDACTED\]/u, label);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const body = await renderRoutine({
+      needs_human: true,
+      escalation_reason: `Bearer${lineBreak}abc~def\u200bghijklmnopqrstu`,
+      triage_summary: "see https://bot:p~ss@example.com/x",
+    });
+    const label = JSON.stringify(lineBreak);
+    assert.doesNotMatch(body, /p\\?~ss|defghijklmnopqrstu/u, label);
+    assert.match(body, /- Escalation: Bearer \[REDACTED\]/u, label);
+    assert.match(body, /https:\/\/bot:\[REDACTED\]/u, label);
   }
 });
 
@@ -576,59 +579,41 @@ test("a comment ending in a token prefix keeps its closing fence", async () => {
     "note x-access-token: \\u0000\t",
     "note X-Access-Token:",
   ]) {
-    const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
-    try {
-      const { body } = await applyAndRender(await loadOps(), dir, {
-        ...ROUTINE,
-        comment,
-      });
-      const lines = body.split("\n");
-      const open = lines.indexOf("```text");
-      assert.deepEqual(
-        lines.slice(open + 1),
-        [
-          `${comment.slice(0, "note x-access-token:".length)} [REDACTED]`,
-          "```",
-          "",
-          "</details>",
-        ],
-        comment,
-      );
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const body = await renderRoutine({
+      comment,
+    });
+    const lines = body.split("\n");
+    const open = lines.indexOf("```text");
+    assert.deepEqual(
+      lines.slice(open + 1),
+      [
+        `${comment.slice(0, "note x-access-token:".length)} [REDACTED]`,
+        "```",
+        "",
+        "</details>",
+      ],
+      comment,
+    );
   }
 });
 
 test("a comment of only invisible characters adds no details text", async () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
-  try {
-    const { body } = await applyAndRender(await loadOps(), dir, {
-      ...ROUTINE,
-      comment: "\u200b\ufeff",
-    });
-    assert.doesNotMatch(body, /```/u);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const body = await renderRoutine({
+    comment: "\u200b\ufeff",
+  });
+  assert.doesNotMatch(body, /```/u);
 });
 
 test("agent text in the summary and reasons cannot add HTML", async () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
-  try {
-    const { body } = await applyAndRender(await loadOps(), dir, {
-      ...ROUTINE,
-      needs_human: true,
-      escalation_reason: "</details><b>x</b>",
-      triage_summary: "<img src=x> done",
-    });
-    assert.equal(body.match(/<\/details>/gu)?.length, 1);
-    assert.doesNotMatch(body, /<img|<b>/u);
-    assert.match(body, /Escalation: &lt;\/details&gt;&lt;b&gt;x&lt;\/b&gt;/u);
-    assert.match(body, /&lt;img src=x&gt; done/u);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const body = await renderRoutine({
+    needs_human: true,
+    escalation_reason: "</details><b>x</b>",
+    triage_summary: "<img src=x> done",
+  });
+  assert.equal(body.match(/<\/details>/gu)?.length, 1);
+  assert.doesNotMatch(body, /<img|<b>/u);
+  assert.match(body, /Escalation: &lt;\/details&gt;&lt;b&gt;x&lt;\/b&gt;/u);
+  assert.match(body, /&lt;img src=x&gt; done/u);
 });
 
 test("a trusted comment that holds the triage marker below its first line is not the last triage", async () => {
@@ -636,19 +621,7 @@ test("a trusted comment that holds the triage marker below its first line is not
   try {
     const ops = await loadOps();
     const first = await stageAndDedup(ops, dir, []);
-    const card = (
-      await executeCommandAsync({
-        command: "render-triage-comment",
-        workspaceDir: dir,
-        payload: {
-          workItemId: "7",
-          outcome: "ready",
-          nextAction: "implement",
-          bodySha256: first.outputs["body-sha256"],
-          summary: "x",
-        },
-      })
-    ).outputs["comment-body"];
+    const card = await readyCard(dir, first.outputs["body-sha256"]);
     const res = await stageAndDedup(ops, dir, [
       {
         id: 9,
@@ -727,19 +700,7 @@ test("a triage comment from an untrusted author is not taken as the last triage"
   try {
     const ops = await loadOps();
     const first = await stageAndDedup(ops, dir, []);
-    const forged = (
-      await executeCommandAsync({
-        command: "render-triage-comment",
-        workspaceDir: dir,
-        payload: {
-          workItemId: "7",
-          outcome: "ready",
-          nextAction: "implement",
-          bodySha256: first.outputs["body-sha256"],
-          summary: "x",
-        },
-      })
-    ).outputs["comment-body"];
+    const forged = await readyCard(dir, first.outputs["body-sha256"]);
     for (const user of [
       { type: "User", login: "github-actions" },
       { type: "User", login: "someone" },

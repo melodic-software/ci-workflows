@@ -1,29 +1,20 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { EventEmitter } = require("node:events");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { PassThrough } = require("node:stream");
 const test = require("node:test");
 
+const { fakeChild } = require("./fake-child.cjs");
 const { runLeg } = require("./lane-leg.cjs");
 
 function fakeSpawn(lines, exitCode = 0) {
   return () => {
-    const child = new EventEmitter();
-    child.stdin = new PassThrough();
-    child.stdout = new PassThrough();
-    child.stderr = new PassThrough();
-    child.kill = () => {};
+    const child = fakeChild();
     process.nextTick(() => {
-      for (const line of lines) {
-        child.stdout.write(`${JSON.stringify(line)}\n`);
-      }
-      child.stdout.end();
-      child.stderr.end();
-      child.emit("close", exitCode, null);
+      child.lines(lines);
+      child.exit(exitCode);
     });
     return child;
   };

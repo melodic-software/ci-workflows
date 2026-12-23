@@ -8,9 +8,6 @@ const test = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const {
-  makeTemporaryDirectory,
-} = require("../../scripts/temporary-directories.cjs");
-const {
   LaneError,
   legEnv,
   readConfig,
@@ -18,36 +15,16 @@ const {
   verifyIsolation,
 } = require("./lane.cjs");
 const { cliArgs, legCommand } = require("./lane-stream.cjs");
+const { configEnv, root } = require("./lane-test-helpers.cjs");
 const { RUNNER_ROOT_SECRET_ENTRIES } = require("./runner-root.cjs");
 const { READ_BLOCKED_ROOTS } = require("./lane-config.cjs");
 const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
 
 const HOSTED_HOME = "/home/runner"; // machine-path:allow https://docs.github.com/en/actions/reference/workflows-and-actions/variables
 const HOSTED_RUNNER_TEMP = `${HOSTED_HOME}/work/_temp`;
-const root = makeTemporaryDirectory("run-claude-cli-hardening-");
-const cli = path.join(root, "claude");
-fs.writeFileSync(cli, "#!/bin/sh\n", { mode: 0o755 });
-const prompt = path.join(root, "prompt.md");
-fs.writeFileSync(prompt, "Do the task.\n");
 
 function blockedEnv(overrides) {
-  return {
-    LANE_NAME: "intake",
-    LANE_ROLE: "automations",
-    LANE_PROMPT_FILE: prompt,
-    LANE_API_KEY: "key-value-for-tests-1234",
-    LANE_SUBSCRIPTION_TOKEN: "",
-    LANE_MODEL: "sonnet",
-    LANE_EFFORT: "medium",
-    LANE_MAX_TURNS: "10",
-    LANE_PERMISSION_MODE: "dontAsk",
-    LANE_WATCHDOG_MAX_WAIT_MS: "1800000",
-    LANE_CLI_VERSION: "2.1.302",
-    LANE_CLI_PATH: cli,
-    LANE_WORK_DIR: root,
-    LANE_BLOCK_OUTSIDE_READS: "true",
-    ...overrides,
-  };
+  return configEnv({ LANE_BLOCK_OUTSIDE_READS: "true", ...overrides });
 }
 
 test("block-outside-reads with the sandbox on needs RUNNER_TEMP under a read-blocked root", () => {

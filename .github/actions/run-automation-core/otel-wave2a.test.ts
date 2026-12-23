@@ -8,6 +8,19 @@ import { executeCommandAsync } from "./cli.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 
+function runCli(env: Readonly<Record<string, string>>): void {
+  const res = spawnSync(
+    process.execPath,
+    [path.join(import.meta.dirname, "cli.ts")],
+    {
+      cwd: ROOT,
+      encoding: "utf8",
+      env: { ...process.env, AUTOMATION_WRITE_SUMMARY: "false", ...env },
+    },
+  );
+  assert.equal(res.status, 0, res.stderr);
+}
+
 test("emit-telemetry emits unique spanIds per (stage, legId) sharing traceId and never falls back to workItemRef.id = runId", async () => {
   const parentTraceparent =
     "00-0b699b050b699b050b699b050b699b05-6615a8616615a861-01";
@@ -126,36 +139,25 @@ test("cli.ts forwards entity-kind and entity-id from options-json into emit-tele
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cli-entity-"));
   try {
     const ghOut = path.join(tmp, "out.txt");
-    const res = spawnSync(
-      process.execPath,
-      [path.join(import.meta.dirname, "cli.ts")],
-      {
-        cwd: ROOT,
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          GITHUB_WORKSPACE: ROOT,
-          GITHUB_OUTPUT: ghOut,
-          GITHUB_RUN_ID: "50570376267",
-          GITHUB_REPOSITORY: "melodic-software/claude-code-plugins",
-          AUTOMATION_COMMAND: "emit-telemetry",
-          AUTOMATION_STAGE: "security-review",
-          AUTOMATION_WRITE_SUMMARY: "false",
-          OPTIONS_JSON: JSON.stringify({
-            "entity-kind": "pr",
-            "entity-id": "22639",
-          }),
-          AUTOMATION_PAYLOAD_JSON: JSON.stringify({
-            stage: "security-review",
-            capability: "security-review",
-            legId: "p01-primary",
-            taskResult: "success",
-            durationMs: 16000,
-          }),
-        },
-      },
-    );
-    assert.equal(res.status, 0, res.stderr);
+    runCli({
+      GITHUB_WORKSPACE: ROOT,
+      GITHUB_OUTPUT: ghOut,
+      GITHUB_RUN_ID: "50570376267",
+      GITHUB_REPOSITORY: "melodic-software/claude-code-plugins",
+      AUTOMATION_COMMAND: "emit-telemetry",
+      AUTOMATION_STAGE: "security-review",
+      OPTIONS_JSON: JSON.stringify({
+        "entity-kind": "pr",
+        "entity-id": "22639",
+      }),
+      AUTOMATION_PAYLOAD_JSON: JSON.stringify({
+        stage: "security-review",
+        capability: "security-review",
+        legId: "p01-primary",
+        taskResult: "success",
+        durationMs: 16000,
+      }),
+    });
     const outText = fs.readFileSync(ghOut, "utf8");
     const match = /^result-json=(.+)$/mu.exec(outText);
     assert.ok(match?.[1], outText);
@@ -199,29 +201,18 @@ test("cli.ts exposes entity-kind and entity-id from options-json to a partition 
         mutants: [],
       }),
     );
-    const res = spawnSync(
-      process.execPath,
-      [path.join(import.meta.dirname, "cli.ts")],
-      {
-        cwd: ROOT,
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          GITHUB_WORKSPACE: tmp,
-          GITHUB_OUTPUT: path.join(tmp, "out.txt"),
-          AUTOMATION_COMMAND: "execute-mutation-partition",
-          AUTOMATION_WRITE_SUMMARY: "false",
-          AUTOMATION_ENTITY_KIND: "",
-          AUTOMATION_ENTITY_ID: "",
-          OPTIONS_JSON: JSON.stringify({
-            "entity-kind": "repo",
-            "entity-id": "9",
-          }),
-          AUTOMATION_PAYLOAD_JSON: JSON.stringify({ partitionSpecFile }),
-        },
-      },
-    );
-    assert.equal(res.status, 0, res.stderr);
+    runCli({
+      GITHUB_WORKSPACE: tmp,
+      GITHUB_OUTPUT: path.join(tmp, "out.txt"),
+      AUTOMATION_COMMAND: "execute-mutation-partition",
+      AUTOMATION_ENTITY_KIND: "",
+      AUTOMATION_ENTITY_ID: "",
+      OPTIONS_JSON: JSON.stringify({
+        "entity-kind": "repo",
+        "entity-id": "9",
+      }),
+      AUTOMATION_PAYLOAD_JSON: JSON.stringify({ partitionSpecFile }),
+    });
     assert.equal(
       fs.readFileSync(path.join(tmp, "entity.txt"), "utf8"),
       "repo/9",

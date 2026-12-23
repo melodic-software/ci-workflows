@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
   mkdirSync,
@@ -71,16 +70,19 @@ async function emit(otelDir: string, stage: Stage, leg: Leg) {
     (telemetryInputs[name] ?? "").replace(/^.*inputs\.leg-id.*$/u, legId);
   const payloadFile = path.join(artifact, "payload.json");
   const telemetryFile = path.join(artifact, "telemetry.jsonl");
-  const staged = spawnSync(
-    process.execPath,
-    [
+  const { buildTelemetryPayload } = await import(
+    String(
       path.join(
         ROOT,
         ".github/actions/publish-stage-telemetry/stage-payload.mjs",
       ),
-    ],
-    {
-      env: {
+    )
+  );
+  mkdirSync(artifact, { recursive: true });
+  writeFileSync(
+    payloadFile,
+    JSON.stringify(
+      buildTelemetryPayload({
         PIPELINE_NAME: "run-agent-stage",
         STAGE: stage,
         LEG_ID: input("leg-id"),
@@ -96,12 +98,9 @@ async function emit(otelDir: string, stage: Stage, leg: Leg) {
         OTEL_FILE: telemetryFile,
         LIFECYCLE_FILE: path.join(artifact, "lifecycle-event.v1.jsonl"),
         ROLLUP_FILE: path.join(artifact, "rollup.jsonl"),
-        PAYLOAD_FILE: payloadFile,
-      },
-      encoding: "utf8",
-    },
+      }),
+    ),
   );
-  assert.equal(staged.status, 0, staged.stderr);
   await executeCommandAsync({
     command: "emit-telemetry",
     workspaceDir: ROOT,
