@@ -110,6 +110,8 @@ runs:
     - name: Fail on contract or draft policy failure
       if: ${{ !cancelled() && (steps.contract.outcome != 'success' || steps.draft.outcome != 'success') }}
       shell: bash
-      run: |
-        echo "::error::pr-contract: the pull-request contract or draft policy failed; see the steps above."
-        exit 1
+      env:
+        CONTRACT_OUTCOME: ${{ steps.contract.outcome }}
+        HOLD_RESULT: ${{ steps.contract.outputs.hold }}
+        PULL_REQUEST_URL: ${{ github.event.pull_request.html_url }}
+      run: bash "$GITHUB_ACTION_PATH/report-failure.sh"
