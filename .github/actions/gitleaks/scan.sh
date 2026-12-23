@@ -13,7 +13,8 @@ if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
     --map 'standards-ref=STANDARDS_REF=main' \
     --map 'report-format=REPORT_FORMAT=' \
     --map 'report-path=REPORT_PATH=' \
-    --map 'redact=REDACT=true')"
+    --map 'redact=REDACT=true' \
+    --map 'report-only=REPORT_ONLY=false')"
   eval "$_merged_opts"
 fi
 
@@ -24,6 +25,7 @@ LOG_OPTS="${LOG_OPTS:-}"
 PATH_TO_SCAN="${PATH_TO_SCAN:-}"
 REDACT="${REDACT:-}"
 REPORT_FORMAT="${REPORT_FORMAT:-}"
+REPORT_ONLY="${REPORT_ONLY:-false}"
 REPORT_PATH="${REPORT_PATH:-}"
 SCAN_MODE="${SCAN_MODE:-}"
 # shellcheck source=../_shared/prepend-ci-bin.sh
@@ -95,6 +97,20 @@ if [[ "$REDACT" == false ]]; then
   echo "::notice::gitleaks: redact=false is deprecated and ignored; secret values are always redacted."
 fi
 
+case "$REPORT_ONLY" in
+  false) ;;
+  true)
+    if [[ "$SCAN_MODE" != git || -n "${REPORT_FORMAT// /}" || -n "${REPORT_PATH// /}" ]]; then
+      echo '::error::gitleaks: report-only needs scan-mode git and no report-format or report-path'
+      exit 2
+    fi
+    ;;
+  *)
+    echo '::error::gitleaks: report-only must resolve to true or false'
+    exit 2
+    ;;
+esac
+
 if [[ -n "${REPORT_FORMAT// /}" || -n "${REPORT_PATH// /}" ]]; then
   if [[ -z "${REPORT_FORMAT// /}" || -z "${REPORT_PATH// /}" ]]; then
     echo "::error::gitleaks: report-format and report-path must be supplied together"
@@ -147,12 +163,27 @@ if [[ "$SCAN_MODE" == git ]]; then
   args+=("--log-opts=$LOG_OPTS")
 fi
 args+=(--config "$CONFIG" --no-banner --redact)
+findings_status=1
+if [[ "$REPORT_ONLY" == true ]]; then
+  findings_status=0
+  scratch="$(mktemp -d "${RUNNER_TEMP:?RUNNER_TEMP is required}/gitleaks.XXXXXXXX")"
+  trap 'rm -rf -- "$scratch"' EXIT
+  REPORT_FORMAT=json
+  REPORT_PATH="$scratch/report.json"
+  args+=(--exit-code "$findings_status")
+fi
 if [[ -n "${REPORT_FORMAT// /}" ]]; then
   args+=(--report-format "$REPORT_FORMAT" --report-path "$REPORT_PATH")
 fi
 
+scan=(timeout --kill-after=10s "${TIME_LIMIT:?TIME_LIMIT is required}" gitleaks "${args[@]}")
 status=0
-timeout --kill-after=10s "${TIME_LIMIT:?TIME_LIMIT is required}" gitleaks "${args[@]}" || status=$?
+if [[ "$REPORT_ONLY" == true ]]; then
+  "${scan[@]}" >"$scratch/log" 2>&1 || status=$?
+  cat -- "$scratch/log"
+else
+  "${scan[@]}" || status=$?
+fi
 
 if ((status == 124)); then
   scanned="$PATH_TO_SCAN"
@@ -167,7 +198,7 @@ if ((status == 124)); then
   exit "$status"
 fi
 
-if ((status != 0 && status != 1)); then
+if ((status != 0 && status != findings_status)); then
   echo "::error::gitleaks failed before completing a trustworthy scan (exit $status)."
   exit "$status"
 fi
@@ -220,6 +251,10 @@ if [[ -n "${REPORT_PATH// /}" ]]; then
       fi
       ;;
   esac
+fi
+
+if [[ "$REPORT_ONLY" == true ]]; then
+  bash "$(dirname -- "${BASH_SOURCE[0]}")/summarize.sh" "$REPORT_PATH" "$scratch/log"
 fi
 
 exit "$status"

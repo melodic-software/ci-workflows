@@ -35,7 +35,10 @@ inputs:
   options-json:
     description: >-
       Optional JSON object carrying kebab-case action options (path, scan-mode,
-      log-opts, config, standards-ref, report-format, report-path, redact).
+      log-opts, config, standards-ref, report-format, report-path, redact,
+      report-only). `report-only: true` with scan-mode `git` writes the rule,
+      place and date of each finding to the job summary and passes; a scan
+      that stops early or reads no commit still fails.
     default: '{}'
 
 runs:

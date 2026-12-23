@@ -1,0 +1,44 @@
+name: Scan Code
+description: >-
+  Scan the checked-out code for security bugs with Opengrep and the security
+  rules of semgrep/semgrep-rules, both pinned by version and checksum. The
+  code never leaves the runner. Findings go to the job summary as rule, file
+  and line, never as code, and do not fail the step. A crash, a failed
+  download or a scan that read no file does. Two groups of rules are left out:
+  secrets, which the gitleaks action scans, and unpinned actions, which the
+  zizmor action audits.
+
+inputs:
+  version:
+    description: Exact Opengrep version to install.
+    default: 2.1.0
+  sha256:
+    description: >-
+      SHA-256 of the opengrep_linux_x86 release asset for `version`. Change
+      together with `version`.
+    default: d6a68a84c01a3d8ee933f60847decf1b4d0fd7791a26833b32b95922baf28974
+  rules-commit:
+    description: >-
+      Commit of semgrep/semgrep-rules to take the rules from. Their license
+      allows internal business use only: scan your own code, and never copy
+      the rules into a repository.
+    default: bcee624f7732fd29d7fea9a3256a4aa9d3a9bbe3
+  rules-sha256:
+    description: >-
+      SHA-256 of the tar archive scan.sh makes of the rules it selects. Change
+      together with `rules-commit`.
+    default: dabc75eeee37eb80def6befde1ae1728d637b09cbdf0815ed3b4d03a8f21cfdc
+
+runs:
+  using: composite
+  steps:
+    - name: Scan for security bugs
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        SHA256: ${{ inputs.sha256 }}
+        SHA256_ARM64: 3abfc87d66f208efd143a1b408d489af934cea7d9968ab1f37dca001f9886092
+        RULES_COMMIT: ${{ inputs.rules-commit }}
+        RULES_SHA256: ${{ inputs.rules-sha256 }}
+        TIME_LIMIT: 10m
+      run: bash "$GITHUB_ACTION_PATH/scan.sh"

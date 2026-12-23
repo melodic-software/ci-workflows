@@ -14,6 +14,19 @@ cat >"$temporary_directory/bin/gitleaks" <<'FAKE'
 printf '%s\0' "$@" >"$CAPTURED_ARGS"
 case "$FAKE_MODE" in
 clean) exit 0 ;;
+report-only-*)
+  while (($# > 0)); do
+    [[ "$1" != --report-path ]] || report="$2"
+    shift
+  done
+  echo "INF ${FAKE_COMMITS:-2} commits scanned." >&2
+  case "$FAKE_MODE" in
+    report-only-clean) printf '[]\n' >"$report" ;;
+    report-only-finding) cp -- "$FAKE_REPORT" "$report" ;;
+    report-only-partial) cp -- "$FAKE_REPORT" "$report"; exit 1 ;;
+  esac
+  exit 0
+  ;;
 finding) exit 1 ;;
 error) exit 7 ;;
 slow) exec sleep 60 ;;
@@ -287,6 +300,60 @@ git -C "$pull_clone" remote set-url origin "file://$full_repository"
 deepen_clone "$pull_clone" true
 assert_missing_blobs "$pull_clone" 0
 run_slow_case 'full-blobs completes a pull request checkout after a failed fetch' git "$pull_clone" 'take large generated files'
+
+run_report_only_case() {
+  local name="$1" wanted_status="$2" mode="$3" wanted_text="$4" output status=0
+  rm -f -- "$temporary_directory/args" "$temporary_directory/summary"
+  rm -rf -- "$temporary_directory/report-only-temp"
+  mkdir -- "$temporary_directory/report-only-temp"
+  output="$(
+    CAPTURED_ARGS="$temporary_directory/args" \
+      CONFIG="$temporary_directory/config.toml" \
+      FAKE_MODE="$mode" \
+      FAKE_REPORT="$temporary_directory/history-report.json" \
+      GITHUB_REPOSITORY=owner/private \
+      GITHUB_SERVER_URL=https://github.com \
+      GITHUB_STEP_SUMMARY="$temporary_directory/summary" \
+      GITHUB_WORKSPACE="$temporary_directory" \
+      LOG_OPTS=--all \
+      PATH="$temporary_directory/bin:$PATH" \
+      PATH_TO_SCAN="$full_repository" \
+      REDACT=true \
+      REPORT_ONLY=true \
+      RUNNER_TEMP="$temporary_directory/report-only-temp" \
+      SCAN_MODE="${5:-git}" \
+      bash "$action_dir/scan.sh" 2>&1
+  )" || status=$?
+  if [[ -f "$temporary_directory/summary" ]]; then
+    output+="$(<"$temporary_directory/summary")"
+  fi
+  if [[ "$status" != "$wanted_status" || "$output" != *"$wanted_text"* ]]; then
+    echo "$name: expected exit $wanted_status and '$wanted_text', got $status" >&2
+    echo "$output" >&2
+    return 1
+  fi
+  if grep -E 'raw-test-secret|ci-test@example' <<<"$output" >/dev/null; then
+    echo "$name: a secret, commit message or address reached the output" >&2
+    return 1
+  fi
+  if [[ -n "$(ls -A "$temporary_directory/report-only-temp")" ]]; then
+    echo "$name: the report outlived the scan" >&2
+    return 1
+  fi
+  echo "ok: $name"
+}
+
+cat >"$temporary_directory/history-report.json" <<'JSON'
+[{"RuleID":"test-rule","File":"src/a b.js","StartLine":7,"Commit":"0123456789abcdef0123456789abcdef01234567","Date":"2026-01-02T03:04:05Z","Email":"ci-test@example.invalid","Message":"raw-test-secret","Match":"raw-test-secret","Secret":"raw-test-secret"}]
+JSON
+# shellcheck disable=SC2016 # The backticks are Markdown code spans.
+run_report_only_case 'report-only passes on a finding and names its place' 0 report-only-finding \
+  '| `test-rule` | [`src/a b.js:7`](https://github.com/owner/private/blob/0123456789abcdef0123456789abcdef01234567/src/a%20b.js#L7) | 2026-01-02 |'
+run_report_only_case 'report-only says how much a clean scan read' 0 report-only-clean 'read 2 commits and found no possible secrets'
+run_report_only_case 'report-only fails when gitleaks stops early, whatever it found' 1 report-only-partial 'before completing a trustworthy scan'
+FAKE_COMMITS=0 run_report_only_case 'report-only fails when no commit was read' 2 report-only-clean 'read no commit'
+run_report_only_case 'report-only fails without a report' 2 report-only-missing 'did not produce a regular report file'
+run_report_only_case 'report-only rejects a directory scan' 2 report-only-clean 'report-only needs scan-mode git' dir
 
 mkdir -- "$temporary_directory/git-bin"
 cat >"$temporary_directory/git-bin/git" <<'FAKE_GIT'
