@@ -30,6 +30,17 @@ assert_contains() {
   fi
 }
 
+assert_fails() {
+  local label=$1
+  shift
+  if "$@" >/dev/null 2>&1; then
+    FAIL=$((FAIL + 1))
+    echo "FAIL: $label" >&2
+  else
+    PASS=$((PASS + 1))
+  fi
+}
+
 FAKE_BIN="$TMP/bin"
 mkdir -p "$FAKE_BIN"
 cat >"$FAKE_BIN/curl" <<'EOF'
@@ -135,6 +146,20 @@ reset_logs() {
   rm -f "$STATE_DIR/oidc_calls" "$STATE_DIR/broker_calls"
 }
 
+run_mint() {
+  reset_logs
+  env PATH="$FAKE_BIN:$PATH" FAKE_LOG_BODY="$BODY_LOG" \
+    BROKER_URL="https://broker.example/api/token" BROKER_AUDIENCE="melodic-lanes-token-broker" \
+    ACTIONS_ID_TOKEN_REQUEST_URL="https://oidc.example/id?x=1" ACTIONS_ID_TOKEN_REQUEST_TOKEN="req-tok" \
+    RUNNER_TEMP="$TMP" GITHUB_OUTPUT="$OUT" GITHUB_STEP_SUMMARY="$SUM" \
+    "$@" bash "$MINT_SH"
+}
+
+GRANT_ENV=(
+  BROKER_AUDIENCE="lanes-broker" LANE="upstream-apply-changelog" ACTIVITY="apply"
+  GITHUB_REPOSITORY_ID="123456" GITHUB_API_URL="https://api.example.test"
+)
+
 reset_logs
 EXISTING_TOKEN="ghs_preexisting" BROKER_URL="https://broker.example/token" BROKER_AUDIENCE="aud" \
   LANE="implement-work-item" ACTIVITY="resolve-issue" GITHUB_OUTPUT="$OUT" \
@@ -147,25 +172,13 @@ BROKER_URL="" BROKER_AUDIENCE="" LANE="implement-work-item" ACTIVITY="resolve-is
 assert_eq "" "$(cat "$OUT")" "skips when broker inputs are empty by default"
 
 reset_logs
-if BROKER_URL="" BROKER_AUDIENCE="" LANE="implement-work-item" ACTIVITY="resolve-issue" \
+assert_fails "require-broker=true should fail when broker-url is empty" env \
+  BROKER_URL="" BROKER_AUDIENCE="" LANE="implement-work-item" ACTIVITY="resolve-issue" \
   OPTIONS_JSON='{"require-broker":true}' GITHUB_OUTPUT="$OUT" GITHUB_STEP_SUMMARY="$SUM" \
-  bash "$MINT_SH" >/dev/null 2>&1; then
-  FAIL=$((FAIL + 1))
-  echo "FAIL: require-broker=true should fail when broker-url is empty" >&2
-else
-  PASS=$((PASS + 1))
-fi
+  bash "$MINT_SH"
 assert_contains "$(cat "$OUT")" "failure-reason=lane-token-unconfigured:" "sets failure-reason when require-broker fails"
 
-reset_logs
-stdout=$(
-  PATH="$FAKE_BIN:$PATH" FAKE_LOG_BODY="$BODY_LOG" \
-    BROKER_URL="https://broker.example/api/token" BROKER_AUDIENCE="melodic-lanes-token-broker" \
-    LANE="implement-work-item" ACTIVITY="open-pr" \
-    ACTIONS_ID_TOKEN_REQUEST_URL="https://oidc.example/id?x=1" ACTIONS_ID_TOKEN_REQUEST_TOKEN="req-tok" \
-    RUNNER_TEMP="$TMP" GITHUB_OUTPUT="$OUT" GITHUB_STEP_SUMMARY="$SUM" \
-    bash "$MINT_SH"
-)
+stdout=$(run_mint LANE="implement-work-item" ACTIVITY="open-pr")
 assert_eq "token=ghs_minted_xyz" "$(cat "$OUT")" "writes minted token output"
 assert_eq '{"lane":"implement-work-item","activity":"open-pr"}' "$(cat "$BODY_LOG")" "sends lane and activity without pr_number"
 assert_eq "$(printf 'Authorization: bearer req-tok\nAuthorization: Bearer oidc-jwt-123')" "$(cat "$FAKE_STDIN_LOG")" "sends each request its authorization header on stdin"
@@ -174,26 +187,15 @@ assert_eq "0" "$(grep -cE 'req-tok|oidc-jwt-123' "$FAKE_ARGV_LOG" || true)" "kee
 assert_eq "1" "$(grep -c '::add-mask::oidc-jwt-123' <<<"$stdout")" "masks OIDC token"
 assert_eq "1" "$(grep -c '::add-mask::ghs_minted_xyz' <<<"$stdout")" "masks minted token"
 
-reset_logs
-PATH="$FAKE_BIN:$PATH" FAKE_LOG_BODY="$BODY_LOG" \
-  BROKER_URL="https://broker.example/api/token" BROKER_AUDIENCE="melodic-lanes-token-broker" \
-  LANE="unblock-pull-request" ACTIVITY="unblock" PR_NUMBER="42" \
-  ACTIONS_ID_TOKEN_REQUEST_URL="https://oidc.example/id" ACTIONS_ID_TOKEN_REQUEST_TOKEN="req-tok" \
-  RUNNER_TEMP="$TMP" GITHUB_OUTPUT="$OUT" GITHUB_STEP_SUMMARY="$SUM" \
-  bash "$MINT_SH" >/dev/null
+run_mint LANE="unblock-pull-request" ACTIVITY="unblock" PR_NUMBER="42" \
+  ACTIONS_ID_TOKEN_REQUEST_URL="https://oidc.example/id" >/dev/null
 assert_eq '{"lane":"unblock-pull-request","activity":"unblock","pr_number":42}' "$(cat "$BODY_LOG")" "sends numeric pr_number"
 
-reset_logs
 grant_resp='{"token":"ghs_grant_ok","expires_at":"2026-12-21T21:00:00Z","mint_id":"999-1","effect":"pull-request-write","permissions":{"contents":"read","pull_requests":"write","issues":"read"},"lane":"upstream-apply-changelog","activity":"apply","repository_ids":[123456],"rate_limit":{"remaining":4900,"limit":5000,"reset":1767229200}}'
 stdout=$(
-  PATH="$FAKE_BIN:$PATH" FAKE_LOG_BODY="$BODY_LOG" FAKE_BROKER_BODY="$grant_resp" \
-    BROKER_URL="https://broker.example/api/token" BROKER_AUDIENCE="lanes-broker" \
-    LANE="upstream-apply-changelog" ACTIVITY="apply" \
-    OPTIONS_JSON='{"require-broker":true,"release":"1.2.3","effect":"pull-request-write","contents":"read","pull-requests":"write","issues":"read"}' \
-    GITHUB_REPOSITORY_ID="123456" GITHUB_API_URL="https://api.example.test" \
-    ACTIONS_ID_TOKEN_REQUEST_URL="https://oidc.example/id?x=1" ACTIONS_ID_TOKEN_REQUEST_TOKEN="req-tok" \
-    RUNNER_TEMP="$TMP" GITHUB_OUTPUT="$OUT" GITHUB_STEP_SUMMARY="$SUM" \
-    bash "$MINT_SH"
+  run_mint "${GRANT_ENV[@]}" \
+    FAKE_BROKER_BODY="$grant_resp" \
+    OPTIONS_JSON='{"require-broker":true,"release":"1.2.3","effect":"pull-request-write","contents":"read","pull-requests":"write","issues":"read"}'
 )
 assert_eq '{"lane":"upstream-apply-changelog","activity":"apply","release":"1.2.3"}' "$(cat "$BODY_LOG")" "sends release in broker payload"
 assert_contains "$(cat "$OUT")" "token=ghs_grant_ok" "outputs token on matching grant"
@@ -203,140 +205,69 @@ assert_contains "$stdout" "api-budget: mint lanes-app core remaining=4900 used=1
 assert_eq "0" "$(grep -c '::notice title=api-budget::' <<<"$stdout" || true)" "does not emit api-budget notice annotation"
 assert_eq "" "$(cat "$FAKE_REVOKE_LOG")" "does not revoke on matching grant"
 
-reset_logs
 bad_grant_resp='{"token":"ghs_overbroad","expires_at":"2026-12-21T21:00:00Z","mint_id":"999-1","effect":"pull-request-write","permissions":{"contents":"write","pull_requests":"write","issues":"read"},"lane":"upstream-apply-changelog","activity":"apply","repository_ids":[123456]}'
-if PATH="$FAKE_BIN:$PATH" FAKE_LOG_BODY="$BODY_LOG" FAKE_BROKER_BODY="$bad_grant_resp" \
-  BROKER_URL="https://broker.example/api/token" BROKER_AUDIENCE="lanes-broker" \
-  LANE="upstream-apply-changelog" ACTIVITY="apply" \
-  OPTIONS_JSON='{"effect":"pull-request-write","contents":"read","pull-requests":"write","issues":"read"}' \
-  GITHUB_REPOSITORY_ID="123456" GITHUB_API_URL="https://api.example.test" \
-  ACTIONS_ID_TOKEN_REQUEST_URL="https://oidc.example/id?x=1" ACTIONS_ID_TOKEN_REQUEST_TOKEN="req-tok" \
-  RUNNER_TEMP="$TMP" GITHUB_OUTPUT="$OUT" GITHUB_STEP_SUMMARY="$SUM" \
-  bash "$MINT_SH" >/dev/null 2>&1; then
-  FAIL=$((FAIL + 1))
-  echo "FAIL: grant mismatch must fail closed" >&2
-else
-  PASS=$((PASS + 1))
-fi
+assert_fails "grant mismatch must fail closed" run_mint "${GRANT_ENV[@]}" \
+  FAKE_BROKER_BODY="$bad_grant_resp" \
+  OPTIONS_JSON='{"effect":"pull-request-write","contents":"read","pull-requests":"write","issues":"read"}'
 assert_eq "https://api.example.test/installation/token" "$(cat "$FAKE_REVOKE_LOG")" "revokes token via DELETE /installation/token on grant mismatch"
 assert_contains "$(cat "$OUT")" "failure-reason=effect-mismatch:" "sets effect-mismatch failure-reason"
 assert_eq "0" "$(grep -c '^token=' "$OUT" || true)" "never outputs revoked token"
 
-reset_logs
 missing_mint_id_resp='{"token":"ghs_nomint","effect":"pull-request-write","permissions":{"contents":"read","pull_requests":"write","issues":"read"},"lane":"upstream-apply-changelog","activity":"apply","repository_ids":[123456]}'
-if PATH="$FAKE_BIN:$PATH" FAKE_LOG_BODY="$BODY_LOG" FAKE_BROKER_BODY="$missing_mint_id_resp" \
-  BROKER_URL="https://broker.example/api/token" BROKER_AUDIENCE="lanes-broker" \
-  LANE="upstream-apply-changelog" ACTIVITY="apply" \
-  OPTIONS_JSON='{"effect":"pull-request-write","contents":"read","pull-requests":"write","issues":"read"}' \
-  GITHUB_REPOSITORY_ID="123456" GITHUB_API_URL="https://api.example.test" \
-  ACTIONS_ID_TOKEN_REQUEST_URL="https://oidc.example/id?x=1" ACTIONS_ID_TOKEN_REQUEST_TOKEN="req-tok" \
-  RUNNER_TEMP="$TMP" GITHUB_OUTPUT="$OUT" GITHUB_STEP_SUMMARY="$SUM" \
-  bash "$MINT_SH" >/dev/null 2>&1; then
-  FAIL=$((FAIL + 1))
-  echo "FAIL: missing mint_id in grant mode must fail closed" >&2
-else
-  PASS=$((PASS + 1))
-fi
+assert_fails "missing mint_id in grant mode must fail closed" run_mint "${GRANT_ENV[@]}" \
+  FAKE_BROKER_BODY="$missing_mint_id_resp" \
+  OPTIONS_JSON='{"effect":"pull-request-write","contents":"read","pull-requests":"write","issues":"read"}'
 assert_eq "https://api.example.test/installation/token" "$(cat "$FAKE_REVOKE_LOG")" "revokes token when mint_id is missing"
 
-reset_logs
-PATH="$FAKE_BIN:$PATH" FAKE_LOG_BODY="$BODY_LOG" \
+run_mint \
   FAKE_OIDC_FAIL_FIRST="22" FAKE_OIDC_HEADERS="HTTP/2 503\r\nRetry-After: 0\r\n\r\n" \
   RETRY_BACKOFF_CSV="0,0" RETRY_BUDGET_SECONDS="60" \
-  BROKER_URL="https://broker.example/api/token" BROKER_AUDIENCE="lanes-broker" \
-  LANE="implement-work-item" ACTIVITY="open-pr" \
-  ACTIONS_ID_TOKEN_REQUEST_URL="https://oidc.example/id?x=1" ACTIONS_ID_TOKEN_REQUEST_TOKEN="req-tok" \
-  RUNNER_TEMP="$TMP" GITHUB_OUTPUT="$OUT" GITHUB_STEP_SUMMARY="$SUM" \
-  bash "$MINT_SH" >/dev/null
+  BROKER_AUDIENCE="lanes-broker" LANE="implement-work-item" ACTIVITY="open-pr" >/dev/null
 assert_eq "2" "$(cat "$STATE_DIR/oidc_calls")" "retries transient OIDC 503 once and succeeds"
 assert_eq "token=ghs_minted_xyz" "$(cat "$OUT")" "outputs token after OIDC retry"
 
-reset_logs
-PATH="$FAKE_BIN:$PATH" FAKE_LOG_BODY="$BODY_LOG" \
+run_mint \
   FAKE_BROKER_FAIL_FIRST_STATUS="503" FAKE_BROKER_FAIL_FIRST_BODY='{"reason":"github-rate-limited","limit":"primary","resource":"core"}' \
   FAKE_BROKER_FAIL_FIRST_HEADERS="HTTP/2 503\r\nRetry-After: 0\r\n\r\n" \
   RETRY_BACKOFF_CSV="0,0" RETRY_JITTER_MAX="0" RETRY_BUDGET_SECONDS="60" \
-  BROKER_URL="https://broker.example/api/token" BROKER_AUDIENCE="lanes-broker" \
-  LANE="implement-work-item" ACTIVITY="open-pr" \
-  ACTIONS_ID_TOKEN_REQUEST_URL="https://oidc.example/id?x=1" ACTIONS_ID_TOKEN_REQUEST_TOKEN="req-tok" \
-  RUNNER_TEMP="$TMP" GITHUB_OUTPUT="$OUT" GITHUB_STEP_SUMMARY="$SUM" \
-  bash "$MINT_SH" >/dev/null
+  BROKER_AUDIENCE="lanes-broker" LANE="implement-work-item" ACTIVITY="open-pr" >/dev/null
 assert_eq "2" "$(cat "$STATE_DIR/broker_calls")" "retries broker 503 github-rate-limited within budget"
 assert_eq "token=ghs_minted_xyz" "$(cat "$OUT")" "outputs token after broker 503 retry"
 
-reset_logs
-if PATH="$FAKE_BIN:$PATH" FAKE_LOG_BODY="$BODY_LOG" \
+assert_fails "Retry-After exceeding 60s budget must fail closed without retrying" run_mint \
   FAKE_BROKER_FAIL_FIRST_STATUS="503" FAKE_BROKER_FAIL_FIRST_BODY='{"reason":"github-rate-limited","limit":"primary","resource":"core"}' \
   FAKE_BROKER_FAIL_FIRST_HEADERS="HTTP/2 503\r\nRetry-After: 120\r\n\r\n" \
   RETRY_BACKOFF_CSV="0,0" RETRY_BUDGET_SECONDS="60" \
-  BROKER_URL="https://broker.example/api/token" BROKER_AUDIENCE="lanes-broker" \
-  LANE="implement-work-item" ACTIVITY="open-pr" \
-  ACTIONS_ID_TOKEN_REQUEST_URL="https://oidc.example/id?x=1" ACTIONS_ID_TOKEN_REQUEST_TOKEN="req-tok" \
-  RUNNER_TEMP="$TMP" GITHUB_OUTPUT="$OUT" GITHUB_STEP_SUMMARY="$SUM" \
-  bash "$MINT_SH" >/dev/null 2>&1; then
-  FAIL=$((FAIL + 1))
-  echo "FAIL: Retry-After exceeding 60s budget must fail closed without retrying" >&2
-else
-  PASS=$((PASS + 1))
-fi
+  BROKER_AUDIENCE="lanes-broker" LANE="implement-work-item" ACTIVITY="open-pr"
 assert_eq "1" "$(cat "$STATE_DIR/broker_calls")" "does not retry when Retry-After exceeds 60s budget"
 assert_contains "$(cat "$OUT")" "past the 1-minute retry budget" "records budget exhaustion in failure-reason"
 
-reset_logs
-if PATH="$FAKE_BIN:$PATH" FAKE_LOG_BODY="$BODY_LOG" FAKE_BROKER_STATUS="403" \
-  FAKE_BROKER_BODY='{"reason":"bot-actor"}' \
-  BROKER_URL="https://broker.example/api/token" BROKER_AUDIENCE="melodic-lanes-token-broker" \
-  LANE="implement-work-item" ACTIVITY="resolve-issue" \
-  ACTIONS_ID_TOKEN_REQUEST_URL="https://oidc.example/id?x=1" ACTIONS_ID_TOKEN_REQUEST_TOKEN="req-tok" \
-  RUNNER_TEMP="$TMP" GITHUB_OUTPUT="$OUT" GITHUB_STEP_SUMMARY="$SUM" \
-  bash "$MINT_SH" >/dev/null 2>&1; then
-  FAIL=$((FAIL + 1))
-  echo "FAIL: non-200 should fail closed" >&2
-else
-  PASS=$((PASS + 1))
-fi
+assert_fails "non-200 should fail closed" run_mint \
+  FAKE_BROKER_STATUS="403" FAKE_BROKER_BODY='{"reason":"bot-actor"}' \
+  LANE="implement-work-item" ACTIVITY="resolve-issue"
 assert_eq "0" "$(grep -c '^token=' "$OUT" || true)" "writes no token on 403"
 assert_eq "1" "$(grep -c 'reason: bot-actor' "$SUM")" "logs denial reason to step summary"
 
-reset_logs
-PATH="$FAKE_BIN:$PATH" FAKE_LOG_BODY="$BODY_LOG" FAKE_BROKER_STATUS="403" \
-  FAKE_BROKER_BODY='{"reason":"kill-switch"}' \
+run_mint \
+  FAKE_BROKER_STATUS="403" FAKE_BROKER_BODY='{"reason":"kill-switch"}' \
   OPTIONS_JSON='{"kill-switch-ok":true}' \
-  BROKER_URL="https://broker.example/api/token" BROKER_AUDIENCE="melodic-lanes-token-broker" \
-  LANE="merge-pull-request" ACTIVITY="merge" \
-  ACTIONS_ID_TOKEN_REQUEST_URL="https://oidc.example/id?x=1" ACTIONS_ID_TOKEN_REQUEST_TOKEN="req-tok" \
-  RUNNER_TEMP="$TMP" GITHUB_OUTPUT="$OUT" GITHUB_STEP_SUMMARY="$SUM" \
-  bash "$MINT_SH" >/dev/null
+  LANE="merge-pull-request" ACTIVITY="merge" >/dev/null
 assert_eq "$(printf 'skip-status=skipped-kill-switch\nskip-reason=kill-switch')" "$(cat "$OUT")" "skips cleanly on 403 kill-switch via options-json kill-switch-ok"
 assert_eq "1" "$(grep -c 'HTTP 403, reason: kill-switch' "$SUM")" "logs kill-switch skip to step summary"
 
-reset_logs
-if PATH="$FAKE_BIN:$PATH" FAKE_LOG_BODY="$BODY_LOG" FAKE_BROKER_STATUS="403" \
-  FAKE_BROKER_BODY='{"reason":"kill-switch"}' \
-  BROKER_URL="https://broker.example/api/token" BROKER_AUDIENCE="melodic-lanes-token-broker" \
-  LANE="implement-work-item" ACTIVITY="resolve-issue" \
-  ACTIONS_ID_TOKEN_REQUEST_URL="https://oidc.example/id?x=1" ACTIONS_ID_TOKEN_REQUEST_TOKEN="req-tok" \
-  RUNNER_TEMP="$TMP" GITHUB_OUTPUT="$OUT" GITHUB_STEP_SUMMARY="$SUM" \
-  bash "$MINT_SH" >/dev/null 2>&1; then
-  FAIL=$((FAIL + 1))
-  echo "FAIL: 403 kill-switch without opt-in should fail closed" >&2
-else
-  PASS=$((PASS + 1))
-fi
+assert_fails "403 kill-switch without opt-in should fail closed" run_mint \
+  FAKE_BROKER_STATUS="403" FAKE_BROKER_BODY='{"reason":"kill-switch"}' \
+  LANE="implement-work-item" ACTIVITY="resolve-issue"
 assert_eq "0" "$(grep -c '^token=' "$OUT" || true)" "writes no token on opt-out 403 kill-switch"
 
 for bad_case in "http://broker.example/token|42|{}" "https://broker.example/token|abc|{}" "https://broker.example/token||{\"release\":\"v1.0\"}" "https://broker.example/token||{\"unknown\":1}"; do
   IFS='|' read -r bad_url bad_pr bad_opts <<<"$bad_case"
   reset_logs
-  if BROKER_URL="$bad_url" BROKER_AUDIENCE="aud" LANE="implement-work-item" ACTIVITY="open-pr" \
+  assert_fails "invalid input ($bad_case) should fail closed" env \
+    BROKER_URL="$bad_url" BROKER_AUDIENCE="aud" LANE="implement-work-item" ACTIVITY="open-pr" \
     PR_NUMBER="$bad_pr" OPTIONS_JSON="$bad_opts" ACTIONS_ID_TOKEN_REQUEST_URL="https://oidc.example/id" \
     ACTIONS_ID_TOKEN_REQUEST_TOKEN="req-tok" GITHUB_OUTPUT="$OUT" \
-    bash "$MINT_SH" >/dev/null 2>&1; then
-    FAIL=$((FAIL + 1))
-    echo "FAIL: invalid input ($bad_case) should fail closed" >&2
-  else
-    PASS=$((PASS + 1))
-  fi
+    bash "$MINT_SH"
 done
 
 echo "mint-lane-token tests: PASS=$PASS FAIL=$FAIL"

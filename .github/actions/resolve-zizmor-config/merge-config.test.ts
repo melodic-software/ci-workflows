@@ -14,6 +14,8 @@ import { fileURLToPath } from "node:url";
 
 import { isFullZizmorConfig, mergeZizmorConfigs } from "./merge-config.mjs";
 
+const MERGE_CLI = fileURLToPath(new URL("merge-config.mjs", import.meta.url));
+
 const BASE_CONFIG = `rules:
   dependabot-cooldown:
     config:
@@ -414,7 +416,7 @@ test("the command prints where each overlay ignore came from", () => {
     const printed = execFileSync(
       process.execPath,
       [
-        fileURLToPath(new URL("merge-config.mjs", import.meta.url)),
+        MERGE_CLI,
         ...["--base", base, "--overlay", overlay, "--output", output],
       ],
       { encoding: "utf8" },
@@ -721,7 +723,7 @@ test("the command reads workflows from the repository that holds the overlay", (
     const printed = execFileSync(
       process.execPath,
       [
-        fileURLToPath(new URL("merge-config.mjs", import.meta.url)),
+        MERGE_CLI,
         ...["--base", base, "--overlay", overlay, "--output", output],
         "--allow-full-config",
       ],
@@ -758,7 +760,7 @@ test("a second workflows folder cannot redirect a step entry", (context) => {
     spawnSync(
       process.execPath,
       [
-        fileURLToPath(new URL("merge-config.mjs", import.meta.url)),
+        MERGE_CLI,
         ...["--base", base, "--head-overlay", overlay],
         ...["--overlay", overlay, "--output", output],
       ],

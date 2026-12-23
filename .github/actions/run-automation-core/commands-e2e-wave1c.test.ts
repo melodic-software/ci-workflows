@@ -9,66 +9,46 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import test from "node:test";
 
+import { Ajv } from "ajv";
 import { unsealLanePayload } from "#automation-core/agent-execution";
 import { executeCommandAsync } from "./cli.ts";
 
-interface SchemaValidator {
-  (data: unknown): boolean;
-  errors?: unknown;
-}
-
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
 
-function createDraft07ValidatorFromPath(schemaPath: string): SchemaValidator {
-  const req = createRequire(import.meta.url);
-  const mod = req("ajv") as
-    | { default?: new (opts: Record<string, unknown>) => unknown }
-    | (new (
-        opts: Record<string, unknown>,
-      ) => unknown);
-  const AjvConstructor =
-    typeof mod === "function"
-      ? mod
-      : (mod?.default as new (
-          opts: Record<string, unknown>,
-        ) => {
-          compile: (schema: unknown) => SchemaValidator;
-        });
-  const ajv = new (
-    AjvConstructor as new (
-      opts: Record<string, unknown>,
-    ) => { compile: (schema: unknown) => SchemaValidator }
-  )({
-    allErrors: true,
-    strict: false,
-  });
-  const schema = JSON.parse(readFileSync(schemaPath, "utf8")) as unknown;
-  return ajv.compile(schema);
+function createDraft07ValidatorFromPath(schemaPath: string) {
+  return new Ajv({ allErrors: true, strict: false }).compile(
+    JSON.parse(readFileSync(schemaPath, "utf8")),
+  );
 }
 
-function runGit(
-  cwd: string,
-  emptyGitConfig: string,
-  args: readonly string[],
-): string {
-  return execFileSync("git", ["-C", cwd, ...args], {
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      GIT_CONFIG_GLOBAL: emptyGitConfig,
-      GIT_CONFIG_NOSYSTEM: "1",
-      GIT_AUTHOR_NAME: "Test Runner",
-      GIT_AUTHOR_EMAIL: "test@example.com",
-      GIT_COMMITTER_NAME: "Test Runner",
-      GIT_COMMITTER_EMAIL: "test@example.com",
-    },
-  }).trim();
+function createRepo(cwd: string, configName = "empty-gitconfig") {
+  const emptyGitConfig = path.join(cwd, configName);
+  writeFileSync(emptyGitConfig, "");
+  const git = (...args: string[]): string =>
+    execFileSync("git", ["-C", cwd, ...args], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GIT_CONFIG_GLOBAL: emptyGitConfig,
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_AUTHOR_NAME: "Test Runner",
+        GIT_AUTHOR_EMAIL: "test@example.com",
+        GIT_COMMITTER_NAME: "Test Runner",
+        GIT_COMMITTER_EMAIL: "test@example.com",
+      },
+    }).trim();
+  const commitAll = (message: string): string => {
+    git("add", ".");
+    git("commit", "-q", "-m", message);
+    return git("rev-parse", "HEAD");
+  };
+  git("init", "-q");
+  return { git, commitAll };
 }
 
 test("Draft-07 capability schemas compile cleanly with Ajv and validate structured outputs", () => {
@@ -316,8 +296,6 @@ test("scan-architecture commands ingest optional telemetry hotspots, strip/seal 
 
 test("mutation-testing commands run consumer suite, enforce per-partition git diff --quiet HEAD, verify SHA-256 chain, and reject tampering", async () => {
   const tmpDir = mkdtempSync(path.join(os.tmpdir(), "wave1c-mut-e2e-"));
-  const emptyGitConfig = path.join(tmpDir, ".empty-gitconfig");
-  writeFileSync(emptyGitConfig, "");
   try {
     mkdirSync(path.join(tmpDir, "src"), { recursive: true });
     writeFileSync(
@@ -358,10 +336,8 @@ test("mutation-testing commands run consumer suite, enforce per-partition git di
       ].join("\n"),
     );
 
-    runGit(tmpDir, emptyGitConfig, ["init", "-q"]);
-    runGit(tmpDir, emptyGitConfig, ["add", "."]);
-    runGit(tmpDir, emptyGitConfig, ["commit", "-q", "-m", "base"]);
-    const baseSha = runGit(tmpDir, emptyGitConfig, ["rev-parse", "HEAD"]);
+    const { git, commitAll } = createRepo(tmpDir, ".empty-gitconfig");
+    const baseSha = commitAll("base");
 
     writeFileSync(
       path.join(tmpDir, "src/math.mjs"),
@@ -375,9 +351,7 @@ test("mutation-testing commands run consumer suite, enforce per-partition git di
         "}",
       ].join("\n"),
     );
-    runGit(tmpDir, emptyGitConfig, ["add", "."]);
-    runGit(tmpDir, emptyGitConfig, ["commit", "-q", "-m", "head"]);
-    const headSha = runGit(tmpDir, emptyGitConfig, ["rev-parse", "HEAD"]);
+    const headSha = commitAll("head");
 
     const resolveRes = await executeCommandAsync({
       command: "resolve-mutation-config",
@@ -461,15 +435,8 @@ test("mutation-testing commands run consumer suite, enforce per-partition git di
       `unexpected killed-count: ${execRes.outputs["result-json"]}`,
     );
     assert.equal(execRes.outputs["survived-count"], "1");
-    assert.equal(
-      runGit(tmpDir, emptyGitConfig, [
-        "status",
-        "--short",
-        "--untracked-files=no",
-      ]),
-      "",
-    );
-    assert.equal(runGit(tmpDir, emptyGitConfig, ["diff", "HEAD"]), "");
+    assert.equal(git("status", "--short", "--untracked-files=no"), "");
+    assert.equal(git("diff", "HEAD"), "");
 
     const triagePrep = await executeCommandAsync({
       command: "prepare-survivor-triage",
@@ -560,8 +527,6 @@ test("mutation-testing commands run consumer suite, enforce per-partition git di
 
 test("build-mutation-partitions seals only budget-retained mutants so capped runs verify cleanly end-to-end", async () => {
   const tmpDir = mkdtempSync(path.join(os.tmpdir(), "wave1c-mut-budget-"));
-  const emptyGitConfig = path.join(tmpDir, "empty-gitconfig");
-  writeFileSync(emptyGitConfig, "");
   try {
     writeFileSync(
       path.join(tmpDir, "automation.json"),
@@ -597,10 +562,8 @@ test("build-mutation-partitions seals only budget-retained mutants so capped run
       ].join("\n"),
     );
 
-    runGit(tmpDir, emptyGitConfig, ["init", "-q"]);
-    runGit(tmpDir, emptyGitConfig, ["add", "."]);
-    runGit(tmpDir, emptyGitConfig, ["commit", "-q", "-m", "base"]);
-    const headSha = runGit(tmpDir, emptyGitConfig, ["rev-parse", "HEAD"]);
+    const { commitAll } = createRepo(tmpDir);
+    const headSha = commitAll("base");
 
     const partRes = await executeCommandAsync({
       command: "build-mutation-partitions",
@@ -687,13 +650,10 @@ test("build-mutation-partitions seals only budget-retained mutants so capped run
 
 test("execute-mutation-partition surfaces redacted stdout and stderr when setupCommand fails", async () => {
   const tmpDir = mkdtempSync(path.join(os.tmpdir(), "wave1c-mut-setup-err-"));
-  const emptyGitConfig = path.join(tmpDir, "empty-gitconfig");
-  writeFileSync(emptyGitConfig, "");
   try {
     writeFileSync(path.join(tmpDir, "README.md"), "hello\n");
-    runGit(tmpDir, emptyGitConfig, ["init", "-q"]);
-    runGit(tmpDir, emptyGitConfig, ["add", "."]);
-    runGit(tmpDir, emptyGitConfig, ["commit", "-q", "-m", "base"]);
+    const { commitAll } = createRepo(tmpDir);
+    commitAll("base");
 
     const syntheticPat = ["ghp", "1234567890abcdef1234567890abcdef1234"].join(
       "_",
