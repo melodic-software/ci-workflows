@@ -80,7 +80,7 @@ new_repository
 check
 expect 'a repository without Lua passes' 0 'no tracked *.lua file'
 check RUNNER_ARCH=ARM64
-expect 'an ARM64 runner is refused' 2 'this runner is Linux/ARM64' 'Fix: run the job on a Linux X64 runner'
+expect 'an ARM64 runner is refused' 2 'this runner is Linux/ARM64, and this action installs only the Linux X64 builds' 'Fix: run the job on a Linux X64 runner'
 check LINT_MODE=strict
 expect 'an unknown lint mode is refused' 2 "lint-mode is 'strict'. Fix: pass enforcing or advisory"
 
@@ -117,12 +117,28 @@ done
 check CONFIG_DIR="$temporary_directory/empty-config"
 expect 'a config folder without stylua.toml is refused' 2 'empty-config has no stylua.toml. Fix: correct config-dir'
 
-for replaced in {standards-lua,lua51}.{toml,yml,yaml}; do
+for replaced in selene-std.toml {standards-lua,lua51}.{toml,yml,yaml}; do
   write "$replaced" 'globals: {}'
   check
   expect "a root $replaced is refused" 2 "::$replaced in the repository root" \
     "Fix: move its globals into selene-std.yaml with base: standards-lua, then delete $replaced." 'Not a fix: '
   remove "$replaced"
+done
+
+fake_tool stylua ''
+for globals_file in selene-std.yaml selene-std.yml; do
+  for content in 'base: lua51' 'globals: {}' '  base: standards-lua' 'base: standards-lua-old'; do
+    write "$globals_file" "$content"
+    check "${fake_config[@]}"
+    expect "$globals_file with only '$content' is refused" 2 \
+      "::$globals_file has no line base: standards-lua" 'Fix: make that its top-level base.' 'Not a fix: '
+  done
+  for content in 'base: standards-lua' "base: 'standards-lua' # shared"; do
+    write "$globals_file" "$content"
+    check "${fake_config[@]}"
+    expect "$globals_file with '$content' is accepted" 0 '1 files pass'
+  done
+  remove "$globals_file"
 done
 
 machine="$(uname -m)"
@@ -150,10 +166,10 @@ for mode in enforcing advisory; do
     'named.lua:1:1: StyLua: not formatted' 'would rewrite 2 of 3 files' \
     'repeat the last one until it passes with --check added' 'Not a fix: '
 done
-format_fix="${output#*--check added:%0A}"
-format_fix="${format_fix%%%0ANot a fix: *}"
-format_fix="${format_fix//%0A/$'\n'}"
 follow_format_fix() {
+  local format_fix="${output#*--check added:%0A}"
+  format_fix="${format_fix%%%0ANot a fix: *}"
+  format_fix="${format_fix//%0A/$'\n'}"
   (cd "$repository" && PATH="$runner_temp/ci-workflows/bin:$PATH" TMPDIR="$temporary_directory" \
     GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="url.file://$standards.insteadOf" \
     GIT_CONFIG_VALUE_0=https://github.com/melodic-software/standards.git \
@@ -167,14 +183,40 @@ follow_format_fix
 check
 expect 'the printed format fix, repeated, passes' 0 '3 files pass'
 
+check_out_again() {
+  git -C "$repository" -c core.safecrlf=false add -A
+  remove "$1"
+  git -C "$repository" checkout-index "$1"
+}
+new_repository
+write windows.lua 'print(1)'
+write .gitattributes '*.lua text eol=crlf'
+check_out_again windows.lua
+check
+expect 'files checked out with CRLF fail' 1 'windows.lua:1:1: StyLua: not formatted' \
+  'Fix: set eol=lf for the Lua files in .gitattributes, which has eol=crlf. Then run these commands'
+write .gitattributes '*.lua text eol=lf'
+follow_format_fix
+check_out_again windows.lua
+check
+expect 'the printed fix for CRLF files passes' 0 '1 files pass'
+
+new_repository
+write shout.LUA 'print(Missing)'
+check
+expect 'an upper-case extension is checked' 1 'shout.LUA:1:7: selene undefined_variable'
+
 new_repository
 write host.lua 'print(HostName)' 'print(HostLabel)'
 check
 expect 'undefined variables fail' 1 '::error file=host.lua,line=1,col=7,title=selene undefined_variable::' \
   'host.lua:2:7: selene undefined_variable: `HostLabel` is not defined' 'reports 2 findings' \
   'in selene-std.yaml with base: standards-lua' 'Not a fix: any: true'
+expect_silent_on 'undefined variables' 'files pass'
 check LINT_MODE=advisory
-expect 'advisory mode only warns' 0 '::warning file=host.lua,line=1,' 'reports 2 findings' 'lint-mode is advisory'
+expect 'advisory mode only warns' 0 '::warning file=host.lua,line=1,' 'reports 2 findings' 'lint-mode is advisory' \
+  '1 files pass StyLua'
+expect_silent_on 'advisory mode only warns' 'and selene'
 expect_silent_on 'advisory mode only warns' '::error'
 host_name=('base: standards-lua' 'globals:' '  HostName:' '    property: read-only')
 for globals_file in selene-std.yaml selene-std.yml; do
@@ -195,6 +237,23 @@ check
 expect 'a root lua51.yml is refused beside a globals file' 2 'Fix: move its globals into selene-std.yaml'
 remove lua51.yml
 write selene-std.yaml "${host_name[@]}" '  Other:' '    property: read-only'
+write selene-std.yml "${host_name[@]}" '  Label:' '    property: read-only'
+write label.lua 'print(Label)'
+check
+expect 'two globals files are refused' 2 'selene reads only selene-std.yml' \
+  'Fix: move the globals of both into selene-std.yaml with base: standards-lua, then delete selene-std.yml.' 'Not a fix: '
+remove selene-std.yml
+write selene-std.yaml "${host_name[@]}" '  Other:' '    property: read-only' '  Label:' '    property: read-only'
+check
+expect 'the printed fix for two globals files passes' 0 '3 files pass'
+remove label.lua
+
+write selene-std.toml '[selene]' 'base = "lua51"' '[HostName]' 'property = "read-only"' '[Other]' 'property = "read-only"'
+remove selene-std.yaml
+check
+expect 'a root selene-std.toml is refused' 2 'Fix: move its globals into selene-std.yaml with base: standards-lua, then delete selene-std.toml.'
+remove selene-std.toml
+write selene-std.yaml "${host_name[@]}" '  Other:' '    property: read-only'
 write lua51.lua 'return {}'
 check
 expect 'the printed fix for a replaced file passes, and lua51.lua is an ordinary file' 0 '3 files pass'
@@ -204,7 +263,7 @@ for mode in enforcing advisory; do
   check LINT_MODE="$mode"
   expect "$mode: another Lua version is a tool failure" 2 'selene failed (exit' \
     'lua version lua54 in standard library' 'no lua_versions'
-  write selene-std.yaml 'base: ['
+  write selene-std.yaml 'base: standards-lua' 'globals: ['
   check LINT_MODE="$mode"
   expect "$mode: an unreadable globals file is a tool failure" 2 'selene failed (exit 1)' 'selene-std.yaml' \
     'needs base: standards-lua'
@@ -222,9 +281,32 @@ for mode in enforcing advisory; do
     'write goto, //, bitwise operators and <const> in 5.1 forms'
   expect_silent_on "$mode: goto" ' failed (exit'
 done
+write missing.lua 'print(Missing)'
+check
+expect 'a finding does not hide a syntax error' 2 'missing.lua:1:7: selene undefined_variable' 'reports 1 findings'
+remove missing.lua
 write jump.lua 'print("done")'
 check
 expect 'the printed fix for a syntax error passes' 0 '1 files pass'
+printf '\357\273\277print(1)\n' >"$repository/marked.lua"
+check
+expect 'a byte order mark is explained' 2 'marked.lua:1:1: StyLua parse_error: unexpected character' \
+  'invisible byte order mark: save the file as UTF-8 without one'
+write marked.lua 'print(1)'
+check
+expect 'the printed fix for a byte order mark passes' 0 '2 files pass'
+remove marked.lua
+
+readme="$standards/components/lua/README.md"
+accessor="$(sed -n '/^```lua$/,/^```$/{/^```/d;p;}' "$readme")"
+write accessor.lua "$(sed '/selene: allow/d' <<<"$accessor")" 'print(host_global("Frame1"))'
+check
+expect 'reading _G fails' 1 'accessor.lua:2:10: selene global_usage' 'use the one accessor shown under Lint choices' \
+  'any other selene: allow comment'
+write accessor.lua "$accessor" 'print(host_global("Frame1"))'
+check
+expect 'the accessor that the message points to passes' 0 '2 files pass'
+remove accessor.lua
 
 printf '\377\376' >"$repository/binary.lua"
 check LINT_MODE=advisory

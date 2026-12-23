@@ -3,9 +3,11 @@ description: >-
   Check the format (StyLua) and the correctness (selene) of every tracked
   `*.lua` file against the shared Lua 5.1 settings in melodic-software/standards,
   components/lua. Files that `.gitattributes` marks `linguist-vendored` or
-  `linguist-generated` are left out. A `selene-std.yaml` in the repository root
-  adds the globals its host provides; no other local StyLua or selene setting
-  has an effect. Linux X64 only, because selene publishes no Linux ARM64 build.
+  `linguist-generated` are left out. A `selene-std.yaml` (or `.yml`) with
+  `base: standards-lua` in the repository root adds the globals its host
+  provides. A root file that would replace the shared globals is refused; other
+  local StyLua and selene settings have no effect. Linux X64 only, because
+  selene publishes no Linux ARM64 build.
 
 inputs:
   lint-mode:

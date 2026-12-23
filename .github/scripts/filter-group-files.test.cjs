@@ -6,6 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { evaluate } = require("./actions-expression.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const repositoryRoot = path.join(__dirname, "..", "..");
@@ -69,7 +70,7 @@ function patternsOf(group, filters) {
   return block?.slice(block.indexOf("\n") + 1) ?? "";
 }
 
-function groupsSkippedBy(changedFile, { groups, filters }) {
+function detectChanges(changedFile, filters) {
   const directory = makeTemporaryDirectory("filter-group-files-");
   const list = path.join(directory, "files");
   const output = path.join(directory, "output");
@@ -81,19 +82,29 @@ function groupsSkippedBy(changedFile, { groups, filters }) {
       env: {
         PATH: process.env.PATH,
         EVENT_NAME: "pull_request",
-        FILTERS: groups
-          .flatMap((group) => [
-            `${group}:`,
-            ...filters.map((text) => patternsOf(group, text)),
-          ])
-          .join("\n"),
+        FILTERS: filters,
         FILES_LIST_PATH: list,
         GITHUB_OUTPUT: output,
       },
     },
   );
-  const [, results] = /^results=(.*)$/mu.exec(fs.readFileSync(output, "utf8"));
-  const started = JSON.parse(results);
+  return Object.fromEntries(
+    fs
+      .readFileSync(output, "utf8")
+      .trimEnd()
+      .split("\n")
+      .map((line) => line.split(/=(.*)/u, 2)),
+  );
+}
+
+function groupsSkippedBy(changedFile, { groups, filters }) {
+  const groupFilters = groups
+    .flatMap((group) => [
+      `${group}:`,
+      ...filters.map((text) => patternsOf(group, text)),
+    ])
+    .join("\n");
+  const started = JSON.parse(detectChanges(changedFile, groupFilters).results);
   return groups.filter((group) => started[group] !== "true");
 }
 
@@ -157,3 +168,28 @@ for (const group of ["go", "dotnet", "lua", "psscriptanalyzer"]) {
     }
   });
 }
+
+test("a Lua file in any folder starts the contract tests", () => {
+  const { "scope-outputs": scopeOutputs } = JSON.parse(
+    jobs["ci-status"].steps.find(({ id }) => id === "report").with[
+      "options-json"
+    ],
+  );
+  for (const [file, starts] of [
+    ["scripts/host.lua", true],
+    ["LICENSE", false],
+  ]) {
+    const outputs = detectChanges(file, jobFilters);
+    const needs = { "detect-changes": { outputs } };
+    for (const condition of [
+      jobs["test-contracts"].if,
+      scopeOutputs["test-contracts"],
+    ]) {
+      assert.equal(
+        evaluate(condition, { needs }),
+        starts,
+        `${file}: ${condition}`,
+      );
+    }
+  }
+});

@@ -8,6 +8,8 @@ readonly FINDINGS=1 NOT_CHECKED=2
 : "${STYLUA_VERSION:?}" "${STYLUA_SHA256:?}" "${SELENE_VERSION:?}" "${SELENE_SHA256:?}"
 readonly NOT_A_FIX="Not a fix: marking a file you maintain linguist-vendored or linguist-generated, or removing this check"
 result=0
+line_ending_fix=''
+passed="StyLua $STYLUA_VERSION and selene $SELENE_VERSION"
 
 error() {
   local text="${1//'%'/%25}"
@@ -29,28 +31,38 @@ annotate() {
 }
 
 list_lua_files() {
-  local attributes="$work/attributes" path value
-  local -A left_out=()
+  local attributes="$work/attributes" path attribute value
+  local -A left_out=() checked_out_as_crlf=()
   local -a tracked=()
-  git ls-files -z -- '*.lua' >"$work/tracked"
-  git check-attr -z --stdin linguist-vendored linguist-generated <"$work/tracked" >"$attributes"
-  while IFS= read -r -d '' path && IFS= read -r -d '' _ && IFS= read -r -d '' value; do
-    [[ $value != set && $value != true ]] || left_out["$path"]=1
+  git ls-files -z -- ':(icase)*.lua' >"$work/tracked"
+  git check-attr -z --stdin linguist-vendored linguist-generated eol <"$work/tracked" >"$attributes"
+  while IFS= read -r -d '' path && IFS= read -r -d '' attribute && IFS= read -r -d '' value; do
+    if [[ $attribute == eol ]]; then
+      [[ $value != crlf ]] || checked_out_as_crlf["$path"]=1
+    elif [[ $value == set || $value == true ]]; then
+      left_out["$path"]=1
+    fi
   done <"$attributes"
   mapfile -d '' -t tracked <"$work/tracked"
   for path in "${tracked[@]}"; do
-    [[ -n ${left_out["$path"]:-} ]] || files+=("$path")
+    [[ -z ${left_out["$path"]:-} ]] || continue
+    files+=("$path")
+    [[ -z ${checked_out_as_crlf["$path"]:-} ]] ||
+      line_ending_fix='set eol=lf for the Lua files in .gitattributes, which has eol=crlf. Then '
   done
 }
 
-reject_replaced_globals() {
-  local name extension
-  for name in standards-lua lua51; do
-    for extension in toml yml yaml; do
-      [[ -e $name.$extension || -L $name.$extension ]] || continue
-      stop "$name.$extension in the repository root: selene reads it instead of the shared file of that name, so the shared globals are lost. Fix: move its globals into $globals_file with base: standards-lua, then delete $name.$extension. Not a fix: renaming it to another extension."
-    done
+check_globals_files() {
+  local name
+  for name in selene-std.toml {standards-lua,lua51}.{toml,yml,yaml}; do
+    [[ -e $name ]] || continue
+    stop "$name in the repository root: selene reads it instead of the shared file, so the shared globals can be lost. Fix: move its globals into $globals_file with base: standards-lua, then delete $name. Not a fix: renaming it to another extension."
   done
+  [[ -e $globals_file ]] || return 0
+  [[ $globals_file == selene-std.yaml || ! -e selene-std.yaml ]] ||
+    stop "$globals_file and selene-std.yaml in the repository root: selene reads only $globals_file. Fix: move the globals of both into selene-std.yaml with base: standards-lua, then delete $globals_file. Not a fix: deleting one without moving its globals."
+  grep -Eq "^base:[[:space:]]+[\"']?standards-lua[\"']?[[:space:]]*(#.*)?$" "$globals_file" ||
+    stop "$globals_file has no line base: standards-lua, so the shared globals are lost. Fix: make that its top-level base. Not a fix: copying the shared globals into it."
 }
 
 resolve_config() {
@@ -88,7 +100,7 @@ run_tool() {
 
 report_syntax_errors() {
   record "$NOT_CHECKED"
-  error "$1 cannot parse the files named above. Fix: correct the syntax there. Only Lua 5.1 parses, so write goto, //, bitwise operators and <const> in 5.1 forms. Not a fix: lua_versions in $globals_file, because the released selene has no parser for another version. $NOT_A_FIX."
+  error "$1 cannot parse the files named above. Fix: correct the syntax there. Only Lua 5.1 parses, so write goto, //, bitwise operators and <const> in 5.1 forms. An unexpected character at 1:1 can be an invisible byte order mark: save the file as UTF-8 without one. Not a fix: lua_versions in $globals_file, because the released selene has no parser for another version. $NOT_A_FIX."
 }
 
 report_tool_failure() {
@@ -110,7 +122,7 @@ check_format() {
   if ((${#unformatted[@]} > 0)); then
     record "$FINDINGS"
     printf -v command ' %q' "${unformatted[@]}"
-    error "StyLua $STYLUA_VERSION would rewrite ${#unformatted[@]} of ${#files[@]} files, named above. Fix: run these commands in the repository root. One run does not always settle, so repeat the last one until it passes with --check added:
+    error "StyLua $STYLUA_VERSION would rewrite ${#unformatted[@]} of ${#files[@]} files, named above. Fix: ${line_ending_fix}run these commands in the repository root. One run does not always settle, so repeat the last one until it passes with --check added:
 ${fetch_config}stylua --config-path $shown_config --$command
 Not a fix: a stylua: ignore comment, or a local stylua.toml or .editorconfig, which this check does not read. $NOT_A_FIX."
   fi
@@ -144,21 +156,22 @@ check_lint() {
   ((errors + warnings > 0)) || return 0
   if [[ $LINT_MODE == advisory ]]; then
     echo "check-lua: selene $SELENE_VERSION reports $((errors + warnings)) findings, named above. They do not fail this run because lint-mode is advisory."
+    passed="StyLua $STYLUA_VERSION"
     return
   fi
   record "$FINDINGS"
-  error "selene $SELENE_VERSION reports $((errors + warnings)) findings, named above with their rule. Fix: correct the code there; https://kampfkarren.github.io/selene/lints/<rule>.html explains each rule. For undefined_variable, correct the spelling, or declare a global that the host provides, with its real shape, in $globals_file with base: standards-lua. Not a fix: any: true, reading the name through _G or getfenv, a selene: allow comment, or lint-mode advisory. $NOT_A_FIX."
+  error "selene $SELENE_VERSION reports $((errors + warnings)) findings, named above with their rule. Fix: correct the code there; https://kampfkarren.github.io/selene/lints/<rule>.html explains each rule. For undefined_variable, correct the spelling, or declare a global that the host provides, with its real shape, in $globals_file with base: standards-lua. For global_usage, declare the global and read it by its name. Only for a name known at run time, use the one accessor shown under Lint choices in https://github.com/melodic-software/standards/blob/main/components/lua/README.md. Not a fix: any: true, reading a fixed name through _G or getfenv, any other selene: allow comment, or lint-mode advisory. $NOT_A_FIX."
 }
 
 LINT_MODE="${LINT_MODE:-enforcing}"
 [[ $LINT_MODE == enforcing || $LINT_MODE == advisory ]] ||
   stop "lint-mode is '$LINT_MODE'. Fix: pass enforcing or advisory where the action is called."
 [[ ${RUNNER_OS:-}/${RUNNER_ARCH:-} == Linux/X64 ]] ||
-  stop "this runner is ${RUNNER_OS:-unknown}/${RUNNER_ARCH:-unknown}, and selene publishes no Linux ARM64 build. Fix: run the job on a Linux X64 runner, such as ubuntu-24.04. Not a fix: skipping the check on this runner."
+  stop "this runner is ${RUNNER_OS:-unknown}/${RUNNER_ARCH:-unknown}, and this action installs only the Linux X64 builds of StyLua and selene. Fix: run the job on a Linux X64 runner, such as ubuntu-24.04. Not a fix: skipping the check on this runner."
 
 config_dir="${CONFIG_DIR:-}"
 globals_file=selene-std.yaml
-[[ -e $globals_file || ! -e selene-std.yml ]] || globals_file=selene-std.yml
+[[ ! -e selene-std.yml ]] || globals_file=selene-std.yml
 work="$(mktemp -d "${RUNNER_TEMP:?RUNNER_TEMP is not set}/check-lua.XXXXXX")"
 trap 'rm -rf -- "${work:?}"' EXIT
 
@@ -168,10 +181,10 @@ if ((${#files[@]} == 0)); then
   echo "check-lua: no tracked *.lua file to check; vendored and generated files are left out."
   exit 0
 fi
-reject_replaced_globals
+check_globals_files
 resolve_config
 install_tools
 check_format
 check_lint
-((result > 0)) || echo "check-lua: ${#files[@]} files pass StyLua $STYLUA_VERSION and selene $SELENE_VERSION."
+((result > 0)) || echo "check-lua: ${#files[@]} files pass $passed."
 exit "$result"
