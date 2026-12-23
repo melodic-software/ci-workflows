@@ -111,6 +111,8 @@ export function buildIssueOutcomeComment({
       "Closing this issue as completed because the fix is already present.";
   } else if (workStatusTransition?.reason === "already-needs-owner-decision") {
     actionLine = `\`Work status\` is already \`${HOLD_WORK_STATUS_OPTION}\`; leaving this issue parked for owner review.`;
+  } else if (workStatusTransition?.reason === "transition-error") {
+    actionLine = `Could not transition \`Work status\` to \`${HOLD_WORK_STATUS_OPTION}\` due to an API error.`;
   } else if (workStatusTransition && !workStatusTransition.updated) {
     actionLine = `Could not transition \`Work status\` to \`${HOLD_WORK_STATUS_OPTION}\` because the repository field or option is unavailable.`;
   }
