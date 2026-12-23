@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { CHECK_TOGGLES, readCheckDefaults } from "./check-defaults.ts";
+import { readCheckDefaults, togglesWithoutDefault } from "./check-defaults.ts";
+import { CHECK_DEFAULTS_FIXTURE } from "./check-defaults-fixture.ts";
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), "check-defaults-"));
 test.after(() => fs.rmSync(directory, { recursive: true, force: true }));
@@ -15,14 +16,24 @@ const readText = (text: string) => {
   return readCheckDefaults(file);
 };
 const validDefaults = () => ({
-  staticAnalysis: { mode: "enforcing" } as Record<string, unknown>,
-  runChecks: Object.fromEntries(
-    CHECK_TOGGLES.map((toggle): [string, unknown] => [toggle, true]),
-  ),
+  staticAnalysis: { ...CHECK_DEFAULTS_FIXTURE.staticAnalysis },
+  runChecks: { ...CHECK_DEFAULTS_FIXTURE.runChecks },
 });
 
-test("the synced file has exactly the keys that the resolver reads", () => {
+test("the resolver accepts the synced file", () => {
   assert.doesNotThrow(() => readCheckDefaults());
+});
+
+test("a toggle that the file does not have yet, or no longer has, is reported without stopping the run", () => {
+  const defaults = validDefaults();
+  delete defaults.runChecks.typos;
+  assert.deepEqual(togglesWithoutDefault(readText(JSON.stringify(defaults))), [
+    "typos",
+  ]);
+  assert.deepEqual(
+    togglesWithoutDefault(readText(JSON.stringify(validDefaults()))),
+    [],
+  );
 });
 
 test("a missing file stops the run and says how to restore it", () => {
@@ -39,11 +50,6 @@ for (const [name, change, problem] of [
     "an unknown toggle",
     ({ runChecks }) => Object.assign(runChecks, { added: true }),
     "runChecks.added is not a key that resolve.ts knows",
-  ],
-  [
-    "a missing toggle",
-    ({ runChecks }) => delete runChecks.typos,
-    "runChecks.typos is missing",
   ],
   [
     "a toggle that is not a boolean",
@@ -68,7 +74,7 @@ for (const [name, change, problem] of [
   [
     "a missing mode",
     ({ staticAnalysis }) => delete staticAnalysis.mode,
-    "staticAnalysis.mode is missing",
+    "staticAnalysis.mode must be advisory, auto, enforcing",
   ],
 ] satisfies [
   string,

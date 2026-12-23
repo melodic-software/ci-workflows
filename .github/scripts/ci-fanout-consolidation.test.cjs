@@ -654,13 +654,15 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
   assert.match(checksJob, /^ {6}contents: read$/mu);
   assert.match(checksJob, /^ {6}pull-requests: read$/mu);
   assert.match(checksJob, /^ {6}run-zizmor: true$/mu);
+  const resolverDirectory = path.join(
+    repositoryRoot,
+    ".github/actions/resolve-run-checks-options",
+  );
   const { resolveRunChecksOptions } = await import(
-    pathToFileURL(
-      path.join(
-        repositoryRoot,
-        ".github/actions/resolve-run-checks-options/resolve.ts",
-      ),
-    ).href
+    pathToFileURL(path.join(resolverDirectory, "resolve.ts")).href
+  );
+  const { readCheckDefaults } = await import(
+    pathToFileURL(path.join(resolverDirectory, "check-defaults.ts")).href
   );
   const resolved = resolveRunChecksOptions({
     rootDir: repositoryRoot,
@@ -670,7 +672,11 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
   assert.equal(resolved["comment-lint"], "true");
   assert.equal(resolved.biome, "false");
   assert.equal(resolved["managed-files-guard"], "false");
-  assert.equal(resolved["ruff-mode"], "enforcing");
+  assert.equal(
+    resolved["ruff-mode"],
+    readCheckDefaults().staticAnalysis.mode,
+    "options-json exempts only the tools that it names",
+  );
 
   for (const job of [
     "hygiene",

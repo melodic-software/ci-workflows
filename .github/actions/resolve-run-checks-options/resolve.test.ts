@@ -6,10 +6,12 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { CHECK_DEFAULTS_FIXTURE } from "./check-defaults-fixture.ts";
 import {
   formatGithubOutput,
   REPO_CODE_CHECKS,
-  resolveRunChecksOptions,
+  type ResolveRunChecksParams,
+  resolveRunChecks,
   STANDARDS_READING_CHECKS,
 } from "./resolve.ts";
 
@@ -17,6 +19,12 @@ const RESOLVE_PATH = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   "resolve.ts",
 );
+
+const resolveRunChecksOptions = (
+  params: ResolveRunChecksParams,
+): Record<string, string> =>
+  resolveRunChecks({ checkDefaults: CHECK_DEFAULTS_FIXTURE, ...params })
+    .outputs;
 
 function withTempRepo(
   files: Readonly<Record<string, string>>,
@@ -166,6 +174,22 @@ test("only a repository that sets no mode or guard takes them from the shared de
     ],
   ] as const) {
     assert.deepEqual(osvAndBiome(checks, options), expected);
+  }
+});
+
+test("a toggle without a shared default is off until a repository switches it on", () => {
+  const { typos: _, ...runChecks } = CHECK_DEFAULTS_FIXTURE.runChecks;
+  const checkDefaults = { ...CHECK_DEFAULTS_FIXTURE, runChecks };
+  const switchedOn = { checks: { runChecks: { typos: true } } };
+  for (const [document, expected] of [
+    [{}, "false"],
+    [switchedOn, "true"],
+  ] as const) {
+    withTempRepo({ "automation.json": JSON.stringify(document) }, (dir) => {
+      const resolved = resolveRunChecks({ rootDir: dir, checkDefaults });
+      assert.equal(resolved.outputs.typos, expected);
+      assert.deepEqual(resolved.togglesWithoutDefault, ["typos"]);
+    });
   }
 });
 

@@ -20,6 +20,10 @@ const resolver = import(
   pathToFileURL(path.join(ACTION_DIR, "resolve.ts")).href
 );
 
+const fixture = import(
+  pathToFileURL(path.join(ACTION_DIR, "check-defaults-fixture.ts")).href
+);
+
 const strictest = import(
   pathToFileURL(path.join(ACTION_DIR, "strictest-settings.ts")).href
 );
@@ -71,7 +75,13 @@ async function resolveChange(baseFiles, headFiles, params = {}) {
   git(dir, "update-ref", "refs/remotes/origin/main", "HEAD");
   writeFiles(dir, headFiles);
   const { resolveRunChecks } = await resolver;
-  return resolveRunChecks({ rootDir: dir, baseRef: "main", ...params });
+  const { CHECK_DEFAULTS_FIXTURE: checkDefaults } = await fixture;
+  return resolveRunChecks({
+    rootDir: dir,
+    baseRef: "main",
+    checkDefaults,
+    ...params,
+  });
 }
 
 async function changedOutput(key, baseFiles, headFiles) {
@@ -822,7 +832,12 @@ function runResolverAction(workspace, event) {
 
 const STRICT = {
   "tsconfig.json": "{}",
-  ...runChecks({ maxFileLinesMode: "enforcing" }),
+  ...runChecks({
+    gitleaks: true,
+    lycheeOffline: true,
+    maxFileLines: true,
+    maxFileLinesMode: "enforcing",
+  }),
 };
 const LOOSENED = {
   "tsconfig.json": null,

@@ -45,22 +45,19 @@ export interface CheckDefaults {
   readonly runChecks: Section;
 }
 
+type CheckToggle = (typeof CHECK_TOGGLES)[number];
+
 const isSection = (value: unknown): value is Section =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-function keyProblems(
+function unknownKeys(
   section: Section,
-  expected: readonly string[],
+  known: readonly string[],
   prefix: string,
 ): string[] {
-  return [
-    ...expected
-      .filter((key) => !Object.hasOwn(section, key))
-      .map((key) => `${prefix}${key} is missing`),
-    ...Object.keys(section)
-      .filter((key) => !expected.includes(key))
-      .map((key) => `${prefix}${key} is not a key that resolve.ts knows`),
-  ];
+  return Object.keys(section)
+    .filter((key) => !known.includes(key))
+    .map((key) => `${prefix}${key} is not a key that resolve.ts knows`);
 }
 
 function problemsIn(document: unknown): string[] {
@@ -73,16 +70,22 @@ function problemsIn(document: unknown): string[] {
     (mode) => mode === staticAnalysis.mode,
   );
   return [
-    ...keyProblems(document, ["staticAnalysis", "runChecks"], ""),
-    ...keyProblems(staticAnalysis, ["mode"], "staticAnalysis."),
-    ...keyProblems(runChecks, CHECK_TOGGLES, "runChecks."),
-    ...(!Object.hasOwn(staticAnalysis, "mode") || isMode
+    ...unknownKeys(document, ["staticAnalysis", "runChecks"], ""),
+    ...unknownKeys(staticAnalysis, ["mode"], "staticAnalysis."),
+    ...unknownKeys(runChecks, CHECK_TOGGLES, "runChecks."),
+    ...(isMode
       ? []
       : [`staticAnalysis.mode must be ${MODES_BY_STRICTNESS.join(", ")}`]),
     ...Object.entries(runChecks)
       .filter(([, value]) => typeof value !== "boolean")
       .map(([key]) => `runChecks.${key} must be true or false`),
   ];
+}
+
+export function togglesWithoutDefault({
+  runChecks,
+}: CheckDefaults): readonly CheckToggle[] {
+  return CHECK_TOGGLES.filter((toggle) => !Object.hasOwn(runChecks, toggle));
 }
 
 export function readCheckDefaults(file = DEFAULTS_FILE): CheckDefaults {
@@ -105,7 +108,7 @@ export function readCheckDefaults(file = DEFAULTS_FILE): CheckDefaults {
   }
   if (problems.length > 0) {
     throw new Error(
-      `${file}: ${problems.join("; ")}. Fix: correct ${OWNER_FILE}, and run the standards sync for melodic-software/ci-workflows. If the check was added or removed there on purpose, make CHECK_TOGGLES in check-defaults.ts match. Not a fix: editing the synced copy.`,
+      `${file}: ${problems.join("; ")}. Fix: correct ${OWNER_FILE}, and run the standards sync for melodic-software/ci-workflows. If the unknown key is a new check, first merge its support, with its name in CHECK_TOGGLES of check-defaults.ts, into ci-workflows, then the sync. If you are removing a check, first merge the sync that drops its key, then the change to CHECK_TOGGLES. Not a fix: editing the synced copy.`,
     );
   }
   return document as CheckDefaults;

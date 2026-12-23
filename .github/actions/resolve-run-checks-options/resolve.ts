@@ -10,7 +10,12 @@ import {
 import { parseOptionsObject } from "../../scripts/merge-action-options.mts";
 import { listRepoFiles } from "../check-static-analysis/tools/git-snapshots.mjs";
 import { isOnBaseBranch, readBaseDocument } from "./base-document.ts";
-import { CHECK_TOGGLES, readCheckDefaults } from "./check-defaults.ts";
+import {
+  CHECK_TOGGLES,
+  type CheckDefaults,
+  readCheckDefaults,
+  togglesWithoutDefault,
+} from "./check-defaults.ts";
 import {
   listEntries,
   MODES_BY_STRICTNESS,
@@ -34,6 +39,7 @@ export interface ResolveRunChecksParams {
   readonly baseRef?: string;
   readonly isPrivate?: boolean;
   readonly eventName?: string;
+  readonly checkDefaults?: CheckDefaults;
 }
 
 export interface ResolvedRunChecks {
@@ -42,6 +48,7 @@ export interface ResolvedRunChecks {
   readonly baseSource: string;
   readonly baseWarning: string;
   readonly removedConfigs: readonly RemovedConfig[];
+  readonly togglesWithoutDefault: readonly string[];
 }
 
 interface RemovedConfig {
@@ -802,7 +809,8 @@ export function resolveRunChecks(
       detectOptionalRepoCodeCheck(rootDir, key),
     ),
   );
-  const defaults = extractAutomationLayer({ checks: readCheckDefaults() });
+  const checkDefaults = params.checkDefaults ?? readCheckDefaults();
+  const defaults = extractAutomationLayer({ checks: checkDefaults });
   const settingsFrom: SettingsFromLayer = (automation) =>
     resolveSettings({ options, automation, defaults }, detectedChecks, params);
 
@@ -844,6 +852,7 @@ export function resolveRunChecks(
     baseSource: base?.source ?? "",
     baseWarning: base?.warning ?? "",
     removedConfigs,
+    togglesWithoutDefault: togglesWithoutDefault(checkDefaults),
   };
 }
 
@@ -881,6 +890,14 @@ function annotate(level: "notice" | "warning" | "error", text: string): void {
   process.stderr.write(`::${level}::resolve-run-checks-options: ${data}\n`);
 }
 
+function reportTogglesWithoutDefault(toggles: readonly string[]): void {
+  if (toggles.length === 0) return;
+  annotate(
+    "warning",
+    `check-defaults.json has no default for ${toggles.join(", ")}, so each is off unless a repository switches it on. Fix: if the check is new, add the key to components/check-defaults/check-defaults.json in melodic-software/standards and merge the standards sync; if the check was removed there, remove its support and its name in CHECK_TOGGLES of check-defaults.ts. Not a fix: editing the synced copy.`,
+  );
+}
+
 function reportBaseSettings(resolved: ResolvedRunChecks): void {
   if (resolved.baseWarning !== "") annotate("warning", resolved.baseWarning);
   for (const { check, file } of resolved.removedConfigs) {
@@ -907,6 +924,7 @@ function main(): void {
     isPrivate: process.env.IS_PRIVATE_REPOSITORY === "true",
     eventName: process.env.GITHUB_EVENT_NAME || "",
   });
+  reportTogglesWithoutDefault(resolved.togglesWithoutDefault);
   reportBaseSettings(resolved);
   const formatted = formatGithubOutput(resolved.outputs);
   if (process.env.GITHUB_OUTPUT) {
