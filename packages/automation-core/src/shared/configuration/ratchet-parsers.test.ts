@@ -9,6 +9,7 @@ import {
 } from "#shared/runtime/automation-schema.fixture.ts";
 import { DEFAULT_AUTOMATION_CONFIG, loadConfigStrict } from "./index.ts";
 
+const validate = compileAutomationSchema();
 const MERGE_WORKFLOW = ".github/workflows/merge-pull-request.yml";
 
 test("checks.ratchets.maxWorkflowInputsByFile parses per-file limits and defaults to empty", () => {
@@ -76,7 +77,6 @@ const WORKFLOW_KEY_CASES: readonly (readonly [string, boolean])[] = [
 ];
 
 test("the schema and the parser agree on which per-file limit keys are workflow paths", () => {
-  const validate = compileAutomationSchema();
   for (const [key, accepted] of WORKFLOW_KEY_CASES) {
     const config = {
       schemaVersion: 1,
@@ -100,7 +100,6 @@ test("the schema and the parser agree on which per-file limit keys are workflow 
 });
 
 test("checks.ratchets.banIfFormatPacking defaults to error and parses modes with schema parity", () => {
-  const validate = compileAutomationSchema();
   const defaulted = loadConfigStrict({ schemaVersion: 1 });
   assert.equal(defaulted.checks.ratchets.banIfFormatPacking, "error");
   assert.equal(
@@ -140,7 +139,6 @@ test("checks.ratchets.banIfFormatPacking defaults to error and parses modes with
 });
 
 test("automation.schema.json resolves ./ratchet-overrides.schema.json with additionalProperties: false", () => {
-  const validate = compileAutomationSchema();
   const repoAutomation = JSON.parse(
     readFileSync(path.join(findRepoRoot(), "automation.json"), "utf8"),
   ) as unknown;
@@ -173,7 +171,6 @@ test("automation.schema.json resolves ./ratchet-overrides.schema.json with addit
 });
 
 test("checks.ratchets.contextBudgets preserves exact byte/line limits and rejects invalid entries", () => {
-  const validate = compileAutomationSchema();
   const defaulted = loadConfigStrict({ schemaVersion: 1 });
   assert.deepEqual(defaulted.checks.ratchets.contextBudgets, {});
   assert.deepEqual(DEFAULT_AUTOMATION_CONFIG.checks.ratchets.contextBudgetsKb, {

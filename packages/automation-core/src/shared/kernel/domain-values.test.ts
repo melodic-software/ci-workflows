@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import {
+  compileAutomationSchema,
+  findRepoRoot,
+} from "#shared/runtime/automation-schema.fixture.ts";
 import { compileSchemaFromFile } from "#shared/runtime/index.ts";
 import {
   ALLOWED_EFFECTS,
@@ -37,29 +41,11 @@ interface JsonObject {
   readonly [key: string]: unknown;
 }
 
-function findRepoRoot(startDir: string): string {
-  let current = startDir;
-  for (let depth = 0; depth < 12; depth += 1) {
-    if (
-      fs.existsSync(path.join(current, "schemas", "v1")) &&
-      fs.existsSync(path.join(current, "package.json"))
-    ) {
-      return current;
-    }
-    const parent = path.dirname(current);
-    if (parent === current) {
-      break;
-    }
-    current = parent;
-  }
-  throw new Error(`Unable to locate repository root from ${startDir}`);
-}
-
 function readJson(filePath: string): JsonObject {
   return JSON.parse(fs.readFileSync(filePath, "utf8")) as JsonObject;
 }
 
-const repoRoot = findRepoRoot(import.meta.dirname);
+const repoRoot = findRepoRoot();
 const schemasDir = path.join(repoRoot, "schemas", "v1");
 
 test("CAPABILITY_METADATA covers all 15 capabilities without any fast-tier stage default", () => {
@@ -253,9 +239,7 @@ test("agent-execution-result schema rejects a missing judgeProvenance", () => {
 });
 
 test("automation schema accepts integer per-file workflow input limits and rejects others", () => {
-  const validate = compileSchemaFromFile(
-    path.join(schemasDir, "automation.schema.json"),
-  );
+  const validate = compileAutomationSchema();
   const withLimit = (limit: unknown): JsonObject => ({
     schemaVersion: 1,
     checks: {

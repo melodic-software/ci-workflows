@@ -6,6 +6,7 @@ import {
   createOctokitBranchMergePort,
   evaluateStaleBaseSyncPlan,
   executeStaleBaseMerge,
+  type OctokitReposMergeClient,
   resolveConflictAction,
   resolveStaleBaseSyncMode,
   resolveStaleBaseVerdict,
@@ -35,56 +36,31 @@ test("resolveStaleBaseSyncMode and resolveConflictAction honor defaults, overrid
 });
 
 test("evaluateStaleBaseSyncPlan handles disabled mode, forks, missing refs, and mergeGroupBaseSha preference", () => {
-  assert.equal(
-    evaluateStaleBaseSyncPlan({
-      syncMode: "none",
-      conflictAction: "escalate",
-      headRef: "feat/x",
-      baseRef: "main",
-    }).shouldMerge,
-    false,
-  );
-
-  assert.equal(
-    evaluateStaleBaseSyncPlan({
-      syncMode: "merge",
-      conflictAction: "escalate",
-      headRef: "feat/x",
-      baseRef: "main",
-      isCrossRepository: true,
-    }).shouldMerge,
-    false,
-  );
-
-  const queuedPlan = evaluateStaleBaseSyncPlan({
+  const mergeInput = {
     syncMode: "merge",
     conflictAction: "escalate",
     headRef: "feat/x",
     baseRef: "main",
+  } as const;
+  for (const override of [
+    { syncMode: "none" },
+    { isCrossRepository: true },
+    { headRef: "" },
+    { headRef: "main" },
+  ] as const) {
+    assert.equal(
+      evaluateStaleBaseSyncPlan({ ...mergeInput, ...override }).shouldMerge,
+      false,
+      JSON.stringify(override),
+    );
+  }
+
+  const queuedPlan = evaluateStaleBaseSyncPlan({
+    ...mergeInput,
     isInMergeQueue: true,
   });
   assert.equal(queuedPlan.shouldMerge, false);
   assert.match(queuedPlan.reason, /merge queue/u);
-
-  assert.equal(
-    evaluateStaleBaseSyncPlan({
-      syncMode: "merge",
-      conflictAction: "escalate",
-      headRef: "",
-      baseRef: "main",
-    }).shouldMerge,
-    false,
-  );
-
-  assert.equal(
-    evaluateStaleBaseSyncPlan({
-      syncMode: "merge",
-      conflictAction: "escalate",
-      headRef: "main",
-      baseRef: "main",
-    }).shouldMerge,
-    false,
-  );
 
   const shaPlan = evaluateStaleBaseSyncPlan({
     syncMode: "merge",
@@ -196,24 +172,27 @@ test("executeStaleBaseMerge and createOctokitBranchMergePort handle 201, 204, th
   });
   assert.equal(plan.shouldMerge, true);
 
+  const runMerge = (
+    merge: OctokitReposMergeClient["merge"],
+    activePlan = plan,
+  ) =>
+    executeStaleBaseMerge({
+      plan: activePlan,
+      owner: "melodic-software",
+      repo: "demo",
+      port: createOctokitBranchMergePort({ merge }),
+    });
+
   const requests: BranchMergeRequest[] = [];
-  const mergedPort = createOctokitBranchMergePort({
-    async merge(params) {
-      requests.push({
-        owner: params.owner,
-        repo: params.repo,
-        base: params.base,
-        head: params.head,
-        commitMessage: params.commit_message ?? "",
-      });
-      return { status: 201, data: { sha: MERGED_SHA } };
-    },
-  });
-  const mergedOut = await executeStaleBaseMerge({
-    plan,
-    owner: "melodic-software",
-    repo: "demo",
-    port: mergedPort,
+  const mergedOut = await runMerge(async (params) => {
+    requests.push({
+      owner: params.owner,
+      repo: params.repo,
+      base: params.base,
+      head: params.head,
+      commitMessage: params.commit_message ?? "",
+    });
+    return { status: 201, data: { sha: MERGED_SHA } };
   });
   assert.deepEqual(mergedOut, {
     result: { outcome: "merged", commitSha: MERGED_SHA },
@@ -229,95 +208,52 @@ test("executeStaleBaseMerge and createOctokitBranchMergePort handle 201, 204, th
     },
   ]);
 
-  const currentPort = createOctokitBranchMergePort({
-    async merge() {
-      return { status: 204 };
-    },
-  });
-  const currentOut = await executeStaleBaseMerge({
-    plan,
-    owner: "melodic-software",
-    repo: "demo",
-    port: currentPort,
-  });
+  const currentOut = await runMerge(async () => ({ status: 204 }));
   assert.equal(currentOut.result.outcome, "already-current");
   assert.equal(currentOut.verdict.action, "proceed-to-agent");
 
-  const conflictPort = createOctokitBranchMergePort({
-    async merge() {
-      throw Object.assign(new Error("HttpError"), {
-        status: 409,
-        response: { data: { message: "Merge conflict" } },
-      });
-    },
-  });
-  const conflictEscalate = await executeStaleBaseMerge({
-    plan,
-    owner: "melodic-software",
-    repo: "demo",
-    port: conflictPort,
-  });
+  const throwConflict = async () => {
+    throw Object.assign(new Error("HttpError"), {
+      status: 409,
+      response: { data: { message: "Merge conflict" } },
+    });
+  };
+  const conflictEscalate = await runMerge(throwConflict);
   assert.deepEqual(conflictEscalate, {
     result: { outcome: "conflict", message: "Merge conflict" },
     verdict: { action: "escalate-conflict", message: "Merge conflict" },
   });
 
-  const conflictResolve = await executeStaleBaseMerge({
-    plan: { ...plan, conflictAction: "resolve" },
-    owner: "melodic-software",
-    repo: "demo",
-    port: conflictPort,
+  const conflictResolve = await runMerge(throwConflict, {
+    ...plan,
+    conflictAction: "resolve",
   });
   assert.equal(conflictResolve.result.outcome, "conflict");
   assert.equal(conflictResolve.verdict.action, "proceed-to-agent");
 
-  const nestedStatusConflictPort = createOctokitBranchMergePort({
-    async merge() {
-      throw Object.assign(new Error("HttpError"), {
-        response: { status: 409, data: { message: "Nested conflict status" } },
-      });
-    },
-  });
-  const nestedConflict = await executeStaleBaseMerge({
-    plan,
-    owner: "melodic-software",
-    repo: "demo",
-    port: nestedStatusConflictPort,
+  const nestedConflict = await runMerge(async () => {
+    throw Object.assign(new Error("HttpError"), {
+      response: { status: 409, data: { message: "Nested conflict status" } },
+    });
   });
   assert.deepEqual(nestedConflict, {
     result: { outcome: "conflict", message: "Nested conflict status" },
     verdict: { action: "escalate-conflict", message: "Nested conflict status" },
   });
 
-  const forbiddenPort = createOctokitBranchMergePort({
-    async merge() {
-      throw Object.assign(new Error("Forbidden"), { status: 403 });
-    },
-  });
   await assert.rejects(
     () =>
-      executeStaleBaseMerge({
-        plan,
-        owner: "melodic-software",
-        repo: "demo",
-        port: forbiddenPort,
+      runMerge(async () => {
+        throw Object.assign(new Error("Forbidden"), { status: 403 });
       }),
     (err) => err instanceof StaleBaseMergeError && err.status === 403,
   );
 
   const networkError = new Error("ECONNRESET");
-  const networkPort = createOctokitBranchMergePort({
-    async merge() {
-      throw networkError;
-    },
-  });
   await assert.rejects(
     () =>
-      executeStaleBaseMerge({
-        plan,
-        owner: "melodic-software",
-        repo: "demo",
-        port: networkPort,
+      runMerge(async () => {
+        throw networkError;
       }),
     (err) => err === networkError,
   );
