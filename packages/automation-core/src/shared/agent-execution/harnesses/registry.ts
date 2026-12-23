@@ -10,34 +10,15 @@ import {
 } from "#shared/kernel/index.ts";
 import { getProviderMetadata } from "../provider-catalog.ts";
 import { claudeCodeDriver } from "./claude-code/driver.ts";
-import { codexCliDriver } from "./codex-cli/driver.ts";
-import { geminiCliDriver } from "./gemini-cli/driver.ts";
-import { openaiCompatibleHttpDriver } from "./openai-compatible-http/driver.ts";
-import { opencodeDriver } from "./opencode/driver.ts";
 import type { HarnessDriver } from "./types.ts";
 
-export const HARNESS_DRIVERS: Readonly<Record<HarnessId, HarnessDriver>> =
-  Object.freeze({
-    "claude-code": claudeCodeDriver,
-    "codex-cli": codexCliDriver,
-    "gemini-cli": geminiCliDriver,
-    opencode: opencodeDriver,
-    "openai-compatible-http": openaiCompatibleHttpDriver,
-  });
+export const HARNESS_DRIVERS = Object.freeze({
+  "claude-code": claudeCodeDriver,
+});
 
-/** Looks up a canonical `HarnessDriver` by harness ID or provider alias. */
+/** Looks up a `HarnessDriver` by harness ID or provider alias. */
 export function getHarnessDriver(harnessOrProvider: string): HarnessDriver {
-  const normalized = harnessOrProvider.trim().toLowerCase();
-  if (normalized in HARNESS_DRIVERS) {
-    return HARNESS_DRIVERS[normalized as HarnessId];
-  }
-  const meta = getProviderMetadata(normalized);
-  return HARNESS_DRIVERS[meta.defaultHarness];
-}
-
-/** Compatibility alias returning the Zone 2 `HarnessDriver` for callers migrating from adapter names. */
-export function resolveAgentAdapter(harnessOrProvider: string): HarnessDriver {
-  return getHarnessDriver(harnessOrProvider);
+  return HARNESS_DRIVERS[getProviderMetadata(harnessOrProvider).defaultHarness];
 }
 
 /** Resolves effective stage harness, provider, model, effort, and maxTurns from `ResolvedAutomationConfig`. */

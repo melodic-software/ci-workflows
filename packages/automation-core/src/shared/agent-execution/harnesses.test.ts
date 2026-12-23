@@ -5,7 +5,6 @@ import path from "node:path";
 import test from "node:test";
 import {
   type AgentInvocation,
-  type AllowedEffect,
   SecurityGuardError,
 } from "#shared/kernel/index.ts";
 import {
@@ -18,7 +17,6 @@ import {
   buildHarnessManifestSubset,
   getHarnessDriver,
   HARNESS_DRIVERS,
-  PROVIDER_CREDENTIAL_ENV,
   resolveProviderCredentialBinding,
   resolveStageAdapterConfig,
   resolveToolsForHarness,
@@ -51,7 +49,7 @@ function makeInvocation(overrides?: Partial<AgentInvocation>): AgentInvocation {
   };
 }
 
-test("all 5 harness drivers create 0700 isolated $HOME and strip ambient credentials", () => {
+test("the claude-code driver creates a 0700 isolated $HOME and strips ambient credentials", () => {
   const ambient = {
     PATH: "/usr/bin:/bin",
     HOME: "/tmp/do-not-leak-host-home",
@@ -59,114 +57,79 @@ test("all 5 harness drivers create 0700 isolated $HOME and strip ambient credent
     ANTHROPIC_API_KEY: "ambient-anthropic-secret",
     GEMINI_API_KEY: "ambient-gemini-secret",
   };
+  const prepared = getHarnessDriver("anthropic").prepareInvocation({
+    invocation: makeInvocation(),
+    promptText: "Review diff cleanly.",
+    jsonSchema: {
+      type: "object",
+      required: ["verdict"],
+      properties: { verdict: { type: "string" } },
+    },
+    mcpServers: [
+      {
+        name: "docs",
+        transport: "stdio",
+        command: "npx",
+        args: ["docs-mcp"],
+        allowedStages: ["code-review"],
+      },
+      {
+        name: "blocked-stage-mcp",
+        transport: "stdio",
+        command: "npx",
+        args: ["other"],
+        allowedStages: ["work-implementation"],
+      },
+    ],
+    baseEnv: ambient,
+  });
 
-  for (const harnessId of [
-    "claude-code",
+  try {
+    assert.notEqual(prepared.env.HOME, ambient.HOME);
+    assert.equal(
+      prepared.env.CLAUDE_CODE_OAUTH_TOKEN,
+      "oauth-secret-value-1234",
+    );
+    for (const key of [
+      "OPENAI_API_KEY",
+      "ANTHROPIC_API_KEY",
+      "GEMINI_API_KEY",
+    ]) {
+      assert.equal(prepared.env[key], undefined);
+    }
+    const mode =
+      fs.statSync(path.dirname(prepared.isolatedHomeDir)).mode & 0o777;
+    assert.equal(mode, 0o700);
+    assert.equal(
+      prepared.settingsFiles.some((file) => file.endsWith(".claude-mcp.json")),
+      true,
+    );
+    for (const settingsPath of prepared.settingsFiles) {
+      const fileMode = fs.statSync(settingsPath).mode & 0o777;
+      assert.equal(fileMode, 0o600);
+    }
+  } finally {
+    prepared.cleanup();
+  }
+});
+
+test("a harness or provider without a driver is refused", () => {
+  for (const name of [
     "codex-cli",
     "gemini-cli",
     "opencode",
     "openai-compatible-http",
-  ] as const) {
-    const driver = getHarnessDriver(harnessId);
-    const model =
-      harnessId === "codex-cli"
-        ? "gpt-5.4"
-        : harnessId === "gemini-cli"
-          ? "gemini-2.5-pro"
-          : "claude-opus-4-6";
-    const prepared = driver.prepareInvocation({
-      invocation: makeInvocation({
-        model,
-        credential: {
-          provider: "env",
-          authMode: "oauth-secret",
-          envVar: driver.defaultEnvVar,
-          secretName: driver.defaultEnvVar,
-          value: `active-${harnessId}-secret`,
-        },
-      }),
-      promptText: "Review diff cleanly.",
-      jsonSchema: {
-        type: "object",
-        required: ["verdict"],
-        properties: { verdict: { type: "string" } },
-      },
-      mcpServers: [
-        {
-          name: "docs",
-          transport: "stdio",
-          command: "npx",
-          args: ["docs-mcp"],
-          allowedStages: ["code-review"],
-        },
-        {
-          name: "blocked-stage-mcp",
-          transport: "stdio",
-          command: "npx",
-          args: ["other"],
-          allowedStages: ["work-implementation"],
-        },
-      ],
-      baseEnv: ambient,
-      endpointUrl: "http://127.0.0.1:11434/v1/chat/completions",
-      allowInsecureLocalHttp: true,
-    });
-
-    try {
-      assert.notEqual(prepared.env.HOME, ambient.HOME);
-      assert.equal(
-        prepared.env[driver.defaultEnvVar],
-        `active-${harnessId}-secret`,
-      );
-      const mode =
-        fs.statSync(path.dirname(prepared.isolatedHomeDir)).mode & 0o777;
-      assert.equal(mode, 0o700);
-      for (const settingsPath of prepared.settingsFiles) {
-        const fileMode = fs.statSync(settingsPath).mode & 0o777;
-        assert.equal(fileMode, 0o600);
-      }
-    } finally {
-      prepared.cleanup();
-    }
-  }
-});
-
-test("opencode driver turns off the checkout's config, instructions and skills only in trusted-input runs", () => {
-  const projectSwitches = [
-    "OPENCODE_DISABLE_PROJECT_CONFIG",
-    "OPENCODE_DISABLE_CLAUDE_CODE",
-    "OPENCODE_DISABLE_EXTERNAL_SKILLS",
-  ];
-  const driver = getHarnessDriver("opencode");
-  const envFor = (trustedInputsOnly: boolean | undefined) => {
-    const prepared = driver.prepareInvocation({
-      invocation: makeInvocation({
-        ...(trustedInputsOnly === undefined ? {} : { trustedInputsOnly }),
-        credential: {
-          provider: "env",
-          authMode: "metered-api-key",
-          envVar: "OPENAI_API_KEY",
-          secretName: "OPENAI_API_KEY",
-          value: "opencode-secret",
-        },
-      }),
-      promptText: "Review.",
-      baseEnv: { PATH: "/usr/bin:/bin" },
-    });
-    prepared.cleanup();
-    return Object.fromEntries(
-      projectSwitches.flatMap((key) =>
-        prepared.env[key] === undefined ? [] : [[key, prepared.env[key]]],
-      ),
+    "openai",
+    "custom-command",
+  ]) {
+    assert.throws(
+      () => getHarnessDriver(name),
+      (error: unknown) =>
+        error instanceof SecurityGuardError &&
+        error.code === "UNKNOWN_PROVIDER",
+      name,
     );
-  };
-
-  assert.deepEqual(
-    envFor(true),
-    Object.fromEntries(projectSwitches.map((key) => [key, "1"])),
-  );
-  assert.deepEqual(envFor(false), {});
-  assert.deepEqual(envFor(undefined), {});
+  }
 });
 
 test("claude-code driver enforces --restricted, --strict-mcp-config, --mcp-config, maxTurns notice, and blocks bypassPermissions", () => {
@@ -269,127 +232,25 @@ test("claude-code driver refuses an allowed Bash that --restricted would remove,
   }
 });
 
-test("codex-cli uses verified flags and rejects Claude models; gemini-cli omits --output-schema", () => {
-  const codex = HARNESS_DRIVERS["codex-cli"];
-  assert.throws(
-    () =>
-      codex.prepareInvocation({
-        invocation: makeInvocation({ model: "claude-sonnet-4-6" }),
-        promptText: "hi",
-      }),
-    SecurityGuardError,
-  );
-
-  const codexPrepared = codex.prepareInvocation({
-    invocation: makeInvocation({ model: "gpt-5.4" }),
-    promptText: "Implement change",
-    jsonSchema: { type: "object", properties: { ok: { type: "boolean" } } },
-  });
-  try {
-    const args = codexPrepared.args ?? [];
-    assert.equal(args[0], "exec");
-    assert.ok(args.includes("--json"));
-    assert.ok(args.includes("--ephemeral"));
-    assert.ok(args.includes("--output-schema"));
-    assert.equal(args.at(-1), "-");
-  } finally {
-    codexPrepared.cleanup();
-  }
-
-  const gemini = HARNESS_DRIVERS["gemini-cli"];
-  const geminiPrepared = gemini.prepareInvocation({
-    invocation: makeInvocation({ model: "gemini-2.5-pro" }),
-    promptText: "Explore repository",
-    jsonSchema: { type: "object" },
-    allowedEffects: ["read-only"],
-  });
-  try {
-    const args = geminiPrepared.args ?? [];
-    assert.equal(args.includes("--output-schema"), false);
-    assert.ok(args.includes("--output-format"));
-    assert.ok(args.includes("stream-json"));
-    assert.ok(args.includes("--approval-mode"));
-    assert.ok(args.includes("plan"));
-    assert.ok(geminiPrepared.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH);
-    assert.ok(geminiPrepared.env.GEMINI_CLI_TRUSTED_FOLDERS_PATH);
-  } finally {
-    geminiPrepared.cleanup();
-  }
-});
-
-test("codex-cli passes its sandbox and loads the config it writes in its own CODEX_HOME", () => {
-  const codex = HARNESS_DRIVERS["codex-cli"];
-  const prepare = (allowedEffects: readonly AllowedEffect[]) =>
-    codex.prepareInvocation({
-      invocation: makeInvocation({ model: "gpt-5.4" }),
-      promptText: "Review.",
-      allowedEffects,
-      mcpServers: [
-        {
-          name: "docs",
-          transport: "stdio",
-          command: "npx",
-          args: ["docs-mcp"],
-          envSecretRefs: ["DOCS_TOKEN", 'X\n[projects."/"]'],
-          allowedStages: ["code-review"],
-        },
-      ],
-      mcpSecrets: { DOCS_TOKEN: "docs-secret", 'X\n[projects."/"]': "v" },
-      baseEnv: { PATH: "/usr/bin", CODEX_HOME: "/host/.codex" },
-    });
-
-  for (const [allowedEffects, sandbox] of [
-    [["read-only"], "read-only"],
-    [["branch-push"], "workspace-write"],
-  ] as const) {
-    const prepared = prepare(allowedEffects);
-    try {
-      const args = prepared.args ?? [];
-      assert.equal(args.includes("--ignore-user-config"), false);
-      assert.equal(args[args.indexOf("--sandbox") + 1], sandbox);
-      assert.notEqual(prepared.env.CODEX_HOME, "/host/.codex");
-      const configPath = path.join(
-        prepared.env.CODEX_HOME ?? "",
-        "config.toml",
-      );
-      assert.ok(prepared.settingsFiles.includes(configPath));
-      const config = fs.readFileSync(configPath, "utf8");
-      assert.match(config, /^approval_policy = "never"$/mu);
-      assert.match(config, new RegExp(`^sandbox_mode = "${sandbox}"$`, "mu"));
-      assert.match(config, /^\[mcp_servers\."docs"\]$/mu);
-      assert.match(config, /^"DOCS_TOKEN" = "docs-secret"$/mu);
-      assert.doesNotMatch(config, /^\[projects/mu);
-    } finally {
-      prepared.cleanup();
-    }
-  }
-});
-
 test("capability translation, D4 manifest subset, and provider credential binding work deterministically", () => {
-  assert.deepEqual(resolveToolsForHarness(["read", "edit"], "claude-code"), [
+  assert.deepEqual(resolveToolsForHarness(["read", "edit"]), [
     "Read",
     "Edit",
     "MultiEdit",
   ]);
-  assert.deepEqual(resolveToolsForHarness(["read", "shell"], "gemini-cli"), [
-    "read_file",
-    "list_directory",
-    "run_shell_command",
-  ]);
 
   const subset = buildHarnessManifestSubset({
-    harness: "opencode",
+    harness: "claude-code",
     stage: "code-review",
-    model: "gpt-5.4",
+    model: "claude-opus-4-6",
     maxTurns: 10,
     allowedTools: ["read"],
     allowedEffects: ["read-only"],
     hasOutputSchema: true,
   });
   assert.equal(subset.schemaVersion, 1);
-  assert.equal(subset.harness, "opencode");
+  assert.equal(subset.harness, "claude-code");
 
-  assert.equal(PROVIDER_CREDENTIAL_ENV.anthropic, "CLAUDE_CODE_OAUTH_TOKEN");
   const binding = resolveProviderCredentialBinding({
     provider: "anthropic",
     authMode: "metered-api-key",
@@ -428,12 +289,12 @@ test("capability translation, D4 manifest subset, and provider credential bindin
         catalogRef: "main",
         blockedCapabilityTiers: ["fast"],
         defaultHarness: "claude-code",
-        harnesses: ["claude-code", "codex-cli"],
+        harnesses: ["claude-code"],
         mcpServers: [],
         stages: {
           "code-review": {
-            harness: "codex-cli",
-            model: "gpt-5.4",
+            harness: "claude-code",
+            model: "claude-opus-4-6",
             effort: "xhigh",
           },
         },
@@ -467,11 +328,12 @@ test("capability translation, D4 manifest subset, and provider credential bindin
       extensions: {},
     },
   });
-  assert.equal(stageCfg.harness, "codex-cli");
-  assert.equal(stageCfg.model, "gpt-5.4");
+  assert.equal(stageCfg.harness, "claude-code");
+  assert.equal(stageCfg.provider, "anthropic");
+  assert.equal(stageCfg.model, "claude-opus-4-6");
 });
 
-test("claude-code driver enforces sandbox settings and blockOutsideReads; other harnesses reject blockOutsideReads", () => {
+test("claude-code driver enforces sandbox settings and blockOutsideReads", () => {
   const claude = HARNESS_DRIVERS["claude-code"];
   const readSettings = (args: readonly string[] | undefined) => {
     const idx = (args ?? []).indexOf("--settings");
@@ -523,25 +385,6 @@ test("claude-code driver enforces sandbox settings and blockOutsideReads; other 
     );
   } finally {
     external.cleanup();
-  }
-
-  for (const harnessId of [
-    "codex-cli",
-    "gemini-cli",
-    "opencode",
-    "openai-compatible-http",
-  ] as const) {
-    assert.throws(
-      () =>
-        HARNESS_DRIVERS[harnessId].prepareInvocation({
-          invocation: makeInvocation({
-            model: "gpt-5.4",
-            blockOutsideReads: true,
-          }),
-          promptText: "Inspect workspace.",
-        }),
-      SecurityGuardError,
-    );
   }
 });
 
@@ -818,113 +661,40 @@ test("claude-code driver puts the harness root under RUNNER_TEMP in Actions and 
   }
 });
 
-test("all 5 harness drivers disclose maxTurns, timeoutMs, UTC timestamps, and stage-calibrated pacing", () => {
-  const startedAtMs = Date.parse("2026-12-22T18:00:00.000Z");
-  const timeoutMs = 45 * 60_000;
-  for (const harnessId of [
-    "claude-code",
-    "codex-cli",
-    "gemini-cli",
-    "opencode",
-    "openai-compatible-http",
-  ] as const) {
-    const driver = getHarnessDriver(harnessId);
-    const model =
-      harnessId === "codex-cli"
-        ? "gpt-5.4"
-        : harnessId === "gemini-cli"
-          ? "gemini-2.5-pro"
-          : "claude-opus-4-6";
-    const thorough = driver.prepareInvocation({
-      invocation: makeInvocation({
-        stage: "security-review",
-        model,
-        maxTurns: 40,
-        credential: {
-          provider: "env",
-          authMode: "oauth-secret",
-          envVar: driver.defaultEnvVar,
-          secretName: driver.defaultEnvVar,
-          value: `active-${harnessId}-secret`,
-        },
-      }),
+test("the claude-code driver discloses maxTurns, timeoutMs, UTC timestamps, and stage-calibrated pacing", () => {
+  const prepare = (stage: string, maxTurns: number) =>
+    HARNESS_DRIVERS["claude-code"].prepareInvocation({
+      invocation: makeInvocation({ stage, maxTurns }),
       promptText: "Audit diff.",
-      timeoutMs,
-      startedAtMs,
-      endpointUrl: "http://127.0.0.1:11434/v1/chat/completions",
-      allowInsecureLocalHttp: true,
+      timeoutMs: 45 * 60_000,
+      startedAtMs: Date.parse("2026-12-22T18:00:00.000Z"),
     });
-    const fast = driver.prepareInvocation({
-      invocation: makeInvocation({
-        stage: "work-triage",
-        model,
-        maxTurns: 25,
-        credential: {
-          provider: "env",
-          authMode: "oauth-secret",
-          envVar: driver.defaultEnvVar,
-          secretName: driver.defaultEnvVar,
-          value: `active-${harnessId}-secret`,
-        },
-      }),
-      promptText: "Triage item.",
-      timeoutMs,
-      startedAtMs,
-      endpointUrl: "http://127.0.0.1:11434/v1/chat/completions",
-      allowInsecureLocalHttp: true,
-    });
-    try {
-      const capsTurns = harnessId === "claude-code";
-      assert.equal(thorough.discloseLimits?.maxTurns, capsTurns, harnessId);
-      assert.equal(thorough.discloseLimits?.timeoutMs, timeoutMs, harnessId);
-      assert.equal(
-        thorough.discloseLimits?.startedAt,
-        "2026-12-22T18:00:00.000Z",
-        harnessId,
-      );
-      assert.equal(
-        thorough.discloseLimits?.deadlineAt,
-        "2026-12-22T18:45:00.000Z",
-        harnessId,
-      );
-      const thoroughPrompt =
-        harnessId === "openai-compatible-http"
-          ? ((
-              JSON.parse(thorough.stdinText) as {
-                messages: Array<{ content: string }>;
-              }
-            ).messages[0]?.content ?? "")
-          : thorough.stdinText;
-      const fastPrompt =
-        harnessId === "openai-compatible-http"
-          ? ((
-              JSON.parse(fast.stdinText) as {
-                messages: Array<{ content: string }>;
-              }
-            ).messages[0]?.content ?? "")
-          : fast.stdinText;
-      assert.match(thoroughPrompt, /\[execution-limits\]/u, harnessId);
-      assert.equal(
-        /max_turns=40/u.test(thoroughPrompt),
-        capsTurns,
-        `${harnessId}: only an enforced turn cap is stated`,
-      );
-      assert.match(thoroughPrompt, /timeout=2700s/u, harnessId);
-      assert.match(
-        thoroughPrompt,
-        /started_at=2026-12-22T18:00:00\.000Z/u,
-        harnessId,
-      );
-      assert.match(
-        thoroughPrompt,
-        /deadline_at=2026-12-22T18:45:00\.000Z/u,
-        harnessId,
-      );
-      assert.match(thoroughPrompt, /thorough verification/u, harnessId);
-      assert.match(fastPrompt, /finish concisely and promptly/u, harnessId);
-    } finally {
-      thorough.cleanup();
-      fast.cleanup();
+  const thorough = prepare("security-review", 40);
+  const fast = prepare("work-triage", 25);
+  try {
+    assert.equal(thorough.discloseLimits?.maxTurns, true);
+    assert.equal(thorough.discloseLimits?.timeoutMs, 45 * 60_000);
+    assert.equal(
+      thorough.discloseLimits?.startedAt,
+      "2026-12-22T18:00:00.000Z",
+    );
+    assert.equal(
+      thorough.discloseLimits?.deadlineAt,
+      "2026-12-22T18:45:00.000Z",
+    );
+    for (const pattern of [
+      /\[execution-limits\]/u,
+      /max_turns=40/u,
+      /timeout=2700s/u,
+      /started_at=2026-12-22T18:00:00\.000Z/u,
+      /deadline_at=2026-12-22T18:45:00\.000Z/u,
+      /thorough verification/u,
+    ]) {
+      assert.match(thorough.stdinText, pattern);
     }
+    assert.match(fast.stdinText, /finish concisely and promptly/u);
+  } finally {
+    thorough.cleanup();
+    fast.cleanup();
   }
 });

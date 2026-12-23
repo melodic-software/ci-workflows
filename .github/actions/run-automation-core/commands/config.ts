@@ -175,10 +175,6 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
     stageExec?.prePushSimplify ??
     (canonicalStage === "work-implementation" &&
       simplifyTrigger === "pre-review");
-  const adapterCommand =
-    stageExec?.command && stageExec.command.length > 0
-      ? JSON.stringify(stageExec.command)
-      : "";
   const incrementalConfig =
     stageExec?.incremental ??
     stagePolicy?.incremental ??
@@ -192,7 +188,6 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
     mode: effectiveMode,
     provider: String(rawProvider),
     harness: String(harness),
-    adapterCommand,
     model: String(model),
     effort: String(effort),
     escalationEffort: String(escalationEffort),
@@ -217,7 +212,6 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
       "stage-mode": effectiveMode,
       provider: String(rawProvider),
       harness: String(harness),
-      "adapter-command": adapterCommand,
       "provider-credential-env": String(credentialEnv),
       model: String(model),
       effort: String(effort),

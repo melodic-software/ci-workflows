@@ -7,10 +7,7 @@ import {
 import type { EffectiveSwitches } from "./switches.ts";
 import type { Rejection, StageExecutionConfig } from "./types.ts";
 
-/**
- * The variable of the provider's circuit breaker when it is on. The lanes set
- * no address for `openai-compatible`, so it calls OpenAI.
- */
+/** The variable of the provider's circuit breaker when it is on. */
 export function activeBreaker(
   provider: string,
   switches: EffectiveSwitches,

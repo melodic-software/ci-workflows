@@ -1,6 +1,5 @@
 export * from "./capabilities/index.ts";
 export {
-  AGENT_PROVIDER_IDS,
   type ApiErrorFacts,
   apiErrorFacts,
   type ClassifyExecutionFileOptions,
@@ -14,15 +13,11 @@ export {
   getProviderMetadata,
   handoffReasonForFailureClass,
   isCreditStop,
-  PROVIDER_CATALOG,
-  PROVIDER_GEN_AI_SYSTEM,
   parseAgentStream,
   parseSealPublicKey,
-  resolveAgentAdapter,
   resolveProviderCredentialBinding,
   resolveRunnerCredentialValue,
   resolveStageAdapterConfig,
-  SUPPORTED_PROVIDERS,
   scrubCredentials,
   sealLanePayload,
   startLocalOtlpReceiver,

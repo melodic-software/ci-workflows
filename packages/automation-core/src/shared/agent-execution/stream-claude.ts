@@ -1,5 +1,5 @@
 /**
- * Stream event handlers for Claude Code (`stream-json`) and Codex CLI (`codex exec --json`).
+ * Stream event handlers for Claude Code (`stream-json`).
  */
 
 import {
@@ -113,6 +113,27 @@ function handleClaudeRateLimit(
   state.limitRejected = info.status === "rejected" && !info.isUsingOverage;
 }
 
+function recordResultProblems(
+  state: MutableParseState,
+  obj: Record<string, unknown>,
+): void {
+  state.problems.length = 0;
+  if (
+    state.apiErrorStatus !== undefined &&
+    typeof obj.result === "string" &&
+    obj.result !== ""
+  ) {
+    state.problems.push(obj.result);
+  }
+  if (Array.isArray(obj.errors)) {
+    for (const errText of obj.errors) {
+      if (typeof errText === "string") {
+        state.problems.push(errText);
+      }
+    }
+  }
+}
+
 function handleClaudeResult(
   state: MutableParseState,
   obj: Record<string, unknown>,
@@ -144,21 +165,7 @@ function handleClaudeResult(
     obj.is_error && typeof obj.api_error_status === "number"
       ? obj.api_error_status
       : undefined;
-  state.problems.length = 0;
-  if (
-    state.apiErrorStatus !== undefined &&
-    typeof obj.result === "string" &&
-    obj.result !== ""
-  ) {
-    state.problems.push(obj.result);
-  }
-  if (Array.isArray(obj.errors)) {
-    for (const errText of obj.errors) {
-      if (typeof errText === "string") {
-        state.problems.push(errText);
-      }
-    }
-  }
+  recordResultProblems(state, obj);
   pushEvent(state, {
     kind: "session.result",
     usage: toCanonicalTranscriptUsage(usage),
@@ -170,6 +177,27 @@ function handleClaudeResult(
       ? { stopReason: state.stopReasonHint }
       : {}),
   });
+}
+
+function handleClaudeAssistant(
+  state: MutableParseState,
+  obj: Record<string, unknown>,
+): void {
+  recordDocumentCalls(state, obj);
+  recordMainResponse(state, obj);
+  state.turnsUsed += 1;
+  const msg = asRecord(obj.message);
+  const model = typeof msg?.model === "string" ? msg.model : undefined;
+  if (model !== undefined && model !== "<synthetic>") {
+    state.modelsUsed.add(model);
+  }
+  const content = Array.isArray(msg?.content) ? msg.content : [];
+  for (const entry of content) {
+    const block = asRecord(entry);
+    if (block !== null) {
+      recordClaudeAssistantBlock(state, block, model);
+    }
+  }
 }
 
 /** Handles one parsed JSON event line from Claude Code CLI. */
@@ -188,21 +216,7 @@ export function handleClaudeEvent(
     return;
   }
   if (eventType === "assistant") {
-    recordDocumentCalls(state, obj);
-    recordMainResponse(state, obj);
-    state.turnsUsed += 1;
-    const msg = asRecord(obj.message);
-    const model = typeof msg?.model === "string" ? msg.model : undefined;
-    if (model !== undefined && model !== "<synthetic>") {
-      state.modelsUsed.add(model);
-    }
-    const content = Array.isArray(msg?.content) ? msg.content : [];
-    for (const entry of content) {
-      const block = asRecord(entry);
-      if (block !== null) {
-        recordClaudeAssistantBlock(state, block, model);
-      }
-    }
+    handleClaudeAssistant(state, obj);
     return;
   }
   if (eventType === "user") {
@@ -215,62 +229,5 @@ export function handleClaudeEvent(
   }
   if (eventType === "result") {
     handleClaudeResult(state, obj);
-  }
-}
-
-/** Handles one parsed JSON event line from Codex CLI (`codex exec --json`). */
-export function handleCodexEvent(
-  state: MutableParseState,
-  obj: Record<string, unknown>,
-): void {
-  const eventType = typeof obj.type === "string" ? obj.type : "";
-  if (eventType === "thread.started") {
-    pushEvent(state, { kind: "session.start", role: "system" });
-    return;
-  }
-  if (eventType === "turn.started") {
-    state.turnsUsed += 1;
-    return;
-  }
-  if (eventType === "item.completed") {
-    const item = asRecord(obj.item);
-    if (item === null) {
-      return;
-    }
-    const itemType = typeof item.type === "string" ? item.type : "";
-    if (itemType === "agent_message" && typeof item.text === "string") {
-      state.textChunks.push(item.text);
-      pushEvent(state, {
-        kind: "turn.assistant",
-        role: "assistant",
-        turn: state.turnsUsed,
-        text: item.text,
-      });
-      return;
-    }
-    pushEvent(state, {
-      kind: "tool.result",
-      role: "tool",
-      toolName: itemType,
-      ...(typeof item.output === "string" ? { text: item.output } : {}),
-    });
-    return;
-  }
-  if (eventType === "turn.completed") {
-    state.usage = mergeAgentUsage(
-      state.usage,
-      extractUsageFromRecord(obj.usage),
-    );
-    pushEvent(state, {
-      kind: "session.result",
-      usage: toCanonicalTranscriptUsage(state.usage),
-    });
-    return;
-  }
-  if (eventType === "error" || eventType === "turn.failed") {
-    const message = obj.message ?? asRecord(obj.error)?.message;
-    const msg = typeof message === "string" ? message : "Codex execution error";
-    state.problems.push(msg);
-    pushEvent(state, { kind: "error", isError: true, error: { message: msg } });
   }
 }

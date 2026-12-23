@@ -130,12 +130,9 @@ export function resolveCatalogModel(
       : HARNESS_PROVIDER_MAP[options.harness]);
   const tier = options.tier ?? DEFAULT_CAPABILITY_TIER;
   if (resolvedProvider !== undefined) {
-    const exactPair = catalog.find(
+    return catalog.find(
       (entry) => entry.provider === resolvedProvider && entry.tier === tier,
     );
-    if (exactPair !== undefined) {
-      return exactPair;
-    }
   }
   return (
     catalog.find((entry) => entry.tier === tier) ??

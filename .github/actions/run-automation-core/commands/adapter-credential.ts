@@ -59,7 +59,7 @@ export function resolveAdapterCredentialSelection(params: {
   const explicitEnv = readTrimmedString(params.explicitEnvVar);
   const explicitSecret = readTrimmedString(params.explicitSecretName);
 
-  if (isFallback && meta.id === "anthropic") {
+  if (isFallback) {
     const sourceEnv = explicitEnv || "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN";
     const secretName = explicitSecret || sourceEnv;
     const rawValue = params.env[sourceEnv] ?? "";
@@ -75,19 +75,12 @@ export function resolveAdapterCredentialSelection(params: {
   const targetEnv = explicitEnv || binding.envVar;
   const directValue = String(params.env[targetEnv] ?? "");
   const byoValue = String(params.env.AGENT_CREDENTIAL ?? "");
-  const customValue =
-    meta.id === "custom-command"
-      ? String(params.env.CUSTOM_AGENT_TOKEN ?? "")
-      : "";
 
   let resolvedValue = directValue;
   let secretName = explicitSecret || binding.secretName;
   if (resolvedValue.trim() === "" && byoValue.trim() !== "") {
     resolvedValue = byoValue;
     secretName = explicitSecret || "AGENT_CREDENTIAL";
-  } else if (resolvedValue.trim() === "" && customValue.trim() !== "") {
-    resolvedValue = customValue;
-    secretName = explicitSecret || "CUSTOM_AGENT_TOKEN";
   }
 
   const needsOverlay =
@@ -107,18 +100,13 @@ function isBlank(value: unknown): boolean {
   return String(value ?? "").trim() === "";
 }
 
-/** Claude Code alone can sign in with the subscription token. */
 function lacksOnlyItsApiKey(params: {
-  readonly providerId: string;
-  readonly harnessId: string;
   readonly credentialKind?: unknown;
   readonly explicitEnvVar?: unknown;
   readonly explicitSecretName?: unknown;
   readonly env: Readonly<Record<string, string | undefined>>;
 }): boolean {
   return (
-    params.providerId === "anthropic" &&
-    params.harnessId === "claude-code" &&
     mapCredentialKindToAuthMode(params.credentialKind) === "metered-api-key" &&
     isBlank(params.explicitEnvVar) &&
     isBlank(params.explicitSecretName) &&
@@ -130,8 +118,6 @@ function lacksOnlyItsApiKey(params: {
 
 export async function loadAdapterCredential(params: {
   readonly providerId: string;
-  readonly harnessId: string;
-  readonly defaultAuthMode: AuthMode;
   readonly credentialKind?: unknown;
   readonly explicitEnvVar?: unknown;
   readonly explicitSecretName?: unknown;
@@ -181,10 +167,7 @@ export async function loadAdapterCredential(params: {
     }
   }
 
-  if (
-    params.defaultAuthMode !== "self-hosted-none" &&
-    (credential === undefined || credential.value.trim() === "")
-  ) {
+  if (credential === undefined || credential.value.trim() === "") {
     return {
       ok: false,
       failureResult: formatAdapterResult({
@@ -204,12 +187,6 @@ export async function loadAdapterCredential(params: {
   return {
     ok: true,
     secretName: selection.secretName,
-    credential: credential ?? {
-      provider: "env",
-      authMode: "self-hosted-none",
-      envVar: selection.envVar,
-      secretName: selection.secretName,
-      value: "",
-    },
+    credential,
   };
 }

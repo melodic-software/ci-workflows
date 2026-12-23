@@ -14,7 +14,7 @@ import test from "node:test";
 
 import { executeCommandAsync } from "./cli.ts";
 import { liesInside, safeResolveWithin } from "./commands/shared.ts";
-import { assertTrustedCustomCommandBinary } from "./commands/trusted-inputs.ts";
+import { assertTrustedRunBinary } from "./commands/trusted-inputs.ts";
 
 interface Layout {
   readonly checkout: string;
@@ -27,6 +27,17 @@ const TRUSTED_ONLY = {
   allowWorkspaceOverride: false,
   trustedPromptsOnly: true,
 };
+
+const assertBinary = (
+  binary: string,
+  workspaceDir: string,
+  workingDir: string,
+) =>
+  assertTrustedRunBinary(
+    { ...TRUSTED_ONLY, workspaceDir },
+    { binary },
+    workingDir,
+  );
 
 const RESULT_LINE = `${JSON.stringify({
   type: "result",
@@ -250,14 +261,10 @@ test("liesInside treats only the directory and paths under it as inside", () => 
   }
 });
 
-test("the custom-command and repository-path guards accept paths outside or under the checkout and refuse escapes", async () => {
+test("the binary override and repository-path guards accept paths outside or under the checkout and refuse escapes", async () => {
   await withLayout(async (layout) => {
     assert.doesNotThrow(() =>
-      assertTrustedCustomCommandBinary(
-        [process.execPath],
-        layout.checkout,
-        layout.checkout,
-      ),
+      assertBinary(process.execPath, layout.checkout, layout.checkout),
     );
     assert.equal(
       safeResolveWithin(layout.checkout, "plugins/review"),
@@ -265,8 +272,8 @@ test("the custom-command and repository-path guards accept paths outside or unde
     );
     assert.throws(
       () =>
-        assertTrustedCustomCommandBinary(
-          [path.join(layout.checkout, "plugins", "review")],
+        assertBinary(
+          path.join(layout.checkout, "plugins", "review"),
           layout.checkout,
           layout.checkout,
         ),
@@ -283,7 +290,7 @@ test("the custom-command and repository-path guards accept paths outside or unde
   });
 });
 
-test("the custom-command guard refuses a binary that overlaps the checkout or working directory, however either is named", async () => {
+test("the binary override guard refuses a binary that overlaps the checkout or working directory, however either is named", async () => {
   await withLayout(async (layout) => {
     const root = path.dirname(layout.checkout);
     const linkedCheckout = path.join(root, "linked");
@@ -309,56 +316,25 @@ test("the custom-command guard refuses a binary that overlaps the checkout or wo
     ];
     for (const [binary, workspaceDir, runDir] of cases) {
       assert.throws(
-        () => assertTrustedCustomCommandBinary([binary], workspaceDir, runDir),
+        () => assertBinary(binary, workspaceDir, runDir),
         /must not overlap the checkout or working directory/u,
         binary,
       );
     }
     assert.throws(
       () =>
-        assertTrustedCustomCommandBinary(
-          [path.join(root, "missing-agent")],
+        assertBinary(
+          path.join(root, "missing-agent"),
           layout.checkout,
           workingDir,
         ),
-      /custom-command argv\[0\] must exist/u,
+      /binary override must exist/u,
     );
     for (const binary of [process.execPath, outsideBinary]) {
       assert.doesNotThrow(() =>
-        assertTrustedCustomCommandBinary([binary], layout.checkout, workingDir),
+        assertBinary(binary, layout.checkout, workingDir),
       );
     }
-  });
-});
-
-test("a trusted-only custom-command run refuses a binary inside its working directory", async () => {
-  await withLayout(async (layout) => {
-    const workingDir = path.join(path.dirname(layout.checkout), "work");
-    mkdirSync(workingDir);
-    writeFileSync(path.join(workingDir, "agent"), "", "utf8");
-    const res = executeCommandAsync({
-      command: "invoke-agent-adapter",
-      workspaceDir: layout.checkout,
-      stage: "measure-skill-edit",
-      allowWorkspaceOverride: false,
-      runProcess: async () => ({
-        exitCode: 0,
-        stdout: RESULT_LINE,
-        stderr: "",
-        timedOut: false,
-      }),
-      payload: {
-        providerId: "custom-command",
-        command: [path.join(workingDir, "agent")],
-        promptPath: layout.promptPath,
-        outputDir: layout.outputDir,
-        workingDir,
-      },
-    });
-    await assert.rejects(
-      res,
-      /custom-command argv\[0\] must not overlap the checkout or working directory/u,
-    );
   });
 });
 
@@ -420,52 +396,5 @@ test("a trusted-only run refuses a plugin folder that holds a link it was given 
       }),
       /plugin-dirs entry must not overlap the checkout or working directory/u,
     );
-  });
-});
-
-test("a trusted-only custom-command run starts its checked command, not an unused binary override", async () => {
-  await withLayout(async (layout) => {
-    const workingDir = path.join(path.dirname(layout.checkout), "work");
-    mkdirSync(workingDir);
-    writeFileSync(path.join(workingDir, "claude"), "", "utf8");
-    const started: string[] = [];
-    const previous = process.env.AUTOMATION_CUSTOM_CREDENTIAL;
-    process.env.AUTOMATION_CUSTOM_CREDENTIAL = "custom-credential";
-    const outcome = await executeCommandAsync({
-      command: "invoke-agent-adapter",
-      workspaceDir: layout.checkout,
-      stage: "measure-skill-edit",
-      allowWorkspaceOverride: false,
-      runProcess: async (cmd) => {
-        started.push(cmd);
-        return {
-          exitCode: 0,
-          stdout: RESULT_LINE,
-          stderr: "",
-          timedOut: false,
-        };
-      },
-      payload: {
-        providerId: "custom-command",
-        command: [process.execPath],
-        binary: path.join(workingDir, "claude"),
-        promptPath: layout.promptPath,
-        outputDir: layout.outputDir,
-        workingDir,
-      },
-    })
-      .then(
-        () => "ran",
-        (error: unknown) => String(error),
-      )
-      .finally(() => {
-        if (previous === undefined) {
-          delete process.env.AUTOMATION_CUSTOM_CREDENTIAL;
-        } else {
-          process.env.AUTOMATION_CUSTOM_CREDENTIAL = previous;
-        }
-      });
-    assert.equal(outcome, "ran");
-    assert.deepEqual(started, [process.execPath]);
   });
 });

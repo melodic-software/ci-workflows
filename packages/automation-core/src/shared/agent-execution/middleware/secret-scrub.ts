@@ -1,5 +1,5 @@
 /**
- * Step 8 innermost middleware: recursively gathers credential secret strings and masks stdout/stderr
+ * Step 7 innermost middleware: recursively gathers credential secret strings and masks stdout/stderr
  * BEFORE any parser, outcome writer, or telemetry exporter inspects execution output.
  */
 

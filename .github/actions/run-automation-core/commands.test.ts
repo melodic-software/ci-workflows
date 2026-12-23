@@ -1,16 +1,9 @@
 import assert from "node:assert/strict";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { sanitizeJudgeProvenance } from "#automation-core";
-import { parseCommandArray } from "./commands/adapter-payload.ts";
 import {
   buildStepContext,
   finalizeBatchResult,
@@ -23,46 +16,6 @@ import {
 } from "./commands/harness-problems.ts";
 import { loadPrVerdictArtifacts } from "./commands/pr-verdict-artifacts.ts";
 import { zeroTurnErrorLines } from "./commands/zero-turn-log.ts";
-import { resolveProviderCliInstall } from "./resolve-provider-cli.ts";
-
-const MANIFEST_PATH = path.resolve(
-  import.meta.dirname,
-  "provider-cli-manifest.json",
-);
-
-test("resolveProviderCliInstall handles claude, codex, gemini, and AGENT_CREDENTIAL", () => {
-  const manifest = JSON.parse(readFileSync(MANIFEST_PATH, "utf8"));
-  assert.equal(
-    resolveProviderCliInstall(manifest, "custom-command", {}).action,
-    "noop",
-  );
-  assert.equal(
-    resolveProviderCliInstall(manifest, "claude", {
-      HAS_CLAUDE_CREDENTIAL: "false",
-    }).action,
-    "skip",
-  );
-  const claudeByo = resolveProviderCliInstall(manifest, "claude", {
-    HAS_AGENT_CREDENTIAL: "true",
-    CLAUDE_CLI_VERSION: "1.2.3",
-  });
-  assert.equal(claudeByo.action, "install");
-  assert.match(claudeByo.line, /@anthropic-ai\/claude-code\tclaude\t1\.2\.3/);
-  const geminiDefault = resolveProviderCliInstall(manifest, "gemini", {
-    HAS_GEMINI_KEY: "true",
-    METERED_API_KEYS_ENABLED: "true",
-  });
-  assert.equal(geminiDefault.action, "install");
-  assert.match(geminiDefault.line, /@google\/gemini-cli\tgemini\t0\.72\.0/);
-  assert.throws(
-    () =>
-      resolveProviderCliInstall(manifest, "claude", {
-        HAS_CLAUDE_CREDENTIAL: "true",
-        CLAUDE_CLI_VERSION: "not-semver",
-      }),
-    /Invalid cli-version for claude/,
-  );
-});
 
 test("batch helpers validate steps, build child context, and merge non-result outputs", () => {
   const steps = readBatchSteps("", [
@@ -122,14 +75,6 @@ test("readHarnessProblems strips control/BiDi characters and enforces item & cha
   assert.equal(parsed.length, MAX_HARNESS_PROBLEMS);
   assert.equal(parsed[0]?.length, 300);
   assert.ok(!parsed[0]?.includes("\u202E"));
-});
-
-test("parseCommandArray rejects empty strings or invalid arrays", () => {
-  assert.deepEqual(parseCommandArray('["/usr/local/bin/agent","--run"]'), [
-    "/usr/local/bin/agent",
-    "--run",
-  ]);
-  assert.throws(() => parseCommandArray('["/usr/bin/a", ""]'));
 });
 
 test("loadPrVerdictArtifacts prioritizes attempt and partition legs cleanly", () => {

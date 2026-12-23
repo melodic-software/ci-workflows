@@ -10,7 +10,6 @@ export {
 export {
   assertAllowedEffectsMatched,
   CANONICAL_CAPABILITIES,
-  HARNESS_TOOL_MAP,
   resolveToolsForHarness,
 } from "./capabilities.ts";
 export {
@@ -51,8 +50,6 @@ export {
   handoffReasonForFailureClass,
 } from "./failure-classifier.ts";
 export { claudeCodeDriver } from "./harnesses/claude-code/driver.ts";
-export { codexCliDriver } from "./harnesses/codex-cli/driver.ts";
-export { geminiCliDriver } from "./harnesses/gemini-cli/driver.ts";
 export {
   buildIsolatedDriverEnv,
   createIsolatedHomeLayout,
@@ -63,17 +60,13 @@ export {
   type HarnessManifestSubset,
 } from "./harnesses/manifest-subset.ts";
 export {
-  formatCodexMcpToml,
   type ResolvedMcpServerEntry,
   selectMcpServersForStage,
   writeMcpConfigForHarness,
 } from "./harnesses/mcp-config.ts";
-export { openaiCompatibleHttpDriver } from "./harnesses/openai-compatible-http/driver.ts";
-export { opencodeDriver } from "./harnesses/opencode/driver.ts";
 export {
   getHarnessDriver,
   HARNESS_DRIVERS,
-  resolveAgentAdapter,
   resolveStageAdapterConfig,
 } from "./harnesses/registry.ts";
 export type {
@@ -91,7 +84,6 @@ export {
   readMidRunHarnessProblems,
   withCanonicalOutcomeWriter,
 } from "./middleware/canonical-outcome-writer.ts";
-export { withExternalSandbox } from "./middleware/external-sandbox.ts";
 export { withOtelTelemetry } from "./middleware/otel-telemetry.ts";
 export {
   type LocalOtlpReceiver,
@@ -124,23 +116,12 @@ export {
   type RunAgentPipelineInput,
 } from "./pipeline.ts";
 export {
-  AGENT_PROVIDER_IDS,
   getProviderMetadata,
-  PROVIDER_CATALOG,
-  PROVIDER_CREDENTIAL_ENV,
-  PROVIDER_GEN_AI_SYSTEM,
   type ProviderCredentialBinding,
   type ProviderMetadata,
   resolveProviderCredentialBinding,
   resolveRunnerCredentialValue,
-  SUPPORTED_PROVIDERS,
 } from "./provider-catalog.ts";
-export {
-  buildSandboxCommand,
-  collectReadOnlyMounts,
-  protectGitMounts,
-  type SandboxCommandSpec,
-} from "./sandbox.ts";
 export {
   assertNoOwnedConfigKeys,
   assertSafeSyncOutPath,
@@ -164,10 +145,8 @@ export {
   parseAgentStream,
 } from "./stream-parser.ts";
 export {
-  createHttpTransport,
   createProcessTransport,
   type ExecutionTransport,
-  type HttpFetchLike,
   type TransportRequest,
   type TransportResponse,
 } from "./transport.ts";

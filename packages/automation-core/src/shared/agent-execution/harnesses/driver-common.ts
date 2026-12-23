@@ -1,5 +1,5 @@
 /**
- * Preparation steps that the harness drivers share.
+ * Preparation steps of the harness driver.
  */
 
 import type { DiscloseLimitsConfig } from "#shared/kernel/index.ts";
@@ -14,20 +14,17 @@ import {
 import type { PrepareHarnessInput } from "./types.ts";
 
 /**
- * Builds the limits of the stage and the prompt text that discloses them. A driver whose harness
- * enforces no turn cap passes `maxTurns: false`.
+ * Builds the limits of the stage and the prompt text that discloses them.
  */
 export function buildStageLimits(
   input: PrepareHarnessInput,
   stage: string,
-  options: { readonly maxTurns?: boolean | undefined } = {},
 ): {
   readonly discloseLimits: DiscloseLimitsConfig;
   readonly limitsNotice: string;
 } {
   const discloseLimits = buildStageDiscloseLimits({
     stage,
-    maxTurns: options.maxTurns,
     timeoutMs: input.timeoutMs,
     startedAtMs: input.startedAtMs,
   });

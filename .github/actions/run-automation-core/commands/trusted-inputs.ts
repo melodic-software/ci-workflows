@@ -62,67 +62,23 @@ export function pluginDirsForRun(
 }
 
 /**
- * In a trusted-only run, refuses the binary the run would start: the custom command's argv[0], or
- * else a `binary` override, unless it is an existing absolute path outside the checkout and the
- * working directory.
+ * In a trusted-only run, refuses a `binary` override that is not an existing absolute path, or
+ * that names or resolves to a place inside or above the checkout or the working directory.
  */
-export function assertTrustedRunBinaries(
+export function assertTrustedRunBinary(
   ctx: TrustContext,
   payload: Readonly<Record<string, unknown>>,
-  command: readonly string[] | undefined,
   workingDir: string,
 ): void {
-  if (!runsTrustedOnly(ctx, payload)) {
-    return;
-  }
-  if (command && command.length > 0) {
-    assertTrustedCustomCommandBinary(command, ctx.workspaceDir, workingDir);
-    return;
-  }
   const binary =
     typeof payload.binary === "string" ? payload.binary.trim() : "";
-  if (binary !== "") {
-    assertTrustedBinary(
-      binary,
-      "binary override",
-      ctx.workspaceDir,
-      workingDir,
-    );
+  if (binary === "" || !runsTrustedOnly(ctx, payload)) {
+    return;
   }
-}
-
-export function assertTrustedCustomCommandBinary(
-  command: readonly string[],
-  workspaceDir: string,
-  workingDir: string,
-): void {
-  assertTrustedBinary(
-    command[0],
-    "custom-command argv[0]",
-    workspaceDir,
-    workingDir,
-  );
-}
-
-/**
- * Refuses a binary that is not an existing absolute path, or that names or resolves to a place
- * inside or above the checkout or the working directory.
- */
-function assertTrustedBinary(
-  binary: string | undefined,
-  label: string,
-  workspaceDir: string,
-  workingDir: string,
-): void {
-  const subject = `trusted-only ${label}`;
-  if (
-    typeof binary !== "string" ||
-    binary.trim() === "" ||
-    binary.includes("\0") ||
-    !path.isAbsolute(binary)
-  ) {
+  const subject = "trusted-only binary override";
+  if (binary.includes("\0") || !path.isAbsolute(binary)) {
     throw new Error(
-      `${subject} must be an absolute path outside the checkout and working directory (got "${String(binary)}")`,
+      `${subject} must be an absolute path outside the checkout and working directory (got "${binary}")`,
     );
   }
   if (binary.replaceAll("\\", "/").split("/").includes("..")) {
@@ -130,7 +86,9 @@ function assertTrustedBinary(
   }
   const named = path.resolve(binary);
   const resolved = resolveOrRefuse(named, subject, binary);
-  if (overlapsRoots(agentRoots(workspaceDir, workingDir), named, resolved)) {
+  if (
+    overlapsRoots(agentRoots(ctx.workspaceDir, workingDir), named, resolved)
+  ) {
     throw new Error(
       `${subject} must not overlap the checkout or working directory: ${binary}`,
     );

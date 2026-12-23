@@ -86,29 +86,6 @@ function splitNonEmptyLines(text: string | undefined): string[] {
     .filter(Boolean);
 }
 
-export function parseCommandArray(raw: unknown): readonly string[] | undefined {
-  if (typeof raw === "string" && raw.trim() !== "") {
-    const parsed = JSON.parse(raw) as unknown;
-    if (
-      !Array.isArray(parsed) ||
-      parsed.length === 0 ||
-      parsed.some((p) => typeof p !== "string" || p.trim() === "")
-    ) {
-      throw new Error(
-        "adapter-command must be a JSON array of non-empty strings",
-      );
-    }
-    return parsed as readonly string[];
-  }
-  if (Array.isArray(raw) && raw.length > 0) {
-    const filtered = raw.filter(
-      (p): p is string => typeof p === "string" && p.trim() !== "",
-    );
-    return filtered.length > 0 ? filtered : undefined;
-  }
-  return undefined;
-}
-
 export function parsePluginDirs(raw: unknown): readonly string[] {
   if (Array.isArray(raw)) {
     return raw
@@ -163,7 +140,6 @@ export function readInvokePayload(
   return {
     providerId: e.AUTOMATION_INVOKE_PROVIDER_ID || "claude",
     harness: e.AUTOMATION_INVOKE_HARNESS || "",
-    command: parseCommandArray(e.AUTOMATION_INVOKE_ADAPTER_COMMAND),
     credentialKind: e.AUTOMATION_INVOKE_CREDENTIAL_KIND || "",
     credentialEnvVar: e.AUTOMATION_INVOKE_CREDENTIAL_ENV || "",
     promptPath: e.AUTOMATION_INVOKE_PROMPT_PATH || "",
