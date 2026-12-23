@@ -13,8 +13,7 @@ const { holdsPreparedSync, malformedSyncIds } = require(
 
 const PR_ALREADY_EXISTS = "A pull request already exists for";
 const NODE_NOT_RESOLVED = "Could not resolve to a node";
-const RULE_REFUSAL =
-  /Repository rule violations found|Cannot update this protected ref/iu;
+const UPDATE_RULE_REFUSAL = /Cannot update this protected ref/iu;
 const MAX_BODY_LENGTH = 65536;
 const TREE_CHUNK_SIZE = 100;
 const WRITE_PACING_MS = 1000;
@@ -360,7 +359,7 @@ async function moveBranch({
     return { replaced: false };
   } catch (error) {
     if (error instanceof PublishFailure) throw error;
-    if (!RULE_REFUSAL.test(error.message ?? "")) {
+    if (!UPDATE_RULE_REFUSAL.test(error.message ?? "")) {
       throw PublishFailure.of("update sync branch", error);
     }
   }

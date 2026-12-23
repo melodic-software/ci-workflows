@@ -218,6 +218,12 @@ test("an update refused for any other reason deletes nothing", () =>
         status: 403,
       }),
       Object.assign(new Error("Object does not exist"), { status: 422 }),
+      Object.assign(
+        new Error(
+          "Repository rule violations found\n\nChanges must be made through a pull request.\n\n",
+        ),
+        { status: 422 },
+      ),
     ]) {
       const run = await runPublish(
         root,
