@@ -505,8 +505,8 @@ describe("deterministic failover state machine", () => {
     assert.deepEqual(invalid.patches, []);
   });
 
-  test("holds higher tier monotonically mid-month if billing readout dips from lag", () => {
-    const decision = evaluateFailoverTransition({
+  test("holds higher tier monotonically mid-month if billing readout dips from lag, while still enforcing active tier limits", () => {
+    const held = evaluateFailoverTransition({
       policy: DEFAULT_POLICY,
       currentTierId: TIER_1_ID,
       currentRoleValues: tierRoleValues(TIER_1_ID),
@@ -514,10 +514,24 @@ describe("deterministic failover state machine", () => {
       billing: simulatedSnapshot(240),
       tierUsage: {},
     });
+    assert.equal(held.nextTierId, TIER_1_ID);
+    assert.equal(held.changed, false);
+    assert.equal(held.reason, TRANSITION_REASONS.HELD_MID_MONTH_MONOTONIC);
 
-    assert.equal(decision.nextTierId, TIER_1_ID);
-    assert.equal(decision.changed, false);
-    assert.equal(decision.reason, TRANSITION_REASONS.HELD_MID_MONTH_MONOTONIC);
+    const trippedWithoutUpstreamCounters = evaluateFailoverTransition({
+      policy: DEFAULT_POLICY,
+      currentTierId: TIER_3_ID,
+      currentRoleValues: tierRoleValues(TIER_3_ID),
+      utcNow: MID_MONTH_UTC,
+      billing: simulatedSnapshot(240),
+      tierUsage: { [TIER_3_ID]: { spendUsd: 45 } },
+    });
+    assert.equal(trippedWithoutUpstreamCounters.nextTierId, PAUSE_ID);
+    assert.equal(trippedWithoutUpstreamCounters.changed, true);
+    assert.equal(
+      trippedWithoutUpstreamCounters.reason,
+      TRANSITION_REASONS.PAID_HARD_STOP_TRIPPED,
+    );
   });
 });
 

@@ -130,6 +130,25 @@ interface LadderResolution {
   readonly alerts: readonly FailoverAlert[];
 }
 
+function collectPrimaryHardAlert(
+  tier: PrimaryBudgetTier,
+  summary: BillingSummary,
+  policy: FailoverPolicy,
+  alerts: FailoverAlert[],
+): void {
+  if (summary.utilizationPercent < tier.hardAlertPercent) {
+    return;
+  }
+  const { min, max } = policy.billingLagNoticeHours;
+  alerts.push(
+    Object.freeze({
+      severity: ALERT_SEVERITIES.CRITICAL,
+      code: ALERT_CODES.PRIMARY_BUDGET_HARD_ALERT,
+      message: `${tier.displayName} reached ${summary.utilizationPercent}% of $${tier.monthlyBudgetUsd} budget (hard alert >= ${tier.hardAlertPercent}%, lag window ${min}-${max}h, ${tier.protectedReservePercent}% reserve protected).`,
+    }),
+  );
+}
+
 function evaluatePrimaryTier(
   tier: PrimaryBudgetTier,
   summary: BillingSummary,
@@ -137,15 +156,7 @@ function evaluatePrimaryTier(
   alerts: FailoverAlert[],
 ): { readonly tripped: boolean } {
   const { min, max } = policy.billingLagNoticeHours;
-  if (summary.utilizationPercent >= tier.hardAlertPercent) {
-    alerts.push(
-      Object.freeze({
-        severity: ALERT_SEVERITIES.CRITICAL,
-        code: ALERT_CODES.PRIMARY_BUDGET_HARD_ALERT,
-        message: `${tier.displayName} reached ${summary.utilizationPercent}% of $${tier.monthlyBudgetUsd} budget (hard alert >= ${tier.hardAlertPercent}%, lag window ${min}-${max}h, ${tier.protectedReservePercent}% reserve protected).`,
-      }),
-    );
-  }
+  collectPrimaryHardAlert(tier, summary, policy, alerts);
   const tripped = summary.utilizationPercent >= tier.tripPercent;
   if (tripped) {
     alerts.push(
@@ -253,11 +264,16 @@ function resolveTierLadder(
   policy: FailoverPolicy,
   summary: BillingSummary,
   tierUsage: Readonly<Record<string, TierUsageCounter>>,
+  startIndex: number,
 ): LadderResolution {
   const alerts: FailoverAlert[] = [];
   let lastTripReason: TransitionReason = TRANSITION_REASONS.STEADY;
 
-  for (let index = 0; index < policy.tiers.length; index += 1) {
+  if (startIndex > 0) {
+    collectPrimaryHardAlert(getPrimaryTier(policy), summary, policy, alerts);
+  }
+
+  for (let index = startIndex; index < policy.tiers.length; index += 1) {
     const tier = policy.tiers[index];
     if (tier === undefined) {
       continue;
@@ -417,35 +433,25 @@ export function evaluateFailoverTransition(
     });
   }
 
-  const ladder = resolveTierLadder(input.policy, summary, input.tierUsage);
-
-  if (ladder.targetIndex < currentIndex) {
-    const patches = buildSpilloverPatches(currentTier, input.currentRoleValues);
-    return Object.freeze({
-      previousTierId: currentTier.id,
-      nextTierId: currentTier.id,
-      nextTierDisplayName: currentTier.displayName,
-      changed: patches.length > 0,
-      overrideApplied: false,
-      failClosed: false,
-      reason: TRANSITION_REASONS.HELD_MID_MONTH_MONOTONIC,
-      patches,
-      alerts: Object.freeze(ladder.alerts),
-      metrics,
-      hostedRolesUntouched: true,
-    });
-  }
+  const ladder = resolveTierLadder(
+    input.policy,
+    summary,
+    input.tierUsage,
+    currentIndex,
+  );
 
   const patches = buildSpilloverPatches(
     ladder.targetTier,
     input.currentRoleValues,
   );
   const changed = currentTier.id !== ladder.targetTier.id || patches.length > 0;
-  const finalReason =
-    currentTier.id === ladder.targetTier.id &&
-    ladder.reason === TRANSITION_REASONS.STEADY
-      ? TRANSITION_REASONS.STEADY
-      : ladder.reason;
+  const heldMonotonicOnPrimaryDip =
+    currentIndex > 0 &&
+    ladder.targetIndex === currentIndex &&
+    summary.utilizationPercent < primaryTier.tripPercent;
+  const finalReason = heldMonotonicOnPrimaryDip
+    ? TRANSITION_REASONS.HELD_MID_MONTH_MONOTONIC
+    : ladder.reason;
 
   return Object.freeze({
     previousTierId: currentTier.id,
