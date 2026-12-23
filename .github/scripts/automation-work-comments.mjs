@@ -2,7 +2,10 @@ import {
   normalizeBotBaseLogin,
   TRUSTED_ORG_BOT_BASE_LOGINS,
 } from "#automation-core/code-hosting";
-import { OUTCOME_COMMENT_MARKER } from "../actions/publish-work-result/work-status.mjs";
+import {
+  OUTCOME_COMMENT_MARKER,
+  REJECTED_REASON_PREFIX,
+} from "../actions/publish-work-result/work-status.mjs";
 
 const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER"]);
 const TRUSTED_BOTS = new Set(TRUSTED_ORG_BOT_BASE_LOGINS);
@@ -11,8 +14,10 @@ const OTHER_CONTENT_MARKERS =
   /^<!--\s*(?:factory-intake-triage|intake-triage\s+refinement|factory-dossier-summary|factory-work-outcome)(?:\s[^>\r\n]*)?-->/u;
 const RECORD_MARKERS =
   /<!--\s*(?:work-item-lease|issue-admission-record|intake-triage\s+(?:admission|verdict)|claude-lane\s+triage-sweep|(?:automation|factory)-work-failure|factory-dossier-failure)\b/iu;
-const REJECTED_PATCH_RECORD =
-  /^<!--\s*automation-work-failure\b[^>]*-->[\s\S]*?\nNothing was pushed: ([^\r\n]+)/u;
+const REJECTED_PATCH_RECORD = new RegExp(
+  String.raw`^<!--\s*automation-work-failure\b[^>]*-->[\s\S]*?\n${REJECTED_REASON_PREFIX}([^\r\n]+)`,
+  "u",
+);
 
 function describeRejectedPatch(record) {
   const reason = REJECTED_PATCH_RECORD.exec(record)?.[1];

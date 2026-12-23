@@ -3,6 +3,7 @@ export const HOLD_WORK_STATUS_OPTION = "needs-owner-decision";
 export const NEEDS_SPEC_WORK_STATUS_OPTION = "needs-spec";
 export const FIELD_API_VERSION = "2026-03-10";
 export const OUTCOME_COMMENT_MARKER = "<!-- automation-work-outcome -->";
+export const REJECTED_REASON_PREFIX = "Nothing was pushed: ";
 export const RATE_LIMIT_COOLDOWN_MS = 15 * 60 * 1000;
 export const INFRA_FIRST_COOLDOWN_MS = 30 * 60 * 1000;
 export const INFRA_ESCALATED_COOLDOWN_MS = 2 * 60 * 60 * 1000;
@@ -201,7 +202,8 @@ export function buildFailureComment({
   if (nextAfter) lines.push(`- **Next Retry After:** \`${nextAfter}\``);
   if (runUrl) lines.push(`- **Run:** ${runUrl}`);
   lines.push("", detailLine);
-  if (rejectedReason) lines.push("", `Nothing was pushed: ${rejectedReason}`);
+  if (rejectedReason)
+    lines.push("", `${REJECTED_REASON_PREFIX}${rejectedReason}`);
   if (transitionLine) lines.push("", transitionLine);
   return `${lines.join("\n")}\n`;
 }
