@@ -393,7 +393,7 @@ jobs:
           task-result: ${{ steps.evaluate.outputs.outcome == 'failed' && 'failure' || (steps.evaluate.outputs.outcome == 'skipped' && 'skipped' || 'success') }}
           entity-kind: ${{ (steps.publish.outputs.pr-number || needs.select-simplify-targets.outputs.pr-number) != '' && 'pr' || 'repo' }}
           entity-id: ${{ steps.publish.outputs.pr-number || needs.select-simplify-targets.outputs.pr-number || github.run_id }}
-          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"simplify-code","task-name":"code-simplification","stage":"code-simplification","capability":"code-simplification","parent-traceparent":{0},"artifact-name":{1},"file-stem":{2},"retention-days":"7"}}', toJSON(needs.select-simplify-targets.outputs.traceparent), toJSON(format('automation-otel-simplify-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('simplify-{0}-{1}', github.run_id, github.run_attempt))) }}
+          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"simplify-code","task-name":"code-simplification","stage":"code-simplification","capability":"code-simplification","parent-traceparent":{0},"artifact-name":{1},"file-stem":{2},"retention-days":"7","push-result":{3}}}', toJSON(needs.select-simplify-targets.outputs.traceparent), toJSON(format('automation-otel-simplify-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('simplify-{0}-{1}', github.run_id, github.run_attempt)), toJSON(needs.push-simplification.result)) }}
 
       - name: Revoke pull-request lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

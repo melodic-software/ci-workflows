@@ -390,7 +390,7 @@ jobs:
           task-result: ${{ steps.evaluate.outputs.outcome == 'failed' && 'failure' || (steps.evaluate.outputs.outcome == 'skipped' && 'skipped' || 'success') }}
           entity-kind: ${{ steps.publish.outputs.pr-number != '' && 'pr' || 'repo' }}
           entity-id: ${{ steps.publish.outputs.pr-number || github.run_id }}
-          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"tidy-code","task-name":"code-tidying","stage":"code-tidying","capability":"code-tidying","parent-traceparent":{0},"artifact-name":{1},"file-stem":{2},"retention-days":"7"}}', toJSON(needs.select-tidy-targets.outputs.traceparent), toJSON(format('automation-otel-tidy-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('tidy-{0}-{1}', github.run_id, github.run_attempt))) }}
+          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"tidy-code","task-name":"code-tidying","stage":"code-tidying","capability":"code-tidying","parent-traceparent":{0},"artifact-name":{1},"file-stem":{2},"retention-days":"7","push-result":{3}}}', toJSON(needs.select-tidy-targets.outputs.traceparent), toJSON(format('automation-otel-tidy-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('tidy-{0}-{1}', github.run_id, github.run_attempt)), toJSON(needs.push-tidying.result)) }}
 
       - name: Revoke pull-request lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

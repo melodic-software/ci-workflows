@@ -4,8 +4,6 @@ import path from "node:path";
 
 const STANDARDS_CONTENT_SCAN =
   "components/lefthook/guardrails/pre-commit-content.sh";
-const STANDARDS_SECRET_PATTERNS =
-  "components/lefthook/guardrails/secret-patterns.sh";
 const MAX_REPORTED_FINDINGS = 5;
 const NOT_A_FIX =
   "Not a fix: an allow marker, an exemption, or publishing without the scan.";
@@ -26,24 +24,7 @@ function describeMissingScanner({ cwd, standardsDir }) {
   return "";
 }
 
-function withholdSecretFileName(line, standardsDir) {
-  const secretScan = spawnSync(
-    "bash",
-    [
-      "-c",
-      '. "$1" && secrets::scan_text "$2"',
-      "bash",
-      path.join(standardsDir, STANDARDS_SECRET_PATTERNS),
-      line,
-    ],
-    { stdio: "ignore" },
-  );
-  if (secretScan.status === 0) return line;
-  const locationAndRule = /^.*(:\d+: .*)$/u.exec(line)?.[1] ?? "";
-  return `[a file whose name contains a secret; rename it]${locationAndRule}`;
-}
-
-function summarizeScanReport(stderr, standardsDir) {
+function summarizeScanReport(stderr) {
   const lines = stderr.split("\n").filter((line) => line.trim());
   const guidance = lines.pop() ?? "the scan stopped without a result.";
   const hiddenCount = lines.length - MAX_REPORTED_FINDINGS;
@@ -51,9 +32,7 @@ function summarizeScanReport(stderr, standardsDir) {
     ...lines.slice(0, MAX_REPORTED_FINDINGS),
     ...(hiddenCount > 0 ? [`${String(hiddenCount)} more`] : []),
     guidance,
-  ]
-    .map((line) => withholdSecretFileName(line, standardsDir))
-    .join("; ");
+  ].join("; ");
 }
 
 function gitEnvWithUnlimitedRenameDetection() {
@@ -80,15 +59,19 @@ export function findContentRejection({ cwd, standardsDir }) {
         ...process.env,
         ...gitEnvWithUnlimitedRenameDetection(),
         GH_TOKEN: "",
+        GUARDRAILS_BUILTIN_EXEMPTIONS: "off",
       },
       stdio: ["ignore", "ignore", "pipe"],
     },
   );
   const report = scan.stderr ?? "";
   if (scan.status === 0 && !report.trim()) return "";
-  const summary = summarizeScanReport(report, standardsDir);
+  const summary = summarizeScanReport(report);
   if (scan.status === 0) {
     return `content scan did not read the whole patch: ${summary} ${UNREAD_FILE_FIX}`;
   }
-  return `content scan rejected the patch: ${summary} ${NOT_A_FIX}`;
+  const rejection = `content scan rejected the patch: ${summary}`;
+  return rejection.includes("Not a fix: ")
+    ? rejection
+    : `${rejection} ${NOT_A_FIX}`;
 }
