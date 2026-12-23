@@ -1,15 +1,13 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { compareLocks: compare } = require("./repin-actions-lock-compare.cjs");
 const {
-  lockChanges,
   officialTags,
   WORKFLOW,
   CI,
@@ -21,9 +19,7 @@ const {
   checked,
   actionFile,
   ciDeclares,
-  simulatedApi,
   COMMITTED,
-  GITHUB_ENV,
   commits,
   PINNED,
   CHECKOUT,
@@ -34,35 +30,12 @@ const {
   POLICY,
 } = require("./repin-actions-lock-fixtures.cjs");
 
-function compare(
-  t,
-  after,
-  before = renderLock(COMMITTED),
-  options = [],
-  api = {},
-) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lock-changes-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const files = ["before", "after"].map((name) => path.join(dir, name));
-  fs.writeFileSync(files[0], before);
-  fs.writeFileSync(files[1], after);
-  const apiLog = path.join(dir, "api.log");
-  const result = spawnSync(
-    process.execPath,
-    [lockChanges, ...options, ...files, "melodic-software/ci-workflows"],
-    {
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        ...GITHUB_ENV,
-        ...simulatedApi(dir, apiLog, api),
-      },
-    },
-  );
-  return {
-    ...result,
-    api: fs.readFileSync(apiLog, "utf8").split("\n").filter(Boolean),
-  };
+const compareOfficial = (t, after, before, api) =>
+  compare(t, after, before, ["--official", POLICY], api);
+
+function assertRefused(result, problems) {
+  assert.equal(result.status, 1, result.stdout);
+  assert.deepEqual(result.stdout.trim().split("\n"), problems);
 }
 
 test("lock-changes names every edit outside the repository's commit and uses", (t) => {
@@ -119,7 +92,7 @@ test("lock-changes refuses an official entry whose ref is no tag", (t) => {
   const [before, after] = [OLD, "undefined"].map((commit) =>
     renderLock({ workflows: {}, dependencies: { [key]: { commit } } }),
   );
-  const result = compare(t, after, before, ["--official", POLICY]);
+  const result = compareOfficial(t, after, before);
   assert.equal(result.status, 1, result.stderr);
   assert.equal(
     result.stdout,
@@ -158,7 +131,7 @@ test("lock-changes lets an official entry come or go only with a changed user", 
       `${CHECKOUT}: added while no changed entry started using it`,
     ],
   ]) {
-    const result = compare(t, after, before, ["--official", POLICY]);
+    const result = compareOfficial(t, after, before);
     assert.equal(result.status, 1, result.stderr);
     assert.ok(result.stdout.split("\n").includes(problem), result.stdout);
   }
@@ -170,13 +143,7 @@ test("lock-changes lets an official entry come or go only with a changed user", 
       [],
     ],
   ]) {
-    const result = compare(
-      t,
-      after,
-      before,
-      ["--official", POLICY],
-      ciDeclares(declared),
-    );
+    const result = compareOfficial(t, after, before, ciDeclares(declared));
     assert.equal(result.status, 0, result.stdout + result.stderr);
   }
 });
@@ -218,44 +185,40 @@ function chainDeclares(claudeDeclares, checkoutDeclares = []) {
 }
 
 test("lock-changes lets a moved entry bring an official composite and the official action it uses", (t) => {
-  const result = compare(
+  const result = compareOfficial(
     t,
     officialChain(NEW),
     ciAlone(OLD),
-    ["--official", POLICY],
     chainDeclares([CHECKOUT]),
   );
   assert.equal(result.status, 0, result.stdout);
 });
 
 test("lock-changes lets a moved entry drop an official composite and the official action it used", (t) => {
-  const result = compare(
+  const result = compareOfficial(
     t,
     ciAlone(NEW),
     officialChain(OLD),
-    ["--official", POLICY],
     ciDeclares([]),
   );
   assert.equal(result.status, 0, result.stdout);
 });
 
 test("lock-changes ends on official entries that come in using each other", (t) => {
-  const result = compare(
+  const result = compareOfficial(
     t,
     officialChain(NEW, { checkoutUses: [CLAUDE] }),
     ciAlone(OLD),
-    ["--official", POLICY],
     chainDeclares([CHECKOUT], [CLAUDE]),
   );
   assert.equal(result.status, 0, result.stdout);
 });
 
 test("lock-changes refuses an official chain no changed entry uses, or one its action file does not declare", (t) => {
-  const unrooted = compare(
+  const unrooted = compareOfficial(
     t,
     officialChain(OLD, { ciUses: [] }),
     ciAlone(OLD),
-    ["--official", POLICY],
     chainDeclares([CHECKOUT]),
   );
   assert.equal(unrooted.status, 1, unrooted.stdout);
@@ -263,25 +226,22 @@ test("lock-changes refuses an official chain no changed entry uses, or one its a
     `${CHECKOUT}: added while no changed entry started using it`,
     `${CLAUDE}: added while no changed entry started using it`,
   ]);
-  const undeclared = compare(
+  const undeclared = compareOfficial(
     t,
     officialChain(NEW),
     ciAlone(OLD),
-    ["--official", POLICY],
     chainDeclares([]),
   );
-  assert.equal(undeclared.status, 1, undeclared.stdout);
-  assert.deepEqual(undeclared.stdout.trim().split("\n"), [
+  assertRefused(undeclared, [
     `${CLAUDE}: its uses are not what its action file declares at that commit`,
   ]);
 });
 
 test("lock-changes refuses official entries that come in using only each other", (t) => {
-  const result = compare(
+  const result = compareOfficial(
     t,
     officialChain(OLD, { ciUses: [], checkoutUses: [CLAUDE] }),
     ciAlone(OLD),
-    ["--official", POLICY],
     chainDeclares([CHECKOUT], [CLAUDE]),
   );
   assert.equal(result.status, 1, result.stdout);
@@ -304,16 +264,13 @@ test("lock-changes refuses a third-party action that an added official composite
       [THIRD]: { commit: third },
     },
   });
-  const result = compare(t, after, ciAlone(OLD), ["--official", POLICY], {
+  const result = compareOfficial(t, after, ciAlone(OLD), {
     actionFiles: {
       [CI.split("@")[0]]: actionFile([CLAUDE]),
       "anthropics/claude-code-action": actionFile([THIRD]),
     },
   });
-  assert.equal(result.status, 1, result.stdout);
-  assert.deepEqual(result.stdout.trim().split("\n"), [
-    `${THIRD}: absent -> sha1-${third}`,
-  ]);
+  assertRefused(result, [`${THIRD}: absent -> sha1-${third}`]);
 });
 
 test("lock-changes refuses removing an official entry that an entry which stays still uses", (t) => {
@@ -338,22 +295,13 @@ test("lock-changes refuses removing an official entry that an entry which stays 
     workflows,
     dependencies: { [CI]: { commit: NEW }, [CODEQL]: codeql },
   });
-  const result = compare(
-    t,
-    after,
-    before,
-    ["--official", POLICY],
-    ciDeclares([]),
-  );
-  assert.equal(result.status, 1, result.stdout);
-  assert.deepEqual(result.stdout.trim().split("\n"), [
-    `${CHECKOUT}: removed while the lock still uses it`,
-  ]);
+  const result = compareOfficial(t, after, before, ciDeclares([]));
+  assertRefused(result, [`${CHECKOUT}: removed while the lock still uses it`]);
 });
 
 test("lock-changes reads an action's owner and name in any case but its ref exactly", (t) => {
   const run = (declared) =>
-    compare(t, officialChain(NEW), ciAlone(OLD), ["--official", POLICY], {
+    compareOfficial(t, officialChain(NEW), ciAlone(OLD), {
       actionFiles: {
         [CI.split("@")[0]]: actionFile([CLAUDE]),
         "anthropics/claude-code-action": actionFile([declared]),
@@ -362,53 +310,21 @@ test("lock-changes reads an action's owner and name in any case but its ref exac
   const owner = run("Actions/Checkout@v7");
   assert.equal(owner.status, 0, owner.stdout);
   const ref = run("actions/checkout@V7");
-  assert.equal(ref.status, 1, ref.stdout);
-  assert.deepEqual(ref.stdout.trim().split("\n"), [
+  assertRefused(ref, [
     `${CLAUDE}: its uses are not what its action file declares at that commit`,
   ]);
 });
 
-test("lock-changes accepts an official entry the lock re-keys in another case at the same commit", (t) => {
-  const workflows = { [WORKFLOW]: [CI] };
-  const checkout = { commit: commits["actions/checkout"] };
+function rekeyed(t, { from = {}, to = {}, options = [], api = {} }) {
   const before = renderLock({
-    workflows,
-    dependencies: {
-      [CI]: { commit: OLD, uses: ["Actions/checkout@v7"] },
-      "Actions/checkout@v7": checkout,
-    },
-  });
-  const after = renderLock({
-    workflows,
-    dependencies: {
-      [CI]: { commit: NEW, uses: [CHECKOUT] },
-      [CHECKOUT]: checkout,
-    },
-  });
-  const result = compare(
-    t,
-    after,
-    before,
-    ["--official", POLICY],
-    ciDeclares([CHECKOUT]),
-  );
-  assert.equal(result.status, 0, result.stdout);
-});
-
-function rekeyed(
-  t,
-  { from = {}, to = {}, workflowKeys = [], options = [], api = {} },
-) {
-  const workflows = { [WORKFLOW]: [CI, ...workflowKeys] };
-  const before = renderLock({
-    workflows,
+    workflows: chainWorkflows,
     dependencies: {
       [CI]: { commit: OLD, uses: ["Actions/checkout@v7"] },
       ...from,
     },
   });
   const after = renderLock({
-    workflows,
+    workflows: chainWorkflows,
     dependencies: { [CI]: { commit: NEW, uses: [CHECKOUT] }, ...to },
   });
   return compare(t, after, before, ["--official", POLICY, ...options], {
@@ -418,6 +334,14 @@ function rekeyed(
 }
 
 const checkoutAtTag = { commit: commits["actions/checkout"] };
+
+test("lock-changes accepts an official entry the lock re-keys in another case at the same commit", (t) => {
+  const result = rekeyed(t, {
+    from: { "Actions/checkout@v7": checkoutAtTag },
+    to: { [CHECKOUT]: checkoutAtTag },
+  });
+  assert.equal(result.status, 0, result.stdout);
+});
 
 test("lock-changes holds a re-keyed official entry until its release has waited", (t) => {
   const rename = {
@@ -431,8 +355,7 @@ test("lock-changes holds a re-keyed official entry until its release has waited"
     ...rename,
     api: { runs: { "actions/checkout": checked(MINUTE) } },
   });
-  assert.equal(young.status, 1, young.stdout);
-  assert.deepEqual(young.stdout.trim().split("\n"), [
+  assertRefused(young, [
     `${CHECKOUT}: its commit is younger than the policy's wait`,
   ]);
 });
@@ -457,8 +380,7 @@ test("lock-changes refuses removing a key whose other-case twin was already in t
     },
     to: { [CHECKOUT]: checkoutAtTag },
   });
-  assert.equal(result.status, 1, result.stdout);
-  assert.deepEqual(result.stdout.trim().split("\n"), [
+  assertRefused(result, [
     "Actions/checkout@v7: removed while the lock still uses it",
   ]);
 });
@@ -495,17 +417,8 @@ test("lock-changes refuses removing a still-used entry while an unrelated key of
     workflows,
     dependencies: { [CI]: { commit: NEW }, ...staying },
   });
-  const result = compare(
-    t,
-    after,
-    before,
-    ["--official", POLICY],
-    ciDeclares([]),
-  );
-  assert.equal(result.status, 1, result.stdout);
-  assert.deepEqual(result.stdout.trim().split("\n"), [
-    `${CHECKOUT}: removed while the lock still uses it`,
-  ]);
+  const result = compareOfficial(t, after, before, ciDeclares([]));
+  assertRefused(result, [`${CHECKOUT}: removed while the lock still uses it`]);
 });
 
 test("lock-changes refuses removing an entry a workflow of the lock still names", (t) => {
@@ -521,17 +434,8 @@ test("lock-changes refuses removing an entry a workflow of the lock still names"
     workflows,
     dependencies: { [CI]: { commit: NEW } },
   });
-  const result = compare(
-    t,
-    after,
-    before,
-    ["--official", POLICY],
-    ciDeclares([]),
-  );
-  assert.equal(result.status, 1, result.stdout);
-  assert.deepEqual(result.stdout.trim().split("\n"), [
-    `${CHECKOUT}: removed while the lock still uses it`,
-  ]);
+  const result = compareOfficial(t, after, before, ciDeclares([]));
+  assertRefused(result, [`${CHECKOUT}: removed while the lock still uses it`]);
 });
 
 test("lock-changes refuses removing an entry that a staying entry names in another case", (t) => {
@@ -552,17 +456,8 @@ test("lock-changes refuses removing an entry that a staying entry names in anoth
     workflows,
     dependencies: { [CI]: { commit: NEW }, [CODEQL]: codeql },
   });
-  const result = compare(
-    t,
-    after,
-    before,
-    ["--official", POLICY],
-    ciDeclares([]),
-  );
-  assert.equal(result.status, 1, result.stdout);
-  assert.deepEqual(result.stdout.trim().split("\n"), [
-    `${CHECKOUT}: removed while the lock still uses it`,
-  ]);
+  const result = compareOfficial(t, after, before, ciDeclares([]));
+  assertRefused(result, [`${CHECKOUT}: removed while the lock still uses it`]);
 });
 
 test("a lock key ends its repository at the first @, since a repository name holds none", () => {
@@ -729,7 +624,7 @@ test("lock-changes refuses a new official entry that names another repository", 
     [{ "actions/checkout": { owner: { id: 4 } } }, null],
     [{ "actions/checkout": "moved" }, "its repository moved to another name"],
   ]) {
-    const result = compare(t, after, before, ["--official", POLICY], {
+    const result = compareOfficial(t, after, before, {
       repositories,
       ...ciDeclares([CHECKOUT]),
     });
@@ -745,13 +640,7 @@ test("lock-changes refuses a new official entry that names another repository", 
     `        commit: 'sha1-${commits["actions/checkout"]}'\n        repo_id: 7\n        owner_id: 4`,
   );
   assert.notEqual(owned, after);
-  const result = compare(
-    t,
-    owned,
-    before,
-    ["--official", POLICY],
-    ciDeclares([CHECKOUT]),
-  );
+  const result = compareOfficial(t, owned, before, ciDeclares([CHECKOUT]));
   assert.equal(
     result.stdout,
     `${CHECKOUT}: its repository is not the one the lock records\n`,
@@ -788,11 +677,11 @@ test("lock-changes refuses an official move to an older commit, or to uses its a
       "its uses are not what its action file declares at that commit",
     ],
   ]) {
-    const result = compare(t, after, before, ["--official", POLICY], api);
+    const result = compareOfficial(t, after, before, api);
     assert.equal(result.status, 1, result.stderr);
     assert.equal(result.stdout, `${CLAUDE}: ${problem}\n`);
   }
-  const declared = compare(t, moved([FOO]), before, ["--official", POLICY], {
+  const declared = compareOfficial(t, moved([FOO]), before, {
     actionFiles: {
       "anthropics/claude-code-action": `runs:\n  steps:\n    - {uses: ${FOO}}\n`,
     },
@@ -810,7 +699,7 @@ test("lock-changes refuses a uses change on an official entry that did not move"
       },
     }),
   );
-  const result = compare(t, after, before, ["--official", POLICY]);
+  const result = compareOfficial(t, after, before);
   assert.equal(result.status, 1, result.stderr);
   assert.equal(result.stdout, `${CHECKOUT}: changed without moving\n`);
 });

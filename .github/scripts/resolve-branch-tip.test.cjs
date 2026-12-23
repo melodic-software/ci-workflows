@@ -18,13 +18,14 @@ const OTHER = "1".repeat(40);
 const TAG = "3".repeat(40);
 const expr = (inner) => `$${"{{"} ${inner} }}`;
 
+const REAL_GIT = spawnSync("sh", ["-c", "command -v git"], {
+  encoding: "utf8",
+}).stdout.trim();
+
 function run({ answers, env = {} }) {
   const root = makeTemporaryDirectory("resolve-branch-tip-");
   const bin = path.join(root, "bin");
   fs.mkdirSync(bin);
-  const realGit = spawnSync("sh", ["-c", "command -v git"], {
-    encoding: "utf8",
-  }).stdout.trim();
   fs.writeFileSync(path.join(root, "answers.json"), JSON.stringify(answers));
   fs.writeFileSync(
     path.join(bin, "git"),
@@ -33,7 +34,7 @@ function run({ answers, env = {} }) {
       'const fs = require("node:fs");',
       'const { spawnSync } = require("node:child_process");',
       "const args = process.argv.slice(2);",
-      `if (args[0] === "check-ref-format") process.exit(spawnSync(${JSON.stringify(realGit)}, args).status);`,
+      `if (args[0] === "check-ref-format") process.exit(spawnSync(${JSON.stringify(REAL_GIT)}, args).status);`,
       `const root = ${JSON.stringify(root)};`,
       'const calls = JSON.parse(fs.existsSync(root + "/calls.json") ? fs.readFileSync(root + "/calls.json", "utf8") : "[]");',
       "const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^GIT_|^TIP_/.test(k)));",

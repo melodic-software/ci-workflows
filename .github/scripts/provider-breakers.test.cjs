@@ -7,6 +7,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const { evaluate } = require("./actions-expression.cjs");
+const { switchMatrixOutputs } = require("./switch-matrix-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -289,33 +290,7 @@ test("a disabled exploration or research plans nothing", () => {
   }
 });
 
-/** The switch step's outputs for a review whose three stages use Claude. */
-function reviewSwitches(env) {
-  const file = path.join(makeTemporaryDirectory("review-switches-"), "output");
-  execFileSync(
-    "bash",
-    [path.join(__dirname, "automation-pr-switch-matrix.sh")],
-    {
-      env: {
-        PATH: process.env.PATH,
-        GITHUB_OUTPUT: file,
-        ORG_ON: "true",
-        REPO_ON: "true",
-        CODE_PROV: "claude",
-        SEC_PROV: "claude",
-        SPEC_PROV: "claude",
-        ...env,
-      },
-    },
-  );
-  return Object.fromEntries(
-    fs
-      .readFileSync(file, "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => line.split(/=(.*)/su).slice(0, 2)),
-  );
-}
+const reviewSwitches = (env) => switchMatrixOutputs("claude", env);
 
 test("each review stage is switched off by its own provider and by the automation switch", () => {
   const stages = ["code", "sec", "spec"];

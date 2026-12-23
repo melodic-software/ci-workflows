@@ -5,6 +5,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
+const { parseWorkflow } = require("./workflow-yaml.cjs");
+
 const repoRoot = path.join(__dirname, "..", "..");
 
 function read(relativePath) {
@@ -12,24 +14,13 @@ function read(relativePath) {
 }
 
 function inputDefault(actionName, inputName) {
-  const source = read(
-    path.join(".github", "actions", actionName, "action.yml"),
+  const { inputs } = parseWorkflow(
+    read(path.join(".github", "actions", actionName, "action.yml")),
   );
-  const lines = source.split(/\r?\n/u);
-  const inputStart = lines.indexOf(`  ${inputName}:`);
-  assert.notEqual(inputStart, -1, `missing ${actionName} input ${inputName}`);
-
-  for (let index = inputStart + 1; index < lines.length; index += 1) {
-    if (/^ {2}\S/u.test(lines[index])) {
-      break;
-    }
-    const match = lines[index].match(/^ {4}default: ['"]?([^'"]+)['"]?$/u);
-    if (match) {
-      return match[1].trim();
-    }
-  }
-
-  assert.fail(`missing ${actionName} inputs.${inputName}.default`);
+  const input = inputs?.[inputName];
+  assert.ok(input, `missing ${actionName} input ${inputName}`);
+  assert.ok(input.default, `missing ${actionName} inputs.${inputName}.default`);
+  return input.default;
 }
 
 test("Python action defaults are the same exact patch release", () => {

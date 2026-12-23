@@ -5,40 +5,17 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-const root = path.join(__dirname, "..", "..");
-const action = fs.readFileSync(
-  path.join(
-    root,
-    ".github",
-    "actions",
-    "verify-pulumi-deploy-policy",
-    "action.yml",
-  ),
-  "utf8",
+const ACTION_DIR = path.join(
+  __dirname,
+  "..",
+  "actions",
+  "verify-pulumi-deploy-policy",
 );
-const guard = fs.readFileSync(
-  path.join(
-    root,
-    ".github",
-    "actions",
-    "verify-pulumi-deploy-policy",
-    "guard.sh",
-  ),
-  "utf8",
-);
-const contract = JSON.parse(
-  fs.readFileSync(
-    path.join(
-      root,
-      ".github",
-      "actions",
-      "verify-pulumi-deploy-policy",
-      "contracts",
-      "pulumi-oidc-policies.json",
-    ),
-    "utf8",
-  ),
-);
+const read = (...parts) =>
+  fs.readFileSync(path.join(ACTION_DIR, ...parts), "utf8");
+const action = read("action.yml");
+const guard = read("guard.sh");
+const contract = JSON.parse(read("contracts", "pulumi-oidc-policies.json"));
 
 const byRepository = Object.fromEntries(
   contract.personalAllowPolicies.map((policy) => [
