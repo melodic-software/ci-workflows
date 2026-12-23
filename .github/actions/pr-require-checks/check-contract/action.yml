@@ -6,7 +6,7 @@ description: >-
   on `merge_group`, title and label checks evaluate every queued pull request at
   or ahead of the queued PR in one GraphQL request); the linkage check is
   advisory by default (a marker comment plus a label) so a body edit never
-  re-runs the file-lint lanes.
+  re-runs the file-lint jobs.
 
 inputs:
   token:

@@ -4,8 +4,8 @@
     Run PSScriptAnalyzer over the PowerShell embedded in composite action `run:` blocks.
 
 .DESCRIPTION
-    No existing lane sees that PowerShell. actionlint reads workflows only, the
-    `powershell` lane discovers *.ps1/*.psm1, and composite-run-shellcheck.sh —
+    No existing check sees that PowerShell. actionlint reads workflows only, the
+    `powershell` check discovers *.ps1/*.psm1, and composite-run-shellcheck.sh —
     this check's bash/sh sibling — announces every pwsh block as skipped rather
     than analyzing it.
 
@@ -35,7 +35,7 @@
     Run from the repository root. Requires yq (mikefarah, preinstalled on
     ubuntu-24.04) — the same exception composite-run-shellcheck.sh takes — and
     PSScriptAnalyzer on the module path, which the `powershell` action installs
-    for the CI lane this runs in.
+    for the CI job this runs in.
 #>
 [CmdletBinding()]
 param(

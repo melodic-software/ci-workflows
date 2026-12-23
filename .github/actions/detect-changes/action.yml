@@ -1,7 +1,7 @@
 name: Detect Changes
 description: >-
-  Decide which CI lanes a pull request's or merge group's changed files make
-  relevant, so a caller can skip lanes at JOB level while its single aggregated
+  Decide which CI jobs a pull request's or merge group's changed files make
+  relevant, so a caller can skip them at JOB level while its single aggregated
   required check still reports. Checkout-free: the file listing comes from the
   API, and matching runs in a scratch repository. Every operational fault — a
   non-pull_request/non-merge_group event, an API failure, an oversized file
@@ -25,7 +25,7 @@ inputs:
       current and previous (pre-rename) path. `!`, `?` and `+` are rejected
       up front: each is valid Actions path-filter syntax but means
       something different (or nothing) under gitignore matching, and `?` /
-      `+` silently match FEWER files — the direction that skips a lane that
+      `+` silently match FEWER files — the direction that skips a job that
       should have run. A group left with no patterns after the
       `defaults` are added is treated as relevant, with a warning. May be
       empty when `defaults` is set.
@@ -54,7 +54,7 @@ outputs:
     description: >-
       Comma-delimited list of skipped ("false") filter groups wrapped in
       leading and trailing commas (for example ",gitleaks,markdown,"), or empty
-      string when every group is relevant. Gate lanes fail-open without
+      string when every group is relevant. Gate jobs fail-open without
       fromJSON via "!contains(steps.detect.outputs.skipped, ',<group>,')".
     value: ${{ steps.match.outputs.skipped }}
 

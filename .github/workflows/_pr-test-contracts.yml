@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       skipped:
-        description: Comma-wrapped skipped lane identifiers from detect-changes.
+        description: Comma-wrapped skipped filter groups from detect-changes.
         type: string
         required: true
 

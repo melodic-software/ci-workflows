@@ -3,7 +3,7 @@ description: >-
   Standalone composite action for the peer `PR Contract` required check:
   runs `check-contract` (fail-closed fork-PR guard, Conventional Commits title,
   do-not-merge label, issue linkage, hold label) and the draft policy
-  (`allow` or `refuse`) without running code-CI lanes or carry-forward scripts.
+  (`allow` or `refuse`) without running code-CI jobs or carry-forward scripts.
 
 inputs:
   draft:

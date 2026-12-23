@@ -14,14 +14,14 @@ lanes_input=needs-status
 
 reject_input() {
   local problem="$1" fix="$2"
-  echo "::error::CI Status: in the ci-status job's report-ci-status inputs, ${problem}. Fix: ${fix}. Not a fix: removing a lane or this step."
+  echo "::error::CI Status: in the ci-status job's report-ci-status inputs, ${problem}. Fix: ${fix}. Not a fix: removing a job or this step."
   exit 1
 }
 
 reject_lanes() {
   local problem="${1#jq: error (at *): }"
   problem="${problem//'%'/%25}"
-  reject_input "${problem//$'\n'/%0A}" "correct that input. To pass every lane, set \`results: \${{ toJSON(needs) }}\` and remove \`needs-status\` from \`options-json\`"
+  reject_input "${problem//$'\n'/%0A}" "correct that input. To pass every job, set \`results: \${{ toJSON(needs) }}\` and remove \`needs-status\` from \`options-json\`"
 }
 
 if [[ -z "${OPTIONS_JSON:-}" ]]; then
@@ -94,14 +94,14 @@ if jq -e 'has("needs-status") and (."needs-status" != null)' <<<"$OPTIONS_JSON" 
       def lane_result($lane; $v):
         (if ($v | type) == "object" then $v.result else $v end) as $result
         | if (["success", "failure", "cancelled", "skipped"] | index([$result])) != null then $result
-          else error("\($input) lane \($lane | tojson) must have the result success, failure, cancelled or skipped, got \($result | tojson)") end;
+          else error("\($input) job \($lane | tojson) must have the result success, failure, cancelled or skipped, got \($result | tojson)") end;
       (."needs-status") as $needs
       | if ($needs | type) != "object" or ($needs | length) == 0 then
           error("\($input) must be a non-empty JSON object")
         else . end
       | ([$needs | keys[] | select(test("\\A[A-Za-z_][A-Za-z0-9_-]*\\z") | not)]) as $bad_names
       | if ($bad_names | length) > 0 then
-          error("\($input) lane \($bad_names[0] | tojson) must be a job id: a letter or _, then letters, digits, _ or -")
+          error("\($input) job \($bad_names[0] | tojson) must be a job id: a letter or _, then letters, digits, _ or -")
         else . end
       | (if has("scope-outputs") and (."scope-outputs" != null) then ."scope-outputs" else null end) as $explicit_scope
       | if $explicit_scope != null and ($explicit_scope | type) != "object" then
@@ -113,7 +113,7 @@ if jq -e 'has("needs-status") and (."needs-status" != null)' <<<"$OPTIONS_JSON" 
         else . end
       | (if has("event-sanctioned-skips") and (."event-sanctioned-skips" != null) then ."event-sanctioned-skips" else {} end) as $event_skips
       | if ($event_skips | type) != "object" or ([$event_skips[] | (type != "array") or ([.[] | type != "string"] | any)] | any) then
-          error("event-sanctioned-skips must map event names to arrays of lane names")
+          error("event-sanctioned-skips must map event names to arrays of job names")
         else . end
       | (has("scope-job") and (."scope-job" != null) and (."scope-job" != "")) as $scope_job_explicit
       | (if $scope_job_explicit then (."scope-job" | tostring) else "select-tests" end) as $scope_job

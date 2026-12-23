@@ -1,7 +1,7 @@
 name: Check Action Filename
 description: >-
   Reject any tracked action.yaml (GitHub also accepts this spelling for action
-  metadata, but every lane here globs action.yml only). Repo-wide, not scoped
+  metadata, but every check here globs action.yml only). Repo-wide, not scoped
   to .github/actions/.
 
 runs:
