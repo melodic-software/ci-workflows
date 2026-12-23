@@ -60,14 +60,13 @@ for query in 'mutation { addLabelsToLabelable { clientMutationId } }' 'query { v
   printf '1\n' >"$fixtures/${pull_key}.fail-times"
   # shellcheck disable=SC2016 # The inner script expands its own variables.
   env PATH="$shim_directory:$PATH" GH_LOG="$gh_log" GH_FIXTURES="$fixtures" GH_CALLS="$calls" SLEEP_LOG="$sleep_log" \
-    GH_API_RETRY_BASE_SECONDS=0 QUERY="$query" GH_API_SH="$script_directory/../gh-api.sh" \
+    TMPDIR="$temporary_directory" GH_API_RETRY_BASE_SECONDS=0 QUERY="$query" GH_API_SH="$script_directory/../gh-api.sh" \
     bash -c 'set -euo pipefail
       scratch="$(mktemp -d)"
       gh_stdout="$scratch/out" gh_stderr="$scratch/err" gh_headers="$scratch/headers"
       escape_annotation() { printf "%s" "$1"; }
       source "$GH_API_SH"
-      gh_api POST graphql -f query="$QUERY" || true
-      rm -rf -- "$scratch"' >"$log_file" 2>&1
+      gh_api POST graphql -f query="$QUERY" || true' >"$log_file" 2>&1
   case "$query" in
     mutation*) expect_sends "$pull_key" 1 ;;
     *) expect_sends "$pull_key" 2 ;;

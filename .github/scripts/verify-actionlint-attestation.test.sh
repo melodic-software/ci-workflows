@@ -12,10 +12,15 @@ if ! grep -Fq "$tampered" "$work/attestation.json"; then
   exit 1
 fi
 status=0
-bash "$here/verify-actionlint-attestation.sh" "$work/action.yml" "$work/attestation.json" >"$work/out.txt" 2>&1 || status=$?
+mkdir "$work/tmp"
+TMPDIR="$work/tmp" bash "$here/verify-actionlint-attestation.sh" "$work/action.yml" "$work/attestation.json" >"$work/out.txt" 2>&1 || status=$?
 cat "$work/out.txt"
 if ((status == 0)); then
   echo '::error::A tampered source digest unexpectedly passed attestation verification.'
   exit 1
 fi
 grep -F "expected SourceRepositoryDigest to be $tampered" "$work/out.txt"
+if [[ -n "$(ls -A "$work/tmp")" ]]; then
+  echo '::error::verify-actionlint-attestation.sh left files in its temporary directory. Remove them in its EXIT trap.'
+  exit 1
+fi
