@@ -8,6 +8,8 @@ VERSION="${VERSION:-}"
 MATCHER="${MATCHER:-}"
 
 action_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../download-standards/lib.sh
+source "$action_dir/../download-standards/lib.sh"
 use_standards=false
 
 if [[ "${CONFIG,,}" == *.cjs || "${CONFIG,,}" == *.mjs ]]; then
@@ -16,12 +18,7 @@ if [[ "${CONFIG,,}" == *.cjs || "${CONFIG,,}" == *.mjs ]]; then
 fi
 
 if [[ $CONFIG == .markdownlint-cli2.jsonc ]]; then
-  checkout="$(bash "$action_dir/../download-standards/checkout.sh")" || exit 2
-  if [[ ! -f $checkout/.markdownlint-cli2.jsonc ]]; then
-    echo "::error::melodic-software/standards at ${checkout##*/} has no .markdownlint-cli2.jsonc" >&2
-    exit 2
-  fi
-  CONFIG="$checkout/.markdownlint-cli2.jsonc"
+  CONFIG="$(standards_own_file .markdownlint-cli2.jsonc)"
   use_standards=true
 elif [[ ! -e $CONFIG && ! -L $CONFIG ]]; then
   echo "::error::config file not found: $CONFIG. Fix: correct the config path that the calling workflow passes to this step, or commit the file there. To use the shared file from melodic-software/standards, leave that input out. Not a fix: an empty file at that path." >&2
@@ -71,16 +68,9 @@ if [[ "$ANNOTATIONS" == "true" ]]; then echo "::add-matcher::$MATCHER"; fi
 rc=0
 globs=()
 read -r -d '' -a globs <<<"$GLOBS" || true
-has_root_options=false
-for candidate in .markdownlint-cli2.jsonc .markdownlint-cli2.yaml; do
-  if [[ -f "$candidate" ]]; then
-    has_root_options=true
-    break
-  fi
-done
 # markdownlint-cli2 replaces top-level `overrides` arrays across config layers; preserve standards'
 # overrides behind the repo's when both declare them: https://github.com/melodic-software/standards/issues/1218
-if [[ "$use_standards" == "true" && "$has_root_options" == "true" ]] && grep -q '"overrides"' "$CONFIG"; then
+if [[ "$use_standards" == "true" && (-f .markdownlint-cli2.jsonc || -f .markdownlint-cli2.yaml) ]] && grep -q '"overrides"' "$CONFIG"; then
   npx --yes --ignore-scripts --package="markdownlint-cli2@$VERSION" -- \
     node "$action_dir/run-merged-overrides.mjs" --config "$CONFIG" -- "${globs[@]}" || rc=$?
 else

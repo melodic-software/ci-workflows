@@ -11,6 +11,8 @@ import { runStaticAnalysisCheck } from "./run.mjs";
 const RUN_PATH = path.join(import.meta.dirname, "run.mjs");
 const RATCHETS = ".github/static-analysis-ratchets.json";
 const ONE_FINDING_PER_FILE = `#!/usr/bin/env bash
+while [[ "$1" != -- ]]; do shift; done
+shift
 for target in "$@"; do
   [[ "$target" == *.yml ]] && echo "$target:1:1: [error] syntax error (syntax)"
 done
@@ -33,16 +35,22 @@ function repoWithOneOldFinding(t, baseRatchets, baseFiles = {}) {
   fs.writeFileSync(path.join(bin, "yamllint"), ONE_FINDING_PER_FILE, {
     mode: 0o755,
   });
+  writeFiles(bin, { ".yamllint.yaml": "" });
   t.after(() => {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(bin, { recursive: true, force: true });
   });
-  const env = { ...gitEnv, PATH: `${bin}:${gitEnv.PATH ?? ""}` };
+  const env = {
+    ...gitEnv,
+    PATH: `${bin}:${gitEnv.PATH ?? ""}`,
+    STANDARDS_DIR: bin,
+  };
   const check = (baseRef = "main", options = {}) =>
     runStaticAnalysisCheck({
       tool: "yamllint",
       rootDir: dir,
       baseRef,
+      standardsDir: bin,
       env,
       ...options,
     });

@@ -2,14 +2,16 @@
  * 22-family Ruff Python static-analysis adapter for `check-static-analysis`.
  */
 
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 import { parseRuffJsonFindings } from "#automation-core/checks";
 import { shellQuote } from "#scripts/merge-action-options";
+import workflowYaml from "#scripts/workflow-yaml";
 
-import { runFileScopedRatchet } from "./file-scoped.mjs";
+import { runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
 import { PY_PATTERN } from "./git-snapshots.mjs";
 import {
   assertValidJsonPayload,
@@ -17,7 +19,7 @@ import {
   runScanner,
 } from "./npm-provisioner.mjs";
 
-const PINNED_RUFF_VERSION = "0.17.8";
+const RUFF_ACTION = path.join(import.meta.dirname, "../../ruff/action.yml");
 const COMPLEXITY_RULE_CODES = Object.freeze(["C901", "PLR0913"]);
 const LINT_CODE_BY_FORMAT_CODE = Object.freeze({
   "invalid-syntax": "invalid-syntax",
@@ -26,6 +28,13 @@ const LINT_CODE_BY_FORMAT_CODE = Object.freeze({
 const MIN_RUFF_PYTHON_MINOR = 7;
 const MAX_RUFF_PYTHON_MINOR = 15;
 const MAX_EXTEND_DEPTH = 10;
+
+function pinnedRuffVersion() {
+  const action = workflowYaml.parseWorkflow(
+    fs.readFileSync(RUFF_ACTION, "utf8"),
+  );
+  return action.inputs.version.default;
+}
 
 /**
  * Find the closing index of `delim` (`"""` or `'''`) in `line` starting at `from`, or -1.
@@ -191,7 +200,7 @@ function parseTomlTableHeader(line) {
  * @param {string} content
  * @returns {Map<string, string>}
  */
-function parseTomlStringEntries(content) {
+export function parseTomlStringEntries(content) {
   const entries = new Map();
   let section = "";
   let openQuote = "";
@@ -260,7 +269,7 @@ export function parseRequiresPythonTargetVersion(pyprojectContent) {
  * @param {string} filePath
  * @returns {string | null}
  */
-function readRegularFile(filePath) {
+export function readRegularFile(filePath) {
   if (!fs.statSync(filePath, { throwIfNoEntry: false })?.isFile()) return null;
   return fs.readFileSync(filePath, "utf8");
 }
@@ -290,6 +299,9 @@ function expandExtendPath(rawPath, env) {
   );
 }
 
+const ruffKeyPrefix = (file) =>
+  path.basename(file) === "pyproject.toml" ? "tool.ruff." : "";
+
 /**
  * Return true if Ruff reads a Python version from `configPath` or any config it `extend`s.
  * @param {string} configPath
@@ -305,8 +317,7 @@ function configSetsPythonVersion(configPath, env, visited = new Set()) {
   if (content === null) return false;
   visited.add(resolved);
 
-  const prefix =
-    path.basename(resolved) === "pyproject.toml" ? "tool.ruff." : "";
+  const prefix = ruffKeyPrefix(resolved);
   const entries = parseTomlStringEntries(content);
   if (entries.get(`${prefix}target-version`)) return true;
   if (prefix && entries.get("project.requires-python")) return true;
@@ -393,7 +404,7 @@ function selectRuffConfig(rootDir, standardsDir) {
 export function resolveRuffInvocation(rootDir, standardsDir, env) {
   const cmd = hasCommand("ruff", env)
     ? ["ruff"]
-    : ["uvx", `ruff@${PINNED_RUFF_VERSION}`];
+    : ["uvx", `ruff@${pinnedRuffVersion()}`];
   const { configPath, extendSelect } = selectRuffConfig(rootDir, standardsDir);
   const targetVersion = resolveRuffTargetVersion(rootDir, configPath, env);
   return { cmd, configPath, extendSelect, targetVersion };
@@ -416,6 +427,7 @@ function describeFormatFix(rootDir, standardsDir, inv, file) {
     ...inv.cmd,
     "format",
     ...resolvedSettingsArgs({ ...inv, configPath }),
+    "--",
     shellQuote(file),
   ].join(" ");
   const setup = fromStandards
@@ -434,6 +446,7 @@ function runRuffFormat(cwd, targets, inv, env, standardsDir) {
       "--force-exclude",
       "--output-format=json",
       ...resolvedSettingsArgs(inv),
+      "--",
       ...targets,
     ],
     cwd,
@@ -474,7 +487,7 @@ function runRuffCheck(cwd, targets, inv, env) {
   if (inv.extendSelect.length > 0) {
     command.push("--extend-select", inv.extendSelect.join(","));
   }
-  command.push(...targets);
+  command.push("--", ...targets);
   return runScanner({
     tool: "ruff",
     command,
@@ -498,25 +511,67 @@ function withoutLintDuplicates(formatFindings, lintFindings) {
   );
 }
 
+function readTargetMinor(cwd, file, inv, env) {
+  if (file === undefined) return undefined;
+  const [binary, ...args] = [
+    ...inv.cmd,
+    "check",
+    "--show-settings",
+    ...resolvedSettingsArgs(inv),
+    "--",
+    file,
+  ];
+  const { stdout } = spawnSync(binary, args, { cwd, env, encoding: "utf8" });
+  const version = /^linter\.unresolved_target_version = 3\.(\d+)$/mu.exec(
+    stdout,
+  );
+  return version ? Number(version[1]) : undefined;
+}
+
+function resolveJudgedInvocation(cwd, file, judged) {
+  const { standardsDir, env, changedMinor } = judged;
+  const inv = resolveRuffInvocation(cwd, standardsDir, env);
+  const isRaised =
+    inv.configPath !== "" &&
+    changedMinor !== undefined &&
+    changedMinor > readTargetMinor(cwd, file, inv, env);
+  return isRaised
+    ? { ...inv, targetVersion: `py3${String(changedMinor)}` }
+    : inv;
+}
+
 /**
  * Run Ruff ratchet check against `ctx.rootDir` using the shared repository snapshot.
  * @param {Record<string, any>} ctx
  */
 export function checkRuff(ctx) {
-  const { rootDir, env, mode, maxFindings, snapshot, standardsDir } = ctx;
-  /** @type {{ readonly cmd: readonly string[]; readonly configPath: string; readonly extendSelect: readonly string[]; readonly targetVersion: string } | null} */
-  let inv = null;
-  return runFileScopedRatchet({
+  const { rootDir, env, standardsDir, snapshot } = ctx;
+  return runConfiguredFileScopedRatchet(ctx, {
     tool: "ruff",
-    rootDir,
-    mode,
-    maxFindings,
-    snapshot,
+    isConfig: (file) => /(?:^|\/)(?:\.?ruff[^/]*|pyproject)\.toml$/u.test(file),
+    listExtended: ({ file, text, folders }) => {
+      const extended = parseTomlStringEntries(text).get(
+        `${ruffKeyPrefix(file)}extend`,
+      );
+      return extended === undefined
+        ? []
+        : folders.map((folder) => path.posix.join(folder, extended));
+    },
+    isUnusedSuppression: ({ code, message }) =>
+      code === "RUF100" && message.includes("(non-enabled: "),
+    readChange: () => ({
+      changedMinor: readTargetMinor(
+        rootDir,
+        snapshot.repoFiles.find((file) => PY_PATTERN.test(file)),
+        resolveRuffInvocation(rootDir, standardsDir, env),
+        env,
+      ),
+    }),
     filePattern: PY_PATTERN,
     emptyMessage: "No Python files found",
-    scanDir: (cwd, targets) => {
+    scanDir: (cwd, targets, judged) => {
       if (targets.length === 0) return [];
-      if (!inv) inv = resolveRuffInvocation(rootDir, standardsDir, env);
+      const inv = resolveJudgedInvocation(cwd, targets[0], judged);
       const lintFindings = runRuffCheck(cwd, targets, inv, env);
       const formatFindings = runRuffFormat(
         cwd,

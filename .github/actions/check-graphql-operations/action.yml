@@ -22,14 +22,16 @@ inputs:
       Empty (the default) means every site must be readable.
     default: ''
   node-version:
-    description: Node.js version to set up.
-    default: 24.21.0
+    description: >-
+      Exact X.Y.Z Node.js version to set up. Empty (the default) sets up the
+      version in this repository's own .node-version.
+    default: ''
 
 runs:
   using: composite
   steps:
     - name: Set up Node
-      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      uses: $/.github/actions/setup-pinned-node
       with:
         node-version: ${{ inputs.node-version }}
 

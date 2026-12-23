@@ -49,8 +49,8 @@ async function recordWorkFailure({
   });
   const priorMarkers = parseFailureMarkers(
     comments
-      .filter((comment) => isTrustedAutomationBotComment(comment))
-      .map(({ body }) => body),
+      .filter((c) => isTrustedAutomationBotComment(c))
+      .map((c) => c.body || ""),
   );
   const nonRateLimitMarkers = priorMarkers.filter(
     (m) => m.failureClass !== "rate-limit",

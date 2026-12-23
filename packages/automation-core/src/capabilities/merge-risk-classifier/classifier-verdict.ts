@@ -3,11 +3,12 @@
  * Zero Node builtins, zero I/O.
  */
 
-import type {
-  SemanticClassifierMode,
-  SemanticClassifierOutcome,
-  SemanticClassifierVerdictRecord,
-  SemanticRiskAxis,
+import {
+  isPlainObject,
+  type SemanticClassifierMode,
+  type SemanticClassifierOutcome,
+  type SemanticClassifierVerdictRecord,
+  type SemanticRiskAxis,
 } from "#shared/kernel/index.ts";
 
 const SHA40_RE = /^[0-9a-f]{40}$/u;
@@ -41,10 +42,6 @@ export interface EvaluateSemanticClassifierGateParams {
   readonly confidenceThreshold?: number | undefined;
   readonly policySelfEdit?: boolean | undefined;
   readonly breakGlassEligible?: boolean | undefined;
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function failValidation(reason: string): SemanticClassifierValidationResult {
@@ -94,7 +91,7 @@ export function validateSemanticClassifierOutput(
   if (!SHA40_RE.test(expectedSha)) {
     return failValidation("expectedHeadSha must be a 40-hex commit SHA");
   }
-  if (!isPlainRecord(params.raw)) {
+  if (!isPlainObject(params.raw)) {
     return failValidation(
       "semantic classifier output is missing or not a JSON object",
     );

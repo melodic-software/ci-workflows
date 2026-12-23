@@ -9,6 +9,7 @@ import path from "node:path";
 import { evaluateStaticAnalysisRatchet } from "#automation-core/checks";
 import { globMatchesPath } from "#automation-core/runtime";
 
+import { judgeWithOwnAndBaseConfig } from "./base-config.mjs";
 import { SKIP_DIRS_PATTERN, withBaseContentInPlace } from "./git-snapshots.mjs";
 
 const isExcluded = (exclusions, file) =>
@@ -59,7 +60,9 @@ export function runFileScopedRatchet(params) {
     resolveFullTargets = (files) => files,
   } = params;
   const { exclusions = [] } = snapshot;
-  const toolFiles = snapshot.repoFiles.filter((p) => filePattern.test(p));
+  const toolFiles = snapshot.repoFiles.filter(
+    (p) => filePattern.test(p) && fs.existsSync(path.join(params.rootDir, p)),
+  );
   const excludedFiles = new Set(
     toolFiles.filter((p) => isExcluded(exclusions, p)),
   );
@@ -86,6 +89,26 @@ export function runFileScopedRatchet(params) {
         .length,
     })),
   };
+}
+
+export function runConfiguredFileScopedRatchet(ctx, tool) {
+  const { isUnusedSuppression, scanDir } = tool;
+  return judgeWithOwnAndBaseConfig(ctx, tool, (judged) => {
+    const isExpected = judged.hasBaseConfig && isUnusedSuppression;
+    return runFileScopedRatchet({
+      ...tool,
+      rootDir: judged.rootDir,
+      mode: judged.mode,
+      maxFindings: judged.maxFindings,
+      snapshot: judged.snapshot,
+      scanDir: (cwd, targets) => {
+        const findings = scanDir(cwd, targets, judged);
+        return isExpected
+          ? findings.filter((item) => !isUnusedSuppression(item))
+          : findings;
+      },
+    });
+  });
 }
 
 function evaluateFiles({

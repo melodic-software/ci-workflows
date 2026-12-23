@@ -59,12 +59,10 @@ if ARTIFACT_KIND=pr ARTIFACT_TARGET=42 ARTIFACT_NAME=v ARTIFACT_TYPE=plan \
   exit 1
 fi
 
+: >"$calls"
 status=0
 ARTIFACT_KIND=pr ARTIFACT_TARGET=0 ARTIFACT_NAME=v ARTIFACT_BODY_FILE="$body" \
   bash "$script_dir/publish.sh" 2>/dev/null || status=$?
-if [[ "$status" -ne 2 ]]; then
-  echo "expected target 0 to exit 2, got $status" >&2
-  exit 1
-fi
+[[ "$status" == 2 && -z "$(cat "$calls")" ]]
 
 echo "publish-github-artifact/publish.test.sh: passed"

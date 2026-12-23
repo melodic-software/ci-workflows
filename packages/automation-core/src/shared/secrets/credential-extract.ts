@@ -6,6 +6,7 @@
 import {
   type AgentCredential,
   type AuthMode,
+  isPlainObject,
   type SecretProvider,
   SecurityGuardError,
 } from "#shared/kernel/index.ts";
@@ -30,10 +31,6 @@ const NON_SECRET_METADATA_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 const AUTH_PREFIX_PATTERN = /^(?:Bearer|Basic|Token)\s+(.+)$/iu;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function addTokenVariants(
   target: Set<string>,
@@ -120,7 +117,7 @@ export function collectSecretValues(
 function toStringRecord(
   input: unknown,
 ): Readonly<Record<string, string>> | undefined {
-  if (!isRecord(input)) {
+  if (!isPlainObject(input)) {
     return undefined;
   }
   const output: Record<string, string> = {};
@@ -146,16 +143,16 @@ function extractRecordString(
 }
 
 function unwrapVaultPayload(parsed: unknown): Record<string, unknown> {
-  if (!isRecord(parsed)) {
+  if (!isPlainObject(parsed)) {
     throw new SecurityGuardError(
       "SECRET_INVALID",
       "secret payload must be a string or JSON object",
     );
   }
-  if (!isRecord(parsed.data)) {
+  if (!isPlainObject(parsed.data)) {
     return parsed;
   }
-  return isRecord(parsed.data.data) ? parsed.data.data : parsed.data;
+  return isPlainObject(parsed.data.data) ? parsed.data.data : parsed.data;
 }
 
 /**
@@ -220,7 +217,7 @@ export function parseStructuredAgentCredential(
   const envVar = extractRecordString(obj, ["envVar"]) || defaults.envVar;
   const secretName =
     extractRecordString(obj, ["secretName"]) || defaults.secretName;
-  const metadata = isRecord(obj.metadata)
+  const metadata = isPlainObject(obj.metadata)
     ? Object.freeze({ ...obj.metadata })
     : undefined;
 

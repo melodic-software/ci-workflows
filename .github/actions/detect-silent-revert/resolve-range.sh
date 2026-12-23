@@ -9,14 +9,9 @@ if [[ -z "$after" ]]; then
 fi
 
 zero_sha="0000000000000000000000000000000000000000"
-valid_base="false"
-if [[ -n "$before" && "$before" != "$zero_sha" ]] && git cat-file -e "${before}^{commit}" 2>/dev/null; then
-  if git merge-base --is-ancestor "$before" "$after" 2>/dev/null; then
-    valid_base="true"
-  fi
-fi
-
-if [[ "$valid_base" == "true" ]]; then
+if [[ -n "$before" && "$before" != "$zero_sha" ]] &&
+  git cat-file -e "${before}^{commit}" 2>/dev/null &&
+  git merge-base --is-ancestor "$before" "$after" 2>/dev/null; then
   {
     echo "mode=range"
     echo "target=${before}..${after}"

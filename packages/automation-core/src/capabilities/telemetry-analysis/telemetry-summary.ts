@@ -32,6 +32,7 @@ export type {
 
 function classifyStopBreakdown(sample: TelemetrySampleExtended): {
   readonly quota: boolean;
+  readonly rateLimit: boolean;
   readonly auth: boolean;
   readonly maxTurns: boolean;
   readonly timeout: boolean;
@@ -40,15 +41,18 @@ function classifyStopBreakdown(sample: TelemetrySampleExtended): {
   const cls = (sample.failureClass ?? "").trim().toLowerCase();
   const handoff = (sample.handoffReason ?? "").trim().toLowerCase();
   const fallback = (sample.fallbackReason ?? "").trim().toLowerCase();
+  const rateLimit =
+    stop === "rate-limited" ||
+    cls === "rate-limit" ||
+    handoff === "limit-stop" ||
+    fallback === "limit-stop";
   return {
     quota:
-      stop === "rate-limited" ||
+      rateLimit ||
       stop === "budget-exhausted" ||
-      cls === "rate-limit" ||
       handoff === "credit-stop" ||
-      handoff === "limit-stop" ||
-      fallback === "credit-stop" ||
-      fallback === "limit-stop",
+      fallback === "credit-stop",
+    rateLimit,
     auth: stop === "auth-failed" || cls === "auth" || handoff === "auth",
     maxTurns: stop === "max-turns" || cls === "max-turns",
     timeout: stop === "timeout" || cls === "timeout",
@@ -207,7 +211,9 @@ export function buildTelemetrySummaryV1(
   });
   const stages = computePerStageKpis(input.samples);
   const quotaEventsTotal = stages.reduce((acc, s) => acc + s.quotaStops, 0);
-  const rateLimitStopsTotal = quotaEventsTotal;
+  const rateLimitStopsTotal = input.samples.filter(
+    (sample) => classifyStopBreakdown(sample).rateLimit,
+  ).length;
   const totalInputTokens = baseRollup.totalInputTokens;
   const totalCacheReadTokens = baseRollup.totalCacheReadTokens;
   const denomTokens = totalInputTokens + totalCacheReadTokens;

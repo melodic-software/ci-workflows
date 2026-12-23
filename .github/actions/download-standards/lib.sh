@@ -18,6 +18,16 @@ standards_retry() {
   done
 }
 
+standards_own_file() {
+  local source="$1" checkout
+  checkout="$(bash "${BASH_SOURCE[0]%/*}/checkout.sh")" || return 2
+  if [[ ! -f $checkout/$source ]]; then
+    echo "::error::melodic-software/standards at ${checkout##*/} has no $source. Fix: restore $source in melodic-software/standards. Not a fix: turning this check off." >&2
+    return 2
+  fi
+  printf '%s\n' "$checkout/$source"
+}
+
 standards_file() {
   local given="$1" source="$2" checkout
   checkout="$(bash "${BASH_SOURCE[0]%/*}/checkout.sh")" || return 2
