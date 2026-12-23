@@ -145,6 +145,26 @@ expect_contains 'mixed reports bad.sh' '::error file=bad.sh::bad.sh has a sheban
 expect_not_contains 'mixed does not report good.sh' 'file=good.sh'
 expect_not_contains 'mixed does not report the fenced markdown' 'file=notes.md'
 
+shims="$temporary_directory/shims"
+mkdir -p -- "$shims"
+cat >"$shims/git" <<SH
+#!/usr/bin/env bash
+if [[ " \$* " == *" \$FAILING_COMMAND "* ]]; then
+  echo 'simulated failure' >&2
+  exit 128
+fi
+exec "$(command -v git)" "\$@"
+SH
+chmod +x "$shims/git"
+for scan in 'grep candidate' 'ls-files mode'; do
+  command="${scan% *}"
+  FAILING_COMMAND="$command" PATH="$shims:$PATH" run_case "a failed git $command refuses the tree" 1 "$good"
+  expect_contains "the git $command failure and its stderr are shown" "::error::git $command failed (exit 128) — refusing to pass the exec-bit gate without a full ${scan#* } scan.
+::group::git $command stderr
+simulated failure
+::endgroup::"
+done
+
 if [[ "$failures" -ne 0 ]]; then
   printf 'FAIL: %s exec-bit test(s) failed\n' "$failures" >&2
   exit 1

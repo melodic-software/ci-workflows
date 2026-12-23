@@ -6,8 +6,9 @@ set -euo pipefail
 : "${HEAD_REF:?HEAD_REF is required}"
 : "${STANDARDS_ROOT:?STANDARDS_ROOT is required}"
 
+here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
-source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
+source "$here/lib.sh"
 
 engine="$STANDARDS_ROOT/distribution/sync-manifest.sh"
 [[ -x "$engine" || -f "$engine" ]] || {
@@ -55,12 +56,12 @@ if [[ -n "${CHANGED_PATHS_FILE:-}" ]]; then
   fi
   mapfile -d '' -t changed <"$CHANGED_PATHS_FILE"
 else
-  if [[ "$BASE_REF" != "$HEAD_REF" ]]; then
+  if [[ "$BASE_REF" == "$HEAD_REF" ]]; then
+    diff_range="$HEAD_REF"
+  else
     # Triple-dot against the merge base, as a PR's changed files are:
     # https://docs.github.com/en/pull-requests/reference/branches#three-dot-and-two-dot-git-diff-comparisons
     diff_range="$BASE_REF...$HEAD_REF"
-  else
-    diff_range="$HEAD_REF"
   fi
 
   if ! changed_paths="$(
@@ -72,6 +73,11 @@ else
   mapfile -t changed <<<"$changed_paths"
 fi
 
+link_status=0
+if [[ "$(bash "$here/standards-link.sh" touched <(printf '%s\0' "${changed[@]}"))" == true ]]; then
+  bash "$here/standards-link.sh" check "${HEAD_TREE:-$PWD}" || link_status=1
+fi
+
 hits=()
 for path in "${changed[@]}"; do
   [[ -n "$path" && -n "${managed_set[$path]+x}" ]] && hits+=("$path")
@@ -79,7 +85,7 @@ done
 
 if ((${#hits[@]} == 0)); then
   echo "No managed-file hand-edits in this diff${SUBJECT:+ (${SUBJECT})}."
-  exit 0
+  exit "$link_status"
 fi
 
 declare -A source_of=()

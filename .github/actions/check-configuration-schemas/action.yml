@@ -1,12 +1,13 @@
 name: Check Configuration Schemas
 description: >-
   Validate a repository's automation.json, Dependabot config and, on request,
-  its workflows against their JSON Schemas. Each file kind has its own outcome
-  output. A kind the repository does not have is skipped.
+  its workflows against their JSON Schemas, and load automation.json as the
+  automation lanes do. Each file kind has its own outcome output. A kind the
+  repository does not have is skipped.
 
 inputs:
   config-path:
-    description: Repository-relative path to `automation.json`. `.github/automation.json` is checked as well when it exists.
+    description: Repository-relative path to the config file. `automation.json` and `.github/automation.json` are checked as well when they exist, because the checks fall back to them.
     default: automation.json
   workflows:
     description: "`true` also validates every workflow file under `.github/workflows`."
@@ -15,7 +16,7 @@ inputs:
 outputs:
   automation-config-outcome:
     description: Outcome (`success`, `failure`, or `skipped`) for `automation.json`.
-    value: ${{ steps.automation_config.outcome }}
+    value: ${{ steps.automation_config.outcome == 'success' && steps.automation_config_load.outcome || steps.automation_config.outcome }}
   dependabot-config-outcome:
     description: Outcome (`success`, `failure`, or `skipped`) for `.github/dependabot.yml`.
     value: ${{ steps.dependabot_config.outcome }}
@@ -28,11 +29,26 @@ runs:
   steps:
     - name: Validate the automation config
       id: automation_config
-      if: ${{ hashFiles(inputs.config-path, '.github/automation.json') != '' }}
+      if: ${{ hashFiles(inputs.config-path, 'automation.json', '.github/automation.json') != '' }}
       continue-on-error: true
       uses: $/.github/actions/check-jsonschema
       with:
-        files: ${{ inputs.config-path }} .github/automation.json
+        files: ${{ inputs.config-path != 'automation.json' && inputs.config-path || '' }} automation.json .github/automation.json
+
+    - name: Ensure Node is available
+      if: ${{ steps.automation_config.outcome == 'success' }}
+      continue-on-error: true
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Load the automation config as the lanes do
+      id: automation_config_load
+      if: ${{ steps.automation_config.outcome == 'success' }}
+      continue-on-error: true
+      shell: bash
+      env:
+        CONFIG_PATH: ${{ inputs.config-path }}
+      run: node "$GITHUB_ACTION_PATH/load-config.mjs"
 
     - name: Validate the Dependabot config
       id: dependabot_config
@@ -57,6 +73,7 @@ runs:
       shell: bash
       env:
         AUTOMATION_CONFIG: ${{ steps.automation_config.outcome }}
+        AUTOMATION_CONFIG_LOAD: ${{ steps.automation_config_load.outcome }}
         DEPENDABOT_CONFIG: ${{ steps.dependabot_config.outcome }}
         WORKFLOWS: ${{ steps.workflows.outcome }}
       run: bash "$GITHUB_ACTION_PATH/report.sh"

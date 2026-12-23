@@ -3,7 +3,10 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { compileSchemaFromFile } from "#shared/runtime/index.ts";
-import { buildTelemetrySummaryV1 } from "../src/capabilities/telemetry-analysis/index.ts";
+import {
+  buildTelemetrySummaryV1,
+  computeSemanticClassifierCalibration,
+} from "../src/capabilities/telemetry-analysis/index.ts";
 
 const SCHEMAS_DIR = path.resolve(
   import.meta.dirname,
@@ -64,6 +67,14 @@ test("a telemetry summary may carry reverts, latency, review rounds and eval bas
       runCount: 2,
       failingSuites: 1,
     },
+    semanticClassifierCalibration: computeSemanticClassifierCalibration([
+      {
+        axis: "security-critical",
+        mode: "advisory",
+        verdictStatus: "advisory-hold",
+        resolution: "human-changes-requested",
+      },
+    ]),
   };
 
   for (const [name, summary, expected] of [
@@ -88,6 +99,28 @@ test("a telemetry summary may carry reverts, latency, review rounds and eval bas
     [
       "recall above one",
       { ...extended, evalBaselines: { ...extended.evalBaselines, recall: 2 } },
+      false,
+    ],
+    [
+      "classifier calibration invalid FP rate above one",
+      {
+        ...extended,
+        semanticClassifierCalibration: {
+          ...extended.semanticClassifierCalibration,
+          effectiveFalsePositiveRate: 1.2,
+        },
+      },
+      false,
+    ],
+    [
+      "classifier calibration invalid axis in readyAxes",
+      {
+        ...extended,
+        semanticClassifierCalibration: {
+          ...extended.semanticClassifierCalibration,
+          readyAxes: ["not-an-axis"],
+        },
+      },
       false,
     ],
   ] as const) {

@@ -2,23 +2,47 @@
  * Zero-LLM deterministic `analyze-telemetry` subcommand for `run-automation-core`.
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
-import path from "node:path";
 import process from "node:process";
 
 import {
   buildTelemetrySummaryV1,
   renderTelemetrySummaryReport,
+  type SemanticClassifierCalibrationOptions,
   type TelemetrySampleExtended,
   validateTelemetrySummaryV1,
 } from "#automation-core";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
-import { readOptionalPayload } from "./shared.ts";
+import { readOptionalPayload, writePrettyJsonFile } from "./shared.ts";
 import {
   normalizeExtendedTelemetrySample,
   optionalFiniteNumber,
   stringField,
 } from "./telemetry-helpers.ts";
+
+function parseCalibrationOptions(
+  raw: unknown,
+): SemanticClassifierCalibrationOptions | undefined {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    return undefined;
+  }
+  const rec = raw as Record<string, unknown>;
+  const maxEffectiveFpRate = optionalFiniteNumber(rec.maxEffectiveFpRate);
+  const minResolvedFlaggedSamples = optionalFiniteNumber(
+    rec.minResolvedFlaggedSamples,
+  );
+  if (
+    maxEffectiveFpRate === undefined &&
+    minResolvedFlaggedSamples === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    ...(maxEffectiveFpRate !== undefined ? { maxEffectiveFpRate } : {}),
+    ...(minResolvedFlaggedSamples !== undefined
+      ? { minResolvedFlaggedSamples }
+      : {}),
+  };
+}
 
 function handleAnalyzeTelemetry(ctx: CommandExecutionContext): CommandResult {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
@@ -48,6 +72,9 @@ function handleAnalyzeTelemetry(ctx: CommandExecutionContext): CommandResult {
     payload.traceparent,
     ctx.traceparent ?? "",
   ).trim();
+  const calibrationOptions = parseCalibrationOptions(
+    payload.calibrationOptions,
+  );
   const summary = buildTelemetrySummaryV1({
     samples,
     repository,
@@ -56,6 +83,7 @@ function handleAnalyzeTelemetry(ctx: CommandExecutionContext): CommandResult {
     windowEndIso: new Date(windowEndMs).toISOString(),
     lookbackDays,
     ...(traceparent !== "" ? { traceparent } : {}),
+    ...(calibrationOptions !== undefined ? { calibrationOptions } : {}),
   });
   const check = validateTelemetrySummaryV1(summary);
   if (!check.ok) {
@@ -65,8 +93,7 @@ function handleAnalyzeTelemetry(ctx: CommandExecutionContext): CommandResult {
   }
   const outputFile = stringField(payload.outputFile).trim();
   if (outputFile !== "") {
-    mkdirSync(path.dirname(outputFile), { recursive: true });
-    writeFileSync(outputFile, `${JSON.stringify(summary, null, 2)}\n`, "utf8");
+    writePrettyJsonFile(outputFile, summary);
   }
   return {
     outputs: {

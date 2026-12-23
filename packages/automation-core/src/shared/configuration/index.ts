@@ -14,10 +14,6 @@ export {
   parsePrContractChecksConfig,
 } from "./codeql-pr-contract-parsers.ts";
 export {
-  parseConwipWatermarks,
-  parseInvestigationConfig,
-} from "./conwip-parsers.ts";
-export {
   CONFIG_DISCOVERY_PATHS,
   DEFAULT_AUTOMATION_CONFIG,
   DEFAULT_CONFIG_PATH,
@@ -49,8 +45,8 @@ export {
   DEFAULT_SEMANTIC_CLASSIFIER_CONFIG,
   parsePolicyCascadeConfig,
   parseSemanticClassifierConfig,
+  resolveSemanticClassifierConfig,
 } from "./policy-cascade-parsers.ts";
-export { parseRatchetConfig } from "./ratchet-parsers.ts";
 export {
   activeBreaker,
   validateStageEscalation,
@@ -99,8 +95,8 @@ export type {
   PrContractChecksConfig,
   PrContractDraftPolicy,
   PrContractLinkageMode,
+  PrContractTitleMode,
   ProviderId,
-  RatchetMode,
   Rejection,
   ResolvedAutomationConfig,
   SecretProvider,
@@ -113,3 +109,4 @@ export type {
   WorkType,
 } from "./types.ts";
 export { ConfigValidationError } from "./validators.ts";
+export { parseInvestigationConfig } from "./work-parsers.ts";

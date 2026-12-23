@@ -110,21 +110,7 @@ export async function fileDue({
       })),
     ];
   }
-  const exists = new Map();
-  const labelExists = async (name) => {
-    if (!exists.has(name)) {
-      exists.set(
-        name,
-        Boolean(
-          await call(
-            "GET",
-            `/repos/${repo}/labels/${encodeURIComponent(name)}`,
-          ),
-        ),
-      );
-    }
-    return exists.get(name);
-  };
+  let labelExists;
   for (const row of due) {
     const base = entry(row, true);
     if (covered.has(row.id)) {
@@ -132,15 +118,17 @@ export async function fileDue({
       continue;
     }
     try {
-      if (!(await labelExists(RECURRING))) {
+      labelExists ??= Boolean(
+        await call("GET", `/repos/${repo}/labels/${RECURRING}`),
+      );
+      if (!labelExists) {
         throw new Error(`label ${RECURRING} does not exist`);
       }
-      const labels = [RECURRING];
       await wait();
       const issue = await call("POST", `/repos/${repo}/issues`, {
         title: issueTitle(row),
         body: issueBody(row),
-        labels,
+        labels: [RECURRING],
         type: ISSUE_TYPE,
       });
       covered.set(row.id, issue.number);

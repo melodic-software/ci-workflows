@@ -16,6 +16,7 @@ const SEQUENCE_ITEM = /^-(?:\s|$)/u;
 const QUOTE = /^["']/u;
 const FLOW_START = /^[[{]/u;
 const FLOW_END = /^[\]}]/u;
+const FLOW_TOKEN_START = /[[{,:]/u;
 const MERGE_KEY = /^<<\s*:/u;
 const PLAIN_KEY = /^([^\s:#][^:#]*?)\s*:(?:\s+(.*))?$/u;
 const BLOCK_SCALAR_HEADER = /^([|>])((?:[+-]|[1-9])*)$/u;
@@ -75,20 +76,23 @@ function closingQuote(text) {
   return -1;
 }
 
-/** Each character outside quoted spans, with its index. A quote that never closes comes last. */
-function* unquoted(text) {
+/** Each character outside quoted spans, with its index. A quote that never closes comes last, marked `true`. */
+function* unquoted(text, inFlow = true) {
+  let atTokenStart = true;
   for (let index = 0; index < text.length; index += 1) {
     const char = text[index];
-    const end = QUOTE.test(char) ? closingQuote(text.slice(index)) : 0;
-    if (end <= 0) yield [index, char];
+    const end =
+      atTokenStart && QUOTE.test(char) ? closingQuote(text.slice(index)) : 0;
+    if (end <= 0) yield [index, char, end < 0];
     if (end < 0) return;
+    if (/\S/u.test(char)) atTokenStart = inFlow && FLOW_TOKEN_START.test(char);
     index += end;
   }
 }
 
 /** Cut a trailing `#` comment, ignoring one inside a quoted span. */
-function stripComment(text) {
-  for (const [index, char] of unquoted(text)) {
+function stripComment(text, inFlow) {
+  for (const [index, char] of unquoted(text, inFlow)) {
     if (char === "#" && (index === 0 || /\s/u.test(text[index - 1]))) {
       return text.slice(0, index);
     }
@@ -116,8 +120,8 @@ function splitFlowEntries(body) {
 /** Index of the bracket that closes the flow collection opening `text`, or -1. */
 function closingBracket(text, lineNumber) {
   const open = [];
-  for (const [index, char] of unquoted(text)) {
-    if (QUOTE.test(char)) {
+  for (const [index, char, isUnterminated] of unquoted(text)) {
+    if (isUnterminated) {
       throw new WorkflowYamlError("unterminated quote", lineNumber);
     }
     if (FLOW_START.test(char)) open.push(char === "[" ? "]" : "}");
@@ -161,8 +165,8 @@ function parseFlow(text, lineNumber) {
   }
   const mapping = {};
   for (const entry of entries) {
-    const separator = entry.indexOf(":");
-    if (separator < 0) {
+    const separator = unquoted(entry).find(([, char]) => char === ":")?.[0];
+    if (separator === undefined) {
       throw new WorkflowYamlError(
         `flow mapping entry without a value: ${entry.trim()}`,
         lineNumber,
@@ -199,7 +203,7 @@ const setKey = (mapping, key, value) =>
   });
 
 function parseInline(reader, text, lineNumber, minIndent) {
-  const inline = stripComment(text).trim();
+  const inline = stripComment(text, FLOW_START.test(text)).trim();
   return FLOW_START.test(inline)
     ? parseFlow(reader.takeFlow(inline, lineNumber, minIndent), lineNumber)
     : parseScalar(inline, lineNumber);
@@ -308,7 +312,7 @@ class Reader {
         throw new WorkflowYamlError("unclosed flow collection", lineNumber);
       }
       this.take();
-      text += ` ${stripComment(line.text).trim()}`;
+      text += ` ${stripComment(line.text, true).trim()}`;
     }
     return text;
   }

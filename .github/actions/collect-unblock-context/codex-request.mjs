@@ -1,12 +1,13 @@
 import {
-  loadTrustedList,
-  trustedListPath,
+  isTrustedAccount,
+  readTrustedList,
 } from "../check-trusted-trigger/trusted-actors.mjs";
+
+export { isTrustedAccount, readTrustedList };
 
 const CODEX_LOGIN = "chatgpt-codex-connector";
 const WORKFLOW_BOT_LOGIN = "github-actions";
 const OWN_APP_PREFIX = "melodic-";
-const MEMBER_ASSOCIATIONS = new Set(["OWNER", "MEMBER"]);
 const CODEX_MENTION = /@(?:chatgpt-codex-connector|codex)(?![\w-])/iu;
 const LANE_REQUEST =
   /^@codex (?:security )?review\n<!-- automation-codex-(?:code|security)-request:[0-9a-f]{40} -->$/u;
@@ -64,21 +65,18 @@ const reviewPost = (review) => ({
   body: review.body,
 });
 
-function readTrustedAccounts({ posts, core, env }) {
-  const members = new Set(
-    posts
-      .filter(({ association }) => MEMBER_ASSOCIATIONS.has(association))
+function readTrustedAccounts({ posts, trustedList: { humans, logins } }) {
+  const members = new Set([
+    ...humans,
+    ...posts
+      .filter(({ account: { id }, association }) =>
+        isTrustedAccount({ id, association }, humans),
+      )
       .map(({ account }) => account.id),
-  );
+  ]);
   const ownApps = new Set();
-  try {
-    const { humans, logins } = loadTrustedList(trustedListPath(env));
-    for (const id of humans) members.add(id);
-    for (const [login, id] of logins) {
-      if (login.startsWith(OWN_APP_PREFIX)) ownApps.add(id);
-    }
-  } catch (err) {
-    core.warning(`Trusted accounts could not be read: ${err.message || err}`);
+  for (const [login, id] of logins) {
+    if (login.startsWith(OWN_APP_PREFIX)) ownApps.add(id);
   }
   members.delete(null);
   const isMember = ({ isBot, id }) => !isBot && members.has(id);
@@ -134,7 +132,7 @@ function findRefusal({ starts, posts, reviews, deletedAuthors, trust }, at) {
   return asked ? "" : "no request since the previous Codex review";
 }
 
-async function readRequests({ github, repo, core, prNumber, comments, env }) {
+async function readRequests({ github, repo, prNumber, comments, trustedList }) {
   const { repository } = await github.graphql(CODEX_REQUEST_QUERY, {
     owner: repo.owner,
     repo: repo.repo,
@@ -173,7 +171,7 @@ async function readRequests({ github, repo, core, prNumber, comments, env }) {
     deletedAuthors: timelineItems.nodes
       .filter((event) => "deletedCommentAuthor" in event)
       .map((event) => graphqlAccount(event.deletedCommentAuthor)),
-    trust: readTrustedAccounts({ posts: [opener, ...posts], core, env }),
+    trust: readTrustedAccounts({ posts: [opener, ...posts], trustedList }),
   };
 }
 

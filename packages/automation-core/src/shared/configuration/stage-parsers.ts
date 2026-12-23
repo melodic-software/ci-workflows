@@ -1,6 +1,8 @@
+import { WORK_TYPES } from "#shared/kernel/index.ts";
 import {
   EFFORT_ESCALATION,
   HARNESS_SET,
+  higherEffort,
   normalizeCapabilityTier,
 } from "./catalog.ts";
 import {
@@ -24,76 +26,85 @@ import {
 } from "./stage-normalization.ts";
 import type {
   CapabilityTier,
-  EffortLevel,
   Rejection,
   StageExecutionConfig,
   StagePolicyEntry,
   StageProfileConfig,
 } from "./types.ts";
 import {
+  DEFAULT_THEN_APPLIES,
   isPlainObject,
+  readObject,
   readOptionalBoolean,
   readOptionalEnum,
+  readOptionalEnumValue,
   readOptionalPositiveInt,
   readOptionalString,
   readOptionalStringArray,
 } from "./validators.ts";
 
-const EFFORT_SET: ReadonlySet<EffortLevel> = new Set(EFFORT_ESCALATION);
+type StageMode = NonNullable<StagePolicyEntry["mode"]>;
 
-const STAGE_MODES = new Set<NonNullable<StagePolicyEntry["mode"]>>([
+const SPEC_VERIFY_MODES: readonly StageMode[] = [
   "off",
   "advisory",
   "enforcing",
+];
+
+const STAGE_MODES: readonly StageMode[] = [
+  ...SPEC_VERIFY_MODES,
   "deterministic",
   "tiered",
   "llm",
-]);
+];
 
-function parseStageMode(
-  raw: unknown,
-  path: string,
-  rejections: Rejection[],
-): StagePolicyEntry["mode"] {
-  if (typeof raw !== "string") {
-    return undefined;
-  }
-  if (STAGE_MODES.has(raw as NonNullable<StagePolicyEntry["mode"]>)) {
-    return raw as NonNullable<StagePolicyEntry["mode"]>;
-  }
-  rejections.push({
-    path,
-    message: `Invalid stage mode "${raw}"`,
-    code: "invalid-enum",
-  });
-  return undefined;
-}
+const WORK_TYPE_SPEC = {
+  allowed: WORK_TYPES,
+  label: "work type",
+  notAFix: DEFAULT_THEN_APPLIES,
+};
+
+const EFFORT_SPEC = {
+  allowed: EFFORT_ESCALATION,
+  label: "effort",
+  notAFix: DEFAULT_THEN_APPLIES,
+};
 
 function parseStageProfile(
   raw: unknown,
-  fallbackTier: CapabilityTier | undefined,
+  base: StageProfileConfig | undefined,
+  legacyTier: CapabilityTier | undefined,
   path: string,
   rejections: Rejection[],
 ): StageProfileConfig | undefined {
-  if (raw === undefined && fallbackTier === undefined) {
-    return undefined;
+  if (raw === undefined && legacyTier === undefined) {
+    return base;
   }
-  const obj = isPlainObject(raw) ? raw : {};
-  const tierRaw =
-    readOptionalString(obj, "capabilityTier", path, rejections) ?? fallbackTier;
-  let capabilityTier: CapabilityTier | undefined;
-  if (tierRaw !== undefined) {
-    capabilityTier = normalizeCapabilityTier(tierRaw);
-    if (capabilityTier === undefined) {
-      rejections.push({
-        path: `${path}.capabilityTier`,
-        message: "Invalid capability tier",
-        code: "invalid-enum",
-      });
-    }
+  const obj =
+    raw === undefined ? {} : readObject(raw, path, "profile", rejections);
+  if (obj === undefined) {
+    return base;
   }
+  const tierRaw = readOptionalString(obj, "capabilityTier", path, rejections);
+  const capabilityTier =
+    tierRaw === undefined ? legacyTier : normalizeCapabilityTier(tierRaw);
+  if (tierRaw !== undefined && capabilityTier === undefined) {
+    rejections.push({
+      path: `${path}.capabilityTier`,
+      message: "Invalid capability tier",
+      code: "invalid-enum",
+    });
+  }
+  const workType = readOptionalEnumValue(
+    obj.workType,
+    `${path}.workType`,
+    WORK_TYPE_SPEC,
+    rejections,
+  );
   const workload = readOptionalString(obj, "workload", path, rejections);
   return {
+    ...base,
+    ...(workType === undefined ? {} : { workType }),
     ...(capabilityTier === undefined ? {} : { capabilityTier }),
     ...(workload === undefined ? {} : { workload }),
   };
@@ -101,12 +112,13 @@ function parseStageProfile(
 
 /** Parse one `StageExecutionConfig` entry cleanly. */
 export function parseSingleExecutionStage(
+  mapPath: string,
   stageId: string,
   rawStage: unknown,
   base: StageExecutionConfig,
   rejections: Rejection[],
 ): StageExecutionConfig {
-  const path = `stages.${stageId}`;
+  const path = `${mapPath}.${stageId}`;
   if (!isPlainObject(rawStage)) {
     rejections.push({
       path,
@@ -119,7 +131,10 @@ export function parseSingleExecutionStage(
     rawStage,
     base,
     path,
-    parseMode: parseStageMode,
+    allowedModes:
+      normalizeStageKey(stageId) === "spec-verify"
+        ? SPEC_VERIFY_MODES
+        : STAGE_MODES,
     rejections,
   });
   const legacyTierRaw = readOptionalString(rawStage, "tier", path, rejections);
@@ -134,29 +149,29 @@ export function parseSingleExecutionStage(
       code: "invalid-enum",
     });
   }
-  const profile =
-    parseStageProfile(
-      rawStage.profile,
-      legacyTier ?? base.profile?.capabilityTier,
-      `${path}.profile`,
-      rejections,
-    ) ?? base.profile;
+  const profile = parseStageProfile(
+    rawStage.profile,
+    base.profile,
+    legacyTier,
+    `${path}.profile`,
+    rejections,
+  );
   const effort =
-    readOptionalEnum(
-      rawStage,
-      "effort",
-      path,
-      { allowed: EFFORT_SET, message: "Invalid effort" },
+    readOptionalEnumValue(
+      rawStage.effort,
+      `${path}.effort`,
+      EFFORT_SPEC,
       rejections,
     ) ?? base.effort;
-  const escalationEffort =
-    readOptionalEnum(
-      rawStage,
-      "escalationEffort",
-      path,
-      { allowed: EFFORT_SET, message: "Invalid escalationEffort" },
+  const escalationEffort = higherEffort(
+    readOptionalEnumValue(
+      rawStage.escalationEffort,
+      `${path}.escalationEffort`,
+      EFFORT_SPEC,
       rejections,
-    ) ?? base.escalationEffort;
+    ) ?? base.escalationEffort,
+    effort,
+  );
   const provider =
     readOptionalString(rawStage, "provider", path, rejections) ?? base.provider;
   const command =
@@ -292,6 +307,7 @@ export function parseStageConfigurations(
     overridden.add(canonicalId);
     const baseExec = executionStages[canonicalId] ?? {};
     const parsedExec = parseSingleExecutionStage(
+      "stages",
       stageId,
       rawStage,
       baseExec,

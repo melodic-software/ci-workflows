@@ -62,24 +62,17 @@ export function readPayload(
   payloadFile: string | undefined,
   inlinePayload: unknown = undefined,
 ): Record<string, unknown> {
-  if (inlinePayload !== undefined) {
-    if (
-      inlinePayload === null ||
-      typeof inlinePayload !== "object" ||
-      Array.isArray(inlinePayload)
-    ) {
-      throw new Error("payload-file must contain a JSON object");
+  let value = inlinePayload;
+  if (value === undefined) {
+    if (!payloadFile) {
+      throw new Error("payload-file is required for this subcommand");
     }
-    return inlinePayload as Record<string, unknown>;
+    value = JSON.parse(readFileSync(payloadFile, "utf8"));
   }
-  if (!payloadFile) {
-    throw new Error("payload-file is required for this subcommand");
-  }
-  const parsed = JSON.parse(readFileSync(payloadFile, "utf8")) as unknown;
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("payload-file must contain a JSON object");
   }
-  return parsed as Record<string, unknown>;
+  return value as Record<string, unknown>;
 }
 
 /** Add fields to the payload's `codexFallback` section, for the steps that read the file next. */
@@ -103,10 +96,40 @@ export function readOptionalPayload(
   payloadFile: string | undefined,
   inlinePayload: unknown = undefined,
 ): Record<string, unknown> {
-  if (inlinePayload !== undefined) {
-    return readPayload(undefined, inlinePayload);
-  }
-  return payloadFile ? readPayload(payloadFile) : {};
+  return inlinePayload === undefined && !payloadFile
+    ? {}
+    : readPayload(payloadFile, inlinePayload);
+}
+
+/** Parse every JSON file under `rootDir`, leaving out documents of `skipMode`. */
+export function readJsonDocuments(
+  rootDir: string,
+  skipMode: string,
+): unknown[] {
+  return collectJsonFiles(rootDir)
+    .map((file) => JSON.parse(readFileSync(file, "utf8")) as unknown)
+    .filter(
+      (doc) => (doc as { readonly mode?: unknown } | null)?.mode !== skipMode,
+    );
+}
+
+/** The run details that a summary card shows, for those the payload has. */
+export function readCardProvenance(payload: Readonly<Record<string, unknown>>) {
+  return {
+    ...(typeof payload.headSha === "string"
+      ? { headSha: payload.headSha }
+      : {}),
+    ...(typeof payload.model === "string" ? { model: payload.model } : {}),
+    ...(typeof payload.provider === "string"
+      ? { provider: payload.provider }
+      : {}),
+    ...(typeof payload.harness === "string"
+      ? { harness: payload.harness }
+      : {}),
+    ...(typeof payload.workflowRunUrl === "string"
+      ? { workflowRunUrl: payload.workflowRunUrl }
+      : {}),
+  };
 }
 
 export function writeTextFile(filePath: string, content: string): void {

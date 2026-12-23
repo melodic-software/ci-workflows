@@ -93,8 +93,9 @@ function planSimplifyExecution(
       "simplify-should-run": String(shouldRun),
       "simplify-pre-review": String(trigger === "pre-review"),
       "simplify-trigger": trigger,
-      "simplify-reason":
-        plan.targetPaths.length === 0
+      "simplify-reason": !stageEnabled
+        ? "Stage code-simplification disabled in configuration"
+        : plan.targetPaths.length === 0
           ? "No changed or target files found in simplification scope"
           : payload.hasOpenSimplifyPr === true
             ? "An open chore/simplify-batch pull request already exists"

@@ -4,7 +4,6 @@ import {
 } from "./codeql-pr-contract-parsers.ts";
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
 import { parseMutationTestingConfig } from "./extension-stage-parsers.ts";
-import { parseRatchetConfig } from "./ratchet-parsers.ts";
 import { parseRunChecksConfig } from "./run-checks-parsers.ts";
 import { parseStaticAnalysisChecksConfig } from "./static-analysis-parsers.ts";
 import type {
@@ -13,6 +12,7 @@ import type {
   ResolvedAutomationConfig,
 } from "./types.ts";
 import {
+  DEFAULT_THEN_APPLIES,
   isPlainObject,
   readOptionalBoolean,
   readOptionalEnum,
@@ -36,6 +36,10 @@ const CHECKS_KEYS: ReadonlySet<string> = new Set([
   "statefulVerification",
 ]);
 const EXECUTION_MODES = new Set<PipelineExecutionMode>(["parallel", "sync"]);
+const CUSTOM_CHECK_MODES = new Set<"advisory" | "enforcing">([
+  "advisory",
+  "enforcing",
+]);
 const STATEFUL_MODES = new Set<"tui" | "web" | "api">(["tui", "web", "api"]);
 const TELEMETRY_SINKS = new Set<
   "step-summary" | "jsonl-artifact" | "otlp-http"
@@ -75,9 +79,16 @@ function parseCustomChecks(
     }
     const id = readOptionalString(entry, "id", path, rejections);
     const command = readOptionalString(entry, "command", path, rejections);
-    const modeRaw = readOptionalString(entry, "mode", path, rejections);
-    const mode =
-      modeRaw === "advisory" || modeRaw === "enforcing" ? modeRaw : undefined;
+    const mode = readOptionalEnum(
+      entry,
+      "mode",
+      path,
+      {
+        allowed: CUSTOM_CHECK_MODES,
+        message: 'Expected "advisory" or "enforcing"',
+      },
+      rejections,
+    );
     const paths = readOptionalStringArray(entry, "paths", path, rejections);
     if (id !== undefined && command !== undefined) {
       parsed.push({
@@ -178,8 +189,13 @@ export function parseChecksConfig(
     readOptionalStringArray(raw, "languages", "checks", rejections) ??
     defaults.languages;
   const tools =
-    readOptionalStringArray(raw, "tools", "checks", rejections) ??
-    defaults.tools;
+    readOptionalStringArray(
+      raw,
+      "tools",
+      "checks",
+      rejections,
+      `Expected a list of tool names, such as ["biome"]. Fix: list the tools that agent lanes install, and switch checks on or off in checks.runChecks. Not a fix: ${DEFAULT_THEN_APPLIES}`,
+    ) ?? defaults.tools;
   const staticAnalysis = parseStaticAnalysisChecksConfig(
     raw.staticAnalysis,
     rejections,
@@ -204,7 +220,6 @@ export function parseChecksConfig(
     rejections,
     mutation,
   );
-  const ratchets = parseRatchetConfig(raw.ratchets, rejections);
   const customChecks = parseCustomChecks(raw.customChecks, rejections);
   const statefulVerification = parseStatefulVerification(
     raw.statefulVerification,
@@ -221,7 +236,6 @@ export function parseChecksConfig(
     ...(affectedTestCommand === undefined ? {} : { affectedTestCommand }),
     ...(mutation === undefined ? {} : { mutation }),
     ...(mutationTesting === undefined ? {} : { mutationTesting }),
-    ratchets,
     customChecks,
     ...(statefulVerification === undefined ? {} : { statefulVerification }),
   };

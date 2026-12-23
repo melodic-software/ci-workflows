@@ -202,3 +202,30 @@ export function parseSemanticClassifierConfig(
       ) ?? fallback.allowScopeDeltaCarryForward,
   });
 }
+
+/**
+ * Single source of truth for resolving the active `semanticClassifier` config
+ * from a resolved `automation.json`. `execution.stages["merge-risk"]` overrides
+ * `stages["merge-risk"]`, matching every other stage property in `resolve-config`.
+ */
+export function resolveSemanticClassifierConfig(config: {
+  readonly stages: Readonly<
+    Record<
+      string,
+      { readonly semanticClassifier?: SemanticClassifierConfig | undefined }
+    >
+  >;
+  readonly execution: {
+    readonly stages: Readonly<
+      Record<
+        string,
+        { readonly semanticClassifier?: SemanticClassifierConfig | undefined }
+      >
+    >;
+  };
+}): SemanticClassifierConfig | undefined {
+  return (
+    config.execution.stages["merge-risk"]?.semanticClassifier ??
+    config.stages["merge-risk"]?.semanticClassifier
+  );
+}

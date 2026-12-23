@@ -1,0 +1,34 @@
+name: PR Run Checks Lua
+
+on:
+  workflow_call:
+    inputs:
+      lint-mode:
+        description: >-
+          `enforcing` (default) fails on a selene finding; `advisory` reports
+          it as a warning. Formatting, syntax errors and tool failures fail in
+          both.
+        type: string
+        default: enforcing
+
+permissions:
+  contents: read
+
+jobs:
+  check-lua:
+    name: Check Lua
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check format and correctness
+        uses: $/.github/actions/check-lua
+        with:
+          lint-mode: ${{ inputs.lint-mode }}

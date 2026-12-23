@@ -113,6 +113,7 @@ function runScan(overrides = {}) {
   const dir = makeTemporaryDirectory("osv-scan-");
   const argsFile = path.join(dir, "args.txt");
   const outputPath = path.join(dir, "output");
+  const resultsPath = path.join(dir, "results.sarif");
   const fakeBin = path.join(dir, "osv-scanner");
   fs.writeFileSync(outputPath, "");
   fs.writeFileSync(
@@ -131,7 +132,7 @@ exit "${overrides.exitCode ?? 0}"
       GITHUB_OUTPUT: outputPath,
       ALLOW_NO_LOCKFILES: "false",
       OSV_BINARY: fakeBin,
-      OSV_RESULTS: path.join(dir, "results.sarif"),
+      OSV_RESULTS: resultsPath,
       SCAN_ARGS: "-r\n./",
       ...(overrides.env ?? {}),
     },
@@ -140,6 +141,7 @@ exit "${overrides.exitCode ?? 0}"
     ...result,
     log: `${result.stdout}${result.stderr}`,
     output: fs.readFileSync(outputPath, "utf8"),
+    resultsPath,
     args: fs.existsSync(argsFile)
       ? fs.readFileSync(argsFile, "utf8").trim().split("\n")
       : [],
@@ -229,7 +231,7 @@ test("scan.sh enforces workflow-owned output flags and forwards allow-no-lockfil
     "scan",
     "source",
     "--format=sarif",
-    allowed.args[3],
+    `--output-file=${allowed.resultsPath}`,
   ]);
   assert.equal(allowed.args[4], "--allow-no-lockfiles");
   assert.deepEqual(allowed.args.slice(5), ["-r", "./src"]);

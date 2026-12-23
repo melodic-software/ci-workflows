@@ -790,10 +790,13 @@ test("runStaticAnalysisBatch absorbs automation.json staticAnalysis config and d
       },
     }),
   });
+  const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-batch-std-"));
+  fs.writeFileSync(path.join(standardsDir, ".yamllint.yaml"), "rules: {}\n");
   try {
     const batch = runStaticAnalysisBatch({
       tools: ["ty", "hadolint", "yamllint", "tombi"],
       rootDir: dir,
+      standardsDir,
       configPath: "automation.json",
       detectResults: JSON.stringify({ hadolint: "false" }),
     });
@@ -882,6 +885,7 @@ test("runStaticAnalysisBatch absorbs automation.json staticAnalysis config and d
     const cliText = fs.readFileSync(cliOut, "utf8");
     assert.match(cliText, /^ty-outcome=success$/mu);
   } finally {
+    fs.rmSync(standardsDir, { recursive: true, force: true });
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

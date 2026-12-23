@@ -2,24 +2,10 @@
  * Pure closed domain vocabularies. Zero Node builtins, zero I/O.
  */
 
-export const HARNESS_IDS = Object.freeze([
-  "claude-code",
-  "codex-cli",
-  "gemini-cli",
-  "opencode",
-  "openai-compatible-http",
-] as const);
+export const HARNESS_IDS = Object.freeze(["claude-code"] as const);
 export type HarnessId = (typeof HARNESS_IDS)[number];
 
-export const PROVIDER_IDS = Object.freeze([
-  "anthropic",
-  "openai",
-  "google",
-  "ollama",
-  "vllm",
-  "openai-compatible",
-  "custom-command",
-] as const);
+export const PROVIDER_IDS = Object.freeze(["anthropic"] as const);
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 
 export const CAPABILITY_TIERS = Object.freeze([
@@ -260,24 +246,6 @@ export const CONFIGURATION_SWITCHES: readonly ConfigurationSwitchDefinition[] =
       activationValue: "true",
     }),
     Object.freeze({
-      name: "LOCAL_CODEX_RUNNER_ENABLED",
-      scope: "repository",
-      kind: "capability-opt-in",
-      polarity: "enabled",
-      failClosed: true,
-      unsetState: "disabled",
-      activationValue: "true",
-    }),
-    Object.freeze({
-      name: "LOCAL_GEMINI_RUNNER_ENABLED",
-      scope: "repository",
-      kind: "capability-opt-in",
-      polarity: "enabled",
-      failClosed: true,
-      unsetState: "disabled",
-      activationValue: "true",
-    }),
-    Object.freeze({
       name: "PR_REVIEW_DISABLED",
       scope: "repository",
       overrideScopes: Object.freeze(["organization"] as const),
@@ -309,16 +277,6 @@ export const CONFIGURATION_SWITCHES: readonly ConfigurationSwitchDefinition[] =
     }),
     Object.freeze({
       name: "OPENAI_PROVIDER_DISABLED",
-      scope: "organization",
-      overrideScopes: Object.freeze(["repository"] as const),
-      kind: "circuit-breaker",
-      polarity: "disabled",
-      failClosed: false,
-      unsetState: "enabled",
-      activationValue: "true",
-    }),
-    Object.freeze({
-      name: "GOOGLE_PROVIDER_DISABLED",
       scope: "organization",
       overrideScopes: Object.freeze(["repository"] as const),
       kind: "circuit-breaker",

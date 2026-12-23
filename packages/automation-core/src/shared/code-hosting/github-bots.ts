@@ -25,6 +25,37 @@ export interface ActorIdentityHint {
   readonly id?: number | string;
 }
 
+export interface PullRequestOrigin {
+  readonly headRefName: string;
+  readonly authorLogin?: string | undefined;
+}
+
+const DEPENDENCY_BOT_LOGINS: ReadonlySet<string> = new Set([
+  DEPENDABOT_USER_LOGIN,
+  "renovate[bot]",
+]);
+const DEPENDENCY_BOT_BRANCH_PREFIXES = ["dependabot/", "renovate/"];
+
+export function isPullRequestFromBot(
+  pr: PullRequestOrigin,
+  logins: ReadonlySet<string>,
+  branchPrefixes: readonly string[],
+): boolean {
+  const branch = pr.headRefName.trim().toLowerCase();
+  return (
+    logins.has((pr.authorLogin ?? "").trim().toLowerCase()) ||
+    branchPrefixes.some((prefix) => branch.startsWith(prefix))
+  );
+}
+
+export function isDependencyBotPullRequest(pr: PullRequestOrigin): boolean {
+  return isPullRequestFromBot(
+    pr,
+    DEPENDENCY_BOT_LOGINS,
+    DEPENDENCY_BOT_BRANCH_PREFIXES,
+  );
+}
+
 function matchesActor(
   actor: ActorIdentityHint,
   expectedLogin: string,

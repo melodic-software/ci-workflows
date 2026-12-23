@@ -1,17 +1,15 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 set -euo pipefail
+# shellcheck source=../download-standards/lib.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../download-standards/lib.sh"
 CONFIG="${CONFIG:?}"
 EXCLUDE="${EXCLUDE:-}"
 GLOBS="${GLOBS:?}"
 
 if [[ $CONFIG == lychee.toml ]]; then
-  checkout="$(bash "$(dirname -- "${BASH_SOURCE[0]}")/../download-standards/checkout.sh")" || exit 2
-  if [[ ! -f $checkout/lychee.toml ]]; then
-    echo "::error::melodic-software/standards at ${checkout##*/} has no lychee.toml. Fix: restore lychee.toml in melodic-software/standards. Not a fix: turning this check off." >&2
-    exit 2
-  fi
-  configs=("$checkout/lychee.toml")
+  standards_config_file="$(standards_own_file lychee.toml)"
+  configs=("$standards_config_file")
   if [[ -e $CONFIG || -L $CONFIG ]]; then
     configs+=("$CONFIG")
   fi

@@ -1,0 +1,78 @@
+name: PR Check Contract Reusable
+
+on:
+  workflow_call:
+    inputs:
+      draft:
+        description: >-
+          Draft policy (`allow` or `refuse`). Empty falls back to base-branch
+          automation.json (`checks.prContract.draft`), then `allow`.
+        required: false
+        type: string
+        default: ''
+      exempt-authors:
+        description: >-
+          Comma-separated exact PR-author logins exempt from issue-linkage
+          enforcement, added to the default bot exemptions. Empty falls back to
+          base-branch automation.json (`checks.prContract.exemptAuthors`).
+        required: false
+        type: string
+        default: ''
+      enforce-hold-label:
+        description: >-
+          `true` to fail while the pull request carries the configured hold
+          label. Empty falls back to base-branch automation.json.
+        required: false
+        type: string
+        default: ''
+      allow-forks:
+        description: >-
+          `true` to allow cross-repo fork pull requests; `false` fails closed.
+          Empty falls back to base-branch automation.json.
+        required: false
+        type: string
+        default: ''
+      options-json:
+        description: Optional JSON object carrying additional contract options.
+        required: false
+        type: string
+        default: '{}'
+      config-path:
+        description: Path to automation.json on the base branch.
+        required: false
+        type: string
+        default: automation.json
+    outputs:
+      contract:
+        description: "`success` or `failure`."
+        value: ${{ jobs.pr-check-contract.outputs.contract }}
+      draft:
+        description: "`success` or `failure`."
+        value: ${{ jobs.pr-check-contract.outputs.draft }}
+
+permissions: {}
+
+jobs:
+  pr-check-contract:
+    name: PR Check Contract
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      contents: read
+      pull-requests: write
+    outputs:
+      contract: ${{ steps.contract.outputs.contract }}
+      draft: ${{ steps.contract.outputs.draft }}
+    steps:
+      - name: Check pull-request contract
+        id: contract
+        uses: $/.github/actions/pr-require-checks/check-pr-contract
+        with:
+          draft: ${{ inputs.draft }}
+          exempt-authors: ${{ inputs.exempt-authors }}
+          enforce-hold-label: ${{ inputs.enforce-hold-label }}
+          allow-forks: ${{ inputs.allow-forks }}
+          options-json: ${{ inputs.options-json }}
+          config-path: ${{ inputs.config-path }}
+          token: ${{ github.token }}

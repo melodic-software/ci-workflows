@@ -1,7 +1,9 @@
 name: Resolve PR Review Trigger
 description: >-
   Evaluate pull request review trigger eligibility (same-repo check, draft/label
-  filtering, Dependabot pull_request_target routing, release bot exclusion) and
+  filtering, Dependabot pull_request_target routing, release bot exclusion, an
+  author who is an organization member or on the trusted-actor list, and any other
+  sender on that list) and
   resolve the target pull request number and 40-hex head SHA for workflow_dispatch.
   A standards sync pull request is not reviewed unless the repository's base commit
   has `.github/standards-sync-review-exempt.json` with `{"exemptPathsPattern": "<pattern>"}`,
@@ -47,6 +49,11 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Download standards
+      id: standards
+      if: ${{ inputs.event-name != 'workflow_dispatch' }}
+      uses: $/.github/actions/download-standards
+
     - name: Evaluate review trigger and resolve head SHA
       id: resolve
       shell: bash
@@ -56,6 +63,7 @@ runs:
         INPUT_PR_NUMBER: ${{ inputs.pr-number }}
         INPUT_HEAD_SHA: ${{ inputs.head-sha }}
         GH_TOKEN: ${{ inputs.token }}
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         GITHUB_REF: ${{ github.ref }}
         GITHUB_REPOSITORY: ${{ github.repository }}
         GITHUB_REPOSITORY_ID: ${{ github.repository_id }}

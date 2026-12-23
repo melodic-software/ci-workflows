@@ -210,7 +210,6 @@ test("owner threat model staging serves a regular default-branch file, or the fa
 });
 
 test("owner threat model staging reads the default branch tip, not the PR's recorded base", async () => {
-  const root = makeTemporaryDirectory("owner-threat-model-tip-");
   for (const [tipModel, expected] of [
     [{ kind: "file", text: REVISED }, REVISED],
     [{ kind: "absent" }, FALLBACK],
@@ -221,7 +220,6 @@ test("owner threat model staging reads the default branch tip, not the PR's reco
     );
     assert.deepEqual(stagedTexts(staged, ["01"]), Array(3).fill(expected));
   }
-  assert.ok(fs.existsSync(root));
 });
 
 test("owner threat model staging falls back unless the trusted PR base is an ancestor of the default branch", async () => {

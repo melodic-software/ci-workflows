@@ -73,9 +73,7 @@ fi
 
 echo 'case: advisory comment uses colon heading with zero em-dash slop'
 comment_payload="$calls/POST_${comments_key}.input.json"
-if [[ ! -f "$comment_payload" ]]; then
-  fail_case 'expected advisory comment payload to be written' "$gh_log"
-else
+if [[ -f "$comment_payload" ]]; then
   comment_text="$(jq -r '.body' <"$comment_payload")"
   if [[ "$comment_text" != *'**PR body contract: issue linkage**'* ]]; then
     fail_case "expected colon heading in comment, got: $comment_text"
@@ -83,6 +81,8 @@ else
   if [[ "$comment_text" == *'—'* ]]; then
     fail_case "unexpected em dash in comment: $comment_text"
   fi
+else
+  fail_case 'expected advisory comment payload to be written' "$gh_log"
 fi
 
 echo 'case: GraphQL pullRequestTemplates resolves org/repo template when no local file exists'

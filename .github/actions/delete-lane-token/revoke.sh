@@ -28,9 +28,9 @@ if [[ "$revoke" != 204 ]]; then
   echo "::warning::the lane token was not revoked (DELETE $revoke); it expires within the hour"
 elif [[ "$after" == 000 ]]; then
   echo "::warning::DELETE returned 204 but the read-back did not reach GitHub (GET 000), so the revoke is unconfirmed; the lane token expires within the hour"
-elif [[ "$after" != 401 ]]; then
-  echo "::warning::DELETE returned 204 but the read-back was not refused (GET $after); the lane token expires within the hour"
-else
+elif [[ "$after" == 401 ]]; then
   echo "the lane token is confirmed revoked (DELETE 204, GET 401)"
+else
+  echo "::warning::DELETE returned 204 but the read-back was not refused (GET $after); the lane token expires within the hour"
 fi
 exit 0

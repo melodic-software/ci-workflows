@@ -92,42 +92,34 @@
           }
         },
         "tools": {
-          "description": "The tools that agent lanes install. A list does not switch a check on; `runChecks` does. An object of booleans is the older form of `runChecks` toggles.",
-          "oneOf": [
-            {
-              "type": "array",
-              "uniqueItems": true,
-              "items": {
-                "enum": [
-                  "shfmt",
-                  "typos",
-                  "ruff",
-                  "shellcheck",
-                  "zip",
-                  "markdownlint-cli2",
-                  "pyright",
-                  "pytest",
-                  "biome",
-                  "ast-grep",
-                  "golangci-lint",
-                  "osv-scanner",
-                  "knip",
-                  "vulture",
-                  "actionlint",
-                  "zizmor",
-                  "gitleaks",
-                  "ty",
-                  "hadolint",
-                  "yamllint",
-                  "tombi"
-                ]
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": { "type": "boolean" }
-            }
-          ]
+          "description": "The tools that agent lanes install. A list does not switch a check on; `runChecks` does.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "shfmt",
+              "typos",
+              "ruff",
+              "shellcheck",
+              "zip",
+              "markdownlint-cli2",
+              "pyright",
+              "pytest",
+              "biome",
+              "ast-grep",
+              "golangci-lint",
+              "osv-scanner",
+              "knip",
+              "vulture",
+              "actionlint",
+              "zizmor",
+              "gitleaks",
+              "ty",
+              "hadolint",
+              "yamllint",
+              "tombi"
+            ]
+          }
         },
         "staticAnalysis": {
           "type": "object",
@@ -237,16 +229,8 @@
             }
           }
         },
-        "stages": {
-          "type": "object",
-          "propertyNames": { "$ref": "#/$defs/stageName" },
-          "additionalProperties": { "$ref": "#/$defs/stageExecutionConfig" }
-        },
-        "stageOverrides": {
-          "type": "object",
-          "propertyNames": { "$ref": "#/$defs/stageName" },
-          "additionalProperties": { "$ref": "#/$defs/stageExecutionConfig" }
-        },
+        "stages": { "$ref": "#/$defs/stageExecutionMap" },
+        "stageOverrides": { "$ref": "#/$defs/stageExecutionMap" },
         "promptOverrides": {
           "type": "object",
           "additionalProperties": { "type": "string", "minLength": 1 }
@@ -436,11 +420,7 @@
     "harnessId": {
       "type": "string",
       "enum": [
-        "claude-code",
-        "codex-cli",
-        "gemini-cli",
-        "opencode",
-        "openai-compatible-http"
+        "claude-code"
       ]
     },
     "runnerLabel": {
@@ -560,15 +540,16 @@
         "semanticClassifier": { "$ref": "#/$defs/semanticClassifierConfig" }
       }
     },
+    "specVerifyMode": {
+      "enum": ["off", "advisory", "enforcing"],
+      "description": "`enforcing` (the default) fails or holds the verdict on a spec-verify fail or hold; `advisory` reports it in the verdict comment without failing the verdict; `off` disables the stage."
+    },
     "specVerifyStage": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "enabled": { "type": "boolean" },
-        "mode": {
-          "enum": ["off", "advisory", "enforcing"],
-          "description": "`enforcing` (the default) fails or holds the verdict on a spec-verify fail or hold; `advisory` reports it in the verdict comment without failing the verdict; `off` disables the stage."
-        },
+        "mode": { "$ref": "#/$defs/specVerifyMode" },
         "skipPaths": {
           "type": "array",
           "uniqueItems": true,
@@ -576,6 +557,20 @@
         },
         "escalateOn": { "$ref": "#/$defs/escalateOn" }
       }
+    },
+    "stageExecutionMap": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/stageName" },
+      "properties": {
+        "specVerify": { "$ref": "#/$defs/specVerifyExecutionConfig" },
+        "spec-verify": { "$ref": "#/$defs/specVerifyExecutionConfig" }
+      },
+      "additionalProperties": { "$ref": "#/$defs/stageExecutionConfig" }
+    },
+    "specVerifyExecutionConfig": {
+      "type": "object",
+      "$ref": "#/$defs/stageExecutionConfig",
+      "properties": { "mode": { "$ref": "#/$defs/specVerifyMode" } }
     },
     "stageExecutionConfig": {
       "type": "object",
@@ -973,15 +968,27 @@
         },
         "enforceHoldLabel": { "type": "boolean" },
         "allowForks": { "type": "boolean" },
-        "holdLabel": { "type": "string", "minLength": 1 },
+        "holdLabel": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The label that blocks a merge until a person removes it. The default is `needs-human`."
+        },
+        "titleMode": {
+          "enum": ["enforce", "off"],
+          "description": "`off` leaves the pull request title unchecked. The default is `enforce`."
+        },
         "types": {
+          "description": "The Conventional Commits types a title may use. Without it, the title rule is the `pr_title_pattern` or `subject_pattern` of `docs/conventions/source-control.yaml`, then the commit convention of melodic-software/standards.",
           "type": "array",
           "items": { "type": "string", "minLength": 1 }
         },
         "requireScope": { "type": "boolean" },
         "doNotMergeLabel": { "type": "string", "minLength": 1 },
         "linkageLabel": { "type": "string", "minLength": 1 },
-        "linkageMode": { "enum": ["advisory", "enforce"] },
+        "linkageMode": {
+          "enum": ["advisory", "enforce", "off"],
+          "description": "How the check treats a body without the required sections or issue reference: `advisory` (the default) comments, `enforce` also fails, `off` does not read the body."
+        },
         "issueRefPattern": { "type": "string", "minLength": 1 },
         "prTemplatePath": { "type": "string", "minLength": 1 },
         "rateLimitWaitSeconds": {

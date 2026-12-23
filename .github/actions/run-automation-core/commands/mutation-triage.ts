@@ -2,7 +2,7 @@
  * Mutation survivor triage preparation, chain verification, and report subcommands.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import {
@@ -20,9 +20,17 @@ import {
 } from "#automation-core";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import {
+  nonBlankString,
+  readCardProvenance,
+  readJsonDocuments,
+  writeTextFile,
+} from "./payload.ts";
+import {
   collectJsonFiles,
   loadWorkspaceConfig,
   readOptionalPayload,
+  resolveSafeFile,
+  writePrettyJsonFile,
 } from "./shared.ts";
 
 function loadPartitionReceipts(
@@ -34,11 +42,9 @@ function loadPartitionReceipts(
       if (typeof f === "string" && existsSync(f)) files.add(f);
     }
   }
-  if (
-    typeof payload.receiptsDir === "string" &&
-    payload.receiptsDir.trim() !== ""
-  ) {
-    for (const f of collectJsonFiles(payload.receiptsDir.trim(), "receipt-")) {
+  const receiptsDir = nonBlankString(payload.receiptsDir)?.trim();
+  if (receiptsDir !== undefined) {
+    for (const f of collectJsonFiles(receiptsDir, "receipt-")) {
       files.add(f);
     }
   }
@@ -55,11 +61,8 @@ function readContextExcerpt(
   relPath: string,
   targetLine: number,
 ): string {
-  const abs = path.resolve(workspaceDir, relPath);
-  const rel = path.relative(workspaceDir, abs);
-  if (rel.startsWith("..") || path.isAbsolute(rel) || !existsSync(abs)) {
-    return "";
-  }
+  const abs = resolveSafeFile(workspaceDir, relPath);
+  if (abs === undefined) return "";
   const lines = readFileSync(abs, "utf8").split(/\r?\n/u);
   const start = Math.max(0, targetLine - 6);
   const end = Math.min(lines.length, targetLine + 5);
@@ -97,16 +100,9 @@ function handlePrepareSurvivorTriage(
   };
 
   const contextOutputFile =
-    typeof payload.contextOutputFile === "string" &&
-    payload.contextOutputFile.trim() !== ""
-      ? payload.contextOutputFile
-      : path.join(
-          ctx.workspaceDir,
-          ".automation-context",
-          "triage-context.json",
-        );
-  mkdirSync(path.dirname(contextOutputFile), { recursive: true });
-  writeFileSync(contextOutputFile, `${JSON.stringify(contextDoc, null, 2)}\n`);
+    nonBlankString(payload.contextOutputFile) ??
+    path.join(ctx.workspaceDir, ".automation-context", "triage-context.json");
+  writePrettyJsonFile(contextOutputFile, contextDoc);
 
   return {
     outputs: {
@@ -121,23 +117,11 @@ function handlePrepareSurvivorTriage(
 function readAgentTriageOutput(
   payload: Readonly<Record<string, unknown>>,
 ): ReturnType<typeof normalizeAgentSurvivorTriage> {
-  if (
-    typeof payload.triageOutputsDir === "string" &&
-    payload.triageOutputsDir.trim() !== ""
-  ) {
-    const files = collectJsonFiles(payload.triageOutputsDir.trim());
-    const merged = files.flatMap((file) => {
-      const parsed = JSON.parse(readFileSync(file, "utf8")) as unknown;
-      if (
-        typeof parsed === "object" &&
-        parsed !== null &&
-        "mode" in parsed &&
-        (parsed as { readonly mode?: unknown }).mode === "generate-mutants"
-      ) {
-        return [];
-      }
-      return normalizeAgentSurvivorTriage(parsed);
-    });
+  const outputsDir = nonBlankString(payload.triageOutputsDir)?.trim();
+  if (outputsDir !== undefined) {
+    const merged = readJsonDocuments(outputsDir, "generate-mutants").flatMap(
+      (doc) => normalizeAgentSurvivorTriage(doc),
+    );
     if (merged.length > 0) return merged;
   }
   const raw =
@@ -211,19 +195,7 @@ function handleMergeVerifyClassifyMutations(
     chainValid: chainCheck.valid,
     chainErrors: chainCheck.errors,
     chainFinalDigest: chainCheck.finalDigest,
-    ...(typeof payload.headSha === "string"
-      ? { headSha: payload.headSha }
-      : {}),
-    ...(typeof payload.model === "string" ? { model: payload.model } : {}),
-    ...(typeof payload.provider === "string"
-      ? { provider: payload.provider }
-      : {}),
-    ...(typeof payload.harness === "string"
-      ? { harness: payload.harness }
-      : {}),
-    ...(typeof payload.workflowRunUrl === "string"
-      ? { workflowRunUrl: payload.workflowRunUrl }
-      : {}),
+    ...readCardProvenance(payload),
   });
 
   if (!chainCheck.valid) {
@@ -238,22 +210,11 @@ function handleMergeVerifyClassifyMutations(
     classificationLink,
     classification,
   };
-  if (
-    typeof payload.reportOutputFile === "string" &&
-    payload.reportOutputFile.trim() !== ""
-  ) {
-    mkdirSync(path.dirname(payload.reportOutputFile), { recursive: true });
-    writeFileSync(
-      payload.reportOutputFile,
-      `${JSON.stringify(finalReport, null, 2)}\n`,
-    );
-  }
-  if (
-    typeof payload.summaryOutputFile === "string" &&
-    payload.summaryOutputFile.trim() !== ""
-  ) {
-    mkdirSync(path.dirname(payload.summaryOutputFile), { recursive: true });
-    writeFileSync(payload.summaryOutputFile, `${cardMarkdown}\n`);
+  const reportFile = nonBlankString(payload.reportOutputFile);
+  if (reportFile !== undefined) writePrettyJsonFile(reportFile, finalReport);
+  const summaryFile = nonBlankString(payload.summaryOutputFile);
+  if (summaryFile !== undefined) {
+    writeTextFile(summaryFile, `${cardMarkdown}\n`);
   }
 
   return {

@@ -38,11 +38,11 @@ run_case() {
   elif [[ -n "$expected_substr" && "$out" != *"$expected_substr"* ]]; then
     echo "FAIL $name: output lacks '$expected_substr': $out"
     failures=$((failures + 1))
-  elif [[ "$calls" != 0 ]]; then
+  elif [[ "$calls" == 0 ]]; then
+    echo "ok $name"
+  else
     echo "FAIL $name: expected 0 gh calls, saw $calls"
     failures=$((failures + 1))
-  else
-    echo "ok $name"
   fi
 }
 

@@ -12,11 +12,13 @@ import {
   normalizeCapabilityTier,
   normalizeStageKey,
   resolveEffectiveSwitches,
+  resolveSemanticClassifierConfig,
   resolveTierForAdapter,
-  type StageExecutionConfig,
 } from "#automation-core/config";
 import { renderStageStepSummary } from "#automation-core/presentation";
+import { EFFORT_LEVELS } from "#automation-core/types";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
+import { nonBlankString } from "./payload.ts";
 import {
   DEFAULT_STAGE_ROUTING,
   loadWorkspaceConfig,
@@ -25,13 +27,8 @@ import {
   resolvePromptOrSchemaFile,
 } from "./shared.ts";
 
-const EFFORT_RANK: Readonly<Record<string, number>> = Object.freeze({
-  low: 1,
-  medium: 2,
-  high: 3,
-  xhigh: 4,
-  max: 5,
-});
+const effortRank = (effort: string): number =>
+  (EFFORT_LEVELS as readonly string[]).indexOf(effort);
 
 function resolveEffectiveEffort(
   baseEffort: string,
@@ -47,9 +44,9 @@ function resolveEffectiveEffort(
     (typeof payload.escalationReason === "string" &&
       escalateOn.includes(payload.escalationReason));
   if (!triggered) return baseEffort;
-  const baseRank = EFFORT_RANK[baseEffort] ?? 0;
-  const targetRank = EFFORT_RANK[escalationEffort] ?? 0;
-  return targetRank > baseRank ? escalationEffort : baseEffort;
+  return effortRank(escalationEffort) > effortRank(baseEffort)
+    ? escalationEffort
+    : baseEffort;
 }
 
 function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
@@ -65,25 +62,16 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
     : undefined;
   const nestedClassifier =
     canonicalStage === "merge-risk-classifier"
-      ? (config.execution.stages["merge-risk"]?.semanticClassifier ??
-        config.stages["merge-risk"]?.semanticClassifier)
+      ? resolveSemanticClassifierConfig(config)
       : undefined;
-  const fallbackDefaults: StageExecutionConfig = {
-    enabled: true,
-    profile: { capabilityTier: "balanced" },
-    effort: "medium",
-    maxTurns: 25,
-    prompt: "",
-    schema: "",
-  };
   const defaults =
     canonicalStage && Object.hasOwn(DEFAULT_STAGE_ROUTING, canonicalStage)
-      ? (DEFAULT_STAGE_ROUTING[canonicalStage] ?? fallbackDefaults)
-      : fallbackDefaults;
-  const defaultTier = defaults.profile?.capabilityTier ?? "balanced";
-  const defaultEffort = defaults.effort ?? "medium";
-  const defaultMaxTurns = defaults.maxTurns ?? 25;
-  const defaultPrompt = defaults.prompt ?? "";
+      ? DEFAULT_STAGE_ROUTING[canonicalStage]
+      : undefined;
+  const defaultTier = defaults?.profile?.capabilityTier ?? "balanced";
+  const defaultEffort = defaults?.effort ?? "medium";
+  const defaultMaxTurns = defaults?.maxTurns ?? 25;
+  const defaultPrompt = defaults?.prompt ?? "";
 
   const configuredBase =
     stageExec?.enabled ?? stagePolicy?.enabled ?? canonicalStage === "";
@@ -92,13 +80,11 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
     (nestedClassifier === undefined ||
       (nestedClassifier.enabled && nestedClassifier.mode !== "off"));
   const overrideProvider =
-    typeof payload.provider === "string" && payload.provider.trim() !== ""
-      ? payload.provider.trim()
-      : (process.env.AUTOMATION_PROVIDER ?? "").trim();
+    nonBlankString(payload.provider)?.trim() ??
+    (process.env.AUTOMATION_PROVIDER ?? "").trim();
   const overrideHarness =
-    typeof payload.harness === "string" && payload.harness.trim() !== ""
-      ? payload.harness.trim()
-      : (process.env.AUTOMATION_HARNESS ?? "").trim();
+    nonBlankString(payload.harness)?.trim() ??
+    (process.env.AUTOMATION_HARNESS ?? "").trim();
   const rawProvider =
     overrideProvider ||
     stageExec?.provider ||
@@ -126,9 +112,9 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
   const model =
     (preserveStageModel ? stageExec.model : undefined) ??
     MODEL_BY_LEVEL[effectiveTier];
-  const escalateOn = stageExec?.escalateOn ?? defaults.escalateOn ?? [];
+  const escalateOn = stageExec?.escalateOn ?? defaults?.escalateOn ?? [];
   const escalationEffort =
-    stageExec?.escalationEffort ?? defaults.escalationEffort ?? "";
+    stageExec?.escalationEffort ?? defaults?.escalationEffort ?? "";
   const effort = resolveEffectiveEffort(
     stageExec?.effort ?? defaultEffort,
     escalationEffort,
@@ -146,21 +132,20 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
     stageExec?.incremental ??
     stagePolicy?.incremental ??
     DEFAULT_STAGE_INCREMENTAL_CONFIG;
-  const effectiveMode = String(
-    nestedClassifier?.mode ?? stageExec?.mode ?? stagePolicy?.mode ?? "",
-  );
+  const effectiveMode =
+    nestedClassifier?.mode ?? stageExec?.mode ?? stagePolicy?.mode ?? "";
   const resolvedStageConfig = {
     stage: canonicalStage,
-    enabled: Boolean(enabled),
+    enabled,
     mode: effectiveMode,
-    provider: String(rawProvider),
-    harness: String(harness),
-    model: String(model),
-    effort: String(effort),
-    escalationEffort: String(escalationEffort),
+    provider: rawProvider,
+    harness,
+    model,
+    effort,
+    escalationEffort,
     escalateOn,
     maxTurns,
-    prompt: String(prompt),
+    prompt,
     incremental: incrementalConfig,
     ...(nestedClassifier !== undefined
       ? {
@@ -175,33 +160,33 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
   return {
     outputs: {
       "result-json": JSON.stringify(config),
-      "stage-enabled": String(Boolean(enabled)),
+      "stage-enabled": String(enabled),
       "stage-mode": effectiveMode,
-      provider: String(rawProvider),
-      harness: String(harness),
-      "provider-credential-env": String(credentialEnv),
-      model: String(model),
-      effort: String(effort),
-      "escalation-effort": String(escalationEffort),
+      provider: rawProvider,
+      harness,
+      "provider-credential-env": credentialEnv,
+      model,
+      effort,
+      "escalation-effort": escalationEffort,
       "escalate-on": JSON.stringify(escalateOn),
       "max-turns": String(maxTurns),
-      prompt: String(prompt),
+      prompt,
       "incremental-config": JSON.stringify(incrementalConfig),
       "stage-config": JSON.stringify(resolvedStageConfig),
-      "pre-push-simplify": String(Boolean(prePushSimplify)),
+      "pre-push-simplify": String(prePushSimplify),
       "inline-refine-enabled": String(
-        Boolean(config.implementation.inlineRefine.enabled),
+        config.implementation.inlineRefine.enabled,
       ),
-      "pipeline-execution-mode": String(config.pipeline.executionMode),
+      "pipeline-execution-mode": config.pipeline.executionMode,
       "pipeline-stage-order": JSON.stringify(config.pipeline.stageOrder),
       "investigation-enabled": String(
-        Boolean(config.investigation.enabled) && breaker === undefined,
+        config.investigation.enabled && breaker === undefined,
       ),
-      "investigation-branch-prefix": String(config.investigation.branchPrefix),
-      "simplify-trigger": String(simplifyTrigger),
+      "investigation-branch-prefix": config.investigation.branchPrefix,
+      "simplify-trigger": simplifyTrigger,
       "simplify-every-merges": String(config.simplification.everyMerges),
       "simplify-interval-hours": String(config.simplification.intervalHours),
-      "work-admission-enabled": String(Boolean(config.workAdmission.enabled)),
+      "work-admission-enabled": String(config.workAdmission.enabled),
       "work-admission-low-water": String(config.workAdmission.lowWater),
       "work-admission-high-water": String(config.workAdmission.highWater),
       "work-admission-bypass-tags": JSON.stringify(
@@ -210,8 +195,8 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
       "work-admission-scope-memory-paths": JSON.stringify(
         config.workAdmission.scopeMemoryPaths,
       ),
-      "telemetry-otel": String(Boolean(config.telemetry.otel)),
-      "telemetry-sink": String(config.telemetry.sink),
+      "telemetry-otel": String(config.telemetry.otel),
+      "telemetry-sink": config.telemetry.sink,
       "reviewers-trusted-bots": JSON.stringify(config.reviewers.trustedBots),
       "check-tools": JSON.stringify(config.checks.tools),
     },

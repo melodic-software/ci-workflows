@@ -3,9 +3,10 @@
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
+
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const script = path.join(
   __dirname,
@@ -43,24 +44,20 @@ const UBUNTU_SUDOERS = [
 ].join("\n");
 
 function run({ sudoers, dropIns = {}, principals }) {
-  const etc = fs.mkdtempSync(path.join(os.tmpdir(), "drop-sudo-grants-"));
-  try {
-    fs.writeFileSync(path.join(etc, "sudoers"), sudoers);
-    fs.mkdirSync(path.join(etc, "sudoers.d"));
-    for (const [name, body] of Object.entries(dropIns))
-      fs.writeFileSync(path.join(etc, "sudoers.d", name), body);
-    const result = spawnSync("bash", [script, etc, ...principals], {
-      encoding: "utf8",
-    });
-    return {
-      status: result.status,
-      output: result.stdout + result.stderr,
-      sudoers: fs.readFileSync(path.join(etc, "sudoers"), "utf8"),
-      dropIns: fs.readdirSync(path.join(etc, "sudoers.d")).sort(),
-    };
-  } finally {
-    fs.rmSync(etc, { recursive: true, force: true });
-  }
+  const etc = makeTemporaryDirectory("drop-sudo-grants-");
+  fs.writeFileSync(path.join(etc, "sudoers"), sudoers);
+  fs.mkdirSync(path.join(etc, "sudoers.d"));
+  for (const [name, body] of Object.entries(dropIns))
+    fs.writeFileSync(path.join(etc, "sudoers.d", name), body);
+  const result = spawnSync("bash", [script, etc, ...principals], {
+    encoding: "utf8",
+  });
+  return {
+    status: result.status,
+    output: result.stdout + result.stderr,
+    sudoers: fs.readFileSync(path.join(etc, "sudoers"), "utf8"),
+    dropIns: fs.readdirSync(path.join(etc, "sudoers.d")).sort(),
+  };
 }
 
 test("the image's %sudo rule is dropped and its Defaults line kept", () => {

@@ -45,6 +45,7 @@ function handleAllocateWipSlots(ctx: CommandExecutionContext): CommandResult {
   const allocation = allocateWipSlots({
     candidates: normalizeWipCandidates(payload.candidates),
     openPullRequests: normalizeOpenWorkPrs(payload.openPullRequests),
+    repository: process.env.GITHUB_REPOSITORY,
     ...(Array.isArray(payload.activeWork)
       ? { activeWork: normalizeActiveWork(payload.activeWork) }
       : {}),
