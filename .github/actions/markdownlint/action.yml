@@ -42,20 +42,18 @@ inputs:
       `standards-ref`.
     default: ''
   node-version:
-    description: Exact X.Y.Z Node.js version to set up (Linux X64 runners).
-    default: 24.21.0
+    description: >-
+      Exact X.Y.Z Node.js version to set up. Empty (the default) sets up the
+      version in this repository's own .node-version.
+    default: ''
 
 runs:
   using: composite
   steps:
     - name: Set up Node
-      shell: bash
-      env:
-        NODE_VERSION: ${{ inputs.node-version }}
-      run: |
-        set -euo pipefail
-        printf '%s\n' "$NODE_VERSION" >"$RUNNER_TEMP/markdownlint-node-version"
-        bash "$GITHUB_ACTION_PATH/../setup-pinned-node/install-node.sh" "$RUNNER_TEMP/markdownlint-node-version"
+      uses: $/.github/actions/setup-pinned-node
+      with:
+        node-version: ${{ inputs.node-version }}
 
     - name: Lint markdown
       shell: bash
