@@ -79,7 +79,6 @@ async function runAttestation({
   snapshots,
   repositoryRequestError,
 } = {}) {
-  const originalEnvironment = { ...process.env };
   const calls = [];
   const metadataCalls = [];
   const abortTimeouts = [];
@@ -94,7 +93,7 @@ async function runAttestation({
       repositories: repositoriesFrom(expected),
     },
   ];
-  Object.assign(process.env, {
+  const attestEnv = {
     APP_CLIENT_ID: "Iv23standards",
     APP_PRIVATE_KEY: privateKeyPem,
     APP_SLUG: "melodic-standards-sync",
@@ -107,90 +106,83 @@ async function runAttestation({
     TRUST_ROOT_REPOSITORIES: "melodic-software/azure-iac",
     SOURCE_REPOSITORY: "melodic-software/standards",
     ...env,
-  });
-  try {
-    const github = {
-      request: async (route, options) => {
-        assert.equal(route, "GET /installation/repositories");
-        assert.equal(
-          options.headers.authorization,
-          undefined,
-          "inventory must rely on the Octokit installation-token auth hook",
-        );
-        const authenticatedOptions = {
-          ...options,
-          headers: {
-            ...options.headers,
-            authorization: "token installation-auth-hook",
-          },
-        };
-        calls.push({ route, options: authenticatedOptions });
-        if (repositoryRequestError) throw repositoryRequestError;
-        if (options.page === 1) repositoryObservation += 1;
-        const snapshotPages =
-          snapshots?.[repositoryObservation] ?? pages ?? defaultPages;
-        const page = snapshotPages[options.page - 1];
-        assert.notEqual(page, undefined, `unexpected page ${options.page}`);
-        return { data: page };
-      },
-    };
-    const fetchMetadata = async (url, options) => {
-      metadataCalls.push({ url, options });
-      if (metadataRequestError) throw metadataRequestError;
-      return {
-        json: async () => {
-          if (metadataJsonError) throw metadataJsonError;
-          return metadataData === undefined
-            ? {
-                id: 144867070,
-                app_slug: "melodic-standards-sync",
-                repository_selection: "selected",
-                target_type: "Organization",
-                account: { login: "melodic-software" },
-                suspended_at: null,
-                ...installation,
-              }
-            : metadataData;
+  };
+  const github = {
+    request: async (route, options) => {
+      assert.equal(route, "GET /installation/repositories");
+      assert.equal(
+        options.headers.authorization,
+        undefined,
+        "inventory must rely on the Octokit installation-token auth hook",
+      );
+      const authenticatedOptions = {
+        ...options,
+        headers: {
+          ...options.headers,
+          authorization: "token installation-auth-hook",
         },
-        status: metadataStatus,
       };
-    };
-    const abortSignal = {
-      timeout: (milliseconds) => {
-        abortTimeouts.push(milliseconds);
-        return { milliseconds };
-      },
-    };
-    const core = {
-      info: (message) => info.push(message),
-      setOutput: (name, value) => {
-        outputs[name] = value;
-      },
-      setSecret: (value) => secrets.push(value),
-      warning: (message) => warnings.push(message),
-    };
-    await attestStandardsSyncApp({
-      github,
-      core,
-      env: process.env,
-      fetchImpl: fetchMetadata,
-      abortSignalImpl: abortSignal,
-    });
+      calls.push({ route, options: authenticatedOptions });
+      if (repositoryRequestError) throw repositoryRequestError;
+      if (options.page === 1) repositoryObservation += 1;
+      const snapshotPages =
+        snapshots?.[repositoryObservation] ?? pages ?? defaultPages;
+      const page = snapshotPages[options.page - 1];
+      assert.notEqual(page, undefined, `unexpected page ${options.page}`);
+      return { data: page };
+    },
+  };
+  const fetchMetadata = async (url, options) => {
+    metadataCalls.push({ url, options });
+    if (metadataRequestError) throw metadataRequestError;
     return {
-      abortTimeouts,
-      calls,
-      info,
-      metadataCalls,
-      outputs,
-      secrets,
-      warnings,
+      json: async () => {
+        if (metadataJsonError) throw metadataJsonError;
+        return metadataData === undefined
+          ? {
+              id: 144867070,
+              app_slug: "melodic-standards-sync",
+              repository_selection: "selected",
+              target_type: "Organization",
+              account: { login: "melodic-software" },
+              suspended_at: null,
+              ...installation,
+            }
+          : metadataData;
+      },
+      status: metadataStatus,
     };
-  } finally {
-    for (const name of Object.keys(process.env)) {
-      if (!(name in originalEnvironment)) delete process.env[name];
-    }
-    Object.assign(process.env, originalEnvironment);
-  }
+  };
+  const abortSignal = {
+    timeout: (milliseconds) => {
+      abortTimeouts.push(milliseconds);
+      return { milliseconds };
+    },
+  };
+  const core = {
+    info: (message) => info.push(message),
+    setOutput: (name, value) => {
+      outputs[name] = value;
+    },
+    setSecret: (value) => secrets.push(value),
+    warning: (message) => warnings.push(message),
+  };
+  await attestStandardsSyncApp({
+    github,
+    core,
+    env: attestEnv,
+    fetchImpl: fetchMetadata,
+    abortSignalImpl: abortSignal,
+  });
+  return {
+    abortTimeouts,
+    calls,
+    info,
+    metadataCalls,
+    outputs,
+    secrets,
+    warnings,
+  };
 }
 
 test("attests JWT metadata and one exact repository page", async () => {

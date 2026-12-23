@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
@@ -12,6 +13,16 @@ const reconcile = require("../actions/reconcile-auto-merge/reconcile.mjs");
 async function loadEsm(relPath) {
   return await import(pathToFileURL(path.join(__dirname, relPath)).href);
 }
+
+const PLAN_ALL_STAGES = {
+  STAGE: "all",
+  CODE_EN: "true",
+  SEC_EN: "true",
+  SPEC_EN: "true",
+  MERGE_EN: "true",
+  SEC_SKIP: "false",
+  SPEC_SKIP: "false",
+};
 
 test("automation-pr-review-ops cursor-paginates reviewThreads past 100 entries", async () => {
   const autoPrOps = await loadEsm("automation-pr-review-ops.mjs");
@@ -204,13 +215,7 @@ test("stage-workflow-payload stages pr-plan-stages DAG payloads cleanly", async 
   const ghOut2 = path.join(tmpDir, "gh2.out");
   fs.writeFileSync(ghOut2, "", "utf8");
   stageWorkflowPayload("pr-plan-stages", {
-    STAGE: "all",
-    CODE_EN: "true",
-    SEC_EN: "true",
-    SPEC_EN: "true",
-    MERGE_EN: "true",
-    SEC_SKIP: "false",
-    SPEC_SKIP: "false",
+    ...PLAN_ALL_STAGES,
     DEPENDABOT_TIER: "review",
     DAG_PAYLOAD: dagOut,
     GITHUB_OUTPUT: ghOut2,
@@ -236,13 +241,7 @@ test("pr-plan-stages turns spec-verify off for every Dependabot review tier and 
     const ghOut = path.join(tmpDir, `${tier}.out`);
     fs.writeFileSync(ghOut, "", "utf8");
     stageWorkflowPayload("pr-plan-stages", {
-      STAGE: "all",
-      CODE_EN: "true",
-      SEC_EN: "true",
-      SPEC_EN: "true",
-      MERGE_EN: "true",
-      SEC_SKIP: "false",
-      SPEC_SKIP: "false",
+      ...PLAN_ALL_STAGES,
       DEPENDABOT_TIER: tier,
       DAG_PAYLOAD: path.join(tmpDir, `${tier}.json`),
       GITHUB_OUTPUT: ghOut,
@@ -552,66 +551,50 @@ test("partitioned-leg-ops honors stageFlags provider and single-partition fallba
   const { selectPendingPartitionsPlan } = await loadEsm(
     "partitioned-leg-ops.mjs",
   );
-  const singleMatrix = JSON.stringify({ partition: [{ id: "01" }] });
+  const planAfter = (overrides) =>
+    selectPendingPartitionsPlan({
+      stage: "code-review",
+      stageFlags: "primary=true;metered=false;partitions=1;provider=claude",
+      priorLeg: "primary",
+      priorResult: "failure",
+      partitionMatrixJson: JSON.stringify({ partition: [{ id: "01" }] }),
+      ...overrides,
+    });
 
-  const openaiFail = selectPendingPartitionsPlan({
-    stage: "code-review",
+  const openaiFail = planAfter({
     stageFlags: "primary=true;metered=false;partitions=1;provider=openai",
-    priorLeg: "primary",
-    priorResult: "failure",
-    partitionMatrixJson: singleMatrix,
   });
   assert.equal(openaiFail.run, false);
 
-  const claudeSuccess = selectPendingPartitionsPlan({
-    stage: "code-review",
-    stageFlags: "primary=true;metered=false;partitions=1;provider=claude",
-    priorLeg: "primary",
+  const claudeSuccess = planAfter({
     priorResult: "success",
     priorHandoff: "false",
-    partitionMatrixJson: singleMatrix,
   });
   assert.equal(claudeSuccess.run, false);
 
-  const claudeFail = selectPendingPartitionsPlan({
-    stage: "code-review",
-    stageFlags: "primary=true;metered=false;partitions=1;provider=claude",
-    priorLeg: "primary",
-    priorResult: "failure",
-    partitionMatrixJson: singleMatrix,
-  });
+  const claudeFail = planAfter({});
   assert.equal(claudeFail.run, true);
   assert.equal(claudeFail.fallbackReason, "limit-stop");
 
-  const turnCap = selectPendingPartitionsPlan({
+  const turnCap = planAfter({
     stage: "work-implementation",
-    stageFlags: "primary=true;metered=false;partitions=1;provider=claude",
-    priorLeg: "primary",
-    priorResult: "failure",
     priorFailureClass: "max-turns",
-    partitionMatrixJson: singleMatrix,
   });
   assert.equal(turnCap.run, false);
 
-  const anthropicHandoff = selectPendingPartitionsPlan({
-    stage: "code-review",
+  const anthropicHandoff = planAfter({
     stageFlags: "primary=true;metered=false;partitions=1;provider=anthropic",
-    priorLeg: "primary",
     priorResult: "success",
     priorHandoff: "true",
     priorHandoffReason: "credit-stop",
-    partitionMatrixJson: singleMatrix,
   });
   assert.equal(anthropicHandoff.run, true);
   assert.equal(anthropicHandoff.fallbackReason, "credit-stop");
 
-  const noPrimaryKey = selectPendingPartitionsPlan({
-    stage: "code-review",
+  const noPrimaryKey = planAfter({
     stageFlags: "primary=false;metered=false;partitions=1;provider=claude",
-    priorLeg: "primary",
     priorResult: "skipped",
     hasPrimaryKey: "false",
-    partitionMatrixJson: singleMatrix,
   });
   assert.equal(noPrimaryKey.run, true);
   assert.equal(noPrimaryKey.fallbackReason, "no-key");
@@ -682,7 +665,6 @@ test("stage-pr-payloads forwards judgeProvenance end-to-end from run-result.v1.j
     pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts"))
       .href
   );
-  const { spawnSync } = require("node:child_process");
   const tmpDir = makeTemporaryDirectory("e2e-judge-prov-");
   const headSha = "e".repeat(40);
   const outDir = path.join(tmpDir, "outputs");
@@ -784,32 +766,21 @@ test("stage-pr-payloads forwards judgeProvenance end-to-end from run-result.v1.j
       ],
     }),
   );
-  fs.writeFileSync(
-    path.join(
-      outDir,
-      "automation-structured-output-code-review-p01-primary-1.json",
-    ),
-    JSON.stringify({
-      head_sha: headSha,
-      coverage_mode: "full",
-      files_reviewed: ["src/a.ts"],
-      verdict: "pass",
-      findings: [],
-    }),
-  );
-  fs.writeFileSync(
-    path.join(
-      outDir,
-      "automation-structured-output-security-review-p01-primary-1.json",
-    ),
-    JSON.stringify({
-      head_sha: headSha,
-      coverage_mode: "full",
-      files_reviewed: ["src/a.ts"],
-      verdict: "pass",
-      findings: [],
-    }),
-  );
+  for (const stage of ["code-review", "security-review"]) {
+    fs.writeFileSync(
+      path.join(
+        outDir,
+        `automation-structured-output-${stage}-p01-primary-1.json`,
+      ),
+      JSON.stringify({
+        head_sha: headSha,
+        coverage_mode: "full",
+        files_reviewed: ["src/a.ts"],
+        verdict: "pass",
+        findings: [],
+      }),
+    );
+  }
 
   const reducePayload = path.join(tmpDir, "reduce-payload.json");
   stageWorkflowPayload("pr-reduce-payload", {
@@ -900,13 +871,7 @@ test("pr-plan-stages skips review stages on pull_request when the caller workflo
   const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
   const tmpDir = makeTemporaryDirectory("workflow-modified-skip-");
   const baseEnv = {
-    STAGE: "all",
-    CODE_EN: "true",
-    SEC_EN: "true",
-    SPEC_EN: "true",
-    MERGE_EN: "true",
-    SEC_SKIP: "false",
-    SPEC_SKIP: "false",
+    ...PLAN_ALL_STAGES,
     DEPENDABOT_TIER: "not-dependabot",
     WORKFLOW_REF:
       "melodic-software/demo/.github/workflows/pr-review.yml@refs/pull/42/merge",

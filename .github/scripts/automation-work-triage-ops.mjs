@@ -353,18 +353,17 @@ export async function applyWorkTriage({
   const deterministicFeature = env.DETERMINISTIC_FEATURE === "true";
   const trustedOrgAuthor = env.TRUSTED_ORG_AUTHOR === "true";
   const out = {
-    applied: "false",
-    needsHuman: "false",
-    conwipAdmitted: "false",
+    applied: false,
+    needsHuman: false,
+    conwipAdmitted: false,
     investigationCommand: "",
-    investigationChainAllowed: "false",
+    investigationChainAllowed: false,
     investigationChainReason: "no-investigation-command",
     issueType: "unknown",
     summary: alreadyTriaged
       ? "already triaged for current work item content"
       : "skipped",
     labelsApplied: 0,
-    shouldComment: "false",
   };
   const data = loadTriageData(env);
   if (data) {
@@ -414,14 +413,12 @@ export async function applyWorkTriage({
           : "all";
     if (out.investigationCommand !== "") {
       if (!trustedOrgAuthor) {
-        out.investigationChainAllowed = "false";
         out.investigationChainReason =
           env.TRUSTED_ACTOR_REASON || "untrusted-author-association";
       } else if (env.INVESTIGATION_ENABLED !== "true") {
-        out.investigationChainAllowed = "false";
         out.investigationChainReason = "investigation-stage-disabled";
       } else {
-        out.investigationChainAllowed = "true";
+        out.investigationChainAllowed = true;
         out.investigationChainReason = "trusted-actor-handoff";
       }
     }
@@ -433,7 +430,7 @@ export async function applyWorkTriage({
       out.investigationCommand === "needs-research" ? "research" : "explore";
     if (
       out.investigationCommand !== "" &&
-      out.investigationChainAllowed === "true" &&
+      out.investigationChainAllowed &&
       env.HANDOFF_INPUT
     ) {
       writeJson(env.HANDOFF_INPUT, {
@@ -465,26 +462,23 @@ export async function applyWorkTriage({
       .replaceAll(/@(?!\u200b)/gu, "@\u200b");
     out.issueType = String(data.issue_type || "unknown");
     out.labelsApplied = labelsToApply.length;
-    out.applied = "true";
-    out.needsHuman = String(needsHuman);
-    out.conwipAdmitted = String(conwipAdmitted);
+    out.applied = true;
+    out.needsHuman = needsHuman;
+    out.conwipAdmitted = conwipAdmitted;
     out.summary = sanitizedSummary;
-    out.shouldComment = "true";
     const escalationReason =
       typeof data.escalation_reason === "string"
         ? data.escalation_reason.trim()
         : "";
     const investigationRecommendation =
-      out.investigationCommand !== "" &&
-      out.investigationChainAllowed !== "true"
+      out.investigationCommand !== "" && !out.investigationChainAllowed
         ? out.investigationCommand
         : "";
-    const nextAction =
-      out.investigationChainAllowed === "true"
-        ? investigationAction
-        : conwipAdmitted
-          ? "implement"
-          : "hold-human";
+    const nextAction = out.investigationChainAllowed
+      ? investigationAction
+      : conwipAdmitted
+        ? "implement"
+        : "hold-human";
     writeJson(env.COMMENT_PAYLOAD, {
       workItemId: String(issueNumber),
       outcome: needsHuman
@@ -526,13 +520,16 @@ export async function applyWorkTriage({
     });
   }
 
-  core.setOutput("triage-applied", out.applied);
-  core.setOutput("needs-human", out.needsHuman);
-  core.setOutput("work-admission-admitted", out.conwipAdmitted);
+  core.setOutput("triage-applied", String(out.applied));
+  core.setOutput("needs-human", String(out.needsHuman));
+  core.setOutput("work-admission-admitted", String(out.conwipAdmitted));
   core.setOutput("investigation-command", out.investigationCommand);
-  core.setOutput("investigation-chain-allowed", out.investigationChainAllowed);
+  core.setOutput(
+    "investigation-chain-allowed",
+    String(out.investigationChainAllowed),
+  );
   core.setOutput("investigation-chain-reason", out.investigationChainReason);
-  core.setOutput("should-comment", out.shouldComment);
+  core.setOutput("should-comment", String(out.applied));
 
   const triageLegMissing =
     env.ENABLED === "true" && !alreadyTriaged && data === null;
@@ -543,7 +540,7 @@ export async function applyWorkTriage({
       ? "fail"
       : env.ENABLED !== "true" || alreadyTriaged || triageLegMissing
         ? "skip"
-        : out.needsHuman === "true"
+        : out.needsHuman
           ? "hold"
           : "pass",
     summary: triageFailed
@@ -554,11 +551,11 @@ export async function applyWorkTriage({
       alreadyTriaged,
       deterministicFeature,
       trustedOrgAuthor,
-      investigationChainAllowed: out.investigationChainAllowed === "true",
+      investigationChainAllowed: out.investigationChainAllowed,
       issueType: out.issueType,
       labelsApplied: out.labelsApplied,
-      needsHuman: out.needsHuman === "true",
-      conwipAdmitted: out.conwipAdmitted === "true",
+      needsHuman: out.needsHuman,
+      conwipAdmitted: out.conwipAdmitted,
     },
   });
 }

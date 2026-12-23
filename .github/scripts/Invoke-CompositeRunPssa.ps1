@@ -53,6 +53,8 @@ $runner = '.github/actions/psscriptanalyzer/Invoke-Pssa.ps1'
 
 $settings = 'PSScriptAnalyzerSettings.psd1'
 
+$stepsQuery = '.runs.steps |= (if tag == "!!seq" then [.[] | (.parallel // [.])[]] else . end) | .runs.steps'
+
 function Write-Annotation {
     [CmdletBinding()]
     [OutputType([string])]
@@ -104,24 +106,8 @@ function ConvertTo-SanitizedScript {
         [string]$Script
     )
 
-    $builder = [System.Text.StringBuilder]::new()
-    $cursor = 0
-    while ($true) {
-        $start = $Script.IndexOf('${{', $cursor, [StringComparison]::Ordinal)
-        if ($start -lt 0) {
-            break
-        }
-        $close = $Script.IndexOf('}}', $start, [StringComparison]::Ordinal)
-        if ($close -lt 0) {
-            break
-        }
-        $expression = $Script.Substring($start, $close + 2 - $start)
-        [void]$builder.Append($Script.Substring($cursor, $start - $cursor))
-        [void]$builder.Append([regex]::Replace($expression, '[^\r\n]', '_'))
-        $cursor = $close + 2
-    }
-    [void]$builder.Append($Script.Substring($cursor))
-    return $builder.ToString()
+    $span = "\$\{\{(?:'[^']*'|(?!\$\{\{)[^'])*?\}\}"
+    return [regex]::Replace($Script, $span, { param($match) $match.Value -replace '[^\r\n]', '_' })
 }
 
 if (-not $AnalyzerVersion) {
@@ -209,12 +195,12 @@ try {
             continue
         }
 
-        $expectedQuery = '[.runs.steps[] | select(has("run"))' +
+        $expectedQuery = $stepsQuery + ' | [.[] | select(has("run"))' +
         ' | select((.shell // "") | test("^(pwsh|powershell)( |$)"))] | length'
         $expected = [int]@(Invoke-Yq -Expression $expectedQuery -File $file)[0]
         $produced = 0
 
-        $entryQuery = '.runs.steps | to_entries[] | select(.value | has("run"))' +
+        $entryQuery = $stepsQuery + ' | to_entries[] | select(.value | has("run"))' +
         ' | (.key | tostring) + "\t" + (.value.shell // "") + "\t"' +
         ' + (.value.run | line | tostring) + "\t" + (.value.run | style)'
         foreach ($entry in (Invoke-Yq -Expression $entryQuery -File $file)) {
@@ -241,7 +227,7 @@ try {
             }
             $dialect = ($shell -split ' ', 2)[0]
 
-            $body = (Invoke-Yq -Expression ".runs.steps[$index].run" -File $file) -join "`n"
+            $body = (Invoke-Yq -Expression "$stepsQuery | .[$index].run" -File $file) -join "`n"
 
             $bodyLine = if ($style -in 'literal', 'folded') { [int]$scalarLine + 1 } else { [int]$scalarLine }
             $content = ("`n" * ($bodyLine - 1)) + (ConvertTo-SanitizedScript -Script $body)

@@ -1,0 +1,25 @@
+name: pwsh-parallel-composite
+description: >-
+  Intentionally broken composite action. Each pwsh run: block in its parallel
+  group assigns a variable it never reads, and the second one also holds a close
+  marker inside a quoted expression string. Invoke-CompositeRunPssa.test.ps1
+  asserts that both blocks are reported at this file's own line numbers.
+
+runs:
+  using: composite
+  steps:
+    - name: Runs before the group
+      shell: pwsh
+      run: Write-Output 'first'
+
+    - parallel:
+        - name: Assigned but never read
+          shell: pwsh
+          run: |
+            $firstUnread = 1
+
+        - name: Close marker inside a quoted string
+          shell: pwsh
+          run: |
+            Write-Output "${{ format('{{0}}"', github.job) }}"
+            $secondUnread = 1

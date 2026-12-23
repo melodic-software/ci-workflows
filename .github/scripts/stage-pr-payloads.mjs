@@ -26,6 +26,7 @@ import {
   headingForOutcome,
   inlineText,
 } from "../actions/run-automation-core/commands/pr-verdict-comment.ts";
+import { buildGitEnv, splitCombinedDiff } from "./automation-git-io.mjs";
 import {
   collectPolicyTargetDirs,
   computeBaseReviewFlags,
@@ -103,18 +104,7 @@ function readBaseBranchBlob(git, text, tip, filePath) {
 }
 
 function buildGitRunner(env) {
-  const gitEnv = { ...process.env };
-  if (env.GH_TOKEN && env.GITHUB_SERVER_URL) {
-    const basic = Buffer.from(`x-access-token:${env.GH_TOKEN}`).toString(
-      "base64",
-    );
-    process.stdout.write(`::add-mask::${basic}\n`);
-    Object.assign(gitEnv, {
-      GIT_CONFIG_COUNT: "1",
-      GIT_CONFIG_KEY_0: `http.${env.GITHUB_SERVER_URL}/.extraheader`,
-      GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basic}`,
-    });
-  }
+  const gitEnv = buildGitEnv(env);
   return (...args) =>
     spawnSync("git", args, {
       cwd: env.GITHUB_WORKSPACE || process.cwd(),
@@ -417,31 +407,11 @@ function hydrateSplitArtifactDirs(env) {
   }
 }
 
-function advanceDiffEntryOffset(combined, offset) {
-  const metaEnd = combined.indexOf(0, offset);
-  if (metaEnd === -1) return -1;
-  const meta = combined.subarray(offset, metaEnd).toString("utf8");
-  const status = (meta.trim().split(/\s+/u).pop() || "").trim();
-  const path1End = combined.indexOf(0, metaEnd + 1);
-  if (path1End === -1) return -1;
-  if (!status.startsWith("R") && !status.startsWith("C")) {
-    return path1End + 1;
-  }
-  const path2End = combined.indexOf(0, path1End + 1);
-  return path2End === -1 ? -1 : path2End + 1;
-}
-
 function splitCombinedDiffFile(combinedFile, rawFile, numstatFile) {
   if (!combinedFile || !fs.existsSync(combinedFile)) return;
-  const combined = fs.readFileSync(combinedFile);
-  let offset = 0;
-  while (offset < combined.length && combined[offset] === 0x3a) {
-    const nextOffset = advanceDiffEntryOffset(combined, offset);
-    if (nextOffset === -1) break;
-    offset = nextOffset;
-  }
-  fs.writeFileSync(rawFile, combined.subarray(0, offset));
-  fs.writeFileSync(numstatFile, combined.subarray(offset));
+  const { raw, numstat } = splitCombinedDiff(fs.readFileSync(combinedFile));
+  fs.writeFileSync(rawFile, raw);
+  fs.writeFileSync(numstatFile, numstat);
 }
 
 function handleDiffSelectPaths(env) {

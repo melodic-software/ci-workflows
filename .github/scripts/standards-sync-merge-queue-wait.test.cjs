@@ -116,52 +116,44 @@ test("all target checkout, PR, and arming steps skip when a sync PR is already q
 });
 
 async function runQueueCheck({ response }) {
-  const keys = ["OWNER", "REPO", "BRANCH"];
-  const originalValues = Object.fromEntries(
-    keys.map((key) => [key, process.env[key]]),
-  );
-  Object.assign(process.env, {
-    OWNER: "melodic-software",
-    REPO: "claude-code-plugins",
-    BRANCH: "chore/standards-sync",
-  });
   const queries = [];
   const infos = [];
   const warnings = [];
   const failures = [];
   const outputs = {};
   const summaries = [];
-  try {
-    const github = {
-      graphql: async (query, variables) => {
-        queries.push({ query, variables });
-        if (response instanceof Error) throw response;
-        return { repository: { pullRequests: { nodes: response } } };
+  const github = {
+    graphql: async (query, variables) => {
+      queries.push({ query, variables });
+      if (response instanceof Error) throw response;
+      return { repository: { pullRequests: { nodes: response } } };
+    },
+  };
+  const core = {
+    info: (message) => infos.push(message),
+    warning: (message) => warnings.push(message),
+    setFailed: (message) => failures.push(message),
+    setOutput: (name, value) => {
+      outputs[name] = value;
+    },
+    summary: {
+      addRaw(text) {
+        summaries.push(text);
+        return this;
       },
-    };
-    const core = {
-      info: (message) => infos.push(message),
-      warning: (message) => warnings.push(message),
-      setFailed: (message) => failures.push(message),
-      setOutput: (name, value) => {
-        outputs[name] = value;
-      },
-      summary: {
-        addRaw(text) {
-          summaries.push(text);
-          return this;
-        },
-        write: async () => {},
-      },
-    };
-    await checkSyncMergeQueue({ github, core, env: process.env });
-    return { queries, infos, warnings, failures, outputs, summaries };
-  } finally {
-    for (const key of keys) {
-      if (originalValues[key] === undefined) delete process.env[key];
-      else process.env[key] = originalValues[key];
-    }
-  }
+      write: async () => {},
+    },
+  };
+  await checkSyncMergeQueue({
+    github,
+    core,
+    env: {
+      OWNER: "melodic-software",
+      REPO: "claude-code-plugins",
+      BRANCH: "chore/standards-sync",
+    },
+  });
+  return { queries, infos, warnings, failures, outputs, summaries };
 }
 
 const sameRepo = { headRepositoryOwner: { login: "melodic-software" } };

@@ -453,9 +453,31 @@ async function runPublish(root, prepared, fake, options = {}) {
 
 const callNames = (calls) => calls.map((call) => call.name);
 
-async function withPrepared(fn, fixture) {
+const preparedRoots = new Map();
+
+function preparedCopy(fixture) {
+  if (!preparedRoots.has(fixture)) {
+    const source = makeTemporaryDirectory("sync-quiet-log-");
+    preparedRoots.set(fixture, {
+      source,
+      prepared: prepareSync(source, fixture),
+    });
+  }
+  const { source, prepared } = preparedRoots.get(fixture);
   const root = makeTemporaryDirectory("sync-quiet-log-");
-  return await fn(root, prepareSync(root, fixture));
+  fs.cpSync(source, root, { recursive: true, verbatimSymlinks: true });
+  return {
+    root,
+    prepared: {
+      ...structuredClone(prepared),
+      target: path.join(root, ".target"),
+    },
+  };
+}
+
+async function withPrepared(fn, fixture) {
+  const { root, prepared } = preparedCopy(fixture);
+  return await fn(root, prepared);
 }
 
 const richTarget = {
@@ -529,6 +551,7 @@ module.exports = {
   buildTreeLikeTheApi,
   runPublish,
   callNames,
+  preparedCopy,
   withPrepared,
   richTarget,
 };
