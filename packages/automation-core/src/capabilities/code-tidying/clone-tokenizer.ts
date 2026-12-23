@@ -94,37 +94,24 @@ function stripCommentsPreserveLines(source: string): string {
     .join("\n");
 }
 
+function classifyToken(raw: string): Omit<IndexedToken, "line"> {
+  if (/^["'`\d]/u.test(raw)) return { kind: "lit", text: "$LIT" };
+  if (STRUCTURAL_KEYWORDS.has(raw)) return { kind: "kw", text: raw };
+  return { kind: /^[A-Za-z_$]/u.test(raw) ? "id" : "op", text: raw };
+}
+
 /** Tokenize source text preserving 1-based line numbers and normalizing literals. */
 export function tokenizeSourceForClones(
   content: string,
 ): readonly IndexedToken[] {
-  const cleaned = stripCommentsPreserveLines(content);
-  const lines = cleaned.split("\n");
-  const tokens: IndexedToken[] = [];
-  for (let lineIdx = 0; lineIdx < lines.length; lineIdx += 1) {
-    const lineText = lines[lineIdx] ?? "";
-    TOKEN_REGEX.lastIndex = 0;
-    for (const match of lineText.matchAll(TOKEN_REGEX)) {
-      const raw = match[0] ?? "";
-      if (raw === "") continue;
-      const first = raw[0] ?? "";
-      if (
-        first === '"' ||
-        first === "'" ||
-        first === "`" ||
-        /\d/u.test(first)
-      ) {
-        tokens.push({ kind: "lit", text: "$LIT", line: lineIdx + 1 });
-      } else if (STRUCTURAL_KEYWORDS.has(raw)) {
-        tokens.push({ kind: "kw", text: raw, line: lineIdx + 1 });
-      } else if (/^[A-Za-z_$]/u.test(raw)) {
-        tokens.push({ kind: "id", text: raw, line: lineIdx + 1 });
-      } else {
-        tokens.push({ kind: "op", text: raw, line: lineIdx + 1 });
-      }
-    }
-  }
-  return tokens;
+  return stripCommentsPreserveLines(content)
+    .split("\n")
+    .flatMap((lineText, lineIdx) =>
+      [...lineText.matchAll(TOKEN_REGEX)].map(([raw]) => ({
+        ...classifyToken(raw),
+        line: lineIdx + 1,
+      })),
+    );
 }
 
 /** Suppress import declarations, type signatures, and low-variety windows to keep FP <10%. */

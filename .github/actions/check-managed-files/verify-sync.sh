@@ -88,6 +88,9 @@ check_lock_only_advances() {
   for wf in "${added_managed_workflows[@]}"; do
     extra_args+=(--added-workflow "$wf")
   done
+  for wf in "${deleted_retired_paths[@]}"; do
+    extra_args+=(--retired-workflow "$wf")
+  done
   if ! changes="$(GH_TOKEN="$lock_changes_token" node "$actions/repin-actions-lock/lock-changes.cjs" \
     --official "$STANDARDS_ROOT/components/dependabot-policy/policy.json" --wait \
     --root "$sources" "${extra_args[@]}" \
@@ -103,6 +106,7 @@ git diff --name-status -z --no-renames "$BASE_REF...$HEAD_REF" >"$scratch/diff" 
 mapfile -d '' -t diff_fields <"$scratch/diff"
 lock_modified=false
 added_managed_workflows=()
+deleted_retired_paths=()
 i=0
 while ((i < ${#diff_fields[@]})); do
   status="${diff_fields[i]}"
@@ -124,8 +128,11 @@ while ((i < ${#diff_fields[@]})); do
       fi
       ;;
     D)
-      [[ -n "${retired_set[$path]+x}" ]] ||
+      if [[ -n "${retired_set[$path]+x}" ]]; then
+        deleted_retired_paths+=("$path")
+      else
         problems+=("$path: deleted; sync never deletes")
+      fi
       ;;
     *) problems+=("$path: change type $status; sync only adds or modifies files") ;;
   esac

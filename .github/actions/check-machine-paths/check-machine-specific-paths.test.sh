@@ -16,46 +16,37 @@ init_repo() {
   local repo=$1
   mkdir -p -- "$repo"
   git -C "$repo" init -q
-  git -C "$repo" -c core.autocrlf=false checkout -q -b main
 }
 
-commit_all() {
+stage_all() {
   local repo=$1
   git -C "$repo" add -A
-  git -C "$repo" -c user.name='CI Test' -c user.email='ci-test@example.invalid' -c commit.gpgsign=false commit -qm 'test'
 }
 
 run_driver() {
-  local repo=$1 output status
+  local repo=$1 extensions=${2-.}
   set +e
-  output="$(
+  SCAN_OUTPUT="$(
     cd "$repo"
-    env EXTENSIONS='.' bash "$driver" 2>&1
+    env EXTENSIONS="$extensions" bash "$driver" 2>&1
   )"
-  status=$?
+  SCAN_STATUS=$?
   set -e
-  SCAN_OUTPUT="$output"
-  SCAN_STATUS="$status"
 }
 
 scan_case() {
-  local desc=$1 line=$2 relpath=${3:-notes.md}
-  local repo
-  if [[ -z "$desc" ]]; then
-    fail "missing case description"
-    return
-  fi
+  local line=$1 relpath=$2 repo
   repo="$(mktemp -d "$temporary_directory/case.XXXXXX")"
   init_repo "$repo"
   mkdir -p -- "$repo/$(dirname -- "$relpath")"
   printf '%s\n' "$line" >"$repo/$relpath"
-  commit_all "$repo"
+  stage_all "$repo"
   run_driver "$repo"
 }
 
 assert_caught() {
   local desc=$1 line=$2 relpath=${3:-notes.md}
-  scan_case "$desc" "$line" "$relpath"
+  scan_case "$line" "$relpath"
   if [[ "$SCAN_STATUS" -ne 1 ]]; then
     fail "expected a machine-specific path [$desc] (status $SCAN_STATUS): $line"
     printf '%s\n' "$SCAN_OUTPUT" >&2
@@ -66,7 +57,7 @@ assert_caught() {
 
 assert_clean() {
   local desc=$1 line=$2 relpath=${3:-notes.md}
-  scan_case "$desc" "$line" "$relpath"
+  scan_case "$line" "$relpath"
   if [[ "$SCAN_STATUS" -ne 0 ]]; then
     fail "expected a clean line [$desc] (status $SCAN_STATUS): $line"
     printf '%s\n' "$SCAN_OUTPUT" >&2
@@ -137,7 +128,7 @@ assert_clean 'marked 8.3 short name' 'C:\Users\SOMEON~1\AppData # machine-path:a
 marked="$temporary_directory/marked"
 init_repo "$marked"
 printf '%s\n' '/home/someone/project # machine-path:allow' '/home/someone/project' >"$marked/notes.md"
-commit_all "$marked"
+stage_all "$marked"
 run_driver "$marked"
 if [[ "$SCAN_STATUS" -ne 1 || "$SCAN_OUTPUT" != *"notes.md:2:/home/someone/project"* || "$SCAN_OUTPUT" == *"notes.md:1:"* ]]; then
   fail "the marker must suppress only its own line (status $SCAN_STATUS)"
@@ -149,7 +140,7 @@ fi
 mixed="$temporary_directory/mixed"
 init_repo "$mixed"
 printf '%s\n' 'C:/Users/... and C:/Users/alice/project' >"$mixed/notes.md"
-commit_all "$mixed"
+stage_all "$mixed"
 run_driver "$mixed"
 if [[ "$SCAN_STATUS" -ne 1 || "$SCAN_OUTPUT" != *"C:/Users/... and C:/Users/alice/project"* ]]; then
   fail "a surviving span must report the original line (status $SCAN_STATUS)"
@@ -166,7 +157,7 @@ init_repo "$buried"
   done
   printf '%s\n' 'C:/Users/alice/project'
 } >"$buried/notes.md"
-commit_all "$buried"
+stage_all "$buried"
 run_driver "$buried"
 if [[ "$SCAN_STATUS" -eq 0 || "$SCAN_OUTPUT" != *"C:/Users/alice/project"* || "$SCAN_OUTPUT" == *"C:/Users/..."* ]]; then
   fail "ellipsis lines before a real path must not hide it (status $SCAN_STATUS)"
@@ -181,7 +172,7 @@ for ((hits = 20; hits <= 21; hits++)); do
   for ((line_number = 1; line_number <= hits; line_number++)); do
     tail -n 1 -- "$buried/notes.md"
   done >"$cut/notes.md"
-  commit_all "$cut"
+  stage_all "$cut"
   run_driver "$cut"
   if [[ "$SCAN_STATUS" -ne 1 || "$SCAN_OUTPUT" != *'notes.md:20:'* || "$SCAN_OUTPUT" == *'notes.md:21:'* ]]; then
     fail "$hits hits must print the first 20 (status $SCAN_STATUS)"
@@ -208,7 +199,7 @@ both="$temporary_directory/both"
 init_repo "$both"
 printf '%s\n' 'C:/Users/alice/project' >"$both/real.md"
 printf '%s\n' 'C:/Users/...' >"$both/placeholder.md"
-commit_all "$both"
+stage_all "$both"
 run_driver "$both"
 if [[ "$SCAN_STATUS" -eq 0 ]]; then
   fail "repo with a real path and an ellipsis exited 0"
@@ -223,7 +214,7 @@ fi
 only="$temporary_directory/only"
 init_repo "$only"
 printf '%s\n' 'C:/Users/...' >"$only/placeholder.md"
-commit_all "$only"
+stage_all "$only"
 run_driver "$only"
 if [[ "$SCAN_STATUS" -ne 0 ]]; then
   fail "ellipsis-only repo exited $SCAN_STATUS"
@@ -249,14 +240,11 @@ default_extensions="$(awk '/^  extensions:/ {f=1} f && /default: >-/ {d=1; next}
 tmpl_repo="$(mktemp -d "$temporary_directory/tmpl.XXXXXX")"
 init_repo "$tmpl_repo"
 printf '%s\n' 'windowsHome = {{ promptStringOnce . "windowsHome" "Windows home" "C:/Us''ers/Alice" | quote }}' >"$tmpl_repo/.chezmoi.toml.tmpl"
-commit_all "$tmpl_repo"
-set +e
-tmpl_output="$(cd "$tmpl_repo" && env EXTENSIONS="$default_extensions" bash "$driver" 2>&1)"
-tmpl_status=$?
-set -e
-if [[ "$tmpl_status" -ne 1 ]]; then
-  fail "default extensions must scan *.toml.tmpl (status $tmpl_status, extensions: ${default_extensions:-<empty>})"
-  printf '%s\n' "$tmpl_output" >&2
+stage_all "$tmpl_repo"
+run_driver "$tmpl_repo" "$default_extensions"
+if [[ "$SCAN_STATUS" -ne 1 ]]; then
+  fail "default extensions must scan *.toml.tmpl (status $SCAN_STATUS, extensions: ${default_extensions:-<empty>})"
+  printf '%s\n' "$SCAN_OUTPUT" >&2
 else
   printf 'PASS: default extensions scan a .toml.tmpl\n'
 fi

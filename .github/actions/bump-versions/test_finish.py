@@ -1,4 +1,4 @@
-"""run.sh finish: publish when an App token was minted, then always report."""
+"""run.sh: what prepare returns to the workflow; finish publishes when an App token was minted, then always reports."""
 
 from __future__ import annotations
 
@@ -9,6 +9,9 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
+
+import runtime
 
 HERE = Path(__file__).resolve().parent
 BASH = shutil.which("bash") or "/bin/bash"
@@ -47,8 +50,13 @@ class FinishTests(unittest.TestCase):
     def finish(
         self, token: str = "", slug: str | None = None, **env: str
     ) -> subprocess.CompletedProcess[str]:
-        options = {"out": str(self.out), "app-slug": slug, "max-prs-per-run": 3}
-        return subprocess.run(
+        options = {"app-slug": slug, "max-prs-per-run": 3}
+        return self.run_command("finish", options, GH_TOKEN=token, **env)
+
+    def run_command(
+        self, command: str, options: dict[str, Any], **env: str
+    ) -> subprocess.CompletedProcess[str]:
+        return runtime.run_raw(
             [BASH, str(HERE / "run.sh")],
             env={
                 "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}",
@@ -56,16 +64,11 @@ class FinishTests(unittest.TestCase):
                 "GITHUB_ACTION_PATH": str(HERE),
                 "GITHUB_OUTPUT": str(self.output),
                 "CALLS": str(self.calls),
-                "GH_TOKEN": token,
-                "BUMP_COMMAND": "finish",
+                "BUMP_COMMAND": command,
                 "BUMP_OUT": ".work/version-bump",
-                "OPTIONS_JSON": json.dumps(options),
+                "OPTIONS_JSON": json.dumps({"out": str(self.out), **options}),
                 **env,
             },
-            cwd=self.root,
-            capture_output=True,
-            text=True,
-            check=False,
         )
 
     def engine_calls(self) -> list[str]:
@@ -78,6 +81,34 @@ class FinishTests(unittest.TestCase):
             self.output.read_text(encoding="utf-8"),
             f"results={self.out}/results.json\n",
         )
+
+    def test_prepare_returns_the_tools_with_a_ready_release_outside_their_line(
+        self,
+    ) -> None:
+        ready = {
+            "tool": "node",
+            "group": "node",
+            "file": ".node-version",
+            "current": "24.21.0",
+            "outsideLinePastCooldown": "26.15.0",
+        }
+        tools = [
+            {**ready, "latestOutsideLine": "26.15.1", "outcome": "current"},
+            {"tool": "held", "current": "1.0.0", "latestOutsideLine": "2.0.0"},
+            {"tool": "actionlint", "outcome": "exception"},
+        ]
+        self.out.mkdir()
+        (self.out / "results.json").write_text(
+            json.dumps({"tools": tools, "bumps": []}), encoding="utf-8"
+        )
+        run = self.run_command("prepare", {"policy": "policy.yaml"})
+        self.assertEqual(run.returncode, 0, run.stderr)
+        outputs = dict(
+            line.split("=", 1)
+            for line in self.output.read_text(encoding="utf-8").splitlines()
+        )
+        self.assertEqual(outputs["prepared-count"], "0")
+        self.assertEqual(json.loads(outputs["outside-line"]), [ready])
 
     def test_publishes_then_reports_with_a_token(self) -> None:
         self.write_results("prepared")

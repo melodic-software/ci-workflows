@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { isFault } from "./github-client.mjs";
-import { isPlainObject, Stop } from "./pull-checks.mjs";
+import { isPlainObject, Stop, splitTokens } from "./pull-checks.mjs";
 
 const NUMERIC_ID = /^[1-9][0-9]{0,14}$/;
 
@@ -24,9 +24,7 @@ export const ISSUE_FIELDS_QUERY = `query($owner: String!, $name: String!) {
 }`;
 
 export function parseAppLabels(appLabel) {
-  return String(appLabel ?? "")
-    .split(/[\s,]+/)
-    .filter(Boolean);
+  return splitTokens(String(appLabel ?? ""));
 }
 
 function resolveFieldEntry(status, optionName) {

@@ -3,6 +3,7 @@ import {
   BoundaryParseError,
   type ChangeRef,
   type CheckRunIR,
+  isPlainObject,
   type PrSnapshotIR,
   type PullRequestMergeMethod,
   type ReviewThreadIR,
@@ -24,10 +25,6 @@ export interface StickyVerdictReadResult {
   readonly comment: PullRequestCommentRecord;
   readonly marker: StickyMarkerMatch;
   readonly headSha?: string;
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function firstString(...values: readonly unknown[]): string | undefined {
@@ -61,7 +58,7 @@ function parseChecks(rawChecks: unknown): readonly CheckRunIR[] {
   }
   const result: CheckRunIR[] = [];
   for (const item of rawChecks) {
-    if (!isRecord(item) || typeof item.name !== "string") {
+    if (!isPlainObject(item) || typeof item.name !== "string") {
       continue;
     }
     const kind: CheckRunIR["kind"] =
@@ -86,7 +83,7 @@ function parseReviewThreads(rawThreads: unknown): readonly ReviewThreadIR[] {
   }
   const result: ReviewThreadIR[] = [];
   for (const item of rawThreads) {
-    if (!isRecord(item) || item.id === undefined) {
+    if (!isPlainObject(item) || item.id === undefined) {
       continue;
     }
     const resolved = Boolean(item.resolved ?? item.isResolved);
@@ -146,7 +143,7 @@ function normalizeAutoMergeRequest(
   raw: unknown,
 ): AutoMergeSnapshot | null | undefined {
   if (raw === undefined) return undefined;
-  if (!isRecord(raw)) return null;
+  if (!isPlainObject(raw)) return null;
   if (typeof raw.enabled === "boolean" && !raw.enabled) return null;
   const method = firstString(raw.mergeMethod)?.trim().toUpperCase();
   const mergeMethod = MERGE_METHODS.find((known) => known === method);
@@ -179,7 +176,7 @@ export function toChangeRef(input: {
  * `PrSnapshotIR`, raising `BoundaryParseError` on missing identifiers.
  */
 export function parseGitHubPrSnapshot(raw: unknown): PrSnapshotIR {
-  if (!isRecord(raw)) {
+  if (!isPlainObject(raw)) {
     throw new BoundaryParseError("Pull request payload must be an object");
   }
   const number = raw.number;
@@ -188,12 +185,12 @@ export function parseGitHubPrSnapshot(raw: unknown): PrSnapshotIR {
       "Pull request payload requires positive integer number",
     );
   }
-  const head = isRecord(raw.head) ? raw.head : {};
+  const head = isPlainObject(raw.head) ? raw.head : {};
   const headSha = firstString(raw.headSha, raw.headRefOid, head.sha) ?? "";
   if (headSha.trim().length === 0) {
     throw new BoundaryParseError("Pull request payload requires headSha");
   }
-  const base = isRecord(raw.base) ? raw.base : {};
+  const base = isPlainObject(raw.base) ? raw.base : {};
   const baseRef = firstString(raw.baseRef, raw.baseRefName, base.ref) ?? "main";
 
   const autoMergeRequest = normalizeAutoMergeRequest(raw.autoMergeRequest);

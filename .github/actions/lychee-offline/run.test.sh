@@ -36,23 +36,23 @@ fail() {
 
 run() {
   rc=0
-  out="$(cd "$caller" && PATH="$fake_bin:$PATH" CAPTURE="$capture" CONFIG="$2" \
-    EXCLUDE="${3:-}" GLOBS='**/*.md' bash "$1" 2>&1)" || rc=$?
+  rm -f -- "$capture"
+  out="$(cd "$caller" && PATH="$fake_bin:$PATH" CAPTURE="$capture" CONFIG="$1" \
+    EXCLUDE="${2:-}" GLOBS='**/*.md' bash "$action_directory/run.sh" 2>&1)" || rc=$?
 }
 
 config_arguments() {
   grep -A1 -x -- '--config' "$capture" | grep -v -x -e '--config' -e '--' | paste -sd ' ' -
 }
 
-run "$action_directory/run.sh" lychee.toml
+run lychee.toml
 [[ "$rc" -eq 0 ]] || fail "default: exit $rc ($out)"
 used="$(config_arguments)"
 [[ "$used" == "$standards_copy" ]] || fail "default: lychee got --config $used"
 [[ "$out" == *"config $standards_copy"* ]] || fail "default: the log does not name the config used"
 
 printf 'hidden = false\n' >"$caller/lychee.toml"
-rm -f -- "$capture"
-run "$action_directory/run.sh" lychee.toml
+run lychee.toml
 [[ "$rc" -eq 0 ]] || fail "layered: exit $rc ($out)"
 used="$(config_arguments)"
 [[ "$used" == "$standards_copy lychee.toml" ]] || fail "layered: lychee got --config $used"
@@ -60,29 +60,26 @@ rm -- "$caller/lychee.toml"
 
 mkdir -p -- "$caller/docs"
 printf 'include_fragments = "none"\n' >"$caller/docs/lychee.toml"
-rm -f -- "$capture"
-run "$action_directory/run.sh" docs/lychee.toml
+run docs/lychee.toml
 [[ "$rc" -eq 0 ]] || fail "complete override: exit $rc ($out)"
 used="$(config_arguments)"
 [[ "$used" == docs/lychee.toml ]] || fail "complete override: lychee got --config $used"
 rm -r -- "$caller/docs"
 
-rm -f -- "$capture"
-run "$action_directory/run.sh" docs/lychee.toml
+run docs/lychee.toml
 [[ "$rc" -eq 2 ]] || fail "missing custom config: exit $rc, want 2"
 [[ ! -f "$capture" ]] || fail "missing custom config: lychee ran"
 [[ "$out" == *"::error::config file not found: docs/lychee.toml. Fix: "*"Not a fix: "* ]] ||
   fail "missing custom config: the message gives no fix ($out)"
 
-rm -f -- "$capture"
 git -C "$standards" rm -q lychee.toml
 git -C "$standards" -c user.name=t -c user.email=t@example.invalid commit -qm 'drop lychee.toml'
-STANDARDS_REF="$(git -C "$standards" rev-parse HEAD)" run "$action_directory/run.sh" lychee.toml
+STANDARDS_REF="$(git -C "$standards" rev-parse HEAD)" run lychee.toml
 [[ "$rc" -eq 2 ]] || fail "missing standards config: exit $rc, want 2"
 [[ "$out" == *"has no lychee.toml. Fix: "*"Not a fix: "* ]] || fail "missing standards config: unexpected message ($out)"
 [[ ! -f "$capture" ]] || fail "missing standards config: lychee ran"
 
-run "$action_directory/run.sh" lychee.toml '(^|/)fixtures/ docs/*/captured/'
+run lychee.toml '(^|/)fixtures/ docs/*/captured/'
 [[ "$rc" -eq 0 ]] || fail "exclude: exit $rc ($out)"
 [[ "$(grep -c -x -- '--exclude-path' "$capture")" -eq 2 ]] || fail "exclude: want two --exclude-path"
 grep -q -x -F -- 'docs/*/captured/' "$capture" || fail "exclude: a regex was expanded or dropped"

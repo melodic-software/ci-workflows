@@ -11,6 +11,7 @@ const {
   handoffReason,
   judgeLeg,
   linesToMessages,
+  modelNote,
   structuredOutputText,
   summaryTable,
   usageWarning,
@@ -79,16 +80,24 @@ async function run(env) {
     "log-file": clean ? logFile : "",
     "structured-output-file": structuredWritten ? structuredFile : "",
   });
+  const otherModel = clean
+    ? modelNote(outcome.records[0], outcome.outputs["lane-models"])
+    : "";
   if (env.GITHUB_STEP_SUMMARY && clean) {
     fs.appendFileSync(
       env.GITHUB_STEP_SUMMARY,
-      `### run-claude-cli: ${config.lane} (${config.role})\n\n${summaryTable(outcome.records, outcome.outputs["handoff-reason"])}\n`,
+      `### run-claude-cli: ${config.lane} (${config.role})\n\n${summaryTable(outcome.records, outcome.outputs["handoff-reason"])}\n${otherModel === "" ? "" : `\n${otherModel}\n`}`,
     );
   }
   // After the stop-commands block: the runner ignores workflow commands inside it
   // (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands).
   const warning = clean ? usageWarning(outcome.records[0]) : null;
   if (warning !== null) process.stdout.write(`${warning}\n`);
+  if (otherModel !== "") {
+    process.stdout.write(
+      `::warning title=run-claude-cli model::${otherModel}\n`,
+    );
+  }
   if (outcome.telemetryWarning) {
     process.stdout.write(
       `::warning title=run-claude-cli telemetry::${outcome.telemetryWarning}\n`,

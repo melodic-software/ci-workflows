@@ -21,7 +21,7 @@ fi
 [[ -r $file ]] || fail "cannot read $file"
 version=$(tr -d '[:space:]' <"$file")
 version=${version#v}
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "$file must pin an exact X.Y.Z version, not '$version'"
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "$file must pin an exact X.Y.Z version, not '$version'. Fix: write all three numbers in that file. A range, a major version or an alias such as lts/* is not a fix."
 case "${RUNNER_OS:-}/${RUNNER_ARCH:-}" in
   Linux/X64)
     node_arch=x64
@@ -35,6 +35,9 @@ case "${RUNNER_OS:-}/${RUNNER_ARCH:-}" in
 esac
 
 dir=${RUNNER_TOOL_CACHE:?}/node/$version/$node_arch
+mkdir -p "$RUNNER_TOOL_CACHE"
+exec {tool_cache_lock}<"$RUNNER_TOOL_CACHE"
+flock "$tool_cache_lock"
 if [[ -f $dir.complete && -x $dir/bin/node ]]; then
   echo "Found in cache @ $dir"
 else

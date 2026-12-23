@@ -33,7 +33,8 @@ if [[ -f "${OSV_RESULTS:-}" && ! -L "${OSV_RESULTS:-}" ]] &&
 fi
 
 annotate_findings() {
-  local file line message normalized_file uri_safe uri_base64 message_safe message_base64
+  local file line message normalized_file uri_safe uri_base64 message_safe message_base64 workspace
+  workspace="$(realpath -e -- "${GITHUB_WORKSPACE:-}" 2>/dev/null)" || workspace=''
   escape_data() {
     local v="$1"
     v=${v//'%'/'%25'}
@@ -62,17 +63,13 @@ annotate_findings() {
   }
   normalize_sarif_uri() {
     local uri="$1" encoded decoded='' remainder prefix hex byte
-    local workspace candidate resolved relative
+    local candidate resolved relative
 
-    [[ -n "$uri" && -n "${GITHUB_WORKSPACE:-}" ]] || return 1
-    workspace="$(realpath -e -- "$GITHUB_WORKSPACE" 2>/dev/null)" || return 1
-    [[ -d "$workspace" ]] || return 1
+    [[ -n "$uri" && -d "$workspace" ]] || return 1
 
     if [[ "$uri" == file:///* ]]; then
       encoded="${uri#file://}"
-    elif [[ "$uri" == file://* || "$uri" =~ ^[A-Za-z][A-Za-z0-9+.-]*: ]]; then
-      return 1
-    elif [[ "$uri" == /* ]]; then
+    elif [[ "$uri" == /* || "$uri" =~ ^[A-Za-z][A-Za-z0-9+.-]*: ]]; then
       return 1
     else
       encoded="$uri"
@@ -115,12 +112,8 @@ annotate_findings() {
   }
   while IFS='|' read -r uri_safe uri_base64 line message_safe message_base64; do
     message_base64="${message_base64%$'\r'}"
-    if [[ "$message_safe" == true ]]; then
-      # shellcheck disable=SC2310 # decoder status selects a safe fallback explicitly.
-      if ! decode_base64_field "$message_base64" message; then
-        message='OSV vulnerability finding'
-      fi
-    else
+    # shellcheck disable=SC2310 # decoder status selects a safe fallback explicitly.
+    if [[ "$message_safe" != true ]] || ! decode_base64_field "$message_base64" message; then
       message='OSV vulnerability finding'
     fi
     message="$(escape_data "$message")"

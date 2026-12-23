@@ -83,15 +83,19 @@ from resolve import (
     release_url,
     resolve_tool,
 )
-from runtime import BumpError, RateLimitedError, parse_version
+from runtime import (
+    BumpError,
+    RateLimitedError,
+    lookup_sum,
+    parse_sums,
+    parse_version,
+)
 from sources.base import Release
 from verify import (
     Verifier,
     apply_case,
     decoded_text,
-    lookup_sum,
     oci_digest,
-    parse_sums,
     zip_member_digest,
 )
 

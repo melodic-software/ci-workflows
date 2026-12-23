@@ -3,6 +3,7 @@
  * and cleared demotion issue evaluator. Zero Node builtins, zero I/O.
  */
 
+import { SHA_PATTERN } from "#shared/kernel/index.ts";
 import type {
   ClearedDemotionResult,
   CulpritMetadata,
@@ -30,26 +31,37 @@ const NO_PUSH_TOKEN_REASON =
   "recovery has no token that can push a revert, so main needs a fix in a new pull request";
 const REVERT_COMMIT_RE = /^revert\b|This reverts commit [0-9a-f]{7,40}/iu;
 const SUBJECT_PR_SUFFIX_RE = /\s*\(#(\d+)\)$/u;
-const SHA40_RE = /^[0-9a-f]{40}$/u;
+
+function integerInRange(
+  value: unknown,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  return typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= min &&
+    value <= max
+    ? value
+    : fallback;
+}
 
 /** Normalize raw red-main recovery settings onto validated safe defaults. */
 export function resolveRedMainRecoveryConfig(
   raw?: Partial<RedMainRecoveryConfig> | null,
 ): RedMainRecoveryConfig {
-  const dailyCap =
-    typeof raw?.dailyCap === "number" &&
-    Number.isInteger(raw.dailyCap) &&
-    raw.dailyCap >= 0 &&
-    raw.dailyCap <= 10
-      ? raw.dailyCap
-      : DEFAULT_RED_MAIN_RECOVERY_CONFIG.dailyCap;
-  const maxCulpritAgeHours =
-    typeof raw?.maxCulpritAgeHours === "number" &&
-    Number.isInteger(raw.maxCulpritAgeHours) &&
-    raw.maxCulpritAgeHours >= 1 &&
-    raw.maxCulpritAgeHours <= 168
-      ? raw.maxCulpritAgeHours
-      : DEFAULT_RED_MAIN_RECOVERY_CONFIG.maxCulpritAgeHours;
+  const dailyCap = integerInRange(
+    raw?.dailyCap,
+    0,
+    10,
+    DEFAULT_RED_MAIN_RECOVERY_CONFIG.dailyCap,
+  );
+  const maxCulpritAgeHours = integerInRange(
+    raw?.maxCulpritAgeHours,
+    1,
+    168,
+    DEFAULT_RED_MAIN_RECOVERY_CONFIG.maxCulpritAgeHours,
+  );
   const remedy =
     raw?.remedy === "rollback" || raw?.remedy === "fail-forward"
       ? raw.remedy
@@ -188,12 +200,7 @@ export function decideRedMainRecovery(
 }
 
 function inertSingleLine(text: string, limit = 160): string {
-  return text
-    .replaceAll("`", "'")
-    .replace(/[\r\n]+/gu, " ")
-    .replace(/\s+/gu, " ")
-    .trim()
-    .slice(0, limit);
+  return text.replaceAll("`", "'").replace(/\s+/gu, " ").trim().slice(0, limit);
 }
 
 /** Plan the deterministic branch, signed commit message, labels, and PR body for a rollback. */
@@ -204,7 +211,7 @@ export function planSignedRevert(params: {
   readonly baseBranch?: string | undefined;
 }): SignedRevertPlan {
   const sha = params.culprit.sha.trim().toLowerCase();
-  if (!SHA40_RE.test(sha)) {
+  if (!SHA_PATTERN.test(sha)) {
     throw new Error("culprit.sha must be a 40-hex commit SHA");
   }
   const shortSha = sha.slice(0, 12);

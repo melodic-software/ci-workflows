@@ -7,8 +7,12 @@ const {
   limitStopFrom,
   rateLimitWindows,
   readMessages,
+  runRecordFromMessages,
 } = require("../report-lane-outcome/classify.cjs");
 
+// Aliases that name no family: the account, provider or mode picks the model
+// (https://code.claude.com/docs/en/model-config#model-aliases).
+const ALIASES_WITHOUT_FAMILY = new Set(["best", "default", "opusplan"]);
 const TOOL_NAME_PATTERN = /^[\w.:-]{1,100}$/u;
 const USAGE_WARNING_UTILIZATION = 0.7;
 const LIMIT_MASKED_CLASSES = new Set(["timeout", "other"]);
@@ -92,6 +96,22 @@ function cliMessage(messages, failureClass) {
   return line === "" ? null : line.slice(0, 200);
 }
 
+function modelFamily(model) {
+  const name = model.toLowerCase().replace(/\[.*\]$/u, "");
+  if (/^[a-z]+$/u.test(name)) {
+    return ALIASES_WITHOUT_FAMILY.has(name) ? null : name;
+  }
+  return /claude-(?:[\d.]+-)*([a-z]+)/u.exec(name)?.[1] ?? null;
+}
+
+function otherFamilyAnswered(asked, models) {
+  const family = modelFamily(asked);
+  const answered = models.map(modelFamily);
+  if (family === null || answered.length === 0) return null;
+  if (answered.includes(family)) return false;
+  return answered.includes(null) ? null : true;
+}
+
 function legRecord({
   config,
   leg,
@@ -129,6 +149,10 @@ function legRecord({
     secret: leg.name,
     cli_version: config.cliVersion,
     model: config.model,
+    other_family_answered: otherFamilyAnswered(
+      config.model,
+      runRecordFromMessages(messages).models,
+    ),
     ...(config.effort === "" ? {} : { effort: config.effort }),
     permission_mode: config.permissionMode,
     started_at: startedAt,
@@ -203,6 +227,12 @@ function usageWarning(record) {
       .join(" "),
   );
   return `::warning title=run-claude-cli usage::${record.secret} is near a subscription usage limit: ${windows.join("; ")}`;
+}
+
+function modelNote(record, models) {
+  return record.other_family_answered
+    ? `Asked for model ${record.model}, but another family answered: ${models}`
+    : "";
 }
 
 function rejectionInForce(messages) {
@@ -315,6 +345,7 @@ module.exports = {
   judgeLeg,
   legRecord,
   linesToMessages,
+  modelNote,
   structuredOutputText,
   summaryTable,
   usageWarning,

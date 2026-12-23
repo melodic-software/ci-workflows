@@ -85,6 +85,7 @@ function extractAutomationToolsMap(checks) {
       ...(typeof entry.includePlugins === "boolean"
         ? { includePlugins: entry.includePlugins }
         : {}),
+      ...(Array.isArray(entry.exclude) ? { exclude: entry.exclude } : {}),
     };
   }
   return tools;
@@ -239,6 +240,12 @@ function readExclusions(tool, env) {
     : requireStaticAnalysisExclusions(JSON.parse(raw), `${tool}-exclude`);
 }
 
+const isSwitchedOff = ({ enabled = true } = {}) => !enabled;
+
+const isForcedOn = (tool, env, explicitKeys) =>
+  explicitKeys.has(`${tool}-enabled`) &&
+  env[`STATIC_ANALYSIS_ENABLED_${envKeyForTool(tool)}`] === "true";
+
 function executeBatchTool(tool, shared) {
   const runner = TOOL_RUNNERS.get(tool);
   if (!runner) throw new Error(`unsupported tool "${tool}"`);
@@ -259,8 +266,9 @@ function executeBatchTool(tool, shared) {
       automation.mode ??
       "auto",
   });
+  const limitsOnBase = limitsFrom(shared.limitSources.base);
   const { mode, maxFindings, keptFromBase } = strictestLimits(
-    limitsFrom(shared.limitSources.base),
+    limitsOnBase,
     limitsFrom(shared.limitSources.head),
   );
   const explicitIncludePlugins =
@@ -273,14 +281,28 @@ function executeBatchTool(tool, shared) {
       ? shared.includePlugins && autoToolCfg.includePlugins
       : shared.includePlugins;
   try {
+    const exclusions = readExclusions(tool, shared.env);
+    const exclusionsWith = ({ automation }) => [
+      ...exclusions,
+      ...(automation.tools[tool]?.exclude ?? []).filter(
+        (entry) =>
+          typeof entry?.glob === "string" &&
+          !exclusions.some(({ glob }) => glob === entry.glob),
+      ),
+    ];
     const result = runner({
       rootDir: shared.rootDir,
       env: shared.env,
       mode,
       maxFindings,
-      snapshot: {
-        ...shared.snapshot,
-        exclusions: readExclusions(tool, shared.env),
+      limitsOnBase,
+      isOffOnBase:
+        !isForcedOn(tool, shared.env, shared.explicitKeys) &&
+        isSwitchedOff(shared.limitSources.base.automation.tools[tool]),
+      snapshot: { ...shared.snapshot, exclusions },
+      exclusionsOf: {
+        base: exclusionsWith(shared.limitSources.base),
+        head: exclusionsWith(shared.limitSources.head),
       },
       standardsDir: shared.standardsDir,
       includePlugins,
@@ -315,11 +337,8 @@ export function resolveActiveStaticAnalysisTools(requestedTools, opts = {}) {
       return false;
     }
     if (String(detectResults[tool]) === "false") return false;
-    if (explicitKeys.has(`${tool}-enabled`) && envEnabled === "true") {
-      return true;
-    }
-    const configured = automationCfg.tools[tool];
-    if (configured && "enabled" in configured && !configured.enabled) {
+    if (isForcedOn(tool, env, explicitKeys)) return true;
+    if (isSwitchedOff(automationCfg.tools[tool])) {
       return false;
     }
     return true;

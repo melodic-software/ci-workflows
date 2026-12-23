@@ -121,6 +121,7 @@ test("switches honor canonical exact true matching and fail-closed defaults", ()
 test("loader parses canonical automation.json matching kernel ResolvedAutomationConfig", () => {
   const config = loadConfig({
     raw: {
+      schemaVersion: 1,
       secrets: {
         provider: "oidc-token-broker",
         credentialModes: { anthropic: "oauth-secret" },

@@ -112,29 +112,69 @@ function hasPostedRequest(
   );
 }
 
-function evaluateRequestedWaitAction(params: {
-  readonly codeMissing: boolean;
-  readonly secMissing: boolean;
-  readonly codeRunning: boolean;
-  readonly secRunning: boolean;
-  readonly hasCodeMarker: boolean;
-  readonly hasSecMarker: boolean;
+/** `requestedAfter` is set only when Codex's finished review is older than it. */
+interface WaitLane {
+  readonly stage: CodexFallbackWaitStage;
+  readonly needed: boolean;
+  readonly review: CodexStageReviewState | null | undefined;
+  readonly requestedAfter: string | undefined;
+  readonly requestBody: string;
+  readonly requestReason:
+    | "request-codex-security-review"
+    | "request-codex-code-review";
+  readonly openGraceMs: number;
+}
+
+function decidePendingWaitAction(params: {
+  readonly headSha: string;
+  readonly comments: readonly CodexCommentInput[];
+  readonly lanes: readonly WaitLane[];
   readonly elapsedMs: number;
-  readonly requestPostedAtMs: number;
-  readonly requestAckGraceMs: number;
-  readonly pollIntervalMs: number;
   readonly maxWaitMs: number;
+  readonly pollIntervalMs: number;
+  readonly requestAckGraceMs: number;
+  readonly requestPostedAtMs: number;
 }): CodexFallbackWaitDecision {
-  const anyRunning =
-    (params.codeMissing && params.codeRunning) ||
-    (params.secMissing && params.secRunning);
-  const allRequested =
-    (!params.codeMissing || params.hasCodeMarker) &&
-    (!params.secMissing || params.hasSecMarker);
+  const { headSha, elapsedMs } = params;
+  const pending = params.lanes
+    .filter(
+      (lane) =>
+        lane.needed &&
+        !isStageAtShaWithStatus(lane.review, headSha, "completed"),
+    )
+    .map((lane) => ({
+      ...lane,
+      running: isStageAtShaWithStatus(lane.review, headSha, "running"),
+      requested: hasPostedRequest(
+        params.comments,
+        lane.requestBody,
+        lane.requestedAfter,
+      ),
+    }));
+  if (pending.length === 0) {
+    return Object.freeze({
+      action: "done",
+      reason: "codex-stages-completed",
+    });
+  }
+  if (elapsedMs >= params.maxWaitMs) {
+    return Object.freeze({ action: "done", reason: "max-wait-exceeded" });
+  }
+
+  const next = pending.find(
+    (lane) => !lane.running && !lane.requested && elapsedMs >= lane.openGraceMs,
+  );
+  if (next) {
+    return Object.freeze({
+      action: "request",
+      stages: Object.freeze([next.stage] as const),
+      commentBody: next.requestBody,
+      reason: next.requestReason,
+    });
+  }
   if (
-    allRequested &&
-    !anyRunning &&
-    params.elapsedMs - params.requestPostedAtMs >= params.requestAckGraceMs
+    pending.every((lane) => lane.requested && !lane.running) &&
+    elapsedMs - params.requestPostedAtMs >= params.requestAckGraceMs
   ) {
     return Object.freeze({
       action: "done",
@@ -143,111 +183,8 @@ function evaluateRequestedWaitAction(params: {
   }
   return Object.freeze({
     action: "wait",
-    delayMs: Math.min(
-      params.pollIntervalMs,
-      Math.max(0, params.maxWaitMs - params.elapsedMs),
-    ),
+    delayMs: Math.min(params.pollIntervalMs, params.maxWaitMs - elapsedMs),
     reason: "awaiting-codex-review",
-  });
-}
-
-/** `requestedAfter` is set only when Codex's finished review is older than it. */
-interface WaitLaneInput {
-  readonly review: CodexStageReviewState | null | undefined;
-  readonly requestedAfter: string | undefined;
-}
-
-function decidePendingWaitAction(params: {
-  readonly headSha: string;
-  readonly comments: readonly CodexCommentInput[];
-  readonly security: WaitLaneInput;
-  readonly code: WaitLaneInput;
-  readonly needCodeReview: boolean;
-  readonly needSecurityReview: boolean;
-  readonly elapsedMs: number;
-  readonly maxWaitMs: number;
-  readonly pollIntervalMs: number;
-  readonly initialOpenGraceMs: number;
-  readonly requestAckGraceMs: number;
-  readonly requestPostedAtMs: number;
-}): CodexFallbackWaitDecision {
-  const codeMissing =
-    params.needCodeReview &&
-    !isStageAtShaWithStatus(params.code.review, params.headSha, "completed");
-  const secMissing =
-    params.needSecurityReview &&
-    !isStageAtShaWithStatus(
-      params.security.review,
-      params.headSha,
-      "completed",
-    );
-  if (!codeMissing && !secMissing) {
-    return Object.freeze({
-      action: "done",
-      reason: "codex-stages-completed",
-    });
-  }
-  if (params.elapsedMs >= params.maxWaitMs) {
-    return Object.freeze({ action: "done", reason: "max-wait-exceeded" });
-  }
-
-  const codeRunning = isStageAtShaWithStatus(
-    params.code.review,
-    params.headSha,
-    "running",
-  );
-  const secRunning = isStageAtShaWithStatus(
-    params.security.review,
-    params.headSha,
-    "running",
-  );
-  const secRequest = `@codex security review\n${CODEX_SECURITY_REQUEST_MARKER_PREFIX}${params.headSha} -->`;
-  const hasSecMarker = hasPostedRequest(
-    params.comments,
-    secRequest,
-    params.security.requestedAfter,
-  );
-  if (secMissing && !secRunning && !hasSecMarker) {
-    return Object.freeze({
-      action: "request",
-      stages: Object.freeze(["security-review"] as const),
-      commentBody: secRequest,
-      reason: "request-codex-security-review",
-    });
-  }
-
-  const codeRequest = `@codex review\n${CODEX_CODE_REQUEST_MARKER_PREFIX}${params.headSha} -->`;
-  const hasCodeMarker = hasPostedRequest(
-    params.comments,
-    codeRequest,
-    params.code.requestedAfter,
-  );
-  if (
-    codeMissing &&
-    !codeRunning &&
-    params.elapsedMs >= params.initialOpenGraceMs &&
-    !hasCodeMarker
-  ) {
-    return Object.freeze({
-      action: "request",
-      stages: Object.freeze(["code-review"] as const),
-      commentBody: codeRequest,
-      reason: "request-codex-code-review",
-    });
-  }
-
-  return evaluateRequestedWaitAction({
-    codeMissing,
-    secMissing,
-    codeRunning,
-    secRunning,
-    hasCodeMarker,
-    hasSecMarker,
-    elapsedMs: params.elapsedMs,
-    requestPostedAtMs: params.requestPostedAtMs,
-    requestAckGraceMs: params.requestAckGraceMs,
-    pollIntervalMs: params.pollIntervalMs,
-    maxWaitMs: params.maxWaitMs,
   });
 }
 
@@ -282,31 +219,42 @@ export function evaluateCodexFallbackWaitStep(
   );
   const baseChangedAt = hasOpenFinding ? undefined : params.baseChangedAt;
   const state = states[0]?.state;
-  const laneInput = (
-    lane: CodexFallbackWaitStage,
+  const reviewInput = (
+    stage: CodexFallbackWaitStage,
     review: CodexStageReviewState | null | undefined,
-  ): WaitLaneInput =>
+  ): Pick<WaitLane, "stage" | "review" | "requestedAfter"> =>
     baseChangedAt !== undefined &&
     isStageAtShaWithStatus(review, headSha, "completed") &&
-    states[0]?.outdated?.includes(lane)
-      ? { review: undefined, requestedAfter: baseChangedAt }
-      : { review, requestedAfter: undefined };
+    states[0]?.outdated?.includes(stage)
+      ? { stage, review: undefined, requestedAfter: baseChangedAt }
+      : { stage, review, requestedAfter: undefined };
   return decidePendingWaitAction({
     headSha,
     comments,
-    security: laneInput("security-review", state?.security_review),
-    code: laneInput("code-review", state?.code_review),
-    needCodeReview: params.needCodeReview,
-    needSecurityReview: params.needSecurityReview,
+    lanes: [
+      {
+        ...reviewInput("security-review", state?.security_review),
+        needed: params.needSecurityReview,
+        requestBody: `@codex security review\n${CODEX_SECURITY_REQUEST_MARKER_PREFIX}${headSha} -->`,
+        requestReason: "request-codex-security-review",
+        openGraceMs: 0,
+      },
+      {
+        ...reviewInput("code-review", state?.code_review),
+        needed: params.needCodeReview,
+        requestBody: `@codex review\n${CODEX_CODE_REQUEST_MARKER_PREFIX}${headSha} -->`,
+        requestReason: "request-codex-code-review",
+        openGraceMs: nonNegativeNumber(
+          params.initialOpenGraceMs,
+          DEFAULT_INITIAL_OPEN_GRACE_MS,
+        ),
+      },
+    ],
     elapsedMs: nonNegativeNumber(params.elapsedMs, 0),
     maxWaitMs: nonNegativeNumber(params.maxWaitMs, DEFAULT_MAX_WAIT_MS),
     pollIntervalMs: positiveNumber(
       params.pollIntervalMs,
       DEFAULT_POLL_INTERVAL_MS,
-    ),
-    initialOpenGraceMs: nonNegativeNumber(
-      params.initialOpenGraceMs,
-      DEFAULT_INITIAL_OPEN_GRACE_MS,
     ),
     requestAckGraceMs: nonNegativeNumber(
       params.requestAckGraceMs,

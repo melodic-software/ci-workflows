@@ -1,4 +1,7 @@
-import type { StaticAnalysisMode } from "#shared/kernel/index.ts";
+import {
+  isPlainObject,
+  type StaticAnalysisMode,
+} from "#shared/kernel/index.ts";
 import type { Rejection } from "./types.ts";
 
 export const STATIC_ANALYSIS_MODES: ReadonlySet<StaticAnalysisMode> =
@@ -18,11 +21,7 @@ export class ConfigValidationError extends Error {
   }
 }
 
-export function isPlainObject(
-  value: unknown,
-): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+export { isPlainObject };
 
 export const unknownKeyMessage = (
   label: string,
@@ -109,6 +108,62 @@ export function readOptionalEnum<T extends string>(
   return undefined;
 }
 
+export const DEFAULT_THEN_APPLIES =
+  "deleting the setting, because the default then applies";
+
+interface EnumSpec<T extends string> {
+  readonly allowed: readonly T[];
+  readonly label: string;
+  readonly notAFix: string;
+}
+
+const describeFound = (value: unknown): string =>
+  value === undefined ? "nothing" : JSON.stringify(value);
+
+export function readEnumValue<T extends string>(
+  value: unknown,
+  path: string,
+  spec: EnumSpec<T>,
+  rejections: Rejection[],
+): T | undefined {
+  const known = spec.allowed.find((item) => item === value);
+  if (known === undefined) {
+    rejections.push({
+      path,
+      message: `Invalid ${spec.label}: found ${describeFound(value)}. Fix: use one of ${spec.allowed.join(", ")}. Not a fix: ${spec.notAFix}`,
+      code: "invalid-enum",
+    });
+  }
+  return known;
+}
+
+export function readOptionalEnumValue<T extends string>(
+  value: unknown,
+  path: string,
+  spec: EnumSpec<T>,
+  rejections: Rejection[],
+): T | undefined {
+  return value === undefined
+    ? undefined
+    : readEnumValue(value, path, spec, rejections);
+}
+
+export function readObject(
+  value: unknown,
+  path: string,
+  label: string,
+  rejections: Rejection[],
+): Readonly<Record<string, unknown>> | undefined {
+  if (isPlainObject(value)) return value;
+  const found = Array.isArray(value) ? "a list" : describeFound(value);
+  rejections.push({
+    path,
+    message: `Expected ${label} to be an object, found ${found}. Fix: write its settings in braces, as schemas/v1/automation.schema.json in melodic-software/ci-workflows names them. Not a fix: deleting it, because none of its settings then apply`,
+    code: "invalid-object",
+  });
+  return undefined;
+}
+
 export function readOptionalPositiveInt(
   obj: Readonly<Record<string, unknown>>,
   key: string,
@@ -136,6 +191,7 @@ export function readOptionalStringArray(
   key: string,
   pathPrefix: string,
   rejections: Rejection[],
+  message = "Expected array of strings",
 ): readonly string[] | undefined {
   const value = obj[key];
   if (value === undefined) {
@@ -144,12 +200,24 @@ export function readOptionalStringArray(
   if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
     rejections.push({
       path: `${pathPrefix}.${key}`,
-      message: "Expected array of strings",
+      message,
       code: "invalid-string-array",
     });
     return undefined;
   }
   return value.map((item) => item.trim()).filter((item) => item.length > 0);
+}
+
+export function requireSchemaVersion(
+  value: unknown,
+  rejections: Rejection[],
+): void {
+  if (value === 1) return;
+  rejections.push({
+    path: "schemaVersion",
+    message: `Expected "schemaVersion": 1, found ${describeFound(value)}. Fix: write the file as schemas/v1/automation.schema.json in melodic-software/ci-workflows describes and set "schemaVersion": 1. Not a fix: changing only the number while other settings follow another version`,
+    code: "invalid-schema-version",
+  });
 }
 
 /** Validate top-level JSON structure and allowed schema keys + `^x-` extensions. */
