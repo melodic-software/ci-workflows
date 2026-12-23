@@ -139,4 +139,4 @@ while IFS= read -r pull; do
     echo "::error::check-owner-approval: #${number} changes $(escape_annotation "$reasons"), which waits for the owner, and no administrator of this repository has approved its current commit ${head}. Fix: the owner reads the change and submits a review on that commit, \"Approve\", or on their own pull request \"Comment\" with ${APPROVAL_PHRASE} as the first line; then re-run this job. A new commit needs a new approval. An agent never writes that review: it reports that the pull request waits. Not a fix: removing this check or the entry in its list."
   fi
 done <"$pulls"
-exit "$result"
+[[ "$result" -eq 0 ]]
