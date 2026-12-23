@@ -13,6 +13,15 @@ export interface BaseDocument {
   readonly text: string;
 }
 
+export function isOnBaseBranch(
+  rootDir: string,
+  rawBaseRef: string,
+  file: string,
+): boolean {
+  const baseRef = qualifyBaseRef(normalizeBaseBranch(rawBaseRef));
+  return readBaseFile(rootDir, baseRef, file) !== null;
+}
+
 export function readBaseDocument(
   rootDir: string,
   rawBaseRef: string,

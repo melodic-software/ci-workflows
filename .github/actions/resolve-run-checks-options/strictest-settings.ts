@@ -10,13 +10,16 @@ interface MergeRule {
 export const MODES_BY_STRICTNESS = ["advisory", "auto", "enforcing"] as const;
 
 const SCHEMA_KEY = "check-jsonschema-builtin-schema";
+const COMMENT_SCOPE_KEY = "comment-lint-scope";
 const EXCLUSION_ENTRY = /^(?:[!#]|:[!^]|:\([^)]*\bexclude\b)/u;
-const PLAIN_PATH_ENTRY = /^(?![-#:])[^!]+$/u;
+const ADDED_PATH_ENTRY =
+  /^(?:(?![-#:])|:\((?:glob|icase|literal|top)(?:,(?:glob|icase|literal|top))*\))[^!]+$/u;
+const EXCLUDED_TREE = /^(:\(exclude\)[^*?[\\]+?)(?:\/(?:\*\*)?)?$/u;
 
 const settingOf = (settings: Settings, key: string): string =>
   settings[key] ?? "";
 
-export function listEntries(value: string, separator = " "): string[] {
+function listEntries(value: string, separator = " "): string[] {
   return value
     .split(separator === " " ? /\s+/u : separator)
     .map((entry) => entry.trim())
@@ -38,18 +41,32 @@ const strictestOf =
 const strictestMode = strictestOf(MODES_BY_STRICTNESS);
 
 const lowestCeiling: Merge = (base, head, key) => {
+  if (settingOf(head, COMMENT_SCOPE_KEY) !== "repo") {
+    return settingOf(base, key);
+  }
   const ceilings = [settingOf(base, key), settingOf(head, key)];
-  return ceilings.includes("")
-    ? settingOf(base, key)
-    : String(Math.min(...ceilings.map(Number)));
+  return ceilings.includes("") ? "" : String(Math.min(...ceilings.map(Number)));
 };
 
-const exclusionsInBoth =
-  (separator: string): Merge =>
+const isSameEntry = (entry: string, baseEntry: string): boolean =>
+  entry === baseEntry;
+
+function excludesNoMoreThan(entry: string, baseEntry: string): boolean {
+  if (isSameEntry(entry, baseEntry)) return true;
+  const tree = EXCLUDED_TREE.exec(baseEntry)?.[1];
+  return (
+    tree !== undefined &&
+    entry.startsWith(`${tree}/`) &&
+    !entry.split("/").includes("..")
+  );
+}
+
+const exclusionsWithinBase =
+  (separator: string, isWithin = isSameEntry): Merge =>
   (base, head, key) => {
     const inBase = listEntries(settingOf(base, key), separator);
     return listEntries(settingOf(head, key), separator)
-      .filter((entry) => inBase.includes(entry))
+      .filter((entry) => inBase.some((baseEntry) => isWithin(entry, baseEntry)))
       .join(separator);
   };
 
@@ -63,7 +80,7 @@ const pathsInEither =
         (entry) => !EXCLUSION_ENTRY.test(entry) || inHead.includes(entry),
       ),
       ...inHead.filter(
-        (entry) => PLAIN_PATH_ENTRY.test(entry) && !inBase.includes(entry),
+        (entry) => ADDED_PATH_ENTRY.test(entry) && !inBase.includes(entry),
       ),
     ].join(separator);
   };
@@ -73,7 +90,7 @@ const filesOfOneSchema: Merge = (base, head, key) =>
     ? pathsInEither(" ")(base, head, key)
     : settingOf(base, key);
 
-const MERGE_RULES: Readonly<Record<string, MergeRule>> = {
+export const MERGE_RULES: Readonly<Record<string, MergeRule>> = {
   "biome-include-plugins": { within: "biome", merge: onInEither },
   "max-file-lines-strict-ratchet": {
     within: "max-file-lines",
@@ -84,21 +101,21 @@ const MERGE_RULES: Readonly<Record<string, MergeRule>> = {
   "shell-globs": { within: "shell-globs", merge: pathsInEither("\n") },
   "shell-extra-exclude-codes": {
     within: "shell-globs",
-    merge: exclusionsInBoth(","),
+    merge: exclusionsWithinBase(","),
   },
   "machine-specific-paths-exclude": {
     within: "machine-specific-paths",
-    merge: exclusionsInBoth(" "),
+    merge: exclusionsWithinBase(" ", excludesNoMoreThan),
   },
   "comment-hygiene-exclude": {
     within: "comment-hygiene",
-    merge: exclusionsInBoth(" "),
+    merge: exclusionsWithinBase(" ", excludesNoMoreThan),
   },
   "lychee-offline-exclude": {
     within: "lychee-offline",
-    merge: exclusionsInBoth(" "),
+    merge: exclusionsWithinBase(" "),
   },
-  "comment-lint-scope": { within: "comment-lint", merge: keepBase },
+  [COMMENT_SCOPE_KEY]: { within: "comment-lint", merge: keepBase },
   "comment-lint-max-findings": { within: "comment-lint", merge: lowestCeiling },
   "check-jsonschema-files": {
     within: "check-jsonschema",

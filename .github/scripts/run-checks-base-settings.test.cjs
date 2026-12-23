@@ -20,6 +20,10 @@ const resolver = import(
   pathToFileURL(path.join(ACTION_DIR, "resolve.ts")).href
 );
 
+const strictest = import(
+  pathToFileURL(path.join(ACTION_DIR, "strictest-settings.ts")).href
+);
+
 const GIT_ENV = {
   PATH: process.env.PATH,
   HOME: process.env.HOME,
@@ -167,6 +171,41 @@ test("an exclusion added in the change does not apply, and one it removes is gon
   }
 });
 
+test("a path exclusion can be narrowed in one change but not moved or widened", async () => {
+  for (const [option, key] of [
+    ["machineSpecificPathsExclude", "machine-specific-paths-exclude"],
+    ["commentHygieneExclude", "comment-hygiene-exclude"],
+  ]) {
+    for (const [base, head, accepted] of [
+      [":(exclude)a/**", ":(exclude)a/b.sh :(exclude)a/c/**", true],
+      [":(exclude)a/", ":(exclude)a/b.sh", true],
+      [":(exclude)a", ":(exclude)a/b*.sh", true],
+      [":(exclude)a/**", ":(exclude)ab/c.sh", false],
+      [":(exclude)a/**", ":(exclude)a/../b.sh", false],
+      [":(exclude)a/**", ":(exclude)**", false],
+      [":(exclude)a/*.sh", ":(exclude)a/b.py", false],
+      [":(exclude)a/b.sh", ":(exclude)a/**", false],
+      [":(exclude)a/b.sh", ":(exclude)a/c.sh", false],
+    ]) {
+      const exclusions = await changedOutput(
+        key,
+        runChecks({ [option]: base }),
+        runChecks({ [option]: head }),
+      );
+      assert.equal(exclusions, accepted ? head : "", `${base} -> ${head}`);
+    }
+  }
+  assert.equal(
+    await changedOutput(
+      "lychee-offline-exclude",
+      runChecks({ lycheeOfflineExclude: "a/" }),
+      runChecks({ lycheeOfflineExclude: "a/b" }),
+    ),
+    "",
+    "a regular expression cannot be compared by its prefix",
+  );
+});
+
 test("Markdown globs can gain files but not lose them", async () => {
   const extra = (globs) => runChecks({ markdownExtraGlobs: globs });
   for (const [base, head, expected] of [
@@ -208,12 +247,20 @@ test("extra shell files can gain files but not lose them or gain excluded codes"
     await shellcheckOptions(
       { shellGlobs: ["dot_profile"], shellExtraExcludeCodes: "SC1090" },
       {
-        shellGlobs: ["dot_bashrc", ":(exclude)dot_profile", ":!x"],
+        shellGlobs: [
+          "dot_bashrc",
+          ":(glob)home/**",
+          ":(exclude)dot_profile",
+          ":(glob,exclude)dot_profile",
+          ":(attr:x\\)y,exclude)dot_profile",
+          ":!x",
+          ":/!x",
+        ],
         shellExtraExcludeCodes: "SC1090,SC2034",
       },
     ),
     {
-      "extra-globs": "dot_profile\ndot_bashrc",
+      "extra-globs": "dot_profile\ndot_bashrc\n:(glob)home/**",
       "extra-exclude-codes": "SC1090",
     },
   );
@@ -233,7 +280,8 @@ test("the comment ceiling can only fall, and the scan scope stays the base's", a
   const key = "comment-lint-max-findings";
   assert.equal(await changedOutput(key, repoScope(10), repoScope(50)), "10");
   assert.equal(await changedOutput(key, repoScope(10), repoScope(3)), "3");
-  assert.equal(await changedOutput(key, repoScope(10), repoScope("")), "10");
+  assert.equal(await changedOutput(key, repoScope(10), repoScope("")), "");
+  assert.equal(await changedOutput(key, repoScope(10), runChecks({})), "10");
   assert.equal(await changedOutput(key, repoScope(""), repoScope(50)), "");
   for (const [base, head, expected] of [
     [runChecks({}), repoScope(9999), "diff"],
@@ -320,20 +368,39 @@ test("a check found from repository files follows the files in the change", asyn
   const optOut = runChecks({ tsc: false });
   assert.equal(await changedOutput("tsc", typescript, optOut), "true");
   assert.equal(
-    await changedOutput("tsc", typescript, {
-      ...optOut,
-      "tsconfig.json": null,
-    }),
-    "false",
-  );
-  assert.equal(
     await changedOutput("tsc", runChecks({ tsc: true }), optOut),
     "true",
     "a check the base names explicitly does not depend on file detection",
   );
 });
 
-test("the JSON schema check keeps its files while one of them is left", async () => {
+test("a change that removes the config file a check is found by is told the check stops", async () => {
+  for (const [check, file] of [
+    ["tsc", "tsconfig.json"],
+    ["pyright", "pyrightconfig.json"],
+    ["psscriptanalyzer", "PSScriptAnalyzerSettings.psd1"],
+    ["dotnet-format", "global.json"],
+  ]) {
+    const base = { [file]: "{}", "app.csproj": "", ...runChecks({}) };
+    for (const head of [
+      { [file]: null },
+      { [file]: null, ...runChecks({ [check]: false }) },
+    ]) {
+      const { outputs, removedConfigs } = await resolveChange(base, head);
+      assert.equal(outputs[check], "false");
+      assert.deepEqual(removedConfigs, [{ check, file }]);
+    }
+    const kept = await resolveChange(base, { "app.csproj": null });
+    assert.deepEqual(kept.removedConfigs, []);
+    const leftOff = await resolveChange(
+      { ...base, ...runChecks({ [check]: false }) },
+      { [file]: null },
+    );
+    assert.deepEqual(leftOff.removedConfigs, []);
+  }
+});
+
+test("the JSON schema check cannot be dropped by moving or deleting its files", async () => {
   const dependabot = {
     checkJsonschema: true,
     checkJsonschemaFiles: ".github/dependabot.yml",
@@ -345,13 +412,16 @@ test("the JSON schema check keeps its files while one of them is left", async ()
     await changedOutput("check-jsonschema", base, runChecks({})),
     "true",
   );
-  assert.equal(
-    await changedOutput("check-jsonschema", base, {
-      ...runChecks({}),
+  for (const moved of [{}, { ".github/dependabot.yaml": "invalid" }]) {
+    const { outputs, keptFromBase } = await resolveChange(base, {
+      ...runChecks({ checkJsonschema: false }),
       ".github/dependabot.yml": null,
-    }),
-    "false",
-  );
+      ...moved,
+    });
+    assert.equal(outputs["check-jsonschema"], "true");
+    assert.equal(outputs[files], ".github/dependabot.yml");
+    assert.ok(keptFromBase.includes('check-jsonschema is "true", not "false"'));
+  }
   assert.equal(
     await changedOutput(
       files,
@@ -411,15 +481,50 @@ test("options-json from the caller still decides over both sides", async () => {
   assert.deepEqual(keptFromBase, []);
 });
 
-test("an invalid base file yields to the shipped defaults with a warning, so a change can repair it", async () => {
-  for (const broken of ["{", settings({ runChecks: { typos: "sometimes" } })]) {
+test("a base file that is not a JSON object yields to the shipped defaults, so a change can repair it", async () => {
+  for (const broken of ["{", "", "[]"]) {
     const { outputs, baseWarning } = await resolveChange(
       { "automation.json": broken },
       runChecks({ gitleaks: false }),
     );
     assert.equal(outputs.gitleaks, "true");
-    assert.match(baseWarning, /^automation\.json on main is invalid/u);
+    assert.match(
+      baseWarning,
+      /^automation\.json on main must be .*whole file\. Fix: .*#when-a-check-itself-is-broken\. Not a fix: /u,
+    );
   }
+});
+
+test("one invalid base setting leaves the others in force", async () => {
+  const intended = {
+    yamlfmt: true,
+    ruffMode: "enforcing",
+    lycheeOffline: false,
+    machineSpecificPathsExclude: ":(exclude)fixtures/",
+  };
+  const repaired = await resolveChange(
+    runChecks({ ...intended, typos: "sometimes" }),
+    runChecks(intended),
+  );
+  assert.equal(repaired.outputs.typos, "true");
+  assert.equal(repaired.outputs["lychee-offline"], "false");
+  assert.equal(
+    repaired.outputs["machine-specific-paths-exclude"],
+    ":(exclude)fixtures/",
+  );
+  assert.deepEqual(repaired.keptFromBase, []);
+  assert.match(
+    repaired.baseWarning,
+    /^automation\.json on main has invalid settings: automation\.json "typos" must be a boolean\. .*Fix: .*Not a fix: /u,
+  );
+
+  const { outputs } = await resolveChange(
+    runChecks({ ...intended, typos: "sometimes" }),
+    runChecks({ typos: false, yamlfmt: false, ruffMode: "advisory" }),
+  );
+  assert.equal(outputs.typos, "true");
+  assert.equal(outputs.yamlfmt, "true");
+  assert.equal(outputs["ruff-mode"], "enforcing");
 });
 
 test("a base file that cannot be read stops the run until the base itself is fixed", async () => {
@@ -439,12 +544,47 @@ test("a base file that cannot be read stops the run until the base itself is fix
   assert.equal(outputs.gitleaks, "true");
 });
 
-test("every resolved setting has a rule for merging the two sides", async () => {
-  const { outputs } = await resolveChange(runChecks({}), runChecks({}));
-  const { strictestSettings } = await import(
-    pathToFileURL(path.join(ACTION_DIR, "strictest-settings.ts")).href
+test("no merge rule lets the change replace a stricter base value", async () => {
+  const { MERGE_RULES, strictestSettings } = await strictest;
+  const strictAndLoose = {
+    "biome-include-plugins": ["true", "false"],
+    "max-file-lines-strict-ratchet": ["true", "false"],
+    "markdown-globs": ["**/*.md a.tmpl", "**/*.md"],
+    "markdown-extra-globs": ["a.tmpl", ""],
+    "shell-globs": ["dot_profile", ":(exclude)dot_profile"],
+    "shell-extra-exclude-codes": ["", "SC2034"],
+    "machine-specific-paths-exclude": ["", ":(exclude)a/"],
+    "comment-hygiene-exclude": ["", ":(exclude)a/"],
+    "lychee-offline-exclude": ["", ".*"],
+    "comment-lint-scope": ["repo", "diff"],
+    "comment-lint-max-findings": ["3", "50"],
+    "check-jsonschema-files": ["a.yml b.yml", "a.yml"],
+    "check-jsonschema-builtin-schema": ["vendor.dependabot", ""],
+    "managed-files-guard-standards-ref": ["main", "old-branch"],
+    "zizmor-paths": [".github/workflows .github/actions", "docs"],
+    "zizmor-fail-on-severity": ["low", "never"],
+    "zizmor-require-lockfile": ["true", "false"],
+    traceparent: ["00-a", "00-b"],
+  };
+  assert.deepEqual(
+    Object.keys(strictAndLoose).sort(),
+    Object.keys(MERGE_RULES).sort(),
   );
-  assert.ok(Object.keys(outputs).length > 60);
+  for (const [key, [strict, loose]] of Object.entries(strictAndLoose)) {
+    const on = {
+      [MERGE_RULES[key].within]: "true",
+      "comment-lint-scope": "repo",
+    };
+    const merged = strictestSettings(
+      { ...on, [key]: strict },
+      { ...on, [key]: loose },
+    );
+    assert.equal(merged[key], strict, key);
+  }
+});
+
+test("a setting without a merge rule stops the run", async () => {
+  const { strictestSettings } = await strictest;
   assert.throws(
     () => strictestSettings({ "new-paths": "a" }, { "new-paths": "b" }),
     /"new-paths" has no merge rule\. Fix: /u,
@@ -540,11 +680,18 @@ function runResolverAction(workspace, event) {
   return { ok: true, log, outputs };
 }
 
-const LOOSENED = runChecks({
-  gitleaks: false,
-  maxFileLinesMode: "advisory",
-  lycheeOfflineExclude: ".*",
-});
+const STRICT = {
+  "tsconfig.json": "{}",
+  ...runChecks({ maxFileLinesMode: "enforcing" }),
+};
+const LOOSENED = {
+  "tsconfig.json": null,
+  ...runChecks({
+    gitleaks: false,
+    maxFileLinesMode: "advisory",
+    lycheeOfflineExclude: ".*",
+  }),
+};
 
 function assertHeldToMain({ ok, log, outputs }) {
   assert.equal(ok, true, log);
@@ -553,7 +700,11 @@ function assertHeldToMain({ ok, log, outputs }) {
   assert.equal(outputs["lychee-offline-exclude"], "");
   assert.match(
     log,
-    /::notice::.*settings from automation\.json on main\. Until it merges, these apply: .*gitleaks is "true", not "false"/u,
+    /::notice::.*settings from automation\.json on main\. Until it merges, these apply: .*gitleaks is "true", not "false".*Fix: .*merge that edit on its own first, .*#a-change-cannot-loosen-its-own-checks\. Not a fix: .*#when-a-check-itself-is-broken/u,
+  );
+  assert.match(
+    log,
+    /::notice::.*tsconfig\.json is on the base branch but not in this change, so tsc does not run\. Fix: .*Not a fix: /u,
   );
 }
 
@@ -567,7 +718,7 @@ function openPullRequest(origin, source) {
 }
 
 test("on pull_request the action fetches the base branch and holds the change to it", () => {
-  const origin = newRepository(runChecks({ maxFileLinesMode: "enforcing" }));
+  const origin = newRepository(STRICT);
   git(origin, "checkout", "--quiet", "-b", "change");
   commit(origin, LOOSENED);
   git(origin, "checkout", "--quiet", "main");
@@ -577,7 +728,7 @@ test("on pull_request the action fetches the base branch and holds the change to
 });
 
 test("a fork's own main branch does not stand in for the base", () => {
-  const origin = newRepository(runChecks({ maxFileLinesMode: "enforcing" }));
+  const origin = newRepository(STRICT);
   const fork = makeTemporaryDirectory("run-checks-fork-");
   git(fork, "clone", "--quiet", origin, ".");
   commit(fork, LOOSENED);
@@ -587,7 +738,7 @@ test("a fork's own main branch does not stand in for the base", () => {
 });
 
 test("on merge_group the action reads the queue's target branch", () => {
-  const origin = newRepository(runChecks({ maxFileLinesMode: "enforcing" }));
+  const origin = newRepository(STRICT);
   const queued = "gh-readonly-queue/main/pr-7-abc";
   git(origin, "checkout", "--quiet", "-b", queued);
   commit(origin, LOOSENED);

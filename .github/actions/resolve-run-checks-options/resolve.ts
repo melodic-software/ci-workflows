@@ -4,9 +4,8 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 import { parseOptionsObject } from "../../scripts/merge-action-options.mts";
-import { readBaseDocument } from "./base-document.ts";
+import { isOnBaseBranch, readBaseDocument } from "./base-document.ts";
 import {
-  listEntries,
   MODES_BY_STRICTNESS,
   type Settings,
   settingsKeptFromBase,
@@ -29,7 +28,18 @@ export interface ResolvedRunChecks {
   readonly keptFromBase: readonly string[];
   readonly baseSource: string;
   readonly baseWarning: string;
+  readonly removedConfigs: readonly RemovedConfig[];
 }
+
+interface RemovedConfig {
+  readonly check: string;
+  readonly file: string;
+}
+
+const POLICY_DOC =
+  "https://github.com/melodic-software/ci-workflows/blob/main/docs/automation-policy.md";
+const SETTINGS_GUIDE = `${POLICY_DOC}#a-change-cannot-loosen-its-own-checks`;
+const BROKEN_CHECK_GUIDE = `${POLICY_DOC}#when-a-check-itself-is-broken`;
 
 const VALID_MODES = new Set<CheckMode>(MODES_BY_STRICTNESS);
 const FORBIDDEN_KEYS = new Set(["token", "github-token", "gh-token"]);
@@ -188,34 +198,36 @@ function hasMatchingFile(
   return false;
 }
 
+const DETECTING_CONFIG_FILES: Readonly<Record<string, string>> = {
+  tsc: "tsconfig.json",
+  pyright: "pyrightconfig.json",
+  psscriptanalyzer: "PSScriptAnalyzerSettings.psd1",
+  "dotnet-format": "global.json",
+};
+
 function detectOptionalRepoCodeCheck(rootDir: string, key: string): boolean {
+  const configFile = DETECTING_CONFIG_FILES[key];
+  if (configFile && !fs.existsSync(path.join(rootDir, configFile))) {
+    return false;
+  }
   switch (key) {
-    case "tsc":
-      return fs.existsSync(path.join(rootDir, "tsconfig.json"));
-    case "pyright":
-      return fs.existsSync(path.join(rootDir, "pyrightconfig.json"));
     case "shfmt":
       return hasMatchingFile(
         rootDir,
         (name) => name.endsWith(".sh") || name.endsWith(".bash"),
         3,
       );
-    case "psscriptanalyzer":
-      return fs.existsSync(path.join(rootDir, "PSScriptAnalyzerSettings.psd1"));
     case "dotnet-format":
-      return (
-        fs.existsSync(path.join(rootDir, "global.json")) &&
-        hasMatchingFile(
-          rootDir,
-          (name) =>
-            name.endsWith(".sln") ||
-            name.endsWith(".slnx") ||
-            name.endsWith(".csproj"),
-          2,
-        )
+      return hasMatchingFile(
+        rootDir,
+        (name) =>
+          name.endsWith(".sln") ||
+          name.endsWith(".slnx") ||
+          name.endsWith(".csproj"),
+        2,
       );
     default:
-      return false;
+      return configFile !== undefined;
   }
 }
 
@@ -556,7 +568,7 @@ function buildStaticAnalysisOptionsJson(
 
 function resolveSettings(
   layers: ResolutionLayers,
-  rootDir: string,
+  detectedChecks: ReadonlySet<string>,
   params: ResolveRunChecksParams,
 ): Settings {
   const settings: Record<string, string> = {};
@@ -583,7 +595,7 @@ function resolveSettings(
       Object.hasOwn(layers.options, key) ||
       Object.hasOwn(layers.automation, key)
         ? resolveBooleanOption(key, false, layers)
-        : detectOptionalRepoCodeCheck(rootDir, key);
+        : detectedChecks.has(key);
     settings[key] = String(resolved);
   }
 
@@ -660,51 +672,75 @@ function deriveJobOutputs(settings: Settings): Record<string, string> {
   };
 }
 
-function withoutChecksOnDeletedFiles(
-  settings: Settings,
-  rootDir: string,
-): Settings {
-  const files = listEntries(settings["check-jsonschema-files"] ?? "");
-  const anyLeft = files.some(
-    (pattern) => fs.globSync(pattern, { cwd: rootDir }).length > 0,
-  );
-  return anyLeft ? settings : { ...settings, "check-jsonschema": "false" };
-}
-
 interface BaseSettings {
   readonly settings: Settings;
+  readonly layer: Readonly<Record<string, unknown>>;
   readonly source: string;
   readonly warning: string;
 }
+
+type SettingsFromLayer = (layer: Readonly<Record<string, unknown>>) => Settings;
+
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+function separateInvalidSettings(
+  layer: Readonly<Record<string, unknown>>,
+  settingsFrom: SettingsFromLayer,
+): { valid: Record<string, unknown>; problems: string[] } {
+  const valid: Record<string, unknown> = {};
+  const problems: string[] = [];
+  for (const [key, value] of Object.entries(layer)) {
+    try {
+      settingsFrom({ [key]: value });
+      valid[key] = value;
+    } catch (error) {
+      problems.push(messageOf(error));
+    }
+  }
+  return { valid, problems };
+}
+
+const REPAIR_ADVICE = `Fix: correct that file, in this change or another. If a check that this turns on, or whose exclusions it drops, then fails on code the repair does not touch, an organization owner merges the repair: ${BROKEN_CHECK_GUIDE}. Not a fix: deleting the file.`;
 
 function resolveBaseSettings(
   rootDir: string,
   baseRef: string,
   configPath: string,
-  settingsFrom: (doc?: Record<string, unknown>) => Settings,
+  settingsFrom: SettingsFromLayer,
 ): BaseSettings {
+  const shippedDefaults = { settings: settingsFrom({}), layer: {} };
   const base = readBaseDocument(rootDir, baseRef, configCandidates(configPath));
   if (!base) {
     return {
-      settings: settingsFrom(),
+      ...shippedDefaults,
       source: `the shipped defaults, because the base branch has no ${configPath}`,
       warning: "",
     };
   }
+  let document: Record<string, unknown>;
   try {
-    return {
-      settings: settingsFrom(parseOptionsObject(base.text, base.source)),
-      source: base.source,
-      warning: "",
-    };
+    document = parseOptionsObject(base.text, base.source);
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
     return {
-      settings: settingsFrom(),
+      ...shippedDefaults,
       source: `the shipped defaults, because ${base.source} is invalid`,
-      warning: `${base.source} is invalid (${reason}), so the shipped defaults stand in for it. Fix: correct that file; this change may do it. Not a fix: deleting it.`,
+      warning: `${messageOf(error)}. The shipped defaults stand in for the whole file. ${REPAIR_ADVICE}`,
     };
   }
+  const { valid, problems } = separateInvalidSettings(
+    extractAutomationLayer(document),
+    settingsFrom,
+  );
+  return {
+    settings: settingsFrom(valid),
+    layer: valid,
+    source: base.source,
+    warning:
+      problems.length === 0
+        ? ""
+        : `${base.source} has invalid settings: ${problems.join("; ")}. The shipped default stands in for each; the other settings still apply. ${REPAIR_ADVICE}`,
+  };
 }
 
 export function resolveRunChecks(
@@ -717,25 +753,34 @@ export function resolveRunChecks(
       ? coerceString(options["config-path"], 'options-json "config-path"')
       : (params.configPath ?? "")
     ).trim() || "automation.json";
-  const settingsFrom = (doc?: Record<string, unknown>) =>
-    resolveSettings(
-      { options, automation: extractAutomationLayer(doc) },
-      rootDir,
-      params,
-    );
+  const detectedChecks = new Set<string>(
+    OPTIONAL_REPO_CODE_CHECKS.filter((key) =>
+      detectOptionalRepoCodeCheck(rootDir, key),
+    ),
+  );
+  const settingsFrom: SettingsFromLayer = (automation) =>
+    resolveSettings({ options, automation }, detectedChecks, params);
 
-  const head = settingsFrom(loadAutomationDocument(rootDir, configPath));
+  const head = settingsFrom(
+    extractAutomationLayer(loadAutomationDocument(rootDir, configPath)),
+  );
   const baseRef = (params.baseRef ?? "").trim();
   const base =
     baseRef === ""
       ? undefined
       : resolveBaseSettings(rootDir, baseRef, configPath, settingsFrom);
-  const settings = base
-    ? strictestSettings(
-        withoutChecksOnDeletedFiles(base.settings, rootDir),
-        head,
-      )
-    : head;
+  const settings = base ? strictestSettings(base.settings, head) : head;
+  const setByName = { ...base?.layer, ...options };
+  const removedConfigs = Object.entries(DETECTING_CONFIG_FILES)
+    .map(([check, file]) => ({ check, file }))
+    .filter(
+      ({ check, file }) =>
+        base !== undefined &&
+        settings[check] === "false" &&
+        !Object.hasOwn(setByName, check) &&
+        !fs.existsSync(path.join(rootDir, file)) &&
+        isOnBaseBranch(rootDir, baseRef, file),
+    );
 
   return {
     outputs: {
@@ -746,6 +791,7 @@ export function resolveRunChecks(
     keptFromBase: settingsKeptFromBase(settings, head),
     baseSource: base?.source ?? "",
     baseWarning: base?.warning ?? "",
+    removedConfigs,
   };
 }
 
@@ -775,9 +821,6 @@ export function formatGithubOutput(
   return chunks.join("");
 }
 
-const BROKEN_CHECK_GUIDE =
-  "https://github.com/melodic-software/ci-workflows/blob/main/docs/automation-policy.md#when-a-check-itself-is-broken";
-
 function annotate(level: "notice" | "warning" | "error", text: string): void {
   const data = text
     .replaceAll("%", "%25")
@@ -788,10 +831,16 @@ function annotate(level: "notice" | "warning" | "error", text: string): void {
 
 function reportBaseSettings(resolved: ResolvedRunChecks): void {
   if (resolved.baseWarning !== "") annotate("warning", resolved.baseWarning);
+  for (const { check, file } of resolved.removedConfigs) {
+    annotate(
+      "notice",
+      `${file} is on the base branch but not in this change, so ${check} does not run. Fix: if code that ${check} reads is still here, restore ${file}. Not a fix: keeping the file under another name.`,
+    );
+  }
   if (resolved.keptFromBase.length === 0) return;
   annotate(
     "notice",
-    `this change loosens or replaces check settings from ${resolved.baseSource}. Until it merges, these apply: ${resolved.keptFromBase.join("; ")}. Fix: correct what those checks report. Not a fix: setting the same options in the caller workflow. If a check itself is broken: ${BROKEN_CHECK_GUIDE}`,
+    `this change loosens or replaces check settings from ${resolved.baseSource}. Until it merges, these apply: ${resolved.keptFromBase.join("; ")}. Fix: correct what those checks report. If you mean to change a setting, merge that edit on its own first, with any old exclusion kept beside the new one: ${SETTINGS_GUIDE}. Not a fix: setting the same options in the caller workflow. If a check itself is broken: ${BROKEN_CHECK_GUIDE}`,
   );
 }
 
@@ -820,7 +869,7 @@ if (
   try {
     main();
   } catch (error) {
-    annotate("error", error instanceof Error ? error.message : String(error));
+    annotate("error", messageOf(error));
     process.exitCode = 2;
   }
 }
