@@ -53,9 +53,18 @@ function repositoriesFrom(names) {
   return names.map((fullName, index) => repositoryEntry(fullName, index + 1));
 }
 
-function expectedAcrossPages(count) {
-  const expected = expectedRepositories(count);
-  return { expected, firstPage: repositoriesFrom(expected.slice(0, 100)) };
+function secondPageCase(entry, totalCount = 101) {
+  const expected = expectedRepositories(101);
+  return {
+    expected,
+    pages: [
+      {
+        total_count: 101,
+        repositories: repositoriesFrom(expected.slice(0, 100)),
+      },
+      { total_count: totalCount, repositories: [entry] },
+    ],
+  };
 }
 
 async function runAttestation({
@@ -438,15 +447,9 @@ test("paginates past the manifest size when the App holds more repositories", as
 });
 
 test("paginates a full exact repository set", async () => {
-  const { expected, firstPage } = expectedAcrossPages(101);
-  const secondPage = [repositoryEntry(expected[100], 101)];
-  const result = await runAttestation({
-    expected,
-    pages: [
-      { total_count: 101, repositories: firstPage },
-      { total_count: 101, repositories: secondPage },
-    ],
-  });
+  const result = await runAttestation(
+    secondPageCase(repository("repository-101", 101)),
+  );
   assert.equal(result.metadataCalls.length, 1);
   assert.equal(result.calls.length, 4);
 });
@@ -577,6 +580,32 @@ for (const [name, options, pattern] of [
     },
     /malformed or foreign entry/u,
   ],
+  [
+    "an incomplete page",
+    {
+      expected: expectedRepositories(101),
+      pages: [
+        {
+          total_count: 101,
+          repositories: repositoriesFrom(expectedRepositories(99)),
+        },
+      ],
+    },
+    /page 1 is incomplete/u,
+  ],
+  [
+    "metadata API failures",
+    {
+      metadataRequestError: new Error("API unavailable"),
+      repositoryRequestError: new Error("inventory must not run"),
+    },
+    /metadata request failed: API unavailable/u,
+  ],
+  [
+    "repository inventory API failure",
+    { repositoryRequestError: new Error("repository API unavailable") },
+    /repository API unavailable/u,
+  ],
 ]) {
   test(`fails closed on ${name}`, async () => {
     await assert.rejects(runAttestation(options), pattern);
@@ -584,15 +613,8 @@ for (const [name, options, pattern] of [
 }
 
 test("fails closed on duplicate entries across pages", async () => {
-  const { expected, firstPage } = expectedAcrossPages(101);
   await assert.rejects(
-    runAttestation({
-      expected,
-      pages: [
-        { total_count: 101, repositories: firstPage },
-        { total_count: 101, repositories: [firstPage[0]] },
-      ],
-    }),
+    runAttestation(secondPageCase(repository("repository-1", 1))),
     /duplicate entry/u,
   );
 });
@@ -605,33 +627,16 @@ for (const [name, duplicate] of [
   ],
 ]) {
   test(`fails closed on a duplicate ${name}`, async () => {
-    const { expected, firstPage } = expectedAcrossPages(101);
     await assert.rejects(
-      runAttestation({
-        expected,
-        pages: [
-          { total_count: 101, repositories: firstPage },
-          { total_count: 101, repositories: [duplicate] },
-        ],
-      }),
+      runAttestation(secondPageCase(duplicate)),
       /duplicate entry/u,
     );
   });
 }
 
 test("fails closed when total_count changes", async () => {
-  const { expected, firstPage } = expectedAcrossPages(101);
   await assert.rejects(
-    runAttestation({
-      expected,
-      pages: [
-        { total_count: 101, repositories: firstPage },
-        {
-          total_count: 102,
-          repositories: [repositoryEntry(expected[100], 101)],
-        },
-      ],
-    }),
+    runAttestation(secondPageCase(repository("repository-101", 101), 102)),
     /total_count changed/u,
   );
 });
@@ -648,41 +653,6 @@ test("fails closed when equal-count access changes between observations", async 
   await assert.rejects(
     runAttestation({ snapshots: [first, second] }),
     /changed between consecutive observations/u,
-  );
-});
-
-test("fails closed on an incomplete page", async () => {
-  const expected = expectedRepositories(101);
-  await assert.rejects(
-    runAttestation({
-      expected,
-      pages: [
-        {
-          total_count: 101,
-          repositories: repositoriesFrom(expected.slice(0, 99)),
-        },
-      ],
-    }),
-    /page 1 is incomplete/u,
-  );
-});
-
-test("fails closed on metadata API failures", async () => {
-  await assert.rejects(
-    runAttestation({
-      metadataRequestError: new Error("API unavailable"),
-      repositoryRequestError: new Error("inventory must not run"),
-    }),
-    /metadata request failed: API unavailable/u,
-  );
-});
-
-test("fails closed on repository inventory API failure", async () => {
-  await assert.rejects(
-    runAttestation({
-      repositoryRequestError: new Error("repository API unavailable"),
-    }),
-    /repository API unavailable/u,
   );
 });
 
