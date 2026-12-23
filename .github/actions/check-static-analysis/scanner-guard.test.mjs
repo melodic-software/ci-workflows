@@ -29,6 +29,7 @@ const FAILING_RUNS = {
 
 let repo;
 let fakeBin = "";
+let standardsDir = "";
 let env;
 
 before(() => {
@@ -42,10 +43,14 @@ before(() => {
     "knip.json": "{}\n",
     "main.go": "package main\n",
     "package.json": '{"name":"guard-fixture","type":"module"}\n',
-    "sgconfig.yml": "ruleDirs: [rules]\n",
     "settings.toml": "value = 1\n",
   });
   writeFiles(repo.dir, { "app.py": "VALUE = 2\n" });
+  standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-guard-std-"));
+  writeFiles(standardsDir, {
+    ".hadolint.yaml": "",
+    "components/ast-grep/sgconfig.yaml": "",
+  });
   fakeBin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-guard-bin-"));
   for (const [tool, run] of Object.entries(FAILING_RUNS)) {
     fs.writeFileSync(
@@ -66,6 +71,7 @@ exit ${String(run.status)}
 
 after(() => {
   fs.rmSync(repo.dir, { recursive: true, force: true });
+  fs.rmSync(standardsDir, { recursive: true, force: true });
   fs.rmSync(fakeBin, { recursive: true, force: true });
 });
 
@@ -78,6 +84,7 @@ for (const tool of STATIC_ANALYSIS_TOOLS) {
           tool,
           rootDir: repo.dir,
           mode: "enforcing",
+          standardsDir,
           env,
         }),
       new RegExp(
