@@ -77,8 +77,11 @@ export function computeCleanRevertTree(repoDir, culpritSha) {
   if (!SHA40_RE.test(String(culpritSha || ""))) {
     throw new Error("culpritSha must be a 40-hex commit SHA");
   }
-  const baseSha = gitText(repoDir, ["rev-parse", "HEAD"]).trim();
-  const baseTree = gitText(repoDir, ["rev-parse", "HEAD^{tree}"]).trim();
+  const [baseSha, baseTree] = gitText(repoDir, [
+    "rev-parse",
+    "HEAD",
+    "HEAD^{tree}",
+  ]).split("\n");
   let mergeOut;
   try {
     mergeOut = gitText(repoDir, [
@@ -214,32 +217,27 @@ async function fetchRunAttemptEvidence(github, repo, run) {
     run.id,
     attempt >= 2 ? attempt : undefined,
   );
-  const latestChecks = extractFailingCheckNames(latestJobs);
+  const latest = {
+    attempt,
+    conclusion: "failure",
+    failingChecks: extractFailingCheckNames(latestJobs),
+  };
   if (attempt < 2) {
     return {
-      firstAttempt: {
-        attempt: 1,
-        conclusion: "failure",
-        failingChecks: latestChecks,
-      },
+      firstAttempt: latest,
       latestAttempt: null,
-      failingChecks: latestChecks,
+      failingChecks: latest.failingChecks,
     };
   }
   const firstJobs = await listJobsEvidence(github, repo, run.id, 1);
-  const firstChecks = extractFailingCheckNames(firstJobs);
   return {
     firstAttempt: {
       attempt: 1,
       conclusion: "failure",
-      failingChecks: firstChecks,
+      failingChecks: extractFailingCheckNames(firstJobs),
     },
-    latestAttempt: {
-      attempt,
-      conclusion: String(run.conclusion || "failure"),
-      failingChecks: latestChecks,
-    },
-    failingChecks: latestChecks,
+    latestAttempt: latest,
+    failingChecks: latest.failingChecks,
   };
 }
 
@@ -284,27 +282,6 @@ async function ensureDemotionIssue({
     labels: ["red-main"],
   });
   return created.data.number;
-}
-
-function buildStatusesBySha({
-  range,
-  runOf,
-  evidenceBySha,
-  headChecks,
-  requireConfirmedRerun,
-}) {
-  const statusesBySha = {};
-  for (const sha of range ?? []) {
-    const ev = evidenceBySha[sha];
-    statusesBySha[sha] = classifyCommitStatus({
-      conclusion: runOf(sha)?.conclusion ?? null,
-      firstAttempt: ev?.firstAttempt ?? null,
-      latestAttempt: ev?.latestAttempt ?? null,
-      headFailingChecks: headChecks,
-      requireConfirmedRerun,
-    });
-  }
-  return statusesBySha;
 }
 
 function buildFailureConfirmation({
@@ -443,27 +420,30 @@ async function fetchTargetRunContext({
   };
 }
 
-async function collectRangeEvidence({
+async function classifyRangeStatuses({
   github,
   repo,
   range,
   runOf,
   headSha,
   targetEvidence,
+  requireConfirmedRerun,
 }) {
-  const evidenceBySha = {};
-  for (const sha of range ?? []) {
-    if (sha === headSha && targetEvidence) {
-      evidenceBySha[sha] = targetEvidence;
-      continue;
-    }
-    evidenceBySha[sha] = await fetchRunAttemptEvidence(
-      github,
-      repo,
-      runOf(sha),
-    );
+  const statusesBySha = {};
+  for (const sha of range) {
+    const { firstAttempt, latestAttempt } =
+      sha === headSha
+        ? targetEvidence
+        : await fetchRunAttemptEvidence(github, repo, runOf(sha));
+    statusesBySha[sha] = classifyCommitStatus({
+      conclusion: runOf(sha)?.conclusion ?? null,
+      firstAttempt,
+      latestAttempt,
+      headFailingChecks: targetEvidence.failingChecks,
+      requireConfirmedRerun,
+    });
   }
-  return evidenceBySha;
+  return statusesBySha;
 }
 
 async function resolveRedMainAttribution({
@@ -492,23 +472,20 @@ async function resolveRedMainAttribution({
         commits: commits.map((c) => ({ sha: c.sha, parentSha: c.parentSha })),
       })
     : null;
-  const evidenceBySha = await collectRangeEvidence({
-    github,
-    repo,
-    range,
-    runOf,
-    headSha,
-    targetEvidence,
-  });
-  const statusesBySha = buildStatusesBySha({
-    range,
-    runOf,
-    evidenceBySha,
-    headChecks,
-    requireConfirmedRerun: config.requireConfirmedRerun,
-  });
   const attribution = range
-    ? attributeRedMainCulprit({ baseGreenSha, range, statusesBySha })
+    ? attributeRedMainCulprit({
+        baseGreenSha,
+        range,
+        statusesBySha: await classifyRangeStatuses({
+          github,
+          repo,
+          range,
+          runOf,
+          headSha,
+          targetEvidence,
+          requireConfirmedRerun: config.requireConfirmedRerun,
+        }),
+      })
     : {
         culpritSha: null,
         transitions: [],
@@ -681,27 +658,17 @@ async function findExistingRevertBranchSha(github, repo, branch) {
 
 async function createRevertTreeEntries(github, repo, changes) {
   const treeEntries = [];
-  for (const change of changes) {
-    if (change.content === null) {
-      treeEntries.push({
-        path: change.path,
-        mode: change.mode,
-        type: "blob",
-        sha: null,
+  for (const { path, mode, content } of changes) {
+    let sha = null;
+    if (content !== null) {
+      const blob = await github.rest.git.createBlob({
+        ...repo,
+        content: Buffer.from(content).toString("base64"),
+        encoding: "base64",
       });
-      continue;
+      sha = blob.data.sha;
     }
-    const blob = await github.rest.git.createBlob({
-      ...repo,
-      content: Buffer.from(change.content).toString("base64"),
-      encoding: "base64",
-    });
-    treeEntries.push({
-      path: change.path,
-      mode: change.mode,
-      type: "blob",
-      sha: blob.data.sha,
-    });
+    treeEntries.push({ path, mode, type: "blob", sha });
   }
   return treeEntries;
 }

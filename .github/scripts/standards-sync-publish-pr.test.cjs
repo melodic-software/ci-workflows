@@ -5,14 +5,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const test = require("node:test");
-const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const {
   FIXTURE_BRANCH,
   FIXTURE_PATH,
   FIXTURE_CONTENT,
   SYNC_BRANCH,
   assertQuiet,
-  prepareSync,
+  preparedCopy,
   fakeGithub,
   runPublish,
   callNames,
@@ -31,8 +30,7 @@ const staleBranch = (prepared) => ({
 });
 
 test("Open or update reviewed sync PR creates the branch and PR from the prepared tree and logs no target content", async () => {
-  const root = makeTemporaryDirectory("sync-quiet-log-");
-  const prepared = prepareSync(root);
+  const { root, prepared } = preparedCopy();
   const run = await runPublish(root, prepared, fakeGithub({}));
   assertQuiet(run.logs);
   const tree = callArgs(run, "createTree");
@@ -67,8 +65,7 @@ test("Open or update reviewed sync PR creates the branch and PR from the prepare
 });
 
 test("Open or update reviewed sync PR leaves a branch that already holds the sync and only refreshes its PR", async () => {
-  const root = makeTemporaryDirectory("sync-quiet-log-");
-  const prepared = prepareSync(root);
+  const { root, prepared } = preparedCopy();
   const head = "d".repeat(40);
   const run = await runPublish(
     root,
@@ -92,8 +89,7 @@ test("Open or update reviewed sync PR leaves a branch that already holds the syn
 });
 
 test("Open or update reviewed sync PR force-resets a stale branch onto the default branch head", async () => {
-  const root = makeTemporaryDirectory("sync-quiet-log-");
-  const prepared = prepareSync(root);
+  const { root, prepared } = preparedCopy();
   const run = await runPublish(
     root,
     prepared,
@@ -119,8 +115,7 @@ test("Open or update reviewed sync PR force-resets a stale branch onto the defau
 });
 
 test("Open or update reviewed sync PR resets the branch to the default branch and opens no PR when nothing changed", async () => {
-  const root = makeTemporaryDirectory("sync-quiet-log-");
-  const prepared = prepareSync(root);
+  const { root, prepared } = preparedCopy();
   prepared.outputs.tree = prepared.outputs["base-tree"];
   const run = await runPublish(
     root,
@@ -171,8 +166,7 @@ for (const [
   { stale = false, prExists = false, fixture },
 ] of failingCalls) {
   test(`a failed ${call} call fails the step naming only "${operation}" and its status`, async () => {
-    const root = makeTemporaryDirectory("sync-quiet-log-");
-    const prepared = prepareSync(root, fixture);
+    const { root, prepared } = preparedCopy(fixture);
     const run = await runPublish(
       root,
       prepared,
