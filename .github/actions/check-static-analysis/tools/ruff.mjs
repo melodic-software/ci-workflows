@@ -18,6 +18,7 @@ import {
 
 const PINNED_RUFF_VERSION = "0.17.8";
 const COMPLEXITY_RULE_CODES = Object.freeze(["C901", "PLR0913"]);
+const SYNTAX_ERROR_CODE = "invalid-syntax";
 const MIN_RUFF_PYTHON_MINOR = 7;
 const MAX_RUFF_PYTHON_MINOR = 15;
 const MAX_EXTEND_DEPTH = 10;
@@ -394,6 +395,64 @@ export function resolveRuffInvocation(rootDir, standardsDir, env) {
   return { cmd, configPath, extendSelect, targetVersion };
 }
 
+function resolvedSettingsArgs({ configPath, targetVersion }) {
+  return [
+    ...(configPath ? ["--config", configPath] : []),
+    ...(targetVersion ? ["--target-version", targetVersion] : []),
+  ];
+}
+
+function describeFormatFix(rootDir, standardsDir, inv, file) {
+  const fromStandards =
+    standardsDir !== "" && inv.configPath.startsWith(standardsDir);
+  const configPath = fromStandards
+    ? `"$STANDARDS_DIR/${path.relative(standardsDir, inv.configPath)}"`
+    : inv.configPath && path.relative(rootDir, inv.configPath);
+  const command = [
+    ...inv.cmd,
+    "format",
+    ...resolvedSettingsArgs({ ...inv, configPath }),
+    file,
+  ].join(" ");
+  const setup = fromStandards
+    ? " with STANDARDS_DIR set to a checkout of melodic-software/standards"
+    : "";
+  return `File is not formatted. Fix: run \`${command}\`${setup}.`;
+}
+
+function runRuffFormat(cwd, targets, inv, env, standardsDir) {
+  const findings = runScanner({
+    tool: "ruff",
+    command: [
+      ...inv.cmd,
+      "format",
+      "--check",
+      "--force-exclude",
+      "--output-format=json",
+      ...resolvedSettingsArgs(inv),
+      ...targets,
+    ],
+    cwd,
+    env,
+    findingsExitCodes: [1, 2],
+    parse: ({ stdout, stderr }) => {
+      assertValidJsonPayload("ruff", stdout, "array", stderr);
+      return parseRuffJsonFindings(stdout, cwd);
+    },
+  });
+  return findings
+    .filter(({ code }) => code !== SYNTAX_ERROR_CODE)
+    .map((finding) =>
+      finding.code === "unformatted"
+        ? {
+            ...finding,
+            code: "format",
+            message: describeFormatFix(cwd, standardsDir, inv, finding.file),
+          }
+        : finding,
+    );
+}
+
 /**
  * Execute `ruff check --output-format=json` over `targets` in `cwd`, failing closed on execution/parse errors.
  * @param {string} cwd
@@ -401,11 +460,13 @@ export function resolveRuffInvocation(rootDir, standardsDir, env) {
  * @param {{ readonly cmd: readonly string[]; readonly configPath: string; readonly extendSelect: readonly string[]; readonly targetVersion?: string }} inv
  * @param {NodeJS.ProcessEnv} env
  */
-function runRuff(cwd, targets, inv, env) {
-  if (targets.length === 0) return [];
-  const command = [...inv.cmd, "check", "--output-format=json"];
-  if (inv.configPath) command.push("--config", inv.configPath);
-  if (inv.targetVersion) command.push("--target-version", inv.targetVersion);
+function runRuffCheck(cwd, targets, inv, env) {
+  const command = [
+    ...inv.cmd,
+    "check",
+    "--output-format=json",
+    ...resolvedSettingsArgs(inv),
+  ];
   if (inv.extendSelect.length > 0) {
     command.push("--extend-select", inv.extendSelect.join(","));
   }
@@ -440,8 +501,12 @@ export function checkRuff(ctx) {
     filePattern: PY_PATTERN,
     emptyMessage: "No Python files found",
     scanDir: (cwd, targets) => {
+      if (targets.length === 0) return [];
       if (!inv) inv = resolveRuffInvocation(rootDir, standardsDir, env);
-      return runRuff(cwd, targets, inv, env);
+      return [
+        ...runRuffCheck(cwd, targets, inv, env),
+        ...runRuffFormat(cwd, targets, inv, env, standardsDir),
+      ];
     },
   });
 }

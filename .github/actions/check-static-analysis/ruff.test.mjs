@@ -210,3 +210,136 @@ test("ruff honors consumer requires-python for stdlib import sorting and respect
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+const FORMATTED = 'x = {"a": 1}\n';
+const UNFORMATTED = "x = {  'a':1 }\n";
+
+function checkFormatFixture(t, { files, changes = {}, ...options }) {
+  const { dir, gitEnv } = initFixtureRepo(files);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const [rel, content] of Object.entries(changes)) {
+    fs.writeFileSync(path.join(dir, rel), content, "utf8");
+  }
+  execFileSync("git", ["add", "."], { cwd: dir, env: gitEnv });
+  const env = { ...gitEnv, ...options.env };
+  const run = () =>
+    runStaticAnalysisCheck({
+      tool: "ruff",
+      rootDir: dir,
+      mode: options.mode ?? "enforcing",
+      baseRef: "HEAD",
+      standardsDir: options.standardsDir ?? "",
+      env,
+    });
+  return { dir, env, run };
+}
+
+const blockedRules = (result) =>
+  result.blockingFindings.map(({ file, code }) => `${file} ${code}`);
+
+function runNamedFix({ message }, { dir, env }) {
+  const [, command] = /Fix: run `([^`]+)`/u.exec(message) ?? [];
+  assert.match(command, /\bformat\b.* app\.py$/u);
+  execFileSync("bash", ["-c", command], { cwd: dir, env, stdio: "pipe" });
+}
+
+test("ruff reports an unformatted file as the rule format, and a formatted file passes", (t) => {
+  const { run } = checkFormatFixture(t, {
+    files: { "bad.py": UNFORMATTED, "good.py": FORMATTED },
+  });
+  assert.deepEqual(blockedRules(run()), ["bad.py format"]);
+});
+
+test("the fix that the format finding names clears it, with the settings that judged the file", (t) => {
+  const singleQuotes = '[format]\nquote-style = "single"\n';
+  const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-std-"));
+  t.after(() => fs.rmSync(standardsDir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(standardsDir, "ruff.toml"), singleQuotes);
+
+  for (const { files, standards } of [
+    { files: {} },
+    { files: { "ruff.toml": singleQuotes } },
+    {
+      files: {
+        "ruff.toml": singleQuotes,
+        "pyproject.toml": '[project]\nrequires-python = ">=3.14"\n',
+      },
+    },
+    { files: {}, standards: standardsDir },
+  ]) {
+    const fixture = checkFormatFixture(t, {
+      files: {
+        ...files,
+        "app.py": `${UNFORMATTED}try:\n    pass\nexcept (OSError, ValueError):\n    pass\n`,
+      },
+      standardsDir: standards,
+      env: standards ? { STANDARDS_DIR: standards } : {},
+    });
+    const [finding] = fixture.run().blockingFindings;
+    assert.equal(finding.code, "format");
+    runNamedFix(finding, fixture);
+    assert.deepEqual(fixture.run().blockingFindings, []);
+  }
+});
+
+test("ruff auto mode blocks a file that became unformatted, and not one that already was", (t) => {
+  const { run } = checkFormatFixture(t, {
+    files: {
+      "old.py": UNFORMATTED,
+      "edited.py": FORMATTED,
+      "untouched.py": UNFORMATTED,
+    },
+    changes: {
+      "old.py": `${UNFORMATTED}y  = 2\n`,
+      "edited.py": UNFORMATTED,
+      "new.py": UNFORMATTED,
+    },
+    mode: "auto",
+  });
+  const result = run();
+  assert.deepEqual(blockedRules(result), ["edited.py format", "new.py format"]);
+  assert.deepEqual(
+    result.advisoryFindings.map(({ file }) => file),
+    ["old.py"],
+  );
+});
+
+test("ruff does not judge the format of a file that the config excludes from formatting", (t) => {
+  const { run } = checkFormatFixture(t, {
+    files: {
+      "ruff.toml": '[format]\nexclude = ["quoted/**"]\n',
+      "quoted/upstream.py": "print( missing )\n",
+      "app.py": UNFORMATTED,
+    },
+  });
+  assert.deepEqual(blockedRules(run()), [
+    "quoted/upstream.py F821",
+    "app.py format",
+  ]);
+});
+
+test("a disabled ruff toggle also turns the format pass off", (t) => {
+  const { run } = checkFormatFixture(t, {
+    files: { "app.py": UNFORMATTED },
+    env: { STATIC_ANALYSIS_ENABLED_RUFF: "false" },
+  });
+  assert.equal(run(), undefined);
+});
+
+test("ruff reports a syntax error once, not again from the format pass", (t) => {
+  const { run } = checkFormatFixture(t, { files: { "app.py": "def (\n" } });
+  const findings = run().blockingFindings.map(
+    ({ code, line, message }) => `${code} ${String(line)} ${message}`,
+  );
+  assert.ok(findings.some((finding) => finding.startsWith("invalid-syntax 1")));
+  assert.deepEqual(findings, [...new Set(findings)]);
+});
+
+test("ruff auto mode passes a change that repairs a syntax error on the base", (t) => {
+  const { run } = checkFormatFixture(t, {
+    files: { "app.py": "def (\n" },
+    changes: { "app.py": FORMATTED },
+    mode: "auto",
+  });
+  assert.equal(run().ok, true);
+});
