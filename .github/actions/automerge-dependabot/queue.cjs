@@ -252,6 +252,44 @@ async function skipReason({ prQuery, pr, inputs, policyFailure }) {
   });
 }
 
+async function refusePull({ ops, core, pr, reason }) {
+  core.notice(`#${pr.number} left alone: ${reason}.`);
+  // Only a push by someone without write access turns auto-merge off, so an earlier arm stays:
+  // https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/automatically-merging-a-pull-request#about-auto-merge
+  if (pr.auto_merge) {
+    try {
+      await ops.disarm(pr.node_id);
+      core.notice(
+        `Disarmed the auto-merge armed on an earlier head of #${pr.number}.`,
+      );
+    } catch (error) {
+      core.warning(
+        `Could not disarm #${pr.number}, which fails the gate: ${error.message}`,
+      );
+      return "failed";
+    }
+  }
+  return "skipped";
+}
+
+async function mergePull({ ops, core, pr, strategy, appSlug }) {
+  const variables = { id: pr.node_id, head: pr.head.sha };
+  let outcome;
+  try {
+    outcome = await MERGE_STRATEGY_HANDLERS[strategy]({
+      ops,
+      pr,
+      appSlug,
+      variables,
+    });
+  } catch (error) {
+    warnArmFailure(core, pr, error, appSlug);
+    return "failed";
+  }
+  logMergeSuccess(core, pr, strategy, outcome);
+  return "queued";
+}
+
 async function queueOne({
   github,
   app,
@@ -265,25 +303,7 @@ async function queueOne({
   const ops = createMergeOps(app);
   const prQuery = { github, context: { repo }, pullNumber: pr.number };
   const reason = await skipReason({ prQuery, pr, inputs, policyFailure });
-  if (reason) {
-    core.notice(`#${pr.number} left alone: ${reason}.`);
-    // Only a push by someone without write access turns auto-merge off, so an earlier arm stays:
-    // https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/automatically-merging-a-pull-request#about-auto-merge
-    if (pr.auto_merge) {
-      try {
-        await ops.disarm(pr.node_id);
-        core.notice(
-          `Disarmed the auto-merge armed on an earlier head of #${pr.number}.`,
-        );
-      } catch (error) {
-        core.warning(
-          `Could not disarm #${pr.number}, which fails the gate: ${error.message}`,
-        );
-        return "failed";
-      }
-    }
-    return "skipped";
-  }
+  if (reason) return refusePull({ ops, core, pr, reason });
   const ci = await latestCiStatus(github, repo, pr.head.sha);
   if (ci?.status !== "completed" || ci.conclusion !== "success") {
     if (
@@ -305,22 +325,13 @@ async function queueOne({
     core.info(`#${pr.number} is already in the merge queue.`);
     return "skipped";
   }
-  const strategy = resolveMergeStrategy(state);
-  const variables = { id: pr.node_id, head: pr.head.sha };
-  let outcome;
-  try {
-    outcome = await MERGE_STRATEGY_HANDLERS[strategy]({
-      ops,
-      pr,
-      appSlug,
-      variables,
-    });
-  } catch (error) {
-    warnArmFailure(core, pr, error, appSlug);
-    return "failed";
-  }
-  logMergeSuccess(core, pr, strategy, outcome);
-  return "queued";
+  return mergePull({
+    ops,
+    core,
+    pr,
+    strategy: resolveMergeStrategy(state),
+    appSlug,
+  });
 }
 
 async function runQueue({
@@ -414,9 +425,14 @@ async function runQueueWithBudget({
 }
 
 module.exports = {
+  CI_STATUS,
   MERGE_STRATEGIES,
   checkOpenDependabotPrs,
+  createMergeOps,
+  mergePull,
+  refusePull,
   resolveMergeStrategy,
   runQueue,
   runQueueWithBudget,
+  skipReason,
 };
