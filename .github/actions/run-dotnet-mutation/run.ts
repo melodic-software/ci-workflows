@@ -17,21 +17,11 @@ export interface DotnetMutationDeps {
   readonly writeStdout?: (chunk: string) => void;
 }
 
-function defaultSpawn(
-  command: string,
-  args: readonly string[],
-  options: {
-    readonly cwd?: string;
-    readonly env: NodeJS.ProcessEnv;
-    readonly stdio: "inherit";
-  },
-): Pick<SpawnSyncReturns<string>, "status"> {
-  return spawnSync(command, [...args], {
-    ...(options.cwd ? { cwd: options.cwd } : {}),
-    env: options.env,
-    stdio: options.stdio,
-  });
-}
+const defaultSpawn: NonNullable<DotnetMutationDeps["spawn"]> = (
+  command,
+  args,
+  options,
+) => spawnSync(command, args, options);
 
 function isExecutable(filePath: string): boolean {
   try {
@@ -40,6 +30,44 @@ function isExecutable(filePath: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** The version `dotnet tool install --tool-path` left in `toolDir`; undefined when its store names none. */
+function installedStrykerVersion(toolDir: string): string | undefined {
+  try {
+    return fs.readdirSync(path.join(toolDir, ".store", "dotnet-stryker"))[0];
+  } catch {
+    return undefined;
+  }
+}
+
+function ensureStryker(
+  spawn: NonNullable<DotnetMutationDeps["spawn"]>,
+  env: NodeJS.ProcessEnv,
+  toolDir: string,
+  version: string,
+): number {
+  const dotnetTool = (...args: readonly string[]): number =>
+    spawn("dotnet", ["tool", ...args], { env, stdio: "inherit" }).status ?? 1;
+  if (isExecutable(path.join(toolDir, "dotnet-stryker"))) {
+    const installed = installedStrykerVersion(toolDir);
+    if (installed === undefined || installed === version) return 0;
+    const removed = dotnetTool(
+      "uninstall",
+      "dotnet-stryker",
+      "--tool-path",
+      toolDir,
+    );
+    if (removed !== 0) return removed;
+  }
+  return dotnetTool(
+    "install",
+    "dotnet-stryker",
+    "--tool-path",
+    toolDir,
+    "--version",
+    version,
+  );
 }
 
 function findFirstMarkdownFile(rootDir: string): string | undefined {
@@ -82,22 +110,8 @@ export function runDotnetMutation(
 
   fs.mkdirSync(toolDir, { recursive: true });
   const strykerBin = path.join(toolDir, "dotnet-stryker");
-  if (!isExecutable(strykerBin)) {
-    const install = spawn(
-      "dotnet",
-      [
-        "tool",
-        "install",
-        "dotnet-stryker",
-        "--tool-path",
-        toolDir,
-        "--version",
-        strykerVersion,
-      ],
-      { env, stdio: "inherit" },
-    );
-    if (install.status !== 0) return install.status ?? 1;
-  }
+  const ensured = ensureStryker(spawn, env, toolDir, strykerVersion);
+  if (ensured !== 0) return ensured;
 
   if (env.GITHUB_PATH) {
     fs.appendFileSync(env.GITHUB_PATH, `${toolDir}\n`);

@@ -365,7 +365,7 @@ jobs:
           overwrite: false
 
       - name: Write triage step summary
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
         uses: $/.github/actions/run-automation-core
         with:
           command: render-summary
@@ -377,7 +377,7 @@ jobs:
         continue-on-error: true
         uses: $/.github/actions/publish-stage-telemetry
         with:
-          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"triage-work-item","task-name":"work-triage","stage":"work-triage","capability":"work-triage","task-result":{0},"entity-kind":"issue","entity-id":{1},"parent-traceparent":{2},"artifact-name":{3},"file-stem":{4},"include-rollup":"true","retention-days":"7"}}', toJSON(steps.apply.outputs.triage-applied == 'true' && 'success' || 'failure'), toJSON(needs.resolve-config.outputs.issue-number), toJSON(needs.resolve-config.outputs.traceparent), toJSON(format('automation-otel-triage-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('triage-{0}-{1}', github.run_id, github.run_attempt))) }}
+          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"triage-work-item","task-name":"work-triage","stage":"work-triage","capability":"work-triage","task-result":{0},"entity-kind":"issue","entity-id":{1},"parent-traceparent":{2},"artifact-name":{3},"file-stem":{4},"include-rollup":"true","retention-days":"7"}}', toJSON(steps.mint.outputs.skip-status == 'skipped-kill-switch' && 'skipped' || (steps.apply.outputs.triage-applied == 'true' && 'success' || 'failure')), toJSON(needs.resolve-config.outputs.issue-number), toJSON(needs.resolve-config.outputs.traceparent), toJSON(format('automation-otel-triage-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('triage-{0}-{1}', github.run_id, github.run_attempt))) }}
 
       - name: Revoke triage write lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

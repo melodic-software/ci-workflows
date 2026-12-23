@@ -109,3 +109,48 @@ test("runDotnetMutation propagates non-zero exit when fail-on-threshold is true"
   );
   assert.equal(rc, 3);
 });
+
+test("runDotnetMutation runs the requested version when the tool path holds another one", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dotnet-mutation-pin-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const toolDir = path.join(dir, "tools");
+  const strykerBin = path.join(toolDir, "dotnet-stryker");
+  const store = path.join(toolDir, ".store", "dotnet-stryker");
+  const calls: string[] = [];
+  const runVersion = (version: string) =>
+    runDotnetMutation(
+      {
+        TOOL_DIR: toolDir,
+        REPORT_DIR: path.join(dir, "report"),
+        STRYKER_VERSION: version,
+      },
+      {
+        writeStdout: () => {},
+        spawn: (command, args) => {
+          const verb = args[1] ?? "";
+          calls.push(
+            command === strykerBin ? fs.readFileSync(command, "utf8") : verb,
+          );
+          if (verb === "uninstall") {
+            fs.rmSync(strykerBin);
+            fs.rmSync(store, { recursive: true });
+          }
+          if (verb === "install") {
+            fs.mkdirSync(path.join(store, version), { recursive: true });
+            fs.writeFileSync(strykerBin, version, { mode: 0o755 });
+          }
+          return { status: 0 };
+        },
+      },
+    );
+
+  assert.deepEqual(["5.2.0", "5.2.0", "5.1.0"].map(runVersion), [0, 0, 0]);
+  assert.deepEqual(calls, [
+    "install",
+    "5.2.0",
+    "5.2.0",
+    "uninstall",
+    "install",
+    "5.1.0",
+  ]);
+});

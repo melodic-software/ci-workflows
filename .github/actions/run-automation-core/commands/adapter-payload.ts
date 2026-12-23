@@ -24,16 +24,10 @@ import { MODEL_CATALOG } from "#automation-core/config";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readPayload } from "./payload.ts";
 
+export { toNonEmptyStrings as toStringArray } from "./payload.ts";
 export { DEFAULT_MAX_TURNS, DEFAULT_TIMEOUT_MINUTES, inferWorkTypeForStage };
 
 const MS_PER_MINUTE = 60_000;
-
-export function toStringArray(raw: unknown): readonly string[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.filter(
-    (item): item is string => typeof item === "string" && item !== "",
-  );
-}
 
 export function mapCredentialKindToAuthMode(
   rawKind: unknown,

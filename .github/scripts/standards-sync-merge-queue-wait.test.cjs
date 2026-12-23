@@ -44,7 +44,15 @@ function stepIndex(name) {
   return workflowLines.findIndex((line) => line.includes(`- name: ${name}`));
 }
 
-test("the merge-queue check runs before the target checkout", () => {
+test("the merge-queue check runs before the engine install and the target checkout", () => {
+  const syncJob = workflow.slice(workflow.indexOf("\n  sync:\n"));
+  const queueAt = syncJob.indexOf("- name: Check whether a sync PR is in");
+  const installAt = syncJob.indexOf("- name: Install engine dependencies");
+  assert.ok(queueAt !== -1 && queueAt < installAt);
+  assert.match(
+    syncJob.slice(installAt).split("\n")[1],
+    /if: steps\.engine\.outputs\.node == 'true' && steps\.merge-queue\.outputs\.queued != 'true'$/u,
+  );
   const checkoutIndex = stepIndex("Check out target");
   assert.notEqual(checkoutIndex, -1);
   assert.ok(queueStepIndex < checkoutIndex);

@@ -2,8 +2,9 @@ name: Scan Upload
 description: >
   Before an actions/upload-artifact step: run claude-code-plugins'
   lib/publish-gate.mjs scanLeak over every file the upload is about to send,
-  with the same `path` input. The gate is `gate-path` when set, else that
-  repository's default-branch tip, fetched at scan time. A credential, a hidden
+  with the same `path` input. The gate is `gate-path` when set, else the one at
+  the commit pinned in scan.cjs, fetched at scan time and checked against its
+  SHA-256, so new rules apply when that pin moves. A credential, a hidden
   assignment, a link, a compressed file, a glob or an unreadable gate fails the
   step and sets no `clean` output; the upload's `if:` must require
   clean == 'true', so a hit withholds it even under always() or
@@ -19,8 +20,9 @@ inputs:
     description: >
       A lib/publish-gate.mjs the caller trusts, such as one in a checkout of
       its default branch (never one the pull request or a model step could
-      have written). Empty (the default) fetches claude-code-plugins'
-      default-branch tip. Either gate must import only node: builtins.
+      have written). Empty (the default) fetches claude-code-plugins' gate at
+      the commit pinned in scan.cjs. Either gate must import only node:
+      builtins.
     required: false
     default: ""
   hide-trace-ids:

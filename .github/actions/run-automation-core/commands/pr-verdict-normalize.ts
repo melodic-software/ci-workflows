@@ -10,17 +10,15 @@ import type {
   SecurityReviewFileInput,
   StageLegOutcomeInput,
 } from "#automation-core";
+import { toStrings } from "./payload.ts";
+
+export { toStrings as toStringArray };
 
 export type NormalizedPrFile = SecurityReviewFileInput & {
   readonly additions: number;
   readonly deletions: number;
   readonly changes: number;
 };
-
-export function toStringArray(raw: unknown): readonly string[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((item): item is string => typeof item === "string");
-}
 
 export function normalizePrFiles(raw: unknown): readonly NormalizedPrFile[] {
   if (!Array.isArray(raw)) return [];
@@ -78,7 +76,7 @@ export function normalizeOpenPrList(
         ? { headBranch: String(rec.headBranch ?? rec.headRef) }
         : {}),
       ...(typeof rec.title === "string" ? { title: rec.title } : {}),
-      changedFiles: toStringArray(rec.changedFiles ?? rec.files),
+      changedFiles: toStrings(rec.changedFiles ?? rec.files),
     });
   }
   return list;

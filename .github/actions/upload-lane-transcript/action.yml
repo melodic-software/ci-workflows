@@ -45,7 +45,8 @@ inputs:
   gate-path:
     description: >-
       scan-upload's `gate-path`: a lib/publish-gate.mjs the caller trusts.
-      Empty (the default) fetches claude-code-plugins' default-branch tip.
+      Empty (the default) fetches claude-code-plugins' gate at the commit
+      scan-upload pins.
     required: false
     default: ""
   transcript-format:

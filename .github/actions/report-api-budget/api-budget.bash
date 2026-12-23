@@ -13,7 +13,7 @@ API_BUDGET_ROUTE='function api_words(   w, i, n) {
     if (r == "" || length(r) > 80) return 0
     api_words()
     n = split(r, s, "/")
-    for (i = 1; i <= n; i++) if (!(s[i] in API_WORD)) return 0
+    for (i = 1; i <= n; i++) if (!(s[i] in API_WORD) && !(i > 1 && s[i - 1] == "workflows" && s[i] ~ /^[a-z0-9][a-z0-9_-]*\.ya?ml$/)) return 0
     return 1
   }
   function api_route(u,   n, s, i, seg, out, tail, name, host, rest) {

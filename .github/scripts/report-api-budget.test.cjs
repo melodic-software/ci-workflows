@@ -499,3 +499,29 @@ test("api_budget_emit reads readings with a route as it reads those without", ()
     `${NOTICE}token=github-token ${WHERE} limit=1000 remaining=980 used=20 reset=${RESET} resource=core cost=10\n`,
   );
 });
+
+test("a route setup-api-budget's copy records keeps its workflow file name in this report", () => {
+  const dir = makeTemporaryDirectory("api-budget-workflow-route-");
+  const recorded = "repos/{repo}/actions/workflows/pr-verify.yml/runs";
+  const file = path.join(dir, "r.http");
+  fs.writeFileSync(file, `${head({ used: 5 })}{}\n`);
+  const recorder = path.join(ACTION_DIR, "..", "setup-api-budget");
+  const script = `. "$1/api-budget.bash"
+    route=$(api_budget_route api repos/o/r/actions/workflows/pr-verify.yml/runs)
+    api_budget_read github-token "$2" "$route"`;
+  execFileSync("bash", ["-c", script, "_", recorder, file], {
+    env: { PATH: process.env.PATH, RUNNER_TEMP: dir },
+  });
+  assert.equal(state(dir), `200 1000 995 5 ${RESET} core ${recorded}\n`);
+  const { out } = runAction(dir);
+  assert.ok(out.includes(`${ROUTES}github-token ${recorded}=1\n`), out);
+
+  routeLines(dir, [
+    [1, `200 na na na na core repos/{repo}/actions/workflows/Secret.yml/runs`],
+    [1, `200 na na na na core repos/{repo}/actions/pr-verify.yml`],
+  ]);
+  assert.equal(
+    bash(dir, "api_budget_emit_routes github-token").stdout,
+    `${ROUTES}github-token other=2\n`,
+  );
+});
