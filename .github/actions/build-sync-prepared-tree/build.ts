@@ -66,7 +66,11 @@ export function buildSyncPreparedTree(
   }
 
   try {
-    fs.copyFileSync(path.join(gitDir, "index"), indexFile);
+    const sourceIndex = path.join(gitDir, "index");
+    const { mtimeNs } = fs.statSync(sourceIndex, { bigint: true });
+    const mtimeWholeSeconds = Number(mtimeNs / 1_000_000_000n);
+    fs.copyFileSync(sourceIndex, indexFile);
+    fs.utimesSync(indexFile, mtimeWholeSeconds, mtimeWholeSeconds);
   } catch {
     return fail("copy the target's git index", writeStdout);
   }
