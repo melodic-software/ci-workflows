@@ -216,11 +216,11 @@ init_repo "$only"
 printf '%s\n' 'C:/Users/...' >"$only/placeholder.md"
 stage_all "$only"
 run_driver "$only"
-if [[ "$SCAN_STATUS" -ne 0 ]]; then
+if [[ "$SCAN_STATUS" -eq 0 ]]; then
+  printf 'PASS: ellipsis-only repo exits 0\n'
+else
   fail "ellipsis-only repo exited $SCAN_STATUS"
   printf '%s\n' "$SCAN_OUTPUT" >&2
-else
-  printf 'PASS: ellipsis-only repo exits 0\n'
 fi
 
 fail_closed="$(
@@ -230,10 +230,10 @@ fail_closed="$(
   source "$here/check-machine-specific-paths.sh"
   filter_machine_path_hits "$HPP_WIN_USER_BODY" <<<"notes.md:1:nothing to see here"
 )"
-if [[ "$fail_closed" != "notes.md:1:nothing to see here" ]]; then
-  fail "span extractor returning nothing must stay a finding: ${fail_closed:-<empty>}"
-else
+if [[ "$fail_closed" == "notes.md:1:nothing to see here" ]]; then
   printf 'PASS: extractor miss fails closed\n'
+else
+  fail "span extractor returning nothing must stay a finding: ${fail_closed:-<empty>}"
 fi
 
 default_extensions="$(awk '/^  extensions:/ {f=1} f && /default: >-/ {d=1; next} d && /^  exclude:/ {exit} d {gsub(/^ +/, ""); printf "%s ", $0}' "$here/action.yml")"
@@ -242,11 +242,11 @@ init_repo "$tmpl_repo"
 printf '%s\n' 'windowsHome = {{ promptStringOnce . "windowsHome" "Windows home" "C:/Us''ers/Alice" | quote }}' >"$tmpl_repo/.chezmoi.toml.tmpl"
 stage_all "$tmpl_repo"
 run_driver "$tmpl_repo" "$default_extensions"
-if [[ "$SCAN_STATUS" -ne 1 ]]; then
+if [[ "$SCAN_STATUS" -eq 1 ]]; then
+  printf 'PASS: default extensions scan a .toml.tmpl\n'
+else
   fail "default extensions must scan *.toml.tmpl (status $SCAN_STATUS, extensions: ${default_extensions:-<empty>})"
   printf '%s\n' "$SCAN_OUTPUT" >&2
-else
-  printf 'PASS: default extensions scan a .toml.tmpl\n'
 fi
 
 if [[ "$failures" -gt 0 ]]; then
