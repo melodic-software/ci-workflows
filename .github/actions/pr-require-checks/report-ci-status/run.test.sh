@@ -250,6 +250,26 @@ run_named_lanes_case "a second JSON value fails closed" 1 "results must be one J
 run_named_lanes_case "malformed JSON fails closed" 1 "results must be one JSON object (jq: parse error: " \
   '{"lint":' '{}'
 
+scoped_needs_json() {
+  jq -n --arg scope "$1" --argjson outputs "$2" \
+    '{scope: {result: $scope, outputs: $outputs}, test: {result: "skipped", outputs: {}}}'
+}
+
+scope_options='{"scope-job":"scope","scope-map":{"test":"code"}}'
+run_named_lanes_case "the scope job's results output allows a skip" 0 "All jobs passed." \
+  "$(scoped_needs_json success '{"results":"{\"code\":\"false\"}"}')" "$scope_options"
+run_named_lanes_case "the scope job's results output refuses a skip" 1 "Skipped but required: test. " \
+  "$(scoped_needs_json success '{"results":"{\"code\":\"true\"}"}')" "$scope_options"
+run_named_lanes_case "a scope job that failed without outputs is named" 1 "Failed: scope. " \
+  "$(scoped_needs_json failure '{}')" "$scope_options"
+run_named_lanes_case "a results output that is not a JSON object allows no skip" 1 "Skipped but required: test. " \
+  "$(scoped_needs_json success '{"results":"5"}')" "$scope_options"
+run_named_lanes_case "a scope job with one output per filter group allows a skip" 0 "All jobs passed." \
+  "$(scoped_needs_json success '{"code":"false"}')" "$scope_options"
+run_named_lanes_case "scope-outputs wins over the scope job's results output" 1 "Skipped but required: test. " \
+  "$(scoped_needs_json success '{"results":"{\"code\":\"false\"}"}')" \
+  '{"scope-job":"scope","scope-map":{"test":"code"},"scope-outputs":{"code":"true"}}'
+
 run_not_run_case() {
   local name="$1" expected_notice="$2" expected_rows="$3" options_json="$4"
   local summary_file="$temporary_directory/summary" output rows
