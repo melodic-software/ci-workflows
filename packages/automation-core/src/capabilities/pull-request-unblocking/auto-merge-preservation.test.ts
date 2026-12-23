@@ -71,14 +71,16 @@ test("snapshotPrAutoMergeState normalizes GraphQL pullRequest nodes and eval pay
 });
 
 test("planAutoMergeRearm preserves exact SQUASH/MERGE/REBASE methods and refuses disabled, queued, or invalid inputs", () => {
+  const unsetMethodState = {
+    pullRequestId: "PR_kwDO100",
+    isInMergeQueue: false,
+    autoMergeEnabled: true,
+  } as const;
+  const enabledState = { ...unsetMethodState, mergeMethod: "SQUASH" } as const;
+
   for (const method of ["SQUASH", "MERGE", "REBASE"] as const) {
     const plan = planAutoMergeRearm({
-      state: {
-        pullRequestId: "PR_kwDO100",
-        isInMergeQueue: false,
-        autoMergeEnabled: true,
-        mergeMethod: method,
-      },
+      state: { ...enabledState, mergeMethod: method },
       newHeadOid: NEW_SHA.toUpperCase(),
     });
     assert.deepEqual(plan, {
@@ -89,68 +91,19 @@ test("planAutoMergeRearm preserves exact SQUASH/MERGE/REBASE methods and refuses
     });
   }
 
-  assert.equal(
-    planAutoMergeRearm({
-      state: {
-        pullRequestId: "PR_kwDO100",
-        isInMergeQueue: false,
-        autoMergeEnabled: false,
-      },
-      newHeadOid: NEW_SHA,
-    }).shouldRearm,
-    false,
-  );
-
-  assert.equal(
-    planAutoMergeRearm({
-      state: {
-        pullRequestId: "PR_kwDO100",
-        isInMergeQueue: true,
-        autoMergeEnabled: true,
-        mergeMethod: "SQUASH",
-      },
-      newHeadOid: NEW_SHA,
-    }).shouldRearm,
-    false,
-  );
-
-  assert.equal(
-    planAutoMergeRearm({
-      state: {
-        pullRequestId: "",
-        isInMergeQueue: false,
-        autoMergeEnabled: true,
-        mergeMethod: "SQUASH",
-      },
-      newHeadOid: NEW_SHA,
-    }).shouldRearm,
-    false,
-  );
-
-  assert.equal(
-    planAutoMergeRearm({
-      state: {
-        pullRequestId: "PR_kwDO100",
-        isInMergeQueue: false,
-        autoMergeEnabled: true,
-      },
-      newHeadOid: NEW_SHA,
-    }).shouldRearm,
-    false,
-  );
-
-  assert.equal(
-    planAutoMergeRearm({
-      state: {
-        pullRequestId: "PR_kwDO100",
-        isInMergeQueue: false,
-        autoMergeEnabled: true,
-        mergeMethod: "SQUASH",
-      },
-      newHeadOid: "not-a-sha",
-    }).shouldRearm,
-    false,
-  );
+  for (const [label, state, newHeadOid] of [
+    ["disabled", { ...unsetMethodState, autoMergeEnabled: false }, NEW_SHA],
+    ["queued", { ...enabledState, isInMergeQueue: true }, NEW_SHA],
+    ["missing id", { ...enabledState, pullRequestId: "" }, NEW_SHA],
+    ["missing method", unsetMethodState, NEW_SHA],
+    ["invalid head", enabledState, "not-a-sha"],
+  ] as const) {
+    assert.equal(
+      planAutoMergeRearm({ state, newHeadOid }).shouldRearm,
+      false,
+      label,
+    );
+  }
 });
 
 test("rearmAutoMergeAfterPush re-arms enabled PRs, skips disabled PRs without port calls, and captures errors cleanly", async () => {

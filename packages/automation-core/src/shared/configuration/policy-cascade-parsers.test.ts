@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import path from "node:path";
 import { test } from "node:test";
-import { compileSchemaFromFile } from "#shared/runtime/index.ts";
+import { compileAutomationSchema } from "#shared/runtime/automation-schema.fixture.ts";
 import {
   DEFAULT_POLICY_CASCADE_CONFIG,
   DEFAULT_SEMANTIC_CLASSIFIER_CONFIG,
@@ -17,16 +15,7 @@ test("DEFAULT_STAGE_INCREMENTAL_CONFIG defaults enabled=true with per-repo opt-o
   assert.equal(DEFAULT_POLICY_CASCADE_CONFIG.enabled, true);
   assert.equal(DEFAULT_SEMANTIC_CLASSIFIER_CONFIG.mode, "advisory");
 
-  let repoRoot = import.meta.dirname;
-  while (
-    repoRoot !== path.dirname(repoRoot) &&
-    !existsSync(path.join(repoRoot, "schemas/v1/automation.schema.json"))
-  ) {
-    repoRoot = path.dirname(repoRoot);
-  }
-  const validate = compileSchemaFromFile(
-    path.join(repoRoot, "schemas/v1/automation.schema.json"),
-  );
+  const validate = compileAutomationSchema();
 
   const doc = {
     schemaVersion: 1,

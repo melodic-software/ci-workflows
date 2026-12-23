@@ -13,6 +13,10 @@ import {
   validateOtlpEndpoint,
 } from "./otlp-exporter.ts";
 
+const isSsrfBlocked = (error: unknown): boolean =>
+  error instanceof OtlpEndpointError &&
+  error.code === "OTLP_ENDPOINT_SSRF_BLOCKED";
+
 test("validateOtlpEndpoint blocks trailing-dot metadata hosts, IPv4-mapped IPv6, CGNAT, 0.0.0.0/8, and loopback ranges", () => {
   const blockedUrls = [
     "https://metadata.google.internal./computeMetadata/v1/",
@@ -47,9 +51,7 @@ test("validateOtlpEndpoint blocks trailing-dot metadata hosts, IPv4-mapped IPv6,
   for (const url of blockedUrls) {
     assert.throws(
       () => validateOtlpEndpoint(url),
-      (error: unknown) =>
-        error instanceof OtlpEndpointError &&
-        error.code === "OTLP_ENDPOINT_SSRF_BLOCKED",
+      isSsrfBlocked,
       `expected SSRF block for ${url}`,
     );
   }
@@ -62,9 +64,7 @@ test("validateOtlpEndpoint blocks trailing-dot metadata hosts, IPv4-mapped IPv6,
   ]) {
     assert.throws(
       () => validateOtlpEndpoint(url, { allowInsecureLocalHttp: true }),
-      (error: unknown) =>
-        error instanceof OtlpEndpointError &&
-        error.code === "OTLP_ENDPOINT_SSRF_BLOCKED",
+      isSsrfBlocked,
       `expected SSRF block even with allowInsecureLocalHttp for ${url}`,
     );
   }
@@ -119,9 +119,7 @@ test("exportOtlpPayload resolves DNS, blocks private/metadata resolved IPs, and 
             return { ok: true, status: 200 };
           },
         }),
-      (error: unknown) =>
-        error instanceof OtlpEndpointError &&
-        error.code === "OTLP_ENDPOINT_SSRF_BLOCKED",
+      isSsrfBlocked,
       `expected DNS SSRF block for ${address}`,
     );
     assert.equal(fetched, false, `fetch must not run for ${address}`);
@@ -477,28 +475,19 @@ test("exportOtlpPayload refuses the ports fetch blocks before connecting", async
 });
 
 test("exportOtlpPayload rejects HTTP redirects on live loopback server", async () => {
-  const server = http.createServer((_req, res) => {
+  const server = await listenOnLoopback((_req, res) => {
     res.writeHead(302, { location: "http://169.254.169.254/latest/meta-data" });
     res.end();
   });
-  await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", () => resolve());
-  });
   try {
-    const address = server.address();
-    if (address === null || typeof address === "string") {
-      throw new Error("Expected numeric loopback address");
-    }
     await assert.rejects(() =>
       exportOtlpPayload({
-        endpoint: `http://127.0.0.1:${address.port}/v1/traces`,
+        endpoint: `http://127.0.0.1:${server.port}/v1/traces`,
         payload: { hello: "redirect" },
         allowInsecureLocalHttp: true,
       }),
     );
   } finally {
-    await new Promise<void>((resolve, reject) => {
-      server.close((err) => (err ? reject(err) : resolve()));
-    });
+    await server.close();
   }
 });

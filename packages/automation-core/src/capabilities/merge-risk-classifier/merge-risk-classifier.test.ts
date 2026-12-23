@@ -181,8 +181,8 @@ test("evaluateScopeDeltaCarryForward preserves approval only in enforcing mode w
     evidencePaths: ["src/a.ts"],
   };
 
-  const advisory = evaluateScopeDeltaCarryForward({
-    mode: "advisory",
+  const enforcingInput = {
+    mode: "enforcing" as const,
     allowScopeDeltaCarryForward: true,
     priorApprovalSha: PRIOR_SHA,
     currentHeadSha: HEAD_SHA,
@@ -190,31 +190,21 @@ test("evaluateScopeDeltaCarryForward preserves approval only in enforcing mode w
     currentMergeBase: BASE_SHA,
     policySelfEdit: false,
     classifierVerdict: cleanVerdict,
+  };
+
+  const advisory = evaluateScopeDeltaCarryForward({
+    ...enforcingInput,
+    mode: "advisory",
   });
   assert.equal(advisory.canPreserveApproval, false);
   assert.equal(advisory.wouldPreserveApproval, true);
 
-  const enforcing = evaluateScopeDeltaCarryForward({
-    mode: "enforcing",
-    allowScopeDeltaCarryForward: true,
-    priorApprovalSha: PRIOR_SHA,
-    currentHeadSha: HEAD_SHA,
-    priorMergeBase: BASE_SHA,
-    currentMergeBase: BASE_SHA,
-    policySelfEdit: false,
-    classifierVerdict: cleanVerdict,
-  });
+  const enforcing = evaluateScopeDeltaCarryForward(enforcingInput);
   assert.equal(enforcing.canPreserveApproval, true);
   assert.equal(enforcing.originApprovalSha, PRIOR_SHA);
 
   const changedScope = evaluateScopeDeltaCarryForward({
-    mode: "enforcing",
-    allowScopeDeltaCarryForward: true,
-    priorApprovalSha: PRIOR_SHA,
-    currentHeadSha: HEAD_SHA,
-    priorMergeBase: BASE_SHA,
-    currentMergeBase: BASE_SHA,
-    policySelfEdit: false,
+    ...enforcingInput,
     classifierVerdict: {
       ...cleanVerdict,
       scopeDeltaChanged: true,
