@@ -1,15 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+supported_keys='["treat-skipped-as","contract-only","same-repo","status-context","carry-forward-wait-seconds","rerun-contract-only-siblings","rerun-wait-seconds","rerun-created-after","record-pending","yield-to-full-run","yield-wait-seconds","step-name","alias-jobs","rate-limit-wait-seconds","repository","sha"]'
+
+reject_input() {
+  local problem="$1" fix="$2"
+  echo "::error::CI Status: in the ci-status job's lane aggregation inputs, ${problem}. Fix: ${fix}. Not a fix: removing this step."
+  exit 1
+}
+
 if [[ -n "${OPTIONS_JSON:-}" ]]; then
   if ! jq -e 'type == "object"' <<<"$OPTIONS_JSON" >/dev/null 2>&1; then
-    echo '::error::options-json must be a JSON object'
-    exit 1
+    reject_input 'options-json must be a JSON object' 'correct its JSON syntax'
   fi
-  unknown_keys="$(jq -r 'keys - ["treat-skipped-as","contract-only","same-repo","status-context","carry-forward-wait-seconds","rerun-contract-only-siblings","rerun-wait-seconds","rerun-created-after","record-pending","yield-to-full-run","yield-wait-seconds","step-name","alias-jobs","rate-limit-wait-seconds","repository","sha"] | join(", ")' <<<"$OPTIONS_JSON")"
+  unknown_keys="$(jq -r --argjson supported "$supported_keys" 'keys - $supported | join(", ")' <<<"$OPTIONS_JSON")"
   if [[ -n "$unknown_keys" ]]; then
-    echo "::error::options-json contains unsupported key(s): ${unknown_keys}"
-    exit 1
+    reject_input "options-json contains unsupported key(s): ${unknown_keys}" 'remove those keys; treat-skipped-as is the only option still in use'
   fi
   read_aggregate_option() {
     local key="$1" target="$2" val
@@ -29,8 +35,7 @@ RECORD_PENDING="${RECORD_PENDING:-false}"
 case "$TREAT_SKIPPED_AS" in
   pass | fail) ;;
   *)
-    echo "::error::treat-skipped-as must be 'pass' or 'fail', got: ${TREAT_SKIPPED_AS}"
-    exit 1
+    reject_input "treat-skipped-as must be 'pass' or 'fail', got: ${TREAT_SKIPPED_AS}" 'set it to pass or fail'
     ;;
 esac
 
@@ -41,16 +46,14 @@ case "$RECORD_PENDING" in
     ;;
   false | '') ;;
   *)
-    echo "::error::record-pending must be 'true' or 'false', got: ${RECORD_PENDING}"
-    exit 1
+    reject_input "record-pending must be 'true' or 'false', got: ${RECORD_PENDING}" 'remove this retired option'
     ;;
 esac
 
 lanes=()
 read -r -d '' -a lanes <<<"$RESULTS" || true
 if [[ ${#lanes[@]} -eq 0 ]]; then
-  echo "::error::CI Status: results is empty, so no lane was checked. Fix: list every lane in the ci-status job's \`needs\` and pass \`results: \${{ toJSON(needs) }}\`. Not a fix: removing this step."
-  exit 1
+  reject_input 'results is empty, so no lane was checked' "list every lane in the job's \`needs\` and pass \`results: \${{ toJSON(needs) }}\`"
 fi
 
 declare -A lanes_by_outcome=()
@@ -58,15 +61,16 @@ lane_number=0
 not_passed_count=0
 for lane in "${lanes[@]}"; do
   lane_number=$((lane_number + 1))
-  outcome="${lane#*=}"
+  name="lane ${lane_number} of ${#lanes[@]}"
+  outcome="$lane"
+  if [[ "$lane" == ?*=* ]]; then
+    name="${lane%%=*}"
+    outcome="${lane#*=}"
+  fi
   if [[ "$outcome" == success || ("$outcome" == skipped && "$TREAT_SKIPPED_AS" == pass) ]]; then
     continue
   fi
   not_passed_count=$((not_passed_count + 1))
-  name="lane ${lane_number} of ${#lanes[@]}"
-  if [[ "$lane" == *=* ]]; then
-    name="${lane%%=*}"
-  fi
   case "$outcome" in
     failure | cancelled | skipped) ;;
     *)

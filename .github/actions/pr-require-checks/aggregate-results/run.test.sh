@@ -85,6 +85,16 @@ run_case "a result that hides success after a second separator fails closed" 1 "
 run_case "an unknown result cannot inject annotation escapes" 1 "Not a job result: lint (a%250Ab)." \
   RESULTS="lint=a%0Ab" TREAT_SKIPPED_AS=pass
 
+run_case "a lane without a name fails closed" 1 "Not a job result: lane 1 of 2 (=success)." \
+  RESULTS="=success success" TREAT_SKIPPED_AS=pass
+
+run_case "a failure says what is not a fix" 1 "%0ANot a fix: re-running until it passes" \
+  RESULTS="lint=failure" TREAT_SKIPPED_AS=pass
+
+run_case "a rejected input says how to fix it and what is not a fix" 1 \
+  "Fix: set it to pass or fail. Not a fix: removing this step." \
+  RESULTS="success" TREAT_SKIPPED_AS=maybe
+
 run_case "empty results fails closed" 1 "results is empty" \
   RESULTS="" TREAT_SKIPPED_AS=pass
 

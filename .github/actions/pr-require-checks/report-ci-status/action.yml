@@ -76,5 +76,5 @@ runs:
       if: ${{ !cancelled() && steps.resolve.outputs.fail-on-draft == 'true' && steps.draft.outcome != 'success' }}
       shell: bash
       run: |
-        echo "::error::ci-status: the draft policy failed; see the step above."
+        echo "::error::CI Status: the draft policy failed. Fix: follow the error from the 'Apply the draft policy' step. Not a fix: setting fail-on-draft to false."
         exit 1

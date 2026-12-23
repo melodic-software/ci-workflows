@@ -8,7 +8,7 @@ case "${DRAFT_POLICY:-}" in
     ;;
   refuse) ;;
   *)
-    echo "::error::ci-status: draft must be refuse or allow, got '${DRAFT_POLICY:-}'"
+    echo "::error::draft policy: draft must be refuse or allow, got '${DRAFT_POLICY:-}'. Fix: set the \`draft\` input of this step to refuse or allow. Not a fix: removing this step."
     exit 1
     ;;
 esac

@@ -222,11 +222,32 @@ run_named_lanes_case "a null needs-status leaves toJSON(needs) in force" 1 "Fail
   "$(needs_json failure success)" '{"needs-status":null}'
 run_named_lanes_case "toJSON(needs) works with an empty options-json" 1 "Failed: lint. " \
   "$(needs_json failure success)" ""
-run_named_lanes_case "toJSON(needs) without needs fails closed" 1 "the lanes must be a non-empty JSON object" \
+run_named_lanes_case "toJSON(needs) without needs fails closed" 1 "results must be a non-empty JSON object" \
   "{}" '{}'
+run_named_lanes_case "an empty needs-status is named as the bad input" 1 "needs-status must be a non-empty JSON object" \
+  "$(needs_json success success)" '{"needs-status":{}}'
+run_named_lanes_case "an unknown needs-status result names the lane" 1 \
+  'needs-status lane "lint" must have the result success, failure, cancelled or skipped, got "timed_out". Fix: ' \
+  "$(needs_json success success)" '{"needs-status":{"lint":"timed_out"}}'
+run_named_lanes_case "the stated fix for needs-status clears the check" 0 "All lanes passed." \
+  "$(needs_json success success)" '{}'
+run_named_lanes_case "a lane without a result is named" 1 'results lane "lint" must have the result' \
+  '{"lint":{"outputs":{}}}' '{}'
+run_named_lanes_case "a lane name with a space fails closed" 1 'needs-status lane "my lane" must be a job id' \
+  "" '{"needs-status":{"my lane":"success"}}'
+run_named_lanes_case "a lane name with a line break fails closed" 1 'needs-status lane "a\nb=c" must be a job id' \
+  "" '{"needs-status":{"a\nb=c":"success"}}'
+run_named_lanes_case "a lane name with a separator cannot inject annotation escapes" 1 'needs-status lane "a=%250Ab" must be a job id' \
+  "" '{"needs-status":{"a=%0Ab":"success"}}'
+run_named_lanes_case "a bad skip rule is named" 1 "scope-outputs must be a JSON object" \
+  "$(needs_json success success)" '{"scope-outputs":[]}'
+run_named_lanes_case "an unsupported option lists the supported ones" 1 "unsupported key(s): bogus. Fix: use only treat-skipped-as, draft, " \
+  "success" '{"bogus":1}'
+run_named_lanes_case "JSON after leading whitespace is read as JSON" 1 "Failed: lint. " \
+  $'\n  '"$(needs_json failure success)" '{}'
 run_named_lanes_case "a second JSON value fails closed" 1 "results must be one JSON object" \
   '{"lint":"success"} {"test":"failure"}' '{}'
-run_named_lanes_case "malformed JSON fails closed" 1 "Fix: correct that input in the workflow." \
+run_named_lanes_case "malformed JSON fails closed" 1 "results must be one JSON object (jq: parse error: " \
   '{"lint":' '{}'
 
 oversized_pad="$(printf '%*s' 21050 '' | tr ' ' 'a')"
