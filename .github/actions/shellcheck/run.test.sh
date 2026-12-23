@@ -141,6 +141,17 @@ assert_not_contains() {
   printf 'PASS: %s\n' "$name"
 }
 
+assert_unmatched_globs_warned() {
+  local expected actual
+  expected="$(printf '%s\n' "$@")"
+  actual="$(sed -n "s/^::warning::shellcheck: extra-globs entry '\(.*\)' matches no tracked file.*/\1/p" <<<"$ACTION_OUTPUT")"
+  if [[ "$actual" != "$expected" ]]; then
+    printf 'FAIL: expected a warning for each of [%s], got [%s]\n' "$expected" "$actual" >&2
+    return 1
+  fi
+  printf 'PASS: warned for %s unmatched extra-globs entries\n' "$#"
+}
+
 run_action 0
 load_args 1
 [[ ! -e "$captures/2.args" ]]
@@ -200,6 +211,7 @@ assert_contains 'extra-only discovery keeps scoped suppressions' --exclude=SC109
 run_action 0 PATHS=empty EXTRA_GLOBS=does-not-match
 [[ ! -e "$captures/1.args" ]]
 grep -F 'No shell scripts to check.' <<<"$ACTION_OUTPUT" >/dev/null
+assert_unmatched_globs_warned does-not-match
 printf 'PASS: empty primary and extra discovery exits cleanly\n'
 
 find_output="$temporary_directory/find-output"
@@ -211,6 +223,14 @@ run_action 0 FIND_ONLY=true GITHUB_OUTPUT="$find_output" PATHS=empty
 [[ ! -s "$find_output" ]]
 grep -F 'No shell scripts to check.' <<<"$ACTION_OUTPUT" >/dev/null
 printf 'PASS: a search without shell scripts reports none\n'
+
+run_action 0 EXTRA_GLOBS=$'dot_bash*\ngone-100%\nraw/untracked.sh\r\n:(exclude)*.sh'
+load_args 2
+assert_contains 'an unmatched extra glob keeps the matching ones' dot_bashrc "${captured_args[@]}"
+assert_unmatched_globs_warned gone-100%25 raw/untracked.sh
+
+run_action 0 FILES=script.sh EXTRA_GLOBS='dot_bash*'
+assert_unmatched_globs_warned
 
 run_action 0 EXTRA_GLOBS=$'*.sh\ndot_bash*'
 load_args 1

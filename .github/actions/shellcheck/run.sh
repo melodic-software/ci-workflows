@@ -101,6 +101,14 @@ if [[ -n "${extra_exclude_codes//[[:space:]]/}" && ! "$extra_exclude_codes" =~ ^
   exit 2
 fi
 
+warn_unmatched_globs() {
+  local entry
+  for entry in "$@"; do
+    [[ -z "$(git ls-files -- "$entry")" ]] || continue
+    echo "::warning::shellcheck: extra-globs entry '${entry//'%'/%25}' matches no tracked file, so it checks nothing. Correct it in the shellGlobs list of automation.json or where the action is called, or remove it if its files were deleted. Removing it while its files exist is not a fix: they could go unchecked. A pull request also reads the base branch's shellGlobs, so this warning can stay until the change is merged."
+  done
+}
+
 normal_files=()
 if [[ ${#explicit_files[@]} -gt 0 ]]; then
   mapfile -d '' -t normal_files < <(printf '%s\0' "${explicit_files[@]}" | sort -zu)
@@ -114,8 +122,9 @@ fi
 
 extra_files=()
 if [[ ${#extra_pathspecs[@]} -gt 0 ]]; then
-  collect_paths "shellcheck: git could not read an 'extra-globs' entry; its error is above. Correct that Git pathspec where the action is called. Removing it is not a fix: nothing would check its files." \
+  collect_paths "shellcheck: git could not read an 'extra-globs' entry; its error is above. Correct that Git pathspec in the shellGlobs list of automation.json or where the action is called. Removing it is not a fix: nothing would check its files." \
     extra_files git ls-files -z -- "${extra_pathspecs[@]}"
+  warn_unmatched_globs "${extra_pathspecs[@]}"
   if [[ ${#explicit_files[@]} -gt 0 ]]; then
     declare -A listed_paths=()
     for file in "${explicit_files[@]}"; do
