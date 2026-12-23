@@ -29,6 +29,7 @@ const FIXTURE_FILES = [
   "silent-revert-cases.json",
   "clean-controls.json",
 ];
+export const EVAL_MODES = Object.freeze(["deterministic"]);
 const SYNTHETIC_HEAD_SHA = "e".repeat(40);
 
 export const DEFAULT_EVAL_THRESHOLDS = Object.freeze({
@@ -80,6 +81,11 @@ export function runPrReviewOutcomeEvals({
   thresholds = DEFAULT_EVAL_THRESHOLDS,
   outDir = "",
 } = {}) {
+  if (!EVAL_MODES.includes(mode)) {
+    throw new Error(
+      `mode must be one of: ${EVAL_MODES.join(", ")}; got "${mode}"`,
+    );
+  }
   const startNano = BigInt(Date.now()) * 1_000_000n;
   const collections = loadValidatedFixtureCollections({
     fixturesDir,
@@ -209,7 +215,7 @@ export function runPrReviewOutcomeEvals({
       "automation.stage": "eval-review-pipeline",
       "automation.capability": "evals",
       "automation.harness": "claude-code",
-      "automation.provider": mode === "live" ? "anthropic" : "deterministic",
+      "automation.provider": "deterministic",
       "automation.work_type": "review",
       "automation.capability_tier": "frontier",
       "automation.routing_enforcement": "catalog-enforced",

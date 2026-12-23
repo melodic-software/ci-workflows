@@ -25,7 +25,11 @@ inputs:
     description: >-
       Optional JSON object carrying kebab-case action options (paths,
       fail-on-severity, config, persona, degraded-fails). Secrets such as token
-      must be passed as dedicated inputs.
+      must be passed as dedicated inputs. When the GitHub API is out, the offline
+      rerun passes with an error line naming the audits that did not run;
+      `degraded-fails: true` fails that run instead, for a caller that must have
+      the online audits. pr-audit-workflows.yml and run-checks.yml set it on a
+      pull request from a fork.
     default: '{}'
 
 outputs:

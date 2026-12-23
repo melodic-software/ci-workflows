@@ -974,6 +974,22 @@ test("the step outcome and class map to the record's outcome", async () => {
     [
       {
         outcome: "failure",
+        executionFile: "",
+        knownFailureClass: "skipped-validation",
+      },
+      ["failure", "skipped-validation"],
+    ],
+    [
+      {
+        outcome: "cancelled",
+        executionFile: "",
+        knownFailureClass: "skipped-validation",
+      },
+      ["cancellation", "skipped-validation"],
+    ],
+    [
+      {
+        outcome: "failure",
         executionFile: succeeded,
         knownFailureClass: "credential-stop",
       },

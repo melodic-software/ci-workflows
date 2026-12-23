@@ -13,9 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Evaluation mode (`deterministic` or `live`).
+        description: Evaluation mode; `deterministic` scores the fixtures and calls no model.
         type: choice
-        options: [deterministic, live]
+        options: [deterministic]
         default: deterministic
         required: true
 
