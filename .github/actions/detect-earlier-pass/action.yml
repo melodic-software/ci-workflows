@@ -5,8 +5,9 @@ description: >-
   output stays empty, and everything runs, unless all of this holds: the run is
   the newest one of the same workflow on the pull request's last commit, a
   trusted actor started it in this repository, it passed at the first attempt
-  within `max-age-minutes`, it tested a commit with the queue's base and the
-  queue's file tree, the pull request changes neither that workflow file nor
+  within `max-age-minutes`, no other run of that commit or of this queue entry
+  failed a check, it tested a commit with the queue's base and the queue's file
+  tree, the pull request changes neither that workflow file nor
   ever its base branch, no other pull request used its branch since that run
   began, the shared workflows and the `live-repositories` have not moved since,
   and no job was left out. Every read that fails also leaves it empty. It never

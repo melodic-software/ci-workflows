@@ -3,17 +3,14 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { budgetedClient, pages } from "../_shared/github-rest.mjs";
-import {
-  loadTrustedList,
-  trustedListPath,
-} from "../check-trusted-trigger/trusted-actors.mjs";
+import { loadTrustedList, trustedListPath } from "../check-trusted-trigger/trusted-actors.mjs";
 
-const QUEUE_REF =
-  /^refs\/heads\/gh-readonly-queue\/.+\/pr-(\d+)-[0-9a-f]{40}$/u;
+const QUEUE_REF = /^refs\/heads\/gh-readonly-queue\/.+\/pr-(\d+)-[0-9a-f]{40}$/u;
 const TESTED_COMMIT = /^([0-9a-f]{40}): /u;
 const COMMIT = /^[0-9a-f]{40}$/u;
 const REPOSITORY = /^[\w.-]+\/[\w.-]+$/u;
 const PAGE = 100;
+const GATE_JOB = "CI Status";
 
 export class RunEverything extends Error {}
 
@@ -64,10 +61,7 @@ async function readQueue({ read, env, event }) {
     "this run could not be read",
   );
   must(COMMIT.test(pull?.head?.sha), "the pull request could not be read");
-  must(
-    pull.head.repo?.id === run.repository.id,
-    "the pull request comes from a fork",
-  );
+  must(pull.head.repo?.id === run.repository.id, "the pull request comes from a fork");
   return { repo, group, run, pull };
 }
 
@@ -83,8 +77,7 @@ async function requireOneBase({ read, repo, pull, earlier }) {
     read(`${repo}/issues/${pull.number}/events?per_page=${PAGE}`),
   ]);
   must(
-    sameBranch.filter((other) => other.head?.sha === pull.head.sha).length ===
-      1,
+    sameBranch.filter((other) => other.head?.sha === pull.head.sha).length === 1,
     "the commit is not the head of exactly one pull request",
   );
   // Write access is enough to delete a newer run, so the newest one left can belong to a pull request that has moved on to another commit:
@@ -114,7 +107,8 @@ async function readEarlierRun({ read, repo, run, pull }) {
     runs.length > 0 && runs.length === answer.total_count,
     "the pull request has no run of this workflow on its last commit",
   );
-  return runs.reduce((a, b) => (b.run_number > a.run_number ? b : a));
+  const earlier = runs.reduce((a, b) => (b.run_number > a.run_number ? b : a));
+  return { earlier, olderRuns: runs.filter((other) => other !== earlier) };
 }
 
 function requireSource({ run, earlier, pull, trusted }) {
@@ -125,10 +119,7 @@ function requireSource({ run, earlier, pull, trusted }) {
       earlier.head_branch === pull.head.ref,
     "the earlier run belongs to another workflow, event or commit",
   );
-  must(
-    earlier.head_repository?.id === run.repository.id,
-    "the earlier run comes from a fork",
-  );
+  must(earlier.head_repository?.id === run.repository.id, "the earlier run comes from a fork");
   must(
     trusted.has(earlier.actor?.id) && trusted.has(earlier.triggering_actor?.id),
     "the earlier run was started by an actor that is not on the trusted list",
@@ -164,9 +155,7 @@ async function requireSameVersions({ read, run, earlier, liveRepositories }) {
   await Promise.all(
     liveRepositories.map(async (name) => {
       const [last] =
-        (await read(
-          `/repos/${name}/activity?ref=refs%2Fheads%2Fmain&per_page=1`,
-        )) ?? [];
+        (await read(`/repos/${name}/activity?ref=refs%2Fheads%2Fmain&per_page=1`)) ?? [];
       must(
         Date.parse(last?.timestamp) < Date.parse(earlier.created_at),
         `${name} changed after the earlier run, or its history could not be read`,
@@ -201,21 +190,51 @@ async function requireSameFiles({ read, repo, group, run, earlier, pull }) {
   );
 }
 
-async function requireEveryJob({ read, repo, earlier, skippableJobs }) {
-  const answer = await read(
-    `${repo}/actions/runs/${earlier.id}/jobs?per_page=${PAGE}`,
-  );
+async function readJobs({ read, repo, id }) {
+  const answer = await read(`${repo}/actions/runs/${id}/jobs?per_page=${PAGE}`);
   const jobs = answer?.jobs ?? [];
-  must(
-    jobs.length > 0 && jobs.length === answer.total_count,
-    "the jobs of the earlier run could not be read",
+  must(jobs.length === answer?.total_count, `the jobs of run ${id} could not be read`);
+  return jobs;
+}
+
+async function requireNoFailure({ read, repo, run, olderRuns }) {
+  const answer = await read(
+    `${repo}/actions/workflows/${run.workflow_id}/runs?event=merge_group&branch=${encodeURIComponent(run.head_branch)}&per_page=${PAGE}`,
   );
-  const isSkippable = (name) =>
-    skippableJobs.has(name.replace(/ \(.*\)$/u, ""));
+  const groupRuns = answer?.workflow_runs ?? [];
+  must(
+    groupRuns.length === answer?.total_count && groupRuns.some(({ id }) => id === run.id),
+    "the queue runs of this group could not be read",
+  );
+  const others = [...olderRuns, ...groupRuns.filter(({ id }) => id !== run.id)];
+  await Promise.all(
+    others.map(async (other) => {
+      must(
+        other.status === "completed" && other.run_attempt === 1,
+        `run ${other.id} of the same files was started again or is not finished`,
+      );
+      if (other.conclusion === "success") return;
+      const jobs = await readJobs({ read, repo, id: other.id });
+      const failed = jobs.filter(
+        ({ name, conclusion }) =>
+          !["success", "skipped", "cancelled"].includes(conclusion) &&
+          !(other.event === "pull_request" && name === GATE_JOB),
+      );
+      must(
+        failed.length === 0,
+        `run ${other.id} of the same files failed: ${failed.map(({ name }) => name).join(", ")}`,
+      );
+    }),
+  );
+}
+
+async function requireEveryJob({ read, repo, earlier, skippableJobs }) {
+  const jobs = await readJobs({ read, repo, id: earlier.id });
+  must(jobs.length > 0, "the earlier run has no jobs");
+  const isSkippable = (name) => skippableJobs.has(name.replace(/ \(.*\)$/u, ""));
   const missing = jobs.filter(
     ({ name, conclusion }) =>
-      conclusion !== "success" &&
-      !(conclusion === "skipped" && isSkippable(name)),
+      conclusion !== "success" && !(conclusion === "skipped" && isSkippable(name)),
   );
   must(
     missing.length === 0,
@@ -223,22 +242,16 @@ async function requireEveryJob({ read, repo, earlier, skippableJobs }) {
   );
 }
 
-export async function detectEarlierPass({
-  read,
-  env,
-  event,
-  trusted,
-  options,
-  now,
-}) {
+export async function detectEarlierPass({ read, env, event, trusted, options, now }) {
   const queue = await readQueue({ read, env, event });
-  const earlier = await readEarlierRun({ read, ...queue });
-  const facts = { read, ...queue, ...options, earlier, trusted, now };
+  const { earlier, olderRuns } = await readEarlierRun({ read, ...queue });
+  const facts = { read, ...queue, ...options, earlier, olderRuns, trusted, now };
   requireSource(facts);
   requirePass(facts);
   await requireSameVersions(facts);
   await requireSameFiles(facts);
   await requireOneBase(facts);
+  await requireNoFailure(facts);
   await requireEveryJob(facts);
   return `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${earlier.id}`;
 }
@@ -258,12 +271,12 @@ async function main(env) {
       options: readOptions(env),
       now: Date.now(),
     });
-    console.log(
-      `::notice title=Earlier pass::The same files passed the same checks in ${runUrl}. The other jobs are skipped.`,
+    process.stdout.write(
+      `::notice title=Earlier pass::The same files passed the same checks in ${runUrl}. The other jobs are skipped.\n`,
     );
   } catch (error) {
-    console.log(
-      `::notice title=Earlier pass::Everything runs: ${oneLine(error.message)}.`,
+    process.stdout.write(
+      `::notice title=Earlier pass::Everything runs: ${oneLine(error.message)}.\n`,
     );
   }
   appendFileSync(env.GITHUB_OUTPUT, `run-url=${runUrl}\n`);

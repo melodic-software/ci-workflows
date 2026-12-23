@@ -12,6 +12,8 @@ const TREE = id("e");
 const SHARED = id("f");
 const REPO = "/repos/o/r";
 const WORKFLOW = ".github/workflows/pr-require-checks.yml";
+const GROUP_BRANCH = `gh-readonly-queue/main/pr-3-${BASE}`;
+const GROUP_RUNS = `${REPO}/actions/workflows/1/runs?event=merge_group&branch=${encodeURIComponent(GROUP_BRANCH)}&per_page=100`;
 const NOW = Date.parse("2026-12-23T12:00:00Z");
 const at = (minutes) => new Date(NOW - minutes * 60_000).toISOString();
 const shared = [{ path: "o/shared/checks.yml@main", sha: SHARED }];
@@ -47,7 +49,7 @@ function world() {
     },
     event: {
       merge_group: {
-        head_ref: `refs/heads/gh-readonly-queue/main/pr-3-${BASE}`,
+        head_ref: `refs/heads/${GROUP_BRANCH}`,
         head_sha: GROUP,
         base_sha: BASE,
       },
@@ -60,8 +62,11 @@ function world() {
       { name: "CI Status", conclusion: "success" },
     ],
     answers: {
+      [GROUP_RUNS]: { total_count: 1, workflow_runs: [{ id: 8 }] },
       [`${REPO}/actions/runs/8`]: {
+        id: 8,
         event: "merge_group",
+        head_branch: GROUP_BRANCH,
         head_sha: GROUP,
         workflow_id: 1,
         path: WORKFLOW,
@@ -114,6 +119,51 @@ function find(state) {
 test("a pass on the same files is found", async () => {
   assert.equal(await find(world()), "https://github.com/o/r/actions/runs/7");
 });
+
+const otherRun = (path, values, jobs) => (state) => {
+  const run = {
+    id: 6,
+    run_number: 60,
+    event: path === GROUP_RUNS ? "merge_group" : "pull_request",
+    status: "completed",
+    conclusion: "failure",
+    run_attempt: 1,
+    ...values,
+  };
+  const list = state.answers[path];
+  list.total_count += 1;
+  list.workflow_runs.push(run);
+  state.answers[`${REPO}/actions/runs/6/jobs`] = {
+    total_count: jobs.length,
+    jobs: jobs.map(([name, conclusion]) => ({ name, conclusion })),
+  };
+};
+const COMMIT_RUNS = `${REPO}/actions/workflows/1/runs`;
+const GATE_FAILED = ["CI Status", "failure"];
+
+const accepted = {
+  "a draft run that only the gate refused": otherRun(COMMIT_RUNS, {}, [
+    ["Core", "success"],
+    ["Test", "skipped"],
+    GATE_FAILED,
+  ]),
+  "an older run that a newer one cancelled": otherRun(COMMIT_RUNS, { conclusion: "cancelled" }, [
+    ["Core", "cancelled"],
+  ]),
+  "a queue run that left the queue before it ended": otherRun(
+    GROUP_RUNS,
+    { conclusion: "cancelled" },
+    [["Core", "cancelled"]],
+  ),
+};
+
+for (const [name, change] of Object.entries(accepted)) {
+  test(`${name} does not hide the pass`, async () => {
+    const state = world();
+    change(state);
+    assert.equal(await find(state), "https://github.com/o/r/actions/runs/7");
+  });
+}
 
 const answer = (path, change) => (state) => change(state.answers[path], state);
 const queueRun = (change) => answer(`${REPO}/actions/runs/8`, change);
@@ -173,31 +223,16 @@ const refusals = {
     earlierRun({ status: "in_progress", conclusion: null }),
     /did not pass/u,
   ],
-  "a run that passed after a re-run": [
-    earlierRun({ run_attempt: 2 }),
-    /only after a re-run/u,
-  ],
-  "a run above the age limit": [
-    earlierRun({ created_at: at(61) }),
-    /older than 60 minutes/u,
-  ],
-  "a run without a readable date": [
-    earlierRun({ created_at: null }),
-    /older than/u,
-  ],
+  "a run that passed after a re-run": [earlierRun({ run_attempt: 2 }), /only after a re-run/u],
+  "a run above the age limit": [earlierRun({ created_at: at(61) }), /older than 60 minutes/u],
+  "a run without a readable date": [earlierRun({ created_at: null }), /older than/u],
   "another workflow": [earlierRun({ workflow_id: 2 }), /another workflow/u],
-  "another event": [
-    earlierRun({ event: "workflow_dispatch" }),
-    /another workflow, event/u,
-  ],
+  "another event": [earlierRun({ event: "workflow_dispatch" }), /another workflow, event/u],
   "a run on another branch": [
     earlierRun({ head_branch: "other" }),
     /another workflow, event or commit/u,
   ],
-  "a run of a fork": [
-    earlierRun({ head_repository: { id: 6 } }),
-    /earlier run comes from a fork/u,
-  ],
+  "a run of a fork": [earlierRun({ head_repository: { id: 6 } }), /earlier run comes from a fork/u],
   "an untrusted actor": [earlierRun({ actor: { id: 1 } }), /trusted list/u],
   "an untrusted actor who started the run again": [
     earlierRun({ triggering_actor: { id: 1 } }),
@@ -303,6 +338,35 @@ const refusals = {
     },
     /history could not be read/u,
   ],
+  "a check that failed on the commit before a new run passed": [
+    otherRun(COMMIT_RUNS, {}, [["Core", "failure"], GATE_FAILED]),
+    /run 6 of the same files failed: Core$/u,
+  ],
+  "a check that failed before a newer run cancelled its run": [
+    otherRun(COMMIT_RUNS, { conclusion: "cancelled" }, [
+      ["Core", "timed_out"],
+      ["Test", "cancelled"],
+    ]),
+    /run 6 of the same files failed: Core$/u,
+  ],
+  "an older run whose first attempt cannot be seen": [
+    otherRun(COMMIT_RUNS, { run_attempt: 2, conclusion: "success" }, []),
+    /run 6 of the same files was started again/u,
+  ],
+  "a queue run of the same group that failed": [
+    otherRun(GROUP_RUNS, {}, [["Core", "success"], GATE_FAILED]),
+    /run 6 of the same files failed: CI Status/u,
+  ],
+  "a queue run of the same group that is not finished": [
+    otherRun(GROUP_RUNS, { status: "in_progress", conclusion: null }, []),
+    /run 6 of the same files .* not finished/u,
+  ],
+  "a list of queue runs without this run": [
+    (s) => {
+      s.answers[GROUP_RUNS] = { total_count: 0, workflow_runs: [] };
+    },
+    /queue runs of this group could not be read/u,
+  ],
   "a skipped job that the queue would run": [
     (s) => {
       s.jobs.push({ name: "Deploy Check", conclusion: "skipped" });
@@ -322,7 +386,7 @@ const refusals = {
         jobs: s.jobs,
       };
     },
-    /jobs of the earlier run could not be read/u,
+    /jobs of run 7 could not be read/u,
   ],
 };
 
