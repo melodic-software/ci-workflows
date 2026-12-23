@@ -191,7 +191,7 @@ async function runGate({
   await runEvent({
     github,
     context: {
-      repo: { owner: "melodic-software", repo: "medley" },
+      repo: { owner: "melodic-software", repo: "claude-code-plugins" },
       payload: {
         pull_request: {
           number: 7,
@@ -238,7 +238,7 @@ test("an arm refused because the PR is in clean status squash-merges directly at
   assert.deepEqual(mergeCalls, [
     {
       owner: "melodic-software",
-      repo: "medley",
+      repo: "claude-code-plugins",
       pull_number: 7,
       merge_method: "squash",
       sha: HEAD,
@@ -329,7 +329,7 @@ test("v3 trustTiers gates community, >=1.0 major, 0.x->1.0 major, and reviewOnly
       /yaml is a review-only dependency and awaits a clean AI review verdict/u,
       [
         {
-          repository: "melodic-software/medley",
+          repository: "melodic-software/claude-code-plugins",
           ecosystem: "npm",
           directory: "/",
           dependency: "yaml",
@@ -476,7 +476,7 @@ test("runReviewEvent arms a gated community Dependabot PR after AI review comple
   await runReviewEvent({
     github,
     context: {
-      repo: { owner: "melodic-software", repo: "medley" },
+      repo: { owner: "melodic-software", repo: "claude-code-plugins" },
       payload: {
         workflow_run: {
           conclusion: "success",
@@ -502,7 +502,7 @@ test("runReviewEvent arms a gated community Dependabot PR after AI review comple
   assert.deepEqual(mergeCalls, [
     {
       owner: "melodic-software",
-      repo: "medley",
+      repo: "claude-code-plugins",
       pull_number: 42,
       merge_method: "squash",
       sha: HEAD,
@@ -543,7 +543,7 @@ async function reviewNotices({ payload, env, sourceControl, readStandards }) {
       paginate: async () => [{ sha: HEAD, commit: { message } }],
     },
     context: {
-      repo: { owner: "melodic-software", repo: "medley" },
+      repo: { owner: "melodic-software", repo: "claude-code-plugins" },
       payload,
     },
     core: { notice: (m) => notices.push(m) },
@@ -561,7 +561,7 @@ test("runReviewEvent reports the base policy failure for an explicit pull reques
     readStandards: () => ({ failure: "the policy is unreadable" }),
   });
   assert.deepEqual(requested, [
-    { owner: "melodic-software", repo: "medley", pull_number: 42 },
+    { owner: "melodic-software", repo: "claude-code-plugins", pull_number: 42 },
   ]);
   assert.deepEqual(notices, [
     "Auto-merge not armed: the policy is unreadable.",
@@ -576,7 +576,7 @@ test("runReviewEvent reports an invalid policy for a pull request comment", asyn
     readStandards: () => ({ text: "not JSON" }),
   });
   assert.deepEqual(requested, [
-    { owner: "melodic-software", repo: "medley", pull_number: 42 },
+    { owner: "melodic-software", repo: "claude-code-plugins", pull_number: 42 },
   ]);
   assert.equal(notices.length, 1);
   assert.match(
