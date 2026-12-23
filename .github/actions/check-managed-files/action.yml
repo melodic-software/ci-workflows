@@ -1,11 +1,13 @@
 name: Check Managed Files
 description: >-
   Fail when a PR hand-edits files managed by melodic-software/standards'
-  sync-manifest (ci-workflows#208). A standards-sync PR is instead verified to
-  hold exactly what sync-manifest apply produces at standards main HEAD, as
-  resolved when the check runs, plus at most an advance of its locked
-  ci-workflows commit and of official actions' locked tags. A repository of the
-  standards owner that the manifest does not list fails. Callers reference
+  sync-manifest (ci-workflows#208), or when a sync target stops naming
+  melodic-software/standards as the `standards_repository` in its
+  source-control.yaml, the line that makes the shared policy apply. A
+  standards-sync PR is instead verified to hold exactly what sync-manifest
+  apply produces at standards main HEAD, as resolved when the check runs, plus
+  at most an advance of its locked ci-workflows commit and of official actions'
+  locked tags. A repository of the standards owner that the manifest does not list fails. Callers reference
   this action at @main. Advisory-first: wire into ci-status only after a clean soak.
 
 inputs:
@@ -97,6 +99,30 @@ runs:
         script: >-
           await require(require("node:path").join(process.env.ACTION_PATH, "check.cjs")).runWritePullPathsStep({ github, context, core, env: process.env });
 
+    - name: Look for a change to the link to standards
+      id: link
+      if: steps.files.outputs.paths-file != ''
+      shell: bash
+      env:
+        PATHS_FILE: ${{ steps.files.outputs.paths-file }}
+      run: |
+        touched="$(bash "$GITHUB_ACTION_PATH/standards-link.sh" touched "$PATHS_FILE")"
+        echo "touched=$touched" >>"$GITHUB_OUTPUT"
+
+    - name: Check out the files that link to standards
+      if: steps.link.outputs.touched == 'true'
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: ${{ inputs.repository }}
+        ref: ${{ inputs.head-ref }}
+        path: .managed-files-guard-head
+        sparse-checkout: |
+          /AGENTS.md
+          /CLAUDE.md
+          source-control.yaml
+        sparse-checkout-cone-mode: false
+        persist-credentials: false
+
     - name: Check out the repository under check
       if: (steps.dependabot.outputs.mode || steps.mode.outputs.mode) != 'skip' && steps.files.outputs.paths-file == ''
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -165,6 +191,7 @@ runs:
         HEAD_REF: ${{ inputs.head-ref }}
         STANDARDS_ROOT: ${{ github.workspace }}/.managed-files-guard-standards
         CHANGED_PATHS_FILE: ${{ steps.files.outputs.paths-file }}
+        HEAD_TREE: ${{ github.workspace }}${{ steps.link.outputs.touched == 'true' && '/.managed-files-guard-head' || '' }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"
 
     - name: Verify sync PR content against standards
