@@ -62,3 +62,19 @@ test("a setting that the loader of the change refuses is reported with its calle
   assert.equal(findings.length, 1);
   assert.match(findings[0] ?? "", /^app \.github\/automation\.json: .*unheardOf/u);
 });
+
+test("a caller file that is not JSON is reported by name, and the next caller is still read", async (t) => {
+  const { checked, findings } = await check(t, {
+    [READER]: `
+import { readFileSync } from "node:fs";
+export async function validateRepoAutomationSchema({ automationPath }) {
+  JSON.parse(readFileSync(automationPath, "utf8"));
+  return { ok: true, errors: [] };
+}`,
+    "app/automation.json": '{"schemaVersion":1,}',
+    "bare/automation.json": '{"schemaVersion":1,"unheardOf":true}',
+  });
+  assert.deepEqual(checked, ["app automation.json", "bare automation.json"]);
+  assert.match(findings[0] ?? "", /^app automation\.json: /u);
+  assert.match(findings.at(-1) ?? "", /^bare automation\.json: .*unheardOf/u);
+});

@@ -56,21 +56,32 @@ export async function settingsFindings(input: {
     for (const file of SETTINGS) {
       const automationPath = path.join(directory, file);
       if (existsSync(automationPath)) {
-        const schema = await reader.validateRepoAutomationSchema({
-          rootDir: input.standards,
-          automationPath,
-          fetchImpl,
-        });
-        const problems = [
-          ...schema.errors,
-          ...loaderProblems(readFileSync(automationPath, "utf8"), file),
-        ];
+        const jsonText = readFileSync(automationPath, "utf8");
+        const schemaErrors = isJson(jsonText)
+          ? (
+              await reader.validateRepoAutomationSchema({
+                rootDir: input.standards,
+                automationPath,
+                fetchImpl,
+              })
+            ).errors
+          : [];
+        const problems = [...schemaErrors, ...loaderProblems(jsonText, file)];
         checked.push(`${name} ${file}`);
         findings.push(...problems.map((problem) => `${name} ${file}: ${problem}`));
       }
     }
   }
   return { checked, findings };
+}
+
+function isJson(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function annotate(message: string): void {
