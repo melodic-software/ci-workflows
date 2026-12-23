@@ -26,7 +26,8 @@ import {
   headingForOutcome,
   inlineText,
 } from "../actions/run-automation-core/commands/pr-verdict-comment.ts";
-import { buildGitEnv, splitCombinedDiff } from "./automation-git-io.mjs";
+import { splitCombinedDiff } from "./automation-git-io.mjs";
+import { buildGitEnv } from "./git-auth-env.mjs";
 import {
   collectPolicyTargetDirs,
   computeBaseReviewFlags,

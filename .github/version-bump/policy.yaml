@@ -9,8 +9,6 @@ prNotes:
 exceptions:
   - tool: actionlint
     reason: The kjanat/actionlint fork's version numbers overlap upstream's, so attestation.json beside the action names the release tag's commit (sourceDigest), which pr-require-checks verifies with the asset's build attestation. The engine has no source for a tag's commit, so version, sha256, both SHA256_ARM64 values and sourceDigest move together by hand.
-  - tool: node
-    reason: .node-version is a standards node-runtime managed file, and the biome and markdownlint node-version defaults must equal it (.github/scripts/node-version-agreement.test.cjs); standards moves it.
   - tool: govulncheck
     reason: .github/actions/run-govulncheck/action.yml pins the module's go.sum hash (module-sum), which the engine has no digest source for. version, module-sum and docs/conventions/ecosystems/go.yaml move together by hand; https://sum.golang.org/lookup/golang.org/x/vuln@v<version> gives the hash.
   - tool: osslsigncode
@@ -277,7 +275,7 @@ tools:
     cooldownDays: 1
     line: major
     file: .github/actions/repin-actions-lock/action.yml
-    version: .inputs.version.default
+    version: .runs.steps[0].env.RELOCK_VERSION
     source: {type: github-release, repo: github/gh-actions-lock, tagPrefix: v}
     verify:
       attestation:
@@ -285,7 +283,7 @@ tools:
         signerWorkflow: github/gh-actions-lock/.github/workflows/release.yml
         assets: [linux-amd64, linux-arm64]
     fields:
-      - path: .inputs.sha256.default
+      - path: .runs.steps[0].env.RELOCK_SHA256
         digest: {assetFile: linux-amd64}
       - path: .runs.steps[0].env.RELOCK_SHA256_ARM64
         digest: {assetFile: linux-arm64}
@@ -378,7 +376,7 @@ tools:
   ruff:
     class: third-party
     group: ruff
-    line: major
+    line: any-minor
     file: .github/actions/ruff/action.yml
     version: .inputs.version.default
     source: {type: pypi, package: ruff}
@@ -386,7 +384,7 @@ tools:
   ruff-convention:
     class: third-party
     group: ruff
-    line: major
+    line: any-minor
     file: docs/conventions/ecosystems/python.yaml
     version: '.["tool-pin"].ruff'
     source: {type: pypi, package: ruff}
@@ -532,15 +530,6 @@ tools:
     file: .github/actions/check-static-analysis/tools/knip.mjs
     version: {regex: '^const PINNED_KNIP_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$'}
     source: {type: npm, package: knip}
-
-  ruff-static-analysis:
-    class: third-party
-    trustTier: ecosystem
-    group: ruff
-    line: major
-    file: .github/actions/check-static-analysis/tools/ruff.mjs
-    version: {regex: '^const PINNED_RUFF_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$'}
-    source: {type: pypi, package: ruff}
 
   tombi-static-analysis:
     class: third-party

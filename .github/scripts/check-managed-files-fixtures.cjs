@@ -201,6 +201,7 @@ module.exports = {
   dependabotCommit,
   fixture,
   git,
+  gitEnv,
   keepToolAtBase,
   spawnScript,
   write,
