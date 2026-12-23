@@ -12,6 +12,14 @@ printf '[extend]\nuseDefault = true\n' >"$temporary_directory/config.toml"
 cat >"$temporary_directory/bin/gitleaks" <<'FAKE'
 #!/usr/bin/env bash
 printf '%s\0' "$@" >"$CAPTURED_ARGS"
+# Real gitleaks reads history through git log, and passes when that fails.
+if [[ "$1" == git && "$FAKE_MODE" != slow && "${FAKE_GIT_LOG:-}" != none ]]; then
+  git -C "$2" log ${FAKE_GIT_LOG:-} >/dev/null 2>&1 || true
+fi
+finding_exit=1
+for ((i = 1; i < $#; i++)); do
+  [[ "${!i}" != --exit-code ]] || { next=$((i + 1)); finding_exit="${!next}"; }
+done
 case "$FAKE_MODE" in
 clean) exit 0 ;;
 report-only-*)
@@ -22,7 +30,7 @@ report-only-*)
   echo "INF ${FAKE_COMMITS:-2} commits scanned." >&2
   case "$FAKE_MODE" in
     report-only-clean) printf '[]\n' >"$report" ;;
-    report-only-finding) cp -- "$FAKE_REPORT" "$report" ;;
+    report-only-finding) cp -- "$FAKE_REPORT" "$report"; exit "$finding_exit" ;;
     report-only-partial) cp -- "$FAKE_REPORT" "$report"; exit 1 ;;
   esac
   exit 0
@@ -352,6 +360,8 @@ run_report_only_case 'report-only passes on a finding and names its place' 0 rep
 run_report_only_case 'report-only says how much a clean scan read' 0 report-only-clean 'read 2 commits and found no possible secrets'
 run_report_only_case 'report-only fails when gitleaks stops early, whatever it found' 1 report-only-partial 'before completing a trustworthy scan'
 FAKE_COMMITS=0 run_report_only_case 'report-only fails when no commit was read' 2 report-only-clean 'read no commit'
+FAKE_GIT_LOG=no-such-ref run_report_only_case 'report-only fails when git stops partway through the history' 2 report-only-clean 'did not read the whole history (git log exit 128)'
+FAKE_GIT_LOG=none run_report_only_case 'report-only fails when nothing says how git ended' 2 report-only-clean 'did not read the whole history (git log exit unknown)'
 run_report_only_case 'report-only fails without a report' 2 report-only-missing 'did not produce a regular report file'
 run_report_only_case 'report-only rejects a directory scan' 2 report-only-clean 'report-only needs scan-mode git' dir
 
@@ -376,6 +386,8 @@ run_git_preflight_rejection 'Git shallow check failure fails closed' "$full_repo
 
 run_case 'finding remains blocking' 1 finding
 run_case 'operational error fails closed' 7 error
+FAKE_GIT_LOG=no-such-ref run_case 'a clean Git scan fails when git stopped partway' 2 clean '' '' true git "$full_repository"
+FAKE_GIT_LOG=no-such-ref run_case 'a finding stays a finding when git stopped partway' 1 finding '' '' true git "$full_repository"
 run_case 'missing requested report fails closed' 2 missing-report json "$temporary_directory/report"
 run_case 'invalid requested report fails closed' 2 invalid-json json "$temporary_directory/report"
 run_case 'valid requested report preserves clean status' 0 valid-json json "$temporary_directory/report"

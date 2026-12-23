@@ -112,6 +112,7 @@ test("every direct workflow job declares explicit cache-mode (read/none) except 
   const expectedWrite = new Set([
     "_pr-test-contracts.yml#test-contracts",
     "check-links-online.yml#check-links",
+    "maintenance-scan-secrets-and-code.yml#scan",
     "pr-audit-workflows.yml#zizmor",
     "pr-run-checks-go.yml#check-linux",
     "pr-run-checks-go.yml#check-windows",

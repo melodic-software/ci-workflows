@@ -81,10 +81,23 @@ function makeRulesRepository(dir) {
 }
 
 /** Run the action's script against a fake Opengrep that answers with `body`. */
-function runScan({ body = report(), exitCode = 0, env = {}, slow } = {}) {
+function runScan({
+  body = report(),
+  exitCode = 0,
+  env = {},
+  slow,
+  tracked = [],
+} = {}) {
   const dir = makeTemporaryDirectory("scan-code-");
   const at = (name) => path.join(dir, name);
   for (const name of ["bin", "temp", "workspace"]) fs.mkdirSync(at(name));
+  execFileSync("git", ["init", "-q", at("workspace")]);
+  for (const file of tracked) {
+    const target = path.join(at("workspace"), file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, "");
+  }
+  execFileSync("git", ["-C", at("workspace"), "add", "-A"]);
   if (body !== null) fs.writeFileSync(at("body.json"), body);
   const binary = `#!/usr/bin/env bash
 if [[ "$1" == --version ]]; then echo 9.9.9; exit 0; fi
@@ -229,6 +242,16 @@ test("a clean scan passes and says how much it read", () => {
   assert.equal(run.status, 0, run.log);
   assert.match(run.summary, /read 1 file and found no possible bugs/u);
   assert.doesNotMatch(run.summary, /\| Severity/u);
+});
+
+test("the summary counts the tracked files that Opengrep did not read", () => {
+  const partial = runScan({
+    tracked: ["src/app.py", "tests/a b.py", "vendor/lib.py"],
+  });
+  assert.equal(partial.status, 0, partial.log);
+  assert.match(partial.summary, /2 tracked files were not read/u);
+  const complete = runScan({ tracked: ["src/app.py"] });
+  assert.doesNotMatch(complete.summary, /not read/u);
 });
 
 test("the summary stays bounded and says how many findings it leaves out", () => {

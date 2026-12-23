@@ -4,7 +4,9 @@ description: >-
   rules of semgrep/semgrep-rules, both pinned by version and checksum. The
   code never leaves the runner. Findings go to the job summary as rule, file
   and line, never as code, and do not fail the step. A crash, a failed
-  download or a scan that read no file does. Two groups of rules are left out:
+  download or a scan that read no file does. Opengrep leaves out tests,
+  dependencies, build output and files over 1 MB; the summary counts the
+  tracked files it did not read. Two groups of rules are left out:
   secrets, which the gitleaks action scans, and unpinned actions, which the
   zizmor action audits.
 

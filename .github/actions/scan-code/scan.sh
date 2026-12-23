@@ -63,8 +63,10 @@ jq -e '[.results, .errors, .paths.scanned] | all(type == "array")' "$report" >/d
 jq -e '.paths.scanned | length > 0' "$report" >/dev/null ||
   fail 'Opengrep read no file, so the scan proves nothing. Check the checkout and .semgrepignore.'
 
+git -C "$GITHUB_WORKSPACE" ls-files -z >"$work/tracked"
+
 prefix="${work#/}/rules/"
-jq -r -L "$shared" --arg version "$VERSION" --arg commit "$GITHUB_SHA" --arg prefix "${prefix//\//.}" '
+jq -r -L "$shared" --rawfile tracked "$work/tracked" --arg version "$VERSION" --arg commit "$GITHUB_SHA" --arg prefix "${prefix//\//.}" '
   include "findings";
   def rank($order): . as $value | $order | index($value) // length;
   (.results
@@ -82,11 +84,15 @@ jq -r -L "$shared" --arg version "$VERSION" --arg commit "$GITHUB_SHA" --arg pre
     | map([.severity, .confidence, (.rule | code), place($commit; .path; .line)])
   ) as $findings
   | ([.errors[].path // empty] | unique) as $partial
+  | (($tracked | split("\u0000") | map(select(. != ""))) - .paths.scanned | length) as $unread
   | "### Security bugs in the code\n",
     "Opengrep \($version) read \(.paths.scanned | length | plural(.; "file"; "files")) and found \(
       if $findings == [] then "no possible bugs"
       else $findings | length | plural(.; "possible bug"; "possible bugs") end
     ). Findings do not fail this run.\n",
+    if $unread == 0 then empty else
+      "\($unread | plural(.; "tracked file was"; "tracked files were")) not read. By default Opengrep leaves out tests, dependencies, build output and files over 1 MB.\n"
+    end,
     if $findings == [] then empty else
       "For a false alarm, add a `nosemgrep: <rule>` comment to the line.\n",
       "| Severity | Confidence | Rule | Place |",

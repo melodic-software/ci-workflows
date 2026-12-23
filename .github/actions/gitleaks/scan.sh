@@ -163,11 +163,13 @@ if [[ "$SCAN_MODE" == git ]]; then
   args+=("--log-opts=$LOG_OPTS")
 fi
 args+=(--config "$CONFIG" --no-banner --redact)
+if [[ "$SCAN_MODE" == git ]]; then
+  scratch="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/gitleaks.XXXXXXXX")"
+  trap 'rm -rf -- "$scratch"' EXIT
+fi
 findings_status=1
 if [[ "$REPORT_ONLY" == true ]]; then
   findings_status=0
-  scratch="$(mktemp -d "${RUNNER_TEMP:?RUNNER_TEMP is required}/gitleaks.XXXXXXXX")"
-  trap 'rm -rf -- "$scratch"' EXIT
   REPORT_FORMAT=json
   REPORT_PATH="$scratch/report.json"
   args+=(--exit-code "$findings_status")
@@ -177,6 +179,14 @@ if [[ -n "${REPORT_FORMAT// /}" ]]; then
 fi
 
 scan=(timeout --kill-after=10s "${TIME_LIMIT:?TIME_LIMIT is required}" gitleaks "${args[@]}")
+watch_git=false
+if [[ "$SCAN_MODE" == git && "${RUNNER_OS:-}" != Windows ]]; then
+  watch_git=true
+  mkdir -- "$scratch/bin"
+  cp -- "$(dirname -- "${BASH_SOURCE[0]}")/git-shim.sh" "$scratch/bin/git"
+  chmod +x -- "$scratch/bin/git"
+  scan=(env "PATH=$scratch/bin:$PATH" "REAL_GIT=$(command -v git)" "GIT_LOG_STATUS_FILE=$scratch/git-log-status" "${scan[@]}")
+fi
 status=0
 if [[ "$REPORT_ONLY" == true ]]; then
   "${scan[@]}" >"$scratch/log" 2>&1 || status=$?
@@ -201,6 +211,15 @@ fi
 if ((status != 0 && status != findings_status)); then
   echo "::error::gitleaks failed before completing a trustworthy scan (exit $status)."
   exit "$status"
+fi
+
+if [[ "$watch_git" == true && ("$status" == 0 || "$REPORT_ONLY" == true) ]]; then
+  git_status=unknown
+  if [[ -s "$scratch/git-log-status" ]]; then git_status="$(<"$scratch/git-log-status")"; fi
+  if [[ "$git_status" != 0 ]]; then
+    echo "::error::gitleaks did not read the whole history (git log exit $git_status), so the scan proves nothing. Fix: run it again on a fresh checkout. If that fails too, run git fsck in a full clone. Not a fix: narrowing log-opts or skipping the scan."
+    exit 2
+  fi
 fi
 
 if [[ -n "${REPORT_PATH// /}" ]]; then
