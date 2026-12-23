@@ -1,14 +1,17 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-const actionDir = path.join(__dirname, "..", "actions", "check-managed-files");
-const TARGET = "melodic-software/target";
+const {
+  TARGET,
+  git,
+  spawnScript,
+  write,
+} = require("./check-managed-files-fixtures.cjs");
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const STUB_ENGINE = `#!/usr/bin/env bash
 set -euo pipefail
@@ -37,34 +40,8 @@ while IFS=$'\\t' read -r t source dest; do
 done <"$source_root/fixture-map.tsv"
 `;
 
-const gitEnv = {
-  ...process.env,
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_CONFIG_NOSYSTEM: "1",
-  GIT_AUTHOR_NAME: "fixture",
-  GIT_AUTHOR_EMAIL: "fixture@example.invalid",
-  GIT_COMMITTER_NAME: "fixture",
-  GIT_COMMITTER_EMAIL: "fixture@example.invalid",
-};
-
-function git(cwd, ...args) {
-  return execFileSync("git", args, {
-    cwd,
-    env: gitEnv,
-    encoding: "utf8",
-  }).trim();
-}
-
-function write(root, file, content, mode = 0o644) {
-  const full = path.join(root, file);
-  fs.mkdirSync(path.dirname(full), { recursive: true });
-  fs.writeFileSync(full, content);
-  fs.chmodSync(full, mode);
-}
-
-function makeFixture(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "managed-annot-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+function makeFixture() {
+  const dir = makeTemporaryDirectory("managed-annot-");
   const standards = path.join(dir, "standards");
   const target = path.join(dir, "target");
   fs.mkdirSync(standards);
@@ -98,8 +75,8 @@ function makeFixture(t) {
   };
 }
 
-test("check-managed-files run.sh and verify-sync.sh each emit one %0A-encoded ::error:: annotation top-to-bottom", (t) => {
-  const fx = makeFixture(t);
+test("check-managed-files run.sh and verify-sync.sh each emit one %0A-encoded ::error:: annotation top-to-bottom", () => {
+  const fx = makeFixture();
   for (const [script, expectedOrder] of [
     [
       "run.sh",
@@ -120,17 +97,7 @@ test("check-managed-files run.sh and verify-sync.sh each emit one %0A-encoded ::
       ],
     ],
   ]) {
-    const result = spawnSync("bash", [path.join(actionDir, script)], {
-      cwd: fx.target,
-      env: {
-        ...gitEnv,
-        REPOSITORY: TARGET,
-        BASE_REF: fx.base,
-        HEAD_REF: fx.head,
-        STANDARDS_ROOT: fx.standards,
-      },
-      encoding: "utf8",
-    });
+    const result = spawnScript(fx, script);
     assert.equal(result.status, 1, result.stderr);
     const errorLines = result.stderr
       .split(/\r?\n/u)
@@ -153,21 +120,10 @@ test("check-managed-files run.sh and verify-sync.sh each emit one %0A-encoded ::
   }
 });
 
-test("the stated fix for a hand-edit clears the check, and an unmapped path points at the manifest", (t) => {
-  const fx = makeFixture(t);
+test("the stated fix for a hand-edit clears the check, and an unmapped path points at the manifest", () => {
+  const fx = makeFixture();
   const engine = path.join(fx.standards, "distribution", "sync-manifest.sh");
-  const runCheck = () =>
-    spawnSync("bash", [path.join(actionDir, "run.sh")], {
-      cwd: fx.target,
-      env: {
-        ...gitEnv,
-        REPOSITORY: TARGET,
-        BASE_REF: fx.base,
-        HEAD_REF: "HEAD",
-        STANDARDS_ROOT: fx.standards,
-      },
-      encoding: "utf8",
-    });
+  const runCheck = () => spawnScript(fx, "run.sh", { HEAD_REF: "HEAD" });
 
   fs.writeFileSync(engine, STUB_ENGINE.replace("mappings)", "unknown)"));
   const unmapped = runCheck();
