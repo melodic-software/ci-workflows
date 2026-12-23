@@ -1,0 +1,26 @@
+name: Check Filter Coverage
+description: >-
+  Fail when a tracked top-level path is neither covered in full by a
+  change-filter group nor one of the caller's documentation roots, because a
+  pull request that changes only that path could skip every job gated on the
+  group. A directory is covered when the group matches any file in it
+  (`dir/**`). Needs a checkout of the commit under test.
+
+inputs:
+  workflow:
+    description: >-
+      Workflow file whose jobs or steps pass the group in a `filters` input
+      (detect-changes or run-checks).
+    default: .github/workflows/pr-require-checks.yml
+  group:
+    description: Name of the filter group that must cover the repository.
+    default: code
+  documentation-roots:
+    description: >-
+      Newline-separated top-level names or globs that the group leaves out on
+      purpose because no test reads them. An entry of only wildcards fails.
+    default: ''
+
+runs:
+  using: node24
+  main: check.cjs
