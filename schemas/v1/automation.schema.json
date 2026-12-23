@@ -92,42 +92,34 @@
           }
         },
         "tools": {
-          "description": "The tools that agent lanes install. A list does not switch a check on; `runChecks` does. An object of booleans is the older form of `runChecks` toggles.",
-          "oneOf": [
-            {
-              "type": "array",
-              "uniqueItems": true,
-              "items": {
-                "enum": [
-                  "shfmt",
-                  "typos",
-                  "ruff",
-                  "shellcheck",
-                  "zip",
-                  "markdownlint-cli2",
-                  "pyright",
-                  "pytest",
-                  "biome",
-                  "ast-grep",
-                  "golangci-lint",
-                  "osv-scanner",
-                  "knip",
-                  "vulture",
-                  "actionlint",
-                  "zizmor",
-                  "gitleaks",
-                  "ty",
-                  "hadolint",
-                  "yamllint",
-                  "tombi"
-                ]
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": { "type": "boolean" }
-            }
-          ]
+          "description": "The tools that agent lanes install. A list does not switch a check on; `runChecks` does.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "shfmt",
+              "typos",
+              "ruff",
+              "shellcheck",
+              "zip",
+              "markdownlint-cli2",
+              "pyright",
+              "pytest",
+              "biome",
+              "ast-grep",
+              "golangci-lint",
+              "osv-scanner",
+              "knip",
+              "vulture",
+              "actionlint",
+              "zizmor",
+              "gitleaks",
+              "ty",
+              "hadolint",
+              "yamllint",
+              "tombi"
+            ]
+          }
         },
         "staticAnalysis": {
           "type": "object",
@@ -237,16 +229,8 @@
             }
           }
         },
-        "stages": {
-          "type": "object",
-          "propertyNames": { "$ref": "#/$defs/stageName" },
-          "additionalProperties": { "$ref": "#/$defs/stageExecutionConfig" }
-        },
-        "stageOverrides": {
-          "type": "object",
-          "propertyNames": { "$ref": "#/$defs/stageName" },
-          "additionalProperties": { "$ref": "#/$defs/stageExecutionConfig" }
-        },
+        "stages": { "$ref": "#/$defs/stageExecutionMap" },
+        "stageOverrides": { "$ref": "#/$defs/stageExecutionMap" },
         "promptOverrides": {
           "type": "object",
           "additionalProperties": { "type": "string", "minLength": 1 }
@@ -560,15 +544,16 @@
         "semanticClassifier": { "$ref": "#/$defs/semanticClassifierConfig" }
       }
     },
+    "specVerifyMode": {
+      "enum": ["off", "advisory", "enforcing"],
+      "description": "`enforcing` (the default) fails or holds the verdict on a spec-verify fail or hold; `advisory` reports it in the verdict comment without failing the verdict; `off` disables the stage."
+    },
     "specVerifyStage": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "enabled": { "type": "boolean" },
-        "mode": {
-          "enum": ["off", "advisory", "enforcing"],
-          "description": "`enforcing` (the default) fails or holds the verdict on a spec-verify fail or hold; `advisory` reports it in the verdict comment without failing the verdict; `off` disables the stage."
-        },
+        "mode": { "$ref": "#/$defs/specVerifyMode" },
         "skipPaths": {
           "type": "array",
           "uniqueItems": true,
@@ -576,6 +561,20 @@
         },
         "escalateOn": { "$ref": "#/$defs/escalateOn" }
       }
+    },
+    "stageExecutionMap": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/stageName" },
+      "properties": {
+        "specVerify": { "$ref": "#/$defs/specVerifyExecutionConfig" },
+        "spec-verify": { "$ref": "#/$defs/specVerifyExecutionConfig" }
+      },
+      "additionalProperties": { "$ref": "#/$defs/stageExecutionConfig" }
+    },
+    "specVerifyExecutionConfig": {
+      "type": "object",
+      "$ref": "#/$defs/stageExecutionConfig",
+      "properties": { "mode": { "$ref": "#/$defs/specVerifyMode" } }
     },
     "stageExecutionConfig": {
       "type": "object",

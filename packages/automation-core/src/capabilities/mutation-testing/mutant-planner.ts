@@ -305,7 +305,7 @@ export function partitionMutantCandidates(
 }
 
 /** First string among the given keys, so agent output may use either naming style. */
-function firstString(
+export function firstString(
   record: Readonly<Record<string, unknown>>,
   ...keys: readonly string[]
 ): string | undefined {

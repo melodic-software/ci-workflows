@@ -1,6 +1,7 @@
 import {
   asWorkItemId,
   BoundaryParseError,
+  isPlainObject,
   type WorkItemId,
   type WorkItemRef,
 } from "#shared/kernel/index.ts";
@@ -32,10 +33,6 @@ export interface WorkItemSnapshot {
   readonly updatedAt?: string;
 }
 
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function readFirstString(
   raw: Readonly<Record<string, unknown>>,
   ...keys: readonly string[]
@@ -46,7 +43,7 @@ function readFirstString(
 }
 
 function readAuthorLogin(raw: Readonly<Record<string, unknown>>): string {
-  const author = [raw.user, raw.author].find(isRecord);
+  const author = [raw.user, raw.author].find(isPlainObject);
   return typeof author?.login === "string" ? author.login : "unknown";
 }
 
@@ -56,7 +53,7 @@ function readLabelNames(rawLabels: unknown): readonly string[] {
   }
   const names: string[] = [];
   for (const label of rawLabels) {
-    const rawName = isRecord(label) ? label.name : label;
+    const rawName = isPlainObject(label) ? label.name : label;
     const name = typeof rawName === "string" ? rawName.trim() : "";
     if (name.length > 0) {
       names.push(name);
@@ -99,7 +96,7 @@ export function normalizeGitHubIssueSnapshot(
     readonly provider?: string;
   } = {},
 ): WorkItemSnapshot {
-  if (!isRecord(raw)) {
+  if (!isPlainObject(raw)) {
     throw new BoundaryParseError("GitHub issue payload must be an object");
   }
   const rawNumber = raw.number;
@@ -160,7 +157,7 @@ export function normalizeGitHubIssueSnapshot(
 
 /** Parse a raw GitHub issue comment object into a typed `WorkItemComment`. */
 export function normalizeGitHubIssueComment(raw: unknown): WorkItemComment {
-  if (!isRecord(raw)) {
+  if (!isPlainObject(raw)) {
     throw new BoundaryParseError("GitHub comment payload must be an object");
   }
   const idValue = raw.id ?? raw.databaseId ?? raw.node_id;

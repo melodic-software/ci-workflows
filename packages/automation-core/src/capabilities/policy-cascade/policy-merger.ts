@@ -6,6 +6,7 @@
  */
 
 import { stripBiDiControlChars } from "#shared/presentation/index.ts";
+import { utf8ByteLength } from "#shared/runtime/index.ts";
 import {
   type BreakGlassEvaluationResult,
   comparePathsByDepth,
@@ -142,7 +143,7 @@ export function mergePolicyCascade(
       Object.freeze({
         kind,
         path: normalizedPath,
-        bytes: cleaned.length,
+        bytes: utf8ByteLength(cleaned),
         ...(doc.sha !== undefined ? { sha: doc.sha } : {}),
       }),
     );

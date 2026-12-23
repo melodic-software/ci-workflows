@@ -1,3 +1,4 @@
+import { isPlainObject } from "#shared/kernel/index.ts";
 import { sanitizeInlineText } from "#shared/presentation/index.ts";
 
 export interface TelemetryHotspot {
@@ -14,10 +15,6 @@ export interface TelemetryHotspotSummary {
 }
 
 const MAX_HOTSPOTS = 10;
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function readNumber(
   obj: Readonly<Record<string, unknown>>,
@@ -47,7 +44,7 @@ function collectMetricHotspots(
   root: Readonly<Record<string, unknown>>,
   hotspots: TelemetryHotspot[],
 ): void {
-  const rework = isRecord(root.rework) ? root.rework : undefined;
+  const rework = isPlainObject(root.rework) ? root.rework : undefined;
   const revertRate =
     (rework ? readNumber(rework, "revertRate") : undefined) ??
     readNumber(root, "revertRate");
@@ -81,7 +78,7 @@ function collectArrayHotspots(
 ): void {
   if (!Array.isArray(entries)) return;
   for (const item of entries) {
-    if (!isRecord(item)) continue;
+    if (!isPlainObject(item)) continue;
     const name =
       readString(item, "name") ??
       readString(item, "stage") ??
@@ -106,9 +103,7 @@ function collectArrayHotspots(
       const countPart =
         failures === undefined ? "" : `${failures} recent failures`;
       const metricPart = [ratePart, countPart].filter(Boolean).join(", ");
-      const signal =
-        explicitSignal ??
-        `${kind} "${name}" showed ${metricPart || "elevated failure signal"}`;
+      const signal = explicitSignal ?? `${kind} "${name}" showed ${metricPart}`;
       hotspots.push({
         name,
         kind,
@@ -124,6 +119,10 @@ function collectArrayHotspots(
   }
 }
 
+function unavailable(advisoryMarkdown: string): TelemetryHotspotSummary {
+  return { available: false, hotspots: [], advisoryMarkdown };
+}
+
 /**
  * Tolerantly parse an optional `telemetry-summary.v1.json` payload into
  * bounded advisory hotspot guidance, degrading cleanly when absent or invalid.
@@ -131,45 +130,28 @@ function collectArrayHotspots(
 export function extractTelemetryHotspots(
   rawTelemetrySummary: unknown,
 ): TelemetryHotspotSummary {
-  if (rawTelemetrySummary === undefined || rawTelemetrySummary === null) {
-    return {
-      available: false,
-      hotspots: [],
-      advisoryMarkdown:
-        "No optional telemetry-summary.v1.json signal provided.",
-    };
+  let parsed: unknown =
+    typeof rawTelemetrySummary === "string"
+      ? rawTelemetrySummary.trim()
+      : rawTelemetrySummary;
+  if (parsed === undefined || parsed === null || parsed === "") {
+    return unavailable(
+      "No optional telemetry-summary.v1.json signal provided.",
+    );
   }
-
-  let parsed: unknown = rawTelemetrySummary;
-  if (typeof rawTelemetrySummary === "string") {
-    const trimmed = rawTelemetrySummary.trim();
-    if (trimmed.length === 0) {
-      return {
-        available: false,
-        hotspots: [],
-        advisoryMarkdown:
-          "No optional telemetry-summary.v1.json signal provided.",
-      };
-    }
+  if (typeof parsed === "string") {
     try {
-      parsed = JSON.parse(trimmed);
+      parsed = JSON.parse(parsed);
     } catch {
-      return {
-        available: false,
-        hotspots: [],
-        advisoryMarkdown:
-          "Optional telemetry-summary.v1.json was malformed; degraded cleanly without hotspot signal.",
-      };
+      return unavailable(
+        "Optional telemetry-summary.v1.json was malformed; degraded cleanly without hotspot signal.",
+      );
     }
   }
-
-  if (!isRecord(parsed)) {
-    return {
-      available: false,
-      hotspots: [],
-      advisoryMarkdown:
-        "Optional telemetry-summary.v1.json had unexpected shape; degraded cleanly.",
-    };
+  if (!isPlainObject(parsed)) {
+    return unavailable(
+      "Optional telemetry-summary.v1.json had unexpected shape; degraded cleanly.",
+    );
   }
 
   const collected: TelemetryHotspot[] = [];

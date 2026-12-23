@@ -27,7 +27,7 @@ export function renderWorkImplementationComment(input: {
     capability: "work-implementation",
     heading: `Implement Work Item - ${input.outcome}`,
     outcome: stickyOutcome,
-    ...(input.sha === undefined ? {} : { sha: input.sha }),
+    sha: input.sha,
     meta: {
       work_item: input.workItemId,
       outcome: input.outcome,
@@ -35,11 +35,9 @@ export function renderWorkImplementationComment(input: {
       ...(input.attempt === undefined ? {} : { attempt: input.attempt }),
     },
     summary: input.summary,
-    ...(input.judgeProvenance === undefined
-      ? {}
-      : { judgeProvenance: input.judgeProvenance }),
-    ...(input.links === undefined ? {} : { links: input.links }),
+    judgeProvenance: input.judgeProvenance,
+    links: input.links,
     detailsSummary: "Implementation notes",
-    ...(input.details === undefined ? {} : { bulletItems: input.details }),
+    bulletItems: input.details,
   });
 }

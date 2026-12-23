@@ -47,15 +47,17 @@ export interface StickyCardInput {
   readonly capability: string;
   readonly heading: string;
   readonly outcome: StickyOutcome | string;
-  readonly sha?: string;
-  readonly summary?: string;
-  readonly meta?: Readonly<Record<string, string | number | boolean>>;
-  readonly judgeProvenance?: StickyJudgeProvenance;
-  readonly partitions?: readonly StickyPartitionRow[];
-  readonly links?: readonly StickyCardLink[];
-  readonly detailsSummary?: string;
-  readonly detailsBody?: string;
-  readonly bulletItems?: readonly string[];
+  readonly sha?: string | undefined;
+  readonly summary?: string | undefined;
+  readonly meta?:
+    | Readonly<Record<string, string | number | boolean>>
+    | undefined;
+  readonly judgeProvenance?: StickyJudgeProvenance | undefined;
+  readonly partitions?: readonly StickyPartitionRow[] | undefined;
+  readonly links?: readonly StickyCardLink[] | undefined;
+  readonly detailsSummary?: string | undefined;
+  readonly detailsBody?: string | undefined;
+  readonly bulletItems?: readonly string[] | undefined;
 }
 
 export interface StickyMarkerMatch {
