@@ -4,16 +4,8 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const {
-  readConfig,
-  resolveCliVersion,
-  resolveLaneOptionsEnv,
-} = require("./lane-config.cjs");
-const {
-  NPM_REGISTRY,
-  SIGNING_KEY_FINGERPRINT,
-  install,
-} = require("./lane-install.cjs");
+const { readConfig, resolveLaneOptionsEnv } = require("./lane-config.cjs");
+const { install } = require("./lane-install.cjs");
 const {
   errorTokens,
   handoffReason,
@@ -165,9 +157,7 @@ module.exports = {
   LaneError,
   LIVE_VALUE_CHARS,
   LIVE_WITHHELD,
-  NPM_REGISTRY,
   SANDBOX_SETTINGS,
-  SIGNING_KEY_FINGERPRINT,
   cliArgs,
   fileClean,
   handoffReason,
@@ -180,7 +170,6 @@ module.exports = {
   readConfig,
   readOnlyPaths,
   restoreModes,
-  resolveCliVersion,
   run,
   runLeg,
   summaryTable,

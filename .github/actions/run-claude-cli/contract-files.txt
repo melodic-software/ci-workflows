@@ -15,5 +15,4 @@ packages/automation-core/src/shared/agent-execution/execution-classifier.mts
 .github/actions/run-claude-cli/otlp-receiver.cjs
 .github/actions/select-model-credential/select.cjs
 .github/scripts/merge-action-options.mts
-.github/scripts/resolve-npm-tool-version.cjs
 .github/actions/run-claude-cli/runner-root.cjs

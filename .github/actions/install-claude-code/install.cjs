@@ -228,7 +228,4 @@ module.exports = {
   InstallError,
   SIGNING_KEY_FINGERPRINT,
   install,
-  mustRun,
-  signedManifestEntry,
-  verifyChecksum,
 };
