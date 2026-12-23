@@ -28,6 +28,8 @@ const DEMOTION_MARKER_PREFIX = "<!-- red-main-demotion sha=";
 const REVERT_BRANCH_RE = /^red-main-revert\/[0-9a-f]{7,40}$/u;
 const ALLOWED_MODES = new Set(["000000", "100644", "100755", "120000"]);
 const MAX_BLOB_BYTES = 32 * 1024 * 1024;
+const RECOVERY_RUN_EVENTS = Object.freeze(["push", "schedule"]);
+const DEFAULT_WORKFLOW_NAME = "PR Require Checks";
 
 function skipWhenCapabilityDisabled(core, env) {
   const { config, source } = loadWorkspaceConfig({
@@ -144,6 +146,27 @@ function listFirstParentCommits(repoDir, limit = 50) {
     });
 }
 
+async function listDefaultBranchRuns(github, repo, branch, workflowName) {
+  const pages = await Promise.all(
+    RECOVERY_RUN_EVENTS.map((event) =>
+      github.rest.actions.listWorkflowRunsForRepo({
+        ...repo,
+        branch,
+        event,
+        per_page: 100,
+      }),
+    ),
+  );
+  return pages
+    .flatMap(({ data }) => data?.workflow_runs || [])
+    .filter((run) => run.name === workflowName)
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+}
+
+function parseWorkflowName(env) {
+  return String(env.WORKFLOW_NAME || "").trim() || DEFAULT_WORKFLOW_NAME;
+}
+
 function parseDemotionSha(body) {
   const match = /<!--\s*red-main-demotion\s+sha=([0-9a-f]{40})\s*-->/iu.exec(
     String(body || ""),
@@ -245,7 +268,7 @@ async function ensureDemotionIssue({
   const body = [
     marker,
     "",
-    `Default branch check \`${workflowName || "PR Require Checks"}\` failed on \`${headSha.slice(0, 12)}\`.`,
+    `Default branch check \`${workflowName}\` failed on \`${headSha.slice(0, 12)}\`.`,
     "",
     `- Failing run: ${runUrl || "n/a"}`,
     `- Failing checks: ${failingChecks.length > 0 ? failingChecks.join(", ") : "unknown"}`,
@@ -255,7 +278,7 @@ async function ensureDemotionIssue({
 
   const created = await github.rest.issues.create({
     ...repo,
-    title: `chore(red-main): ${workflowName || "CI"} failed on ${headSha.slice(0, 12)}`,
+    title: `chore(red-main): ${workflowName} failed on ${headSha.slice(0, 12)}`,
     body,
     labels: ["red-main"],
   });
@@ -264,17 +287,16 @@ async function ensureDemotionIssue({
 
 function buildStatusesBySha({
   range,
-  matchingRuns,
+  runOf,
   evidenceBySha,
   headChecks,
   requireConfirmedRerun,
 }) {
   const statusesBySha = {};
   for (const sha of range ?? []) {
-    const run = matchingRuns.find((r) => r.head_sha?.toLowerCase() === sha);
     const ev = evidenceBySha[sha];
     statusesBySha[sha] = classifyCommitStatus({
-      conclusion: run?.conclusion ?? null,
+      conclusion: runOf(sha)?.conclusion ?? null,
       firstAttempt: ev?.firstAttempt ?? null,
       latestAttempt: ev?.latestAttempt ?? null,
       headFailingChecks: headChecks,
@@ -378,7 +400,7 @@ function parseAssessInputs(env) {
   return {
     repoDir: env.REPO_DIR || process.cwd(),
     branch: String(env.BASE_BRANCH || "main").trim() || "main",
-    workflowName: String(env.WORKFLOW_NAME || "PR Require Checks").trim(),
+    workflowName: parseWorkflowName(env),
     runId: Number.parseInt(String(env.RUN_ID || "0"), 10),
     headSha: String(env.HEAD_SHA || "")
       .trim()
@@ -395,14 +417,11 @@ async function fetchTargetRunContext({
   runId,
   headSha,
 }) {
-  const runsRes = await github.rest.actions.listWorkflowRunsForRepo({
-    ...repo,
+  const matchingRuns = await listDefaultBranchRuns(
+    github,
+    repo,
     branch,
-    event: "push",
-    per_page: 30,
-  });
-  const matchingRuns = (runsRes.data?.workflow_runs || []).filter(
-    (r) => !workflowName || r.name === workflowName,
+    workflowName,
   );
   const latestGreen = matchingRuns.find((r) => r.conclusion === "success");
   const targetRun =
@@ -422,7 +441,7 @@ async function collectRangeEvidence({
   github,
   repo,
   range,
-  matchingRuns,
+  runOf,
   headSha,
   targetEvidence,
 }) {
@@ -432,8 +451,11 @@ async function collectRangeEvidence({
       evidenceBySha[sha] = targetEvidence;
       continue;
     }
-    const run = matchingRuns.find((r) => r.head_sha?.toLowerCase() === sha);
-    evidenceBySha[sha] = await fetchRunAttemptEvidence(github, repo, run);
+    evidenceBySha[sha] = await fetchRunAttemptEvidence(
+      github,
+      repo,
+      runOf(sha),
+    );
   }
   return evidenceBySha;
 }
@@ -445,10 +467,15 @@ async function resolveRedMainAttribution({
   headSha,
   latestGreen,
   matchingRuns,
+  targetRun,
   targetEvidence,
   headChecks,
   config,
 }) {
+  const runOf = (sha) =>
+    sha === headSha
+      ? targetRun
+      : matchingRuns.find((r) => r.head_sha?.toLowerCase() === sha);
   const commits = listFirstParentCommits(repoDir, 50);
   const baseGreenSha = latestGreen?.head_sha?.toLowerCase() || "";
   const range = baseGreenSha
@@ -462,13 +489,13 @@ async function resolveRedMainAttribution({
     github,
     repo,
     range,
-    matchingRuns,
+    runOf,
     headSha,
     targetEvidence,
   });
   const statusesBySha = buildStatusesBySha({
     range,
-    matchingRuns,
+    runOf,
     evidenceBySha,
     headChecks,
     requireConfirmedRerun: config.requireConfirmedRerun,
@@ -552,6 +579,7 @@ export async function assessRedMainRecovery({
       headSha,
       latestGreen,
       matchingRuns,
+      targetRun,
       targetEvidence,
       headChecks,
       config,
@@ -763,20 +791,19 @@ export async function closeClearedRedMainIssues({
   }
   const repoDir = env.REPO_DIR || process.cwd();
   const branch = String(env.BASE_BRANCH || "main").trim() || "main";
-  const runsRes = await github.rest.actions.listWorkflowRunsForRepo({
-    ...context.repo,
+  const runs = await listDefaultBranchRuns(
+    github,
+    context.repo,
     branch,
-    event: "push",
-    per_page: 20,
-  });
-  const latestGreen = (runsRes.data?.workflow_runs || []).find(
-    (r) => r.conclusion === "success",
+    parseWorkflowName(env),
   );
+  const latestGreen = runs.find((r) => r.conclusion === "success");
   if (!latestGreen?.head_sha) {
     core.setOutput("closed-count", "0");
     return;
   }
-  const commits = listFirstParentCommits(repoDir, 100);
+  const commits = listFirstParentCommits(repoDir, 100).map((c) => c.sha);
+  const greenIndex = commits.indexOf(latestGreen.head_sha.toLowerCase());
   const openIssuesRes = await github.rest.issues.listForRepo({
     ...context.repo,
     state: "open",
@@ -796,7 +823,7 @@ export async function closeClearedRedMainIssues({
     openDemotionIssues: refs,
     latestGreenSha: latestGreen.head_sha,
     latestGreenAt: latestGreen.updated_at || latestGreen.created_at || "",
-    greenAncestorShas: commits.map((c) => c.sha),
+    greenAncestorShas: greenIndex === -1 ? [] : commits.slice(greenIndex),
   });
   for (const num of cleared.clearedIssueNumbers) {
     await github.rest.issues.createComment({
