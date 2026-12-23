@@ -66,6 +66,27 @@ test("options-json is an optional string and defaults to empty JSON object", () 
   assert.notEqual(optionsJsonInput.required, true);
 });
 
+const DEFAULT_RUNNER_ROLE = "LIGHT";
+const SMALL_RUNNER_TIMEOUT_MINUTES = 15;
+const RUNNER_ROLE_EXPRESSION = `\${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || 'ubuntu-24.04' }}`;
+
+test("runner-role defaults to LIGHT with a BUILD opt-out and fits the small runner limit", () => {
+  const runnerRoleInput = checks.on.workflow_call.inputs["runner-role"];
+  assert.ok(runnerRoleInput, "run-checks.yml has no runner-role input");
+  assert.equal(runnerRoleInput.type, "string");
+  assert.equal(runnerRoleInput.default, DEFAULT_RUNNER_ROLE);
+  assert.notEqual(runnerRoleInput.required, true);
+  for (const name of ["run-checks", "run-repo-code-checks"]) {
+    const targetJob = job(name);
+    assert.equal(targetJob["runs-on"], RUNNER_ROLE_EXPRESSION, name);
+    assert.ok(
+      typeof targetJob["timeout-minutes"] === "number" &&
+        targetJob["timeout-minutes"] <= SMALL_RUNNER_TIMEOUT_MINUTES,
+      `${name} timeout-minutes must fit the small runner limit`,
+    );
+  }
+});
+
 const REPO_CODE_PARALLEL_CHECKS = [
   "lychee_offline",
   "markdown",
