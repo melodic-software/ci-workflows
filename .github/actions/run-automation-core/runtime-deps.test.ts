@@ -56,6 +56,12 @@ function createCleanRunnerTree(tmp: string): string {
   return cleanRoot;
 }
 
+function lockHashOf(cleanRoot: string): string {
+  return createHash("sha256")
+    .update(readFileSync(path.join(cleanRoot, "package-lock.json")))
+    .digest("hex");
+}
+
 function writeFakeProvisioningBins(
   fakeBin: string,
   npmLogPath: string,
@@ -344,16 +350,7 @@ test("ensure-runtime-deps.sh returns cached $RUNNER_TEMP deps via .ready fast-pa
     const fakeBin = path.join(tmp, "fake-bin");
     mkdirSync(fakeBin, { recursive: true });
 
-    const lockHashRes = spawnSync(
-      "bash",
-      [
-        "-c",
-        `sha256sum "${path.join(cleanRoot, "package-lock.json")}" | awk '{print $1}'`,
-      ],
-      { encoding: "utf8" },
-    );
-    assert.equal(lockHashRes.status, 0, lockHashRes.stderr);
-    const lockHash = lockHashRes.stdout.trim();
+    const lockHash = lockHashOf(cleanRoot);
     const readyDir = path.join(depsCache, lockHash);
     mkdirSync(path.join(readyDir, "node_modules", "ajv"), { recursive: true });
     mkdirSync(path.join(readyDir, "node_modules", "ajv-formats"), {
@@ -402,9 +399,7 @@ function provisionWith(
   const depsCache = path.join(tmp, "deps-cache");
   const fakeBin = path.join(tmp, "bin");
   const resultFile = path.join(tmp, "result");
-  const lockHash = createHash("sha256")
-    .update(readFileSync(path.join(cleanRoot, "package-lock.json")))
-    .digest("hex");
+  const lockHash = lockHashOf(cleanRoot);
   const lockPath = path.join(depsCache, `${lockHash}.lock`);
   mkdirSync(fakeBin, { recursive: true });
   writeFileSync(resultFile, "");
