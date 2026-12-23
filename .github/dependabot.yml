@@ -13,7 +13,7 @@ updates:
     commit-message:
       prefix: build
     cooldown:
-      default-days: 3
+      default-days: 7
     groups:
       vendor-actions:
         patterns:
@@ -34,7 +34,7 @@ updates:
     commit-message:
       prefix: build
     cooldown:
-      default-days: 3
+      default-days: 7
       semver-major-days: 7
     groups:
       root-npm:
@@ -54,7 +54,7 @@ updates:
     commit-message:
       prefix: build
     cooldown:
-      default-days: 3
+      default-days: 7
       semver-major-days: 7
     groups:
       dotnet-sdk:
