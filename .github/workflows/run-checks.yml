@@ -258,6 +258,11 @@ jobs:
         uses: $/.github/actions/check-workflow-policies
         with:
           mode: ${{ steps.opts.outputs.workflow-policies }}
+      - name: Warn that the advisory policies did not finish
+        if: ${{ !cancelled() && steps.opts.outputs.workflow-policies != 'enforcing' && steps.workflow_policies.outcome == 'failure' }}
+        shell: bash
+        run: >-
+          echo "::warning title=Workflow policies::The runner, concurrency and naming policies did not finish, so this run does not judge them. Fix what the policy step above reports, or re-run the job after a download error. Not a fix: removing the check."
       - name: Stage check outcomes payload
         id: stage-outcome
         if: ${{ !cancelled() }}
@@ -288,7 +293,7 @@ jobs:
           ZIZMOR: ${{ steps.zizmor.outcome }}
           ACTIONS_LOCK: ${{ steps.actions_lock.outcome }}
           HOSTED_RUNNERS: ${{ steps.hosted_runners.outcome }}
-          WORKFLOW_POLICIES: ${{ steps.workflow_policies.outcome }}
+          WORKFLOW_POLICIES: ${{ steps.opts.outputs.workflow-policies != 'enforcing' && steps.workflow_policies.outcome == 'failure' && 'skipped' || steps.workflow_policies.outcome }}
           OUTCOME_PAYLOAD: ${{ runner.temp }}/automation-checks-outcome.json
         with:
           runner: bash

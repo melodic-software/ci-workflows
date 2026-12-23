@@ -58,13 +58,8 @@ test("immutable release assets have a bounded exponential retry budget", () => {
       1,
     ],
     [
-      "check-workflow-naming npm",
-      read(".github/actions/check-workflow-naming/install-deps.ts"),
-      1,
-    ],
-    [
-      "check-workflow-policies npm",
-      read(".github/actions/check-workflow-policies/run.ts"),
+      "standards component npm",
+      read(".github/scripts/install-standards-component.ts"),
       1,
     ],
   ]) {

@@ -8,6 +8,7 @@ const { spawnSync } = require("node:child_process");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const repoRoot = path.join(__dirname, "..", "..");
@@ -617,6 +618,32 @@ test("dotfiles template paths are appended after the composite default", async (
     BASE_GLOB,
     ...DOTFILES_EXTRA.split(" "),
   ]);
+});
+
+test("workflow policies that do not finish fail the job only in enforcing mode", () => {
+  const { steps } = job("run-checks");
+  const staged = steps.find((step) => step.id === "stage-outcome").env
+    .WORKFLOW_POLICIES;
+  const warning = steps.find(
+    (step) => step.name === "Warn that the advisory policies did not finish",
+  );
+  for (const [mode, outcome, expected, warns] of [
+    ["advisory", "failure", "skipped", true],
+    ["advisory", "success", "success", false],
+    ["enforcing", "failure", "failure", false],
+    ["enforcing", "success", "success", false],
+    ["advisory", "skipped", "skipped", false],
+  ]) {
+    const contexts = {
+      steps: {
+        opts: { outputs: { "workflow-policies": mode } },
+        workflow_policies: { outcome },
+      },
+    };
+    const name = `${mode} ${outcome}`;
+    assert.equal(evaluate(staged, contexts), expected, name);
+    assert.equal(evaluate(warning.if, contexts), warns, name);
+  }
 });
 
 test("every outcome a job stages reaches the evaluation, so a failure counts", async () => {

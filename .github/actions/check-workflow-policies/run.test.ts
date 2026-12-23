@@ -181,6 +181,59 @@ test("a failed naming check fails enforcing mode only", () => {
   });
 });
 
+test("a line break in a workflow's job id cannot start a workflow command", () => {
+  const finding = {
+    rule: "some-rule",
+    file: WORKFLOW,
+    job: "a\n::stop-commands::token",
+    message: "do\r\n::error::this",
+  };
+  const stubs = {
+    "runner-policy": reportScript([finding], 1),
+    "concurrency-policy":
+      'process.stderr.write("bad\\n::stop-commands::token"); process.exitCode = 2;',
+  };
+  withStubStandards(stubs, (standardsRoot) => {
+    const { log, summary } = checkPolicies({
+      workflow: FOLLOWS_EVERY_POLICY,
+      standardsRoot,
+    });
+    const commands = log.match(/^::.*$/gmu) ?? [];
+    assert.equal(commands.length, 2, log);
+    assert.ok(commands.every((line) => line.startsWith("::error ")));
+    assert.ok(
+      summary.includes(
+        `- ${WORKFLOW}#a ::stop-commands::token: some-rule: do ::error::this`,
+      ),
+      summary,
+    );
+  });
+});
+
+test("the first failed install ends the run, so an outage does not add up", () => {
+  const stubs = { "runner-policy": PASSES, "concurrency-policy": PASSES };
+  withStubStandards(stubs, (standardsRoot) => {
+    const bin = path.join(standardsRoot, "bin");
+    fs.mkdirSync(bin);
+    fs.writeFileSync(
+      path.join(bin, "npm"),
+      '#!/bin/bash\necho run >>"$0.calls"\necho registry is down >&2\nexit 1\n',
+      { mode: 0o755 },
+    );
+    const { status, log } = checkPolicies({
+      workflow: FOLLOWS_EVERY_POLICY,
+      standardsRoot,
+      env: { MODE: "advisory", PATH: `${bin}:${process.env.PATH ?? ""}` },
+    });
+    assert.equal(status, 0, log);
+    assert.match(
+      log,
+      /^concurrency-policy: could not run: .*registry is down$/mu,
+    );
+    assert.equal(fs.readFileSync(path.join(bin, "npm.calls"), "utf8"), "run\n");
+  });
+});
+
 test("an unknown mode fails and says which value to set", () => {
   const { status, log } = checkPolicies({
     workflow: FOLLOWS_EVERY_POLICY,

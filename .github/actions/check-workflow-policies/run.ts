@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import { installStandardsComponent } from "../../scripts/install-standards-component.ts";
 import workflowCommands from "../../scripts/workflow-commands.cjs";
 
 const { escapeData, escapeProperty } = workflowCommands;
@@ -10,10 +11,6 @@ const NAMING_POLICY = "check-workflow-naming";
 const ANALYZED_POLICIES = ["runner-policy", "concurrency-policy"] as const;
 const POLICY_DOCS =
   "https://github.com/melodic-software/standards/tree/main/components";
-const NPM_CI_ARGS =
-  "ci --omit=dev --ignore-scripts --no-audit --no-fund --fetch-retries=8 --fetch-retry-mintimeout=1000 --fetch-retry-maxtimeout=60000".split(
-    " ",
-  );
 
 type Mode = "advisory" | "enforcing";
 
@@ -37,19 +34,6 @@ function parseMode(raw: string | undefined): Mode {
   throw new Error(
     `mode must be advisory or enforcing, got "${raw ?? ""}". Fix: set checks.runChecks.workflowPolicies in automation.json to one of the two. Not a fix: removing the check.`,
   );
-}
-
-function installPolicy(standardsRoot: string, policy: string): string {
-  const component = path.join(standardsRoot, "components", policy);
-  if (standardsRoot === "" || !fs.existsSync(component)) {
-    return `components/${policy} is missing from the standards checkout`;
-  }
-  const install = spawnSync("npm", [...NPM_CI_ARGS, "--prefix", component], {
-    encoding: "utf8",
-  });
-  return install.status === 0
-    ? ""
-    : `npm ci failed in standards components/${policy}: ${install.stderr || String(install.error)}`;
 }
 
 function readFindings(report: string): readonly Finding[] | undefined {
@@ -76,15 +60,19 @@ function analyze(standardsRoot: string, policy: string): PolicyResult {
     : { policy, findings: findings.filter(({ level }) => level !== "info") };
 }
 
+const onOneLine = (text: string): string =>
+  text.trim().replaceAll(/\s*[\r\n]+\s*/gu, " ");
+
 function describe(result: PolicyResult): string[] {
   const { policy, findings, problem, note = "passed" } = result;
-  if (problem !== undefined) return [`${policy}: ${problem}`];
+  if (problem !== undefined) return [onOneLine(`${policy}: ${problem}`)];
   if (findings.length === 0) return [`${policy}: ${note}`];
   return [
     `${policy}: ${String(findings.length)} finding(s)`,
-    ...findings.map(
-      ({ file, job, rule, message }) =>
+    ...findings.map(({ file, job, rule, message }) =>
+      onOneLine(
         `- ${file}${job === undefined ? "" : `#${job}`}: ${rule}: ${message}`,
+      ),
     ),
   ];
 }
@@ -122,12 +110,22 @@ function writeSummary(mode: Mode, results: readonly PolicyResult[]): void {
   );
 }
 
+function firstInstallProblem(standardsRoot: string): string | undefined {
+  for (const policy of ANALYZED_POLICIES) {
+    const { problem } = installStandardsComponent({
+      standardsRoot,
+      component: policy,
+      entry: `${policy}.mjs`,
+    });
+    if (problem !== undefined) return problem;
+  }
+  return undefined;
+}
+
 function main(): void {
   const mode = parseMode(process.env.MODE);
   const standardsRoot = process.env.STANDARDS_ROOT ?? "";
-  const installProblem = ANALYZED_POLICIES.map((policy) =>
-    installPolicy(standardsRoot, policy),
-  ).find((problem) => problem !== "");
+  const installProblem = firstInstallProblem(standardsRoot);
   const results = [
     ...ANALYZED_POLICIES.map((policy) =>
       installProblem === undefined
