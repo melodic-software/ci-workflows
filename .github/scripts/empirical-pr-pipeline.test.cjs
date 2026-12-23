@@ -61,6 +61,25 @@ test("evals/pr-review outcome suite validates fixtures, hits baseline thresholds
   assert.equal(capAttr?.value?.stringValue, "evals");
 });
 
+test("evals/pr-review refuses to write a summary that breaks its schema", async () => {
+  const { assertValidEvalSummary, runPrReviewOutcomeEvals } = await loadEsm(
+    "evals/pr-review/evaluate.mjs",
+  );
+  const { summary } = runPrReviewOutcomeEvals({ commitSha: "a".repeat(40) });
+  assert.doesNotThrow(() => assertValidEvalSummary(summary));
+  assert.throws(
+    () => assertValidEvalSummary({ ...summary, recall: 1.5 }),
+    /eval-summary\.schema\.json.*\/recall.*must be <= 1.*not a fix/u,
+  );
+
+  const outDir = makeTemporaryDirectory("eval-pr-review-invalid-");
+  assert.throws(
+    () => runPrReviewOutcomeEvals({ outDir, commitSha: "not-a-sha" }),
+    /\/commitSha/u,
+  );
+  assert.deepEqual(fs.readdirSync(outDir), []);
+});
+
 test("promote-stable-channel gate enforces green main CI, fast-forward ancestry, and clean canaries", async () => {
   const { evaluateStablePromotionGate } = await loadEsm(
     ".github/scripts/promote-stable-channel.mjs",

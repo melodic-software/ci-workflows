@@ -23,6 +23,7 @@ import { compileSchemaFromFile } from "../../packages/automation-core/src/shared
 const EVAL_DIR = import.meta.dirname;
 const FIXTURES_DIR = path.join(EVAL_DIR, "fixtures");
 const SCHEMA_FILE = path.join(EVAL_DIR, "fixtures.schema.json");
+const SUMMARY_SCHEMA = "schemas/v1/eval-summary.schema.json";
 const FIXTURE_FILES = [
   "revert-cases.json",
   "silent-revert-cases.json",
@@ -56,6 +57,18 @@ export function loadValidatedFixtureCollections({
     collections.push(parsed);
   }
   return collections;
+}
+
+export function assertValidEvalSummary(summary) {
+  const validate = compileSchemaFromFile(
+    path.join(EVAL_DIR, "../..", SUMMARY_SCHEMA),
+  );
+  if (validate(summary)) return;
+  throw new Error(
+    `The eval summary breaks ${SUMMARY_SCHEMA}: ${JSON.stringify(validate.errors)}. ` +
+      "Fix the value of each field listed there: evals/pr-review/evaluate.mjs computes it or takes it from its mode, commitSha or thresholds option. " +
+      "Loosening the schema or skipping this validation is not a fix.",
+  );
 }
 
 export function runPrReviewOutcomeEvals({
@@ -176,6 +189,7 @@ export function runPrReviewOutcomeEvals({
     byCategory,
     failures,
   };
+  assertValidEvalSummary(summary);
 
   const endNano = BigInt(Date.now()) * 1_000_000n;
   const traceCtx = deriveTraceContext({
