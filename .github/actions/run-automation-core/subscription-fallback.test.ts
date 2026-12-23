@@ -195,30 +195,6 @@ const REFUSED: readonly [string, Setup][] = [
       env: { FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: OTHER_TOKEN },
     },
   ],
-  ...["codex", "gemini"].map((providerId): [string, Setup] => [
-    `an api-key run of ${providerId}`,
-    {
-      credentialKind: "api-key",
-      env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN },
-      payload: { providerId },
-    },
-  ]),
-  [
-    "an api-key run of Claude in another harness",
-    {
-      credentialKind: "api-key",
-      env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN },
-      payload: { harness: "opencode" },
-    },
-  ],
-  [
-    "an api-key run of another provider in Claude Code",
-    {
-      credentialKind: "api-key",
-      env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN },
-      payload: { providerId: "codex", harness: "claude-code" },
-    },
-  ],
   [
     "an api-key run that names its own secret",
     {

@@ -1,7 +1,0 @@
-{
-  "schemaVersion": 1,
-  "harness": "codex-cli",
-  "supportsNativeOutputSchema": true,
-  "defaultEnvVar": "OPENAI_API_KEY",
-  "ownedConfigKeys": ["approval_policy", "ephemeral"]
-}

@@ -53,14 +53,11 @@ outputs:
     description: "Resolved stage `mode` (`advisory`, `enforcing`, ...), or empty when the stage has none. Review Pull Request keeps a spec-verify fail or hold out of the verdict only for `advisory`."
     value: ${{ steps.run.outputs.stage-mode }}
   provider:
-    description: Resolved agent provider (`claude`, `codex`, `gemini`, `opencode`, `openai-compatible-http`, `custom-command`).
+    description: Resolved agent provider (`claude` or `anthropic`).
     value: ${{ steps.run.outputs.provider }}
   harness:
     description: Resolved harness identifier for agent execution.
     value: ${{ steps.run.outputs.harness }}
-  adapter-command:
-    description: JSON argv array for custom-command provider, or empty.
-    value: ${{ steps.run.outputs.adapter-command }}
   provider-credential-env:
     description: Canonical credential environment variable name for the resolved provider.
     value: ${{ steps.run.outputs.provider-credential-env }}

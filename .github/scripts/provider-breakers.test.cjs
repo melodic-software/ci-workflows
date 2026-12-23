@@ -111,46 +111,6 @@ for (const file of LANES) {
   });
 }
 
-test("the breaker follows the provider that the stage would use", () => {
-  for (const [provider, breaker] of [
-    ["claude", "ANTHROPIC_PROVIDER_DISABLED"],
-    ["codex", "OPENAI_PROVIDER_DISABLED"],
-    ["openai-compatible", "OPENAI_PROVIDER_DISABLED"],
-    ["gemini", "GOOGLE_PROVIDER_DISABLED"],
-    ["ollama", ""],
-  ]) {
-    for (const name of BREAKERS) {
-      const { output } = runCore(
-        "resolve-config",
-        { AUTOMATION_PROVIDER: provider, [name]: "true" },
-        "code-review",
-      );
-      assert.equal(
-        output("stage-enabled"),
-        String(name !== breaker),
-        `${provider} with ${name}`,
-      );
-    }
-  }
-});
-
-test("the breaker follows the provider that automation.json sets for the stage", () => {
-  const config = { stages: { "code-review": { provider: "codex" } } };
-  for (const name of BREAKERS) {
-    const { output } = runCore(
-      "resolve-config",
-      { [name]: "true" },
-      "code-review",
-      config,
-    );
-    assert.equal(
-      output("stage-enabled"),
-      String(name !== "OPENAI_PROVIDER_DISABLED"),
-      name,
-    );
-  }
-});
-
 const STAGE_ON = "steps.config.outputs.stage-enabled == 'true'";
 const ISSUE_SELECTED = "steps.allocate.outputs.selected-issue != ''";
 const ENABLED = ".outputs.enabled == 'true'";

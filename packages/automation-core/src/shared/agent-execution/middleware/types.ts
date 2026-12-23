@@ -58,7 +58,6 @@ export interface ExecutionContext {
   readonly sealPublicKey?: string | undefined;
   readonly otlpEndpoint?: string | undefined;
   readonly allowInsecureLocalHttp?: boolean | undefined;
-  readonly bwrapBinary?: string | undefined;
   readonly workItemRef?: WorkItemRef | undefined;
   readonly changeRef?: ChangeRef | undefined;
   readonly judgeProvenance?: JudgeProvenance | undefined;

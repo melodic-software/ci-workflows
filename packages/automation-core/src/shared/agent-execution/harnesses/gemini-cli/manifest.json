@@ -1,7 +1,0 @@
-{
-  "schemaVersion": 1,
-  "harness": "gemini-cli",
-  "supportsNativeOutputSchema": false,
-  "defaultEnvVar": "GEMINI_API_KEY",
-  "ownedConfigKeys": ["approvalMode", "systemSettingsPath", "trustedFoldersPath"]
-}

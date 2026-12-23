@@ -231,52 +231,6 @@ const CASES: readonly Case[] = [
       { stderr },
     ],
   ),
-  ...(["codex-cli", "gemini-cli"] as const).map(
-    (harness): Case => [
-      `a tool error in the stderr of ${harness}`,
-      [],
-      "shell-failed",
-      undefined,
-      { harness, stderr: "Error executing tool: no file /x/rate limit.md" },
-    ],
-  ),
-  [
-    "a failed Codex turn",
-    [
-      {
-        type: "turn.failed",
-        error: { message: "You've hit your usage limit." },
-      },
-    ],
-    "rate-limit",
-    "limit-stop",
-    { harness: "codex-cli" },
-  ],
-  [
-    "Codex command output",
-    [
-      {
-        type: "item.completed",
-        item: { type: "command_execution", output: "rate limit" },
-      },
-    ],
-    "shell-failed",
-    undefined,
-    { harness: "codex-cli" },
-  ],
-  [
-    "a failed Gemini result",
-    [
-      {
-        type: "result",
-        status: "error",
-        error: { type: "Error", message: "429 Too Many Requests" },
-      },
-    ],
-    "rate-limit",
-    "limit-stop",
-    { harness: "gemini-cli" },
-  ],
 ];
 
 for (const [name, events, failureClass, handoffReason, raw] of CASES) {
@@ -430,7 +384,6 @@ test("the process transport reports output past the size cap", async () => {
     ["stdout", 1024, undefined],
   ] as const) {
     const response = await createProcessTransport().execute({
-      kind: "process",
       command: process.execPath,
       args: ["-e", `process.${stream}.write(Buffer.alloc(${bytes}, 120))`],
       cwd: import.meta.dirname,

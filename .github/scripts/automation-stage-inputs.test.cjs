@@ -169,46 +169,6 @@ test("in workflows declaring trusted-prompts-only, automation-core steps that re
   assert.deepEqual(unsafeBatchEntries, []);
 });
 
-test("agent calls take adapter-command only from caller inputs or a job output gated on the trusted-prompts-only value they forward", () => {
-  const agentCall =
-    /\/_(?:execute-agent|partitioned-agent-stage)\.yml(?:@[^/]+)?$/u;
-  const neededOutput = /^\$\{\{ needs\.([\w-]+)\.outputs\.([\w-]+) \}\}$/u;
-  const gatedOutput =
-    /^\$\{\{ (?:!inputs\.trusted-prompts-only|steps\.opts\.outputs\.trusted-prompts-only != 'true') && [^|]+ \|\| '' \}\}$/u;
-  const resolvedOptionOutput =
-    /^\$\{\{ steps\.opts\.outputs\.adapter-command \}\}$/u;
-  const forwardedFlags = new Set([
-    `\${{ inputs.trusted-prompts-only }}`,
-    `\${{ needs.resolve-stage.outputs.trusted-prompts-only == 'true' }}`,
-    `\${{ needs.resolve-options.outputs.trusted-prompts-only == 'true' }}`,
-  ]);
-  const calls = workflows.flatMap(([name, wf]) =>
-    Object.entries(wf.jobs ?? {})
-      .filter(([, job]) => agentCall.test(String(job.uses ?? "")))
-      .map(([jobName, job]) => [name, wf, jobName, job.with ?? {}]),
-  );
-  assert.ok(calls.length > 0);
-  const accepted = (wf, inputs) => {
-    const value = inputs["adapter-command"];
-    if (value === undefined || value === `\${{ inputs.adapter-command }}`) {
-      return true;
-    }
-    const [, jobName, outputName] = neededOutput.exec(String(value)) ?? [];
-    const output = wf.jobs?.[jobName]?.outputs?.[outputName];
-    return (
-      (gatedOutput.test(String(output)) ||
-        resolvedOptionOutput.test(String(output))) &&
-      forwardedFlags.has(inputs["trusted-prompts-only"])
-    );
-  };
-  assert.deepEqual(
-    calls
-      .filter(([, wf, , inputs]) => !accepted(wf, inputs))
-      .map(([name, , jobName]) => `${name}:${jobName}`),
-    [],
-  );
-});
-
 test("_partitioned-agent-stage and _execute-agent forward bespoke stage inputs and evals role", () => {
   const executeWf = parseWorkflow(
     fs.readFileSync(

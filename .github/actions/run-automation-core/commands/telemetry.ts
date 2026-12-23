@@ -119,8 +119,6 @@ async function handleEmitTelemetry(
     explicitProvider: stringField(payload.provider),
     explicitProviderSystem: stringField(payload.providerSystem),
     explicitHarness: stringField(payload.harness),
-    primaryModel: metrics.primaryModel,
-    credentialSecretName,
   });
   const workType = inferWorkTypeForStage(
     capability || stage,

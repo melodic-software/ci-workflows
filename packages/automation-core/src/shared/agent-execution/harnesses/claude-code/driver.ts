@@ -49,12 +49,10 @@ function toolBaseName(rule: string): string {
 
 function assertRestrictedToolsLoaded(input: PrepareHarnessInput): void {
   const { invocation } = input;
-  const loaded = new Set(
-    resolveToolsForHarness(invocation.tools ?? [], "claude-code"),
-  );
+  const loaded = new Set(resolveToolsForHarness(invocation.tools ?? []));
   const missing = [
     ...new Set(
-      resolveToolsForHarness(invocation.allowedTools, "claude-code")
+      resolveToolsForHarness(invocation.allowedTools)
         .map(toolBaseName)
         .filter(
           (tool) =>
@@ -120,15 +118,12 @@ function pushOptionalClaudeFlags(
     args.push("--json-schema", schemaJsonText);
   }
   if (invocation.tools !== undefined && invocation.tools.length > 0) {
-    const tools = resolveToolsForHarness(invocation.tools, "claude-code");
+    const tools = resolveToolsForHarness(invocation.tools);
     if (tools.length > 0) {
       args.push("--tools", tools.join(","));
     }
   }
-  const allowedTools = resolveToolsForHarness(
-    invocation.allowedTools,
-    "claude-code",
-  );
+  const allowedTools = resolveToolsForHarness(invocation.allowedTools);
   if (allowedTools.length > 0) {
     args.push("--allowedTools", allowedTools.join(","));
   }
@@ -136,10 +131,7 @@ function pushOptionalClaudeFlags(
     invocation.disallowedTools !== undefined &&
     invocation.disallowedTools.length > 0
   ) {
-    const disallowed = resolveToolsForHarness(
-      invocation.disallowedTools,
-      "claude-code",
-    );
+    const disallowed = resolveToolsForHarness(invocation.disallowedTools);
     args.push("--disallowedTools", disallowed.join(","));
   }
   if (invocation.pluginDirs !== undefined) {
@@ -209,10 +201,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         stage,
         model: invocation.model,
         maxTurns: invocation.maxTurns,
-        allowedTools: resolveToolsForHarness(
-          invocation.allowedTools,
-          "claude-code",
-        ),
+        allowedTools: resolveToolsForHarness(invocation.allowedTools),
         allowedEffects,
         hasOutputSchema:
           input.jsonSchema !== undefined ||
@@ -232,18 +221,14 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         ]),
       ];
       const mcpEntries = selectStageMcpServers(input, stage);
-      const mcpResult = writeMcpConfigForHarness({
-        harness: "claude-code",
-        layout,
-        entries: mcpEntries,
-      });
+      const mcpConfigPath = writeMcpConfigForHarness(layout, mcpEntries);
 
       const settingsRelativePath = "home/.claude/settings.json";
       // Sandbox filesystem paths starting with `/` are absolute:
       // https://code.claude.com/docs/en/settings-reference#sandbox-path-prefixes
       const harnessRoot = fs.realpathSync(layout.rootDir);
       const denyRead = [
-        ...[manifestPath, settingsRelativePath, mcpResult.configPath]
+        ...[manifestPath, settingsRelativePath, mcpConfigPath]
           .filter((file): file is string => file !== undefined)
           .map((file) =>
             path.join(
@@ -299,8 +284,8 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         "--permission-prompts",
         "none",
       ];
-      if (mcpResult.configPath !== undefined) {
-        args.push("--mcp-config", mcpResult.configPath);
+      if (mcpConfigPath !== undefined) {
+        args.push("--mcp-config", mcpConfigPath);
       }
 
       const schemaJsonText =
@@ -327,7 +312,6 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
 
       return Object.freeze({
         harness: "claude-code" as const,
-        transportKind: "process" as const,
         command: "claude",
         args: Object.freeze(args),
         stdinText,

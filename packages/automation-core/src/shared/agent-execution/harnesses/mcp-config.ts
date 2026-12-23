@@ -1,10 +1,9 @@
 /**
  * Declarative `execution.mcpServers` generator rendering least-privilege MCP configuration
- * inside each harness driver's isolated `$HOME` layout.
+ * inside the harness driver's isolated `$HOME` layout.
  */
 
 import {
-  type HarnessId,
   type McpServerConfig,
   SecurityGuardError,
 } from "#shared/kernel/index.ts";
@@ -105,60 +104,16 @@ function buildJsonMcpServerMap(
   return map;
 }
 
-function formatTomlStringArray(items: readonly string[]): string {
-  return `[${items.map((item) => JSON.stringify(item)).join(", ")}]`;
-}
-
-export function formatCodexMcpToml(
+/** Writes the MCP config inside the isolated `$HOME` and returns its path, or undefined without servers. */
+export function writeMcpConfigForHarness(
+  layout: IsolatedHomeLayout,
   entries: readonly ResolvedMcpServerEntry[],
-): string {
-  const blocks: string[] = [];
-  for (const entry of entries) {
-    blocks.push(`[mcp_servers.${JSON.stringify(entry.name)}]`);
-    if (entry.transport === "stdio" && entry.command !== undefined) {
-      blocks.push(`command = ${JSON.stringify(entry.command)}`);
-      if (entry.args !== undefined && entry.args.length > 0) {
-        blocks.push(`args = ${formatTomlStringArray(entry.args)}`);
-      }
-      if (Object.keys(entry.env).length > 0) {
-        blocks.push(`[mcp_servers.${JSON.stringify(entry.name)}.env]`);
-        for (const [k, v] of Object.entries(entry.env)) {
-          blocks.push(`${JSON.stringify(k)} = ${JSON.stringify(v)}`);
-        }
-      }
-    } else if (entry.url !== undefined) {
-      blocks.push(`url = ${JSON.stringify(entry.url)}`);
-    }
-    blocks.push("");
+): string | undefined {
+  if (entries.length === 0) {
+    return undefined;
   }
-  return blocks.join("\n");
-}
-
-/** Materializes harness-specific MCP config inside the isolated `$HOME` and returns its path or object. */
-export function writeMcpConfigForHarness(params: {
-  readonly harness: HarnessId;
-  readonly layout: IsolatedHomeLayout;
-  readonly entries: readonly ResolvedMcpServerEntry[];
-}): {
-  readonly configPath?: string | undefined;
-  readonly serverMap: Record<string, unknown>;
-} {
-  if (params.entries.length === 0) {
-    return { serverMap: {} };
-  }
-  const serverMap = buildJsonMcpServerMap(params.entries);
-  switch (params.harness) {
-    case "claude-code": {
-      const configPath = params.layout.writeFile(
-        "home/.claude-mcp.json",
-        JSON.stringify({ mcpServers: serverMap }, null, 2),
-      );
-      return { configPath, serverMap };
-    }
-    case "gemini-cli":
-    case "codex-cli":
-    case "opencode":
-    case "openai-compatible-http":
-      return { serverMap };
-  }
+  return layout.writeFile(
+    "home/.claude-mcp.json",
+    JSON.stringify({ mcpServers: buildJsonMcpServerMap(entries) }, null, 2),
+  );
 }

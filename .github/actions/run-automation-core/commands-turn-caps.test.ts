@@ -172,7 +172,7 @@ test("commands ignore the workspace config when workspace overrides are off, and
   clearProviderEnv(t);
   const tmp = makeTempDir("automation-turn-caps-");
   try {
-    writeStages(tmp, { "code-review": { maxTurns: 40, provider: "codex" } });
+    writeStages(tmp, { "code-review": { maxTurns: 40, provider: "claude" } });
     const run = async (command: string, allowWorkspaceOverride: boolean) =>
       (
         await executeCommandAsync({
@@ -200,39 +200,11 @@ test("commands ignore the workspace config when workspace overrides are off, and
       ).outputs["max-turns"];
     assert.equal((await run("resolve-config", true))["max-turns"], "40");
     assert.equal((await run("resolve-config", false))["max-turns"], "35");
-    assert.equal((await run("resolve-adapter", true)).provider, "openai");
+    assert.equal((await run("resolve-adapter", true)).provider, "anthropic");
     assert.equal((await run("resolve-adapter", false)).provider, "anthropic");
     assert.equal(await batchCap(true, true), "40");
     assert.equal(await batchCap(true, false), "35");
     assert.equal(await batchCap(false, true), "35");
-  } finally {
-    rmSync(tmp, { recursive: true, force: true });
-  }
-});
-
-test("resolve-adapter says why a repository custom command is ignored when workspace overrides are off", async (t) => {
-  clearProviderEnv(t);
-  const tmp = makeTempDir("automation-turn-caps-");
-  try {
-    writeStages(tmp, {
-      "code-review": {
-        provider: "custom-command",
-        command: [process.execPath],
-      },
-    });
-    const resolve = (allowWorkspaceOverride: boolean) =>
-      executeCommandAsync({
-        command: "resolve-adapter",
-        workspaceDir: tmp,
-        stage: "code-review",
-        allowWorkspaceOverride,
-        payload: { provider: "custom-command" },
-      });
-    assert.equal((await resolve(true)).outputs.provider, "custom-command");
-    await assert.rejects(
-      resolve(false),
-      /ignored when allow-workspace-override is false/u,
-    );
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

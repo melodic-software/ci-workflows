@@ -10,7 +10,6 @@ import {
   deriveTraceContext,
   exportOtlpPayload,
 } from "#shared/telemetry/index.ts";
-import { PROVIDER_GEN_AI_SYSTEM } from "../provider-catalog.ts";
 import { writeIsolatedOutputFile } from "../security.ts";
 import { emptyAgentUsage } from "../stream-metadata.ts";
 import type { ExecutionMiddleware } from "./types.ts";
@@ -31,10 +30,6 @@ export const withOtelTelemetry: ExecutionMiddleware = async (ctx, next) => {
   const status = ctx.runResult?.status ?? "pass";
   const stopReason =
     ctx.runResult?.stopReason ?? ctx.outcome?.stopReason ?? "completed";
-  const genAiSystem =
-    PROVIDER_GEN_AI_SYSTEM[
-      ctx.provider as keyof typeof PROVIDER_GEN_AI_SYSTEM
-    ] ?? ctx.provider;
 
   const attrs = buildAutomationSpanAttributes({
     capability: ctx.capability,
@@ -51,7 +46,6 @@ export const withOtelTelemetry: ExecutionMiddleware = async (ctx, next) => {
     runId: ctx.runId,
     model: ctx.invocation.model,
     responseModel: ctx.outcome?.modelsUsed?.[0],
-    genAiSystem,
     turnsUsed: ctx.outcome?.turnsUsed ?? 0,
     ...(ctx.invocation.maxTurns !== undefined
       ? { maxTurns: ctx.invocation.maxTurns }

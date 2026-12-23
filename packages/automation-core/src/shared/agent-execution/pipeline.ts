@@ -1,7 +1,7 @@
 /**
- * Zone 3 8-step agent execution pipeline composing:
+ * Zone 3 7-step agent execution pipeline composing:
  * withTranscriptSealing -> withOtelTelemetry -> withCanonicalOutcomeWriter -> withTraceContext ->
- * withWorkspacePatchValidator -> withStructuredOutputValidator -> withExternalSandbox -> withSecretScrub
+ * withWorkspacePatchValidator -> withStructuredOutputValidator -> withSecretScrub
  * wrapping clean `ExecutionTransport`.
  */
 
@@ -24,7 +24,6 @@ import { DEFAULT_COMMAND_TIMEOUT_MS } from "./constants.ts";
 import { getHarnessDriver } from "./harnesses/registry.ts";
 import type { PreparedHarnessInvocation } from "./harnesses/types.ts";
 import { withCanonicalOutcomeWriter } from "./middleware/canonical-outcome-writer.ts";
-import { withExternalSandbox } from "./middleware/external-sandbox.ts";
 import { withOtelTelemetry } from "./middleware/otel-telemetry.ts";
 import { withSecretScrub } from "./middleware/secret-scrub.ts";
 import { withStructuredOutputValidator } from "./middleware/structured-output-validator.ts";
@@ -39,10 +38,8 @@ import type {
 import { withWorkspacePatchValidator } from "./middleware/workspace-patch-validator.ts";
 import { getProviderMetadata } from "./provider-catalog.ts";
 import {
-  createHttpTransport,
   createProcessTransport,
   type ExecutionTransport,
-  type HttpFetchLike,
 } from "./transport.ts";
 
 export interface RunAgentPipelineInput {
@@ -60,13 +57,11 @@ export interface RunAgentPipelineInput {
   readonly allowedEffects?: readonly AllowedEffect[] | undefined;
   readonly mcpServers?: readonly McpServerConfig[] | undefined;
   readonly mcpSecrets?: Readonly<Record<string, string>> | undefined;
-  readonly endpointUrl?: string | undefined;
   readonly baseEnv?: Readonly<Record<string, string | undefined>> | undefined;
   readonly tempRootDir?: string | undefined;
   readonly allowInsecureLocalHttp?: boolean | undefined;
   readonly sealPublicKey?: string | undefined;
   readonly otlpEndpoint?: string | undefined;
-  readonly bwrapBinary?: string | undefined;
   readonly workItemRef?: WorkItemRef | undefined;
   readonly changeRef?: ChangeRef | undefined;
   readonly judgeProvenance?: JudgeProvenance | undefined;
@@ -74,7 +69,6 @@ export interface RunAgentPipelineInput {
   readonly recovery?: RecoveryMetrics | undefined;
   readonly rework?: ReworkMetrics | undefined;
   readonly processExecutor?: ProcessExecutor | undefined;
-  readonly fetchFn?: HttpFetchLike | undefined;
   readonly transport?: ExecutionTransport | undefined;
   readonly validateSchema?: SchemaValidateFn | undefined;
   readonly exportPatchOnSuccess?: boolean | undefined;
@@ -99,7 +93,6 @@ export const DEFAULT_EXECUTION_MIDDLEWARES: readonly ExecutionMiddleware[] =
     withTraceContext,
     withWorkspacePatchValidator,
     withStructuredOutputValidator,
-    withExternalSandbox,
     withSecretScrub,
   ]);
 
@@ -157,10 +150,9 @@ function composeMiddlewares(
   };
 }
 
-/** Creates an isolated, Zone 2 + Zone 3 8-middleware agent execution pipeline runner. */
+/** Creates an isolated, Zone 2 + Zone 3 7-middleware agent execution pipeline runner. */
 export function createExecutionPipeline(defaults?: {
   readonly processExecutor?: ProcessExecutor | undefined;
-  readonly fetchFn?: HttpFetchLike | undefined;
   readonly transport?: ExecutionTransport | undefined;
   readonly validateSchema?: SchemaValidateFn | undefined;
   readonly middlewares?: readonly ExecutionMiddleware[] | undefined;
@@ -189,7 +181,6 @@ export function createExecutionPipeline(defaults?: {
         mcpServers: input.mcpServers,
         mcpSecrets: input.mcpSecrets,
         allowedEffects: input.allowedEffects,
-        endpointUrl: input.endpointUrl,
         baseEnv: input.baseEnv,
         tempRootDir: input.tempRootDir,
         allowInsecureLocalHttp: input.allowInsecureLocalHttp,
@@ -200,11 +191,9 @@ export function createExecutionPipeline(defaults?: {
       const transport =
         input.transport ??
         defaults?.transport ??
-        (prepared.transportKind === "http"
-          ? createHttpTransport(input.fetchFn ?? defaults?.fetchFn)
-          : createProcessTransport(
-              input.processExecutor ?? defaults?.processExecutor,
-            ));
+        createProcessTransport(
+          input.processExecutor ?? defaults?.processExecutor,
+        );
 
       const ctx: ExecutionContext = {
         runId: input.runId,
@@ -223,7 +212,6 @@ export function createExecutionPipeline(defaults?: {
         sealPublicKey: input.sealPublicKey,
         otlpEndpoint: input.otlpEndpoint,
         allowInsecureLocalHttp: input.allowInsecureLocalHttp,
-        bwrapBinary: input.bwrapBinary,
         workItemRef: input.workItemRef,
         changeRef: input.changeRef,
         judgeProvenance: input.judgeProvenance,
@@ -235,15 +223,11 @@ export function createExecutionPipeline(defaults?: {
         gitExecutor: input.gitExecutor,
         secretsToScrub: Object.freeze([]),
         transportRequest: Object.freeze({
-          kind: prepared.transportKind,
           command: prepared.command,
           args: prepared.args,
           cwd: prepared.cwd,
           env: prepared.env,
           stdinText: prepared.stdinText,
-          endpointUrl: prepared.endpointUrl,
-          headers: prepared.headers,
-          allowInsecureLocalHttp: prepared.allowInsecureLocalHttp,
           timeoutMs: effectiveTimeoutMs,
         }),
         workspaceViolations: [],

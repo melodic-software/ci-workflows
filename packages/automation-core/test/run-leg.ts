@@ -6,16 +6,7 @@ import { createExecutionPipeline } from "../src/shared/agent-execution/index.ts"
 import type { RawExecutionOutput } from "../src/shared/kernel/index.ts";
 
 const ZERO_SHA = "0".repeat(40);
-const MODELS = {
-  "claude-code": "claude-opus-4-6",
-  "codex-cli": "gpt-5.5",
-  "gemini-cli": "gemini-2.5-pro",
-} as const;
-const PROVIDERS = {
-  "claude-code": "anthropic",
-  "codex-cli": "openai",
-  "gemini-cli": "google",
-} as const;
+const MODEL = "claude-opus-4-6";
 
 export function toolCall(
   id: string,
@@ -69,15 +60,12 @@ export async function runLeg(
   events: readonly object[],
   exitCode: number,
   {
-    harness = "claude-code",
     changesWorkspace = false,
     ...raw
   }: Partial<RawExecutionOutput> & {
-    harness?: "claude-code" | "codex-cli" | "gemini-cli";
     changesWorkspace?: boolean;
   } = {},
 ) {
-  const model = MODELS[harness];
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "run-leg-"));
   const outputDir = path.join(tempRoot, "out");
   fs.mkdirSync(outputDir, { recursive: true });
@@ -100,8 +88,8 @@ export async function runLeg(
       runId: "gh-run-1",
       capability: "pull-request-review",
       stage,
-      harness,
-      provider: PROVIDERS[harness],
+      harness: "claude-code",
+      provider: "anthropic",
       routing: {
         workType: "review",
         capabilityTier: "balanced",
@@ -110,7 +98,7 @@ export async function runLeg(
       },
       judgeProvenance: {
         catalogSha: ZERO_SHA,
-        resolvedModelId: model,
+        resolvedModelId: MODEL,
         rubricHash: "0".repeat(64),
       },
       jsonSchema: {
@@ -122,7 +110,7 @@ export async function runLeg(
         promptPath: "",
         workingDir: tempRoot,
         stage,
-        model,
+        model: MODEL,
         maxTurns: 10,
         allowedTools: ["read"],
         sandbox: {

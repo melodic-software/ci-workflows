@@ -4,10 +4,6 @@
 
 import process from "node:process";
 
-import {
-  getProviderMetadata,
-  PROVIDER_GEN_AI_SYSTEM,
-} from "#automation-core/agent-execution";
 import type {
   KpiRunSample,
   TelemetrySampleExtended,
@@ -221,39 +217,15 @@ export function resolveTelemetryUrls(params: {
   return { runUrl, entityUrl: runUrl };
 }
 
-const PROVIDER_ALIASES: Readonly<Record<string, ProviderId>> = Object.freeze({
-  claude: "anthropic",
-  codex: "openai",
-  gemini: "google",
-  "gcp.vertex_ai": "google",
-  custom: "custom-command",
-});
-
-function inferProviderId(
+function telemetryProvider(
   explicit: string,
   explicitSystem: string,
-  primaryModel: string,
-  credentialSecretName: string,
 ): ProviderId {
-  const candidates = [
-    explicit.trim().toLowerCase(),
-    explicitSystem.trim().toLowerCase(),
-  ];
-  for (const token of candidates) {
-    if (!token) continue;
-    const aliased = PROVIDER_ALIASES[token] ?? token;
-    if ((PROVIDER_IDS as readonly string[]).includes(aliased)) {
-      return aliased as ProviderId;
-    }
+  for (const raw of [explicit, explicitSystem]) {
+    const token = raw.trim().toLowerCase();
+    const provider = PROVIDER_IDS.find((id) => id === token);
+    if (provider !== undefined) return provider;
   }
-  const model = primaryModel.trim().toLowerCase();
-  if (model.includes("gemini")) return "google";
-  if (/(?:^gpt-|^o[134]-|codex)/u.test(model)) return "openai";
-  if (model.includes("claude")) return "anthropic";
-  const cred = credentialSecretName.trim().toUpperCase();
-  if (cred.includes("GEMINI")) return "google";
-  if (cred.includes("OPENAI") || cred.includes("CODEX")) return "openai";
-  if (cred.includes("CUSTOM")) return "custom-command";
   return "anthropic";
 }
 
@@ -261,28 +233,24 @@ export function resolveTelemetryProviderAndHarness(params: {
   readonly explicitProvider: string;
   readonly explicitProviderSystem: string;
   readonly explicitHarness: string;
-  readonly primaryModel: string;
-  readonly credentialSecretName: string;
 }): {
   readonly provider: ProviderId;
   readonly genAiSystem: string;
   readonly harness: HarnessId;
 } {
-  const provider = inferProviderId(
+  const provider = telemetryProvider(
     params.explicitProvider,
     params.explicitProviderSystem,
-    params.primaryModel,
-    params.credentialSecretName,
   );
-  const genAiSystem =
-    params.explicitProviderSystem.trim() ||
-    PROVIDER_GEN_AI_SYSTEM[provider] ||
-    provider;
-  const fallbackHarness = getProviderMetadata(provider).defaultHarness;
-  const harness: HarnessId = params.explicitHarness.trim()
-    ? sanitizeClosedToken(params.explicitHarness, HARNESS_IDS, fallbackHarness)
-    : fallbackHarness;
-  return { provider, genAiSystem, harness };
+  return {
+    provider,
+    genAiSystem: params.explicitProviderSystem.trim() || provider,
+    harness: sanitizeClosedToken(
+      params.explicitHarness,
+      HARNESS_IDS,
+      "claude-code",
+    ),
+  };
 }
 
 /** Normalize raw run/PR/lifecycle record into an extended Zero-LLM telemetry sample. */

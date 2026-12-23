@@ -92,15 +92,15 @@ test("config, prompt, dag, and batch subcommands execute end-to-end", async () =
     ["anthropic", "claude"].includes(parsed.results.adp.outputs.provider),
   );
 
-  const codexCfg = await executeCommandAsync({
-    command: "resolve-config",
-    workspaceDir: process.cwd(),
-    stage: "code-review",
-    payload: { provider: "codex" },
-  });
-  assert.equal(codexCfg.outputs.provider, "codex");
-  assert.equal(codexCfg.outputs.harness, "codex-cli");
-  assert.doesNotMatch(codexCfg.outputs.model ?? "", /^claude-/u);
+  await assert.rejects(
+    executeCommandAsync({
+      command: "resolve-config",
+      workspaceDir: process.cwd(),
+      stage: "code-review",
+      payload: { provider: "codex" },
+    }),
+    /unknown agent provider "codex"/u,
+  );
 
   const aliasDir = makeTempDir("resolve-config-aliases-");
   try {
@@ -540,7 +540,7 @@ test("derive-trace-context and emit-telemetry await NDJSON files and produce can
         repository: "melodic-software/ci-workflows",
         entityKind: "pr",
         entityId: "42",
-        models: ["gpt-5.4"],
+        models: ["claude-opus-4-6"],
         taskResult: "success",
         otelOutputFile,
         lifecycleOutputFile,
@@ -574,7 +574,7 @@ test("derive-trace-context and emit-telemetry await NDJSON files and produce can
       readSpanAttr(secondStageSpan, "automation.work_type"),
       "review",
     );
-    assert.equal(readSpanAttr(secondStageSpan, "gen_ai.system"), "openai");
+    assert.equal(readSpanAttr(secondStageSpan, "gen_ai.system"), "anthropic");
     assert.ok(readFileSync(rollupOutputFile, "utf8").trim().length > 0);
   } finally {
     rmSync(tmp, { recursive: true, force: true });

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -43,7 +42,7 @@ function makeInvocation(
   };
 }
 
-test("8-step pipeline scrubs recursive AGENT_CREDENTIAL BEFORE parsing/writing artifacts and emits OTel + run-result", async () => {
+test("7-step pipeline scrubs recursive AGENT_CREDENTIAL BEFORE parsing/writing artifacts and emits OTel + run-result", async () => {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "auto-pipeline-"));
   const outputDir = path.join(tempRoot, "out");
   fs.mkdirSync(outputDir, { recursive: true });
@@ -200,8 +199,10 @@ test("workspace patch validator detects read-only violations and exports diff pa
         exitCode: 0,
         stderr: "",
         stdout: JSON.stringify({
-          type: "item.completed",
-          item: { type: "agent_message", text: "done" },
+          type: "result",
+          subtype: "success",
+          num_turns: 1,
+          result: "done",
         }),
       }),
     });
@@ -209,8 +210,8 @@ test("workspace patch validator detects read-only violations and exports diff pa
     const roReport = await pipeline.run({
       runId: "gh-run-102",
       stage: "exploration",
-      harness: "codex-cli",
-      provider: "openai",
+      harness: "claude-code",
+      provider: "anthropic",
       allowedEffects: ["read-only"],
       routing: {
         workType: "exploration",
@@ -218,7 +219,6 @@ test("workspace patch validator detects read-only violations and exports diff pa
         enforcement: "catalog-enforced",
       },
       invocation: makeInvocation(tempRoot, {
-        model: "gpt-5.4",
         stage: "exploration",
       }),
       outputDir: outRo,
@@ -247,8 +247,8 @@ test("workspace patch validator detects read-only violations and exports diff pa
       const report = await pipeline.run({
         runId: "gh-run-104",
         stage: "exploration",
-        harness: "codex-cli",
-        provider: "openai",
+        harness: "claude-code",
+        provider: "anthropic",
         allowedEffects: ["read-only"],
         routing: {
           workType: "exploration",
@@ -256,7 +256,6 @@ test("workspace patch validator detects read-only violations and exports diff pa
           enforcement: "catalog-enforced",
         },
         invocation: makeInvocation(tempRoot, {
-          model: "gpt-5.4",
           stage: "exploration",
         }),
         outputDir: outRo,
@@ -278,8 +277,8 @@ test("workspace patch validator detects read-only violations and exports diff pa
     const rwReport = await pipeline.run({
       runId: "gh-run-103",
       stage: "work-implementation",
-      harness: "codex-cli",
-      provider: "openai",
+      harness: "claude-code",
+      provider: "anthropic",
       allowedEffects: ["read-only", "branch-push"],
       routing: {
         workType: "coding",
@@ -287,7 +286,6 @@ test("workspace patch validator detects read-only violations and exports diff pa
         enforcement: "catalog-enforced",
       },
       invocation: makeInvocation(tempRoot, {
-        model: "gpt-5.4",
         stage: "work-implementation",
       }),
       outputDir: outRw,
@@ -310,85 +308,6 @@ test("workspace patch validator detects read-only violations and exports diff pa
     assert.ok(rwReport.outcome.patchPath !== undefined);
     assert.match(fs.readFileSync(rwReport.outcome.patchPath, "utf8"), /\+ok/u);
   } finally {
-    fs.rmSync(tempRoot, { recursive: true, force: true });
-  }
-});
-
-test("openai-compatible-http transport executes over loopback HTTP without leaking ambient env", async () => {
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "auto-http-"));
-  const outputDir = path.join(tempRoot, "out");
-  fs.mkdirSync(outputDir, { recursive: true });
-
-  const server = http.createServer((req, res) => {
-    assert.equal(req.headers.authorization, "Bearer api-key-http-555");
-    res.writeHead(200, { "content-type": "application/json" });
-    res.end(
-      JSON.stringify({
-        model: "llama-3.3-70b",
-        choices: [
-          {
-            message: { role: "assistant", content: '{"status":"pass"}' },
-            finish_reason: "stop",
-          },
-        ],
-        usage: { prompt_tokens: 20, completion_tokens: 10 },
-      }),
-    );
-  });
-  await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", () => resolve());
-  });
-
-  try {
-    const addr = server.address();
-    if (addr === null || typeof addr === "string") {
-      throw new Error("Expected port");
-    }
-    const pipeline = createExecutionPipeline();
-    const report = await pipeline.run({
-      runId: "gh-run-104",
-      stage: "work-implementation",
-      harness: "openai-compatible-http",
-      provider: "vllm",
-      endpointUrl: `http://127.0.0.1:${addr.port}/v1/chat/completions`,
-      allowInsecureLocalHttp: true,
-      routing: {
-        workType: "coding",
-        capabilityTier: "balanced",
-        enforcement: "catalog-enforced",
-      },
-      invocation: makeInvocation(tempRoot, {
-        model: "llama-3.3-70b",
-        credential: {
-          provider: "env",
-          authMode: "metered-api-key",
-          envVar: "VLLM_API_KEY",
-          secretName: "VLLM_API_KEY",
-          value: "api-key-http-555",
-        },
-      }),
-      outputDir,
-      promptText: "Return status pass.",
-      jsonSchema: {
-        $schema: "https://json-schema.org/draft/2020-12/schema",
-        type: "object",
-        required: ["status"],
-        properties: { status: { const: "pass" } },
-      },
-    });
-    assert.equal(report.runResult.status, "pass");
-    assert.deepEqual(report.outcome.structuredOutput, { status: "pass" });
-    assert.equal(report.runResult.discloseLimits?.maxTurns, false);
-    assert.ok(
-      typeof report.runResult.discloseLimits?.timeoutMs === "number" &&
-        report.runResult.discloseLimits.timeoutMs > 0,
-    );
-    assert.ok(report.runResult.discloseLimits?.startedAt);
-    assert.ok(report.runResult.discloseLimits?.deadlineAt);
-  } finally {
-    await new Promise<void>((resolve, reject) => {
-      server.close((err) => (err ? reject(err) : resolve()));
-    });
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }
 });

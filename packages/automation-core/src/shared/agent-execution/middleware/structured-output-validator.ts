@@ -1,5 +1,5 @@
 /**
- * Step 6 middleware: parses scrubbed stream output across all 5 harnesses and runs mandatory
+ * Step 6 middleware: parses scrubbed stream output and runs mandatory
  * Ajv JSON Schema validation (Draft 2020-12 and Draft-07) whenever `jsonSchema` is configured.
  */
 
@@ -132,7 +132,6 @@ export const withStructuredOutputValidator: ExecutionMiddleware = async (
   const stdout = ctx.transportResponse?.stdout ?? "";
   const parsed = parseAgentStream(
     stdout,
-    ctx.prepared.harness,
     ctx.transportResponse?.outputCut === "stdout",
   );
   ctx.parsedStream = parsed;

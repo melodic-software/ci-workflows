@@ -17,7 +17,6 @@ export interface PrepareHarnessInput {
   readonly mcpServers?: readonly McpServerConfig[] | undefined;
   readonly mcpSecrets?: Readonly<Record<string, string>> | undefined;
   readonly allowedEffects?: readonly AllowedEffect[] | undefined;
-  readonly endpointUrl?: string | undefined;
   readonly baseEnv?: Readonly<Record<string, string | undefined>> | undefined;
   readonly tempRootDir?: string | undefined;
   /** Runner install root; detected from the process ancestry in GitHub Actions when omitted. */
@@ -29,12 +28,8 @@ export interface PrepareHarnessInput {
 
 export interface PreparedHarnessInvocation {
   readonly harness: HarnessId;
-  readonly transportKind: "process" | "http";
   readonly command?: string | undefined;
   readonly args?: readonly string[] | undefined;
-  readonly endpointUrl?: string | undefined;
-  readonly headers?: Readonly<Record<string, string>> | undefined;
-  readonly allowInsecureLocalHttp?: boolean | undefined;
   readonly stdinText: string;
   readonly cwd: string;
   readonly env: Readonly<Record<string, string>>;

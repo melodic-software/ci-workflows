@@ -1,6 +1,6 @@
 /**
  * Isolated temporary `$HOME` (`0700` dir / `0600` config files) and sanitized environment
- * construction for ALL 5 Zone 2 harness drivers (including `claude-code`).
+ * construction for the Zone 2 harness driver.
  */
 
 import fs from "node:fs";
@@ -15,8 +15,6 @@ export interface IsolatedHomeLayout {
   readonly homeDir: string;
   readonly xdgConfigHome: string;
   readonly xdgDataHome: string;
-  readonly codexHome: string;
-  readonly geminiHome: string;
   readonly createdFiles: readonly string[];
   writeFile(relativePath: string, content: string): string;
   cleanup(): void;
@@ -36,16 +34,8 @@ export function createIsolatedHomeLayout(
   const homeDir = path.join(rootDir, "home");
   const xdgConfigHome = path.join(rootDir, "xdg-config");
   const xdgDataHome = path.join(rootDir, "xdg-data");
-  const codexHome = path.join(rootDir, "codex-home");
-  const geminiHome = path.join(rootDir, "gemini-home");
 
-  for (const dir of [
-    homeDir,
-    xdgConfigHome,
-    xdgDataHome,
-    codexHome,
-    geminiHome,
-  ]) {
+  for (const dir of [homeDir, xdgConfigHome, xdgDataHome]) {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   }
 
@@ -56,8 +46,6 @@ export function createIsolatedHomeLayout(
     homeDir,
     xdgConfigHome,
     xdgDataHome,
-    codexHome,
-    geminiHome,
     createdFiles,
     writeFile(relativePath: string, content: string): string {
       const targetPath = writeIsolatedOutputFile(
