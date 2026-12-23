@@ -407,8 +407,10 @@ function credentialFacts(secret) {
 }
 
 function recordOutcome(outcome, failureClass) {
-  if (failureClass === "skipped-validation") return "skip";
-  if (outcome === "success") return failureClass === "" ? "success" : "failure";
+  if (outcome === "success") {
+    if (failureClass === "") return "success";
+    return failureClass === "skipped-validation" ? "skip" : "failure";
+  }
   if (outcome === "cancelled") return "cancellation";
   if (outcome === "skipped") return "skip";
   return failureClass === "timeout" ? "timeout" : "failure";

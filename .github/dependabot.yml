@@ -45,26 +45,6 @@ updates:
         patterns:
           - '*'
 
-  - package-ecosystem: npm
-    directory: /packages/automation-core
-    labels: ["dependencies"]
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    commit-message:
-      prefix: build
-    cooldown:
-      default-days: 3
-      semver-major-days: 7
-    groups:
-      automation-core-npm:
-        patterns:
-          - '*'
-        update-types: [minor, patch]
-      automation-core-npm-major:
-        patterns:
-          - '*'
-
   - package-ecosystem: dotnet-sdk
     directory: /
     labels: ["dependencies"]

@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { builtinModules } from "node:module";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -102,6 +112,23 @@ function isNodeBuiltin(spec: string): boolean {
   return spec.startsWith("node:") || BUILTIN_SET.has(head);
 }
 
+function resolveSelfReference(
+  packageRoot: string,
+  spec: string,
+): string | null {
+  const manifestFile = path.join(packageRoot, "package.json");
+  if (!existsSync(manifestFile)) return null;
+  const manifest: {
+    readonly name: string;
+    readonly exports: Readonly<Record<string, string>>;
+  } = JSON.parse(readFileSync(manifestFile, "utf8"));
+  if (spec !== manifest.name && !spec.startsWith(`${manifest.name}/`)) {
+    return null;
+  }
+  const target = manifest.exports[`.${spec.slice(manifest.name.length)}`];
+  return target === undefined ? null : path.resolve(packageRoot, target);
+}
+
 function resolveModuleImport(
   fromFile: string,
   spec: string,
@@ -113,7 +140,7 @@ function resolveModuleImport(
   } else if (spec.startsWith(".")) {
     candidate = path.resolve(path.dirname(fromFile), spec);
   } else {
-    return null;
+    return resolveSelfReference(path.resolve(sharedRoot, "..", ".."), spec);
   }
   if (existsSync(candidate)) return candidate;
   if (candidate.endsWith(".js")) {
@@ -208,18 +235,11 @@ function auditModuleBoundaries(
           continue;
         }
         if (relTarget.startsWith("capabilities/")) {
-          const parts = relTarget.split("/");
-          const targetCap = parts[1] ?? "";
+          const targetCap = relTarget.split("/")[1] ?? "";
           if (targetCap !== capName) {
-            if (!isTestFile) {
-              violations.push(
-                `${relFile} imported sibling capability ${targetCap} (${spec}); move shared logic to #shared/*`,
-              );
-            } else if (parts.slice(2).join("/") !== "index.ts") {
-              violations.push(
-                `${relFile} test imported internal ${relTarget}; import capabilities/${targetCap}/index.ts or #shared/*`,
-              );
-            }
+            violations.push(
+              `${relFile} imported sibling capability ${targetCap} (${spec}); move shared logic to #shared/* or a cross-capability test to test/`,
+            );
           }
         } else if (!relTarget.startsWith("shared/")) {
           violations.push(`${relFile} imported disallowed path ${relTarget}`);
@@ -433,4 +453,61 @@ test("Rule 1-8: automation-core preserves vertical slice boundaries, zero-I/O pu
     [],
     report.mutableInterfaceViolations.join("\n"),
   );
+});
+
+test("capabilities cannot import each other by path, by package name or from a co-located test", (t) => {
+  const packageRoot = mkdtempSync(path.join(tmpdir(), "architecture-"));
+  t.after(() => rmSync(packageRoot, { recursive: true, force: true }));
+  const write = (relative: string, text: string) => {
+    const file = path.join(packageRoot, relative);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, text);
+  };
+  write(
+    "package.json",
+    JSON.stringify({
+      name: "@example/core",
+      exports: {
+        ".": "./src/index.ts",
+        "./checks": "./src/capabilities/beta/index.ts",
+        "./types": "./src/shared/kernel/index.ts",
+      },
+    }),
+  );
+  write("src/index.ts", "export {};\n");
+  write("src/shared/kernel/index.ts", "export {};\n");
+  write(
+    "src/shared/runtime/index.ts",
+    'export * from "@example/core/checks";\n',
+  );
+  write("src/capabilities/beta/index.ts", "export {};\n");
+  write(
+    "src/capabilities/alpha/index.ts",
+    [
+      'import "../beta/index.ts";',
+      'import "@example/core/checks";',
+      'import "@example/core";',
+      'import "@example/core/types";',
+      'import "@example/core-extras/checks";',
+      "",
+    ].join("\n"),
+  );
+  write(
+    "src/capabilities/alpha/alpha.test.ts",
+    'import "../beta/index.ts";\nimport "./index.ts";\n',
+  );
+
+  const { boundaryViolations } = auditArchitecture({
+    srcRoot: path.join(packageRoot, "src"),
+    actionScriptsRoot: path.join(packageRoot, "scripts"),
+  });
+  const sibling = (file: string, spec: string) =>
+    `capabilities/alpha/${file} imported sibling capability beta (${spec}); move shared logic to #shared/* or a cross-capability test to test/`;
+  assert.deepEqual(boundaryViolations, [
+    "shared/runtime/index.ts imported capability module @example/core/checks",
+    sibling("alpha.test.ts", "../beta/index.ts"),
+    sibling("index.ts", "../beta/index.ts"),
+    sibling("index.ts", "@example/core/checks"),
+    "capabilities/alpha/index.ts imported root barrel @example/core",
+  ]);
 });

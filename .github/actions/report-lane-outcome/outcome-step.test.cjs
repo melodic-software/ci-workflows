@@ -948,6 +948,7 @@ test("the step outcome and class map to the record's outcome", async () => {
     { type: "result", subtype: "success", is_error: false, num_turns: 1 },
   ]);
   const startedLongAgo = String(Math.floor(Date.now() / 1000) - 700);
+  const skip = { executionFile: "", knownFailureClass: "skipped-validation" };
   for (const [run, expected] of [
     [{ outcome: "success", executionFile: succeeded }, ["success", undefined]],
     [{ outcome: "success", executionFile: "" }, ["skip", "skipped-validation"]],
@@ -964,13 +965,11 @@ test("the step outcome and class map to the record's outcome", async () => {
       ["cancellation", "no-execution"],
     ],
     [
-      {
-        outcome: "skipped",
-        executionFile: "",
-        knownFailureClass: "sandbox-unavailable",
-      },
+      { outcome: "skipped", ...skip, knownFailureClass: "sandbox-unavailable" },
       ["skip", "sandbox-unavailable"],
     ],
+    [{ outcome: "failure", ...skip }, ["failure", "skipped-validation"]],
+    [{ outcome: "cancelled", ...skip }, ["cancellation", "skipped-validation"]],
     [
       {
         outcome: "failure",

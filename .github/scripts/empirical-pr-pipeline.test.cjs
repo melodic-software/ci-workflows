@@ -57,8 +57,36 @@ test("evals/pr-review outcome suite validates fixtures, hits baseline thresholds
   assert.equal(fs.existsSync(path.join(outDir, "otel-evals.jsonl")), true);
   const spanAttrs =
     otelRecord.resourceSpans[0].scopeSpans[0].spans[0].attributes;
-  const capAttr = spanAttrs.find((a) => a.key === "automation.capability");
-  assert.equal(capAttr?.value?.stringValue, "evals");
+  const attribute = (key) =>
+    spanAttrs.find((a) => a.key === key)?.value?.stringValue;
+  assert.equal(attribute("automation.capability"), "evals");
+  assert.equal(summary.mode, "deterministic");
+  assert.equal(attribute("automation.provider"), "deterministic");
+});
+
+test("evals/pr-review refuses a mode it does not implement and offers only the ones it does", async () => {
+  const { EVAL_MODES, runPrReviewOutcomeEvals } = await loadEsm(
+    "evals/pr-review/evaluate.mjs",
+  );
+  const outDir = makeTemporaryDirectory("eval-pr-review-mode-");
+  assert.throws(
+    () => runPrReviewOutcomeEvals({ outDir, mode: "live" }),
+    /mode must be one of: deterministic; got "live"/u,
+  );
+  assert.deepEqual(fs.readdirSync(outDir), []);
+
+  const workflow = parseWorkflow(
+    fs.readFileSync(
+      path.join(
+        REPO_ROOT,
+        ".github/workflows/maintenance-run-review-evals.yml",
+      ),
+      "utf8",
+    ),
+  );
+  assert.deepEqual(workflow.on.workflow_dispatch.inputs.mode.options, [
+    ...EVAL_MODES,
+  ]);
 });
 
 test("evals/pr-review refuses to write a summary that breaks its schema", async () => {

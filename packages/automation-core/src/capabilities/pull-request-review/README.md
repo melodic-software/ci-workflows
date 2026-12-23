@@ -13,4 +13,3 @@ Pure-TypeScript pull request risk scoring, skip policies, overlap detection, par
 ## Contracts
 
 - Imports shared modules strictly through `#shared/kernel/index.ts`, `#shared/presentation/index.ts`, `#shared/runtime/token-redaction.ts`, and `#shared/runtime/utf8.ts`.
-- Never imports peer capability slices (`repository-checks`, `diff-partitioning`).

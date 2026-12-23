@@ -12,4 +12,3 @@ Typed TypeScript facade over the synced `melodic-software/standards` policy-ratc
 ## Contracts
 
 - Imports shared modules strictly through `#shared/kernel/index.ts`, `#shared/configuration/index.ts`, `#shared/presentation/index.ts`, and `#shared/runtime/index.ts`.
-- Never imports peer capability slices (`diff-partitioning`, `pull-request-review`).
