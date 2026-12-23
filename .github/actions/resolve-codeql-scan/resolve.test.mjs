@@ -318,7 +318,11 @@ test("clamps unreachable requested floor to half of x-ratelimit-limit (2000 clam
 test("sanitizes unknown x-ratelimit-resource values to na in API budget log", async () => {
   const tempDir = mkdtempSync(path.join(os.tmpdir(), "resolve-codeql-res-"));
   try {
-    await scan({
+    await resolveCodeqlScan({
+      token: "test-token",
+      repository: "melodic-software/ci-workflows",
+      headSha: HEAD_SHA,
+      languages: '["actions"]',
       budgetDir: tempDir,
       fetchImpl: async () =>
         mockResponse({
