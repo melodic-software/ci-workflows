@@ -39,7 +39,21 @@ test("evals/pr-review outcome suite validates fixtures, hits baseline thresholds
     summary.regexOnlyFalsePositives >= 3,
     "expected keyword-trap clean controls to demonstrate regex-only FP reduction",
   );
-  assert.equal(fs.existsSync(path.join(outDir, "eval-summary.v1.json")), true);
+  const { compileSchemaFromFile } = await loadEsm(
+    "packages/automation-core/src/shared/runtime/index.ts",
+  );
+  const validateSummary = compileSchemaFromFile(
+    path.join(REPO_ROOT, "schemas/v1/eval-summary.schema.json"),
+  );
+  const emitted = JSON.parse(
+    fs.readFileSync(path.join(outDir, "eval-summary.v1.json"), "utf8"),
+  );
+  assert.equal(
+    validateSummary(emitted),
+    true,
+    JSON.stringify(validateSummary.errors),
+  );
+  assert.equal(validateSummary({ ...emitted, recall: 1.5 }), false);
   assert.equal(fs.existsSync(path.join(outDir, "otel-evals.jsonl")), true);
   const spanAttrs =
     otelRecord.resourceSpans[0].scopeSpans[0].spans[0].attributes;

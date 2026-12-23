@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/v1/eval-summary.schema.json",
+  "title": "Eval Review Pipeline Summary v1 (eval-summary.v1.json)",
+  "description": "Outcome eval baseline artifact emitted by the eval-review-pipeline stage.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "schemaVersion",
+    "suite",
+    "casesEvaluated",
+    "recall",
+    "precision",
+    "baselinePass"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "suite": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "repository": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "mode": { "enum": ["deterministic", "live"] },
+    "runAt": { "type": "string", "format": "date-time" },
+    "lastRunAt": { "type": "string", "format": "date-time" },
+    "commitSha": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
+    "casesEvaluated": { "type": "integer", "minimum": 0 },
+    "truePositives": { "type": "integer", "minimum": 0 },
+    "falsePositives": { "type": "integer", "minimum": 0 },
+    "trueNegatives": { "type": "integer", "minimum": 0 },
+    "falseNegatives": { "type": "integer", "minimum": 0 },
+    "recall": { "type": "number", "minimum": 0, "maximum": 1 },
+    "precision": { "type": "number", "minimum": 0, "maximum": 1 },
+    "f1": { "type": "number", "minimum": 0, "maximum": 1 },
+    "baselinePass": { "type": "boolean" },
+    "thresholds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "minRecall": { "type": "number", "minimum": 0, "maximum": 1 },
+        "minPrecision": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    }
+  }
+}

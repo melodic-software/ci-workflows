@@ -93,9 +93,18 @@
       "properties": {
         "reworkRate": { "type": "number", "minimum": 0, "maximum": 1 },
         "unblockAttemptsTotal": { "type": "integer", "minimum": 0 },
-        "fixupCommitsTotal": { "type": "integer", "minimum": 0 }
+        "fixupCommitsTotal": { "type": "integer", "minimum": 0 },
+        "explicitReverts": { "type": "integer", "minimum": 0 },
+        "labeledReverts": { "type": "integer", "minimum": 0 },
+        "silentReverts": { "type": "integer", "minimum": 0 },
+        "revertRatePer1k": { "type": "number", "minimum": 0 },
+        "fixForwardMerges": { "type": "integer", "minimum": 0 },
+        "fixForwardRate": { "type": "number", "minimum": 0, "maximum": 1 }
       }
     },
+    "devexLatency": { "$ref": "#/$defs/devexLatency" },
+    "reviewRounds": { "$ref": "#/$defs/reviewRounds" },
+    "evalBaselines": { "$ref": "#/$defs/evalBaselines" },
     "stages": {
       "type": "array",
       "items": { "$ref": "#/$defs/stageKpi" }
@@ -178,6 +187,68 @@
         "observedValue": { "type": "number" },
         "thresholdValue": { "type": "number" },
         "summary": { "type": "string", "minLength": 1, "maxLength": 300 }
+      }
+    },
+    "latencyPhaseStats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["count", "p50Ms", "p90Ms"],
+      "properties": {
+        "count": { "type": "integer", "minimum": 0 },
+        "p50Ms": { "type": ["number", "null"], "minimum": 0 },
+        "p90Ms": { "type": ["number", "null"], "minimum": 0 }
+      }
+    },
+    "devexLatency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pushToApprovalMs",
+        "approvalToMergeMs",
+        "mergeToReleaseMs",
+        "pendingReleaseCount"
+      ],
+      "properties": {
+        "pushToApprovalMs": { "$ref": "#/$defs/latencyPhaseStats" },
+        "approvalToMergeMs": { "$ref": "#/$defs/latencyPhaseStats" },
+        "mergeToReleaseMs": { "$ref": "#/$defs/latencyPhaseStats" },
+        "pendingReleaseCount": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "reviewRounds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "prCount",
+        "reviewRoundsP50",
+        "reviewRoundsP95",
+        "maxReviewRounds"
+      ],
+      "properties": {
+        "prCount": { "type": "integer", "minimum": 0 },
+        "reviewRoundsP50": { "type": ["number", "null"], "minimum": 0 },
+        "reviewRoundsP95": { "type": ["number", "null"], "minimum": 0 },
+        "maxReviewRounds": { "type": ["number", "null"], "minimum": 0 }
+      }
+    },
+    "evalBaselines": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "recall",
+        "precision",
+        "baselinePass",
+        "casesEvaluated",
+        "lastRunAt"
+      ],
+      "properties": {
+        "recall": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "precision": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "baselinePass": { "type": ["boolean", "null"] },
+        "casesEvaluated": { "type": "integer", "minimum": 0 },
+        "lastRunAt": { "type": ["string", "null"], "format": "date-time" },
+        "runCount": { "type": "integer", "minimum": 0 },
+        "failingSuites": { "type": "integer", "minimum": 0 }
       }
     }
   }
