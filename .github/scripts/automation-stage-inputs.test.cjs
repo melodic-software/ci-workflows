@@ -15,6 +15,7 @@ const workflows = fs
     name,
     parseWorkflow(fs.readFileSync(path.join(workflowsDir, name), "utf8")),
   ]);
+const workflowByName = Object.fromEntries(workflows);
 const trustedPromptInputs = Object.fromEntries(
   workflows.flatMap(([name, wf]) => {
     const topInput = wf.on?.workflow_call?.inputs?.["trusted-prompts-only"];
@@ -92,6 +93,7 @@ test("in workflows declaring trusted-prompts-only, automation-core steps that re
     "ensure-provider-cli",
     "report-harness-problems",
   ];
+  const knownCommands = [...gatedCommands, ...otherCommands];
   const steps = workflows
     .filter(([name]) => name in trustedPromptInputs)
     .flatMap(([name, wf]) =>
@@ -103,10 +105,7 @@ test("in workflows declaring trusted-prompts-only, automation-core steps that re
         .map((step) => [`${name}:${step.id ?? step.name}`, step.with ?? {}]),
     );
   assert.deepEqual(
-    steps.filter(
-      ([, inputs]) =>
-        ![...gatedCommands, ...otherCommands].includes(inputs.command),
-    ),
+    steps.filter(([, inputs]) => !knownCommands.includes(inputs.command)),
     [],
   );
   const gated = steps.filter(([, inputs]) =>
@@ -162,7 +161,7 @@ test("in workflows declaring trusted-prompts-only, automation-core steps that re
             (key) => !["id", "command", "stage"].includes(key),
           ) ||
           entry.command === "batch" ||
-          ![...gatedCommands, ...otherCommands].includes(entry.command),
+          !knownCommands.includes(entry.command),
       )
       .map((entry) => [where, entry.id]);
   });
@@ -170,12 +169,7 @@ test("in workflows declaring trusted-prompts-only, automation-core steps that re
 });
 
 test("_partitioned-agent-stage and _execute-agent forward bespoke stage inputs and evals role", () => {
-  const executeWf = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../workflows/_execute-agent.yml"),
-      "utf8",
-    ),
-  );
+  const executeWf = workflowByName["_execute-agent.yml"];
   const adapterStep = Object.values(executeWf.jobs)
     .flatMap((j) => j.steps || [])
     .find((s) => s.id === "adapter");
@@ -186,12 +180,7 @@ test("_partitioned-agent-stage and _execute-agent forward bespoke stage inputs a
   );
   assert.match(executeWf.on.workflow_call.inputs.role.description, /`evals`/u);
 
-  const partWf = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../workflows/_partitioned-agent-stage.yml"),
-      "utf8",
-    ),
-  );
+  const partWf = workflowByName["_partitioned-agent-stage.yml"];
   assert.match(partWf.on.workflow_call.inputs.role.description, /`evals`/u);
   assert.equal(
     partWf.jobs["resolve-options"],

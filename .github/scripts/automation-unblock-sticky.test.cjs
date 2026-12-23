@@ -99,7 +99,7 @@ async function post(comments, env, opts) {
 function agentResult(result) {
   const folder = makeTemporaryDirectory("unblock-result-");
   fs.writeFileSync(path.join(folder, "result.json"), JSON.stringify(result));
-  return { file: "result.json", folder };
+  return { ARTIFACT_NAME: "result.json", OUTPUT_DIR: folder };
 }
 
 const round = (sha, attempt, env) => ({
@@ -240,15 +240,14 @@ test("one of our comments that only quotes the marker is left alone", async () =
 
 test("a round that needs a person is recorded even when its job failed", async () => {
   const comments = [];
-  const { file, folder } = agentResult({
+  const result = agentResult({
     status: "needs-human",
     resolved_threads: [{ id: "PRRT_1", reply: "Fixed" }],
   });
   await post(
     comments,
     round(HEAD_1, 1, {
-      ARTIFACT_NAME: file,
-      OUTPUT_DIR: folder,
+      ...result,
       CLOSING_FAILED: "true",
     }),
   );
@@ -257,14 +256,13 @@ test("a round that needs a person is recorded even when its job failed", async (
 
 test("a round that could not close its threads is tried once more", async () => {
   const comments = [];
-  const { file, folder } = agentResult({
+  const result = agentResult({
     status: "no-changes",
     resolved_threads: [{ id: "PRRT_1", reply: "Fixed" }],
   });
   const run = {
     ...round(HEAD_1, 1, { CLOSING_FAILED: "true" }),
-    ARTIFACT_NAME: file,
-    OUTPUT_DIR: folder,
+    ...result,
   };
   await post(comments, run);
   assert.equal((await recorded(comments)).attempt, undefined);
@@ -284,57 +282,48 @@ test("escalation routing applies needs-session to mechanical/infra blockers and 
   const cases = [
     [
       "restricted path rejection",
-      () => {
-        const { file, folder } = agentResult({
-          status: "fixed",
-          summary: "Edited workflow",
-          verification_passed: true,
-        });
-        return round(HEAD_1, 1, {
-          ARTIFACT_NAME: file,
-          OUTPUT_DIR: folder,
+      () =>
+        round(HEAD_1, 1, {
+          ...agentResult({
+            status: "fixed",
+            summary: "Edited workflow",
+            verification_passed: true,
+          }),
           PATCH_NAME: "fix.patch",
           PUSHED: "false",
           PUSH_REJECTED_REASON:
             "restricted workflow path .github/workflows/ci.yml",
-        });
-      },
+        }),
       "needs-session",
       "needs-session",
     ],
     [
       "unverified fix via push rejection",
-      () => {
-        const { file, folder } = agentResult({
-          status: "fixed",
-          summary: "Attempted fix",
-          verification_passed: false,
-        });
-        return round(HEAD_1, 1, {
-          ARTIFACT_NAME: file,
-          OUTPUT_DIR: folder,
+      () =>
+        round(HEAD_1, 1, {
+          ...agentResult({
+            status: "fixed",
+            summary: "Attempted fix",
+            verification_passed: false,
+          }),
           PATCH_NAME: "fix.patch",
           PUSHED: "false",
           PUSH_REJECTED_REASON:
             "unverified fix: structured output verification_passed=false",
-        });
-      },
+        }),
       "needs-session",
       "needs-session",
     ],
     [
       "unverified fix without patch",
-      () => {
-        const { file, folder } = agentResult({
-          status: "fixed",
-          summary: "Unverified fix",
-          verification_passed: false,
-        });
-        return round(HEAD_1, 1, {
-          ARTIFACT_NAME: file,
-          OUTPUT_DIR: folder,
-        });
-      },
+      () =>
+        round(HEAD_1, 1, {
+          ...agentResult({
+            status: "fixed",
+            summary: "Unverified fix",
+            verification_passed: false,
+          }),
+        }),
       "needs-session",
       "needs-session",
     ],
@@ -350,17 +339,14 @@ test("escalation routing applies needs-session to mechanical/infra blockers and 
     ],
     [
       "max-turns with artifact and no push",
-      () => {
-        const { file, folder } = agentResult({
-          status: "no-changes",
-          summary: "Ran out of turns",
-        });
-        return round(HEAD_1, 1, {
-          ARTIFACT_NAME: file,
-          OUTPUT_DIR: folder,
+      () =>
+        round(HEAD_1, 1, {
+          ...agentResult({
+            status: "no-changes",
+            summary: "Ran out of turns",
+          }),
           FAILURE_CLASS: "max-turns",
-        });
-      },
+        }),
       "needs-session",
       "needs-session",
     ],
@@ -372,33 +358,27 @@ test("escalation routing applies needs-session to mechanical/infra blockers and 
     ],
     [
       "agent explicit needs-session",
-      () => {
-        const { file, folder } = agentResult({
-          status: "needs-session",
-          summary: "Missing local tool binary",
-          escalation_reason: "biome unavailable",
-        });
-        return round(HEAD_1, 1, {
-          ARTIFACT_NAME: file,
-          OUTPUT_DIR: folder,
-        });
-      },
+      () =>
+        round(HEAD_1, 1, {
+          ...agentResult({
+            status: "needs-session",
+            summary: "Missing local tool binary",
+            escalation_reason: "biome unavailable",
+          }),
+        }),
       "needs-session",
       "needs-session",
     ],
     [
       "agent explicit needs-human",
-      () => {
-        const { file, folder } = agentResult({
-          status: "needs-human",
-          summary: "Spec intent conflicts with existing contract",
-          escalation_reason: "owner design decision required",
-        });
-        return round(HEAD_1, 1, {
-          ARTIFACT_NAME: file,
-          OUTPUT_DIR: folder,
-        });
-      },
+      () =>
+        round(HEAD_1, 1, {
+          ...agentResult({
+            status: "needs-human",
+            summary: "Spec intent conflicts with existing contract",
+            escalation_reason: "owner design decision required",
+          }),
+        }),
       "needs-human",
       "needs-human",
     ],
@@ -446,6 +426,14 @@ test("publishUnblockUpdate skips stale escalation labels when PR is merged, head
       completed_at: "2026-12-20T10:05:00Z",
     },
   ];
+  const openPr = (overrides = {}) => ({
+    state: "open",
+    merged: false,
+    mergeable: true,
+    mergeable_state: "clean",
+    head: { sha: HEAD_1 },
+    ...overrides,
+  });
   const runCase = async ({
     pr,
     checkRuns = [],
@@ -520,13 +508,7 @@ test("publishUnblockUpdate skips stale escalation labels when PR is merged, head
   assert.equal(movedHead.outputs["unblock-status"], "skipped");
 
   const alreadyGreen = await runCase({
-    pr: {
-      state: "open",
-      merged: false,
-      mergeable: true,
-      mergeable_state: "clean",
-      head: { sha: HEAD_1 },
-    },
+    pr: openPr(),
     checkRuns: greenCheckRuns,
     threads: [{ isResolved: true }],
   });
@@ -534,13 +516,7 @@ test("publishUnblockUpdate skips stale escalation labels when PR is merged, head
   assert.equal(alreadyGreen.outputs["unblock-status"], "skipped");
 
   const stillBroken = await runCase({
-    pr: {
-      state: "open",
-      merged: false,
-      mergeable: true,
-      mergeable_state: "unstable",
-      head: { sha: HEAD_1 },
-    },
+    pr: openPr({ mergeable_state: "unstable" }),
     checkRuns: [
       {
         status: "completed",
@@ -554,13 +530,7 @@ test("publishUnblockUpdate skips stale escalation labels when PR is merged, head
   assert.equal(stillBroken.outputs["unblock-status"], "needs-session");
 
   const unresolvedThread = await runCase({
-    pr: {
-      state: "open",
-      merged: false,
-      mergeable: true,
-      mergeable_state: "blocked",
-      head: { sha: HEAD_1 },
-    },
+    pr: openPr({ mergeable_state: "blocked" }),
     checkRuns: greenCheckRuns,
     threads: [{ isResolved: false }],
   });
@@ -568,26 +538,14 @@ test("publishUnblockUpdate skips stale escalation labels when PR is merged, head
   assert.equal(unresolvedThread.outputs["unblock-status"], "needs-session");
 
   const mergeConflict = await runCase({
-    pr: {
-      state: "open",
-      merged: false,
-      mergeable: false,
-      mergeable_state: "dirty",
-      head: { sha: HEAD_1 },
-    },
+    pr: openPr({ mergeable: false, mergeable_state: "dirty" }),
     checkRuns: greenCheckRuns,
   });
   assert.deepEqual(mergeConflict.addedLabels, ["needs-session"]);
   assert.equal(mergeConflict.outputs["unblock-status"], "needs-session");
 
   const staleBaseConflict = await runCase({
-    pr: {
-      state: "open",
-      merged: false,
-      mergeable: true,
-      mergeable_state: "clean",
-      head: { sha: HEAD_1 },
-    },
+    pr: openPr(),
     checkRuns: greenCheckRuns,
     extraEnv: { STALE_BASE_VERDICT: "escalate-conflict" },
   });
@@ -595,13 +553,7 @@ test("publishUnblockUpdate skips stale escalation labels when PR is merged, head
   assert.equal(staleBaseConflict.outputs["unblock-status"], "needs-session");
 
   const mergeGroupFailure = await runCase({
-    pr: {
-      state: "open",
-      merged: false,
-      mergeable: true,
-      mergeable_state: "clean",
-      head: { sha: HEAD_1 },
-    },
+    pr: openPr(),
     checkRuns: greenCheckRuns,
     extraEnv: { TRIGGER_EVENT: "merge_group", FAILED_HEAD_SHA: HEAD_2 },
   });
