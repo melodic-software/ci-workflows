@@ -66,6 +66,24 @@ const ACCEPTED: Readonly<Record<string, object>> = {
     ...VERSION_1,
     implementation: { inlineRefine: { enabled: true } },
   },
+  "conventions configuration": {
+    ...VERSION_1,
+    conventions: {
+      standardsRepository: "melodic-software/standards",
+      sourceControl: {
+        subjectPattern: "^(feat|fix): .+",
+        workspaceEnvironmentDown: false,
+      },
+      commentPolicy: {
+        posture: "necessary",
+        lint: "report",
+        docScope: "public",
+      },
+      ecosystems: {
+        node: { runtime: "24" },
+      },
+    },
+  },
 };
 
 for (const [name, config] of Object.entries(ACCEPTED)) {
@@ -203,6 +221,16 @@ const REJECTED: readonly (readonly [string, object, string])[] = [
     "implementation.inlineRefine.enable",
   ],
   ["a conwip section", { ...VERSION_1, conwip: { highWater: 2 } }, "conwip"],
+  [
+    "an unknown conventions key",
+    { ...VERSION_1, conventions: { bogus: true } },
+    "conventions.bogus",
+  ],
+  [
+    "an invalid conventions commentPolicy posture",
+    { ...VERSION_1, conventions: { commentPolicy: { posture: "loud" } } },
+    "conventions.commentPolicy.posture",
+  ],
 ];
 
 for (const [name, config, path] of REJECTED) {

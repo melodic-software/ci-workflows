@@ -105,8 +105,19 @@ function parseJson(text) {
 }
 
 const STANDARDS_POLICY_PATH = "components/dependabot-policy/policy.json";
+const AUTOMATION_CONFIG_PATH = "automation.json";
 const SOURCE_CONTROL_PATH = "docs/conventions/source-control.yaml";
 const DOWNLOAD_STANDARDS = path.join(__dirname, "..", "download-standards");
+
+function hasAutomationStandardsRepository(text) {
+  const parsed = parseJson(text);
+  return (
+    isObject(parsed) &&
+    isObject(parsed.conventions) &&
+    typeof parsed.conventions.standardsRepository === "string" &&
+    parsed.conventions.standardsRepository.trim().length > 0
+  );
+}
 
 function standardsNamed(sourceControl) {
   try {
@@ -596,6 +607,26 @@ const DISARM = `mutation($id: ID!) {
 }`;
 
 async function readBasePolicy({ github, context, pr, env, readStandards }) {
+  let automationConfig = "";
+  try {
+    const { data } = await github.rest.repos.getContent({
+      ...context.repo,
+      path: AUTOMATION_CONFIG_PATH,
+      ref: pr.base.sha,
+      mediaType: { format: "raw" },
+    });
+    automationConfig = String(data);
+  } catch (error) {
+    if (error.status !== 404) {
+      return {
+        failure: `${AUTOMATION_CONFIG_PATH} could not be read at the base: ${error.message}`,
+      };
+    }
+  }
+  if (hasAutomationStandardsRepository(automationConfig)) {
+    const named = standardsNamed(automationConfig);
+    return named.failure ? named : readStandards(env);
+  }
   let sourceControl = "";
   try {
     const { data } = await github.rest.repos.getContent({
@@ -825,7 +856,9 @@ module.exports = {
   DEFAULT_PUBLISHER_ALLOWLIST,
   DEPENDABOT_ID,
   PACKAGE_ECOSYSTEMS,
+  AUTOMATION_CONFIG_PATH,
   SOURCE_CONTROL_PATH,
+  hasAutomationStandardsRepository,
   STANDARDS_POLICY_PATH,
   WEB_FLOW_ID,
   callerInputs,

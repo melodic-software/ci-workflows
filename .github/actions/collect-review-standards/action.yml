@@ -21,8 +21,12 @@ inputs:
     description: Newline-separated list of target directories where staged review criteria files are written.
     required: false
     default: ''
+  automation-file:
+    description: Repository-relative path to automation.json checked first for conventions.standardsRepository opt-in.
+    required: false
+    default: automation.json
   source-control-file:
-    description: Repository-relative path to the source-control conventions YAML file checked for standards opt-in.
+    description: Repository-relative path to the legacy source-control conventions YAML fallback checked for standards opt-in.
     required: false
     default: docs/conventions/source-control.yaml
 
@@ -55,6 +59,7 @@ runs:
       shell: bash
       env:
         REPOSITORY: ${{ inputs.repository }}
+        AUTOMATION_FILE: ${{ inputs.automation-file }}
         SOURCE_CONTROL_FILE: ${{ inputs.source-control-file }}
       run: node "$GITHUB_ACTION_PATH/collect.mjs" opt-in
 

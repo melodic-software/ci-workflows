@@ -173,6 +173,9 @@ async function runGate({
       issues: { listComments: Symbol("listComments") },
       repos: {
         getContent: async (params) => {
+          if (params.path === "automation.json") {
+            throw Object.assign(new Error("Not Found"), { status: 404 });
+          }
           assert.equal(params.path, SOURCE_CONTROL_PATH);
           return { data: NAMES_STANDARDS };
         },

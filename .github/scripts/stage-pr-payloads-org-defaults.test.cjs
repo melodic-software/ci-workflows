@@ -245,3 +245,53 @@ test("missing or empty organization defaults stop the review and name the fix", 
     );
   }
 });
+
+test("automation.json conventions.standardsRepository wins over legacy source-control.yaml for organization defaults", async () => {
+  const automationOptIn = JSON.stringify({
+    schemaVersion: 1,
+    conventions: { standardsRepository: "melodic-software/standards" },
+  });
+  const automationOptOut = JSON.stringify({
+    schemaVersion: 1,
+    conventions: { standardsRepository: "none" },
+  });
+
+  const optedInResult = await stagePolicyContext({
+    target: repositoryWithPullRequest({
+      "automation.json": automationOptIn,
+      [SOURCE_CONTROL_PATH]: OPT_OUT,
+    }),
+    standardsUrl: standardsRepository().url,
+    repository: "another-owner/example",
+  });
+  assert.ok(
+    optedInResult.context.includes(`${ORG_HEADING}\n\n${TRUSTED}\n`),
+    optedInResult.context,
+  );
+
+  const optedOutResult = await stagePolicyContext({
+    target: repositoryWithPullRequest({
+      "automation.json": automationOptOut,
+      [SOURCE_CONTROL_PATH]: OPT_IN,
+    }),
+    standardsUrl: UNREACHABLE,
+    repository: "melodic-software/example",
+  });
+  assert.ok(
+    !optedOutResult.context.includes(ORG_HEADING),
+    optedOutResult.context,
+  );
+
+  const fallbackResult = await stagePolicyContext({
+    target: repositoryWithPullRequest({
+      "automation.json": JSON.stringify({ schemaVersion: 1 }),
+      [SOURCE_CONTROL_PATH]: OPT_IN,
+    }),
+    standardsUrl: standardsRepository().url,
+    repository: "another-owner/example",
+  });
+  assert.ok(
+    fallbackResult.context.includes(`${ORG_HEADING}\n\n${TRUSTED}\n`),
+    fallbackResult.context,
+  );
+});

@@ -365,7 +365,8 @@
         }
       }
     },
-    "policyCascade": { "$ref": "#/$defs/policyCascadeConfig" }
+    "policyCascade": { "$ref": "#/$defs/policyCascadeConfig" },
+    "conventions": { "$ref": "./conventions.schema.json" }
   },
   "$defs": {
     "kebabCase": {

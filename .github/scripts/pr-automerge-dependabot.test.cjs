@@ -278,17 +278,15 @@ const policyText = ({ fastTrack, ecosystems, reviewOnly } = {}) =>
     },
   });
 
-test("the standards repository comes from the base commit's source-control.yaml, never the head", async () => {
+test("the standards repository comes from the base commit's automation.json or source-control.yaml, never the head", async () => {
   const { policyReads } = await runGate({ baseSyncedCopy: policyText() });
-  assert.deepEqual(policyReads, [
-    {
-      owner: "melodic-software",
-      repo: "claude-code-plugins",
-      path: "docs/conventions/source-control.yaml",
-      ref: BASE,
-      mediaType: { format: "raw" },
-    },
-  ]);
+  assert.deepEqual(
+    policyReads.map(({ path: p, ref }) => ({ path: p, ref })),
+    [
+      { path: "automation.json", ref: BASE },
+      { path: "docs/conventions/source-control.yaml", ref: BASE },
+    ],
+  );
 });
 
 test("the standards policy's fast track arms an own action", async () => {
@@ -297,7 +295,7 @@ test("the standards policy's fast track arms an own action", async () => {
       update("melodic-software/ci-workflows", "version-update:semver-patch"),
     ],
   });
-  assert.equal(policyReads.length, 1);
+  assert.equal(policyReads.length, 2);
   assert.equal(standardsReads.length, 1);
   assert.deepEqual(notices, []);
   assert.equal(armCalls.length, 1);
@@ -1245,7 +1243,7 @@ test("standardsNamed accepts only the standards repository download-standards re
   ]) {
     assert.equal(
       standardsNamed(text).failure,
-      `docs/conventions/source-control.yaml names ${shown}, not melodic-software/standards, so no dependabot policy is read`,
+      `automation.json#conventions.standardsRepository / docs/conventions/source-control.yaml names ${shown}, not melodic-software/standards, so no dependabot policy is read`,
     );
   }
 });

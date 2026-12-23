@@ -1,5 +1,6 @@
 import { parseAdmissionConfig } from "./admission-parsers.ts";
 import { parseCapabilitiesConfig } from "./capability-parsers.ts";
+import { parseConventionsConfig } from "./conventions-parser.ts";
 import { DEFAULT_AUTOMATION_CONFIG, DEFAULT_CONFIG_PATH } from "./defaults.ts";
 import { parseExecutionSeam } from "./execution-seam-parser.ts";
 import {
@@ -57,6 +58,7 @@ const KNOWN_TOP_LEVEL_KEYS = new Set([
   "dependabot",
   "reviewers",
   "policyCascade",
+  "conventions",
 ]);
 
 export type ConfigSourceFormat = "automation";
@@ -190,6 +192,7 @@ export function parseAutomationConfig(
     root.policyCascade,
     rejections,
   );
+  const conventions = parseConventionsConfig(root.conventions, rejections);
   const capabilities = parseCapabilitiesConfig(root.capabilities, rejections);
   const { policyStages, executionStages } = parseStageConfigurations(
     root.stages,
@@ -229,6 +232,7 @@ export function parseAutomationConfig(
       dependabot,
       reviewers,
       policyCascade,
+      ...(conventions === undefined ? {} : { conventions }),
       extensions,
     },
     warnings,
