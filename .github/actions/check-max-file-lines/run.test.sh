@@ -62,47 +62,39 @@ run_fetch() {
   mapfile -t fetches <"$fetch_log"
 }
 
-echo 'case: PR deleting .github/max-file-lines.json cannot downgrade auto mode to advisory'
-repo_del="$temporary_directory/repo-del"
-init_repo "$repo_del"
-mkdir -p -- "$repo_del/.github"
-printf '{"files":{}}\n' >"$repo_del/.github/max-file-lines.json"
-git -C "$repo_del" add -A
-git -C "$repo_del" commit -qm 'base with config'
-base_sha="$(git -C "$repo_del" rev-parse HEAD)"
-git -C "$repo_del" update-ref refs/remotes/origin/main "$base_sha"
-git -C "$repo_del" checkout -q -b pr-branch
-rm -- "$repo_del/.github/max-file-lines.json"
-git -C "$repo_del" add -A
-git -C "$repo_del" commit -qm 'pr deletes config'
+expect_arguments() {
+  local label="$1" expected="$2" captured
+  captured="$(<"$capture_file")"
+  if [[ "$captured" != "$expected" ]]; then
+    fail "$label: expected $expected, got: $captured"
+  fi
+}
 
-run_check "$repo_del" auto main
-captured="$(<"$capture_file")"
-if [[ "$captured" != *'"--mode","enforcing"'* ]]; then
-  fail "expected --mode enforcing when origin/main has config, got: $captured"
-fi
+repo_checked="$temporary_directory/repo-checked"
+init_repo "$repo_checked"
+git -C "$repo_checked" commit -q --allow-empty -m 'base'
+git -C "$repo_checked" update-ref refs/remotes/origin/main HEAD
+against_main='"--base-ref","origin/main"'
 
-echo 'case: repo without config on base or head stays advisory in auto mode'
-repo_none="$temporary_directory/repo-none"
-init_repo "$repo_none"
-printf 'hello\n' >"$repo_none/README.md"
-git -C "$repo_none" add -A
-git -C "$repo_none" commit -qm 'base without config'
-git -C "$repo_none" update-ref refs/remotes/origin/main "$(git -C "$repo_none" rev-parse HEAD)"
+echo 'case: auto enforces against the base branch in a repository without .github/max-file-lines.json'
+run_check "$repo_checked" auto main
+expect_arguments 'auto with a base' "[\"--root\",\".\",\"--mode\",\"enforcing\",$against_main]"
 
-run_check "$repo_none" auto main
-captured="$(<"$capture_file")"
-if [[ "$captured" != *'"--mode","advisory"'* ]]; then
-  fail "expected --mode advisory when neither base nor head has config, got: $captured"
-fi
+echo 'case: advisory stays advisory with a base branch'
+run_check "$repo_checked" advisory main
+expect_arguments 'advisory with a base' "[\"--root\",\".\",\"--mode\",\"advisory\",$against_main]"
 
-echo 'case: PR adding .github/max-file-lines.json enforces in auto mode'
-mkdir -p -- "$repo_none/.github"
-printf '{"files":{}}\n' >"$repo_none/.github/max-file-lines.json"
-run_check "$repo_none" auto main
-captured="$(<"$capture_file")"
-if [[ "$captured" != *'"--mode","enforcing"'* ]]; then
-  fail "expected --mode enforcing when PR adds config, got: $captured"
+echo 'case: a base branch that was not fetched still reaches the checker, which rejects it'
+run_check "$repo_checked" auto absent
+expect_arguments 'auto with an absent base' '["--root",".","--mode","enforcing","--base-ref","origin/absent"]'
+
+echo 'case: no base branch passes no base to the checker'
+run_check "$repo_checked" auto ''
+expect_arguments 'auto without a base' '["--root",".","--mode","enforcing"]'
+
+echo 'case: an unknown mode fails'
+if STANDARDS_DIR="$standards_dir" MODE=strict env -C "$repo_checked" bash "$action_dir/run.sh" check 2>/dev/null; then
+  fail 'expected an unknown mode to fail'
 fi
 
 echo 'case: fetch deepens shallow pull merge checkout so merge-base resolves M0 even after 60 main commits'
@@ -328,11 +320,8 @@ actual_mb_mg="$(git -C "$ws_mg" merge-base refs/remotes/origin/main HEAD 2>/dev/
 if [[ "$actual_mb_mg" != "$m0_sha" ]]; then
   fail "expected merge_group refs/heads/main fetch merge-base $m0_sha, got: ${actual_mb_mg:-<none>}"
 fi
-run_check "$repo_del" auto refs/heads/main
-captured="$(<"$capture_file")"
-if [[ "$captured" != *'"--mode","enforcing"'* || "$captured" != *'"--base-ref","origin/main"'* ]]; then
-  fail "expected refs/heads/main check to enforce against origin/main, got: $captured"
-fi
+run_check "$repo_checked" auto refs/heads/main
+expect_arguments 'merge_group refs/heads/main' "[\"--root\",\".\",\"--mode\",\"enforcing\",$against_main]"
 
 echo 'case: non-branch refs/* base-ref fails clearly'
 if (
