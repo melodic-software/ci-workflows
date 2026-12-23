@@ -51,7 +51,9 @@ A static-analysis tool that reads single files (not `osv-scanner`, `golangci` or
 
 **Configuration schemas:** `run-checks` always validates `automation.json` against `schemas/v1/automation.schema.json`, and `.github/dependabot.yml` when it exists. No setting turns this off. `checkJsonschemaFiles` is only for other files.
 
-**Workflow audit:** `run-zizmor: true` is the one input a caller needs. It runs zizmor over the whole repository, checks that `actions.lock` is present and fresh when a workflow step uses an external action, validates the workflow files against their schema, and checks runner labels, concurrency and naming against the policies of `melodic-software/standards`. `checks.runChecks.workflowPolicies` sets the mode of those three policies: `advisory` (the default) lists findings and passes, `enforcing` fails on them. New callers use this instead of `pr-audit-workflows.yml`.
+**Runner policy:** `run-checks` runs the runner policy of `melodic-software/standards` in every private repository and in any repository with `.github/runner-policy.json`, when a file under `.github`, an action or `automation.json` changes. It fails on a finding, and no setting turns it off. A private repository without that file has no exceptions: its jobs must follow every rule for private repositories.
+
+**Workflow audit:** `run-zizmor: true` is the one input a caller needs. It runs zizmor over the whole repository, checks that `actions.lock` is present and fresh when a workflow step uses an external action, validates the workflow files against their schema, and checks runner labels, concurrency and naming against the policies of `melodic-software/standards`. `checks.runChecks.workflowPolicies` sets the mode of those three policies: `advisory` (the default) lists findings and passes, `enforcing` fails on them. The runner policy fails in both modes where the paragraph above applies. New callers use this instead of `pr-audit-workflows.yml`.
 
 ### A change cannot loosen its own checks
 

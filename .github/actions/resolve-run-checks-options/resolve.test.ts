@@ -35,6 +35,21 @@ function withTempRepo(
   }
 }
 
+test("the runner policy is enforced in a private repository and where its file exists", () => {
+  const POLICY = { ".github/runner-policy.json": "{}" };
+  for (const [files, isPrivate, expected] of [
+    [{}, false, ""],
+    [{}, true, "runner-policy"],
+    [POLICY, false, "runner-policy"],
+    [POLICY, true, "runner-policy"],
+  ] as const) {
+    withTempRepo(files, (dir) => {
+      const out = resolveRunChecksOptions({ rootDir: dir, isPrivate });
+      assert.equal(out["enforced-policies"], expected);
+    });
+  }
+});
+
 test("defaults enable standard checks, keep opt-in checks disabled, and emit static-analysis payload", () => {
   withTempRepo({}, (dir) => {
     const out = resolveRunChecksOptions({ rootDir: dir });

@@ -871,6 +871,26 @@ test("the settings a change sets apply once it is merged", () => {
   assert.equal(log.includes("::notice::"), false);
 });
 
+test("a change that deletes the runner policy file is still held to the runner policy", async () => {
+  const file = { ".github/runner-policy.json": "{}" };
+  const removed = { ".github/runner-policy.json": null };
+  const { outputs } = await resolveChange(file, removed);
+  assert.equal(outputs["enforced-policies"], "runner-policy");
+});
+
+test("the action enforces the runner policy in a private repository", () => {
+  const origin = newRepository(runChecks({}));
+  const workspace = checkOut(origin, "refs/heads/main");
+  for (const [repository, expected] of [
+    [{ private: "true" }, "runner-policy"],
+    [{ private: "false" }, ""],
+    [undefined, ""],
+  ]) {
+    const { outputs } = runResolverAction(workspace, { event: { repository } });
+    assert.equal(outputs["enforced-policies"], expected);
+  }
+});
+
 test("the action fails when the base branch cannot be fetched", () => {
   const origin = newRepository(runChecks({}));
   const workspace = checkOut(origin, "refs/heads/main");

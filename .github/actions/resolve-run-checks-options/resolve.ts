@@ -18,6 +18,8 @@ import {
   writeExclusions,
 } from "./strictest-settings.ts";
 
+const RUNNER_POLICY_FILE = ".github/runner-policy.json";
+
 export type CheckMode = (typeof MODES_BY_STRICTNESS)[number];
 
 export interface ResolveRunChecksParams {
@@ -27,6 +29,7 @@ export interface ResolveRunChecksParams {
   readonly runManagedFilesGuard?: boolean | string;
   readonly runZizmor?: boolean | string;
   readonly baseRef?: string;
+  readonly isPrivate?: boolean;
 }
 
 export interface ResolvedRunChecks {
@@ -836,8 +839,14 @@ export function resolveRunChecks(
         isOnBaseBranch(rootDir, baseRef, file),
     );
 
+  const followsRunnerPolicy =
+    params.isPrivate === true ||
+    fs.existsSync(path.join(rootDir, RUNNER_POLICY_FILE)) ||
+    (baseRef !== "" && isOnBaseBranch(rootDir, baseRef, RUNNER_POLICY_FILE));
+
   return {
     outputs: {
+      "enforced-policies": followsRunnerPolicy ? "runner-policy" : "",
       "config-path": configPath,
       ...settings,
       ...deriveJobOutputs(settings),
@@ -906,6 +915,7 @@ function main(): void {
     runManagedFilesGuard: process.env.RUN_MANAGED_FILES_GUARD || "false",
     runZizmor: process.env.RUN_ZIZMOR || "false",
     baseRef: process.env.BASE_REF || "",
+    isPrivate: process.env.IS_PRIVATE_REPOSITORY === "true",
   });
   reportBaseSettings(resolved);
   const formatted = formatGithubOutput(resolved.outputs);
