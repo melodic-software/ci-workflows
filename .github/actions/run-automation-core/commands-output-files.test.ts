@@ -1,0 +1,225 @@
+import assert from "node:assert/strict";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test, { type TestContext } from "node:test";
+
+import { executeCommandAsync } from "./cli.ts";
+
+function makeTempDir(t: TestContext): string {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "cli-output-files-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function writeFile(root: string, relPath: string, content: string): string {
+  const file = path.join(root, relPath);
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, content, "utf8");
+  return file;
+}
+
+const writeJson = (root: string, relPath: string, value: unknown): string =>
+  writeFile(root, relPath, JSON.stringify(value));
+
+const read = (file: string): string => readFileSync(file, "utf8");
+
+const run = async (
+  workspaceDir: string,
+  command: string,
+  payload: Readonly<Record<string, unknown>>,
+): Promise<Readonly<Record<string, string>>> =>
+  (await executeCommandAsync({ command, workspaceDir, payload })).outputs;
+
+const HEAD_SHA = "a".repeat(40);
+
+test("tidy-code scans only eligible files, normalizes watermarks, and evaluates a result file", async (t) => {
+  const tmp = makeTempDir(t);
+  const body = `
+export function retry(limitCount, initialMs, seedArg) {
+  let acc = initialMs;
+  for (let idx = 0; idx < limitCount; idx += 1) {
+    if (acc > 30000) {
+      acc = 30000;
+      break;
+    }
+    const delta = (seedArg + idx) % 5;
+    if (delta === 0) {
+      acc = acc * 2 + 125;
+    } else {
+      acc = acc * 2 + delta * 50;
+    }
+  }
+  return acc;
+}
+`;
+  const names = ["one.ts", "two.ts", "copy.md", "one.test.ts", "data.json"];
+  for (const name of names) {
+    writeFile(tmp, `packages/demo/${name}`, body);
+  }
+  const contextFile = path.join(tmp, "out", "context.json");
+  const planned = await run(tmp, "tidy-code", {
+    contextFile,
+    watermarks: [null, { area: " " }, { area: " packages/demo " }],
+  });
+  assert.equal(planned["tidy-targets"], '["packages/demo"]');
+  const contextText = read(contextFile);
+  const context = JSON.parse(contextText);
+  assert.equal(contextText, `${JSON.stringify(context, null, 2)}\n`);
+  assert.deepEqual(
+    context.advisory_clones.map(
+      (c: { readonly leftFile: string; readonly rightFile: string }) => [
+        c.leftFile,
+        c.rightFile,
+      ],
+    ),
+    [["packages/demo/one.ts", "packages/demo/two.ts"]],
+  );
+
+  const prBodyFile = path.join(tmp, "docs", "body.md");
+  const stickyCommentFile = path.join(tmp, "docs", "sticky.md");
+  const structuredOutputFile = writeJson(tmp, "result.json", {
+    status: "changes-proposed",
+    targets_reviewed: 1,
+    files_tidied: ["packages/demo/two.ts"],
+    verification_command: "npm test",
+    verification_passed: true,
+    summary: "Tidied.",
+  });
+  const evaluated = await run(tmp, "tidy-code", {
+    structuredOutputFile: ` ${structuredOutputFile} `,
+    hasPatchArtifact: true,
+    prBodyFile,
+    stickyCommentFile,
+  });
+  assert.equal(evaluated["tidy-should-publish"], "true");
+  assert.equal(read(prBodyFile), evaluated["pr-body"]);
+  assert.equal(read(stickyCommentFile), evaluated["comment-body"]);
+
+  rmSync(prBodyFile);
+  const missing = await run(tmp, "simplify-code", {
+    structuredOutputFile: path.join(tmp, "absent.json"),
+    prBodyFile,
+    stickyCommentFile,
+  });
+  assert.equal(missing["pr-body"], "");
+  assert.equal(existsSync(prBodyFile), false);
+  assert.equal(read(stickyCommentFile), missing["comment-body"]);
+});
+
+test("simplify-code picks the cadence from the explicit trigger, else the configured one", async (t) => {
+  const tmp = makeTempDir(t);
+  const cadenceFor = async (
+    simplification: Readonly<Record<string, unknown>>,
+    trigger?: string,
+  ) => {
+    writeJson(tmp, "automation.json", { schemaVersion: 1, simplification });
+    const outputs = await run(tmp, "simplify-code", {
+      mode: "plan",
+      hasPriorRun: true,
+      mergesSinceLastRun: 1,
+      commitsSinceLastRun: 1,
+      hoursSinceLastRun: 1,
+      changedFiles: ["a.ts"],
+      ...(trigger === undefined ? {} : { trigger }),
+    });
+    return outputs["simplify-reason"] ?? "";
+  };
+  const intervalConfig = {
+    cadence: { kind: "interval-hours", threshold: 48 },
+    everyMerges: 7,
+  };
+  assert.match(await cadenceFor(intervalConfig), /47h remaining/);
+  assert.match(await cadenceFor(intervalConfig, "post-merge-count"), /merge/i);
+  assert.match(
+    await cadenceFor(
+      { everyMerges: 7, intervalHours: 9 },
+      "post-merge-interval",
+    ),
+    /8h remaining/,
+  );
+  assert.match(
+    await cadenceFor({ trigger: "post-merge-interval", intervalHours: 9 }),
+    /8h remaining/,
+  );
+});
+
+test("select-diff-paths and partition-pr-diff write path lists and one context per partition", async (t) => {
+  const tmp = makeTempDir(t);
+  const oid = (n: number) => String(n).padStart(40, "0").replace(/^0/u, "1");
+  const files = Array.from({ length: 60 }, (_, i) => `src/file${i}.ts`);
+  const rawFile = writeFile(
+    tmp,
+    "raw.txt",
+    files
+      .map((f, i) => `:100644 100644 ${oid(i + 1)} ${oid(i + 101)} M\0${f}\0`)
+      .join(""),
+  );
+  const numstatFile = writeFile(
+    tmp,
+    "numstat.txt",
+    files.map((f) => `1\t1\t${f}\0`).join(""),
+  );
+  const line = "x".repeat(4_000);
+  const patchFile = writeFile(
+    tmp,
+    "patch.diff",
+    files
+      .map(
+        (f) =>
+          `diff --git a/${f} b/${f}\n--- a/${f}\n+++ b/${f}\n@@ -1 +1 @@\n-${line}\n+${line}y\n`,
+      )
+      .join(""),
+  );
+  const pathsOutputFile = path.join(tmp, "out", "paths.txt");
+  const selected = await run(tmp, "select-diff-paths", {
+    rawFile,
+    numstatFile,
+    pathsOutputFile,
+  });
+  assert.equal(JSON.parse(selected["result-json"] ?? "").totalFiles, 60);
+  assert.equal(read(pathsOutputFile), `${files.join("\0")}\0`);
+
+  writeJson(tmp, "automation.json", {
+    schemaVersion: 1,
+    stages: {
+      specVerify: { skipPaths: ["docs/**"] },
+      "merge-risk": { escalateOn: ["size"] },
+    },
+  });
+  const contextOutDir = path.join(tmp, "context");
+  const partitionsOutDir = path.join(tmp, "partitions");
+  const riskInputOutFile = path.join(tmp, "out", "risk.json");
+  const partitioned = await run(tmp, "partition-pr-diff", {
+    rawFile,
+    numstatFile,
+    patchFile,
+    contextOutDir,
+    partitionsOutDir,
+    riskInputOutFile,
+    prNumber: 5,
+    headSha: HEAD_SHA,
+    requireFullPatches: false,
+  });
+  const count = Number(partitioned["partition-count"]);
+  assert.ok(count > 1);
+  const dirs = readdirSync(partitionsOutDir);
+  assert.equal(dirs.length, count);
+  const contextText = read(path.join(contextOutDir, "pr-context.json"));
+  assert.equal(contextText, JSON.stringify(JSON.parse(contextText), null, 2));
+  assert.deepEqual(
+    dirs.map((d) => read(path.join(partitionsOutDir, d, "pr-context.json"))),
+    dirs.map(() => contextText),
+  );
+  const risk = JSON.parse(read(riskInputOutFile));
+  assert.deepEqual(risk.skipPaths, ["docs/**"]);
+  assert.deepEqual(risk.escalateOn, ["size"]);
+});

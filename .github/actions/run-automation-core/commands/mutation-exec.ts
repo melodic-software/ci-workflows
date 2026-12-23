@@ -13,19 +13,15 @@ import {
   type MutantCandidate,
   type MutantExecutionStatus,
   type MutantOutcomeRecord,
+  type PlannedMutationPartition,
   redactSensitiveTokens,
 } from "#automation-core";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readPayload } from "./shared.ts";
 
-interface PartitionSpecFile {
+interface PartitionSpecFile extends PlannedMutationPartition {
   readonly generationDigest: string;
-  readonly partitionIndex: number;
-  readonly partitionId: string;
-  readonly setupCommand?: string | undefined;
-  readonly coveringTestCommand?: string | undefined;
   readonly timeoutMs?: number | undefined;
-  readonly mutants: readonly MutantCandidate[];
 }
 
 function isGitDiffQuiet(workspaceDir: string, filePath?: string): boolean {
@@ -170,13 +166,7 @@ function evaluateSingleMutant(
     };
   }
   const startedMs = nowFn();
-  let runOutcome: {
-    readonly status: MutantExecutionStatus;
-    readonly exitCode: number;
-  } = {
-    status: "error",
-    exitCode: 1,
-  };
+  let runOutcome: ReturnType<typeof classifyMutantExit>;
   try {
     writeFileSync(absTarget, edit.content, "utf8");
     const testRes = runShellCommand(

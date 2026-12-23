@@ -16,30 +16,14 @@ import {
   type StickyJudgeProvenance,
   sanitizeJudgeProvenance,
 } from "#automation-core";
+import { asRecord } from "./auto-merge-snapshot.ts";
 import { toStringArray } from "./pr-verdict-normalize.ts";
 
-const LEG_PRIORITY: Readonly<Record<string, number>> = Object.freeze({
-  fallback: 3,
-  primary: 2,
-  subscription: 2,
-  "api-key": 1,
-});
-
-const SPEC_LEG_PRIORITY: Readonly<Record<string, number>> = Object.freeze({
-  "spec-verify-fallback": 3,
-  "spec-verify-primary": 2,
-  "spec-verify-subscription": 2,
-  "spec-verify": 1,
-});
-
-const CLASSIFIER_LEG_PRIORITY: Readonly<Record<string, number>> = Object.freeze(
-  {
-    "merge-risk-classifier-fallback": 3,
-    "merge-risk-classifier-primary": 2,
-    "merge-risk-classifier-subscription": 2,
-    "merge-risk-classifier": 1,
-  },
-);
+/** Rank of a leg id within one attempt; a bare stage id or `api-key` ranks lowest. */
+export function legPriority(leg: string): number {
+  if (leg.endsWith("fallback")) return 3;
+  return leg.endsWith("primary") || leg.endsWith("subscription") ? 2 : 1;
+}
 
 interface LegRecord {
   readonly attempt: number;
@@ -85,6 +69,18 @@ interface CollectedOtelRecords {
   readonly byLegAttempt: ReadonlyMap<string, LegRecord>;
 }
 
+function legAttemptKey(leg: string, attempt: number): string {
+  return `${leg}#${String(attempt)}`;
+}
+
+function judgeProvenanceFor(
+  records: CollectedOtelRecords,
+  picked: { readonly leg: string; readonly attempt: number },
+): StickyJudgeProvenance | undefined {
+  return records.byLegAttempt.get(legAttemptKey(picked.leg, picked.attempt))
+    ?.judgeProvenance;
+}
+
 function collectOtelRecords(
   otelEntries: readonly string[],
   otelDir: string,
@@ -100,7 +96,7 @@ function collectOtelRecords(
     const attempt = Number.parseInt(match[2] ?? "0", 10);
     if (attempt > maxAttempt) continue;
     const record = readLegRecordFromDir(path.join(otelDir, entry), attempt);
-    byLegAttempt.set(`${leg}#${String(attempt)}`, record);
+    byLegAttempt.set(legAttemptKey(leg, attempt), record);
     if (attempt >= (latestByLeg[leg]?.attempt ?? 0)) {
       latestByLeg[leg] = record;
     }
@@ -113,7 +109,6 @@ function readWinningStructuredOutput<T>(
   outputsDir: string,
   maxAttempt: number,
   pattern: RegExp,
-  priorities: Readonly<Record<string, number>>,
 ): { readonly leg: string; readonly attempt: number; readonly data: T } | null {
   const matches: {
     file: string;
@@ -127,7 +122,7 @@ function readWinningStructuredOutput<T>(
     const attempt = Number.parseInt(match[2] ?? "0", 10);
     if (attempt > maxAttempt) continue;
     const leg = match[1] ?? "";
-    matches.push({ file, leg, attempt, prio: priorities[leg] ?? 0 });
+    matches.push({ file, leg, attempt, prio: legPriority(leg) });
   }
   matches.sort((a, b) => b.attempt - a.attempt || b.prio - a.prio);
   for (const match of matches) {
@@ -181,7 +176,7 @@ export interface PartitionArtifactSpec {
 
 export function readPartitionSummary(
   payload: Readonly<Record<string, unknown>>,
-): Record<string, unknown> {
+): Readonly<Record<string, unknown>> {
   if (
     payload.partitionSummaryFile &&
     existsSync(String(payload.partitionSummaryFile))
@@ -190,11 +185,12 @@ export function readPartitionSummary(
       readFileSync(String(payload.partitionSummaryFile), "utf8"),
     ) as Record<string, unknown>;
   }
-  return payload.partitionSummary &&
-    typeof payload.partitionSummary === "object" &&
-    !Array.isArray(payload.partitionSummary)
-    ? (payload.partitionSummary as Record<string, unknown>)
-    : { partitions: [], coverage_mode: "full" };
+  return (
+    asRecord(payload.partitionSummary) ?? {
+      partitions: [],
+      coverage_mode: "full",
+    }
+  );
 }
 
 export function listPartitions(summary: Readonly<Record<string, unknown>>) {
@@ -249,7 +245,6 @@ export function loadPrVerdictArtifacts(params: {
   > = {};
 
   const loadPartitionStage = (stage: "code-review" | "security-review") => {
-    const escapedStage = escapeRegex(stage);
     const verdicts: Record<string, PartitionVerdictEntry | null> = {};
     const failureClasses: Record<string, string | null> = {};
     for (const part of partitions) {
@@ -259,10 +254,9 @@ export function loadPrVerdictArtifacts(params: {
         outputsDir,
         maxAttempt,
         new RegExp(
-          `^automation-structured-output-${escapedStage}-p${escapedId}-(fallback|primary|subscription|api-key)-(\\d+)\\.json$`,
+          `^automation-structured-output-${stage}-p${escapedId}-(fallback|primary|subscription|api-key)-(\\d+)\\.json$`,
           "u",
         ),
-        LEG_PRIORITY,
       );
       verdicts[part.partitionId] = picked
         ? { leg: picked.leg, data: picked.data }
@@ -272,7 +266,7 @@ export function loadPrVerdictArtifacts(params: {
         otelDir,
         maxAttempt,
         new RegExp(
-          `^automation-otel-${escapedStage}-p${escapedId}-(fallback|primary|subscription|api-key)-(\\d+)$`,
+          `^automation-otel-${stage}-p${escapedId}-(fallback|primary|subscription|api-key)-(\\d+)$`,
           "u",
         ),
       );
@@ -291,9 +285,7 @@ export function loadPrVerdictArtifacts(params: {
         picked.attempt > 0 &&
         judgeProvenanceByStage[stage] === undefined
       ) {
-        const jp = otel.byLegAttempt.get(
-          `${picked.leg}#${String(picked.attempt)}`,
-        )?.judgeProvenance;
+        const jp = judgeProvenanceFor(otel, picked);
         if (jp !== undefined) judgeProvenanceByStage[stage] = jp;
       }
     }
@@ -308,7 +300,6 @@ export function loadPrVerdictArtifacts(params: {
     outputsDir,
     maxAttempt,
     /^automation-structured-output-spec-verify-(spec-verify-fallback|spec-verify-primary|spec-verify-subscription|spec-verify)-(\d+)\.json$/u,
-    SPEC_LEG_PRIORITY,
   );
   const specArtifactData = specPicked?.data ?? null;
   if (specPicked?.leg && specPicked.attempt > 0) {
@@ -318,9 +309,7 @@ export function loadPrVerdictArtifacts(params: {
       maxAttempt,
       /^automation-otel-spec-verify-(spec-verify-fallback|spec-verify-primary|spec-verify-subscription|spec-verify)-(\d+)$/u,
     );
-    const specJp = specOtel.byLegAttempt.get(
-      `${specPicked.leg}#${String(specPicked.attempt)}`,
-    )?.judgeProvenance;
+    const specJp = judgeProvenanceFor(specOtel, specPicked);
     if (specJp !== undefined) judgeProvenanceByStage["spec-verify"] = specJp;
   }
 
@@ -329,7 +318,6 @@ export function loadPrVerdictArtifacts(params: {
     outputsDir,
     maxAttempt,
     /^automation-structured-output-merge-risk-classifier-(merge-risk-classifier-fallback|merge-risk-classifier-primary|merge-risk-classifier-subscription|merge-risk-classifier)-(\d+)\.json$/u,
-    CLASSIFIER_LEG_PRIORITY,
   );
 
   return {
@@ -353,12 +341,7 @@ export function resolveSemanticClassifierOutcomeFromPayload(
   if (payload.semanticClassifierOutcome !== undefined) {
     return payload.semanticClassifierOutcome as SemanticClassifierOutcome;
   }
-  const raw =
-    payload.semanticClassifier &&
-    typeof payload.semanticClassifier === "object" &&
-    !Array.isArray(payload.semanticClassifier)
-      ? (payload.semanticClassifier as Record<string, unknown>)
-      : null;
+  const raw = asRecord(payload.semanticClassifier);
   if (!raw?.run) return undefined;
   return evaluateSemanticClassifierGate({
     mode:

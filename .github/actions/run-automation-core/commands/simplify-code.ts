@@ -2,9 +2,6 @@
  * `simplify-code` planning and result-evaluation subcommand for `run-automation-core`.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import path from "node:path";
-
 import {
   evaluateSimplifyCadence,
   evaluateSimplifyResult,
@@ -12,23 +9,26 @@ import {
   selectSimplifyTargets,
 } from "#automation-core";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
-import { loadWorkspaceConfig, readOptionalPayload } from "./shared.ts";
+import {
+  readRawLaneOutput,
+  wantsResultEvaluation,
+  writeLaneDocuments,
+} from "./patch-lane-output.ts";
+import { nonBlankString } from "./payload.ts";
+import {
+  loadPromotableWorkspaceConfig,
+  readOptionalPayload,
+} from "./shared.ts";
 import { toStringArray } from "./work-wip-normalize.ts";
 
 function planSimplifyExecution(
   ctx: CommandExecutionContext,
   payload: Readonly<Record<string, unknown>>,
 ): CommandResult {
-  const { config } = loadWorkspaceConfig(ctx, {
-    promoteStaleVerifiers: Boolean(
-      ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
-    ),
-  });
+  const { config } = loadPromotableWorkspaceConfig(ctx, payload);
   const prNumber = Number(payload.prNumber ?? 0);
   const explicitTargets = toStringArray(payload.targets);
-  const explicitHead =
-    typeof payload.explicitHeadSha === "string" &&
-    payload.explicitHeadSha.trim() !== "";
+  const explicitHead = nonBlankString(payload.explicitHeadSha) !== undefined;
   const isManual =
     payload.manualDispatch === true ||
     explicitTargets.length > 0 ||
@@ -42,30 +42,26 @@ function planSimplifyExecution(
   const trigger: SimplifyTrigger =
     explicitTrigger ??
     (prNumber > 0 ? "pre-review" : config.simplification.trigger);
-  const rawCadence = config.simplification.cadence;
-  const policyCadence = explicitTrigger
-    ? {
-        kind:
-          explicitTrigger === "post-merge-interval"
-            ? ("interval-hours" as const)
-            : ("merge-count" as const),
-        threshold:
-          explicitTrigger === "post-merge-interval"
-            ? config.simplification.intervalHours
-            : config.simplification.everyMerges,
-      }
-    : trigger === "post-merge-interval" && rawCadence.kind === "merge-count"
-      ? {
-          kind: "interval-hours" as const,
-          threshold: config.simplification.intervalHours,
-        }
-      : rawCadence;
+  const {
+    cadence: configuredCadence,
+    everyMerges,
+    intervalHours,
+  } = config.simplification;
+  let policyCadence = configuredCadence;
+  if (
+    trigger === "post-merge-interval" &&
+    (explicitTrigger || configuredCadence.kind === "merge-count")
+  ) {
+    policyCadence = { kind: "interval-hours", threshold: intervalHours };
+  } else if (explicitTrigger) {
+    policyCadence = { kind: "merge-count", threshold: everyMerges };
+  }
   const cadence = evaluateSimplifyCadence({
     policy: {
       cadence: policyCadence,
       trigger,
-      everyMerges: config.simplification.everyMerges,
-      intervalHours: config.simplification.intervalHours,
+      everyMerges,
+      intervalHours,
     },
     mergesSinceLastRun: Number(payload.mergesSinceLastRun ?? 0),
     commitsSinceLastRun: Number(payload.commitsSinceLastRun ?? 0),
@@ -114,20 +110,8 @@ function planSimplifyExecution(
 function evaluateSimplifyOutput(
   payload: Readonly<Record<string, unknown>>,
 ): CommandResult {
-  const rawOutputFile =
-    typeof payload.structuredOutputFile === "string"
-      ? payload.structuredOutputFile.trim()
-      : "";
-  let rawOutput: unknown = payload.rawOutput;
-  if (
-    rawOutput === undefined &&
-    rawOutputFile !== "" &&
-    existsSync(rawOutputFile)
-  ) {
-    rawOutput = JSON.parse(readFileSync(rawOutputFile, "utf8")) as unknown;
-  }
   const evaluated = evaluateSimplifyResult({
-    rawOutput,
+    rawOutput: readRawLaneOutput(payload),
     hasPatchArtifact: Boolean(payload.hasPatchArtifact),
     ...(typeof payload.headSha === "string" && payload.headSha !== ""
       ? { headSha: payload.headSha }
@@ -142,21 +126,7 @@ function evaluateSimplifyOutput(
       ? { targets: toStringArray(payload.targets) }
       : {}),
   });
-  if (
-    typeof payload.prBodyFile === "string" &&
-    payload.prBodyFile.trim() !== "" &&
-    evaluated.prBody !== ""
-  ) {
-    mkdirSync(path.dirname(payload.prBodyFile), { recursive: true });
-    writeFileSync(payload.prBodyFile, evaluated.prBody, "utf8");
-  }
-  if (
-    typeof payload.stickyCommentFile === "string" &&
-    payload.stickyCommentFile.trim() !== ""
-  ) {
-    mkdirSync(path.dirname(payload.stickyCommentFile), { recursive: true });
-    writeFileSync(payload.stickyCommentFile, evaluated.stickyComment, "utf8");
-  }
+  writeLaneDocuments(payload, evaluated);
   return {
     outputs: {
       "result-json": JSON.stringify(evaluated),
@@ -172,12 +142,7 @@ function evaluateSimplifyOutput(
 
 function handleSimplifyCode(ctx: CommandExecutionContext): CommandResult {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
-  const mode = String(payload.mode ?? "").trim();
-  const hasOutput =
-    payload.rawOutput !== undefined ||
-    (typeof payload.structuredOutputFile === "string" &&
-      payload.structuredOutputFile.trim() !== "");
-  if (mode === "evaluate-result" || (mode === "" && hasOutput)) {
+  if (wantsResultEvaluation(payload)) {
     return evaluateSimplifyOutput(payload);
   }
   return planSimplifyExecution(ctx, payload);

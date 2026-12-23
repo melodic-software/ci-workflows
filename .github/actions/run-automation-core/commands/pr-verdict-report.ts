@@ -113,6 +113,23 @@ export function formatFindingLine(
   return `- [${inlineText(finding.severity)}] ${inlineText(finding.path)}:${String(finding.line)} ${inlineText(finding.message)}${fix}`;
 }
 
+/** One line per finding, then how many the summary left out. */
+export function buildFindingLines(
+  reduced: ReducedPipelineVerdicts,
+): readonly string[] {
+  const findings = reduced.findingsSummary;
+  const omittedFindings =
+    Number(reduced.codeFindingsCount ?? 0) +
+    Number(reduced.securityFindingsCount ?? 0) -
+    findings.length;
+  return [
+    ...findings.map(formatFindingLine),
+    ...(omittedFindings > 0
+      ? [`- (cut) ${omittedFindings} more finding(s) not shown.`]
+      : []),
+  ];
+}
+
 export function formatOverlapLine(match: OverlapItem): string {
   const files = Array.isArray(match?.overlappingFiles)
     ? match.overlappingFiles.map(String).join(", ")
@@ -185,17 +202,7 @@ export function renderVerdictArtifact(params: {
     ctx.overlaps.map(formatOverlapLine),
   );
 
-  const findings = reduced.findingsSummary;
-  const omittedFindings =
-    Number(reduced.codeFindingsCount ?? 0) +
-    Number(reduced.securityFindingsCount ?? 0) -
-    findings.length;
-  appendArtifactSection(lines, "Findings", [
-    ...findings.map(formatFindingLine),
-    ...(omittedFindings > 0
-      ? [`- (cut) ${omittedFindings} more finding(s) not shown.`]
-      : []),
-  ]);
+  appendArtifactSection(lines, "Findings", buildFindingLines(reduced));
 
   return `${normalizeEmDashes(neutralizeMentions(neutralizeHtmlComments(lines.join("\n"))))}\n`;
 }

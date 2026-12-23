@@ -21,7 +21,7 @@ import { renderStageStepSummary } from "#automation-core/presentation";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import {
   DEFAULT_STAGE_ROUTING,
-  loadWorkspaceConfig,
+  loadPromotableWorkspaceConfig,
   readOptionalPayload,
   resolvePromptOrSchemaFile,
 } from "./shared.ts";
@@ -56,12 +56,10 @@ function resolveEffectiveEffort(
 function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
   const { stage, payloadFile, payload: inlinePayload } = ctx;
   const payload = readOptionalPayload(payloadFile, inlinePayload);
-  const promoteStaleVerifiers = Boolean(
-    ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
+  const { config, source, promotions } = loadPromotableWorkspaceConfig(
+    ctx,
+    payload,
   );
-  const { config, source, promotions } = loadWorkspaceConfig(ctx, {
-    promoteStaleVerifiers,
-  });
   const warn =
     typeof ctx.warn === "function"
       ? ctx.warn
@@ -294,11 +292,7 @@ function handleResolvePrompt(ctx: CommandExecutionContext): CommandResult {
 function handlePlanStageDag(ctx: CommandExecutionContext): CommandResult {
   const { payloadFile, payload: inlinePayload } = ctx;
   const payload = readOptionalPayload(payloadFile, inlinePayload);
-  const { config } = loadWorkspaceConfig(ctx, {
-    promoteStaleVerifiers: Boolean(
-      ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
-    ),
-  });
+  const { config } = loadPromotableWorkspaceConfig(ctx, payload);
   const enabledStages = Array.isArray(payload.enabledStages)
     ? payload.enabledStages.filter(
         (s): s is string => typeof s === "string" && s !== "",

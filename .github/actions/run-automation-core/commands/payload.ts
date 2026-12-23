@@ -39,10 +39,8 @@ export function writeRequestedOutputFile(
   payload: Readonly<Record<string, unknown>>,
   body: string,
 ): void {
-  const { outputFile } = payload;
-  if (typeof outputFile !== "string" || outputFile.trim() === "") return;
-  mkdirSync(path.dirname(outputFile), { recursive: true });
-  writeFileSync(outputFile, body, "utf8");
+  const outputFile = nonBlankString(payload.outputFile);
+  if (outputFile !== undefined) writeTextFile(outputFile, body);
 }
 
 export function readPayload(
@@ -94,4 +92,14 @@ export function readOptionalPayload(
     return readPayload(undefined, inlinePayload);
   }
   return payloadFile ? readPayload(payloadFile) : {};
+}
+
+export function writeTextFile(filePath: string, content: string): void {
+  mkdirSync(path.dirname(filePath), { recursive: true });
+  writeFileSync(filePath, content, "utf8");
+}
+
+/** The untrimmed string, or undefined when the value is not a string or is blank. */
+export function nonBlankString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() !== "" ? value : undefined;
 }

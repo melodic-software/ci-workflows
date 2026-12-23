@@ -3,16 +3,16 @@
  * used by `reduce-pr-verdicts`, avoiding separate payload/render cold starts.
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
-import path from "node:path";
-
 import type { ReducedPipelineVerdicts } from "#automation-core";
 import {
   renderPrVerdictComment,
   type StickyJudgeProvenance,
   sanitizeJudgeProvenance,
 } from "#automation-core/presentation";
+import { asRecord } from "./auto-merge-snapshot.ts";
+import { writeTextFile } from "./payload.ts";
 import {
+  buildFindingLines,
   buildPolicyReasonLines,
   formatFindingLine,
   formatOverlapLine,
@@ -22,15 +22,9 @@ import {
   type OverlapItem,
   renderVerdictArtifact,
   reviewerBadge,
-  type VerdictHeadingInput,
 } from "./pr-verdict-report.ts";
 
-export {
-  headingForOutcome,
-  inlineText,
-  renderVerdictArtifact,
-  type VerdictHeadingInput,
-};
+export { headingForOutcome, inlineText };
 
 const BLOCKING_SEVERITIES = new Set(["error", "critical", "high"]);
 
@@ -47,21 +41,13 @@ function buildDetailLines(
   reduced: ReducedPipelineVerdicts,
   ctx: NormalizedCommentContext,
 ): readonly string[] {
-  const findings = reduced.findingsSummary;
-  const omittedFindings =
-    Number(reduced.codeFindingsCount ?? 0) +
-    Number(reduced.securityFindingsCount ?? 0) -
-    findings.length;
   return [
     ...buildPolicyReasonLines(reduced),
     ...ctx.highRiskFiles.map(
       (filePath) => `- High-risk file: ${inlineText(filePath)}`,
     ),
     ...ctx.overlaps.map(formatOverlapLine),
-    ...findings.map(formatFindingLine),
-    ...(omittedFindings > 0
-      ? [`- (cut) ${omittedFindings} more finding(s) not shown.`]
-      : []),
+    ...buildFindingLines(reduced),
   ];
 }
 
@@ -115,12 +101,7 @@ function buildStickyDetailLines(
 function normalizeCommentContext(
   payload: Readonly<Record<string, unknown>>,
 ): NormalizedCommentContext {
-  const ctx =
-    payload.commentContext &&
-    typeof payload.commentContext === "object" &&
-    !Array.isArray(payload.commentContext)
-      ? (payload.commentContext as Readonly<Record<string, unknown>>)
-      : {};
+  const ctx = asRecord(payload.commentContext) ?? {};
   return {
     highRiskFiles: Array.isArray(ctx.highRiskFiles)
       ? ctx.highRiskFiles.map(String)
@@ -133,29 +114,38 @@ function normalizeCommentContext(
   };
 }
 
-function buildVerdictMeta(
-  reduced: ReducedPipelineVerdicts,
-  headSha: string,
+/** The hidden line that `bump-versions` reads; a missing commit, verdict or count never reads as clean. */
+export function verdictCommentMeta(
+  verdict: Readonly<
+    Partial<
+      Record<
+        | "codeVerdict"
+        | "codeFindingsCount"
+        | "codeProvenance"
+        | "securityVerdict"
+        | "securityFindingsCount"
+        | "securityProvenance",
+        unknown
+      >
+    >
+  >,
+  sha: string,
+  outcome: string,
 ): Readonly<Record<string, string>> {
   return {
-    sha: headSha || "unknown",
-    outcome: reduced.pipelineOutcome,
-    code: reduced.codeVerdict || "unknown",
-    code_findings: String(reduced.codeFindingsCount ?? "unknown"),
-    code_provenance: reduced.codeProvenance || "none",
-    security: reduced.securityVerdict || "unknown",
-    security_findings: String(reduced.securityFindingsCount ?? "unknown"),
-    security_provenance: reduced.securityProvenance || "none",
+    sha: sha || "unknown",
+    outcome,
+    code: String(verdict.codeVerdict || "unknown"),
+    code_findings: String(verdict.codeFindingsCount ?? "unknown"),
+    code_provenance: String(verdict.codeProvenance || "none"),
+    security: String(verdict.securityVerdict || "unknown"),
+    security_findings: String(verdict.securityFindingsCount ?? "unknown"),
+    security_provenance: String(verdict.securityProvenance || "none"),
   };
 }
 
 function readTrimmedString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
-}
-
-function writeUtf8File(filePath: string, content: string): void {
-  mkdirSync(path.dirname(filePath), { recursive: true });
-  writeFileSync(filePath, content, "utf8");
 }
 
 function renderStickyCommentBody(options: {
@@ -179,7 +169,7 @@ function renderStickyCommentBody(options: {
   return renderPrVerdictComment({
     heading: headingForOutcome(reduced),
     outcome: reduced.pipelineOutcome,
-    meta: buildVerdictMeta(reduced, headSha),
+    meta: verdictCommentMeta(reduced, headSha, reduced.pipelineOutcome),
     ...(headSha !== "" ? { sha: headSha } : {}),
     summary,
     ...(judgeProvenance !== undefined ? { judgeProvenance } : {}),
@@ -212,7 +202,7 @@ export function renderVerdictCommentIfRequested(
   const judgeProvenance = sanitizeJudgeProvenance(reduced.judgeProvenance);
 
   if (commentOutFile !== "") {
-    writeUtf8File(
+    writeTextFile(
       commentOutFile,
       renderStickyCommentBody({
         reduced,
@@ -225,7 +215,7 @@ export function renderVerdictCommentIfRequested(
   }
 
   if (artifactOutFile !== "") {
-    writeUtf8File(
+    writeTextFile(
       artifactOutFile,
       renderVerdictArtifact({
         reduced,

@@ -3,14 +3,7 @@
  * subcommand for `run-automation-core`.
  */
 
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 import {
@@ -21,11 +14,19 @@ import {
   planTidyTargets,
   type TidyAreaWatermark,
 } from "#automation-core";
+import { asRecord } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import {
-  loadWorkspaceConfig,
+  readRawLaneOutput,
+  wantsResultEvaluation,
+  writeLaneDocuments,
+} from "./patch-lane-output.ts";
+import { nonBlankString } from "./payload.ts";
+import {
+  loadPromotableWorkspaceConfig,
   readOptionalPayload,
   safeResolveWithin,
+  writePrettyJsonFile,
 } from "./shared.ts";
 import { toStringArray } from "./work-wip-normalize.ts";
 
@@ -99,7 +100,12 @@ function collectCloneSourceFiles(
         (a, b) => a.name.localeCompare(b.name),
       )) {
         if (entry.isDirectory() && SKIP_DIR_NAMES.has(entry.name)) continue;
-        visit(path.posix.join(relPath.replaceAll("\\", "/"), entry.name));
+        const child = path.posix.join(
+          relPath.replaceAll("\\", "/"),
+          entry.name,
+        );
+        if (entry.isFile() && !isCloneScanEligiblePath(child)) continue;
+        visit(child);
       }
     }
   };
@@ -113,11 +119,11 @@ function normalizeWatermarks(raw: unknown): readonly TidyAreaWatermark[] {
   if (!Array.isArray(raw)) return [];
   const list: TidyAreaWatermark[] = [];
   for (const entry of raw) {
-    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
-    const rec = entry as Record<string, unknown>;
-    if (typeof rec.area !== "string" || rec.area.trim() === "") continue;
+    const rec = asRecord(entry);
+    const area = nonBlankString(rec?.area)?.trim();
+    if (rec === null || area === undefined) continue;
     list.push({
-      area: rec.area.trim(),
+      area,
       failedStreak:
         typeof rec.failedStreak === "number" &&
         Number.isFinite(rec.failedStreak)
@@ -135,24 +141,19 @@ function planTidyExecution(
   ctx: CommandExecutionContext,
   payload: Readonly<Record<string, unknown>>,
 ): CommandResult {
-  const { config } = loadWorkspaceConfig(ctx, {
-    promoteStaleVerifiers: Boolean(
-      ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
-    ),
-  });
+  const { config } = loadPromotableWorkspaceConfig(ctx, payload);
   const stageEnabled = config.stages["code-tidying"]?.enabled ?? true;
   const excludedAreas = new Set(toStringArray(payload.excludedAreas));
   const candidateAreas =
     Array.isArray(payload.candidateAreas) && payload.candidateAreas.length > 0
       ? toStringArray(payload.candidateAreas)
       : discoverWorkspaceAreas(ctx.workspaceDir, excludedAreas);
+  const scope = nonBlankString(payload.scope)?.trim();
   const plan = planTidyTargets({
     candidateAreas,
     explicitTargets: toStringArray(payload.targets),
     changedFiles: toStringArray(payload.changedFiles),
-    ...(typeof payload.scope === "string" && payload.scope.trim() !== ""
-      ? { scope: payload.scope.trim() }
-      : {}),
+    ...(scope !== undefined ? { scope } : {}),
     watermarks: normalizeWatermarks(payload.watermarks),
     hasOpenTidyPr: Boolean(payload.hasOpenTidyPr),
   });
@@ -161,10 +162,8 @@ function planTidyExecution(
     ? collectCloneSourceFiles(ctx.workspaceDir, plan.selectedTargets)
     : [];
   const clones = detectAdvisoryClones(sourceFiles);
-  if (
-    typeof payload.contextFile === "string" &&
-    payload.contextFile.trim() !== ""
-  ) {
+  const contextFile = nonBlankString(payload.contextFile);
+  if (contextFile !== undefined) {
     const contextData = {
       kind: "code-tidying",
       base_branch: String(payload.baseBranch ?? "main"),
@@ -185,12 +184,7 @@ function planTidyExecution(
         summary: c.summary,
       })),
     };
-    mkdirSync(path.dirname(payload.contextFile), { recursive: true });
-    writeFileSync(
-      payload.contextFile,
-      `${JSON.stringify(contextData, null, 2)}\n`,
-      "utf8",
-    );
+    writePrettyJsonFile(contextFile, contextData);
   }
   return {
     outputs: {
@@ -210,16 +204,8 @@ function planTidyExecution(
 function evaluateTidyOutput(
   payload: Readonly<Record<string, unknown>>,
 ): CommandResult {
-  const outFile =
-    typeof payload.structuredOutputFile === "string"
-      ? payload.structuredOutputFile.trim()
-      : "";
-  let rawOutput: unknown = payload.rawOutput;
-  if (rawOutput === undefined && outFile !== "" && existsSync(outFile)) {
-    rawOutput = JSON.parse(readFileSync(outFile, "utf8")) as unknown;
-  }
   const evaluated = evaluateTidyResult({
-    rawOutput,
+    rawOutput: readRawLaneOutput(payload),
     hasPatchArtifact: Boolean(payload.hasPatchArtifact),
     ...(typeof payload.headSha === "string" && payload.headSha !== ""
       ? { headSha: payload.headSha }
@@ -231,21 +217,7 @@ function evaluateTidyOutput(
       ? { advisoryCloneCount: payload.advisoryCloneCount }
       : {}),
   });
-  if (
-    typeof payload.prBodyFile === "string" &&
-    payload.prBodyFile.trim() !== "" &&
-    evaluated.prBody !== ""
-  ) {
-    mkdirSync(path.dirname(payload.prBodyFile), { recursive: true });
-    writeFileSync(payload.prBodyFile, evaluated.prBody, "utf8");
-  }
-  if (
-    typeof payload.stickyCommentFile === "string" &&
-    payload.stickyCommentFile.trim() !== ""
-  ) {
-    mkdirSync(path.dirname(payload.stickyCommentFile), { recursive: true });
-    writeFileSync(payload.stickyCommentFile, evaluated.stickyComment, "utf8");
-  }
+  writeLaneDocuments(payload, evaluated);
   return {
     outputs: {
       "result-json": JSON.stringify(evaluated),
@@ -261,12 +233,7 @@ function evaluateTidyOutput(
 
 function handleTidyCode(ctx: CommandExecutionContext): CommandResult {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
-  const mode = String(payload.mode ?? "").trim();
-  const hasOutput =
-    payload.rawOutput !== undefined ||
-    (typeof payload.structuredOutputFile === "string" &&
-      payload.structuredOutputFile.trim() !== "");
-  if (mode === "evaluate-result" || (mode === "" && hasOutput)) {
+  if (wantsResultEvaluation(payload)) {
     return evaluateTidyOutput(payload);
   }
   return planTidyExecution(ctx, payload);
