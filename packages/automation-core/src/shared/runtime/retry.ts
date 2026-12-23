@@ -198,25 +198,33 @@ export function isRetryableHttpStatus(status: number): boolean {
   return RETRYABLE_HTTP_STATUSES.has(status);
 }
 
-/** Determine whether a thrown error represents a transient network/socket failure. */
+function hasTransientErrorCode(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+  const { code } = error as { readonly code?: unknown };
+  return typeof code === "string" && TRANSIENT_ERROR_CODES.has(code);
+}
+
+/**
+ * Determine whether a thrown error represents a transient network/socket failure.
+ * Node's `fetch` rejects with a `TypeError` that has the socket error on `cause`,
+ * so the cause counts too, unless the error has an HTTP status of its own.
+ */
 export function isTransientNetworkError(error: unknown): boolean {
   if (typeof error !== "object" || error === null) {
     return false;
   }
   const candidate = error as {
-    readonly code?: unknown;
     readonly status?: unknown;
+    readonly cause?: unknown;
   };
-  if (
-    typeof candidate.status === "number" &&
-    isRetryableHttpStatus(candidate.status)
-  ) {
+  if (hasTransientErrorCode(error)) {
     return true;
   }
-  return (
-    typeof candidate.code === "string" &&
-    TRANSIENT_ERROR_CODES.has(candidate.code)
-  );
+  return typeof candidate.status === "number"
+    ? isRetryableHttpStatus(candidate.status)
+    : hasTransientErrorCode(candidate.cause);
 }
 
 function readHeadersFromError(error: unknown): HeaderSource | undefined {

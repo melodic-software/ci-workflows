@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -10,6 +12,7 @@ import {
   calculateBackoffMs,
   elideCiLog,
   extractHeaderDelayMs,
+  isTransientNetworkError,
   kbToBytes,
   matchOutOfScopeProposal,
   paginateGraphqlConnection,
@@ -337,4 +340,102 @@ test("utf8 helpers count and cut multi-byte characters and lone surrogates", () 
   assert.equal(truncateUtf8ToBytes("\ud800xyz", 4, ""), "\ud800x");
   assert.equal(truncateUtf8ToBytes("\ud800xyz", 2, ""), "");
   assert.equal(truncateUtf8ToBytes("abcdef", 2), "..");
+});
+
+test("log elision keeps the same lines with and without runner timestamps", () => {
+  const lines = [
+    "##[group]Run tests",
+    "setup",
+    "  npm warn deprecated package",
+    "",
+    "  FAIL src/config.test.ts",
+    "TypeError: expected config to include stage",
+    ...Array.from({ length: 30 }, (_, i) => `    at frame${i} (a.ts:${i}:1)`),
+    ...Array.from({ length: 40 }, (_, i) => `filler ${i}`),
+  ];
+  const stamped = lines.map((line) => `2026-12-13T18:00:04.1000000Z ${line}`);
+  const plain = elideCiLog(lines.join("\n"), { tailLines: 1 });
+  const timestamped = elideCiLog(stamped.join("\n"), { tailLines: 1 });
+
+  assert.deepEqual(
+    { ...timestamped, originalBytes: 0 },
+    { ...plain, originalBytes: 0 },
+  );
+  assert.equal(timestamped.errorAnchorCount, 2);
+  assert.equal(timestamped.removedBoilerplateLines, 2);
+  assert.match(timestamped.text, /^ {4}at frame29 \(a\.ts:29:1\)$/m);
+  assert.match(timestamped.text, /\[39 log lines elided\]/);
+});
+
+test("pagination reports items that maxItems drops from the last page", async () => {
+  const cut = { truncated: true, stopReason: "max-items-reached" };
+  const whole = { truncated: false, stopReason: "completed" };
+
+  const rest = (maxItems: number) =>
+    paginateRestList(async () => ({ items: [1, 2, 3] }), { maxItems });
+  assert.deepEqual(await rest(2), { items: [1, 2], pagesFetched: 1, ...cut });
+  assert.deepEqual(await rest(3), {
+    items: [1, 2, 3],
+    pagesFetched: 1,
+    ...whole,
+  });
+
+  const graphql = (maxItems: number) =>
+    paginateGraphqlConnection(
+      async (after) => ({
+        nodes: [1, 2],
+        pageInfo: { hasNextPage: after === null, endCursor: "c1" },
+      }),
+      { maxItems },
+    );
+  assert.deepEqual(await graphql(3), {
+    items: [1, 2, 1],
+    pagesFetched: 2,
+    lastCursor: "c1",
+    ...cut,
+  });
+  assert.deepEqual(await graphql(4), {
+    items: [1, 2, 1, 2],
+    pagesFetched: 2,
+    lastCursor: "c1",
+    ...whole,
+  });
+});
+
+test("the default retry policy retries a fetch whose connection was closed", async () => {
+  const server = createServer((socket) => socket.destroy());
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  try {
+    let attempts = 0;
+    await assert.rejects(
+      withBoundedRetry(
+        async () => {
+          attempts += 1;
+          return fetch(`http://127.0.0.1:${port}/`);
+        },
+        { maxAttempts: 3, sleep: async () => {} },
+      ),
+      TypeError,
+    );
+    assert.equal(attempts, 3);
+  } finally {
+    server.close();
+  }
+});
+
+test("a transient cause counts only when the error has no HTTP status", () => {
+  const cause = Object.assign(new Error("reset"), { code: "ECONNRESET" });
+  const withCause = (own: object, inner: unknown = cause) =>
+    Object.assign(new Error("failed", { cause: inner }), own);
+
+  assert.equal(isTransientNetworkError(withCause({})), true);
+  assert.equal(isTransientNetworkError(withCause({ status: 503 })), true);
+  assert.equal(isTransientNetworkError(withCause({ status: 404 })), false);
+  assert.equal(isTransientNetworkError(withCause({}, "ECONNRESET")), false);
+  assert.equal(
+    isTransientNetworkError(withCause({}, { code: "ERR_INVALID_URL" })),
+    false,
+  );
 });

@@ -73,17 +73,26 @@ export function parseNextLink(
   return null;
 }
 
+interface AppendOutcome {
+  readonly reachedCap: boolean;
+  readonly droppedItems: boolean;
+}
+
 function appendBoundedItems<T>(
   target: T[],
   incoming: readonly T[],
   maxItems: number | undefined,
-): boolean {
+): AppendOutcome {
   if (maxItems === undefined) {
     target.push(...incoming);
-    return false;
+    return { reachedCap: false, droppedItems: false };
   }
-  target.push(...incoming.slice(0, maxItems - target.length));
-  return target.length >= maxItems;
+  const room = maxItems - target.length;
+  target.push(...incoming.slice(0, room));
+  return {
+    reachedCap: target.length >= maxItems,
+    droppedItems: incoming.length > room,
+  };
 }
 
 function normalizeLimit(raw: number | undefined, fallback: number): number {
@@ -123,8 +132,12 @@ export async function paginateGraphqlConnection<T>(
     if (page.totalCount !== undefined) {
       totalCount = page.totalCount;
     }
-    const reachedCap = appendBoundedItems(items, page.nodes, maxItems);
-    if (!page.pageInfo.hasNextPage) {
+    const { reachedCap, droppedItems } = appendBoundedItems(
+      items,
+      page.nodes,
+      maxItems,
+    );
+    if (!page.pageInfo.hasNextPage && !droppedItems) {
       break;
     }
     if (reachedCap) {

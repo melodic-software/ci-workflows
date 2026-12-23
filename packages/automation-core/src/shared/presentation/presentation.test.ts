@@ -980,3 +980,16 @@ test("step summary and sticky card render the same judge, links, and table lines
     "### S - PASS",
   );
 });
+
+test("step summary keeps an outcome with a pipe inside its partition cell", () => {
+  const summary = renderStageStepSummary({
+    stage: "S",
+    outcome: "pass",
+    partitions: [
+      { partition: "p1", outcome: "a|b", summary: "ok" },
+      { partition: "p2", outcome: "needs-human", summary: "ok" },
+    ],
+  });
+  assert.ok(summary.includes("| p1 | A\\|B | - | ok |"), summary);
+  assert.ok(summary.includes("| p2 | NEEDS_HUMAN | - | ok |"), summary);
+});

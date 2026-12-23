@@ -5,7 +5,11 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import type { AgentInvocation } from "#shared/kernel/index.ts";
-import { createExecutionPipeline } from "./index.ts";
+import {
+  createExecutionPipeline,
+  DEFAULT_EXECUTION_MIDDLEWARES,
+  withTraceContext,
+} from "./index.ts";
 
 function makeInvocation(
   workingDir: string,
@@ -473,6 +477,55 @@ test("mid-run .automation-context/harness-problems.jsonl merges into run-result.
     const otelText = fs.readFileSync(report.outcome.otelFile ?? "", "utf8");
     assert.match(otelText, /"automation\.harness_problems_count"/u);
     assert.equal(otelText.includes("super-secret-oauth-9876"), false);
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test("the OTel span and the run result share a trace when the trace step is absent and the traceparent is invalid", async () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "auto-trace-"));
+  const outputDir = path.join(tempRoot, "out");
+  fs.mkdirSync(outputDir, { recursive: true });
+
+  try {
+    const pipeline = createExecutionPipeline({
+      middlewares: DEFAULT_EXECUTION_MIDDLEWARES.filter(
+        (step) => step !== withTraceContext,
+      ),
+      processExecutor: async () => ({
+        exitCode: 0,
+        stderr: "",
+        stdout: JSON.stringify({
+          type: "result",
+          subtype: "success",
+          num_turns: 1,
+          result: "done",
+        }),
+      }),
+    });
+    const report = await pipeline.run({
+      runId: "gh-run-106",
+      stage: "exploration",
+      harness: "claude-code",
+      provider: "anthropic",
+      routing: {
+        workType: "exploration",
+        capabilityTier: "balanced",
+        enforcement: "catalog-enforced",
+      },
+      invocation: makeInvocation(tempRoot, {
+        stage: "exploration",
+        traceparent: "invalid",
+      }),
+      outputDir,
+      promptText: "Explore repo.",
+    });
+    const { resourceSpans } = JSON.parse(
+      fs.readFileSync(report.outcome.otelFile ?? "", "utf8"),
+    );
+    const span = resourceSpans[0].scopeSpans[0].spans[0];
+    assert.equal(span.traceId, report.runResult.traceId);
+    assert.equal(span.spanId, report.runResult.spanId);
   } finally {
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }

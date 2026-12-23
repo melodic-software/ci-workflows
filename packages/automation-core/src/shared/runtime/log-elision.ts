@@ -8,8 +8,9 @@ const DEFAULT_TAIL_LINES = 20;
 const ESCAPE_CHAR = 0x1b;
 const BEL_CHAR = 0x07;
 
+/** The runner puts one separator after the timestamp. Whitespace after it is log text. */
 const GHA_TIMESTAMP_PREFIX =
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s+/;
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z(?:\s|$)/;
 
 const BOILERPLATE_PATTERNS: readonly RegExp[] = [
   /^Current runner version:/i,
@@ -133,17 +134,19 @@ function normalizeLogLine(rawLine: string): string {
 }
 
 function isErrorAnchor(line: string): boolean {
-  return ERROR_ANCHOR_PATTERNS.some((pattern) => pattern.test(line));
+  const content = line.trimStart();
+  return ERROR_ANCHOR_PATTERNS.some((pattern) => pattern.test(content));
 }
 
 function isBoilerplateLine(line: string, stripGroups: boolean): boolean {
+  const content = line.trimStart();
   if (
     stripGroups &&
-    (/^##\[group\]/i.test(line) || /^##\[endgroup\]/i.test(line))
+    (/^##\[group\]/i.test(content) || /^##\[endgroup\]/i.test(content))
   ) {
     return true;
   }
-  return BOILERPLATE_PATTERNS.some((pattern) => pattern.test(line));
+  return BOILERPLATE_PATTERNS.some((pattern) => pattern.test(content));
 }
 
 function normalizeFilteredLines(

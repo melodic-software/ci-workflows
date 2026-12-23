@@ -524,3 +524,22 @@ test("span attributes keep optional text and token counts in a fixed order", () 
     ["automation.repository", "o/r"],
   ]);
 });
+
+test("buildOtlpSpanRecord keeps a valid traceparent and rejects an invalid one", () => {
+  const build = (traceparent: string) =>
+    buildOtlpSpanRecord({
+      traceparent,
+      spanName: "automation.stage.test",
+      startTimeUnixNano: "1",
+      endTimeUnixNano: "2",
+      statusCode: "OK",
+      attributes: {},
+    }).resourceSpans[0]?.scopeSpans[0]?.spans[0];
+
+  const traceId = "a2aa1422ff51e08fb3d83a8285609b0f";
+  const span = build(`00-${traceId}-1ac4cfceb318a1a3-01`);
+  assert.equal(span?.traceId, traceId);
+  assert.equal(span?.spanId, "1ac4cfceb318a1a3");
+  assert.throws(() => build("not-a-traceparent"), /otel-span:traceparent/);
+  assert.throws(() => build(""), /otel-span:traceparent/);
+});

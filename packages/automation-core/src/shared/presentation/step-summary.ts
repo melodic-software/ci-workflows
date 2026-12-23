@@ -122,7 +122,9 @@ export function formatStageStepSummary(input: StageStepSummaryInput): string {
   if (input.partitions !== undefined && input.partitions.length > 0) {
     lines.push(
       "",
-      ...renderPartitionTable(input.partitions, formatOutcomeBadge),
+      ...renderPartitionTable(input.partitions, (outcome) =>
+        escapeMarkdownTableCell(formatOutcomeBadge(outcome)),
+      ),
     );
   }
   if (input.detailsBody !== undefined && input.detailsBody.trim().length > 0) {
