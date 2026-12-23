@@ -542,7 +542,7 @@
     },
     "specVerifyMode": {
       "enum": ["off", "advisory", "enforcing"],
-      "description": "`enforcing` (the default) fails or holds the verdict on a spec-verify fail or hold; `advisory` reports it in the verdict comment without failing the verdict; `off` disables the stage."
+      "description": "`enforcing` fails or holds the verdict on a spec-verify fail or hold; `advisory` (the default) reports it in the verdict comment without failing the verdict; `off` disables the stage."
     },
     "specVerifyStage": {
       "type": "object",

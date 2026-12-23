@@ -272,7 +272,7 @@ test("DEFAULT_STAGE_ROUTING is a single SSOT and escalates work-implementation a
 
     const spec = await resolveConfig(tmp, "spec-verify");
     assert.equal(spec["stage-enabled"], "false");
-    assert.equal(spec["stage-mode"], "enforcing");
+    assert.equal(spec["stage-mode"], "advisory");
     assert.equal(spec.effort, "medium");
     assert.equal(spec["max-turns"], "35");
     assert.equal(

@@ -19,7 +19,7 @@ const DEFAULT_SPEC_VERIFY_EXECUTION: StageExecutionConfig = Object.freeze({
   enabled: false,
   profile: Object.freeze({ capabilityTier: "frontier" }),
   effort: "medium",
-  mode: "enforcing",
+  mode: "advisory",
   skipPaths: Object.freeze(["docs/**", "**/*.md"]),
   maxTurns: 35,
   prompt:

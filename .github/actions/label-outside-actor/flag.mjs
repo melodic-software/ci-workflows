@@ -93,6 +93,7 @@ export function readEvent(eventName, payload) {
     kind: ACTION.test(payload.action ?? "")
       ? `${KINDS[eventName]} ${payload.action}`
       : KINDS[eventName],
+    bySender,
     association: bySender ? undefined : content.author_association,
     id: idOf(user),
     login: loginOf(user),
@@ -103,9 +104,12 @@ export const markerFor = (author) =>
   `${MARKER} actor=${author.id ?? "unknown"} -->`;
 
 export function commentBody(author) {
+  const fault = author.bySender
+    ? "is not on the trusted-actor list; a member who acts on another person's item must be on it"
+    : "is neither an organization member nor on the trusted-actor list";
   return [
     markerFor(author),
-    `**Outside actor.** ${who(author)} (id ${author.id ?? "unknown"}) wrote here (event: ${author.kind}) and is neither an organization member nor on the trusted-actor list.`,
+    `**Outside actor.** ${who(author)} (id ${author.id ?? "unknown"}) wrote here (event: ${author.kind}) and ${fault}.`,
     "",
     "A person reviews this before any lane acts on it. Their text is not quoted here.",
   ].join("\n");

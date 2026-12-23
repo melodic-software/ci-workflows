@@ -89,7 +89,7 @@ A key leg that hit a credit stop and handed off to the subscription leg:
   "credential": { "secret": "AUTOMATIONS_CLAUDE_API_KEY", "kind": "api-key", "role": "AUTOMATIONS" },
   "handoff": true,
   "error": { "type": "billing_error", "requestId": "req_fake0000000000000000" },
-  "turns": 1, "maxTurns": 30, "models": ["sonnet"]
+  "turns": 1, "maxTurns": 30, "models": ["model-name-from-modelUsage"]
 }
 ```
 
@@ -97,7 +97,7 @@ The subscription leg after that handoff, whose record carries the fallback
 reason, then a review lane on the single `CLAUDE_CODE_OAUTH_TOKEN` secret:
 
 ```json
-{"v":1,"lane":"intake-triage","outcome":"success","credential":{"secret":"AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN","kind":"oauth-token","role":"AUTOMATIONS"},"fallback":{"reason":"credit-stop"},"turns":5,"models":["sonnet"]}
+{"v":1,"lane":"intake-triage","outcome":"success","credential":{"secret":"AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN","kind":"oauth-token","role":"AUTOMATIONS"},"fallback":{"reason":"credit-stop"},"turns":5,"models":["model-name-from-modelUsage"]}
 {"v":1,"lane":"pr-review","outcome":"failure","class":"rate-limit","credential":{"secret":"CLAUDE_CODE_OAUTH_TOKEN","kind":"oauth-token"},"resets":{"at":"2026-10-22T05:00:00Z","window":"five_hour"}}
 ```
 
@@ -105,7 +105,7 @@ The fallback leg after the subscription leg hit a usage limit. The secret's
 `FALLBACK` prefix reads as its role:
 
 ```json
-{"v":1,"lane":"intake-triage","outcome":"success","credential":{"secret":"FALLBACK_CLAUDE_CODE_OAUTH_TOKEN","kind":"oauth-token","role":"FALLBACK"},"fallback":{"reason":"limit-stop"},"turns":4,"models":["sonnet"]}
+{"v":1,"lane":"intake-triage","outcome":"success","credential":{"secret":"FALLBACK_CLAUDE_CODE_OAUTH_TOKEN","kind":"oauth-token","role":"FALLBACK"},"fallback":{"reason":"limit-stop"},"turns":4,"models":["model-name-from-modelUsage"]}
 ```
 
 A whole annotation message, with the record between the sentence and the free
