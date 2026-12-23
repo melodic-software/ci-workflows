@@ -12,9 +12,10 @@ from typing import Any, ClassVar
 from unittest import mock
 
 import pins
+import policy as policy_mod
 import publish
 import runtime
-from test_bump import DISARMED, NOW, SCRIPT, THIRD, bump
+from test_bump import DISARMED, NOW, POLICY, SCRIPT, THIRD, bump, release
 from test_helpers import needs_yq, publish_context, publish_open_bump
 
 
@@ -189,6 +190,64 @@ class StandardsCooldownTest(unittest.TestCase):
             bump.list_releases({"type": "python-org"}, policy, NOW)
 
 
+class LineTest(unittest.TestCase):
+    """`line` names the releases a tool may take."""
+
+    def chosen(self, current: str, candidate: str, line: str) -> str | None:
+        tool = {**THIRD, "line": line}
+        picked = bump.select([release(candidate, 30)], current, POLICY, tool, NOW)
+        return picked.chosen.version if picked.chosen else None
+
+    def test_any_minor_takes_every_minor_and_no_major(self) -> None:
+        self.assertEqual(self.chosen("0.11.0", "0.12.0", "any-minor"), "0.12.0")
+        self.assertEqual(self.chosen("1.4.0", "1.9.0", "any-minor"), "1.9.0")
+        self.assertIsNone(self.chosen("0.12.0", "1.0.0", "any-minor"))
+        self.assertIsNone(self.chosen("1.9.0", "2.0.0", "any-minor"))
+
+    def test_major_still_holds_the_minor_below_one(self) -> None:
+        self.assertIsNone(self.chosen("0.11.0", "0.12.0", "major"))
+        self.assertEqual(self.chosen("1.4.0", "1.9.0", "major"), "1.9.0")
+
+    def test_the_newest_release_outside_the_line_past_its_cooldown_is_named(
+        self,
+    ) -> None:
+        releases = [release("3.0.0", 6), release("2.1.0", 8), release("2.0.0", 90)]
+        picked = bump.select(releases, "1.4.0", POLICY, {"line": "major", **THIRD}, NOW)
+        self.assertIsNone(picked.chosen)
+        self.assertEqual(picked.beyond_line, releases[0])
+        self.assertEqual(picked.beyond_line_ready, releases[1])
+
+    def test_nothing_is_ready_while_the_cooldown_holds_every_release_outside_the_line(
+        self,
+    ) -> None:
+        held = release("2.0.0", 6)
+        picked = bump.select([held], "1.4.0", POLICY, {"line": "major", **THIRD}, NOW)
+        self.assertEqual(picked.beyond_line, held)
+        self.assertIsNone(picked.beyond_line_ready)
+
+    def load(self, tool: dict[str, Any]) -> dict[str, Any]:
+        doc = {"cooldownDays": POLICY["cooldownDays"], "tools": {"x": tool}}
+        with mock.patch.object(runtime, "yq_json", return_value=doc):
+            return bump.load_policy(Path("policy.yaml"))
+
+    def test_an_unknown_line_fails_and_names_the_file_the_tool_and_the_fix(
+        self,
+    ) -> None:
+        for line in ("majr", "", None, 1, ["major"]):
+            with self.subTest(line=line), self.assertRaises(SystemExit) as raised:
+                self.load({"line": line})
+            self.assertIn(
+                f"policy.yaml: tool x: line {line!r} is not one of any-minor, major, minor."
+                " Set the one",
+                str(raised.exception),
+            )
+
+    def test_every_known_line_and_no_line_load(self) -> None:
+        for tool in ({}, *({"line": line} for line in policy_mod.LINE_WIDTHS)):
+            with self.subTest(tool=tool):
+                self.assertEqual(self.load(tool)["tools"], {"x": tool})
+
+
 REPO = SCRIPT.parents[3]
 
 
@@ -214,7 +273,7 @@ class OwnPolicyPinsTest(unittest.TestCase):
     def test_every_tool_sets_a_line(self) -> None:
         for name, tool in self.policy["tools"].items():
             with self.subTest(tool=name):
-                self.assertIn(tool.get("line"), {"major", "minor"})
+                self.assertIn(tool.get("line"), policy_mod.LINE_WIDTHS)
 
     def test_every_version_and_field_pin_is_on_one_line(self) -> None:
         for name, tool in self.policy["tools"].items():

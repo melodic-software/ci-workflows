@@ -299,6 +299,99 @@ class GoDevTest(unittest.TestCase):
         self.assertEqual(dated[0].date, dt.datetime(2026, 11, 4, 17, tzinfo=dt.UTC))
 
 
+class NodejsDistTest(unittest.TestCase):
+    INDEX: ClassVar[list[dict[str, Any]]] = [
+        {"version": "v27.0.0-alpha.1", "date": "2026-10-20", "lts": False},
+        {"version": "v26.15.0", "date": "2026-10-01", "lts": "Lithium"},
+        {"version": "v25.9.0", "date": "2026-04-01", "lts": False},
+        {"version": "v24.24.0", "date": "2026-10-31", "lts": "Krypton"},
+        {"version": "v24.23.0", "date": "2026-10-30", "lts": "Krypton"},
+        {"version": "v24.22.3-rc.1", "date": "2026-10-10", "lts": "Krypton"},
+        {"version": "v24.22.0", "date": "2026-09-23", "lts": "Krypton"},
+        {"version": "v24.10.0", "date": "2025-10-08", "lts": False},
+    ]
+    SOURCE: ClassVar[dict[str, Any]] = {"type": "nodejs-dist"}
+    BASE = "https://nodejs.org/dist/v24.23.0"
+
+    def releases(self) -> list[bump.Release]:
+        with mock.patch.object(runtime, "http_json", return_value=self.INDEX) as got:
+            rels = bump.list_releases(self.SOURCE, POLICY, NOW)
+        got.assert_called_once_with("https://nodejs.org/dist/index.json")
+        return rels
+
+    def test_lists_only_plain_lts_versions_by_release_day(self) -> None:
+        rels = self.releases()
+        self.assertEqual(
+            [r.version for r in rels], ["26.15.0", "24.24.0", "24.23.0", "24.22.0"]
+        )
+        self.assertEqual(rels[2].date, dt.datetime(2026, 10, 30, tzinfo=dt.UTC))
+        self.assertEqual(
+            bump.release_url(self.SOURCE, rels[2]),
+            "https://nodejs.org/en/blog/release/v24.23.0",
+        )
+
+    def test_line_major_takes_the_newest_24_past_its_cooldown(self) -> None:
+        tool = {**THIRD, "line": "major"}
+        sel = bump.select(self.releases(), "24.21.0", POLICY, tool, NOW)
+        self.assertEqual(_require(sel.latest).version, "24.24.0")
+        self.assertEqual(_require(sel.chosen).version, "24.23.0")
+        self.assertEqual(_require(sel.beyond_line_ready).version, "26.15.0")
+
+    def verify(
+        self, signed: int = 0, archives: dict[str, bytes] | None = None
+    ) -> tuple[bump.Verifier, mock.Mock]:
+        served = {
+            "node-v24.23.0-linux-x64.tar.gz": b"x64",
+            "node-v24.23.0-linux-arm64.tar.gz": b"arm64",
+            "SHASUMS256.txt.sig": b"signature",
+        }
+        sums = "".join(
+            f"{hashlib.sha256(data).hexdigest()}  {name}\n"
+            for name, data in served.items()
+        )
+        served |= {"SHASUMS256.txt": sums.encode(), **(archives or {})}
+
+        def fetch(url: str, dest: Path) -> Path:
+            dest.write_bytes(served[url.removeprefix(f"{self.BASE}/")])
+            return dest
+
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        rel = bump.Release("24.23.0", "v24.23.0", NOW)
+        verifier = bump.Verifier(
+            {"source": self.SOURCE}, rel, Path(scratch.name), POLICY
+        )
+        gpgv = mock.Mock(return_value=mock.Mock(returncode=signed))
+        with (
+            mock.patch.object(runtime, "fetch", side_effect=fetch),
+            mock.patch.object(runtime, "run_raw", gpgv),
+        ):
+            verifier.registry()
+        return verifier, gpgv
+
+    def test_checks_the_signed_sums_against_the_linux_archives(self) -> None:
+        verifier, gpgv = self.verify()
+        self.assertTrue(verifier.is_cryptographically_verified())
+        self.assertIn(
+            "matches the linux x64 and arm64 archives", verifier.verification()
+        )
+        command = gpgv.call_args.args[0]
+        self.assertEqual(command[:2], ["gpgv", "--keyring"])
+        self.assertEqual(Path(command[2]).read_bytes()[8:12], b"KBXf")
+
+    def test_sums_without_a_release_key_signature_fail(self) -> None:
+        with self.assertRaisesRegex(
+            bump.BumpError,
+            r"v24\.23\.0/SHASUMS256\.txt is not signed by a key in .*hex",
+        ):
+            self.verify(signed=2)
+
+    def test_an_archive_the_sums_do_not_match_fails(self) -> None:
+        name = "node-v24.23.0-linux-arm64.tar.gz"
+        with self.assertRaisesRegex(bump.BumpError, "arm64.*does not match"):
+            self.verify(archives={name: b"other"})
+
+
 class AdoptiumTest(unittest.TestCase):
     ASSETS: ClassVar[list[dict[str, Any]]] = [
         {"release_name": "jdk-25.0.5.1+2", "timestamp": "2026-11-18T19:34:09Z"},

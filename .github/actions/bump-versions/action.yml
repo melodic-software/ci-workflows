@@ -32,6 +32,13 @@ outputs:
   prepared-count:
     description: Number of bumps to publish or close; 0 on a dry run.
     value: ${{ steps.run.outputs.prepared-count }}
+  outside-line:
+    description: >-
+      From prepare: JSON array with one {tool, group, file, current,
+      outsideLinePastCooldown} object for each tool that has a release outside
+      the line its policy entry allows and past its cooldown. A tool whose
+      outcome is failed or deferred can be missing.
+    value: ${{ steps.run.outputs.outside-line }}
 
 runs:
   using: composite
