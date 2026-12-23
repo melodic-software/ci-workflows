@@ -181,7 +181,7 @@ assert_captured_args 'Git mode scans only HEAD history by default' \
   git "$full_repository" --log-opts=HEAD --config "$temporary_directory/config.toml" --no-banner --redact
 base_sha="$(git -C "$full_repository" rev-parse HEAD~1)"
 export BASE_SETTINGS="$temporary_directory/config.toml"
-for event in pull_request pull_request_target merge_group; do
+for event in pull_request pull_request_target; do
   EVENT_NAME="$event" BASE_SHA="$base_sha" run_case "$event scan" 0 clean '' '' true git "$full_repository"
   assert_captured_args "$event scans only the PR's commits" \
     git "$full_repository" "--log-opts=$base_sha..HEAD" --config "$temporary_directory/config.toml" --no-banner --redact
@@ -201,8 +201,26 @@ assert_captured_args 'explicit log-opts overrides the event default' \
   git "$full_repository" --log-opts=--all --config "$temporary_directory/config.toml" --no-banner --redact
 EVENT_NAME=pull_request BASE_SHA='' run_case 'pull request without base SHA fails closed' 2 clean '' '' true git "$full_repository"
 assert_scanner_not_run 'scanner ran without a pull request base SHA'
-EVENT_NAME=merge_group BASE_SHA='' run_case 'merge group without base SHA fails closed' 2 clean '' '' true git "$full_repository"
-assert_scanner_not_run 'scanner ran without a merge group base SHA'
+
+queue_repository="$temporary_directory/queue-repository"
+git clone -q "file://$full_repository" "$queue_repository"
+for entry in ahead queued; do
+  git -C "$queue_repository" -c user.name='CI Test' -c user.email='ci-test@example.invalid' commit -q --allow-empty -m "$entry"
+done
+entry_ahead="$(git -C "$queue_repository" rev-parse HEAD~1)"
+diverged="$(git -C "$queue_repository" -c user.name='CI Test' -c user.email='ci-test@example.invalid' commit-tree -p "$base_sha" -m moved "$head_sha^{tree}")"
+expect_queue_range() {
+  local name="$1" target_tip="$2" range="$3" branch="${4-refs/heads/main}"
+  git -C "$queue_repository" update-ref refs/remotes/origin/main "$target_tip"
+  EVENT_NAME=merge_group BASE_REF="$branch" BASE_SHA="$entry_ahead" \
+    run_case "$name" 0 clean '' '' true git "$queue_repository"
+  assert_captured_args "$name" \
+    git "$queue_repository" "--log-opts=$range" --config "$temporary_directory/config.toml" --no-banner --redact
+}
+expect_queue_range 'a queue entry scans every commit since the target branch' "$head_sha" "$head_sha..HEAD"
+expect_queue_range 'a queue entry scans from the common commit when the target branch moved elsewhere' "$diverged" "$base_sha..HEAD"
+expect_queue_range 'a queue entry on the target branch scans its own commit' "$(git -C "$queue_repository" rev-parse HEAD)" "$entry_ahead..HEAD"
+expect_queue_range 'a queue entry without a target branch scans the whole history' "$head_sha" HEAD ''
 unset BASE_SETTINGS
 run_case 'Git finding remains blocking' 1 finding '' '' true git "$full_repository"
 run_case 'Git operational error fails closed' 7 error '' '' true git "$full_repository"

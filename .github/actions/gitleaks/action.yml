@@ -99,6 +99,7 @@ runs:
         SCAN_MODE: ${{ inputs.scan-mode }}
         LOG_OPTS: ''
         EVENT_NAME: ${{ github.event_name }}
+        BASE_REF: ${{ github.event.merge_group.base_ref }}
         BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         GH_TOKEN: ${{ github.token }}
         BASE_SETTINGS: ''

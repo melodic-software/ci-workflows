@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# shellcheck source=../_shared/merge-queue-base.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/merge-queue-base.sh"
+
 event="${EVENT_NAME:-${GITHUB_EVENT_NAME:-}}"
 output="${GITHUB_OUTPUT:-/dev/null}"
 remote="${REMOTE:-origin}"
@@ -39,14 +42,11 @@ case "$event" in
     emit "${remote}/${base_ref}" "pull-request"
     ;;
   merge_group)
-    base_sha="${MERGE_GROUP_BASE_SHA:-}"
-    if [[ ! "$base_sha" =~ ^[0-9a-f]{40}$ ]]; then
-      whole "The merge group carries no valid 40-character base SHA"
+    base_sha="$(print_unmerged_queue_base "${BASE_REF:-}" "${MERGE_GROUP_BASE_SHA:-}" "$remote")"
+    if [[ -z "$base_sha" ]]; then
+      whole "This clone does not show which commits of the merge group are not on ${BASE_REF:-the target branch} yet"
     fi
-    if ! git merge-base --is-ancestor "$base_sha" HEAD 2>/dev/null; then
-      whole "The merge group's base ${base_sha:0:9} is not an ancestor of HEAD in this clone"
-    fi
-    echo "::notice::Diff base: ${base_sha:0:9}, the merge group's base."
+    echo "::notice::Diff base: ${base_sha:0:9}, the last commit before the unmerged merge group."
     emit "$base_sha" "merge-group"
     ;;
   *)

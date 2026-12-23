@@ -2,7 +2,8 @@ name: Resolve Diff Base
 description: >-
   Resolve a trusted git diff base for pull_request, merge_group, and scheduled
   or manual runs, falling back cleanly to whole-tree testing when no ancestor
-  base commit is available.
+  base commit is available. A merge group is compared with the target branch,
+  because its last entry can merge the entries ahead of it.
 
 inputs:
   event-name:
@@ -10,15 +11,15 @@ inputs:
     required: false
     default: ${{ github.event_name }}
   base-ref:
-    description: Target base branch name for pull-request events.
+    description: Target branch name for pull-request and `merge_group` events.
     required: false
-    default: ${{ github.base_ref }}
+    default: ${{ github.base_ref || github.event.merge_group.base_ref }}
   merge-group-base-sha:
-    description: Full 40-character base commit SHA for `merge_group` events.
+    description: Commit of the entry ahead, used when the merge group is already on the target branch.
     required: false
     default: ${{ github.event.merge_group.base_sha }}
   remote:
-    description: Git remote name prepended to the validated `base-ref` on pull requests.
+    description: Git remote whose branches `base-ref` names.
     required: false
     default: origin
 

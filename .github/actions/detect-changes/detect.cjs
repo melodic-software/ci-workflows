@@ -24,21 +24,34 @@ function writeListing({ core, outputPath, files }) {
   core.setOutput("failed", "false");
 }
 
+async function compareUnmergedEntries({ github, context, mergeGroup }) {
+  const compareWith = (base) =>
+    github.rest.repos.compareCommitsWithBasehead({
+      owner: context.repo.owner,
+      repo: context.repo.repo,
+      basehead: `${base}...${mergeGroup.head_sha}`,
+    });
+  const sinceTargetBranch = await compareWith(mergeGroup.base_ref);
+  const isMerged = ["identical", "behind"].includes(
+    sinceTargetBranch?.data?.status,
+  );
+  return isMerged ? compareWith(mergeGroup.base_sha) : sinceTargetBranch;
+}
+
 async function listMergeGroupFiles({ github, context, core, outputPath }) {
-  const baseSha = String(context.payload?.merge_group?.base_sha ?? "").trim();
-  const headSha = String(context.payload?.merge_group?.head_sha ?? "").trim();
-  if (!baseSha || !headSha) {
+  const mergeGroup = context.payload?.merge_group;
+  if (!mergeGroup?.base_ref || !mergeGroup.head_sha) {
     failOpen(
       core,
-      "Merge group payload is missing base_sha or head_sha; treating every filter group as relevant.",
+      "Merge group payload is missing base_ref or head_sha; treating every filter group as relevant.",
     );
     return;
   }
   try {
-    const response = await github.rest.repos.compareCommitsWithBasehead({
-      owner: context.repo.owner,
-      repo: context.repo.repo,
-      basehead: `${baseSha}...${headSha}`,
+    const response = await compareUnmergedEntries({
+      github,
+      context,
+      mergeGroup,
     });
     const files = response?.data?.files;
     if (!Array.isArray(files)) {

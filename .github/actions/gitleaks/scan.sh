@@ -18,6 +18,7 @@ if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
   eval "$_merged_opts"
 fi
 
+BASE_REF="${BASE_REF:-}"
 BASE_SHA="${BASE_SHA:-}"
 CONFIG="${CONFIG:-}"
 EVENT_NAME="${EVENT_NAME:-}"
@@ -32,6 +33,8 @@ SCAN_MODE="${SCAN_MODE:-}"
 source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/prepend-ci-bin.sh"
 # shellcheck source=../download-standards/lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../download-standards/lib.sh"
+# shellcheck source=../_shared/merge-queue-base.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/merge-queue-base.sh"
 
 workspace="$(realpath -e -- "${GITHUB_WORKSPACE:?GITHUB_WORKSPACE is required}")" || {
   echo '::error::gitleaks: workspace cannot be resolved'
@@ -148,7 +151,14 @@ args=("$SCAN_MODE" "$PATH_TO_SCAN")
 if [[ "$SCAN_MODE" == git ]]; then
   if [[ -z "${LOG_OPTS// /}" ]]; then
     case "$EVENT_NAME" in
-      pull_request | pull_request_target | merge_group)
+      merge_group)
+        queue_base="$(cd -- "$resolved_scan" && print_unmerged_queue_base "$BASE_REF" "$BASE_SHA")"
+        LOG_OPTS="${queue_base:+$queue_base..}HEAD"
+        if [[ -z "$queue_base" ]]; then
+          echo "::notice::gitleaks: this clone does not show which commits of the merge group are not on ${BASE_REF:-the target branch} yet, so the scan reads the whole history."
+        fi
+        ;;
+      pull_request | pull_request_target)
         if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
           echo "::error::gitleaks: $EVENT_NAME event has no valid base SHA to scope the scan"
           exit 2

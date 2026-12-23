@@ -117,14 +117,16 @@ test("listChangedFiles fails open with warning when GitHub API throws", async ()
   assert.match(warnings[0], /Could not list PR files: secondary rate limit/u);
 });
 
-const MERGE_GROUP_BASE = "a".repeat(40);
+const TARGET_BRANCH = "refs/heads/main";
+const ENTRY_AHEAD = "a".repeat(40);
 const MERGE_GROUP_HEAD = "b".repeat(40);
 const MERGE_GROUP_CONTEXT = {
   eventName: "merge_group",
   repo: { owner: "melodic-software", repo: "ci-workflows" },
   payload: {
     merge_group: {
-      base_sha: MERGE_GROUP_BASE,
+      base_ref: TARGET_BRANCH,
+      base_sha: ENTRY_AHEAD,
       head_sha: MERGE_GROUP_HEAD,
     },
   },
@@ -178,7 +180,7 @@ test("listChangedFiles uses compareCommitsWithBasehead on merge_group and includ
     {
       owner: "melodic-software",
       repo: "ci-workflows",
-      basehead: `${MERGE_GROUP_BASE}...${MERGE_GROUP_HEAD}`,
+      basehead: `${TARGET_BRANCH}...${MERGE_GROUP_HEAD}`,
     },
   ]);
 });
@@ -241,11 +243,11 @@ test("listChangedFiles fails open on merge_group when compare API hits the 300-f
   );
 });
 
-test("listChangedFiles fails open on merge_group when base_sha or head_sha is missing", async () => {
+test("listChangedFiles fails open on merge_group when base_ref or head_sha is missing", async () => {
   for (const mergeGroup of [
     undefined,
-    { base_sha: "", head_sha: MERGE_GROUP_HEAD },
-    { base_sha: MERGE_GROUP_BASE, head_sha: "" },
+    { base_sha: ENTRY_AHEAD, head_sha: MERGE_GROUP_HEAD },
+    { base_ref: TARGET_BRANCH, base_sha: ENTRY_AHEAD, head_sha: "" },
   ]) {
     const tempDir = makeTemporaryDirectory("detect-changes-mg-missing-");
     const { core, outputs, warnings } = createFakeCore();
@@ -274,7 +276,7 @@ test("listChangedFiles fails open on merge_group when base_sha or head_sha is mi
     assert.equal(outputs.failed, "true");
     assert.equal(outputs.path, undefined);
     assert.equal(warnings.length, 1);
-    assert.match(warnings[0], /missing base_sha or head_sha/iu);
+    assert.match(warnings[0], /missing base_ref or head_sha/iu);
   }
 });
 
@@ -317,4 +319,69 @@ test("listChangedFiles fails open on merge_group when the comparison has no file
   assert.deepEqual(warnings, [
     "Merge group comparison returned no file listing; treating every filter group as relevant.",
   ]);
+});
+
+function compareApi(comparisons) {
+  return {
+    rest: {
+      repos: {
+        async compareCommitsWithBasehead({ basehead }) {
+          const data = comparisons[basehead.split("...")[0]];
+          if (!data) throw new Error("Not Found");
+          return { data };
+        },
+      },
+    },
+  };
+}
+
+async function listQueueEntry(comparisons) {
+  const { core, outputs, warnings } = createFakeCore();
+  await listChangedFiles({
+    github: compareApi(comparisons),
+    context: MERGE_GROUP_CONTEXT,
+    core,
+    env: { RUNNER_TEMP: makeTemporaryDirectory("detect-changes-queue-") },
+  });
+  const listing = outputs.path && fs.readFileSync(outputs.path, "utf8");
+  return { listing, outputs, warnings };
+}
+
+test("a queue entry lists the files of every entry ahead of it that is not on the target branch", async () => {
+  const { listing } = await listQueueEntry({
+    [TARGET_BRANCH]: {
+      status: "ahead",
+      files: [{ filename: "src/broken.js" }, { filename: "README.md" }],
+    },
+    [ENTRY_AHEAD]: { status: "ahead", files: [{ filename: "README.md" }] },
+  });
+  assert.equal(listing, "src/broken.js\nREADME.md\n");
+});
+
+test("a queue entry whose target branch moved elsewhere still lists its whole group", async () => {
+  const { listing } = await listQueueEntry({
+    [TARGET_BRANCH]: {
+      status: "diverged",
+      files: [{ filename: "src/broken.js" }],
+    },
+  });
+  assert.equal(listing, "src/broken.js\n");
+});
+
+test("a queue entry that is already on the target branch lists its own files", async () => {
+  for (const status of ["identical", "behind"]) {
+    const { listing } = await listQueueEntry({
+      [TARGET_BRANCH]: { status, files: [] },
+      [ENTRY_AHEAD]: { status: "ahead", files: [{ filename: "README.md" }] },
+    });
+    assert.equal(listing, "README.md\n");
+  }
+});
+
+test("a queue entry on the target branch without a readable entry ahead fails open", async () => {
+  const { outputs, warnings } = await listQueueEntry({
+    [TARGET_BRANCH]: { status: "identical", files: [] },
+  });
+  assert.deepEqual(outputs, { failed: "true" });
+  assert.match(warnings[0], /Not Found/u);
 });
