@@ -147,6 +147,29 @@ describe("policy loading and HOSTED_* immutability validation", () => {
     );
   });
 
+  test("rejects a reserve, alert, projection or requeue limit outside its bounds", () => {
+    const raw = JSON.parse(fs.readFileSync(defaultPolicyPath(), "utf8"));
+    const [primary, ...rest] = raw.tiers;
+    const withPrimary = (change: Record<string, number>) => ({
+      ...raw,
+      tiers: [{ ...primary, ...change }, ...rest],
+    });
+    const cases: ReadonlyArray<readonly [unknown, RegExp]> = [
+      [
+        withPrimary({ protectedReservePercent: 20 }),
+        /protectedReservePercent/u,
+      ],
+      [withPrimary({ hardAlertPercent: 85 }), /hardAlertPercent/u],
+      [{ ...raw, extrapolationDays: 32 }, /extrapolationDays/u],
+      [{ ...raw, extrapolationDays: 0 }, /extrapolationDays/u],
+      [{ ...raw, maxRequeuesPerRunKey: 6 }, /maxRequeuesPerRunKey/u],
+      [{ ...raw, maxRequeuesPerRunKey: 0.5 }, /maxRequeuesPerRunKey/u],
+    ];
+    for (const [policy, message] of cases) {
+      assert.throws(() => validateFailoverPolicy(policy), message);
+    }
+  });
+
   test("rejects malformed policies with PolicyValidationError", () => {
     assert.throws(() => validateFailoverPolicy(null), PolicyValidationError);
     assert.throws(

@@ -70,6 +70,21 @@ function readNonNegativeNumber(
   return value;
 }
 
+function readIntegerInRange(
+  source: Record<string, unknown>,
+  field: string,
+  min: number,
+  max: number,
+): number {
+  const value = Number.isInteger(source[field]) ? Number(source[field]) : NaN;
+  if (value >= min && value <= max) {
+    return value;
+  }
+  throw new PolicyValidationError(
+    `policy.${field} must be an integer in [${min}, ${max}]`,
+  );
+}
+
 function readNonEmptyString(
   source: Record<string, unknown>,
   field: string,
@@ -173,9 +188,14 @@ function validatePrimaryTier(
       `${context} percentages must not exceed 100`,
     );
   }
-  if (hardAlertPercent < tripPercent) {
+  if (hardAlertPercent <= tripPercent) {
     throw new PolicyValidationError(
-      `${context}.hardAlertPercent must be >= tripPercent`,
+      `${context}.hardAlertPercent must be greater than tripPercent`,
+    );
+  }
+  if (tripPercent + protectedReservePercent > 100) {
+    throw new PolicyValidationError(
+      `${context}: tripPercent + protectedReservePercent must not exceed 100`,
     );
   }
   return Object.freeze({
@@ -281,15 +301,17 @@ export function validateFailoverPolicy(rawPolicy: unknown): FailoverPolicy {
     throw new PolicyValidationError("billingLagNoticeHours.max must be >= min");
   }
 
-  const extrapolationDays = readPositiveNumber(
+  const extrapolationDays = readIntegerInRange(
     rawPolicy,
     "extrapolationDays",
-    "policy",
+    1,
+    31,
   );
-  const maxRequeuesPerRunKey = readNonNegativeNumber(
+  const maxRequeuesPerRunKey = readIntegerInRange(
     rawPolicy,
     "maxRequeuesPerRunKey",
-    "policy",
+    0,
+    5,
   );
   const protectedRoles = validateRoleList<ProtectedHostedRoleVariable>(
     rawPolicy.protectedRoles,
