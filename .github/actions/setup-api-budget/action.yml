@@ -25,7 +25,10 @@ outputs:
       of the job can source it, in any repository.
       Its `api_budget_emit*` functions write plain log lines and leave out
       zeros; `API_BUDGET_FORMAT: notice` makes them write
-      `::notice title=api-calls::` style annotations with every field.
+      `::notice title=api-calls::` style annotations with every field, and
+      `API_BUDGET_FORMAT: brief` keeps the plain request counts, the routes and
+      the latest reading of each resource, without `core-*` fields, earlier
+      reset windows, stops or content-creation lines.
     value: ${{ steps.setup.outputs.script-path }}
   rate-guard-path:
     description: Absolute path to rate-guard.mjs (set in `setup` mode).

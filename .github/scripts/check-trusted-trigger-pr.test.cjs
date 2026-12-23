@@ -16,11 +16,11 @@ const ACTION_DIR = path.join(
   "actions",
   "check-trusted-trigger",
 );
-const REPORT_ACTION = path.join(
+const BUDGET_LIBRARY = path.join(
   REPO_ROOT,
   ".github",
   "actions",
-  "report-api-budget",
+  "setup-api-budget",
 );
 
 const moduleUrl = (name) => pathToFileURL(path.join(ACTION_DIR, name)).href;
@@ -358,7 +358,8 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
         encoding: "utf8",
         env: {
           PATH: process.env.PATH,
-          GITHUB_ACTION_PATH: REPORT_ACTION,
+          GITHUB_ACTION_PATH: BUDGET_LIBRARY,
+          API_BUDGET_FORMAT: "brief",
           RUNNER_TEMP: runnerTemp,
           GITHUB_STEP_SUMMARY: summaryPath,
           GITHUB_OUTPUT: outputPath,

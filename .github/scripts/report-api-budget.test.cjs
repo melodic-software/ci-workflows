@@ -11,12 +11,19 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const ROOT = path.join(__dirname, "..", "..");
 const ACTION_DIR = path.join(ROOT, ".github", "actions", "report-api-budget");
-const LIB = path.join(ACTION_DIR, "api-budget.bash");
+const LIB = path.join(
+  ROOT,
+  ".github",
+  "actions",
+  "setup-api-budget",
+  "api-budget.bash",
+);
 const ACTION_TEXT = fs.readFileSync(
   path.join(ACTION_DIR, "action.yml"),
   "utf8",
 );
 const ACTION = parseWorkflow(ACTION_TEXT);
+const { API_BUDGET_FORMAT } = ACTION.runs.steps[0].env;
 const {
   PLACEHOLDERS,
   REST_PATH_WORDS,
@@ -62,7 +69,13 @@ function bash(dir, script, { input = "", env = {} } = {}) {
   return spawnSync("bash", ["-c", `. "${LIB}"\n${script}`], {
     input,
     encoding: "utf8",
-    env: { PATH: process.env.PATH, RUNNER_TEMP: dir, ...RUNNER, ...env },
+    env: {
+      PATH: process.env.PATH,
+      RUNNER_TEMP: dir,
+      API_BUDGET_FORMAT,
+      ...RUNNER,
+      ...env,
+    },
   });
 }
 const state = (dir, token = "github-token") =>
@@ -105,6 +118,7 @@ function runAction(dir, { tokens = "github-token", responses = "" } = {}) {
       GITHUB_OUTPUT: path.join(dir, "output"),
       TOKENS: tokens,
       RESPONSES: responses,
+      API_BUDGET_FORMAT,
     },
   });
   return {
@@ -296,6 +310,19 @@ test("the action reads the named gh api -i files, then emits each token with the
   assert.equal(output, "costs=github-token-cost=29\n");
 });
 
+test("the action leaves out the stops and content-creation lines that other steps recorded", () => {
+  const dir = makeTemporaryDirectory("api-budget-brief-");
+  record(dir, { used: 5 });
+  const readings = path.join(dir, "api-budget");
+  fs.writeFileSync(path.join(readings, "stop"), `core ${RESET}\n`);
+  fs.writeFileSync(path.join(readings, "content-creation"), "1000\n");
+  const { out } = runAction(dir);
+  assert.deepEqual(
+    out.split("\n").map((line) => line.split(" ")[0]),
+    ["api-calls", "api-routes", "api-budget:", ""],
+  );
+});
+
 test("the action counts a 304 as not-modified, not as a request", () => {
   const dir = makeTemporaryDirectory("api-budget-304-");
   record(dir, { used: 5 }, { status: 304, used: 5 }, { used: 6 });
@@ -394,7 +421,7 @@ repos/o/r/merge-async	repos/{repo}/{x}	merge-async`
     ])
     .concat([["", "other", []]]);
 
-test("routeOf and the shell's api_route template each request path alike, leaking nothing", () => {
+test("routeOf and the shell's api_route template each request path alike, except that the shell keeps a workflow's file name", () => {
   const urls = ROUTE_VECTORS.map(([url]) => url);
   const routes = ROUTE_VECTORS.map(([, route]) => route);
   assert.deepEqual(urls.map(routeOf), routes);
@@ -402,7 +429,16 @@ test("routeOf and the shell's api_route template each request path alike, leakin
   const shell = bash(dir, `awk "$API_BUDGET_ROUTE"' { print api_route($0) }'`, {
     input: `${urls.join("\n")}\n`,
   });
-  assert.deepEqual(shell.stdout.split("\n").slice(0, -1), routes, shell.stderr);
+  assert.deepEqual(
+    shell.stdout.split("\n").slice(0, -1),
+    ROUTE_VECTORS.map(([url, route]) =>
+      route.replace(
+        "workflows/{x}",
+        `workflows/${/workflows\/([^/]+)/u.exec(url)?.[1]}`,
+      ),
+    ),
+    shell.stderr,
+  );
   ROUTE_VECTORS.forEach(([url, route, names]) => {
     assert.ok(routeOk(route), `${url} -> ${route}`);
     for (const name of names)

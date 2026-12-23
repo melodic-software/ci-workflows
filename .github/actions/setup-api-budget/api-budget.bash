@@ -467,7 +467,7 @@ api_budget_count_content() {
 
 api_budget_emit_stops() {
   local dir=${RUNNER_TEMP:-}/api-budget
-  [[ -n ${RUNNER_TEMP:-} && -s $dir/stop ]] || return 0
+  [[ -n ${RUNNER_TEMP:-} && -s $dir/stop ]] && ! api_budget_is_brief || return 0
   {
     cat -- "$dir/stop" 2>/dev/null
     printf '\001\n'
@@ -490,6 +490,7 @@ api_budget_emit_stops() {
 }
 
 api_budget_writes_notices() { [[ ${API_BUDGET_FORMAT:-plain} == notice ]]; }
+api_budget_is_brief() { [[ ${API_BUDGET_FORMAT:-plain} == brief ]]; }
 
 api_budget_prefix() {
   if api_budget_writes_notices; then
@@ -515,7 +516,7 @@ api_budget_requests_file() {
 
 api_budget_emit_content() {
   local file=${RUNNER_TEMP:-}/api-budget/content-creation where
-  [[ -n ${RUNNER_TEMP:-} && -s $file ]] || return 0
+  [[ -n ${RUNNER_TEMP:-} && -s $file ]] && ! api_budget_is_brief || return 0
   where=$(api_budget_where)
   sort -n "$file" | awk -v prefix="$(api_budget_prefix api-budget)" -v where="$where" '/^[0-9]+$/ { t[++n] = $1; while (t[n] - t[j + 1] >= 60) j++; if (n - j > max) max = n - j }
     END { if (n) printf "%scontent-creation %s count=%d max-per-minute=%d\n", prefix, where, n, max }'
@@ -523,11 +524,12 @@ api_budget_emit_content() {
 }
 
 api_budget_emit_calls() {
-  local token file zeros=0
+  local token file zeros=0 brief=0
   ! api_budget_writes_notices || zeros=1
+  ! api_budget_is_brief || brief=1
   for token; do
     file=$(api_budget_requests_file "$token") || continue
-    awk -v prefix="$(api_budget_prefix api-calls)" -v zeros="$zeros" '$1 != 304 { n++ } $1 == 304 { m++ } $6 == "graphql" || $2 == "graphql" { g++; next }
+    awk -v prefix="$(api_budget_prefix api-calls)" -v zeros="$zeros" -v brief="$brief" '$1 != 304 { n++ } $1 == 304 { m++ } $6 == "graphql" || $2 == "graphql" { g++; next }
       $1 == 304 { next }
       (NF == 6 || NF == 7) && $6 == "core" && $5 ~ /^[0-9]+$/ { c[$5]++; next }
       { u++ }
@@ -536,6 +538,7 @@ api_budget_emit_calls() {
         printf "%s%s=%d", prefix, token, n
         if (zeros || m > 0) printf " not-modified=%d", m
         if (zeros || g > 0) printf " graphql=%d", g
+        if (brief) { printf "\n"; exit }
         for (t in c) { for (i = k++; i > 0 && e[i] + 0 > t + 0; i--) e[i + 1] = e[i]; e[i + 1] = t }
         for (i = 1; i <= k; i++) by = by (i > 1 ? "," : "") e[i] ":" c[e[i]]
         if (by != "") printf " core-by-reset=%s", by
@@ -571,12 +574,14 @@ api_budget_emit_routes() {
 }
 
 api_budget_emit() {
-  local token file where
+  local token file where brief=0
+  ! api_budget_is_brief || brief=1
   where=$(api_budget_where)
   for token; do
     file=${RUNNER_TEMP:-}/api-budget/$token
     [[ -n ${RUNNER_TEMP:-} && -s $file ]] || continue
-    awk -v prefix="$(api_budget_prefix api-budget)" -v token="$token" -v where="$where" '
+    awk -v prefix="$(api_budget_prefix api-budget)" -v token="$token" -v where="$where" -v brief="$brief" '
+      function window(i) { return brief ? res[i] : res[i] SUBSEP t[i] }
       NF == 6 || NF == 7 { n++; s[n] = $1; l[n] = $2; r[n] = $3; u[n] = $4; t[n] = $5; res[n] = $6 }
       function line(i,   j, cost) {
         cost = "na"
@@ -588,10 +593,10 @@ api_budget_emit() {
           prefix, token, where, l[i], r[i], u[i], t[i], res[i], cost
       }
       END {
-        for (i = 1; i <= n; i++) last[res[i], t[i]] = i
-        for (i = 1; i <= n; i++) if ((s[i] == 403 || s[i] == 429) && last[res[i], t[i]] != i) line(i)
-        for (i = 1; i <= n; i++) if (last[res[i], t[i]] == i && res[i] != "core") line(i)
-        for (i = 1; i <= n; i++) if (last[res[i], t[i]] == i && res[i] == "core") line(i)
+        for (i = 1; i <= n; i++) last[window(i)] = i
+        for (i = 1; i <= n; i++) if ((s[i] == 403 || s[i] == 429) && last[window(i)] != i) line(i)
+        for (i = 1; i <= n; i++) if (last[window(i)] == i && res[i] != "core") line(i)
+        for (i = 1; i <= n; i++) if (last[window(i)] == i && res[i] == "core") line(i)
       }' "$file"
   done
   return 0
