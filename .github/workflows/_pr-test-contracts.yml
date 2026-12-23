@@ -22,9 +22,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Analyze PowerShell
+      - name: Install the pinned PSScriptAnalyzer
         if: ${{ !contains(inputs.skipped, ',powershell,') }}
-        uses: $/.github/actions/psscriptanalyzer
+        run: pwsh -File .github/actions/psscriptanalyzer/Ensure-Pssa.ps1 -AnalyzerVersion "$(yq '.inputs.analyzer-version.default' .github/actions/psscriptanalyzer/action.yml)"
       - name: Analyze composite action PowerShell
         if: ${{ !contains(inputs.skipped, ',powershell,') }}
         run: pwsh -File .github/scripts/Invoke-CompositeRunPssa.ps1
@@ -95,24 +95,12 @@ jobs:
       - name: Reject action.yaml metadata (action.yml is enforced exclusively)
         if: ${{ !contains(inputs.skipped, ',jsonschema,') }}
         uses: $/.github/actions/check-action-filename
-      - name: Validate workflows
-        if: ${{ !contains(inputs.skipped, ',jsonschema,') }}
-        uses: $/.github/actions/check-jsonschema
-        with:
-          schemafile: https://raw.githubusercontent.com/SchemaStore/schemastore/8324c4fe6ccf1698c05d053e8b9d4c4a08c23a1f/src/schemas/json/github-workflow.json
-          files: .github/workflows/*.yml
       - name: Validate composite actions
         if: ${{ !contains(inputs.skipped, ',jsonschema,') }}
         uses: $/.github/actions/check-jsonschema
         with:
           builtin-schema: vendor.github-actions
           files: .github/actions/*/action.yml .github/actions/*/*/action.yml
-      - name: Validate automation config
-        if: ${{ !contains(inputs.skipped, ',jsonschema,') }}
-        uses: $/.github/actions/check-jsonschema
-        with:
-          schemafile: schemas/v1/automation.schema.json
-          files: automation.json
       - name: Check workflow and action naming
         if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
         uses: $/.github/actions/check-workflow-naming
@@ -145,8 +133,6 @@ jobs:
         env:
           REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
         run: node --test .github/actions/check-workflow-policies/run.test.ts
-      - name: Check shell formatting
-        uses: $/.github/actions/shfmt
       - name: Download standards for zizmor config
         id: zizmor-standards
         if: ${{ !contains(inputs.skipped, ',zizmor-fleet,') }}

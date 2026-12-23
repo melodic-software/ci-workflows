@@ -46,11 +46,14 @@ fi
 source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/prepend-ci-bin.sh"
 # shellcheck source=../download-standards/lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../download-standards/lib.sh"
-standards_check_base "$rcfile" .shellcheckrc .shellcheckrc
-rcfile="$(standards_config "$rcfile" .shellcheckrc .shellcheckrc)"
-if [[ ! -f "$rcfile" ]]; then
-  echo "::error::shellcheck: rcfile not found: $rcfile"
-  exit 2
+find_only="${FIND_ONLY:-false}"
+if [[ "$find_only" != true ]]; then
+  standards_check_base "$rcfile" .shellcheckrc .shellcheckrc
+  rcfile="$(standards_config "$rcfile" .shellcheckrc .shellcheckrc)"
+  if [[ ! -f "$rcfile" ]]; then
+    echo "::error::shellcheck: rcfile not found: $rcfile"
+    exit 2
+  fi
 fi
 if [[ ! "$batch_size" =~ ^[1-9][0-9]*$ || ! "$jobs" =~ ^[1-9][0-9]*$ ]]; then
   echo "::error::shellcheck: SHELLCHECK_BATCH_SIZE and SHELLCHECK_JOBS must be positive integers (got '$batch_size' and '$jobs')."
@@ -194,6 +197,11 @@ if [[ ${#normal_files[@]} -eq 0 && ${#extra_files[@]} -eq 0 ]]; then
   else
     echo 'No shell scripts to check.'
   fi
+  exit 0
+fi
+
+if [[ "$find_only" == true ]]; then
+  echo 'found=true' >>"${GITHUB_OUTPUT:?}"
   exit 0
 fi
 
