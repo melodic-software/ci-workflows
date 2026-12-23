@@ -6,6 +6,12 @@ import path from "node:path";
 import process from "node:process";
 import test from "node:test";
 
+import actionsExpression from "../../scripts/actions-expression.cjs";
+import workflowYaml from "../../scripts/workflow-yaml.cjs";
+
+const { evaluate } = actionsExpression;
+const { parseWorkflow } = workflowYaml;
+
 const RUNNER = path.join(import.meta.dirname, "run.ts");
 const REAL_STANDARDS_ROOT = process.env.REAL_STANDARDS_ROOT ?? "";
 const WORKFLOW = ".github/workflows/pr-require-checks.yml";
@@ -271,6 +277,24 @@ test("an enforced policy fails advisory mode, and the others still only warn", (
         /^### Workflow policies \(advisory; enforcing: runner-policy\)$/mu,
       );
     });
+  }
+});
+
+test("the naming check itself enforces when naming is an enforced policy", () => {
+  const action = parseWorkflow(
+    fs.readFileSync(path.join(import.meta.dirname, "action.yml"), "utf8"),
+  );
+  const { mode } = action.runs.steps.find(
+    ({ id }: { readonly id?: string }) => id === "naming",
+  ).with;
+  for (const [given, enforced, expected] of [
+    ["advisory", "", "advisory"],
+    ["advisory", "runner-policy", "advisory"],
+    ["advisory", "runner-policy check-workflow-naming", "enforcing"],
+    ["enforcing", "", "enforcing"],
+  ]) {
+    const inputs = { mode: given, "enforced-policies": enforced };
+    assert.equal(evaluate(mode, { inputs }), expected, `${given} ${enforced}`);
   }
 });
 

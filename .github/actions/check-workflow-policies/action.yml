@@ -32,7 +32,7 @@ runs:
       continue-on-error: true
       uses: $/.github/actions/check-workflow-naming
       with:
-        mode: ${{ inputs.mode }}
+        mode: ${{ contains(inputs.enforced-policies, 'check-workflow-naming') && 'enforcing' || inputs.mode }}
 
     - name: Download the policy sources
       id: standards
