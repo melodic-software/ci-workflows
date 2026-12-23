@@ -3,6 +3,7 @@ import {
   BoundaryParseError,
   type ChangeRef,
   type CheckRunIR,
+  isPlainObject,
   type PrSnapshotIR,
   type PullRequestMergeMethod,
   type ReviewThreadIR,
@@ -24,10 +25,6 @@ export interface StickyVerdictReadResult {
   readonly comment: PullRequestCommentRecord;
   readonly marker: StickyMarkerMatch;
   readonly headSha?: string;
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function normalizeCheckState(rawState: unknown): CheckRunIR["state"] {
@@ -57,7 +54,7 @@ function parseChecks(rawChecks: unknown): readonly CheckRunIR[] {
   }
   const result: CheckRunIR[] = [];
   for (const item of rawChecks) {
-    if (!isRecord(item) || typeof item.name !== "string") {
+    if (!isPlainObject(item) || typeof item.name !== "string") {
       continue;
     }
     const kind: CheckRunIR["kind"] =
@@ -82,7 +79,7 @@ function parseReviewThreads(rawThreads: unknown): readonly ReviewThreadIR[] {
   }
   const result: ReviewThreadIR[] = [];
   for (const item of rawThreads) {
-    if (!isRecord(item) || item.id === undefined) {
+    if (!isPlainObject(item) || item.id === undefined) {
       continue;
     }
     const resolved = Boolean(item.resolved ?? item.isResolved);
@@ -137,7 +134,7 @@ function normalizeAutoMergeRequest(
 ): AutoMergeSnapshot | null | undefined {
   if (raw === undefined) return undefined;
   if (raw === null) return null;
-  if (!isRecord(raw)) return null;
+  if (!isPlainObject(raw)) return null;
   if (typeof raw.enabled === "boolean" && !raw.enabled) return null;
   const methodRaw =
     typeof raw.mergeMethod === "string"
@@ -176,7 +173,7 @@ export function toChangeRef(input: {
  * `PrSnapshotIR`, raising `BoundaryParseError` on missing identifiers.
  */
 export function parseGitHubPrSnapshot(raw: unknown): PrSnapshotIR {
-  if (!isRecord(raw)) {
+  if (!isPlainObject(raw)) {
     throw new BoundaryParseError("Pull request payload must be an object");
   }
   const number = raw.number;
@@ -190,7 +187,7 @@ export function parseGitHubPrSnapshot(raw: unknown): PrSnapshotIR {
       ? raw.headSha
       : typeof raw.headRefOid === "string"
         ? raw.headRefOid
-        : isRecord(raw.head) && typeof raw.head.sha === "string"
+        : isPlainObject(raw.head) && typeof raw.head.sha === "string"
           ? raw.head.sha
           : "";
   if (headSha.trim().length === 0) {
@@ -201,7 +198,7 @@ export function parseGitHubPrSnapshot(raw: unknown): PrSnapshotIR {
       ? raw.baseRef
       : typeof raw.baseRefName === "string"
         ? raw.baseRefName
-        : isRecord(raw.base) && typeof raw.base.ref === "string"
+        : isPlainObject(raw.base) && typeof raw.base.ref === "string"
           ? raw.base.ref
           : "main";
 

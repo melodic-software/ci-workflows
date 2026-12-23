@@ -1,4 +1,7 @@
-import type { StaticAnalysisMode } from "#shared/kernel/index.ts";
+import {
+  isPlainObject,
+  type StaticAnalysisMode,
+} from "#shared/kernel/index.ts";
 import type { Rejection } from "./types.ts";
 
 export const STATIC_ANALYSIS_MODES: ReadonlySet<StaticAnalysisMode> =
@@ -18,11 +21,7 @@ export class ConfigValidationError extends Error {
   }
 }
 
-export function isPlainObject(
-  value: unknown,
-): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+export { isPlainObject };
 
 export const unknownKeyMessage = (
   label: string,
