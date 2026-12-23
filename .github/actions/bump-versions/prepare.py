@@ -68,6 +68,7 @@ class PrepareContext:
     out: Path
     dry_run: bool = False
     taken: Collection[str] = ()
+    batch_mode: str = ""
     ctx: RunContext = field(default_factory=RunContext)
     hooks: PrepareHooks = field(default_factory=PrepareHooks)
 
@@ -192,13 +193,18 @@ def resolve_unit(
     return rows, ready
 
 
-def split_reason(row: dict[str, Any]) -> str | None:
+def split_reason(row: dict[str, Any], *, batch_mode: str = "") -> str | None:
     if row.get("manifestChanges"):
         return "changed-manifest"
     if row.get("securityBypass"):
         return "security-fix"
     if policy_mod.is_major(row):
         return "major"
+    if batch_mode:
+        if row.get("cryptoVerified") is False:
+            return "unverified-checksum"
+        if policy_mod.effective_trust_tier(row) == "community":
+            return "community-review"
     return None
 
 
@@ -210,7 +216,7 @@ def split_bumps(
     rest: list[Ready] = []
     for item in ready:
         name = item[0]["tool"]
-        reason = split_reason(item[0])
+        reason = split_reason(item[0], batch_mode=run.batch_mode)
         if reason is None or name in run.taken or release(item) in shared:
             rest.append(item)
             continue
@@ -266,7 +272,7 @@ def prepare_bump(
     the group rather than share that unit's branch, and tools moving the same source to the
     same version (a CI pin and its convention mirrors) stay in the group's bump.
     """
-    grouped = len(names) > 1
+    grouped = len(names) > 1 or bool(run.batch_mode)
     with tempfile.TemporaryDirectory(dir=run.out) as tmp:
         rows, ready = resolve_unit(unit, names, tools, run, Path(tmp))
         split, rest = split_bumps(ready, run) if grouped else ([], ready)
@@ -303,17 +309,25 @@ def run_prepare(
     ctx = RunContext()
     rows: list[dict[str, Any]] = []
     bumps: list[dict[str, Any]] = []
-    taken = set(policy_mod.group_units(policy["tools"]))
+    raw_batch = getattr(args, "batch", "")
+    requested_batch = (
+        policy_mod.parse_batch_mode(raw_batch)
+        if raw_batch
+        else policy_mod.parse_batch_mode(policy.get("batch"))
+    )
+    effective_batch = "" if args.only.strip() else requested_batch
+    taken = set(policy_mod.batch_units(policy["tools"], effective_batch))
     run = PrepareContext(
         policy=policy,
         now=now,
         out=out,
         dry_run=args.dry_run,
         taken=taken,
+        batch_mode=effective_batch,
         ctx=ctx,
         hooks=hooks or PrepareHooks(),
     )
-    for unit, names in policy_mod.group_units(tools).items():
+    for unit, names in policy_mod.batch_units(tools, effective_batch).items():
         unit_bumps, unit_rows = prep(unit, names, tools, run)
         bumps += unit_bumps
         rows += unit_rows

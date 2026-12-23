@@ -1,0 +1,57 @@
+name: PR Require Checks Report Status
+
+on:
+  workflow_call:
+    inputs:
+      results:
+        description: >-
+          `toJSON(needs)` or whitespace-separated `<job>=<result>` values;
+          optional when `options-json` supplies `needs-status`.
+        required: false
+        type: string
+        default: ''
+      draft:
+        description: "`allow` or `refuse` draft pull requests."
+        required: false
+        type: string
+        default: allow
+      fail-on-draft:
+        description: "`true` to fail when the draft policy fails."
+        required: false
+        type: string
+        default: 'true'
+      options-json:
+        description: >-
+          Optional compact JSON object carrying policy and scope-aware skip
+          options (`treat-skipped-as`, `draft`, `fail-on-draft`, `needs-status`,
+          `scope-outputs`, `scope-job`, `scope-map`, `event-sanctioned-skips`,
+          `event-name`).
+        required: false
+        type: string
+        default: '{}'
+    outputs:
+      draft:
+        description: "The draft step's outcome: `success` or `failure`."
+        value: ${{ jobs.report-ci-status.outputs.draft }}
+
+permissions: {}
+
+jobs:
+  report-ci-status:
+    name: Report CI Status
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      contents: read
+    outputs:
+      draft: ${{ steps.status.outputs.draft }}
+    steps:
+      - name: Report CI status
+        id: status
+        uses: $/.github/actions/pr-require-checks/report-ci-status
+        with:
+          results: ${{ inputs.results }}
+          draft: ${{ inputs.draft }}
+          fail-on-draft: ${{ inputs.fail-on-draft }}
+          options-json: ${{ inputs.options-json }}
