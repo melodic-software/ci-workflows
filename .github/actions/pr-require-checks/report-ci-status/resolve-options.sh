@@ -11,6 +11,7 @@ event_name="${EVENT_NAME:-${GITHUB_EVENT_NAME:-}}"
 max_options_chars=21000
 supported_keys='["treat-skipped-as","draft","fail-on-draft","needs-status","scope-outputs","scope-job","scope-map","event-sanctioned-skips","event-name"]'
 lanes_input=needs-status
+pass_every_job="set \`results: \${{ toJSON(needs) }}\` and remove \`needs-status\` from \`options-json\`"
 
 reject_input() {
   local problem="$1" fix="$2"
@@ -21,7 +22,7 @@ reject_input() {
 reject_lanes() {
   local problem="${1#jq: error (at *): }"
   problem="${problem//'%'/%25}"
-  reject_input "${problem//$'\n'/%0A}" "correct that input. To pass every job, set \`results: \${{ toJSON(needs) }}\` and remove \`needs-status\` from \`options-json\`"
+  reject_input "${problem//$'\n'/%0A}" "correct that input. To pass every job, ${pass_every_job}"
 }
 
 if [[ -z "${OPTIONS_JSON:-}" ]]; then
@@ -31,7 +32,7 @@ if ((${#OPTIONS_JSON} > max_options_chars)); then
   reject_input "options-json exceeds ${max_options_chars} characters (got ${#OPTIONS_JSON})" 'pass compact needs-status and scope-outputs maps'
 fi
 if ! jq -e 'type == "object"' <<<"$OPTIONS_JSON" >/dev/null 2>&1; then
-  reject_input 'options-json must be a JSON object' 'correct its JSON syntax'
+  reject_input 'options-json must be a JSON object' "correct its JSON syntax. If \`scope-outputs\` reads an output of a job that failed, that output is empty: remove \`scope-outputs\`, ${pass_every_job}, then fix the failed job that CI Status names"
 fi
 unknown_keys="$(jq -r --argjson supported "$supported_keys" 'keys - $supported | join(", ")' <<<"$OPTIONS_JSON")"
 if [[ -n "$unknown_keys" ]]; then

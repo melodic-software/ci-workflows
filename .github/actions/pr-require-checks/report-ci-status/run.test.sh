@@ -262,6 +262,11 @@ run_named_lanes_case "the scope job's results output refuses a skip" 1 "Skipped 
   "$(scoped_needs_json success '{"results":"{\"code\":\"true\"}"}')" "$scope_options"
 run_named_lanes_case "a scope job that failed without outputs is named" 1 "Failed: scope. " \
   "$(scoped_needs_json failure '{}')" "$scope_options"
+run_named_lanes_case "a scope job that failed with an empty results output is named" 1 "Failed: scope. " \
+  "$(scoped_needs_json failure '{"results":""}')" "$scope_options"
+run_named_lanes_case "an empty scope-outputs value names the failed job as the cause" 1 \
+  "reads an output of a job that failed, that output is empty: remove " \
+  "$(scoped_needs_json failure '{}')" '{"scope-job":"scope","scope-map":{"test":"code"},"scope-outputs": }'
 run_named_lanes_case "a results output that is not a JSON object allows no skip" 1 "Skipped but required: test. " \
   "$(scoped_needs_json success '{"results":"5"}')" "$scope_options"
 run_named_lanes_case "a scope job with one output per filter group allows a skip" 0 "All jobs passed." \
