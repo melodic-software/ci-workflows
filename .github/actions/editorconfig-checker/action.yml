@@ -1,8 +1,8 @@
 name: EditorConfig Checker
 description: >-
-  Validate files against the repo .editorconfig with editorconfig-checker,
-  using the caller's config, or standards' when the caller has none. Fails
-  when the root .editorconfig is missing or sets no rule.
+  Validate files against the repo .editorconfig with editorconfig-checker, using
+  the caller's .editorconfig-checker.json, or standards' when the caller has
+  none. Fails when the root .editorconfig is missing or sets no rule.
 
 inputs:
   paths:
@@ -15,18 +15,12 @@ inputs:
       walk that does NOT consult .gitignore (the tool's documented behavior
       when given FILE arguments).
     default: ''
-  config:
-    description: >-
-      Path to the editorconfig-checker JSON config in the caller repo. When
-      the default path is absent, melodic-software/standards' own
-      .editorconfig-checker.json at `standards-ref` is used instead. The
-      .editorconfig rules themselves are always the caller's.
-    default: .editorconfig-checker.json
   standards-ref:
     description: >-
-      Branch or full commit SHA of melodic-software/standards the config
-      falls back to (see the download-standards action). Pass the run's
-      resolved SHA so every job reads one commit.
+      Branch or full commit SHA of melodic-software/standards that
+      .editorconfig-checker.json comes from when the caller has none (see the
+      download-standards action). Pass the run's resolved SHA so every job
+      reads one commit.
     default: main
   exclude:
     description: >-
@@ -34,12 +28,6 @@ inputs:
       fixtures). Unlike most checks this is one regex, not space-split globs;
       combine multiple patterns with '|'. Additive on top of the config's own
       Exclude list.
-    default: ''
-  format:
-    description: >-
-      Output format: default, gcc, github-actions, or codeclimate. Empty lets
-      the tool choose, which in CI is github-actions (inline PR annotations).
-      Pass `default` to restore the plain-text output.
     default: ''
   version:
     description: Exact editorconfig-checker version to install.
@@ -49,6 +37,14 @@ inputs:
       SHA-256 of the editorconfig-checker-linux-amd64.tar.gz release asset for
       `version`. Change together with `version`.
     default: 2f83e123eaa339172d06548ed726a969d774965b4ddc76cad314959080c2337e
+  windows-sha256:
+    description: >-
+      SHA-256 of the editorconfig-checker-windows-amd64.zip release asset for
+      `version`. Change together with `version`.
+    default: cbc1a782f7061f06cf58e8667c0b8e6c3e8f502760567e5b4d4198398478f5a3
+  install-only:
+    description: When `true`, install editorconfig-checker onto PATH without checking any file.
+    default: 'false'
 
 runs:
   using: composite
@@ -57,8 +53,8 @@ runs:
       id: editorconfig-checker-local
       shell: bash
       env:
-        BIN: editorconfig-checker
-        SHA256: ${{ inputs.sha256 }}
+        BIN: ${{ runner.os == 'Windows' && 'editorconfig-checker.exe' || 'editorconfig-checker' }}
+        SHA256: ${{ runner.os == 'Windows' && inputs.windows-sha256 || inputs.sha256 }}
         SHA256_ARM64: ed84e86445d4880cc6098626b70c70e74348a9ce6831842fdc56f0cf16cd28e9
         CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/editorconfig-checker
         EVENT_NAME: ${{ github.event_name }}
@@ -72,17 +68,17 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/ci-workflows-release-cache/editorconfig-checker
-        key: editorconfig-checker-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-${{ inputs.sha256 }}
+        key: editorconfig-checker-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-${{ runner.os == 'Windows' && inputs.windows-sha256 || inputs.sha256 }}
 
     - name: Install editorconfig-checker
       shell: bash
       env:
-        URL: https://github.com/editorconfig-checker/editorconfig-checker/releases/download/v${{ inputs.version }}/editorconfig-checker-linux-amd64.tar.gz
-        SHA256: ${{ inputs.sha256 }}
+        URL: https://github.com/editorconfig-checker/editorconfig-checker/releases/download/v${{ inputs.version }}/editorconfig-checker-${{ runner.os == 'Windows' && 'windows-amd64.zip' || 'linux-amd64.tar.gz' }}
+        SHA256: ${{ runner.os == 'Windows' && inputs.windows-sha256 || inputs.sha256 }}
         URL_ARM64: https://github.com/editorconfig-checker/editorconfig-checker/releases/download/v${{ inputs.version }}/editorconfig-checker-linux-arm64.tar.gz
         SHA256_ARM64: ed84e86445d4880cc6098626b70c70e74348a9ce6831842fdc56f0cf16cd28e9
-        BIN: editorconfig-checker
-        ARCHIVE_MEMBER: editorconfig-checker
+        BIN: ${{ runner.os == 'Windows' && 'editorconfig-checker.exe' || 'editorconfig-checker' }}
+        ARCHIVE_MEMBER: ${{ runner.os == 'Windows' && 'editorconfig-checker.exe' || 'editorconfig-checker' }}
         ASSET_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/editorconfig-checker
       run: bash "$GITHUB_ACTION_PATH/../_shared/install-release.sh"
 
@@ -94,6 +90,7 @@ runs:
         key: ${{ steps.editorconfig-checker-cache.outputs.cache-primary-key }}
 
     - name: Check editorconfig conformance
+      if: ${{ inputs.install-only != 'true' }}
       shell: bash
       env:
         PATHS: ${{ inputs.paths }}
@@ -101,8 +98,6 @@ runs:
         BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         GH_TOKEN: ${{ github.token }}
         BASE_SETTINGS: ''
-        CONFIG: ${{ inputs.config }}
         STANDARDS_REF: ${{ inputs.standards-ref }}
         EXCLUDE: ${{ inputs.exclude }}
-        FORMAT: ${{ inputs.format }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"
