@@ -29,21 +29,23 @@ function installWheels(packages, installRoot, env) {
   const folder = fs.mkdtempSync(path.join(installRoot, "packages-"));
   const requirements = `${folder}.txt`;
   fs.writeFileSync(requirements, `${packages.join("\n")}\n`, "utf8");
-  const { status, stderr, error } = spawnSync(
+  const [binary, ...args] = [
     "uv",
-    [
-      "pip",
-      "install",
-      "--quiet",
-      "--no-config",
-      "--only-binary=:all:",
-      "--require-hashes",
-      "--no-compile-bytecode",
-      `--prefix=${folder}`,
-      `--requirements=${requirements}`,
-    ],
-    { cwd: installRoot, env, encoding: "utf8" },
-  );
+    "pip",
+    "install",
+    "--quiet",
+    "--no-config",
+    "--only-binary=:all:",
+    "--require-hashes",
+    "--no-compile-bytecode",
+    `--prefix=${folder}`,
+    `--requirements=${requirements}`,
+  ];
+  const { status, stderr, error } = spawnSync(binary, args, {
+    cwd: installRoot,
+    env,
+    encoding: "utf8",
+  });
   if (error) throw new Error(`uv did not start: ${error.message}`);
   if (status === 0) return { folder };
   return {
