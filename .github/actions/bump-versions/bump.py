@@ -241,6 +241,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--dry-run", action="store_true", help="resolve and verify, write nothing"
     )
+    p.add_argument(
+        "--batch",
+        default="",
+        help="grouped PR mode: false, true/repo, or ecosystem (ignored when --only is set)",
+    )
     p.add_argument("--now", help="ISO time to judge cooldowns against (tests)")
     p.set_defaults(func=cmd_prepare)
     p = sub.add_parser("publish")
