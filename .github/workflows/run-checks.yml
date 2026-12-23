@@ -83,8 +83,6 @@ jobs:
       - name: Restore shared check tool cache
         id: tool_cache
         uses: $/.github/actions/setup-check-tool-cache
-        with:
-          mode: restore
       - name: Pre-warm standards checkout for linters
         id: standards
         if: ${{ steps.opts.outputs.needs-standards == 'true' }}
@@ -377,8 +375,6 @@ jobs:
       - name: Restore shared check tool cache
         id: tool_cache
         uses: $/.github/actions/setup-check-tool-cache
-        with:
-          mode: restore
       - name: Pre-warm standards checkout for linters
         if: ${{ steps.opts.outputs.repo-code-needs-standards == 'true' }}
         uses: $/.github/actions/download-standards

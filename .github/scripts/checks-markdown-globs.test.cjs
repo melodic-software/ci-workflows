@@ -224,7 +224,13 @@ test("the repository-code job enforces read-only cache mode and restores shared 
     (step) => step.uses === "$/.github/actions/setup-check-tool-cache",
   );
   assert.equal(toolCacheSteps.length, 1, "tool cache only restores once");
-  assert.equal(toolCacheSteps[0].with?.mode, "restore");
+  const toolCacheAction = parseWorkflow(
+    readRepo(".github/actions/setup-check-tool-cache/action.yml"),
+  );
+  assert.equal(
+    toolCacheSteps[0].with?.mode ?? toolCacheAction.inputs.mode.default,
+    "restore",
+  );
   assert.deepEqual(
     Object.keys(checks).sort(),
     ["jobs", "name", "on", "permissions"],
@@ -490,7 +496,7 @@ test("run-checks keeps the trimmed shared tool cache save gate", () => {
   const save = checks.jobs["run-checks"].steps.filter(
     (step) =>
       step.uses === "$/.github/actions/setup-check-tool-cache" &&
-      step.with.mode === "save",
+      step.with?.mode === "save",
   );
   assert.equal(save.length, 1);
   assert.equal(
