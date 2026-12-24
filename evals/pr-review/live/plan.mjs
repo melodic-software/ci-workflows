@@ -39,6 +39,9 @@ export function loadBaselines(dir = path.join(ROOT, BASELINE_DIR)) {
         `Baseline ${file} must be a live summary of lane ${lane}; got ${baseline.mode} ${baseline.lane}`,
       );
     }
+    if (baseline.trialOverrides) {
+      throw new Error(`Baseline ${file} comes from a run with trial review sections`);
+    }
     baselines[lane] = baseline;
   }
   return baselines;

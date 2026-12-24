@@ -73,7 +73,7 @@ A repository can change the prompts in its own `docs/review/<stage>.md` ("Review
 - A file that production would refuse, or a file name that is no stage, is a staging error of each case of that repository.
 - A folder name that is no repository of the cases stops the run.
 - The summary names the file with its SHA-256 (`trialOverrides` in `summary.json`). Without that line no trial file was used.
-- Never merge a trial file here, and never accept such a run as a baseline.
+- Never merge a trial file here. A baseline from such a run is refused.
 
 ### Read the result
 

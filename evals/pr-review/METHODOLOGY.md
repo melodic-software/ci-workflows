@@ -119,6 +119,8 @@ Made on 2026-12-24, after all runs above. They change no scoring rule, and 148 c
 | `ci-workflows-500` | code, positive | Its central claim is arguable. It says that refs from before the Node engine lack the package. The package came on 2026-07-14, the Node engine on 2026-08-20, and the Bash engine only on 2026-07-10. So the claim holds for about four days of refs |
 | `ci-workflows-1986` | security, positive | It needs a fact about a tool that only a run shows: `jq` looks for such a module in the working directory first, even with `-L`. The second batch dropped cases for the same reason |
 
+**The corrections were found by reading misses and false blocks.** A wrong label of a case that the reviewer got right is not found this way, so the corrections can lean in the reviewer's favor.
+
 **Removing positives is not an improvement.** In the [last full run that held these cases](https://github.com/melodic-software/ci-workflows/actions/runs/51640607772), `ci-workflows-500` was caught in 2 of 3 repeats and `ci-workflows-1986` in 0 of 3. Without `ci-workflows-1986` the same security results read 81% instead of 76%. Without the three code cases, the two control runs read 47% instead of 48% for defects caught and 98% instead of 95% for clean changes passed. The reviewer did not change.
 
 Two summaries were corrected, because the judge reads them:
