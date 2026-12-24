@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { pullRequestAnswer, runGate, UNPROVEN_EXIT_ANSWERS } from "../merge-group-exit-fixture.mjs";
+import {
+  GATE_FAILURE,
+  pullRequestAnswer,
+  runGate,
+  runGateScript,
+  UNPROVEN_EXIT_ANSWERS,
+} from "../merge-group-exit-fixture.mjs";
 import { checkQueueHolds, main, parseOptions } from "./check.mjs";
 
 const SHA = "a".repeat(40);
@@ -228,23 +234,19 @@ describe("check-queue-holds", () => {
   });
 
   describe("when the queue has no entry of its own pull request", () => {
+    const SCRIPT = new URL("./check.mjs", import.meta.url);
+    const GATE_ENV = { GITHUB_REF: MG_REF, GITHUB_REPOSITORY: "acme/app" };
     const otherEntry = makeNode(1, { number: 21 });
 
     function runMain(t, { queue = makeQueue([otherEntry]), answer }) {
       const asked = [];
-      const result = runGate(
-        t,
-        main,
-        { GITHUB_REF: MG_REF, GITHUB_REPOSITORY: "acme/app" },
-        {
-          queryMergeQueue: () => queue,
-          queryPullRequestState(vars) {
-            asked.push(vars);
-            if (answer instanceof Error) throw answer;
-            return answer;
-          },
+      const result = runGate(t, main, GATE_ENV, {
+        queryMergeQueue: () => queue,
+        queryPullRequestState(vars) {
+          asked.push(vars);
+          return answer;
         },
-      );
+      });
       return { asked, ...result };
     }
 
@@ -269,12 +271,51 @@ describe("check-queue-holds", () => {
       assert.equal(runMain(t, { queue: makeQueue([]), answer }).status, 0);
     });
 
-    for (const [name, answer] of UNPROVEN_EXIT_ANSWERS) {
+    for (const [name, answer, cause] of UNPROVEN_EXIT_ANSWERS) {
       test(`fails when ${name}`, (t) => {
         const { status, stdout, stderr } = runMain(t, { answer });
         assert.equal(status, 1);
         assert.deepEqual(stdout, []);
-        assert.match(stderr.join(""), /^::error::.*could not be validated.* Fix: .* Not a fix: /u);
+        assert.match(stderr.join(""), GATE_FAILURE);
+        assert.match(stderr.join(""), cause);
+      });
+    }
+
+    for (const [name, state, reason] of [
+      ["merged", "MERGED", "is already merged"],
+      ["out of the queue", "OPEN", "is no longer in the merge queue"],
+    ]) {
+      test(`asks GitHub itself and passes when the pull request is ${name}`, (t) => {
+        const { status, stdout } = runGateScript(t, SCRIPT, GATE_ENV, {
+          queue: makeQueue([otherEntry]),
+          state: pullRequestAnswer({ state, isInMergeQueue: false }),
+          prNumber: 20,
+        });
+        assert.equal(
+          stdout,
+          `::notice::#20 ${reason}, so this merge group has nothing left to hold back.\n`,
+        );
+        assert.equal(status, 0);
+      });
+    }
+
+    for (const [name, queue, cause] of [
+      ["queue", null, /did not return the complete queue \(gh: HTTP 502\)/u],
+      [
+        "state",
+        makeQueue([otherEntry]),
+        /did not say whether it is merged or queued \(gh: HTTP 502\)/u,
+      ],
+    ]) {
+      test(`names the cause and the fix when gh cannot read the ${name}`, (t) => {
+        const { status, stdout, stderr } = runGateScript(t, SCRIPT, GATE_ENV, {
+          queue,
+          prNumber: 20,
+        });
+        assert.equal(status, 1);
+        assert.equal(stdout, "");
+        assert.match(stderr, GATE_FAILURE);
+        assert.match(stderr, cause);
       });
     }
 
@@ -282,14 +323,16 @@ describe("check-queue-holds", () => {
     const own = makeNode(2, { number: 20 });
     for (const [name, queue] of [
       ["is truncated", makeQueue([otherEntry], 2)],
+      ["states no entry count", makeQueue([], null)],
       ["holds a malformed entry", makeQueue([{ position: 1 }])],
       ["answers with errors", { ...makeQueue([otherEntry]), errors: [{ message: "rate limit" }] }],
       ["does not exist", { data: { repository: { mergeQueue: null } } }],
       ["lists the pull request twice", makeQueue([own, { ...own, position: 3 }])],
     ]) {
       test(`fails without asking for the state when the queue ${name}`, (t) => {
-        const { status, asked } = runMain(t, { queue, answer: merged });
+        const { status, asked, stderr } = runMain(t, { queue, answer: merged });
         assert.equal(status, 1);
+        assert.match(stderr.join(""), GATE_FAILURE);
         assert.deepEqual(asked, []);
       });
     }

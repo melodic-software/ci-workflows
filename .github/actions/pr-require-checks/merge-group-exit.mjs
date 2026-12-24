@@ -1,4 +1,4 @@
-import { extractQueueScope, ghGraphql } from "./merge-queue.mjs";
+import { ghGraphql, readQueueNodes } from "./merge-queue.mjs";
 
 const pullRequestStateQuery = (prNumber) => `query($o: String!, $r: String!) {
   repository(owner: $o, name: $r) {
@@ -12,47 +12,43 @@ const pullRequestStateQuery = (prNumber) => `query($o: String!, $r: String!) {
 export const queryPullRequestState = ({ owner, repo, prNumber }) =>
   ghGraphql(pullRequestStateQuery(prNumber), { o: owner, r: repo });
 
-function isReadableQueueWithout(queuePayload, prNumber) {
-  const entries = queuePayload?.data?.repository?.mergeQueue?.entries;
-  if (!Array.isArray(entries?.nodes)) return false;
-  if (entries.nodes.some((node) => node?.pullRequest?.number === prNumber)) return false;
-  const withEntry = {
-    totalCount: entries.totalCount + 1,
-    nodes: [...entries.nodes, { position: 1, pullRequest: { number: prNumber } }],
-  };
-  return (
-    extractQueueScope(
-      { ...queuePayload, data: { repository: { mergeQueue: { entries: withEntry } } } },
-      prNumber,
-    ) !== null
+const fail = (branch, own, cause) => {
+  throw new Error(
+    `the merge queue of '${branch}' could not be validated for ${own}: ${cause}. Fix: if ${own} is still open and not in the merge queue, add it to the queue again; that starts a new run. If ${own} is already merged or queued again, this run needs no fix. Not a fix: removing this check or merging without the queue.`,
   );
-}
+};
 
-function readState(gh, pullRequest) {
-  try {
-    const answer = gh.queryPullRequestState(pullRequest);
-    return (answer?.errors?.length ?? 0) > 0 ? null : answer?.data?.repository?.pullRequest;
-  } catch {
-    return null;
-  }
-}
+const describeErrors = (answer) =>
+  answer?.errors?.length > 0 ? ` (${answer.errors.map(({ message }) => message).join("; ")})` : "";
 
-function findExit({ gh, queuePayload, owner, repo, prNumber }) {
-  if (!isReadableQueueWithout(queuePayload, prNumber)) return null;
-  const { state, isInMergeQueue } = readState(gh, { owner, repo, prNumber }) ?? {};
+function readState(answer) {
+  if (answer?.errors?.length > 0) return null;
+  const { state, isInMergeQueue } = answer?.data?.repository?.pullRequest ?? {};
   if (typeof state !== "string" || typeof isInMergeQueue !== "boolean") return null;
-  const isMerged = state === "MERGED";
-  if (isInMergeQueue && !isMerged) return null;
-  return isMerged ? "is already merged" : "is no longer in the merge queue";
+  return { isMerged: state === "MERGED", isInMergeQueue };
 }
 
-export function requireMergeGroupExit({ branch, ...entry }) {
-  const own = `#${entry.prNumber}`;
-  const exit = findExit(entry);
+export function requireMergeGroupExit({ gh, queuePayload, owner, repo, branch, prNumber }) {
+  const own = `#${prNumber}`;
+  const nodes = readQueueNodes(queuePayload);
+  if (nodes === null) {
+    fail(branch, own, `GitHub did not return the complete queue${describeErrors(queuePayload)}`);
+  }
+  if (nodes.some(({ pullRequest }) => pullRequest.number === prNumber)) {
+    fail(branch, own, `the queue lists ${own} more than once`);
+  }
+  const answer = gh.queryPullRequestState({ owner, repo, prNumber });
+  const exit = readState(answer);
   if (exit === null) {
-    throw new Error(
-      `the merge queue of '${branch}' could not be validated for ${own}: GitHub's answer was incomplete or did not list ${own} exactly once, and GitHub did not confirm that ${own} is merged or out of the queue. Fix: add ${own} to the merge queue again; that starts a new run, which reads the queue again. Not a fix: removing this check or merging without the queue.`,
+    fail(
+      branch,
+      own,
+      `the queue does not list ${own}, and GitHub did not say whether it is merged or queued${describeErrors(answer)}`,
     );
   }
-  return `${own} ${exit}, so this merge group has nothing left to hold back.`;
+  if (exit.isInMergeQueue && !exit.isMerged) {
+    fail(branch, own, `${own} left the queue and was queued again`);
+  }
+  const reason = exit.isMerged ? "is already merged" : "is no longer in the merge queue";
+  return `${own} ${reason}, so this merge group has nothing left to hold back.`;
 }
