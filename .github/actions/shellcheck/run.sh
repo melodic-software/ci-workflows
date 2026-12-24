@@ -50,6 +50,8 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/shell-files.sh"
 source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/run-in-batches.sh"
 # shellcheck source=../download-standards/lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../download-standards/lib.sh"
+# shellcheck source=base-pass.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/base-pass.sh"
 find_only="${FIND_ONLY:-false}"
 if [[ "$find_only" != true ]]; then
   standards_check_base "$rcfile" .shellcheckrc .shellcheckrc
@@ -131,6 +133,16 @@ if [[ ${#extra_pathspecs[@]} -gt 0 ]]; then
   fi
 fi
 
+declare -A judged_on_base=()
+if [[ -n "${BASE_SETTINGS:-}" ]]; then
+  while IFS= read -r -d '' file; do
+    judged_on_base["$file"]=1
+  done < <(list_files_judged_on_base "${BASE_COMMIT:?}" "$rcfile" "${normal_files[@]}" "${extra_files[@]}")
+  if [[ ${#judged_on_base[@]} -gt 0 ]]; then
+    batch_size=1
+  fi
+fi
+
 filter_files() {
   local array_name="$1" file substring
   local -a kept=()
@@ -140,6 +152,7 @@ filter_files() {
     # A sparse checkout leaves skip-worktree entries absent on disk
     # (https://git-scm.com/docs/git-sparse-checkout#_internals_sparse_checkout).
     [[ -f "$file" ]] || continue
+    [[ -z "${judged_on_base[${file#./}]+present}" ]] || continue
     for substring in $exclude; do
       [[ "$file" == *"$substring"* ]] && continue 2
     done
@@ -164,7 +177,9 @@ done
 extra_files=("${deduplicated_extra_files[@]}")
 
 if [[ ${#normal_files[@]} -eq 0 && ${#extra_files[@]} -eq 0 ]]; then
-  if [[ ${#explicit_files[@]} -gt 0 ]]; then
+  if [[ ${#judged_on_base[@]} -gt 0 ]]; then
+    echo 'This change affects no script that this check reads, so there is nothing to check with the settings from before it.'
+  elif [[ ${#explicit_files[@]} -gt 0 ]]; then
     printf '::notice::shellcheck: files listed %d path(s); none of them is an existing shell script. Nothing to check.\n' \
       "${#explicit_files[@]}"
   else

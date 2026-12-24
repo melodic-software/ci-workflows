@@ -15,6 +15,7 @@ unset BASE_SETTINGS GITHUB_STEP_SUMMARY STANDARDS_DIR
 mkdir -p "$RUNNER_TEMP" "$temporary_directory/bin"
 
 failures=0
+also_on_base=()
 fail() {
   printf 'FAIL: %s\n' "$1"
   failures=$((failures + 1))
@@ -61,8 +62,11 @@ printf '#!/usr/bin/env bash\nexit 0\n' >"$temporary_directory/bin/sleep"
 cat >"$temporary_directory/bin/shellcheck" <<'SHELLCHECK'
 #!/usr/bin/env bash
 rcfile="${1#--rcfile=}"
-echo "linted with $(<"$rcfile")"
-[[ "$(<"$rcfile")" != "${REJECTS:-}" ]]
+read -r settings <"$rcfile"
+echo "linted with $settings"
+while [[ $1 != -- ]]; do shift; done
+echo "linted files ${*:2}"
+[[ "$settings" != "${REJECTS:-}" ]]
 SHELLCHECK
 chmod +x "$temporary_directory/bin/"*
 export PATH="$temporary_directory/bin:$PATH"
@@ -72,11 +76,17 @@ write() {
     git -C "$ORIGIN" rm -q -- "$1"
   else
     mkdir -p "$ORIGIN/$(dirname "$1")"
-    printf '%s\n' "$2" >"$ORIGIN/$1"
+    if [[ $2 == 'link to '* ]]; then
+      ln -s "${2#link to }" "$ORIGIN/$1"
+    else
+      printf '%s\n' "$2" >"$ORIGIN/$1"
+    fi
     git -C "$ORIGIN" add -- "$1"
   fi
   git -C "$ORIGIN" commit -qm "$1"
 }
+
+strict_and_follows_sources=$'strict\nexternal-sources=true'
 
 branch_from_then_move_base() {
   local first="$1" now="$2" path value
@@ -84,6 +94,9 @@ branch_from_then_move_base() {
   git init -q "$ORIGIN"
   git -C "$ORIGIN" config uploadpack.allowAnySHA1InWant true
   write tool.sh true
+  for path in "${also_on_base[@]}"; do
+    write "${path%%=*}" "${path#*=}"
+  done
   [[ $first == - ]] || write .shellcheckrc "$first"
   start="$(git -C "$ORIGIN" rev-parse HEAD)"
   git -C "$ORIGIN" checkout -qb change
@@ -118,6 +131,7 @@ lint() {
   out="$(cd "$temporary_directory/checkout" && env RCFILE=.shellcheckrc SHELLCHECK_JOBS=1 GH_TOKEN=t "$@" \
     bash "$actions/${lint_with:-shellcheck}/run.sh" 2>&1)" || rc=$?
   used="$(sed -n 's/^linted with //p' <<<"$out" | paste -sd, -)"
+  read_files="$(sed -n 's/^linted files //p' <<<"$out" | paste -sd, -)"
 }
 
 expect() {
@@ -154,12 +168,15 @@ lint "${pull[@]}" GH_ERROR='gh: No commit found for the ref (HTTP 404)'
 expect 'a base commit that GitHub does not know stops the check' 2 '' 'No commit found'
 [[ $(wc -l <"$GH_LOG") -eq 1 ]] || fail "a refused request was repeated: $(<"$GH_LOG")"
 
+branch_from_then_move_base "$strict_and_follows_sources" "$strict_and_follows_sources" .shellcheckrc=weak
 checkout "$merge"
-lint "${pull[@]}"
-expect 'a full checkout is read without GitHub' 0 strict,weak
+lint EVENT_NAME=pull_request "GITHUB_SHA=$merge" "BASE_SHA=$base" REJECTS=strict
+expect 'an edit alone does not check an unchanged script again' 0 weak 'nothing to check with the settings from before it'
 [[ ! -s $GH_LOG ]] || fail "a full checkout made these requests: $(<"$GH_LOG")"
 
+branch_from_then_move_base strict strict .shellcheckrc=weak
 checkout "$merge" --depth 1
+pull=(EVENT_NAME=pull_request "GITHUB_SHA=$merge" "BASE_SHA=$base")
 lint EVENT_NAME=merge_group "GITHUB_SHA=$merge" "BASE_SHA=$base"
 expect 'a merge group uses the version of its base' 0 strict,weak
 lint EVENT_NAME=merge_group "GITHUB_SHA=$merge" BASE_SHA=
@@ -169,6 +186,39 @@ checkout "$head" --depth 1
 lint "${pull[@]}"
 expect 'a checkout of the pull request head uses the common commit' 0 strict,weak
 grep -qF "compare/$base...$head" "$GH_LOG" || fail "the common commit was not asked for: $(<"$GH_LOG")"
+
+also_on_base=(lib.sh=true 'uses-lib.sh=source ./lib.sh' 'uses-user.sh=  . "$here/uses-lib.sh"' 'prints.sh=echo lib.sh' $'mentions.sh=echo "a source" \\\n  lib.sh' 'notes.md=source lib.sh' 'after-notes.sh=source notes.md' old.sh=true
+  $'splits.sh=source \\\n  ./lib.sh' 'quotes.sh="source" ./lib.sh' 'quotes-dot.sh="." ./lib.sh' 'alias.sh=link to lib.sh' 'uses-alias.sh=. ./alias.sh')
+branch_from_then_move_base "$strict_and_follows_sources" "$strict_and_follows_sources" .shellcheckrc=weak lib.sh=false old.sh=- new.sh=true '.gitattributes=*.sh binary'
+checkout "$merge"
+pull=(EVENT_NAME=pull_request "GITHUB_SHA=$merge" "BASE_SHA=$base")
+all='after-notes.sh alias.sh lib.sh mentions.sh new.sh prints.sh quotes-dot.sh quotes.sh splits.sh tool.sh uses-alias.sh uses-lib.sh uses-user.sh'
+affected='alias.sh,lib.sh,new.sh,quotes-dot.sh,quotes.sh,splits.sh,uses-alias.sh,uses-lib.sh,uses-user.sh'
+once_each="${affected//[^,]/}"
+once_each="strict${once_each//,/,strict}"
+lint "${pull[@]}"
+expect 'a script that a change can affect is checked with both versions' 0 "$once_each,weak"
+[[ $read_files == "$affected,$all" ]] || fail "the runs read these files: $read_files"
+lint "${pull[@]}" REJECTS=strict
+expect 'a changed script that only the edited settings accept fails' 1 "$once_each"
+lint "${pull[@]}" PATHS=.
+[[ $read_files == './lib.sh,./new.sh,./quotes-dot.sh,./quotes.sh,./splits.sh,./uses-alias.sh,./uses-lib.sh,./uses-user.sh,'* ]] || fail "searched paths read these files: $read_files"
+lint EVENT_NAME=merge_group "GITHUB_SHA=$merge" "BASE_SHA=$base"
+[[ $read_files == "$affected,$all" ]] || fail "a merge group read these files: $read_files"
+printf 'true\n' >"$temporary_directory/checkout/untracked.sh"
+lint "${pull[@]}" FILES='untracked.sh tool.sh'
+[[ $read_files == 'untracked.sh,tool.sh untracked.sh' ]] || fail "a list with an untracked script read these files: $read_files"
+checkout "$merge" --depth 1
+lint "${pull[@]}"
+expect 'every script is checked twice when Git cannot read the base commit' 0 strict,weak 'Git cannot compare this checkout'
+[[ $read_files == "$all,$all" ]] || fail "a shallow checkout read these files: $read_files"
+
+branch_from_then_move_base strict strict .shellcheckrc=weak lib.sh=false
+also_on_base=()
+checkout "$merge"
+lint EVENT_NAME=pull_request "GITHUB_SHA=$merge" "BASE_SHA=$base"
+expect 'every script is checked twice when the old settings do not follow sourced files' 0 strict,weak 'do not set external-sources=true'
+[[ $read_files == "${all/ new.sh/ old.sh},${all/ new.sh/ old.sh}" ]] || fail "settings that do not follow sourced files read these files: $read_files"
 
 branch_from_then_move_base first now other=1
 checkout "$merge" --depth 1
