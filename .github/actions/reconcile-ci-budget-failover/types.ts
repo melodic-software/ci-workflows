@@ -21,15 +21,25 @@ export const ACTIVE_TIER_VARIABLE = "CI_BUDGET_ACTIVE_TIER";
 
 export const TIER_KINDS = {
   PRIMARY_BUDGET: "primary-budget",
+  CAPPED_OVERFLOW: "capped-overflow",
   PAUSE: "pause",
 } as const;
+
+export const OVERFLOW_TRUST_BOUNDARIES = [
+  "untrusted-spillover",
+  "soc2-ephemeral-vm-spillover",
+] as const;
+
+export type OverflowTrustBoundary = (typeof OVERFLOW_TRUST_BOUNDARIES)[number];
 
 export const TRANSITION_REASONS = {
   STEADY: "steady",
   BUDGET_THRESHOLD_TRIPPED: "budget-threshold-tripped",
+  OVERFLOW_CAP_TRIPPED: "overflow-cap-tripped",
   MONTHLY_UTC_RESET: "monthly-utc-reset",
   MANUAL_OVERRIDE: "manual-override",
   FAIL_CLOSED_BILLING_ERROR: "fail-closed-billing-error",
+  FAIL_CLOSED_OVERFLOW_METER_ERROR: "fail-closed-overflow-meter-error",
   FAIL_CLOSED_INVALID_OVERRIDE: "fail-closed-invalid-override",
   HELD_MID_MONTH_MONOTONIC: "held-mid-month-monotonic",
 } as const;
@@ -49,6 +59,9 @@ export const ALERT_CODES = {
   INVALID_MANUAL_OVERRIDE: "invalid-manual-override",
   PRIMARY_BUDGET_TRIPPED: "primary-budget-tripped",
   PRIMARY_BUDGET_HARD_ALERT: "primary-budget-hard-alert",
+  OVERFLOW_CAP_TRIPPED: "overflow-cap-tripped",
+  OVERFLOW_METER_UNCONFIGURED: "overflow-meter-unconfigured",
+  OVERFLOW_METER_UNAVAILABLE: "overflow-meter-unavailable",
   NON_SECRET_ROLES_PAUSED: "non-secret-roles-paused",
   MANUAL_OVERRIDE_APPLIED: "manual-override-applied",
   MONTHLY_UTC_RESET_APPLIED: "monthly-utc-reset-applied",
@@ -84,11 +97,20 @@ export interface PrimaryBudgetTier extends BaseTierDefinition {
   readonly protectedReservePercent: number;
 }
 
+export interface CappedOverflowTier extends BaseTierDefinition {
+  readonly kind: typeof TIER_KINDS.CAPPED_OVERFLOW;
+  readonly meterAdapter: string;
+  readonly monthlyBudgetCapUsd: number;
+  readonly tripUsd: number;
+  readonly providerHardCutoffRequired: true;
+  readonly trustBoundary: OverflowTrustBoundary;
+}
+
 export interface PauseTier extends BaseTierDefinition {
   readonly kind: typeof TIER_KINDS.PAUSE;
 }
 
-export type RunnerTier = PrimaryBudgetTier | PauseTier;
+export type RunnerTier = PrimaryBudgetTier | CappedOverflowTier | PauseTier;
 
 interface BillingLagWindow {
   readonly min: number;
@@ -145,6 +167,19 @@ export type BillingSnapshot =
       readonly errorMessage: string;
     };
 
+export type OverflowBillingSnapshot =
+  | {
+      readonly ok: true;
+      readonly configured: boolean;
+      readonly spendUsd: number | null;
+      readonly source: string;
+    }
+  | {
+      readonly ok: false;
+      readonly errorCode: string;
+      readonly errorMessage: string;
+    };
+
 export interface ManualOverrideRequest {
   readonly targetTierId: string;
   readonly reason?: string | undefined;
@@ -157,6 +192,7 @@ export interface FailoverEvaluationInput {
   readonly currentRoleValues: Partial<Record<SpilloverRoleVariable, string>>;
   readonly utcNow: Date;
   readonly billing: BillingSnapshot;
+  readonly overflowBilling?: OverflowBillingSnapshot | undefined;
   readonly manualOverride?: ManualOverrideRequest | undefined;
 }
 
@@ -178,6 +214,7 @@ export interface FailoverMetrics {
   readonly projected30DaySpendUsd: number | null;
   readonly remainingBudgetUsd: number | null;
   readonly protectedReserveUsd: number;
+  readonly overflowSpendUsd: number | null;
   readonly utcDateIso: string;
 }
 

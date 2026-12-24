@@ -1,24 +1,16 @@
 name: Reconcile CI Budget Failover
 description: >-
-  Evaluate deterministic CI budget failover transitions, enforce
-  hosted runner role immutability, plan fresh-event requeues, and optionally
-  apply spillover variable patches.
+  Evaluate deterministic CI budget failover transitions across primary, capped
+  overflow, and pause tiers, enforce hosted runner role immutability, plan
+  fresh-event requeues, and optionally apply spillover variable patches.
 
 inputs:
   dry-run:
-    description: When true, evaluate and report the failover decision without mutating organization variables.
+    description: When true, evaluate and report the failover decision without mutating runner role variables.
     required: false
     default: 'true'
-  simulated-spend:
-    description: Optional simulated private Actions spend in USD for dry-run drills.
-    required: false
-    default: ''
   target-tier:
     description: Optional explicit tier ID override or rollback target.
-    required: false
-    default: ''
-  enterprise:
-    description: GitHub Enterprise slug for itemized Actions billing usage queries.
     required: false
     default: ''
   organization:
@@ -26,9 +18,24 @@ inputs:
     required: false
     default: ''
   token:
-    description: Optional GitHub token with enterprise billing read and organization Actions variable write access.
+    description: Optional organization-scoped GitHub token with Actions variable write and repository read access.
     required: false
     default: ''
+  billing-token:
+    description: Optional enterprise- or org-scoped GitHub token with billing usage read access (falls back to token).
+    required: false
+    default: ''
+  overflow-meter-token:
+    description: Optional overflow provider API token for Layer 2 current invoice metering.
+    required: false
+    default: ''
+  options-json:
+    description: >-
+      Optional JSON object carrying non-secret settings: enterprise,
+      target-repo, cleanup-canary, simulated-spend, simulated-overflow-spend,
+      overflow-meter-project-id, and override-reason.
+    required: false
+    default: '{}'
 
 outputs:
   previous-tier:
@@ -68,9 +75,10 @@ runs:
       shell: bash
       env:
         DRY_RUN: ${{ inputs.dry-run }}
-        SIMULATED_SPEND: ${{ inputs.simulated-spend }}
         TARGET_TIER: ${{ inputs.target-tier }}
-        ENTERPRISE_SLUG: ${{ inputs.enterprise }}
         ORGANIZATION_NAME: ${{ inputs.organization }}
         FAILOVER_TOKEN: ${{ inputs.token }}
+        BILLING_TOKEN: ${{ inputs.billing-token }}
+        OVERFLOW_METER_TOKEN: ${{ inputs.overflow-meter-token }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
       run: node "$GITHUB_ACTION_PATH/cli.ts"

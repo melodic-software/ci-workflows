@@ -25,6 +25,21 @@
       }
     },
     {
+      "id": "tier-1-overflow",
+      "displayName": "Ubicloud Standard Overflow",
+      "kind": "capped-overflow",
+      "meterAdapter": "ubicloud-invoice",
+      "monthlyBudgetCapUsd": 50,
+      "tripUsd": 45,
+      "providerHardCutoffRequired": true,
+      "trustBoundary": "soc2-ephemeral-vm-spillover",
+      "roleTargets": {
+        "RUNNER_ROLE_LIGHT": "ubicloud-standard-2",
+        "RUNNER_ROLE_BUILD": "ubicloud-standard-2",
+        "RUNNER_ROLE_AGENT": "ubicloud-standard-2"
+      }
+    },
+    {
       "id": "pause",
       "displayName": "Paused Non-Secret Roles",
       "kind": "pause",

@@ -63,7 +63,11 @@
       "type": "array",
       "minItems": 2,
       "items": {
-        "oneOf": [{ "$ref": "#/$defs/primaryBudgetTier" }, { "$ref": "#/$defs/pauseTier" }]
+        "oneOf": [
+          { "$ref": "#/$defs/primaryBudgetTier" },
+          { "$ref": "#/$defs/cappedOverflowTier" },
+          { "$ref": "#/$defs/pauseTier" }
+        ]
       }
     }
   },
@@ -103,6 +107,39 @@
         "tripPercent": { "type": "number", "exclusiveMinimum": 0, "maximum": 100 },
         "hardAlertPercent": { "type": "number", "exclusiveMinimum": 0, "maximum": 100 },
         "protectedReservePercent": { "type": "number", "minimum": 0, "maximum": 100 },
+        "roleTargets": { "$ref": "#/$defs/roleTargets" }
+      }
+    },
+    "cappedOverflowTier": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "displayName",
+        "kind",
+        "meterAdapter",
+        "monthlyBudgetCapUsd",
+        "tripUsd",
+        "providerHardCutoffRequired",
+        "trustBoundary",
+        "roleTargets"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/tierId" },
+        "displayName": { "type": "string", "minLength": 1 },
+        "kind": { "const": "capped-overflow" },
+        "meterAdapter": { "type": "string", "minLength": 1 },
+        "monthlyBudgetCapUsd": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100
+        },
+        "tripUsd": { "type": "number", "exclusiveMinimum": 0 },
+        "providerHardCutoffRequired": { "const": true },
+        "trustBoundary": {
+          "type": "string",
+          "enum": ["untrusted-spillover", "soc2-ephemeral-vm-spillover"]
+        },
         "roleTargets": { "$ref": "#/$defs/roleTargets" }
       }
     },
