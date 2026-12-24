@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
+import { initFixtureRepo, runProbe, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 
 const HASH = `--hash=sha256:${"a".repeat(64)}`;
@@ -51,10 +51,7 @@ fi
 function scan(t, files, { mode = "enforcing", prepare = () => {}, env = {} } = {}) {
   const { dir, gitEnv } = initFixtureRepo(files);
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ty-bin-"));
-  t.after(() => {
-    fs.rmSync(dir, { recursive: true, force: true });
-    fs.rmSync(bin, { recursive: true, force: true });
-  });
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
   prepare(dir);
   execFileSync("git", ["add", "--all"], { cwd: dir, env: gitEnv });
   writePinnedTool(bin, "ty", FAKE_TY);
@@ -221,10 +218,7 @@ test("any other failed installation fails the check and says what to do", (t) =>
 test("the probe asks for uv when only ty is installed", (t) => {
   const { dir, gitEnv } = initFixtureRepo({ "a.py": "x = 1\n" });
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ty-bin-"));
-  t.after(() => {
-    fs.rmSync(dir, { recursive: true, force: true });
-    fs.rmSync(bin, { recursive: true, force: true });
-  });
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
   const find = (name) =>
     execFileSync("bash", ["-c", `command -v ${name}`], {
       encoding: "utf8",
@@ -234,20 +228,8 @@ test("the probe asks for uv when only ty is installed", (t) => {
   }
   fs.symlinkSync(process.execPath, path.join(bin, "node"));
   writePinnedTool(bin, "ty", FAKE_TY);
-  const needsUv = () => {
-    const output = path.join(bin, "output");
-    fs.rmSync(output, { force: true });
-    execFileSync(path.join(bin, "bash"), [path.join(import.meta.dirname, "probe-tools.sh")], {
-      cwd: dir,
-      env: {
-        ...gitEnv,
-        PATH: bin,
-        TOOLS_LIST: "ty",
-        GITHUB_OUTPUT: output,
-      },
-    });
-    return /^needs-uv=(.*)$/mu.exec(fs.readFileSync(output, "utf8"))[1];
-  };
+  const env = { ...gitEnv, PATH: bin, TOOLS_LIST: "ty" };
+  const needsUv = () => /^needs-uv=(.*)$/mu.exec(runProbe(dir, env, path.join(bin, "bash")))[1];
   assert.equal(needsUv(), "true");
   fs.writeFileSync(path.join(bin, "uv"), FAKE_UV, { mode: 0o755 });
   assert.equal(needsUv(), "false");

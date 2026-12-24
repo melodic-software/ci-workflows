@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { initFixtureRepo, writeFiles } from "../check-static-analysis/git-fixture.mjs";
+import { changeFixtureRepo } from "../check-static-analysis/git-fixture.mjs";
 import { findMarkdownlintCli2Dir, parseArgs, runMarkdownlint } from "./run-markdownlint.mjs";
 
 function makeTempDir(prefix) {
@@ -302,17 +302,7 @@ const HEADING = "# Valid\n";
 
 for (const [
   label,
-  {
-    base = {},
-    baseLinks = {},
-    edit = {},
-    remove = [],
-    rename = [],
-    config,
-    globs = ["**/*.md", "!bad/**"],
-    baseRef = "main",
-    folder = "",
-  },
+  { config, globs = ["**/*.md", "!bad/**"], baseRef = "main", folder = "", ...scenario },
   expected,
 ] of [
   [
@@ -476,23 +466,15 @@ for (const [
 ]) {
   test(`the pinned markdownlint-cli2 reports ${label}`, async (t) => {
     const pkgDir = pinnedMarkdownlintCli2();
-    const { dir, gitEnv } = initFixtureRepo({ "README.md": HEADING, ...base });
-    const git = (...args) => execFileSync("git", args, { cwd: dir, env: gitEnv });
-    for (const [link, target] of Object.entries(baseLinks)) {
-      fs.symlinkSync(target, path.join(dir, link));
-      git("add", link);
-      git("commit", "-q", "-m", `link ${link}`);
-    }
-    const standards = makeTempDir("ml-scope-");
-    t.after(() => {
-      for (const created of [dir, standards]) fs.rmSync(created, { recursive: true, force: true });
+    const { dir, git } = changeFixtureRepo({
+      ...scenario,
+      base: { "README.md": HEADING, ...scenario.base },
     });
+    git("add", "-A", "--force");
+    const standards = makeTempDir("ml-scope-");
+    t.after(() => fs.rmSync(standards, { recursive: true, force: true }));
     const standardsConfig = path.join(standards, "standards.jsonc");
     fs.writeFileSync(standardsConfig, '{ "gitignore": true }\n');
-    for (const file of remove) fs.rmSync(path.join(dir, file));
-    for (const [from, to] of rename) git("mv", from, to);
-    writeFiles(dir, edit);
-    git("add", "-A", "--force");
 
     const messages = [];
     const errors = [];

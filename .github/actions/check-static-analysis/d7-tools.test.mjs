@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
 import { locate, runPrintedBiomeFix } from "./check-fixture.mjs";
 import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
@@ -14,33 +13,24 @@ import { resolveRuffInvocation } from "./tools/ruff.mjs";
 import { buildTyEnv } from "./tools/ty.mjs";
 
 test("D7 ruff ignores a preset in the repository and composes extend-select with downloaded standards", () => {
-  const consumerDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-cons-"));
-  const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-std-"));
-  try {
-    writeFiles(standardsDir, {
-      "components/ruff/ruff-complexity.toml": "extend-select = ['C901', 'PLR0913']\n",
-    });
-    writeFiles(consumerDir, {
-      "ruff.toml": "line-length = 100\n",
-      ".github/standards/ruff/ruff-complexity.toml": "[lint]\nselect = []\n",
-    });
-    const composedInv = resolveRuffInvocation(consumerDir, standardsDir, process.env);
-    assert.equal(composedInv.configPath, path.join(consumerDir, "ruff.toml"));
-    assert.deepEqual(composedInv.extendSelect, ["C901", "PLR0913"]);
+  const consumerDir = makeTemporaryDirectory("sa-ruff-cons-");
+  const standardsDir = makeTemporaryDirectory("sa-ruff-std-");
+  writeFiles(standardsDir, {
+    "components/ruff/ruff-complexity.toml": "extend-select = ['C901', 'PLR0913']\n",
+  });
+  writeFiles(consumerDir, {
+    "ruff.toml": "line-length = 100\n",
+    ".github/standards/ruff/ruff-complexity.toml": "[lint]\nselect = []\n",
+  });
+  const composedInv = resolveRuffInvocation(consumerDir, standardsDir, process.env);
+  assert.equal(composedInv.configPath, path.join(consumerDir, "ruff.toml"));
+  assert.deepEqual(composedInv.extendSelect, ["C901", "PLR0913"]);
 
-    const noLocalCfgDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-nolocal-"));
-    try {
-      fs.writeFileSync(path.join(standardsDir, "ruff.toml"), "line-length = 88\n");
-      const fallbackInv = resolveRuffInvocation(noLocalCfgDir, standardsDir, process.env);
-      assert.equal(fallbackInv.configPath, path.join(standardsDir, "ruff.toml"));
-      assert.deepEqual(fallbackInv.extendSelect, ["C901", "PLR0913"]);
-    } finally {
-      fs.rmSync(noLocalCfgDir, { recursive: true, force: true });
-    }
-  } finally {
-    fs.rmSync(consumerDir, { recursive: true, force: true });
-    fs.rmSync(standardsDir, { recursive: true, force: true });
-  }
+  const noLocalCfgDir = makeTemporaryDirectory("sa-ruff-nolocal-");
+  fs.writeFileSync(path.join(standardsDir, "ruff.toml"), "line-length = 88\n");
+  const fallbackInv = resolveRuffInvocation(noLocalCfgDir, standardsDir, process.env);
+  assert.equal(fallbackInv.configPath, path.join(standardsDir, "ruff.toml"));
+  assert.deepEqual(fallbackInv.extendSelect, ["C901", "PLR0913"]);
 });
 
 const COMPLEXITY_PRESET = JSON.stringify({
@@ -54,9 +44,26 @@ const COMPLEXITY_PRESET = JSON.stringify({
   },
 });
 
-function standardsWithBiomePreset(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-biome-std-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+const SIX_PARAMETERS =
+  "export function tooMany(a: number, b: number, c: number, d: number, e: number, f: number): number {\n  return a + b + c + d + e + f;\n}\n";
+
+const MODES = [
+  ["auto", "HEAD"],
+  ["enforcing", undefined],
+];
+
+const checkBiome = ({ dir, gitEnv }, options) =>
+  runStaticAnalysisCheck({
+    tool: "biome",
+    rootDir: dir,
+    mode: "auto",
+    baseRef: "HEAD",
+    env: gitEnv,
+    ...options,
+  });
+
+function standardsWithBiomePreset() {
+  const dir = makeTemporaryDirectory("sa-biome-std-");
   writeFiles(dir, {
     "components/biome/biome-complexity.json": COMPLEXITY_PRESET,
   });
@@ -78,39 +85,24 @@ for (const [source, files] of [
     },
   ],
 ]) {
-  test(`D7 biome blocks six-parameter functions in a repository ${source}`, (t) => {
-    const standardsDir = standardsWithBiomePreset(t);
-    const { dir, gitEnv } = initFixtureRepo({
+  test(`D7 biome blocks six-parameter functions in a repository ${source}`, () => {
+    const standardsDir = standardsWithBiomePreset();
+    const { dir, gitEnv, git } = initFixtureRepo({
       "biome.json": JSON.stringify({ root: true }),
       "src/ok.ts": "export function ok(a: number): number {\n  return a;\n}\n",
       ...files,
     });
-    try {
-      assert.equal(
-        resolveBiomeInvocation(dir, standardsDir, gitEnv).configPaths.at(-1),
-        path.join(standardsDir, "components", "biome", "biome-complexity.json"),
-      );
+    assert.equal(
+      resolveBiomeInvocation(dir, standardsDir, gitEnv).configPaths.at(-1),
+      path.join(standardsDir, "components", "biome", "biome-complexity.json"),
+    );
 
-      fs.writeFileSync(
-        path.join(dir, "src", "ok.ts"),
-        "export function tooMany(a: number, b: number, c: number, d: number, e: number, f: number): number {\n  return a + b + c + d + e + f;\n}\n",
-        "utf8",
-      );
-      execFileSync("git", ["add", "src/ok.ts"], { cwd: dir, env: gitEnv });
+    writeFiles(dir, { "src/ok.ts": SIX_PARAMETERS });
+    git("add", "src/ok.ts");
 
-      const res = runStaticAnalysisCheck({
-        tool: "biome",
-        rootDir: dir,
-        mode: "auto",
-        baseRef: "HEAD",
-        standardsDir,
-        env: gitEnv,
-      });
-      assert.equal(res.ok, false);
-      assert.ok(res.blockingFindings.some((f) => f.code.includes("useMaxParams")));
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
+    const res = checkBiome({ dir, gitEnv }, { standardsDir });
+    assert.equal(res.ok, false);
+    assert.ok(res.blockingFindings.some((f) => f.code.includes("useMaxParams")));
   });
 }
 
@@ -124,40 +116,32 @@ const STANDARDS_RULES = JSON.stringify({
 const SIX_PARAMETERS_AND_CONSOLE =
   "export function report(a: number, b: number, c: number, d: number, e: number, f: number): void {\n  console.log(a + b + c + d + e + f);\n}\n";
 
-function blockedByStandardsUnder(t, rootFile, changedRootFile = rootFile) {
-  const standardsDir = standardsWithBiomePreset(t);
+function blockedByStandardsUnder(rootFile, changedRootFile = rootFile) {
+  const standardsDir = standardsWithBiomePreset();
   writeFiles(standardsDir, { "components/biome/biome.json": STANDARDS_RULES });
-  const { dir, gitEnv } = initFixtureRepo({
+  const { dir, gitEnv, git } = initFixtureRepo({
     "biome.json": JSON.stringify({ root: true, ...rootFile }),
   });
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   writeFiles(dir, {
     "biome.json": JSON.stringify({ root: true, ...changedRootFile }),
     "src/report.ts": SIX_PARAMETERS_AND_CONSOLE,
     "generated/report.ts": SIX_PARAMETERS_AND_CONSOLE,
   });
-  execFileSync("git", ["add", "."], { cwd: dir, env: gitEnv });
-  const { blockingFindings } = runStaticAnalysisCheck({
-    tool: "biome",
-    rootDir: dir,
-    mode: "auto",
-    baseRef: "HEAD",
-    standardsDir,
-    env: gitEnv,
-  });
+  git("add", ".");
+  const { blockingFindings } = checkBiome({ dir, gitEnv }, { standardsDir });
   return locate(blockingFindings);
 }
 
-test("biome applies the standards rules under a root file that only sets the scope", (t) => {
-  assert.deepEqual(blockedByStandardsUnder(t, { files: { includes: ["src/**"] } }), [
+test("biome applies the standards rules under a root file that only sets the scope", () => {
+  assert.deepEqual(blockedByStandardsUnder({ files: { includes: ["src/**"] } }), [
     "src/report.ts lint/complexity/useMaxParams",
     "src/report.ts lint/suspicious/noConsole",
   ]);
 });
 
-test("biome lets a root file change the standards rules but not the complexity preset", (t) => {
+test("biome lets a root file change the standards rules but not the complexity preset", () => {
   assert.deepEqual(
-    blockedByStandardsUnder(t, {
+    blockedByStandardsUnder({
       files: { includes: ["src/**"] },
       linter: {
         rules: {
@@ -170,11 +154,10 @@ test("biome lets a root file change the standards rules but not the complexity p
   );
 });
 
-test("biome keeps a standards rule for the change that turns it off in the root file", (t) => {
+test("biome keeps a standards rule for the change that turns it off in the root file", () => {
   const files = { includes: ["src/**"] };
   assert.deepEqual(
     blockedByStandardsUnder(
-      t,
       { files },
       { files, linter: { rules: { suspicious: { noConsole: "off" } } } },
     ),
@@ -197,24 +180,17 @@ const NEVER_CHECKED = {
   "src/packages.lock.json": '{"a":1}',
 };
 
-test("biome judges the base with the rules of the change that switches a rule on", (t) => {
+test("biome judges the base with the rules of the change that switches a rule on", () => {
   const { dir, gitEnv } = initFixtureRepo({
     "biome.json": '{ "root": true, "linter": { "enabled": false } }\n',
     "src/old.js": "debugger;\n",
   });
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   writeFiles(dir, {
     "biome.json": '{ "root": true }\n',
     "src/old.js": "debugger;\nalert();\n",
   });
 
-  const result = runStaticAnalysisCheck({
-    tool: "biome",
-    rootDir: dir,
-    mode: "auto",
-    baseRef: "HEAD",
-    env: gitEnv,
-  });
+  const result = checkBiome({ dir, gitEnv });
 
   assert.equal(result.ok, true, result.remedy.join("\n"));
   assert.deepEqual(
@@ -230,30 +206,18 @@ for (const [description, repositoryFiles] of [
     { "biome.json": '{ "root": true, "files": { "includes": ["src/**"] } }\n' },
   ],
 ]) {
-  for (const [mode, baseRef] of [
-    ["auto", "HEAD"],
-    ["enforcing", undefined],
-  ]) {
-    test(`biome ${mode} mode checks CSS, HTML and JSON, but no lockfile or ignored folder, in a repository ${description}`, (t) => {
-      const standardsDir = standardsWithBiomePreset(t);
+  for (const [mode, baseRef] of MODES) {
+    test(`biome ${mode} mode checks CSS, HTML and JSON, but no lockfile or ignored folder, in a repository ${description}`, () => {
+      const standardsDir = standardsWithBiomePreset();
       writeFiles(standardsDir, {
         "components/biome/biome.json": STANDARDS_RULES,
         "biome.jsonc": '{ "root": true, "files": { "includes": ["nothing/**"] } }',
       });
-      const { dir, gitEnv } = initFixtureRepo({ ".gitignore": "obj/\n", ...repositoryFiles });
-      t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+      const { dir, gitEnv, git } = initFixtureRepo({ ".gitignore": "obj/\n", ...repositoryFiles });
       writeFiles(dir, { ...UNFORMATTED, ...NEVER_CHECKED });
-      execFileSync("git", ["add", "."], { cwd: dir, env: gitEnv });
+      git("add", ".");
 
-      const check = () =>
-        runStaticAnalysisCheck({
-          tool: "biome",
-          rootDir: dir,
-          mode,
-          baseRef,
-          standardsDir,
-          env: gitEnv,
-        });
+      const check = () => checkBiome({ dir, gitEnv }, { mode, baseRef, standardsDir });
       const { blockingFindings } = check();
 
       assert.deepEqual(blockingFindings.map(({ file }) => file).sort(), Object.keys(UNFORMATTED));
@@ -270,23 +234,16 @@ for (const [ignoreFile, rules] of [
   [".gitignore", { ".gitignore": "obj/\n" }],
   [".ignore", { ".gitignore": "node_modules\n", ".ignore": "obj/\n" }],
 ]) {
-  for (const [mode, baseRef] of [
-    ["auto", "HEAD"],
-    ["enforcing", undefined],
-  ]) {
-    test(`biome ${mode} mode blocks a tracked file that ${ignoreFile} hides from it`, (t) => {
-      const { dir, gitEnv } = initFixtureRepo({ "biome.json": '{ "root": true }\n', ...rules });
-      t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-      writeFiles(dir, { "obj/hidden.js": "debugger;\n" });
-      execFileSync("git", ["add", "--force", "."], { cwd: dir, env: gitEnv });
-
-      const { blockingFindings } = runStaticAnalysisCheck({
-        tool: "biome",
-        rootDir: dir,
-        mode,
-        baseRef,
-        env: gitEnv,
+  for (const [mode, baseRef] of MODES) {
+    test(`biome ${mode} mode blocks a tracked file that ${ignoreFile} hides from it`, () => {
+      const { dir, gitEnv, git } = initFixtureRepo({
+        "biome.json": '{ "root": true }\n',
+        ...rules,
       });
+      writeFiles(dir, { "obj/hidden.js": "debugger;\n" });
+      git("add", "--force", ".");
+
+      const { blockingFindings } = checkBiome({ dir, gitEnv }, { mode, baseRef });
 
       assert.deepEqual(
         blockingFindings.map(({ file, code }) => [file, code]),
@@ -296,21 +253,14 @@ for (const [ignoreFile, rules] of [
   }
 }
 
-test("biome auto mode blocks an edit of a file that a merged .gitignore rule already hides", (t) => {
-  const { dir, gitEnv } = initFixtureRepo({ "src/a.js": "alert();\n" });
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+test("biome auto mode blocks an edit of a file that a merged .gitignore rule already hides", () => {
+  const { dir, gitEnv, git } = initFixtureRepo({ "src/a.js": "alert();\n" });
   writeFiles(dir, { ".gitignore": "src/\n" });
-  execFileSync("git", ["add", "."], { cwd: dir, env: gitEnv });
-  execFileSync("git", ["commit", "-q", "-m", "hide"], { cwd: dir, env: gitEnv });
+  git("add", ".");
+  git("commit", "-q", "-m", "hide");
   writeFiles(dir, { "src/a.js": "debugger;\n" });
 
-  const { blockingFindings } = runStaticAnalysisCheck({
-    tool: "biome",
-    rootDir: dir,
-    mode: "auto",
-    baseRef: "HEAD",
-    env: gitEnv,
-  });
+  const { blockingFindings } = checkBiome({ dir, gitEnv });
 
   assert.deepEqual(
     blockingFindings.map(({ code }) => code),
@@ -328,46 +278,26 @@ for (const mode of ["auto", "enforcing"]) {
       }),
       "generated/a.js": "var a = 1;\n",
     });
-    try {
-      writeFiles(dir, { "generated/a.js": "var a = 2;\n" });
-      const result = runStaticAnalysisCheck({
-        tool: "biome",
-        rootDir: dir,
-        mode,
-        baseRef: "HEAD",
-        env: gitEnv,
-      });
-      assert.equal(result.ok, true);
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
+    writeFiles(dir, { "generated/a.js": "var a = 2;\n" });
+    const result = checkBiome({ dir, gitEnv }, { mode });
+    assert.equal(result.ok, true);
   });
 }
 
 test("biome compares a renamed file with its old path", () => {
-  const { dir, gitEnv } = initFixtureRepo({
+  const { dir, gitEnv, git } = initFixtureRepo({
     "biome.json": JSON.stringify({ root: true, formatter: { enabled: false } }),
     "old.js": "debugger;\n",
   });
-  try {
-    execFileSync("git", ["mv", "old.js", "new.js"], { cwd: dir, env: gitEnv });
-    const result = runStaticAnalysisCheck({
-      tool: "biome",
-      rootDir: dir,
-      mode: "auto",
-      baseRef: "HEAD",
-      env: gitEnv,
-    });
-    assert.equal(result.ok, true, result.remedy.join("\n"));
-    assert.ok(result.advisoryFindings.length > 0);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  git("mv", "old.js", "new.js");
+  const result = checkBiome({ dir, gitEnv });
+  assert.equal(result.ok, true, result.remedy.join("\n"));
+  assert.ok(result.advisoryFindings.length > 0);
 });
 
-test("D7 biome complexity layering honors the repo config's vcs ignore file and files.includes", (t) => {
-  const standardsDir = standardsWithBiomePreset(t);
-  const { dir, gitEnv } = initFixtureRepo({
+test("D7 biome complexity layering honors the repo config's vcs ignore file and files.includes", () => {
+  const standardsDir = standardsWithBiomePreset();
+  const { dir, gitEnv, git } = initFixtureRepo({
     ".gitignore": "dist/\n",
     "biome.json": JSON.stringify({
       root: true,
@@ -378,76 +308,40 @@ test("D7 biome complexity layering honors the repo config's vcs ignore file and 
     "src/ok.ts": "export function ok(a: number): number {\n  return a;\n}\n",
     "scripts/workflow.js": "const done = true;\nif (done) return;\n",
   });
-  try {
-    fs.writeFileSync(
-      path.join(dir, "src", "ok.ts"),
-      "export function tooMany(a: number, b: number, c: number, d: number, e: number, f: number): number {\n  return a + b + c + d + e + f;\n}\n",
-      "utf8",
-    );
-    fs.writeFileSync(
-      path.join(dir, "scripts", "workflow.js"),
-      "const finished = true;\nif (finished) return;\n",
-      "utf8",
-    );
-    execFileSync("git", ["add", "."], { cwd: dir, env: gitEnv });
+  writeFiles(dir, {
+    "src/ok.ts": SIX_PARAMETERS,
+    "scripts/workflow.js": "const finished = true;\nif (finished) return;\n",
+  });
+  git("add", ".");
 
-    const res = runStaticAnalysisCheck({
-      tool: "biome",
-      rootDir: dir,
-      mode: "auto",
-      baseRef: "HEAD",
-      standardsDir,
-      env: gitEnv,
-    });
-    assert.equal(res.ok, false);
-    assert.ok(
-      res.blockingFindings.some((f) => f.file === "src/ok.ts" && f.code.includes("useMaxParams")),
-    );
-    assert.deepEqual(
-      [...res.blockingFindings, ...res.advisoryFindings].filter((f) =>
-        f.file.startsWith("scripts/"),
-      ),
-      [],
-    );
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  const res = checkBiome({ dir, gitEnv }, { standardsDir });
+  assert.equal(res.ok, false);
+  assert.ok(
+    res.blockingFindings.some((f) => f.file === "src/ok.ts" && f.code.includes("useMaxParams")),
+  );
+  assert.deepEqual(
+    [...res.blockingFindings, ...res.advisoryFindings].filter((f) => f.file.startsWith("scripts/")),
+    [],
+  );
 });
 
-test("D7 biome keeps a parse error that already exists on base advisory", (t) => {
-  const standardsDir = standardsWithBiomePreset(t);
-  const { dir, gitEnv } = initFixtureRepo({
+test("D7 biome keeps a parse error that already exists on base advisory", () => {
+  const standardsDir = standardsWithBiomePreset();
+  const { dir, gitEnv, git } = initFixtureRepo({
     "biome.json": JSON.stringify({
       root: true,
       linter: { enabled: true, rules: { recommended: true } },
     }),
     "scripts/workflow.js": "const done = true;\nif (done) return;\n",
   });
-  try {
-    fs.writeFileSync(
-      path.join(dir, "scripts", "workflow.js"),
-      "const finished = true;\nif (finished) return;\n",
-      "utf8",
-    );
-    execFileSync("git", ["add", "."], { cwd: dir, env: gitEnv });
+  writeFiles(dir, { "scripts/workflow.js": "const finished = true;\nif (finished) return;\n" });
+  git("add", ".");
 
-    const res = runStaticAnalysisCheck({
-      tool: "biome",
-      rootDir: dir,
-      mode: "auto",
-      baseRef: "HEAD",
-      standardsDir,
-      env: gitEnv,
-    });
-    assert.equal(res.ok, true);
-    assert.ok(
-      res.advisoryFindings.some(
-        (f) => f.file === "scripts/workflow.js" && f.code.includes("parse"),
-      ),
-    );
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  const res = checkBiome({ dir, gitEnv }, { standardsDir });
+  assert.equal(res.ok, true);
+  assert.ok(
+    res.advisoryFindings.some((f) => f.file === "scripts/workflow.js" && f.code.includes("parse")),
+  );
 });
 
 const FINDS_PLANTED_UNDER_ORG_RULES = `#!/usr/bin/env bash
@@ -516,18 +410,16 @@ const STANDARDS_ONLY_TOOLS = [
   },
 ];
 
-function fakeScannerEnv(t, gitEnv, { tool, script, finding, output = JSON.stringify([finding]) }) {
-  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-fake-scanner-"));
-  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
+function fakeScannerEnv(gitEnv, { tool, script, finding, output = JSON.stringify([finding]) }) {
+  const bin = makeTemporaryDirectory("sa-fake-scanner-");
   writeFiles(bin, { findings: output });
   writePinnedTool(bin, tool, script);
   return { ...gitEnv, PATH: `${bin}:${gitEnv.PATH || ""}` };
 }
 
-function changeWithOwnConfigs(t, subject) {
+function changeWithOwnConfigs(subject) {
   const { tool, source, repositoryConfigs } = subject;
   const { dir, gitEnv } = initFixtureRepo({ [source]: "clean\n" });
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   writeFiles(dir, {
     [source]: "planted\n",
     ...Object.fromEntries(repositoryConfigs.map((file) => [file, ""])),
@@ -536,7 +428,7 @@ function changeWithOwnConfigs(t, subject) {
     tool,
     rootDir: dir,
     baseRef: "HEAD",
-    env: fakeScannerEnv(t, gitEnv, {
+    env: fakeScannerEnv(gitEnv, {
       ...subject,
       script: FINDS_PLANTED_UNDER_ORG_RULES,
     }),
@@ -545,12 +437,11 @@ function changeWithOwnConfigs(t, subject) {
 
 for (const subject of STANDARDS_ONLY_TOOLS) {
   for (const mode of ["auto", "enforcing"]) {
-    test(`${subject.tool} ${mode} mode blocks a violation in a change that adds its own empty configuration`, (t) => {
-      const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-own-config-std-"));
-      t.after(() => fs.rmSync(standardsDir, { recursive: true, force: true }));
+    test(`${subject.tool} ${mode} mode blocks a violation in a change that adds its own empty configuration`, () => {
+      const standardsDir = makeTemporaryDirectory("sa-own-config-std-");
       writeFiles(standardsDir, { [subject.standardsConfig]: "org-rules\n" });
       const result = runStaticAnalysisCheck({
-        ...changeWithOwnConfigs(t, subject),
+        ...changeWithOwnConfigs(subject),
         mode,
         standardsDir,
       });
@@ -561,11 +452,11 @@ for (const subject of STANDARDS_ONLY_TOOLS) {
       );
     });
 
-    test(`${subject.tool} ${mode} mode fails without the standards configuration`, (t) => {
+    test(`${subject.tool} ${mode} mode fails without the standards configuration`, () => {
       assert.throws(
         () =>
           runStaticAnalysisCheck({
-            ...changeWithOwnConfigs(t, subject),
+            ...changeWithOwnConfigs(subject),
             mode,
           }),
         ({ message }) =>
@@ -583,14 +474,10 @@ cat "$(dirname "$0")/findings"
 exit 1
 `;
 
-test("hadolint reads a file named like an option as a file", (t) => {
+test("hadolint reads a file named like an option as a file", () => {
   const source = "--ignore=DL3006.Dockerfile";
   const { dir, gitEnv } = initFixtureRepo({ [source]: "planted\n" });
-  const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-hadolint-std-"));
-  t.after(() => {
-    fs.rmSync(dir, { recursive: true, force: true });
-    fs.rmSync(standardsDir, { recursive: true, force: true });
-  });
+  const standardsDir = makeTemporaryDirectory("sa-hadolint-std-");
   writeFiles(standardsDir, { ".hadolint.yaml": "" });
 
   const result = runStaticAnalysisCheck({
@@ -598,7 +485,7 @@ test("hadolint reads a file named like an option as a file", (t) => {
     rootDir: dir,
     mode: "enforcing",
     standardsDir,
-    env: fakeScannerEnv(t, gitEnv, {
+    env: fakeScannerEnv(gitEnv, {
       tool: "hadolint",
       script: FINDS_PLANTED_AFTER_SEPARATOR,
       finding: { file: source, line: 1, code: "planted", message: "planted violation" },
@@ -611,21 +498,14 @@ test("hadolint reads a file named like an option as a file", (t) => {
   );
 });
 
-test("ast-grep auto mode blocks a new violation when the change renames a file to an ast-grep option", (t) => {
+test("ast-grep auto mode blocks a new violation when the change renames a file to an ast-grep option", () => {
   const [{ tool, standardsConfig, source, finding }] = STANDARDS_ONLY_TOOLS;
-  const { dir, gitEnv } = initFixtureRepo({ "src/old.ts": "clean\n" });
-  const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-option-std-"));
-  t.after(() => {
-    fs.rmSync(dir, { recursive: true, force: true });
-    fs.rmSync(standardsDir, { recursive: true, force: true });
-  });
+  const { dir, gitEnv, git } = initFixtureRepo({ "src/old.ts": "clean\n" });
+  const standardsDir = makeTemporaryDirectory("sa-option-std-");
   writeFiles(standardsDir, { [standardsConfig]: "org-rules\n" });
-  execFileSync("git", ["mv", "--", "src/old.ts", "--globs=!zz.ts"], {
-    cwd: dir,
-    env: gitEnv,
-  });
+  git("mv", "--", "src/old.ts", "--globs=!zz.ts");
   writeFiles(dir, { [source]: "planted\n" });
-  execFileSync("git", ["add", source], { cwd: dir, env: gitEnv });
+  git("add", source);
 
   const result = runStaticAnalysisCheck({
     tool,
@@ -633,7 +513,7 @@ test("ast-grep auto mode blocks a new violation when the change renames a file t
     baseRef: "HEAD",
     mode: "auto",
     standardsDir,
-    env: fakeScannerEnv(t, gitEnv, {
+    env: fakeScannerEnv(gitEnv, {
       tool,
       script: FINDS_PLANTED_IN_PATHS_OR_WHOLE_TREE,
       finding,
@@ -648,53 +528,38 @@ test("ast-grep auto mode blocks a new violation when the change renames a file t
 });
 
 test("createRepoSnapshot refuses a root directory that git reads as its own bare repository", () => {
-  const { dir, gitEnv } = initFixtureRepo({ "sub/package.json": "{}" });
+  const { dir, git } = initFixtureRepo({ "sub/package.json": "{}" });
   const sub = path.join(dir, "sub");
-  try {
-    assert.equal(createRepoSnapshot(sub, "HEAD").resolvedBaseRef, "HEAD");
-    execFileSync("git", ["init", "-q", "--bare", "."], {
-      cwd: sub,
-      env: gitEnv,
-    });
-    assert.throws(
-      () => createRepoSnapshot(sub, "HEAD"),
-      /the root directory is a bare git repository/u,
-    );
-    execFileSync("git", ["config", "-f", "config", "core.bare", "false"], {
-      cwd: sub,
-      env: gitEnv,
-    });
-    assert.throws(
-      () => createRepoSnapshot(sub, "HEAD"),
-      /the root directory is a bare git repository/u,
-    );
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  assert.equal(createRepoSnapshot(sub, "HEAD").resolvedBaseRef, "HEAD");
+  git("-C", sub, "init", "-q", "--bare", ".");
+  assert.throws(
+    () => createRepoSnapshot(sub, "HEAD"),
+    /the root directory is a bare git repository/u,
+  );
+  git("-C", sub, "config", "-f", "config", "core.bare", "false");
+  assert.throws(
+    () => createRepoSnapshot(sub, "HEAD"),
+    /the root directory is a bare git repository/u,
+  );
 });
 
 test("ty resolves standards defaults, and tools skip cleanly when no matching files exist", () => {
-  const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-std-p2-"));
+  const standardsDir = makeTemporaryDirectory("sa-std-p2-");
   const { dir } = initFixtureRepo({ "README.md": "# empty\n" });
-  try {
-    writeFiles(standardsDir, { "components/ty/ty.toml": "[rules]\n" });
+  writeFiles(standardsDir, { "components/ty/ty.toml": "[rules]\n" });
 
-    const tyEnv = buildTyEnv(standardsDir, {});
-    assert.equal(tyEnv.XDG_CONFIG_HOME, path.join(standardsDir, "components"));
-    assert.equal(tyEnv.APPDATA, path.join(standardsDir, "components"));
+  const tyEnv = buildTyEnv(standardsDir, {});
+  assert.equal(tyEnv.XDG_CONFIG_HOME, path.join(standardsDir, "components"));
+  assert.equal(tyEnv.APPDATA, path.join(standardsDir, "components"));
 
-    for (const tool of ["ty", "hadolint", "yamllint", "tombi"]) {
-      const res = runStaticAnalysisCheck({
-        tool,
-        rootDir: dir,
-        standardsDir,
-        mode: "auto",
-      });
-      assert.equal(res.ok, true, `${tool} should skip cleanly on empty repo`);
-      assert.equal(res.skipped, true, `${tool} should mark skipped`);
-    }
-  } finally {
-    fs.rmSync(standardsDir, { recursive: true, force: true });
-    fs.rmSync(dir, { recursive: true, force: true });
+  for (const tool of ["ty", "hadolint", "yamllint", "tombi"]) {
+    const res = runStaticAnalysisCheck({
+      tool,
+      rootDir: dir,
+      standardsDir,
+      mode: "auto",
+    });
+    assert.equal(res.ok, true, `${tool} should skip cleanly on empty repo`);
+    assert.equal(res.skipped, true, `${tool} should mark skipped`);
   }
 });

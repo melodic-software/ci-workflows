@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
 import { TOOL_PINS } from "./tools/tool-pins.mjs";
 
 const EMPTY_GIT_CONFIG = os.devNull;
@@ -31,7 +32,7 @@ export function writePinnedTool(bin, tool, script) {
 }
 
 export function initFixtureRepo(files) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-fixture-"));
+  const dir = makeTemporaryDirectory("sa-fixture-");
   const gitEnv = {
     ...process.env,
     GIT_CONFIG_NOSYSTEM: "1",
@@ -46,5 +47,36 @@ export function initFixtureRepo(files) {
   writeFiles(dir, files);
   git("add", ".");
   git("commit", "-q", "-m", "base");
-  return { dir, gitEnv };
+  return { dir, gitEnv, git };
+}
+
+export function changeFixtureRepo({ base, baseLinks = {}, remove = [], rename = [], edit = {} }) {
+  const repository = initFixtureRepo(base);
+  const { dir, git } = repository;
+  for (const [link, target] of Object.entries(baseLinks)) {
+    fs.mkdirSync(path.dirname(path.join(dir, link)), { recursive: true });
+    fs.symlinkSync(target, path.join(dir, link));
+    git("add", link);
+    git("commit", "-q", "-m", `link ${link}`);
+  }
+  for (const file of remove) fs.rmSync(path.join(dir, file));
+  for (const [from, to] of rename) git("mv", from, to);
+  writeFiles(dir, edit);
+  return repository;
+}
+
+export function runProbe(dir, env, bash = "bash") {
+  const output = path.join(dir, "probe-output");
+  fs.writeFileSync(output, "", "utf8");
+  execFileSync(bash, [path.join(import.meta.dirname, "probe-tools.sh")], {
+    cwd: dir,
+    env: {
+      ...process.env,
+      RUNNER_OS: "Linux",
+      RUNNER_ARCH: "X64",
+      GITHUB_OUTPUT: output,
+      ...env,
+    },
+  });
+  return fs.readFileSync(output, "utf8");
 }

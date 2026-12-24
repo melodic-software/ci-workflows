@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
+import { initFixtureRepo, runProbe, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { HADOLINT } from "./tools/hadolint.mjs";
 import { resolvePinnedTool, resolveUvTool } from "./tools/pinned-tool.mjs";
@@ -139,7 +138,6 @@ for (const [tool, { binary }] of Object.entries(TOOL_PINS)) {
       "package.json": "{}\n",
       "package-lock.json": "{}\n",
     });
-    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     const bin = makeBin(t);
     writeFiles(bin, {
       ".hadolint.yaml": "",
@@ -166,7 +164,6 @@ for (const [tool, { binary }] of Object.entries(TOOL_PINS)) {
 
 test("hadolint with another version on PATH fails and says which version to install", (t) => {
   const { dir, gitEnv } = initFixtureRepo({ Dockerfile: "FROM scratch\n" });
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const bin = makeBin(t);
   writeFiles(bin, { ".hadolint.yaml": "" });
   const env = { ...gitEnv, PATH: `${bin}:${gitEnv.PATH ?? ""}` };
@@ -191,24 +188,9 @@ test("hadolint with another version on PATH fails and says which version to inst
 
 function makeProbe(t, { files, tools }) {
   const { dir, gitEnv } = initFixtureRepo(files);
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const bin = makeBin(t);
-  const probe = () => {
-    const output = path.join(bin, "output");
-    fs.writeFileSync(output, "");
-    execFileSync("bash", [path.join(import.meta.dirname, "probe-tools.sh")], {
-      cwd: dir,
-      env: {
-        ...gitEnv,
-        GITHUB_OUTPUT: output,
-        PATH: `${bin}:${gitEnv.PATH ?? ""}`,
-        RUNNER_ARCH: "X64",
-        RUNNER_OS: "Linux",
-        TOOLS_LIST: tools,
-      },
-    });
-    return fs.readFileSync(output, "utf8").match(/^needs-(?:uv|hadolint)=.*$/gmu);
-  };
+  const env = { ...gitEnv, PATH: `${bin}:${gitEnv.PATH ?? ""}`, TOOLS_LIST: tools };
+  const probe = () => runProbe(dir, env).match(/^needs-(?:uv|hadolint)=.*$/gmu);
   return { bin, probe };
 }
 
