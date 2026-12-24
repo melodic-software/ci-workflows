@@ -1,16 +1,13 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import process from "node:process";
 
-import {
-  RESEND,
-  rateLimitLatch,
-  refusedForLimit,
-  SERVER_RETRY_BUDGET_MS,
-} from "./rate-guard.mjs";
+import { RESEND, rateLimitLatch, refusedForLimit, SERVER_RETRY_BUDGET_MS } from "./rate-guard.mjs";
 
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export function printLine(line) {
+  process.stdout.write(`${line}\n`);
+}
 
 export const RESEND_ONCE = Symbol("resend a write once");
 const WRITE_RETRY_DELAY_MS = 3000;
@@ -42,16 +39,12 @@ const networkFailure = (error) =>
   typeof error?.cause?.code === "string";
 
 export const isFault = (error) =>
-  (error?.name === "GitHubError" &&
-    (error.status >= 500 || error.status === 429)) ||
+  (error?.name === "GitHubError" && (error.status >= 500 || error.status === 429)) ||
   error?.name === "RateLimitStop" ||
   networkFailure(error);
 
 export const errorLabel = (error) =>
-  [
-    error?.name ?? "Error",
-    typeof error?.cause?.code === "string" ? error.cause.code : null,
-  ]
+  [error?.name ?? "Error", typeof error?.cause?.code === "string" ? error.cause.code : null]
     .filter(Boolean)
     .join(" ");
 
@@ -67,8 +60,7 @@ function brokenText(response, text) {
 }
 
 const brokenBody = async (response) =>
-  response.status === 200 &&
-  brokenText(response, await response.clone().text());
+  response.status === 200 && brokenText(response, await response.clone().text());
 
 function failureText({ response, error, broken }) {
   if (error !== undefined) return `failed (${errorLabel(error)})`;
@@ -80,7 +72,7 @@ function failureText({ response, error, broken }) {
 export function retryServerErrors(fetchImpl, options = {}) {
   const sleep = options.sleep ?? defaultSleep;
   const random = options.random ?? Math.random;
-  const log = options.log ?? ((line) => console.log(line));
+  const log = options.log ?? printLine;
   const now = options.now ?? (() => Date.now());
   const attemptTimeoutMs = options.attemptTimeoutMs ?? ATTEMPT_TIMEOUT_MS;
   const latch = options.latch ?? rateLimitLatch;
@@ -90,17 +82,12 @@ export function retryServerErrors(fetchImpl, options = {}) {
   let spent = 0;
   return async function send(url, init = {}) {
     const method = init.method ?? "GET";
-    const idempotent =
-      method === "GET" || (method === "POST" && graphqlQuery(url, init));
+    const idempotent = method === "GET" || (method === "POST" && graphqlQuery(url, init));
     for (let attempt = 0; ; attempt += 1) {
       await latch.waitOut(url, method, sleep);
-      const timeout = idempotent
-        ? AbortSignal.timeout(attemptTimeoutMs)
-        : undefined;
+      const timeout = idempotent ? AbortSignal.timeout(attemptTimeoutMs) : undefined;
       const signal =
-        timeout && init.signal
-          ? AbortSignal.any([init.signal, timeout])
-          : (timeout ?? init.signal);
+        timeout && init.signal ? AbortSignal.any([init.signal, timeout]) : (timeout ?? init.signal);
       const started = now();
       const resend =
         resendLimited &&
@@ -117,24 +104,15 @@ export function retryServerErrors(fetchImpl, options = {}) {
         error = thrown;
       }
       const limited =
-        resend &&
-        error === undefined &&
-        latch.waits(url) &&
-        (await refusedForLimit(response));
+        resend && error === undefined && latch.waits(url) && (await refusedForLimit(response));
       const failed =
-        error !== undefined
-          ? networkFailure(error) && !init.signal?.aborted
-          : response.status >= 500 || broken || limited;
+        error === undefined
+          ? response.status >= 500 || broken || limited
+          : networkFailure(error) && !init.signal?.aborted;
       spent += failed && !limited ? now() - started : 0;
       const delay = SERVER_RETRY_DELAYS_MS[attempt];
-      const wait =
-        delay === undefined || limited ? 0 : Math.round(random() * delay);
-      if (
-        failed &&
-        !idempotent &&
-        init[RESEND_ONCE] === true &&
-        attempt === 0
-      ) {
+      const wait = delay === undefined || limited ? 0 : Math.round(random() * delay);
+      if (failed && !idempotent && init[RESEND_ONCE] === true && attempt === 0) {
         await response?.body?.cancel().catch(() => {});
         log(
           `::warning::${method} ${url} ${failureText({ response, error, broken })}; sending again in ${WRITE_RETRY_DELAY_MS} ms`,
@@ -142,12 +120,7 @@ export function retryServerErrors(fetchImpl, options = {}) {
         await sleep(WRITE_RETRY_DELAY_MS);
         continue;
       }
-      if (
-        !failed ||
-        !idempotent ||
-        delay === undefined ||
-        spent + wait > SERVER_RETRY_BUDGET_MS
-      ) {
+      if (!failed || !idempotent || delay === undefined || spent + wait > SERVER_RETRY_BUDGET_MS) {
         if (error !== undefined) throw error;
         return response;
       }
@@ -162,46 +135,10 @@ export function retryServerErrors(fetchImpl, options = {}) {
   };
 }
 
-export function readStore(dir = "") {
-  const kept = new Map();
-  const file = (key) => join(dir, `${key}.json`);
-  return {
-    get(key, url) {
-      if (!kept.has(key) && dir) {
-        try {
-          const entry = JSON.parse(readFileSync(file(key), "utf8"));
-          new Headers(entry.headers);
-          if (
-            entry.url === url &&
-            typeof entry.etag === "string" &&
-            typeof entry.body === "string"
-          ) {
-            kept.set(key, entry);
-          }
-        } catch {}
-      }
-      return kept.get(key);
-    },
-    set(key, entry) {
-      kept.set(key, entry);
-      if (dir) {
-        try {
-          mkdirSync(dir, { recursive: true });
-          const temp = `${file(key)}.${process.pid}.tmp`;
-          writeFileSync(temp, JSON.stringify(entry), { mode: 0o600 });
-          renameSync(temp, file(key));
-        } catch {}
-      }
-    },
-  };
-}
-
 const headerOf = (headers, name) =>
   typeof headers?.get === "function"
     ? (headers.get(name) ?? undefined)
-    : Object.entries(headers ?? {}).find(
-        ([key]) => key.toLowerCase() === name,
-      )?.[1];
+    : Object.entries(headers ?? {}).find(([key]) => key.toLowerCase() === name)?.[1];
 
 const withHeader = (headers, name, value) => {
   if (typeof headers?.get !== "function") {
@@ -212,18 +149,18 @@ const withHeader = (headers, name, value) => {
   return next;
 };
 
-export function conditionalReads(send, store = readStore()) {
+export function conditionalReads(send) {
+  const keptByKey = new Map();
   return async function read(url, init = {}) {
     const key =
-      (init.method ?? "GET") === "GET" &&
-      headerOf(init.headers, "if-none-match") === undefined
+      (init.method ?? "GET") === "GET" && headerOf(init.headers, "if-none-match") === undefined
         ? createHash("sha256")
             .update(
               `${headerOf(init.headers, "authorization") ?? ""}\n${headerOf(init.headers, "accept") ?? ""}\n${url}`,
             )
             .digest("hex")
         : null;
-    const kept = key === null ? undefined : store.get(key, String(url));
+    const kept = key === null ? undefined : keptByKey.get(key);
     const response = await send(
       url,
       kept === undefined
@@ -246,12 +183,7 @@ export function conditionalReads(send, store = readStore()) {
     if (key !== null && etag && response.status === 200) {
       const body = await response.clone().text();
       if (!brokenText(response, body)) {
-        store.set(key, {
-          url: String(url),
-          etag,
-          body,
-          headers: [...response.headers],
-        });
+        keptByKey.set(key, { etag, body, headers: [...response.headers] });
       }
     }
     return response;

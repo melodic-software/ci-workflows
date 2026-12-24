@@ -386,3 +386,25 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
     else process.env.API_BUDGET_TOKEN = prevBudgetToken;
   }
 });
+
+test("a repeated read sends the kept ETag and reuses the body of a 304", async () => {
+  const { createGitHub } = await import(moduleUrl("github-client.mjs"));
+  const sentTags = [];
+  const github = createGitHub({
+    token: "test-token",
+    fetchImpl: async (_url, { headers }) => {
+      const tag = new Headers(headers).get("if-none-match");
+      sentTags.push(tag);
+      return tag
+        ? new Response(null, { status: 304 })
+        : new Response('{"number":42}', {
+            status: 200,
+            headers: { "content-type": "application/json", etag: '"v1"' },
+          });
+    },
+  });
+  const read = () => github("GET", "/repos/acme/repo/pulls/42");
+  assert.equal((await read()).number, 42);
+  assert.equal((await read()).number, 42);
+  assert.deepEqual(sentTags, [null, '"v1"']);
+});
