@@ -10,6 +10,7 @@ const WEB_FLOW_ID = 19864447;
 // pulls/{n}/commits lists at most 250 commits, so a list that long may be cut:
 // https://docs.github.com/en/rest/pulls/pulls#list-commits-on-a-pull-request
 const COMMIT_LIST_CAP = 250;
+const SYNC_MESSAGE = /^chore: sync standards components \(([0-9a-f]{40})\)$/u;
 const RERUN = "Re-run the standards sync to regenerate this PR; do not hand-edit a sync PR.";
 
 function signatureProblems(commit) {
@@ -34,6 +35,10 @@ function syncCommitProblems(commit) {
   }
   found.push(...signatureProblems(commit));
   return found;
+}
+
+function recordedSource(commit) {
+  return SYNC_MESSAGE.exec(commit?.commit?.message ?? "")?.[1] ?? null;
 }
 
 function dependabotCommitProblems(commit) {
@@ -70,7 +75,7 @@ function checkCommits(commits, headSha, commitProblems) {
   return problems;
 }
 
-async function listProblems(
+async function readCommits(
   { github, core, owner, repo, pullNumber, headSha, sleep, now, withRetry },
   commitProblems,
 ) {
@@ -88,14 +93,26 @@ async function listProblems(
       "could not list the PR's commits",
     );
   } catch (error) {
-    return [error.message];
+    return { commits: [], problems: [error.message], readError: error };
   }
-  return checkCommits(commits, headSha, commitProblems);
+  return { commits, problems: checkCommits(commits, headSha, commitProblems) };
+}
+
+async function readSyncSource(args) {
+  const { commits, problems, readError } = await readCommits(args, syncCommitProblems);
+  const source = recordedSource(commits.at(-1));
+  if (problems.length === 0 && source === null) {
+    problems.push(`commit ${args.headSha}: its message names no standards commit`);
+  }
+  return { source, problems, readError };
 }
 
 async function verifySyncCommits(args) {
-  const problems = await listProblems(args, syncCommitProblems);
-  if (problems.length === 0) return true;
+  const { source, problems } = await readSyncSource(args);
+  if (problems.length === 0) {
+    args.core.setOutput("sync-source", source);
+    return true;
+  }
   for (const problem of problems) args.core.error(problem);
   args.core.setFailed(
     `Sync PR commits are not all the sync App's (${problems.length} problem(s) above). ${RERUN}`,
@@ -104,7 +121,7 @@ async function verifySyncCommits(args) {
 }
 
 async function dependabotMode(args) {
-  const problems = await listProblems(args, dependabotCommitProblems);
+  const { problems } = await readCommits(args, dependabotCommitProblems);
   if (problems.length === 0) {
     args.core.info("Every PR commit is a verified Dependabot commit: skip.");
     return "skip";
@@ -116,4 +133,11 @@ async function dependabotMode(args) {
   return "hand-edit";
 }
 
-module.exports = { dependabotMode, verifySyncCommits };
+module.exports = {
+  SYNC_BOT,
+  SYNC_BOT_EMAIL,
+  dependabotMode,
+  readSyncSource,
+  recordedSource,
+  verifySyncCommits,
+};

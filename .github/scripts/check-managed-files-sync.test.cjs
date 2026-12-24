@@ -7,6 +7,7 @@ const test = require("node:test");
 
 const {
   HEAD_SHA,
+  SOURCE_SHA,
   TARGET,
   commit,
   dependabotCommit,
@@ -38,6 +39,10 @@ async function runCommits(github) {
   const core = {
     errors: [],
     failed: undefined,
+    outputs: {},
+    setOutput(name, value) {
+      this.outputs[name] = value;
+    },
     error(message) {
       this.errors.push(message);
     },
@@ -69,6 +74,15 @@ test("a sync commit matching the live identity passes", async () => {
   assert.equal(passed, true);
   assert.equal(core.failed, undefined);
   assert.deepEqual(core.errors, []);
+  assert.deepEqual(core.outputs, { "sync-source": SOURCE_SHA });
+});
+
+test("a sync commit whose message names no standards commit fails", async () => {
+  const result = await runCommits(
+    fakeGithub({ commits: [commit(HEAD_SHA, { message: "chore: sync standards components" })] }),
+  );
+  assertFailed(result, `commit ${HEAD_SHA}: its message names no standards commit`);
+  assert.deepEqual(result.core.outputs, {});
 });
 
 test("a commit authored by anyone but the sync App fails, named", async () => {
@@ -171,7 +185,7 @@ test("a faithful sync's content passes and leaves no scratch worktree", () => {
   assert.equal(worktrees.split("\n").length, 1, worktrees);
 });
 
-test("a sync PR replaying older standards content than main fails", () => {
+test("content of another standards commit than the checked-out one fails", () => {
   const fx = fixture({
     mutateStandards: (s) => write(s, "src/config.txt", "config v3\n"),
   });
@@ -306,7 +320,7 @@ test("a standards root that is not a Git checkout fails", () => {
   fs.mkdirSync(empty);
   assertRejected(
     verify(fx, { STANDARDS_ROOT: empty }),
-    "resolved to unknown",
+    "standards main at an unknown commit",
     `could not resolve the standards checkout at ${empty}`,
   );
 });
