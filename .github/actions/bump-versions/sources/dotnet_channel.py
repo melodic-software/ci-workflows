@@ -1,5 +1,3 @@
-""".NET release channel (major channel) source type."""
-
 from __future__ import annotations
 
 import datetime as dt
@@ -35,11 +33,6 @@ def _meta(rel: Release) -> _DotnetChannelMeta:
 
 
 def parse_releases(doc: dict[str, Any]) -> list[Release]:
-    """Supported stable .NET channels from Microsoft's releases-index.json, emitted by major.
-
-    Undated until date_tags reads each newer channel's GA release date from releases.json,
-    because latest-release-date in releases-index.json advances on every monthly servicing patch.
-    """
     return [
         Release(
             entry.channel.removesuffix(".0"),
@@ -52,7 +45,6 @@ def parse_releases(doc: dict[str, Any]) -> list[Release]:
 
 
 def ga_date(doc: dict[str, Any], channel: str) -> dt.datetime:
-    """Earliest stable (non-preview) release-date in a channel's releases.json."""
     dates = [
         dt.datetime.fromisoformat(f"{item['release-date']}T00:00:00+00:00")
         for item in doc.get("releases", [])

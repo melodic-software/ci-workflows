@@ -1,5 +1,3 @@
-"""Policy loading, cooldown selection, grouping and branch naming for bump-versions."""
-
 from __future__ import annotations
 
 import datetime as dt
@@ -45,9 +43,6 @@ def change_class(current: str, candidate: str) -> str:
 def cooldown_days(
     policy: dict[str, Any], tool: dict[str, Any], current: str, candidate: str
 ) -> int:
-    """A tool's own cooldownDays (an each record's, through its entry's overrides) wins for
-    every change class; it is also the wait auto-merge repeats from the bot's commit for an
-    author-dated source (tag_cooldown), so it sets both clocks."""
     if "cooldownDays" in tool:
         return int(tool["cooldownDays"])
     days = policy["cooldownDays"]
@@ -59,12 +54,6 @@ def cooldown_days(
 def in_line(
     current: tuple[int, ...], candidate: tuple[int, ...], line: str | None
 ) -> bool:
-    """line major and any-minor keep the first number, minor the first two; None allows any
-    release.
-
-    Below 1.0 the minor number is the breaking one, so line major keeps it too; any-minor
-    does not, so a 0.x tool takes every minor and only 1.0 is held back.
-    """
     width = LINE_WIDTHS[line] if line else 0
     if line == "major" and current[:1] == (0,):
         width = 2
@@ -90,7 +79,6 @@ def select(
     tool: dict[str, Any],
     now: dt.datetime,
 ) -> Selection:
-    """Walk releases newer than the pin from newest down; take the first past its cooldown."""
     cur = parse_version(current)
     if cur is None:
         raise BumpError(f"pinned version {current!r} is not numeric")
@@ -140,9 +128,6 @@ def security_fix(
     advisories: Sequence[dict[str, Any]],
     package: advisories_mod.Package,
 ) -> Selection:
-    """sel, choosing instead the oldest release that fixes the GitHub-reviewed advisories
-    naming package and affecting the pin (advisories.fixing_release) when it is newer than the
-    release past its cooldown; bypass then names those advisories."""
     fix, fixed = advisories_mod.fixing_release(sel.newer, current, advisories, package)
     if fix is None or (
         sel.chosen is not None and sel.newer.index(fix) >= sel.newer.index(sel.chosen)
@@ -156,7 +141,6 @@ def fill(template: str, version: str, path: str = "") -> str:
 
 
 def pinned_version(tool: dict[str, Any], scalar: str) -> str:
-    """The version inside a pin scalar written as tool.format (default the bare version)."""
     fmt = tool.get("format", "{version}")
     head, _, tail = fmt.partition("{version}")
     if not (scalar.startswith(head) and scalar.endswith(tail)) or len(scalar) <= len(
@@ -175,7 +159,6 @@ def iso(d: dt.datetime | None) -> str | None:
 
 
 def parse_batch_mode(raw: Any) -> str:
-    """Normalize a policy/CLI batch setting to '', 'repo', or 'ecosystem'."""
     if raw is None or raw is False:
         return ""
     if raw is True:
@@ -193,13 +176,6 @@ def parse_batch_mode(raw: Any) -> str:
 
 
 def group_units(tools: dict[str, dict[str, Any]]) -> dict[str, list[str]]:
-    """Bump name -> its tools: a tool's group, else the tool alone.
-
-    Tools that move the same golden rows or adjacent lines of one file share a group, so
-    their patch and minor bumps land in one pull request instead of conflicting with each
-    other. A major splits into its own pull request (prepare_bump); when both are open, the
-    one merged second conflicts until the next run rebuilds it.
-    """
     units: dict[str, list[str]] = {}
     for name, tool in tools.items():
         units.setdefault(tool.get("group", name), []).append(name)
@@ -209,7 +185,6 @@ def group_units(tools: dict[str, dict[str, Any]]) -> dict[str, list[str]]:
 def batch_units(
     tools: dict[str, dict[str, Any]], batch_mode: str = ""
 ) -> dict[str, list[str]]:
-    """Bump name -> its tools under batch_mode ('', 'repo', or 'ecosystem')."""
     if not batch_mode:
         return group_units(tools)
     if batch_mode == "repo":
@@ -232,11 +207,6 @@ def targets_marker(rows: list[dict[str, Any]]) -> str:
 
 
 def branch_name(name: str) -> str:
-    """version-bump/<name>, with an each: record's <entry>/<id> as <entry>--<id>.
-
-    A branch cannot sit inside another branch's name, so version-bump/<entry>/<id> could not
-    exist beside the version-bump/<entry> group branch. The rest keeps a git ref legal.
-    """
     safe = re.sub(r"[^A-Za-z0-9._+-]+", "-", name.replace("/", "--"))
     safe = re.sub(r"\.{2,}", ".", safe).strip(".").removesuffix(".lock")
     return f"{BRANCH_PREFIX}{safe}"
@@ -251,7 +221,6 @@ def is_major(row: dict[str, Any]) -> bool:
 
 
 def is_major_gte_one(row: dict[str, Any]) -> bool:
-    """True when the bump crosses a major boundary (0.x -> 1.0+ or >=1.0 major)."""
     cur, new = parse_version(row["current"]), parse_version(row["target"])
     if cur is None or new is None:
         return True
@@ -259,7 +228,6 @@ def is_major_gte_one(row: dict[str, Any]) -> bool:
 
 
 def effective_trust_tier(entry: dict[str, Any]) -> str:
-    """Resolved trust tier for a tool or bump row; defaults to community for third-party."""
     tier = entry.get("trustTier")
     if isinstance(tier, str) and tier in TRUST_TIERS:
         return tier
@@ -267,7 +235,6 @@ def effective_trust_tier(entry: dict[str, Any]) -> str:
 
 
 def validate_trust_tiers(tools: dict[str, dict[str, Any]]) -> None:
-    """Fail when any tool sets an unrecognized trustTier value."""
     for name, tool in tools.items():
         if "trustTier" not in tool:
             continue
@@ -280,7 +247,6 @@ def validate_trust_tiers(tools: dict[str, dict[str, Any]]) -> None:
 
 
 def validate_lines(tools: dict[str, dict[str, Any]], policy_path: Path) -> None:
-    """Fail when any tool sets a line that names no release line."""
     for name, tool in tools.items():
         if "line" not in tool:
             continue
@@ -294,7 +260,6 @@ def validate_lines(tools: dict[str, dict[str, Any]], policy_path: Path) -> None:
 
 
 def standards_checkout() -> Path:
-    """This job's checkout of melodic-software/standards at STANDARDS_REF (download-standards)."""
     return Path(runtime.run(["bash", str(DOWNLOAD_STANDARDS / "checkout.sh")]).strip())
 
 
@@ -327,9 +292,6 @@ def standards_cooldown_days(
     *,
     checkout: Callable[[], Path] | None = None,
 ) -> dict[str, int]:
-    """cooldownDays from the standards dependabot-policy, read only from the standards
-    repository named by automation.json or source-control.yaml (download-standards/named.sh);
-    a run in the standards repository reads its own files."""
     if os.environ.get("GITHUB_REPOSITORY") == STANDARDS_REPOSITORY:
         get_checkout = Path.cwd
     else:
@@ -369,12 +331,6 @@ def standards_cooldown_days(
 
 
 def check_branches(tools: dict[str, dict[str, Any]], batch_mode: str = "") -> None:
-    """Fail when two units would share a branch: a bump of either would overwrite the other.
-
-    Every group and every tool (which a major or changed-manifest move splits out onto its
-    own branch) gets a branch; branch_name folds `/` and illegal ref characters, so two
-    different names can land on one.
-    """
     owners: dict[str, str] = {}
     unit_names = batch_units(tools, batch_mode) if batch_mode else group_units(tools)
     for name in sorted({*unit_names, *group_units(tools), *tools}):
@@ -386,15 +342,6 @@ def check_branches(tools: dict[str, dict[str, Any]], batch_mode: str = "") -> No
 
 
 def expand_each(tools: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """Each `each:` entry as one tool per record of its list, named <entry>/<record key>.
-
-    `where` keeps the records whose fields equal every value it names; a record's pin is
-    `<each>[<index>].<version>` in the entry's file, edited by that path when the file is
-    JSON (eachRecord), since records can share a version string. Records are third-party
-    unless the entry sets a class. `overrides` maps a record key to tool keys for that record
-    alone, such as `cooldownDays: 1` for an official vendor's package or the `advisoryPackage`
-    its reviewed advisories name; a key naming no record in the list fails the policy.
-    """
     out: dict[str, dict[str, Any]] = {}
     for name, entry in tools.items():
         if "each" not in entry:
@@ -450,7 +397,6 @@ def load_policy(
     *,
     checkout: Callable[[], Path] | None = None,
 ) -> dict[str, Any]:
-    """The version-bump policy; its own cooldownDays wins over the standards org policy's."""
     policy: dict[str, Any] = runtime.yq_json(".", path)
     policy["_dir"] = path.resolve().parent
     if "cooldownDays" not in policy:
@@ -465,7 +411,6 @@ def load_policy(
 
 
 def selected_tools(policy: dict[str, Any], only: str) -> dict[str, dict[str, Any]]:
-    """The tools named (a group name selects all of its tools), else every tool."""
     tools = policy["tools"]
     if not only.strip():
         return tools

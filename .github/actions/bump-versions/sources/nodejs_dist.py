@@ -1,5 +1,3 @@
-"""Node.js LTS (nodejs.org/dist) source type."""
-
 from __future__ import annotations
 
 import datetime as dt
@@ -27,7 +25,6 @@ LINUX_ARCHITECTURES = ("x64", "arm64")
 
 
 def parse_releases(index: list[dict[str, Any]]) -> list[Release]:
-    """The LTS releases of nodejs.org's index.json, dated by their release day."""
     out: list[Release] = []
     for entry in index:
         tag = str(entry["version"])
@@ -52,8 +49,6 @@ def release_url(_source: dict[str, Any], rel: Release) -> str:
 
 
 def verify(verifier: RegistryVerifier, _source: dict[str, Any], rel: Release) -> str:
-    """SHASUMS256.txt is signed by a key of the keyring setup-pinned-node installs Node with,
-    and its checksums match the archives that action downloads."""
     base = f"{NODE_DIST}/{rel.tag}"
     sums_file = verifier.download(f"{base}/SHASUMS256.txt")
     signature = verifier.download(f"{base}/SHASUMS256.txt.sig")

@@ -1,5 +1,3 @@
-"""Unit tests for restricted-branch recovery and PR throttling in version-bump publish."""
-
 from __future__ import annotations
 
 import contextlib

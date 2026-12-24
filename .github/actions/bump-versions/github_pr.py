@@ -1,5 +1,3 @@
-"""Pull request formatting, review-lane gates, auto-merge and summary output."""
-
 from __future__ import annotations
 
 import datetime as dt
@@ -62,7 +60,6 @@ def pr_title(bump: dict[str, Any], rows: list[dict[str, Any]]) -> str:
 
 
 def manifest_table(rows: list[dict[str, Any]]) -> str:
-    """The installer facts each row's bump changes, as a table, or nothing."""
     cells = [
         (r["tool"], c["field"], c["old"], c["new"])
         for r in rows
@@ -86,7 +83,6 @@ def manifest_table(rows: list[dict[str, Any]]) -> str:
 
 
 def failed_tools_marker(failed: list[str]) -> str:
-    """The body line that holds a bump whose group had a tool fail, or nothing."""
     return (
         f"<!-- version-bump-failed-tools: {', '.join(failed)} -->\n" if failed else ""
     )
@@ -148,8 +144,6 @@ Files:
 
 
 def sync_failed_tools(pr: dict[str, Any], failed: list[str], repo: str) -> None:
-    """Rewrite an open pull request's failed-tools line when this run's failures differ, so
-    arm_reviewed_pr, which sees only the pull request, holds what arm_auto_merge holds."""
     body = str(pr.get("body") or "")
     recorded = FAILED_TOOLS_MARKER.search(body)
     if (recorded.group(1) if recorded else "") == ", ".join(failed):
@@ -165,11 +159,6 @@ def sync_failed_tools(pr: dict[str, Any], failed: list[str], repo: str) -> None:
 
 
 def bot_prs(branch: str, repo: str | None = None) -> list[dict[str, Any]]:
-    """Open same-repository pull requests from branch authored by a bot account.
-
-    `gh pr list --head` matches the branch name only, so a fork's branch of the same
-    name is filtered out here.
-    """
     fields = "number,title,body,mergeable,isCrossRepository,author"
     args = ["gh", "pr", "list", "--head", branch, "--state", "open", "--json", fields]
     if repo:
@@ -189,12 +178,6 @@ def own_prs(
     *,
     list_prs: Callable[..., list[dict[str, Any]]] | None = None,
 ) -> list[dict[str, Any]]:
-    """The bot's own pull requests from branch: gh names an App author app/<slug>.
-
-    GitHub computes `mergeable` in the background and reports UNKNOWN until it has, as it
-    does right after another merge moves the base; a conflicting pull request read then
-    would be left as it is. So an UNKNOWN pull request is read again, a few seconds apart.
-    """
     fetch_prs = list_prs or bot_prs
     logins = _app_logins(app_slug)
     for _ in range(MERGEABLE_TRIES - 1):
@@ -206,7 +189,6 @@ def own_prs(
 
 
 def tag_cooldown(rows: list[dict[str, Any]]) -> int:
-    """Longest cooldown among a bump's author-dated rows, run again from the bot's commit."""
     author_dated = sources.author_dated()
     return max(
         (int(r["targetCooldown"]) for r in rows if r.get("sourceType") in author_dated),
@@ -215,7 +197,6 @@ def tag_cooldown(rows: list[dict[str, Any]]) -> int:
 
 
 def _pipeline_verdict_meta(sha: str, body: str) -> dict[str, str] | None:
-    """The metadata of a pipeline verdict comment on ``sha``, else None."""
     lines = body.splitlines()
     if len(lines) < 2 or lines[0] != AUTOMATION_VERDICT_MARKER:
         return None
@@ -245,18 +226,6 @@ def _pipeline_verdict_lane_clean(lane: str, sha: str, body: str) -> bool:
 def unreviewed_lanes(
     pr: int, repo: str, sha: str, ctx: RunContext | None = None
 ) -> list[str]:
-    """The AI review lanes without a passing verdict on ``sha`` of the pull request.
-
-    Counts either an automation pull-request review sticky verdict comment by a trusted lane bot
-    (``LANE_AUTHORS``) opening with ``<!-- automation-review-pull-request -->`` and
-    ``<!-- automation-review-pull-request:v1 ... -->`` showing ``outcome=pass``, passing lane
-    status, a numeric findings count with no blocking ``[error]``/``[critical]`` findings, and
-    non-degraded provenance for ``sha``, or a legacy pr-review-cli
-    ``<!-- claude-lane-reviewed-head lane=<lane> sha=<sha> -->`` comment whose status line reads
-    ``**<lane>** reviewed `<sha>`: ...; 0 finding(s), ...``.
-    Where verdict comments name ``sha``, every one of them must pass and the legacy comments are
-    ignored.
-    """
     if ctx is not None:
         ctx.api_calls["rest"] += 1
     author_filter = " or ".join(f'.user.login == "{author}"' for author in LANE_AUTHORS)
@@ -288,11 +257,6 @@ def unreviewed_lanes(
 
 
 def disarm_auto_merge(pr: int, repo: str) -> None:
-    """Drop any auto-merge arm a rebuilt pull request still carries from an earlier target.
-
-    gh fails where no arm exists; that failure is accepted only once the pull request reads
-    back with no arm, so any other failure leaves the run red instead of the old arm live.
-    """
     proc = runtime.run_raw(["gh", "pr", "merge", str(pr), "-R", repo, "--disable-auto"])
     if proc.returncode == 0:
         return
@@ -309,7 +273,6 @@ def disarm_auto_merge(pr: int, repo: str) -> None:
 
 
 def can_skip_ai_review(rows: list[dict[str, Any]], failed: list[str]) -> bool:
-    """True when every row qualifies for immediate fast-track auto-merge without AI review."""
     if not rows or failed:
         return False
     if any(r.get("manifestChanges") for r in rows):
@@ -360,10 +323,6 @@ def arm_auto_merge(
     *,
     check_lanes: Callable[[int, str, str], list[str]] | None = None,
 ) -> None:
-    """Arm auto-merge immediately for verified own/platform/ecosystem non-major bumps,
-    or once AI review passes for community, >=1.0 major, or unverified bumps. A bump with
-    manifestChanges is never armed, even after a clean AI review: someone must merge it on
-    purpose (docs/adr says why)."""
     lanes_fn = check_lanes or unreviewed_lanes
     changed = sorted({c["field"] for r in rows for c in r.get("manifestChanges", [])})
     failed = bump.get("failedTools", [])
@@ -449,7 +408,6 @@ def arm_reviewed_pr(
     check_lanes: Callable[[int, str, str], list[str]] | None = None,
     now: dt.datetime | None = None,
 ) -> dict[str, Any]:
-    """Event-driven arming for an open version-bump PR once AI review passes on its head SHA."""
     fields = (
         "number,state,headRefName,headRefOid,body,isCrossRepository,author,"
         "autoMergeRequest,commits"

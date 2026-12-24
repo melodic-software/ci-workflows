@@ -1,5 +1,3 @@
-"""Tests for automation pull-request review verdict recognition in bump-versions."""
-
 from __future__ import annotations
 
 import json
@@ -36,8 +34,6 @@ def build_pipeline_verdict(sha: str, fields: dict[str, Any] | None = None) -> st
 
 
 class ReviewPullRequestVerdictGateTest(unittest.TestCase):
-    """Auto-merge arms on a review-pull-request verdict only when both AI lanes pass clean."""
-
     def test_pipeline_verdict_arms_only_when_clean(self) -> None:
         sha, old_sha = "c" * 40, "d" * 40
         cases = {

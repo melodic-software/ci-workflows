@@ -1,19 +1,3 @@
-"""GitHub-reviewed security advisories, so the release that fixes the pin skips the cooldown.
-
-A tool's advisories are the GitHub Advisory Database's global advisories of type `reviewed`,
-the ones GitHub reviews and Dependabot alerts on, for the package its `advisoryPackage` key
-names (`{ecosystem: go, name: github.com/cli/cli/v2}`), else its source's `package` in its
-source type's ecosystem (npm, pip, nuget, go). An advisory counts only through its
-vulnerabilities entries naming exactly that ecosystem and package; a repository advisory GitHub
-has not reviewed, or an unreviewed or withdrawn one, never counts. An entry affects a version
-that its vulnerable_version_range (`< 1.2.3`, `>= 1.0.0, <= 1.2.2`) holds. A release fixes an
-advisory when no entry's range holds the release and an entry whose range holds the pin names
-a first_patched_version at or below the release; a release still exposed to an advisory the
-pin is not never skips the cooldown, and neither does any release while an entry's range does
-not parse (a prerelease bound such as `>= 2.0.0-rc1`), since which versions it covers is
-unknown.
-"""
-
 from __future__ import annotations
 
 import json
@@ -42,14 +26,11 @@ Range = list[tuple[Callable[[Any, Any], bool], tuple[int, ...]]]
 
 
 class Package(NamedTuple):
-    """A package as a global advisory's vulnerabilities entry names it."""
-
     ecosystem: str
     name: str
 
 
 def package_of(tool: dict[str, Any]) -> Package | None:
-    """The package whose advisories apply to tool, or None when it names none."""
     named = tool.get("advisoryPackage")
     if named is None:
         ecosystem = sources.source_type(tool["source"]).ecosystem
@@ -61,14 +42,12 @@ def package_of(tool: dict[str, Any]) -> Package | None:
 
 
 def _normal(ecosystem: str, name: str) -> str:
-    """name as its ecosystem compares names: PEP 503 for pip, case-blind for NuGet."""
     if ecosystem == "pip":
         return re.sub(r"[-_.]+", "-", name).lower()
     return name.lower() if ecosystem == "nuget" else name
 
 
 def _key(version: tuple[int, ...]) -> tuple[int, ...]:
-    """A version without trailing zero parts, so 7.7.1.0 equals 7.7.1."""
     end = len(version)
     while end > 1 and version[end - 1] == 0:
         end -= 1
@@ -76,7 +55,6 @@ def _key(version: tuple[int, ...]) -> tuple[int, ...]:
 
 
 def parse_range(text: str | None) -> Range | None:
-    """`op version` constraints joined by commas, or None when any part does not parse."""
     if not text:
         return None
     constraints: Range = []
@@ -107,7 +85,6 @@ def _holds(vuln: dict[str, Any], version: tuple[int, ...]) -> bool:
 
 
 def _patched(vuln: dict[str, Any]) -> tuple[int, ...] | None:
-    """The version first_patched_version names, or None when it names none that parses."""
     version = parse_version(
         str(vuln.get("first_patched_version") or "").strip().removeprefix("v")
     )
@@ -126,7 +103,6 @@ def fixes(
     candidate: tuple[int, ...],
     package: Package,
 ) -> bool:
-    """No entry for package affects candidate, and one affecting pin is patched at or below it."""
     if affects(advisory, candidate, package):
         return False
     return any(
@@ -140,7 +116,6 @@ def fixes(
 def exposed(
     advisory: dict[str, Any], version: tuple[int, ...], package: Package
 ) -> bool:
-    """An entry for package holds version and names no patched version at or below it."""
     return any(
         _holds(vuln, version)
         and ((patched := _patched(vuln)) is None or patched > _key(version))
@@ -154,14 +129,6 @@ def fixing_release(
     advisories: Sequence[dict[str, Any]],
     package: Package,
 ) -> tuple[Release | None, list[str]]:
-    """The oldest of `newer` that fixes every reviewed advisory for package some release of
-    `newer` fixes and is exposed to no reviewed advisory the pin is not, and those advisories'
-    GHSA ids; (None, []) when none qualifies or a reviewed advisory's range for package does
-    not parse.
-
-    The oldest, as Dependabot security updates move to the minimum version with the patch, so
-    only that release skips the soak and any newer one still waits its cooldown.
-    """
     pin = parse_version(current)
     if pin is None:
         return None, []
@@ -216,8 +183,6 @@ def _read(package: Package, ctx: RunContext) -> list[dict[str, Any]] | BumpError
 
 
 def reviewed(package: Package, ctx: RunContext) -> list[dict[str, Any]]:
-    """The newest 100 GitHub-reviewed global advisories affecting package, read once per run;
-    a failed read is kept too, so it costs one request however many tools name the package."""
     cache: dict[Package, list[dict[str, Any]] | BumpError] = ctx.state(
         "advisories", dict
     )

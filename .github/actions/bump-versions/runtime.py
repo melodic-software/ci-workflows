@@ -1,5 +1,3 @@
-"""Shared runtime helpers, exceptions and per-run state for bump-versions."""
-
 from __future__ import annotations
 
 import base64
@@ -23,29 +21,24 @@ CURL_OPTIONS = [
 ]
 UNDATED = dt.datetime.max.replace(tzinfo=dt.UTC)
 GITHUB_COMMITTER = "noreply@github.com"
-"""Committer email of a commit GitHub itself made and signed (API commit, squash merge)."""
 
 T = TypeVar("T")
 
 
 class BumpError(Exception):
-    """A tool's bump cannot proceed; recorded as that tool's failed outcome."""
+    pass
 
 
 class RateLimitedError(Exception):
-    """GitHub or the winget CDN kept rate-limiting past the run's retries or wait budget; the
-    tool is deferred, not failed."""
+    pass
 
 
 def failure_text(exc: Exception) -> str:
-    """A BumpError's own message; any other exception also names its type."""
     return str(exc) if isinstance(exc, BumpError) else f"{type(exc).__name__}: {exc}"
 
 
 @dataclass
 class RunContext:
-    """Per-run mutable state: GitHub REST call counter and per-source caches and throttles."""
-
     api_calls: Counter[str] = field(default_factory=Counter)
     _state: dict[str, Any] = field(default_factory=dict)
 
@@ -56,11 +49,6 @@ class RunContext:
 
 
 def parse_version(text: str) -> tuple[int, ...] | None:
-    """Numeric dotted version in ASCII digits, or None for anything else (prereleases, and any
-    text or newline after the version, included).
-
-    A numeric build suffix (Temurin's `25.0.5+8`) is accepted and, as in SemVer, ignored for order.
-    """
     match = VERSION_RE.fullmatch(text)
     return tuple(int(p) for p in match.group(1).split(".")) if match else None
 
@@ -70,7 +58,6 @@ def parse_date(text: str) -> dt.datetime:
 
 
 def read_exact(path: Path) -> str:
-    """The file's text with its line endings unchanged."""
     return path.read_bytes().decode("utf-8")
 
 
@@ -83,7 +70,6 @@ def file_digest(path: Path, algo: str) -> str:
 
 
 def parse_sums(text: str) -> dict[str, list[str]]:
-    """`<hash>  <name>` lines (also `./name` and `*name`) to name -> hashes."""
     sums: dict[str, list[str]] = {}
     for line in text.splitlines():
         parts = line.split()
@@ -104,7 +90,6 @@ def lookup_sum(sums: dict[str, list[str]], name: str, algo: str) -> str:
 
 
 def nupkg_hash_matches(data: bytes, package_hash: str, algo: str) -> bool:
-    """PSGallery and NuGet PackageHash: base64 digest of the .nupkg bytes."""
     digest = hashlib.new(algo.lower(), data).digest()
     return base64.b64encode(digest).decode() == package_hash
 
@@ -142,7 +127,6 @@ def gh_json(path: str, ctx: RunContext | None = None) -> Any:
 def gh_response(
     path: str, ctx: RunContext | None = None
 ) -> tuple[int, dict[str, str], str]:
-    """One REST read with its status and lower-cased headers, error statuses included."""
     if ctx is not None:
         ctx.api_calls["rest"] += 1
     proc = run_raw(["gh", "api", "--include", path])

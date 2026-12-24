@@ -1,5 +1,3 @@
-"""Go toolchain (go.dev/dl) source type."""
-
 from __future__ import annotations
 
 import datetime as dt
@@ -14,7 +12,6 @@ GO_RELEASES = "https://go.dev/dl/?mode=json&include=all"
 
 
 def parse_releases(doc: list[dict[str, Any]]) -> list[Release]:
-    """Stable Go toolchains from go.dev/dl's JSON, undated: the listing carries no dates."""
     out: list[Release] = []
     for entry in doc:
         tag = str(entry.get("version") or "")

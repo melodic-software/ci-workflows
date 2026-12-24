@@ -1,5 +1,3 @@
-"""Unit tests for the version-bump policy: standards cooldowns, this repository's own pins and the lane gate."""
-
 from __future__ import annotations
 
 import datetime as dt
@@ -20,12 +18,6 @@ from test_helpers import needs_yq, publish_context, publish_open_bump
 
 
 class StandardsCooldownTest(unittest.TestCase):
-    """cooldownDays come from the policy file, else the standards dependabot-policy.
-
-    The standards policy is read only from the standards repository the repository's
-    docs/conventions/source-control.yaml names; a synced copy is never read.
-    """
-
     STANDARDS: ClassVar[dict[str, Any]] = {
         "schemaVersion": 2,
         "cooldownMinimumDays": 3,
@@ -226,7 +218,6 @@ class StandardsCooldownTest(unittest.TestCase):
         )
 
     def test_unreadable_standards_fails_closed(self) -> None:
-        """The real download-standards read: a ref it cannot resolve fails the run."""
         self.write(self.SYNCED_COPY, json.dumps(self.STANDARDS))
         temp = self.root / "temp"
         temp.mkdir()
@@ -320,8 +311,6 @@ OWN_POLICY = REPO / ".github" / "version-bump" / "policy.yaml"
 
 @needs_yq
 class OwnPolicyPinsTest(unittest.TestCase):
-    """This repository's own policy: every pin it names is one line a bump can rewrite."""
-
     policy: ClassVar[dict[str, Any]]
 
     @classmethod
@@ -392,8 +381,6 @@ class OwnPolicyPinsTest(unittest.TestCase):
 
 
 class LaneGateTest(unittest.TestCase):
-    """A bump arms only once both AI review lanes posted a clean verdict on its tip."""
-
     def test_publish_arms_a_bump_only_once_both_lanes_reviewed_the_tip(self) -> None:
         def verdict(lane: str, sha: str, findings: int = 0) -> str:
             body = (

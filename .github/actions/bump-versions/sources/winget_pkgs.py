@@ -1,5 +1,3 @@
-"""Windows Package Manager (winget-pkgs) source type with per-run state."""
-
 from __future__ import annotations
 
 import datetime as dt
@@ -42,7 +40,6 @@ RATE_LIMIT_BUDGET = 300.0
 WINGET_FACTS = ("InstallerType", "InstallerSwitches", "Scope", "Installer URL host")
 
 WingetEntry = tuple[str, str]
-"""A version's merged manifest in the source index: its path under WINGET_CDN and SHA256."""
 
 
 @dataclass(frozen=True)
@@ -60,8 +57,6 @@ def _meta(rel: Release) -> _WingetMeta:
 
 @dataclass
 class Throttle:
-    """One run's pacing of winget-pkgs REST reads and its budget for waiting out rate limits."""
-
     last: float = float("-inf")
     waited: float = 0.0
     deferred: str = ""
@@ -69,8 +64,6 @@ class Throttle:
 
 @dataclass
 class WingetState:
-    """All mutable winget state for one prepare run."""
-
     throttle: Throttle = field(default_factory=Throttle)
     dates: dict[str, dt.datetime] = field(default_factory=dict)
     index: tuple[dict[str, dict[str, WingetEntry]], dt.datetime] | BumpError | None = (
@@ -88,18 +81,12 @@ def _state(ctx: RunContext) -> WingetState:
 
 
 def package_dir(package: str) -> str:
-    """A package's folder in winget-pkgs: each dot of the id is a folder, under its first letter."""
     return f"manifests/{package[0].lower()}/{package.replace('.', '/')}"
 
 
 def rate_limit_wait(
     status: int, headers: dict[str, str], body: str, attempt: int
 ) -> float | None:
-    """Seconds GitHub asks a client to wait before retrying, or None for no rate limit.
-
-    In the order GitHub's REST best practices give: retry-after, then x-ratelimit-reset once
-    x-ratelimit-remaining is 0, else at least a minute, doubling on each further attempt.
-    """
     remaining = headers.get("x-ratelimit-remaining")
     if status != 429 and not (
         status == 403
@@ -116,12 +103,6 @@ def rate_limit_wait(
 
 
 def winget_rest(path: str, ctx: RunContext) -> Any:
-    """A winget-pkgs REST read, serial and WINGET_SPACING apart, retried after a rate limit.
-
-    The commits endpoint on that repository is git-backed and costly. A rate
-    limit that outlasts RATE_LIMIT_RETRIES or the run's RATE_LIMIT_BUDGET raises RateLimitedError,
-    and every later read in the run raises it too without sending a request.
-    """
     throttle = _state(ctx).throttle
     attempt = 0
     while True:
@@ -196,11 +177,6 @@ def _read_index() -> tuple[dict[str, dict[str, WingetEntry]], dt.datetime]:
 def winget_versions(
     ctx: RunContext,
 ) -> tuple[dict[str, dict[str, WingetEntry]], dt.datetime]:
-    """Every package id's versions in the community source index, read once per run.
-
-    A failed read is stored too, so every winget record in the run fails on it without
-    downloading the index again.
-    """
     state = _state(ctx)
     if state.index is None:
         try:
@@ -215,8 +191,6 @@ def winget_versions(
 def list_releases(
     source: dict[str, Any], _policy: dict[str, Any], now: dt.datetime, ctx: RunContext
 ) -> list[Release]:
-    """The package's versions in the source index, undated until date_tags reads their first
-    winget-pkgs commit; no GitHub request."""
     package = source["package"]
     versions, written = winget_versions(ctx)
     if now - written > WINGET_INDEX_MAX_AGE:
@@ -244,13 +218,6 @@ def list_releases(
 
 
 def date_release(_source: dict[str, Any], rel: Release, ctx: RunContext) -> Release:
-    """Date a version by the first commit to its folder, read once per folder in a run.
-
-    winget-pkgs lands each pull request as a squash commit GitHub makes and signs, so the
-    date is GitHub's, not an author's, and auto-merge does not wait the cooldown again from
-    the bot's commit. A version whose first commit GitHub did not make and sign stays undated,
-    so it never ages past its cooldown and later versions still move.
-    """
     state = _state(ctx)
     path = _meta(rel).path
     if path not in state.dates:
@@ -277,9 +244,6 @@ def date_release(_source: dict[str, Any], rel: Release, ctx: RunContext) -> Rele
 
 
 def load_manifest(package: str, version: str, ctx: RunContext) -> dict[str, Any]:
-    """A version's merged manifest from the winget CDN, its bytes checked against the SHA256
-    the source index records; no GitHub request. A 429 that outlasts curl's own retries
-    defers the tool and every later winget read in the run."""
     state = _state(ctx)
     if state.throttle.deferred:
         raise RateLimitedError(state.throttle.deferred)
@@ -347,12 +311,6 @@ def verify(verifier: RegistryVerifier, source: dict[str, Any], rel: Release) -> 
 def winget_facts(
     package: str, version: str, ctx: RunContext
 ) -> tuple[dict[str, dict[str, str]], str]:
-    """Each installer's facts by its identity, and the package's Publisher.
-
-    An installer is known by its Architecture and InstallerLocale. Installers sharing those
-    are told apart by Scope and InstallerType (read through the manifest-level default),
-    so list order does not matter; position only breaks a tie left after that.
-    """
     manifest = load_manifest(package, version, ctx)
     installers: list[dict[str, Any]] = manifest.get("Installers") or []
 
@@ -385,16 +343,6 @@ def winget_facts(
 def winget_changes(
     source: dict[str, Any], current: str, rel: Release, ctx: RunContext
 ) -> list[dict[str, str]]:
-    """Each installer fact that differs between the pinned and the chosen version.
-
-    Any difference sends the bump to review instead of auto-merge: a new installer type,
-    switch or scope can set the package up differently, and a new download host or publisher
-    can mean a hijacked package.
-
-    Facts are compared installer by installer for the installers both versions list; an
-    installer added or dropped shows in Installers and Installer count. A pinned version
-    the source index no longer holds cannot be compared, so it counts as changed.
-    """
     package = source["package"]
     new, new_publisher = winget_facts(package, rel.version, ctx)
     try:

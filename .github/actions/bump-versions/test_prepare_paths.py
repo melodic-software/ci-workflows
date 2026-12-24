@@ -1,5 +1,3 @@
-"""Unit tests for how prepare captures a bump's changed files and restores the tree."""
-
 from __future__ import annotations
 
 import os

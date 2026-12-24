@@ -1,5 +1,3 @@
-"""Unit tests for the security-advisory cooldown bypass (advisories.py)."""
-
 from __future__ import annotations
 
 import json
@@ -34,7 +32,6 @@ def advisory(
     package: Package = GH,
     kind: str = "reviewed",
 ) -> dict[str, Any]:
-    """One global advisory as GET /advisories lists it."""
     return {
         "ghsa_id": ghsa,
         "type": kind,
@@ -55,8 +52,6 @@ GH_ADVISORIES = [
     advisory("GHSA-4fjg-2h4q-fwg3", "< 2.97.0", "2.97.0"),
     advisory("GHSA-cg6r-mpgc-h9mm", "< 2.97.0", "2.97.0"),
 ]
-"""github.com/cli/cli/v2's GitHub-reviewed advisories as GET /advisories?type=reviewed lists
-them: three fixed in 2.97.0, one fixed in the pin 2.96.0."""
 GH_FIXED_IN_2_97 = ("GHSA-4fjg-2h4q-fwg3", "GHSA-cg6r-mpgc-h9mm", "GHSA-mm27-mwq9-fr5g")
 GH_RELEASES = [release("2.98.0", 0), release("2.97.1", 0.5), release("2.97.0", 1)]
 
@@ -72,8 +67,6 @@ def select(
 
 
 class AdvisoryBypassTest(unittest.TestCase):
-    """The oldest release fixing the reviewed advisories that affect the pin skips the cooldown."""
-
     def test_a_range_holds_the_versions_its_constraints_name(self) -> None:
         def affects(text: str | None, version: tuple[int, ...]) -> bool:
             return advisories.affects(advisory("GHSA-x", text, None), version, GH)

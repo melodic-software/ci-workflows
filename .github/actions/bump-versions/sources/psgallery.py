@@ -1,5 +1,3 @@
-"""PowerShell Gallery (OData v2) source type."""
-
 from __future__ import annotations
 
 import datetime as dt
@@ -31,7 +29,6 @@ def _meta(rel: Release) -> _PSGalleryMeta:
 
 
 def parse_page(xml_text: str) -> tuple[list[Release], str | None]:
-    """Listed, non-prerelease versions of one OData page, and the next page's URL."""
     upper = xml_text.upper()
     if "<!DOCTYPE" in upper or "<!ENTITY" in upper:
         raise BumpError(

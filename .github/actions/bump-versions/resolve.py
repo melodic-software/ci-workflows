@@ -1,5 +1,3 @@
-"""Release lookup, edit planning and per-tool resolution for bump-versions."""
-
 from __future__ import annotations
 
 import datetime as dt
@@ -24,8 +22,6 @@ from verify import Verifier
 
 @dataclass(frozen=True)
 class ResolveContext:
-    """Shared policy, clock and run state passed when resolving one tool."""
-
     policy: dict[str, Any]
     now: dt.datetime
     ctx: RunContext = field(default_factory=RunContext)
@@ -42,8 +38,6 @@ def list_releases(
     now: dt.datetime,
     ctx: RunContext | None = None,
 ) -> list[Release]:
-    """The source's releases, read once per run: tools naming one source, such as a CI pin and
-    its convention mirrors, choose from the same list. A failed read is not kept."""
     run_ctx = ctx or RunContext()
     listed: dict[str, list[Release]] = run_ctx.state("releases", dict)
     key = json.dumps(source, sort_keys=True)
@@ -58,9 +52,6 @@ def date_tags(
     current: str,
     ctx: RunContext | None = None,
 ) -> list[Release]:
-    """Read per-release dates for sources whose index omits the release's own date, only for
-    versions above the pin (github-tag and go-dev tag commit date, goproxy `.info` Time,
-    dotnet-channel GA date, winget-pkgs version folder's first commit)."""
     kind = source_type(source)
     if kind.date is None:
         return releases
@@ -79,7 +70,6 @@ def with_image(
     *,
     lookup_digest: Callable[[str, str], str | None] | None = None,
 ) -> list[Release]:
-    """Drop releases above the pin whose version has no tag in source.requireImage."""
     image = source.get("requireImage")
     if not image:
         return releases
@@ -188,11 +178,6 @@ def planned_edits(
     policy: dict[str, Any],
     ctx: RunContext | None = None,
 ) -> tuple[list[PinEdit], str]:
-    """Planned PinEdits for every scalar the bump rewrites, and the verification note.
-
-    Only a plain version (parse_version) is written: a pin or field can sit inside a command,
-    such as a convention's check-cmd, that the bot's pull request then auto-merges.
-    """
     edits, note, _ = _plan_with_verifier(tool, release, work, policy, ctx=ctx)
     return edits, note
 
@@ -203,15 +188,6 @@ def resolve_tool(
     work: Path,
     run: ResolveContext,
 ) -> list[PinEdit] | None:
-    """Fill row in place, so a failure part way keeps what was measured; the edits, if any.
-
-    Only while the cooldown holds a release back are the GitHub-reviewed global advisories of
-    the tool's package read (`advisoryPackage`, default: its source's `package` in its source
-    type's ecosystem), and only when it names one; a release they let skip the cooldown skips
-    the wait from the bot's commit too, and verification still runs. A failed read fails the
-    tool, so the run does not pass quietly and an open security-fix pull request is not closed
-    as stale.
-    """
     run_ctx = run.ctx
     scalar = pins.read_pin(tool["version"], Path(tool["file"]))
     row["current"] = policy_mod.pinned_version(tool, str(scalar))

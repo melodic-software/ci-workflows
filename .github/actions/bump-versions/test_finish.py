@@ -1,5 +1,3 @@
-"""run.sh: what prepare returns to the workflow; finish publishes when an App token was minted, then always reports."""
-
 from __future__ import annotations
 
 import json

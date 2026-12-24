@@ -1,31 +1,5 @@
 #!/usr/bin/env python3
-"""Bump pinned tool versions under a repository's version-bump policy file.
-
-prepare  resolves each tool's newest release past its cooldown, verifies it, and (unless
-         --dry-run) rewrites the pins of each bump (one tool, or the tools sharing a group),
-         runs the policy's afterBump hooks and saves the changed files per bump under --out,
-         restoring the tree.
-publish  commits each prepared bump through the API (so GitHub signs it) to
-         version-bump/<bump>, opens or updates its pull request and arms auto-merge.
-summary  writes the run's measurement table and fails when any tool failed or was deferred by
-         a GitHub rate limit, so a throttled run never passes quietly.
-
-A release waits the policy's cooldownDays for its change class (own, patch, minor, major),
-else the standards dependabot policy's. A tool's own cooldownDays wins, and an each: entry's
-overrides give one record its own tool keys, so `cooldownDays: 1` moves an official vendor's
-release a day after it publishes. The oldest release that fixes the GitHub-reviewed global
-security advisories affecting the pin, read for the tool's `advisoryPackage` (default: its
-source's package in its source type's ecosystem), skips the cooldown; a repository or
-unreviewed advisory never does. Verification runs for every bump, and one whose release
-changes what the pin had (an installer fact, a provenance attestation) waits for review.
-
-Every run writes <out>/results.json: one row per tool with the current and latest version,
-release date, days behind, the cooldown or exception applied, and the outcome, and one row
-per bump with its tools, pull request and outcome.
-
-Run from the root of the repository whose policy this is; every file named in the policy is
-relative to that root, and key and CA files are relative to the policy file.
-"""
+"""Bump pinned tool versions under a repository's version-bump policy file."""
 
 from __future__ import annotations
 

@@ -1,5 +1,3 @@
-"""Unit tests for the provenance-drop hold: a release lacking what its pin carried waits."""
-
 from __future__ import annotations
 
 import unittest
@@ -12,8 +10,6 @@ from test_bump import NOW, POLICY, ReviewedLanesCase, bump
 
 
 class ProvenanceDropTest(ReviewedLanesCase):
-    """A release lacking the provenance attestation its pin carried waits for review."""
-
     def setUp(self) -> None:
         super().setUp()
         self.ctx = runtime.RunContext()

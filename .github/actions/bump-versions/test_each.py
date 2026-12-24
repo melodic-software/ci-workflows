@@ -1,5 +1,3 @@
-"""Unit tests for each: entries: one tool per record, and per-record overrides."""
-
 from __future__ import annotations
 
 import json
@@ -19,8 +17,6 @@ from test_winget import EACH_YAML, WINGET
 
 @needs_yq
 class EachTest(unittest.TestCase):
-    """`each:` expands one policy entry into a tool per record of a YAML or JSON list."""
-
     YAML: ClassVar[dict[str, Any]] = EACH_YAML
     JSON: ClassVar[dict[str, Any]] = {
         **YAML,
@@ -145,8 +141,6 @@ class EachTest(unittest.TestCase):
 
 @needs_yq
 class FastTrackTest(unittest.TestCase):
-    """An each: record's overrides give an official vendor's package a zero-day cooldown."""
-
     ENTRY: ClassVar[dict[str, Any]] = {
         **EACH_YAML,
         "where": {"updates": "lock"},

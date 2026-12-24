@@ -4,6 +4,12 @@ description: >-
   Call with command prepare under a read-only token, then, when prepared-count is above zero,
   mint an App token, then call with command finish (if: !cancelled()) to publish, write the
   summary and upload the results. finish publishes only when it gets the App token's app-slug.
+  In the policy file, cooldownDays on a tool wins over cooldownDays of the policy, which wins
+  over the standards dependabot policy. line keeps a tool on its release line: major (below 1.0
+  also the same minor), any-minor (the same first number) or minor. A release that fixes a
+  GitHub-reviewed security advisory on the pinned version skips the cooldown; advisoryPackage
+  names the package to look up when it is not the source's own. An entry with each becomes one
+  tool per record of a list: where selects the records, and overrides sets keys for one record.
 
 inputs:
   command:

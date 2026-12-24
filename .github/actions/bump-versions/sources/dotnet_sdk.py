@@ -1,5 +1,3 @@
-""".NET SDK release source type."""
-
 from __future__ import annotations
 
 import datetime as dt
@@ -28,7 +26,6 @@ def _meta(rel: Release) -> _DotnetSdkMeta:
 
 
 def parse_releases(doc: dict[str, Any], channel: str) -> list[Release]:
-    """Stable SDK versions in one channel's releases.json, dated by their runtime release."""
     out: list[Release] = []
     for item in doc.get("releases", []):
         date = str(item.get("release-date") or "")
@@ -53,7 +50,6 @@ def list_releases(
     _now: dt.datetime,
     _ctx: RunContext,
 ) -> list[Release]:
-    """Every stable SDK of each supported channel, from each channel's releases.json."""
     out: list[Release] = []
     for entry in supported_channels(read_index()):
         doc = runtime.http_json(entry.releases_json)

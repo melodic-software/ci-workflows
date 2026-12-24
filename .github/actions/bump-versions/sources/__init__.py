@@ -1,9 +1,3 @@
-"""Auto-discovered registry of bump-versions source types.
-
-Adding a source type requires only adding one module in this package that defines a
-module-level ``SOURCE: SourceType``.
-"""
-
 from __future__ import annotations
 
 import importlib
@@ -22,7 +16,6 @@ def load_sources(
     package_paths: Iterable[str] | None = None,
     package_name: str = __name__,
 ) -> dict[str, SourceType]:
-    """Discover every source module exporting ``SOURCE`` under ``package_paths``."""
     registry: dict[str, SourceType] = {}
     paths = list(__path__) if package_paths is None else list(package_paths)
     for info in pkgutil.iter_modules(paths):
@@ -38,7 +31,6 @@ def load_sources(
 
 
 def reload() -> dict[str, SourceType]:
-    """Refresh ``SOURCES`` in place from the discovered source modules."""
     discovered = load_sources()
     SOURCES.clear()
     SOURCES.update(discovered)
@@ -46,7 +38,6 @@ def reload() -> dict[str, SourceType]:
 
 
 def source_type(source: dict[str, Any]) -> SourceType:
-    """Resolve ``source['type']`` or fail with a consistent ``BumpError``."""
     kind = source.get("type")
     if not isinstance(kind, str) or kind not in SOURCES:
         raise BumpError(f"unknown source type {kind}")
@@ -54,7 +45,6 @@ def source_type(source: dict[str, Any]) -> SourceType:
 
 
 def author_dated() -> frozenset[str]:
-    """Names of source types whose release dates are set by commit authors."""
     return frozenset(name for name, st in SOURCES.items() if st.author_dated)
 
 

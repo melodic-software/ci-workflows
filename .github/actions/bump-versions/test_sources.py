@@ -1,5 +1,3 @@
-"""Unit tests for the version-bump sources: release lists, registry metadata and publisher checks."""
-
 from __future__ import annotations
 
 import base64
@@ -34,8 +32,6 @@ from test_helpers import require_non_none as _require
 
 
 class ListedOncePerRunTest(unittest.TestCase):
-    """Tools that name one source read its releases once per run."""
-
     SOURCE: ClassVar[dict[str, Any]] = {"type": "github-release", "repo": "o/tool"}
     REPLY = (
         '[{"tag_name": "1.2.0", "draft": false, "prerelease": false,'
@@ -182,7 +178,6 @@ class DotnetChannelTest(unittest.TestCase):
             )
 
     def verified(self, doc: dict[str, Any]) -> Any:
-        """The newest channel's verifier once its registry check passed on doc."""
         rel = dotnet_channel.parse_releases(self.INDEX)[0]
         with (
             tempfile.TemporaryDirectory() as tmp,
@@ -431,8 +426,6 @@ class AdoptiumTest(unittest.TestCase):
 
 
 class SourceRegistryContractTest(unittest.TestCase):
-    """Unknown source types fail uniformly, and adding a source edits only one module."""
-
     def test_unknown_source_type_fails_with_the_same_error_at_every_step(self) -> None:
         unknown = {"type": "nonexistent-registry"}
         rel = bump.Release("1.0.0", "v1.0.0", NOW)
