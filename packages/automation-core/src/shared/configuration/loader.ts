@@ -3,6 +3,7 @@ import { parseCapabilitiesConfig } from "./capability-parsers.ts";
 import { parseConventionsConfig } from "./conventions-parser.ts";
 import { DEFAULT_AUTOMATION_CONFIG, DEFAULT_CONFIG_PATH } from "./defaults.ts";
 import { parseExecutionSeam } from "./execution-seam-parser.ts";
+import { invalidJsonMessage } from "./json-syntax.ts";
 import {
   parseChecksConfig,
   parsePipelineConfig,
@@ -24,6 +25,7 @@ import {
   ConfigValidationError,
   isAddress,
   isPlainObject,
+  rejectFound,
   requireSchemaVersion,
   unknownKeyMessage,
   validateRawRootObject,
@@ -110,12 +112,17 @@ function collectVendorExtensions(
 
 function checkSchemaAddress(value: unknown, rejections: Rejection[]): void {
   if (value === undefined || isAddress(value)) return;
-  rejections.push({
-    path: "$schema",
-    message:
-      "Expected the address of the schema. Fix: copy the $schema line of automation.json in melodic-software/ci-workflows. Not a fix: a path in this repository",
-    code: "invalid-url",
-  });
+  rejectFound(
+    value,
+    "$schema",
+    {
+      expected: "the address of the schema",
+      fix: "copy the $schema line of automation.json in melodic-software/ci-workflows",
+      notAFix: "a path in this repository",
+      code: "invalid-url",
+    },
+    rejections,
+  );
 }
 
 function decodeRawInput(
@@ -135,10 +142,10 @@ function decodeRawInput(
   if (opts.jsonText !== undefined) {
     try {
       return { raw: JSON.parse(opts.jsonText), options: opts };
-    } catch (error) {
+    } catch {
       rejections.push({
         path: "$",
-        message: `Invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
+        message: invalidJsonMessage(opts.jsonText),
         code: "invalid-json",
       });
       return { raw: undefined, options: opts };

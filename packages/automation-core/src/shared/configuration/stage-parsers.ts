@@ -8,6 +8,7 @@ import {
   parseStageIncrementalConfig,
   pickStageExtensionPolicyFields,
 } from "./extension-stage-parsers.ts";
+import { COMMAND_RULES, readOptionalStringArray } from "./list-readers.ts";
 import { parseSemanticClassifierConfig } from "./policy-cascade-parsers.ts";
 import { rejectUnknownStageKeys } from "./stage-fields.ts";
 import {
@@ -24,16 +25,14 @@ import type {
   StageProfileConfig,
 } from "./types.ts";
 import {
-  COMMAND_RULES,
+  acceptsObject,
   DEFAULT_THEN_APPLIES,
-  isPlainObject,
   KEBAB_CASE,
   readObject,
   readOptionalBoolean,
   readOptionalEnumValue,
   readOptionalInteger,
   readOptionalString,
-  readOptionalStringArray,
   readShapedText,
   rejectUnknownKeys,
 } from "./validators.ts";
@@ -117,14 +116,7 @@ export function parseSingleExecutionStage(
   rejections: Rejection[],
 ): StageExecutionConfig {
   const path = `${mapPath}.${stageId}`;
-  if (!isPlainObject(rawStage)) {
-    rejections.push({
-      path,
-      message: "Expected stage object",
-      code: "invalid-object",
-    });
-    return base;
-  }
+  if (!acceptsObject(rawStage, path, "stage", rejections)) return base;
   rejectUnknownStageKeys(rawStage, mapPath, stageId, rejections);
   const { enabled, mode } = resolveStageEnabledAndMode({
     rawStage,
@@ -233,14 +225,8 @@ export function parseStageConfigurations(
     policyStages[canonicalId] = mergePolicyFromExecution(prevPolicy, execConfig);
   }
   const overrides = rawStages === undefined ? {} : rawStages;
-  if (!isPlainObject(overrides)) {
-    rejections.push({
-      path: "stages",
-      message: "Expected stages map object",
-      code: "invalid-object",
-    });
+  if (!acceptsObject(overrides, "stages", "stages", rejections))
     return { policyStages, executionStages };
-  }
   for (const [stageId, rawStage] of acceptedStageEntries(overrides, "stages", rejections)) {
     const canonicalId = normalizeStageKey(stageId);
     const baseExec = executionStages[canonicalId] ?? {};

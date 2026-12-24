@@ -1,7 +1,7 @@
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
 import type { Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
-  isPlainObject,
+  acceptsObject,
   readObject,
   readOptionalBoolean,
   readShapedText,
@@ -35,14 +35,7 @@ export function parseInvestigationConfig(
   if (raw === undefined) {
     return defaults;
   }
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "investigation",
-      message: "Expected investigation to be an object",
-      code: "invalid-object",
-    });
-    return defaults;
-  }
+  if (!acceptsObject(raw, "investigation", "investigation", rejections)) return defaults;
   rejectUnknownKeys(raw, INVESTIGATION_KEYS, "investigation", rejections, "investigation property");
   return {
     enabled: readOptionalBoolean(raw, "enabled", "investigation", rejections) ?? defaults.enabled,

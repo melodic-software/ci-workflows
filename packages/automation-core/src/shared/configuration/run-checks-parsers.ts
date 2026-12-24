@@ -5,12 +5,12 @@ import type {
 } from "#shared/kernel/index.ts";
 
 import { parseCheckSwitch } from "./check-off-reason.ts";
+import { isTextList, rejectBlankItem, rejectRepeatedItem } from "./list-readers.ts";
 import type { Rejection } from "./types.ts";
 import {
   DEFAULT_THEN_APPLIES,
   type FieldReader,
   type FieldReaders,
-  isNonBlankString,
   isPlainObject,
   parseSection,
   readBoolean,
@@ -18,6 +18,7 @@ import {
   readEnumValue,
   readOneOf,
   readWhen,
+  rejectFound,
   STATIC_ANALYSIS_MODES,
   unknownKeyMessage,
 } from "./validators.ts";
@@ -42,19 +43,27 @@ const LINE_CAP_MODE_SPEC = {
 const readLineCapMode: FieldReader<"auto" | "enforcing"> = (value, path, rejections) =>
   readEnumValue(value, path, LINE_CAP_MODE_SPEC, rejections);
 
-const readString = readWhen(
-  (value) => typeof value === "string",
-  "Expected string",
-  "invalid-string",
-);
+const readString = readWhen((value) => typeof value === "string", {
+  expected: "text",
+  fix: "write one text in quotes",
+  notAFix: DEFAULT_THEN_APPLIES,
+  code: "invalid-string",
+});
 
-const readStringOrArray = readWhen(
-  (value): value is StringOrStringArray =>
-    typeof value === "string" ||
-    (Array.isArray(value) && value.every(isNonBlankString) && new Set(value).size === value.length),
-  "Expected string or array of distinct non-empty strings",
-  "invalid-string-or-array",
-);
+const TEXT_OR_TEXTS = {
+  expected: "one text, or a list of texts",
+  fix: "write one text in quotes, or each text inside one pair of square brackets",
+  notAFix: DEFAULT_THEN_APPLIES,
+  code: "invalid-string-or-array",
+};
+
+const readStringOrArray: FieldReader<StringOrStringArray> = (value, path, rejections) => {
+  if (typeof value === "string") return value;
+  if (!isTextList(value)) return rejectFound(value, path, TEXT_OR_TEXTS, rejections);
+  const isRejected =
+    rejectBlankItem(value, path, rejections) || rejectRepeatedItem(value, path, rejections);
+  return isRejected ? undefined : value;
+};
 
 function readToolSwitch(
   value: unknown,
@@ -62,13 +71,17 @@ function readToolSwitch(
   rejections: Rejection[],
 ): boolean | undefined {
   if (!isPlainObject(value)) return readCheckSwitch(value, path, rejections);
-  rejections.push({
+  return rejectFound(
+    value,
     path,
-    message:
-      "Expected true or false. Fix: write the object under this tool's name in checks.staticAnalysis.tools, and delete this setting. Not a fix: false without its reason",
-    code: "invalid-boolean",
-  });
-  return undefined;
+    {
+      expected: "true or false",
+      fix: "write the object under this tool's name in checks.staticAnalysis.tools, and delete this setting",
+      notAFix: "false without its reason",
+      code: "invalid-boolean",
+    },
+    rejections,
+  );
 }
 
 function readMaxFindings(
@@ -79,13 +92,17 @@ function readMaxFindings(
   const isCount = typeof value === "number" && Number.isInteger(value) && value >= 0;
   if (isCount) return String(value);
   if (typeof value === "string" && /^\d*$/u.test(value)) return value;
-  rejections.push({
+  return rejectFound(
+    value,
     path,
-    message:
-      "Expected a whole number of 0 or more. Fix: write the highest number of comment findings that a full run may have. Not a fix: raising it to pass new findings",
-    code: "invalid-integer",
-  });
-  return undefined;
+    {
+      expected: "a whole number of 0 or more",
+      fix: "write the highest number of comment findings that a full run may have",
+      notAFix: "raising it to pass new findings",
+      code: "invalid-integer",
+    },
+    rejections,
+  );
 }
 
 const RUN_CHECKS_READERS: FieldReaders<RunChecksConfig> = {

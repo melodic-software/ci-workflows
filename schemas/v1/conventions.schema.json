@@ -5,7 +5,11 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
-    "standardsRepository": { "type": "string", "pattern": "\\S" },
+    "standardsRepository": {
+      "type": "string",
+      "pattern": "^(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+|none|false)$",
+      "description": "<owner>/<repo> of the standards repository, \"none\" or \"false\""
+    },
     "sourceControl": {
       "type": "object",
       "additionalProperties": false,
