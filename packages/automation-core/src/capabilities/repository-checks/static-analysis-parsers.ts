@@ -148,16 +148,21 @@ export function parseRuffJsonFindings(
       filename?: string;
       code?: string;
       message?: string;
+      cell?: number | null;
       location?: { row?: number };
     };
     const line = typeof row.location?.row === "number" ? row.location.row : undefined;
+    const message = String(row.message || "ruff finding");
+    const isInNotebookCell = typeof row.cell === "number";
     findings.push(
       Object.freeze({
         tool: "ruff" as const,
         file: normalizeFindingPath(String(row.filename || "unknown"), rootDir),
-        ...(line === undefined ? {} : { line }),
+        ...(line === undefined || isInNotebookCell ? {} : { line }),
         code: String(row.code || "RUFF"),
-        message: String(row.message || "ruff finding"),
+        message: isInNotebookCell
+          ? `cell ${String(row.cell)}, line ${String(line)}: ${message}`
+          : message,
       }),
     );
   }

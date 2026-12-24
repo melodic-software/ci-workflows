@@ -228,16 +228,30 @@ test("ruff reports an unformatted file as the rule format, and a formatted file 
   assert.deepEqual(blockedRules(run()), ["bad.py format"]);
 });
 
-test("ruff judges stubs and notebooks too", (t) => {
+function notebook(...sources) {
   const cell = { cell_type: "code", metadata: {}, outputs: [], execution_count: null };
-  const notebook = { cells: [{ ...cell, source: [UNFORMATTED] }], metadata: {}, nbformat: 4 };
+  const cells = sources.map((source) => ({ ...cell, source: [source] }));
+  return JSON.stringify({ cells, metadata: {}, nbformat: 4, nbformat_minor: 5 });
+}
+
+test("ruff judges stubs and notebooks too", (t) => {
   const { run } = checkFormatFixture(t, {
-    files: {
-      "a.pyi": "x : int\n",
-      "b.ipynb": JSON.stringify({ ...notebook, nbformat_minor: 5 }),
-    },
+    files: { "a.pyi": "x : int\n", "b.ipynb": notebook(UNFORMATTED) },
   });
   assert.deepEqual(new Set(blockedRules(run())), new Set(["a.pyi format", "b.ipynb format"]));
+});
+
+test("ruff names the cell of a notebook finding, and no line of the notebook file", (t) => {
+  const { run } = checkFormatFixture(t, {
+    files: { "a.ipynb": notebook("x = 1\nprint(missing)", "print(missing)") },
+  });
+  assert.deepEqual(
+    run().blockingFindings.map(({ code, line, message }) => [code, line, message]),
+    [
+      ["F821", undefined, "cell 1, line 2: Undefined name `missing`"],
+      ["F821", undefined, "cell 2, line 1: Undefined name `missing`"],
+    ],
+  );
 });
 
 test("the fix that the format finding names clears it, with the settings that judged the file", (t) => {
@@ -352,15 +366,16 @@ test("ruff reports a syntax error once, not again from the format pass", (t) => 
 
 test("ruff reports an unreadable file once, whichever pass sees it", (t) => {
   const unreadable = Buffer.from([0x78, 0xff]);
-  for (const { files, expected } of [
+  for (const { files, expected, name = "app.py" } of [
     { files: {}, expected: ["app.py E902"] },
+    { files: {}, name: "app.ipynb", expected: ["app.ipynb invalid-syntax"] },
     {
       files: { "ruff.toml": '[lint]\nselect = ["I"]\n' },
       expected: ["app.py io"],
     },
   ]) {
     const { run } = checkFormatFixture(t, {
-      files: { ...files, "app.py": unreadable },
+      files: { ...files, [name]: unreadable },
     });
     assert.deepEqual(blockedRules(run()), expected);
   }

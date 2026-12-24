@@ -13,9 +13,9 @@ import { readActionVersion, resolveUvTool } from "./pinned-tool.mjs";
 
 export const RUFF = { binary: "ruff", version: readActionVersion("ruff") };
 const COMPLEXITY_RULE_CODES = Object.freeze(["C901", "PLR0913"]);
-const LINT_CODE_BY_FORMAT_CODE = Object.freeze({
-  "invalid-syntax": "invalid-syntax",
-  io: "E902",
+const LINT_CODES_BY_FORMAT_CODE = Object.freeze({
+  "invalid-syntax": ["invalid-syntax"],
+  io: ["E902", "invalid-syntax"],
 });
 const MIN_RUFF_PYTHON_MINOR = 7;
 const MAX_RUFF_PYTHON_MINOR = 15;
@@ -375,7 +375,7 @@ function withoutLintDuplicates(formatFindings, lintFindings) {
   return formatFindings.filter(
     ({ file, code }) =>
       !lintFindings.some(
-        (lint) => lint.file === file && lint.code === LINT_CODE_BY_FORMAT_CODE[code],
+        (lint) => lint.file === file && LINT_CODES_BY_FORMAT_CODE[code]?.includes(lint.code),
       ),
   );
 }
