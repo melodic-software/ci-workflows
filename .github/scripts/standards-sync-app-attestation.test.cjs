@@ -16,7 +16,12 @@ const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const privateKeyPem = privateKey.export({ type: "pkcs8", format: "pem" });
 
 function repositoryEntry(fullName, id) {
-  return { id, full_name: fullName, owner: { login: "melodic-software" } };
+  return {
+    id,
+    full_name: fullName,
+    owner: { login: "melodic-software" },
+    visibility: "public",
+  };
 }
 
 function repository(name, id) {
@@ -239,6 +244,22 @@ test("an active repository that is no target gives a warning, not a failed attes
     result.warnings[0],
     /without shared files: melodic-software\/excess\. Add each one/u,
   );
+});
+
+test("the warning counts a repository that is not public and never names it", async () => {
+  const result = await runAttestation({
+    pages: pageOf(
+      repository("repository-1", 1),
+      repository("repository-2", 2),
+      repository("excess", 3),
+      { ...repository("secret-game", 4), visibility: "private" },
+      { ...repository("unknown-state", 5), visibility: undefined },
+    ),
+  });
+  assert.deepEqual(result.warnings, [
+    "Active repositories without shared files: melodic-software/excess, 2 not public. Add each one to the sync manifest.",
+  ]);
+  assert.doesNotMatch(JSON.stringify([result.info, result.outputs]), /secret-game|unknown-state/u);
 });
 
 test("a trust root that is no target fails the whole attestation", async () => {

@@ -22,7 +22,7 @@ export function checkSyncTargetAccess(
 
   if (unreachable.some((entry) => entry === target)) {
     writeStdout(
-      `::error::The melodic-standards-sync App cannot reach ${target}: select it under Repository access on installation 144867070, then re-run all jobs (a re-run of this job alone reuses the old attestation), or let the next sync carry it.\n`,
+      `::error::The melodic-standards-sync App cannot reach ${target}: check that the repository exists and that the sync manifest has its current name, then re-run all jobs (a re-run of this job alone reuses the old attestation), or let the next sync carry it.\n`,
     );
     return 1;
   }

@@ -158,6 +158,7 @@ async function attestStandardsSyncApp({
   }
 
   const archived = new Set();
+  const publicNames = new Set();
   const readRepositorySnapshot = async () => {
     const seenIds = new Set();
     const snapshot = new Set();
@@ -214,6 +215,9 @@ async function attestStandardsSyncApp({
         if (repository.archived) {
           archived.add(fullName);
         }
+        if (repository.visibility === "public") {
+          publicNames.add(fullName);
+        }
       }
       if (snapshot.size > totalCount) {
         fail(`repository pagination exceeded total_count on page ${page}`);
@@ -256,8 +260,11 @@ async function attestStandardsSyncApp({
     );
   }
   if (untargeted.length > 0) {
+    const named = untargeted.filter((repository) => publicNames.has(repository));
+    const hidden = untargeted.length - named.length;
+    const list = [...named, ...(hidden > 0 ? [`${hidden} not public`] : [])].join(", ");
     core.warning(
-      `Active repositories without shared files: ${untargeted.join(", ")}. Add each one to the sync manifest.`,
+      `Active repositories without shared files: ${list}. Add each one to the sync manifest.`,
     );
   }
   core.info(
