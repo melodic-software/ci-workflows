@@ -3,11 +3,6 @@ name: PR Review Resolve Trigger
 on:
   workflow_call:
     inputs:
-      event-name:
-        description: GitHub Actions event name; defaults to github.event_name when empty.
-        required: false
-        type: string
-        default: ''
       verify-proceed:
         description: Output of `verify-trigger` (`true` on verified `workflow_dispatch`).
         required: false
@@ -58,7 +53,7 @@ jobs:
         id: resolve
         uses: $/.github/actions/resolve-pr-review-trigger
         with:
-          event-name: ${{ inputs.event-name || github.event_name }}
+          event-name: ${{ github.event_name }}
           verify-proceed: ${{ inputs.verify-proceed }}
           pr-number: ${{ inputs.pr-number }}
           head-sha: ${{ inputs.head-sha }}
