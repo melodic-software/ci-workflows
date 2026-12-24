@@ -69,10 +69,13 @@ async function checkQueue({ github, core, env }) {
   const prList = queued.map((pull) => `#${pull.number} (${pull.url})`).join(", ");
   const message =
     `Deferred sync for ${owner}/${repo}: ${prList} on ${headRefName} is already in the merge queue ` +
-    "(state: queued), so this run changed nothing there. Fix: when that pull request has left the queue, " +
-    `run Maintenance Sync Standards in melodic-software/standards with dry-run off and targets ${owner}/${repo}. ` +
-    "For a private repository the nightly run does the same. Not a fix for a public one: waiting, because " +
-    "it is synced only when a push to standards main affects it.";
+    "(state: queued), so this run changed nothing there. The next nightly run of Maintenance Sync Standards " +
+    "in melodic-software/standards that starts after that pull request has left the queue repeats the sync if " +
+    "it is still needed. That run syncs nothing while the newest run of a workflow on any open public sync " +
+    "pull request failed or was cancelled; its error then names the pull request to fix. Fix, if the sync " +
+    "cannot wait: when that pull request has left the queue, start the workflow by hand with dry-run off and " +
+    `targets ${owner}/${repo}. Not a fix: editing the synced files in ${owner}/${repo}, because the next sync ` +
+    "overwrites them.";
   core.info(message);
   await core.summary.addRaw(`${message}\n`).write();
 }
