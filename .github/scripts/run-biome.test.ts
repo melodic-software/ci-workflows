@@ -20,13 +20,20 @@ function repository(t: TestContext, standards: Readonly<Record<string, object>>)
     fs.writeFileSync(path.join(rules, file), JSON.stringify(content));
   }
   fs.writeFileSync(path.join(rootDir, "biome.json"), JSON.stringify({ root: true }));
-  for (const file of ["kept.ts", "left-out.ts", "data.json", "package-lock.json", "notes.md"]) {
+  for (const file of [
+    "kept.ts",
+    "left-out.ts",
+    "ignored.ts",
+    "data.json",
+    "package-lock.json",
+    "notes.md",
+  ]) {
     fs.writeFileSync(path.join(rootDir, file), "");
   }
   writePinnedTool(
     bin,
     "biome",
-    `#!${process.execPath}\nconst fs = require("node:fs");\nconst args = process.argv.slice(2);\nconst config = args.find((arg) => arg.startsWith("--config-path=")).slice(14);\nfs.writeFileSync(process.env.CALL, JSON.stringify({ args: args.filter((arg) => !arg.startsWith("--config-path=")), extends: JSON.parse(fs.readFileSync(config, "utf8")).extends }));\nprocess.exit(3);\n`,
+    `#!${process.execPath}\nconst fs = require("node:fs");\nconst args = process.argv.slice(2);\nif (args.includes("--verbose")) {\n  if (process.env.CONFIG_ERROR) process.exit(console.error("unknown key"));\n  const files = args.filter((arg) => /^[^-].*[.]/u.test(arg) && !arg.startsWith("ignored"));\n  console.log(["  i Files processed:", "  ", ...files.map((file) => "  - " + file), "  ", "  i Files fixed:"].join("\\n"));\n  process.exit(1);\n}\nconst config = args.find((arg) => arg.startsWith("--config-path=")).slice(14);\nfs.writeFileSync(process.env.CALL, JSON.stringify({ args: args.filter((arg) => !arg.startsWith("--config-path=")), extends: JSON.parse(fs.readFileSync(config, "utf8")).extends }));\nprocess.exit(3);\n`,
   );
   const call = path.join(root, "call.json");
   const env = {
@@ -50,7 +57,7 @@ test("layers the rules as CI does, passes the chosen files that CI checks and re
     "biome.json": {},
     "biome-complexity.json": {},
   });
-  const args = ["check", "--write", "--", ":(exclude)left-out.ts"];
+  const args = ["check", "--write", "--", ":(exclude)left-out.ts", ":!ignored.ts"];
   assert.equal(runBiome({ rootDir, standardsDir, env, args }), 3);
   assert.deepEqual(readCall(), {
     args: ["check", "--write", "--no-errors-on-unmatched", "data.json", "kept.ts"],
@@ -92,4 +99,47 @@ test("refuses a path or a spaced option value before the separator instead of ru
     "--no-errors-on-unmatched",
     "kept.ts",
   ]);
+});
+
+test("refuses a pathspec that selects no file for Biome, and a separator with nothing after it", (t) => {
+  const { rootDir, standardsDir, env, readCall } = repository(t, { "biome.json": {} });
+  const run = (...args: string[]) => runBiome({ rootDir, standardsDir, env, args });
+  const refusal = (pathspec: string) => ({
+    message: new RegExp(`: no tracked file .* matches "${pathspec}"\\. Fix: `, "u"),
+  });
+  fs.writeFileSync(path.join(rootDir, "new.ts"), "");
+  for (const unmatched of ["kep.ts", "new.ts", "notes.md", "biome.json", "package-lock.json"]) {
+    assert.throws(() => run("lint", "--", "kept.ts", unmatched), refusal(unmatched));
+  }
+  assert.throws(
+    () => run("lint", "--", "kept.ts", ":!kept.ts"),
+    /"kept\.ts" ":!kept\.ts" together select no file, .* Fix: correct or remove that exclude/u,
+  );
+  for (const empty of [["--"], ["--", ""], ["--", "kept.ts", ""]]) {
+    assert.throws(() => run("format", "--write", ...empty), /empty argument, .* "--"\. Fix: /u);
+  }
+  assert.throws(readCall, { code: "ENOENT" });
+  execFileSync("git", ["add", "new.ts"], { cwd: rootDir });
+  assert.equal(run("lint", "--", "new.ts"), 3);
+  assert.deepEqual(readCall().args, ["lint", "--no-errors-on-unmatched", "new.ts"]);
+});
+
+test("refuses a pathspec whose every file Biome ignores, even next to one that it checks", (t) => {
+  const { rootDir, standardsDir, env, readCall } = repository(t, { "biome.json": {} });
+  const run = (...args: string[]) => runBiome({ rootDir, standardsDir, env, args });
+  const refusal = /: Biome skips every file selected by "ignored\.ts"/u;
+  assert.throws(() => run("format", "--write", "--", "kept.ts", "ignored.ts"), refusal);
+  assert.throws(() => run("lint", "--", "ignored.ts", "kept.ts", ":!kept.ts"), refusal);
+  assert.throws(readCall, { code: "ENOENT" });
+  assert.equal(run("lint", "--", "."), 3);
+  assert.equal(run("lint"), 3);
+});
+
+test("passes on Biome's error when Biome lists no files", (t) => {
+  const { rootDir, standardsDir, env } = repository(t, { "biome.json": {} });
+  const args = ["lint", "--", "kept.ts"];
+  assert.throws(
+    () => runBiome({ rootDir, standardsDir, env: { ...env, CONFIG_ERROR: "1" }, args }),
+    /did not list the files .*\nunknown key/su,
+  );
 });

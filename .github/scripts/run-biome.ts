@@ -1,4 +1,9 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import {
+  execFileSync,
+  type SpawnSyncReturns,
+  type StdioOptions,
+  spawnSync,
+} from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -13,6 +18,7 @@ import {
 const USAGE =
   "Usage: npm run biome -- <biome command> [biome options] [-- <git pathspec>...]\n" +
   "npm removes the first --, so a pathspec needs the second one.";
+const RUNS_ON_EVERY_FILE = "because Biome then runs on every tracked file";
 
 export interface BiomeRun {
   readonly rootDir: string;
@@ -25,7 +31,65 @@ function refuseMisplacedArguments(biomeArgs: readonly string[]): void {
   const misplaced = biomeArgs.filter((arg) => !arg.startsWith("-")).slice(1);
   if (misplaced.length === 0) return;
   throw new Error(
-    `run-biome.ts did not start Biome: ${misplaced.map((arg) => JSON.stringify(arg)).join(", ")} stands before "--", where only the Biome command and its options may stand. Fix: put paths after "--", and write the value of an option as --option=value. A Biome command that takes an argument of its own, such as search, does not work here: start biome itself. Not a fix: leaving the path out, because Biome then runs on every tracked file.\n${USAGE}`,
+    `run-biome.ts did not start Biome: ${misplaced.map((arg) => JSON.stringify(arg)).join(", ")} stands before "--", where only the Biome command and its options may stand. Fix: put paths after "--", and write the value of an option as --option=value. A Biome command that takes an argument of its own, such as search, does not work here: start biome itself. Not a fix: leaving the path out, ${RUNS_ON_EVERY_FILE}.\n${USAGE}`,
+  );
+}
+
+const quoteAll = (args: readonly string[]) => args.map((arg) => JSON.stringify(arg)).join(" ");
+
+function refuseEmptyPathspecs(args: readonly string[]): void {
+  const pathspecs = args.slice(args.indexOf("--") + 1);
+  if (!args.includes("--") || (pathspecs.length > 0 && !pathspecs.includes(""))) return;
+  throw new Error(
+    `run-biome.ts did not start Biome: nothing, or an empty argument, stands after "--". Fix: put the paths to check after it; if a variable or a command should have filled them in, correct that. Leave "--" out only to run on every tracked file. Not a fix: leaving it out when you mean certain files, ${RUNS_ON_EVERY_FILE}.\n${USAGE}`,
+  );
+}
+
+type ListFiles = (pathspecs: readonly string[]) => readonly string[];
+
+function chooseFiles(
+  rootDir: string,
+  listFiles: ListFiles,
+  pathspecs: readonly string[],
+): readonly string[] {
+  const files = listFiles(pathspecs);
+  const unmatched = pathspecs.filter((pathspec) => listFiles([pathspec]).length === 0);
+  if (unmatched.length > 0) {
+    throw new Error(
+      `run-biome.ts did not start Biome: no tracked file in ${rootDir} that Biome checks matches ${quoteAll(unmatched)}. Fix: correct the path, or run "git add" on a new file first. Biome checks only JS, TS, CSS and JSON files here, and no lockfile or Biome configuration: leave out the path of any other file. Not a fix: leaving out every path, ${RUNS_ON_EVERY_FILE}.\n${USAGE}`,
+    );
+  }
+  if (files.length === 0 && pathspecs.length > 0) {
+    throw new Error(
+      `run-biome.ts did not start Biome: ${quoteAll(pathspecs)} together select no file, because an exclude pathspec removes every file that the others select. Fix: correct or remove that exclude pathspec. Not a fix: leaving out every path, ${RUNS_ON_EVERY_FILE}.\n${USAGE}`,
+    );
+  }
+  return files;
+}
+
+function readCheckedFiles({ stdout, stderr }: SpawnSyncReturns<string>): ReadonlySet<string> {
+  const [, list] = /Files processed:\n(.*?)Files fixed:/su.exec(stdout) ?? [];
+  if (list === undefined) {
+    throw new Error(
+      `run-biome.ts stopped: Biome did not list the files that it checks. Fix: correct the error that Biome reports below. If it reports none, its output has changed: adapt readCheckedFiles in run-biome.ts. Not a fix: leaving out every path, ${RUNS_ON_EVERY_FILE}.\n${stderr}`,
+    );
+  }
+  return new Set([...list.matchAll(/^ {2}- (.+)$/gmu)].map(([, file = ""]) => file));
+}
+
+function refuseIgnoredFiles(
+  listFiles: ListFiles,
+  pathspecs: readonly string[],
+  files: readonly string[],
+  checked: ReadonlySet<string>,
+): void {
+  const ignored = pathspecs.filter((pathspec) => {
+    const selected = listFiles([pathspec]).filter((file) => files.includes(file));
+    return selected.length > 0 && !selected.some((file) => checked.has(file));
+  });
+  if (ignored.length === 0) return;
+  throw new Error(
+    `run-biome.ts stopped: Biome skips every file selected by ${quoteAll(ignored)}. Fix: leave out the path if the file is deleted, is a symbolic link, or is one that biome.json leaves out on purpose. If Biome should check the file, correct "files.includes" in biome.json or the .gitignore or .ignore rule that hides it. Not a fix: leaving out every path, ${RUNS_ON_EVERY_FILE}.\n${USAGE}`,
   );
 }
 
@@ -34,35 +98,46 @@ export function runBiome({ rootDir, standardsDir, args, env = process.env }: Bio
   const biomeArgs = args.slice(0, separator);
   if (biomeArgs.length === 0) throw new Error(USAGE);
   refuseMisplacedArguments(biomeArgs);
+  refuseEmptyPathspecs(args);
+  const pathspecs = args.slice(separator + 1);
+  const listFiles: ListFiles = (chosen) =>
+    execFileSync("git", ["ls-files", "-z", "--", ...chosen], {
+      cwd: rootDir,
+      encoding: "utf8",
+      env,
+    })
+      .split("\0")
+      .filter((file) => BIOME_PATTERN.test(file));
+  const files = chooseFiles(rootDir, listFiles, pathspecs);
   const { cmd, configPaths } = resolveBiomeInvocation(rootDir, standardsDir, env);
   if (!configPaths.some((file) => file.startsWith(standardsDir + path.sep))) {
     throw new Error(
       `${standardsDir} holds no Biome rules. Fix: set STANDARDS_DIR to a checkout of melodic-software/standards. Not a fix: copying the rules into biome.json.`,
     );
   }
-  const files = execFileSync("git", ["ls-files", "-z", ...args.slice(separator)], {
-    cwd: rootDir,
-    encoding: "utf8",
-    env,
-  })
-    .split("\0")
-    .filter((file) => BIOME_PATTERN.test(file));
   if (files.length === 0) return 0;
   return withLayeredConfig(rootDir, configPaths, (configPath) => {
     const [command = "", ...commandArgs] = cmd;
-    const { status, error } = spawnSync(
-      command,
-      [
-        ...commandArgs,
-        ...biomeArgs,
-        "--no-errors-on-unmatched",
-        `--config-path=${configPath}`,
-        ...files,
-      ],
-      { cwd: rootDir, env, stdio: "inherit" },
-    );
-    if (error) throw error;
-    return status ?? 1;
+    const startBiome = (ownArgs: readonly string[], stdio: StdioOptions) => {
+      const run = spawnSync(
+        command,
+        [
+          ...commandArgs,
+          ...ownArgs,
+          "--no-errors-on-unmatched",
+          `--config-path=${configPath}`,
+          ...files,
+        ],
+        { cwd: rootDir, encoding: "utf8", env, maxBuffer: Number.POSITIVE_INFINITY, stdio },
+      );
+      if (run.error) throw run.error;
+      return run;
+    };
+    if (pathspecs.length > 0) {
+      const listing = startBiome(["check", "--verbose", "--reporter=summary"], "pipe");
+      refuseIgnoredFiles(listFiles, pathspecs, files, readCheckedFiles(listing));
+    }
+    return startBiome(biomeArgs, "inherit").status ?? 1;
   });
 }
 
