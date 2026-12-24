@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
+# shellcheck source=../_shared/workflow-command.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/workflow-command.sh"
+
 if [[ "${PATHS:-.}" == *$'\n'* ]]; then
   mapfile -t paths <<<"${PATHS%$'\n'}"
 else
@@ -53,7 +56,8 @@ done <"$stage"
 
 for path in "${shebang_paths[@]}"; do
   if [[ "${mode_by_path[$path]-}" == 100644 ]]; then
-    echo "::error file=$path::$path has a shebang but git index mode is 100644. Fix: run 'chmod +x -- \"$path\" && git update-index --chmod=+x -- \"$path\"', then commit. If nothing runs this file directly, remove the shebang instead; in a shell file, replace it with '# shellcheck shell=<shell>' so that ShellCheck still reads the file. Not a fix: removing the shebang of a script that is run, $opt_outs"
+    finding="$path has a shebang but git index mode is 100644. Fix: run \"chmod +x -- ${path@Q} && git update-index --chmod=+x -- ${path@Q}\", then commit. If nothing runs this file directly, remove the shebang instead; in a shell file, replace it with '# shellcheck shell=<shell>' so that ShellCheck still reads the file. Not a fix: removing the shebang of a script that is run, $opt_outs"
+    printf '::error file=%s::%s\n' "$(escape_property "$path")" "$(escape_data "$finding")"
     failed=1
   fi
 done
