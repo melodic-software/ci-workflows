@@ -10,7 +10,7 @@ if [[ -n "${OPTIONS_JSON:-}" && "$OPTIONS_JSON" != '{}' ]]; then
     echo '::error::check-contract: options-json must be a JSON object'
     exit 1
   fi
-  unknown_keys="$(jq -r 'keys - ["repository","pr-number","title-mode","types","require-scope","do-not-merge-label","enforce-hold-label","hold-label","exempt-authors","allow-forks","linkage-label","linkage-mode","issue-ref-pattern","rate-limit-wait-seconds"] | join(", ")' <<<"$OPTIONS_JSON")"
+  unknown_keys="$(jq -r 'keys - ["repository","pr-number","title-mode","types","require-scope","do-not-merge-label","enforce-hold-label","hold-label","exempt-authors","allow-forks","linkage-mode","issue-ref-pattern","rate-limit-wait-seconds"] | join(", ")' <<<"$OPTIONS_JSON")"
   if [[ -n "$unknown_keys" ]]; then
     echo "::error::check-contract: options-json contains unsupported key(s): ${unknown_keys}"
     exit 1
@@ -25,7 +25,6 @@ if [[ -n "${OPTIONS_JSON:-}" && "$OPTIONS_JSON" != '{}' ]]; then
   read_json_option "$OPTIONS_JSON" hold-label HOLD_LABEL
   read_json_option "$OPTIONS_JSON" exempt-authors EXEMPT_AUTHORS
   read_json_option "$OPTIONS_JSON" allow-forks ALLOW_FORKS
-  read_json_option "$OPTIONS_JSON" linkage-label LINKAGE_LABEL
   read_json_option "$OPTIONS_JSON" linkage-mode LINKAGE_MODE
   read_json_option "$OPTIONS_JSON" issue-ref-pattern ISSUE_REF_PATTERN
   read_json_option "$OPTIONS_JSON" rate-limit-wait-seconds RATE_LIMIT_WAIT_SECONDS
@@ -38,7 +37,6 @@ TITLE_MODE="${TITLE_MODE:-enforce}"
 REQUIRE_SCOPE="${REQUIRE_SCOPE:-false}"
 DO_NOT_MERGE_LABEL="${DO_NOT_MERGE_LABEL:-do-not-merge}"
 EXEMPT_AUTHORS="${EXEMPT_AUTHORS:-}"
-LINKAGE_LABEL="${LINKAGE_LABEL:-needs-issue-linkage}"
 LINKAGE_MODE="${LINKAGE_MODE:-advisory}"
 ENFORCE_HOLD_LABEL="${ENFORCE_HOLD_LABEL:-false}"
 HOLD_LABEL="${HOLD_LABEL:-needs-human}"
@@ -105,10 +103,6 @@ require_pattern() {
     echo "::error::check-contract: ${name} must be ${shape}, got: $(escape_data "$value")"
     exit 1
   fi
-}
-
-url_encode() {
-  jq -rn --arg text "$1" '$text|@uri'
 }
 
 require_pattern title-mode "$TITLE_MODE" '^(enforce|off)$' "'enforce' or 'off'"
@@ -901,10 +895,6 @@ delete_marker_comment() {
   gh_api DELETE "repos/${REPOSITORY}/issues/comments/${marker_comment_id}"
 }
 
-remove_linkage_label() {
-  gh_api DELETE "repos/${REPOSITORY}/issues/${PR_NUMBER}/labels/$(url_encode "$LINKAGE_LABEL")"
-}
-
 comment_heading="${LINKAGE_MARKER}"$'\n\n''**PR body contract: issue linkage**'$'\n\n'
 if [[ "$linkage_result" == fail ]]; then
   annotation_level=warning
@@ -926,9 +916,6 @@ else
   # shellcheck disable=SC2310 # false-positive: find_marker_comment returns its read failure, and the next run deletes the comment then.
   if find_marker_comment 2>/dev/null && [[ -n "$marker_comment_id" ]]; then
     best_effort 'deleting the linkage comment' delete_marker_comment
-  fi
-  if grep -qxF -- "$LINKAGE_LABEL" "$scratch/labels.txt"; then
-    best_effort 'removing the linkage label' remove_linkage_label
   fi
 fi
 

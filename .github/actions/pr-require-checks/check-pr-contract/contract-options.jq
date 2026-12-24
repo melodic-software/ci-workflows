@@ -16,7 +16,6 @@ else
     "types",
     "requireScope",
     "doNotMergeLabel",
-    "linkageLabel",
     "linkageMode",
     "issueRefPattern",
     "rateLimitWaitSeconds"
@@ -56,7 +55,6 @@ else
       "types": str_array_csv("types"),
       "require-scope": bool_val("requireScope"),
       "do-not-merge-label": non_empty_str("doNotMergeLabel"),
-      "linkage-label": non_empty_str("linkageLabel"),
       "linkage-mode": enum_val("linkageMode"; ["advisory", "enforce", "off"]),
       "issue-ref-pattern": non_empty_str("issueRefPattern"),
       "rate-limit-wait-seconds": rate_wait

@@ -639,7 +639,6 @@ test("checks.codeql and checks.prContract parse, validate against schema, and re
         types: ["feat", "fix", "chore"],
         requireScope: false,
         doNotMergeLabel: "do-not-merge",
-        linkageLabel: "needs-issue-linkage",
         linkageMode: "enforce",
         issueRefPattern: "#[0-9]+",
         rateLimitWaitSeconds: 120,
