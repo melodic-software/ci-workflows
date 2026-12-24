@@ -320,7 +320,7 @@ function publicRepositories(owner) {
   }).filter((entry) => entry.visibility === "public" && !entry.archived);
 }
 
-function cloneCaller(name, root) {
+function cloneCaller(name, root, folders = [".github"]) {
   return reading(name, () => {
     const directory = mkdtempSync(join(root, "caller-"));
     const git = (...args) =>
@@ -332,7 +332,7 @@ function cloneCaller(name, root) {
       ...["--filter=blob:none", "--", `https://github.com/${name}.git`],
       directory,
     );
-    git("-C", directory, "sparse-checkout", "set", ".github");
+    git("-C", directory, "sparse-checkout", "set", ...folders);
     return directory;
   });
 }
