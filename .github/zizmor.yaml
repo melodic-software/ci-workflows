@@ -1,7 +1,11 @@
 rules:
   dangerous-triggers:
     ignore:
+      # outside-limit: only workflow_run can start this after CI on main has ended: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run
+      # verify-trigger.yml accepts only PR Require Checks runs of main in this repository, and no code or artifact of them is used.
       - on-work-implement.yml
+      # outside-limit: only workflow_run can start this after the checks of a Dependabot pull request have ended: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run
+      # It starts only after a passed run of a branch in this repository, checks out main, and reads the pull requests from the API.
       - pr-automerge-dependabot-queue.yml
   github-app:
     ignore:
