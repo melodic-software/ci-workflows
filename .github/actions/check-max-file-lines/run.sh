@@ -120,16 +120,17 @@ case "$subcommand" in
     mode="${MODE:-auto}"
     base_ref="$(normalize_base_ref "${BASE_REF:-}")"
     case "$mode" in
-      auto)
-        mode=enforcing
+      auto | enforcing) ;;
+      advisory)
+        echo "check-max-file-lines: the line cap is set to advisory, by checks.runChecks.maxFileLinesMode in automation.json or by max-file-lines-mode in the options-json of the calling workflow, but it blocks in every repository. Fix: delete that setting; if a file is then reported, split it. Not a fix: turning maxFileLines off or excluding the file." >&2
+        exit 1
         ;;
-      enforcing | advisory) ;;
       *)
-        echo "check-max-file-lines: invalid mode '$mode' (expected auto, enforcing, or advisory)" >&2
+        echo "check-max-file-lines: invalid mode '$mode' (expected auto or enforcing). Fix: delete the mode setting, because the line cap blocks in every repository." >&2
         exit 1
         ;;
     esac
-    args=(--root . --mode "$mode")
+    args=(--root . --mode enforcing)
     if [[ -n "${REPO:-}" ]]; then
       args+=(--repo "$REPO")
     fi

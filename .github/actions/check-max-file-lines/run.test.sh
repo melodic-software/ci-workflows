@@ -85,9 +85,15 @@ echo 'case: enforcing stays enforcing with a base branch'
 run_check "$repo_checked" enforcing main
 expect_arguments 'enforcing with a base' "[\"--root\",\".\",\"--mode\",\"enforcing\",$for_repository,$against_main]"
 
-echo 'case: advisory stays advisory with a base branch'
-run_check "$repo_checked" advisory main
-expect_arguments 'advisory with a base' "[\"--root\",\".\",\"--mode\",\"advisory\",$for_repository,$against_main]"
+echo 'case: advisory fails before the checker runs and says which setting to delete'
+rm -f -- "$capture_file"
+if refusal="$(STANDARDS_DIR="$standards_dir" MODE=advisory CAPTURE_FILE="$capture_file" \
+  env -C "$repo_checked" bash "$action_dir/run.sh" check 2>&1)"; then
+  fail 'expected advisory to fail'
+fi
+[[ ! -e "$capture_file" ]] || fail 'expected the checker not to run in advisory mode'
+[[ $refusal == *'maxFileLinesMode in automation.json'*'Fix: delete that setting'*'Not a fix: '* ]] ||
+  fail "advisory gave another message: $refusal"
 
 echo 'case: a base branch that was not fetched still reaches the checker, which rejects it'
 run_check "$repo_checked" auto absent
