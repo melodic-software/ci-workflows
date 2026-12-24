@@ -53,7 +53,7 @@ function edit([name, from, to]) {
   );
 }
 
-function planPullRequest(changes, base = baseCommit) {
+function planPullRequest(changes, { base = baseCommit, env = {} } = {}) {
   git("reset", "--quiet", "--hard", base);
   changes.forEach(edit);
   commitAll();
@@ -67,6 +67,7 @@ function planPullRequest(changes, base = baseCommit) {
       GITHUB_REPOSITORY: "o/r",
       HEAD_REPOSITORY: "o/r",
       GITHUB_OUTPUT: path.join(repository, ".git/github-output"),
+      ...env,
     },
   });
   const [, lanes] = /^Live review eval lanes: (.*)$/mu.exec(log);
@@ -137,7 +138,18 @@ for (const [name, expected, ...changes] of [
 test("a base whose start cannot be read starts the lanes and says why", () => {
   git("reset", "--quiet", "--hard", baseCommit);
   fs.appendFileSync(path.join(repository, LANE_SETTINGS), BROKEN);
-  const { lanes, log } = planPullRequest([[LANE_SETTINGS, BROKEN, ""]], commitAll());
+  const { lanes, log } = planPullRequest([[LANE_SETTINGS, BROKEN, ""]], { base: commitAll() });
   assert.deepEqual(lanes, [...LANES]);
   assert.match(log, /^code-review: its start at the base cannot be read, so it runs: "broken"$/mu);
 });
+
+for (const [name, env] of [
+  ["the evals are switched off", { EVALS_DISABLED: "true" }],
+  ["it comes from a fork", { HEAD_REPOSITORY: "fork/r" }],
+]) {
+  test(`when ${name}, a pull request whose reviewer cannot start fails nothing`, () => {
+    const start = "const ADAPTER_CLI =";
+    const change = ["evals/pr-review/live/invoke.mjs", start, `${BROKEN}${start}`];
+    assert.deepEqual(planPullRequest([change], { env }).lanes, []);
+  });
+}

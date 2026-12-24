@@ -100,15 +100,17 @@ export function planLanes({
 
 async function main(env = process.env) {
   const event = env.GITHUB_EVENT_NAME;
-  const changedLanes =
-    event === "pull_request"
-      ? await findLanesThatStartDifferently(BASE_OF_MERGE_COMMIT, LANES)
-      : [];
+  const disabled = env.EVALS_DISABLED;
+  const sameRepository = env.HEAD_REPOSITORY === env.GITHUB_REPOSITORY;
+  const mayRun = event === "pull_request" && disabled === "false" && sameRepository;
+  const changedLanes = mayRun
+    ? await findLanesThatStartDifferently(BASE_OF_MERGE_COMMIT, LANES)
+    : [];
   const lanes = planLanes({
     event,
-    disabled: env.EVALS_DISABLED,
+    disabled,
     schedule: env.EVENT_SCHEDULE,
-    sameRepository: env.HEAD_REPOSITORY === env.GITHUB_REPOSITORY,
+    sameRepository,
     request: {
       lanes: env.LIVE_LANES || "none",
       reps: env.LIVE_REPS ?? "",
