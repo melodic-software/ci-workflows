@@ -1,4 +1,5 @@
 #Requires -Version 7.4
+
 <#
 .SYNOPSIS
     Run PSScriptAnalyzer over the PowerShell embedded in composite action `run:` blocks.
@@ -8,8 +9,8 @@
     (the default) checks every tracked .github/actions/*/action.yml.
 
 .PARAMETER AnalyzerVersion
-    Required exact PSScriptAnalyzer version. Defaults to the `powershell`
-    action's `analyzer-version` input default.
+    Required exact PSScriptAnalyzer version. Defaults to the
+    `psscriptanalyzer` action's `analyzer-version` input default.
 
 .OUTPUTS
     Exit 0: every extracted block is clean.

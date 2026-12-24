@@ -90,6 +90,17 @@ test("inputs and secrets a caller passes, or a workflow requires, must match", (
   assert.deepEqual(breaks({ ...removal, job: { secrets: "inherit" } }), []);
 });
 
+test("text from a caller cannot start a workflow command on a new line", () => {
+  expectBreak(
+    {
+      before: reusable({ call: { inputs: { "a\n::error::b": { type: "string" } } } }),
+      after: reusable(),
+      job: { with: { "a\n::error::b": "x" } },
+    },
+    "it does not accept input 'a ::error::b'",
+  );
+});
+
 test("a value must fit the type of its input", () => {
   const typed = (type) => reusable({ call: { inputs: { a: { type } } } });
   const change = { before: typed("string"), after: typed("boolean") };
