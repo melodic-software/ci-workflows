@@ -32,14 +32,25 @@ function createFakeCore() {
   };
 }
 
+function report(env, options = {}) {
+  const fake = createFakeCore();
+  reportLaneOutcome({ core: fake.core, env, ...options });
+  return fake;
+}
+
+function writeExecution(messages) {
+  const executionFile = path.join(makeTemporaryDirectory("report-lane-"), "execution.json");
+  fs.writeFileSync(executionFile, JSON.stringify(messages), "utf8");
+  return executionFile;
+}
+
 test("reportLaneOutcome rejects invalid wiring inputs before reporting", () => {
   for (const [env, pattern] of [
     [{ FALLBACK_REASON: "bogus" }, /fallback-reason must be empty or one of/u],
     [{ FAILED_SHELL_MIN_CALLS: "0" }, /failed-shell-min-calls must be a whole number/u],
     [{ COMPLETION_CLASS: "unknown" }, /completion-class must be empty/u],
   ]) {
-    const { core, failed, outputs } = createFakeCore();
-    reportLaneOutcome({ core, env });
+    const { failed, outputs } = report(env);
     assert.equal(failed.length, 1);
     assert.match(failed[0], pattern);
     assert.equal(outputs.review_failed, undefined);
@@ -48,37 +59,27 @@ test("reportLaneOutcome rejects invalid wiring inputs before reporting", () => {
 });
 
 test("reportLaneOutcome emits telemetry outputs and notice on valid success", () => {
-  const dir = makeTemporaryDirectory("report-lane-ok-");
-  const executionFile = path.join(dir, "execution.json");
-  fs.writeFileSync(
-    executionFile,
-    JSON.stringify([
-      {
-        type: "result",
-        subtype: "success",
-        is_error: false,
-        num_turns: 4,
-        duration_ms: 12345,
-        total_cost_usd: 0.125,
-        usage: {
-          input_tokens: 1000,
-          output_tokens: 250,
-          cache_read_input_tokens: 500,
-        },
+  const executionFile = writeExecution([
+    {
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      num_turns: 4,
+      duration_ms: 12345,
+      total_cost_usd: 0.125,
+      usage: {
+        input_tokens: 1000,
+        output_tokens: 250,
+        cache_read_input_tokens: 500,
       },
-    ]),
-    "utf8",
-  );
-  const { core, outputs, notices, errors } = createFakeCore();
-  reportLaneOutcome({
-    core,
-    env: {
-      LANE_OUTCOME: "success",
-      LANE_NAME: "Claude review",
-      EXECUTION_FILE: executionFile,
-      LANE_ID: "code-review",
-      CREDENTIAL: "CLAUDE_CODE_OAUTH_TOKEN",
     },
+  ]);
+  const { outputs, notices, errors } = report({
+    LANE_OUTCOME: "success",
+    LANE_NAME: "Claude review",
+    EXECUTION_FILE: executionFile,
+    LANE_ID: "code-review",
+    CREDENTIAL: "CLAUDE_CODE_OAUTH_TOKEN",
   });
   assert.equal(outputs.review_failed, "false");
   assert.equal(outputs.review_ran, "true");
@@ -93,14 +94,10 @@ test("reportLaneOutcome emits telemetry outputs and notice on valid success", ()
 });
 
 test("reportLaneOutcome marks success without execution evidence as skipped-validation", () => {
-  const { core, outputs, warnings } = createFakeCore();
-  reportLaneOutcome({
-    core,
-    env: {
-      LANE_OUTCOME: "success",
-      LANE_NAME: "Claude review",
-      EXECUTION_FILE: "",
-    },
+  const { outputs, warnings } = report({
+    LANE_OUTCOME: "success",
+    LANE_NAME: "Claude review",
+    EXECUTION_FILE: "",
   });
   assert.equal(outputs.failure_class, "skipped-validation");
   assert.equal(outputs.review_failed, "false");
@@ -110,10 +107,8 @@ test("reportLaneOutcome marks success without execution evidence as skipped-vali
 });
 
 test("reportLaneOutcome classifies timeout via injected clock and downgrades handoff to notice", () => {
-  const { core, outputs, notices, errors } = createFakeCore();
-  reportLaneOutcome({
-    core,
-    env: {
+  const { outputs, notices, errors } = report(
+    {
       LANE_OUTCOME: "failure",
       LANE_NAME: "Claude security review",
       EXECUTION_FILE: "",
@@ -123,8 +118,8 @@ test("reportLaneOutcome classifies timeout via injected clock and downgrades han
       CREDENTIAL: "CLAUDE_CODE_OAUTH_TOKEN",
       HANDOFF: "true",
     },
-    now: () => 1601 * 1000,
-  });
+    { now: () => 1601 * 1000 },
+  );
   assert.equal(outputs.failure_class, "timeout");
   assert.equal(outputs.review_failed, "true");
   assert.equal(outputs.review_ran, "false");
@@ -143,47 +138,37 @@ test("reportLaneOutcome emits cache_creation_tokens, stop_reason, and fallback_r
     );
   }
 
-  const dir = makeTemporaryDirectory("report-lane-otel-");
-  const executionFile = path.join(dir, "execution.json");
-  fs.writeFileSync(
-    executionFile,
-    JSON.stringify([
-      {
-        type: "assistant",
-        message: {
-          stop_reason: "max_tokens",
-          content: [{ type: "text", text: "Partial review." }],
-        },
+  const executionFile = writeExecution([
+    {
+      type: "assistant",
+      message: {
+        stop_reason: "max_tokens",
+        content: [{ type: "text", text: "Partial review." }],
       },
-      {
-        type: "result",
-        subtype: "success",
-        is_error: false,
-        num_turns: 3,
-        duration_ms: 8100,
-        total_cost_usd: 0.065,
-        usage: {
-          input_tokens: 900,
-          output_tokens: 300,
-          cache_read_input_tokens: 2000,
-          cache_creation_input_tokens: 450,
-        },
-      },
-    ]),
-    "utf8",
-  );
-
-  const { core, outputs } = createFakeCore();
-  reportLaneOutcome({
-    core,
-    env: {
-      LANE_OUTCOME: "success",
-      LANE_NAME: "Claude review",
-      EXECUTION_FILE: executionFile,
-      LANE_ID: "code-review",
-      CREDENTIAL: "CLAUDE_CODE_OAUTH_TOKEN",
-      FALLBACK_REASON: "credit-stop",
     },
+    {
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      num_turns: 3,
+      duration_ms: 8100,
+      total_cost_usd: 0.065,
+      usage: {
+        input_tokens: 900,
+        output_tokens: 300,
+        cache_read_input_tokens: 2000,
+        cache_creation_input_tokens: 450,
+      },
+    },
+  ]);
+
+  const { outputs } = report({
+    LANE_OUTCOME: "success",
+    LANE_NAME: "Claude review",
+    EXECUTION_FILE: executionFile,
+    LANE_ID: "code-review",
+    CREDENTIAL: "CLAUDE_CODE_OAUTH_TOKEN",
+    FALLBACK_REASON: "credit-stop",
   });
 
   assert.equal(outputs.cache_creation_tokens, "450");
@@ -193,19 +178,15 @@ test("reportLaneOutcome emits cache_creation_tokens, stop_reason, and fallback_r
 
 test("reportLaneOutcome writes the job-id input as the record's jobId and warns on one that is not a job key", () => {
   const run = (jobId) => {
-    const fake = createFakeCore();
-    reportLaneOutcome({
-      core: fake.core,
-      env: {
-        LANE_OUTCOME: "failure",
-        LANE_NAME: "code-review",
-        EXECUTION_FILE: "",
-        LANE_ID: "code-review",
-        CREDENTIAL: "CLAUDE_CODE_OAUTH_TOKEN",
-        LEG_JOB_ID: jobId,
-      },
+    const { outputs, warnings } = report({
+      LANE_OUTCOME: "failure",
+      LANE_NAME: "code-review",
+      EXECUTION_FILE: "",
+      LANE_ID: "code-review",
+      CREDENTIAL: "CLAUDE_CODE_OAUTH_TOKEN",
+      LEG_JOB_ID: jobId,
     });
-    return { record: JSON.parse(fake.outputs.record), warnings: fake.warnings };
+    return { record: JSON.parse(outputs.record), warnings };
   };
   const named = run("code-review-p01-primary");
   assert.equal(named.record.jobId, "code-review-p01-primary");

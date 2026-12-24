@@ -23,6 +23,18 @@ function recordOf(run, inputs) {
   return laneReport(run, { laneId: "pr-review", outcome: "failure", ...inputs }).record;
 }
 
+function successReport(run, inputs) {
+  return laneReport(run, {
+    laneId: "pr-review",
+    outcome: "success",
+    credential: "CLAUDE_CODE_OAUTH_TOKEN",
+    ...inputs,
+  });
+}
+
+const LONG_MODELS = Array.from({ length: 8 }, (_, i) => `${"m".repeat(99)}${i}`);
+const LONG_CREDENTIAL = `${"R".repeat(76)}_CLAUDE_CODE_OAUTH_TOKEN`;
+
 const CANARY = "canary-never-publish-this";
 
 const DIAGNOSTIC = "[ede_diagnostic] result_type=api_error last_content_type=text stop_reason=null"; // spellchecker:disable-line
@@ -278,12 +290,16 @@ test("error_type carries the matched allowlist token on the substring path only"
 });
 
 const NEW_YEAR = 1767225600;
-const rateLimitEvent = (status, resetsAt, rateLimitType = "five_hour") => ({
+const windowEvent = (status, rateLimitType, utilization, resetsAt = NEW_YEAR) => ({
   type: "rate_limit_event",
-  rate_limit_info: { status, resetsAt, rateLimitType },
-  uuid: "u",
-  session_id: "s",
+  rate_limit_info: { status, resetsAt, rateLimitType, utilization },
 });
+const snakeWindowEvent = (status, rate_limit_type, utilization, resets_at = NEW_YEAR) => ({
+  type: "rate_limit_event",
+  rate_limit_info: { status, rate_limit_type, utilization, resets_at },
+});
+const rateLimitEvent = (status, resetsAt, rateLimitType = "five_hour") =>
+  windowEvent(status, rateLimitType, undefined, resetsAt);
 
 function record(contents) {
   return readRunRecord(writeExecution(contents));
@@ -408,9 +424,9 @@ test("record facts: resets only on a limit stop, unknown and malformed values om
   assert.equal("maxTurns" in capless, false);
   assert.equal(capless.turns, 0);
   for (const forged of ["value-not-a-name", "lower_case"]) {
-    const { record, missing } = laneReport(
+    const { record, missing } = successReport(
       { turns: 1, models: [], resetsAt: null },
-      { laneId: "pr-review", outcome: "success", credential: forged },
+      { credential: forged },
     );
     assert.equal(record, null, forged);
     assert.deepEqual(missing, ["credential"], forged);
@@ -734,11 +750,7 @@ test("lane record: the credential's kind and role come from the secret name", ()
     ],
     ["CLAUDE_CODE_OAUTH_TOKEN", { secret: "CLAUDE_CODE_OAUTH_TOKEN", kind: "oauth-token" }],
   ]) {
-    const { record, missing } = laneReport(run, {
-      laneId: "pr-review",
-      outcome: "success",
-      credential: secret,
-    });
+    const { record, missing } = successReport(run, { credential: secret });
     assert.deepEqual(missing, [], secret);
     assert.deepEqual(record.credential, expected, secret);
   }
@@ -750,11 +762,7 @@ test("lane record: the credential's kind and role come from the secret name", ()
     "fallback-claude-code-oauth-token",
     "",
   ]) {
-    const { record, missing } = laneReport(run, {
-      laneId: "pr-review",
-      outcome: "success",
-      credential: secret,
-    });
+    const { record, missing } = successReport(run, { credential: secret });
     assert.equal(record, null, secret);
     assert.deepEqual(missing, ["credential"], secret);
   }
@@ -763,26 +771,15 @@ test("lane record: the credential's kind and role come from the secret name", ()
 test("lane record: a lane id outside the pattern writes no record", () => {
   const run = { turns: null, models: [] };
   for (const laneId of ["", "Pr-review", "-pr-review", "pr_review", "a".repeat(65)]) {
-    const { record, missing } = laneReport(run, {
-      laneId,
-      outcome: "success",
-      credential: "CLAUDE_CODE_OAUTH_TOKEN",
-    });
+    const { record, missing } = successReport(run, { laneId });
     assert.equal(record, null, laneId);
     assert.deepEqual(missing, ["lane-id"], laneId);
   }
-  assert.notEqual(
-    laneReport(run, {
-      laneId: "a".repeat(64),
-      outcome: "success",
-      credential: "CLAUDE_CODE_OAUTH_TOKEN",
-    }).record,
-    null,
-  );
+  assert.notEqual(successReport(run, { laneId: "a".repeat(64) }).record, null);
 });
 
 test("lane record: error facts, resets and max turns on a failure; at most 8 models", () => {
-  const { record } = laneReport(
+  const record = recordOf(
     {
       turns: 1,
       models: ["m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9"],
@@ -794,7 +791,6 @@ test("lane record: error facts, resets and max turns on a failure; at most 8 mod
     },
     {
       laneId: "intake-triage",
-      outcome: "failure",
       failureClass: "auth",
       maxTurns: "30",
       credential: "AUTOMATIONS_CLAUDE_API_KEY",
@@ -815,20 +811,15 @@ test("lane record: error facts, resets and max turns on a failure; at most 8 mod
     maxTurns: 30,
     models: ["m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8"],
   });
-  const limited = laneReport(
+  const limited = recordOf(
     {
       turns: null,
       models: [],
       resetsAt: "2026-01-01T00:00:00Z",
       resetsWindow: "five_hour",
     },
-    {
-      laneId: "pr-review",
-      outcome: "failure",
-      failureClass: "rate-limit",
-      credential: "CLAUDE_CODE_OAUTH_TOKEN",
-    },
-  ).record;
+    { failureClass: "rate-limit", credential: "CLAUDE_CODE_OAUTH_TOKEN" },
+  );
   assert.deepEqual(limited.resets, {
     at: "2026-01-01T00:00:00Z",
     window: "five_hour",
@@ -836,12 +827,10 @@ test("lane record: error facts, resets and max turns on a failure; at most 8 mod
 });
 
 test("lane record: past 1,024 characters the models list is dropped", () => {
-  const models = Array.from({ length: 8 }, (_, i) => `${"m".repeat(99)}${i}`);
-  const credential = `${"R".repeat(76)}_CLAUDE_CODE_OAUTH_TOKEN`;
-  assert.equal(credential.length, 100);
-  const { record } = laneReport(
-    { turns: 1, costUsd: 0.5, models },
-    { laneId: "pr-review", outcome: "success", credential },
+  assert.equal(LONG_CREDENTIAL.length, 100);
+  const { record } = successReport(
+    { turns: 1, costUsd: 0.5, models: LONG_MODELS },
+    { credential: LONG_CREDENTIAL },
   );
   assert.equal("models" in record, false);
   assert.equal(record.costUsd, 0.5);
@@ -882,48 +871,24 @@ test("one report: the record carries the gated facts", () => {
     turns: 2,
     models: ["claude-sonnet-5"],
   });
-  const ok = laneReport(run, {
-    laneId: "pr-review",
-    outcome: "success",
-    credential: "CLAUDE_CODE_OAUTH_TOKEN",
-  });
+  const ok = successReport(run);
   assert.equal("error" in ok.record || "resets" in ok.record, false);
 });
 
 test("lane record: costUsd rides on every outcome and is omitted when unknown", () => {
-  const ok = laneReport(
-    { turns: 3, costUsd: 0.5, models: [] },
-    {
-      laneId: "pr-verify",
-      outcome: "success",
-      credential: "AUTOMATIONS_CLAUDE_API_KEY",
-    },
-  );
+  const ok = successReport({ turns: 3, costUsd: 0.5, models: [] });
   assert.equal(ok.record.costUsd, 0.5);
-  const stopped = laneReport(
+  const stopped = recordOf(
     { turns: 1, costUsd: 0, models: [] },
     {
       laneId: "intake-triage",
-      outcome: "failure",
       failureClass: "credit-stop",
       credential: "AUTOMATIONS_CLAUDE_API_KEY",
     },
   );
-  assert.equal(stopped.record.costUsd, 0);
-  const unknown = laneReport(
-    { turns: 3, models: [] },
-    {
-      laneId: "pr-verify",
-      outcome: "success",
-      credential: "AUTOMATIONS_CLAUDE_API_KEY",
-    },
-  );
+  assert.equal(stopped.costUsd, 0);
+  const unknown = successReport({ turns: 3, models: [] });
   assert.equal("costUsd" in unknown.record, false);
-});
-
-const windowEvent = (status, rateLimitType, utilization, resetsAt = NEW_YEAR) => ({
-  type: "rate_limit_event",
-  rate_limit_info: { status, resetsAt, rateLimitType, utilization },
 });
 
 test("rate-limit windows: the max utilization per window, its newest status and reset", () => {
@@ -1066,29 +1031,14 @@ test("lane record: usage and windows ride on the record", () => {
       status: "allowed_warning",
     },
   };
-  const { record } = laneReport(
-    { turns: 3, models: [], usage, windows },
-    {
-      laneId: "intake-triage",
-      outcome: "success",
-      credential: "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN",
-    },
-  );
+  const { record } = successReport({ turns: 3, models: [], usage, windows });
   assert.deepEqual(record.usage, usage);
   assert.deepEqual(record.windows, windows);
-  const bare = laneReport(
-    { turns: 3, models: [], usage: null, windows: null },
-    {
-      laneId: "intake-triage",
-      outcome: "success",
-      credential: "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN",
-    },
-  ).record;
+  const bare = successReport({ turns: 3, models: [], usage: null, windows: null }).record;
   assert.equal("usage" in bare || "windows" in bare, false);
 });
 
 test("lane record: past 1,024 characters models go first, then usage, and the record fits", () => {
-  const models = Array.from({ length: 8 }, (_, i) => `${"m".repeat(99)}${i}`);
   const usage = {
     input: Number.MAX_SAFE_INTEGER,
     output: Number.MAX_SAFE_INTEGER,
@@ -1105,23 +1055,18 @@ test("lane record: past 1,024 characters models go first, then usage, and the re
       },
     ]),
   );
-  const small = laneReport(
-    { turns: 1, models, usage, windows },
-    {
-      laneId: "intake-triage",
-      outcome: "success",
-      credential: "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN",
-    },
+  const small = successReport(
+    { turns: 1, models: LONG_MODELS, usage, windows },
+    { laneId: "intake-triage", credential: "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN" },
   ).record;
   assert.equal("models" in small, false);
   assert.deepEqual(small.usage, usage);
   assert.deepEqual(small.windows, windows);
-  const credential = `${"R".repeat(76)}_CLAUDE_CODE_OAUTH_TOKEN`;
-  const large = laneReport(
+  const large = recordOf(
     {
       turns: 999999,
       costUsd: 0.123456789012345,
-      models,
+      models: LONG_MODELS,
       usage,
       windows,
       resetsAt: "2026-01-01T00:00:00Z",
@@ -1132,29 +1077,24 @@ test("lane record: past 1,024 characters models go first, then usage, and the re
     },
     {
       laneId: "l".repeat(64),
-      outcome: "failure",
       failureClass: "rate-limit",
       maxTurns: "999999",
-      credential,
+      credential: LONG_CREDENTIAL,
       fallbackReason: "credit-stop",
       handoff: "true",
     },
-  ).record;
+  );
   assert.ok(JSON.stringify(large).length <= 1024);
   assert.equal("models" in large, false);
   assert.ok(!("usage" in large) || "windows" in large);
-  assert.equal(large.credential.secret, credential);
+  assert.equal(large.credential.secret, LONG_CREDENTIAL);
 });
 
 test("rate-limit windows read the snake_case form as well as the camelCase one", () => {
-  const snake = (status, rate_limit_type, utilization, resets_at = NEW_YEAR) => ({
-    type: "rate_limit_event",
-    rate_limit_info: { status, rate_limit_type, utilization, resets_at },
-  });
   assert.deepEqual(
     rateLimitWindows([
-      snake("allowed", "five_hour", 0.4),
-      snake("allowed_warning", "five_hour", 0.77, NEW_YEAR + 3600),
+      snakeWindowEvent("allowed", "five_hour", 0.4),
+      snakeWindowEvent("allowed_warning", "five_hour", 0.77, NEW_YEAR + 3600),
       windowEvent("allowed", "seven_day", 0.2, NEW_YEAR + 86400),
     ]),
     {
@@ -1173,16 +1113,7 @@ test("rate-limit windows read the snake_case form as well as the camelCase one",
 });
 
 test("resets and its window come from a rejected event in either field form", () => {
-  const snakeStop = record([
-    {
-      type: "rate_limit_event",
-      rate_limit_info: {
-        status: "rejected",
-        resets_at: NEW_YEAR,
-        rate_limit_type: "seven_day",
-      },
-    },
-  ]);
+  const snakeStop = record([snakeWindowEvent("rejected", "seven_day")]);
   assert.equal(snakeStop.resetsAt, "2026-01-01T00:00:00Z");
   assert.equal(snakeStop.resetsWindow, "seven_day");
   const camelStop = record([rateLimitEvent("rejected", NEW_YEAR, "five_hour")]);

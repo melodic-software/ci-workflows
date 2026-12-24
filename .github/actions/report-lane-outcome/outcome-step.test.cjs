@@ -34,6 +34,23 @@ function writeExecutionFile(contents) {
   return file;
 }
 
+const successResult = (fields) => ({
+  type: "result",
+  subtype: "success",
+  is_error: false,
+  ...fields,
+});
+const failedResult = (fields) => successResult({ is_error: true, ...fields });
+const limitEvent = (info) => ({
+  type: "rate_limit_event",
+  rate_limit_info: {
+    status: "rejected",
+    resetsAt: 1792645200,
+    rateLimitType: "five_hour",
+    ...info,
+  },
+});
+
 async function runOutcome({
   outcome,
   executionFile,
@@ -152,9 +169,7 @@ const LEGACY_TOKEN =
   /(?<![\w-])(?:class|credential|fallback|turns|max-turns|models|resets|resets-window|error-type|error-code|request-id)=/u;
 
 test("a success with execution evidence is a review that ran", async () => {
-  const file = writeExecutionFile([
-    { type: "result", subtype: "success", is_error: false, num_turns: 12 },
-  ]);
+  const file = writeExecutionFile([successResult({ num_turns: 12 })]);
   const { outputs, errors, warnings, failed } = await runOutcome({
     outcome: "success",
     executionFile: file,
@@ -188,15 +203,7 @@ test("a success with no execution evidence is the validation-skip shape, not a r
 });
 
 test("a genuine failure still classifies and reports as failed", async () => {
-  const file = writeExecutionFile([
-    {
-      type: "result",
-      subtype: "success",
-      is_error: true,
-      num_turns: 1,
-      api_error_status: 401,
-    },
-  ]);
+  const file = writeExecutionFile([failedResult({ num_turns: 1, api_error_status: 401 })]);
   const { outputs, errors } = await runOutcome({
     outcome: "failure",
     executionFile: file,
@@ -210,15 +217,7 @@ test("a genuine failure still classifies and reports as failed", async () => {
 });
 
 test("a caller's known failure class wins over reclassifying the file", async () => {
-  const file = writeExecutionFile([
-    {
-      type: "result",
-      subtype: "success",
-      is_error: true,
-      num_turns: 1,
-      api_error_status: 401,
-    },
-  ]);
+  const file = writeExecutionFile([failedResult({ num_turns: 1, api_error_status: 401 })]);
   const known = await runOutcome({
     outcome: "failure",
     executionFile: file,
@@ -249,15 +248,7 @@ test("a review the sandbox probe kept from starting is a failure of its own clas
 });
 
 test("a usage limit reads as a skipped review and names its class", async () => {
-  const file = writeExecutionFile([
-    {
-      type: "result",
-      subtype: "success",
-      is_error: true,
-      num_turns: 1,
-      api_error_status: 429,
-    },
-  ]);
+  const file = writeExecutionFile([failedResult({ num_turns: 1, api_error_status: 429 })]);
   const { outputs, errors } = await runOutcome({
     outcome: "failure",
     executionFile: file,
@@ -270,15 +261,7 @@ test("a usage limit reads as a skipped review and names its class", async () => 
 });
 
 test("a usage limit on a lane that is not a review names the lane", async () => {
-  const file = writeExecutionFile([
-    {
-      type: "result",
-      subtype: "success",
-      is_error: true,
-      num_turns: 1,
-      api_error_status: 429,
-    },
-  ]);
+  const file = writeExecutionFile([failedResult({ num_turns: 1, api_error_status: 429 })]);
   const { errors } = await runOutcome({
     outcome: "failure",
     executionFile: file,
@@ -333,22 +316,12 @@ test("a failed step that stopped inside its budget, or reported no start, is not
 
 test("a limit stop puts resets, credential, turns, max-turns and models on the record", async () => {
   const file = writeExecutionFile([
-    {
-      type: "rate_limit_event",
-      rate_limit_info: {
-        status: "rejected",
-        resetsAt: 1767225600,
-        rateLimitType: "five_hour",
-      },
-    },
-    {
-      type: "result",
-      subtype: "success",
-      is_error: true,
+    limitEvent({ resetsAt: 1767225600 }),
+    failedResult({
       num_turns: 3,
       api_error_status: 429,
       modelUsage: { "claude-sonnet-5": {} },
-    },
+    }),
   ]);
   const { outputs, errors } = await runOutcome({
     outcome: "failure",
@@ -378,13 +351,7 @@ test("a non-limit failure carries the record but no resets", async () => {
       type: "rate_limit_event",
       rate_limit_info: { status: "allowed", resetsAt: 1767225600 },
     },
-    {
-      type: "result",
-      subtype: "success",
-      is_error: true,
-      num_turns: 1,
-      api_error_status: 401,
-    },
+    failedResult({ num_turns: 1, api_error_status: 401 }),
   ]);
   const { outputs, errors } = await runOutcome({
     outcome: "failure",
@@ -403,13 +370,10 @@ test("a non-limit failure carries the record but no resets", async () => {
 
 test("a success writes a notice with turn headroom and models, and no class", async () => {
   const file = writeExecutionFile([
-    {
-      type: "result",
-      subtype: "success",
-      is_error: false,
+    successResult({
       num_turns: 11,
       modelUsage: { "claude-sonnet-5": {}, "claude-haiku-5": {} },
-    },
+    }),
   ]);
   const { outputs, errors, notices } = await runOutcome({
     outcome: "success",
@@ -430,14 +394,7 @@ test("a success writes a notice with turn headroom and models, and no class", as
 });
 
 test("a run that used every turn reads as a sizing stop, not an infrastructure error", async () => {
-  const file = writeExecutionFile([
-    {
-      type: "result",
-      subtype: "error_max_turns",
-      is_error: true,
-      num_turns: 76,
-    },
-  ]);
+  const file = writeExecutionFile([failedResult({ subtype: "error_max_turns", num_turns: 76 })]);
   const { outputs, errors } = await runOutcome({
     outcome: "failure",
     executionFile: file,
@@ -459,9 +416,7 @@ test("a run that used every turn reads as a sizing stop, not an infrastructure e
 });
 
 test("a credential stop reads as withheld output to inspect, not an infrastructure error", async () => {
-  const file = writeExecutionFile([
-    { type: "result", subtype: "success", is_error: false, num_turns: 3 },
-  ]);
+  const file = writeExecutionFile([successResult({ num_turns: 3 })]);
   const { outputs, errors } = await runOutcome({
     outcome: "failure",
     executionFile: file,
@@ -479,12 +434,7 @@ test("a credential stop reads as withheld output to inspect, not an infrastructu
 
 test("an infrastructure error no longer lists max-turns among its examples", async () => {
   const file = writeExecutionFile([
-    {
-      type: "result",
-      subtype: "error_during_execution",
-      is_error: true,
-      num_turns: 3,
-    },
+    failedResult({ subtype: "error_during_execution", num_turns: 3 }),
   ]);
   const { errors } = await runOutcome({
     outcome: "failure",
@@ -496,9 +446,7 @@ test("an infrastructure error no longer lists max-turns among its examples", asy
 });
 
 test("a fallback reason rides beside the credential on the notice's and the error's record", async () => {
-  const succeeded = writeExecutionFile([
-    { type: "result", subtype: "success", is_error: false, num_turns: 5 },
-  ]);
+  const succeeded = writeExecutionFile([successResult({ num_turns: 5 })]);
   const ok = await runOutcome({
     outcome: "success",
     executionFile: succeeded,
@@ -512,15 +460,7 @@ test("a fallback reason rides beside the credential on the notice's and the erro
   assert.equal(okRecord.credential.secret, "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN");
   assert.deepEqual(okRecord.fallback, { reason: "credit-stop" });
   assert.equal(okRecord.turns, 5);
-  const authFailed = writeExecutionFile([
-    {
-      type: "result",
-      subtype: "success",
-      is_error: true,
-      num_turns: 1,
-      api_error_status: 401,
-    },
-  ]);
+  const authFailed = writeExecutionFile([failedResult({ num_turns: 1, api_error_status: 401 })]);
   const failed = await runOutcome({
     outcome: "failure",
     executionFile: authFailed,
@@ -543,9 +483,7 @@ test("a fallback reason rides beside the credential on the notice's and the erro
 });
 
 test("an auth fallback reason, a rejected key, is recorded beside the credential", async () => {
-  const succeeded = writeExecutionFile([
-    { type: "result", subtype: "success", is_error: false, num_turns: 2 },
-  ]);
+  const succeeded = writeExecutionFile([successResult({ num_turns: 2 })]);
   const run = await runOutcome({
     outcome: "success",
     executionFile: succeeded,
@@ -562,9 +500,7 @@ test("an auth fallback reason, a rejected key, is recorded beside the credential
 });
 
 test("a fallback reason outside the closed list fails the step and reports nothing", async () => {
-  const file = writeExecutionFile([
-    { type: "result", subtype: "success", is_error: false, num_turns: 5 },
-  ]);
+  const file = writeExecutionFile([successResult({ num_turns: 5 })]);
   for (const outcome of ["success", "failure"]) {
     for (const fallbackReason of ["Auth", "Credit-Stop", " credit-stop"]) {
       const run = await runOutcome({
@@ -587,10 +523,7 @@ test("a fallback reason outside the closed list fails the step and reports nothi
 
 test("a 403 the launcher stopped is recorded with its error type, code and request id", async () => {
   const file = writeExecutionFile([
-    {
-      type: "result",
-      subtype: "success",
-      is_error: true,
+    failedResult({
       num_turns: 1,
       api_error_status: 403,
       result:
@@ -598,7 +531,7 @@ test("a 403 the launcher stopped is recorded with its error type, code and reque
         '"message":"not permitted","details":{"error_code":"workspace_access_denied"}},' +
         '"request_id":"req_fake0000000000000000"}',
       usage: { input_tokens: 0, output_tokens: 0 },
-    },
+    }),
   ]);
   const run = await runOutcome({
     outcome: "failure",
@@ -682,9 +615,7 @@ test("the schema accepts the contract's four examples and rejects malformed reco
 });
 
 test("with a lane id and a credential, every message carries one record that validates", async () => {
-  const succeeded = writeExecutionFile([
-    { type: "result", subtype: "success", is_error: false, num_turns: 4 },
-  ]);
+  const succeeded = writeExecutionFile([successResult({ num_turns: 4 })]);
   const runs = [
     { outcome: "success", executionFile: succeeded },
     {
@@ -701,15 +632,7 @@ test("with a lane id and a credential, every message carries one record that val
     },
     {
       outcome: "failure",
-      executionFile: writeExecutionFile([
-        {
-          type: "result",
-          subtype: "success",
-          is_error: true,
-          num_turns: 1,
-          api_error_status: 429,
-        },
-      ]),
+      executionFile: writeExecutionFile([failedResult({ num_turns: 1, api_error_status: 429 })]),
     },
     { outcome: "failure", executionFile: "" },
   ];
@@ -738,27 +661,8 @@ test("with a lane id and a credential, every message carries one record that val
 
 test("the run's list-price cost reaches the record on a success and a failure, and validates", async () => {
   for (const [outcome, result] of [
-    [
-      "success",
-      {
-        type: "result",
-        subtype: "success",
-        is_error: false,
-        num_turns: 4,
-        total_cost_usd: 0.5,
-      },
-    ],
-    [
-      "failure",
-      {
-        type: "result",
-        subtype: "success",
-        is_error: true,
-        num_turns: 1,
-        api_error_status: 429,
-        total_cost_usd: 0,
-      },
-    ],
+    ["success", successResult({ num_turns: 4, total_cost_usd: 0.5 })],
+    ["failure", failedResult({ num_turns: 1, api_error_status: 429, total_cost_usd: 0 })],
   ]) {
     const { errors, notices } = await runOutcome({
       outcome,
@@ -774,13 +678,11 @@ test("the run's list-price cost reaches the record on a success and a failure, a
 
 test("the record sits before the free text and survives a 5,000-character SDK result", async () => {
   const file = writeExecutionFile([
-    {
-      type: "result",
+    failedResult({
       subtype: "x".repeat(5000),
-      is_error: true,
       num_turns: 2,
       api_error_status: 401,
-    },
+    }),
   ]);
   const { errors } = await runOutcome({
     outcome: "failure",
@@ -805,13 +707,10 @@ test("the record sits before the free text and survives a 5,000-character SDK re
 
 test("the intake subscription leg after a credit stop writes the contract's success example", async () => {
   const file = writeExecutionFile([
-    {
-      type: "result",
-      subtype: "success",
-      is_error: false,
+    successResult({
       num_turns: 5,
       modelUsage: { "model-name-from-modelUsage": {} },
-    },
+    }),
   ]);
   const { notices } = await runOutcome({
     outcome: "success",
@@ -826,22 +725,7 @@ test("the intake subscription leg after a credit stop writes the contract's succ
 });
 
 test("a review lane's usage limit writes the contract's rate-limit example", async () => {
-  const file = writeExecutionFile([
-    {
-      type: "rate_limit_event",
-      rate_limit_info: {
-        status: "rejected",
-        resetsAt: 1792645200,
-        rateLimitType: "five_hour",
-      },
-    },
-    {
-      type: "result",
-      subtype: "success",
-      is_error: true,
-      api_error_status: 429,
-    },
-  ]);
+  const file = writeExecutionFile([limitEvent(), failedResult({ api_error_status: 429 })]);
   const { errors } = await runOutcome({
     outcome: "failure",
     executionFile: file,
@@ -855,17 +739,14 @@ test("a review lane's usage limit writes the contract's rate-limit example", asy
 
 test("a key leg that handed off on a credit stop writes the contract's key-leg example", async () => {
   const file = writeExecutionFile([
-    {
-      type: "result",
-      subtype: "success",
-      is_error: true,
+    failedResult({
       num_turns: 1,
       result:
         'API Error: 402 {"type":"error","error":{"type":"billing_error",' +
         '"message":"Your credit balance is too low"},"request_id":"req_fake0000000000000000"}',
       usage: { input_tokens: 0, output_tokens: 0 },
       modelUsage: { "model-name-from-modelUsage": {} },
-    },
+    }),
   ]);
   const handedOff = await runOutcome({
     outcome: "failure",
@@ -892,9 +773,7 @@ test("a key leg that handed off on a credit stop writes the contract's key-leg e
 });
 
 test("the step outcome and class map to the record's outcome", async () => {
-  const succeeded = writeExecutionFile([
-    { type: "result", subtype: "success", is_error: false, num_turns: 1 },
-  ]);
+  const succeeded = writeExecutionFile([successResult({ num_turns: 1 })]);
   const startedLongAgo = String(Math.floor(Date.now() / 1000) - 700);
   const skip = { executionFile: "", knownFailureClass: "skipped-validation" };
   for (const [run, expected] of [
@@ -974,13 +853,7 @@ const shellRun = (ids, ok = []) =>
         },
       },
     ]),
-    {
-      type: "result",
-      subtype: "success",
-      is_error: false,
-      num_turns: 3,
-      permission_denials: [],
-    },
+    successResult({ num_turns: 3, permission_denials: [] }),
   ]);
 
 test("with detect-failed-shell, a green run whose three allowed Bash calls all failed stays a success, flagged by a warning and the record", async () => {
@@ -1070,8 +943,7 @@ test("with detect-failed-shell, a run with one working Bash call is still a revi
   assert.equal(both.errors.length, 1);
 });
 
-const unpostedRun = () =>
-  writeExecutionFile([{ type: "result", subtype: "success", is_error: false, num_turns: 61 }]);
+const unpostedRun = () => writeExecutionFile([successResult({ num_turns: 61 })]);
 
 test("a green session that returned no review to post concludes review-unposted, red, with the lane's reason", async () => {
   const { outputs, errors, failed } = await runOutcome({
@@ -1125,9 +997,7 @@ test("a completion-class outside incomplete and review-unposted fails the step a
 });
 
 test("a caller that sets lane-id but cannot get a record gets the sentence alone and a warning naming what is missing", async () => {
-  const file = writeExecutionFile([
-    { type: "result", subtype: "success", is_error: false, num_turns: 3 },
-  ]);
+  const file = writeExecutionFile([successResult({ num_turns: 3 })]);
   for (const [inputs, missing] of [
     [
       { laneId: "Pr Review", credential: "CLAUDE_CODE_OAUTH_TOKEN" },
@@ -1158,9 +1028,7 @@ test("a caller that sets lane-id but cannot get a record gets the sentence alone
 });
 
 test("a caller with no lane-id, credential-only or neither, gets the sentence alone and no warning", async () => {
-  const file = writeExecutionFile([
-    { type: "result", subtype: "success", is_error: false, num_turns: 3 },
-  ]);
+  const file = writeExecutionFile([successResult({ num_turns: 3 })]);
   for (const credential of ["", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_API_KEY"]) {
     const { notices, warnings } = await runOutcome({
       outcome: "success",
@@ -1175,13 +1043,10 @@ test("a caller with no lane-id, credential-only or neither, gets the sentence al
 
 test("the fallback leg after a subscription limit stop writes the contract's fallback example", async () => {
   const file = writeExecutionFile([
-    {
-      type: "result",
-      subtype: "success",
-      is_error: false,
+    successResult({
       num_turns: 4,
       modelUsage: { "model-name-from-modelUsage": {} },
-    },
+    }),
   ]);
   const { notices } = await runOutcome({
     outcome: "success",
@@ -1337,63 +1202,30 @@ const MAIN_OUTPUT = {
 test("with no lane-id, every branch writes its sentence alone", async () => {
   const creditStopText =
     'API Error: 402 {"type":"error","error":{"type":"billing_error","message":"Your credit balance is too low"},"request_id":"req_fake0000000000000000"}';
-  const files = {};
-  const pinFile = (name, contents) => {
-    files[name] = path.join(temporaryDirectory, `pin-${name}.json`);
-    fs.writeFileSync(files[name], JSON.stringify(contents));
-    return files[name];
+  const files = {
+    ok: writeExecutionFile([
+      successResult({ num_turns: 4, modelUsage: { "claude-sonnet-5": {} } }),
+    ]),
+    creditStop: writeExecutionFile([
+      failedResult({
+        num_turns: 1,
+        result: creditStopText,
+        usage: { input_tokens: 0, output_tokens: 0 },
+        modelUsage: { "claude-sonnet-5": {} },
+      }),
+    ]),
+    denied: writeExecutionFile([
+      failedResult({
+        num_turns: 1,
+        api_error_status: 403,
+        result:
+          'API Error: 403 {"type":"error","error":{"type":"permission_error","message":"x","details":{"error_code":"abc_def"}},"request_id":"req_abcdefgh12"}',
+        usage: { input_tokens: 0, output_tokens: 0 },
+      }),
+    ]),
+    limited: writeExecutionFile([limitEvent(), failedResult({ api_error_status: 429 })]),
+    manyTurns: writeExecutionFile([successResult({ num_turns: 1000000 })]),
   };
-  pinFile("ok", [
-    {
-      type: "result",
-      subtype: "success",
-      is_error: false,
-      num_turns: 4,
-      modelUsage: { "claude-sonnet-5": {} },
-    },
-  ]);
-  pinFile("creditStop", [
-    {
-      type: "result",
-      subtype: "success",
-      is_error: true,
-      num_turns: 1,
-      result: creditStopText,
-      usage: { input_tokens: 0, output_tokens: 0 },
-      modelUsage: { "claude-sonnet-5": {} },
-    },
-  ]);
-  pinFile("denied", [
-    {
-      type: "result",
-      subtype: "success",
-      is_error: true,
-      num_turns: 1,
-      api_error_status: 403,
-      result:
-        'API Error: 403 {"type":"error","error":{"type":"permission_error","message":"x","details":{"error_code":"abc_def"}},"request_id":"req_abcdefgh12"}',
-      usage: { input_tokens: 0, output_tokens: 0 },
-    },
-  ]);
-  pinFile("limited", [
-    {
-      type: "rate_limit_event",
-      rate_limit_info: {
-        status: "rejected",
-        resetsAt: 1792645200,
-        rateLimitType: "five_hour",
-      },
-    },
-    {
-      type: "result",
-      subtype: "success",
-      is_error: true,
-      api_error_status: 429,
-    },
-  ]);
-  pinFile("manyTurns", [
-    { type: "result", subtype: "success", is_error: false, num_turns: 1000000 },
-  ]);
   const key = "AUTOMATIONS_CLAUDE_API_KEY";
   const token = "CLAUDE_CODE_OAUTH_TOKEN";
   const cases = {
@@ -1455,9 +1287,7 @@ test("with no lane-id, every branch writes its sentence alone", async () => {
 });
 
 test("past six digits of turns the record leaves the count out", async () => {
-  const file = writeExecutionFile([
-    { type: "result", subtype: "success", is_error: false, num_turns: 1000000 },
-  ]);
+  const file = writeExecutionFile([successResult({ num_turns: 1000000 })]);
   const { notices } = await runOutcome({
     outcome: "success",
     executionFile: file,
@@ -1474,22 +1304,13 @@ test("with 45 long model ids the record still ends inside the runner's 4,096-cha
   );
   const credential = `${"R".repeat(76)}_CLAUDE_CODE_OAUTH_TOKEN`;
   const file = writeExecutionFile([
-    {
-      type: "rate_limit_event",
-      rate_limit_info: {
-        status: "rejected",
-        resetsAt: 1792645200,
-        rateLimitType: "five_hour",
-      },
-    },
-    {
-      type: "result",
+    limitEvent(),
+    failedResult({
       subtype: "x".repeat(5000),
-      is_error: true,
       num_turns: 999999,
       api_error_status: 429,
       modelUsage: models,
-    },
+    }),
   ]);
   const { errors } = await runOutcome({
     outcome: "failure",
@@ -1510,13 +1331,10 @@ test("with 45 long model ids the record still ends inside the runner's 4,096-cha
 
 test('a failing key leg that did not hand off stays an error; only handoff "true" makes it a notice', async () => {
   const file = writeExecutionFile([
-    {
-      type: "result",
-      subtype: "success",
-      is_error: true,
+    failedResult({
       num_turns: 1,
       usage: { input_tokens: 0, output_tokens: 0 },
-    },
+    }),
   ]);
   const leg = (handoff) =>
     runOutcome({
@@ -1540,22 +1358,7 @@ test('a failing key leg that did not hand off stays an error; only handoff "true
 });
 
 test("a handoff from a caller with lane-id is a notice even when no record can be written", async () => {
-  const file = writeExecutionFile([
-    {
-      type: "rate_limit_event",
-      rate_limit_info: {
-        status: "rejected",
-        resetsAt: 1792645200,
-        rateLimitType: "five_hour",
-      },
-    },
-    {
-      type: "result",
-      subtype: "success",
-      is_error: true,
-      api_error_status: 429,
-    },
-  ]);
+  const file = writeExecutionFile([limitEvent(), failedResult({ api_error_status: 429 })]);
   for (const credential of ["", "fallback-claude-code-oauth-token"]) {
     const { errors, notices, warnings } = await runOutcome({
       outcome: "failure",
@@ -1579,22 +1382,13 @@ test("a handoff from a caller with lane-id is a notice even when no record can b
 
 test("with log-file the record carries the leg's token usage and windows from that log alone", async () => {
   const executionFile = writeExecutionFile([
-    {
-      type: "rate_limit_event",
-      rate_limit_info: {
-        status: "allowed",
-        rateLimitType: "seven_day",
-        utilization: 0.1,
-        resetsAt: 1767225600,
-      },
-    },
-    {
-      type: "result",
-      subtype: "success",
-      is_error: false,
-      num_turns: 4,
-      usage: { input_tokens: 999 },
-    },
+    limitEvent({
+      status: "allowed",
+      rateLimitType: "seven_day",
+      utilization: 0.1,
+      resetsAt: 1767225600,
+    }),
+    successResult({ num_turns: 4, usage: { input_tokens: 999 } }),
   ]);
   const logFile = path.join(temporaryDirectory, "run-claude-cli-log.jsonl");
   fs.writeFileSync(
@@ -1724,15 +1518,7 @@ test("the record carries run id, attempt, trace and span ids, duration and the j
     ].join("\n"),
   );
   fs.writeFileSync(path.join(budgetDir, "lanes-app"), "201 5000 4999 1 1792645200 core\n");
-  const executionFile = writeExecutionFile([
-    {
-      type: "result",
-      subtype: "success",
-      is_error: false,
-      num_turns: 4,
-      duration_ms: 61234,
-    },
-  ]);
+  const executionFile = writeExecutionFile([successResult({ num_turns: 4, duration_ms: 61234 })]);
   const { notices } = await runOutcome({
     outcome: "success",
     executionFile,
@@ -1762,9 +1548,7 @@ test("the record carries run id, attempt, trace and span ids, duration and the j
 });
 
 test("a run-context field is absent, not guessed, when its input is missing or out of shape", async () => {
-  const executionFile = writeExecutionFile([
-    { type: "result", subtype: "success", is_error: false, num_turns: 4 },
-  ]);
+  const executionFile = writeExecutionFile([successResult({ num_turns: 4 })]);
   const base = {
     outcome: "success",
     executionFile,
@@ -1821,9 +1605,7 @@ test("a credential name that is not a Claude secret name writes no record", asyn
   for (const credential of ["ABCDEF0123456789ABCDEF", "GITHUB_TOKEN"]) {
     const { notices, warnings } = await runOutcome({
       outcome: "success",
-      executionFile: writeExecutionFile([
-        { type: "result", subtype: "success", is_error: false, num_turns: 1 },
-      ]),
+      executionFile: writeExecutionFile([successResult({ num_turns: 1 })]),
       laneId: "pr-review",
       credential,
     });
@@ -1843,18 +1625,8 @@ test("with every field at its longest the record stays within 1,024 characters a
   );
   const credential = `${"R".repeat(84)}_CLAUDE_API_KEY`;
   const file = writeExecutionFile([
-    {
-      type: "rate_limit_event",
-      rate_limit_info: {
-        status: "rejected",
-        resetsAt: 1792645200,
-        rateLimitType: "seven_day_sonnet",
-      },
-    },
-    {
-      type: "result",
-      subtype: "success",
-      is_error: true,
+    limitEvent({ rateLimitType: "seven_day_sonnet" }),
+    failedResult({
       num_turns: 999999,
       duration_ms: 9007199254740991,
       total_cost_usd: 123456.123456789,
@@ -1862,7 +1634,7 @@ test("with every field at its longest the record stays within 1,024 characters a
       usage: { input_tokens: 0, output_tokens: 0 },
       api_error_status: 429,
       modelUsage: models,
-    },
+    }),
   ]);
   const { errors, notices } = await runOutcome({
     outcome: "failure",
@@ -1884,9 +1656,7 @@ test("with every field at its longest the record stays within 1,024 characters a
 });
 
 test("parent-traceparent preserves root traceId and sets parentSpanId on lane-outcome record", async () => {
-  const file = writeExecutionFile([
-    { type: "result", subtype: "success", is_error: false, num_turns: 4 },
-  ]);
+  const file = writeExecutionFile([successResult({ num_turns: 4 })]);
   const rootTraceId = "1234567890abcdef1234567890abcdef";
   const parentSpanId = "abcdef1234567890";
   const { notices } = await runOutcome({
