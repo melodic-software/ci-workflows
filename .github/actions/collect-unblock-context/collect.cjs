@@ -9,11 +9,7 @@ const {
 } = require("./codex-request.mjs");
 
 const MARKER_BOTS = new Set(["github-actions", "melodic-automation-lanes"]);
-const FAILING_CONCLUSIONS = new Set([
-  "failure",
-  "timed_out",
-  "action_required",
-]);
+const FAILING_CONCLUSIONS = new Set(["failure", "timed_out", "action_required"]);
 const JOB_URL_RE = /\/job\/(\d+)(?:[/?#]|$)/u;
 const RED_MAIN_REVERT_BRANCH_RE = /^red-main-revert\/[0-9a-f]{7,40}$/u;
 const BREAK_GLASS_LABELS = new Set(["break-glass", "auto-revert"]);
@@ -64,14 +60,7 @@ function parseConfiguredBots(rawJson) {
   return new Set(configuredBots.map(baseBotLogin).filter(Boolean));
 }
 
-function isTrustedFeedback({
-  id,
-  login,
-  isBot,
-  association,
-  feedbackBots,
-  people = new Set(),
-}) {
+function isTrustedFeedback({ id, login, isBot, association, feedbackBots, people = new Set() }) {
   return (
     isTrustedAccount({ id, association }, people) ||
     (Boolean(isBot) && feedbackBots.has(baseBotLogin(login)))
@@ -79,10 +68,7 @@ function isTrustedFeedback({
 }
 
 function isTrustedMarker(comment) {
-  return (
-    comment?.user?.type === "Bot" &&
-    MARKER_BOTS.has(baseBotLogin(comment?.user?.login))
-  );
+  return comment?.user?.type === "Bot" && MARKER_BOTS.has(baseBotLogin(comment?.user?.login));
 }
 
 /**
@@ -99,10 +85,7 @@ function countPushedRounds(commitNodes, prNumber) {
   ).length;
 }
 
-function filterUnresolvedThreads(
-  rawThreads,
-  { configuredBots, feedbackBots, people },
-) {
+function filterUnresolvedThreads(rawThreads, { configuredBots, feedbackBots, people }) {
   return (rawThreads || [])
     .filter((thread) => {
       if (!thread || thread.isResolved) return false;
@@ -127,10 +110,7 @@ function filterUnresolvedThreads(
         line: thread.line || undefined,
         authorLogin,
         authorIsBot,
-        autoResolvable:
-          authorIsBot &&
-          configuredBots.has(botLogin) &&
-          !MARKER_BOTS.has(botLogin),
+        autoResolvable: authorIsBot && configuredBots.has(botLogin) && !MARKER_BOTS.has(botLogin),
         body: first?.body || "",
       };
     });
@@ -164,8 +144,7 @@ const listCheckRuns = ({ github, repo, core, headSha }) =>
       });
       return data.check_runs || [];
     },
-    onCapped: (count) =>
-      core.info(`Read the first ${count} check runs of ${headSha}.`),
+    onCapped: (count) => core.info(`Read the first ${count} check runs of ${headSha}.`),
   });
 
 const listWorkflowRunJobs = ({ github, repo, core, runId }) =>
@@ -178,18 +157,14 @@ const listWorkflowRunJobs = ({ github, repo, core, runId }) =>
       });
       return data.jobs || [];
     },
-    onCapped: (count) =>
-      core.info(`Read the first ${count} jobs of workflow run ${runId}.`),
+    onCapped: (count) => core.info(`Read the first ${count} jobs of workflow run ${runId}.`),
   });
 
-const isReviewCheck = ({ name }) =>
-  REVIEW_CHECK_NAME_RE.test(String(name || ""));
+const isReviewCheck = ({ name }) => REVIEW_CHECK_NAME_RE.test(String(name || ""));
 
 const selectFailing = (checks) =>
   checks
-    .filter(({ conclusion }) =>
-      FAILING_CONCLUSIONS.has(String(conclusion || "")),
-    )
+    .filter(({ conclusion }) => FAILING_CONCLUSIONS.has(String(conclusion || "")))
     .sort((a, b) => Number(isReviewCheck(a)) - Number(isReviewCheck(b)));
 
 function summarizeFailedJobSteps(job) {
@@ -197,9 +172,7 @@ function summarizeFailedJobSteps(job) {
     .filter((step) => FAILING_CONCLUSIONS.has(String(step?.conclusion || "")))
     .map((step) => String(step?.name || "").trim())
     .filter(Boolean);
-  return failedSteps.length > 0
-    ? `Failed steps: ${failedSteps.join(", ")}`
-    : "";
+  return failedSteps.length > 0 ? `Failed steps: ${failedSteps.join(", ")}` : "";
 }
 
 async function enrichFailingChecks({ rawFailed, github, repo, core, source }) {
@@ -207,21 +180,16 @@ async function enrichFailingChecks({ rawFailed, github, repo, core, source }) {
   const failingChecks = [];
 
   for (const check of rawFailed) {
-    let excerpt = String(
-      check.output?.summary || check.output?.title || "",
-    ).trim();
+    let excerpt = String(check.output?.summary || check.output?.title || "").trim();
     let annotations = [];
     let rawLog = "";
 
     if (!excerpt && enrichedCount < MAX_ENRICHED_CHECKS) {
       const urlMatch = JOB_URL_RE.exec(String(check.details_url || ""));
       const numericId =
-        Number.isSafeInteger(Number(check.id)) && Number(check.id) > 0
-          ? Number(check.id)
-          : null;
+        Number.isSafeInteger(Number(check.id)) && Number(check.id) > 0 ? Number(check.id) : null;
       const jobId = urlMatch ? Number.parseInt(urlMatch[1], 10) : numericId;
-      const isActionsCheck =
-        String(check.app?.slug || "").toLowerCase() === "github-actions";
+      const isActionsCheck = String(check.app?.slug || "").toLowerCase() === "github-actions";
 
       if (numericId || (isActionsCheck && jobId)) {
         enrichedCount += 1;
@@ -232,15 +200,11 @@ async function enrichFailingChecks({ rawFailed, github, repo, core, source }) {
               check_run_id: numericId,
               per_page: 25,
             });
-            annotations = (
-              Array.isArray(annRes.data) ? annRes.data : []
-            ).filter(
+            annotations = (Array.isArray(annRes.data) ? annRes.data : []).filter(
               (ann) => !isActionsCheck || ann?.annotation_level !== "notice",
             );
           } catch (err) {
-            core.info(
-              `Check annotations fetch skipped for ${check.name}: ${err.message || err}`,
-            );
+            core.info(`Check annotations fetch skipped for ${check.name}: ${err.message || err}`);
           }
         }
         const failureChars = annotations
@@ -253,11 +217,10 @@ async function enrichFailingChecks({ rawFailed, github, repo, core, source }) {
           github.rest.actions?.downloadJobLogsForWorkflowRun
         ) {
           try {
-            const logRes =
-              await github.rest.actions.downloadJobLogsForWorkflowRun({
-                ...repo,
-                job_id: jobId,
-              });
+            const logRes = await github.rest.actions.downloadJobLogsForWorkflowRun({
+              ...repo,
+              job_id: jobId,
+            });
             rawLog = decodeLogPayload(logRes.data).slice(-MAX_LOG_BYTES);
           } catch (err) {
             core.info(
@@ -291,9 +254,7 @@ async function enrichFailingChecks({ rawFailed, github, repo, core, source }) {
  * verdict comment is in the worker's `context.json` under `comments`.
  */
 async function collectFailingChecks({ github, repo, core, headSha, source }) {
-  const rawFailed = selectFailing(
-    await listCheckRuns({ github, repo, core, headSha }),
-  );
+  const rawFailed = selectFailing(await listCheckRuns({ github, repo, core, headSha }));
   return await enrichFailingChecks({ rawFailed, github, repo, core, source });
 }
 
@@ -329,16 +290,12 @@ async function collectMergeGroupFailingChecks({
         return checks;
       }
     } catch (err) {
-      core.info(
-        `merge_group check lookup skipped for ${cleanFailedSha}: ${err.message || err}`,
-      );
+      core.info(`merge_group check lookup skipped for ${cleanFailedSha}: ${err.message || err}`);
     }
   }
 
   const cleanRunId = String(failedRunId || "").trim();
-  const parsedRunId = /^\d+$/u.test(cleanRunId)
-    ? Number(cleanRunId)
-    : Number.NaN;
+  const parsedRunId = /^\d+$/u.test(cleanRunId) ? Number(cleanRunId) : Number.NaN;
   if (
     Number.isSafeInteger(parsedRunId) &&
     parsedRunId > 0 &&
@@ -368,9 +325,7 @@ async function collectMergeGroupFailingChecks({
         source: "merge_group",
       });
     } catch (err) {
-      core.info(
-        `merge_group job lookup skipped for run ${parsedRunId}: ${err.message || err}`,
-      );
+      core.info(`merge_group job lookup skipped for run ${parsedRunId}: ${err.message || err}`);
     }
   }
 
@@ -404,9 +359,7 @@ function selectLatestChangesRequestedReviews(allReviews, feedbackBots, people) {
   }
   return [...latestByReviewer.values()]
     .filter(
-      (review) =>
-        review.state === "CHANGES_REQUESTED" &&
-        String(review.body || "").trim() !== "",
+      (review) => review.state === "CHANGES_REQUESTED" && String(review.body || "").trim() !== "",
     )
     .slice(-5)
     .map((review) => ({
@@ -415,11 +368,7 @@ function selectLatestChangesRequestedReviews(allReviews, feedbackBots, people) {
     }));
 }
 
-function inferPipelineOutcome({
-  inputPipelineOutcome,
-  failingChecks,
-  reviewFindings,
-}) {
+function inferPipelineOutcome({ inputPipelineOutcome, failingChecks, reviewFindings }) {
   const explicit = String(inputPipelineOutcome || "")
     .trim()
     .toLowerCase();
@@ -458,9 +407,7 @@ function resolveCollectEnv(env) {
       parsed[optKey] !== null
     ) {
       merged[envKey] =
-        typeof parsed[optKey] === "string"
-          ? parsed[optKey]
-          : JSON.stringify(parsed[optKey]);
+        typeof parsed[optKey] === "string" ? parsed[optKey] : JSON.stringify(parsed[optKey]);
     }
   }
   return merged;
@@ -480,11 +427,7 @@ async function collectBaseBranchHealth({ github, repo, core, baseRef }) {
     });
     const completed = (data?.check_runs || [])
       .filter((run) => run?.status === "completed")
-      .sort((a, b) =>
-        String(b?.completed_at || "").localeCompare(
-          String(a?.completed_at || ""),
-        ),
-      );
+      .sort((a, b) => String(b?.completed_at || "").localeCompare(String(a?.completed_at || "")));
     const latest = completed[0];
     if (!latest) return "unknown";
     const conclusion = String(latest.conclusion || "").toLowerCase();
@@ -492,9 +435,7 @@ async function collectBaseBranchHealth({ github, repo, core, baseRef }) {
     if (FAILING_CONCLUSIONS.has(conclusion)) return "red";
     return "unknown";
   } catch (err) {
-    core.info(
-      `Base branch CI Status check skipped for ${ref}: ${err.message || err}`,
-    );
+    core.info(`Base branch CI Status check skipped for ${ref}: ${err.message || err}`);
     return "unknown";
   }
 }
@@ -507,21 +448,14 @@ function isBreakGlassPullRequest({ labels, headRef }) {
         .toLowerCase(),
     ),
   );
-  return (
-    hasLabel || RED_MAIN_REVERT_BRANCH_RE.test(String(headRef || "").trim())
-  );
+  return hasLabel || RED_MAIN_REVERT_BRANCH_RE.test(String(headRef || "").trim());
 }
 
 /**
  * Leaves out Codex threads and reviews that somebody outside may have asked for.
  * A Dependabot pull request keeps them, because an open thread keeps the lane off it.
  */
-async function keepRequestedCodexReviews({
-  threads,
-  reviews,
-  authorLogin,
-  ...source
-}) {
+async function keepRequestedCodexReviews({ threads, reviews, authorLogin, ...source }) {
   if (authorLogin === "dependabot[bot]") return { threads, reviews };
   const refusalOf = createCodexRequestCheck(source);
   const keep = async (items, read) => {
@@ -562,11 +496,7 @@ async function collectUnblockContext({ github, context, core, env }) {
   const payloadFile = effectiveEnv.EVAL_PAYLOAD_FILE;
 
   if (!Number.isInteger(prNumber) || prNumber <= 0) {
-    fs.writeFileSync(
-      payloadFile,
-      JSON.stringify({ unblockEnabled: false }),
-      "utf8",
-    );
+    fs.writeFileSync(payloadFile, JSON.stringify({ unblockEnabled: false }), "utf8");
     core.setOutput("head-sha", "");
     core.setOutput("head-ref", "");
     core.setOutput("base-ref", "");
@@ -608,13 +538,9 @@ async function collectUnblockContext({ github, context, core, env }) {
   core.setOutput("head-ref", headRef);
   core.setOutput("base-ref", baseRef);
 
-  const configuredBots = parseConfiguredBots(
-    effectiveEnv.REVIEWERS_TRUSTED_BOTS,
-  );
+  const configuredBots = parseConfiguredBots(effectiveEnv.REVIEWERS_TRUSTED_BOTS);
   const feedbackBots = new Set([...MARKER_BOTS, ...configuredBots]);
-  const trustedList = readTrustedList(effectiveEnv, (message) =>
-    core.warning(message),
-  );
+  const trustedList = readTrustedList(effectiveEnv, (message) => core.warning(message));
   const people = trustedList.humans;
 
   const allComments = await github.paginate(github.rest.issues.listComments, {
@@ -653,9 +579,7 @@ async function collectUnblockContext({ github, context, core, env }) {
 
   const failedHeadSha = String(effectiveEnv.FAILED_HEAD_SHA || "").trim();
   const failedRunId = String(effectiveEnv.FAILED_RUN_ID || "").trim();
-  const mergeGroupBaseSha = String(
-    effectiveEnv.MERGE_GROUP_BASE_SHA || "",
-  ).trim();
+  const mergeGroupBaseSha = String(effectiveEnv.MERGE_GROUP_BASE_SHA || "").trim();
   const staleBaseSync = String(effectiveEnv.STALE_BASE_SYNC || "").trim();
   const conflictAction = String(effectiveEnv.CONFLICT_ACTION || "").trim();
 
@@ -690,9 +614,7 @@ async function collectUnblockContext({ github, context, core, env }) {
     reviewFindings,
   });
 
-  const labels = (pr?.labels?.nodes || [])
-    .map((label) => label?.name || "")
-    .filter(Boolean);
+  const labels = (pr?.labels?.nodes || []).map((label) => label?.name || "").filter(Boolean);
   const baseBranchHealth = await collectBaseBranchHealth({
     github,
     repo: context.repo,

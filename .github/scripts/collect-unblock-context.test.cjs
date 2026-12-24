@@ -19,11 +19,7 @@ const {
   parseConfiguredBots,
   selectLatestChangesRequestedReviews,
 } = require("../actions/collect-unblock-context/collect.cjs");
-const {
-  SHA_A,
-  pullRequestNode,
-  runCollect,
-} = require("./collect-unblock-context-fixtures.cjs");
+const { SHA_A, pullRequestNode, runCollect } = require("./collect-unblock-context-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
@@ -83,24 +79,15 @@ test("parseConfiguredBots, isTrustedMarker, and isTrustedFeedback enforce strict
   assert.deepEqual([...parseConfiguredBots("{malformed")], []);
   assert.deepEqual([...parseConfiguredBots('"not-an-array"')], []);
 
-  assert.equal(
-    isTrustedMarker({ user: { type: "Bot", login: "github-actions[bot]" } }),
-    true,
-  );
+  assert.equal(isTrustedMarker({ user: { type: "Bot", login: "github-actions[bot]" } }), true);
   assert.equal(
     isTrustedMarker({
       user: { type: "Bot", login: "melodic-automation-lanes[bot]" },
     }),
     true,
   );
-  assert.equal(
-    isTrustedMarker({ user: { type: "User", login: "github-actions[bot]" } }),
-    false,
-  );
-  assert.equal(
-    isTrustedMarker({ user: { type: "Bot", login: "untrusted-bot[bot]" } }),
-    false,
-  );
+  assert.equal(isTrustedMarker({ user: { type: "User", login: "github-actions[bot]" } }), false);
+  assert.equal(isTrustedMarker({ user: { type: "Bot", login: "untrusted-bot[bot]" } }), false);
 
   const feedbackBots = new Set(["github-actions", "cursor-bugbot"]);
   assert.equal(
@@ -146,15 +133,11 @@ for (const [name, login, typename, association, read] of [
   ["a stranger", "stranger", "User", "NONE", false],
 ]) {
   test(`unblock ${read ? "reads" : "leaves out"} the thread and the review of ${name}`, () => {
-    const feedbackBots = new Set([
-      "github-actions",
-      "melodic-automation-lanes",
-      "claude",
-    ]);
-    const threads = filterUnresolvedThreads(
-      [thread("T_1", typename, login, association)],
-      { configuredBots: new Set(["claude"]), feedbackBots },
-    );
+    const feedbackBots = new Set(["github-actions", "melodic-automation-lanes", "claude"]);
+    const threads = filterUnresolvedThreads([thread("T_1", typename, login, association)], {
+      configuredBots: new Set(["claude"]),
+      feedbackBots,
+    });
     const reviews = selectLatestChangesRequestedReviews(
       [
         {
@@ -360,8 +343,7 @@ test("collectUnblockContext truncates 64KB logs, tolerates annotation/log errors
                 name: "Big Log Check",
                 conclusion: "failure",
                 app: { slug: "github-actions" },
-                details_url:
-                  "https://github.com/acme/demo/actions/runs/1/job/501",
+                details_url: "https://github.com/acme/demo/actions/runs/1/job/501",
                 output: { title: "", summary: "" },
               },
               {
@@ -369,8 +351,7 @@ test("collectUnblockContext truncates 64KB logs, tolerates annotation/log errors
                 name: "Rich Annotation Check",
                 conclusion: "timed_out",
                 app: { slug: "github-actions" },
-                details_url:
-                  "https://github.com/acme/demo/actions/runs/1/job/502",
+                details_url: "https://github.com/acme/demo/actions/runs/1/job/502",
                 output: { title: "", summary: "" },
               },
               {
@@ -378,8 +359,7 @@ test("collectUnblockContext truncates 64KB logs, tolerates annotation/log errors
                 name: "Erroring API Check",
                 conclusion: "action_required",
                 app: { slug: "github-actions" },
-                details_url:
-                  "https://github.com/acme/demo/actions/runs/1/job/503",
+                details_url: "https://github.com/acme/demo/actions/runs/1/job/503",
                 output: { title: "", summary: "" },
               },
               {
@@ -448,12 +428,7 @@ test("collectUnblockContext truncates 64KB logs, tolerates annotation/log errors
 });
 
 test("collect-unblock-context composite action stays thin, env-bound, and free of parent traversals", () => {
-  const wfPath = path.join(
-    REPO_ROOT,
-    ".github",
-    "workflows",
-    "unblock-pull-request.yml",
-  );
+  const wfPath = path.join(REPO_ROOT, ".github", "workflows", "unblock-pull-request.yml");
   const actionPath = path.join(
     REPO_ROOT,
     ".github",
@@ -470,9 +445,7 @@ test("collect-unblock-context composite action stays thin, env-bound, and free o
   );
 
   const wfDoc = parseWorkflow(fs.readFileSync(wfPath, "utf8"));
-  const fetchStep = wfDoc.jobs["resolve-unblock"].steps.find(
-    (s) => s.id === "collect",
-  );
+  const fetchStep = wfDoc.jobs["resolve-unblock"].steps.find((s) => s.id === "collect");
   assert.equal(fetchStep?.uses, "$/.github/actions/collect-unblock-context");
   assert.equal(fetchStep?.with?.script, undefined);
 
@@ -502,16 +475,10 @@ test("countPushedRounds counts only commits the automation bots pushed for unblo
   });
   const bot = "melodic-automation-lanes[bot]";
   const pushStep = parseWorkflow(
-    fs.readFileSync(
-      path.join(REPO_ROOT, ".github/workflows/unblock-pull-request.yml"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/unblock-pull-request.yml"), "utf8"),
   ).jobs["push-unblock"].steps.find(({ id }) => id === "push");
   const headlineFor = (number) =>
-    pushStep.with["commit-headline"].replace(
-      `\${{ inputs.pr-number }}`,
-      String(number),
-    );
+    pushStep.with["commit-headline"].replace(`\${{ inputs.pr-number }}`, String(number));
   const headline = headlineFor(42);
   assert.equal(
     countPushedRounds(
@@ -549,19 +516,14 @@ test("collectFailingChecks drops notice annotations and still fetches the job lo
                 name: "Lint Repo",
                 conclusion: "failure",
                 app: { slug: "github-actions" },
-                details_url:
-                  "https://github.com/acme/demo/actions/runs/1/job/501",
+                details_url: "https://github.com/acme/demo/actions/runs/1/job/501",
                 output: {},
               },
             ],
           },
         }),
         listAnnotations: async () => ({
-          data: [
-            { annotation_level: "notice", message: "B".repeat(250) },
-            warning,
-            failure,
-          ],
+          data: [{ annotation_level: "notice", message: "B".repeat(250) }, warning, failure],
         }),
       },
       actions: {
@@ -635,10 +597,7 @@ test("collectUnblockContext unpacks OPTIONS_JSON for reduced action surface", as
 });
 
 test("collectUnblockContext queries PR author and normalizes GraphQL bot logins for Dependabot", async () => {
-  assert.match(
-    PR_UNBLOCK_CONTEXT_QUERY,
-    /author\s*\{\s*__typename\s+login\s*\}/u,
-  );
+  assert.match(PR_UNBLOCK_CONTEXT_QUERY, /author\s*\{\s*__typename\s+login\s*\}/u);
 
   const payload = await runCollect({
     pullRequest: {
@@ -653,10 +612,7 @@ test("collectUnblockContext queries PR author and normalizes GraphQL bot logins 
 
 test("collectUnblockContext queries id, isInMergeQueue, and autoMergeRequest.mergeMethod and records them in eval payload", async () => {
   assert.match(PR_UNBLOCK_CONTEXT_QUERY, /\bisInMergeQueue\b/u);
-  assert.match(
-    PR_UNBLOCK_CONTEXT_QUERY,
-    /autoMergeRequest\s*\{\s*mergeMethod\s*\}/u,
-  );
+  assert.match(PR_UNBLOCK_CONTEXT_QUERY, /autoMergeRequest\s*\{\s*mergeMethod\s*\}/u);
 
   const runWithPr = (overrides) =>
     runCollect({
