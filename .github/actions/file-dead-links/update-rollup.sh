@@ -91,7 +91,6 @@ done
 resolve_work_status_field_id() {
   local owner="${GITHUB_REPOSITORY%%/*}"
   local repo_name="${GITHUB_REPOSITORY#*/}"
-  # shellcheck disable=SC2016 # GraphQL query variables, not shell expansion.
   gh api graphql \
     -f owner="$owner" \
     -f name="$repo_name" \

@@ -42,7 +42,6 @@ load_declarative_patterns() {
     rule_case_flags+=("$cs")
   done < <(jq -j '.rules[] | .kind, "\u0000", .detail, "\u0000", .regex, "\u0000", ((.caseSensitive // false) | tostring), "\u0000"' "$json_file")
 
-  # shellcheck disable=SC2329 # invoked from chp::scan_text.
   chp::_scan_comment_line() {
     scan_declarative_comment_line "$1"
   }
@@ -98,7 +97,6 @@ if [[ -n "${PATTERNS_FILE:-}" && -n "${PATTERNS_FILE// /}" ]]; then
   fi
 fi
 
-# shellcheck disable=SC2329 # invoked from chp::scan_text and scan_declarative_comment_line.
 chp::_record_violation() {
   scan_hits+=("$2:$3")
   violations=$((violations + 1))

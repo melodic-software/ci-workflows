@@ -41,7 +41,6 @@ fi
 owner="${GITHUB_REPOSITORY%%/*}"
 repo="${GITHUB_REPOSITORY#*/}"
 
-# shellcheck disable=SC2016 # GraphQL variables, not shell expansion
 queue_query='query($owner: String!, $name: String!, $branch: String!, $endCursor: String) {
   repository(owner: $owner, name: $name) {
     mergeQueue(branch: $branch) {

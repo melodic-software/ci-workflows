@@ -373,7 +373,6 @@ api_budget_stop() {
   exit 1
 }
 
-# shellcheck disable=SC2016 # a jq program
 API_BUDGET_CLASSIFY='def num: if type == "string" and test("^[0-9]{1,12}$") then tonumber else null end;
   . as $in | ($in.headers // {}) as $h
   | ($h["x-ratelimit-remaining"] | num) as $rem | ($h["x-ratelimit-limit"] | num) as $lim
@@ -403,7 +402,6 @@ API_BUDGET_CLASSIFY='def num: if type == "string" and test("^[0-9]{1,12}$") then
        pool: (if $ra != null or $secondary or (($msg or $many) and $rem != 0) then "*" elif ($res | test("^[a-z_]+$")) then $res else $in.pool end)}
     end'
 
-# shellcheck disable=SC2016 # a jq program
 API_BUDGET_SERVER_ERROR='def num: if type == "string" and test("^[0-9]{1,12}$") then tonumber else null end;
   . as $in | ($in.headers // {}) as $h
   | (if ($in.body | type) == "string" then ($in.body | try fromjson catch null) else $in.body end) as $b

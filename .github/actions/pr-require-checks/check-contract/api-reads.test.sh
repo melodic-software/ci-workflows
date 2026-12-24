@@ -58,7 +58,6 @@ for query in 'mutation { addLabelsToLabelable { clientMutationId } }' 'query { v
   rm -rf -- "$calls"
   mkdir -p "$calls"
   printf '1\n' >"$fixtures/${pull_key}.fail-times"
-  # shellcheck disable=SC2016 # The inner script expands its own variables.
   env PATH="$shim_directory:$PATH" GH_LOG="$gh_log" GH_FIXTURES="$fixtures" GH_CALLS="$calls" SLEEP_LOG="$sleep_log" \
     TMPDIR="$temporary_directory" GH_API_RETRY_BASE_SECONDS=0 QUERY="$query" GH_API_SH="$script_directory/../gh-api.sh" \
     bash -c 'set -euo pipefail

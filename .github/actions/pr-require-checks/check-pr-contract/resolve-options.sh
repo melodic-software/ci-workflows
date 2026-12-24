@@ -59,7 +59,6 @@ validate_config_path() {
   printf '%s' "$raw"
 }
 
-# shellcheck disable=SC2016 # Single-quoted jq filter references jq variables ($c, $k, $unknown).
 translate_pr_contract_jq='
 if (.checks != null) and (.checks | type != "object") then
   error("checks must be a JSON object")
@@ -161,9 +160,7 @@ if [[ -z "$skip_remote" || "$skip_remote" == false || "$skip_remote" == 0 ]] &&
   scratch="$(mktemp -d)"
   trap 'declare -F gh_api_calls_report >/dev/null && gh_api_calls_report; rm -rf -- "$scratch"' EXIT
   gh_stdout="$scratch/gh-stdout"
-  # shellcheck disable=SC2034 # Read by sourced ../gh-api.sh.
   gh_stderr="$scratch/gh-stderr"
-  # shellcheck disable=SC2034 # Read by sourced ../gh-api.sh.
   gh_headers="$scratch/gh-headers"
   # shellcheck source=../gh-api.sh
   source "${BASH_SOURCE[0]%/*}/../gh-api.sh"

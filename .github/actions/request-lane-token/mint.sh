@@ -341,7 +341,6 @@ fi
 } >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
 
 if [[ -n "$GITHUB_STEP_SUMMARY" && (-n "$EFFECT" || -n "$mint_id" || -n "$expires") ]]; then
-  # shellcheck disable=SC2016 # backticks are Markdown, not command substitution
   printf -- '- Lane token minted: effect `%s`, mint `%s`, expires `%s`\n' "${EFFECT:-unspecified}" "${mint_id:-none}" "${expires:-unknown}" >>"$GITHUB_STEP_SUMMARY"
 fi
 
@@ -358,7 +357,6 @@ if [[ $quota =~ ^([0-9]{1,9})\ ([0-9]{1,9})\ ([0-9]{1,12})$ ]] &&
   resets="$(jq -rn --argjson s "${BASH_REMATCH[3]}" '$s | todate')" || resets=unknown
   echo "api-budget: mint lanes-app core remaining=${remaining} used=$((limit - remaining)) limit=${limit} reset=${resets}"
   if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
-    # shellcheck disable=SC2016 # backticks are Markdown, not command substitution
     printf -- '- Lanes App REST quota at mint: `%s` of `%s` remaining, resets `%s`\n' "$remaining" "$limit" "$resets" >>"$GITHUB_STEP_SUMMARY"
   fi
 elif [[ -n "$quota" ]]; then
