@@ -123,6 +123,13 @@ test("enforcing mode checks only changed files with a ceiling of 0, and every fi
   }
 });
 
+test("enforcing mode checks every file when a file name has a backslash", (t) => {
+  const { enforce } = change(t, { base: OLD_VIOLATION, edit: { "a\\b.yml": "b: 1\n" } });
+  const result = enforce("yamllint");
+  assert.deepEqual(blockedFiles(result), ["a/b.yml", "old.yml"]);
+  assert.match(result.scanScope, /a file name with a backslash/u);
+});
+
 test("enforcing mode checks every file when the checked folder is not the root of the repository", (t) => {
   const { dir, enforce } = change(t, {
     base: { "project/old.yml": "a: 1\n" },

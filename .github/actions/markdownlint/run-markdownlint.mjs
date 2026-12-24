@@ -38,17 +38,25 @@ function makeVirtualRootFs(cwd, targetPath, mergedContent) {
 }
 
 function hideUnchangedFiles(fs, cwd, changedFiles) {
-  const isVisible = (dir, entry) =>
-    !entry.isFile() ||
-    isSettingsFile(entry.name) ||
-    changedFiles.has(path.relative(cwd, path.join(dir, entry.name)));
+  const isVisible = (file, entry) =>
+    entry.isDirectory() ||
+    isSettingsFile(path.basename(file)) ||
+    changedFiles.has(path.relative(cwd, file));
+  const hideFrom = (stat) => (file, callback) =>
+    stat(file, (error, stats) => {
+      if (error || isVisible(file, stats)) callback(error, stats);
+      else callback(Object.assign(new Error(`${file} is unchanged`), { code: "ENOENT" }));
+    });
   return {
     ...fs,
+    lstat: hideFrom(fs.lstat),
     readdir(dir, options, callback) {
       return fs.readdir(dir, options, (error, entries) =>
         callback(
           error,
-          options.withFileTypes ? entries?.filter((entry) => isVisible(dir, entry)) : entries,
+          options.withFileTypes
+            ? entries?.filter((entry) => isVisible(path.join(dir, entry.name), entry))
+            : entries,
         ),
       );
     },

@@ -53,6 +53,9 @@ function explainFullScan({ rootDir, snapshot, maxFindings = 0, judgesFilesTogeth
   if (snapshot.hasChangedSettings) return "this change edits the settings of the check";
   if (repoPrefix(rootDir) !== "") return "the checked folder is not the root of the repository";
   if (maxFindings > 0) return "the ceiling counts the findings of the whole repository";
+  if (snapshot.repoFiles.some((file) => file.includes("\\"))) {
+    return "a file name with a backslash cannot be found in the list of changed files";
+  }
   if (judgesFilesTogether) return "a change in one file can cause a finding in another";
   return snapshot.changedAll.length > MAX_CHANGED_FILES
     ? `this change has more than ${String(MAX_CHANGED_FILES)} files`
