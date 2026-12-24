@@ -14,7 +14,14 @@ interface GitResult {
   readonly stdout: string;
 }
 
-export type GitRunner = (args: readonly string[]) => Promise<GitResult>;
+// A path is bytes, not always UTF-8. latin1 maps each byte to one character and back:
+// https://nodejs.org/api/buffer.html#buffers-and-character-encodings
+export interface GitOptions {
+  readonly encoding?: "utf8" | "latin1";
+  readonly stdin?: string;
+}
+
+export type GitRunner = (args: readonly string[], options?: GitOptions) => Promise<GitResult>;
 
 export interface CheckoutRepository {
   readonly checkout: string;
@@ -29,17 +36,21 @@ async function execGit(
   args: readonly string[],
   cwd: string,
   extraEnv: Readonly<Record<string, string | undefined>>,
+  { encoding = "utf8", stdin = "" }: GitOptions = {},
 ): Promise<GitResult> {
   const safeEnv = SAFE_BASE_ENV_KEYS.map((key) => [key, process.env[key]]);
   try {
-    const { stdout } = await execFileAsync("git", [...args], {
+    const run = execFileAsync("git", [...args], {
       cwd,
       env: { ...Object.fromEntries(safeEnv), ...extraEnv },
       timeout: 15_000,
       maxBuffer: 64 * 1024 * 1024,
       shell: false,
-      encoding: "utf8",
+      encoding,
     });
+    run.child.stdin?.on("error", () => {});
+    run.child.stdin?.end(stdin, encoding);
+    const { stdout } = await run;
     return { exitCode: 0, stdout };
   } catch {
     return { exitCode: 1, stdout: "" };
@@ -129,7 +140,7 @@ export async function withIsolatedGit<T>(
     GIT_CONFIG_GLOBAL: os.devNull,
     ...(startFrom === "checkout-index" ? { GIT_INDEX_FILE: index, GIT_OPTIONAL_LOCKS: "0" } : {}),
   };
-  const git: GitRunner = (args) =>
+  const git: GitRunner = (args, options) =>
     execGit(
       [
         `--git-dir=${gitDir}`,
@@ -140,6 +151,7 @@ export async function withIsolatedGit<T>(
       ],
       checkout,
       env,
+      options,
     );
   try {
     await execGit(["init", "--quiet", "--bare", "--template=", gitDir], os.tmpdir(), env);

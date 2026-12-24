@@ -68,15 +68,30 @@ function selectGit(
 ): WithGit | undefined {
   const { gitExecutor } = ctx;
   if (gitExecutor !== undefined) {
-    return (_startFrom, use) => use((args) => gitExecutor(args, ctx.invocation.workingDir));
+    return (_startFrom, use) =>
+      use((args, options) => gitExecutor(args, ctx.invocation.workingDir, options));
   }
   return repository && ((startFrom, use) => withIsolatedGit(repository, startFrom, use));
 }
 
 const readStatus = (git: GitRunner) => git(["status", "--porcelain", SKIP_SUBMODULE_STATUS]);
 
+async function dropDeletedAndBehindLinksFromIndex(git: GitRunner): Promise<void> {
+  const encoding = "latin1";
+  const deleted = await git(
+    ["diff-files", SKIP_SUBMODULE_STATUS, "--diff-filter=D", "--name-only", "-z"],
+    { encoding },
+  );
+  await git(["update-index", "-z", "--force-remove", "--stdin"], {
+    encoding,
+    stdin: deleted.stdout,
+  });
+}
+
 async function addUntrackedFiles(git: GitRunner): Promise<void> {
-  const { exitCode, stdout } = await git(["ls-files", "--stage", "-z"]);
+  const encoding = "latin1";
+  await dropDeletedAndBehindLinksFromIndex(git);
+  const { exitCode, stdout } = await git(["ls-files", "--stage", "-z"], { encoding });
   if (exitCode !== 0) {
     return;
   }
@@ -84,10 +99,10 @@ async function addUntrackedFiles(git: GitRunner): Promise<void> {
     .split("\0")
     .filter((entry) => entry.startsWith(GITLINK_MODE))
     .map((entry) => `:(exclude,literal)${entry.slice(entry.indexOf("\t") + 1)}`);
-  await git([
-    ...["add", "--intent-to-add", "--"],
-    ...[".", ":(exclude).automation-context", ...submodules],
-  ]);
+  await git(["add", "--intent-to-add", "--pathspec-from-file=-", "--pathspec-file-nul"], {
+    encoding,
+    stdin: [".", ":(exclude).automation-context", ...submodules].join("\0"),
+  });
 }
 
 async function readPatch(git: GitRunner): Promise<string> {

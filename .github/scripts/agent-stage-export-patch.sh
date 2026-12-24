@@ -27,6 +27,11 @@ list_empty_placeholders() {
     done
 }
 
+drop_deleted_and_behind_links_from_index() {
+  git_isolated diff-files --ignore-submodules=dirty --diff-filter=D --name-only -z |
+    git_isolated update-index -z --force-remove --stdin
+}
+
 patch_name="automation-patch-${STAGE}-${LEG_ID}-${RUN_ATTEMPT}.patch"
 patch_path="$RUNNER_TEMP/$patch_name"
 git_isolated read-tree "$BASE_SHA"
@@ -34,6 +39,7 @@ if [[ -f .git/info/exclude ]]; then
   mkdir -p "$isolated/info"
   list_empty_placeholders | sed -z '/[\r\n]/d; s/[][\\*? ]/\\&/g; s|^|/|' | tr '\0' '\n' >"$isolated/info/exclude"
 fi
+drop_deleted_and_behind_links_from_index
 # `git add` looks for changes in a submodule under the submodule's own configuration, `update-index` only reads its HEAD:
 # https://git-scm.com/docs/gitsubmodules
 submodules="$isolated/submodules"

@@ -51,6 +51,10 @@ function makeNestedRepository(directory: string): void {
   commitAll(directory);
 }
 
+function pathThatIsNotUtf8(repo: string): Buffer {
+  return Buffer.concat([Buffer.from(path.join(repo, "submodule-")), Buffer.from([0xff])]);
+}
+
 const LINES = Array.from({ length: 20 }, (_, index) => `line ${index}\n`).join("");
 
 function makeCheckout(repo: string): void {
@@ -65,6 +69,8 @@ function makeCheckout(repo: string): void {
   write(repo, "folder/with space.txt", "before\n");
   fs.symlinkSync("edited.txt", path.join(repo, "link"));
   makeNestedRepository(path.join(repo, "submodule"));
+  fs.cpSync(path.join(repo, "submodule"), path.join(repo, "copy"), { recursive: true });
+  fs.renameSync(path.join(repo, "copy"), pathThatIsNotUtf8(repo));
   commitAll(repo);
 }
 
@@ -155,6 +161,10 @@ const PLANTS: Readonly<Record<string, (repo: string, program: string) => void>> 
   "a submodule with its own file monitor": (repo, program) => {
     write(repo, ".gitmodules", '[submodule "s"]\n\tpath = submodule\n\turl = x\n\tignore = none\n');
     git(path.join(repo, "submodule"), "config", "core.fsmonitor", program);
+  },
+  "a submodule whose path is not UTF-8 and that has its own file monitor": (repo, program) => {
+    const config = Buffer.concat([pathThatIsNotUtf8(repo), Buffer.from("/.git/config")]);
+    fs.appendFileSync(config, `[core]\n\tfsmonitor = ${program}\n`);
   },
   "a new repository with its own file monitor": (repo, program) => {
     makeNestedRepository(path.join(repo, "new"));
@@ -382,6 +392,22 @@ test("a file that .git/info/exclude lists counts as a change once it has content
   makeCheckout(path.join(readRoot, "repo"));
   const { problems } = await runStage(readRoot, READ_STAGE, change);
   assert.deepEqual(problems, ['Read-only stage left untracked files: "a b c ", package.json']);
+});
+
+test("a folder with a submodule that became a link does not hide new files", async (t) => {
+  const root = makeRoot(t);
+  const repo = path.join(root, "repo");
+  makeCheckout(repo);
+  makeNestedRepository(path.join(repo, "linked/submodule"));
+  commitAll(repo);
+  const { patch } = await runStage(root, WRITE_STAGE, () => {
+    write(repo, "created.txt", "created\n");
+    fs.renameSync(path.join(repo, "linked"), path.join(root, "outside"));
+    fs.symlinkSync("../outside", path.join(repo, "linked"));
+  });
+  assert.match(patch, /^\+created$/mu);
+  assert.match(patch, /^diff --git a\/linked b\/linked\nnew file mode 120000$/mu);
+  assert.match(patch, /^diff --git a\/linked\/submodule .+\ndeleted file mode 160000$/mu);
 });
 
 test("a named pipe in place of .git/info/exclude does not hold up the check", async (t) => {

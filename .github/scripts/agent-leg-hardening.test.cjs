@@ -227,6 +227,24 @@ test("the patch export leaves out a file that .git/info/exclude lists only while
   );
 });
 
+test("the patch export follows a folder with a submodule that became a link", () => {
+  const root = makeTemporaryDirectory("export-linked-folder-");
+  const { repo } = makeRepository(root);
+  const nested = path.join(repo, "folder", "submodule");
+  fs.mkdirSync(nested, { recursive: true });
+  git(nested, "init", "--quiet");
+  git(nested, "commit", "--quiet", "--allow-empty", "-m", "nested");
+  git(repo, "add", "-A");
+  git(repo, "commit", "--quiet", "-m", "submodule");
+  const baseSha = git(repo, "rev-parse", "HEAD");
+  fs.renameSync(path.join(repo, "folder"), path.join(root, "outside"));
+  fs.symlinkSync("../outside", path.join(repo, "folder"));
+
+  const patch = exportPatch(root, repo, baseSha);
+  assert.match(patch, /^diff --git a\/folder b\/folder\nnew file mode 120000$/mu);
+  assert.match(patch, /^diff --git a\/folder\/submodule .+\ndeleted file mode 160000$/mu);
+});
+
 test("the patch export does not wait for a named pipe in place of .git/info/exclude", () => {
   const root = makeTemporaryDirectory("export-exclude-pipe-");
   const { repo, baseSha } = makeRepository(root);
