@@ -201,7 +201,9 @@ else
 fi
 
 git_log_errors="$scratch/git-log-status.stderr"
-if [[ -s "$git_log_errors" ]]; then cat -- "$git_log_errors" >&2; fi
+if [[ -s "$git_log_errors" ]]; then
+  tr '\r' '\n' <"$git_log_errors" | sed -e 's/##\[/## [/g' -e 's/^/[git] /' >&2
+fi
 partial_clone_fix=''
 if [[ "$SCAN_MODE" == git ]] && git -C "$resolved_scan" config --get-regexp '^remote\..*\.partialclonefilter$' >/dev/null; then
   partial_clone_fix="This is a partial clone, so git downloads old file contents during the scan. Fix: run the download-full-history action with full-blobs: 'true' before this scan."

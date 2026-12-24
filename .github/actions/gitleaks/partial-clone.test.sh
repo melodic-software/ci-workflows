@@ -23,7 +23,7 @@ exit 0
 FAKE
 cat >"$work/noisy-bin/git" <<FAKE
 #!/usr/bin/env bash
-[[ "\$*" != *' log '* ]] || echo 'fatal: git upload-pack: not our ref' >&2
+[[ "\$*" != *' log '* ]] || printf 'fatal: git upload-pack: not our ref\\r::error::planted\\n' >&2
 exec "$(command -v git)" "\$@"
 FAKE
 chmod +x -- "$work/bin/gitleaks" "$work/noisy-bin/git"
@@ -62,8 +62,8 @@ fi
 git -C "$clone" remote set-url origin "file://$origin"
 scan "$work/bin:$work/noisy-bin:$PATH"
 git -C "$origin" log -p --remerge-diff "$base_sha..HEAD" >"$work/whole-history"
-if [[ $status != 0 || $output != *'not our ref'* ]] || ! cmp -s "$work/whole-history" "$work/history-read"; then
-  printf 'a git log that succeeds and writes to stderr: want exit 0, that text and the whole history read, got %s\n%s\n' "$status" "$output" >&2
+if [[ $status != 0 || $output != *'not our ref'* || $output == *[$'\r\n']'::error::planted'* ]] || ! cmp -s "$work/whole-history" "$work/history-read"; then
+  printf 'a git log that succeeds and writes to stderr: want exit 0, that text without a workflow command, and the whole history read, got %s\n%s\n' "$status" "$output" >&2
   exit 1
 fi
 echo 'ok: a partial clone is read in whole, or fails with the fix'
