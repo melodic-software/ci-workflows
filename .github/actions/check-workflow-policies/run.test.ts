@@ -16,7 +16,7 @@ const RUNNER = path.join(import.meta.dirname, "run.ts");
 const REAL_STANDARDS_ROOT = process.env.REAL_STANDARDS_ROOT ?? "";
 const WORKFLOW = ".github/workflows/pr-require-checks.yml";
 
-const workflowText = (runner: string, group: string): string => `name: PR Require Checks
+const workflowText = (group: string, job: string): string => `name: PR Require Checks
 on: pull_request
 permissions:
   contents: read
@@ -26,27 +26,18 @@ concurrency:
 jobs:
   check-example:
     name: Check Example
-    runs-on: ${runner}
+${job}`;
+const STEPS_JOB = `    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - run: 'true'
 `;
-const callText = (input: string): string => `name: PR Require Checks
-on: pull_request
-permissions:
-  contents: read
-concurrency:
-  group: ${CANONICAL_GROUP}
-  cancel-in-progress: true
-jobs:
-  check-example:
-    name: Check Example
-    uses: melodic-software/ci-workflows/.github/workflows/check-links-online.yml@main
+const UNDECLARED_INPUT_JOB = `    uses: melodic-software/ci-workflows/.github/workflows/check-links-online.yml@main
     with:
-      ${input}: value
+      not-an-input: value
 `;
 const CANONICAL_GROUP = `\${{ github.workflow }}-\${{ github.event.pull_request.number || github.run_id }}`;
-const FOLLOWS_EVERY_POLICY = workflowText("ubuntu-24.04", CANONICAL_GROUP);
+const FOLLOWS_EVERY_POLICY = workflowText(CANONICAL_GROUP, STEPS_JOB);
 
 interface RunOptions {
   readonly workflow: string;
@@ -339,11 +330,11 @@ test("the real policies pass a good workflow and fail an undeclared input and a 
   const good = check(FOLLOWS_EVERY_POLICY, "enforcing");
   assert.equal(good.status, 0, good.log);
   for (const [workflow, expected] of [
-    [callText("not-an-input"), /title=runner-policy runner-target-contract::/u],
     [
-      workflowText("ubuntu-24.04", "one-group"),
-      /title=concurrency-policy concurrency-group-drift::/u,
+      workflowText(CANONICAL_GROUP, UNDECLARED_INPUT_JOB),
+      /title=runner-policy runner-target-contract::/u,
     ],
+    [workflowText("one-group", STEPS_JOB), /title=concurrency-policy concurrency-group-drift::/u],
   ] as const) {
     const enforcing = check(workflow, "enforcing");
     assert.equal(enforcing.status, 1, enforcing.log);

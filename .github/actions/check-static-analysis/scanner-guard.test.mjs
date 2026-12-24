@@ -14,16 +14,16 @@ import { createRepoSnapshot, listChanges } from "./tools/git-snapshots.mjs";
 const RUN_SCRIPT = path.join(import.meta.dirname, "run.mjs");
 
 const FAILING_RUNS = {
-  "osv-scanner": { stdout: '{"results":[]}', status: 1 },
-  biome: { stdout: '{"diagnostics":[]}', status: 1 },
-  ruff: { stdout: "[]", status: 1 },
-  knip: { stdout: '{"issues":[]}', status: 1 },
-  "ast-grep": { stdout: "[]", status: 1 },
-  golangci: { stdout: '{"Issues":[]}', status: 1 },
-  ty: { stdout: "", status: 1 },
-  hadolint: { stdout: "[]", status: 1 },
-  yamllint: { stdout: "", status: 1 },
-  tombi: { stdout: "", status: 1 },
+  "osv-scanner": '{"results":[]}',
+  biome: '{"diagnostics":[]}',
+  ruff: "[]",
+  knip: '{"issues":[]}',
+  "ast-grep": "[]",
+  golangci: '{"Issues":[]}',
+  ty: "",
+  hadolint: "[]",
+  yamllint: "",
+  tombi: "",
 };
 
 let repo;
@@ -52,17 +52,17 @@ before(() => {
     "components/ast-grep/sgconfig.yaml": "",
   });
   fakeBin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-guard-bin-"));
-  for (const [tool, run] of Object.entries(FAILING_RUNS)) {
+  for (const [tool, stdout] of Object.entries(FAILING_RUNS)) {
     writePinnedTool(
       fakeBin,
       tool,
       `#!/usr/bin/env bash
 for arg in "$@"; do
-  case "$arg" in --output-file=*) printf '%s' '${run.stdout}' >"\${arg#--output-file=}" ;; esac
+  case "$arg" in --output-file=*) printf '%s' '${stdout}' >"\${arg#--output-file=}" ;; esac
 done
-printf '%s' '${run.stdout}'
+printf '%s' '${stdout}'
 echo 'new failure format' >&2
-exit ${String(run.status)}
+exit 1
 `,
     );
   }
@@ -75,22 +75,20 @@ after(() => {
   fs.rmSync(fakeBin, { recursive: true, force: true });
 });
 
+const checkWith = (tool, toolEnv) =>
+  runStaticAnalysisCheck({
+    tool,
+    rootDir: repo.dir,
+    mode: "enforcing",
+    standardsDir,
+    env: toolEnv,
+  });
+
 for (const tool of STATIC_ANALYSIS_TOOLS) {
   test(`${tool} fails when it exits non-zero and reports nothing readable`, () => {
-    const { status } = FAILING_RUNS[tool];
     assert.throws(
-      () =>
-        runStaticAnalysisCheck({
-          tool,
-          rootDir: repo.dir,
-          mode: "enforcing",
-          standardsDir,
-          env,
-        }),
-      new RegExp(
-        `^Error: ${tool} exited ${String(status)} without parseable findings: new failure format$`,
-        "u",
-      ),
+      () => checkWith(tool, env),
+      new RegExp(`^Error: ${tool} exited 1 without parseable findings: new failure format$`, "u"),
     );
   });
 }
@@ -147,15 +145,6 @@ function withFakeTool(tool, script, run) {
     fs.rmSync(bin, { recursive: true, force: true });
   }
 }
-
-const checkWith = (tool, toolEnv) =>
-  runStaticAnalysisCheck({
-    tool,
-    rootDir: repo.dir,
-    mode: "enforcing",
-    standardsDir,
-    env: toolEnv,
-  });
 
 for (const tool of ["ast-grep", "golangci", "osv-scanner"]) {
   test(`${tool} names the reason when it crashes without output`, () => {

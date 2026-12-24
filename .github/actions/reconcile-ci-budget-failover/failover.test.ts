@@ -63,6 +63,50 @@ function simulatedSnapshot(spendUsd: number, utcNow = MID_MONTH_UTC): BillingSna
   };
 }
 
+type TransitionInput = Parameters<typeof evaluateFailoverTransition>[0];
+
+function evaluate(
+  currentTierId: string,
+  input: Partial<TransitionInput> & Pick<TransitionInput, "billing">,
+) {
+  return evaluateFailoverTransition({
+    policy: DEFAULT_POLICY,
+    currentTierId,
+    currentRoleValues: tierRoleValues(currentTierId),
+    utcNow: MID_MONTH_UTC,
+    ...input,
+  });
+}
+
+function fakeClient(overrides: Partial<GitHubBudgetClient> = {}) {
+  let applyCalled = 0;
+  const client: GitHubBudgetClient = {
+    async fetchEnterpriseActionsUsage() {
+      return { usageItems: [] };
+    },
+    async listOrgRepositoryVisibility() {
+      return {};
+    },
+    async readOrgRunnerState() {
+      return { roleValues: tierRoleValues(TIER_0_ID) };
+    },
+    async applySpilloverPatches() {
+      applyCalled += 1;
+      return 3;
+    },
+    async dispatchFreshWorkflow() {},
+    ...overrides,
+  };
+  return { client, applied: () => applyCalled };
+}
+
+const LIVE_ENV = {
+  DRY_RUN: "false",
+  ENTERPRISE_SLUG: "melodic-ent",
+  ORGANIZATION_NAME: "melodic-software",
+  UTC_NOW: MID_MONTH_UTC.toISOString(),
+};
+
 describe("policy loading and HOSTED_* immutability validation", () => {
   test("loads default runner-tiers.json and matches the expected ladder", () => {
     assert.equal(fs.existsSync(defaultPolicyPath()), true);
@@ -94,12 +138,11 @@ describe("policy loading and HOSTED_* immutability validation", () => {
     const raw = JSON.parse(fs.readFileSync(defaultPolicyPath(), "utf8")) as {
       tiers: Array<{ roleTargets: Record<string, string> }>;
     };
-    const mutated = structuredClone(raw);
-    const firstTier = mutated.tiers[0];
+    const [firstTier] = raw.tiers;
     assert.ok(firstTier);
     firstTier.roleTargets.RUNNER_ROLE_HOSTED_LIGHT = "external-runner";
 
-    assert.throws(() => validateFailoverPolicy(mutated), ProtectedRoleViolationError);
+    assert.throws(() => validateFailoverPolicy(raw), ProtectedRoleViolationError);
   });
 
   test("assertSpilloverOnlyPatches rejects RUNNER_ROLE_HOSTED_LIGHT and RUNNER_ROLE_HOSTED_BUILD", () => {
@@ -260,11 +303,7 @@ describe("itemized enterprise billing aggregator", () => {
 
 describe("deterministic failover state machine", () => {
   test("stays steady on Tier 0 at 84% spend ($252 / $300)", () => {
-    const decision = evaluateFailoverTransition({
-      policy: DEFAULT_POLICY,
-      currentTierId: TIER_0_ID,
-      currentRoleValues: tierRoleValues(TIER_0_ID),
-      utcNow: MID_MONTH_UTC,
+    const decision = evaluate(TIER_0_ID, {
       billing: simulatedSnapshot(252),
     });
 
@@ -277,11 +316,7 @@ describe("deterministic failover state machine", () => {
   });
 
   test("pauses the spillover roles at 85% spend ($255 / $300) and patches only spillover roles", () => {
-    const decision = evaluateFailoverTransition({
-      policy: DEFAULT_POLICY,
-      currentTierId: TIER_0_ID,
-      currentRoleValues: tierRoleValues(TIER_0_ID),
-      utcNow: MID_MONTH_UTC,
+    const decision = evaluate(TIER_0_ID, {
       billing: simulatedSnapshot(255),
     });
 
@@ -304,11 +339,7 @@ describe("deterministic failover state machine", () => {
   });
 
   test("emits critical lag-aware hard alert at >= 92% primary spend ($276 / $300)", () => {
-    const decision = evaluateFailoverTransition({
-      policy: DEFAULT_POLICY,
-      currentTierId: TIER_0_ID,
-      currentRoleValues: tierRoleValues(TIER_0_ID),
-      utcNow: MID_MONTH_UTC,
+    const decision = evaluate(TIER_0_ID, {
       billing: simulatedSnapshot(276),
     });
 
@@ -329,11 +360,8 @@ describe("deterministic failover state machine", () => {
     ];
     for (const { since, now } of cases) {
       const utcNow = new Date(now);
-      const decision = evaluateFailoverTransition({
-        policy: DEFAULT_POLICY,
-        currentTierId: PAUSE_ID,
+      const decision = evaluate(PAUSE_ID, {
         currentTierSince: new Date(since),
-        currentRoleValues: tierRoleValues(PAUSE_ID),
         utcNow,
         billing: simulatedSnapshot(4.5, utcNow),
       });
@@ -349,12 +377,8 @@ describe("deterministic failover state machine", () => {
   });
 
   test("holds the pause in a new month when that month's spend is already over the trip", () => {
-    const decision = evaluateFailoverTransition({
-      policy: DEFAULT_POLICY,
-      currentTierId: PAUSE_ID,
+    const decision = evaluate(PAUSE_ID, {
       currentTierSince: new Date("2026-05-28T09:00:00Z"),
-      currentRoleValues: tierRoleValues(PAUSE_ID),
-      utcNow: MID_MONTH_UTC,
       billing: simulatedSnapshot(260),
     });
 
@@ -363,11 +387,7 @@ describe("deterministic failover state machine", () => {
   });
 
   test("fails closed on billing API error, holding current tier with zero patches", () => {
-    const decision = evaluateFailoverTransition({
-      policy: DEFAULT_POLICY,
-      currentTierId: PAUSE_ID,
-      currentRoleValues: tierRoleValues(PAUSE_ID),
-      utcNow: MID_MONTH_UTC,
+    const decision = evaluate(PAUSE_ID, {
       billing: {
         ok: false,
         errorCode: "http-503",
@@ -385,11 +405,7 @@ describe("deterministic failover state machine", () => {
   });
 
   test("supports manual override and rollback without touching HOSTED_* roles", () => {
-    const rollback = evaluateFailoverTransition({
-      policy: DEFAULT_POLICY,
-      currentTierId: PAUSE_ID,
-      currentRoleValues: tierRoleValues(PAUSE_ID),
-      utcNow: MID_MONTH_UTC,
+    const rollback = evaluate(PAUSE_ID, {
       billing: simulatedSnapshot(280),
       manualOverride: {
         targetTierId: TIER_0_ID,
@@ -407,11 +423,7 @@ describe("deterministic failover state machine", () => {
       true,
     );
 
-    const invalid = evaluateFailoverTransition({
-      policy: DEFAULT_POLICY,
-      currentTierId: PAUSE_ID,
-      currentRoleValues: tierRoleValues(PAUSE_ID),
-      utcNow: MID_MONTH_UTC,
+    const invalid = evaluate(PAUSE_ID, {
       billing: simulatedSnapshot(260),
       manualOverride: { targetTierId: "non-existent-tier" },
     });
@@ -428,11 +440,8 @@ describe("deterministic failover state machine", () => {
       { since: "2026-07-01T00:05:00Z", now: "2026-07-01T12:00:00Z" },
     ]) {
       const utcNow = new Date(now);
-      const held = evaluateFailoverTransition({
-        policy: DEFAULT_POLICY,
-        currentTierId: PAUSE_ID,
+      const held = evaluate(PAUSE_ID, {
         currentTierSince: new Date(since),
-        currentRoleValues: tierRoleValues(PAUSE_ID),
         utcNow,
         billing: simulatedSnapshot(240, utcNow),
       });
@@ -613,23 +622,7 @@ function buildMockGitHubResponse(method: string, url: string): Response {
 
 describe("CLI orchestration, summary rendering, and GitHub client", () => {
   test("dry-run defaults to true and never writes org variables even when threshold trips", async () => {
-    let applyCalled = 0;
-    const fakeClient: GitHubBudgetClient = {
-      async fetchEnterpriseActionsUsage() {
-        return { usageItems: [] };
-      },
-      async listOrgRepositoryVisibility() {
-        return {};
-      },
-      async readOrgRunnerState() {
-        return { roleValues: tierRoleValues(TIER_0_ID) };
-      },
-      async applySpilloverPatches() {
-        applyCalled += 1;
-        return 3;
-      },
-      async dispatchFreshWorkflow() {},
-    };
+    const { client, applied } = fakeClient();
 
     const options = parseCliOptionsFromEnv({
       SIMULATED_SPEND: "265",
@@ -638,34 +631,18 @@ describe("CLI orchestration, summary rendering, and GitHub client", () => {
     });
     assert.equal(options.dryRun, true);
 
-    const result = await runFailoverCli(options, fakeClient);
+    const result = await runFailoverCli(options, client);
     assert.equal(result.exitCode, 0);
     assert.equal(result.dryRun, true);
     assert.equal(result.decision.nextTierId, PAUSE_ID);
     assert.equal(result.appliedPatchCount, 0);
-    assert.equal(applyCalled, 0);
+    assert.equal(applied(), 0);
     assert.match(result.summaryMarkdown, /dry-run \(no writes\)/u);
     assert.match(result.outputsText, /next-tier=pause/u);
   });
 
   test("simulated spend without explicit target-tier forces dry-run even if DRY_RUN=false", async () => {
-    let applyCalled = 0;
-    const fakeClient: GitHubBudgetClient = {
-      async fetchEnterpriseActionsUsage() {
-        return { usageItems: [] };
-      },
-      async listOrgRepositoryVisibility() {
-        return {};
-      },
-      async readOrgRunnerState() {
-        return { roleValues: tierRoleValues(TIER_0_ID) };
-      },
-      async applySpilloverPatches() {
-        applyCalled += 1;
-        return 3;
-      },
-      async dispatchFreshWorkflow() {},
-    };
+    const { client, applied } = fakeClient();
 
     const options = parseCliOptionsFromEnv({
       DRY_RUN: "false",
@@ -673,9 +650,9 @@ describe("CLI orchestration, summary rendering, and GitHub client", () => {
       ORGANIZATION_NAME: "melodic-software",
       UTC_NOW: MID_MONTH_UTC.toISOString(),
     });
-    const result = await runFailoverCli(options, fakeClient);
+    const result = await runFailoverCli(options, client);
     assert.equal(result.dryRun, true);
-    assert.equal(applyCalled, 0);
+    assert.equal(applied(), 0);
   });
 
   test("live mode applies only spillover patches and dispatches workflow_dispatch (never rerun)", async () => {
@@ -696,10 +673,7 @@ describe("CLI orchestration, summary rendering, and GitHub client", () => {
     });
 
     const options = parseCliOptionsFromEnv({
-      DRY_RUN: "false",
-      ENTERPRISE_SLUG: "melodic-ent",
-      ORGANIZATION_NAME: "melodic-software",
-      UTC_NOW: MID_MONTH_UTC.toISOString(),
+      ...LIVE_ENV,
       REQUEUE_CANDIDATES_JSON: JSON.stringify([
         {
           repo: "melodic-software/private-repo",
@@ -768,12 +742,7 @@ describe("CLI orchestration, summary rendering, and GitHub client", () => {
     });
   }
 
-  const LIVE_JANUARY_SECOND = {
-    DRY_RUN: "false",
-    ENTERPRISE_SLUG: "melodic-ent",
-    ORGANIZATION_NAME: "melodic-software",
-    UTC_NOW: "2027-01-02T06:00:00Z",
-  };
+  const LIVE_JANUARY_SECOND = { ...LIVE_ENV, UTC_NOW: "2027-01-02T06:00:00Z" };
 
   test("live mode takes the month of the active tier from the variable's updated_at", async () => {
     const result = await runFailoverCli(
@@ -801,8 +770,7 @@ describe("CLI orchestration, summary rendering, and GitHub client", () => {
   });
 
   test("live mode fails closed with zero writes when repository visibility cannot be resolved", async () => {
-    let applyCalled = 0;
-    const client: GitHubBudgetClient = {
+    const { client, applied } = fakeClient({
       async fetchEnterpriseActionsUsage() {
         return {
           usageItems: [
@@ -828,58 +796,29 @@ describe("CLI orchestration, summary rendering, and GitHub client", () => {
           roleValues: tierRoleValues(PAUSE_ID),
         };
       },
-      async applySpilloverPatches() {
-        applyCalled += 1;
-        return 3;
-      },
-      async dispatchFreshWorkflow() {},
-    };
-
-    const options = parseCliOptionsFromEnv({
-      DRY_RUN: "false",
-      ENTERPRISE_SLUG: "melodic-ent",
-      ORGANIZATION_NAME: "melodic-software",
-      UTC_NOW: MID_MONTH_UTC.toISOString(),
     });
-    const result = await runFailoverCli(options, client);
+
+    const result = await runFailoverCli(parseCliOptionsFromEnv(LIVE_ENV), client);
     assert.equal(result.decision.failClosed, true);
     assert.equal(result.decision.nextTierId, PAUSE_ID);
     assert.equal(result.appliedPatchCount, 0);
-    assert.equal(applyCalled, 0);
+    assert.equal(applied(), 0);
     assert.match(result.decision.alerts[0]?.message ?? "", /unknown-repository-visibility/u);
   });
 
   test("live mode fails closed with zero writes when reading org runner state fails", async () => {
-    let applyCalled = 0;
-    const client: GitHubBudgetClient = {
-      async fetchEnterpriseActionsUsage() {
-        return { usageItems: [] };
-      },
-      async listOrgRepositoryVisibility() {
-        return {};
-      },
+    const { client, applied } = fakeClient({
       async readOrgRunnerState() {
         throw new Error("GET /orgs/melodic-software/actions/variables failed with HTTP 500");
       },
-      async applySpilloverPatches() {
-        applyCalled += 1;
-        return 3;
-      },
-      async dispatchFreshWorkflow() {},
-    };
-
-    const options = parseCliOptionsFromEnv({
-      DRY_RUN: "false",
-      ENTERPRISE_SLUG: "melodic-ent",
-      ORGANIZATION_NAME: "melodic-software",
-      UTC_NOW: MID_MONTH_UTC.toISOString(),
     });
-    const result = await runFailoverCli(options, client);
+
+    const result = await runFailoverCli(parseCliOptionsFromEnv(LIVE_ENV), client);
     assert.equal(result.decision.failClosed, true);
     assert.equal(result.decision.reason, TRANSITION_REASONS.FAIL_CLOSED_BILLING_ERROR);
     assert.deepEqual(result.decision.patches, []);
     assert.equal(result.appliedPatchCount, 0);
-    assert.equal(applyCalled, 0);
+    assert.equal(applied(), 0);
     assert.match(result.decision.alerts[0]?.message ?? "", /org-state-unavailable/u);
   });
 
@@ -906,11 +845,8 @@ describe("CLI orchestration, summary rendering, and GitHub client", () => {
     assert.match(summaryText, /CI Budget Failover Evaluation/u);
 
     const formatted = renderFailoverStepSummary({
-      decision: evaluateFailoverTransition({
-        policy: DEFAULT_POLICY,
-        currentTierId: TIER_0_ID,
+      decision: evaluate(TIER_0_ID, {
         currentRoleValues: {},
-        utcNow: MID_MONTH_UTC,
         billing: simulatedSnapshot(255),
       }),
       requeuePlan: planFreshEventRequeues([]),
@@ -921,11 +857,8 @@ describe("CLI orchestration, summary rendering, and GitHub client", () => {
     assert.match(formatted, /RUNNER_ROLE_HOSTED_LIGHT/u);
     assert.match(
       serializeGitHubOutputs({
-        decision: evaluateFailoverTransition({
-          policy: DEFAULT_POLICY,
-          currentTierId: TIER_0_ID,
+        decision: evaluate(TIER_0_ID, {
           currentRoleValues: {},
-          utcNow: MID_MONTH_UTC,
           billing: simulatedSnapshot(100),
         }),
         requeuePlan: planFreshEventRequeues([]),
