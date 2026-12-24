@@ -31,7 +31,7 @@ if [[ "$workflow" == run-checks.yml ]]; then
   settings="$WORK/settings"
   env -u BASE_REF -u CONFIG_PATH -u GITHUB_OUTPUT GITHUB_WORKSPACE="$checkout" RUN_ZIZMOR="$run_zizmor" \
     OPTIONS_JSON="$options" node "$here/../resolve-run-checks-options/resolve.ts" >"$settings" ||
-    fail "calls $workflow with options this check cannot read; the resolver's error is above. Fix: pass options-json as a JSON literal. Not a fix: removing the call."
+    fail "calls $workflow with options this check cannot read; the resolver's error is above. Fix: correct the option or file that it names; options-json must be a JSON literal, because this check cannot evaluate an expression. Not a fix: removing the call."
   if grep -qx 'zizmor=false' "$settings"; then
     echo "zizmor fleet check: $repository calls $workflow with the workflow audit off"
     exit "$AUDIT_OFF_STATUS"
