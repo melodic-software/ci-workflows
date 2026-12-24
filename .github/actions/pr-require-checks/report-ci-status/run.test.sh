@@ -68,14 +68,14 @@ run_case "refuse passes a push (no pull request)" 0 "" 0 \
   DRAFT_POLICY=refuse EVENT_DRAFT= CONTRACT_ONLY=false
 
 run_case "refuse fails a draft full run without a live read" 1 \
-  "Fix: finish the work, then mark the pull request ready for review." 0 \
+  "ready for review. If it is already ready and no newer run exists, convert it to a draft and mark it ready again. Not a fix: rerunning this check, because a rerun reuses this run's draft event, or changing the draft policy." 0 \
   DRAFT_POLICY=refuse EVENT_DRAFT=true CONTRACT_ONLY=false LIVE_DRAFT=false
 
 run_case "refuse passes a contract re-run after the draft became ready" 0 \
   "Ready for review now" 1 \
   DRAFT_POLICY=refuse EVENT_DRAFT=true CONTRACT_ONLY=true LIVE_DRAFT=false
 run_case "refuse fails a contract run while the draft is live" 1 \
-  "ready for review. If this check does not start again by itself after that, re-run it. Not a fix" 1 \
+  "ready for review. If this check does not start again by itself after that, re-run it. Not a fix: changing the draft policy." 1 \
   DRAFT_POLICY=refuse EVENT_DRAFT=true CONTRACT_ONLY=true LIVE_DRAFT=true
 run_case "refuse fails a contract run that cannot read the draft state" 1 \
   "::error::draft policy: GitHub did not return this pull request's draft state." 1 \
@@ -281,12 +281,12 @@ run_named_lanes_case "scope-outputs wins over the scope job's results output" 1 
   '{"scope-job":"scope","scope-map":{"test":"code"},"scope-outputs":{"code":"true"}}'
 
 run_not_run_case() {
-  local name="$1" expected_notice="$2" expected_rows="$3" options_json="$4"
+  local name="$1" expected_notice="$2" expected_rows="$3" options_json="$4" event_draft="${5:-false}"
   local summary_file="$temporary_directory/summary" output rows
   : >"$gh_output"
   : >"$summary_file"
   output="$(env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" GITHUB_STEP_SUMMARY="$summary_file" \
-    EVENT_NAME=pull_request OPTIONS_JSON="$options_json" \
+    EVENT_NAME=pull_request EVENT_DRAFT="$event_draft" OPTIONS_JSON="$options_json" \
     bash "$script_directory/resolve-options.sh" 2>&1)" || output="exit $?: $output"
   rows="$(grep '^| [a-z]' "$summary_file" || true)"
   if [[ "$output" != "$expected_notice" || "$rows" != "$expected_rows" ]]; then
@@ -301,6 +301,27 @@ run_not_run_case "a job that no changed file needs is listed with its reason" \
   "::notice title=CI Status::Did not run: test, audit (no changed file needs it)" \
   "| test, audit | No changed file needs it |" \
   '{"needs-status":{"scope":"success","test":"skipped","audit":"skipped"},"scope-job":"scope","scope-outputs":{"code":"false","audit":"false"},"scope-map":{"test":"code"}}'
+for step_name in "Resolve report options" "Apply the draft policy"; do
+  step_text="$(awk -v start="    - name: $step_name" '/^    - name: /{inside = ($0 == start)} inside' "$script_directory/action.yml")"
+  if grep -qxF "        EVENT_DRAFT: \${{ github.event.pull_request.draft }}" <<<"$step_text"; then
+    echo "ok the step '$step_name' reads the draft state of the event"
+  else
+    echo "FAIL action.yml: the step '$step_name' does not set EVENT_DRAFT from github.event.pull_request.draft"
+    failures=$((failures + 1))
+  fi
+done
+run_not_run_case "a refused draft is the reason that its jobs did not run" \
+  "::notice title=CI Status::Did not run: test (the pull request is a draft)" \
+  "| test | The pull request is a draft |" \
+  '{"draft":"refuse","needs-status":{"scope":"success","test":"skipped"},"scope-job":"scope","scope-outputs":{"test":"false"}}' true
+run_not_run_case "an allowed draft runs its jobs, so changed files are the reason" \
+  "::notice title=CI Status::Did not run: test (no changed file needs it)" \
+  "| test | No changed file needs it |" \
+  '{"draft":"allow","needs-status":{"scope":"success","test":"skipped"},"scope-job":"scope","scope-outputs":{"test":"false"}}' true
+run_not_run_case "a refusing check of a ready pull request names changed files as the reason" \
+  "::notice title=CI Status::Did not run: test (no changed file needs it)" \
+  "| test | No changed file needs it |" \
+  '{"draft":"refuse","needs-status":{"scope":"success","test":"skipped"},"scope-job":"scope","scope-outputs":{"test":"false"}}'
 run_not_run_case "a job that does not run on this event is listed with its reason" \
   "::notice title=CI Status::Did not run: test (no changed file needs it); sync (does not run on pull_request)" \
   $'| test | No changed file needs it |\n| sync | Does not run on `pull_request` |' \

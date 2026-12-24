@@ -12,6 +12,7 @@ draft="${DRAFT:-allow}"
 fail_on_draft="${FAIL_ON_DRAFT:-true}"
 resolved_results="${RESULTS:-}"
 event_name="${EVENT_NAME:-${GITHUB_EVENT_NAME:-}}"
+event_draft="${EVENT_DRAFT:-false}"
 max_options_chars=21000
 supported_keys='["treat-skipped-as","draft","fail-on-draft","needs-status","scope-outputs","scope-job","scope-map","event-sanctioned-skips","event-name","earlier-pass-job"]'
 lanes_input=needs-status
@@ -75,12 +76,16 @@ list_lanes() {
 
 report_lanes_not_run() {
   local not_needed not_for_event passed_earlier line="" summary=""
+  local not_needed_reason="no changed file needs it"
+  if [[ "$draft" == refuse && "$event_draft" == true ]]; then
+    not_needed_reason="the pull request is a draft"
+  fi
   not_needed="$(list_lanes not-needed)"
   passed_earlier="$(list_lanes passed-earlier)"
   not_for_event="$(list_lanes not-run-for-event)"
   if [[ -n "$not_needed" ]]; then
-    line="${not_needed} (no changed file needs it)"
-    summary="| ${not_needed} | No changed file needs it |"$'\n'
+    line="${not_needed} (${not_needed_reason})"
+    summary="| ${not_needed} | ${not_needed_reason^} |"$'\n'
   fi
   if [[ -n "$not_for_event" ]]; then
     line+="${line:+; }${not_for_event} (does not run on ${event_name})"
