@@ -324,17 +324,8 @@ function resolveDependencyTier(trustTiers, policyEcosystem, name) {
   return "community";
 }
 
-function evaluateV3Update({
-  update,
-  inputs,
-  reviewOnly,
-  allowlist,
-  packageAutoMerge,
-  aiReviewReasons,
-}) {
-  const name = String(update?.dependencyName ?? "");
+function v3EcosystemFailure({ update, name, canonicalEco, inputs, allowlist, packageAutoMerge }) {
   const ecosystem = update?.packageEcosystem;
-  const canonicalEco = normalizePolicyEcosystem(ecosystem);
   if (inputs.ecosystems && !inputs.ecosystems.includes(canonicalEco)) {
     return `${name} is a ${ecosystem} update, which the policy's autoMerge.ecosystems leaves out`;
   }
@@ -347,6 +338,28 @@ function evaluateV3Update({
   } else if (!packageAutoMerge) {
     return `${name} is a package update and this repository turned package auto-merge off`;
   }
+  return "";
+}
+
+function evaluateV3Update({
+  update,
+  inputs,
+  reviewOnly,
+  allowlist,
+  packageAutoMerge,
+  aiReviewReasons,
+}) {
+  const name = String(update?.dependencyName ?? "");
+  const canonicalEco = normalizePolicyEcosystem(update?.packageEcosystem);
+  const ecosystemFailure = v3EcosystemFailure({
+    update,
+    name,
+    canonicalEco,
+    inputs,
+    allowlist,
+    packageAutoMerge,
+  });
+  if (ecosystemFailure) return ecosystemFailure;
 
   const tierName = resolveDependencyTier(inputs.trustTiers, canonicalEco, name);
   const tierConfig = inputs.trustTiers[tierName];
@@ -405,6 +418,50 @@ function evaluateV2Update({ update, inputs, reviewOnly, allowlist, own, packageA
   return "";
 }
 
+function readAllowlist(inputs) {
+  if (isObject(inputs.trustTiers) && !inputs.publisherAllowlistOverride) return { allowlist: null };
+  const publishers = parseJson(inputs.publisherAllowlist);
+  return isGlobList(publishers)
+    ? { allowlist: publishers.map(globToRegExp) }
+    : { failure: "the publisher-allowlist input is not a JSON array of non-empty globs" };
+}
+
+function updatesFailure(updates, rules) {
+  const evaluate = isObject(rules.inputs.trustTiers) ? evaluateV3Update : evaluateV2Update;
+  for (const update of updates) {
+    const failure = evaluate({ update, ...rules });
+    if (failure) return failure;
+  }
+  return "";
+}
+
+function isVerifiedDependabotCommit({ author, committer, commit }) {
+  const verification = commit?.verification;
+  return (
+    author?.id === DEPENDABOT_ID &&
+    committer?.id === WEB_FLOW_ID &&
+    typeof verification?.verified === "boolean" &&
+    verification.verified &&
+    verification.reason === "valid"
+  );
+}
+
+function commitsFailure(commits, headSha) {
+  if (commits.length === 0 || commits.at(-1).sha !== headSha) {
+    return "the PR head moved after this event";
+  }
+  const unverified = commits.find((commit) => !isVerifiedDependabotCommit(commit));
+  return unverified ? `commit ${unverified.sha} is not a verified Dependabot commit` : "";
+}
+
+async function aiReviewFailure({ reason, headSha, listComments, proveReview }) {
+  const comments = listComments ? await listComments() : [];
+  const unproven = readAiVerdicts(comments, headSha).every(isCleanVerdictMeta)
+    ? await proveReview()
+    : "a verdict comment on this commit is not clean";
+  return unproven ? `${reason} and awaits a clean AI review verdict: ${unproven}` : "";
+}
+
 async function gateFailure({ pr, updates, listCommits, listComments, proveReview, inputs }) {
   if (pr?.user?.id !== DEPENDABOT_ID) return "the PR author is not Dependabot";
   if (!Array.isArray(updates) || updates.length === 0) return "no updated dependencies";
@@ -412,68 +469,23 @@ async function gateFailure({ pr, updates, listCommits, listComments, proveReview
   if (!isStringList(reviewOnly)) {
     return "the review-only-dependencies input is not a JSON array of names";
   }
-  const hasTrustTiers = isObject(inputs.trustTiers);
-  let allowlist = null;
-  if (!hasTrustTiers || inputs.publisherAllowlistOverride) {
-    const publishers = parseJson(inputs.publisherAllowlist);
-    if (!isGlobList(publishers)) {
-      return "the publisher-allowlist input is not a JSON array of non-empty globs";
-    }
-    allowlist = publishers.map(globToRegExp);
-  }
-  const own = (inputs.ownGlobs ?? []).map(globToRegExp);
-  const packageAutoMerge = inputs.packageAutoMerge === "true";
+  const { allowlist, failure: allowlistFailure } = readAllowlist(inputs);
+  if (allowlistFailure) return allowlistFailure;
   const aiReviewReasons = [];
-
-  for (const update of updates) {
-    const failure = hasTrustTiers
-      ? evaluateV3Update({
-          update,
-          inputs,
-          reviewOnly,
-          allowlist,
-          packageAutoMerge,
-          aiReviewReasons,
-        })
-      : evaluateV2Update({
-          update,
-          inputs,
-          reviewOnly,
-          allowlist,
-          own,
-          packageAutoMerge,
-        });
-    if (failure) return failure;
-  }
-
-  const mismatch = metadataMismatch(pr, updates);
-  if (mismatch) return mismatch;
-  const commits = await listCommits();
-  if (commits.length === 0 || commits.at(-1).sha !== pr.head?.sha) {
-    return "the PR head moved after this event";
-  }
-  for (const commit of commits) {
-    const verification = commit.commit?.verification;
-    if (
-      commit.author?.id !== DEPENDABOT_ID ||
-      commit.committer?.id !== WEB_FLOW_ID ||
-      typeof verification?.verified !== "boolean" ||
-      !verification.verified ||
-      verification?.reason !== "valid"
-    ) {
-      return `commit ${commit.sha} is not a verified Dependabot commit`;
-    }
-  }
-  if (aiReviewReasons.length > 0) {
-    const comments = listComments ? await listComments() : [];
-    const unproven = readAiVerdicts(comments, pr.head?.sha).every(isCleanVerdictMeta)
-      ? await proveReview()
-      : "a verdict comment on this commit is not clean";
-    if (unproven) {
-      return `${aiReviewReasons[0]} and awaits a clean AI review verdict: ${unproven}`;
-    }
-  }
-  return "";
+  const contentFailure =
+    updatesFailure(updates, {
+      inputs,
+      reviewOnly,
+      allowlist,
+      own: (inputs.ownGlobs ?? []).map(globToRegExp),
+      packageAutoMerge: inputs.packageAutoMerge === "true",
+      aiReviewReasons,
+    }) || metadataMismatch(pr, updates);
+  if (contentFailure) return contentFailure;
+  const headSha = pr.head?.sha;
+  const unverified = commitsFailure(await listCommits(), headSha);
+  if (unverified || aiReviewReasons.length === 0) return unverified;
+  return aiReviewFailure({ reason: aiReviewReasons[0], headSha, listComments, proveReview });
 }
 
 function calculateUpdateType(previous, next) {
@@ -505,14 +517,8 @@ function readNugetSentences(text) {
   return bumps;
 }
 
-function parseCommitMetadata(message, branch) {
-  const text = String(message ?? "");
-  const ref = String(branch ?? "");
-  if (!ref.startsWith("dependabot") || ref.length < 11) return null;
-  const ecosystem = ref.split(ref[10])[1];
-  const block = /^-{3}\n([\s\S]*?)\n^\.{3}$/mu.exec(text);
-  if (!block || !ecosystem) return null;
-  const lines = block[1].split("\n");
+function readMetadataEntries(block) {
+  const lines = block.split("\n");
   if (lines.shift() !== "updated-dependencies:") return null;
   const entries = [];
   for (const line of lines) {
@@ -523,37 +529,47 @@ function parseCommitMetadata(message, branch) {
     if (!entry || field[2] in entry) return null;
     entry[field[2]] = field[3].trim().replace(/^(['"])(.*)\1$/u, "$2");
   }
-  if (entries.length === 0) return null;
-  const linked = new Map();
+  const isComplete = entries.length > 0 && entries.every((entry) => entry["dependency-name"]);
+  return isComplete ? entries : null;
+}
+
+function readUpdatesLines(text) {
+  const versionsByName = new Map();
   for (const line of text.matchAll(/^Updates `(\S+)` (?:from (\S+) )?to (\S+)$/gmu)) {
-    linked.set(line[1], [
-      ...(linked.get(line[1]) ?? []),
+    versionsByName.set(line[1], [
+      ...(versionsByName.get(line[1]) ?? []),
       { prevVersion: line[2] ?? "", newVersion: line[3] },
     ]);
   }
+  return versionsByName;
+}
+
+function parseCommitMetadata(message, branch) {
+  const text = String(message ?? "");
+  const ref = String(branch ?? "");
+  if (!ref.startsWith("dependabot") || ref.length < 11) return null;
+  const ecosystem = ref.split(ref[10])[1];
+  const block = /^-{3}\n([\s\S]*?)\n^\.{3}$/mu.exec(text);
+  if (!block || !ecosystem) return null;
+  const entries = readMetadataEntries(block[1]);
+  if (entries === null) return null;
+  const versionsByName = readUpdatesLines(text);
   const bump = /^Bumps .* from (v?\d[^ ]*) to (v?\d[^ ]*)\.$/mu.exec(text);
   const sentences = readNugetSentences(text.slice(0, block.index));
-  const seen = new Map();
-  const updates = [];
-  for (const [index, entry] of entries.entries()) {
+  return entries.map((entry, index) => {
     const name = entry["dependency-name"];
-    if (!name) return null;
-    const nth = seen.get(name) ?? 0;
-    seen.set(name, nth + 1);
-    const link = linked.get(name)?.[nth];
-    const prevVersion =
-      link?.prevVersion || sentences.get(name)?.from || (index === 0 ? (bump?.[1] ?? "") : "");
-    const newVersion =
-      entry["dependency-version"] || link?.newVersion || (index === 0 ? (bump?.[2] ?? "") : "");
-    updates.push({
+    const link = versionsByName.get(name)?.shift();
+    const [, bumpedFrom = "", bumpedTo = ""] = (index === 0 && bump) || [];
+    const prevVersion = link?.prevVersion || sentences.get(name)?.from || bumpedFrom;
+    const newVersion = entry["dependency-version"] || link?.newVersion || bumpedTo;
+    return {
       dependencyName: name,
       updateType: entry["update-type"] || calculateUpdateType(prevVersion, newVersion),
       packageEcosystem: ecosystem,
       prevVersion,
       newVersion,
-    });
-  }
-  return updates;
+    };
+  });
 }
 
 const ARM = `mutation($id: ID!, $head: GitObjectID!) {
