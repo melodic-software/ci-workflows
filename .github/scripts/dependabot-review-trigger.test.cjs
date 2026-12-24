@@ -25,19 +25,41 @@ test("the checks that a push of Dependabot requests start the review", () => {
     types: ["requested"],
     branches: ["dependabot/**"],
   });
-  const resolve = review.jobs["resolve-review-trigger"];
+  const resolve = review.jobs["resolve-dependabot-review"];
   assert.deepEqual(resolve.permissions, { actions: "read", "pull-requests": "read" });
   assert.equal(
     resolve.steps[0].with["dependabot-review-enabled"],
     `\${{ vars.DEPENDABOT_REVIEW_ENABLED }}`,
   );
+  const starts = ({ actor = "dependabot[bot]", from = "o/r", enabled = "true" } = {}) =>
+    evaluate(resolve.if, {
+      github: {
+        event_name: "workflow_run",
+        repository: "o/r",
+        event: { workflow_run: { actor: { login: actor }, head_repository: { full_name: from } } },
+      },
+      vars: {
+        AUTOMATION_LANES_ENABLED: "true",
+        AUTOMATION_LANES_REPO_ENABLED: "true",
+        DEPENDABOT_REVIEW_ENABLED: enabled,
+      },
+    });
+  assert.equal(starts(), true);
+  assert.equal(starts({ actor: "octocat" }), false);
+  assert.equal(starts({ from: "fork/r" }), false);
+  assert.equal(starts({ enabled: "" }), false);
+});
+
+test("a workflow_run never takes the path of a pull request or a manual review", () => {
+  const { if: condition, permissions } = review.jobs["resolve-review-trigger"];
+  assert.deepEqual(permissions, { "pull-requests": "read" });
   for (const [eventName, proceed, starts] of [
-    ["workflow_run", undefined, true],
+    ["workflow_run", undefined, false],
     ["pull_request", undefined, true],
     ["workflow_dispatch", undefined, false],
     ["workflow_dispatch", "true", true],
   ]) {
-    assert.equal(evaluate(resolve.if, contexts(eventName, proceed)), starts, eventName);
+    assert.equal(evaluate(condition, contexts(eventName, proceed)), starts, eventName);
   }
 });
 
