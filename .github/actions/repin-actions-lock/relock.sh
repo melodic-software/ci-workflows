@@ -251,9 +251,9 @@ advance_entry() {
 list_added_workflows_with_other_locked_refs() {
   local refs wf
   if [[ "$own" == true ]]; then
-    refs="$(grep "^        - '" "$lockfile" | grep -viF -- "'$repository@" | sort -u)" || return 0
+    refs="$(grep "^        - '" "$root/$lockfile" | grep -viF -- "'$repository@" | sort -u)" || return 0
   else
-    refs="$(grep "^        - '" "$lockfile" | sort -u)" || return 0
+    refs="$(grep "^        - '" "$root/$lockfile" | sort -u)" || return 0
   fi
   {
     sed '/^workflows:/q' "$lockfile" &&
@@ -279,6 +279,50 @@ relock_synced_workflows() {
   report_once changed
 }
 
+drop_workflow_from_lock() {
+  {
+    entry="    '$1':" awk '
+      index($0, ENVIRON["entry"]) == 1 { dropping = 1; next }
+      dropping && /^        / { next }
+      { dropping = 0; print }
+    ' "$lockfile" >"$scratch/listed" && cp -- "$scratch/listed" "$lockfile"
+  } 2>&3 || die tool-failure "could not drop a workflow from the lock"
+}
+
+list_changed_workflows() {
+  jq -r '.findings[] | select(.severity == "error" and (.category | IN("stale", "not-pinned"))) | .workflow // empty' \
+    <"$scratch/findings" 2>&3 |
+    { grep -xF -f <(printf '%s\n' "$managed_raw" | sed '/^$/d') || true; } | sort -u
+}
+
+relist_changed_workflows() {
+  local wf own=false
+  local -a added_workflows=() changed_args=()
+  [[ -n "$managed_raw" ]] || return 0
+  install_actions_lock
+  copy_without_links "$root/$lockfile"
+  ! run_lock_tool --verify-local --json=valid,findings -- "${workflows[@]}" || return 0
+  mapfile -t added_workflows < <(list_changed_workflows)
+  ((${#added_workflows[@]} > 0)) || return 0
+  for wf in "${added_workflows[@]}"; do
+    drop_workflow_from_lock "$wf"
+    changed_args+=(--changed-workflow "$wf")
+  done
+  list_added_workflows_with_other_locked_refs 2>&3 ||
+    die tool-failure "could not list the changed workflows in the lock"
+  relock_tree "${workflows[@]}" ||
+    die "$(tool_failure_classes)" "could not update the changed workflows in the lock"
+  run_lock_tool --verify-local --json=valid,findings -- "${workflows[@]}" ||
+    die lock-mismatch "the lock does not match the changed workflows; left unchanged"
+  keep_lock_as relisted
+  [[ -z "$policy" ]] || changed_args+=(--official "$policy" --wait)
+  accept_changes --root "$scratch/tree" "${changed_args[@]}" \
+    "$root/$lockfile" "$scratch/relisted" "$repository" ||
+    die "$(change_failure_class)" "updating the changed workflows changed more than their entries; left unchanged"
+  replace_lock relisted relisted
+  report_once changed
+}
+
 drop_retired_workflows() {
   ((${#retired_workflows[@]} > 0)) || return 0
   prepare_tool
@@ -288,13 +332,7 @@ drop_retired_workflows() {
   stage "$root/$lockfile"
   for wf in "${retired_workflows[@]}"; do
     retired_args+=(--retired-workflow "$wf")
-    {
-      entry="    '$wf':" awk '
-        index($0, ENVIRON["entry"]) == 1 { dropping = 1; next }
-        dropping && /^        / { next }
-        { dropping = 0; print }
-      ' "$lockfile" >"$scratch/listed" && cp -- "$scratch/listed" "$lockfile"
-    } 2>&3 || die tool-failure "could not drop a retired workflow from the lock"
+    drop_workflow_from_lock "$wf"
   done
   [[ -z "$policy" ]] || retired_args+=(--official "$policy" --wait)
   relock_synced_workflows "${retired_args[@]}"
@@ -424,17 +462,18 @@ run_advance() {
       existing_wf["$wf"]=1
     done <<<"$managed_raw"
   fi
-  if [[ "$own" == false && -z "$policy" ]] &&
-    ((${#added_workflows[@]} + ${#retired_workflows[@]} == 0)); then
-    emit_output changed false
-    return 0
-  fi
   keep_lock_as committed
   : >"$scratch/aside"
   : >"$scratch/drifted"
   : >"$scratch/waiting"
   : >"$scratch/moved"
   : >"$scratch/reported"
+  (relist_changed_workflows) || failed=1
+  if [[ "$own" == false && -z "$policy" ]] &&
+    ((${#added_workflows[@]} + ${#retired_workflows[@]} == 0)); then
+    ! cmp -s -- "$scratch/committed" "$lockfile" || emit_output changed false
+    return "$failed"
+  fi
   if [[ -n "$policy" ]] && ! official_tags check "$policy"; then
     printf 'relock.sh: could not read the publisher policy; no official action moves\n' >&2
     record_failure tool-failure

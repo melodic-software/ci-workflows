@@ -35,18 +35,15 @@ function advances(history, from, to) {
   const [old, next] = [from, to].map(commitOf);
   if (!old || !next) return false;
   const isAncestor = (a, b) =>
-    spawnSync("git", ["-C", history, "merge-base", "--is-ancestor", a, b])
-      .status === 0;
+    spawnSync("git", ["-C", history, "merge-base", "--is-ancestor", a, b]).status === 0;
   return isAncestor(old, next) && isAncestor(next, "FETCH_HEAD");
 }
 
 function officialProblem(official, old, next, { gained, lost, wait, sources }) {
-  if (!next)
-    return lost ? null : "removed while no changed entry stopped using it";
+  if (!next) return lost ? null : "removed while no changed entry stopped using it";
   if (!old && !gained) return "added while no changed entry started using it";
   if (old && old.commit === next.commit) return "changed without moving";
-  if (old && !keepsIdentity(old, next))
-    return "more than its commit and uses changed";
+  if (old && !keepsIdentity(old, next)) return "more than its commit and uses changed";
   const target = tagTarget(official);
   if (!target || next.commit !== `sha1-${target}`) {
     return `${old?.commit ?? "absent"} -> ${next.commit} is not the commit its tag points to`;
@@ -69,12 +66,7 @@ function officialProblem(official, old, next, { gained, lost, wait, sources }) {
  * come or go only when a changed entry of `repository` or of an official tag, or a retired workflow,
  * starts or stops using it, directly or through official entries that come or go with it.
  */
-function restChangesAllowed(
-  beforeRest,
-  afterRest,
-  addedWorkflows,
-  retiredWorkflows,
-) {
+function restChangesAllowed(beforeRest, afterRest, addedWorkflows, retiredWorkflows) {
   if (addedWorkflows.size + retiredWorkflows.size === 0) {
     return isDeepStrictEqual(beforeRest, afterRest);
   }
@@ -89,19 +81,12 @@ function restChangesAllowed(
   ) {
     return false;
   }
-  for (const [key, value] of Object.entries(beforeWf)) {
-    const kept = Object.hasOwn(afterWf, key);
-    if (
-      kept
-        ? !isDeepStrictEqual(afterWf[key], value)
-        : !retiredWorkflows.has(key)
-    )
-      return false;
-  }
-  for (const key of Object.keys(afterWf)) {
-    if (!Object.hasOwn(beforeWf, key) && !addedWorkflows.has(key)) return false;
-  }
-  return true;
+  return Object.keys({ ...beforeWf, ...afterWf }).every(
+    (key) =>
+      isDeepStrictEqual(beforeWf[key], afterWf[key]) ||
+      ((!Object.hasOwn(beforeWf, key) || retiredWorkflows.has(key)) &&
+        (!Object.hasOwn(afterWf, key) || addedWorkflows.has(key))),
+  );
 }
 
 function unexplainedChanges(
@@ -110,40 +95,31 @@ function unexplainedChanges(
   { repository, history, policy, wait, root, addedWorkflows, retiredWorkflows },
 ) {
   const problems = [];
-  if (
-    !restChangesAllowed(
-      before.rest,
-      after.rest,
-      addedWorkflows,
-      retiredWorkflows,
-    )
-  ) {
+  if (!restChangesAllowed(before.rest, after.rest, addedWorkflows, retiredWorkflows)) {
     problems.push("lines outside dependencies changed");
   }
-  const keys = new Set([
-    ...Object.keys(before.dependencies),
-    ...Object.keys(after.dependencies),
-  ]);
+  const keys = new Set([...Object.keys(before.dependencies), ...Object.keys(after.dependencies)]);
   const sourcesOf = (key) => ({
     root,
     workflows: Object.entries(after.rest.workflows ?? {})
       .filter(([, keys]) => (keys ?? []).includes(key))
       .map(([file]) => file),
   });
-  const gained = new Set();
-  const lost = new Set(
-    [...retiredWorkflows]
-      .flatMap((file) => before.rest.workflows?.[file] ?? [])
+  const gained = new Set(
+    [...addedWorkflows]
+      .filter((file) => retiredWorkflows.has(file))
+      .flatMap((file) => after.rest.workflows?.[file] ?? [])
       .map(lockKey),
+  );
+  const lost = new Set(
+    [...retiredWorkflows].flatMap((file) => before.rest.workflows?.[file] ?? []).map(lockKey),
   );
   for (const key of keys) {
     const old = before.dependencies[key];
     const next = after.dependencies[key];
     const explained = parseOfficial(key, policy) || ownsKey(repository, key);
     if (!old || !next || !explained || old.commit === next.commit) continue;
-    const [was, is] = [old, next].map(
-      (entry) => new Set((entry.uses ?? []).map(lockKey)),
-    );
+    const [was, is] = [old, next].map((entry) => new Set((entry.uses ?? []).map(lockKey)));
     for (const use of is) if (!was.has(use)) gained.add(use);
     for (const use of was) if (!is.has(use)) lost.add(use);
   }
@@ -167,14 +143,10 @@ function unexplainedChanges(
   const stillUsed = new Set(
     [
       ...Object.values(after.dependencies).flatMap((entry) => entry.uses ?? []),
-      ...Object.values(after.rest.workflows ?? {}).flatMap(
-        (keys) => keys ?? [],
-      ),
+      ...Object.values(after.rest.workflows ?? {}).flatMap((keys) => keys ?? []),
     ].map(lockKey),
   );
-  const afterKeys = new Map(
-    Object.keys(after.dependencies).map((key) => [lockKey(key), key]),
-  );
+  const afterKeys = new Map(Object.keys(after.dependencies).map((key) => [lockKey(key), key]));
   const renamed = new Map();
   const renamedFrom = new Set();
   for (const key of keys) {
@@ -213,14 +185,13 @@ function unexplainedChanges(
       if (problem) problems.push(`${key}: ${problem}`);
       continue;
     }
+    if (!next && lost.has(lockKey(key))) continue;
     const pinned = old && next && fixesCommit(key);
     if (ownsKey(repository, key) && !pinned) {
       if (!keepsIdentity(old, next)) {
         problems.push(`${key}: more than its commit and uses changed`);
       } else if (history && !advances(history, old.commit, next.commit)) {
-        problems.push(
-          `${key}: ${old.commit} -> ${next.commit} is not an advance on main`,
-        );
+        problems.push(`${key}: ${old.commit} -> ${next.commit} is not an advance on main`);
       } else {
         const at = key.lastIndexOf("@");
         const entry = { repository: key.slice(0, at), ref: key.slice(at + 1) };
@@ -230,9 +201,7 @@ function unexplainedChanges(
       continue;
     }
     if ((!old || !next) && keyFixesCommit(key, old ?? next)) continue;
-    problems.push(
-      `${key}: ${old?.commit ?? "absent"} -> ${next?.commit ?? "absent"}`,
-    );
+    problems.push(`${key}: ${old?.commit ?? "absent"} -> ${next?.commit ?? "absent"}`);
   }
   return problems;
 }
@@ -246,8 +215,9 @@ function main(args) {
         official,
         wait,
         root,
-        "added-workflow": addedWorkflow,
-        "retired-workflow": retiredWorkflow,
+        "added-workflow": addedWorkflow = [],
+        "changed-workflow": changedWorkflow = [],
+        "retired-workflow": retiredWorkflow = [],
       },
     } = parseArgs({
       args,
@@ -257,6 +227,7 @@ function main(args) {
         wait: { type: "boolean" },
         root: { type: "string" },
         "added-workflow": { type: "string", multiple: true },
+        "changed-workflow": { type: "string", multiple: true },
         "retired-workflow": { type: "string", multiple: true },
       },
     });
@@ -266,13 +237,13 @@ function main(args) {
       policy: official && readPolicy(official),
       wait,
       root,
-      addedWorkflows: new Set(addedWorkflow),
-      retiredWorkflows: new Set(retiredWorkflow),
+      addedWorkflows: new Set([...addedWorkflow, ...changedWorkflow]),
+      retiredWorkflows: new Set([...retiredWorkflow, ...changedWorkflow]),
     });
   } catch (error) {
     problems = [`the locks could not be compared: ${error.message}`];
   }
-  for (const problem of problems) console.log(problem);
+  process.stdout.write(problems.map((problem) => `${problem}\n`).join(""));
   return problems.length === 0 ? 0 : 1;
 }
 

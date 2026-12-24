@@ -592,3 +592,39 @@ esac
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assertRejected(verify({ ...change, engine: engine("''") }), "lines outside dependencies changed");
 });
+
+test("a sync PR that changes a managed workflow may change its actions in actions.lock", () => {
+  const review = ".github/workflows/on-review.yml";
+  const entry = (uses) =>
+    lock().replace("dependencies:\n", `    '${review}':${uses}\ndependencies:\n`);
+  const oldContent = "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v7\n";
+  const newContent =
+    "jobs:\n  a:\n    uses: melodic-software/ci-workflows/.github/workflows/review.yml@main\n";
+  const engine = `#!/usr/bin/env bash
+case $1 in
+  dest-paths) printf '%s\\n' managed.txt '${review}' ;;
+  apply)
+    while (($#)); do
+      if [[ $1 == --target-root ]]; then
+        echo v2 >"$2/managed.txt"
+        printf '%b' '${newContent.replaceAll("\n", "\\n")}' >"$2/${review}"
+      fi
+      shift
+    done
+    ;;
+esac
+`;
+  const locks = { before: entry("\n        - 'actions/checkout@v7'"), after: entry(" []") };
+  const change = {
+    ...locks,
+    targetFiles: { [review]: oldContent },
+    headFiles: { [review]: newContent },
+  };
+  const result = verify({ ...change, engine });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assertRejected(verify(change), "lines outside dependencies changed");
+  assertRejected(
+    verify({ ...locks, engine, targetFiles: { [review]: newContent } }),
+    "lines outside dependencies changed",
+  );
+});

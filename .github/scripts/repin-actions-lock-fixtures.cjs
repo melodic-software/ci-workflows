@@ -10,16 +10,8 @@ const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const actionsDir = path.join(__dirname, "..", "actions");
 const relockScript = path.join(actionsDir, "repin-actions-lock", "relock.sh");
-const lockChanges = path.join(
-  actionsDir,
-  "repin-actions-lock",
-  "lock-changes.cjs",
-);
-const officialTags = path.join(
-  actionsDir,
-  "repin-actions-lock",
-  "official-tags.cjs",
-);
+const lockChanges = path.join(actionsDir, "repin-actions-lock", "lock-changes.cjs");
+const officialTags = path.join(actionsDir, "repin-actions-lock", "official-tags.cjs");
 
 const LOCK = ".github/workflows/actions.lock";
 const WORKFLOW = ".github/workflows/bump.yml";
@@ -35,7 +27,8 @@ function renderLock({ workflows, dependencies }) {
     lines.push(`    '${file}':`, ...keys.map((key) => `        - '${key}'`));
   }
   lines.push("dependencies:");
-  for (const key of Object.keys(dependencies).sort()) {
+  const sorted = Object.keys(dependencies).sort((a, b) => (a < b ? -1 : 1));
+  for (const key of sorted) {
     const { commit, uses = [] } = dependencies[key];
     lines.push(
       `    '${key}':`,
@@ -44,10 +37,7 @@ function renderLock({ workflows, dependencies }) {
       "        repo_id: 7",
     );
     if (uses.length > 0) {
-      lines.push(
-        "        uses:",
-        ...uses.map((use) => `            - '${use}'`),
-      );
+      lines.push("        uses:", ...uses.map((use) => `            - '${use}'`));
     }
   }
   return `${lines.join("\n")}\n`;
@@ -109,9 +99,7 @@ function simulateGhActionsLock() {
     ...incomplete
       .filter(
         ({ dependency, required_by: requiredBy }) =>
-          reached.has(requiredBy) &&
-          dependencies[requiredBy] &&
-          !dependencies[dependency],
+          reached.has(requiredBy) && dependencies[requiredBy] && !dependencies[dependency],
       )
       .map(({ dependency, required_by: requiredBy }) => ({
         category: "incomplete-lockfile",
@@ -123,9 +111,7 @@ function simulateGhActionsLock() {
   const moved = [...reached]
     .filter(
       (key) =>
-        dependencies[key] &&
-        upstream[key] &&
-        dependencies[key].commit !== upstream[key].commit,
+        dependencies[key] && upstream[key] && dependencies[key].commit !== upstream[key].commit,
     )
     .map((dependency) => ({
       category: "ref-moved",
@@ -134,14 +120,27 @@ function simulateGhActionsLock() {
     }));
   const report = (found) => {
     if (args.some((arg) => arg.startsWith("--json"))) {
-      fs.writeSync(
-        1,
-        `${JSON.stringify({ findings: [...found, ...moved] })}\n`,
-      );
+      fs.writeSync(1, `${JSON.stringify({ findings: [...found, ...moved] })}\n`);
     }
   };
   if (args.includes("--verify-local")) {
-    process.exit([...reached].every((key) => dependencies[key]) ? 0 : 1);
+    const unlike = scanned.flatMap((workflow) => {
+      const listed = lock.workflows[workflow] ?? [];
+      const named = used(workflow);
+      const finding = (category) => (dependency) => ({
+        category,
+        severity: "error",
+        workflow,
+        dependency,
+      });
+      return [
+        ...listed.filter((key) => !named.includes(key)).map(finding("stale")),
+        ...named.filter((key) => !listed.includes(key)).map(finding("not-pinned")),
+      ];
+    });
+    report(unlike);
+    const complete = [...reached].every((key) => dependencies[key]);
+    process.exit(complete && unlike.length === 0 ? 0 : 1);
   }
   if (findings.length > 0) {
     report(findings);
@@ -174,7 +173,7 @@ function simulateGhActionsLock() {
         discovered.push([key, unrecorded]);
         if (!pinnedKeys.has(key) || !dependencies[key]) continue;
         if (dependencies[key].commit === upstream[key].commit) continue;
-        console.error(`conflicting planned target ${key}`);
+        process.stderr.write(`conflicting planned target ${key}\n`);
         process.exit(1);
       }
       if (dependencies[key] && unrecorded.length > 0) {
@@ -189,7 +188,10 @@ function simulateGhActionsLock() {
       }
     }
   }
-  const pinned = scanned.map((file) => [file, [...new Set(used(file))].sort()]);
+  const pinned = scanned.map((file) => [
+    file,
+    [...new Set(used(file))].sort((a, b) => (a < b ? -1 : 1)),
+  ]);
   const workflows = Object.fromEntries(
     Object.entries({
       ...lock.workflows,
@@ -201,18 +203,13 @@ function simulateGhActionsLock() {
     if (kept[key]) return;
     const live = args.includes("--relock") || key === driftOn;
     const entry = live ? upstream[key] : (dependencies[key] ?? upstream[key]);
-    const found = discovered.flatMap(([user, uses]) =>
-      user === key ? uses : [],
-    );
+    const found = discovered.flatMap(([user, uses]) => (user === key ? uses : []));
     const uses = [...new Set([...(entry.uses ?? []), ...found])];
     kept[key] = { ...entry, uses };
     for (const use of uses) keep(use);
   };
   for (const key of Object.values(workflows).flat()) keep(key);
-  fs.writeFileSync(
-    `${lockPath}.tmp`,
-    render({ workflows, dependencies: kept }),
-  );
+  fs.writeFileSync(`${lockPath}.tmp`, render({ workflows, dependencies: kept }));
   fs.renameSync(`${lockPath}.tmp`, lockPath);
   report([]);
 }
@@ -224,22 +221,18 @@ function simulateGitHubApi() {
   if (!process.argv.includes("--path-as-is")) {
     fs.appendFileSync(process.env.API_LOG, "curl may normalize the path\n");
   }
-  const { releases, repositories, runs, compares, actionFiles, branches } =
-    JSON.parse(process.env.GITHUB_API);
+  const { releases, repositories, runs, compares, actionFiles, branches } = JSON.parse(
+    process.env.GITHUB_API,
+  );
   const reply = (value, found) => {
     if (value === "down") process.exit(28);
-    if (value === "moved")
-      return process.stdout.write('{"message":"Moved"}\n301');
-    process.stdout.write(
-      found ? `${JSON.stringify(found)}\n200` : '{"message":"Not Found"}\n404',
-    );
+    if (value === "moved") return process.stdout.write('{"message":"Moved"}\n301');
+    process.stdout.write(found ? `${JSON.stringify(found)}\n200` : '{"message":"Not Found"}\n404');
   };
   const api = "https://api.github.com/repos/";
   const path = url.slice(api.length);
   const release = /^(.+?\/.+?)\/releases\/tags\/(.+)$/u.exec(path);
-  const checks = /^(.+?\/.+?)\/actions\/runs\?head_sha=([0-9a-f]{40})&/u.exec(
-    path,
-  );
+  const checks = /^(.+?\/.+?)\/actions\/runs\?head_sha=([0-9a-f]{40})&/u.exec(path);
   if (release) {
     const [, repository, tag] = release;
     const value = releases[`${repository} ${decodeURIComponent(tag)}`];
@@ -250,23 +243,15 @@ function simulateGitHubApi() {
     if (value?.failing >= tries) {
       return process.stdout.write('{"message":"Bad Gateway"}\n502');
     }
-    return reply(
-      value,
-      value && { tag_name: decodeURIComponent(tag), ...value },
-    );
+    return reply(value, value && { tag_name: decodeURIComponent(tag), ...value });
   }
-  const compare = /^(.+?\/.+?)\/compare\/(.+?)\.\.\.(.+?)\?per_page=1$/u.exec(
-    path,
-  );
+  const compare = /^(.+?\/.+?)\/compare\/(.+?)\.\.\.(.+?)\?per_page=1$/u.exec(path);
   if (compare) {
     const [, repository, base, head] = compare.map(decodeURIComponent);
-    const value =
-      compares[`${repository} ${base}...${head}`] ?? compares[repository];
+    const value = compares[`${repository} ${base}...${head}`] ?? compares[repository];
     return reply(value, { status: value ?? "ahead" });
   }
-  const refs = /^(.+?\/.+?)\/git\/matching-refs\/heads\/releases\/$/u.exec(
-    path,
-  );
+  const refs = /^(.+?\/.+?)\/git\/matching-refs\/heads\/releases\/$/u.exec(path);
   if (refs) {
     return reply(
       null,
@@ -281,10 +266,7 @@ function simulateGitHubApi() {
     const known = branches[repository]?.[decodeURIComponent(name)];
     return reply(null, known !== undefined && { protected: known });
   }
-  const file =
-    /^(.+?\/.+?)\/contents\/(?:(.+)\/)?(action\.ya?ml)\?ref=([0-9a-f]{40})$/u.exec(
-      path,
-    );
+  const file = /^(.+?\/.+?)\/contents\/(?:(.+)\/)?(action\.ya?ml)\?ref=([0-9a-f]{40})$/u.exec(path);
   if (file) {
     const [, repository, dir, name, commit] = file;
     const text =
@@ -431,8 +413,7 @@ function advance(
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const target = path.join(dir, "target");
   fs.mkdirSync(path.join(target, ".github", "workflows"), { recursive: true });
-  const write = (file, text) =>
-    fs.writeFileSync(path.join(target, file), text, "utf8");
+  const write = (file, text) => fs.writeFileSync(path.join(target, file), text, "utf8");
   write(
     WORKFLOW,
     [
@@ -467,11 +448,9 @@ function advance(
   const inode = locked && fs.statSync(path.join(target, LOCK)).ino;
 
   const binary = path.join(dir, "gh-actions-lock");
-  fs.writeFileSync(
-    binary,
-    `#!${process.execPath}\n(${simulateGhActionsLock.toString()})();\n`,
-    { mode: 0o755 },
-  );
+  fs.writeFileSync(binary, `#!${process.execPath}\n(${simulateGhActionsLock.toString()})();\n`, {
+    mode: 0o755,
+  });
   const log = path.join(dir, "calls.log");
   const apiLog = path.join(dir, "api.log");
   const output = path.join(dir, "output");
@@ -493,17 +472,12 @@ function advance(
         runs,
         compares,
         actionFiles: {
-          [`${CI_REPOSITORY}/.github/actions/bump-versions`]: actionFile(
-            upstream[CI]?.uses ?? [],
-          ),
+          [`${CI_REPOSITORY}/.github/actions/bump-versions`]: actionFile(upstream[CI]?.uses ?? []),
           ...(Object.values(files).some((text) => text.includes(`uses: ${CI}`))
             ? { [`${CI_REPOSITORY}/`]: actionFile(upstream[CI]?.uses ?? []) }
             : {}),
           ...Object.fromEntries(
-            Object.entries(nestedUses).map(([action, uses]) => [
-              action,
-              actionFile(uses),
-            ]),
+            Object.entries(nestedUses).map(([action, uses]) => [action, actionFile(uses)]),
           ),
           ...actionFiles,
         },
@@ -624,10 +598,7 @@ function writePolicy(tiers = {}) {
       fastTrack: { "github-actions": ["anthropics/*"] },
       autoMerge: {
         publishers: Object.fromEntries(
-          Object.entries(rated).map(([owner, tier]) => [
-            `${owner}/*`,
-            { tier },
-          ]),
+          Object.entries(rated).map(([owner, tier]) => [`${owner}/*`, { tier }]),
         ),
       },
     }),
@@ -644,7 +615,10 @@ function officialLock(commitsByKey, uses = {}) {
   );
   const held = new Set(Object.values(uses).flat());
   const keys = Object.keys(dependencies).filter((key) => !held.has(key));
-  return { workflows: { [WORKFLOW]: keys.sort() }, dependencies };
+  return {
+    workflows: { [WORKFLOW]: keys.sort((a, b) => (a < b ? -1 : 1)) },
+    dependencies,
+  };
 }
 
 const MOVED = {
@@ -662,9 +636,7 @@ function advanceOfficial(t, commitsByKey = {}, options = {}) {
     committed,
     upstream: MOVED,
     policy: POLICY,
-    steps: committed.workflows[WORKFLOW].filter(
-      (key) => ![CI, CHECKOUT].includes(key),
-    ),
+    steps: committed.workflows[WORKFLOW].filter((key) => ![CI, CHECKOUT].includes(key)),
     ...rest,
   });
 }
