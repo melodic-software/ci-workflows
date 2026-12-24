@@ -27,7 +27,8 @@
         ".github/actions/run-automation-script/dispatch.mjs",
         ".github/actions/run-claude-cli/contract.cjs",
         ".github/actions/setup-api-budget/{api-budget,rate-guard}.mjs",
-        ".github/actions/setup-check-tool-cache/compute-cache-key.mjs"
+        ".github/actions/setup-check-tool-cache/compute-cache-key.mjs",
+        ".github/scripts/find-npm-lock-problem.mjs"
       ],
       "project": [
         ".github/{actions,scripts}/**/*.{js,cjs,mjs,ts,mts}"
