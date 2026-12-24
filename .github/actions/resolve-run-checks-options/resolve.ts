@@ -9,6 +9,7 @@ import {
 } from "#automation-core/config";
 
 import { parseOptionsObject } from "../../scripts/merge-action-options.mts";
+import workflowCommands from "../../scripts/workflow-commands.cjs";
 import { listRepoFiles } from "../check-static-analysis/tools/git-snapshots.mjs";
 import { isOnBaseBranch, readBaseDocument } from "./base-document.ts";
 import {
@@ -823,8 +824,9 @@ export function formatGithubOutput(outputs: Readonly<Record<string, string>>): s
 }
 
 function annotate(level: "notice" | "warning" | "error", text: string): void {
-  const data = text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
-  process.stderr.write(`::${level}::resolve-run-checks-options: ${data}\n`);
+  process.stderr.write(
+    `::${level}::resolve-run-checks-options: ${workflowCommands.escapeData(text)}\n`,
+  );
 }
 
 function reportBaseSettings(resolved: ResolvedRunChecks): void {

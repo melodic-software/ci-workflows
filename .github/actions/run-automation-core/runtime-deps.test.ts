@@ -41,10 +41,12 @@ function createCleanRunnerTree(tmp: string): string {
     recursive: true,
   });
   mkdirSync(path.join(cleanRoot, ".github", "scripts"), { recursive: true });
-  cpSync(
-    path.join(REPO_ROOT, ".github", "scripts", "merge-action-options.mts"),
-    path.join(cleanRoot, ".github", "scripts", "merge-action-options.mts"),
-  );
+  for (const script of ["merge-action-options.mts", "workflow-commands.cjs"]) {
+    cpSync(
+      path.join(REPO_ROOT, ".github", "scripts", script),
+      path.join(cleanRoot, ".github", "scripts", script),
+    );
+  }
   return cleanRoot;
 }
 

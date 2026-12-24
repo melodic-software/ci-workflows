@@ -19,10 +19,11 @@ const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
+const { escapeData } = require("../../scripts/workflow-commands.cjs");
+
 const SOURCE = "https://github.com/melodic-software/claude-code-plugins.git";
 const PINNED_GATE_COMMIT = "c07b3b7956d61ca92742eb196ad5677b076cc6fe";
-const PINNED_GATE_SHA256 =
-  "52c3861bd0e7a9e75ebddd29a40a3e805397c87cba9ee283e04370ee604d78c5";
+const PINNED_GATE_SHA256 = "52c3861bd0e7a9e75ebddd29a40a3e805397c87cba9ee283e04370ee604d78c5";
 const COMPRESSED = [
   Buffer.from([0x1f, 0x8b]),
   Buffer.from("PK\x03\x04", "latin1"),
@@ -32,9 +33,7 @@ const R2 = "R2 key pair";
 const TRACE_ID = /(\\?"trace_?id\\?"\s*:\s*\\?")[0-9a-f]{32}(?=\\?")/giu;
 const hideTraceIds = (bytes) =>
   Buffer.from(
-    bytes
-      .toString("latin1")
-      .replace(TRACE_ID, (_, key) => `${key}${"x".repeat(32)}`),
+    bytes.toString("latin1").replace(TRACE_ID, (_, key) => `${key}${"x".repeat(32)}`),
     "latin1",
   );
 const IMPORTS =
@@ -43,11 +42,7 @@ const IMPORTS =
 /** lib/publish-gate.mjs from a pinned commit SHA with SHA-256 verification, written read-only under `temp`; returns its path. */
 function fetchGate(
   temp,
-  {
-    source = SOURCE,
-    commit = PINNED_GATE_COMMIT,
-    expectedSha256 = PINNED_GATE_SHA256,
-  } = {},
+  { source = SOURCE, commit = PINNED_GATE_COMMIT, expectedSha256 = PINNED_GATE_SHA256 } = {},
 ) {
   if (!/^[0-9a-f]{40}$/u.test(commit)) {
     throw new Error("the gate commit pin must be a 40-hex SHA");
@@ -66,40 +61,24 @@ function fetchGate(
     GIT_TERMINAL_PROMPT: "0",
   };
   const git = (...args) =>
-    childProcess.execFileSync(
-      "/usr/bin/git",
-      ["-c", "core.hooksPath=/dev/null", ...args],
-      { stdio: ["ignore", "pipe", "pipe"], env },
-    );
+    childProcess.execFileSync("/usr/bin/git", ["-c", "core.hooksPath=/dev/null", ...args], {
+      stdio: ["ignore", "pipe", "pipe"],
+      env,
+    });
   git("init", "--quiet", clone);
-  git(
-    "-C",
-    clone,
-    "fetch",
-    "--quiet",
-    "--depth=1",
-    "--filter=blob:none",
-    source,
-    commit,
-  );
-  const fetched = git("-C", clone, "rev-parse", "FETCH_HEAD")
-    .toString("utf8")
-    .trim();
+  git("-C", clone, "fetch", "--quiet", "--depth=1", "--filter=blob:none", source, commit);
+  const fetched = git("-C", clone, "rev-parse", "FETCH_HEAD").toString("utf8").trim();
   if (fetched !== commit) {
     throw new Error("the fetched commit does not match the pinned commit SHA");
   }
   const bytes = git("-C", clone, "show", `${commit}:lib/publish-gate.mjs`);
   const actualSha256 = crypto.createHash("sha256").update(bytes).digest("hex");
   if (actualSha256 !== expectedSha256) {
-    throw new Error(
-      "the fetched gate sha256 digest does not match the pinned digest",
-    );
+    throw new Error("the fetched gate sha256 digest does not match the pinned digest");
   }
   checkImports(bytes.toString("utf8"));
   const gate = writeGate(bytes, temp);
-  process.stdout.write(
-    `scan-upload: publish gate from claude-code-plugins@${commit}\n`,
-  );
+  process.stdout.write(`scan-upload: publish gate from claude-code-plugins@${commit}\n`);
   return gate;
 }
 
@@ -111,9 +90,7 @@ function writeGate(content, temp) {
 }
 
 function checkImports(text) {
-  const specifiers = [...text.matchAll(IMPORTS)].map(
-    (match) => match[1] ?? match[2] ?? match[3],
-  );
+  const specifiers = [...text.matchAll(IMPORTS)].map((match) => match[1] ?? match[2] ?? match[3]);
   if (specifiers.some((name) => !name.startsWith("node:")))
     throw new Error("the gate imports more than node builtins");
 }
@@ -135,11 +112,7 @@ function callerGate(gatePath, temp) {
  * fingerprint the summary line for a pattern block when the gate exports
  * hitFingerprint. `telemetry` reads an R2 key pair block again with the trace ids hidden.
  */
-function scanPaths(
-  { scanLeak, hitFingerprint },
-  entries,
-  { telemetry = false } = {},
-) {
+function scanPaths({ scanLeak, hitFingerprint }, entries, { telemetry = false } = {}) {
   let warned = false;
   let files = 0;
   const judge = (bytes, where, content = false) => {
@@ -152,8 +125,7 @@ function scanPaths(
     if (block) {
       let fingerprint = null;
       try {
-        if (typeof hitFingerprint === "function")
-          fingerprint = hitFingerprint(bytes, block, where);
+        if (typeof hitFingerprint === "function") fingerprint = hitFingerprint(bytes, block, where);
       } catch {}
       return { label: block, credential: Boolean(credential), fingerprint };
     }
@@ -163,14 +135,10 @@ function scanPaths(
   const walk = (at, name) => {
     const stat = lstatOrNull(at);
     if (!stat) return { label: "a path the scan cannot read" };
-    if (stat.isSymbolicLink())
-      return { label: "a link, which the upload would follow" };
+    if (stat.isSymbolicLink()) return { label: "a link, which the upload would follow" };
     if (stat.isDirectory()) {
       for (const child of fs.readdirSync(at).sort()) {
-        const hit = walk(
-          path.join(at, child),
-          name ? `${name}/${child}` : child,
-        );
+        const hit = walk(path.join(at, child), name ? `${name}/${child}` : child);
         if (hit) return hit;
       }
       return null;
@@ -178,15 +146,10 @@ function scanPaths(
     if (!stat.isFile()) return { label: "a file that is not a regular file" };
     files += 1;
     const bytes = fs.readFileSync(at);
-    if (
-      COMPRESSED.some((magic) => bytes.subarray(0, magic.length).equals(magic))
-    ) {
+    if (COMPRESSED.some((magic) => bytes.subarray(0, magic.length).equals(magic))) {
       return { label: "a compressed file, whose bytes the scan cannot read" };
     }
-    return (
-      judge(Buffer.from(name, "utf8"), "a file name") ??
-      judge(bytes, name, true)
-    );
+    return judge(Buffer.from(name, "utf8"), "a file name") ?? judge(bytes, name, true);
   };
   for (const line of entries) {
     const entry = line.trim();
@@ -208,10 +171,6 @@ function scanPaths(
   return { withheld: null, warned, files };
 }
 
-/** `text` escaped as a workflow command's message, so it stays one annotation. */
-const commandData = (text) =>
-  text.replace(/%/gu, "%25").replace(/\r/gu, "%0D").replace(/\n/gu, "%0A");
-
 function lstatOrNull(at) {
   try {
     return fs.lstatSync(at);
@@ -225,17 +184,12 @@ async function main(env = process.env, gatePath = null) {
   let result;
   try {
     const temp = env.RUNNER_TEMP || os.tmpdir();
-    const gate =
-      gatePath ??
-      (env.SCAN_GATE ? callerGate(env.SCAN_GATE, temp) : fetchGate(temp));
+    const gate = gatePath ?? (env.SCAN_GATE ? callerGate(env.SCAN_GATE, temp) : fetchGate(temp));
     const gateModule = await import(pathToFileURL(gate).href);
-    if (typeof gateModule.scanLeak !== "function")
-      throw new Error("the gate exports no scanLeak");
-    result = scanPaths(
-      gateModule,
-      String(env.SCAN_PATHS ?? "").split(/\r?\n/u),
-      { telemetry: env.SCAN_TELEMETRY === "true" },
-    );
+    if (typeof gateModule.scanLeak !== "function") throw new Error("the gate exports no scanLeak");
+    result = scanPaths(gateModule, String(env.SCAN_PATHS ?? "").split(/\r?\n/u), {
+      telemetry: env.SCAN_TELEMETRY === "true",
+    });
   } catch (error) {
     result = {
       withheld: {
@@ -257,7 +211,7 @@ async function main(env = process.env, gatePath = null) {
       } catch {}
     }
     const hit = withheld.fingerprint
-      ? `; hit: ${commandData(String(withheld.fingerprint).replace(/^- /u, "").trim())}`
+      ? `; hit: ${escapeData(String(withheld.fingerprint).replace(/^- /u, "").trim())}`
       : "";
     process.stdout.write(
       `::error::scan-upload: ${withheld.label}; ${env.SCAN_WITHHOLDS || "nothing is uploaded"}${withheld.credential ? ". Rotate this credential" : ""}${hit}\n`,
@@ -283,7 +237,13 @@ module.exports = {
 };
 
 if (require.main === module) {
-  main().then((code) => {
-    process.exitCode = code;
-  });
+  main().then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (error) => {
+      process.stderr.write(`${error.stack}\n`);
+      process.exitCode = 1;
+    },
+  );
 }

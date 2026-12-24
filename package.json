@@ -19,6 +19,7 @@
     "#automation-core/telemetry": "./packages/automation-core/src/shared/telemetry/index.ts",
     "#automation-core/capabilities/*": "./packages/automation-core/src/capabilities/*/index.ts",
     "#scripts/merge-action-options": "./.github/scripts/merge-action-options.mts",
+    "#scripts/workflow-commands": "./.github/scripts/workflow-commands.cjs",
     "#scripts/workflow-yaml": "./.github/scripts/workflow-yaml.cjs"
   },
   "scripts": {

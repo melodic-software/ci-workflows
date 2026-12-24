@@ -150,16 +150,20 @@ for (const group of ["go", "dotnet", "lua", "psscriptanalyzer"]) {
   });
 }
 
-test("a change to a jq module of the zizmor action starts the audit of the public callers", () => {
+test("a change to a library the zizmor action loads starts the audit of the public callers", () => {
   const action = ".github/actions/zizmor";
-  const includes = read(`${action}/annotations.jq`).matchAll(
-    /^include\s"([^"]+)" \{"search": "([^"]+)"\};$/gmu,
-  );
-  const modules = [...includes].map(([, name, folder]) => path.join(action, folder, `${name}.jq`));
-  assert.notDeepEqual(modules, []);
+  const jqModules = read(`${action}/annotations.jq`)
+    .matchAll(/^include\s"([^"]+)" \{"search": "([^"]+)"\};$/gmu)
+    .map(([, name, folder]) => path.join(action, folder, `${name}.jq`))
+    .toArray();
+  const sourced = read(`${action}/run.sh`)
+    .matchAll(/^# shellcheck source=(\S+)$/gmu)
+    .map(([, file]) => path.join(action, file))
+    .toArray();
+  assert.ok(jqModules.length > 0 && sourced.length > 0);
   const gated = { groups: ["zizmor-fleet"], filters: [jobFilters] };
   assert.deepEqual(
-    modules.filter((file) => groupsSkippedBy(file, gated).length > 0),
+    [...jqModules, ...sourced].filter((file) => groupsSkippedBy(file, gated).length > 0),
     [],
     `A change to these files skips the audit of the public callers. Fix: add each file to the zizmor-fleet group under \`filters\` in ${gate}. Not a fix: leaving a file out of this test.`,
   );

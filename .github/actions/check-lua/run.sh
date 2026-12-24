@@ -12,10 +12,11 @@ result=0
 line_ending_fix=''
 passed="StyLua $STYLUA_VERSION and selene $SELENE_VERSION"
 
+# shellcheck source=../_shared/workflow-command.sh
+source "$here/../_shared/workflow-command.sh"
+
 error() {
-  local text="${1//'%'/%25}"
-  text="${text//$'\r'/%0D}"
-  printf '::error title=check-lua::%s\n' "${text//$'\n'/%0A}"
+  printf '::error title=check-lua::%s\n' "$(escape_data "$1")"
 }
 
 record() {

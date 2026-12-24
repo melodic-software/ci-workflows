@@ -64,7 +64,7 @@ for query in 'mutation { addLabelsToLabelable { clientMutationId } }' 'query { v
     bash -c 'set -euo pipefail
       scratch="$(mktemp -d)"
       gh_stdout="$scratch/out" gh_stderr="$scratch/err" gh_headers="$scratch/headers"
-      escape_annotation() { printf "%s" "$1"; }
+      source "${GH_API_SH%/*}/gate-helpers.sh"
       source "$GH_API_SH"
       gh_api POST graphql -f query="$QUERY" || true' >"$log_file" 2>&1
   case "$query" in

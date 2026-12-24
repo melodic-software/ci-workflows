@@ -13,7 +13,7 @@ fi
 
 reject() {
   local problem="$1" fix="$2"
-  echo "::error::check-pr-contract: $(escape_annotation "$problem"). Fix: $(escape_annotation "$fix"). Not a fix: removing this check."
+  echo "::error::check-pr-contract: $(escape_data "$problem"). Fix: $(escape_data "$fix"). Not a fix: removing this check."
   exit 1
 }
 

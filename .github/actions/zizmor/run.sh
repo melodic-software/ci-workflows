@@ -209,13 +209,8 @@ reason_less() {
   ' "$1"
 }
 
-escape_property() {
-  local value=${1//%/%25}
-  value=${value//$'\r'/%0D}
-  value=${value//$'\n'/%0A}
-  value=${value//:/%3A}
-  printf '%s' "${value//,/%2C}"
-}
+# shellcheck source=../_shared/workflow-command.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/workflow-command.sh"
 
 reasons_missing=0
 for file in "${inputs[@]}"; do

@@ -4,6 +4,7 @@ const { execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { escapeData, escapeProperty } = require("../../scripts/workflow-commands.cjs");
 const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
 
 const MATCHER = path.join(__dirname, "../detect-changes/match.sh");
@@ -13,14 +14,7 @@ const NAME_NO_PATTERN_SPELLS_OUT = "\u{E000}";
 
 class CoverageError extends Error {}
 
-const input = (name) =>
-  (process.env[`INPUT_${name.toUpperCase()}`] ?? "").trim();
-
-const escapeData = (text) =>
-  text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
-
-const escapeProperty = (text) =>
-  escapeData(text).replaceAll(":", "%3A").replaceAll(",", "%2C");
+const input = (name) => (process.env[`INPUT_${name.toUpperCase()}`] ?? "").trim();
 
 function readWorkflow(file) {
   try {
@@ -134,8 +128,7 @@ function checkCoverage({ workflow, group, documentation }) {
       `no job passes a \`${group}\` group in its \`filters\`. Fix: declare that group, or set the \`group\` and \`workflow\` inputs to the one that gates the tests.`,
     );
   }
-  const isDocumentation = ({ name }) =>
-    documentation.some((glob) => path.matchesGlob(name, glob));
+  const isDocumentation = ({ name }) => documentation.some((glob) => path.matchesGlob(name, glob));
   const exempt = roots.filter(isDocumentation).map(({ name }) => name);
   const gated = roots.filter((root) => !isDocumentation(root));
   for (const { job, filters } of declared) {
@@ -146,8 +139,8 @@ function checkCoverage({ workflow, group, documentation }) {
       );
     }
   }
-  console.log(
-    `The \`${group}\` filter group covers every top-level path except these documentation roots: ${exempt.join(", ") || "none"}.`,
+  process.stdout.write(
+    `The \`${group}\` filter group covers every top-level path except these documentation roots: ${exempt.join(", ") || "none"}.\n`,
   );
 }
 
@@ -163,8 +156,8 @@ try {
   });
 } catch (error) {
   if (!(error instanceof CoverageError)) throw error;
-  console.log(
-    `::error file=${escapeProperty(workflow)}::check-filter-coverage: ${escapeData(error.message)} Not a fix: removing this check, adding a pattern for only some files of a directory, or listing a path that a test reads as documentation.`,
+  process.stdout.write(
+    `::error file=${escapeProperty(workflow)}::check-filter-coverage: ${escapeData(error.message)} Not a fix: removing this check, adding a pattern for only some files of a directory, or listing a path that a test reads as documentation.\n`,
   );
   process.exitCode = 1;
 }
