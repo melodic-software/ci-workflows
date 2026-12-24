@@ -138,15 +138,6 @@ test("the agent's dotnet builds and runs with these packages only", withDotnet, 
   assert.match(output, /built with Sample/u);
 });
 
-test("a lock file for a framework without its own packs is fetched too", withDotnet, async () => {
-  const run = await install({
-    ...good,
-    "app/packages.lock.json": lockOf({ Sample: sample }, ".NETStandard,Version=v2.0"),
-  });
-  assert.equal(run.code, 0, run.output);
-  assert.equal(fs.existsSync(path.join(run.temp, "agent-dotnet/packages/sample/1.0.0")), true);
-});
-
 test("a package that does not match its hash is not left behind", withDotnet, async () => {
   const contentHash = Buffer.alloc(64).toString("base64");
   const lock = lockOf({ Sample: { ...sample, contentHash } });
@@ -167,6 +158,7 @@ test("a lock file that could do more than name packages is refused", async () =>
   for (const [lock, reason] of [
     [lockOf({ "../x": sample }), /app\/packages\.lock\.json names an invalid package/u],
     [lockOf({ Sample: { ...sample, resolved: "$(HOME)" } }), /names an invalid package/u],
+    [lockOf({ Sample: sample }, ".NETStandard,Version=v2.0"), /unsupported target framework/u],
     [lockOf({ Sample: { type: "Direct", resolved: "1.0.0" } }), /names an invalid package/u],
     [lockOf({ Sample: { ...sample, contentHash: "short" } }), /names an invalid package/u],
     [lockOf({}, `${framework}/"/>`), /names an invalid runtime/u],

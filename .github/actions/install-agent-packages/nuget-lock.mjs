@@ -6,7 +6,7 @@ const ID = /^\w+(?:[.-]\w+)*$/u;
 const VERSION = /^\d+(?:\.\d+){1,3}(?:-[\dA-Za-z.-]+)?$/u;
 const SHA512 = /^[\dA-Za-z+/]{86}==$/u;
 const RUNTIME = /^[a-z][\da-z.-]*$/u;
-const FRAMEWORK_WITH_PACKS = /^net\d+\.\d+(?:-[a-z]+[\d.]*)?$/u;
+const FRAMEWORK = /^net\d+\.\d+(?:-[a-z]+[\d.]*)?$/u;
 
 function readLock(file) {
   try {
@@ -37,7 +37,8 @@ function readLocks(files) {
 
 function addTarget({ frameworks, runtimes }, file, target) {
   const [framework, runtime] = target.split(/\/(.*)/su);
-  if (FRAMEWORK_WITH_PACKS.test(framework)) frameworks.add(framework);
+  if (!FRAMEWORK.test(framework)) throw new Error(`${file} names an unsupported target framework`);
+  frameworks.add(framework);
   if (runtime === undefined) return;
   if (!RUNTIME.test(runtime)) throw new Error(`${file} names an invalid runtime`);
   runtimes.add(runtime);
@@ -69,7 +70,7 @@ function write(file) {
     file,
     `<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>${[...frameworks].join(";") || "net$(BundledNETCoreAppTargetFrameworkVersion)"}</TargetFrameworks>
+    <TargetFrameworks>${[...frameworks].join(";")}</TargetFrameworks>
     <RuntimeIdentifiers>${[...runtimes].join(";")}</RuntimeIdentifiers>
   </PropertyGroup>
   <ItemGroup>
