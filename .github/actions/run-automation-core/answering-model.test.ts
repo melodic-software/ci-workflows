@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
 
 import { renderStickyCard, sanitizeJudgeProvenance } from "#automation-core/presentation";
 
 import { executeCommandAsync } from "./cli.ts";
-import { withEnv } from "./test-helpers.ts";
+import { makeTemporaryDirectory, withEnv } from "./test-helpers.ts";
 
 const STARTED = { type: "system", subtype: "init", model: "started-model" };
 const RESULT = {
@@ -37,9 +36,8 @@ function readSpanModels(file: string) {
   };
 }
 
-async function review(t: TestContext, events: readonly object[]) {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "answering-model-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+async function review(events: readonly object[]) {
+  const dir = makeTemporaryDirectory("answering-model-");
   const promptPath = path.join(dir, "prompt.md");
   writeFileSync(promptPath, "Review.");
   const request = {
@@ -95,8 +93,8 @@ async function review(t: TestContext, events: readonly object[]) {
   };
 }
 
-test("the Judge line and both traces name the model that answered", async (t) => {
-  const { comment, requested, run, published } = await review(t, [
+test("the Judge line and both traces name the model that answered", async () => {
+  const { comment, requested, run, published } = await review([
     STARTED,
     response("started-model", "m1"),
     response("helper-model", "m2", "agent-1"),
@@ -113,8 +111,8 @@ test("the Judge line and both traces name the model that answered", async (t) =>
   assert.equal(published.answered, "answering-model");
 });
 
-test("a run that reports no model keeps the requested name in the Judge line", async (t) => {
-  const { comment, run } = await review(t, [RESULT]);
+test("a run that reports no model keeps the requested name in the Judge line", async () => {
+  const { comment, run } = await review([RESULT]);
   assert.match(comment, /^Judge: `requested-model` /mu);
   assert.deepEqual(run, { requested: "requested-model", answered: undefined });
 });
@@ -134,8 +132,8 @@ for (const [name, events] of Object.entries({
     },
   ],
 })) {
-  test(`a run that ${name} names no answering model`, async (t) => {
-    const { comment, run, published } = await review(t, events);
+  test(`a run that ${name} names no answering model`, async () => {
+    const { comment, run, published } = await review(events);
     assert.match(comment, /^Judge: `requested-model` /mu);
     assert.equal(run.answered, undefined);
     assert.equal(published.answered, undefined);

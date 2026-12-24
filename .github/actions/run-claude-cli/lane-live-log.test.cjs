@@ -13,6 +13,7 @@ const {
   holdsCredential,
   readConfig,
   run,
+  usageWarning,
 } = require("./lane.cjs");
 const {
   AUTH,
@@ -31,12 +32,24 @@ const {
   runEnv,
 } = require("./lane-test-helpers.cjs");
 
-const { usageWarning } = require("./lane.cjs");
-
 const limitEvent = (status, rateLimitType, utilization, resetsAt = 1767225600) => ({
   type: "rate_limit_event",
   rate_limit_info: { status, resetsAt, rateLimitType, utilization },
 });
+
+function subscriptionRun({ name, messages, exit = "0", overrides = {} }) {
+  const dir = path.join(root, name);
+  const env = runEnv(dir, { LANE_API_KEY: "", LANE_SUBSCRIPTION_TOKEN: TOKEN, ...overrides });
+  env.FAKE_SUB = legFile(dir, "sub.jsonl", messages);
+  env.FAKE_SUB_EXIT = exit;
+  return captureStdout(() => run(env));
+}
+
+function stopCommandsBlock(lines) {
+  const opened = lines.findIndex((l) => l.startsWith("::stop-commands::"));
+  const token = lines[opened].slice("::stop-commands::".length);
+  return { opened, closed: lines.indexOf(`::${token}::`) };
+}
 
 const WARNED = [
   { type: "system", subtype: "init" },
@@ -120,17 +133,8 @@ test("run writes one usage warning after the stop-commands block ends, on a stop
     ["run-warned", WARNED, "0"],
     ["run-warned-stop", [limitEvent("allowed_warning", "five_hour", 0.9), ...SESSION_LIMIT], "1"],
   ]) {
-    const dir = path.join(root, name);
-    const env = runEnv(dir, {
-      LANE_API_KEY: "",
-      LANE_SUBSCRIPTION_TOKEN: TOKEN,
-    });
-    env.FAKE_SUB = legFile(dir, "sub.jsonl", messages);
-    env.FAKE_SUB_EXIT = exit;
-    const lines = await captureStdout(() => run(env));
-    const opened = lines.findIndex((l) => l.startsWith("::stop-commands::"));
-    const token = lines[opened].slice("::stop-commands::".length);
-    const closed = lines.indexOf(`::${token}::`);
+    const lines = await subscriptionRun({ name, messages, exit });
+    const { opened, closed } = stopCommandsBlock(lines);
     const warnings = lines
       .map((l, i) => [l, i])
       .filter(([l]) => l.startsWith("::warning title=run-claude-cli usage::"));
@@ -353,26 +357,17 @@ test("malformed assistant events print what they can and the leg still ends norm
 });
 
 test("run prints the live view inside the stop-commands block, by default", async () => {
-  const dir = path.join(root, "run-live");
-  const env = runEnv(dir, { LANE_API_KEY: "", LANE_SUBSCRIPTION_TOKEN: TOKEN });
-  env.FAKE_SUB = legFile(dir, "sub.jsonl", TURNS);
-  env.FAKE_SUB_EXIT = "0";
-  const lines = await captureStdout(() => run(env));
-  const opened = lines.findIndex((l) => l.startsWith("::stop-commands::"));
-  const closed = lines.indexOf(`::${lines[opened].slice("::stop-commands::".length)}::`);
+  const lines = await subscriptionRun({ name: "run-live", messages: TURNS });
+  const { opened, closed } = stopCommandsBlock(lines);
   const live = lines.map((l, i) => [l, i]).filter(([l]) => l.startsWith("[turn "));
   assert.equal(live.length, 5);
   for (const [line, at] of live) assert.ok(at > opened && at < closed, line);
 
-  const offDir = path.join(root, "run-live-off");
-  const offEnv = runEnv(offDir, {
-    LANE_API_KEY: "",
-    LANE_SUBSCRIPTION_TOKEN: TOKEN,
-    LANE_LIVE_LOG: "false",
+  const offLines = await subscriptionRun({
+    name: "run-live-off",
+    messages: TURNS,
+    overrides: { LANE_LIVE_LOG: "false" },
   });
-  offEnv.FAKE_SUB = legFile(offDir, "sub.jsonl", TURNS);
-  offEnv.FAKE_SUB_EXIT = "0";
-  const offLines = await captureStdout(() => run(offEnv));
   assert.equal(
     offLines.some((l) => l.startsWith("[turn ")),
     false,

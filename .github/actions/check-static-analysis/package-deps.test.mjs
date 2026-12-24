@@ -1,40 +1,19 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
+import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
 import { installTouchedPackageDependencies, touchedNpmPackages } from "./tools/package-deps.mjs";
 import { lockfileProblem, manifestProblem } from "./tools/package-policy.mjs";
 
 const INTEGRITY = `sha512-${"A".repeat(86)}==`;
 
 function tree(files) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-pkgs-"));
-  for (const [rel, content] of Object.entries(files)) {
-    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
-    fs.writeFileSync(path.join(dir, rel), content);
-  }
-  return dir;
-}
-
-function baseRepo(files) {
-  const dir = tree(files);
-  const emptyConfig = path.join(dir, ".git-empty-config");
-  fs.writeFileSync(emptyConfig, "");
-  const env = {
-    ...process.env,
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: emptyConfig,
-    GIT_AUTHOR_NAME: "Test",
-    GIT_AUTHOR_EMAIL: "test@example.com",
-    GIT_COMMITTER_NAME: "Test",
-    GIT_COMMITTER_EMAIL: "test@example.com",
-  };
-  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: dir, env });
-  execFileSync("git", ["add", "--", ...Object.keys(files)], { cwd: dir, env });
-  execFileSync("git", ["commit", "-q", "-m", "base"], { cwd: dir, env });
+  const dir = makeTemporaryDirectory("sa-pkgs-");
+  writeFiles(dir, files);
   return dir;
 }
 
@@ -281,7 +260,7 @@ test("installTouchedPackageDependencies installs only from base-branch manifests
     name: "p",
     dependencies: { x: "git+https://example.invalid/x.git" },
   });
-  const dir = baseRepo({
+  const { dir } = initFixtureRepo({
     "done/package.json": "{}",
     "done/package-lock.json": "{}",
     "local/package.json": "{}",
@@ -441,7 +420,7 @@ test("installTouchedPackageDependencies installs only from base-branch manifests
 });
 
 function stubNpmRepo(pkgs, known) {
-  const dir = baseRepo(
+  const { dir } = initFixtureRepo(
     Object.fromEntries(
       pkgs.flatMap((pkg) => [
         [`${pkg}/package.json`, JSON.stringify({ name: pkg })],
