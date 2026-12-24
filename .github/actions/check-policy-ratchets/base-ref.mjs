@@ -5,12 +5,6 @@ import { pathToFileURL } from "node:url";
 
 const BRANCH_REF_PREFIX = "refs/heads/";
 
-/**
- * Normalize a `pull_request` base branch name or a `merge_group` base ref
- * (`refs/heads/<branch>`) to the branch name; empty stays empty.
- * @param {string | undefined} raw
- * @returns {string}
- */
 export function normalizeBaseBranch(raw) {
   const value = String(raw ?? "").trim();
   if (!value) return "";

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
-# Exits 1 when any caller fails, 2 when the caller list cannot be read.
 set -euo pipefail
 
 : "${ZIZMOR:?fleet-check: ZIZMOR is required}"

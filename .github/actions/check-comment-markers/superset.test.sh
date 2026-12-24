@@ -5,8 +5,6 @@ shopt -s inherit_errexit
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=coarse-prefilter.sh
 source "$here/coarse-prefilter.sh"
-# Opaque to ShellCheck: following it would trip check-set-e-suppressed on the
-# intentional exit-code capture below.
 # shellcheck source=/dev/null
 source "$here/comment-hygiene-patterns.sh"
 

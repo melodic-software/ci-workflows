@@ -42,11 +42,6 @@ function runNodeScript(entry, args) {
   return { findings };
 }
 
-/**
- * Execute available standards literal/id/vars policy checkers against `root`.
- * Missing optional scripts (such as `check-vars-registry.mjs` prior to its
- * standards merge) skip cleanly with an informational note.
- */
 export function runPolicyLiterals({ standardsRoot, targetRoot = ".", mode = "advisory" }) {
   const parsedMode = parseMode(mode);
   const resolvedRoot = path.resolve(targetRoot);
