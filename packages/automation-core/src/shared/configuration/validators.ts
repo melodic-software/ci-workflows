@@ -26,6 +26,24 @@ export { isPlainObject };
 export const unknownKeyMessage = (label: string, key: string, hint?: string): string =>
   `Unknown ${label} "${key}"${hint === undefined ? "" : ` (${hint})`}. Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file`;
 
+export function rejectKeysOutside(
+  raw: Readonly<Record<string, unknown>>,
+  allowed: ReadonlySet<string>,
+  pathPrefix: string,
+  rejections: Rejection[],
+  messageFor: (key: string) => string,
+): void {
+  for (const key of Object.keys(raw)) {
+    if (!allowed.has(key)) {
+      rejections.push({
+        path: `${pathPrefix}.${key}`,
+        message: messageFor(key),
+        code: "unknown-property",
+      });
+    }
+  }
+}
+
 export function rejectUnknownKeys(
   raw: Readonly<Record<string, unknown>>,
   allowed: ReadonlySet<string>,
@@ -33,15 +51,7 @@ export function rejectUnknownKeys(
   rejections: Rejection[],
   label = "configuration property",
 ): void {
-  for (const key of Object.keys(raw)) {
-    if (!allowed.has(key)) {
-      rejections.push({
-        path: `${pathPrefix}.${key}`,
-        message: unknownKeyMessage(label, key),
-        code: "unknown-property",
-      });
-    }
-  }
+  rejectKeysOutside(raw, allowed, pathPrefix, rejections, (key) => unknownKeyMessage(label, key));
 }
 
 export function readOptionalBoolean(

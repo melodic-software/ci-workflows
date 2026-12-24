@@ -103,23 +103,30 @@ test("a base without automation.json takes no exclusion of one rule and none of 
   );
 });
 
-test("a tool exclusion without a reason stops the run, in the change and in options-json", async () => {
-  for (const exclusion of [
-    { glob: "template.yaml" },
-    { glob: "template.yaml", reason: "  " },
-    { glob: " ", reason: "a Go template" },
-    { ...template, note: "x" },
-    "template.yaml",
+const rejectsAt = (start) => (error) => {
+  assert.equal(error.name, "ConfigValidationError");
+  assert.equal(error.message.slice(0, start.length), start);
+  assert.match(error.message, /Fix: .*Not a fix: /u);
+  return true;
+};
+
+test("a tool exclusion that is incomplete or has an unknown key stops the run, in the change and in options-json", async () => {
+  for (const [exclusion, rejection] of [
+    [{ glob: "template.yaml" }, "[0]: "],
+    [{ glob: "template.yaml", reason: "  " }, "[0]: "],
+    [{ glob: " ", reason: "a Go template" }, "[0]: "],
+    [{ ...template, note: "x" }, '[0].note: Unknown exclude key "note". '],
+    ["template.yaml", "[0]: "],
   ]) {
     await assert.rejects(
       resolveChange(runChecks({}), toolExclusions([exclusion])),
-      /^ConfigValidationError: automation\.json checks\.staticAnalysis\.tools\.yamllint\.exclude\[0\]: .*Fix: .*Not a fix: /u,
+      rejectsAt(`automation.json checks.staticAnalysis.tools.yamllint.exclude${rejection}`),
     );
     await assert.rejects(
       resolveChange({}, runChecks({}), {
         optionsJson: JSON.stringify({ "yamllint-exclude": [exclusion] }),
       }),
-      /options-json "yamllint-exclude"\[0\]: /u,
+      rejectsAt(`options-json "yamllint-exclude"${rejection}`),
     );
   }
 });
