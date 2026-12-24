@@ -69,7 +69,7 @@ test("headingForOutcome reflects spec hold, advisory warnings, and findings accu
   );
 });
 
-test("a review that did not run says so and asks for a local review", () => {
+test("a review that did not complete says so and asks for a local review", () => {
   const skipped = {
     ...BASE_REDUCED,
     codeVerdict: "skip",
@@ -77,8 +77,8 @@ test("a review that did not run says so and asks for a local review", () => {
     degradedReasons: ["code-review skipped (AI providers rate-limited)"],
   };
   const both = { ...skipped, securityProvenance: "automation-off-deterministic" };
-  assert.equal(headingForOutcome(skipped), "Code Review Did Not Run");
-  assert.equal(headingForOutcome(both), "Code and Security Review Did Not Run");
+  assert.equal(headingForOutcome(skipped), "Code Review Did Not Complete");
+  assert.equal(headingForOutcome(both), "Code and Security Review Did Not Complete");
   assert.match(
     buildPolicyReasonLines(both).join("\n"),
     /does not block the merge.*reviews the diff locally/u,

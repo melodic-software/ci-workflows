@@ -118,7 +118,7 @@ test("pr-verdict-comment-payload lists advisory spec reasons in the comment deta
   }
 });
 
-test("the posted comment of a review that did not run says so and asks for a local review", async () => {
+test("the posted comment of a review that did not complete says so and asks for a local review", async () => {
   const { runPrPayloadAction } = await loadEsm("stage-pr-payloads.mjs");
   const payloadFile = path.join(makeTemporaryDirectory("comment-not-run-"), "payload.json");
   runPrPayloadAction("pr-verdict-comment-payload", {
@@ -135,7 +135,7 @@ test("the posted comment of a review that did not run says so and asks for a loc
   });
   const payload = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
   assert.equal(payload.outcome, "pass");
-  assert.equal(payload.heading, "Code Review Did Not Run");
+  assert.equal(payload.heading, "Code Review Did Not Complete");
   assert.match(payload.detailsBody, /does not block the merge.*reviews the diff locally/u);
 });
 

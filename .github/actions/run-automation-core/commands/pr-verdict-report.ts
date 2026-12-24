@@ -16,7 +16,7 @@ import {
 import { redactSensitiveTokens } from "#automation-core/runtime";
 
 const MAX_REASONS = 20;
-const NOT_RUN_PROVENANCES = new Set<unknown>([
+const INCOMPLETE_PROVENANCES = new Set<unknown>([
   AUTOMATION_OFF_DETERMINISTIC_PROVENANCE,
   DEGRADED_DETERMINISTIC_PROVENANCE,
 ]);
@@ -75,10 +75,10 @@ function hasPassWarnings(rec: VerdictHeadingInput): boolean {
   );
 }
 
-function stagesNotRun(rec: VerdictHeadingInput): readonly string[] {
+function incompleteStages(rec: VerdictHeadingInput): readonly string[] {
   return [
-    ...(NOT_RUN_PROVENANCES.has(rec.codeProvenance) ? ["Code"] : []),
-    ...(NOT_RUN_PROVENANCES.has(rec.securityProvenance) ? ["Security"] : []),
+    ...(INCOMPLETE_PROVENANCES.has(rec.codeProvenance) ? ["Code"] : []),
+    ...(INCOMPLETE_PROVENANCES.has(rec.securityProvenance) ? ["Security"] : []),
   ];
 }
 
@@ -87,8 +87,8 @@ export function headingForOutcome(input: VerdictHeadingInput | string): string {
   const outcome = String(rec.pipelineOutcome ?? "fail");
   if (outcome === "hold") return "Pull Request Review On Hold";
   if (outcome !== "pass") return "Pull Request Review Failed";
-  const notRun = stagesNotRun(rec);
-  if (notRun.length > 0) return `${notRun.join(" and ")} Review Did Not Run`;
+  const incomplete = incompleteStages(rec);
+  if (incomplete.length > 0) return `${incomplete.join(" and ")} Review Did Not Complete`;
   if (rec.specStatus === "hold" || rec.verifyHold) {
     return "Pull Request Review Passed (Spec Hold)";
   }
@@ -140,7 +140,7 @@ export function buildPolicyReasonLines(reduced: ReducedPipelineVerdicts): string
     ...reasonLines("Failure", reduced.failureReasons),
     ...reasonLines("Hold", reduced.holdReasons),
     ...reasonLines("Degraded", reduced.degradedReasons),
-    ...(reduced.pipelineOutcome === "pass" && stagesNotRun(reduced).length > 0
+    ...(reduced.pipelineOutcome === "pass" && incompleteStages(reduced).length > 0
       ? [LOCAL_REVIEW_LINE]
       : []),
     ...reasonLines("Advisory", reduced.advisoryReasons),
