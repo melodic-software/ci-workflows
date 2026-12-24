@@ -48,13 +48,11 @@ const raisedVersionArgs = (cwd, changedMinor) =>
 
 const requirementsBeside = (file) => path.posix.join(path.posix.dirname(file), "requirements.txt");
 
-function readPinsBeside(rootDir, target, base) {
+function readPins(rootDir, file, base) {
   if (base) {
-    const file = requirementsBeside(base.pathOf(target));
     const text = baseFile(rootDir, base.ref, file)?.toString("utf8") ?? "";
     return { file, text, baseRef: base.ref };
   }
-  const file = requirementsBeside(target);
   const absolute = path.join(rootDir, file);
   const isRegularFile = fs.lstatSync(absolute, { throwIfNoEntry: false })?.isFile();
   return { file, text: isRegularFile ? fs.readFileSync(absolute, "utf8") : "" };
@@ -116,9 +114,13 @@ export function checkTy(ctx) {
         emptyMessage: "No Python files found",
         judgesFilesTogether: true,
         scanDir: (cwd, targets, judged, base) => {
-          const filesByPackages = Map.groupBy(targets, (target) =>
-            packageFolder(readPinsBeside(cwd, target, base)),
-          );
+          const packagesByPins = new Map();
+          const filesByPackages = Map.groupBy(targets, (target) => {
+            const file = requirementsBeside(base ? base.pathOf(target) : target);
+            if (!packagesByPins.has(file))
+              packagesByPins.set(file, packageFolder(readPins(cwd, file, base)));
+            return packagesByPins.get(file);
+          });
           return [...filesByPackages].flatMap(([packages, files]) =>
             runTy(cwd, files, packages, judged),
           );

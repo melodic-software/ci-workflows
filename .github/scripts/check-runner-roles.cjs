@@ -143,11 +143,9 @@ function readSecretGroup(parsed) {
   return DEFAULT_MODEL_SECRETS;
 }
 
-function loadRunnerRolesCatalog({ standardsRoot = "", catalogPath = "", strict = false } = {}) {
-  const trimmedCatalog = catalogPath.trim();
+function loadRunnerRolesCatalog({ standardsRoot = "", strict = false } = {}) {
   const trimmedStandards = standardsRoot.trim();
-  const resolvedPath =
-    trimmedCatalog || (trimmedStandards ? path.join(trimmedStandards, RUNNER_ROLES_REL_PATH) : "");
+  const resolvedPath = trimmedStandards ? path.join(trimmedStandards, RUNNER_ROLES_REL_PATH) : "";
   if (resolvedPath !== "" && fs.existsSync(resolvedPath)) {
     const parsed = JSON.parse(fs.readFileSync(resolvedPath, "utf8"));
     if (Array.isArray(parsed?.roles) && parsed.roles.length > 0) {
@@ -377,19 +375,8 @@ function workflowFindings(root, file, isPublic, catalog) {
   );
 }
 
-function checkRunnerRoles({
-  root,
-  isPublic,
-  variables = {},
-  strict = false,
-  standardsRoot = "",
-  catalogPath = "",
-}) {
-  const catalog = loadRunnerRolesCatalog({
-    standardsRoot,
-    catalogPath,
-    strict,
-  });
+function checkRunnerRoles({ root, isPublic, variables = {}, strict = false, standardsRoot = "" }) {
+  const catalog = loadRunnerRolesCatalog({ standardsRoot, strict });
   const directory = path.join(root, WORKFLOWS_DIRECTORY);
   const files = fs.existsSync(directory)
     ? fs
@@ -434,7 +421,6 @@ if (require.main === module) process.exitCode = main();
 
 module.exports = Object.freeze({
   ROLES,
-  DEFAULT_MODEL_SECRETS,
   loadRunnerRolesCatalog,
   checkRunnerRoles,
   main,

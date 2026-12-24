@@ -1,3 +1,4 @@
+import { roundCurrency } from "./billing.ts";
 import { assertSpilloverOnlyPatches, findTierById, getPrimaryTier } from "./policy.ts";
 import {
   ALERT_CODES,
@@ -8,6 +9,7 @@ import {
   type FailoverEvaluationInput,
   type FailoverMetrics,
   type FailoverPolicy,
+  type ManualOverrideRequest,
   type PrimaryBudgetTier,
   type RoleVariablePatch,
   type RunnerTier,
@@ -19,11 +21,6 @@ import {
 } from "./types.ts";
 
 const MONTHS_PER_YEAR = 12;
-const CURRENCY_PRECISION = 10_000;
-
-function roundMetric(value: number): number {
-  return Math.round(value * CURRENCY_PRECISION) / CURRENCY_PRECISION;
-}
 
 function resolveTierIndex(policy: FailoverPolicy, tierId: string): number {
   const found = policy.tiers.findIndex((tier) => tier.id === tierId);
@@ -61,14 +58,14 @@ function buildMetrics(
   utcNow: Date,
   billingSummary: BillingSummary | null,
 ): FailoverMetrics {
-  const protectedReserveUsd = roundMetric(
+  const protectedReserveUsd = roundCurrency(
     (primaryTier.monthlyBudgetUsd * primaryTier.protectedReservePercent) / 100,
   );
   return Object.freeze({
-    privateSpendUsd: billingSummary ? billingSummary.privateSpendUsd : null,
-    utilizationPercent: billingSummary ? billingSummary.utilizationPercent : null,
-    projected30DaySpendUsd: billingSummary ? billingSummary.projected30DaySpendUsd : null,
-    remainingBudgetUsd: billingSummary ? billingSummary.remainingBudgetUsd : null,
+    privateSpendUsd: billingSummary?.privateSpendUsd ?? null,
+    utilizationPercent: billingSummary?.utilizationPercent ?? null,
+    projected30DaySpendUsd: billingSummary?.projected30DaySpendUsd ?? null,
+    remainingBudgetUsd: billingSummary?.remainingBudgetUsd ?? null,
     protectedReserveUsd,
     utcDateIso: utcNow.toISOString(),
   });
@@ -105,7 +102,7 @@ function evaluatePrimaryTier(
   summary: BillingSummary,
   policy: FailoverPolicy,
   alerts: FailoverAlert[],
-): { readonly tripped: boolean } {
+): boolean {
   const { min, max } = policy.billingLagNoticeHours;
   collectPrimaryHardAlert(tier, summary, policy, alerts);
   const tripped = summary.utilizationPercent >= tier.tripPercent;
@@ -118,12 +115,7 @@ function evaluatePrimaryTier(
       }),
     );
   }
-  return { tripped };
-}
-
-interface SingleTierStepResult {
-  readonly tripped: boolean;
-  readonly tripReason?: TransitionReason;
+  return tripped;
 }
 
 function evaluateSingleTier(
@@ -131,15 +123,9 @@ function evaluateSingleTier(
   summary: BillingSummary,
   policy: FailoverPolicy,
   alerts: FailoverAlert[],
-): SingleTierStepResult {
+): boolean {
   if (tier.kind === TIER_KINDS.PRIMARY_BUDGET) {
-    const { tripped } = evaluatePrimaryTier(tier, summary, policy, alerts);
-    return tripped
-      ? {
-          tripped: true,
-          tripReason: TRANSITION_REASONS.BUDGET_THRESHOLD_TRIPPED,
-        }
-      : { tripped: false };
+    return evaluatePrimaryTier(tier, summary, policy, alerts);
   }
   alerts.push(
     Object.freeze({
@@ -148,7 +134,7 @@ function evaluateSingleTier(
       message: `${tier.displayName} active: non-secret spillover roles paused while protected hosted roles remain untouched.`,
     }),
   );
-  return { tripped: false };
+  return false;
 }
 
 function resolveTierLadder(
@@ -157,7 +143,6 @@ function resolveTierLadder(
   startIndex: number,
 ): LadderResolution {
   const alerts: FailoverAlert[] = [];
-  let lastTripReason: TransitionReason = TRANSITION_REASONS.STEADY;
 
   if (startIndex > 0) {
     collectPrimaryHardAlert(getPrimaryTier(policy), summary, policy, alerts);
@@ -168,17 +153,16 @@ function resolveTierLadder(
     if (tier === undefined) {
       continue;
     }
-    const step = evaluateSingleTier(tier, summary, policy, alerts);
-    if (!step.tripped) {
+    if (!evaluateSingleTier(tier, summary, policy, alerts)) {
       return {
         targetTier: tier,
         targetIndex: index,
-        reason: lastTripReason,
+        reason:
+          index > startIndex
+            ? TRANSITION_REASONS.BUDGET_THRESHOLD_TRIPPED
+            : TRANSITION_REASONS.STEADY,
         alerts,
       };
-    }
-    if (step.tripReason !== undefined) {
-      lastTripReason = step.tripReason;
     }
   }
 
@@ -186,45 +170,47 @@ function resolveTierLadder(
   return {
     targetTier: fallbackTier,
     targetIndex: policy.tiers.length - 1,
-    reason: lastTripReason,
+    reason: TRANSITION_REASONS.BUDGET_THRESHOLD_TRIPPED,
     alerts,
   };
 }
 
+function holdCurrentTier(
+  currentTier: RunnerTier,
+  metrics: FailoverMetrics,
+  reason: TransitionReason,
+  alert: Pick<FailoverAlert, "code" | "message">,
+): FailoverDecision {
+  return Object.freeze({
+    previousTierId: currentTier.id,
+    nextTierId: currentTier.id,
+    nextTierDisplayName: currentTier.displayName,
+    changed: false,
+    overrideApplied: false,
+    failClosed: true,
+    reason,
+    patches: Object.freeze([]),
+    alerts: Object.freeze([Object.freeze({ severity: ALERT_SEVERITIES.CRITICAL, ...alert })]),
+    metrics,
+    hostedRolesUntouched: true,
+  });
+}
+
 function evaluateManualOverride(
   input: FailoverEvaluationInput,
+  override: ManualOverrideRequest,
   currentTier: RunnerTier,
   primaryTier: PrimaryBudgetTier,
 ): FailoverDecision {
-  const override = input.manualOverride;
   const billingSummary = input.billing.ok ? input.billing.summary : null;
   const metrics = buildMetrics(primaryTier, input.utcNow, billingSummary);
-
-  if (override === undefined) {
-    throw new Error("manual override evaluation requires manualOverride");
-  }
 
   const targetTier = findTierById(input.policy, override.targetTierId);
   if (targetTier === undefined) {
     const validIds = input.policy.tiers.map((tier) => tier.id).join(", ");
-    return Object.freeze({
-      previousTierId: currentTier.id,
-      nextTierId: currentTier.id,
-      nextTierDisplayName: currentTier.displayName,
-      changed: false,
-      overrideApplied: false,
-      failClosed: true,
-      reason: TRANSITION_REASONS.FAIL_CLOSED_INVALID_OVERRIDE,
-      patches: Object.freeze([]),
-      alerts: Object.freeze([
-        Object.freeze({
-          severity: ALERT_SEVERITIES.CRITICAL,
-          code: ALERT_CODES.INVALID_MANUAL_OVERRIDE,
-          message: `Unknown target tier '${override.targetTierId}'; holding '${currentTier.id}'. Valid tiers: ${validIds}.`,
-        }),
-      ]),
-      metrics,
-      hostedRolesUntouched: true,
+    return holdCurrentTier(currentTier, metrics, TRANSITION_REASONS.FAIL_CLOSED_INVALID_OVERRIDE, {
+      code: ALERT_CODES.INVALID_MANUAL_OVERRIDE,
+      message: `Unknown target tier '${override.targetTierId}'; holding '${currentTier.id}'. Valid tiers: ${validIds}.`,
     });
   }
 
@@ -264,29 +250,19 @@ export function evaluateFailoverTransition(input: FailoverEvaluationInput): Fail
   const currentTier = resolveCurrentTier(input.policy, input.currentTierId);
 
   if (input.manualOverride !== undefined) {
-    return evaluateManualOverride(input, currentTier, primaryTier);
+    return evaluateManualOverride(input, input.manualOverride, currentTier, primaryTier);
   }
 
   if (!input.billing.ok) {
-    return Object.freeze({
-      previousTierId: currentTier.id,
-      nextTierId: currentTier.id,
-      nextTierDisplayName: currentTier.displayName,
-      changed: false,
-      overrideApplied: false,
-      failClosed: true,
-      reason: TRANSITION_REASONS.FAIL_CLOSED_BILLING_ERROR,
-      patches: Object.freeze([]),
-      alerts: Object.freeze([
-        Object.freeze({
-          severity: ALERT_SEVERITIES.CRITICAL,
-          code: ALERT_CODES.BILLING_API_UNAVAILABLE,
-          message: `Billing API error (${input.billing.errorCode}): ${input.billing.errorMessage}. Holding current tier '${currentTier.id}' (fail-closed; no escalation).`,
-        }),
-      ]),
-      metrics: buildMetrics(primaryTier, input.utcNow, null),
-      hostedRolesUntouched: true,
-    });
+    return holdCurrentTier(
+      currentTier,
+      buildMetrics(primaryTier, input.utcNow, null),
+      TRANSITION_REASONS.FAIL_CLOSED_BILLING_ERROR,
+      {
+        code: ALERT_CODES.BILLING_API_UNAVAILABLE,
+        message: `Billing API error (${input.billing.errorCode}): ${input.billing.errorMessage}. Holding current tier '${currentTier.id}' (fail-closed; no escalation).`,
+      },
+    );
   }
 
   const summary = input.billing.summary;

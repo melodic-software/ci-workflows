@@ -4,13 +4,12 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-import { parseAutomationConfig } from "#automation-core/config";
+import { CONFIG_DISCOVERY_PATHS, parseAutomationConfig } from "#automation-core/config";
 
 import callerBreaks from "./caller-breaks.cjs";
 
 const PUBLISHED = "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/";
 const READER = ".github/capabilities/ci-tools/validate-automation-schema.ts";
-const SETTINGS = ["automation.json", ".github/automation.json"];
 
 interface SchemaReader {
   readonly validateRepoAutomationSchema: (options: {
@@ -53,7 +52,7 @@ export async function settingsFindings(input: {
   const checked: string[] = [];
   const findings: string[] = [];
   for (const { name, directory } of input.callers) {
-    for (const file of SETTINGS) {
+    for (const file of CONFIG_DISCOVERY_PATHS) {
       const automationPath = path.join(directory, file);
       if (existsSync(automationPath)) {
         const jsonText = readFileSync(automationPath, "utf8");

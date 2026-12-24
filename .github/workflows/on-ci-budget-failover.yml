@@ -40,7 +40,6 @@ jobs:
       contents: read
     steps:
       - name: Reconcile CI budget failover
-        id: failover
         uses: $/.github/actions/reconcile-ci-budget-failover
         env:
           OVERRIDE_REASON: ${{ inputs.override-reason }}
@@ -48,6 +47,6 @@ jobs:
           dry-run: ${{ inputs.dry-run && 'true' || 'false' }}
           simulated-spend: ${{ inputs.simulated-spend }}
           target-tier: ${{ inputs.target-tier }}
-          enterprise: ${{ vars.CI_BUDGET_ENTERPRISE_SLUG || '' }}
+          enterprise: ${{ vars.CI_BUDGET_ENTERPRISE_SLUG }}
           organization: ${{ github.repository_owner }}
           token: ${{ secrets.CI_BUDGET_FAILOVER_TOKEN }}

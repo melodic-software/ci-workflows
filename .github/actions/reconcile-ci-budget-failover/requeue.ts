@@ -77,71 +77,42 @@ export function planFreshEventRequeues(
 
   for (const candidate of candidates) {
     const key = buildRequeueKey(candidate.repo, candidate.workflowId, candidate.headSha);
-
-    if (candidate.conclusion !== FAILURE_CONCLUSION) {
+    const skip = (reason: SkippedCasualty["reason"]): void => {
       skipped.push(
         Object.freeze({
           key,
           repo: candidate.repo,
           workflowId: candidate.workflowId,
           sourceRunId: candidate.runId,
-          reason: REQUEUE_SKIP_REASONS.NOT_FAILURE,
+          reason,
         }),
       );
+    };
+
+    if (candidate.conclusion !== FAILURE_CONCLUSION) {
+      skip(REQUEUE_SKIP_REASONS.NOT_FAILURE);
       continue;
     }
 
     const jobMatch = findZeroStepSpendingCasualty(candidate.jobs);
     if (!jobMatch.hasZeroStepJob) {
-      skipped.push(
-        Object.freeze({
-          key,
-          repo: candidate.repo,
-          workflowId: candidate.workflowId,
-          sourceRunId: candidate.runId,
-          reason: REQUEUE_SKIP_REASONS.STEPS_EXECUTED,
-        }),
-      );
+      skip(REQUEUE_SKIP_REASONS.STEPS_EXECUTED);
       continue;
     }
 
     if (jobMatch.matchedAnnotation === undefined) {
-      skipped.push(
-        Object.freeze({
-          key,
-          repo: candidate.repo,
-          workflowId: candidate.workflowId,
-          sourceRunId: candidate.runId,
-          reason: REQUEUE_SKIP_REASONS.NOT_SPENDING_LIMIT_CAUSE,
-        }),
-      );
+      skip(REQUEUE_SKIP_REASONS.NOT_SPENDING_LIMIT_CAUSE);
       continue;
     }
 
     if (!hasDispatchTarget(candidate)) {
-      skipped.push(
-        Object.freeze({
-          key,
-          repo: candidate.repo,
-          workflowId: candidate.workflowId,
-          sourceRunId: candidate.runId,
-          reason: REQUEUE_SKIP_REASONS.MISSING_DISPATCH_TARGET,
-        }),
-      );
+      skip(REQUEUE_SKIP_REASONS.MISSING_DISPATCH_TARGET);
       continue;
     }
 
     const priorCount = counts.get(key) ?? 0;
     if (priorCount >= maxRequeues) {
-      skipped.push(
-        Object.freeze({
-          key,
-          repo: candidate.repo,
-          workflowId: candidate.workflowId,
-          sourceRunId: candidate.runId,
-          reason: REQUEUE_SKIP_REASONS.MAX_REQUEUES_REACHED,
-        }),
-      );
+      skip(REQUEUE_SKIP_REASONS.MAX_REQUEUES_REACHED);
       continue;
     }
 

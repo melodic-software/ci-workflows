@@ -13,6 +13,17 @@ function planRounds(suppressions, candidates) {
   return rounds.map((round) => round.suppressions);
 }
 
+export function textWithOnly(text, suppressions, { working, unused }) {
+  const lines = text.split("\n");
+  for (const { line, offset, rule } of suppressions
+    .filter((suppression) => !working.has(suppression))
+    .toReversed()) {
+    const content = lines[line - 1];
+    lines[line - 1] = content.slice(0, offset) + unused + content.slice(offset + rule.length);
+  }
+  return lines.join("\n");
+}
+
 export async function findDeadSuppressions({
   suppressions,
   unsuppressedFindings,

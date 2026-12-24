@@ -216,3 +216,39 @@ test("ignores outsider issues carrying the rollup marker and creates a fresh tra
   assert.equal(result.issueNumber, "101");
   assert.equal(created.length, 1);
 });
+
+test("each failed command stops the run and names what it printed", () => {
+  const standardsRoot = makeStandardsWithRadar({});
+  const issue = {
+    number: 77,
+    author: { login: "app/github-actions" },
+    body: "<!-- ecosystem-radar-rollup -->",
+  };
+  const runWith = (failing, failure, openIssues = []) => {
+    const outputs = {
+      scan: JSON.stringify({ hasFindings: true, markdown: "- finding" }),
+      list: JSON.stringify(openIssues),
+    };
+    return () =>
+      runEcosystemRadar({
+        standardsRoot,
+        repository: "melodic-software/ci-workflows",
+        run: (cmd, args) => {
+          const step = cmd === process.execPath ? "scan" : args[1];
+          return step === failing ? failure : { status: 0, stdout: outputs[step], stderr: "" };
+        },
+      });
+  };
+  assert.throws(runWith("scan", { status: 2, stdout: "out", stderr: " scan broke \n" }), {
+    message: "check-ecosystem-radar.mjs exited 2: scan broke",
+  });
+  assert.throws(runWith("list", { status: 1, stdout: " only stdout \n", stderr: "" }), {
+    message: "gh issue list failed: only stdout",
+  });
+  assert.throws(runWith("edit", { status: 1, stdout: "", stderr: "no access\n" }, [issue]), {
+    message: "gh issue edit #77 failed: no access",
+  });
+  assert.throws(runWith("create", { status: null }), {
+    message: "gh issue create failed: ",
+  });
+});

@@ -49,9 +49,8 @@ function refuseReplacedPaths(biomeArgs: readonly string[]): void {
 
 const quoteAll = (args: readonly string[]) => args.map((arg) => JSON.stringify(arg)).join(" ");
 
-function refuseEmptyPathspecs(args: readonly string[]): void {
-  const pathspecs = args.slice(args.indexOf("--") + 1);
-  if (!args.includes("--") || (pathspecs.length > 0 && !pathspecs.includes(""))) return;
+function refuseEmptyPathspecs(pathspecs: readonly string[]): void {
+  if (pathspecs.length > 0 && !pathspecs.includes("")) return;
   throw new Error(
     `run-biome.ts did not start Biome: nothing, or an empty argument, stands after "--". Fix: put the paths to check after it; if a variable or a command should have filled them in, correct that. Leave "--" out only to run on every tracked file. Not a fix: leaving it out when you mean certain files, ${RUNS_ON_EVERY_FILE}.\n${USAGE}`,
   );
@@ -65,9 +64,8 @@ function chooseFiles(
   pathspecs: readonly string[],
 ): readonly string[] {
   const files = listFiles(pathspecs);
-  const everyFileCount = listFiles([]).length;
   const matchesNothing = (pathspec: string) =>
-    listFiles([pathspec]).length === (EXCLUDE_PATHSPEC.test(pathspec) ? everyFileCount : 0);
+    listFiles([pathspec]).length === (EXCLUDE_PATHSPEC.test(pathspec) ? listFiles([]).length : 0);
   const unmatched = pathspecs.filter(matchesNothing);
   if (unmatched.length > 0) {
     throw new Error(
@@ -98,8 +96,9 @@ function refuseIgnoredFiles(
   files: readonly string[],
   checked: ReadonlySet<string>,
 ): void {
+  const chosen = new Set(files);
   const ignored = pathspecs.filter((pathspec) => {
-    const selected = listFiles([pathspec]).filter((file) => files.includes(file));
+    const selected = listFiles([pathspec]).filter((file) => chosen.has(file));
     return selected.length > 0 && !selected.some((file) => checked.has(file));
   });
   if (ignored.length === 0) return;
@@ -114,16 +113,23 @@ export function runBiome({ rootDir, standardsDir, args, env = process.env }: Bio
   if (biomeArgs.length === 0) throw new Error(USAGE);
   refuseReplacedPaths(biomeArgs);
   refuseMisplacedArguments(biomeArgs);
-  refuseEmptyPathspecs(args);
   const pathspecs = args.slice(separator + 1);
-  const listFiles: ListFiles = (chosen) =>
-    execFileSync("git", ["ls-files", "-z", "--", ...chosen], {
-      cwd: rootDir,
-      encoding: "utf8",
-      env,
-    })
-      .split("\0")
-      .filter((file) => BIOME_PATTERN.test(file));
+  if (separator < args.length) refuseEmptyPathspecs(pathspecs);
+  const listings = new Map<string, readonly string[]>();
+  const listFiles: ListFiles = (chosen) => {
+    const key = chosen.join("\0");
+    const listed =
+      listings.get(key) ??
+      execFileSync("git", ["ls-files", "-z", "--", ...chosen], {
+        cwd: rootDir,
+        encoding: "utf8",
+        env,
+      })
+        .split("\0")
+        .filter((file) => BIOME_PATTERN.test(file));
+    listings.set(key, listed);
+    return listed;
+  };
   const files = chooseFiles(rootDir, listFiles, pathspecs);
   const invocation = resolveBiomeInvocation(rootDir, standardsDir, env);
   if (!invocation.configPaths.some((file) => file.startsWith(standardsDir + path.sep))) {

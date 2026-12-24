@@ -90,7 +90,6 @@ export interface SemanticClassifierCalibrationSummary {
 }
 
 const VALID_AXES = new Set<string>([...SEMANTIC_CALIBRATION_AXES, "none"]);
-const VALID_CALIBRATION_AXES = new Set<string>(SEMANTIC_CALIBRATION_AXES);
 const VALID_MODES = new Set<string>(["off", "advisory", "enforcing"]);
 const VALID_VERDICT_STATUSES = new Set<string>(["skip", "pass", "advisory-hold", "hold"]);
 const VALID_RESOLUTIONS = new Set<string>(SEMANTIC_CLASSIFIER_PR_RESOLUTIONS);
@@ -264,7 +263,7 @@ export function computeSemanticClassifierCalibration(
 ): SemanticClassifierCalibrationSummary {
   const { maxEffectiveFpRate, minResolvedFlaggedSamples } = resolveThresholdOptions(options);
   const overall = createCounts();
-  const perAxis = new Map<SemanticCalibrationAxis, CalibrationCounts>(
+  const perAxis = new Map<SemanticRiskAxis, CalibrationCounts>(
     SEMANTIC_CALIBRATION_AXES.map((axis) => [axis, createCounts()]),
   );
   let skippedTotal = 0;
@@ -275,11 +274,9 @@ export function computeSemanticClassifierCalibration(
       continue;
     }
     recordOutcome(overall, sample);
-    if (VALID_CALIBRATION_AXES.has(sample.axis)) {
-      const bucket = perAxis.get(sample.axis as SemanticCalibrationAxis);
-      if (bucket) {
-        recordOutcome(bucket, sample);
-      }
+    const bucket = perAxis.get(sample.axis);
+    if (bucket) {
+      recordOutcome(bucket, sample);
     }
   }
 
@@ -293,11 +290,13 @@ export function computeSemanticClassifierCalibration(
     });
   });
 
-  const overallRates = computeRates(overall, maxEffectiveFpRate, minResolvedFlaggedSamples);
+  const { promotionStatus, ...overallRates } = computeRates(
+    overall,
+    maxEffectiveFpRate,
+    minResolvedFlaggedSamples,
+  );
   const overallWithinThreshold =
-    overallRates.promotionStatus === "insufficient-data"
-      ? null
-      : overallRates.promotionStatus === "ready-for-enforcing";
+    promotionStatus === "insufficient-data" ? null : promotionStatus === "ready-for-enforcing";
   const readyAxes = byAxis
     .filter((entry) => entry.promotionStatus === "ready-for-enforcing")
     .map((entry) => entry.axis);
@@ -310,10 +309,7 @@ export function computeSemanticClassifierCalibration(
     minResolvedFlaggedSamples,
     skippedTotal,
     ...overall,
-    resolvedFlaggedTotal: overallRates.resolvedFlaggedTotal,
-    effectiveFalsePositiveRate: overallRates.effectiveFalsePositiveRate,
-    precision: overallRates.precision,
-    recall: overallRates.recall,
+    ...overallRates,
     overallWithinThreshold,
     readyAxes: Object.freeze(readyAxes),
     blockedAxes: Object.freeze(blockedAxes),

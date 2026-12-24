@@ -3,6 +3,7 @@ import type {
   BillingSummary,
   EnterpriseUsageItem,
   FailoverPolicy,
+  PrimaryBudgetTier,
 } from "./types.ts";
 
 const ACTIONS_PRODUCT = "actions";
@@ -27,12 +28,12 @@ export class UnresolvedRepositoryVisibilityError extends Error {
 export interface BillingAggregationOptions {
   readonly policy: FailoverPolicy;
   readonly utcNow: Date;
-  readonly repositoryVisibilityByName?: Readonly<Record<string, string>>;
+  readonly repositoryVisibilityByName?: Readonly<Record<string, string>> | undefined;
 }
 
 type RowVisibilityClass = "private" | "public" | "unknown";
 
-function roundCurrency(value: number): number {
+export function roundCurrency(value: number): number {
   return Math.round(value * CURRENCY_PRECISION) / CURRENCY_PRECISION;
 }
 
@@ -115,10 +116,7 @@ function classifyRepositoryVisibility(
 }
 
 function extractRowConsumedBudgetUsd(item: EnterpriseUsageItem): number {
-  if (
-    typeof item.grossAmount === "number" &&
-    Number.isFinite(item.grossAmount)
-  ) {
+  if (typeof item.grossAmount === "number" && Number.isFinite(item.grossAmount)) {
     return Math.max(0, item.grossAmount);
   }
   const hasUnitPricing =
@@ -129,10 +127,7 @@ function extractRowConsumedBudgetUsd(item: EnterpriseUsageItem): number {
   if (hasUnitPricing) {
     return Math.max(0, (item.quantity ?? 0) * (item.pricePerUnit ?? 0));
   }
-  if (typeof item.netAmount === "number" && Number.isFinite(item.netAmount)) {
-    return Math.max(0, item.netAmount);
-  }
-  return 0;
+  return extractRowNetOverageUsd(item);
 }
 
 function extractRowNetOverageUsd(item: EnterpriseUsageItem): number {
@@ -168,15 +163,34 @@ export function extrapolateMonthlySpend(
   return roundCurrency((spendUsd / safeDays) * extrapolationDays);
 }
 
+function deriveBudgetFigures(
+  spendUsd: number,
+  { monthlyBudgetUsd }: PrimaryBudgetTier,
+  { extrapolationDays }: FailoverPolicy,
+  utcNow: Date,
+) {
+  const privateSpendUsd = roundCurrency(spendUsd);
+  const elapsedDaysInMonth = computeElapsedDaysInMonth(utcNow);
+  return {
+    privateSpendUsd,
+    utilizationPercent: roundCurrency((privateSpendUsd / monthlyBudgetUsd) * 100),
+    remainingBudgetUsd: roundCurrency(Math.max(0, monthlyBudgetUsd - privateSpendUsd)),
+    projected30DaySpendUsd: extrapolateMonthlySpend(
+      privateSpendUsd,
+      elapsedDaysInMonth,
+      extrapolationDays,
+    ),
+    elapsedDaysInMonth,
+  };
+}
+
 export function aggregatePrivateActionsBilling(
   payload: unknown,
   options: BillingAggregationOptions,
 ): BillingSummary {
   const items = extractUsageItems(payload);
   const primaryTier = getPrimaryTier(options.policy);
-  const normalizedLookup = buildNormalizedVisibilityMap(
-    options.repositoryVisibilityByName,
-  );
+  const normalizedLookup = buildNormalizedVisibilityMap(options.repositoryVisibilityByName);
   const spendByRepository: Record<string, number> = {};
   const unresolvedRepos = new Set<string>();
 
@@ -192,18 +206,13 @@ export function aggregatePrivateActionsBilling(
       nonActionsExcludedRowCount += 1;
       continue;
     }
-    const visibilityClass = classifyRepositoryVisibility(
-      item,
-      normalizedLookup,
-    );
+    const visibilityClass = classifyRepositoryVisibility(item, normalizedLookup);
     if (visibilityClass === "public") {
       publicExcludedRowCount += 1;
       continue;
     }
     if (visibilityClass === "unknown") {
-      unresolvedRepos.add(
-        item.repositoryName?.trim() || "(missing-repository)",
-      );
+      unresolvedRepos.add(item.repositoryName?.trim() || "(missing-repository)");
       continue;
     }
     const rowSpend = extractRowConsumedBudgetUsd(item);
@@ -213,40 +222,23 @@ export function aggregatePrivateActionsBilling(
     privateRowCount += 1;
 
     const repoKey = item.repositoryName?.trim() || "unknown-private-repo";
-    spendByRepository[repoKey] = roundCurrency(
-      (spendByRepository[repoKey] ?? 0) + rowSpend,
-    );
+    spendByRepository[repoKey] = roundCurrency((spendByRepository[repoKey] ?? 0) + rowSpend);
   }
 
   if (unresolvedRepos.size > 0) {
-    throw new UnresolvedRepositoryVisibilityError([...unresolvedRepos].sort());
+    throw new UnresolvedRepositoryVisibilityError(
+      [...unresolvedRepos].sort((a, b) => (a < b ? -1 : 1)),
+    );
   }
 
-  const normalizedSpend = roundCurrency(privateSpendUsd);
-  const elapsedDaysInMonth = computeElapsedDaysInMonth(options.utcNow);
-  const utilizationPercent = roundCurrency(
-    (normalizedSpend / primaryTier.monthlyBudgetUsd) * 100,
-  );
-  const remainingBudgetUsd = roundCurrency(
-    Math.max(0, primaryTier.monthlyBudgetUsd - normalizedSpend),
-  );
-  const projected30DaySpendUsd = extrapolateMonthlySpend(
-    normalizedSpend,
-    elapsedDaysInMonth,
-    options.policy.extrapolationDays,
-  );
-
+  const figures = deriveBudgetFigures(privateSpendUsd, primaryTier, options.policy, options.utcNow);
   return Object.freeze({
-    privateSpendUsd: normalizedSpend,
+    ...figures,
     privateNetOverageUsd: roundCurrency(privateNetOverageUsd),
     privateMinutes: roundCurrency(privateMinutes),
     privateRowCount,
     publicExcludedRowCount,
     nonActionsExcludedRowCount,
-    utilizationPercent,
-    remainingBudgetUsd,
-    projected30DaySpendUsd,
-    elapsedDaysInMonth,
     spendByRepository: Object.freeze(spendByRepository),
     isSimulated: false,
   });
@@ -261,29 +253,16 @@ export function buildSimulatedBillingSummary(
     throw new Error("simulated spend must be a finite number >= 0");
   }
   const primaryTier = getPrimaryTier(policy);
-  const normalizedSpend = roundCurrency(simulatedSpendUsd);
-  const elapsedDaysInMonth = computeElapsedDaysInMonth(utcNow);
+  const figures = deriveBudgetFigures(simulatedSpendUsd, primaryTier, policy, utcNow);
   return Object.freeze({
-    privateSpendUsd: normalizedSpend,
+    ...figures,
     privateNetOverageUsd: roundCurrency(
-      Math.max(0, normalizedSpend - primaryTier.monthlyBudgetUsd),
+      Math.max(0, figures.privateSpendUsd - primaryTier.monthlyBudgetUsd),
     ),
     privateMinutes: 0,
     privateRowCount: 0,
     publicExcludedRowCount: 0,
     nonActionsExcludedRowCount: 0,
-    utilizationPercent: roundCurrency(
-      (normalizedSpend / primaryTier.monthlyBudgetUsd) * 100,
-    ),
-    remainingBudgetUsd: roundCurrency(
-      Math.max(0, primaryTier.monthlyBudgetUsd - normalizedSpend),
-    ),
-    projected30DaySpendUsd: extrapolateMonthlySpend(
-      normalizedSpend,
-      elapsedDaysInMonth,
-      policy.extrapolationDays,
-    ),
-    elapsedDaysInMonth,
     spendByRepository: Object.freeze({}),
     isSimulated: true,
   });

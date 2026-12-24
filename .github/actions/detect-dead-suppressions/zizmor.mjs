@@ -9,7 +9,7 @@ import {
   listOverlayEntries,
   mergeZizmorConfigs,
 } from "../resolve-zizmor-config/merge-config.mjs";
-import { findDeadSuppressions } from "./dead-suppressions.mjs";
+import { findDeadSuppressions, textWithOnly } from "./dead-suppressions.mjs";
 import { yamlCommentOffsets } from "./yaml-comments.mjs";
 
 const run = promisify(execFile);
@@ -68,17 +68,6 @@ const overlayWith = (suppressions) =>
     ),
     "",
   ].join("\n");
-
-function textWithOnly(text, suppressions, working) {
-  const lines = text.split("\n");
-  for (const { line, offset, rule } of suppressions
-    .filter((suppression) => !working.has(suppression))
-    .toReversed()) {
-    const content = lines[line - 1];
-    lines[line - 1] = content.slice(0, offset) + UNUSED_RULE + content.slice(offset + rule.length);
-  }
-  return lines.join("\n");
-}
 
 function chooseConfigs({ base, caller, localOverlay }) {
   const read = (file) => ({ file, text: readFileSync(file, "utf8") });
@@ -153,7 +142,10 @@ export async function findDeadZizmorIgnores({ binary, tree, files, work, configs
   const zizmor = { binary, tree, token, cache };
   const writeWithOnly = (working) => {
     for (const [file, own] of commentsByFile)
-      writeFileSync(path.join(tree, file), textWithOnly(texts.get(file), own, working));
+      writeFileSync(
+        path.join(tree, file),
+        textWithOnly(texts.get(file), own, { working, unused: UNUSED_RULE }),
+      );
     const merged = mergeZizmorConfigs(
       base.text,
       overlayWith(entries.filter((entry) => working.has(entry))),

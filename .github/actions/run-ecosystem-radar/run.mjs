@@ -46,6 +46,8 @@ function defaultRun(command, args, env) {
   });
 }
 
+const failureText = ({ stderr, stdout }) => (stderr || stdout || "").trim();
+
 const TRUSTED_ROLLUP_AUTHORS = new Set([
   "app/github-actions",
   "github-actions",
@@ -60,31 +62,27 @@ function isTrustedRollupIssue(issue) {
 }
 
 function reconcileTrackingIssue({ repository, body, quarter, env, run }) {
-  const listResult = run(
-    "gh",
-    [
-      "issue",
-      "list",
-      "-R",
-      repository,
-      "--state",
-      "open",
-      "--author",
-      "app/github-actions",
-      "--search",
-      "ecosystem-radar-rollup in:body",
-      "--json",
-      "number,author,body",
-      "--limit",
-      "10",
-    ],
-    env,
-  );
-  if (listResult.status !== 0) {
-    throw new Error(
-      `gh issue list failed: ${(listResult.stderr || listResult.stdout || "").trim()}`,
-    );
-  }
+  const runGh = (label, args) => {
+    const result = run("gh", args, env);
+    if (result.status !== 0) throw new Error(`gh issue ${label} failed: ${failureText(result)}`);
+    return result;
+  };
+  const listResult = runGh("list", [
+    "issue",
+    "list",
+    "-R",
+    repository,
+    "--state",
+    "open",
+    "--author",
+    "app/github-actions",
+    "--search",
+    "ecosystem-radar-rollup in:body",
+    "--json",
+    "number,author,body",
+    "--limit",
+    "10",
+  ]);
   const openIssues = JSON.parse(listResult.stdout || "[]");
   const existing = Array.isArray(openIssues) ? openIssues.find(isTrustedRollupIssue) : undefined;
 
@@ -93,38 +91,28 @@ function reconcileTrackingIssue({ repository, body, quarter, env, run }) {
   try {
     fs.writeFileSync(bodyFile, body, "utf8");
     if (existing && typeof existing.number === "number") {
-      const editResult = run(
-        "gh",
-        ["issue", "edit", String(existing.number), "-R", repository, "--body-file", bodyFile],
-        env,
-      );
-      if (editResult.status !== 0) {
-        throw new Error(
-          `gh issue edit #${existing.number} failed: ${(editResult.stderr || editResult.stdout || "").trim()}`,
-        );
-      }
+      runGh(`edit #${existing.number}`, [
+        "issue",
+        "edit",
+        String(existing.number),
+        "-R",
+        repository,
+        "--body-file",
+        bodyFile,
+      ]);
       return String(existing.number);
     }
 
-    const createResult = run(
-      "gh",
-      [
-        "issue",
-        "create",
-        "-R",
-        repository,
-        "--title",
-        `Quarterly Ecosystem & Tooling Radar (${quarter})`,
-        "--body-file",
-        bodyFile,
-      ],
-      env,
-    );
-    if (createResult.status !== 0) {
-      throw new Error(
-        `gh issue create failed: ${(createResult.stderr || createResult.stdout || "").trim()}`,
-      );
-    }
+    const createResult = runGh("create", [
+      "issue",
+      "create",
+      "-R",
+      repository,
+      "--title",
+      `Quarterly Ecosystem & Tooling Radar (${quarter})`,
+      "--body-file",
+      bodyFile,
+    ]);
     const match = /\/issues\/(\d+)\b/u.exec(createResult.stdout ?? "");
     return match ? match[1] : "";
   } finally {
@@ -163,9 +151,7 @@ export function runEcosystemRadar({
     GITHUB_TOKEN: env.GH_TOKEN || env.GITHUB_TOKEN || "",
   });
   if (scan.status !== 0) {
-    throw new Error(
-      `check-ecosystem-radar.mjs exited ${scan.status}: ${(scan.stderr || scan.stdout || "").trim()}`,
-    );
+    throw new Error(`check-ecosystem-radar.mjs exited ${scan.status}: ${failureText(scan)}`);
   }
   const parsed = JSON.parse(scan.stdout || "{}");
   const hasFindings = Boolean(

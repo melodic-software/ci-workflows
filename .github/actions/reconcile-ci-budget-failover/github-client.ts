@@ -1,3 +1,5 @@
+import { parseNextLink } from "#automation-core/runtime";
+
 import { assertSpilloverOnlyPatches } from "./policy.ts";
 import {
   ACTIVE_TIER_VARIABLE,
@@ -13,11 +15,10 @@ const ACTIONS_PRODUCT_QUERY = "actions";
 const HTTP_NOT_FOUND = 404;
 const HTTP_NO_CONTENT = 204;
 const MAX_REPO_PAGES = 50;
-const NEXT_LINK_PATTERN = /<([^>]+)>;\s*rel="next"/u;
 
 export interface GitHubClientConfig {
   readonly token: string;
-  readonly apiBaseUrl?: string;
+  readonly apiBaseUrl?: string | undefined;
   readonly fetchImpl?: typeof fetch;
 }
 
@@ -58,17 +59,8 @@ interface OrgRepositoryResponse {
 }
 
 interface JsonResponseResult {
-  readonly status: number;
   readonly data: unknown;
   readonly nextUrl: string | undefined;
-}
-
-function parseNextLinkHeader(linkHeader: string | null): string | undefined {
-  if (linkHeader === null || linkHeader.trim().length === 0) {
-    return undefined;
-  }
-  const match = NEXT_LINK_PATTERN.exec(linkHeader);
-  return match?.[1];
 }
 
 function buildRequestUrl(baseUrl: string, pathOrUrl: string): string {
@@ -97,8 +89,11 @@ async function requestJson(
     init.body = JSON.stringify(body);
   }
   const response = await fetcher(buildRequestUrl(baseUrl, pathOrUrl), init);
-  if (response.status === HTTP_NOT_FOUND && method === "GET") {
-    return { status: response.status, data: null, nextUrl: undefined };
+  if (
+    response.status === HTTP_NO_CONTENT ||
+    (response.status === HTTP_NOT_FOUND && method === "GET")
+  ) {
+    return { data: null, nextUrl: undefined };
   }
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
@@ -109,13 +104,9 @@ async function requestJson(
       { status: response.status },
     );
   }
-  if (response.status === HTTP_NO_CONTENT) {
-    return { status: response.status, data: null, nextUrl: undefined };
-  }
   return {
-    status: response.status,
     data: await response.json(),
-    nextUrl: parseNextLinkHeader(response.headers.get("link")),
+    nextUrl: parseNextLink(response.headers.get("link")) ?? undefined,
   };
 }
 
@@ -149,7 +140,7 @@ async function readOrgVariable(
     "GET",
     `/orgs/${encodedOrg}/actions/variables/${encodedName}`,
   );
-  if (response.status === HTTP_NOT_FOUND || response.data === null) {
+  if (response.data === null) {
     return undefined;
   }
   const { value, updated_at } = response.data as VariableResponse;
