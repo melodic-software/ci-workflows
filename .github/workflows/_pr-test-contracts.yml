@@ -241,7 +241,7 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: node .github/scripts/check-workflow-call-surface.cjs "$BASE_SHA" "$REPOSITORY"
       - name: Check the settings of every public caller with the schema reader of standards and the loader
-        if: ${{ !contains(inputs.skipped, ',selector-contract,') && !contains(inputs.skipped, ',caller-settings,') }}
+        if: ${{ !contains(inputs.skipped, ',caller-settings,') }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
