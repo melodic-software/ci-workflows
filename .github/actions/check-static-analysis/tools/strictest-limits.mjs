@@ -34,7 +34,7 @@ export function rejectRatchetModes(ratchets, configPath) {
   );
 }
 
-function parseJson(content, source) {
+export function parseJson(content, source) {
   try {
     return JSON.parse(content.toString("utf8"));
   } catch (error) {

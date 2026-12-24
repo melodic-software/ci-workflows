@@ -157,6 +157,17 @@ for (const [form, command] of [
   });
 }
 
+for (const file of [RATCHETS, AUTOMATION]) {
+  test(`an error that quotes ${file} stays on one line and names the file`, (t) => {
+    const { dir, stepLog } = repoWithOneOldFinding(t);
+    writeFiles(dir, { [file]: "x\n::error::y" });
+    const { status, stderr } = stepLog();
+    assert.equal(status, 1);
+    assert.match(stderr, /\[error\] .*\.json is not valid JSON: .*x ::error::y.*\n.*Blocked: /u);
+    assert.doesNotMatch(stderr, /^\s*::/mu);
+  });
+}
+
 test("a file name cannot start a workflow command", (t) => {
   const { dir, git, stepLog } = repoWithOneOldFinding(t);
   writeFiles(dir, {

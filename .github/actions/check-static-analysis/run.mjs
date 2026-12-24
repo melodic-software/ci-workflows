@@ -32,6 +32,7 @@ import { checkRuff } from "./tools/ruff.mjs";
 import { writeError, writeLog } from "./tools/step-log.mjs";
 import {
   normalizeModeValue,
+  parseJson,
   parseRatchets,
   readBaseAndHead,
   rejectRatchetModes,
@@ -104,7 +105,9 @@ function loadAutomationStaticAnalysisConfig(rootDir, configPath) {
   const file = automationConfigPaths(configPath)
     .map((candidate) => path.resolve(rootDir, candidate))
     .find((candidate) => fs.existsSync(candidate));
-  return parseAutomationConfig(file && JSON.parse(fs.readFileSync(file, "utf8")));
+  return parseAutomationConfig(
+    file && parseJson(fs.readFileSync(file), path.relative(rootDir, file)),
+  );
 }
 
 function readLimitSources(rootDir, opts, snapshot) {
@@ -577,9 +580,9 @@ export function resolveStaticAnalysisEnv(env = process.env) {
   });
 }
 
-function runBatchOrExit(opts) {
+function runOrExit(run) {
   try {
-    return runStaticAnalysisBatch(opts);
+    return run();
   } catch (error) {
     for (const line of [`[error] ${error.message}`, ...COULD_NOT_COMPARE]) {
       writeError(`check-static-analysis: ${line}`);
@@ -606,12 +609,14 @@ function main() {
     process.exit(2);
   }
 
-  const activeTools = resolveActiveStaticAnalysisTools(requestedTools, {
-    rootDir: env.ROOT_DIR || process.cwd(),
-    configPath: env.CONFIG_PATH || "",
-    detectResults: env.DETECT_RESULTS || "",
-    env,
-  });
+  const activeTools = runOrExit(() =>
+    resolveActiveStaticAnalysisTools(requestedTools, {
+      rootDir: env.ROOT_DIR || process.cwd(),
+      configPath: env.CONFIG_PATH || "",
+      detectResults: env.DETECT_RESULTS || "",
+      env,
+    }),
+  );
   if (resolveOnly) {
     process.stdout.write(`${activeTools.join(",")}\n`);
     return;
@@ -624,20 +629,22 @@ function main() {
     if (explicit) modesByTool[tool] = explicit;
   }
 
-  const batch = runBatchOrExit({
-    tools: activeTools,
-    rootDir: env.ROOT_DIR || process.cwd(),
-    env,
-    ...(defaultMode ? { mode: defaultMode } : {}),
-    modesByTool,
-    configPath: env.CONFIG_PATH || "",
-    detectResults: env.DETECT_RESULTS || "",
-    baseRef: env.BASE_REF || "",
-    standardsDir: env.STANDARDS_DIR || "",
-    includePlugins: env.INCLUDE_PLUGINS !== "false",
-    ratchetConfig: env.RATCHET_CONFIG || ".github/static-analysis-ratchets.json",
-    isolateErrors: true,
-  });
+  const batch = runOrExit(() =>
+    runStaticAnalysisBatch({
+      tools: activeTools,
+      rootDir: env.ROOT_DIR || process.cwd(),
+      env,
+      ...(defaultMode ? { mode: defaultMode } : {}),
+      modesByTool,
+      configPath: env.CONFIG_PATH || "",
+      detectResults: env.DETECT_RESULTS || "",
+      baseRef: env.BASE_REF || "",
+      standardsDir: env.STANDARDS_DIR || "",
+      includePlugins: env.INCLUDE_PLUGINS !== "false",
+      ratchetConfig: env.RATCHET_CONFIG || ".github/static-analysis-ratchets.json",
+      isolateErrors: true,
+    }),
+  );
 
   writeGitHubOutputs(batch);
   writeBatchSummaries(batch);
