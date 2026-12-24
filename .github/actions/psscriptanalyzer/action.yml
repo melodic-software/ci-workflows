@@ -105,7 +105,6 @@ runs:
       env:
         PATHS: ${{ inputs.paths }}
         STANDARDS: ${{ steps.standards.outputs.path }}
-        BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}
         SETTINGS: ${{ steps.base-settings.outputs.path }}
         EXCLUDE: ${{ inputs.exclude }}
         EXCLUSIONS: ${{ inputs.exclusions }}
@@ -122,6 +121,7 @@ runs:
       env:
         PATHS: ${{ inputs.paths }}
         STANDARDS: ${{ steps.standards.outputs.path }}
+        CUSTOM_RULES: ${{ steps.standards.outputs.path }}/components/psscriptanalyzer/rules
         BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}
         SETTINGS: ${{ inputs.settings }}
         EXCLUDE: ${{ inputs.exclude }}

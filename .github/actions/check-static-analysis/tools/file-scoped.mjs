@@ -39,7 +39,8 @@ function listChangedTargets({ rootDir, snapshot, fullTargets }) {
   return changedAll.filter((file) => !isExcluded(exclusions, file) && isRegularFile(file));
 }
 
-const isLink = (rootDir, file) => fs.lstatSync(path.join(rootDir, file)).isSymbolicLink();
+const isLink = (rootDir, file) =>
+  fs.lstatSync(path.join(rootDir, file), { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
 
 function explainFullScan(params) {
   const { rootDir, snapshot, maxFindings = 0, judgesFilesTogether, matchingFiles } = params;
@@ -61,16 +62,18 @@ function explainFullScan(params) {
 function scanChangedFilesOnBase({ rootDir, snapshot, filePattern, scanDir }) {
   const { diffBaseRef, renames } = snapshot;
   const changedFiles = collectChangedMatching(rootDir, snapshot, filePattern);
-  if (!changedFiles || !diffBaseRef) return {};
-  const baseFindings = withBaseContentInPlace(
-    rootDir,
-    diffBaseRef,
-    changedFiles,
-    renames,
-    (staged, pathOf) =>
-      staged.length > 0 ? scanDir(rootDir, staged, { ref: diffBaseRef, pathOf }) : [],
+  if (!changedFiles || !diffBaseRef) return undefined;
+  return withBaseContentInPlace(rootDir, diffBaseRef, changedFiles, renames, (staged, pathOf) =>
+    staged.length > 0 ? scanDir(rootDir, staged, { ref: diffBaseRef, pathOf }) : [],
   );
-  return { baseFindings, changedFiles };
+}
+
+function compareChangedFiles(params) {
+  const { rootDir, snapshot } = params;
+  return {
+    baseFindings: scanChangedFilesOnBase(params),
+    changedFiles: snapshot.changedAll?.filter((file) => !isLink(rootDir, file)),
+  };
 }
 
 function enforceOnScope(params) {
@@ -82,7 +85,7 @@ function enforceOnScope(params) {
       maxFindings,
       mode,
       heldToBase,
-      ...(heldToBase && findings.some(heldToBase) ? scanChangedFilesOnBase(params) : {}),
+      ...(heldToBase && findings.some(heldToBase) ? compareChangedFiles(params) : {}),
     }),
     scanScope,
   });
@@ -168,7 +171,8 @@ export function runConfiguredFileScopedRatchet(ctx, tool) {
 }
 
 function evaluateFiles(params) {
-  const { tool, rootDir, mode, maxFindings, snapshot, matchingFiles, fullTargets } = params;
+  const { tool, rootDir, mode, maxFindings, snapshot, matchingFiles, fullTargets, heldToBase } =
+    params;
   if (matchingFiles.length === 0 && fullTargets.length === 0) {
     return evaluateStaticAnalysisRatchet({
       tool,
@@ -197,7 +201,7 @@ function evaluateFiles(params) {
   const headTargets = useDiffScopedScan ? changedMatching : fullTargets;
   const headFindings = scanDir(rootDir, headTargets);
 
-  const { baseFindings } = mode === "auto" ? scanChangedFilesOnBase(params) : {};
+  const baseFindings = mode === "auto" ? scanChangedFilesOnBase(params) : undefined;
 
   return evaluateStaticAnalysisRatchet({
     tool,
@@ -206,5 +210,6 @@ function evaluateFiles(params) {
     changedFiles: changedMatching,
     maxFindings,
     mode,
+    heldToBase,
   });
 }

@@ -101,6 +101,47 @@ for (const [label, scenario, options] of [
   });
 }
 
+for (const [label, baseRef] of [
+  ["a pull request", "main"],
+  ["a run without a base branch", ""],
+]) {
+  test(`auto mode with a ceiling does not count old findings of the positive-condition-first rules on ${label}`, (t) => {
+    const { enforce } = change(t, {
+      base: { "old.py": POSITIVE_FIRST, [RATCHETS]: ceiling("ast-grep", 0) },
+      edit: { "old.py": `${POSITIVE_FIRST.trim()}\n\n` },
+    });
+    const result = enforce("ast-grep", { mode: "auto", baseRef });
+    assert.equal(result.ok, true, result.remedy.join("\n"));
+    assert.equal(result.advisoryFindings.length, 1);
+  });
+}
+
+test("auto mode with a ceiling blocks a new finding of the positive-condition-first rules, and names the ceiling only for other rules", (t) => {
+  const { enforce } = change(t, {
+    base: { "old.py": POSITIVE_FIRST, [RATCHETS]: ceiling("ast-grep", 0) },
+    edit: { "new.py": POSITIVE_FIRST, "new.ts": "no-boolean-literal-equality-ts\n" },
+  });
+  const result = enforce("ast-grep", { mode: "auto" });
+  assert.deepEqual(blockedFiles(result), ["new.py", "new.ts"]);
+  assert.match(result.remedy.join("\n"), /1 findings in total, and the ceiling/u);
+});
+
+test("enforcing mode blocks a new finding of the positive-condition-first rules in a file whose name has a backslash", (t) => {
+  const { enforce } = change(t, {
+    base: { "old.py": POSITIVE_FIRST },
+    edit: { "a\\b.py": POSITIVE_FIRST },
+  });
+  assert.deepEqual(blockedFiles(enforce("ast-grep")), ["a/b.py"]);
+});
+
+test("a new link to a file with an old finding of the positive-condition-first rules does not block", (t) => {
+  const { dir, env, enforce } = change(t, { base: { "old.py": POSITIVE_FIRST } });
+  fs.symlinkSync("old.py", path.join(dir, "link.py"));
+  execFileSync("git", ["add", "link.py"], { cwd: dir, env });
+  const result = enforce("ast-grep");
+  assert.equal(result.ok, true, result.remedy.join("\n"));
+});
+
 test("enforcing mode still blocks an old finding of every other ast-grep rule in a changed file", (t) => {
   const { enforce } = change(t, {
     base: { "old.ts": "no-boolean-literal-equality-ts\n", "old.py": POSITIVE_FIRST },

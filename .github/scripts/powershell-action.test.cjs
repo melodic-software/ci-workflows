@@ -15,7 +15,7 @@ const runner = fs.readFileSync(path.join(actionDirectory, "Invoke-Pssa.ps1"), "u
 const settingsName = "PSScriptAnalyzerSettings.psd1";
 const settings = fs.readFileSync(path.join(root, settingsName), "utf8");
 
-test("the action downloads standards before every analysis", () => {
+test("the action downloads standards before every analysis, and runs the custom rules only once", () => {
   const { inputs, runs } = parseWorkflow(
     fs.readFileSync(path.join(actionDirectory, "action.yml"), "utf8"),
   );
@@ -29,12 +29,15 @@ test("the action downloads standards before every analysis", () => {
   for (const analyze of analyses) {
     assert.ok(runs.steps.indexOf(download) < runs.steps.indexOf(analyze));
     assert.equal(analyze.env.STANDARDS, `\${{ steps.standards.outputs.path }}`);
-    assert.equal(
-      analyze.env.BASE_REF,
-      `\${{ github.base_ref || github.event.merge_group.base_ref }}`,
-    );
   }
-  assert.equal(analyses[1].env.SETTINGS, `\${{ inputs.settings }}`);
+  const [onBase, { env }] = analyses;
+  assert.equal(onBase.env.CUSTOM_RULES, undefined);
+  assert.equal(
+    env.CUSTOM_RULES,
+    `\${{ steps.standards.outputs.path }}/components/psscriptanalyzer/rules`,
+  );
+  assert.equal(env.BASE_REF, `\${{ github.base_ref || github.event.merge_group.base_ref }}`);
+  assert.equal(env.SETTINGS, `\${{ inputs.settings }}`);
 });
 
 function analyze({ callerFiles = [], standardsFiles = [], env }) {
@@ -73,22 +76,20 @@ function analyze({ callerFiles = [], standardsFiles = [], env }) {
 }
 
 test("a repository with its own settings is analyzed with them and the custom rules of standards", () => {
-  const { at, status, output, ruleFolder } = analyze({
+  const { status, output, ruleFolder } = analyze({
     callerFiles: [settingsName],
     standardsFiles: [settingsName],
+    env: () => ({ CUSTOM_RULES: "rules" }),
   });
   assert.deepEqual({ status, output }, { status: 0, output: settingsName });
-  assert.equal(
-    path.normalize(ruleFolder),
-    at("standards", "components", "psscriptanalyzer", "rules"),
-  );
+  assert.equal(ruleFolder, "rules");
 });
 
 test("the custom rules are compared with the base branch of a pull request or merge group", () => {
   for (const baseRef of ["main", "refs/heads/main"]) {
     const { ruleBase } = analyze({
       callerFiles: [settingsName],
-      env: () => ({ BASE_REF: baseRef }),
+      env: () => ({ BASE_REF: baseRef, CUSTOM_RULES: "rules" }),
     });
     assert.equal(ruleBase, "refs/remotes/origin/main");
   }
@@ -127,8 +128,8 @@ test("a standards commit without the settings file fails and names the fix", () 
 const stubAnalyzerVersion = "0.0.1";
 const stubAnalyzer = `function Invoke-ScriptAnalyzer {
     [CmdletBinding()]
-    param([string]$Path, [string]$ScriptDefinition, $Settings, [string[]]$CustomRulePath)
-    $content = $ScriptDefinition ? $ScriptDefinition : (Get-Item -Path $Path | Get-Content -Raw)
+    param([string]$Path, $Settings, [string[]]$CustomRulePath)
+    $content = Get-Item -Path $Path | Get-Content -Raw
     if ($CustomRulePath) {
         foreach ($rule in $CustomRulePath | Split-Path -Leaf) {
             [regex]::Matches($content, 'negated') |
@@ -143,7 +144,7 @@ const stubAnalyzer = `function Invoke-ScriptAnalyzer {
 }
 `;
 
-function commitThenChange(repository, { rename, edit }) {
+function commitThenChange(repository, { rename, edit, links }) {
   const git = (...args) =>
     assert.equal(
       spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], {
@@ -157,6 +158,9 @@ function commitThenChange(repository, { rename, edit }) {
   if (rename.length > 0) git("mv", ...rename);
   for (const [name, content] of Object.entries(edit)) {
     fs.writeFileSync(path.join(repository, name), content);
+  }
+  for (const [link, target] of Object.entries(links)) {
+    fs.symlinkSync(target, path.join(repository, link));
   }
   git("add", ".");
 }
@@ -320,10 +324,16 @@ test("a run counts only the files that an exclusion leaves in", () => {
 
 const customRuleArgs = ["-CustomRuleFolder", "rules"];
 
-function analyzeChange({ base, rename = [], edit = {}, args = ["-CustomRuleBase", "main"] }) {
+function analyzeChange({
+  base,
+  rename = [],
+  edit = {},
+  links = {},
+  args = ["-CustomRuleBase", "main"],
+}) {
   return runPssa({
     files: { [settingsName]: "@{}\n", "rules/One.psm1": "", ...base },
-    change: { rename, edit },
+    change: { rename, edit, links },
     args: [...stubArgs, ...customRuleArgs, "-ExcludePath", "rules", ...args],
   });
 }
@@ -340,6 +350,7 @@ test("a custom rule fails a file that has more findings than on the base branch,
     "a.ps1 [One.psm1]: 1 before this change, 2 now. Correct findings of that rule in that file until it has 1.",
     "new.ps1:1:1 custom [One.psm1]",
     "new.ps1 [One.psm1]: 0 before this change, 1 now. Correct findings of that rule in that file until it has 0.",
+    "PSScriptAnalyzer: the custom rules checked only the 2 file(s) that differ from main.",
     "",
     "PSScriptAnalyzer: 3 finding(s) across 3 file(s).",
     "Fix the code at each location above. Excluding the file, suppressing the rule or changing the settings is not a fix.",
@@ -359,10 +370,33 @@ for (const [label, scenario] of [
       ...scenario,
     });
     assert.equal(status, 0);
-    assert.match(lines[0], /2 finding\(s\) of the custom rules do not fail this run/u);
+    assert.match(lines.join("\n"), /2 finding\(s\) of the custom rules do not fail this run/u);
     assert.equal(lines.at(-1), "PSScriptAnalyzer: no new finding across 3 file(s).");
   });
 }
+
+test("the custom rules leave out a file that the change does not touch, and a new link to it", () => {
+  const { status, lines } = analyzeChange({
+    base: { "a.ps1": "negated\n" },
+    edit: { "b.ps1": "fine\n" },
+    links: { "link.ps1": "a.ps1" },
+  });
+  assert.equal(status, 0);
+  assert.deepEqual(lines, [
+    "PSScriptAnalyzer: the custom rules checked only the 1 file(s) that differ from main.",
+    "PSScriptAnalyzer: clean across 4 file(s).",
+  ]);
+});
+
+test("an old finding of a custom rule in an edited UTF-16 file does not fail", () => {
+  const utf16 = (text) => Buffer.from(`\uFEFF${text}`, "utf16le");
+  const { status, lines } = analyzeChange({
+    base: { "a.ps1": utf16("negated\n") },
+    edit: { "a.ps1": utf16("negated edited\n") },
+  });
+  assert.equal(status, 0, lines.join("\n"));
+  assert.match(lines.join("\n"), /1 finding\(s\) of the custom rules do not fail this run/u);
+});
 
 test("a base branch that shares no history with the change stops the check", () => {
   const { status, stderr } = analyzeChange({ args: ["-CustomRuleBase", "absent"] });

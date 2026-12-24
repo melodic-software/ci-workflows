@@ -181,19 +181,23 @@ function findRegressions(input: EvaluateStaticAnalysisRatchetInput): Regressions
   return { counts, measures };
 }
 
-function exceedsCeiling(
-  input: EvaluateStaticAnalysisRatchetInput,
-): input is EvaluateStaticAnalysisRatchetInput & {
-  readonly maxFindings: number;
-} {
-  return typeof input.maxFindings === "number" && input.findings.length > input.maxFindings;
-}
-
 function isHeldToBase(
   { heldToBase }: EvaluateStaticAnalysisRatchetInput,
   item: StaticAnalysisFinding,
 ): boolean {
   return heldToBase?.(item) ?? false;
+}
+
+function countTowardCeiling(input: EvaluateStaticAnalysisRatchetInput): number {
+  return input.findings.filter((item) => !isHeldToBase(input, item)).length;
+}
+
+function exceedsCeiling(
+  input: EvaluateStaticAnalysisRatchetInput,
+): input is EvaluateStaticAnalysisRatchetInput & {
+  readonly maxFindings: number;
+} {
+  return typeof input.maxFindings === "number" && countTowardCeiling(input) > input.maxFindings;
 }
 
 const NOT_A_FIX =
@@ -233,7 +237,7 @@ function explainBlock(
   }
   if (mode === "auto" && exceedsCeiling(input)) {
     lines.push(
-      `Blocked: ${String(input.findings.length)} findings in total, and the ceiling (maxFindings) is ${String(input.maxFindings)}, so every one of them is marked [error] in this step's log.`,
+      `Blocked: ${String(countTowardCeiling(input))} findings in total, and the ceiling (maxFindings) is ${String(input.maxFindings)}, so every one of them is marked [error] in this step's log.`,
       `Fix: correct findings, those this change caused first, until the total is ${String(input.maxFindings)} or less.`,
     );
   }
@@ -280,7 +284,7 @@ function partitionRatchetFindings(
   const regressions = findRegressions(input);
   const isOverCeiling = mode === "auto" && exceedsCeiling(input);
   const blocksUncompared = (item: StaticAnalysisFinding) =>
-    isOverCeiling || (mode === "enforcing" && !isHeldToBase(input, item));
+    (isOverCeiling || mode === "enforcing") && !isHeldToBase(input, item);
 
   for (const item of input.findings) {
     const hasRegressed =
