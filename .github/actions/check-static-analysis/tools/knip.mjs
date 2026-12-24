@@ -15,7 +15,7 @@ import {
   withBaseTree,
 } from "./git-snapshots.mjs";
 import { parseJsonConfig, parseManifest } from "./json-config.mjs";
-import { createExplainer, listSome, TO_CHECK_THEM } from "./knip-explanations.mjs";
+import { createExplainer, describeFolder, listSome, TO_CHECK_THEM } from "./knip-explanations.mjs";
 import { withInheritedConfig } from "./knip-inherited-config.mjs";
 import {
   CODE_CONFIG_PATTERN,
@@ -209,7 +209,7 @@ function compareKnipConfigs(rootDir, snapshot, roots) {
   const formerRoots = listFormerRoots(rootDir, snapshot, roots);
   const folders = [...new Set([...roots.flatMap(withEnclosingFolders), ...formerRoots])];
   const formerFolders = listFormerFolders({ rootDir, snapshot });
-  const comparisons = folders.map((folder) => {
+  return folders.map((folder) => {
     const { edited, cannotCompare, refusal } = compareKnipConfig(
       rootDir,
       snapshot,
@@ -227,12 +227,8 @@ function compareKnipConfigs(rootDir, snapshot, roots) {
       const rootName = name.replace(/\S+$/u, (last) => path.posix.join(folder, last));
       return { file: rootFile, name: rootName, content };
     });
-    return { edited: atRoot, cannotCompare };
+    return { folder, edited: atRoot, cannotCompare };
   });
-  return {
-    edited: comparisons.flatMap(({ edited }) => edited),
-    cannotCompare: comparisons.some(({ cannotCompare }) => cannotCompare),
-  };
 }
 
 function assertNothingSkipped(stderr) {
@@ -449,8 +445,9 @@ function withoutNamedEntriesIn(rootDir, folder) {
   return [...contents, { file, content: withKnipField(manifest, settings) }];
 }
 
-function findClearedByNamedEntries({ rootDir, env, snapshot, explain }, own) {
-  const roots = listPackageRoots(rootDir, snapshot.repoFiles);
+function findClearedByNamedEntries(judged, own) {
+  const { rootDir, env, explain } = judged;
+  const roots = listActiveRoots(judged);
   const contents = [...new Set(roots.flatMap(withEnclosingFolders))].flatMap((folder) =>
     withoutNamedEntriesIn(rootDir, folder),
   );
@@ -505,8 +502,9 @@ export function checkKnip(ctx) {
           : `No package.json covers the JavaScript or TypeScript files (${listSome(jsFiles)}). ${TO_CHECK_THEM}`,
     });
   }
-  const { edited, cannotCompare } = compareKnipConfigs(rootDir, snapshot, roots);
-  const isConfigEdited = edited.length > 0;
+  const comparisons = compareKnipConfigs(rootDir, snapshot, roots);
+  const isConfigEdited = comparisons.some(({ edited }) => edited.length > 0);
+  const incomparable = comparisons.filter(({ cannotCompare }) => cannotCompare);
   const explain = createExplainer(rootDir, roots);
   const judge = (judged) => judgeTree({ ...judged, explain }, isConfigEdited);
   if (!isConfigEdited && listActiveRoots(ctx).length === 0) return judge(ctx);
@@ -518,16 +516,17 @@ export function checkKnip(ctx) {
     renames: snapshot.renames,
   });
   try {
-    if (cannotCompare) {
+    if (incomparable.length > 0) {
       warn(
         ctx,
-        `knip: the configuration on ${snapshot.baseRef} cannot be used, so only the configuration of this change applies until a corrected one merges`,
+        `knip: the configuration on ${snapshot.baseRef} cannot be used in ${listSome(incomparable.map(({ folder }) => describeFolder(folder)))}, so only the configuration of this change applies there until a corrected one merges`,
       );
-      return judge(ctx);
     }
     const configuration = {
       tool: "knip",
-      changedConfig: edited,
+      changedConfig: comparisons
+        .filter((comparison) => !incomparable.includes(comparison))
+        .flatMap(({ edited }) => edited),
       readChange: (own) => ({
         clearedByNamedEntries: findClearedByNamedEntries({ ...ctx, explain }, own),
       }),

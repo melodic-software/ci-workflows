@@ -25,7 +25,7 @@ export function listSome(files) {
   return `${files.slice(0, 5).join(", ")}${more}`;
 }
 
-const describeFolder = (folder) => (folder === "." ? "the repository root" : folder);
+export const describeFolder = (folder) => (folder === "." ? "the repository root" : folder);
 
 function createEntryAdvice(rootDir, root) {
   if (listWorkspacePatterns(rootDir, root).length > 0) {

@@ -233,6 +233,45 @@ test("a nested folder that git reads as its own bare repository can't hide a loo
   assert.deepEqual(locate(blockingFindings), ["one/lib.mjs exports"]);
 });
 
+test("removing the configuration of one of two packages does not switch knip off for it in auto mode", (t) => {
+  const { "one/lib.mjs": planted, ...one } = packageWithUnusedExport("one");
+  const { "two/lib.mjs": _, ...two } = packageWithUnusedExport("two");
+  const used = "export const used = 1;\n";
+  const { dir, check } = openRepo(t, {
+    ...one,
+    ...two,
+    "one/lib.mjs": used,
+    "two/lib.mjs": used,
+    "one/knip.json": "{}",
+    "two/knip.json": "{}",
+  });
+  fs.rmSync(path.join(dir, "one/knip.json"));
+  writeFiles(dir, { "one/lib.mjs": planted });
+  const { blockingFindings } = check({ mode: "auto" }).result;
+  assert.deepEqual(locate(blockingFindings), ["one/lib.mjs exports"]);
+});
+
+test("repairing one invalid package.json does not let the change loosen another package", (t) => {
+  const { "one/lib.mjs": planted, ...one } = packageWithUnusedExport("one");
+  const { dir, check } = openRepo(t, {
+    ...one,
+    "one/lib.mjs": "export const used = 1;\n",
+    "one/knip.json": "{}",
+    "two/package.json": '{ "name": "two", }',
+    "two/index.js": "",
+  });
+  writeFiles(dir, {
+    "one/lib.mjs": planted,
+    "one/knip.json": '{ "ignore": ["lib.mjs"] }',
+    "two/package.json": '{ "name": "two" }',
+  });
+  for (const mode of ["auto", "enforcing"]) {
+    const { result, logs } = check({ mode });
+    assert.deepEqual(locate(result.blockingFindings), ["one/lib.mjs exports"]);
+    assert.match(logs.join("\n"), /cannot be used in two, so only/u);
+  }
+});
+
 test("a package that moves keeps its own configuration, and still can't loosen it", (t) => {
   const { "one/lib.mjs": planted, ...files } = packageWithUnusedExport("one");
   const settings = { ignore: ["old/**"] };
