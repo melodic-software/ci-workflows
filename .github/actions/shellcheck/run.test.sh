@@ -465,7 +465,26 @@ ln -s -- "$repository/nested" "$temporary_directory/link"
 refuses_editorconfig nested/.editorconfig '[*]\nshellcheck.disable=all\n' 2 FILES="$temporary_directory/link/tool.bash"
 printf '[*]\nshellcheck.disable=all\n' >"$temporary_directory/.editorconfig"
 run_without_tool 2 "::error::shellcheck: $(cd -- "$temporary_directory" && pwd -P)/.editorconfig:2 changes" FILES=script.sh
+printf 'root = false\n' >"$repository/.editorconfig"
+run_without_tool 2 "$(cd -- "$temporary_directory" && pwd -P)/.editorconfig:2 changes" FILES=script.sh
+printf 'Root = TRUE\r\n' >"$repository/.editorconfig"
+run_action 0 FILES=script.sh
+printf 'PASS: an .editorconfig above one with root = true has no effect\n'
 rm -f -- "$temporary_directory/.editorconfig" "$temporary_directory/link"
+
+printf '[*]\nshellcheck.disable=all\n' >"$repository/.editorconfig"
+for content in '[*]\nroot = true\n' '\xc2\xa0[*]\nroot = true\n' '\xef\xbb\xbfroot = true\n'; do
+  printf '%b' "$content" >"$repository/nested/.editorconfig"
+  run_without_tool 2 '::error::shellcheck: .editorconfig:2 changes the ShellCheck rules' FILES=nested/tool.bash
+done
+rm -f -- "$repository/.editorconfig" "$repository/nested/.editorconfig"
+
+newline_folder="$repository/newline/folder"$'\n'
+mkdir -p -- "$newline_folder"
+cp -- "$repository/script.sh" "$newline_folder/script.sh"
+printf '[*]\nshellcheck.disable=all\n' >"$newline_folder/.editorconfig"
+run_without_tool 2 '/.editorconfig:2 changes the ShellCheck rules' PATHS=newline
+rm -rf -- "$repository/newline"
 printf 'PASS: an .editorconfig that changes the ShellCheck rules is refused\n'
 
 mkdir -- "$temporary_directory/config"

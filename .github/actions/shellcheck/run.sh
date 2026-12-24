@@ -199,6 +199,7 @@ refuse_editorconfig_settings() {
   local setting='^[^#;=]*shellcheck\.[^=]*=' root='^[^!-~]*[rR][oO][oO][tT][^!-~]*='
   local valid_root='^[0-9]+:[[:space:]]*root[[:space:]]*=[[:space:]]*(true|false)[[:space:]]*$'
   local ignored_first_line=$'1s/^\xef\xbb\xbf.*//' sections='/^[[:space:]]*\[.*\][[:space:]]*$/,$d'
+  local possible_sections='/^[^!-~]*\[/,$d' root_true='^[[:space:]]*root[[:space:]]*=[[:space:]]*true[[:space:]]*$'
   local workspace file folder directory editorconfig line
   local -a settings=()
   local -A folders=() visited=()
@@ -208,7 +209,8 @@ refuse_editorconfig_settings() {
     folders["${file%/*}/"]=1
   done
   for folder in "${!folders[@]}"; do
-    directory="$(cd -- "$folder" && pwd -P)"
+    directory="$(cd -- "$folder" && pwd -P && printf .)"
+    directory="${directory%$'\n.'}"
     while [[ -z "${visited["$directory/"]+present}" ]]; do
       visited["$directory/"]=1
       editorconfig="$directory/.editorconfig"
@@ -221,6 +223,9 @@ refuse_editorconfig_settings() {
         LC_ALL=C sed -e "$ignored_first_line" -e "$sections" "$editorconfig" |
           LC_ALL=C grep -anE "$root" | LC_ALL=C grep -aivE "$valid_root"
       )
+      if LC_ALL=C grep -aiqE "$root_true" < <(LC_ALL=C sed -e "$possible_sections" "$editorconfig"); then
+        break
+      fi
     done
   done
   ((${#settings[@]} > 0)) || return 0
