@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 
-const REPORTED = [":/obj/restored.json", "obj/restored.json", "obj/tracked.json", "src/a.js"];
+const REPORTED = ["obj/restored.json", "src/a.js"];
 
 const FAKE_BIOME = `#!/usr/bin/env node
 const diagnostics = ${JSON.stringify(REPORTED)}.map((file) => ({
@@ -20,7 +20,7 @@ process.stdout.write(JSON.stringify({ diagnostics }));
 process.exitCode = 1;
 `;
 
-test("a finding in a file that git ignores is left out, and one in a tracked file under an ignored folder stays", (t) => {
+test("a finding in a file that git ignores is left out, and a tracked file under an ignored folder is itself a finding", (t) => {
   const { dir, gitEnv } = initFixtureRepo({
     "src/a.js": "a\n",
     "obj/tracked.json": "{}\n",

@@ -19,8 +19,7 @@ export const AST_GREP_PATTERN = /\.(?:[cm]?[jt]s|[jt]sx)$/u;
 export const PY_PATTERN = /\.py$/u;
 export const GO_PATTERN = /\.go$/u;
 export const GO_MODULE_PATTERN = /(?:^|\/)go\.(?:mod|sum)$/u;
-export const DOCKERFILE_PATTERN =
-  /(?:^|\/)(?:Dockerfile(?:\.[^/]+)?|[^/]+\.[Dd]ockerfile)$/u;
+export const DOCKERFILE_PATTERN = /(?:^|\/)(?:Dockerfile(?:\.[^/]+)?|[^/]+\.[Dd]ockerfile)$/u;
 export const YAML_PATTERN = /\.ya?ml$/u;
 export const TOML_PATTERN = /\.toml$/u;
 
@@ -66,9 +65,7 @@ export function listRepoFiles(rootDir) {
 export function normalizeBaseBranchName(rawBaseRef) {
   const trimmed = String(rawBaseRef || "").trim();
   if (!trimmed) return "";
-  return trimmed.startsWith("refs/heads/")
-    ? trimmed.slice("refs/heads/".length)
-    : trimmed;
+  return trimmed.startsWith("refs/heads/") ? trimmed.slice("refs/heads/".length) : trimmed;
 }
 
 /**
@@ -93,14 +90,10 @@ export function resolveGitBaseRef(rootDir, rawBaseRef) {
           ...(trimmed.startsWith("refs/heads/") ? [trimmed] : []),
         ];
   for (const candidate of candidates) {
-    const check = spawnSync(
-      "git",
-      ["rev-parse", "--verify", "--quiet", `${candidate}^{commit}`],
-      {
-        cwd: rootDir,
-        stdio: "ignore",
-      },
-    );
+    const check = spawnSync("git", ["rev-parse", "--verify", "--quiet", `${candidate}^{commit}`], {
+      cwd: rootDir,
+      stdio: "ignore",
+    });
     if (check.status === 0) return candidate;
   }
   return "";
@@ -129,17 +122,15 @@ export function resolveDiffBaseRef(rootDir, resolvedBaseRef) {
     const sha = mergeBase.stdout.trim();
     if (sha) return sha;
   }
-  const secondParent = spawnSync(
-    "git",
-    ["rev-parse", "--verify", "--quiet", "HEAD^2^{commit}"],
-    { cwd: rootDir, stdio: "ignore" },
-  );
+  const secondParent = spawnSync("git", ["rev-parse", "--verify", "--quiet", "HEAD^2^{commit}"], {
+    cwd: rootDir,
+    stdio: "ignore",
+  });
   if (secondParent.status === 0) {
-    const firstParent = spawnSync(
-      "git",
-      ["rev-parse", "--verify", "--quiet", "HEAD^1^{commit}"],
-      { cwd: rootDir, encoding: "utf8" },
-    );
+    const firstParent = spawnSync("git", ["rev-parse", "--verify", "--quiet", "HEAD^1^{commit}"], {
+      cwd: rootDir,
+      encoding: "utf8",
+    });
     if (firstParent.status === 0) {
       const sha = firstParent.stdout.trim();
       if (sha) return sha;
@@ -155,19 +146,17 @@ function gitOutput(rootDir, args) {
     maxBuffer: 16 * 1024 * 1024,
   });
   if (res.status !== 0) {
-    throw new Error(
-      `git ${args.join(" ")} failed: ${res.error?.message ?? res.stderr.trim()}`,
-    );
+    throw new Error(`git ${args.join(" ")} failed: ${res.error?.message ?? res.stderr.trim()}`);
   }
   return res.stdout;
 }
 
-export function listIgnoredTrackedFiles(rootDir) {
+export function listIgnoredTrackedFiles(rootDir, ignoreFile = ".gitignore") {
   return gitOutput(rootDir, [
     "ls-files",
     "--cached",
     "--ignored",
-    "--exclude-per-directory=.gitignore",
+    `--exclude-per-directory=${ignoreFile}`,
     "-z",
   ])
     .split("\0")
@@ -184,13 +173,7 @@ export function listIgnoredTrackedFiles(rootDir) {
 export function listChanges(rootDir, diffBaseRef) {
   const renames = new Map();
   if (!diffBaseRef) return { changedAll: null, renames };
-  const fields = gitOutput(rootDir, [
-    "diff",
-    "--name-status",
-    "--find-renames",
-    "-z",
-    diffBaseRef,
-  ])
+  const fields = gitOutput(rootDir, ["diff", "--name-status", "--find-renames", "-z", diffBaseRef])
     .split("\0")
     .values();
   const changedAll = [];
@@ -230,14 +213,7 @@ const SUBMODULE_MODE = "160000";
 export function readBaseEntry(rootDir, baseRef, relPath) {
   const tree = spawnSync(
     "git",
-    [
-      "ls-tree",
-      "-z",
-      "--full-tree",
-      baseRef,
-      "--",
-      relPath.replace(/\/+$/u, ""),
-    ],
+    ["ls-tree", "-z", "--full-tree", baseRef, "--", relPath.replace(/\/+$/u, "")],
     { cwd: rootDir, encoding: "utf8" },
   );
   if (tree.status !== 0) return BASE_FILE_UNREADABLE;
@@ -251,9 +227,7 @@ export function readBaseEntry(rootDir, baseRef, relPath) {
     maxBuffer: Number.POSITIVE_INFINITY,
   });
   if (blob.status !== 0) return BASE_FILE_UNREADABLE;
-  return mode === LINK_MODE
-    ? { link: blob.stdout.toString("utf8") }
-    : { content: blob.stdout };
+  return mode === LINK_MODE ? { link: blob.stdout.toString("utf8") } : { content: blob.stdout };
 }
 
 /**
@@ -276,9 +250,7 @@ export function readBaseFile(rootDir, baseRef, relPath) {
 }
 
 export function isSameContent(one, other) {
-  return one instanceof Buffer && other instanceof Buffer
-    ? one.equals(other)
-    : one === other;
+  return one instanceof Buffer && other instanceof Buffer ? one.equals(other) : one === other;
 }
 
 /**
@@ -376,16 +348,8 @@ export function deferTerminationSignals() {
  * @param {(staged: string[], pathOnBase: (file: string) => string) => T} scan
  * @returns {T}
  */
-export function withBaseContentInPlace(
-  rootDir,
-  resolvedBaseRef,
-  files,
-  renames,
-  scan,
-) {
-  const basePaths = new Map(
-    [...renames].map(([basePath, currentPath]) => [currentPath, basePath]),
-  );
+export function withBaseContentInPlace(rootDir, resolvedBaseRef, files, renames, scan) {
+  const basePaths = new Map([...renames].map(([basePath, currentPath]) => [currentPath, basePath]));
   const pathOnBase = (file) => basePaths.get(file) ?? file;
   const realRoot = fs.realpathSync(rootDir);
   /** @type {{ abs: string; head: Buffer }[]} */
@@ -401,21 +365,14 @@ export function withBaseContentInPlace(
       const stat = fs.lstatSync(abs, { throwIfNoEntry: false });
       if (!stat?.isFile()) continue;
       const realParent = fs.realpathSync(path.dirname(abs));
-      if (
-        realParent !== realRoot &&
-        !realParent.startsWith(`${realRoot}${path.sep}`)
-      ) {
+      if (realParent !== realRoot && !realParent.startsWith(`${realRoot}${path.sep}`)) {
         continue;
       }
-      const res = spawnSync(
-        "git",
-        ["show", `${resolvedBaseRef}:${pathOnBase(rel)}`],
-        {
-          cwd: rootDir,
-          encoding: "buffer",
-          maxBuffer: 8 * 1024 * 1024,
-        },
-      );
+      const res = spawnSync("git", ["show", `${resolvedBaseRef}:${pathOnBase(rel)}`], {
+        cwd: rootDir,
+        encoding: "buffer",
+        maxBuffer: 8 * 1024 * 1024,
+      });
       if (res.status !== 0 || !res.stdout) continue;
       const head = fs.readFileSync(abs);
       swapped.push({ abs, head });
@@ -437,9 +394,7 @@ export function withBaseContentInPlace(
     }
   }
   if (unrestored.length > 0) {
-    throw new Error(
-      `failed to restore head content after the base scan: ${unrestored.join(", ")}`,
-    );
+    throw new Error(`failed to restore head content after the base scan: ${unrestored.join(", ")}`);
   }
   if (!outcome.ok) throw outcome.error;
   return outcome.value;
@@ -473,9 +428,7 @@ export function createRepoSnapshot(rootDir, rawBaseRef) {
   assertNotBareRepository(rootDir);
   const resolvedBaseRef = resolveGitBaseRef(rootDir, rawBaseRef);
   const diffBaseRef = resolveDiffBaseRef(rootDir, resolvedBaseRef);
-  const repoFiles = listRepoFiles(rootDir).filter(
-    (p) => !SKIP_DIRS_PATTERN.test(p),
-  );
+  const repoFiles = listRepoFiles(rootDir).filter((p) => !SKIP_DIRS_PATTERN.test(p));
   const { changedAll, renames } = listChanges(rootDir, diffBaseRef);
   /** @type {string[] | null} */
   let cachedBaseTree = null;
@@ -488,13 +441,7 @@ export function createRepoSnapshot(rootDir, rawBaseRef) {
   const listBaseTreeFiles = (predicate) => {
     if (!diffBaseRef) return [];
     if (cachedBaseTree === null) {
-      cachedBaseTree = gitOutput(rootDir, [
-        "ls-tree",
-        "-r",
-        "--name-only",
-        "-z",
-        diffBaseRef,
-      ])
+      cachedBaseTree = gitOutput(rootDir, ["ls-tree", "-r", "--name-only", "-z", diffBaseRef])
         .split("\0")
         .filter((p) => p.length > 0 && !SKIP_DIRS_PATTERN.test(p));
     }

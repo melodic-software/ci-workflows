@@ -6,20 +6,19 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-const {
-  makeTemporaryDirectory,
-} = require("../../scripts/temporary-directories.cjs");
+const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 
-const adapterPatterns = import(
-  "../check-static-analysis/tools/git-snapshots.mjs"
-);
+const adapterPatterns = Promise.all([
+  import("../check-static-analysis/tools/git-snapshots.mjs"),
+  import("../check-static-analysis/tools/biome.mjs"),
+]).then((modules) => Object.assign({}, ...modules));
 const resolver = import("../resolve-run-checks-options/resolve.ts");
 
 const JS_FILES = ["cjs", "cts", "js", "jsx", "mjs", "mts", "ts", "tsx"].map(
   (extension) => `src/app.${extension}`,
 );
 const FILES_CHECKED = {
-  biome: ["JS_TS_PATTERN", JS_FILES],
+  biome: ["BIOME_PATTERN", [...JS_FILES, "src/app.css", "package.json", "tsconfig.jsonc"]],
   knip: ["JS_TS_PATTERN", JS_FILES],
   "ast-grep": ["AST_GREP_PATTERN", JS_FILES],
   ruff: ["PY_PATTERN", ["tool.py"]],
@@ -30,12 +29,7 @@ const FILES_CHECKED = {
   tombi: ["TOML_PATTERN", ["pyproject.toml"]],
   hadolint: [
     "DOCKERFILE_PATTERN",
-    [
-      "Dockerfile",
-      "app/Dockerfile.dev",
-      "app/web.Dockerfile",
-      "app/web.dockerfile",
-    ],
+    ["Dockerfile", "app/Dockerfile.dev", "app/web.Dockerfile", "app/web.dockerfile"],
   ],
   "osv-scanner": [
     "LOCKFILE_PATTERN",
@@ -113,9 +107,7 @@ test("a change to any kind of file a static-analysis check scans runs that check
   const patterns = await adapterPatterns;
   const kinds = Object.entries(FILES_CHECKED);
   const everyFile = new Set(kinds.flatMap(([, [, files]]) => files));
-  const resultsOf = new Map(
-    [...everyFile].map((file) => [file, relevantChecks(file)]),
-  );
+  const resultsOf = new Map([...everyFile].map((file) => [file, relevantChecks(file)]));
   for (const [check, [patternName, files]] of kinds) {
     for (const file of files) {
       assert.match(file, patterns[patternName], check);
@@ -142,8 +134,5 @@ test("each default group names a check that can be skipped", async () => {
 });
 
 test("a change that no check reads skips every default group", () => {
-  assert.deepEqual(
-    [...new Set(Object.values(relevantChecks("LICENSE")))],
-    ["false"],
-  );
+  assert.deepEqual([...new Set(Object.values(relevantChecks("LICENSE")))], ["false"]);
 });

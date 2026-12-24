@@ -1,12 +1,14 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-import { resolveBiomeInvocation } from "../actions/check-static-analysis/tools/biome.mjs";
-import { JS_TS_PATTERN } from "../actions/check-static-analysis/tools/git-snapshots.mjs";
+import {
+  BIOME_PATTERN,
+  resolveBiomeInvocation,
+  withLayeredConfig,
+} from "../actions/check-static-analysis/tools/biome.mjs";
 
 const USAGE =
   "Usage: node .github/scripts/run-biome.ts <biome command> [biome options] [-- <git pathspec>...]";
@@ -34,12 +36,9 @@ export function runBiome({ rootDir, standardsDir, args, env = process.env }: Bio
     env,
   })
     .split("\0")
-    .filter((file) => JS_TS_PATTERN.test(file));
+    .filter((file) => BIOME_PATTERN.test(file));
   if (files.length === 0) return 0;
-  const configDir = fs.mkdtempSync(path.join(rootDir, ".sa-biome-cfg-"));
-  try {
-    const config = path.join(configDir, "biome.json");
-    fs.writeFileSync(config, JSON.stringify({ root: false, extends: configPaths }));
+  return withLayeredConfig(rootDir, configPaths, (configPath) => {
     const [command = "", ...commandArgs] = cmd;
     const { status, error } = spawnSync(
       command,
@@ -47,16 +46,14 @@ export function runBiome({ rootDir, standardsDir, args, env = process.env }: Bio
         ...commandArgs,
         ...biomeArgs,
         "--no-errors-on-unmatched",
-        `--config-path=${config}`,
+        `--config-path=${configPath}`,
         ...files,
       ],
       { cwd: rootDir, env, stdio: "inherit" },
     );
     if (error) throw error;
     return status ?? 1;
-  } finally {
-    fs.rmSync(configDir, { recursive: true, force: true });
-  }
+  });
 }
 
 function findStandards(): string {

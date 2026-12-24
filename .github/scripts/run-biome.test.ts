@@ -20,7 +20,7 @@ function repository(t: TestContext, standards: Readonly<Record<string, object>>)
     fs.writeFileSync(path.join(rules, file), JSON.stringify(content));
   }
   fs.writeFileSync(path.join(rootDir, "biome.json"), JSON.stringify({ root: true }));
-  for (const file of ["kept.ts", "left-out.ts", "notes.md"]) {
+  for (const file of ["kept.ts", "left-out.ts", "data.json", "package-lock.json", "notes.md"]) {
     fs.writeFileSync(path.join(rootDir, file), "");
   }
   writePinnedTool(
@@ -45,7 +45,7 @@ function repository(t: TestContext, standards: Readonly<Record<string, object>>)
   };
 }
 
-test("layers the rules as CI does, passes the chosen script files and returns Biome's status", (t) => {
+test("layers the rules as CI does, passes the chosen files that CI checks and returns Biome's status", (t) => {
   const { rootDir, standardsDir, rules, env, readCall } = repository(t, {
     "biome.json": {},
     "biome-complexity.json": {},
@@ -53,7 +53,7 @@ test("layers the rules as CI does, passes the chosen script files and returns Bi
   const args = ["check", "--write", "--", ":(exclude)left-out.ts"];
   assert.equal(runBiome({ rootDir, standardsDir, env, args }), 3);
   assert.deepEqual(readCall(), {
-    args: ["check", "--write", "--no-errors-on-unmatched", "kept.ts"],
+    args: ["check", "--write", "--no-errors-on-unmatched", "data.json", "kept.ts"],
     extends: [
       path.join(rules, "biome.json"),
       path.join(rootDir, "biome.json"),
@@ -61,7 +61,7 @@ test("layers the rules as CI does, passes the chosen script files and returns Bi
     ],
   });
   assert.deepEqual(
-    fs.readdirSync(rootDir).filter((name) => name.startsWith(".sa-biome-cfg-")),
+    fs.readdirSync(path.join(rootDir, ".git")).filter((name) => name.includes("biome")),
     [],
   );
 });
