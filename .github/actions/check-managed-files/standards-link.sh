@@ -67,7 +67,7 @@ check_automation() {
   if [[ -L "$file" || ! -f "$file" ]]; then
     fail "$AUTOMATION_FILE is not a regular file, so this repository no longer names $EXPECTED_REPOSITORY."
   fi
-  if ! result="$(
+  result="$(
     sed "1s/^$bom//" "$file" | jq -rs --arg expected "$EXPECTED_REPOSITORY" '
       if length != 1 or (.[0] | type) != "object" then
         "invalid-json"
@@ -87,9 +87,7 @@ check_automation() {
         "mismatch\t" + (.[0].conventions.standardsRepository | gsub("[\\r\\n]"; " "))
       end
     ' 2>/dev/null
-  )"; then
-    fail "$AUTOMATION_FILE is not one valid JSON object, so this repository cannot be verified to name $EXPECTED_REPOSITORY."
-  fi
+  )" || result=invalid-json
   status="${result%%$'\t'*}"
   value="${result#*$'\t'}"
   case "$status" in

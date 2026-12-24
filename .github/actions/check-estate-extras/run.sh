@@ -51,13 +51,13 @@ source "$SHARED_DIR/workflow-command.sh"
 
 record_finding() {
   local tool="$1"
-  local file="$2"
-  local detail="$3"
-  local escaped_file escaped_tool escaped_detail
-  escaped_file="$(escape_property "$file")"
-  escaped_tool="$(escape_property "$tool")"
-  escaped_detail="$(escape_data "$detail")"
-  printf '::%s file=%s,title=estate-extras %s::%s\n' "$level" "$escaped_file" "$escaped_tool" "$escaped_detail"
+  local detail="$2"
+  local file="${3:-}"
+  local location=""
+  if [[ -n "$file" ]]; then
+    location="file=$(escape_property "$file"),"
+  fi
+  printf '::%s %stitle=estate-extras %s::%s\n' "$level" "$location" "$(escape_property "$tool")" "$(escape_data "$detail")"
   failures=$((failures + 1))
 }
 
@@ -66,15 +66,14 @@ run_awk() {
   mapfile -d '' -t files < <(list_tracked '*.awk')
   ((${#files[@]} > 0)) || return 0
   if ! command -v gawk >/dev/null 2>&1; then
-    echo "::${level} title=estate-extras awk::gawk is required to lint ${#files[@]} tracked .awk file(s)"
-    failures=$((failures + 1))
+    record_finding awk "gawk is required to lint ${#files[@]} tracked .awk file(s)"
     return 0
   fi
   local file output
   for file in "${files[@]}"; do
     [[ -f "$file" ]] || continue
     if ! output="$(gawk --sandbox --lint=fatal --pretty-print=/dev/null -f "$file" 2>&1)"; then
-      record_finding awk "$file" "${output:-gawk --lint=fatal failed}"
+      record_finding awk "${output:-gawk --lint=fatal failed}" "$file"
     fi
   done
 }
@@ -87,8 +86,7 @@ run_sql() {
   if command -v sqruff >/dev/null 2>&1; then
     sqruff_bin="$(command -v sqruff)"
   elif [[ -z "${RUNNER_TEMP:-}" ]]; then
-    printf '::%s title=estate-extras sql::%s\n' "$level" "$(escape_data "failed to install sqruff: RUNNER_TEMP is required")"
-    failures=$((failures + 1))
+    record_finding sql "failed to install sqruff: RUNNER_TEMP is required"
     return 0
   else
     local release="https://github.com/quarylabs/sqruff/releases/download/v${SQRUFF_VERSION}"
@@ -101,14 +99,13 @@ run_sql() {
         ARCHIVE_MEMBER=sqruff \
         bash "$SHARED_DIR/install-release.sh" 2>&1
     )"; then
-      printf '::%s title=estate-extras sql::%s\n' "$level" "$(escape_data "failed to install sqruff: $install_out")"
-      failures=$((failures + 1))
+      record_finding sql "failed to install sqruff: $install_out"
       return 0
     fi
     sqruff_bin="${RUNNER_TEMP}/ci-workflows/bin/sqruff"
   fi
   if ! output="$("$sqruff_bin" lint "${files[@]}" 2>&1)"; then
-    record_finding sql "${files[0]}" "${output:-sqruff lint reported findings}"
+    record_finding sql "${output:-sqruff lint reported findings}" "${files[0]}"
   fi
 }
 
@@ -117,15 +114,14 @@ run_systemd() {
   mapfile -d '' -t files < <(list_tracked '*.service' '*.timer')
   ((${#files[@]} > 0)) || return 0
   if ! command -v systemd-analyze >/dev/null 2>&1; then
-    echo "::${level} title=estate-extras systemd::systemd-analyze is required to verify ${#files[@]} systemd unit file(s)"
-    failures=$((failures + 1))
+    record_finding systemd "systemd-analyze is required to verify ${#files[@]} systemd unit file(s)"
     return 0
   fi
   local file output
   for file in "${files[@]}"; do
     [[ -f "$file" ]] || continue
     if ! output="$(systemd-analyze verify --man=no --recursive-errors=no "$file" 2>&1)"; then
-      record_finding systemd "$file" "${output:-systemd-analyze verify failed}"
+      record_finding systemd "${output:-systemd-analyze verify failed}" "$file"
     fi
   done
 }
@@ -135,8 +131,7 @@ run_chezmoi() {
   mapfile -d '' -t files < <(list_tracked '*.tmpl')
   ((${#files[@]} > 0)) || return 0
   if ! command -v chezmoi >/dev/null 2>&1; then
-    echo "::${level} title=estate-extras chezmoi::chezmoi is required to validate ${#files[@]} template file(s)"
-    failures=$((failures + 1))
+    record_finding chezmoi "chezmoi is required to validate ${#files[@]} template file(s)"
     return 0
   fi
   local file rendered output
@@ -145,18 +140,18 @@ run_chezmoi() {
     [[ -f "$file" ]] || continue
     rendered="$chezmoi_work/rendered"
     if ! output="$(chezmoi execute-template --init --promptDefaults <"$file" 2>&1 >"$rendered")"; then
-      record_finding chezmoi "$file" "${output:-chezmoi execute-template failed}"
+      record_finding chezmoi "${output:-chezmoi execute-template failed}" "$file"
       continue
     fi
     case "$file" in
       *.sh.tmpl)
         if ! output="$(bash -n "$rendered" 2>&1)"; then
-          record_finding chezmoi "$file" "rendered shell syntax error: $output"
+          record_finding chezmoi "rendered shell syntax error: $output" "$file"
         fi
         ;;
       *.json.tmpl)
         if command -v jq >/dev/null 2>&1 && ! output="$(jq empty "$rendered" 2>&1)"; then
-          record_finding chezmoi "$file" "rendered JSON syntax error: $output"
+          record_finding chezmoi "rendered JSON syntax error: $output" "$file"
         fi
         ;;
       *) ;;

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -113,6 +114,17 @@ function withoutCodeOfRemovedPackage(configs, pkg) {
   return isRemoved ? configs.filter(({ name }) => !CODE_CONFIG_PATTERN.test(name)) : configs;
 }
 
+function createBaseReader(rootDir, baseRef, files) {
+  const { status, stdout } = spawnSync(
+    "git",
+    ["ls-tree", "-z", "--name-only", "--full-tree", baseRef, "--", ...files],
+    { cwd: rootDir, encoding: "utf8" },
+  );
+  const present = status === 0 ? new Set(stdout.split("\0")) : undefined;
+  return (file) =>
+    present === undefined || present.has(file) ? readBaseFile(rootDir, baseRef, file) : null;
+}
+
 export function compareKnipConfig(rootDir, snapshot, folder = ".", folderOnBase = folder) {
   const refuse = (refusal) => ({ edited: [], refusal });
   const baseRef = snapshot.resolvedBaseRef;
@@ -130,10 +142,16 @@ export function compareKnipConfig(rootDir, snapshot, folder = ".", folderOnBase 
     );
   if (isAnyPartLinked(rootDir, prefix, folder))
     return refuse("the checked folder is reached through a symbolic link. Fix: pass its real path");
+  const pathOnBase = (name) => `${prefix}${path.posix.join(folderOnBase, name)}`;
+  const readOnBase = createBaseReader(
+    rootDir,
+    baseRef,
+    [...KNIP_CONFIG_FILES, "package.json"].map(pathOnBase),
+  );
   const read = (name) => ({
     name,
     head: workingFile(rootDir, path.posix.join(folder, name)),
-    base: readBaseFile(rootDir, baseRef, `${prefix}${path.posix.join(folderOnBase, name)}`),
+    base: readOnBase(pathOnBase(name)),
   });
   const configs = KNIP_CONFIG_FILES.map(read);
   const pkg = read("package.json");
@@ -382,11 +400,10 @@ function replaceInvalidManifests(rootDir, baseDir, manifests) {
 
 function scanBaseTree(judged, isConfigEdited) {
   const { rootDir, env, snapshot, packages } = judged;
-  const diffBaseRef = snapshot.diffBaseRef ?? snapshot.resolvedBaseRef;
   const files = snapshot.listBaseTreeFiles(() => true);
   const manifests = files.filter((p) => MANIFEST_PATTERN.test(p));
   if (manifests.length === 0) return [];
-  return withBaseTree(rootDir, diffBaseRef, (baseDir) => {
+  return withBaseTree(rootDir, snapshot.diffBaseRef, (baseDir) => {
     linkPackageFolders(baseDir, packages.onBase);
     const foldersInstalledFromBase = new Set(packages.onBase.map(({ folder }) => folder));
     for (const manifest of manifests) {
@@ -463,8 +480,8 @@ function judgeTree(judged, isConfigEdited) {
   return evaluateStaticAnalysisRatchet({
     tool: "knip",
     findings,
-    ...(baseFindings === undefined ? {} : { baseFindings }),
-    ...(maxFindings === undefined ? {} : { maxFindings }),
+    baseFindings,
+    maxFindings,
     mode,
   });
 }

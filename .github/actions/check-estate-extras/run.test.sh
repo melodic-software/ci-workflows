@@ -91,4 +91,21 @@ git -C "$repo3" add broken.sh.tmpl
 advisory_sql="$(cd "$repo3" && PATH="/usr/bin:/bin" RUNNER_TEMP="" SQRUFF_SHA256="bad" CHECKS=sql MODE=advisory bash "$run_sh")"
 [[ "$advisory_sql" == *"::warning title=estate-extras sql::failed to install sqruff:"* ]]
 
+core_bins="$tmp/core-bins"
+mkdir -p "$core_bins"
+for tool in bash dirname git rm; do
+  ln -s "$(command -v "$tool")" "$core_bins/$tool"
+done
+awk_count="$(git -C "$repo2" ls-files -- '*.awk' | wc -l)"
+missing_status=0
+missing_out="$(cd "$repo2" && PATH="$core_bins" CHECKS=awk MODE=enforcing bash "$run_sh")" || missing_status=$?
+[[ "$missing_status" == 1 ]]
+[[ "$missing_out" == "::error title=estate-extras awk::gawk is required to lint $((awk_count)) tracked .awk file(s)
+check-estate-extras (enforcing): 1 finding(s)." ]]
+missing_out="$(cd "$repo3" && PATH="$core_bins" RUNNER_TEMP="" CHECKS="sql systemd chezmoi" MODE=advisory bash "$run_sh")"
+[[ "$missing_out" == "::warning title=estate-extras sql::failed to install sqruff: RUNNER_TEMP is required
+::warning title=estate-extras systemd::systemd-analyze is required to verify 1 systemd unit file(s)
+::warning title=estate-extras chezmoi::chezmoi is required to validate 1 template file(s)
+check-estate-extras (advisory): 3 finding(s)." ]]
+
 echo "check-estate-extras tests passed"

@@ -16,21 +16,16 @@ if [[ "$(uname -s)" != Linux || ("$arch" != x86_64 && "$arch" != aarch64 && "$ar
 fi
 
 osv_version="$(jq -er '.version' "$pin_file")"
+pin_suffix=""
 if [[ "$arch" == aarch64 || "$arch" == arm64 ]]; then
-  osv_asset="$(jq -er '.binaryArm64.asset' "$pin_file")"
-  osv_sha256="$(jq -er '.binaryArm64.sha256' "$pin_file")"
-  verifier_repo="$(jq -er '.verifierArm64.repository' "$pin_file")"
-  verifier_version="$(jq -er '.verifierArm64.version' "$pin_file")"
-  verifier_asset="$(jq -er '.verifierArm64.asset' "$pin_file")"
-  verifier_sha256="$(jq -er '.verifierArm64.sha256' "$pin_file")"
-else
-  osv_asset="$(jq -er '.binary.asset' "$pin_file")"
-  osv_sha256="$(jq -er '.binary.sha256' "$pin_file")"
-  verifier_repo="$(jq -er '.verifier.repository' "$pin_file")"
-  verifier_version="$(jq -er '.verifier.version' "$pin_file")"
-  verifier_asset="$(jq -er '.verifier.asset' "$pin_file")"
-  verifier_sha256="$(jq -er '.verifier.sha256' "$pin_file")"
+  pin_suffix="Arm64"
 fi
+osv_asset="$(jq -er ".binary${pin_suffix}.asset" "$pin_file")"
+osv_sha256="$(jq -er ".binary${pin_suffix}.sha256" "$pin_file")"
+verifier_repo="$(jq -er ".verifier${pin_suffix}.repository" "$pin_file")"
+verifier_version="$(jq -er ".verifier${pin_suffix}.version" "$pin_file")"
+verifier_asset="$(jq -er ".verifier${pin_suffix}.asset" "$pin_file")"
+verifier_sha256="$(jq -er ".verifier${pin_suffix}.sha256" "$pin_file")"
 prov_asset="$(jq -er '.provenance.asset' "$pin_file")"
 prov_sha256="$(jq -er '.provenance.sha256' "$pin_file")"
 prov_source_uri="$(jq -er '.provenance.sourceUri' "$pin_file")"

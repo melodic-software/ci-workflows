@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { baseFile } from "./git-snapshots.mjs";
+import { withEnclosingFolders } from "./knip-package-roots.mjs";
 import { buildIsolatedNpmEnv } from "./npm-provisioner.mjs";
 import {
   lockfileProblem,
@@ -24,15 +25,11 @@ export const isReachedThroughLink = (rootDir, folder) =>
 export function touchedNpmPackages(rootDir, changedFiles) {
   const packages = new Set();
   for (const file of changedFiles) {
-    let dir = path.posix.dirname(file);
-    for (;;) {
-      const abs = path.join(rootDir, dir);
-      if (fs.existsSync(path.join(abs, "package.json"))) {
-        if (fs.existsSync(path.join(abs, "package-lock.json"))) packages.add(dir);
-        break;
-      }
-      if (dir === ".") break;
-      dir = path.posix.dirname(dir);
+    const nearest = withEnclosingFolders(path.posix.dirname(file)).find((folder) =>
+      fs.existsSync(path.join(rootDir, folder, "package.json")),
+    );
+    if (nearest !== undefined && fs.existsSync(path.join(rootDir, nearest, "package-lock.json"))) {
+      packages.add(nearest);
     }
   }
   return [...packages].sort((one, other) => (one < other ? -1 : 1));
@@ -168,7 +165,7 @@ export function linkPackageFolders(rootDir, folders) {
 }
 
 function mapToFormerFolders(pkg, { folderOnBase, baseLockText, headLockText }, renames) {
-  const formerFolders = new Map(workspacesInLock(headLockText).map((folder) => [folder, folder]));
+  const formerFolders = underTheirOwnNames(workspacesInLock(headLockText));
   for (const workspace of workspacesInLock(baseLockText)) {
     const manifest = path.posix.join(folderOnBase, workspace, "package.json");
     const current = path.posix.dirname(

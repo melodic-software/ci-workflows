@@ -210,7 +210,7 @@ const isForcedOn = (tool, env, explicitKeys) =>
 function executeBatchTool(tool, shared) {
   const runner = TOOL_RUNNERS.get(tool);
   if (!runner) throw new Error(`unsupported tool "${tool}"`);
-  const autoToolCfg = shared.automationCfg.tools[tool] ?? {};
+  const autoToolCfg = shared.limitSources.head.automation.tools[tool] ?? {};
   const explicitOptionMode = shared.explicitKeys.has(`${tool}-mode`)
     ? normalizeModeValue(shared.env[`STATIC_ANALYSIS_MODE_${envKeyForTool(tool)}`])
     : undefined;
@@ -293,7 +293,6 @@ export function resolveActiveStaticAnalysisTools(requestedTools, opts = {}) {
 export function runStaticAnalysisBatch(opts) {
   const rootDir = path.resolve(opts.rootDir || process.cwd());
   const env = opts.env || process.env;
-  const automationCfg = loadAutomationStaticAnalysisConfig(rootDir, opts.configPath);
   const enabledTools = resolveActiveStaticAnalysisTools(opts.tools, {
     rootDir,
     configPath: opts.configPath,
@@ -316,7 +315,6 @@ export function runStaticAnalysisBatch(opts) {
       rootDir,
       env,
       limitSources,
-      automationCfg,
       snapshot,
       standardsDir,
       includePlugins,
@@ -421,26 +419,18 @@ const STATIC_ANALYSIS_OPTION_SPECS = [
   { key: "tool", envVar: "STATIC_ANALYSIS_TOOL", defaultValue: "" },
   { key: "tools", envVar: "STATIC_ANALYSIS_TOOLS", defaultValue: "" },
   { key: "mode", envVar: "STATIC_ANALYSIS_MODE", defaultValue: "auto" },
-  {
-    key: "osv-scanner-enabled",
-    envVar: "STATIC_ANALYSIS_ENABLED_OSV_SCANNER",
-    defaultValue: "true",
-  },
-  {
-    key: "osv-scanner-mode",
-    envVar: "STATIC_ANALYSIS_MODE_OSV_SCANNER",
-    defaultValue: "",
-  },
-  {
-    key: "biome-enabled",
-    envVar: "STATIC_ANALYSIS_ENABLED_BIOME",
-    defaultValue: "true",
-  },
-  {
-    key: "biome-mode",
-    envVar: "STATIC_ANALYSIS_MODE_BIOME",
-    defaultValue: "",
-  },
+  ...STATIC_ANALYSIS_TOOLS.flatMap((tool) => [
+    {
+      key: `${tool}-enabled`,
+      envVar: `STATIC_ANALYSIS_ENABLED_${envKeyForTool(tool)}`,
+      defaultValue: "true",
+    },
+    {
+      key: `${tool}-mode`,
+      envVar: `STATIC_ANALYSIS_MODE_${envKeyForTool(tool)}`,
+      defaultValue: "",
+    },
+  ]),
   {
     key: "biome-include-plugins",
     envVar: "INCLUDE_PLUGINS",
@@ -450,74 +440,6 @@ const STATIC_ANALYSIS_OPTION_SPECS = [
     key: "include-plugins",
     envVar: "INCLUDE_PLUGINS",
     defaultValue: "true",
-  },
-  {
-    key: "ruff-enabled",
-    envVar: "STATIC_ANALYSIS_ENABLED_RUFF",
-    defaultValue: "true",
-  },
-  { key: "ruff-mode", envVar: "STATIC_ANALYSIS_MODE_RUFF", defaultValue: "" },
-  {
-    key: "knip-enabled",
-    envVar: "STATIC_ANALYSIS_ENABLED_KNIP",
-    defaultValue: "true",
-  },
-  { key: "knip-mode", envVar: "STATIC_ANALYSIS_MODE_KNIP", defaultValue: "" },
-  {
-    key: "ast-grep-enabled",
-    envVar: "STATIC_ANALYSIS_ENABLED_AST_GREP",
-    defaultValue: "true",
-  },
-  {
-    key: "ast-grep-mode",
-    envVar: "STATIC_ANALYSIS_MODE_AST_GREP",
-    defaultValue: "",
-  },
-  {
-    key: "golangci-enabled",
-    envVar: "STATIC_ANALYSIS_ENABLED_GOLANGCI",
-    defaultValue: "true",
-  },
-  {
-    key: "golangci-mode",
-    envVar: "STATIC_ANALYSIS_MODE_GOLANGCI",
-    defaultValue: "",
-  },
-  {
-    key: "ty-enabled",
-    envVar: "STATIC_ANALYSIS_ENABLED_TY",
-    defaultValue: "true",
-  },
-  { key: "ty-mode", envVar: "STATIC_ANALYSIS_MODE_TY", defaultValue: "" },
-  {
-    key: "hadolint-enabled",
-    envVar: "STATIC_ANALYSIS_ENABLED_HADOLINT",
-    defaultValue: "true",
-  },
-  {
-    key: "hadolint-mode",
-    envVar: "STATIC_ANALYSIS_MODE_HADOLINT",
-    defaultValue: "",
-  },
-  {
-    key: "yamllint-enabled",
-    envVar: "STATIC_ANALYSIS_ENABLED_YAMLLINT",
-    defaultValue: "true",
-  },
-  {
-    key: "yamllint-mode",
-    envVar: "STATIC_ANALYSIS_MODE_YAMLLINT",
-    defaultValue: "",
-  },
-  {
-    key: "tombi-enabled",
-    envVar: "STATIC_ANALYSIS_ENABLED_TOMBI",
-    defaultValue: "true",
-  },
-  {
-    key: "tombi-mode",
-    envVar: "STATIC_ANALYSIS_MODE_TOMBI",
-    defaultValue: "",
   },
   ...FILE_SCOPED_STATIC_ANALYSIS_TOOLS.map((tool) => ({
     key: `${tool}-exclude`,
@@ -608,7 +530,7 @@ function main() {
       baseRef: env.BASE_REF || "",
       standardsDir: env.STANDARDS_DIR || "",
       includePlugins: env.INCLUDE_PLUGINS !== "false",
-      ratchetConfig: env.RATCHET_CONFIG || ".github/static-analysis-ratchets.json",
+      ratchetConfig: env.RATCHET_CONFIG,
       isolateErrors: true,
     }),
   );

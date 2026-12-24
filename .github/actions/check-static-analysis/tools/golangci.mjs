@@ -12,6 +12,7 @@ import {
 } from "./git-snapshots.mjs";
 import { assertValidJsonPayload, runScanner } from "./npm-provisioner.mjs";
 import { isPinnedVersion, readActionVersion, resolvePinnedTool } from "./pinned-tool.mjs";
+import { findInStandards } from "./standards-config.mjs";
 
 export const GOLANGCI_LINT = {
   binary: "golangci-lint",
@@ -19,15 +20,14 @@ export const GOLANGCI_LINT = {
 };
 
 export function resolveGolangciConfig(rootDir, standardsDir) {
-  const candidates = [
-    standardsDir
-      ? path.join(standardsDir, "components", "go-analysis", "golangci-complexity.yml")
-      : "",
-    path.join(rootDir, ".golangci.yml"),
-    path.join(rootDir, ".golangci.yaml"),
-    standardsDir ? path.join(standardsDir, ".golangci.yml") : "",
-  ].filter(Boolean);
-  return candidates.find((p) => fs.existsSync(p)) ?? "";
+  const ownConfig = [".golangci.yml", ".golangci.yaml"]
+    .map((name) => path.join(rootDir, name))
+    .find((file) => fs.existsSync(file));
+  return (
+    findInStandards(standardsDir, "components", "go-analysis", "golangci-complexity.yml") ||
+    ownConfig ||
+    findInStandards(standardsDir, ".golangci.yml")
+  );
 }
 
 function resolveGolangciBinary(env) {
@@ -148,7 +148,7 @@ function scanBaseModules(ctx, { findings, moduleDirs, scannedDirs, scan, selectB
   const moduleOf = (item) => nearestModuleDir(item.file, moduleDirs);
   const baseFindings = snapshot
     .atCurrentPaths(
-      withBaseTree(rootDir, snapshot.diffBaseRef ?? snapshot.resolvedBaseRef, (baseDir) =>
+      withBaseTree(rootDir, snapshot.diffBaseRef, (baseDir) =>
         scan(
           baseDir,
           selectBaseTargets(listModuleDirs(snapshot.listBaseTreeFiles(() => true)), baseDir),
@@ -212,8 +212,8 @@ export function checkGolangci(ctx) {
     evaluateStaticAnalysisRatchet({
       tool: "golangci",
       findings,
-      ...(baseFindings === undefined ? {} : { baseFindings }),
-      ...(maxFindings === undefined ? {} : { maxFindings }),
+      baseFindings,
+      maxFindings,
       mode,
     });
   if (mode !== "auto" || !changedGo?.length || findings.length === 0) {
