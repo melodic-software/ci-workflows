@@ -170,7 +170,6 @@ jobs:
       pull-requests: read
     uses: $/.github/workflows/run-checks.yml
     with:
-      run-zizmor: true
       options-json: '{"zizmor-paths":".github"}'
       filters: |
         markdown:
