@@ -147,4 +147,5 @@ SOURCE = SourceType(
     verify=verify,
     changes=provenance_changes,
     ecosystem="npm",
+    checks_signature=True,
 )

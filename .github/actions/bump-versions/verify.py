@@ -152,6 +152,7 @@ class Verifier:
         gpg = self.verify.get("signature", {}).get("gpg")
         if gpg:
             text = self.gpg_verified(path, gpg)
+            self.crypto_verified = True
             self.notes.append(
                 f"{path.name} signature checked against {gpg['fingerprint']}"
             )
@@ -167,7 +168,6 @@ class Verifier:
         ):
             raise BumpError(f"{path.name} contains no valid {algo} checksums")
         self.sums = parsed
-        self.crypto_verified = True
         return self.sums
 
     def gpg_verified(self, signed: Path, gpg: dict[str, str]) -> str:
@@ -287,8 +287,6 @@ class Verifier:
             value = self._digest_manifest(spec)
         else:
             raise BumpError("a digest names no asset, url, download, oci or manifest")
-        if any(k in spec for k in ("asset", "url", "oci", "manifest")):
-            self.crypto_verified = True
         return apply_case(value, spec.get("case"))
 
     def _require_release_sum(self, file: Path, name: str) -> None:
@@ -382,7 +380,8 @@ class Verifier:
         kind = sources.source_type(source)
         if kind.verify is not None:
             self.notes.append(kind.verify(self, source, self.release))
-            self.crypto_verified = True
+            if kind.checks_signature:
+                self.crypto_verified = True
 
     def is_cryptographically_verified(self) -> bool:
         return self.crypto_verified and "unverified" not in self.verify

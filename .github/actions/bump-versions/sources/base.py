@@ -68,3 +68,4 @@ class SourceType:
     author_dated: bool = False
     changes: ManifestDiff | None = None
     ecosystem: str | None = None
+    checks_signature: bool = False

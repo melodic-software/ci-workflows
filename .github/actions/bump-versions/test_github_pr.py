@@ -391,7 +391,7 @@ class TrustTierFastTrackTest(unittest.TestCase):
             ) as dl:
                 verifier.publisher()
             dl.assert_called_once_with("pulumi-3.150.0-checksums.txt")
-            self.assertTrue(verifier.is_cryptographically_verified())
+            self.assertFalse(verifier.is_cryptographically_verified())
 
     def test_arm_reviewed_pr_respects_first_sighting_tag_cooldown(self) -> None:
         sha = "d" * 40
@@ -495,7 +495,7 @@ class TrustTierFastTrackTest(unittest.TestCase):
                 )
             dl.assert_called_once_with("pulumi-3.281.0-checksums.txt")
             self.assertEqual(len(edits), 1)
-            self.assertTrue(crypto)
+            self.assertFalse(crypto)
             self.assertIn("pulumi-3.281.0-checksums.txt", note)
 
             for label, bad_content in (
