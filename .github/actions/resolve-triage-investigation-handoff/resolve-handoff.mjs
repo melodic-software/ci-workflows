@@ -5,6 +5,7 @@ import { inflateRawSync } from "node:zlib";
 
 import { resolveTriageInvestigationHandoff } from "#automation-core/capabilities/work-triage";
 import { writeGithubOutputs } from "#automation-core/runtime";
+import { parseTraceparent } from "#automation-core/telemetry";
 
 export const DEFAULT_HANDOFF_ARTIFACT_NAME = "automation-triage-handoff";
 export const DEFAULT_HANDOFF_FILENAME = "triage-handoff.json";
@@ -13,7 +14,7 @@ const MAX_ZIP_BYTES = 1024 * 1024;
 const MAX_ENTRY_BYTES = 64 * 1024;
 const REQUEST_TIMEOUT_MS = 15_000;
 const USER_AGENT = "melodic-software-ci-workflows";
-const RUN_ID_RE = /^[1-9][0-9]*$/u;
+const POSITIVE_INTEGER_RE = /^[1-9][0-9]*$/u;
 const REPOSITORY_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/u;
 
 const EOCD_SIG = 0x06054b50;
@@ -159,7 +160,7 @@ export async function resolveHandoffFromRun({
     return reject("source-run-not-success");
   }
   const cleanRunId = String(runId ?? "").trim();
-  if (!RUN_ID_RE.test(cleanRunId)) {
+  if (!POSITIVE_INTEGER_RE.test(cleanRunId)) {
     return reject("invalid-run-id");
   }
   const cleanRepo = String(repository ?? "").trim();
@@ -222,6 +223,10 @@ export async function resolveHandoffFromRun({
   if (!resolved.ok) {
     return reject(resolved.reason);
   }
+  const issueNumber = resolved.payload.workItemRef.id;
+  if (!POSITIVE_INTEGER_RE.test(issueNumber)) {
+    return reject("handoff-invalid-issue-number");
+  }
   const commandLabel =
     resolved.payload.nextAction === "explore"
       ? "needs-exploration"
@@ -234,9 +239,9 @@ export async function resolveHandoffFromRun({
   return Object.freeze({
     shouldInvoke: true,
     reason: "handoff-validated",
-    issueNumber: String(resolved.payload.workItemRef.id),
+    issueNumber,
     commandLabel,
-    traceparent: typeof parsedPayload.traceparent === "string" ? parsedPayload.traceparent : "",
+    traceparent: parseTraceparent(parsedPayload.traceparent)?.traceparent ?? "",
   });
 }
 

@@ -227,6 +227,23 @@ test("mutant validation, partition planning, SHA-256 chain integrity, and tamper
   });
   assert.equal(tamperedVerify.valid, false);
   assert.ok(tamperedVerify.errors.length >= 2);
+  assert.deepEqual(
+    [
+      { durationMs: 1 },
+      { inChangedDiff: false },
+      { mutator: "other" },
+      { replacementPreview: "return true;" },
+    ].map(
+      (change) =>
+        verifyMutationChain({
+          ...chain,
+          partitionReceipts: [
+            { ...partReceipt, outcomes: outcomes.map((o) => ({ ...o, ...change })) },
+          ],
+        }).valid,
+    ),
+    [true, false, false, false],
+  );
 
   const emptyMergeReceipt = buildMergedExecutionReceipt({
     partitionReceipts: [],
