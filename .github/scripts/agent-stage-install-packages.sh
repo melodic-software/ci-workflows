@@ -2,12 +2,15 @@
 set -euo pipefail
 
 : "${RUNNER_TEMP:?}"
+here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 if [[ -f package-lock.json ]]; then
   folder=node_modules
+  find_lock_problem=(node "$here/find-npm-lock-problem.mjs")
   install=(npm ci --ignore-scripts --no-audit --no-fund --no-update-notifier --loglevel=error
     --fetch-timeout=30000 --fetch-retries=1 --registry=https://registry.npmjs.org/
     --allow-git=none --allow-remote=none --allow-file=none --allow-directory=none)
+  hidden_from_install=(.npmrc npm-shrinkwrap.json)
 else
   echo "No supported lock file at the repository root, so no packages are installed."
   exit 0
@@ -17,28 +20,55 @@ if [[ -e $folder || -L $folder ]]; then
   exit 0
 fi
 
+limit=300
+in_package_folders=(":(glob)**/$folder/**" ":(exclude).automation-context")
+
+stop() {
+  local problem
+  problem="The locked packages are not installed. $(tr -s '[:space:]' ' ' <<<"$1" | cut -c1-400)"
+  mkdir -p .automation-context
+  printf '%s\n' "$problem" >>.automation-context/harness-problems.jsonl
+  echo "::error::$problem"
+  exit 1
+}
+
+links=$(git ls-files --stage -- ":(glob)**/$folder" "${in_package_folders[@]}" |
+  sed -nE 's/^120000 [^\t]*\t//p')
+[[ -z $links ]] || stop "The repository tracks links in $folder folders: $links"
+lock_problem=$("${find_lock_problem[@]}")
+[[ -z $lock_problem ]] || stop "$lock_problem"
+
 home=$(mktemp -d "$RUNNER_TEMP/locked-packages.XXXXXXXX")
 trap 'rm -rf "$home"' EXIT
+: >"$home/empty"
 
 writes_only_to_checkout_and_home=(bwrap --die-with-parent --ro-bind / / --dev-bind /dev /dev
-  --bind "$PWD" "$PWD" --ro-bind "$PWD/.git" "$PWD/.git" --bind "$home" "$home")
+  --bind "$PWD" "$PWD" --ro-bind "$PWD/.git" "$PWD/.git"
+  --ro-bind-try "$PWD/.automation-context" "$PWD/.automation-context" --bind "$home" "$home")
+for file in "${hidden_from_install[@]}"; do
+  [[ ! -e $file ]] ||
+    writes_only_to_checkout_and_home+=(--ro-bind "$home/empty" "$PWD/$file")
+done
 
 before=$(git status --porcelain)
 status=0
-env -i PATH="$PATH" HOME="$home" TMPDIR="$home" timeout --kill-after=10 300 \
+env -i PATH="$PATH" HOME="$home" TMPDIR="$home" timeout --kill-after=10 "$limit" \
   "${writes_only_to_checkout_and_home[@]}" "${install[@]}" 2>"$home/errors" || status=$?
 cat "$home/errors" >&2
 
-if ((status != 0)); then
-  reason="exit code $status: $(tr -s '[:space:]' ' ' <"$home/errors" | cut -c1-400)"
+nested_repositories=$(find . -path ./.git -prune -o -name .git -prune -print -exec rm -rf {} +)
+if [[ -n $nested_repositories ]]; then
+  reason="a package brings its own .git, and git would run commands from its configuration: $nested_repositories"
+elif ((status == 124)); then
+  reason="it took longer than $limit seconds. Run the job again"
+elif ((status != 0)); then
+  reason="exit code $status: $(<"$home/errors")"
 elif [[ $(git status --porcelain) != "$before" ]]; then
-  reason="it changes files that git does not ignore. Add $folder/ to .gitignore"
+  reason="it changes files that git tracks or does not ignore. Add $folder/ to .gitignore and track no files in it"
 else
   exit 0
 fi
-git clean -ffdxq -- ":(glob)**/$folder/**"
-problem="The locked packages are not installed. ${install[0]} ${install[1]} failed: $reason"
-mkdir -p .automation-context
-printf '%s\n' "$problem" >>.automation-context/harness-problems.jsonl
-echo "::error::$problem"
-exit 1
+git clean -ffdxq -- "${in_package_folders[@]}"
+git ls-files -z --modified -- "${in_package_folders[@]}" |
+  git checkout-index -z --force --quiet --stdin
+stop "${install[*]:0:2} failed: $reason"

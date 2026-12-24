@@ -15,7 +15,10 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 const GITHUB_DIR = path.join(__dirname, "..");
 const DISPATCH = path.join(GITHUB_DIR, "actions/run-automation-script/dispatch-bash.sh");
 const SCRIPT = "agent-stage-install-packages.sh";
-const NPM = execFileSync("bash", ["-c", "command -v npm"], { encoding: "utf8" }).trim();
+const findCommand = (name) =>
+  execFileSync("bash", ["-c", `command -v ${name}`], { encoding: "utf8" }).trim();
+const NPM = findCommand("npm");
+const TIMEOUT = findCommand("timeout");
 const SINK = ".automation-context/harness-problems.jsonl";
 
 const bwrapWorks = spawnSync("bwrap", ["--ro-bind", "/", "/", "true"]).status === 0;
@@ -34,15 +37,16 @@ function writeFiles(directory, files) {
   return directory;
 }
 
-const registry = { tarballs: new Map(), npmPath: "" };
+const registry = { tarballs: new Map(), requests: [], npmPath: "" };
 
-function publish(name, version) {
+function publish(name, version, files = {}) {
   const source = writeFiles(makeTemporaryDirectory("registry-package-"), {
     "package/package.json": { name, version, scripts: { postinstall: "touch ran" } },
     "package/index.js": `module.exports = "${name} ${version}";\n`,
+    ...files,
   });
   const tarball = execFileSync("tar", ["-czf", "-", "-C", source, "package"]);
-  const url = `/${name}/-/${name}-${version}.tgz`;
+  const url = `/${name}/-/${path.basename(name)}-${version}.tgz`;
   registry.tarballs.set(url, tarball);
   return {
     version,
@@ -54,10 +58,13 @@ function publish(name, version) {
 
 const sample = publish("sample", "1.0.0");
 const server = http.createServer(({ url }, response) => {
-  const tarball = registry.tarballs.get(url);
+  registry.requests.push(url);
+  const tarball = registry.tarballs.get(url.replace(/^\/elsewhere/u, ""));
   if (tarball) return response.end(tarball);
-  const versions = { "1.0.0": { name: url.slice(1), version: "1.0.0", dist: {} } };
-  return response.end(JSON.stringify({ name: url.slice(1), versions }));
+  const name = decodeURIComponent(url.slice(1));
+  return response.end(
+    JSON.stringify({ name, versions: { "1.0.0": { name, version: "1.0.0", dist: {} } } }),
+  );
 });
 
 before(async () => {
@@ -76,6 +83,8 @@ env >node_modules/environment
 });
 after(() => server.close());
 
+const elsewhere = () => `http://127.0.0.1:${server.address().port}/elsewhere/`;
+
 const manifest = { name: "fixture", version: "1.0.0", dependencies: { sample: "1.0.0" } };
 const lockOf = (root, packages) => ({
   name: root.name,
@@ -89,6 +98,21 @@ const good = {
   ".gitignore": "node_modules/\n",
   "package.json": manifest,
   "package-lock.json": lock,
+};
+
+const workspaceRoot = { ...manifest, workspaces: ["member"] };
+const lockWithMember = (version, locked) =>
+  lockOf(workspaceRoot, {
+    member: { version: "1.0.0", dependencies: { sample: version } },
+    "member/node_modules/sample": locked,
+    "node_modules/member": { resolved: "member", link: true },
+    "node_modules/sample": sample,
+  });
+const member = { name: "member", version: "1.0.0", dependencies: { sample: "2.0.0" } };
+const workspace = {
+  ...good,
+  "package.json": workspaceRoot,
+  "package-lock.json": lockWithMember("2.0.0", publish("sample", "2.0.0")),
 };
 
 function makeCheckout(files) {
@@ -108,9 +132,10 @@ function makeCheckout(files) {
   return { root, checkout, git, commit };
 }
 
-async function install({ root, checkout, git }) {
+async function install({ root, checkout, git }, npmPath = registry.npmPath) {
   const temp = path.join(root, "temp");
   fs.mkdirSync(temp);
+  registry.requests = [];
   const step = steps.find(({ with: options }) => options?.script === SCRIPT);
   const { code, output } = await new Promise((resolve) => {
     execFile(
@@ -120,7 +145,7 @@ async function install({ root, checkout, git }) {
         cwd: checkout,
         env: {
           ...process.env,
-          PATH: registry.npmPath,
+          PATH: npmPath,
           AUTOMATION_SCRIPT: step.with.script,
           RUNNER_TEMP: temp,
           CLAUDE_CODE_OAUTH_TOKEN: "planted-token",
@@ -130,6 +155,8 @@ async function install({ root, checkout, git }) {
     );
   });
   assert.deepEqual(fs.readdirSync(temp), [], "the temporary folder is empty again");
+  const strayRequests = registry.requests.filter((url) => url.startsWith("/elsewhere/"));
+  assert.deepEqual(strayRequests, [], "only the public registry is asked");
   const has = (file) => fs.existsSync(path.join(checkout, file));
   const read = (file) => (has(file) ? fs.readFileSync(path.join(checkout, file), "utf8") : "");
   return {
@@ -170,7 +197,9 @@ test("the locked packages are installed without running a script", withBwrap, as
   const run = await install(
     makeCheckout({
       ...good,
-      ".npmrc": "ignore-scripts=false\nregistry=http://127.0.0.1:9/\n",
+      ".npmrc":
+        "ignore-scripts=false\nregistry=http://127.0.0.1:9/\ndry-run=true\ncache=.npm-cache\n",
+      "npm-shrinkwrap.json": lockOf(manifest, {}),
       "package.json": { ...manifest, scripts: { postinstall: "touch root-ran" } },
     }),
   );
@@ -205,32 +234,74 @@ test("an install that would end up in the patch is undone", withBwrap, async () 
   assertNothingInstalled(run, /Add node_modules\/ to \.gitignore/u);
 });
 
-test("a package from another host than the registry is refused", withBwrap, async () => {
-  const resolved = "https://packages.example.invalid/sample-1.0.0.tgz";
-  const elsewhere = lockOf(manifest, { "node_modules/sample": { ...sample, resolved } });
-  const run = await install(makeCheckout({ ...good, "package-lock.json": elsewhere }));
-  assertNothingInstalled(run, /EALLOWREMOTE/u);
+test("no request goes to another registry that the checkout names", withBwrap, async () => {
+  const scoped = { ...manifest, dependencies: { ...manifest.dependencies, "@other/x": "1.0.0" } };
+  const locked = publish("@other/x", "1.0.0");
+  const resolved = `${elsewhere()}@other/x/-/x-1.0.0.tgz`;
+  for (const [packages, reason] of [
+    [{ "node_modules/@other/x": { ...locked, resolved } }, /not a public npm registry tarball/u],
+    [{}, /EUSAGE.*Missing: @other\/x@1\.0\.0 from lock file/u],
+  ]) {
+    const run = await install(
+      makeCheckout({
+        ...good,
+        ".npmrc": `@other:registry=${elsewhere()}\n`,
+        "package.json": scoped,
+        "package-lock.json": lockOf(scoped, { "node_modules/sample": sample, ...packages }),
+      }),
+    );
+    assertNothingInstalled(run, reason);
+  }
+});
+
+test("a package.json that asks for more than registry versions is refused", withBwrap, async () => {
+  const overrides = { sample: `${elsewhere()}sample/-/sample-1.0.0.tgz` };
+  for (const [files, reason] of [
+    [
+      { ...good, "package.json": { ...manifest, overrides } },
+      /overrides\.sample is not a registry/u,
+    ],
+    [{ "package-lock.json": lock }, /package\.json is not there/u],
+  ]) {
+    assertNothingInstalled(await install(makeCheckout(files)), reason);
+  }
+});
+
+test("a .npmrc that is a link is not read either", withBwrap, async () => {
+  const made = makeCheckout({ ...good, "config/npmrc": "dry-run=true\n" });
+  fs.symlinkSync("config/npmrc", path.join(made.checkout, ".npmrc"));
+  made.commit();
+  const run = await install(made);
+  assert.equal(run.code, 0, run.output);
+  assert.equal(run.has("node_modules/sample/index.js"), true);
+});
+
+test("a workspace that asks for more than a registry version is refused", withBwrap, async () => {
+  for (const [spec, reason] of [
+    [`${elsewhere()}sample/-/sample-1.0.0.tgz`, /EALLOWREMOTE/u],
+    ["git+https://packages.example.invalid/sample.git", /EALLOWGIT/u],
+    ["file:../sample.tgz", /EALLOWFILE/u],
+    ["file:../sample", /EALLOWDIRECTORY/u],
+  ]) {
+    const files = {
+      ...workspace,
+      "member/package.json": { ...member, dependencies: { sample: spec } },
+      "sample.tgz": "",
+      "sample/package.json": { name: "sample", version: "2.0.0" },
+    };
+    assertNothingInstalled(await install(makeCheckout(files)), reason);
+  }
 });
 
 for (const [place, to] of [
   ["out of the checkout", "../outside"],
   ["into .git", ".git/member"],
+  ["into the agent's context", ".automation-context/member"],
 ]) {
   test(`a workspace folder that links ${place} changes nothing there`, withBwrap, async () => {
-    const root = { ...manifest, workspaces: ["member"] };
-    const member = { version: "1.0.0", dependencies: { sample: "2.0.0" } };
-    const made = makeCheckout({
-      ...good,
-      "package.json": root,
-      "package-lock.json": lockOf(root, {
-        member,
-        "member/node_modules/sample": publish("sample", "2.0.0"),
-        "node_modules/member": { resolved: "member", link: true },
-        "node_modules/sample": sample,
-      }),
-    });
+    const made = makeCheckout(workspace);
     const linked = writeFiles(path.join(made.checkout, to), {
-      "package.json": { name: "member", ...member },
+      "package.json": member,
       "node_modules/kept/index.js": "kept\n",
     });
     fs.symlinkSync(to, path.join(made.checkout, "member"));
@@ -240,6 +311,86 @@ for (const [place, to] of [
     assert.deepEqual(fs.readdirSync(path.join(linked, "node_modules")), ["kept"]);
   });
 }
+
+for (const [to, file] of [
+  [".automation-context", "context.json"],
+  ["src", "a.js"],
+]) {
+  test(`a node_modules folder that links to ${to} does not empty it`, withBwrap, async () => {
+    const made = makeCheckout({ ...workspace, "member/package.json": member, "src/a.js": "a\n" });
+    fs.symlinkSync(`../${to}`, path.join(made.checkout, "member/node_modules"));
+    made.commit();
+    const run = await install(made);
+    assert.equal(run.has(`${to}/${file}`), true);
+    assertNothingInstalled(run, /links in node_modules folders: member\/node_modules/u);
+  });
+}
+
+test("a failed install brings back the files that npm deletes", withBwrap, async () => {
+  const run = await install(
+    makeCheckout({
+      ...workspace,
+      "member/package.json": member,
+      "member/node_modules/kept/index.js": "kept\n",
+    }),
+  );
+  assert.equal(run.read("member/node_modules/kept/index.js"), "kept\n");
+  assertNothingInstalled(run, /git tracks or does not ignore/u);
+});
+
+function publishWithGitFolder(version) {
+  const marker = path.join(makeTemporaryDirectory("planted-"), "ran");
+  const locked = publish("sample", version, {
+    "package/.git/HEAD": "ref: refs/heads/main\n",
+    "package/.git/config": `[core]\n\tfsmonitor = "touch '${marker}'; false"\n`,
+    "package/.git/objects/info/.keep": "",
+    "package/.git/refs/heads/.keep": "",
+  });
+  return { locked, ran: () => fs.existsSync(marker) };
+}
+
+test("git runs nothing from a package that the branch tracks as a gitlink", withBwrap, async () => {
+  const { locked, ran } = publishWithGitFolder("3.0.0");
+  const made = makeCheckout({
+    ...workspace,
+    "package-lock.json": lockWithMember("3.0.0", locked),
+    "member/package.json": { ...member, dependencies: { sample: "3.0.0" } },
+  });
+  const gitlink = "member/node_modules/sample";
+  made.git("update-index", "--add", "--cacheinfo", `160000,${"1".repeat(40)},${gitlink}`);
+  made.git("commit", "--quiet", "--no-verify", "--message=gitlink");
+  fs.mkdirSync(path.join(made.checkout, gitlink), { recursive: true });
+  const run = await install(made);
+  assert.equal(ran(), false);
+  assertNothingInstalled(run, /own \.git.*member\/node_modules\/sample\/\.git/u);
+});
+
+test(
+  "a package that carries its own .git is refused, and the .git is gone",
+  withBwrap,
+  async () => {
+    const { locked } = publishWithGitFolder("4.0.0");
+    const root = { ...manifest, dependencies: { sample: "4.0.0" } };
+    const made = makeCheckout({
+      ...good,
+      "package.json": root,
+      "package-lock.json": lockOf(root, { "node_modules/sample": locked }),
+    });
+    assertNothingInstalled(await install(made), /own \.git.*node_modules\/sample\/\.git/u);
+  },
+);
+
+test("an install that takes too long says so and what to do", withBwrap, async () => {
+  const bin = makeTemporaryDirectory("slow-npm-");
+  for (const [name, command] of [
+    ["npm", "exec sleep 60"],
+    ["timeout", `shift 2\nexec '${TIMEOUT}' 1 "$@"`],
+  ]) {
+    fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${command}\n`, { mode: 0o755 });
+  }
+  const run = await install(makeCheckout(good), `${bin}:${process.env.PATH}`);
+  assertNothingInstalled(run, /took longer than 300 seconds\. Run the job again/u);
+});
 
 test("a checkout without a supported lock file, or with its packages, stays as it is", async () => {
   for (const files of [
