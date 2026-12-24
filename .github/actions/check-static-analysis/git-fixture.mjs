@@ -74,8 +74,8 @@ export function runProbe(dir, env, bash = "bash") {
       ...process.env,
       RUNNER_OS: "Linux",
       RUNNER_ARCH: "X64",
-      GITHUB_OUTPUT: output,
       ...env,
+      GITHUB_OUTPUT: output,
     },
   });
   return fs.readFileSync(output, "utf8");
