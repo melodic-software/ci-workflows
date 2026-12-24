@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
+import { pullRequestAnswer, runGate, UNPROVEN_EXIT_ANSWERS } from "../merge-group-exit-fixture.mjs";
 import {
   evaluateExemptBot,
   evaluateVerdictComment,
   extractMergeQueuePrs,
+  main,
   parseMergeGroupRef,
   parseOptions,
   parseTelemetryVerdict,
@@ -388,6 +390,56 @@ describe("require-review-verdict", () => {
         }),
       /upstream PR #9/u,
     );
+  });
+
+  describe("when the merge queue has no entry of its own pull request", () => {
+    const verifyWithAnswer = (t, answer) =>
+      runGate(
+        t,
+        main,
+        {
+          EVENT_NAME: "merge_group",
+          GITHUB_REF: `refs/heads/gh-readonly-queue/main/pr-12-${SHA_B}`,
+          GITHUB_REPOSITORY: "acme/app",
+        },
+        {
+          queryMergeQueue: () => ({
+            data: {
+              repository: {
+                mergeQueue: {
+                  entries: { totalCount: 1, nodes: [{ position: 1, pullRequest: { number: 15 } }] },
+                },
+              },
+            },
+          }),
+          queryPullRequestState() {
+            if (answer instanceof Error) throw answer;
+            return answer;
+          },
+        },
+      );
+
+    for (const [state, reason] of [
+      ["MERGED", "#12 is already merged"],
+      ["OPEN", "#12 is no longer in the merge queue"],
+    ]) {
+      test(`passes with one notice when it is ${state} and not queued`, (t) => {
+        assert.deepEqual(verifyWithAnswer(t, pullRequestAnswer({ state, isInMergeQueue: false })), {
+          status: 0,
+          stdout: [`::notice::${reason}, so this merge group has nothing left to hold back.\n`],
+          stderr: [],
+        });
+      });
+    }
+
+    for (const [name, answer] of UNPROVEN_EXIT_ANSWERS) {
+      test(`fails when ${name}`, (t) => {
+        const { status, stdout, stderr } = verifyWithAnswer(t, answer);
+        assert.equal(status, 1);
+        assert.deepEqual(stdout, []);
+        assert.match(stderr.join(""), /^::error::.*could not be validated.* Fix: .* Not a fix: /u);
+      });
+    }
   });
 
   function makePullRequestWaitHarness({ runSnapshots, createSubscriptionImpl, listenEventImpl }) {

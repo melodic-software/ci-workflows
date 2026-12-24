@@ -2,7 +2,8 @@ name: Require Review Verdict
 description: >-
   Verify a trusted, SHA-bound pull-request review verdict (including
   carried-forward provenance and parameterized bot exemptions) for a single pull
-  request or every upstream entry in a merge_group.
+  request or every upstream entry in a merge_group. A merge_group passes with a
+  notice when its own pull request is already merged or no longer queued.
 
 inputs:
   github-token:

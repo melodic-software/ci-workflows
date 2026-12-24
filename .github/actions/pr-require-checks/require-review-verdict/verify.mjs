@@ -5,6 +5,7 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+import { queryPullRequestState, requireMergeGroupExit } from "../merge-group-exit.mjs";
 import {
   flattenPages,
   ghGraphql,
@@ -57,6 +58,7 @@ function createGhClient() {
   return {
     rest: ghRest,
     queryMergeQueue: (vars) => ghGraphql(MERGE_QUEUE_QUERY, vars),
+    queryPullRequestState,
     readArtifactFile(repo, artifactId, memberName) {
       const tmpDir = mkdtempSync(path.join(os.tmpdir(), "verdict-art-"));
       try {
@@ -741,9 +743,15 @@ export function verifyReviewVerdict({ gh, eventName, prNumber, headSha, options 
   });
   const queueEntries = extractMergeQueuePrs(queueRaw, parsedRef.ownPr);
   if (!queueEntries) {
-    throw new Error(
-      `could not validate merge queue of '${parsedRef.branch}' for #${parsedRef.ownPr}`,
-    );
+    const notice = requireMergeGroupExit({
+      gh,
+      queuePayload: queueRaw,
+      owner,
+      repo,
+      branch: parsedRef.branch,
+      prNumber: parsedRef.ownPr,
+    });
+    return { ...exemptResult({ label: "not-queued" }), notice };
   }
   return verifyMergeGroupEntries({
     gh,
@@ -773,7 +781,11 @@ export function main(env = process.env, gh = createGhClient()) {
       options,
     });
     writeOutputs(result, env.GITHUB_OUTPUT ?? "");
-    process.stdout.write(`Verified review verdict: ${result.verdict} (${result.provenance})\n`);
+    process.stdout.write(
+      result.notice
+        ? `::notice::${result.notice}\n`
+        : `Verified review verdict: ${result.verdict} (${result.provenance})\n`,
+    );
     return 0;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

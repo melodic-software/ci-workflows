@@ -2,6 +2,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+import { queryPullRequestState, requireMergeGroupExit } from "../merge-group-exit.mjs";
 import {
   extractQueueScope,
   flattenPages,
@@ -390,9 +391,15 @@ export function checkQueueHolds({ gh, githubRef, repository, options }) {
   });
   const scope = extractQueueScope(queueRaw, parsedRef.ownPr, options.checkUpstreamEntries);
   if (!scope) {
-    throw new Error(
-      `check-queue-holds: merge queue of '${parsedRef.branch}' for #${parsedRef.ownPr} could not be validated`,
-    );
+    const notice = requireMergeGroupExit({
+      gh,
+      queuePayload: queueRaw,
+      owner,
+      repo,
+      branch: parsedRef.branch,
+      prNumber: parsedRef.ownPr,
+    });
+    return { checkedPrs: [], held: false, findings: [], notice };
   }
   const trustedHumans = options.checkLinkedIssueTrust ? loadTrustedHumans(options) : new Set();
   const { checkedPrs, findings } = collectQueueFindings({
@@ -410,6 +417,7 @@ function createGhClient() {
   return {
     rest: ghRest,
     queryMergeQueue: (vars) => ghGraphql(QUEUE_HOLDS_QUERY, vars),
+    queryPullRequestState,
   };
 }
 
@@ -436,7 +444,11 @@ export function main(env = process.env, gh = createGhClient()) {
       }
       return 1;
     }
-    process.stdout.write(`Checked merge-queue PR(s) ${prList}: no holds active.\n`);
+    process.stdout.write(
+      result.notice
+        ? `::notice::${result.notice}\n`
+        : `Checked merge-queue PR(s) ${prList}: no holds active.\n`,
+    );
     return 0;
   } catch (err) {
     writeOutputs(outputPath, "", true);

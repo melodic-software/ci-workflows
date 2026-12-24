@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { checkQueueHolds, parseOptions } from "./check.mjs";
+import { pullRequestAnswer, runGate, UNPROVEN_EXIT_ANSWERS } from "../merge-group-exit-fixture.mjs";
+import { checkQueueHolds, main, parseOptions } from "./check.mjs";
 
 const SHA = "a".repeat(40);
 const MG_REF = `refs/heads/gh-readonly-queue/main/pr-20-${SHA}`;
@@ -224,5 +225,73 @@ describe("check-queue-holds", () => {
     });
     assert.equal(res.held, true);
     assert.match(res.findings[0], /must link exactly one issue/u);
+  });
+
+  describe("when the queue has no entry of its own pull request", () => {
+    const otherEntry = makeNode(1, { number: 21 });
+
+    function runMain(t, { queue = makeQueue([otherEntry]), answer }) {
+      const asked = [];
+      const result = runGate(
+        t,
+        main,
+        { GITHUB_REF: MG_REF, GITHUB_REPOSITORY: "acme/app" },
+        {
+          queryMergeQueue: () => queue,
+          queryPullRequestState(vars) {
+            asked.push(vars);
+            if (answer instanceof Error) throw answer;
+            return answer;
+          },
+        },
+      );
+      return { asked, ...result };
+    }
+
+    for (const [state, reason] of [
+      ["MERGED", "#20 is already merged"],
+      ["OPEN", "#20 is no longer in the merge queue"],
+      ["CLOSED", "#20 is no longer in the merge queue"],
+    ]) {
+      test(`passes with one notice when it is ${state} and not queued`, (t) => {
+        const answer = pullRequestAnswer({ state, isInMergeQueue: false });
+        assert.deepEqual(runMain(t, { answer }), {
+          status: 0,
+          asked: [{ owner: "acme", repo: "app", prNumber: 20 }],
+          stdout: [`::notice::${reason}, so this merge group has nothing left to hold back.\n`],
+          stderr: [],
+        });
+      });
+    }
+
+    test("passes when the merged pull request was the last entry", (t) => {
+      const answer = pullRequestAnswer({ state: "MERGED", isInMergeQueue: false });
+      assert.equal(runMain(t, { queue: makeQueue([]), answer }).status, 0);
+    });
+
+    for (const [name, answer] of UNPROVEN_EXIT_ANSWERS) {
+      test(`fails when ${name}`, (t) => {
+        const { status, stdout, stderr } = runMain(t, { answer });
+        assert.equal(status, 1);
+        assert.deepEqual(stdout, []);
+        assert.match(stderr.join(""), /^::error::.*could not be validated.* Fix: .* Not a fix: /u);
+      });
+    }
+
+    const merged = pullRequestAnswer({ state: "MERGED", isInMergeQueue: false });
+    const own = makeNode(2, { number: 20 });
+    for (const [name, queue] of [
+      ["is truncated", makeQueue([otherEntry], 2)],
+      ["holds a malformed entry", makeQueue([{ position: 1 }])],
+      ["answers with errors", { ...makeQueue([otherEntry]), errors: [{ message: "rate limit" }] }],
+      ["does not exist", { data: { repository: { mergeQueue: null } } }],
+      ["lists the pull request twice", makeQueue([own, { ...own, position: 3 }])],
+    ]) {
+      test(`fails without asking for the state when the queue ${name}`, (t) => {
+        const { status, asked } = runMain(t, { queue, answer: merged });
+        assert.equal(status, 1);
+        assert.deepEqual(asked, []);
+      });
+    }
   });
 });
