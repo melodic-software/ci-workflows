@@ -13,6 +13,7 @@ import {
 import { writeError } from "./step-log.mjs";
 
 const ALLOW_SETTINGS = ["allow-git", "allow-remote", "allow-file", "allow-directory"];
+const PACKAGE_FILES = ["package.json", "package-lock.json"];
 const INSTALL_BUDGET_MS = 120_000;
 const BUDGET_USED_UP = "the dependency install time budget is used up";
 
@@ -74,6 +75,49 @@ function installPackage(rootDir, baseRef, pkg, env, run) {
   }
 }
 
+function readUnchangedPackage(rootDir, baseRef, pkg) {
+  const texts = [];
+  for (const name of PACKAGE_FILES) {
+    const file = path.posix.join(pkg, name);
+    const base = baseFile(rootDir, baseRef, file);
+    if (!base) return { reason: `${name} is not a regular file on the base branch` };
+    const head = path.join(rootDir, file);
+    if (!isRegularFile(head) || !fs.readFileSync(head).equals(base)) {
+      return { reason: `${name} differs from the base branch` };
+    }
+    texts.push(base.toString("utf8"));
+  }
+  return { texts };
+}
+
+function readRootPackage(rootDir, baseRef, pkg, renames) {
+  const formerFolders = [...renames]
+    .filter(([, current]) => PACKAGE_FILES.some((name) => current === path.posix.join(pkg, name)))
+    .map(([former]) => path.posix.dirname(former));
+  for (const folder of [pkg, ...formerFolders]) {
+    const files = PACKAGE_FILES.map((name) =>
+      baseFile(rootDir, baseRef, path.posix.join(folder, name)),
+    );
+    if (files.every(Boolean)) return { texts: files.map(String) };
+  }
+  const isLocked = packagesChangedInLock("", readLockfile(path.join(rootDir, pkg))).length > 0;
+  return isLocked
+    ? { isNew: true }
+    : {
+        reason:
+          "package-lock.json is not there or lists no packages. Fix: commit the one that npm install writes",
+      };
+}
+
+function linkPackages(staged, linkPath) {
+  if (!fs.existsSync(staged)) return { reason: "" };
+  if (fs.lstatSync(linkPath, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    fs.unlinkSync(linkPath);
+  }
+  fs.symlinkSync(staged, linkPath, "junction");
+  return { reason: "", link: linkPath };
+}
+
 function stageAndLink(rootDir, baseRef, pkg, env, run) {
   const pkgDir = path.join(rootDir, pkg);
   if (fs.realpathSync(pkgDir) !== path.join(fs.realpathSync(rootDir), pkg)) {
@@ -81,27 +125,21 @@ function stageAndLink(rootDir, baseRef, pkg, env, run) {
   }
   const linkPath = path.join(pkgDir, "node_modules");
   if (fs.existsSync(linkPath)) return { reason: "" };
-  const texts = [];
-  for (const name of ["package.json", "package-lock.json"]) {
-    const base = baseFile(rootDir, baseRef, path.posix.join(pkg, name));
-    if (!base) {
-      return { reason: `${name} is not a regular file on the base branch` };
-    }
-    const headPath = path.join(pkgDir, name);
-    if (
-      !run.isRootInstall &&
-      (!isRegularFile(headPath) || !fs.readFileSync(headPath).equals(base))
-    ) {
-      return { reason: `${name} differs from the base branch` };
-    }
-    texts.push(base.toString("utf8"));
+  const { reason, isNew, texts } = run.isRootInstall
+    ? readRootPackage(rootDir, baseRef, pkg, run.renames)
+    : readUnchangedPackage(rootDir, baseRef, pkg);
+  if (reason) return { reason };
+  const stageRoot = env.RUNNER_TEMP;
+  if (!stageRoot) return { reason: "RUNNER_TEMP is not set" };
+  if (isNew) {
+    const staged = path.join(fs.mkdtempSync(path.join(stageRoot, "sa-deps-")), "node_modules");
+    describeChangedPackages(staged, "", pkgDir);
+    return linkPackages(staged, linkPath);
   }
   const [manifestText, lockText] = texts;
   const policy = { allowRootFields: run.isRootInstall };
   const problem = manifestProblem(manifestText, policy) || lockfileProblem(lockText, policy);
   if (problem) return { reason: problem };
-  const stageRoot = env.RUNNER_TEMP;
-  if (!stageRoot) return { reason: "RUNNER_TEMP is not set" };
   const stageDir = fs.mkdtempSync(path.join(stageRoot, "sa-deps-"));
   fs.writeFileSync(path.join(stageDir, "package.json"), manifestText, "utf8");
   fs.writeFileSync(path.join(stageDir, "package-lock.json"), lockText, "utf8");
@@ -154,19 +192,16 @@ function stageAndLink(rootDir, baseRef, pkg, env, run) {
   if (run.isRootInstall) {
     describeChangedPackages(staged, lockText, pkgDir);
   }
-  if (!fs.existsSync(staged)) return { reason: "" };
-  if (fs.lstatSync(linkPath, { throwIfNoEntry: false })?.isSymbolicLink()) {
-    fs.unlinkSync(linkPath);
-  }
-  fs.symlinkSync(staged, linkPath, "junction");
-  return { reason: "", link: linkPath };
+  return linkPackages(staged, linkPath);
+}
+
+function readLockfile(pkgDir) {
+  const lockfile = path.join(pkgDir, "package-lock.json");
+  return isRegularFile(lockfile) ? fs.readFileSync(lockfile, "utf8") : "";
 }
 
 function describeChangedPackages(modulesDir, baseLockText, pkgDir) {
-  const headLock = path.join(pkgDir, "package-lock.json");
-  if (!isRegularFile(headLock)) return;
-  const headLockText = fs.readFileSync(headLock, "utf8");
-  for (const { name, ...locked } of packagesChangedInLock(baseLockText, headLockText)) {
+  for (const { name, ...locked } of packagesChangedInLock(baseLockText, readLockfile(pkgDir))) {
     const manifest = path.join(modulesDir, name, "package.json");
     const installed = isRegularFile(manifest)
       ? JSON.parse(fs.readFileSync(manifest, "utf8"))
@@ -209,7 +244,7 @@ export function installPackageRootDependencies(rootDir, roots, base, env, option
 }
 
 function installPackages(rootDir, base, packages, env, options) {
-  const { tool, isRootInstall } = options;
+  const { tool, isRootInstall, renames = new Map() } = options;
   const log = options.log ?? writeError;
   if (!base.defaultBranch || base.branch !== base.defaultBranch) {
     log(
@@ -219,7 +254,7 @@ function installPackages(rootDir, base, packages, env, options) {
   }
   const baseRef = base.ref;
   const now = options.now ?? Date.now;
-  const run = { deadline: now() + INSTALL_BUDGET_MS, now, isRootInstall };
+  const run = { deadline: now() + INSTALL_BUDGET_MS, now, isRootInstall, renames };
   const installed = [];
   const links = [];
   for (const pkg of packages) {

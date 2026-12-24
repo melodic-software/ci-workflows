@@ -102,7 +102,8 @@ function fixture(t, files = FILES) {
     fs.existsSync(`${npm}.ci-args`)
       ? fs.readFileSync(`${npm}.ci-args`, "utf8").trim().split("\n")
       : [];
-  return { dir, knip, installs };
+  const git = (...args) => execFileSync("git", args, { cwd: dir, env: gitEnv });
+  return { dir, git, knip, installs };
 }
 
 const findings = (result) =>
@@ -128,14 +129,38 @@ test(
 );
 
 test("knip installs the packages of a separate nested package too", POSIX_ONLY, (t) => {
-  const nested = Object.entries(FILES).map(([file, content]) => [`one/${file}`, content]);
-  const { dir, knip, installs } = fixture(t, { ...FILES, ...Object.fromEntries(nested) });
+  const { dir, knip, installs } = fixture(t, { ...FILES, ...NESTED });
   assert.deepEqual(findings(knip()), []);
   assert.equal(installs().length, 2);
   assert.equal(
     fs.lstatSync(path.join(dir, "one/node_modules"), { throwIfNoEntry: false }),
     undefined,
   );
+});
+
+const NESTED = Object.fromEntries(
+  Object.entries(FILES).map(([file, content]) => [`one/${file}`, content]),
+);
+
+test("knip knows the commands of a nested package that the change adds", POSIX_ONLY, (t) => {
+  const { dir, git, knip, installs } = fixture(t);
+  writeFiles(dir, NESTED);
+  git("add", "-A");
+  assert.deepEqual(findings(knip()), []);
+  assert.equal(installs().length, 1);
+  writeFiles(dir, { "one/package.json": JSON.stringify({ ...MANIFEST, scripts: {} }) });
+  assert.deepEqual(findings(knip()), ["one/package.json devDependencies"]);
+});
+
+test("knip installs the packages of a nested package that the change moves", POSIX_ONLY, (t) => {
+  const { dir, git, knip, installs } = fixture(t, { ...FILES, ...NESTED });
+  git("mv", "one", "two");
+  assert.deepEqual(findings(knip()), []);
+  assert.equal(installs().length, 2);
+  writeFiles(dir, { "two/package.json": JSON.stringify({ ...MANIFEST, scripts: {} }) });
+  for (const mode of ["auto", "enforcing"]) {
+    assert.deepEqual(findings(knip({ mode })), ["two/package.json devDependencies"]);
+  }
 });
 
 test("knip misjudges packages when they can't be installed, and says so", POSIX_ONLY, (t) => {
@@ -149,7 +174,7 @@ test("knip misjudges packages when they can't be installed, and says so", POSIX_
     [
       withoutLock,
       {},
-      /^\[warn\] knip: dependencies of \. not installed: package-lock\.json is not .* may be wrong\.$/mu,
+      /^\[warn\] knip: dependencies of \. not installed: package-lock\.json is not .* Fix: commit .* may be wrong\.$/mu,
     ],
   ]) {
     const { knip, installs } = fixture(t, files);

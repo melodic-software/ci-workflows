@@ -15,7 +15,7 @@ export const KNIP_CONFIG_FILES = [
   "knip.config.js",
 ];
 export const CODE_CONFIG_PATTERN = /\.[jt]s$/u;
-const MANIFEST_PATTERN = /(?:^|\/)package\.json$/u;
+export const MANIFEST_PATTERN = /(?:^|\/)package\.json$/u;
 const FIELDS_KNIP_CANNOT_JUDGE = new Set([
   "$schema",
   "description",
@@ -27,7 +27,7 @@ const FIELDS_KNIP_CANNOT_JUDGE = new Set([
   "version",
 ]);
 
-const contains = (folder, file) => folder === "." || file.startsWith(`${folder}/`);
+export const contains = (folder, file) => folder === "." || file.startsWith(`${folder}/`);
 const folderDepth = (folder) => (folder === "." ? 0 : folder.split("/").length);
 const outermostFirst = (one, other) => folderDepth(one) - folderDepth(other);
 
@@ -55,11 +55,15 @@ export function readOwnConfig(rootDir, folder) {
   const exists = (name) => fs.existsSync(path.join(rootDir, folder, name));
   const field = exists("package.json") ? readManifest(rootDir, folder).knip : undefined;
   const name = KNIP_CONFIG_FILES.find(exists);
-  if (name === undefined) return field === undefined ? undefined : { settings: field };
+  if (name === undefined) {
+    return field === undefined
+      ? undefined
+      : { source: "the knip field of package.json", settings: field };
+  }
   const file = path.posix.join(folder, name);
   return CODE_CONFIG_PATTERN.test(name)
-    ? { codeFile: file, settings: field }
-    : { settings: { ...field, ...parseFile(rootDir, file, parseJsonConfig) } };
+    ? { source: name, codeFile: file, settings: field }
+    : { source: name, settings: { ...field, ...parseFile(rootDir, file, parseJsonConfig) } };
 }
 
 export function listWorkspacePatterns(rootDir, folder) {
