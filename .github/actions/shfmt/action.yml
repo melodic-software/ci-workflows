@@ -5,8 +5,8 @@ inputs:
   paths:
     description: >-
       Roots to search for shell scripts (*.sh, *.bash, and files with no
-      extension whose first line is an sh, bash or dash shebang),
-      space-separated. Empty (the default) runs git-tracked discovery: only
+      extension whose first line is an sh, bash or dash shebang or
+      `# shellcheck shell=` directive), space-separated. Empty (the default) runs git-tracked discovery: only
       files tracked by git are checked, so ignored or generated artifacts
       present in a dirty or post-build tree are never gated (mirrors the
       shellcheck and editorconfig actions' git-aware default). Pass explicit
@@ -17,7 +17,8 @@ inputs:
   extra-globs:
     description: >-
       Git pathspecs, one per line, for tracked shell files that have neither a
-      shell extension nor a shebang (e.g. dot_bashrc). An entry that matches
+      shell extension nor a first line that is a shell shebang or a
+      `# shellcheck shell=` directive (e.g. dot_bashrc). An entry that matches
       no tracked file gives a warning.
     default: ''
   exclude:
