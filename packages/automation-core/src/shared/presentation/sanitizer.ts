@@ -97,7 +97,7 @@ interface InlineScan {
 }
 
 interface MarkdownRange {
-  readonly kind: "comment" | "fence" | "span";
+  readonly kind: "comment" | "fence" | "fenceInHtml" | "span";
   readonly start: number;
   readonly end: number;
 }
@@ -257,6 +257,41 @@ function findInlineRanges(
   }
 }
 
+function findFencesInHtml(
+  text: string,
+  from: number,
+  end: number,
+  position: MarkdownPosition,
+): readonly MarkdownRange[] {
+  const fences: MarkdownRange[] = [];
+  let start = from;
+  while (start < end) {
+    const lineEnd = findLineEnd(text, start);
+    const line = expandPrefixTabs(text.slice(start, lineEnd));
+    const close = findFenceClose(position, continueContainers(position.containers, line).rest);
+    const next =
+      close === undefined
+        ? lineEnd
+        : Math.min(end, findBlockEnd(text, lineEnd, close, position.containers));
+    if (close !== undefined) fences.push({ kind: "fenceInHtml", start, end: next });
+    start = next;
+  }
+  return fences;
+}
+
+function mergeFencesOutsideComments(
+  fences: readonly MarkdownRange[],
+  comments: readonly MarkdownRange[],
+): readonly MarkdownRange[] {
+  let commentEnd = 0;
+  return [...fences, ...comments]
+    .sort((left, right) => left.start - right.start)
+    .filter(({ kind, start, end }) => {
+      if (kind === "comment") commentEnd = end;
+      return kind === "comment" || start >= commentEnd;
+    });
+}
+
 function findMarkdownRanges(text: string): readonly MarkdownRange[] {
   const ranges: MarkdownRange[] = [];
   const lastCommentClose = text.lastIndexOf(COMMENT_CLOSE);
@@ -279,18 +314,25 @@ function findMarkdownRanges(text: string): readonly MarkdownRange[] {
     const htmlClose = findHtmlClose(position, line.rest);
     const isHtml = htmlClose !== undefined;
     const spansLines = isHtml && !htmlClose.test(line.rest);
+    const blockEnd = spansLines ? findBlockEnd(text, lineEnd, htmlClose, containers) : lineEnd;
     const inline = findInlineRanges(
       text,
       {
         from: cursor,
-        end: spansLines ? findBlockEnd(text, lineEnd, htmlClose, containers) : lineEnd,
+        end: blockEnd,
         isHtml,
         hasOpenTicks: continuesParagraph && hasOpenTicks,
       },
       lastCommentClose,
     );
     ({ hasOpenTicks, end: cursor } = inline);
-    for (const range of inline.ranges) ranges.push(range);
+    const found = spansLines
+      ? mergeFencesOutsideComments(
+          findFencesInHtml(text, lineEnd, blockEnd, position),
+          inline.ranges,
+        )
+      : inline.ranges;
+    for (const range of found) ranges.push(range);
   }
   return ranges;
 }
@@ -304,7 +346,7 @@ function replaceRanges(
   let copied = 0;
   for (const { kind, start, end } of findMarkdownRanges(text)) {
     const replacement = replacements[kind];
-    if (replacement === undefined) continue;
+    if (replacement === undefined || end <= copied) continue;
     out += text.slice(copied, start) + replacement;
     copied = end;
   }
@@ -316,11 +358,16 @@ export function visibleText(markdown: string): string {
 }
 
 export function visibleProse(markdown: string): string {
-  return replaceRanges(markdown, { comment: "", fence: "", span: OBJECT_REPLACEMENT_CHARACTER });
+  return replaceRanges(markdown, {
+    comment: "",
+    fence: "",
+    fenceInHtml: "",
+    span: OBJECT_REPLACEMENT_CHARACTER,
+  });
 }
 
 export function textOutsideFences(markdown: string): string {
-  return replaceRanges(markdown, { comment: "", fence: "" });
+  return replaceRanges(markdown, { comment: "", fence: "", fenceInHtml: "" });
 }
 
 export function sanitizeInlineText(text: string): string {

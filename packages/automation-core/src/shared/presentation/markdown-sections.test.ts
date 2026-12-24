@@ -97,3 +97,15 @@ test("only a fence at the start of a line hides a heading", () => {
     ],
   );
 });
+
+test("a fence in an HTML block hides its headings and closing references, but not the text around it", () => {
+  const body =
+    "## Summary\n<details>\nkept\n```\n## Fix\nCloses #9\n<!-- a\n```\nCloses #9 -->\nlast\n</details>";
+  assert.deepEqual(
+    [...parsePrTemplateSections(body)],
+    [["Summary", "<details>\nkept\n\nlast\n</details>"]],
+  );
+  assert.deepEqual(extractClosingIssueNumbers(body), []);
+  const fenceInComment = "<div>\n<!--\n```\n-->\n## Fix\ntext";
+  assert.deepEqual([...parsePrTemplateSections(fenceInComment)], [["Fix", "text"]]);
+});
