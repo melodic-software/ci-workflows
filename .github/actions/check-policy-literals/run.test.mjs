@@ -8,60 +8,76 @@ import { runPolicyLiterals } from "./run.mjs";
 
 const { makeTemporaryDirectory } = tempDirs;
 
-function writeStub(dir, rel, findings = []) {
-  const target = path.join(dir, rel);
-  fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.writeFileSync(
-    target,
-    `#!/usr/bin/env node\nprocess.stdout.write(JSON.stringify({ ok: ${findings.length === 0}, findings: ${JSON.stringify(findings)} }));\n`,
-    { mode: 0o755 },
-  );
+const LITERAL_BANS = "components/literal-ban-policy/check-literal-bans.mjs";
+const MODEL_VERSIONS = "components/literal-ban-policy/model-version.json";
+const VARS_REGISTRY = "components/configuration-switches/check-vars-registry.mjs";
+
+function makeStandards(files) {
+  const standards = makeTemporaryDirectory("policy-literals-std-");
+  for (const [file, content] of Object.entries(files)) {
+    const target = path.join(standards, file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, content);
+  }
+  return standards;
 }
 
-test("skips vars-registry gracefully when check-vars-registry.mjs is not yet present", () => {
-  const standards = makeTemporaryDirectory("policy-literals-std-");
-  const repo = makeTemporaryDirectory("policy-literals-repo-");
-  writeStub(standards, "components/literal-ban-policy/check-literal-bans.mjs", []);
-  writeStub(standards, "components/no-magic-ids/check-no-magic-ids.mjs", []);
+const reporting = (findings) =>
+  `process.stdout.write(${JSON.stringify(JSON.stringify({ findings }))});\n`;
 
-  const result = runPolicyLiterals({
-    standardsRoot: standards,
-    targetRoot: repo,
-    mode: "enforcing",
+const REPORTING_ITS_POLICY = `
+const at = process.argv.indexOf("--policy");
+const message = at < 0 ? "default policy" : process.argv[at + 1];
+process.stdout.write(JSON.stringify({ findings: [{ file: "a.md", line: 1, message }] }));
+`;
+
+const UNREGISTERED_VAR = {
+  file: ".github/workflows/ci.yml",
+  line: 12,
+  rule: "unregistered-var",
+  message: "vars.UNKNOWN_FLAG is not declared in switches.json",
+};
+
+const runOn = (standardsRoot, mode) =>
+  runPolicyLiterals({
+    standardsRoot,
+    targetRoot: makeTemporaryDirectory("policy-literals-repo-"),
+    mode,
   });
-  assert.equal(result.ok, true);
-  const varsResult = result.results.find((item) => item.check === "vars-registry");
-  assert.match(varsResult?.note ?? "", /skipped/u);
+
+test("runs only the checks that the policy ratchets do not cover", () => {
+  const standards = makeStandards({
+    [LITERAL_BANS]: REPORTING_ITS_POLICY,
+    [MODEL_VERSIONS]: "{}",
+    [VARS_REGISTRY]: reporting([]),
+  });
+  const { results } = runOn(standards, "advisory");
+  assert.deepEqual(
+    results.map(({ check, findings }) => [check, findings.map(({ message }) => message)]),
+    [
+      ["literal-ban-model-version", [path.join(standards, MODEL_VERSIONS)]],
+      ["vars-registry", []],
+    ],
+  );
 });
 
-test("runs vars-registry automatically when present and fails enforcing mode on findings", () => {
-  const standards = makeTemporaryDirectory("policy-literals-std-");
-  const repo = makeTemporaryDirectory("policy-literals-repo-");
-  writeStub(standards, "components/literal-ban-policy/check-literal-bans.mjs", []);
-  writeStub(standards, "components/no-magic-ids/check-no-magic-ids.mjs", []);
-  writeStub(standards, "components/configuration-switches/check-vars-registry.mjs", [
-    {
-      file: ".github/workflows/ci.yml",
-      line: 12,
-      rule: "unregistered-var",
-      message: "vars.UNKNOWN_FLAG is not declared in switches.json",
-    },
-  ]);
-
-  const advisory = runPolicyLiterals({
-    standardsRoot: standards,
-    targetRoot: repo,
-    mode: "advisory",
+test("a finding fails enforcing mode only", () => {
+  const standards = makeStandards({
+    [LITERAL_BANS]: reporting([]),
+    [MODEL_VERSIONS]: "{}",
+    [VARS_REGISTRY]: reporting([UNREGISTERED_VAR]),
   });
+  const advisory = runOn(standards, "advisory");
   assert.equal(advisory.ok, true);
-  assert.equal(advisory.results.find((item) => item.check === "vars-registry")?.findings.length, 1);
+  assert.deepEqual(advisory.results[1].findings, [UNREGISTERED_VAR]);
+  assert.equal(runOn(standards, "enforcing").ok, false);
+});
 
-  const enforcing = runPolicyLiterals({
-    standardsRoot: standards,
-    targetRoot: repo,
-    mode: "enforcing",
-  });
-  assert.equal(enforcing.ok, false);
+test("a checker or policy that standards lacks is a problem, not a pass", () => {
+  const { ok, results } = runOn(makeStandards({ [LITERAL_BANS]: reporting([]) }), "enforcing");
+  assert.equal(ok, false);
+  assert.match(results[0].problem, /model-version\.json is missing .* Fix: .* Not a fix: /u);
+  assert.match(results[1].problem, /check-vars-registry\.mjs is missing /u);
 });
 
 test("advisory mode tolerates missing standards checkout while enforcing fails", () => {

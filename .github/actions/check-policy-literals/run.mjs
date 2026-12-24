@@ -10,6 +10,17 @@ const { escapeData, escapeProperty } = workflowCommands;
 
 const VALID_MODES = new Set(["advisory", "enforcing"]);
 const MAX_BUFFER = 64 * 1024 * 1024;
+const CHECKERS = [
+  {
+    check: "literal-ban-model-version",
+    entry: "components/literal-ban-policy/check-literal-bans.mjs",
+    policy: "components/literal-ban-policy/model-version.json",
+  },
+  {
+    check: "vars-registry",
+    entry: "components/configuration-switches/check-vars-registry.mjs",
+  },
+];
 
 function parseMode(raw) {
   const value = String(raw ?? "advisory").trim();
@@ -42,6 +53,28 @@ function runNodeScript(entry, args) {
   return { findings };
 }
 
+function runChecker({ check, entry, policy }, standardsRoot, targetRoot) {
+  const missing = [entry, policy].find(
+    (file) => file !== undefined && !fs.existsSync(path.join(standardsRoot, file)),
+  );
+  if (missing !== undefined) {
+    return {
+      check,
+      findings: [],
+      problem: `${missing} is missing from the standards checkout, so this check did not run. Fix: re-run the job if the download failed, else restore the file in melodic-software/standards. Not a fix: removing the check.`,
+    };
+  }
+  const policyArguments =
+    policy === undefined ? [] : ["--policy", path.join(standardsRoot, policy)];
+  const outcome = runNodeScript(path.join(standardsRoot, entry), [
+    "--root",
+    targetRoot,
+    ...policyArguments,
+    "--json",
+  ]);
+  return { check, ...outcome };
+}
+
 export function runPolicyLiterals({ standardsRoot, targetRoot = ".", mode = "advisory" }) {
   const parsedMode = parseMode(mode);
   const resolvedRoot = path.resolve(targetRoot);
@@ -60,92 +93,7 @@ export function runPolicyLiterals({ standardsRoot, targetRoot = ".", mode = "adv
     };
   }
 
-  const literalEntry = path.join(
-    resolvedStandards,
-    "components",
-    "literal-ban-policy",
-    "check-literal-bans.mjs",
-  );
-  const modelVersionPolicy = path.join(
-    resolvedStandards,
-    "components",
-    "literal-ban-policy",
-    "model-version.json",
-  );
-  const magicIdsEntry = path.join(
-    resolvedStandards,
-    "components",
-    "no-magic-ids",
-    "check-no-magic-ids.mjs",
-  );
-  const varsRegistryEntry = path.join(
-    resolvedStandards,
-    "components",
-    "configuration-switches",
-    "check-vars-registry.mjs",
-  );
-
-  const specs = [
-    {
-      check: "literal-ban-policy",
-      entry: literalEntry,
-      args: ["--root", resolvedRoot, "--mode", parsedMode, "--json"],
-      optional: false,
-    },
-    ...(fs.existsSync(modelVersionPolicy)
-      ? [
-          {
-            check: "literal-ban-model-version",
-            entry: literalEntry,
-            args: [
-              "--root",
-              resolvedRoot,
-              "--policy",
-              modelVersionPolicy,
-              "--mode",
-              parsedMode,
-              "--json",
-            ],
-            optional: true,
-          },
-        ]
-      : []),
-    {
-      check: "no-magic-ids",
-      entry: magicIdsEntry,
-      args: ["--root", resolvedRoot, "--mode", parsedMode, "--json"],
-      optional: false,
-    },
-    {
-      check: "vars-registry",
-      entry: varsRegistryEntry,
-      args: ["--root", resolvedRoot, "--json"],
-      optional: true,
-    },
-  ];
-
-  const results = [];
-  for (const spec of specs) {
-    if (!fs.existsSync(spec.entry)) {
-      results.push(
-        spec.optional
-          ? {
-              check: spec.check,
-              findings: [],
-              note: `skipped (${path.basename(spec.entry)} not yet present in standards checkout)`,
-            }
-          : {
-              check: spec.check,
-              findings: [],
-              problem: `missing checker ${spec.entry}`,
-            },
-      );
-      continue;
-    }
-    const outcome = runNodeScript(spec.entry, spec.args);
-    results.push({ check: spec.check, ...outcome });
-  }
-
+  const results = CHECKERS.map((checker) => runChecker(checker, resolvedStandards, resolvedRoot));
   const hasIssues = results.some(
     ({ findings, problem }) => findings.length > 0 || problem !== undefined,
   );
@@ -161,9 +109,8 @@ const onOneLine = (text) =>
     .trim()
     .replaceAll(/\s*[\r\n]+\s*/gu, " ");
 
-function describeResult({ check, findings, problem, note }) {
+function describeResult({ check, findings, problem }) {
   if (problem !== undefined) return [onOneLine(`${check}: ${problem}`)];
-  if (note !== undefined) return [onOneLine(`${check}: ${note}`)];
   if (findings.length === 0) return [`${check}: passed`];
   return [
     `${check}: ${String(findings.length)} finding(s)`,
