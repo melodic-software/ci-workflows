@@ -1,0 +1,72 @@
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+
+const ROOT = path.resolve(__dirname, "../..");
+const load = (file) => import(pathToFileURL(path.join(ROOT, file)).href);
+const HEAD = "a".repeat(40);
+const SHA = "b".repeat(40);
+
+/** Text of the review file that the real reducer writes for one partition that passed. */
+async function reviewFileOf(settings, { baseRef = "main", prNumber = 7, runId = 5001 } = {}) {
+  const { computeBaseReviewFlags } = await load(".github/scripts/stage-security-coverage.mjs");
+  const { executeCommandAsync } = await load(".github/actions/run-automation-core/cli.ts");
+  const flags = computeBaseReviewFlags(
+    { STAGE: "all", CODE_EN: "true", SEC_EN: "true", ...settings },
+    false,
+  );
+  const directory = makeTemporaryDirectory("review-file-");
+  const outputs = path.join(directory, "outputs");
+  fs.mkdirSync(outputs);
+  for (const stage of ["code-review", "security-review"]) {
+    fs.writeFileSync(
+      path.join(outputs, `automation-structured-output-${stage}-p01-primary-1.json`),
+      JSON.stringify({
+        head_sha: HEAD,
+        coverage_mode: "full",
+        files_reviewed: ["a.md"],
+        verdict: "pass",
+        findings: [],
+        summary: "clean",
+      }),
+    );
+  }
+  const file = path.join(directory, "review-state.json");
+  await executeCommandAsync({
+    command: "reduce-pr-verdicts",
+    workspaceDir: ROOT,
+    payload: {
+      repository: "acme/app",
+      prNumber,
+      headSha: HEAD,
+      ...(baseRef ? { baseRef } : {}),
+      baseSha: SHA,
+      mergeBase: SHA,
+      policyDigest: "c".repeat(64),
+      runId,
+      runAttempt: "1",
+      ctxResult: "success",
+      stage: settings.STAGE ?? "all",
+      runCodeReview: flags.runCode,
+      runSecurityReview: flags.runSec,
+      securitySkipReason: flags.secSkipReason,
+      runSpecVerify: false,
+      specEnabled: false,
+      specSkip: true,
+      partitionSummary: {
+        schema_version: 1,
+        coverage_mode: "full",
+        partitions: [{ id: "01", partitionId: "p01", requiredFilesReviewed: ["a.md"] }],
+      },
+      reviewStateOutFile: file,
+      structuredOutputsDir: outputs,
+    },
+  });
+  return fs.readFileSync(file, "utf8");
+}
+
+module.exports = { reviewFileOf };

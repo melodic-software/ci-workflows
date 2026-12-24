@@ -238,7 +238,18 @@ function logMergeSuccess(core, pr, strategyName, outcome) {
   core.info(`${verb} #${pr.number} at ${pr.head.sha} (${strategyName}).`);
 }
 
-async function skipReason({ prQuery, pr, inputs, policyFailure }) {
+async function skipReason({
+  prQuery,
+  pr,
+  inputs,
+  policyFailure,
+  proveReview = () =>
+    proveDependabotReview({
+      github: prQuery.github,
+      repo: prQuery.context.repo,
+      pr,
+    }),
+}) {
   if (policyFailure) return policyFailure;
   const commits = await listPrCommits(prQuery);
   const updates = parseCommitMetadata(commits.at(-1)?.commit?.message, pr.head.ref);
@@ -248,8 +259,7 @@ async function skipReason({ prQuery, pr, inputs, policyFailure }) {
     updates,
     listCommits: async () => commits,
     listComments: listPrComments(prQuery),
-    proveReview: () =>
-      proveDependabotReview({ github: prQuery.github, repo: prQuery.context.repo, pr }),
+    proveReview,
     inputs,
   });
 }
@@ -404,8 +414,8 @@ module.exports = {
   MERGE_STRATEGIES,
   checkOpenDependabotPrs,
   createMergeOps,
+  isApp,
   mergePull,
-  refusePull,
   resolveMergeStrategy,
   runQueue,
   runQueueWithBudget,

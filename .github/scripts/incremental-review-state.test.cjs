@@ -124,41 +124,28 @@ test("extractReviewStateFromZipBuffer decodes valid zip entries and rejects corr
   const payload = { schema_version: 1, pr_number: 42 };
   const raw = Buffer.from(JSON.stringify(payload), "utf8");
   assert.deepEqual(
-    extractReviewStateFromZipBuffer(
-      makeSingleEntryZip("review-state.json", raw, true),
-    ),
+    extractReviewStateFromZipBuffer(makeSingleEntryZip("review-state.json", raw, true)),
     payload,
   );
   assert.deepEqual(
-    extractReviewStateFromZipBuffer(
-      makeSingleEntryZip("review-state.json", raw, false),
-    ),
+    extractReviewStateFromZipBuffer(makeSingleEntryZip("review-state.json", raw, false)),
     payload,
   );
   assert.throws(
-    () =>
-      extractReviewStateFromZipBuffer(
-        makeSingleEntryZip("other.json", raw, true),
-      ),
+    () => extractReviewStateFromZipBuffer(makeSingleEntryZip("other.json", raw, true)),
     /review-state\.json not found/u,
   );
-  assert.throws(
-    () => extractReviewStateFromZipBuffer(Buffer.from("not-a-zip")),
-    /EOCD/u,
-  );
+  assert.throws(() => extractReviewStateFromZipBuffer(Buffer.from("not-a-zip")), /EOCD/u);
 });
 
 test("resolveIncrementalReviewState verifies prior run, carries forward security on doc delta, and caches unchanged code partitions", async () => {
   const { resolveIncrementalReviewState } = await loadEsm(
     ".github/scripts/automation-pr-review-state.mjs",
   );
-  const { executeCommandAsync } = await loadEsm(
-    ".github/actions/run-automation-core/cli.ts",
-  );
-  const { CANONICAL_REVIEW_WORKFLOW_REF } = await loadEsm(
+  const { executeCommandAsync } = await loadEsm(".github/actions/run-automation-core/cli.ts");
+  const { CANONICAL_REVIEW_WORKFLOW_REF, REVIEW_CALLER_PATH } = await loadEsm(
     "packages/automation-core/src/index.ts",
   );
-
   const tmp = makeTemporaryDirectory("inc-review-e2e-");
   const repoDir = path.join(tmp, "repo");
   fs.mkdirSync(path.join(repoDir, "src"), { recursive: true });
@@ -196,14 +183,8 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
       },
     ],
   };
-  fs.writeFileSync(
-    path.join(ctxDir1, "partition-summary.json"),
-    JSON.stringify(summaryR1),
-  );
-  fs.writeFileSync(
-    path.join(ctxDir1, "owner-threat-model.md"),
-    "Owner threat model\n",
-  );
+  fs.writeFileSync(path.join(ctxDir1, "partition-summary.json"), JSON.stringify(summaryR1));
+  fs.writeFileSync(path.join(ctxDir1, "owner-threat-model.md"), "Owner threat model\n");
 
   const r1Outputs = {};
   const incCfg = JSON.stringify({
@@ -228,12 +209,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
       eventName: "pull_request",
       repo: { owner: "melodic-software", repo: "demo" },
     },
-    core: {
-      setOutput: (k, v) => {
-        r1Outputs[k] = v;
-      },
-      info: () => {},
-    },
+    core: { setOutput: (k, v) => (r1Outputs[k] = v), info: () => {} },
     env: {
       GITHUB_WORKSPACE: repoDir,
       PR_NUMBER: "77",
@@ -262,10 +238,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
   fs.mkdirSync(outDir1, { recursive: true });
   for (const stage of ["code-review", "security-review"]) {
     fs.writeFileSync(
-      path.join(
-        outDir1,
-        `automation-structured-output-${stage}-p01-primary-1.json`,
-      ),
+      path.join(outDir1, `automation-structured-output-${stage}-p01-primary-1.json`),
       JSON.stringify({
         head_sha: round1Head,
         coverage_mode: "full",
@@ -300,17 +273,11 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
       structuredOutputsDir: outDir1,
     },
   });
-  assert.equal(
-    JSON.parse(reducedR1.outputs["result-json"]).pipelineOutcome,
-    "pass",
-  );
+  assert.equal(JSON.parse(reducedR1.outputs["result-json"]).pipelineOutcome, "pass");
   const r1StateRaw = fs.readFileSync(r1StateFile);
   const r1Zip = makeSingleEntryZip("review-state.json", r1StateRaw, true);
 
-  fs.writeFileSync(
-    path.join(repoDir, "docs/guide.md"),
-    "# Guide\nUpdated docs\n",
-  );
+  fs.writeFileSync(path.join(repoDir, "docs/guide.md"), "# Guide\nUpdated docs\n");
   git(repoDir, "add", "-A");
   git(repoDir, "commit", "--quiet", "-m", "docs follow-up");
   const round2Head = git(repoDir, "rev-parse", "HEAD");
@@ -320,10 +287,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
   fs.mkdirSync(path.join(partDir2, "01"), { recursive: true });
   fs.mkdirSync(path.join(partDir2, "02"), { recursive: true });
   fs.mkdirSync(ctxDir2, { recursive: true });
-  fs.writeFileSync(
-    path.join(ctxDir2, "owner-threat-model.md"),
-    "Owner threat model\n",
-  );
+  fs.writeFileSync(path.join(ctxDir2, "owner-threat-model.md"), "Owner threat model\n");
   fs.writeFileSync(
     path.join(ctxDir2, "partition-summary.json"),
     JSON.stringify({
@@ -361,15 +325,15 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
                 {
                   id: 5001,
                   run_attempt: 1,
+                  path: REVIEW_CALLER_PATH,
+                  event: "pull_request",
                   status: "completed",
                   conclusion: "success",
                   head_sha: round1Head,
                   repository: { full_name: "melodic-software/demo" },
                   head_repository: { full_name: "melodic-software/demo" },
                   pull_requests: [{ number: 77 }],
-                  referenced_workflows: [
-                    { path: CANONICAL_REVIEW_WORKFLOW_REF },
-                  ],
+                  referenced_workflows: [{ path: CANONICAL_REVIEW_WORKFLOW_REF }],
                 },
               ],
             },
@@ -395,8 +359,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
                   status: "completed",
                   conclusion: "success",
                   head_sha: round1Head,
-                  details_url:
-                    "https://github.com/melodic-software/demo/actions/runs/5001/job/1",
+                  details_url: "https://github.com/melodic-software/demo/actions/runs/5001/job/1",
                   app: { slug: "github-actions" },
                 },
               ],
@@ -453,24 +416,17 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
     ["partition-02"],
   );
   assert.equal(fs.existsSync(path.join(partDir2, "02", "delta.diff")), true);
+  assert.equal(fs.existsSync(path.join(partDir2, "02", "prior-findings.json")), true);
   assert.equal(
-    fs.existsSync(path.join(partDir2, "02", "prior-findings.json")),
-    true,
-  );
-  assert.equal(
-    JSON.parse(
-      fs.readFileSync(path.join(partDir2, "02", "prior-findings.json"), "utf8"),
-    ).follow_up_mode,
+    JSON.parse(fs.readFileSync(path.join(partDir2, "02", "prior-findings.json"), "utf8"))
+      .follow_up_mode,
     "blocking-only",
   );
 
   const outDir2 = path.join(tmp, "r2-out");
   fs.mkdirSync(outDir2, { recursive: true });
   fs.writeFileSync(
-    path.join(
-      outDir2,
-      "automation-structured-output-code-review-p02-primary-1.json",
-    ),
+    path.join(outDir2, "automation-structured-output-code-review-p02-primary-1.json"),
     JSON.stringify({
       head_sha: round2Head,
       coverage_mode: "partitioned",
@@ -513,10 +469,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
   assert.equal(reducedR2.codeVerdict, "pass");
   assert.equal(reducedR2.securityVerdict, "pass");
   assert.equal(reducedR2.securityFindingsCount, 0);
-  assert.equal(
-    reducedR2.securityProvenance,
-    `carried-forward:${round1Head.slice(0, 12)}`,
-  );
+  assert.equal(reducedR2.securityProvenance, `carried-forward:${round1Head.slice(0, 12)}`);
   const savedR2 = JSON.parse(fs.readFileSync(r2StateFile, "utf8"));
   assert.equal(savedR2.origin_security_reviewed_sha, round1Head);
   assert.equal(savedR2.round, 2);
@@ -617,22 +570,14 @@ test("zero-trust review workflows enforce cache-mode: none and never use actions
     ".github/actions/resolve-incremental-review/action.yml",
   ]) {
     const raw = fs.readFileSync(path.join(REPO_ROOT, rel), "utf8");
-    assert.doesNotMatch(
-      raw,
-      /actions\/cache/u,
-      `${rel} must never use actions/cache`,
-    );
+    assert.doesNotMatch(raw, /actions\/cache/u, `${rel} must never use actions/cache`);
     if (rel.startsWith(".github/workflows/")) {
       const lines = raw.split(/\r?\n/u).length;
       assert.ok(lines <= 500, `${rel} is ${lines} lines (max 500)`);
       const doc = parseWorkflow(raw);
       for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
         if (!job.uses) {
-          assert.equal(
-            job["cache-mode"],
-            "none",
-            `${rel}#${jobId} must keep cache-mode: none`,
-          );
+          assert.equal(job["cache-mode"], "none", `${rel}#${jobId} must keep cache-mode: none`);
         }
       }
     }
@@ -648,11 +593,7 @@ test("resolveIncrementalReviewState binds policy_digest to resolved stage config
   const customPromptRel = "prompts/custom-code-review.md";
   fs.mkdirSync(contextDir, { recursive: true });
   fs.mkdirSync(path.join(tmp, "prompts"), { recursive: true });
-  fs.writeFileSync(
-    path.join(tmp, customPromptRel),
-    "Review prompt v1\n",
-    "utf8",
-  );
+  fs.writeFileSync(path.join(tmp, customPromptRel), "Review prompt v1\n", "utf8");
   fs.writeFileSync(
     path.join(contextDir, "partition-summary.json"),
     JSON.stringify({ tier: 1, partitions: [] }),
@@ -731,10 +672,7 @@ test("resolveIncrementalReviewState binds policy_digest to resolved stage config
   assert.match(resolveWf, /code-stage-config/u);
   assert.match(resolveWf, /sec-stage-config/u);
   const incAction = fs.readFileSync(
-    path.join(
-      REPO_ROOT,
-      ".github/actions/resolve-incremental-review/action.yml",
-    ),
+    path.join(REPO_ROOT, ".github/actions/resolve-incremental-review/action.yml"),
     "utf8",
   );
   assert.match(incAction, /CODE_STAGE_CONFIG:/u);
@@ -755,10 +693,9 @@ test("resolveIncrementalReviewState warns loudly and fails closed on HTTP 403 mi
   );
   const warnings = [];
   const outputs = {};
-  const err403 = Object.assign(
-    new Error("Resource not accessible by integration"),
-    { status: 403 },
-  );
+  const err403 = Object.assign(new Error("Resource not accessible by integration"), {
+    status: 403,
+  });
 
   await resolveIncrementalReviewState({
     github: {
@@ -809,7 +746,7 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
   const { resolveIncrementalReviewState } = await loadEsm(
     ".github/scripts/automation-pr-review-state.mjs",
   );
-  const { CANONICAL_REVIEW_WORKFLOW_REF } = await loadEsm(
+  const { CANONICAL_REVIEW_WORKFLOW_REF, REVIEW_CALLER_PATH } = await loadEsm(
     "packages/automation-core/src/index.ts",
   );
   const tmp = makeTemporaryDirectory("inc-review-lookup-");
@@ -836,6 +773,8 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
   const reviewRun = (id, prNumber) => ({
     id,
     run_attempt: 1,
+    path: REVIEW_CALLER_PATH,
+    event: "pull_request",
     status: "completed",
     conclusion: "success",
     head_sha: priorHead,
@@ -883,10 +822,7 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
               },
             }),
             downloadArtifact: async () => ({
-              data: makeSingleEntryZip(
-                "review-state.json",
-                Buffer.from(JSON.stringify(state)),
-              ),
+              data: makeSingleEntryZip("review-state.json", Buffer.from(JSON.stringify(state))),
             }),
           },
           checks: {
@@ -896,8 +832,7 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
                   {
                     conclusion: "success",
                     head_sha: priorHead,
-                    details_url:
-                      "https://github.com/melodic-software/demo/actions/runs/5001/job/1",
+                    details_url: "https://github.com/melodic-software/demo/actions/runs/5001/job/1",
                     app: { slug: "github-actions" },
                   },
                 ],

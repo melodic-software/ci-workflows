@@ -7,7 +7,7 @@ import {
   runGate,
   runGateScript,
   UNPROVEN_EXIT_ANSWERS,
-} from "../merge-group-exit-fixture.mjs";
+} from "../../_review-verdict/merge-group-exit-fixture.mjs";
 import {
   evaluateExemptBot,
   evaluateVerdictComment,

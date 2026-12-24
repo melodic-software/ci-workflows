@@ -2,7 +2,8 @@ name: Zizmor
 description: >-
   Audit GitHub Actions workflows and composite actions with zizmor: one json-v1 run gated on
   its severity exit code and on zizmor ignores without a reason, every finding printed as an
-  error line, and an offline rerun when the GitHub API is out.
+  error line, and an offline rerun when the GitHub API is out. It also fails when
+  on-pull-request-review.yml uses `pull_request_target` together with a checkout or a `run:` step.
 
 inputs:
   paths:
@@ -93,8 +94,8 @@ runs:
         path: ${{ runner.temp }}/ci-workflows-release-cache/zizmor
         key: ${{ steps.zizmor-cache.outputs.cache-primary-key }}
 
-    - name: Ensure Node for options-json
-      if: ${{ inputs.install-only != 'true' && inputs.options-json != '' && inputs.options-json != '{}' }}
+    - name: Ensure Node
+      if: ${{ inputs.install-only != 'true' }}
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
@@ -113,3 +114,8 @@ runs:
         ZIZMOR_TOKEN: ${{ inputs.token }}
         OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"
+
+    - name: Check the review workflow's trigger
+      if: ${{ !cancelled() && inputs.install-only != 'true' }}
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/check-review-trigger.cjs"

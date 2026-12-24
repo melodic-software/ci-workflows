@@ -39,9 +39,8 @@ export function computeBaseReviewFlags(env, isAutoTier) {
       env.CODE_CARRIED_FORWARD !== "true",
     runSec: secEligible && !secSkip,
     secSkip,
-    secSkipReason: secCarriedForward ? "" : env.SEC_SKIP_REASON || "",
-    runSpec:
-      stageSelected(env, "spec-verify") && env.SPEC_EN === "true" && !specSkip,
+    secSkipReason: secEligible && secSkip ? env.SEC_SKIP_REASON || "" : "",
+    runSpec: stageSelected(env, "spec-verify") && env.SPEC_EN === "true" && !specSkip,
     specSkip,
     runTriage: stageSelected(env, "bugbot-triage", "external-reviewers"),
     runAutoMerge: stageSelected(env) && env.MERGE_EN === "true",
@@ -55,12 +54,8 @@ export function computeBaseReviewFlags(env, isAutoTier) {
  */
 export function handleSecurityCoverage(env) {
   const plan = JSON.parse(env.SECURITY_PLAN_JSON);
-  const runs =
-    computeBaseReviewFlags(plan, false).runSec && plan.SEC_DISABLED !== "true";
-  for (const dir of collectPolicyTargetDirs(
-    env.CONTEXT_DIR,
-    env.PARTITIONS_OUT_DIR,
-  )) {
+  const runs = computeBaseReviewFlags(plan, false).runSec && plan.SEC_DISABLED !== "true";
+  for (const dir of collectPolicyTargetDirs(env.CONTEXT_DIR, env.PARTITIONS_OUT_DIR)) {
     const file = path.join(dir, "manifest.json");
     if (!fs.existsSync(file)) continue;
     const manifest = JSON.parse(fs.readFileSync(file, "utf8"));

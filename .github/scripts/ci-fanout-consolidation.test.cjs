@@ -322,6 +322,7 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
           labels: [],
           user: { id: 1, login: "kyle-sexton" },
           author_association: "MEMBER",
+          base: { ref: "main", repo: { default_branch: "main" } },
           head: {
             ref: "feat",
             sha: "a".repeat(40),

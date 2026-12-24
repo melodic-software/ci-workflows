@@ -58,6 +58,13 @@ function isSameRepository(pr, repository, repositoryId) {
   return sameRepoName && sameRepoId;
 }
 
+function targetsDefaultBranch(pr, payload = {}) {
+  const defaultBranch = String(
+    payload.repository?.default_branch ?? pr.base?.repo?.default_branch ?? "",
+  ).trim();
+  return defaultBranch !== "" && String(pr.base?.ref ?? "").trim() === defaultBranch;
+}
+
 export function validateDispatchedPullRequest(
   pr,
   { repository, repositoryId, prNumber, inputHeadSha = "" },
@@ -76,6 +83,9 @@ export function validateDispatchedPullRequest(
   }
   if (!isSameRepository(pr, repository, repositoryId)) {
     return { proceed: false, reason: "cross-repository-pr" };
+  }
+  if (!targetsDefaultBranch(pr)) {
+    return { proceed: false, reason: "non-default-base" };
   }
   const headSha = String(pr.head?.sha ?? "");
   if (!SHA_RE.test(headSha)) {
@@ -189,10 +199,6 @@ export function evaluateReviewTrigger(options) {
   const authorId = pr.user?.id;
   const hasTrustedDependabotIds =
     senderId === DEPENDABOT_USER_ID && authorId === DEPENDABOT_USER_ID;
-  const defaultBranch = String(
-    payload.repository?.default_branch ?? pr.base?.repo?.default_branch ?? "",
-  ).trim();
-  const baseRef = String(pr.base?.ref ?? "").trim();
   if (eventName === "pull_request" && isDependabotSender) {
     return { proceed: false, reason: "dependabot-uses-pull-request-target" };
   }
@@ -202,8 +208,8 @@ export function evaluateReviewTrigger(options) {
   ) {
     return { proceed: false, reason: "pull-request-target-dependabot-only" };
   }
-  if (eventName === "pull_request_target" && (defaultBranch === "" || baseRef !== defaultBranch)) {
-    return { proceed: false, reason: "pull-request-target-non-default-base" };
+  if (!targetsDefaultBranch(pr, payload)) {
+    return { proceed: false, reason: "non-default-base" };
   }
 
   const untrusted = findUntrusted(pr, payload.sender, trustedIds);

@@ -2,7 +2,10 @@ import { appendFileSync, readFileSync } from "node:fs";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-import { queryPullRequestState, requireMergeGroupExit } from "../merge-group-exit.mjs";
+import {
+  queryPullRequestState,
+  requireMergeGroupExit,
+} from "../../_review-verdict/merge-group-exit.mjs";
 import {
   extractQueueScope,
   flattenPages,
@@ -11,7 +14,7 @@ import {
   isPlainObject,
   isPositiveInt,
   parseMergeGroupRef,
-} from "../merge-queue.mjs";
+} from "../../_review-verdict/merge-queue.mjs";
 
 export { extractQueueScope, parseMergeGroupRef };
 

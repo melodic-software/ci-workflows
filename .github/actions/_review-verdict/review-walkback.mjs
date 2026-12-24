@@ -1,4 +1,4 @@
-import { isPositiveInt } from "../merge-queue.mjs";
+import { isPositiveInt } from "./merge-queue.mjs";
 
 export const MAX_WALKBACK_RUNS = 20;
 
@@ -12,7 +12,7 @@ function inspectCandidateRun({ latestCheckRun, run }) {
   if (!isPositiveInt(run.check_suite_id)) {
     return { kind: "invalid_suite", run, verdictCheck: null };
   }
-  const verdictCheck = latestCheckRun(run.check_suite_id);
+  const verdictCheck = latestCheckRun(run);
   if (!verdictCheck) {
     return { kind: "verdictless", run, verdictCheck: null };
   }
@@ -22,20 +22,20 @@ function inspectCandidateRun({ latestCheckRun, run }) {
   return { kind: "verdict", run, verdictCheck };
 }
 
-function olderCandidateRuns(nonSkipped, latestId) {
-  if (!isPositiveInt(latestId)) return [];
+function olderCandidateRuns(nonSkipped, latest, isAfter) {
+  if (!isPositiveInt(latest.id)) return [];
   return nonSkipped
-    .filter((r) => isPositiveInt(r.id) && r.id < latestId)
-    .sort((a, b) => b.id - a.id);
+    .filter((r) => isPositiveInt(r.id) && isAfter(latest, r))
+    .sort((a, b) => (isAfter(a, b) ? -1 : 1));
 }
 
-export function resolveVerdictCandidate({ latestCheckRun, latest, nonSkipped }) {
+export function resolveVerdictCandidate({ latestCheckRun, latest, nonSkipped, isAfter }) {
   const latestInfo = inspectCandidateRun({ latestCheckRun, run: latest });
   let sawCancelled = latest.conclusion === "cancelled";
   if (latestInfo.kind !== "verdictless") {
     return { ...latestInfo, blockingPrId: latest.id ?? 0, sawCancelled };
   }
-  const olderRuns = olderCandidateRuns(nonSkipped, latest.id);
+  const olderRuns = olderCandidateRuns(nonSkipped, latest, isAfter);
   for (const older of olderRuns.slice(0, MAX_WALKBACK_RUNS)) {
     const info = inspectCandidateRun({ latestCheckRun, run: older });
     if (older.conclusion === "cancelled") sawCancelled = true;

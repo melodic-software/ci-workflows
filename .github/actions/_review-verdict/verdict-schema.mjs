@@ -1,4 +1,4 @@
-import { extractQueueScope, isPlainObject, isPositiveInt } from "../merge-queue.mjs";
+import { extractQueueScope, isPlainObject, isPositiveInt } from "./merge-queue.mjs";
 
 const VERDICT_MARKER = "<!-- automation-review-pull-request -->";
 const VERDICT_V1_RE = /^<!-- automation-review-pull-request:v1 ([^\r\n]+) -->$/u;
@@ -150,7 +150,13 @@ export function extractMergeQueuePrs(queuePayload, ownPr) {
   }));
 }
 
-function validateDimensionVerdict({ verdict, provenance, findings, exempt, allowCarriedForward }) {
+export function validateDimensionVerdict({
+  verdict,
+  provenance,
+  findings,
+  exempt,
+  allowCarriedForward,
+}) {
   if (exempt) return { ok: true, carriedForward: "" };
   const prov = provenance ?? "";
   if (prov.startsWith("carried-forward:")) {
@@ -168,7 +174,7 @@ function validateDimensionVerdict({ verdict, provenance, findings, exempt, allow
   return { ok: false, carriedForward: "" };
 }
 
-export function parseVerdictComment(body) {
+function parseVerdictComment(body) {
   const lines = String(body ?? "")
     .split("\n")
     .map((line) => line.replace(/\r$/u, ""));

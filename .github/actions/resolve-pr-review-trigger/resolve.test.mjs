@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import process from "node:process";
 import { test } from "node:test";
+
 import {
   evaluateReviewTrigger,
   main,
@@ -25,6 +26,7 @@ function openPr(overrides = {}) {
     state: "open",
     draft: false,
     labels: [],
+    base: { ref: "main", sha: SHA_B, repo: { default_branch: "main" } },
     head: {
       sha: SHA_A,
       repo: { full_name: REPO, id: Number(REPO_ID) },
@@ -93,14 +95,8 @@ test("validateDispatchedPullRequest rejects closed, draft, held, cross-repo, and
     [{ state: "closed" }, "pull-request-not-open"],
     [{ draft: true }, "draft-pr"],
     [{ labels: [{ name: "Do-Not-Merge" }] }, "hold-label-present"],
-    [
-      { head: { sha: SHA_A, repo: { full_name: "fork/repo", id: 999 } } },
-      "cross-repository-pr",
-    ],
-    [
-      { head: { sha: SHA_B, repo: { full_name: REPO, id: Number(REPO_ID) } } },
-      "head-sha-mismatch",
-    ],
+    [{ head: { sha: SHA_A, repo: { full_name: "fork/repo", id: 999 } } }, "cross-repository-pr"],
+    [{ head: { sha: SHA_B, repo: { full_name: REPO, id: Number(REPO_ID) } } }, "head-sha-mismatch"],
   ]) {
     assert.equal(
       validateDispatchedPullRequest(openPr(overrides), {
@@ -142,7 +138,6 @@ function syncOptions({
       sender,
       pull_request: openPr({
         user: author,
-        base: { sha: SHA_B },
         head: {
           sha: SHA_A,
           ref,
@@ -187,10 +182,7 @@ test("a sync pull request stays unreviewed without an exemption file at its base
   const { request, routes } = fakeGitHub({
     files: [{ filename: "src/app.ts" }],
   });
-  assert.deepEqual(
-    await resolveReviewTrigger(syncOptions(), request),
-    NOT_REVIEWED,
-  );
+  assert.deepEqual(await resolveReviewTrigger(syncOptions(), request), NOT_REVIEWED);
   assert.deepEqual(routes, [
     `/repos/${REPO}/contents/.github/standards-sync-review-exempt.json?ref=${SHA_B}`,
   ]);
@@ -202,24 +194,14 @@ const docs = (count) =>
   }));
 
 for (const [name, files, changedFiles, expected] of [
-  [
-    "every file is exempt",
-    [{ filename: "docs/x.md" }, { filename: "a.lock" }],
-    2,
-    NOT_REVIEWED,
-  ],
+  ["every file is exempt", [{ filename: "docs/x.md" }, { filename: "a.lock" }], 2, NOT_REVIEWED],
   [
     "one file is not exempt",
     [{ filename: "docs/x.md" }, { filename: "src/app.ts" }],
     2,
     NEEDS_REVIEW,
   ],
-  [
-    "a path only contains an exempt one",
-    [{ filename: "src/docs/x.md" }],
-    1,
-    NEEDS_REVIEW,
-  ],
+  ["a path only contains an exempt one", [{ filename: "src/docs/x.md" }], 1, NEEDS_REVIEW],
   [
     "a file is renamed from outside the exempt paths",
     [
@@ -257,10 +239,7 @@ for (const [name, files, changedFiles, expected] of [
   test(`sync pull request: ${name}`, async () => {
     const { request } = fakeGitHub({ exemptions: EXEMPT_DOCS, files });
     assert.deepEqual(
-      await resolveReviewTrigger(
-        syncOptions({ changed_files: changedFiles }),
-        request,
-      ),
+      await resolveReviewTrigger(syncOptions({ changed_files: changedFiles }), request),
       expected,
     );
   });
@@ -279,10 +258,7 @@ for (const exemptions of [
     const { request, routes } = fakeGitHub({ exemptions, files: docs(1) });
     const write = process.stdout.write.bind(process.stdout);
     const stdout = t.mock.method(process.stdout, "write", write);
-    assert.deepEqual(
-      await resolveReviewTrigger(syncOptions(), request),
-      NEEDS_REVIEW,
-    );
+    assert.deepEqual(await resolveReviewTrigger(syncOptions(), request), NEEDS_REVIEW);
     const warnings = stdout.mock.calls
       .map((call) => String(call.arguments[0]))
       .filter((line) => line.startsWith("::warning "));
@@ -303,11 +279,7 @@ for (const [name, overrides, expected] of [
     { labels: [{ name: "do-not-merge" }] },
     { proceed: false, reason: "hold-label-present" },
   ],
-  [
-    "a pull_request_target event",
-    { eventName: "pull_request_target" },
-    NOT_REVIEWED,
-  ],
+  ["a pull_request_target event", { eventName: "pull_request_target" }, NOT_REVIEWED],
   [
     "a person's pull request from the sync branch",
     { author: MEMBER },
@@ -319,18 +291,41 @@ for (const [name, overrides, expected] of [
       exemptions: EXEMPT_DOCS,
       files: [{ filename: "src/app.ts" }],
     });
-    assert.deepEqual(
-      await resolveReviewTrigger(syncOptions(overrides), request),
-      expected,
-    );
+    assert.deepEqual(await resolveReviewTrigger(syncOptions(overrides), request), expected);
     assert.deepEqual(routes, []);
   });
 }
 
+for (const base of [
+  { ref: "feat/parent", repo: { default_branch: "main" } },
+  { ref: "main" },
+  undefined,
+]) {
+  test(`a pull request into base ${JSON.stringify(base)} is not reviewed`, () => {
+    const refused = { proceed: false, reason: "non-default-base" };
+    assert.deepEqual(
+      evaluateReviewTrigger({
+        eventName: "pull_request",
+        repository: REPO,
+        repositoryId: REPO_ID,
+        payload: { action: "opened", pull_request: openPr({ base }) },
+      }),
+      refused,
+    );
+    assert.deepEqual(
+      validateDispatchedPullRequest(openPr({ base }), {
+        repository: REPO,
+        repositoryId: REPO_ID,
+        prNumber: "42",
+        inputHeadSha: SHA_A,
+      }),
+      refused,
+    );
+  });
+}
+
 const require = createRequire(import.meta.url);
-const {
-  makeTemporaryDirectory,
-} = require("../../scripts/temporary-directories.cjs");
+const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 const {
   LANES_BOT,
   LISTED_PERSON,
@@ -342,9 +337,7 @@ const OUTSIDER = { id: 99, login: "someone" };
 
 async function run(t, { sender, user, association, ...env }) {
   const dir = makeTemporaryDirectory("review-trigger-");
-  const [eventFile, outputFile] = ["event.json", "output"].map((name) =>
-    path.join(dir, name),
-  );
+  const [eventFile, outputFile] = ["event.json", "output"].map((name) => path.join(dir, name));
   writeFileSync(
     eventFile,
     JSON.stringify({
@@ -388,11 +381,7 @@ for (const [name, pull, reason] of [
     { user: LISTED, sender: LISTED, association: "CONTRIBUTOR" },
     "ok",
   ],
-  [
-    "a listed app",
-    { user: LANES, sender: LANES, association: "CONTRIBUTOR" },
-    "ok",
-  ],
+  ["a listed app", { user: LANES, sender: LANES, association: "CONTRIBUTOR" }, "ok"],
   [
     "a listed app that pushes to a member's pull request",
     { user: MEMBER, sender: LANES, association: "MEMBER" },
@@ -428,9 +417,7 @@ for (const [name, pull, reason] of [
       reason === "ok" ? [] : [String(OUTSIDER.id)],
     );
     assert.equal(
-      result.lines.some((line) =>
-        line.includes("neither an organization member"),
-      ),
+      result.lines.some((line) => line.includes("neither an organization member")),
       reason === "untrusted-author",
     );
   });
