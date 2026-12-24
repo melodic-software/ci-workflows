@@ -124,7 +124,7 @@ test("mutation payloads default to a file named after the kind", async () => {
   });
 });
 
-test("checks-outcome-payload omits unset checks and reads a blank optional one as skipped", async () => {
+test("checks-outcome-payload omits unset checks and reads a blank one as skipped", async () => {
   const { text } = await stage("checks-outcome-payload", {
     DETECT: "success",
     TYPOS: "",
@@ -140,8 +140,8 @@ test("checks-outcome-payload omits unset checks and reads a blank optional one a
       configPath: "automation.json",
       outcomes: {
         "change-detection": "success",
-        typos: "",
-        "policy-ratchets": "",
+        typos: "skipped",
+        "policy-ratchets": "skipped",
         "managed-files-guard": "skipped",
         zizmor: "failure",
         biome: "success",
