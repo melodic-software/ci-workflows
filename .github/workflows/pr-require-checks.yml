@@ -89,7 +89,6 @@ jobs:
               **/action.yaml
             selector-contract:
               .github/**
-              .lefthook/**
               .node-version
               .npmrc
               automation.json
@@ -111,6 +110,8 @@ jobs:
               .github/actions/_shared/workflow-command.*
               .github/actions/download-standards/**
               .github/workflows/pr-audit-workflows.yml
+              .github/workflows/run-checks.yml
+              .github/actions/resolve-run-checks-options/**
             lua:
               .github/workflows/pr-require-checks.yml
               .github/workflows/_pr-test-contracts.yml
@@ -166,7 +167,7 @@ jobs:
     uses: $/.github/workflows/run-checks.yml
     with:
       run-zizmor: true
-      options-json: '{"zizmor-paths":".github","knip-mode":"auto"}'
+      options-json: '{"zizmor-paths":".github"}'
       filters: |
         markdown:
           .github/**

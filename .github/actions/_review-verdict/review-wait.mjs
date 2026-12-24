@@ -6,7 +6,7 @@ const ACTIVE_REVIEW_STATUSES = new Set([
   "requested",
 ]);
 
-export const REVIEW_WAIT_EVENTS = Object.freeze([
+const REVIEW_WAIT_EVENTS = Object.freeze([
   "com.github.pull_request.check_suite.status.changed.v1",
   "com.github.pull_request.comment.created.v1",
   "com.github.pull_request.head.changed.v1",
