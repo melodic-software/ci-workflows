@@ -5,8 +5,8 @@ description: >-
   melodic-software/standards as the `standards_repository` in its
   source-control.yaml, the line that makes the shared policy apply. A
   standards-sync PR is instead verified to hold exactly what sync-manifest
-  apply produces at the standards commit that its App-signed commit names, plus
-  at most an advance of its locked ci-workflows commit and of official actions'
+  apply produces at the standards commit named in the message of its
+  App-authored, GitHub-signed commit, plus at most an advance of its locked ci-workflows commit and of official actions'
   locked tags. That commit must be on standards main and not older than the one
   the last merged sync PR was made from, so a sync PR stays valid when standards
   main moves on while it waits. A repository of the standards owner that the manifest does not list fails. Callers reference
