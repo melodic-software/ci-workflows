@@ -21,16 +21,22 @@ on:
     outputs:
       proceed:
         description: "`true` when the review workflow should execute."
-        value: ${{ jobs.resolve-review-trigger.outputs.proceed || jobs.resolve-dependabot-review.outputs.proceed }}
+        value: ${{ jobs.resolve-review-trigger.outputs.proceed || jobs.resolve-workflow-run-review.outputs.proceed || jobs.resolve-dependabot-review.outputs.proceed }}
       reason:
         description: Machine-readable gate decision reason.
-        value: ${{ jobs.resolve-review-trigger.outputs.reason || jobs.resolve-dependabot-review.outputs.reason }}
+        value: ${{ jobs.resolve-review-trigger.outputs.reason || jobs.resolve-workflow-run-review.outputs.reason || jobs.resolve-dependabot-review.outputs.reason }}
       pr-number:
         description: Resolved positive integer pull request number.
-        value: ${{ jobs.resolve-review-trigger.outputs.pr-number || jobs.resolve-dependabot-review.outputs.pr-number }}
+        value: ${{ jobs.resolve-review-trigger.outputs.pr-number || jobs.resolve-workflow-run-review.outputs.pr-number || jobs.resolve-dependabot-review.outputs.pr-number }}
       head-sha:
         description: Resolved 40-hex pull request head commit SHA.
-        value: ${{ jobs.resolve-review-trigger.outputs.head-sha || jobs.resolve-dependabot-review.outputs.head-sha }}
+        value: ${{ jobs.resolve-review-trigger.outputs.head-sha || jobs.resolve-workflow-run-review.outputs.head-sha || jobs.resolve-dependabot-review.outputs.head-sha }}
+      pr-author:
+        description: Resolved pull request author login (empty when `proceed` is `false`).
+        value: ${{ jobs.resolve-review-trigger.outputs.pr-author || jobs.resolve-workflow-run-review.outputs.pr-author || jobs.resolve-dependabot-review.outputs.pr-author }}
+      head-ref:
+        description: Resolved pull request head branch name (empty when `proceed` is `false`).
+        value: ${{ jobs.resolve-review-trigger.outputs.head-ref || jobs.resolve-workflow-run-review.outputs.head-ref || jobs.resolve-dependabot-review.outputs.head-ref }}
 
 permissions: {}
 
@@ -48,6 +54,8 @@ jobs:
       reason: ${{ steps.resolve.outputs.reason }}
       pr-number: ${{ steps.resolve.outputs.pr-number }}
       head-sha: ${{ steps.resolve.outputs.head-sha }}
+      pr-author: ${{ steps.resolve.outputs.pr-author }}
+      head-ref: ${{ steps.resolve.outputs.head-ref }}
     steps:
       - name: Evaluate review trigger and resolve head SHA
         id: resolve
@@ -57,6 +65,32 @@ jobs:
           verify-proceed: ${{ inputs.verify-proceed }}
           pr-number: ${{ inputs.pr-number }}
           head-sha: ${{ inputs.head-sha }}
+          token: ${{ github.token }}
+
+  resolve-workflow-run-review:
+    name: Resolve Workflow Run Review
+    if: >-
+      ${{ github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.actor.login != 'dependabot[bot]' }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      pull-requests: read
+    outputs:
+      proceed: ${{ steps.resolve.outputs.proceed }}
+      reason: ${{ steps.resolve.outputs.reason }}
+      pr-number: ${{ steps.resolve.outputs.pr-number }}
+      head-sha: ${{ steps.resolve.outputs.head-sha }}
+      pr-author: ${{ steps.resolve.outputs.pr-author }}
+      head-ref: ${{ steps.resolve.outputs.head-ref }}
+    steps:
+      - name: Resolve the pull request whose checks passed
+        id: resolve
+        uses: $/.github/actions/resolve-pr-review-trigger
+        with:
+          event-name: ${{ github.event_name }}
           token: ${{ github.token }}
 
   resolve-dependabot-review:
@@ -76,6 +110,8 @@ jobs:
       reason: ${{ steps.resolve.outputs.reason }}
       pr-number: ${{ steps.resolve.outputs.pr-number }}
       head-sha: ${{ steps.resolve.outputs.head-sha }}
+      pr-author: ${{ steps.resolve.outputs.pr-author }}
+      head-ref: ${{ steps.resolve.outputs.head-ref }}
     steps:
       - name: Resolve the update that Dependabot pushed
         id: resolve

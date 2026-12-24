@@ -65,17 +65,25 @@ test("workflow_dispatch refuses malformed non-empty inputHeadSha", () => {
 });
 
 test("validateDispatchedPullRequest accepts an open, non-draft, unheld, same-repo PR at matching head", () => {
-  const res = validateDispatchedPullRequest(openPr(), {
-    repository: REPO,
-    repositoryId: REPO_ID,
-    prNumber: "42",
-    inputHeadSha: SHA_A,
-  });
+  const res = validateDispatchedPullRequest(
+    openPr({
+      user: MEMBER,
+      head: { sha: SHA_A, ref: "feat/demo", repo: { full_name: REPO, id: Number(REPO_ID) } },
+    }),
+    {
+      repository: REPO,
+      repositoryId: REPO_ID,
+      prNumber: "42",
+      inputHeadSha: SHA_A,
+    },
+  );
   assert.deepEqual(res, {
     proceed: true,
     reason: "dispatch",
     prNumber: "42",
     headSha: SHA_A,
+    prAuthor: "kyle-sexton",
+    headRef: "feat/demo",
   });
 });
 
@@ -116,6 +124,8 @@ const NEEDS_REVIEW = {
   reason: "standards-sync-needs-review",
   prNumber: "42",
   headSha: SHA_A,
+  prAuthor: "melodic-standards-sync[bot]",
+  headRef: "chore/standards-sync",
   needsHeadLookup: false,
   needsPullRequestCheck: false,
 };
@@ -283,7 +293,7 @@ for (const [name, overrides, expected] of [
   [
     "a person's pull request from the sync branch",
     { author: MEMBER },
-    { ...NEEDS_REVIEW, reason: "ok" },
+    { ...NEEDS_REVIEW, reason: "ok", prAuthor: "kyle-sexton" },
   ],
 ]) {
   test(`${name} never reads the exemption file`, async () => {
@@ -367,7 +377,13 @@ async function run(t, { sender, user, association, ...env }) {
       .split("\n")
       .map((line) => line.split("=")),
   );
-  return { proceed: output.proceed, reason: output.reason, lines };
+  return {
+    proceed: output.proceed,
+    reason: output.reason,
+    prAuthor: output["pr-author"],
+    headRef: output["head-ref"],
+    lines,
+  };
 }
 
 for (const [name, pull, reason] of [
@@ -436,8 +452,19 @@ test("the start of a review fails when the list cannot be read", async (t) => {
 });
 
 test("a dispatched review does not need the list", async (t) => {
-  t.mock.method(globalThis, "fetch", async () => Response.json(openPr()));
-  const { proceed } = await run(t, {
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json(
+      openPr({
+        user: MEMBER,
+        head: {
+          sha: SHA_A,
+          ref: "version-bump/biome",
+          repo: { full_name: REPO, id: Number(REPO_ID) },
+        },
+      }),
+    ),
+  );
+  const { proceed, prAuthor, headRef } = await run(t, {
     EVENT_NAME: "workflow_dispatch",
     GITHUB_REF: "refs/heads/main",
     INPUT_PR_NUMBER: "42",
@@ -445,4 +472,13 @@ test("a dispatched review does not need the list", async (t) => {
     VERIFY_PROCEED: "true",
   });
   assert.equal(proceed, "true");
+  assert.equal(prAuthor, "kyle-sexton");
+  assert.equal(headRef, "version-bump/biome");
+});
+
+test("stop outputs clear pr-author and head-ref", async (t) => {
+  const result = await run(t, { user: OUTSIDER, sender: OUTSIDER, association: "NONE" });
+  assert.equal(result.proceed, "false");
+  assert.equal(result.prAuthor, "");
+  assert.equal(result.headRef, "");
 });

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 
-import { DAILY_HEAD_LIMIT } from "./dependabot-review.mjs";
+import { DAILY_HEAD_LIMIT, resolveDependabotReview } from "./dependabot-review.mjs";
 import { resolveReviewTrigger } from "./resolve.mjs";
 
 const require = createRequire(import.meta.url);
@@ -60,7 +60,7 @@ const pull = (overrides = {}) => ({
   labels: [],
   title: `build: bump ${DEPENDENCY} from 6.0.0 to 7.0.0`,
   body: "",
-  user: { id: DEPENDABOT_ID },
+  user: { id: DEPENDABOT_ID, login: "dependabot[bot]" },
   head: { sha: HEAD, ref: BRANCH, repo: { full_name: REPO, id: REPO_ID } },
   base: { ref: "main", sha: "b".repeat(40), repo: { default_branch: "main" } },
   ...overrides,
@@ -131,9 +131,34 @@ test("a Dependabot update that the policy sends to an AI review gets one at its 
     reason: "dependabot-review",
     prNumber: "42",
     headSha: HEAD,
+    prAuthor: "dependabot[bot]",
+    headRef: BRANCH,
   });
   assert.ok(routes[0].endsWith(`&head=melodic-software:${BRANCH}`));
   assert.ok(routes.at(-1).includes("created=>=2026-12-22T12:00:00Z"));
+});
+
+test("completed Dependabot workflow_run must succeed while requested stays backwards-compatible", async () => {
+  for (const conclusion of ["failure", "cancelled", "timed_out", null]) {
+    const { decision, routes } = await resolve({
+      run: { status: "completed", conclusion },
+    });
+    assert.deepEqual(decision, { proceed: false, reason: "checks-not-successful" });
+    assert.deepEqual(routes, []);
+  }
+  const succeeded = await resolve({
+    run: { status: "completed", conclusion: "success" },
+  });
+  assert.equal(succeeded.decision.proceed, true);
+  assert.equal(succeeded.decision.reason, "dependabot-review");
+  assert.equal(succeeded.decision.prAuthor, "dependabot[bot]");
+  assert.equal(succeeded.decision.headRef, BRANCH);
+
+  const requested = await resolve({
+    run: { status: "requested", conclusion: null },
+  });
+  assert.equal(requested.decision.proceed, true);
+  assert.equal(requested.decision.reason, "dependabot-review");
 });
 
 test("no review starts, and nothing is read, where the reviews of Dependabot updates are off", async () => {
@@ -159,7 +184,7 @@ test("only the current head of an open, unheld Dependabot pull request into the 
   const head = pull().head;
   for (const [scenario, reason] of [
     [{ run: { event: "workflow_dispatch" } }, "not-a-dependabot-push"],
-    [{ run: { actor: { id: 1 } } }, "not-a-dependabot-push"],
+    [{ run: { actor: { id: 1 } } }, "checks-not-successful"],
     [{ pr: pull({ user: { id: 1 } }) }, none],
     [{ pr: pull({ head: { ...head, sha: "c".repeat(40) } }) }, none],
     [{ pr: pull({ base: { ...pull().base, ref: "release" } }) }, none],
@@ -234,8 +259,26 @@ test("runs that somebody else caused, also from a fork branch dependabot/x, use 
   const { decision, routes } = await resolve({ runs: otherRuns(DAILY_HEAD_LIMIT, { id: 1 }) });
   assert.equal(decision.reason, "dependabot-review");
   assert.ok(routes.at(-1).includes("event=workflow_run&actor=dependabot[bot]&"));
-  const run = { actor: { id: 1 }, head_branch: "dependabot/x" };
-  assert.equal(await reasonOf({ run }), "not-a-dependabot-push");
+  const direct = await resolveDependabotReview({
+    request: async () => {
+      throw new Error("should not call API");
+    },
+    repository: REPO,
+    payload: {
+      workflow_run: {
+        event: "pull_request",
+        actor: { id: 1 },
+        head_branch: "dependabot/x",
+        head_sha: HEAD,
+      },
+    },
+    policyText: POLICY,
+    runId: RUN_ID,
+    validate: () => ({ proceed: true }),
+    isDependabotReviewEnabled: true,
+    now: NOW,
+  });
+  assert.deepEqual(direct, { proceed: false, reason: "not-a-dependabot-push" });
 });
 
 test("data that cannot be read starts no review", async () => {

@@ -1,6 +1,8 @@
 import { createRequire } from "node:module";
 import process from "node:process";
 
+import { readAll } from "./eligibility.mjs";
+
 const require = createRequire(import.meta.url);
 const {
   DEPENDABOT_ID,
@@ -18,18 +20,6 @@ export const DAILY_HEAD_LIMIT = 30;
 
 const stop = (reason) => ({ proceed: false, reason });
 const warn = (text) => process.stdout.write(`::warning::${text}\n`);
-
-async function readAll(request, route) {
-  const items = [];
-  let page = [];
-  do {
-    const number = items.length / PAGE_SIZE + 1;
-    const response = await request(`${route}?per_page=${PAGE_SIZE}&page=${number}`);
-    page = await response.json();
-    items.push(...page);
-  } while (page.length === PAGE_SIZE);
-  return items;
-}
 
 async function findPullRequest({ request, repository, workflowRun }) {
   const [owner] = repository.split("/");
