@@ -158,12 +158,18 @@ export async function judgeReaders(sources: Sources): Promise<Verdict[]> {
   return verdicts;
 }
 
-function findPluginFolders(node: unknown): string[] {
+function findPluginPatterns(node: unknown): string[] {
   if (typeof node !== "object" || node === null) return [];
-  const { repository, "sparse-checkout": folders } = node as Record<string, unknown>;
-  return repository === PLUGINS && typeof folders === "string"
-    ? folders.split("\n").filter(Boolean)
-    : Object.values(node).flatMap(findPluginFolders);
+  const {
+    repository,
+    "sparse-checkout": paths,
+    "sparse-checkout-cone-mode": isFolders = true,
+  } = node as Record<string, unknown>;
+  if (repository !== PLUGINS || typeof paths !== "string") {
+    return Object.values(node).flatMap(findPluginPatterns);
+  }
+  const lines = paths.split("\n").filter(Boolean);
+  return isFolders ? lines.map((folder) => `/${folder}/`) : lines;
 }
 
 export function clonePlugins(standards: string, scratch: string): string {
@@ -173,8 +179,8 @@ export function clonePlugins(standards: string, scratch: string): string {
     repository: STANDARDS,
     mentions: PLUGINS,
   });
-  const folders = [...workflows.values()].flatMap(findPluginFolders);
-  return callerBreaks.cloneCaller(PLUGINS, scratch, folders);
+  const patterns = [...workflows.values()].flatMap(findPluginPatterns);
+  return callerBreaks.cloneCaller(PLUGINS, scratch, patterns);
 }
 
 export function installPackages(standards: string): void {
