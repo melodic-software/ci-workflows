@@ -10,11 +10,12 @@ description: >-
   first two. The oldest release that fixes the GitHub-reviewed security advisories on the pinned
   version skips the cooldown, and any newer one still waits; advisoryPackage names the package to
   look up when it is not the source's own. trustTier sets how far a tool's publisher is trusted:
-  a verified bump of an own, platform or ecosystem tool can auto-merge without AI review, unless
-  it changes the first version number, an installer fact or the provenance; a community tool, the
-  default unless class is own, waits for that review. requireImage on a source drops newer
-  releases whose version has no tag in the named image. An entry with each becomes one tool per
-  record of a list: where selects the records, and overrides sets keys for one record.
+  a verified bump of an own, platform or ecosystem tool can auto-merge without AI review unless it
+  changes the first version number; a community tool, the default unless class is own, waits for
+  a clean review. A bump that changes an installer fact or the provenance never auto-merges, also
+  after a clean review: a person merges it. requireImage on a source drops newer releases whose
+  version has no tag in the named image. An entry with each becomes one tool per record of a list:
+  where selects the records, and overrides sets keys for one record.
 
 inputs:
   command:

@@ -2,13 +2,15 @@ name: Check Comment Markers
 description: >-
   Scan code comments for deferred-work markers (TODO/FIXME/HACK/XXX) and
   issue-tracker references. Uses the bundled organization policy by default;
-  callers may supply a complete replacement.
+  callers may supply their own.
 
 inputs:
   patterns-file:
     description: >-
-      Optional path to a complete replacement comment-hygiene policy library in
-      the caller repo. Empty uses the policy bundled with this action.
+      Optional path to a declarative JSON policy in the caller repo that
+      replaces the bundled one. Empty uses the policy bundled with this action.
+      Its rules see only comment lines that hold TODO, FIXME, HACK, XXX,
+      cc-issue or an issue-style number such as #12, GH-12 or fixes 12.
     default: ''
   extensions:
     description: >-
