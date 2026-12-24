@@ -74,6 +74,14 @@ test("a listed path is found by its old and its new name, in any letter case of 
   assert.equal(await listed([file(`${code}x/../y`.slice(9))]), null);
 });
 
+test("the central job leaves the files beside the list of trusted accounts to a session", async () => {
+  const beside = "components/trusted-actors/trusted-actors.schema.json";
+  assert.deepEqual(await listed([file(beside)], { fullName: "melodic-software/standards" }), {
+    path: beside,
+    group: "session",
+  });
+});
+
 test("a file that waits for the owner wins over one a session may merge", async () => {
   const owner = "components/trusted-actors/trusted-actors.json";
   assert.deepEqual(
@@ -84,13 +92,21 @@ test("a file that waits for the owner wins over one a session may merge", async 
   );
 });
 
+test("only the list of trusted accounts waits for the owner in a public repository", () => {
+  const lists = [RULES.everyRepository, ...Object.values(RULES.repositories)];
+  assert.deepEqual(
+    lists.flatMap(({ owner }) => owner),
+    ["components/trusted-actors/trusted-actors.json"],
+  );
+});
+
 for (const [name, group] of [
-  [".github/merge-paths.json", "owner"],
-  ["docs/review/policy.md", "owner"],
-  ["REVIEW.md", "owner"],
-  ["review-policy.md", "owner"],
-  ["src/a/REVIEW-POLICY.md", "owner"],
-  [".github/CODEOWNERS", "owner"],
+  [".github/merge-paths.json", "session"],
+  ["docs/review/policy.md", "session"],
+  ["REVIEW.md", "session"],
+  ["review-policy.md", "session"],
+  ["src/a/REVIEW-POLICY.md", "session"],
+  [".github/CODEOWNERS", "session"],
   [".github/version-bump/policy.yaml", "session"],
   [".github/workflows/on-pull-request-review.yml", "session"],
   [".github/workflows/pr-check-contract.yml", "session"],
@@ -103,7 +119,7 @@ for (const [name, group] of [
   });
 }
 
-test("every edit of a review rule that the review itself reports waits for the owner", async () => {
+test("the central job leaves every review rule that the review itself reports to a session", async () => {
   const { detectPolicySelfEdit } = await import("#automation-core/capabilities/policy-cascade");
   for (const name of [
     "docs/review/a/b.md",
@@ -118,7 +134,7 @@ test("every edit of a review rule that the review itself reports waits for the o
     assert.equal(detectPolicySelfEdit([name]).policySelfEdit, true, name);
     assert.deepEqual(await listed([file(name)], { fullName: "acme/app" }), {
       path: name,
-      group: "owner",
+      group: "session",
     });
   }
 });
@@ -187,20 +203,20 @@ for (const [label, before, after, held] of [
   ],
   ["another layout", review(true), `${review(true)}\n`, false],
 ]) {
-  test(`${label} in automation.json ${held ? "waits for the owner" : "does not hold"}`, async () => {
+  test(`${label} in automation.json ${held ? "is left to a session" : "does not hold"}`, async () => {
     const options = settings(before, after);
     assert.deepEqual(
       await listed([file("automation.json")], options),
-      held ? { path: "automation.json", group: "owner" } : null,
+      held ? { path: "automation.json", group: "session" } : null,
     );
   });
 }
 
-test("both places of the settings file wait for the owner when a review is switched off", async () => {
+test("both places of the settings file are left to a session when a review is switched off", async () => {
   const { CONFIG_PROBE_CANDIDATES } = await import("../run-automation-core/commands/shared.ts");
   assert.deepEqual(RULES.automationSettings.paths, [...CONFIG_PROBE_CANDIDATES]);
   for (const name of CONFIG_PROBE_CANDIDATES) {
-    const held = { path: name, group: "owner" };
+    const held = { path: name, group: "session" };
     for (const [before, after, expected] of [
       [undefined, review(false), held],
       [review(true), undefined, held],

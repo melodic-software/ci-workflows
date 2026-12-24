@@ -126,7 +126,7 @@ async function findListedPath({ github, repo, mergeBase, headSha, files, rules }
     Promise.all([mergeBase, headSha].map((ref) => readText({ github, repo, path, ref })));
   for (const path of RULES.automationSettings.paths) {
     if (names.includes(path) && changesReviewSettings(...(await versions(path)))) {
-      return { path, group: "owner" };
+      return { path, group: "session" };
     }
   }
   if (listed) return listed;
