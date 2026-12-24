@@ -254,3 +254,26 @@ esac
     "false",
   );
 });
+
+test("a sync stops when the list of managed files can't be read", () => {
+  const tmp = makeTemporaryDirectory("sync-dest-paths-");
+  const distribution = path.join(tmp, ".standards-src", "distribution");
+  fs.mkdirSync(distribution, { recursive: true });
+  fs.writeFileSync(path.join(distribution, "sync-manifest.sh"), '[[ "$1" != dest-paths ]]\n');
+  const result = spawnSync(
+    "bash",
+    [path.join(__dirname, "../actions/apply-sync-components/apply.sh")],
+    {
+      cwd: tmp,
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        RUNNER_TEMP: tmp,
+        MANIFEST: "distribution/sync-manifest.yml",
+        TARGET: "melodic-software/example",
+        GITHUB_OUTPUT: path.join(tmp, "github-output"),
+      },
+    },
+  );
+  assert.equal(result.status, 1, result.stderr);
+});

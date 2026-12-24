@@ -39,7 +39,10 @@ for item in "${selected[@]}"; do
 done
 
 list_tracked() {
-  git ls-files -z -- "$@"
+  local into="$1"
+  shift
+  collect_paths "check-estate-extras: git could not list the tracked files; its error is above. Fix that error: this action needs a readable checkout of the repository. Skipping the check is not a fix." \
+    "$into" git ls-files -z -- "$@"
 }
 
 failures=0
@@ -48,6 +51,8 @@ trap '[[ -n "$chezmoi_work" && -d "$chezmoi_work" ]] && rm -rf -- "$chezmoi_work
 
 # shellcheck source=../_shared/workflow-command.sh
 source "$SHARED_DIR/workflow-command.sh"
+# shellcheck source=../_shared/shell-files.sh
+source "$SHARED_DIR/shell-files.sh"
 
 record_finding() {
   local tool="$1"
@@ -63,7 +68,7 @@ record_finding() {
 
 run_awk() {
   local -a files=()
-  mapfile -d '' -t files < <(list_tracked '*.awk')
+  list_tracked files '*.awk'
   ((${#files[@]} > 0)) || return 0
   if ! command -v gawk >/dev/null 2>&1; then
     record_finding awk "gawk is required to lint ${#files[@]} tracked .awk file(s)"
@@ -80,7 +85,7 @@ run_awk() {
 
 run_sql() {
   local -a files=()
-  mapfile -d '' -t files < <(list_tracked '*.sql')
+  list_tracked files '*.sql'
   ((${#files[@]} > 0)) || return 0
   local sqruff_bin="" install_out="" output=""
   if command -v sqruff >/dev/null 2>&1; then
@@ -111,7 +116,7 @@ run_sql() {
 
 run_systemd() {
   local -a files=()
-  mapfile -d '' -t files < <(list_tracked '*.service' '*.timer')
+  list_tracked files '*.service' '*.timer'
   ((${#files[@]} > 0)) || return 0
   if ! command -v systemd-analyze >/dev/null 2>&1; then
     record_finding systemd "systemd-analyze is required to verify ${#files[@]} systemd unit file(s)"
@@ -128,7 +133,7 @@ run_systemd() {
 
 run_chezmoi() {
   local -a files=()
-  mapfile -d '' -t files < <(list_tracked '*.tmpl')
+  list_tracked files '*.tmpl'
   ((${#files[@]} > 0)) || return 0
   if ! command -v chezmoi >/dev/null 2>&1; then
     record_finding chezmoi "chezmoi is required to validate ${#files[@]} template file(s)"

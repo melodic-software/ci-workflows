@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import path from "node:path";
 import { describe, test } from "node:test";
 
 import { buildSimulatedBillingSummary } from "./billing.ts";
@@ -161,4 +163,17 @@ test("the repository list follows the next link among several links and stops wi
   });
   await client.listOrgRepositoryVisibility("example");
   assert.deepEqual(requested, [first, `${base}/two`]);
+});
+
+test("an error message of several lines stays one annotation", () => {
+  const { status, stderr } = spawnSync(
+    process.execPath,
+    [path.join(import.meta.dirname, "cli.ts")],
+    { encoding: "utf8", env: { UTC_NOW: "first\nsecond" } },
+  );
+  assert.equal(status, 1);
+  assert.match(
+    stderr,
+    /^::error::reconcile-ci-budget-failover: Invalid UTC timestamp 'first%0Asecond'$/mu,
+  );
 });

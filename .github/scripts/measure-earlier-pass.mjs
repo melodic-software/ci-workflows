@@ -11,6 +11,8 @@ const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 const MAX_AGE = 60 * MINUTE;
 const PAGE = 100;
+const SECOND = 1000;
+const MAX_RESULTS = 1000;
 
 // https://docs.github.com/en/billing/reference/actions-runner-pricing
 const DOLLARS_PER_MINUTE = { "ubuntu-slim": 0.002, "ubuntu-24.04": 0.006 };
@@ -194,13 +196,20 @@ function gh(...args) {
   return JSON.parse(execFileSync("gh", ["api", ...args], { encoding: "utf8", maxBuffer: 2 ** 28 }));
 }
 
-function readRuns(repo, event, from, to) {
+const searchRuns = (repo, event) => (window, page) =>
+  gh(
+    `repos/${repo}/actions/workflows/${WORKFLOW}/runs?event=${event}&created=${window}&per_page=${PAGE}&page=${page}`,
+  );
+
+export function readRuns(search, from, to) {
   const window = `${new Date(from).toISOString()}..${new Date(to).toISOString()}`;
   const runs = [];
   for (let page = 1; ; page += 1) {
-    const answer = gh(
-      `repos/${repo}/actions/workflows/${WORKFLOW}/runs?event=${event}&created=${window}&per_page=${PAGE}&page=${page}`,
-    );
+    const answer = search(window, page);
+    if (page === 1 && answer.total_count >= MAX_RESULTS) {
+      const middle = Math.floor((from + to) / 2 / SECOND) * SECOND;
+      return [...readRuns(search, middle + SECOND, to), ...readRuns(search, from, middle)];
+    }
     runs.push(...answer.workflow_runs);
     if (answer.workflow_runs.length < PAGE) return runs;
   }
@@ -241,11 +250,11 @@ const readJobs = (repo, run) =>
 
 function measure(repo, from, days) {
   const to = Math.min(from + days * DAY, Date.now());
-  const queueRuns = readRuns(repo, "merge_group", from, to).filter(
+  const queueRuns = readRuns(searchRuns(repo, "merge_group"), from, to).filter(
     (run) => run.status === "completed",
   );
-  const pullRuns = readRuns(repo, "pull_request", from - DAY, to);
-  const dailyRuns = readRuns(repo, "schedule", from, Math.min(to + DAY, Date.now()));
+  const pullRuns = readRuns(searchRuns(repo, "pull_request"), from - DAY, to);
+  const dailyRuns = readRuns(searchRuns(repo, "schedule"), from, Math.min(to + DAY, Date.now()));
   const tips = readPushes(repo);
   const standardsPushes = readPushes(STANDARDS);
   const groups = queueRuns.map((run) => /pr-(\d+)-([0-9a-f]{40})$/u.exec(run.head_branch));

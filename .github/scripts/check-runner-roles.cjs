@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const { escapeData, escapeProperty } = require("./workflow-commands.cjs");
-const { parseWorkflowDocument } = require("./workflow-yaml.cjs");
+const { parseWorkflowDocument, readJobLines } = require("./workflow-yaml.cjs");
 
 const RULE = "runner-roles";
 const WORKFLOWS_DIRECTORY = ".github/workflows";
@@ -344,20 +344,6 @@ function variableProblems(variables, catalog) {
   });
 }
 
-function jobLine(source, jobId) {
-  const lines = source.split(/\r?\n/u);
-  const start = lines.findIndex((line) => /^jobs:\s*(?:#.*)?$/u.test(line));
-  if (start < 0) return undefined;
-  const escaped = jobId.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-  const keyPattern = new RegExp(`^\\s+["']?${escaped}["']?:\\s*(?:#.*)?$`, "u");
-  for (let i = start + 1; i < lines.length; i += 1) {
-    const line = lines[i];
-    if (/^\S/u.test(line) && !line.startsWith("#")) break;
-    if (keyPattern.test(line)) return i + 1;
-  }
-  return undefined;
-}
-
 function workflowFindings(root, file, isPublic, catalog) {
   const source = fs.readFileSync(path.join(root, file), "utf8");
   let workflow;
@@ -366,10 +352,11 @@ function workflowFindings(root, file, isPublic, catalog) {
   } catch (error) {
     return [{ file, message: `Could not be parsed: ${error.message}` }];
   }
+  const jobLines = readJobLines(source);
   return Object.entries(workflow?.jobs ?? {}).flatMap(([jobId, job]) =>
     jobProblems(workflow, job, isPublic, catalog).map((problem) => ({
       file,
-      line: jobLine(source, jobId),
+      line: jobLines.get(jobId),
       message: `Job '${jobId}' ${problem}.`,
     })),
   );

@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# shellcheck source=../_shared/workflow-command.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/workflow-command.sh"
+
 : "${OPTIONS_JSON?}" "${EVENT_NAME:?}" "${GITHUB_OUTPUT:?}"
 
 problems=$(jq -nr --argjson options "$OPTIONS_JSON" '
@@ -13,7 +16,7 @@ problems=$(jq -nr --argjson options "$OPTIONS_JSON" '
         else empty end
     end') || problems="it is not valid JSON"
 if [[ -n "$problems" ]]; then
-  echo "::error::bump-pinned-versions.yml, input options-json: ${problems//$'\n'/; }. Fix: correct options-json in the workflow that calls this one."
+  echo "::error::bump-pinned-versions.yml, input options-json: $(escape_data "${problems//$'\n'/; }"). Fix: correct options-json in the workflow that calls this one."
   exit 1
 fi
 jq -nr --argjson options "$OPTIONS_JSON" --arg event "$EVENT_NAME" '

@@ -163,7 +163,7 @@ function convertNode(node, state) {
   return value;
 }
 
-function parseWorkflow(source) {
+function readDocument(source) {
   const normalized = String(source).replace(/^\uFEFF/u, "");
   validateRawLines(normalized);
   const lineCounter = new LineCounter();
@@ -179,6 +179,11 @@ function parseWorkflow(source) {
   if (doc.errors.length > 0) {
     throw formatParserDiagnostic(doc.errors[0], lineCounter);
   }
+  return { doc, lineCounter };
+}
+
+function parseWorkflow(source) {
+  const { doc, lineCounter } = readDocument(source);
   const result = convertNode(doc.contents, {
     lineCounter,
     anchors: new Map(),
@@ -210,8 +215,19 @@ function parseWorkflowDocument(source) {
   return parseWorkflow(stripLeadingDocumentStart(source));
 }
 
+function readJobLines(source) {
+  const { doc, lineCounter } = readDocument(stripLeadingDocumentStart(source));
+  const jobs = doc.get("jobs");
+  return new Map(
+    isMap(jobs)
+      ? jobs.items.map(({ key }) => [resolveKey(key, lineCounter), lineOfNode(key, lineCounter)])
+      : [],
+  );
+}
+
 module.exports = Object.freeze({
   WorkflowYamlError,
   parseWorkflow,
   parseWorkflowDocument,
+  readJobLines,
 });

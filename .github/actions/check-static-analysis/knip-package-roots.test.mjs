@@ -600,3 +600,19 @@ test("a change can delete a package whose package.json was invalid", (t) => {
   fs.rmSync(path.join(dir, "a"), { recursive: true });
   assert.equal(check({ mode: "auto" }).result.ok, true);
 });
+
+test("a workspace is compared with the configuration that the base branch gained after the branch point", (t) => {
+  const { dir, git, check } = openRepo(t, {
+    ...cleanPackage("one"),
+    "package.json": JSON.stringify({ name: "root", workspaces: ["one"] }),
+  });
+  git("checkout", "-q", "-b", "change");
+  git("commit", "-q", "--allow-empty", "-m", "change");
+  git("checkout", "-q", "main");
+  writeFiles(dir, { "one/knip.js": 'import "./settings.mjs";\nexport default {};\n' });
+  git("add", ".");
+  git("commit", "-q", "-m", "configure one");
+  git("checkout", "-q", "change");
+  const { logs } = check({ snapshot: createRepoSnapshot(dir, "main") });
+  assert.match(logs.join("\n"), /the configuration on main cannot be used in one,/u);
+});

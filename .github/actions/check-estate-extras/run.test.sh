@@ -84,7 +84,7 @@ advisory_sql="$(cd "$repo3" && PATH="/usr/bin:/bin" RUNNER_TEMP="" SQRUFF_SHA256
 
 core_bins="$tmp/core-bins"
 mkdir -p "$core_bins"
-for tool in bash dirname git rm; do
+for tool in bash dirname git mktemp rm sort; do
   ln -s "$(command -v "$tool")" "$core_bins/$tool"
 done
 awk_count="$(git -C "$repo2" ls-files -- '*.awk' | wc -l)"
@@ -98,5 +98,12 @@ missing_out="$(cd "$repo3" && PATH="$core_bins" RUNNER_TEMP="" CHECKS="sql syste
 ::warning title=estate-extras systemd::systemd-analyze is required to verify 1 systemd unit file(s)
 ::warning title=estate-extras chezmoi::chezmoi is required to validate 1 template file(s)
 check-estate-extras (advisory): 3 finding(s)." ]]
+
+no_repo="$tmp/no-repo"
+mkdir "$no_repo"
+no_repo_status=0
+no_repo_out="$(cd "$no_repo" && CHECKS=auto MODE=enforcing bash "$run_sh" 2>/dev/null)" || no_repo_status=$?
+[[ "$no_repo_status" == 2 ]]
+[[ "$no_repo_out" == "::error::check-estate-extras: git could not list the tracked files"* ]]
 
 echo "check-estate-extras tests passed"

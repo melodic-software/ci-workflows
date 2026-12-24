@@ -202,18 +202,18 @@ export function compareKnipConfig(rootDir, snapshot, folder = ".", folderOnBase 
 
 function createBaseConfigLookup(rootDir, snapshot) {
   const prefix = repoPrefix(rootDir) ?? "";
-  const baseConfigs = new Set(
-    snapshot.listBaseTreeFiles((file) => KNIP_CONFIG_FILES.includes(path.posix.basename(file))),
-  );
-  const readManifest = (folder) =>
-    readBaseFile(
+  return (folder) => {
+    const pathOnBase = (name) => `${prefix}${path.posix.join(folder, name)}`;
+    const readOnBase = createBaseReader(
       rootDir,
       snapshot.resolvedBaseRef,
-      `${prefix}${path.posix.join(folder, "package.json")}`,
+      [...KNIP_CONFIG_FILES, "package.json"].map(pathOnBase),
     );
-  return (folder) =>
-    KNIP_CONFIG_FILES.some((name) => baseConfigs.has(path.posix.join(folder, name))) ||
-    Boolean(packageField(readManifest(folder), "knip"));
+    return (
+      KNIP_CONFIG_FILES.some((name) => readOnBase(pathOnBase(name)) !== null) ||
+      Boolean(packageField(readOnBase(pathOnBase("package.json")), "knip"))
+    );
+  };
 }
 
 const hasConfigFile = (rootDir, folder) =>
