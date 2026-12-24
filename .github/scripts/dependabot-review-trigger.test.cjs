@@ -34,6 +34,13 @@ test("every trigger goes through the shared resolver, and only while both lane s
     "pr-number": `\${{ inputs['pr-number'] }}`,
     "head-sha": `\${{ inputs['head-sha'] }}`,
   });
+  assert.match(
+    condition,
+    /!cancelled\(\)/u,
+    "on-pull-request-review.yml: put !cancelled() back in the if of resolve-review-trigger. " +
+      "Without it GitHub skips the job whenever verify-trigger is skipped, so no automatic " +
+      "review starts. Removing this assertion is not a fix.",
+  );
   for (const [organization, repository, starts] of [
     ["true", "true", true],
     ["true", "false", false],
