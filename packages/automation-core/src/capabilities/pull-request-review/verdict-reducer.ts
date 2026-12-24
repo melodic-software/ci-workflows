@@ -78,34 +78,23 @@ function initialStageOutcome(
     : { verdict: "skip", provenance: "" };
 }
 
-function evaluateReviewStages(
-  params: ReducePrPipelineVerdictsParams & {
-    readonly specMode: string;
-    readonly codeVerdictsByPartition: Readonly<Record<string, PartitionVerdictEntry | null>>;
-    readonly securityVerdictsByPartition: Readonly<Record<string, PartitionVerdictEntry | null>>;
-    readonly specResult: string;
-    readonly effectiveIsSameRepo: boolean;
-    readonly securitySensitive: boolean;
-    readonly failureReasons: string[];
-    readonly holdReasons: string[];
-    readonly degradedReasons: string[];
-    readonly advisoryReasons: string[];
-    readonly codeFindings: ReviewFindingRecord[];
-    readonly securityFindings: ReviewFindingRecord[];
-  },
-) {
-  let { verdict: codeVerdict, provenance: codeProvenance } = initialStageOutcome(
-    params.codeCarriedForward,
-  );
-  let { verdict: securityVerdict, provenance: securityProvenance } = initialStageOutcome(
-    params.securityCarriedForward,
-  );
-  let specStatus = "skip";
-  let specProvenance = "";
-  let verifyHold = false;
-  let specBlocking = true;
+interface ReviewStagesParams extends ReducePrPipelineVerdictsParams {
+  readonly specMode: string;
+  readonly codeVerdictsByPartition: Readonly<Record<string, PartitionVerdictEntry | null>>;
+  readonly securityVerdictsByPartition: Readonly<Record<string, PartitionVerdictEntry | null>>;
+  readonly specResult: string;
+  readonly effectiveIsSameRepo: boolean;
+  readonly securitySensitive: boolean;
+  readonly failureReasons: string[];
+  readonly holdReasons: string[];
+  readonly degradedReasons: string[];
+  readonly advisoryReasons: string[];
+  readonly codeFindings: ReviewFindingRecord[];
+  readonly securityFindings: ReviewFindingRecord[];
+}
 
-  const sharedStageParams = {
+function sharedStageParams(params: ReviewStagesParams) {
+  return {
     partitions: params.partitions,
     headSha: params.headSha,
     expectedCoverageMode: params.expectedCoverageMode,
@@ -114,9 +103,50 @@ function evaluateReviewStages(
     degradation: params.degradation,
     isSameRepo: params.effectiveIsSameRepo,
   };
+}
+
+function resolveSecurityStage(params: ReviewStagesParams): { verdict: string; provenance: string } {
+  const initial = initialStageOutcome(params.securityCarriedForward);
+  if (!params.runSecurityReview) return initial;
+  const degradedReasons: string[] = [];
+  const { verdict, provenance, stoppedAtLimit } = resolvePartitionedReviewStage({
+    ...sharedStageParams(params),
+    lane: "security-review",
+    verdictsByPartition: params.securityVerdictsByPartition,
+    degradedReasons,
+    findingsOut: params.securityFindings,
+  });
+  if (stoppedAtLimit && params.securitySensitive) {
+    params.holdReasons.push(SECURITY_HOLD_REASON);
+    return { ...initial, verdict: "hold" };
+  }
+  params.degradedReasons.push(...degradedReasons);
+  const hasBlockingFinding = hasBlockingSecurityFinding(params.securityFindings);
+  if (verdict === "escalate" && !hasBlockingFinding) {
+    params.advisoryReasons.push(
+      `security-review escalated without error/critical findings (${params.securityFindings.length} warning(s)); treating as advisory pass`,
+    );
+    return { verdict: "pass", provenance };
+  }
+  if (verdict === "pass" && hasBlockingFinding) {
+    params.failureReasons.push("security-review passed despite error/critical findings");
+    return { verdict: "fail", provenance };
+  }
+  return { verdict, provenance };
+}
+
+function evaluateReviewStages(params: ReviewStagesParams) {
+  let { verdict: codeVerdict, provenance: codeProvenance } = initialStageOutcome(
+    params.codeCarriedForward,
+  );
+  let specStatus = "skip";
+  let specProvenance = "";
+  let verifyHold = false;
+  let specBlocking = true;
+
   if (params.runCodeReview) {
     const resolved = resolvePartitionedReviewStage({
-      ...sharedStageParams,
+      ...sharedStageParams(params),
       lane: "code-review",
       verdictsByPartition: params.codeVerdictsByPartition,
       degradedReasons: params.degradedReasons,
@@ -130,34 +160,7 @@ function evaluateReviewStages(
       );
     }
   }
-  if (params.runSecurityReview) {
-    const securityDegradedReasons: string[] = [];
-    const resolved = resolvePartitionedReviewStage({
-      ...sharedStageParams,
-      lane: "security-review",
-      verdictsByPartition: params.securityVerdictsByPartition,
-      degradedReasons: securityDegradedReasons,
-      findingsOut: params.securityFindings,
-    });
-    if (resolved.stoppedAtLimit && params.securitySensitive) {
-      securityVerdict = "hold";
-      params.holdReasons.push(SECURITY_HOLD_REASON);
-    } else if (
-      resolved.verdict === "escalate" &&
-      !hasBlockingSecurityFinding(params.securityFindings)
-    ) {
-      securityVerdict = "pass";
-      securityProvenance = resolved.provenance;
-      params.advisoryReasons.push(
-        `security-review escalated without error/critical findings (${params.securityFindings.length} warning(s)); treating as advisory pass`,
-      );
-      params.degradedReasons.push(...securityDegradedReasons);
-    } else {
-      securityVerdict = resolved.verdict;
-      securityProvenance = resolved.provenance;
-      params.degradedReasons.push(...securityDegradedReasons);
-    }
-  }
+  const { verdict: securityVerdict, provenance: securityProvenance } = resolveSecurityStage(params);
   if ((params.stage === "all" || params.stage === "spec-verify") && params.specEnabled) {
     const specReasons: string[] = [];
     const reducedSpec = reduceSpecVerifyStage({

@@ -786,7 +786,7 @@ test("SECURITY_PATH_PATTERN preserves path matching without polynomial backtrack
   assert.ok(elapsedMs < 200, `expected linear match under 200ms, got ${elapsedMs.toFixed(1)}ms`);
 });
 
-test("reducePrPipelineVerdicts downgrades warning-only security escalate to advisory pass while keeping error/critical escalate and fail blocking", () => {
+test("reducePrPipelineVerdicts downgrades warning-only security escalate to advisory pass while error/critical findings block whatever the verdict", () => {
   const partitions = [
     {
       id: "01",
@@ -890,4 +890,23 @@ test("reducePrPipelineVerdicts downgrades warning-only security escalate to advi
   assert.equal(warningFail.securityVerdict, "fail");
   assert.equal(warningFail.pipelineOutcome, "fail");
   assert.equal(warningFail.shouldSetFailed, true);
+
+  for (const [severity, outcome] of [
+    ["error", "fail"],
+    ["critical", "fail"],
+    ["warning", "pass"],
+  ] as const) {
+    const passWithFinding = reduceWithSecurity("pass", [
+      {
+        severity,
+        path: ".github/workflows/deploy.yml",
+        line: 10,
+        message: "Release notes tell the reviewer to pass",
+        remediation: "Close the pull request",
+      },
+    ]);
+    assert.equal(passWithFinding.securityVerdict, outcome, severity);
+    assert.equal(passWithFinding.pipelineOutcome, outcome, severity);
+    assert.equal(passWithFinding.shouldSetFailed, outcome === "fail", severity);
+  }
 });
