@@ -28,18 +28,20 @@ test("invalid enum, boolean, and integer fields keep their exact rejection text 
       telemetry: { sink: "x" },
       secrets: { provider: "x" },
       workTracking: { provider: "x" },
-      execution: { defaultHarness: "x" },
-      pipeline: { executionMode: "x" },
-      stages: {
-        "work-triage": {
-          mode: "x",
-          effort: "x",
-          escalationEffort: "x",
-          harness: "x",
-          incremental: { bogus: 1 },
-          semanticClassifier: { bogus: 1 },
+      execution: {
+        defaultHarness: "x",
+        stages: {
+          "work-triage": {
+            mode: "x",
+            effort: "x",
+            escalationEffort: "x",
+            harness: "x",
+            incremental: { bogus: 1 },
+            semanticClassifier: { bogus: 1 },
+          },
         },
       },
+      pipeline: { executionMode: "x" },
     }),
     [
       "checks.staticAnalysis.mode | Expected staticAnalysis mode to be auto, enforcing, or advisory | invalid-enum",
@@ -50,13 +52,13 @@ test("invalid enum, boolean, and integer fields keep their exact rejection text 
       "secrets.provider | Unknown secrets provider | invalid-enum",
       "workTracking.provider | Unknown workTracking provider | invalid-enum",
       "execution.defaultHarness | Unknown harness id | invalid-enum",
+      'execution.stages.work-triage.mode | Invalid stage mode: found "x". Fix: use one of off, advisory, enforcing, deterministic, tiered, llm. Not a fix: deleting the setting, because the default then applies | invalid-enum',
+      'execution.stages.work-triage.effort | Invalid effort: found "x". Fix: use one of low, medium, high, xhigh. Not a fix: deleting the setting, because the default then applies | invalid-enum',
+      'execution.stages.work-triage.escalationEffort | Invalid effort: found "x". Fix: use one of low, medium, high, xhigh. Not a fix: deleting the setting, because the default then applies | invalid-enum',
+      "execution.stages.work-triage.harness | Unknown harness | invalid-enum",
+      'execution.stages.work-triage.incremental.bogus | Unknown incremental option "bogus". Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file | unknown-property',
+      'execution.stages.work-triage.semanticClassifier.bogus | Unknown configuration property "bogus". Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file | unknown-property',
       'pipeline.executionMode | Expected "parallel" or "sync" | invalid-enum',
-      'stages.work-triage.mode | Invalid stage mode: found "x". Fix: use one of off, advisory, enforcing, deterministic, tiered, llm. Not a fix: deleting the setting, because the default then applies | invalid-enum',
-      'stages.work-triage.effort | Invalid effort: found "x". Fix: use one of low, medium, high, xhigh. Not a fix: deleting the setting, because the default then applies | invalid-enum',
-      'stages.work-triage.escalationEffort | Invalid effort: found "x". Fix: use one of low, medium, high, xhigh. Not a fix: deleting the setting, because the default then applies | invalid-enum',
-      "stages.work-triage.harness | Unknown harness | invalid-enum",
-      'stages.work-triage.incremental.bogus | Unknown incremental option "bogus". Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file | unknown-property',
-      'stages.work-triage.semanticClassifier.bogus | Unknown configuration property "bogus". Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file | unknown-property',
     ],
   );
 });
@@ -102,8 +104,8 @@ test("every checks setting takes the keys of the schema and rejects a value of a
       "checks.runChecks.ruffMode | Expected mode to be auto, enforcing, or advisory | invalid-enum",
       'checks.runChecks.commentLintScope | Expected "diff" or "repo" | invalid-enum',
       "checks.runChecks.typosPaths | Expected string | invalid-string",
-      "checks.runChecks.commentLintMaxFindings | Expected string | invalid-string",
-      "checks.runChecks.shellGlobs | Expected string or array of non-empty strings | invalid-string-or-array",
+      "checks.runChecks.commentLintMaxFindings | Expected a whole number of 0 or more. Fix: write the highest number of comment findings that a full run may have. Not a fix: raising it to pass new findings | invalid-integer",
+      "checks.runChecks.shellGlobs | Expected string or array of distinct non-empty strings | invalid-string-or-array",
       "checks.codeql.maxAgeDays | Expected positive number | invalid-number",
       "checks.codeql.bogus | Unknown codeql property 'bogus' | unknown-property",
       'checks.prContract.linkageMode | Expected "advisory" or "enforce" or "off" | invalid-enum',
@@ -145,31 +147,16 @@ test("stage policy inherits every execution stage field, in a stable key order",
     mode: "advisory",
     escalateOn: ["schema"],
     skipPaths: ["docs/**"],
-    setupCommand: "npm ci",
-    coveringTestCommand: "npm test",
-    mutateGlobs: ["src/**"],
-    excludePaths: ["dist/**"],
-    partitionRules: [{ paths: ["src/a/**"] }],
-    maxMutants: 5,
-    maxMutantsPerPartition: 2,
-    timeoutMs: 2000,
-    maxOpenIssues: 3,
-    maxProposalsPerRun: 1,
-    cadenceDays: 7,
-    labels: ["x"],
-    telemetrySummaryEnabled: false,
-    telemetrySummaryPath: "out.md",
-    sealPublicKey: "key",
   };
   const outcome = parseAutomationConfig({
     schemaVersion: 1,
     execution: { stages: { checks: inherited } },
-    stages: { checks: { maxMutants: 9 } },
+    stages: { checks: { skipPaths: ["src/**"] } },
   });
   assert.ok(outcome.ok);
   assert.equal(
     JSON.stringify(outcome.config.stages.checks),
-    JSON.stringify({ enabled: true, ...inherited, maxMutants: 9 }),
+    JSON.stringify({ enabled: true, ...inherited, skipPaths: ["src/**"] }),
   );
 });
 
@@ -253,8 +240,8 @@ test("values the schema forbids are rejected by name instead of falling back to 
     [
       'checks.customChecks[0].mode | Expected "advisory" or "enforcing" | invalid-enum',
       "secrets.credentialModes | Expected credentialModes to be an object | invalid-object",
-      'execution.harnesses | Unknown harness id "claude-cod" | invalid-enum',
-      "execution.promptOverrides.triage | Expected string | invalid-string",
+      'execution.harnesses[0] | Invalid harness: found "claude-cod". Fix: use one of claude-code. Not a fix: deleting the setting, because the default then applies | invalid-enum',
+      "execution.promptOverrides.triage | Expected text that is not empty, found 1. Fix: write it in that form. Not a fix: deleting the setting, because the default then applies | invalid-string",
       "investigation.enabled | Expected boolean value | invalid-boolean",
       "implementation.inlineRefine | Expected inlineRefine to be an object, found true. Fix: write its settings in braces, as schemas/v1/automation.schema.json in melodic-software/ci-workflows names them. Not a fix: deleting it, because none of its settings then apply | invalid-object",
       'simplification.cadence.kind | Expected "commit-count", "merge-count", or "interval-hours" | invalid-enum',

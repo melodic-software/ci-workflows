@@ -23,6 +23,9 @@ import type { ConfigWarning, Rejection, ResolvedAutomationConfig } from "./types
 import {
   ConfigValidationError,
   isPlainObject,
+  readObject,
+  readOptionalString,
+  rejectUnknownKeys,
   requireSchemaVersion,
   validateRawRootObject,
 } from "./validators.ts";
@@ -50,6 +53,10 @@ const KNOWN_TOP_LEVEL_KEYS = new Set([
   "policyCascade",
   "conventions",
 ]);
+
+const POLICY_KEYS: ReadonlySet<string> = new Set([
+  "path",
+] satisfies (keyof ResolvedAutomationConfig["policy"])[]);
 
 export type ConfigSourceFormat = "automation";
 
@@ -103,6 +110,24 @@ function collectVendorExtensions(
   return extensions;
 }
 
+function checkSchemaAddress(value: unknown, rejections: Rejection[]): void {
+  if (value === undefined || (typeof value === "string" && URL.canParse(value))) return;
+  rejections.push({
+    path: "$schema",
+    message:
+      "Expected the address of the schema. Fix: copy the $schema line of automation.json in melodic-software/ci-workflows. Not a fix: a path in this repository",
+    code: "invalid-url",
+  });
+}
+
+function checkPolicySection(raw: unknown, rejections: Rejection[]): void {
+  if (raw === undefined) return;
+  const policy = readObject(raw, "policy", "policy", rejections);
+  if (policy === undefined) return;
+  rejectUnknownKeys(policy, POLICY_KEYS, "policy", rejections, "policy property");
+  readOptionalString(policy, "path", "policy", rejections);
+}
+
 function decodeRawInput(
   input: LoadConfigInput | Readonly<Record<string, unknown>> | string,
   rejections: Rejection[],
@@ -152,7 +177,9 @@ export function parseAutomationConfig(
   }
 
   const root = decoded.raw;
+  checkSchemaAddress(root.$schema, rejections);
   requireSchemaVersion(root.schemaVersion, rejections);
+  checkPolicySection(root.policy, rejections);
   const checks = parseChecksConfig(root.checks, rejections);
   const reviewers = parseReviewersConfig(root.reviewers, rejections);
   const telemetry = parseTelemetryConfig(root.telemetry, rejections);

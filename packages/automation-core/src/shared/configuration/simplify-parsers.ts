@@ -1,6 +1,23 @@
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
 import type { Rejection, ResolvedAutomationConfig } from "./types.ts";
-import { isPlainObject, readOptionalEnum, readOptionalPositiveInt } from "./validators.ts";
+import {
+  isPlainObject,
+  readOptionalEnum,
+  readOptionalInteger,
+  rejectUnknownKeys,
+} from "./validators.ts";
+
+const SIMPLIFICATION_KEYS: ReadonlySet<string> = new Set([
+  "cadence",
+  "trigger",
+  "everyMerges",
+  "intervalHours",
+] satisfies (keyof ResolvedAutomationConfig["simplification"])[]);
+
+const CADENCE_KEYS: ReadonlySet<string> = new Set([
+  "kind",
+  "threshold",
+] satisfies (keyof ResolvedAutomationConfig["simplification"]["cadence"])[]);
 
 const CADENCE_KINDS = new Set<"commit-count" | "merge-count" | "interval-hours">([
   "commit-count",
@@ -30,6 +47,13 @@ export function parseSimplifyConfig(
     });
     return defaults;
   }
+  rejectUnknownKeys(
+    raw,
+    SIMPLIFICATION_KEYS,
+    "simplification",
+    rejections,
+    "simplification property",
+  );
   if (raw.cadence !== undefined && !isPlainObject(raw.cadence)) {
     rejections.push({
       path: "simplification.cadence",
@@ -38,6 +62,13 @@ export function parseSimplifyConfig(
     });
   }
   const cadenceRaw = isPlainObject(raw.cadence) ? raw.cadence : {};
+  rejectUnknownKeys(
+    cadenceRaw,
+    CADENCE_KEYS,
+    "simplification.cadence",
+    rejections,
+    "cadence property",
+  );
   const kind =
     readOptionalEnum(
       cadenceRaw,
@@ -50,9 +81,10 @@ export function parseSimplifyConfig(
       rejections,
     ) ?? defaults.cadence.kind;
   const threshold =
-    readOptionalPositiveInt(cadenceRaw, "threshold", "simplification.cadence", rejections, 1) ??
-    readOptionalPositiveInt(raw, "prCadence", "simplification", rejections, 1) ??
-    defaults.cadence.threshold;
+    readOptionalInteger(cadenceRaw, "threshold", "simplification.cadence", rejections, {
+      min: 1,
+      max: 720,
+    }) ?? defaults.cadence.threshold;
 
   const trigger =
     readOptionalEnum(
@@ -70,10 +102,14 @@ export function parseSimplifyConfig(
     cadence: { kind, threshold },
     trigger,
     everyMerges:
-      readOptionalPositiveInt(raw, "everyMerges", "simplification", rejections, 1) ??
-      defaults.everyMerges,
+      readOptionalInteger(raw, "everyMerges", "simplification", rejections, {
+        min: 1,
+        max: 200,
+      }) ?? defaults.everyMerges,
     intervalHours:
-      readOptionalPositiveInt(raw, "intervalHours", "simplification", rejections, 1) ??
-      defaults.intervalHours,
+      readOptionalInteger(raw, "intervalHours", "simplification", rejections, {
+        min: 1,
+        max: 720,
+      }) ?? defaults.intervalHours,
   };
 }

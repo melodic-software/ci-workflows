@@ -3,17 +3,20 @@ import {
   parsePrContractChecksConfig,
 } from "./codeql-pr-contract-parsers.ts";
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
-import { parseMutationTestingConfig } from "./extension-stage-parsers.ts";
+import { MUTATION_KEYS, parseMutationTestingConfig } from "./extension-stage-parsers.ts";
 import { parseRunChecksConfig } from "./run-checks-parsers.ts";
 import { parseStaticAnalysisChecksConfig } from "./static-analysis-parsers.ts";
 import type { PipelineExecutionMode, Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
   DEFAULT_THEN_APPLIES,
   isPlainObject,
+  KEBAB_CASE,
+  readEnumList,
   readOptionalBoolean,
   readOptionalEnum,
   readOptionalString,
   readOptionalStringArray,
+  readShapedText,
   rejectUnknownKeys,
 } from "./validators.ts";
 
@@ -31,6 +34,61 @@ const CHECKS_KEYS: ReadonlySet<string> = new Set([
   "customChecks",
   "statefulVerification",
 ]);
+const LANGUAGE_SPEC = {
+  allowed: [
+    "shell",
+    "javascript",
+    "typescript",
+    "python",
+    "dotnet",
+    "go",
+    "powershell",
+    "markdown",
+    "yaml",
+    "rust",
+    "dockerfile",
+    "toml",
+  ],
+  label: "language",
+  notAFix: DEFAULT_THEN_APPLIES,
+};
+const AGENT_TOOL_SPEC = {
+  allowed: [
+    "shfmt",
+    "typos",
+    "ruff",
+    "shellcheck",
+    "zip",
+    "markdownlint-cli2",
+    "pyright",
+    "pytest",
+    "biome",
+    "ast-grep",
+    "golangci-lint",
+    "osv-scanner",
+    "knip",
+    "vulture",
+    "actionlint",
+    "zizmor",
+    "gitleaks",
+    "ty",
+    "hadolint",
+    "yamllint",
+    "tombi",
+  ],
+  label: "tool for agent runs",
+  notAFix: "switching a check on or off here, because only checks.runChecks does that",
+};
+const MUTATION_CHECK_KEYS: ReadonlySet<string> = new Set(MUTATION_KEYS);
+const CUSTOM_CHECK_KEYS: ReadonlySet<string> = new Set(["id", "command", "mode", "paths"]);
+const STATEFUL_VERIFICATION_KEYS: ReadonlySet<string> = new Set(["command", "mode", "seedFlag"]);
+const REVIEWERS_KEYS: ReadonlySet<string> = new Set(["trustedBots"]);
+const TELEMETRY_KEYS: ReadonlySet<string> = new Set(["otel", "stepSummary", "sink"]);
+const PIPELINE_KEYS: ReadonlySet<string> = new Set(["executionMode", "stageOrder"]);
+const BOT_LOGIN = {
+  pattern: /^[A-Za-z0-9][A-Za-z0-9-]{0,63}(?:\[bot\])?$/u,
+  description: 'the login of a bot, with or without "[bot]" at its end',
+};
 const EXECUTION_MODES = new Set<PipelineExecutionMode>(["parallel", "sync"]);
 const CUSTOM_CHECK_MODES = new Set<"advisory" | "enforcing">(["advisory", "enforcing"]);
 const STATEFUL_MODES = new Set<"tui" | "web" | "api">(["tui", "web", "api"]);
@@ -72,7 +130,8 @@ function parseCustomChecks(
       });
       continue;
     }
-    const id = readOptionalString(entry, "id", path, rejections);
+    rejectUnknownKeys(entry, CUSTOM_CHECK_KEYS, path, rejections, "custom check property");
+    const id = readShapedText(entry.id, `${path}.id`, KEBAB_CASE, rejections);
     const command = readOptionalString(entry, "command", path, rejections);
     const mode = readOptionalEnum(
       entry,
@@ -118,6 +177,13 @@ function parseStatefulVerification(
     });
     return undefined;
   }
+  rejectUnknownKeys(
+    raw,
+    STATEFUL_VERIFICATION_KEYS,
+    "checks.statefulVerification",
+    rejections,
+    "statefulVerification property",
+  );
   const command = readOptionalString(raw, "command", "checks.statefulVerification", rejections);
   const modeRaw = readOptionalString(raw, "mode", "checks.statefulVerification", rejections);
   const seedFlag = readOptionalString(raw, "seedFlag", "checks.statefulVerification", rejections);
@@ -162,20 +228,27 @@ export function parseChecksConfig(
   }
   rejectUnknownKeys(raw, CHECKS_KEYS, "checks", rejections, "checks property");
   const languages =
-    readOptionalStringArray(raw, "languages", "checks", rejections) ?? defaults.languages;
+    readEnumList(raw.languages, "checks.languages", LANGUAGE_SPEC, rejections) ??
+    defaults.languages;
   const tools =
-    readOptionalStringArray(
-      raw,
-      "tools",
-      "checks",
-      rejections,
-      `Expected a list of tool names, such as ["biome"]. Fix: list the tools that agent lanes install, and switch checks on or off in checks.runChecks. Not a fix: ${DEFAULT_THEN_APPLIES}`,
-    ) ?? defaults.tools;
+    readEnumList(raw.tools, "checks.tools", AGENT_TOOL_SPEC, rejections) ?? defaults.tools;
   const staticAnalysis = parseStaticAnalysisChecksConfig(raw.staticAnalysis, rejections);
   const runChecks = parseRunChecksConfig(raw.runChecks, rejections);
   const codeql = parseCodeqlChecksConfig(raw.codeql, rejections);
   const prContract = parsePrContractChecksConfig(raw.prContract, rejections);
   const affectedTestCommand = readOptionalString(raw, "affectedTestCommand", "checks", rejections);
+  for (const section of ["mutation", "mutationTesting"] as const) {
+    const settings = raw[section];
+    if (isPlainObject(settings)) {
+      rejectUnknownKeys(
+        settings,
+        MUTATION_CHECK_KEYS,
+        `checks.${section}`,
+        rejections,
+        "mutation property",
+      );
+    }
+  }
   const mutation = parseMutationTestingConfig(raw.mutation, "checks.mutation", rejections);
   const mutationTesting = parseMutationTestingConfig(
     raw.mutationTesting,
@@ -217,8 +290,10 @@ export function parseReviewersConfig(
     });
     return defaults;
   }
+  rejectUnknownKeys(raw, REVIEWERS_KEYS, "reviewers", rejections, "reviewers property");
   const trustedBots =
-    readOptionalStringArray(raw, "trustedBots", "reviewers", rejections) ?? defaults.trustedBots;
+    readOptionalStringArray(raw, "trustedBots", "reviewers", rejections, { item: BOT_LOGIN }) ??
+    defaults.trustedBots;
   return { trustedBots };
 }
 
@@ -238,6 +313,7 @@ export function parseTelemetryConfig(
     });
     return defaults;
   }
+  rejectUnknownKeys(raw, TELEMETRY_KEYS, "telemetry", rejections, "telemetry property");
   const otel = readOptionalBoolean(raw, "otel", "telemetry", rejections) ?? defaults.otel;
   const stepSummary =
     readOptionalBoolean(raw, "stepSummary", "telemetry", rejections) ?? defaults.stepSummary;
@@ -271,6 +347,7 @@ export function parsePipelineConfig(
     });
     return defaults;
   }
+  rejectUnknownKeys(raw, PIPELINE_KEYS, "pipeline", rejections, "pipeline property");
   const executionMode =
     readOptionalEnum(
       raw,
@@ -280,7 +357,8 @@ export function parsePipelineConfig(
       rejections,
     ) ?? defaults.executionMode;
   const stageOrder =
-    readOptionalStringArray(raw, "stageOrder", "pipeline", rejections) ?? defaults.stageOrder;
+    readOptionalStringArray(raw, "stageOrder", "pipeline", rejections, { minItems: 1 }) ??
+    defaults.stageOrder;
 
   return {
     executionMode,

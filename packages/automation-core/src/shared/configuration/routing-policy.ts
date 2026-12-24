@@ -31,11 +31,4 @@ export function validateStageEscalation(
       code: "invalid-escalation-tier",
     });
   }
-  if (stageConfig.escalateOn !== undefined && stageConfig.escalateOn.length === 0) {
-    rejections.push({
-      path: `stages.${stageId}.escalateOn`,
-      message: "escalateOn triggers list should omit empty arrays",
-      code: "empty-escalation-triggers",
-    });
-  }
 }

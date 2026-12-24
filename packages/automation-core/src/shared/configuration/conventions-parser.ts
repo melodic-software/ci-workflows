@@ -13,7 +13,7 @@ import {
   readObject,
   readOptionalBoolean,
   readOptionalEnumValue,
-  readOptionalPositiveInt,
+  readOptionalInteger,
   rejectUnknownKeys,
 } from "./validators.ts";
 
@@ -200,7 +200,7 @@ function parseCommentPolicyConventions(
   );
   assignDefined(parsed, "keepList", readNonEmptyString(obj, "keepList", prefix, rejections));
   for (const key of ["classCMaxLines", "docMaxLines"] as const) {
-    assignDefined(parsed, key, readOptionalPositiveInt(obj, key, prefix, rejections, 1));
+    assignDefined(parsed, key, readOptionalInteger(obj, key, prefix, rejections, { min: 1 }));
   }
   for (const key of ["allow", "exclude", "keepOpening"] as const) {
     assignDefined(parsed, key, readUniqueStringArray(obj, key, prefix, rejections));

@@ -1,8 +1,10 @@
 import type {
+  StaticAnalysisChecksConfig,
   StaticAnalysisExclusion,
   StaticAnalysisMode,
   StaticAnalysisToolConfig,
 } from "#shared/kernel/index.ts";
+
 import { parseCheckOffReason } from "./check-off-reason.ts";
 import type { Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
@@ -10,8 +12,22 @@ import {
   isPlainObject,
   readOptionalBoolean,
   readOptionalEnum,
+  rejectUnknownKeys,
   STATIC_ANALYSIS_MODES,
 } from "./validators.ts";
+
+const STATIC_ANALYSIS_KEYS: ReadonlySet<string> = new Set([
+  "mode",
+  "tools",
+] satisfies (keyof StaticAnalysisChecksConfig)[]);
+
+const TOOL_KEYS: ReadonlySet<string> = new Set([
+  "enabled",
+  "reason",
+  "mode",
+  "includePlugins",
+  "exclude",
+] satisfies (keyof StaticAnalysisToolConfig)[]);
 
 const STATIC_ANALYSIS_TOOL_IDS = new Set([
   "osv-scanner",
@@ -115,8 +131,7 @@ function parseStaticAnalysisMode(
     path,
     {
       allowed: STATIC_ANALYSIS_MODES,
-      message:
-        "Expected staticAnalysis mode to be auto, enforcing, or advisory",
+      message: "Expected staticAnalysis mode to be auto, enforcing, or advisory",
     },
     rejections,
   );
@@ -136,21 +151,12 @@ function parseStaticAnalysisToolEntry(
     });
     return undefined;
   }
+  rejectUnknownKeys(raw, TOOL_KEYS, path, rejections, "static analysis setting");
   const enabled = readOptionalBoolean(raw, "enabled", path, rejections);
   const reason = parseCheckOffReason(raw, path, rejections);
   const mode = parseStaticAnalysisMode(raw, path, rejections);
-  const includePlugins = readOptionalBoolean(
-    raw,
-    "includePlugins",
-    path,
-    rejections,
-  );
-  const exclude = parseToolExclusions(
-    toolId,
-    raw.exclude,
-    `${path}.exclude`,
-    rejections,
-  );
+  const includePlugins = readOptionalBoolean(raw, "includePlugins", path, rejections);
+  const exclude = parseToolExclusions(toolId, raw.exclude, `${path}.exclude`, rejections);
   return {
     ...(enabled === undefined ? {} : { enabled }),
     ...(reason === undefined ? {} : { reason }),
@@ -160,10 +166,7 @@ function parseStaticAnalysisToolEntry(
   };
 }
 
-function parseStaticAnalysisToolsMap(
-  rawTools: unknown,
-  rejections: Rejection[],
-) {
+function parseStaticAnalysisToolsMap(rawTools: unknown, rejections: Rejection[]) {
   if (rawTools === undefined) return undefined;
   if (!isPlainObject(rawTools)) {
     rejections.push({
@@ -184,12 +187,7 @@ function parseStaticAnalysisToolsMap(
       });
       continue;
     }
-    const parsed = parseStaticAnalysisToolEntry(
-      toolId,
-      entry,
-      entryPath,
-      rejections,
-    );
+    const parsed = parseStaticAnalysisToolEntry(toolId, entry, entryPath, rejections);
     if (parsed !== undefined) tools[toolId] = parsed;
   }
   return tools;
@@ -209,11 +207,14 @@ export function parseStaticAnalysisChecksConfig(
     });
     return undefined;
   }
-  const mode = parseStaticAnalysisMode(
+  rejectUnknownKeys(
     raw,
+    STATIC_ANALYSIS_KEYS,
     "checks.staticAnalysis",
     rejections,
+    "staticAnalysis property",
   );
+  const mode = parseStaticAnalysisMode(raw, "checks.staticAnalysis", rejections);
   const tools = parseStaticAnalysisToolsMap(raw.tools, rejections);
   return {
     ...(mode === undefined ? {} : { mode }),

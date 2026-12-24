@@ -1,12 +1,49 @@
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
 import type { AuthMode, Rejection, ResolvedAutomationConfig, SecretProvider } from "./types.ts";
 import {
+  COMMAND_RULES,
   isPlainObject,
   readOptionalBoolean,
   readOptionalEnum,
   readOptionalString,
   readOptionalStringArray,
+  readShapedText,
+  rejectUnknownKeys,
 } from "./validators.ts";
+
+const SECRETS_KEYS: ReadonlySet<string> = new Set([
+  "provider",
+  "credentialModes",
+  "command",
+  "envMapping",
+] satisfies (keyof ResolvedAutomationConfig["secrets"])[]);
+
+const WORK_TRACKING_KEYS: ReadonlySet<string> = new Set([
+  "provider",
+  "statusField",
+  "project",
+] satisfies (keyof ResolvedAutomationConfig["workTracking"])[]);
+
+const COMPUTE_KEYS: ReadonlySet<string> = new Set([
+  "agentRunner",
+  "controlRunner",
+  "tokenBrokerRunner",
+  "harnessRunners",
+] satisfies (keyof ResolvedAutomationConfig["compute"])[]);
+
+const DEPENDABOT_KEYS: ReadonlySet<string> = new Set([
+  "autoTierEnabled",
+  "reviewOnlyDependencies",
+  "protectedPathPrefixes",
+] satisfies (keyof ResolvedAutomationConfig["dependabot"])[]);
+
+const NON_EMPTY_TEXT = { pattern: /\S/u, description: "text that is not empty" };
+
+const RUNNER_LABEL = {
+  pattern: /^[a-z0-9][a-z0-9._-]{0,63}$/u,
+  description:
+    'a runner label of at most 64 lower-case letters, digits, ".", "_" and "-" that starts with a letter or digit',
+};
 
 const SECRET_PROVIDERS = new Set<SecretProvider>([
   "oidc-token-broker",
@@ -31,6 +68,7 @@ export function readStringMap(
   fallback: Readonly<Record<string, string>>,
   path: string,
   rejections: Rejection[],
+  shape = NON_EMPTY_TEXT,
 ): Readonly<Record<string, string>> {
   if (raw === undefined) {
     return fallback;
@@ -45,15 +83,8 @@ export function readStringMap(
   }
   const map: Record<string, string> = {};
   for (const [key, val] of Object.entries(raw)) {
-    if (typeof val === "string") {
-      map[key] = val;
-    } else {
-      rejections.push({
-        path: `${path}.${key}`,
-        message: "Expected string",
-        code: "invalid-string",
-      });
-    }
+    const text = readShapedText(val, `${path}.${key}`, shape, rejections);
+    if (text !== undefined) map[key] = text;
   }
   return map;
 }
@@ -74,6 +105,7 @@ export function parseSecretsSeam(
     });
     return defaults;
   }
+  rejectUnknownKeys(raw, SECRETS_KEYS, "secrets", rejections, "secrets property");
   const provider =
     readOptionalEnum(
       raw,
@@ -104,7 +136,7 @@ export function parseSecretsSeam(
       code: "invalid-object",
     });
   }
-  const command = readOptionalStringArray(raw, "command", "secrets", rejections);
+  const command = readOptionalStringArray(raw, "command", "secrets", rejections, COMMAND_RULES);
   const envMapping = readStringMap(
     raw.envMapping,
     defaults.envMapping,
@@ -135,6 +167,7 @@ export function parseWorkTrackingSeam(
     });
     return defaults;
   }
+  rejectUnknownKeys(raw, WORK_TRACKING_KEYS, "workTracking", rejections, "workTracking property");
   const provider =
     readOptionalEnum(
       raw,
@@ -172,19 +205,19 @@ export function parseComputeSeam(
     });
     return defaults;
   }
+  rejectUnknownKeys(raw, COMPUTE_KEYS, "compute", rejections, "compute property");
+  const readRunner = (key: "agentRunner" | "controlRunner" | "tokenBrokerRunner") =>
+    readShapedText(raw[key], `compute.${key}`, RUNNER_LABEL, rejections) ?? defaults[key];
   return {
-    agentRunner:
-      readOptionalString(raw, "agentRunner", "compute", rejections) ?? defaults.agentRunner,
-    controlRunner:
-      readOptionalString(raw, "controlRunner", "compute", rejections) ?? defaults.controlRunner,
-    tokenBrokerRunner:
-      readOptionalString(raw, "tokenBrokerRunner", "compute", rejections) ??
-      defaults.tokenBrokerRunner,
+    agentRunner: readRunner("agentRunner"),
+    controlRunner: readRunner("controlRunner"),
+    tokenBrokerRunner: readRunner("tokenBrokerRunner"),
     harnessRunners: readStringMap(
       raw.harnessRunners,
       defaults.harnessRunners,
       "compute.harnessRunners",
       rejections,
+      RUNNER_LABEL,
     ),
   };
 }
@@ -205,6 +238,7 @@ export function parseDependabotSection(
     });
     return defaults;
   }
+  rejectUnknownKeys(raw, DEPENDABOT_KEYS, "dependabot", rejections, "dependabot property");
   return {
     autoTierEnabled:
       readOptionalBoolean(raw, "autoTierEnabled", "dependabot", rejections) ??

@@ -8,6 +8,7 @@ import { parseCheckSwitch } from "./check-off-reason.ts";
 import type { Rejection } from "./types.ts";
 import {
   type FieldReaders,
+  isNonBlankString,
   isPlainObject,
   parseSection,
   readBoolean,
@@ -33,9 +34,8 @@ const readString = readWhen(
 const readStringOrArray = readWhen(
   (value): value is StringOrStringArray =>
     typeof value === "string" ||
-    (Array.isArray(value) &&
-      value.every((item) => typeof item === "string" && item.trim().length > 0)),
-  "Expected string or array of non-empty strings",
+    (Array.isArray(value) && value.every(isNonBlankString) && new Set(value).size === value.length),
+  "Expected string or array of distinct non-empty strings",
   "invalid-string-or-array",
 );
 
@@ -60,7 +60,15 @@ function readMaxFindings(
   rejections: Rejection[],
 ): string | undefined {
   const isCount = typeof value === "number" && Number.isInteger(value) && value >= 0;
-  return isCount ? String(value) : readString(value, path, rejections);
+  if (isCount) return String(value);
+  if (typeof value === "string" && /^\d*$/u.test(value)) return value;
+  rejections.push({
+    path,
+    message:
+      "Expected a whole number of 0 or more. Fix: write the highest number of comment findings that a full run may have. Not a fix: raising it to pass new findings",
+    code: "invalid-integer",
+  });
+  return undefined;
 }
 
 const RUN_CHECKS_READERS: FieldReaders<RunChecksConfig> = {

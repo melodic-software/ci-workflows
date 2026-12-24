@@ -104,9 +104,6 @@ for (const [stepId, file, good, broken] of [
 
 const LOADER_ONLY_PROBLEMS = {
   "workAdmission.highWater": { workAdmission: { lowWater: 30 } },
-  "stages.code-review.escalateOn": {
-    stages: { "code-review": { escalateOn: [] } },
-  },
 };
 
 for (const [key, settings] of Object.entries(LOADER_ONLY_PROBLEMS)) {
