@@ -1,22 +1,29 @@
-import {
-  BOT_ACTORS,
-  CODEX_BOT_USER_ID,
-  CODEX_BOT_USER_LOGIN,
-  DEPENDABOT_USER_ID,
-  DEPENDABOT_USER_LOGIN,
-  WEB_FLOW_USER_ID,
-  WEB_FLOW_USER_LOGIN,
-} from "#shared/kernel/index.ts";
+export const DEPENDABOT_USER_ID: number = 49699333;
+export const DEPENDABOT_USER_LOGIN: string = "dependabot[bot]";
+export const WEB_FLOW_USER_ID: number = 19864447;
+export const WEB_FLOW_USER_LOGIN: string = "web-flow";
+export const CODEX_BOT_USER_ID: number = 199175422;
+export const CODEX_BOT_USER_LOGIN: string = "chatgpt-codex-connector[bot]";
 
-export {
-  BOT_ACTORS,
-  CODEX_BOT_USER_ID,
-  CODEX_BOT_USER_LOGIN,
-  DEPENDABOT_USER_ID,
-  DEPENDABOT_USER_LOGIN,
-  WEB_FLOW_USER_ID,
-  WEB_FLOW_USER_LOGIN,
-};
+interface BotActorAccount {
+  readonly id: number;
+  readonly login: string;
+}
+
+export const BOT_ACTORS = Object.freeze({
+  DEPENDABOT: Object.freeze({
+    id: DEPENDABOT_USER_ID,
+    login: DEPENDABOT_USER_LOGIN,
+  }) satisfies BotActorAccount,
+  WEB_FLOW: Object.freeze({
+    id: WEB_FLOW_USER_ID,
+    login: WEB_FLOW_USER_LOGIN,
+  }) satisfies BotActorAccount,
+  CODEX_CONNECTOR: Object.freeze({
+    id: CODEX_BOT_USER_ID,
+    login: CODEX_BOT_USER_LOGIN,
+  }) satisfies BotActorAccount,
+});
 
 export interface ActorIdentityHint {
   readonly login?: string;

@@ -14,7 +14,6 @@ import {
   ALLOWED_EFFECTS,
   AUTH_MODES,
   AUTONOMY_TIERS,
-  BOT_ACTORS,
   CAPABILITY_IDS,
   CAPABILITY_METADATA,
   CAPABILITY_TIERS,
@@ -98,12 +97,6 @@ test("domain-values matches every enum in root schemas/v1/*.schema.json", () => 
     ((manifestProps.allowedEffects as JsonObject).items as JsonObject).enum,
     ALLOWED_EFFECTS,
   );
-});
-
-test("bot actors preserve exact verified GitHub App IDs", () => {
-  assert.equal(BOT_ACTORS.DEPENDABOT.id, 49699333);
-  assert.equal(BOT_ACTORS.WEB_FLOW.id, 19864447);
-  assert.equal(BOT_ACTORS.CODEX_CONNECTOR.id, 199175422);
 });
 
 test("agent-execution-result schema rejects a missing judgeProvenance", () => {

@@ -6,7 +6,7 @@ import {
   evaluateCodexFallbackForStage,
   evaluateCodexFallbackWaitStep,
 } from "../src/capabilities/pull-request-review/index.ts";
-import { CODEX_BOT_USER_ID, CODEX_BOT_USER_LOGIN } from "../src/shared/kernel/index.ts";
+import { CODEX_BOT_USER_ID, CODEX_BOT_USER_LOGIN } from "../src/shared/code-hosting/index.ts";
 import { findingsCountOf, HEAD_SHA as HEAD, reduceReviewLane } from "./reduce-lane.ts";
 
 const OTHER = "b".repeat(40);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { CODEX_BOT_USER_ID, CODEX_BOT_USER_LOGIN } from "#shared/kernel/index.ts";
+import { CODEX_BOT_USER_ID, CODEX_BOT_USER_LOGIN } from "#shared/code-hosting/index.ts";
 
 import { extractCodexReviewStates, parseCodexReviewStateFromBody } from "./codex-comment-parser.ts";
 
