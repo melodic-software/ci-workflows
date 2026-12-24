@@ -75,16 +75,14 @@ export function refusals({ queueRun, base, earlier, commitRuns, tips, standardsP
     .map(([reason]) => reason);
 }
 
-function nextDailyRuns(entries, dailyRuns) {
+function nextDailyRuns(reused, dailyRuns) {
   const finished = dailyRuns
     .filter((run) => run.status === "completed" && run.conclusion !== "cancelled")
     .sort((a, b) => time(a.created_at) - time(b.created_at));
-  return entries
-    .filter((entry) => entry.reused)
-    .map(({ run }) => ({
-      reused: run.html_url,
-      daily: finished.find((daily) => time(daily.created_at) >= time(run.updated_at)),
-    }));
+  return reused.map(({ run }) => ({
+    reused: run.html_url,
+    daily: finished.find((daily) => time(daily.created_at) >= time(run.updated_at)),
+  }));
 }
 
 function expectedNetShare(entries) {
@@ -123,7 +121,7 @@ export function summarize({ entries, dailyRuns, queueMinutes, days }) {
   );
   const withoutReuse = cost(entries) + saved - lookups;
   const net = saved - lookups;
-  const next = nextDailyRuns(entries, dailyRuns);
+  const next = nextDailyRuns(reused, dailyRuns);
   const suspects = next.filter(
     ({ daily }) => daily && (daily.conclusion !== "success" || daily.run_attempt > 1),
   );
