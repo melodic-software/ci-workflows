@@ -13,6 +13,7 @@
         ".github/actions/delete-stale-branches/cleanup.mjs",
         ".github/actions/detect-changes/detect.cjs",
         ".github/actions/enable-sync-automerge/arm-automerge.cjs",
+        ".github/actions/install-agent-packages/{find-npm-lock-problem,nuget-lock}.mjs",
         ".github/actions/publish-sync-pr/publish-pr.cjs",
         ".github/actions/publish-work-result/publish.mjs",
         ".github/actions/reconcile-auto-merge/reconcile.mjs",
@@ -27,8 +28,7 @@
         ".github/actions/run-automation-script/dispatch.mjs",
         ".github/actions/run-claude-cli/contract.cjs",
         ".github/actions/setup-api-budget/{api-budget,rate-guard}.mjs",
-        ".github/actions/setup-check-tool-cache/compute-cache-key.mjs",
-        ".github/scripts/find-npm-lock-problem.mjs"
+        ".github/actions/setup-check-tool-cache/compute-cache-key.mjs"
       ],
       "project": [".github/{actions,scripts}/**/*.{js,cjs,mjs,ts,mts}"],
       "ignoreBinaries": ["gitleaks", "uvx"]

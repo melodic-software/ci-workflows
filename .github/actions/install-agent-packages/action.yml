@@ -1,0 +1,33 @@
+name: Install Agent Packages
+description: >-
+  Install what the lock files of the checkout name, before an agent starts whose
+  sandbox reaches no package registry. One script per package manager, each run
+  only when the repository has the file that asks for it. No code from the
+  checkout or from a package runs here.
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Install npm packages
+      if: ${{ hashFiles('package-lock.json') != '' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/npm.sh"
+
+    - name: Set up .NET
+      id: setup-dotnet
+      if: ${{ !cancelled() && hashFiles('global.json') != '' }}
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      with:
+        check-latest: false
+        skip-lts-prepass: true
+
+    - name: Install NuGet packages
+      if: ${{ !cancelled() && hashFiles('global.json') != '' }}
+      shell: bash
+      env:
+        DOTNET_SDK_VERSION: ${{ steps.setup-dotnet.outputs.dotnet-version }}
+      run: bash "$GITHUB_ACTION_PATH/nuget.sh"
