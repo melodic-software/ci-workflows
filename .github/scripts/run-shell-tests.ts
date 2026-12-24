@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import { inspect } from "node:util";
 
 const SHELL_TEST_PATTERNS = [".github/actions/**/*.test.sh", ".github/scripts/**/*.test.sh"];
 
@@ -116,5 +117,13 @@ async function main(): Promise<number> {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  process.exitCode = await main();
+  main().then(
+    (exitCode) => {
+      process.exitCode = exitCode;
+    },
+    (error: unknown) => {
+      process.stderr.write(`${inspect(error)}\n`);
+      process.exitCode = 1;
+    },
+  );
 }
