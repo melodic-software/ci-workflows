@@ -19,6 +19,7 @@ import {
   isPrivateRepoWithoutReadToken,
   listActiveWork,
   listAllOpenPullRequests,
+  readExplicitIssue,
   readLatestFailure,
   withBoundedRetry,
 } from "./automation-work-queue.mjs";
@@ -186,10 +187,7 @@ export async function fetchAdmissionState({
   now = () => Date.now(),
 }) {
   const nowMs = now();
-  const explicitRaw = (env.EXPLICIT_ISSUE || "").trim();
-  if (explicitRaw !== "" && !/^[1-9][0-9]*$/u.test(explicitRaw)) {
-    throw new Error("issue-number / work-item-id must be a positive integer.");
-  }
+  const explicitIssue = readExplicitIssue(env);
   if (await isPrivateRepoWithoutReadToken({ github, context, env })) {
     throw new Error(
       "Private repositories require broker-url and broker-audience for OIDC read token minting because admit-work-items workflow permissions omit pull-requests: read.",
@@ -207,7 +205,7 @@ export async function fetchAdmissionState({
       .trim()
       .toLowerCase() === "true";
   const candidates = [];
-  if (explicitRaw === "") {
+  if (explicitIssue === "") {
     const issues = await fetchReadyOpenIssueNodes(github, context.repo);
     const openIssueNumbers = new Set(
       issues.filter((item) => item && item.number !== undefined).map((item) => String(item.number)),
@@ -264,7 +262,7 @@ export async function fetchAdmissionState({
       ...(await fetchExplicitAdmissionCandidate({
         github,
         repo: context.repo,
-        issueNumber: Number(explicitRaw),
+        issueNumber: Number(explicitIssue),
         isManualDispatch,
         core,
         nowMs,

@@ -208,6 +208,24 @@ test("the queries ask for the fields that the checks depend on", async () => {
 });
 
 for (const [picker, file, step] of PICKERS) {
+  test(`${picker} selects an issue itself only when none is named`, async () => {
+    for (const named of [undefined, ""]) {
+      const run = await runStep(file, step, readyIssue(), {}, { EXPLICIT_ISSUE: named });
+      assert.equal(run.candidates.length, 1);
+    }
+    for (const named of [" ", "\t\n", "0", "7 8", "x"]) {
+      await assert.rejects(
+        runStep(file, step, readyIssue(), {}, { EXPLICIT_ISSUE: named }),
+        /issue-number \/ work-item-id must be a positive integer/u,
+      );
+    }
+    const spaced = await runStep(file, step, readyIssue(), {}, { EXPLICIT_ISSUE: " 7 " });
+    assert.deepEqual(
+      spaced.candidates.map(({ number }) => number),
+      [7],
+    );
+  });
+
   for (const [name, takes, overrides] of BOT_MARKS) {
     test(`${picker} ${takes ? "takes" : "holds"} an issue that a bot marked ready, ${name}`, async () => {
       const issue = markedByBot(overrides);
