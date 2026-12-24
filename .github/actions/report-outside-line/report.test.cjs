@@ -3,13 +3,9 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
+const { issueTracker } = require("../report-failure-issue/issue-tracker-fixture.cjs");
 const { run } = require("./report.cjs");
 
-const context = {
-  repo: { owner: "o", repo: "r" },
-  serverUrl: "https://github.com",
-  runId: 42,
-};
 const TITLE = "Review the release of node outside its allowed line";
 const marker = (group) => `<!-- report-failure-issue: version-bump-outside-line: ${group} -->`;
 const row = (over) => ({
@@ -22,42 +18,12 @@ const row = (over) => ({
   ...over,
 });
 
-function tracker(issues = []) {
-  const comments = [];
-  const writes = [];
-  const listForRepo = () => issues.filter((issue) => (issue.state ?? "open") === "open");
-  const listComments = ({ issue_number: number }) =>
-    comments.filter((comment) => comment.issue_number === number);
-  const github = {
-    hook: { after() {}, error() {} },
-    paginate: async (list, args) => list(args),
-    rest: {
-      issues: {
-        listForRepo,
-        listComments,
-        create: async (args) => {
-          writes.push(["create", args.title]);
-          issues.push({ number: issues.length + 1, ...args });
-          return { data: { number: issues.length } };
-        },
-        createComment: async (args) => {
-          writes.push(["comment", args.issue_number]);
-          comments.push(args);
-        },
-        update: async ({ issue_number: number, state }) => {
-          writes.push([state, number]);
-          issues.find((issue) => issue.number === number).state = state;
-        },
-      },
-    },
-  };
-  const core = { setOutput() {}, warning() {} };
+function tracker(openIssues) {
+  const { issues, comments, writes, client } = issueTracker(openIssues);
   const report = async (outside, unfinished = []) => {
     writes.length = 0;
     await run({
-      github,
-      context,
-      core,
+      ...client,
       env: {
         OUTSIDE_LINE: JSON.stringify(outside),
         UNFINISHED_GROUPS: JSON.stringify(unfinished),

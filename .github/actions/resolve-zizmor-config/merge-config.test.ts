@@ -11,6 +11,10 @@ import { isFullZizmorConfig, mergeZizmorConfigs } from "./merge-config.mjs";
 const { makeTemporaryDirectory } = temporaryDirectories;
 const MERGE_CLI = fileURLToPath(new URL("merge-config.mjs", import.meta.url));
 
+const ignoreOverlay = (rule: string, ...entries: string[]) =>
+  `rules:\n  ${rule}:\n    ignore:\n${entries.map((entry) => `      - ${entry}\n`).join("")}`;
+const appOverlay = (...entries: string[]) => ignoreOverlay("github-app", ...entries);
+
 const BASE_CONFIG = `rules:
   dependabot-cooldown:
     config:
@@ -24,10 +28,7 @@ const BASE_CONFIG = `rules:
 
 test("isFullZizmorConfig detects base policy rules and ignores overlays", () => {
   assert.equal(isFullZizmorConfig(BASE_CONFIG), true);
-  assert.equal(
-    isFullZizmorConfig("rules:\n  github-app:\n    ignore:\n      - sync-standards.yml:185\n"),
-    false,
-  );
+  assert.equal(isFullZizmorConfig(appOverlay("sync-standards.yml:185")), false);
 });
 
 test("merges line-pinned github-app ignores alongside dangerous-triggers", () => {
@@ -54,24 +55,15 @@ test("merges line-pinned github-app ignores alongside dangerous-triggers", () =>
 
 test("rejects unpinned github-app entries, wildcards, disable flags, and disallowed rules", () => {
   assert.throws(
-    () =>
-      mergeZizmorConfigs(
-        BASE_CONFIG,
-        "rules:\n  github-app:\n    ignore:\n      - sync-standards.yml\n",
-      ),
+    () => mergeZizmorConfigs(BASE_CONFIG, appOverlay("sync-standards.yml")),
     /line-pinned/u,
   );
   assert.throws(
-    () =>
-      mergeZizmorConfigs(
-        BASE_CONFIG,
-        "rules:\n  github-app:\n    ignore:\n      - sync-standards.yml:abc\n",
-      ),
+    () => mergeZizmorConfigs(BASE_CONFIG, appOverlay("sync-standards.yml:abc")),
     /line-pinned/u,
   );
   assert.throws(
-    () =>
-      mergeZizmorConfigs(BASE_CONFIG, "rules:\n  github-app:\n    ignore:\n      - '*.yml:10'\n"),
+    () => mergeZizmorConfigs(BASE_CONFIG, appOverlay("'*.yml:10'")),
     /without wildcards/u,
   );
   assert.throws(
@@ -219,7 +211,7 @@ test("joins overlay ignores to a rule the base already defines, without duplicat
 test("leaves the base unchanged when it already holds every overlay ignore", () => {
   const { config } = mergeZizmorConfigs(
     SHARED_IGNORES_BASE,
-    "rules:\n  dangerous-triggers:\n    ignore:\n      - on-red-main-recovery.yml\n",
+    ignoreOverlay("dangerous-triggers", "on-red-main-recovery.yml"),
   );
   assert.equal(config, SHARED_IGNORES_BASE);
 });
@@ -227,7 +219,7 @@ test("leaves the base unchanged when it already holds every overlay ignore", () 
 test("follows the base list's own indentation and quoted rule name", () => {
   const { config } = mergeZizmorConfigs(
     'rules:\n  "github-app":\n    ignore:\n    - release.yml:1\n',
-    "rules:\n  github-app:\n    ignore:\n      - release.yml:2\n",
+    appOverlay("release.yml:2"),
   );
   assert.equal(
     config,
@@ -237,10 +229,7 @@ test("follows the base list's own indentation and quoted rule name", () => {
 
 test("keeps the base rule's own settings and rejects an overlay that sets them", () => {
   const base = "rules:\n  github-app:\n    disable: false\n    config:\n      strict: true\n";
-  const { config } = mergeZizmorConfigs(
-    base,
-    "rules:\n  github-app:\n    ignore:\n      - release.yml:2\n",
-  );
+  const { config } = mergeZizmorConfigs(base, appOverlay("release.yml:2"));
   assert.equal(
     config,
     "rules:\n  github-app:\n    ignore:\n      - release.yml:2\n    disable: false\n    config:\n      strict: true\n",
@@ -258,7 +247,7 @@ test("keeps the base rule's own settings and rejects an overlay that sets them",
 });
 
 test("names the base line to rewrite when its ignores are inline, and the rewrite clears it", () => {
-  const overlay = "rules:\n  github-app:\n    ignore:\n      - release.yml:2\n";
+  const overlay = appOverlay("release.yml:2");
   const merge = (base: string) => mergeZizmorConfigs(base, overlay, { baseName: "zizmor.yaml" });
   assert.throws(
     () => merge("rules:\n  github-app:\n    ignore: [release.yml:1]\n"),
@@ -269,8 +258,8 @@ test("names the base line to rewrite when its ignores are inline, and the rewrit
     /^Error: zizmor\.yaml:2: base rule "github-app" must use block style/u,
   );
   assert.equal(
-    merge("rules:\n  github-app:\n    ignore:\n      - release.yml:1\n").config,
-    "rules:\n  github-app:\n    ignore:\n      - release.yml:1\n      - release.yml:2\n",
+    merge(appOverlay("release.yml:1")).config,
+    appOverlay("release.yml:1", "release.yml:2"),
   );
 });
 
@@ -278,22 +267,14 @@ test("rejects an entry that hides extra YAML behind another line break", () => {
   for (const lineBreak of ["\r", "\u0085", "\u2028", "\u2029"]) {
     const smuggled = `evil.yml${lineBreak}  template-injection:${lineBreak}    disable: true`;
     assert.throws(
-      () =>
-        mergeZizmorConfigs(
-          SHARED_IGNORES_BASE,
-          `rules:\n  dangerous-triggers:\n    ignore:\n      - ${smuggled}\n`,
-        ),
+      () => mergeZizmorConfigs(SHARED_IGNORES_BASE, ignoreOverlay("dangerous-triggers", smuggled)),
       /is not a workflow file\. Fix: .+is not a fix\.$/u,
       JSON.stringify(lineBreak),
     );
   }
   for (const entry of ["'evil.yml", "evil.yml: x", "[evil.yml]", "&a evil.yml"]) {
     assert.throws(
-      () =>
-        mergeZizmorConfigs(
-          BASE_CONFIG,
-          `rules:\n  dangerous-triggers:\n    ignore:\n      - ${entry}\n`,
-        ),
+      () => mergeZizmorConfigs(BASE_CONFIG, ignoreOverlay("dangerous-triggers", entry)),
       /is not a workflow file/u,
       entry,
     );
@@ -304,7 +285,7 @@ const LATER_IGNORES = `  concurrency-limits:
     ignore:
       - on-pull-request-review.yml
 `;
-const TRIGGER_OVERLAY = "rules:\n  dangerous-triggers:\n    ignore:\n      - ok.yml\n";
+const TRIGGER_OVERLAY = ignoreOverlay("dangerous-triggers", "ok.yml");
 
 test("adds an ignore only to its own rule when a later rule also has ignores", () => {
   for (const eol of ["\n", "\r\n"]) {
@@ -326,10 +307,7 @@ test("keeps a last rule's ignores together when another rule is new, in either o
   const triggers = "  dangerous-triggers:\n    ignore:\n      - ok.yml\n";
   const app = "  github-app:\n    ignore:\n      - r.yml:2\n";
   for (const overlay of [triggers + app, app + triggers]) {
-    const { config } = mergeZizmorConfigs(
-      "rules:\n  github-app:\n    ignore:\n      - r.yml:1\n",
-      `rules:\n${overlay}`,
-    );
+    const { config } = mergeZizmorConfigs(appOverlay("r.yml:1"), `rules:\n${overlay}`);
     assert.equal(
       config,
       `rules:\n  github-app:\n    ignore:\n      - r.yml:1\n      - r.yml:2\n${triggers}`,
@@ -374,7 +352,7 @@ test("the command prints where each overlay ignore came from", () => {
   writeFileSync(base, SHARED_IGNORES_BASE);
   writeFileSync(
     overlay,
-    "rules:\n  dangerous-triggers:\n    ignore:\n      - on-pull-request-unblock.yml\n      - on-work-implement.yml\n",
+    ignoreOverlay("dangerous-triggers", "on-pull-request-unblock.yml", "on-work-implement.yml"),
   );
   const printed = execFileSync(
     process.execPath,
@@ -399,9 +377,6 @@ test("accepts indentless YAML block sequences in repository overlays", () => {
     /^ {2}dangerous-triggers:\n {4}ignore:\n {6}- on-pull-request-review\.yml\n {6}- file-demotion-issues\.yml$/mu,
   );
 });
-
-const appOverlay = (...entries: string[]) =>
-  `rules:\n  github-app:\n    ignore:\n${entries.map((entry) => `      - ${entry}\n`).join("")}`;
 
 const TOKEN_STEP = `      - name: Mint
         id: token # shared id
@@ -567,11 +542,7 @@ test("a line entry and step entries for the same step give one ignore", () => {
 
 test("only github-app ignores can name a step", () => {
   assert.throws(
-    () =>
-      mergeZizmorConfigs(
-        BASE_CONFIG,
-        "rules:\n  dangerous-triggers:\n    ignore:\n      - release.yml#token\n",
-      ),
+    () => mergeZizmorConfigs(BASE_CONFIG, ignoreOverlay("dangerous-triggers", "release.yml#token")),
     /is not a workflow file/u,
   );
 });
