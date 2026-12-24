@@ -12,6 +12,7 @@ import {
   listIgnoredTrackedFiles,
   readBaseFile,
   repoPrefix,
+  SKIP_DIRS_PATTERN,
   withBaseTree,
 } from "./git-snapshots.mjs";
 import { parseJsonConfig, parseManifest } from "./json-config.mjs";
@@ -32,6 +33,7 @@ import {
   installPackageRootDependencies,
   isReachedThroughLink,
   linkInstalledPackages,
+  linkPackageFolders,
   removeDependencyLinks,
 } from "./package-deps.mjs";
 
@@ -105,6 +107,11 @@ function restoreKnipField(pkg, baseField, configs) {
   return isOnlyConfig ? [{ file: "knip.json", name, content: baseField }] : [];
 }
 
+function withoutCodeOfRemovedPackage(configs, pkg) {
+  const isRemoved = pkg.head === null && pkg.base !== null;
+  return isRemoved ? configs.filter(({ name }) => !CODE_CONFIG_PATTERN.test(name)) : configs;
+}
+
 export function compareKnipConfig(rootDir, snapshot, folder = ".", folderOnBase = folder) {
   const refuse = (refusal) => ({ edited: [], refusal });
   const baseRef = snapshot.resolvedBaseRef;
@@ -160,7 +167,8 @@ export function compareKnipConfig(rootDir, snapshot, folder = ".", folderOnBase 
     );
   }
   const baseField = packageField(pkg.base, "knip");
-  const edited = differing.map(({ name, base }) => ({
+  const comparable = withoutCodeOfRemovedPackage(differing, pkg);
+  const edited = comparable.map(({ name, base }) => ({
     file: name,
     name,
     content: base,
@@ -169,7 +177,7 @@ export function compareKnipConfig(rootDir, snapshot, folder = ".", folderOnBase 
   const cannotCompare =
     baseField === null ||
     [...configs, pkg].some(({ base }) => base === BASE_FILE_UNREADABLE) ||
-    loadsModules(differing.map(({ name, base }) => ({ name, content: base })));
+    loadsModules(comparable.map(({ name, base }) => ({ name, content: base })));
   return { edited, cannotCompare };
 }
 
@@ -218,7 +226,11 @@ function listFoldersWithoutTheirPackage(rootDir, snapshot) {
 }
 
 const movedManifests = ({ renames }) =>
-  [...renames].filter((moved) => moved.every((file) => MANIFEST_PATTERN.test(file)));
+  [...renames].filter(
+    ([former, current]) =>
+      [former, current].every((file) => MANIFEST_PATTERN.test(file)) &&
+      !SKIP_DIRS_PATTERN.test(current),
+  );
 
 function listFormerFolders({ rootDir, snapshot }) {
   const hasConfigOnBase = createBaseConfigLookup(rootDir, snapshot);
@@ -374,18 +386,13 @@ function scanBaseTree(judged, isConfigEdited) {
 }
 
 function withPackagesInFormerFolders({ rootDir, snapshot }, run) {
-  const links = movedManifests(snapshot).flatMap(([former, current]) => {
-    const [installedDir, target] = [current, former].map((manifest) =>
-      path.join(rootDir, path.dirname(manifest), "node_modules"),
-    );
-    const isMissing =
-      fs.existsSync(path.join(rootDir, former)) &&
-      fs.existsSync(installedDir) &&
-      !fs.existsSync(target);
-    if (!isMissing) return [];
-    linkInstalledPackages(installedDir, target);
-    return [target];
-  });
+  const folders = movedManifests(snapshot)
+    .filter(([former]) => fs.existsSync(path.join(rootDir, former)))
+    .map(([former, current]) => ({
+      installedDir: path.join(rootDir, path.dirname(current), "node_modules"),
+      folder: path.posix.dirname(former),
+    }));
+  const links = linkPackageFolders(rootDir, folders);
   try {
     return run();
   } finally {

@@ -137,22 +137,55 @@ export function linkInstalledPackages(installedDir, targetDir) {
   }
 }
 
-function linkWorkspacePackages(stageDir, pkgDir, workspaces) {
+function canLinkInto(rootDir, folder) {
+  const dir = path.join(rootDir, folder);
+  return (
+    fs.existsSync(dir) &&
+    fs.statSync(dir).isDirectory() &&
+    !isReachedThroughLink(rootDir, folder) &&
+    !fs.existsSync(path.join(dir, "node_modules"))
+  );
+}
+
+export function linkPackageFolders(rootDir, folders) {
   const links = [];
-  for (const folder of [".", ...workspaces]) {
-    const staged = path.join(stageDir, folder, "node_modules");
-    const target = path.join(pkgDir, folder, "node_modules");
-    const isMissing =
-      fs.existsSync(staged) &&
-      fs.existsSync(path.join(pkgDir, folder)) &&
-      !isReachedThroughLink(pkgDir, folder) &&
-      !fs.existsSync(target);
-    if (!isMissing) continue;
-    fs.rmSync(target, { force: true });
-    linkInstalledPackages(staged, target);
-    links.push(target);
+  try {
+    for (const { installedDir, folder } of folders) {
+      if (!fs.existsSync(installedDir) || !canLinkInto(rootDir, folder)) continue;
+      const target = path.join(rootDir, folder, "node_modules");
+      fs.rmSync(target, { force: true });
+      links.push(target);
+      linkInstalledPackages(installedDir, target);
+    }
+  } catch (error) {
+    removeDependencyLinks(links);
+    throw error;
   }
-  return { reason: "", links };
+  return links;
+}
+
+function mapToFormerFolders(pkg, { folderOnBase, baseLockText, headLockText }, renames) {
+  const formerFolders = new Map(workspacesInLock(headLockText).map((folder) => [folder, folder]));
+  for (const workspace of workspacesInLock(baseLockText)) {
+    const manifest = path.posix.join(folderOnBase, workspace, "package.json");
+    const current = path.posix.dirname(
+      renames.get(manifest) ?? path.posix.join(pkg, workspace, "package.json"),
+    );
+    if (current !== pkg && (pkg === "." || current.startsWith(`${pkg}/`))) {
+      formerFolders.set(path.posix.relative(pkg, current), workspace);
+    }
+  }
+  return formerFolders.set(".", ".");
+}
+
+function linkStagedPackages({ rootDir, stageDir }, pkg, locks, renames) {
+  const formerFolders = mapToFormerFolders(pkg, locks, renames);
+  describeChangedPackages(stageDir, locks, formerFolders);
+  const folders = [...formerFolders].map(([current, former]) => ({
+    installedDir: path.join(stageDir, former, "node_modules"),
+    folder: path.posix.join(pkg, current),
+  }));
+  return { reason: "", links: linkPackageFolders(rootDir, folders) };
 }
 
 function stageBasePackage({ rootDir, baseRef, stageDir }, { texts, folderOnBase }, policy) {
@@ -161,8 +194,8 @@ function stageBasePackage({ rootDir, baseRef, stageDir }, { texts, folderOnBase 
   if (problem) return { reason: problem };
   fs.writeFileSync(path.join(stageDir, "package.json"), manifestText, "utf8");
   fs.writeFileSync(path.join(stageDir, "package-lock.json"), lockText, "utf8");
-  const workspaces = policy.allowRootFields ? workspacesInLock(lockText) : [];
-  for (const workspace of workspaces) {
+  if (!policy.allowRootFields) return {};
+  for (const workspace of workspacesInLock(lockText)) {
     const file = path.posix.join(folderOnBase, workspace, "package.json");
     const manifest = baseFile(rootDir, baseRef, file);
     if (manifest === null) continue;
@@ -171,7 +204,7 @@ function stageBasePackage({ rootDir, baseRef, stageDir }, { texts, folderOnBase 
     fs.mkdirSync(path.join(stageDir, workspace), { recursive: true });
     fs.writeFileSync(path.join(stageDir, workspace, "package.json"), manifest);
   }
-  return { workspaces };
+  return {};
 }
 
 function describeMissingSettings(stageDir, npmEnv, run) {
@@ -233,21 +266,22 @@ function stageAndLink(rootDir, baseRef, pkg, env, run) {
   if (onBase.reason) return { reason: onBase.reason };
   if (!env.RUNNER_TEMP) return { reason: "RUNNER_TEMP is not set" };
   const stageDir = fs.mkdtempSync(path.join(env.RUNNER_TEMP, "sa-deps-"));
-  const staged = path.join(stageDir, "node_modules");
-  if (onBase.isNew) {
-    describeChangedPackages(staged, "", pkgDir);
-    return linkWorkspacePackages(stageDir, pkgDir, []);
-  }
   const stage = { rootDir, baseRef, stageDir };
-  const { reason, workspaces } = stageBasePackage(stage, onBase, {
+  const locks = {
+    folderOnBase: onBase.folderOnBase ?? pkg,
+    baseLockText: onBase.texts?.[1] ?? "",
+    headLockText: readLockfile(pkgDir),
+  };
+  if (onBase.isNew) return linkStagedPackages(stage, pkg, locks, run.renames);
+  const { reason } = stageBasePackage(stage, onBase, {
     allowRootFields: run.isRootInstall,
   });
   if (reason) return { reason };
   const failure = installStagedPackages(stageDir, env, run);
   if (failure) return { reason: failure };
-  if (!run.isRootInstall) return linkPackages(staged, linkPath);
-  describeChangedPackages(staged, onBase.texts[1], pkgDir);
-  return linkWorkspacePackages(stageDir, pkgDir, workspaces);
+  return run.isRootInstall
+    ? linkStagedPackages(stage, pkg, locks, run.renames)
+    : linkPackages(path.join(stageDir, "node_modules"), linkPath);
 }
 
 function readLockfile(pkgDir) {
@@ -255,9 +289,10 @@ function readLockfile(pkgDir) {
   return isRegularFile(lockfile) ? fs.readFileSync(lockfile, "utf8") : "";
 }
 
-function describeChangedPackages(modulesDir, baseLockText, pkgDir) {
-  for (const { name, ...locked } of packagesChangedInLock(baseLockText, readLockfile(pkgDir))) {
-    const manifest = path.join(modulesDir, name, "package.json");
+function describeChangedPackages(stageDir, { baseLockText, headLockText }, formerFolders) {
+  const changed = packagesChangedInLock(baseLockText, headLockText, formerFolders);
+  for (const { folder, name, ...locked } of changed) {
+    const manifest = path.join(stageDir, folder, "node_modules", name, "package.json");
     const installed = isRegularFile(manifest)
       ? JSON.parse(fs.readFileSync(manifest, "utf8"))
       : { name };
