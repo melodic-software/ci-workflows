@@ -46,6 +46,8 @@ fi
 source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/prepend-ci-bin.sh"
 # shellcheck source=../_shared/shell-files.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/shell-files.sh"
+# shellcheck source=../_shared/workflow-command.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/workflow-command.sh"
 # shellcheck source=../_shared/run-in-batches.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/run-in-batches.sh"
 # shellcheck source=../download-standards/lib.sh
@@ -200,6 +202,7 @@ refuse_editorconfig_settings() {
   local valid_root='^[0-9]+:[[:space:]]*root[[:space:]]*=[[:space:]]*(true|false)[[:space:]]*$'
   local ignored_first_line=$'1s/^\xef\xbb\xbf.*//' sections='/^[[:space:]]*\[.*\][[:space:]]*$/,$d'
   local possible_sections='/^[^!-~]*\[/,$d' root_true='^[[:space:]]*root[[:space:]]*=[[:space:]]*true[[:space:]]*$'
+  local overlong_utf8=$'[\xc0\xc1][\x80-\xbf]|\xe0[\x80-\x9f][\x80-\xbf]|\xf0[\x80-\x8f][\x80-\xbf]{2}'
   local workspace file folder directory editorconfig line
   local -a settings=()
   local -A folders=() visited=()
@@ -217,9 +220,9 @@ refuse_editorconfig_settings() {
       directory="${directory%/*}"
       [[ -f "$editorconfig" ]] || continue
       while IFS=: read -r line _; do
-        settings+=("${editorconfig#"$workspace/"}:$line")
+        settings+=("$(escape_data "${editorconfig#"$workspace/"}"):$line")
       done < <(
-        LC_ALL=C grep -anE "$setting" "$editorconfig" || true
+        LC_ALL=C grep -anE "$setting|$overlong_utf8" "$editorconfig" || true
         LC_ALL=C sed -e "$ignored_first_line" -e "$sections" "$editorconfig" |
           LC_ALL=C grep -anE "$root" | LC_ALL=C grep -aivE "$valid_root"
       )
@@ -229,7 +232,7 @@ refuse_editorconfig_settings() {
     done
   done
   ((${#settings[@]} > 0)) || return 0
-  printf '::error::shellcheck: %s changes the ShellCheck rules: ShellCheck applies `shellcheck.*` keys, and drops the rcfile when `root` is neither true nor false. Only the rcfile may set rules, because this check compares it with the base branch. Fix: delete that line (or write `root = true`) and correct the scripts that then fail. Not a fix: a disable in .shellcheckrc or above the finding, or excluding the script.\n' "${settings[@]}"
+  printf '::error::shellcheck: %s can change the ShellCheck rules: ShellCheck applies `shellcheck.*` keys, reads overlong UTF-8 bytes as the plain letters of such a key, and drops the rcfile when `root` is neither true nor false. Only the rcfile may set rules, because this check compares it with the base branch. Fix: delete that line (or write `root = true`) and correct the scripts that then fail. Not a fix: a disable in .shellcheckrc or above the finding, or excluding the script.\n' "${settings[@]}"
   exit 2
 }
 refuse_editorconfig_settings "${normal_files[@]}" "${extra_files[@]}"
