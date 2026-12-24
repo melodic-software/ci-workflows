@@ -28,7 +28,7 @@ import {
   MANIFEST_PATTERN,
   withEnclosingFolders,
 } from "./knip-package-roots.mjs";
-import { assertValidJsonPayload, resolveTrustedNpmBinary, runScanner } from "./npm-provisioner.mjs";
+import { resolveTrustedNpmBinary, runScanner } from "./npm-provisioner.mjs";
 import {
   installPackageRootDependencies,
   isReachedThroughLink,
@@ -276,7 +276,24 @@ function assertNothingSkipped(stderr) {
   );
 }
 
-function runKnip(cwd, env, configArgs) {
+function parseReportLine(line) {
+  try {
+    return JSON.parse(line);
+  } catch {
+    return undefined;
+  }
+}
+
+function readReport({ stdout, stderr }, root) {
+  const lastLine = stdout.trimEnd().split("\n").at(-1);
+  if (Array.isArray(parseReportLine(lastLine)?.issues)) return lastLine;
+  const detail = stderr.trim().slice(0, 300);
+  throw new Error(
+    `knip did not finish its report for ${describeFolder(root)}${detail ? ` (${detail})` : ""}, so its findings there are unknown. knip runs the code of tool configurations, such as vite.config.ts. Fix: if one of them calls process.exit() or writes to stdout when the process ends, remove that. Not a fix: turning off knip, or its plugin for that tool`,
+  );
+}
+
+function runKnip(cwd, env, { root, configArgs }) {
   const cmd = resolveTrustedNpmBinary(KNIP, env);
   return runScanner({
     tool: "knip",
@@ -294,10 +311,9 @@ function runKnip(cwd, env, configArgs) {
       KNIP_DISABLE_RAW_TRANSFER: env.KNIP_DISABLE_RAW_TRANSFER ?? "1",
     },
     findingsExitCodes: [1],
-    parse: ({ stdout, stderr }) => {
-      assertNothingSkipped(stderr);
-      assertValidJsonPayload("knip", stdout, "object", stderr);
-      return parseKnipJsonFindings(stdout, cwd);
+    parse: (output) => {
+      assertNothingSkipped(output.stderr);
+      return parseKnipJsonFindings(readReport(output, root), cwd);
     },
   });
 }
@@ -305,7 +321,7 @@ function runKnip(cwd, env, configArgs) {
 function runKnipInPackages(rootDir, roots, env) {
   return roots.flatMap((root) =>
     withInheritedConfig(rootDir, root, (configArgs) =>
-      runKnip(path.join(rootDir, root), env, configArgs),
+      runKnip(path.join(rootDir, root), env, { root, configArgs }),
     )
       .map((finding) => ({ ...finding, file: path.posix.join(root, finding.file) }))
       .filter(({ file }) => findOwningRoot(roots, file) === root),
@@ -365,12 +381,13 @@ function replaceInvalidManifests(rootDir, baseDir, manifests) {
 }
 
 function scanBaseTree(judged, isConfigEdited) {
-  const { rootDir, env, snapshot } = judged;
+  const { rootDir, env, snapshot, packages } = judged;
   const diffBaseRef = snapshot.diffBaseRef ?? snapshot.resolvedBaseRef;
   const files = snapshot.listBaseTreeFiles(() => true);
   const manifests = files.filter((p) => MANIFEST_PATTERN.test(p));
   if (manifests.length === 0) return [];
   return withBaseTree(rootDir, diffBaseRef, (baseDir) => {
+    linkPackageFolders(baseDir, packages.onBase);
     for (const manifest of manifests) {
       const current = snapshot.renames.get(manifest) ?? manifest;
       const installedDir = path.join(rootDir, path.dirname(current), "node_modules");
@@ -385,13 +402,7 @@ function scanBaseTree(judged, isConfigEdited) {
   });
 }
 
-function withPackagesInFormerFolders({ rootDir, snapshot }, run) {
-  const folders = movedManifests(snapshot)
-    .filter(([former]) => fs.existsSync(path.join(rootDir, former)))
-    .map(([former, current]) => ({
-      installedDir: path.join(rootDir, path.dirname(current), "node_modules"),
-      folder: path.posix.dirname(former),
-    }));
+function withLinkedPackages(rootDir, folders, run) {
   const links = linkPackageFolders(rootDir, folders);
   try {
     return run();
@@ -400,13 +411,17 @@ function withPackagesInFormerFolders({ rootDir, snapshot }, run) {
   }
 }
 
-function trustedInstallBase(snapshot, env) {
-  const branch = env.GITHUB_REF_NAME ?? "";
-  const defaultBranch =
-    env.GITHUB_EVENT_NAME === "schedule" ? branch : (env.STATIC_ANALYSIS_DEFAULT_BRANCH ?? "");
-  return snapshot.resolvedBaseRef
-    ? { ref: snapshot.resolvedBaseRef, branch: snapshot.baseRef, defaultBranch }
-    : { ref: "HEAD", branch, defaultBranch };
+function withPackages({ rootDir, snapshot, isUnchangedBase, packages }, run) {
+  const installed = isUnchangedBase ? packages.onBase : packages.onHead;
+  return withLinkedPackages(rootDir, installed, () => {
+    const inFormerFolders = movedManifests(snapshot)
+      .filter(([former]) => fs.existsSync(path.join(rootDir, former)))
+      .map(([former, current]) => ({
+        installedDir: path.join(rootDir, path.dirname(current), "node_modules"),
+        folder: path.posix.dirname(former),
+      }));
+    return withLinkedPackages(rootDir, inFormerFolders, run);
+  });
 }
 
 const checksEveryPackage = ({ mode, maxFindings }) => mode !== "auto" || maxFindings !== undefined;
@@ -543,34 +558,32 @@ export function checkKnip(ctx) {
   const isConfigEdited = comparisons.some(({ edited }) => edited.length > 0);
   const incomparable = comparisons.filter(({ cannotCompare }) => cannotCompare);
   const explain = createExplainer(rootDir, roots);
-  const judge = (judged) =>
-    withPackagesInFormerFolders(judged, () => judgeTree({ ...judged, explain }, isConfigEdited));
-  if (!isConfigEdited && listActiveRoots(ctx).length === 0) return judge(ctx);
+  if (!isConfigEdited && listActiveRoots(ctx).length === 0) return judgeTree(ctx, isConfigEdited);
   reportIgnoredSource(ctx);
   reportUncheckedFiles(ctx, homeless);
-  const installBase = trustedInstallBase(snapshot, env);
-  const { links } = installPackageRootDependencies(rootDir, roots, installBase, env, {
-    log: ctx.log,
-    renames: snapshot.renames,
-  });
-  try {
-    if (incomparable.length > 0) {
-      warn(
-        ctx,
-        `knip: the configuration on ${snapshot.baseRef} cannot be used in ${listSome(incomparable.map(({ folder }) => describeFolder(folder)))}, so only the configuration of this change applies there until a corrected one merges`,
-      );
-    }
-    const configuration = {
-      tool: "knip",
-      changedConfig: comparisons
-        .filter((comparison) => !incomparable.includes(comparison))
-        .flatMap(({ edited }) => edited),
-      readChange: (own) => ({
-        clearedByNamedEntries: findClearedByNamedEntries({ ...ctx, explain }, own),
-      }),
-    };
-    return judgeWithOwnAndBaseConfig(ctx, configuration, judge);
-  } finally {
-    removeDependencyLinks(links);
+  const packages = installPackageRootDependencies(
+    rootDir,
+    roots,
+    snapshot.resolvedBaseRef || "HEAD",
+    env,
+    { log: ctx.log, renames: snapshot.renames },
+  );
+  const checked = { ...ctx, explain, packages };
+  const judge = (judged) => withPackages(judged, () => judgeTree(judged, isConfigEdited));
+  if (incomparable.length > 0) {
+    warn(
+      ctx,
+      `knip: the configuration on ${snapshot.baseRef} cannot be used in ${listSome(incomparable.map(({ folder }) => describeFolder(folder)))}, so only the configuration of this change applies there until a corrected one merges`,
+    );
   }
+  const configuration = {
+    tool: "knip",
+    changedConfig: comparisons
+      .filter((comparison) => !incomparable.includes(comparison))
+      .flatMap(({ edited }) => edited),
+    readChange: (own) => ({
+      clearedByNamedEntries: withPackages(checked, () => findClearedByNamedEntries(checked, own)),
+    }),
+  };
+  return judgeWithOwnAndBaseConfig(checked, configuration, judge);
 }

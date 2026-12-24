@@ -51,6 +51,31 @@ const KNIP_FIXTURE = {
   "src/index.mjs": 'import { used } from "./lib.mjs";\nexport const out = used;\n',
 };
 
+test("knip fails when a tool configuration ends it before its report is complete", () => {
+  const files = {
+    ...KNIP_FIXTURE,
+    "package.json": JSON.stringify({ type: "module", devDependencies: { vite: "1.0.0" } }),
+    "src/planted.mjs": "export {};\n",
+  };
+  const run = (code) => {
+    const { dir, gitEnv } = initFixtureRepo({ ...files, "vite.config.mjs": code });
+    try {
+      return runStaticAnalysisCheck({ tool: "knip", rootDir: dir, mode: "enforcing", env: gitEnv });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  for (const output of ["", "{}", "[]", "note {}", '{"issues":[']) {
+    assert.throws(
+      () => run(`process.stdout.write(${JSON.stringify(output)});\nprocess.exit(0);\n`),
+      /knip did not finish its report for the repository root, .* Fix: .*process\.exit\(\).* Not a fix: /u,
+      output,
+    );
+  }
+  const { blockingFindings } = run('console.log("note {}");\nexport default {};\n');
+  assert.ok(blockingFindings.some(({ file }) => file === "src/planted.mjs"));
+});
+
 function knipAfter(files, change) {
   const { dir, gitEnv } = initFixtureRepo(files);
   try {
@@ -690,7 +715,7 @@ test("knip disables raw transfer by default for slim runners and surfaces stderr
           mode: "enforcing",
           snapshot: createRepoSnapshot(dir, "HEAD", gitEnv),
         }),
-      /knip produced empty output instead of valid JSON: raw=1/u,
+      /knip did not finish its report for the repository root \(raw=1\)/u,
     );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
