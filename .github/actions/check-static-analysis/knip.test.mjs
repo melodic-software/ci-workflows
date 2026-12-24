@@ -4,21 +4,24 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
+import { locate, runKnip } from "./check-fixture.mjs";
 import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { createRepoSnapshot } from "./tools/git-snapshots.mjs";
 import { checkKnip, compareKnipConfig } from "./tools/knip.mjs";
 
+const KNIP_CONFIG = { entry: ["src/index.mjs"], project: ["src/**/*.mjs"] };
+const knipJson = (extra) => JSON.stringify({ ...KNIP_CONFIG, ...extra });
+const KNIP_FIXTURE = {
+  "package.json": JSON.stringify({ name: "knip-fixture", type: "module" }),
+  "knip.json": knipJson(),
+  "src/lib.mjs": "export const used = 1;\n",
+  "src/index.mjs": 'import { used } from "./lib.mjs";\nexport const out = used;\n',
+};
+const { "knip.json": _config, ...WITHOUT_CONFIG } = KNIP_FIXTURE;
+
 test("knip compares against base revision analysis and blocks newly added unused exports in existing files", () => {
-  const { dir, gitEnv } = initFixtureRepo({
-    "package.json": JSON.stringify({ name: "knip-fixture", type: "module" }),
-    "knip.json": JSON.stringify({
-      entry: ["src/index.mjs"],
-      project: ["src/**/*.mjs"],
-    }),
-    "src/lib.mjs": "export const used = 1;\n",
-    "src/index.mjs": 'import { used } from "./lib.mjs";\nexport const out = used;\n',
-  });
+  const { dir, gitEnv } = initFixtureRepo(KNIP_FIXTURE);
   try {
     fs.writeFileSync(
       path.join(dir, "src", "lib.mjs"),
@@ -40,16 +43,6 @@ test("knip compares against base revision analysis and blocks newly added unused
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
-
-const KNIP_FIXTURE = {
-  "package.json": JSON.stringify({ name: "knip-fixture", type: "module" }),
-  "knip.json": JSON.stringify({
-    entry: ["src/index.mjs"],
-    project: ["src/**/*.mjs"],
-  }),
-  "src/lib.mjs": "export const used = 1;\n",
-  "src/index.mjs": 'import { used } from "./lib.mjs";\nexport const out = used;\n',
-};
 
 test("knip fails when a tool configuration ends it before its report is complete", () => {
   const files = {
@@ -88,15 +81,7 @@ function knipAfter(files, change) {
   try {
     change(dir);
     execFileSync("git", ["add", "-A"], { cwd: dir, env: gitEnv });
-    const logs = [];
-    const result = checkKnip({
-      rootDir: dir,
-      env: gitEnv,
-      mode: "auto",
-      snapshot: createRepoSnapshot(dir, "HEAD"),
-      log: (line) => logs.push(line),
-    });
-    return { result, logs };
+    return runKnip({ dir, gitEnv });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -198,8 +183,7 @@ test("knip configuration hints do not fail the check", () => {
   const { result } = knipAfter(
     {
       ...KNIP_FIXTURE,
-      "knip.json": JSON.stringify({
-        ...JSON.parse(KNIP_FIXTURE["knip.json"]),
+      "knip.json": knipJson({
         ignoreDependencies: ["not-a-dependency"],
         treatConfigHintsAsErrors: true,
       }),
@@ -209,7 +193,6 @@ test("knip configuration hints do not fail the check", () => {
   assert.equal(result.ok, true);
 });
 
-const codes = (list) => list.map(({ file, code }) => `${file} ${code}`).sort();
 const withKnipField = (knip) => JSON.stringify({ name: "knip-fixture", type: "module", knip });
 
 const CODE_CONFIG_PLANTED = {
@@ -218,8 +201,7 @@ const CODE_CONFIG_PLANTED = {
 };
 
 test("a change that edits a code configuration fails without running it, and knip.json clears that", () => {
-  const { "knip.json": _config, ...withoutConfig } = KNIP_FIXTURE;
-  for (const base of [KNIP_FIXTURE, { ...withoutConfig, "knip.ts": "export default {};\n" }]) {
+  for (const base of [KNIP_FIXTURE, { ...WITHOUT_CONFIG, "knip.ts": "export default {};\n" }]) {
     assert.throws(
       () => knipAfter(base, (dir) => writeFiles(dir, CODE_CONFIG_PLANTED)),
       /this change edits knip\.ts, .*Fix: delete the code configuration and write its settings to knip\.json\. Not a fix: /u,
@@ -227,7 +209,7 @@ test("a change that edits a code configuration fails without running it, and kni
   }
   const { result } = knipAfter(
     {
-      ...withoutConfig,
+      ...WITHOUT_CONFIG,
       "knip.ts": `export default ${KNIP_FIXTURE["knip.json"]};\n`,
     },
     (dir) => {
@@ -253,13 +235,10 @@ for (const [how, config] of [
     const { result } = knipAfter(KNIP_FIXTURE, (dir) =>
       writeFiles(dir, {
         "src/index.mjs": "export const out = 1;\n",
-        "knip.json": JSON.stringify({
-          ...JSON.parse(KNIP_FIXTURE["knip.json"]),
-          ...config,
-        }),
+        "knip.json": knipJson(config),
       }),
     );
-    assert.deepEqual(codes(result.blockingFindings), ["src/lib.mjs files"]);
+    assert.deepEqual(locate(result.blockingFindings), ["src/lib.mjs files"]);
     assert.match(result.blockingFindings[0].message, /\(with knip\.json as on HEAD\)$/u);
   });
 }
@@ -291,8 +270,7 @@ test("a change can't turn the base run off with a tool configuration that fails"
           ...installed,
           "src/dead.mjs": "export const dead = 1;\n",
           "vite.config.mjs": 'throw new Error("broken on purpose");\n',
-          "knip.json": JSON.stringify({
-            ...JSON.parse(KNIP_FIXTURE["knip.json"]),
+          "knip.json": knipJson({
             ignore: ["src/dead.mjs"],
             ignoreDependencies: ["vite"],
             vite: false,
@@ -309,7 +287,7 @@ test("a change that deletes the knip configuration is judged by the one it delet
     writeFiles(dir, { "src/index.mjs": "export const out = 1;\n" });
   });
   assert.equal(result.skipped, false);
-  assert.deepEqual(codes(result.blockingFindings), ["src/lib.mjs files"]);
+  assert.deepEqual(locate(result.blockingFindings), ["src/lib.mjs files"]);
 });
 
 test("a change to a JSON knip configuration is judged with the changed configuration and with the base one", () => {
@@ -318,25 +296,19 @@ test("a change to a JSON knip configuration is judged with the changed configura
     entry: ["src/index.mjs"],
     project: ["{src,extra}/**/*.mjs"],
   };
-  for (const [edited, config] of [
-    ["knip.json", { "knip.json": JSON.stringify(widened) }],
-    ["the knip field of package.json", { "package.json": withKnipField(widened) }],
+  for (const [edited, base, config] of [
+    ["knip.json", KNIP_FIXTURE, { "knip.json": JSON.stringify(widened) }],
+    [
+      "the knip field of package.json",
+      { ...WITHOUT_CONFIG, "package.json": withKnipField(KNIP_CONFIG) },
+      { "package.json": withKnipField(widened) },
+    ],
   ]) {
-    const base =
-      edited === "knip.json"
-        ? KNIP_FIXTURE
-        : {
-            ...KNIP_FIXTURE,
-            "knip.json": undefined,
-            "package.json": withKnipField(JSON.parse(KNIP_FIXTURE["knip.json"])),
-          };
-    const files = Object.fromEntries(
-      Object.entries({ ...base, ...EXTRA }).filter(([, text]) => text),
-    );
+    const files = { ...base, ...EXTRA };
     const clean = knipAfter(files, (dir) => writeFiles(dir, config));
     assert.equal(clean.result.skipped, false, edited);
     assert.deepEqual(clean.result.blockingFindings, [], edited);
-    assert.deepEqual(codes(clean.result.advisoryFindings), ["extra/old.mjs files"]);
+    assert.deepEqual(locate(clean.result.advisoryFindings), ["extra/old.mjs files"]);
     assert.ok(clean.result.report.summary.includes(`with ${edited} as on HEAD`));
 
     const planted = knipAfter(files, (dir) =>
@@ -345,20 +317,21 @@ test("a change to a JSON knip configuration is judged with the changed configura
         "src/lib.mjs": "export const used = 1;\nexport const planted = 2;\n",
       }),
     );
-    assert.deepEqual(codes(planted.result.blockingFindings), ["src/lib.mjs exports"]);
+    assert.deepEqual(locate(planted.result.blockingFindings), ["src/lib.mjs exports"]);
   }
 });
 
 test("a change that adds the first knip configuration is judged by it", () => {
-  const { "knip.json": config, ...files } = KNIP_FIXTURE;
-  const { result } = knipAfter({ ...files, "src/old.mjs": "export const old = 1;\n" }, (dir) =>
-    writeFiles(dir, {
-      "knip.json": config,
-      "src/new.mjs": "export const added = 1;\n",
-    }),
+  const { result } = knipAfter(
+    { ...WITHOUT_CONFIG, "src/old.mjs": "export const old = 1;\n" },
+    (dir) =>
+      writeFiles(dir, {
+        "knip.json": KNIP_FIXTURE["knip.json"],
+        "src/new.mjs": "export const added = 1;\n",
+      }),
   );
-  assert.deepEqual(codes(result.blockingFindings), ["src/new.mjs files"]);
-  assert.deepEqual(codes(result.advisoryFindings), ["src/old.mjs files"]);
+  assert.deepEqual(locate(result.blockingFindings), ["src/new.mjs files"]);
+  assert.deepEqual(locate(result.advisoryFindings), ["src/old.mjs files"]);
 });
 
 test("a change that breaks the knip configuration fails", () => {
@@ -374,7 +347,7 @@ test("naming a file that knip can't follow as an entry, as the finding says, cle
     "src/index.mjs": `${KNIP_FIXTURE["src/index.mjs"]}import(process.env.NAME);\n`,
   };
   const blocked = knipAfter(KNIP_FIXTURE, (dir) => writeFiles(dir, script));
-  assert.deepEqual(codes(blocked.result.blockingFindings), ["src/loaded.mjs files"]);
+  assert.deepEqual(locate(blocked.result.blockingFindings), ["src/loaded.mjs files"]);
   assert.match(
     blocked.result.blockingFindings[0].message,
     /name its path, without wildcards, in "entry" of the knip configuration/u,
@@ -382,8 +355,7 @@ test("naming a file that knip can't follow as an entry, as the finding says, cle
   const named = knipAfter(KNIP_FIXTURE, (dir) =>
     writeFiles(dir, {
       ...script,
-      "knip.json": JSON.stringify({
-        ...JSON.parse(KNIP_FIXTURE["knip.json"]),
+      "knip.json": knipJson({
         entry: ["src/index.mjs", "src/loaded.mjs"],
       }),
     }),
@@ -392,8 +364,7 @@ test("naming a file that knip can't follow as an entry, as the finding says, cle
   const inProduction = knipAfter(KNIP_FIXTURE, (dir) =>
     writeFiles(dir, {
       ...script,
-      "knip.json": JSON.stringify({
-        ...JSON.parse(KNIP_FIXTURE["knip.json"]),
+      "knip.json": knipJson({
         entry: ["src/index.mjs", "src/loaded.mjs!"],
       }),
     }),
@@ -439,14 +410,7 @@ test("tracked source files that .gitignore already matched only warn in a later 
     git("commit", "-q", "-m", "ignore a tracked file");
     writeFiles(dir, { "README.md": "docs\n" });
     git("add", "README.md");
-    const logs = [];
-    const result = checkKnip({
-      rootDir: dir,
-      env: gitEnv,
-      mode: "auto",
-      snapshot: createRepoSnapshot(dir, "HEAD"),
-      log: (line) => logs.push(line),
-    });
+    const { result, logs } = runKnip({ dir, gitEnv });
     assert.equal(result.ok, true);
     assert.match(logs.join("\n"), /^\[warn\] knip: a \.gitignore rule matches 1 tracked file/u);
   } finally {
@@ -455,8 +419,7 @@ test("tracked source files that .gitignore already matched only warn in a later 
 });
 
 test("knip runs with an unchanged .knip.json as its only configuration", () => {
-  const files = { ...KNIP_FIXTURE, ".knip.json": KNIP_FIXTURE["knip.json"] };
-  delete files["knip.json"];
+  const files = { ...WITHOUT_CONFIG, ".knip.json": KNIP_FIXTURE["knip.json"] };
   const { result, logs } = knipAfter(files, (dir) => {
     fs.writeFileSync(
       path.join(dir, "src", "lib.mjs"),
@@ -476,18 +439,10 @@ test("a knip configuration that is a link fails, and a change that makes it a fi
     fs.symlinkSync("knip.json", path.join(dir, ".knip.json"));
     git("add", ".knip.json");
     git("commit", "-q", "-m", "symlinked config");
-    const logs = [];
-    const check = () =>
-      checkKnip({
-        rootDir: dir,
-        env: gitEnv,
-        mode: "auto",
-        snapshot: createRepoSnapshot(dir, "HEAD"),
-        log: (line) => logs.push(line),
-      });
-    assert.throws(check, /\.knip\.json is not a regular file\. Fix: /u);
+    assert.throws(() => runKnip({ dir, gitEnv }), /\.knip\.json is not a regular file\. Fix: /u);
     fs.rmSync(path.join(dir, ".knip.json"));
-    assert.equal(check().ok, true);
+    const { result, logs } = runKnip({ dir, gitEnv });
+    assert.equal(result.ok, true);
     assert.match(
       logs.join("\n"),
       /the configuration on HEAD cannot be used in the repository root, so only the configuration of this change applies/u,
@@ -499,14 +454,9 @@ test("a knip configuration that is a link fails, and a change that makes it a fi
 
 test("knip still runs when package.json changes outside its knip field", () => {
   const files = {
-    ...KNIP_FIXTURE,
-    "package.json": JSON.stringify({
-      name: "knip-fixture",
-      type: "module",
-      knip: { entry: ["src/index.mjs"], project: ["src/**/*.mjs"] },
-    }),
+    ...WITHOUT_CONFIG,
+    "package.json": withKnipField(KNIP_CONFIG),
   };
-  delete files["knip.json"];
   const { result, logs } = knipAfter(files, (dir) => {
     const pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
     fs.writeFileSync(
@@ -670,10 +620,9 @@ test("compareKnipConfig ignores the package type for a JSON configuration", () =
 
 test("knip configuration names that knip itself does not read are not configuration", () => {
   const files = {
-    ...KNIP_FIXTURE,
+    ...WITHOUT_CONFIG,
     "knip.config.mjs": "export default {};\n",
   };
-  delete files["knip.json"];
   const { result } = knipAfter(files, (dir) =>
     fs.writeFileSync(path.join(dir, "knip.config.mjs"), "export {};\n"),
   );

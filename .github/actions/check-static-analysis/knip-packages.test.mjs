@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { locate } from "./check-fixture.mjs";
 import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { linkPackageFolders } from "./tools/package-deps.mjs";
@@ -138,8 +139,13 @@ function readLog(t, run) {
   }
 }
 
-const findings = (result) =>
-  result.blockingFindings.map(({ file, code }) => `${file} ${code}`).sort();
+const findings = (result) => locate(result.blockingFindings);
+
+function assertFindingsInBothModes(knip, expected) {
+  for (const mode of ["auto", "enforcing"]) {
+    assert.deepEqual({ mode, findings: findings(knip({ mode })) }, { mode, findings: expected });
+  }
+}
 
 test(
   "knip installs the root packages, reports a planted unused export, and leaves no link behind",
@@ -153,10 +159,7 @@ test(
       "src/lib.mjs": "export const used = 1;\nexport const planted = 2;\n",
     });
     assert.deepEqual(findings(knip()), ["src/lib.mjs exports"]);
-    assert.equal(
-      fs.lstatSync(path.join(dir, "node_modules"), { throwIfNoEntry: false }),
-      undefined,
-    );
+    assertNoPackagesLeft(dir, ["."]);
   },
 );
 
@@ -164,10 +167,7 @@ test("knip installs the packages of a separate nested package too", POSIX_ONLY, 
   const { dir, knip, installs } = fixture(t, { ...FILES, ...NESTED });
   assert.deepEqual(findings(knip()), []);
   assert.equal(installs().length, 2);
-  assert.equal(
-    fs.lstatSync(path.join(dir, "one/node_modules"), { throwIfNoEntry: false }),
-    undefined,
-  );
+  assertNoPackagesLeft(dir, ["one"]);
 });
 
 const NESTED = Object.fromEntries(
@@ -190,9 +190,7 @@ test("knip installs the packages of a nested package that the change moves", POS
   assert.deepEqual(findings(knip()), []);
   assert.equal(installs().length, 2);
   writeFiles(dir, { "two/package.json": JSON.stringify({ ...MANIFEST, scripts: {} }) });
-  for (const mode of ["auto", "enforcing"]) {
-    assert.deepEqual(findings(knip({ mode })), ["two/package.json devDependencies"]);
-  }
+  assertFindingsInBothModes(knip, ["two/package.json devDependencies"]);
 });
 
 test("a moved package can't hide a package it stops using by ignoring it", POSIX_ONLY, (t) => {
@@ -209,9 +207,7 @@ test("a moved package can't hide a package it stops using by ignoring it", POSIX
       ignoreDependencies: ["demo-package"],
     }),
   });
-  for (const mode of ["auto", "enforcing"]) {
-    assert.deepEqual(findings(knip({ mode })), ["two/package.json devDependencies"]);
-  }
+  assertFindingsInBothModes(knip, ["two/package.json devDependencies"]);
   assert.equal(fs.existsSync(path.join(dir, "one")), false);
 });
 
@@ -269,9 +265,7 @@ test("knip knows the commands of the packages that a workspace declares", POSIX_
     writeFiles(dir, {
       "packages/member/package.json": JSON.stringify({ ...MEMBER, scripts: {} }),
     });
-    for (const mode of ["auto", "enforcing"]) {
-      assert.deepEqual(findings(knip({ mode })), memberFindings("packages/member", 2));
-    }
+    assertFindingsInBothModes(knip, memberFindings("packages/member", 2));
     assertNoPackagesLeft(dir, [".", "packages/member"]);
   }
 });
@@ -285,7 +279,7 @@ test(
     writeFiles(dir, {
       "package-lock.json": lock(LOCKED_WITH_MEMBER).replaceAll("packages/member", "packages/moved"),
     });
-    for (const mode of ["auto", "enforcing"]) assert.deepEqual(findings(knip({ mode })), []);
+    assertFindingsInBothModes(knip, []);
     writeFiles(dir, {
       "packages/moved/package.json": JSON.stringify(
         { ...MEMBER, scripts: { build: "hoisted-tool index.mjs" } },
@@ -294,9 +288,7 @@ test(
       ),
       "knip.json": JSON.stringify({ ignoreDependencies: ["member-package"] }),
     });
-    for (const mode of ["auto", "enforcing"]) {
-      assert.deepEqual(findings(knip({ mode })), memberFindings("packages/moved", 1));
-    }
+    assertFindingsInBothModes(knip, memberFindings("packages/moved", 1));
     assertNoPackagesLeft(dir, [".", "packages/moved"]);
     assert.equal(fs.existsSync(path.join(dir, "packages/member")), false);
   },
@@ -322,7 +314,7 @@ test(
         }),
       });
     addPackage({ lint: "new-tool ." });
-    for (const mode of ["auto", "enforcing"]) assert.deepEqual(findings(knip({ mode })), []);
+    assertFindingsInBothModes(knip, []);
     addPackage({});
     assert.deepEqual(findings(knip()), memberFindings("packages/member", 1));
   },
@@ -456,7 +448,7 @@ test(
     ]) {
       const { dir, knip, installs } = fixture(t, { ...FILES, ...base });
       writeFiles(dir, change);
-      for (const mode of ["auto", "enforcing"]) assert.deepEqual(findings(knip({ mode })), []);
+      assertFindingsInBothModes(knip, []);
       assert.ok(installs().every((args) => args.includes(" --ignore-scripts ")));
       assertNoPackagesLeft(dir, ["."]);
     }
@@ -496,7 +488,7 @@ test(
     ]) {
       const { dir, knip } = fixture(t, memberImportingPlugin(1, before));
       writeFiles(dir, memberImportingPlugin(2, after));
-      for (const mode of ["auto", "enforcing"]) assert.deepEqual(findings(knip({ mode })), []);
+      assertFindingsInBothModes(knip, []);
     }
   },
 );
@@ -519,7 +511,7 @@ test("a tool configuration may import a workspace that the change adds", POSIX_O
     "packages/fresh/index.mjs": "export default {};\n",
   });
   git("add", "-A");
-  for (const mode of ["auto", "enforcing"]) assert.deepEqual(findings(knip({ mode })), []);
+  assertFindingsInBothModes(knip, []);
 });
 
 test("a change may repair a lockfile that can't be installed", POSIX_ONLY, (t) => {

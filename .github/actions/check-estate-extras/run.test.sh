@@ -7,14 +7,6 @@ run_sh="$here/run.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
 
-init_repo() {
-  local dir="$1"
-  mkdir -p "$dir"
-  git -C "$dir" init -q
-  git -C "$dir" config user.name "CI Test"
-  git -C "$dir" config user.email "ci-test@example.invalid"
-}
-
 make_stub() {
   local bin_dir="$1" name="$2" body="$3"
   mkdir -p "$bin_dir"
@@ -23,12 +15,12 @@ make_stub() {
 }
 
 repo1="$tmp/empty"
-init_repo "$repo1"
+git init -q "$repo1"
 out="$(cd "$repo1" && CHECKS=auto MODE=enforcing bash "$run_sh")"
 [[ "$out" == *"passed"* ]]
 
 repo2="$tmp/awk"
-init_repo "$repo2"
+git init -q "$repo2"
 cat >"$repo2/good.awk" <<'EOF'
 BEGIN { denominator = 1 }
 END { print 1 / denominator }
@@ -46,15 +38,14 @@ if command -v gawk >/dev/null 2>&1; then
   (cd "$repo2" && CHECKS=awk MODE=enforcing bash "$run_sh" >/dev/null)
 fi
 bins="$tmp/bins"
-mkdir -p "$bins"
-cat <<'STUB' >"$bins/gawk"
-#!/usr/bin/env bash
+make_stub "$bins" gawk "$(
+  cat <<'STUB'
 for a in "$@"; do
   if [[ "$a" == *bad.awk ]]; then printf 'line1\n::error::injected\n' >&2; exit 1; fi
 done
 exit 0
 STUB
-chmod +x "$bins/gawk"
+)"
 (cd "$repo2" && PATH="$bins:$PATH" CHECKS=awk MODE=enforcing bash "$run_sh" >/dev/null)
 
 printf 'BEGIN { broken(\n' >"$repo2/bad.awk"
@@ -67,7 +58,7 @@ advisory_out="$(cd "$repo2" && PATH="$bins:$PATH" CHECKS=awk MODE=advisory bash 
 [[ "$advisory_out" == *"::warning file=bad.awk,title=estate-extras awk::line1%0A::error::injected"* ]]
 
 repo3="$tmp/extras"
-init_repo "$repo3"
+git init -q "$repo3"
 printf 'SELECT 1;\n' >"$repo3/query.sql"
 printf '[Unit]\nDescription=Test\n' >"$repo3/demo.service"
 printf 'if then fi\n' >"$repo3/broken.sh.tmpl"

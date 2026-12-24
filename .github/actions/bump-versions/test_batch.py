@@ -4,6 +4,7 @@ import argparse
 import json
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,18 @@ def _tool(
     if ecosystem is not None:
         entry["ecosystem"] = ecosystem
     return entry
+
+
+def _lychee(name: str) -> dict[str, Any]:
+    return {
+        **_tool(name),
+        "group": "lychee",
+        "source": {"type": "github-release", "repo": "lycheeverse/lychee"},
+    }
+
+
+def _no_bot_prs(_branch: str) -> list[dict[str, Any]]:
+    return []
 
 
 def _fake_resolver(specs: dict[str, dict[str, Any]]) -> Any:
@@ -61,6 +74,34 @@ def _fake_resolver(specs: dict[str, dict[str, Any]]) -> Any:
 
 
 class BatchModeTests(unittest.TestCase):
+    def prepared_bumps(
+        self,
+        policy: dict[str, Any],
+        specs: dict[str, dict[str, Any]],
+        bot_prs: Callable[[str], list[dict[str, Any]]] = _no_bot_prs,
+        **flags: str,
+    ) -> dict[str, dict[str, Any]]:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out"
+            args = argparse.Namespace(
+                policy="policy.yaml",
+                out=str(out),
+                dry_run=True,
+                now=test_bump.NOW.isoformat(),
+                **({"only": "", "batch": ""} | flags),
+            )
+            rc = prepare.run_prepare(
+                args,
+                load_policy_fn=lambda _p: policy,
+                hooks=prepare.PrepareHooks(
+                    resolve_tool=_fake_resolver(specs),
+                    bot_prs=bot_prs,
+                ),
+            )
+            self.assertEqual(rc, 0)
+            results = json.loads((out / "results.json").read_text(encoding="utf-8"))
+        return {b["name"]: b for b in results["bumps"]}
+
     def test_parse_batch_mode(self) -> None:
         self.assertEqual(policy_mod.parse_batch_mode(None), "")
         self.assertEqual(policy_mod.parse_batch_mode(False), "")
@@ -110,28 +151,7 @@ class BatchModeTests(unittest.TestCase):
             },
         }
         policy = {"batch": True, "tools": tools}
-        with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp) / "out"
-            args = argparse.Namespace(
-                policy="policy.yaml",
-                out=str(out),
-                only="",
-                dry_run=True,
-                batch="",
-                now=test_bump.NOW.isoformat(),
-            )
-            rc = prepare.run_prepare(
-                args,
-                load_policy_fn=lambda _p: policy,
-                hooks=prepare.PrepareHooks(
-                    resolve_tool=_fake_resolver(specs),
-                    bot_prs=lambda _branch: [],
-                ),
-            )
-            self.assertEqual(rc, 0)
-            results = json.loads((out / "results.json").read_text(encoding="utf-8"))
-
-        bumps = {b["name"]: b for b in results["bumps"]}
+        bumps = self.prepared_bumps(policy, specs)
         self.assertIn("batch", bumps)
         self.assertEqual(bumps["batch"]["branch"], "version-bump/batch")
         self.assertEqual(bumps["batch"]["targets"], "ruff=0.14.1,shfmt=3.14.1")
@@ -160,28 +180,7 @@ class BatchModeTests(unittest.TestCase):
             "biome": {"current": "2.6.0", "target": "2.6.1"},
         }
         policy = {"tools": tools}
-        with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp) / "out"
-            args = argparse.Namespace(
-                policy="policy.yaml",
-                out=str(out),
-                only="",
-                dry_run=True,
-                batch="ecosystem",
-                now=test_bump.NOW.isoformat(),
-            )
-            rc = prepare.run_prepare(
-                args,
-                load_policy_fn=lambda _p: policy,
-                hooks=prepare.PrepareHooks(
-                    resolve_tool=_fake_resolver(specs),
-                    bot_prs=lambda _branch: [],
-                ),
-            )
-            self.assertEqual(rc, 0)
-            results = json.loads((out / "results.json").read_text(encoding="utf-8"))
-
-        bumps = {b["name"]: b for b in results["bumps"]}
+        bumps = self.prepared_bumps(policy, specs, batch="ecosystem")
         self.assertEqual(set(bumps), {"batch-pypi", "batch-npm"})
         self.assertEqual(bumps["batch-pypi"]["branch"], "version-bump/batch-pypi")
         self.assertEqual(bumps["batch-pypi"]["targets"], "ruff=0.14.1,ty=0.1.1")
@@ -197,44 +196,15 @@ class BatchModeTests(unittest.TestCase):
         }
         specs = {"ruff": {"current": "0.14.0", "target": "0.14.1"}}
         policy = {"batch": True, "tools": tools}
-        with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp) / "out"
-            args = argparse.Namespace(
-                policy="policy.yaml",
-                out=str(out),
-                only="ruff",
-                dry_run=True,
-                batch="true",
-                now=test_bump.NOW.isoformat(),
-            )
-            rc = prepare.run_prepare(
-                args,
-                load_policy_fn=lambda _p: policy,
-                hooks=prepare.PrepareHooks(
-                    resolve_tool=_fake_resolver(specs),
-                    bot_prs=lambda _branch: [],
-                ),
-            )
-            self.assertEqual(rc, 0)
-            results = json.loads((out / "results.json").read_text(encoding="utf-8"))
-
-        bumps = {b["name"]: b for b in results["bumps"]}
+        bumps = self.prepared_bumps(policy, specs, only="ruff", batch="true")
         self.assertEqual(set(bumps), {"ruff"})
         self.assertEqual(bumps["ruff"]["branch"], "version-bump/ruff")
         self.assertEqual(bumps["ruff"]["targets"], "ruff=0.14.1")
 
     def test_batch_mode_isolates_risky_mirrored_releases_together(self) -> None:
         tools = {
-            "lychee-ci": {
-                **_tool("lychee-ci"),
-                "group": "lychee",
-                "source": {"type": "github-release", "repo": "lycheeverse/lychee"},
-            },
-            "lychee-conv": {
-                **_tool("lychee-conv"),
-                "group": "lychee",
-                "source": {"type": "github-release", "repo": "lycheeverse/lychee"},
-            },
+            "lychee-ci": _lychee("lychee-ci"),
+            "lychee-conv": _lychee("lychee-conv"),
             "shfmt": _tool("shfmt"),
         }
         specs = {
@@ -243,28 +213,7 @@ class BatchModeTests(unittest.TestCase):
             "shfmt": {"current": "3.14.0", "target": "3.14.1"},
         }
         policy = {"batch": True, "tools": tools}
-        with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp) / "out"
-            args = argparse.Namespace(
-                policy="policy.yaml",
-                out=str(out),
-                only="",
-                dry_run=True,
-                batch="",
-                now=test_bump.NOW.isoformat(),
-            )
-            rc = prepare.run_prepare(
-                args,
-                load_policy_fn=lambda _p: policy,
-                hooks=prepare.PrepareHooks(
-                    resolve_tool=_fake_resolver(specs),
-                    bot_prs=lambda _branch: [],
-                ),
-            )
-            self.assertEqual(rc, 0)
-            results = json.loads((out / "results.json").read_text(encoding="utf-8"))
-
-        bumps = {b["name"]: b for b in results["bumps"]}
+        bumps = self.prepared_bumps(policy, specs)
         self.assertEqual(set(bumps), {"batch", "lychee"})
         self.assertEqual(bumps["batch"]["targets"], "shfmt=3.14.1")
         self.assertEqual(bumps["lychee"]["branch"], "version-bump/lychee")
@@ -275,16 +224,8 @@ class BatchModeTests(unittest.TestCase):
 
     def test_batch_mode_marks_replaced_group_prs_stale(self) -> None:
         tools = {
-            "lychee-ci": {
-                **_tool("lychee-ci"),
-                "group": "lychee",
-                "source": {"type": "github-release", "repo": "lycheeverse/lychee"},
-            },
-            "lychee-conv": {
-                **_tool("lychee-conv"),
-                "group": "lychee",
-                "source": {"type": "github-release", "repo": "lycheeverse/lychee"},
-            },
+            "lychee-ci": _lychee("lychee-ci"),
+            "lychee-conv": _lychee("lychee-conv"),
             "python-ci": {
                 **_tool("python-ci"),
                 "group": "python",
@@ -304,28 +245,9 @@ class BatchModeTests(unittest.TestCase):
             "version-bump/python": [{"number": 42}],
         }
         policy = {"batch": True, "tools": tools}
-        with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp) / "out"
-            args = argparse.Namespace(
-                policy="policy.yaml",
-                out=str(out),
-                only="",
-                dry_run=True,
-                batch="",
-                now=test_bump.NOW.isoformat(),
-            )
-            rc = prepare.run_prepare(
-                args,
-                load_policy_fn=lambda _p: policy,
-                hooks=prepare.PrepareHooks(
-                    resolve_tool=_fake_resolver(specs),
-                    bot_prs=lambda branch: stale_prs.get(branch, []),
-                ),
-            )
-            self.assertEqual(rc, 0)
-            results = json.loads((out / "results.json").read_text(encoding="utf-8"))
-
-        bumps = {b["name"]: b for b in results["bumps"]}
+        bumps = self.prepared_bumps(
+            policy, specs, bot_prs=lambda branch: stale_prs.get(branch, [])
+        )
         self.assertEqual(set(bumps), {"batch", "lychee", "python"})
         self.assertEqual(
             bumps["batch"]["targets"],

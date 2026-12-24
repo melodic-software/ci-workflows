@@ -5,9 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { locate, runPrintedBiomeFix } from "./check-fixture.mjs";
 import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
-import { resolveBiomeInvocation } from "./tools/biome.mjs";
 
 const rules = (group, settings) => ({ linter: { rules: { [group]: settings } } });
 
@@ -47,22 +47,13 @@ function setUp(t, files, worktree) {
       standardsDir,
       env: gitEnv,
     }).blockingFindings;
-  const runFormatFix = (findings) => {
-    const [biome] = resolveBiomeInvocation(dir, standardsDir, gitEnv).cmd;
-    const [, fix] = /`(.*)`/u.exec(findings.find(({ code }) => code === "format")?.message) ?? [];
-    execFileSync("bash", ["-ec", fix], {
-      cwd: dir,
-      env: {
-        ...gitEnv,
-        PATH: [path.dirname(biome), gitEnv.PATH].join(path.delimiter),
-        STANDARDS_DIR: standardsDir,
-      },
-    });
-  };
+  const runFormatFix = (findings) =>
+    runPrintedBiomeFix(
+      { dir, standardsDir, gitEnv },
+      findings.find(({ code }) => code === "format"),
+    );
   return { check, runFormatFix };
 }
-
-const describe = (findings) => findings.map(({ file, code }) => `${file} ${code}`).sort();
 
 for (const prefix of ["./", ""]) {
   test(`the live standards rules win over an older synced copy that biome.jsonc extends as ${prefix}${SYNCED_COPY}`, (t) => {
@@ -82,12 +73,9 @@ for (const prefix of ["./", ""]) {
 
     const findings = check();
 
-    assert.deepEqual(describe(findings), [
-      "src/a.js lint/suspicious/noDebugger",
-      "src/b.js format",
-    ]);
+    assert.deepEqual(locate(findings), ["src/a.js lint/suspicious/noDebugger", "src/b.js format"]);
     runFormatFix(findings);
-    assert.deepEqual(describe(check()), ["src/a.js lint/suspicious/noDebugger"]);
+    assert.deepEqual(locate(check()), ["src/a.js lint/suspicious/noDebugger"]);
   });
 }
 
@@ -107,9 +95,9 @@ test("a synced copy without a live counterpart still applies", (t) => {
 
   const findings = check();
 
-  assert.deepEqual(describe(findings), ["src/b.js format", "src/b.js lint/suspicious/noConsole"]);
+  assert.deepEqual(locate(findings), ["src/b.js format", "src/b.js lint/suspicious/noConsole"]);
   runFormatFix(findings);
-  assert.deepEqual(describe(check()), ["src/b.js lint/suspicious/noConsole"]);
+  assert.deepEqual(locate(check()), ["src/b.js lint/suspicious/noConsole"]);
 });
 
 for (const worktree of [undefined, ".claude/worktrees/task"]) {
@@ -127,7 +115,7 @@ for (const worktree of [undefined, ".claude/worktrees/task"]) {
 
     const findings = check();
 
-    assert.deepEqual(describe(findings), ["src/b.js format"]);
+    assert.deepEqual(locate(findings), ["src/b.js format"]);
     runFormatFix(findings);
     assert.deepEqual(check(), []);
   });
@@ -150,9 +138,9 @@ test("a package file that the root file extends next to the synced copy still ap
 
   const findings = check();
 
-  assert.deepEqual(describe(findings), ["src/a.js lint/suspicious/noDebugger", "src/b.js format"]);
+  assert.deepEqual(locate(findings), ["src/a.js lint/suspicious/noDebugger", "src/b.js format"]);
   runFormatFix(findings);
-  assert.deepEqual(describe(check()), ["src/a.js lint/suspicious/noDebugger"]);
+  assert.deepEqual(locate(check()), ["src/a.js lint/suspicious/noDebugger"]);
 });
 
 test("a root file may extend the synced copy and start its includes with **", (t) => {
@@ -168,7 +156,7 @@ test("a root file may extend the synced copy and start its includes with **", (t
     "src/a.js": "debugger;\n",
   });
 
-  assert.deepEqual(describe(check()), ["src/a.js lint/suspicious/noDebugger"]);
+  assert.deepEqual(locate(check()), ["src/a.js lint/suspicious/noDebugger"]);
 });
 
 test("a root file whose includes start with an exclusion, so that Biome reads no file, is reported", (t) => {
@@ -177,7 +165,7 @@ test("a root file whose includes start with an exclusion, so that Biome reads no
     "src/a.js": "debugger;\n",
   });
 
-  assert.deepEqual(describe(check()), ["biome.json lint/suspicious/noBiomeFirstException"]);
+  assert.deepEqual(locate(check()), ["biome.json lint/suspicious/noBiomeFirstException"]);
 });
 
 for (const [malformed, error] of [

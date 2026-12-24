@@ -24,6 +24,11 @@ const MERGED_HEAD = "1111111111111111111111111111111111111111";
 
 const moveStandards = (standards) => write(standards, "src/config.txt", "config v3\n");
 
+function fixtureBehindMain(options = {}) {
+  const fx = fixture({ mutateStandards: moveStandards, ...options });
+  return { fx, source: git(fx.standards, "rev-parse", "HEAD~1") };
+}
+
 function mergeSync(fx) {
   git(
     fx.target,
@@ -100,8 +105,7 @@ test("standards main itself needs no look at the last merged sync", async () => 
 });
 
 test("an older commit of standards main is checked out when the last merged sync is not newer", async () => {
-  const fx = fixture({ mutateStandards: moveStandards });
-  const source = git(fx.standards, "rev-parse", "HEAD~1");
+  const { fx, source } = fixtureBehindMain();
   const result = await run(fx, { source, applied: source });
   assert.equal(result.ready, true, result.failed);
   assert.deepEqual(result.requests, [result.mergeCommit]);
@@ -109,11 +113,9 @@ test("an older commit of standards main is checked out when the last merged sync
 });
 
 test("a hand-edited managed file fails also after standards main moved on", async () => {
-  const fx = fixture({
-    mutateStandards: moveStandards,
+  const { fx, source } = fixtureBehindMain({
     mutateHead: (target) => write(target, "managed/config.txt", "config v2 tampered\n"),
   });
-  const source = git(fx.standards, "rev-parse", "HEAD~1");
   assert.equal((await run(fx, { source })).ready, true);
   const result = spawnScript(fx, "verify-sync.sh");
   assert.equal(result.status, 1);
@@ -139,8 +141,7 @@ test("a commit that is not on standards main is refused", async () => {
 });
 
 test("a rollback to a commit older than the last merged sync is refused", async () => {
-  const fx = fixture({ mutateStandards: moveStandards });
-  const source = git(fx.standards, "rev-parse", "HEAD~1");
+  const { fx, source } = fixtureBehindMain();
   assertRefused(
     await run(fx, { source, applied: fx.sha }),
     fx,
@@ -149,12 +150,10 @@ test("a rollback to a commit older than the last merged sync is refused", async 
 });
 
 test("a mailmap in the target does not hide the last merged sync", async () => {
-  const fx = fixture({
-    mutateStandards: moveStandards,
+  const { fx, source } = fixtureBehindMain({
     mutateBase: (target) =>
       write(target, ".mailmap", `Sync <sync@example.invalid> <${SYNC_BOT_EMAIL}>\n`),
   });
-  const source = git(fx.standards, "rev-parse", "HEAD~1");
   assertRefused(
     await run(fx, { source, applied: fx.sha }),
     fx,
@@ -163,8 +162,7 @@ test("a mailmap in the target does not hide the last merged sync", async () => {
 });
 
 test("an unreadable commit list of the last merged sync PR asks for a re-run, not a rebuild", async () => {
-  const fx = fixture({ mutateStandards: moveStandards });
-  const source = git(fx.standards, "rev-parse", "HEAD~1");
+  const { fx, source } = fixtureBehindMain();
   const { ready, failed } = await run(fx, {
     source,
     applied: source,
@@ -177,8 +175,7 @@ test("an unreadable commit list of the last merged sync PR asks for a re-run, no
 });
 
 test("a last sync commit that no merged sync PR of the App explains is refused", async () => {
-  const fx = fixture({ mutateStandards: moveStandards });
-  const source = git(fx.standards, "rev-parse", "HEAD~1");
+  const { fx, source } = fixtureBehindMain();
   assertRefused(
     await run(fx, { source, applied: source, mergedBy: "some-contributor" }),
     fx,

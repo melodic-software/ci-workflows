@@ -65,8 +65,12 @@ commit_in "$origin" 'the change'
 head_sha="$(git -C "$origin" rev-parse HEAD)"
 git -C "$origin" checkout -q main
 for i in $(seq 1 120); do
-  commit_in "$origin" "main moves on $i"
-done
+  message="main moves on $i"
+  printf 'commit refs/heads/main\ncommitter t <t@example.invalid> now\ndata %d\n%s\n' "${#message}" "$message"
+  ((i > 1)) || printf 'from refs/heads/main^0\n'
+done | git -C "$origin" fast-import --quiet --date-format=now
+[[ "$(git -C "$origin" rev-list --count main)" == 121 && -z "$(git -C "$origin" status --porcelain)" ]] ||
+  fail "the fixture: main did not move on by 120 empty commits"
 
 mkdir "$tmp/bin"
 cat >"$tmp/bin/python3" <<'EOF'
