@@ -1,8 +1,6 @@
 build-cmd: "npm run typecheck"
 test-cmd: "npm test && npm run test:scripts && npm run test:actions"
 check-cmd: 'STATIC_ANALYSIS_TOOL=biome STANDARDS_DIR="${STANDARDS_DIR:-$(git config --path --get ghq.root || printf ''%s'' "$HOME/ghq")/github.com/melodic-software/standards}" node .github/actions/check-static-analysis/run.mjs'
-fix-cmd: 'jq -r ''.files.includes[] | select(startswith("!") | not) | ":(glob)" + .'' biome.json | xargs git ls-files --cached --others --exclude-standard -- | grep -xF -e "$(printf ''%s\n'' <files>)" | xargs -r npm run biome -- format --write --'
-code-fix-cmd: 'jq -r ''.files.includes[] | select(startswith("!") | not) | ":(glob)" + .'' biome.json | xargs git ls-files --cached --others --exclude-standard -- | grep -xF -e "$(printf ''%s\n'' <files>)" | xargs -r npm run biome -- check --write --'
 requires:
   build-cmd:
     - name: the npm packages of the repository
@@ -22,12 +20,4 @@ requires:
     - name: a melodic-software/standards checkout
       probe: 'test -f "${STANDARDS_DIR:-$(git config --path --get ghq.root || printf ''%s'' "$HOME/ghq")/github.com/melodic-software/standards}/components/biome/biome.json"'
       hint: "clone melodic-software/standards under the ghq root (ghq get melodic-software/standards), or set STANDARDS_DIR to a checkout"
-  fix-cmd:
-    - name: a melodic-software/standards checkout
-      probe: 'test -f "${STANDARDS_DIR:-$(git config --path --get ghq.root || printf ''%s'' "$HOME/ghq")/github.com/melodic-software/standards}/components/biome/biome.json"'
-      hint: "clone melodic-software/standards under the ghq root (ghq get melodic-software/standards), or set STANDARDS_DIR to a checkout"
-  code-fix-cmd:
-    - name: a melodic-software/standards checkout
-      probe: 'test -f "${STANDARDS_DIR:-$(git config --path --get ghq.root || printf ''%s'' "$HOME/ghq")/github.com/melodic-software/standards}/components/biome/biome.json"'
-      hint: "clone melodic-software/standards under the ghq root (ghq get melodic-software/standards), or set STANDARDS_DIR to a checkout"
-notes: "biome.json here names only the files, so start Biome through npm run biome, which adds the shared rules. check-cmd checks every file and fails only when there are more findings than .github/static-analysis-ratchets.json allows. The fix commands skip a file that biome.json leaves out. A change to CSS or JSON alone does not select this record, because code-metrics reads globs as its list of TypeScript files; run check-cmd by hand then."
+notes: "check-cmd replaces the shared one because many files still hold old findings: it checks every file and fails only when there are more findings than .github/static-analysis-ratchets.json allows, while the shared one fails on an old finding in a file that you change. Correct the finding; raising that number is not a fix. A change to CSS or JSON alone does not select this record, because code-metrics reads globs as its list of TypeScript files; run check-cmd by hand then."
