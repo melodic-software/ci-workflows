@@ -198,6 +198,15 @@ done
 EVENT_NAME=pull_request BASE_SHA="$base_sha" LOG_OPTS='--all --since=yesterday' run_case 'explicit log-opts' 0 clean '' '' true git "$full_repository"
 assert_captured_args 'explicit log-opts overrides the event default' \
   git "$full_repository" "--log-opts=--remerge-diff --all --since=yesterday" --config "$temporary_directory/config.toml" --no-banner --redact
+assert_windows_log_opts() {
+  RUNNER_OS=Windows run_case "Windows scan of $1" 0 clean '' '' true git "$full_repository"
+  assert_captured_args "Windows scan of $1" \
+    git "$full_repository" "--log-opts=$1" --config "$temporary_directory/config.toml" --no-banner --redact
+}
+EVENT_NAME=schedule assert_windows_log_opts --all
+EVENT_NAME=push assert_windows_log_opts HEAD
+EVENT_NAME=pull_request BASE_SHA="$base_sha" LOG_OPTS='--all --since=yesterday' assert_windows_log_opts '--all --since=yesterday'
+EVENT_NAME=pull_request BASE_SHA="$base_sha" assert_windows_log_opts "--remerge-diff $base_sha..HEAD"
 EVENT_NAME=pull_request BASE_SHA='' run_case 'pull request without base SHA fails closed' 2 clean '' '' true git "$full_repository"
 assert_scanner_not_run 'scanner ran without a pull request base SHA'
 EVENT_NAME=merge_group BASE_SHA='' run_case 'merge group without base SHA fails closed' 2 clean '' '' true git "$full_repository"

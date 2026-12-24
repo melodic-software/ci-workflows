@@ -7,7 +7,20 @@ function flush() {
   added = 0
 }
 
-/^commit / { flush(); part = "message" }
+/^commit / {
+  flush()
+  part = "message"
+  octopus = 0
+  commit = $0
+  next
+}
+
+/^Merge: / && NF > 3 {
+  octopus = 1
+  print commit
+}
+
+!octopus { next }
 
 /^diff --cc / {
   flush()
