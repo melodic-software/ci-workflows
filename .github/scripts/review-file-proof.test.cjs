@@ -1,16 +1,12 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const path = require("node:path");
 const { test } = require("node:test");
-const { pathToFileURL } = require("node:url");
 
 const { reviewFileOf } = require("./review-file-fixtures.cjs");
 
 async function refusalOf(settings, identity) {
-  const { passFileRefusal } = await import(
-    pathToFileURL(path.resolve(__dirname, "../actions/_review-verdict/pass-file.mjs")).href
-  );
+  const { passFileRefusal } = await import("../actions/_review-verdict/pass-file.mjs");
   return passFileRefusal(await reviewFileOf(settings, identity), {
     repository: "acme/app",
     run: { id: 5001, run_attempt: 1 },

@@ -4,15 +4,12 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
-const { pathToFileURL } = require("node:url");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 test("security-coverage tells code-review whether security-review runs", async () => {
-  const { stageWorkflowPayload } = await import(
-    pathToFileURL(path.join(__dirname, "stage-workflow-payload.mjs")).href
-  );
+  const { stageWorkflowPayload } = await import("./stage-workflow-payload.mjs");
   const base = { STAGE: "all", SEC_EN: "true", SEC_SKIP: "false" };
   const cases = [
     ["runs", {}, true],

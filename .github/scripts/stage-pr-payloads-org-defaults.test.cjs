@@ -1,12 +1,12 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { commitFiles, git } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const DEFAULTS_PATH = "standards/review/policy-defaults.md";
@@ -18,37 +18,9 @@ const TRUSTED = "Organization defaults from standards main.";
 const PLANTED = "Planted by the pull request head.";
 const REPO_POLICY = "Repository policy from main.";
 const ORG_HEADING = `## Organization Policy Defaults (\`${DEFAULTS_PATH}\`)`;
+const ORG_SECTION = `${ORG_HEADING}\n\n${TRUSTED}\n`;
 const REPO_HEADING = `## Repository Review Policy (\`${POLICY_PATH}\`)`;
 const UNREACHABLE = "file:///nonexistent-standards";
-
-function git(cwd, ...args) {
-  return execFileSync(
-    "git",
-    [
-      "-c",
-      "core.hooksPath=/dev/null",
-      "-c",
-      "user.name=test",
-      "-c",
-      "user.email=test@example.com",
-      "-c",
-      "commit.gpgsign=false",
-      ...args,
-    ],
-    { cwd, encoding: "utf8" },
-  ).trim();
-}
-
-function commitFiles(repo, files) {
-  for (const [name, text] of Object.entries(files)) {
-    const file = path.join(repo, name);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, text);
-  }
-  git(repo, "add", "-A");
-  git(repo, "commit", "--quiet", "--allow-empty", "-m", "change");
-  return git(repo, "rev-parse", "HEAD");
-}
 
 function repositoryWithPullRequest(baseFiles, headFiles = {}) {
   const directory = makeTemporaryDirectory("org-defaults-repository-");
@@ -59,8 +31,14 @@ function repositoryWithPullRequest(baseFiles, headFiles = {}) {
   return { directory, base, head, url: pathToFileURL(directory).href };
 }
 
-function standardsRepository(baseFiles = { [DEFAULTS_PATH]: TRUSTED }) {
+function standardsRepository(baseFiles) {
   return repositoryWithPullRequest(baseFiles, { [DEFAULTS_PATH]: PLANTED });
+}
+
+let standardsWithDefaults;
+function defaultStandards() {
+  standardsWithDefaults ??= standardsRepository({ [DEFAULTS_PATH]: TRUSTED });
+  return standardsWithDefaults;
 }
 
 function workspaceAtBase(target, originUrl) {
@@ -79,9 +57,7 @@ async function stagePolicyContext({
   baseRef = "main",
   originUrl = target.url,
 }) {
-  const { stageWorkflowPayload } = await import(
-    pathToFileURL(path.join(__dirname, "stage-workflow-payload.mjs")).href
-  );
+  const { stageWorkflowPayload } = await import("./stage-workflow-payload.mjs");
   const temporary = makeTemporaryDirectory("org-defaults-runner-");
   const contextDir = path.join(temporary, "pr-context");
   const partitionDir = path.join(temporary, "pr-partitions", "01");
@@ -124,12 +100,9 @@ test("policy context starts with the organization defaults, then the repository 
       [SOURCE_CONTROL_PATH]: OPT_IN,
       [POLICY_PATH]: REPO_POLICY,
     }),
-    standardsUrl: standardsRepository().url,
+    standardsUrl: defaultStandards().url,
   });
-  assert.ok(
-    context.endsWith(`\n\n${ORG_HEADING}\n\n${TRUSTED}\n\n${REPO_HEADING}\n\n${REPO_POLICY}\n`),
-    context,
-  );
+  assert.ok(context.endsWith(`\n\n${ORG_SECTION}\n${REPO_HEADING}\n\n${REPO_POLICY}\n`), context);
 });
 
 test("a pull request head changes neither the organization defaults nor whether they apply", async () => {
@@ -142,24 +115,24 @@ test("a pull request head changes neither the organization defaults nor whether 
         [SOURCE_CONTROL_PATH]: OPT_OUT,
       },
     ),
-    standardsUrl: standardsRepository().url,
+    standardsUrl: defaultStandards().url,
     changedFiles: [DEFAULTS_PATH, POLICY_PATH, SOURCE_CONTROL_PATH],
   });
-  assert.ok(context.includes(`${ORG_HEADING}\n\n${TRUSTED}\n`), context);
+  assert.ok(context.includes(ORG_SECTION), context);
   assert.ok(context.includes(`${REPO_HEADING}\n\n${REPO_POLICY}\n`), context);
   assert.ok(!context.includes(PLANTED), context);
   assert.equal(output, "policy-self-edit=true\n");
 });
 
 test("a pull request in standards that edits the defaults is reviewed against standards main", async () => {
-  const standards = standardsRepository();
+  const standards = defaultStandards();
   const { context, output } = await stagePolicyContext({
     target: standards,
     standardsUrl: standards.url,
     repository: "melodic-software/standards",
     changedFiles: [DEFAULTS_PATH],
   });
-  assert.ok(context.includes(`${ORG_HEADING}\n\n${TRUSTED}\n`), context);
+  assert.ok(context.includes(ORG_SECTION), context);
   assert.ok(!context.includes(PLANTED), context);
   assert.equal(output, "policy-self-edit=true\n");
 });
@@ -167,10 +140,10 @@ test("a pull request in standards that edits the defaults is reviewed against st
 test("a pull request against another branch gets the organization defaults and no repository policy", async () => {
   const { context } = await stagePolicyContext({
     target: repositoryWithPullRequest({ [POLICY_PATH]: REPO_POLICY }),
-    standardsUrl: standardsRepository().url,
+    standardsUrl: defaultStandards().url,
     baseRef: "feature",
   });
-  assert.ok(context.includes(`${ORG_HEADING}\n\n${TRUSTED}\n`), context);
+  assert.ok(context.includes(ORG_SECTION), context);
   assert.ok(!context.includes(REPO_POLICY), context);
 });
 
@@ -191,15 +164,11 @@ for (const [situation, options] of [
           { [SOURCE_CONTROL_PATH]: setting },
           { [SOURCE_CONTROL_PATH]: usesStandards ? OPT_OUT : OPT_IN },
         ),
-        standardsUrl: usesStandards ? standardsRepository().url : UNREACHABLE,
+        standardsUrl: usesStandards ? defaultStandards().url : UNREACHABLE,
         repository,
         ...options,
       });
-      assert.equal(
-        context.includes(`${ORG_HEADING}\n\n${TRUSTED}\n`),
-        usesStandards,
-        `${repository} ${setting}`,
-      );
+      assert.equal(context.includes(ORG_SECTION), usesStandards, `${repository} ${setting}`);
     }
   });
 }
@@ -242,48 +211,21 @@ test("missing or empty organization defaults stop the review and name the fix", 
 });
 
 test("automation.json conventions.standardsRepository wins over legacy source-control.yaml for organization defaults", async () => {
-  const automationOptIn = JSON.stringify({
-    schemaVersion: 1,
-    conventions: { standardsRepository: "melodic-software/standards" },
-  });
-  const automationOptOut = JSON.stringify({
-    schemaVersion: 1,
-    conventions: { standardsRepository: "none" },
-  });
-
-  const optedInResult = await stagePolicyContext({
-    target: repositoryWithPullRequest({
-      "automation.json": automationOptIn,
-      [SOURCE_CONTROL_PATH]: OPT_OUT,
-    }),
-    standardsUrl: standardsRepository().url,
-    repository: "another-owner/example",
-  });
-  assert.ok(
-    optedInResult.context.includes(`${ORG_HEADING}\n\n${TRUSTED}\n`),
-    optedInResult.context,
-  );
-
-  const optedOutResult = await stagePolicyContext({
-    target: repositoryWithPullRequest({
-      "automation.json": automationOptOut,
-      [SOURCE_CONTROL_PATH]: OPT_IN,
-    }),
-    standardsUrl: UNREACHABLE,
-    repository: "melodic-software/example",
-  });
-  assert.ok(!optedOutResult.context.includes(ORG_HEADING), optedOutResult.context);
-
-  const fallbackResult = await stagePolicyContext({
-    target: repositoryWithPullRequest({
-      "automation.json": JSON.stringify({ schemaVersion: 1 }),
-      [SOURCE_CONTROL_PATH]: OPT_IN,
-    }),
-    standardsUrl: standardsRepository().url,
-    repository: "another-owner/example",
-  });
-  assert.ok(
-    fallbackResult.context.includes(`${ORG_HEADING}\n\n${TRUSTED}\n`),
-    fallbackResult.context,
-  );
+  const settingOf = (standardsRepository) => ({ conventions: { standardsRepository } });
+  for (const [automation, legacy, repository, usesStandards] of [
+    [settingOf("melodic-software/standards"), OPT_OUT, "another-owner/example", true],
+    [settingOf("none"), OPT_IN, "melodic-software/example", false],
+    [{}, OPT_IN, "another-owner/example", true],
+  ]) {
+    const { context } = await stagePolicyContext({
+      target: repositoryWithPullRequest({
+        "automation.json": JSON.stringify({ schemaVersion: 1, ...automation }),
+        [SOURCE_CONTROL_PATH]: legacy,
+      }),
+      standardsUrl: usesStandards ? defaultStandards().url : UNREACHABLE,
+      repository,
+    });
+    assert.equal(context.includes(ORG_HEADING), usesStandards, context);
+    assert.equal(context.includes(ORG_SECTION), usesStandards, context);
+  }
 });
