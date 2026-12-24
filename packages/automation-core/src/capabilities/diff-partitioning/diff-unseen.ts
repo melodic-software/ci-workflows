@@ -20,14 +20,14 @@ const LEFT_OUT: Readonly<Record<Exclude<DiffFileCategory, "reviewable">, string>
 
 const REPLACEMENT_CHARACTER = "\uFFFD";
 
-const PLAIN_FILE_OR_DELETED: ReadonlySet<string | undefined> = new Set(["100644", "000000"]);
+const PLAIN_FILE_OR_NONE: ReadonlySet<string | undefined> = new Set(["100644", "000000"]);
 
 const isPlainName = (filename: string): boolean =>
   classifyDiffFile({ filename }).riskTier !== "A" && !filename.includes(REPLACEMENT_CHARACTER);
 
 const isSkippedOnPurpose = (file: ClassifiedDiffFile): boolean =>
   Boolean(file.isSkippedPath) &&
-  PLAIN_FILE_OR_DELETED.has(file.newMode) &&
+  [file.oldMode, file.newMode].every((mode) => PLAIN_FILE_OR_NONE.has(mode)) &&
   [file.filename, file.oldFilename ?? file.filename].every(isPlainName);
 
 const isSameVersion = (file: ClassifiedDiffFile): boolean =>

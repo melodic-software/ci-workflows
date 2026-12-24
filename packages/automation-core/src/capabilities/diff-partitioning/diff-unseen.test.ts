@@ -114,9 +114,17 @@ test("only a plain file that skipPaths names is marked as skipped", () => {
     skipped("captures/talk.md"),
     skipped("captures/slide.png", { isBinary: true }),
     skipped("captures/gone.md", { status: "D", newMode: "000000" }),
+    skipped("captures/new.md", { status: "A", oldMode: "000000" }),
     skipped("captures/link.md", { newMode: "120000" }),
     skipped("captures/run.sh", { newMode: "100755" }),
     skipped("captures/lib", { newMode: "160000", isSubmodule: true }),
+    skipped("captures/old-lib", {
+      status: "D",
+      oldMode: "160000",
+      newMode: "000000",
+      isSubmodule: true,
+    }),
+    skipped("captures/was-link.md", { oldMode: "120000" }),
     skipped("captures/token.png", { isBinary: true }),
     skipped("captures/x\uFFFD.md"),
     skipped("captures/rules.md", { status: "R090", oldFilename: "captures/AGENTS.md" }),
@@ -135,12 +143,21 @@ test("only a plain file that skipPaths names is marked as skipped", () => {
   );
   assert.deepEqual(
     unseen.filter((file) => file.skipped).map(({ filename }) => filename),
-    ["captures/talk.md", "captures/slide.png", "captures/gone.md"],
+    ["captures/talk.md", "captures/slide.png", "captures/gone.md", "captures/new.md"],
   );
 });
 
 test("a skipped path leaves out no file that can change what agents or workflows do", () => {
-  for (const name of [".github/workflows/a.yml", "captures/AGENTS.md", "captures/package.json"]) {
+  for (const name of [
+    ".github/workflows/a.yml",
+    "captures/AGENTS.md",
+    "captures/GEMINI.md",
+    "captures/claude.local.md",
+    "captures/package.json",
+    "captures/x/.claude/settings.json",
+    "captures/x/.cursor/rules/a.mdc",
+    "captures/x/.mcp.json",
+  ]) {
     assert.deepEqual(unseenIn([change(name, { isSkippedPath: true })]), [], name);
   }
 });
