@@ -102,6 +102,16 @@ chp::_record_violation() {
   violations=$((violations + 1))
 }
 
+explain_fix() {
+  if [[ "${#rule_regexes[@]}" -gt 0 ]]; then
+    echo "Fix: do what the comment defers, then delete it, or correct it to what $PATTERNS_FILE accepts."
+  else
+    echo "Fix for warning-marker: do the work now and delete the comment, or replace the marker, also a FIXME, HACK or XXX, with TODO(#12), where 12 is the open issue that holds the work."
+    echo "Fix for tracker-ref: delete the reference from the comment, and put it in the commit message or the pull request."
+  fi
+  echo "Not a fix: splitting or misspelling the marker or the reference, excluding the file, or changing the patterns."
+}
+
 read -ra scan_globs <<<"${EXTENSIONS:-}"
 read -ra excludes <<<"${EXCLUDE:-}"
 
@@ -137,4 +147,5 @@ if [[ "$reported" -eq 0 ]]; then
   exit 0
 fi
 echo "comment-hygiene: $reported violation(s)" >&2
+explain_fix >&2
 exit 1

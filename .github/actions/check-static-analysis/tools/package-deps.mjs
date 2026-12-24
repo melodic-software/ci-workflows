@@ -71,9 +71,13 @@ function isRegularFile(file) {
   return fs.lstatSync(file, { throwIfNoEntry: false })?.isFile() === true;
 }
 
-function installPackage(rootDir, baseRef, pkg, env, run) {
+function installPackage(rootDir, pkg, install, run) {
   try {
-    return stageAndLink(rootDir, baseRef, pkg, env, run);
+    if (isReachedThroughLink(rootDir, pkg)) {
+      return { reason: "the package directory is reached through a symlink" };
+    }
+    const isInstalled = fs.existsSync(path.join(rootDir, pkg, "node_modules"));
+    return isInstalled ? { reason: "" } : install(pkg, run);
   } catch (error) {
     return { reason: error instanceof Error ? error.message : String(error) };
   }
@@ -177,33 +181,23 @@ function mapToFormerFolders(pkg, { folderOnBase, baseLockText, headLockText }, r
   return formerFolders.set(".", ".");
 }
 
-function linkStagedPackages({ rootDir, stageDir }, pkg, locks, renames) {
-  const formerFolders = mapToFormerFolders(pkg, locks, renames);
-  describeChangedPackages(stageDir, locks, formerFolders);
-  const folders = [...formerFolders].map(([current, former]) => ({
-    installedDir: path.join(stageDir, former, "node_modules"),
-    folder: path.posix.join(pkg, current),
-  }));
-  return { reason: "", links: linkPackageFolders(rootDir, folders) };
-}
-
-function stageBasePackage({ rootDir, baseRef, stageDir }, { texts, folderOnBase }, policy) {
+function stagePackage(stageDir, { texts, readManifest }, allowRootFields) {
   const [manifestText, lockText] = texts;
+  const policy = { allowRootFields };
   const problem = manifestProblem(manifestText, policy) || lockfileProblem(lockText, policy);
-  if (problem) return { reason: problem };
+  if (problem) return problem;
   fs.writeFileSync(path.join(stageDir, "package.json"), manifestText, "utf8");
   fs.writeFileSync(path.join(stageDir, "package-lock.json"), lockText, "utf8");
-  if (!policy.allowRootFields) return {};
+  if (!allowRootFields) return "";
   for (const workspace of workspacesInLock(lockText)) {
-    const file = path.posix.join(folderOnBase, workspace, "package.json");
-    const manifest = baseFile(rootDir, baseRef, file);
+    const manifest = readManifest(workspace);
     if (manifest === null) continue;
     const workspaceProblem = manifestProblem(String(manifest), policy);
-    if (workspaceProblem) return { reason: `in ${workspace}, ${workspaceProblem}` };
+    if (workspaceProblem) return `in ${workspace}, ${workspaceProblem}`;
     fs.mkdirSync(path.join(stageDir, workspace), { recursive: true });
     fs.writeFileSync(path.join(stageDir, workspace, "package.json"), manifest);
   }
-  return {};
+  return "";
 }
 
 function describeMissingSettings(stageDir, npmEnv, run) {
@@ -252,35 +246,90 @@ function installStagedPackages(stageDir, env, run) {
   return `npm ci failed (${detail || `exit ${String(res.status)}`})`;
 }
 
-function stageAndLink(rootDir, baseRef, pkg, env, run) {
-  const pkgDir = path.join(rootDir, pkg);
-  if (isReachedThroughLink(rootDir, pkg)) {
-    return { reason: "the package directory is reached through a symlink" };
-  }
-  const linkPath = path.join(pkgDir, "node_modules");
-  if (fs.existsSync(linkPath)) return { reason: "" };
-  const onBase = run.isRootInstall
-    ? readRootPackage(rootDir, baseRef, pkg, run.renames)
-    : readUnchangedPackage(rootDir, baseRef, pkg);
-  if (onBase.reason) return { reason: onBase.reason };
+const makeStageDir = (env) => fs.mkdtempSync(path.join(env.RUNNER_TEMP, "sa-deps-"));
+
+function installStage(source, env, run) {
+  const stageDir = makeStageDir(env);
+  const reason =
+    stagePackage(stageDir, source, run.isRootInstall) || installStagedPackages(stageDir, env, run);
+  return { stageDir, reason };
+}
+
+function installUnchangedPackage({ rootDir, baseRef, env }, pkg, run) {
+  const { reason: changed, texts } = readUnchangedPackage(rootDir, baseRef, pkg);
+  if (changed) return { reason: changed };
   if (!env.RUNNER_TEMP) return { reason: "RUNNER_TEMP is not set" };
-  const stageDir = fs.mkdtempSync(path.join(env.RUNNER_TEMP, "sa-deps-"));
-  const stage = { rootDir, baseRef, stageDir };
-  const locks = {
-    folderOnBase: onBase.folderOnBase ?? pkg,
-    baseLockText: onBase.texts?.[1] ?? "",
-    headLockText: readLockfile(pkgDir),
-  };
-  if (onBase.isNew) return linkStagedPackages(stage, pkg, locks, run.renames);
-  const { reason } = stageBasePackage(stage, onBase, {
-    allowRootFields: run.isRootInstall,
-  });
+  const { stageDir, reason } = installStage({ texts }, env, run);
   if (reason) return { reason };
-  const failure = installStagedPackages(stageDir, env, run);
-  if (failure) return { reason: failure };
-  return run.isRootInstall
-    ? linkStagedPackages(stage, pkg, locks, run.renames)
-    : linkPackages(path.join(stageDir, "node_modules"), linkPath);
+  return linkPackages(path.join(stageDir, "node_modules"), path.join(rootDir, pkg, "node_modules"));
+}
+
+function readHeadManifest(rootDir, folder) {
+  const manifest = path.join(rootDir, folder, "package.json");
+  return isRealFolder(rootDir, folder) && isRegularFile(manifest)
+    ? fs.readFileSync(manifest, "utf8")
+    : null;
+}
+
+const listInstalledFolders = (stageDir, stagedFolders, pkg) =>
+  [...stagedFolders].map(([folder, staged]) => ({
+    installedDir: path.join(stageDir, staged, "node_modules"),
+    folder: path.posix.join(pkg, folder),
+  }));
+
+const underTheirOwnNames = (folders) => new Map([...folders].map((folder) => [folder, folder]));
+
+function installBasePackages({ rootDir, baseRef, env }, { isNew, texts, folderOnBase }, run) {
+  if (isNew) return { stageDir: makeStageDir(env), reason: "" };
+  const readManifest = (workspace) =>
+    baseFile(rootDir, baseRef, path.posix.join(folderOnBase, workspace, "package.json"));
+  return installStage({ texts, readManifest }, env, run);
+}
+
+function installHeadPackages({ rootDir, env }, pkg, lockText, run) {
+  const readManifest = (workspace) => readHeadManifest(rootDir, path.posix.join(pkg, workspace));
+  return installStage({ texts: [readManifest("."), lockText], readManifest }, env, run);
+}
+
+function installRootPackage(context, pkg, run) {
+  const { rootDir, baseRef, env, renames } = context;
+  const source = readRootPackage(rootDir, baseRef, pkg, renames);
+  if (source.reason) return { reason: source.reason };
+  if (!env.RUNNER_TEMP) return { reason: "RUNNER_TEMP is not set" };
+  const base = installBasePackages(context, source, run);
+
+  const { isNew = false, folderOnBase = pkg, texts: [, baseLockText] = ["", ""] } = source;
+  const headLockText = readLockfile(path.join(rootDir, pkg));
+  const locks = { folderOnBase, baseLockText, headLockText };
+  const formerFolders = mapToFormerFolders(pkg, locks, renames);
+  const baseFolders = underTheirOwnNames(isNew ? [] : [".", ...workspacesInLock(baseLockText)]);
+  const fromBase = base.reason
+    ? { onHead: [], onBase: [] }
+    : {
+        onHead: listInstalledFolders(base.stageDir, formerFolders, pkg),
+        onBase: listInstalledFolders(base.stageDir, baseFolders, folderOnBase),
+      };
+  if (headLockText === "" || headLockText === baseLockText) {
+    return { reason: base.reason, ...fromBase };
+  }
+
+  const head = installHeadPackages(context, pkg, headLockText, run);
+  const reason = [
+    base.reason && `the package-lock.json of the base branch can't be installed: ${base.reason}`,
+    head.reason && `the package-lock.json of this change can't be installed: ${head.reason}`,
+  ]
+    .filter(Boolean)
+    .join("; ");
+  if (!head.reason) {
+    const headFolders = underTheirOwnNames(formerFolders.keys());
+    const onHead = listInstalledFolders(head.stageDir, headFolders, pkg);
+    return { reason, onHead, onBase: fromBase.onBase };
+  }
+  if (!base.reason) {
+    const changed = packagesChangedInLock(baseLockText, headLockText, formerFolders);
+    describePackages(base.stageDir, changed);
+  }
+  return { reason, ...fromBase };
 }
 
 function readLockfile(pkgDir) {
@@ -288,8 +337,7 @@ function readLockfile(pkgDir) {
   return isRegularFile(lockfile) ? fs.readFileSync(lockfile, "utf8") : "";
 }
 
-function describeChangedPackages(stageDir, { baseLockText, headLockText }, formerFolders) {
-  const changed = packagesChangedInLock(baseLockText, headLockText, formerFolders);
+function describePackages(stageDir, changed) {
   for (const { folder, name, ...locked } of changed) {
     const manifest = path.join(stageDir, folder, "node_modules", name, "package.json");
     const installed = isRegularFile(manifest)
@@ -305,12 +353,26 @@ export function removeDependencyLinks(links) {
 }
 
 export function installTouchedPackageDependencies(rootDir, base, changedFiles, env, options = {}) {
+  const log = options.log ?? writeError;
+  if (!base.defaultBranch || base.branch !== base.defaultBranch) {
+    log(
+      `[warn] biome: dependencies not installed: the base branch (${base.branch || "none"}) is not the repository's default branch (${base.defaultBranch || "unknown"})`,
+    );
+    return { installed: [], links: [] };
+  }
   const present = changedFiles.filter((p) => fs.existsSync(path.join(rootDir, p)));
-  return installPackages(rootDir, base, touchedNpmPackages(rootDir, present), env, {
+  const install = (pkg, run) =>
+    installUnchangedPackage({ rootDir, baseRef: base.ref, env }, pkg, run);
+  const results = installPackages(rootDir, touchedNpmPackages(rootDir, present), install, {
     ...options,
+    log,
     tool: "biome",
     isRootInstall: false,
   });
+  return {
+    installed: results.filter(({ reason }) => !reason).map(({ pkg }) => pkg),
+    links: results.flatMap(({ links = [] }) => links),
+  };
 }
 
 function needsInstall(packageDir) {
@@ -320,43 +382,33 @@ function needsInstall(packageDir) {
   );
 }
 
-export function installPackageRootDependencies(rootDir, roots, base, env, options = {}) {
+export function installPackageRootDependencies(rootDir, roots, baseRef, env, options = {}) {
   const missing = roots.filter((root) => needsInstall(path.join(rootDir, root)));
-  if (missing.length === 0) return { installed: [], links: [] };
-  const log = options.log ?? writeError;
-  return installPackages(rootDir, base, missing, env, {
+  const { log = writeError, renames = new Map() } = options;
+  const install = (pkg, run) => installRootPackage({ rootDir, baseRef, env, renames }, pkg, run);
+  const results = installPackages(rootDir, missing, install, {
     ...options,
     log: (line) => log(`${line}. Findings about packages and commands may be wrong.`),
     tool: "knip",
     isRootInstall: true,
   });
+  return {
+    onHead: results.flatMap(({ onHead = [] }) => onHead),
+    onBase: results.flatMap(({ onBase = [] }) => onBase),
+  };
 }
 
-function installPackages(rootDir, base, packages, env, options) {
-  const { tool, isRootInstall, renames = new Map() } = options;
-  const log = options.log ?? writeError;
-  if (!base.defaultBranch || base.branch !== base.defaultBranch) {
-    log(
-      `[warn] ${tool}: dependencies not installed: the base branch (${base.branch || "none"}) is not the repository's default branch (${base.defaultBranch || "unknown"})`,
-    );
-    return { installed: [], links: [] };
-  }
-  const baseRef = base.ref;
-  const now = options.now ?? Date.now;
-  const run = { deadline: now() + INSTALL_BUDGET_MS, now, isRootInstall, renames };
-  const installed = [];
-  const links = [];
-  for (const pkg of packages) {
-    const { reason, links: added = [] } =
+function installPackages(rootDir, packages, install, options) {
+  const { tool, isRootInstall, log, now = Date.now } = options;
+  const run = { deadline: now() + INSTALL_BUDGET_MS, now, isRootInstall };
+  return packages.map((pkg) => {
+    const result =
       run.deadline - now() > 0
-        ? installPackage(rootDir, baseRef, pkg, env, run)
+        ? installPackage(rootDir, pkg, install, run)
         : { reason: BUDGET_USED_UP };
-    links.push(...added);
-    if (reason) {
-      log(`[warn] ${tool}: dependencies of ${pkg} not installed: ${reason}`);
-    } else {
-      installed.push(pkg);
+    if (result.reason) {
+      log(`[warn] ${tool}: dependencies of ${pkg} not installed: ${result.reason}`);
     }
-  }
-  return { installed, links };
+    return { pkg, ...result };
+  });
 }

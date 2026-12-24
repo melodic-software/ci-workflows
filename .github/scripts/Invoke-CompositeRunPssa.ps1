@@ -114,7 +114,9 @@ $module = Get-Module -ListAvailable -Name PSScriptAnalyzer |
     Select-Object -First 1
 if (-not $module) {
     Write-Annotation -Message ("PSScriptAnalyzer $AnalyzerVersion is not installed; " +
-        "$runner would self-skip and pass this check on zero analysis.")
+        "$runner would self-skip and pass this check on zero analysis. " +
+        "Fix: run 'Install-PSResource -Name PSScriptAnalyzer -Version $AnalyzerVersion -TrustRepository' in pwsh. " +
+        'Not a fix: passing the version that is installed as -AnalyzerVersion, or leaving this check out.')
     exit 2
 }
 
