@@ -58,6 +58,23 @@ test("auto mode passes a finding whose line and measured value changed", () => {
   assert.deepEqual(result.remedy, []);
 });
 
+test("auto mode blocks only the finding whose measure rose for the same subject", () => {
+  const measured = (subject: string, value: number, line: number) =>
+    finding("C901", { line, measure: { subject, value } });
+  const result = compare(
+    [measured("parse", 30, 5), measured("render", 20, 50)],
+    [measured("render", 21, 5), measured("parse", 30, 50)],
+  );
+  assert.deepEqual(
+    result.blockingFindings.map(({ line }) => line),
+    [5],
+  );
+  assert.ok(
+    result.remedy.includes("  src/app.py:5 [C901]: render was 20 before, render is 21 now"),
+  );
+  assert.match(result.remedy.join("\n"), /Fix: simplify .*\nNot a fix: /u);
+});
+
 test("auto mode keeps a finding in an unchanged file advisory", () => {
   const result = compare([], [finding("S608", { file: "src/other.py" })]);
   assert.equal(result.ok, true);
