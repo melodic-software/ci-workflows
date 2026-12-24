@@ -177,21 +177,21 @@ lint "${pull[@]}"
 expect 'a checkout of the pull request head uses the common commit' 0 strict,weak
 grep -qF "compare/$base...$head" "$GH_LOG" || fail "the common commit was not asked for: $(<"$GH_LOG")"
 
-also_on_base=(lib.sh=true 'uses-lib.sh=source ./lib.sh' 'uses-user.sh=  . "$here/uses-lib.sh"' 'prints.sh=echo lib.sh' old.sh=true)
+also_on_base=(lib.sh=true 'uses-lib.sh=source ./lib.sh' 'uses-user.sh=  . "$here/uses-lib.sh"' 'prints.sh=echo lib.sh' 'notes.md=source lib.sh' 'after-notes.sh=source notes.md' old.sh=true)
 branch_from_then_move_base strict strict .shellcheckrc=weak lib.sh=false old.sh=- new.sh=true
 also_on_base=()
 checkout "$merge"
 pull=(EVENT_NAME=pull_request "GITHUB_SHA=$merge" "BASE_SHA=$base")
-all='lib.sh new.sh prints.sh tool.sh uses-lib.sh uses-user.sh'
+all='after-notes.sh lib.sh new.sh prints.sh tool.sh uses-lib.sh uses-user.sh'
 lint "${pull[@]}"
-expect 'a changed script is checked with both versions' 0 strict,weak
-[[ $read_files == "lib.sh new.sh uses-lib.sh uses-user.sh,$all" ]] || fail "the runs read these files: $read_files"
+expect 'a changed script is checked with both versions' 0 strict,strict,strict,strict,weak
+[[ $read_files == "lib.sh,new.sh,uses-lib.sh,uses-user.sh,$all" ]] || fail "the runs read these files: $read_files"
 lint "${pull[@]}" REJECTS=strict
-expect 'a changed script that only the edited settings accept fails' 1 strict
+expect 'a changed script that only the edited settings accept fails' 1 strict,strict,strict,strict
 lint "${pull[@]}" PATHS=.
-[[ $read_files == './lib.sh ./new.sh ./uses-lib.sh ./uses-user.sh,'* ]] || fail "searched paths read these files: $read_files"
+[[ $read_files == './lib.sh,./new.sh,./uses-lib.sh,./uses-user.sh,'* ]] || fail "searched paths read these files: $read_files"
 lint EVENT_NAME=merge_group "GITHUB_SHA=$merge" "BASE_SHA=$base"
-[[ $read_files == "lib.sh new.sh uses-lib.sh uses-user.sh,$all" ]] || fail "a merge group read these files: $read_files"
+[[ $read_files == "lib.sh,new.sh,uses-lib.sh,uses-user.sh,$all" ]] || fail "a merge group read these files: $read_files"
 printf 'true\n' >"$temporary_directory/checkout/untracked.sh"
 lint "${pull[@]}" FILES='untracked.sh tool.sh'
 [[ $read_files == 'untracked.sh,tool.sh untracked.sh' ]] || fail "a list with an untracked script read these files: $read_files"

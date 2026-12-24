@@ -4,6 +4,8 @@ SOURCE_LINE='(source|(^|[[:space:];&|(){}])\.)[[:space:]=]'
 
 list_files_judged_on_base() {
   local base="$1" scratch file grep_status=0
+  shift
+  local -a checked=("${@#./}")
   local -a tracked=() names=() sourcing=()
   local -A affected=()
   scratch="$(mktemp -d)"
@@ -15,7 +17,8 @@ list_files_judged_on_base() {
     echo "::notice::shellcheck: Git cannot compare this checkout with the base commit ${base:0:9}, so the settings from before this change are applied to every script, not only to the changed ones." >&2
     return 0
   fi
-  tr '\0' '\t' <"$scratch/lines" >"$scratch/source-lines"
+  tr '\0' '\t' <"$scratch/lines" |
+    awk -F '\t' 'NR == FNR { checked[$0]; next } $1 in checked' <(printf '%s\n' "${checked[@]}") - >"$scratch/source-lines"
   mapfile -d '' -t names <"$scratch/changed"
   mapfile -d '' -t tracked <"$scratch/tracked"
   for file in "${names[@]}"; do

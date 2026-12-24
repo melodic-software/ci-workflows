@@ -137,7 +137,10 @@ declare -A judged_on_base=()
 if [[ -n "${BASE_SETTINGS:-}" ]]; then
   while IFS= read -r -d '' file; do
     judged_on_base["$file"]=1
-  done < <(list_files_judged_on_base "${BASE_COMMIT:?}")
+  done < <(list_files_judged_on_base "${BASE_COMMIT:?}" "${normal_files[@]}" "${extra_files[@]}")
+  if [[ ${#judged_on_base[@]} -gt 0 ]]; then
+    batch_size=1
+  fi
 fi
 
 filter_files() {
