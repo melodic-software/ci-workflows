@@ -95,6 +95,7 @@
         "components/dependabot-automerge/**",
         "components/dependabot-policy/**",
         "components/pr-review/**",
+        "components/trusted-actors/**",
         "distribution/render-workflow-callers.mjs",
         "distribution/select-dependabot-fleet.sh"
       ]

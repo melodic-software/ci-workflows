@@ -77,7 +77,7 @@ test("reducePrPipelineVerdicts treats advisory semantic classifier as non-blocki
       scopeDeltaChanged: true,
       policySelfEdit: true,
       breakGlassApplied: false,
-      reason: "policySelfEdit requires human review",
+      reason: "policySelfEdit: a session that did not write it merges it by hand",
     },
   });
   assert.equal(enforcing.pipelineOutcome, "hold");

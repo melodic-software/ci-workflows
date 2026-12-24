@@ -74,6 +74,14 @@ test("a listed path is found by its old and its new name, in any letter case of 
   assert.equal(await listed([file(`${code}x/../y`.slice(9))]), null);
 });
 
+test("the central job leaves the files beside the list of trusted accounts to a session", async () => {
+  const beside = "components/trusted-actors/trusted-actors.schema.json";
+  assert.deepEqual(await listed([file(beside)], { fullName: "melodic-software/standards" }), {
+    path: beside,
+    group: "session",
+  });
+});
+
 test("a file that waits for the owner wins over one a session may merge", async () => {
   const owner = "components/trusted-actors/trusted-actors.json";
   assert.deepEqual(
