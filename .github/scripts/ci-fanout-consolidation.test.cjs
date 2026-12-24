@@ -290,7 +290,7 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
   assert.ok(resolveJob);
   assert.match(
     String(resolveJob.if ?? ""),
-    /github\.event_name == 'pull_request' \|\| needs\.verify-trigger\.outputs\.proceed == 'true'/u,
+    /github\.event_name != 'workflow_dispatch' \|\| needs\.verify-trigger\.outputs\.proceed == 'true'/u,
   );
   assert.equal(resolveJob.steps?.[0]?.uses, "$/" + ".github/actions/resolve-pr-review-trigger");
   assert.equal(
