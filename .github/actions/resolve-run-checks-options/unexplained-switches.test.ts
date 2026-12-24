@@ -10,6 +10,7 @@ import { listUnexplainedSwitches } from "./unexplained-switches.ts";
 
 const REASON = "outside-limit: another step runs it: https://example.invalid/e";
 const EXPLAINED = { enabled: false, reason: REASON };
+const SWITCH_WARNING = /^::warning::[^\n]*switch a check off/mu;
 
 test("lists each check that is off without a reason, and nothing else", () => {
   assert.deepEqual(
@@ -65,7 +66,8 @@ test("the resolver warns by name and still passes", () => {
     stderr,
     /^::warning::[^\n]*checks\.runChecks\.typos\b[^\n]*Fix: [^\n]*Not a fix: /mu,
   );
+  assert.match(stderr, SWITCH_WARNING);
   const explained = runResolver({ runChecks: { typos: EXPLAINED } });
   assert.equal(explained.status, 0, explained.stderr);
-  assert.doesNotMatch(explained.stderr, /checks\.runChecks\./u);
+  assert.doesNotMatch(explained.stderr, SWITCH_WARNING);
 });

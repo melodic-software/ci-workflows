@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { readCheckDefaults, togglesWithoutDefault } from "./check-defaults.ts";
+import { CHECK_TOGGLES, readCheckDefaults, togglesWithoutDefault } from "./check-defaults.ts";
 import { CHECK_DEFAULTS_FIXTURE } from "./check-defaults-fixture.ts";
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), "check-defaults-"));
@@ -25,9 +25,11 @@ test("the resolver accepts the synced file", () => {
 });
 
 test("a toggle that the file does not have yet, or no longer has, is reported without stopping the run", () => {
-  const defaults = validDefaults();
-  delete defaults.runChecks.typos;
-  assert.deepEqual(togglesWithoutDefault(readText(JSON.stringify(defaults))), ["typos"]);
+  for (const toggle of CHECK_TOGGLES) {
+    const defaults = validDefaults();
+    delete defaults.runChecks[toggle];
+    assert.deepEqual(togglesWithoutDefault(readText(JSON.stringify(defaults))), [toggle]);
+  }
   assert.deepEqual(togglesWithoutDefault(readText(JSON.stringify(validDefaults()))), []);
 });
 
