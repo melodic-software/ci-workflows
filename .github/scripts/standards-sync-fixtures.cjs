@@ -263,10 +263,14 @@ function fakeGithub({
       issues: { addLabels: record("addLabels", []) },
     },
     paginate: async (fn, args) => (await fn(args)).data,
-    graphql: async (_query, args) => {
+    graphql: async (query, args) => {
       calls.push({ name: "graphql", args });
       if (queueStates instanceof Error) throw queueStates;
-      return { repository: { pullRequests: { nodes: queueStates } } };
+      const isQueried = ([field]) => new RegExp(`\\b${field}\\b`, "u").test(query);
+      const nodes = queueStates
+        .filter((pull) => args.states.includes(pull.state))
+        .map((pull) => Object.fromEntries(Object.entries(pull).filter(isQueried)));
+      return { repository: { pullRequests: { nodes } } };
     },
   };
   return { github, calls, failAt };

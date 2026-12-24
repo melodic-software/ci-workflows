@@ -8,10 +8,10 @@ description: >-
   one tree request with no chunking, and puts paths in its errors. A push to
   the sync branch between the re-read before a reset and the reset itself is
   still overwritten; the Git refs API has no compare-and-swap update. When the
-  reset is refused because the pull request entered the merge queue or merged
-  during the run, it defers the sync as check-sync-merge-queue does. When a
-  branch rule refuses the reset, it deletes the branch, closes its open pull
-  request and opens a new one.
+  reset fails because the pull request entered the merge queue or merged first,
+  it defers the sync as check-sync-merge-queue does. When a branch rule refuses
+  the reset, it deletes the branch, closes its open pull request and opens a
+  new one, unless the merge-queue state could not be read.
 
 inputs:
   token:

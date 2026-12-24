@@ -24,14 +24,15 @@ const syncPull = (fields) => ({
   url: PULL_URL,
   state: "OPEN",
   mergedAt: null,
+  headRefOid: STALE_BRANCH.branchHead,
   isInMergeQueue: false,
   headRepositoryOwner: { login: "fixture-owner" },
   timelineItems: { nodes: [] },
   ...fields,
 });
 const queuedPull = syncPull({ isInMergeQueue: true });
-const mergedPull = (mergedAt) =>
-  syncPull({ state: "MERGED", mergedAt: new Date(mergedAt).toISOString() });
+const mergedPull = (mergedAt, fields) =>
+  syncPull({ state: "MERGED", mergedAt: new Date(mergedAt).toISOString(), ...fields });
 const publishOnStaleBranch = (options) =>
   withPrepared((root, prepared) =>
     runPublish(root, prepared, fakeGithub({ ...STALE_BRANCH, ...options })),
@@ -83,20 +84,42 @@ test("a queued pull request keeps its branch when the refusal names a protected 
 test("an update refused because the pull request merged during the run defers the sync", async () => {
   assertDeferred(
     await publishOnStaleBranch({
-      updateRefError: refusal("Reference does not exist"),
+      updateRefError: refusal(),
       queueStates: [mergedPull(PUBLISH_TIME)],
     }),
     "merged",
   );
 });
 
-test("a branch deleted by a merge during the run defers the sync", async () => {
+const mergedBeforeTheStep = mergedPull(PUBLISH_TIME - 1500);
+
+test("a branch deleted by a merge just before the publish step defers the sync", async () => {
   const run = await publishOnStaleBranch({
     refAfterRead: null,
-    queueStates: [mergedPull(PUBLISH_TIME)],
+    queueStates: [mergedBeforeTheStep],
   });
   assertDeferred(run, "merged");
   assert.ok(!callNames(run.calls).includes("updateRef"));
+});
+
+test("an update refused because a merge deleted the branch defers the sync", async () => {
+  assertDeferred(
+    await publishOnStaleBranch({
+      updateRefError: refusal("Reference does not exist"),
+      queueStates: [mergedBeforeTheStep],
+    }),
+    "merged",
+  );
+});
+
+test("a merge of another commit does not excuse a deleted branch", async () => {
+  assertFailed(
+    await publishOnStaleBranch({
+      refAfterRead: null,
+      queueStates: [mergedPull(PUBLISH_TIME, { headRefOid: "9".repeat(40) })],
+    }),
+    BRANCH_MOVED,
+  );
 });
 
 test("a refused update still fails while the pull request is open outside the queue", async () => {
@@ -129,11 +152,13 @@ test("a server error is no refusal and fails without reading the queue", async (
   assert.ok(!callNames(run.calls).includes("graphql"));
 });
 
-test("a refused update fails when the queue state cannot be read", async () => {
-  const run = await publishOnStaleBranch({
-    updateRefError: refusal(),
-    queueStates: octokitShapedErrorCarryingTargetContent({}),
+for (const message of ["Repository rule violations found", "Cannot update this protected ref."]) {
+  test(`an unreadable queue state fails the run and keeps the branch: ${message}`, async () => {
+    const run = await publishOnStaleBranch({
+      updateRefError: refusal(message),
+      queueStates: octokitShapedErrorCarryingTargetContent({}),
+    });
+    assertFailed(run, UPDATE_FAILED);
+    assert.match(run.logs, /warning: Could not read the merge-queue state/u);
   });
-  assertFailed(run, UPDATE_FAILED);
-  assert.match(run.logs, /warning: Could not read the merge-queue state/u);
-});
+}

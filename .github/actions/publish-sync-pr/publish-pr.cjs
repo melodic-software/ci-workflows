@@ -16,6 +16,7 @@ const { isQueued, readSyncPulls, reportDeferral } = require(
 
 const PR_ALREADY_EXISTS = "A pull request already exists for";
 const NODE_NOT_RESOLVED = "Could not resolve to a node";
+const BRANCH_MISSING = /Reference does not exist/iu;
 const UPDATE_RULE_REFUSAL = /Cannot update this protected ref/iu;
 const MAX_BODY_LENGTH = 65536;
 const TREE_CHUNK_SIZE = 100;
@@ -297,13 +298,32 @@ async function removeRefusedBranch({ github, api, core, owner, repo, branch, has
   await core.summary.addRaw(`${message}\n`).write();
 }
 
-async function deferToMergeQueue({ github, core, owner, repo, branch, startedAt }) {
+async function deferToMergeQueue({
+  github,
+  core,
+  owner,
+  repo,
+  branch,
+  from,
+  startedAt,
+  updateError,
+}) {
+  const isRefused = updateError.status === 422;
+  const branchIsGone =
+    updateError.branchIsGone || (isRefused && BRANCH_MISSING.test(updateError.message ?? ""));
+  if (!isRefused && !branchIsGone) return false;
   const states = ["OPEN", "MERGED"];
-  const pulls = (await readSyncPulls({ github, core, owner, repo, branch, states })) ?? [];
+  const pulls = await readSyncPulls({ github, core, owner, repo, branch, states });
+  if (pulls === null) throw updateError;
   const startedSecond = Math.floor(startedAt / 1000) * 1000;
   const deferrals = {
     queued: pulls.filter((pull) => pull.state === "OPEN" && isQueued(pull)),
-    merged: pulls.filter((pull) => Date.parse(pull.mergedAt) >= startedSecond),
+    merged: pulls.filter(
+      (pull) =>
+        pull.state === "MERGED" &&
+        pull.headRefOid === from &&
+        (branchIsGone || Date.parse(pull.mergedAt) >= startedSecond),
+    ),
   };
   const state = Object.keys(deferrals).find((name) => deferrals[name].length > 0);
   if (!state) return false;
@@ -351,10 +371,19 @@ async function moveBranch({
     core.info(`Updated branch ${branch} to ${to}.`);
     return { replaced: false, deferred: false };
   } catch (error) {
-    const isRefused = error.status === 422 || error.branchIsGone;
-    if (isRefused && (await deferToMergeQueue({ github, core, owner, repo, branch, startedAt }))) {
-      return { replaced: false, deferred: true };
-    }
+    const deferred = await asPublishFailure("update sync branch", () =>
+      deferToMergeQueue({
+        github,
+        core,
+        owner,
+        repo,
+        branch,
+        from,
+        startedAt,
+        updateError: error,
+      }),
+    );
+    if (deferred) return { replaced: false, deferred };
     if (error instanceof PublishFailure) throw error;
     if (!UPDATE_RULE_REFUSAL.test(error.message ?? "")) {
       throw PublishFailure.of("update sync branch", error);

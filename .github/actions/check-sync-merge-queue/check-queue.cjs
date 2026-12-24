@@ -26,6 +26,7 @@ async function readSyncPulls({ github, core, owner, repo, branch, states }) {
               url
               state
               mergedAt
+              headRefOid
               isInMergeQueue
               headRepositoryOwner { login }
               timelineItems(last: 1, itemTypes: [ADDED_TO_MERGE_QUEUE_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT]) {
@@ -56,7 +57,7 @@ function isQueued(pull) {
 
 const DEFERRAL_CAUSES = {
   queued: "is already in the merge queue",
-  merged: "was merged during this run",
+  merged: "was merged before this run could update the branch",
 };
 
 async function reportDeferral({ core, owner, repo, branch, pulls, state }) {
