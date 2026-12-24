@@ -123,7 +123,8 @@ export const withWorkspacePatchValidator: ExecutionMiddleware = async (ctx, next
     const fromHead = await withGit("head", readStatus);
     const fromIndex = await withGit("checkout-index", readStatus);
     if (fromHead.exitCode !== 0) {
-      ctx.extraProblems.push("Read-only stage: git could not compare the workspace with its start");
+      const problems = before.exitCode === 0 ? ctx.workspaceViolations : ctx.extraProblems;
+      problems.push("Read-only stage: git could not compare the workspace with its start");
     }
     const after = [fromHead, fromIndex].flatMap(({ stdout }) => [...parsePorcelainPaths(stdout)]);
     recordReadOnlyChanges(ctx, parsePorcelainPaths(before.stdout), new Map(after));

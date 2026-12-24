@@ -15,13 +15,25 @@ printf '%s\n' "$PWD/.git/objects" >"$isolated/objects/info/alternates"
 
 git_isolated() {
   git --git-dir="$isolated" --work-tree="$PWD" \
-    -c core.bare=false -c core.hooksPath=/dev/null -c core.excludesFile="$PWD/.git/info/exclude" \
+    -c core.bare=false -c core.hooksPath=/dev/null -c core.excludesFile=/dev/null \
     -c gc.auto=0 -c maintenance.auto=false "$@"
+}
+
+list_empty_placeholders() {
+  local name
+  git_isolated ls-files --others --ignored --exclude-from=.git/info/exclude -z |
+    while IFS= read -r -d '' name; do
+      [[ -L $name || ! -f $name || -s $name ]] || printf '%s\0' "$name"
+    done
 }
 
 patch_name="automation-patch-${STAGE}-${LEG_ID}-${RUN_ATTEMPT}.patch"
 patch_path="$RUNNER_TEMP/$patch_name"
 git_isolated read-tree "$BASE_SHA"
+if [[ -f .git/info/exclude ]]; then
+  mkdir -p "$isolated/info"
+  list_empty_placeholders | sed -z '/[\r\n]/d; s/[][\\*? ]/\\&/g; s|^|/|' | tr '\0' '\n' >"$isolated/info/exclude"
+fi
 # `git add` looks for changes in a submodule under the submodule's own configuration, `update-index` only reads its HEAD:
 # https://git-scm.com/docs/gitsubmodules
 submodules="$isolated/submodules"

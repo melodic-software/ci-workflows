@@ -328,12 +328,74 @@ for (const [name, hide] of Object.entries(UNSEEN_EDITS)) {
   });
 }
 
-test("a read-only stage says when git could not check it", async (t) => {
+const NOT_COMPARED = "Read-only stage: git could not compare the workspace with its start";
+
+test("a read-only stage that git could not read from the start on says so", async (t) => {
   const gitExecutor = async () => ({ exitCode: 1, stdout: "" });
-  const { problems } = await runStage(makeRoot(t), READ_STAGE, () => {}, gitExecutor);
-  assert.deepEqual(problems, [
-    "Read-only stage: git could not compare the workspace with its start",
-  ]);
+  const { problems, status } = await runStage(makeRoot(t), READ_STAGE, () => {}, gitExecutor);
+  assert.deepEqual(problems, [NOT_COMPARED]);
+  assert.equal(status, "pass");
+});
+
+const LOST_STARTS: Readonly<Record<string, (repo: string) => void>> = {
+  "the git data is gone": (repo) => fs.rmSync(path.join(repo, ".git"), { recursive: true }),
+  "the git data was moved": (repo) => {
+    fs.renameSync(path.join(repo, ".git"), path.join(repo, "../moved"));
+    write(repo, ".git", "gitdir: ../moved\n");
+  },
+  "the files of the start commit cannot be read": (repo) => {
+    const tree = git(repo, "rev-parse", "HEAD^{tree}").trim();
+    fs.rmSync(path.join(repo, ".git/objects", tree.slice(0, 2), tree.slice(2)));
+  },
+};
+
+for (const [name, lose] of Object.entries(LOST_STARTS)) {
+  test(`a read-only stage fails when ${name}`, async (t) => {
+    const root = makeRoot(t);
+    makeCheckout(path.join(root, "repo"));
+    const { problems, status } = await runStage(root, READ_STAGE, (repo) => {
+      write(repo, "edited.txt", "after\n");
+      lose(repo);
+    });
+    assert.equal(status, "fail");
+    assert.ok(problems.includes(NOT_COMPARED), problems.join("\n"));
+  });
+}
+
+test("a file that .git/info/exclude lists counts as a change once it has content", async (t) => {
+  const change = (repo: string) => {
+    write(repo, ".npmrc", "");
+    write(repo, "a [b]* c ", "");
+    write(repo, "a b c ", "created\n");
+    write(repo, "package.json", "{}\n");
+    write(repo, ".git/info/exclude", "/.npmrc\n/a*\n/package.json\n");
+  };
+  const writeRoot = makeRoot(t);
+  makeCheckout(path.join(writeRoot, "repo"));
+  const { patch } = await runStage(writeRoot, WRITE_STAGE, change);
+  assert.deepEqual(
+    [...patch.matchAll(/^diff --git a\/.+ b\/(.+)$/gmu)].map(([, name]) => name),
+    ["a b c ", "package.json"],
+  );
+
+  const readRoot = makeRoot(t);
+  makeCheckout(path.join(readRoot, "repo"));
+  const { problems } = await runStage(readRoot, READ_STAGE, change);
+  assert.deepEqual(problems, ['Read-only stage left untracked files: "a b c ", package.json']);
+});
+
+test("a named pipe in place of .git/info/exclude does not hold up the check", async (t) => {
+  const root = makeRoot(t);
+  makeCheckout(path.join(root, "repo"));
+  const started = Date.now();
+  const { patch } = await runStage(root, WRITE_STAGE, (repo) => {
+    write(repo, "edited.txt", "after\n");
+    fs.rmSync(path.join(repo, ".git/info/exclude"), { force: true });
+    fs.mkdirSync(path.join(repo, ".git/info"), { recursive: true });
+    execFileSync("mkfifo", [path.join(repo, ".git/info/exclude")]);
+  });
+  assert.match(patch, /^\+after$/mu);
+  assert.ok(Date.now() - started < 15_000);
 });
 
 test("a checkout with a split index gives a patch", async (t) => {

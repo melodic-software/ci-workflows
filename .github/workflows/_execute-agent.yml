@@ -285,6 +285,14 @@ jobs:
           runner: bash
           script: agent-stage-export-patch.sh
 
+      - name: Remove the agent's git data
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          chmod u+rwx . || true
+          [[ -L .git || ! -e .git ]] || chmod -R u+rwX .git || true
+          rm -rf .git
+
       - name: Publish structured output and patch artifacts
         id: publish-output
         if: ${{ always() && !cancelled() }}

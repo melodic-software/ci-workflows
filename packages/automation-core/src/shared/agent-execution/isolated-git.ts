@@ -70,18 +70,50 @@ async function restoreIndex(
   git: GitRunner,
   gitDir: string,
   { head, indexAtStart }: CheckoutRepository,
-): Promise<void> {
-  const readHead = () => git(["read-tree", "--reset", head ?? "HEAD"]);
+): Promise<boolean> {
+  const readHead = async () => (await git(["read-tree", "--reset", head ?? "HEAD"])).exitCode === 0;
   const index = path.join(gitDir, "index");
   if (indexAtStart !== undefined) {
     fs.writeFileSync(index, indexAtStart.content);
     fs.utimesSync(index, indexAtStart.writtenAt, indexAtStart.writtenAt);
   }
-  if ((await readHead()).exitCode !== 0) {
-    fs.rmSync(index, { force: true });
-    await readHead();
+  if (await readHead()) {
+    return true;
+  }
+  fs.rmSync(index, { force: true });
+  return await readHead();
+}
+
+function sizeOfFile(file: string): number | undefined {
+  try {
+    const stats = fs.lstatSync(file);
+    return stats.isFile() ? stats.size : undefined;
+  } catch {
+    return undefined;
   }
 }
+
+async function leaveOutPlaceholders(
+  git: GitRunner,
+  gitDir: string,
+  { checkout, excludes }: CheckoutRepository,
+): Promise<void> {
+  if (sizeOfFile(excludes) === undefined) {
+    return;
+  }
+  const listed = await git([
+    ...["ls-files", "--others", "--ignored", "-z"],
+    `--exclude-from=${excludes}`,
+  ]);
+  const patterns = listed.stdout
+    .split("\0")
+    .filter((name) => !/[\r\n]/u.test(name) && sizeOfFile(path.join(checkout, name)) === 0)
+    .map((name) => `/${name.replaceAll(/[\\*?[\] ]/gu, "\\$&")}\n`);
+  fs.mkdirSync(path.join(gitDir, "info"), { recursive: true });
+  fs.writeFileSync(path.join(gitDir, "info", "exclude"), patterns.join(""));
+}
+
+const failingGit: GitRunner = async () => ({ exitCode: 1, stdout: "" });
 
 // An agent can write to .git, and git runs what it plants there:
 // https://code.claude.com/docs/en/sandbox-reference#git-data-written-inside-the-sandbox
@@ -90,7 +122,7 @@ export async function withIsolatedGit<T>(
   startFrom: "head" | "checkout-index",
   use: (git: GitRunner) => Promise<T>,
 ): Promise<T> {
-  const { checkout, objects, index, excludes, head } = repository;
+  const { checkout, objects, index, head } = repository;
   const gitDir = fs.mkdtempSync(path.join(os.tmpdir(), "isolated-git-"));
   const env = {
     GIT_CONFIG_NOSYSTEM: "1",
@@ -103,7 +135,7 @@ export async function withIsolatedGit<T>(
         `--git-dir=${gitDir}`,
         `--work-tree=${checkout}`,
         ...["-c", "core.bare=false", "-c", `core.hooksPath=${os.devNull}`],
-        ...["-c", `core.excludesFile=${excludes}`],
+        ...["-c", `core.excludesFile=${os.devNull}`],
         ...args,
       ],
       checkout,
@@ -114,11 +146,14 @@ export async function withIsolatedGit<T>(
     fs.mkdirSync(path.join(gitDir, "objects", "info"), { recursive: true });
     fs.writeFileSync(path.join(gitDir, "objects", "info", "alternates"), `${objects}\n`);
     if (head !== undefined) {
-      await git(["update-ref", "--no-deref", "HEAD", head]);
-      if (startFrom === "head") {
-        await restoreIndex(git, gitDir, repository);
+      const { exitCode } = await git(["update-ref", "--no-deref", "HEAD", head]);
+      const isReadable =
+        exitCode === 0 && (startFrom !== "head" || (await restoreIndex(git, gitDir, repository)));
+      if (!isReadable) {
+        return await use(failingGit);
       }
     }
+    await leaveOutPlaceholders(git, gitDir, repository);
     return await use(git);
   } finally {
     fs.rmSync(gitDir, { recursive: true, force: true });

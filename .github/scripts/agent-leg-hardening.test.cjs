@@ -86,6 +86,27 @@ function git(cwd, ...args) {
   return run.stdout.trim();
 }
 
+function exportPatch(root, repo, baseSha) {
+  const output = path.join(root, "github-output");
+  const run = spawnSync("bash", [path.join(__dirname, "agent-stage-export-patch.sh")], {
+    cwd: repo,
+    encoding: "utf8",
+    timeout: 30_000,
+    env: {
+      ...process.env,
+      STAGE: "work",
+      LEG_ID: "primary",
+      RUN_ATTEMPT: "1",
+      BASE_SHA: baseSha,
+      RUNNER_TEMP: root,
+      GITHUB_OUTPUT: output,
+    },
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const patchPath = fs.readFileSync(output, "utf8").match(/^artifact-path=(.+)$/mu)[1];
+  return fs.readFileSync(patchPath, "utf8");
+}
+
 test("_execute-agent.yml installs requested check tools via run-automation-core and exports patches from a clean index", () => {
   const steps = executeAgentSteps();
   const ensure = steps.find(
@@ -151,28 +172,12 @@ test("_execute-agent.yml installs requested check tools via run-automation-core 
   fs.rmSync(planted, { force: true });
 
   const exportStep = steps.find((s) => s.id === "export-patch");
-  const output = path.join(root, "github-output");
   assert.equal(exportStep.uses, "$/.github/actions/run-automation-script");
   assert.deepEqual(exportStep.with, {
     runner: "bash",
     script: "agent-stage-export-patch.sh",
   });
-  const run = spawnSync("bash", [path.join(__dirname, "agent-stage-export-patch.sh")], {
-    cwd: repo,
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      STAGE: "work",
-      LEG_ID: "primary",
-      RUN_ATTEMPT: "1",
-      BASE_SHA: baseSha,
-      RUNNER_TEMP: root,
-      GITHUB_OUTPUT: output,
-    },
-  });
-  assert.equal(run.status, 0, run.stderr);
-  const patchPath = fs.readFileSync(output, "utf8").match(/^artifact-path=(.+)$/mu)[1];
-  const patch = fs.readFileSync(patchPath, "utf8");
+  const patch = exportPatch(root, repo, baseSha);
   assert.match(patch, /^diff --git a\/added\.txt b\/added\.txt$/mu);
   assert.match(patch, /^diff --git a\/tracked\.txt b\/tracked\.txt$/mu);
   assert.match(
@@ -183,6 +188,96 @@ test("_execute-agent.yml installs requested check tools via run-automation-core 
   assert.doesNotMatch(patch, /^diff --git a\/submodule/mu);
   assert.doesNotMatch(patch, /\.automation-context|\.npmrc/u);
   assert.equal(fs.existsSync(planted), false, "nothing planted in .git ran");
+});
+
+function makeRepository(root) {
+  const repo = path.join(root, "repo");
+  fs.mkdirSync(repo);
+  git(repo, "init", "--quiet");
+  git(repo, "commit", "--quiet", "--allow-empty", "-m", "base");
+  return { repo, baseSha: git(repo, "rev-parse", "HEAD") };
+}
+
+test("the patch export leaves out a file that .git/info/exclude lists only while it is empty", () => {
+  const root = makeTemporaryDirectory("export-placeholders-");
+  const { repo, baseSha } = makeRepository(root);
+  const files = {
+    ".npmrc": "",
+    ".env": "",
+    "a [b]* c ": "",
+    "a b c ": "work\n",
+    ".env.example": "NAME=\n",
+    "package.json": "{}\n",
+    "source.js": "work\n",
+    "unlisted.txt": "",
+  };
+  for (const [name, content] of Object.entries(files)) {
+    fs.writeFileSync(path.join(repo, name), content);
+  }
+  fs.mkdirSync(path.join(repo, ".git", "info"), { recursive: true });
+  fs.writeFileSync(
+    path.join(repo, ".git", "info", "exclude"),
+    "/.npmrc\n/.env*\n/a*\n/package.json\n",
+  );
+
+  const patch = exportPatch(root, repo, baseSha);
+  assert.deepEqual(
+    [...patch.matchAll(/^diff --git a\/.+ b\/(.+)$/gmu)].map(([, name]) => name),
+    [".env.example", "a b c ", "package.json", "source.js", "unlisted.txt"],
+  );
+});
+
+test("the patch export does not wait for a named pipe in place of .git/info/exclude", () => {
+  const root = makeTemporaryDirectory("export-exclude-pipe-");
+  const { repo, baseSha } = makeRepository(root);
+  fs.writeFileSync(path.join(repo, "source.js"), "work\n");
+  fs.mkdirSync(path.join(repo, ".git", "info"), { recursive: true });
+  const exclude = path.join(repo, ".git", "info", "exclude");
+  fs.rmSync(exclude, { force: true });
+  assert.equal(spawnSync("mkfifo", [exclude]).status, 0);
+  assert.match(exportPatch(root, repo, baseSha), /^diff --git a\/source\.js/mu);
+});
+
+test("_execute-agent.yml removes the agent's git data right after the export", () => {
+  const steps = executeAgentSteps();
+  const exportAt = steps.findIndex((s) => s.id === "export-patch");
+  const { run: script, ...step } = steps[exportAt + 1];
+  assert.deepEqual(step, {
+    name: "Remove the agent's git data",
+    if: "$" + "{{ always() }}",
+    shell: "bash",
+  });
+
+  const root = makeTemporaryDirectory("execute-agent-git-data-");
+  const outside = path.join(root, "outside");
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, "config"), "kept\n");
+  const layouts = {
+    folder: (gitDir) => {
+      fs.mkdirSync(path.join(gitDir, "hooks"), { recursive: true });
+      fs.writeFileSync(path.join(gitDir, "config"), "");
+    },
+    "folder without write access": (gitDir) => {
+      fs.mkdirSync(path.join(gitDir, "hooks"), { recursive: true });
+      fs.writeFileSync(path.join(gitDir, "config"), "");
+      fs.chmodSync(path.join(gitDir, "hooks"), 0o000);
+      fs.chmodSync(gitDir, 0o500);
+      fs.chmodSync(path.dirname(gitDir), 0o500);
+    },
+    link: (gitDir) => fs.symlinkSync(outside, gitDir),
+    file: (gitDir) => fs.writeFileSync(gitDir, "gitdir: ../outside\n"),
+    absent: () => {},
+  };
+  for (const [layout, create] of Object.entries(layouts)) {
+    const cwd = path.join(root, layout);
+    fs.mkdirSync(cwd);
+    fs.writeFileSync(path.join(cwd, "tracked.txt"), "kept\n");
+    create(path.join(cwd, ".git"));
+    const run = spawnSync("bash", ["-eo", "pipefail", "-c", script], { cwd, encoding: "utf8" });
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(fs.readdirSync(cwd), ["tracked.txt"], layout);
+  }
+  assert.deepEqual(fs.readdirSync(outside), ["config"]);
 });
 
 test("_execute-agent.yml clears the context folder right before it stages the context", () => {
