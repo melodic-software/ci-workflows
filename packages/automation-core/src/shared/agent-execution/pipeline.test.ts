@@ -278,11 +278,16 @@ test("the exported patch of a write stage includes files the stage created", asy
   await withTempRoot("auto-new-file-", async (tempRoot, outputDir) => {
     const repo = path.join(tempRoot, "repo");
     fs.mkdirSync(path.join(repo, ".automation-context"), { recursive: true });
-    const gitExecutor = async (args: readonly string[], cwd: string) => ({
+    const gitExecutor = async (
+      args: readonly string[],
+      cwd: string,
+      { stdin = "" }: { readonly stdin?: string } = {},
+    ) => ({
       exitCode: 0,
       stdout: execFileSync("git", args, {
         cwd,
         encoding: "utf8",
+        input: stdin,
         env: { PATH: process.env.PATH ?? "" },
       }),
     });
