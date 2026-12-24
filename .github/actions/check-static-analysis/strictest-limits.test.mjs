@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -27,7 +27,7 @@ const automation = (mode) =>
   });
 
 function repoWithOneOldFinding(t, baseRatchets, baseFiles = {}) {
-  const { dir, gitEnv } = initFixtureRepo({
+  const { dir, gitEnv, git } = initFixtureRepo({
     "old.yml": "a: 1\n",
     ...baseFiles,
     ...(baseRatchets === undefined ? {} : { [RATCHETS]: baseRatchets }),
@@ -53,7 +53,6 @@ function repoWithOneOldFinding(t, baseRatchets, baseFiles = {}) {
       env,
       ...options,
     });
-  const git = (...args) => execFileSync("git", args, { cwd: dir, env });
   const commit = (files) => {
     writeFiles(dir, files);
     git("add", "-A");

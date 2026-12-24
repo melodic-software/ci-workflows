@@ -1,12 +1,12 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { git, writeFiles } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -22,34 +22,10 @@ const BROKER = {
 const loadOps = () =>
   import(pathToFileURL(path.join(__dirname, "automation-red-main-ops.mjs")).href);
 
-function git(directory, ...args) {
-  const result = spawnSync(
-    "git",
-    [
-      "-C",
-      directory,
-      "-c",
-      "user.name=t",
-      "-c",
-      "user.email=t@e.com",
-      "-c",
-      "commit.gpgsign=false",
-      ...args,
-    ],
-    { encoding: "utf8" },
-  );
-  assert.equal(result.status, 0, result.stderr);
-  return result.stdout.trim();
-}
-
 function makeRepository(config, configPath = "automation.json") {
   const directory = makeTemporaryDirectory("red-main-capability-");
   git(directory, "init", "-b", "main");
-  if (config !== undefined) {
-    const file = path.join(directory, configPath);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(config));
-  }
+  if (config !== undefined) writeFiles(directory, { [configPath]: JSON.stringify(config) });
   git(directory, "add", ".");
   git(directory, "commit", "--allow-empty", "-m", "base (#1)");
   return { directory, sha: git(directory, "rev-parse", "HEAD") };

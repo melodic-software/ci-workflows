@@ -9,11 +9,8 @@ const { pathToFileURL } = require("node:url");
 
 const {
   ACTION_DIR,
-  GIT_ENV,
   REPO_ROOT,
   changedOutput,
-  commit,
-  git,
   newRepository,
   readYaml,
   resolveChange,
@@ -23,6 +20,7 @@ const {
   strictest,
 } = require("./run-checks-settings-fixtures.cjs");
 const { evaluateTemplate, readAssignments } = require("./actions-expression.cjs");
+const { NO_GIT_CONFIG, commitFiles, git } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 for (const [spelling, checks] of [
@@ -480,7 +478,7 @@ test("one invalid base setting leaves the others in force", async () => {
 test("a base file that cannot be read stops the run until the base itself is fixed", async () => {
   const linked = {
     "real.json": settings({}),
-    "automation.json": { symlink: "real.json" },
+    "automation.json": (file) => fs.symlinkSync("real.json", file),
   };
   await assert.rejects(
     resolveChange(linked, runChecks({})),
@@ -577,7 +575,9 @@ function runResolverAction(workspace, event) {
       cwd: workspace,
       encoding: "utf8",
       env: {
-        ...GIT_ENV,
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        ...NO_GIT_CONFIG,
         ...env,
         GITHUB_ACTION_PATH: ACTION_DIR,
         GITHUB_WORKSPACE: workspace,
@@ -635,7 +635,7 @@ function openPullRequest(origin, source) {
 test("on pull_request the action fetches the base branch and holds the change to it", () => {
   const origin = newRepository(STRICT);
   git(origin, "checkout", "--quiet", "-b", "change");
-  commit(origin, LOOSENED);
+  commitFiles(origin, LOOSENED);
   git(origin, "checkout", "--quiet", "main");
   openPullRequest(origin, { repository: origin, branch: "change" });
   const workspace = checkOut(origin, "refs/pull/7/merge");
@@ -646,7 +646,7 @@ test("a fork's own main branch does not stand in for the base", () => {
   const origin = newRepository(STRICT);
   const fork = makeTemporaryDirectory("run-checks-fork-");
   git(fork, "clone", "--quiet", origin, ".");
-  commit(fork, LOOSENED);
+  commitFiles(fork, LOOSENED);
   openPullRequest(origin, { repository: fork, branch: "main" });
   const workspace = checkOut(origin, "refs/pull/7/merge");
   assertHeldToMain(runResolverAction(workspace, { base_ref: "main" }));
@@ -656,7 +656,7 @@ test("on merge_group the action reads the queue's target branch", () => {
   const origin = newRepository(STRICT);
   const queued = "gh-readonly-queue/main/pr-7-abc";
   git(origin, "checkout", "--quiet", "-b", queued);
-  commit(origin, LOOSENED);
+  commitFiles(origin, LOOSENED);
   git(origin, "checkout", "--quiet", "main");
   const workspace = checkOut(origin, `refs/heads/${queued}`);
   assertHeldToMain(

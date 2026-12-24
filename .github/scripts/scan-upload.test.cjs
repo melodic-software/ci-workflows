@@ -2,11 +2,12 @@
 
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
-const { execFileSync, spawnSync } = require("node:child_process");
+const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
+const { commitFiles, git } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -299,39 +300,16 @@ test("fetchGate pins an immutable 40-hex commit SHA and verifies the publish-gat
   const dir = makeTemporaryDirectory("scan-fetch-pin-");
   const remote = path.join(dir, "remote");
   const temp = path.join(dir, "temp");
-  fs.mkdirSync(path.join(remote, "lib"), { recursive: true });
+  fs.mkdirSync(remote);
   fs.mkdirSync(temp, { recursive: true });
-  const gitEnv = {
-    PATH: process.env.PATH,
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_AUTHOR_NAME: "t",
-    GIT_AUTHOR_EMAIL: "t@example.invalid",
-    GIT_COMMITTER_NAME: "t",
-    GIT_COMMITTER_EMAIL: "t@example.invalid",
-  };
-  const git = (...args) =>
-    execFileSync("git", args, {
-      cwd: remote,
-      encoding: "utf8",
-      env: gitEnv,
-    }).trim();
-
-  git("init", "-q", "-b", "main");
-  git("config", "uploadpack.allowAnySHA1InWant", "true");
+  git(remote, "init", "-q", "-b", "main");
+  git(remote, "config", "uploadpack.allowAnySHA1InWant", "true");
   const pinnedGate = GATE + FINGERPRINT;
   const pinnedSha256 = crypto.createHash("sha256").update(pinnedGate, "utf8").digest("hex");
-  fs.writeFileSync(path.join(remote, "lib", "publish-gate.mjs"), pinnedGate);
-  git("add", "-A");
-  git("commit", "-q", "-m", "pinned gate");
-  const pinnedCommit = git("rev-parse", "HEAD");
-
-  fs.writeFileSync(
-    path.join(remote, "lib", "publish-gate.mjs"),
-    `throw new Error("floating HEAD executed");\n`,
-  );
-  git("add", "-A");
-  git("commit", "-q", "-m", "malicious newer HEAD");
+  const pinnedCommit = commitFiles(remote, { "lib/publish-gate.mjs": pinnedGate });
+  commitFiles(remote, {
+    "lib/publish-gate.mjs": `throw new Error("floating HEAD executed");\n`,
+  });
 
   const gate = fetchGate(temp, {
     source: `file://${remote}`,

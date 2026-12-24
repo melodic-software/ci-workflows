@@ -1,11 +1,12 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { execFileSync, spawnSync } = require("node:child_process");
+const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
+const { commitFiles, git, writeFiles } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const SCRIPT = path.join(__dirname, "check-workflow-call-surface.cjs");
@@ -70,45 +71,19 @@ function policy(contract, approvedActionContracts = {}) {
   });
 }
 
-const gitEnv = {
-  ...process.env,
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_CONFIG_NOSYSTEM: "1",
-  GIT_AUTHOR_NAME: "test",
-  GIT_AUTHOR_EMAIL: "test@example.invalid",
-  GIT_COMMITTER_NAME: "test",
-  GIT_COMMITTER_EMAIL: "test@example.invalid",
-};
-
-function git(cwd, args) {
-  return execFileSync("git", args, {
-    cwd,
-    env: gitEnv,
-    stdio: "pipe",
-    encoding: "utf8",
-  }).trim();
-}
-
-function write(root, file, content) {
-  fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-  fs.writeFileSync(path.join(root, file), content);
-}
-
 const standardsRepositories = new Map();
 
 function standardsRepository(policyText) {
   const known = standardsRepositories.get(policyText);
   if (known) return known;
   const root = makeTemporaryDirectory("surface-standards-");
-  git(root, ["init", "-q", "-b", "main"]);
-  git(root, ["config", "uploadpack.allowAnySHA1InWant", "true"]);
-  write(root, "README.md", "standards\n");
-  if (policyText !== null) {
-    write(root, "components/runner-policy/policy.json", policyText);
-  }
-  git(root, ["add", "-A"]);
-  git(root, ["commit", "-q", "-m", "standards"]);
-  const repository = { root, sha: git(root, ["rev-parse", "HEAD"]) };
+  git(root, "init", "-q", "-b", "main");
+  git(root, "config", "uploadpack.allowAnySHA1InWant", "true");
+  const sha = commitFiles(root, {
+    "README.md": "standards\n",
+    ...(policyText !== null && { "components/runner-policy/policy.json": policyText }),
+  });
+  const repository = { root, sha };
   standardsRepositories.set(policyText, repository);
   return repository;
 }
@@ -138,22 +113,17 @@ function github(callers) {
     archived: false,
     default_branch: "main",
   }));
-  write(root, "list.json", JSON.stringify([list]));
-  write(
-    root,
-    "bin/gh",
-    `#!/usr/bin/env bash\ncase "$*" in *orgs/*) cat '${root}/list.json' ;; *) echo '[[]]' ;; esac\n`,
-  );
+  writeFiles(root, {
+    "list.json": JSON.stringify([list]),
+    "bin/gh": `#!/usr/bin/env bash\ncase "$*" in *orgs/*) cat '${root}/list.json' ;; *) echo '[[]]' ;; esac\n`,
+  });
   fs.chmodSync(path.join(root, "bin/gh"), 0o755);
   for (const [name, files] of Object.entries(callers)) {
     if (files === null) continue;
     const directory = path.join(root, OWNER, `${name}.git`);
-    for (const [file, content] of Object.entries(files)) {
-      write(directory, file, content);
-    }
-    git(directory, ["init", "-q", "-b", "main"]);
-    git(directory, ["add", "-A"]);
-    git(directory, ["commit", "-q", "-m", "caller"]);
+    fs.mkdirSync(directory, { recursive: true });
+    git(directory, "init", "-q", "-b", "main");
+    commitFiles(directory, files);
   }
   return {
     PATH: `${path.join(root, "bin")}:${process.env.PATH}`,
@@ -166,18 +136,10 @@ function github(callers) {
 function check({ base, head, policyText = policy(), callers = {}, env = {} }) {
   const upstream = standards(policyText);
   const root = makeTemporaryDirectory("surface-");
-  git(root, ["init", "-q", "-b", "main"]);
-  const commit = (files, message) => {
-    for (const [file, content] of Object.entries(files)) {
-      if (content === null) fs.rmSync(path.join(root, file), { force: true });
-      else write(root, file, content);
-    }
-    git(root, ["add", "-A"]);
-    git(root, ["commit", "-q", "--allow-empty", "-m", message]);
-  };
-  commit(base, "base");
-  git(root, ["branch", "base"]);
-  commit(head, "head");
+  git(root, "init", "-q", "-b", "main");
+  commitFiles(root, base);
+  git(root, "branch", "base");
+  commitFiles(root, head);
   const result = spawnSync(process.execPath, [SCRIPT, "base", REPOSITORY], {
     cwd: root,
     encoding: "utf8",
@@ -846,7 +808,7 @@ test("a change that breaks an action call listed in standards fails; one that ke
 
 function brokenGh() {
   const root = makeTemporaryDirectory("surface-gh-");
-  write(root, "gh", "#!/usr/bin/env bash\necho 'HTTP 502' >&2\nexit 1\n");
+  writeFiles(root, { gh: "#!/usr/bin/env bash\necho 'HTTP 502' >&2\nexit 1\n" });
   fs.chmodSync(path.join(root, "gh"), 0o755);
   return root;
 }

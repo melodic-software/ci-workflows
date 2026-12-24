@@ -8,6 +8,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const { evaluate } = require("./actions-expression.cjs");
+const { commitFiles, git } = require("./git-fixtures.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const repositoryRoot = path.join(__dirname, "..", "..");
@@ -281,38 +282,14 @@ test("when caller config is the base config, .github/zizmor-local.yaml is read f
     assert.match(mergedNonPr, /^ {2}unpinned-uses:/mu);
     assert.match(mergedNonPr, /^ {2}github-app:\n {4}ignore:\n {6}- sync-standards\.yml:185$/mu);
 
-    const gitEnv = {
-      ...process.env,
-      GIT_CONFIG_GLOBAL: "/dev/null",
-      GIT_CONFIG_NOSYSTEM: "1",
-      GIT_AUTHOR_NAME: "t",
-      GIT_AUTHOR_EMAIL: "t@example.com",
-      GIT_COMMITTER_NAME: "t",
-      GIT_COMMITTER_EMAIL: "t@example.com",
-    };
-    const git = (cwd, ...args) =>
-      execFileSync("git", args, {
-        cwd,
-        encoding: "utf8",
-        env: gitEnv,
-      }).trim();
-
     const mergeCheckout = (name, baseFiles, headFiles) => {
       const cwd = path.join(root, name);
       const temp = path.join(root, `${name}-tmp`);
-      fs.mkdirSync(path.join(cwd, ".github"), { recursive: true });
+      fs.mkdirSync(cwd);
       fs.mkdirSync(temp);
-      const commit = (files, message) => {
-        for (const [file, text] of Object.entries(files)) {
-          fs.writeFileSync(path.join(cwd, ".github", file), text);
-        }
-        git(cwd, "add", "-A");
-        git(cwd, "commit", "-q", "-m", message);
-        return git(cwd, "rev-parse", "HEAD");
-      };
       git(cwd, "init", "-q");
-      const baseSha = commit(baseFiles, "base");
-      const headSha = commit(headFiles, "head");
+      const baseSha = commitFiles(cwd, baseFiles);
+      const headSha = commitFiles(cwd, headFiles);
       const tree = git(cwd, "rev-parse", "HEAD^{tree}");
       const parents = ["-p", baseSha, "-p", headSha];
       const mergeSha = git(cwd, "commit-tree", tree, ...parents, "-m", "merge");
@@ -322,8 +299,8 @@ test("when caller config is the base config, .github/zizmor-local.yaml is read f
 
     const pr = mergeCheckout(
       "pr-base-local",
-      { "zizmor.yaml": basePolicy, "zizmor-local.yaml": baseLocalOverlay },
-      { "zizmor-local.yaml": headLocalOverlay },
+      { ".github/zizmor.yaml": basePolicy, ".github/zizmor-local.yaml": baseLocalOverlay },
+      { ".github/zizmor-local.yaml": headLocalOverlay },
     );
     const foundPr = find(pr.cwd, pr.temp, pr.baseSha);
     assert.equal(foundPr.status, 0, foundPr.log);
@@ -335,8 +312,8 @@ test("when caller config is the base config, .github/zizmor-local.yaml is read f
 
     const prAdded = mergeCheckout(
       "pr-added-local",
-      { "zizmor.yaml": basePolicy },
-      { "zizmor-local.yaml": headLocalOverlay },
+      { ".github/zizmor.yaml": basePolicy },
+      { ".github/zizmor-local.yaml": headLocalOverlay },
     );
     const foundPrAdded = find(prAdded.cwd, prAdded.temp, prAdded.baseSha);
     assert.equal(foundPrAdded.status, 0, foundPrAdded.log);
