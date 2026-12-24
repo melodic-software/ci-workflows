@@ -13,7 +13,11 @@ import { globMatchesPath } from "#automation-core/runtime";
 import { judgeWithOwnAndBaseConfig } from "./base-config.mjs";
 import { repoPrefix, SKIP_DIRS_PATTERN, withBaseContentInPlace } from "./git-snapshots.mjs";
 
-const isExcluded = (exclusions, file) => exclusions.some(({ glob }) => globMatchesPath(glob, file));
+const leavesOut = ({ glob, rule }, { file, code }) =>
+  (rule === undefined || rule === code) && globMatchesPath(glob, file);
+
+const isExcluded = (exclusions, file) =>
+  exclusions.some((exclusion) => leavesOut(exclusion, { file }));
 
 /**
  * Changed files that match `filePattern`, still exist and sit outside skipped directories and exclusions,
@@ -90,17 +94,21 @@ export function runFileScopedRatchet(params) {
   const toolFiles = snapshot.repoFiles.filter(
     (p) => filePattern.test(p) && fs.existsSync(path.join(params.rootDir, p)),
   );
-  const excludedFiles = new Set(toolFiles.filter((p) => isExcluded(exclusions, p)));
-  const matchingFiles = toolFiles.filter((p) => !excludedFiles.has(p));
+  const matchingFiles = toolFiles.filter((p) => !isExcluded(exclusions, p));
+  const leftOut = exclusions.map((exclusion) => ({
+    exclusion,
+    files: new Set(toolFiles.filter((file) => leavesOut(exclusion, { file }))),
+  }));
   const fullTargets = toolFiles.length === 0 ? [] : resolveFullTargets(matchingFiles);
   const scanDir = (cwd, targets, base) => {
     const findings = params.scanDir(cwd, targets, base);
     const ignoredFiles = listIgnoredFiles(cwd, [...new Set(findings.map(({ file }) => file))]);
-    return findings.filter(({ file }) => {
+    return findings.filter((finding) => {
+      const { file } = finding;
       if (ignoredFiles.has(file)) return false;
-      if (!isExcluded(exclusions, file)) return true;
-      excludedFiles.add(file);
-      return false;
+      const matching = leftOut.filter(({ exclusion }) => leavesOut(exclusion, finding));
+      for (const { files } of matching) files.add(file);
+      return matching.length === 0;
     });
   };
   const result = evaluateFiles({
@@ -111,9 +119,9 @@ export function runFileScopedRatchet(params) {
   });
   return {
     ...result,
-    exclusions: exclusions.map((exclusion) => ({
+    exclusions: leftOut.map(({ exclusion, files }) => ({
       ...exclusion,
-      fileCount: [...excludedFiles].filter((p) => isExcluded([exclusion], p)).length,
+      fileCount: files.size,
     })),
   };
 }

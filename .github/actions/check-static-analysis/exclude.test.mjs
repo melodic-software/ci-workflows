@@ -183,6 +183,63 @@ test("a tool that scans the whole folder leaves out and counts every excluded fi
   assert.deepEqual(scan("**/*.js"), { judged: ["data.json"], counts: [2] });
 });
 
+test("an exclusion of one rule keeps the other rules and the other files", (t) => {
+  const { dir, env } = fixture(
+    t,
+    {
+      "biome.json": "{}\n",
+      "data.json": "{}\n",
+      "src/kept.js": "export {};\n",
+      "vendored/left-out.js": "export {};\n",
+    },
+    { biome: FAKE_BIOME },
+  );
+  for (const [glob, rule, judged, fileCount] of [
+    ["**", "lint/x", [], 3],
+    ["src/**", "lint/x", ["data.json", "vendored/left-out.js"], 1],
+    ["**", "lint/y", ["data.json", "src/kept.js", "vendored/left-out.js"], 0],
+  ]) {
+    const result = runStaticAnalysisCheck({
+      tool: "biome",
+      rootDir: dir,
+      mode: "enforcing",
+      env: {
+        ...env,
+        STATIC_ANALYSIS_EXCLUDE_BIOME: JSON.stringify([{ glob, rule, reason: "generated" }]),
+      },
+    });
+    assert.deepEqual(blockedFiles(result), judged, `${rule} in ${glob}`);
+    assert.equal(result.exclusions[0].fileCount, fileCount);
+  }
+});
+
+test("a change that moves a rule from automation.json to the tool's config keeps the entry of the base", (t) => {
+  const excluding = (...rules) => rules.map((rule) => ({ glob: "**", rule, reason: "x" }));
+  const automation = (...rules) =>
+    JSON.stringify({
+      checks: { staticAnalysis: { tools: { ruff: { exclude: excluding(...rules) } } } },
+    });
+  const { dir, gitEnv } = initFixtureRepo({
+    "automation.json": automation("F401", "F841"),
+    "ruff.toml": '[lint]\nselect = ["F"]\n',
+  });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  writeFiles(dir, {
+    "automation.json": automation("F401"),
+    "ruff.toml": '[lint]\nselect = ["F"]\nignore = ["F841"]\n',
+    "a.py": "import os\n\n\ndef f():\n    x = 1\n",
+  });
+  spawnSync("git", ["add", "."], { cwd: dir, env: gitEnv });
+  const result = runStaticAnalysisCheck({
+    tool: "ruff",
+    rootDir: dir,
+    mode: "enforcing",
+    baseRef: "HEAD",
+    env: { ...gitEnv, STATIC_ANALYSIS_EXCLUDE_RUFF: JSON.stringify(excluding("F401")) },
+  });
+  assert.deepEqual(result.blockingFindings, []);
+});
+
 const runWithExclusions = ({ dir, env, standardsDir }, exclude) =>
   spawnSync("node", [RUN_PATH], {
     encoding: "utf8",
@@ -209,12 +266,17 @@ test("the log names each glob, its reason and how many of the tool's files it le
   const { stdout, stderr } = runWithExclusions(repository, [
     { glob: "sub/**", reason: "templates\n::error::not a command" },
     { glob: "gone.yml", reason: "a template" },
+    { glob: "kept.yml", rule: "comments", reason: "generated" },
   ]);
   assert.match(
     stdout,
     /^yamllint: left out 1 file\(s\) that match "sub\/\*\*", because "templates\\n::error::not a command"$/mu,
   );
   assert.match(stdout, /^yamllint: left out 0 file\(s\) that match "gone\.yml"/mu);
+  assert.match(
+    stdout,
+    /^yamllint: left out "comments" in 0 file\(s\) that match "kept\.yml", because "generated"$/mu,
+  );
   assert.doesNotMatch(stderr, /sub\/template\.yaml/u);
   assert.match(stderr, /kept\.yml/u);
 });

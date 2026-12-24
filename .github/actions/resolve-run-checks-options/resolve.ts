@@ -4,6 +4,7 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 import {
+  CHECKS_WITH_EXCLUSIONS,
   FILE_SCOPED_STATIC_ANALYSIS_TOOLS,
   requireStaticAnalysisExclusions,
 } from "#automation-core/config";
@@ -20,6 +21,7 @@ import {
   togglesWithoutDefault,
 } from "./check-defaults.ts";
 import {
+  exclusionsOfWholeFiles,
   listEntries,
   MODES_BY_STRICTNESS,
   type Settings,
@@ -566,7 +568,7 @@ function resolveSettings(
     settings[key] = resolveStringOption(key, defaultValue, layers);
   }
 
-  for (const tool of FILE_SCOPED_STATIC_ANALYSIS_TOOLS) {
+  for (const tool of CHECKS_WITH_EXCLUSIONS) {
     settings[`${tool}-exclude`] = resolveExclusions(tool, layers);
   }
 
@@ -661,7 +663,7 @@ function resolveBaseSettings(
   if (!base) {
     const headExclusions = FILE_SCOPED_STATIC_ANALYSIS_TOOLS.map((tool) => [
       `${tool}-exclude`,
-      head[`${tool}-exclude`] ?? "",
+      exclusionsOfWholeFiles(head[`${tool}-exclude`] ?? ""),
     ]);
     return {
       ...shippedDefaults,

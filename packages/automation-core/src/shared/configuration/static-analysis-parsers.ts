@@ -44,6 +44,7 @@ const STATIC_ANALYSIS_TOOL_IDS = new Set([
   "hadolint",
   "yamllint",
   "tombi",
+  "psscriptanalyzer",
 ]);
 
 export const FILE_SCOPED_STATIC_ANALYSIS_TOOLS = [
@@ -55,6 +56,17 @@ export const FILE_SCOPED_STATIC_ANALYSIS_TOOLS = [
   "yamllint",
   "tombi",
 ] as const;
+
+export const CHECKS_WITH_EXCLUSIONS = [
+  ...FILE_SCOPED_STATIC_ANALYSIS_TOOLS,
+  "psscriptanalyzer",
+] as const;
+
+const UNSUPPORTED_SETTINGS: Readonly<Record<string, readonly string[]>> = {
+  psscriptanalyzer: ["mode", "includePlugins"],
+};
+
+const EXCLUSION_KEYS = new Set(["glob", "rule", "reason"]);
 
 const hasText = (value: unknown): value is string =>
   typeof value === "string" && value.trim() !== "";
@@ -68,7 +80,7 @@ function parseStaticAnalysisExclusions(
     rejections.push({
       path,
       message:
-        'Expected an array of {"glob", "reason"} objects. Fix: write one object per glob. Not a fix: a plain list of globs, because each needs its reason',
+        'Expected an array of {"glob", "reason"} objects, each with an optional "rule". Fix: write one object per glob. Not a fix: a plain list of globs, because each needs its reason',
       code: "invalid-array",
     });
     return [];
@@ -78,14 +90,21 @@ function parseStaticAnalysisExclusions(
       isPlainObject(entry) &&
       hasText(entry.glob) &&
       hasText(entry.reason) &&
-      Object.keys(entry).length === 2
+      (entry.rule === undefined || hasText(entry.rule)) &&
+      Object.keys(entry).every((key) => EXCLUSION_KEYS.has(key))
     ) {
-      return [{ glob: entry.glob.trim(), reason: entry.reason.trim() }];
+      return [
+        {
+          glob: entry.glob.trim(),
+          ...(entry.rule === undefined ? {} : { rule: entry.rule.trim() }),
+          reason: entry.reason.trim(),
+        },
+      ];
     }
     rejections.push({
       path: `${path}[${String(index)}]`,
       message:
-        'Expected only "glob" and "reason", neither of them blank. Fix: put the files in "glob" and why the tool cannot read them in "reason". Not a fix: a placeholder reason',
+        'Expected "glob" and "reason", and "rule" only to leave out one rule, none of them blank. Fix: put the files in "glob", the name that the log prints in brackets in "rule", and "<category>: <why>: <link to the evidence>" in "reason". Not a fix: a placeholder reason',
       code: "invalid-object",
     });
     return [];
@@ -112,7 +131,7 @@ function parseToolExclusions(
   rejections: Rejection[],
 ): readonly StaticAnalysisExclusion[] | undefined {
   if (raw === undefined) return undefined;
-  if ((FILE_SCOPED_STATIC_ANALYSIS_TOOLS as readonly string[]).includes(toolId))
+  if ((CHECKS_WITH_EXCLUSIONS as readonly string[]).includes(toolId))
     return parseStaticAnalysisExclusions(raw, path, rejections);
   rejections.push({
     path,
@@ -147,6 +166,14 @@ function parseStaticAnalysisToolEntry(
 ) {
   if (!acceptsObject(raw, path, toolId, rejections)) return undefined;
   rejectUnknownKeys(raw, TOOL_KEYS, path, rejections, "static analysis setting");
+  for (const setting of UNSUPPORTED_SETTINGS[toolId] ?? []) {
+    if (raw[setting] === undefined) continue;
+    rejections.push({
+      path: `${path}.${setting}`,
+      message: `${toolId} has no ${setting}: every finding blocks. Fix: remove the setting and correct the findings. Not a fix: turning ${toolId} off, or an exclusion for code that can be corrected`,
+      code: "unknown-property",
+    });
+  }
   const enabled =
     raw.enabled === undefined
       ? undefined
