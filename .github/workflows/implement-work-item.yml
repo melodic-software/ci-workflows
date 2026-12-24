@@ -51,9 +51,7 @@ on:
         description: Propagated W3C `traceparent`.
         value: ${{ jobs.publish-work.outputs.traceparent || jobs.select-work-slot.outputs.traceparent }}
 
-permissions:
-  contents: read
-  id-token: write
+permissions: {}
 
 jobs:
   select-work-slot:

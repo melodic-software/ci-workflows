@@ -40,11 +40,7 @@ on:
         description: Propagated W3C `traceparent`.
         value: ${{ jobs.analyze-telemetry.outputs.traceparent }}
 
-permissions:
-  actions: read
-  contents: read
-  id-token: write
-  issues: write
+permissions: {}
 
 concurrency:
   group: telemetry-analysis-${{ github.ref_name }}

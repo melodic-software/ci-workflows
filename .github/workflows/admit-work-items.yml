@@ -47,10 +47,7 @@ on:
         description: Propagated W3C `traceparent`.
         value: ${{ jobs.admit-work-items.outputs.traceparent }}
 
-permissions:
-  contents: read
-  id-token: write
-  issues: write
+permissions: {}
 
 concurrency:
   group: work-admission-${{ inputs.issue-number || inputs.work-item-id || 'queue' }}

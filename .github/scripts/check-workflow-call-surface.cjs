@@ -12,20 +12,15 @@ const {
   readCallers,
   readTree,
 } = require("./caller-breaks.cjs");
+const { grants, requestedPermissions } = require("./workflow-permissions.cjs");
 const { parseWorkflowDocument } = require("./workflow-yaml.cjs");
 
 const STANDARDS_POLICY_PATH = "components/runner-policy/policy.json";
-const DOWNLOAD_STANDARDS = join(
-  __dirname,
-  "..",
-  "actions",
-  "download-standards",
-  "checkout.sh",
-);
+const DOWNLOAD_STANDARDS = join(__dirname, "..", "actions", "download-standards", "checkout.sh");
 const WORKFLOW_PATH = /^\.github\/workflows\/[^/]+\.ya?ml$/u;
-const ORDER_SOURCE =
-  'standards components/runner-policy/README.md, "Contract revision lockstep"';
-const ACCESS_RANK = { none: 0, read: 1, write: 2 };
+const ORDER_SOURCE = 'standards components/runner-policy/README.md, "Contract revision lockstep"';
+
+const report = (line) => process.stdout.write(`${line}\n`);
 
 class SurfaceCheckError extends Error {
   constructor(message) {
@@ -68,17 +63,11 @@ function loadContracts({ text, source }) {
   try {
     policy = JSON.parse(text);
   } catch (error) {
-    throw new SurfaceCheckError(
-      `runner-policy contract unparsable: ${source}: ${error.message}.`,
-    );
+    throw new SurfaceCheckError(`runner-policy contract unparsable: ${source}: ${error.message}.`);
   }
   return (field) => {
     const contracts = policy?.[field];
-    if (
-      contracts === null ||
-      typeof contracts !== "object" ||
-      Array.isArray(contracts)
-    ) {
+    if (contracts === null || typeof contracts !== "object" || Array.isArray(contracts)) {
       throw new SurfaceCheckError(
         `runner-policy contract unparsable: ${source} has no ${field} object.`,
       );
@@ -93,59 +82,27 @@ function loadContracts({ text, source }) {
  */
 function workflowCallSurface(document) {
   const on = document?.on;
-  const listed =
-    on === "workflow_call" ||
-    (Array.isArray(on) && on.includes("workflow_call"));
-  const mapped =
-    !listed && on !== null && typeof on === "object" && "workflow_call" in on;
+  const listed = on === "workflow_call" || (Array.isArray(on) && on.includes("workflow_call"));
+  const mapped = !listed && on !== null && typeof on === "object" && "workflow_call" in on;
   if (!listed && !mapped) return null;
   const call = mapped ? on.workflow_call : null;
   const entries = (block, includeType = false) =>
     new Map(
-      Object.entries(block && typeof block === "object" ? block : {}).map(
-        ([name, spec]) => [
-          name,
-          includeType
-            ? {
-                required: spec?.required === true,
-                type: typeof spec?.type === "string" ? spec.type : null,
-              }
-            : { required: spec?.required === true },
-        ],
-      ),
+      Object.entries(block && typeof block === "object" ? block : {}).map(([name, spec]) => [
+        name,
+        includeType
+          ? {
+              required: spec?.required === true,
+              type: typeof spec?.type === "string" ? spec.type : null,
+            }
+          : { required: spec?.required === true },
+      ]),
     );
   return {
     inputs: entries(call?.inputs, true),
     secrets: entries(call?.secrets),
     permissions: requestedPermissions(document),
   };
-}
-
-/** `permissions` is a scope map, or `read-all` / `write-all`, which grant every scope. */
-const grants = (permissions, scope, access) =>
-  (ACCESS_RANK[
-    { "read-all": "read", "write-all": "write" }[permissions] ??
-      permissions?.[scope]
-  ] ?? 0) >= ACCESS_RANK[access];
-
-/**
- * The highest access per scope in any `permissions` block of the workflow.
- * GitHub refuses the run when any block, the workflow's own included, exceeds
- * the caller's grant:
- * https://github.com/actions/runner/blob/main/src/Sdk/WorkflowParser/Conversion/PermissionsHelper.cs
- * `read-all` and `write-all` stay one scope that no contract lists, so they fail.
- */
-function requestedPermissions(document) {
-  const requested = {};
-  for (const node of [document, ...Object.values(document.jobs ?? {})]) {
-    const declared = node?.permissions ?? {};
-    const block =
-      typeof declared === "string" ? { [declared]: "write" } : declared;
-    for (const [scope, access] of Object.entries(block)) {
-      if (!grants(requested, scope, access)) requested[scope] = access;
-    }
-  }
-  return requested;
 }
 
 /**
@@ -159,9 +116,7 @@ function compareSurface({ key, base, head, contract }) {
   const allowedInputs = new Set(contract.allowedInputs ?? []);
   const inputListed = (name) => allowedInputs.has(name);
   const { allowedSecrets } = contract;
-  const maps = Array.isArray(allowedSecrets)
-    ? allowedSecrets
-    : [allowedSecrets ?? {}];
+  const maps = Array.isArray(allowedSecrets) ? allowedSecrets : [allowedSecrets ?? {}];
   const listedBy = {
     input: { any: inputListed, every: inputListed },
     secret: {
@@ -235,8 +190,7 @@ function comparePermissions({ key, base, head, contract }) {
  * reusable whose contract lists no permissions has no caller on main to break.
  */
 function contractGap({ contract, scope, access, grant, isNew }) {
-  const { allowedCallerPermissions: allowed, minimumCallerPermissions: floor } =
-    contract ?? {};
+  const { allowedCallerPermissions: allowed, minimumCallerPermissions: floor } = contract ?? {};
   if (!contract || (isNew && !allowed && !floor)) return null;
   if (
     grants(floor, scope, access) ||
@@ -248,13 +202,10 @@ function contractGap({ contract, scope, access, grant, isNew }) {
 }
 
 function contractRemedy({ grant, access, allowed, isNew }) {
-  const contract =
-    "this path's contract in standards components/runner-policy/policy.json";
+  const contract = "this path's contract in standards components/runner-policy/policy.json";
   const merge = "let that standards change merge";
   const field =
-    allowed || access === "write"
-      ? "allowedCallerPermissions"
-      : "minimumCallerPermissions";
+    allowed || access === "write" ? "allowedCallerPermissions" : "minimumCallerPermissions";
   if (isNew) {
     return `Contract first: add ${grant} to ${allowed ? `every ${field} map` : field} in ${contract}, ${merge}, then rerun this check (${ORDER_SOURCE}, step 4).`;
   }
@@ -287,9 +238,7 @@ function parseAt(revision, path, label) {
   try {
     return parseWorkflowDocument(source);
   } catch (error) {
-    throw new SurfaceCheckError(
-      `${path} at the ${label} could not be parsed: ${error.message}`,
-    );
+    throw new SurfaceCheckError(`${path} at the ${label} could not be parsed: ${error.message}`);
   }
 }
 
@@ -302,7 +251,7 @@ function callerFindings({ repository, mergeBase, ...sources }) {
     callers: readCallers({ repository, ...sources }),
     repository,
   });
-  if (breaks.length > 0) console.log(`::notice::${NEXT_STEP}`);
+  if (breaks.length > 0) report(`::notice::${NEXT_STEP}`);
   return breaks;
 }
 
@@ -365,27 +314,23 @@ function run({ baseRef, repository }) {
 function main(argv) {
   const [baseRef, repository = process.env.GITHUB_REPOSITORY] = argv;
   if (!baseRef || !repository) {
-    console.error(
-      "usage: check-workflow-call-surface.cjs <base-ref> [repository]",
-    );
+    process.stderr.write("usage: check-workflow-call-surface.cjs <base-ref> [repository]\n");
     return 2;
   }
   let result;
   try {
     result = run({ baseRef, repository });
   } catch (error) {
-    if (
-      !(error instanceof SurfaceCheckError || error instanceof CallerReadError)
-    ) {
+    if (!(error instanceof SurfaceCheckError || error instanceof CallerReadError)) {
       throw error;
     }
-    console.log(`::error::${error.message}`);
+    report(`::error::${error.message}`);
     return 1;
   }
-  for (const notice of result.notices) console.log(`::notice::${notice}`);
-  for (const warning of result.warnings) console.log(`::warning::${warning}`);
-  for (const finding of result.findings) console.log(`::error::${finding}`);
-  console.log(
+  for (const notice of result.notices) report(`::notice::${notice}`);
+  for (const warning of result.warnings) report(`::warning::${warning}`);
+  for (const finding of result.findings) report(`::error::${finding}`);
+  report(
     `Checked ${result.checked} changed workflow or action file(s) against ${result.source} and the callers in standards and the public repositories: ${result.findings.length} violation(s), ${result.warnings.length} warning(s).`,
   );
   return result.findings.length === 0 ? 0 : 1;

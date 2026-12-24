@@ -1,7 +1,9 @@
 name: Gitleaks
 description: >-
   Scan a file, directory, or local Git history with gitleaks against the
-  caller's config, or standards' when the caller has none.
+  caller's config, or standards' when the caller has none. On a pull request in
+  a private repository, also scan each commit, because GitHub's free
+  secret scanning covers only public ones.
 
 inputs:
   path:
@@ -110,3 +112,17 @@ runs:
         TIME_LIMIT: 5m
         OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/scan.sh"
+
+    - name: Scan the commits of a private pull request
+      if: ${{ !cancelled() && inputs.install-only != 'true' && github.event_name == 'pull_request' && github.event.repository.visibility != 'public' }}
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        GH_TOKEN: ${{ github.token }}
+        CONFIG: .gitleaks.toml
+        STANDARDS_REF: main
+        REDACT: 'true'
+        TIME_LIMIT: 2m
+      run: bash "$GITHUB_ACTION_PATH/scan-pull-request.sh"

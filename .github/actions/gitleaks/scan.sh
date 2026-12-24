@@ -153,13 +153,14 @@ if [[ "$SCAN_MODE" == git ]]; then
           echo "::error::gitleaks: $EVENT_NAME event has no valid base SHA to scope the scan"
           exit 2
         fi
-        LOG_OPTS="$BASE_SHA..HEAD"
+        commits="$BASE_SHA..HEAD"
         # pull_request_target checks out the base by default, leaving an empty range:
         # https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request_target
-        if ! commit_count="$(git -C "$resolved_scan" rev-list --count "$LOG_OPTS")" || ((commit_count == 0)); then
-          echo "::error::gitleaks: $LOG_OPTS selects no commits; check out the pull request head"
+        if ! commit_count="$(git -C "$resolved_scan" rev-list --count "$commits")" || ((commit_count == 0)); then
+          echo "::error::gitleaks: $commits selects no commits; check out the pull request head"
           exit 2
         fi
+        LOG_OPTS="--remerge-diff $commits"
         ;;
       schedule | workflow_dispatch) LOG_OPTS=--all ;;
       *) LOG_OPTS=HEAD ;;
@@ -168,20 +169,19 @@ if [[ "$SCAN_MODE" == git ]]; then
   args+=("--log-opts=$LOG_OPTS")
 fi
 args+=(--config "$CONFIG" --no-banner --redact)
-if [[ "$SCAN_MODE" == git ]]; then
-  scratch="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/gitleaks.XXXXXXXX")"
-  trap 'rm -rf -- "$scratch"' EXIT
-fi
+scratch="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/gitleaks.XXXXXXXX")"
+trap 'rm -rf -- "$scratch"' EXIT
 findings_status=1
 if [[ "$REPORT_ONLY" == true ]]; then
   findings_status=0
   REPORT_FORMAT=json
   REPORT_PATH="$scratch/report.json"
   args+=(--exit-code "$findings_status")
+elif [[ -z "${REPORT_FORMAT// /}" ]]; then
+  REPORT_FORMAT=sarif
+  REPORT_PATH="$scratch/report.sarif"
 fi
-if [[ -n "${REPORT_FORMAT// /}" ]]; then
-  args+=(--report-format "$REPORT_FORMAT" --report-path "$REPORT_PATH")
-fi
+args+=(--report-format "$REPORT_FORMAT" --report-path "$REPORT_PATH")
 
 scan=(timeout --kill-after=10s "${TIME_LIMIT:?TIME_LIMIT is required}" gitleaks "${args[@]}")
 watch_git=false
