@@ -46,3 +46,21 @@ test("check-tsc prefers the local tsc, then a lockfile install, then PATH", () =
   assert.equal(tscProject({ lock: true, path: true }).out, `${install}local ${args}`);
   assert.equal(tscProject({ path: true }).out, `path ${args}`);
 });
+
+test("check-tsc says how to fix a type error or a missing compiler, and what does not count", () => {
+  const cwd = makeTemporaryDirectory("check-tsc-");
+  const stubs = path.join(cwd, "stubs");
+  fs.writeFileSync(path.join(cwd, "tsconfig.json"), "{}");
+  fs.mkdirSync(stubs);
+  const missing = runAction("check-tsc/run.sh", { cwd, stubs });
+  assert.equal(missing.status, 1);
+  assert.match(missing.err, /^::error::.*tsc.*Fix: .*devDependencies.*Not a fix: /mu);
+  writeStub(path.join(stubs, "tsc"), 'echo "a.ts(1,2): error TS2322: wrong type"; exit 2');
+  const failed = runAction("check-tsc/run.sh", { cwd, stubs });
+  assert.equal(failed.status, 2);
+  assert.match(failed.out, /a\.ts\(1,2\): error TS2322/u);
+  assert.match(
+    failed.err,
+    /^::error::.*tsc failed on tsconfig.*Fix: .*Not a fix: .*tsconfig\.json/mu,
+  );
+});
