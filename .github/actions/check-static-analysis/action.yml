@@ -20,7 +20,9 @@ inputs:
     description: >-
       Default enforcement mode (`auto`, `enforcing`, or `advisory`). In `auto` mode,
       each tool activates only when matching files exist and blocks regressions
-      against PR `base-ref` or recorded ceilings in `ratchet-config`.
+      against PR `base-ref` or recorded ceilings in `ratchet-config`. In
+      `enforcing` mode, a run with a `base-ref` checks the changed files, and
+      every file when the change edits the settings of the check.
     required: false
     default: auto
   token:

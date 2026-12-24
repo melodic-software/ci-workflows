@@ -114,6 +114,7 @@ export function checkTy(ctx) {
         readChange: () => ({ changedMinor: readPythonMinor(ctx.rootDir) }),
         filePattern: TY_PATTERN,
         emptyMessage: "No Python files found",
+        judgesFilesTogether: true,
         scanDir: (cwd, targets, judged, base) => {
           const filesByPackages = Map.groupBy(targets, (target) =>
             packageFolder(readPinsBeside(cwd, target, base)),

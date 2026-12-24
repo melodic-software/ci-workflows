@@ -39,7 +39,7 @@ printf '{ "devDependencies": { "markdownlint-cli2": "1.2.3" } }\n' >"$standards/
 git -C "$standards" add .markdownlint-cli2.jsonc package.json
 git -C "$standards" -c user.name=t -c user.email=t@example.invalid commit -qm standards
 standards_sha="$(git -C "$standards" rev-parse HEAD)"
-export STANDARDS_REF=main STANDARDS_URL="file://$standards" RUNNER_TEMP="$temporary_directory/runner-temp" GITHUB_STEP_SUMMARY=''
+export BASE_REF='' STANDARDS_REF=main STANDARDS_URL="file://$standards" RUNNER_TEMP="$temporary_directory/runner-temp" GITHUB_STEP_SUMMARY=''
 mkdir -p -- "$RUNNER_TEMP"
 standards_copy="$RUNNER_TEMP/ci-workflows-standards/$standards_sha/.markdownlint-cli2.jsonc"
 
@@ -87,7 +87,8 @@ printf '{ "overrides": [] }\n' >"$standards/.markdownlint-cli2.jsonc"
 git -C "$standards" add .markdownlint-cli2.jsonc
 git -C "$standards" -c user.name=t -c user.email=t@example.invalid commit -qm overrides
 STANDARDS_REF="$(git -C "$standards" rev-parse HEAD)" run .markdownlint-cli2.jsonc
-grep -qx -F -- "$action_directory/run-merged-overrides.mjs" "$capture" || fail "merged overrides: the merge script was not run ($out)"
+grep -qx -F -- "$action_directory/run-markdownlint.mjs" "$capture" || fail "merged overrides: the merge script was not run ($out)"
+grep -qx -- '--merge-overrides' "$capture" || fail "merged overrides: the merge was not asked for"
 expect_empty_prefix 'merged overrides'
 git -C "$standards" reset -q --hard "$standards_sha"
 
@@ -175,6 +176,15 @@ STANDARDS_REF="$(git -C "$standards" rev-parse HEAD)" version='' run .markdownli
 [[ ! -f "$capture" ]] || fail "missing package.json: markdownlint-cli2 ran"
 STANDARDS_REF=main
 
+STANDARDS_REF="$standards_sha" run .markdownlint-cli2.jsonc
+[[ "$out" == *'checks every file, because this run has no base branch'* ]] || fail "no base branch: the log does not name the scope ($out)"
+STANDARDS_REF="$standards_sha" BASE_REF=main run .markdownlint-cli2.jsonc
+[[ "$rc" -eq 0 ]] || fail "base branch: exit $rc ($out)"
+grep -A1 -x -- '--base-ref' "$capture" | grep -qx main || fail "base branch: it was not passed on ($(<"$capture"))"
+if grep -qx -- '--merge-overrides' "$capture"; then fail "base branch: overrides were merged without a second set"; fi
+
+grep -qF "BASE_REF: \${{ github.base_ref || github.event.merge_group.base_ref }}" "$action_directory/action.yml" ||
+  fail "action.yml does not forward the base branch"
 grep -qF "STANDARDS_REF: \${{ inputs.standards-ref }}" "$action_directory/action.yml" ||
   fail "action.yml does not forward standards-ref"
 grep -qF "run: bash \"\$GITHUB_ACTION_PATH/run.sh\"" "$action_directory/action.yml" ||
@@ -200,8 +210,8 @@ grep -qx -F -- '--package=markdownlint-cli2@0.0.0' "$capture" ||
   fail "standards overrides with root config: did not pass --package=markdownlint-cli2@0.0.0"
 grep -qx -F -- '--ignore-scripts' "$capture" ||
   fail "standards overrides with root config: did not pass --ignore-scripts"
-grep -qx -F -- "$action_directory/run-merged-overrides.mjs" "$capture" ||
-  fail "standards overrides with root config: did not invoke run-merged-overrides.mjs"
+grep -qx -F -- "$action_directory/run-markdownlint.mjs" "$capture" ||
+  fail "standards overrides with root config: did not invoke run-markdownlint.mjs"
 used="$(config_arguments)"
 [[ "$used" == "$standards_ov_copy" ]] ||
   fail "standards overrides with root config: got --config $used"
