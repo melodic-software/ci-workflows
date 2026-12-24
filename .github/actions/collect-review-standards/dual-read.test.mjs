@@ -69,6 +69,12 @@ test("parseStandardsRepositoryFromAutomationJson matches download-standards/name
       "json with spaces around the name",
       JSON.stringify({ conventions: { standardsRepository: " melodic-software/standards " } }),
     ],
+    ...["\n", "\r\n", "\u0000"].map((ending) => [
+      `json with ${JSON.stringify(ending)} after the name`,
+      JSON.stringify({
+        conventions: { standardsRepository: `melodic-software/standards${ending}` },
+      }),
+    ]),
   ];
 
   for (const [label, jsonText] of jsonMatrix) {

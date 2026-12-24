@@ -10,7 +10,7 @@ input=${input#$'\xef\xbb\xbf'}
 if jq -e 'type == "object"' >/dev/null 2>&1 <<<"$input"; then
   named=$(jq -r '.conventions
     | if type == "object" and has("standardsRepository") then
-        .standardsRepository | if type == "string" and . != "" then . else tojson end
+        .standardsRepository | if type == "string" and . != "" and (test("\\p{Cc}") | not) then . else tojson end
       else "" end' <<<"$input")
 else
   named=$(sed -n -e '/^standards_repository:/{s/^standards_repository:[[:space:]]*//' \

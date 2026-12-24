@@ -20,8 +20,8 @@ export function parseStandardsRepositoryFromAutomationJson(automationJsonText) {
   }
   const named = parsed.conventions?.standardsRepository;
   if (named === undefined) return { present: false, value: "" };
-  const isText = typeof named === "string" && named !== "";
-  return { present: true, value: isText ? named : JSON.stringify(named) };
+  const isPrintable = typeof named === "string" && /^\P{Cc}+$/u.test(named);
+  return { present: true, value: isPrintable ? named : JSON.stringify(named) };
 }
 
 export function parseStandardsRepository(yamlText) {
