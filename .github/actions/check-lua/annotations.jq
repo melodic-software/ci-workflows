@@ -18,9 +18,15 @@ def stylua_syntax_error:
 
 def stylua_cause: stylua_errors | select(.type != "parse_error") | .message;
 
-def selene_finding($level):
+def selene_finding:
   .code as $rule
   | .message as $message
   | .primary_label
   | {file: .filename, line: (.span.start_line + 1), column: (.span.start_column + 1), $message}
   | annotation(if $rule == "parse_error" then "error" else $level end; "selene \($rule)");
+
+if $report == "unformatted" then unformatted
+elif $report == "stylua_syntax_error" then stylua_syntax_error
+elif $report == "stylua_cause" then stylua_cause
+elif $report == "selene_finding" then selene_finding
+else error("annotations.jq has no report \($report)") end

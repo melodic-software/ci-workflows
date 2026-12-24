@@ -28,7 +28,7 @@ stop() {
 }
 
 annotate() {
-  jq -r -L "$here" "include \"annotations\"; $1"
+  jq -r -f "$here/annotations.jq" --arg report "$1" --arg level "${2:-}"
 }
 
 list_lua_files() {
@@ -146,7 +146,7 @@ check_lint() {
   local level=error errors warnings parse_errors total
   [[ $LINT_MODE == enforcing ]] || level=warning
   run_tool selene --color=never --display-style=Json --config "$config_dir/selene.toml" -- "${files[@]}"
-  sed -n '/^{/p' "$work/out" | annotate "selene_finding(\"$level\")"
+  sed -n '/^{/p' "$work/out" | annotate selene_finding "$level"
   errors="$(count errors)" warnings="$(count warnings)" parse_errors="$(count 'parse errors')"
   total=$((errors + warnings + parse_errors))
   if [[ -s $work/err || -z $errors || -z $warnings || -z $parse_errors ]] || ! grep -qx 'Results:' "$work/out" || ((status != (total > 0 ? 1 : 0))); then

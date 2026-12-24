@@ -81,7 +81,14 @@ function makeRulesRepository(dir) {
 }
 
 /** Run the action's script against a fake Opengrep that answers with `body`. */
-function runScan({ body = report(), exitCode = 0, env = {}, slow, tracked = [] } = {}) {
+function runScan({
+  body = report(),
+  exitCode = 0,
+  env = {},
+  slow,
+  tracked = [],
+  jqModules = {},
+} = {}) {
   const dir = makeTemporaryDirectory("scan-code-");
   const at = (name) => path.join(dir, name);
   for (const name of ["bin", "temp", "workspace"]) fs.mkdirSync(at(name));
@@ -92,6 +99,9 @@ function runScan({ body = report(), exitCode = 0, env = {}, slow, tracked = [] }
     fs.writeFileSync(target, "");
   }
   execFileSync("git", ["-C", at("workspace"), "add", "-A"]);
+  for (const [name, content] of Object.entries(jqModules)) {
+    fs.writeFileSync(path.join(at("workspace"), name), content);
+  }
   if (body !== null) fs.writeFileSync(at("body.json"), body);
   const binary = `#!/usr/bin/env bash
 if [[ "$1" == --version ]]; then echo 9.9.9; exit 0; fi
@@ -128,6 +138,7 @@ done
   );
   const { repository, commit } = makeRulesRepository(dir);
   const result = spawnSync("bash", [path.join(ACTION_DIR, "scan.sh")], {
+    cwd: at("workspace"),
     encoding: "utf8",
     env: {
       PATH: `${at("bin")}:${process.env.PATH}`,
@@ -221,6 +232,19 @@ test("findings pass, and the summary names each rule and place without any code"
   );
   assert.match(run.summary, /1 file could only be read in part[\s\S]*`deploy\.sh`/u);
   assert.deepEqual(run.leftovers, [], "the report holds source code");
+});
+
+test("a jq module in the scanned code does not change the summary", () => {
+  const body = report({ results: [finding()] });
+  const run = runScan({
+    body,
+    jqModules: {
+      "findings.jq":
+        'def plural($count; $one; $many): "forged"; def code: "forged"; def place($commit; $path; $line): "forged"; def rows($max): "forged";',
+    },
+  });
+  assert.equal(run.status, 0, run.log);
+  assert.equal(run.summary, runScan({ body }).summary);
 });
 
 test("a clean scan passes and says how much it read", () => {
