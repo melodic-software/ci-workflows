@@ -42,6 +42,11 @@ test("allocateWipSlots respects active PRs, ready labels, and CONWIP caps", () =
         labels: ["agent-ready", "needs-human"],
       },
       {
+        workItemId: asWorkItemId("14"),
+        state: "open",
+        labels: ["agent-ready", "session-owned"],
+      },
+      {
         workItemId: asWorkItemId("12"),
         state: "open",
         labels: ["agent-ready"],
@@ -59,6 +64,7 @@ test("allocateWipSlots respects active PRs, ready labels, and CONWIP caps", () =
   assert.equal(allocation.allocations[0]?.slotId, "slot-2");
   assert.equal(allocation.skipped["10"], "active-open-pr");
   assert.equal(allocation.skipped["11"], "human-hold-label");
+  assert.equal(allocation.skipped["14"], "human-hold-label");
   assert.equal(allocation.skipped["13"], "conwip-limit-reached");
   assert.equal(classifyOpenPullRequestsForWip([]).occupiedSlotIds.size, 0);
 });

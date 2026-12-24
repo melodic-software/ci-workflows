@@ -1,5 +1,5 @@
 import type { ResolvedAutomationConfig, WorkItemId } from "#shared/kernel/index.ts";
-import { hasHumanHoldLabel, PRIORITY_RANK } from "#shared/work-tracking/index.ts";
+import { hasIssueHoldLabel, PRIORITY_RANK } from "#shared/work-tracking/index.ts";
 
 import type {
   AdmissionCandidateInput,
@@ -137,7 +137,7 @@ export function classifyPreCapacityRejection(params: {
   if (candidate.alreadyClaimed || params.claimedIds.has(candidate.workItemId)) {
     return { state: "claimed-active", reasonCode: "already-claimed" };
   }
-  if (hasHumanHoldLabel(labels, params.holdLabels)) {
+  if (hasIssueHoldLabel(labels, params.holdLabels)) {
     return { state: "skipped-hold", reasonCode: "human-hold" };
   }
   if (hasCooldownActive(candidate, params.nowMs)) {
