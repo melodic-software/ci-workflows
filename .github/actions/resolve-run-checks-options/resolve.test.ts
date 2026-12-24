@@ -727,19 +727,13 @@ test("a toggle takes its shared default, an input switches it on, and options-js
     assert.equal(defaults["managed-files-guard-standards-ref"], "main");
     assert.equal(defaults["zizmor-fail-on-severity"], "low");
 
-    const onByInputs = resolveRunChecksOptions({
+    const onByInput = resolveRunChecksOptions({
       rootDir: dir,
       optionsJson: "{}",
-      checkDefaults: {
-        ...CHECK_DEFAULTS_FIXTURE,
-        runChecks: { ...CHECK_DEFAULTS_FIXTURE.runChecks, zizmor: false },
-      },
       runManagedFilesGuard: true,
-      runZizmor: "true",
     });
-    assert.equal(onByInputs["managed-files-guard"], "true");
-    assert.equal(onByInputs.zizmor, "true");
-    assert.equal(onByInputs["needs-standards"], "true");
+    assert.equal(onByInput["managed-files-guard"], "true");
+    assert.equal(onByInput["needs-standards"], "true");
 
     const overridden = resolveRunChecksOptions({
       rootDir: dir,
@@ -748,7 +742,6 @@ test("a toggle takes its shared default, an input switches it on, and options-js
         zizmor: false,
       }),
       runManagedFilesGuard: true,
-      runZizmor: true,
     });
     assert.equal(overridden["managed-files-guard"], "false");
     assert.equal(overridden.zizmor, "false");

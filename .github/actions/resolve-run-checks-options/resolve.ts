@@ -54,7 +54,6 @@ export interface ResolveRunChecksParams {
   readonly configPath?: string;
   readonly optionsJson?: string;
   readonly runManagedFilesGuard?: boolean | string;
-  readonly runZizmor?: boolean | string;
   readonly executionMode?: string;
   readonly baseRef?: string;
   readonly isPrivate?: boolean;
@@ -582,10 +581,9 @@ function resolveToggles(
   layers: ResolutionLayers,
   params: ResolveRunChecksParams,
 ): Record<string, string> {
-  const switchedOnByInput: ReadonlySet<string> = new Set([
-    ...(isEnabledFlag(params.runManagedFilesGuard) ? ["managed-files-guard"] : []),
-    ...(isEnabledFlag(params.runZizmor) ? ["zizmor"] : []),
-  ]);
+  const switchedOnByInput: ReadonlySet<string> = new Set(
+    isEnabledFlag(params.runManagedFilesGuard) ? ["managed-files-guard"] : [],
+  );
   const toggles: Record<string, string> = {};
   for (const key of CHECK_TOGGLE_KEYS) {
     const isOnByDefault = switchedOnByInput.has(key) || Boolean(layers.defaults[key]);
@@ -900,7 +898,6 @@ function main(): void {
     configPath: process.env.CONFIG_PATH || "automation.json",
     optionsJson: process.env.OPTIONS_JSON || "{}",
     runManagedFilesGuard: process.env.RUN_MANAGED_FILES_GUARD || "false",
-    runZizmor: process.env.RUN_ZIZMOR || "false",
     executionMode: process.env.EXECUTION_MODE || "split",
     baseRef: process.env.BASE_REF || "",
     isPrivate: process.env.IS_PRIVATE_REPOSITORY === "true",

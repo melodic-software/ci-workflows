@@ -25,9 +25,8 @@ unknown=$(jq -r --argjson allowed "$allowed" 'keys - $allowed | join(", ")' <<<"
 [[ -z "$unknown" ]] || fail "passes inputs $workflow does not declare: ${unknown//[$'\r\n']/ }"
 
 options=$(jq -r '.["options-json"] // "{}"' <<<"$inputs")
-run_zizmor=$(jq -r '.["run-zizmor"] // false' <<<"$inputs")
 settings="$WORK/settings"
-env -u BASE_REF -u CONFIG_PATH -u GITHUB_OUTPUT GITHUB_WORKSPACE="$checkout" RUN_ZIZMOR="$run_zizmor" \
+env -u BASE_REF -u CONFIG_PATH -u GITHUB_OUTPUT GITHUB_WORKSPACE="$checkout" \
   OPTIONS_JSON="$options" node "$here/../resolve-run-checks-options/resolve.ts" >"$settings" ||
   fail "calls $workflow with options this check cannot read; the resolver's error is above. Fix: correct the option or file that it names; options-json must be a JSON literal, because this check cannot evaluate an expression. Not a fix: removing the call."
 if grep -qx 'zizmor=false' "$settings"; then

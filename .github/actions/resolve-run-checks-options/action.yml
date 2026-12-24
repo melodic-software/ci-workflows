@@ -20,10 +20,6 @@ inputs:
     description: Optional opt-in toggle (`true` or `false`) enabling `managed-files-guard` unless overridden in `options-json`.
     required: false
     default: 'false'
-  run-zizmor:
-    description: Turns the `zizmor` workflow audit on unless `options-json` turns it off. The shared check defaults already turn it on, so callers can leave this out.
-    required: false
-    default: 'false'
   execution-mode:
     description: "Resolved check execution layout (`single` runs repository-code checks inline in a read-only `cache-mode: read` job after core outcomes are enforced; `split` runs them in a separate job)."
     required: false
@@ -283,7 +279,6 @@ runs:
         CONFIG_PATH: ${{ inputs.config-path }}
         OPTIONS_JSON: ${{ inputs.options-json }}
         RUN_MANAGED_FILES_GUARD: ${{ inputs.run-managed-files-guard }}
-        RUN_ZIZMOR: ${{ inputs.run-zizmor }}
         EXECUTION_MODE: ${{ inputs.execution-mode }}
         BASE_REF: ${{ inputs.base-ref }}
         IS_PRIVATE_REPOSITORY: ${{ github.event.repository.private }}
