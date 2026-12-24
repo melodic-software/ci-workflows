@@ -9,7 +9,6 @@ import {
   pickStageExtensionPolicyFields,
 } from "./extension-stage-parsers.ts";
 import { parseSemanticClassifierConfig } from "./policy-cascade-parsers.ts";
-import { validateStageEscalation } from "./routing-policy.ts";
 import { rejectUnknownStageKeys } from "./stage-keys.ts";
 import {
   acceptedStageEntries,
@@ -242,23 +241,14 @@ export function parseStageConfigurations(
     });
     return { policyStages, executionStages };
   }
-  const overridden = new Set<string>();
   for (const [stageId, rawStage] of acceptedStageEntries(overrides, "stages", rejections)) {
     const canonicalId = normalizeStageKey(stageId);
-    overridden.add(canonicalId);
     const baseExec = executionStages[canonicalId] ?? {};
     const parsedExec = parseSingleExecutionStage("stages", stageId, rawStage, baseExec, rejections);
-    validateStageEscalation(canonicalId, parsedExec, rejections);
     executionStages[canonicalId] = parsedExec;
 
     const prevPolicy = policyStages[canonicalId] ?? { enabled: true };
     policyStages[canonicalId] = mergePolicyFromExecution(prevPolicy, parsedExec);
-  }
-  for (const [stageId, execConfig] of Object.entries(baseExecutionStages)) {
-    const canonicalId = normalizeStageKey(stageId);
-    if (!overridden.has(canonicalId)) {
-      validateStageEscalation(canonicalId, execConfig, rejections);
-    }
   }
   return { policyStages, executionStages };
 }

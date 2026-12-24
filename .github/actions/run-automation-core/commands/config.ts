@@ -5,7 +5,6 @@ import { planStageExecution } from "#automation-core/capabilities/pull-request-r
 import {
   activeBreaker,
   DEFAULT_STAGE_INCREMENTAL_CONFIG,
-  normalizeCapabilityTier,
   normalizeStageKey,
   resolveEffectiveSwitches,
   resolveSemanticClassifierConfig,
@@ -84,8 +83,7 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
         ? (stageExec?.harness ?? config.execution.defaultHarness)
         : providerMeta.defaultHarness
       : getProviderMetadata(overrideHarness).defaultHarness;
-  const requestedTier =
-    normalizeCapabilityTier(stageExec?.profile?.capabilityTier ?? "") ?? defaultTier;
+  const requestedTier = stageExec?.profile?.capabilityTier ?? defaultTier;
   const effectiveTier = resolveTierForAdapter(requestedTier, defaultTier);
   const preserveStageModel =
     !overrideProvider && !overrideHarness && stageExec?.model !== undefined;
