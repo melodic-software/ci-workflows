@@ -7,9 +7,11 @@ else
   read -ra paths <<<"${PATHS:-.}"
 fi
 
+opt_outs='turning off checks.runChecks.execBit or narrowing the paths input.'
+
 refuse_partial_scan() {
   local command="$1" status="$2" scan="$3"
-  echo "::error::$command failed (exit $status) — refusing to pass the exec-bit gate without a full $scan scan."
+  echo "::error::$command failed (exit $status) — refusing to pass the exec-bit gate without a full $scan scan. Fix: correct the git error shown below, then run the check again. Not a fix: $opt_outs"
   echo "::group::$command stderr"
   cat "$errfile"
   echo "::endgroup::"
@@ -51,7 +53,7 @@ done <"$stage"
 
 for path in "${shebang_paths[@]}"; do
   if [[ "${mode_by_path[$path]-}" == 100644 ]]; then
-    echo "::error file=$path::$path has a shebang but git index mode is 100644; run: git update-index --chmod=+x -- \"$path\""
+    echo "::error file=$path::$path has a shebang but git index mode is 100644. Fix: run 'chmod +x -- \"$path\" && git update-index --chmod=+x -- \"$path\"', then commit. If nothing runs this file directly, remove the shebang instead; in a shell file, replace it with '# shellcheck shell=<shell>' so that ShellCheck still reads the file. Not a fix: removing the shebang of a script that is run, $opt_outs"
     failed=1
   fi
 done
