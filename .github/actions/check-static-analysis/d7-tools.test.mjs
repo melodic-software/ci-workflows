@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
+import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { resolveBiomeInvocation } from "./tools/biome.mjs";
 import { createRepoSnapshot } from "./tools/git-snapshots.mjs";
@@ -422,7 +422,7 @@ function fakeScannerEnv(t, gitEnv, { tool, script, finding, output = JSON.string
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-fake-scanner-"));
   t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
   writeFiles(bin, { findings: output });
-  fs.writeFileSync(path.join(bin, tool), script, { mode: 0o755 });
+  writePinnedTool(bin, tool, script);
   return { ...gitEnv, PATH: `${bin}:${gitEnv.PATH || ""}` };
 }
 

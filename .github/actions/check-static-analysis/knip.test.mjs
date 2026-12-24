@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
+import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { createRepoSnapshot } from "./tools/git-snapshots.mjs";
 import { checkKnip, compareKnipConfig } from "./tools/knip.mjs";
@@ -677,11 +677,10 @@ test("knip disables raw transfer by default for slim runners and surfaces stderr
   const { dir, gitEnv } = initFixtureRepo(KNIP_FIXTURE);
   const binDir = path.join(dir, ".fake-bin");
   fs.mkdirSync(binDir, { recursive: true });
-  const fakeKnip = path.join(binDir, "knip");
-  fs.writeFileSync(
-    fakeKnip,
+  writePinnedTool(
+    binDir,
+    "knip",
     '#!/usr/bin/env bash\necho "raw=$KNIP_DISABLE_RAW_TRANSFER" >&2\nexit 1\n',
-    { mode: 0o755 },
   );
   try {
     assert.throws(

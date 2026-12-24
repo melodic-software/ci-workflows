@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
+import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 
 const REPORTED = [":/obj/restored.json", "obj/restored.json", "obj/tracked.json", "src/a.js"];
@@ -31,7 +31,7 @@ test("a finding in a file that git ignores is left out, and one in a tracked fil
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(bin, { recursive: true, force: true });
   });
-  fs.writeFileSync(path.join(bin, "biome"), FAKE_BIOME, { mode: 0o755 });
+  writePinnedTool(bin, "biome", FAKE_BIOME);
   writeFiles(dir, { ".gitignore": "obj/\n", "obj/restored.json": "{}" });
 
   const result = runStaticAnalysisCheck({

@@ -8,19 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-/**
- * Check whether an executable exists on `PATH` using `env`.
- * @param {string} name
- * @param {NodeJS.ProcessEnv} [env]
- * @returns {boolean}
- */
-export function hasCommand(name, env = process.env) {
-  const res = spawnSync("bash", ["-c", 'command -v "$1" >/dev/null 2>&1', "_", name], {
-    stdio: "ignore",
-    env,
-  });
-  return res.status === 0;
-}
+import { resolvePinnedTool } from "./pinned-tool.mjs";
 
 const PROVISION_LOCK_TIMEOUT_MS = 120_000;
 const PROVISION_LOCK_POLL_MS = 50;
@@ -136,25 +124,16 @@ function stageAndInstallPackage(toolsCacheRoot, binName, pkgSpec, env) {
   return stagingDir;
 }
 
-/**
- * Resolve a trusted npm CLI binary strictly outside the PR checkout (never executes `<rootDir>/node_modules/.bin/*`
- * and never reads PR-controlled `.npmrc`). Synchronized across processes via directory lock + atomic staging.
- * @param {string} binName
- * @param {string} pkgSpec
- * @param {NodeJS.ProcessEnv} [env]
- * @returns {readonly string[]}
- */
-export function resolveTrustedNpmBinary(binName, pkgSpec, env = process.env) {
-  if (hasCommand(binName, env)) return [binName];
+function provisionNpmBinary(binName, pkgSpec, env) {
   const toolsCacheRoot = resolveToolsCacheRoot(env);
   const cacheSlug = `${binName}-${pkgSpec.replace(/[^a-zA-Z0-9._-]/gu, "_")}`;
   const baseCache = path.join(toolsCacheRoot, cacheSlug);
   const binPath = path.join(baseCache, "node_modules", ".bin", binName);
-  if (isCacheReady(baseCache, binPath)) return [binPath];
+  if (isCacheReady(baseCache, binPath)) return binPath;
 
   fs.mkdirSync(toolsCacheRoot, { recursive: true, mode: 0o700 });
   return withProvisionLock(path.join(toolsCacheRoot, `${cacheSlug}.lock`), () => {
-    if (isCacheReady(baseCache, binPath)) return [binPath];
+    if (isCacheReady(baseCache, binPath)) return binPath;
     fs.rmSync(baseCache, { recursive: true, force: true });
     const stagingDir = stageAndInstallPackage(toolsCacheRoot, binName, pkgSpec, env);
     try {
@@ -163,8 +142,21 @@ export function resolveTrustedNpmBinary(binName, pkgSpec, env = process.env) {
       fs.rmSync(stagingDir, { recursive: true, force: true });
       throw error;
     }
-    return [binPath];
+    return binPath;
   });
+}
+
+/**
+ * Resolve a trusted npm CLI binary strictly outside the PR checkout (never executes `<rootDir>/node_modules/.bin/*`
+ * and never reads PR-controlled `.npmrc`). Synchronized across processes via directory lock + atomic staging.
+ * @param {{ readonly binary: string; readonly npmPackage: string; readonly version: string }} pin
+ * @param {NodeJS.ProcessEnv} env
+ * @returns {readonly string[]}
+ */
+export function resolveTrustedNpmBinary(pin, env) {
+  return resolvePinnedTool(pin, env, () => [
+    provisionNpmBinary(pin.binary, `${pin.npmPackage}@${pin.version}`, env),
+  ]);
 }
 
 const DETAIL_END_LENGTH = 300;

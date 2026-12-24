@@ -11,7 +11,7 @@ fi
 if [[ "${BASE_REF:-}" == refs/heads/* ]]; then
   BASE_REF="${BASE_REF#refs/heads/}"
 fi
-effective="$(
+resolve_tools() {
   STATIC_ANALYSIS_TOOL="${STATIC_ANALYSIS_TOOL:-}" \
     STATIC_ANALYSIS_TOOLS="${STATIC_ANALYSIS_TOOLS:-${TOOLS_LIST:-}}" \
     STATIC_ANALYSIS_ENABLED_OSV_SCANNER="${OSV_SCANNER_ENABLED:-true}" \
@@ -26,9 +26,10 @@ effective="$(
     STATIC_ANALYSIS_ENABLED_YAMLLINT="${YAMLLINT_ENABLED:-true}" \
     STATIC_ANALYSIS_ENABLED_TOMBI="${TOMBI_ENABLED:-true}" \
     OPTIONS_JSON="${OPTIONS_JSON:-}" \
-    node "$action_dir/run.mjs" --resolve-active
-)"
-tools=",${effective},"
+    node "$action_dir/run.mjs" "$1"
+}
+tools=",$(resolve_tools --resolve-active),"
+unpinned=",$(resolve_tools --resolve-unpinned),"
 needs_standards="false"
 needs_uv="false"
 needs_go="false"
@@ -48,23 +49,24 @@ fi
 
 py_files="$(git ls-files -- '*.py' '**/*.py' 2>/dev/null || true)"
 if [[ -n "$py_files" ]]; then
-  if [[ "$tools" == *",ruff,"* ]] && ! command -v ruff >/dev/null 2>&1; then
+  if [[ "$unpinned" == *",ruff,"* ]]; then
     needs_uv="true"
   fi
-  if [[ "$tools" == *",vulture,"* ]] && ! command -v vulture >/dev/null 2>&1; then
+  if [[ "$unpinned" == *",vulture,"* ]]; then
     needs_uv="true"
   fi
-  if [[ "$tools" == *",ty,"* ]] && ! { command -v ty && command -v uv; } >/dev/null 2>&1; then
+  if [[ "$unpinned" == *",ty,"* ]] ||
+    { [[ "$tools" == *",ty,"* ]] && ! command -v uv >/dev/null 2>&1; }; then
     needs_uv="true"
   fi
 fi
 
-if [[ "$tools" == *",yamllint,"* ]] && ! command -v yamllint >/dev/null 2>&1; then
+if [[ "$unpinned" == *",yamllint,"* ]]; then
   yaml_files="$(git ls-files -- '*.yml' '*.yaml' '**/*.yml' '**/*.yaml' 2>/dev/null || true)"
   [[ -n "$yaml_files" ]] && needs_uv="true"
 fi
 
-if [[ "$tools" == *",tombi,"* ]] && ! command -v tombi >/dev/null 2>&1; then
+if [[ "$unpinned" == *",tombi,"* ]]; then
   toml_files="$(git ls-files -- '*.toml' '**/*.toml' 2>/dev/null || true)"
   [[ -n "$toml_files" ]] && needs_uv="true"
 fi
@@ -81,14 +83,14 @@ if [[ "$tools" == *",golangci,"* ]]; then
       fi
     fi
     if [[ "${RUNNER_OS:-}" == "Linux" && ("${RUNNER_ARCH:-}" == "X64" || "${RUNNER_ARCH:-}" == "ARM64") ]] &&
-      ! command -v golangci-lint >/dev/null 2>&1; then
+      [[ "$unpinned" == *",golangci,"* ]]; then
       needs_golangci="true"
     fi
   fi
 fi
 
 if [[ "${RUNNER_OS:-}" == "Linux" && ("${RUNNER_ARCH:-}" == "X64" || "${RUNNER_ARCH:-}" == "ARM64") ]]; then
-  if [[ "$tools" == *",hadolint,"* ]] && ! command -v hadolint >/dev/null 2>&1; then
+  if [[ "$unpinned" == *",hadolint,"* ]]; then
     docker_files="$(git ls-files -- '*Dockerfile*' '*.dockerfile' '**/*.dockerfile' 2>/dev/null || true)"
     [[ -n "$docker_files" ]] && needs_hadolint="true"
   fi

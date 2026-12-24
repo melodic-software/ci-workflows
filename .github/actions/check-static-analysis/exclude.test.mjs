@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
+import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 
 const RUN_PATH = fileURLToPath(new URL("run.mjs", import.meta.url));
@@ -41,7 +41,7 @@ function fixture(t, files, tools) {
   const { dir, gitEnv } = initFixtureRepo(files);
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-exclude-bin-"));
   for (const [name, script] of Object.entries(tools)) {
-    fs.writeFileSync(path.join(bin, name), script, { mode: 0o755 });
+    writePinnedTool(bin, name, script);
   }
   writeFiles(bin, { ".yamllint.yaml": "" });
   t.after(() => {
@@ -61,8 +61,7 @@ function fixture(t, files, tools) {
   };
 }
 
-const blockedFiles = (result) =>
-  result.blockingFindings.map(({ file }) => file).sort();
+const blockedFiles = (result) => result.blockingFindings.map(({ file }) => file).sort();
 
 const TEMPLATES = {
   "template.yaml": "{{ x }}\n",
@@ -79,18 +78,10 @@ test("a glob leaves out its files from the repository root, at any depth with **
   for (const [glob, judged] of [
     [
       "template.yaml",
-      [
-        ".config/deep/modify_b.yml",
-        "kept.yml",
-        "modify_a.yml",
-        "sub/template.yaml",
-      ],
+      [".config/deep/modify_b.yml", "kept.yml", "modify_a.yml", "sub/template.yaml"],
     ],
     ["**/modify_*.yml", ["kept.yml", "sub/template.yaml", "template.yaml"]],
-    [
-      ".config\\deep\\*.yml",
-      ["kept.yml", "modify_a.yml", "sub/template.yaml", "template.yaml"],
-    ],
+    [".config\\deep\\*.yml", ["kept.yml", "modify_a.yml", "sub/template.yaml", "template.yaml"]],
   ]) {
     const result = runStaticAnalysisCheck({
       tool: "yamllint",
@@ -99,9 +90,7 @@ test("a glob leaves out its files from the repository root, at any depth with **
       mode: "enforcing",
       env: {
         ...env,
-        STATIC_ANALYSIS_EXCLUDE_YAMLLINT: JSON.stringify([
-          { glob, reason: "a template" },
-        ]),
+        STATIC_ANALYSIS_EXCLUDE_YAMLLINT: JSON.stringify([{ glob, reason: "a template" }]),
       },
     });
     assert.deepEqual(blockedFiles(result), judged, glob);
@@ -132,17 +121,10 @@ test("a changed file that is excluded is judged on neither side, and its sibling
 });
 
 test("the tool never receives an excluded file, in a full scan or a comparison with the base", (t) => {
-  for (const mode of [
-    { mode: "enforcing" },
-    { mode: "auto", baseRef: "HEAD" },
-  ]) {
-    const { dir, env, standardsDir, receivedYamlFiles } = fixture(
-      t,
-      TEMPLATES,
-      {
-        yamllint: FAKE_YAMLLINT,
-      },
-    );
+  for (const mode of [{ mode: "enforcing" }, { mode: "auto", baseRef: "HEAD" }]) {
+    const { dir, env, standardsDir, receivedYamlFiles } = fixture(t, TEMPLATES, {
+      yamllint: FAKE_YAMLLINT,
+    });
     writeFiles(dir, { "template.yaml": "{{ y }}\n", "kept.yml": "a: 2\n" });
     runStaticAnalysisCheck({
       tool: "yamllint",
@@ -232,20 +214,14 @@ test("the log names each glob, its reason and how many of the tool's files it le
     stdout,
     /^yamllint: left out 1 file\(s\) that match "sub\/\*\*", because "templates\\n::error::not a command"$/mu,
   );
-  assert.match(
-    stdout,
-    /^yamllint: left out 0 file\(s\) that match "gone\.yml"/mu,
-  );
+  assert.match(stdout, /^yamllint: left out 0 file\(s\) that match "gone\.yml"/mu);
   assert.doesNotMatch(stderr, /sub\/template\.yaml/u);
   assert.match(stderr, /kept\.yml/u);
 });
 
 test("an exclusion without a reason fails the tool", (t) => {
   const repository = fixture(t, TEMPLATES, { yamllint: FAKE_YAMLLINT });
-  for (const exclude of [
-    [{ glob: "template.yaml" }],
-    [{ glob: "template.yaml", reason: " " }],
-  ]) {
+  for (const exclude of [[{ glob: "template.yaml" }], [{ glob: "template.yaml", reason: " " }]]) {
     const { status, stderr } = runWithExclusions(repository, exclude);
     assert.equal(status, 1);
     assert.match(stderr, /yamllint-exclude\[0\]: .*Fix: .*Not a fix: /u);

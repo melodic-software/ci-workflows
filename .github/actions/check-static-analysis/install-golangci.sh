@@ -2,10 +2,6 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
-if command -v golangci-lint >/dev/null 2>&1; then
-  exit 0
-fi
-
 installer_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../install-golangci-lint" && pwd)"
 action_yml="$installer_dir/action.yml"
 

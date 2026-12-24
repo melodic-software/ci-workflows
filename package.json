@@ -6,6 +6,7 @@
     "packages/*"
   ],
   "imports": {
+    "#osv-scanner-pin": "./.github/osv-scanner-pin.json",
     "#automation-core": "./packages/automation-core/src/index.ts",
     "#automation-core/checks": "./packages/automation-core/src/capabilities/repository-checks/index.ts",
     "#automation-core/code-hosting": "./packages/automation-core/src/shared/code-hosting/index.ts",
