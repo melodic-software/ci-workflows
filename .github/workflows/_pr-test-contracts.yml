@@ -183,7 +183,7 @@ jobs:
         if: ${{ !contains(inputs.skipped, ',selector-contract,') && contains(inputs.skipped, ',python,') }}
         uses: $/.github/actions/setup-uv
         with:
-          python-version: '3.14.10'
+          python-version: '3.14.11'
       - name: Install test dependencies
         if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
         run: npm ci --ignore-scripts --no-audit --no-fund

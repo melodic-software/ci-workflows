@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 
+import { writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 
 const EMPTY_GIT_CONFIG = path.join(os.tmpdir(), `sa-osv-gitconfig-${String(process.pid)}`);
@@ -24,9 +25,9 @@ after(() => {
  */
 function createFakeOsvBin(logFile) {
   const binDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-osv-bin-"));
-  const fakeOsv = path.join(binDir, "osv-scanner");
-  fs.writeFileSync(
-    fakeOsv,
+  writePinnedTool(
+    binDir,
+    "osv-scanner",
     `#!/usr/bin/env node
 const fs = require("node:fs");
 const path = require("node:path");
@@ -97,7 +98,6 @@ const payload = JSON.stringify({ results });
 if (outFile) fs.writeFileSync(outFile, payload, "utf8");
 process.exit(results.length > 0 ? 1 : 0);
 `,
-    { mode: 0o755 },
   );
   return binDir;
 }

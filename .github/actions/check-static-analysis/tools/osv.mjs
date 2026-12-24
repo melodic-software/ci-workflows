@@ -8,24 +8,31 @@ import os from "node:os";
 import path from "node:path";
 
 import { evaluateStaticAnalysisRatchet, parseOsvJsonFindings } from "#automation-core/checks";
+import osvPin from "#osv-scanner-pin" with { type: "json" };
 
 import { judgeWithOwnAndBaseConfig } from "./base-config.mjs";
 import { assumeAlreadyPresent, warn } from "./baseline.mjs";
 import { LOCKFILE_PATTERN, SKIP_DIRS_PATTERN, stageBaseSnapshots } from "./git-snapshots.mjs";
 import { assertValidJsonPayload, runScanner } from "./npm-provisioner.mjs";
+import { resolvePinnedTool } from "./pinned-tool.mjs";
+
+export const OSV_SCANNER = { binary: "osv-scanner", version: osvPin.version };
 
 /**
- * Resolve preinstalled or checksum+SLSA-verified `osv-scanner` binary path once per run.
+ * Resolve the pinned `osv-scanner` from PATH, or its checksum+SLSA-verified download, once per run.
  * @param {string} actionDir
  * @param {NodeJS.ProcessEnv} env
  * @returns {string}
  */
 function resolveOsvBinary(actionDir, env) {
-  return execFileSync("bash", [path.join(actionDir, "install-osv.sh")], {
-    env,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "inherit"],
-  }).trim();
+  const [command] = resolvePinnedTool(OSV_SCANNER, env, () => [
+    execFileSync("bash", [path.join(actionDir, "install-osv.sh")], {
+      env,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "inherit"],
+    }).trim(),
+  ]);
+  return command;
 }
 
 const NO_PACKAGES_EXIT_CODE = 128;

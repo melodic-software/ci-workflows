@@ -1,5 +1,8 @@
 name: Actionlint
-description: Lint GitHub Actions workflow files with actionlint.
+description: >-
+  Lint GitHub Actions workflow files with actionlint and, unless `paths` is set,
+  the bash and sh `run:` steps of the repository's composite actions with
+  ShellCheck.
 
 inputs:
   version:

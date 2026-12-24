@@ -37,6 +37,7 @@ expect_check_failure "$broken" \
   fixtures/composite-action/uses-only/action.yml
 grep -F 'SC2086' "$broken"
 grep -F "ls \$PATHS" "$broken"
+grep -F 'Fix: correct that code' "$broken"
 if grep -F 'SC2296' "$broken"; then
   echo 'An inline GitHub expression reached ShellCheck unsubstituted.' >&2
   exit 1
@@ -122,3 +123,30 @@ expect_check_failure "$empty" \
   'A file set containing no composite run: block unexpectedly passed.' \
   .github/workflows/pr-require-checks.yml
 grep -F 'no bash/sh run: block was extracted' "$empty"
+
+expect_nothing_to_check() {
+  local repository="$1" reason="$2" output
+  output="$(cd -- "$repository" && bash "$OLDPWD/$check")"
+  grep -F "$reason" <<<"$output"
+}
+
+consumer="$(mktemp -d "$temp/composite-run-shellcheck-consumer.XXXXXXXX")"
+git -C "$consumer" init -q
+expect_nothing_to_check "$consumer" 'git tracks no action.yml or action.yaml'
+mkdir -p "$consumer/.github/actions/uses-only"
+cp fixtures/composite-action/uses-only/action.yml "$consumer/.github/actions/uses-only/"
+git -C "$consumer" add .
+expect_nothing_to_check "$consumer" 'no run: step of the actions named above'
+mkdir -p "$consumer/actions/outside"
+outside_finding="$temp/composite-run-shellcheck-outside-finding.txt"
+for shell in bash '/usr/bin/env bash {0}' 'env -S sh -e {0}'; do
+  printf 'runs:\n  using: composite\n  steps:\n    - shell: %s\n      run: ls $FOO\n' "$shell" >"$consumer/actions/outside/action.yml"
+  git -C "$consumer" add .
+  if (cd -- "$consumer" && bash "$OLDPWD/$check") >"$outside_finding" 2>&1; then
+    echo "An unquoted variable in actions/outside/action.yml with shell '$shell' unexpectedly passed." >&2
+    exit 1
+  fi
+  grep -F 'In actions/outside/action.yml.step-0.' "$outside_finding"
+  grep -F 'SC2086' "$outside_finding"
+done
+rm -rf -- "$consumer"

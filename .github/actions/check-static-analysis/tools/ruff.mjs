@@ -9,13 +9,13 @@ import path from "node:path";
 
 import { parseRuffJsonFindings } from "#automation-core/checks";
 import { shellQuote } from "#scripts/merge-action-options";
-import workflowYaml from "#scripts/workflow-yaml";
 
 import { runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
 import { PY_PATTERN } from "./git-snapshots.mjs";
-import { assertValidJsonPayload, hasCommand, runScanner } from "./npm-provisioner.mjs";
+import { assertValidJsonPayload, runScanner } from "./npm-provisioner.mjs";
+import { readActionVersion, resolveUvTool } from "./pinned-tool.mjs";
 
-const RUFF_ACTION = path.join(import.meta.dirname, "../../ruff/action.yml");
+export const RUFF = { binary: "ruff", version: readActionVersion("ruff") };
 const COMPLEXITY_RULE_CODES = Object.freeze(["C901", "PLR0913"]);
 const LINT_CODE_BY_FORMAT_CODE = Object.freeze({
   "invalid-syntax": "invalid-syntax",
@@ -24,11 +24,6 @@ const LINT_CODE_BY_FORMAT_CODE = Object.freeze({
 const MIN_RUFF_PYTHON_MINOR = 7;
 const MAX_RUFF_PYTHON_MINOR = 15;
 const MAX_EXTEND_DEPTH = 10;
-
-function pinnedRuffVersion() {
-  const action = workflowYaml.parseWorkflow(fs.readFileSync(RUFF_ACTION, "utf8"));
-  return action.inputs.version.default;
-}
 
 /**
  * Find the closing index of `delim` (`"""` or `'''`) in `line` starting at `from`, or -1.
@@ -384,7 +379,7 @@ function selectRuffConfig(rootDir, standardsDir) {
  * @param {NodeJS.ProcessEnv} env
  */
 export function resolveRuffInvocation(rootDir, standardsDir, env) {
-  const cmd = hasCommand("ruff", env) ? ["ruff"] : ["uvx", `ruff@${pinnedRuffVersion()}`];
+  const cmd = resolveUvTool(RUFF, env);
   const { configPath, extendSelect } = selectRuffConfig(rootDir, standardsDir);
   const targetVersion = resolveRuffTargetVersion(rootDir, configPath, env);
   return { cmd, configPath, extendSelect, targetVersion };

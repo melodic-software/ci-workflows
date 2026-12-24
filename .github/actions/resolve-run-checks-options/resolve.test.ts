@@ -6,22 +6,21 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { CHECK_DEFAULTS_FIXTURE } from "./check-defaults-fixture.ts";
 import {
   formatGithubOutput,
   REPO_CODE_CHECKS,
-  resolveRunChecksOptions,
+  type ResolveRunChecksParams,
+  resolveRunChecks,
   STANDARDS_READING_CHECKS,
 } from "./resolve.ts";
 
-const RESOLVE_PATH = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "resolve.ts",
-);
+const RESOLVE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "resolve.ts");
 
-function withTempRepo(
-  files: Readonly<Record<string, string>>,
-  fn: (dir: string) => void,
-): void {
+const resolveRunChecksOptions = (params: ResolveRunChecksParams): Record<string, string> =>
+  resolveRunChecks({ checkDefaults: CHECK_DEFAULTS_FIXTURE, ...params }).outputs;
+
+function withTempRepo(files: Readonly<Record<string, string>>, fn: (dir: string) => void): void {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "resolve-run-checks-"));
   try {
     for (const [rel, content] of Object.entries(files)) {
@@ -71,21 +70,16 @@ test("defaults enable standard checks, keep opt-in checks disabled, and emit sta
     assert.equal(out["needs-standards"], "true");
     assert.equal(out["repo-code-needs-standards"], "true");
 
-    const osv = JSON.parse(out["osv-scanner-options-json"] ?? "{}") as Record<
-      string,
-      string
-    >;
+    const osv = JSON.parse(out["osv-scanner-options-json"] ?? "{}") as Record<string, string>;
     assert.equal(osv.tools, "osv-scanner");
     assert.equal(osv["osv-scanner-enabled"], "true");
     assert.equal(osv["biome-enabled"], undefined);
 
-    const sa = JSON.parse(
-      out["repo-code-static-analysis-options-json"] ?? "{}",
-    ) as Record<string, string>;
-    assert.equal(
-      sa.tools,
-      "biome,ruff,golangci,knip,vulture,ast-grep,ty,hadolint,yamllint,tombi",
-    );
+    const sa = JSON.parse(out["repo-code-static-analysis-options-json"] ?? "{}") as Record<
+      string,
+      string
+    >;
+    assert.equal(sa.tools, "biome,ruff,golangci,knip,vulture,ast-grep,ty,hadolint,yamllint,tombi");
     assert.equal(sa["osv-scanner-enabled"], undefined);
     assert.equal(sa["ty-enabled"], "true");
     assert.equal(sa["hadolint-enabled"], "true");
@@ -122,6 +116,76 @@ test("a check that is off with a reason resolves like one that is false", () => 
       assert.equal(reversed.typos, "true");
     },
   );
+});
+
+test("only a repository that sets no mode or guard takes them from the shared defaults", () => {
+  const guardOn = { "managed-files-guard": true };
+  const osvAndBiome = (checks: unknown, options: unknown = {}): readonly (string | undefined)[] => {
+    let modes: readonly (string | undefined)[] = [];
+    withTempRepo({ "automation.json": JSON.stringify({ checks }) }, (dir) => {
+      const out = resolveRunChecksOptions({
+        rootDir: dir,
+        optionsJson: JSON.stringify(options),
+      });
+      modes = ["osv-scanner-mode", "biome-mode", "managed-files-guard"].map((key) => out[key]);
+    });
+    return modes;
+  };
+  const enforcing = { staticAnalysis: { mode: "enforcing" } };
+  const biomeOnAuto = {
+    staticAnalysis: { mode: "enforcing", tools: { biome: { mode: "auto" } } },
+    runChecks: { biomeMode: "auto" },
+  };
+  const osvOnAuto = {
+    staticAnalysis: {
+      mode: "enforcing",
+      tools: { "osv-scanner": { enabled: true, mode: "auto" } },
+    },
+    runChecks: { osvScannerMode: "auto" },
+  };
+  for (const [checks, options, expected] of [
+    [enforcing, guardOn, ["enforcing", "enforcing", "true"]],
+    [biomeOnAuto, guardOn, ["enforcing", "auto", "true"]],
+    [osvOnAuto, {}, ["auto", "enforcing", "false"]],
+    [{ runChecks: {} }, {}, ["enforcing", "enforcing", "false"]],
+    [{}, { ...guardOn, "biome-mode": "auto" }, ["enforcing", "auto", "true"]],
+  ] as const) {
+    assert.deepEqual(osvAndBiome(checks, options), expected);
+  }
+});
+
+test("a shared default for one tool holds until a repository sets a mode for that tool or for all", () => {
+  const checkDefaults = {
+    ...CHECK_DEFAULTS_FIXTURE,
+    staticAnalysis: { mode: "enforcing", tools: { biome: { mode: "auto" } } },
+  };
+  for (const [staticAnalysis, expected] of [
+    [undefined, ["auto", "enforcing"]],
+    [{ mode: "enforcing" }, ["enforcing", "enforcing"]],
+    [{ tools: { biome: { mode: "advisory" } } }, ["advisory", "enforcing"]],
+  ] as const) {
+    const document = JSON.stringify({ checks: { staticAnalysis } });
+    withTempRepo({ "automation.json": document }, (dir) => {
+      const out = resolveRunChecksOptions({ rootDir: dir, checkDefaults });
+      assert.deepEqual([out["biome-mode"], out["ruff-mode"]], expected);
+    });
+  }
+});
+
+test("a toggle without a shared default is off until a repository switches it on", () => {
+  const { typos: _, ...runChecks } = CHECK_DEFAULTS_FIXTURE.runChecks;
+  const checkDefaults = { ...CHECK_DEFAULTS_FIXTURE, runChecks };
+  const switchedOn = { checks: { runChecks: { typos: true } } };
+  for (const [document, expected] of [
+    [{}, "false"],
+    [switchedOn, "true"],
+  ] as const) {
+    withTempRepo({ "automation.json": JSON.stringify(document) }, (dir) => {
+      const resolved = resolveRunChecks({ rootDir: dir, checkDefaults });
+      assert.equal(resolved.outputs.typos, expected);
+      assert.deepEqual(resolved.togglesWithoutDefault, ["typos"]);
+    });
+  }
 });
 
 test("precedence enforces options-json > automation.json > default and resolves config-path/traceparent/shellcheck-options-json", () => {
@@ -174,13 +238,10 @@ test("precedence enforces options-json > automation.json > default and resolves 
       assert.equal(fromAuto["comment-lint"], "false");
       assert.equal(fromAuto["markdown-globs"], "**/*.md docs/extra.md.tmpl");
       assert.equal(fromAuto["shell-globs"], "dot_bashrc\ndot_profile");
-      assert.deepEqual(
-        JSON.parse(fromAuto["shellcheck-options-json"] ?? "{}"),
-        {
-          "extra-globs": "dot_bashrc\ndot_profile",
-          "extra-exclude-codes": "SC2034",
-        },
-      );
+      assert.deepEqual(JSON.parse(fromAuto["shellcheck-options-json"] ?? "{}"), {
+        "extra-globs": "dot_bashrc\ndot_profile",
+        "extra-exclude-codes": "SC2034",
+      });
       assert.equal(fromAuto["check-jsonschema"], "true");
       assert.equal(fromAuto["check-jsonschema-files"], "automation.json");
       assert.equal(fromAuto["max-file-lines-mode"], "enforcing");
@@ -205,8 +266,7 @@ test("precedence enforces options-json > automation.json > default and resolves 
           "markdown-globs": "**/*.md custom.mdx",
           "policy-ratchets-mode": "enforcing",
           "biome-include-plugins": true,
-          traceparent:
-            "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa01a902b7-01",
+          traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa01a902b7-01",
         }),
       });
       assert.equal(fromOptions["comment-lint"], "true");
@@ -242,20 +302,13 @@ test("no automation.json spelling sets policy-ratchets-mode", () => {
     { staticAnalysis: { tools: { policyRatchets: { mode: "advisory" } } } },
   ];
   for (const checks of spellings) {
-    withTempRepo(
-      { "automation.json": JSON.stringify({ schemaVersion: 1, checks }) },
-      (dir) => {
-        const out = resolveRunChecksOptions({
-          rootDir: dir,
-          configPath: "automation.json",
-        });
-        assert.equal(
-          out["policy-ratchets-mode"],
-          "auto",
-          JSON.stringify(checks),
-        );
-      },
-    );
+    withTempRepo({ "automation.json": JSON.stringify({ schemaVersion: 1, checks }) }, (dir) => {
+      const out = resolveRunChecksOptions({
+        rootDir: dir,
+        configPath: "automation.json",
+      });
+      assert.equal(out["policy-ratchets-mode"], "auto", JSON.stringify(checks));
+    });
   }
 });
 
@@ -272,25 +325,22 @@ test("typos and editorconfig options stay empty by default and reach their actio
     typosPaths: ". .changes",
     editorconfigExclude: "(^|/)fixtures/ \\.dot$",
   };
-  withTempRepo(
-    { "automation.json": JSON.stringify({ checks: { runChecks } }) },
-    (dir) => {
-      const out = resolveRunChecksOptions({ rootDir: dir });
-      assert.deepEqual(JSON.parse(out["typos-options-json"] ?? ""), {
-        paths: ". .changes",
-        exclude: "vendor/** !vendor/ours.md",
-      });
-      assert.equal(out["editorconfig-exclude"], "(^|/)fixtures/|\\.dot$");
-      const overridden = resolveRunChecksOptions({
-        rootDir: dir,
-        optionsJson: JSON.stringify({
-          "typos-exclude": "",
-          "typos-paths": " ",
-        }),
-      });
-      assert.equal(overridden["typos-options-json"], "{}");
-    },
-  );
+  withTempRepo({ "automation.json": JSON.stringify({ checks: { runChecks } }) }, (dir) => {
+    const out = resolveRunChecksOptions({ rootDir: dir });
+    assert.deepEqual(JSON.parse(out["typos-options-json"] ?? ""), {
+      paths: ". .changes",
+      exclude: "vendor/** !vendor/ours.md",
+    });
+    assert.equal(out["editorconfig-exclude"], "(^|/)fixtures/|\\.dot$");
+    const overridden = resolveRunChecksOptions({
+      rootDir: dir,
+      optionsJson: JSON.stringify({
+        "typos-exclude": "",
+        "typos-paths": " ",
+      }),
+    });
+    assert.equal(overridden["typos-options-json"], "{}");
+  });
 });
 
 test("checks.tools boolean map switches checks on and off", () => {
@@ -344,11 +394,7 @@ test("each job needs standards exactly when one of its standards-reading checks 
       });
       const inRepoCodeJob = REPO_CODE_STANDARDS_READERS.has(check);
       assert.equal(single["needs-standards"], String(!inRepoCodeJob), check);
-      assert.equal(
-        single["repo-code-needs-standards"],
-        String(inRepoCodeJob),
-        check,
-      );
+      assert.equal(single["repo-code-needs-standards"], String(inRepoCodeJob), check);
     }
   });
 });
@@ -485,8 +531,7 @@ test("a tracked PowerShell script switches psscriptanalyzer on, and automation.j
   ): string | undefined => {
     let enabled: string | undefined;
     withTempRepo({ ...files, ...untracked }, (dir) => {
-      const git = (...args: string[]) =>
-        execFileSync("git", args, { cwd: dir, stdio: "ignore" });
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "ignore" });
       git("init", "--quiet");
       git("add", "--", ...Object.keys(files));
       enabled = resolveRunChecksOptions({ rootDir: dir }).psscriptanalyzer;
@@ -498,36 +543,27 @@ test("a tracked PowerShell script switches psscriptanalyzer on, and automation.j
   });
   for (const script of ["a/b/c/d/bin/Deploy.ps1", "Tools.psm1", "UPPER.PS1"]) {
     assert.equal(psscriptanalyzerFor({ [script]: "" }), "true", script);
-    assert.equal(
-      psscriptanalyzerFor({ [script]: "", "automation.json": optOut }),
-      "false",
-      script,
-    );
+    assert.equal(psscriptanalyzerFor({ [script]: "", "automation.json": optOut }), "false", script);
   }
-  assert.equal(
-    psscriptanalyzerFor({ "PSScriptAnalyzerSettings.psd1": "@{}" }),
-    "false",
-  );
-  assert.equal(
-    psscriptanalyzerFor({ "README.md": "" }, { "Generated.ps1": "" }),
-    "false",
-  );
+  assert.equal(psscriptanalyzerFor({ "PSScriptAnalyzerSettings.psd1": "@{}" }), "false");
+  assert.equal(psscriptanalyzerFor({ "README.md": "" }, { "Generated.ps1": "" }), "false");
 });
 
 for (const eventName of ["schedule", "workflow_dispatch"]) {
   test(`a ${eventName} run judges the whole repository`, () => {
-    const resolve = (checks: unknown, options: unknown = {}) => {
+    const resolve = (checks: object, options: unknown = {}) => {
       let outputs: Record<string, string> = {};
-      withTempRepo({ "automation.json": JSON.stringify({ checks }) }, (dir) => {
+      const document = {
+        checks: { staticAnalysis: { mode: "auto" }, ...checks },
+      };
+      withTempRepo({ "automation.json": JSON.stringify(document) }, (dir) => {
         outputs = resolveRunChecksOptions({
           rootDir: dir,
           eventName,
           optionsJson: JSON.stringify(options),
         });
       });
-      const osv = JSON.parse(
-        outputs["osv-scanner-options-json"] ?? "{}",
-      ) as Record<string, string>;
+      const osv = JSON.parse(outputs["osv-scanner-options-json"] ?? "{}") as Record<string, string>;
       return {
         scope: outputs["comment-lint-scope"],
         ceiling: outputs["comment-lint-max-findings"],
@@ -538,20 +574,17 @@ for (const eventName of ["schedule", "workflow_dispatch"]) {
     const wholeRepository = { scope: "repo", osv: "enforcing", biome: "auto" };
     assert.deepEqual(resolve({}), { ...wholeRepository, ceiling: "unlimited" });
     for (const ceiling of [0, 12]) {
-      assert.deepEqual(
-        resolve({ runChecks: { commentLintMaxFindings: ceiling } }),
-        { ...wholeRepository, ceiling: String(ceiling) },
-      );
+      assert.deepEqual(resolve({ runChecks: { commentLintMaxFindings: ceiling } }), {
+        ...wholeRepository,
+        ceiling: String(ceiling),
+      });
     }
     assert.equal(
       resolve({ runChecks: { commentLintScope: "repo" } }).ceiling,
       "",
       "a repository that chose the whole-repository scan keeps failing on any finding",
     );
-    assert.equal(
-      resolve({ runChecks: { osvScannerMode: "advisory" } }).osv,
-      "advisory",
-    );
+    assert.equal(resolve({ runChecks: { osvScannerMode: "advisory" } }).osv, "advisory");
     assert.equal(resolve({}, { "osv-scanner-mode": "auto" }).osv, "enforcing");
   });
 }
@@ -560,7 +593,10 @@ test("a run that judges a change keeps the diff scope and the osv-scanner mode",
   withTempRepo(
     {
       "automation.json": JSON.stringify({
-        checks: { runChecks: { commentLintMaxFindings: 12 } },
+        checks: {
+          staticAnalysis: { mode: "auto" },
+          runChecks: { commentLintMaxFindings: 12 },
+        },
       }),
     },
     (dir) => {
@@ -647,13 +683,16 @@ test("CLI writes single-line and multiline outputs cleanly to GITHUB_OUTPUT", ()
   );
 });
 
-test("managed-files-guard and zizmor default off and support opt-in via inputs or options-json", () => {
+test("a toggle takes its shared default, an input switches it on, and options-json decides", () => {
   withTempRepo({}, (dir) => {
-    const off = resolveRunChecksOptions({ rootDir: dir, optionsJson: "{}" });
-    assert.equal(off["managed-files-guard"], "false");
-    assert.equal(off.zizmor, "false");
-    assert.equal(off["managed-files-guard-standards-ref"], "main");
-    assert.equal(off["zizmor-fail-on-severity"], "low");
+    const defaults = resolveRunChecksOptions({
+      rootDir: dir,
+      optionsJson: "{}",
+    });
+    assert.equal(defaults["managed-files-guard"], "false");
+    assert.equal(defaults.zizmor, "false");
+    assert.equal(defaults["managed-files-guard-standards-ref"], "main");
+    assert.equal(defaults["zizmor-fail-on-severity"], "low");
 
     const onByInputs = resolveRunChecksOptions({
       rootDir: dir,

@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
+import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 
 const HASH = `--hash=sha256:${"a".repeat(64)}`;
@@ -57,7 +57,7 @@ function scan(t, files, { mode = "enforcing", prepare = () => {}, env = {} } = {
   });
   prepare(dir);
   execFileSync("git", ["add", "--all"], { cwd: dir, env: gitEnv });
-  fs.writeFileSync(path.join(bin, "ty"), FAKE_TY, { mode: 0o755 });
+  writePinnedTool(bin, "ty", FAKE_TY);
   fs.writeFileSync(path.join(bin, "uv"), FAKE_UV, { mode: 0o755 });
   const calls = path.join(bin, "calls");
   const installed = path.join(bin, "installed");
@@ -233,7 +233,7 @@ test("the probe asks for uv when only ty is installed", (t) => {
     fs.symlinkSync(find(name), path.join(bin, name));
   }
   fs.symlinkSync(process.execPath, path.join(bin, "node"));
-  fs.writeFileSync(path.join(bin, "ty"), FAKE_TY, { mode: 0o755 });
+  writePinnedTool(bin, "ty", FAKE_TY);
   const needsUv = () => {
     const output = path.join(bin, "output");
     fs.rmSync(output, { force: true });

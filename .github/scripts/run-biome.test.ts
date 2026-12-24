@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 
+import { writePinnedTool } from "../actions/check-static-analysis/git-fixture.mjs";
 import { runBiome } from "./run-biome.ts";
 
 function repository(t: TestContext, standards: Readonly<Record<string, object>>) {
@@ -22,10 +23,10 @@ function repository(t: TestContext, standards: Readonly<Record<string, object>>)
   for (const file of ["kept.ts", "left-out.ts", "notes.md"]) {
     fs.writeFileSync(path.join(rootDir, file), "");
   }
-  fs.writeFileSync(
-    path.join(bin, "biome"),
-    `#!${process.execPath}\nconst fs = require("node:fs");\nconst args = process.argv.slice(2);\nif (args.includes("--version")) process.exit(0);\nconst config = args.find((arg) => arg.startsWith("--config-path=")).slice(14);\nfs.writeFileSync(process.env.CALL, JSON.stringify({ args: args.filter((arg) => !arg.startsWith("--config-path=")), extends: JSON.parse(fs.readFileSync(config, "utf8")).extends }));\nprocess.exit(3);\n`,
-    { mode: 0o755 },
+  writePinnedTool(
+    bin,
+    "biome",
+    `#!${process.execPath}\nconst fs = require("node:fs");\nconst args = process.argv.slice(2);\nconst config = args.find((arg) => arg.startsWith("--config-path=")).slice(14);\nfs.writeFileSync(process.env.CALL, JSON.stringify({ args: args.filter((arg) => !arg.startsWith("--config-path=")), extends: JSON.parse(fs.readFileSync(config, "utf8")).extends }));\nprocess.exit(3);\n`,
   );
   const call = path.join(root, "call.json");
   const env = {

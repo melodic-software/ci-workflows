@@ -38,4 +38,9 @@ if [[ "$COLOR" == "true" ]]; then
 fi
 paths=()
 read -r -d '' -a paths <<<"$PATHS" || true
-actionlint "${args[@]}" "${paths[@]}"
+status=0
+actionlint "${args[@]}" "${paths[@]}" || status=$?
+if [[ ${#paths[@]} -eq 0 ]]; then
+  bash "$here/../../scripts/composite-run-shellcheck.sh" || status=1
+fi
+exit "$status"

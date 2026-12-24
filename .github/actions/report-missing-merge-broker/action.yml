@@ -1,0 +1,35 @@
+name: Report Missing Merge Broker
+description: >-
+  Record that the merge is skipped because the lanes token broker has no
+  URL or no audience.
+
+inputs:
+  pr-number:
+    description: Pull request whose merge is skipped.
+    required: true
+  broker-url:
+    description: Broker URL; empty when it is not set.
+    default: ''
+  broker-audience:
+    description: Broker audience; empty when it is not set.
+    default: ''
+
+outputs:
+  skip-status:
+    description: "`skipped`, for the caller to stop the merge."
+    value: ${{ steps.report.outputs.skip-status }}
+  skip-reason:
+    description: "`missing-broker-url` or `missing-broker-audience`."
+    value: ${{ steps.report.outputs.skip-reason }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check merge token broker configuration
+      id: report
+      shell: bash
+      env:
+        PR_NUMBER: ${{ inputs.pr-number }}
+        BROKER_URL: ${{ inputs.broker-url }}
+        BROKER_AUDIENCE: ${{ inputs.broker-audience }}
+      run: bash "$GITHUB_ACTION_PATH/report.sh"

@@ -1,0 +1,21 @@
+name: Report Silent Revert Setup Failure
+description: >-
+  Summarize which check failed before the silent-revert scan could run.
+
+inputs:
+  test-outcome:
+    description: Outcome of the detector self-test.
+    required: true
+  replay-outcome:
+    description: Outcome of the replay of recorded incidents.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Summarize pre-scan canary failure
+      shell: bash
+      env:
+        TEST_OUTCOME: ${{ inputs.test-outcome }}
+        REPLAY_OUTCOME: ${{ inputs.replay-outcome }}
+      run: bash "$GITHUB_ACTION_PATH/report.sh"

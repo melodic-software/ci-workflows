@@ -26,7 +26,7 @@ test("merge-pull-request.yml preflight skips cleanly with a notice when broker-u
     /steps\.broker\.outputs\.skip-reason/u,
   );
   const brokerStep = job.steps.find((s) => s.id === "broker");
-  assert.ok(brokerStep?.run, "expected broker preflight step");
+  assert.equal(brokerStep?.uses, "$/.github/actions/report-missing-merge-broker");
   assert.equal(
     brokerStep.if,
     `\${{ steps.gate.outputs.enabled == 'true' && (steps.opts.outputs.broker-url == '' || steps.opts.outputs.broker-audience == '') }}`,
@@ -52,17 +52,21 @@ test("merge-pull-request.yml preflight skips cleanly with a notice when broker-u
     const summary = path.join(dir, "summary");
     fs.writeFileSync(output, "");
     fs.writeFileSync(summary, "");
-    const stdout = execFileSync("bash", ["-e", "-u", "-o", "pipefail", "-c", brokerStep.run], {
-      encoding: "utf8",
-      env: {
-        PATH: process.env.PATH,
-        GITHUB_OUTPUT: output,
-        GITHUB_STEP_SUMMARY: summary,
-        PR_NUMBER: "42",
-        BROKER_URL: brokerUrl,
-        BROKER_AUDIENCE: brokerAudience,
+    const stdout = execFileSync(
+      "bash",
+      [path.join(__dirname, "../report-missing-merge-broker/report.sh")],
+      {
+        encoding: "utf8",
+        env: {
+          PATH: process.env.PATH,
+          GITHUB_OUTPUT: output,
+          GITHUB_STEP_SUMMARY: summary,
+          PR_NUMBER: "42",
+          BROKER_URL: brokerUrl,
+          BROKER_AUDIENCE: brokerAudience,
+        },
       },
-    });
+    );
     assert.match(stdout, /::notice::/u);
     const outText = fs.readFileSync(output, "utf8");
     assert.match(outText, /^skip-status=skipped$/mu);

@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if command -v osv-scanner >/dev/null 2>&1; then
-  command -v osv-scanner
-  exit 0
-fi
-
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 pin_file="$script_dir/../../osv-scanner-pin.json"
 
@@ -16,7 +11,7 @@ fi
 
 arch="$(uname -m)"
 if [[ "$(uname -s)" != Linux || ("$arch" != x86_64 && "$arch" != aarch64 && "$arch" != arm64) ]]; then
-  echo "check-osv-scanner: preinstalled osv-scanner not found and verified download requires Linux x86_64 or arm64." >&2
+  echo "check-osv-scanner: PATH does not have the pinned osv-scanner, and the verified download needs Linux on x86_64 or arm64. Fix: put osv-scanner $(jq -er '.version' "$pin_file") first on PATH." >&2
   exit 2
 fi
 
