@@ -64,6 +64,11 @@ for (const [label, file, reason] of [
     change("vendor/lib/a.js", { isMarkedVendored: true }),
     /^\.gitattributes on the base branch marks it linguist-vendored or linguist-generated$/u,
   ],
+  [
+    "a path that the repository skips",
+    change("captures/talk/transcript.md", { isSkippedPath: true }),
+    /^stages\.diff-partitioning\.skipPaths on the base branch leaves it out$/u,
+  ],
   ["a submodule", change("lib", { isSubmodule: true }), /submodule/u],
   [
     "a rename that also changes the mode",
@@ -98,6 +103,12 @@ for (const [label, file, reason] of [
 
 test("the vendored mark leaves out nothing outside a vendor folder", () => {
   assert.deepEqual(unseenIn([change("src/a.ts", { isMarkedVendored: true })]), []);
+});
+
+test("a skipped path leaves out no file that can change what agents or workflows do", () => {
+  for (const name of [".github/workflows/a.yml", "captures/AGENTS.md", "captures/package.json"]) {
+    assert.deepEqual(unseenIn([change(name, { isSkippedPath: true })]), [], name);
+  }
 });
 
 test("a file without a diff or with bytes that are not UTF-8 has unseen content", () => {

@@ -362,6 +362,7 @@ jobs:
         uses: $/.github/actions/run-automation-core
         with:
           command: select-diff-paths
+          config-path: ${{ steps.opts.outputs.config-path }}
           payload-file: ${{ runner.temp }}/select-paths-payload.json
           write-summary: 'false'
       - name: Extract diff patches for selected paths

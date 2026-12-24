@@ -259,3 +259,41 @@ test("the review leaves out a vendor folder only when .gitattributes of the chec
   assert.deepEqual(summary.deduped_summary.generated_media, leftOut);
   assert.deepEqual(summary.partitions[0].requiredFilesReviewed, reviewed);
 });
+
+test("the review leaves out the skipPaths of diff-partitioning, except a file moved into them", async (t) => {
+  const tmp = makeTempDir(t);
+  writeJson(tmp, "automation.json", {
+    schemaVersion: 1,
+    stages: { "diff-partitioning": { skipPaths: ["captures/*/raw/**"] } },
+  });
+  const records = [
+    { names: ["captures/talk/notes.md"], status: "M" },
+    { names: ["src/run.mjs", "captures/talk/raw/run.mjs"], status: "R090" },
+    { names: ["captures/a/raw/b.txt", "captures/talk/raw/b.txt"], status: "R090" },
+    { names: ["captures/talk/raw/page.html"], status: "M" },
+  ];
+  const reviewed = ["captures/talk/notes.md", "captures/talk/raw/run.mjs"];
+  const leftOut = ["captures/talk/raw/b.txt", "captures/talk/raw/page.html"];
+  const pathsOutputFile = path.join(tmp, "paths.txt");
+  const contextOutDir = path.join(tmp, "context");
+  const rawRecord = ({ names, status }: (typeof records)[number], i: number) =>
+    `:100644 100644 ${i}1 ${i}2 ${status}\0${names.join("\0")}\0`;
+  const numstatRecord = ({ names }: (typeof records)[number]) =>
+    `1\t1\t${names.length > 1 ? "\0" : ""}${names.join("\0")}\0`;
+  const diff = {
+    rawFile: writeFile(tmp, "raw.txt", records.map(rawRecord).join("")),
+    numstatFile: writeFile(tmp, "numstat.txt", records.map(numstatRecord).join("")),
+  };
+
+  await run(tmp, "select-diff-paths", { ...diff, pathsOutputFile });
+  assert.equal(read(pathsOutputFile), `${reviewed.join("\0")}\0`);
+
+  await run(tmp, "partition-pr-diff", { ...diff, contextOutDir, requireFullPatches: false });
+  const summary = JSON.parse(read(path.join(contextOutDir, "partition-summary.json")));
+  assert.deepEqual(summary.partitions[0].requiredFilesReviewed, reviewed);
+  const unseen = summary.unseen_files.map(({ filename }: { filename: string }) => filename);
+  assert.deepEqual(
+    leftOut.filter((name) => !unseen.includes(name)),
+    [],
+  );
+});

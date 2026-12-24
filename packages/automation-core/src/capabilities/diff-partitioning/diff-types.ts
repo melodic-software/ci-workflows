@@ -6,6 +6,7 @@ export type DiffFileCategory =
   | "copy_unchanged"
   | "generated_media"
   | "marked_vendored"
+  | "skipped_path"
   | "binary"
   | "submodule";
 
@@ -23,6 +24,7 @@ export interface DiffFileInput {
   readonly isBinary?: boolean | undefined;
   readonly isSubmodule?: boolean | undefined;
   readonly isMarkedVendored?: boolean | undefined;
+  readonly isSkippedPath?: boolean | undefined;
 }
 
 export type DiffCoverageMode = "full" | "partitioned" | "risk-prioritized";

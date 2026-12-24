@@ -37,6 +37,7 @@ export interface CombinedDiffFile {
   readonly isBinary: boolean;
   readonly isSubmodule: boolean;
   readonly isMarkedVendored?: boolean | undefined;
+  readonly isSkippedPath?: boolean | undefined;
 }
 
 const TIER_A_PATTERNS = [
@@ -74,9 +75,11 @@ function directoryGroupFor(filename: string): string {
   return `${parts[0]}/${parts[1]}`;
 }
 
-function contentCategoryFor({ filename, isMarkedVendored }: DiffFileInput): DiffFileCategory {
+function contentCategoryFor(entry: DiffFileInput): DiffFileCategory {
+  const { filename, isMarkedVendored, isSkippedPath } = entry;
   if (GENERATED_MEDIA_PATTERNS.some((re) => re.test(filename))) return "generated_media";
-  return isMarkedVendored && VENDOR_FOLDER.test(filename) ? "marked_vendored" : "reviewable";
+  if (isMarkedVendored && VENDOR_FOLDER.test(filename)) return "marked_vendored";
+  return isSkippedPath ? "skipped_path" : "reviewable";
 }
 
 function categoryFor(entry: DiffFileInput, contentCategory: DiffFileCategory): DiffFileCategory {
