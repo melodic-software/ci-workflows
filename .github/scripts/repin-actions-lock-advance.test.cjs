@@ -688,6 +688,26 @@ test("a newly synced workflow brings what its ci-workflows action uses, whether 
   }
 });
 
+test("a newly synced workflow registers when ci-workflows main moves again during the run", (t) => {
+  const added = ".github/workflows/on-schedule.yml";
+  const latest = "3".repeat(40);
+  const result = advance(t, {
+    files: { [added]: `steps:\n  - uses: ${CI}\n` },
+    managedWorkflows: [added],
+    upstreamFromFirstReadOf: { [added]: { [CI]: { commit: latest, uses: [SETUP] } } },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, "");
+  assert.equal(result.output, "changed=true\nci-workflows-advanced=true\n");
+  assert.equal(
+    result.after,
+    renderLock({
+      workflows: { ...COMMITTED.workflows, [added]: [CI] },
+      dependencies: { ...COMMITTED.dependencies, [CI]: { commit: latest, uses: [SETUP] } },
+    }),
+  );
+});
+
 test("a newly synced workflow registers while an official action ci-workflows uses still waits", (t) => {
   const added = ".github/workflows/on-schedule.yml";
   const result = advanceOfficial(

@@ -354,6 +354,17 @@ register_added_workflows() {
   relock_synced_workflows "${added_args[@]}"
 }
 
+register_while_own_head_may_move() {
+  if [[ "$own" == true ]]; then
+    if (
+      failures=/dev/null
+      register_added_workflows
+    ) 2>&3; then return 0; fi
+    advance_own
+  fi
+  (register_added_workflows)
+}
+
 advance_own() {
   prepare_tool
   if ! grep -qiF -- "$repository@" "$scratch/base"; then
@@ -485,7 +496,7 @@ run_advance() {
   (drop_retired_workflows) || failed=1
   [[ "$own" == false ]] || advance_own
   if ((${#added_workflows[@]} > 0)); then
-    if (register_added_workflows); then
+    if register_while_own_head_may_move; then
       workflows+=("${added_workflows[@]}")
     else
       failed=1
