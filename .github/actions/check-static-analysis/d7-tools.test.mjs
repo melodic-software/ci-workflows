@@ -190,6 +190,7 @@ test("biome keeps a standards rule for the change that turns it off in the root 
 const UNFORMATTED = {
   "src/biomes.json": '{"a":1}',
   "src/data.json": '{"a":1}',
+  "src/page.htm": "<p>a</p  >",
   "src/page.html": "<p>a</p  >",
   "src/settings.jsonc": '{"a":1}',
   "src/style.css": "a{color:red}",
