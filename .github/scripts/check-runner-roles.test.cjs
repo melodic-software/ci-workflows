@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
-const { checkRunnerRoles, main } = require("./check-runner-roles.cjs");
+const { checkRunnerRoles, loadRunnerRolesCatalog, main } = require("./check-runner-roles.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -137,6 +137,13 @@ test("a hosted role's variable holds a GitHub label; the other roles may leave",
   });
   accepts(job(named("LIGHT")), {
     variables: { ...VARIABLES, RUNNER_ROLE_BUILD: other },
+  });
+  accepts(job(named("LIGHT")), {
+    variables: {
+      ...VARIABLES,
+      RUNNER_ROLE_HOSTED_BUILD: "ubuntu-24.04-arm",
+      RUNNER_ROLE_HOSTED_LIGHT: "ubuntu-24.04-arm",
+    },
   });
 });
 
@@ -402,12 +409,116 @@ test("run-checks checks the roles on every run, and keeps variables out of publi
   const step = workflow.jobs["run-checks"].steps.find(({ id }) => id === "runner_roles");
   assert.equal(step.if, `\${{ !cancelled() && github.repository_owner == 'melodic-software' }}`);
   assert.deepEqual(step.with, {
-    variables: `\${{ github.event.repository.private && toJSON(vars) || '' }}`,
+    variables: `\${{ github.event.repository.visibility != 'public' && toJSON(vars) || '' }}`,
+    "standards-root": `\${{ steps.standards.outputs.path }}`,
   });
   const action = parseWorkflow(
     fs.readFileSync(path.join(REPO_ROOT, ".github/actions/check-runner-roles/action.yml"), "utf8"),
   );
   assert.equal(action.inputs.visibility.default, `\${{ github.event.repository.visibility }}`);
+  assert.equal(action.inputs.strict.default, "false");
+  assert.equal(action.inputs["standards-root"].default, "");
+});
+
+test("strict mode requires exact SSOT fallbacks and works through INPUT_STRICT", () => {
+  for (const role of ["LIGHT", "HOSTED_LIGHT"]) {
+    refuses(
+      job(named(role, "ubuntu-24.04")),
+      new RegExp(`falls back to 'ubuntu-24\\.04'; ${role} falls back to 'ubuntu-slim'`, "u"),
+      { strict: true },
+    );
+    accepts(job(named(role, "ubuntu-slim")), { strict: true });
+  }
+  const root = makeRepository(job(named("LIGHT", "ubuntu-24.04")));
+  const lines = [];
+  assert.equal(
+    main(
+      {
+        INPUT_ROOT: root,
+        INPUT_VISIBILITY: "internal",
+        INPUT_VARIABLES: JSON.stringify(VARIABLES),
+        INPUT_STRICT: "true",
+      },
+      (line) => lines.push(line),
+    ),
+    1,
+  );
+  assert.match(lines[0], /falls back to 'ubuntu-24\.04'; LIGHT falls back to 'ubuntu-slim'/u);
+});
+
+test("jobLine locates jobs with trailing comments, quotes, and 4-space indentation", () => {
+  const root = makeTemporaryDirectory("check-runner-roles-lines-");
+  const directory = path.join(root, ".github/workflows");
+  fs.mkdirSync(directory, { recursive: true });
+  fs.writeFileSync(
+    path.join(directory, "ci.yml"),
+    [
+      "name: CI",
+      "on: push",
+      "jobs: # workflow jobs",
+      "    'quoted-job': # inline comment",
+      "      runs-on: ubuntu-latest",
+      "      steps:",
+      "        - run: echo",
+      "",
+    ].join("\n"),
+  );
+  const { findings } = checkRunnerRoles({ root, isPublic: true });
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].line, 4);
+});
+
+test("loads role capabilities and model secret groups from standards runner-roles.json", () => {
+  const standardsRoot = makeTemporaryDirectory("check-runner-roles-ssot-");
+  const catalogFile = path.join(standardsRoot, "components/runner-roles/runner-roles.json");
+  fs.mkdirSync(path.dirname(catalogFile), { recursive: true });
+  fs.writeFileSync(
+    catalogFile,
+    JSON.stringify({
+      schemaVersion: 2,
+      roles: [
+        {
+          role: "LIGHT",
+          defaultRunner: "ubuntu-slim",
+          credentialsAllowed: false,
+          capabilities: {
+            compute: "small",
+            containers: false,
+            trustBoundary: "movable",
+          },
+        },
+        {
+          role: "AGENT",
+          defaultRunner: "ubuntu-24.04",
+          credentialsAllowed: false,
+          capabilities: {
+            compute: "standard",
+            containers: false,
+            trustBoundary: "movable",
+            allowedSecretGroups: ["modelCredentials"],
+          },
+        },
+      ],
+      secretGroups: {
+        modelCredentials: ["CUSTOM_SSOT_MODEL_TOKEN"],
+      },
+    }),
+  );
+
+  const catalog = loadRunnerRolesCatalog({ standardsRoot, strict: true });
+  assert.equal(catalog.source, catalogFile);
+  assert.equal(catalog.modelSecrets.has("CUSTOM_SSOT_MODEL_TOKEN"), true);
+  assert.equal(catalog.modelSecrets.has("OPENAI_API_KEY"), false);
+  accepts(withEnv("AGENT", `\${{ secrets.CUSTOM_SSOT_MODEL_TOKEN }}`), {
+    standardsRoot,
+    isPublic: true,
+    variables: {},
+  });
+  refuses(withEnv("AGENT", `\${{ secrets.OPENAI_API_KEY }}`), /secret OPENAI_API_KEY/u, {
+    standardsRoot,
+    isPublic: true,
+    variables: {},
+  });
 });
 
 test("no shared workflow has a runner input", () => {

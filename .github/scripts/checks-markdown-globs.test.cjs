@@ -18,15 +18,13 @@ function readRepo(relativePath) {
 }
 
 const checks = parseWorkflow(readRepo(".github/workflows/run-checks.yml"));
-const markdownAction = parseWorkflow(
-  readRepo(".github/actions/markdownlint/action.yml"),
-);
+const markdownAction = parseWorkflow(readRepo(".github/actions/markdownlint/action.yml"));
 const markdownRunner = readRepo(".github/actions/markdownlint/run.sh");
 const flatten = (steps) =>
   steps.flatMap((step) => (step.parallel ? flatten(step.parallel) : [step]));
-const markdownStep = flatten(
-  checks.jobs["run-repo-code-checks"]?.steps ?? [],
-).find((step) => step.id === "markdown");
+const markdownStep = flatten(checks.jobs["run-repo-code-checks"]?.steps ?? []).find(
+  (step) => step.id === "markdown",
+);
 const optionsJsonInput = checks.on.workflow_call.inputs["options-json"];
 
 const BASE_GLOB = "**/*.md";
@@ -39,9 +37,7 @@ const DOTFILES_EXTRA = [
 assert.ok(markdownStep !== undefined, "run-checks.yml has no markdown step");
 
 function wordSplit(value) {
-  const readLine = /^read -r -d '' -a globs <<<"\$GLOBS" \|\| true$/mu.exec(
-    markdownRunner,
-  );
+  const readLine = /^read -r -d '' -a globs <<<"\$GLOBS" \|\| true$/mu.exec(markdownRunner);
   assert.ok(readLine, "the composite no longer word-splits globs with read -a");
   const script = [
     "set -euo pipefail",
@@ -111,14 +107,8 @@ test("check-static-analysis installs Go on demand with cache disabled for ubuntu
     String(step.uses ?? "").startsWith("actions/setup-go@"),
   );
   assert.ok(setupGoStep, "check-static-analysis must include actions/setup-go");
-  assert.equal(
-    setupGoStep.if,
-    `\${{ steps.probe.outputs.needs-go == 'true' }}`,
-  );
-  assert.equal(
-    setupGoStep.with?.["go-version-file"],
-    `\${{ steps.probe.outputs.go-mod-path }}`,
-  );
+  assert.equal(setupGoStep.if, `\${{ steps.probe.outputs.needs-go == 'true' }}`);
+  assert.equal(setupGoStep.with?.["go-version-file"], `\${{ steps.probe.outputs.go-mod-path }}`);
   assert.equal(String(setupGoStep.with?.cache), "false");
 });
 
@@ -176,10 +166,7 @@ test("checks that run repository code have their own job", () => {
     "pull-requests": "read",
   });
   assert.equal(repoCodeJob["runs-on"], job("run-checks")["runs-on"]);
-  assert.equal(
-    repoCodeJob["timeout-minutes"],
-    job("run-checks")["timeout-minutes"],
-  );
+  assert.equal(repoCodeJob["timeout-minutes"], job("run-checks")["timeout-minutes"]);
 });
 
 test("both check jobs add the shipped path filters to the caller's", () => {
@@ -197,8 +184,7 @@ test("both check jobs add the shipped path filters to the caller's", () => {
 });
 
 test("the typos and editorconfig checks receive the resolved exclusions", () => {
-  const options = (id) =>
-    flatten(job("run-checks").steps).find((step) => step.id === id).with;
+  const options = (id) => flatten(job("run-checks").steps).find((step) => step.id === id).with;
   assert.deepEqual(options("typos"), {
     "options-json": `\${{ steps.opts.outputs.typos-options-json }}`,
   });
@@ -208,8 +194,7 @@ test("the typos and editorconfig checks receive the resolved exclusions", () => 
 });
 
 const ALLOWED_ACTIONS = {
-  "actions/checkout": (step) =>
-    String(step.with?.["persist-credentials"]) === "false",
+  "actions/checkout": (step) => String(step.with?.["persist-credentials"]) === "false",
   "actions/github-script": (_step, callers) =>
     [
       "job > $/.github/actions/detect-changes",
@@ -220,12 +205,9 @@ const ALLOWED_ACTIONS = {
   "actions/cache/save": (_step, callers) =>
     callers.join(" > ") ===
       "job > $/.github/actions/lychee-offline[save-cache=false] > $/.github/actions/install-lychee" ||
-    callers.join(" > ") ===
-      "job > $/.github/actions/setup-check-tool-cache[mode=restore]",
-  "astral-sh/setup-uv": (step) =>
-    String(step.with?.["enable-cache"]) === "false",
-  "actions/setup-dotnet": (step) =>
-    String(step.with?.cache ?? "false") === "false",
+    callers.join(" > ") === "job > $/.github/actions/setup-check-tool-cache[mode=restore]",
+  "astral-sh/setup-uv": (step) => String(step.with?.["enable-cache"]) === "false",
+  "actions/setup-dotnet": (step) => String(step.with?.cache ?? "false") === "false",
   "actions/setup-go": (step) => String(step.with?.cache ?? "true") === "false",
 };
 
@@ -244,15 +226,11 @@ function inspectStepAction(step, callers) {
   if (step.uses.startsWith("$/.github/actions/")) {
     const action = parseWorkflow(readRepo(`${step.uses.slice(2)}/action.yml`));
     return action.runs.using === "composite"
-      ? disallowedActions(action.runs.steps, [
-          ...callers,
-          formatActionTag(step),
-        ])
+      ? disallowedActions(action.runs.steps, [...callers, formatActionTag(step)])
       : [`${step.uses}: ${action.runs.using} action`];
   }
   const name = step.uses.split("@")[0];
-  return Object.hasOwn(ALLOWED_ACTIONS, name) &&
-    ALLOWED_ACTIONS[name](step, callers)
+  return Object.hasOwn(ALLOWED_ACTIONS, name) && ALLOWED_ACTIONS[name](step, callers)
     ? []
     : [`${callers.at(-1)}: ${step.name ?? step.uses}`];
 }
@@ -284,26 +262,15 @@ test("the repository-code job enforces read-only cache mode and restores shared 
   const toolCacheAction = parseWorkflow(
     readRepo(".github/actions/setup-check-tool-cache/action.yml"),
   );
-  assert.equal(
-    toolCacheSteps[0].with?.mode ?? toolCacheAction.inputs.mode.default,
-    "restore",
-  );
+  assert.equal(toolCacheSteps[0].with?.mode ?? toolCacheAction.inputs.mode.default, "restore");
   assert.deepEqual(
-    Object.keys(checks).sort(),
+    Object.keys(checks).sort((a, b) => a.localeCompare(b)),
     ["jobs", "name", "on", "permissions"],
     "the workflow has only a name, triggers, permissions and jobs",
   );
   assert.deepEqual(
-    Object.keys(repoCodeJob).sort(),
-    [
-      "cache-mode",
-      "name",
-      "outputs",
-      "permissions",
-      "runs-on",
-      "steps",
-      "timeout-minutes",
-    ],
+    Object.keys(repoCodeJob).sort((a, b) => a.localeCompare(b)),
+    ["cache-mode", "name", "outputs", "permissions", "runs-on", "steps", "timeout-minutes"],
     "the job has only a name, runner, cache-mode, timeout, permissions, outputs and steps",
   );
   for (const step of steps.slice(0, parallelIndex)) {
@@ -333,10 +300,7 @@ test("the repository-code job enforces read-only cache mode and restores shared 
     "setup-check-tool-cache mode: save is disallowed in run-repo-code-checks",
   );
   const flagged = disallowedActions([{ uses: "$/.github/actions/actionlint" }]);
-  assert.ok(
-    flagged.length > 0,
-    "the check would notice a composite that saves",
-  );
+  assert.ok(flagged.length > 0, "the check would notice a composite that saves");
   for (const entry of flagged) {
     assert.match(entry, /^\$\/\.github\/actions\/actionlint: /u);
   }
@@ -384,24 +348,11 @@ test("the repository-code job enforces read-only cache mode and restores shared 
       { name: "h", uses: "actions/setup-go@v7", with: {} },
       { parallel: [{ parallel: [{ name: "i", uses: "actions/cache@v5" }] }] },
     ]),
-    [
-      "job: a",
-      "job: b",
-      "job: c",
-      "job: d",
-      "job: e",
-      "job: f",
-      "job: g",
-      "job: h",
-      "job: i",
-    ],
+    ["job: a", "job: b", "job: c", "job: d", "job: e", "job: f", "job: g", "job: h", "job: i"],
     "the check would notice an action it doesn't allow",
   );
   assert.equal(
-    ALLOWED_ACTIONS["actions/github-script"]({}, [
-      "job",
-      "$/.github/actions/markdownlint",
-    ]),
+    ALLOWED_ACTIONS["actions/github-script"]({}, ["job", "$/.github/actions/markdownlint"]),
     false,
     "github-script runs only inside detect-changes and run-automation-script",
   );
@@ -428,16 +379,9 @@ test("the repository-code job enforces read-only cache mode and restores shared 
 test("each job publishes its own trace span and telemetry artifact", () => {
   const published = ["run-checks", "run-repo-code-checks"].map((name) => {
     const { steps } = job(name);
-    const options = steps.find((step) => step.id === "emit-telemetry").with[
-      "options-json"
-    ];
-    const field = (key) =>
-      new RegExp(`"${key}":"([a-z-]+)"`, "u").exec(options)?.[1];
-    assert.equal(
-      field("stage"),
-      steps.find((step) => step.id === "trace").with.stage,
-      name,
-    );
+    const options = steps.find((step) => step.id === "emit-telemetry").with["options-json"];
+    const field = (key) => new RegExp(`"${key}":"([a-z-]+)"`, "u").exec(options)?.[1];
+    assert.equal(field("stage"), steps.find((step) => step.id === "trace").with.stage, name);
     return {
       stage: field("stage"),
       task: field("task-name"),
@@ -467,9 +411,7 @@ test("run-checks compares with the base branch after the read-only checks, then 
     steps
       .slice(steps.findIndex((step) => step.parallel))
       .filter(
-        (step) =>
-          step.parallel ||
-          (step["continue-on-error"] && step.id !== "emit-telemetry"),
+        (step) => step.parallel || (step["continue-on-error"] && step.id !== "emit-telemetry"),
       )
       .map((step) => step.id ?? step.parallel.map(({ id }) => id)),
     [
@@ -495,24 +437,18 @@ test("run-checks compares with the base branch after the read-only checks, then 
       "actions_lock",
       "runner_roles",
       "workflow_policies",
+      "policy_literals",
     ],
   );
 });
 
 test("the shell files that shellGlobs adds are format-checked too", () => {
-  const shfmt = flatten(job("run-repo-code-checks").steps).find(
-    (step) => step.id === "shfmt",
-  );
+  const shfmt = flatten(job("run-repo-code-checks").steps).find((step) => step.id === "shfmt");
   assert.deepEqual(shfmt.with, {
     "extra-globs": `\${{ steps.opts.outputs.shell-globs }}`,
   });
-  const action = parseWorkflow(
-    readRepo(".github/actions/check-shfmt/action.yml"),
-  );
-  assert.equal(
-    action.runs.steps[0].env.EXTRA_GLOBS,
-    `\${{ inputs.extra-globs }}`,
-  );
+  const action = parseWorkflow(readRepo(".github/actions/check-shfmt/action.yml"));
+  assert.equal(action.runs.steps[0].env.EXTRA_GLOBS, `\${{ inputs.extra-globs }}`);
 });
 
 test("each job checks out and sets up Node first, and fails when its checks fail", () => {
@@ -523,9 +459,7 @@ test("each job checks out and sets up Node first, and fails when its checks fail
       ["actions/checkout", "$/.github/actions/setup-pinned-node"],
       name,
     );
-    const enforce = steps.find(
-      (step) => step.name === "Enforce checks outcome",
-    );
+    const enforce = steps.find((step) => step.name === "Enforce checks outcome");
     assert.equal(
       enforce?.if,
       `\${{ !cancelled() && steps.outcome.outputs.outcome != 'success' }}`,
@@ -542,11 +476,7 @@ test("each job checks out and sets up Node first, and fails when its checks fail
       assert.equal(status, 1, name);
       assert.match(stdout, expected, name);
     }
-    assert.deepEqual(
-      enforce.env,
-      { RESULT: `\${{ steps.outcome.outputs.result-json }}` },
-      name,
-    );
+    assert.deepEqual(enforce.env, { RESULT: `\${{ steps.outcome.outputs.result-json }}` }, name);
     assert.equal(enforce["continue-on-error"], undefined, name);
   }
 });
@@ -554,8 +484,7 @@ test("each job checks out and sets up Node first, and fails when its checks fail
 test("run-checks keeps the trimmed shared tool cache save gate", () => {
   const save = checks.jobs["run-checks"].steps.filter(
     (step) =>
-      step.uses === "$/.github/actions/setup-check-tool-cache" &&
-      step.with?.mode === "save",
+      step.uses === "$/.github/actions/setup-check-tool-cache" && step.with?.mode === "save",
   );
   assert.equal(save.length, 1);
   assert.equal(
@@ -567,9 +496,7 @@ test("run-checks keeps the trimmed shared tool cache save gate", () => {
 function outcomeFor(jobs) {
   const expression = checks.on.workflow_call.outputs.outcome.value
     .replace(/^\$\{\{|\}\}$/gu, "")
-    .replace(/jobs\.([a-z-]+)\.outputs\.outcome/gu, (_, job) =>
-      JSON.stringify(jobs[job]),
-    )
+    .replace(/jobs\.([a-z-]+)\.outputs\.outcome/gu, (_, job) => JSON.stringify(jobs[job]))
     .replace(/([!=])=/gu, "$1==")
     .replaceAll("'", '"');
   assert.match(expression, /^[\s"a-z=&|()-]+$/u);
@@ -596,19 +523,13 @@ test("the workflow outcome is success only when both jobs report success", () =>
 test("each job stages the outcome of every check step it runs, and only those", () => {
   for (const job of ["run-checks", "run-repo-code-checks"]) {
     const steps = checks.jobs[job].steps.flatMap((s) => s.parallel ?? [s]);
-    const staged = Object.values(
-      steps.find((step) => step.id === "stage-outcome").env,
-    ).join(" ");
+    const staged = Object.values(steps.find((step) => step.id === "stage-outcome").env).join(" ");
     const checkIds = steps
       .filter((s) => s["continue-on-error"] && s.id !== "emit-telemetry")
       .map((s) => s.id);
     assert.ok(checkIds.length > 0, job);
     for (const id of checkIds) {
-      assert.match(
-        staged,
-        new RegExp(`steps\\.${id}\\.outcome`, "u"),
-        `${job}: ${id}`,
-      );
+      assert.match(staged, new RegExp(`steps\\.${id}\\.outcome`, "u"), `${job}: ${id}`);
     }
     for (const [, id] of staged.matchAll(/steps\.([a-z_]+)\./gu)) {
       assert.ok(
@@ -617,8 +538,7 @@ test("each job stages the outcome of every check step it runs, and only those", 
       );
     }
   }
-  const stage = (job) =>
-    checks.jobs[job].steps.find((step) => step.id === "stage-outcome").env;
+  const stage = (job) => checks.jobs[job].steps.find((step) => step.id === "stage-outcome").env;
   for (const key of [
     "MARKDOWN",
     "LYCHEE_OFFLINE",
@@ -648,12 +568,8 @@ test("the dependency scan runs in run-checks and the other static-analysis tools
   const out = resolve({ rootDir: repoRoot, optionsJson: "{}" });
   const tools = (key) => JSON.parse(out[key]).tools.split(",");
   assert.deepEqual(tools("osv-scanner-options-json"), ["osv-scanner"]);
-  assert.equal(
-    tools("repo-code-static-analysis-options-json").includes("osv-scanner"),
-    false,
-  );
-  const step = (job, id) =>
-    checks.jobs[job].steps.find((candidate) => candidate.id === id);
+  assert.equal(tools("repo-code-static-analysis-options-json").includes("osv-scanner"), false);
+  const step = (job, id) => checks.jobs[job].steps.find((candidate) => candidate.id === id);
   assert.equal(
     step("run-checks", "osv_scanner").with["options-json"],
     `\${{ steps.opts.outputs.osv-scanner-options-json }}`,
@@ -667,13 +583,7 @@ test("the dependency scan runs in run-checks and the other static-analysis tools
 async function loadResolveOptions() {
   const mod = await import(
     pathToFileURL(
-      path.join(
-        repoRoot,
-        ".github",
-        "actions",
-        "resolve-run-checks-options",
-        "resolve.ts",
-      ),
+      path.join(repoRoot, ".github", "actions", "resolve-run-checks-options", "resolve.ts"),
     ).href
   );
   return mod.resolveRunChecksOptions;
@@ -681,10 +591,7 @@ async function loadResolveOptions() {
 
 test("the markdown step forwards resolved globs and repeats the composite default", () => {
   assert.equal(markdownAction.inputs.globs.default, BASE_GLOB);
-  assert.equal(
-    markdownStep.with.globs,
-    `\${{ steps.opts.outputs.markdown-globs }}`,
-  );
+  assert.equal(markdownStep.with.globs, `\${{ steps.opts.outputs.markdown-globs }}`);
 });
 
 test("an empty extra value resolves to the composite default only", async () => {
@@ -706,16 +613,11 @@ test("dotfiles template paths are appended after the composite default", async (
     }),
   })["markdown-globs"];
   assert.equal(forwarded, `${BASE_GLOB} ${DOTFILES_EXTRA}`);
-  assert.deepEqual(wordSplit(forwarded), [
-    BASE_GLOB,
-    ...DOTFILES_EXTRA.split(" "),
-  ]);
+  assert.deepEqual(wordSplit(forwarded), [BASE_GLOB, ...DOTFILES_EXTRA.split(" ")]);
 });
 
 test("the policies run in a private repository, or one with a runner policy file, without run-zizmor", () => {
-  const step = job("run-checks").steps.find(
-    ({ id }) => id === "workflow_policies",
-  );
+  const step = job("run-checks").steps.find(({ id }) => id === "workflow_policies");
   for (const [zizmor, enforced, skipped, runs, policies] of [
     ["false", "runner-policy", "", true, "runner-policy"],
     ["false", "runner-policy", ",typos,zizmor,", false],
@@ -734,18 +636,13 @@ test("the policies run in a private repository, or one with a runner policy file
     assert.equal(Boolean(evaluate(step.if, contexts)), runs, name);
     if (!runs) continue;
     assert.equal(evaluate(step.with.policies, contexts), policies, name);
-    assert.equal(
-      evaluate(step.with["enforced-policies"], contexts),
-      enforced,
-      name,
-    );
+    assert.equal(evaluate(step.with["enforced-policies"], contexts), enforced, name);
   }
 });
 
 test("workflow policies that do not finish fail the job unless every policy is advisory", () => {
   const { steps } = job("run-checks");
-  const staged = steps.find((step) => step.id === "stage-outcome").env
-    .WORKFLOW_POLICIES;
+  const staged = steps.find((step) => step.id === "stage-outcome").env.WORKFLOW_POLICIES;
   const warning = steps.find(
     (step) => step.name === "Warn that the advisory policies did not finish",
   );
@@ -784,9 +681,7 @@ test("every outcome a job stages reaches the evaluation, so a failure counts", a
       assert.ok(CONFIG_PATH && OUTCOME_PAYLOAD, name);
       const payload = path.join(directory, `${name}.json`);
       stageWorkflowPayload("checks-outcome-payload", {
-        ...Object.fromEntries(
-          Object.keys(outcomes).map((key) => [key, "failure"]),
-        ),
+        ...Object.fromEntries(Object.keys(outcomes).map((key) => [key, "failure"])),
         OUTCOME_PAYLOAD: payload,
       });
       const staged = JSON.parse(fs.readFileSync(payload, "utf8")).outcomes;

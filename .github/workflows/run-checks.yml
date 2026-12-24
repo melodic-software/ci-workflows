@@ -246,7 +246,8 @@ jobs:
         timeout-minutes: 5
         uses: $/.github/actions/check-runner-roles
         with:
-          variables: ${{ github.event.repository.private && toJSON(vars) || '' }}
+          variables: ${{ github.event.repository.visibility != 'public' && toJSON(vars) || '' }}
+          standards-root: ${{ steps.standards.outputs.path }}
       - name: Check runner, concurrency and naming policies
         id: workflow_policies
         if: ${{ (steps.opts.outputs.zizmor == 'true' || steps.opts.outputs.enforced-policies != '') && !contains(steps.detect.outputs.skipped, ',zizmor,') }}
@@ -262,6 +263,15 @@ jobs:
         shell: bash
         run: >-
           echo "::warning title=Workflow policies::The runner, concurrency and naming policies did not finish, so this run does not judge them. Fix what the policy step above reports, or re-run the job after a download error. Not a fix: removing the check."
+      - name: Check policy literals, magic IDs and vars registry
+        id: policy_literals
+        if: ${{ !cancelled() && github.repository_owner == 'melodic-software' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: $/.github/actions/check-policy-literals
+        with:
+          mode: advisory
+          standards-root: ${{ steps.standards.outputs.path }}
       - name: Stage check outcomes payload
         id: stage-outcome
         if: ${{ !cancelled() }}
@@ -293,6 +303,7 @@ jobs:
           ACTIONS_LOCK: ${{ steps.actions_lock.outcome }}
           RUNNER_ROLES: ${{ steps.runner_roles.outcome }}
           WORKFLOW_POLICIES: ${{ steps.opts.outputs.workflow-policies == 'advisory' && steps.opts.outputs.enforced-policies == '' && steps.workflow_policies.outcome == 'failure' && 'skipped' || steps.workflow_policies.outcome }}
+          POLICY_LITERALS: ${{ steps.policy_literals.outcome }}
           OUTCOME_PAYLOAD: ${{ runner.temp }}/automation-checks-outcome.json
         with:
           runner: bash

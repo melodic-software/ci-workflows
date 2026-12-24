@@ -1,0 +1,40 @@
+name: Maintenance Ecosystem Radar
+
+on:
+  schedule:
+    - cron: '0 9 1 1,4,7,10 *'
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Run the radar scanner and write the job summary without opening or updating an issue.
+        type: boolean
+        default: false
+      standards-ref:
+        description: Git ref of melodic-software/standards to read the ecosystem-radar component from.
+        type: string
+        default: main
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  scan-ecosystem-radar:
+    name: Scan Quarterly Ecosystem Radar
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 15
+    cache-mode: none
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Run quarterly tooling and ecosystem radar
+        uses: $/.github/actions/run-ecosystem-radar
+        with:
+          standards-ref: ${{ inputs.standards-ref || 'main' }}
+          dry-run: ${{ inputs.dry-run || false }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}

@@ -64,6 +64,7 @@ workflows:
     '.github/workflows/maintenance-delete-stale-branches.yml':
         - 'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333'
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
+    '.github/workflows/maintenance-ecosystem-radar.yml': []
     '.github/workflows/maintenance-file-dead-links.yml':
         - 'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333'
     '.github/workflows/maintenance-file-recurring-issues.yml':
