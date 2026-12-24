@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 # shellcheck source=../_shared/lint-runner-test-helpers.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../_shared/lint-runner-test-helpers.sh"

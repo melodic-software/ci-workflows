@@ -137,7 +137,7 @@ function describeFormatFix(cwd, invocation, file) {
     `printf %s ${quoteConfig({ root: true, extends: layers }, folders)} >"$config"`,
     `biome format --write --config-path="$config" -- ${shellQuote(file)}`,
   ].join(" && ");
-  return `File is not formatted. Fix: run \`${command}\` with Biome ${PINNED_BIOME_VERSION} on PATH and STANDARDS_DIR set to a checkout of melodic-software/standards. Not a fix: excluding the file or turning Biome off.`;
+  return `File is not formatted. Fix: run \`${command}\` with Biome ${PINNED_BIOME_VERSION} on PATH and STANDARDS_DIR set to a checkout of melodic-software/standards. Not a fix: a biome-ignore comment, excluding the file or turning Biome off.`;
 }
 
 const HIDDEN_FILE_MESSAGE =
