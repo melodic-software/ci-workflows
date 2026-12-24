@@ -18,7 +18,10 @@ import { fetchIssueComments } from "./automation-work-queue.mjs";
 const MAX_COMMENTS = 30;
 const MAX_COMMENT_BODY_CHARS = 4000;
 const TRUNCATION_SUFFIX = "\n[text after this point removed]";
-const INVESTIGATION_SUMMARY_MARKERS = ["<!-- automation-investigation-summary -->"];
+const INVESTIGATION_SUMMARY_MARKERS = [
+  "<!-- automation-research -->",
+  "<!-- automation-investigation-summary -->",
+];
 
 export function truncateCommentBody(raw) {
   const text = typeof raw === "string" ? raw : "";
@@ -57,7 +60,7 @@ export async function stageInvestigationContext({ github, context, core, env = p
     kind: "investigation",
     issue_number: issueNumber,
     command_label: env.COMMAND_LABEL,
-    investigation_branch: env.INVESTIGATION_BRANCH,
+    ...(env.INVESTIGATION_BRANCH ? { investigation_branch: env.INVESTIGATION_BRANCH } : {}),
     ...readIssueText(corePkg, issue, core, trustedList),
     labels: readLabelNames(issue.labels),
     comments,
@@ -261,21 +264,6 @@ export async function emitInvestigationEvents({ github, context, core, env = pro
       "utf8",
     );
   }
-}
-
-export async function pruneInvestigationBranch({ github, context, core, env = process.env }) {
-  let pruned = "false";
-  try {
-    await github.rest.git.deleteRef({
-      ...context.repo,
-      ref: `heads/${env.INVESTIGATION_BRANCH}`,
-    });
-    pruned = "true";
-  } catch (error) {
-    if (error.status !== 422 && error.status !== 404) throw error;
-  }
-  core.setOutput("pruned", pruned);
-  return { pruned };
 }
 
 export async function checkOpenDependabotPrs({ github, context, core }) {

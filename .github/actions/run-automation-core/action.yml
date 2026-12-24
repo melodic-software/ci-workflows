@@ -106,6 +106,12 @@ outputs:
   investigation-branch-prefix:
     description: Configured investigation branch prefix.
     value: ${{ steps.run.outputs.investigation-branch-prefix }}
+  discovery-cross-repo-read:
+    description: "`true` when discovery stages may read cross-repo context."
+    value: ${{ steps.run.outputs.discovery-cross-repo-read }}
+  discovery-strict-clean-room:
+    description: "`true` when discovery stages disable read-only web access."
+    value: ${{ steps.run.outputs.discovery-strict-clean-room }}
   simplify-trigger:
     description: Configured simplification cadence trigger.
     value: ${{ steps.run.outputs.simplify-trigger }}
@@ -221,8 +227,11 @@ outputs:
     description: Numeric deterministic merge-risk score (`0` to `100`).
     value: ${{ steps.run.outputs.merge-risk-score }}
   merge-risk-escalated:
-    description: "`true` when deterministic merge-risk requires LLM escalation."
+    description: "`true` when deterministic merge-risk requires human/LLM escalation."
     value: ${{ steps.run.outputs.merge-risk-escalated }}
+  merge-risk-escalation-reasons:
+    description: JSON array of deterministic merge-risk escalation reasons.
+    value: ${{ steps.run.outputs.merge-risk-escalation-reasons }}
   high-risk-files:
     description: JSON array of matched high-risk file paths.
     value: ${{ steps.run.outputs.high-risk-files }}

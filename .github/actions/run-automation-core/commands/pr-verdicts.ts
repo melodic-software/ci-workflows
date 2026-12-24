@@ -86,6 +86,7 @@ function handleScoreMergeRisk(ctx: CommandExecutionContext): CommandResult {
       "merge-risk-tier": assessment.tier,
       "merge-risk-score": String(assessment.score),
       "merge-risk-escalated": String(assessment.escalateToLlm),
+      "merge-risk-escalation-reasons": JSON.stringify(assessment.escalationReasons),
       "high-risk-files": JSON.stringify(highRiskFiles),
       "security-sensitive": String(
         isSecuritySensitiveChange({
@@ -286,6 +287,8 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     ...(incrementalPlan?.securityCarriedForward
       ? { securityCarriedForward: incrementalPlan.securityCarriedForward }
       : {}),
+    mergeRiskEscalated: Boolean(payload.mergeRiskEscalated),
+    mergeRiskEscalationReasons: toStrings(payload.mergeRiskEscalationReasons),
     semanticClassifierOutcome,
   });
   writeReviewStateIfRequested({

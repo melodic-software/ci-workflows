@@ -8,12 +8,14 @@ import type {
 
 import {
   BILLING_PATH_PATTERN,
+  HOLD_PATH_FLOOR,
   isRoutineDocOrTestPath,
+  matchHoldPathFloor,
   NEVER_SKIP_SPEC_PATTERNS,
   SECURITY_PATH_PATTERN,
 } from "./merge-risk-patterns.ts";
 
-export { NEVER_SKIP_SPEC_PATTERNS, SECURITY_PATH_PATTERN };
+export { HOLD_PATH_FLOOR, NEVER_SKIP_SPEC_PATTERNS, SECURITY_PATH_PATTERN };
 
 const PATH_RISK_RULES: readonly {
   readonly id: string;
@@ -177,6 +179,12 @@ export function scoreMergeRisk({
   const escalationReasons = signals
     .filter((signal) => escalateSet.has(signal.id))
     .map((signal) => `matched escalateOn rule '${signal.id}'`);
+  const holdFloorPaths = matchHoldPathFloor(files.map((file) => file.filename));
+  if (holdFloorPaths.length > 0) {
+    escalationReasons.push(
+      `matched HOLD_PATH_FLOOR (${holdFloorPaths.slice(0, 5).join(", ")}${holdFloorPaths.length > 5 ? `, +${holdFloorPaths.length - 5} more` : ""})`,
+    );
+  }
   if (truncated) {
     escalationReasons.push("truncated pull request metadata requires LLM review");
   }

@@ -142,6 +142,8 @@ export interface ReducePrPipelineVerdictsParams {
   readonly codeCarriedForward?: CarriedForwardStageInput | undefined;
   readonly securityCarriedForward?: CarriedForwardStageInput | undefined;
   readonly semanticClassifierOutcome?: SemanticClassifierOutcome | undefined;
+  readonly mergeRiskEscalated?: boolean | undefined;
+  readonly mergeRiskEscalationReasons?: readonly string[] | undefined;
 }
 
 export interface ReducedFindingSummary {

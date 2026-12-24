@@ -6,7 +6,7 @@ Implement one agent-ready work item inside the isolated sandbox with behavior-co
 
 ## Inputs
 
-- Assigned work item specification, trusted comments (`comments` in `.automation-context/context.json`), staged PR template (`pr_template` and `required_sections` in `.automation-context/context.json`), any investigation summary in those comments (summaries only; the full `investigation/explore.md` and `investigation/research.md` are on the linked investigation branch, not in this checkout), and `automation.json`.
+- Assigned work item spec, trusted comments (`comments`), PR template (`pr_template`, `required_sections`), staged Issue Artifacts in `.automation-context/artifacts/` (listed in `staged_artifacts` of `.automation-context/context.json`; read when present as derived context below binding `org-member` decisions), and `automation.json`.
 
 ## Rules
 

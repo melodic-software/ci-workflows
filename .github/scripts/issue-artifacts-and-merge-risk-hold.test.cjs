@@ -1,0 +1,354 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+const { pathToFileURL } = require("node:url");
+
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { parseWorkflow } = require("./workflow-yaml.cjs");
+
+const REPO_ROOT = path.resolve(__dirname, "../..");
+const CORE_CLI = path.join(REPO_ROOT, ".github/actions/run-automation-core/cli.ts");
+const loadEsm = (relPath) => import(pathToFileURL(path.join(REPO_ROOT, relPath)).href);
+
+function runCore(command, payload) {
+  const dir = makeTemporaryDirectory("core-cli-");
+  const payloadFile = path.join(dir, "payload.json");
+  const outputFile = path.join(dir, "output");
+  const summaryFile = path.join(dir, "summary");
+  fs.writeFileSync(payloadFile, JSON.stringify(payload), "utf8");
+  fs.writeFileSync(outputFile, "");
+  fs.writeFileSync(summaryFile, "");
+  execFileSync(process.execPath, [CORE_CLI], {
+    env: {
+      PATH: process.env.PATH,
+      GITHUB_WORKSPACE: REPO_ROOT,
+      GITHUB_OUTPUT: outputFile,
+      GITHUB_STEP_SUMMARY: summaryFile,
+      AUTOMATION_COMMAND: command,
+      AUTOMATION_PAYLOAD_FILE: payloadFile,
+      AUTOMATION_WRITE_SUMMARY: "false",
+    },
+  });
+  const raw = fs.readFileSync(outputFile, "utf8");
+  const out = {};
+  const lines = raw.split(/\r?\n/u);
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (!line) continue;
+    const heredoc = /^([^=]+)<<(.+)$/u.exec(line);
+    if (heredoc) {
+      const [, key, delim] = heredoc;
+      const chunks = [];
+      for (i += 1; i < lines.length && lines[i] !== delim; i += 1) {
+        chunks.push(lines[i]);
+      }
+      out[key] = chunks.join("\n");
+      continue;
+    }
+    const eq = line.indexOf("=");
+    if (eq > 0) {
+      out[line.slice(0, eq)] = line.slice(eq + 1);
+    }
+  }
+  return out;
+}
+
+test("investigation sticky pointer uses exact issue number (no item-0), lists artifacts, and stays under 40 lines", async () => {
+  const { stageWorkflowPayload } = await loadEsm(".github/scripts/stage-workflow-payload.mjs");
+  const dir = makeTemporaryDirectory("inv-sticky-");
+  const stageDir = path.join(dir, "staged");
+  fs.mkdirSync(stageDir, { recursive: true });
+  fs.writeFileSync(path.join(stageDir, "explore.md"), "# Explore findings\n\nDetails.\n", "utf8");
+  const payloadFile = path.join(dir, "payload.json");
+  const commentOut = path.join(dir, "comment.md");
+
+  stageWorkflowPayload("investigation-push-payload", {
+    ISSUE_NUMBER: "42",
+    OWNER: "melodic-software",
+    REPO: "ci-workflows",
+    COMMAND_LABEL: "needs-exploration",
+    EVENTS: "explored",
+    PIVOT: "false",
+    SUMMARIES: JSON.stringify({
+      "explore.md": { summary: "Mapped affected files", affectedFiles: ["src/a.ts"] },
+    }),
+    STAGE_DIR: stageDir,
+    COMMENT_PAYLOAD: payloadFile,
+    COMMENT_OUT: commentOut,
+  });
+
+  const staged = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
+  assert.equal(staged.issueNumber, "42");
+  assert.deepEqual(staged.artifacts, ["explore.md"]);
+  assert.equal(staged.branch, undefined);
+
+  const outputs = runCore("render-investigation-comment", staged);
+  const body = outputs["comment-body"];
+  assert.match(body, /work_item=42\b/u);
+  assert.doesNotMatch(body, /work_item=item-0/u);
+  assert.match(body, /artifacts=explore\.md/u);
+  assert.doesNotMatch(body, /branch=/u);
+  assert.ok(body.split("\n").length < 40, `expected <40 lines, got ${body.split("\n").length}`);
+});
+
+test("research.yml enforces read-only contents permission, zero write tokens/repo secrets, and strict-clean-room web gating", () => {
+  const workflowText = fs.readFileSync(
+    path.join(REPO_ROOT, ".github/workflows/research.yml"),
+    "utf8",
+  );
+  const wf = parseWorkflow(workflowText);
+  const job = wf.jobs["research-issue"];
+  assert.deepEqual(job.permissions, { contents: "read" });
+  assert.equal(job.uses, "$/.github/workflows/_partitioned-agent-stage.yml");
+  assert.deepEqual(
+    Object.keys(job.secrets).sort((a, b) => a.localeCompare(b)),
+    [
+      "AGENT_CREDENTIAL",
+      "CLAUDE_API_KEY",
+      "CLAUDE_CODE_OAUTH_TOKEN",
+      "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN",
+    ],
+  );
+  const optionsJson = String(job.with["options-json"]);
+  assert.match(optionsJson, /needs\.resolve-config\.outputs\.strict-clean-room == 'true'/u);
+  assert.match(optionsJson, /WebFetch\\nWebSearch/u);
+  assert.match(optionsJson, /"disallowed-tools":"Bash\\nEdit\\nWrite"/u);
+  assert.match(optionsJson, /"disallowed-tools":"Bash\\nEdit\\nWrite\\nWebFetch\\nWebSearch"/u);
+  assert.doesNotMatch(workflowText, /investigation:prune-branch|run-prune/u);
+});
+
+test("stageWorkContext stages Issue Artifacts into <CONTEXT_DIR>/artifacts and fails soft when absent or CLI fails", async () => {
+  const { stageWorkContext, downloadIssueArtifacts } = await loadEsm(
+    ".github/scripts/automation-work-ops.mjs",
+  );
+
+  const dir = makeTemporaryDirectory("work-artifacts-");
+  const called = [];
+  const fakeGithub = {
+    rest: {
+      issues: {
+        get: async () => ({
+          data: {
+            number: 99,
+            title: "Use issue artifacts",
+            body: "Spec body",
+            user: { id: 1, login: "owner" },
+            author_association: "OWNER",
+            labels: [{ name: "agent-ready" }],
+          },
+        }),
+      },
+    },
+    graphql: async () => ({
+      repository: { issue: { comments: { pageInfo: { hasNextPage: false }, nodes: [] } } },
+    }),
+  };
+  const outputs = {};
+  await stageWorkContext({
+    github: fakeGithub,
+    context: { repo: { owner: "melodic-software", repo: "demo" } },
+    core: {
+      info: () => {},
+      warning: () => {},
+      setOutput: (k, v) => {
+        outputs[k] = v;
+      },
+    },
+    env: {
+      SELECTED_ISSUE: "99",
+      IS_MANUAL_DISPATCH: "true",
+      SLOT_ID: "slot-1",
+      RUN_ATTEMPT: "1",
+      CONTEXT_DIR: dir,
+      GH_TOKEN: "test-token",
+    },
+    execFileSyncFn: (bin, args) => {
+      called.push({ bin, args });
+      const dirFlagIdx = args.indexOf("--dir");
+      const outDir = args[dirFlagIdx + 1];
+      fs.writeFileSync(path.join(outDir, "explore.md"), "# Explore\n", "utf8");
+      fs.writeFileSync(path.join(outDir, "research.md"), "# Research\n", "utf8");
+      return "";
+    },
+  });
+
+  assert.equal(called.length, 1);
+  assert.equal(called[0].bin, "gh");
+  assert.deepEqual(called[0].args.slice(0, 6), [
+    "issue",
+    "artifact",
+    "download",
+    "99",
+    "--repo",
+    "melodic-software/demo",
+  ]);
+  const ctx = JSON.parse(fs.readFileSync(path.join(dir, "context.json"), "utf8"));
+  assert.deepEqual(ctx.staged_artifacts, ["explore.md", "research.md"]);
+  assert.equal(outputs["artifact-name"], "automation-work-context-99-1");
+
+  const failDir = makeTemporaryDirectory("work-artifacts-fail-");
+  const warnings = [];
+  const failed = downloadIssueArtifacts({
+    issueNumber: 99,
+    repo: { owner: "melodic-software", repo: "demo" },
+    artifactsDir: path.join(failDir, "artifacts"),
+    token: "test-token",
+    core: { info: () => {}, warning: (msg) => warnings.push(msg) },
+    execFileSyncFn: () => {
+      const err = new Error("gh failed");
+      err.stderr = "transient network error";
+      throw err;
+    },
+  });
+  assert.deepEqual(failed, []);
+  assert.equal(warnings.length, 1);
+  assert.equal(fs.existsSync(path.join(failDir, "artifacts")), false);
+
+  const implWf = parseWorkflow(
+    fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/implement-work-item.yml"), "utf8"),
+  );
+  const steps = implWf.jobs["select-work-slot"].steps;
+  const stageStep = steps.find((s) => s.id === "stage");
+  assert.equal(stageStep.env.GH_TOKEN, `\${{ steps.mint.outputs.token || github.token }}`);
+  const uploadStep = steps.find((s) => s.name === "Upload work context artifact");
+  assert.equal(uploadStep.with.path, `\${{ runner.temp }}/work-context`);
+});
+
+test("merge-risk HOLD_PATH_FLOOR flows through reduce-pr-verdicts -> publishPrVerdict (needs-human) -> evaluate-auto-merge (blocked)", async () => {
+  const { stageWorkflowPayload } = await loadEsm(".github/scripts/stage-workflow-payload.mjs");
+  const { publishPrVerdict } = await loadEsm(".github/scripts/automation-pr-review-ops.mjs");
+  const dir = makeTemporaryDirectory("merge-risk-e2e-");
+  const headSha = "b".repeat(40);
+
+  const riskOut = runCore("score-merge-risk", {
+    files: [{ filename: ".github/workflows/deploy.yml", additions: 3, deletions: 1 }],
+  });
+  assert.equal(riskOut["merge-risk-escalated"], "true");
+  const reasons = JSON.parse(riskOut["merge-risk-escalation-reasons"]);
+  assert.ok(reasons.some((r) => r.includes("HOLD_PATH_FLOOR")));
+
+  const outputsDir = path.join(dir, "structured");
+  fs.mkdirSync(outputsDir, { recursive: true });
+  for (const stage of ["code-review", "security-review"]) {
+    fs.writeFileSync(
+      path.join(outputsDir, `automation-structured-output-${stage}-p1-primary-1.json`),
+      JSON.stringify({
+        verdict: "pass",
+        head_sha: headSha,
+        coverage_mode: "full",
+        files_reviewed: [".github/workflows/deploy.yml"],
+        findings: [],
+      }),
+      "utf8",
+    );
+  }
+  const reducePayloadFile = path.join(dir, "reduce-payload.json");
+  stageWorkflowPayload("pr-reduce-payload", {
+    REPOSITORY: "melodic-software/demo",
+    PR_NUMBER: "77",
+    HEAD_SHA: headSha,
+    BASE_REF: "main",
+    RISK_TIER: riskOut["merge-risk-tier"],
+    RISK_SCORE: riskOut["merge-risk-score"],
+    RISK_ESC: riskOut["merge-risk-escalated"],
+    RISK_ESC_REASONS: riskOut["merge-risk-escalation-reasons"],
+    CTX_RESULT: "success",
+    STAGE: "all",
+    RUN_CODE: "true",
+    RUN_SEC: "true",
+    RUN_SPEC: "false",
+    SPEC_ENABLED: "false",
+    SPEC_SKIP: "true",
+    RUN_ATTEMPT: "1",
+    PARTITION_SUMMARY_JSON: JSON.stringify({
+      coverage_mode: "full",
+      partitions: [{ id: "1" }],
+    }),
+    OUTPUTS_DIR: outputsDir,
+    OTEL_DIR: path.join(dir, "otel"),
+    COMMENTS_FILE: path.join(dir, "comments.json"),
+    REDUCE_PAYLOAD: reducePayloadFile,
+  });
+
+  const reduceOut = runCore(
+    "reduce-pr-verdicts",
+    JSON.parse(fs.readFileSync(reducePayloadFile, "utf8")),
+  );
+  const reduced = JSON.parse(reduceOut["result-json"]);
+  assert.equal(reduced.verifyHold, true);
+  assert.equal(reduced.pipelineOutcome, "hold");
+  assert.equal(reduced.shouldSetFailed, true);
+
+  const appliedLabels = [];
+  const failedMessages = [];
+  const verdictOutputs = {};
+  await publishPrVerdict({
+    github: {
+      rest: {
+        issues: {
+          addLabels: async ({ issue_number, labels }) => {
+            appliedLabels.push({ issue_number, labels });
+          },
+        },
+      },
+    },
+    context: { repo: { owner: "melodic-software", repo: "demo" } },
+    core: {
+      info: () => {},
+      warning: () => {},
+      exportVariable: () => {},
+      setOutput: (k, v) => {
+        verdictOutputs[k] = v;
+      },
+      setFailed: (msg) => failedMessages.push(msg),
+    },
+    env: {
+      PR_NUMBER: "77",
+      HEAD_SHA: headSha,
+      CTX_RESULT: "success",
+      REDUCED_JSON: JSON.stringify(reduced),
+      RISK_TIER: riskOut["merge-risk-tier"],
+      RISK_SCORE: riskOut["merge-risk-score"],
+      RISK_ESC: riskOut["merge-risk-escalated"],
+    },
+  });
+
+  assert.equal(verdictOutputs["verify-hold"], "true");
+  assert.equal(verdictOutputs["pipeline-outcome"], "hold");
+  assert.deepEqual(appliedLabels, [{ issue_number: 77, labels: ["needs-human"] }]);
+  assert.equal(failedMessages.length, 1);
+
+  const autoMergeOut = runCore("evaluate-auto-merge", {
+    prNumber: 77,
+    headSha,
+    pipelineOutcome: verdictOutputs["pipeline-outcome"],
+    verifyHold: verdictOutputs["verify-hold"] === "true",
+    mergeEnabled: true,
+    isFork: false,
+    isDraft: false,
+    snapshot: {
+      id: "PR_77",
+      number: 77,
+      state: "OPEN",
+      isDraft: false,
+      headRefOid: headSha,
+      baseRefName: "main",
+      mergeable: "MERGEABLE",
+      mergeStateStatus: "CLEAN",
+      reviewDecision: "APPROVED",
+      autoMergeRequest: null,
+      labels: { nodes: [{ name: "needs-human" }] },
+      reviewThreads: { nodes: [] },
+      commits: {
+        nodes: [{ commit: { statusCheckRollup: { state: "SUCCESS", contexts: { nodes: [] } } } }],
+      },
+    },
+  });
+  assert.equal(autoMergeOut["should-enable"], "false");
+  assert.equal(autoMergeOut["should-merge"], "false");
+  assert.equal(autoMergeOut["should-enqueue"], "false");
+});

@@ -82,6 +82,8 @@ runs:
         BASE_REF: ${{ steps.opts.outputs.base-ref }}
         RISK_TIER: ${{ steps.opts.outputs.merge-risk-tier }}
         RISK_SCORE: ${{ steps.opts.outputs.merge-risk-score }}
+        RISK_ESC: ${{ steps.opts.outputs.merge-risk-escalated }}
+        RISK_ESC_REASONS: ${{ steps.opts.outputs.merge-risk-escalation-reasons }}
         HIGH_RISK_FILES: ${{ steps.opts.outputs.high-risk-files }}
         OVERLAP_FINDINGS_JSON: ${{ steps.opts.outputs.overlap-findings-json }}
         COVERAGE_MODE: ${{ steps.opts.outputs.coverage-mode }}

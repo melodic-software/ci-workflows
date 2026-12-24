@@ -1,26 +1,27 @@
 name: Publish Investigation
 description: >-
-  Commit exploration or research outputs to the issue investigation branch (or
-  prune closed branches), post the sticky comment, emit past-tense labels, and
-  publish telemetry.
+  Publish exploration or research Markdown outputs as versioned GitHub Issue
+  Artifacts, post the concise sticky pointer comment, emit past-tense labels,
+  and publish telemetry.
 
 inputs:
   github-token:
-    description: GitHub token used for branch commits, pruning, and compensation.
+    description: GitHub token used for Issue Artifacts, comments, and labels.
     required: false
     default: ${{ github.token }}
   issue-number:
-    description: Positive integer issue number owning the investigation branch.
+    description: Positive integer issue number owning the investigation artifacts.
     required: true
   investigation-branch:
-    description: Target investigation branch name (`investigation/item-<id>`).
-    required: true
+    description: Deprecated optional investigation branch name (unused; artifacts are published on the issue).
+    required: false
+    default: ''
   traceparent:
     description: Optional W3C `traceparent` propagated from caller.
     required: false
     default: ''
   options-json:
-    description: JSON object carrying `command-label`, `run-prune`, `existing-fix-pivot`, `explore-artifact`, and `research-artifact`.
+    description: JSON object carrying `command-label`, `existing-fix-pivot`, `explore-artifact`, and `research-artifact`.
     required: false
     default: '{}'
 
@@ -32,8 +33,8 @@ outputs:
     description: "`true` when investigation confirmed an existing fix on default branch."
     value: ${{ steps.stage.outputs.pivot }}
   pruned:
-    description: "`true` when investigation branch was pruned by close hook."
-    value: ${{ steps.prune.outputs.pruned }}
+    description: Deprecated branch-prune flag (always `'false'`; investigation branches are retired).
+    value: 'false'
   traceparent:
     description: Propagated W3C `traceparent`.
     value: ${{ steps.emit-telemetry.outputs.traceparent || inputs.traceparent }}
@@ -57,24 +58,14 @@ runs:
       uses: $/.github/actions/resolve-workflow-options
       with:
         options-json: ${{ inputs.options-json }}
-        defaults-json: '{"command-label":"needs-exploration","run-prune":"false","existing-fix-pivot":"false"}'
+        defaults-json: '{"command-label":"needs-exploration","existing-fix-pivot":"false"}'
 
     - name: Reject deprecated prototype trigger
       if: ${{ steps.opts.outputs.command-label == 'needs-prototype' }}
       shell: bash
       run: |
-        echo "needs-prototype was retired; pass needs-exploration, needs-research, or prune." >&2
+        echo "needs-prototype was retired; pass needs-exploration or needs-research." >&2
         exit 1
-
-    - name: Prune closed investigation branch
-      id: prune
-      if: ${{ steps.opts.outputs.run-prune == 'true' }}
-      uses: $/.github/actions/run-automation-script
-      env:
-        INVESTIGATION_BRANCH: ${{ inputs.investigation-branch }}
-      with:
-        github-token: ${{ inputs.github-token }}
-        script: investigation:prune-branch
 
     - name: Download exploration output
       if: ${{ steps.opts.outputs.explore-artifact != '' }}
@@ -92,7 +83,6 @@ runs:
 
     - name: Stage investigation files
       id: stage
-      if: ${{ steps.opts.outputs.run-prune != 'true' }}
       uses: $/.github/actions/run-automation-script
       env:
         EXPLORE_ART: ${{ steps.opts.outputs.explore-artifact }}
@@ -103,24 +93,31 @@ runs:
       with:
         script: investigation:stage-files
 
-    - name: Create verified investigation commit
-      id: push
-      if: ${{ steps.stage.outputs.events != '' }}
-      uses: $/.github/actions/publish-verified-commit
-      with:
-        branch: ${{ inputs.investigation-branch }}
-        commit-headline: 'docs(investigation): update issue #${{ inputs.issue-number }} investigation'
-        token: ${{ inputs.github-token }}
-        options-json: ${{ format('{{"create-branch":"true","max-attempts":"3","stage-dir":{0},"stage-subdir":"investigation","enforce-restricted-paths":"true"}}', toJSON(format('{0}/investigation-staged', runner.temp))) }}
-
-    - name: Stop when the investigation was rejected
-      if: ${{ steps.push.outputs.rejected-reason != '' }}
-      shell: bash
+    - name: Publish explore.md issue artifact
+      id: publish-explore
+      if: ${{ !cancelled() && contains(format(',{0},', steps.stage.outputs.events), ',explored,') }}
+      uses: $/.github/actions/publish-github-artifact
       env:
-        REJECTED_REASON: ${{ steps.push.outputs.rejected-reason }}
-      run: |
-        echo "::error::Nothing was pushed: $REJECTED_REASON"
-        exit 1
+        ARTIFACT_TYPE: generic
+      with:
+        kind: issue
+        target: ${{ inputs.issue-number }}
+        name: explore.md
+        body-file: ${{ runner.temp }}/investigation-staged/explore.md
+        github-token: ${{ inputs.github-token }}
+
+    - name: Publish research.md issue artifact
+      id: publish-research
+      if: ${{ !cancelled() && contains(format(',{0},', steps.stage.outputs.events), ',researched,') }}
+      uses: $/.github/actions/publish-github-artifact
+      env:
+        ARTIFACT_TYPE: generic
+      with:
+        kind: issue
+        target: ${{ inputs.issue-number }}
+        name: research.md
+        body-file: ${{ runner.temp }}/investigation-staged/research.md
+        github-token: ${{ inputs.github-token }}
 
     - name: Stage sticky investigation comment payload
       id: stage-comment
@@ -130,8 +127,8 @@ runs:
       env:
         OWNER: ${{ github.repository_owner }}
         REPO: ${{ github.event.repository.name }}
+        ISSUE_NUMBER: ${{ inputs.issue-number }}
         COMMAND_LABEL: ${{ steps.opts.outputs.command-label }}
-        INVESTIGATION_BRANCH: ${{ inputs.investigation-branch }}
         EVENTS: ${{ steps.stage.outputs.events }}
         PIVOT: ${{ steps.stage.outputs.pivot }}
         SUMMARIES: ${{ steps.stage.outputs.summaries }}
@@ -161,32 +158,23 @@ runs:
         ISSUE_NUMBER: ${{ inputs.issue-number }}
         COMMENT_OUT: ${{ runner.temp }}/investigation-comment.md
       with:
+        github-token: ${{ inputs.github-token }}
         script: investigation:post-comment
-
-    - name: Publish additive investigation issue artifact
-      if: ${{ !cancelled() && steps.stage.outputs.events != '' && steps.render-comment.outcome == 'success' }}
-      continue-on-error: true
-      uses: $/.github/actions/publish-github-artifact
-      with:
-        kind: issue
-        target: ${{ inputs.issue-number }}
-        name: investigation-summary
-        body-file: ${{ runner.temp }}/investigation-comment.md
 
     - name: Emit investigation past-tense labels
       id: emit
-      if: ${{ steps.stage.outputs.events != '' && steps.push.outcome == 'success' }}
+      if: ${{ steps.stage.outputs.events != '' }}
       uses: $/.github/actions/run-automation-script
       env:
         ISSUE_NUMBER: ${{ inputs.issue-number }}
         COMMAND_LABEL: ${{ steps.opts.outputs.command-label }}
-        INVESTIGATION_BRANCH: ${{ inputs.investigation-branch }}
-        PRUNED: ${{ steps.opts.outputs.run-prune }}
+        PRUNED: 'false'
         EVENTS: ${{ steps.stage.outputs.events }}
         PIVOT: ${{ steps.stage.outputs.pivot }}
         ISSUE_LABELS: ''
         SUMMARY_PAYLOAD: ${{ runner.temp }}/investigation-summary-payload.json
       with:
+        github-token: ${{ inputs.github-token }}
         script: investigation:emit-events
 
     - name: Write investigation step summary
@@ -197,32 +185,10 @@ runs:
         command: render-summary
         payload-file: ${{ runner.temp }}/investigation-summary-payload.json
 
-    - name: Compensate investigation branch on tracker failure
-      if: ${{ failure() && !cancelled() && steps.push.outcome == 'success' && steps.emit.outcome == 'failure' }}
-      uses: $/.github/actions/run-automation-script
-      env:
-        ISSUE_NUMBER: ${{ inputs.issue-number }}
-        INVESTIGATION_BRANCH: ${{ inputs.investigation-branch }}
-        BRANCH_PUSHED: ${{ steps.push.outputs.pushed == 'true' }}
-        EVENTS: ${{ steps.stage.outputs.events }}
-        PIVOT: ${{ steps.stage.outputs.pivot }}
-        TRACKER_ERROR: 'issue label write failed in publish-investigation'
-        COMP_OUT: ${{ runner.temp }}/investigation-comp-input.json
-      with:
-        github-token: ${{ inputs.github-token }}
-        script: investigation:compensate
-
-    - name: Write investigation compensation summary
-      if: ${{ always() && !cancelled() && steps.emit.outcome == 'failure' && steps.push.outcome == 'success' }}
-      uses: $/.github/actions/run-automation-core
-      with:
-        command: plan-investigation-compensation
-        payload-file: ${{ runner.temp }}/investigation-comp-input.json
-
     - name: Publish investigation telemetry
       id: emit-telemetry
       if: ${{ always() && !cancelled() }}
       continue-on-error: true
       uses: $/.github/actions/publish-stage-telemetry
       with:
-        options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"investigation","task-name":"publish-investigation","stage":"investigation","capability":"investigation","task-result":{0},"entity-kind":"issue","entity-id":{1},"parent-traceparent":{2},"artifact-name":{3},"file-stem":{4},"include-rollup":"true","retention-days":"7"}}', toJSON((steps.push.outcome == 'failure' || steps.push.outputs.rejected-reason != '') && 'failure' || 'success'), toJSON(inputs.issue-number), toJSON(inputs.traceparent), toJSON(format('automation-otel-investigation-{0}-{1}-{2}', inputs.issue-number, github.run_id, github.run_attempt)), toJSON(format('investigation-{0}-{1}-{2}', inputs.issue-number, github.run_id, github.run_attempt))) }}
+        options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"investigation","task-name":"publish-investigation","stage":"investigation","capability":"investigation","task-result":{0},"entity-kind":"issue","entity-id":{1},"parent-traceparent":{2},"artifact-name":{3},"file-stem":{4},"include-rollup":"true","retention-days":"7"}}', toJSON((steps.stage.outcome == 'failure' || steps.emit.outcome == 'failure') && 'failure' || 'success'), toJSON(inputs.issue-number), toJSON(inputs.traceparent), toJSON(format('automation-otel-investigation-{0}-{1}-{2}', inputs.issue-number, github.run_id, github.run_attempt)), toJSON(format('investigation-{0}-{1}-{2}', inputs.issue-number, github.run_id, github.run_attempt))) }}

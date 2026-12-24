@@ -101,6 +101,8 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.merge-risk-score }}
       merge-risk-escalated:
         value: ${{ jobs.resolve-pr-context.outputs.merge-risk-escalated }}
+      merge-risk-escalation-reasons:
+        value: ${{ jobs.resolve-pr-context.outputs.merge-risk-escalation-reasons }}
       context-artifact:
         value: ${{ jobs.resolve-pr-context.outputs.context-artifact }}
       partitions-artifact:
@@ -226,6 +228,7 @@ jobs:
       merge-risk-tier: ${{ steps.risk.outputs.merge-risk-tier }}
       merge-risk-score: ${{ steps.risk.outputs.merge-risk-score }}
       merge-risk-escalated: ${{ steps.risk.outputs.merge-risk-escalated || 'false' }}
+      merge-risk-escalation-reasons: ${{ steps.risk.outputs.merge-risk-escalation-reasons || '[]' }}
       context-artifact: ${{ steps.cred.outputs.all-ai-disabled != 'true' && steps.fetch.outputs.context-artifact || '' }}
       partitions-artifact: ${{ steps.cred.outputs.all-ai-disabled != 'true' && steps.fetch.outputs.partitions-artifact || '' }}
       partition-summary-json: ${{ steps.partition.outputs.partition-summary-json || '' }}

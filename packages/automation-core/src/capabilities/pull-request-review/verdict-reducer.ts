@@ -201,6 +201,21 @@ function failedContextStageState(ctxResult: string, failureReasons: string[]) {
   };
 }
 
+function applyMergeRiskEscalationHold(
+  mergeRiskEscalated: boolean,
+  isDependabotAutoSkip: boolean,
+  mergeRiskEscalationReasons: readonly string[],
+  holdReasons: string[],
+): boolean {
+  if (!mergeRiskEscalated || isDependabotAutoSkip) return false;
+  holdReasons.push(
+    mergeRiskEscalationReasons.length > 0
+      ? `merge-risk escalated: ${mergeRiskEscalationReasons.join("; ")}`
+      : "merge-risk escalated: pull request matched hold floor or escalateOn policy; human review required",
+  );
+  return true;
+}
+
 export function reducePrPipelineVerdicts({
   headSha,
   ctxResult,
@@ -227,6 +242,8 @@ export function reducePrPipelineVerdicts({
   codeCarriedForward,
   securityCarriedForward,
   semanticClassifierOutcome,
+  mergeRiskEscalated = false,
+  mergeRiskEscalationReasons = [],
 }: ReducePrPipelineVerdictsParams): ReducedPipelineVerdicts {
   const failureReasons: string[] = [];
   const holdReasons: string[] = [];
@@ -293,6 +310,16 @@ export function reducePrPipelineVerdicts({
       holdReasons,
       advisoryReasons,
     }).verifyHold
+  ) {
+    verifyHold = true;
+  }
+  if (
+    applyMergeRiskEscalationHold(
+      mergeRiskEscalated,
+      isDependabotAutoSkip,
+      mergeRiskEscalationReasons,
+      holdReasons,
+    )
   ) {
     verifyHold = true;
   }

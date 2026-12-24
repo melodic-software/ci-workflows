@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -32,7 +33,108 @@ export async function fetchOrgPrTemplate({ github, context, core, env = process.
   fs.writeFileSync(env.TEMPLATE_PAYLOAD, JSON.stringify({ orgTemplate }), "utf8");
 }
 
-export async function stageWorkContext({ github, context, core, env = process.env }) {
+function collectRelativeFiles(rootDir, currentDir = rootDir) {
+  if (!fs.existsSync(currentDir)) return [];
+  const results = [];
+  for (const entry of fs.readdirSync(currentDir, { withFileTypes: true })) {
+    const full = path.join(currentDir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...collectRelativeFiles(rootDir, full));
+    } else if (entry.isFile()) {
+      results.push(path.relative(rootDir, full).split(path.sep).join("/"));
+    }
+  }
+  return results.sort((a, b) => a.localeCompare(b));
+}
+
+function resolveArtifactRepoFull(repo) {
+  if (typeof repo === "string") return repo.trim();
+  return repo?.owner && repo?.repo ? `${repo.owner}/${repo.repo}` : "";
+}
+
+function runGhArtifactDownload({
+  runner,
+  ghBin,
+  issueNumber,
+  repoFull,
+  artifactsDir,
+  resolvedToken,
+  core,
+}) {
+  try {
+    runner(
+      ghBin,
+      [
+        "issue",
+        "artifact",
+        "download",
+        String(issueNumber),
+        "--repo",
+        repoFull,
+        "--dir",
+        artifactsDir,
+        "--clobber",
+      ],
+      {
+        env: resolvedToken ? { ...process.env, GH_TOKEN: resolvedToken } : process.env,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+  } catch (error) {
+    const stderr = String(error?.stderr || error?.message || error).trim();
+    if (/no artifacts|not found|404/iu.test(stderr)) {
+      core?.info?.(`No issue artifacts staged for #${issueNumber}: ${stderr}`);
+    } else {
+      core?.warning?.(
+        `Could not download issue artifacts for #${issueNumber} (continuing fail-soft): ${stderr}`,
+      );
+    }
+  }
+}
+
+export function downloadIssueArtifacts({
+  issueNumber,
+  repo,
+  artifactsDir,
+  token,
+  disabled = false,
+  ghBin = "gh",
+  execFileSyncFn,
+  core,
+}) {
+  if (disabled || !Number.isInteger(issueNumber) || issueNumber <= 0) return [];
+  const resolvedToken = String(token || "").trim();
+  if (!resolvedToken && typeof execFileSyncFn !== "function") return [];
+  const repoFull = resolveArtifactRepoFull(repo);
+  if (!repoFull || !artifactsDir) return [];
+  const runner = typeof execFileSyncFn === "function" ? execFileSyncFn : execFileSync;
+  fs.mkdirSync(artifactsDir, { recursive: true });
+  runGhArtifactDownload({
+    runner,
+    ghBin,
+    issueNumber,
+    repoFull,
+    artifactsDir,
+    resolvedToken,
+    core,
+  });
+  const files = collectRelativeFiles(artifactsDir);
+  if (files.length === 0) {
+    try {
+      fs.rmSync(artifactsDir, { recursive: true, force: true });
+    } catch {}
+  }
+  return files;
+}
+
+export async function stageWorkContext({
+  github,
+  context,
+  core,
+  env = process.env,
+  execFileSyncFn,
+}) {
   const issueNumber = Number(env.SELECTED_ISSUE);
   const [issueRes, rawComments, corePkg] = await Promise.all([
     withBoundedRetry(() =>
@@ -70,6 +172,17 @@ export async function stageWorkContext({ github, context, core, env = process.en
     const parsed = JSON.parse(env.REQUIRED_SECTIONS || "[]");
     if (Array.isArray(parsed) && parsed.length > 0) requiredSections = parsed;
   } catch {}
+  fs.mkdirSync(env.CONTEXT_DIR, { recursive: true });
+  const stagedArtifacts = downloadIssueArtifacts({
+    issueNumber,
+    repo: context.repo,
+    artifactsDir: path.join(env.CONTEXT_DIR, "artifacts"),
+    token: env.GH_TOKEN,
+    disabled: env.GH_ARTIFACTS_DISABLED === "true",
+    ghBin: env.GH_BIN || "gh",
+    execFileSyncFn,
+    core,
+  });
   const payload = {
     kind: "work-implementation",
     issue_number: issueNumber,
@@ -83,10 +196,10 @@ export async function stageWorkContext({ github, context, core, env = process.en
     labels: readLabelNames(issue.labels),
     comments: selectedComments.comments,
     comments_omitted: selectedComments.omittedCount,
+    staged_artifacts: stagedArtifacts,
     pr_template: env.PR_TEMPLATE || "",
     required_sections: requiredSections,
   };
-  fs.mkdirSync(env.CONTEXT_DIR, { recursive: true });
   fs.writeFileSync(
     path.join(env.CONTEXT_DIR, "context.json"),
     JSON.stringify(payload, null, 2),

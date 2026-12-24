@@ -226,6 +226,8 @@ jobs:
           RUN_ATTEMPT: ${{ github.run_attempt }}
           CONTEXT_DIR: ${{ runner.temp }}/work-context
           STANDARDS_DIR: ${{ steps.standards.outputs.path }}
+          GH_TOKEN: ${{ steps.mint.outputs.token || github.token }}
+          GH_ARTIFACTS_DISABLED: ${{ env.GH_ARTIFACTS_DISABLED }}
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           script: work:stage-context
@@ -235,7 +237,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.stage.outputs.artifact-name }}
-          path: ${{ runner.temp }}/work-context/context.json
+          path: ${{ runner.temp }}/work-context
           retention-days: 1
           if-no-files-found: error
           overwrite: false

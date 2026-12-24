@@ -39,6 +39,7 @@ const NON_CLOSING_MARKDOWN =
 const CLOSING_REFERENCE =
   /(?<!\w)(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)[ \t]{0,20}:?[ \t]{0,20}(?:([\w.-]{1,100}\/[\w.-]{1,100})?#|https:\/\/github\.com\/([\w.-]{1,100}\/[\w.-]{1,100})\/issues\/)(\d{1,10})(?!\w)/giu;
 const TRUSTED_VERDICT_MARKERS = ["<!-- automation-review-pull-request -->"];
+const NEEDS_HUMAN_LABEL = "needs-human";
 const NEEDS_SESSION_LABEL = "needs-session";
 const UNBLOCK_NEEDS_SESSION_STATUSES = new Set(["needs-session", "escalate-max-rounds"]);
 const ISSUE_EVENTS_PER_PAGE = 100;
@@ -657,6 +658,22 @@ async function clearStaleNeedsSessionLabel({
   });
 }
 
+async function applyNeedsHumanHoldLabel({ github, repo, core, prNum }) {
+  if (typeof github?.rest?.issues?.addLabels !== "function") return;
+  try {
+    await github.rest.issues.addLabels({
+      ...repo,
+      issue_number: prNum,
+      labels: [NEEDS_HUMAN_LABEL],
+    });
+    core.info?.(`Applied '${NEEDS_HUMAN_LABEL}' hold label on #${prNum}.`);
+  } catch (err) {
+    core.warning?.(
+      `Could not apply '${NEEDS_HUMAN_LABEL}' label on #${prNum}: ${err?.message || String(err)}`,
+    );
+  }
+}
+
 function provenanceSuffix(provenance) {
   return provenance ? `, provenance: ${provenance}` : "";
 }
@@ -804,6 +821,20 @@ export async function publishPrVerdict({ github, context, core, env = process.en
     } catch (err) {
       core.warning(`Could not post PR verdict comment on #${prNum}: ${err.message}`);
     }
+  }
+
+  if (
+    Number.isInteger(prNum) &&
+    prNum > 0 &&
+    verifyHold &&
+    (outcome === "hold" || env.RISK_ESC === "true")
+  ) {
+    await applyNeedsHumanHoldLabel({
+      github,
+      repo: context.repo,
+      core,
+      prNum,
+    });
   }
 
   if (reduced.shouldSetFailed || outcome !== "pass") {

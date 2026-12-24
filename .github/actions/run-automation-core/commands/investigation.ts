@@ -102,28 +102,50 @@ function describeInvestigationFile(
   ];
 }
 
+function parseInvestigationEvents(raw: unknown): readonly string[] {
+  if (Array.isArray(raw)) return raw.map((e) => String(e ?? ""));
+  if (typeof raw === "string") return raw.split(",").filter(Boolean);
+  return [];
+}
+
+function normalizeInvestigationOutcome(
+  raw: unknown,
+  pivot: unknown,
+): "ready" | "prototype-ready" | "needs-human" | "failed" {
+  const value = String(raw ?? (pivot ? "prototype-ready" : "ready"));
+  if (value === "prototype-ready" || value === "needs-human" || value === "failed") return value;
+  return "ready";
+}
+
+function buildInvestigationSummary(
+  explicitSummary: unknown,
+  artifacts: readonly string[],
+  filesCount: number,
+  events: readonly string[],
+): string {
+  if (typeof explicitSummary === "string" && explicitSummary) return explicitSummary;
+  const eventText = events.join(", ") || "none";
+  if (artifacts.length > 0) {
+    return `Published issue artifact(s): ${artifacts.join(", ")} (events: ${eventText})`;
+  }
+  return `Investigation updated (${filesCount} file(s), events: ${eventText})`;
+}
+
 function handleRenderInvestigationComment(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const workItemId = readWorkItemId(payload);
   const files = readStageInvestigationFiles(payload.stageDir, payload.files);
-  const events = Array.isArray(payload.events)
-    ? payload.events.map((e) => String(e ?? ""))
-    : typeof payload.events === "string"
-      ? payload.events.split(",").filter(Boolean)
-      : [];
-  const rawOutcome = String(payload.outcome ?? (payload.pivot ? "prototype-ready" : "ready"));
-  const outcome: "ready" | "prototype-ready" | "needs-human" | "failed" =
-    rawOutcome === "prototype-ready" || rawOutcome === "needs-human" || rawOutcome === "failed"
-      ? rawOutcome
-      : "ready";
+  const events = parseInvestigationEvents(payload.events);
+  const outcome = normalizeInvestigationOutcome(payload.outcome, payload.pivot);
+  const branchName = String(payload.branchName ?? payload.branch ?? "").trim();
+  const artifacts = toNonEmptyStrings(payload.artifacts);
+  const effectiveArtifacts = artifacts.length > 0 ? artifacts : files.map((f) => f.fileName);
   const body = renderInvestigationComment({
     workItemId,
     outcome,
-    branchName: String(payload.branchName ?? payload.branch ?? ""),
-    summary:
-      typeof payload.summary === "string" && payload.summary
-        ? payload.summary
-        : `Investigation updated (${files.length} file(s), events: ${events.join(", ") || "none"})`,
+    ...(branchName ? { branchName } : {}),
+    ...(effectiveArtifacts.length > 0 ? { artifacts: effectiveArtifacts } : {}),
+    summary: buildInvestigationSummary(payload.summary, effectiveArtifacts, files.length, events),
     recommendations: [
       ...toNonEmptyStrings(payload.recommendations),
       ...files.flatMap((f) => describeInvestigationFile(f, payload.summaries)),
