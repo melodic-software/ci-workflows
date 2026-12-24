@@ -45,6 +45,13 @@ const gatedSteps = [
     workflow: ".github/workflows/_pr-test-contracts.yml",
     isGated: (step) => JSON.stringify(step).includes(".github/actions/check-lua"),
   },
+  ...["workflow-call-surface", "caller-settings"].map((group) => ({
+    groups: [group, "selector-contract"],
+    filters: [jobFilters],
+    workflow: ".github/workflows/_pr-test-contracts.yml",
+    isGated: namesGroup(group),
+    filesUsedBy: filesImportedIn,
+  })),
   ...["markdown", "psscriptanalyzer"].map((group) => ({
     groups: [group],
     filters: [checkFilters, defaultCheckFilters],
@@ -113,7 +120,15 @@ function filesNamedIn(text, directory) {
     .flatMap(filesUnder);
 }
 
-function filesBehind({ workflow, isGated }) {
+function filesImportedIn(text, directory) {
+  const imports = text.matchAll(/(?:\bfrom|\brequire\(|\bimport\(?)\s*["'](\.{1,2}\/[^"']+)["']/gu);
+  return [...imports]
+    .map(([, target]) => path.join(directory, target))
+    .filter(isInRepository)
+    .flatMap(filesUnder);
+}
+
+function filesBehind({ workflow, isGated, filesUsedBy = filesNamedIn }) {
   const files = new Set(
     Object.values(parseWorkflow(read(workflow)).jobs)
       .flatMap(({ steps }) => flattenSteps(steps))
@@ -121,7 +136,7 @@ function filesBehind({ workflow, isGated }) {
       .flatMap((step) => filesNamedIn(JSON.stringify(step), ".")),
   );
   for (const file of files) {
-    for (const named of filesNamedIn(read(file), path.dirname(file))) {
+    for (const named of filesUsedBy(read(file), path.dirname(file))) {
       files.add(named);
     }
   }
