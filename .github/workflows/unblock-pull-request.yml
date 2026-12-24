@@ -16,7 +16,7 @@ on:
         type: string
         default: '{}'
       verify-proceed:
-        description: "Pass `needs.verify-trigger.outputs.proceed || 'false'`. `workflow_dispatch` then runs only with `true`, `workflow_run` runs only with a pull request number, and any other event stops. Left out, it counts as `true`, so the caller must judge `workflow_dispatch` itself. That form goes away; callers that still use it: `on-pull-request-unblock.yml` in this repository, in `claude-code-plugins` and as `standards` distributes it."
+        description: "Pass `needs.verify-trigger.outputs.proceed || 'false'`. `workflow_dispatch` then runs only with `true`, `workflow_run` runs only with a pull request number, and any other event stops. Left out, it counts as `true`, so the caller must judge `workflow_dispatch` itself. That form goes away; its last caller is `on-pull-request-unblock.yml` in `claude-code-plugins`."
         type: string
         default: 'true'
     secrets:
@@ -55,7 +55,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: pull-request-unblocking-${{ inputs.pr-number }}
+  group: pull-request-unblocking-${{ inputs.pr-number }}-refused-${{ github.event_name != 'workflow_run' && inputs.verify-proceed != 'true' && github.run_id }}
   cancel-in-progress: false
 
 jobs:

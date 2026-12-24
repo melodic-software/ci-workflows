@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
-const { evaluate } = require("./actions-expression.cjs");
+const { evaluate, evaluateTemplate } = require("./actions-expression.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const WORKFLOWS = path.join(__dirname, "../workflows");
@@ -312,36 +312,70 @@ const TRIGGERS = {
   "analyze-telemetry.yml": { automatic: [SCHEDULE], refused: [runOf("push")] },
 };
 
+const contextsOf = (proceed, { event, run, pullRequest = "7" }, runId = 1) => ({
+  github: {
+    event_name: event,
+    event: { workflow_run: run && { event: run } },
+    ref_name: "main",
+    run_id: runId,
+    sha: "c0ffee",
+  },
+  inputs: { "pr-number": pullRequest, "verify-proceed": proceed },
+  vars: BOTH_ON,
+});
+
+const startsLane = ({ jobs }, contexts) => {
+  const { "judge-trigger": judge, ...otherJobs } = jobs;
+  const firstJob = Object.values(otherJobs).find((job) => needsOf(job).includes("judge-trigger"));
+  const passed = evaluate(conditionOf(judge), contexts)
+    ? judge.steps.filter((step) => evaluate(conditionOf(step), contexts))
+    : [];
+  const steps = Object.fromEntries(passed.map(({ id }) => [id, { outputs: { proceed: "true" } }]));
+  const outputs = { proceed: evaluate(judge.outputs.proceed, { steps }) };
+  return evaluate(conditionOf(firstJob), { needs: { "judge-trigger": { outputs } } });
+};
+
 for (const [file, { automatic, refused }] of Object.entries(TRIGGERS)) {
+  const workflow = parseWorkflow(readSources()[file]);
+  const triggers = [DISPATCH, ...automatic, ...refused];
+
   test(`${file} accepts a manual run only when it is verified, and only its own automatic runs`, () => {
-    const { on, jobs } = parseWorkflow(readSources()[file]);
-    const { "judge-trigger": judge, ...otherJobs } = jobs;
-    const firstJob = Object.values(otherJobs).find((job) => needsOf(job).includes("judge-trigger"));
-    const starts = (proceed, { event, run, pullRequest = "7" }) => {
-      const contexts = {
-        github: {
-          event_name: event,
-          event: { workflow_run: run && { event: run } },
-        },
-        inputs: { "pr-number": pullRequest, "verify-proceed": proceed },
-        vars: BOTH_ON,
-      };
-      const passed = evaluate(conditionOf(judge), contexts)
-        ? judge.steps.filter((step) => evaluate(conditionOf(step), contexts))
-        : [];
-      const steps = Object.fromEntries(
-        passed.map(({ id }) => [id, { outputs: { proceed: "true" } }]),
-      );
-      const outputs = { proceed: evaluate(judge.outputs.proceed, { steps }) };
-      return evaluate(conditionOf(firstJob), {
-        needs: { "judge-trigger": { outputs } },
-      });
-    };
     const startedBy = (proceed) =>
-      [DISPATCH, ...automatic, ...refused].filter((trigger) => starts(proceed, trigger));
+      triggers.filter((trigger) => startsLane(workflow, contextsOf(proceed, trigger)));
     assert.deepEqual(startedBy("true"), [DISPATCH, ...automatic]);
     assert.deepEqual(startedBy("false"), automatic);
     assert.deepEqual(startedBy(""), automatic);
-    assert.equal(on.workflow_call.inputs["verify-proceed"].default, "true");
+    assert.equal(workflow.on.workflow_call.inputs["verify-proceed"].default, "true");
+  });
+
+  test(`${file} lets accepted runs wait for each other, and no refused run can replace a waiting one`, () => {
+    const groupsOf = (proceed, runs) =>
+      runs.flatMap((trigger) =>
+        [1, 2].map((id) =>
+          evaluateTemplate(workflow.concurrency.group, contextsOf(proceed, trigger, id)),
+        ),
+      );
+    const accepted = new Set([...groupsOf("true", [DISPATCH]), ...groupsOf("false", automatic)]);
+    assert.equal(accepted.size, 1);
+    assert.deepEqual(
+      groupsOf("false", [DISPATCH, ...refused]).filter((group) => accepted.has(group)),
+      [],
+    );
   });
 }
+
+test("each caller in this repository passes the verdict of verify-trigger", () => {
+  const calls = Object.entries(parseAll(readSources())).flatMap(([file, { jobs }]) =>
+    Object.values(jobs)
+      .filter((job) => Object.hasOwn(TRIGGERS, calledFile(job)))
+      .map((job) => [file, job]),
+  );
+  assert.notEqual(calls.length, 0);
+  for (const [file, job] of calls) {
+    assert.equal(
+      job.with["verify-proceed"],
+      `\${{ needs.verify-trigger.outputs.proceed || 'false' }}`,
+      file,
+    );
+  }
+});

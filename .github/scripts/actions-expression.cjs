@@ -43,4 +43,7 @@ const evaluate = (expression, contexts) => {
   return run(...Object.values(functions), ...CONTEXTS.map((name) => contexts[name]));
 };
 
-module.exports = { evaluate };
+const evaluateTemplate = (template, contexts) =>
+  template.replace(/\$\{\{[\s\S]*?\}\}/gu, (expression) => str(evaluate(expression, contexts)));
+
+module.exports = { evaluate, evaluateTemplate };
