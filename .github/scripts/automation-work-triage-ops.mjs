@@ -152,7 +152,7 @@ export function planWorkTriage({ core, env = process.env }) {
   const runApply = env.ENABLED === "true" && env.ALREADY_TRIAGED !== "true" && !held;
   const runAgent =
     runApply && env.DETERMINISTIC_FEATURE !== "true" && env.SCOPE_EXCLUDED !== "true";
-  if (held) core.notice(`Issue #${env.ISSUE_NUMBER} is held (${env.HOLD_REASON}); not triaged.`);
+  if (held) core.notice(`Issue #${env.ISSUE_NUMBER} has a hold label; not triaged.`);
   core.setOutput("run-apply", String(runApply));
   core.setOutput("run-agent", String(runAgent));
 }

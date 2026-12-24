@@ -210,7 +210,6 @@ jobs:
           ENABLED: ${{ steps.config.outputs.stage-enabled }}
           EVENT_NAME: ${{ github.event_name }}
           HELD: ${{ steps.admission.outputs.triage-held }}
-          HOLD_REASON: ${{ steps.admission.outputs.triage-admission-reason }}
           ISSUE_NUMBER: ${{ inputs.issue-number || inputs.work-item-id }}
           SCOPE_EXCLUDED: ${{ steps.admission.outputs.scope-excluded }}
         with:
