@@ -34,7 +34,7 @@ import {
 import { hasTwoPaths, rawStatus, splitCombinedDiff } from "./pr-git.mjs";
 import {
   createGitRunner,
-  readBranchFile,
+  readRegularFile,
   resolveDefaultBranchTip,
   SHA_PATTERN,
 } from "./stage-default-branch.mjs";
@@ -82,7 +82,7 @@ export function resolveTrustedPrBaseSha(env) {
 }
 
 function readBaseBranchBlob(git, tip, filePath) {
-  const { sha, buffer } = readBranchFile(git, tip, filePath);
+  const { sha, buffer } = readRegularFile(git, tip, filePath);
   return buffer ? { sha, buffer } : null;
 }
 

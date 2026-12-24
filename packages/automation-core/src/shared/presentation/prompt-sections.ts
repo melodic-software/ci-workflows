@@ -70,8 +70,6 @@ function splitBase(base: string, sections: readonly PromptSection[]): readonly P
   return [...parts, { id: "", text: base.slice(done) }];
 }
 
-const joinText = (parts: readonly PromptPart[]): string => parts.map(({ text }) => text).join("");
-
 function splitLines(raw: string): readonly string[] {
   const bytes = utf8ByteLength(raw);
   if (bytes > MAX_PROMPT_OVERRIDE_BYTES) {
@@ -206,14 +204,10 @@ function applyOverride(parts: readonly PromptPart[], override: string): string {
   const ids = [...new Set(parts.map(({ id }) => id).filter(Boolean))];
   const lines = splitLines(override);
   const replacesAll = lines[0]?.trim() === REPLACE_BASE_MARKER;
-  const sections = new Map<string, SectionOverride>();
-  for (const [id, sectionLines] of splitSections(
-    replacesAll ? lines.slice(1) : lines,
-    replacesAll ? 2 : 1,
-    ids,
-  )) {
-    sections.set(id, readSection(id, sectionLines));
-  }
+  const split = replacesAll ? splitSections(lines.slice(1), 2, ids) : splitSections(lines, 1, ids);
+  const sections = new Map(
+    [...split].map(([id, sectionLines]) => [id, readSection(id, sectionLines)] as const),
+  );
   if (sections.size === 0) {
     throw new Error("the file names no section. Fix: add one, or delete the file");
   }
@@ -226,11 +220,14 @@ function applyOverride(parts: readonly PromptPart[], override: string): string {
       `the file replaces every section and leaves no text. Fix: add the text of one section, or delete ${REPLACE_BASE_MARKER}`,
     );
   }
-  const kept = parts.filter(
-    ({ id }) => id === "" || (!replacesAll && (sections.get(id)?.mode ?? "extend") === "extend"),
-  );
+  const kept = parts
+    .filter(
+      ({ id }) => id === "" || (!replacesAll && (sections.get(id)?.mode ?? "extend") === "extend"),
+    )
+    .map(({ text }) => text)
+    .join("");
   const intro = added.length > 0 ? `\n${REPOSITORY_INTRO}` : "";
-  return `${joinText(kept)}${intro}${added.join("")}`;
+  return `${kept}${intro}${added.join("")}`;
 }
 
 export function composePrompt(

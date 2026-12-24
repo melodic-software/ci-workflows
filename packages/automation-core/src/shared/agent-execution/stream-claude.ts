@@ -14,13 +14,17 @@ import {
 
 const STRUCTURED_OUTPUT_TOOL = "StructuredOutput";
 
+function messageBlocks(obj: Record<string, unknown>): readonly Record<string, unknown>[] {
+  const content = asRecord(obj.message)?.content;
+  return Array.isArray(content) ? content.map(asRecord).filter((block) => block !== null) : [];
+}
+
 function recordClaudeAssistantBlock(
   state: MutableParseState,
   block: Record<string, unknown>,
   model: string | undefined,
 ): void {
-  const blockType = typeof block.type === "string" ? block.type : "";
-  if (blockType === "text" && typeof block.text === "string") {
+  if (block.type === "text" && typeof block.text === "string") {
     state.textChunks.push(block.text);
     pushEvent(state, {
       kind: "turn.assistant",
@@ -31,7 +35,7 @@ function recordClaudeAssistantBlock(
     });
     return;
   }
-  if (blockType === "tool_use") {
+  if (block.type === "tool_use") {
     pushEvent(state, {
       kind: "tool.call",
       role: "assistant",
@@ -58,12 +62,10 @@ function recordMainResponse(state: MutableParseState, obj: Record<string, unknow
 
 function recordDocumentCalls(state: MutableParseState, obj: Record<string, unknown>): void {
   if (typeof obj.parent_tool_use_id === "string") return;
-  const content = asRecord(obj.message)?.content;
-  for (const entry of Array.isArray(content) ? content : []) {
-    const block = asRecord(entry);
-    if (block?.type === "tool_use" && block.name === STRUCTURED_OUTPUT_TOOL) {
+  for (const block of messageBlocks(obj)) {
+    if (block.type === "tool_use" && block.name === STRUCTURED_OUTPUT_TOOL) {
       state.documentCallIds.add(block.id);
-    } else if (block?.type === "tool_result" && state.documentCallIds.has(block.tool_use_id)) {
+    } else if (block.type === "tool_result" && state.documentCallIds.has(block.tool_use_id)) {
       state.documentRefused = Boolean(block.is_error);
     }
   }
@@ -80,10 +82,7 @@ function handleClaudeRateLimit(state: MutableParseState, obj: Record<string, unk
     rawResetsAt: info.resetsAt ?? info.resets_at,
   });
   state.events.push(rateEvent);
-  const resetsAt = rateEvent.rateLimit?.resetsAt;
-  if (resetsAt !== undefined && resetsAt !== null) {
-    state.resetsAt = resetsAt;
-  }
+  state.resetsAt = rateEvent.rateLimit?.resetsAt ?? state.resetsAt;
   state.limitRejected = info.status === "rejected" && !info.isUsingOverage;
 }
 
@@ -144,39 +143,32 @@ function handleClaudeAssistant(state: MutableParseState, obj: Record<string, unk
   if (model !== undefined && model !== "<synthetic>") {
     state.modelsUsed.add(model);
   }
-  const content = Array.isArray(msg?.content) ? msg.content : [];
-  for (const entry of content) {
-    const block = asRecord(entry);
-    if (block !== null) {
-      recordClaudeAssistantBlock(state, block, model);
-    }
+  for (const block of messageBlocks(obj)) {
+    recordClaudeAssistantBlock(state, block, model);
   }
 }
 
 export function handleClaudeEvent(state: MutableParseState, obj: Record<string, unknown>): void {
-  const eventType = typeof obj.type === "string" ? obj.type : "";
-  if (eventType === "system") {
-    const model = typeof obj.model === "string" ? obj.model : undefined;
-    pushEvent(state, {
-      kind: "session.start",
-      role: "system",
-      ...(model === undefined ? {} : { model }),
-    });
-    return;
-  }
-  if (eventType === "assistant") {
-    handleClaudeAssistant(state, obj);
-    return;
-  }
-  if (eventType === "user") {
-    recordDocumentCalls(state, obj);
-    return;
-  }
-  if (eventType === "rate_limit_event") {
-    handleClaudeRateLimit(state, obj);
-    return;
-  }
-  if (eventType === "result") {
-    handleClaudeResult(state, obj);
+  switch (obj.type) {
+    case "system":
+      pushEvent(state, {
+        kind: "session.start",
+        role: "system",
+        ...(typeof obj.model === "string" ? { model: obj.model } : {}),
+      });
+      break;
+    case "assistant":
+      handleClaudeAssistant(state, obj);
+      break;
+    case "user":
+      recordDocumentCalls(state, obj);
+      break;
+    case "rate_limit_event":
+      handleClaudeRateLimit(state, obj);
+      break;
+    case "result":
+      handleClaudeResult(state, obj);
+      break;
+    default:
   }
 }
