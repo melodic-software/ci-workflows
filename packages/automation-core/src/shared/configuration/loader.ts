@@ -24,10 +24,8 @@ import {
   ConfigValidationError,
   isAddress,
   isPlainObject,
-  readObject,
-  readOptionalString,
-  rejectUnknownKeys,
   requireSchemaVersion,
+  unknownKeyMessage,
   validateRawRootObject,
 } from "./validators.ts";
 import { parseImplementationConfig, parseInvestigationConfig } from "./work-parsers.ts";
@@ -35,7 +33,6 @@ import { parseImplementationConfig, parseInvestigationConfig } from "./work-pars
 const KNOWN_TOP_LEVEL_KEYS = new Set([
   "$schema",
   "schemaVersion",
-  "policy",
   "secrets",
   "workTracking",
   "compute",
@@ -54,10 +51,6 @@ const KNOWN_TOP_LEVEL_KEYS = new Set([
   "policyCascade",
   "conventions",
 ]);
-
-const POLICY_KEYS: ReadonlySet<string> = new Set([
-  "path",
-] satisfies (keyof ResolvedAutomationConfig["policy"])[]);
 
 export type ConfigSourceFormat = "automation";
 
@@ -103,7 +96,11 @@ function collectVendorExtensions(
     if (!KNOWN_TOP_LEVEL_KEYS.has(key)) {
       rejections.push({
         path: key,
-        message: `Unknown top-level key "${key}" (prefix vendor extensions with "x-")`,
+        message: unknownKeyMessage(
+          "top-level key",
+          key,
+          'a key that starts with "x-" sets nothing',
+        ),
         code: "unknown-top-level-key",
       });
     }
@@ -119,14 +116,6 @@ function checkSchemaAddress(value: unknown, rejections: Rejection[]): void {
       "Expected the address of the schema. Fix: copy the $schema line of automation.json in melodic-software/ci-workflows. Not a fix: a path in this repository",
     code: "invalid-url",
   });
-}
-
-function checkPolicySection(raw: unknown, rejections: Rejection[]): void {
-  if (raw === undefined) return;
-  const policy = readObject(raw, "policy", "policy", rejections);
-  if (policy === undefined) return;
-  rejectUnknownKeys(policy, POLICY_KEYS, "policy", rejections, "policy property");
-  readOptionalString(policy, "path", "policy", rejections);
 }
 
 function decodeRawInput(
@@ -180,7 +169,6 @@ export function parseAutomationConfig(
   const root = decoded.raw;
   checkSchemaAddress(root.$schema, rejections);
   requireSchemaVersion(root.schemaVersion, rejections);
-  checkPolicySection(root.policy, rejections);
   const checks = parseChecksConfig(root.checks, rejections);
   const reviewers = parseReviewersConfig(root.reviewers, rejections);
   const telemetry = parseTelemetryConfig(root.telemetry, rejections);

@@ -10,10 +10,13 @@ import type {
 import {
   DEFAULT_THEN_APPLIES,
   isPlainObject,
+  NON_EMPTY_TEXT,
   readObject,
   readOptionalBoolean,
   readOptionalEnumValue,
   readOptionalInteger,
+  readOptionalStringArray,
+  readShapedText,
   rejectUnknownKeys,
 } from "./validators.ts";
 
@@ -44,59 +47,11 @@ const COMMENT_POLICY_KEYS = new Set([
   "keepOpening",
 ]);
 
+const TEXT_ITEMS = { item: NON_EMPTY_TEXT };
+
 const COMMENT_POSTURES: readonly CommentPolicyPosture[] = ["explanatory", "necessary", "none"];
 const COMMENT_LINT_MODES: readonly CommentPolicyLintMode[] = ["off", "report", "block"];
 const COMMENT_DOC_SCOPES: readonly CommentPolicyDocScope[] = ["all", "public", "none"];
-
-function readNonEmptyString(
-  obj: Readonly<Record<string, unknown>>,
-  key: string,
-  pathPrefix: string,
-  rejections: Rejection[],
-): string | undefined {
-  const value = obj[key];
-  if (value === undefined) return undefined;
-  if (typeof value !== "string" || value.length === 0) {
-    rejections.push({
-      path: `${pathPrefix}.${key}`,
-      message: "Expected non-empty string",
-      code: "invalid-string",
-    });
-    return undefined;
-  }
-  return value;
-}
-
-function readUniqueStringArray(
-  obj: Readonly<Record<string, unknown>>,
-  key: string,
-  pathPrefix: string,
-  rejections: Rejection[],
-): readonly string[] | undefined {
-  const value = obj[key];
-  if (value === undefined) return undefined;
-  const fieldPath = `${pathPrefix}.${key}`;
-  if (
-    !Array.isArray(value) ||
-    value.some((item) => typeof item !== "string" || item.length === 0)
-  ) {
-    rejections.push({
-      path: fieldPath,
-      message: "Expected array of non-empty strings",
-      code: "invalid-string-array",
-    });
-    return undefined;
-  }
-  if (new Set(value).size !== value.length) {
-    rejections.push({
-      path: fieldPath,
-      message: "Expected array of distinct non-empty strings",
-      code: "duplicate-items",
-    });
-    return undefined;
-  }
-  return Object.freeze([...value]);
-}
 
 function assignDefined<T extends object, K extends keyof T>(
   target: T,
@@ -123,10 +78,14 @@ function parseSourceControlConventions(
     workspaceEnvironmentDown?: boolean;
   } = {};
   for (const key of ["subjectPattern", "prTitlePattern"] as const) {
-    assignDefined(parsed, key, readNonEmptyString(obj, key, prefix, rejections));
+    assignDefined(
+      parsed,
+      key,
+      readShapedText(obj[key], `${prefix}.${key}`, NON_EMPTY_TEXT, rejections),
+    );
   }
   for (const key of ["worktreeRegenerableFolders", "contentScanExempt"] as const) {
-    assignDefined(parsed, key, readUniqueStringArray(obj, key, prefix, rejections));
+    assignDefined(parsed, key, readOptionalStringArray(obj, key, prefix, rejections, TEXT_ITEMS));
   }
   assignDefined(
     parsed,
@@ -198,12 +157,16 @@ function parseCommentPolicyConventions(
       rejections,
     ),
   );
-  assignDefined(parsed, "keepList", readNonEmptyString(obj, "keepList", prefix, rejections));
+  assignDefined(
+    parsed,
+    "keepList",
+    readShapedText(obj.keepList, `${prefix}.keepList`, NON_EMPTY_TEXT, rejections),
+  );
   for (const key of ["classCMaxLines", "docMaxLines"] as const) {
     assignDefined(parsed, key, readOptionalInteger(obj, key, prefix, rejections, { min: 1 }));
   }
   for (const key of ["allow", "exclude", "keepOpening"] as const) {
-    assignDefined(parsed, key, readUniqueStringArray(obj, key, prefix, rejections));
+    assignDefined(parsed, key, readOptionalStringArray(obj, key, prefix, rejections, TEXT_ITEMS));
   }
   return Object.freeze(parsed);
 }
@@ -247,7 +210,12 @@ export function parseConventionsConfig(
   assignDefined(
     parsed,
     "standardsRepository",
-    readNonEmptyString(obj, "standardsRepository", "conventions", rejections),
+    readShapedText(
+      obj.standardsRepository,
+      "conventions.standardsRepository",
+      NON_EMPTY_TEXT,
+      rejections,
+    ),
   );
   assignDefined(
     parsed,

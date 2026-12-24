@@ -16,13 +16,6 @@
     "schemaVersion": {
       "const": 1
     },
-    "policy": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "path": { "type": "string", "pattern": "\\S" }
-      }
-    },
     "secrets": {
       "type": "object",
       "additionalProperties": false,
@@ -948,13 +941,13 @@
         "draft": { "enum": ["allow", "refuse"] },
         "exemptAuthors": {
           "type": "array",
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         },
         "enforceHoldLabel": { "type": "boolean" },
         "allowForks": { "type": "boolean" },
         "holdLabel": {
           "type": "string",
-          "minLength": 1,
+          "pattern": "\\S",
           "description": "The label that blocks a merge until a person removes it. The default is `needs-human`."
         },
         "titleMode": {
@@ -964,17 +957,17 @@
         "types": {
           "description": "The Conventional Commits types a title may use. Without it, the title rule is the `pr_title_pattern` or `subject_pattern` of `docs/conventions/source-control.yaml`, then the commit convention of melodic-software/standards.",
           "type": "array",
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         },
         "requireScope": { "type": "boolean" },
-        "doNotMergeLabel": { "type": "string", "minLength": 1 },
-        "linkageLabel": { "type": "string", "minLength": 1 },
+        "doNotMergeLabel": { "type": "string", "pattern": "\\S" },
+        "linkageLabel": { "type": "string", "pattern": "\\S" },
         "linkageMode": {
           "enum": ["advisory", "enforce", "off"],
           "description": "How the check treats a body without the required sections or issue reference: `advisory` (the default) comments, `enforce` also fails, `off` does not read the body."
         },
-        "issueRefPattern": { "type": "string", "minLength": 1 },
-        "prTemplatePath": { "type": "string", "minLength": 1 },
+        "issueRefPattern": { "type": "string", "pattern": "\\S" },
+        "prTemplatePath": { "type": "string", "pattern": "\\S" },
         "rateLimitWaitSeconds": {
           "type": "integer",
           "minimum": 0,

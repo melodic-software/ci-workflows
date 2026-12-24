@@ -107,7 +107,6 @@ export {
   type LoadConfigInput,
   loadConfig,
   loadConfigStrict,
-  normalizeCapabilityTier,
   PROVIDER_CREDENTIAL_ENV,
   parseAutomationConfig,
   type Rejection,
@@ -118,7 +117,6 @@ export {
   type StageGrantResolution,
   type SwitchDefinition,
   type SwitchKind,
-  validateStageEscalation,
 } from "./shared/configuration/index.ts";
 export * from "./shared/kernel/index.ts";
 export * from "./shared/presentation/index.ts";

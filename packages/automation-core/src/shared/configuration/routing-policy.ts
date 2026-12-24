@@ -1,6 +1,4 @@
-import { CAPABILITY_TIER_RANK, DEFAULT_CAPABILITY_TIER, EFFORT_ESCALATION } from "./catalog.ts";
 import type { EffectiveSwitches } from "./switches.ts";
-import type { Rejection, StageExecutionConfig } from "./types.ts";
 
 export function activeBreaker(provider: string, switches: EffectiveSwitches): string | undefined {
   switch (provider) {
@@ -8,27 +6,5 @@ export function activeBreaker(provider: string, switches: EffectiveSwitches): st
       return switches.anthropicProviderDisabled ? "ANTHROPIC_PROVIDER_DISABLED" : undefined;
     default:
       return undefined;
-  }
-}
-
-export function validateStageEscalation(
-  stageId: string,
-  stageConfig: StageExecutionConfig,
-  rejections: Rejection[],
-): void {
-  if (stageConfig.effort !== undefined && !EFFORT_ESCALATION.includes(stageConfig.effort)) {
-    rejections.push({
-      path: `stages.${stageId}.effort`,
-      message: `Invalid effort "${stageConfig.effort}"`,
-      code: "invalid-escalation-effort",
-    });
-  }
-  const tier = stageConfig.profile?.capabilityTier ?? DEFAULT_CAPABILITY_TIER;
-  if (!(tier in CAPABILITY_TIER_RANK)) {
-    rejections.push({
-      path: `stages.${stageId}.profile.capabilityTier`,
-      message: `Invalid capability tier "${tier}"`,
-      code: "invalid-escalation-tier",
-    });
   }
 }

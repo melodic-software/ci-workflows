@@ -5,7 +5,6 @@ export {
   DEFAULT_CAPABILITY_TIER,
   EFFORT_ESCALATION,
   HARNESS_PROVIDER_MAP,
-  normalizeCapabilityTier,
   PROVIDER_CREDENTIAL_ENV,
   resolveTierForAdapter,
 } from "./catalog.ts";
@@ -48,10 +47,7 @@ export {
   parseSemanticClassifierConfig,
   resolveSemanticClassifierConfig,
 } from "./policy-cascade-parsers.ts";
-export {
-  activeBreaker,
-  validateStageEscalation,
-} from "./routing-policy.ts";
+export { activeBreaker } from "./routing-policy.ts";
 export { WORKFLOW_POLICY_MODES } from "./run-checks-parsers.ts";
 export {
   parseComputeSeam,

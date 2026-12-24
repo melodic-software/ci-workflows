@@ -40,10 +40,6 @@ export const HARNESS_SET: ReadonlySet<HarnessId> = new Set(
   Object.keys(HARNESS_PROVIDER_MAP) as HarnessId[],
 );
 
-export function normalizeCapabilityTier(tier: string): CapabilityTier | undefined {
-  return tier === "standard" ? "balanced" : CAPABILITY_TIERS.find((known) => known === tier);
-}
-
 export function resolveTierForAdapter(
   requestedTier: CapabilityTier,
   minimumTier: CapabilityTier = DEFAULT_CAPABILITY_TIER,

@@ -345,7 +345,7 @@ const MESSAGES: Readonly<Record<string, readonly [object, string]>> = {
   ],
   "a custom check without a command": [
     { ...VERSION_1, checks: { customChecks: [{ id: "a" }] } },
-    "Expected text that is not empty, found nothing. Fix: write it in that form. Not a fix: deleting it, because it is required here",
+    "Expected text with at least one character that is not a space, found nothing. Fix: write it in that form. Not a fix: deleting it, because it is required here",
   ],
   "a section that is not an object": [
     { ...VERSION_1, implementation: true },

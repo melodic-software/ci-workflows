@@ -51,18 +51,7 @@ export function readOptionalBoolean(
   rejections: Rejection[],
 ): boolean | undefined {
   const value = obj[key];
-  if (value === undefined) {
-    return undefined;
-  }
-  if (typeof value !== "boolean") {
-    rejections.push({
-      path: `${pathPrefix}.${key}`,
-      message: "Expected boolean value",
-      code: "invalid-boolean",
-    });
-    return undefined;
-  }
-  return value;
+  return value === undefined ? undefined : readBoolean(value, `${pathPrefix}.${key}`, rejections);
 }
 
 export function readOptionalString(
@@ -71,19 +60,7 @@ export function readOptionalString(
   pathPrefix: string,
   rejections: Rejection[],
 ): string | undefined {
-  const value = obj[key];
-  if (value === undefined) {
-    return undefined;
-  }
-  if (typeof value !== "string" || value.trim().length === 0) {
-    rejections.push({
-      path: `${pathPrefix}.${key}`,
-      message: "Expected non-empty string",
-      code: "invalid-string",
-    });
-    return undefined;
-  }
-  return value.trim();
+  return readShapedText(obj[key], `${pathPrefix}.${key}`, NON_EMPTY_TEXT, rejections)?.trim();
 }
 
 export const DEFAULT_THEN_APPLIES = "deleting the setting, because the default then applies";
@@ -96,7 +73,7 @@ interface EnumSpec<T extends string> {
   readonly notAFix: string;
 }
 
-const describeFound = (value: unknown): string =>
+export const describeFound = (value: unknown): string =>
   value === undefined ? "nothing" : JSON.stringify(value);
 
 export function readEnumValue<T extends string>(
@@ -141,7 +118,11 @@ export function readObject(
   return undefined;
 }
 
-type FieldReader<T> = (value: unknown, path: string, rejections: Rejection[]) => T | undefined;
+export type FieldReader<T> = (
+  value: unknown,
+  path: string,
+  rejections: Rejection[],
+) => T | undefined;
 
 export type FieldReaders<T> = {
   readonly [K in keyof T]-?: FieldReader<NonNullable<T[K]>>;
@@ -155,17 +136,32 @@ export const readWhen =
     return undefined;
   };
 
-export const readBoolean = readWhen(
-  (value) => typeof value === "boolean",
-  "Expected boolean value",
-  "invalid-boolean",
+const booleanReader =
+  (advice: string): FieldReader<boolean> =>
+  (value, path, rejections) => {
+    if (typeof value === "boolean") return value;
+    rejections.push({
+      path,
+      message: `Expected true or false, found ${describeFound(value)}. ${advice}`,
+      code: "invalid-boolean",
+    });
+    return undefined;
+  };
+
+export const readBoolean = booleanReader(
+  `Fix: write true or false without quotes. Not a fix: ${DEFAULT_THEN_APPLIES}`,
 );
 
-export const readOneOf = <T extends string>(
-  allowed: readonly T[],
-  message = `Expected ${allowed.map((item) => `"${item}"`).join(" or ")}`,
-): FieldReader<T> =>
-  readWhen((value): value is T => allowed.some((item) => item === value), message, "invalid-enum");
+export const readCheckSwitch = booleanReader(
+  "Fix: write true without quotes, and correct what the check reports. Not a fix: false without its reason",
+);
+
+export const readOneOf = <T extends string>(allowed: readonly T[]): FieldReader<T> =>
+  readWhen(
+    (value): value is T => allowed.some((item) => item === value),
+    `Expected ${allowed.map((item) => `"${item}"`).join(" or ")}`,
+    "invalid-enum",
+  );
 
 export function parseSection<T extends object>(
   raw: unknown,
@@ -236,7 +232,7 @@ export const isNonBlankString = (value: unknown): value is string =>
 export const isAddress = (value: unknown): value is string =>
   typeof value === "string" && !/\s/u.test(value) && URL.canParse(value);
 
-interface TextShape {
+export interface TextShape {
   readonly pattern: RegExp;
   readonly description: string;
 }
@@ -248,7 +244,7 @@ export const KEBAB_CASE: TextShape = {
 
 export const NON_EMPTY_TEXT: TextShape = {
   pattern: /\S/u,
-  description: "text that is not empty",
+  description: "text with at least one character that is not a space",
 };
 
 export function readRequiredText(
@@ -291,15 +287,24 @@ export function readOptionalStringArray(
   key: string,
   pathPrefix: string,
   rejections: Rejection[],
-  { minItems = 0, mayRepeat = false, item: itemShape }: ListRules = {},
+  rules?: ListRules,
 ): readonly string[] | undefined {
   const value = obj[key];
-  const path = `${pathPrefix}.${key}`;
+  return value === undefined
+    ? undefined
+    : readStringArray(value, `${pathPrefix}.${key}`, rejections, rules);
+}
+
+export function readStringArray(
+  value: unknown,
+  path: string,
+  rejections: Rejection[],
+  { minItems = 0, mayRepeat = false, item: itemShape }: ListRules = {},
+): readonly string[] | undefined {
   const reject = (at: string, message: string, code: string): undefined => {
     rejections.push({ path: at, message, code });
     return undefined;
   };
-  if (value === undefined) return undefined;
   if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
     return reject(
       path,

@@ -11,6 +11,7 @@ import {
   ConfigValidationError,
   DEFAULT_THEN_APPLIES,
   isPlainObject,
+  readCheckSwitch,
   readOptionalBoolean,
   readOptionalEnumValue,
   rejectUnknownKeys,
@@ -153,7 +154,10 @@ function parseStaticAnalysisToolEntry(
     return undefined;
   }
   rejectUnknownKeys(raw, TOOL_KEYS, path, rejections, "static analysis setting");
-  const enabled = readOptionalBoolean(raw, "enabled", path, rejections);
+  const enabled =
+    raw.enabled === undefined
+      ? undefined
+      : readCheckSwitch(raw.enabled, `${path}.enabled`, rejections);
   const reason = parseCheckOffReason(raw, path, rejections);
   const mode = parseStaticAnalysisMode(raw, path, rejections);
   const includePlugins = readOptionalBoolean(raw, "includePlugins", path, rejections);
