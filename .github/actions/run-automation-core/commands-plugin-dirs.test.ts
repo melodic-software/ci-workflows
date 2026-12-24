@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import test from "node:test";
@@ -8,6 +7,7 @@ import test from "node:test";
 import { executeCommandAsync } from "./cli.ts";
 import { liesInside, safeResolveWithin } from "./commands/shared.ts";
 import { assertTrustedRunBinary } from "./commands/trusted-inputs.ts";
+import { makeTemporaryDirectory, withEnv } from "./test-helpers.ts";
 
 interface Layout {
   readonly checkout: string;
@@ -32,10 +32,8 @@ const RESULT_LINE = `${JSON.stringify({
 })}\n`;
 
 async function withLayout(run: (layout: Layout) => Promise<void>) {
-  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "invoke-plugin-location-")));
-  const previousToken = process.env.CLAUDE_CODE_OAUTH_TOKEN;
-  process.env.CLAUDE_CODE_OAUTH_TOKEN = "sk-ant-oat01-plugin-location-token";
-  try {
+  const root = realpathSync(makeTemporaryDirectory("invoke-plugin-location-"));
+  await withEnv({ CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-plugin-location-token" }, async () => {
     const checkout = path.join(root, "checkout");
     const trustedPlugin = path.join(root, "trusted", "plugins", "review");
     mkdirSync(path.join(checkout, "plugins", "review"), { recursive: true });
@@ -54,14 +52,7 @@ async function withLayout(run: (layout: Layout) => Promise<void>) {
       promptPath,
       outputDir: path.join(root, "out"),
     });
-  } finally {
-    if (previousToken === undefined) {
-      delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
-    } else {
-      process.env.CLAUDE_CODE_OAUTH_TOKEN = previousToken;
-    }
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 }
 
 async function invokeWithPluginDirs(

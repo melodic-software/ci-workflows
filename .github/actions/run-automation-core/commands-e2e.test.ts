@@ -9,10 +9,26 @@ import { DEPENDABOT_USER_ID, WEB_FLOW_USER_ID } from "#automation-core";
 import { compileSchemaFromFile, readJsonlRecords } from "#automation-core/runtime";
 
 import { executeCommandAsync } from "./cli.ts";
+import { captureStderr, makeTemporaryDirectory, withEnv } from "./test-helpers.ts";
 
 function compileSchema(name: string) {
   return compileSchemaFromFile(path.join(process.cwd(), "schemas", "v1", name));
 }
+
+const EDIT_TOOLS = ["Read", "Edit", "Write", "Bash"];
+
+interface Invocation {
+  readonly runProcess: NonNullable<Parameters<typeof executeCommandAsync>[0]["runProcess"]>;
+  readonly tools: readonly string[];
+  readonly [field: string]: unknown;
+}
+
+const finished = (event: object) => ({
+  exitCode: 0,
+  stdout: `${JSON.stringify({ type: "result", ...event })}\n`,
+  stderr: "",
+  timedOut: false,
+});
 
 function makeTempDir(prefix: string): string {
   return mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -126,14 +142,12 @@ test("resolve-config reports the spec-verify stage-mode a repository sets, and t
 });
 
 test("invoke-agent-adapter forwards --tools, scrubs secret, and validates Ajv output", async () => {
-  const tmp = makeTempDir("invoke-e2e-");
-  const prevToken = process.env.CLAUDE_CODE_OAUTH_TOKEN;
-  process.env.CLAUDE_CODE_OAUTH_TOKEN = "sk-ant-oat01-supersecret-value-123456";
+  const tmp = makeTemporaryDirectory("invoke-e2e-");
   let capturedArgs: readonly string[] = [];
   let capturedHome = "";
   let capturedSettings: Record<string, unknown> = {};
 
-  try {
+  await withEnv({ CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-supersecret-value-123456" }, async () => {
     const promptPath = path.join(tmp, "prompt.md");
     const schemaPath = path.join(tmp, "schema.json");
     const outputDir = path.join(tmp, "out");
@@ -148,11 +162,28 @@ test("invoke-agent-adapter forwards --tools, scrubs secret, and validates Ajv ou
       }),
       "utf8",
     );
+    const invokeIn = async (
+      workspaceDir: string,
+      stage: string,
+      { runProcess, tools, ...payload }: Invocation,
+    ) =>
+      await executeCommandAsync({
+        command: "invoke-agent-adapter",
+        workspaceDir,
+        stage,
+        runProcess,
+        payload: {
+          providerId: "claude",
+          promptPath,
+          jsonSchemaPath: schemaPath,
+          workingDir: workspaceDir,
+          tools,
+          allowedTools: tools,
+          ...payload,
+        },
+      });
 
-    const res = await executeCommandAsync({
-      command: "invoke-agent-adapter",
-      workspaceDir: process.cwd(),
-      stage: "code-review",
+    const res = await invokeIn(process.cwd(), "code-review", {
       runProcess: async (_cmd, args, opts) => {
         capturedArgs = args;
         capturedHome = opts.env.HOME ?? "";
@@ -164,32 +195,17 @@ test("invoke-agent-adapter forwards --tools, scrubs secret, and validates Ajv ou
             unknown
           >;
         }
-        return {
-          exitCode: 0,
-          stdout: `${JSON.stringify({
-            type: "result",
-            num_turns: 2,
-            structured_output: {
-              verdict: "pass",
-            },
-            result: "Echo sk-ant-oat01-supersecret-value-123456 clean",
-            usage: { input_tokens: 100, output_tokens: 20 },
-          })}\n`,
-          stderr: "",
-          timedOut: false,
-        };
+        return finished({
+          num_turns: 2,
+          structured_output: { verdict: "pass" },
+          result: "Echo sk-ant-oat01-supersecret-value-123456 clean",
+          usage: { input_tokens: 100, output_tokens: 20 },
+        });
       },
-      payload: {
-        providerId: "claude",
-        model: "claude-sonnet-5-5",
-        promptPath,
-        jsonSchemaPath: schemaPath,
-        outputDir,
-        workingDir: process.cwd(),
-        tools: ["Read", "Grep"],
-        allowedTools: ["Read", "Grep"],
-        blockOutsideReads: true,
-      },
+      model: "claude-sonnet-5-5",
+      outputDir,
+      tools: ["Read", "Grep"],
+      blockOutsideReads: true,
     });
 
     assert.equal(res.outputs.outcome, "success");
@@ -218,150 +234,66 @@ test("invoke-agent-adapter forwards --tools, scrubs secret, and validates Ajv ou
     const transcript = readFileSync(path.join(outputDir, "transcript.jsonl"), "utf8");
     assert.ok(!transcript.includes("sk-ant-oat01-supersecret-value-123456"));
 
-    const implOut = path.join(tmp, "out-impl");
     let capturedFallbackToken = "";
-    const implRes = await executeCommandAsync({
-      command: "invoke-agent-adapter",
-      workspaceDir: tmp,
-      stage: "work-implementation",
-      runProcess: async (_cmd, _args, opts) => {
-        capturedFallbackToken = opts.env.CLAUDE_CODE_OAUTH_TOKEN ?? "";
-        return {
-          exitCode: 0,
-          stdout: `${JSON.stringify({
-            type: "result",
+    const implement = async (result: string, name: string) =>
+      await invokeIn(tmp, "work-implementation", {
+        runProcess: async (_cmd, _args, opts) => {
+          capturedFallbackToken = opts.env.CLAUDE_CODE_OAUTH_TOKEN ?? "";
+          return finished({
             num_turns: 1,
             structured_output: { verdict: "pass" },
-            result: "Updated implementation cleanly",
+            result,
             usage: { input_tokens: 50, output_tokens: 15 },
-          })}\n`,
-          stderr: "",
-          timedOut: false,
-        };
-      },
-      payload: {
-        providerId: "claude",
+          });
+        },
         credentialKind: "fallback",
-        promptPath,
-        jsonSchemaPath: schemaPath,
-        outputDir: implOut,
-        workingDir: tmp,
-        tools: ["Read", "Edit", "Write", "Bash"],
-        allowedTools: ["Read", "Edit", "Write", "Bash"],
+        outputDir: path.join(tmp, name),
+        tools: EDIT_TOOLS,
         exportPatchOnSuccess: true,
-      },
-    });
+      });
+    const implRes = await implement("Updated implementation cleanly", "out-impl");
     assert.equal(implRes.outputs.outcome, "failure");
     assert.equal(implRes.outputs["failure-class"], "auth");
     assert.equal(capturedFallbackToken, "");
 
-    const prevFallback = process.env.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN;
-    process.env.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN = "sk-ant-oat01-fallback-credential-999999";
-    try {
-      const implOk = await executeCommandAsync({
-        command: "invoke-agent-adapter",
-        workspaceDir: tmp,
-        stage: "work-implementation",
-        runProcess: async (_cmd, _args, opts) => {
-          capturedFallbackToken = opts.env.CLAUDE_CODE_OAUTH_TOKEN ?? "";
-          return {
-            exitCode: 0,
-            stdout: `${JSON.stringify({
-              type: "result",
-              num_turns: 1,
-              structured_output: { verdict: "pass" },
-              result: "Patch ready",
-              usage: { input_tokens: 50, output_tokens: 15 },
-            })}\n`,
-            stderr: "",
-            timedOut: false,
-          };
-        },
-        payload: {
-          providerId: "claude",
-          credentialKind: "fallback",
-          promptPath,
-          jsonSchemaPath: schemaPath,
-          outputDir: path.join(tmp, "out-impl-ok"),
-          workingDir: tmp,
-          tools: ["Read", "Edit", "Write", "Bash"],
-          allowedTools: ["Read", "Edit", "Write", "Bash"],
-          exportPatchOnSuccess: true,
-        },
-      });
+    const fallbackToken = "sk-ant-oat01-fallback-credential-999999";
+    await withEnv({ FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: fallbackToken }, async () => {
+      const implOk = await implement("Patch ready", "out-impl-ok");
       assert.equal(implOk.outputs.outcome, "success");
       assert.equal(implOk.outputs.credential, "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN");
-      assert.equal(capturedFallbackToken, "sk-ant-oat01-fallback-credential-999999");
+      assert.equal(capturedFallbackToken, fallbackToken);
 
-      const unblockOk = await executeCommandAsync({
-        command: "invoke-agent-adapter",
-        workspaceDir: tmp,
-        stage: "pull-request-unblocking",
-        runProcess: async () => ({
-          exitCode: 0,
-          stdout: `${JSON.stringify({
-            type: "result",
+      const unblockOk = await invokeIn(tmp, "pull-request-unblocking", {
+        runProcess: async () =>
+          finished({
             num_turns: 1,
             structured_output: { verdict: "pass" },
             result: "Unblocked PR",
             usage: { input_tokens: 30, output_tokens: 10 },
-          })}\n`,
-          stderr: "",
-          timedOut: false,
-        }),
-        payload: {
-          providerId: "claude",
-          credentialKind: "subscription",
-          promptPath,
-          jsonSchemaPath: schemaPath,
-          outputDir: path.join(tmp, "out-unblock-ok"),
-          workingDir: tmp,
-          tools: ["Read", "Edit", "Write", "Bash"],
-          allowedTools: ["Read", "Edit", "Write", "Bash"],
-        },
+          }),
+        credentialKind: "subscription",
+        outputDir: path.join(tmp, "out-unblock-ok"),
+        tools: EDIT_TOOLS,
       });
       assert.equal(unblockOk.outputs.outcome, "success");
 
       await assert.rejects(
         () =>
-          executeCommandAsync({
-            command: "invoke-agent-adapter",
-            workspaceDir: tmp,
-            stage: "code-review",
+          invokeIn(tmp, "code-review", {
             runProcess: async () => ({
               exitCode: 0,
               stdout: "{}",
               stderr: "",
               timedOut: false,
             }),
-            payload: {
-              providerId: "claude",
-              credentialKind: "subscription",
-              promptPath,
-              jsonSchemaPath: schemaPath,
-              outputDir: path.join(tmp, "out-readonly-deny"),
-              workingDir: tmp,
-              tools: ["Read", "Edit"],
-              allowedTools: ["Read", "Edit"],
-            },
+            credentialKind: "subscription",
+            outputDir: path.join(tmp, "out-readonly-deny"),
+            tools: ["Read", "Edit"],
           }),
         /READ_ONLY_CAPABILITY_VIOLATION|forbidden/,
       );
-    } finally {
-      if (prevFallback === undefined) {
-        delete process.env.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN;
-      } else {
-        process.env.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN = prevFallback;
-      }
-    }
-  } finally {
-    if (prevToken === undefined) {
-      delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
-    } else {
-      process.env.CLAUDE_CODE_OAUTH_TOKEN = prevToken;
-    }
-    rmSync(tmp, { recursive: true, force: true });
-  }
+    });
+  });
 });
 
 test("derive-trace-context and emit-telemetry await NDJSON files and produce canonical LifecycleEvent v1", async () => {
@@ -631,15 +563,9 @@ test("PR risk, D3 spec-verify short-circuit, D6 overlap, verdict comments, reduc
 });
 
 test("invoke-agent-adapter parses AUTOMATION_INVOKE_PLUGIN_DIRS and forwards --plugin-dir flags", async () => {
-  const tmp = makeTempDir("invoke-plugin-dirs-");
-  const prevEnv = {
-    CLAUDE_CODE_OAUTH_TOKEN: process.env.CLAUDE_CODE_OAUTH_TOKEN,
-    AUTOMATION_INVOKE_PROVIDER_ID: process.env.AUTOMATION_INVOKE_PROVIDER_ID,
-    AUTOMATION_INVOKE_PROMPT_PATH: process.env.AUTOMATION_INVOKE_PROMPT_PATH,
-    AUTOMATION_INVOKE_STAGE: process.env.AUTOMATION_INVOKE_STAGE,
-    AUTOMATION_INVOKE_PLUGIN_DIRS: process.env.AUTOMATION_INVOKE_PLUGIN_DIRS,
-    RUNNER_TEMP: process.env.RUNNER_TEMP,
-  };
+  const tmp = makeTemporaryDirectory("invoke-plugin-dirs-");
+  const promptPath = path.join(tmp, "prompt.md");
+  writeFileSync(promptPath, "Evaluate plugin.", "utf8");
   const pluginFlags = async (payload?: Record<string, unknown>) => {
     let capturedArgs: readonly string[] = [];
     const res = await executeCommandAsync({
@@ -648,17 +574,11 @@ test("invoke-agent-adapter parses AUTOMATION_INVOKE_PLUGIN_DIRS and forwards --p
       stage: "work-implementation",
       runProcess: async (_cmd, args) => {
         capturedArgs = args;
-        return {
-          exitCode: 0,
-          stdout: `${JSON.stringify({
-            type: "result",
-            num_turns: 1,
-            result: "Done",
-            usage: { input_tokens: 10, output_tokens: 5 },
-          })}\n`,
-          stderr: "",
-          timedOut: false,
-        };
+        return finished({
+          num_turns: 1,
+          result: "Done",
+          usage: { input_tokens: 10, output_tokens: 5 },
+        });
       },
       payload,
     });
@@ -667,17 +587,15 @@ test("invoke-agent-adapter parses AUTOMATION_INVOKE_PLUGIN_DIRS and forwards --p
       arg === "--plugin-dir" ? [capturedArgs[index + 1]] : [],
     );
   };
-  try {
-    const promptPath = path.join(tmp, "prompt.md");
-    const outputDir = path.join(tmp, "out");
-    writeFileSync(promptPath, "Evaluate plugin.", "utf8");
-    process.env.CLAUDE_CODE_OAUTH_TOKEN = "sk-ant-oat01-plugin-test-token-123";
-    process.env.AUTOMATION_INVOKE_PROVIDER_ID = "claude";
-    process.env.AUTOMATION_INVOKE_PROMPT_PATH = promptPath;
-    process.env.RUNNER_TEMP = tmp;
-    process.env.AUTOMATION_INVOKE_STAGE = "work-implementation";
-    process.env.AUTOMATION_INVOKE_PLUGIN_DIRS = '["plugins/review", "plugins/tidy"]';
-
+  const env = {
+    CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-plugin-test-token-123",
+    AUTOMATION_INVOKE_PROVIDER_ID: "claude",
+    AUTOMATION_INVOKE_PROMPT_PATH: promptPath,
+    RUNNER_TEMP: tmp,
+    AUTOMATION_INVOKE_STAGE: "work-implementation",
+    AUTOMATION_INVOKE_PLUGIN_DIRS: '["plugins/review", "plugins/tidy"]',
+  };
+  await withEnv(env, async () => {
     assert.deepEqual(await pluginFlags(), ["plugins/review", "plugins/tidy"]);
 
     process.env.AUTOMATION_INVOKE_PLUGIN_DIRS = "plugins/env\nplugins/lines\n";
@@ -686,22 +604,13 @@ test("invoke-agent-adapter parses AUTOMATION_INVOKE_PLUGIN_DIRS and forwards --p
       await pluginFlags({
         providerId: "claude",
         promptPath,
-        outputDir,
+        outputDir: path.join(tmp, "out"),
         workingDir: tmp,
         pluginDirs: "plugins/alpha\nplugins/beta\n",
       }),
       ["plugins/alpha", "plugins/beta"],
     );
-  } finally {
-    for (const [key, val] of Object.entries(prevEnv)) {
-      if (val === undefined) {
-        delete process.env[key];
-      } else {
-        process.env[key] = val;
-      }
-    }
-    rmSync(tmp, { recursive: true, force: true });
-  }
+  });
 });
 
 test("partition-pr-diff forwards specVerify skipPaths, escalateOn, and hasLinkedIssueCriteria into riskInputOutFile", async () => {
@@ -784,19 +693,11 @@ test("partition-pr-diff forwards specVerify skipPaths, escalateOn, and hasLinked
 });
 
 test("invoke-agent-adapter logs outcome.harnessProblems to stderr on zero-turn failure", async () => {
-  const tmp = mkdtempSync(path.join(os.tmpdir(), "automation-zero-turn-"));
-  const prevToken = process.env.CLAUDE_CODE_OAUTH_TOKEN;
-  const origWrite = process.stderr.write.bind(process.stderr);
-  const chunks: string[] = [];
-  process.stderr.write = ((chunk: string | Uint8Array) => {
-    chunks.push(String(chunk));
-    return true;
-  }) as typeof process.stderr.write;
-  try {
-    process.env.CLAUDE_CODE_OAUTH_TOKEN = "test-oauth-secret-zero-turn";
-    const promptPath = path.join(tmp, "prompt.md");
-    writeFileSync(promptPath, "Verify spec.", "utf8");
-    const res = await executeCommandAsync({
+  const tmp = makeTemporaryDirectory("automation-zero-turn-");
+  const promptPath = path.join(tmp, "prompt.md");
+  writeFileSync(promptPath, "Verify spec.", "utf8");
+  const run = () =>
+    executeCommandAsync({
       command: "invoke-agent-adapter",
       workspaceDir: tmp,
       stage: "spec-verify",
@@ -813,20 +714,15 @@ test("invoke-agent-adapter logs outcome.harnessProblems to stderr on zero-turn f
         workingDir: tmp,
       },
     });
-    assert.equal(res.outputs.outcome, "failure");
-    assert.match(
-      chunks.join(""),
-      /::error::harness exited with status 1 before its first turn: Error: unsupported JSON schema keyword/u,
-    );
-    const runResult = JSON.parse(readFileSync(res.outputs["run-result-file"] ?? "", "utf8"));
-    assert.equal(runResult.judgeProvenance.resolvedModelId, "catalog-default");
-  } finally {
-    process.stderr.write = origWrite;
-    if (prevToken === undefined) {
-      delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
-    } else {
-      process.env.CLAUDE_CODE_OAUTH_TOKEN = prevToken;
-    }
-    rmSync(tmp, { recursive: true, force: true });
-  }
+  const { result: res, log } = await withEnv(
+    { CLAUDE_CODE_OAUTH_TOKEN: "test-oauth-secret-zero-turn" },
+    () => captureStderr(run),
+  );
+  assert.equal(res.outputs.outcome, "failure");
+  assert.match(
+    log,
+    /::error::harness exited with status 1 before its first turn: Error: unsupported JSON schema keyword/u,
+  );
+  const runResult = JSON.parse(readFileSync(res.outputs["run-result-file"] ?? "", "utf8"));
+  assert.equal(runResult.judgeProvenance.resolvedModelId, "catalog-default");
 });

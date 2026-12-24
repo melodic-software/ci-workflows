@@ -1,14 +1,11 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
 
 import { executeCommandAsync } from "./cli.ts";
+import { captureStderr, makeTemporaryDirectory, withEnv } from "./test-helpers.ts";
 
-const { makeTemporaryDirectory } = createRequire(import.meta.url)(
-  "../../scripts/temporary-directories.cjs",
-);
 const API_KEY = "made-up-api-key-value";
 const TOKEN = "made-up-subscription-value";
 const OTHER_TOKEN = "made-up-other-value";
@@ -39,29 +36,15 @@ interface Setup {
 }
 
 async function signIn(setup: Setup) {
-  const saved = new Map(CREDENTIALS.map((name) => [name, process.env[name]]));
-  const write = process.stderr.write;
-  try {
-    return await invoke(setup);
-  } finally {
-    process.stderr.write = write;
-    for (const [name, value] of saved) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
-  }
+  const cleared = Object.fromEntries(CREDENTIALS.map((name) => [name, undefined]));
+  const { result, log } = await withEnv({ ...cleared, ...setup.env }, () =>
+    captureStderr(() => invoke(setup)),
+  );
+  return { ...result, notices: log.match(/^::notice::.*$/gmu) ?? [], log };
 }
 
 async function invoke(setup: Setup) {
-  for (const name of CREDENTIALS) delete process.env[name];
-  Object.assign(process.env, setup.env);
-  let log = "";
-  process.stderr.write = ((chunk: string | Uint8Array) => {
-    log += String(chunk);
-    return true;
-  }) as typeof process.stderr.write;
-
-  const tmp: string = makeTemporaryDirectory("subscription-fallback-");
+  const tmp = makeTemporaryDirectory("subscription-fallback-");
   const promptPath = path.join(tmp, "prompt.md");
   writeFileSync(promptPath, "Review.");
   const runs: Readonly<Record<string, string | undefined>>[] = [];
@@ -87,7 +70,7 @@ async function invoke(setup: Setup) {
       ...setup.payload,
     },
   });
-  return { outputs, runs, notices: log.match(/^::notice::.*$/gmu) ?? [], log };
+  return { outputs, runs };
 }
 
 for (const [name, env] of [
