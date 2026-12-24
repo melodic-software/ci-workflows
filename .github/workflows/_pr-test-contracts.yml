@@ -238,9 +238,7 @@ jobs:
             env:
               BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
               STANDARDS: ${{ steps.comment-policy-standards.outputs.path }}
-            run: |
-              npm ci --prefix "$STANDARDS/distribution" --ignore-scripts --no-audit --no-fund
-              node .github/scripts/check-standards-reader.ts "$STANDARDS" "$BASE_SHA"
+            run: node .github/scripts/check-standards-reader.ts "$STANDARDS" "$BASE_SHA"
       - name: Check reusable workflow_call surfaces against the runner-policy contract and the current callers
         if: ${{ !contains(inputs.skipped, ',selector-contract,') && contains(',pull_request,merge_group,', format(',{0},', github.event_name)) && !contains(inputs.skipped, ',workflow-call-surface,') }}
         env:

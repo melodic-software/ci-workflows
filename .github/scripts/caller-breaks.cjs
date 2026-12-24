@@ -332,7 +332,12 @@ function cloneCaller(name, root, folders = [".github"]) {
       ...["--filter=blob:none", "--", `https://github.com/${name}.git`],
       directory,
     );
-    git("-C", directory, "sparse-checkout", "set", ...folders);
+    git(
+      "-C",
+      directory,
+      "sparse-checkout",
+      ...(folders.length > 0 ? ["set", ...folders] : ["disable"]),
+    );
     return directory;
   });
 }

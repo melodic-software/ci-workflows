@@ -10,7 +10,8 @@ import workflowCommands from "./workflow-commands.cjs";
 
 const STANDARDS = "melodic-software/standards";
 const PLUGINS = "melodic-software/claude-code-plugins";
-const READER = "docs/conventions/ecosystems/ecosystem-commands.test.mjs";
+const THIS_CHECK = ".github/scripts/check-standards-reader.ts";
+const PACKAGE_FOLDERS = [".", "distribution"];
 const MAX_BUFFER = 256 * 1024 * 1024;
 
 interface Verdict {
@@ -26,6 +27,28 @@ interface Sources {
   readonly plugins: string;
 }
 
+interface Reader {
+  readonly file: string;
+  readonly read: (file: string, ciWorkflows: string, sources: Sources) => unknown;
+}
+
+interface PolicyRunner {
+  readonly readRuffVersion: (ciWorkflows: string) => string;
+}
+
+interface CallerChecks {
+  readonly SHARED_CHECKS: readonly {
+    readonly name: string;
+    readonly findBlocking: (standards: string, caller: string) => Promise<unknown>;
+  }[];
+}
+
+const READERS: readonly Reader[] = [
+  { file: "docs/conventions/ecosystems/ecosystem-commands.test.mjs", read: runTest },
+  { file: ".github/capabilities/ci-tools/run-policies.ts", read: readRuffVersion },
+  { file: ".github/capabilities/ci-tools/check-callers.ts", read: runBiomeCheck },
+];
+
 function git(directory: string, ...args: string[]): string {
   return execFileSync("git", ["-C", directory, ...args], {
     encoding: "utf8",
@@ -33,30 +56,65 @@ function git(directory: string, ...args: string[]): string {
   });
 }
 
-function runReader(ciWorkflows: string, { standards, plugins }: Sources) {
+async function withScratch<T>(use: (scratch: string) => Promise<T>): Promise<T> {
+  const scratch = mkdtempSync(path.join(os.tmpdir(), "standards-reader-"));
+  try {
+    return await use(scratch);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+function runTest(file: string, ciWorkflows: string, { standards, plugins }: Sources): string {
   const { NODE_TEST_CONTEXT: _, ...env } = process.env;
-  const { error, status, stdout, stderr } = spawnSync(process.execPath, ["--test", READER], {
+  const { error, status, stdout, stderr } = spawnSync(process.execPath, ["--test", file], {
     cwd: standards,
     encoding: "utf8",
     env: { ...env, CI_WORKFLOWS_DIR: ciWorkflows, CLAUDE_CODE_PLUGINS_DIR: plugins },
     maxBuffer: MAX_BUFFER,
   });
   if (error) throw error;
-  return { passed: status === 0, output: `${stdout}${stderr}` };
+  if (status !== 0) throw new Error(`${stdout}${stderr}`);
+  return stdout;
 }
 
-function runReaderAtBase(sources: Sources) {
-  const scratch = mkdtempSync(path.join(os.tmpdir(), "standards-reader-"));
+async function importFrom(standards: string, file: string): Promise<unknown> {
+  return await import(pathToFileURL(path.join(standards, file)).href);
+}
+
+async function readRuffVersion(file: string, ciWorkflows: string, { standards }: Sources) {
+  const policies = (await importFrom(standards, file)) as PolicyRunner;
+  return `Ruff ${policies.readRuffVersion(ciWorkflows)}`;
+}
+
+async function runBiomeCheck(file: string, ciWorkflows: string, { standards }: Sources) {
+  const { SHARED_CHECKS } = (await importFrom(standards, file)) as CallerChecks;
+  const biome = SHARED_CHECKS.find(({ name }) => name === "biome");
+  if (!biome) throw new Error(`${file} has no shared check named biome`);
+  return await withScratch(async (caller) => {
+    git(caller, "init", "--quiet");
+    process.env.CI_WORKFLOWS_DIR = ciWorkflows;
+    return `Biome findings in an empty repository: ${JSON.stringify(await biome.findBlocking(standards, caller))}`;
+  });
+}
+
+async function runReader({ file, read }: Reader, ciWorkflows: string, sources: Sources) {
   try {
+    return { passed: true, output: String(await read(file, ciWorkflows, sources)) };
+  } catch (error) {
+    return { passed: false, output: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+async function runReaderAtBase(reader: Reader, sources: Sources) {
+  return await withScratch(async (scratch) => {
     const archive = path.join(scratch, "base.tar");
     const checkout = path.join(scratch, "ci-workflows");
     mkdirSync(checkout);
     git(sources.root, "archive", `--output=${archive}`, sources.base);
     execFileSync("tar", ["-xf", archive, "-C", checkout]);
-    return runReader(checkout, sources);
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
-  }
+    return await runReader(reader, checkout, sources);
+  });
 }
 
 function describeMissing({ root, base }: Sources, output: string): string[] {
@@ -71,15 +129,17 @@ function describeMissing({ root, base }: Sources, output: string): string[] {
     .map(([, file, target]) => (target ? `${file} moved to ${target}` : `${file} is gone`));
 }
 
-export function judgeReader(sources: Sources): Verdict {
-  const { passed, output } = runReader(sources.root, sources);
+async function judgeReader(reader: Reader, sources: Sources): Promise<Verdict> {
+  const { file } = reader;
+  const { passed, output } = await runReader(reader, sources.root, sources);
   if (passed) {
-    return { blocks: false, message: `${READER} of ${STANDARDS} passes with this change.`, output };
+    return { blocks: false, message: `${file} of ${STANDARDS} passes with this change.`, output };
   }
-  if (!runReaderAtBase(sources).passed) {
+  const atBase = await runReaderAtBase(reader, sources);
+  if (!atBase.passed) {
     return {
       blocks: false,
-      message: `::warning title=Standards reader::${READER} of ${STANDARDS} also fails without this change, so it did not check this change. Fix: repair the cause that the output above names, most likely in ${STANDARDS}, then re-run this job. Not a fix: removing this step or that test.`,
+      message: `::warning title=Standards reader::${file} of ${STANDARDS} also fails without this change, so it did not check this change. Fix: if ${STANDARDS} moved or renamed that file or what it exports, correct READERS in ${THIS_CHECK}. Otherwise repair the cause that the output above names, most likely in ${STANDARDS}, then re-run this job. Not a fix: removing this step or a reader that ${STANDARDS} still runs.`,
       output,
     };
   }
@@ -87,9 +147,15 @@ export function judgeReader(sources: Sources): Verdict {
   const cause = missing.length > 0 ? missing.join(", ") : "The output above names the cause";
   return {
     blocks: true,
-    message: `::error title=Standards reader::${workflowCommands.escapeData(cause)}. Rule: ${READER} of ${STANDARDS} reads this repository at main, so what it reads must stay until standards stops reading it. It passes without this change and fails with it; merged like this, every pull request in standards would fail. Fix: keep the old file or text here next to the new one, and merge that. Then change docs/conventions/ecosystems in standards to the new one. Remove the old one last, in a later pull request. Not a fix: merging this as it is, or removing this step or that test.`,
+    message: `::error title=Standards reader::${workflowCommands.escapeData(cause)}. Rule: ${file} of ${STANDARDS} reads this repository at main, so what it reads must stay until ${STANDARDS} stops reading it. It passes without this change and fails with it; merged like this, pull requests in ${STANDARDS} would fail. Fix: keep the old file or text here, a moved file next to the new one, and merge that. Then change ${STANDARDS} to read the new one. Remove the old one last, in a later pull request. Not a fix: merging this as it is, or removing this step or that reader.`,
     output,
   };
+}
+
+export async function judgeReaders(sources: Sources): Promise<Verdict[]> {
+  const verdicts: Verdict[] = [];
+  for (const reader of READERS) verdicts.push(await judgeReader(reader, sources));
+  return verdicts;
 }
 
 function findPluginFolders(node: unknown): string[] {
@@ -100,7 +166,7 @@ function findPluginFolders(node: unknown): string[] {
     : Object.values(node).flatMap(findPluginFolders);
 }
 
-function clonePlugins(standards: string, scratch: string): string {
+export function clonePlugins(standards: string, scratch: string): string {
   const workflows = callerBreaks.readTree({
     directory: standards,
     revision: "HEAD",
@@ -111,28 +177,32 @@ function clonePlugins(standards: string, scratch: string): string {
   return callerBreaks.cloneCaller(PLUGINS, scratch, folders);
 }
 
-function main(standards: string, base: string): number {
-  const scratch = mkdtempSync(path.join(os.tmpdir(), "claude-code-plugins-"));
+export function installPackages(standards: string): void {
+  const flags = ["--ignore-scripts", "--no-audit", "--no-fund"];
+  for (const folder of PACKAGE_FOLDERS.map((name) => path.join(standards, name))) {
+    if (existsSync(path.join(folder, "package.json"))) {
+      execFileSync("npm", ["ci", "--prefix", folder, ...flags], { stdio: "inherit" });
+    }
+  }
+}
+
+async function main(standards: string, base: string): Promise<number> {
   try {
-    const plugins = clonePlugins(standards, scratch);
-    const { blocks, message, output } = judgeReader({
-      root: process.cwd(),
-      base,
-      standards,
-      plugins,
+    installPackages(standards);
+    return await withScratch(async (scratch) => {
+      const plugins = clonePlugins(standards, scratch);
+      const verdicts = await judgeReaders({ root: process.cwd(), base, standards, plugins });
+      for (const { message, output } of verdicts) process.stdout.write(`${output}\n${message}\n`);
+      return verdicts.some(({ blocks }) => blocks) ? 1 : 0;
     });
-    process.stdout.write(`${output}\n${message}\n`);
-    return blocks ? 1 : 0;
   } catch (error) {
     if (!(error instanceof callerBreaks.CallerReadError)) throw error;
     process.stdout.write(`::error title=Standards reader::${error.message}\n`);
     return 1;
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
   }
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const [standards = "", base = ""] = process.argv.slice(2);
-  process.exitCode = main(standards, base);
+  process.exitCode = await main(standards, base);
 }
