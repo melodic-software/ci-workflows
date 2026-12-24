@@ -62,9 +62,4 @@ printf 'Checking %d file(s):\n' "${#files[@]}"
 print_names "${files[@]}"
 # No -i/-ci/-bn: any printer flag makes shfmt ignore the caller's .editorconfig
 # (https://github.com/mvdan/sh/blob/master/cmd/shfmt/shfmt.1.scd).
-if ((${#files[@]} <= batch_size)); then
-  shfmt -d -- "${files[@]}"
-  exit $?
-fi
-
 run_in_batches shfmt "$jobs" "$batch_size" shfmt -d -- "${files[@]}"

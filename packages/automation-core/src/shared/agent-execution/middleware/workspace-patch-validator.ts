@@ -1,30 +1,19 @@
-import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { promisify } from "node:util";
 
+import {
+  type CheckoutRepository,
+  type GitRunner,
+  locateRepository,
+  withIsolatedGit,
+} from "../isolated-git.ts";
 import { writeIsolatedOutputFile } from "../security.ts";
 import type { ExecutionContext, ExecutionMiddleware } from "./types.ts";
 
-const execFileAsync = promisify(execFile);
-
-async function defaultGitExecutor(
-  args: readonly string[],
-  cwd: string,
-): Promise<{ readonly exitCode: number; readonly stdout: string }> {
-  try {
-    const result = await execFileAsync("git", [...args], {
-      cwd,
-      timeout: 15_000,
-      maxBuffer: 8 * 1024 * 1024,
-      shell: false,
-      encoding: "utf8",
-    });
-    return { exitCode: 0, stdout: result.stdout };
-  } catch {
-    return { exitCode: 1, stdout: "" };
-  }
-}
+// Without it git runs `git status` in every submodule, under the submodule's own configuration. `git add` has no such
+// flag, so it leaves submodules out: https://git-scm.com/docs/git-status#Documentation/git-status.txt---ignore-submoduleswhen
+const SKIP_SUBMODULE_STATUS = "--ignore-submodules=dirty";
+const GITLINK_MODE = "160000 ";
 
 function isAutomationContextPath(filePath: string): boolean {
   const normalized = filePath.replaceAll("\\", "/").replace(/^\.\//u, "");
@@ -68,52 +57,102 @@ function recordReadOnlyChanges(
   }
 }
 
+type WithGit = <T>(
+  startFrom: "head" | "checkout-index",
+  use: (git: GitRunner) => Promise<T>,
+) => Promise<T>;
+
+function selectGit(
+  ctx: ExecutionContext,
+  repository: CheckoutRepository | undefined,
+): WithGit | undefined {
+  const { gitExecutor } = ctx;
+  if (gitExecutor !== undefined) {
+    return (_startFrom, use) =>
+      use((args, options) => gitExecutor(args, ctx.invocation.workingDir, options));
+  }
+  return repository && ((startFrom, use) => withIsolatedGit(repository, startFrom, use));
+}
+
+const readStatus = (git: GitRunner) => git(["status", "--porcelain", SKIP_SUBMODULE_STATUS]);
+
+async function dropDeletedAndBehindLinksFromIndex(git: GitRunner): Promise<void> {
+  const encoding = "latin1";
+  const deleted = await git(
+    ["diff-files", SKIP_SUBMODULE_STATUS, "--diff-filter=D", "--name-only", "-z"],
+    { encoding },
+  );
+  await git(["update-index", "-z", "--force-remove", "--stdin"], {
+    encoding,
+    stdin: deleted.stdout,
+  });
+}
+
+async function addUntrackedFiles(git: GitRunner): Promise<void> {
+  const encoding = "latin1";
+  await dropDeletedAndBehindLinksFromIndex(git);
+  const { exitCode, stdout } = await git(["ls-files", "--stage", "-z"], { encoding });
+  if (exitCode !== 0) {
+    return;
+  }
+  const submodules = stdout
+    .split("\0")
+    .filter((entry) => entry.startsWith(GITLINK_MODE))
+    .map((entry) => `:(exclude,literal)${entry.slice(entry.indexOf("\t") + 1)}`);
+  await git(["add", "--intent-to-add", "--pathspec-from-file=-", "--pathspec-file-nul"], {
+    encoding,
+    stdin: [".", ":(exclude).automation-context", ...submodules].join("\0"),
+  });
+}
+
+async function readPatch(git: GitRunner): Promise<string> {
+  const status = await readStatus(git);
+  const paths = parsePorcelainPaths(status.stdout);
+  if (paths.size === 0) {
+    return "";
+  }
+  if ([...paths.values()].includes(UNTRACKED)) {
+    await addUntrackedFiles(git);
+  }
+  return (await git(["diff", SKIP_SUBMODULE_STATUS, "HEAD"])).stdout;
+}
+
 export const withWorkspacePatchValidator: ExecutionMiddleware = async (ctx, next) => {
-  const workingDir = ctx.invocation.workingDir;
-  const runGit = ctx.gitExecutor ?? defaultGitExecutor;
-  const hasGitRepo = fs.existsSync(path.join(workingDir, ".git")) || ctx.gitExecutor !== undefined;
+  const { workingDir } = ctx.invocation;
+  const repository = fs.existsSync(path.join(workingDir, ".git"))
+    ? await locateRepository(workingDir)
+    : undefined;
+  const withGit = selectGit(ctx, repository);
+  if (withGit === undefined) {
+    await next();
+    return;
+  }
+
+  const before = await withGit("checkout-index", readStatus);
+  await next();
+
   const canMutateFiles = ctx.allowedEffects.some(
     (effect) => effect === "branch-push" || effect === "pull-request-write",
   );
-
-  let preStatus = new Map<string, string>();
-  if (hasGitRepo) {
-    const pre = await runGit(["status", "--porcelain"], workingDir);
-    if (pre.exitCode === 0) {
-      preStatus = parsePorcelainPaths(pre.stdout);
-    }
-  }
-
-  await next();
-
-  if (!hasGitRepo) {
-    return;
-  }
-
-  const post = await runGit(["status", "--porcelain"], workingDir);
-  if (post.exitCode !== 0) {
-    return;
-  }
-  const postPaths = parsePorcelainPaths(post.stdout);
-
   if (!canMutateFiles) {
-    recordReadOnlyChanges(ctx, preStatus, postPaths);
+    const fromHead = await withGit("head", readStatus);
+    const fromIndex = await withGit("checkout-index", readStatus);
+    if (fromHead.exitCode !== 0) {
+      const problems = before.exitCode === 0 ? ctx.workspaceViolations : ctx.extraProblems;
+      problems.push("Read-only stage: git could not compare the workspace with its start");
+    }
+    const after = [fromHead, fromIndex].flatMap(({ stdout }) => [...parsePorcelainPaths(stdout)]);
+    recordReadOnlyChanges(ctx, parsePorcelainPaths(before.stdout), new Map(after));
     return;
   }
 
-  if (ctx.exportPatchOnSuccess !== false && postPaths.size > 0) {
-    if ([...postPaths.values()].includes(UNTRACKED)) {
-      await runGit(
-        ["add", "--intent-to-add", "--", ".", ":(exclude).automation-context"],
-        workingDir,
-      );
-    }
-    const diffRes = await runGit(["diff", "HEAD"], workingDir);
-    if (diffRes.exitCode === 0 && diffRes.stdout.trim() !== "") {
+  if (ctx.exportPatchOnSuccess !== false) {
+    const patch = await withGit("head", readPatch);
+    if (patch.trim() !== "") {
       ctx.patchPath = writeIsolatedOutputFile(
         ctx.outputDir,
         path.join(ctx.outputDir, "changes.patch"),
-        diffRes.stdout,
+        patch,
         0o600,
       );
     }
