@@ -329,6 +329,21 @@ test("no automation.json spelling sets policy-ratchets-mode", () => {
   }
 });
 
+test("no automation.json spelling turns the workflow audit off", () => {
+  const spellings = [
+    { runChecks: { zizmor: false } },
+    { runChecks: { zizmor: { enabled: false, reason: "owner-keep: a test" } } },
+    { runChecks: { zizmorEnabled: false } },
+    { staticAnalysis: { tools: { zizmor: { enabled: false } } } },
+  ];
+  for (const checks of spellings) {
+    withTempRepo({ "automation.json": JSON.stringify({ schemaVersion: 1, checks }) }, (dir) => {
+      const out = resolveRunChecksOptions({ rootDir: dir });
+      assert.equal(out.zizmor, "true", JSON.stringify(checks));
+    });
+  }
+});
+
 test("typos and editorconfig options stay empty by default and reach their actions when set", () => {
   withTempRepo({}, (dir) => {
     const out = resolveRunChecksOptions({ rootDir: dir });

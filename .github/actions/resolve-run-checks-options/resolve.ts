@@ -379,6 +379,14 @@ function parseJsonLayer(
   return normalizeObjectKeys(parsed);
 }
 
+function extractRepositoryLayer(
+  doc: Readonly<Record<string, unknown>> | undefined,
+): Record<string, unknown> {
+  const layer = extractAutomationLayer(doc);
+  delete layer.zizmor;
+  return layer;
+}
+
 interface ResolutionLayers {
   readonly options: Readonly<Record<string, unknown>>;
   readonly automation: Readonly<Record<string, unknown>>;
@@ -686,7 +694,7 @@ function resolveBaseSettings(
     };
   }
   const { valid, problems } = separateInvalidSettings(
-    extractAutomationLayer(document),
+    extractRepositoryLayer(document),
     settingsFrom,
   );
   return {
@@ -717,7 +725,7 @@ export function resolveRunChecks(params: ResolveRunChecksParams = {}): ResolvedR
     resolveSettings({ options, automation, defaults }, detectedChecks, params);
 
   const document = loadAutomationDocument(rootDir, configPath);
-  const head = settingsFrom(extractAutomationLayer(document));
+  const head = settingsFrom(extractRepositoryLayer(document));
   const baseRef = (params.baseRef ?? "").trim();
   const base =
     baseRef === ""
