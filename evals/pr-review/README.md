@@ -71,6 +71,7 @@ A repository can change the prompts in its own `docs/review/<stage>.md` ("Review
 - In every case of that repository the file replaces the repository's own one, as if it were on the default branch. The prompt is built by the production code. Cases of other repositories do not change.
 - The reviewer's checkout does not hold the file. It gets only the finished prompt.
 - A file that production would refuse, or a file name that is no stage, is a staging error of each case of that repository.
+- A folder name that is no repository of the cases stops the run.
 - The summary names the file with its SHA-256 (`trialOverrides` in `summary.json`). Without that line no trial file was used.
 - Never merge a trial file here, and never accept such a run as a baseline.
 

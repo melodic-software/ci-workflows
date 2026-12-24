@@ -7,6 +7,16 @@ import { sha256Hex } from "#automation-core/runtime";
 export const OVERRIDES_DIR = path.join(import.meta.dirname, "overrides");
 const TRIAL_BRANCH = "live-eval-trial";
 
+export function checkOverrideRepos(dir, cases) {
+  if (!fs.existsSync(dir)) return;
+  const repos = [...new Set(cases.map(({ repo }) => repo))].sort();
+  const unknown = fs.readdirSync(dir).filter((name) => !repos.includes(name));
+  if (unknown.length === 0) return;
+  throw new Error(
+    `overrides/${unknown.join(", overrides/")} names no repository of the cases: ${repos.join(", ")}`,
+  );
+}
+
 export function describeOverrides(dir, lane, cases) {
   return [...new Set(cases.map(({ repo }) => repo))]
     .map((repo) => ({ repo, file: path.join(dir, repo, `${lane}.md`) }))

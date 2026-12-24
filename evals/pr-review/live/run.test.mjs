@@ -455,6 +455,25 @@ test("the summary names a trial override of the lane, and a changed one is not r
   }
 });
 
+test("a trial override that names no repository of the cases stops the run", async (t) => {
+  const lane = setUp(t, plan([CAUGHT]));
+  const addOverride = (repo) =>
+    fs.mkdirSync(path.join(lane.dir, "overrides", repo), { recursive: true });
+  fs.mkdirSync(path.join(lane.dir, "security-review"));
+  fs.writeFileSync(
+    path.join(lane.dir, "security-review/negatives.json"),
+    JSON.stringify({ cases: [{ ...CASES[1], repo: "other-lane" }] }),
+  );
+  addOverride("ci-workflows");
+  addOverride("other-lane");
+  await lane.run({ cases: ["clean"] });
+
+  const { length } = lane.staged;
+  addOverride("ci-workflow");
+  await assert.rejects(lane.run({ reps: 2 }), /overrides\/ci-workflow names no repository .*ci-workflows, other-lane/u);
+  assert.equal(lane.staged.length, length);
+});
+
 test("a deadline or a cancel leaves the rest not run", async (t) => {
   for (const [signal, name] of [
     [AbortSignal.timeout(400), "deadline"],
