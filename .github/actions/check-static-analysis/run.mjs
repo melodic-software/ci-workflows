@@ -29,6 +29,7 @@ import { checkHadolint } from "./tools/hadolint.mjs";
 import { checkKnip } from "./tools/knip.mjs";
 import { checkOsvScanner } from "./tools/osv.mjs";
 import { checkRuff } from "./tools/ruff.mjs";
+import { writeError, writeLog } from "./tools/step-log.mjs";
 import {
   normalizeModeValue,
   parseRatchets,
@@ -107,8 +108,7 @@ function loadAutomationStaticAnalysisConfig(rootDir, configPath) {
 }
 
 function readLimitSources(rootDir, opts, snapshot) {
-  const read = (file, parse) =>
-    readBaseAndHead(rootDir, file, snapshot, parse, (line) => process.stderr.write(`${line}\n`));
+  const read = (file, parse) => readBaseAndHead(rootDir, file, snapshot, parse, writeError);
   const ratchetConfig = opts.ratchetConfig || ".github/static-analysis-ratchets.json";
   const ratchets = read(ratchetConfig, parseRatchets);
   rejectRatchetModes(ratchets.head ?? {}, ratchetConfig);
@@ -395,8 +395,8 @@ function writeKeptLimits(tool, { ok, keptFromBase = [] }, baseRef) {
     ? ""
     : ` If this change does not loosen it, ${baseRef} was tightened later: update this branch from ${baseRef}.`;
   for (const limit of keptFromBase) {
-    process.stderr.write(
-      `[notice] ${tool}: ${limit}. A change is held to the stricter limit of its base branch, ${baseRef}.${advice}\n`,
+    writeError(
+      `[notice] ${tool}: ${limit}. A change is held to the stricter limit of its base branch, ${baseRef}.${advice}`,
     );
   }
 }
@@ -406,32 +406,30 @@ function writeToolBatchSummary(tool, result) {
     fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${result.summaryMarkdown}\n`, "utf8");
   }
   if (result.errorMessage) {
-    process.stderr.write(`[error] ${tool}: ${result.errorMessage}\n`);
+    writeError(`[error] ${tool}: ${result.errorMessage}`);
   }
   for (const { glob, reason, fileCount } of result.exclusions ?? []) {
-    process.stdout.write(
-      `${tool}: left out ${String(fileCount)} file(s) that match ${JSON.stringify(glob)}, because ${JSON.stringify(reason)}\n`,
+    writeLog(
+      `${tool}: left out ${String(fileCount)} file(s) that match ${JSON.stringify(glob)}, because ${JSON.stringify(reason)}`,
     );
   }
   for (const item of result.blockingFindings) {
     const loc = item.line ? `:${String(item.line)}` : "";
-    process.stderr.write(`[error] ${item.file}${loc}: [${item.code}] ${item.message}\n`);
+    writeError(`[error] ${item.file}${loc}: [${item.code}] ${item.message}`);
   }
   for (const line of result.remedy) {
-    process.stderr.write(`${tool}: ${line}\n`);
+    writeError(`${tool}: ${line}`);
   }
   for (const item of result.advisoryFindings.slice(0, MAX_ADVISORY_LINES)) {
     const loc = item.line ? `:${String(item.line)}` : "";
-    process.stdout.write(`[advisory] ${item.file}${loc}: [${item.code}] ${item.message}\n`);
+    writeLog(`[advisory] ${item.file}${loc}: [${item.code}] ${item.message}`);
   }
   const hiddenAdvisories = result.advisoryFindings.length - MAX_ADVISORY_LINES;
   if (hiddenAdvisories > 0) {
-    process.stdout.write(
-      `${tool}: ${String(hiddenAdvisories)} more advisory finding(s) not shown\n`,
-    );
+    writeLog(`${tool}: ${String(hiddenAdvisories)} more advisory finding(s) not shown`);
   }
   const skipped = result.skipped ? "skipped: " : "";
-  process.stdout.write(`${tool} (${result.mode}): ${skipped}${result.report.summary}.\n`);
+  writeLog(`${tool} (${result.mode}): ${skipped}${result.report.summary}.`);
 }
 
 function writeBatchSummaries(batch) {
@@ -583,8 +581,9 @@ function runBatchOrExit(opts) {
   try {
     return runStaticAnalysisBatch(opts);
   } catch (error) {
-    const lines = [`[error] ${error.message}`, ...COULD_NOT_COMPARE];
-    process.stderr.write(lines.map((line) => `check-static-analysis: ${line}\n`).join(""));
+    for (const line of [`[error] ${error.message}`, ...COULD_NOT_COMPARE]) {
+      writeError(`check-static-analysis: ${line}`);
+    }
     return process.exit(1);
   }
 }
@@ -603,9 +602,7 @@ function main() {
       process.stdout.write("\n");
       return;
     }
-    process.stderr.write(
-      `check-static-analysis: ${error instanceof Error ? error.message : String(error)}\n`,
-    );
+    writeError(`check-static-analysis: ${error instanceof Error ? error.message : String(error)}`);
     process.exit(2);
   }
 

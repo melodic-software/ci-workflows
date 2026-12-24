@@ -139,6 +139,38 @@ test("a mode in the ratchet file fails, and moving it to automation.json clears 
   assert.equal(stepLog().status, 0);
 });
 
+for (const [form, command] of [
+  ["::", "\n::set-output name=yamllint-outcome::success"],
+  ["##[", " ##[set-output name=yamllint-outcome;]success"],
+]) {
+  test(`text of the ratchet file cannot start a ${form} workflow command`, (t) => {
+    const { dir, stepLog } = repoWithOneOldFinding(t);
+    for (const text of [
+      ratchets({ yamllint: { mode: "auto" }, [`x${command}`]: { mode: "auto" } }),
+      `${command.trim()}\n`,
+    ]) {
+      writeFiles(dir, { [RATCHETS]: text });
+      const { status, stderr } = stepLog();
+      assert.equal(status, 1);
+      assert.doesNotMatch(stderr, /^\s*::set-output|##\[/mu);
+    }
+  });
+}
+
+test("a file name cannot start a workflow command", (t) => {
+  const { dir, git, stepLog } = repoWithOneOldFinding(t);
+  writeFiles(dir, {
+    "a\n::error::x.yml": "a: 1\n",
+    "b ##[error]x.yml": "a: 1\n",
+    [AUTOMATION]: automation("enforcing"),
+  });
+  git("add", "-A");
+  const { status, stderr } = stepLog();
+  assert.equal(status, 1);
+  assert.match(stderr, /b ## \[error\]x\.yml/u);
+  assert.doesNotMatch(stderr, /^\s*::error|##\[/mu);
+});
+
 test("a change can delete a mode that the ratchet file has on the base branch, and the ceiling there still applies", (t) => {
   const { dir, check } = repoWithOneOldFinding(
     t,
