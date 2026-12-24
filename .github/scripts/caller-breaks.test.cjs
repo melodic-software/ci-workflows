@@ -10,14 +10,12 @@ const repository = "melodic-software/ci-workflows";
 const FLOW = ".github/workflows/flow.yml";
 const INNER = ".github/workflows/_inner.yml";
 
-/** A reusable workflow: `call` is its workflow_call block, `job` its one job. */
 const reusable = ({ call = {}, job = {}, ...rest } = {}) => ({
   on: { workflow_call: call },
   jobs: { run: { name: "Run", ...job } },
   ...rest,
 });
 
-/** The problems, without the callers, that one calling job gets from the change. */
 function breaks({ before, after, job = {}, document = {}, rules = [] }) {
   const uses = `${repository}/${FLOW}@main`;
   const caller = {
@@ -90,6 +88,17 @@ test("inputs and secrets a caller passes, or a workflow requires, must match", (
     "it does not accept secret 'k'",
   );
   assert.deepEqual(breaks({ ...removal, job: { secrets: "inherit" } }), []);
+});
+
+test("text from a caller cannot start a workflow command on a new line", () => {
+  expectBreak(
+    {
+      before: reusable({ call: { inputs: { "a\n::error::b": { type: "string" } } } }),
+      after: reusable(),
+      job: { with: { "a\n::error::b": "x" } },
+    },
+    "it does not accept input 'a ::error::b'",
+  );
 });
 
 test("a value must fit the type of its input", () => {

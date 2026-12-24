@@ -218,7 +218,6 @@ function buildMergedPullSamples(mergedPulls) {
   return samples;
 }
 
-/** Collect bounded workflow run and merged PR history within `LOOKBACK_DAYS` (zero LLM calls). */
 export async function collectTelemetryRuns({
   github,
   context,

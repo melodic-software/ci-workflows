@@ -1,7 +1,5 @@
 "use strict";
 
-/** Which current callers of this repository's workflows and actions a change would break. */
-
 const { execFileSync } = require("node:child_process");
 const { mkdtempSync, rmSync } = require("node:fs");
 const { tmpdir } = require("node:os");
@@ -10,7 +8,6 @@ const { join } = require("node:path");
 const { parseWorkflowDocument } = require("./workflow-yaml.cjs");
 
 const RANK = { none: 0, read: 1, write: 2 };
-/** What a job gets when nothing declares `permissions`, with the read-only default token. */
 const DEFAULT_GRANT = { contents: "read", packages: "read" };
 const CHECKED_AT_ITS_CALLER = "write-all";
 const DEFINITIONS = /^\.github\/(?:workflows\/[^/]+|actions\/.+\/action)\.ya?ml$/u;
@@ -20,7 +17,6 @@ const NEXT_STEP =
 
 class CallerReadError extends Error {}
 
-/** A runner reads a workflow command at the start of any line, so messages stay on one. */
 const oneLine = (text) => String(text).trim().replaceAll(/\s+/gu, " ");
 
 const command = (file, args, options = {}) =>
@@ -31,7 +27,6 @@ const command = (file, args, options = {}) =>
     ...options,
   });
 
-/** Run `action` up to three times, so one dropped connection does not stop a merge. */
 function reading(what, action) {
   for (let attempt = 1; ; attempt += 1) {
     try {
@@ -74,10 +69,6 @@ function parseBlob(sha, label) {
   return documents.get(sha);
 }
 
-/**
- * The workflow and action files of a commit, parsed: Map of path to document.
- * With `mentions`, only the files whose text has it.
- */
 function readTree(source) {
   const { directory, revision, repository, mentions = "" } = source;
   const pattern = source.pattern ?? DEFINITIONS;
@@ -104,7 +95,6 @@ const isExpression = (value) => typeof value === "string" && value.includes("${{
 const flatSteps = (steps) =>
   (steps ?? []).flatMap((step) => (step?.parallel ? flatSteps(step.parallel) : [step ?? {}]));
 
-/** `permissions` as scopes; the shorthands keep one entry that only a shorthand grants. */
 const scopesOf = (permissions) =>
   typeof permissions === "string"
     ? { [permissions]: permissions === "write-all" ? "write" : "read" }
@@ -122,7 +112,6 @@ const withDefaultsOptional = (inputs) =>
     ]),
   );
 
-/** Names passed that are not declared, and required ones that are not passed. */
 const mismatches = (kind, passed, declared) => [
   ...[...passed.keys()]
     .filter((name) => !declared.has(name))
@@ -132,7 +121,6 @@ const mismatches = (kind, passed, declared) => [
     .map(([name]) => `it requires ${kind} '${name}'`),
 ];
 
-/** The outputs of step or job `id` that `scope` reads, by lower-case name. */
 function outputsRead(scope, context, id) {
   if (!id) return new Set();
   const pattern = new RegExp(
@@ -143,7 +131,6 @@ function outputsRead(scope, context, id) {
   return new Set([...matches].map(([, name]) => name.toLowerCase()));
 }
 
-/** Each job or step with a `uses:`, what it grants, and the outputs read from it. */
 function callsIn(document) {
   const steps = (scope, list) =>
     flatSteps(list).map((call) => ({
@@ -164,7 +151,6 @@ function callsIn(document) {
     .filter(({ call }) => call.uses);
 }
 
-/** One side of the change, and what the callers find wrong with it. */
 class Surface {
   constructor({ files, before, repository }) {
     this.files = files;
@@ -172,7 +158,6 @@ class Surface {
     this.prefix = `${repository}/`;
   }
 
-  /** The file a `uses:` runs from this repository's main, or null. */
   target(uses, own) {
     let path = null;
     if (uses?.startsWith(this.prefix) && uses.endsWith("@main")) {
@@ -182,7 +167,6 @@ class Surface {
     return `${path}/action.yml`;
   }
 
-  /** `scope: access` pairs that a call of the workflow asks for beyond `grant`. */
   excess(path, grant, depth = 0) {
     const document = this.files.get(path);
     const jobs = Object.values(document?.jobs ?? {});
@@ -200,7 +184,6 @@ class Surface {
     return [...new Set([...beyond, ...nested])];
   }
 
-  /** Why a value does not fit an input: a literal of another type, or a type that changed. */
   misfit(target, name, value) {
     const typeIn = (files) => lower(files.get(target)?.on?.workflow_call?.inputs).get(name)?.type;
     const type = typeIn(this.files);
@@ -242,7 +225,6 @@ class Surface {
     ];
   }
 
-  /** Check names a job reports: its own, or one per job of the workflow it calls. */
   checkNames(id, job, own) {
     const name = job?.name ?? id;
     const target = this.target(job?.uses, own);
@@ -252,7 +234,6 @@ class Surface {
       .map((inner) => `${name} / ${inner}`);
   }
 
-  /** What a repository's rules require and no longer get. */
   unmetRules({ files, own, rules = [] }) {
     const names = new Set(
       [...files.values()].flatMap((document) =>
@@ -270,7 +251,6 @@ class Surface {
     });
   }
 
-  /** Every problem of a caller, as `[problem, where]`. */
   problemsOf(caller) {
     const ofCalls = [...caller.files].flatMap(([path, document]) =>
       callsIn(document).flatMap((details) => {
@@ -286,7 +266,6 @@ class Surface {
     return [...ofCalls, ...ofRules.map((problem) => [problem, caller.repository])];
   }
 
-  /** Map of every problem to the callers that have it. */
   problems(callers) {
     const found = new Map();
     for (const [problem, where] of callers.flatMap((caller) => this.problemsOf(caller))) {
@@ -296,10 +275,6 @@ class Surface {
   }
 }
 
-/**
- * One message for each problem that callers have after the change and not before.
- * This repository is the caller marked `own`, read at each side of the change.
- */
 function newBreaks({ before, after, callers, repository }) {
   const evaluate = (files) =>
     new Surface({ files, before, repository }).problems(
@@ -320,10 +295,6 @@ function newBreaks({ before, after, callers, repository }) {
 
 const api = (path) => JSON.parse(command("gh", ["api", "--paginate", "--slurp", path])).flat();
 
-/**
- * The required checks and required workflows of a repository's default branch.
- * With a merge queue, a required workflow must run there too, or the queue waits for it.
- */
 function readRules({ full_name: name, default_branch: branch }, sourceId) {
   const rules = reading(`the rules of ${name}`, () =>
     api(`repos/${name}/rules/branches/${encodeURIComponent(branch)}`),
@@ -366,10 +337,6 @@ function cloneCaller(name, root) {
   });
 }
 
-/**
- * The action calls that standards lists, as one caller. It stands for the private
- * repositories, whose own files must not be read into this public log.
- */
 function listedCaller(repository, actionContracts) {
   const steps = Object.entries(actionContracts).flatMap(
     ([action, { allowedInputs = [], allowedOutputs = [] }], index) => {

@@ -10,7 +10,6 @@ import { runWave1cPayloadAction } from "./stage-wave1c-payloads.mjs";
 
 const blankAsSkipped = (value) => (value === "" ? "skipped" : value);
 
-/** Write the `evaluate-result` payload both cleanup modes share; undefined fields are omitted. */
 function writeCleanupEvalPayload(env, { advisoryCloneCount, prNumber }) {
   const outFile = env.OUT_ARTIFACT && env.OUT_DIR ? path.join(env.OUT_DIR, env.OUT_ARTIFACT) : "";
   fs.writeFileSync(

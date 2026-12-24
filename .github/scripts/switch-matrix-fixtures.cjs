@@ -6,7 +6,6 @@ const path = require("node:path");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
-/** The switch step's outputs for a review whose three stages use one provider. */
 function switchMatrixOutputs(provider, env) {
   const file = path.join(makeTemporaryDirectory("switch-matrix-"), "output");
   execFileSync("bash", [path.join(__dirname, "automation-pr-switch-matrix.sh")], {

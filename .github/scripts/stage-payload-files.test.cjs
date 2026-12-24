@@ -19,7 +19,6 @@ const RUN_ENV = {
   RESOLVED_MODEL: "m",
 };
 
-/** Stage a kind into a fresh RUNNER_TEMP; paths in the result start with `<tmp>`. */
 async function stage(kind, env) {
   const { stageWorkflowPayload } = await loadStage();
   const tmp = makeTemporaryDirectory("stage-payload-");

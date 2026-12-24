@@ -26,7 +26,6 @@ const reviewHasKey = (provider, env) => switchMatrixOutputs(provider, env)["code
 
 const switchedTo = (name, value) => (value === undefined ? {} : { [name]: value });
 
-/** The key Claude Code would get for one agent leg. */
 async function keyFor(credentialKind, env) {
   const { loadAdapterCredential } = await load("commands/adapter-credential.ts");
   const result = await loadAdapterCredential({

@@ -42,10 +42,6 @@ async function resolveTargetNumber({ github, owner, repo, context, env }) {
   return null;
 }
 
-/**
- * Upsert a sticky `<!-- automation-run-mutation-tests -->` survivor report
- * on the triggering PR/issue (or commit-associated PR), and append to job summary.
- */
 export async function publishMutationReport({ github, context, core, env = process.env }) {
   const { owner, repo } = context.repo;
   const commentBody =

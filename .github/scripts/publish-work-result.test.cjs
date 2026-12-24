@@ -18,7 +18,6 @@ const failureComment = {
   user: { login: "github-actions[bot]", type: "Bot" },
 };
 
-/** An issue client whose `Work status` field holds `current` and offers `options`. */
 const issueClient = ({
   current,
   options = [],

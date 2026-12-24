@@ -1,9 +1,3 @@
-/**
- * Thin GitHub Actions I/O adapter for `.github/workflows/recover-red-main.yml`.
- * Delegates all attribution, recovery decision, revert planning, and clearance
- * rules to the pure `@melodic-software/automation-core` `red-main-recovery` slice.
- */
-
 import { execFileSync } from "node:child_process";
 import process from "node:process";
 

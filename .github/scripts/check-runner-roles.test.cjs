@@ -58,7 +58,6 @@ function makeRepository(jobs, header = "") {
   return root;
 }
 
-/** The finding messages for one workflow in a private repository, joined. */
 function check(jobs, { header, ...options } = {}) {
   return checkRunnerRoles({
     root: makeRepository(jobs, header),

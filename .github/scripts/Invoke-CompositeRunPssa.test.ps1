@@ -1,23 +1,4 @@
 #Requires -Version 7.4
-<#
-.SYNOPSIS
-    Pin the properties a green Invoke-CompositeRunPssa run cannot prove on its own.
-
-.DESCRIPTION
-    Proves that a broken `run:` block fails the check, that a reported line is
-    the line in the source metadata, that the expression substitution actually
-    runs, that a step PSScriptAnalyzer cannot read is announced, that every
-    shell shape GitHub runs with PowerShell is analyzed rather than skipped,
-    that every tracked composite is reached — including one carrying no shell at
-    all — that a malformed `runs.steps` shape is refused rather than extracted
-    from, that a file set yielding no block fails rather than passing empty, and
-    that a missing analyzer fails instead of self-skipping to green. Without
-    these, a selector matching nothing — or nearly nothing — is
-    indistinguishable from a clean scan.
-
-.NOTES
-    Run from the repository root. Exits 1 on the first failed assertion.
-#>
 [CmdletBinding()]
 param()
 

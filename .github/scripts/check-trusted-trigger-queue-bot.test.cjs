@@ -49,7 +49,6 @@ const workflowRun = (upstream = {}, options = {}) => ({
   ...options,
 });
 
-/** The gate reason for a run whose triggering actor is `actorId`. */
 async function reasonFor({ actorId = MERGE_QUEUE_BOT_ID, ...input }) {
   const { evaluateActors } = await import(moduleUrl("actor-gate.mjs"));
   const { GitHubError } = await import(moduleUrl("github-client.mjs"));
