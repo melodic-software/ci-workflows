@@ -33,7 +33,7 @@ run_case_in() {
   local cwd="$1" expected_status="$2"
   shift 2
   pushd "$cwd" >/dev/null
-  run_case "$expected_status" PR_TEMPLATE_PATH='' "$@"
+  run_case "$expected_status" "$@"
   popd >/dev/null
 }
 
@@ -101,19 +101,6 @@ run_case_in "$empty_dir" 0
 expect_output 'linkage=fail'
 expect_log 'Missing a "## Evidence" section.'
 
-echo 'case: explicit pr-template-path overrides local template and rejects multiline input'
-custom_template="$workdir/custom-template.md"
-printf '## Context\n\n## Proof\n' >"$custom_template"
-set_pull_with_templates $'Closes #5\n\n## Context\n\nctx\n\n## Proof\n\nok\n' '[]'
-run_case_in "$repo_local" 0 PR_TEMPLATE_PATH="$custom_template"
-expect_output 'linkage=pass'
-
-run_case_in "$empty_dir" 1 PR_TEMPLATE_PATH=$'a\nb'
-expect_log '::error::check-contract: pr-template-path must be a single line'
-if [[ -s "$gh_log" ]]; then
-  fail_case 'expected no gh calls on invalid pr-template-path' "$gh_log"
-fi
-
 echo 'case: a failing template read reports an error instead of falling back to the default sections'
 failing_awk="$workdir/failing-awk"
 mkdir -p "$failing_awk"
@@ -127,7 +114,7 @@ exec "$real_awk" "\$@"
 SHIM
 chmod +x "$failing_awk/awk"
 set_pull_with_templates $'Closes #5\n\n## Context\n\nctx\n\n## Proof\n\nok\n' '[]'
-run_case_in "$repo_local" 1 PATH="$failing_awk:$shim_directory:$PATH" PR_TEMPLATE_PATH="$custom_template"
+run_case_in "$repo_local" 1 PATH="$failing_awk:$shim_directory:$PATH"
 expect_log '::error::check-contract: cannot read the required sections from the pull request template.'
 if grep -qF 'linkage=' "$output_file"; then
   fail_case 'expected no linkage result after a failed template read' "$output_file"

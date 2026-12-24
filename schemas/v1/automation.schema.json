@@ -980,7 +980,6 @@
           "description": "How the check treats a body without the required sections or issue reference: `advisory` (the default) comments, `enforce` also fails, `off` does not read the body."
         },
         "issueRefPattern": { "type": "string", "pattern": "\\S" },
-        "prTemplatePath": { "type": "string", "pattern": "\\S" },
         "rateLimitWaitSeconds": {
           "type": "integer",
           "minimum": 0,

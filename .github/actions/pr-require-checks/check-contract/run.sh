@@ -10,7 +10,7 @@ if [[ -n "${OPTIONS_JSON:-}" && "$OPTIONS_JSON" != '{}' ]]; then
     echo '::error::check-contract: options-json must be a JSON object'
     exit 1
   fi
-  unknown_keys="$(jq -r 'keys - ["repository","pr-number","title-mode","types","require-scope","do-not-merge-label","enforce-hold-label","hold-label","exempt-authors","allow-forks","linkage-label","linkage-mode","issue-ref-pattern","pr-template-path","rate-limit-wait-seconds"] | join(", ")' <<<"$OPTIONS_JSON")"
+  unknown_keys="$(jq -r 'keys - ["repository","pr-number","title-mode","types","require-scope","do-not-merge-label","enforce-hold-label","hold-label","exempt-authors","allow-forks","linkage-label","linkage-mode","issue-ref-pattern","rate-limit-wait-seconds"] | join(", ")' <<<"$OPTIONS_JSON")"
   if [[ -n "$unknown_keys" ]]; then
     echo "::error::check-contract: options-json contains unsupported key(s): ${unknown_keys}"
     exit 1
@@ -28,7 +28,6 @@ if [[ -n "${OPTIONS_JSON:-}" && "$OPTIONS_JSON" != '{}' ]]; then
   read_json_option "$OPTIONS_JSON" linkage-label LINKAGE_LABEL
   read_json_option "$OPTIONS_JSON" linkage-mode LINKAGE_MODE
   read_json_option "$OPTIONS_JSON" issue-ref-pattern ISSUE_REF_PATTERN
-  read_json_option "$OPTIONS_JSON" pr-template-path PR_TEMPLATE_PATH
   read_json_option "$OPTIONS_JSON" rate-limit-wait-seconds RATE_LIMIT_WAIT_SECONDS
 fi
 
@@ -46,7 +45,6 @@ HOLD_LABEL="${HOLD_LABEL:-needs-human}"
 ALLOW_FORKS="${ALLOW_FORKS:-false}"
 DEFAULT_ISSUE_REF_PATTERN='([a-z0-9_.-]+/[a-z0-9_.-]+)?#[0-9]+'
 ISSUE_REF_PATTERN="${ISSUE_REF_PATTERN:-$DEFAULT_ISSUE_REF_PATTERN}"
-PR_TEMPLATE_PATH="${PR_TEMPLATE_PATH:-}"
 export ISSUE_REF_PATTERN DEFAULT_ISSUE_REF_PATTERN
 
 LINKAGE_MARKER='<!-- check-contract:linkage -->'
@@ -125,10 +123,6 @@ reserved_branch_result=skipped
 
 if [[ "$ISSUE_REF_PATTERN" == *$'\n'* || "$ISSUE_REF_PATTERN" == *$'\r'* ]]; then
   echo '::error::check-contract: issue-ref-pattern must be a single line'
-  exit 1
-fi
-if [[ "$PR_TEMPLATE_PATH" == *$'\n'* || "$PR_TEMPLATE_PATH" == *$'\r'* ]]; then
-  echo '::error::check-contract: pr-template-path must be a single line'
   exit 1
 fi
 if [[ "$ISSUE_REF_PATTERN" == '^'* || ("$ISSUE_REF_PATTERN" == *'$' && "$ISSUE_REF_PATTERN" != *'\$') ]]; then
@@ -450,38 +444,32 @@ BEGIN {
 # shellcheck disable=SC2310 # extract_template_sections is one awk run; `|| return 1` passes its failure on.
 resolve_required_sections() {
   local extracted="" candidate template_body=""
-  if [[ -n "$PR_TEMPLATE_PATH" ]]; then
-    if [[ -f "$PR_TEMPLATE_PATH" && -r "$PR_TEMPLATE_PATH" ]]; then
-      extracted="$(extract_template_sections <"$PR_TEMPLATE_PATH")" || return 1
+  if [[ -f "$pr_response" ]]; then
+    template_body="$(jq -r '
+      (.data.repository.pullRequestTemplates // [])
+      | map(select(type == "object" and (.body | type) == "string" and ((.body | gsub("[ \t\r\n]+"; "")) != "")))
+      | (map(select(((.filename // "") | ascii_downcase) | test("(^|/)pull_request_template\\.md$"))) | first) // first
+      | .body // empty
+    ' <"$pr_response" 2>/dev/null || true)"
+    if [[ -n "$template_body" ]]; then
+      extracted="$(printf '%s\n' "$template_body" | extract_template_sections)" || return 1
     fi
-  else
-    if [[ -f "$pr_response" ]]; then
-      template_body="$(jq -r '
-        (.data.repository.pullRequestTemplates // [])
-        | map(select(type == "object" and (.body | type) == "string" and ((.body | gsub("[ \t\r\n]+"; "")) != "")))
-        | (map(select(((.filename // "") | ascii_downcase) | test("(^|/)pull_request_template\\.md$"))) | first) // first
-        | .body // empty
-      ' <"$pr_response" 2>/dev/null || true)"
-      if [[ -n "$template_body" ]]; then
-        extracted="$(printf '%s\n' "$template_body" | extract_template_sections)" || return 1
-      fi
-    fi
-    if [[ -z "$extracted" ]]; then
-      for candidate in \
-        .github/PULL_REQUEST_TEMPLATE.md \
-        .github/pull_request_template.md \
-        PULL_REQUEST_TEMPLATE.md \
-        pull_request_template.md \
-        docs/PULL_REQUEST_TEMPLATE.md \
-        docs/pull_request_template.md; do
-        if [[ -f "$candidate" && -r "$candidate" ]]; then
-          extracted="$(extract_template_sections <"$candidate")" || return 1
-          if [[ -n "$extracted" ]]; then
-            break
-          fi
+  fi
+  if [[ -z "$extracted" ]]; then
+    for candidate in \
+      .github/PULL_REQUEST_TEMPLATE.md \
+      .github/pull_request_template.md \
+      PULL_REQUEST_TEMPLATE.md \
+      pull_request_template.md \
+      docs/PULL_REQUEST_TEMPLATE.md \
+      docs/pull_request_template.md; do
+      if [[ -f "$candidate" && -r "$candidate" ]]; then
+        extracted="$(extract_template_sections <"$candidate")" || return 1
+        if [[ -n "$extracted" ]]; then
+          break
         fi
-      done
-    fi
+      fi
+    done
   fi
   if [[ -n "$extracted" ]]; then
     printf '%s\n' "$extracted"

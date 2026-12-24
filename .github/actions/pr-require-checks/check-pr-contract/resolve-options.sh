@@ -21,7 +21,7 @@ if ! jq -e 'type == "object"' <<<"$options_json" >/dev/null 2>&1; then
   reject "this step's options-json must be a JSON object" 'pass a JSON object in the calling workflow, such as {"linkage-mode":"enforce"}'
 fi
 
-supported_options='["draft","exempt-authors","enforce-hold-label","allow-forks","hold-label","title-mode","types","require-scope","do-not-merge-label","linkage-label","linkage-mode","issue-ref-pattern","pr-template-path","rate-limit-wait-seconds"]'
+supported_options='["draft","exempt-authors","enforce-hold-label","allow-forks","hold-label","title-mode","types","require-scope","do-not-merge-label","linkage-label","linkage-mode","issue-ref-pattern","rate-limit-wait-seconds"]'
 unknown_keys="$(jq -r --argjson supported "$supported_options" 'keys - $supported | join(", ")' <<<"$options_json")"
 if [[ -n "$unknown_keys" ]]; then
   reject "this step's options-json contains unsupported key(s): ${unknown_keys}" "use only $(jq -r 'join(", ")' <<<"$supported_options")"
@@ -58,87 +58,6 @@ validate_config_path() {
   done
   printf '%s' "$raw"
 }
-
-translate_pr_contract_jq='
-if (.checks != null) and (.checks | type != "object") then
-  error("checks must be a JSON object")
-elif (.checks.prContract == null) then
-  {}
-elif (.checks.prContract | type != "object") then
-  error("checks.prContract must be a JSON object")
-else
-  .checks.prContract as $c |
-  [
-    "draft",
-    "exemptAuthors",
-    "enforceHoldLabel",
-    "allowForks",
-    "holdLabel",
-    "titleMode",
-    "types",
-    "requireScope",
-    "doNotMergeLabel",
-    "linkageLabel",
-    "linkageMode",
-    "issueRefPattern",
-    "prTemplatePath",
-    "rateLimitWaitSeconds"
-  ] as $supported |
-  ($c | keys - $supported) as $unknown |
-  if ($unknown | length) > 0 then
-    error("checks.prContract contains unsupported key(s): " + ($unknown | join(", ")) + "; supported keys: " + ($supported | join(", ")))
-  else
-    def non_empty_str($k):
-      if ($c | has($k)) then
-        if ($c[$k] | type == "string") and ($c[$k] | length > 0) then $c[$k]
-        else error("checks.prContract." + $k + " must be a non-empty string")
-        end
-      else null end;
-    def bool_val($k):
-      if ($c | has($k)) then
-        if ($c[$k] | type == "boolean") then $c[$k]
-        else error("checks.prContract." + $k + " must be a boolean")
-        end
-      else null end;
-    def str_array_csv($k):
-      if ($c | has($k)) then
-        if ($c[$k] | type == "array") and ([$c[$k][] | (type == "string") and (length > 0)] | all) then
-          ($c[$k] | join(","))
-        else error("checks.prContract." + $k + " must be an array of non-empty strings")
-        end
-      else null end;
-    def enum_val($k; $allowed):
-      if ($c | has($k)) then
-        if ($c[$k] | type == "string") and ($allowed | index($c[$k]) != null) then $c[$k]
-        else error("checks.prContract." + $k + " must be one of " + ($allowed | join(", ")))
-        end
-      else null end;
-    def rate_wait:
-      if ($c | has("rateLimitWaitSeconds")) then
-        if ($c.rateLimitWaitSeconds | type == "number") and (($c.rateLimitWaitSeconds | floor) == $c.rateLimitWaitSeconds) and ($c.rateLimitWaitSeconds >= 0) and ($c.rateLimitWaitSeconds <= 3600) then
-          $c.rateLimitWaitSeconds
-        else error("checks.prContract.rateLimitWaitSeconds must be an integer from 0 to 3600")
-        end
-      else null end;
-    {
-      "draft": enum_val("draft"; ["allow", "refuse"]),
-      "exempt-authors": str_array_csv("exemptAuthors"),
-      "enforce-hold-label": bool_val("enforceHoldLabel"),
-      "allow-forks": bool_val("allowForks"),
-      "hold-label": non_empty_str("holdLabel"),
-      "title-mode": enum_val("titleMode"; ["enforce", "off"]),
-      "types": str_array_csv("types"),
-      "require-scope": bool_val("requireScope"),
-      "do-not-merge-label": non_empty_str("doNotMergeLabel"),
-      "linkage-label": non_empty_str("linkageLabel"),
-      "linkage-mode": enum_val("linkageMode"; ["advisory", "enforce", "off"]),
-      "issue-ref-pattern": non_empty_str("issueRefPattern"),
-      "pr-template-path": non_empty_str("prTemplatePath"),
-      "rate-limit-wait-seconds": rate_wait
-    } | with_entries(select(.value != null))
-  end
-end
-'
 
 config_options_json='{}'
 skip_remote="${SKIP_REMOTE_CONFIG:-}"
@@ -191,7 +110,7 @@ if [[ -z "$skip_remote" || "$skip_remote" == false || "$skip_remote" == 0 ]] &&
       reject "${found_path} at ${REPOSITORY}@${normalized_base_ref} must be a valid JSON object" "$config_fix"
     fi
     jq_err="$scratch/jq-err"
-    if ! config_options_json="$(jq -c "$translate_pr_contract_jq" <"$gh_stdout" 2>"$jq_err")"; then
+    if ! config_options_json="$(jq -c -f "${BASH_SOURCE[0]%/*}/contract-options.jq" <"$gh_stdout" 2>"$jq_err")"; then
       err_msg="$(head -n1 "$jq_err" || true)"
       reject "invalid ${found_path} at ${REPOSITORY}@${normalized_base_ref}: ${err_msg#jq: error (at *): }" "$config_fix"
     fi
