@@ -2,9 +2,17 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import {
+  GATE_FAILURE,
+  pullRequestAnswer,
+  runGate,
+  runGateScript,
+  UNPROVEN_EXIT_ANSWERS,
+} from "../merge-group-exit-fixture.mjs";
+import {
   evaluateExemptBot,
   evaluateVerdictComment,
   extractMergeQueuePrs,
+  main,
   parseMergeGroupRef,
   parseOptions,
   parseTelemetryVerdict,
@@ -388,6 +396,86 @@ describe("require-review-verdict", () => {
         }),
       /upstream PR #9/u,
     );
+  });
+
+  describe("when the merge queue has no entry of its own pull request", () => {
+    const SCRIPT = new URL("./verify.mjs", import.meta.url);
+    const GATE_ENV = {
+      EVENT_NAME: "merge_group",
+      GITHUB_REF: `refs/heads/gh-readonly-queue/main/pr-12-${SHA_B}`,
+      GITHUB_REPOSITORY: "acme/app",
+    };
+    const QUEUE_WITHOUT_OWN = {
+      data: {
+        repository: {
+          mergeQueue: {
+            entries: { totalCount: 1, nodes: [{ position: 1, pullRequest: { number: 15 } }] },
+          },
+        },
+      },
+    };
+    const verifyWithAnswer = (t, answer) =>
+      runGate(t, main, GATE_ENV, {
+        queryMergeQueue: () => QUEUE_WITHOUT_OWN,
+        queryPullRequestState: () => answer,
+      });
+
+    for (const [state, reason] of [
+      ["MERGED", "#12 is already merged"],
+      ["OPEN", "#12 is no longer in the merge queue"],
+    ]) {
+      test(`passes with one notice when it is ${state} and not queued`, (t) => {
+        assert.deepEqual(verifyWithAnswer(t, pullRequestAnswer({ state, isInMergeQueue: false })), {
+          status: 0,
+          stdout: [`::notice::${reason}, so this merge group has nothing left to hold back.\n`],
+          stderr: [],
+        });
+      });
+    }
+
+    for (const [name, answer, cause] of UNPROVEN_EXIT_ANSWERS) {
+      test(`fails when ${name}`, (t) => {
+        const { status, stdout, stderr } = verifyWithAnswer(t, answer);
+        assert.equal(status, 1);
+        assert.deepEqual(stdout, []);
+        assert.match(stderr.join(""), GATE_FAILURE);
+        assert.match(stderr.join(""), cause);
+      });
+    }
+
+    for (const [name, state, reason] of [
+      ["merged", "MERGED", "is already merged"],
+      ["out of the queue", "OPEN", "is no longer in the merge queue"],
+    ]) {
+      test(`asks GitHub itself and passes when the pull request is ${name}`, (t) => {
+        const { status, stdout } = runGateScript(t, SCRIPT, GATE_ENV, {
+          queue: QUEUE_WITHOUT_OWN,
+          state: pullRequestAnswer({ state, isInMergeQueue: false }),
+          prNumber: 12,
+        });
+        assert.equal(
+          stdout,
+          `::notice::#12 ${reason}, so this merge group has nothing left to hold back.\n`,
+        );
+        assert.equal(status, 0);
+      });
+    }
+
+    for (const [name, queue, cause] of [
+      ["queue", null, /did not return the complete queue \(gh: HTTP 502\)/u],
+      ["state", QUEUE_WITHOUT_OWN, /did not say whether it is merged or queued \(gh: HTTP 502\)/u],
+    ]) {
+      test(`names the cause and the fix when gh cannot read the ${name}`, (t) => {
+        const { status, stdout, stderr } = runGateScript(t, SCRIPT, GATE_ENV, {
+          queue,
+          prNumber: 12,
+        });
+        assert.equal(status, 1);
+        assert.equal(stdout, "");
+        assert.match(stderr, GATE_FAILURE);
+        assert.match(stderr, cause);
+      });
+    }
   });
 
   function makePullRequestWaitHarness({ runSnapshots, createSubscriptionImpl, listenEventImpl }) {

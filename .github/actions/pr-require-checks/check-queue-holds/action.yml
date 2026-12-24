@@ -2,7 +2,8 @@ name: Check Queue Holds
 description: >-
   Enforce parameterized merge-queue hold rules (hold labels, kill switches,
   automation issue linkage, and untrusted-provenance issue checks) across a
-  queued pull request and every upstream entry ahead of it.
+  queued pull request and every upstream entry ahead of it. Passes with a notice
+  when that pull request is already merged or no longer queued.
 
 inputs:
   github-token:
@@ -33,7 +34,7 @@ inputs:
 
 outputs:
   checked-prs:
-    description: Comma-separated pull request numbers evaluated in queue order.
+    description: Comma-separated pull request numbers evaluated in queue order, or empty when the pull request is no longer queued.
     value: ${{ steps.check.outputs.checked-prs }}
   held:
     description: "`true` when a hold blocked the merge group; `false` when all entries passed."

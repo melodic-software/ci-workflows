@@ -105,7 +105,6 @@ assert_clean 'Windows backslash ellipsis' 'C:\Users\...'
 assert_clean 'Windows repo ellipsis' 'D:\repos\...'
 assert_clean 'unicode ellipsis' 'C:/Projects/…'
 assert_clean 'punctuation-only child' 'C:/Users/...).'
-# shellcheck disable=SC2016 # Backticks are literal path punctuation in the test fixture.
 assert_clean 'backtick Shared' '`/Users/Shared`'
 assert_clean 'Shared sentence period' '/Users/Shared.'
 assert_clean 'only ellipsis spans' 'C:/Users/... plus C:\Users\... plus D:\repos\...'

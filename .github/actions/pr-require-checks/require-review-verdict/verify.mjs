@@ -4,6 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+
+import { queryPullRequestState, requireMergeGroupExit } from "../merge-group-exit.mjs";
 import {
   flattenPages,
   ghGraphql,
@@ -12,15 +14,8 @@ import {
   isPositiveInt,
   parseMergeGroupRef,
 } from "../merge-queue.mjs";
-import {
-  isActiveReviewRun,
-  isEventWaitEligible,
-  waitForActiveReviewRun,
-} from "./review-wait.mjs";
-import {
-  formatReviewFailure,
-  resolveVerdictCandidate,
-} from "./review-walkback.mjs";
+import { isActiveReviewRun, isEventWaitEligible, waitForActiveReviewRun } from "./review-wait.mjs";
+import { formatReviewFailure, resolveVerdictCandidate } from "./review-walkback.mjs";
 import {
   evaluateExemptBot,
   evaluateVerdictComment,
@@ -63,6 +58,7 @@ function createGhClient() {
   return {
     rest: ghRest,
     queryMergeQueue: (vars) => ghGraphql(MERGE_QUEUE_QUERY, vars),
+    queryPullRequestState,
     readArtifactFile(repo, artifactId, memberName) {
       const tmpDir = mkdtempSync(path.join(os.tmpdir(), "verdict-art-"));
       try {
@@ -139,9 +135,7 @@ function createGhClient() {
         return { status: "timeout", output: "" };
       }
       const detail =
-        (res.stderr ?? "").trim() ||
-        (res.stdout ?? "").trim() ||
-        `exit ${String(res.status)}`;
+        (res.stderr ?? "").trim() || (res.stdout ?? "").trim() || `exit ${String(res.status)}`;
       throw new Error(`gh event listen failed (${detail})`);
     },
     deleteEventSubscription(subscriptionId) {
@@ -152,12 +146,7 @@ function createGhClient() {
     },
     sleep(seconds) {
       if (seconds > 0) {
-        Atomics.wait(
-          new Int32Array(new SharedArrayBuffer(4)),
-          0,
-          0,
-          seconds * 1000,
-        );
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, seconds * 1000);
       }
     },
   };
@@ -173,9 +162,7 @@ function flattenFieldPages(pages, field) {
 
 function matchesReferencedWorkflow(run, requiredRef) {
   if (!requiredRef) return true;
-  const refs = Array.isArray(run.referenced_workflows)
-    ? run.referenced_workflows
-    : [];
+  const refs = Array.isArray(run.referenced_workflows) ? run.referenced_workflows : [];
   return refs.some((w) => w.path === requiredRef);
 }
 
@@ -210,10 +197,9 @@ function exemptResult(exemption, run) {
 
 function listRunArtifacts(gh, options, runId) {
   return flattenFieldPages(
-    gh.rest(
-      `repos/${options.repository}/actions/runs/${runId}/artifacts?per_page=100`,
-      { paginate: true },
-    ),
+    gh.rest(`repos/${options.repository}/actions/runs/${runId}/artifacts?per_page=100`, {
+      paginate: true,
+    }),
     "artifacts",
   ).filter((a) => a.workflow_run?.id === runId);
 }
@@ -221,19 +207,11 @@ function listRunArtifacts(gh, options, runId) {
 const otelArtifactName = (prNumber, runId, runAttempt) =>
   `automation-otel-review-${prNumber}-${runId}-${runAttempt}`;
 
-function readVerdictComment({
-  gh,
-  options,
-  prNumber,
-  headSha,
-  verdictCheck,
-  exempt,
-}) {
+function readVerdictComment({ gh, options, prNumber, headSha, verdictCheck, exempt }) {
   const comments = flattenPages(
-    gh.rest(
-      `repos/${options.repository}/issues/${prNumber}/comments?per_page=100`,
-      { paginate: true },
-    ),
+    gh.rest(`repos/${options.repository}/issues/${prNumber}/comments?per_page=100`, {
+      paginate: true,
+    }),
   );
   return evaluateVerdictComment({
     comments,
@@ -255,18 +233,14 @@ function resolveExemptStatus({ gh, options, prNumber, headSha, prAuthor }) {
   if (!rule) return { exempt: false, label: "" };
   const pr = gh.rest(`repos/${options.repository}/pulls/${prNumber}`);
   const commits = flattenPages(
-    gh.rest(
-      `repos/${options.repository}/pulls/${prNumber}/commits?per_page=100`,
-      { paginate: true },
-    ),
+    gh.rest(`repos/${options.repository}/pulls/${prNumber}/commits?per_page=100`, {
+      paginate: true,
+    }),
   );
   const files = flattenPages(
-    gh.rest(
-      `repos/${options.repository}/pulls/${prNumber}/files?per_page=100`,
-      {
-        paginate: true,
-      },
-    ),
+    gh.rest(`repos/${options.repository}/pulls/${prNumber}/files?per_page=100`, {
+      paginate: true,
+    }),
   );
   const ok = evaluateExemptBot({
     rule,
@@ -309,11 +283,7 @@ function verifyArtifactTelemetry({ gh, options, run, prNumber, exempt }) {
     otelArtifact.id,
     "telemetry.jsonl",
   );
-  const rollupJsonl = gh.readArtifactFile(
-    options.repository,
-    otelArtifact.id,
-    "rollup.jsonl",
-  );
+  const rollupJsonl = gh.readArtifactFile(options.repository, otelArtifact.id, "rollup.jsonl");
   const parsed = parseTelemetryVerdict({
     telemetryJsonl,
     rollupJsonl,
@@ -349,17 +319,9 @@ function verifyDispatchRunEvidence({
   const ctxName = `automation-pr-context-${prNumber}-${attempt}`;
   const ctxArt = artifacts.find((a) => a.name === ctxName && !a.expired);
   if (ctxArt) {
-    const rawCtx = gh.readArtifactFile(
-      options.repository,
-      ctxArt.id,
-      "partition-summary.json",
-    );
+    const rawCtx = gh.readArtifactFile(options.repository, ctxArt.id, "partition-summary.json");
     const ctxDoc = rawCtx ? JSON.parse(rawCtx) : null;
-    if (
-      !isPlainObject(ctxDoc) ||
-      ctxDoc.pr_number !== prNumber ||
-      ctxDoc.head_sha !== headSha
-    ) {
+    if (!isPlainObject(ctxDoc) || ctxDoc.pr_number !== prNumber || ctxDoc.head_sha !== headSha) {
       throw new Error(
         `workflow_dispatch run (${run.html_url ?? run.id}) context artifact does not match PR #${prNumber} @ ${headSha}`,
       );
@@ -393,15 +355,7 @@ function verifyDispatchRunEvidence({
   };
 }
 
-function verifyDispatchCandidate({
-  gh,
-  options,
-  run,
-  humans,
-  prNumber,
-  headSha,
-  exempt,
-}) {
+function verifyDispatchCandidate({ gh, options, run, humans, prNumber, headSha, exempt }) {
   const attempt = run.run_attempt ?? 1;
   const artifacts = listRunArtifacts(gh, options, run.id);
   const otelName = otelArtifactName(prNumber, run.id, attempt);
@@ -420,9 +374,7 @@ function verifyDispatchCandidate({
       humans.includes(run.actor.id) &&
       humans.includes(run.triggering_actor.id);
     if (!actorOk) {
-      throw new Error(
-        `workflow_dispatch run (${runUrl}) was triggered by an untrusted actor`,
-      );
+      throw new Error(`workflow_dispatch run (${runUrl}) was triggered by an untrusted actor`);
     }
   }
   const vt = latestCheckRun(
@@ -508,9 +460,7 @@ function findReviewRunSnapshot({ gh, options, prNumber, headSha, exempt }) {
     .sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
 
   const nonSkipped = matched.filter((r) => r.conclusion !== "skipped");
-  const completed = exempt
-    ? nonSkipped.filter((r) => r.status === "completed").at(-1)
-    : null;
+  const completed = exempt ? nonSkipped.filter((r) => r.status === "completed").at(-1) : null;
   const latest = completed ?? nonSkipped.at(-1) ?? matched.at(-1) ?? null;
   return { latest, nonSkipped };
 }
@@ -536,26 +486,13 @@ function verifyPassingCommentIfConfigured({
     exempt,
   });
   if (commentEval.status !== "valid") {
-    throw new Error(
-      `review run (${runUrl}) sticky verdict comment invalid: ${commentEval.status}`,
-    );
+    throw new Error(`review run (${runUrl}) sticky verdict comment invalid: ${commentEval.status}`);
   }
   return commentEval.provenance;
 }
 
-function evaluateVerdictRun({
-  gh,
-  options,
-  run,
-  verdictCheck,
-  prNumber,
-  headSha,
-  exemption,
-}) {
-  if (
-    verdictCheck.status !== "completed" ||
-    verdictCheck.conclusion !== "success"
-  ) {
+function evaluateVerdictRun({ gh, options, run, verdictCheck, prNumber, headSha, exemption }) {
+  if (verdictCheck.status !== "completed" || verdictCheck.conclusion !== "success") {
     return null;
   }
   const runUrl = String(run.html_url ?? run.id);
@@ -570,9 +507,7 @@ function evaluateVerdictRun({
     return exemptResult(exemption, run);
   }
   if (tel.status !== "valid") {
-    throw new Error(
-      `review run (${runUrl}) telemetry artifact status: ${tel.status}`,
-    );
+    throw new Error(`review run (${runUrl}) telemetry artifact status: ${tel.status}`);
   }
   if (options.baseRef && tel.baseRef !== options.baseRef) {
     throw new Error(
@@ -604,19 +539,8 @@ function isExemptWithoutVerdict(exemption, resolved, latest) {
   );
 }
 
-function evaluateMatchedRun({
-  gh,
-  options,
-  latest,
-  nonSkipped,
-  prNumber,
-  headSha,
-  exemption,
-}) {
-  if (
-    exemption.exempt &&
-    (latest.conclusion === "skipped" || latest.status !== "completed")
-  ) {
+function evaluateMatchedRun({ gh, options, latest, nonSkipped, prNumber, headSha, exemption }) {
+  if (exemption.exempt && (latest.conclusion === "skipped" || latest.status !== "completed")) {
     return exemptResult(exemption, latest);
   }
   const resolved = resolveVerdictCandidate({
@@ -658,15 +582,7 @@ function evaluateMatchedRun({
   );
 }
 
-function settleAndEvaluateRun({
-  gh,
-  options,
-  eventName,
-  snapshot,
-  prNumber,
-  headSha,
-  exemption,
-}) {
+function settleAndEvaluateRun({ gh, options, eventName, snapshot, prNumber, headSha, exemption }) {
   let currentSnapshot = snapshot;
   const settled = isEventWaitEligible({
     eventName,
@@ -692,9 +608,7 @@ function settleAndEvaluateRun({
       })
     : snapshot.latest;
   if (!settled) {
-    throw new Error(
-      `${headSha}: no passing trusted review run found for PR #${prNumber}`,
-    );
+    throw new Error(`${headSha}: no passing trusted review run found for PR #${prNumber}`);
   }
   return evaluateMatchedRun({
     gh,
@@ -709,14 +623,10 @@ function settleAndEvaluateRun({
 
 function assertSinglePrInputs({ prNumber, headRepo, headSha, repository }) {
   if (!isPositiveInt(prNumber)) {
-    throw new Error(
-      `pull request number '${prNumber}' is not a positive integer`,
-    );
+    throw new Error(`pull request number '${prNumber}' is not a positive integer`);
   }
   if (headRepo !== repository) {
-    throw new Error(
-      `head repository '${headRepo}' does not match '${repository}' (fork PR)`,
-    );
+    throw new Error(`head repository '${headRepo}' does not match '${repository}' (fork PR)`);
   }
   if (!SHA40_RE.test(headSha)) {
     throw new Error(`head SHA '${headSha}' is not a 40-hex commit SHA`);
@@ -724,8 +634,7 @@ function assertSinglePrInputs({ prNumber, headRepo, headSha, repository }) {
 }
 
 export function verifySinglePr(params) {
-  const { gh, options, eventName, prNumber, headSha, headRepo, prAuthor } =
-    params;
+  const { gh, options, eventName, prNumber, headSha, headRepo, prAuthor } = params;
   assertSinglePrInputs({
     prNumber,
     headRepo,
@@ -741,9 +650,7 @@ export function verifySinglePr(params) {
     prAuthor,
   });
   const attempts =
-    eventName === "pull_request" && !exemption.exempt
-      ? Math.max(1, options.pollAttempts)
-      : 1;
+    eventName === "pull_request" && !exemption.exempt ? Math.max(1, options.pollAttempts) : 1;
 
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     const snapshot = findReviewRunSnapshot({
@@ -778,23 +685,13 @@ export function verifySinglePr(params) {
     if (dispatchResult) return dispatchResult;
     if (attempt < attempts) gh.sleep(options.pollIntervalSeconds);
   }
-  throw new Error(
-    `${headSha}: no passing trusted review run found for PR #${prNumber}`,
-  );
+  throw new Error(`${headSha}: no passing trusted review run found for PR #${prNumber}`);
 }
 
-function verifyMergeGroupEntries({
-  gh,
-  options,
-  eventName,
-  parsedRef,
-  queueEntries,
-}) {
+function verifyMergeGroupEntries({ gh, options, eventName, parsedRef, queueEntries }) {
   let ownResult = null;
   for (const entry of queueEntries) {
-    const prMeta = gh.rest(
-      `repos/${options.repository}/pulls/${entry.prNumber}`,
-    );
+    const prMeta = gh.rest(`repos/${options.repository}/pulls/${entry.prNumber}`);
     const prOptions = {
       ...options,
       baseRef: options.baseRef || parsedRef.branch,
@@ -822,13 +719,7 @@ function verifyMergeGroupEntries({
   return ownResult;
 }
 
-export function verifyReviewVerdict({
-  gh,
-  eventName,
-  prNumber,
-  headSha,
-  options,
-}) {
+export function verifyReviewVerdict({ gh, eventName, prNumber, headSha, options }) {
   if (eventName !== "merge_group") {
     return verifySinglePr({
       gh,
@@ -842,9 +733,7 @@ export function verifyReviewVerdict({
   }
   const parsedRef = parseMergeGroupRef(options.githubRef);
   if (!parsedRef) {
-    throw new Error(
-      `cannot read pull request number from merge-group ref '${options.githubRef}'`,
-    );
+    throw new Error(`cannot read pull request number from merge-group ref '${options.githubRef}'`);
   }
   const [owner, repo] = options.repository.split("/");
   const queueRaw = gh.queryMergeQueue({
@@ -854,9 +743,15 @@ export function verifyReviewVerdict({
   });
   const queueEntries = extractMergeQueuePrs(queueRaw, parsedRef.ownPr);
   if (!queueEntries) {
-    throw new Error(
-      `could not validate merge queue of '${parsedRef.branch}' for #${parsedRef.ownPr}`,
-    );
+    const notice = requireMergeGroupExit({
+      gh,
+      queuePayload: queueRaw,
+      owner,
+      repo,
+      branch: parsedRef.branch,
+      prNumber: parsedRef.ownPr,
+    });
+    return { ...exemptResult({ label: "not-queued" }), notice };
   }
   return verifyMergeGroupEntries({
     gh,
@@ -887,7 +782,9 @@ export function main(env = process.env, gh = createGhClient()) {
     });
     writeOutputs(result, env.GITHUB_OUTPUT ?? "");
     process.stdout.write(
-      `Verified review verdict: ${result.verdict} (${result.provenance})\n`,
+      result.notice
+        ? `::notice::${result.notice}\n`
+        : `Verified review verdict: ${result.verdict} (${result.provenance})\n`,
     );
     return 0;
   } catch (err) {
@@ -897,9 +794,6 @@ export function main(env = process.env, gh = createGhClient()) {
   }
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   process.exit(main());
 }

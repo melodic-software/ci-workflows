@@ -345,7 +345,6 @@ run_report_only_case() {
 cat >"$temporary_directory/history-report.json" <<'JSON'
 [{"RuleID":"test-rule","File":"src/a b.js","StartLine":7,"Commit":"0123456789abcdef0123456789abcdef01234567","Date":"2026-01-02T03:04:05Z","Email":"ci-test@example.invalid","Message":"raw-test-secret","Match":"raw-test-secret","Secret":"raw-test-secret"}]
 JSON
-# shellcheck disable=SC2016 # The backticks are Markdown code spans.
 run_report_only_case 'report-only passes on a finding and names its place' 0 report-only-finding \
   '| `test-rule` | [`src/a b.js:7`](https://github.com/owner/private/blob/0123456789abcdef0123456789abcdef01234567/src/a%20b.js#L7) | 2026-01-02 |'
 run_report_only_case 'report-only says how much a clean scan read' 0 report-only-clean 'read 2 commits and found no possible secrets'

@@ -228,7 +228,6 @@ run_without_tool 0 '::notice::shellcheck: files listed 2 path(s); none of them i
   FILES=$'docs/README.md\nmissing/gone.sh'
 printf 'PASS: a list that keeps nothing prints a notice and exits 0\n'
 
-# shellcheck disable=SC2016  # the unexpanded `$(touch PWNED)` literal is the fixture under test.
 run_without_tool 0 '::notice::shellcheck: files listed 3 path(s); none of them is an existing shell script.' \
   FILES='*.sh $(touch PWNED).sh'
 [[ ! -e "$repository/PWNED" ]]

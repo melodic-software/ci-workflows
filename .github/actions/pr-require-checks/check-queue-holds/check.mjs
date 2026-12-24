@@ -1,6 +1,8 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+
+import { queryPullRequestState, requireMergeGroupExit } from "../merge-group-exit.mjs";
 import {
   extractQueueScope,
   flattenPages,
@@ -91,13 +93,9 @@ function parseRawOptionsObject(optionsJson) {
   if (!isPlainObject(parsed)) {
     throw new Error("check-queue-holds: options-json must be a JSON object");
   }
-  const unknown = Object.keys(parsed).filter(
-    (k) => !ALLOWED_OPTION_KEYS.has(k),
-  );
+  const unknown = Object.keys(parsed).filter((k) => !ALLOWED_OPTION_KEYS.has(k));
   if (unknown.length > 0) {
-    throw new Error(
-      `check-queue-holds: unsupported options-json key(s): ${unknown.join(", ")}`,
-    );
+    throw new Error(`check-queue-holds: unsupported options-json key(s): ${unknown.join(", ")}`);
   }
   return parsed;
 }
@@ -119,9 +117,7 @@ export function parseOptions(optionsJson, holdLabelsRaw) {
     ? parsed["trusted-human-ids"]
     : [];
   if (!trustedHumanIds.every(isPositiveInt)) {
-    throw new Error(
-      "check-queue-holds: trusted-human-ids must contain only positive integers",
-    );
+    throw new Error("check-queue-holds: trusted-human-ids must contain only positive integers");
   }
   const baselineOnlyFiles = Array.isArray(parsed["baseline-only-files"])
     ? parsed["baseline-only-files"].map(String)
@@ -134,12 +130,8 @@ export function parseOptions(optionsJson, holdLabelsRaw) {
     requireLinkedIssueForApp: Boolean(parsed["require-linked-issue-for-app"]),
     baselineOnlyFiles,
     checkLinkedIssueTrust: Boolean(parsed["check-linked-issue-trust"]),
-    untrustedLabelPattern: String(
-      parsed["untrusted-label-pattern"] ?? "untrusted",
-    ).toLowerCase(),
-    blockBotUntrustedRemoval: Boolean(
-      parsed["block-bot-untrusted-removal"] ?? true,
-    ),
+    untrustedLabelPattern: String(parsed["untrusted-label-pattern"] ?? "untrusted").toLowerCase(),
+    blockBotUntrustedRemoval: Boolean(parsed["block-bot-untrusted-removal"] ?? true),
     trustedHumanIds,
     trustedActorsFile: String(parsed["trusted-actors-file"] ?? ""),
   };
@@ -177,36 +169,26 @@ function checkBaselineOnly({ gh, repository, prNumber, baselineOnlyFiles }) {
   );
   if (files.length === 0 || files.length !== pr.changed_files) return false;
   return files.every(
-    (f) =>
-      allowed.has(f.filename) &&
-      (!f.previous_filename || allowed.has(f.previous_filename)),
+    (f) => allowed.has(f.filename) && (!f.previous_filename || allowed.has(f.previous_filename)),
   );
 }
 
 function resolveLinkedIssues({ gh, repository, prObj }) {
   const closing = prObj.closingIssuesReferences;
-  if (
-    !isPlainObject(closing) ||
-    closing.totalCount !== (closing.nodes?.length ?? -1)
-  ) {
+  if (!isPlainObject(closing) || closing.totalCount !== (closing.nodes?.length ?? -1)) {
     throw new Error(`closing issues of #${prObj.number} could not all be read`);
   }
   const repoLower = repository.toLowerCase();
   const issues = [];
   for (const node of closing.nodes) {
-    if (
-      String(node.repository?.nameWithOwner ?? "").toLowerCase() !== repoLower
-    ) {
+    if (String(node.repository?.nameWithOwner ?? "").toLowerCase() !== repoLower) {
       continue;
     }
     const labelsOk =
-      isPlainObject(node.labels) &&
-      node.labels.totalCount === (node.labels.nodes?.length ?? -1);
+      isPlainObject(node.labels) && node.labels.totalCount === (node.labels.nodes?.length ?? -1);
     issues.push({
       number: node.number,
-      labels: labelsOk
-        ? node.labels.nodes.map((l) => String(l.name ?? ""))
-        : null,
+      labels: labelsOk ? node.labels.nodes.map((l) => String(l.name ?? "")) : null,
     });
   }
   if (closing.totalCount === 0) {
@@ -258,29 +240,15 @@ function checkHoldLabels(prObj, holdLabels) {
   return { fatal: false, reasons };
 }
 
-function checkSingleIssueTrust({
-  gh,
-  repository,
-  prNumber,
-  issue,
-  options,
-  trustedHumans,
-}) {
+function checkSingleIssueTrust({ gh, repository, prNumber, issue, options, trustedHumans }) {
   if (issue.labels === null) {
     return `#${prNumber}: labels of linked issue #${issue.number} could not all be read`;
   }
-  if (
-    issue.labels.some((l) =>
-      l.toLowerCase().includes(options.untrustedLabelPattern),
-    )
-  ) {
+  if (issue.labels.some((l) => l.toLowerCase().includes(options.untrustedLabelPattern))) {
     return `#${prNumber}: linked issue #${issue.number} carries an untrusted provenance label`;
   }
   const timeline = flattenPages(
-    gh.rest(
-      `repos/${repository}/issues/${issue.number}/timeline?per_page=100`,
-      { paginate: true },
-    ),
+    gh.rest(`repos/${repository}/issues/${issue.number}/timeline?per_page=100`, { paginate: true }),
   );
   const badRemoval = timeline.some((ev) =>
     isUntrustedRemovalEvent({
@@ -334,9 +302,7 @@ function evaluateBotIssuePolicies({
     return reasons;
   }
   if (trustedHumans.size === 0) {
-    reasons.push(
-      `#${prNumber}: linked issue trust check requires at least one trusted human ID`,
-    );
+    reasons.push(`#${prNumber}: linked issue trust check requires at least one trusted human ID`);
     return reasons;
   }
   for (const issue of issues) {
@@ -353,22 +319,14 @@ function evaluateBotIssuePolicies({
   return reasons;
 }
 
-export function evaluateQueuedPr({
-  gh,
-  repository,
-  prObj,
-  options,
-  trustedHumans,
-}) {
+export function evaluateQueuedPr({ gh, repository, prObj, options, trustedHumans }) {
   const labelCheck = checkHoldLabels(prObj, options.holdLabels);
   if (labelCheck.fatal) return labelCheck.reasons;
   const reasons = [...labelCheck.reasons];
 
   const authorType = prObj.author?.__typename;
   if (!authorType) {
-    return [
-      `#${prObj.number}: pull request author type could not be read; refusing fail-closed`,
-    ];
+    return [`#${prObj.number}: pull request author type could not be read; refusing fail-closed`];
   }
   const isAutomationApp =
     options.automationAppId > 0 &&
@@ -393,14 +351,7 @@ export function evaluateQueuedPr({
   return reasons;
 }
 
-function collectQueueFindings({
-  gh,
-  repository,
-  scope,
-  ownPr,
-  options,
-  trustedHumans,
-}) {
+function collectQueueFindings({ gh, repository, scope, ownPr, options, trustedHumans }) {
   const checkedPrs = [];
   const findings = [];
   for (const entry of scope.entries) {
@@ -430,9 +381,7 @@ export function checkQueueHolds({ gh, githubRef, repository, options }) {
   }
   const parsedRef = parseMergeGroupRef(githubRef);
   if (!parsedRef) {
-    throw new Error(
-      `check-queue-holds: cannot parse pull request number from ref '${githubRef}'`,
-    );
+    throw new Error(`check-queue-holds: cannot parse pull request number from ref '${githubRef}'`);
   }
   const [owner, repo] = repository.split("/");
   const queueRaw = gh.queryMergeQueue({
@@ -440,19 +389,19 @@ export function checkQueueHolds({ gh, githubRef, repository, options }) {
     r: repo,
     b: parsedRef.branch,
   });
-  const scope = extractQueueScope(
-    queueRaw,
-    parsedRef.ownPr,
-    options.checkUpstreamEntries,
-  );
+  const scope = extractQueueScope(queueRaw, parsedRef.ownPr, options.checkUpstreamEntries);
   if (!scope) {
-    throw new Error(
-      `check-queue-holds: merge queue of '${parsedRef.branch}' for #${parsedRef.ownPr} could not be validated`,
-    );
+    const notice = requireMergeGroupExit({
+      gh,
+      queuePayload: queueRaw,
+      owner,
+      repo,
+      branch: parsedRef.branch,
+      prNumber: parsedRef.ownPr,
+    });
+    return { checkedPrs: [], held: false, findings: [], notice };
   }
-  const trustedHumans = options.checkLinkedIssueTrust
-    ? loadTrustedHumans(options)
-    : new Set();
+  const trustedHumans = options.checkLinkedIssueTrust ? loadTrustedHumans(options) : new Set();
   const { checkedPrs, findings } = collectQueueFindings({
     gh,
     repository,
@@ -468,24 +417,19 @@ function createGhClient() {
   return {
     rest: ghRest,
     queryMergeQueue: (vars) => ghGraphql(QUEUE_HOLDS_QUERY, vars),
+    queryPullRequestState,
   };
 }
 
 function writeOutputs(outputPath, checkedPrs, held) {
   if (!outputPath) return;
-  appendFileSync(
-    outputPath,
-    `checked-prs=${checkedPrs}\nheld=${held ? "true" : "false"}\n`,
-  );
+  appendFileSync(outputPath, `checked-prs=${checkedPrs}\nheld=${held ? "true" : "false"}\n`);
 }
 
 export function main(env = process.env, gh = createGhClient()) {
   const outputPath = env.GITHUB_OUTPUT ?? "";
   try {
-    const options = parseOptions(
-      env.OPTIONS_JSON ?? "{}",
-      env.HOLD_LABELS ?? "do-not-merge",
-    );
+    const options = parseOptions(env.OPTIONS_JSON ?? "{}", env.HOLD_LABELS ?? "do-not-merge");
     const result = checkQueueHolds({
       gh,
       githubRef: env.GITHUB_REF ?? "",
@@ -501,7 +445,9 @@ export function main(env = process.env, gh = createGhClient()) {
       return 1;
     }
     process.stdout.write(
-      `Checked merge-queue PR(s) ${prList}: no holds active.\n`,
+      result.notice
+        ? `::notice::${result.notice}\n`
+        : `Checked merge-queue PR(s) ${prList}: no holds active.\n`,
     );
     return 0;
   } catch (err) {
@@ -512,9 +458,6 @@ export function main(env = process.env, gh = createGhClient()) {
   }
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   process.exit(main());
 }

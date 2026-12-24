@@ -190,7 +190,6 @@ expect_output 'hold=pass'
 if ! grep -qF 'pullRequestTemplates { filename body }' "$gh_log"; then
   fail_case 'expected merge_group query to include pullRequestTemplates { filename body }' "$gh_log"
 fi
-# shellcheck disable=SC2016 # `$branch` is the GraphQL variable the query names.
 if ! grep -qF 'mergeQueue(branch: $branch)' "$gh_log"; then
   fail_case 'expected merge_group query to include mergeQueue' "$gh_log"
 fi

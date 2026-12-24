@@ -240,7 +240,6 @@ run_case 0
 expect_output 'linkage=fail'
 
 echo 'case: a closing keyword only inside an inline code span does not satisfy linkage'
-# shellcheck disable=SC2016 # the backticks are the Markdown code span under test.
 set_pull 'feat: add check-contract' 'Write `Closes #12` in the body.'$'\n\n## Summary\n\ns\n\n## Fix\n\nf\n\n## Verification\n\nv\n\n## Related\n\nr\n' someone ''
 run_case 0
 expect_output 'linkage=fail'
