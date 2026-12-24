@@ -44,7 +44,7 @@ test("the issue is opened, updated and closed in words that fit a passing run", 
   await report(false, "");
   assert.deepEqual(comments, [
     `Two.\n\nReported by run: ${RUN}`,
-    `No such suppression any more: ${RUN}`,
+    `No such suppression and no unused \`dead-suppressions-exclude\` entry any more: ${RUN}`,
   ]);
   assert.equal(issues.length, 1);
   assert.equal(issues[0].state, "closed");
