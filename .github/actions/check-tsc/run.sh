@@ -9,6 +9,10 @@ config="$workdir/$project"
 run_tsc() {
   local status=0
   "$1" --noEmit -p "$project" || status=$?
+  if ((status > 2)); then
+    echo "::error::check-tsc: tsc stopped with exit status $status on $config before it finished, so no code was judged. Its output above names the cause. Fix: re-run the failed job. If it fails again, correct the cause that the output names, such as a typescript version that this Node cannot run, or types so large that memory runs out. Not a fix: leaving files out of $config, or switching tsc off." >&2
+    exit "$status"
+  fi
   if ((status != 0)); then
     echo "::error::check-tsc: tsc failed on $config. Its output above names each error as file(line,column): error TS<number>, or as error TS<number> alone when no source line is to blame. Fix: correct the code or its types at that place; for a module that tsc cannot find, correct the import or add the package to package.json and its lockfile. Not a fix: any, a cast, @ts-ignore, @ts-expect-error, a looser compiler option, or leaving the file out of $config." >&2
   fi
