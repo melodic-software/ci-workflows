@@ -30,7 +30,7 @@
       "kind": "capped-overflow",
       "meterAdapter": "ubicloud-invoice",
       "monthlyBudgetCapUsd": 50,
-      "tripUsd": 45,
+      "tripUsd": 40,
       "providerHardCutoffRequired": true,
       "trustBoundary": "soc2-ephemeral-vm-spillover",
       "roleTargets": {
