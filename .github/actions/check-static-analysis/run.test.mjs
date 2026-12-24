@@ -535,7 +535,7 @@ fs.writeFileSync(payloadPath, "ok\\n", "utf8");
     const workerScript = `
       import { execFileSync } from "node:child_process";
       import { resolveTrustedNpmBinary } from ${JSON.stringify(provisionerUrl)};
-      const cmd = resolveTrustedNpmBinary("biome", "@biomejs/biome@2.6.9", process.env);
+      const cmd = resolveTrustedNpmBinary({ binary: "biome", npmPackage: "@biomejs/biome", version: "2.6.9" }, process.env);
       const out = execFileSync(cmd[0], [], { env: process.env, encoding: "utf8" }).trim();
       console.log(JSON.stringify({ bin: cmd[0], out }));
     `;

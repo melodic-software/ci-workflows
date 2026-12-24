@@ -10,7 +10,11 @@ import { assertValidJsonPayload, resolveTrustedNpmBinary, runScanner } from "./n
 import { requireStandardsConfig } from "./standards-config.mjs";
 
 const PINNED_AST_GREP_VERSION = "0.51.4";
-export const AST_GREP = { binary: "ast-grep", version: PINNED_AST_GREP_VERSION };
+export const AST_GREP = {
+  binary: "ast-grep",
+  npmPackage: "@ast-grep/cli",
+  version: PINNED_AST_GREP_VERSION,
+};
 
 /**
  * Execute `ast-grep scan --config <cfg> --json=compact` over `targets` in `cwd`.
@@ -57,11 +61,7 @@ export function checkAstGrep(ctx) {
           standardsDir,
           "components/ast-grep/sgconfig.yaml",
         );
-        const cmd = resolveTrustedNpmBinary(
-          "ast-grep",
-          `@ast-grep/cli@${PINNED_AST_GREP_VERSION}`,
-          env,
-        );
+        const cmd = resolveTrustedNpmBinary(AST_GREP, env);
         inv = { cmd, configPath };
       }
       return runAstGrep(cwd, targets, inv, env);

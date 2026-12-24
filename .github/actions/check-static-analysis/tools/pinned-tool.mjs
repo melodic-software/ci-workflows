@@ -7,7 +7,7 @@ import workflowYaml from "#scripts/workflow-yaml";
 import { writeError } from "./step-log.mjs";
 
 const ACTIONS_DIR = path.join(import.meta.dirname, "../..");
-const VERSION_PATTERN = /\d+(?:\.\d+)+\w*/u;
+const VERSION_PATTERN = /\d+(?:\.\d+)+\w*(?:[-+][\w.+-]+)?/u;
 const VERSION_TIMEOUT_MS = 30_000;
 
 export function readActionVersion(action) {
@@ -17,18 +17,22 @@ export function readActionVersion(action) {
   return inputs.version.default;
 }
 
+const askVersion = (binary, env) =>
+  spawnSync(binary, ["--version"], { env, encoding: "utf8", timeout: VERSION_TIMEOUT_MS });
+
+const isMissing = ({ error }) => error?.code === "ENOENT";
+
 function describeFoundVersion(binary, env) {
-  const { error, status, stdout } = spawnSync(binary, ["--version"], {
-    env,
-    encoding: "utf8",
-    timeout: VERSION_TIMEOUT_MS,
-  });
-  if (error?.code === "ENOENT") return "no such tool";
+  const answer = askVersion(binary, env);
+  if (isMissing(answer)) return "no such tool";
+  const { status, stdout } = answer;
   return (status === 0 && VERSION_PATTERN.exec(stdout)?.[0]) || "one with an unreadable version";
 }
 
-export const isPinnedVersion = ({ binary, version }, env) =>
-  describeFoundVersion(binary, env) === version;
+const isPin = ({ version, releaseSuffix = "" }, found) =>
+  found === version || found === `${version}${releaseSuffix}`;
+
+export const isPinnedVersion = (pin, env) => isPin(pin, describeFoundVersion(pin.binary, env));
 
 const logged = new Set();
 
@@ -41,7 +45,7 @@ function logOnce(line) {
 export function resolvePinnedTool(pin, env, findPinned) {
   const { binary, version } = pin;
   const found = describeFoundVersion(binary, env);
-  if (found === version) {
+  if (isPin(pin, found)) {
     logOnce(`${binary}: using ${version} from PATH`);
     return [binary];
   }
@@ -56,4 +60,6 @@ export function resolvePinnedTool(pin, env, findPinned) {
 }
 
 export const resolveUvTool = (pin, env) =>
-  resolvePinnedTool(pin, env, () => ["uvx", `${pin.binary}@${pin.version}`]);
+  resolvePinnedTool(pin, env, () =>
+    isMissing(askVersion("uvx", env)) ? undefined : ["uvx", `${pin.binary}@${pin.version}`],
+  );

@@ -83,6 +83,7 @@ test("ruff without a ruff on PATH runs the version the ruff action pins", (t) =>
     path.join(import.meta.dirname, "..", "ruff", "action.yml"),
     "utf8",
   );
+  fs.writeFileSync(path.join(bin, "uvx"), "#!/bin/sh\n", { mode: 0o755 });
   const [, pinned] = action.match(/^ {2}version:\n(?: {4}.*\n)*? {4}default: (\S+)$/mu);
   assert.deepEqual(resolveRuffInvocation(bin, "", { PATH: bin }).cmd, ["uvx", `ruff@${pinned}`]);
 });

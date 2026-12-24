@@ -7,7 +7,9 @@ import { test } from "node:test";
 
 import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
+import { HADOLINT } from "./tools/hadolint.mjs";
 import { resolvePinnedTool, resolveUvTool } from "./tools/pinned-tool.mjs";
+import { TOOL_PINS } from "./tools/tool-pins.mjs";
 
 const PIN = { binary: "demo-lint", version: "1.38.0" };
 const PINNED_COMMAND = ["uvx", "demo-lint@1.38.0"];
@@ -53,6 +55,18 @@ for (const { name, body, command, log } of [
     log: "demo-lint: using the pinned 1.38.0 (uvx demo-lint@1.38.0); PATH has 1.38.0.1\n",
   },
   {
+    name: "has a pre-release of the pin",
+    body: "echo demo-lint 1.38.0-rc.1",
+    command: PINNED_COMMAND,
+    log: "demo-lint: using the pinned 1.38.0 (uvx demo-lint@1.38.0); PATH has 1.38.0-rc.1\n",
+  },
+  {
+    name: "has a later build of the pin",
+    body: "echo demo-lint 1.38.0+45",
+    command: PINNED_COMMAND,
+    log: "demo-lint: using the pinned 1.38.0 (uvx demo-lint@1.38.0); PATH has 1.38.0+45\n",
+  },
+  {
     name: "has a tool that prints no version",
     body: "echo demo-lint",
     command: PINNED_COMMAND,
@@ -66,6 +80,7 @@ for (const { name, body, command, log } of [
 ]) {
   test(`the resolved command is ${command.join(" ")} when PATH ${name}`, (t) => {
     const bin = makeBin(t);
+    writeScript(bin, "uvx", "");
     if (body) writeScript(bin, PIN.binary, body);
     const { result, log: written } = captureLog(t, () => resolveUvTool(PIN, { PATH: bin }));
     assert.deepEqual(result, command);
@@ -75,22 +90,77 @@ for (const { name, body, command, log } of [
 
 test("a tool whose version command fails is not trusted for the version it prints", (t) => {
   const bin = makeBin(t);
+  writeScript(bin, "uvx", "");
   writeScript(bin, PIN.binary, "echo demo-lint 1.38.0; exit 1");
   assert.deepEqual(resolveUvTool(PIN, { PATH: bin }), PINNED_COMMAND);
 });
 
-for (const [binary, version, output] of [
-  ["golangci-lint", "2.16.0", "golangci-lint has version 2.16.0 built with go1.27.4 from 4142a21e"],
-  ["hadolint", "2.17.0", "Haskell Dockerfile Linter 2.17.0-no-git"],
-  ["osv-scanner", "2.8.0", "osv-scanner version: 2.8.0\nosv-scalibr version: 0.5.3"],
+test("without uvx, another version on PATH fails and says which version to install", (t) => {
+  const bin = makeBin(t);
+  writeScript(bin, PIN.binary, "echo demo-lint 1.37.0");
+  assert.throws(
+    () => resolveUvTool(PIN, { PATH: bin }),
+    /^Error: demo-lint 1\.38\.0 is needed, but PATH has 1\.37\.0\. Fix: install demo-lint 1\.38\.0 /u,
+  );
+});
+
+for (const { pin, output } of [
+  {
+    pin: { binary: "golangci-lint", version: "2.16.0" },
+    output: "golangci-lint has version 2.16.0 built with go1.27.4 from 4142a21e",
+  },
+  { pin: HADOLINT, output: `Haskell Dockerfile Linter ${HADOLINT.version}` },
+  { pin: HADOLINT, output: `Haskell Dockerfile Linter ${HADOLINT.version}-no-git` },
+  {
+    pin: { binary: "osv-scanner", version: "2.8.0" },
+    output: "osv-scanner version: 2.8.0\nosv-scalibr version: 0.5.3",
+  },
 ]) {
-  test(`the version that ${binary} prints is readable`, (t) => {
+  test(`${JSON.stringify(output)} is the pinned ${pin.binary}`, (t) => {
     const bin = makeBin(t);
-    writeScript(bin, binary, `echo '${output}'`);
+    writeScript(bin, pin.binary, `echo '${output}'`);
     assert.deepEqual(
-      resolvePinnedTool({ binary, version }, { PATH: bin }, () => undefined),
-      [binary],
+      resolvePinnedTool(pin, { PATH: bin }, () => undefined),
+      [pin.binary],
     );
+  });
+}
+
+for (const [tool, { binary }] of Object.entries(TOOL_PINS)) {
+  test(`${tool} does not check with another version that is on PATH`, (t) => {
+    const { dir, gitEnv } = initFixtureRepo({
+      Dockerfile: "FROM scratch\n",
+      "a.go": "package a\n",
+      "a.mjs": "export const a = 1;\n",
+      "a.py": "A = 1\n",
+      "a.toml": "a = 1\n",
+      "a.yml": "a: 1\n",
+      "go.mod": "module example.com/a\n",
+      "package.json": "{}\n",
+      "package-lock.json": "{}\n",
+    });
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const bin = makeBin(t);
+    writeFiles(bin, {
+      ".hadolint.yaml": "",
+      ".yamllint.yaml": "",
+      "components/ast-grep/sgconfig.yaml": "",
+    });
+    const calls = path.join(bin, "calls");
+    writeScript(bin, binary, `echo "$*" >>'${calls}'; echo 0.0.1`);
+    for (const installer of ["curl", "npm", "uvx"]) writeScript(bin, installer, "exit 1");
+    const env = {
+      ...gitEnv,
+      AUTOMATION_SA_TOOLS_CACHE_DIR: "",
+      OSV_CACHE_DIR: "",
+      PATH: `${bin}:${gitEnv.PATH ?? ""}`,
+      RUNNER_TEMP: bin,
+    };
+
+    assert.throws(() =>
+      runStaticAnalysisCheck({ tool, rootDir: dir, mode: "enforcing", standardsDir: bin, env }),
+    );
+    assert.match(fs.readFileSync(calls, "utf8"), /^(?:--version\n)+$/u);
   });
 }
 

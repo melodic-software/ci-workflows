@@ -14,7 +14,11 @@ import { assertValidJsonPayload, resolveTrustedNpmBinary, runScanner } from "./n
 import { installTouchedPackageDependencies, removeDependencyLinks } from "./package-deps.mjs";
 
 const PINNED_BIOME_VERSION = "2.6.11";
-export const BIOME = { binary: "biome", version: PINNED_BIOME_VERSION };
+export const BIOME = {
+  binary: "biome",
+  npmPackage: "@biomejs/biome",
+  version: PINNED_BIOME_VERSION,
+};
 
 /**
  * Resolve the trusted `biome` command and the configuration files to layer; a later file wins.
@@ -24,7 +28,7 @@ export const BIOME = { binary: "biome", version: PINNED_BIOME_VERSION };
  * @param {NodeJS.ProcessEnv} env
  */
 export function resolveBiomeInvocation(rootDir, standardsDir, env) {
-  const cmd = resolveTrustedNpmBinary("biome", `@biomejs/biome@${PINNED_BIOME_VERSION}`, env);
+  const cmd = resolveTrustedNpmBinary(BIOME, env);
   const standardsFile = (...parts) => (standardsDir ? path.join(standardsDir, ...parts) : "");
   const rules = standardsFile("components", "biome", "biome.json");
   const complexity = standardsFile("components", "biome", "biome-complexity.json");

@@ -149,15 +149,13 @@ function provisionNpmBinary(binName, pkgSpec, env) {
 /**
  * Resolve a trusted npm CLI binary strictly outside the PR checkout (never executes `<rootDir>/node_modules/.bin/*`
  * and never reads PR-controlled `.npmrc`). Synchronized across processes via directory lock + atomic staging.
- * @param {string} binName
- * @param {string} pkgSpec
- * @param {NodeJS.ProcessEnv} [env]
+ * @param {{ readonly binary: string; readonly npmPackage: string; readonly version: string }} pin
+ * @param {NodeJS.ProcessEnv} env
  * @returns {readonly string[]}
  */
-export function resolveTrustedNpmBinary(binName, pkgSpec, env = process.env) {
-  const version = pkgSpec.slice(pkgSpec.lastIndexOf("@") + 1);
-  return resolvePinnedTool({ binary: binName, version }, env, () => [
-    provisionNpmBinary(binName, pkgSpec, env),
+export function resolveTrustedNpmBinary(pin, env) {
+  return resolvePinnedTool(pin, env, () => [
+    provisionNpmBinary(pin.binary, `${pin.npmPackage}@${pin.version}`, env),
   ]);
 }
 

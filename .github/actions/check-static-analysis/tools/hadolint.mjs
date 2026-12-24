@@ -15,7 +15,11 @@ import { requireStandardsConfig } from "./standards-config.mjs";
 
 const INSTALLER = path.join(import.meta.dirname, "../install-hadolint.sh");
 const [, installedVersion] = /^version="(.+)"$/mu.exec(fs.readFileSync(INSTALLER, "utf8"));
-export const HADOLINT = { binary: "hadolint", version: installedVersion };
+export const HADOLINT = {
+  binary: "hadolint",
+  version: installedVersion,
+  releaseSuffix: "-no-git",
+};
 
 /**
  * Execute `hadolint -f json` over `targets` in `cwd`.

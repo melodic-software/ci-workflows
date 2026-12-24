@@ -23,7 +23,7 @@ import { assertValidJsonPayload, resolveTrustedNpmBinary, runScanner } from "./n
 import { installRootPackageDependencies, removeDependencyLinks } from "./package-deps.mjs";
 
 const PINNED_KNIP_VERSION = "6.57.0";
-export const KNIP = { binary: "knip", version: PINNED_KNIP_VERSION };
+export const KNIP = { binary: "knip", npmPackage: "knip", version: PINNED_KNIP_VERSION };
 const UNUSED_FILE_MESSAGE =
   'knip finds nothing that uses this file. Fix: delete it. If a workflow, a shell script or a computed path uses it, name its path, without wildcards, in "entry" of the knip configuration instead. Not a fix: naming a file there that nothing uses.';
 
@@ -224,7 +224,7 @@ function hasExplicitKnipConfig(rootDir) {
  * @param {NodeJS.ProcessEnv} env
  */
 function runKnip(cwd, env) {
-  const cmd = resolveTrustedNpmBinary("knip", `knip@${PINNED_KNIP_VERSION}`, env);
+  const cmd = resolveTrustedNpmBinary(KNIP, env);
   return runScanner({
     tool: "knip",
     command: [...cmd, "--reporter", "json", "--no-config-hints"],

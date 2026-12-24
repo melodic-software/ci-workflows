@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { evaluateStaticAnalysisRatchet, parseOsvJsonFindings } from "#automation-core/checks";
+import osvPin from "#osv-scanner-pin" with { type: "json" };
 
 import { judgeWithOwnAndBaseConfig } from "./base-config.mjs";
 import { assumeAlreadyPresent, warn } from "./baseline.mjs";
@@ -15,11 +16,7 @@ import { LOCKFILE_PATTERN, SKIP_DIRS_PATTERN, stageBaseSnapshots } from "./git-s
 import { assertValidJsonPayload, runScanner } from "./npm-provisioner.mjs";
 import { resolvePinnedTool } from "./pinned-tool.mjs";
 
-const PIN_FILE = path.join(import.meta.dirname, "../../../osv-scanner-pin.json");
-export const OSV_SCANNER = {
-  binary: "osv-scanner",
-  version: JSON.parse(fs.readFileSync(PIN_FILE, "utf8")).version,
-};
+export const OSV_SCANNER = { binary: "osv-scanner", version: osvPin.version };
 
 /**
  * Resolve the pinned `osv-scanner` from PATH, or its checksum+SLSA-verified download, once per run.
