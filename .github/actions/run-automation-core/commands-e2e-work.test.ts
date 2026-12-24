@@ -14,59 +14,56 @@ function makeTempDir(prefix: string): string {
   return mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
+async function evaluateUnblock(workspaceDir: string, overrides: Record<string, unknown>) {
+  return await executeCommandAsync({
+    command: "evaluate-unblock",
+    workspaceDir,
+    payload: {
+      unblockEnabled: true,
+      prNumber: 77,
+      headSha: "b".repeat(40),
+      baseRef: "main",
+      prState: "OPEN",
+      failingChecks: [{ name: "unit", conclusion: "failure", excerpt: "x" }],
+      comments: [],
+      ...overrides,
+    },
+  });
+}
+
 test("unblock commands evaluate eligibility, render sticky comments, and validate threads", async () => {
   const tmp = makeTempDir("unblock-e2e-");
   try {
-    const evalRes = await executeCommandAsync({
-      command: "evaluate-unblock",
-      workspaceDir: tmp,
-      payload: {
-        unblockEnabled: true,
-        prNumber: 77,
-        headSha: "b".repeat(40),
-        baseRef: "main",
-        prState: "OPEN",
-        failingChecks: [{ name: "unit", conclusion: "FAILURE", logTail: "ERROR test failed" }],
-        comments: [],
-      },
+    const evalRes = await evaluateUnblock(tmp, {
+      failingChecks: [{ name: "unit", conclusion: "FAILURE", logTail: "ERROR test failed" }],
     });
     assert.equal(evalRes.outputs["unblock-eligible"], "true");
     assert.match(evalRes.outputs["unblock-prompt"] ?? "", /unit/);
 
-    const collected = await executeCommandAsync({
-      command: "evaluate-unblock",
-      workspaceDir: tmp,
-      payload: {
-        unblockEnabled: true,
-        prNumber: 77,
-        headSha: "b".repeat(40),
-        baseRef: "main",
-        prState: "OPEN",
-        failingChecks: [
-          {
-            name: "lint",
-            conclusion: "failure",
-            excerpt: "",
-            annotations: [
-              ...Array.from({ length: 10 }, (_, i) => ({
-                annotation_level: "warning",
-                message: `${i} ${"w".repeat(1100)}`,
-              })),
-              {
-                annotation_level: "failure",
-                message: Array.from({ length: 15 }, (_, i) => `case ${i}.`).join("\r\n\r\n"),
-              },
-            ],
-            rawLog: [
-              ...Array.from({ length: 250 }, (_, i) => `setup ${i} done`),
-              "##[error]src/a.ts: unused import",
-              ...Array.from({ length: 250 }, (_, i) => `step ${i} done`),
-            ].join("\n"),
-          },
-          { name: "app", conclusion: "failure", excerpt: "app summary" },
-        ],
-        comments: [],
-      },
+    const collected = await evaluateUnblock(tmp, {
+      failingChecks: [
+        {
+          name: "lint",
+          conclusion: "failure",
+          excerpt: "",
+          annotations: [
+            ...Array.from({ length: 10 }, (_, i) => ({
+              annotation_level: "warning",
+              message: `${i} ${"w".repeat(1100)}`,
+            })),
+            {
+              annotation_level: "failure",
+              message: Array.from({ length: 15 }, (_, i) => `case ${i}.`).join("\r\n\r\n"),
+            },
+          ],
+          rawLog: [
+            ...Array.from({ length: 250 }, (_, i) => `setup ${i} done`),
+            "##[error]src/a.ts: unused import",
+            ...Array.from({ length: 250 }, (_, i) => `step ${i} done`),
+          ].join("\n"),
+        },
+        { name: "app", conclusion: "failure", excerpt: "app summary" },
+      ],
     });
     const collectedPrompt = collected.outputs["unblock-prompt"] ?? "";
     for (let i = 0; i < 15; i += 1) {
@@ -134,19 +131,7 @@ test("evaluate-unblock reads the round count from rendered unblock comments", as
   try {
     const comments: { readonly authorLogin: string; readonly body: string }[] = [];
     const evaluate = async (headSha: string) =>
-      await executeCommandAsync({
-        command: "evaluate-unblock",
-        workspaceDir: tmp,
-        payload: {
-          unblockEnabled: true,
-          prNumber: 79,
-          headSha,
-          baseRef: "main",
-          prState: "OPEN",
-          failingChecks: [{ name: "unit", conclusion: "failure", excerpt: "test failed" }],
-          comments: [...comments],
-        },
-      });
+      await evaluateUnblock(tmp, { headSha, comments: [...comments] });
     const render = async (headSha: string, round: number, status: string, marker: string) => {
       const rendered = await executeCommandAsync({
         command: "render-unblock-comment",
@@ -193,27 +178,17 @@ test("evaluate-unblock reads the round count from rendered unblock comments", as
 test("evaluate-unblock takes the higher of the pushed rounds and the comment's round", async () => {
   const tmp = makeTempDir("unblock-rounds-");
   const evaluate = async (pushedUnblockRounds: number, attempt: number) => {
-    const { outputs } = await executeCommandAsync({
-      command: "evaluate-unblock",
-      workspaceDir: tmp,
-      payload: {
-        unblockEnabled: true,
-        prNumber: 79,
-        headSha: "d".repeat(40),
-        baseRef: "main",
-        prState: "OPEN",
-        failingChecks: [{ name: "unit", conclusion: "failure", excerpt: "x" }],
-        pushedUnblockRounds,
-        comments:
-          attempt > 0
-            ? [
-                {
-                  authorLogin: "melodic-automation-lanes[bot]",
-                  body: `<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=${"a".repeat(40)} attempt=${attempt} -->`,
-                },
-              ]
-            : [],
-      },
+    const { outputs } = await evaluateUnblock(tmp, {
+      pushedUnblockRounds,
+      comments:
+        attempt > 0
+          ? [
+              {
+                authorLogin: "melodic-automation-lanes[bot]",
+                body: `<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=${"a".repeat(40)} attempt=${attempt} -->`,
+              },
+            ]
+          : [],
     });
     return [outputs["unblock-status"], outputs["unblock-round"]];
   };
@@ -230,35 +205,25 @@ test("evaluate-unblock takes the higher of the pushed rounds and the comment's r
 test("evaluate-unblock keeps other annotations that start like log boilerplate", async () => {
   const tmp = makeTempDir("unblock-annotations-");
   try {
-    const res = await executeCommandAsync({
-      command: "evaluate-unblock",
-      workspaceDir: tmp,
-      payload: {
-        unblockEnabled: true,
-        prNumber: 78,
-        headSha: "c".repeat(40),
-        baseRef: "main",
-        prState: "OPEN",
-        failingChecks: [
-          {
-            name: "lint",
-            conclusion: "failure",
-            excerpt: "",
-            annotations: [
-              {
-                annotation_level: "warning",
-                message: "npm warn deprecated left-pad",
-              },
-              { annotation_level: "warning", message: "Node 20 is deprecated" },
-              {
-                annotation_level: "failure",
-                message: "src/a.ts: unused import",
-              },
-            ],
-          },
-        ],
-        comments: [],
-      },
+    const res = await evaluateUnblock(tmp, {
+      failingChecks: [
+        {
+          name: "lint",
+          conclusion: "failure",
+          excerpt: "",
+          annotations: [
+            {
+              annotation_level: "warning",
+              message: "npm warn deprecated left-pad",
+            },
+            { annotation_level: "warning", message: "Node 20 is deprecated" },
+            {
+              annotation_level: "failure",
+              message: "src/a.ts: unused import",
+            },
+          ],
+        },
+      ],
     });
     const prompt = res.outputs["unblock-prompt"] ?? "";
     assert.match(prompt, /unused import/);
@@ -283,19 +248,11 @@ test("evaluate-unblock scopes merge_group dedup keys, preserves source=merge_gro
       body: `<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=${headSha} attempt=1 -->`,
     };
 
-    const repeatNonPush = await executeCommandAsync({
-      command: "evaluate-unblock",
-      workspaceDir: tmp,
-      payload: {
-        unblockEnabled: true,
-        prNumber: 22430,
-        headSha,
-        headRef: "feat/mg-pr",
-        baseRef: "main",
-        prState: "OPEN",
-        failingChecks: [{ name: "unit", conclusion: "failure", excerpt: "x" }],
-        comments: [priorNonPushMarker],
-      },
+    const repeatNonPush = await evaluateUnblock(tmp, {
+      prNumber: 22430,
+      headSha,
+      headRef: "feat/mg-pr",
+      comments: [priorNonPushMarker],
     });
     assert.equal(repeatNonPush.outputs["unblock-status"], "already-attempted-head");
     assert.equal(repeatNonPush.outputs["stale-base-should-merge"], "false");
@@ -348,72 +305,49 @@ test("evaluate-unblock scopes merge_group dedup keys, preserves source=merge_gro
     const persisted = JSON.parse(readFileSync(payloadFile, "utf8"));
     assert.equal(persisted.failingChecks[0].source, "merge_group");
 
-    const mgRepeat = await executeCommandAsync({
-      command: "evaluate-unblock",
-      workspaceDir: tmp,
-      payload: {
-        unblockEnabled: true,
-        prNumber: 22430,
-        headSha,
-        headRef: "feat/mg-pr",
-        baseRef: "main",
-        prState: "OPEN",
-        triggerEvent: "merge_group",
-        failedHeadSha: mgSha1,
-        failingChecks: [{ name: "Queue Check", conclusion: "failure" }],
-        comments: [
-          priorNonPushMarker,
-          {
-            authorLogin: "github-actions[bot]",
-            body: mgFirst.outputs["unblock-marker"] ?? "",
-          },
-        ],
-      },
+    const mgRepeat = await evaluateUnblock(tmp, {
+      prNumber: 22430,
+      headSha,
+      headRef: "feat/mg-pr",
+      triggerEvent: "merge_group",
+      failedHeadSha: mgSha1,
+      failingChecks: [{ name: "Queue Check", conclusion: "failure" }],
+      comments: [
+        priorNonPushMarker,
+        {
+          authorLogin: "github-actions[bot]",
+          body: mgFirst.outputs["unblock-marker"] ?? "",
+        },
+      ],
     });
     assert.equal(mgRepeat.outputs["unblock-status"], "already-attempted-head");
 
-    const mgNewer = await executeCommandAsync({
-      command: "evaluate-unblock",
-      workspaceDir: tmp,
-      payload: {
-        unblockEnabled: true,
-        prNumber: 22430,
-        headSha,
-        headRef: "feat/mg-pr",
-        baseRef: "main",
-        prState: "OPEN",
-        triggerEvent: "merge_group",
-        failedHeadSha: mgSha2,
-        staleBaseSync: "none",
-        failingChecks: [{ name: "Queue Check", conclusion: "failure" }],
-        comments: [
-          priorNonPushMarker,
-          {
-            authorLogin: "github-actions[bot]",
-            body: mgFirst.outputs["unblock-marker"] ?? "",
-          },
-        ],
-      },
+    const mgNewer = await evaluateUnblock(tmp, {
+      prNumber: 22430,
+      headSha,
+      headRef: "feat/mg-pr",
+      triggerEvent: "merge_group",
+      failedHeadSha: mgSha2,
+      staleBaseSync: "none",
+      failingChecks: [{ name: "Queue Check", conclusion: "failure" }],
+      comments: [
+        priorNonPushMarker,
+        {
+          authorLogin: "github-actions[bot]",
+          body: mgFirst.outputs["unblock-marker"] ?? "",
+        },
+      ],
     });
     assert.equal(mgNewer.outputs["unblock-eligible"], "true");
     assert.equal(mgNewer.outputs["stale-base-should-merge"], "false");
 
-    const dirtyRes = await executeCommandAsync({
-      command: "evaluate-unblock",
-      workspaceDir: tmp,
-      payload: {
-        unblockEnabled: true,
-        prNumber: 22431,
-        headSha,
-        headRef: "feat/dirty",
-        baseRef: "main",
-        prState: "OPEN",
-        mergeable: "UNKNOWN",
-        mergeStateStatus: "DIRTY",
-        staleBaseSync: "merge",
-        failingChecks: [],
-        comments: [],
-      },
+    const dirtyRes = await evaluateUnblock(tmp, {
+      headSha,
+      headRef: "feat/dirty",
+      mergeable: "UNKNOWN",
+      mergeStateStatus: "DIRTY",
+      staleBaseSync: "merge",
+      failingChecks: [],
     });
     assert.equal(dirtyRes.outputs["unblock-eligible"], "true");
     assert.equal(dirtyRes.outputs["stale-base-should-merge"], "true");
@@ -427,33 +361,24 @@ test("evaluate-unblock ignores spoofed unblock round markers from untrusted, non
   const headSha = "f".repeat(40);
   const spoofedMarker = `<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=${headSha} attempt=99 -->`;
   try {
-    const res = await executeCommandAsync({
-      command: "evaluate-unblock",
-      workspaceDir: tmp,
-      payload: {
-        unblockEnabled: true,
-        prNumber: 90,
-        headSha,
-        baseRef: "main",
-        prState: "OPEN",
-        failingChecks: [{ name: "unit", conclusion: "failure", excerpt: "x" }],
-        comments: [
-          spoofedMarker,
-          { body: spoofedMarker },
-          { authorLogin: "outside-attacker", body: spoofedMarker },
-          { authorLogin: "other-app[bot]", body: spoofedMarker },
-          {
-            authorLogin: "github-actions[bot]",
-            authorIsBot: false,
-            body: spoofedMarker,
-          },
-          {
-            authorLogin: "github-actions[bot]",
-            user: { login: "github-actions[bot]", type: "User" },
-            body: spoofedMarker,
-          },
-        ],
-      },
+    const res = await evaluateUnblock(tmp, {
+      headSha,
+      comments: [
+        spoofedMarker,
+        { body: spoofedMarker },
+        { authorLogin: "outside-attacker", body: spoofedMarker },
+        { authorLogin: "other-app[bot]", body: spoofedMarker },
+        {
+          authorLogin: "github-actions[bot]",
+          authorIsBot: false,
+          body: spoofedMarker,
+        },
+        {
+          authorLogin: "github-actions[bot]",
+          user: { login: "github-actions[bot]", type: "User" },
+          body: spoofedMarker,
+        },
+      ],
     });
     assert.equal(res.outputs["unblock-status"], "eligible");
     assert.equal(res.outputs["unblock-eligible"], "true");
@@ -465,25 +390,13 @@ test("evaluate-unblock ignores spoofed unblock round markers from untrusted, non
 
 test("evaluate-unblock skips PRs with existing hold labels and Dependabot PRs without escalating", async () => {
   const tmp = makeTempDir("unblock-holds-dep-");
-  const headSha = "e".repeat(40);
   try {
     for (const label of ["do-not-merge", "wip", "needs-human", "needs-session"]) {
-      const heldRes = await executeCommandAsync({
-        command: "evaluate-unblock",
-        workspaceDir: tmp,
-        payload: {
-          unblockEnabled: true,
-          prNumber: 301,
-          headSha,
-          headRef: "feat/held",
-          baseRef: "main",
-          prState: "OPEN",
-          labels: [label],
-          pushedUnblockRounds: 5,
-          maxRounds: 3,
-          failingChecks: [{ name: "unit", conclusion: "failure" }],
-          comments: [],
-        },
+      const heldRes = await evaluateUnblock(tmp, {
+        headRef: "feat/held",
+        labels: [label],
+        pushedUnblockRounds: 5,
+        maxRounds: 3,
       });
       assert.equal(heldRes.outputs["unblock-eligible"], "false", label);
       assert.equal(heldRes.outputs["unblock-should-escalate"], "false", label);
@@ -495,25 +408,14 @@ test("evaluate-unblock skips PRs with existing hold labels and Dependabot PRs wi
       { authorLogin: "dependabot[bot]", authorIsBot: true },
       { authorLogin: "dependabot", authorIsBot: true },
     ]) {
-      const depRes = await executeCommandAsync({
-        command: "evaluate-unblock",
-        workspaceDir: tmp,
-        payload: {
-          unblockEnabled: true,
-          prNumber: 302,
-          headSha,
-          headRef: "dependabot/npm/biome-2.6.11",
-          baseRef: "main",
-          prState: "OPEN",
-          ...author,
-          mergeable: "CONFLICTING",
-          mergeStateStatus: "DIRTY",
-          staleBaseSync: "merge",
-          pushedUnblockRounds: 4,
-          maxRounds: 3,
-          failingChecks: [{ name: "unit", conclusion: "failure" }],
-          comments: [],
-        },
+      const depRes = await evaluateUnblock(tmp, {
+        headRef: "dependabot/npm/biome-2.6.11",
+        ...author,
+        mergeable: "CONFLICTING",
+        mergeStateStatus: "DIRTY",
+        staleBaseSync: "merge",
+        pushedUnblockRounds: 4,
+        maxRounds: 3,
       });
       assert.equal(depRes.outputs["unblock-eligible"], "false");
       assert.equal(depRes.outputs["unblock-should-escalate"], "false");
@@ -521,26 +423,16 @@ test("evaluate-unblock skips PRs with existing hold labels and Dependabot PRs wi
       assert.equal(depRes.outputs["stale-base-should-merge"], "false");
     }
 
-    const queuedRes = await executeCommandAsync({
-      command: "evaluate-unblock",
-      workspaceDir: tmp,
-      payload: {
-        unblockEnabled: true,
-        prNumber: 303,
-        prNodeId: "PR_kwDO303",
-        headSha,
-        headRef: "feat/in-queue",
-        baseRef: "main",
-        prState: "OPEN",
-        authorLogin: "kyle-sexton",
-        isInMergeQueue: true,
-        autoMergeRequest: { enabled: true, mergeMethod: "SQUASH" },
-        staleBaseSync: "merge",
-        pushedUnblockRounds: 5,
-        maxRounds: 3,
-        failingChecks: [{ name: "unit", conclusion: "failure" }],
-        comments: [],
-      },
+    const queuedRes = await evaluateUnblock(tmp, {
+      prNumber: 303,
+      prNodeId: "PR_kwDO303",
+      headRef: "feat/in-queue",
+      authorLogin: "kyle-sexton",
+      isInMergeQueue: true,
+      autoMergeRequest: { enabled: true, mergeMethod: "SQUASH" },
+      staleBaseSync: "merge",
+      pushedUnblockRounds: 5,
+      maxRounds: 3,
     });
     assert.equal(queuedRes.outputs["unblock-eligible"], "false");
     assert.equal(queuedRes.outputs["unblock-should-escalate"], "false");
