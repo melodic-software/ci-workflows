@@ -47,7 +47,8 @@ function simulateGhActionsLock() {
   const fs = require("node:fs");
   const {
     renderLock,
-    upstream,
+    upstream: upstreamAtStart,
+    upstreamFromFirstReadOf = {},
     failVerifyCall,
     failVerifyFinding = { category: "not-pinned" },
     driftOn,
@@ -61,6 +62,10 @@ function simulateGhActionsLock() {
   const args = process.argv.slice(2);
   fs.appendFileSync(log, `${args.join(" ")}\n`);
   const calls = fs.readFileSync(log, "utf8").trim().split("\n");
+  const upstream = { ...upstreamAtStart };
+  for (const [workflow, later] of Object.entries(upstreamFromFirstReadOf)) {
+    if (calls.some((call) => call.includes(workflow))) Object.assign(upstream, later);
+  }
   const lockPath = ".github/workflows/actions.lock";
   const lock = parseWorkflow(fs.readFileSync(lockPath, "utf8"));
   const dependencies = {};
@@ -173,8 +178,9 @@ function simulateGhActionsLock() {
         discovered.push([key, unrecorded]);
         if (!pinnedKeys.has(key) || !dependencies[key]) continue;
         if (dependencies[key].commit === upstream[key].commit) continue;
+        report([{ category: "not-pinned", severity: "error", workflow: file, dependency: key }]);
         process.stderr.write(`conflicting planned target ${key}\n`);
-        process.exit(1);
+        process.exit(2);
       }
       if (dependencies[key] && unrecorded.length > 0) {
         report([
@@ -383,6 +389,7 @@ function advance(
   {
     committed = COMMITTED,
     upstream = UPSTREAM,
+    upstreamFromFirstReadOf,
     failVerifyCall,
     failVerifyFinding,
     driftOn,
@@ -495,6 +502,7 @@ function advance(
       SIMULATION: JSON.stringify({
         renderLock: renderLock.toString(),
         upstream,
+        upstreamFromFirstReadOf,
         failVerifyCall,
         failVerifyFinding,
         driftOn,

@@ -354,14 +354,28 @@ register_added_workflows() {
   relock_synced_workflows "${added_args[@]}"
 }
 
+register_while_own_head_may_move() {
+  if [[ "$own_reached_head" == true ]]; then
+    if (
+      failures=/dev/null
+      register_added_workflows
+    ) 2>&3; then return 0; fi
+    advance_own
+  fi
+  (register_added_workflows)
+}
+
 advance_own() {
   prepare_tool
   if ! grep -qiF -- "$repository@" "$scratch/base"; then
     printf 'relock.sh: %s uses an official action that stays; left unchanged\n' "$repository" >&2
     return 0
   fi
-  (advance_entry "$repository" "uses:[[:space:]]+[\"']?${repository}[/@]" "$repository@") ||
+  if (advance_entry "$repository" "uses:[[:space:]]+[\"']?${repository}[/@]" "$repository@"); then
+    own_reached_head=true
+  else
     failed=1
+  fi
 }
 
 classify_official() {
@@ -417,7 +431,7 @@ advance_official() {
 }
 
 run_advance() {
-  local policy="${RELOCK_OFFICIAL_POLICY:-}" own=false failed=0
+  local policy="${RELOCK_OFFICIAL_POLICY:-}" own=false own_reached_head=false failed=0
   local advance_own_flag="${RELOCK_ADVANCE_OWN:-true}"
   local managed_raw="${RELOCK_MANAGED_WORKFLOWS:-}" retired_raw="${RELOCK_RETIRED_WORKFLOWS:-}" wf
   if [[ "$advance_own_flag" != "true" && "$advance_own_flag" != "false" ]]; then
@@ -485,7 +499,7 @@ run_advance() {
   (drop_retired_workflows) || failed=1
   [[ "$own" == false ]] || advance_own
   if ((${#added_workflows[@]} > 0)); then
-    if (register_added_workflows); then
+    if register_while_own_head_may_move; then
       workflows+=("${added_workflows[@]}")
     else
       failed=1
