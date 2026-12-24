@@ -174,29 +174,37 @@ test("a live run scores both labels and leaves its artifacts", async (t) => {
     "summary.json",
     "summary.md",
     "traces",
-    "transcripts.jsonl",
+    "transcripts.json",
   ]);
-  const transcripts = fs.readFileSync(
-    path.join(lane.outDir, "transcripts.jsonl"),
-    "utf8",
-  );
-  assert.deepEqual(
-    [...transcripts.matchAll(/"call":"([^"]+)"/gu)].map(([, call]) => call),
-    [
-      "bug-r1/judge/attempt-1",
-      "bug-r1/partition-01/attempt-1",
-      "bug-r2/judge/attempt-1",
-      "bug-r2/partition-01/attempt-1",
-      "clean-r1/partition-01/attempt-1",
-      "clean-r2/partition-01/attempt-1",
-    ],
-  );
   assert.deepEqual(fs.readdirSync(path.join(lane.outDir, "traces")).sort(), [
     "bug-r1",
     "bug-r2",
     "clean-r1",
     "clean-r2",
   ]);
+});
+
+test("the transcripts are saved with one message per line and no cut-off line", async (t) => {
+  const messages = [
+    { type: "assistant", text: "a\nb" },
+    { type: "result", text: "c" },
+  ];
+  const spoken = { ...CAUGHT, transcript: messages, cutOffLine: '{"type":"use' };
+  const lane = setUp(t, plan([spoken]));
+  await lane.run();
+  const text = fs.readFileSync(
+    path.join(lane.outDir, "transcripts.json"),
+    "utf8",
+  );
+  const heading = (call) => ({ type: "eval-call", call });
+  const expected = [
+    heading("bug-r1/judge/attempt-1"),
+    heading("bug-r1/partition-01/attempt-1"),
+    ...messages,
+    heading("clean-r1/partition-01/attempt-1"),
+  ];
+  assert.deepEqual(JSON.parse(text), expected);
+  assert.equal(text.trim().split("\n").length, expected.length + 2);
 });
 
 test("the judge decides by default, the location on request", async (t) => {

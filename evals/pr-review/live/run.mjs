@@ -97,18 +97,32 @@ async function finishedRows(outDir, runs) {
   );
 }
 
-function joinTranscripts(outDir) {
+function isCompleteMessage(line) {
+  try {
+    return JSON.parse(line) !== null;
+  } catch {
+    return false;
+  }
+}
+
+function saveTranscriptsOneMessagePerLine(outDir) {
   const traces = path.join(outDir, "traces");
   if (!fs.existsSync(traces)) return;
-  const joined = fs
+  const messages = fs
     .readdirSync(traces, { recursive: true })
     .filter((name) => path.basename(name) === "transcript.jsonl")
     .sort()
-    .map((name) => {
-      const heading = JSON.stringify({ type: "eval-call", call: path.dirname(name) });
-      return `${heading}\n${fs.readFileSync(path.join(traces, name), "utf8")}\n`;
-    });
-  fs.writeFileSync(path.join(outDir, "transcripts.jsonl"), joined.join(""));
+    .flatMap((name) => [
+      JSON.stringify({ type: "eval-call", call: path.dirname(name) }),
+      ...fs
+        .readFileSync(path.join(traces, name), "utf8")
+        .split("\n")
+        .filter(isCompleteMessage),
+    ]);
+  fs.writeFileSync(
+    path.join(outDir, "transcripts.json"),
+    `[\n${messages.join(",\n")}\n]\n`,
+  );
 }
 
 export async function runEval(options, overrides = {}) {
@@ -142,7 +156,7 @@ export async function runEval(options, overrides = {}) {
     deps,
   );
 
-  joinTranscripts(outDir);
+  saveTranscriptsOneMessagePerLine(outDir);
 
   const summary = summarize([...saved, ...rows], meta);
   if (baselineSummary) {
