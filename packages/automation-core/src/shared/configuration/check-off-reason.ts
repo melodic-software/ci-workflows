@@ -20,7 +20,7 @@ export function parseRuleOffReason(
   if (isReason(reason)) return reason.trim();
   rejections.push({
     path: `${path}.reason`,
-    message: `Expected ${REASON_FORM}, beside "rule". Fix: correct the code that breaks the rule and remove the entry; only when a category applies, write its reason in this form. Not a fix: text left in angle brackets, a reason that is not true, or removing "rule", which leaves out the files for every rule`,
+    message: `Expected ${REASON_FORM}, beside "rule". Fix: correct what the check reports and remove the entry; only when a category applies, write its reason in this form. Not a fix: text left in angle brackets, a reason that is not true, or removing "rule", which leaves out the files for every rule`,
     code: "invalid-reason",
   });
   return undefined;
