@@ -818,9 +818,7 @@ test("invoke-agent-adapter logs outcome.harnessProblems to stderr on zero-turn f
       chunks.join(""),
       /::error::harness exited with status 1 before its first turn: Error: unsupported JSON schema keyword/u,
     );
-    const runResult = JSON.parse(
-      readFileSync(res.outputs["run-result-file"] ?? "", "utf8"),
-    );
+    const runResult = JSON.parse(readFileSync(res.outputs["run-result-file"] ?? "", "utf8"));
     assert.equal(runResult.judgeProvenance.resolvedModelId, "catalog-default");
   } finally {
     process.stderr.write = origWrite;

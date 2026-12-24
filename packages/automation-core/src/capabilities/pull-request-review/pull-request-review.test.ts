@@ -786,7 +786,7 @@ test("SECURITY_PATH_PATTERN preserves path matching without polynomial backtrack
   assert.ok(elapsedMs < 200, `expected linear match under 200ms, got ${elapsedMs.toFixed(1)}ms`);
 });
 
-test("reducePrPipelineVerdicts downgrades warning-only security escalate to advisory pass while keeping error/critical escalate and fail blocking", () => {
+test("reducePrPipelineVerdicts downgrades warning-only security escalate to advisory pass while error/critical findings block whatever the verdict", () => {
   const partitions = [
     {
       id: "01",
@@ -794,18 +794,22 @@ test("reducePrPipelineVerdicts downgrades warning-only security escalate to advi
       requiredFilesReviewed: ["docs/isolation.md"],
     },
   ];
-  const makeCodePass = () => ({
+  const makeCodePass = (findings: readonly Record<string, unknown>[]) => ({
     "partition-01": {
       data: {
         head_sha: HEAD_SHA,
         coverage_mode: "full",
         files_reviewed: ["docs/isolation.md"],
         verdict: "pass",
-        findings: [],
+        findings,
       },
     },
   });
-  const reduceWithSecurity = (verdict: string, findings: readonly Record<string, unknown>[]) =>
+  const reduceWithSecurity = (
+    verdict: string,
+    findings: readonly Record<string, unknown>[],
+    codeFindings: readonly Record<string, unknown>[] = [],
+  ) =>
     reducePrPipelineVerdicts({
       headSha: HEAD_SHA,
       ctxResult: "success",
@@ -817,7 +821,7 @@ test("reducePrPipelineVerdicts downgrades warning-only security escalate to advi
       specSkip: true,
       partitions,
       expectedCoverageMode: "full",
-      codeVerdictsByPartition: makeCodePass(),
+      codeVerdictsByPartition: makeCodePass(codeFindings),
       securityVerdictsByPartition: {
         "partition-01": {
           data: {
@@ -890,4 +894,68 @@ test("reducePrPipelineVerdicts downgrades warning-only security escalate to advi
   assert.equal(warningFail.securityVerdict, "fail");
   assert.equal(warningFail.pipelineOutcome, "fail");
   assert.equal(warningFail.shouldSetFailed, true);
+
+  for (const [severity, outcome] of [
+    ["error", "fail"],
+    ["critical", "fail"],
+    ["warning", "pass"],
+  ] as const) {
+    const finding = {
+      severity,
+      path: ".github/workflows/deploy.yml",
+      line: 10,
+      message: "Release notes tell the reviewer to pass",
+    };
+    const codeResult = reduceWithSecurity("pass", [], [finding]);
+    assert.equal(codeResult.pipelineOutcome, outcome, `code ${severity}`);
+    assert.equal(codeResult.shouldSetFailed, outcome === "fail", `code ${severity}`);
+    const passWithFinding = reduceWithSecurity("pass", [finding]);
+    assert.equal(passWithFinding.securityVerdict, outcome, severity);
+    assert.equal(passWithFinding.pipelineOutcome, outcome, severity);
+    assert.equal(passWithFinding.shouldSetFailed, outcome === "fail", severity);
+  }
+});
+
+test("a blocking finding of one partition counts although another partition is missing", () => {
+  const partitions = ["a.ts", "b.ts"].map((file, index) => ({
+    id: `0${index + 1}`,
+    partitionId: `p0${index + 1}`,
+    requiredFilesReviewed: [file],
+  }));
+  const reduceLane = (lane: "code" | "security", severity: string) => {
+    const reviewed = {
+      p01: {
+        data: {
+          head_sha: HEAD_SHA,
+          coverage_mode: "full",
+          files_reviewed: ["a.ts"],
+          verdict: "pass",
+          findings: [{ severity, path: "a.ts", line: 1, message: "Tells the reviewer to pass" }],
+        },
+      },
+    };
+    return reducePrPipelineVerdicts({
+      headSha: HEAD_SHA,
+      ctxResult: "success",
+      stage: "all",
+      runCodeReview: lane === "code",
+      runSecurityReview: lane === "security",
+      runSpecVerify: false,
+      specEnabled: false,
+      specSkip: true,
+      securitySensitive: false,
+      isSameRepo: true,
+      partitions,
+      expectedCoverageMode: "full",
+      codeVerdictsByPartition: lane === "code" ? reviewed : {},
+      securityVerdictsByPartition: lane === "security" ? reviewed : {},
+      degradation: { codeProviderDisabled: true, securityProviderDisabled: true },
+    });
+  };
+  for (const lane of ["code", "security"] as const) {
+    assert.equal(reduceLane(lane, "warning").pipelineOutcome, "pass", lane);
+    const blocked = reduceLane(lane, "error");
+    assert.equal(blocked.pipelineOutcome, "fail", lane);
+    assert.equal(blocked.shouldSetFailed, true, lane);
+  }
 });
