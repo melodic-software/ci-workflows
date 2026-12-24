@@ -20,7 +20,6 @@ class SealError extends Error {}
 
 const keyIdOf = (raw) => crypto.createHash("sha256").update(raw).digest("hex").slice(0, 16);
 
-/** The one-line key `x25519 <key id> <base64 raw key>`; the id is the first 16 hex digits of the raw key's SHA-256. */
 function parsePublicKey(text) {
   const match = KEY_LINE.exec(String(text).trim());
   const raw = match && Buffer.from(match[2], "base64");
@@ -70,7 +69,6 @@ function sealRecord(recipient, name, data, runId, jobId) {
   return Buffer.concat([header, cipher.update(data), cipher.final(), cipher.getAuthTag()]);
 }
 
-/** True for a regular, non-empty file; a link or a missing path is not one. */
 function hasContent(file) {
   try {
     const stat = file === "" ? undefined : fs.lstatSync(file);
@@ -99,11 +97,6 @@ function writeSealed(env, directory, payload, record) {
   fs.appendFileSync(env.GITHUB_OUTPUT, `file=${sealed}\n`);
 }
 
-/**
- * Seal the leg's telemetry beside its sealed transcript, under its own payload
- * name and the same run and job binding. Runs after the transcript is on disk
- * and never touches it.
- */
 function sealTelemetry(env = process.env, maxArtifactBytes = MAX_ARTIFACT_BYTES) {
   const file = env.OTEL_FILE ?? "";
   if (!hasContent(file)) return;
@@ -161,11 +154,6 @@ function isJsonObject(line) {
   }
 }
 
-/**
- * The file the scan reads and the seal seals: the execution file as given, or,
- * for `jsonl`, its JSON object lines joined unchanged into one JSON array (the
- * execution_file shape the transcript puller reads), written under RUNNER_TEMP.
- */
 function stageTranscript(env = process.env) {
   const format = env.TRANSCRIPT_FORMAT || "json";
   if (!TRANSCRIPT_FORMATS.includes(format)) {

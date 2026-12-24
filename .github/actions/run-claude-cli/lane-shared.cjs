@@ -24,7 +24,6 @@ const FILE_COMMAND_VARIABLES = [
   "GITHUB_STEP_SUMMARY",
 ];
 
-/** The secret name of a role's `key` or `subscription` leg, or the shared `fallback` one. */
 function secretName(role, leg) {
   if (leg === "fallback") return FALLBACK_SECRET;
   const prefix = role.toUpperCase().replaceAll("-", "_");
