@@ -2,6 +2,8 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
+import { writeError } from "./step-log.mjs";
+
 const HASH_PINNED_PACKAGE =
   /^[a-z\d][\w.-]*(?:\[[\w,.-]+\])?==[\w.!+]+(?: ?;[\w\s.'"<>=!~()]+)?(?: --hash=sha256:[\da-f]{64})+$/iu;
 const NO_SUCH_WHEEL = "No solution found when resolving dependencies";
@@ -71,12 +73,12 @@ export function createPackageFolders(installRoot, env) {
     if (folder !== undefined) return folder;
     const unseen = `ty does not see these packages, because ${problem}`;
     if (baseRef !== undefined) {
-      process.stderr.write(`[notice] ${baseRef}:${file}: ${unseen}\n`);
+      writeError(`[notice] ${baseRef}:${file}: ${unseen}`);
       return "";
     }
     const message = `${file}: ${unseen}. ${FIXES[fault]}`;
     if (fault === "notInstalled") throw new Error(message);
-    process.stderr.write(`[notice] ${message}\n`);
+    writeError(`[notice] ${message}`);
     return "";
   };
   return (pins) => {

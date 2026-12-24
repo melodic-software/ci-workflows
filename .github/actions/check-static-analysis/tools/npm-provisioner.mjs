@@ -243,6 +243,7 @@ export function runScanner({
   command,
   cwd,
   env,
+  input,
   findingsExitCodes,
   noFindingsExitCodes = [0],
   parse,
@@ -251,6 +252,7 @@ export function runScanner({
   const res = spawnSync(binary, args, {
     cwd,
     env,
+    input,
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,
   });

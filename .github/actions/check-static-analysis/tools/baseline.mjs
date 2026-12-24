@@ -1,5 +1,7 @@
+import { writeError } from "./step-log.mjs";
+
 export function warn(ctx, message) {
-  const log = ctx.log ?? ((line) => process.stderr.write(`${line}\n`));
+  const log = ctx.log ?? writeError;
   log(`[warn] ${message}`);
 }
 

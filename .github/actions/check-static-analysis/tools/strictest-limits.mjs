@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { STATIC_ANALYSIS_TOOLS } from "#automation-core/checks";
+
 import { MODES_BY_STRICTNESS } from "../../resolve-run-checks-options/strictest-settings.ts";
 import { BASE_FILE_UNREADABLE, isSameContent, readBaseFile, repoPrefix } from "./git-snapshots.mjs";
 
@@ -14,17 +16,25 @@ export function parseRatchets(document) {
   return Object.fromEntries(
     Object.entries(tools)
       .filter(([, entry]) => entry && typeof entry === "object")
-      .map(([tool, { maxFindings, mode }]) => [
+      .map(([tool, entry]) => [
         tool,
         {
-          maxFindings: Number.isFinite(maxFindings) ? maxFindings : undefined,
-          mode: normalizeModeValue(mode),
+          maxFindings: Number.isFinite(entry.maxFindings) ? entry.maxFindings : undefined,
+          hasMode: "mode" in entry,
         },
       ]),
   );
 }
 
-function parseJson(content, source) {
+export function rejectRatchetModes(ratchets, configPath) {
+  const tools = STATIC_ANALYSIS_TOOLS.filter((tool) => ratchets[tool]?.hasMode);
+  if (tools.length === 0) return;
+  throw new Error(
+    `${configPath}: "mode" is not read here, and it is set for ${tools.join(", ")}. This file holds only maxFindings. Fix: delete "mode" here. If a tool needs a mode of its own, set checks.staticAnalysis.tools.<tool>.mode in automation.json`,
+  );
+}
+
+export function parseJson(content, source) {
   try {
     return JSON.parse(content.toString("utf8"));
   } catch (error) {

@@ -477,6 +477,42 @@ for (const subject of STANDARDS_ONLY_TOOLS) {
   }
 }
 
+const FINDS_PLANTED_AFTER_SEPARATOR = `#!/usr/bin/env bash
+while [[ "\${1?no -- before the file names}" != -- ]]; do shift; done
+shift
+grep -qx planted -- "$@" || { printf '[]'; exit 0; }
+cat "$(dirname "$0")/findings"
+exit 1
+`;
+
+test("hadolint reads a file named like an option as a file", (t) => {
+  const source = "--ignore=DL3006.Dockerfile";
+  const { dir, gitEnv } = initFixtureRepo({ [source]: "planted\n" });
+  const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-hadolint-std-"));
+  t.after(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(standardsDir, { recursive: true, force: true });
+  });
+  writeFiles(standardsDir, { ".hadolint.yaml": "" });
+
+  const result = runStaticAnalysisCheck({
+    tool: "hadolint",
+    rootDir: dir,
+    mode: "enforcing",
+    standardsDir,
+    env: fakeScannerEnv(t, gitEnv, {
+      tool: "hadolint",
+      script: FINDS_PLANTED_AFTER_SEPARATOR,
+      finding: { file: source, line: 1, code: "planted", message: "planted violation" },
+    }),
+  });
+
+  assert.deepEqual(
+    result.blockingFindings.map(({ file }) => file),
+    [source],
+  );
+});
+
 test("ast-grep auto mode blocks a new violation when the change renames a file to an ast-grep option", (t) => {
   const [{ tool, standardsConfig, source, finding }] = STANDARDS_ONLY_TOOLS;
   const { dir, gitEnv } = initFixtureRepo({ "src/old.ts": "clean\n" });
