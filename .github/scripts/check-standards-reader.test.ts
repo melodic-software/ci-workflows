@@ -208,17 +208,20 @@ test("the plugins clone holds the folders that standards checks out", (t) => {
   assert.deepEqual(files, ["read/a.txt", "read/deep/c.txt"]);
 });
 
-test("the plugins clone holds a folder below another one without its neighbors", (t) => {
-  const files = clonedFiles(t, "          sparse-checkout: |\n            read/deep\n");
-  assert.deepEqual(files, ["read/deep/c.txt"]);
-});
-
-test("the plugins clone holds the files that standards checks out by pattern", (t) => {
+test("the plugins clone leaves out what standards checks out by pattern for another check", (t) => {
   const files = clonedFiles(
     t,
-    "          sparse-checkout: |\n            *.py\n          sparse-checkout-cone-mode: false\n",
+    `          sparse-checkout: |
+            read/deep
+      - uses: actions/checkout@v7
+        with:
+          repository: ${PLUGINS}
+          sparse-checkout: |
+            *.py
+          sparse-checkout-cone-mode: false
+`,
   );
-  assert.deepEqual(files, ["other/deep/d.py"]);
+  assert.deepEqual(files, ["read/a.txt", "read/deep/c.txt"]);
 });
 
 test("the plugins clone holds every folder when standards checks out all of them", (t) => {
