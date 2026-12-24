@@ -64,7 +64,7 @@ const SHORTEST_COMMENT = "<!-->";
 
 const ESCAPED_CHARACTER = /\\[\\`<]/u;
 const CODE_FENCE =
-  /^[ \t]*(?<fence>`{3,}(?![^`\n]*`)|~{3,})[\s\S]*?(?:^[ \t]*\k<fence>|$(?![\s\S]))/mu;
+  /^(?:[ \t>]|[-*+][ \t]|\d{1,9}[.)][ \t])*(?<fence>`{3,}(?![^`\n]*`)|~{3,})[\s\S]*?(?:^[ \t>]*\k<fence>|$(?![\s\S]))/mu;
 const CODE_SPAN = /`[^`\n]+`/u;
 const LITERAL_TEXT_OR_COMMENT_OPEN = new RegExp(
   [ESCAPED_CHARACTER, CODE_FENCE, CODE_SPAN, { source: COMMENT_OPEN }]

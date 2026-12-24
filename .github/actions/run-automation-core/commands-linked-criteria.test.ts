@@ -124,6 +124,11 @@ test("partition-pr-diff keeps comment markers that people see as code, and the t
       ["span", `Escape \`<!--\`.${criteria}<!-- tracking -->`, `Escape \`<!--\`.${criteria}`],
       ["two-spans", `\`<!--\` opens${criteria}\`-->\` closes`, undefined],
       ["fence", `  ~~~html\n<!-- shown -->\n  ~~~${criteria}`, undefined],
+      ...["- ", "1. ", "> "].map((marker) => {
+        const inner = marker === "> " ? marker : " ".repeat(marker.length);
+        const fence = `${marker}\`\`\`html\n${inner}<!-- shown -->\n${inner}\`\`\`${criteria}`;
+        return [`fence after ${marker}`, `${fence}<!-- hidden -->`, fence] as const;
+      }),
       ["escaped", `\\<!-- shown${criteria}-->`, undefined],
       ["short", `<!-->${criteria}<!-- hidden -->`, criteria],
       ["escaped-tick", `\\\`<!-- hidden \`-->${criteria}`, `\\\`${criteria}`],
