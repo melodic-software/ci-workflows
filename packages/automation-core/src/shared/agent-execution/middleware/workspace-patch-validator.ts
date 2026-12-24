@@ -120,15 +120,13 @@ export const withWorkspacePatchValidator: ExecutionMiddleware = async (ctx, next
     (effect) => effect === "branch-push" || effect === "pull-request-write",
   );
   if (!canMutateFiles) {
-    let after = await withGit("checkout-index", readStatus);
-    if (after.exitCode !== 0) {
-      after = await withGit("head", readStatus);
+    const fromHead = await withGit("head", readStatus);
+    const fromIndex = await withGit("checkout-index", readStatus);
+    if (fromHead.exitCode !== 0) {
+      ctx.extraProblems.push("Read-only stage: git could not compare the workspace with its start");
     }
-    recordReadOnlyChanges(
-      ctx,
-      parsePorcelainPaths(before.stdout),
-      parsePorcelainPaths(after.stdout),
-    );
+    const after = [fromHead, fromIndex].flatMap(({ stdout }) => [...parsePorcelainPaths(stdout)]);
+    recordReadOnlyChanges(ctx, parsePorcelainPaths(before.stdout), new Map(after));
     return;
   }
 

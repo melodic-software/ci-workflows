@@ -8,7 +8,7 @@ import test, { type TestContext } from "node:test";
 
 import type { AllowedEffect } from "#shared/kernel/index.ts";
 
-import { createExecutionPipeline } from "../index.ts";
+import { createExecutionPipeline, type RunAgentPipelineInput } from "../index.ts";
 
 const MADE_UP_TOKEN = "made-up-value";
 const WRITE_STAGE: readonly AllowedEffect[] = ["read-only", "branch-push"];
@@ -78,6 +78,7 @@ async function runStage(
   root: string,
   allowedEffects: readonly AllowedEffect[],
   change: (repo: string) => void,
+  gitExecutor?: RunAgentPipelineInput["gitExecutor"],
 ) {
   const repo = path.join(root, "repo");
   const outputDir = path.join(root, "out");
@@ -122,6 +123,7 @@ async function runStage(
     },
     outputDir,
     promptText: "Implement",
+    gitExecutor,
   });
   return {
     problems: runResult.harnessProblems ?? [],
@@ -307,14 +309,40 @@ test("work that the agent committed is in the patch and counts as a change", asy
   ]);
 });
 
-test("a read-only stage is still checked when the checkout's index cannot be read", async (t) => {
-  const root = makeRoot(t);
-  makeCheckout(path.join(root, "repo"));
-  const { problems } = await runStage(root, READ_STAGE, (repo) => {
-    write(repo, "edited.txt", "after\n");
-    write(repo, ".git/index", "not an index");
+const UNSEEN_EDITS: Readonly<Record<string, (repo: string) => void>> = {
+  "cannot be read": (repo) => write(repo, ".git/index", "not an index"),
+  "marks the file as unchanged": (repo) => {
+    git(repo, "update-index", "--assume-unchanged", "edited.txt");
+  },
+};
+
+for (const [name, hide] of Object.entries(UNSEEN_EDITS)) {
+  test(`a read-only stage reports an edit when the checkout's index ${name}`, async (t) => {
+    const root = makeRoot(t);
+    makeCheckout(path.join(root, "repo"));
+    const { problems } = await runStage(root, READ_STAGE, (repo) => {
+      write(repo, "edited.txt", "after\n");
+      hide(repo);
+    });
+    assert.deepEqual(problems, ["Read-only stage modified workspace paths: edited.txt"]);
   });
-  assert.deepEqual(problems, ["Read-only stage modified workspace paths: edited.txt"]);
+}
+
+test("a read-only stage says when git could not check it", async (t) => {
+  const gitExecutor = async () => ({ exitCode: 1, stdout: "" });
+  const { problems } = await runStage(makeRoot(t), READ_STAGE, () => {}, gitExecutor);
+  assert.deepEqual(problems, [
+    "Read-only stage: git could not compare the workspace with its start",
+  ]);
+});
+
+test("a checkout with a split index gives a patch", async (t) => {
+  const root = makeRoot(t);
+  const repo = path.join(root, "repo");
+  makeCheckout(repo);
+  git(repo, "update-index", "--split-index");
+  const { patch } = await runStage(root, WRITE_STAGE, () => write(repo, "edited.txt", "after\n"));
+  assert.match(patch, /^\+after$/mu);
 });
 
 test("a linked worktree gives a patch and keeps its index", async (t) => {

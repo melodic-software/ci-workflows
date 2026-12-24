@@ -9,7 +9,7 @@ import { SAFE_BASE_ENV_KEYS } from "./constants.ts";
 
 const execFileAsync = promisify(execFile);
 
-export interface GitResult {
+interface GitResult {
   readonly exitCode: number;
   readonly stdout: string;
 }
@@ -22,7 +22,7 @@ export interface CheckoutRepository {
   readonly index: string;
   readonly excludes: string;
   readonly head: string | undefined;
-  readonly indexAtStart: Buffer | undefined;
+  readonly indexAtStart: { readonly content: Buffer; readonly writtenAt: Date } | undefined;
 }
 
 async function execGit(
@@ -58,17 +58,39 @@ export async function locateRepository(checkout: string): Promise<CheckoutReposi
     return undefined;
   }
   const head = (await revParse("--verify", "--quiet", "HEAD")).stdout.trim();
-  const indexAtStart = fs.existsSync(index) ? fs.readFileSync(index) : undefined;
+  const indexAtStart = fs.existsSync(index)
+    ? { content: fs.readFileSync(index), writtenAt: fs.statSync(index).mtime }
+    : undefined;
   return { checkout, objects, index, excludes, head: head || undefined, indexAtStart };
+}
+
+// Git compares the content of files that changed in the second its index was written, so the copy keeps that time:
+// https://git-scm.com/docs/racy-git
+async function restoreIndex(
+  git: GitRunner,
+  gitDir: string,
+  { head, indexAtStart }: CheckoutRepository,
+): Promise<void> {
+  const readHead = () => git(["read-tree", "--reset", head ?? "HEAD"]);
+  const index = path.join(gitDir, "index");
+  if (indexAtStart !== undefined) {
+    fs.writeFileSync(index, indexAtStart.content);
+    fs.utimesSync(index, indexAtStart.writtenAt, indexAtStart.writtenAt);
+  }
+  if ((await readHead()).exitCode !== 0) {
+    fs.rmSync(index, { force: true });
+    await readHead();
+  }
 }
 
 // An agent can write to .git, and git runs what it plants there:
 // https://code.claude.com/docs/en/sandbox-reference#git-data-written-inside-the-sandbox
 export async function withIsolatedGit<T>(
-  { checkout, objects, index, excludes, head, indexAtStart }: CheckoutRepository,
+  repository: CheckoutRepository,
   startFrom: "head" | "checkout-index",
   use: (git: GitRunner) => Promise<T>,
 ): Promise<T> {
+  const { checkout, objects, index, excludes, head } = repository;
   const gitDir = fs.mkdtempSync(path.join(os.tmpdir(), "isolated-git-"));
   const env = {
     GIT_CONFIG_NOSYSTEM: "1",
@@ -94,10 +116,7 @@ export async function withIsolatedGit<T>(
     if (head !== undefined) {
       await git(["update-ref", "--no-deref", "HEAD", head]);
       if (startFrom === "head") {
-        if (indexAtStart !== undefined) {
-          fs.writeFileSync(path.join(gitDir, "index"), indexAtStart);
-        }
-        await git(["read-tree", "--reset", head]);
+        await restoreIndex(git, gitDir, repository);
       }
     }
     return await use(git);
