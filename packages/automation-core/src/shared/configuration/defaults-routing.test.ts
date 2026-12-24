@@ -69,10 +69,12 @@ test("each default stage names its level", () => {
 });
 
 test("the stage defaults and the routing defaults give each stage the same mode", () => {
-  for (const [stage, { mode }] of Object.entries(DEFAULT_AUTOMATION_CONFIG.stages)) {
-    const routed = DEFAULT_STAGE_ROUTING[stage]?.mode;
-    if (mode !== undefined && routed !== undefined) {
-      assert.equal(mode, routed, stage);
-    }
-  }
+  const inBoth = Object.entries(DEFAULT_AUTOMATION_CONFIG.stages).filter(
+    ([stage, { mode }]) => mode && DEFAULT_STAGE_ROUTING[stage]?.mode,
+  );
+  assert.ok(inBoth.some(([stage]) => stage === "spec-verify"));
+  assert.deepEqual(
+    inBoth.map(([stage, { mode }]) => [stage, mode]),
+    inBoth.map(([stage]) => [stage, DEFAULT_STAGE_ROUTING[stage]?.mode]),
+  );
 });
