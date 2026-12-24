@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { compileAutomationSchema } from "#shared/runtime/automation-schema.fixture.ts";
+
 import { loadConfigStrict } from "./index.ts";
 
 const LINK = "https://example.invalid/evidence";
@@ -28,16 +29,45 @@ for (const reason of [
     for (const config of [asCheck(off(reason)), asTool(off(reason))]) {
       assert.equal(validate(config), true, JSON.stringify(validate.errors));
     }
-    assert.equal(
-      loadConfigStrict(asCheck(off(reason))).checks.runChecks?.typos,
-      false,
-    );
+    assert.equal(loadConfigStrict(asCheck(off(reason))).checks.runChecks?.typos, false);
     assert.deepEqual(
       loadConfigStrict(asTool(off(reason))).checks.staticAnalysis?.tools?.knip,
       off(reason),
     );
   });
 }
+
+test("text left in angle brackets is no reason, also with a link", () => {
+  const withWhy = (why: string) => off(`outside-limit: ${why}`);
+  const configsOf = (why: string) => [asCheck(withWhy(why)), asTool(withWhy(why))];
+  for (const why of [
+    `<why>: ${LINK}`,
+    `< why >: ${LINK}`,
+    `<why> (${LINK})`,
+    `<why> - ${LINK}`,
+    `<why> <${LINK}>`,
+    `<why>: <link to the evidence>: ${LINK}`,
+    `<why>: ${LINK} ${LINK}`,
+  ]) {
+    for (const config of configsOf(why)) {
+      assert.throws(
+        () => loadConfigStrict(config),
+        /reason: .* Not a fix: text left in angle brackets/u,
+        why,
+      );
+    }
+  }
+  for (const why of [
+    `<br> stays allowed: ${LINK}`,
+    `a List<string> is meant: ${LINK}`,
+    `the host fixes the name: <${LINK}>`,
+  ]) {
+    for (const config of configsOf(why)) {
+      assert.equal(validate(config), true, why);
+      assert.doesNotThrow(() => loadConfigStrict(config), why);
+    }
+  }
+});
 
 test("the older form without a reason still loads", () => {
   for (const config of [asCheck(false), asTool({ enabled: false })]) {
@@ -78,8 +108,5 @@ test("a static-analysis tool keeps its reason beside its other settings only", (
     checks: { runChecks: { knip: off(REASON) } },
   };
   assert.equal(validate(config), false);
-  assert.throws(
-    () => loadConfigStrict(config),
-    /checks\.staticAnalysis\.tools/u,
-  );
+  assert.throws(() => loadConfigStrict(config), /checks\.staticAnalysis\.tools/u);
 });
