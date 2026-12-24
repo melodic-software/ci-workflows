@@ -1,8 +1,9 @@
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
 import type { Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
+  acceptsObject,
   DEFAULT_THEN_APPLIES,
-  isPlainObject,
+  readObject,
   readOptionalEnumValue,
   readOptionalInteger,
   rejectUnknownKeys,
@@ -40,14 +41,7 @@ export function parseSimplifyConfig(
   if (raw === undefined) {
     return defaults;
   }
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "simplification",
-      message: "Expected simplification section to be an object",
-      code: "invalid-object",
-    });
-    return defaults;
-  }
+  if (!acceptsObject(raw, "simplification", "simplification", rejections)) return defaults;
   rejectUnknownKeys(
     raw,
     SIMPLIFICATION_KEYS,
@@ -55,14 +49,10 @@ export function parseSimplifyConfig(
     rejections,
     "simplification property",
   );
-  if (raw.cadence !== undefined && !isPlainObject(raw.cadence)) {
-    rejections.push({
-      path: "simplification.cadence",
-      message: "Expected cadence to be an object",
-      code: "invalid-object",
-    });
-  }
-  const cadenceRaw = isPlainObject(raw.cadence) ? raw.cadence : {};
+  const cadenceRaw =
+    raw.cadence === undefined
+      ? {}
+      : (readObject(raw.cadence, "simplification.cadence", "cadence", rejections) ?? {});
   rejectUnknownKeys(
     cadenceRaw,
     CADENCE_KEYS,

@@ -220,7 +220,7 @@ test("the action checks out the repository under check, in full, before the merg
           repository: `\${{ inputs.repository }}`,
           ref: `\${{ inputs.head-ref }}`,
           path: ".managed-files-guard-head",
-          "sparse-checkout": "/AGENTS.md\n/CLAUDE.md\nsource-control.yaml\n",
+          "sparse-checkout": "/AGENTS.md\n/CLAUDE.md\n/automation.json\nsource-control.yaml\n",
           "sparse-checkout-cone-mode": false,
           "persist-credentials": false,
         },
@@ -345,6 +345,7 @@ test("a change to a file that links to standards gets that file checked out, and
   };
   try {
     for (const name of [
+      "automation.json",
       "docs/conventions/source-control.yaml",
       "other/source-control.yaml",
       "source-control.yaml",
@@ -357,6 +358,7 @@ test("a change to a file that links to standards gets that file checked out, and
       [],
       ["a.txt"],
       ["docs/AGENTS.md"],
+      ["docs/automation.json"],
       ["docs/my-source-control.yaml"],
       ["source-control.yaml/x"],
     ]) {

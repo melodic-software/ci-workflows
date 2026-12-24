@@ -1,7 +1,13 @@
 export type DiffRiskTier = "A" | "B" | "C";
 
 export type DiffFileCategory =
-  "reviewable" | "pure_rename" | "copy_unchanged" | "generated_media" | "binary" | "submodule";
+  | "reviewable"
+  | "pure_rename"
+  | "copy_unchanged"
+  | "generated_media"
+  | "marked_vendored"
+  | "binary"
+  | "submodule";
 
 export interface DiffFileInput {
   readonly filename: string;
@@ -16,6 +22,7 @@ export interface DiffFileInput {
   readonly changes?: number | undefined;
   readonly isBinary?: boolean | undefined;
   readonly isSubmodule?: boolean | undefined;
+  readonly isMarkedVendored?: boolean | undefined;
 }
 
 export type DiffCoverageMode = "full" | "partitioned" | "risk-prioritized";

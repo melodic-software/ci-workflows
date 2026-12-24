@@ -8,10 +8,11 @@ import type {
   ResolvedAutomationConfig,
 } from "./types.ts";
 import {
-  isPlainObject,
+  acceptsObject,
   readEnumValue,
   readObject,
   readOptionalBoolean,
+  rejectFound,
   rejectUnknownKeys,
 } from "./validators.ts";
 
@@ -41,12 +42,17 @@ function parseAllowedEffects(
     return undefined;
   }
   if (!Array.isArray(raw) || raw.length === 0 || new Set(raw).size !== raw.length) {
-    rejections.push({
+    return rejectFound(
+      raw,
       path,
-      message: `Expected a non-empty list of distinct effects. Fix: use ${ALLOWED_EFFECTS.join(", ")}; to permit none, replace it with "enabled": false. Not a fix: only deleting it, which permits every effect`,
-      code: "invalid-array",
-    });
-    return undefined;
+      {
+        expected: "a non-empty list of distinct effects",
+        fix: `use ${ALLOWED_EFFECTS.join(", ")}; to permit none, replace it with "enabled": false`,
+        notAFix: "only deleting it, which permits every effect",
+        code: "invalid-array",
+      },
+      rejections,
+    );
   }
   return raw.flatMap(
     (effect, index) => readEnumValue(effect, `${path}[${index}]`, EFFECT_SPEC, rejections) ?? [],
@@ -97,25 +103,12 @@ export function parseCapabilitiesConfig(
   if (raw === undefined) {
     return DEFAULT_AUTOMATION_CONFIG.capabilities;
   }
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "capabilities",
-      message: "Expected capabilities to be an object",
-      code: "invalid-object",
-    });
+  if (!acceptsObject(raw, "capabilities", "capabilities", rejections))
     return DEFAULT_AUTOMATION_CONFIG.capabilities;
-  }
   const capabilities: [string, CapabilityGrantPolicy][] = [];
   for (const [id, entry] of Object.entries(raw)) {
     const path = `capabilities.${id}`;
-    if (!isPlainObject(entry)) {
-      rejections.push({
-        path,
-        message: "Expected capability to be an object",
-        code: "invalid-object",
-      });
-      continue;
-    }
+    if (!acceptsObject(entry, path, "capability", rejections)) continue;
     rejectUnknownKeys(entry, CAPABILITY_KEYS, path, rejections, "capability property");
     const enabled = readOptionalBoolean(entry, "enabled", path, rejections);
     const allowedEffects = parseAllowedEffects(

@@ -53,6 +53,25 @@ test("full conventions block parses losslessly and passes automation.schema.json
   assert.equal(Object.isFrozen(outcome.config.conventions?.ecosystems), true);
 });
 
+test("standardsRepository takes one repository, none or false, and nothing else", () => {
+  const verdictsOn = (standardsRepository: string) => {
+    const raw = { schemaVersion: 1, conventions: { standardsRepository } };
+    return [validate(raw), parseAutomationConfig({ raw }).ok];
+  };
+  for (const named of ["acme/standards", "none", "false"]) {
+    assert.deepEqual(verdictsOn(named), [true, true], named);
+  }
+  for (const other of [
+    "acme",
+    "off",
+    "a/b/c",
+    "https://github.com/acme/standards",
+    "acme/rules ",
+  ]) {
+    assert.deepEqual(verdictsOn(other), [false, false], other);
+  }
+});
+
 test("partial conventions block keeps only specified fields and preserves raw regex whitespace", () => {
   const raw = {
     schemaVersion: 1,

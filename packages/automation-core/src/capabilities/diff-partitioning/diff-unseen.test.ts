@@ -44,6 +44,7 @@ for (const [label, file] of [
   ["a pure rename of a binary file", change("a.png", { ...RENAMED, isBinary: true })],
   ["an identical copy", change("src/a.ts", { ...RENAMED, status: "C100" })],
   ["a changed copy", change("src/a.ts", { status: "C090", oldFilename: "old" })],
+  ["code in a vendor folder", change("plugins/p/vendor/lib/a.js")],
   ["a rename that only adds lines", change("a.ts", { status: "R090", deletions: 0 })],
 ] as const) {
   test(`${label} has no unseen content`, () => {
@@ -58,6 +59,11 @@ for (const [label, file, reason] of [
   ["text with the name of an image", change("a.png"), /generated and media/u],
   ["a lock file", change("package-lock.json"), /generated and media/u],
   ["a built file", change("dist/a.js"), /generated and media/u],
+  [
+    "code in a vendor folder that the repository marks",
+    change("vendor/lib/a.js", { isMarkedVendored: true }),
+    /^\.gitattributes on the base branch marks it linguist-vendored or linguist-generated$/u,
+  ],
   ["a submodule", change("lib", { isSubmodule: true }), /submodule/u],
   [
     "a rename that also changes the mode",
@@ -89,6 +95,10 @@ for (const [label, file, reason] of [
     assert.deepEqual(others, []);
   });
 }
+
+test("the vendored mark leaves out nothing outside a vendor folder", () => {
+  assert.deepEqual(unseenIn([change("src/a.ts", { isMarkedVendored: true })]), []);
+});
 
 test("a file without a diff or with bytes that are not UTF-8 has unseen content", () => {
   const files = [change("a.ts"), change("b.ts")];

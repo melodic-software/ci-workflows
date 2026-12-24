@@ -12,7 +12,7 @@ const UNKNOWN_KEY = "no-such-key";
 
 const VALUES_OF_EVERY_TYPE: readonly unknown[] = [null, true, 0, 1.5, "", "!", [], {}];
 
-const TEXTS = ["no-such-value", "NO_SUCH_VALUE", "1", "https://example.com/a"];
+const TEXTS = ["no-such-value", "NO_SUCH_VALUE", "1", "https://example.com/a", "none"];
 
 const BLANK_TEXT = " ";
 

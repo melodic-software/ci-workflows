@@ -1,9 +1,9 @@
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
+import { COMMAND_RULES, readOptionalStringArray } from "./list-readers.ts";
 import type { AuthMode, Rejection, ResolvedAutomationConfig, SecretProvider } from "./types.ts";
 import {
-  COMMAND_RULES,
+  acceptsObject,
   DEFAULT_THEN_APPLIES,
-  describeFound,
   ENTRY_IN_USE,
   isPlainObject,
   NON_EMPTY_TEXT,
@@ -11,9 +11,9 @@ import {
   readOptionalBoolean,
   readOptionalEnumValue,
   readOptionalString,
-  readOptionalStringArray,
   readRequiredText,
   readShapedText,
+  rejectFound,
   rejectUnknownKeys,
   type TextShape,
 } from "./validators.ts";
@@ -89,11 +89,17 @@ export function readStringMap(
     return fallback;
   }
   if (!isPlainObject(raw)) {
-    rejections.push({
+    rejectFound(
+      raw,
       path,
-      message: `Expected names with their texts, found ${describeFound(raw)}. Fix: write it as {"name": "text"}. Not a fix: ${DEFAULT_THEN_APPLIES}`,
-      code: "invalid-object",
-    });
+      {
+        expected: "names with their texts",
+        fix: 'write it as {"name": "text"}',
+        notAFix: DEFAULT_THEN_APPLIES,
+        code: "invalid-object",
+      },
+      rejections,
+    );
     return fallback;
   }
   const map: Record<string, string> = {};
@@ -112,14 +118,7 @@ export function parseSecretsSeam(
   if (raw === undefined) {
     return defaults;
   }
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "secrets",
-      message: "Expected secrets seam to be an object",
-      code: "invalid-object",
-    });
-    return defaults;
-  }
+  if (!acceptsObject(raw, "secrets", "secrets", rejections)) return defaults;
   rejectUnknownKeys(raw, SECRETS_KEYS, "secrets", rejections, "secrets property");
   const provider =
     readOptionalEnumValue(
@@ -131,8 +130,12 @@ export function parseSecretsSeam(
   const credentialModes: Record<string, AuthMode> = {
     ...defaults.credentialModes,
   };
-  if (isPlainObject(raw.credentialModes)) {
-    for (const [key, value] of Object.entries(raw.credentialModes)) {
+  const rawModes = raw.credentialModes;
+  if (
+    rawModes !== undefined &&
+    acceptsObject(rawModes, "secrets.credentialModes", "credentialModes", rejections)
+  ) {
+    for (const [key, value] of Object.entries(rawModes)) {
       const mode = readEnumValue(
         value,
         `secrets.credentialModes.${key}`,
@@ -141,12 +144,6 @@ export function parseSecretsSeam(
       );
       if (mode !== undefined) credentialModes[key] = mode;
     }
-  } else if (raw.credentialModes !== undefined) {
-    rejections.push({
-      path: "secrets.credentialModes",
-      message: "Expected credentialModes to be an object",
-      code: "invalid-object",
-    });
   }
   const command = readOptionalStringArray(raw, "command", "secrets", rejections, COMMAND_RULES);
   const envMapping = readStringMap(
@@ -171,14 +168,7 @@ export function parseWorkTrackingSeam(
   if (raw === undefined) {
     return defaults;
   }
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "workTracking",
-      message: "Expected workTracking seam to be an object",
-      code: "invalid-object",
-    });
-    return defaults;
-  }
+  if (!acceptsObject(raw, "workTracking", "workTracking", rejections)) return defaults;
   rejectUnknownKeys(raw, WORK_TRACKING_KEYS, "workTracking", rejections, "workTracking property");
   const provider =
     readOptionalEnumValue(
@@ -209,14 +199,7 @@ export function parseComputeSeam(
   if (raw === undefined) {
     return defaults;
   }
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "compute",
-      message: "Expected compute seam to be an object",
-      code: "invalid-object",
-    });
-    return defaults;
-  }
+  if (!acceptsObject(raw, "compute", "compute", rejections)) return defaults;
   rejectUnknownKeys(raw, COMPUTE_KEYS, "compute", rejections, "compute property");
   const readRunner = (key: "agentRunner" | "controlRunner" | "tokenBrokerRunner") =>
     readShapedText(raw[key], `compute.${key}`, RUNNER_LABEL, rejections) ?? defaults[key];
@@ -242,14 +225,7 @@ export function parseDependabotSection(
   if (raw === undefined) {
     return defaults;
   }
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "dependabot",
-      message: "Expected dependabot to be an object",
-      code: "invalid-object",
-    });
-    return defaults;
-  }
+  if (!acceptsObject(raw, "dependabot", "dependabot", rejections)) return defaults;
   rejectUnknownKeys(raw, DEPENDABOT_KEYS, "dependabot", rejections, "dependabot property");
   return {
     autoTierEnabled:

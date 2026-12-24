@@ -41,6 +41,7 @@ import {
   toCoverageMode,
   toFailureClassMap,
 } from "./pr-verdict-normalize.ts";
+import { buildUnseenFileLines } from "./pr-verdict-report.ts";
 
 const MAX_HIGH_RISK_FILES = 25;
 
@@ -297,10 +298,11 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     plan: incrementalPlan,
   });
   renderVerdictCommentIfRequested(payload, reduced, headSha);
+  const hasUnseenFileLines = buildUnseenFileLines(partitionSummary).length > 0;
 
   return {
     outputs: {
-      "result-json": JSON.stringify(reduced),
+      "result-json": JSON.stringify({ ...reduced, hasUnseenFileLines }),
     },
     summaryMarkdown: "",
   };

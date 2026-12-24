@@ -7,9 +7,11 @@ import {
 
 import { asRecord } from "./auto-merge-snapshot.ts";
 import { readTrimmedString, writeTextFile } from "./payload.ts";
+import { readPartitionSummary } from "./pr-verdict-artifacts.ts";
 import {
   buildFindingLines,
   buildPolicyReasonLines,
+  buildUnseenFileLines,
   formatFindingLine,
   formatOverlapLine,
   headingForOutcome,
@@ -24,6 +26,7 @@ export { headingForOutcome, inlineText };
 
 const BLOCKING_SEVERITIES = new Set(["error", "critical", "high"]);
 const MAX_WARNING_LINES = 10;
+const MAX_UNSEEN_FILE_LINES = 10;
 
 function parseOverlapMatches(raw: unknown): readonly OverlapItem[] {
   if (Array.isArray(raw)) return raw as readonly OverlapItem[];
@@ -43,6 +46,7 @@ function buildDetailLines(
     ...ctx.highRiskFiles.map((filePath) => `- High-risk file: ${inlineText(filePath)}`),
     ...ctx.overlaps.map(formatOverlapLine),
     ...buildFindingLines(reduced),
+    ...ctx.unseenFileLines,
   ];
 }
 
@@ -59,6 +63,10 @@ function buildArtifactPointerParts(
   const parts: string[] = [];
   if (unlistedFindings > 0) {
     parts.push(`${unlistedFindings} more finding(s)`);
+  }
+  const unlistedUnseenFiles = ctx.unseenFileLines.length - MAX_UNSEEN_FILE_LINES;
+  if (unlistedUnseenFiles > 0) {
+    parts.push(`${unlistedUnseenFiles} more file(s) not shown in full`);
   }
   if (ctx.highRiskFiles.length > 0) {
     parts.push(`${ctx.highRiskFiles.length} high-risk file(s)`);
@@ -84,6 +92,7 @@ function buildStickyDetailLines(
   return [
     ...buildPolicyReasonLines(reduced),
     ...listedFindings.map(formatFindingLine),
+    ...ctx.unseenFileLines.slice(0, MAX_UNSEEN_FILE_LINES),
     ...(pointerParts.length > 0
       ? [`- Full report in the \`pr-review-verdict\` PR artifact (${pointerParts.join(", ")}).`]
       : []),
@@ -95,6 +104,7 @@ function normalizeCommentContext(
 ): NormalizedCommentContext {
   const ctx = asRecord(payload.commentContext) ?? {};
   return {
+    unseenFileLines: buildUnseenFileLines(readPartitionSummary(payload)),
     highRiskFiles: Array.isArray(ctx.highRiskFiles) ? ctx.highRiskFiles.map(String) : [],
     overlaps: parseOverlapMatches(ctx.overlapFindings),
     partitionCount: String(ctx.partitionCount || "1"),
