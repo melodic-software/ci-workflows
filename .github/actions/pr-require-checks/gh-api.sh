@@ -1,5 +1,6 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # gh_stdout, gh_stderr and gh_headers are set by the sourcing script.
+shopt -s inherit_errexit
 
 RATE_LIMIT_WAIT_SECONDS="${RATE_LIMIT_WAIT_SECONDS:-60}"
 RATE_LIMIT_WAITED=0
@@ -40,7 +41,7 @@ gh_api_calls_report() {
   if [[ -z "$gh_api_calls_dir" ]] || ! declare -F api_budget_emit_calls >/dev/null; then
     return 0
   fi
-  # shellcheck disable=SC2310,SC2311 # counting never stops the step.
+  # shellcheck disable=SC2310 # counting never stops the step.
   line="$(RUNNER_TEMP="$gh_api_calls_dir" API_BUDGET_FORMAT=brief api_budget_emit_calls github-token 2>/dev/null || true)"
   rm -rf -- "${gh_api_calls_dir:?}" 2>/dev/null || true
   [[ -n "$line" ]] || return 0
@@ -113,7 +114,6 @@ gh_api_once() {
       fi
       status=0
     elif [[ "$status" -eq 0 ]]; then
-      # shellcheck disable=SC2311 # gh_header is one awk read; errexit has nothing to stop in it.
       etag="$(gh_header etag)"
       if [[ -n "$etag" ]]; then
         printf '%s' "$etag" >"$cached.etag"
@@ -162,7 +162,6 @@ gh_api_once() {
 
 # GitHub returns 403 or 429 for both rate limits and refusals, so the status alone never names the cause:
 # https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api
-# shellcheck disable=SC2311 # gh_header is one awk read; errexit has nothing to stop in it.
 gh_classify() {
   local method="$1" path="$2"
   if [[ "$GH_HTTP_STATUS" != 403 && "$GH_HTTP_STATUS" != 429 && "$GH_GRAPHQL_ERRORS" != true ]]; then

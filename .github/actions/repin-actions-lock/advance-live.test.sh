@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2310
+# shellcheck disable=SC2310 # false-positive: each helper called in a condition ends with the command whose status is tested.
 set -euo pipefail
 shopt -s inherit_errexit
 
