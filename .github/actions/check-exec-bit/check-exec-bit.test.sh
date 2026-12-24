@@ -60,6 +60,16 @@ commit_all() {
   git -C "$repo" -c user.name='CI Test' -c user.email='ci-test@example.invalid' commit -qm 'test'
 }
 
+run_stated_command() {
+  local repo="$1" stated_command="${CASE_OUTPUT#*'Fix: run "'}"
+  stated_command="${stated_command%%'", then commit'*}"
+  stated_command="${stated_command//'%0A'/$'\n'}"
+  if ! (cd "$repo" && bash -c "${stated_command//'%25'/%}"); then
+    printf 'FAIL: the stated command failed: %s\n' "$stated_command" >&2
+    failures=$((failures + 1))
+  fi
+}
+
 good="$temporary_directory/good"
 init_repo "$good"
 printf '#!/usr/bin/env bash\necho ok\n' >"$good/tool.sh"
@@ -73,7 +83,30 @@ init_repo "$bad"
 printf '#!/usr/bin/env bash\necho bad\n' >"$bad/tool.sh"
 commit_all "$bad"
 run_case '100644 shebang fails' 1 "$bad"
-expect_contains 'exact error annotation' '::error file=tool.sh::tool.sh has a shebang but git index mode is 100644; run: git update-index --chmod=+x -- "tool.sh"'
+expect_contains 'exact error annotation' '::error file=tool.sh::tool.sh has a shebang but git index mode is 100644. Fix: run "chmod +x -- '\''tool.sh'\'' && git update-index --chmod=+x -- '\''tool.sh'\''", then commit. If nothing runs this file directly, remove the shebang instead; in a shell file, replace it with '\''# shellcheck shell=<shell>'\'' so that ShellCheck still reads the file. Not a fix: removing the shebang of a script that is run, turning off checks.runChecks.execBit or narrowing the paths input.'
+run_stated_command "$bad"
+commit_all "$bad"
+run_case 'the stated command clears the finding after git add and a commit' 0 "$bad"
+
+quoted="$temporary_directory/quoted"
+init_repo "$quoted"
+check_unusual_name() {
+  local script="$1" annotation="$2"
+  printf '#!/usr/bin/env bash\necho quoted\n' >"$quoted/$script"
+  commit_all "$quoted"
+  run_case "100644 shebang fails for the name ${script@Q}" 1 "$quoted"
+  expect_contains "the annotation escapes the name ${script@Q}" "$annotation has a shebang"
+  run_stated_command "$quoted"
+  commit_all "$quoted"
+  run_case "the stated command clears the finding for the name ${script@Q}" 0 "$quoted"
+}
+check_unusual_name $'it\'s $(touch ran) $HOME "me", 100%25:.sh' \
+  $'::error file=it\'s $(touch ran) $HOME "me"%2C 100%2525%3A.sh::it\'s $(touch ran) $HOME "me", 100%2525:.sh'
+check_unusual_name $'two\nlines.sh' '::error file=two%0Alines.sh::two%0Alines.sh'
+if [[ -e "$quoted/ran" ]]; then
+  printf 'FAIL: the stated command ran a command from the file name\n' >&2
+  failures=$((failures + 1))
+fi
 
 docs="$temporary_directory/docs"
 init_repo "$docs"
@@ -159,7 +192,7 @@ chmod +x "$shims/git"
 for scan in 'grep candidate' 'ls-files mode'; do
   command="${scan% *}"
   FAILING_COMMAND="$command" PATH="$shims:$PATH" run_case "a failed git $command refuses the tree" 1 "$good"
-  expect_contains "the git $command failure and its stderr are shown" "::error::git $command failed (exit 128) — refusing to pass the exec-bit gate without a full ${scan#* } scan.
+  expect_contains "the git $command failure and its stderr are shown" "::error::git $command failed (exit 128) — refusing to pass the exec-bit gate without a full ${scan#* } scan. Fix: correct the git error shown below, then run the check again. Not a fix: turning off checks.runChecks.execBit or narrowing the paths input.
 ::group::git $command stderr
 simulated failure
 ::endgroup::"

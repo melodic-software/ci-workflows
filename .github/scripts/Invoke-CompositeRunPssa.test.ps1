@@ -190,5 +190,9 @@ Assert-Condition -Condition ($missing.ExitCode -eq 2) `
 Assert-Condition -Condition ($missing.Output.Contains('would self-skip and pass this check on zero analysis')) `
     -Message 'The missing analyzer was not reported as a false-green risk.' `
     -Context $missing.Output
+Assert-Condition -Condition ($missing.Output -match ("Fix: run 'Install-PSResource -Name PSScriptAnalyzer" +
+        " -Version 0\.0\.1 -TrustRepository'.* Not a fix: ")) `
+    -Message 'The missing analyzer message did not say how to install it and what is not a fix.' `
+    -Context $missing.Output
 
 Write-Output 'Invoke-CompositeRunPssa: all assertions passed.'

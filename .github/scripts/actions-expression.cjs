@@ -17,6 +17,8 @@ const functions = {
   toJSON: (value) => JSON.stringify(value ?? null),
   always: () => true,
   cancelled: () => false,
+  success: () => true,
+  failure: () => false,
 };
 const CONTEXTS = ["github", "inputs", "job", "jobs", "needs", "steps", "vars", "secrets", "env"];
 const CONTEXT_PATH = new RegExp(
@@ -41,4 +43,15 @@ const evaluate = (expression, contexts) => {
   return run(...Object.values(functions), ...CONTEXTS.map((name) => contexts[name]));
 };
 
-module.exports = { evaluate };
+const evaluateTemplate = (template, contexts) =>
+  template.replace(/\$\{\{[\s\S]*?\}\}/gu, (expression) => str(evaluate(expression, contexts)));
+
+const readAssignments = (lines) =>
+  Object.fromEntries(
+    lines.split("\n").map((line) => {
+      const separator = line.indexOf("=");
+      return [line.slice(0, separator), line.slice(separator + 1)];
+    }),
+  );
+
+module.exports = { evaluate, evaluateTemplate, readAssignments };

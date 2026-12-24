@@ -23,6 +23,10 @@ on:
         description: Repository-relative path to `automation.json`.
         type: string
         default: automation.json
+      verify-proceed:
+        description: "Pass `needs.verify-trigger.outputs.proceed || 'false'`. `workflow_dispatch` then runs only with `true`, `schedule` always runs, and any other event stops. Left out, it counts as `true`, so the caller must judge `workflow_dispatch` itself."
+        type: string
+        default: 'true'
     outputs:
       runs-analyzed:
         description: Count of telemetry samples analyzed within the lookback window.
@@ -43,15 +47,37 @@ on:
 permissions: {}
 
 concurrency:
-  group: telemetry-analysis-${{ github.ref_name }}
+  group: telemetry-analysis-${{ github.ref_name }}-refused-${{ github.event_name != 'schedule' && inputs.verify-proceed != 'true' && github.run_id }}
   cancel-in-progress: false
 
 jobs:
-  analyze-telemetry:
-    name: Analyze
+  judge-trigger:
+    name: Judge Trigger
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions: {}
+    outputs:
+      proceed: ${{ steps.manual.outputs.proceed || steps.automatic.outputs.proceed }}
+    steps:
+      - name: Accept a verified manual run
+        id: manual
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.verify-proceed == 'true' }}
+        shell: bash
+        run: echo 'proceed=true' >>"$GITHUB_OUTPUT"
+      - name: Accept a scheduled run
+        id: automatic
+        if: ${{ github.event_name == 'schedule' }}
+        shell: bash
+        run: echo 'proceed=true' >>"$GITHUB_OUTPUT"
+
+  analyze-telemetry:
+    name: Analyze
+    needs: [judge-trigger]
+    if: ${{ needs.judge-trigger.outputs.proceed == 'true' }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none

@@ -58,7 +58,7 @@ grep -qxF '### naming-lint (enforcing)' "$captures/summary" || fail "summary hea
 grep -qxF 'stub finding' "$captures/summary" || fail "summary does not carry the report"
 grep -qxF 'stub finding' "$captures/out" || fail "log does not carry the report"
 resume_token="$(sed -n 's/^::stop-commands::\(.\{36\}\)$/\1/p' "$captures/out")"
-sed "/^::stop-commands::/,/^::${resume_token:-missing}::\$/d" "$captures/out" | grep -q '::warning::' &&
+grep -q '::warning::' < <(sed "/^::stop-commands::/,/^::${resume_token:-missing}::\$/d" "$captures/out") &&
   fail "a workflow command in the report would run"
 grep -qxF "::${resume_token:-missing}::" "$captures/out" || fail "workflow commands stay off after the report"
 

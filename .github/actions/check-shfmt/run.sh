@@ -27,4 +27,5 @@ URL="https://github.com/mvdan/sh/releases/download/v${version}/shfmt_v${version}
   bash "$here/../_shared/install-release.sh"
 
 export PATH="${runtime_bin}:$PATH"
+echo 'judged=true' >>"${GITHUB_OUTPUT:-/dev/null}"
 exec bash "$shfmt_dir/run.sh"

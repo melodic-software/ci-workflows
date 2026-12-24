@@ -7,6 +7,7 @@ import { test } from "node:test";
 
 import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
+import { linkPackageFolders } from "./tools/package-deps.mjs";
 import {
   lockfileProblem,
   manifestProblem,
@@ -52,23 +53,46 @@ const FILES = {
   "src/index.mjs": 'import { used } from "./lib.mjs";\nexport const out = used;\n',
   "src/lib.mjs": "export const used = 1;\n",
 };
-const NPM_THAT_INSTALLS_DEMO_PACKAGE = `#!/usr/bin/env bash
+const UNPUBLISHED = "0.0.0-unpublished";
+const NPM_THAT_INSTALLS_THE_LOCKFILE = `#!/usr/bin/env bash
 case "$1" in
   config) printf '%s=none\\n' allow-git allow-remote allow-file allow-directory ;;
   ci)
     echo "$@" >>"$0.ci-args"
-    mkdir -p node_modules/demo-package
-    printf '%s' '{"name":"demo-package","version":"1.0.0","bin":{"demo-tool":"cli.js"}}' >node_modules/demo-package/package.json
+    exec node "$0.install.mjs"
     ;;
   *) exec "$REAL_NPM" "$@" ;;
 esac
+`;
+const INSTALL_THE_LOCKFILE = `
+import fs from "node:fs";
+import path from "node:path";
+const { packages } = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
+for (const [folder, { link, resolved, integrity, ...entry }] of Object.entries(packages)) {
+  const [, name] = /.*node_modules\\/(.+)$/u.exec(folder) ?? [];
+  if (name === undefined) continue;
+  if (entry.version === "${UNPUBLISHED}") {
+    console.error("no matching version for " + name);
+    process.exit(1);
+  }
+  fs.mkdirSync(path.dirname(folder), { recursive: true });
+  if (link) {
+    fs.symlinkSync(path.relative(path.dirname(folder), resolved), folder);
+    continue;
+  }
+  fs.mkdirSync(folder);
+  fs.writeFileSync(folder + "/package.json", JSON.stringify({ name, main: "index.cjs", ...entry }));
+  const major = entry.version.split(".")[0];
+  fs.writeFileSync(folder + "/index.cjs", "exports.createV" + major + " = () => ({});");
+}
 `;
 
 function fixture(t, files = FILES) {
   const { dir, gitEnv } = initFixtureRepo(files);
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "sa-knip-packages-"));
   const npm = path.join(temp, "npm");
-  fs.writeFileSync(npm, NPM_THAT_INSTALLS_DEMO_PACKAGE, { mode: 0o755 });
+  fs.writeFileSync(npm, NPM_THAT_INSTALLS_THE_LOCKFILE, { mode: 0o755 });
+  fs.writeFileSync(`${npm}.install.mjs`, INSTALL_THE_LOCKFILE);
   t.after(() => {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(temp, { recursive: true, force: true });
@@ -80,14 +104,12 @@ function fixture(t, files = FILES) {
       "ci-workflows-release-cache",
       "npm-tools",
     ),
-    GITHUB_EVENT_NAME: "pull_request",
-    GITHUB_REF_NAME: "1/merge",
     PATH: `${temp}:${gitEnv.PATH ?? ""}`,
     REAL_NPM: execFileSync("bash", ["-c", "command -v npm"], {
       encoding: "utf8",
     }).trim(),
     RUNNER_TEMP: temp,
-    STATIC_ANALYSIS_DEFAULT_BRANCH: "main",
+    STATIC_ANALYSIS_DEFAULT_BRANCH: "trunk",
   };
   const knip = (options = {}) =>
     runStaticAnalysisCheck({
@@ -106,6 +128,16 @@ function fixture(t, files = FILES) {
   return { dir, git, knip, installs };
 }
 
+function readLog(t, run) {
+  const { mock } = t.mock.method(process.stderr, "write", () => true);
+  try {
+    const result = run();
+    return { result, log: mock.calls.map(({ arguments: [line] }) => line).join("") };
+  } finally {
+    mock.restore();
+  }
+}
+
 const findings = (result) =>
   result.blockingFindings.map(({ file, code }) => `${file} ${code}`).sort();
 
@@ -116,7 +148,7 @@ test(
     const { dir, knip, installs } = fixture(t);
     assert.deepEqual(findings(knip()), []);
     assert.equal(installs().length, 1);
-    assert.match(installs()[0], /^ci --workspaces=false --ignore-scripts /u);
+    assert.match(installs()[0], /^ci --ignore-scripts /u);
     writeFiles(dir, {
       "src/lib.mjs": "export const used = 1;\nexport const planted = 2;\n",
     });
@@ -147,7 +179,7 @@ test("knip knows the commands of a nested package that the change adds", POSIX_O
   writeFiles(dir, NESTED);
   git("add", "-A");
   assert.deepEqual(findings(knip()), []);
-  assert.equal(installs().length, 1);
+  assert.equal(installs().length, 2);
   writeFiles(dir, { "one/package.json": JSON.stringify({ ...MANIFEST, scripts: {} }) });
   assert.deepEqual(findings(knip()), ["one/package.json devDependencies"]);
 });
@@ -163,29 +195,181 @@ test("knip installs the packages of a nested package that the change moves", POS
   }
 });
 
+test("a moved package can't hide a package it stops using by ignoring it", POSIX_ONLY, (t) => {
+  const { scripts, ...rest } = MANIFEST;
+  const { dir, git, knip } = fixture(t, {
+    ...NESTED,
+    "one/package.json": JSON.stringify({ ...rest, scripts }, null, 2),
+  });
+  git("mv", "one", "two");
+  writeFiles(dir, {
+    "two/package.json": JSON.stringify({ ...rest, scripts: {} }, null, 2),
+    "two/knip.json": JSON.stringify({
+      ...JSON.parse(FILES["knip.json"]),
+      ignoreDependencies: ["demo-package"],
+    }),
+  });
+  for (const mode of ["auto", "enforcing"]) {
+    assert.deepEqual(findings(knip({ mode })), ["two/package.json devDependencies"]);
+  }
+  assert.equal(fs.existsSync(path.join(dir, "one")), false);
+});
+
+const MEMBER = {
+  name: "member",
+  type: "module",
+  main: "index.mjs",
+  scripts: { build: "member-tool index.mjs && hoisted-tool index.mjs" },
+  devDependencies: { "@tools/hoisted": "1.0.0", "member-package": "1.0.0" },
+};
+const LOCKED_WITH_MEMBER = {
+  ...LOCKED,
+  "node_modules/@tools/hoisted": locked("@tools/hoisted", { bin: { "hoisted-tool": "cli.js" } }),
+  "packages/member/node_modules/member-package": locked("member-package", {
+    bin: { "member-tool": "cli.js" },
+  }),
+};
+const { "src/lib.mjs": _lib, ...WITHOUT_LIB } = FILES;
+const WITH_MEMBER = {
+  ...WITHOUT_LIB,
+  "package.json": JSON.stringify({ ...MANIFEST, dependencies: { member: "*" } }),
+  "package-lock.json": lock(LOCKED_WITH_MEMBER),
+  "packages/member/package.json": JSON.stringify(MEMBER, null, 2),
+  "packages/member/index.mjs": "export const out = 1;\n",
+  "knip.json": "{}",
+  "src/index.mjs": 'import { out } from "member";\nconsole.log(out);\n',
+};
+
+const memberFindings = (folder, count) =>
+  Array.from({ length: count }, () => `${folder}/package.json devDependencies`);
+
+function assertNoPackagesLeft(dir, folders) {
+  for (const folder of folders) {
+    const left = fs.lstatSync(path.join(dir, folder, "node_modules"), { throwIfNoEntry: false });
+    assert.equal(left, undefined);
+  }
+}
+
+test("knip knows the commands of the packages that a workspace declares", POSIX_ONLY, (t) => {
+  const { devDependencies: _own, ...withoutOwnPackages } = MANIFEST;
+  for (const files of [
+    WITH_MEMBER,
+    {
+      ...WITH_MEMBER,
+      "package.json": JSON.stringify({
+        ...withoutOwnPackages,
+        dependencies: { member: "*" },
+        scripts: { build: "node src/index.mjs" },
+      }),
+    },
+  ]) {
+    const { dir, knip, installs } = fixture(t, files);
+    assert.deepEqual(findings(knip()), []);
+    assert.equal(installs().length, 1);
+    writeFiles(dir, {
+      "packages/member/package.json": JSON.stringify({ ...MEMBER, scripts: {} }),
+    });
+    for (const mode of ["auto", "enforcing"]) {
+      assert.deepEqual(findings(knip({ mode })), memberFindings("packages/member", 2));
+    }
+    assertNoPackagesLeft(dir, [".", "packages/member"]);
+  }
+});
+
+test(
+  "a workspace that moves keeps its packages, and can't hide one it stops using",
+  POSIX_ONLY,
+  (t) => {
+    const { dir, git, knip } = fixture(t, WITH_MEMBER);
+    git("mv", "packages/member", "packages/moved");
+    writeFiles(dir, {
+      "package-lock.json": lock(LOCKED_WITH_MEMBER).replaceAll("packages/member", "packages/moved"),
+    });
+    for (const mode of ["auto", "enforcing"]) assert.deepEqual(findings(knip({ mode })), []);
+    writeFiles(dir, {
+      "packages/moved/package.json": JSON.stringify(
+        { ...MEMBER, scripts: { build: "hoisted-tool index.mjs" } },
+        null,
+        2,
+      ),
+      "knip.json": JSON.stringify({ ignoreDependencies: ["member-package"] }),
+    });
+    for (const mode of ["auto", "enforcing"]) {
+      assert.deepEqual(findings(knip({ mode })), memberFindings("packages/moved", 1));
+    }
+    assertNoPackagesLeft(dir, [".", "packages/moved"]);
+    assert.equal(fs.existsSync(path.join(dir, "packages/member")), false);
+  },
+);
+
+test(
+  "knip knows the commands of a package that the change adds to one workspace",
+  POSIX_ONLY,
+  (t) => {
+    const { dir, knip } = fixture(t, WITH_MEMBER);
+    const addPackage = (scripts) =>
+      writeFiles(dir, {
+        "packages/member/package.json": JSON.stringify({
+          ...MEMBER,
+          scripts: { ...MEMBER.scripts, ...scripts },
+          devDependencies: { ...MEMBER.devDependencies, "new-package": "1.0.0" },
+        }),
+        "package-lock.json": lock({
+          ...LOCKED_WITH_MEMBER,
+          "packages/member/node_modules/new-package": locked("new-package", {
+            bin: { "new-tool": "cli.js" },
+          }),
+        }),
+      });
+    addPackage({ lint: "new-tool ." });
+    for (const mode of ["auto", "enforcing"]) assert.deepEqual(findings(knip({ mode })), []);
+    addPackage({});
+    assert.deepEqual(findings(knip()), memberFindings("packages/member", 1));
+  },
+);
+
+test(
+  "a workspace folder that the change turns into a file leaves no packages behind",
+  POSIX_ONLY,
+  (t) => {
+    const { dir, knip } = fixture(t, { ...WITH_MEMBER, "packages/member/knip.json": "{}" });
+    fs.rmSync(path.join(dir, "packages/member"), { recursive: true });
+    writeFiles(dir, { "packages/member": "text\n" });
+    knip();
+    assertNoPackagesLeft(dir, ["."]);
+  },
+);
+
+test("linking packages removes its own links when it fails partway", POSIX_ONLY, (t) => {
+  const { dir } = fixture(t, { "installed/node_modules/a/package.json": "{}", file: "" });
+  const installedDir = path.join(dir, "installed/node_modules");
+  assert.throws(() =>
+    linkPackageFolders(dir, [
+      { installedDir, folder: "." },
+      { installedDir: path.join(dir, "file"), folder: "installed/node_modules/a" },
+    ]),
+  );
+  assertNoPackagesLeft(dir, [".", "installed/node_modules/a"]);
+});
+
+test("packages are not linked into a folder that is reached through a link", POSIX_ONLY, (t) => {
+  const { dir } = fixture(t, { "installed/a/package.json": "{}", "outside/package.json": "{}" });
+  fs.symlinkSync("outside", path.join(dir, "one"));
+  const installedDir = path.join(dir, "installed");
+  assert.deepEqual(linkPackageFolders(dir, [{ installedDir, folder: "one" }]), []);
+  assertNoPackagesLeft(dir, ["outside"]);
+});
+
 test("knip misjudges packages when they can't be installed, and says so", POSIX_ONLY, (t) => {
   const { "package-lock.json": _lock, ...withoutLock } = FILES;
-  for (const [files, env, cause] of [
-    [
-      FILES,
-      { STATIC_ANALYSIS_DEFAULT_BRANCH: "other" },
-      /^\[warn\] knip: dependencies not installed: .* may be wrong\.$/mu,
-    ],
-    [
-      withoutLock,
-      {},
-      /^\[warn\] knip: dependencies of \. not installed: package-lock\.json is not .* Fix: commit .* may be wrong\.$/mu,
-    ],
-  ]) {
-    const { knip, installs } = fixture(t, files);
-    const { mock } = t.mock.method(process.stderr, "write", () => true);
-    const result = knip({ env });
-    const log = mock.calls.map(({ arguments: [line] }) => line).join("");
-    mock.restore();
-    assert.deepEqual(installs(), []);
-    assert.deepEqual(findings(result), ["package.json binaries", "package.json devDependencies"]);
-    assert.match(log, cause);
-  }
+  const { knip, installs } = fixture(t, withoutLock);
+  const { result, log } = readLog(t, knip);
+  assert.deepEqual(installs(), []);
+  assert.deepEqual(findings(result), ["package.json binaries", "package.json devDependencies"]);
+  assert.match(
+    log,
+    /^\[warn\] knip: dependencies of \. not installed: package-lock\.json is not .* Fix: commit .* may be wrong\.$/mu,
+  );
 });
 
 test(
@@ -204,43 +388,185 @@ test(
   POSIX_ONLY,
   (t) => {
     const { knip } = fixture(t);
-    for (const env of [
-      { GITHUB_EVENT_NAME: "push", GITHUB_REF_NAME: "main" },
-      {
-        GITHUB_EVENT_NAME: "schedule",
-        GITHUB_REF_NAME: "main",
-        STATIC_ANALYSIS_DEFAULT_BRANCH: "",
-      },
+    assert.deepEqual(findings(knip({ baseRef: "" })), []);
+  },
+);
+
+function addPackage(dir, version, scripts) {
+  writeFiles(dir, {
+    "package.json": JSON.stringify({
+      ...MANIFEST,
+      scripts: { ...MANIFEST.scripts, ...scripts },
+      devDependencies: { ...MANIFEST.devDependencies, "@new/cli": version },
+    }),
+    "package-lock.json": lock({
+      ...LOCKED,
+      "node_modules/@new/cli": locked("@new/cli", { version, bin: { "new-tool": "cli.js" } }),
+    }),
+  });
+}
+
+test(
+  "knip knows the commands of an added package that can't be installed, and says why it can't",
+  POSIX_ONLY,
+  (t) => {
+    const { dir, knip } = fixture(t);
+    addPackage(dir, UNPUBLISHED, { lint: "new-tool ." });
+    const { result, log } = readLog(t, knip);
+    assert.deepEqual(findings(result), []);
+    assert.match(
+      log,
+      /knip: dependencies of \. not installed: .*\(no matching version for @new\/cli/u,
+    );
+    addPackage(dir, UNPUBLISHED, {});
+    assert.deepEqual(findings(knip()), ["package.json devDependencies"]);
+  },
+);
+
+const usingVite = (dependencies, lockedPackages, config) => ({
+  "package.json": JSON.stringify({
+    ...MANIFEST,
+    scripts: { ...MANIFEST.scripts, serve: "vite" },
+    devDependencies: { ...MANIFEST.devDependencies, vite: "1.0.0", ...dependencies },
+  }),
+  "package-lock.json": lock({
+    ...LOCKED,
+    "node_modules/vite": locked("vite", { bin: { vite: "cli.js" } }),
+    ...lockedPackages,
+  }),
+  "vite.config.mjs": config,
+});
+
+const importingPlugin = (major) =>
+  usingVite(
+    { plugin: `${major}.0.0` },
+    { "node_modules/plugin": locked("plugin", { version: `${major}.0.0` }) },
+    `import { createV${major} } from "plugin";\nexport default { plugins: [createV${major}()] };\n`,
+  );
+
+test(
+  "a tool configuration may import a package that the change adds, upgrades or removes",
+  POSIX_ONLY,
+  (t) => {
+    const without = usingVite({}, {}, "export default {};\n");
+    for (const [base, change] of [
+      [without, importingPlugin(1)],
+      [importingPlugin(1), importingPlugin(2)],
+      [importingPlugin(1), without],
     ]) {
-      assert.deepEqual(findings(knip({ baseRef: "", env })), []);
+      const { dir, knip, installs } = fixture(t, { ...FILES, ...base });
+      writeFiles(dir, change);
+      for (const mode of ["auto", "enforcing"]) assert.deepEqual(findings(knip({ mode })), []);
+      assert.ok(installs().every((args) => args.includes(" --ignore-scripts ")));
+      assertNoPackagesLeft(dir, ["."]);
     }
   },
 );
 
+const memberImportingPlugin = (major, versionsByFolder) => ({
+  "package.json": JSON.stringify({ private: true, workspaces: ["packages/*"] }),
+  "knip.json": "{}",
+  "package-lock.json": lock({
+    "node_modules/member": { resolved: "packages/member", link: true },
+    "packages/member": {},
+    "node_modules/vite": locked("vite", { bin: { vite: "cli.js" } }),
+    ...Object.fromEntries(
+      Object.entries(versionsByFolder).map(([folder, version]) => [
+        path.posix.join(folder, "node_modules/plugin"),
+        locked("plugin", { version }),
+      ]),
+    ),
+  }),
+  "packages/member/package.json": JSON.stringify({
+    name: "member",
+    scripts: { serve: "vite" },
+    devDependencies: { vite: "1.0.0", plugin: `${major}.0.0` },
+  }),
+  "packages/member/vite.config.mjs": importingPlugin(major)["vite.config.mjs"],
+});
+
 test(
-  "knip knows the commands of a package that the change adds without fetching it",
+  "a workspace may upgrade a package that npm then moves into or out of its own folder",
   POSIX_ONLY,
   (t) => {
-    const { dir, knip, installs } = fixture(t);
-    const addPackage = (scripts) =>
+    const member = "packages/member";
+    for (const [before, after] of [
+      [{ ".": "1.0.0" }, { ".": "1.0.0", [member]: "2.0.0" }],
+      [{ ".": "2.0.0", [member]: "1.0.0" }, { ".": "2.0.0" }],
+    ]) {
+      const { dir, knip } = fixture(t, memberImportingPlugin(1, before));
+      writeFiles(dir, memberImportingPlugin(2, after));
+      for (const mode of ["auto", "enforcing"]) assert.deepEqual(findings(knip({ mode })), []);
+    }
+  },
+);
+
+test("a tool configuration may import a workspace that the change adds", POSIX_ONLY, (t) => {
+  const { dir, git, knip } = fixture(t, {
+    ...FILES,
+    ...usingVite({}, {}, "export default {};\n"),
+  });
+  writeFiles(dir, {
+    ...usingVite(
+      { fresh: "*" },
+      {
+        "node_modules/fresh": { resolved: "packages/fresh", link: true },
+        "packages/fresh": {},
+      },
+      'import fresh from "fresh";\nexport default fresh;\n',
+    ),
+    "packages/fresh/package.json": '{"name":"fresh","main":"index.mjs"}',
+    "packages/fresh/index.mjs": "export default {};\n",
+  });
+  git("add", "-A");
+  for (const mode of ["auto", "enforcing"]) assert.deepEqual(findings(knip({ mode })), []);
+});
+
+test("a change may repair a lockfile that can't be installed", POSIX_ONLY, (t) => {
+  const { "vite.config.mjs": _config, ...withoutConfig } = importingPlugin(1);
+  const { dir, git, knip } = fixture(t, {
+    ...FILES,
+    ...withoutConfig,
+    "package-lock.json": lock({
+      ...LOCKED,
+      "node_modules/plugin": locked("plugin", { version: UNPUBLISHED }),
+    }),
+  });
+  writeFiles(dir, importingPlugin(1));
+  git("add", "-A");
+  for (const mode of ["auto", "enforcing"]) {
+    const { result, log } = readLog(t, () => knip({ mode }));
+    assert.deepEqual(findings(result), []);
+    assert.match(log, /package-lock\.json of the base branch can't be installed: .*plugin/u);
+  }
+});
+
+test("the base branch gets the packages of a lockfile that the change adds", POSIX_ONLY, (t) => {
+  const { "package-lock.json": _lock, ...withoutLock } = { ...FILES, ...importingPlugin(1) };
+  const { dir, git, knip } = fixture(t, withoutLock);
+  writeFiles(dir, importingPlugin(1));
+  git("add", "-A");
+  assert.deepEqual(findings(knip({ mode: "auto" })), []);
+});
+
+test(
+  "a changed knip.json does not blame the change for what the base branch already has",
+  POSIX_ONLY,
+  (t) => {
+    const base = { ...FILES, ...importingPlugin(1), "src/unused.mjs": "export {};\n" };
+    const { "package-lock.json": _lock, ...withoutLock } = base;
+    for (const [files, major] of [
+      [base, 2],
+      [withoutLock, 1],
+    ]) {
+      const { dir, git, knip } = fixture(t, files);
       writeFiles(dir, {
-        "package.json": JSON.stringify({
-          ...MANIFEST,
-          scripts: { ...MANIFEST.scripts, ...scripts },
-          devDependencies: { ...MANIFEST.devDependencies, "@new/cli": "1.0.0" },
-        }),
-        "package-lock.json": lock({
-          ...LOCKED,
-          "node_modules/@new/cli": locked("@new/cli", {
-            bin: { "new-tool": "cli.js" },
-          }),
-        }),
+        ...importingPlugin(major),
+        "knip.json": JSON.stringify({ entry: ["src/index.mjs"], project: ["src/lib.mjs"] }),
       });
-    addPackage({ lint: "new-tool ." });
-    assert.deepEqual(findings(knip()), []);
-    addPackage({});
-    assert.deepEqual(findings(knip()), ["package.json devDependencies"]);
-    assert.equal(installs().length, 2);
+      git("add", "-A");
+      assert.deepEqual(findings(knip()), []);
+    }
   },
 );
 
@@ -324,7 +650,7 @@ test("a root lockfile may link its workspaces, and their packages still come fro
   }
 });
 
-test("packagesChangedInLock lists new and upgraded top-level registry packages only", () => {
+test("packagesChangedInLock lists new and upgraded registry packages of the known folders only", () => {
   const peers = {
     peerDependencies: { peer: "^1.0.0" },
     peerDependenciesMeta: { peer: { optional: true } },
@@ -340,11 +666,19 @@ test("packagesChangedInLock lists new and upgraded top-level registry packages o
       "node_modules/linked": { resolved: "packages/linked", link: true },
       "node_modules/broken": null,
       "packages/linked": {},
+      "packages/moved/node_modules/x": locked("x"),
+      "packages/moved/node_modules/y": locked("y"),
+      "packages/unknown/node_modules/y": locked("y"),
     }),
+    new Map([
+      [".", "."],
+      ["packages/moved", "packages/member"],
+    ]),
   );
   assert.deepEqual(JSON.parse(JSON.stringify(changed)), [
-    { name: "demo-package", version: "2.0.0", ...peers },
-    { name: "added", version: "1.0.0", bin: { run: "r.js" } },
+    { folder: ".", name: "demo-package", version: "2.0.0", ...peers },
+    { folder: ".", name: "added", version: "1.0.0", bin: { run: "r.js" } },
+    { folder: "packages/member", name: "y", version: "1.0.0" },
   ]);
   assert.deepEqual(packagesChangedInLock(lock(LOCKED), "{"), []);
 });

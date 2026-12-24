@@ -18,6 +18,11 @@ inputs:
       standards-ref, exclude, hidden, format, report-path, annotations).
     default: '{}'
 
+outputs:
+  judged:
+    description: "`true` when the check started. `false` after a failure means that a setup step failed and no code was judged."
+    value: ${{ steps.spell-check.outcome != 'skipped' }}
+
 runs:
   using: composite
   steps:
@@ -67,6 +72,7 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
     - name: Spell-check
+      id: spell-check
       shell: bash
       env:
         PATHS: '.'

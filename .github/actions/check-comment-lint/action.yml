@@ -44,6 +44,11 @@ inputs:
       which lists the findings and passes. Empty fails on any finding.
     default: ''
 
+outputs:
+  judged:
+    description: "`true` when the lint ran to its end. `false` after a failure means that no comment was judged."
+    value: ${{ steps.lint.outputs.judged || 'false' }}
+
 runs:
   using: composite
   steps:
@@ -86,6 +91,7 @@ runs:
         python-version: ${{ inputs.python-version }}
 
     - name: Lint the comments
+      id: lint
       if: ${{ steps.prepare.outputs.level != '' }}
       shell: bash
       env:

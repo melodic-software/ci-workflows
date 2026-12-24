@@ -19,10 +19,16 @@ inputs:
     required: false
     default: ''
 
+outputs:
+  judged:
+    description: "`true` when shfmt was installed and started. `false` after a failure means that no code was judged."
+    value: ${{ steps.scan.outputs.judged || 'false' }}
+
 runs:
   using: composite
   steps:
     - name: Install verified shfmt and check formatting
+      id: scan
       shell: bash
       env:
         PATHS: ${{ inputs.paths }}

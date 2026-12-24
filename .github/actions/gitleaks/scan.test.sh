@@ -177,7 +177,7 @@ assert_captured_args 'directory mode argument contract' \
   dir "$temporary_directory" --config "$temporary_directory/config.toml" --no-banner --redact
 run_case 'Git history scan outside a pull request' 0 clean '' '' true git "$full_repository"
 assert_captured_args 'Git mode scans only HEAD history by default' \
-  git "$full_repository" --log-opts=HEAD --config "$temporary_directory/config.toml" --no-banner --redact
+  git "$full_repository" "--log-opts=--remerge-diff HEAD" --config "$temporary_directory/config.toml" --no-banner --redact
 base_sha="$(git -C "$full_repository" rev-parse HEAD~1)"
 export BASE_SETTINGS="$temporary_directory/config.toml"
 for event in pull_request pull_request_target merge_group; do
@@ -188,16 +188,25 @@ done
 for event in schedule workflow_dispatch; do
   EVENT_NAME="$event" run_case "$event scan" 0 clean '' '' true git "$full_repository"
   assert_captured_args "$event sweeps every ref" \
-    git "$full_repository" --log-opts=--all --config "$temporary_directory/config.toml" --no-banner --redact
+    git "$full_repository" "--log-opts=--remerge-diff --all" --config "$temporary_directory/config.toml" --no-banner --redact
 done
 head_sha="$(git -C "$full_repository" rev-parse HEAD)"
 for bad_base in "$head_sha" "$(printf 'f%.0s' {1..40})"; do
   EVENT_NAME=pull_request_target BASE_SHA="$bad_base" run_case "unscannable PR range $bad_base fails closed" 2 clean '' '' true git "$full_repository"
   assert_scanner_not_run "scanner ran over an unscannable range from $bad_base"
 done
-EVENT_NAME=pull_request BASE_SHA="$base_sha" LOG_OPTS=--all run_case 'explicit log-opts' 0 clean '' '' true git "$full_repository"
+EVENT_NAME=pull_request BASE_SHA="$base_sha" LOG_OPTS='--all --since=yesterday' run_case 'explicit log-opts' 0 clean '' '' true git "$full_repository"
 assert_captured_args 'explicit log-opts overrides the event default' \
-  git "$full_repository" --log-opts=--all --config "$temporary_directory/config.toml" --no-banner --redact
+  git "$full_repository" "--log-opts=--remerge-diff --all --since=yesterday" --config "$temporary_directory/config.toml" --no-banner --redact
+assert_windows_log_opts() {
+  RUNNER_OS=Windows run_case "Windows scan of $1" 0 clean '' '' true git "$full_repository"
+  assert_captured_args "Windows scan of $1" \
+    git "$full_repository" "--log-opts=$1" --config "$temporary_directory/config.toml" --no-banner --redact
+}
+EVENT_NAME=schedule assert_windows_log_opts --all
+EVENT_NAME=push assert_windows_log_opts HEAD
+EVENT_NAME=pull_request BASE_SHA="$base_sha" LOG_OPTS='--all --since=yesterday' assert_windows_log_opts '--all --since=yesterday'
+EVENT_NAME=pull_request BASE_SHA="$base_sha" assert_windows_log_opts "--remerge-diff $base_sha..HEAD"
 EVENT_NAME=pull_request BASE_SHA='' run_case 'pull request without base SHA fails closed' 2 clean '' '' true git "$full_repository"
 assert_scanner_not_run 'scanner ran without a pull request base SHA'
 EVENT_NAME=merge_group BASE_SHA='' run_case 'merge group without base SHA fails closed' 2 clean '' '' true git "$full_repository"
@@ -353,8 +362,8 @@ cd -- "$OLDPWD"
 run_report_only_case 'report-only says how much a clean scan read' 0 report-only-clean 'read 2 commits and found no possible secrets'
 run_report_only_case 'report-only fails when gitleaks stops early, whatever it found' 1 report-only-partial 'before completing a trustworthy scan'
 FAKE_COMMITS=0 run_report_only_case 'report-only fails when no commit was read' 2 report-only-clean 'read no commit'
-FAKE_GIT_LOG=no-such-ref run_report_only_case 'report-only fails when git stops partway through the history' 2 report-only-clean 'did not read the whole history (git log exit 128)'
-FAKE_GIT_LOG=none run_report_only_case 'report-only fails when nothing says how git ended' 2 report-only-clean 'did not read the whole history (git log exit unknown)'
+FAKE_GIT_LOG=no-such-ref run_report_only_case 'report-only fails when git stops partway through the history' 2 report-only-clean 'did not read the whole history (git exit 128)'
+FAKE_GIT_LOG=none run_report_only_case 'report-only fails when nothing says how git ended' 2 report-only-clean 'did not read the whole history (git exit unknown)'
 run_report_only_case 'report-only fails without a report' 2 report-only-missing 'did not produce a regular report file'
 run_report_only_case 'report-only rejects a directory scan' 2 report-only-clean 'report-only needs scan-mode git' dir
 

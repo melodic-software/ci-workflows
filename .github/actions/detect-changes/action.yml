@@ -38,7 +38,8 @@ inputs:
       only certain files. A `filters` group with the name of a default adds its
       patterns to that default and can't narrow it; any other group is reported
       in `results` as it is. A check with no group in either place always runs;
-      so does one whose group holds `**`.
+      so does one whose group holds `**`. With a filter set, every pattern
+      matches in any letter case.
     required: false
     default: ''
 

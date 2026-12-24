@@ -161,33 +161,6 @@ export const CANONICAL_CAPABILITIES = Object.freeze([
 ] as const);
 export type CanonicalCapability = (typeof CANONICAL_CAPABILITIES)[number];
 
-export interface BotActorAccount {
-  readonly id: number;
-  readonly login: string;
-}
-
-export const BOT_ACTORS = Object.freeze({
-  DEPENDABOT: Object.freeze({
-    id: 49699333,
-    login: "dependabot[bot]",
-  }) satisfies BotActorAccount,
-  WEB_FLOW: Object.freeze({
-    id: 19864447,
-    login: "web-flow",
-  }) satisfies BotActorAccount,
-  CODEX_CONNECTOR: Object.freeze({
-    id: 199175422,
-    login: "chatgpt-codex-connector[bot]",
-  }) satisfies BotActorAccount,
-});
-
-export const DEPENDABOT_USER_ID: number = BOT_ACTORS.DEPENDABOT.id;
-export const DEPENDABOT_USER_LOGIN: string = BOT_ACTORS.DEPENDABOT.login;
-export const WEB_FLOW_USER_ID: number = BOT_ACTORS.WEB_FLOW.id;
-export const WEB_FLOW_USER_LOGIN: string = BOT_ACTORS.WEB_FLOW.login;
-export const CODEX_BOT_USER_ID: number = BOT_ACTORS.CODEX_CONNECTOR.id;
-export const CODEX_BOT_USER_LOGIN: string = BOT_ACTORS.CODEX_CONNECTOR.login;
-
 export interface ConfigurationSwitchDefinition {
   readonly name: string;
   readonly scope: SwitchScope;

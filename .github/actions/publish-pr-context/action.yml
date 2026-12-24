@@ -1,7 +1,7 @@
 name: Publish PR Context
 description: >-
-  Collect organization review standards, classify Dependabot PR tier, and
-  upload staged PR review context and partition artifacts.
+  Classify Dependabot PR tier, and upload staged PR review context and
+  partition artifacts.
 
 inputs:
   config-path:
@@ -44,16 +44,12 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Collect organization review standards
+    - name: Resolve standards for the Dependabot tier
       id: standards
-      if: ${{ inputs.is-dependabot == 'true' || inputs.all-ai-disabled != 'true' }}
+      if: ${{ inputs.is-dependabot == 'true' }}
       uses: $/.github/actions/collect-review-standards
       with:
-        repository: ${{ github.repository }}
-        stage-review: ${{ inputs.all-ai-disabled != 'true' }}
-        target-dirs: |
-          ${{ runner.temp }}/pr-context
-          ${{ runner.temp }}/pr-partitions
+        stage-review: 'false'
 
     - name: Stage Dependabot payload
       if: ${{ inputs.is-dependabot == 'true' }}

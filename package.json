@@ -11,6 +11,7 @@
     "#automation-core/checks": "./packages/automation-core/src/capabilities/repository-checks/index.ts",
     "#automation-core/code-hosting": "./packages/automation-core/src/shared/code-hosting/index.ts",
     "#automation-core/config": "./packages/automation-core/src/shared/configuration/index.ts",
+    "#automation-core/config/json-syntax": "./packages/automation-core/src/shared/configuration/json-syntax.ts",
     "#automation-core/config/closest-name": "./packages/automation-core/src/shared/configuration/closest-name.ts",
     "#automation-core/types": "./packages/automation-core/src/shared/kernel/index.ts",
     "#automation-core/agent-execution": "./packages/automation-core/src/shared/agent-execution/index.ts",
@@ -19,9 +20,11 @@
     "#automation-core/runtime": "./packages/automation-core/src/shared/runtime/index.ts",
     "#automation-core/telemetry": "./packages/automation-core/src/shared/telemetry/index.ts",
     "#automation-core/capabilities/*": "./packages/automation-core/src/capabilities/*/index.ts",
+    "#actions/*": "./.github/actions/*",
     "#scripts/merge-action-options": "./.github/scripts/merge-action-options.mts",
     "#scripts/workflow-commands": "./.github/scripts/workflow-commands.cjs",
-    "#scripts/workflow-yaml": "./.github/scripts/workflow-yaml.cjs"
+    "#scripts/workflow-yaml": "./.github/scripts/workflow-yaml.cjs",
+    "#scripts/*": "./.github/scripts/*"
   },
   "scripts": {
     "test": "npm --prefix packages/automation-core test",

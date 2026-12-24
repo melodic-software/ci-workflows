@@ -195,9 +195,12 @@ test("the gates cover every lane that runs an agent", () => {
 for (const [file, gates] of Object.entries(GATES)) {
   test(`${file} gets no token and runs no later job unless it starts`, () => {
     const jobs = jobsOf(file);
-    const [first] = Object.values(jobs);
-    const at = first.steps.findIndex(({ id }) => id === "config");
-    const conditions = first.steps
+    const jobNames = Object.keys(jobs);
+    const isConfigStep = ({ id }) => id === "config";
+    const resolverAt = jobNames.findIndex((job) => jobs[job].steps?.some(isConfigStep));
+    const resolver = jobs[jobNames[resolverAt]];
+    const at = resolver.steps.findIndex(isConfigStep);
+    const conditions = resolver.steps
       .slice(at + 1)
       .filter(({ uses, with: inputs }) => {
         const acts =
@@ -214,7 +217,7 @@ for (const [file, gates] of Object.entries(GATES)) {
       assert.ok(isRequired(jobs[job].if, gate), `${job}: ${jobs[job].if}`);
     }
     for (const [outputName, requiredTerm] of Object.entries(gates.derivedOutputs ?? {})) {
-      const expr = String(first.outputs?.[outputName] ?? "");
+      const expr = String(resolver.outputs?.[outputName] ?? "");
       assert.ok(isRequired(expr, requiredTerm), `${file} output ${outputName}: ${expr}`);
     }
     for (const [job, requiredOutputs] of Object.entries(gates.agentGatedJobs ?? {})) {
@@ -224,8 +227,8 @@ for (const [file, gates] of Object.entries(GATES)) {
       }
     }
     const agentGatedJobNames = new Set(Object.keys(gates.agentGatedJobs ?? {}));
-    const ungated = Object.keys(jobs)
-      .slice(1)
+    const ungated = jobNames
+      .slice(resolverAt + 1)
       .filter((job) => job !== RUNS_UNLESS_STAGE_IS_OFF && !agentGatedJobNames.has(job))
       .filter(
         (job) => !Object.values(gates.jobs).some((gate) => (jobs[job].if ?? "").includes(gate)),

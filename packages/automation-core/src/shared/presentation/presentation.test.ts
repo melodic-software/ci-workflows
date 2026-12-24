@@ -208,6 +208,12 @@ test("PR briefing enforces <= 40 lines and PR template respects closing and nega
     extractClosingIssueNumbers("Closes: #30\nCLOSES: #31\nFixes: o/r#32\nDo not close: #33"),
     ["#30", "#31", "o/r#32"],
   );
+  assert.deepEqual(
+    extractClosingIssueNumbers(
+      'See <a\nhref="https://e.example">this</a>, not `Closes #34`.\nCloses #35',
+    ),
+    ["#35"],
+  );
 
   const template = "## Summary\n\n## Fix\n\n## Verification\n\n## Related\n";
   const resolved = resolvePrTemplateMarkdown(template, {

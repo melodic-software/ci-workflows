@@ -27,6 +27,10 @@ summary() {
   fi
 }
 
+record_judged() {
+  echo 'judged=true' >>"${GITHUB_OUTPUT:-/dev/null}"
+}
+
 scope="${COMMENT_LINT_SCOPE:-diff}"
 max_findings="${COMMENT_LINT_MAX_FINDINGS:-}"
 case "$scope" in
@@ -127,6 +131,7 @@ run_repo_lint() {
   if ((status > 1)) || ((status != 0 && findings == 0)); then
     fail "whole-repo scan exited $status with $findings finding(s); refusing to treat a scanner failure as clean"
   fi
+  record_judged
   if [[ $max_findings == unlimited ]]; then
     echo "::notice::check-comment-lint: whole-repo scan found $findings finding(s). Findings only warn here, because this repository sets no ceiling. To block new ones, set checks.runChecks.commentLintMaxFindings in automation.json to $findings."
     return 0
@@ -171,8 +176,10 @@ if [[ $1 == lint ]]; then
     run_repo_lint
     exit $?
   fi
-  bash "$engine/comment-lint-ci.sh" "$HEAD_SHA" "origin/$BASE_REF"
-  exit 0
+  status=0
+  bash "$engine/comment-lint-ci.sh" "$HEAD_SHA" "origin/$BASE_REF" || status=$?
+  if ((status <= 1)); then record_judged; fi
+  exit "$status"
 fi
 
 if [[ $scope == diff ]]; then

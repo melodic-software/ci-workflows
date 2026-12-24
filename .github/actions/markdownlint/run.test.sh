@@ -180,7 +180,7 @@ STANDARDS_REF="$standards_sha" run .markdownlint-cli2.jsonc
 [[ "$out" == *'checks every file, because this run has no base branch'* ]] || fail "no base branch: the log does not name the scope ($out)"
 STANDARDS_REF="$standards_sha" BASE_REF=main run .markdownlint-cli2.jsonc
 [[ "$rc" -eq 0 ]] || fail "base branch: exit $rc ($out)"
-grep -A1 -x -- '--base-ref' "$capture" | grep -qx main || fail "base branch: it was not passed on ($(<"$capture"))"
+grep -qx main < <(grep -A1 -x -- '--base-ref' "$capture") || fail "base branch: it was not passed on ($(<"$capture"))"
 if grep -qx -- '--merge-overrides' "$capture"; then fail "base branch: overrides were merged without a second set"; fi
 
 grep -qF "BASE_REF: \${{ github.base_ref || github.event.merge_group.base_ref }}" "$action_directory/action.yml" ||

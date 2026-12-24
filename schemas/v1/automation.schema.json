@@ -131,7 +131,8 @@
                 "ty": { "$ref": "#/$defs/staticAnalysisToolConfig" },
                 "hadolint": { "$ref": "#/$defs/staticAnalysisToolConfig" },
                 "yamllint": { "$ref": "#/$defs/staticAnalysisToolConfig" },
-                "tombi": { "$ref": "#/$defs/staticAnalysisToolConfig" }
+                "tombi": { "$ref": "#/$defs/staticAnalysisToolConfig" },
+                "psscriptanalyzer": { "$ref": "#/$defs/blockingToolConfig" }
               }
             }
           }
@@ -769,15 +770,15 @@
         "includePlugins": { "type": "boolean" },
         "exclude": {
           "type": "array",
-          "description": "Files the tool does not read, such as templates it cannot parse. An entry applies once it is on the base branch.",
+          "description": "Files the tool does not read, such as templates it cannot parse, or files where one rule does not apply. An entry applies once it is on the base branch.",
           "items": { "$ref": "#/$defs/staticAnalysisExclusion" }
         }
       }
     },
     "checkOffReason": {
       "type": "string",
-      "pattern": "^(?:outside-limit|false-positive|owner-keep): \\S.*https?://\\S",
-      "description": "Why the check is off: `<category>: <why>: <link to the evidence>`. The categories are in `standards/review/code-quality.md` of melodic-software/standards, under \"Lint exclusions instead of fixes\"."
+      "pattern": "^(?:outside-limit|false-positive|owner-keep): (?=\\S).*[A-Za-z]{2}.*https?://\\S",
+      "description": "Why the check or the rule is off: `<category>: <why>: <link to the evidence>`. The categories are in `standards/review/code-quality.md` of melodic-software/standards, under \"Lint exclusions instead of fixes\"."
     },
     "checkSwitch": {
       "oneOf": [
@@ -797,18 +798,32 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["glob", "reason"],
+      "dependentSchemas": {
+        "rule": { "properties": { "reason": { "$ref": "#/$defs/checkOffReason" } } }
+      },
       "properties": {
         "glob": {
           "type": "string",
           "pattern": "\\S",
-          "description": "A glob relative to the repository root. `**/` matches any depth."
+          "description": "A glob relative to the repository root. `**/` matches any depth, and `**` is every file."
+        },
+        "rule": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "The one rule to leave out in these files, spelled as the log prints it in brackets; a parse error of `psscriptanalyzer` is not a rule. Without `rule` the tool leaves out the files."
         },
         "reason": {
           "type": "string",
           "pattern": "\\S",
-          "description": "Why the tool cannot read these files. The log prints it."
+          "description": "Why the tool cannot read these files, or, beside `rule`, a `checkOffReason`. The log prints it."
         }
       }
+    },
+    "blockingToolConfig": {
+      "$ref": "#/$defs/staticAnalysisToolConfig",
+      "description": "A tool that has no modes: every finding blocks.",
+      "type": "object",
+      "properties": { "mode": false, "includePlugins": false }
     },
     "repositoryScopedToolConfig": {
       "$ref": "#/$defs/staticAnalysisToolConfig",

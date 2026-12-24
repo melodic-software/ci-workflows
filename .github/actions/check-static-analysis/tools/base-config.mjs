@@ -231,6 +231,7 @@ function judgeUnchangedBase({ rootDir, snapshot, base, changed, baseCtx, judge }
     attempt(() =>
       judge({
         ...baseCtx,
+        isUnchangedBase: true,
         mode: "enforcing",
         maxFindings: undefined,
         snapshot: {

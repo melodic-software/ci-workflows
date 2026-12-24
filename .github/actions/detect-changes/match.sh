@@ -13,10 +13,12 @@ case "$defaults" in
   '')
     filters_config="${FILTERS:?FILTERS is required}"
     default_filters=''
+    ignore_case=false
     ;;
   run-checks)
     filters_config="${FILTERS:-}"
     default_filters="$(<"$action_directory/default-filters.txt")"
+    ignore_case=true
     ;;
   *)
     echo "::error::detect-changes: defaults '${defaults}' is not a known filter set. Fix: set defaults to 'run-checks', or leave it out and declare the groups in filters. Not a fix: an empty filter group."
@@ -160,10 +162,11 @@ if ((${#worker_indices[@]} > 0)); then
     MATCHER="$matcher" \
     SCRATCH="$scratch" \
     FILES_LIST="$files_list_path" \
+    IGNORE_CASE="$ignore_case" \
     bash -c '
       index="$1"
       ignore="$SCRATCH/ignore-$index"
-      matches="$(git -C "$MATCHER" -c core.excludesFile="$ignore" check-ignore --stdin --no-index <"$FILES_LIST")" && rc=0 || rc=$?
+      matches="$(git -C "$MATCHER" -c core.ignoreCase="$IGNORE_CASE" -c core.excludesFile="$ignore" check-ignore --stdin --no-index <"$FILES_LIST")" && rc=0 || rc=$?
       printf %s "$matches" >"$SCRATCH/matches-$index"
       printf %s\\n "$rc" >"$SCRATCH/rc-$index"
     ' _

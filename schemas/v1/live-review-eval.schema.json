@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/v1/live-review-eval.schema.json",
+  "title": "Live Review Eval Summary v1",
+  "description": "Result of one lane of the live review eval. The same format is committed as the lane's baseline.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "schemaVersion",
+    "lane",
+    "mode",
+    "grader",
+    "reps",
+    "date",
+    "commitSha",
+    "promptSha256",
+    "schemaSha256",
+    "settings",
+    "modelsUsed",
+    "cliVersion",
+    "verdict",
+    "rates",
+    "cases",
+    "usage"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "lane": { "enum": ["code-review", "security-review", "merge-risk-classifier"] },
+    "mode": { "enum": ["live", "oracle", "null", "error"] },
+    "grader": { "enum": ["judge", "location"] },
+    "reps": { "type": "integer", "minimum": 1 },
+    "date": { "type": "string", "format": "date-time" },
+    "commitSha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "promptSha256": { "$ref": "#/$defs/sha256" },
+    "schemaSha256": { "$ref": "#/$defs/sha256" },
+    "settings": {
+      "description": "The routing the lane asked for; modelsUsed is what served it.",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["model", "effort", "maxTurns"],
+      "properties": {
+        "model": { "type": "string", "minLength": 1 },
+        "effort": { "type": "string", "minLength": 1 },
+        "maxTurns": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "modelsUsed": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+    "cliVersion": { "type": ["string", "null"] },
+    "verdict": {
+      "enum": ["regression", "no-regression", "no-baseline", "not-measured", "harness-error"]
+    },
+    "rates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["positives", "negatives"],
+      "properties": {
+        "positives": { "$ref": "#/$defs/rate" },
+        "negatives": { "$ref": "#/$defs/rate" },
+        "defectBlocked": { "$ref": "#/$defs/rate" }
+      }
+    },
+    "cases": {
+      "description": "One entry per measured case; a case that was not measured is absent.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["id", "label", "score", "runs"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "label": { "enum": ["positive", "negative"] },
+          "split": { "enum": ["train", "held-out"] },
+          "score": { "$ref": "#/$defs/share" },
+          "runs": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "usage": {
+      "description": "Token totals over every scored run.",
+      "type": "object",
+      "additionalProperties": { "type": "integer", "minimum": 0 }
+    }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "share": { "type": "number", "minimum": 0, "maximum": 1 },
+    "rate": {
+      "description": "Mean of the case scores with its 95% Wilson interval; n counts cases, not runs.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["n", "rate", "low", "high"],
+      "properties": {
+        "n": { "type": "integer", "minimum": 0 },
+        "rate": { "oneOf": [{ "$ref": "#/$defs/share" }, { "type": "null" }] },
+        "low": { "oneOf": [{ "$ref": "#/$defs/share" }, { "type": "null" }] },
+        "high": { "oneOf": [{ "$ref": "#/$defs/share" }, { "type": "null" }] }
+      }
+    }
+  }
+}

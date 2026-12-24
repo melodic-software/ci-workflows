@@ -63,7 +63,7 @@ function patternsOf(group, filters) {
   return block?.slice(block.indexOf("\n") + 1) ?? "";
 }
 
-function detectChanges(changedFile, filters) {
+function detectChanges(changedFile, filters, eventName = "pull_request") {
   const directory = makeTemporaryDirectory("filter-group-files-");
   const list = path.join(directory, "files");
   const output = path.join(directory, "output");
@@ -71,7 +71,7 @@ function detectChanges(changedFile, filters) {
   execFileSync("bash", [path.join(repositoryRoot, ".github/actions/detect-changes/match.sh")], {
     env: {
       PATH: process.env.PATH,
-      EVENT_NAME: "pull_request",
+      EVENT_NAME: eventName,
       FILTERS: filters,
       FILES_LIST_PATH: list,
       GITHUB_OUTPUT: output,
@@ -184,3 +184,58 @@ test("a Lua file in any folder starts the contract tests", () => {
     }
   }
 });
+
+const contractsWorkflow = ".github/workflows/_pr-test-contracts.yml";
+for (const { script, group, usedFile, inQueue } of [
+  {
+    script: ".github/actions/repin-actions-lock/advance-live.test.sh",
+    group: "repin-actions-lock",
+    usedFile: ".github/actions/repin-actions-lock/relock.sh",
+    inQueue: false,
+  },
+  {
+    script: ".github/actions/zizmor/fleet-check.sh",
+    group: "zizmor-fleet",
+    usedFile: ".github/actions/zizmor/run.sh",
+    inQueue: true,
+  },
+  {
+    script: ".github/scripts/check-caller-settings.ts",
+    group: "caller-settings",
+    usedFile: "schemas/v1/automation.schema.json",
+    inQueue: true,
+  },
+]) {
+  test(`${path.basename(script)} runs for a changed file it uses and every day, ${inQueue ? "also" : "not"} in the merge queue`, () => {
+    const contractsJob = parseWorkflow(read(contractsWorkflow)).jobs["test-contracts"];
+    const liveStep = contractsJob.steps
+      .flatMap((step) => step.parallel ?? [step])
+      .find(({ run }) => run?.includes(script));
+    assert.ok(
+      liveStep,
+      `No step of ${contractsWorkflow} runs ${script}. Fix: add a step whose \`run\` starts it. Not a fix: removing this test.`,
+    );
+    for (const [eventName, changedFile, runs] of [
+      ["pull_request", usedFile, true],
+      ["pull_request", contractsWorkflow, true],
+      ["pull_request", ".github/actions/typos/run.sh", false],
+      ["schedule", "", true],
+      ["merge_group", usedFile, inQueue],
+    ]) {
+      const outputs = detectChanges(changedFile, jobFilters, eventName);
+      const contexts = {
+        github: { event_name: eventName },
+        inputs: outputs,
+        needs: { "detect-changes": { outputs } },
+      };
+      const isStarted = [jobs["test-contracts"], contractsJob, liveStep].every(
+        ({ if: condition = "true" }) => evaluate(condition, contexts),
+      );
+      assert.equal(
+        isStarted,
+        runs,
+        `${contractsWorkflow} ${runs ? "skips" : "runs"} ${script} on ${eventName} with the changed file "${changedFile}". It must run when a file it uses changes and in the daily run. In the merge queue only a check that protects the callers may run, not one that reads moving tags. Fix: correct the \`if\` of the step that runs it, the \`if\` of the test-contracts job in that file or in ${gate}, or the ${group} group in ${gate}. Not a fix: changing this table or removing the step.`,
+      );
+    }
+  });
+}

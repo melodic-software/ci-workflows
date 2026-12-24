@@ -117,6 +117,7 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   run_check "Windows repo path" "$HPP_WIN_REPO_BODY"
   run_check "Escaped Windows repo path" "$HPP_ESCAPED_WIN_REPO_BODY"
 
+  echo 'judged=true' >>"${GITHUB_OUTPUT:-/dev/null}"
   if [[ "$failed" -ne 0 ]]; then
     echo "::error::check-machine-paths: each file and line above holds a path that exists on one machine only. Fix: use a path relative to the repository, a variable such as \$HOME, or a placeholder such as <repo-root> or <user>. Not a fix: splitting or escaping the path to dodge the pattern, a $ALLOW_MARKER marker on a path that you can change, or excluding the file." >&2
     exit 1

@@ -688,6 +688,58 @@ test("a newly synced workflow brings what its ci-workflows action uses, whether 
   }
 });
 
+test("a newly synced workflow registers when ci-workflows main moves again during the run", (t) => {
+  const added = ".github/workflows/on-schedule.yml";
+  const latest = "3".repeat(40);
+  const result = advance(t, {
+    files: { [added]: `steps:\n  - uses: ${CI}\n` },
+    managedWorkflows: [added],
+    upstreamFromFirstReadOf: { [added]: { [CI]: { commit: latest, uses: [SETUP] } } },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, "");
+  assert.equal(result.output, "changed=true\nci-workflows-advanced=true\n");
+  assert.equal(
+    result.after,
+    renderLock({
+      workflows: { ...COMMITTED.workflows, [added]: [CI] },
+      dependencies: { ...COMMITTED.dependencies, [CI]: { commit: latest, uses: [SETUP] } },
+    }),
+  );
+});
+
+test("a synced workflow that cannot register is reported once and stays out of the lock", (t) => {
+  const added = ".github/workflows/on-schedule.yml";
+  const other = "other/tool@v1";
+  const result = advance(t, {
+    files: { [added]: `steps:\n  - uses: ${CI}\n  - uses: ${other}\n` },
+    managedWorkflows: [added],
+    upstream: { ...UPSTREAM, [other]: { commit: NEW } },
+  });
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(result.stderr.match(/registering the synced workflows changed more/gu)?.length, 1);
+  assert.match(result.output, /^failure-classes=untrusted-tag$/mu);
+  assert.match(result.output, /^ci-workflows-advanced=true$/mu);
+  assert.ok(!result.after.includes(added));
+});
+
+test("a refused ci-workflows head is tried and reported once while a synced workflow is added", (t) => {
+  const added = ".github/workflows/on-schedule.yml";
+  const other = "other/tool@v1";
+  const result = advance(t, {
+    files: { [added]: `steps:\n  - uses: ${CI}\n` },
+    managedWorkflows: [added],
+    upstream: {
+      ...UPSTREAM,
+      [CI]: { commit: NEW, uses: [SETUP, other] },
+      [other]: { commit: NEW },
+    },
+  });
+  assertBlocked(result, /changes more than melodic-software/u);
+  assert.equal(result.stderr.match(/changes more than melodic-software/gu).length, 1);
+  assert.match(result.output, /^failure-classes=lock-mismatch untrusted-tag$/mu);
+});
+
 test("a newly synced workflow registers while an official action ci-workflows uses still waits", (t) => {
   const added = ".github/workflows/on-schedule.yml";
   const result = advanceOfficial(

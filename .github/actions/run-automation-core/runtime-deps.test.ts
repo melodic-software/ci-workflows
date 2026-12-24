@@ -15,7 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { SIGNING_KEY_FINGERPRINT } from "../install-claude-code/install.cjs";
+import { RELEASE_SIGNER_FINGERPRINT } from "../install-claude-code/install.cjs";
 
 const ACTION_DIR = path.resolve(import.meta.dirname);
 const REPO_ROOT = path.resolve(ACTION_DIR, "../../..");
@@ -121,7 +121,7 @@ require("node:fs").writeFileSync(args[args.indexOf("-o") + 1], body);
       '[[ " $* " == *" --verify "* ]] || exit 0',
       '[[ -z "$FAKE_BAD_SIGNATURE" ]] || exit 1',
       "echo '[GNUPG:] GOODSIG x'",
-      `echo '[GNUPG:] VALIDSIG ${SIGNING_KEY_FINGERPRINT}'`,
+      `echo '[GNUPG:] VALIDSIG ${RELEASE_SIGNER_FINGERPRINT}'`,
       "",
     ].join("\n"),
     { mode: 0o755 },

@@ -21,6 +21,7 @@ count=$((count + 1))
 printf '%s\n' "$count" >"$CAPTURE_DIR/count"
 rm -f -- "$CAPTURE_DIR/.lock"
 printf '%s\0' "$@" >"$CAPTURE_DIR/$count.args"
+[[ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/editorconfig.ini" ]] || exit 99
 printf 'fake shellcheck invocation %s\n' "$count"
 # FAKE_STATUS applies to every invocation. With FAKE_STATUS_MATCH set to
 # `substring=code[,substring=code...]`, an invocation exits with the code of
@@ -430,6 +431,76 @@ if [[ ${#large_checked[@]} -ne 87 ]]; then
   exit 1
 fi
 printf 'PASS: files-from handles lists larger than the 128 KiB env limit (%s bytes)\n' "$large_bytes"
+
+refuses_editorconfig() {
+  local editorconfig="$1" content="$2" line="$3"
+  shift 3
+  printf '%b' "$content" >"$repository/$editorconfig"
+  run_without_tool 2 "::error::shellcheck: $editorconfig:$line can change the ShellCheck rules" "$@"
+  rm -f -- "$repository/$editorconfig"
+}
+
+for content in \
+  '[*.sh]\nindent_size = 2\n# shellcheck.disable = SC2086\n' \
+  'root = true\r\n[*]\r\n' \
+  '; root =\n\tRoot=FALSE\n' \
+  '\xef\xbb\xbfroot = true\n' \
+  '[*]\r\nroot = x\r\n' \
+  '# \xc0 la carte, \xc3\xa9 \xe0\xa0\x80 \xf0\x9f\x98\x80\n'; do
+  printf '%b' "$content" >"$repository/.editorconfig"
+  run_action 0 FILES=script.sh
+  load_args 1
+  assert_contains 'an .editorconfig without rule settings changes nothing' script.sh "${captured_args[@]}"
+done
+rm -f -- "$repository/.editorconfig"
+
+refuses_editorconfig .editorconfig '[*.sh]\n\t shellcheck.disable = SC2086\n' 2 FILES=script.sh
+refuses_editorconfig .editorconfig '[*]\nshellcheck.disable=all\n' 2 FILES=nested/tool.bash
+refuses_editorconfig nested/.editorconfig '[*]\nshellcheck.disable=all\n' 2 FILES=nested/tool.bash
+refuses_editorconfig .editorconfig '[*]\nshellcheck.disable=all\n' 2 PATHS=empty EXTRA_GLOBS=dot_bashrc
+for root in 'root =' '\tROOT = yes\r' 'root = true # top' '\v\xc2\xa0root=1'; do
+  refuses_editorconfig .editorconfig "\n$root\n[*]\n" 2 FILES=script.sh
+done
+refuses_editorconfig .editorconfig '\xef\xbb\xbf\nroot = x\n' 2 FILES=script.sh
+for overlong in '\xc1\xb3hellcheck.disable=all' '# \xc0\x8ashellcheck.disable=all' \
+  '\xe0\x81\xb3hellcheck.disable=all' '\xf0\x80\x81\xb3hellcheck.disable=all'; do
+  refuses_editorconfig .editorconfig "[*]\n$overlong\n" 2 FILES=script.sh
+done
+ln -s -- "$repository/nested" "$temporary_directory/link"
+refuses_editorconfig nested/.editorconfig '[*]\nshellcheck.disable=all\n' 2 FILES="$temporary_directory/link/tool.bash"
+printf '[*]\nshellcheck.disable=all\n' >"$temporary_directory/.editorconfig"
+run_without_tool 2 "::error::shellcheck: $(cd -- "$temporary_directory" && pwd -P)/.editorconfig:2 can change" FILES=script.sh
+printf 'root = false\n' >"$repository/.editorconfig"
+run_without_tool 2 "$(cd -- "$temporary_directory" && pwd -P)/.editorconfig:2 can change" FILES=script.sh
+printf 'Root = TRUE\r\n' >"$repository/.editorconfig"
+run_action 0 FILES=script.sh
+printf 'PASS: an .editorconfig above one with root = true has no effect\n'
+rm -f -- "$temporary_directory/.editorconfig" "$temporary_directory/link"
+
+printf '[*]\nshellcheck.disable=all\n' >"$repository/.editorconfig"
+for content in '[*]\nroot = true\n' '\xc2\xa0[*]\nroot = true\n' '\xef\xbb\xbfroot = true\n'; do
+  printf '%b' "$content" >"$repository/nested/.editorconfig"
+  run_without_tool 2 '::error::shellcheck: .editorconfig:2 can change the ShellCheck rules' FILES=nested/tool.bash
+done
+rm -f -- "$repository/.editorconfig" "$repository/nested/.editorconfig"
+
+newline_folder="$repository/newline/folder"$'\n::warning::spoofed\n'
+mkdir -p -- "$newline_folder"
+cp -- "$repository/script.sh" "$newline_folder/script.sh"
+printf '[*]\nshellcheck.disable=all\n' >"$newline_folder/.editorconfig"
+run_without_tool 2 '::error::shellcheck: newline/folder%0A::warning::spoofed%0A/.editorconfig:2 can change' PATHS=newline
+rm -rf -- "$repository/newline"
+printf 'PASS: an .editorconfig that can change the ShellCheck rules is refused\n'
+
+mkdir -- "$temporary_directory/config"
+printf '[*]\nshellcheck.disable=all\n' >"$temporary_directory/config/editorconfig.ini"
+run_action 0 FILES=script.sh XDG_CONFIG_HOME="$temporary_directory/config"
+printf 'PASS: ShellCheck does not see the global editorconfig.ini\n'
+
+printf '[*]\nshellcheck.disable=all\n' >"$repository/nested/.editorconfig"
+run_action 0 FILES=script.sh
+rm -f -- "$repository/nested/.editorconfig"
+printf 'PASS: an .editorconfig beside other scripts does not stop the check\n'
 
 run_without_tool 2 "shellcheck: find could not search an entry of 'paths'" PATHS=does-not-exist
 printf 'PASS: failing path discovery exits non-zero\n'

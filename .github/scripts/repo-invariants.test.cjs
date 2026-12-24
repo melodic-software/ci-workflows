@@ -6,6 +6,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { readAssignments } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -407,13 +408,13 @@ test("run-checks.yml wires all 10 static-analysis tools with automation.json abs
   const doc = parseWorkflow(raw);
   assert.equal(doc.on.workflow_call.inputs["options-json"]?.type, "string");
   assert.equal(doc.on.workflow_call.inputs["options-json"]?.default, "{}");
-  for (const [job, id, output, keys] of [
-    ["run-checks", "osv_scanner", "osv-scanner-options-json", ["OSV_SCANNER"]],
+  for (const [job, id, output, tools] of [
+    ["run-checks", "osv_scanner", "osv-scanner-options-json", ["osv-scanner"]],
     [
       "run-repo-code-checks",
       "static_analysis",
       "repo-code-static-analysis-options-json",
-      ["BIOME", "RUFF", "GOLANGCI", "KNIP", "AST_GREP", "TY", "HADOLINT", "YAMLLINT", "TOMBI"],
+      ["biome", "ruff", "golangci", "knip", "ast-grep", "ty", "hadolint", "yamllint", "tombi"],
     ],
   ]) {
     const steps = doc.jobs[job].steps;
@@ -427,12 +428,12 @@ test("run-checks.yml wires all 10 static-analysis tools with automation.json abs
     assert.equal(sa.env.CONFIG_PATH, `\${{ steps.opts.outputs.config-path }}`);
     assert.equal(sa.env.DETECT_RESULTS, `\${{ steps.detect.outputs.results || '{}' }}`);
     const stage = steps.find((step) => step.id === "stage-outcome");
-    for (const key of keys) {
-      const output = `${key.toLowerCase().replaceAll("_", "-")}-outcome`;
+    const staged = readAssignments(stage.with["computed-outcomes"]);
+    for (const tool of tools) {
       assert.equal(
-        stage.env[key],
-        `\${{ steps.${id}.outputs.${output} || steps.${id}.outcome }}`,
-        `${job}: stage-outcome env must forward ${key}`,
+        staged[tool],
+        `\${{ steps.${id}.outputs.${tool}-outcome || steps.${id}.outcome }}`,
+        `${job}: stage-outcome must forward ${tool}`,
       );
     }
   }

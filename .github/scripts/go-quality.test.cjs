@@ -185,9 +185,7 @@ test("golangci-lint checks the Linux and the Windows files in the Linux job", ()
   assert.equal(lintAction.env.GOOS, `\${{ inputs.goos }}`);
 });
 
-const goConvention = "docs/conventions/ecosystems/go.yaml";
 const goVersionOwners = new Set([
-  goConvention,
   ".github/actions/install-golangci-lint/action.yml",
   ".github/actions/run-govulncheck/action.yml",
 ]);
@@ -220,28 +218,6 @@ const secondGoPinsIn = (file, source) =>
   goVersionOwners.has(file) || /\.test\.[^/]+$/u.test(file)
     ? []
     : [...versionsIn(file, source), ...pinInputsIn(file, source)];
-
-test("the Go convention names the versions that the install actions pin", () => {
-  const pins = {
-    "golangci-lint": golangciAction.inputs.version.default,
-    govulncheck: parsedGovulnAction.inputs.version.default,
-  };
-  const conventionText = read(goConvention);
-  const toolPins = parseWorkflow(conventionText)["tool-pin"];
-  for (const [tool, version] of Object.entries(pins)) {
-    assert.equal(
-      toolPins[tool],
-      version,
-      `${goConvention}: tool-pin.${tool} differs from the install action's version default, ${version}. Fix: write ${version} here and in install-hint. Changing the action to match is not a fix.`,
-    );
-  }
-  for (const [, version] of conventionText.matchAll(versionNearTool)) {
-    assert.ok(
-      Object.values(pins).includes(version),
-      `${goConvention}: names Go tool version ${version}, which no install action pins. Fix: write the action's version default. Removing the version from this test is not a fix.`,
-    );
-  }
-});
 
 test("Go tool versions are pinned only by their install actions", () => {
   const secondPins = trackedFiles().flatMap((file) => secondGoPinsIn(file, read(file)));

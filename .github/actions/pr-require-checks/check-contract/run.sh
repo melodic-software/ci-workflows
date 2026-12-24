@@ -941,7 +941,7 @@ else
   if [[ "$linkage_result" == pass ]]; then
     echo 'check-contract: the PR body satisfies the issue-linkage contract.'
   fi
-  # shellcheck disable=SC2310 # a failed read simply means there is no comment to delete.
+  # shellcheck disable=SC2310 # false-positive: find_marker_comment returns its read failure, and the next run deletes the comment then.
   if find_marker_comment 2>/dev/null && [[ -n "$marker_comment_id" ]]; then
     best_effort 'deleting the linkage comment' delete_marker_comment
   fi

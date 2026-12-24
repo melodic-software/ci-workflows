@@ -11,6 +11,7 @@
       "CODEOWNERS",
       ".github/CODEOWNERS",
       "docs/CODEOWNERS",
+      "docs/conventions/source-control.yaml",
       ".github/version-bump/policy.yaml",
       ".github/workflows/on-pull-request-review.yml",
       ".github/workflows/pr-check-contract.yml",

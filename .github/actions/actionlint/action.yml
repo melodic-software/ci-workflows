@@ -21,17 +21,22 @@ inputs:
       Exact ShellCheck version used by actionlint for embedded bash/sh `run:`
       scripts. Kept in lockstep with the standalone ShellCheck action.
       Linux ARM64 runners install only the default, as with `version`.
-    default: 0.11.0
+    default: 0.12.0
   shellcheck-sha256:
     description: >-
       SHA-256 of ShellCheck's linux x86_64 release archive for
       `shellcheck-version`. Change together with that version.
-    default: b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6
+    default: 11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e
   options-json:
     description: >-
       Optional JSON object carrying kebab-case action options (paths,
       config-file, standards-ref, color).
     default: '{}'
+
+outputs:
+  judged:
+    description: "`true` when the check started. `false` after a failure means that a setup step failed and no code was judged."
+    value: ${{ steps.lint.outcome != 'skipped' }}
 
 runs:
   using: composite
@@ -82,7 +87,7 @@ runs:
       env:
         BIN: shellcheck
         SHA256: ${{ inputs.shellcheck-sha256 }}
-        SHA256_ARM64: 68a8133197a50beb8803f8d42f9908d1af1c5540d4bb05fdfca8c1fa47decefc
+        SHA256_ARM64: 67c620344c90f87fe229844d537bc45499c9e6bb93efeb136d0ccf05b6f51aed
         CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/shellcheck
         EVENT_NAME: ${{ github.event_name }}
         GITHUB_REF: ${{ github.ref }}
@@ -103,7 +108,7 @@ runs:
         URL: https://github.com/koalaman/shellcheck/releases/download/v${{ inputs.shellcheck-version }}/shellcheck-v${{ inputs.shellcheck-version }}.linux.x86_64.tar.gz
         SHA256: ${{ inputs.shellcheck-sha256 }}
         URL_ARM64: https://github.com/koalaman/shellcheck/releases/download/v${{ inputs.shellcheck-version }}/shellcheck-v${{ inputs.shellcheck-version }}.linux.aarch64.tar.gz
-        SHA256_ARM64: 68a8133197a50beb8803f8d42f9908d1af1c5540d4bb05fdfca8c1fa47decefc
+        SHA256_ARM64: 67c620344c90f87fe229844d537bc45499c9e6bb93efeb136d0ccf05b6f51aed
         BIN: shellcheck
         ARCHIVE_MEMBER: shellcheck-v${{ inputs.shellcheck-version }}/shellcheck
         ASSET_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/shellcheck
@@ -122,6 +127,7 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
     - name: Lint workflows
+      id: lint
       shell: bash
       env:
         PATHS: ''

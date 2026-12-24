@@ -62,6 +62,7 @@ export {
   parseStageConfigurations,
 } from "./stage-parsers.ts";
 export {
+  CHECKS_WITH_EXCLUSIONS,
   FILE_SCOPED_STATIC_ANALYSIS_TOOLS,
   requireStaticAnalysisExclusions,
 } from "./static-analysis-parsers.ts";

@@ -42,6 +42,7 @@ const POLICY_SELF_EDIT_PATTERNS: readonly RegExp[] = Object.freeze([
   /(?:^|\/)REVIEW-POLICY\.md$/iu,
   /^REVIEW\.md$/iu,
   /^(?:\.github\/|docs\/)?CODEOWNERS$/iu,
+  /^docs\/conventions\/source-control\.yaml$/iu,
 ]);
 
 const RED_MAIN_REVERT_BRANCH_RE = /^red-main-revert\/[0-9a-f]{7,40}$/u;

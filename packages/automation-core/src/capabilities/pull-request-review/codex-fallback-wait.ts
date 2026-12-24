@@ -1,4 +1,5 @@
-import { CODEX_BOT_USER_ID, CODEX_BOT_USER_LOGIN, SHA_PATTERN } from "#shared/kernel/index.ts";
+import { CODEX_BOT_USER_ID, CODEX_BOT_USER_LOGIN } from "#shared/code-hosting/index.ts";
+import { SHA_PATTERN } from "#shared/kernel/index.ts";
 
 import {
   type CodexCommentInput,

@@ -119,6 +119,19 @@ test("_execute-agent.yml installs requested check tools via run-automation-core 
   fs.writeFileSync(path.join(repo, "tracked.txt"), "after\n");
   fs.writeFileSync(path.join(repo, "added.txt"), "new\n");
 
+  const planted = path.join(root, "planted-ran");
+  const plant = path.join(root, "plant.sh");
+  fs.writeFileSync(plant, `#!/bin/sh\necho "$0" >>'${planted}'\ncat\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(repo, ".gitattributes"), "*.txt filter=planted diff=planted\n");
+  for (const [key, value] of [
+    ["filter.planted.clean", plant],
+    ["diff.planted.command", plant],
+    ["core.fsmonitor", plant],
+  ]) {
+    git(repo, "config", key, value);
+  }
+  fs.copyFileSync(plant, path.join(repo, ".git", "hooks", "post-index-change"));
+
   const exportStep = steps.find((s) => s.id === "export-patch");
   const output = path.join(root, "github-output");
   assert.equal(exportStep.uses, "$/.github/actions/run-automation-script");
@@ -145,6 +158,7 @@ test("_execute-agent.yml installs requested check tools via run-automation-core 
   assert.match(patch, /^diff --git a\/added\.txt b\/added\.txt$/mu);
   assert.match(patch, /^diff --git a\/tracked\.txt b\/tracked\.txt$/mu);
   assert.doesNotMatch(patch, /\.automation-context/u);
+  assert.equal(fs.existsSync(planted), false, "nothing planted in .git ran");
 });
 
 test("_execute-agent.yml clears the context folder right before it stages the context", () => {

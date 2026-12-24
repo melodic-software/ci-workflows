@@ -1,0 +1,16 @@
+enabled: true
+globs: [".github/**", "PSScriptAnalyzerSettings.psd1"]
+build-cmd: null
+test-cmd: null
+check-cmd: 'rc=0; check-jsonschema --builtin-schema vendor.github-actions .github/actions/*/action.yml .github/actions/*/*/action.yml || rc=1; bash .github/scripts/composite-run-shellcheck.sh || rc=1; pwsh -NoProfile -File .github/scripts/Invoke-CompositeRunPssa.ps1 || rc=1; policy="$(mktemp -d)"; STANDARDS_DIR="$policy" node .github/scripts/check-workflow-call-surface.cjs origin/main melodic-software/ci-workflows || rc=1; rm -rf -- "$policy"; test "$rc" -eq 0'
+fix-cmd: null
+code-fix-cmd: null
+requires:
+  check-cmd:
+    - name: the tools that check the actions and their callers
+      probe: 'command -v check-jsonschema && command -v shellcheck && command -v pwsh && command -v node && command -v gh && yq --version | grep -qF mikefarah'
+      hint: "install check-jsonschema at the version default of .github/actions/check-jsonschema/action.yml, shellcheck, pwsh, node, gh and the mikefarah yq"
+    - name: the PSScriptAnalyzer module at the version that CI uses
+      probe: 'V="$(yq -er ''.inputs["analyzer-version"].default'' .github/actions/psscriptanalyzer/action.yml)" pwsh -NoProfile -Command ''exit [int](-not (Get-Module -ListAvailable PSScriptAnalyzer | Where-Object Version -eq $env:V))'''
+      hint: "in pwsh, run Install-PSResource PSScriptAnalyzer -Version <the analyzer-version default of .github/actions/psscriptanalyzer/action.yml>"
+notes: "The checks of the composite actions and of the callers of the shared workflows that only this repository runs. For a finding in the PowerShell or shell of a run block, correct the code in action.yml. check-workflow-call-surface.cjs compares the last commit with origin/main, not the working tree, so fetch and commit first; it needs the network, and a signed-in gh when a workflow or action changed. Not a fix for any of them: leaving the file out of the check, a SuppressMessage attribute, or an exclusion in PSScriptAnalyzerSettings.psd1."

@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+
+import { DEPENDABOT_USER_ID, DEPENDABOT_USER_LOGIN } from "#automation-core/code-hosting";
 
 import {
   isTrustedAccount,
@@ -13,33 +15,6 @@ import { resolveDependabotReview } from "./dependabot-review.mjs";
 import { standardsSyncNeedsReview } from "./standards-sync-review.mjs";
 
 const STANDARDS_POLICY_PATH = "components/dependabot-policy/policy.json";
-const KERNEL_DOMAIN_VALUES_REL = path.join(
-  "packages",
-  "automation-core",
-  "src",
-  "shared",
-  "kernel",
-  "domain-values.ts",
-);
-
-function findDomainValuesModulePath(startDir) {
-  let cursor = path.resolve(startDir);
-  while (true) {
-    const candidate = path.join(cursor, KERNEL_DOMAIN_VALUES_REL);
-    if (existsSync(candidate)) return candidate;
-    const parent = path.dirname(cursor);
-    if (parent === cursor) {
-      throw new Error(`Unable to locate ${KERNEL_DOMAIN_VALUES_REL}`);
-    }
-    cursor = parent;
-  }
-}
-
-const { BOT_ACTORS, DEPENDABOT_USER_ID } = await import(
-  pathToFileURL(findDomainValuesModulePath(import.meta.dirname)).href
-);
-
-const DEPENDABOT_LOGIN = BOT_ACTORS.DEPENDABOT.login;
 const RELEASE_BOT_LOGIN = "melodic-release[bot]";
 const STANDARDS_SYNC_BOT_LOGIN = "melodic-standards-sync[bot]";
 const STANDARDS_SYNC_STOP = "standards-sync-bot-pr";
@@ -193,8 +168,8 @@ export function evaluateReviewTrigger(options) {
     return { proceed: false, reason: STANDARDS_SYNC_STOP };
   }
 
-  const isDependabotSender = senderLogin === DEPENDABOT_LOGIN;
-  const isDependabotAuthor = authorLogin === DEPENDABOT_LOGIN;
+  const isDependabotSender = senderLogin === DEPENDABOT_USER_LOGIN;
+  const isDependabotAuthor = authorLogin === DEPENDABOT_USER_LOGIN;
   const senderId = payload.sender?.id;
   const authorId = pr.user?.id;
   const hasTrustedDependabotIds =

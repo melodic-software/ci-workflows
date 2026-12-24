@@ -26,11 +26,11 @@ function placeOfUnexpectedCharacter(text: string): string {
   return `line ${lines.length} column ${lines.at(-1)?.length}`;
 }
 
-function describeSyntaxError(text: string): { found: string; fix: string } {
+function describeSyntaxError(text: string, emptyDocument: string): { found: string; fix: string } {
   if (text.trim() === "") {
     return {
       found: "an empty file",
-      fix: 'write {"schemaVersion": 1} and the settings that the repository needs',
+      fix: `write ${emptyDocument} and the settings that the repository needs`,
     };
   }
   if (text.startsWith(BYTE_ORDER_MARK)) {
@@ -48,7 +48,7 @@ function describeSyntaxError(text: string): { found: string; fix: string } {
   };
 }
 
-export function invalidJsonMessage(text: string): string {
-  const { found, fix } = describeSyntaxError(text);
+export function invalidJsonMessage(text: string, emptyDocument = '{"schemaVersion": 1}'): string {
+  const { found, fix } = describeSyntaxError(text, emptyDocument);
   return `Expected valid JSON, found ${found}. Fix: ${fix}. Not a fix: deleting the file, because the defaults then apply`;
 }

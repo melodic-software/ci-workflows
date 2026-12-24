@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { STATIC_ANALYSIS_TOOLS } from "#automation-core/checks";
+import { invalidJsonMessage } from "#automation-core/config/json-syntax";
 
 import { MODES_BY_STRICTNESS } from "../../resolve-run-checks-options/strictest-settings.ts";
 import { BASE_FILE_UNREADABLE, isSameContent, readBaseFile, repoPrefix } from "./git-snapshots.mjs";
@@ -10,7 +11,7 @@ export function normalizeModeValue(mode) {
   return MODES_BY_STRICTNESS.find((known) => known === mode);
 }
 
-export function parseRatchets(document) {
+function parseRatchets(document) {
   const tools = document?.tools;
   if (!tools || typeof tools !== "object") return {};
   return Object.fromEntries(
@@ -26,6 +27,8 @@ export function parseRatchets(document) {
   );
 }
 
+export const RATCHETS_FORMAT = { parse: parseRatchets, emptyDocument: '{"tools": {}}' };
+
 export function rejectRatchetModes(ratchets, configPath) {
   const tools = STATIC_ANALYSIS_TOOLS.filter((tool) => ratchets[tool]?.hasMode);
   if (tools.length === 0) return;
@@ -34,11 +37,12 @@ export function rejectRatchetModes(ratchets, configPath) {
   );
 }
 
-export function parseJson(content, source) {
+export function parseJson(content, source, emptyDocument) {
+  const text = content.toString("utf8");
   try {
-    return JSON.parse(content.toString("utf8"));
-  } catch (error) {
-    throw new Error(`${source} is not valid JSON: ${error.message}`);
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`${source}: ${invalidJsonMessage(text, emptyDocument)}`);
   }
 }
 
@@ -47,9 +51,9 @@ function readHeadFile(rootDir, configPath) {
   return fs.existsSync(file) ? fs.readFileSync(file) : null;
 }
 
-export function readBaseAndHead(rootDir, configPath, snapshot, parse, log) {
+export function readBaseAndHead(rootDir, configPath, snapshot, { parse, emptyDocument }, log) {
   const headContent = readHeadFile(rootDir, configPath);
-  const head = headContent && parse(parseJson(headContent, configPath));
+  const head = headContent && parse(parseJson(headContent, configPath, emptyDocument));
   if (!snapshot.baseRef) return { base: head, head };
   if (!snapshot.resolvedBaseRef) {
     throw new Error(
@@ -70,7 +74,7 @@ export function readBaseAndHead(rootDir, configPath, snapshot, parse, log) {
     );
   }
   try {
-    return { base: parse(parseJson(baseContent, source)), head };
+    return { base: parse(parseJson(baseContent, source, emptyDocument)), head };
   } catch (error) {
     log(
       `[warn] ${error.message}. The limits of this change apply alone until a corrected file merges.`,

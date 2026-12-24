@@ -13,10 +13,16 @@ inputs:
     required: false
     default: .
 
+outputs:
+  judged:
+    description: "`true` when tsc ran to its end. `false` after a failure means that no code was judged."
+    value: ${{ steps.typecheck.outputs.judged || 'false' }}
+
 runs:
   using: composite
   steps:
     - name: Run TypeScript typecheck
+      id: typecheck
       shell: bash
       env:
         TSC_PROJECT: ${{ inputs.project }}

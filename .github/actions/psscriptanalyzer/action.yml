@@ -31,6 +31,14 @@ inputs:
       Path substrings to skip, space-separated (e.g. intentionally-bad
       fixtures). The .git directory is always skipped.
     default: ''
+  exclusions:
+    description: >-
+      JSON list of `{"glob", "rule", "reason"}` objects, as in `exclude` under
+      `checks.staticAnalysis.tools.psscriptanalyzer` of `automation.json`.
+      Without `rule` the files are not analyzed; with it only that rule is left
+      out in them; a parse error is not a rule. Globs start at the repository
+      root.
+    default: ''
   fail-on-no-files:
     description: >-
       Fail (exit 1) when no .ps1/.psm1/.psd1 files are found besides the
@@ -42,6 +50,11 @@ inputs:
   analyzer-version:
     description: Exact PSScriptAnalyzer version to install and require.
     default: 1.25.0
+
+outputs:
+  judged:
+    description: "`true` when the check started. `false` after a failure means that a setup step failed and no code was judged."
+    value: ${{ steps.analyze-on-base.outcome == 'failure' || steps.analyze.outcome != 'skipped' }}
 
 runs:
   using: composite
@@ -70,6 +83,7 @@ runs:
         echo "path=$path" >>"$GITHUB_OUTPUT"
 
     - name: Analyze with the settings from before this change
+      id: analyze-on-base
       if: ${{ steps.base-settings.outputs.path != '' }}
       shell: pwsh
       env:
@@ -77,6 +91,7 @@ runs:
         STANDARDS: ''
         SETTINGS: ${{ steps.base-settings.outputs.path }}
         EXCLUDE: ${{ inputs.exclude }}
+        EXCLUSIONS: ${{ inputs.exclusions }}
         FAIL_ON_NO_FILES: ${{ inputs.fail-on-no-files }}
         REQUIRED: ${{ inputs.analyzer-version }}
         ACTION_PATH: ${{ github.action_path }}
@@ -92,12 +107,14 @@ runs:
         ref: ${{ inputs.standards-ref }}
 
     - name: Analyze
+      id: analyze
       shell: pwsh
       env:
         PATHS: ${{ inputs.paths }}
         STANDARDS: ${{ steps.standards.outputs.path }}
         SETTINGS: ${{ inputs.settings }}
         EXCLUDE: ${{ inputs.exclude }}
+        EXCLUSIONS: ${{ inputs.exclusions }}
         FAIL_ON_NO_FILES: ${{ inputs.fail-on-no-files }}
         REQUIRED: ${{ inputs.analyzer-version }}
         ACTION_PATH: ${{ github.action_path }}

@@ -354,7 +354,7 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
     }).proceed,
     false,
   );
-  const { DEPENDABOT_USER_ID } = await import("#automation-core/types");
+  const { DEPENDABOT_USER_ID } = await import("#automation-core/code-hosting");
   const dependabotTarget = ({ userId = DEPENDABOT_USER_ID, baseRef = "main" } = {}) =>
     evaluateReviewTrigger({
       eventName: "pull_request_target",

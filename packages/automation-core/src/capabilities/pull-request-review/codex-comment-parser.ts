@@ -1,4 +1,5 @@
-import { CODEX_BOT_USER_LOGIN, isPlainObject, SHA_PATTERN } from "#shared/kernel/index.ts";
+import { CODEX_BOT_USER_LOGIN } from "#shared/code-hosting/index.ts";
+import { isPlainObject, SHA_PATTERN } from "#shared/kernel/index.ts";
 
 export const DEFAULT_CODEX_BOT_LOGIN = CODEX_BOT_USER_LOGIN;
 

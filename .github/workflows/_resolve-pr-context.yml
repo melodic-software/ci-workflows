@@ -434,7 +434,7 @@ jobs:
           merge-base: ${{ steps.git-diff.outputs.merge-base }}
           options-json: ${{ format('{{"base-ref":{0},"dependabot-tier":{1},"merge-risk-tier":{2},"code-incremental-config":{3},"sec-incremental-config":{4},"code-stage-config":{5},"sec-stage-config":{6},"provider":{7},"harness":{8},"model":{9},"effort":{10},"partition-matrix":{11}}}', toJSON(steps.fetch.outputs.base-ref), toJSON(steps.fetch.outputs.is-dependabot == 'true' && 'review' || 'not-dependabot'), toJSON(steps.risk.outputs.merge-risk-tier), toJSON(steps.stage-configs.outputs.code-incremental-config), toJSON(steps.stage-configs.outputs.sec-incremental-config), toJSON(steps.stage-configs.outputs.code-stage-config), toJSON(steps.stage-configs.outputs.sec-stage-config), toJSON(steps.opts.outputs.provider), toJSON(steps.opts.outputs.harness), toJSON(steps.opts.outputs.model), toJSON(steps.opts.outputs.effort), toJSON(steps.partition.outputs.partition-matrix)) }}
 
-      - name: Collect standards, classify Dependabot, and upload context
+      - name: Classify Dependabot and upload context
         id: dependabot
         uses: $/.github/actions/publish-pr-context
         with:

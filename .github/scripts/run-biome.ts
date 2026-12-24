@@ -20,7 +20,7 @@ const USAGE =
   "npm removes the first --, so a pathspec needs the second one.";
 const RUNS_ON_EVERY_FILE = "because Biome then runs on every tracked file";
 const CHECKED_FILES =
-  "Biome checks only JS, TS, CSS and JSON files here, and no lockfile or Biome configuration: leave out the path of any other file.";
+  "Biome checks only JS, TS, CSS, HTML and JSON files here, and no lockfile or Biome configuration: leave out the path of any other file.";
 const OPTIONS_THAT_REPLACE_PATHS = ["--staged", "--changed"];
 const EXCLUDE_PATHSPEC = /^:(?:\/*[!^]|\((?:[^)]*,)?exclude[,)])/u;
 
@@ -125,15 +125,15 @@ export function runBiome({ rootDir, standardsDir, args, env = process.env }: Bio
       .split("\0")
       .filter((file) => BIOME_PATTERN.test(file));
   const files = chooseFiles(rootDir, listFiles, pathspecs);
-  const { cmd, configPaths } = resolveBiomeInvocation(rootDir, standardsDir, env);
-  if (!configPaths.some((file) => file.startsWith(standardsDir + path.sep))) {
+  const invocation = resolveBiomeInvocation(rootDir, standardsDir, env);
+  if (!invocation.configPaths.some((file) => file.startsWith(standardsDir + path.sep))) {
     throw new Error(
       `${standardsDir} holds no Biome rules. Fix: set STANDARDS_DIR to a checkout of melodic-software/standards. Not a fix: copying the rules into biome.json.`,
     );
   }
   if (files.length === 0) return 0;
-  return withLayeredConfig(rootDir, configPaths, (configPath) => {
-    const [command = "", ...commandArgs] = cmd;
+  return withLayeredConfig(rootDir, invocation, (configPath: string) => {
+    const [command = "", ...commandArgs] = invocation.cmd;
     const startBiome = (ownArgs: readonly string[], stdio: StdioOptions) => {
       const run = spawnSync(
         command,

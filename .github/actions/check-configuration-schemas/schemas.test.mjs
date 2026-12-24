@@ -139,7 +139,7 @@ test("a config that the lanes can load passes, also when only .github has one", 
 });
 
 test("automation.json is checked when the config path names an absent file", () => {
-  const step = action.runs.steps.find(({ id }) => id === "automation_config");
+  const step = action.runs.steps.find(({ id }) => id === "automation_config_load");
   assert.ok(step.if.includes("'automation.json', '.github/automation.json'"));
   const { passed, log } = loadAsLanesDo(
     {
@@ -213,12 +213,28 @@ test("a line break in the config cannot start a log line", () => {
   assert.doesNotMatch(log, /^::error::/mu);
 });
 
+test("the validator, which prints refused values, starts only after the loader accepts the file", () => {
+  const ids = action.runs.steps.map(({ id }) => id);
+  assert.ok(ids.indexOf("automation_config_load") < ids.indexOf("automation_config"));
+  const { if: condition } = action.runs.steps.find(({ id }) => id === "automation_config");
+  assert.equal(condition, `\${{ steps.automation_config_load.outcome == 'success' }}`);
+  const { passed, log } = loadAsLanesDo({
+    "automation.json": JSON.stringify({
+      schemaVersion: 1,
+      conventions: { standardsRepository: "pasted-token-value" },
+    }),
+  });
+  assert.equal(passed, false);
+  assert.match(log, /conventions\.standardsRepository/u);
+  assert.doesNotMatch(log, /pasted-token-value/u);
+});
+
 test("each file kind has its own outcome and none can stop the others", () => {
   const checks = action.runs.steps.slice(0, -1);
   assert.deepEqual(
     Object.values(action.outputs).map(({ value }) => value),
     [
-      `\${{ steps.automation_config.outcome == 'success' && steps.automation_config_load.outcome || steps.automation_config.outcome }}`,
+      `\${{ steps.automation_config_load.outcome == 'success' && steps.automation_config.outcome || steps.automation_config_load.outcome }}`,
       `\${{ steps.dependabot_config.outcome }}`,
       `\${{ steps.workflows.outcome }}`,
     ],

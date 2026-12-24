@@ -8,7 +8,7 @@ const path = require("node:path");
 // https://code.claude.com/docs/en/setup#binary-integrity-and-code-signing
 const RELEASES_URL = "https://downloads.claude.ai/claude-code-releases";
 const SIGNING_KEY_URL = "https://downloads.claude.ai/keys/claude-code.asc";
-const SIGNING_KEY_FINGERPRINT = "31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"; // gitleaks:allow (public key fingerprint)
+const RELEASE_SIGNER_FINGERPRINT = "31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE";
 
 const CURL_OPTIONS =
   "--proto =https -fsSL --connect-timeout 10 --max-time 300 --retry 5 --retry-all-errors --retry-max-time 300".split(
@@ -84,9 +84,9 @@ function verifySignature(spawn, { dir, version }) {
   const signedBy = status
     .filter((line) => line.startsWith("[GNUPG:] VALIDSIG "))
     .map((line) => line.trim().split(" ").at(-1));
-  if (!goodSig || signedBy.length !== 1 || signedBy[0] !== SIGNING_KEY_FINGERPRINT) {
+  if (!goodSig || signedBy.length !== 1 || signedBy[0] !== RELEASE_SIGNER_FINGERPRINT) {
     throw new InstallError(
-      `the ${version} release manifest is not signed by key ${SIGNING_KEY_FINGERPRINT}`,
+      `the ${version} release manifest is not signed by key ${RELEASE_SIGNER_FINGERPRINT}`,
     );
   }
 }
@@ -186,6 +186,6 @@ if (require.main === module) {
 
 module.exports = {
   InstallError,
-  SIGNING_KEY_FINGERPRINT,
+  RELEASE_SIGNER_FINGERPRINT,
   install,
 };

@@ -29,6 +29,11 @@ inputs:
     description: Exact Python patch version uv provisions for the ephemeral tool environment.
     default: '3.14.11'
 
+outputs:
+  judged:
+    description: "`true` when the check started. `false` after a failure means that a setup step failed and no code was judged."
+    value: ${{ steps.type-check.outcome != 'skipped' }}
+
 runs:
   using: composite
   steps:
@@ -38,6 +43,7 @@ runs:
         python-version: ${{ inputs.python-version }}
 
     - name: Type-check
+      id: type-check
       shell: bash
       env:
         PATHS: ${{ inputs.paths }}

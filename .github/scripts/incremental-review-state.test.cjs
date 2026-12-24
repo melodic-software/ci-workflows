@@ -91,6 +91,8 @@ test("computeReviewPolicyDigest invalidates on any policy, prompt, schema, threa
     codeSchema: '{"type":"object"}',
     securitySchema: '{"type":"object"}',
     ownerThreatModel: "threat model v1",
+    policyContext: "policy context v1",
+    reviewCriteria: "review criteria v1",
     ciWorkflowsSha: "a".repeat(40),
     mergeBase: "b".repeat(40),
   };
@@ -106,6 +108,8 @@ test("computeReviewPolicyDigest invalidates on any policy, prompt, schema, threa
     ["codeSchema", '{"type":"object","additionalProperties":false}'],
     ["securitySchema", '{"type":"object","additionalProperties":false}'],
     ["ownerThreatModel", "threat model v2"],
+    ["policyContext", "policy context v2"],
+    ["reviewCriteria", "review criteria v2"],
     ["ciWorkflowsSha", "c".repeat(40)],
     ["mergeBase", "d".repeat(40)],
   ]) {
@@ -186,6 +190,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
   };
   fs.writeFileSync(path.join(ctxDir1, "partition-summary.json"), JSON.stringify(summaryR1));
   fs.writeFileSync(path.join(ctxDir1, "owner-threat-model.md"), "Owner threat model\n");
+  fs.writeFileSync(path.join(ctxDir1, "org-review.md"), "Criteria\n");
 
   const r1Outputs = {};
   const incCfg = JSON.stringify({
@@ -289,6 +294,10 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
   fs.mkdirSync(path.join(partDir2, "02"), { recursive: true });
   fs.mkdirSync(ctxDir2, { recursive: true });
   fs.writeFileSync(path.join(ctxDir2, "owner-threat-model.md"), "Owner threat model\n");
+  for (const dir of [ctxDir2, partDir2]) {
+    fs.writeFileSync(path.join(dir, "org-review.md"), "Criteria\n");
+    fs.writeFileSync(path.join(dir, "glossary.md"), "Terms\n");
+  }
   fs.writeFileSync(
     path.join(ctxDir2, "partition-summary.json"),
     JSON.stringify({
@@ -423,6 +432,10 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
       .follow_up_mode,
     "blocking-only",
   );
+  for (const dir of [ctxDir2, partDir2]) {
+    assert.equal(fs.readFileSync(path.join(dir, "org-review.md"), "utf8"), "Criteria\n");
+    assert.equal(fs.readFileSync(path.join(dir, "glossary.md"), "utf8"), "Terms\n");
+  }
 
   const outDir2 = path.join(tmp, "r2-out");
   fs.mkdirSync(outDir2, { recursive: true });
@@ -481,7 +494,7 @@ test("fetchPrMetadataAndThreads enforces zero-magic-ID Dependabot pull_request_t
     ".github/scripts/automation-pr-review-ops.mjs",
   );
   const { DEPENDABOT_USER_ID, BOT_ACTORS } = await loadEsm(
-    "packages/automation-core/src/shared/kernel/index.ts",
+    "packages/automation-core/src/shared/code-hosting/index.ts",
   );
   const tmp = makeTemporaryDirectory("prt-guard-");
 
@@ -585,7 +598,7 @@ test("zero-trust review workflows enforce cache-mode: none and never use actions
   }
 });
 
-test("resolveIncrementalReviewState binds policy_digest to resolved stage configs, overrides, and selected prompt content", async () => {
+test("resolveIncrementalReviewState binds policy_digest to resolved stage configs, overrides, selected prompt content, and the staged policy files", async () => {
   const { resolveIncrementalReviewState } = await loadEsm(
     ".github/scripts/automation-pr-review-state.mjs",
   );
@@ -665,6 +678,16 @@ test("resolveIncrementalReviewState binds policy_digest to resolved stage config
   assert.notEqual(baseline, changedModel);
   assert.notEqual(baseline, changedOverride);
   assert.notEqual(baseline, changedPromptBody);
+
+  for (const file of ["owner-threat-model.md", "policy-context.md", "org-review.md"]) {
+    const unstaged = await runDigest();
+    fs.writeFileSync(path.join(contextDir, file), "Rules v1\n", "utf8");
+    const first = await runDigest();
+    assert.notEqual(first, unstaged, `staging ${file} must change policy_digest`);
+    assert.equal(await runDigest(), first, `an unchanged ${file} must keep policy_digest`);
+    fs.writeFileSync(path.join(contextDir, file), "Rules v2\n", "utf8");
+    assert.notEqual(await runDigest(), first, `a changed ${file} must change policy_digest`);
+  }
 
   const resolveWf = fs.readFileSync(
     path.join(REPO_ROOT, ".github/workflows/_resolve-pr-context.yml"),

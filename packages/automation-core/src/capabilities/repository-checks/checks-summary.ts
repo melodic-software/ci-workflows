@@ -47,28 +47,44 @@ export interface ChecksOutcomeResult {
   readonly summaryMarkdown: string;
 }
 
+const NOT_JUDGED = "not-judged";
+const FAILING_OUTCOMES: readonly string[] = ["failure", "cancelled", NOT_JUDGED];
+
+const normalizeOutcome = (outcome: string | undefined) =>
+  (typeof outcome === "string" && outcome.trim().toLowerCase()) || "not-run";
+
+function describeFailures(
+  judgedChecks: readonly string[],
+  stoppedChecks: readonly string[],
+): string {
+  const sentences: string[] = [];
+  if (judgedChecks.length > 0) {
+    sentences.push(
+      `Failed: ${judgedChecks.join(", ")}. Open the step of each check named here and fix what its error names: the lines it reports, or the cause that stopped it. Not a fix: switching the check off, raising its limit, or adding an exclusion or suppression.`,
+    );
+  }
+  if (stoppedChecks.length > 0) {
+    sentences.push(
+      `Stopped before judging any code: ${stoppedChecks.join(", ")}. Open the step of each check named here and correct the cause that its error names. After a failed download or an internal error of the runner, re-run the failed jobs. Not a fix: switching the check off.`,
+    );
+  }
+  return sentences.join(" ");
+}
+
 export function evaluateChecksOutcome({
   configPath = DEFAULT_CONFIG_PATH,
   outcomes,
 }: EvaluateChecksOutcomeParams): ChecksOutcomeResult {
-  const entries = Object.entries(outcomes);
-  const failedChecks: string[] = [];
-  let passedCount = 0;
-  let skippedCount = 0;
-
-  for (const [name, rawOutcome] of entries) {
-    const normalized =
-      typeof rawOutcome === "string" && rawOutcome.trim() !== ""
-        ? rawOutcome.trim().toLowerCase()
-        : "not-run";
-    if (normalized === "failure" || normalized === "cancelled") {
-      failedChecks.push(name);
-    } else if (normalized === "success") {
-      passedCount += 1;
-    } else {
-      skippedCount += 1;
-    }
-  }
+  const entries = Object.entries(outcomes).map(
+    ([name, outcome]) => [name, normalizeOutcome(outcome)] as const,
+  );
+  const namesWith = (wanted: readonly string[]) =>
+    entries.filter(([, outcome]) => wanted.includes(outcome)).map(([name]) => name);
+  const failedChecks = namesWith(FAILING_OUTCOMES);
+  const stoppedChecks = namesWith([NOT_JUDGED]);
+  const judgedChecks = failedChecks.filter((name) => !stoppedChecks.includes(name));
+  const passedCount = namesWith(["success"]).length;
+  const skippedCount = entries.length - failedChecks.length - passedCount;
 
   const outcome: "success" | "failure" = failedChecks.length === 0 ? "success" : "failure";
   const report: StageReport = Object.freeze({
@@ -90,7 +106,9 @@ export function evaluateChecksOutcome({
             failedChecks.map((name) =>
               Object.freeze({
                 severity: CHECK_SEVERITIES.ERROR,
-                message: `check '${name}' failed`,
+                message: stoppedChecks.includes(name)
+                  ? `check '${name}' stopped before it judged any code`
+                  : `check '${name}' failed`,
               }),
             ),
           ),
@@ -101,10 +119,7 @@ export function evaluateChecksOutcome({
   return Object.freeze({
     outcome,
     failedChecks: Object.freeze(failedChecks),
-    failureMessage:
-      failedChecks.length === 0
-        ? ""
-        : `Failed: ${failedChecks.join(", ")}. Open the step of each check named here and fix the lines it reports. Not a fix: switching the check off, raising its limit, or adding an exclusion or suppression.`,
+    failureMessage: describeFailures(judgedChecks, stoppedChecks),
     report,
     summaryMarkdown: renderStageStepSummary(report),
   });

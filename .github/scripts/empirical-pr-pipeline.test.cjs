@@ -196,6 +196,7 @@ test("new Wave 1A workflows satisfy line limits and set timeouts, and recover-re
     "workflow-name",
     "close-cleared",
     "options-json",
+    "verify-proceed",
   ]);
   assert.equal(recoverDoc.on.workflow_call.inputs["close-cleared"].type, "boolean");
 });

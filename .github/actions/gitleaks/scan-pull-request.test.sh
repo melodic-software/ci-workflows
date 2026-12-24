@@ -56,6 +56,20 @@ check() {
   echo "ok: $name"
 }
 
+check_whole_history() {
+  local name="$1" status=0
+  output="$(
+    cd -- "$origin"
+    env EVENT_NAME=schedule CONFIG=.gitleaks.toml GITHUB_WORKSPACE="$origin" PATH_TO_SCAN=. SCAN_MODE=git \
+      REDACT=true TIME_LIMIT=60s bash "$action_dir/scan.sh" 2>&1
+  )" || status=$?
+  if [[ "$status" != 1 ]]; then
+    printf '%s: expected exit 1, got %s\n%s\n' "$name" "$status" "$output" >&2
+    exit 1
+  fi
+  echo "ok: $name"
+}
+
 expect_output() {
   [[ "$output" == *"$1"* ]] || {
     printf 'missing from the output: %s\n%s\n' "$1" "$output" >&2
@@ -96,7 +110,41 @@ commit_settings "token = $secret" 'resolve the conflict with a secret'
 leaking_sha="$(git -C "$origin" rev-parse HEAD)"
 commit_settings 'token = from-the-environment' 'remove the secret'
 check 'a secret that a merge commit adds and a later commit removes fails' 1
-expect_output "in commit $leaking_sha."
+expect_output "file=settings.txt,line=1::Secret detected by Gitleaks (rule: github-pat) in commit $leaking_sha."
+check_whole_history 'a scheduled scan finds a secret that a merge commit adds'
+expect_output "file=settings.txt,line=1::Secret detected by Gitleaks (rule: github-pat) in commit $leaking_sha."
+
+git -C "$origin" reset -q --hard "$base_sha"
+git -C "$origin" checkout -q -b leaking
+commit_settings "token = $secret" 'add a secret on a branch'
+git -C "$origin" checkout -q main
+git -C "$origin" merge -q --no-ff --no-edit leaking
+leaking_sha="$(git -C "$origin" rev-parse HEAD)"
+LOG_OPTS='--first-parent HEAD' check_whole_history 'a first-parent scan finds a secret that a merged branch brings'
+expect_output "file=settings.txt,line=1::Secret detected by Gitleaks (rule: github-pat) in commit $leaking_sha."
+
+git -C "$origin" reset -q --hard "$base_sha"
+for branch in first second; do
+  git -C "$origin" checkout -q -b "$branch" "$base_sha"
+  printf '%s\n' "$branch" >"$origin/$branch.txt"
+  git -C "$origin" add .
+  git -C "$origin" commit -qm "$branch"
+done
+git -C "$origin" checkout -q main
+commit_settings 'token = from-this-branch' 'change the settings on this branch'
+git -C "$origin" merge -q --no-commit first second >/dev/null
+mkdir -- "$origin/b"
+printf 'line 1\ntoken = %s\n' "$secret" >"$origin/b/settings.txt"
+git -C "$origin" add .
+git -C "$origin" commit -qm 'merge two branches and add a secret'
+leaking_sha="$(git -C "$origin" rev-parse HEAD)"
+git -C "$origin" rev-parse -q --verify HEAD^3 >/dev/null
+git -C "$origin" rm -q b/settings.txt
+git -C "$origin" commit -qm 'remove the secret'
+check 'a secret that a merge of three branches adds and a later commit removes fails' 1
+expect_output "file=b/settings.txt,line=2::Secret detected by Gitleaks (rule: github-pat) in commit $leaking_sha."
+check_whole_history 'a scheduled scan finds a secret that a merge of three branches adds'
+expect_output "file=b/settings.txt,line=2::Secret detected by Gitleaks (rule: github-pat) in commit $leaking_sha."
 
 git -C "$origin" reset -q --hard "$base_sha"
 printf 'title = "changed"\n' >>"$origin/.gitleaks.toml"

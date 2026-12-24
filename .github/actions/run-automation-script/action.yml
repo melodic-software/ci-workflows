@@ -217,7 +217,7 @@ outputs:
     description: "`true` when Codex fallback polling is required for any review stage."
     value: ${{ steps.bash.outputs.needs-codex-fallback }}
   policy-digest:
-    description: SHA-256 digest of trusted review policy, prompts, schemas, threat model, and merge-base.
+    description: SHA-256 digest that an earlier review must match before its pass is reused.
     value: ${{ steps.js.outputs.policy-digest }}
   review-round:
     description: 1-based incremental review round counter.

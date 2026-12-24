@@ -160,10 +160,12 @@ test("an empty or capped commit list fails", async () => {
 });
 
 test("an unreadable commit list fails", async () => {
-  assertFailed(
-    await runCommits(fakeGithub({ listError: new Error("Resource not accessible") })),
-    "could not list the PR's commits: Resource not accessible",
+  const { passed, core } = await runCommits(
+    fakeGithub({ listError: new Error("Resource not accessible") }),
   );
+  assert.equal(passed, false);
+  assert.match(core.errors.join("\n"), /could not list the PR's commits: Resource not accessible/u);
+  assert.match(core.failed, /could not be read, .* Fix: re-run this job\. /u);
 });
 
 const verify = (fx, overrides) => spawnScript(fx, "verify-sync.sh", overrides);

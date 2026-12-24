@@ -1,20 +1,6 @@
-enabled: true
-globs: ["*.py"]
-project-discovery: []
-build-cmd: null
 test-cmd: "python3 -B -m unittest discover -s .github/actions/bump-versions -p 'test_*.py'"
-check-cmd: >-
-  ruff check fixtures/python/good --config fixtures/python/good/ruff.toml &&
-  ruff format --check fixtures/python/good --config fixtures/python/good/ruff.toml &&
-  pyright --warnings -p fixtures/python/good/pyrightconfig.json
-fix-cmd: "ruff format fixtures/python/good --config fixtures/python/good/ruff.toml"
-code-fix-cmd: "ruff check --fix fixtures/python/good --config fixtures/python/good/ruff.toml"
-opt-in: "fixtures/python/good/ruff.toml present (CI lints only that fixture)"
-install-hint: "uv tool install ruff==0.17.8 and uv tool install pyright==1.1.414 (the versions CI pins); yq 4.55.1 (mikefarah) for the tests that parse YAML through it (the yq skips in notes), as .github/actions/bump-versions/install-tools.sh installs it"
-tool-pin:
-  ruff: "0.17.8"
-  pyright: "1.1.414"
-  python: "3.14.11"
-  yq: "4.55.1"
-gates: []
-notes: "Pins: .github/actions/ruff/action.yml, .github/actions/pyright/action.yml, the python both run under (ruff/action.yml), yq at .github/actions/bump-versions/install-tools.sh. CI's test step runs the runner image's python3, not the pinned 3.14.11. CI lints and type-checks only fixtures/python/good: .github/actions/bump-versions/bump.py and its test_*.py files are tested but never linted, and these commands keep that scope. The check-cmd stops at the first failing tool; CI runs ruff check, ruff format --check and pyright all. The suite exits 0 with skips, so read the skipped count: without openssl, a test in test_sources.py; without yq, the own-policy class in test_policy.py, the deferred-outcome class in test_winget.py, the class in test_each.py, both classes in test_convention_pins.py and single tests in test_bump.py, test_each.py and test_winget.py; without git, the class in test_prepare_paths.py and single tests in test_publish.py and test_winget.py. Glob gaps: CI's python filter also fires on any .github/** change and on fixtures/python/** (pr-require-checks.yml), so a ruff.toml or pyrightconfig.json change selects no Python here."
+requires:
+  test-cmd:
+    - name: the tools without which the tests are skipped
+      probe: 'command -v git && command -v jq && command -v node && command -v openssl && yq --version | grep -qF mikefarah'
+      hint: "install git, jq, node, openssl and the mikefarah yq"

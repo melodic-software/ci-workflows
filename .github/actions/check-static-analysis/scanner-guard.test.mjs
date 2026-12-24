@@ -117,12 +117,14 @@ test("a base tree that git can't list is an error, not an empty file list", () =
 });
 
 test("a tool that could not finish fails the step in advisory mode and says how to fix it", () => {
-  const { GITHUB_OUTPUT: _output, GITHUB_STEP_SUMMARY: _summary, ...stepEnv } = env;
+  const { GITHUB_STEP_SUMMARY: _summary, ...stepEnv } = env;
+  const outputFile = path.join(repo.dir, ".git", "step-output");
   const step = spawnSync(process.execPath, [RUN_SCRIPT], {
     cwd: repo.dir,
     encoding: "utf8",
     env: {
       ...stepEnv,
+      GITHUB_OUTPUT: outputFile,
       ROOT_DIR: repo.dir,
       BASE_REF: "HEAD",
       STATIC_ANALYSIS_TOOL: "ruff",
@@ -133,6 +135,7 @@ test("a tool that could not finish fails the step in advisory mode and says how 
   assert.match(step.stderr, /\[error\] ruff: ruff exited 1 without parseable/u);
   assert.match(step.stderr, /ruff: Fix: correct the cause/u);
   assert.match(step.stderr, /ruff: Not a fix: /u);
+  assert.match(fs.readFileSync(outputFile, "utf8"), /^ruff-outcome=not-judged$/mu);
 });
 
 function withFakeTool(tool, script, run) {

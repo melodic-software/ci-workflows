@@ -19,8 +19,7 @@ const ADDED_PATH_ENTRY =
   /^(?:(?![-#:])|:\((?:glob|icase|literal|top)(?:,(?:glob|icase|literal|top))*\))[^!]+$/u;
 const EXCLUDED_TREE = /^(:\(exclude\)[^*?[\\]+?)(?:\/(?:\*\*)?)?$/u;
 
-const settingOf = (settings: Settings, key: string): string =>
-  settings[key] ?? "";
+const settingOf = (settings: Settings, key: string): string => settings[key] ?? "";
 
 export function listEntries(value: string, separator = " "): string[] {
   return value
@@ -37,9 +36,8 @@ const onInEither: Merge = (base, head, key) =>
 const strictestOf =
   (loosestFirst: readonly string[]): Merge =>
   (base, head, key) =>
-    loosestFirst.findLast(
-      (value) => value === base[key] || value === head[key],
-    ) ?? settingOf(base, key);
+    loosestFirst.findLast((value) => value === base[key] || value === head[key]) ??
+    settingOf(base, key);
 
 const strictestMode = strictestOf(MODES_BY_STRICTNESS);
 
@@ -55,17 +53,12 @@ const lowestCeiling: Merge = (base, head, key) => {
   return limits.length === 0 ? "" : String(Math.min(...limits));
 };
 
-const isSameEntry = (entry: string, baseEntry: string): boolean =>
-  entry === baseEntry;
+const isSameEntry = (entry: string, baseEntry: string): boolean => entry === baseEntry;
 
 function excludesNoMoreThan(entry: string, baseEntry: string): boolean {
   if (isSameEntry(entry, baseEntry)) return true;
   const tree = EXCLUDED_TREE.exec(baseEntry)?.[1];
-  return (
-    tree !== undefined &&
-    entry.startsWith(`${tree}/`) &&
-    !entry.split("/").includes("..")
-  );
+  return tree !== undefined && entry.startsWith(`${tree}/`) && !entry.split("/").includes("..");
 }
 
 const exclusionsWithinBase =
@@ -77,20 +70,22 @@ const exclusionsWithinBase =
       .join(separator);
   };
 
-export const writeExclusions = (
-  exclusions: readonly StaticAnalysisExclusion[],
-): string => (exclusions.length === 0 ? "" : JSON.stringify(exclusions));
+export const writeExclusions = (exclusions: readonly StaticAnalysisExclusion[]): string =>
+  exclusions.length === 0 ? "" : JSON.stringify(exclusions);
 
 const readExclusions = (value: string): StaticAnalysisExclusion[] =>
   value === "" ? [] : (JSON.parse(value) as StaticAnalysisExclusion[]);
 
-const exclusionsWithGlobInBase: Merge = (base, head, key) => {
-  const baseGlobs = new Set(
-    readExclusions(settingOf(base, key)).map(({ glob }) => glob),
-  );
+export const exclusionsOfWholeFiles = (value: string): string =>
+  writeExclusions(readExclusions(value).filter(({ rule }) => rule === undefined));
+
+const staticAnalysisExclusionsWithinBase: Merge = (base, head, key) => {
+  const inBase = readExclusions(settingOf(base, key));
   return writeExclusions(
-    readExclusions(settingOf(head, key)).filter(({ glob }) =>
-      baseGlobs.has(glob),
+    readExclusions(settingOf(head, key)).filter(({ glob, rule }) =>
+      inBase.some(
+        (entry) => entry.glob === glob && (entry.rule === undefined || entry.rule === rule),
+      ),
     ),
   );
 };
@@ -102,9 +97,7 @@ const globExclusionsWithinBase: Merge = (base, head, key) => {
   const inHead = listEntries(settingOf(head, key));
   return [
     ...inBase.filter((entry) => isReinclusion(entry) || inHead.includes(entry)),
-    ...inHead.filter(
-      (entry) => isReinclusion(entry) && !inBase.includes(entry),
-    ),
+    ...inHead.filter((entry) => isReinclusion(entry) && !inBase.includes(entry)),
   ].join(" ");
 };
 
@@ -114,12 +107,8 @@ const pathsInEither =
     const inBase = listEntries(settingOf(base, key), separator);
     const inHead = listEntries(settingOf(head, key), separator);
     return [
-      ...inBase.filter(
-        (entry) => !EXCLUSION_ENTRY.test(entry) || inHead.includes(entry),
-      ),
-      ...inHead.filter(
-        (entry) => ADDED_PATH_ENTRY.test(entry) && !inBase.includes(entry),
-      ),
+      ...inBase.filter((entry) => !EXCLUSION_ENTRY.test(entry) || inHead.includes(entry)),
+      ...inHead.filter((entry) => ADDED_PATH_ENTRY.test(entry) && !inBase.includes(entry)),
     ].join(separator);
   };
 
@@ -190,7 +179,7 @@ function mergeRule(key: string, headValue: string): MergeRule {
   if (key.endsWith("-exclude")) {
     return {
       within: key.slice(0, -"-exclude".length),
-      merge: exclusionsWithGlobInBase,
+      merge: staticAnalysisExclusionsWithinBase,
     };
   }
   if (headValue === "true" || headValue === "false") {
@@ -217,19 +206,11 @@ const canonical = (value: string): string =>
     .sort()
     .join(" ");
 
-const quoted = (value: string): string =>
-  value.startsWith("[") ? value : JSON.stringify(value);
+const quoted = (value: string): string => (value.startsWith("[") ? value : JSON.stringify(value));
 
-export function settingsKeptFromBase(
-  effective: Settings,
-  head: Settings,
-): string[] {
+export function settingsKeptFromBase(effective: Settings, head: Settings): string[] {
   return Object.keys(effective)
-    .filter(
-      (key) =>
-        canonical(settingOf(effective, key)) !==
-        canonical(settingOf(head, key)),
-    )
+    .filter((key) => canonical(settingOf(effective, key)) !== canonical(settingOf(head, key)))
     .map(
       (key) =>
         `${key} is ${quoted(settingOf(effective, key))}, not ${quoted(settingOf(head, key))}`,

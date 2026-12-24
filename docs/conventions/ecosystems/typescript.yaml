@@ -1,22 +1,23 @@
-enabled: true
-globs: ["*.js", "*.cjs", "*.mjs", "*.jsx", "*.ts", "*.tsx", "*.css", "*.json", "*.jsonc"]
-project-discovery: []
-build-cmd: null
-test-cmd: "npm run test:scripts && npm run test:actions"
-requires: {}
-check-cmd: >-
-  biome ci --config-path=fixtures/typescript/good/biome.json --error-on-warnings fixtures/typescript/good &&
-  STATIC_ANALYSIS_TOOL=biome STANDARDS_DIR="${STANDARDS_DIR:-$(git config --path --get ghq.root || printf '%s' "$HOME/ghq")/github.com/melodic-software/standards}" node .github/actions/check-static-analysis/run.mjs &&
-  npm run typecheck
-fix-cmd: >-
-  biome format --write --config-path=fixtures/typescript/good/biome.json fixtures/typescript/good &&
-  npm run biome -- format --write
-code-fix-cmd: >-
-  biome check --write --config-path=fixtures/typescript/good/biome.json fixtures/typescript/good &&
-  npm run biome -- check --write
-opt-in: "biome.json at the repository root"
-install-hint: "Biome on PATH (npm i -g @biomejs/biome@2.6.11, the version CI runs); node at the version .node-version names (synced from melodic-software/standards). The tests need npm ci --ignore-scripts at the root, as CI runs it (pr-require-checks.yml)."
-tool-pin:
-  biome: "2.6.11"
-gates: []
-notes: "Pin: Biome is .github/actions/biome/action.yml's fallback-version, because package.json pins no @biomejs/biome; node has no pin: .node-version is synced from melodic-software/standards (node-runtime) and is what CI's test job reads (pr-require-checks.yml). CI passes --reporter=github; it changes only the output format and is left out. The check-cmd and test-cmd stop at the first failure, as CI's test job does. The shared Biome rules are read from a melodic-software/standards checkout (STANDARDS_DIR, else under the ghq root); biome.json names only the files. Old findings are held by the ceiling in .github/static-analysis-ratchets.json. The root install (graphql) is handled via npm ci --ignore-scripts before running local checks. node --test exits 0 when a test is skipped; read its skipped count. The test job's last step, check-workflow-call-surface.cjs (pr-require-checks.yml), is a workflow check and runs from yaml.yaml. Glob gaps: CI's typescript and selector-contract filters also fire on other paths (pr-require-checks.yml); these globs select only the files Biome checks."
+build-cmd: "npm run typecheck"
+test-cmd: "npm test && npm run test:scripts && npm run test:actions"
+check-cmd: 'STATIC_ANALYSIS_TOOL=biome STANDARDS_DIR="${STANDARDS_DIR:-$(git config --path --get ghq.root || printf ''%s'' "$HOME/ghq")/github.com/melodic-software/standards}" node .github/actions/check-static-analysis/run.mjs'
+requires:
+  build-cmd:
+    - name: the npm packages of the repository
+      probe: "test -x node_modules/.bin/tsc"
+      hint: "npm ci --ignore-scripts at the repository root"
+      install:
+        manager: npm
+        lockfile: package-lock.json
+  test-cmd:
+    - name: the npm packages of the repository
+      probe: "test -x node_modules/.bin/tsc"
+      hint: "npm ci --ignore-scripts at the repository root"
+      install:
+        manager: npm
+        lockfile: package-lock.json
+  check-cmd:
+    - name: a melodic-software/standards checkout
+      probe: 'test -f "${STANDARDS_DIR:-$(git config --path --get ghq.root || printf ''%s'' "$HOME/ghq")/github.com/melodic-software/standards}/components/biome/biome.json"'
+      hint: "clone melodic-software/standards under the ghq root (ghq get melodic-software/standards), or set STANDARDS_DIR to a checkout"
+notes: "check-cmd replaces the shared one because many files still hold old findings: it checks every file and fails only when there are more findings than .github/static-analysis-ratchets.json allows, while the shared one fails on an old finding in a file that you change. Correct the finding; raising that number is not a fix. A change to CSS or JSON alone does not select this record, because code-metrics reads globs as its list of TypeScript files; run check-cmd by hand then."
