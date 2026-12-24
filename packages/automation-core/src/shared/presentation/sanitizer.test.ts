@@ -165,6 +165,33 @@ test("visibleText keeps comment markers in code only until the block that holds 
       "a\n<b>\n~~~\n<!-- shown -->",
       "a\n<b>\n~~~\n<!-- shown -->",
     ],
+    ...[
+      '<b title="`">',
+      "<b title='`' x=y />",
+      '<b title="\n`">',
+      "<http://e.example/`>",
+      "<x`y@e.example>",
+      "<?p ` ?>",
+      "<?p\n` ?>",
+      "<!A ` >",
+      "<![CDATA[ ` ]]>",
+      "<![cdata[ ` ]]>",
+    ].map(
+      (markup) =>
+        [
+          `backtick in ${JSON.stringify(markup)}, which opens no code span`,
+          `a ${markup} <!-- hidden --> \`c\``,
+          `a ${markup}  \`c\``,
+        ] as const,
+    ),
+    ...["</b `>", "<b `>", "<a:`>", "<!a `>", "<!A`>", "< b `>", '\\<b title="`">'].map(
+      (markup) =>
+        [
+          `backtick in ${JSON.stringify(markup)}, which is text`,
+          `a ${markup} <!-- shown --> \`c`,
+          `a ${markup} <!-- shown --> \`c`,
+        ] as const,
+    ),
     ["code span after a comment block", "<!-- a -->`<!-- hidden -->`", "``"],
     ["code span in a processing instruction", "<?a\n\n`<!-- hidden -->` ?>", "<?a\n\n`` ?>"],
     ["code span in a declaration", "<!A\n\n`<!-- hidden -->`", "<!A\n\n``"],
@@ -203,6 +230,15 @@ test("visibleText keeps comment markers in code only until the block that holds 
   ];
   for (const [name, markdown, visible] of cases) {
     assert.equal(visibleText(markdown), visible, name);
+  }
+});
+
+test("visibleText reads a long line of unclosed markup in linear time", () => {
+  for (const opener of ["<?", "<!A ", "<![CDATA[", '<b x="', "<b x", "<x`"]) {
+    const markdown = `a ${opener.repeat(100_000)}`;
+    const started = performance.now();
+    assert.equal(visibleText(markdown), markdown);
+    assert.ok(performance.now() - started < 5_000, opener);
   }
 });
 
