@@ -272,6 +272,26 @@ test("repairing one invalid package.json does not let the change loosen another 
   }
 });
 
+test("listing a package as a workspace can't hide the configuration that the change adds to it", (t) => {
+  const { "one/lib.mjs": planted, ...files } = packageWithUnusedExport("one");
+  const { dir, check } = openRepo(t, {
+    ...files,
+    "one/lib.mjs": "export const used = 1;\n",
+    "package.json": JSON.stringify({ name: "root", type: "module", main: "index.mjs" }),
+    "index.mjs": "export const out = 1;\n",
+  });
+  const settings = { ignore: ["lib.mjs"] };
+  writeFiles(dir, {
+    "one/lib.mjs": planted,
+    "one/knip.json": JSON.stringify(settings),
+    "knip.json": JSON.stringify({ workspaces: { ".": {}, one: settings } }),
+  });
+  assert.deepEqual(locate(check().result.blockingFindings), ["one/lib.mjs exports"]);
+  fs.rmSync(path.join(dir, "one/knip.json"));
+  writeFiles(dir, { "one/knip.js": "export default {};\n" });
+  assert.throws(check, /in one: this change edits knip\.js, and knip would run that code/u);
+});
+
 test("a package that moves keeps its own configuration, and still can't loosen it", (t) => {
   const { "one/lib.mjs": planted, ...files } = packageWithUnusedExport("one");
   const settings = { ignore: ["old/**"] };

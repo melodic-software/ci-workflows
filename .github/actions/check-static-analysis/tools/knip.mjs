@@ -184,30 +184,35 @@ function createBaseConfigLookup(rootDir, snapshot) {
     Boolean(packageField(readManifest(folder), "knip"));
 }
 
-function listFormerRoots(rootDir, snapshot, roots) {
+const hasConfigFile = (rootDir, folder) =>
+  KNIP_CONFIG_FILES.some((name) => fs.existsSync(path.join(rootDir, folder, name)));
+
+function listConfiguredMembers(rootDir, snapshot, roots) {
   if (!snapshot.resolvedBaseRef) return [];
+  const hasConfigOnBase = createBaseConfigLookup(rootDir, snapshot);
+  const hasConfig = (folder) =>
+    hasConfigFile(rootDir, folder) ||
+    packageField(workingFile(rootDir, path.posix.join(folder, "package.json")), "knip");
   return snapshot.repoFiles
     .filter((file) => path.posix.basename(file) === "package.json")
     .map((file) => path.posix.dirname(file))
     .filter((folder) => !roots.includes(folder))
-    .filter(createBaseConfigLookup(rootDir, snapshot));
+    .filter((folder) => hasConfig(folder) || hasConfigOnBase(folder));
 }
 
 function listFormerFolders({ rootDir, snapshot }) {
   const hasConfigOnBase = createBaseConfigLookup(rootDir, snapshot);
-  const hasConfigFile = (folder) =>
-    KNIP_CONFIG_FILES.some((name) => fs.existsSync(path.join(rootDir, folder, name)));
   return new Map(
     [...snapshot.renames]
       .filter((moved) => moved.every((file) => MANIFEST_PATTERN.test(file)))
       .map(([former, current]) => [path.posix.dirname(current), path.posix.dirname(former)])
-      .filter(([current, former]) => !hasConfigOnBase(current) && !hasConfigFile(former)),
+      .filter(([current, former]) => !hasConfigOnBase(current) && !hasConfigFile(rootDir, former)),
   );
 }
 
 function compareKnipConfigs(rootDir, snapshot, roots) {
-  const formerRoots = listFormerRoots(rootDir, snapshot, roots);
-  const folders = [...new Set([...roots.flatMap(withEnclosingFolders), ...formerRoots])];
+  const configuredMembers = listConfiguredMembers(rootDir, snapshot, roots);
+  const folders = [...new Set([...roots.flatMap(withEnclosingFolders), ...configuredMembers])];
   const formerFolders = listFormerFolders({ rootDir, snapshot });
   return folders.map((folder) => {
     const { edited, cannotCompare, refusal } = compareKnipConfig(
