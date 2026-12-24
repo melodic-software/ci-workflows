@@ -4,7 +4,8 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-import { issueBody, lineFor } from "./report.mjs";
+import { applyExclusions, readExclusions } from "./exclusions.mjs";
+import { exclusionFor, issueBody, lineFor } from "./report.mjs";
 import { findDeadShellcheckDirectives } from "./shellcheck.mjs";
 import { findDeadZizmorIgnores } from "./zizmor.mjs";
 
@@ -15,6 +16,7 @@ export async function main(env = process.env) {
     if (!env[name]) throw new Error(`${name} is required`);
     return env[name];
   };
+  const exclusions = readExclusions(env.EXCLUDE);
   const work = required("WORK");
   const tree = path.join(work, "tree");
 
@@ -41,18 +43,27 @@ export async function main(env = process.env) {
   const dead = [...shellcheck.dead, ...zizmor.dead].toSorted(
     (a, b) => a.path.localeCompare(b.path, "en") || a.line - b.line,
   );
+  const { listed, used, idle } = applyExclusions(
+    { dead, unjudgedFiles: [...shellcheck.unread, ...zizmor.unjudgedFiles] },
+    exclusions,
+  );
   const log = [
-    ...dead.map((suppression) => `${lineFor(suppression)} hides no finding`),
+    ...listed.map((suppression) => `${lineFor(suppression)} hides no finding`),
     ...shellcheck.unread.map((file) => `${file}: not judged, because ShellCheck cannot parse it`),
     ...zizmor.unread.map((file) => `${file}: not judged, because zizmor cannot load it`),
-    `Suppressions that hide no finding: ${dead.length}`,
+    ...used.map(
+      (entry) => `${exclusionFor(entry)}: left out ${entry.count}, because ${entry.reason}`,
+    ),
+    ...idle.map((entry) => `${exclusionFor(entry)}: leaves out nothing`),
+    `Suppressions that hide no finding: ${listed.length}`,
   ];
   process.stdout.write(`${log.join("\n")}\n`);
 
+  const isFound = listed.length + idle.length > 0;
   const delimiter = randomUUID();
   appendFileSync(
     required("GITHUB_OUTPUT"),
-    `found=${dead.length > 0}\nbody<<${delimiter}\n${dead.length > 0 ? issueBody(dead) : ""}\n${delimiter}\n`,
+    `found=${isFound}\nbody<<${delimiter}\n${isFound ? issueBody(listed, idle) : ""}\n${delimiter}\n`,
   );
 }
 

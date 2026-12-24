@@ -8,7 +8,7 @@ import { globMatchesPath } from "#automation-core/runtime";
 import { judgeWithOwnAndBaseConfig } from "./base-config.mjs";
 import { repoPrefix, SKIP_DIRS_PATTERN, withBaseContentInPlace } from "./git-snapshots.mjs";
 
-const leavesOut = ({ glob, rule }, { file, code }) =>
+export const leavesOut = ({ glob, rule }, { file, code }) =>
   (rule === undefined || rule === code) && globMatchesPath(glob, file);
 
 const isExcluded = (exclusions, file) =>

@@ -111,3 +111,67 @@ test("check-tsc says that no code was judged when the install fails", () => {
   );
   assert.equal(readStepOutput(env.GITHUB_OUTPUT), "");
 });
+
+test("check-tsc reports a type error that quotes the text of a missing compiler", () => {
+  const cwd = makeTemporaryDirectory("check-tsc-");
+  const stubs = path.join(cwd, "stubs");
+  const env = { GITHUB_OUTPUT: path.join(cwd, "output") };
+  writeStub(
+    path.join(cwd, "node_modules/.bin/tsc"),
+    `echo "a.ts(1,7): error TS2322: Type 'Unable to resolve @typescript/typescript-linux-x64. Either' is not assignable."; exit 2`,
+  );
+  fs.writeFileSync(path.join(cwd, "tsconfig.json"), "{}");
+  const result = runAction("check-tsc/run.sh", { cwd, stubs, env });
+  assert.equal(result.status, 2);
+  assert.match(result.err, /^::error::check-tsc: tsc failed on /mu);
+  assert.doesNotMatch(result.err, /no code was judged/u);
+  assert.equal(readStepOutput(env.GITHUB_OUTPUT), "judged=true\n");
+});
+
+for (const { name, failures, isInstalled, installs, status } of [
+  { name: "installs once more", failures: 1, installs: 2, status: 0 },
+  {
+    name: "names the package after two installs",
+    failures: 2,
+    installs: 2,
+    status: 1,
+  },
+  {
+    name: "leaves an existing install alone",
+    failures: 1,
+    isInstalled: true,
+    installs: 0,
+    status: 1,
+  },
+]) {
+  test(`check-tsc ${name} when npm leaves out the compiler without an error`, () => {
+    const cwd = makeTemporaryDirectory("check-tsc-");
+    const stubs = path.join(cwd, "stubs");
+    const env = { GITHUB_OUTPUT: path.join(cwd, "output") };
+    const tsc = path.join(cwd, "node_modules/.bin/tsc");
+    const crash =
+      "Error: Unable to resolve @typescript/typescript-linux-x64. Either your platform is unsupported, or you are missing the package on disk.";
+    writeStub(path.join(stubs, "broken-tsc"), `echo "${crash}" >&2; exit 1`);
+    writeStub(path.join(stubs, "working-tsc"), "exit 0");
+    writeStub(
+      path.join(stubs, "npm"),
+      `echo install >>installs
+      mkdir -p node_modules/.bin
+      if (($(wc -l <installs) > ${failures})); then cp stubs/working-tsc "${tsc}"; else cp stubs/broken-tsc "${tsc}"; fi`,
+    );
+    if (isInstalled) writeStub(tsc, `echo "${crash}" >&2; exit 1`);
+    fs.writeFileSync(path.join(cwd, "installs"), "");
+    fs.writeFileSync(path.join(cwd, "tsconfig.json"), "{}");
+    fs.writeFileSync(path.join(cwd, "package-lock.json"), "{}");
+    const result = runAction("check-tsc/run.sh", { cwd, stubs, env });
+    assert.equal(result.status, status, result.err);
+    assert.equal(readStepOutput(path.join(cwd, "installs")), "install\n".repeat(installs));
+    assert.equal(readStepOutput(env.GITHUB_OUTPUT), status === 0 ? "judged=true\n" : "");
+    if (status === 0) return;
+    assert.match(
+      result.err,
+      /^::error::check-tsc: .* lacks @typescript\/typescript-linux-x64, .*no code was judged.*Fix: re-run .*Not a fix: /mu,
+    );
+    assert.doesNotMatch(result.err, /named no error in the code/u);
+  });
+}

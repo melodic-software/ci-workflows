@@ -328,6 +328,77 @@ test("the stated fix clears the report and adds no finding", (t) => {
   });
 });
 
+const exclude = (...entries) => ({ EXCLUDE: JSON.stringify(entries) });
+const SEED_REASON = "copied into another repository, where it hides a finding";
+
+test("an excluded path is left out with its reason, and the rest is still reported", (t) => {
+  const dead = script("true", disable("SC2086,SC2154"), 'echo "$1"');
+  const dir = repository(t, { "seeds/a/one.sh": dead, "other.sh": dead });
+  const seeds = { glob: "seeds/**", reason: SEED_REASON };
+  const both = detect(dir, exclude(seeds));
+  assert.deepEqual(both.dead, [
+    "`other.sh:3`: ShellCheck `SC2086`",
+    "`other.sh:3`: ShellCheck `SC2154`",
+  ]);
+  assert.match(
+    both.log,
+    new RegExp(`entry \`seeds/\\*\\*\`: left out 2, because ${SEED_REASON}$`, "mu"),
+  );
+  const evidence = "outside-limit: only the copy needs it: https://www.shellcheck.net/wiki/SC2086";
+  const oneRule = detect(dir, exclude({ ...seeds, rule: "SC2086", reason: evidence }));
+  assert.ok(oneRule.dead.includes("`seeds/a/one.sh:3`: ShellCheck `SC2154`"), oneRule.log);
+  assert.ok(!oneRule.dead.includes("`seeds/a/one.sh:3`: ShellCheck `SC2086`"), oneRule.log);
+  const all = detect(dir, exclude(seeds, { glob: "other.sh", reason: SEED_REASON }));
+  assert.match(all.output, /^found=false\n/u);
+});
+
+test("an exclusion that leaves out nothing is reported", (t) => {
+  const dir = repository(t, { "clean.sh": script("true") });
+  const { status, output } = detect(
+    dir,
+    exclude({ glob: "gone/**", reason: SEED_REASON }, { glob: "clean.sh", reason: SEED_REASON }),
+  );
+  assert.equal(status, 0);
+  assert.match(output, /^found=true\n/u);
+  assert.match(output, /^- `dead-suppressions-exclude` entry `gone\/\*\*`$/mu);
+  assert.match(output, /^- `dead-suppressions-exclude` entry `clean\.sh`$/mu);
+  assert.match(output, /^Remove each listed entry\. .*\n\nNot a fix: /mu);
+  assert.doesNotMatch(output, /These suppressions hide no finding/u);
+});
+
+test("an exclusion is not called unused when a file that it covers was not judged", (t) => {
+  const trigger = ` ${ignore("dangerous-triggers")}`;
+  const dir = repository(t, {
+    "seeds/broken.sh": script(disable("SC2086"), "if true; then"),
+    ".github/zizmor.yaml": "rules:\n  dangerous-triggers:\n    ignore:\n      - broken.yml\n",
+    ".github/workflows/broken.yml": workflow({ trigger, steps: ["      - name: [a"] }),
+    ".github/workflows/live.yml": workflow({ trigger }),
+  });
+  const globs = ["seeds/**", ".github/zizmor.yaml", ".github/workflows/broken.yml"];
+  const { status, log, output } = detect(dir, {
+    ...exclude(...globs.map((glob) => ({ glob, reason: SEED_REASON }))),
+    ZIZMOR_CALLER_CONFIG: ".github/zizmor.yaml",
+  });
+  assert.equal(status, 0, log);
+  assert.match(output, /^found=false\n/u, log);
+});
+
+test("an exclusion without a reason, or that is not JSON, fails the step", (t) => {
+  const dir = repository(t, { "clean.sh": script("true") });
+  for (const [EXCLUDE, message] of [
+    ['[{"glob":"a.sh"}]', /dead-suppressions-exclude\[0\]: .*Fix: .*Not a fix: /u],
+    [
+      "a.sh",
+      /calls maintenance-file-recurring-issues\.yml, dead-suppressions-exclude: .*JSON.*Fix: .*Not a fix: /u,
+    ],
+  ]) {
+    const { status, log, output } = detect(dir, { EXCLUDE });
+    assert.notEqual(status, 0);
+    assert.match(log, message);
+    assert.equal(output, "");
+  }
+});
+
 test("a tool that cannot run fails the step and reports nothing", (t) => {
   const dir = repository(t, {
     ".github/workflows/a.yml": workflow({

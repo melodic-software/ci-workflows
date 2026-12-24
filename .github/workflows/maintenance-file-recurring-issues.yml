@@ -18,6 +18,11 @@ on:
         type: string
         required: false
         default: ''
+      dead-suppressions-exclude:
+        description: The `exclude` input of `detect-dead-suppressions`.
+        type: string
+        required: false
+        default: ''
 
 permissions: {}
 
@@ -92,6 +97,8 @@ jobs:
       - name: Detect suppressions that hide no finding
         id: dead
         uses: $/.github/actions/detect-dead-suppressions
+        with:
+          exclude: ${{ inputs.dead-suppressions-exclude }}
 
       - name: Open, update or close the issue
         uses: $/.github/actions/report-dead-suppressions

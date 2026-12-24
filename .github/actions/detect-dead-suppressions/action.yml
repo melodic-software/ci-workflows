@@ -13,13 +13,19 @@ inputs:
   token:
     description: GitHub token for zizmor's online audits, which need no permission beyond reading public repositories.
     default: ${{ github.token }}
+  exclude:
+    description: >-
+      JSON list of `{"glob", "reason"}` objects, each with an optional `rule`, that leaves suppressions
+      out of the report. Only for files that are copied into another repository where the suppression
+      does hide a finding. An entry that leaves out nothing is reported.
+    default: ''
 
 outputs:
   found:
-    description: '`true` when at least one suppression hides no finding, else `false`.'
+    description: '`true` when at least one suppression hides no finding or one `exclude` entry leaves out nothing, else `false`.'
     value: ${{ steps.detect.outputs.found }}
   body:
-    description: Markdown issue text that lists the dead suppressions and how to remove them, or empty.
+    description: Markdown issue text that lists the dead suppressions and unused `exclude` entries and how to remove them, or empty.
     value: ${{ steps.detect.outputs.body }}
 
 runs:
@@ -61,6 +67,7 @@ runs:
       shell: bash
       env:
         SHELL_GLOBS: ${{ steps.settings.outputs.shell-globs }}
+        EXCLUDE: ${{ inputs.exclude }}
         EXTRA_EXCLUDE_CODES: ${{ steps.settings.outputs.shell-extra-exclude-codes }}
         ZIZMOR: ${{ steps.zizmor.outputs.zizmor-path }}
         ZIZMOR_BASE_CONFIG: ${{ steps.base.outputs.config }}
