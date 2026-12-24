@@ -179,25 +179,27 @@ function counting(artifacts) {
   return { urls, fetchImpl };
 }
 
+async function runStart(artifacts, inputs = {}) {
+  const dir = outputDir("select-start-");
+  const { urls, fetchImpl } = counting(artifacts);
+  const { lines } = await select.main(
+    env(dir, { INPUT_LEG: "start", INPUT_KEY_JOB: KEY_JOB, ...inputs }),
+    fetchImpl,
+    () => new Date(NOW),
+  );
+  return { urls, lines, out: outputs(dir) };
+}
+
 test("the start call reads the credit history once and names the first leg; an empty window is 1 hour", async () => {
   for (const [hoursAgo, leg] of [
     [0.5, "subscription"],
     [3, "key"],
   ]) {
-    const dir = outputDir("select-start-");
-    const { urls, fetchImpl } = counting([ARTIFACT(hoursAgo)]);
-    await select.main(
-      env(dir, {
-        INPUT_LEG: "start",
-        INPUT_ROLE: "reviews",
-        INPUT_KEY_JOB: KEY_JOB,
-        INPUT_WINDOW_HOURS: "",
-        INPUT_PROBE_MINUTES: "0",
-      }),
-      fetchImpl,
-      () => new Date(NOW),
-    );
-    const out = outputs(dir);
+    const { urls, out } = await runStart([ARTIFACT(hoursAgo)], {
+      INPUT_ROLE: "reviews",
+      INPUT_WINDOW_HOURS: "",
+      INPUT_PROBE_MINUTES: "0",
+    });
     assert.equal(out["next-leg"], leg, String(hoursAgo));
     assert.equal(out.marker, NAME);
     assert.equal(out["skip-key"], String(leg === "subscription"));
@@ -212,29 +214,14 @@ test("the start call names the markers for the role's key, else for the workflow
     ["", markerName("pr-review-hosted.yml-claude-review-key")],
     ["Not A Role", markerName("pr-review-hosted.yml-claude-review-key")],
   ]) {
-    const dir = outputDir("select-start-");
-    await select.main(
-      env(dir, {
-        INPUT_LEG: "start",
-        INPUT_ROLE: role,
-        INPUT_KEY_JOB: KEY_JOB,
-      }),
-      counting([]).fetchImpl,
-      () => new Date(NOW),
-    );
-    assert.equal(outputs(dir).marker, marker, role);
+    const { out } = await runStart([], { INPUT_ROLE: role });
+    assert.equal(out.marker, marker, role);
   }
 });
 
 test("a failed credit read runs the key", async () => {
-  const dir = outputDir("select-start-");
-  const { fetchImpl } = counting(null);
-  const { lines } = await select.main(
-    env(dir, { INPUT_LEG: "start", INPUT_KEY_JOB: KEY_JOB }),
-    fetchImpl,
-    () => new Date(NOW),
-  );
-  assert.equal(outputs(dir)["next-leg"], "key");
+  const { lines, out } = await runStart(null);
+  assert.equal(out["next-leg"], "key");
   assert.match(lines.join("\n"), /runs the key/u);
 });
 

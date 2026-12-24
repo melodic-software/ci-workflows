@@ -3,16 +3,17 @@
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
+const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 const { resolveMergeGroup } = require("./merge-group.cjs");
+const { fixedNow, httpError, primaryRateLimit } = require("./retry-test-helpers.cjs");
 
 const QUEUE_REF = "refs/heads/gh-readonly-queue/main/pr-7-0123456789abcdef0123456789abcdef01234567";
 
 function workspace(files) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "merge-group-retry-"));
+  const dir = makeTemporaryDirectory("merge-group-retry-");
   const git = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
   git("init", "-q");
   git("config", "user.email", "test@example.invalid");
@@ -26,13 +27,6 @@ function workspace(files) {
   git("add", ".");
   git("commit", "-qm", "head");
   return { dir, baseSha, headSha: git("rev-parse", "HEAD") };
-}
-
-function httpError(status, message, headers = {}) {
-  return Object.assign(new Error(message), {
-    status,
-    response: { status, headers },
-  });
 }
 
 const PR = {
@@ -68,7 +62,7 @@ function fakeGithub({ get = [PR], pages = [["a.txt"]], list = [[]], commits = [[
 
 async function run(github, files = ["a.txt"], { now } = {}) {
   const ws = workspace(files);
-  const pathsDir = fs.mkdtempSync(path.join(os.tmpdir(), "merge-group-paths-"));
+  const pathsDir = makeTemporaryDirectory("merge-group-paths-");
   const sleeps = [];
   const core = {
     errors: [],
@@ -85,38 +79,31 @@ async function run(github, files = ["a.txt"], { now } = {}) {
       this.failed = message;
     },
   };
-  try {
-    const mode = await resolveMergeGroup({
-      github,
-      core,
-      owner: "melodic-software",
-      repo: "target",
-      headRef: QUEUE_REF,
-      baseRef: "refs/heads/main",
-      baseSha: ws.baseSha,
-      headSha: ws.headSha,
-      workspace: ws.dir,
-      pathsDir,
-      now,
-      sleep: async (ms) => {
-        sleeps.push(ms);
-      },
-    });
-    const listed = path.join(pathsDir, "pr-7");
-    return {
-      mode,
-      sleeps,
-      errors: core.errors.join("\n"),
-      warnings: core.warnings,
-      failed: core.failed,
-      paths: fs.existsSync(listed)
-        ? fs.readFileSync(listed, "utf8").split("\0").filter(Boolean)
-        : [],
-    };
-  } finally {
-    fs.rmSync(ws.dir, { recursive: true, force: true });
-    fs.rmSync(pathsDir, { recursive: true, force: true });
-  }
+  const mode = await resolveMergeGroup({
+    github,
+    core,
+    owner: "melodic-software",
+    repo: "target",
+    headRef: QUEUE_REF,
+    baseRef: "refs/heads/main",
+    baseSha: ws.baseSha,
+    headSha: ws.headSha,
+    workspace: ws.dir,
+    pathsDir,
+    now,
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
+  });
+  const listed = path.join(pathsDir, "pr-7");
+  return {
+    mode,
+    sleeps,
+    errors: core.errors.join("\n"),
+    warnings: core.warnings,
+    failed: core.failed,
+    paths: fs.existsSync(listed) ? fs.readFileSync(listed, "utf8").split("\0").filter(Boolean) : [],
+  };
 }
 
 const unavailable = () => httpError(503, "Service Unavailable");
@@ -185,21 +172,11 @@ for (const [name, error] of [
   });
 }
 
-const FIXED_NOW_MS = Date.parse("2026-11-19T19:44:08.000Z");
-const FIXED_NOW_SEC = Math.floor(FIXED_NOW_MS / 1000);
-const FIXED_NOW = () => FIXED_NOW_MS;
-
 test("pulls.get: a primary rate limit waits until x-ratelimit-reset and passes on retry", async () => {
   const github = fakeGithub({
-    get: [
-      httpError(403, "API rate limit exceeded for installation", {
-        "x-ratelimit-remaining": "0",
-        "x-ratelimit-reset": String(FIXED_NOW_SEC + 300),
-      }),
-      PR,
-    ],
+    get: [primaryRateLimit(300), PR],
   });
-  const result = await run(github, ["a.txt"], { now: FIXED_NOW });
+  const result = await run(github, ["a.txt"], { now: fixedNow });
   assert.equal(result.mode, "hand-edit", result.errors);
   assert.equal(github.calls.get, 2);
   assert.deepEqual(result.sleeps, [300_000]);
@@ -212,15 +189,9 @@ test("pulls.get: a primary rate limit waits until x-ratelimit-reset and passes o
 
 test("pulls.get: a primary rate limit beyond the wait budget fails closed without waiting", async () => {
   const github = fakeGithub({
-    get: [
-      httpError(403, "API rate limit exceeded for installation", {
-        "x-ratelimit-remaining": "0",
-        "x-ratelimit-reset": String(FIXED_NOW_SEC + 900),
-      }),
-      PR,
-    ],
+    get: [primaryRateLimit(900), PR],
   });
-  const result = await run(github, ["a.txt"], { now: FIXED_NOW });
+  const result = await run(github, ["a.txt"], { now: fixedNow });
   assert.equal(result.mode, null);
   assert.equal(github.calls.get, 1);
   assert.deepEqual(result.sleeps, []);
@@ -231,13 +202,8 @@ test("pulls.get: a primary rate limit beyond the wait budget fails closed withou
 });
 
 test("pulls.get: a persistent primary rate limit fails closed after 2 calls", async () => {
-  const limited = () =>
-    httpError(403, "API rate limit exceeded for installation", {
-      "x-ratelimit-remaining": "0",
-      "x-ratelimit-reset": String(FIXED_NOW_SEC + 120),
-    });
-  const github = fakeGithub({ get: [limited()] });
-  const result = await run(github, ["a.txt"], { now: FIXED_NOW });
+  const github = fakeGithub({ get: [primaryRateLimit(120)] });
+  const result = await run(github, ["a.txt"], { now: fixedNow });
   assert.equal(result.mode, null);
   assert.equal(github.calls.get, 2);
   assert.deepEqual(result.sleeps, [120_000]);
@@ -255,7 +221,7 @@ test("pulls.get: a secondary rate limit backs off and passes on retry", async ()
       PR,
     ],
   });
-  const result = await run(github, ["a.txt"], { now: FIXED_NOW });
+  const result = await run(github, ["a.txt"], { now: fixedNow });
   assert.equal(result.mode, "hand-edit", result.errors);
   assert.equal(github.calls.get, 3);
   assert.deepEqual(result.sleeps, [3000, 120_000]);
@@ -329,15 +295,9 @@ test("listFiles: a 404 or non-rate-limit 403 fails at once after 1 call", async 
 
 test("listFiles: a primary rate limit waits for reset and succeeds on retry", async () => {
   const github = fakeGithub({
-    pages: [
-      httpError(403, "API rate limit exceeded", {
-        "x-ratelimit-remaining": "0",
-        "x-ratelimit-reset": String(FIXED_NOW_SEC + 90),
-      }),
-      ["a.txt"],
-    ],
+    pages: [primaryRateLimit(90), ["a.txt"]],
   });
-  const result = await run(github, ["a.txt"], { now: FIXED_NOW });
+  const result = await run(github, ["a.txt"], { now: fixedNow });
   assert.equal(result.mode, "hand-edit", result.errors);
   assert.equal(github.calls.paginate, 2);
   assert.deepEqual(result.sleeps, [90_000]);
@@ -412,14 +372,8 @@ test("pulls.list: a non-rate-limit 403 fails at once after 1 call", async () => 
 });
 
 test("pulls.list: a primary rate limit waits for reset and walks the stack", async () => {
-  const github = stack([
-    httpError(403, "API rate limit exceeded", {
-      "x-ratelimit-remaining": "0",
-      "x-ratelimit-reset": String(FIXED_NOW_SEC + 60),
-    }),
-    [LOWER],
-  ]);
-  const result = await run(github, ["a.txt"], { now: FIXED_NOW });
+  const github = stack([primaryRateLimit(60), [LOWER]]);
+  const result = await run(github, ["a.txt"], { now: fixedNow });
   assert.equal(result.mode, "hand-edit", result.errors);
   assert.equal(github.calls.list, 2);
   assert.deepEqual(result.sleeps, [60_000]);

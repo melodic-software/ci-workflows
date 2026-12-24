@@ -7,6 +7,7 @@ const test = require("node:test");
 
 const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 const { FILE_LIST_CAP, writePullPaths } = require("./pull-files.cjs");
+const { httpError } = require("./retry-test-helpers.cjs");
 
 function fakeCore() {
   return {
@@ -83,11 +84,7 @@ test("a list at the API cap falls back to the clone", async () => {
 });
 
 test("an unreadable list falls back to the clone with a warning", async () => {
-  const error = Object.assign(new Error("Not Found"), {
-    status: 404,
-    response: { status: 404, headers: {} },
-  });
-  const { core, file } = await write(error);
+  const { core, file } = await write(httpError(404, "Not Found"));
   assert.equal(file, "");
   assert.match(
     core.warnings.join("\n"),

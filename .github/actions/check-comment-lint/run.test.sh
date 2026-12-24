@@ -114,13 +114,21 @@ run() {
   ) >"$tmp/out" 2>&1 || rc=$?
 }
 
+expect_exit() {
+  [[ $rc -eq $1 ]] || fail "$2: exit $rc, want $1 ($(<"$tmp/out"))"
+}
+
+run_repo() {
+  HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo STUB_LEVEL="${STUB_LEVEL:-block}" run
+}
+
 HEAD_SHA='' BASE_REF='' run
-[[ $rc -eq 0 ]] || fail "no pull request: exit $rc, want 0"
+expect_exit 0 'no pull request'
 grep -q '^::notice::check-comment-lint: no pull request head and base' "$tmp/out" || fail "no pull request: no notice"
 [[ ! -s $LOG ]] || fail "no pull request: the lint ran"
 
 HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=off FETCH_TOKEN=fetch-token-7c41d9 run
-[[ $rc -eq 0 ]] || fail "off: exit $rc, want 0 ($(<"$tmp/out"))"
+expect_exit 0 'off'
 [[ "$(<"$LOG")" == "level $head_sha origin/main" ]] || fail "off: the log is '$(<"$LOG")', want only the level read"
 [[ ! -e $RUNNER_TEMP/ci-workflows-comment-lint/venv ]] || fail "off: a virtual environment was made"
 grep -qF "\`off\`" "$GITHUB_STEP_SUMMARY" || fail "off: the summary does not record the level"
@@ -130,7 +138,7 @@ grep -qF "run from melodic-software/standards at [\`$standards_sha\`]" "$GITHUB_
   fail "off: the org comment policy was not checked out beside the engine"
 
 HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=block STUB_STATUS=1 FETCH_TOKEN=fetch-token-7c41d9 run
-[[ $rc -eq 1 ]] || fail "block with a finding: exit $rc, want 1 ($(<"$tmp/out"))"
+expect_exit 1 'block with a finding'
 venv="$RUNNER_TEMP/ci-workflows-comment-lint/venv"
 pins="$RUNNER_TEMP/ci-workflows-standards/$standards_sha/$engine_folder/requirements.txt"
 grep -qF "pip -I -m pip install --quiet --disable-pip-version-check --only-binary=:all: --require-hashes --requirement $pins" "$LOG" ||
@@ -143,32 +151,32 @@ grep -qxF "lint $head_sha origin/main python3=$venv/bin/python3 token=unset conf
 grep -qx 'judged=true' "$GITHUB_OUTPUT" || fail "block with a finding: the step does not say that code was judged"
 
 HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=block STUB_STATUS=2 run
-[[ $rc -eq 2 ]] || fail "a broken engine: exit $rc, want 2 ($(<"$tmp/out"))"
+expect_exit 2 'a broken engine'
 grep -q '^judged=' "$GITHUB_OUTPUT" && fail "a broken engine: the step says that code was judged"
 
 HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=report STUB_STATUS=0 run
-[[ $rc -eq 0 ]] || fail "report: exit $rc, want 0 ($(<"$tmp/out"))"
+expect_exit 0 'report'
 grep -q '^lint ' "$LOG" || fail "report: the lint did not run"
 
 HEAD_SHA="$head_sha" BASE_REF=refs/heads/main GITHUB_EVENT_NAME=merge_group STUB_LEVEL=report STUB_STATUS=0 run
-[[ $rc -eq 0 ]] || fail "merge_group refs/heads/main: exit $rc, want 0 ($(<"$tmp/out"))"
+expect_exit 0 'merge_group refs/heads/main'
 grep -q '^level '"$head_sha"' origin/main$' "$LOG" || fail "merge_group refs/heads/main: wrong level args ($(<"$LOG"))"
 grep -q '^lint '"$head_sha"' origin/main ' "$LOG" || fail "merge_group refs/heads/main: wrong lint args ($(<"$LOG"))"
 
 HEAD_SHA="$head_sha" BASE_REF=refs/tags/v1 run
-[[ $rc -eq 1 ]] || fail "non-branch refs/tags/v1: exit $rc, want 1"
+expect_exit 1 'non-branch refs/tags/v1'
 grep -qF "base-ref 'refs/tags/v1' is not a branch name" "$tmp/out" || fail "non-branch refs/tags/v1: not named"
 
 HEAD_SHA="$head_sha" BASE_REF=refs/heads/ run
-[[ $rc -eq 1 ]] || fail "empty refs/heads/: exit $rc, want 1"
+expect_exit 1 'empty refs/heads/'
 grep -qF "base-ref 'refs/heads/' is not a branch name" "$tmp/out" || fail "empty refs/heads/: not named"
 
 HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=loud run
-[[ $rc -eq 1 ]] || fail "an unknown level: exit $rc, want 1"
+expect_exit 1 'an unknown level'
 grep -qF "printed 'loud', not off, report or block" "$tmp/out" || fail "an unknown level: not named"
 
 HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=off STUB_LEVEL_STATUS=2 run
-[[ $rc -eq 1 ]] || fail "a failing level read: exit $rc, want 1"
+expect_exit 1 'a failing level read'
 grep -qF "comment-lint-ci.sh --level at $standards_sha exited 2" "$tmp/out" || fail "a failing level read: not named ($(<"$tmp/out"))"
 grep -q '^lint ' "$LOG" && fail "a failing level read: the lint ran"
 
@@ -176,47 +184,47 @@ HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=block GIT_TOKEN=fetch-token-7c41d9
 grep -qF "must run without the fetch token" "$tmp/out" || fail "lint with the token: not named ($(<"$tmp/out"))"
 
 HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=report STUB_STATUS=0 FULL_CLONE=1 run
-[[ $rc -eq 0 ]] || fail "a full clone: exit $rc, want 0 ($(<"$tmp/out"))"
+expect_exit 0 'a full clone'
 [[ "$(git -C "$tmp/workspace" rev-parse --is-shallow-repository)" == false ]] || fail "a full clone: the fetch made it shallow"
 
 HEAD_SHA="$head_sha" BASE_REF=main STANDARDS_REF=nobranch run
-[[ $rc -eq 1 ]] || fail "a missing standards branch: exit $rc, want 1"
+expect_exit 1 'a missing standards branch'
 grep -qF "has no branch nobranch" "$tmp/out" || fail "a missing standards branch: not named ($(<"$tmp/out"))"
 
 HEAD_SHA="$head_sha" BASE_REF='bad..ref' run
-[[ $rc -eq 1 ]] || fail "an invalid base ref: exit $rc, want 1"
+expect_exit 1 'an invalid base ref'
 grep -qF "base-ref 'bad..ref' is not a branch name" "$tmp/out" || fail "an invalid base ref: not named"
 
 HEAD_SHA=abc BASE_REF=main run
-[[ $rc -eq 1 ]] || fail "a short head SHA: exit $rc, want 1"
+expect_exit 1 'a short head SHA'
 grep -qF "head-sha 'abc' is not a full commit SHA" "$tmp/out" || fail "a short head SHA: not named"
 
-HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo STUB_LEVEL=block STUB_STATUS=0 STUB_REPO_OUTPUT='' run
-[[ $rc -eq 0 ]] || fail "repo clean: exit $rc, want 0 ($(<"$tmp/out"))"
+STUB_STATUS=0 run_repo
+expect_exit 0 'repo clean'
 grep -qxF "repo mode=--worktree files=$(git -C "$origin" ls-files | tr '\n' ' ') python3=$RUNNER_TEMP/ci-workflows-comment-lint/venv/bin/python3 token=unset" "$LOG" ||
   fail "repo clean: the engine did not judge every tracked file ($(<"$LOG"))"
 
-HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo STUB_LEVEL=block STUB_STATUS=1 STUB_REPO_OUTPUT='a.py:1: narration\nb.py:2: narration\n' run
-[[ $rc -eq 1 ]] || fail "repo findings without ratchet: exit $rc, want 1 ($(<"$tmp/out"))"
+STUB_STATUS=1 STUB_REPO_OUTPUT='a.py:1: narration\nb.py:2: narration\n' run_repo
+expect_exit 1 'repo findings without ratchet'
 
-HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=2 STUB_LEVEL=block STUB_STATUS=1 STUB_REPO_OUTPUT='a.py:1: narration\nb.py:2: narration\n' run
-[[ $rc -eq 0 ]] || fail "repo findings within ratchet: exit $rc, want 0 ($(<"$tmp/out"))"
+COMMENT_LINT_MAX_FINDINGS=2 STUB_STATUS=1 STUB_REPO_OUTPUT='a.py:1: narration\nb.py:2: narration\n' run_repo
+expect_exit 0 'repo findings within ratchet'
 grep -q 'whole-repo scan found 2 finding(s) (ratchet ceiling: 2)' "$tmp/out" || fail "repo within ratchet: missing notice ($(<"$tmp/out"))"
 
-HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=2 STUB_LEVEL=block STUB_STATUS=1 STUB_REPO_OUTPUT='sub folder/a.py:1: narration\na:b.py:2: narration\nb.py:3: narration\nNot a fix: a reworded comment.\n' run
-[[ $rc -eq 1 ]] || fail "findings in paths with a space and a colon: exit $rc, want 1 ($(<"$tmp/out"))"
+COMMENT_LINT_MAX_FINDINGS=2 STUB_STATUS=1 STUB_REPO_OUTPUT='sub folder/a.py:1: narration\na:b.py:2: narration\nb.py:3: narration\nNot a fix: a reworded comment.\n' run_repo
+expect_exit 1 'findings in paths with a space and a colon'
 grep -q 'found 3 finding(s)' "$tmp/out" || fail "findings in paths with a space and a colon: not all counted ($(<"$tmp/out"))"
 
 for engine_result in 'block 1' 'report 0'; do
-  HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=unlimited STUB_LEVEL="${engine_result% *}" STUB_STATUS="${engine_result#* }" STUB_REPO_OUTPUT='a.py:1: narration\nb.py:2: narration\n' run
-  [[ $rc -eq 0 ]] || fail "repo without a ceiling, level and status $engine_result: exit $rc, want 0 ($(<"$tmp/out"))"
+  COMMENT_LINT_MAX_FINDINGS=unlimited STUB_LEVEL="${engine_result% *}" STUB_STATUS="${engine_result#* }" STUB_REPO_OUTPUT='a.py:1: narration\nb.py:2: narration\n' run_repo
+  expect_exit 0 "repo without a ceiling, level and status $engine_result"
   grep -qxF 'a.py:1: narration' "$tmp/out" || fail "repo without a ceiling, level and status $engine_result: the findings are not listed ($(<"$tmp/out"))"
   grep -q '^::notice::.*found 2 finding(s)\. .*To block new ones, set checks\.runChecks\.commentLintMaxFindings in automation\.json to 2\.$' "$tmp/out" ||
     fail "repo without a ceiling, level and status $engine_result: the notice does not say how to block ($(<"$tmp/out"))"
 done
 
-HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=unlimited STUB_LEVEL=block STUB_STATUS=1 STUB_REPO_OUTPUT='ModuleNotFoundError: No module named pygments\n' run
-[[ $rc -eq 1 ]] || fail "repo scanner crash without a ceiling: exit $rc, want 1 ($(<"$tmp/out"))"
+COMMENT_LINT_MAX_FINDINGS=unlimited STUB_STATUS=1 STUB_REPO_OUTPUT='ModuleNotFoundError: No module named pygments\n' run_repo
+expect_exit 1 'repo scanner crash without a ceiling'
 
 for name in ignored dropped windows; do
   printf 'x = 1\n' >"$origin/$name.py"
@@ -226,36 +234,36 @@ printf 'ignored.py\n' >"$origin/.gitignore"
 printf '%s\n' 'dropped.py export-ignore' 'encoded.py working-tree-encoding=UTF-16LE-BOM' 'windows.py eol=crlf' >"$origin/.gitattributes"
 git -C "$origin" add --force ignored.py
 commit_in "$origin" 'files that an archive or a checkout leaves out or converts'
-HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo STUB_LEVEL=block STUB_STATUS=0 STUB_SCANNED_COPY="$tmp/scanned" run
-[[ $rc -eq 0 ]] || fail "repo with ignored or converted files: exit $rc, want 0 ($(<"$tmp/out"))"
+STUB_STATUS=0 STUB_SCANNED_COPY="$tmp/scanned" run_repo
+expect_exit 0 'repo with ignored or converted files'
 for name in ignored dropped windows encoded; do
   printf 'x = 1\n' | cmp -s - "$tmp/scanned/$name.py" || fail "repo with $name.py: the engine did not read its committed text"
   grep -q "^repo .*files=.*\b$name\.py " "$LOG" || fail "repo with $name.py: the engine did not list it ($(<"$LOG"))"
 done
 git -C "$origin" reset -q --hard HEAD~1
 
-HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=1 STUB_LEVEL=block STUB_STATUS=1 STUB_REPO_OUTPUT='a.py:1: narration\nb.py:2: narration\n' run
-[[ $rc -eq 1 ]] || fail "repo findings above ratchet: exit $rc, want 1 ($(<"$tmp/out"))"
+COMMENT_LINT_MAX_FINDINGS=1 STUB_STATUS=1 STUB_REPO_OUTPUT='a.py:1: narration\nb.py:2: narration\n' run_repo
+expect_exit 1 'repo findings above ratchet'
 grep -q "found 2 finding(s), above this repository's ceiling of 1\." "$tmp/out" || fail "repo above ratchet: missing error ($(<"$tmp/out"))"
 grep -qx 'judged=true' "$GITHUB_OUTPUT" || fail "repo above ratchet: the step does not say that code was judged"
 grep -q 'not only those a change just added.*Fix: delete listed comments.*is not a fix' "$tmp/out" ||
   fail "repo above ratchet: the error does not say whose the findings are, the fix and what is not one ($(<"$tmp/out"))"
 
-HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=5 STUB_LEVEL=block STUB_STATUS=2 STUB_REPO_OUTPUT='comment-lint-ci: usage error\n' run
-[[ $rc -eq 1 ]] || fail "repo scanner exit 2 with ratchet: exit $rc, want 1 ($(<"$tmp/out"))"
+COMMENT_LINT_MAX_FINDINGS=5 STUB_STATUS=2 STUB_REPO_OUTPUT='comment-lint-ci: usage error\n' run_repo
+expect_exit 1 'repo scanner exit 2 with ratchet'
 grep -q 'refusing to treat a scanner failure as clean' "$tmp/out" || fail "repo exit 2: missing fail-closed error ($(<"$tmp/out"))"
 grep -q '^judged=' "$GITHUB_OUTPUT" && fail "repo exit 2: the step says that code was judged"
 
-HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=5 STUB_LEVEL=block STUB_STATUS=1 STUB_REPO_OUTPUT='ModuleNotFoundError: No module named pygments\n' run
-[[ $rc -eq 1 ]] || fail "repo scanner crash with 0 findings and ratchet: exit $rc, want 1 ($(<"$tmp/out"))"
+COMMENT_LINT_MAX_FINDINGS=5 STUB_STATUS=1 STUB_REPO_OUTPUT='ModuleNotFoundError: No module named pygments\n' run_repo
+expect_exit 1 'repo scanner crash with 0 findings and ratchet'
 grep -q 'refusing to treat a scanner failure as clean' "$tmp/out" || fail "repo crash 0 findings: missing fail-closed error ($(<"$tmp/out"))"
 
 HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=bogus run
-[[ $rc -eq 1 ]] || fail "invalid scope: exit $rc, want 1"
+expect_exit 1 'invalid scope'
 grep -q "scope 'bogus' must be diff or repo" "$tmp/out" || fail "invalid scope: not named"
 
-HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=-1 run
-[[ $rc -eq 1 ]] || fail "invalid max-findings: exit $rc, want 1"
+COMMENT_LINT_MAX_FINDINGS=-1 run_repo
+expect_exit 1 'invalid max-findings'
 grep -q "max-findings '-1' must be a non-negative integer or unlimited" "$tmp/out" || fail "invalid max-findings: not named"
 
 change_adding() {
@@ -272,7 +280,7 @@ run_on_change_adding() {
 }
 
 run_on_change_adding notes.md
-[[ $rc -eq 0 ]] || fail "a Markdown-only change: exit $rc, want 0 ($(<"$tmp/out"))"
+expect_exit 0 'a Markdown-only change'
 [[ ! -s $GITHUB_OUTPUT && ! -s $LOG ]] || fail "a Markdown-only change: the lint was prepared ($(<"$LOG"))"
 grep -qF 'no changed file is of a type' "$GITHUB_STEP_SUMMARY" || fail "a Markdown-only change: the summary does not say why"
 
@@ -318,7 +326,7 @@ git -C "$origin" checkout -q main
 shallow_workspace
 git -C "$tmp/workspace" fetch -q --depth 1 origin "$feature_sha:refs/remotes/pull/1/merge"
 fetch_in_workspace "$unrelated_sha"
-[[ $rc -eq 1 ]] || fail "unrelated histories: exit $rc, want 1"
+expect_exit 1 'unrelated histories'
 grep -q 'share no commit.*Fix: recreate the branch from main.*Not a fix: ' "$tmp/out" ||
   fail "unrelated histories: the error does not say why and how to fix it ($(<"$tmp/out"))"
 rm -- "$tmp/bin/git"
