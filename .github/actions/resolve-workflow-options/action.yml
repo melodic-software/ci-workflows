@@ -97,7 +97,11 @@ outputs:
     description: Resolved `config-path` option.
     value: ${{ steps.resolve.outputs.config-path }}
   conflict-action:
-    description: Resolved `conflict-action` option.
+    description: >-
+      Resolved `conflict-action` option. With `resolve`, the agent edits the
+      pull request branch and the edit is published as a commit with one
+      parent, not as a merge. A resolution that differs from the base branch
+      therefore conflicts with it again.
     value: ${{ steps.resolve.outputs.conflict-action }}
   context-artifact:
     description: Resolved `context-artifact` option.
