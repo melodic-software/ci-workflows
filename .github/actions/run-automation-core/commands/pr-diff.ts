@@ -22,21 +22,26 @@ import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { writeTextFile } from "./payload.ts";
 import { buildVerifiedBannerCopyMap } from "./pr-diff-banner.ts";
 import { loadWorkspaceConfig, readPayload } from "./shared.ts";
+import { markVendoredFiles } from "./vendored-paths.ts";
 
 function readTextIfPresent(file: unknown): string {
   return file && existsSync(String(file)) ? readFileSync(String(file), "utf8") : "";
 }
 
-function readMergedDiff(payload: Readonly<Record<string, unknown>>): readonly CombinedDiffFile[] {
-  return combineDiffNumstat(
+function readMergedDiff(
+  payload: Readonly<Record<string, unknown>>,
+  workspaceDir: string,
+): readonly CombinedDiffFile[] {
+  const files = combineDiffNumstat(
     parseGitDiffRaw(readTextIfPresent(payload.rawFile)),
     parseGitDiffNumstat(readTextIfPresent(payload.numstatFile)),
   );
+  return markVendoredFiles(files, workspaceDir);
 }
 
 function handleSelectDiffPaths(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const merged = readMergedDiff(payload);
+  const merged = readMergedDiff(payload, ctx.workspaceDir);
   const selection = selectPathsForPatchFetch(merged);
   if (payload.pathsOutputFile) {
     writeTextFile(
@@ -295,7 +300,7 @@ function describePartitionPlan(plan: PartitionPlan, artifact: string): CommandRe
 
 function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const files = readMergedDiff(payload);
+  const files = readMergedDiff(payload, ctx.workspaceDir);
   const patchesByPath = splitUnifiedDiffByFile(readTextIfPresent(payload.patchFile));
   const pullRequest = readPullRequest(payload);
   const { prNumber, headSha, baseRef, mergeBase, title, body } = pullRequest;
