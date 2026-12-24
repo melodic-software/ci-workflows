@@ -12,7 +12,7 @@ const WORKFLOW_KEY_PATTERN = /^\.github\/workflows\/[^/]+\.ya?ml$/u;
 const SHA_REF = /^[0-9a-f]{40}$/u;
 const SHA1_COMMIT = /^sha1-[0-9a-f]{40}$/u;
 const YAML_SUBSET_HINT =
-  "the offline parser accepts a single leading '---' but rejects YAML anchors, aliases, merge keys, and explicit tags";
+  "the offline parser supports YAML 1.2 anchors and aliases with a single leading '---', but rejects YAML 1.1 merge keys, explicit tags, and multi-document markers";
 
 function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -57,24 +57,15 @@ function flattenSteps(steps) {
 }
 
 /** Resolve a `$/...` composite action metadata file strictly inside `repoRoot`. */
-function resolveSelfActionFile(
-  repoRoot,
-  relativeDir,
-  { allowActionYaml = true } = {},
-) {
+function resolveSelfActionFile(repoRoot, relativeDir, { allowActionYaml = true } = {}) {
   const resolvedRoot = path.resolve(repoRoot);
   const candidateDir = path.resolve(resolvedRoot, relativeDir);
-  if (
-    candidateDir !== resolvedRoot &&
-    !candidateDir.startsWith(`${resolvedRoot}${path.sep}`)
-  ) {
+  if (candidateDir !== resolvedRoot && !candidateDir.startsWith(`${resolvedRoot}${path.sep}`)) {
     return {
       error: `self-repo action escapes repository root: $/${relativeDir}`,
     };
   }
-  const filenames = allowActionYaml
-    ? ["action.yml", "action.yaml"]
-    : ["action.yml"];
+  const filenames = allowActionYaml ? ["action.yml", "action.yaml"] : ["action.yml"];
   for (const filename of filenames) {
     const file = path.join(candidateDir, filename);
     if (fs.existsSync(file) && fs.statSync(file).isFile()) {
@@ -122,9 +113,7 @@ function collectExternalActions(
         findings.push({ file: sourceFile, message: resolved.error });
         continue;
       }
-      const relativeActionFile = path
-        .relative(repoRoot, resolved.file)
-        .replaceAll(path.sep, "/");
+      const relativeActionFile = path.relative(repoRoot, resolved.file).replaceAll(path.sep, "/");
       let composite;
       try {
         composite = parseYamlFile(resolved.file);
@@ -193,10 +182,7 @@ function listWorkflowFiles(repoRoot) {
 }
 
 /** Return `.github/workflows/*.{yml,yaml}` paths that invoke at least one external step action. */
-function listEligibleWorkflows(
-  repoRoot,
-  { allowLocalActions = true, findings = [] } = {},
-) {
+function listEligibleWorkflows(repoRoot, { allowLocalActions = true, findings = [] } = {}) {
   const resolvedRoot = path.resolve(repoRoot);
   const eligible = [];
   for (const workflowPath of listWorkflowFiles(resolvedRoot)) {
@@ -328,7 +314,7 @@ function verifyActionsLock({
 
   const diskWorkflows = listWorkflowFiles(resolvedRoot);
   const diskSet = new Set(diskWorkflows);
-  const lockedWorkflows = Object.keys(lockfile.workflows).sort();
+  const lockedWorkflows = Object.keys(lockfile.workflows).sort((a, b) => a.localeCompare(b));
   const lockedSet = new Set(lockedWorkflows);
 
   if (requireAllWorkflows) {
@@ -414,8 +400,12 @@ function verifyActionsLock({
     }
 
     if (!listMalformed) {
-      const missing = [...expected].filter((dep) => !actualSet.has(dep)).sort();
-      const extra = [...actualSet].filter((dep) => !expected.has(dep)).sort();
+      const missing = [...expected]
+        .filter((dep) => !actualSet.has(dep))
+        .sort((a, b) => a.localeCompare(b));
+      const extra = [...actualSet]
+        .filter((dep) => !expected.has(dep))
+        .sort((a, b) => a.localeCompare(b));
       if (missing.length > 0) {
         findings.push({
           file: workflowPath,
@@ -493,12 +483,7 @@ function verifyActionsLock({
     }
 
     if (record.uses !== undefined) {
-      if (!Array.isArray(record.uses)) {
-        findings.push({
-          file: lockfilePath,
-          message: `actions.lock entry '${depKey}' has a non-list 'uses' field.`,
-        });
-      } else {
+      if (Array.isArray(record.uses)) {
         for (const transitive of record.uses) {
           if (typeof transitive !== "string" || transitive.trim() === "") {
             findings.push({
@@ -512,13 +497,18 @@ function verifyActionsLock({
             queue.push(transitive);
           }
         }
+      } else {
+        findings.push({
+          file: lockfilePath,
+          message: `actions.lock entry '${depKey}' has a non-list 'uses' field.`,
+        });
       }
     }
   }
 
   const orphans = Object.keys(lockfile.dependencies)
     .filter((dep) => !reachableDeps.has(dep))
-    .sort();
+    .sort((a, b) => a.localeCompare(b));
   if (orphans.length > 0) {
     findings.push({
       file: lockfilePath,
@@ -552,9 +542,7 @@ function parseRequireLockfileSetting(raw, name, defaultValue) {
   if (raw === "true") return true;
   if (raw === "false") return false;
   if (raw === "when-eligible") return "when-eligible";
-  throw new Error(
-    `${name} must be 'true', 'false', or 'when-eligible' (got '${raw}')`,
-  );
+  throw new Error(`${name} must be 'true', 'false', or 'when-eligible' (got '${raw}')`);
 }
 
 function firstNonEmpty(primary, fallback) {
@@ -565,14 +553,9 @@ function firstNonEmpty(primary, fallback) {
 function parseCliOptions(argv, env = process.env) {
   const options = {
     repoRoot: firstNonEmpty(env.INPUT_ROOT, env.VERIFY_ROOT) || process.cwd(),
-    lockfilePath:
-      firstNonEmpty(env.INPUT_LOCKFILE, env.LOCKFILE_PATH) ||
-      DEFAULT_LOCKFILE_PATH,
+    lockfilePath: firstNonEmpty(env.INPUT_LOCKFILE, env.LOCKFILE_PATH) || DEFAULT_LOCKFILE_PATH,
     requireAllWorkflows: parseBooleanSetting(
-      firstNonEmpty(
-        env["INPUT_REQUIRE-ALL-WORKFLOWS"],
-        env.REQUIRE_ALL_WORKFLOWS,
-      ),
+      firstNonEmpty(env["INPUT_REQUIRE-ALL-WORKFLOWS"], env.REQUIRE_ALL_WORKFLOWS),
       "REQUIRE_ALL_WORKFLOWS",
       false,
     ),
@@ -618,31 +601,29 @@ function main(argv = process.argv.slice(2), env = process.env) {
   try {
     options = parseCliOptions(argv, env);
   } catch (error) {
-    console.log(`::error::verify-actions-lock: ${escapeData(error.message)}`);
+    process.stdout.write(`::error::verify-actions-lock: ${escapeData(error.message)}\n`);
     return 2;
   }
 
   const result = verifyActionsLock(options);
   if (result.status === "skipped") {
-    console.log(
-      `actions.lock verification skipped: ${result.lockfilePath} not found.`,
-    );
+    process.stdout.write(`actions.lock verification skipped: ${result.lockfilePath} not found.\n`);
     return 0;
   }
 
   for (const finding of result.findings) {
-    console.log(formatErrorAnnotation(finding));
+    process.stdout.write(`${formatErrorAnnotation(finding)}\n`);
   }
 
   if (result.status === "failed") {
-    console.log(
-      `actions.lock verification failed with ${result.findings.length} finding(s) across ${result.checkedWorkflows} onboarded workflow(s).`,
+    process.stdout.write(
+      `actions.lock verification failed with ${result.findings.length} finding(s) across ${result.checkedWorkflows} onboarded workflow(s).\n`,
     );
     return 1;
   }
 
-  console.log(
-    `actions.lock verified: ${result.checkedWorkflows} onboarded workflow(s), ${result.checkedDependencies} dependency(ies).`,
+  process.stdout.write(
+    `actions.lock verified: ${result.checkedWorkflows} onboarded workflow(s), ${result.checkedDependencies} dependency(ies).\n`,
   );
   return 0;
 }
