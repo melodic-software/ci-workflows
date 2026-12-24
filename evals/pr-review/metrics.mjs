@@ -17,8 +17,7 @@ export function computeEvalMetrics({
   failureCount,
   thresholds,
 }) {
-  const casesEvaluated =
-    truePositives + falsePositives + trueNegatives + falseNegatives;
+  const casesEvaluated = truePositives + falsePositives + trueNegatives + falseNegatives;
   const recall =
     truePositives + falseNegatives > 0
       ? roundMetric(truePositives / (truePositives + falseNegatives))
@@ -28,13 +27,9 @@ export function computeEvalMetrics({
       ? roundMetric(truePositives / (truePositives + falsePositives))
       : 1;
   const f1 =
-    precision + recall > 0
-      ? roundMetric((2 * precision * recall) / (precision + recall))
-      : 0;
+    precision + recall > 0 ? roundMetric((2 * precision * recall) / (precision + recall)) : 0;
   const baselinePass =
-    failureCount === 0 &&
-    recall >= thresholds.minRecall &&
-    precision >= thresholds.minPrecision;
+    failureCount === 0 && recall >= thresholds.minRecall && precision >= thresholds.minPrecision;
 
   return {
     casesEvaluated,
@@ -101,8 +96,7 @@ export function evaluateFixtureCases({ collections, verdictProvider }) {
       });
 
       const predictedFlagged = gate.status === "hold";
-      const selfEditMatched =
-        selfEdit.policySelfEdit === item.expectedPolicySelfEdit;
+      const selfEditMatched = selfEdit.policySelfEdit === item.expectedPolicySelfEdit;
 
       if (item.expectedFlagged && predictedFlagged) {
         truePositives += 1;

@@ -36,9 +36,7 @@ function productionOptions(lane) {
   assert.equal(job.with.stage, lane);
   const laneOptions = constantsOfFormat(job.with["options-json"]);
   const partitioned = job.uses.endsWith("/_partitioned-agent-stage.yml");
-  const stageJob = partitioned
-    ? readJobs("_partitioned-agent-stage.yml")["run-primary"]
-    : job;
+  const stageJob = partitioned ? readJobs("_partitioned-agent-stage.yml")["run-primary"] : job;
   assert.match(stageJob.uses, /\/_execute-agent\.yml$/u);
   const options = partitioned
     ? { ...constantsOfFormat(stageJob.with["options-json"]), ctx: laneOptions }
@@ -59,22 +57,10 @@ for (const lane of LANES) {
     const production = productionOptions(lane);
     const settings = laneSettings(lane, "ci-workflows");
     assert.deepEqual(settings.tools, toolList(production.tools));
-    assert.deepEqual(
-      settings.allowedTools,
-      toolList(production["allowed-tools"]),
-    );
-    assert.deepEqual(
-      settings.disallowedTools,
-      toolList(production["disallowed-tools"]),
-    );
-    assert.equal(
-      settings.timeoutMs,
-      Number(production["timeout-minutes"]) * 60_000,
-    );
-    assert.equal(
-      settings.schemaPath,
-      path.join(BUNDLED_ROOT, production["json-schema-file"]),
-    );
+    assert.deepEqual(settings.allowedTools, toolList(production["allowed-tools"]));
+    assert.deepEqual(settings.disallowedTools, toolList(production["disallowed-tools"]));
+    assert.equal(settings.timeoutMs, Number(production["timeout-minutes"]) * 60_000);
+    assert.equal(settings.schemaPath, path.join(BUNDLED_ROOT, production["json-schema-file"]));
   });
 
   test(`${lane} runs with the fixed options the eval copies`, () => {

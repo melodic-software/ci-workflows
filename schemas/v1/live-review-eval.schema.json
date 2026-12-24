@@ -44,7 +44,11 @@
         "maxTurns": { "type": "integer", "minimum": 1 }
       }
     },
-    "modelsUsed": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+    "modelsUsed": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    },
     "cliVersion": { "type": ["string", "null"] },
     "verdict": {
       "enum": ["regression", "no-regression", "no-baseline", "not-measured", "harness-error"]

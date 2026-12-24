@@ -45,7 +45,12 @@
           "type": "object",
           "properties": {
             "status": { "const": "pass" },
-            "proof_command": { "type": "string", "minLength": 1, "maxLength": 300, "pattern": "\\S" },
+            "proof_command": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "pattern": "\\S"
+            },
             "evidence": { "type": "string", "minLength": 1, "maxLength": 600, "pattern": "\\S" }
           }
         }

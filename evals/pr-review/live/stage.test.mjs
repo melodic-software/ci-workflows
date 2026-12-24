@@ -6,8 +6,8 @@ import process from "node:process";
 import test, { after, before } from "node:test";
 import { pathToFileURL } from "node:url";
 
-import { sha256Hex } from "#automation-core";
 import { BUNDLED_ROOT } from "#actions/run-automation-core/commands/shared.ts";
+import { sha256Hex } from "#automation-core";
 
 import { PATCH_DIFF_ARGS, RAW_DIFF_ARGS, runGit, stageCase } from "./stage.mjs";
 
@@ -129,10 +129,7 @@ before(async () => {
   split = await createCase("split", {
     baseFiles: { "src/a.js": "export const greeting = 1;\n" },
     headFiles: Object.fromEntries(
-      Array.from({ length: 40 }, (_, i) => [
-        `src/f${i}.js`,
-        `export const f${i} = 1;\n`,
-      ]),
+      Array.from({ length: 40 }, (_, i) => [`src/f${i}.js`, `export const f${i} = 1;\n`]),
     ),
   });
 });
@@ -199,10 +196,7 @@ test("the agent folder is a one-commit head checkout that names neither the case
   assert.equal(commits.toString().trim(), small.headSha);
   await assert.rejects(git(["cat-file", "-e", small.baseSha], inPartition));
   const config = (await git(["config", "--local", "--list"], inPartition)).toString();
-  assert.match(
-    config,
-    /remote\.origin\.url=https:\/\/github\.com\/melodic-software\/small\n/u,
-  );
+  assert.match(config, /remote\.origin\.url=https:\/\/github\.com\/melodic-software\/small\n/u);
   assert.doesNotMatch(config, /secret-token|extraheader/iu);
   assert.equal(fs.existsSync(path.join(workingDir, ".git/FETCH_HEAD")), false);
 });
@@ -224,10 +218,7 @@ test("a split diff gives each review its own partition and the classifier no dif
   const classifier = await stage(split, "merge-risk-classifier");
   assert.equal(classifier.partitions.length, 1);
   assert.equal(classifier.partitions[0].manifest, null);
-  assert.equal(
-    fs.readdirSync(contextOf(classifier.partitions[0])).includes("pr.diff"),
-    false,
-  );
+  assert.equal(fs.readdirSync(contextOf(classifier.partitions[0])).includes("pr.diff"), false);
 });
 
 const FAILURES = [
@@ -258,10 +249,10 @@ const FAILURES = [
 for (const { name, failureClass, change, overrides } of FAILURES) {
   test(`${name} stops the case as ${failureClass} and leaves no folder`, async () => {
     const foldersBefore = caseFolders();
-    await assert.rejects(
-      stage({ ...small, ...change }, "code-review", overrides),
-      { name: "StagingError", failureClass },
-    );
+    await assert.rejects(stage({ ...small, ...change }, "code-review", overrides), {
+      name: "StagingError",
+      failureClass,
+    });
     assert.deepEqual(caseFolders(), foldersBefore);
   });
 }
@@ -280,8 +271,7 @@ test("a base policy that production would replace by the fallback stops the case
 });
 
 test("the copied diff commands are the production ones", () => {
-  const read = (file) =>
-    fs.readFileSync(path.join(BUNDLED_ROOT, ".github", file), "utf8");
+  const read = (file) => fs.readFileSync(path.join(BUNDLED_ROOT, ".github", file), "utf8");
   assert.ok(
     read("scripts/automation-pr-diff-stage.sh").includes(
       `git ${RAW_DIFF_ARGS.join(" ")} "$merge_base" "$HEAD_SHA" >`,

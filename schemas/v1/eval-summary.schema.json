@@ -5,14 +5,7 @@
   "description": "Outcome eval baseline artifact emitted by the eval-review-pipeline stage.",
   "type": "object",
   "additionalProperties": true,
-  "required": [
-    "schemaVersion",
-    "suite",
-    "casesEvaluated",
-    "recall",
-    "precision",
-    "baselinePass"
-  ],
+  "required": ["schemaVersion", "suite", "casesEvaluated", "recall", "precision", "baselinePass"],
   "properties": {
     "schemaVersion": { "const": 1 },
     "suite": { "type": "string", "minLength": 1, "maxLength": 120 },

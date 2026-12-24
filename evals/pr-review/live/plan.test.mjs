@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import workflowYaml from "#scripts/workflow-yaml";
+
 import { LANES, laneSettings } from "./lanes.mjs";
 import { loadBaselines, planLanes, WEEKLY_CRON } from "./plan.mjs";
 
@@ -160,5 +161,8 @@ test("the workflow offers every lane, uses the weekly cron and listens to the se
   const withSecret = Object.values(jobs)
     .flatMap(({ steps }) => steps)
     .filter((step) => JSON.stringify(step).includes("secrets."));
-  assert.deepEqual(withSecret.map(({ run }) => /live\/run\.mjs/u.test(run)), [true]);
+  assert.deepEqual(
+    withSecret.map(({ run }) => /live\/run\.mjs/u.test(run)),
+    [true],
+  );
 });

@@ -221,12 +221,7 @@
     "reviewRounds": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "prCount",
-        "reviewRoundsP50",
-        "reviewRoundsP95",
-        "maxReviewRounds"
-      ],
+      "required": ["prCount", "reviewRoundsP50", "reviewRoundsP95", "maxReviewRounds"],
       "properties": {
         "prCount": { "type": "integer", "minimum": 0 },
         "reviewRoundsP50": { "type": ["number", "null"], "minimum": 0 },
@@ -237,13 +232,7 @@
     "evalBaselines": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "recall",
-        "precision",
-        "baselinePass",
-        "casesEvaluated",
-        "lastRunAt"
-      ],
+      "required": ["recall", "precision", "baselinePass", "casesEvaluated", "lastRunAt"],
       "properties": {
         "recall": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
         "precision": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
@@ -256,12 +245,7 @@
     },
     "semanticCalibrationAxis": {
       "type": "string",
-      "enum": [
-        "intent-change",
-        "design-change",
-        "security-critical",
-        "cost-risk"
-      ]
+      "enum": ["intent-change", "design-change", "security-critical", "cost-risk"]
     },
     "semanticClassifierPromotionStatus": {
       "type": "string",

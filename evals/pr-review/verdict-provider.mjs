@@ -12,9 +12,7 @@ function normalizeRecordedEntry(entry, indexLabel) {
   }
   const caseId = String(entry.caseId ?? entry.id ?? "").trim();
   if (caseId === "") {
-    throw new Error(
-      `Recorded verdict entry ${indexLabel} must include caseId or id`,
-    );
+    throw new Error(`Recorded verdict entry ${indexLabel} must include caseId or id`);
   }
   const verdict = isRecord(entry.verdict) ? entry.verdict : entry;
   return [caseId, verdict];
@@ -39,10 +37,7 @@ export function loadRecordedVerdictsFile(filePath) {
       if (Array.isArray(single.value)) {
         const mapped = {};
         for (let i = 0; i < single.value.length; i += 1) {
-          const [caseId, verdict] = normalizeRecordedEntry(
-            single.value[i],
-            `#${i + 1}`,
-          );
+          const [caseId, verdict] = normalizeRecordedEntry(single.value[i], `#${i + 1}`);
           mapped[caseId] = verdict;
         }
         return Object.freeze(mapped);
@@ -57,18 +52,13 @@ export function loadRecordedVerdictsFile(filePath) {
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i].trim();
     if (line === "") continue;
-    const [caseId, verdict] = normalizeRecordedEntry(
-      JSON.parse(line),
-      `line ${i + 1}`,
-    );
+    const [caseId, verdict] = normalizeRecordedEntry(JSON.parse(line), `line ${i + 1}`);
     mapped[caseId] = verdict;
   }
   return Object.freeze(mapped);
 }
 
-export function createDeterministicFixtureProvider({
-  expectedHeadSha = SYNTHETIC_HEAD_SHA,
-} = {}) {
+export function createDeterministicFixtureProvider({ expectedHeadSha = SYNTHETIC_HEAD_SHA } = {}) {
   return Object.freeze({
     providerId: "deterministic",
     expectedHeadSha,
@@ -86,9 +76,7 @@ export function createRecordedVerdictProvider({
   expectedHeadSha = SYNTHETIC_HEAD_SHA,
 } = {}) {
   if (!isRecord(verdictsByCaseId)) {
-    throw new Error(
-      "createRecordedVerdictProvider requires a verdictsByCaseId map",
-    );
+    throw new Error("createRecordedVerdictProvider requires a verdictsByCaseId map");
   }
   return Object.freeze({
     providerId: "recorded-live",

@@ -38,10 +38,9 @@ writeGithubOutputs({
   "models-used": reply.models ?? "model-a",
   "transcript-file": file(
     "transcript.jsonl",
-    [
-      ...(reply.transcript ?? []).map((line) => JSON.stringify(line)),
-      reply.cutOffLine ?? "",
-    ].join("\n"),
+    [...(reply.transcript ?? []).map((line) => JSON.stringify(line)), reply.cutOffLine ?? ""].join(
+      "\n",
+    ),
   ),
   "structured-output-file": reply.output
     ? file("structured-output.json", JSON.stringify(reply.output, null, 2))

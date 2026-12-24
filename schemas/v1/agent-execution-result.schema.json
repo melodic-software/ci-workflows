@@ -184,13 +184,7 @@
     "required": ["stage", "status"],
     "properties": {
       "stage": {
-        "enum": [
-          "code-review",
-          "security-review",
-          "spec-verify",
-          "work-triage",
-          "triage-work-item"
-        ]
+        "enum": ["code-review", "security-review", "spec-verify", "work-triage", "triage-work-item"]
       },
       "status": {
         "not": { "const": "skip" }
@@ -211,9 +205,7 @@
     },
     "harnessId": {
       "type": "string",
-      "enum": [
-        "claude-code"
-      ]
+      "enum": ["claude-code"]
     },
     "capabilityTier": {
       "type": "string",
@@ -256,12 +248,7 @@
     },
     "routingEnforcement": {
       "type": "string",
-      "enum": [
-        "catalog-enforced",
-        "stage-override",
-        "fallback-degraded",
-        "byo-explicit"
-      ]
+      "enum": ["catalog-enforced", "stage-override", "fallback-degraded", "byo-explicit"]
     },
     "stopReason": {
       "type": "string",

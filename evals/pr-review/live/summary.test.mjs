@@ -1,12 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  compareToBaseline,
-  decideVerdict,
-  renderMarkdown,
-  summarize,
-} from "./summary.mjs";
+import { compareToBaseline, decideVerdict, renderMarkdown, summarize } from "./summary.mjs";
 
 const META = {
   lane: "code-review",
@@ -51,10 +46,7 @@ const both = (positive, negative) => [
 function verdictOf(rows, baselineRows) {
   const summary = summarize(rows, META);
   if (baselineRows) {
-    summary.comparison = compareToBaseline(
-      summary,
-      summarize(baselineRows, META),
-    );
+    summary.comparison = compareToBaseline(summary, summarize(baselineRows, META));
   }
   return decideVerdict(summary);
 }
@@ -126,10 +118,7 @@ test("the rows' extra facts are counted", () => {
     coverageMiss: 1,
     blockedOutsideReads: 1,
   });
-  assert.match(
-    renderMarkdown(summary),
-    /\*\*More than one model answered\*\*: model-a, model-b/u,
-  );
+  assert.match(renderMarkdown(summary), /\*\*More than one model answered\*\*: model-a, model-b/u);
 });
 
 test("a drop on either label is a regression, a rise is not", () => {
@@ -142,16 +131,9 @@ test("a drop on either label is a regression, a rise is not", () => {
 });
 
 test("the comparison uses only cases measured on both sides", () => {
-  const now = summarize(
-    [scored("a", "positive", 0), scored("b", "positive", 1)],
-    META,
-  );
+  const now = summarize([scored("a", "positive", 0), scored("b", "positive", 1)], META);
   const before = summarize(
-    [
-      scored("a", "positive", 1),
-      scored("b", "negative", 1),
-      scored("c", "positive", 1),
-    ],
+    [scored("a", "positive", 1), scored("b", "negative", 1), scored("c", "positive", 1)],
     META,
   );
   const comparison = compareToBaseline(now, before);
@@ -185,10 +167,7 @@ test("a case set that differs from the baseline's is named and never turns a lan
   assert.equal(verdictOf(now, before), "no-regression");
   const { comparison, markdown } = lineOf(now, before);
   assert.equal(comparison.positives.n, 6);
-  assert.deepEqual(comparison.casesOnlyHere, [
-    ...added.map(({ caseId }) => caseId),
-    "relabeled",
-  ]);
+  assert.deepEqual(comparison.casesOnlyHere, [...added.map(({ caseId }) => caseId), "relabeled"]);
   assert.deepEqual(comparison.casesOnlyInBaseline, ["removed", "relabeled"]);
   assert.match(markdown, /7 of 19 measured cases have no match in the baseline.*added-0/u);
   assert.match(markdown, /2 of 14 baseline cases have no match in this run.*removed, relabeled/u);
@@ -225,10 +204,11 @@ test("positives that need judgment get their own rate", () => {
 
 test("a judge that differs from the baseline's is shown", () => {
   const withJudge = (model, promptSha256, grader = "judge") =>
-    summarize(
-      [scored("a", "positive", 1, { judge: { modelsUsed: [model] } })],
-      { ...META, grader, judge: { model: "sonnet", promptSha256 } },
-    );
+    summarize([scored("a", "positive", 1, { judge: { modelsUsed: [model] } })], {
+      ...META,
+      grader,
+      judge: { model: "sonnet", promptSha256 },
+    });
   const linesOf = (now, before) =>
     renderMarkdown({ ...now, comparison: compareToBaseline(now, before) });
   const before = withJudge("judge-old", "old");
@@ -239,10 +219,7 @@ test("a judge that differs from the baseline's is shown", () => {
   assert.match(linesOf(withJudge("judge-old", "new"), before), /judge differs/u);
   assert.doesNotMatch(linesOf(before, before), /judge differs/u);
   assert.doesNotMatch(
-    linesOf(
-      withJudge("judge-new", "new", "location"),
-      withJudge("judge-old", "old", "location"),
-    ),
+    linesOf(withJudge("judge-new", "new", "location"), withJudge("judge-old", "old", "location")),
     /judge differs/u,
   );
 });
@@ -250,10 +227,7 @@ test("a judge that differs from the baseline's is shown", () => {
 test("a baseline of another lane or grader is refused", () => {
   const summary = summarize(both(1, 1), META);
   for (const change of [{ lane: "security-review" }, { grader: "location" }]) {
-    assert.throws(
-      () => compareToBaseline(summary, { ...summary, ...change }),
-      /The baseline has/u,
-    );
+    assert.throws(() => compareToBaseline(summary, { ...summary, ...change }), /The baseline has/u);
   }
 });
 
@@ -274,10 +248,6 @@ test("lost runs decide between a harness error and not measured", () => {
     [extra(1, "not-run", "deadline"), "no-baseline"],
     [extra(9, "not-run", "deadline"), "not-measured"],
   ]) {
-    assert.equal(
-      verdictOf([...measured, ...rows]),
-      verdict,
-      `${rows.length} ${rows[0].class}`,
-    );
+    assert.equal(verdictOf([...measured, ...rows]), verdict, `${rows.length} ${rows[0].class}`);
   }
 });

@@ -5,17 +5,11 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
-import { buildPolicyDiscoveryPlan, sha256Hex } from "#automation-core";
-import {
-  DEFAULT_STAGE_ROUTING,
-  SECTIONED_PROMPT_STAGES,
-} from "#automation-core/config";
-import {
-  runOptIn,
-  runStage,
-} from "#actions/collect-review-standards/collect.mjs";
+import { runOptIn, runStage } from "#actions/collect-review-standards/collect.mjs";
 import { executeCommandAsync } from "#actions/run-automation-core/cli.ts";
 import { BUNDLED_ROOT } from "#actions/run-automation-core/commands/shared.ts";
+import { buildPolicyDiscoveryPlan, sha256Hex } from "#automation-core";
+import { DEFAULT_STAGE_ROUTING, SECTIONED_PROMPT_STAGES } from "#automation-core/config";
 import { runPrPayloadAction } from "#scripts/stage-pr-payloads.mjs";
 
 const OWNER = "melodic-software";
@@ -35,17 +29,12 @@ export const RAW_DIFF_ARGS = Object.freeze([
 ]);
 export const PATCH_DIFF_ARGS = Object.freeze([
   ...DIFF_PREFIX,
-  ..."diff --no-color --no-ext-diff --no-textconv --no-renames --unified=3".split(
-    " ",
-  ),
+  ..."diff --no-color --no-ext-diff --no-textconv --no-renames --unified=3".split(" "),
 ]);
 
 const PRODUCTION_PROMPT_FILES = JSON.stringify(
   Object.fromEntries(
-    SECTIONED_PROMPT_STAGES.map((stage) => [
-      stage,
-      DEFAULT_STAGE_ROUTING[stage].prompt,
-    ]),
+    SECTIONED_PROMPT_STAGES.map((stage) => [stage, DEFAULT_STAGE_ROUTING[stage].prompt]),
   ),
 );
 
@@ -76,8 +65,7 @@ export async function runGit(args, { cwd }) {
 }
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
-const writeJson = (file, value) =>
-  fs.writeFileSync(file, JSON.stringify(value));
+const writeJson = (file, value) => fs.writeFileSync(file, JSON.stringify(value));
 
 async function orFail(failureClass, what, action) {
   try {
@@ -146,17 +134,7 @@ async function initRepository(git, { dir, repo }) {
 }
 
 const checkoutDetached = (git, cwd, commit) =>
-  git(
-    [
-      "-c",
-      "advice.detachedHead=false",
-      "checkout",
-      "--quiet",
-      "--detach",
-      commit,
-    ],
-    { cwd },
-  );
+  git(["-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", commit], { cwd });
 
 async function fetchBaseWorkspace(git, dir, caseDef) {
   const { repo, baseSha, baseRef, headSha } = caseDef;
@@ -223,28 +201,16 @@ async function runCoreCommand(env, command, payloadFile) {
 async function partitionDiff(git, env) {
   const range = [env.MERGE_BASE, env.HEAD_SHA];
   const inBase = { cwd: env.GITHUB_WORKSPACE };
-  fs.writeFileSync(
-    env.COMBINED_DIFF_FILE,
-    await git([...RAW_DIFF_ARGS, ...range], inBase),
-  );
+  fs.writeFileSync(env.COMBINED_DIFF_FILE, await git([...RAW_DIFF_ARGS, ...range], inBase));
   runPrPayloadAction("diff-select-paths", env);
   await runCoreCommand(env, "select-diff-paths", env.SELECT_PAYLOAD);
-  const paths = fs
-    .readFileSync(env.PATHS_FILE, "utf8")
-    .split("\0")
-    .filter(Boolean);
+  const paths = fs.readFileSync(env.PATHS_FILE, "utf8").split("\0").filter(Boolean);
   fs.writeFileSync(
     env.PATCH_FILE,
-    paths.length > 0
-      ? await git([...PATCH_DIFF_ARGS, ...range, "--", ...paths], inBase)
-      : "",
+    paths.length > 0 ? await git([...PATCH_DIFF_ARGS, ...range, "--", ...paths], inBase) : "",
   );
   runPrPayloadAction("pr-partition-payload", env);
-  const outputs = await runCoreCommand(
-    env,
-    "partition-pr-diff",
-    env.PARTITION_PAYLOAD,
-  );
+  const outputs = await runCoreCommand(env, "partition-pr-diff", env.PARTITION_PAYLOAD);
   return {
     coverageMode: outputs["coverage-mode"],
     matrix: JSON.parse(outputs["partition-matrix"]).partition,
@@ -255,25 +221,15 @@ async function assertPolicyStaged(git, env) {
   const { repoPolicyPath, fallbackThreatModelPath } = buildPolicyDiscoveryPlan({
     changedFiles: [],
   });
-  const staged = (name) =>
-    fs.readFileSync(path.join(env.CONTEXT_DIR, name), "utf8");
+  const staged = (name) => fs.readFileSync(path.join(env.CONTEXT_DIR, name), "utf8");
   const listed = await git(
-    [
-      "ls-tree",
-      "--name-only",
-      env.MERGE_BASE,
-      "--",
-      repoPolicyPath,
-      fallbackThreatModelPath,
-    ],
+    ["ls-tree", "--name-only", env.MERGE_BASE, "--", repoPolicyPath, fallbackThreatModelPath],
     { cwd: env.GITHUB_WORKSPACE },
   );
   const onBase = listed.toString("utf8").split("\n").filter(Boolean);
   const missing = onBase.filter((file) =>
     file === repoPolicyPath
-      ? !staged("policy-context.md").includes(
-          `## Repository Review Policy (\`${file}\`)`,
-        )
+      ? !staged("policy-context.md").includes(`## Repository Review Policy (\`${file}\`)`)
       : staged("owner-threat-model.md") !==
         fs.readFileSync(path.join(env.GITHUB_WORKSPACE, file), "utf8"),
   );
@@ -334,17 +290,10 @@ function planPartitions(env, lane, matrix) {
   if (lane === "merge-risk-classifier") {
     return [{ partitionId: "01", coverage: null, sources: [env.CONTEXT_DIR] }];
   }
-  const { partitions } = readJson(
-    path.join(env.CONTEXT_DIR, "partition-summary.json"),
-  );
+  const { partitions } = readJson(path.join(env.CONTEXT_DIR, "partition-summary.json"));
   return matrix.map(({ id, artifact }) => {
-    const { partitionId, requiredFilesReviewed } = partitions.find(
-      (entry) => entry.id === id,
-    );
-    const root =
-      artifact === env.CONTEXT_ARTIFACT
-        ? env.CONTEXT_DIR
-        : env.PARTITIONS_OUT_DIR;
+    const { partitionId, requiredFilesReviewed } = partitions.find((entry) => entry.id === id);
+    const root = artifact === env.CONTEXT_ARTIFACT ? env.CONTEXT_DIR : env.PARTITIONS_OUT_DIR;
     return {
       partitionId: id,
       coverage: { id, partitionId, requiredFilesReviewed },
@@ -357,10 +306,7 @@ async function checkoutPartition(git, env, { repo, workingDir, sources }) {
   await initRepository(git, { dir: workingDir, repo });
   const inPartition = { cwd: workingDir };
   const source = pathToFileURL(env.GITHUB_WORKSPACE).href;
-  await git(
-    ["fetch", "--quiet", "--no-tags", "--depth=1", source, HEAD_REF],
-    inPartition,
-  );
+  await git(["fetch", "--quiet", "--no-tags", "--depth=1", source, HEAD_REF], inPartition);
   await checkoutDetached(git, workingDir, env.HEAD_SHA);
   fs.rmSync(path.join(workingDir, ".git/FETCH_HEAD"));
   const contextDir = path.join(workingDir, ".automation-context");
