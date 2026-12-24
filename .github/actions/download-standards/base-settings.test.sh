@@ -15,6 +15,7 @@ unset BASE_SETTINGS GITHUB_STEP_SUMMARY STANDARDS_DIR
 mkdir -p "$RUNNER_TEMP" "$temporary_directory/bin"
 
 failures=0
+also_on_base=()
 fail() {
   printf 'FAIL: %s\n' "$1"
   failures=$((failures + 1))
@@ -62,6 +63,8 @@ cat >"$temporary_directory/bin/shellcheck" <<'SHELLCHECK'
 #!/usr/bin/env bash
 rcfile="${1#--rcfile=}"
 echo "linted with $(<"$rcfile")"
+while [[ $1 != -- ]]; do shift; done
+echo "linted files ${*:2}"
 [[ "$(<"$rcfile")" != "${REJECTS:-}" ]]
 SHELLCHECK
 chmod +x "$temporary_directory/bin/"*
@@ -84,6 +87,9 @@ branch_from_then_move_base() {
   git init -q "$ORIGIN"
   git -C "$ORIGIN" config uploadpack.allowAnySHA1InWant true
   write tool.sh true
+  for path in "${also_on_base[@]}"; do
+    write "${path%%=*}" "${path#*=}"
+  done
   [[ $first == - ]] || write .shellcheckrc "$first"
   start="$(git -C "$ORIGIN" rev-parse HEAD)"
   git -C "$ORIGIN" checkout -qb change
@@ -118,6 +124,7 @@ lint() {
   out="$(cd "$temporary_directory/checkout" && env RCFILE=.shellcheckrc SHELLCHECK_JOBS=1 GH_TOKEN=t "$@" \
     bash "$actions/${lint_with:-shellcheck}/run.sh" 2>&1)" || rc=$?
   used="$(sed -n 's/^linted with //p' <<<"$out" | paste -sd, -)"
+  read_files="$(sed -n 's/^linted files //p' <<<"$out" | paste -sd, -)"
 }
 
 expect() {
@@ -155,8 +162,8 @@ expect 'a base commit that GitHub does not know stops the check' 2 '' 'No commit
 [[ $(wc -l <"$GH_LOG") -eq 1 ]] || fail "a refused request was repeated: $(<"$GH_LOG")"
 
 checkout "$merge"
-lint "${pull[@]}"
-expect 'a full checkout is read without GitHub' 0 strict,weak
+lint "${pull[@]}" REJECTS=strict
+expect 'an edit alone does not check an unchanged script again' 0 weak 'nothing to check with the settings from before it'
 [[ ! -s $GH_LOG ]] || fail "a full checkout made these requests: $(<"$GH_LOG")"
 
 checkout "$merge" --depth 1
@@ -169,6 +176,29 @@ checkout "$head" --depth 1
 lint "${pull[@]}"
 expect 'a checkout of the pull request head uses the common commit' 0 strict,weak
 grep -qF "compare/$base...$head" "$GH_LOG" || fail "the common commit was not asked for: $(<"$GH_LOG")"
+
+also_on_base=(lib.sh=true 'uses-lib.sh=source ./lib.sh' 'uses-user.sh=  . "$here/uses-lib.sh"' 'prints.sh=echo lib.sh' old.sh=true)
+branch_from_then_move_base strict strict .shellcheckrc=weak lib.sh=false old.sh=- new.sh=true
+also_on_base=()
+checkout "$merge"
+pull=(EVENT_NAME=pull_request "GITHUB_SHA=$merge" "BASE_SHA=$base")
+all='lib.sh new.sh prints.sh tool.sh uses-lib.sh uses-user.sh'
+lint "${pull[@]}"
+expect 'a changed script is checked with both versions' 0 strict,weak
+[[ $read_files == "lib.sh new.sh uses-lib.sh uses-user.sh,$all" ]] || fail "the runs read these files: $read_files"
+lint "${pull[@]}" REJECTS=strict
+expect 'a changed script that only the edited settings accept fails' 1 strict
+lint "${pull[@]}" PATHS=.
+[[ $read_files == './lib.sh ./new.sh ./uses-lib.sh ./uses-user.sh,'* ]] || fail "searched paths read these files: $read_files"
+lint EVENT_NAME=merge_group "GITHUB_SHA=$merge" "BASE_SHA=$base"
+[[ $read_files == "lib.sh new.sh uses-lib.sh uses-user.sh,$all" ]] || fail "a merge group read these files: $read_files"
+printf 'true\n' >"$temporary_directory/checkout/untracked.sh"
+lint "${pull[@]}" FILES='untracked.sh tool.sh'
+[[ $read_files == 'untracked.sh,tool.sh untracked.sh' ]] || fail "a list with an untracked script read these files: $read_files"
+checkout "$merge" --depth 1
+lint "${pull[@]}"
+expect 'every script is checked twice when Git cannot read the base commit' 0 strict,weak "applied to every script"
+[[ $read_files == "$all,$all" ]] || fail "a shallow checkout read these files: $read_files"
 
 branch_from_then_move_base first now other=1
 checkout "$merge" --depth 1

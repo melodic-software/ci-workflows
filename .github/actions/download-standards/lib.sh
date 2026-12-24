@@ -117,7 +117,7 @@ standards_base_file() {
     "repos/${GITHUB_REPOSITORY:-}/contents/$path?ref=$base"
 }
 
-standards_base_config() {
+standards_base_settings() {
   local given="$1" source="$3" path base work copy found in_tree=false edit used
   local base_names=("${@:4}")
   ((${#base_names[@]} > 0)) || base_names=("$given")
@@ -157,17 +157,23 @@ standards_base_config() {
       ;;
     *) return 2 ;;
   esac
-  echo "::notice title=Settings before this change::This change $edit $given. A change may not be judged by its own settings alone, so this check runs twice, and both runs must pass: first with $used, then with the settings of this change. After the merge, only the new settings apply. If the first run fails and the code is right, merge the edit of $given on its own first. If the code fails the old settings without this change too, that edit fails as well, so correct the code instead: https://github.com/melodic-software/ci-workflows/blob/main/docs/automation-policy.md#a-change-cannot-loosen-its-own-checks" >&2
-  printf '%s\n' "$copy"
+  echo "::notice title=Settings before this change::This change $edit $given. A change may not be judged by its own settings alone, so this check runs twice, and both runs must pass: first with $used, then with the settings of this change. After the merge, only the new settings apply. If the first run fails and the code is right, merge the edit of $given on its own first. If that edit fails on its own too, the code already broke the old settings, so correct the code instead: https://github.com/melodic-software/ci-workflows/blob/main/docs/automation-policy.md#a-change-cannot-loosen-its-own-checks" >&2
+  printf '%s %s\n' "$base" "$copy"
+}
+
+standards_base_config() {
+  local base_settings
+  base_settings="$(standards_base_settings "$@")" || return 2
+  [[ -z $base_settings ]] || printf '%s\n' "${base_settings#* }"
 }
 
 standards_check_base() {
   local base_settings
   [[ -z ${BASE_SETTINGS:-} ]] || return 0
-  base_settings="$(standards_base_config "$@")" || return 2
+  base_settings="$(standards_base_settings "$@")" || return 2
   unset GH_TOKEN
   [[ -n $base_settings ]] || return 0
   echo "Checking with the settings from before this change:"
-  BASE_SETTINGS="$base_settings" bash "${BASH_SOURCE[1]}" || return
+  BASE_COMMIT="${base_settings%% *}" BASE_SETTINGS="${base_settings#* }" bash "${BASH_SOURCE[1]}" || return
   echo "Checking with the settings of this change:"
 }
