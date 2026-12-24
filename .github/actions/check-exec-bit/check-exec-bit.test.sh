@@ -73,9 +73,11 @@ init_repo "$bad"
 printf '#!/usr/bin/env bash\necho bad\n' >"$bad/tool.sh"
 commit_all "$bad"
 run_case '100644 shebang fails' 1 "$bad"
-expect_contains 'exact error annotation' '::error file=tool.sh::tool.sh has a shebang but git index mode is 100644; run: git update-index --chmod=+x -- "tool.sh" and commit the new mode. If nothing runs this file directly, delete the shebang instead. Not a fix: turning off checks.runChecks.execBit or narrowing the paths input.'
-git -C "$bad" update-index --chmod=+x -- tool.sh
-run_case 'the stated command clears the finding' 0 "$bad"
+expect_contains 'exact error annotation' '::error file=tool.sh::tool.sh has a shebang but git index mode is 100644. Fix: run '\''chmod +x -- "tool.sh" && git update-index --chmod=+x -- "tool.sh"'\'', then commit. If nothing runs this file directly, remove the shebang instead; in a shell file, replace it with '\''# shellcheck shell=<shell>'\'' so that ShellCheck still reads the file. Not a fix: removing the shebang of a script that is run, turning off checks.runChecks.execBit or narrowing the paths input.'
+stated_command="${CASE_OUTPUT#*"Fix: run '"}"
+(cd "$bad" && bash -c "${stated_command%%"', then commit"*}")
+commit_all "$bad"
+run_case 'the stated command clears the finding after git add and a commit' 0 "$bad"
 
 docs="$temporary_directory/docs"
 init_repo "$docs"
