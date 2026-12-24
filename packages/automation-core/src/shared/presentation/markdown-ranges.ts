@@ -1,3 +1,11 @@
+import {
+  findClosableMarkup,
+  HTML_SPACE,
+  HTML_TAG,
+  type InlineMarkup,
+  matchMarkup,
+} from "./inline-markup.ts";
+
 const COMMENT_OPEN = "<!--";
 const COMMENT_CLOSE = "-->";
 const SHORTEST_COMMENT = "<!-->";
@@ -11,28 +19,10 @@ const HEADING = /^ {0,3}#{1,6}(?:[ \t\r\n]|$)/u;
 const BLANK_LINE = /^[ \t]*[\r\n]*$/u;
 const HTML_BLOCK_TAG =
   "address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|section|source|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul";
-const HTML_SPACE = "[ \\t\\v\\f\\r\\n]";
-const HTML_ATTRIBUTE = `${HTML_SPACE}+[a-z_:][a-z0-9_.:-]*(?:${HTML_SPACE}*=${HTML_SPACE}*(?:[^ \\t\\v\\f\\r\\n"'=<>\`]+|'[^']*'|"[^"]*"))?`;
-const HTML_TAG = `<(?:[a-z][a-z0-9-]*(?:${HTML_ATTRIBUTE})*${HTML_SPACE}*/?|/[a-z][a-z0-9-]*${HTML_SPACE}*)>`;
 const LONE_TAG: LeafBlock = {
   open: new RegExp(`^ {0,3}${HTML_TAG}[ \\t\\f\\r\\n]*$`, "i"),
   close: BLANK_LINE,
 };
-const EMAIL_LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
-const INLINE_MARKUP = [
-  { pattern: new RegExp(`^${HTML_TAG}`, "i"), close: ">" },
-  { pattern: /^<[a-z][a-z0-9.+-]{1,31}:[^\s<>]*>/i, close: ">" },
-  {
-    pattern: new RegExp(
-      `^<[a-z0-9.!#$%&'*+/=?^_\`{|}~-]+@${EMAIL_LABEL}(?:\\.${EMAIL_LABEL})*>`,
-      "i",
-    ),
-    close: ">",
-  },
-  { pattern: /^<\?.*?\?>/su, close: "?>" },
-  { pattern: /^<![A-Z]+[ \t\v\f\r\n][^>]*>/u, close: ">" },
-  { pattern: /^<!\[CDATA\[.*?\]\]>/isu, close: "]]>" },
-];
 // https://github.com/github/cmark-gfm/blob/master/src/scanners.re
 const HTML_BLOCKS: readonly LeafBlock[] = [
   {
@@ -78,7 +68,7 @@ interface Paragraph {
   readonly from: number;
   readonly end: number;
   readonly content: string;
-  readonly markup: readonly { readonly pattern: RegExp; readonly lastClose: number }[];
+  readonly markup: readonly InlineMarkup[];
 }
 
 interface InlineState {
@@ -234,20 +224,7 @@ function readParagraph(text: string, from: number, position: MarkdownPosition): 
     content += line.rest.padStart(width).slice(-width);
     end = nextEnd;
   }
-  const markup = INLINE_MARKUP.map(({ pattern, close }) => ({
-    pattern,
-    lastClose: content.lastIndexOf(close),
-  }));
-  return { from, end, content, markup };
-}
-
-function findMarkupEnd(start: number, { from, content, markup }: Paragraph): number {
-  const rest = content.slice(start - from);
-  for (const { pattern, lastClose } of markup) {
-    const found = from + lastClose > start ? pattern.exec(rest) : null;
-    if (found !== null) return start + found[0].length;
-  }
-  return start;
+  return { from, end, content, markup: findClosableMarkup(content) };
 }
 
 function readInlineRange(
@@ -279,7 +256,9 @@ function readInlineToken(
     return {
       length: 1,
       hasOpenTicks,
-      markupEnd: readsMarkup ? findMarkupEnd(start, paragraph) : markupEnd,
+      markupEnd: readsMarkup
+        ? start + matchMarkup(paragraph.content, start - paragraph.from, paragraph.markup)
+        : markupEnd,
     };
   }
   const ticks = token.groups?.ticks;
