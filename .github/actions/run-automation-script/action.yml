@@ -90,6 +90,9 @@ outputs:
   artifact-name:
     description: Staged context artifact name.
     value: ${{ steps.js.outputs.artifact-name || steps.bash.outputs.artifact-name }}
+  trusted-issue-context:
+    description: "`true` when issue author and all staged comment authors are trusted org/bot actors."
+    value: ${{ steps.js.outputs.trusted-issue-context }}
   artifact-path:
     description: Local path to the artifact file a shell helper staged, or empty.
     value: ${{ steps.bash.outputs.artifact-path }}

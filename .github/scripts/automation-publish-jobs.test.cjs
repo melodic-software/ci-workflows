@@ -455,8 +455,8 @@ test("publish-investigation publishes GitHub Issue Artifacts with zero branch pu
   );
 
   for (const [id, name, event] of [
-    ["publish-explore", "explore.md", "explored"],
-    ["publish-research", "research.md", "researched"],
+    ["publish_explore", "explore.md", "explored"],
+    ["publish_research", "research.md", "researched"],
   ]) {
     const step = stepById(steps, id);
     assert.ok(step, `expected ${id} step`);
@@ -464,9 +464,11 @@ test("publish-investigation publishes GitHub Issue Artifacts with zero branch pu
     assert.equal(step.with.kind, "issue");
     assert.equal(step.with.name, name);
     assert.equal(step.env.ARTIFACT_TYPE, "generic");
+    assert.equal(step.env.ARTIFACT_REQUIRED, "true");
     assert.match(step.if, new RegExp(`,${event},`, "u"));
   }
 
+  assert.ok(stepById(steps, "scan"), "expected content scan step before artifact publish");
   const stageComment = stepById(steps, "stage-comment");
   assert.equal(stageComment.env.ISSUE_NUMBER, `\${{ inputs.issue-number }}`);
   for (const id of ["stage-comment", "emit"]) {
@@ -476,24 +478,26 @@ test("publish-investigation publishes GitHub Issue Artifacts with zero branch pu
   const [, taskResult] = /toJSON\((\(steps\.stage\.outcome .*? 'success')\)/u.exec(
     stepById(steps, "emit-telemetry").with["options-json"],
   );
+  const okSteps = {
+    stage: { outcome: "success" },
+    scan: { outcome: "success" },
+    publish_explore: { outcome: "success" },
+    publish_research: { outcome: "skipped" },
+    emit: { outcome: "success" },
+  };
   assert.equal(
     evaluateExpression(taskResult, {
-      steps: { stage: { outcome: "failure" }, emit: { outcome: "skipped" } },
+      steps: { ...okSteps, publish_explore: { outcome: "failure" } },
     }),
     "failure",
   );
   assert.equal(
     evaluateExpression(taskResult, {
-      steps: { stage: { outcome: "success" }, emit: { outcome: "failure" } },
+      steps: { ...okSteps, scan: { outcome: "failure" } },
     }),
     "failure",
   );
-  assert.equal(
-    evaluateExpression(taskResult, {
-      steps: { stage: { outcome: "success" }, emit: { outcome: "success" } },
-    }),
-    "success",
-  );
+  assert.equal(evaluateExpression(taskResult, { steps: okSteps }), "success");
 });
 
 test("a rejected work patch reaches the issue comment with its reason", async () => {

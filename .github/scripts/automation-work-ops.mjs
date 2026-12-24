@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
+import { normalizeBotBaseLogin, TRUSTED_ORG_BOT_BASE_LOGINS } from "#automation-core/code-hosting";
+
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import { readIssueHold } from "./automation-issue-hold.mjs";
 import { readIssueText, selectWorkContextComments } from "./automation-work-comments.mjs";
@@ -10,6 +12,12 @@ import { readLabelNames } from "./automation-work-markers.mjs";
 import { fetchIssueComments, withBoundedRetry } from "./automation-work-queue.mjs";
 
 export { WORK_ISSUE_COMMENTS_QUERY } from "./automation-work-queue.mjs";
+
+const ALLOWED_ISSUE_ARTIFACTS = new Set(["explore.md", "research.md"]);
+const TRUSTED_ARTIFACT_BOTS = new Set(TRUSTED_ORG_BOT_BASE_LOGINS);
+const MAX_ARTIFACT_CHARS = 32_000;
+const ARTIFACT_TRUNCATION_SUFFIX = "\n[text after this point removed]";
+const HTML_COMMENT_RE = /<!--[\s\S]*?(?:-->|$)/gu;
 
 export async function fetchOrgPrTemplate({ github, context, core, env = process.env }) {
   let orgTemplate = null;
@@ -33,47 +41,71 @@ export async function fetchOrgPrTemplate({ github, context, core, env = process.
   fs.writeFileSync(env.TEMPLATE_PAYLOAD, JSON.stringify({ orgTemplate }), "utf8");
 }
 
-function collectRelativeFiles(rootDir, currentDir = rootDir) {
-  if (!fs.existsSync(currentDir)) return [];
-  const results = [];
-  for (const entry of fs.readdirSync(currentDir, { withFileTypes: true })) {
-    const full = path.join(currentDir, entry.name);
-    if (entry.isDirectory()) {
-      results.push(...collectRelativeFiles(rootDir, full));
-    } else if (entry.isFile()) {
-      results.push(path.relative(rootDir, full).split(path.sep).join("/"));
-    }
-  }
-  return results.sort((a, b) => a.localeCompare(b));
-}
-
 function resolveArtifactRepoFull(repo) {
   if (typeof repo === "string") return repo.trim();
   return repo?.owner && repo?.repo ? `${repo.owner}/${repo.repo}` : "";
 }
 
-function runGhArtifactDownload({
-  runner,
-  ghBin,
-  issueNumber,
-  repoFull,
-  artifactsDir,
-  resolvedToken,
-  core,
-}) {
+function isTrustedArtifactActor(actor) {
+  const rawLogin = typeof actor === "string" ? actor : actor?.login;
+  const login = normalizeBotBaseLogin(rawLogin);
+  return login !== "" && TRUSTED_ARTIFACT_BOTS.has(login);
+}
+
+function sanitizeArtifactBody(rawBody) {
+  const cleaned = String(rawBody ?? "")
+    .replaceAll("\0", "")
+    .replace(HTML_COMMENT_RE, "[HTML comment removed]")
+    .trim();
+  if (cleaned.length <= MAX_ARTIFACT_CHARS) return cleaned;
+  let cut = MAX_ARTIFACT_CHARS - ARTIFACT_TRUNCATION_SUFFIX.length;
+  const code = cleaned.charCodeAt(cut - 1);
+  if (code >= 0xd800 && code <= 0xdbff) cut -= 1;
+  return `${cleaned.slice(0, cut)}${ARTIFACT_TRUNCATION_SUFFIX}`;
+}
+
+function indexLatestAllowedArtifacts(entries) {
+  const latestByName = new Map();
+  for (const entry of entries) {
+    const name = typeof entry?.name === "string" ? entry.name.trim() : "";
+    if (!ALLOWED_ISSUE_ARTIFACTS.has(name)) continue;
+    const prev = latestByName.get(name);
+    if (!prev || Number(entry?.number ?? 0) >= Number(prev.number ?? 0)) {
+      latestByName.set(name, entry);
+    }
+  }
+  return latestByName;
+}
+
+function hasTrustedArtifactProvenance(entry) {
+  if (!isTrustedArtifactActor(entry?.creator)) return false;
+  return entry?.updatedByActor == null || isTrustedArtifactActor(entry.updatedByActor);
+}
+
+function selectTrustedIssueArtifacts(entries) {
+  if (!Array.isArray(entries)) return [];
+  const verified = [];
+  for (const [name, entry] of indexLatestAllowedArtifacts(entries)) {
+    if (!hasTrustedArtifactProvenance(entry)) continue;
+    const body = sanitizeArtifactBody(entry?.body);
+    if (body !== "") verified.push({ name, body });
+  }
+  return verified.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function fetchRawIssueArtifacts({ runner, ghBin, issueNumber, repoFull, resolvedToken, core }) {
   try {
-    runner(
+    const raw = runner(
       ghBin,
       [
         "issue",
         "artifact",
-        "download",
+        "list",
         String(issueNumber),
         "--repo",
         repoFull,
-        "--dir",
-        artifactsDir,
-        "--clobber",
+        "--json",
+        "number,name,body,creator,updatedByActor",
       ],
       {
         env: resolvedToken ? { ...process.env, GH_TOKEN: resolvedToken } : process.env,
@@ -81,15 +113,18 @@ function runGhArtifactDownload({
         stdio: ["ignore", "pipe", "pipe"],
       },
     );
+    const parsed = JSON.parse(String(raw || "[]"));
+    return Array.isArray(parsed) ? parsed : [];
   } catch (error) {
     const stderr = String(error?.stderr || error?.message || error).trim();
     if (/no artifacts|not found|404/iu.test(stderr)) {
       core?.info?.(`No issue artifacts staged for #${issueNumber}: ${stderr}`);
     } else {
       core?.warning?.(
-        `Could not download issue artifacts for #${issueNumber} (continuing fail-soft): ${stderr}`,
+        `Could not read issue artifacts for #${issueNumber} (continuing fail-soft): ${stderr}`,
       );
     }
+    return [];
   }
 }
 
@@ -109,23 +144,21 @@ export function downloadIssueArtifacts({
   const repoFull = resolveArtifactRepoFull(repo);
   if (!repoFull || !artifactsDir) return [];
   const runner = typeof execFileSyncFn === "function" ? execFileSyncFn : execFileSync;
-  fs.mkdirSync(artifactsDir, { recursive: true });
-  runGhArtifactDownload({
+  const rawEntries = fetchRawIssueArtifacts({
     runner,
     ghBin,
     issueNumber,
     repoFull,
-    artifactsDir,
     resolvedToken,
     core,
   });
-  const files = collectRelativeFiles(artifactsDir);
-  if (files.length === 0) {
-    try {
-      fs.rmSync(artifactsDir, { recursive: true, force: true });
-    } catch {}
+  const verified = selectTrustedIssueArtifacts(rawEntries);
+  if (verified.length === 0) return [];
+  fs.mkdirSync(artifactsDir, { recursive: true });
+  for (const item of verified) {
+    fs.writeFileSync(path.join(artifactsDir, item.name), `${item.body}\n`, "utf8");
   }
-  return files;
+  return verified.map((item) => item.name);
 }
 
 export async function stageWorkContext({

@@ -140,9 +140,12 @@ function handleRenderInvestigationComment(ctx: CommandExecutionContext): Command
   const branchName = String(payload.branchName ?? payload.branch ?? "").trim();
   const artifacts = toNonEmptyStrings(payload.artifacts);
   const effectiveArtifacts = artifacts.length > 0 ? artifacts : files.map((f) => f.fileName);
+  const capability =
+    events.includes("explored") && !events.includes("researched") ? "exploration" : "research";
   const body = renderInvestigationComment({
     workItemId,
     outcome,
+    capability,
     ...(branchName ? { branchName } : {}),
     ...(effectiveArtifacts.length > 0 ? { artifacts: effectiveArtifacts } : {}),
     summary: buildInvestigationSummary(payload.summary, effectiveArtifacts, files.length, events),

@@ -30,6 +30,9 @@ outputs:
   artifact-name:
     description: Uploaded investigation context artifact name, or empty when skipped due to existing-fix pivot.
     value: ${{ steps.stage.outputs.artifact-name }}
+  trusted-issue-context:
+    description: "`true` when issue author and every staged comment author are trusted org/bot actors."
+    value: ${{ steps.stage.outputs.trusted-issue-context || 'false' }}
 
 runs:
   using: composite

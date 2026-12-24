@@ -8,6 +8,7 @@ import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors
 import { buildRunUrl } from "../actions/publish-work-result/work-status.mjs";
 import { buildInvestigationFailureComment } from "./automation-investigation-failure.mjs";
 import {
+  isTrustedAuthor,
   readCommentText,
   readIssueText,
   selectReporterContextComments,
@@ -18,7 +19,8 @@ import { fetchIssueComments } from "./automation-work-queue.mjs";
 const MAX_COMMENTS = 30;
 const MAX_COMMENT_BODY_CHARS = 4000;
 const TRUNCATION_SUFFIX = "\n[text after this point removed]";
-const INVESTIGATION_SUMMARY_MARKERS = [
+const EXPLORATION_SUMMARY_MARKERS = ["<!-- automation-exploration -->"];
+const RESEARCH_SUMMARY_MARKERS = [
   "<!-- automation-research -->",
   "<!-- automation-investigation-summary -->",
 ];
@@ -44,18 +46,27 @@ export async function stageInvestigationContext({ github, context, core, env = p
   const corePkg = await import("#automation-core");
   const rawComments = await fetchIssueComments(github, context.repo, issueNumber);
   const trustedList = readTrustedList(env, (message) => core.warning(message));
-  const comments = selectReporterContextComments(rawComments, issue.user, corePkg, trustedList)
-    .slice(-MAX_COMMENTS)
-    .map((c) => {
-      const author = c.author ?? c.user;
-      return {
-        id: c.databaseId ?? c.id ?? null,
-        author: author.login,
-        author_type: author.__typename ?? author.type,
-        created_at: c.createdAt ?? c.created_at ?? "",
-        body: truncateCommentBody(readCommentText(corePkg, c, trustedList)),
-      };
-    });
+  const selectedRawComments = selectReporterContextComments(
+    rawComments,
+    issue.user,
+    corePkg,
+    trustedList,
+  ).slice(-MAX_COMMENTS);
+  const trustedIssueContext =
+    isTrustedAuthor(issue.user, issue.author_association, trustedList) &&
+    selectedRawComments.every((c) =>
+      isTrustedAuthor(c.author ?? c.user, c.authorAssociation ?? c.author_association, trustedList),
+    );
+  const comments = selectedRawComments.map((c) => {
+    const author = c.author ?? c.user;
+    return {
+      id: c.databaseId ?? c.id ?? null,
+      author: author.login,
+      author_type: author.__typename ?? author.type,
+      created_at: c.createdAt ?? c.created_at ?? "",
+      body: truncateCommentBody(readCommentText(corePkg, c, trustedList)),
+    };
+  });
   const payload = {
     kind: "investigation",
     issue_number: issueNumber,
@@ -72,6 +83,7 @@ export async function stageInvestigationContext({ github, context, core, env = p
     JSON.stringify(payload, null, 2),
     "utf8",
   );
+  core.setOutput("trusted-issue-context", String(trustedIssueContext));
   core.setOutput(
     "artifact-name",
     `automation-investigation-context-${issueNumber}-${env.RUN_ATTEMPT}`,
@@ -115,12 +127,17 @@ export async function postInvestigationComment({ github, context, env = process.
   const issueNumber = Number(env.ISSUE_NUMBER);
   if (!env.COMMENT_OUT || !fs.existsSync(env.COMMENT_OUT)) return;
   const body = fs.readFileSync(env.COMMENT_OUT, "utf8");
+  const events = (env.EVENTS || "").split(",").filter(Boolean);
+  const markers =
+    events.includes("explored") && !events.includes("researched")
+      ? EXPLORATION_SUMMARY_MARKERS
+      : RESEARCH_SUMMARY_MARKERS;
   await upsertStickyComment({
     github,
     repo: context.repo,
     issueNumber,
     body,
-    markers: INVESTIGATION_SUMMARY_MARKERS,
+    markers,
     tolerateNotFound: true,
   });
 }

@@ -201,13 +201,33 @@ function failedContextStageState(ctxResult: string, failureReasons: string[]) {
   };
 }
 
+function isCleanDependabotPass(params: {
+  readonly dependabotTier: string;
+  readonly isDependabotAutoSkip: boolean;
+  readonly ctxResult: string;
+  readonly codeVerdict: string;
+  readonly securityVerdict: string;
+  readonly codeFindingsCount: number;
+  readonly securityFindingsCount: number;
+}): boolean {
+  if (params.dependabotTier === "" || params.dependabotTier === "not-dependabot") return false;
+  if (params.isDependabotAutoSkip) return true;
+  return (
+    params.ctxResult === "success" &&
+    params.codeVerdict === "pass" &&
+    params.securityVerdict === "pass" &&
+    params.codeFindingsCount === 0 &&
+    params.securityFindingsCount === 0
+  );
+}
+
 function applyMergeRiskEscalationHold(
   mergeRiskEscalated: boolean,
-  isDependabotAutoSkip: boolean,
+  dependabotExempt: boolean,
   mergeRiskEscalationReasons: readonly string[],
   holdReasons: string[],
 ): boolean {
-  if (!mergeRiskEscalated || isDependabotAutoSkip) return false;
+  if (!mergeRiskEscalated || dependabotExempt) return false;
   holdReasons.push(
     mergeRiskEscalationReasons.length > 0
       ? `merge-risk escalated: ${mergeRiskEscalationReasons.join("; ")}`
@@ -313,14 +333,22 @@ export function reducePrPipelineVerdicts({
   ) {
     verifyHold = true;
   }
-  if (
-    applyMergeRiskEscalationHold(
-      mergeRiskEscalated,
-      isDependabotAutoSkip,
-      mergeRiskEscalationReasons,
-      holdReasons,
-    )
-  ) {
+  const dependabotMergeRiskExempt = isCleanDependabotPass({
+    dependabotTier,
+    isDependabotAutoSkip,
+    ctxResult,
+    codeVerdict,
+    securityVerdict,
+    codeFindingsCount: codeFindings.length,
+    securityFindingsCount: securityFindings.length,
+  });
+  const mergeRiskHold = applyMergeRiskEscalationHold(
+    mergeRiskEscalated,
+    dependabotMergeRiskExempt,
+    mergeRiskEscalationReasons,
+    holdReasons,
+  );
+  if (mergeRiskHold) {
     verifyHold = true;
   }
 
@@ -364,6 +392,7 @@ export function reducePrPipelineVerdicts({
     specStatus,
     specProvenance,
     verifyHold,
+    mergeRiskHold,
     pipelineOutcome,
     shouldSetFailed: pipelineOutcome !== "pass",
     failureReasons: Object.freeze(failureReasons),

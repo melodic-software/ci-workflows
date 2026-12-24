@@ -93,12 +93,32 @@ runs:
       with:
         script: investigation:stage-files
 
+    - name: Download standards
+      id: standards
+      if: ${{ steps.stage.outputs.events != '' }}
+      uses: $/.github/actions/download-standards
+
+    - name: Install gitleaks
+      if: ${{ steps.stage.outputs.events != '' }}
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/../publish-verified-commit/install-gitleaks.mjs"
+
+    - name: Scan staged investigation files
+      id: scan
+      if: ${{ steps.stage.outputs.events != '' }}
+      shell: bash
+      env:
+        STAGE_DIR: ${{ runner.temp }}/investigation-staged
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
+      run: node "$GITHUB_ACTION_PATH/scan-staged-files.mjs"
+
     - name: Publish explore.md issue artifact
-      id: publish-explore
+      id: publish_explore
       if: ${{ !cancelled() && contains(format(',{0},', steps.stage.outputs.events), ',explored,') }}
       uses: $/.github/actions/publish-github-artifact
       env:
         ARTIFACT_TYPE: generic
+        ARTIFACT_REQUIRED: 'true'
       with:
         kind: issue
         target: ${{ inputs.issue-number }}
@@ -107,11 +127,12 @@ runs:
         github-token: ${{ inputs.github-token }}
 
     - name: Publish research.md issue artifact
-      id: publish-research
+      id: publish_research
       if: ${{ !cancelled() && contains(format(',{0},', steps.stage.outputs.events), ',researched,') }}
       uses: $/.github/actions/publish-github-artifact
       env:
         ARTIFACT_TYPE: generic
+        ARTIFACT_REQUIRED: 'true'
       with:
         kind: issue
         target: ${{ inputs.issue-number }}
@@ -156,6 +177,7 @@ runs:
       uses: $/.github/actions/run-automation-script
       env:
         ISSUE_NUMBER: ${{ inputs.issue-number }}
+        EVENTS: ${{ steps.stage.outputs.events }}
         COMMENT_OUT: ${{ runner.temp }}/investigation-comment.md
       with:
         github-token: ${{ inputs.github-token }}
@@ -191,4 +213,4 @@ runs:
       continue-on-error: true
       uses: $/.github/actions/publish-stage-telemetry
       with:
-        options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"investigation","task-name":"publish-investigation","stage":"investigation","capability":"investigation","task-result":{0},"entity-kind":"issue","entity-id":{1},"parent-traceparent":{2},"artifact-name":{3},"file-stem":{4},"include-rollup":"true","retention-days":"7"}}', toJSON((steps.stage.outcome == 'failure' || steps.emit.outcome == 'failure') && 'failure' || 'success'), toJSON(inputs.issue-number), toJSON(inputs.traceparent), toJSON(format('automation-otel-investigation-{0}-{1}-{2}', inputs.issue-number, github.run_id, github.run_attempt)), toJSON(format('investigation-{0}-{1}-{2}', inputs.issue-number, github.run_id, github.run_attempt))) }}
+        options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"investigation","task-name":"publish-investigation","stage":"investigation","capability":"investigation","task-result":{0},"entity-kind":"issue","entity-id":{1},"parent-traceparent":{2},"artifact-name":{3},"file-stem":{4},"include-rollup":"true","retention-days":"7"}}', toJSON((steps.stage.outcome == 'failure' || steps.scan.outcome == 'failure' || steps.publish_explore.outcome == 'failure' || steps.publish_research.outcome == 'failure' || steps.emit.outcome == 'failure') && 'failure' || 'success'), toJSON(inputs.issue-number), toJSON(inputs.traceparent), toJSON(format('automation-otel-investigation-{0}-{1}-{2}', inputs.issue-number, github.run_id, github.run_attempt)), toJSON(format('investigation-{0}-{1}-{2}', inputs.issue-number, github.run_id, github.run_attempt))) }}

@@ -76,12 +76,36 @@ function globToRegExp(glob: string): RegExp {
   return new RegExp(`^${body}$`, "u");
 }
 
+export type MergeRiskFileInput = Pick<
+  PullFileIR,
+  "filename" | "additions" | "deletions" | "changes"
+> & {
+  readonly oldFilename?: string | null | undefined;
+  readonly previousFilename?: string | null | undefined;
+  readonly status?: string | null | undefined;
+};
+
 export interface ScoreMergeRiskParams {
-  readonly files: readonly Pick<PullFileIR, "filename" | "additions" | "deletions" | "changes">[];
+  readonly files: readonly MergeRiskFileInput[];
   readonly commitsCount?: number;
   readonly filesTruncated?: boolean;
   readonly commitsTruncated?: boolean;
   readonly escalateOn?: readonly string[];
+  readonly mergeRiskEnabled?: boolean;
+}
+
+function collectHoldFloorCandidatePaths(files: readonly MergeRiskFileInput[]): readonly string[] {
+  const paths: string[] = [];
+  for (const file of files) {
+    paths.push(file.filename);
+    const status = String(file.status ?? "").trim();
+    const isCopy = /^c/iu.test(status);
+    if (!isCopy) {
+      if (file.oldFilename) paths.push(file.oldFilename);
+      if (file.previousFilename) paths.push(file.previousFilename);
+    }
+  }
+  return paths;
 }
 
 function collectRiskSignals(params: {
@@ -151,12 +175,40 @@ function collectRiskSignals(params: {
   return { signals: Object.freeze(signals), totalChangedLines };
 }
 
+function buildEscalationReasons(params: {
+  readonly files: readonly MergeRiskFileInput[];
+  readonly signals: readonly MergeRiskSignal[];
+  readonly escalateOn: readonly string[];
+  readonly truncated: boolean;
+  readonly score: number;
+  readonly tier: MergeRiskTier;
+  readonly mergeRiskEnabled: boolean;
+}): readonly string[] {
+  const reasons: string[] = [];
+  const holdFloorPaths = matchHoldPathFloor(collectHoldFloorCandidatePaths(params.files));
+  if (holdFloorPaths.length > 0) {
+    const extra = holdFloorPaths.length > 5 ? `, +${holdFloorPaths.length - 5} more` : "";
+    reasons.push(`matched HOLD_PATH_FLOOR (${holdFloorPaths.slice(0, 5).join(", ")}${extra})`);
+  }
+  if (!params.mergeRiskEnabled) return Object.freeze(reasons);
+  const escalateSet = new Set(params.escalateOn);
+  for (const signal of params.signals) {
+    if (escalateSet.has(signal.id)) reasons.push(`matched escalateOn rule '${signal.id}'`);
+  }
+  if (params.truncated) reasons.push("truncated pull request metadata requires LLM review");
+  if (params.tier === "critical") {
+    reasons.push(`deterministic risk score ${params.score} reached critical tier`);
+  }
+  return Object.freeze(reasons);
+}
+
 export function scoreMergeRisk({
   files,
   commitsCount = 1,
   filesTruncated = false,
   commitsTruncated = false,
   escalateOn = ["security-path", "billing"],
+  mergeRiskEnabled = true,
 }: ScoreMergeRiskParams): MergeRiskAssessment {
   const truncated = Boolean(filesTruncated || commitsTruncated);
   const { signals, totalChangedLines } = collectRiskSignals({
@@ -174,30 +226,22 @@ export function scoreMergeRisk({
         : score >= MEDIUM_THRESHOLD
           ? "medium"
           : "low";
-
-  const escalateSet = new Set(escalateOn);
-  const escalationReasons = signals
-    .filter((signal) => escalateSet.has(signal.id))
-    .map((signal) => `matched escalateOn rule '${signal.id}'`);
-  const holdFloorPaths = matchHoldPathFloor(files.map((file) => file.filename));
-  if (holdFloorPaths.length > 0) {
-    escalationReasons.push(
-      `matched HOLD_PATH_FLOOR (${holdFloorPaths.slice(0, 5).join(", ")}${holdFloorPaths.length > 5 ? `, +${holdFloorPaths.length - 5} more` : ""})`,
-    );
-  }
-  if (truncated) {
-    escalationReasons.push("truncated pull request metadata requires LLM review");
-  }
-  if (tier === "critical") {
-    escalationReasons.push(`deterministic risk score ${score} reached critical tier`);
-  }
+  const escalationReasons = buildEscalationReasons({
+    files,
+    signals,
+    escalateOn,
+    truncated,
+    score,
+    tier,
+    mergeRiskEnabled,
+  });
 
   return Object.freeze({
     score,
     tier,
     signals,
     escalateToLlm: escalationReasons.length > 0,
-    escalationReasons: Object.freeze(escalationReasons),
+    escalationReasons,
     filesAnalyzed: files.length,
     totalChangedLines,
     truncated,

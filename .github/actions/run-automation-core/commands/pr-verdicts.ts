@@ -53,6 +53,9 @@ function handleScoreMergeRisk(ctx: CommandExecutionContext): CommandResult {
     ...(typeof payload.commitsCount === "number" ? { commitsCount: payload.commitsCount } : {}),
     filesTruncated: Boolean(payload.filesTruncated),
     commitsTruncated: Boolean(payload.commitsTruncated),
+    ...(typeof payload.mergeRiskEnabled === "boolean"
+      ? { mergeRiskEnabled: payload.mergeRiskEnabled }
+      : {}),
     ...(Array.isArray(payload.escalateOn) ? { escalateOn: toStrings(payload.escalateOn) } : {}),
   });
   const skipDecision = shouldSkipSpecVerify({

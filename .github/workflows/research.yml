@@ -65,6 +65,7 @@ jobs:
       investigation-branch: ''
       run-research: ${{ steps.plan.outputs.run-research }}
       strict-clean-room: ${{ steps.config.outputs.discovery-strict-clean-room || 'false' }}
+      allow-web-research: ${{ steps.config.outputs.discovery-strict-clean-room != 'true' && steps.stage.outputs.trusted-issue-context == 'true' && github.event.repository.private != true }}
       existing-fix-pivot: ${{ steps.stage.outputs.existing-fix-pivot || 'false' }}
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
@@ -175,9 +176,9 @@ jobs:
       role: ${{ needs.resolve-config.outputs.role }}
       stage-flags: primary=true;metered=${{ needs.resolve-config.outputs.use-metered-api-keys || 'false' }};partitions=1;provider=${{ needs.resolve-config.outputs.provider || 'claude' }}
       options-json: >-
-        ${{ needs.resolve-config.outputs.strict-clean-room == 'true'
-        && format('{{"ctx":{0},"prompt-file":"packages/automation-core/src/capabilities/research/research.md","json-schema-file":"packages/automation-core/src/capabilities/research/research.schema.json","tools":"Read\nGrep\nGlob","allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Bash\nEdit\nWrite\nWebFetch\nWebSearch","checkout-ref":{1}}}', toJSON(needs.resolve-config.outputs), toJSON(github.sha))
-        || format('{{"ctx":{0},"prompt-file":"packages/automation-core/src/capabilities/research/research.md","json-schema-file":"packages/automation-core/src/capabilities/research/research.schema.json","tools":"Read\nGrep\nGlob\nWebFetch\nWebSearch","allowed-tools":"Read\nGrep\nGlob\nWebFetch\nWebSearch","disallowed-tools":"Bash\nEdit\nWrite","checkout-ref":{1}}}', toJSON(needs.resolve-config.outputs), toJSON(github.sha)) }}
+        ${{ needs.resolve-config.outputs.allow-web-research == 'true'
+        && format('{{"ctx":{0},"prompt-file":"packages/automation-core/src/capabilities/research/research.md","json-schema-file":"packages/automation-core/src/capabilities/research/research.schema.json","tools":"Read\nGrep\nGlob\nWebFetch\nWebSearch","allowed-tools":"Read\nGrep\nGlob\nWebSearch\nWebFetch(domain:docs.github.com)\nWebFetch(domain:github.com)\nWebFetch(domain:raw.githubusercontent.com)\nWebFetch(domain:developer.mozilla.org)\nWebFetch(domain:nodejs.org)\nWebFetch(domain:learn.microsoft.com)\nWebFetch(domain:www.typescriptlang.org)\nWebFetch(domain:registry.npmjs.org)\nWebFetch(domain:biomejs.dev)","disallowed-tools":"Bash\nEdit\nWrite","block-outside-reads":true,"checkout-ref":{1}}}', toJSON(needs.resolve-config.outputs), toJSON(github.sha))
+        || format('{{"ctx":{0},"prompt-file":"packages/automation-core/src/capabilities/research/research.md","json-schema-file":"packages/automation-core/src/capabilities/research/research.schema.json","tools":"Read\nGrep\nGlob","allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Bash\nEdit\nWrite\nWebFetch\nWebSearch","block-outside-reads":true,"checkout-ref":{1}}}', toJSON(needs.resolve-config.outputs), toJSON(github.sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}

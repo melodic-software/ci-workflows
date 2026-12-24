@@ -823,12 +823,7 @@ export async function publishPrVerdict({ github, context, core, env = process.en
     }
   }
 
-  if (
-    Number.isInteger(prNum) &&
-    prNum > 0 &&
-    verifyHold &&
-    (outcome === "hold" || env.RISK_ESC === "true")
-  ) {
+  if (Number.isInteger(prNum) && prNum > 0 && reduced.mergeRiskHold) {
     await applyNeedsHumanHoldLabel({
       github,
       repo: context.repo,
