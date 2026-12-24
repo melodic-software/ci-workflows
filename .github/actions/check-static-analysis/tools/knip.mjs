@@ -413,8 +413,13 @@ function withLinkedPackages(rootDir, folders, run) {
   }
 }
 
+function listPackagesForBase({ onBase, onHead }) {
+  const foldersInstalledFromBase = new Set(onBase.map(({ folder }) => folder));
+  return [...onBase, ...onHead.filter(({ folder }) => !foldersInstalledFromBase.has(folder))];
+}
+
 function withPackages({ rootDir, snapshot, isUnchangedBase, packages }, run) {
-  const installed = isUnchangedBase ? packages.onBase : packages.onHead;
+  const installed = isUnchangedBase ? listPackagesForBase(packages) : packages.onHead;
   return withLinkedPackages(rootDir, installed, () => {
     const inFormerFolders = movedManifests(snapshot)
       .filter(([former]) => fs.existsSync(path.join(rootDir, former)))

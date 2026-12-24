@@ -550,19 +550,23 @@ test("the base branch gets the packages of a lockfile that the change adds", POS
 });
 
 test(
-  "the unchanged base branch is judged with its own packages when knip.json changes too",
+  "a changed knip.json does not blame the change for what the base branch already has",
   POSIX_ONLY,
   (t) => {
-    const { dir, knip } = fixture(t, {
-      ...FILES,
-      ...importingPlugin(1),
-      "src/unused.mjs": "export {};\n",
-    });
-    writeFiles(dir, {
-      ...importingPlugin(2),
-      "knip.json": JSON.stringify({ entry: ["src/index.mjs"], project: ["src/lib.mjs"] }),
-    });
-    assert.deepEqual(findings(knip()), []);
+    const base = { ...FILES, ...importingPlugin(1), "src/unused.mjs": "export {};\n" };
+    const { "package-lock.json": _lock, ...withoutLock } = base;
+    for (const [files, major] of [
+      [base, 2],
+      [withoutLock, 1],
+    ]) {
+      const { dir, git, knip } = fixture(t, files);
+      writeFiles(dir, {
+        ...importingPlugin(major),
+        "knip.json": JSON.stringify({ entry: ["src/index.mjs"], project: ["src/lib.mjs"] }),
+      });
+      git("add", "-A");
+      assert.deepEqual(findings(knip()), []);
+    }
   },
 );
 
