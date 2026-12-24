@@ -58,8 +58,7 @@ export function extractQueueScope(queuePayload, ownPr, checkUpstream = true) {
 }
 
 export function flattenPages(pages) {
-  if (!Array.isArray(pages) || pages.length === 0) return [];
-  return Array.isArray(pages[0]) ? pages.flat() : pages;
+  return Array.isArray(pages) ? pages.flat() : [];
 }
 
 export function ghRest(endpoint, { paginate = false } = {}, exec = {}) {

@@ -25,15 +25,17 @@ const MERGE_QUEUE_QUERY = `query($o: String!, $r: String!, $b: String!) {
 
 const UNZIP_NO_MATCH = 11;
 
-function fetchArtifactFile(exec, repo, artifactId, memberName) {
+const downloadArtifact = (exec, repo, artifactId) =>
+  execFileSync("gh", ["api", `repos/${repo}/actions/artifacts/${artifactId}/zip`], {
+    ...exec,
+    maxBuffer: 32 * 1024 * 1024,
+  });
+
+function readZipMember(exec, readZip, memberName) {
   const tmpDir = mkdtempSync(path.join(os.tmpdir(), "verdict-art-"));
   try {
     const zipPath = path.join(tmpDir, "artifact.zip");
-    const buf = execFileSync("gh", ["api", `repos/${repo}/actions/artifacts/${artifactId}/zip`], {
-      ...exec,
-      maxBuffer: 32 * 1024 * 1024,
-    });
-    writeFileSync(zipPath, buf);
+    writeFileSync(zipPath, readZip());
     return execFileSync("unzip", ["-p", zipPath, memberName], {
       ...exec,
       encoding: "utf8",
@@ -47,16 +49,29 @@ function fetchArtifactFile(exec, repo, artifactId, memberName) {
   }
 }
 
+function createArtifactReader(exec) {
+  let last = null;
+  const readZip = (repo, artifactId) => {
+    if (last?.repo !== repo || last.artifactId !== artifactId) {
+      last = { repo, artifactId, zip: downloadArtifact(exec, repo, artifactId) };
+    }
+    return last.zip;
+  };
+  return (repo, artifactId, memberName) =>
+    readZipMember(exec, () => readZip(repo, artifactId), memberName);
+}
+
 /** `exec` holds extra options for each read, such as another token or a quiet stderr. */
 export function createGhClient(exec = {}) {
+  const fetchArtifactFile = createArtifactReader(exec);
   return {
     rest: (endpoint, options) => ghRest(endpoint, options, exec),
     queryMergeQueue: (vars) => ghGraphql(MERGE_QUEUE_QUERY, vars),
     queryPullRequestState,
-    fetchArtifactFile: (...file) => fetchArtifactFile(exec, ...file),
+    fetchArtifactFile,
     readArtifactFile(...file) {
       try {
-        return fetchArtifactFile(exec, ...file);
+        return fetchArtifactFile(...file);
       } catch {
         return "";
       }

@@ -8,6 +8,7 @@ import {
   PASS_FILE_MEMBER,
   passFileName,
   passFileRefusal,
+  SHARED_REVIEW,
   skippedAsDocsOnly,
 } from "./pass-file.mjs";
 import { isActiveReviewRun, isEventWaitEligible, waitForActiveReviewRun } from "./review-wait.mjs";
@@ -50,24 +51,23 @@ function matchesReferencedWorkflow(run, requiredRef) {
   return refs.some((w) => w.path === requiredRef);
 }
 
-function latestOwnJob(gh, repo, run, jobName) {
-  const jobs = flattenFieldPages(
+const listOwnJobs = (gh, repo, run) =>
+  flattenFieldPages(
     gh.rest(`repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`, {
       paginate: true,
     }),
     "jobs",
-  );
-  return (
-    jobs
-      .filter((job) => job.run_id === run.id && job.name === jobName)
-      .sort((a, b) => a.id - b.id)
-      .at(-1) ?? null
-  );
-}
+  ).filter((job) => job.run_id === run.id);
+
+const latestJob = (jobs, jobName) =>
+  jobs
+    .filter((job) => job.name === jobName)
+    .sort((a, b) => a.id - b.id)
+    .at(-1) ?? null;
 
 function latestCheckRun(gh, options, run, checkName) {
   const repo = options.repository;
-  if (options.passFileOnly) return latestOwnJob(gh, repo, run, checkName);
+  if (options.passFileOnly) return latestJob(listOwnJobs(gh, repo, run), checkName);
   const encoded = encodeURIComponent(checkName);
   const data = gh.rest(
     `repos/${repo}/check-suites/${run.check_suite_id}/check-runs?check_name=${encoded}&per_page=20`,
@@ -78,6 +78,15 @@ function latestCheckRun(gh, options, run, checkName) {
       .sort((a, b) => (a.id ?? 0) - (b.id ?? 0))
       .at(-1) ?? null
   );
+}
+
+function createCheckReader(gh, options, run) {
+  if (!options.passFileOnly) return (checkName) => latestCheckRun(gh, options, run, checkName);
+  let jobs;
+  return (checkName) => {
+    jobs ??= listOwnJobs(gh, options.repository, run);
+    return latestJob(jobs, checkName);
+  };
 }
 
 function readTrustedHumans(actorsFile) {
@@ -96,6 +105,15 @@ function exemptResult(exemption, run) {
   };
 }
 
+const passResult = (run, provenance) => ({
+  verdict: "pass",
+  provenance,
+  runUrl: String(run.html_url ?? ""),
+});
+
+const listAll = (gh, options, route) =>
+  flattenPages(gh.rest(`repos/${options.repository}/${route}?per_page=100`, { paginate: true }));
+
 function listRunArtifacts(gh, options, runId) {
   return flattenFieldPages(
     gh.rest(`repos/${options.repository}/actions/runs/${runId}/artifacts?per_page=100`, {
@@ -108,12 +126,11 @@ function listRunArtifacts(gh, options, runId) {
 const otelArtifactName = (prNumber, runId, runAttempt) =>
   `automation-otel-review-${prNumber}-${runId}-${runAttempt}`;
 
+const contextArtifactName = (prNumber, run) =>
+  `automation-pr-context-${prNumber}-${run.run_attempt ?? 1}`;
+
 function readVerdictComment({ gh, options, prNumber, headSha, verdictCheck, exempt }) {
-  const comments = flattenPages(
-    gh.rest(`repos/${options.repository}/issues/${prNumber}/comments?per_page=100`, {
-      paginate: true,
-    }),
-  );
+  const comments = listAll(gh, options, `issues/${prNumber}/comments`);
   return evaluateVerdictComment({
     comments,
     headSha,
@@ -133,16 +150,8 @@ function resolveExemptStatus({ gh, options, prNumber, headSha, prAuthor }) {
   const rule = options.exemptBots.find((b) => b.login === prAuthor);
   if (!rule) return { exempt: false, label: "" };
   const pr = gh.rest(`repos/${options.repository}/pulls/${prNumber}`);
-  const commits = flattenPages(
-    gh.rest(`repos/${options.repository}/pulls/${prNumber}/commits?per_page=100`, {
-      paginate: true,
-    }),
-  );
-  const files = flattenPages(
-    gh.rest(`repos/${options.repository}/pulls/${prNumber}/files?per_page=100`, {
-      paginate: true,
-    }),
-  );
+  const commits = listAll(gh, options, `pulls/${prNumber}/commits`);
+  const files = listAll(gh, options, `pulls/${prNumber}/files`);
   const ok = evaluateExemptBot({
     rule,
     pr,
@@ -156,10 +165,16 @@ function resolveExemptStatus({ gh, options, prNumber, headSha, prAuthor }) {
     : { exempt: false, label: "" };
 }
 
-function verifyArtifactTelemetry({ gh, options, run, prNumber, exempt }) {
+function verifyArtifactTelemetry({
+  gh,
+  options,
+  run,
+  artifacts = listRunArtifacts(gh, options, run.id),
+  prNumber,
+  exempt,
+}) {
   const runId = run.id;
   const runAttempt = run.run_attempt ?? 1;
-  const artifacts = listRunArtifacts(gh, options, runId);
   const expectedName = otelArtifactName(prNumber, runId, runAttempt);
   const suffix = `-${runId}-${runAttempt}`;
   const other = artifacts.some(
@@ -224,7 +239,7 @@ function readPassFileVerdict({
   if (refusal) {
     throw new Error(`review run (${run.html_url ?? run.id}): ${refusal}`);
   }
-  return { verdict: "pass", provenance, runUrl: String(run.html_url ?? "") };
+  return passResult(run, provenance);
 }
 
 function assertReviewedBase(options, runUrl, baseRef) {
@@ -299,27 +314,22 @@ function verifyDispatchRunEvidence({
     });
   const reviewed = read(passFileName(prNumber, run), PASS_FILE_MEMBER);
   if (reviewed) assertBothReviews(reviewed, { options, runUrl, exempt });
-  const record =
-    reviewed ??
-    read(`automation-pr-context-${prNumber}-${run.run_attempt ?? 1}`, "partition-summary.json");
+  const record = reviewed ?? read(contextArtifactName(prNumber, run), "partition-summary.json");
   if (!record && options.baseRef) {
     throw new Error(
       `workflow_dispatch run (${runUrl}): its record has expired, so start a new review`,
     );
   }
-  const telemetry = record ? verifyArtifactTelemetry({ gh, options, run, prNumber, exempt }) : null;
+  const telemetry = record
+    ? verifyArtifactTelemetry({ gh, options, run, artifacts, prNumber, exempt })
+    : null;
   const hasTelemetry = telemetry?.status === "valid";
   assertReviewedBase(
     options,
     runUrl,
     String((hasTelemetry ? telemetry.baseRef : record?.base_ref) ?? ""),
   );
-  const pass = (provenance) => ({
-    verdict: "pass",
-    provenance,
-    runUrl: String(run.html_url ?? ""),
-  });
-  if (reviewed && hasTelemetry) return pass("workflow-dispatch");
+  if (reviewed && hasTelemetry) return passResult(run, "workflow-dispatch");
   const commentEval = readVerdictComment({
     gh,
     options,
@@ -333,7 +343,7 @@ function verifyDispatchRunEvidence({
       `workflow_dispatch run (${runUrl}) verdict comment status: ${commentEval.status}`,
     );
   }
-  return pass(hasTelemetry ? "workflow-dispatch" : commentEval.provenance);
+  return passResult(run, hasTelemetry ? "workflow-dispatch" : commentEval.provenance);
 }
 
 function mayReview(run, artifacts, prNumber) {
@@ -354,7 +364,7 @@ function startedAfter(run, other) {
 const runOrder = ({ passFileOnly }) =>
   passFileOnly ? startedAfter : (a, b) => (a.id ?? 0) > (b.id ?? 0);
 
-function assertStartedByTrustedPerson({ gh, options, run, humans, runUrl }) {
+function assertStartedByTrustedPerson({ options, run, humans, runUrl, readCheck }) {
   if (humans.length > 0 || options.passFileOnly) {
     const actorOk =
       run.actor?.type === "User" &&
@@ -365,16 +375,17 @@ function assertStartedByTrustedPerson({ gh, options, run, humans, runUrl }) {
       throw new Error(`workflow_dispatch run (${runUrl}) was triggered by an untrusted actor`);
     }
   }
-  const trigger = latestCheckRun(gh, options, run, options.verifyTriggerCheckName);
+  const trigger = readCheck(options.verifyTriggerCheckName);
   assertPassingCheckRun(trigger, runUrl, "Verify Trigger check");
 }
 
 function verifyDispatchCandidate({ gh, options, run, humans, prNumber, headSha, exempt }) {
-  const attempt = run.run_attempt ?? 1;
   const artifacts = listRunArtifacts(gh, options, run.id);
-  const otelName = otelArtifactName(prNumber, run.id, attempt);
-  const ctxName = `automation-pr-context-${prNumber}-${attempt}`;
-  const ownNames = [otelName, ctxName, passFileName(prNumber, run)];
+  const ownNames = [
+    otelArtifactName(prNumber, run.id, run.run_attempt ?? 1),
+    contextArtifactName(prNumber, run),
+    passFileName(prNumber, run),
+  ];
   const own = options.passFileOnly
     ? mayReview(run, artifacts, prNumber)
     : artifacts.some((a) => ownNames.includes(a.name));
@@ -385,9 +396,10 @@ function verifyDispatchCandidate({ gh, options, run, humans, prNumber, headSha, 
       `${run.event} run (${runUrl}) did not succeed (status=${run.status}, conclusion=${run.conclusion})`,
     );
   }
+  const readCheck = createCheckReader(gh, options, run);
   const byHand = run.event === "workflow_dispatch";
-  if (byHand) assertStartedByTrustedPerson({ gh, options, run, humans, runUrl });
-  const verdictCheck = latestCheckRun(gh, options, run, options.verdictCheckName);
+  if (byHand) assertStartedByTrustedPerson({ options, run, humans, runUrl, readCheck });
+  const verdictCheck = readCheck(options.verdictCheckName);
   assertPassingCheckRun(verdictCheck, runUrl, "verdict check");
   if (options.passFileOnly) {
     return readPassFileVerdict({
@@ -552,11 +564,7 @@ function evaluateVerdictRun({ gh, options, run, verdictCheck, prNumber, headSha,
     runUrl,
     exempt: exemption.exempt,
   });
-  return {
-    verdict: "pass",
-    provenance,
-    runUrl: String(run.html_url ?? ""),
-  };
+  return passResult(run, provenance);
 }
 
 function isExemptWithoutVerdict(exemption, resolved, latest) {
@@ -724,13 +732,10 @@ export function verifySinglePr(params) {
 }
 
 function verifyMergeGroupEntries({ gh, options, eventName, parsedRef, queueEntries }) {
+  const prOptions = { ...options, baseRef: options.baseRef || parsedRef.branch };
   let ownResult = null;
   for (const entry of queueEntries) {
     const prMeta = gh.rest(`repos/${options.repository}/pulls/${entry.prNumber}`);
-    const prOptions = {
-      ...options,
-      baseRef: options.baseRef || parsedRef.branch,
-    };
     try {
       const result = verifySinglePr({
         gh,
@@ -798,8 +803,7 @@ export function verifyReviewVerdict({ gh, eventName, prNumber, headSha, options 
 }
 
 const REVIEW_WORKFLOWS = {
-  "referenced-review-workflow":
-    "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main",
+  "referenced-review-workflow": SHARED_REVIEW,
   "referenced-verify-workflow":
     "melodic-software/ci-workflows/.github/workflows/verify-trigger.yml@main",
 };

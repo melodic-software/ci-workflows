@@ -1,25 +1,26 @@
-const NEEDS_NO_REASON = new Set(["biomeIncludePlugins", "checkJsonschema"]);
+import { isPlainObject } from "#automation-core/types";
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+const NEEDS_NO_REASON = new Set(["biomeIncludePlugins", "checkJsonschema"]);
 
 const isOff = (value: unknown): boolean => typeof value === "boolean" && !value;
 
 const entriesOf = (value: unknown): [string, unknown][] =>
-  isRecord(value) ? Object.entries(value) : [];
+  isPlainObject(value) ? Object.entries(value) : [];
 
 export function listUnexplainedSwitches(
   document: Readonly<Record<string, unknown>> | undefined,
 ): string[] {
-  const checks = isRecord(document?.checks) ? document.checks : {};
+  const checks = isPlainObject(document?.checks) ? document.checks : {};
   const { runChecks, staticAnalysis } = checks;
-  const tools = isRecord(staticAnalysis) ? staticAnalysis.tools : undefined;
+  const tools = isPlainObject(staticAnalysis) ? staticAnalysis.tools : undefined;
   return [
     ...entriesOf(runChecks)
       .filter(([key, value]) => !NEEDS_NO_REASON.has(key) && isOff(value))
       .map(([key]) => `checks.runChecks.${key}`),
     ...entriesOf(tools)
-      .filter(([, entry]) => isRecord(entry) && isOff(entry.enabled) && entry.reason === undefined)
+      .filter(
+        ([, entry]) => isPlainObject(entry) && isOff(entry.enabled) && entry.reason === undefined,
+      )
       .map(([key]) => `checks.staticAnalysis.tools.${key}`),
   ];
 }

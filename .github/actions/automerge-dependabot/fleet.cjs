@@ -2,6 +2,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const { setTimeout: wait } = require("node:timers/promises");
 const { pathToFileURL } = require("node:url");
 const { describeApiFailure } = require(
   path.join(__dirname, "..", "_shared", "describe-api-failure.cjs"),
@@ -531,11 +532,6 @@ function withOptions(env) {
     SESSION_PULL_REQUESTS: String(options["session-pull-requests"]),
   };
 }
-
-const wait = (ms) =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
 
 async function reportFailure({ core, env }, action) {
   try {
