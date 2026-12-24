@@ -76,7 +76,6 @@ export function stageWorkflowPayload(kind, env = process.env) {
       biome: env.BIOME,
       ruff: env.RUFF,
       knip: env.KNIP,
-      vulture: env.VULTURE,
       "ast-grep": blankAsSkipped(env.AST_GREP),
       golangci: blankAsSkipped(env.GOLANGCI),
       ty: blankAsSkipped(env.TY),

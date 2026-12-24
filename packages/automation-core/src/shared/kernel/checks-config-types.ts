@@ -67,8 +67,6 @@ export interface RunChecksConfig {
   readonly golangciMode?: StaticAnalysisMode | undefined;
   readonly knip?: boolean | undefined;
   readonly knipMode?: StaticAnalysisMode | undefined;
-  readonly vulture?: boolean | undefined;
-  readonly vultureMode?: StaticAnalysisMode | undefined;
   readonly astGrep?: boolean | undefined;
   readonly astGrepMode?: StaticAnalysisMode | undefined;
   readonly ty?: boolean | undefined;

@@ -23,7 +23,6 @@ const FILES_CHECKED = {
   "ast-grep": ["AST_GREP_PATTERN", JS_FILES],
   ruff: ["RUFF_PATTERN", ["tool.py", "tool.pyi", "tool.ipynb"]],
   ty: ["TY_PATTERN", ["tool.py", "tool.pyi"]],
-  vulture: ["PY_PATTERN", ["tool.py"]],
   golangci: ["GO_PATTERN", ["cmd/main.go"]],
   yamllint: ["YAML_PATTERN", ["a.yml", "b/c.yaml"]],
   tombi: ["TOML_PATTERN", ["pyproject.toml"]],

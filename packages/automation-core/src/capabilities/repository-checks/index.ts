@@ -23,7 +23,6 @@ export {
   parseRuffJsonFindings,
   parseTombiGithubFindings,
   parseTyConciseFindings,
-  parseVultureTextFindings,
   parseYamllintParsableFindings,
   STATIC_ANALYSIS_TOOLS,
   type StaticAnalysisFinding,
