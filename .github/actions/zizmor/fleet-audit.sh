@@ -22,7 +22,8 @@ fail() {
 workflow=run-checks.yml
 allowed=$(yq -o=json '.on.workflow_call.inputs | keys' "$here/../../workflows/$workflow")
 unknown=$(jq -r --argjson allowed "$allowed" 'keys - $allowed | join(", ")' <<<"$inputs")
-[[ -z "$unknown" ]] || fail "passes inputs $workflow does not declare: ${unknown//[$'\r\n']/ }"
+[[ -z "$unknown" ]] ||
+  fail "passes inputs $workflow does not declare: ${unknown//[$'\r\n']/ }. Fix: delete them from the job in $repository that calls $workflow, and merge that first if a change here removes the input. Not a fix: declaring an input that $workflow does not use, or removing the call."
 
 options=$(jq -r '.["options-json"] // "{}"' <<<"$inputs")
 settings="$WORK/settings"

@@ -124,8 +124,8 @@ done
 ! grep -q '^off-in-options ' "$work/calls" || fail 'a caller that turns the audit off is not audited'
 
 fleet octo/unknown-input octo/inline
-[[ $rc -eq 1 && "$out" == *'octo/unknown-input passes inputs run-checks.yml does not declare: path'* ]] ||
-  fail 'an input the reusable does not declare fails its caller'
+[[ $rc -eq 1 && "$out" == *'octo/unknown-input passes inputs run-checks.yml does not declare: path. Fix: delete them from the job in octo/unknown-input that calls run-checks.yml'*'Not a fix: '* ]] ||
+  fail 'an input the reusable does not declare fails its caller with the way to fix it'
 [[ $(wc -l <"$work/calls") -eq 1 ]] || fail 'one failed caller does not stop the next'
 
 fleet octo/computed-options
