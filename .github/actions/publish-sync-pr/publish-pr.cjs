@@ -306,6 +306,7 @@ async function deferToMergeQueue({
   branch,
   from,
   startedAt,
+  workflow,
   updateError,
 }) {
   const isRefused = updateError.status === 422;
@@ -327,7 +328,7 @@ async function deferToMergeQueue({
   };
   const state = Object.keys(deferrals).find((name) => deferrals[name].length > 0);
   if (!state) return false;
-  await reportDeferral({ core, owner, repo, branch, pulls: deferrals[state], state });
+  await reportDeferral({ core, owner, repo, branch, pulls: deferrals[state], state, workflow });
   return true;
 }
 
@@ -342,6 +343,7 @@ async function moveBranch({
   to,
   hasChanges,
   startedAt,
+  workflow,
 }) {
   try {
     await api.limit("update sync branch", async () => {
@@ -380,6 +382,7 @@ async function moveBranch({
         branch,
         from,
         startedAt,
+        workflow,
         updateError: error,
       }),
     );
@@ -611,6 +614,7 @@ async function publish({ github, core, env: rawEnv, sleep, now }) {
         to: headSha,
         hasChanges,
         startedAt,
+        workflow: env.GITHUB_WORKFLOW,
       });
       if (move.deferred) return;
       replaced = move.replaced;

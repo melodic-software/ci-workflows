@@ -33,9 +33,9 @@ const syncPull = (fields) => ({
 const queuedPull = syncPull({ isInMergeQueue: true });
 const mergedPull = (mergedAt, fields) =>
   syncPull({ state: "MERGED", mergedAt: new Date(mergedAt).toISOString(), ...fields });
-const publishOnStaleBranch = (options) =>
+const publishOnStaleBranch = (options, publishOptions) =>
   withPrepared((root, prepared) =>
-    runPublish(root, prepared, fakeGithub({ ...STALE_BRANCH, ...options })),
+    runPublish(root, prepared, fakeGithub({ ...STALE_BRANCH, ...options }), publishOptions),
   );
 const branchAndPullWrites = (calls) =>
   callNames(calls).filter((name) => /^(?:deleteRef|createRef|pulls\.|addLabels)/u.test(name));
@@ -69,6 +69,16 @@ test("an update refused because the pull request entered the merge queue defers 
     await publishOnStaleBranch({ updateRefError: refusal(), queueStates: [queuedPull] }),
     "queued",
   );
+});
+
+test("a deferral outside the standards sync names the workflow that repeats it", async () => {
+  const { logs } = await publishOnStaleBranch(
+    { updateRefError: refusal(), queueStates: [queuedPull] },
+    { env: { GITHUB_WORKFLOW: "Fixture Relock" } },
+  );
+  assert.match(logs, /summary: Deferred sync .*next run of Fixture Relock/u);
+  assert.match(logs, /start Fixture Relock by hand/u);
+  assert.doesNotMatch(logs, /Maintenance Sync Standards|nightly/u);
 });
 
 test("a queued pull request keeps its branch when the refusal names a protected ref", async () => {

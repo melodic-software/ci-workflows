@@ -70,18 +70,44 @@ const DEFERRAL_CAUSES = {
   merged: "was merged before this run could update the branch",
 };
 
-async function reportDeferral({ core, owner, repo, branch, pulls, state }) {
-  const target = `${owner}/${repo}`;
-  const prList = pulls.map((pull) => `#${pull.number} (${pull.url})`).join(", ");
-  const message =
-    `Deferred sync for ${target}: ${prList} on ${branch} ${DEFERRAL_CAUSES[state]} ` +
-    `(state: ${state}), so this run changed nothing there. The next nightly run of Maintenance Sync Standards ` +
+const SYNC_WORKFLOW = "Maintenance Sync Standards";
+
+function describeSyncRepeat(target) {
+  return (
+    `The next nightly run of ${SYNC_WORKFLOW} ` +
     "in melodic-software/standards that starts after that pull request has left the queue repeats the sync if " +
     `it is still needed; a push there that starts a sync of ${target} repeats it sooner. The nightly run syncs ` +
     "nothing while the newest run of a workflow on any open public sync pull request failed or was cancelled; " +
     "its error then names the pull request to fix. Fix, if the sync cannot wait: when that pull request has " +
     `left the queue, start the workflow by hand with dry-run off and targets ${target}. Not a fix: editing the ` +
-    `synced files in ${target}, because the next sync overwrites them.`;
+    `synced files in ${target}, because the next sync overwrites them.`
+  );
+}
+
+function describeWorkflowRepeat(workflow) {
+  return (
+    `The next run of ${workflow} that starts after that pull request has left the queue repeats the change if ` +
+    `it is still needed. Fix, if it cannot wait: when that pull request has left the queue, start ${workflow} ` +
+    "by hand. Not a fix: pushing to the branch while it is queued, because GitHub refuses that."
+  );
+}
+
+async function reportDeferral({
+  core,
+  owner,
+  repo,
+  branch,
+  pulls,
+  state,
+  workflow = SYNC_WORKFLOW,
+}) {
+  const target = `${owner}/${repo}`;
+  const repeat =
+    workflow === SYNC_WORKFLOW ? describeSyncRepeat(target) : describeWorkflowRepeat(workflow);
+  const prList = pulls.map((pull) => `#${pull.number} (${pull.url})`).join(", ");
+  const message =
+    `Deferred sync for ${target}: ${prList} on ${branch} ${DEFERRAL_CAUSES[state]} ` +
+    `(state: ${state}), so this run changed nothing there. ${repeat}`;
   core.info(message);
   await core.summary.addRaw(`${message}\n`).write();
 }
