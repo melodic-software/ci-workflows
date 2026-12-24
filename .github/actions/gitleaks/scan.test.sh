@@ -353,8 +353,8 @@ cd -- "$OLDPWD"
 run_report_only_case 'report-only says how much a clean scan read' 0 report-only-clean 'read 2 commits and found no possible secrets'
 run_report_only_case 'report-only fails when gitleaks stops early, whatever it found' 1 report-only-partial 'before completing a trustworthy scan'
 FAKE_COMMITS=0 run_report_only_case 'report-only fails when no commit was read' 2 report-only-clean 'read no commit'
-FAKE_GIT_LOG=no-such-ref run_report_only_case 'report-only fails when git stops partway through the history' 2 report-only-clean 'did not read the whole history (git log exit 128)'
-FAKE_GIT_LOG=none run_report_only_case 'report-only fails when nothing says how git ended' 2 report-only-clean 'did not read the whole history (git log exit unknown)'
+FAKE_GIT_LOG=no-such-ref run_report_only_case 'report-only fails when git stops partway through the history' 2 report-only-clean 'did not read the whole history (git exit 128)'
+FAKE_GIT_LOG=none run_report_only_case 'report-only fails when nothing says how git ended' 2 report-only-clean 'did not read the whole history (git exit unknown)'
 run_report_only_case 'report-only fails without a report' 2 report-only-missing 'did not produce a regular report file'
 run_report_only_case 'report-only rejects a directory scan' 2 report-only-clean 'report-only needs scan-mode git' dir
 
