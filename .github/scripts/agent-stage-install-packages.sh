@@ -7,6 +7,8 @@ here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -f package-lock.json ]]; then
   folder=node_modules
   find_lock_problem=(node "$here/find-npm-lock-problem.mjs")
+  settings=(allow-git allow-remote allow-file allow-directory)
+  show_settings=(npm config get --workspaces=false "${settings[@]}")
   install=(npm ci --ignore-scripts --no-audit --no-fund --no-update-notifier --loglevel=error
     --fetch-timeout=30000 --fetch-retries=1 --registry=https://registry.npmjs.org/
     --allow-git=none --allow-remote=none --allow-file=none --allow-directory=none)
@@ -52,10 +54,18 @@ for file in "${hidden_from_install[@]}"; do
     writes_only_to_checkout_and_home+=(--ro-bind "$home/empty" "$PWD/$file")
 done
 
+isolated=(env -i "PATH=$PATH" "HOME=$home" "TMPDIR=$home" timeout --kill-after=10 "$limit"
+  "${writes_only_to_checkout_and_home[@]}")
+
+known_settings=$("${isolated[@]}" "${show_settings[@]}") || true
+for setting in "${settings[@]}"; do
+  grep -qE "^$setting=(all|none|root)$" <<<"$known_settings" ||
+    stop "This ${install[0]} does not know the setting $setting, so it could download from an address that the checkout names. Use the one that comes with the Node.js version in .node-version of ci-workflows."
+done
+
 before=$(git status --porcelain)
 status=0
-env -i PATH="$PATH" HOME="$home" TMPDIR="$home" timeout --kill-after=10 "$limit" \
-  "${writes_only_to_checkout_and_home[@]}" "${install[@]}" 2>"$home/errors" || status=$?
+"${isolated[@]}" "${install[@]}" 2>"$home/errors" || status=$?
 cat "$home/errors" >&2
 
 nested_repositories=$(find . -path ./.git -prune -o -name .git -prune -print -exec rm -rf {} +)

@@ -72,6 +72,7 @@ before(async () => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const bin = makeTemporaryDirectory("registry-npm-");
   const wrapper = `#!/bin/sh
+[ "$1" != config ] || exec '${NPM}' "$@"
 case " $* " in
 *" --registry=https://registry.npmjs.org/ "*)
   set -- "$@" --registry=http://127.0.0.1:${server.address().port}/ ;;
@@ -498,10 +499,26 @@ test(
   },
 );
 
+test("an npm that does not know a setting of the install is not used", withBwrap, async () => {
+  const bin = makeTemporaryDirectory("old-npm-");
+  for (const command of [
+    `'${NPM}' "$@" | sed 's/^allow-remote=.*/allow-remote=undefined/'`,
+    "exit 1",
+  ]) {
+    fs.writeFileSync(
+      path.join(bin, "npm"),
+      `#!/bin/sh\nif [ "$1" = config ]; then ${command}; else mkdir node_modules; fi\n`,
+      { mode: 0o755 },
+    );
+    const run = await install(makeCheckout(good), `${bin}:${process.env.PATH}`);
+    assertNothingInstalled(run, /This npm does not know the setting allow-(?:remote|git)/u);
+  }
+});
+
 test("an install that takes too long says so and what to do", withBwrap, async () => {
   const bin = makeTemporaryDirectory("slow-npm-");
   for (const [name, command] of [
-    ["npm", "exec sleep 60"],
+    ["npm", `[ "$1" != config ] || exec '${NPM}' "$@"\nexec sleep 60`],
     ["timeout", `shift 2\nexec '${TIMEOUT}' 1 "$@"`],
   ]) {
     fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${command}\n`, { mode: 0o755 });
