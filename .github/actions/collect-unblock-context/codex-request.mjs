@@ -33,10 +33,13 @@ fragment Account on Actor {
   ... on Bot { databaseId }
 }`;
 
-const accountOf = (login, type, id) => ({
-  login: String(login || "")
+export const baseBotLogin = (login) =>
+  String(login || "")
     .replace(/\[bot\]$/iu, "")
-    .toLowerCase(),
+    .toLowerCase();
+
+const accountOf = (login, type, id) => ({
+  login: baseBotLogin(login),
   isBot: type === "Bot",
   id: id ?? null,
 });

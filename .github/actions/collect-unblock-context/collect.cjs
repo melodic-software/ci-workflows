@@ -2,6 +2,7 @@
 
 const fs = require("node:fs");
 const {
+  baseBotLogin,
   createCodexRequestCheck,
   isCodex,
   isTrustedAccount,
@@ -43,12 +44,6 @@ const PR_UNBLOCK_CONTEXT_QUERY = `query($owner: String!, $repo: String!, $number
     }
   }
 }`;
-
-function baseBotLogin(login) {
-  return String(login || "")
-    .replace(/\[bot\]$/iu, "")
-    .toLowerCase();
-}
 
 function parseConfiguredBots(rawJson) {
   let configuredBots = [];

@@ -5,7 +5,7 @@ import path from "node:path";
 import process from "node:process";
 import { promisify } from "node:util";
 
-import { findDeadSuppressions } from "./dead-suppressions.mjs";
+import { findDeadSuppressions, textWithOnly } from "./dead-suppressions.mjs";
 
 const run = promisify(execFile);
 
@@ -71,17 +71,6 @@ function suppressionsAt(file, text, { line, column }) {
   });
 }
 
-function withOnly(lines, suppressions, working) {
-  const edited = [...lines];
-  for (const { line, offset, rule } of suppressions
-    .filter((suppression) => !working.has(suppression))
-    .toReversed()) {
-    const text = edited[line - 1];
-    edited[line - 1] = text.slice(0, offset) + UNUSED_CODE + text.slice(offset + rule.length);
-  }
-  return edited.join("\n");
-}
-
 async function judgeFile(shellcheck, { file, excludedCodes }) {
   const target = path.join(shellcheck.tree, file);
   const original = readFileSync(target, "utf8");
@@ -108,7 +97,10 @@ async function judgeFile(shellcheck, { file, excludedCodes }) {
       suppressions,
       unsuppressedFindings: findings.filter((at) => !isRenamed(at) && !excludedCodes.has(at.code)),
       findingsWithOnly: (working) => {
-        replaceContent(target, withOnly(lines, suppressions, working));
+        replaceContent(
+          target,
+          textWithOnly(original, suppressions, { working, unused: UNUSED_CODE }),
+        );
         return findingsIn(shellcheck, file);
       },
     });

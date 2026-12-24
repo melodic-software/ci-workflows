@@ -25,19 +25,19 @@ import type {
 
 export interface CliRunOptions {
   readonly dryRun: boolean;
-  readonly policyPath?: string;
-  readonly simulatedSpendUsd?: number;
-  readonly targetTierId?: string;
-  readonly overrideReason?: string;
-  readonly enterprise?: string;
-  readonly organization?: string;
-  readonly token?: string;
-  readonly apiBaseUrl?: string;
-  readonly currentTierId?: string;
+  readonly policyPath?: string | undefined;
+  readonly simulatedSpendUsd?: number | undefined;
+  readonly targetTierId?: string | undefined;
+  readonly overrideReason?: string | undefined;
+  readonly enterprise?: string | undefined;
+  readonly organization?: string | undefined;
+  readonly token?: string | undefined;
+  readonly apiBaseUrl?: string | undefined;
+  readonly currentTierId?: string | undefined;
   readonly currentRoleValues: Partial<Record<SpilloverRoleVariable, string>>;
   readonly requeueCandidates: readonly CasualtyRunCandidate[];
   readonly priorRequeueCounts: Readonly<Record<string, number>>;
-  readonly repositoryVisibilityByName?: Readonly<Record<string, string>>;
+  readonly repositoryVisibilityByName?: Readonly<Record<string, string>> | undefined;
   readonly utcNow: Date;
 }
 
@@ -53,10 +53,10 @@ export interface CliExecutionResult {
 }
 
 function parseBooleanFlag(raw: string | undefined, defaultValue: boolean): boolean {
-  if (raw === undefined || raw.trim() === "") {
+  const normalized = trimOptional(raw)?.toLowerCase();
+  if (normalized === undefined) {
     return defaultValue;
   }
-  const normalized = raw.trim().toLowerCase();
   if (normalized === "true" || normalized === "1" || normalized === "yes") {
     return true;
   }
@@ -67,10 +67,11 @@ function parseBooleanFlag(raw: string | undefined, defaultValue: boolean): boole
 }
 
 function parseOptionalNumber(raw: string | undefined): number | undefined {
-  if (raw === undefined || raw.trim() === "") {
+  const text = trimOptional(raw);
+  if (text === undefined) {
     return undefined;
   }
-  const parsed = Number(raw.trim());
+  const parsed = Number(text);
   if (!Number.isFinite(parsed) || parsed < 0) {
     throw new Error(`Expected non-negative number, got '${raw}'`);
   }
@@ -85,10 +86,11 @@ function parseOptionalJson<T>(raw: string | undefined, fallback: T): T {
 }
 
 function parseUtcDate(raw: string | undefined): Date {
-  if (raw === undefined || raw.trim() === "") {
+  const text = trimOptional(raw);
+  if (text === undefined) {
     return new Date();
   }
-  const parsed = new Date(raw.trim());
+  const parsed = new Date(text);
   if (Number.isNaN(parsed.getTime())) {
     throw new Error(`Invalid UTC timestamp '${raw}'`);
   }
@@ -133,19 +135,19 @@ export function parseCliOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): Cl
 
   return {
     dryRun,
-    ...(policyPath === undefined ? {} : { policyPath }),
-    ...(simulatedSpendUsd === undefined ? {} : { simulatedSpendUsd }),
-    ...(targetTierId === undefined ? {} : { targetTierId }),
-    ...(overrideReason === undefined ? {} : { overrideReason }),
-    ...(enterprise === undefined ? {} : { enterprise }),
-    ...(organization === undefined ? {} : { organization }),
-    ...(token === undefined ? {} : { token }),
-    ...(apiBaseUrl === undefined ? {} : { apiBaseUrl }),
-    ...(currentTierId === undefined ? {} : { currentTierId }),
+    policyPath,
+    simulatedSpendUsd,
+    targetTierId,
+    overrideReason,
+    enterprise,
+    organization,
+    token,
+    apiBaseUrl,
+    currentTierId,
     currentRoleValues,
     requeueCandidates,
     priorRequeueCounts,
-    ...(repositoryVisibilityByName === undefined ? {} : { repositoryVisibilityByName }),
+    repositoryVisibilityByName,
     utcNow,
   };
 }
@@ -207,7 +209,7 @@ async function resolveBillingSnapshot(
     const summary = aggregatePrivateActionsBilling(payload, {
       policy,
       utcNow: options.utcNow,
-      ...(repositoryVisibilityByName === undefined ? {} : { repositoryVisibilityByName }),
+      repositoryVisibilityByName,
     });
     return { ok: true, summary };
   } catch (error) {
@@ -243,7 +245,7 @@ function resolveBudgetClient(
   }
   return createGitHubBudgetClient({
     token: options.token,
-    ...(options.apiBaseUrl === undefined ? {} : { apiBaseUrl: options.apiBaseUrl }),
+    apiBaseUrl: options.apiBaseUrl,
   });
 }
 
@@ -256,11 +258,11 @@ async function resolveCurrentRunnerState(
     currentTierId: options.currentTierId ?? primaryTierId,
     currentRoleValues: options.currentRoleValues,
   };
-  const shouldReadLiveOrgState =
-    client !== undefined &&
-    options.organization !== undefined &&
-    options.simulatedSpendUsd === undefined;
-  if (!shouldReadLiveOrgState || options.organization === undefined) {
+  if (
+    client === undefined ||
+    options.organization === undefined ||
+    options.simulatedSpendUsd !== undefined
+  ) {
     return { ok: true, ...defaultState };
   }
   try {
@@ -291,7 +293,7 @@ function buildManualOverride(options: CliRunOptions): ManualOverrideRequest | un
   }
   return {
     targetTierId: options.targetTierId,
-    ...(options.overrideReason === undefined ? {} : { reason: options.overrideReason }),
+    reason: options.overrideReason,
   };
 }
 
@@ -317,12 +319,10 @@ async function applyLiveEffects(params: {
       decision.nextTierId,
     );
   }
-  let dispatchedRequeueCount = 0;
   for (const dispatch of requeuePlan.dispatches) {
     await client.dispatchFreshWorkflow(dispatch);
-    dispatchedRequeueCount += 1;
   }
-  return { appliedPatchCount, dispatchedRequeueCount };
+  return { appliedPatchCount, dispatchedRequeueCount: requeuePlan.dispatches.length };
 }
 
 export async function runFailoverCli(
@@ -345,7 +345,6 @@ export async function runFailoverCli(
         errorCode: runnerState.errorCode,
         errorMessage: runnerState.errorMessage,
       };
-  const manualOverride = buildManualOverride(options);
 
   const decision = evaluateFailoverTransition({
     policy,
@@ -354,7 +353,7 @@ export async function runFailoverCli(
     currentRoleValues: runnerState.currentRoleValues,
     utcNow: options.utcNow,
     billing,
-    ...(manualOverride === undefined ? {} : { manualOverride }),
+    manualOverride: buildManualOverride(options),
   });
 
   const requeuePlan = planFreshEventRequeues(options.requeueCandidates, {

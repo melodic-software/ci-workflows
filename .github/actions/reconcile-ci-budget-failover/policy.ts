@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { isPlainObject } from "#automation-core/types";
+
 import {
   type FailoverPolicy,
   type PauseTier,
@@ -36,10 +38,6 @@ export class ProtectedRoleViolationError extends Error {
     );
     this.name = "ProtectedRoleViolationError";
   }
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function readPositiveNumber(
@@ -111,9 +109,6 @@ export function assertSpilloverOnlyPatches(
   }[],
 ): asserts patches is readonly RoleVariablePatch[] {
   for (const patch of patches) {
-    if (isProtectedHostedRoleVariable(patch.variable)) {
-      throw new ProtectedRoleViolationError(patch.variable);
-    }
     if (!isSpilloverRoleVariable(patch.variable)) {
       throw new ProtectedRoleViolationError(patch.variable);
     }
@@ -121,7 +116,7 @@ export function assertSpilloverOnlyPatches(
 }
 
 function validateRoleTargets(rawTargets: unknown, context: string): SpilloverRoleTargets {
-  if (!isPlainRecord(rawTargets)) {
+  if (!isPlainObject(rawTargets)) {
     throw new PolicyValidationError(`${context}.roleTargets must be an object`);
   }
   for (const key of Object.keys(rawTargets)) {
@@ -193,7 +188,7 @@ function validatePauseTier(
 
 function validateTier(rawTier: unknown, index: number): RunnerTier {
   const context = `tiers[${index}]`;
-  if (!isPlainRecord(rawTier)) {
+  if (!isPlainObject(rawTier)) {
     throw new PolicyValidationError(`${context} must be an object`);
   }
   const id = readNonEmptyString(rawTier, "id", context);
@@ -232,13 +227,13 @@ function validateRoleList<T extends string>(
 }
 
 export function validateFailoverPolicy(rawPolicy: unknown): FailoverPolicy {
-  if (!isPlainRecord(rawPolicy)) {
+  if (!isPlainObject(rawPolicy)) {
     throw new PolicyValidationError("policy root must be an object");
   }
   if (rawPolicy.schemaVersion !== POLICY_SCHEMA_VERSION) {
     throw new PolicyValidationError(`schemaVersion must equal ${POLICY_SCHEMA_VERSION}`);
   }
-  if (!isPlainRecord(rawPolicy.billingLagNoticeHours)) {
+  if (!isPlainObject(rawPolicy.billingLagNoticeHours)) {
     throw new PolicyValidationError("billingLagNoticeHours must be an object");
   }
   const minLag = readNonNegativeNumber(

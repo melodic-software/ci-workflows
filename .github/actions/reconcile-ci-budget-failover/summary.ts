@@ -89,22 +89,9 @@ export function serializeGitHubOutputs(context: SummaryContext): string {
     formatOutputLine("changed", String(decision.changed)),
     formatOutputLine("dry-run", String(dryRun)),
     formatOutputLine("reason", decision.reason),
-    formatOutputLine(
-      "private-spend-usd",
-      decision.metrics.privateSpendUsd === null ? "" : String(decision.metrics.privateSpendUsd),
-    ),
-    formatOutputLine(
-      "utilization-percent",
-      decision.metrics.utilizationPercent === null
-        ? ""
-        : String(decision.metrics.utilizationPercent),
-    ),
-    formatOutputLine(
-      "projected-30d-usd",
-      decision.metrics.projected30DaySpendUsd === null
-        ? ""
-        : String(decision.metrics.projected30DaySpendUsd),
-    ),
+    formatOutputLine("private-spend-usd", String(decision.metrics.privateSpendUsd ?? "")),
+    formatOutputLine("utilization-percent", String(decision.metrics.utilizationPercent ?? "")),
+    formatOutputLine("projected-30d-usd", String(decision.metrics.projected30DaySpendUsd ?? "")),
     formatOutputLine("patch-count", String(decision.patches.length)),
     formatOutputLine("alert-count", String(decision.alerts.length)),
     formatOutputLine("requeue-count", String(requeuePlan.dispatches.length)),

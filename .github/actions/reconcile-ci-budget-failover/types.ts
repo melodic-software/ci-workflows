@@ -147,7 +147,7 @@ export type BillingSnapshot =
 
 export interface ManualOverrideRequest {
   readonly targetTierId: string;
-  readonly reason?: string;
+  readonly reason?: string | undefined;
 }
 
 export interface FailoverEvaluationInput {
@@ -157,7 +157,7 @@ export interface FailoverEvaluationInput {
   readonly currentRoleValues: Partial<Record<SpilloverRoleVariable, string>>;
   readonly utcNow: Date;
   readonly billing: BillingSnapshot;
-  readonly manualOverride?: ManualOverrideRequest;
+  readonly manualOverride?: ManualOverrideRequest | undefined;
 }
 
 export interface RoleVariablePatch {
