@@ -1,7 +1,3 @@
-/**
- * Payload parsing and output formatting helpers for `run-automation-core` adapter subcommands.
- */
-
 import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
 

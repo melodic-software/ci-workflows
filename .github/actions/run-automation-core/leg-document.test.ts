@@ -63,7 +63,6 @@ interface Leg {
   readonly result: object;
 }
 
-/** Runs a leg and stores its document as `_execute-agent.yml` does, and returns its outcome row. */
 async function runLeg(tmp: string, stage: string, leg: Leg) {
   const stdout = [
     {

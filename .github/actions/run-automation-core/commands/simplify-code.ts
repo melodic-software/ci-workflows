@@ -1,7 +1,3 @@
-/**
- * `simplify-code` planning and result-evaluation subcommand for `run-automation-core`.
- */
-
 import {
   evaluateSimplifyCadence,
   evaluateSimplifyResult,

@@ -1,7 +1,3 @@
-/**
- * GitHub REST I/O subcommand (`await-codex-fallback`) for `run-automation-core`.
- */
-
 import process from "node:process";
 
 import {

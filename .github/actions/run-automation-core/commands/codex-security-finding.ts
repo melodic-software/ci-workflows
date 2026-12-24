@@ -5,10 +5,6 @@ import { addCodexFallbackFields } from "./payload.ts";
 
 const SECURITY_FINDING_REGEX = /^\s*<!--\s*codex-security-review-finding:v1\b/u;
 
-/**
- * Pass on whether Codex made a security finding on exactly this commit, resolved or not.
- * When the review comments can't all be read, it counts as one; the returned text says why.
- */
 export async function recordCodexSecurityFinding(params: {
   readonly read: PullRequestReadParams;
   readonly payloadFile: string | undefined;

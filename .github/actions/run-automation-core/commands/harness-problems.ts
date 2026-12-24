@@ -1,8 +1,3 @@
-/**
- * `report-harness-problems`: surface task or environment problems reported in
- * structured outputs (`harness_problems`) and/or `run-result.v1.json` (`harnessProblems`).
- */
-
 import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
 
@@ -17,10 +12,6 @@ const MAX_PROBLEM_CHARS = 300;
 const INVISIBLE_MARK = "\uFEFF";
 const SPLIT_TOKEN_RE = /\[REDACTED\][^\s@"'\\[]*(?:\uFEFF[^\s@"'\\]+)+/gu;
 
-/**
- * An invisible character can stand between a word and a token or inside a token, so
- * this redacts with a mark in its place and again without it, then cuts the line.
- */
 export function sanitizeHarnessProblemLine(item: string): string {
   const marked = item
     .replace(/[\p{Cf}\p{Variation_Selector}]+/gu, INVISIBLE_MARK)

@@ -1,7 +1,3 @@
-/**
- * PR merge-risk scoring, D6 overlap detection, verdict reduction, and comment subcommands.
- */
-
 import { existsSync, readFileSync } from "node:fs";
 
 import {

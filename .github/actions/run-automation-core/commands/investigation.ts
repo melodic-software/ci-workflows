@@ -1,7 +1,3 @@
-/**
- * Exploration and research investigation subcommands for `run-automation-core`.
- */
-
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -88,7 +84,6 @@ function readStageInvestigationFiles(
 
 const MAX_LISTED_FILES = 20;
 
-/** The report's own summary and file list. The implementing agent sees these, not the report. */
 function describeInvestigationFile(
   file: { readonly fileName: string; readonly content: string },
   summaries: unknown,

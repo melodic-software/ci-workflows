@@ -1,7 +1,3 @@
-/**
- * Work slot allocation, bot-thread triage, and PR template subcommands.
- */
-
 import { existsSync, readFileSync, statSync } from "node:fs";
 
 import {

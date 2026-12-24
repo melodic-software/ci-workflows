@@ -1,7 +1,3 @@
-/**
- * Trace-context derivation and OTel telemetry emission subcommands for `run-automation-core`.
- */
-
 import process from "node:process";
 
 import {

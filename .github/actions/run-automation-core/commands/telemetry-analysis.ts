@@ -1,7 +1,3 @@
-/**
- * Zero-LLM deterministic `analyze-telemetry` subcommand for `run-automation-core`.
- */
-
 import process from "node:process";
 
 import {

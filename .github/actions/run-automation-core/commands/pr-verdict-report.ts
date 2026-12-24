@@ -1,8 +1,3 @@
-/**
- * Pure formatting helpers and full `pr-review-verdict` PR artifact renderer
- * shared by `pr-verdict-comment.ts` and payload staging.
- */
-
 import { CODEX_FALLBACK_PROVENANCE, type ReducedPipelineVerdicts } from "#automation-core";
 import {
   formatShortSha,
@@ -44,11 +39,6 @@ export interface NormalizedCommentContext {
   readonly riskScore: string;
 }
 
-/**
- * Keep untrusted text on one line without HTML, Markdown links/images, tokens,
- * or accidental `#N` GitHub issue auto-links. Escape `#` before `[`/`]` so the
- * numeric HTML entities `&#91;` and `&#93;` are not double-escaped.
- */
 export function inlineText(value: unknown): string {
   return redactSensitiveTokens(stripBiDiControlChars(String(value ?? "")).replaceAll(/\s+/gu, " "))
     .replaceAll("`", "'")
@@ -72,7 +62,6 @@ function hasPassWarnings(rec: VerdictHeadingInput): boolean {
   );
 }
 
-/** Compute an accurate human heading for a reduced PR verdict outcome. */
 export function headingForOutcome(input: VerdictHeadingInput | string): string {
   const rec: VerdictHeadingInput = typeof input === "string" ? { pipelineOutcome: input } : input;
   const outcome = String(rec.pipelineOutcome ?? "fail");
@@ -105,7 +94,6 @@ export function formatFindingLine(
   return `- [${inlineText(finding.severity)}] ${inlineText(finding.path)}:${String(finding.line)} ${inlineText(finding.message)}${fix}`;
 }
 
-/** One line per finding, then how many the summary left out. */
 export function buildFindingLines(reduced: ReducedPipelineVerdicts): readonly string[] {
   const findings = reduced.findingsSummary;
   const omittedFindings =
@@ -139,10 +127,6 @@ function appendArtifactSection(lines: string[], title: string, items: readonly s
   lines.push("", `### ${title}`, "", ...items);
 }
 
-/**
- * Render the full Markdown report written to the `pr-review-verdict` PR
- * artifact. Never includes raw HTML sticky-comment markers.
- */
 export function renderVerdictArtifact(params: {
   readonly reduced: ReducedPipelineVerdicts;
   readonly headSha: string;

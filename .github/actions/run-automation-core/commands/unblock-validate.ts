@@ -1,7 +1,3 @@
-/**
- * Review-thread validation subcommand handlers for `unblock.ts`.
- */
-
 import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
 

@@ -44,7 +44,6 @@ interface Setup {
   readonly fork?: boolean;
 }
 
-/** Collects, decides and stages the result, as `unblock-pull-request.yml` does. */
 async function unblock({
   comments,
   failing = [VERDICT_JOB],

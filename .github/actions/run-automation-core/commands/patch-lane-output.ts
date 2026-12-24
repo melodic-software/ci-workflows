@@ -1,7 +1,3 @@
-/**
- * Result reading and document writing shared by the `simplify-code` and `tidy-code` lanes.
- */
-
 import { existsSync, readFileSync } from "node:fs";
 
 import { nonBlankString, writeTextFile } from "./payload.ts";

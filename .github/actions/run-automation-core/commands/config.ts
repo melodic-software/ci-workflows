@@ -1,7 +1,3 @@
-/**
- * Config, prompt, and stage-DAG subcommands for `run-automation-core`.
- */
-
 import process from "node:process";
 
 import { getProviderMetadata } from "#automation-core/agent-execution";
