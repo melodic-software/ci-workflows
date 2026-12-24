@@ -389,9 +389,11 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
 
 test("a repeated read sends the kept ETag and reuses the body of a 304", async () => {
   const { createGitHub } = await import(moduleUrl("github-client.mjs"));
+  const { createRateLimitLatch } = await import(moduleUrl("rate-guard.mjs"));
   const sentTags = [];
   const github = createGitHub({
     token: "test-token",
+    latch: createRateLimitLatch({ stopFile: null }),
     fetchImpl: async (_url, { headers }) => {
       const tag = new Headers(headers).get("if-none-match");
       sentTags.push(tag);
