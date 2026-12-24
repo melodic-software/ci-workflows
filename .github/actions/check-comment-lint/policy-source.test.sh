@@ -39,6 +39,7 @@ base_with() {
   printf 'x = 1\n' >"$repository/app.py"
   [[ -z $1 ]] || printf '%s\n' "$1" >"$repository/$opt_in"
   [[ -z $2 ]] || printf 'comment_lint: %s\ncomment_posture: necessary\n' "$2" >"$repository/$org_copy"
+  [[ -z ${3:-} ]] || printf '%s\n' "$3" >"$repository/automation.json"
   commit base
   git -C "$repository" update-ref refs/remotes/origin/main HEAD
   printf 'x = 2\n' >"$repository/app.py"
@@ -66,6 +67,25 @@ expect_level() {
 
 base_with "$key" ''
 expect_level "a caller that names standards and has no copy gets the organization policy" "$shipped"
+
+base_with '' '' '{"schemaVersion":1,"conventions":{"standardsRepository":"melodic-software/standards"}}'
+expect_level "a caller naming standards in automation.json without source-control.yaml gets the organization policy" "$shipped"
+
+base_with 'standards_repository: none' '' '{"schemaVersion":1,"conventions":{"standardsRepository":"melodic-software/standards"}}'
+expect_level "automation.json conventions.standardsRepository wins over source-control.yaml opt-out" "$shipped"
+
+base_with "$key" '' '{"schemaVersion":1,"conventions":{"standardsRepository":"someone-else/standards"}}'
+expect_level "automation.json naming another standards repository overrides source-control.yaml and keeps the lint off" off
+
+base_with '' '' '{"schemaVersion":1,"conventions":{"standardsRepository":"none"}}'
+expect_level "automation.json naming none keeps the lint off" off
+
+base_with "$key" '' '{"schemaVersion":1}'
+expect_level "automation.json omitting conventions falls back to source-control.yaml" "$shipped"
+
+base_with '' '' '{"schemaVersion":1,"conventions":{"standardsRepository":"melodic-software/standards"}}'
+rm -- "$repository/automation.json"
+expect_level "a change that removes automation.json is judged by automation.json at its base" "$shipped"
 
 base_with '' ''
 expect_level "a caller that names no standards repository keeps the lint off" off
