@@ -52,13 +52,13 @@ function failPartition(reason: string): PartitionValidationResult {
 }
 
 function unreviewedRequiredFiles(
-  partition: IndexedPartitionContract,
+  required: readonly string[] | undefined,
   filesReviewed: unknown,
 ): readonly string[] {
   const reviewed = new Set(
     Array.isArray(filesReviewed) ? filesReviewed.map(normalizeReviewedPath) : [],
   );
-  return (partition.requiredFilesReviewed ?? [])
+  return (required ?? [])
     .map(normalizeReviewedPath)
     .filter((file) => Boolean(file) && !reviewed.has(file));
 }
@@ -89,7 +89,7 @@ export function validatePartitionReviewOutput({
     );
   }
 
-  const missing = unreviewedRequiredFiles(partition, data.files_reviewed);
+  const missing = unreviewedRequiredFiles(partition.requiredFilesReviewed, data.files_reviewed);
   if (missing.length > 0) {
     return failPartition(
       `${partitionLabel}: files_reviewed omitted ${missing.length} required file(s) (${missing.slice(0, 3).join(", ")})`,
