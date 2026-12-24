@@ -10,6 +10,7 @@ import {
   abortableSleep,
   readJsonlRecords,
   sha256Hex,
+  sha256ShortHex,
   writeStepSummary,
 } from "#automation-core/runtime";
 import workflowCommands from "#scripts/workflow-commands";
@@ -22,6 +23,7 @@ import { LANES, laneSettings } from "./lanes.mjs";
 import { measureRuns } from "./measure.mjs";
 import { compareToBaseline, decideVerdict, renderMarkdown, summarize } from "./summary.mjs";
 
+const HEX_LENGTH_NO_SECRET_RULE_READS = 40;
 const FAILING_VERDICTS = new Set(["regression", "harness-error"]);
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
@@ -76,7 +78,7 @@ function describeRun({ lane, mode, grader, reps }, cliVersion) {
 
 function resultKey(caseDef, meta) {
   const { grader, reps, date, ...inputs } = meta;
-  return sha256Hex(JSON.stringify([inputs, caseDef]));
+  return sha256ShortHex(JSON.stringify([inputs, caseDef]), HEX_LENGTH_NO_SECRET_RULE_READS);
 }
 
 const runId = ({ key, repeat }) => `${key} ${repeat}`;

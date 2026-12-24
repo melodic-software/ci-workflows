@@ -7,21 +7,5 @@
       // outside-limit: a minified build that a script makes from the npm package yaml: https://www.npmjs.com/package/yaml
       "!vendor/yaml.min.cjs"
     ]
-  },
-  "overrides": [
-    {
-      "includes": ["evals/pr-review/live/lanes.mjs"],
-      // outside-limit: an edit of this file starts the paid live eval of its review lanes: https://github.com/melodic-software/ci-workflows/blob/main/evals/pr-review/README.md#run-it
-      "assist": { "actions": { "source": { "organizeImports": "off" } } }
-    },
-    {
-      "includes": [
-        "packages/automation-core/src/capabilities/merge-risk-classifier/merge-risk-classifier.schema.json",
-        "packages/automation-core/src/capabilities/pull-request-review/code-review.schema.json",
-        "packages/automation-core/src/capabilities/pull-request-review/security-review.schema.json"
-      ],
-      // outside-limit: an edit of these files starts the paid live eval of their review lanes: https://github.com/melodic-software/ci-workflows/blob/main/evals/pr-review/README.md#run-it
-      "formatter": { "enabled": false }
-    }
-  ]
+  }
 }

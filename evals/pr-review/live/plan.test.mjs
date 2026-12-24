@@ -10,9 +10,6 @@ import { LANES, laneSettings } from "./lanes.mjs";
 import { loadBaselines, planLanes, WEEKLY_CRON } from "./plan.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
-const PROMPTS = "packages/automation-core/src/capabilities";
-const CODE_PROMPT = `${PROMPTS}/pull-request-review/code-review.md`;
-const ROUTING = "packages/automation-core/src/shared/configuration/defaults-routing.ts";
 
 function baselineFor(lane, overrides = {}) {
   const { model, effort, maxTurns } = laneSettings(lane, "ci-workflows");
@@ -48,8 +45,8 @@ const dispatch = (request, baselines = {}) =>
     request: { lanes: "none", reps: "", cases: "", ...request },
     baselines,
   });
-const pullRequest = (changedFiles, options = {}) =>
-  lanesOf({ event: "pull_request", sameRepository: true, changedFiles, ...options });
+const pullRequest = (changedLanes, options = {}) =>
+  lanesOf({ event: "pull_request", sameRepository: true, changedLanes, ...options });
 
 function writeBaseline(t, lane, baseline) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "live-baseline-"));
@@ -105,40 +102,11 @@ test("only the weekly schedule runs lanes, and only those with a baseline", () =
   assert.deepEqual(lanesOf({ event: "schedule", schedule: "23 6 * * *" }), []);
 });
 
-test("a pull request runs only the lanes whose prompt, schema or cases it changes", () => {
-  assert.deepEqual(pullRequest([CODE_PROMPT]), ["code-review"]);
-  assert.deepEqual(
-    pullRequest([`${PROMPTS}/merge-risk-classifier/merge-risk-classifier.schema.json`]),
-    ["merge-risk-classifier"],
-  );
-  for (const name of ["positives", "negatives"]) {
-    assert.deepEqual(pullRequest([`evals/pr-review/live/cases/security-review/${name}.json`]), [
-      "security-review",
-    ]);
-  }
-  assert.deepEqual(pullRequest([CODE_PROMPT], { baselines: {} }), []);
-  assert.deepEqual(pullRequest([CODE_PROMPT], { sameRepository: false }), []);
-});
-
-test("a pull request that changes only the baseline, docs or tests runs nothing", () => {
-  assert.deepEqual(
-    pullRequest([
-      "evals/pr-review/baseline/code-review.json",
-      "evals/pr-review/README.md",
-      "evals/pr-review/live/plan.test.mjs",
-    ]),
-    [],
-  );
-});
-
-test("an edit of the lane settings runs every lane, a routing edit only the lanes it moves", () => {
-  assert.deepEqual(pullRequest(["evals/pr-review/live/lanes.mjs"]), [...LANES]);
-  assert.deepEqual(pullRequest([ROUTING]), []);
-  const other = baselineFor("code-review");
-  other.settings.effort = "other";
-  const baselines = { ...allBaselines, "code-review": other };
-  assert.deepEqual(pullRequest([ROUTING], { baselines }), ["code-review"]);
-  assert.deepEqual(pullRequest(["evals/pr-review/README.md"], { baselines }), []);
+test("a pull request runs the lanes it changes, if they have a baseline and it is no fork", () => {
+  assert.deepEqual(pullRequest(["code-review"]), ["code-review"]);
+  assert.deepEqual(pullRequest([]), []);
+  assert.deepEqual(pullRequest(["code-review"], { baselines: {} }), []);
+  assert.deepEqual(pullRequest(["code-review"], { sameRepository: false }), []);
 });
 
 test("a baseline that breaks the schema, or is not a live run of its lane, is refused", (t) => {
@@ -149,14 +117,26 @@ test("a baseline that breaks the schema, or is not a live run of its lane, is re
   assert.throws(() => load(baselineFor("code-review", { mode: "oracle" })), /must be a live/u);
 });
 
-test("the workflow offers every lane, uses the weekly cron and listens to the settings files", () => {
+test("the workflow offers every lane, uses the weekly cron and listens to the code that starts a reviewer", () => {
   const { on, jobs } = workflowYaml.parseWorkflow(
     fs.readFileSync(path.join(ROOT, ".github/workflows/maintenance-run-review-evals.yml"), "utf8"),
   );
   assert.deepEqual(on.workflow_dispatch.inputs["live-lanes"].options, ["none", "all", ...LANES]);
   assert.ok(on.schedule.some(({ cron }) => cron === WEEKLY_CRON));
-  for (const file of [ROUTING, ".github/actions/run-automation-core/levels.json"]) {
-    assert.ok(on.pull_request.paths.includes(file), file);
+  for (const file of [
+    ".github/actions/run-automation-core/commands/adapters.ts",
+    ".github/actions/run-automation-core/levels.json",
+    ".github/scripts/stage-review-prompts.mjs",
+    "evals/pr-review/live/lanes.mjs",
+    "packages/automation-core/src/capabilities/pull-request-review/code-review.md",
+    "packages/automation-core/src/shared/agent-execution/harnesses/claude-code/driver.ts",
+    "packages/automation-core/src/shared/presentation/prompt-sections.ts",
+  ]) {
+    assert.ok(fs.existsSync(path.join(ROOT, file)), file);
+    assert.ok(
+      on.pull_request.paths.some((glob) => path.matchesGlob(file, glob)),
+      file,
+    );
   }
   const withSecret = Object.values(jobs)
     .flatMap(({ steps }) => steps)

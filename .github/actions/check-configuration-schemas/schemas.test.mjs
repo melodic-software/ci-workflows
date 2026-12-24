@@ -349,4 +349,7 @@ test("the report names only the failed kinds, says how to fix them, and fails", 
     stdout,
     /^::error .*::automation\.json does not match the rules of the loader .* Fix: .* Not a fix: .*\n::error .*::\.github\/dependabot\.yml does not match .* Fix: .* Not a fix: .*\n::error .*::docs\/review does not match .* Fix: .* Not a fix: .*\n$/u,
   );
+  const [loader, dependabot, reviewPrompts] = stdout.split("\n");
+  for (const line of [loader, dependabot]) assert.match(line, /Not a fix: deleting or moving/u);
+  assert.match(reviewPrompts, /Fix: .* or delete the file.* Not a fix: setting an option/u);
 });

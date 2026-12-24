@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -6,23 +5,18 @@ import { pathToFileURL } from "node:url";
 
 import { compileSchemaFromFile, writeGithubOutputs } from "#automation-core/runtime";
 
-import { caseFiles, readLaneCases } from "./cases.mjs";
-import { LANES, laneSettings } from "./lanes.mjs";
+import { readLaneCases } from "./cases.mjs";
+import { LANES } from "./lanes.mjs";
+import { findLanesThatStartDifferently } from "./start.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
 const BASELINE_DIR = "evals/pr-review/baseline";
 const SCHEMA_FILE = "schemas/v1/live-review-eval.schema.json";
-const LANES_FILE = "evals/pr-review/live/lanes.mjs";
-const ROUTING_FILES = [
-  "packages/automation-core/src/shared/configuration/defaults-routing.ts",
-  ".github/actions/run-automation-core/levels.json",
-];
+const BASE_OF_MERGE_COMMIT = "HEAD^1";
 const DEFAULT_REPS = 3;
 const MAX_REPS = 5;
 
 export const WEEKLY_CRON = "41 7 * * 1";
-
-const repoRelative = (file) => path.relative(ROOT, path.resolve(ROOT, file));
 
 export function loadBaselines(dir = path.join(ROOT, BASELINE_DIR)) {
   const validate = compileSchemaFromFile(path.join(ROOT, SCHEMA_FILE));
@@ -42,20 +36,6 @@ export function loadBaselines(dir = path.join(ROOT, BASELINE_DIR)) {
     baselines[lane] = baseline;
   }
   return baselines;
-}
-
-function settingsDiffer(lane, baseline) {
-  const now = laneSettings(lane, "ci-workflows");
-  return ["model", "effort", "maxTurns"].some((key) => now[key] !== baseline.settings[key]);
-}
-
-function changedByPullRequest(lane, baseline, changedFiles) {
-  const { promptPath, schemaPath } = laneSettings(lane, "ci-workflows");
-  const own = [promptPath, schemaPath, LANES_FILE, ...caseFiles(lane)].map(repoRelative);
-  if (own.some((file) => changedFiles.includes(file))) return true;
-  return (
-    ROUTING_FILES.some((file) => changedFiles.includes(file)) && settingsDiffer(lane, baseline)
-  );
 }
 
 function parseReps(text) {
@@ -97,7 +77,7 @@ export function planLanes({
   schedule = "",
   sameRepository = false,
   request = { lanes: "none", reps: "", cases: "" },
-  changedFiles = [],
+  changedLanes = [],
   baselines = {},
 }) {
   if (disabled !== "false") return [];
@@ -108,9 +88,7 @@ export function planLanes({
   } else if (event === "schedule" && schedule === WEEKLY_CRON) {
     plan = withBaseline.map((lane) => ({ lane }));
   } else if (event === "pull_request" && sameRepository) {
-    plan = withBaseline
-      .filter((lane) => changedByPullRequest(lane, baselines[lane], changedFiles))
-      .map((lane) => ({ lane }));
+    plan = withBaseline.filter((lane) => changedLanes.includes(lane)).map((lane) => ({ lane }));
   }
   return plan.map(({ lane, reps, cases = [] }) => ({
     lane,
@@ -120,29 +98,25 @@ export function planLanes({
   }));
 }
 
-function mergeCommitFiles() {
-  return execFileSync(
-    "git",
-    ["-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", "HEAD^1", "HEAD"],
-    { cwd: ROOT, encoding: "utf8" },
-  )
-    .split("\n")
-    .filter(Boolean);
-}
-
-function main(env = process.env) {
+async function main(env = process.env) {
   const event = env.GITHUB_EVENT_NAME;
+  const disabled = env.EVALS_DISABLED;
+  const sameRepository = env.HEAD_REPOSITORY === env.GITHUB_REPOSITORY;
+  const mayRun = event === "pull_request" && disabled === "false" && sameRepository;
+  const changedLanes = mayRun
+    ? await findLanesThatStartDifferently(BASE_OF_MERGE_COMMIT, LANES)
+    : [];
   const lanes = planLanes({
     event,
-    disabled: env.EVALS_DISABLED,
+    disabled,
     schedule: env.EVENT_SCHEDULE,
-    sameRepository: env.HEAD_REPOSITORY === env.GITHUB_REPOSITORY,
+    sameRepository,
     request: {
       lanes: env.LIVE_LANES || "none",
       reps: env.LIVE_REPS ?? "",
       cases: env.LIVE_CASES ?? "",
     },
-    changedFiles: event === "pull_request" ? mergeCommitFiles() : [],
+    changedLanes,
     baselines: loadBaselines(),
   });
   process.stdout.write(`Live review eval lanes: ${JSON.stringify(lanes)}\n`);
@@ -150,5 +124,5 @@ function main(env = process.env) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main();
+  await main();
 }
