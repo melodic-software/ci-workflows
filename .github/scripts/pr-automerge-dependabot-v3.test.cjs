@@ -4,41 +4,20 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const test = require("node:test");
 
+const {
+  BASE,
+  DEPENDABOT_ID,
+  HEAD,
+  NAMES_STANDARDS,
+  assertSkipped,
+  dependabotCommit,
+  update,
+  updatesBody,
+} = require("./pr-automerge-dependabot-fixtures.cjs");
+
 const actionDir = path.join(__dirname, "..", "actions", "automerge-dependabot");
-const { DEPENDABOT_ID, SOURCE_CONTROL_PATH, WEB_FLOW_ID, runEvent, runReviewEvent } = require(
-  path.join(actionDir, "gate.cjs"),
-);
+const { SOURCE_CONTROL_PATH, runEvent, runReviewEvent } = require(path.join(actionDir, "gate.cjs"));
 const { reviewActions } = require(path.join(actionDir, "review-run-fixtures.cjs"));
-
-const NAMES_STANDARDS = "standards_repository: melodic-software/standards\n";
-const HEAD = "a".repeat(40);
-const BASE = "b".repeat(40);
-
-const dependabotCommit = (sha = HEAD) => ({
-  sha,
-  author: { id: DEPENDABOT_ID },
-  committer: { id: WEB_FLOW_ID },
-  commit: { verification: { verified: true, reason: "valid" } },
-});
-
-const update = (
-  dependencyName,
-  updateType,
-  packageEcosystem = "github_actions",
-  versions = {},
-) => ({
-  dependencyName,
-  updateType,
-  packageEcosystem,
-  prevVersion: "1.0.0",
-  newVersion: "1.0.1",
-  ...versions,
-});
-
-const updatesBody = (updates) =>
-  updates
-    .map((u) => `Updates \`${u?.dependencyName}\` from ${u?.prevVersion} to ${u?.newVersion}`)
-    .join("\n");
 
 const v3PolicyText = ({ ecosystems, reviewOnly } = {}) =>
   JSON.stringify({
@@ -135,6 +114,7 @@ const aiVerdictComment = ({
 });
 
 const PULL_REPOSITORY = "melodic-software/claude-code-plugins";
+const REPO = { owner: "melodic-software", repo: "claude-code-plugins" };
 const paginateWith = (comments, commits, github) => async (route, params) => {
   if (route === github.rest.issues.listComments) return comments;
   return route === github.rest.pulls.listCommits ? commits : (await route(params)).data;
@@ -188,7 +168,7 @@ async function runGate({
   await runEvent({
     github,
     context: {
-      repo: { owner: "melodic-software", repo: "claude-code-plugins" },
+      repo: REPO,
       payload: {
         pull_request: {
           number: 7,
@@ -220,12 +200,6 @@ async function runGate({
   return { armCalls, mergeCalls, notices, warnings };
 }
 
-function assertSkipped(result, reason) {
-  assert.equal(result.armCalls.length, 0);
-  assert.equal(result.notices.length, 1);
-  assert.match(result.notices[0], reason);
-}
-
 test("an arm refused because the PR is in clean status squash-merges directly at head sha", async () => {
   const { armCalls, mergeCalls, warnings } = await runGate({
     armError: new Error("Pull request is in clean status"),
@@ -234,8 +208,7 @@ test("an arm refused because the PR is in clean status squash-merges directly at
   assert.equal(warnings.length, 0);
   assert.deepEqual(mergeCalls, [
     {
-      owner: "melodic-software",
-      repo: "claude-code-plugins",
+      ...REPO,
       pull_number: 7,
       merge_method: "squash",
       sha: HEAD,
@@ -394,6 +367,18 @@ test("v3 fails closed on 0.x updates with missing or unrecognized updateType", a
   }
 });
 
+const LEFT_PAD_PULL = {
+  number: 42,
+  node_id: "PR_42",
+  state: "open",
+  user: { id: DEPENDABOT_ID },
+  title: "build: bump left-pad from 1.2.0 to 1.2.1",
+  body: "Updates `left-pad` from 1.2.0 to 1.2.1",
+  head: { sha: HEAD, ref: "dependabot/npm_and_yarn/left-pad-1.2.1" },
+  base: { ref: "main", sha: BASE },
+  auto_merge: null,
+};
+
 test("runReviewEvent arms a gated community Dependabot PR after AI review completes and squash-merges on clean status", async () => {
   const commitMsg = [
     "build: bump left-pad from 1.2.0 to 1.2.1",
@@ -408,22 +393,13 @@ test("runReviewEvent arms a gated community Dependabot PR after AI review comple
     "  update-type: version-update:semver-patch",
     "...",
   ].join("\n");
-  const pr = {
-    number: 42,
-    node_id: "PR_42",
-    state: "open",
-    user: { id: DEPENDABOT_ID },
-    title: "build: bump left-pad from 1.2.0 to 1.2.1",
-    body: "Updates `left-pad` from 1.2.0 to 1.2.1",
-    head: { sha: HEAD, ref: "dependabot/npm_and_yarn/left-pad-1.2.1" },
-    base: { ref: "main", sha: BASE },
-    auto_merge: null,
-  };
   const mergeCalls = [];
   const github = {
     rest: {
       pulls: {
-        list: async () => ({ data: [{ ...pr, number: 41, head: { sha: BASE, ref: "x" } }, pr] }),
+        list: async () => ({
+          data: [{ ...LEFT_PAD_PULL, number: 41, head: { sha: BASE, ref: "x" } }, LEFT_PAD_PULL],
+        }),
         get: async () => assert.fail("the listed pull request is used"),
         listCommits: Symbol("listCommits"),
         merge: async (params) => {
@@ -452,7 +428,7 @@ test("runReviewEvent arms a gated community Dependabot PR after AI review comple
   await runReviewEvent({
     github,
     context: {
-      repo: { owner: "melodic-software", repo: "claude-code-plugins" },
+      repo: REPO,
       payload: {
         workflow_run: {
           conclusion: "success",
@@ -478,8 +454,7 @@ test("runReviewEvent arms a gated community Dependabot PR after AI review comple
   assert.deepEqual(notices, []);
   assert.deepEqual(mergeCalls, [
     {
-      owner: "melodic-software",
-      repo: "claude-code-plugins",
+      ...REPO,
       pull_number: 42,
       merge_method: "squash",
       sha: HEAD,
@@ -491,14 +466,6 @@ test("runReviewEvent arms a gated community Dependabot PR after AI review comple
 async function reviewNotices({ payload, env, sourceControl, readStandards }) {
   const requested = [];
   const notices = [];
-  const pr = {
-    number: 42,
-    state: "open",
-    user: { id: DEPENDABOT_ID },
-    head: { sha: HEAD, ref: "dependabot/npm_and_yarn/left-pad-1.2.1" },
-    base: { sha: BASE },
-    auto_merge: null,
-  };
   const message = [
     "---",
     "updated-dependencies:",
@@ -512,7 +479,7 @@ async function reviewNotices({ payload, env, sourceControl, readStandards }) {
         pulls: {
           get: async (params) => {
             requested.push(params);
-            return { data: pr };
+            return { data: LEFT_PAD_PULL };
           },
         },
         repos: { getContent: async () => ({ data: sourceControl }) },
@@ -520,7 +487,7 @@ async function reviewNotices({ payload, env, sourceControl, readStandards }) {
       paginate: async () => [{ sha: HEAD, commit: { message } }],
     },
     context: {
-      repo: { owner: "melodic-software", repo: "claude-code-plugins" },
+      repo: REPO,
       payload,
     },
     core: { notice: (m) => notices.push(m) },
@@ -537,9 +504,7 @@ test("runReviewEvent reports the base policy failure for an explicit pull reques
     sourceControl: NAMES_STANDARDS,
     readStandards: () => ({ failure: "the policy is unreadable" }),
   });
-  assert.deepEqual(requested, [
-    { owner: "melodic-software", repo: "claude-code-plugins", pull_number: 42 },
-  ]);
+  assert.deepEqual(requested, [{ ...REPO, pull_number: 42 }]);
   assert.deepEqual(notices, ["Auto-merge not armed: the policy is unreadable."]);
 });
 
@@ -550,9 +515,7 @@ test("runReviewEvent reports an invalid policy for a pull request comment", asyn
     sourceControl: NAMES_STANDARDS,
     readStandards: () => ({ text: "not JSON" }),
   });
-  assert.deepEqual(requested, [
-    { owner: "melodic-software", repo: "claude-code-plugins", pull_number: 42 },
-  ]);
+  assert.deepEqual(requested, [{ ...REPO, pull_number: 42 }]);
   assert.equal(notices.length, 1);
   assert.match(notices[0], /^Auto-merge not armed: .* is not a readable dependabot policy/u);
 });
