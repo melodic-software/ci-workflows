@@ -57,13 +57,14 @@ function publish(name, version, files = {}) {
 }
 
 const sample = publish("sample", "1.0.0");
-const server = http.createServer(({ url }, response) => {
+const server = http.createServer(({ url, headers }, response) => {
   registry.requests.push(url);
-  const tarball = registry.tarballs.get(url.replace(/^\/elsewhere/u, ""));
-  if (tarball) return response.end(tarball);
+  const file = registry.tarballs.get(url.replace(/^\/elsewhere/u, ""));
+  if (file) return response.end(file);
   const name = decodeURIComponent(url.slice(1));
+  const tarball = `http://${headers.host}/${name}/-/${path.basename(name)}-1.0.0.tgz`;
   return response.end(
-    JSON.stringify({ name, versions: { "1.0.0": { name, version: "1.0.0", dist: {} } } }),
+    JSON.stringify({ name, versions: { "1.0.0": { name, version: "1.0.0", dist: { tarball } } } }),
   );
 });
 
@@ -374,16 +375,19 @@ const outerManifest = {
 };
 const publishOuter = (files) =>
   publish("outer", "1.0.0", { "package/package.json": outerManifest, ...files });
-const installWithInner = (outer, inner) => {
+const installOuter = (outer, inside) => {
   const root = { ...manifest, dependencies: { outer: "1.0.0" } };
-  const { dependencies, bundleDependencies } = outerManifest;
-  const packages = {
-    "node_modules/outer": { ...outer, dependencies, bundleDependencies },
-    "node_modules/outer/node_modules/inner": inner,
-  };
+  const packages = { "node_modules/outer": outer };
+  for (const [name, entry] of Object.entries(inside)) {
+    packages[`node_modules/outer/node_modules/${name}`] = entry;
+  }
   return install(
     makeCheckout({ ...good, "package.json": root, "package-lock.json": lockOf(root, packages) }),
   );
+};
+const installWithInner = (outer, inner) => {
+  const { dependencies, bundleDependencies } = outerManifest;
+  return installOuter({ ...outer, dependencies, bundleDependencies }, { inner });
 };
 
 test("a bundled package comes with the package around it", withBwrap, async () => {
@@ -420,6 +424,37 @@ test(
     }
   },
 );
+
+test("a package that npm would download without a hash is refused", withBwrap, async () => {
+  const dependencies = { inner: "1.0.0" };
+  const inner = { version: "1.0.0", inBundle: true };
+  const mid = { ...publish("mid", "1.0.0"), dependencies };
+  publish("inner", "1.0.0");
+  const bundlesMid = publishOuter({
+    "package/node_modules/mid/package.json": { name: "mid", version: "1.0.0" },
+  });
+  for (const [outer, inside] of [
+    [
+      { ...publishOuter({}), dependencies: { mid: "1.0.0" } },
+      { mid, inner },
+    ],
+    [
+      { ...publishOuter({}), dependencies: { mid: "1.0.0" } },
+      { mid, inner: { ...inner, name: "sample" } },
+    ],
+    [{ ...publishOuter({}), dependencies }, { inner }],
+    [
+      { ...bundlesMid, dependencies: { mid: "1.0.0" }, bundleDependencies: ["mid"] },
+      { mid: { ...inner, dependencies }, inner },
+    ],
+  ]) {
+    assertNothingInstalled(
+      await installOuter(outer, inside),
+      /outer\/node_modules\/inner has no address and no hash.* do without the package/u,
+    );
+    assert.deepEqual(registry.requests, []);
+  }
+});
 
 function publishWithGitFolder(version) {
   const marker = path.join(makeTemporaryDirectory("planted-"), "ran");
