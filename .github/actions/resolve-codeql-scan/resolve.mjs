@@ -3,6 +3,8 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+import { invalidJsonMessage } from "#automation-core/config/json-syntax";
+
 import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
 
 // CodeQL reads only certain files for each language:
@@ -201,9 +203,7 @@ async function fetchAutomationConfig({
     try {
       parsed = JSON.parse(rawText);
     } catch {
-      throw new Error(
-        `${configPath} is not valid JSON. Fix: correct its syntax on the default branch; "jq empty ${configPath}" names the line. Not a fix: deleting the file, because the scan then reads only workflow files`,
-      );
+      throw new Error(`${configPath} on the default branch: ${invalidJsonMessage(rawText)}`);
     }
     if (!isPlainObject(parsed)) {
       throw new Error(`${configPath} must contain a JSON object`);

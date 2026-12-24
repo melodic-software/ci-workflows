@@ -100,6 +100,24 @@ export function parseOsvJsonFindings(
   return Object.freeze(findings);
 }
 
+interface BiomeLocation {
+  readonly path?: string | { readonly file?: string };
+  readonly start?: { readonly line?: number };
+}
+
+function placeOfBiomeFinding(
+  location: BiomeLocation | null | undefined,
+  rootDir: string,
+): Pick<StaticAnalysisFinding, "file" | "line"> {
+  const path = location?.path;
+  const line = location?.start?.line;
+  const file = normalizeFindingPath(
+    (typeof path === "string" ? path : path?.file) || "unknown",
+    rootDir,
+  );
+  return line ? { file, line } : { file };
+}
+
 export function parseBiomeJsonFindings(
   jsonText: string,
   rootDir = "",
@@ -115,17 +133,13 @@ export function parseBiomeJsonFindings(
       severity?: string;
       category?: string;
       message?: string;
-      location?: { path?: string | { file?: string } };
+      location?: BiomeLocation | null;
     };
     if (d.severity !== "error" && d.severity !== "warning") continue;
-    const rawPath =
-      typeof d.location?.path === "string"
-        ? d.location.path
-        : String(d.location?.path?.file || "unknown");
     findings.push(
       Object.freeze({
         tool: "biome" as const,
-        file: normalizeFindingPath(rawPath, rootDir),
+        ...placeOfBiomeFinding(d.location, rootDir),
         code: String(d.category || "biome"),
         message: String(d.message || d.category || "biome diagnostic"),
       }),

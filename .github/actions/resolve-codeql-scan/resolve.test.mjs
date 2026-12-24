@@ -772,7 +772,7 @@ test("rejects invalid JSON, unsupported checks.codeql languages, non-404 content
         languages: "",
         fetchImpl: async () => mockRawResponse({ status: 200, text: "{pasted-token" }),
       }),
-    /^Error: automation\.json is not valid JSON\. Fix: (?!.*pasted)/u,
+    /^Error: (?!.*pasted)automation\.json on the default branch: Expected valid JSON, found .*\(line 1 column 2\)\. Fix: /u,
   );
 
   await assert.rejects(

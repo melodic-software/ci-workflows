@@ -7,8 +7,8 @@ import {
   parseYamllintParsableFindings,
 } from "./index.ts";
 
-test("a Biome finding carries the message, or the rule name when Biome gives none", () => {
-  const location = { path: "src/a.js", start: { line: 1, column: 1 } };
+test("a Biome finding carries the line, and the message or the rule name when Biome gives none", () => {
+  const location = { path: "src/a.js", start: { line: 3, column: 1 } };
   const category = "lint/suspicious/noDebugger";
   const message = "This is an unexpected use of the debugger statement.";
   assert.deepEqual(
@@ -16,11 +16,16 @@ test("a Biome finding carries the message, or the rule name when Biome gives non
       JSON.stringify({
         diagnostics: [
           { severity: "error", category, message, location },
-          { severity: "error", category, location },
+          { severity: "error", category, location: { path: "src/a.js" } },
+          { severity: "error", category, location: null },
         ],
       }),
-    ).map((finding) => finding.message),
-    [message, category],
+    ),
+    [
+      { tool: "biome", file: "src/a.js", line: 3, code: category, message },
+      { tool: "biome", file: "src/a.js", code: category, message: category },
+      { tool: "biome", file: "unknown", code: category, message: category },
+    ],
   );
 });
 
