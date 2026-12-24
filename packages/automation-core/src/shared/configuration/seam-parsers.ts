@@ -13,6 +13,7 @@ import {
   readRequiredText,
   readShapedText,
   rejectUnknownKeys,
+  type TextShape,
 } from "./validators.ts";
 
 const SECRETS_KEYS: ReadonlySet<string> = new Set([
@@ -74,7 +75,7 @@ export function readStringMap(
   fallback: Readonly<Record<string, string>>,
   path: string,
   rejections: Rejection[],
-  shape = NON_EMPTY_TEXT,
+  shape: TextShape = NON_EMPTY_TEXT,
 ): Readonly<Record<string, string>> {
   if (raw === undefined) {
     return fallback;

@@ -236,7 +236,7 @@ export const isNonBlankString = (value: unknown): value is string =>
 export const isAddress = (value: unknown): value is string =>
   typeof value === "string" && !/\s/u.test(value) && URL.canParse(value);
 
-interface TextShape {
+export interface TextShape {
   readonly pattern: RegExp;
   readonly description: string;
 }
