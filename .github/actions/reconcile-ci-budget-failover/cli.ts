@@ -583,7 +583,12 @@ export async function runFailoverCli(
   const effectiveDryRun = computeEffectiveDryRun(options);
   const billing = await resolvePrimaryBillingSnapshot(runnerState, options, policy, primaryMeter);
 
-  const overflowTier = findRelevantOverflowTier({ policy, runnerState, billing, options });
+  const overflowTier = findRelevantOverflowTier({
+    policy,
+    runnerState,
+    billing,
+    options,
+  });
   const overflowBilling = await resolveOverflowBilling({
     overflowTier,
     options,

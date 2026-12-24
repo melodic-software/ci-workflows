@@ -264,7 +264,13 @@ function validateTier(rawTier: unknown, index: number): RunnerTier {
   const displayName = readNonEmptyString(rawTier, "displayName", context);
   const roleTargets = validateRoleTargets(rawTier.roleTargets, context);
   const kind = readNonEmptyString(rawTier, "kind", context);
-  const base: TierValidationBase = { raw: rawTier, id, displayName, roleTargets, context };
+  const base: TierValidationBase = {
+    raw: rawTier,
+    id,
+    displayName,
+    roleTargets,
+    context,
+  };
 
   switch (kind) {
     case TIER_KINDS.PRIMARY_BUDGET:

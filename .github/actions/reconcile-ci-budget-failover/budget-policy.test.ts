@@ -165,7 +165,9 @@ describe("budget failover policy invariants", () => {
   test("RUNNER_ROLE_HOSTED_* can never appear in roleTargets or patches", () => {
     for (const hostedRole of [...PROTECTED_HOSTED_ROLE_VARIABLES, "RUNNER_ROLE_HOSTED_CUSTOM"]) {
       const raw = readRawDefaultPolicy();
-      const overflowTier = raw.tiers[1] as { roleTargets: Record<string, string> };
+      const overflowTier = raw.tiers[1] as {
+        roleTargets: Record<string, string>;
+      };
       overflowTier.roleTargets[hostedRole] = "ubicloud-standard-2";
       assert.throws(() => validateFailoverPolicy(raw), ProtectedRoleViolationError);
 

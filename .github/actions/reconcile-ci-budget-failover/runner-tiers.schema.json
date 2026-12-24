@@ -104,9 +104,21 @@
         "displayName": { "type": "string", "minLength": 1 },
         "kind": { "const": "primary-budget" },
         "monthlyBudgetUsd": { "type": "number", "exclusiveMinimum": 0 },
-        "tripPercent": { "type": "number", "exclusiveMinimum": 0, "maximum": 100 },
-        "hardAlertPercent": { "type": "number", "exclusiveMinimum": 0, "maximum": 100 },
-        "protectedReservePercent": { "type": "number", "minimum": 0, "maximum": 100 },
+        "tripPercent": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100
+        },
+        "hardAlertPercent": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100
+        },
+        "protectedReservePercent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
         "roleTargets": { "$ref": "#/$defs/roleTargets" }
       }
     },

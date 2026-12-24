@@ -126,7 +126,10 @@ function evaluatePrimaryTier(
         message: `${tier.displayName} reached ${summary.utilizationPercent}% (trip >= ${tier.tripPercent}%, lag window ${min}-${max}h); moving non-secret roles to the next tier.`,
       }),
     );
-    return { advance: true, tripReason: TRANSITION_REASONS.BUDGET_THRESHOLD_TRIPPED };
+    return {
+      advance: true,
+      tripReason: TRANSITION_REASONS.BUDGET_THRESHOLD_TRIPPED,
+    };
   }
   return { advance: false };
 }
@@ -157,7 +160,10 @@ function evaluateCappedOverflowTier(
           message: `Overflow meter error (${overflowBilling.errorCode}): ${overflowBilling.errorMessage} Refused entry into '${tier.id}' with unknown spend; advancing directly to pause to protect primary reserve.`,
         }),
       );
-      return { advance: true, tripReason: TRANSITION_REASONS.FAIL_CLOSED_OVERFLOW_METER_ERROR };
+      return {
+        advance: true,
+        tripReason: TRANSITION_REASONS.FAIL_CLOSED_OVERFLOW_METER_ERROR,
+      };
     }
     alerts.push(
       Object.freeze({
@@ -177,7 +183,10 @@ function evaluateCappedOverflowTier(
         message: `${tier.displayName} reached $${overflowBilling.spendUsd} (trip >= $${tier.tripUsd} of $${tier.monthlyBudgetCapUsd} cap via ${overflowBilling.source}); moving non-secret roles to the next tier.`,
       }),
     );
-    return { advance: true, tripReason: TRANSITION_REASONS.OVERFLOW_CAP_TRIPPED };
+    return {
+      advance: true,
+      tripReason: TRANSITION_REASONS.OVERFLOW_CAP_TRIPPED,
+    };
   }
 
   return { advance: false };
@@ -280,7 +289,14 @@ function resolveTierLadder(
       alerts,
     });
     if (!outcome.advance) {
-      return buildStoppedResolution({ tier, index, startIndex, outcome, lastTripReason, alerts });
+      return buildStoppedResolution({
+        tier,
+        index,
+        startIndex,
+        outcome,
+        lastTripReason,
+        alerts,
+      });
     }
     if (outcome.tripReason !== undefined) {
       lastTripReason = outcome.tripReason;

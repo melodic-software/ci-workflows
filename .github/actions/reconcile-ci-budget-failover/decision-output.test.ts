@@ -23,7 +23,10 @@ function evaluate(
     currentTierId: "pause",
     currentRoleValues: {},
     utcNow: UTC_NOW,
-    billing: { ok: true, summary: buildSimulatedBillingSummary(260, policy, UTC_NOW) },
+    billing: {
+      ok: true,
+      summary: buildSimulatedBillingSummary(260, policy, UTC_NOW),
+    },
     ...overrides,
   });
 }
@@ -46,7 +49,11 @@ const heldDecisionJson = (decision: Partial<FailoverDecision>): string =>
 describe("serialized decision", () => {
   test("a billing error holds the current tier", () => {
     const decision = evaluate(POLICY, {
-      billing: { ok: false, errorCode: "http-503", errorMessage: "Service Unavailable" },
+      billing: {
+        ok: false,
+        errorCode: "http-503",
+        errorMessage: "Service Unavailable",
+      },
     });
     assert.equal(
       JSON.stringify(decision),
@@ -74,7 +81,9 @@ describe("serialized decision", () => {
   });
 
   test("an unknown override target holds the current tier", () => {
-    const decision = evaluate(POLICY, { manualOverride: { targetTierId: "nowhere" } });
+    const decision = evaluate(POLICY, {
+      manualOverride: { targetTierId: "nowhere" },
+    });
     assert.equal(
       JSON.stringify(decision),
       heldDecisionJson({
@@ -110,7 +119,10 @@ describe("serialized decision", () => {
     const outcomes = scenarios.map(({ spendUsd, overflowSpendUsd }) => {
       const { nextTierId, reason, alerts } = evaluate(POLICY, {
         currentTierId: primary.id,
-        billing: { ok: true, summary: buildSimulatedBillingSummary(spendUsd, POLICY, UTC_NOW) },
+        billing: {
+          ok: true,
+          summary: buildSimulatedBillingSummary(spendUsd, POLICY, UTC_NOW),
+        },
         overflowBilling: {
           ok: true,
           configured: true,
@@ -169,7 +181,10 @@ test("the repository list follows the next link among several links and stops wi
       fetchImpl: async (input) => {
         const url = String(input);
         requested.push(url);
-        return new Response("[]", { status: 200, headers: { link: pages.get(url) ?? "" } });
+        return new Response("[]", {
+          status: 200,
+          headers: { link: pages.get(url) ?? "" },
+        });
       },
     },
     "example",

@@ -8,34 +8,34 @@ inputs:
   dry-run:
     description: When true, evaluate and report the failover decision without mutating runner role variables.
     required: false
-    default: 'true'
+    default: "true"
   target-tier:
     description: Optional explicit tier ID override or rollback target.
     required: false
-    default: ''
+    default: ""
   organization:
     description: Target GitHub organization owning the spillover runner role variables.
     required: false
-    default: ''
+    default: ""
   token:
     description: Optional organization-scoped GitHub token with Actions variable write and repository read access.
     required: false
-    default: ''
+    default: ""
   billing-token:
     description: Optional enterprise- or org-scoped GitHub token with billing usage read access (falls back to token).
     required: false
-    default: ''
+    default: ""
   overflow-meter-token:
     description: Optional overflow provider API token for Layer 2 current invoice metering.
     required: false
-    default: ''
+    default: ""
   options-json:
     description: >-
       Optional JSON object carrying non-secret settings: enterprise,
       target-repo, cleanup-canary, simulated-spend, simulated-overflow-spend,
       overflow-meter-project-id, and override-reason.
     required: false
-    default: '{}'
+    default: "{}"
 
 outputs:
   previous-tier:

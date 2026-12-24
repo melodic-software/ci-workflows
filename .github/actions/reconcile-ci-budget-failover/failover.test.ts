@@ -112,7 +112,10 @@ function fakeDeps(overrides: Partial<CliDependencies> = {}) {
     },
     primaryMeter: {
       async readPrimaryBilling(policy, utcNow) {
-        return { ok: true, summary: buildSimulatedBillingSummary(0, policy, utcNow) };
+        return {
+          ok: true,
+          summary: buildSimulatedBillingSummary(0, policy, utcNow),
+        };
       },
     },
     overflowMeter: {
@@ -473,10 +476,26 @@ describe("deterministic 3-tier failover state machine", () => {
 
   test("resets cleanly to Tier 0 on new UTC month from both Tier 1 overflow and Pause", () => {
     const cases = [
-      { from: TIER_1_ID, since: "2026-06-28T09:00:00Z", now: "2026-07-01T00:05:00Z" },
-      { from: TIER_1_ID, since: "2026-12-29T09:00:00Z", now: "2027-01-03T06:00:00Z" },
-      { from: PAUSE_ID, since: "2026-06-28T09:00:00Z", now: "2026-07-02T06:00:00Z" },
-      { from: PAUSE_ID, since: "2026-06-30T23:59:59Z", now: "2026-07-19T06:00:00Z" },
+      {
+        from: TIER_1_ID,
+        since: "2026-06-28T09:00:00Z",
+        now: "2026-07-01T00:05:00Z",
+      },
+      {
+        from: TIER_1_ID,
+        since: "2026-12-29T09:00:00Z",
+        now: "2027-01-03T06:00:00Z",
+      },
+      {
+        from: PAUSE_ID,
+        since: "2026-06-28T09:00:00Z",
+        now: "2026-07-02T06:00:00Z",
+      },
+      {
+        from: PAUSE_ID,
+        since: "2026-06-30T23:59:59Z",
+        now: "2026-07-19T06:00:00Z",
+      },
     ];
     for (const { from, since, now } of cases) {
       const utcNow = new Date(now);
@@ -619,7 +638,10 @@ describe("fresh-event requeue planner", () => {
   };
 
   test("plans fresh workflow_dispatch for spending-limit zero-step casualties and enforces max_requeues=1", () => {
-    const duplicateSameBatch: CasualtyRunCandidate = { ...baseCasualty, runId: 1002 };
+    const duplicateSameBatch: CasualtyRunCandidate = {
+      ...baseCasualty,
+      runId: 1002,
+    };
     const alreadyRequeuedPreviously: CasualtyRunCandidate = {
       ...baseCasualty,
       runId: 1003,
@@ -656,14 +678,24 @@ describe("fresh-event requeue planner", () => {
         ...baseCasualty,
         runId: 2002,
         jobs: [
-          { name: "Test", conclusion: "failure", stepsCount: 4, annotations: ["spending limit"] },
+          {
+            name: "Test",
+            conclusion: "failure",
+            stepsCount: 4,
+            annotations: ["spending limit"],
+          },
         ],
       },
       {
         ...baseCasualty,
         runId: 2003,
         jobs: [
-          { name: "Test", conclusion: "failure", stepsCount: 0, annotations: ["runner offline"] },
+          {
+            name: "Test",
+            conclusion: "failure",
+            stepsCount: 0,
+            annotations: ["runner offline"],
+          },
         ],
       },
       { ...baseCasualty, runId: 2004, supportsWorkflowDispatch: false },
