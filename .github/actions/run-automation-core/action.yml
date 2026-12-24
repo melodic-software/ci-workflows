@@ -343,6 +343,9 @@ outputs:
   dependabot-tier:
     description: Dependabot policy tier (`auto`, `review`, or `not-dependabot`).
     value: ${{ steps.run.outputs.dependabot-tier }}
+  dependabot-commits-verified:
+    description: "`true` when every commit on the Dependabot PR passed verified-commit checks."
+    value: ${{ steps.run.outputs.dependabot-commits-verified }}
   dependabot-skip-ai-review:
     description: "`true` when Dependabot auto-tier skips the AI review stages cleanly."
     value: ${{ steps.run.outputs.dependabot-skip-ai-review }}

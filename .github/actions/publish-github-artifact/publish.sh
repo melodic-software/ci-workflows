@@ -48,13 +48,13 @@ fi
 
 find_existing_issue_artifact() {
   local list_out
-  local -a list_cmd=("$gh_bin" issue artifact list "$target" --json "number,name")
+  local -a list_cmd=("$gh_bin" issue artifact list "$target" --json "number,name,creator")
   [[ -n "$repo" ]] && list_cmd+=(-R "$repo")
   list_out="$("${list_cmd[@]}" 2>/dev/null || true)"
   [[ -n "$list_out" ]] || return 0
   if command -v jq >/dev/null 2>&1; then
     jq -r --arg name "$name" \
-      '[.[] | select(.name == $name)] | sort_by(.number) | last | .number // empty' \
+      '[.[] | select(.name == $name and ((.creator.login // "" | endswith("[bot]")) or (.creator == null)))] | sort_by(.number) | last | .number // empty' \
       <<<"$list_out" 2>/dev/null || true
   fi
 }

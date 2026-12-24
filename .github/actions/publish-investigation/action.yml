@@ -114,7 +114,7 @@ runs:
 
     - name: Publish explore.md issue artifact
       id: publish_explore
-      if: ${{ !cancelled() && contains(format(',{0},', steps.stage.outputs.events), ',explored,') }}
+      if: ${{ steps.scan.outcome == 'success' && contains(format(',{0},', steps.stage.outputs.events), ',explored,') }}
       uses: $/.github/actions/publish-github-artifact
       env:
         ARTIFACT_TYPE: generic
@@ -128,7 +128,7 @@ runs:
 
     - name: Publish research.md issue artifact
       id: publish_research
-      if: ${{ !cancelled() && contains(format(',{0},', steps.stage.outputs.events), ',researched,') }}
+      if: ${{ steps.scan.outcome == 'success' && contains(format(',{0},', steps.stage.outputs.events), ',researched,') }}
       uses: $/.github/actions/publish-github-artifact
       env:
         ARTIFACT_TYPE: generic

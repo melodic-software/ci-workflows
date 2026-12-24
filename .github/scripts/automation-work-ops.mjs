@@ -47,7 +47,11 @@ function resolveArtifactRepoFull(repo) {
 }
 
 function isTrustedArtifactActor(actor) {
-  const rawLogin = typeof actor === "string" ? actor : actor?.login;
+  const rawLogin = typeof actor === "string" ? actor.trim() : String(actor?.login || "").trim();
+  const actorType =
+    typeof actor === "object" && actor !== null ? (actor.__typename ?? actor.type ?? "") : "";
+  const isBotActor = actorType === "Bot" || /\[bot\]$/iu.test(rawLogin);
+  if (!isBotActor) return false;
   const login = normalizeBotBaseLogin(rawLogin);
   return login !== "" && TRUSTED_ARTIFACT_BOTS.has(login);
 }
@@ -82,11 +86,16 @@ function hasTrustedArtifactProvenance(entry) {
   return entry?.updatedByActor == null || isTrustedArtifactActor(entry.updatedByActor);
 }
 
-function selectTrustedIssueArtifacts(entries) {
+function selectTrustedIssueArtifacts(entries, core) {
   if (!Array.isArray(entries)) return [];
   const verified = [];
   for (const [name, entry] of indexLatestAllowedArtifacts(entries)) {
-    if (!hasTrustedArtifactProvenance(entry)) continue;
+    if (!hasTrustedArtifactProvenance(entry)) {
+      core?.warning?.(
+        `Dropped issue artifact '${name}' due to untrusted creator or editor provenance.`,
+      );
+      continue;
+    }
     const body = sanitizeArtifactBody(entry?.body);
     if (body !== "") verified.push({ name, body });
   }
@@ -152,7 +161,7 @@ export function downloadIssueArtifacts({
     resolvedToken,
     core,
   });
-  const verified = selectTrustedIssueArtifacts(rawEntries);
+  const verified = selectTrustedIssueArtifacts(rawEntries, core);
   if (verified.length === 0) return [];
   fs.mkdirSync(artifactsDir, { recursive: true });
   for (const item of verified) {

@@ -133,6 +133,7 @@ export interface ReducePrPipelineVerdictsParams {
   readonly specResult?: string | undefined;
   readonly specArtifactData?: SpecArtifactData | null | undefined;
   readonly dependabotTier?: string | undefined;
+  readonly dependabotCommitsVerified?: boolean | undefined;
   readonly codexFallback?: CodexFallbackInput | undefined;
   readonly isSameRepo?: boolean | undefined;
   readonly degradation?: DegradationContextInput | undefined;

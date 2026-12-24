@@ -76,10 +76,7 @@ function globToRegExp(glob: string): RegExp {
   return new RegExp(`^${body}$`, "u");
 }
 
-export type MergeRiskFileInput = Pick<
-  PullFileIR,
-  "filename" | "additions" | "deletions" | "changes"
-> & {
+type MergeRiskFileInput = Pick<PullFileIR, "filename" | "additions" | "deletions" | "changes"> & {
   readonly oldFilename?: string | null | undefined;
   readonly previousFilename?: string | null | undefined;
   readonly status?: string | null | undefined;

@@ -157,7 +157,7 @@ test("research.yml enforces read-only contents permission, block-outside-reads, 
   const resolveOutputs = wf.jobs["resolve-config"].outputs;
   assert.match(
     String(resolveOutputs["allow-web-research"]),
-    /discovery-strict-clean-room != 'true' && steps\.stage\.outputs\.trusted-issue-context == 'true' && github\.event\.repository\.private != true/u,
+    /discovery-strict-clean-room != 'true' && steps\.stage\.outputs\.trusted-issue-context == 'true' && github\.event\.repository\.visibility == 'public'/u,
   );
   const job = wf.jobs["research-issue"];
   assert.deepEqual(job.permissions, { contents: "read" });
@@ -175,7 +175,7 @@ test("research.yml enforces read-only contents permission, block-outside-reads, 
   assert.match(optionsJson, /needs\.resolve-config\.outputs\.allow-web-research == 'true'/u);
   assert.match(optionsJson, /WebFetch\(domain:docs\.github\.com\)/u);
   assert.match(optionsJson, /"block-outside-reads":true/u);
-  assert.match(optionsJson, /"disallowed-tools":"Bash\\nEdit\\nWrite"/u);
+  assert.match(optionsJson, /"disallowed-tools":"Bash\\nEdit\\nWrite\\nWebSearch"/u);
   assert.match(optionsJson, /"disallowed-tools":"Bash\\nEdit\\nWrite\\nWebFetch\\nWebSearch"/u);
   assert.doesNotMatch(workflowText, /investigation:prune-branch|run-prune/u);
 });
@@ -276,12 +276,13 @@ test("stageWorkContext stages Issue Artifacts into <CONTEXT_DIR>/artifacts and f
   assert.equal(outputs["artifact-name"], "automation-work-context-99-1");
 
   const sanitizedDir = makeTemporaryDirectory("work-artifacts-sanitized-");
+  const provenanceWarnings = [];
   const stagedClean = downloadIssueArtifacts({
     issueNumber: 99,
     repo: { owner: "melodic-software", repo: "demo" },
     artifactsDir: path.join(sanitizedDir, "artifacts"),
     token: "test-token",
-    core: { info: () => {}, warning: () => {} },
+    core: { info: () => {}, warning: (msg) => provenanceWarnings.push(msg) },
     execFileSyncFn: () =>
       JSON.stringify([
         {
@@ -291,9 +292,16 @@ test("stageWorkContext stages Issue Artifacts into <CONTEXT_DIR>/artifacts and f
           creator: { login: "melodic-automation-lanes[bot]" },
           updatedByActor: { login: "melodic-automation-lanes[bot]" },
         },
+        {
+          number: 2,
+          name: "research.md",
+          body: "# Spoofed human login",
+          creator: { login: "melodic-automation-lanes", type: "User" },
+        },
       ]),
   });
   assert.deepEqual(stagedClean, ["explore.md"]);
+  assert.equal(provenanceWarnings.length, 1);
   const cleanText = fs.readFileSync(path.join(sanitizedDir, "artifacts", "explore.md"), "utf8");
   assert.doesNotMatch(cleanText, /<!-- hidden -->/u);
   assert.match(cleanText, /\[HTML comment removed\]/u);

@@ -2,6 +2,7 @@ import { CODEX_FALLBACK_PROVENANCE, codexReviewFoundNothing } from "./codex-fall
 import { type ResolvedReviewStage, resolveStageWithCodexFallback } from "./degradation.ts";
 import { summarizeFindings } from "./finding-summary.ts";
 import { selectReducedJudgeProvenance } from "./judge-provenance.ts";
+import { evaluateMergeRiskHold } from "./merge-risk-hold.ts";
 import {
   normalizeReviewedPath,
   reducePartitionLane,
@@ -201,41 +202,6 @@ function failedContextStageState(ctxResult: string, failureReasons: string[]) {
   };
 }
 
-function isCleanDependabotPass(params: {
-  readonly dependabotTier: string;
-  readonly isDependabotAutoSkip: boolean;
-  readonly ctxResult: string;
-  readonly codeVerdict: string;
-  readonly securityVerdict: string;
-  readonly codeFindingsCount: number;
-  readonly securityFindingsCount: number;
-}): boolean {
-  if (params.dependabotTier === "" || params.dependabotTier === "not-dependabot") return false;
-  if (params.isDependabotAutoSkip) return true;
-  return (
-    params.ctxResult === "success" &&
-    params.codeVerdict === "pass" &&
-    params.securityVerdict === "pass" &&
-    params.codeFindingsCount === 0 &&
-    params.securityFindingsCount === 0
-  );
-}
-
-function applyMergeRiskEscalationHold(
-  mergeRiskEscalated: boolean,
-  dependabotExempt: boolean,
-  mergeRiskEscalationReasons: readonly string[],
-  holdReasons: string[],
-): boolean {
-  if (!mergeRiskEscalated || dependabotExempt) return false;
-  holdReasons.push(
-    mergeRiskEscalationReasons.length > 0
-      ? `merge-risk escalated: ${mergeRiskEscalationReasons.join("; ")}`
-      : "merge-risk escalated: pull request matched hold floor or escalateOn policy; human review required",
-  );
-  return true;
-}
-
 export function reducePrPipelineVerdicts({
   headSha,
   ctxResult,
@@ -255,6 +221,7 @@ export function reducePrPipelineVerdicts({
   specResult = "skipped",
   specArtifactData = null,
   dependabotTier = "not-dependabot",
+  dependabotCommitsVerified = false,
   codexFallback,
   isSameRepo = false,
   degradation,
@@ -333,21 +300,32 @@ export function reducePrPipelineVerdicts({
   ) {
     verifyHold = true;
   }
-  const dependabotMergeRiskExempt = isCleanDependabotPass({
+  const findingsCount = (
+    lane: "code-review" | "security-review",
+    provenance: string,
+    findings: readonly ReviewFindingRecord[],
+  ) =>
+    provenance === CODEX_FALLBACK_PROVENANCE && !codexReviewFoundNothing(lane, codexFallback)
+      ? null
+      : findings.length;
+  const codeFindingsCount = findingsCount("code-review", codeProvenance, codeFindings);
+  const securityFindingsCount =
+    securityVerdict === "hold"
+      ? null
+      : findingsCount("security-review", securityProvenance, securityFindings);
+  const mergeRiskHold = evaluateMergeRiskHold({
     dependabotTier,
+    dependabotCommitsVerified,
     isDependabotAutoSkip,
     ctxResult,
     codeVerdict,
     securityVerdict,
-    codeFindingsCount: codeFindings.length,
-    securityFindingsCount: securityFindings.length,
-  });
-  const mergeRiskHold = applyMergeRiskEscalationHold(
+    codeFindingsCount,
+    securityFindingsCount,
     mergeRiskEscalated,
-    dependabotMergeRiskExempt,
     mergeRiskEscalationReasons,
     holdReasons,
-  );
+  });
   if (mergeRiskHold) {
     verifyHold = true;
   }
@@ -364,14 +342,6 @@ export function reducePrPipelineVerdicts({
     securityVerdict === "escalate" ||
     securityVerdict === "hold";
   const pipelineOutcome = hasFail ? "fail" : hasHold ? "hold" : "pass";
-  const findingsCount = (
-    lane: "code-review" | "security-review",
-    provenance: string,
-    findings: readonly ReviewFindingRecord[],
-  ) =>
-    provenance === CODEX_FALLBACK_PROVENANCE && !codexReviewFoundNothing(lane, codexFallback)
-      ? null
-      : findings.length;
 
   const judgeProvenance = selectReducedJudgeProvenance({
     codeVerdict,
@@ -399,11 +369,8 @@ export function reducePrPipelineVerdicts({
     holdReasons: Object.freeze(holdReasons),
     degradedReasons: Object.freeze(degradedReasons),
     advisoryReasons: Object.freeze(advisoryReasons),
-    codeFindingsCount: findingsCount("code-review", codeProvenance, codeFindings),
-    securityFindingsCount:
-      securityVerdict === "hold"
-        ? null
-        : findingsCount("security-review", securityProvenance, securityFindings),
+    codeFindingsCount,
+    securityFindingsCount,
     findingsSummary: summarizeFindings(securityFindings, codeFindings),
     partitionsEvaluated: partitions.length,
     ...(semanticClassifierOutcome === undefined ? {} : { semanticClassifierOutcome }),

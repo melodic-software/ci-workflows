@@ -127,6 +127,9 @@ outputs:
   dependabot-tier:
     description: Resolved `dependabot-tier` option.
     value: ${{ steps.resolve.outputs.dependabot-tier }}
+  dependabot-commits-verified:
+    description: Resolved `dependabot-commits-verified` option.
+    value: ${{ steps.resolve.outputs.dependabot-commits-verified }}
   disallowed-tools:
     description: Resolved `disallowed-tools` option.
     value: ${{ steps.resolve.outputs.disallowed-tools }}

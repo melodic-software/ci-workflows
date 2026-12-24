@@ -284,7 +284,7 @@
         },
         "strictCleanRoom": {
           "type": "boolean",
-          "description": "Disable domain-allowlisted read-only WebFetch/WebSearch in public trusted-issue research runs when true (private repos and untrusted issue contexts stay offline regardless)."
+          "description": "Disable domain-allowlisted read-only WebFetch to primary documentation hosts in public trusted-issue research runs when true (private repos and untrusted issue contexts stay offline regardless)."
         }
       }
     },

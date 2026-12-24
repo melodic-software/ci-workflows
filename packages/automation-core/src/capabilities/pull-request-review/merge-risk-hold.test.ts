@@ -149,8 +149,8 @@ test("mergeRiskEnabled false skips escalateOn and score holds while preserving H
   assert.ok(floor.escalationReasons.some((reason) => reason.includes("HOLD_PATH_FLOOR")));
 });
 
-test("clean verified Dependabot review-tier PRs are exempt from merge-risk hold while findings still block", () => {
-  const cleanDependabot = reducePrPipelineVerdicts({
+test("clean verified Dependabot review-tier PRs are exempt from merge-risk hold while unverified commits or findings still block", () => {
+  const baseDependabot = {
     headSha: HEAD_SHA,
     ctxResult: "success",
     stage: "all",
@@ -160,14 +160,15 @@ test("clean verified Dependabot review-tier PRs are exempt from merge-risk hold 
     specEnabled: false,
     specSkip: true,
     dependabotTier: "manual-review",
+    dependabotCommitsVerified: true,
     partitions: [{ id: "1", partitionId: "p1" }],
-    expectedCoverageMode: "full",
+    expectedCoverageMode: "full" as const,
     codeVerdictsByPartition: {
       p1: {
         data: {
           verdict: "pass",
           head_sha: HEAD_SHA,
-          coverage_mode: "full",
+          coverage_mode: "full" as const,
           files_reviewed: [".github/workflows/ci.yml"],
           findings: [],
         },
@@ -178,7 +179,7 @@ test("clean verified Dependabot review-tier PRs are exempt from merge-risk hold 
         data: {
           verdict: "pass",
           head_sha: HEAD_SHA,
-          coverage_mode: "full",
+          coverage_mode: "full" as const,
           files_reviewed: [".github/workflows/ci.yml"],
           findings: [],
         },
@@ -187,23 +188,23 @@ test("clean verified Dependabot review-tier PRs are exempt from merge-risk hold 
     specResult: "skipped",
     mergeRiskEscalated: true,
     mergeRiskEscalationReasons: ["matched HOLD_PATH_FLOOR (.github/workflows/ci.yml)"],
-  });
+  };
+
+  const cleanDependabot = reducePrPipelineVerdicts(baseDependabot);
   assert.equal(cleanDependabot.verifyHold, false);
   assert.equal(cleanDependabot.mergeRiskHold, false);
   assert.equal(cleanDependabot.pipelineOutcome, "pass");
 
+  const foreignCommit = reducePrPipelineVerdicts({
+    ...baseDependabot,
+    dependabotCommitsVerified: false,
+  });
+  assert.equal(foreignCommit.verifyHold, true);
+  assert.equal(foreignCommit.mergeRiskHold, true);
+  assert.equal(foreignCommit.pipelineOutcome, "hold");
+
   const withFinding = reducePrPipelineVerdicts({
-    headSha: HEAD_SHA,
-    ctxResult: "success",
-    stage: "all",
-    runCodeReview: true,
-    runSecurityReview: true,
-    runSpecVerify: false,
-    specEnabled: false,
-    specSkip: true,
-    dependabotTier: "manual-review",
-    partitions: [{ id: "1", partitionId: "p1" }],
-    expectedCoverageMode: "full",
+    ...baseDependabot,
     codeVerdictsByPartition: {
       p1: {
         data: {
@@ -222,22 +223,33 @@ test("clean verified Dependabot review-tier PRs are exempt from merge-risk hold 
         },
       },
     },
-    securityVerdictsByPartition: {
-      p1: {
-        data: {
-          verdict: "pass",
-          head_sha: HEAD_SHA,
-          coverage_mode: "full",
-          files_reviewed: [".github/workflows/ci.yml"],
-          findings: [],
-        },
-      },
-    },
-    specResult: "skipped",
-    mergeRiskEscalated: true,
-    mergeRiskEscalationReasons: ["matched HOLD_PATH_FLOOR (.github/workflows/ci.yml)"],
   });
   assert.equal(withFinding.verifyHold, true);
   assert.equal(withFinding.mergeRiskHold, true);
   assert.equal(withFinding.pipelineOutcome, "hold");
+
+  const codexWithFindings = reducePrPipelineVerdicts({
+    ...baseDependabot,
+    codeVerdictsByPartition: { p1: null },
+    codexFallback: {
+      comments: [
+        {
+          id: 1,
+          body: `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {"code_review":{"commit_sha":"${HEAD_SHA}","status":"completed","has_any_findings":true,"has_unresolved_findings":false}} -->`,
+          created_at: "2026-01-01T00:00:00Z",
+          user: { id: 199175422, login: "chatgpt-codex-connector[bot]" },
+        },
+      ],
+      expectedBotUserId: 199175422,
+      expectedBotLogin: "chatgpt-codex-connector[bot]",
+      codeClaudeDisabled: true,
+      securityClaudeDisabled: false,
+      codeLegOutcomes: [],
+      securityLegOutcomes: [],
+    },
+  });
+  assert.equal(codexWithFindings.codeFindingsCount, null);
+  assert.equal(codexWithFindings.verifyHold, true);
+  assert.equal(codexWithFindings.mergeRiskHold, true);
+  assert.equal(codexWithFindings.pipelineOutcome, "hold");
 });

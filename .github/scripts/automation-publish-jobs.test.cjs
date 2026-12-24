@@ -466,6 +466,8 @@ test("publish-investigation publishes GitHub Issue Artifacts with zero branch pu
     assert.equal(step.env.ARTIFACT_TYPE, "generic");
     assert.equal(step.env.ARTIFACT_REQUIRED, "true");
     assert.match(step.if, new RegExp(`,${event},`, "u"));
+    assert.match(step.if, /steps\.scan\.outcome == 'success'/u);
+    assert.doesNotMatch(step.if, /!cancelled\(\)/u);
   }
 
   assert.ok(stepById(steps, "scan"), "expected content scan step before artifact publish");

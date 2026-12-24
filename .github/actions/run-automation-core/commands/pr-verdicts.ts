@@ -281,6 +281,7 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     specResult: String(payload.specResult ?? "skipped"),
     specArtifactData: artifacts.specArtifactData,
     dependabotTier: String(payload.dependabotTier ?? "not-dependabot"),
+    dependabotCommitsVerified: Boolean(payload.dependabotCommitsVerified),
     codexFallback,
     ...(degradation ? { isSameRepo: degradation.isSameRepo, degradation } : {}),
     judgeProvenanceByStage: artifacts.judgeProvenanceByStage,

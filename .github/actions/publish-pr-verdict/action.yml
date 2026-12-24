@@ -101,6 +101,7 @@ runs:
         SEC_SKIP_REASON: ${{ steps.opts.outputs.security-review-skip-reason }}
         SEC_SENSITIVE: ${{ steps.opts.outputs.security-sensitive }}
         DEPENDABOT_TIER: ${{ steps.opts.outputs.dependabot-tier }}
+        DEPENDABOT_COMMITS_VERIFIED: ${{ steps.opts.outputs.dependabot-commits-verified }}
         RUN_ATTEMPT: ${{ github.run_attempt }}
         ARTIFACTS_DIR: ${{ runner.temp }}/review-artifacts
         CONTEXT_ARTIFACT: ${{ steps.opts.outputs.context-artifact }}

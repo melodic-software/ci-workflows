@@ -51,6 +51,8 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.code-partition-matrix }}
       dependabot-tier:
         value: ${{ jobs.resolve-pr-context.outputs.dependabot-tier }}
+      dependabot-commits-verified:
+        value: ${{ jobs.resolve-pr-context.outputs.dependabot-commits-verified }}
       dependabot-reasons:
         value: ${{ jobs.resolve-pr-context.outputs.dependabot-reasons }}
       merge-enabled:
@@ -203,6 +205,7 @@ jobs:
       base-ref: ${{ steps.fetch.outputs.base-ref }}
       code-partition-matrix: ${{ steps.incremental.outputs.code-partition-matrix || steps.partition.outputs.partition-matrix }}
       dependabot-tier: ${{ steps.dependabot.outputs.dependabot-tier || 'not-dependabot' }}
+      dependabot-commits-verified: ${{ steps.dependabot.outputs.dependabot-commits-verified || 'false' }}
       dependabot-reasons: ${{ steps.dependabot.outputs.dependabot-reasons || '' }}
       merge-enabled: ${{ steps.stage-configs.outputs.merge-stage-enabled }}
       use-metered-api-keys: ${{ steps.cred.outputs.use-metered-api-keys || 'false' }}
