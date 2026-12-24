@@ -54,7 +54,7 @@ find_existing_issue_artifact() {
   [[ -n "$list_out" ]] || return 0
   if command -v jq >/dev/null 2>&1; then
     jq -r --arg name "$name" \
-      '[.[] | select(.name == $name and ((.creator.login // "" | endswith("[bot]")) or (.creator == null)))] | sort_by(.number) | last | .number // empty' \
+      '[.[] | select(.name == $name and ((.creator == null) or (.creator.is_bot == true) or (.creator.login // "" | endswith("[bot]")) or (.creator.login // "" | startswith("app/"))))] | sort_by(.number) | last | .number // empty' \
       <<<"$list_out" 2>/dev/null || true
   fi
 }

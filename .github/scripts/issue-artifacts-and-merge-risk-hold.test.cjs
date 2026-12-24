@@ -300,13 +300,67 @@ test("stageWorkContext stages Issue Artifacts into <CONTEXT_DIR>/artifacts and f
           body: "# Spoofed human login",
           creator: { login: "melodic-automation-lanes", type: "User" },
         },
+        {
+          number: 3,
+          name: "research.md",
+          body: "# App-prefixed bot artifact",
+          creator: { login: "app/melodic-automation-lanes", is_bot: true },
+        },
       ]),
   });
-  assert.deepEqual(stagedClean, ["explore.md"]);
+  assert.deepEqual(stagedClean, ["explore.md", "research.md"]);
   assert.equal(provenanceWarnings.length, 1);
   const cleanText = fs.readFileSync(path.join(sanitizedDir, "artifacts", "explore.md"), "utf8");
   assert.doesNotMatch(cleanText, /<!-- hidden -->/u);
   assert.match(cleanText, /\[HTML comment removed\]/u);
+
+  const { scanStagedInvestigationFiles } = await loadEsm(
+    ".github/actions/publish-investigation/scan-staged-files.mjs",
+  );
+  const scanDir = makeTemporaryDirectory("scan-inv-");
+  fs.writeFileSync(path.join(scanDir, "explore.md"), "# Secret test\n", "utf8");
+  let scannedRepo = "";
+  const rejection = scanStagedInvestigationFiles({
+    stageDir: scanDir,
+    standardsDir: scanDir,
+    findRejection: ({ cwd }) => {
+      scannedRepo = cwd;
+      const staged = execFileSync("git", ["diff", "--cached", "--name-only"], {
+        cwd,
+        encoding: "utf8",
+      }).trim();
+      assert.equal(staged, "explore.md");
+      return "gitleaks hit";
+    },
+  });
+  assert.equal(rejection, "gitleaks hit");
+  assert.equal(fs.existsSync(scannedRepo), false);
+
+  const { selectWorkContextComments, selectReporterContextComments } = await loadEsm(
+    ".github/scripts/automation-work-comments.mjs",
+  );
+  const corePkg = await import("#automation-core");
+  const exploreComment = {
+    id: 10,
+    author: { __typename: "Bot", login: "github-actions[bot]" },
+    lastEditedAt: null,
+    body: "<!-- automation-exploration -->\nSummary of explore.md",
+    bodyText: "Summary of explore.md",
+  };
+  const trustedEmpty = { ids: new Set(), humans: new Set() };
+  assert.equal(
+    selectWorkContextComments([exploreComment], corePkg, trustedEmpty).comments.length,
+    1,
+  );
+  assert.equal(
+    selectReporterContextComments(
+      [exploreComment],
+      { __typename: "User", login: "reporter" },
+      corePkg,
+      trustedEmpty,
+    ).length,
+    1,
+  );
 
   const failDir = makeTemporaryDirectory("work-artifacts-fail-");
   const warnings = [];

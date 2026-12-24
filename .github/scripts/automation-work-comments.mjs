@@ -110,6 +110,7 @@ function isLaneContent(body, corePkg) {
   const markers = [
     OUTCOME_COMMENT_MARKER,
     corePkg.formatStickyMarker("work-triage"),
+    corePkg.formatStickyMarker("exploration"),
     corePkg.formatStickyMarker("research"),
   ];
   return (

@@ -48,11 +48,15 @@ function resolveArtifactRepoFull(repo) {
 
 function isTrustedArtifactActor(actor) {
   const rawLogin = typeof actor === "string" ? actor.trim() : String(actor?.login || "").trim();
-  const actorType =
-    typeof actor === "object" && actor !== null ? (actor.__typename ?? actor.type ?? "") : "";
-  const isBotActor = actorType === "Bot" || /\[bot\]$/iu.test(rawLogin);
+  const actorObj = typeof actor === "object" && actor !== null ? actor : null;
+  const actorType = actorObj?.__typename ?? actorObj?.type ?? "";
+  const isBotActor =
+    actorType === "Bot" ||
+    (typeof actorObj?.is_bot === "boolean" && actorObj.is_bot) ||
+    /\[bot\]$/iu.test(rawLogin) ||
+    /^app\//iu.test(rawLogin);
   if (!isBotActor) return false;
-  const login = normalizeBotBaseLogin(rawLogin);
+  const login = normalizeBotBaseLogin(rawLogin.replace(/^app\//iu, ""));
   return login !== "" && TRUSTED_ARTIFACT_BOTS.has(login);
 }
 
