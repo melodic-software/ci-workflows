@@ -125,15 +125,15 @@ export function runBiome({ rootDir, standardsDir, args, env = process.env }: Bio
       .split("\0")
       .filter((file) => BIOME_PATTERN.test(file));
   const files = chooseFiles(rootDir, listFiles, pathspecs);
-  const { cmd, configPaths } = resolveBiomeInvocation(rootDir, standardsDir, env);
-  if (!configPaths.some((file) => file.startsWith(standardsDir + path.sep))) {
+  const invocation = resolveBiomeInvocation(rootDir, standardsDir, env);
+  if (!invocation.configPaths.some((file) => file.startsWith(standardsDir + path.sep))) {
     throw new Error(
       `${standardsDir} holds no Biome rules. Fix: set STANDARDS_DIR to a checkout of melodic-software/standards. Not a fix: copying the rules into biome.json.`,
     );
   }
   if (files.length === 0) return 0;
-  return withLayeredConfig(rootDir, configPaths, (configPath) => {
-    const [command = "", ...commandArgs] = cmd;
+  return withLayeredConfig(rootDir, invocation, (configPath) => {
+    const [command = "", ...commandArgs] = invocation.cmd;
     const startBiome = (ownArgs: readonly string[], stdio: StdioOptions) => {
       const run = spawnSync(
         command,
