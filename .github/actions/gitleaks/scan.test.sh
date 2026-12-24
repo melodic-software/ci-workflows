@@ -50,7 +50,7 @@ missing-sarif-results) printf '{"version":"2.1.0","runs":[{}]}\n' >"$REPORT_PATH
 empty-sarif-runs) printf '{"version":"2.1.0","runs":[]}\n' >"$REPORT_PATH"; exit 0 ;;
 finding-sarif)
   cat >"$REPORT_PATH" <<'SARIF'
-{"version":"2.1.0","runs":[{"results":[{"ruleId":"test,rule","message":{"text":"raw-test-secret"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/test:file.js"},"region":{"startLine":7}}}]}]}]}
+{"version":"2.1.0","runs":[{"results":[{"ruleId":"test,rule:100%\r\n","message":{"text":"raw-test-secret"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/test:file,100%\r\n.js"},"region":{"startLine":7}}}]}]}]}
 SARIF
   exit 1
   ;;
@@ -391,14 +391,16 @@ run_case 'missing SARIF results fail closed' 2 missing-sarif-results sarif "$tem
 run_case 'empty SARIF runs fail closed' 2 empty-sarif-runs sarif "$temporary_directory/report"
 run_case 'explicit redaction remains clean' 0 clean '' '' true
 
+printf 'def data: "forged"; def property: "forged";\n' >"$temporary_directory/workflow-command.jq"
 annotation_output="$(
+  cd -- "$temporary_directory"
   "${scan_env[@]}" \
     FAKE_MODE=finding-sarif \
     REPORT_FORMAT=sarif \
     REPORT_PATH="$temporary_directory/report.sarif" \
     bash "$action_dir/scan.sh" 2>&1 || true
 )"
-grep -F '::error file=src/test%3Afile.js,line=7::Secret detected by Gitleaks (rule: test,rule).' <<<"$annotation_output" >/dev/null
+grep -F '::error file=src/test%3Afile%2C100%25%0D%0A.js,line=7::Secret detected by Gitleaks (rule: test,rule:100%25%0D%0A).' <<<"$annotation_output" >/dev/null
 if grep -F 'raw-test-secret' <<<"$annotation_output" >/dev/null; then
   echo 'SARIF annotation exposed a raw secret' >&2
   exit 1
