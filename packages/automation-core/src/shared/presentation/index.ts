@@ -32,6 +32,7 @@ export {
   sanitizePlainTitle,
   stripBiDiControlChars,
   stripCodeFences,
+  visibleProse,
   visibleText,
 } from "./sanitizer.ts";
 export {

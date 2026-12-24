@@ -186,7 +186,7 @@ test("a pull request names its work item between comment markers that people see
     {
       number: 5,
       headRefName: "fix/markers",
-      body: "Escape `<!--`.\nRefs #42\nand `-->`.\n<!-- Refs #43 -->",
+      body: "Escape `<!--`.\nRefs #42\nand `-->`.\n<!-- Refs #43 -->\nWrite `Refs #44`.",
     },
   ]);
   assert.deepEqual([...activeWorkItemIds], ["42"]);

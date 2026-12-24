@@ -4,6 +4,7 @@ import { redactSensitiveTokens } from "../runtime/token-redaction.ts";
 export { normalizeEmDashes, stripBiDiControlChars };
 
 const ZERO_WIDTH_SPACE = "\u200B";
+const OBJECT_REPLACEMENT_CHARACTER = "\uFFFC";
 
 export function neutralizeMentions(text: string): string {
   return text.replaceAll(/@(?=[A-Za-z0-9_-])/g, `@${ZERO_WIDTH_SPACE}`);
@@ -44,15 +45,40 @@ function stripFencedBlocks(text: string, fence: string): string {
 const COMMENT_OPEN = "<!--";
 const COMMENT_CLOSE = "-->";
 const SHORTEST_COMMENT = "<!-->";
-const LITERAL_TEXT_OR_COMMENT_OPEN = /\\[\\`<]|`[^`\n]+`|<!--/gu;
+const INLINE_TOKEN = /\\[\\`<]|(?<ticks>`+)(?<span>.*?(?<!`)\k<ticks>(?!`))?|<!--/su;
 
+const LINE_END = /\r\n?|\n/u;
 const FENCE_OPEN = /^ {0,3}(?<fence>`{3,}(?![^`]*`)|~{3,})/u;
+const THEMATIC_BREAK = /^ {0,3}(?<mark>[-*_])[ \t]*(?:\k<mark>[ \t]*){2,}[\r\n]*$/u;
+const HEADING = /^ {0,3}#{1,6}(?:\s|$)/u;
+const COMMENT_BLOCK = /^ {0,3}<!--/u;
+const NOT_PARAGRAPH = [FENCE_OPEN, THEMATIC_BREAK, HEADING, COMMENT_BLOCK];
+const INDENTED_CODE = /^ {0,3}(?: {4}|\t)/u;
 const QUOTE_MARKER = /^ {0,3}> ?/u;
+const EMPTY_ITEM_MARKER = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?=\s*$)/u;
 const ITEM_MARKER = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?: {1,4}(?! )|[ \t])/u;
+const PARAGRAPH_ENDING_ITEM_MARKER = /^ {0,3}(?:[-*+]|1[.)])[ \t]+\S/u;
+const MAX_CONTAINER_DEPTH = 32;
 
 interface MarkdownLine {
   readonly containers: readonly RegExp[];
   readonly rest: string;
+}
+
+interface MarkdownPosition {
+  readonly containers: readonly RegExp[];
+  readonly inParagraph: boolean;
+  readonly inEmptyItem: boolean;
+}
+
+interface MarkdownRange {
+  readonly kind: "comment" | "fence" | "span";
+  readonly start: number;
+  readonly end: number;
+}
+
+function isBlank(line: string): boolean {
+  return line.trim() === "";
 }
 
 function insideItem(indent: number): RegExp {
@@ -62,7 +88,7 @@ function insideItem(indent: number): RegExp {
 function continueContainers(containers: readonly RegExp[], line: string): MarkdownLine {
   let rest = line;
   for (const [depth, container] of containers.entries()) {
-    if (rest.trim() === "") {
+    if (isBlank(rest)) {
       const quote = containers.indexOf(QUOTE_MARKER, depth);
       return { containers: quote < 0 ? containers : containers.slice(0, quote), rest };
     }
@@ -73,31 +99,62 @@ function continueContainers(containers: readonly RegExp[], line: string): Markdo
   return { containers, rest };
 }
 
-function openContainers(line: MarkdownLine): MarkdownLine {
-  const containers = [...line.containers];
-  let { rest } = line;
-  while (true) {
-    const quote = QUOTE_MARKER.exec(rest);
-    const marker = quote ?? ITEM_MARKER.exec(rest);
-    if (marker === null) return { containers, rest };
-    containers.push(quote ? QUOTE_MARKER : insideItem(marker[0].length));
-    rest = rest.slice(marker[0].length);
-  }
+function openContainer(rest: string): { container: RegExp; width: number } | undefined {
+  const quote = QUOTE_MARKER.exec(rest);
+  if (quote) return { container: QUOTE_MARKER, width: quote[0].length };
+  if (THEMATIC_BREAK.test(rest)) return undefined;
+  const empty = EMPTY_ITEM_MARKER.exec(rest);
+  if (empty) return { container: insideItem(empty[0].length + 1), width: empty[0].length };
+  const item = ITEM_MARKER.exec(rest);
+  return item ? { container: insideItem(item[0].length), width: item[0].length } : undefined;
 }
 
-function readLine(previous: MarkdownLine, line: string): MarkdownLine {
+function openContainers(line: MarkdownLine, inParagraph: boolean): MarkdownLine {
+  const containers = [...line.containers];
+  let { rest } = line;
+  if (inParagraph && !QUOTE_MARKER.test(rest) && !PARAGRAPH_ENDING_ITEM_MARKER.test(rest)) {
+    return line;
+  }
+  while (containers.length < MAX_CONTAINER_DEPTH) {
+    const opened = openContainer(rest);
+    if (opened === undefined) break;
+    containers.push(opened.container);
+    rest = rest.slice(opened.width);
+  }
+  return { containers, rest };
+}
+
+function readLine(
+  previous: MarkdownPosition,
+  line: string,
+): { position: MarkdownPosition; rest: string } {
   const continued = continueContainers(previous.containers, line);
-  const opened = openContainers(continued);
-  const startsBlock =
-    opened.containers.length > continued.containers.length || FENCE_OPEN.test(opened.rest);
+  const staysInside = continued.containers.length === previous.containers.length;
+  const opened = openContainers(continued, previous.inParagraph && staysInside);
+  const { rest } = opened;
+  const opensContainer = opened.containers.length > continued.containers.length;
+  const isLeafBlock = NOT_PARAGRAPH.some((block) => block.test(rest));
   const continuesParagraph =
-    !startsBlock && previous.rest.trim() !== "" && opened.rest.trim() !== "";
-  return continuesParagraph ? { containers: previous.containers, rest: opened.rest } : opened;
+    previous.inParagraph && !opensContainer && !isLeafBlock && !isBlank(rest);
+  if (continuesParagraph) return { position: previous, rest };
+  const endsEmptyItem = previous.inEmptyItem && staysInside && isBlank(rest);
+  return {
+    position: {
+      containers: endsEmptyItem ? opened.containers.slice(0, -1) : opened.containers,
+      inParagraph: !isLeafBlock && !isBlank(rest) && !INDENTED_CODE.test(rest),
+      inEmptyItem: opensContainer && isBlank(rest) && opened.containers.at(-1) !== QUOTE_MARKER,
+    },
+    rest,
+  };
 }
 
 function findLineEnd(text: string, from: number): number {
-  const newline = text.indexOf("\n", from);
-  return newline < 0 ? text.length : newline + 1;
+  const found = LINE_END.exec(text.slice(from));
+  return found === null ? text.length : from + found.index + found[0].length;
+}
+
+function openedFence({ containers }: MarkdownPosition, rest: string): string | undefined {
+  return containers.length < MAX_CONTAINER_DEPTH ? FENCE_OPEN.exec(rest)?.groups?.fence : undefined;
 }
 
 function findFenceEnd(
@@ -118,48 +175,98 @@ function findFenceEnd(
   return start;
 }
 
-function findCommentOpen(line: string): number {
-  for (const { 0: found, index } of line.matchAll(LITERAL_TEXT_OR_COMMENT_OPEN)) {
-    if (found === COMMENT_OPEN) return index;
+function readInlineRange(
+  text: string,
+  start: number,
+  token: RegExpExecArray,
+  lastCommentClose: number,
+): MarkdownRange | undefined {
+  if (token.groups?.span !== undefined) {
+    return { kind: "span", start, end: start + token[0].length };
   }
-  return -1;
+  const earliestClose = start + SHORTEST_COMMENT.length - COMMENT_CLOSE.length;
+  if (token[0] !== COMMENT_OPEN || earliestClose > lastCommentClose) return undefined;
+  const end = text.indexOf(COMMENT_CLOSE, earliestClose) + COMMENT_CLOSE.length;
+  return { kind: "comment", start, end };
+}
+
+function findInlineRanges(
+  text: string,
+  from: number,
+  lastCommentClose: number,
+  paragraphHasOpenTicks: boolean,
+): { ranges: readonly MarkdownRange[]; hasOpenTicks: boolean } {
+  const ranges: MarkdownRange[] = [];
+  let hasOpenTicks = paragraphHasOpenTicks;
+  let cursor = from;
+  let lineEnd = findLineEnd(text, cursor);
+  while (true) {
+    const token = INLINE_TOKEN.exec(text.slice(cursor, lineEnd));
+    if (token === null) return { ranges, hasOpenTicks };
+    const start = cursor + token.index;
+    const found = readInlineRange(text, start, token, lastCommentClose);
+    const ticks = token.groups?.ticks;
+    hasOpenTicks ||= ticks !== undefined && found === undefined;
+    const range = hasOpenTicks && ticks !== undefined ? undefined : found;
+    if (range !== undefined) ranges.push(range);
+    cursor = range?.end ?? start + (ticks ?? token[0]).length;
+    if (cursor > lineEnd) lineEnd = findLineEnd(text, cursor);
+  }
+}
+
+function findMarkdownRanges(text: string): readonly MarkdownRange[] {
+  const ranges: MarkdownRange[] = [];
+  const lastCommentClose = text.lastIndexOf(COMMENT_CLOSE);
+  let position: MarkdownPosition = { containers: [], inParagraph: false, inEmptyItem: false };
+  let hasOpenTicks = false;
+  let cursor = 0;
+  while (cursor < text.length) {
+    const lineEnd = findLineEnd(text, cursor);
+    const line = readLine(position, text.slice(cursor, lineEnd));
+    const continuesParagraph = line.position === position;
+    ({ position } = line);
+    const fence = openedFence(position, line.rest);
+    if (fence === undefined) {
+      const inline = findInlineRanges(
+        text,
+        lineEnd - line.rest.length,
+        lastCommentClose,
+        continuesParagraph && hasOpenTicks,
+      );
+      ({ hasOpenTicks } = inline);
+      for (const range of inline.ranges) ranges.push(range);
+      cursor = findLineEnd(text, inline.ranges.at(-1)?.end ?? cursor);
+    } else {
+      const end = findFenceEnd(text, lineEnd, fence, position.containers);
+      ranges.push({ kind: "fence", start: cursor, end });
+      cursor = end;
+    }
+  }
+  return ranges;
+}
+
+function replaceRanges(
+  markdown: string,
+  replacements: Partial<Record<MarkdownRange["kind"], string>>,
+): string {
+  const text = stripBiDiControlChars(markdown);
+  let out = "";
+  let copied = 0;
+  for (const { kind, start, end } of findMarkdownRanges(text)) {
+    const replacement = replacements[kind];
+    if (replacement === undefined) continue;
+    out += text.slice(copied, start) + replacement;
+    copied = end;
+  }
+  return out + text.slice(copied);
 }
 
 export function visibleText(markdown: string): string {
-  const text = stripBiDiControlChars(markdown);
-  let line: MarkdownLine = { containers: [], rest: "" };
-  let visible = "";
-  let copied = 0;
-  let cursor = 0;
-  while (cursor < text.length) {
-    let end = findLineEnd(text, cursor);
-    line = readLine(line, text.slice(cursor, end));
-    const fence = FENCE_OPEN.exec(line.rest)?.groups?.fence;
-    if (fence !== undefined) {
-      cursor = findFenceEnd(text, end, fence, line.containers);
-      line = { containers: line.containers, rest: "" };
-      continue;
-    }
-    cursor = end - line.rest.length;
-    for (
-      let open = findCommentOpen(text.slice(cursor, end));
-      open >= 0;
-      open = findCommentOpen(text.slice(cursor, end))
-    ) {
-      const start = cursor + open;
-      const close = text.indexOf(
-        COMMENT_CLOSE,
-        start + SHORTEST_COMMENT.length - COMMENT_CLOSE.length,
-      );
-      if (close < 0) return visible + text.slice(copied);
-      visible += text.slice(copied, start);
-      cursor = close + COMMENT_CLOSE.length;
-      copied = cursor;
-      end = findLineEnd(text, cursor);
-    }
-    cursor = end;
-  }
-  return visible + text.slice(copied);
+  return replaceRanges(markdown, { comment: "" });
+}
+
+export function visibleProse(markdown: string): string {
+  return replaceRanges(markdown, { comment: "", fence: "", span: OBJECT_REPLACEMENT_CHARACTER });
 }
 
 export function stripCodeFences(text: string): string {

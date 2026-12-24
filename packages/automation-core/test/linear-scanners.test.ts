@@ -59,8 +59,9 @@ test("automation-core scanners stay linear on adversarial CodeQL ReDoS witnesses
     visibleText("<!--".repeat(10_000));
     visibleText("<!---->".repeat(10_000));
     visibleText("`".repeat(20_000));
+    visibleText(Array.from({ length: 200 }, (_, index) => "`".repeat(index + 1)).join("a"));
     visibleText("> ".repeat(10_000) + "\n".repeat(10_000));
-    visibleText("- ".repeat(10_000) + "\n".repeat(10_000));
+    visibleText("- ".repeat(11_000) + "\n".repeat(43_000));
     visibleText("- ```\n".repeat(10_000));
     stripCodeFences("```\n".repeat(10_000));
   });

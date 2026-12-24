@@ -14,6 +14,7 @@ import {
   sanitizePlainTitle,
   stripBiDiControlChars,
   stripCodeFences,
+  visibleProse,
   visibleText,
 } from "./index.ts";
 
@@ -116,8 +117,49 @@ test("visibleText keeps comment markers in code only until the block that holds 
       "```\n<!-- shown -->\n\n<!-- shown -->",
       "```\n<!-- shown -->\n\n<!-- shown -->",
     ],
+    ["fence closed after a lone CR", "~~~\r~~~\n<!-- hidden -->after", "~~~\r~~~\nafter"],
+    [
+      "fence opened after a lone CR",
+      "text\r~~~\n<!-- shown -->\n~~~",
+      "text\r~~~\n<!-- shown -->\n~~~",
+    ],
+    ["marker that ends its line", "-\n  ```\n<!-- hidden -->after", "-\n  ```\nafter"],
+    ["number that ends its line", "1.\n   ```\n<!-- hidden -->after", "1.\n   ```\nafter"],
+    [
+      "blank line after an empty item",
+      "-\n\n  ```\n<!-- shown -->\n  ```",
+      "-\n\n  ```\n<!-- shown -->\n  ```",
+    ],
+    [
+      "spaced thematic break",
+      "- - -\n  ```\n<!-- shown -->\n  ```\nend",
+      "- - -\n  ```\n<!-- shown -->\n  ```\nend",
+    ],
+    [
+      "heading in an item",
+      "- # h\ntext\n  ```\n<!-- shown -->\n  ```\n<!-- hidden -->after",
+      "- # h\ntext\n  ```\n<!-- shown -->\n  ```\nafter",
+    ],
+    ["unequal backtick runs", "`` <!-- hidden --> ` after", "``  ` after"],
+    ["equal backtick runs", "`` ` <!-- shown --> `` after", "`` ` <!-- shown --> `` after"],
+    ["code span over two lines", "`a\nb` <!-- hidden --> `c`", "`a\nb`  `c`"],
+    [
+      "code span in the paragraph after open backticks",
+      "`a\n\n`<!-- shown -->`",
+      "`a\n\n`<!-- shown -->`",
+    ],
+    [
+      "fence deeper than any real nesting",
+      `${"- ".repeat(40)}\`\`\`\n${" ".repeat(80)}<!-- hidden -->after`,
+      `${"- ".repeat(40)}\`\`\`\n${" ".repeat(80)}after`,
+    ],
   ];
   for (const [name, markdown, visible] of cases) {
     assert.equal(visibleText(markdown), visible, name);
   }
+});
+
+test("visibleProse drops comments and code but keeps the text around them", () => {
+  assert.equal(visibleProse("a <!-- b -->c\n```\nd\n```\n- ~~~\n  e\nf"), "a c\nf");
+  assert.equal(visibleProse("Closes `x` #7"), "Closes \uFFFC #7");
 });
