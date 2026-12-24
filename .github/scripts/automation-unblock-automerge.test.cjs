@@ -470,9 +470,7 @@ test("unblock-pull-request.yml wires merge-queue-guard and rearm-auto-merge with
   );
   const declaredResolveOutputs = new Set(Object.keys(resolveOptsAction.outputs || {}));
   const usedOptsKeys = [
-    ...new Set(
-      [...publishActionRaw.matchAll(/steps\.opts\.outputs\.([a-z0-9-]+)/gu)].map((m) => m[1]),
-    ),
+    ...new Set([...publishActionRaw.matchAll(/steps\.opts\.outputs\.([\w-]+)/gu)].map((m) => m[1])),
   ];
   assert.ok(usedOptsKeys.includes("skipped-in-merge-queue"));
   for (const key of usedOptsKeys) {

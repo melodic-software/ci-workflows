@@ -160,13 +160,11 @@ test("Python literals join, f-strings resolve constants and placeholders, and on
 test("Python parenthesized constant parsing stays linear on repeated # and spaces", () => {
   for (const filler of [`${"#".repeat(2000)}!`, `${" ".repeat(2000)}!`]) {
     const sample = ['Q = f"query {{ viewer {{ {X} }} }}"', `X = ("login"${filler}`].join("\n");
-    const started = performance.now();
+    const before = process.threadCpuUsage();
     extract(schema, "redos.py", sample);
-    const elapsedMs = performance.now() - started;
-    assert.ok(
-      elapsedMs < 250,
-      `expected linear Python paren parse (<250ms), took ${elapsedMs.toFixed(2)}ms`,
-    );
+    const { user, system } = process.threadCpuUsage(before);
+    const cpuMs = (user + system) / 1000;
+    assert.ok(cpuMs < 250, `expected linear Python paren parse, took ${cpuMs} ms of CPU time`);
   }
 });
 

@@ -3,7 +3,7 @@
  * `red-main-recovery` inside `run-automation-core`.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import {
@@ -24,6 +24,7 @@ import {
 } from "#automation-core";
 
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
+import { nonBlankString, readTrimmedString, writeTextFile } from "./payload.ts";
 import { loadWorkspaceConfig, readPayload } from "./shared.ts";
 
 function toStringArray(value: unknown): string[] {
@@ -51,11 +52,8 @@ function handleResolvePolicyCascade(ctx: CommandExecutionContext): CommandResult
     config: config.policyCascade,
   });
 
-  const baseRoot =
-    typeof payload.baseRootDir === "string" && payload.baseRootDir.trim() !== ""
-      ? payload.baseRootDir.trim()
-      : ctx.workspaceDir;
-  const standardsDir = typeof payload.standardsDir === "string" ? payload.standardsDir.trim() : "";
+  const baseRoot = readTrimmedString(payload.baseRootDir) || ctx.workspaceDir;
+  const standardsDir = readTrimmedString(payload.standardsDir);
 
   const orgDefaults =
     (payload.orgDefaults as PolicyDocumentInput | null | undefined) ??
@@ -96,8 +94,7 @@ function handleResolvePolicyCascade(ctx: CommandExecutionContext): CommandResult
   });
 
   for (const rawDir of toStringArray(payload.targetDirs)) {
-    mkdirSync(rawDir, { recursive: true });
-    writeFileSync(path.join(rawDir, "policy-context.md"), merged.markdown, "utf8");
+    writeTextFile(path.join(rawDir, "policy-context.md"), merged.markdown);
   }
 
   return {
@@ -116,15 +113,10 @@ function loadOptionalClassifierOutput(payload: Record<string, unknown>): unknown
   if (payload.rawOutput !== undefined) {
     return payload.rawOutput;
   }
-  if (
-    typeof payload.outputFile !== "string" ||
-    payload.outputFile.trim() === "" ||
-    !existsSync(payload.outputFile)
-  ) {
-    return undefined;
-  }
+  const outputFile = nonBlankString(payload.outputFile);
+  if (outputFile === undefined || !existsSync(outputFile)) return undefined;
   try {
-    return JSON.parse(readFileSync(payload.outputFile, "utf8"));
+    return JSON.parse(readFileSync(outputFile, "utf8"));
   } catch {
     return null;
   }
@@ -144,13 +136,12 @@ function evaluateOptionalCarryForward(params: {
   readonly rawOutput: unknown;
 }) {
   const { payload, mode, headSha, policySelfEdit, allowCarryForward, rawOutput } = params;
-  if (typeof payload.priorApprovalSha !== "string" || payload.priorApprovalSha.trim() === "") {
-    return undefined;
-  }
+  const priorApprovalSha = nonBlankString(payload.priorApprovalSha);
+  if (priorApprovalSha === undefined) return undefined;
   return evaluateScopeDeltaCarryForward({
     mode,
     allowScopeDeltaCarryForward: allowCarryForward,
-    priorApprovalSha: payload.priorApprovalSha,
+    priorApprovalSha,
     currentHeadSha: headSha,
     priorMergeBase: String(payload.priorMergeBase ?? ""),
     currentMergeBase: String(payload.currentMergeBase ?? ""),
@@ -233,9 +224,9 @@ function handlePlanSemanticClassifier(ctx: CommandExecutionContext): CommandResu
     breakGlassReason: String(payload.breakGlassReason ?? ""),
     priorApprovalSha: String(payload.priorApprovalSha ?? ""),
   });
-  if (typeof payload.contextOutFile === "string" && payload.contextOutFile.trim() !== "") {
-    mkdirSync(path.dirname(payload.contextOutFile), { recursive: true });
-    writeFileSync(payload.contextOutFile, JSON.stringify(contextPayload, null, 2), "utf8");
+  const contextOutFile = nonBlankString(payload.contextOutFile);
+  if (contextOutFile !== undefined) {
+    writeTextFile(contextOutFile, JSON.stringify(contextPayload, null, 2));
   }
   return {
     outputs: {
