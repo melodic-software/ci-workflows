@@ -56,8 +56,8 @@ if [[ -n "${CHANGED_PATHS_FILE:-}" ]]; then
   fi
   mapfile -d '' -t changed <"$CHANGED_PATHS_FILE"
   removed_paths_file="${CHANGED_PATHS_FILE%/*}/removed-${CHANGED_PATHS_FILE##*/}"
-  removed_paths=""
-  [[ ! -f "$removed_paths_file" ]] || removed_paths="$(tr '\0' '\n' <"$removed_paths_file")"
+  removed=()
+  [[ ! -f "$removed_paths_file" ]] || mapfile -d '' -t removed <"$removed_paths_file"
 else
   if [[ "$BASE_REF" == "$HEAD_REF" ]]; then
     diff_range="$HEAD_REF"
@@ -67,14 +67,15 @@ else
     diff_range="$BASE_REF...$HEAD_REF"
   fi
 
-  if ! changed_paths="$(
-    git diff --name-only --no-renames --diff-filter=ACDMRTUXB "$diff_range"
-  )"; then
+  mapfile -d '' -t changed < <(
+    git diff --name-only --no-renames -z --diff-filter=ACDMRTUXB "$diff_range"
+  )
+  if ! wait "$!"; then
     echo "::error::failed to diff $diff_range — cannot verify managed-file edits"
     exit 1
   fi
-  mapfile -t changed <<<"$changed_paths"
-  if ! removed_paths="$(git diff --name-only --no-renames --diff-filter=D "$diff_range")"; then
+  mapfile -d '' -t removed < <(git diff --name-only --no-renames -z --diff-filter=D "$diff_range")
+  if ! wait "$!"; then
     echo "::error::failed to list the files that $diff_range deletes, so managed-file edits cannot be verified"
     exit 1
   fi
@@ -86,7 +87,9 @@ if [[ "$(bash "$here/standards-link.sh" touched <(printf '%s\0' "${changed[@]}")
 fi
 
 declare -A removed_set=()
-read_path_set removed_set "$removed_paths"
+for path in "${removed[@]}"; do
+  removed_set["$path"]=1
+done
 forms_folder=.github/ISSUE_TEMPLATE
 foreign_forms=()
 if [[ $'\n'"$dest_paths" == *$'\n'"$forms_folder/"* ]]; then

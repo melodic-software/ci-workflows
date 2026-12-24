@@ -159,12 +159,21 @@ test("beside synced issue forms, a file that the sync does not own fails with it
   assert.equal(checkForms({ synced: false, change }).status, 0);
 });
 
+test("a form that the sync does not own fails when git would quote its name", () => {
+  const { status, stderr } = checkForms({
+    synced: true,
+    change: (fx) => commitForms(fx, { "größe.yml": "name: Own\n" }),
+  });
+  assert.equal(status, 1, stderr);
+  assert.match(stderr, /Paths:%0A {2}- \.github\/ISSUE_TEMPLATE\/größe\.yml$/mu);
+});
+
 test("deleting a form that the sync does not own passes", () => {
   const { status, stderr } = checkForms({
     synced: true,
-    before: { "own.yml": "name: Own\n" },
+    before: { "own.yml": "name: Own\n", "größe.yml": "name: Own\n" },
     change: (fx) => {
-      git(fx.target, "rm", "--quiet", `${FORMS}/own.yml`);
+      git(fx.target, "rm", "--quiet", `${FORMS}/own.yml`, `${FORMS}/größe.yml`);
       git(fx.target, "commit", "--quiet", "--message", "delete");
     },
   });
