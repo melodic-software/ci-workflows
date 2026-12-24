@@ -15,6 +15,10 @@ on:
         description: Optional JSON object of kebab-case workflow option overrides (`pipeline-outcome`, `model`, `plugin-dirs`, `block-outside-reads`, `config-path`, `broker-url`, `broker-audience`, `traceparent`, `failed-run-id`, `failed-head-sha`, `trigger-event`, `merge-group-base-sha`, `stale-base-sync`, `conflict-action`).
         type: string
         default: '{}'
+      verify-proceed:
+        description: "Pass `needs.verify-trigger.outputs.proceed || 'false'`. `workflow_dispatch` then runs only with `true`, `workflow_run` runs only with a pull request number, and any other event stops. Left out, it counts as `true`, so the caller must judge `workflow_dispatch` itself. That form goes away; callers that still use it: `on-pull-request-unblock.yml` in this repository, in `claude-code-plugins` and as `standards` distributes it."
+        type: string
+        default: 'true'
     secrets:
       AGENT_CREDENTIAL:
         description: Generic BYO or role-synthesized agent credential.
@@ -55,11 +59,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  resolve-unblock:
-    name: Resolve Unblock
+  judge-trigger:
+    name: Judge Trigger
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
-      && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
+      && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
+      && inputs.pr-number != '' }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions: {}
+    outputs:
+      proceed: ${{ steps.manual.outputs.proceed || steps.automatic.outputs.proceed }}
+    steps:
+      - name: Accept a verified manual run
+        id: manual
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.verify-proceed == 'true' }}
+        shell: bash
+        run: echo 'proceed=true' >>"$GITHUB_OUTPUT"
+      - name: Accept a workflow run of a pull request
+        id: automatic
+        if: ${{ github.event_name == 'workflow_run' }}
+        shell: bash
+        run: echo 'proceed=true' >>"$GITHUB_OUTPUT"
+
+  resolve-unblock:
+    name: Resolve Unblock
+    needs: [judge-trigger]
+    if: ${{ needs.judge-trigger.outputs.proceed == 'true' }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
