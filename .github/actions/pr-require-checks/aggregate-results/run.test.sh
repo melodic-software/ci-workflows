@@ -79,6 +79,13 @@ run_case "each outcome gets its own line" 1 "Cancelled: lint. " \
 run_case "a required skipped job is named beside a cancelled one" 1 "Skipped but required: test. " \
   RESULTS="lint=cancelled test=skipped" TREAT_SKIPPED_AS=fail
 
+run_case "a job skipped on a refused draft asks for a ready pull request" 1 \
+  "Skipped but required: test. A refused draft can skip jobs. Fix: finish the work, then mark the pull request ready for review" \
+  RESULTS="lint=success test=skipped" TREAT_SKIPPED_AS=fail DRAFT_REFUSED=true
+run_case "a job skipped on a ready pull request asks for its condition" 1 \
+  "Skipped but required: test. The job's \`if:\` was false" \
+  RESULTS="lint=success test=skipped" TREAT_SKIPPED_AS=fail DRAFT_REFUSED=false
+
 run_case "a result that hides success after a second separator fails closed" 1 "Not a job result: lint (failure=success)." \
   RESULTS="lint=failure=success" TREAT_SKIPPED_AS=pass
 

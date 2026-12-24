@@ -310,6 +310,14 @@ for step_name in "Resolve report options" "Apply the draft policy"; do
     failures=$((failures + 1))
   fi
 done
+aggregate_step="$(sed -n '/- name: Aggregate lane results/,/- name: /p' "$script_directory/action.yml")"
+if grep -qxF "        draft-refused: \${{ steps.resolve.outputs.draft == 'refuse' && github.event.pull_request.draft == true }}" <<<"$aggregate_step"; then
+  echo "ok the aggregation learns that the pull request is a refused draft"
+else
+  echo "FAIL action.yml: the step 'Aggregate lane results' does not set draft-refused from the draft policy and the event"
+  failures=$((failures + 1))
+fi
+
 run_not_run_case "a refused draft is the reason that its jobs did not run" \
   "::notice title=CI Status::Did not run: test (the pull request is a draft)" \
   "| test | The pull request is a draft |" \

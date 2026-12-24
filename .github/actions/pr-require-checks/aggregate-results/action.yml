@@ -16,6 +16,11 @@ inputs:
       Whether a `skipped` job passes the gate: `pass` or `fail`. Defaults to
       `pass`. Use `fail` where a skip means a job that should have run did not.
     default: pass
+  draft-refused:
+    description: >-
+      `true` when the pull request is a draft and the caller refuses drafts.
+      The failure then says to mark it ready. It never changes the result.
+    default: 'false'
   contract-only:
     description: >-
       Deprecated no-op compatibility input retained while callers migrate to
@@ -41,5 +46,6 @@ runs:
       env:
         RESULTS: ${{ inputs.results }}
         TREAT_SKIPPED_AS: ${{ inputs.treat-skipped-as }}
+        DRAFT_REFUSED: ${{ inputs.draft-refused }}
         OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"

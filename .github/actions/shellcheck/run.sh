@@ -34,7 +34,7 @@ if [[ -z "$jobs" ]]; then
   jobs="$(env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc)"
   # nproc before coreutils 9.8 ignores cgroup v2 quotas, so cpu.max is read directly
   # (https://github.com/coreutils/coreutils/blob/master/NEWS).
-  if read -r quota period <"${SHELLCHECK_CPU_MAX_FILE:-/sys/fs/cgroup/cpu.max}" 2>/dev/null &&
+  if read -r quota period 2>/dev/null <"${SHELLCHECK_CPU_MAX_FILE:-/sys/fs/cgroup/cpu.max}" &&
     [[ "$quota" =~ ^[1-9][0-9]*$ && "$period" =~ ^[1-9][0-9]*$ ]]; then
     quota_cpus=$(((quota + period - 1) / period))
     ((quota_cpus >= jobs)) || jobs=$quota_cpus
