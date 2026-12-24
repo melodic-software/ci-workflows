@@ -3,7 +3,7 @@ description: >
   The one place a Claude model lane picks its credential: the role's API key,
   then its subscription token, then the central fallback token, each leg its
   own job. Three calls cover the chain, so no lane writes a presence check,
-  skip handling or leg condition of its own (select.cjs states the rules):
+  skip handling or leg condition of its own:
   (1) `leg: start`, in a job with actions: read and no secret, reads the
   key's credit history (check-key-credit, its one or two artifact-list calls;
   no other API call) and names the first leg in `next-leg`; (2) `leg: key`,
@@ -12,8 +12,15 @@ description: >
   reason it runs; (3) `state` alone, last in each leg job, takes the leg's
   launcher handoff and names the next leg in `next-leg`. The next job's `if:`
   compares that output to its own leg; a key job's compares the start call's
-  `next-leg` with `!= 'subscription'`, so a failed read runs the key. Pass
-  whether each secret is set (`secrets.X != ''`), never a value. A key leg in
+  `next-leg` with `!= 'subscription'`, so a failed read runs the key. A leg
+  whose model ran names the next leg only on a launcher handoff for a reason
+  it accepts: key for credit-stop or auth; subscription for limit-stop,
+  credit-stop or auth. The start call or a key leg held off by the credit
+  history names subscription for credit-stop. A leg whose secret is empty, or
+  a key held off by key-off, names the next leg for no-key; an empty
+  subscription token does so only when the fallback token is set. Nothing
+  follows fallback. Pass whether each secret is set (`secrets.X != ''`),
+  never a value. A key leg in
   a job that already holds actions: read may read the credit history itself
   (key-job set) instead of a start call. key-off is the one manual switch:
   `true` holds the key off with no credit stop and no read, for as long as it

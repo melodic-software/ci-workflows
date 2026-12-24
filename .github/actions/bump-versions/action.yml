@@ -5,11 +5,16 @@ description: >-
   mint an App token, then call with command finish (if: !cancelled()) to publish, write the
   summary and upload the results. finish publishes only when it gets the App token's app-slug.
   In the policy file, cooldownDays on a tool wins over cooldownDays of the policy, which wins
-  over the standards dependabot policy. line keeps a tool on its release line: major (below 1.0
-  also the same minor), any-minor (the same first number) or minor. A release that fixes a
-  GitHub-reviewed security advisory on the pinned version skips the cooldown; advisoryPackage
-  names the package to look up when it is not the source's own. An entry with each becomes one
-  tool per record of a list: where selects the records, and overrides sets keys for one record.
+  over the standards dependabot policy. line limits the releases a tool may take: major keeps the
+  first number (below 1.0 also the second), any-minor keeps the first number, minor keeps the
+  first two. The oldest release that fixes the GitHub-reviewed security advisories on the pinned
+  version skips the cooldown, and any newer one still waits; advisoryPackage names the package to
+  look up when it is not the source's own. trustTier sets how far a tool's publisher is trusted:
+  a verified bump of an own, platform or ecosystem tool can auto-merge without AI review, unless
+  it changes the first version number, an installer fact or the provenance; a community tool, the
+  default unless class is own, waits for that review. requireImage on a source drops newer
+  releases whose version has no tag in the named image. An entry with each becomes one tool per
+  record of a list: where selects the records, and overrides sets keys for one record.
 
 inputs:
   command:
