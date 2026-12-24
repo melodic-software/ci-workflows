@@ -320,6 +320,27 @@ test("work that the agent committed is in the patch and counts as a change", asy
   ]);
 });
 
+test("a read-only stage reports a file that was changed before it and again during it", async (t) => {
+  const root = makeRootWithCheckout(t);
+  const repo = path.join(root, "repo");
+  write(repo, "edited.txt", "prepared\n");
+  write(repo, "tool.sh", "#!/bin/bash\n");
+  fs.rmSync(path.join(repo, "deleted.txt"));
+
+  const untouched = await runStage(root, READ_STAGE, () => {});
+  assert.deepEqual(untouched.problems, []);
+  assert.equal(untouched.status, "pass");
+
+  const rewritten = await runStage(root, READ_STAGE, () => {
+    write(repo, "edited.txt", "after\n");
+    write(repo, "moved.txt", "after\n");
+  });
+  assert.deepEqual(rewritten.problems, [
+    "Read-only stage modified workspace paths: moved.txt, edited.txt",
+  ]);
+  assert.equal(rewritten.status, "fail");
+});
+
 const UNSEEN_EDITS: Readonly<Record<string, (repo: string) => void>> = {
   "cannot be read": (repo) => write(repo, ".git/index", "not an index"),
   "marks the file as unchanged": (repo) => {

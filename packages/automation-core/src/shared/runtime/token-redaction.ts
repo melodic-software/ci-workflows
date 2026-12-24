@@ -31,7 +31,7 @@ const ORDERED_RULES: readonly RegExp[] = [
     String.raw`${X_ACCESS_TOKEN}[^\s@"'\\{[${MASK}](?:(?!x-access-token:)[^\s@"'\\])*`,
     "giu",
   ),
-  new RegExp(String.raw`${START}AKIA[0-9A-Z]{16}\b`, "gu"),
+  new RegExp(String.raw`${START}A[KS]IA[0-9A-Z]{16}\b`, "gu"),
   new RegExp(`${START}AIza[0-9A-Za-z_-]{30,}`, "gu"),
   new RegExp(String.raw`${RUN_START}eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*\.[A-Za-z0-9_.-]*`, "gu"),
   new RegExp(
@@ -67,6 +67,9 @@ const TOKEN_RULES: readonly RegExp[] = [
   ),
   new RegExp(`${START}ghs_[A-Za-z0-9._-]{36,}`, "gu"),
   new RegExp(`${START}x(?:ox[abceoprs]|app|wfp)-[A-Za-z0-9_-]{10,}`, "gu"),
+  new RegExp(`${START}GOCSPX-[A-Za-z0-9_-]{28,}`, "gu"),
+  new RegExp(String.raw`${START}AQ\.[A-Za-z0-9_-]{40,}(?:\.[A-Za-z0-9_-]+)*`, "gu"),
+  /[A-Za-z0-9_~.]{3}\dQ~[A-Za-z0-9_~.-]{31,}/gu,
   new RegExp(`xoxd-(?:[A-Za-z0-9%+=_-]|${SLASH}){10,}`, "gu"),
   new RegExp(
     String.raw`(?<=(?<before>hooks\.slack(?:-gov)?\.com${SLASH}(?:services|triggers|workflows)${SLASH}))(?:[A-Za-z0-9_+-]|${SLASH}){8,}`,

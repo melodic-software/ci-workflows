@@ -18,7 +18,16 @@ const TOOL_MAP: Readonly<Record<CanonicalCapability, readonly string[]>> = Objec
 });
 
 const CANONICAL_SET = new Set<string>(CANONICAL_CAPABILITIES);
-const MUTATING_CAPABILITIES = new Set<string>(["edit", "write"]);
+const MUTATING_TOOLS = new Set(
+  ["edit", "write", ...TOOL_MAP.edit, ...TOOL_MAP.write, "NotebookEdit"].map((tool) =>
+    tool.toLowerCase(),
+  ),
+);
+
+export function toolBaseName(rule: string): string {
+  const paren = rule.indexOf("(");
+  return (paren === -1 ? rule : rule.slice(0, paren)).trim();
+}
 
 export function resolveToolsForHarness(requestedTools: readonly string[]): readonly string[] {
   const resolved = new Set<string>();
@@ -54,7 +63,7 @@ export function assertAllowedEffectsMatched(
     return;
   }
   for (const tool of invocation.allowedTools) {
-    if (MUTATING_CAPABILITIES.has(tool.trim().toLowerCase())) {
+    if (MUTATING_TOOLS.has(toolBaseName(tool).toLowerCase())) {
       throw new SecurityGuardError(
         "READ_ONLY_CAPABILITY_VIOLATION",
         `tool "${tool}" is forbidden when allowedEffects are read-only`,

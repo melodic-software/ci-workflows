@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { sha256Hex } from "#shared/runtime/index.ts";
+
 import {
   type CheckoutRepository,
   type GitRunner,
@@ -39,6 +41,7 @@ function recordReadOnlyChanges(
   ctx: ExecutionContext,
   before: ReadonlyMap<string, string>,
   after: ReadonlyMap<string, string>,
+  changedAgain: readonly string[],
 ): void {
   const changed = [...after].filter(([entry]) => !before.has(entry));
   const isLeftover = (code: string) => code === UNTRACKED && !ctx.exportPatchOnSuccess;
@@ -47,7 +50,7 @@ function recordReadOnlyChanges(
       .filter(([, code]) => isLeftover(code) === leftover)
       .map(([entry]) => entry)
       .join(", ");
-  const violations = list(false);
+  const violations = [list(false), ...changedAgain].filter((entry) => entry !== "").join(", ");
   const leftovers = list(true);
   if (violations !== "") {
     ctx.workspaceViolations.push(`Read-only stage modified workspace paths: ${violations}`);
@@ -75,6 +78,40 @@ function selectGit(
 }
 
 const readStatus = (git: GitRunner) => git(["status", "--porcelain", SKIP_SUBMODULE_STATUS]);
+
+const FILE_KIND_AND_EXECUTABLE = fs.constants.S_IFMT | fs.constants.S_IXUSR;
+
+function describeFile(file: Buffer): string {
+  try {
+    const stats = fs.lstatSync(file);
+    const content = stats.isSymbolicLink()
+      ? fs.readlinkSync(file)
+      : stats.isFile()
+        ? fs.readFileSync(file)
+        : "";
+    return `${stats.mode & FILE_KIND_AND_EXECUTABLE} ${sha256Hex(content)}`;
+  } catch {
+    return "unreadable";
+  }
+}
+
+async function describeDirtyFiles(
+  git: GitRunner,
+  workingDir: string,
+): Promise<() => readonly string[]> {
+  const encoding = "latin1";
+  const { stdout } = await git(["diff", SKIP_SUBMODULE_STATUS, "--name-only", "-z", "HEAD"], {
+    encoding,
+  });
+  const files = stdout
+    .split("\0")
+    .filter((name) => name !== "" && !isAutomationContextPath(name))
+    .map((name) => Buffer.from(name, encoding));
+  const describe = (name: Buffer) =>
+    describeFile(Buffer.concat([Buffer.from(`${workingDir}${path.sep}`), name]));
+  const start = files.map(describe);
+  return () => files.filter((name, at) => describe(name) !== start[at]).map(String);
+}
 
 async function dropDeletedAndBehindLinksFromIndex(git: GitRunner): Promise<void> {
   const encoding = "latin1";
@@ -128,12 +165,15 @@ export const withWorkspacePatchValidator: ExecutionMiddleware = async (ctx, next
     return;
   }
 
-  const before = await withGit("checkout-index", readStatus);
-  await next();
-
   const canMutateFiles = ctx.allowedEffects.some(
     (effect) => effect === "branch-push" || effect === "pull-request-write",
   );
+  const before = await withGit("checkout-index", readStatus);
+  const listChangedAgain = canMutateFiles
+    ? () => []
+    : await withGit("checkout-index", (git) => describeDirtyFiles(git, workingDir));
+  await next();
+
   if (!canMutateFiles) {
     const fromHead = await withGit("head", readStatus);
     const fromIndex = await withGit("checkout-index", readStatus);
@@ -142,7 +182,12 @@ export const withWorkspacePatchValidator: ExecutionMiddleware = async (ctx, next
       problems.push("Read-only stage: git could not compare the workspace with its start");
     }
     const after = [fromHead, fromIndex].flatMap(({ stdout }) => [...parsePorcelainPaths(stdout)]);
-    recordReadOnlyChanges(ctx, parsePorcelainPaths(before.stdout), new Map(after));
+    recordReadOnlyChanges(
+      ctx,
+      parsePorcelainPaths(before.stdout),
+      new Map(after),
+      listChangedAgain(),
+    );
     return;
   }
 
