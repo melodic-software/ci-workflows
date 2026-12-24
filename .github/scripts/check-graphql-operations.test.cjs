@@ -16,6 +16,10 @@ const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const schema = loadSchema();
+const OPERATION_FIX =
+  "Correct the operation. If GitHub's published schema already allows it, refresh schemas/github/schema.docs.graphql.gz in ci-workflows as .github/actions/check-graphql-operations/action.yml there says. An allowlist row is not a fix.";
+const UNREADABLE_FIX =
+  "Write each operation that the log lists for this file as one string literal that starts with `query` or `mutation`. Raising the count is not a fix for an operation that can be written that way.";
 
 function repository(files) {
   const root = makeTemporaryDirectory("check-graphql-operations-");
@@ -177,9 +181,9 @@ test("the allowlist must match the unreadable sites either way, and every exclud
   });
   const run = (allowlist) => check({ root, paths: ["src", "linear"], schema, allowlist }).failures;
   assert.deepEqual(run(""), [
-    'src/b.mjs:1: Cannot query field "zzzz" on type "User".',
-    "linear/d.mjs: 1 sites cannot be checked, the allowlist lists 0",
-    "src/a.mjs: 1 sites cannot be checked, the allowlist lists 0",
+    `src/b.mjs:1: Cannot query field "zzzz" on type "User". ${OPERATION_FIX}`,
+    `linear/d.mjs: 1 sites cannot be checked, the allowlist lists 0. ${UNREADABLE_FIX}`,
+    `src/a.mjs: 1 sites cannot be checked, the allowlist lists 0. ${UNREADABLE_FIX}`,
   ]);
   assert.deepEqual(
     run(
@@ -192,10 +196,10 @@ test("the allowlist must match the unreadable sites either way, and every exclud
       ].join("\n"),
     ),
     [
-      "allowlist line 5: no reason",
-      "allowlist excludes gone/ (nothing is here), which matches no tracked source",
-      'src/b.mjs:1: Cannot query field "zzzz" on type "User".',
-      "src/b.mjs: 0 sites cannot be checked, the allowlist lists 1",
+      "allowlist line 5: no reason. Write the row as `<file> <count> <reason>` or `exclude <path prefix> <reason>`.",
+      "allowlist excludes gone/ (nothing is here), which matches no tracked source. Remove the row, or correct the prefix if the files moved.",
+      `src/b.mjs:1: Cannot query field "zzzz" on type "User". ${OPERATION_FIX}`,
+      "src/b.mjs: 0 sites cannot be checked, the allowlist lists 1. Set the count in the allowlist row to 0, or remove the row.",
     ],
   );
 });
@@ -248,7 +252,7 @@ test("the log holds one line per diagnostic and one annotation per failure", () 
   assert.equal(stderr, "");
   assert.equal(
     stdout,
-    '1 operations validated, 0 unparsed, across 1 files\n::error::src/a.mjs:1: Cannot query field "zzzz" on type "User".\n',
+    `1 operations validated, 0 unparsed, across 1 files\n::error::src/a.mjs:1: Cannot query field "zzzz" on type "User". ${OPERATION_FIX}\n`,
   );
 });
 

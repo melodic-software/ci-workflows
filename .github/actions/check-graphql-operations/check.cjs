@@ -35,6 +35,12 @@ const PY_QUOTE = /[A-Za-z]{0,2}(?:"""|'''|"|')/y;
 const PY_END = /[ \t]*(?:#.*)?(?:\r?\n|$)/y;
 const PY_CLOSE_PAREN = /(?:[ \t\f\v]|(?:#[^\r\n]*)?\r?\n)*\)[ \t]*(?:#.*)?(?:\r?\n|$)/y;
 const PLACEHOLDER = "interpolated";
+const OPERATION_FIX =
+  "Correct the operation. If GitHub's published schema already allows it, refresh schemas/github/schema.docs.graphql.gz in ci-workflows as .github/actions/check-graphql-operations/action.yml there says. An allowlist row is not a fix.";
+const UNREADABLE_FIX =
+  "Write each operation that the log lists for this file as one string literal that starts with `query` or `mutation`. Raising the count is not a fix for an operation that can be written that way.";
+const ROW_FORMAT =
+  "Write the row as `<file> <count> <reason>` or `exclude <path prefix> <reason>`.";
 const SELECTION = "__typename";
 
 const GIT_ENV = {
@@ -61,10 +67,10 @@ function readAllowlist(text) {
     const line = raw.replace(/#.*/, "").trim();
     if (!line) return;
     const [key, value, ...reason] = line.split(/\s+/);
-    if (reason.length === 0) errors.push(`allowlist line ${n + 1}: no reason`);
+    if (reason.length === 0) errors.push(`allowlist line ${n + 1}: no reason. ${ROW_FORMAT}`);
     else if (key === "exclude") excluded.set(value, reason.join(" "));
     else if (/^\d+$/.test(value)) counts.set(key, Number(value));
-    else errors.push(`allowlist line ${n + 1}: the second field is not a count`);
+    else errors.push(`allowlist line ${n + 1}: the second field is not a count. ${ROW_FORMAT}`);
   });
   return { excluded, counts, errors };
 }
@@ -526,6 +532,14 @@ function loadSchema(file = SCHEMA) {
   });
 }
 
+function countFailure(file, have, want) {
+  const fix =
+    have > want
+      ? UNREADABLE_FIX
+      : `Set the count in the allowlist row to ${have}${have === 0 ? ", or remove the row" : ""}.`;
+  return `${file}: ${have} sites cannot be checked, the allowlist lists ${want}. ${fix}`;
+}
+
 function check({ root, paths, schema, allowlist = "" }) {
   const listed = readAllowlist(allowlist);
   const failures = [...listed.errors];
@@ -534,7 +548,9 @@ function check({ root, paths, schema, allowlist = "" }) {
   const all = trackedSources(root, paths);
   for (const [prefix, reason] of listed.excluded) {
     if (!all.some((file) => file.startsWith(prefix))) {
-      failures.push(`allowlist excludes ${prefix} (${reason}), which matches no tracked source`);
+      failures.push(
+        `allowlist excludes ${prefix} (${reason}), which matches no tracked source. Remove the row, or correct the prefix if the files moved.`,
+      );
     }
   }
   const found = new Map();
@@ -564,7 +580,7 @@ function check({ root, paths, schema, allowlist = "" }) {
     if (count > 0) found.set(file, count);
     for (const operation of checked) {
       for (const message of operation.errors) {
-        failures.push(`${file}:${operation.line}: ${message}`);
+        failures.push(`${file}:${operation.line}: ${message} ${OPERATION_FIX}`);
       }
     }
     validated += checked.length - syntax.length;
@@ -575,7 +591,7 @@ function check({ root, paths, schema, allowlist = "" }) {
     const have = found.get(file) ?? 0;
     const want = listed.counts.get(file) ?? 0;
     if (have !== want) {
-      failures.push(`${file}: ${have} sites cannot be checked, the allowlist lists ${want}`);
+      failures.push(countFailure(file, have, want));
     }
   }
   diagnostics.push(
@@ -604,7 +620,9 @@ function main(argv) {
   const root = path.resolve(options.root);
   const file = options.allowlist && path.resolve(root, options.allowlist);
   if (file && !fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) {
-    printLine(`::error::allowlist ${options.allowlist} is not a regular file`);
+    printLine(
+      `::error::allowlist ${options.allowlist} is not a regular file. Commit the list at that path as a file, or correct the \`allowlist\` input. A symlink is not a fix.`,
+    );
     return 1;
   }
   const allowlist = file ? fs.readFileSync(file, "utf8") : "";
