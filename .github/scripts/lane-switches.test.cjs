@@ -23,17 +23,21 @@ const STOPPED_BY_THE_BROKER = ["review-pull-request.yml, job publish-pipeline-ve
 const CONTEXT_PATH = /\b(?:github|inputs|needs|steps|vars|env|runner)(?:\.[\w-]+)+/gu;
 const STATUS_FUNCTION = /\b(?:always|cancelled|failure|success)\(\)/u;
 
-const readSources = () =>
+const SOURCES = Object.freeze(
   Object.fromEntries(
     fs
       .readdirSync(WORKFLOWS)
       .filter((file) => file.endsWith(".yml"))
       .map((file) => [file, fs.readFileSync(path.join(WORKFLOWS, file), "utf8")]),
-  );
+  ),
+);
+const parsed = new Map();
+const parseOnce = (source) => {
+  if (!parsed.has(source)) parsed.set(source, parseWorkflow(source));
+  return parsed.get(source);
+};
 const parseAll = (sources) =>
-  Object.fromEntries(
-    Object.entries(sources).map(([file, source]) => [file, parseWorkflow(source)]),
-  );
+  Object.fromEntries(Object.entries(sources).map(([file, source]) => [file, parseOnce(source)]));
 const needsOf = (job) => [job.needs ?? []].flat();
 const stepsOf = (job) => job.steps ?? [];
 const conditionOf = ({ if: condition = "true" }) => String(condition);
@@ -187,24 +191,21 @@ const problemsOf = (sources, stoppedByTheBroker = STOPPED_BY_THE_BROKER) => {
 };
 
 const withChange = (file, from, to) => {
-  const sources = readSources();
-  assert.ok(sources[file].includes(from), `${file}: ${from}`);
-  return { ...sources, [file]: sources[file].replace(from, () => to) };
+  assert.ok(SOURCES[file].includes(from), `${file}: ${from}`);
+  return { ...SOURCES, [file]: SOURCES[file].replace(from, () => to) };
 };
 const REPO_SWITCH = "vars.AUTOMATION_LANES_REPO_ENABLED == 'true'";
 const BOTH_SWITCHES = `vars.AUTOMATION_LANES_ENABLED == 'true' && ${REPO_SWITCH}`;
 
 test("both lane switches stop every agent, lane token and later job of a lane workflow", () => {
-  assert.deepEqual(problemsOf(readSources()), []);
+  assert.deepEqual(problemsOf(SOURCES), []);
 });
 
 test("only the review verdict goes on to the broker, which refuses its token when a switch is off", () => {
-  const [problem, ...others] = problemsOf(readSources(), []);
+  const [problem, ...others] = problemsOf(SOURCES, []);
   assert.deepEqual(others, []);
   assert.ok(problem.includes(STOPPED_BY_THE_BROKER[0]), problem);
-  const verdict = parseAll(readSources())["review-pull-request.yml"].jobs[
-    "publish-pipeline-verdict"
-  ];
+  const verdict = parseAll(SOURCES)["review-pull-request.yml"].jobs["publish-pipeline-verdict"];
   for (const step of stepsOf(verdict).filter(requestsLaneToken)) {
     assert.equal(step.with["allow-kill-switch-skip"], "true");
   }
@@ -283,7 +284,7 @@ jobs:
     const ref = root.startsWith("m") ? "@main" : "";
     const problemsWith = (condition) =>
       problemsOf({
-        ...readSources(),
+        ...SOURCES,
         "_new-stage.yml": laneThatCalls(`${root}.github/workflows/${AGENT}${ref}`, true),
         "new-lane.yml": laneThatCalls(`${root}.github/workflows/_new-stage.yml${ref}`, condition),
       });
@@ -336,7 +337,7 @@ const startsLane = ({ jobs }, contexts) => {
 };
 
 for (const [file, { automatic, refused }] of Object.entries(TRIGGERS)) {
-  const workflow = parseWorkflow(readSources()[file]);
+  const workflow = parseOnce(SOURCES[file]);
   const triggers = [DISPATCH, ...automatic, ...refused];
 
   test(`${file} accepts a manual run only when it is verified, and only its own automatic runs`, () => {
@@ -366,7 +367,7 @@ for (const [file, { automatic, refused }] of Object.entries(TRIGGERS)) {
 }
 
 test("each caller in this repository passes the verdict of verify-trigger", () => {
-  const calls = Object.entries(parseAll(readSources())).flatMap(([file, { jobs }]) =>
+  const calls = Object.entries(parseAll(SOURCES)).flatMap(([file, { jobs }]) =>
     Object.values(jobs)
       .filter((job) => Object.hasOwn(TRIGGERS, calledFile(job)))
       .map((job) => [file, job]),
@@ -382,7 +383,7 @@ test("each caller in this repository passes the verdict of verify-trigger", () =
 });
 
 test("a refused manual run does not enter the group where accepted unblock runs wait", () => {
-  const { jobs } = parseWorkflow(readSources()["on-pull-request-unblock.yml"]);
+  const { jobs } = parseOnce(SOURCES["on-pull-request-unblock.yml"]);
   const groupOf = ({ event, pullRequest }, proceed) =>
     evaluateTemplate(jobs["unblock-pull-request"].concurrency.group, {
       github: {

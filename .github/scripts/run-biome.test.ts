@@ -49,17 +49,17 @@ function repository(t: TestContext, standards: Readonly<Record<string, object>>)
     standardsDir,
     rules,
     env,
+    run: (...args: string[]) => runBiome({ rootDir, standardsDir, env, args }),
     readCall: () => JSON.parse(fs.readFileSync(call, "utf8")),
   };
 }
 
 test("layers the rules as CI does, passes the chosen files that CI checks and returns Biome's status", (t) => {
-  const { rootDir, standardsDir, rules, env, readCall } = repository(t, {
+  const { rootDir, rules, run, readCall } = repository(t, {
     "biome.json": {},
     "biome-complexity.json": {},
   });
-  const args = ["check", "--write", "--", ":(exclude)left-out.ts", ":!ignored.ts"];
-  assert.equal(runBiome({ rootDir, standardsDir, env, args }), 3);
+  assert.equal(run("check", "--write", "--", ":(exclude)left-out.ts", ":!ignored.ts"), 3);
   assert.deepEqual(readCall(), {
     args: ["check", "--write", "--no-errors-on-unmatched", "data.json", "kept.ts"],
     extends: [
@@ -75,17 +75,13 @@ test("layers the rules as CI does, passes the chosen files that CI checks and re
 });
 
 test("refuses to run without the standards rules or a command", (t) => {
-  const { rootDir, standardsDir, env } = repository(t, {});
-  assert.throws(
-    () => runBiome({ rootDir, standardsDir, env, args: ["check"] }),
-    /set STANDARDS_DIR/u,
-  );
-  assert.throws(() => runBiome({ rootDir, standardsDir, env, args: [] }), /^Error: Usage:/u);
+  const { run } = repository(t, {});
+  assert.throws(() => run("check"), /set STANDARDS_DIR/u);
+  assert.throws(() => run(), /^Error: Usage:/u);
 });
 
 test("refuses a path or a spaced option value before the separator instead of running on every file", (t) => {
-  const { rootDir, standardsDir, env, readCall } = repository(t, { "biome.json": {} });
-  const run = (...args: string[]) => runBiome({ rootDir, standardsDir, env, args });
+  const { run, readCall } = repository(t, { "biome.json": {} });
   assert.throws(() => run("format", "--write", "kept.ts"), /"kept\.ts" stands before "--"/u);
   assert.throws(() => run("format", "kept.ts"), /npm run biome -- .* \[-- <git pathspec>/u);
   assert.throws(() => run("search", "`a`", "--", "kept.ts"), /such as search, .* biome itself/u);
@@ -103,11 +99,11 @@ test("refuses a path or a spaced option value before the separator instead of ru
 });
 
 test("refuses the options that make Biome choose the files itself", (t) => {
-  const { rootDir, standardsDir, env, readCall } = repository(t, { "biome.json": {} });
+  const { run, readCall } = repository(t, { "biome.json": {} });
   for (const option of ["--staged", "--changed"]) {
     for (const paths of [[], ["--", "kept.ts"]]) {
       assert.throws(
-        () => runBiome({ rootDir, standardsDir, env, args: ["lint", option, ...paths] }),
+        () => run("lint", option, ...paths),
         new RegExp(
           `did not start Biome: ${option} .* Fix: .* leave out .* any other file\\. Not a fix: `,
           "u",
@@ -119,8 +115,7 @@ test("refuses the options that make Biome choose the files itself", (t) => {
 });
 
 test("refuses a pathspec that selects no file for Biome, and a separator with nothing after it", (t) => {
-  const { rootDir, standardsDir, env, readCall } = repository(t, { "biome.json": {} });
-  const run = (...args: string[]) => runBiome({ rootDir, standardsDir, env, args });
+  const { rootDir, run, readCall } = repository(t, { "biome.json": {} });
   const refusal = (pathspec: string) => ({
     message: new RegExp(`: no tracked file .* matches "${pathspec}"\\. Fix: `, "u"),
   });
@@ -148,8 +143,7 @@ test("refuses a pathspec that selects no file for Biome, and a separator with no
 });
 
 test("refuses a pathspec whose every file Biome ignores, even next to one that it checks", (t) => {
-  const { rootDir, standardsDir, env, readCall } = repository(t, { "biome.json": {} });
-  const run = (...args: string[]) => runBiome({ rootDir, standardsDir, env, args });
+  const { run, readCall } = repository(t, { "biome.json": {} });
   const refusal = /: Biome skips every file selected by "ignored\.ts"/u;
   assert.throws(() => run("format", "--write", "--", "kept.ts", "ignored.ts"), refusal);
   assert.throws(() => run("lint", "--", "ignored.ts", "kept.ts", ":!kept.ts"), refusal);

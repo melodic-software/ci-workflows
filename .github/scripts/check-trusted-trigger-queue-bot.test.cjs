@@ -1,18 +1,18 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const path = require("node:path");
 const test = require("node:test");
-const { pathToFileURL } = require("node:url");
 
-const moduleUrl = (name) =>
-  pathToFileURL(path.join(__dirname, "..", "actions", "check-trusted-trigger", name)).href;
+const {
+  RUN_ID,
+  SHA_MAIN,
+  createFakeGitHub,
+  moduleUrl,
+} = require("./check-trusted-trigger-fixtures.cjs");
 
 const MERGE_QUEUE_BOT_ID = 118344674;
 const HUMAN_ID = 101;
 const STRANGER_ID = 999901;
-const SHA_MAIN = "1".repeat(40);
-const RUN_ID = "50000001";
 const QUEUE_BRANCH = `gh-readonly-queue/main/pr-7-${SHA_MAIN}`;
 const REPOSITORY = {
   full_name: "acme/repo",
@@ -54,16 +54,17 @@ async function reasonFor({ actorId = MERGE_QUEUE_BOT_ID, ...input }) {
   const { GitHubError } = await import(moduleUrl("github-client.mjs"));
   const { Stop } = await import(moduleUrl("pull-checks.mjs"));
   const runAttempt = input.runAttempt ?? "1";
+  const { workflow_run: upstream } = input.event;
   const routes = {
-    "/repos/acme/repo/git/ref/heads/main": {
+    "GET /repos/acme/repo/git/ref/heads/main": {
       ref: "refs/heads/main",
       object: { sha: SHA_MAIN },
     },
-    [`/repos/acme/repo/compare/${SHA_MAIN}...${SHA_MAIN}`]: {
+    [`GET /repos/acme/repo/compare/${SHA_MAIN}...${SHA_MAIN}`]: {
       status: "identical",
     },
-    "/repos/acme/repo/actions/runs/9001": input.event.workflow_run,
-    [`/repos/acme/repo/actions/runs/${RUN_ID}`]: {
+    ...(upstream && { "GET /repos/acme/repo/actions/runs/9001": upstream }),
+    [`GET /repos/acme/repo/actions/runs/${RUN_ID}`]: {
       id: Number(RUN_ID),
       run_attempt: Number(runAttempt),
       triggering_actor: { id: actorId },
@@ -71,10 +72,7 @@ async function reasonFor({ actorId = MERGE_QUEUE_BOT_ID, ...input }) {
   };
   try {
     const { reason } = await evaluateActors({
-      github: async (_method, apiPath) => {
-        if (!routes[apiPath]) throw new GitHubError(404, apiPath);
-        return structuredClone(routes[apiPath]);
-      },
+      github: createFakeGitHub(routes, { GitHubError }),
       repository: REPOSITORY.full_name,
       list: { ids: new Set([HUMAN_ID]), humans: new Set([HUMAN_ID]) },
       deniedIds: new Set(),

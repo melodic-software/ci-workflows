@@ -6,6 +6,7 @@ import { test } from "node:test";
 
 import temporaryDirectories from "../../scripts/temporary-directories.cjs";
 import workflowYaml from "../../scripts/workflow-yaml.cjs";
+import { writeFiles } from "../check-static-analysis/git-fixture.mjs";
 
 const ACTION = import.meta.dirname;
 const VERSION = workflowYaml.parseWorkflow(fs.readFileSync(path.join(ACTION, "action.yml"), "utf8"))
@@ -20,11 +21,7 @@ function pyproject(requiresPython) {
 
 function project(files) {
   const cwd = temporaryDirectories.makeTemporaryDirectory("ruff-action-");
-  for (const [name, content] of Object.entries(files)) {
-    const file = path.join(cwd, name);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, content);
-  }
+  writeFiles(cwd, files);
   return cwd;
 }
 

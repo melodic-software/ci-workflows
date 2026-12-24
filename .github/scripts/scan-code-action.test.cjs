@@ -80,6 +80,19 @@ function makeRulesRepository(dir) {
   return { repository, commit: git("rev-parse", "HEAD") };
 }
 
+let rulesSource;
+function sharedRulesSource() {
+  if (!rulesSource) {
+    const { repository, commit } = makeRulesRepository(makeTemporaryDirectory("scan-code-rules-"));
+    rulesSource = {
+      repository,
+      commit,
+      digest: selectedRulesDigest(repository, commit),
+    };
+  }
+  return rulesSource;
+}
+
 function runScan({
   body = report(),
   exitCode = 0,
@@ -135,7 +148,7 @@ done
 `,
     { mode: 0o755 },
   );
-  const { repository, commit } = makeRulesRepository(dir);
+  const { repository, commit, digest } = sharedRulesSource();
   const result = spawnSync("bash", [path.join(ACTION_DIR, "scan.sh")], {
     cwd: at("workspace"),
     encoding: "utf8",
@@ -156,7 +169,7 @@ done
       SHA256_ARM64: "0".repeat(64),
       RULES_URL: `file://${repository}`,
       RULES_COMMIT: commit,
-      RULES_SHA256: selectedRulesDigest(repository, commit),
+      RULES_SHA256: digest,
       TIME_LIMIT: "30s",
       ...env,
     },

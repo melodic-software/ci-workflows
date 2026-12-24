@@ -13,6 +13,7 @@ const {
 } = require("./run-shell-tests.ts");
 const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { flattenSteps } = require("./verify-actions-lock.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
@@ -21,8 +22,6 @@ const LANE_WORKFLOW = ".github/workflows/pr-require-checks.yml";
 const LANE = "selector-contract";
 const TEST_FILE = /(?:[-_.]test\.(?:[cm]?[jt]sx?|sh|bash|ps1|py)|(?:^|\/)test_\w+\.py)$/u;
 const TEST_ROOTS = [".github/actions", ".github/scripts"];
-
-const flattenSteps = (steps) => steps.flatMap((step) => step.parallel ?? [step]);
 
 const readWorkflow = (file) => parseWorkflow(fs.readFileSync(path.join(REPO_ROOT, file), "utf8"));
 
