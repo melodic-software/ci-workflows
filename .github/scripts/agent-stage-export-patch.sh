@@ -1,15 +1,29 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-: "${GITHUB_OUTPUT?}" "${RUNNER_TEMP?}" "${STAGE?}" "${LEG_ID?}" "${RUN_ATTEMPT?}"
+: "${GITHUB_OUTPUT?}" "${RUNNER_TEMP?}" "${STAGE?}" "${LEG_ID?}" "${RUN_ATTEMPT?}" "${BASE_SHA?}"
 rm -rf .automation-context
-tmp_index="$RUNNER_TEMP/automation-index-${STAGE}-${LEG_ID}-${RUN_ATTEMPT}"
-cp .git/index "$tmp_index"
-GIT_INDEX_FILE="$tmp_index" git add -A
+
+# The agent can write to .git, and git runs what it plants there:
+# https://code.claude.com/docs/en/sandbox-reference
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+isolated="$RUNNER_TEMP/automation-export-${STAGE}-${LEG_ID}-${RUN_ATTEMPT}"
+rm -rf "$isolated"
+git init --quiet --bare --template= "$isolated"
+mkdir -p "$isolated/objects/info"
+printf '%s\n' "$PWD/.git/objects" >"$isolated/objects/info/alternates"
+
+git_isolated() {
+  git --git-dir="$isolated" --work-tree="$PWD" \
+    -c core.bare=false -c core.hooksPath=/dev/null -c gc.auto=0 -c maintenance.auto=false "$@"
+}
+
 patch_name="automation-patch-${STAGE}-${LEG_ID}-${RUN_ATTEMPT}.patch"
 patch_path="$RUNNER_TEMP/$patch_name"
-GIT_INDEX_FILE="$tmp_index" git diff --cached --binary "${BASE_SHA:-HEAD}" >"$patch_path"
-rm -f "$tmp_index"
+git_isolated read-tree "$BASE_SHA"
+git_isolated add -A
+git_isolated diff --cached --binary "$BASE_SHA" >"$patch_path"
+rm -rf "$isolated"
 if [[ -s "$patch_path" ]]; then
   printf 'artifact-name=%s\nartifact-path=%s\n' "$patch_name" "$patch_path" >>"$GITHUB_OUTPUT"
 fi
