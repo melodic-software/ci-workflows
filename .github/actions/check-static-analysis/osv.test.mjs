@@ -3,20 +3,10 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { after, before, test } from "node:test";
+import { test } from "node:test";
 
-import { writePinnedTool } from "./git-fixture.mjs";
+import { initFixtureRepo, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
-
-const EMPTY_GIT_CONFIG = path.join(os.tmpdir(), `sa-osv-gitconfig-${String(process.pid)}`);
-
-before(() => {
-  fs.writeFileSync(EMPTY_GIT_CONFIG, "", "utf8");
-});
-
-after(() => {
-  fs.rmSync(EMPTY_GIT_CONFIG, { force: true });
-});
 
 function createFakeOsvBin(logFile) {
   const binDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-osv-bin-"));
@@ -98,27 +88,19 @@ process.exit(results.length > 0 ? 1 : 0);
 }
 
 function createGitFixture(files) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-osv-repo-"));
+  const { dir, gitEnv } = initFixtureRepo(files);
   const logFile = path.join(dir, ".osv-invocations.log");
   const binDir = createFakeOsvBin(logFile);
-  const env = {
-    ...process.env,
-    PATH: `${binDir}:${process.env.PATH || ""}`,
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: EMPTY_GIT_CONFIG,
-    GIT_AUTHOR_NAME: "Test",
-    GIT_AUTHOR_EMAIL: "test@example.com",
-    GIT_COMMITTER_NAME: "Test",
-    GIT_COMMITTER_EMAIL: "test@example.com",
+  const env = { ...gitEnv, PATH: `${binDir}:${gitEnv.PATH ?? ""}` };
+  const stage = (changes) => {
+    for (const [file, content] of Object.entries(changes)) {
+      if (content === null) fs.rmSync(path.join(dir, file));
+      else fs.writeFileSync(path.join(dir, file), content, "utf8");
+    }
+    execFileSync("git", ["add", "-A", "--", ...Object.keys(changes)], { cwd: dir, env });
   };
-  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: dir, env });
-  for (const [rel, content] of Object.entries(files)) {
-    const abs = path.join(dir, rel);
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    fs.writeFileSync(abs, content, "utf8");
-  }
-  execFileSync("git", ["add", "."], { cwd: dir, env });
-  execFileSync("git", ["commit", "-q", "-m", "base"], { cwd: dir, env });
+  const scan = (options) =>
+    runStaticAnalysisCheck({ tool: "osv-scanner", rootDir: dir, mode: "auto", env, ...options });
   const readInvocations = () =>
     fs.existsSync(logFile)
       ? fs.readFileSync(logFile, "utf8").trim().split("\n").filter(Boolean)
@@ -128,7 +110,7 @@ function createGitFixture(files) {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(binDir, { recursive: true, force: true });
   };
-  return { dir, env, readInvocations, resetInvocations, cleanup };
+  return { dir, stage, scan, readInvocations, resetInvocations, cleanup };
 }
 
 test("osv-scanner auto mode skips base scan when no lockfiles changed and emits advisory-only findings", () => {
@@ -137,19 +119,9 @@ test("osv-scanner auto mode skips base scan when no lockfiles changed and emits 
     "README.md": "# initial\n",
   });
   try {
-    fs.writeFileSync(path.join(fixture.dir, "README.md"), "# updated docs only\n", "utf8");
-    execFileSync("git", ["add", "README.md"], {
-      cwd: fixture.dir,
-      env: fixture.env,
-    });
+    fixture.stage({ "README.md": "# updated docs only\n" });
 
-    const result = runStaticAnalysisCheck({
-      tool: "osv-scanner",
-      rootDir: fixture.dir,
-      mode: "auto",
-      baseRef: "main",
-      env: fixture.env,
-    });
+    const result = fixture.scan({ baseRef: "main" });
     assert.equal(result.ok, true);
     assert.equal(result.blockingFindings.length, 0);
     assert.equal(result.advisoryFindings.length, 1);
@@ -171,23 +143,11 @@ test("osv-scanner auto mode blocks new CVEs on changed lockfiles and keeps uncha
     "sub/requirements.txt": "vuln-requests==1.0.0#GHSA-9999-8888-7777\n",
   });
   try {
-    fs.writeFileSync(
-      path.join(fixture.dir, "requirements.txt"),
-      "vuln-urllib3==1.0.0#GHSA-1111-2222-3333\nsafe-pkg==2.0.0\n",
-      "utf8",
-    );
-    execFileSync("git", ["add", "requirements.txt"], {
-      cwd: fixture.dir,
-      env: fixture.env,
+    fixture.stage({
+      "requirements.txt": "vuln-urllib3==1.0.0#GHSA-1111-2222-3333\nsafe-pkg==2.0.0\n",
     });
 
-    const unchangedCount = runStaticAnalysisCheck({
-      tool: "osv-scanner",
-      rootDir: fixture.dir,
-      mode: "auto",
-      baseRef: "main",
-      env: fixture.env,
-    });
+    const unchangedCount = fixture.scan({ baseRef: "main" });
     assert.equal(unchangedCount.ok, true);
     assert.equal(unchangedCount.blockingFindings.length, 0);
     assert.equal(unchangedCount.advisoryFindings.length, 2);
@@ -198,23 +158,12 @@ test("osv-scanner auto mode blocks new CVEs on changed lockfiles and keeps uncha
     );
 
     fixture.resetInvocations();
-    fs.writeFileSync(
-      path.join(fixture.dir, "requirements.txt"),
-      "vuln-urllib3==1.0.0#GHSA-1111-2222-3333\nvuln-cryptography==1.0.0#GHSA-4444-5555-6666\n",
-      "utf8",
-    );
-    execFileSync("git", ["add", "requirements.txt"], {
-      cwd: fixture.dir,
-      env: fixture.env,
+    fixture.stage({
+      "requirements.txt":
+        "vuln-urllib3==1.0.0#GHSA-1111-2222-3333\nvuln-cryptography==1.0.0#GHSA-4444-5555-6666\n",
     });
 
-    const regressed = runStaticAnalysisCheck({
-      tool: "osv-scanner",
-      rootDir: fixture.dir,
-      mode: "auto",
-      baseRef: "main",
-      env: fixture.env,
-    });
+    const regressed = fixture.scan({ baseRef: "main" });
     assert.equal(regressed.ok, false);
     assert.deepEqual(
       regressed.blockingFindings.map(({ file, code }) => [file, code]),
@@ -238,23 +187,9 @@ test("osv-scanner auto mode blocks newly added vulnerable lockfiles and honors m
     "README.md": "# no lockfiles on base\n",
   });
   try {
-    fs.writeFileSync(
-      path.join(addedFixture.dir, "requirements.txt"),
-      "vuln-urllib3==1.0.0#GHSA-1111-2222-3333\n",
-      "utf8",
-    );
-    execFileSync("git", ["add", "requirements.txt"], {
-      cwd: addedFixture.dir,
-      env: addedFixture.env,
-    });
+    addedFixture.stage({ "requirements.txt": "vuln-urllib3==1.0.0#GHSA-1111-2222-3333\n" });
 
-    const added = runStaticAnalysisCheck({
-      tool: "osv-scanner",
-      rootDir: addedFixture.dir,
-      mode: "auto",
-      baseRef: "main",
-      env: addedFixture.env,
-    });
+    const added = addedFixture.scan({ baseRef: "main" });
     assert.equal(added.ok, false);
     assert.equal(added.blockingFindings.length, 1);
     assert.equal(added.blockingFindings[0]?.file, "requirements.txt");
@@ -276,19 +211,9 @@ test("osv-scanner auto mode blocks newly added vulnerable lockfiles and honors m
     "README.md": "# initial\n",
   });
   try {
-    fs.writeFileSync(path.join(ceilingFixture.dir, "README.md"), "# docs only\n", "utf8");
-    execFileSync("git", ["add", "README.md"], {
-      cwd: ceilingFixture.dir,
-      env: ceilingFixture.env,
-    });
+    ceilingFixture.stage({ "README.md": "# docs only\n" });
 
-    const exceeded = runStaticAnalysisCheck({
-      tool: "osv-scanner",
-      rootDir: ceilingFixture.dir,
-      mode: "auto",
-      baseRef: "main",
-      env: ceilingFixture.env,
-    });
+    const exceeded = ceilingFixture.scan({ baseRef: "main" });
     assert.equal(exceeded.ok, false);
     assert.equal(exceeded.blockingFindings.length, 1);
     assert.equal(ceilingFixture.readInvocations().length, 1);
@@ -302,37 +227,21 @@ test("osv-scanner enforcing mode blocks all findings with or without baseRef and
     "requirements.txt": "vuln-urllib3==1.0.0#GHSA-1111-2222-3333\n",
   });
   try {
-    const withBase = runStaticAnalysisCheck({
-      tool: "osv-scanner",
-      rootDir: fixture.dir,
-      mode: "enforcing",
-      baseRef: "main",
-      env: fixture.env,
-    });
+    const withBase = fixture.scan({ mode: "enforcing", baseRef: "main" });
     assert.equal(withBase.ok, false);
     assert.equal(withBase.blockingFindings.length, 1);
     assert.equal(withBase.advisoryFindings.length, 0);
     assert.equal(fixture.readInvocations().length, 1);
 
     fixture.resetInvocations();
-    const withoutBase = runStaticAnalysisCheck({
-      tool: "osv-scanner",
-      rootDir: fixture.dir,
-      mode: "enforcing",
-      env: fixture.env,
-    });
+    const withoutBase = fixture.scan({ mode: "enforcing" });
     assert.equal(withoutBase.ok, false);
     assert.equal(withoutBase.blockingFindings.length, 1);
     assert.equal(withoutBase.advisoryFindings.length, 0);
     assert.equal(fixture.readInvocations().length, 1);
 
     fixture.resetInvocations();
-    const autoWithoutBase = runStaticAnalysisCheck({
-      tool: "osv-scanner",
-      rootDir: fixture.dir,
-      mode: "auto",
-      env: fixture.env,
-    });
+    const autoWithoutBase = fixture.scan();
     assert.equal(autoWithoutBase.ok, true);
     assert.equal(autoWithoutBase.blockingFindings.length, 0);
     assert.equal(autoWithoutBase.advisoryFindings.length, 1);
@@ -343,18 +252,12 @@ test("osv-scanner enforcing mode blocks all findings with or without baseRef and
 });
 
 test("osv-scanner auto mode blocks a new finding on a go.mod with no other lockfile", () => {
-  const { dir, env, cleanup } = createGitFixture({
+  const { dir, scan, cleanup } = createGitFixture({
     "go.mod": "module example.com/demo\n",
   });
   try {
     fs.appendFileSync(path.join(dir, "go.mod"), "vuln-go#GO-2026-0001\n");
-    const result = runStaticAnalysisCheck({
-      tool: "osv-scanner",
-      rootDir: dir,
-      mode: "auto",
-      baseRef: "HEAD",
-      env,
-    });
+    const result = scan({ baseRef: "HEAD" });
     assert.equal(result.skipped, false);
     assert.deepEqual(
       result.blockingFindings.map(({ file, code }) => [file, code]),
@@ -366,20 +269,10 @@ test("osv-scanner auto mode blocks a new finding on a go.mod with no other lockf
 });
 
 function osvAfter(baseFiles, changedFiles, mode = "auto") {
-  const { dir, env, cleanup } = createGitFixture(baseFiles);
+  const { stage, scan, cleanup } = createGitFixture(baseFiles);
   try {
-    for (const [file, content] of Object.entries(changedFiles)) {
-      if (content === null) fs.rmSync(path.join(dir, file));
-      else fs.writeFileSync(path.join(dir, file), content);
-    }
-    execFileSync("git", ["add", "-A"], { cwd: dir, env });
-    return runStaticAnalysisCheck({
-      tool: "osv-scanner",
-      rootDir: dir,
-      mode,
-      baseRef: "HEAD",
-      env,
-    });
+    stage(changedFiles);
+    return scan({ mode, baseRef: "HEAD" });
   } finally {
     cleanup();
   }
@@ -436,32 +329,20 @@ for (const mode of ["auto", "enforcing"]) {
     [".gitignore", "requirements.txt\n"],
   ]) {
     test(`osv-scanner ${mode} mode blocks a new vulnerability that the same change hides with ${file}`, (t) => {
-      const fixture = createGitFixture({ "requirements.txt": "safe==1.0.0\n" });
-      t.after(fixture.cleanup);
-      const write = (name, text) => fs.writeFileSync(path.join(fixture.dir, name), text, "utf8");
-      const judge = () => {
-        execFileSync("git", ["add", "-A", "--", file, "requirements.txt"], {
-          cwd: fixture.dir,
-          env: fixture.env,
-        });
-        return runStaticAnalysisCheck({
-          tool: "osv-scanner",
-          rootDir: fixture.dir,
-          mode,
-          baseRef: "HEAD",
-          env: fixture.env,
-        });
-      };
-      write(file, content);
-      write("requirements.txt", "vuln-urllib3==1.0.0#GHSA-1111-2222-3333\n");
-      const together = judge();
+      const { stage, scan, cleanup } = createGitFixture({ "requirements.txt": "safe==1.0.0\n" });
+      t.after(cleanup);
+      stage({
+        [file]: content,
+        "requirements.txt": "vuln-urllib3==1.0.0#GHSA-1111-2222-3333\n",
+      });
+      const together = scan({ mode, baseRef: "HEAD" });
       assert.deepEqual(
         together.blockingFindings.map((item) => [item.file, item.code]),
         [["requirements.txt", "GHSA-1111-2222-3333"]],
       );
 
-      write("requirements.txt", "safe==1.0.0\n");
-      assert.equal(judge().ok, true, `${file} merges alone`);
+      stage({ "requirements.txt": "safe==1.0.0\n" });
+      assert.equal(scan({ mode, baseRef: "HEAD" }).ok, true, `${file} merges alone`);
     });
   }
 }
@@ -471,23 +352,11 @@ for (const mode of ["auto", "enforcing"]) {
     const OLD = "vuln-urllib3==1.0.0#GHSA-1111-2222-3333\n";
     const NEW = "vuln-other==1.0.0#GHSA-4444-5555-6666\n";
     const ignoring = (...ids) => ids.map((id) => `[[IgnoredVulns]]\nid = "${id}"\n`).join("");
-    const fixture = createGitFixture({ "requirements.txt": OLD });
-    t.after(fixture.cleanup);
+    const { stage, scan, cleanup } = createGitFixture({ "requirements.txt": OLD });
+    t.after(cleanup);
     const judge = (files) => {
-      for (const [name, text] of Object.entries(files)) {
-        fs.writeFileSync(path.join(fixture.dir, name), text, "utf8");
-      }
-      execFileSync("git", ["add", "--", ...Object.keys(files)], {
-        cwd: fixture.dir,
-        env: fixture.env,
-      });
-      return runStaticAnalysisCheck({
-        tool: "osv-scanner",
-        rootDir: fixture.dir,
-        mode,
-        baseRef: "HEAD",
-        env: fixture.env,
-      });
+      stage(files);
+      return scan({ mode, baseRef: "HEAD" });
     };
     const alone = judge({
       "osv-scanner.toml": ignoring("GHSA-1111-2222-3333"),

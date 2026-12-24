@@ -6,6 +6,8 @@ action_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid
+export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
 
 mkdir -- "$work/bin" "$work/noisy-bin"
 cat >"$work/bin/gitleaks" <<'FAKE'
@@ -29,14 +31,18 @@ FAKE
 chmod +x -- "$work/bin/gitleaks" "$work/noisy-bin/git"
 : >"$work/config.toml"
 
-origin="$work/origin"
-git -c init.defaultBranch=main init -q "$origin"
-git -C "$origin" config uploadpack.allowFilter true
-git -C "$origin" config uploadpack.allowAnySHA1InWant true
+init_origin() {
+  origin="$1"
+  git -c init.defaultBranch=main init -q "$origin"
+  git -C "$origin" config uploadpack.allowFilter true
+  git -C "$origin" config uploadpack.allowAnySHA1InWant true
+}
+
+init_origin "$work/origin"
 for text in base first second; do
   printf '%s\n' "$text" >"$origin/file"
   git -C "$origin" add file
-  git -C "$origin" -c user.name=t -c user.email=t@example.invalid commit -qm "$text"
+  git -C "$origin" commit -qm "$text"
 done
 base_sha="$(git -C "$origin" rev-parse HEAD~2)"
 clone="$work/clone"
@@ -68,11 +74,8 @@ if [[ $status != 0 || $output == *'not our ref'* ]] || ! cmp -s "$work/whole-his
 fi
 
 new_origin() {
-  origin="$work/$1"
+  init_origin "$work/$1"
   clone="$work/$1-clone"
-  git -c init.defaultBranch=main init -q "$origin"
-  git -C "$origin" config uploadpack.allowFilter true
-  git -C "$origin" config uploadpack.allowAnySHA1InWant true
   commit_files original 100
   git -C "$origin" branch branch
 }
@@ -80,11 +83,11 @@ commit_files() {
   local number
   for ((number = 1; number <= $2; number++)); do printf '%s %s\n' "$1" "$number" >"$origin/file$number"; done
   git -C "$origin" add -A
-  git -C "$origin" -c user.name=t -c user.email=t@example.invalid commit -qm "$1"
+  git -C "$origin" commit -qm "$1"
 }
 merge_with_conflicts() {
   local status=0
-  git -C "$origin" -c user.name=t -c user.email=t@example.invalid merge "$1" >/dev/null || status=$?
+  git -C "$origin" merge "$1" >/dev/null || status=$?
   [[ $status == 1 ]]
 }
 expect_whole_history_read() {
@@ -161,16 +164,16 @@ for branch in second third; do
   git -C "$origin" checkout -q -b "$branch" main
   printf 'from %s\n' "$branch" >"$origin/$branch"
   git -C "$origin" add -A
-  git -C "$origin" -c user.name=t -c user.email=t@example.invalid commit -qm "$branch"
+  git -C "$origin" commit -qm "$branch"
 done
 git -C "$origin" checkout -q branch
 printf 'original 1\nfrom branch\n' >"$origin/file1"
-git -C "$origin" -c user.name=t -c user.email=t@example.invalid commit -qam branch
-git -C "$origin" -c user.name=t -c user.email=t@example.invalid merge -q --no-commit second third >/dev/null
+git -C "$origin" commit -qam branch
+git -C "$origin" merge -q --no-commit second third >/dev/null
 printf 'added first\noriginal 1\nfrom branch\n-- added last\n++ added last\n' >"$origin/file1"
 printf 'added file\n' >"$origin/a \"quoted\" name"
 git -C "$origin" add -A
-git -C "$origin" -c user.name=t -c user.email=t@example.invalid commit -qm merge
+git -C "$origin" commit -qm merge
 git clone -q --no-checkout --branch branch --filter=blob:none "file://$origin" "$clone"
 scan "$work/bin:$PATH"
 wanted='diff --git "a/a \"quoted\" name" "b/a \"quoted\" name"
@@ -194,7 +197,7 @@ if [[ $status != 0 || "$(<"$work/history-read")" != *"$wanted" || "$(grep -c '^+
 fi
 printf 'later\n' >"$origin/later"
 git -C "$origin" add -A
-git -C "$origin" -c user.name=t -c user.email=t@example.invalid commit -qm later
+git -C "$origin" commit -qm later
 git -C "$clone" fetch -q origin branch
 LOG_OPTS='-1 FETCH_HEAD' scan "$work/bin:$PATH"
 if [[ $status != 0 ]] || ! git -C "$origin" log -p -1 | cmp -s - "$work/history-read"; then

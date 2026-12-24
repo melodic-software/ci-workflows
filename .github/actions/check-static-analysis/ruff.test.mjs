@@ -3,45 +3,11 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { after, before, test } from "node:test";
+import { test } from "node:test";
 
+import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { parseRequiresPythonTargetVersion, resolveRuffInvocation } from "./tools/ruff.mjs";
-
-const EMPTY_GIT_CONFIG = path.join(os.tmpdir(), `sa-ruff-gitconfig-${String(process.pid)}`);
-
-before(() => {
-  fs.writeFileSync(EMPTY_GIT_CONFIG, "", "utf8");
-});
-
-after(() => {
-  fs.rmSync(EMPTY_GIT_CONFIG, { force: true });
-});
-
-function initFixtureRepo(files) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-"));
-  const gitEnv = {
-    ...process.env,
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: EMPTY_GIT_CONFIG,
-    GIT_AUTHOR_NAME: "Test",
-    GIT_AUTHOR_EMAIL: "test@example.com",
-    GIT_COMMITTER_NAME: "Test",
-    GIT_COMMITTER_EMAIL: "test@example.com",
-  };
-  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: dir, env: gitEnv });
-  for (const [rel, content] of Object.entries(files)) {
-    const abs = path.join(dir, rel);
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    fs.writeFileSync(abs, content, "utf8");
-  }
-  execFileSync("git", ["add", "."], { cwd: dir, env: gitEnv });
-  execFileSync("git", ["commit", "-q", "-m", "base"], {
-    cwd: dir,
-    env: gitEnv,
-  });
-  return { dir, gitEnv };
-}
 
 test("parseRequiresPythonTargetVersion maps PEP 440 [project].requires-python floors to Ruff target versions", () => {
   const cases = [
@@ -88,63 +54,49 @@ test("ruff without a ruff on PATH runs the version the ruff action pins", (t) =>
   assert.deepEqual(resolveRuffInvocation(bin, "", { PATH: bin }).cmd, ["uvx", `ruff@${pinned}`]);
 });
 
-test("ruff derives --target-version from pyproject.toml unless config chain sets target-version", () => {
+test("ruff derives --target-version from pyproject.toml unless config chain sets target-version", (t) => {
   const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-pyver-"));
-  try {
-    fs.writeFileSync(
-      path.join(repoDir, "pyproject.toml"),
-      '[project]\nname = "demo"\nrequires-python = ">=3.14"\n',
-      "utf8",
-    );
-    fs.writeFileSync(path.join(repoDir, "ruff.toml"), '[lint]\nselect = ["I"]\n', "utf8");
-    assert.equal(resolveRuffInvocation(repoDir, "", process.env).targetVersion, "py314");
-
-    for (const spelling of [
-      'target-version = "py310"\n',
-      '"target-version" = "py310"\n',
-      "'target-version' = 'py310'\n",
-      'target-version = """py310"""\n',
-    ]) {
-      fs.writeFileSync(
-        path.join(repoDir, "ruff.toml"),
-        `${spelling}[lint]\nselect = ["I"]\n`,
-        "utf8",
-      );
-      assert.equal(resolveRuffInvocation(repoDir, "", process.env).targetVersion, "", spelling);
-    }
-
-    const sharedBaseDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-ext-"));
-    try {
-      fs.writeFileSync(
-        path.join(sharedBaseDir, "base.toml"),
-        'target-version = "py310"\n[lint]\nselect = ["I"]\n',
-        "utf8",
-      );
-      for (const [extendSpec, customEnv] of [
-        [`"$\{RUFF_BASE}/base.toml"`, { ...process.env, RUFF_BASE: sharedBaseDir }],
-        ['"$RUFF_BASE/base.toml"', { ...process.env, RUFF_BASE: sharedBaseDir }],
-        ['"~/base.toml"', { ...process.env, HOME: sharedBaseDir }],
-      ]) {
-        fs.writeFileSync(path.join(repoDir, "ruff.toml"), `extend = ${extendSpec}\n`, "utf8");
-        assert.equal(resolveRuffInvocation(repoDir, "", customEnv).targetVersion, "", extendSpec);
-      }
-    } finally {
-      fs.rmSync(sharedBaseDir, { recursive: true, force: true });
-    }
-
-    fs.rmSync(path.join(repoDir, ".github"), { recursive: true, force: true });
-    fs.rmSync(path.join(repoDir, "ruff.toml"));
-    fs.writeFileSync(
-      path.join(repoDir, "pyproject.toml"),
-      '[project]\nname = "demo"\nrequires-python = ">=3.14"\n\n[tool.ruff.lint]\nselect = ["I"]\n',
-      "utf8",
-    );
-    const fromPyproject = resolveRuffInvocation(repoDir, "", process.env);
-    assert.equal(fromPyproject.configPath, path.join(repoDir, "pyproject.toml"));
-    assert.equal(fromPyproject.targetVersion, "");
-  } finally {
+  const sharedBaseDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-ext-"));
+  t.after(() => {
     fs.rmSync(repoDir, { recursive: true, force: true });
+    fs.rmSync(sharedBaseDir, { recursive: true, force: true });
+  });
+  writeFiles(repoDir, {
+    "pyproject.toml": '[project]\nname = "demo"\nrequires-python = ">=3.14"\n',
+    "ruff.toml": '[lint]\nselect = ["I"]\n',
+  });
+  assert.equal(resolveRuffInvocation(repoDir, "", process.env).targetVersion, "py314");
+
+  for (const spelling of [
+    'target-version = "py310"\n',
+    '"target-version" = "py310"\n',
+    "'target-version' = 'py310'\n",
+    'target-version = """py310"""\n',
+  ]) {
+    writeFiles(repoDir, { "ruff.toml": `${spelling}[lint]\nselect = ["I"]\n` });
+    assert.equal(resolveRuffInvocation(repoDir, "", process.env).targetVersion, "", spelling);
   }
+
+  writeFiles(sharedBaseDir, {
+    "base.toml": 'target-version = "py310"\n[lint]\nselect = ["I"]\n',
+  });
+  for (const [extendSpec, customEnv] of [
+    [`"$\{RUFF_BASE}/base.toml"`, { ...process.env, RUFF_BASE: sharedBaseDir }],
+    ['"$RUFF_BASE/base.toml"', { ...process.env, RUFF_BASE: sharedBaseDir }],
+    ['"~/base.toml"', { ...process.env, HOME: sharedBaseDir }],
+  ]) {
+    writeFiles(repoDir, { "ruff.toml": `extend = ${extendSpec}\n` });
+    assert.equal(resolveRuffInvocation(repoDir, "", customEnv).targetVersion, "", extendSpec);
+  }
+
+  fs.rmSync(path.join(repoDir, "ruff.toml"));
+  writeFiles(repoDir, {
+    "pyproject.toml":
+      '[project]\nname = "demo"\nrequires-python = ">=3.14"\n\n[tool.ruff.lint]\nselect = ["I"]\n',
+  });
+  const fromPyproject = resolveRuffInvocation(repoDir, "", process.env);
+  assert.equal(fromPyproject.configPath, path.join(repoDir, "pyproject.toml"));
+  assert.equal(fromPyproject.targetVersion, "");
 });
 
 test("ruff honors consumer requires-python for stdlib import sorting and respects explicit target-version", () => {
@@ -196,9 +148,7 @@ const UNFORMATTED = "x = {  'a':1 }\n";
 function checkFormatFixture(t, { files, changes, ...options }) {
   const { dir, gitEnv } = initFixtureRepo(files);
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  for (const [rel, content] of Object.entries(changes ?? {})) {
-    fs.writeFileSync(path.join(dir, rel), content, "utf8");
-  }
+  writeFiles(dir, changes ?? {});
   execFileSync("git", ["add", "."], { cwd: dir, env: gitEnv });
   const env = { ...gitEnv, ...options.env };
   const run = () =>

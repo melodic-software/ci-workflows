@@ -4,13 +4,13 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { after, before, test } from "node:test";
+import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
-import { writePinnedTool } from "./git-fixture.mjs";
+import { initFixtureRepo, writePinnedTool } from "./git-fixture.mjs";
 import {
   parseRequestedTools,
   resolveGitBaseRef,
@@ -18,43 +18,37 @@ import {
   runStaticAnalysisCheck,
 } from "./run.mjs";
 
-const EMPTY_GIT_CONFIG = path.join(os.tmpdir(), `sa-empty-gitconfig-${String(process.pid)}`);
+const RUN_SCRIPT = path.join(import.meta.dirname, "run.mjs");
+const PROBE_SCRIPT = path.join(import.meta.dirname, "probe-tools.sh");
 
-before(() => {
-  fs.writeFileSync(EMPTY_GIT_CONFIG, "", "utf8");
-});
-
-after(() => {
-  fs.rmSync(EMPTY_GIT_CONFIG, { force: true });
-});
-
-function createGitFixture(files) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-test-"));
-  const gitEnv = {
+function isolatedNpmEnv(fakeBinDir, runnerTemp) {
+  const env = {
     ...process.env,
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: EMPTY_GIT_CONFIG,
-    GIT_AUTHOR_NAME: "Test",
-    GIT_AUTHOR_EMAIL: "test@example.com",
-    GIT_COMMITTER_NAME: "Test",
-    GIT_COMMITTER_EMAIL: "test@example.com",
+    RUNNER_TEMP: runnerTemp,
+    PATH: `${fakeBinDir}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
   };
-  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: dir, env: gitEnv });
-  for (const [rel, content] of Object.entries(files)) {
-    const abs = path.join(dir, rel);
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    fs.writeFileSync(abs, content, "utf8");
-  }
-  execFileSync("git", ["add", "."], { cwd: dir, env: gitEnv });
-  execFileSync("git", ["commit", "-q", "-m", "base"], {
+  delete env.AUTOMATION_SA_TOOLS_CACHE_DIR;
+  return env;
+}
+
+function runProbe(dir, env, bash = "bash") {
+  const outFile = path.join(dir, "probe-output");
+  fs.writeFileSync(outFile, "", "utf8");
+  execFileSync(bash, [PROBE_SCRIPT], {
     cwd: dir,
-    env: gitEnv,
+    env: {
+      ...process.env,
+      RUNNER_OS: "Linux",
+      RUNNER_ARCH: "X64",
+      GITHUB_OUTPUT: outFile,
+      ...env,
+    },
   });
-  return { dir, gitEnv };
+  return fs.readFileSync(outFile, "utf8");
 }
 
 test("check-static-analysis skips unconfigured/non-matching repos and honors a tool's mode in automation.json", () => {
-  const { dir } = createGitFixture({
+  const { dir } = initFixtureRepo({
     "package.json": JSON.stringify({ name: "unconfigured", type: "module" }),
     "src/app.mjs": "export const ok = 1;\n",
     "automation.json": JSON.stringify({
@@ -90,7 +84,7 @@ test("check-static-analysis skips unconfigured/non-matching repos and honors a t
 });
 
 test("resolveGitBaseRef resolves refs/remotes/origin/<baseRef> on detached PR checkouts", () => {
-  const { dir, gitEnv } = createGitFixture({
+  const { dir, gitEnv } = initFixtureRepo({
     "biome.json": JSON.stringify({
       linter: { enabled: true, rules: { recommended: true } },
     }),
@@ -134,7 +128,7 @@ test("resolveGitBaseRef resolves refs/remotes/origin/<baseRef> on detached PR ch
 });
 
 test("biome base scan resolves config includes, extends and sibling imports like the head scan", () => {
-  const { dir, gitEnv } = createGitFixture({
+  const { dir, gitEnv } = initFixtureRepo({
     "package.json": JSON.stringify({ name: "mirror-fixture", type: "module" }),
     ".gitattributes": "config/ export-ignore\n",
     "biome.json": JSON.stringify({
@@ -188,7 +182,7 @@ test("biome base scan resolves config includes, extends and sibling imports like
 });
 
 test("ruff base scan uses the unstaged working-tree config like the head scan", () => {
-  const { dir } = createGitFixture({
+  const { dir } = initFixtureRepo({
     "ruff.toml": '[lint]\nselect = ["E"]\n',
     "scripts/app.py": "import os\n",
   });
@@ -209,7 +203,7 @@ test("ruff base scan uses the unstaged working-tree config like the head scan", 
 });
 
 test("ruff base scan resolves a config that extends an ignored generated file", () => {
-  const { dir, gitEnv } = createGitFixture({
+  const { dir, gitEnv } = initFixtureRepo({
     ".gitignore": "generated/\n",
     "ruff.toml": 'extend = "generated/ruff-base.toml"\n',
     "generated/ruff-base.toml": '[lint]\nselect = ["F"]\n',
@@ -239,7 +233,7 @@ test("ruff base scan resolves a config that extends an ignored generated file", 
 });
 
 test("ruff enforces a shrinking ratchet on changed Python files", () => {
-  const { dir, gitEnv } = createGitFixture({
+  const { dir, gitEnv } = initFixtureRepo({
     "scripts/legacy.py": "import os\n\ndef keep():\n    return 1\n",
   });
   try {
@@ -275,7 +269,7 @@ test("ruff enforces a shrinking ratchet on changed Python files", () => {
 });
 
 test("ruff reads .github and names that only resemble a skipped folder", (t) => {
-  const { dir } = createGitFixture({
+  const { dir } = initFixtureRepo({
     ".github/scripts/tool.py": "import os\n",
     "scripts/vendor_list.py": "import os\n",
     "fixtures/sample.py": "import os\n",
@@ -293,7 +287,7 @@ test("ruff reads .github and names that only resemble a skipped folder", (t) => 
 });
 
 test("scanner crashes and invalid output fail closed instead of passing with 0 findings", () => {
-  const { dir } = createGitFixture({
+  const { dir } = initFixtureRepo({
     "scripts/app.py": "def ok():\n    return 1\n",
   });
   const fakeBinDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-fakebin-"));
@@ -321,7 +315,7 @@ test("scanner crashes and invalid output fail closed instead of passing with 0 f
 });
 
 test("resolveTrustedNpmBinary provisions into RUNNER_TEMP with regular empty.npmrc and never executes checkout node_modules/.bin", () => {
-  const { dir } = createGitFixture({
+  const { dir } = initFixtureRepo({
     "biome.json": JSON.stringify({
       linter: { enabled: true, rules: { recommended: true } },
     }),
@@ -361,18 +355,11 @@ fs.writeFileSync(binPath, "#!/usr/bin/env bash\\nprintf '{\\"diagnostics\\":[]}\
 `,
       { mode: 0o755 },
     );
-    const nodeDir = path.dirname(process.execPath);
-    const isolatedEnv = {
-      ...process.env,
-      RUNNER_TEMP: fakeRunnerTemp,
-      PATH: `${fakeBinDir}:${nodeDir}:/usr/bin:/bin`,
-    };
-    delete isolatedEnv.AUTOMATION_SA_TOOLS_CACHE_DIR;
     const res = runStaticAnalysisCheck({
       tool: "biome",
       rootDir: dir,
       mode: "enforcing",
-      env: isolatedEnv,
+      env: isolatedNpmEnv(fakeBinDir, fakeRunnerTemp),
     });
     assert.equal(res.ok, true);
     const captured = JSON.parse(fs.readFileSync(envCaptureFile, "utf8"));
@@ -402,7 +389,7 @@ test("parseRequestedTools and runStaticAnalysisBatch share one git snapshot acro
     /unsupported tool "unknown-tool"/u,
   );
 
-  const { dir, gitEnv } = createGitFixture({
+  const { dir, gitEnv } = initFixtureRepo({
     "package.json": JSON.stringify({ name: "batch-fixture", type: "module" }),
     "biome.json": JSON.stringify({
       linter: { enabled: true, rules: { recommended: true } },
@@ -430,8 +417,7 @@ test("parseRequestedTools and runStaticAnalysisBatch share one git snapshot acro
     assert.equal(batch.resultsByTool.ruff.ok, true);
     assert.equal(batch.snapshot?.resolvedBaseRef, "HEAD");
 
-    const cliPath = path.join(import.meta.dirname, "run.mjs");
-    execFileSync(process.execPath, [cliPath, "--tools=osv-scanner,biome,ruff,knip"], {
+    execFileSync(process.execPath, [RUN_SCRIPT, "--tools=osv-scanner,biome,ruff,knip"], {
       cwd: dir,
       env: {
         ...gitEnv,
@@ -497,13 +483,7 @@ fs.writeFileSync(payloadPath, "ok\\n", "utf8");
     const provisionerUrl = pathToFileURL(
       path.join(import.meta.dirname, "tools", "npm-provisioner.mjs"),
     ).href;
-    const nodeDir = path.dirname(process.execPath);
-    const workerEnv = {
-      ...process.env,
-      RUNNER_TEMP: fakeRunnerTemp,
-      PATH: `${fakeBinDir}:${nodeDir}:/usr/bin:/bin`,
-    };
-    delete workerEnv.AUTOMATION_SA_TOOLS_CACHE_DIR;
+    const workerEnv = isolatedNpmEnv(fakeBinDir, fakeRunnerTemp);
     const workerScript = `
       import { execFileSync } from "node:child_process";
       import { resolveTrustedNpmBinary } from ${JSON.stringify(provisionerUrl)};
@@ -552,12 +532,12 @@ function seedOfflineVitest(workDir) {
     stdio: "ignore",
   });
   const digest = createHash("sha512").update(fs.readFileSync(tarball)).digest("base64");
-  return { cacheDir, integrity: `sha512-${digest}` };
+  return `sha512-${digest}`;
 }
 
 test("biome resolves a new test file's imports from the dependencies of the package it touches", () => {
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-deps-work-"));
-  const { integrity } = seedOfflineVitest(workDir);
+  const integrity = seedOfflineVitest(workDir);
   const lockFor = (resolved) =>
     JSON.stringify({
       name: "fixture-pkg",
@@ -576,14 +556,22 @@ test("biome resolves a new test file's imports from the dependencies of the pack
         },
       },
     });
-  const run = (
-    lock,
+  const registryLock = lockFor("https://registry.npmjs.org/vitest/-/vitest-0.0.1-fixture.tgz");
+  const manifestFor = (vitest) =>
+    JSON.stringify({
+      name: "fixture-pkg",
+      private: true,
+      type: "module",
+      devDependencies: { vitest },
+    });
+  const run = ({
+    lock = registryLock,
     headManifest,
     brokenLink = false,
     baseRef = "main",
     defaultBranch = "main",
-  ) => {
-    const { dir, gitEnv } = createGitFixture({
+  }) => {
+    const { dir, gitEnv } = initFixtureRepo({
       "biome.json": JSON.stringify({
         root: true,
         assist: { enabled: false },
@@ -596,12 +584,7 @@ test("biome resolves a new test file's imports from the dependencies of the pack
           },
         },
       }),
-      "pkg/package.json": JSON.stringify({
-        name: "fixture-pkg",
-        private: true,
-        type: "module",
-        devDependencies: { vitest: "0.0.1-fixture" },
-      }),
+      "pkg/package.json": manifestFor("0.0.1-fixture"),
       "pkg/package-lock.json": lock,
       "pkg/src/lib.mjs": "export const one = 1;\n",
     });
@@ -645,36 +628,23 @@ test("biome resolves a new test file's imports from the dependencies of the pack
     }
   };
   try {
-    const installed = run(
-      lockFor("https://registry.npmjs.org/vitest/-/vitest-0.0.1-fixture.tgz"),
-      undefined,
-      process.platform !== "win32",
-    );
+    const installed = run({ brokenLink: process.platform !== "win32" });
     assert.equal(installed.ok, true);
     assert.equal(installed.blockingFindings.length, 0);
 
-    const edited = run(
-      lockFor("https://registry.npmjs.org/vitest/-/vitest-0.0.1-fixture.tgz"),
-      JSON.stringify({
-        name: "fixture-pkg",
-        private: true,
-        type: "module",
-        devDependencies: { vitest: "git+https://example.invalid/vitest.git" },
-      }),
-    );
+    const edited = run({ headManifest: manifestFor("git+https://example.invalid/vitest.git") });
     assert.equal(edited.ok, false);
     assert.ok(edited.blockingFindings.some((f) => f.file === "pkg/src/lib.test.mjs"));
 
-    const registryLock = lockFor("https://registry.npmjs.org/vitest/-/vitest-0.0.1-fixture.tgz");
     for (const [baseRef, defaultBranch] of [
       ["HEAD", "main"],
       ["main", "trunk"],
     ]) {
-      const otherBase = run(registryLock, undefined, false, baseRef, defaultBranch);
+      const otherBase = run({ baseRef, defaultBranch });
       assert.equal(otherBase.ok, false, `${baseRef} vs ${defaultBranch}`);
     }
 
-    const refused = run(lockFor("https://example.invalid/vitest-0.0.1-fixture.tgz"));
+    const refused = run({ lock: lockFor("https://example.invalid/vitest-0.0.1-fixture.tgz") });
     assert.equal(refused.ok, false);
     assert.ok(refused.blockingFindings.some((f) => f.file === "pkg/src/lib.test.mjs"));
   } finally {
@@ -683,7 +653,7 @@ test("biome resolves a new test file's imports from the dependencies of the pack
 });
 
 test("runStaticAnalysisBatch absorbs automation.json staticAnalysis config and detectResults skips", () => {
-  const { dir } = createGitFixture({
+  const { dir } = initFixtureRepo({
     "README.md": "# fixture\n",
     Dockerfile: "FROM alpine:3.20\n",
     "app.py": "x = 1\n",
@@ -728,62 +698,37 @@ test("runStaticAnalysisBatch absorbs automation.json staticAnalysis config and d
     assert.equal(allSkipped.ok, true);
     assert.deepEqual(allSkipped.orderedTools, []);
 
-    const probeOut = path.join(dir, "probe-output");
-    fs.writeFileSync(probeOut, "", "utf8");
-    const probeScript = path.join(
-      path.dirname(new URL(import.meta.url).pathname),
-      "probe-tools.sh",
-    );
-    execFileSync("bash", [probeScript], {
-      cwd: dir,
-      env: {
-        ...process.env,
-        RUNNER_OS: "Linux",
-        RUNNER_ARCH: "X64",
-        GITHUB_OUTPUT: probeOut,
-        TOOLS_LIST: "biome,ruff,ty,hadolint,yamllint,tombi",
-        CONFIG_PATH: "automation.json",
-        DETECT_RESULTS: JSON.stringify({
-          biome: "false",
-          ruff: "false",
-          hadolint: "false",
-          yamllint: "false",
-          tombi: "false",
-        }),
-      },
+    const probeText = runProbe(dir, {
+      TOOLS_LIST: "biome,ruff,ty,hadolint,yamllint,tombi",
+      CONFIG_PATH: "automation.json",
+      DETECT_RESULTS: JSON.stringify({
+        biome: "false",
+        ruff: "false",
+        hadolint: "false",
+        yamllint: "false",
+        tombi: "false",
+      }),
     });
-    const probeText = fs.readFileSync(probeOut, "utf8");
     assert.match(probeText, /^needs-standards=false$/mu);
     assert.match(probeText, /^needs-uv=false$/mu);
     assert.match(probeText, /^needs-golangci=false$/mu);
     assert.match(probeText, /^needs-hadolint=false$/mu);
 
-    const overrideOut = path.join(dir, "probe-override");
-    fs.writeFileSync(overrideOut, "", "utf8");
-    execFileSync("bash", [probeScript], {
-      cwd: dir,
-      env: {
-        ...process.env,
-        RUNNER_OS: "Linux",
-        RUNNER_ARCH: "X64",
-        GITHUB_OUTPUT: overrideOut,
-        TOOLS_LIST: "ty,hadolint,yamllint,tombi",
-        CONFIG_PATH: "automation.json",
-        OPTIONS_JSON: JSON.stringify({
-          "ty-enabled": "true",
-          "hadolint-enabled": "false",
-          "yamllint-enabled": "false",
-          "tombi-enabled": "false",
-        }),
-      },
+    const overrideText = runProbe(dir, {
+      TOOLS_LIST: "ty,hadolint,yamllint,tombi",
+      CONFIG_PATH: "automation.json",
+      OPTIONS_JSON: JSON.stringify({
+        "ty-enabled": "true",
+        "hadolint-enabled": "false",
+        "yamllint-enabled": "false",
+        "tombi-enabled": "false",
+      }),
     });
-    const overrideText = fs.readFileSync(overrideOut, "utf8");
     assert.match(overrideText, /^needs-standards=true$/mu);
 
     const cliOut = path.join(dir, "cli-out");
     fs.writeFileSync(cliOut, "", "utf8");
-    const runScript = path.join(import.meta.dirname, "run.mjs");
-    execFileSync(process.execPath, [runScript], {
+    execFileSync(process.execPath, [RUN_SCRIPT], {
       cwd: dir,
       env: {
         ...process.env,
@@ -806,12 +751,8 @@ test("probe-tools.sh requests on-demand Go only when golangci is active, go.mod 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-probe-go-"));
   const noGoBinDir = path.join(dir, "no-go-bin");
   const fakeBinDir = path.join(dir, "fake-bin");
-  const probeScript = path.join(import.meta.dirname, "probe-tools.sh");
-  const gitEnv = {
-    ...process.env,
-    GIT_CONFIG_GLOBAL: EMPTY_GIT_CONFIG,
-    GIT_CONFIG_NOSYSTEM: "1",
-  };
+  const noGitConfig = { GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: "1" };
+  const gitEnv = { ...process.env, ...noGitConfig };
   const resolveBinary = (name) =>
     execFileSync("bash", ["-c", 'command -v "$1"', "_", name], {
       encoding: "utf8",
@@ -822,22 +763,8 @@ test("probe-tools.sh requests on-demand Go only when golangci is active, go.mod 
   for (const name of ["bash", "dirname", "git", "grep"]) {
     fs.symlinkSync(resolveBinary(name), path.join(noGoBinDir, name));
   }
-  const runProbe = (envOverrides) => {
-    const outFile = path.join(dir, "probe-out");
-    fs.writeFileSync(outFile, "", "utf8");
-    execFileSync(bashBin, [probeScript], {
-      cwd: dir,
-      env: {
-        ...gitEnv,
-        RUNNER_OS: "Linux",
-        RUNNER_ARCH: "X64",
-        GITHUB_OUTPUT: outFile,
-        TOOLS_LIST: "golangci",
-        ...envOverrides,
-      },
-    });
-    return fs.readFileSync(outFile, "utf8");
-  };
+  const probeGo = (env) =>
+    runProbe(dir, { ...noGitConfig, TOOLS_LIST: "golangci", ...env }, bashBin);
 
   try {
     execFileSync("git", ["init", "-q"], { cwd: dir, env: gitEnv });
@@ -851,11 +778,11 @@ test("probe-tools.sh requests on-demand Go only when golangci is active, go.mod 
       env: gitEnv,
     });
 
-    const missingGo = runProbe({ PATH: noGoBinDir });
+    const missingGo = probeGo({ PATH: noGoBinDir });
     assert.match(missingGo, /^needs-go=true$/mu);
     assert.match(missingGo, /^go-mod-path=tools\/statusline\/go\.mod$/mu);
 
-    const skippedByDetect = runProbe({
+    const skippedByDetect = probeGo({
       PATH: noGoBinDir,
       DETECT_RESULTS: JSON.stringify({ golangci: "false" }),
     });
@@ -866,7 +793,7 @@ test("probe-tools.sh requests on-demand Go only when golangci is active, go.mod 
     const fakeGo = path.join(fakeBinDir, "go");
     fs.writeFileSync(fakeGo, "#!/usr/bin/env bash\nexit 0\n");
     fs.chmodSync(fakeGo, 0o755);
-    const preinstalledGo = runProbe({
+    const preinstalledGo = probeGo({
       PATH: `${fakeBinDir}${path.delimiter}${noGoBinDir}`,
     });
     assert.match(preinstalledGo, /^needs-go=false$/mu);
@@ -887,13 +814,13 @@ test("probe-tools.sh requests on-demand Go only when golangci is active, go.mod 
       env: gitEnv,
       input: moreModulesThanAPipeHolds,
     });
-    const firstOfMany = runProbe({ PATH: noGoBinDir });
+    const firstOfMany = probeGo({ PATH: noGoBinDir });
     assert.match(firstOfMany, /^needs-go=true$/mu);
     assert.match(firstOfMany, /^go-mod-path=modules\/service-0000\/go\.mod$/mu);
 
     fs.writeFileSync(path.join(dir, "go.mod"), "module example.com/root\n\ngo 1.24.0\n");
     execFileSync("git", ["add", "go.mod"], { cwd: dir, env: gitEnv });
-    const prefersRoot = runProbe({ PATH: noGoBinDir });
+    const prefersRoot = probeGo({ PATH: noGoBinDir });
     assert.match(prefersRoot, /^needs-go=true$/mu);
     assert.match(prefersRoot, /^go-mod-path=go\.mod$/mu);
   } finally {

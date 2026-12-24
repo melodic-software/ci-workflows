@@ -13,7 +13,8 @@ const SHARED = id("f");
 const REPO = "/repos/o/r";
 const WORKFLOW = ".github/workflows/pr-require-checks.yml";
 const GROUP_BRANCH = `gh-readonly-queue/main/pr-3-${BASE}`;
-const GROUP_RUNS = `${REPO}/actions/workflows/1/runs?event=merge_group&branch=${encodeURIComponent(GROUP_BRANCH)}&per_page=100`;
+const COMMIT_RUNS = `${REPO}/actions/workflows/1/runs`;
+const GROUP_RUNS = `${COMMIT_RUNS}?event=merge_group&branch=${encodeURIComponent(GROUP_BRANCH)}&per_page=100`;
 const NOW = Date.parse("2026-12-23T12:00:00Z");
 const at = (minutes) => new Date(NOW - minutes * 60_000).toISOString();
 const shared = [{ path: "o/shared/checks.yml@main", sha: SHARED }];
@@ -77,7 +78,7 @@ function world() {
         number: 3,
         head: { sha: HEAD, ref: "feat/x", repo: { id: 5, full_name: "o/r" } },
       },
-      [`${REPO}/actions/workflows/1/runs`]: {
+      [COMMIT_RUNS]: {
         total_count: 1,
         workflow_runs: [earlier],
       },
@@ -138,7 +139,6 @@ const otherRun = (path, values, jobs) => (state) => {
     jobs: jobs.map(([name, conclusion]) => ({ name, conclusion })),
   };
 };
-const COMMIT_RUNS = `${REPO}/actions/workflows/1/runs`;
 const GATE_FAILED = ["CI Status", "failure"];
 
 const accepted = {
@@ -202,14 +202,14 @@ const refusals = {
     /comes from a fork/u,
   ],
   "no earlier run": [
-    answer(`${REPO}/actions/workflows/1/runs`, (a) => {
+    answer(COMMIT_RUNS, (a) => {
       a.total_count = 0;
       a.workflow_runs = [];
     }),
     /no run of this workflow/u,
   ],
   "a newer run that failed": [
-    answer(`${REPO}/actions/workflows/1/runs`, (a) => {
+    answer(COMMIT_RUNS, (a) => {
       a.total_count = 2;
       a.workflow_runs.push({
         ...a.workflow_runs[0],

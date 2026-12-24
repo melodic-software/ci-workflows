@@ -5,14 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
+import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
-import { YAMLLINT } from "./tools/yamllint.mjs";
 
 const RUN_PATH = path.join(import.meta.dirname, "run.mjs");
 const RATCHETS = ".github/static-analysis-ratchets.json";
 const FINDS_ONE_PER_FILE = `#!/usr/bin/env bash
-[[ "$1" == --version ]] && echo "yamllint ${YAMLLINT.version}" && exit 0
 while [[ "$1" != -- ]]; do shift; done
 shift
 printf '%s:1:1: [error] planted violation (planted)\\n' "$@"
@@ -25,7 +23,7 @@ const ceiling = (tool, maxFindings) => JSON.stringify({ tools: { [tool]: { maxFi
 function change(t, { base = {}, edit = {}, rename = [] }) {
   const { dir, gitEnv } = initFixtureRepo(base);
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-scope-bin-"));
-  fs.writeFileSync(path.join(bin, "yamllint"), FINDS_ONE_PER_FILE, { mode: 0o755 });
+  writePinnedTool(bin, "yamllint", FINDS_ONE_PER_FILE);
   writeFiles(bin, { ".yamllint.yaml": "" });
   t.after(() => {
     fs.rmSync(dir, { recursive: true, force: true });
