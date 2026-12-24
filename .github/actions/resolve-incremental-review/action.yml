@@ -1,11 +1,10 @@
 name: Resolve Incremental Review
 description: >-
   Authenticate prior passing review workflow runs and artifacts, compute the
-  trusted policy digest from resolved stage configs and prompts, evaluate
-  fail-closed security carry-forward, and stage follow-up delta diffs and prior
-  findings for convergent code review. Requires `actions: read` and
-  `checks: read` on `github.token` to read prior runs/artifacts (emits a
-  warning and fails closed to full review on HTTP 403).
+  trusted policy digest, evaluate fail-closed security carry-forward, and stage
+  follow-up delta diffs and prior findings for convergent code review.
+  Requires `actions: read` and `checks: read` on `github.token` to read prior
+  runs/artifacts (emits a warning and fails closed to full review on HTTP 403).
 
 inputs:
   pr-number:
