@@ -169,6 +169,27 @@ test("checks-outcome-payload maps every check in a fixed order", async () => {
   );
 });
 
+test("checks-outcome-payload tells a failure that judged no code from one that did", async () => {
+  const stageOutcomes = async (env) =>
+    JSON.parse((await stage("checks-outcome-payload", env)).text).outcomes;
+  const stopped = await stageOutcomes({
+    COMMENT_LINT: "failure",
+    COMMENT_LINT_JUDGED: "",
+    TSC: "failure",
+    TSC_JUDGED: "",
+  });
+  assert.equal(stopped["comment-lint"], "not-judged");
+  assert.equal(stopped.tsc, "not-judged");
+  const judged = await stageOutcomes({
+    COMMENT_LINT: "failure",
+    COMMENT_LINT_JUDGED: "true",
+    TSC: "",
+    TSC_JUDGED: "",
+  });
+  assert.equal(judged["comment-lint"], "failure");
+  assert.equal(judged.tsc, "skipped");
+});
+
 test("cleanup eval payloads share their fields and add one of their own", async () => {
   const outDir = makeTemporaryDirectory("stage-eval-out-");
   fs.writeFileSync(path.join(outDir, "out.json"), "{}");

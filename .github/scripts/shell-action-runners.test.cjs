@@ -24,6 +24,10 @@ function runAction(script, { cwd, stubs, env = {} }) {
   return { status: result.status, out: result.stdout, err: result.stderr };
 }
 
+function readStepOutput(file) {
+  return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+}
+
 function tscProject({ local = false, lock = false, path: onPath = false }) {
   const cwd = makeTemporaryDirectory("check-tsc-");
   const stubs = path.join(cwd, "stubs");
@@ -50,17 +54,38 @@ test("check-tsc prefers the local tsc, then a lockfile install, then PATH", () =
 test("check-tsc says how to fix a type error or a missing compiler, and what does not count", () => {
   const cwd = makeTemporaryDirectory("check-tsc-");
   const stubs = path.join(cwd, "stubs");
+  const env = { GITHUB_OUTPUT: path.join(cwd, "output") };
   fs.writeFileSync(path.join(cwd, "tsconfig.json"), "{}");
   fs.mkdirSync(stubs);
-  const missing = runAction("check-tsc/run.sh", { cwd, stubs });
+  const missing = runAction("check-tsc/run.sh", { cwd, stubs, env });
   assert.equal(missing.status, 1);
   assert.match(
     missing.err,
     /^::error::.* so \.\/tsconfig\.json was not .*Fix: .* \.\/package\.json .*Not a fix: /mu,
   );
+  assert.equal(readStepOutput(env.GITHUB_OUTPUT), "");
   writeStub(path.join(stubs, "tsc"), 'echo "a.ts(1,2): error TS2322: wrong type"; exit 2');
-  const failed = runAction("check-tsc/run.sh", { cwd, stubs });
+  const failed = runAction("check-tsc/run.sh", { cwd, stubs, env });
   assert.equal(failed.status, 2);
   assert.match(failed.out, /a\.ts\(1,2\): error TS2322/u);
   assert.match(failed.err, /^::error::.*tsc failed on \.\/tsconfig\.json\. .*Fix: .*Not a fix: /mu);
+  assert.equal(readStepOutput(env.GITHUB_OUTPUT), "judged=true\n");
+});
+
+test("check-tsc says that no code was judged when the install fails", () => {
+  const cwd = makeTemporaryDirectory("check-tsc-");
+  const stubs = path.join(cwd, "stubs");
+  const env = { GITHUB_OUTPUT: path.join(cwd, "output") };
+  fs.writeFileSync(path.join(cwd, "tsconfig.json"), "{}");
+  fs.writeFileSync(path.join(cwd, "package-lock.json"), "{}");
+  writeStub(path.join(stubs, "npm"), 'echo "npm error code ECONNRESET" >&2; exit 1');
+  writeStub(path.join(stubs, "tsc"), 'echo "path $*"');
+  const { status, out, err } = runAction("check-tsc/run.sh", { cwd, stubs, env });
+  assert.equal(status, 1);
+  assert.equal(out, "");
+  assert.match(
+    err,
+    /^npm error code ECONNRESET\n::error::check-tsc: npm ci failed .*tsc did not run and no code was judged.*Fix: re-run .*package-lock\.json.*Not a fix: /u,
+  );
+  assert.equal(readStepOutput(env.GITHUB_OUTPUT), "");
 });
