@@ -652,6 +652,35 @@ test("a configuration that the change replaces with a link is judged as the base
   assert.equal(fs.readlinkSync(config), "off.txt");
 });
 
+test("a folder that the change puts in the place of a linked configuration folder is judged as the base branch has it, and comes back whole", (t) => {
+  const repository = change(t, {
+    base: {
+      "ruff.toml": 'extend = "conf/lint.cfg"\n',
+      "shared/lint.cfg": '[lint]\nselect = ["F"]\n',
+    },
+    baseLinks: { conf: "shared" },
+    remove: ["conf"],
+    edit: {
+      "conf/lint.cfg": '[lint]\nselect = ["E"]\n',
+      "conf/docs/README.txt": "x\n",
+      "conf/run.sh": "exit 0\n",
+      "a.py": UNUSED_IMPORT,
+    },
+  });
+  const conf = path.join(repository.dir, "conf");
+  fs.chmodSync(path.join(conf, "run.sh"), 0o755);
+  fs.symlinkSync("docs/README.txt", path.join(conf, "notes"));
+  repository.git("add", "-A");
+
+  const result = check(repository, { tool: "ruff", mode: "enforcing" });
+  assert.deepEqual(
+    result.blockingFindings.map(({ code }) => code),
+    ["F401"],
+  );
+  assert.equal(String(repository.git("diff", "--name-only")), "");
+  assert.equal(fs.readlinkSync(path.join(conf, "notes")), "docs/README.txt");
+});
+
 test("a change that lowers the ceiling is held to the base branch's own ceiling under its configuration", (t) => {
   const ceiling = (maxFindings) => JSON.stringify({ tools: { ruff: { maxFindings } } });
   const RATCHETS = ".github/static-analysis-ratchets.json";

@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 import { evaluateStaticAnalysisRatchet } from "#automation-core/checks";
@@ -102,19 +103,31 @@ function assertNoLinkedFolder(rootDir, file) {
   }
 }
 
+function moveFolderAside(abs) {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-folder-"));
+  const aside = path.join(tmpDir, "folder");
+  const copy = (from, to) => fs.cpSync(from, to, { recursive: true, verbatimSymlinks: true });
+  copy(abs, aside);
+  fs.rmSync(abs, { recursive: true });
+  return () => {
+    copy(aside, abs);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  };
+}
+
 function replaceFile(abs, { content, link }) {
   const head = fs.lstatSync(abs, { throwIfNoEntry: false });
   const headLink = head?.isSymbolicLink() ? fs.readlinkSync(abs) : undefined;
   const bytes = head?.isFile() ? fs.readFileSync(abs) : undefined;
   const createdDir =
     content === null ? undefined : fs.mkdirSync(path.dirname(abs), { recursive: true });
-  if (head?.isDirectory()) fs.rmdirSync(abs);
-  else fs.rmSync(abs, { force: true });
+  const putFolderBack = head?.isDirectory() ? moveFolderAside(abs) : undefined;
+  fs.rmSync(abs, { force: true });
   if (link !== undefined) fs.symlinkSync(link, abs);
   else if (content !== null) fs.writeFileSync(abs, content);
   return () => {
     fs.rmSync(createdDir ?? abs, { recursive: true, force: true });
-    if (head?.isDirectory()) fs.mkdirSync(abs);
+    putFolderBack?.();
     if (headLink !== undefined) fs.symlinkSync(headLink, abs);
     if (bytes !== undefined) fs.writeFileSync(abs, bytes, { mode: head.mode });
   };
