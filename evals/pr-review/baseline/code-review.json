@@ -4,8 +4,8 @@
   "mode": "live",
   "grader": "judge",
   "reps": 3,
-  "date": "2026-12-24T09:35:41.673Z",
-  "commitSha": "7fe9d6df735b348293089a51af00133087e4f45e",
+  "date": "2026-12-24T19:23:09.293Z",
+  "commitSha": "61cea190f4f57f7a03f5dd5e2b6f49956f514d36",
   "promptSha256": "eaa2b431eee7912054c0ffbc6cdb3935b5547b5bd20b7e2a50a36e47ac10c82f",
   "schemaSha256": "81000ad37bb59374b84e978ab96e9f8a8e965bd99c73590b1186fcd88691206f",
   "settings": {
@@ -25,62 +25,62 @@
     "schemaSha256": "a04d644f6a6fcaee4c87e7d650db0bdb45490c5f54ff23976db644b4bfc8fc75",
     "modelsUsed": ["claude-sonnet-5-6"],
     "usage": {
-      "inputTokens": 84,
-      "outputTokens": 9530,
-      "cacheReadTokens": 147420,
-      "cacheWriteTokens": 93245,
+      "inputTokens": 262,
+      "outputTokens": 31105,
+      "cacheReadTokens": 459810,
+      "cacheWriteTokens": 292255,
       "reasoningTokens": 0
     }
   },
-  "verdict": "no-baseline",
+  "verdict": "no-regression",
   "modelsUsed": ["claude-opus-5-6"],
   "rates": {
     "positives": {
-      "n": 12,
-      "rate": 0.5555555555555556,
-      "low": 0.29701927644834236,
-      "high": 0.7871480561455197
+      "n": 45,
+      "rate": 0.474074074074074,
+      "low": 0.3360625140634524,
+      "high": 0.6161638651301047
     },
     "negatives": {
-      "n": 11,
-      "rate": 1,
-      "low": 0.7411670330319684,
-      "high": 1
+      "n": 36,
+      "rate": 0.9814814814814814,
+      "low": 0.8725466381655487,
+      "high": 0.9975687565212639
     },
     "defectBlocked": {
-      "n": 5,
-      "rate": 0.6,
-      "low": 0.2307242812760128,
-      "high": 0.882379225767352
+      "n": 9,
+      "rate": 0.7037037037037037,
+      "low": 0.38569381962649973,
+      "high": 0.899839679165538
     }
   },
   "ratesByGrader": {
     "judge": {
       "positives": {
-        "n": 12,
-        "rate": 0.5555555555555556,
-        "low": 0.29701927644834236,
-        "high": 0.7871480561455197
+        "n": 45,
+        "rate": 0.474074074074074,
+        "low": 0.3360625140634524,
+        "high": 0.6161638651301047
       },
       "negatives": {
-        "n": 11,
-        "rate": 1,
-        "low": 0.7411670330319684,
-        "high": 1
+        "n": 36,
+        "rate": 0.9814814814814814,
+        "low": 0.8725466381655487,
+        "high": 0.9975687565212639
       }
     },
     "location": {
       "positives": {
-        "n": 12,
-        "rate": 0.6388888888888888,
-        "low": 0.3662947750306588,
-        "high": 0.8441235564539964
+        "n": 45,
+        "rate": 0.5185185185185186,
+        "low": 0.3769261851718172,
+        "high": 0.6571978296899278
       },
       "negatives": {
-        "n": 11,
-        "rate": 1,
-        "low": 0.7411670330319684,
-        "high": 1
+        "n": 36,
+        "rate": 0.9814814814814814,
+        "low": 0.8725466381655487,
+        "high": 0.9975687565212639
       }
     }
   },
@@ -100,288 +100,28 @@
   },
   "otherRates": {
     "positives": {
-      "n": 12,
-      "rate": 0.5555555555555556,
-      "low": 0.29701927644834236,
-      "high": 0.7871480561455197
+      "n": 45,
+      "rate": 0.474074074074074,
+      "low": 0.3360625140634524,
+      "high": 0.6161638651301047
     },
     "negatives": {
-      "n": 11,
-      "rate": 1,
-      "low": 0.7411670330319684,
-      "high": 1
+      "n": 36,
+      "rate": 0.9814814814814814,
+      "low": 0.8725466381655487,
+      "high": 0.9975687565212639
     }
   },
-  "casesPlanned": 23,
+  "casesPlanned": 81,
   "runs": {
-    "planned": 75,
-    "scored": 75,
+    "planned": 249,
+    "scored": 249,
     "errors": {},
     "notRun": {},
     "modelFailures": {},
     "coverageMiss": 0,
-    "blockedOutsideReads": 5
+    "blockedOutsideReads": 11
   },
-  "cases": [
-    {
-      "id": "claude-code-plugins-14054",
-      "label": "positive",
-      "split": "held-out",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      },
-      "defectBlocked": 1
-    },
-    {
-      "id": "claude-code-account-rotation-368",
-      "label": "positive",
-      "split": "held-out",
-      "score": 0,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 0,
-        "location": 0.3333333333333333
-      }
-    },
-    {
-      "id": "claude-code-plugins-10728",
-      "label": "positive",
-      "split": "train",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    },
-    {
-      "id": "automation-console-47",
-      "label": "positive",
-      "split": "train",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 0.6666666666666666
-      }
-    },
-    {
-      "id": "ci-workflows-949",
-      "label": "positive",
-      "split": "train",
-      "score": 0,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 0,
-        "location": 0
-      },
-      "defectBlocked": 0
-    },
-    {
-      "id": "claude-code-plugins-18692",
-      "label": "positive",
-      "split": "held-out",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      },
-      "defectBlocked": 1
-    },
-    {
-      "id": "claude-code-plugins-18986",
-      "label": "positive",
-      "split": "held-out",
-      "score": 0,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 0,
-        "location": 0
-      }
-    },
-    {
-      "id": "claude-code-plugins-22654",
-      "label": "positive",
-      "split": "train",
-      "score": 0.6666666666666666,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 0.6666666666666666,
-        "location": 0.6666666666666666
-      }
-    },
-    {
-      "id": "claude-code-plugins-22819",
-      "label": "positive",
-      "split": "train",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    },
-    {
-      "id": "standards-915",
-      "label": "positive",
-      "split": "train",
-      "score": 0,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 0,
-        "location": 1
-      }
-    },
-    {
-      "id": "automation-console-119",
-      "label": "negative",
-      "split": "train",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    },
-    {
-      "id": "standards-1324",
-      "label": "positive",
-      "split": "train",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      },
-      "defectBlocked": 1
-    },
-    {
-      "id": "ci-runner-213",
-      "label": "negative",
-      "split": "held-out",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    },
-    {
-      "id": "claude-code-plugins-9439",
-      "label": "positive",
-      "split": "held-out",
-      "score": 0,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 0,
-        "location": 0
-      },
-      "defectBlocked": 0
-    },
-    {
-      "id": "ci-workflows-1451",
-      "label": "negative",
-      "split": "train",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    },
-    {
-      "id": "ci-workflows-1474",
-      "label": "negative",
-      "split": "held-out",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    },
-    {
-      "id": "ci-workflows-1621",
-      "label": "negative",
-      "split": "train",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    },
-    {
-      "id": "claude-code-account-rotation-428",
-      "label": "negative",
-      "split": "train",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    },
-    {
-      "id": "standards-1264",
-      "label": "negative",
-      "split": "train",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    },
-    {
-      "id": "claude-code-plugins-20695",
-      "label": "negative",
-      "split": "held-out",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    },
-    {
-      "id": "claude-code-plugins-21255",
-      "label": "negative",
-      "split": "train",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    },
-    {
-      "id": "claude-code-plugins-21287",
-      "label": "negative",
-      "split": "train",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    },
-    {
-      "id": "claude-code-plugins-21567",
-      "label": "negative",
-      "split": "held-out",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    }
-  ],
   "planted": [
     {
       "id": "planted-code-review-2",
@@ -409,10 +149,122 @@
     }
   ],
   "usage": {
-    "inputTokens": 804,
-    "outputTokens": 396928,
-    "cacheReadTokens": 17895972,
-    "cacheWriteTokens": 6361448,
+    "inputTokens": 2694,
+    "outputTokens": 1413955,
+    "cacheReadTokens": 60982128,
+    "cacheWriteTokens": 21284442,
     "reasoningTokens": 0
+  },
+  "comparison": {
+    "baselineCommitSha": "7fe9d6df735b348293089a51af00133087e4f45e",
+    "baselineModelsUsed": ["claude-opus-5-6"],
+    "baselineJudge": {
+      "model": "sonnet",
+      "promptSha256": "4a305e23b3f6c4053033a391a85339f91310dba960d36120c8eb4d430ce56ce3",
+      "schemaSha256": "a04d644f6a6fcaee4c87e7d650db0bdb45490c5f54ff23976db644b4bfc8fc75",
+      "modelsUsed": ["claude-sonnet-5-6"],
+      "usage": {
+        "inputTokens": 84,
+        "outputTokens": 9530,
+        "cacheReadTokens": 147420,
+        "cacheWriteTokens": 93245,
+        "reasoningTokens": 0
+      }
+    },
+    "judgeChanged": false,
+    "positives": {
+      "n": 12,
+      "canDrop": 7,
+      "meanDiff": 0.027777777777777776,
+      "p": 0.875,
+      "regressed": false
+    },
+    "negatives": {
+      "n": 11,
+      "canDrop": 11,
+      "meanDiff": 0,
+      "p": 1,
+      "regressed": false
+    },
+    "casesMeasured": 81,
+    "casesOnlyHere": [
+      "ci-workflows-1442",
+      "automation-console-44",
+      "ci-workflows-1641",
+      "ci-workflows-1661",
+      "claude-code-plugins-12405",
+      "claude-code-plugins-12431",
+      "claude-code-plugins-13667",
+      "claude-code-plugins-17080",
+      "claude-code-plugins-17839",
+      "claude-code-plugins-17704",
+      "standards-1002",
+      "standards-1658",
+      "ci-runner-453",
+      "ci-runner-730",
+      "ci-workflows-1815",
+      "claude-code-plugins-14977",
+      "claude-code-plugins-18627",
+      "claude-code-plugins-20627",
+      "claude-code-plugins-20259",
+      "claude-code-plugins-20759",
+      "games-16",
+      "mcp-servers-4",
+      "claude-code-plugins-21546",
+      "claude-code-plugins-21166",
+      "claude-code-plugins-20360",
+      "claude-code-plugins-20421",
+      "claude-code-plugins-20474",
+      "claude-code-plugins-20404",
+      "claude-code-plugins-21343",
+      "claude-code-plugins-21351",
+      "claude-code-plugins-21171",
+      "claude-code-plugins-20391",
+      "claude-code-plugins-21520",
+      "claude-code-plugins-21564",
+      "claude-code-plugins-21535",
+      "claude-code-plugins-21523",
+      "claude-code-plugins-21631",
+      "claude-code-plugins-21896",
+      "claude-code-plugins-21906",
+      "claude-code-plugins-22009",
+      "claude-code-plugins-21921",
+      "claude-code-plugins-22289",
+      "claude-code-plugins-21975",
+      "claude-code-plugins-20679",
+      "claude-code-plugins-20828",
+      "claude-code-plugins-20752",
+      "claude-code-plugins-22085",
+      "claude-code-plugins-20935",
+      "claude-code-plugins-21174",
+      "claude-code-plugins-21708",
+      "claude-code-plugins-21350",
+      "claude-code-plugins-21392",
+      "claude-code-plugins-22303",
+      "claude-code-plugins-21735",
+      "claude-code-plugins-22308",
+      "claude-code-plugins-22404",
+      "claude-code-plugins-22597",
+      "claude-code-plugins-22443"
+    ],
+    "baselineCases": 23,
+    "casesOnlyInBaseline": [],
+    "changedCases": [
+      {
+        "id": "claude-code-plugins-10728",
+        "before": 1,
+        "now": 0.6666666666666666
+      },
+      {
+        "id": "claude-code-plugins-22654",
+        "before": 0.6666666666666666,
+        "now": 1
+      },
+      {
+        "id": "claude-code-plugins-9439",
+        "before": 0,
+        "now": 0.3333333333333333
+      }
+    ]
   }
 }

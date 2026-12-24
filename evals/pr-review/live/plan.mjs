@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 
 import { compileSchemaFromFile, writeGithubOutputs } from "#automation-core/runtime";
 
+import { readBaseline } from "./baseline.mjs";
 import { readLaneCases } from "./cases.mjs";
 import { LANES } from "./lanes.mjs";
 import { findLanesThatStartDifferently } from "./start.mjs";
@@ -24,7 +25,7 @@ export function loadBaselines(dir = path.join(ROOT, BASELINE_DIR)) {
   for (const lane of LANES) {
     const file = path.join(dir, `${lane}.json`);
     if (!fs.existsSync(file)) continue;
-    const baseline = JSON.parse(fs.readFileSync(file, "utf8"));
+    const baseline = readBaseline(file);
     if (!validate(baseline)) {
       throw new Error(`Baseline ${file} breaks ${SCHEMA_FILE}: ${JSON.stringify(validate.errors)}`);
     }

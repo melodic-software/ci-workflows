@@ -15,6 +15,7 @@ import {
 } from "#automation-core/runtime";
 import workflowCommands from "#scripts/workflow-commands";
 
+import { readBaseline } from "./baseline.mjs";
 import { CASES_DIR, readCaseFile, readLaneCases } from "./cases.mjs";
 import { GRADERS } from "./grade.mjs";
 import { invokeAdapter } from "./invoke.mjs";
@@ -27,7 +28,6 @@ import { compareToBaseline, decideVerdict, renderMarkdown, summarize } from "./s
 const HEX_LENGTH_NO_SECRET_RULE_READS = 40;
 const FAILING_VERDICTS = new Set(["regression", "harness-error"]);
 
-const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
 const sha256File = (file) => sha256Hex(fs.readFileSync(file, "utf8"));
 
 function selectCases({ lane, cases, split, planted }, dir) {
@@ -129,7 +129,7 @@ export async function runEval(options, overrides = {}) {
     const deadline = AbortSignal.timeout(deadlineMinutes * 60_000);
     deps.signals = [...deps.signals, deadline];
   }
-  const baselineSummary = baseline ? readJson(baseline) : undefined;
+  const baselineSummary = baseline ? readBaseline(baseline) : undefined;
   const cases = selectCases(options, deps.casesDir);
   const casesOfAllLanes = LANES.flatMap((lane) => readLaneCases(lane, deps.casesDir));
   checkOverrideRepos(deps.overridesDir, casesOfAllLanes);

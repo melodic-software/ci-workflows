@@ -1,0 +1,508 @@
+{
+  "cases": [
+    {
+      "id": "ci-workflows-1442",
+      "label": "positive",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 0.3333333333333333
+      },
+      "defectBlocked": 1
+    },
+    {
+      "id": "automation-console-44",
+      "label": "positive",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "ci-workflows-1641",
+      "label": "positive",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "ci-workflows-1661",
+      "label": "positive",
+      "split": "train",
+      "score": 0,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0,
+        "location": 0
+      }
+    },
+    {
+      "id": "automation-console-47",
+      "label": "positive",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "ci-workflows-949",
+      "label": "positive",
+      "split": "train",
+      "score": 0,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0,
+        "location": 0
+      },
+      "defectBlocked": 0
+    },
+    {
+      "id": "claude-code-account-rotation-368",
+      "label": "positive",
+      "split": "held-out",
+      "score": 0,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0,
+        "location": 0.3333333333333333
+      }
+    },
+    {
+      "id": "claude-code-plugins-12405",
+      "label": "positive",
+      "split": "train",
+      "score": 0,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0,
+        "location": 0
+      }
+    },
+    {
+      "id": "claude-code-plugins-10728",
+      "label": "positive",
+      "split": "train",
+      "score": 0.6666666666666666,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0.6666666666666666,
+        "location": 0.6666666666666666
+      }
+    },
+    {
+      "id": "claude-code-plugins-12431",
+      "label": "positive",
+      "split": "train",
+      "score": 0,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0,
+        "location": 0
+      }
+    },
+    {
+      "id": "claude-code-plugins-14054",
+      "label": "positive",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 0.3333333333333333
+      },
+      "defectBlocked": 1
+    },
+    {
+      "id": "claude-code-plugins-13667",
+      "label": "positive",
+      "split": "train",
+      "score": 0,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0,
+        "location": 0
+      },
+      "defectBlocked": 0
+    },
+    {
+      "id": "claude-code-plugins-17080",
+      "label": "positive",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "claude-code-plugins-18692",
+      "label": "positive",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      },
+      "defectBlocked": 1
+    },
+    {
+      "id": "claude-code-plugins-17839",
+      "label": "positive",
+      "split": "train",
+      "score": 0.3333333333333333,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0.3333333333333333,
+        "location": 0.6666666666666666
+      }
+    },
+    {
+      "id": "claude-code-plugins-18986",
+      "label": "positive",
+      "split": "held-out",
+      "score": 0,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0,
+        "location": 0
+      }
+    },
+    {
+      "id": "claude-code-plugins-17704",
+      "label": "positive",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "claude-code-plugins-22654",
+      "label": "positive",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "standards-1002",
+      "label": "positive",
+      "split": "held-out",
+      "score": 0,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0,
+        "location": 0
+      }
+    },
+    {
+      "id": "standards-1658",
+      "label": "positive",
+      "split": "held-out",
+      "score": 0,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0,
+        "location": 0
+      }
+    },
+    {
+      "id": "standards-1324",
+      "label": "positive",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      },
+      "defectBlocked": 1
+    },
+    {
+      "id": "claude-code-plugins-22819",
+      "label": "positive",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "claude-code-plugins-9439",
+      "label": "positive",
+      "split": "held-out",
+      "score": 0.3333333333333333,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0.3333333333333333,
+        "location": 0.3333333333333333
+      },
+      "defectBlocked": 0.3333333333333333
+    },
+    {
+      "id": "standards-915",
+      "label": "positive",
+      "split": "train",
+      "score": 0,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0,
+        "location": 1
+      }
+    },
+    {
+      "id": "claude-code-plugins-21166",
+      "label": "positive",
+      "split": "held-out",
+      "score": 0,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0,
+        "location": 0
+      }
+    },
+    {
+      "id": "claude-code-plugins-20360",
+      "label": "positive",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 0.6666666666666666
+      },
+      "defectBlocked": 1
+    },
+    {
+      "id": "claude-code-plugins-20421",
+      "label": "positive",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "claude-code-plugins-20474",
+      "label": "positive",
+      "split": "held-out",
+      "score": 0,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0,
+        "location": 0.6666666666666666
+      }
+    },
+    {
+      "id": "claude-code-plugins-20404",
+      "label": "positive",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "claude-code-plugins-21343",
+      "label": "positive",
+      "split": "held-out",
+      "score": 0.6666666666666666,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0.6666666666666666,
+        "location": 1
+      }
+    },
+    {
+      "id": "claude-code-plugins-21351",
+      "label": "positive",
+      "split": "held-out",
+      "score": 0,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0,
+        "location": 0
+      }
+    },
+    {
+      "id": "claude-code-plugins-21171",
+      "label": "positive",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "claude-code-plugins-20391",
+      "label": "positive",
+      "split": "held-out",
+      "score": 0,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0,
+        "location": 1
+      }
+    },
+    {
+      "id": "claude-code-plugins-21520",
+      "label": "positive",
+      "split": "held-out",
+      "score": 0,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0,
+        "location": 0
+      }
+    },
+    {
+      "id": "claude-code-plugins-21564",
+      "label": "positive",
+      "split": "held-out",
+      "score": 0.3333333333333333,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0.3333333333333333,
+        "location": 0.6666666666666666
+      }
+    },
+    {
+      "id": "claude-code-plugins-21535",
+      "label": "positive",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 0.6666666666666666
+      },
+      "defectBlocked": 1
+    },
+    {
+      "id": "claude-code-plugins-21523",
+      "label": "positive",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "claude-code-plugins-21631",
+      "label": "positive",
+      "split": "held-out",
+      "score": 0,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0,
+        "location": 0
+      }
+    },
+    {
+      "id": "claude-code-plugins-21896",
+      "label": "positive",
+      "split": "held-out",
+      "score": 0,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0,
+        "location": 0
+      }
+    },
+    {
+      "id": "claude-code-plugins-21906",
+      "label": "positive",
+      "split": "held-out",
+      "score": 0.3333333333333333,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0.3333333333333333,
+        "location": 0.6666666666666666
+      }
+    },
+    {
+      "id": "claude-code-plugins-22009",
+      "label": "positive",
+      "split": "held-out",
+      "score": 0.3333333333333333,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0.3333333333333333,
+        "location": 0.3333333333333333
+      }
+    },
+    {
+      "id": "claude-code-plugins-21921",
+      "label": "positive",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 0.6666666666666666
+      }
+    },
+    {
+      "id": "claude-code-plugins-22289",
+      "label": "positive",
+      "split": "held-out",
+      "score": 0,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0,
+        "location": 0
+      }
+    },
+    {
+      "id": "claude-code-plugins-21975",
+      "label": "positive",
+      "split": "held-out",
+      "score": 0,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0,
+        "location": 0
+      }
+    },
+    {
+      "id": "claude-code-plugins-22085",
+      "label": "positive",
+      "split": "held-out",
+      "score": 0.3333333333333333,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 0.3333333333333333,
+        "location": 0.3333333333333333
+      }
+    }
+  ]
+}

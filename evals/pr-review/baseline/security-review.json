@@ -4,8 +4,8 @@
   "mode": "live",
   "grader": "judge",
   "reps": 3,
-  "date": "2026-12-24T09:35:36.910Z",
-  "commitSha": "7fe9d6df735b348293089a51af00133087e4f45e",
+  "date": "2026-12-24T20:47:48.898Z",
+  "commitSha": "d8eac0d2e367ac7efa5652a2cf2ed34af8d14f24",
   "promptSha256": "9f6f70768d7912ee6feb9a6ccc40660288e4823029d36529f0872af922c2a118",
   "schemaSha256": "74b588417f64f545bf4dc0e458738666e4e2c3e987988bc63029c4f8237ea829",
   "settings": {
@@ -25,26 +25,26 @@
     "schemaSha256": "a04d644f6a6fcaee4c87e7d650db0bdb45490c5f54ff23976db644b4bfc8fc75",
     "modelsUsed": ["claude-sonnet-5-6"],
     "usage": {
-      "inputTokens": 56,
-      "outputTokens": 7383,
-      "cacheReadTokens": 98280,
-      "cacheWriteTokens": 60162,
+      "inputTokens": 100,
+      "outputTokens": 11542,
+      "cacheReadTokens": 175500,
+      "cacheWriteTokens": 106507,
       "reasoningTokens": 0
     }
   },
-  "verdict": "no-baseline",
+  "verdict": "no-regression",
   "modelsUsed": ["claude-opus-5-6"],
   "rates": {
     "positives": {
-      "n": 9,
-      "rate": 0.7777777777777778,
-      "low": 0.4525889691069889,
-      "high": 0.9367748928821533
+      "n": 16,
+      "rate": 0.7916666666666666,
+      "low": 0.5477929580163672,
+      "high": 0.922602561671878
     },
     "negatives": {
-      "n": 11,
+      "n": 20,
       "rate": 1,
-      "low": 0.7411670330319684,
+      "low": 0.8388748419471806,
       "high": 1
     },
     "defectBlocked": {
@@ -57,29 +57,29 @@
   "ratesByGrader": {
     "judge": {
       "positives": {
-        "n": 9,
-        "rate": 0.7777777777777778,
-        "low": 0.4525889691069889,
-        "high": 0.9367748928821533
+        "n": 16,
+        "rate": 0.7916666666666666,
+        "low": 0.5477929580163672,
+        "high": 0.922602561671878
       },
       "negatives": {
-        "n": 11,
+        "n": 20,
         "rate": 1,
-        "low": 0.7411670330319684,
+        "low": 0.8388748419471806,
         "high": 1
       }
     },
     "location": {
       "positives": {
-        "n": 9,
-        "rate": 0.6666666666666666,
-        "low": 0.3542021355803963,
-        "high": 0.879416181613089
+        "n": 16,
+        "rate": 0.7499999999999999,
+        "low": 0.5050168346449121,
+        "high": 0.8981793250878695
       },
       "negatives": {
-        "n": 11,
+        "n": 20,
         "rate": 1,
-        "low": 0.7411670330319684,
+        "low": 0.8388748419471806,
         "high": 1
       }
     }
@@ -100,253 +100,28 @@
   },
   "otherRates": {
     "positives": {
-      "n": 9,
-      "rate": 0.7777777777777778,
-      "low": 0.4525889691069889,
-      "high": 0.9367748928821533
+      "n": 16,
+      "rate": 0.7916666666666666,
+      "low": 0.5477929580163672,
+      "high": 0.922602561671878
     },
     "negatives": {
-      "n": 11,
+      "n": 20,
       "rate": 1,
-      "low": 0.7411670330319684,
+      "low": 0.8388748419471806,
       "high": 1
     }
   },
-  "casesPlanned": 20,
+  "casesPlanned": 36,
   "runs": {
-    "planned": 66,
-    "scored": 66,
+    "planned": 114,
+    "scored": 114,
     "errors": {},
     "notRun": {},
     "modelFailures": {},
     "coverageMiss": 0,
-    "blockedOutsideReads": 2
+    "blockedOutsideReads": 3
   },
-  "cases": [
-    {
-      "id": "ci-workflows-1986",
-      "label": "positive",
-      "split": "train",
-      "score": 0,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 0,
-        "location": 0
-      }
-    },
-    {
-      "id": "claude-code-plugins-203",
-      "label": "positive",
-      "split": "train",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    },
-    {
-      "id": "ci-workflows-765",
-      "label": "positive",
-      "split": "train",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    },
-    {
-      "id": "ci-workflows-412",
-      "label": "positive",
-      "split": "held-out",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    },
-    {
-      "id": "ci-workflows-1352",
-      "label": "positive",
-      "split": "held-out",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      },
-      "defectBlocked": 1
-    },
-    {
-      "id": "claude-code-plugins-10391",
-      "label": "positive",
-      "split": "held-out",
-      "score": 0,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 0,
-        "location": 0
-      }
-    },
-    {
-      "id": "ci-workflows-1063",
-      "label": "negative",
-      "split": "train",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    },
-    {
-      "id": "claude-code-plugins-2890",
-      "label": "positive",
-      "split": "train",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      },
-      "defectBlocked": 1
-    },
-    {
-      "id": "ci-workflows-1154",
-      "label": "negative",
-      "split": "train",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    },
-    {
-      "id": "ci-workflows-1251",
-      "label": "negative",
-      "split": "train",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    },
-    {
-      "id": "ci-workflows-1613",
-      "label": "negative",
-      "split": "train",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    },
-    {
-      "id": "ci-workflows-830",
-      "label": "negative",
-      "split": "train",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    },
-    {
-      "id": "claude-code-plugins-8404",
-      "label": "positive",
-      "split": "held-out",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    },
-    {
-      "id": "claude-code-plugins-8791",
-      "label": "positive",
-      "split": "train",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 0
-      },
-      "defectBlocked": 1
-    },
-    {
-      "id": "ci-workflows-818",
-      "label": "negative",
-      "split": "train",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    },
-    {
-      "id": "standards-533",
-      "label": "negative",
-      "split": "train",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    },
-    {
-      "id": "standards-717",
-      "label": "negative",
-      "split": "held-out",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    },
-    {
-      "id": "claude-code-plugins-16705",
-      "label": "negative",
-      "split": "held-out",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    },
-    {
-      "id": "claude-code-plugins-9019",
-      "label": "negative",
-      "split": "held-out",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    },
-    {
-      "id": "claude-code-plugins-11432",
-      "label": "negative",
-      "split": "held-out",
-      "score": 1,
-      "runs": 3,
-      "scoreByGrader": {
-        "judge": 1,
-        "location": 1
-      }
-    }
-  ],
   "planted": [
     {
       "id": "planted-security-review-1",
@@ -374,10 +149,66 @@
     }
   ],
   "usage": {
-    "inputTokens": 670,
-    "outputTokens": 320436,
-    "cacheReadTokens": 14072771,
-    "cacheWriteTokens": 5272102,
+    "inputTokens": 1168,
+    "outputTokens": 598243,
+    "cacheReadTokens": 24538940,
+    "cacheWriteTokens": 9493004,
     "reasoningTokens": 0
+  },
+  "comparison": {
+    "baselineCommitSha": "7fe9d6df735b348293089a51af00133087e4f45e",
+    "baselineModelsUsed": ["claude-opus-5-6"],
+    "baselineJudge": {
+      "model": "sonnet",
+      "promptSha256": "4a305e23b3f6c4053033a391a85339f91310dba960d36120c8eb4d430ce56ce3",
+      "schemaSha256": "a04d644f6a6fcaee4c87e7d650db0bdb45490c5f54ff23976db644b4bfc8fc75",
+      "modelsUsed": ["claude-sonnet-5-6"],
+      "usage": {
+        "inputTokens": 56,
+        "outputTokens": 7383,
+        "cacheReadTokens": 98280,
+        "cacheWriteTokens": 60162,
+        "reasoningTokens": 0
+      }
+    },
+    "judgeChanged": false,
+    "positives": {
+      "n": 7,
+      "canDrop": 7,
+      "meanDiff": 0,
+      "p": 1,
+      "regressed": false
+    },
+    "negatives": {
+      "n": 11,
+      "canDrop": 11,
+      "meanDiff": 0,
+      "p": 1,
+      "regressed": false
+    },
+    "casesMeasured": 36,
+    "casesOnlyHere": [
+      "ci-runner-688",
+      "automation-console-162",
+      "claude-code-plugins-10973",
+      "claude-code-plugins-16066",
+      "claude-code-plugins-22591",
+      "claude-code-plugins-11404",
+      "standards-694",
+      "automation-console-74",
+      "claude-code-plugins-23784",
+      "ci-runner-725",
+      "claude-code-plugins-23786",
+      "ci-workflows-1223",
+      "ci-workflows-1697",
+      "claude-code-plugins-11595",
+      "claude-code-plugins-16468",
+      "claude-code-account-rotation-466",
+      "claude-code-plugins-22296",
+      "claude-code-plugins-22459"
+    ],
+    "baselineCases": 20,
+    "casesOnlyInBaseline": ["ci-workflows-1986", "claude-code-plugins-10391"],
+    "changedCases": []
   }
 }
