@@ -29,7 +29,6 @@ function isExecutable(filePath: string): boolean {
   }
 }
 
-/** The version `dotnet tool install --tool-path` left in `toolDir`; undefined when its store names none. */
 function installedStrykerVersion(toolDir: string): string | undefined {
   try {
     return fs.readdirSync(path.join(toolDir, ".store", "dotnet-stryker"))[0];

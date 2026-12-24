@@ -1,5 +1,3 @@
-"""Microsoft's .NET releases index, shared by the .NET source types."""
-
 from __future__ import annotations
 
 import re
@@ -16,8 +14,6 @@ DOTNET_RELEASES_INDEX = (
 
 @dataclass(frozen=True)
 class DotnetChannel:
-    """One supported stable channel of releases-index.json."""
-
     channel: str
     latest_sdk: str
     release_type: str
@@ -30,7 +26,6 @@ def read_index() -> dict[str, Any]:
 
 
 def supported_channels(doc: dict[str, Any]) -> list[DotnetChannel]:
-    """The index's supported X.0 channels whose latest SDK is a stable version."""
     out: list[DotnetChannel] = []
     for entry in doc.get("releases-index", []):
         if entry.get("support-phase") not in {"active", "maintenance"}:

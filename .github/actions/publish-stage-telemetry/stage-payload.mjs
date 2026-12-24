@@ -1,8 +1,3 @@
-/**
- * Stage a JSON payload for `run-automation-core` `emit-telemetry` from environment variables.
- * Shared across active automation workflows via `publish-stage-telemetry`.
- */
-
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -14,17 +9,8 @@ import { redactShortAndSensitiveTokens } from "#automation-core/runtime";
 import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
 import workflowCommands from "../../scripts/workflow-commands.cjs";
 
-/**
- * Parse an optional non-negative safe integer from an env string.
- * @param {string | undefined} raw
- * @returns {number | null}
- */
 const HEX_SHA_RE = /^[0-9a-f]{7,64}$/iu;
 
-/**
- * Read validated `judgeProvenance` from `run-result.v1.json` when present.
- * Missing/malformed files degrade silently to `undefined`.
- */
 function readJudgeProvenanceFromRunResult(env) {
   const filePath = String(env.AUTOMATION_RUN_RESULT_FILE || env.LANE_RUN_RESULT_FILE || "").trim();
   if (filePath === "") return undefined;
@@ -59,11 +45,6 @@ function parseNonNegInt(raw) {
   return Number.isSafeInteger(value) ? value : null;
 }
 
-/**
- * Parse an optional non-negative finite number from an env string.
- * @param {string | undefined} raw
- * @returns {number | null}
- */
 function parseNonNegNumber(raw) {
   const trimmed = (raw || "").trim();
   if (!/^(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/u.test(trimmed)) {
@@ -190,11 +171,7 @@ export function resolveTelemetryEnv(rawEnv) {
   return merged;
 }
 
-/**
- * Build a redacted `emit-telemetry` JSON payload from composite-action env inputs.
- * @param {Readonly<Record<string, string | undefined>>} rawEnv
- * @returns {Record<string, unknown>}
- */
+/** @returns {Record<string, unknown>} */
 export function buildTelemetryPayload(rawEnv) {
   const env = resolveTelemetryEnv(rawEnv);
   const models = (env.MODELS || "")
@@ -324,13 +301,6 @@ export function buildTelemetryPayload(rawEnv) {
   return payload;
 }
 
-/**
- * The lane-outcome annotation (docs/lane-outcome.md) for this leg, built by
- * report-lane-outcome's record writer from the same inputs as the payload.
- * Empty when `LANE_RECORD` is `false` or the leg names no Claude credential.
- * @param {Readonly<Record<string, string | undefined>>} env
- * @returns {string}
- */
 export function laneRecordLine(rawEnv) {
   const env = resolveTelemetryEnv(rawEnv);
   if ((env.LANE_RECORD || "").trim() === "false") return "";

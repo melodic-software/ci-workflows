@@ -1,5 +1,3 @@
-"""CPython (python.org + uv download metadata) source type."""
-
 from __future__ import annotations
 
 import datetime as dt
@@ -29,7 +27,6 @@ def _meta(rel: Release) -> _PythonOrgMeta:
 
 
 def uv_cpython_builds(metadata: dict[str, Any]) -> dict[str, int]:
-    """CPython version -> number of builds with a sha256 in uv's download metadata."""
     builds: dict[str, int] = {}
     for item in metadata.values():
         if item.get("name") != "cpython" or item.get("prerelease"):
@@ -43,12 +40,6 @@ def uv_cpython_builds(metadata: dict[str, Any]) -> dict[str, int]:
 def list_releases(
     _source: dict[str, Any], policy: dict[str, Any], now: dt.datetime, ctx: RunContext
 ) -> list[Release]:
-    """python.org stable releases that the newest uv past the patch cooldown can install.
-
-    Lanes take uv's newest release on every apply (mise upgrade, winget), so a uv release
-    past the cooldown is on every lane that applied since; its download metadata is the
-    list of CPython builds, with their sha256, that uv installs.
-    """
     wait = int(policy["cooldownDays"]["patch"]) * 86400
     uv = next(
         (

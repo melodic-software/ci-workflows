@@ -72,11 +72,6 @@ function isTrustedMarker(comment) {
   return comment?.user?.type === "Bot" && MARKER_BOTS.has(baseBotLogin(comment?.user?.login));
 }
 
-/**
- * Rounds that pushed a commit, for pull requests whose rounds left no comment.
- * The headline is the workflow's `commit-headline`; its number leaves out the
- * rounds of a pull request this one is stacked on.
- */
 function countPushedRounds(commitNodes, prNumber) {
   const headline = `fix(unblock): remediate PR #${prNumber} failures`;
   return (commitNodes || []).filter(
@@ -249,22 +244,11 @@ async function enrichFailingChecks({ rawFailed, github, repo, core, source }) {
   return failingChecks;
 }
 
-/**
- * Failed checks of the head commit, with logs for the first few that need one.
- * Jobs that only report a review or other checks come last: the review's
- * verdict comment is in the worker's `context.json` under `comments`.
- */
 async function collectFailingChecks({ github, repo, core, headSha, source }) {
   const rawFailed = selectFailing(await listCheckRuns({ github, repo, core, headSha }));
   return await enrichFailingChecks({ rawFailed, github, repo, core, source });
 }
 
-/**
- * Fallback reader for `merge_group` failures when PR-head checks have no
- * failures: reads failing check runs on `failedHeadSha` first, and falls back
- * to failed workflow run jobs on `failedRunId`, tagging results with
- * `source: "merge_group"`.
- */
 async function collectMergeGroupFailingChecks({
   github,
   repo,
@@ -452,10 +436,6 @@ function isBreakGlassPullRequest({ labels, headRef }) {
   return hasLabel || RED_MAIN_REVERT_BRANCH_RE.test(String(headRef || "").trim());
 }
 
-/**
- * Leaves out Codex threads and reviews that somebody outside may have asked for.
- * A Dependabot pull request keeps them, because an open thread keeps the lane off it.
- */
 async function keepRequestedCodexReviews({ threads, reviews, authorLogin, ...source }) {
   if (authorLogin === "dependabot[bot]") return { threads, reviews };
   const refusalOf = createCodexRequestCheck(source);

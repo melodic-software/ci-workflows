@@ -1,7 +1,3 @@
-/**
- * Vulture Python dead-code static-analysis adapter for `check-static-analysis`.
- */
-
 import { parseVultureTextFindings } from "#automation-core/checks";
 
 import { runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
@@ -12,12 +8,6 @@ import { resolveUvTool } from "./pinned-tool.mjs";
 const PINNED_VULTURE_VERSION = "2.16";
 export const VULTURE = { binary: "vulture", version: PINNED_VULTURE_VERSION };
 
-/**
- * Execute `vulture --min-confidence 80` over `targets` in `cwd`, failing closed on execution errors.
- * @param {string} cwd
- * @param {readonly string[]} targets
- * @param {NodeJS.ProcessEnv} env
- */
 function runVulture(cwd, targets, env) {
   if (targets.length === 0) return [];
   const cmd = resolveUvTool(VULTURE, env);
@@ -31,10 +21,6 @@ function runVulture(cwd, targets, env) {
   });
 }
 
-/**
- * Run Vulture dead-code ratchet check against `ctx.rootDir` using the shared repository snapshot.
- * @param {Record<string, any>} ctx
- */
 export function checkVulture(ctx) {
   return runConfiguredFileScopedRatchet(ctx, {
     tool: "vulture",

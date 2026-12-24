@@ -1,7 +1,3 @@
-/**
- * Hadolint Dockerfile static-analysis adapter for `check-static-analysis`.
- */
-
 import fs from "node:fs";
 import path from "node:path";
 
@@ -21,13 +17,6 @@ export const HADOLINT = {
   releaseSuffix: "-no-git",
 };
 
-/**
- * Execute `hadolint -f json` over `targets` in `cwd`.
- * @param {string} cwd
- * @param {readonly string[]} targets
- * @param {string} standardsDir
- * @param {NodeJS.ProcessEnv} env
- */
 function runHadolint(cwd, targets, standardsDir, env) {
   if (targets.length === 0) return [];
   const cmd = resolvePinnedTool(HADOLINT, env, () => undefined);
@@ -42,10 +31,6 @@ function runHadolint(cwd, targets, standardsDir, env) {
   });
 }
 
-/**
- * Run Hadolint Dockerfile ratchet check against `ctx.rootDir`.
- * @param {Record<string, any>} ctx
- */
 export function checkHadolint(ctx) {
   const { rootDir, env, mode, maxFindings, snapshot, standardsDir } = ctx;
   return runFileScopedRatchet({

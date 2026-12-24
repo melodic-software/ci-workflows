@@ -1,5 +1,3 @@
-"""npm registry source type."""
-
 from __future__ import annotations
 
 import base64
@@ -28,12 +26,10 @@ def _meta(rel: Release) -> _NpmMeta:
 
 
 def signed_message(name: str, version: str, integrity: str) -> bytes:
-    """What the npm registry signs for a version: `<name>@<version>:<integrity>`."""
     return f"{name}@{version}:{integrity}".encode()
 
 
 def parse_releases(doc: dict[str, Any]) -> list[Release]:
-    """npm packument versions dated by `time`, deprecated versions dropped."""
     times = doc.get("time", {})
     out: list[Release] = []
     for version, meta in doc.get("versions", {}).items():
@@ -50,7 +46,6 @@ def parse_releases(doc: dict[str, Any]) -> list[Release]:
 
 
 def _versions(ctx: RunContext) -> dict[str, dict[str, Any]]:
-    """Each package's packument `versions`, as list_releases read them this run."""
     return ctx.state("npm", dict)
 
 
@@ -66,12 +61,6 @@ def list_releases(
 def provenance_changes(
     source: dict[str, Any], current: str, rel: Release, ctx: RunContext
 ) -> list[dict[str, str]]:
-    """A provenance attestation the pinned version carried and the chosen one lacks.
-
-    A release without the provenance its predecessor had may have been published outside the
-    project's own build, as with a stolen token, so the bump waits for review. So does one
-    whose pin the registry no longer lists, since what the pin carried cannot be read.
-    """
     versions = _versions(ctx).get(source["package"], {})
     has = bool(_meta(rel).dist.get("attestations"))
     if versions and current not in versions:

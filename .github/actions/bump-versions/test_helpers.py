@@ -1,5 +1,3 @@
-"""Shared helpers for version-bump unit tests."""
-
 from __future__ import annotations
 
 import datetime as dt
@@ -66,7 +64,6 @@ def sample_pin() -> dict[str, Any]:
 def publish_open_bump(
     number: int, sha: str, rows: list[dict[str, Any]], fake_run: Callable[..., str]
 ) -> tuple[dict[str, Any], list[list[str]]]:
-    """Publish over an unchanged open bump: its pin, and the merge commands that armed it."""
     marker = "<!-- version-bump-targets: t -->"
     open_pr = {"number": number, "body": marker, "mergeable": "MERGEABLE"}
     yesterday = dt.datetime.now(dt.UTC) - dt.timedelta(days=1)
@@ -86,7 +83,6 @@ def publish_open_bump(
 
 
 def local_tree_reply(real_run: Any, out: Path) -> str:
-    """The API's reply for a created tree that matches the prepared jq bump's local tree."""
     index = str(out / "bumps" / "jq" / "index")
     tree = real_run(["git", "write-tree"], env={"GIT_INDEX_FILE": index}).strip()
     return json.dumps({"sha": tree})

@@ -1,5 +1,3 @@
-"""Go module proxy (goproxy) source type."""
-
 from __future__ import annotations
 
 import datetime as dt
@@ -16,13 +14,10 @@ GOSUMDB = "https://sum.golang.org"
 
 
 def module_path(module: str) -> str:
-    """The module proxy's case encoding: each upper-case letter becomes ! and its lower case."""
     return re.sub(r"[A-Z]", lambda m: "!" + m.group(0).lower(), module)
 
 
 def parse_versions(listing: str) -> list[Release]:
-    """`@v/list` tags as releases, undated until date_tags reads their `.info`; prereleases
-    and +incompatible versions dropped."""
     out: list[Release] = []
     for tag in listing.split():
         version = tag.removeprefix("v")

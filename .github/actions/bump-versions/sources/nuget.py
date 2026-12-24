@@ -1,5 +1,3 @@
-"""NuGet registration source type."""
-
 from __future__ import annotations
 
 import datetime as dt
@@ -27,7 +25,6 @@ def _meta(rel: Release) -> _NuGetMeta:
 
 
 def parse_releases(pages: list[dict[str, Any]]) -> list[Release]:
-    """Listed, non-prerelease registration leaves dated by `published`."""
     out: list[Release] = []
     for page in pages:
         for leaf in page.get("items", []):

@@ -1,5 +1,3 @@
-"""Locate, read, label and splice pinned scalars of any shape while keeping every other byte."""
-
 from __future__ import annotations
 
 import json
@@ -16,14 +14,6 @@ PinPath = str | dict[str, str]
 
 
 def locate_line(text: str, path: str, old: str, hint: int) -> int:
-    """1-based line holding path's scalar: the one line with its key and old value.
-
-    A path ending in a key (`.a.b`, `.a."b:c"`, `.a[0].b`, `... | .b`) matches `b:` lines,
-    or a `b: <old>` pair inside a `{...}` flow map; any other path (`.list[] | select(...)`)
-    is a sequence item, matched as `- <old>`. The value must stand alone, so 1.1.0 never
-    matches inside 11.1.0. yq's `line` does not count a comment block at the top of the file,
-    so it is only the tiebreak when several lines match.
-    """
     value = rf"(?<![\w.\-]){re.escape(old)}(?![\w.\-])"
     m = re.search(r"\.(?:([A-Za-z_][\w-]*)|\"([^\"]+)\")(?:\[\d+\])?$", path)
     if m:
@@ -43,7 +33,6 @@ def locate_line(text: str, path: str, old: str, hint: int) -> int:
 
 
 def regex_pin(text: str, pattern: str) -> tuple[str, int]:
-    """The value a pin's regex captures and its 1-based line; exactly one line must match."""
     compiled = re.compile(pattern)
     found = [
         (m, i + 1) for i, s in enumerate(text.splitlines()) if (m := compiled.search(s))
@@ -56,7 +45,6 @@ def regex_pin(text: str, pattern: str) -> tuple[str, int]:
 
 
 def replace_on_line(text: str, line: int, old: str, new: str) -> str:
-    """Replace the one occurrence of old on 1-based line, keeping every other byte."""
     lines = text.splitlines(keepends=True)
     target = lines[line - 1]
     if target.count(old) != 1:
@@ -68,11 +56,6 @@ def replace_on_line(text: str, line: int, old: str, new: str) -> str:
 
 
 def json_value_span(text: str, path: str) -> tuple[int, int]:
-    """Where the string at a key and index path (`.a.b[2].c`) sits in a JSON text.
-
-    yq reports no line numbers for JSON, so a JSON pin is found by walking the text itself,
-    and its edit leaves every other byte as it was.
-    """
     steps = re.findall(r'\.([A-Za-z_][\w-]*)|\."([^"]+)"|\[(\d+)\]', path)
     if (
         "".join(f".{k}" if k else f'."{q}"' if q else f"[{i}]" for k, q, i in steps)
@@ -121,8 +104,6 @@ def _require_string_scalar(path: str, file: Path) -> str:
 
 @dataclass(frozen=True)
 class RegexPin:
-    """A scalar captured by a one-group regular expression matching one line."""
-
     file: Path
     pattern: str
 
@@ -153,8 +134,6 @@ class RegexPin:
 
 @dataclass(frozen=True)
 class YqLinePin:
-    """A YAML or JSON scalar addressed by a yq path and rewritten on its single line."""
-
     file: Path
     path: str
 
@@ -179,8 +158,6 @@ class YqLinePin:
 
 @dataclass(frozen=True)
 class JsonPathPin:
-    """A JSON string scalar spliced by byte span at a key-and-index path."""
-
     file: Path
     path: str
 
@@ -207,8 +184,6 @@ Pin = RegexPin | YqLinePin | JsonPathPin
 
 @dataclass(frozen=True)
 class PinEdit:
-    """One planned scalar replacement against a located pin."""
-
     pin: Pin
     old: str
     new: str
@@ -227,7 +202,6 @@ class PinEdit:
 
 
 def pin_for(path: PinPath, file: Path | str, *, by_path: bool = False) -> Pin:
-    """Build the typed Pin matching a policy pin address."""
     target = Path(file)
     if isinstance(path, dict):
         return RegexPin(target, path["regex"])
@@ -241,7 +215,6 @@ def read_pin(path: PinPath, file: Path | str) -> Any:
 
 
 def rewrite(edits: Sequence[PinEdit]) -> None:
-    """Apply every planned edit in place, preserving every byte outside each spliced scalar."""
     for file in dict.fromkeys(e.file for e in edits):
         text = runtime.read_exact(file)
         for edit in (e for e in edits if e.file == file):

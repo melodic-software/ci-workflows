@@ -1,7 +1,3 @@
-/**
- * Astral `ty` 1.0 Python type-checking adapter for `check-static-analysis`.
- */
-
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -22,15 +18,6 @@ import {
 const PINNED_TY_VERSION = "1.5.0";
 export const TY = { binary: "ty", version: PINNED_TY_VERSION };
 
-/**
- * Build the `ty` environment so `standards/components/ty/ty.toml` is discovered
- * as user-level config (via `XDG_CONFIG_HOME` on POSIX and `APPDATA` on Windows)
- * while still allowing project-level `ty.toml` or `[tool.ty]` in `pyproject.toml`
- * to override per-repo settings.
- * @param {string} standardsDir
- * @param {NodeJS.ProcessEnv} env
- * @returns {NodeJS.ProcessEnv}
- */
 export function buildTyEnv(standardsDir, env) {
   const stdDir = String(standardsDir || "").trim();
   const cfgPath = stdDir ? path.join(stdDir, "components", "ty", "ty.toml") : "";
@@ -114,10 +101,6 @@ function runTy(cwd, files, packages, { standardsDir, env, changedMinor }) {
   });
 }
 
-/**
- * Run `ty` type-checking ratchet against `ctx.rootDir` using the shared repository snapshot.
- * @param {Record<string, any>} ctx
- */
 export function checkTy(ctx) {
   const installRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ty-"));
   const packageFolder = createPackageFolders(installRoot, ctx.env);

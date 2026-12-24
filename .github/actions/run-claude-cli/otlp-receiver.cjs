@@ -119,11 +119,6 @@ function readBody(request) {
   });
 }
 
-/**
- * Starts the receiver. Resolves to `{ endpoint, stop }`; rejects when it cannot
- * bind. `stop()` never rejects and resolves to `{ text, dropped }`: the JSONL
- * kept, and how many requests the size limit turned away.
- */
 function startOtlpReceiver({ createServer = http.createServer, graceMs = CLOSE_GRACE_MS } = {}) {
   const lines = [];
   let kept = 0;

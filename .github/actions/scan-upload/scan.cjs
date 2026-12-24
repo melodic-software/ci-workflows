@@ -1,15 +1,3 @@
-// A credential format or a hidden assignment withholds the upload; the broad
-// assignment label only warns. A link, a non-regular file, a compressed file,
-// a glob or `!` entry, a gate that cannot be read, or any other fault
-// withholds it too. Nothing printed carries a matched value.
-// SCAN_WITHHOLDS, a fixed text from a caller whose hit keeps part of its upload,
-// replaces "nothing is uploaded" in the error line. On a pattern block, a gate
-// that exports hitFingerprint adds the hit's fingerprint (rule, file name or a
-// fixed placeholder, line; none of the match) to the error line and GITHUB_STEP_SUMMARY.
-// SCAN_TELEMETRY=true reads a file's R2 key pair block again with its 32-hex
-// trace ids hidden, since OpenTelemetry trace ids match that rule.
-// Writes clean=true to GITHUB_OUTPUT only when every file was judged clean.
-// Exit 0 clean, 1 withheld.
 "use strict";
 
 const childProcess = require("node:child_process");
@@ -39,7 +27,6 @@ const hideTraceIds = (bytes) =>
 const IMPORTS =
   /\bfrom\s*['"]([^'"]+)['"]|^\s*import\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]?([^'")]*)/gmu;
 
-/** lib/publish-gate.mjs from a pinned commit SHA with SHA-256 verification, written read-only under `temp`; returns its path. */
 function fetchGate(
   temp,
   { source = SOURCE, commit = PINNED_GATE_COMMIT, expectedSha256 = PINNED_GATE_SHA256 } = {},
@@ -95,23 +82,12 @@ function checkImports(text) {
     throw new Error("the gate imports more than node builtins");
 }
 
-/**
- * The caller's gate at `gatePath`, read once, held to node: builtins like a
- * fetched one, and written into a fresh directory under `temp`, so the file
- * imported is the one checked; returns the copy's path.
- */
 function callerGate(gatePath, temp) {
   const text = fs.readFileSync(path.resolve(gatePath), "utf8");
   checkImports(text);
   return writeGate(text, temp);
 }
 
-/**
- * Every file under each of `entries`, judged by the gate's `scanLeak`:
- * `{ withheld: {label, credential, fingerprint} | null, warned, files }`,
- * fingerprint the summary line for a pattern block when the gate exports
- * hitFingerprint. `telemetry` reads an R2 key pair block again with the trace ids hidden.
- */
 function scanPaths({ scanLeak, hitFingerprint }, entries, { telemetry = false } = {}) {
   let warned = false;
   let files = 0;
@@ -179,7 +155,6 @@ function lstatOrNull(at) {
   }
 }
 
-/** Scan `env.SCAN_PATHS` with the gate at `gatePath`, else env.SCAN_GATE, else a fetched one; returns the exit code. */
 async function main(env = process.env, gatePath = null) {
   let result;
   try {

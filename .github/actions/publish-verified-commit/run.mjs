@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-/**
- * Create a GitHub-verified signed commit on a target branch using GraphQL `createCommitOnBranch`
- * (with verified Git Data REST fallback when staged changes introduce mode `100755` or
- * atomically replace a branch ref on top of `baseSha`).
- */
 
 import { execFileSync } from "node:child_process";
 import { appendFileSync, statSync } from "node:fs";
@@ -25,17 +20,6 @@ import {
 } from "./github-commit-api.mjs";
 import { prepareStagedChanges } from "./staging.mjs";
 
-/**
- * Resolve remote branch ref and optimistic-concurrency target OID for one attempt.
- * @param {{
- *   readonly apiCtx: { readonly apiUrl: string; readonly token: string; readonly owner: string; readonly repo: string; readonly branch: string };
- *   readonly createBranch: boolean;
- *   readonly resetToBase: boolean;
- *   readonly baseSha: string;
- *   readonly expectedHeadOid: string;
- *   readonly fallbackHead: string;
- * }} params
- */
 async function resolveTargetBranchState({
   apiCtx,
   createBranch,
@@ -84,30 +68,6 @@ async function resolveTargetBranchState({
   return resets ? commitOn(baseSha, true) : commitOn(remoteSha);
 }
 
-/**
- * Stage changes from `patchFile` or `stageDir`, validate staged entries, and push a verified commit.
- * @param {{
- *   readonly cwd?: string;
- *   readonly token: string;
- *   readonly repository: string;
- *   readonly apiUrl?: string;
- *   readonly graphqlUrl?: string;
- *   readonly branch: string;
- *   readonly headline: string;
- *   readonly body?: string;
- *   readonly expectedHeadOid?: string;
- *   readonly baseSha?: string;
- *   readonly createBranch?: boolean;
- *   readonly resetToBase?: boolean;
- *   readonly maxAttempts?: number;
- *   readonly patchFile?: string;
- *   readonly structuredOutputFile?: string;
- *   readonly stageDir?: string;
- *   readonly stageSubdir?: string;
- *   readonly enforceRestrictedPaths?: boolean;
- *   readonly standardsDir?: string;
- * }} opts
- */
 export async function createVerifiedCommit(opts) {
   const cwd = path.resolve(opts.cwd || process.cwd());
   const [owner, repo] = String(opts.repository || "").split("/");

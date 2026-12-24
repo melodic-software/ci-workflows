@@ -1,5 +1,3 @@
-"""GitHub API signed commits, ref updates and pull-request publishing."""
-
 from __future__ import annotations
 
 import argparse
@@ -29,8 +27,6 @@ PUBLISHED_PR_OUTCOMES = frozenset({"pr-opened", "pr-updated"})
 
 @dataclass(frozen=True)
 class CommitSpec:
-    """Inputs for creating a GitHub-signed bump commit from prepared files."""
-
     out: Path
     repo: str
     base: str
@@ -40,8 +36,6 @@ class CommitSpec:
 
 @dataclass(frozen=True)
 class PublishHooks:
-    """Injectable callouts used during publish and stale-PR cleanup."""
-
     own_prs: Callable[[str, str, str], list[dict[str, Any]]] | None = None
     branch_tip: Callable[[str, str, str], dict[str, Any] | None] | None = None
     signed_commit: Callable[[dict[str, Any], CommitSpec], dict[str, Any]] | None = None
@@ -58,8 +52,6 @@ class PublishHooks:
 
 @dataclass(frozen=True)
 class PublishContext:
-    """Shared per-run metadata and hooks for publishing prepared bumps."""
-
     out: Path
     repo: str
     base: str
@@ -71,10 +63,6 @@ class PublishContext:
 
 
 def branch_tip(repo: str, branch: str, app_login: str) -> dict[str, Any] | None:
-    """{sha, date} of the branch tip when this bot made it; None when absent.
-
-    Fails on a tip carrying anyone else's commit.
-    """
     proc = runtime.run_raw(
         ["gh", "api", f"repos/{repo}/branches/{branch}", "--jq", ".commit"]
     )
@@ -100,7 +88,6 @@ def branch_tip(repo: str, branch: str, app_login: str) -> dict[str, Any] | None:
 
 
 def ci_status_failed(repo: str, sha: str) -> bool:
-    """True when the newest completed CI Status check run on sha ended in failure."""
     proc = runtime.run_raw(
         [
             "gh",
@@ -121,7 +108,6 @@ def ci_status_failed(repo: str, sha: str) -> bool:
 
 
 def signed_commit(bump: dict[str, Any], spec: CommitSpec) -> dict[str, Any]:
-    """Create the GitHub-signed commit; returns its {sha, date}."""
     files = spec.out / "bumps" / bump["name"] / "files"
     entries: list[dict[str, str]] = []
     index = spec.out / "bumps" / bump["name"] / "index"
@@ -187,7 +173,6 @@ def update_ref(repo: str, branch: str, before: str, after: str) -> None:
 
 
 def branch_restricts_updates(repo: str, branch: str) -> bool:
-    """True when GitHub reports an active `update` branch rule on branch."""
     encoded = urllib.parse.quote(branch, safe="")
     proc = runtime.run_raw(["gh", "api", f"repos/{repo}/rules/branches/{encoded}"])
     if proc.returncode != 0:
@@ -204,12 +189,10 @@ def _is_update_rule_error(exc: BaseException) -> bool:
 
 
 def delete_ref(repo: str, branch: str, before: str) -> None:
-    """Atomically delete refs/heads/<branch> only when it still points at before."""
     update_ref(repo, branch, before, "0" * 40)
 
 
 def _confirm_prs_closed(prs: list[dict[str, Any]], repo: str) -> None:
-    """Ensure any prior bot PRs closed cleanly after branch deletion."""
     for pr in prs:
         number = str(pr["number"])
         proc = runtime.run_raw(
@@ -237,7 +220,6 @@ def close_stale(
     *,
     hooks: PublishHooks | None = None,
 ) -> None:
-    """Close the bot's pull request for pins now current; its branch goes with it."""
     active = hooks or PublishHooks()
     tip_fn = active.branch_tip or branch_tip
     own_fn = active.own_prs or github_pr.own_prs
@@ -267,11 +249,6 @@ def close_stale(
 
 
 def checked_out_default_branch(repo: str, head: str) -> str:
-    """The default branch; refuses a checkout with commits that branch does not have.
-
-    Each bump commit is parented on the checkout and opened against the default branch, so
-    a checkout ahead of it would carry those commits into the auto-merged pull request.
-    """
     branch = runtime.run(
         ["gh", "api", f"repos/{repo}", "--jq", ".default_branch"]
     ).strip()
@@ -402,11 +379,6 @@ def publish_bump(
 
 
 def failed_in_group(results: dict[str, Any], name: str) -> list[str]:
-    """The tools that failed this run in any policy group bump name's rows came from.
-
-    A split bump is named after its tool, but its row keeps the group it was resolved in. Rows
-    of a bump that failed to publish earlier in the run count as failed too.
-    """
     rows = results["tools"]
     groups = {name} | {r.get("group", name) for r in rows if r.get("bump") == name}
     return sorted(

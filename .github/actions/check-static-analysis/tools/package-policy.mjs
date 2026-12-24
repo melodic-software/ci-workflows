@@ -1,10 +1,3 @@
-/**
- * The rules a package's `package.json` and `package-lock.json` must pass before
- * `package-deps.mjs` installs from them: registry version ranges, dist-tags and `npm:`
- * aliases only, no fetch-redirecting manifest fields, and every locked package a public
- * npm registry tarball with a sha512 integrity hash at a plain `node_modules` path.
- */
-
 const REGISTRY_TARBALL_PREFIX = "https://registry.npmjs.org/";
 const INTEGRITY_PATTERN = /^sha512-[A-Za-z0-9+/]{86}==$/u;
 const LOCK_SEGMENT = String.raw`(?:@[^/\\:]+\/)?(?!\.\.?(?:\/|$))[^/\\:]+`;
@@ -104,13 +97,6 @@ export function packagesChangedInLock(baseLockText, headLockText) {
   });
 }
 
-/**
- * Why `lockText` cannot be installed under this policy, or `""` when every locked package
- * resolves to a public npm registry tarball with a sha512 integrity hash and every
- * dependency it records is a registry version range, dist-tag or `npm:` alias.
- * @param {string} lockText
- * @param {{ readonly allowRootFields?: boolean }} [options]
- */
 export function lockfileProblem(lockText, { allowRootFields = false } = {}) {
   let lock;
   try {
@@ -142,16 +128,10 @@ export function lockfileProblem(lockText, { allowRootFields = false } = {}) {
   return "";
 }
 
-/**
- * Why the dependency maps of `holder` (a manifest or a lockfile entry) hold a spec other
- * than a registry version range, dist-tag or `npm:` alias, or `""` when they do not.
- * @param {unknown} holder
- * @param {string} label prefix for the reason
- */
 function dependencySpecProblem(holder, label) {
   if (!holder || typeof holder !== "object") return "";
   for (const field of DEPENDENCY_FIELDS) {
-    const deps = /** @type {Record<string, unknown>} */ (holder)[field] ?? {};
+    const deps = holder[field] ?? {};
     if (typeof deps !== "object" || deps === null) {
       return `${label}${field} is not an object`;
     }
@@ -167,12 +147,6 @@ function dependencySpecProblem(holder, label) {
   return "";
 }
 
-/**
- * Why `manifestText` cannot be installed under this policy, or `""` when every dependency
- * is a registry version range, dist-tag or `npm:` alias and no field can redirect a fetch.
- * @param {string} manifestText
- * @param {{ readonly allowRootFields?: boolean }} [options]
- */
 export function manifestProblem(manifestText, { allowRootFields = false } = {}) {
   let manifest;
   try {

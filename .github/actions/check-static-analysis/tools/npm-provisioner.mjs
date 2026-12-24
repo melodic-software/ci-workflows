@@ -1,8 +1,3 @@
-/**
- * Trusted npm CLI provisioning and fail-closed process/JSON validation helpers
- * for `check-static-analysis`.
- */
-
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -34,7 +29,7 @@ function removeIfStaleLock(lockDir) {
     }
     return false;
   } catch (error) {
-    const code = /** @type {NodeJS.ErrnoException} */ (error).code;
+    const code = error.code;
     if (code === "ENOENT") return true;
     throw error;
   }
@@ -47,7 +42,7 @@ function acquireProvisionLock(lockDir) {
       fs.mkdirSync(lockDir, { mode: 0o700 });
       return;
     } catch (error) {
-      const code = /** @type {NodeJS.ErrnoException} */ (error).code;
+      const code = error.code;
       if (code !== "EEXIST") throw error;
     }
     if (removeIfStaleLock(lockDir)) continue;
@@ -67,13 +62,7 @@ function withProvisionLock(lockDir, fn) {
   }
 }
 
-/**
- * Copy `env` for an npm run that reads no user or global config and runs no lifecycle scripts.
- * @param {NodeJS.ProcessEnv} env
- * @param {string} emptyNpmrc
- */
 export function buildIsolatedNpmEnv(env, emptyNpmrc) {
-  /** @type {NodeJS.ProcessEnv} */
   const installEnv = { ...env };
   delete installEnv.NPM_CONFIG_GLOBALCONFIG;
   delete installEnv.npm_config_globalconfig;
@@ -146,13 +135,6 @@ function provisionNpmBinary(binName, pkgSpec, env) {
   });
 }
 
-/**
- * Resolve a trusted npm CLI binary strictly outside the PR checkout (never executes `<rootDir>/node_modules/.bin/*`
- * and never reads PR-controlled `.npmrc`). Synchronized across processes via directory lock + atomic staging.
- * @param {{ readonly binary: string; readonly npmPackage: string; readonly version: string }} pin
- * @param {NodeJS.ProcessEnv} env
- * @returns {readonly string[]}
- */
 export function resolveTrustedNpmBinary(pin, env) {
   return resolvePinnedTool(pin, env, () => [
     provisionNpmBinary(pin.binary, `${pin.npmPackage}@${pin.version}`, env),
@@ -170,12 +152,6 @@ function outputDetail(res) {
   return detail ? `: ${detail}` : "";
 }
 
-/**
- * Validate scanner process completion and fail closed on spawn errors, signals, or unexpected exit codes.
- * @param {string} tool
- * @param {import("node:child_process").SpawnSyncReturns<string>} res
- * @param {readonly number[]} allowedExitCodes
- */
 function assertProcessSucceeded(tool, res, allowedExitCodes) {
   if (res.error) {
     throw new Error(`${tool} failed to execute: ${res.error.message}`);
@@ -190,12 +166,6 @@ function assertProcessSucceeded(tool, res, allowedExitCodes) {
   }
 }
 
-/**
- * Parse required JSON payload from scanner output, failing closed on empty or malformed JSON.
- * @param {string} tool
- * @param {string} text
- * @param {"object" | "array"} expectedKind
- */
 export function assertValidJsonPayload(tool, text, expectedKind, stderrText = "") {
   const trimmed = String(text || "").trim();
   if (!trimmed) {

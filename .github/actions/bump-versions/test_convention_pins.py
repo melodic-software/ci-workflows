@@ -1,5 +1,3 @@
-"""The tool versions the ecosystem conventions share with CI move with CI's own pins."""
-
 from __future__ import annotations
 
 import re
@@ -43,7 +41,6 @@ def tool_pin_key(tool: dict[str, Any]) -> str:
 
 
 def localized(tool: dict[str, Any], work: Path) -> dict[str, Any]:
-    """tool with its file and every field's file copied under work and pointed there."""
     fields = tool.get("fields", [])
     for copied in {tool["file"], *(f.get("file", tool["file"]) for f in fields)}:
         (work / copied).parent.mkdir(parents=True, exist_ok=True)
@@ -147,8 +144,6 @@ class ConventionPinsTest(unittest.TestCase):
 
 @needs_yq
 class PowerShellInstallHintTest(unittest.TestCase):
-    """The bot may move the analyzer version in powershell.yaml's install-hint and nothing else."""
-
     INSTALL_HINT = (
         'install-hint: "Install-PSResource PSScriptAnalyzer -Version {}'
         ' -TrustRepository (CI pins it)"'
@@ -161,7 +156,6 @@ class PowerShellInstallHintTest(unittest.TestCase):
         cls.tool = policy["tools"]["psscriptanalyzer-powershell-convention"]
 
     def planted(self, work: Path, install_hint: str) -> dict[str, Any]:
-        """The entry over a copy of powershell.yaml whose install-hint line is install_hint."""
         local = localized(self.tool, work)
         file = Path(local["file"])
         lines = file.read_text(encoding="utf-8").splitlines(keepends=True)

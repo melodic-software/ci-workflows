@@ -1,7 +1,3 @@
-/**
- * 22-family Ruff Python static-analysis adapter for `check-static-analysis`.
- */
-
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -25,12 +21,6 @@ const MIN_RUFF_PYTHON_MINOR = 7;
 const MAX_RUFF_PYTHON_MINOR = 15;
 const MAX_EXTEND_DEPTH = 10;
 
-/**
- * Find the closing index of `delim` (`"""` or `'''`) in `line` starting at `from`, or -1.
- * @param {string} line
- * @param {string} delim
- * @param {number} from
- */
 function findClosingTripleQuote(line, delim, from) {
   const escapes = delim === '"""';
   for (let i = from; i <= line.length - 3; i += 1) {
@@ -43,12 +33,6 @@ function findClosingTripleQuote(line, delim, from) {
   return -1;
 }
 
-/**
- * Advance multiline TOML string state across `line`, returning the still-open triple-quote delimiter or `""`.
- * @param {string} line
- * @param {string} openQuote
- * @returns {string}
- */
 function advanceMultilineState(line, openQuote) {
   if (openQuote) {
     const end = findClosingTripleQuote(line, openQuote, 0);
@@ -78,19 +62,10 @@ function advanceMultilineState(line, openQuote) {
   return "";
 }
 
-/**
- * Unescape a TOML basic string (`"..."`) payload.
- * @param {string} raw
- */
 function unescapeTomlBasicString(raw) {
   return raw.replace(/\\(["\\])/gu, "$1");
 }
 
-/**
- * Parse a TOML bare/quoted/dotted key expression into a normalized dotted path, or `null` if invalid.
- * @param {string} rawKey
- * @returns {string | null}
- */
 function parseTomlKeyPath(rawKey) {
   const segments = [];
   let i = 0;
@@ -122,11 +97,6 @@ function parseTomlKeyPath(rawKey) {
   return segments.length > 0 ? segments.join(".") : null;
 }
 
-/**
- * Parse a single-line TOML string literal (`"..."`, `'...'`, `"""..."""`, or `'''...'''`), or `null`.
- * @param {string} rawValue
- * @returns {string | null}
- */
 function parseTomlStringValue(rawValue) {
   const tripleBasic = /^"""((?:[^"\\]|\\.|"(?!""))*)"""\s*(?:#.*)?$/u.exec(rawValue);
   if (tripleBasic) return unescapeTomlBasicString(tripleBasic[1]);
@@ -139,11 +109,6 @@ function parseTomlStringValue(rawValue) {
   return null;
 }
 
-/**
- * Split a TOML key-value line on its first unquoted `=`, returning `[lhs, rhs]` or `null`.
- * @param {string} line
- * @returns {[string, string] | null}
- */
 function splitTomlAssignment(line) {
   let quote = "";
   for (let i = 0; i < line.length; i += 1) {
@@ -168,23 +133,12 @@ function splitTomlAssignment(line) {
   return null;
 }
 
-/**
- * Parse a TOML table header (`[...]` or `[[...]]`) into its normalized dotted section name, or `null`.
- * @param {string} line
- * @returns {string | null}
- */
 function parseTomlTableHeader(line) {
   const match = /^(\[\[?)([\s\S]+?)(\]\]?)\s*(?:#.*)?$/u.exec(line);
   if (!match || match[1].length !== match[3].length) return null;
   return parseTomlKeyPath(match[2].trim());
 }
 
-/**
- * Collect single-line string key-value pairs from TOML `content`, keyed by full normalized dotted path
- * (e.g. `"project.requires-python"`, `"target-version"`, `"tool.ruff.target-version"`).
- * @param {string} content
- * @returns {Map<string, string>}
- */
 export function parseTomlStringEntries(content) {
   const entries = new Map();
   let section = "";
@@ -215,12 +169,6 @@ export function parseTomlStringEntries(content) {
   return entries;
 }
 
-/**
- * Derive Ruff's `--target-version` token (e.g. `"py314"`) from `[project].requires-python` in `pyproject.toml`,
- * returning `""` when absent, non-Python-3, or outside Ruff's supported range.
- * @param {string} pyprojectContent
- * @returns {string}
- */
 export function parseRequiresPythonTargetVersion(pyprojectContent) {
   const spec = parseTomlStringEntries(pyprojectContent).get("project.requires-python") ?? "";
   if (!spec) return "";
@@ -247,23 +195,11 @@ export function parseRequiresPythonTargetVersion(pyprojectContent) {
   return `py3${lowerMinor}`;
 }
 
-/**
- * Read a regular file as UTF-8, returning `null` if missing or not a file.
- * @param {string} filePath
- * @returns {string | null}
- */
 export function readRegularFile(filePath) {
   if (!fs.statSync(filePath, { throwIfNoEntry: false })?.isFile()) return null;
   return fs.readFileSync(filePath, "utf8");
 }
 
-/**
- * Expand leading `~` and `$VAR` / `${VAR}` / `${VAR:-default}` references in a Ruff `extend` path
- * using `env`, matching Ruff's `shellexpand` expansion behavior.
- * @param {string} rawPath
- * @param {NodeJS.ProcessEnv} env
- * @returns {string}
- */
 function expandExtendPath(rawPath, env) {
   let expanded = rawPath;
   if (expanded === "~" || /^~[/\\]/u.test(expanded)) {
@@ -284,13 +220,6 @@ function expandExtendPath(rawPath, env) {
 
 const ruffKeyPrefix = (file) => (path.basename(file) === "pyproject.toml" ? "tool.ruff." : "");
 
-/**
- * Return true if Ruff reads a Python version from `configPath` or any config it `extend`s.
- * @param {string} configPath
- * @param {NodeJS.ProcessEnv} env
- * @param {Set<string>} [visited]
- * @returns {boolean}
- */
 function configSetsPythonVersion(configPath, env, visited = new Set()) {
   if (!configPath || visited.size >= MAX_EXTEND_DEPTH) return false;
   const resolved = path.resolve(configPath);
@@ -313,14 +242,6 @@ function configSetsPythonVersion(configPath, env, visited = new Set()) {
   );
 }
 
-/**
- * Resolve `--target-version` from `<rootDir>/pyproject.toml` when `--config` suppresses Ruff's
- * automatic `requires-python` discovery and the resolved config chain sets no Python version.
- * @param {string} rootDir
- * @param {string} configPath
- * @param {NodeJS.ProcessEnv} env
- * @returns {string}
- */
 export function resolveRuffTargetVersion(rootDir, configPath, env) {
   if (!configPath) return "";
   const repoPyproject = path.join(rootDir, "pyproject.toml");
@@ -330,11 +251,6 @@ export function resolveRuffTargetVersion(rootDir, configPath, env) {
   return pyproject === null ? "" : parseRequiresPythonTargetVersion(pyproject);
 }
 
-/**
- * Select the Ruff config path and `--extend-select` codes for `rootDir`.
- * @param {string} rootDir
- * @param {string} standardsDir
- */
 function selectRuffConfig(rootDir, standardsDir) {
   const repoRuff = path.join(rootDir, "ruff.toml");
   const repoPyproject = path.join(rootDir, "pyproject.toml");
@@ -370,14 +286,6 @@ function selectRuffConfig(rootDir, standardsDir) {
   return { configPath: "", extendSelect: [] };
 }
 
-/**
- * Resolve `ruff` trusted command, composing `--config <consumer-config> --extend-select C901,PLR0913`
- * when standards is downloaded. A preset inside `rootDir` is ignored, so a pull request cannot
- * replace the one that judges it.
- * @param {string} rootDir
- * @param {string} standardsDir
- * @param {NodeJS.ProcessEnv} env
- */
 export function resolveRuffInvocation(rootDir, standardsDir, env) {
   const cmd = resolveUvTool(RUFF, env);
   const { configPath, extendSelect } = selectRuffConfig(rootDir, standardsDir);
@@ -444,13 +352,6 @@ function runRuffFormat(cwd, targets, inv, env, standardsDir) {
   );
 }
 
-/**
- * Execute `ruff check --output-format=json` over `targets` in `cwd`, failing closed on execution/parse errors.
- * @param {string} cwd
- * @param {readonly string[]} targets
- * @param {{ readonly cmd: readonly string[]; readonly configPath: string; readonly extendSelect: readonly string[]; readonly targetVersion?: string }} inv
- * @param {NodeJS.ProcessEnv} env
- */
 function runRuffCheck(cwd, targets, inv, env) {
   const command = [...inv.cmd, "check", "--output-format=json", ...resolvedSettingsArgs(inv)];
   if (inv.extendSelect.length > 0) {
@@ -504,10 +405,6 @@ function resolveJudgedInvocation(cwd, file, judged) {
   return isRaised ? { ...inv, targetVersion: `py3${String(changedMinor)}` } : inv;
 }
 
-/**
- * Run Ruff ratchet check against `ctx.rootDir` using the shared repository snapshot.
- * @param {Record<string, any>} ctx
- */
 export function checkRuff(ctx) {
   const { rootDir, env, standardsDir, snapshot } = ctx;
   return runConfiguredFileScopedRatchet(ctx, {

@@ -35,7 +35,6 @@ function makeVirtualRootFs(cwd, targetPath, mergedContent) {
 }
 
 /**
- * Resolve the markdownlint-cli2 package directory from an explicit override or PATH.
  * @param {{ env?: NodeJS.ProcessEnv, fs?: typeof fsNode }} [opts]
  * @returns {string}
  */
@@ -57,7 +56,6 @@ export function findMarkdownlintCli2Dir({ env = process.env, fs = fsNode } = {})
 }
 
 /**
- * Parse CLI arguments: --config <standards-config> -- <globs...>
  * @param {string[]} argv
  * @returns {{ configPath: string, globs: string[] }}
  */
@@ -84,7 +82,6 @@ export function parseArgs(argv) {
 }
 
 /**
- * Run markdownlint-cli2 with standards' overrides preserved behind any root config's overrides.
  * @param {{ configPath: string, globs: string[], cwd?: string, pkgDir?: string, logMessage?: (msg: string) => void, logError?: (msg: string) => void }} opts
  * @returns {Promise<number>}
  */

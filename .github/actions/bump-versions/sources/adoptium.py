@@ -1,5 +1,3 @@
-"""Eclipse Temurin (Adoptium API) source type."""
-
 from __future__ import annotations
 
 import datetime as dt
@@ -15,7 +13,6 @@ ADOPTIUM_API = "https://api.adoptium.net/v3"
 
 
 def parse_releases(assets: list[dict[str, Any]]) -> list[Release]:
-    """GA Temurin JDK releases of one feature line; version is the release name's `25.0.5+8`."""
     out: list[Release] = []
     for asset in assets:
         tag = str(asset.get("release_name") or "")
@@ -32,7 +29,6 @@ def list_releases(
     _now: dt.datetime,
     _ctx: RunContext,
 ) -> list[Release]:
-    """GA releases of every Temurin LTS line: a pin moves to the next LTS, never to a non-LTS."""
     lts = runtime.http_json(f"{ADOPTIUM_API}/info/available_releases")[
         "available_lts_releases"
     ]

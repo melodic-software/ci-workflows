@@ -80,7 +80,7 @@ async function startMockGitHub(handler) {
     });
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const addr = /** @type {import("node:net").AddressInfo} */ (server.address());
+  const addr = server.address();
   const baseUrl = `http://127.0.0.1:${String(addr.port)}`;
   return {
     baseUrl,

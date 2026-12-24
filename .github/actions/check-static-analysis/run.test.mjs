@@ -28,10 +28,6 @@ after(() => {
   fs.rmSync(EMPTY_GIT_CONFIG, { force: true });
 });
 
-/**
- * Initialize a minimal git repo with one base commit and return its directory path.
- * @param {Record<string, string>} files
- */
 function createGitFixture(files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-test-"));
   const gitEnv = {
@@ -557,11 +553,6 @@ fs.writeFileSync(payloadPath, "ok\\n", "utf8");
   }
 });
 
-/**
- * Pack a stand-in `vitest` into a private npm cache so `npm ci --prefer-offline` installs it
- * from a lockfile entry that names the public registry tarball.
- * @param {string} workDir
- */
 function seedOfflineVitest(workDir) {
   const srcDir = path.join(workDir, "vitest-src");
   fs.mkdirSync(srcDir, { recursive: true });
@@ -591,7 +582,6 @@ function seedOfflineVitest(workDir) {
 test("biome resolves a new test file's imports from the dependencies of the package it touches", () => {
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-deps-work-"));
   const { integrity } = seedOfflineVitest(workDir);
-  /** @param {string} resolved */
   const lockFor = (resolved) =>
     JSON.stringify({
       name: "fixture-pkg",
@@ -610,13 +600,6 @@ test("biome resolves a new test file's imports from the dependencies of the pack
         },
       },
     });
-  /**
-   * @param {string} lock
-   * @param {string} [headManifest] a `pkg/package.json` the change writes over the base one
-   * @param {boolean} [brokenLink] start with a `pkg/node_modules` link to a missing directory
-   * @param {string} [baseRef] the base ref the check compares against
-   * @param {string} [defaultBranch] the repository's default branch from the event context
-   */
   const run = (
     lock,
     headManifest,

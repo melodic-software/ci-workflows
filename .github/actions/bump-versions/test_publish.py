@@ -1,5 +1,3 @@
-"""Unit tests for the version-bump publish step: its guards and the path from bump to pull request."""
-
 from __future__ import annotations
 
 import contextlib
@@ -28,7 +26,6 @@ from test_helpers import (
 
 
 def prepared_jq_repo(case: unittest.TestCase, tmp: Path) -> tuple[str, Path]:
-    """Change into a git repo with a prepared jq bump: its HEAD and the --out folder."""
     repo_dir, out = tmp / "repo", tmp / "out"
     repo_dir.mkdir()
     base = init_temp_git_repo(repo_dir, {"pins.yaml": b'version: "1.0.0"\n'})
@@ -190,8 +187,6 @@ class PublishGuardTest(ReviewedLanesCase):
 
 
 class PublishPathTest(unittest.TestCase):
-    """Covers branch_tip, signed_commit, update_ref, close_stale and end-to-end publish."""
-
     def test_branch_tip_reads_bot_commit_handles_404_and_rejects_foreign_commits(
         self,
     ) -> None:

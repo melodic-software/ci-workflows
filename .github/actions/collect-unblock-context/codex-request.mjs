@@ -81,13 +81,11 @@ function readTrustedAccounts({ posts, trustedList: { humans, logins } }) {
 
 const describe = ({ login, id }) => `${login || "a deleted account"} (id ${id})`;
 
-/** Whether a member, or a lane in its fixed words, asked Codex for a review. */
 const isTrustedRequest = ({ account, body }, { isMember, isOwnBot }) =>
   isMember(account)
     ? CODEX_MENTION.test(String(body || ""))
     : isOwnBot(account) && LANE_REQUEST.test(String(body || "").trim());
 
-/** Whether a post asked Codex for a review, or was changed so that nobody can tell. */
 function mayBeOutsideRequest(post, trust) {
   if (isCodex(post.account) || trust.isMember(post.account)) return false;
   return CODEX_MENTION.test(String(post.body || ""))
@@ -161,10 +159,6 @@ async function readRequests({ github, repo, prNumber, comments, trustedList }) {
   };
 }
 
-/**
- * Codex answers whoever asks, so its words count only when a member or one of
- * our own bots asked for the review and nobody else may have.
- */
 export function createCodexRequestCheck(options) {
   let requests;
   return async (submittedAt) => {

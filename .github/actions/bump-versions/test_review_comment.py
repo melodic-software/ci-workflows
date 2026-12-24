@@ -1,5 +1,3 @@
-"""Auto-merge gate on the comment that the live pull request review really renders."""
-
 from __future__ import annotations
 
 import datetime as dt
@@ -55,7 +53,6 @@ process.stdout.write(JSON.stringify(bodies));
 
 
 def render_comments(cases: list[tuple[dict[str, Any], str]]) -> list[str]:
-    """Run the review workflow's own two commands on each reduced result."""
     stage = GITHUB_DIR / "scripts" / "stage-workflow-payload.mjs"
     core = GITHUB_DIR / "actions" / "run-automation-core" / "cli.ts"
     with tempfile.TemporaryDirectory() as tmp:
@@ -73,8 +70,6 @@ def render_comments(cases: list[tuple[dict[str, Any], str]]) -> list[str]:
 
 
 class ReviewCommentGateTest(unittest.TestCase):
-    """Auto-merge arms only on a clean review of the current commit by the trusted bot."""
-
     ARMING: ClassVar[list[dict[str, Any]]] = [
         {},
         {"codeProvenance": "codex-fallback"},
@@ -132,7 +127,6 @@ class ReviewCommentGateTest(unittest.TestCase):
         cls.bodies = dict(zip(keys, render_comments(cases), strict=True))
 
     def body(self, changes: dict[str, Any], sha: str = SHA) -> str:
-        """The comment the review rendered for this case."""
         return self.bodies[json.dumps((changes, sha))]
 
     def arm(
@@ -203,10 +197,7 @@ class ReviewCommentGateTest(unittest.TestCase):
 
 
 class RebuiltBumpTest(unittest.TestCase):
-    """A rebuilt bump drops its old auto-merge before the branch moves."""
-
     def rebuild(self, disarm: subprocess.CompletedProcess[str]) -> list[str]:
-        """Publish over an open bump and list what happened to it, in order."""
         steps: list[str] = []
 
         def run_raw(_args: list[str]) -> subprocess.CompletedProcess[str]:

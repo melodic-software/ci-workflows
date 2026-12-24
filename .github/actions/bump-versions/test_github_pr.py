@@ -1,5 +1,3 @@
-"""Tests for canonical automation-review-pull-request verdict reading in github_pr."""
-
 from __future__ import annotations
 
 import datetime as dt

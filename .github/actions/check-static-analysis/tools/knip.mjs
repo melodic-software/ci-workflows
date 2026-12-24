@@ -1,7 +1,3 @@
-/**
- * Knip JS/TS dead-code static-analysis adapter for `check-static-analysis`.
- */
-
 import fs from "node:fs";
 import path from "node:path";
 
@@ -27,7 +23,6 @@ export const KNIP = { binary: "knip", npmPackage: "knip", version: PINNED_KNIP_V
 const UNUSED_FILE_MESSAGE =
   'knip finds nothing that uses this file. Fix: delete it. If a workflow, a shell script or a computed path uses it, name its path, without wildcards, in "entry" of the knip configuration instead. Not a fix: naming a file there that nothing uses.';
 
-/** The files knip reads as its configuration. */
 const KNIP_CONFIG_FILES = [
   "knip.json",
   "knip.jsonc",
@@ -39,20 +34,10 @@ const KNIP_CONFIG_FILES = [
   "knip.config.js",
 ];
 const CODE_CONFIG_PATTERN = /\.[jt]s$/u;
-/** Type-only imports and re-exports, which load nothing when the configuration runs. */
 const TYPE_ONLY_PATTERN = /\b(?:import|export)\s+type\s+[^;"'`]*?\bfrom\s*(["'`])[^"'`\n]*\1/gu;
-/** Imports of Node's own modules, which the change can't edit. */
 const BUILTIN_IMPORT_PATTERN = /\bimport\s+(?:[\w$*{},\s]+?\s+from\s*)?(["'])node:[\w/]+\1/gu;
-/** Anything else that loads a module. A word in a comment or string also counts. */
 const MODULE_LOAD_PATTERN = /\b(?:import|require)\b|\bfrom\s*["'`]/u;
 
-/**
- * One field of a `package.json`, serialized for comparison: `undefined` when the file is
- * absent or has no such field, and `null` when it is not valid JSON.
- * @param {Buffer | null} content
- * @param {"knip" | "type"} name
- * @returns {string | undefined | null}
- */
 function packageField(content, name) {
   if (content === null) return undefined;
   try {
@@ -63,17 +48,9 @@ function packageField(content, name) {
   }
 }
 
-/** Marks a path that exists in the working tree but is not a regular file. */
 const NOT_A_REGULAR_FILE = Symbol("not a regular file");
 const DIRECTORY = Symbol("directory");
 
-/**
- * The bytes of `relPath` under `rootDir` as knip would read them, `null` when it is absent,
- * {@link DIRECTORY}, or {@link NOT_A_REGULAR_FILE} for anything else.
- * @param {string} rootDir
- * @param {string} relPath
- * @returns {Buffer | null | typeof DIRECTORY | typeof NOT_A_REGULAR_FILE}
- */
 function workingFile(rootDir, relPath) {
   const abs = path.join(rootDir, relPath);
   let stats;
@@ -86,26 +63,12 @@ function workingFile(rootDir, relPath) {
   return stats.isFile() ? fs.readFileSync(abs) : NOT_A_REGULAR_FILE;
 }
 
-/**
- * Whether a symbolic link leads to `rootDir` from the repository root, so that its files
- * are not the ones the base branch has under the same path.
- * @param {string} rootDir
- * @param {string} prefix
- * @returns {boolean}
- */
 function isReachedThroughLink(rootDir, prefix) {
   const depth = prefix.split("/").length - 1;
   const top = path.resolve(rootDir, "../".repeat(depth));
   return path.resolve(top, prefix) !== path.resolve(rootDir) || fs.lstatSync(top).isSymbolicLink();
 }
 
-/**
- * Whether a JavaScript or TypeScript knip configuration loads any module other than one of
- * Node's own. Such a module could differ from the base branch, here or in the installed
- * packages, without the configuration file itself changing.
- * @param {readonly { name: string; content: unknown }[]} configs
- * @returns {boolean}
- */
 function loadsModules(configs) {
   return configs.some(
     ({ name, content }) =>
@@ -125,10 +88,6 @@ function withKnipField(manifest, field) {
   return `${JSON.stringify({ ...parseManifest(manifest), knip }, null, 2)}\n`;
 }
 
-/**
- * Compares the working tree, not the diff, so that renames, untracked files and other
- * letter cases are all seen.
- */
 export function compareKnipConfig(rootDir, snapshot) {
   const refuse = (refusal) => ({ edited: [], refusal });
   const baseRef = snapshot.resolvedBaseRef;
@@ -203,11 +162,6 @@ export function compareKnipConfig(rootDir, snapshot) {
   return { edited, cannotCompare };
 }
 
-/**
- * Return true when `rootDir` declares an explicit Knip configuration.
- * @param {string} rootDir
- * @returns {boolean}
- */
 function hasExplicitKnipConfig(rootDir) {
   if (KNIP_CONFIG_FILES.some((name) => fs.existsSync(path.join(rootDir, name)))) {
     return true;
@@ -218,11 +172,6 @@ function hasExplicitKnipConfig(rootDir) {
   );
 }
 
-/**
- * Execute trusted `knip --reporter json` in `cwd`, failing closed on execution/parse errors.
- * @param {string} cwd
- * @param {NodeJS.ProcessEnv} env
- */
 function runKnip(cwd, env) {
   const cmd = resolveTrustedNpmBinary(KNIP, env);
   return runScanner({
@@ -389,10 +338,6 @@ function findClearedByNamedEntries(rootDir, env, own) {
   );
 }
 
-/**
- * Run Knip dead-code ratchet check against `ctx.rootDir` using the shared repository snapshot.
- * @param {Record<string, any>} ctx
- */
 export function checkKnip(ctx) {
   const { rootDir, env, mode, snapshot } = ctx;
   const pkgPath = path.join(rootDir, "package.json");

@@ -1,8 +1,3 @@
-"""Unit tests for the version-bump engine: version classes, selection, checksums, pins, grouping, base branch, tool isolation and hooks.
-
-Also the fixtures the other bump-versions test files import.
-"""
-
 from __future__ import annotations
 
 import datetime as dt
@@ -41,7 +36,6 @@ def release(version: str, days_old: float) -> sources.Release:
 
 
 def init_temp_git_repo(root: Path, files: dict[str, bytes] | None = None) -> str:
-    """Create a local git repo with an initial commit and return HEAD's SHA."""
     git = ["git", "-C", str(root)]
     ident = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
     runtime.run([*git, "init", "-q"])
@@ -64,7 +58,6 @@ def dry_run_prepare(
     prs: Any = lambda _: [],
     taken: tuple[str, ...] = (),
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Prepare one unit of tools without writing: its bumps and its result rows."""
     with tempfile.TemporaryDirectory() as tmp:
         run = prepare.PrepareContext(
             policy={"tools": tools},
@@ -81,7 +74,6 @@ def dry_run_prepare(
 def arm_now(
     pin: dict[str, Any], rows: list[dict[str, Any]]
 ) -> tuple[mock.Mock, mock.Mock]:
-    """Arm pin's pull request on a tip committed now, and return the faked run and run_raw."""
     tip = {"sha": "a" * 40, "date": dt.datetime.now(dt.UTC).isoformat()}
     with (
         mock.patch.object(runtime, "run") as run,
@@ -92,8 +84,6 @@ def arm_now(
 
 
 class ReviewedLanesCase(unittest.TestCase):
-    """Every AI review lane counts as having reviewed the tip."""
-
     def setUp(self) -> None:
         self.enterContext(mock.patch.object(bump, "unreviewed_lanes", return_value=[]))
 
@@ -306,8 +296,6 @@ class RewriteTest(unittest.TestCase):
 
 
 class PinShapesTest(unittest.TestCase):
-    """Unified pins module locates, reads, labels and splices every pin shape byte-preservingly."""
-
     def test_regex_pin_read_plan_label_and_splice_keeps_crlf(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             file = Path(tmp, "lock.psd1")
@@ -532,8 +520,6 @@ class ToolIsolationTest(unittest.TestCase):
 
 
 class MajorSplitTest(unittest.TestCase):
-    """A group's major moves get their own bump; patch and minor moves stay grouped."""
-
     MOVES: ClassVar[dict[str, tuple[str, str]]] = {
         "a": ("1.2.0", "2.0.0"),
         "b": ("1.2.0", "1.3.0"),

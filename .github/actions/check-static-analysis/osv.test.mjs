@@ -18,11 +18,6 @@ after(() => {
   fs.rmSync(EMPTY_GIT_CONFIG, { force: true });
 });
 
-/**
- * Create a fake `osv-scanner` binary that logs every invocation and reports
- * synthetic OSV advisories for any `requirements*.txt` or `go.mod` lines starting with `vuln-`.
- * @param {string} logFile
- */
 function createFakeOsvBin(logFile) {
   const binDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-osv-bin-"));
   writePinnedTool(
@@ -102,10 +97,6 @@ process.exit(results.length > 0 ? 1 : 0);
   return binDir;
 }
 
-/**
- * Initialize a minimal git fixture repository with one base commit.
- * @param {Record<string, string>} files
- */
 function createGitFixture(files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-osv-repo-"));
   const logFile = path.join(dir, ".osv-invocations.log");

@@ -1,5 +1,3 @@
-"""Unit tests for the winget-pkgs source: manifests, rate limits, deferred outcomes and manifest changes."""
-
 from __future__ import annotations
 
 import contextlib
@@ -44,7 +42,6 @@ EACH_YAML: dict[str, Any] = {
     "source": {"type": "winget-pkgs"},
     "group": "winget-user",
 }
-"""The winget records fixture as an each: entry (test_each.EachTest)."""
 JQ = {"type": "winget-pkgs", "package": "jqlang.jq"}
 JQ_182_DATE = dt.datetime(2026, 6, 20, 16, 0, 43, tzinfo=dt.UTC)
 JQ_182_CDN = "https://cdn.winget.microsoft.com/cache/manifests/j/jqlang/jq/1.8.2/16cd"
@@ -78,8 +75,6 @@ def winget_fixture(name: str) -> Any:
 
 
 def winget_cdn(url: str) -> bytes:
-    """The merged manifest recorded from the winget CDN URL, with the CRLF line endings the
-    CDN serves; the repository stores it with LF."""
     path = WINGET / "cdn" / url.removeprefix(f"{winget_pkgs.WINGET_CDN}/")
     if not path.exists():
         raise bump.BumpError(
@@ -91,7 +86,6 @@ def winget_cdn(url: str) -> bytes:
 def winget_commit(
     date: str, *, email: str = "noreply@github.com", verified: bool = True
 ) -> dict[str, Any]:
-    """One winget-pkgs commit as the commits API lists it; by default GitHub's squash commit."""
     return {
         "sha": "0" * 40,
         "commit": {
@@ -102,7 +96,6 @@ def winget_commit(
 
 
 def winget_api(path: str, **_kwargs: Any) -> tuple[int, dict[str, str], str]:
-    """Recorded winget-pkgs REST response: jq 1.8.2's folder commits."""
     if "path=manifests/j/jqlang/jq/1.8.2&" in path:
         return 200, {}, json.dumps(winget_fixture("commits-jqlang.jq-1.8.2.json"))
     raise AssertionError(f"unexpected API path {path}")
@@ -113,10 +106,6 @@ Response = tuple[int, dict[str, str], str]
 
 
 def gh_include(respond: Any) -> Any:
-    """A run_raw fake answering `gh api --include <path>` in gh's output shape: status line,
-    headers, a blank line and the body on stdout, exit 1 on an error status. Every other
-    command (yq) runs for real."""
-
     def run_raw(args: list[str], **kwargs: Any) -> Any:
         if args[:3] != ["gh", "api", "--include"]:
             return REAL_RUN_RAW(args, **kwargs)
@@ -134,8 +123,6 @@ def winget_index_fetch(
     written: int | None = None,
     hashes: dict[str, str] | None = None,
 ) -> Path:
-    """The community source index, as source.msix, holding the rows recorded in index.json;
-    `hashes` replaces the recorded SHA256 of a manifest path a test serves edited."""
     if url != winget_pkgs.WINGET_INDEX:
         raise AssertionError(f"unexpected download {url}")
     recorded = winget_fixture("index.json")
@@ -175,8 +162,6 @@ def winget_index_fetch(
 
 
 class WingetCase(ReviewedLanesCase):
-    """Per-test RunContext with faked index download and no real waiting; no global reset needed."""
-
     def setUp(self) -> None:
         super().setUp()
         self.ctx = runtime.RunContext()
@@ -188,7 +173,6 @@ class WingetCase(ReviewedLanesCase):
         self.sleep = self.enterContext(mock.patch.object(winget_pkgs.time, "sleep"))
 
     def cdn_fetch(self, url: str, dest: Path) -> Path:
-        """The index or a manifest from the winget CDN, as a test serves or as recorded."""
         if url == winget_pkgs.WINGET_INDEX:
             return winget_index_fetch(url, dest, hashes=self.hashes)
         path = url.removeprefix(f"{winget_pkgs.WINGET_CDN}/")
@@ -196,7 +180,6 @@ class WingetCase(ReviewedLanesCase):
         return dest
 
     def serve(self, version: str, text: str) -> None:
-        """Serve jq's manifest at `version` as `text`, the index recording its SHA256."""
         path = f"manifests/j/jqlang/jq/{version}/16cd"
         self.served[path] = text.encode("utf-8")
         self.hashes[path] = hashlib.sha256(self.served[path]).hexdigest()
@@ -213,7 +196,6 @@ class WingetCase(ReviewedLanesCase):
         return next(r for r in rels if r.version == version)
 
     def verify_jq(self, rel: sources.Release) -> Any:
-        """The verifier of jq at rel once its registry check has passed."""
         with tempfile.TemporaryDirectory() as tmp:
             v = bump.Verifier({"source": JQ}, rel, Path(tmp), POLICY, ctx=self.ctx)
             v.registry()
@@ -221,8 +203,6 @@ class WingetCase(ReviewedLanesCase):
 
 
 class WingetSourceTest(WingetCase):
-    """The winget-pkgs source on responses recorded from microsoft/winget-pkgs."""
-
     def test_package_folder_maps_id_dots_to_path_segments(self) -> None:
         self.assertEqual(winget_pkgs.package_dir("jqlang.jq"), "manifests/j/jqlang/jq")
         self.assertEqual(winget_pkgs.package_dir("7zip.7zip"), "manifests/7/7zip/7zip")
@@ -535,7 +515,6 @@ class WingetSourceTest(WingetCase):
 
 
 def throttled(*responses: Response) -> Any:
-    """gh api --include answers in order; the last one repeats."""
     queue = list(responses)
 
     def respond(_path: str) -> Response:
@@ -553,8 +532,6 @@ COMMITS = "repos/microsoft/winget-pkgs/commits?path=manifests/j/jqlang/jq/1.8.2"
 
 
 class WingetRateLimitTest(WingetCase):
-    """winget-pkgs reads follow GitHub's REST best practices for rate limits."""
-
     def test_retry_after_is_waited_out_before_the_one_retry(self) -> None:
         limited = (429, {"Retry-After": "7"}, '{"message":"slow down"}')
         with mock.patch.object(
@@ -689,8 +666,6 @@ class WingetRateLimitTest(WingetCase):
 
 @needs_yq
 class DeferredOutcomeTest(WingetCase):
-    """A rate limit that outlasts the backoff defers the record; other errors still fail it."""
-
     def prepare(self, response: tuple[int, dict[str, str], str]) -> dict[str, Any]:
         tools = bump.expand_each({"w": {**EACH_YAML, "where": {"updates": "lock"}}})
         jq = {"w/jqlang.jq": tools["w/jqlang.jq"]}
@@ -744,8 +719,6 @@ class DeferredOutcomeTest(WingetCase):
 
 
 class ChangedManifestTest(ReviewedLanesCase):
-    """A bump whose installer manifest changed leaves its group and waits for review."""
-
     def prepare(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         tools = {
             n: {

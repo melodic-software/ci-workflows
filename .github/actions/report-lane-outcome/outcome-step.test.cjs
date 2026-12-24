@@ -101,8 +101,7 @@ async function runOutcome({
       notice: (message) => notices.push(message),
       setFailed: (message) => failed.push(message),
     };
-    // Every name actions/github-script binds as a parameter, so a redeclared one throws here as on the runner:
-    // https://github.com/actions/github-script/blob/main/src/main.ts
+    // Names github-script binds: https://github.com/actions/github-script/blob/main/src/main.ts
     const bindings = {
       require,
       __original_require__: require,

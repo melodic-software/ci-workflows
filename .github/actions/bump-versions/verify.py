@@ -1,5 +1,3 @@
-"""Checksums, OCI digest lookups and release verification for bump-versions."""
-
 from __future__ import annotations
 
 import hashlib
@@ -37,7 +35,6 @@ def apply_case(digest: str, case: str | None) -> str:
 
 
 def decoded_text(data: bytes) -> str:
-    """UTF-8, or UTF-16 when a byte-order mark says so (PowerShell's hashes.sha256)."""
     return data.decode("utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8")
 
 
@@ -51,7 +48,6 @@ def zip_member_digest(archive: Path, member: str, algo: str) -> str:
 
 
 def oci_head(url: str, token: str | None = None) -> tuple[int, dict[str, str]]:
-    """HEAD an OCI registry URL: status and lower-cased headers of the final response."""
     args = ["curl", "-sSI", *CURL_OPTIONS, "-H", f"Accept: {OCI_ACCEPT}"]
     if token:
         args += ["-H", f"Authorization: Bearer {token}"]
@@ -65,14 +61,12 @@ def oci_head(url: str, token: str | None = None) -> tuple[int, dict[str, str]]:
 
 
 def bearer_url(challenge: str) -> str:
-    """The token URL a registry's WWW-Authenticate Bearer challenge names."""
     params = dict(re.findall(r'(\w+)="([^"]*)"', challenge))
     query = {k: params[k] for k in ("service", "scope") if k in params}
     return f"{params['realm']}?{urlencode(query)}"
 
 
 def oci_digest(image: str, tag: str) -> str | None:
-    """Manifest digest of host/repo:tag, or None when the registry has no such tag."""
     host, _, repo = image.partition("/")
     url = f"https://{host}/v2/{repo}/manifests/{tag}"
     status, headers = oci_head(url)
@@ -110,7 +104,6 @@ class Verifier:
         self.crypto_verified: bool = False
 
     def download_asset(self, asset: str) -> Path:
-        """Each asset fetched once per bump, so every check reads the same bytes."""
         if asset not in self.assets:
             repo = self.tool["source"]["repo"]
             runtime.run(
@@ -132,7 +125,6 @@ class Verifier:
         return self.assets[asset]
 
     def download(self, url: str) -> Path:
-        """Each url fetched once per bump, so a zip and its member hash read the same bytes."""
         if url not in self.downloads:
             self.downloads[url] = runtime.fetch(
                 url, self.work / f"download-{len(self.downloads)}"
@@ -294,7 +286,6 @@ class Verifier:
             raise BumpError(f"{name} does not match the release checksums")
 
     def manifest_value(self, path: str) -> str:
-        """One string from the release's JSON manifest, whose bytes the checksums cover."""
         if self.manifest is None:
             spec = self.verify.get("manifest")
             if not spec:
@@ -313,7 +304,6 @@ class Verifier:
         return value
 
     def publisher(self) -> None:
-        """Run the checks not derived from the release's own download."""
         if "checksums" in self.verify:
             self.checksums()
         if "authenticode" in self.verify:
@@ -375,7 +365,6 @@ class Verifier:
         self.crypto_verified = True
 
     def registry(self) -> None:
-        """Check and record the registry's own integrity data for the chosen version."""
         source = self.tool["source"]
         kind = sources.source_type(source)
         if kind.verify is not None:

@@ -10,7 +10,7 @@ description: >
   clean == 'true', so a hit withholds it even under always() or
   continue-on-error. Nothing printed carries a matched value; a pattern block
   adds only the rule, the file name (or a fixed placeholder) and the line
-  number to the error line and the job summary. See scan.cjs.
+  number to the error line and the job summary.
 
 inputs:
   path:
