@@ -52,11 +52,7 @@ export {
 
 export const WAIT_BUDGET_SECONDS = Object.freeze({
   step: 60,
-  ciStatusReads: 765,
-  rerunCiStatus: 600,
-  rerunCiStatusRate: 720,
   workResolveIssue: 1200,
-  mergeGroup: 600,
 });
 
 export const SERVER_RETRY_BUDGET_MS = WAIT_BUDGET_SECONDS.step * 1000;
