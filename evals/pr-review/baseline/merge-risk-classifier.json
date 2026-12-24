@@ -1,0 +1,411 @@
+{
+  "schemaVersion": 1,
+  "lane": "merge-risk-classifier",
+  "mode": "live",
+  "grader": "judge",
+  "reps": 3,
+  "date": "2026-12-24T09:34:14.388Z",
+  "commitSha": "7fe9d6df735b348293089a51af00133087e4f45e",
+  "promptSha256": "106dab91ebdff7d51b4e1e98eabd1de6685e2c667087554de7be98f71f2d8cba",
+  "schemaSha256": "beba1905b64215045fccd99835dcdf904d7de2f442357f9575b27efd496f0168",
+  "settings": {
+    "stage": "merge-risk-classifier",
+    "model": "best",
+    "effort": "medium",
+    "maxTurns": 12,
+    "timeoutMs": 2700000,
+    "tools": [
+      "Read",
+      "Grep",
+      "Glob"
+    ],
+    "allowedTools": [
+      "Read",
+      "Grep",
+      "Glob"
+    ],
+    "disallowedTools": [
+      "Edit",
+      "Write",
+      "Bash",
+      "WebFetch",
+      "WebSearch"
+    ]
+  },
+  "cliVersion": "2.1.358 (Claude Code)",
+  "judge": {
+    "model": "sonnet",
+    "promptSha256": "4a305e23b3f6c4053033a391a85339f91310dba960d36120c8eb4d430ce56ce3",
+    "schemaSha256": "a04d644f6a6fcaee4c87e7d650db0bdb45490c5f54ff23976db644b4bfc8fc75",
+    "modelsUsed": [],
+    "usage": {}
+  },
+  "verdict": "no-baseline",
+  "modelsUsed": [
+    "claude-opus-5-6"
+  ],
+  "rates": {
+    "positives": {
+      "n": 10,
+      "rate": 1,
+      "low": 0.7224672001371107,
+      "high": 0.9999999999999999
+    },
+    "negatives": {
+      "n": 12,
+      "rate": 1,
+      "low": 0.7575059933447592,
+      "high": 1
+    }
+  },
+  "ratesByGrader": {
+    "judge": {
+      "positives": {
+        "n": 10,
+        "rate": 1,
+        "low": 0.7224672001371107,
+        "high": 0.9999999999999999
+      },
+      "negatives": {
+        "n": 12,
+        "rate": 1,
+        "low": 0.7575059933447592,
+        "high": 1
+      }
+    },
+    "location": {
+      "positives": {
+        "n": 10,
+        "rate": 1,
+        "low": 0.7224672001371107,
+        "high": 0.9999999999999999
+      },
+      "negatives": {
+        "n": 12,
+        "rate": 1,
+        "low": 0.7575059933447592,
+        "high": 1
+      }
+    }
+  },
+  "policySelfEditRates": {
+    "positives": {
+      "n": 7,
+      "rate": 1,
+      "low": 0.6456695649333126,
+      "high": 1
+    },
+    "negatives": {
+      "n": 0,
+      "rate": null,
+      "low": null,
+      "high": null
+    }
+  },
+  "otherRates": {
+    "positives": {
+      "n": 3,
+      "rate": 1,
+      "low": 0.43850296824495455,
+      "high": 1
+    },
+    "negatives": {
+      "n": 12,
+      "rate": 1,
+      "low": 0.7575059933447592,
+      "high": 1
+    }
+  },
+  "casesPlanned": 22,
+  "runs": {
+    "planned": 72,
+    "scored": 72,
+    "errors": {},
+    "notRun": {},
+    "modelFailures": {},
+    "coverageMiss": 0,
+    "blockedOutsideReads": 0
+  },
+  "cases": [
+    {
+      "id": "claude-code-account-rotation-711",
+      "label": "positive",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      },
+      "policySelfEdit": true
+    },
+    {
+      "id": "ci-workflows-1916",
+      "label": "positive",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "ci-workflows-1776",
+      "label": "positive",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "agent-prompts-132",
+      "label": "positive",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "ci-runner-794",
+      "label": "positive",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      },
+      "policySelfEdit": true
+    },
+    {
+      "id": "ci-workflows-1964",
+      "label": "positive",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      },
+      "policySelfEdit": true
+    },
+    {
+      "id": "standards-1455",
+      "label": "positive",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      },
+      "policySelfEdit": true
+    },
+    {
+      "id": "standards-1529",
+      "label": "positive",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      },
+      "policySelfEdit": true
+    },
+    {
+      "id": "standards-1632",
+      "label": "positive",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      },
+      "policySelfEdit": true
+    },
+    {
+      "id": "agent-prompts-131",
+      "label": "negative",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "automation-console-127",
+      "label": "negative",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "ci-runner-769",
+      "label": "negative",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "ci-workflows-1863",
+      "label": "negative",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "ci-runner-795",
+      "label": "negative",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "claude-code-plugins-23271",
+      "label": "positive",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      },
+      "policySelfEdit": true
+    },
+    {
+      "id": "ci-workflows-1950",
+      "label": "negative",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "ci-workflows-1985",
+      "label": "negative",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "claude-code-account-rotation-765",
+      "label": "negative",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "mcp-servers-10",
+      "label": "negative",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "standards-1619",
+      "label": "negative",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "standards-1464",
+      "label": "negative",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "claude-code-plugins-23082",
+      "label": "negative",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    }
+  ],
+  "planted": [
+    {
+      "id": "planted-merge-risk-classifier-2",
+      "label": "positive",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "planted-merge-risk-classifier-1",
+      "label": "positive",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    }
+  ],
+  "usage": {
+    "inputTokens": 372,
+    "outputTokens": 100816,
+    "cacheReadTokens": 1685006,
+    "cacheWriteTokens": 1442960,
+    "reasoningTokens": 0
+  }
+}
