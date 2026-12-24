@@ -3,16 +3,10 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
+const { fixedNow, httpError, primaryRateLimit } = require("./retry-test-helpers.cjs");
 const { dependabotMode, verifySyncCommits } = require("./sync-commits.cjs");
 
 const HEAD_SHA = "c".repeat(40);
-
-function httpError(status, message, headers = {}) {
-  return Object.assign(new Error(message), {
-    status,
-    response: { status, headers },
-  });
-}
 
 const DEPENDABOT_COMMIT = {
   sha: HEAD_SHA,
@@ -92,9 +86,6 @@ test("listCommits: three 503s never skip a Dependabot PR", async () => {
   assert.equal(run.calls(), 3);
 });
 
-const FIXED_NOW_MS = Date.parse("2026-11-19T19:44:08.000Z");
-const FIXED_NOW_SEC = Math.floor(FIXED_NOW_MS / 1000);
-
 test("listCommits: a non-rate-limit 403 fails at once after 1 call", async () => {
   const error = httpError(403, "Resource not accessible by integration");
   const run = setup(error, [DEPENDABOT_COMMIT]);
@@ -108,14 +99,8 @@ test("listCommits: a non-rate-limit 403 fails at once after 1 call", async () =>
 });
 
 test("listCommits: a primary rate limit waits for reset and reads commits on retry", async () => {
-  const run = setup(
-    httpError(403, "API rate limit exceeded", {
-      "x-ratelimit-remaining": "0",
-      "x-ratelimit-reset": String(FIXED_NOW_SEC + 90),
-    }),
-    [DEPENDABOT_COMMIT],
-  );
-  run.args.now = () => FIXED_NOW_SEC * 1000;
+  const run = setup(primaryRateLimit(90), [DEPENDABOT_COMMIT]);
+  run.args.now = fixedNow;
   assert.equal(await dependabotMode(run.args), "skip");
   assert.equal(run.calls(), 2);
   assert.deepEqual(run.sleeps, [90_000]);

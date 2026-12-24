@@ -16,115 +16,126 @@ import runtime
 import verify
 from sources.base import Release
 
+TOOL_ROW: dict[str, Any] = {
+    "tool": "tool",
+    "current": "1.2.2",
+    "target": "1.2.3",
+    "releaseUrl": "https://example.invalid/1.2.3",
+    "class": "third-party",
+    "targetCooldown": 3,
+    "edits": [{"path": "f", "old": "1.2.2", "new": "1.2.3"}],
+    "verification": "sums from checksums.txt",
+}
+
 
 def _make_automation_verdict_body(
     sha: str,
     *,
+    code_findings: int | str = 0,
     code_provenance: str = "ai-review",
+    security_provenance: str = "ai-review",
+    notes: str = "",
 ) -> str:
     return (
         "<!-- automation-review-pull-request -->\n"
         f"<!-- automation-review-pull-request:v1 sha={sha} outcome=pass "
-        f"code=pass code_findings=0 code_provenance={code_provenance} "
+        f"code=pass code_findings={code_findings} code_provenance={code_provenance} "
         "security=pass security_findings=0 "
-        "security_provenance=ai-review -->\n"
-        "### Review PR - clean\n"
+        f"security_provenance={security_provenance} -->\n"
+        f"### Review PR - clean\n{notes}"
     )
 
 
+def _open_pr(number: int, sha: str, body: str) -> dict[str, Any]:
+    return {
+        "number": number,
+        "state": "OPEN",
+        "isCrossRepository": False,
+        "headRefName": "version-bump/tool",
+        "headRefOid": sha,
+        "author": {"login": "app/melodic-release"},
+        "body": body,
+    }
+
+
+def _arm_reviewed(
+    pr: dict[str, Any],
+    *,
+    now: dt.datetime | None = None,
+    merge_error: str = "",
+) -> tuple[dict[str, Any], mock.Mock, mock.Mock]:
+    merged = subprocess.CompletedProcess([], int(bool(merge_error)), "", merge_error)
+    with (
+        mock.patch.object(runtime, "run", side_effect=[json.dumps(pr), ""]) as run,
+        mock.patch.object(runtime, "run_raw", return_value=merged) as run_raw,
+    ):
+        result = github_pr.arm_reviewed_pr(
+            pr["number"], "o/r", "melodic-release", check_lanes=lambda *_: [], now=now
+        )
+    return result, run, run_raw
+
+
 class ReviewVerdictReadingTest(unittest.TestCase):
+    SHA = "abc1234"
+
+    def lane_clean(self, lane: str, body: str) -> bool:
+        return github_pr._pipeline_verdict_lane_clean(lane, self.SHA, body)
+
     def test_accepts_canonical_automation_verdict_for_both_review_lanes(self) -> None:
-        sha = "abc1234"
-        body = _make_automation_verdict_body(sha)
-        self.assertTrue(
-            github_pr._pipeline_verdict_lane_clean("claude-review", sha, body)
-        )
-        self.assertTrue(
-            github_pr._pipeline_verdict_lane_clean("claude-security-review", sha, body)
-        )
+        body = _make_automation_verdict_body(self.SHA)
+        self.assertTrue(self.lane_clean("claude-review", body))
+        self.assertTrue(self.lane_clean("claude-security-review", body))
 
     def test_rejects_automation_off_provenance(self) -> None:
-        sha = "abc1234"
         self.assertIn("automation-off-deterministic", github_pr.PRE_AI_PROVENANCES)
         off_body = _make_automation_verdict_body(
-            sha,
+            self.SHA,
             code_provenance="automation-off-deterministic",
         )
-        self.assertFalse(
-            github_pr._pipeline_verdict_lane_clean("claude-review", sha, off_body)
-        )
-        self.assertTrue(
-            github_pr._pipeline_verdict_lane_clean(
-                "claude-security-review", sha, off_body
-            )
-        )
+        self.assertFalse(self.lane_clean("claude-review", off_body))
+        self.assertTrue(self.lane_clean("claude-security-review", off_body))
 
     def test_rejects_mismatched_marker_and_meta_prefix(self) -> None:
-        sha = "abc1234"
-        mismatched = (
-            "<!-- automation-review-pull-request -->\n"
-            f"<!-- legacy-pr-verdict:v1 sha={sha} outcome=pass "
-            "code=pass code_findings=0 code_provenance=ai-review "
-            "security=pass security_findings=0 security_provenance=ai-review -->\n"
+        mismatched = _make_automation_verdict_body(self.SHA).replace(
+            "automation-review-pull-request:v1", "legacy-pr-verdict:v1"
         )
-        self.assertFalse(
-            github_pr._pipeline_verdict_lane_clean("claude-review", sha, mismatched)
-        )
+        self.assertIn("legacy-pr-verdict:v1", mismatched)
+        self.assertFalse(self.lane_clean("claude-review", mismatched))
 
     def test_accepts_non_blocking_warning_or_info_findings_on_pass(self) -> None:
-        sha = "abc1234"
-        warning_body = (
-            "<!-- automation-review-pull-request -->\n"
-            f"<!-- automation-review-pull-request:v1 sha={sha} outcome=pass "
-            "code=pass code_findings=1 code_provenance=none "
-            "security=pass security_findings=0 security_provenance=none -->\n"
-            "### Review PR - pass\n"
-            "- [info] .chezmoidata/uv-tools.yaml:17 minor advisory note\n"
+        warning_body = _make_automation_verdict_body(
+            self.SHA,
+            code_findings=1,
+            code_provenance="none",
+            security_provenance="none",
+            notes="- [info] .chezmoidata/uv-tools.yaml:17 minor advisory note\n",
         )
-        self.assertTrue(
-            github_pr._pipeline_verdict_lane_clean("claude-review", sha, warning_body)
-        )
-        self.assertTrue(
-            github_pr._pipeline_verdict_lane_clean(
-                "claude-security-review", sha, warning_body
-            )
-        )
+        self.assertTrue(self.lane_clean("claude-review", warning_body))
+        self.assertTrue(self.lane_clean("claude-security-review", warning_body))
 
     def test_rejects_blocking_error_or_critical_finding_even_when_outcome_pass(
         self,
     ) -> None:
-        sha = "abc1234"
         for severity in ("error", "critical"):
             with self.subTest(severity=severity):
-                blocking_body = (
-                    "<!-- automation-review-pull-request -->\n"
-                    f"<!-- automation-review-pull-request:v1 sha={sha} outcome=pass "
-                    "code=pass code_findings=1 code_provenance=none "
-                    "security=pass security_findings=0 security_provenance=none -->\n"
-                    f"- [{severity}] app.py:12 must fix\n"
+                blocking_body = _make_automation_verdict_body(
+                    self.SHA,
+                    code_findings=1,
+                    code_provenance="none",
+                    security_provenance="none",
+                    notes=f"- [{severity}] app.py:12 must fix\n",
                 )
-                self.assertFalse(
-                    github_pr._pipeline_verdict_lane_clean(
-                        "claude-review", sha, blocking_body
-                    )
-                )
+                self.assertFalse(self.lane_clean("claude-review", blocking_body))
 
     def test_rejects_unknown_or_missing_findings_count(self) -> None:
-        sha = "abc1234"
-        unknown_body = (
-            "<!-- automation-review-pull-request -->\n"
-            f"<!-- automation-review-pull-request:v1 sha={sha} outcome=pass "
-            "code=pass code_findings=unknown code_provenance=codex-fallback "
-            "security=pass security_findings=0 security_provenance=none -->\n"
+        unknown_body = _make_automation_verdict_body(
+            self.SHA,
+            code_findings="unknown",
+            code_provenance="codex-fallback",
+            security_provenance="none",
         )
-        self.assertFalse(
-            github_pr._pipeline_verdict_lane_clean("claude-review", sha, unknown_body)
-        )
-        self.assertTrue(
-            github_pr._pipeline_verdict_lane_clean(
-                "claude-security-review", sha, unknown_body
-            )
-        )
+        self.assertFalse(self.lane_clean("claude-review", unknown_body))
+        self.assertTrue(self.lane_clean("claude-security-review", unknown_body))
 
 
 class TrustTierFastTrackTest(unittest.TestCase):
@@ -246,41 +257,16 @@ class TrustTierFastTrackTest(unittest.TestCase):
         self,
     ) -> None:
         sha = "c" * 40
-        base_pr = {
-            "number": 21,
-            "state": "OPEN",
-            "isCrossRepository": False,
-            "headRefName": "version-bump/tombi",
-            "headRefOid": sha,
-            "author": {"login": "app/melodic-release"},
-            "body": "Summary\n<!-- version-bump-targets: tombi=1.13.0 -->\n",
-        }
-        with (
-            mock.patch.object(runtime, "run", return_value=json.dumps(base_pr)),
-            mock.patch.object(
-                runtime,
-                "run_raw",
-                return_value=subprocess.CompletedProcess([], 0, "", ""),
-            ) as run_raw,
-        ):
-            res = github_pr.arm_reviewed_pr(
-                21, "o/r", "melodic-release", check_lanes=lambda *_: []
-            )
+        base_pr = _open_pr(
+            21, sha, "Summary\n<!-- version-bump-targets: tool=1.2.3 -->\n"
+        )
+        res, _, run_raw = _arm_reviewed(base_pr)
         self.assertEqual(res, {"armed": True, "pr": 21, "sha": sha})
         self.assertIn("--auto", run_raw.call_args.args[0])
 
-        clean_err = subprocess.CompletedProcess(
-            [], 1, "", "Pull request is in clean status"
+        res, run, _ = _arm_reviewed(
+            base_pr, merge_error="Pull request is in clean status"
         )
-        with (
-            mock.patch.object(
-                runtime, "run", side_effect=[json.dumps(base_pr), ""]
-            ) as run,
-            mock.patch.object(runtime, "run_raw", return_value=clean_err),
-        ):
-            res = github_pr.arm_reviewed_pr(
-                21, "o/r", "melodic-release", check_lanes=lambda *_: []
-            )
         self.assertTrue(res["armed"])
         self.assertIn("--squash", run.call_args_list[1].args[0])
 
@@ -288,44 +274,15 @@ class TrustTierFastTrackTest(unittest.TestCase):
             **base_pr,
             "body": f"{base_pr['body']}\n{github_pr.MANIFEST_CHANGE_BANNER}\n",
         }
-        with mock.patch.object(runtime, "run", return_value=json.dumps(manifest_pr)):
-            res = github_pr.arm_reviewed_pr(
-                21, "o/r", "melodic-release", check_lanes=lambda *_: []
-            )
+        res, _, _ = _arm_reviewed(manifest_pr)
         self.assertFalse(res["armed"])
         self.assertIn("manifestChanges", res["reason"])
 
     def test_arm_reviewed_pr_holds_a_bump_whose_group_had_a_failed_tool(self) -> None:
-        row = {
-            "tool": "tool",
-            "current": "1.2.2",
-            "target": "1.2.3",
-            "releaseUrl": "https://example.invalid/1.2.3",
-            "class": "third-party",
-            "targetCooldown": 3,
-            "edits": [{"path": "f", "old": "1.2.2", "new": "1.2.3"}],
-            "verification": "sums from checksums.txt",
-        }
-
         def event(failed: list[str]) -> tuple[dict[str, Any], mock.Mock]:
             bump = {"paths": ["f"], "targets": "tool=1.2.3", "failedTools": failed}
-            pr = {
-                "number": 23,
-                "state": "OPEN",
-                "isCrossRepository": False,
-                "headRefName": "version-bump/tool",
-                "headRefOid": "e" * 40,
-                "author": {"login": "app/melodic-release"},
-                "body": github_pr.pr_body(bump, [row], "u", "policy.yaml", []),
-            }
-            armed = subprocess.CompletedProcess([], 0, "", "")
-            with (
-                mock.patch.object(runtime, "run", return_value=json.dumps(pr)),
-                mock.patch.object(runtime, "run_raw", return_value=armed) as run_raw,
-            ):
-                result = github_pr.arm_reviewed_pr(
-                    23, "o/r", "melodic-release", check_lanes=lambda *_: []
-                )
+            body = github_pr.pr_body(bump, [TOOL_ROW], "u", "policy.yaml", [])
+            result, _, run_raw = _arm_reviewed(_open_pr(23, "e" * 40, body))
             return result, run_raw
 
         held, run_raw = event(["other", "third"])
@@ -396,69 +353,28 @@ class TrustTierFastTrackTest(unittest.TestCase):
         now = dt.datetime(2026, 12, 20, 12, 0, tzinfo=dt.UTC)
         body = github_pr.pr_body(
             {"paths": ["f"], "targets": "tool=1.2.3", "tagCooldown": 3},
-            [
-                {
-                    "tool": "tool",
-                    "current": "1.2.2",
-                    "target": "1.2.3",
-                    "releaseUrl": "https://example.invalid/1.2.3",
-                    "class": "third-party",
-                    "targetCooldown": 3,
-                    "edits": [{"path": "f", "old": "1.2.2", "new": "1.2.3"}],
-                    "verification": "sums from checksums.txt",
-                }
-            ],
+            [TOOL_ROW],
             "https://example.invalid/run",
             ".github/version-bump/policy.yaml",
             [],
         )
         self.assertIn("<!-- version-bump-tag-cooldown: 3 -->", body)
-        fresh_pr = {
-            "number": 22,
-            "state": "OPEN",
-            "isCrossRepository": False,
-            "headRefName": "version-bump/tool",
-            "headRefOid": sha,
-            "author": {"login": "app/melodic-release"},
-            "body": body,
-            "commits": [
-                {
-                    "oid": sha,
-                    "committedDate": (now - dt.timedelta(days=1)).isoformat(),
-                }
-            ],
-        }
-        with (
-            mock.patch.object(runtime, "run", return_value=json.dumps(fresh_pr)),
-            mock.patch.object(runtime, "run_raw") as run_raw,
-        ):
-            res = github_pr.arm_reviewed_pr(
-                22, "o/r", "melodic-release", check_lanes=lambda *_: [], now=now
-            )
+
+        def event(age_days: int) -> tuple[dict[str, Any], mock.Mock]:
+            committed = (now - dt.timedelta(days=age_days)).isoformat()
+            pr = {
+                **_open_pr(22, sha, body),
+                "commits": [{"oid": sha, "committedDate": committed}],
+            }
+            result, _, run_raw = _arm_reviewed(pr, now=now)
+            return result, run_raw
+
+        res, run_raw = event(1)
         self.assertFalse(res["armed"])
         self.assertIn("cooldown from first sighting", res["reason"])
         run_raw.assert_not_called()
 
-        aged_pr = {
-            **fresh_pr,
-            "commits": [
-                {
-                    "oid": sha,
-                    "committedDate": (now - dt.timedelta(days=4)).isoformat(),
-                }
-            ],
-        }
-        with (
-            mock.patch.object(runtime, "run", return_value=json.dumps(aged_pr)),
-            mock.patch.object(
-                runtime,
-                "run_raw",
-                return_value=subprocess.CompletedProcess([], 0, "", ""),
-            ) as run_raw,
-        ):
-            res = github_pr.arm_reviewed_pr(
-                22, "o/r", "melodic-release", check_lanes=lambda *_: [], now=now
-            )
+        res, run_raw = event(4)
         self.assertTrue(res["armed"])
         self.assertIn("--auto", run_raw.call_args.args[0])
 

@@ -74,16 +74,6 @@ async function runArming({
   disarmErrors = [],
   armErrors = [],
 } = {}) {
-  const keys = ["OWNER", "REPO", "PR_NUMBER", "OPERATION", "HEAD_SHA", "HEAD_RETRY_SECONDS"];
-  const originalValues = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
-  Object.assign(process.env, {
-    OWNER: owner,
-    REPO: repo,
-    PR_NUMBER: String(prNumber),
-    OPERATION: operation,
-    HEAD_SHA: headSha,
-    HEAD_RETRY_SECONDS: "0",
-  });
   let reads = 0;
   let readAttempts = 0;
   let disarmAttempts = 0;
@@ -139,38 +129,38 @@ async function runArming({
       },
     };
   };
-  try {
-    const github = {
-      graphql: async (query, variables) => {
-        graphqlCalls.push({ query, variables });
-        if (/disablePullRequestAutoMerge/u.test(query)) return handleDisable();
-        if (/enablePullRequestAutoMerge/u.test(query)) return handleEnable();
-        return handleRead(variables);
-      },
-    };
-    const core = {
-      info: (message) => infos.push(message),
-      warning: (message) => warnings.push(message),
-      setFailed: (message) => failures.push(message),
-      setOutput: (name, value) => {
-        outputs[name] = value;
-      },
-    };
-    await enableSyncAutomerge({
-      github,
-      core,
-      env: process.env,
-      sleep: async (ms) => {
-        sleepCalls.push(ms);
-      },
-    });
-    return { graphqlCalls, sleepCalls, warnings, infos, failures, outputs };
-  } finally {
-    for (const key of keys) {
-      if (originalValues[key] === undefined) delete process.env[key];
-      else process.env[key] = originalValues[key];
-    }
-  }
+  const github = {
+    graphql: async (query, variables) => {
+      graphqlCalls.push({ query, variables });
+      if (/disablePullRequestAutoMerge/u.test(query)) return handleDisable();
+      if (/enablePullRequestAutoMerge/u.test(query)) return handleEnable();
+      return handleRead(variables);
+    },
+  };
+  const core = {
+    info: (message) => infos.push(message),
+    warning: (message) => warnings.push(message),
+    setFailed: (message) => failures.push(message),
+    setOutput: (name, value) => {
+      outputs[name] = value;
+    },
+  };
+  await enableSyncAutomerge({
+    github,
+    core,
+    env: {
+      OWNER: owner,
+      REPO: repo,
+      PR_NUMBER: String(prNumber),
+      OPERATION: operation,
+      HEAD_SHA: headSha,
+      HEAD_RETRY_SECONDS: "0",
+    },
+    sleep: async (ms) => {
+      sleepCalls.push(ms);
+    },
+  });
+  return { graphqlCalls, sleepCalls, warnings, infos, failures, outputs };
 }
 
 test("arms auto-merge with the target PR's node id and squash merge method", async () => {
@@ -184,6 +174,9 @@ test("arms auto-merge with the target PR's node id and squash merge method", asy
 });
 
 const newHead = "2222222222222222222222222222222222222222";
+
+const runReplacedHead = (options) =>
+  runArming({ operation: "updated", headSha: newHead, ...options });
 
 test("the workflow hands the arming step the PR operation and head sha", () => {
   assert.equal(armingStep.with.operation, `\${{ steps.cpr.outputs.pull-request-operation }}`);
@@ -221,9 +214,7 @@ test("a disarmed PR with an unchanged head is not re-armed", async () => {
 });
 
 test("an armed PR whose head the sync replaced is disarmed, then re-armed at the new head", async () => {
-  const { graphqlCalls, warnings } = await runArming({
-    operation: "updated",
-    headSha: newHead,
+  const { graphqlCalls, warnings } = await runReplacedHead({
     pullRequest: { ...armed, wasEverArmed: true },
   });
   assert.equal(warnings.length, 0);
@@ -237,9 +228,7 @@ test("an armed PR whose head the sync replaced is disarmed, then re-armed at the
 });
 
 test("a disarmed PR whose head the sync replaced is re-armed at the new head", async () => {
-  const { graphqlCalls } = await runArming({
-    operation: "updated",
-    headSha: newHead,
+  const { graphqlCalls } = await runReplacedHead({
     pullRequest: { wasEverArmed: true },
   });
   assert.equal(disarmCalls(graphqlCalls).length, 0);
@@ -248,9 +237,7 @@ test("a disarmed PR whose head the sync replaced is re-armed at the new head", a
 });
 
 test("a failed re-arm after this run disarmed the PR fails the step", async () => {
-  const { graphqlCalls, warnings, failures } = await runArming({
-    operation: "updated",
-    headSha: newHead,
+  const { graphqlCalls, warnings, failures } = await runReplacedHead({
     pullRequest: armed,
     graphqlError: new Error("Head sha did not match"),
   });
@@ -263,9 +250,7 @@ test("a failed re-arm after this run disarmed the PR fails the step", async () =
 });
 
 test("a failed first arm of a never-armed PR only warns", async () => {
-  const { warnings, failures } = await runArming({
-    operation: "updated",
-    headSha: newHead,
+  const { warnings, failures } = await runReplacedHead({
     graphqlError: new Error("Pull request is in clean status"),
   });
   assert.equal(failures.length, 0);
@@ -273,9 +258,7 @@ test("a failed first arm of a never-armed PR only warns", async () => {
 });
 
 test("a PR with no reported head oid warns and never arms or disarms", async () => {
-  const { graphqlCalls, warnings } = await runArming({
-    operation: "updated",
-    headSha: newHead,
+  const { graphqlCalls, warnings } = await runReplacedHead({
     headRefOids: [null],
     pullRequest: armed,
   });
@@ -293,9 +276,7 @@ const foreignHead = "3333333333333333333333333333333333333333";
 const laterHead = "4444444444444444444444444444444444444444";
 
 test("a PR whose reported head is not the sync's commit fails closed without arming or disarming", async () => {
-  const { graphqlCalls, failures, warnings, outputs } = await runArming({
-    operation: "updated",
-    headSha: newHead,
+  const { graphqlCalls, failures, warnings, outputs } = await runReplacedHead({
     headRefOids: [foreignHead],
     pullRequest: armed,
   });
@@ -308,9 +289,7 @@ test("a PR whose reported head is not the sync's commit fails closed without arm
 });
 
 test("a head-oid mismatch that moves to a foreign commit fails closed instead of arming the foreign commit", async () => {
-  const { graphqlCalls, failures, warnings, outputs } = await runArming({
-    operation: "updated",
-    headSha: newHead,
+  const { graphqlCalls, failures, warnings, outputs } = await runReplacedHead({
     headRefOids: [newHead, laterHead],
     pullRequest: armed,
     armErrors: [headMismatchError()],
@@ -328,9 +307,7 @@ test("a head-oid mismatch that moves to a foreign commit fails closed instead of
 });
 
 test("a transient head-oid mismatch re-reads once and re-arms when the reported head still matches pushedHeadOid", async () => {
-  const { graphqlCalls, failures, warnings, infos, outputs } = await runArming({
-    operation: "updated",
-    headSha: newHead,
+  const { graphqlCalls, failures, warnings, infos, outputs } = await runReplacedHead({
     headRefOids: [newHead, newHead],
     pullRequest: armed,
     armErrors: [headMismatchError()],
@@ -348,9 +325,7 @@ test("a transient head-oid mismatch re-reads once and re-arms when the reported 
 });
 
 test("a second head-oid mismatch after this run disarmed the PR fails the step", async () => {
-  const { graphqlCalls, failures } = await runArming({
-    operation: "updated",
-    headSha: newHead,
+  const { graphqlCalls, failures } = await runReplacedHead({
     headRefOids: [newHead, newHead],
     pullRequest: armed,
     armErrors: [headMismatchError(), headMismatchError()],
@@ -375,9 +350,7 @@ test("a second head-oid mismatch on a never-armed PR only warns", async () => {
 });
 
 test("any other arm error is not retried", async () => {
-  const { graphqlCalls, failures } = await runArming({
-    operation: "updated",
-    headSha: newHead,
+  const { graphqlCalls, failures } = await runReplacedHead({
     pullRequest: armed,
     armErrors: [new Error("Head sha did not match")],
   });
@@ -424,9 +397,7 @@ const httpError = (status, message = `HTTP ${status} internal failure`) =>
   Object.assign(new Error(message), { status, response: { status } });
 
 test("transient GraphQL HTTP 500 on read, disarm, and arm is retried with bounded backoff without leaking error text", async () => {
-  const { graphqlCalls, sleepCalls, infos, warnings, failures, outputs } = await runArming({
-    operation: "updated",
-    headSha: newHead,
+  const { graphqlCalls, sleepCalls, infos, warnings, failures, outputs } = await runReplacedHead({
     pullRequest: armed,
     readErrors: [httpError(500, "secret-target-payload-read")],
     disarmErrors: [httpError(502, "secret-target-payload-disarm")],
