@@ -573,14 +573,6 @@ tools:
     version: {regex: '^const PINNED_TY_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$'}
     source: {type: pypi, package: ty}
 
-  vulture-static-analysis:
-    class: third-party
-    trustTier: ecosystem
-    line: major
-    file: .github/actions/check-static-analysis/tools/vulture.mjs
-    version: {regex: '^const PINNED_VULTURE_VERSION = "([0-9]+(?:\.[0-9]+)+)";$'}
-    source: {type: pypi, package: vulture}
-
   yamllint-static-analysis:
     class: third-party
     trustTier: community

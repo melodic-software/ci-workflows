@@ -22,7 +22,6 @@ export const DEFAULT_PARALLEL_CHECK_IDS: readonly string[] = Object.freeze([
   "ruff",
   "golangci",
   "knip",
-  "vulture",
   "ast-grep",
   "ty",
   "hadolint",

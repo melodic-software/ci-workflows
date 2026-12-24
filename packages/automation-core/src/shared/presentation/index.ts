@@ -31,7 +31,7 @@ export {
   sanitizeMultilineText,
   sanitizePlainTitle,
   stripBiDiControlChars,
-  stripCodeFences,
+  textOutsideFences,
   visibleProse,
   visibleText,
 } from "./sanitizer.ts";

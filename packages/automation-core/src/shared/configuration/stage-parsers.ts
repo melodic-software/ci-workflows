@@ -9,7 +9,7 @@ import {
   pickStageExtensionPolicyFields,
 } from "./extension-stage-parsers.ts";
 import { parseSemanticClassifierConfig } from "./policy-cascade-parsers.ts";
-import { rejectUnknownStageKeys } from "./stage-keys.ts";
+import { rejectUnknownStageKeys } from "./stage-fields.ts";
 import {
   acceptedStageEntries,
   buildCanonicalExecutionStages,

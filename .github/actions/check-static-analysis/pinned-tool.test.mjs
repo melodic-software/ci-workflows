@@ -229,12 +229,12 @@ test("the probe asks for uv and hadolint when PATH has other versions of the too
 
 test("the probe asks for uv for every kind of file that a Python tool judges, and for no other", (t) => {
   const uvToolsByFile = {
-    "nested/a.py": ["ruff", "ty", "vulture"],
+    "nested/a.py": ["ruff", "ty"],
     "nested/a.pyi": ["ruff", "ty"],
     "nested/a.ipynb": ["ruff"],
   };
   for (const [file, uvTools] of Object.entries(uvToolsByFile)) {
-    for (const tool of ["ruff", "ty", "vulture"]) {
+    for (const tool of ["ruff", "ty"]) {
       const { bin, probe } = makeProbe(t, { files: { [file]: "\n" }, tools: tool });
       writeScript(bin, tool, `echo ${tool} 0.0.1`);
       assert.equal(

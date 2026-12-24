@@ -26,7 +26,6 @@ import {
   sanitizeBoundedWorkItemComment,
   shouldExpandStickyDetails,
   stripBiDiControlChars,
-  stripCodeFences,
 } from "./index.ts";
 
 test("stripBiDiControlChars removes exactly the listed ranges", () => {
@@ -50,13 +49,6 @@ test("stripBiDiControlChars removes exactly the listed ranges", () => {
     assert.equal(stripBiDiControlChars(before), before, first.toString(16));
   }
   assert.equal(stripBiDiControlChars("\uD800x\uDC00\u{1F600}"), "\uD800x\uDC00\u{1F600}");
-});
-
-test("stripCodeFences keeps text after a fence that never closes", () => {
-  for (const text of ["", "a ```", "a ```ts\nb", "a ```\nb\n``` c ```\nd"]) {
-    assert.equal(stripCodeFences(text), text.replace("```\nb\n```", ""), JSON.stringify(text));
-  }
-  assert.equal(stripCodeFences("a\n~~~\nb\n~~~"), "a\n");
 });
 
 test("sticky card uses automation marker, partition vocabulary, short SHA, provenance, and failure-only <details open>", () => {

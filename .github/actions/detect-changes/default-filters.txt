@@ -113,13 +113,6 @@ ty:
   .github/automation.json
   .github/workflows/*pr-*-checks.yml
   .github/static-analysis-ratchets.json
-vulture:
-  **/*.py
-  **/pyproject.toml
-  automation.json
-  .github/automation.json
-  .github/workflows/*pr-*-checks.yml
-  .github/static-analysis-ratchets.json
 yamllint:
   **/*.yml
   **/*.yaml

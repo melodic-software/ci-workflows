@@ -19,6 +19,10 @@ const USAGE =
   "Usage: npm run biome -- <biome command> [biome options] [-- <git pathspec>...]\n" +
   "npm removes the first --, so a pathspec needs the second one.";
 const RUNS_ON_EVERY_FILE = "because Biome then runs on every tracked file";
+const CHECKED_FILES =
+  "Biome checks only JS, TS, CSS and JSON files here, and no lockfile or Biome configuration: leave out the path of any other file.";
+const OPTIONS_THAT_REPLACE_PATHS = ["--staged", "--changed"];
+const EXCLUDE_PATHSPEC = /^:(?:\/*[!^]|\((?:[^)]*,)?exclude[,)])/u;
 
 export interface BiomeRun {
   readonly rootDir: string;
@@ -32,6 +36,14 @@ function refuseMisplacedArguments(biomeArgs: readonly string[]): void {
   if (misplaced.length === 0) return;
   throw new Error(
     `run-biome.ts did not start Biome: ${misplaced.map((arg) => JSON.stringify(arg)).join(", ")} stands before "--", where only the Biome command and its options may stand. Fix: put paths after "--", and write the value of an option as --option=value. A Biome command that takes an argument of its own, such as search, does not work here: start biome itself. Not a fix: leaving the path out, ${RUNS_ON_EVERY_FILE}.\n${USAGE}`,
+  );
+}
+
+function refuseReplacedPaths(biomeArgs: readonly string[]): void {
+  const option = OPTIONS_THAT_REPLACE_PATHS.find((name) => biomeArgs.includes(name));
+  if (option === undefined) return;
+  throw new Error(
+    `run-biome.ts did not start Biome: ${option} makes Biome choose the files from Git itself and ignore every path that it is given. Fix: leave ${option} out and put the files to check after "--". "git diff --cached --name-only --diff-filter=d" lists the staged ones, and "git diff --name-only --diff-filter=d origin/main..." those that this branch changed. ${CHECKED_FILES} Not a fix: leaving ${option} out without naming files, ${RUNS_ON_EVERY_FILE}.\n${USAGE}`,
   );
 }
 
@@ -53,10 +65,13 @@ function chooseFiles(
   pathspecs: readonly string[],
 ): readonly string[] {
   const files = listFiles(pathspecs);
-  const unmatched = pathspecs.filter((pathspec) => listFiles([pathspec]).length === 0);
+  const everyFileCount = listFiles([]).length;
+  const matchesNothing = (pathspec: string) =>
+    listFiles([pathspec]).length === (EXCLUDE_PATHSPEC.test(pathspec) ? everyFileCount : 0);
+  const unmatched = pathspecs.filter(matchesNothing);
   if (unmatched.length > 0) {
     throw new Error(
-      `run-biome.ts did not start Biome: no tracked file in ${rootDir} that Biome checks matches ${quoteAll(unmatched)}. Fix: correct the path, or run "git add" on a new file first. Biome checks only JS, TS, CSS and JSON files here, and no lockfile or Biome configuration: leave out the path of any other file. Not a fix: leaving out every path, ${RUNS_ON_EVERY_FILE}.\n${USAGE}`,
+      `run-biome.ts did not start Biome: no tracked file in ${rootDir} that Biome checks matches ${quoteAll(unmatched)}. Fix: correct the path, or run "git add" on a new file first. ${CHECKED_FILES} Not a fix: leaving out every path, ${RUNS_ON_EVERY_FILE}.\n${USAGE}`,
     );
   }
   if (files.length === 0 && pathspecs.length > 0) {
@@ -97,6 +112,7 @@ export function runBiome({ rootDir, standardsDir, args, env = process.env }: Bio
   const separator = args.includes("--") ? args.indexOf("--") : args.length;
   const biomeArgs = args.slice(0, separator);
   if (biomeArgs.length === 0) throw new Error(USAGE);
+  refuseReplacedPaths(biomeArgs);
   refuseMisplacedArguments(biomeArgs);
   refuseEmptyPathspecs(args);
   const pathspecs = args.slice(separator + 1);

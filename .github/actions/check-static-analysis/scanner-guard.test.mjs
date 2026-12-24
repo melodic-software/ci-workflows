@@ -18,7 +18,6 @@ const FAILING_RUNS = {
   biome: { stdout: '{"diagnostics":[]}', status: 1 },
   ruff: { stdout: "[]", status: 1 },
   knip: { stdout: '{"issues":[]}', status: 1 },
-  vulture: { stdout: "", status: 3 },
   "ast-grep": { stdout: "[]", status: 1 },
   golangci: { stdout: '{"Issues":[]}', status: 1 },
   ty: { stdout: "", status: 1 },

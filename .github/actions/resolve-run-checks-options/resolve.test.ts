@@ -80,7 +80,7 @@ test("defaults enable standard checks, keep opt-in checks disabled, and emit sta
       string,
       string
     >;
-    assert.equal(sa.tools, "biome,ruff,golangci,knip,vulture,ast-grep,ty,hadolint,yamllint,tombi");
+    assert.equal(sa.tools, "biome,ruff,golangci,knip,ast-grep,ty,hadolint,yamllint,tombi");
     assert.equal(sa["osv-scanner-enabled"], undefined);
     assert.equal(sa["ty-enabled"], "true");
     assert.equal(sa["hadolint-enabled"], "true");
@@ -409,7 +409,6 @@ test("the repository-code checks include markdown, links, static-analysis tools,
     "ruff",
     "golangci",
     "knip",
-    "vulture",
     "ast-grep",
     "ty",
     "hadolint",

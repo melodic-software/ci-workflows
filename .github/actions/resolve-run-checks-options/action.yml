@@ -184,12 +184,6 @@ outputs:
   knip-mode:
     description: Effective enforcement mode for `knip`.
     value: ${{ steps.resolve.outputs.knip-mode }}
-  vulture:
-    description: Effective boolean toggle (`true` or `false`) for `vulture`.
-    value: ${{ steps.resolve.outputs.vulture }}
-  vulture-mode:
-    description: Effective enforcement mode for `vulture`.
-    value: ${{ steps.resolve.outputs.vulture-mode }}
   ast-grep:
     description: Effective boolean toggle (`true` or `false`) for `ast-grep`.
     value: ${{ steps.resolve.outputs.ast-grep }}

@@ -141,15 +141,6 @@ const HIDES_OWN_FINDING = [
     found: ["a.py", "F401"],
   },
   {
-    tool: "vulture",
-    how: "ignores the unused name in pyproject.toml",
-    edit: {
-      "pyproject.toml": '[tool.vulture]\nignore_names = ["os"]\n',
-      "a.py": UNUSED_IMPORT,
-    },
-    found: ["a.py", "unused-import"],
-  },
-  {
     tool: "ty",
     how: "adds a ty.toml that excludes its file",
     edit: {
@@ -539,15 +530,6 @@ const LEGITIMATE = [
     edit: { "bad.toml": "a = 1\n" },
     remove: ["tombi.toml"],
   },
-  {
-    tool: "vulture",
-    how: "drops an ignored name and the code it covered",
-    base: {
-      "pyproject.toml": '[tool.vulture]\nignore_names = ["os"]\n',
-      "a.py": UNUSED_IMPORT,
-    },
-    edit: { "pyproject.toml": "[tool.vulture]\n", "a.py": "x = 1\n" },
-  },
 ];
 
 for (const { tool, how, ...files } of LEGITIMATE) {
@@ -752,7 +734,6 @@ test("a configuration in the root folder is put back when the checkout is reache
 
 const OPTION_LIKE_NAMES = [
   { tool: "ruff", name: "--config=other.py", bad: UNUSED_IMPORT },
-  { tool: "vulture", name: "--exclude=bad.py", bad: UNUSED_IMPORT },
   { tool: "ty", name: "--exclude=bad.py", bad: WRONG_TYPE },
   { tool: "tombi", name: "--quiet.toml", bad: "a =\n" },
   { tool: "biome", name: "--only=x.ts", bad: DEBUGGER },

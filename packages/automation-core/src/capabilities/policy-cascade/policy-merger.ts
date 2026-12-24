@@ -100,7 +100,7 @@ export function mergePolicyCascade(input: MergePolicyCascadeInput): MergedPolicy
   if (input.selfEdit.policySelfEdit) {
     sections.push(
       "",
-      `> **FAIL-CLOSED POLICY SELF-EDIT DETECTED:** ${input.selfEdit.reason}. Enforcing security and human review required; break-glass disabled.`,
+      `> **FAIL-CLOSED POLICY SELF-EDIT DETECTED:** ${input.selfEdit.reason}. Both reviews must pass, and an agent session that did not write it merges it; break-glass disabled.`,
     );
   }
   if (input.breakGlass.eligible) {

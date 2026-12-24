@@ -7,7 +7,6 @@ import { OSV_SCANNER } from "./osv.mjs";
 import { RUFF } from "./ruff.mjs";
 import { TOMBI } from "./tombi.mjs";
 import { TY } from "./ty.mjs";
-import { VULTURE } from "./vulture.mjs";
 import { YAMLLINT } from "./yamllint.mjs";
 
 export const TOOL_PINS = {
@@ -20,6 +19,5 @@ export const TOOL_PINS = {
   ruff: RUFF,
   tombi: TOMBI,
   ty: TY,
-  vulture: VULTURE,
   yamllint: YAMLLINT,
 };

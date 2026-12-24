@@ -5,7 +5,7 @@ Policy-ratchet reporting, static-analysis output parsers, and parallel check out
 ## Modules
 
 - `policy-ratchets.ts` & `policy-ratchet-types.ts`: `summarizePolicyRatchets` renders findings as `StageReport` / step-summary markdown. The engine that finds them, its limits and its validation of `checks.ratchets` are in `components/policy-ratchets` of `melodic-software/standards`; `.github/actions/check-policy-ratchets` runs it from a checkout and fails when it cannot. The configuration loader accepts `checks.ratchets` without reading it.
-- `static-analysis.ts`, `static-analysis-parsers.ts`, & `static-analysis-parsers-extra.ts`: Normalized JSON/text parsers and shrinking-ratchet evaluation for `osv-scanner`, `biome`, `ruff`, `knip`, `vulture`, `ast-grep`, `golangci`, `ty`, `hadolint`, `yamllint`, and `tombi`.
+- `static-analysis.ts`, `static-analysis-parsers.ts`, & `static-analysis-parsers-extra.ts`: Normalized JSON/text parsers and shrinking-ratchet evaluation for `osv-scanner`, `biome`, `ruff`, `knip`, `ast-grep`, `golangci`, `ty`, `hadolint`, `yamllint`, and `tombi`.
 - `checks-summary.ts`: Parallel check step aggregation for `run-checks` (`DEFAULT_PARALLEL_CHECK_IDS`, `evaluateChecksOutcome`).
 
 ## Contracts

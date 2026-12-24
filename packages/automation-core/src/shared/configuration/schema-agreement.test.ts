@@ -317,7 +317,7 @@ const MESSAGES: Readonly<Record<string, readonly [object, string]>> = {
   ],
   "an object of tools": [
     { ...VERSION_1, checks: { tools: { biome: true } } },
-    "Expected a list that names each tool for agent runs once. Fix: list any of shfmt, typos, ruff, shellcheck, zip, markdownlint-cli2, pyright, pytest, biome, ast-grep, golangci-lint, osv-scanner, knip, vulture, actionlint, zizmor, gitleaks, ty, hadolint, yamllint, tombi in square brackets. Not a fix: switching a check on or off here, because this list only names what agent runs install",
+    "Expected a list that names each tool for agent runs once. Fix: list any of shfmt, typos, ruff, shellcheck, zip, markdownlint-cli2, pyright, pytest, biome, ast-grep, golangci-lint, osv-scanner, knip, actionlint, zizmor, gitleaks, ty, hadolint, yamllint, tombi in square brackets. Not a fix: switching a check on or off here, because this list only names what agent runs install",
   ],
   "a setting in the wrong section": [
     stage("code-review", { effort: "high" }),

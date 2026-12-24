@@ -132,7 +132,6 @@ export {
   parseKnipJsonFindings,
   parseOsvJsonFindings,
   parseRuffJsonFindings,
-  parseVultureTextFindings,
   type RatchetViolationFinding,
   STATIC_ANALYSIS_TOOLS,
 } from "./repository-checks/index.ts";

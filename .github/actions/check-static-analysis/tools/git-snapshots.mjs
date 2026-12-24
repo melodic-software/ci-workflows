@@ -16,7 +16,6 @@ export const LOCKFILE_PATTERN =
   /(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml|yarn\.lock|go\.mod|go\.sum|uv\.lock|poetry\.lock|requirements[^/]*\.txt|packages\.lock\.json|Cargo\.lock|Gemfile\.lock|composer\.lock|pom\.xml|build\.gradle(?:\.kts)?)$/u;
 export const JS_TS_PATTERN = /\.(?:[cm]?js|[cm]?ts|jsx|tsx)$/u;
 export const AST_GREP_PATTERN = /\.(?:[cm]?[jt]s|[jt]sx)$/u;
-export const PY_PATTERN = /\.py$/u;
 export const TY_PATTERN = /\.pyi?$/u;
 export const RUFF_PATTERN = /\.(?:pyi?|ipynb)$/u;
 export const GO_PATTERN = /\.go$/u;

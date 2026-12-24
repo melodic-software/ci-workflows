@@ -188,20 +188,6 @@ test("biome checks every file when a change is too large to name each file", (t)
   assert.match(result.scanScope, /more than 1000 files/u);
 });
 
-test("vulture blocks an unused import in a changed file, and not one that an unchanged file uses", (t) => {
-  const { enforce } = change(t, {
-    base: { "user.py": "import names\n\nprint(names.shared)\n" },
-    edit: { "names.py": "from other import shared\n" },
-  });
-  assert.equal(enforce("vulture").ok, true);
-
-  const unused = change(t, {
-    base: { "old.py": UNUSED_IMPORT },
-    edit: { "names.py": "from other import shared\n" },
-  });
-  assert.deepEqual(blockedFiles(unused.enforce("vulture")), ["names.py"]);
-});
-
 test("ty blocks a type error that a change causes in an unchanged file", (t) => {
   const { enforce } = change(t, {
     base: {

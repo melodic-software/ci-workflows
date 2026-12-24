@@ -16,6 +16,7 @@ import {
   readOptionalEnumValue,
   rejectUnknownKeys,
   STATIC_ANALYSIS_MODES,
+  unknownKeyMessage,
 } from "./validators.ts";
 
 const STATIC_ANALYSIS_KEYS: ReadonlySet<string> = new Set([
@@ -37,7 +38,6 @@ const STATIC_ANALYSIS_TOOL_IDS = new Set([
   "ruff",
   "golangci",
   "knip",
-  "vulture",
   "ast-grep",
   "ty",
   "hadolint",
@@ -48,7 +48,6 @@ const STATIC_ANALYSIS_TOOL_IDS = new Set([
 export const FILE_SCOPED_STATIC_ANALYSIS_TOOLS = [
   "biome",
   "ruff",
-  "vulture",
   "ast-grep",
   "ty",
   "hadolint",
@@ -187,7 +186,7 @@ function parseStaticAnalysisToolsMap(rawTools: unknown, rejections: Rejection[])
     if (!STATIC_ANALYSIS_TOOL_IDS.has(toolId)) {
       rejections.push({
         path: entryPath,
-        message: `Unknown staticAnalysis tool '${toolId}'`,
+        message: unknownKeyMessage("static analysis tool", toolId),
         code: "invalid-enum",
       });
       continue;
