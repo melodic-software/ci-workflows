@@ -2,13 +2,14 @@ import fs from "node:fs";
 import process from "node:process";
 
 import {
+  BOT_ACTORS,
+  DEPENDABOT_USER_ID,
   findLatestTrustedStickyComment,
   isTrustedAutomationBotComment,
   listIssueComments,
   upsertIssueComment,
 } from "#automation-core/code-hosting";
 import { listStickyMarkers, renderStageStepSummary } from "#automation-core/presentation";
-import { BOT_ACTORS, DEPENDABOT_USER_ID } from "#automation-core/types";
 
 import {
   isTrustedAccount,

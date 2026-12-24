@@ -6,6 +6,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { evaluateTemplate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { LANES_BOT, LISTED_PERSON, STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
@@ -313,8 +314,13 @@ test("unblock runs for one pull request coalesce without queue: max", () => {
   const { concurrency } = parseWorkflow(
     fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
   );
-  assert.deepEqual(concurrency, {
-    group: `pull-request-unblocking-\${{ inputs.pr-number }}`,
-    "cancel-in-progress": false,
-  });
+  const groupFor = (number, runId) =>
+    evaluateTemplate(concurrency.group, {
+      github: { event_name: "workflow_run", run_id: runId },
+      inputs: { "pr-number": number },
+    });
+  assert.equal(groupFor("7", 1), groupFor("7", 2));
+  assert.notEqual(groupFor("7", 1), groupFor("8", 1));
+  assert.deepEqual(Object.keys(concurrency), ["group", "cancel-in-progress"]);
+  assert.equal(concurrency["cancel-in-progress"], false);
 });

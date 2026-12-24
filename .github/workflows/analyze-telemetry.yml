@@ -24,7 +24,7 @@ on:
         type: string
         default: automation.json
       verify-proceed:
-        description: "Pass `needs.verify-trigger.outputs.proceed || 'false'`. `workflow_dispatch` then runs only with `true`, `schedule` always runs, and any other event stops. Left out, it counts as `true`, so the caller must judge `workflow_dispatch` itself. That form goes away; callers that still use it: `on-telemetry-schedule.yml` as `standards` distributes it."
+        description: "Pass `needs.verify-trigger.outputs.proceed || 'false'`. `workflow_dispatch` then runs only with `true`, `schedule` always runs, and any other event stops. Left out, it counts as `true`, so the caller must judge `workflow_dispatch` itself."
         type: string
         default: 'true'
     outputs:
@@ -47,7 +47,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: telemetry-analysis-${{ github.ref_name }}
+  group: telemetry-analysis-${{ github.ref_name }}-refused-${{ github.event_name != 'schedule' && inputs.verify-proceed != 'true' && github.run_id }}
   cancel-in-progress: false
 
 jobs:

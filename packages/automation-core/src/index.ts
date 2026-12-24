@@ -24,12 +24,17 @@ export {
 } from "./shared/agent-execution/index.ts";
 export {
   type ActorIdentityHint,
+  BOT_ACTORS,
   buildCreateCommitOnBranchVariables,
+  CODEX_BOT_USER_ID,
+  CODEX_BOT_USER_LOGIN,
   type CommitAdditionInput,
   type CommitDeletionInput,
   CREATE_COMMIT_ON_BRANCH_MUTATION,
   type CreateCommitOnBranchParams,
   type CreateCommitOnBranchVariables,
+  DEPENDABOT_USER_ID,
+  DEPENDABOT_USER_LOGIN,
   ENABLE_PR_AUTO_MERGE_MUTATION,
   type EnsureOpenPullRequestParams,
   EXECUTABLE_MODE,
@@ -85,6 +90,8 @@ export {
   upsertIssueComment,
   upsertStickyComment,
   validateStagedEntries,
+  WEB_FLOW_USER_ID,
+  WEB_FLOW_USER_LOGIN,
 } from "./shared/code-hosting/index.ts";
 export {
   CAPABILITY_TIER_RANK,

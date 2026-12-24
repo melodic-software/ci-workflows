@@ -205,7 +205,13 @@ test("an exclusion of one rule keeps the other rules and the other files", (t) =
       mode: "enforcing",
       env: {
         ...env,
-        STATIC_ANALYSIS_EXCLUDE_BIOME: JSON.stringify([{ glob, rule, reason: "generated" }]),
+        STATIC_ANALYSIS_EXCLUDE_BIOME: JSON.stringify([
+          {
+            glob,
+            rule,
+            reason: "outside-limit: generated: https://example.invalid/why",
+          },
+        ]),
       },
     });
     assert.deepEqual(blockedFiles(result), judged, `${rule} in ${glob}`);
@@ -214,10 +220,17 @@ test("an exclusion of one rule keeps the other rules and the other files", (t) =
 });
 
 test("a change that moves a rule from automation.json to the tool's config keeps the entry of the base", (t) => {
-  const excluding = (...rules) => rules.map((rule) => ({ glob: "**", rule, reason: "x" }));
+  const excluding = (...rules) =>
+    rules.map((rule) => ({
+      glob: "**",
+      rule,
+      reason: "outside-limit: example: https://example.invalid/why",
+    }));
   const automation = (...rules) =>
     JSON.stringify({
-      checks: { staticAnalysis: { tools: { ruff: { exclude: excluding(...rules) } } } },
+      checks: {
+        staticAnalysis: { tools: { ruff: { exclude: excluding(...rules) } } },
+      },
     });
   const { dir, gitEnv } = initFixtureRepo({
     "automation.json": automation("F401", "F841"),
@@ -235,7 +248,10 @@ test("a change that moves a rule from automation.json to the tool's config keeps
     rootDir: dir,
     mode: "enforcing",
     baseRef: "HEAD",
-    env: { ...gitEnv, STATIC_ANALYSIS_EXCLUDE_RUFF: JSON.stringify(excluding("F401")) },
+    env: {
+      ...gitEnv,
+      STATIC_ANALYSIS_EXCLUDE_RUFF: JSON.stringify(excluding("F401")),
+    },
   });
   assert.deepEqual(result.blockingFindings, []);
 });
@@ -266,7 +282,11 @@ test("the log names each glob, its reason and how many of the tool's files it le
   const { stdout, stderr } = runWithExclusions(repository, [
     { glob: "sub/**", reason: "templates\n::error::not a command" },
     { glob: "gone.yml", reason: "a template" },
-    { glob: "kept.yml", rule: "comments", reason: "generated" },
+    {
+      glob: "kept.yml",
+      rule: "comments",
+      reason: "outside-limit: generated: https://example.invalid/why",
+    },
   ]);
   assert.match(
     stdout,
@@ -275,7 +295,7 @@ test("the log names each glob, its reason and how many of the tool's files it le
   assert.match(stdout, /^yamllint: left out 0 file\(s\) that match "gone\.yml"/mu);
   assert.match(
     stdout,
-    /^yamllint: left out "comments" in 0 file\(s\) that match "kept\.yml", because "generated"$/mu,
+    /^yamllint: left out "comments" in 0 file\(s\) that match "kept\.yml", because "outside-limit: generated: https:\/\/example\.invalid\/why"$/mu,
   );
   assert.doesNotMatch(stderr, /sub\/template\.yaml/u);
   assert.match(stderr, /kept\.yml/u);

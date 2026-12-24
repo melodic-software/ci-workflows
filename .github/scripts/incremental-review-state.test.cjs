@@ -494,7 +494,7 @@ test("fetchPrMetadataAndThreads enforces zero-magic-ID Dependabot pull_request_t
     ".github/scripts/automation-pr-review-ops.mjs",
   );
   const { DEPENDABOT_USER_ID, BOT_ACTORS } = await loadEsm(
-    "packages/automation-core/src/shared/kernel/index.ts",
+    "packages/automation-core/src/shared/code-hosting/index.ts",
   );
   const tmp = makeTemporaryDirectory("prt-guard-");
 

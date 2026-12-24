@@ -1,4 +1,5 @@
-import { DEPENDABOT_USER_LOGIN, type PrSnapshotIR } from "#shared/kernel/index.ts";
+import { DEPENDABOT_USER_LOGIN } from "#shared/code-hosting/index.ts";
+import type { PrSnapshotIR } from "#shared/kernel/index.ts";
 import { hasHumanHoldLabel } from "#shared/work-tracking/index.ts";
 
 export type UnblockTargetMode = "fix-checks" | "resolve-threads" | "rebase" | "none";

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  BOT_ACTORS,
   BoundaryParseError,
   buildCreateCommitOnBranchVariables,
   CODEX_BOT_USER_ID,
@@ -42,6 +43,12 @@ const stagedEntry = (path: string, overrides: Partial<StagedDiffEntry> = {}): St
 
 const verdictBody = (fields: string) =>
   `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=deadbeef1234 ${fields} -->`;
+
+test("bot actors preserve exact verified GitHub App IDs", () => {
+  assert.equal(BOT_ACTORS.DEPENDABOT.id, 49699333);
+  assert.equal(BOT_ACTORS.WEB_FLOW.id, 19864447);
+  assert.equal(BOT_ACTORS.CODEX_CONNECTOR.id, 199175422);
+});
 
 test("bot identity helpers recognize canonical GitHub bot accounts", () => {
   assert.equal(isCodexBotActor({ id: CODEX_BOT_USER_ID }), true);
