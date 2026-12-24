@@ -156,7 +156,6 @@ for index in "${!names[@]}"; do
 done
 jobs=4
 if ((${#worker_indices[@]} > 0)); then
-  # shellcheck disable=SC2016 # xargs bash -c expands variables inside the child worker.
   printf '%s\0' "${worker_indices[@]}" | xargs -0 -n 1 -P "$jobs" -r env \
     MATCHER="$matcher" \
     SCRATCH="$scratch" \

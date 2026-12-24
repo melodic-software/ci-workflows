@@ -70,7 +70,7 @@ if ((warning_count > 0 || note_count > 0)); then
     "$warning_count" "$note_count"
 fi
 annotations="$(
-  jq -r -L "$(dirname -- "${BASH_SOURCE[0]}")" 'include "annotations"; .runs[0] | reachable_annotations' "$GOVULNCHECK_SARIF"
+  jq -r -f "$(dirname -- "${BASH_SOURCE[0]}")/annotations.jq" "$GOVULNCHECK_SARIF"
 )" || fail_output "$GOVULNCHECK_SARIF: its error results and the reachable findings in its run properties name different vulnerabilities"
 if [[ -n "$annotations" ]]; then
   printf '%s\n' "$annotations" >&2

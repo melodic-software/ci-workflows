@@ -28,12 +28,12 @@ fail() {
   exit 1
 }
 
-shared="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../_shared" && pwd)"
+here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 release="https://github.com/opengrep/opengrep/releases/download/v$VERSION"
 URL="$release/opengrep_linux_x86" \
   URL_ARM64="$release/opengrep_linux_aarch64" \
   BIN=opengrep \
-  bash "$shared/install-release.sh"
+  bash "$here/../_shared/install-release.sh"
 opengrep="${RUNNER_TEMP%/}/ci-workflows/bin/opengrep"
 
 work="$(mktemp -d "${RUNNER_TEMP%/}/scan-code.XXXXXXXX")"
@@ -67,46 +67,5 @@ jq -e '.paths.scanned | length > 0' "$report" >/dev/null ||
 git -C "$GITHUB_WORKSPACE" ls-files -z >"$work/tracked"
 
 prefix="${work#/}/rules/"
-jq -r -L "$shared" --rawfile tracked "$work/tracked" --arg version "$VERSION" --arg commit "$GITHUB_SHA" --arg prefix "${prefix//\//.}" '
-  include "findings";
-  def rank($order): . as $value | $order | index($value) // length;
-  (.results
-    | map({
-        severity: .extra.severity,
-        confidence: (.extra.metadata.confidence // "-"),
-        rule: (.check_id | ltrimstr($prefix)),
-        path,
-        line: .start.line
-      })
-    | sort_by(
-        (.severity | rank(["ERROR", "WARNING", "INFO"])),
-        (.confidence | rank(["HIGH", "MEDIUM", "LOW"])),
-        .rule, .path, .line)
-    | map([.severity, .confidence, (.rule | code), place($commit; .path; .line)])
-  ) as $findings
-  | ([.errors[].path // empty] | unique) as $partial
-  | (($tracked | split("\u0000") | map(select(. != ""))) - .paths.scanned | length) as $unread
-  | "### Security bugs in the code\n",
-    "Opengrep \($version) read \(.paths.scanned | length | plural(.; "file"; "files")) and found \(
-      if $findings == [] then "no possible bugs"
-      else $findings | length | plural(.; "possible bug"; "possible bugs") end
-    ). Findings do not fail this run.\n",
-    if $unread == 0 then empty else
-      "\($unread | plural(.; "tracked file was"; "tracked files were")) not read. By default Opengrep leaves out tests, dependencies, build output and files over 1 MB.\n"
-    end,
-    if $findings == [] then empty else
-      "For a false alarm, add a `nosemgrep: <rule>` comment to the line.\n",
-      "| Severity | Confidence | Rule | Place |",
-      "| --- | --- | --- | --- |",
-      ($findings | rows(200)),
-      ""
-    end,
-    if $partial == [] then empty else
-      "\($partial | length | plural(.; "file"; "files")) could only be read in part:\n",
-      "| File |",
-      "| --- |",
-      ($partial | map([code]) | rows(50)),
-      ""
-    end
-' "$report" >>"$GITHUB_STEP_SUMMARY"
+jq -r -f "$here/summary.jq" --rawfile tracked "$work/tracked" --arg version "$VERSION" --arg commit "$GITHUB_SHA" --arg prefix "${prefix//\//.}" "$report" >>"$GITHUB_STEP_SUMMARY"
 jq -r '"Opengrep read \(.paths.scanned | length) file(s) and found \(.results | length) possible bug(s). The job summary lists them."' "$report"

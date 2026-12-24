@@ -1,0 +1,21 @@
+name: Maintenance File Recurring Issues Caller
+
+on:
+  schedule:
+    - cron: '41 7 * * 0'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  maintenance-file-recurring-issues:
+    name: Maintenance File Recurring Issues
+    if: ${{ github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: read
+      issues: write
+    uses: $/.github/workflows/maintenance-file-recurring-issues.yml

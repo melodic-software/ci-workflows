@@ -158,6 +158,63 @@ export function readObject(
   return undefined;
 }
 
+type FieldReader<T> = (value: unknown, path: string, rejections: Rejection[]) => T | undefined;
+
+export type FieldReaders<T> = {
+  readonly [K in keyof T]-?: FieldReader<NonNullable<T[K]>>;
+};
+
+export const readWhen =
+  <T>(accepts: (value: unknown) => value is T, message: string, code: string): FieldReader<T> =>
+  (value, path, rejections) => {
+    if (accepts(value)) return value;
+    rejections.push({ path, message, code });
+    return undefined;
+  };
+
+export const readBoolean = readWhen(
+  (value) => typeof value === "boolean",
+  "Expected boolean value",
+  "invalid-boolean",
+);
+
+export const readOneOf = <T extends string>(
+  allowed: readonly T[],
+  message = `Expected ${allowed.map((item) => `"${item}"`).join(" or ")}`,
+): FieldReader<T> =>
+  readWhen((value): value is T => allowed.some((item) => item === value), message, "invalid-enum");
+
+/** Parse a section field by field, in the order of the document, and reject keys without a reader. */
+export function parseSection<T extends object>(
+  raw: unknown,
+  path: string,
+  readers: FieldReaders<T>,
+  unknownMessage: (key: string) => string,
+  rejections: Rejection[],
+): T | undefined {
+  if (raw === undefined) return undefined;
+  if (!isPlainObject(raw)) {
+    rejections.push({
+      path,
+      message: `Expected ${path} to be an object`,
+      code: "invalid-object",
+    });
+    return undefined;
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (value === undefined) continue;
+    const fieldPath = `${path}.${key}`;
+    if (!Object.hasOwn(readers, key)) {
+      rejections.push({ path: fieldPath, message: unknownMessage(key), code: "unknown-property" });
+      continue;
+    }
+    const parsed = readers[key as keyof T](value, fieldPath, rejections);
+    if (parsed !== undefined) out[key] = parsed;
+  }
+  return out as T;
+}
+
 export function readOptionalPositiveInt(
   obj: Readonly<Record<string, unknown>>,
   key: string,

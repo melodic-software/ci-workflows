@@ -648,7 +648,7 @@ test("execute-mutation-partition surfaces redacted stdout and stderr when setupC
         generationDigest: "a".repeat(64),
         partitionIndex: 0,
         partitionId: "p00",
-        setupCommand: `echo "setup-stdout-context" && echo "setup-stderr-boom token=${syntheticPat}" >&2 && exit 42`,
+        setupCommand: `echo "${syntheticPat}${" x".repeat(980)} setup-stdout-context" && echo "setup-stderr-boom token=${syntheticPat}" >&2 && exit 42`,
         coveringTestCommand: "true",
         timeoutMs: 10_000,
         mutants: [],
@@ -670,7 +670,7 @@ test("execute-mutation-partition surfaces redacted stdout and stderr when setupC
         assert.match(error.message, /setupCommand failed with status 42/u);
         assert.match(error.message, /setup-stderr-boom/u);
         assert.match(error.message, /setup-stdout-context/u);
-        assert.equal(error.message.includes(syntheticPat), false);
+        assert.equal(error.message.includes(syntheticPat.slice(-12)), false);
         return true;
       },
     );

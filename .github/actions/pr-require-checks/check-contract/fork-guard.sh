@@ -39,13 +39,13 @@ check_fork_pr_guard() {
   if [[ ! "$head_id" =~ ^[1-9][0-9]*$ || ! "$base_id" =~ ^[1-9][0-9]*$ ]] ||
     [[ ! "$head_name" =~ $repo_pattern || ! "$base_name" =~ $repo_pattern ]]; then
     fork_result=fail
-    echo "::error::check-contract: cross-repo fork-PR guard failed closed: invalid repository metadata (head='$(escape_annotation "$head_name")' [id=$(escape_annotation "$head_id")], base='$(escape_annotation "$base_name")' [id=$(escape_annotation "$base_id")])."
+    echo "::error::check-contract: cross-repo fork-PR guard failed closed: invalid repository metadata (head='$(escape_data "$head_name")' [id=$(escape_data "$head_id")], base='$(escape_data "$base_name")' [id=$(escape_data "$base_id")])."
     return 0
   fi
 
   if [[ "$head_id" != "$base_id" || "$head_name" != "$base_name" ]]; then
     fork_result=fail
-    echo "::error::check-contract: cross-repo fork pull requests are disallowed by default (head='$(escape_annotation "$head_name")' [id=$(escape_annotation "$head_id")], base='$(escape_annotation "$base_name")' [id=$(escape_annotation "$base_id")]); set allow-forks='true' (or checks.prContract.allowForks=true in automation.json) to opt in."
+    echo "::error::check-contract: cross-repo fork pull requests are disallowed by default (head='$(escape_data "$head_name")' [id=$(escape_data "$head_id")], base='$(escape_data "$base_name")' [id=$(escape_data "$base_id")]); set allow-forks='true' (or checks.prContract.allowForks=true in automation.json) to opt in."
     return 0
   fi
 

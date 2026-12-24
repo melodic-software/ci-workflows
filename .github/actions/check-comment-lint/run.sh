@@ -198,13 +198,11 @@ if [[ $scope == repo ]]; then
   level="$(bash "$engine/comment-lint-ci.sh" --level HEAD HEAD)" || status=$?
   ((status == 0)) || fail "comment-lint-ci.sh --level at $standards_sha exited $status"
   echo "check-comment-lint: comment lint of standards $standards_sha, scope repo, level $level at HEAD" >&2
-  # shellcheck disable=SC2016 # The backticks are Markdown code spans.
   summary "$(printf 'Comment lint (repo scope): `%s` at HEAD, run from melodic-software/standards at [`%s`](https://github.com/melodic-software/standards/tree/%s).' "$level" "$standards_sha" "$standards_sha")"
 else
   level="$(bash "$engine/comment-lint-ci.sh" --level "$HEAD_SHA" "origin/$BASE_REF")" || status=$?
   ((status == 0)) || fail "comment-lint-ci.sh --level at $standards_sha exited $status"
   echo "check-comment-lint: comment lint of standards $standards_sha, level $level at the merge base with origin/$BASE_REF" >&2
-  # shellcheck disable=SC2016 # The backticks are Markdown code spans.
   summary "$(printf 'Comment lint: `%s` at the merge base, run from melodic-software/standards at [`%s`](https://github.com/melodic-software/standards/tree/%s).' "$level" "$standards_sha" "$standards_sha")"
 fi
 case "$level" in

@@ -5,10 +5,15 @@ import path from "node:path";
 import test from "node:test";
 
 import { sanitizeJudgeProvenance } from "#automation-core";
+import { redactSensitiveTokens } from "#automation-core/runtime";
 
 import { buildStepContext, finalizeBatchResult, readBatchSteps } from "./commands/batch.ts";
 import { handleAwaitCodexFallback } from "./commands/codex-fallback-wait.ts";
-import { MAX_HARNESS_PROBLEMS, readHarnessProblems } from "./commands/harness-problems.ts";
+import {
+  MAX_HARNESS_PROBLEMS,
+  readHarnessProblems,
+  sanitizeHarnessProblemLine,
+} from "./commands/harness-problems.ts";
 import { loadPrVerdictArtifacts } from "./commands/pr-verdict-artifacts.ts";
 import { zeroTurnErrorLines } from "./commands/zero-turn-log.ts";
 
@@ -69,6 +74,97 @@ test("readHarnessProblems strips control/BiDi characters and enforces item & cha
   assert.equal(parsed.length, MAX_HARNESS_PROBLEMS);
   assert.equal(parsed[0]?.length, 300);
   assert.ok(!parsed[0]?.includes("\u202E"));
+});
+
+const filler = (length: number) => "Ab1".repeat(length).slice(0, length);
+
+test("readHarnessProblems applies the shared token rules", () => {
+  const jwt = [`eyJ${filler(20)}`, filler(30), filler(20)].join(".");
+  const url = `https://user:${filler(12)}@host.example/x`;
+  for (const [raw, expected] of [
+    [`a ${jwt} b`, "a [REDACTED] b"],
+    [`a ghs_1234567_${jwt} b`, "a [REDACTED] b"],
+    [`a ${["xoxb", filler(12), filler(24)].join("-")} b`, "a [REDACTED] b"],
+    [`a ${["xapp", "1", filler(30)].join("-")} b`, "a [REDACTED] b"],
+    [`a ${["xoxc", filler(30)].join("-")} b`, "a [REDACTED] b"],
+    [`a ${["xoxd", filler(30)].join("-")} b`, "a [REDACTED] b"],
+    [`a ya29.${filler(30)} b`, "a [REDACTED] b"],
+    [`a ${url} b`, "a https://user:[REDACTED]@host.example/x b"],
+    [`a g\u200Bhp_${filler(36)} b`, "a [REDACTED] b"],
+    [`a g\uFE0Fhp_${filler(36)} b`, "a [REDACTED] b"],
+    [`a Bearer\n${filler(24)} b`, "a Bearer [REDACTED] b"],
+    [`a sk-${filler(8)} b`, "a [REDACTED] b"],
+    [`a AIza${filler(20)} b`, "a [REDACTED] b"],
+    [`a xoxb-${filler(20)}-AIza${filler(6)}_${filler(14)} b`, "a [REDACTED] b"],
+    [`a Bearer\u00a0${filler(8)} b`, "a Bearer [REDACTED] b"],
+    [`a Bearer ${filler(20)}/Bearer ${filler(20)} b`, "a Bearer [REDACTED]Bearer [REDACTED] b"],
+    [`a Bearer ab.ghp_${filler(36)}-${filler(20)} b`, "a Bearer [REDACTED] b"],
+    [`a Bearer authorization=Bearer ${filler(20)} b`, "a Bearer [REDACTED]Bearer [REDACTED] b"],
+  ]) {
+    assert.deepEqual(readHarnessProblems({ harness_problems: [raw] }), [expected]);
+  }
+  const ordinary = `checkout of ${"0123abcd".repeat(5)} from https://github.com/a/b failed; mail a@b.example`;
+  assert.deepEqual(readHarnessProblems({ harness_problems: [ordinary] }), [ordinary]);
+});
+
+test("readHarnessProblems redacts a token next to or split by an invisible character", () => {
+  const long = filler(36);
+  const akia = `AKIA${"A1".repeat(8)}`;
+  for (const mark of ["\u200B", "\u202E", "\uFEFF", "\u2060", "\u00AD", "\uFE0F"]) {
+    for (const [raw, expected] of [
+      ...[
+        `ghp_${long}`,
+        `ghs_${long}`,
+        `github_pat_${long}`,
+        `sk-${filler(8)}`,
+        akia,
+        `AIza${filler(20)}`,
+      ].map((token) => [`token${mark}${token} b`, "token [REDACTED] b"]),
+      [`token${mark}Bearer ${long} b`, "tokenBearer [REDACTED] b"],
+      [`a ${akia}${mark}next b`, "a [REDACTED] b"],
+      [`a Bearer${mark}${filler(24)} b`, "a Bearer [REDACTED] b"],
+      [`a ghp_${filler(9)}${mark}${filler(27)} b`, "a [REDACTED] b"],
+      [`a sk-${filler(9)}-${mark}${filler(27)} b`, "a [REDACTED] b"],
+      [`a x-access-token:ab!${mark}cd!${mark}ef@host b`, "a x-access-token:[REDACTED]@host b"],
+      [`a https://user:pw${mark}ghp_${long}@host b`, "a https://user:[REDACTED]@host b"],
+      [`a wo${mark}rd${mark} b`, "a word b"],
+    ]) {
+      assert.deepEqual(
+        readHarnessProblems({ harness_problems: [raw] }),
+        [expected],
+        JSON.stringify(raw),
+      );
+    }
+  }
+});
+
+test("sanitizeHarnessProblemLine redacts text that the shared rules read first", () => {
+  const tail = "ZZtail".repeat(4);
+  const filled = filler(24);
+  for (const lead of [
+    `ghs_${filler(36)}.`,
+    `Bearer ${filled}\\/`,
+    `Bearer ${filled}%`,
+    `xoxd-${filled}=`,
+    `https://hooks.slack.com/services/T1/B1/${filled}+`,
+    `x-access-token:${filled}\\/`,
+  ]) {
+    for (const space of ["\n", "\r\n", "\u0085", "\u200b", " "]) {
+      const shared = redactSensitiveTokens(`${lead}Bearer${space}${tail} b`);
+      assert.doesNotMatch(sanitizeHarnessProblemLine(shared), /tail/u, lead);
+    }
+  }
+  assert.equal(redactSensitiveTokens(`a sk-ZZtail-1//0${filled} b`), "a [REDACTED] b");
+  const lines = "Bearer\nAuthenticationMiddleware is registered first";
+  assert.equal(redactSensitiveTokens(lines), lines);
+});
+
+test("readHarnessProblems redacts before it cuts a line", () => {
+  const lead = `${"x ".repeat(140)}https://user:`;
+  const [problem] = readHarnessProblems({
+    harness_problems: [`${lead}${filler(40)}@host.example/x`],
+  });
+  assert.equal(problem, `${lead}[REDACT`);
 });
 
 test("loadPrVerdictArtifacts prioritizes attempt and partition legs cleanly", () => {

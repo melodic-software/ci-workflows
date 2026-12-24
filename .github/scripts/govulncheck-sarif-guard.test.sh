@@ -100,6 +100,13 @@ library_finding="$(library_error GO-3 "$helper_call" "fixed in v1.2.4. $(module_
 standard_library_finding="$(heading GO-3 main.go:5:2 net/http.Get) The Go standard library is at 1.26.5; fixed in 1.26.9. Fix: set Go 1.26.9 or later in the file that go-version-file names (for go.mod, run \`go get go@1.26.9\`), or $removal \`GOTOOLCHAIN=go1.26.5 govulncheck ./...\` $calls_shown $not_a_fix"
 
 run_finding_case nearest-call "$unrelated$module_only$long_trace$short_trace" "$library_finding"
+checkout="$temporary_directory/checkout"
+mkdir -- "$checkout"
+printf 'def reachable_annotations: empty;\n' >"$checkout/annotations.jq"
+printf 'def data: "from the checkout";\n' >"$checkout/workflow-command.jq"
+cd -- "$checkout"
+run_finding_case jq-modules-in-the-checkout-are-ignored "$short_trace" "$library_finding"
+cd -- "$root"
 run_finding_case one-error-per-module "$standard_library_trace$short_trace" "$library_finding" "$standard_library_finding"
 run_finding_case no-fixed-version "$unfixed_trace" \
   "$(library_error GO-3 main.go:5:2 "no fixed version is known. Fix: use another module, or $removal \`govulncheck ./...\` $calls_shown $not_a_fix")"

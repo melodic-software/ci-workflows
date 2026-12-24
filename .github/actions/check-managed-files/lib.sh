@@ -1,12 +1,12 @@
 # shellcheck shell=bash
 
+# shellcheck source=../_shared/workflow-command.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/workflow-command.sh"
+
 print_error_annotation() {
   local message
   printf -v message '%s\n' "$@"
-  message="${message%$'\n'}"
-  message="${message//'%'/%25}"
-  message="${message//$'\r'/%0D}"
-  printf '::error::%s\n' "${message//$'\n'/%0A}" >&2
+  printf '::error::%s\n' "$(escape_data "${message%$'\n'}")" >&2
 }
 
 # shellcheck disable=SC2034 # path_set is a nameref to the caller's associative array.

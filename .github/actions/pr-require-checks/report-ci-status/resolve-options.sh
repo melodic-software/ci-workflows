@@ -5,6 +5,8 @@ shopt -s inherit_errexit
 : "${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
 
 script_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../../_shared/workflow-command.sh
+source "$script_directory/../../_shared/workflow-command.sh"
 treat_skipped_as="${TREAT_SKIPPED_AS:-fail}"
 draft="${DRAFT:-allow}"
 fail_on_draft="${FAIL_ON_DRAFT:-true}"
@@ -23,8 +25,7 @@ reject_input() {
 
 reject_lanes() {
   local problem="${1#jq: error (at *): }"
-  problem="${problem//'%'/%25}"
-  reject_input "${problem//$'\n'/%0A}" "correct that input. To pass every job, ${pass_every_job}"
+  reject_input "$(escape_data "$problem")" "correct that input. To pass every job, ${pass_every_job}"
 }
 
 if [[ -z "${OPTIONS_JSON:-}" ]]; then

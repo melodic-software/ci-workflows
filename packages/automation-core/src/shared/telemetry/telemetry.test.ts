@@ -140,6 +140,15 @@ test("buildRunResult builds valid run-result.v1.json, enforces judged provenance
   assert.equal(sanitized?.[0], "line1 with-newline");
   assert.equal(sanitized?.[1]?.length, 300);
 
+  const lead = `${"x ".repeat(140)}https://user:`;
+  assert.deepEqual(
+    sanitizeHarnessProblems([
+      `${lead}${"Ab1".repeat(14)}@host.example/x`,
+      `Bearer\n${"Ab1".repeat(8)}`,
+    ]),
+    [`${lead}[REDACT`, "Bearer [REDACTED]"],
+  );
+
   const result = buildRunResult({
     runId: "run-2",
     runAttempt: 1,

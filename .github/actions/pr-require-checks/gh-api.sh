@@ -179,7 +179,7 @@ gh_classify() {
   else
     GH_FAILURE=other
   fi
-  echo "::warning::${method} ${path} returned HTTP ${GH_HTTP_STATUS:-unknown}${GH_GRAPHQL_ERROR_TYPES:+ with GraphQL error $(escape_annotation "$GH_GRAPHQL_ERROR_TYPES")} (${GH_FAILURE}): $(escape_annotation "$GH_MESSAGE"); x-ratelimit-remaining=$(escape_annotation "${gh_remaining:-absent}") x-ratelimit-reset=$(escape_annotation "${gh_reset:-absent}") retry-after=$(escape_annotation "${gh_retry_after:-absent}") x-accepted-github-permissions=$(escape_annotation "${gh_accepted:-absent}")"
+  echo "::warning::${method} ${path} returned HTTP ${GH_HTTP_STATUS:-unknown}${GH_GRAPHQL_ERROR_TYPES:+ with GraphQL error $(escape_data "$GH_GRAPHQL_ERROR_TYPES")} (${GH_FAILURE}): $(escape_data "$GH_MESSAGE"); x-ratelimit-remaining=$(escape_data "${gh_remaining:-absent}") x-ratelimit-reset=$(escape_data "${gh_reset:-absent}") retry-after=$(escape_data "${gh_retry_after:-absent}") x-accepted-github-permissions=$(escape_data "${gh_accepted:-absent}")"
 }
 
 gh_api_resendable() {

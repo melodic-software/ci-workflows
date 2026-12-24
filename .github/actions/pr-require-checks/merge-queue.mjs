@@ -25,7 +25,7 @@ function isValidQueueNode(node) {
   );
 }
 
-export function extractQueueScope(queuePayload, ownPr, checkUpstream = true) {
+export function readQueueNodes(queuePayload) {
   if (!isPlainObject(queuePayload) || (queuePayload.errors?.length ?? 0) > 0) {
     return null;
   }
@@ -39,10 +39,16 @@ export function extractQueueScope(queuePayload, ownPr, checkUpstream = true) {
   ) {
     return null;
   }
-  const ownMatches = entries.nodes.filter((n) => n.pullRequest.number === ownPr);
+  return entries.nodes;
+}
+
+export function extractQueueScope(queuePayload, ownPr, checkUpstream = true) {
+  const nodes = readQueueNodes(queuePayload);
+  if (nodes === null) return null;
+  const ownMatches = nodes.filter((n) => n.pullRequest.number === ownPr);
   if (ownMatches.length !== 1) return null;
   const ownPos = ownMatches[0].position;
-  const filtered = checkUpstream ? entries.nodes.filter((n) => n.position <= ownPos) : ownMatches;
+  const filtered = checkUpstream ? nodes.filter((n) => n.position <= ownPos) : ownMatches;
   return {
     ownPos,
     entries: filtered.sort(
@@ -66,14 +72,25 @@ export function ghRest(endpoint, { paginate = false } = {}) {
   return JSON.parse(out);
 }
 
+function failedAnswer(error) {
+  const [reason] = String(error.stderr || error.message)
+    .trim()
+    .split("\n", 1);
+  return { errors: [{ message: reason }] };
+}
+
 export function ghGraphql(query, vars) {
   const args = ["api", "graphql", "-f", `query=${query}`];
   for (const [key, val] of Object.entries(vars)) {
     args.push("-f", `${key}=${val}`);
   }
-  const out = execFileSync("gh", args, {
-    encoding: "utf8",
-    maxBuffer: 16 * 1024 * 1024,
-  });
-  return JSON.parse(out);
+  try {
+    const out = execFileSync("gh", args, {
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    return JSON.parse(out);
+  } catch (error) {
+    return failedAnswer(error);
+  }
 }

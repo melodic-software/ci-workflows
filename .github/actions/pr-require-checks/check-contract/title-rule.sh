@@ -46,7 +46,7 @@ set_convention_rule() {
   else
     title_regex="$pattern"
     title_fault="does not match the title pattern in ${file}"
-    title_fix="Expected: $(escape_annotation "$pattern")"
+    title_fix="Expected: $(escape_data "$pattern")"
   fi
 }
 
@@ -93,5 +93,5 @@ resolve_title_rule() {
 
 title_problem() {
   [[ "${TITLE_MODE:-enforce}" == off || "$1" =~ $title_regex ]] ||
-    printf '%s: "%s". %s' "$title_fault" "$(escape_annotation "$1")" "$title_fix"
+    printf '%s: "%s". %s' "$title_fault" "$(escape_data "$1")" "$title_fix"
 }

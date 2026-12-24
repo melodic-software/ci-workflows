@@ -2,6 +2,9 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
+# shellcheck source=../_shared/workflow-command.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/workflow-command.sh"
+
 case "${FAIL_ON_VULN:-}" in
   true | false) ;;
   *)
@@ -35,20 +38,6 @@ fi
 annotate_findings() {
   local file line message normalized_file uri_safe uri_base64 message_safe message_base64 workspace
   workspace="$(realpath -e -- "${GITHUB_WORKSPACE:-}" 2>/dev/null)" || workspace=''
-  escape_data() {
-    local v="$1"
-    v=${v//'%'/'%25'}
-    v=${v//$'\r'/'%0D'}
-    v=${v//$'\n'/'%0A'}
-    printf '%s' "$v"
-  }
-  escape_property() {
-    local v
-    v="$(escape_data "$1")"
-    v=${v//':'/'%3A'}
-    v=${v//','/'%2C'}
-    printf '%s' "$v"
-  }
   decode_base64_field() {
     local encoded="$1" target="$2" decoded status
     decoded="$(

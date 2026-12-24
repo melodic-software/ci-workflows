@@ -79,7 +79,6 @@ expect_log "::error::check-contract: queued pull request #5 carries the 'needs-h
 expect_no_log 'queued pull request #4 carries'
 expect_no_log 'queued pull request #9 carries'
 expect_log "queued pull request #${pr_number} fails the contract"
-# shellcheck disable=SC2016 # `$branch` is the GraphQL variable the query names.
 expect_gh_call 'mergeQueue(branch: $branch)'
 expect_gh_call '-f branch=main'
 

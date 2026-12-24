@@ -61,6 +61,59 @@ test("invalid enum, boolean, and integer fields keep their exact rejection text 
   );
 });
 
+test("every checks setting takes the keys of the schema and rejects a value of another type by name", () => {
+  const { $defs } = JSON.parse(
+    readFileSync(path.join(findRepoRoot(), "schemas/v1/automation.schema.json"), "utf8"),
+  );
+  for (const [section, definition] of [
+    ["runChecks", "runChecksConfig"],
+    ["codeql", "codeqlConfig"],
+    ["prContract", "prContractConfig"],
+  ] as const) {
+    const keys = Object.keys($defs[definition].properties);
+    const rejected = rejectionsFor({
+      checks: { [section]: Object.fromEntries([...keys, "bogus"].map((key) => [key, null])) },
+    });
+    assert.deepEqual(
+      rejected.map((line) => line.split(" | ")[0]),
+      [...keys, "bogus"].map((key) => `checks.${section}.${key}`),
+    );
+    assert.equal(rejected.filter((line) => line.endsWith("| unknown-property")).length, 1);
+  }
+  assert.deepEqual(
+    rejectionsFor({
+      checks: {
+        runChecks: {
+          typos: "x",
+          ruff: {},
+          ruffMode: "x",
+          commentLintScope: "x",
+          typosPaths: 1,
+          commentLintMaxFindings: 1.5,
+          shellGlobs: [""],
+        },
+        codeql: { maxAgeDays: 0, bogus: 1 },
+        prContract: { linkageMode: "x", holdLabel: "", rateLimitWaitSeconds: 3601, bogus: 1 },
+      },
+    }),
+    [
+      "checks.runChecks.typos | Expected boolean value | invalid-boolean",
+      "checks.runChecks.ruff | Expected true or false. Fix: write the object under this tool's name in checks.staticAnalysis.tools, and delete this setting. Not a fix: false without its reason | invalid-boolean",
+      "checks.runChecks.ruffMode | Expected mode to be auto, enforcing, or advisory | invalid-enum",
+      'checks.runChecks.commentLintScope | Expected "diff" or "repo" | invalid-enum',
+      "checks.runChecks.typosPaths | Expected string | invalid-string",
+      "checks.runChecks.commentLintMaxFindings | Expected string | invalid-string",
+      "checks.runChecks.shellGlobs | Expected string or array of non-empty strings | invalid-string-or-array",
+      "checks.codeql.maxAgeDays | Expected positive number | invalid-number",
+      "checks.codeql.bogus | Unknown codeql property 'bogus' | unknown-property",
+      'checks.prContract.linkageMode | Expected "advisory" or "enforce" or "off" | invalid-enum',
+      "checks.prContract.holdLabel | Expected non-empty string | invalid-string",
+      "checks.prContract.rateLimitWaitSeconds | Expected integer from 0 to 3600 | invalid-integer",
+      "checks.prContract.bogus | Unknown prContract property 'bogus' | unknown-property",
+    ],
+  );
+});
+
 test("checks takes exactly the keys of the schema and rejects others by name", () => {
   const { checks } = JSON.parse(
     readFileSync(path.join(findRepoRoot(), "schemas/v1/automation.schema.json"), "utf8"),
