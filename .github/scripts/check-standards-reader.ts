@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -98,22 +98,21 @@ async function runBiomeCheck(file: string, ciWorkflows: string, { standards }: S
   });
 }
 
-async function runReader({ file, read }: Reader, ciWorkflows: string, sources: Sources) {
-  try {
-    return { passed: true, output: String(await read(file, ciWorkflows, sources)) };
-  } catch (error) {
-    return { passed: false, output: error instanceof Error ? error.message : String(error) };
-  }
-}
-
-async function runReaderAtBase(reader: Reader, sources: Sources) {
-  return await withScratch(async (scratch) => {
-    const archive = path.join(scratch, "base.tar");
-    const checkout = path.join(scratch, "ci-workflows");
-    mkdirSync(checkout);
-    git(sources.root, "archive", `--output=${archive}`, sources.base);
-    execFileSync("tar", ["-xf", archive, "-C", checkout]);
-    return await runReader(reader, checkout, sources);
+async function runReader({ file, read }: Reader, revision: string, sources: Sources) {
+  return await withScratch(async (checkout) => {
+    git(sources.root, "clone", "--quiet", "--shared", "--no-checkout", "--", ".", checkout);
+    git(
+      checkout,
+      "checkout",
+      "--quiet",
+      "--detach",
+      git(sources.root, "rev-parse", revision).trim(),
+    );
+    try {
+      return { passed: true, output: String(await read(file, checkout, sources)) };
+    } catch (error) {
+      return { passed: false, output: error instanceof Error ? error.message : String(error) };
+    }
   });
 }
 
@@ -131,11 +130,11 @@ function describeMissing({ root, base }: Sources, output: string): string[] {
 
 async function judgeReader(reader: Reader, sources: Sources): Promise<Verdict> {
   const { file } = reader;
-  const { passed, output } = await runReader(reader, sources.root, sources);
+  const { passed, output } = await runReader(reader, "HEAD", sources);
   if (passed) {
     return { blocks: false, message: `${file} of ${STANDARDS} passes with this change.`, output };
   }
-  const atBase = await runReaderAtBase(reader, sources);
+  const atBase = await runReader(reader, sources.base, sources);
   if (!atBase.passed) {
     return {
       blocks: false,

@@ -40,7 +40,13 @@ export const SHARED_CHECKS = [{ name: "biome", findBlocking }];
 async function judge(
   reads: string,
   change: Readonly<Record<string, unknown>>,
-  readers: Readonly<Record<string, string>> = STANDARDS_READERS,
+  {
+    readers = STANDARDS_READERS,
+    installed = {},
+  }: {
+    readonly readers?: Readonly<Record<string, string>>;
+    readonly installed?: Readonly<Record<string, string>>;
+  } = {},
 ) {
   const { dir, git } = changeFixtureRepo({
     base: {
@@ -53,6 +59,7 @@ async function judge(
   git("add", "--all");
   git("commit", "--quiet", "--message=change");
   git("clean", "--quiet", "--force", "-d");
+  writeFiles(dir, installed);
   const standards = temporaryDirectories.makeTemporaryDirectory("standards-reader-test-");
   writeFiles(standards, {
     ...readers,
@@ -138,8 +145,23 @@ test("a moved static analysis entry point blocks and is named", async () => {
   assert.ok(message.includes(`::${ANALYSIS} moved to ${target}. Rule: `), message);
 });
 
+test("a package that only the checkout of this job has does not make the change pass", async () => {
+  const change = {
+    [ANALYSIS]: 'export { runStaticAnalysisCheck } from "installed-here";\n',
+  };
+  const installed = {
+    "node_modules/installed-here/package.json": '{ "main": "index.js" }',
+    "node_modules/installed-here/index.js": "exports.runStaticAnalysisCheck = () => [];\n",
+  };
+  const { blocks, output } = (await judge(RUFF, { edit: change }, { installed }))(BIOME_READER);
+  assert.equal(blocks, true);
+  assert.match(output, /Cannot find package 'installed-here'/u);
+});
+
 test("a reader that standards moved warns and names the list to correct", async () => {
-  const { blocks, message } = (await judge(RUFF, { edit: { [NOTES]: "new\n" } }, {}))(RUFF_READER);
+  const { blocks, message } = (await judge(RUFF, { edit: { [NOTES]: "new\n" } }, { readers: {} }))(
+    RUFF_READER,
+  );
   assert.equal(blocks, false);
   assert.match(message, /^::warning .* correct READERS in \S+check-standards-reader\.ts\. /u);
 });
