@@ -198,7 +198,7 @@ test("the live lock test runs for a changed action and every day, not in the mer
   );
   for (const [eventName, changedFile, runs] of [
     ["pull_request", `${action}/relock.sh`, true],
-    ["pull_request", "docs/automation-policy.md", false],
+    ["pull_request", ".github/actions/typos/run.sh", false],
     ["schedule", "", true],
     ["merge_group", `${action}/relock.sh`, false],
   ]) {
