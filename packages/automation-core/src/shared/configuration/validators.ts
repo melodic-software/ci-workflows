@@ -136,15 +136,25 @@ export const readWhen =
     return undefined;
   };
 
-export const readBoolean: FieldReader<boolean> = (value, path, rejections) => {
-  if (typeof value === "boolean") return value;
-  rejections.push({
-    path,
-    message: `Expected true or false, found ${describeFound(value)}. Fix: write true or false without quotes. Not a fix: ${DEFAULT_THEN_APPLIES}`,
-    code: "invalid-boolean",
-  });
-  return undefined;
-};
+const booleanReader =
+  (advice: string): FieldReader<boolean> =>
+  (value, path, rejections) => {
+    if (typeof value === "boolean") return value;
+    rejections.push({
+      path,
+      message: `Expected true or false, found ${describeFound(value)}. ${advice}`,
+      code: "invalid-boolean",
+    });
+    return undefined;
+  };
+
+export const readBoolean = booleanReader(
+  `Fix: write true or false without quotes. Not a fix: ${DEFAULT_THEN_APPLIES}`,
+);
+
+export const readCheckSwitch = booleanReader(
+  "Fix: write true without quotes, and correct what the check reports. Not a fix: false without its reason",
+);
 
 export const readOneOf = <T extends string>(allowed: readonly T[]): FieldReader<T> =>
   readWhen(
@@ -234,7 +244,7 @@ export const KEBAB_CASE: TextShape = {
 
 export const NON_EMPTY_TEXT: TextShape = {
   pattern: /\S/u,
-  description: "text that is not empty",
+  description: "text with at least one character that is not a space",
 };
 
 export function readRequiredText(

@@ -14,6 +14,7 @@ import {
   isPlainObject,
   parseSection,
   readBoolean,
+  readCheckSwitch,
   readEnumValue,
   readOneOf,
   readWhen,
@@ -51,7 +52,7 @@ function readToolSwitch(
   path: string,
   rejections: Rejection[],
 ): boolean | undefined {
-  if (!isPlainObject(value)) return readBoolean(value, path, rejections);
+  if (!isPlainObject(value)) return readCheckSwitch(value, path, rejections);
   rejections.push({
     path,
     message:
@@ -101,7 +102,7 @@ const RUN_CHECKS_READERS: FieldReaders<RunChecksConfig> = {
   dotnetFormat: parseCheckSwitch,
   osvScanner: readToolSwitch,
   biome: readToolSwitch,
-  biomeIncludePlugins: readToolSwitch,
+  biomeIncludePlugins: readBoolean,
   ruff: readToolSwitch,
   golangci: readToolSwitch,
   knip: readToolSwitch,

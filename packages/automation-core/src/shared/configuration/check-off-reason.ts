@@ -1,5 +1,5 @@
 import type { Rejection } from "./types.ts";
-import { isPlainObject, readBoolean } from "./validators.ts";
+import { isPlainObject, readCheckSwitch } from "./validators.ts";
 
 const REASON_PATTERN = /^(?:outside-limit|false-positive|owner-keep): \S.*https?:\/\/\S/u;
 
@@ -34,7 +34,7 @@ export function parseCheckSwitch(
   path: string,
   rejections: Rejection[],
 ): boolean | undefined {
-  if (!isPlainObject(value)) return readBoolean(value, path, rejections);
+  if (!isPlainObject(value)) return readCheckSwitch(value, path, rejections);
   const isComplete =
     value.reason !== undefined &&
     Object.keys(value).every((key) => key === "enabled" || key === "reason");

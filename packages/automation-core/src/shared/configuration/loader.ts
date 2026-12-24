@@ -25,6 +25,7 @@ import {
   isAddress,
   isPlainObject,
   requireSchemaVersion,
+  unknownKeyMessage,
   validateRawRootObject,
 } from "./validators.ts";
 import { parseImplementationConfig, parseInvestigationConfig } from "./work-parsers.ts";
@@ -95,7 +96,11 @@ function collectVendorExtensions(
     if (!KNOWN_TOP_LEVEL_KEYS.has(key)) {
       rejections.push({
         path: key,
-        message: `Unknown top-level key "${key}" (prefix vendor extensions with "x-")`,
+        message: unknownKeyMessage(
+          "top-level key",
+          key,
+          'a key that starts with "x-" sets nothing',
+        ),
         code: "unknown-top-level-key",
       });
     }
