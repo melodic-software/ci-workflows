@@ -262,6 +262,23 @@ test("a base branch that can't be read stops the run and names the cause", (t) =
   );
 });
 
+test("an empty settings file gets the smallest content that clears the error", (t) => {
+  const { check, commit } = repoWithOneOldFinding(t, ratchets({}), { [AUTOMATION]: "{}" });
+  for (const [file, content] of [
+    [RATCHETS, '{"tools": {}}'],
+    [AUTOMATION, '{"schemaVersion": 1}'],
+  ]) {
+    commit({ [file]: "" });
+    const fix = `found an empty file. Fix: write ${content} and `;
+    assert.throws(
+      () => check(),
+      ({ message }) => message.includes(fix),
+    );
+    commit({ [file]: content });
+    assert.equal(check().ok, true);
+  }
+});
+
 test("a change can repair a base branch file that is not valid JSON", (t) => {
   const { dir, check } = repoWithOneOldFinding(t, "{");
   assert.throws(() => check(), /static-analysis-ratchets\.json: Expected valid JSON, found /u);

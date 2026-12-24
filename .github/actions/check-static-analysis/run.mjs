@@ -27,7 +27,7 @@ import { writeError, writeLog } from "./tools/step-log.mjs";
 import {
   normalizeModeValue,
   parseJson,
-  parseRatchets,
+  RATCHETS_FORMAT,
   readBaseAndHead,
   rejectRatchetModes,
   strictestLimits,
@@ -95,12 +95,12 @@ function loadAutomationStaticAnalysisConfig(rootDir, configPath) {
 }
 
 function readLimitSources(rootDir, opts, snapshot) {
-  const read = (file, parse) => readBaseAndHead(rootDir, file, snapshot, parse, writeError);
+  const read = (file, format) => readBaseAndHead(rootDir, file, snapshot, format, writeError);
   const ratchetConfig = opts.ratchetConfig || ".github/static-analysis-ratchets.json";
-  const ratchets = read(ratchetConfig, parseRatchets);
+  const ratchets = read(ratchetConfig, RATCHETS_FORMAT);
   rejectRatchetModes(ratchets.head ?? {}, ratchetConfig);
   const automation = automationConfigPaths(opts.configPath).map((file) =>
-    read(file, parseAutomationConfig),
+    read(file, { parse: parseAutomationConfig }),
   );
   const sourcesOf = (side) => ({
     ratchets: ratchets[side] ?? {},
