@@ -1,10 +1,14 @@
 name: Collect PR Review Context
 description: >-
   Partition the PR diff into review shards with `partition-pr-diff`, then stage
-  the owner threat model into the PR context directory and every partition
-  directory. The model is read from the default branch tip only when the PR
-  base resolved from `pr-meta.json` and the event is trusted; otherwise the
-  fallback line is staged.
+  the owner threat model and the merged review policy (`policy-context.md`)
+  into the PR context directory and every partition directory. The model and
+  the repository's policy files are read from the default branch tip only when
+  the PR base resolved from `pr-meta.json` and the event is trusted; otherwise
+  the fallback line is staged and the policy leaves those files out. For a
+  repository that uses the standards of `melodic-software/standards`, the step
+  downloads `main` of that repository for the organization defaults, and fails
+  if the download fails or the defaults file is missing or empty.
 
 inputs:
   config-path:
@@ -14,7 +18,7 @@ inputs:
     description: PR head commit SHA; a base equal to it is never trusted.
     required: true
   stage-owner-threat-model:
-    description: "`true` to stage the owner threat model after partitioning."
+    description: "`true` to stage the owner threat model and `policy-context.md` after partitioning."
     default: 'true'
   owner-threat-model-prefetched:
     description: "`true` when the default branch tip was already prefetched into origin/<default-branch>."
