@@ -131,7 +131,8 @@
                 "ty": { "$ref": "#/$defs/staticAnalysisToolConfig" },
                 "hadolint": { "$ref": "#/$defs/staticAnalysisToolConfig" },
                 "yamllint": { "$ref": "#/$defs/staticAnalysisToolConfig" },
-                "tombi": { "$ref": "#/$defs/staticAnalysisToolConfig" }
+                "tombi": { "$ref": "#/$defs/staticAnalysisToolConfig" },
+                "psscriptanalyzer": { "$ref": "#/$defs/blockingToolConfig" }
               }
             }
           }
@@ -769,7 +770,7 @@
         "includePlugins": { "type": "boolean" },
         "exclude": {
           "type": "array",
-          "description": "Files the tool does not read, such as templates it cannot parse. An entry applies once it is on the base branch.",
+          "description": "Files the tool does not read, such as templates it cannot parse, or files where one rule does not apply. An entry applies once it is on the base branch.",
           "items": { "$ref": "#/$defs/staticAnalysisExclusion" }
         }
       }
@@ -801,14 +802,25 @@
         "glob": {
           "type": "string",
           "pattern": "\\S",
-          "description": "A glob relative to the repository root. `**/` matches any depth."
+          "description": "A glob relative to the repository root. `**/` matches any depth, and `**` is every file."
+        },
+        "rule": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "The one rule to leave out in these files, spelled as the log prints it in brackets. Without it the tool leaves out the files."
         },
         "reason": {
           "type": "string",
           "pattern": "\\S",
-          "description": "Why the tool cannot read these files. The log prints it."
+          "description": "Why the tool cannot read these files, or why the rule does not apply to them. The log prints it."
         }
       }
+    },
+    "blockingToolConfig": {
+      "$ref": "#/$defs/staticAnalysisToolConfig",
+      "description": "A tool that has no modes: every finding blocks.",
+      "type": "object",
+      "properties": { "mode": false, "includePlugins": false }
     },
     "repositoryScopedToolConfig": {
       "$ref": "#/$defs/staticAnalysisToolConfig",

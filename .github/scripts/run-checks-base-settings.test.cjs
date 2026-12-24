@@ -1,86 +1,28 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { execFileSync, spawnSync } = require("node:child_process");
+const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const {
+  ACTION_DIR,
+  GIT_ENV,
+  REPO_ROOT,
+  changedOutput,
+  commit,
+  git,
+  newRepository,
+  readYaml,
+  resolveChange,
+  runChecks,
+  settings,
+  staticAnalysis,
+  strictest,
+} = require("./run-checks-settings-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
-const { parseWorkflow } = require("./workflow-yaml.cjs");
-
-const REPO_ROOT = path.join(__dirname, "..", "..");
-const ACTION_DIR = path.join(REPO_ROOT, ".github/actions/resolve-run-checks-options");
-const readYaml = (file) => parseWorkflow(fs.readFileSync(file, "utf8"));
-const resolver = import(pathToFileURL(path.join(ACTION_DIR, "resolve.ts")).href);
-
-const fixture = import(pathToFileURL(path.join(ACTION_DIR, "check-defaults-fixture.ts")).href);
-
-const strictest = import("../actions/resolve-run-checks-options/strictest-settings.ts");
-
-const GIT_ENV = {
-  PATH: process.env.PATH,
-  HOME: process.env.HOME,
-  GIT_CONFIG_NOSYSTEM: "1",
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_AUTHOR_NAME: "Test",
-  GIT_AUTHOR_EMAIL: "test@example.invalid",
-  GIT_COMMITTER_NAME: "Test",
-  GIT_COMMITTER_EMAIL: "test@example.invalid",
-};
-const git = (cwd, ...args) =>
-  execFileSync("git", args, { cwd, env: GIT_ENV, encoding: "utf8" }).trim();
-
-const settings = (checks) => JSON.stringify({ schemaVersion: 1, checks });
-const runChecks = (options) => ({
-  "automation.json": settings({ runChecks: options }),
-});
-
-function writeFiles(dir, files) {
-  for (const [name, content] of Object.entries(files)) {
-    const file = path.join(dir, name);
-    fs.rmSync(file, { force: true });
-    if (content === null) continue;
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    if (typeof content === "string") fs.writeFileSync(file, content);
-    else fs.symlinkSync(content.symlink, file);
-  }
-}
-
-function commit(dir, files) {
-  writeFiles(dir, files);
-  git(dir, "add", "-A");
-  git(dir, "commit", "--quiet", "--allow-empty", "-m", "change");
-}
-
-function newRepository(files) {
-  const dir = makeTemporaryDirectory("run-checks-base-");
-  git(dir, "init", "--quiet", "-b", "main");
-  commit(dir, files);
-  return dir;
-}
-
-async function resolveChange(baseFiles, headFiles, params = {}) {
-  const dir = newRepository(baseFiles);
-  git(dir, "update-ref", "refs/remotes/origin/main", "HEAD");
-  writeFiles(dir, headFiles);
-  const { resolveRunChecks } = await resolver;
-  const { CHECK_DEFAULTS_FIXTURE: checkDefaults } = await fixture;
-  return resolveRunChecks({
-    rootDir: dir,
-    baseRef: "main",
-    checkDefaults,
-    ...params,
-  });
-}
-
-async function changedOutput(key, baseFiles, headFiles) {
-  const { outputs } = await resolveChange(baseFiles, headFiles);
-  return outputs[key];
-}
-
-const staticAnalysis = (outputs) => JSON.parse(outputs["repo-code-static-analysis-options-json"]);
 
 for (const [spelling, checks] of [
   ["runChecks", { runChecks: { gitleaks: false } }],
@@ -480,66 +422,6 @@ test("the base file is found at its second path and at an explicit path", async 
     const { outputs } = await resolveChange({ [name]: strict }, { [name]: loose }, { configPath });
     assert.equal(outputs.typos, "true", name);
     assert.equal(outputs["check-jsonschema"], "true", name);
-  }
-});
-
-const toolExclusions = (entries, tool = "yamllint") => ({
-  "automation.json": settings({
-    staticAnalysis: { tools: { [tool]: { exclude: entries } } },
-  }),
-});
-const template = { glob: "template.yaml", reason: "a Go template" };
-
-async function yamllintExclusions(baseFiles, headFiles) {
-  const { outputs } = await resolveChange(baseFiles, headFiles);
-  return JSON.parse(staticAnalysis(outputs)["yamllint-exclude"] ?? "[]");
-}
-
-test("a tool exclusion applies when both sides list its glob", async () => {
-  const both = toolExclusions([template, { glob: "**", reason: "all" }]);
-  const reworded = { ...template, reason: "rendered by chezmoi" };
-  for (const [base, head, effective] of [
-    [[template], both, [template]],
-    [[template], toolExclusions([reworded]), [reworded]],
-    [[template], toolExclusions([]), []],
-    [[template], runChecks({}), []],
-    [[], toolExclusions([template]), []],
-  ]) {
-    assert.deepEqual(await yamllintExclusions(toolExclusions(base), head), effective);
-  }
-});
-
-test("a tool exclusion that a change adds is named as waiting for the merge", async () => {
-  const { keptFromBase } = await resolveChange(runChecks({}), toolExclusions([template]));
-  assert.deepEqual(keptFromBase, [
-    `yamllint-exclude is "", not [{"glob":"template.yaml","reason":"a Go template"}]`,
-  ]);
-});
-
-test("a base without automation.json takes the change's tool exclusions, an invalid base takes none", async () => {
-  const head = toolExclusions([template]);
-  assert.deepEqual(await yamllintExclusions({ "README.md": "" }, head), [template]);
-  assert.deepEqual(await yamllintExclusions({ "automation.json": "{" }, head), []);
-});
-
-test("a tool exclusion without a reason stops the run, in the change and in options-json", async () => {
-  for (const exclusion of [
-    { glob: "template.yaml" },
-    { glob: "template.yaml", reason: "  " },
-    { glob: " ", reason: "a Go template" },
-    { ...template, note: "x" },
-    "template.yaml",
-  ]) {
-    await assert.rejects(
-      resolveChange(runChecks({}), toolExclusions([exclusion])),
-      /^ConfigValidationError: automation\.json checks\.staticAnalysis\.tools\.yamllint\.exclude\[0\]: .*Fix: .*Not a fix: /u,
-    );
-    await assert.rejects(
-      resolveChange({}, runChecks({}), {
-        optionsJson: JSON.stringify({ "yamllint-exclude": [exclusion] }),
-      }),
-      /options-json "yamllint-exclude"\[0\]: /u,
-    );
   }
 });
 

@@ -10,16 +10,8 @@ const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const root = path.join(__dirname, "..", "..");
-const actionDirectory = path.join(
-  root,
-  ".github",
-  "actions",
-  "psscriptanalyzer",
-);
-const runner = fs.readFileSync(
-  path.join(actionDirectory, "Invoke-Pssa.ps1"),
-  "utf8",
-);
+const actionDirectory = path.join(root, ".github", "actions", "psscriptanalyzer");
+const runner = fs.readFileSync(path.join(actionDirectory, "Invoke-Pssa.ps1"), "utf8");
 const settingsName = "PSScriptAnalyzerSettings.psd1";
 const settings = fs.readFileSync(path.join(root, settingsName), "utf8");
 
@@ -52,13 +44,10 @@ function analyze({ callerFiles = [], standardsFiles = [], env }) {
     fs.mkdirSync(at(name));
     for (const file of files) fs.writeFileSync(at(name, file), "@{}\n");
   }
-  fs.copyFileSync(
-    path.join(actionDirectory, "Run-Pssa.ps1"),
-    at("action", "Run-Pssa.ps1"),
-  );
+  fs.copyFileSync(path.join(actionDirectory, "Run-Pssa.ps1"), at("action", "Run-Pssa.ps1"));
   fs.writeFileSync(
     at("action", "Invoke-Pssa.ps1"),
-    "param($Path, $Settings, $ExcludePath, $FailOnNoFiles, $AnalyzerVersion)\nWrite-Output $Settings\nexit 0\n",
+    "param($Path, $Settings, $ExcludePath, $Exclusion, $FailOnNoFiles, $AnalyzerVersion)\nWrite-Output $Settings\nexit 0\n",
   );
   const { status, stdout } = spawnSync(
     "pwsh",
@@ -87,10 +76,7 @@ test("a repository without settings is analyzed with the downloaded standards se
     standardsFiles: [settingsName],
     env: (at) => ({ STANDARDS: at("standards") }),
   });
-  assert.deepEqual(
-    { status, output },
-    { status: 0, output: at("standards", settingsName) },
-  );
+  assert.deepEqual({ status, output }, { status: 0, output: at("standards", settingsName) });
 });
 
 test("a missing custom settings path fails and names the fix", () => {
@@ -161,15 +147,11 @@ function runPssa({
       assert.equal(spawnSync("git", gitArgs, { cwd: repository }).status, 0);
     }
   }
-  const { status, stdout, stderr } = spawnSync(
-    "pwsh",
-    ["-NoProfile", "-File", script, ...args],
-    {
-      cwd: repository,
-      encoding: "utf8",
-      env: { ...process.env, PSModulePath: modules, NO_COLOR: "1" },
-    },
-  );
+  const { status, stdout, stderr } = spawnSync("pwsh", ["-NoProfile", "-File", script, ...args], {
+    cwd: repository,
+    encoding: "utf8",
+    env: { ...process.env, PSModulePath: modules, NO_COLOR: "1" },
+  });
   return { status, lines: stdout.trim().split(/\r?\n/u), stderr };
 }
 
@@ -217,6 +199,69 @@ test("a script that does not parse is a finding, except for a module that is not
   assert.ok(lines.includes("PSScriptAnalyzer: 1 finding(s) across 3 file(s)."));
 });
 
+const analyzeWithExclusions = (exclusions, files) =>
+  runPssa({
+    files: { [settingsName]: "@{}\n", ...files },
+    args: [...stubArgs, "-Exclusion", exclusions],
+  });
+
+test("an exclusion leaves out whole files, or one rule in them, and the log says why", () => {
+  const files = {
+    ".hooks/a.ps1": "violation\n",
+    "gen/deep/b.ps1": "violation\n",
+    "gen/c.ps1": "violation\n",
+    "gen+/d.ps1": "violation\n",
+  };
+  for (const [exclusion, judged, notice] of [
+    [
+      { glob: "gen/**", reason: "generated" },
+      [".hooks/a.ps1", "gen+/d.ps1"],
+      'left out 2 file(s) that match "gen/**", because "generated"',
+    ],
+    [
+      { glob: "**/*.ps1", rule: "PSPlanted", reason: "the owner" },
+      [],
+      'left out "PSPlanted" in 4 file(s) that match "**/*.ps1", because "the owner"',
+    ],
+    [
+      { glob: "gen/*.ps1", rule: "PSPlanted", reason: "x" },
+      [".hooks/a.ps1", "gen+/d.ps1", "gen/deep/b.ps1"],
+      'left out "PSPlanted" in 1 file(s) that match "gen/*.ps1", because "x"',
+    ],
+    [
+      { glob: "**", rule: "PSOther", reason: "x" },
+      [".hooks/a.ps1", "gen+/d.ps1", "gen/c.ps1", "gen/deep/b.ps1"],
+      'left out "PSOther" in 0 file(s) that match "**", because "x"',
+    ],
+  ]) {
+    const { status, lines } = analyzeWithExclusions(JSON.stringify([exclusion]), files);
+    const found = lines
+      .filter((line) => line.endsWith("[PSPlanted]"))
+      .map((line) => line.split(":")[0].replaceAll("\\", "/"));
+    assert.deepEqual(found.sort(), judged);
+    assert.ok(lines.includes(`PSScriptAnalyzer: ${notice}`), lines.join("\n"));
+    assert.equal(status, judged.length === 0 ? 0 : 1);
+  }
+});
+
+test("an exclusion list that cannot be used stops the check", () => {
+  for (const exclusions of [
+    "not json",
+    '[{"glob":"**"}]',
+    '[{"glob":"**","reason":" "}]',
+    '[{"glob":"**","rule":"","reason":"x"}]',
+    '[{"glob":"**","rule":["PSPlanted"],"reason":"x"}]',
+    '[{"glob":"**","rules":"PSPlanted","reason":"x"}]',
+    '["**"]',
+  ]) {
+    const { status, stderr } = analyzeWithExclusions(exclusions, {
+      "a.ps1": "fine\n",
+    });
+    assert.equal(status, 2, exclusions);
+    assert.match(stderr, /exclusions cannot be used/u);
+  }
+});
+
 test("a named folder is searched for all three PowerShell file types", () => {
   const { status, lines } = runPssa({
     files: {
@@ -241,12 +286,8 @@ function copyRunnerBeside(metadata) {
 }
 
 test("every file after -File is analyzed, with the action's version and the settings of the current directory", () => {
-  const metadata = fs.readFileSync(
-    path.join(actionDirectory, "action.yml"),
-    "utf8",
-  );
-  const { default: pinned } =
-    parseWorkflow(metadata).inputs["analyzer-version"];
+  const metadata = fs.readFileSync(path.join(actionDirectory, "action.yml"), "utf8");
+  const { default: pinned } = parseWorkflow(metadata).inputs["analyzer-version"];
   const { status, lines } = runPssa({
     files: {
       [settingsName]: "@{}\n",
@@ -270,9 +311,7 @@ test("every file after -File is analyzed, with the action's version and the sett
 test("a repository whose only PowerShell file is its settings passes without a scan", () => {
   const { status, lines } = analyzeTracked({ "README.md": "none\n" });
   assert.equal(status, 0);
-  assert.deepEqual(lines, [
-    "No .ps1/.psm1/.psd1 files to analyze besides the settings.",
-  ]);
+  assert.deepEqual(lines, ["No .ps1/.psm1/.psd1 files to analyze besides the settings."]);
 });
 
 test("a script without a readable version beside it names the file", () => {
@@ -385,18 +424,9 @@ test("PowerShell analysis is single-pass", () => {
 });
 
 test("PowerShell analysis imports only the exact reviewed analyzer version", () => {
-  assert.match(
-    runner,
-    /Where-Object \{ \$_\.Version -eq \[version\]\$AnalyzerVersion \}/u,
-  );
-  assert.match(
-    runner,
-    /Import-Module PSScriptAnalyzer -RequiredVersion \$AnalyzerVersion/u,
-  );
-  assert.doesNotMatch(
-    runner,
-    /-MinimumVersion|-ge \[version\]\$AnalyzerVersion/u,
-  );
+  assert.match(runner, /Where-Object \{ \$_\.Version -eq \[version\]\$AnalyzerVersion \}/u);
+  assert.match(runner, /Import-Module PSScriptAnalyzer -RequiredVersion \$AnalyzerVersion/u);
+  assert.doesNotMatch(runner, /-MinimumVersion|-ge \[version\]\$AnalyzerVersion/u);
 });
 
 test("the unstable casing rule stays disabled while upstream issue 1708 is open", () => {
