@@ -24,6 +24,16 @@ function writeFiles(directory, files) {
   return directory;
 }
 
+function makePrograms(programs) {
+  const bin = makeTemporaryDirectory("programs-");
+  for (const [name, commands] of Object.entries(programs)) {
+    fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${commands}\n`, { mode: 0o755 });
+  }
+  return { bin, PATH: `${bin}:${process.env.PATH}` };
+}
+
+const oneSecondTimeout = `shift 2\nexec '${findCommand("timeout")}' 1 "$@"`;
+
 function makeCheckout(files) {
   const root = fs.realpathSync(makeTemporaryDirectory("agent-packages-"));
   const checkout = writeFiles(path.join(root, "checkout"), files);
@@ -74,12 +84,21 @@ async function runInstall({ root, checkout, git }, script, env) {
   };
 }
 
-function assertRefused(run, reason) {
+function assertRefused(run, reason, left = []) {
   assert.equal(run.code, 1, run.output);
   assert.match(run.problems, reason);
   assert.match(run.output, reason);
-  assert.deepEqual(fs.readdirSync(run.temp), []);
+  assert.deepEqual(fs.readdirSync(run.temp), left);
   assert.equal(run.changed, "");
 }
 
-module.exports = { assertRefused, findCommand, makeCheckout, runInstall, withBwrap, writeFiles };
+module.exports = {
+  assertRefused,
+  findCommand,
+  makeCheckout,
+  makePrograms,
+  oneSecondTimeout,
+  runInstall,
+  withBwrap,
+  writeFiles,
+};

@@ -14,13 +14,14 @@ const {
   assertRefused,
   findCommand,
   makeCheckout,
+  makePrograms,
+  oneSecondTimeout,
   runInstall,
   withBwrap,
   writeFiles,
 } = require("./checkout-fixture.cjs");
 
 const NPM = findCommand("npm");
-const TIMEOUT = findCommand("timeout");
 
 const registry = { tarballs: new Map(), requests: [], npmPath: "" };
 
@@ -420,30 +421,24 @@ test(
 );
 
 test("an npm that does not know a setting of the install is not used", withBwrap, async () => {
-  const bin = makeTemporaryDirectory("old-npm-");
   for (const command of [
     `'${NPM}' "$@" | sed 's/^allow-remote=.*/allow-remote=undefined/'`,
     "exit 1",
   ]) {
-    fs.writeFileSync(
-      path.join(bin, "npm"),
-      `#!/bin/sh\nif [ "$1" = config ]; then ${command}; else mkdir node_modules; fi\n`,
-      { mode: 0o755 },
-    );
-    const run = await install(makeCheckout(good), `${bin}:${process.env.PATH}`);
+    const { PATH } = makePrograms({
+      npm: `if [ "$1" = config ]; then ${command}; else mkdir node_modules; fi`,
+    });
+    const run = await install(makeCheckout(good), PATH);
     assertNothingInstalled(run, /This npm does not know the setting allow-(?:remote|git)/u);
   }
 });
 
 test("an install that takes too long says so and what to do", withBwrap, async () => {
-  const bin = makeTemporaryDirectory("slow-npm-");
-  for (const [name, command] of [
-    ["npm", `[ "$1" != config ] || exec '${NPM}' "$@"\nexec sleep 60`],
-    ["timeout", `shift 2\nexec '${TIMEOUT}' 1 "$@"`],
-  ]) {
-    fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${command}\n`, { mode: 0o755 });
-  }
-  const run = await install(makeCheckout(good), `${bin}:${process.env.PATH}`);
+  const { PATH } = makePrograms({
+    npm: `[ "$1" != config ] || exec '${NPM}' "$@"\nexec sleep 60`,
+    timeout: oneSecondTimeout,
+  });
+  const run = await install(makeCheckout(good), PATH);
   assertNothingInstalled(run, /took longer than 300 seconds\. Run the job again/u);
 });
 
