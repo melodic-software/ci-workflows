@@ -30,7 +30,6 @@ function keepsIdentity(before, after) {
   return isDeepStrictEqual(identity, nextIdentity);
 }
 
-/** Whether `to` is `from` or a later commit on the branch `history` last fetched. */
 function advances(history, from, to) {
   const [old, next] = [from, to].map(commitOf);
   if (!old || !next) return false;
@@ -57,15 +56,6 @@ function officialProblem(official, old, next, { gained, lost, wait, sources }) {
   return hold ? (hold.wait ?? hold.stuck) : null;
 }
 
-/**
- * Every change from lock `before` to lock `after` that advancing `repository`, or an official tag
- * under `policy`, does not explain. With `history`, a clone that last fetched the repository's main,
- * its commit may only move forward there, and a tag's entry may only hold the commit the tag names in
- * its own repository: a commit that exists only in a fork resolves under the repository's name too.
- * With `wait`, that commit's release must also be as old as the policy asks. An official entry may
- * come or go only when a changed entry of `repository` or of an official tag, or a retired workflow,
- * starts or stops using it, directly or through official entries that come or go with it.
- */
 function restChangesAllowed(beforeRest, afterRest, addedWorkflows, retiredWorkflows) {
   if (addedWorkflows.size + retiredWorkflows.size === 0) {
     return isDeepStrictEqual(beforeRest, afterRest);

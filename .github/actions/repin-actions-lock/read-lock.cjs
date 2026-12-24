@@ -5,8 +5,7 @@ const path = require("node:path");
 
 const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
 
-// GitHub parses full YAML and parseWorkflow a subset; they agree on the lines gh-actions-lock writes:
-// https://github.com/github/gh-actions-lock/blob/v0.5.1/internal/lockfile/state_marshal.go
+// Lines gh-actions-lock writes: https://github.com/github/gh-actions-lock/blob/v0.5.1/internal/lockfile/state_marshal.go
 const QUOTED = "'[ -&(-~]*'";
 const LOCK_LINE = new RegExp(
   `^(?:#[ -~]*| *- ${QUOTED}| *[a-z_]+: (?:${QUOTED}|[1-9][0-9]{0,14})| *(?:[a-z_]+|${QUOTED}):(?: \\[\\])?)$`,
@@ -29,7 +28,6 @@ function readLock(file) {
   return { dependencies, rest };
 }
 
-/** The workflow files the lock names, each directly in .github/workflows. */
 function lockedWorkflows(file) {
   const names = Object.keys(readLock(file).rest.workflows ?? {});
   if (names.length === 0) throw new Error(`${file} lists no workflows`);

@@ -1,7 +1,3 @@
-/**
- * PR diff selection and partitioning subcommands for `run-automation-core`.
- */
-
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 

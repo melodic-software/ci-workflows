@@ -1,8 +1,3 @@
-/**
- * Download and fail-closed validate the triage-investigation handoff artifact
- * emitted by a completed work-triage `workflow_run`.
- */
-
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";

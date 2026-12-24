@@ -5,7 +5,9 @@ description: >-
   repository owns at schemas/github/. GitHub rejects an invalid operation only
   at run time, after the lane that sends it has started. Fails when an
   operation does not validate, or when the sites the check cannot read differ
-  from the caller's allowlist.
+  from the caller's allowlist. When an operation needs a newer field, replace
+  the schema with https://docs.github.com/public/fpt/schema.docs.graphql,
+  compressed with `gzip -9 -n`.
 
 inputs:
   root:
@@ -19,7 +21,11 @@ inputs:
       Path, relative to root, of the file listing the sites the check cannot
       read: `<file> <count> <reason>` rows, and `exclude <path prefix>
       <reason>` rows for paths whose operations go to another GraphQL API.
-      Empty (the default) means every site must be readable.
+      Empty (the default) means every site must be readable. Not readable are
+      an operation that does not parse, one that names a field by
+      interpolation, a `{ ... }` shorthand, a query read from a file, and a request
+      whose operation is not a string literal. A Python argument list such as
+      `["api", "graphql", ...]` is not counted as a site.
     default: ''
   node-version:
     description: >-

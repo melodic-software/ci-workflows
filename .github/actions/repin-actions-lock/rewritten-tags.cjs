@@ -20,12 +20,6 @@ function isMutableOwnKey(key, repository) {
   return ownsKey(repository, key) && !fixesCommit(key);
 }
 
-/**
- * Partition failed `--verify --json` error findings into:
- * - `aside`: official entries whose locked commit is off their tag's history (held as committed),
- * - `drifted`: mutable own-repository or official entries whose transitive lock closure is
- *   incomplete (`incomplete-lockfile`), safe to drop and re-lock once all other entries verify.
- */
 function classifyFindings(lockFile, findingsFile, repository, policyFile) {
   const policy = policyFile ? readPolicy(policyFile) : null;
   const { dependencies } = readLock(lockFile);
@@ -87,10 +81,6 @@ function keysByWorkflow({ rest }, kept = []) {
   );
 }
 
-/**
- * Lock `advancedFile` with the entries set `aside`, and the `waiting` entries it still holds, as
- * `committedFile` has them, adding what those use.
- */
 function restoreEntries(committedFile, advancedFile, aside, waiting) {
   const committed = readLock(committedFile);
   const advanced = readLock(advancedFile);

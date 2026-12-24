@@ -1,7 +1,3 @@
-/**
- * Biome static-analysis adapter for `check-static-analysis`.
- */
-
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -22,13 +18,6 @@ export const BIOME = {
   version: PINNED_BIOME_VERSION,
 };
 
-/**
- * Resolve the trusted `biome` command and the configuration files to layer; a later file wins.
- * The complexity preset is last so that a rule in the repository's root file cannot weaken it.
- * @param {string} rootDir
- * @param {string} standardsDir
- * @param {NodeJS.ProcessEnv} env
- */
 export function resolveBiomeInvocation(rootDir, standardsDir, env) {
   const cmd = resolveTrustedNpmBinary(BIOME, env);
   const standardsFile = (...parts) => (standardsDir ? path.join(standardsDir, ...parts) : "");
@@ -43,11 +32,6 @@ export function resolveBiomeInvocation(rootDir, standardsDir, env) {
   return { cmd, configPaths };
 }
 
-/**
- * Keep only biome's `×` error lines so the config error survives the
- * detail cap, which the leading info diagnostics would otherwise fill.
- * @param {string} stderr
- */
 function biomeErrorDetail(stderr) {
   const errorLines = String(stderr || "")
     .split("\n")
@@ -113,14 +97,6 @@ function findHiddenFiles(cwd, targets) {
     .map((file) => ({ tool: "biome", file, code: "ignored-file", message: HIDDEN_FILE_MESSAGE }));
 }
 
-/**
- * Execute `biome check --reporter=json` over `targets` in `cwd` with the layered configuration,
- * failing closed on execution/parse errors.
- * @param {string} cwd
- * @param {readonly string[]} targets
- * @param {{ readonly cmd: readonly string[]; readonly configPaths: readonly string[]; readonly standardsDir: string }} inv
- * @param {NodeJS.ProcessEnv} env
- */
 function runBiome(cwd, targets, inv, env) {
   return withLayeredConfig(cwd, inv.configPaths, (configPath) =>
     runScanner({
@@ -151,10 +127,6 @@ function runBiome(cwd, targets, inv, env) {
     );
 }
 
-/**
- * Run Biome ratchet check against `ctx.rootDir` using the shared repository snapshot.
- * @param {Record<string, any>} ctx
- */
 export function checkBiome(ctx) {
   const { rootDir, env, snapshot } = ctx;
   const changed = collectChangedMatching(rootDir, snapshot, JS_TS_PATTERN);

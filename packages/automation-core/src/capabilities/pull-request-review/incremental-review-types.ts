@@ -1,8 +1,3 @@
-/**
- * Pure TypeScript contracts for zero-trust artifact-backed incremental & convergent PR review.
- * Zero Node builtins, zero I/O. Every exported interface declares readonly properties.
- */
-
 import type {
   IncrementalFollowUpMode,
   MergeRiskTier,
@@ -12,10 +7,8 @@ import type {
 import type { SecurityReviewFileInput } from "./security-review-skip.ts";
 import type { ReviewFindingRecord } from "./verdict-types.ts";
 
-/** Version 1 could follow a run without a code review, so it doesn't prove the whole change. */
 export const REVIEW_STATE_SCHEMA_VERSION = 2 as const;
 export const CARRIED_FORWARD_PROVENANCE_PREFIX = "carried-forward:";
-/** The workflow file that starts the reviews in every repository. */
 export const REVIEW_CALLER_PATH = ".github/workflows/on-pull-request-review.yml";
 export const CANONICAL_REVIEW_WORKFLOW_REF =
   "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main";
@@ -32,7 +25,6 @@ export interface ReviewStatePartition {
 export interface ReviewStateStageSnapshot {
   readonly verdict: string;
   readonly provenance: string;
-  /** Why the stage did not run, when a rule and not a switch skipped it. */
   readonly skip_reason?: string | undefined;
   readonly findings_count: number;
   readonly partitions: readonly ReviewStatePartition[];
@@ -52,7 +44,6 @@ export interface ReviewStatePayload {
   readonly origin_security_reviewed_sha: string;
   readonly merge_risk_tier: MergeRiskTier;
   readonly policy_digest: string;
-  /** Changed files that no reviewer was shown in full. Missing when that is unknown. */
   readonly unseen_files?:
     | readonly { readonly filename: string; readonly reason: string }[]
     | undefined;
@@ -118,7 +109,6 @@ export interface ValidatePriorReviewStateParams {
   readonly prNumber: number;
   readonly expectedRunId: number;
   readonly expectedRunAttempt: number;
-  /** Head commit of the run, or empty for a hand-started run, which has that of the base. */
   readonly expectedHeadSha: string;
   readonly baseRef: string;
   readonly mergeBase: string;

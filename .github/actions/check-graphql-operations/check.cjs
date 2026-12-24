@@ -1,53 +1,5 @@
 "use strict";
 
-// GraphQL operations committed in a repository validate against GitHub's
-// public schema. GitHub rejects an invalid operation only at run time, after
-// the lane that sends it has already started, so a spread of a type that
-// cannot occur at that position (a User-typed field spread `... on Bot`)
-// breaks every run until someone notices.
-//
-// What it checks, over the tracked JS, shell, workflow and Python files under
-// the given paths (test files and Python `tests/` directories excluded):
-// - every string literal that opens with `query`, `mutation` or
-//   `subscription` (after an optional `query=`) and then `(` or `{` (an
-//   operation name between them is allowed) parses and validates;
-// - in JS, a `+` chain continues the literal, and `${NAME}` or `+ NAME` takes
-//   the value of a same-file `const NAME =` built only from literals;
-// - in Python, only a string token opens a literal, so a quote inside another
-//   string or a comment opens none; adjacent literals (across lines inside
-//   brackets, and across comments) continue it, triple quotes included, and
-//   an f-string `{NAME}` takes the value of a same-file `NAME =` statement
-//   built only from a number or literals, `{{` and `}}` being braces. A `+`
-//   ends the literal;
-// - any other interpolation (JS `${...}`, workflow `${{ }}`, shell `$NAME`,
-//   `${...}` and `$(...)` outside single quotes, a Python f-string `{...}`)
-//   takes a placeholder of its position: text inside a GraphQL string,
-//   `"interpolated"` in an argument value (a type error on it alone is
-//   dropped), `__typename` in a selection set, and nothing elsewhere. One
-//   followed by arguments or a selection names a field, which no placeholder
-//   can stand for. Once a placeholder stands in, an unused variable or
-//   fragment is not an error: the interpolated text may use it;
-// - a literal that opens with `{` and reads as a shorthand query, and
-//   `query=@file`, cannot be checked;
-// - a file with more request sites (`github.graphql(`,
-//   `github.graphql.paginate(`, `request("POST /graphql"`, or a `gh api` /
-//   `gh_api` command whose path is `graphql`, continuation lines joined, and
-//   not a `function graphql(` wrapper) than extracted operations has sites it
-//   cannot see. A Python argv list (`["api", "graphql", ...]`) is not counted
-//   as a site.
-// An operation that does not parse after that or names a field by
-// interpolation, a shorthand or `query=@file`, and each unseen request site
-// count against their file. The caller's allowlist lists each such file with
-// its count and a reason, and the paths whose operations go to another
-// GraphQL API; the check fails when the counts differ from that list, either
-// way. Without an allowlist every count must be zero.
-//
-// The schema is GitHub's published SDL, committed gzipped at
-// schemas/github/schema.docs.graphql.gz (outside .github/, so the review
-// lanes skip the blob); refresh it with `gzip -9 -n` over
-// https://docs.github.com/public/fpt/schema.docs.graphql when an operation
-// needs a newer field.
-
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -629,7 +581,6 @@ function check({ root, paths, schema, allowlist = "" }) {
   diagnostics.push(
     `${validated} operations validated, ${unparsed} unparsed, across ${senders} files`,
   );
-  // A newline in scanned text or a file name would let a caller's files write workflow commands:
   // https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands
   const oneLine = (line) => line.replace(/\r?\n|\r/g, "\\n");
   return {

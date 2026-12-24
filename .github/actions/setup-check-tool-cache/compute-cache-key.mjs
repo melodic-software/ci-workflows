@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-/**
- * Deterministically compute the shared tool-cache key for `run-checks.yml`
- * from runner OS, architecture, and every pinned tool version/SHA-256 manifest.
- */
-
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -11,11 +6,6 @@ import { fileURLToPath } from "node:url";
 
 const CACHE_SCHEMA_VERSION = "v1";
 
-/**
- * Walk upward from `startDir` until `.github/osv-scanner-pin.json` is found.
- * @param {string} startDir
- * @returns {string}
- */
 export function resolveRepoRoot(startDir = path.dirname(fileURLToPath(import.meta.url))) {
   let dir = path.resolve(startDir);
   while (true) {
@@ -32,12 +22,6 @@ export function resolveRepoRoot(startDir = path.dirname(fileURLToPath(import.met
   }
 }
 
-/**
- * Extract a composite action input default from `action.yml`.
- * @param {string} filePath
- * @param {string} inputName
- * @returns {string}
- */
 function readActionInputDefault(filePath, inputName) {
   const lines = fs.readFileSync(filePath, "utf8").split(/\r?\n/u);
   const start = lines.indexOf(`  ${inputName}:`);
@@ -52,13 +36,6 @@ function readActionInputDefault(filePath, inputName) {
   throw new Error(`Missing default for input '${inputName}' in ${filePath}`);
 }
 
-/**
- * Extract a step input value from `action.yml` (e.g. `version:` or `checksum:` under `with:`).
- * @param {string} filePath
- * @param {RegExp} pattern
- * @param {string} label
- * @returns {string}
- */
 function readActionRegexField(filePath, pattern, label) {
   const content = fs.readFileSync(filePath, "utf8");
   const match = pattern.exec(content);
@@ -68,11 +45,6 @@ function readActionRegexField(filePath, pattern, label) {
   return match[1].trim();
 }
 
-/**
- * Collect the sorted, deterministic tool pin manifest from `repoRoot`.
- * @param {string} [repoRoot]
- * @returns {Record<string, string>}
- */
 export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
   const actionsDir = path.join(repoRoot, ".github", "actions");
   const osvPinPath = path.join(repoRoot, ".github", "osv-scanner-pin.json");
@@ -81,11 +53,6 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
   const nodeVersion = fs.readFileSync(nodeVersionPath, "utf8").trim().replace(/^v/u, "");
   const setupUvPath = path.join(actionsDir, "setup-uv", "action.yml");
 
-  /**
-   * @param {string} action
-   * @param {readonly string[]} inputs
-   * @returns {Record<string, string>}
-   */
   const inputPins = (action, inputs) =>
     Object.fromEntries(
       inputs.map((input) => [
@@ -108,7 +75,6 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
     ),
   );
 
-  /** @type {Record<string, string>} */
   const raw = {
     ...arm64Digests,
     ...inputPins("actionlint", ["version", "sha256", "shellcheck-version", "shellcheck-sha256"]),
@@ -140,7 +106,6 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
     ...inputPins("zizmor", ["version", "sha256"]),
   };
 
-  /** @type {Record<string, string>} */
   const sorted = {};
   const byName = Object.entries(raw).sort(([name], [other]) => (name < other ? -1 : 1));
   for (const [key, val] of byName) {
@@ -152,10 +117,6 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
   return sorted;
 }
 
-/**
- * Compute deterministic `run-checks` tool cache key and restore prefix.
- * @param {{ readonly repoRoot?: string; readonly runnerOs: string; readonly runnerArch: string }} opts
- */
 export function computeToolCacheKey(opts) {
   const runnerOs = String(opts.runnerOs || "").trim();
   const runnerArch = String(opts.runnerArch || "").trim();
