@@ -6,6 +6,7 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { test } = require("node:test");
 
+const { commitFiles, git, writeFiles } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -68,24 +69,6 @@ function executeAgentSteps() {
   return readWorkflow("_execute-agent.yml").jobs["run-agent"].steps;
 }
 
-function git(cwd, ...args) {
-  const run = spawnSync("git", args, {
-    cwd,
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      GIT_CONFIG_NOSYSTEM: "1",
-      GIT_CONFIG_GLOBAL: "/dev/null",
-      GIT_AUTHOR_NAME: "test",
-      GIT_AUTHOR_EMAIL: "test@example.invalid",
-      GIT_COMMITTER_NAME: "test",
-      GIT_COMMITTER_EMAIL: "test@example.invalid",
-    },
-  });
-  assert.equal(run.status, 0, run.stderr);
-  return run.stdout.trim();
-}
-
 function exportPatch(root, repo, baseSha) {
   const output = path.join(root, "github-output");
   const run = spawnSync("bash", [path.join(__dirname, "agent-stage-export-patch.sh")], {
@@ -138,9 +121,7 @@ test("_execute-agent.yml installs requested check tools via run-automation-core 
     git(nested, "init", "--quiet");
     git(nested, "commit", "--quiet", "--allow-empty", "-m", "nested");
   }
-  git(repo, "add", "-A");
-  git(repo, "commit", "--quiet", "-m", "base");
-  const baseSha = git(repo, "rev-parse", "HEAD");
+  const baseSha = commitFiles(repo, {});
   fs.mkdirSync(path.join(repo, ".automation-context"), { recursive: true });
   fs.writeFileSync(path.join(repo, ".automation-context", "scratch.txt"), "ephemeral\n");
   fs.writeFileSync(path.join(repo, "tracked.txt"), "after\n");
@@ -194,14 +175,13 @@ function makeRepository(root) {
   const repo = path.join(root, "repo");
   fs.mkdirSync(repo);
   git(repo, "init", "--quiet");
-  git(repo, "commit", "--quiet", "--allow-empty", "-m", "base");
-  return { repo, baseSha: git(repo, "rev-parse", "HEAD") };
+  return { repo, baseSha: commitFiles(repo, {}) };
 }
 
 test("the patch export leaves out a file that .git/info/exclude lists only while it is empty", () => {
   const root = makeTemporaryDirectory("export-placeholders-");
   const { repo, baseSha } = makeRepository(root);
-  const files = {
+  writeFiles(repo, {
     ".npmrc": "",
     ".env": "",
     "a [b]* c ": "",
@@ -210,10 +190,7 @@ test("the patch export leaves out a file that .git/info/exclude lists only while
     "package.json": "{}\n",
     "source.js": "work\n",
     "unlisted.txt": "",
-  };
-  for (const [name, content] of Object.entries(files)) {
-    fs.writeFileSync(path.join(repo, name), content);
-  }
+  });
   fs.mkdirSync(path.join(repo, ".git", "info"), { recursive: true });
   fs.writeFileSync(
     path.join(repo, ".git", "info", "exclude"),
@@ -234,9 +211,7 @@ test("the patch export follows a folder with a submodule that became a link", ()
   fs.mkdirSync(nested, { recursive: true });
   git(nested, "init", "--quiet");
   git(nested, "commit", "--quiet", "--allow-empty", "-m", "nested");
-  git(repo, "add", "-A");
-  git(repo, "commit", "--quiet", "-m", "submodule");
-  const baseSha = git(repo, "rev-parse", "HEAD");
+  const baseSha = commitFiles(repo, {});
   fs.renameSync(path.join(repo, "folder"), path.join(root, "outside"));
   fs.symlinkSync("../outside", path.join(repo, "folder"));
 

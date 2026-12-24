@@ -89,7 +89,7 @@ for (const [folder, { link, resolved, integrity, ...entry }] of Object.entries(p
 `;
 
 function fixture(t, files = FILES) {
-  const { dir, gitEnv } = initFixtureRepo(files);
+  const { dir, gitEnv, git } = initFixtureRepo(files);
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "sa-knip-packages-"));
   const npm = path.join(temp, "npm");
   fs.writeFileSync(npm, NPM_THAT_INSTALLS_THE_LOCKFILE, { mode: 0o755 });
@@ -125,7 +125,6 @@ function fixture(t, files = FILES) {
     fs.existsSync(`${npm}.ci-args`)
       ? fs.readFileSync(`${npm}.ci-args`, "utf8").trim().split("\n")
       : [];
-  const git = (...args) => execFileSync("git", args, { cwd: dir, env: gitEnv });
   return { dir, git, knip, installs };
 }
 

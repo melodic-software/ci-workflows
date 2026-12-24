@@ -7,6 +7,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { NO_GIT_CONFIG, commitFiles, git } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
@@ -221,31 +222,16 @@ test("review-pull-request.yml extracts selected path diffs with xargs -0 git dif
   assert.match(extractStep.run, /xargs -0 -r -a "\$PATHS_FILE"/u);
 
   const tmpDir = makeTemporaryDirectory("pr-diff-xargs-");
-  const emptyGitConfig = path.join(tmpDir, "empty.gitconfig");
-  fs.writeFileSync(emptyGitConfig, "", "utf8");
-  const gitEnv = {
-    ...process.env,
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: emptyGitConfig,
-    GIT_AUTHOR_NAME: "Test",
-    GIT_AUTHOR_EMAIL: "test@example.com",
-    GIT_COMMITTER_NAME: "Test",
-    GIT_COMMITTER_EMAIL: "test@example.com",
-  };
   const repoDir = path.join(tmpDir, "repo");
-  fs.mkdirSync(path.join(repoDir, "src"), { recursive: true });
-  const git = (...args) =>
-    execFileSync("git", args, { cwd: repoDir, env: gitEnv, encoding: "utf8" }).trim();
-  const commitFiles = (value, message) => {
-    fs.writeFileSync(path.join(repoDir, "src/keep file.ts"), `export const a = ${value};\n`);
-    fs.writeFileSync(path.join(repoDir, "src/skip.ts"), `export const b = ${value};\n`);
-    git("add", ".");
-    git("commit", "-q", "-m", message);
-    return git("rev-parse", "HEAD");
-  };
-  git("init", "-q", "-b", "main");
-  const mergeBase = commitFiles(1, "base");
-  const headSha = commitFiles(2, "head");
+  fs.mkdirSync(repoDir);
+  const commitValue = (value) =>
+    commitFiles(repoDir, {
+      "src/keep file.ts": `export const a = ${value};\n`,
+      "src/skip.ts": `export const b = ${value};\n`,
+    });
+  git(repoDir, "init", "-q", "-b", "main");
+  const mergeBase = commitValue(1);
+  const headSha = commitValue(2);
 
   const pathsFile = path.join(tmpDir, "paths.nul");
   const patchFile = path.join(tmpDir, "selected.patch");
@@ -253,7 +239,8 @@ test("review-pull-request.yml extracts selected path diffs with xargs -0 git dif
   execFileSync("bash", ["-e", "-u", "-o", "pipefail", "-c", extractStep.run], {
     cwd: repoDir,
     env: {
-      ...gitEnv,
+      ...process.env,
+      ...NO_GIT_CONFIG,
       MERGE_BASE: mergeBase,
       HEAD_SHA: headSha,
       PATHS_FILE: pathsFile,

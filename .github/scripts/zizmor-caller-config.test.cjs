@@ -1,12 +1,13 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { execFileSync, spawnSync } = require("node:child_process");
+const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
+const { commitFiles, git } = require("./git-fixtures.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const repositoryRoot = path.join(__dirname, "..", "..");
@@ -35,39 +36,18 @@ esac
   { mode: 0o755 },
 );
 
-const git = (cwd, ...args) =>
-  execFileSync("git", args, {
-    cwd,
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      GIT_AUTHOR_NAME: "t",
-      GIT_AUTHOR_EMAIL: "t@example.com",
-      GIT_COMMITTER_NAME: "t",
-      GIT_COMMITTER_EMAIL: "t@example.com",
-    },
-  }).trim();
-
 function pullRequestMergeCheckout(name, baseConfig, { linked = false } = {}) {
   const dir = path.join(root, name);
-  fs.mkdirSync(path.join(dir, ".github"), { recursive: true });
+  fs.mkdirSync(dir);
   git(dir, "init", "-q");
-  fs.writeFileSync(path.join(dir, "README"), "base\n");
-  if (linked) {
-    fs.mkdirSync(path.join(dir, "config"));
-    fs.writeFileSync(path.join(dir, "config", "zizmor.yml"), baseConfig);
-    fs.symlinkSync("../config/zizmor.yml", path.join(dir, ".github", "zizmor.yml"));
-  } else if (baseConfig !== undefined) {
-    fs.writeFileSync(path.join(dir, ".github", "zizmor.yml"), baseConfig);
-  }
-  git(dir, "add", "-A");
-  git(dir, "commit", "-q", "-m", "base");
-  const base = git(dir, "rev-parse", "HEAD");
-  fs.rmSync(path.join(dir, ".github", "zizmor.yml"), { force: true });
-  fs.writeFileSync(path.join(dir, ".github", "zizmor.yml"), "rules: {head: edit}\n");
-  git(dir, "add", "-A");
-  git(dir, "commit", "-q", "-m", "head");
-  const head = git(dir, "rev-parse", "HEAD");
+  const base = commitFiles(dir, {
+    README: "base\n",
+    ...(linked && { "config/zizmor.yml": baseConfig }),
+    ".github/zizmor.yml": linked
+      ? (file) => fs.symlinkSync("../config/zizmor.yml", file)
+      : (baseConfig ?? null),
+  });
+  const head = commitFiles(dir, { ".github/zizmor.yml": "rules: {head: edit}\n" });
   const tree = git(dir, "rev-parse", "HEAD^{tree}");
   const merge = git(dir, "commit-tree", tree, "-p", base, "-p", head, "-m", "merge");
   git(dir, "checkout", "-q", "--detach", merge);

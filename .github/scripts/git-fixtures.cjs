@@ -11,8 +11,14 @@ const SETTINGS = [
   "commit.gpgsign=false",
 ].flatMap((setting) => ["-c", setting]);
 
+const NO_GIT_CONFIG = { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
+
 const git = (cwd, ...args) =>
-  execFileSync("git", [...SETTINGS, ...args], { cwd, encoding: "utf8" }).trim();
+  execFileSync("git", [...SETTINGS, ...args], {
+    cwd,
+    encoding: "utf8",
+    env: { ...process.env, ...NO_GIT_CONFIG },
+  }).trim();
 
 /** Replaces each file. `null` deletes it, and a function creates the entry at the path it is given. */
 function writeFiles(root, files) {
@@ -33,4 +39,4 @@ function commitFiles(repository, files) {
   return git(repository, "rev-parse", "HEAD");
 }
 
-module.exports = { commitFiles, git, writeFiles };
+module.exports = { NO_GIT_CONFIG, commitFiles, git, writeFiles };

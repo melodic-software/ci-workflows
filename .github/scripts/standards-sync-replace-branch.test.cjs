@@ -6,6 +6,8 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
+
+const { git } = require("./git-fixtures.cjs");
 const {
   SYNC_BRANCH,
   assertQuiet,
@@ -53,20 +55,16 @@ test("the prepared tree is staged in a throwaway index outside the target checko
 test("the prepared tree equals what the PR step's git add -A commits", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prepared-tree-"));
   try {
-    const git = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
-    git("init", "-q");
-    git("config", "user.email", "test@example.com");
-    git("config", "user.name", "test");
-    git("config", "core.autocrlf", "false");
-    git("config", "commit.gpgsign", "false");
+    git(dir, "init", "-q");
+    git(dir, "config", "core.autocrlf", "false");
     fs.writeFileSync(path.join(dir, "a.txt"), "one\r\ntwo\r\n");
     const past = new Date("2000-01-01T00:00:00Z");
     fs.utimesSync(path.join(dir, "a.txt"), past, past);
-    git("add", "a.txt");
-    git("commit", "-qm", "crlf");
+    git(dir, "add", "a.txt");
+    git(dir, "commit", "-qm", "crlf");
     fs.writeFileSync(path.join(dir, ".gitattributes"), "*.txt text eol=lf\n");
-    git("add", ".gitattributes");
-    git("commit", "-qm", "attributes");
+    git(dir, "add", ".gitattributes");
+    git(dir, "commit", "-qm", "attributes");
     fs.writeFileSync(path.join(dir, "managed.md"), "synced\n");
 
     const output = path.join(dir, "..", `${path.basename(dir)}.output`);
@@ -85,11 +83,11 @@ test("the prepared tree equals what the PR step's git add -A commits", () => {
         .split("\n")
         .map((line) => line.split("=")),
     );
-    assert.equal(git("status", "--porcelain"), "?? managed.md");
-    git("add", "-A");
-    assert.equal(outputs.tree, git("write-tree"));
-    assert.equal(outputs["base-tree"], git("rev-parse", "HEAD^{tree}"));
-    assert.equal(outputs["base-sha"], git("rev-parse", "HEAD"));
+    assert.equal(git(dir, "status", "--porcelain"), "?? managed.md");
+    git(dir, "add", "-A");
+    assert.equal(outputs.tree, git(dir, "write-tree"));
+    assert.equal(outputs["base-tree"], git(dir, "rev-parse", "HEAD^{tree}"));
+    assert.equal(outputs["base-sha"], git(dir, "rev-parse", "HEAD"));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
     for (const suffix of [".output", ".index"]) {

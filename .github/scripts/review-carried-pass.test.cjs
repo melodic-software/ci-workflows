@@ -6,39 +6,17 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
-const { crc32 } = require("node:zlib");
 
 const { git, writeFiles } = require("./git-fixtures.cjs");
 const { writeStagedPrompts } = require("./review-file-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { zipOf } = require("./zip-fixtures.cjs");
 
 const ROOT = path.resolve(__dirname, "../..");
 const REPOSITORY = "melodic-software/demo";
 const REVIEW_WORKFLOW = ".github/workflows/on-pull-request-review.yml";
 const SHARED = "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main";
 const BIG = "0123456789abcde\n".repeat(6_000);
-
-function zipOf(name, text) {
-  const data = Buffer.from(text);
-  const fields = Buffer.alloc(26);
-  fields.writeUInt32LE(crc32(data), 10);
-  fields.writeUInt32LE(data.length, 14);
-  fields.writeUInt32LE(data.length, 18);
-  fields.writeUInt16LE(name.length, 22);
-  const local = [Buffer.from("PK\x03\x04"), fields, Buffer.from(name), data];
-  const central = [
-    Buffer.from("PK\x01\x02"),
-    Buffer.alloc(2),
-    fields,
-    Buffer.alloc(14),
-    Buffer.from(name),
-  ];
-  const end = Buffer.alloc(22);
-  end.write("PK\x05\x06", "latin1");
-  end.writeUInt16LE(1, 10);
-  end.writeUInt32LE(Buffer.concat(local).length, 16);
-  return Buffer.concat([...local, ...central, end]);
-}
 
 const GUARD = Array.from({ length: 20 }, (_, line) => `guard ${line}\n`).join("");
 const ORIGINAL = {

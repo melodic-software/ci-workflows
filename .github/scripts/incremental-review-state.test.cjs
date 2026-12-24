@@ -1,83 +1,21 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
-const { deflateRawSync } = require("node:zlib");
 
+const { commitFiles, git } = require("./git-fixtures.cjs");
 const { writeStagedPrompts } = require("./review-file-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
+const { zipOf } = require("./zip-fixtures.cjs");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
 
 async function loadEsm(relPath) {
   return await import(pathToFileURL(path.join(REPO_ROOT, relPath)).href);
-}
-
-function makeSingleEntryZip(entryName, payloadBuffer, deflate = true) {
-  const nameBuf = Buffer.from(entryName, "utf8");
-  const compressed = deflate ? deflateRawSync(payloadBuffer) : payloadBuffer;
-  const method = deflate ? 8 : 0;
-
-  const localHeader = Buffer.alloc(30 + nameBuf.length);
-  localHeader.writeUInt32LE(0x04034b50, 0);
-  localHeader.writeUInt16LE(20, 4);
-  localHeader.writeUInt16LE(0, 6);
-  localHeader.writeUInt16LE(method, 8);
-  localHeader.writeUInt32LE(0, 14);
-  localHeader.writeUInt32LE(compressed.length, 18);
-  localHeader.writeUInt32LE(payloadBuffer.length, 22);
-  localHeader.writeUInt16LE(nameBuf.length, 26);
-  localHeader.writeUInt16LE(0, 28);
-  nameBuf.copy(localHeader, 30);
-
-  const cdOffset = localHeader.length + compressed.length;
-  const cdHeader = Buffer.alloc(46 + nameBuf.length);
-  cdHeader.writeUInt32LE(0x02014b50, 0);
-  cdHeader.writeUInt16LE(20, 4);
-  cdHeader.writeUInt16LE(20, 6);
-  cdHeader.writeUInt16LE(0, 8);
-  cdHeader.writeUInt16LE(method, 10);
-  cdHeader.writeUInt32LE(0, 16);
-  cdHeader.writeUInt32LE(compressed.length, 20);
-  cdHeader.writeUInt32LE(payloadBuffer.length, 24);
-  cdHeader.writeUInt16LE(nameBuf.length, 28);
-  cdHeader.writeUInt16LE(0, 30);
-  cdHeader.writeUInt16LE(0, 32);
-  cdHeader.writeUInt32LE(0, 42);
-  nameBuf.copy(cdHeader, 46);
-
-  const eocd = Buffer.alloc(22);
-  eocd.writeUInt32LE(0x06054b50, 0);
-  eocd.writeUInt16LE(1, 8);
-  eocd.writeUInt16LE(1, 10);
-  eocd.writeUInt32LE(cdHeader.length, 12);
-  eocd.writeUInt32LE(cdOffset, 16);
-  return Buffer.concat([localHeader, compressed, cdHeader, eocd]);
-}
-
-function git(cwd, ...args) {
-  const run = spawnSync(
-    "git",
-    [
-      "-c",
-      "core.hooksPath=/dev/null",
-      "-c",
-      "user.name=test",
-      "-c",
-      "user.email=test@example.com",
-      "-c",
-      "commit.gpgsign=false",
-      ...args,
-    ],
-    { cwd, encoding: "utf8" },
-  );
-  assert.equal(run.status, 0, `git ${args.join(" ")}: ${run.stderr}`);
-  return run.stdout.trim();
 }
 
 test("computeReviewPolicyDigest invalidates on any policy, prompt, schema, threat-model, workflow SHA, or merge_base change", async () => {
@@ -128,16 +66,10 @@ test("extractReviewStateFromZipBuffer decodes valid zip entries and rejects corr
   );
   const payload = { schema_version: 1, pr_number: 42 };
   const raw = Buffer.from(JSON.stringify(payload), "utf8");
-  assert.deepEqual(
-    extractReviewStateFromZipBuffer(makeSingleEntryZip("review-state.json", raw, true)),
-    payload,
-  );
-  assert.deepEqual(
-    extractReviewStateFromZipBuffer(makeSingleEntryZip("review-state.json", raw, false)),
-    payload,
-  );
+  assert.deepEqual(extractReviewStateFromZipBuffer(zipOf("review-state.json", raw, 8)), payload);
+  assert.deepEqual(extractReviewStateFromZipBuffer(zipOf("review-state.json", raw)), payload);
   assert.throws(
-    () => extractReviewStateFromZipBuffer(makeSingleEntryZip("other.json", raw, true)),
+    () => extractReviewStateFromZipBuffer(zipOf("other.json", raw, 8)),
     /review-state\.json not found/u,
   );
   assert.throws(() => extractReviewStateFromZipBuffer(Buffer.from("not-a-zip")), /EOCD/u);
@@ -153,20 +85,15 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
   );
   const tmp = makeTemporaryDirectory("inc-review-e2e-");
   const repoDir = path.join(tmp, "repo");
-  fs.mkdirSync(path.join(repoDir, "src"), { recursive: true });
-  fs.mkdirSync(path.join(repoDir, "docs"), { recursive: true });
+  fs.mkdirSync(repoDir);
   git(repoDir, "init", "--quiet", "--initial-branch=main");
-  fs.writeFileSync(path.join(repoDir, "src/app.ts"), "export const x = 1;\n");
-  fs.writeFileSync(path.join(repoDir, "docs/guide.md"), "# Guide\n");
-  git(repoDir, "add", "-A");
-  git(repoDir, "commit", "--quiet", "-m", "base");
-  const baseSha = git(repoDir, "rev-parse", "HEAD");
+  const baseSha = commitFiles(repoDir, {
+    "src/app.ts": "export const x = 1;\n",
+    "docs/guide.md": "# Guide\n",
+  });
 
   git(repoDir, "checkout", "--quiet", "-b", "feat/demo");
-  fs.writeFileSync(path.join(repoDir, "src/app.ts"), "export const x = 2;\n");
-  git(repoDir, "add", "-A");
-  git(repoDir, "commit", "--quiet", "-m", "round 1 change");
-  const round1Head = git(repoDir, "rev-parse", "HEAD");
+  const round1Head = commitFiles(repoDir, { "src/app.ts": "export const x = 2;\n" });
 
   const ctxDir1 = path.join(tmp, "ctx-r1");
   fs.mkdirSync(ctxDir1, { recursive: true });
@@ -283,12 +210,9 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
   });
   assert.equal(JSON.parse(reducedR1.outputs["result-json"]).pipelineOutcome, "pass");
   const r1StateRaw = fs.readFileSync(r1StateFile);
-  const r1Zip = makeSingleEntryZip("review-state.json", r1StateRaw, true);
+  const r1Zip = zipOf("review-state.json", r1StateRaw, 8);
 
-  fs.writeFileSync(path.join(repoDir, "docs/guide.md"), "# Guide\nUpdated docs\n");
-  git(repoDir, "add", "-A");
-  git(repoDir, "commit", "--quiet", "-m", "docs follow-up");
-  const round2Head = git(repoDir, "rev-parse", "HEAD");
+  const round2Head = commitFiles(repoDir, { "docs/guide.md": "# Guide\nUpdated docs\n" });
 
   const ctxDir2 = path.join(tmp, "ctx-r2");
   const partDir2 = path.join(tmp, "parts-r2");
@@ -778,13 +702,8 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
   );
   const tmp = makeTemporaryDirectory("inc-review-lookup-");
   const repoDir = path.join(tmp, "repo");
-  fs.mkdirSync(path.join(repoDir, "docs"), { recursive: true });
-  const commit = (text) => {
-    fs.writeFileSync(path.join(repoDir, "docs/guide.md"), text);
-    git(repoDir, "add", "-A");
-    git(repoDir, "commit", "--quiet", "-m", "change");
-    return git(repoDir, "rev-parse", "HEAD");
-  };
+  fs.mkdirSync(repoDir);
+  const commit = (text) => commitFiles(repoDir, { "docs/guide.md": text });
   git(repoDir, "init", "--quiet", "--initial-branch=main");
   const baseSha = commit("base\n");
   const priorHead = commit("round 1\n");
@@ -850,7 +769,7 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
               },
             }),
             downloadArtifact: async () => ({
-              data: makeSingleEntryZip("review-state.json", Buffer.from(JSON.stringify(state))),
+              data: zipOf("review-state.json", JSON.stringify(state), 8),
             }),
           },
           checks: {
