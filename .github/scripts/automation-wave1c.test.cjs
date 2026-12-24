@@ -7,12 +7,10 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { requestedPermissions } = require("./workflow-permissions.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
-
-const grantedToJobs = ({ jobs }) =>
-  Object.assign({}, ...Object.values(jobs).map((job) => job.permissions));
 
 async function loadMjs(fileName) {
   return import(pathToFileURL(path.join(__dirname, fileName)).href);
@@ -51,7 +49,7 @@ test("scan-architecture.yml and run-mutation-tests.yml match runner-policy contr
       new Set(expectedSecrets),
       `${label} secrets must match runner-policy 1:1`,
     );
-    assert.deepEqual(grantedToJobs(doc), {
+    assert.deepEqual(requestedPermissions(doc), {
       contents: "read",
       "id-token": "write",
       issues: "write",
