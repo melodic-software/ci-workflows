@@ -62,7 +62,7 @@ for (const [label, file, reason] of [
   [
     "code in a vendor folder that the repository marks",
     change("vendor/lib/a.js", { isMarkedVendored: true }),
-    /generated and media/u,
+    /^\.gitattributes on the base branch marks it linguist-vendored or linguist-generated$/u,
   ],
   ["a submodule", change("lib", { isSubmodule: true }), /submodule/u],
   [

@@ -11,16 +11,15 @@ import { readPartitionSummary } from "./pr-verdict-artifacts.ts";
 import {
   buildFindingLines,
   buildPolicyReasonLines,
+  buildUnseenFileLines,
   formatFindingLine,
   formatOverlapLine,
-  formatUnseenFileLine,
   headingForOutcome,
   inlineText,
   type NormalizedCommentContext,
   type OverlapItem,
   renderVerdictArtifact,
   reviewerBadge,
-  type UnseenFile,
 } from "./pr-verdict-report.ts";
 
 export { headingForOutcome, inlineText };
@@ -47,7 +46,7 @@ function buildDetailLines(
     ...ctx.highRiskFiles.map((filePath) => `- High-risk file: ${inlineText(filePath)}`),
     ...ctx.overlaps.map(formatOverlapLine),
     ...buildFindingLines(reduced),
-    ...ctx.unseenFiles.map(formatUnseenFileLine),
+    ...ctx.unseenFileLines,
   ];
 }
 
@@ -65,7 +64,7 @@ function buildArtifactPointerParts(
   if (unlistedFindings > 0) {
     parts.push(`${unlistedFindings} more finding(s)`);
   }
-  const unlistedUnseenFiles = ctx.unseenFiles.length - MAX_UNSEEN_FILE_LINES;
+  const unlistedUnseenFiles = ctx.unseenFileLines.length - MAX_UNSEEN_FILE_LINES;
   if (unlistedUnseenFiles > 0) {
     parts.push(`${unlistedUnseenFiles} more file(s) not shown in full`);
   }
@@ -93,7 +92,7 @@ function buildStickyDetailLines(
   return [
     ...buildPolicyReasonLines(reduced),
     ...listedFindings.map(formatFindingLine),
-    ...ctx.unseenFiles.slice(0, MAX_UNSEEN_FILE_LINES).map(formatUnseenFileLine),
+    ...ctx.unseenFileLines.slice(0, MAX_UNSEEN_FILE_LINES),
     ...(pointerParts.length > 0
       ? [`- Full report in the \`pr-review-verdict\` PR artifact (${pointerParts.join(", ")}).`]
       : []),
@@ -104,9 +103,8 @@ function normalizeCommentContext(
   payload: Readonly<Record<string, unknown>>,
 ): NormalizedCommentContext {
   const ctx = asRecord(payload.commentContext) ?? {};
-  const { unseen_files: unseenFiles } = readPartitionSummary(payload);
   return {
-    unseenFiles: Array.isArray(unseenFiles) ? (unseenFiles as readonly UnseenFile[]) : [],
+    unseenFileLines: buildUnseenFileLines(readPartitionSummary(payload)),
     highRiskFiles: Array.isArray(ctx.highRiskFiles) ? ctx.highRiskFiles.map(String) : [],
     overlaps: parseOverlapMatches(ctx.overlapFindings),
     partitionCount: String(ctx.partitionCount || "1"),

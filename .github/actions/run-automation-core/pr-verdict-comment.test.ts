@@ -6,6 +6,8 @@ import test from "node:test";
 
 import type { ReducedPipelineVerdicts } from "#automation-core";
 
+import { publishPrVerdict } from "../../scripts/automation-pr-review-ops.mjs";
+import { executeCommandAsync } from "./cli.ts";
 import {
   headingForOutcome,
   inlineText,
@@ -315,4 +317,68 @@ test("the verdict names each file that no reviewer was shown in full", () => {
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+async function commentsOnCleanPass(partitionSummary: object): Promise<readonly string[]> {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "verdict-publish-"));
+  const commentOutFile = path.join(tmp, "comment.md");
+  const posted: string[] = [];
+  const problems: string[] = [];
+  try {
+    const { outputs } = await executeCommandAsync({
+      command: "reduce-pr-verdicts",
+      workspaceDir: tmp,
+      payload: {
+        ctxResult: "success",
+        stage: "all",
+        specSkip: true,
+        partitionSummary,
+        commentOutFile,
+        artifactOutFile: path.join(tmp, "artifact.md"),
+      },
+    });
+    await publishPrVerdict({
+      github: {
+        paginate: async () => [],
+        rest: {
+          issues: {
+            listComments: {},
+            createComment: async ({ body }: { body: string }) => posted.push(body),
+          },
+        },
+      },
+      context: { repo: { owner: "acme", repo: "demo" } },
+      core: {
+        exportVariable: () => {},
+        setOutput: () => {},
+        info: () => {},
+        setFailed: (message: string) => problems.push(message),
+        warning: (message: string) => problems.push(message),
+      },
+      env: {
+        REDUCED_JSON: outputs["result-json"],
+        CTX_RESULT: "success",
+        PR_NUMBER: "42",
+        COMMENT_OUT: commentOutFile,
+      },
+    });
+    assert.deepEqual(problems, []);
+    return posted;
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+test("a clean pass posts a comment only when a reviewer was not shown every file", async () => {
+  const partitions = [{ id: "01", partitionId: "p01" }];
+  const unseen_files = [{ filename: "vendor/a.js", reason: "it is marked" }];
+
+  assert.deepEqual(await commentsOnCleanPass({ partitions, unseen_files: [] }), []);
+
+  const [named, ...others] = await commentsOnCleanPass({ partitions, unseen_files });
+  assert.match(named ?? "", /- Not shown to a reviewer in full: vendor\/a\.js \(it is marked\)/u);
+  assert.deepEqual(others, []);
+
+  const [unlisted] = await commentsOnCleanPass({ partitions });
+  assert.match(unlisted ?? "", /has no list of the files that no reviewer was shown in full/u);
 });

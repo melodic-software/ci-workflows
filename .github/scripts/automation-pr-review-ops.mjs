@@ -785,6 +785,7 @@ export async function publishPrVerdict({ github, context, core, env = process.en
         secProvenance !== "" ||
         specProvenance !== "" ||
         secSkipReason !== "" ||
+        reduced.hasUnseenFileLines ||
         (Array.isArray(reduced.advisoryReasons) && reduced.advisoryReasons.length > 0)
       ) {
         const body = fs.readFileSync(env.COMMENT_OUT, "utf8");

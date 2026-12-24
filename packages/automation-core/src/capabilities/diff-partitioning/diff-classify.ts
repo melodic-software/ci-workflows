@@ -74,36 +74,34 @@ function directoryGroupFor(filename: string): string {
   return `${parts[0]}/${parts[1]}`;
 }
 
-function isGeneratedOrVendored({ filename, isMarkedVendored }: DiffFileInput): boolean {
-  return (
-    (Boolean(isMarkedVendored) && VENDOR_FOLDER.test(filename)) ||
-    GENERATED_MEDIA_PATTERNS.some((re) => re.test(filename))
-  );
+function contentCategoryFor({ filename, isMarkedVendored }: DiffFileInput): DiffFileCategory {
+  if (GENERATED_MEDIA_PATTERNS.some((re) => re.test(filename))) return "generated_media";
+  return isMarkedVendored && VENDOR_FOLDER.test(filename) ? "marked_vendored" : "reviewable";
 }
 
-function categoryFor(entry: DiffFileInput, isGeneratedMedia: boolean): DiffFileCategory {
+function categoryFor(entry: DiffFileInput, contentCategory: DiffFileCategory): DiffFileCategory {
   const status = String(entry.status ?? "M");
   const isUnchanged = (entry.additions ?? 0) + (entry.deletions ?? 0) === 0;
   if (entry.isSubmodule) return "submodule";
   if (entry.isBinary) return "binary";
   if (status.startsWith("C") && isUnchanged) return "copy_unchanged";
   if (status.startsWith("R") && isUnchanged) return "pure_rename";
-  return isGeneratedMedia ? "generated_media" : "reviewable";
+  return contentCategory;
 }
 
 export function classifyDiffFile(entry: DiffFileInput): DiffFileClassification {
   const { filename } = entry;
   const isTierA = TIER_A_PATTERNS.some((re) => re.test(filename));
-  const isGeneratedMedia = !isTierA && isGeneratedOrVendored(entry);
+  const contentCategory = isTierA ? "reviewable" : contentCategoryFor(entry);
   const riskTier: DiffRiskTier = isTierA
     ? "A"
-    : isGeneratedMedia || TIER_C_PATTERNS.some((re) => re.test(filename))
+    : contentCategory !== "reviewable" || TIER_C_PATTERNS.some((re) => re.test(filename))
       ? "C"
       : "B";
 
   return Object.freeze({
     riskTier,
-    category: categoryFor(entry, isGeneratedMedia),
+    category: categoryFor(entry, contentCategory),
     directoryGroup: directoryGroupFor(filename),
   });
 }

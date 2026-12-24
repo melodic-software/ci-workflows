@@ -43,13 +43,13 @@ export interface VerdictHeadingInput {
   readonly securityFindingsCount?: unknown;
 }
 
-export interface UnseenFile {
+interface UnseenFile {
   readonly filename?: unknown;
   readonly reason?: unknown;
 }
 
 export interface NormalizedCommentContext {
-  readonly unseenFiles: readonly UnseenFile[];
+  readonly unseenFileLines: readonly string[];
   readonly highRiskFiles: readonly string[];
   readonly overlaps: readonly OverlapItem[];
   readonly partitionCount: string;
@@ -141,8 +141,18 @@ export function formatOverlapLine(match: OverlapItem): string {
   return `- Overlap with PR #${String(match?.prNumber ?? "?")}: ${inlineText(files)}`;
 }
 
-export const formatUnseenFileLine = ({ filename, reason }: UnseenFile): string =>
+const formatUnseenFileLine = ({ filename, reason }: UnseenFile): string =>
   `- Not shown to a reviewer in full: ${inlineText(filename)} (${inlineText(reason)})`;
+
+export function buildUnseenFileLines({
+  partitions,
+  unseen_files: unseenFiles,
+}: Readonly<Record<string, unknown>>): readonly string[] {
+  if (Array.isArray(unseenFiles)) return unseenFiles.map(formatUnseenFileLine);
+  return Array.isArray(partitions) && partitions.length > 0
+    ? ["- This run has no list of the files that no reviewer was shown in full."]
+    : [];
+}
 
 export function buildPolicyReasonLines(reduced: ReducedPipelineVerdicts): string[] {
   return [
@@ -196,11 +206,7 @@ export function renderVerdictArtifact(params: {
     "High-Risk Files",
     ctx.highRiskFiles.map((filePath) => `- ${inlineText(filePath)}`),
   );
-  appendArtifactSection(
-    lines,
-    "Files Not Shown in Full",
-    ctx.unseenFiles.map(formatUnseenFileLine),
-  );
+  appendArtifactSection(lines, "Files Not Shown in Full", ctx.unseenFileLines);
   appendArtifactSection(lines, "Open PR Overlaps", ctx.overlaps.map(formatOverlapLine));
 
   appendArtifactSection(lines, "Findings", buildFindingLines(reduced));
