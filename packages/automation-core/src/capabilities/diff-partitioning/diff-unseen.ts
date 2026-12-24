@@ -51,7 +51,8 @@ function patchGap({ patchText, status, deletions }: ClassifiedDiffFile): string 
  * A copy of another change in this diff counts as shown when that change is. The patch of a rename
  * or a type change holds only the new version, so removed lines are missing from it. Different
  * names that are not valid UTF-8 can decode to one name, and then only one of the files is in the
- * list of changes. `skipped` marks a file that `skipPaths` names itself; the merge proof accepts it.
+ * list of changes. A file from a skipped path can have merged unread, so its new name proves nothing
+ * about its text. `skipped` marks a file that `skipPaths` names itself; the merge proof accepts it.
  */
 export function findUnseenFiles(
   files: readonly ClassifiedDiffFile[],
@@ -69,6 +70,9 @@ export function findUnseenFiles(
   const reasonFor = (file: ClassifiedDiffFile): string => {
     if (file.filename.includes(REPLACEMENT_CHARACTER)) {
       return "its name is not valid UTF-8 or contains U+FFFD";
+    }
+    if (file.comesFromSkippedPath && !isSkippedOnPurpose(file)) {
+      return "it comes from a path that no reviewer was shown";
     }
     if (isSameVersion(file)) return "";
     const original = (isCopyOfAnotherChange(file) && byName.get(file.oldFilename ?? "")) || file;

@@ -147,6 +147,31 @@ test("only a plain file that skipPaths names is marked as skipped", () => {
   );
 });
 
+for (const [label, overrides] of [
+  ["a pure rename", RENAMED],
+  ["an identical copy", { ...RENAMED, status: "C100" }],
+  ["a rename that only adds lines", { ...RENAMED, status: "R090", newBlob: NEW, additions: 1 }],
+] as const) {
+  test(`${label} out of a skipped path holds the merge, and one inside it does not`, () => {
+    const moved = { ...overrides, oldFilename: "captures/x.md", comesFromSkippedPath: true };
+    const agentFile = change("captures/.claude/skills/x/a.md", { ...moved, isSkippedPath: true });
+    const files = [
+      change("src/x.ts", moved),
+      change(".claude/skills/x/SKILL.md", moved),
+      agentFile,
+      change("captures/y.md", { ...moved, isSkippedPath: true }),
+    ];
+    const held = partitionPrDiff({ files }).unseenFiles.filter((file) => !file.skipped);
+    assert.deepEqual(
+      held,
+      files.slice(0, 3).map(({ filename }) => ({
+        filename,
+        reason: "it comes from a path that no reviewer was shown",
+      })),
+    );
+  });
+}
+
 test("a skipped path leaves out no file that can change what agents or workflows do", () => {
   for (const name of [
     ".github/workflows/a.yml",
@@ -157,6 +182,8 @@ test("a skipped path leaves out no file that can change what agents or workflows
     "captures/x/.claude/settings.json",
     "captures/x/.cursor/rules/a.mdc",
     "captures/x/.mcp.json",
+    "captures/x/.Claude/settings.json",
+    "captures/x/.MCP.json",
   ]) {
     assert.deepEqual(unseenIn([change(name, { isSkippedPath: true })]), [], name);
   }
