@@ -20,10 +20,7 @@
   },
   "automationSettings": {
     "paths": ["automation.json", ".github/automation.json"],
-    "security": {
-      "runChecks": ["gitleaks", "osvScanner", "osvScannerMode", "workflowPolicies"],
-      "tools": ["gitleaks", "osv-scanner", "zizmor"]
-    },
+    "security": ["gitleaks", "osvScanner", "osvScannerMode", "workflowPolicies"],
     "unrelated": [
       "$schema",
       "compute",

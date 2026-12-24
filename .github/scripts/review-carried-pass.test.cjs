@@ -58,7 +58,7 @@ function createHistory(pushes) {
       ],
       { cwd, encoding: "utf8" },
     ).trim();
-  const commit = (contents) => {
+  const commit = ({ submodule, ...contents }) => {
     for (const [name, text] of Object.entries(contents)) {
       const file = path.join(cwd, name);
       fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -66,6 +66,9 @@ function createHistory(pushes) {
       else fs.writeFileSync(file, text);
     }
     git("add", "-A");
+    if (submodule) {
+      git("update-index", "--add", "--cacheinfo", `160000,${submodule.repeat(40)},lib`);
+    }
     git("commit", "--quiet", "--allow-empty", "-m", "change");
     return git("rev-parse", "HEAD");
   };
@@ -644,6 +647,20 @@ test("a review file without the list of unseen files is no start for a follow-up
   assert.deepEqual(await reviewPushes([{ rewrite }, {}, {}]), [FULL, FULL, FOLLOWING]);
 });
 
+const IGNORED_SUBMODULE = '[submodule "lib"]\n\tpath = lib\n\turl = ./lib\n\tignore = all\n';
+
+test("a push that only moves an ignored submodule reuses no earlier security pass", async () => {
+  let carried;
+  const after = ({ outputs }) => {
+    carried = outputs["security-carried-forward"];
+  };
+  await reviewPushes(
+    [{}, { after }],
+    [{ ...EDIT, ".gitmodules": IGNORED_SUBMODULE, submodule: "1" }, { submodule: "2" }],
+  );
+  assert.equal(carried, "false");
+});
+
 test("a submodule that the base branch tells git to ignore is still a changed file", () => {
   const { cwd, git } = createHistory([]);
   const moveSubmodule = (digit) => {
@@ -651,10 +668,7 @@ test("a submodule that the base branch tells git to ignore is still a changed fi
     git("commit", "--quiet", "-m", "change");
     return git("rev-parse", "HEAD");
   };
-  fs.writeFileSync(
-    path.join(cwd, ".gitmodules"),
-    '[submodule "lib"]\n\tpath = lib\n\turl = ./lib\n\tignore = all\n',
-  );
+  fs.writeFileSync(path.join(cwd, ".gitmodules"), IGNORED_SUBMODULE);
   git("add", ".gitmodules");
   const base = moveSubmodule("1");
   const head = moveSubmodule("2");

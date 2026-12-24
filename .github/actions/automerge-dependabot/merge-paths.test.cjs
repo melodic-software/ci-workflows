@@ -104,9 +104,7 @@ for (const [name, group] of [
 }
 
 test("every edit of a review rule that the review itself reports waits for the owner", async () => {
-  const { detectPolicySelfEdit } = await import(
-    "../../../packages/automation-core/src/capabilities/policy-cascade/index.ts"
-  );
+  const { detectPolicySelfEdit } = await import("#automation-core/capabilities/policy-cascade");
   for (const name of [
     "docs/review/a/b.md",
     "standards/review/a.md",
@@ -170,13 +168,15 @@ for (const [label, before, after, held] of [
   [
     "a workflow scan that only warns",
     review(true),
-    review(true, { checks: { staticAnalysis: { tools: { zizmor: { mode: "advisory" } } } } }),
+    review(true, { checks: { runChecks: { workflowPolicies: "advisory" } } }),
     true,
   ],
   [
-    "a list of tools without the vulnerability scan",
-    review(true, { checks: { tools: ["osv-scanner", "typos"] } }),
-    review(true, { checks: { tools: ["typos"] } }),
+    "a switched-off vulnerability scan",
+    review(true),
+    review(true, {
+      checks: { staticAnalysis: { tools: { "osv-scanner": { enabled: false } } } },
+    }),
     true,
   ],
   [

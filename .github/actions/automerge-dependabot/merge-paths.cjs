@@ -93,13 +93,9 @@ function withoutUnrelated(settings) {
 }
 
 function securitySwitches({ checks }) {
-  const { runChecks, tools } = RULES.automationSettings.security;
-  const { mode, tools: analysis } = checks?.staticAnalysis ?? {};
-  return [
-    mode,
-    ...runChecks.map((name) => checks?.runChecks?.[name]),
-    ...tools.flatMap((name) => [analysis?.[name], checks?.tools?.includes(name)]),
-  ];
+  const { mode, tools } = checks?.staticAnalysis ?? {};
+  const { security } = RULES.automationSettings;
+  return [mode, tools?.["osv-scanner"], ...security.map((name) => checks?.runChecks?.[name])];
 }
 
 function changesReviewSettings(before, after) {
