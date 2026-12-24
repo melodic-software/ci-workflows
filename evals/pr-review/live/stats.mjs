@@ -20,7 +20,6 @@ export function wilson(p, n) {
   };
 }
 
-/** Chance of a total this low when each difference is as likely up as down. */
 export function signFlipTest(diffs) {
   const units = diffs.map((diff) => Math.round(diff * UNITS)).filter(Boolean);
   let counts = new Map([[0, 1]]);

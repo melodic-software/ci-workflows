@@ -97,6 +97,20 @@ async function finishedRows(outDir, runs) {
   );
 }
 
+function joinTranscripts(outDir) {
+  const traces = path.join(outDir, "traces");
+  if (!fs.existsSync(traces)) return;
+  const joined = fs
+    .readdirSync(traces, { recursive: true })
+    .filter((name) => path.basename(name) === "transcript.jsonl")
+    .sort()
+    .map((name) => {
+      const heading = JSON.stringify({ type: "eval-call", call: path.dirname(name) });
+      return `${heading}\n${fs.readFileSync(path.join(traces, name), "utf8")}\n`;
+    });
+  fs.writeFileSync(path.join(outDir, "transcripts.jsonl"), joined.join(""));
+}
+
 export async function runEval(options, overrides = {}) {
   const { mode, reps, outDir, baseline, deadlineMinutes } = options;
   const deps = {
@@ -127,6 +141,8 @@ export async function runEval(options, overrides = {}) {
     options,
     deps,
   );
+
+  joinTranscripts(outDir);
 
   const summary = summarize([...saved, ...rows], meta);
   if (baselineSummary) {
@@ -190,7 +206,6 @@ export function parseCliArgs(args) {
   };
 }
 
-/** Runs the command line and returns its exit code. */
 export async function runCli(args, overrides) {
   const summary = await runEval(parseCliArgs(args), overrides);
   console.log(renderMarkdown(summary));

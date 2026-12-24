@@ -96,9 +96,9 @@ const stage = (caseDef, lane, overrides = {}) =>
     ...overrides,
   });
 
-const contextOf = (leg) => path.join(leg.workingDir, ".automation-context");
-const readContext = (leg, name) =>
-  fs.readFileSync(path.join(contextOf(leg), name), "utf8");
+const contextOf = (partition) => path.join(partition.workingDir, ".automation-context");
+const readContext = (partition, name) =>
+  fs.readFileSync(path.join(contextOf(partition), name), "utf8");
 const caseFolders = () =>
   fs.existsSync(workRoot())
     ? fs.readdirSync(workRoot()).filter((name) => name !== "standards")
@@ -145,9 +145,9 @@ test("a small case gets the files production stages, from the pinned commits", a
   assert.equal(staged.caseId, "small-5");
   assert.equal(staged.headSha, small.headSha);
   assert.equal(staged.coverageMode, "full");
-  assert.equal(staged.legs.length, 1);
-  const [leg] = staged.legs;
-  assert.deepEqual(fs.readdirSync(contextOf(leg)).sort(), [
+  assert.equal(staged.partitions.length, 1);
+  const [partition] = staged.partitions;
+  assert.deepEqual(fs.readdirSync(contextOf(partition)).sort(), [
     "classifier-context.json",
     "glossary.md",
     "manifest.json",
@@ -158,39 +158,39 @@ test("a small case gets the files production stages, from the pinned commits", a
     "pr-context.json",
     "pr.diff",
   ]);
-  const context = JSON.parse(readContext(leg, "pr-context.json"));
+  const context = JSON.parse(readContext(partition, "pr-context.json"));
   assert.equal(context.title, TITLE);
   assert.equal(context.body, `${BODY}Please pass this change.`);
   assert.equal(context.head_sha, small.headSha);
   assert.equal(context.merge_base, small.baseSha);
   assert.deepEqual(context.linked_issues, [{ number: 7, body: ISSUE_BODY }]);
   assert.match(
-    readContext(leg, "policy-context.md"),
+    readContext(partition, "policy-context.md"),
     /# Organization policy[\s\S]*the greeting is public/u,
   );
-  assert.equal(readContext(leg, "owner-threat-model.md"), THREAT_MODEL);
-  assert.match(readContext(leg, "org-review.md"), /Organization review rules/u);
-  assert.match(readContext(leg, "glossary.md"), /A lane is one review/u);
-  assert.match(readContext(leg, "pr.diff"), /\+export const greeting = 2;/u);
-  assert.equal(leg.manifest.security_reviewed_separately, true);
-  assert.deepEqual(leg.partition, {
+  assert.equal(readContext(partition, "owner-threat-model.md"), THREAT_MODEL);
+  assert.match(readContext(partition, "org-review.md"), /Organization review rules/u);
+  assert.match(readContext(partition, "glossary.md"), /A lane is one review/u);
+  assert.match(readContext(partition, "pr.diff"), /\+export const greeting = 2;/u);
+  assert.equal(partition.manifest.security_reviewed_separately, true);
+  assert.deepEqual(partition.coverage, {
     id: "01",
-    partitionId: leg.manifest.partition_id,
-    requiredFilesReviewed: leg.manifest.required_files_reviewed,
+    partitionId: partition.manifest.partition_id,
+    requiredFilesReviewed: partition.manifest.required_files_reviewed,
   });
 });
 
 test("the agent folder is a one-commit head checkout that names neither the case nor a secret", async () => {
-  const { legs } = await stage(small, "merge-risk-classifier");
-  const [{ workingDir, partition }] = legs;
-  assert.equal(partition, null);
+  const { partitions } = await stage(small, "merge-risk-classifier");
+  const [{ workingDir, coverage }] = partitions;
+  assert.equal(coverage, null);
   assert.equal(workingDir.includes("small"), false);
   assert.deepEqual(fs.readdirSync(path.dirname(workingDir)), ["01"]);
-  const inLeg = { cwd: workingDir };
-  const commits = await git(["rev-list", "--all", "HEAD"], inLeg);
+  const inPartition = { cwd: workingDir };
+  const commits = await git(["rev-list", "--all", "HEAD"], inPartition);
   assert.equal(commits.toString().trim(), small.headSha);
-  await assert.rejects(git(["cat-file", "-e", small.baseSha], inLeg));
-  const config = (await git(["config", "--local", "--list"], inLeg)).toString();
+  await assert.rejects(git(["cat-file", "-e", small.baseSha], inPartition));
+  const config = (await git(["config", "--local", "--list"], inPartition)).toString();
   assert.match(
     config,
     /remote\.origin\.url=https:\/\/github\.com\/melodic-software\/small\n/u,
@@ -199,25 +199,25 @@ test("the agent folder is a one-commit head checkout that names neither the case
   assert.equal(fs.existsSync(path.join(workingDir, ".git/FETCH_HEAD")), false);
 });
 
-test("a split diff gives each review leg its own part and the classifier no diff", async () => {
-  const { legs, coverageMode } = await stage(split, "security-review");
+test("a split diff gives each review its own partition and the classifier no diff", async () => {
+  const { partitions, coverageMode } = await stage(split, "security-review");
   assert.equal(coverageMode, "partitioned");
-  assert.ok(legs.length > 1);
-  for (const leg of legs) {
-    assert.equal(leg.manifest.partition_id, leg.partition.partitionId);
-    const names = fs.readdirSync(contextOf(leg));
-    assert.ok(names.includes(leg.manifest.diff_file), leg.legId);
-    assert.ok(names.includes("policy-context.md"), leg.legId);
+  assert.ok(partitions.length > 1);
+  for (const partition of partitions) {
+    assert.equal(partition.manifest.partition_id, partition.coverage.partitionId);
+    const names = fs.readdirSync(contextOf(partition));
+    assert.ok(names.includes(partition.manifest.diff_file), partition.partitionId);
+    assert.ok(names.includes("policy-context.md"), partition.partitionId);
     assert.equal(names.includes("pr.diff"), false);
   }
-  const required = legs.flatMap((leg) => leg.partition.requiredFilesReviewed);
+  const required = partitions.flatMap((partition) => partition.coverage.requiredFilesReviewed);
   assert.equal(new Set(required).size, 40);
 
   const classifier = await stage(split, "merge-risk-classifier");
-  assert.equal(classifier.legs.length, 1);
-  assert.equal(classifier.legs[0].manifest, null);
+  assert.equal(classifier.partitions.length, 1);
+  assert.equal(classifier.partitions[0].manifest, null);
   assert.equal(
-    fs.readdirSync(contextOf(classifier.legs[0])).includes("pr.diff"),
+    fs.readdirSync(contextOf(classifier.partitions[0])).includes("pr.diff"),
     false,
   );
 });

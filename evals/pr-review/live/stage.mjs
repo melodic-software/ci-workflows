@@ -315,36 +315,36 @@ async function recordSecurityCoverage(env) {
   });
 }
 
-function planLegs(env, lane, matrix) {
+function planPartitions(env, lane, matrix) {
   if (lane === "merge-risk-classifier") {
-    return [{ legId: "01", partition: null, sources: [env.CONTEXT_DIR] }];
+    return [{ partitionId: "01", coverage: null, sources: [env.CONTEXT_DIR] }];
   }
   const { partitions } = readJson(
     path.join(env.CONTEXT_DIR, "partition-summary.json"),
   );
   return matrix.map(({ id, artifact }) => {
     const { partitionId, requiredFilesReviewed } = partitions.find(
-      (partition) => partition.id === id,
+      (entry) => entry.id === id,
     );
     const root =
       artifact === env.CONTEXT_ARTIFACT
         ? env.CONTEXT_DIR
         : env.PARTITIONS_OUT_DIR;
     return {
-      legId: id,
-      partition: { id, partitionId, requiredFilesReviewed },
+      partitionId: id,
+      coverage: { id, partitionId, requiredFilesReviewed },
       sources: [root, path.join(root, id)].filter((dir) => fs.existsSync(dir)),
     };
   });
 }
 
-async function checkoutLeg(git, env, { repo, workingDir, sources }) {
+async function checkoutPartition(git, env, { repo, workingDir, sources }) {
   await initRepository(git, { dir: workingDir, repo });
-  const inLeg = { cwd: workingDir };
+  const inPartition = { cwd: workingDir };
   const source = pathToFileURL(env.GITHUB_WORKSPACE).href;
   await git(
     ["fetch", "--quiet", "--no-tags", "--depth=1", source, HEAD_REF],
-    inLeg,
+    inPartition,
   );
   await checkoutDetached(git, workingDir, env.HEAD_SHA);
   fs.rmSync(path.join(workingDir, ".git/FETCH_HEAD"));
@@ -366,21 +366,20 @@ async function stageInto(caseDir, caseDef, { lane, git, standardsRoot, api }) {
   const { coverageMode, matrix } = await partitionDiff(git, env);
   await stageReviewRules(git, env);
   await recordSecurityCoverage(env);
-  const legs = [];
-  for (const { legId, partition, sources } of planLegs(env, lane, matrix)) {
-    const workingDir = path.join(caseDir, legId);
-    const manifest = await checkoutLeg(git, env, {
+  const partitions = [];
+  for (const { partitionId, coverage, sources } of planPartitions(env, lane, matrix)) {
+    const workingDir = path.join(caseDir, partitionId);
+    const manifest = await checkoutPartition(git, env, {
       repo: caseDef.repo,
       workingDir,
       sources,
     });
-    legs.push({ legId, workingDir, partition, manifest });
+    partitions.push({ partitionId, workingDir, coverage, manifest });
   }
   fs.rmSync(stagingDir, { recursive: true });
-  return { caseId: caseDef.id, headSha: caseDef.headSha, legs, coverageMode };
+  return { caseId: caseDef.id, headSha: caseDef.headSha, partitions, coverageMode };
 }
 
-/** Each call makes a new folder under `workRoot`; the caller deletes it after the run. */
 export async function stageCase(
   caseDef,
   { lane, workRoot, token, fetchImpl = fetch, git = runGit },

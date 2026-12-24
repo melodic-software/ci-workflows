@@ -7,8 +7,8 @@ import { writeGithubOutputs } from "#automation-core/runtime";
 const payload = JSON.parse(process.env.AUTOMATION_PAYLOAD_JSON);
 const planFile = process.env.FAKE_ADAPTER_PLAN;
 const plan = JSON.parse(fs.readFileSync(planFile, "utf8"));
-const legKey = `${payload.stage}:${path.basename(payload.workingDir)}`;
-const key = plan[legKey] ? legKey : payload.stage;
+const partitionKey = `${payload.stage}:${path.basename(payload.workingDir)}`;
+const key = plan[partitionKey] ? partitionKey : payload.stage;
 fs.appendFileSync(`${planFile}.calls`, `${JSON.stringify({ key, payload })}\n`);
 const calls = fs
   .readFileSync(`${planFile}.calls`, "utf8")

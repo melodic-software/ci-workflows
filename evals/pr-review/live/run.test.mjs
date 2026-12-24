@@ -69,9 +69,9 @@ const readLines = (file) =>
         .map((line) => JSON.parse(line))
     : [];
 
-function fakeStage(item, workRoot, legIds = ["01"]) {
-  const legs = legIds.map((legId) => {
-    const workingDir = path.join(workRoot, `${item.id}-${legId}`);
+function fakeStage(item, workRoot, partitionIds = ["01"]) {
+  const partitions = partitionIds.map((partitionId) => {
+    const workingDir = path.join(workRoot, `${item.id}-${partitionId}`);
     const context = path.join(workingDir, ".automation-context");
     fs.mkdirSync(context, { recursive: true });
     fs.writeFileSync(
@@ -82,13 +82,13 @@ function fakeStage(item, workRoot, legIds = ["01"]) {
       coverage_mode: "full",
       required_files_reviewed: [item.defect?.path ?? "src/a.js"],
     };
-    return { legId, workingDir, partition: null, manifest };
+    return { partitionId, workingDir, coverage: null, manifest };
   });
-  return { caseId: item.id, headSha: HEAD, legs, coverageMode: "full" };
+  return { caseId: item.id, headSha: HEAD, partitions, coverageMode: "full" };
 }
 
 function setUp(t, plan, setup = {}) {
-  const { lane = "code-review", legsOf, cases = CASES } = setup;
+  const { lane = "code-review", partitionsOf, cases = CASES } = setup;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "live-run-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const planFile = path.join(dir, "plan.json");
@@ -107,7 +107,7 @@ function setUp(t, plan, setup = {}) {
 
   async function stageCase(item, { workRoot }) {
     staged.push(item);
-    return fakeStage(item, workRoot, legsOf?.(item));
+    return fakeStage(item, workRoot, partitionsOf?.(item));
   }
 
   const run = (options = {}, deps = {}) =>
@@ -174,7 +174,23 @@ test("a live run scores both labels and leaves its artifacts", async (t) => {
     "summary.json",
     "summary.md",
     "traces",
+    "transcripts.jsonl",
   ]);
+  const transcripts = fs.readFileSync(
+    path.join(lane.outDir, "transcripts.jsonl"),
+    "utf8",
+  );
+  assert.deepEqual(
+    [...transcripts.matchAll(/"call":"([^"]+)"/gu)].map(([, call]) => call),
+    [
+      "bug-r1/judge/attempt-1",
+      "bug-r1/partition-01/attempt-1",
+      "bug-r2/judge/attempt-1",
+      "bug-r2/partition-01/attempt-1",
+      "clean-r1/partition-01/attempt-1",
+      "clean-r2/partition-01/attempt-1",
+    ],
+  );
   assert.deepEqual(fs.readdirSync(path.join(lane.outDir, "traces")).sort(), [
     "bug-r1",
     "bug-r2",
@@ -200,7 +216,7 @@ test("a clean case and a review without findings need no judge", async (t) => {
   assert.ok(!lane.calls().includes(JUDGE));
 });
 
-test("both legs of a split diff make one run", async (t) => {
+test("both partitions of a split diff make one run", async (t) => {
   const lane = setUp(
     t,
     {
@@ -211,11 +227,11 @@ test("both legs of a split diff make one run", async (t) => {
       "code-review:clean-01": [PASS],
       [JUDGE]: [judgeSays(true, 2)],
     },
-    { legsOf: ({ id }) => (id === "bug" ? ["01", "02"] : ["01"]) },
+    { partitionsOf: ({ id }) => (id === "bug" ? ["01", "02"] : ["01"]) },
   );
   await lane.run();
   const row = lane.results().find(({ caseId }) => caseId === "bug");
-  assert.equal(row.findings, 2);
+  assert.equal(row.findings.length, 2);
   assert.deepEqual(row.verdicts, ["pass", "changes-requested"]);
   assert.equal(row.usage.inputTokens, 20);
   assert.deepEqual(row.scores, { judge: 1, location: 1 });
@@ -561,7 +577,7 @@ test("bad arguments are refused", () => {
 
 test("calls that wait for a slot do not start after a usage limit", async (t) => {
   let calls = 0;
-  const { run } = setUp(t, {}, { legsOf: () => ["01", "02", "03", "04"] });
+  const { run } = setUp(t, {}, { partitionsOf: () => ["01", "02", "03", "04"] });
   const summary = await run(
     { cases: ["bug"] },
     {

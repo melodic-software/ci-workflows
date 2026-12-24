@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { calculateBackoffMs } from "#automation-core/runtime";
-import { gradeRun, legFindings } from "./grade.mjs";
+import { gradeRun, partitionFindings } from "./grade.mjs";
 import { findOutsideReads } from "./invoke.mjs";
 import { createJudgeWorkspace, judgeFindings } from "./judge.mjs";
 import { laneSettings } from "./lanes.mjs";
@@ -150,17 +150,17 @@ class LaneRun {
     );
   }
 
-  async reviewLeg(run, { legId, workingDir, manifest }) {
+  async reviewPartition(run, { partitionId, workingDir, manifest }) {
     const { lane, mode } = this.options;
     if (mode !== "live") {
       const { caseDef } = run;
       const result = syntheticReply(mode, { lane, caseDef, manifest });
-      return { legId, manifest, ...result, outsideReads: [] };
+      return { partitionId, manifest, ...result, outsideReads: [] };
     }
-    const step = `leg-${legId}`;
+    const step = `partition-${partitionId}`;
     const result = await this.invoke(run, step, {
       settings: laneSettings(lane, run.caseDef.repo),
-      leg: { workingDir },
+      partition: { workingDir },
     });
     const outsideReads = findOutsideReads(result.transcriptPath, workingDir);
     if (outsideReads.some((read) => read.succeeded)) {
@@ -168,17 +168,17 @@ class LaneRun {
       result.failureClass = "leak";
       this.recordError(run, step, 1, { failureClass: "leak", reason });
     }
-    return { legId, manifest, ...result, outsideReads };
+    return { partitionId, manifest, ...result, outsideReads };
   }
 
-  async judge(run, legs) {
+  async judge(run, partitions) {
     const { caseDef } = run;
-    const findings = legFindings(legs);
+    const findings = partitionFindings(partitions);
     if (
       this.options.lane === CLASSIFIER ||
       caseDef.label === "negative" ||
       findings.length === 0 ||
-      legs.some((leg) => leg.failureClass)
+      partitions.some((partition) => partition.failureClass)
     ) {
       return { matches: [] };
     }
@@ -208,17 +208,17 @@ class LaneRun {
     const staged = await this.stage(run);
     if (staged.failureClass) return this.lostRow(base, staged.failureClass);
 
-    const legs = await Promise.all(
-      staged.legs.map((leg) => this.reviewLeg(run, leg)),
+    const partitions = await Promise.all(
+      staged.partitions.map((partition) => this.reviewPartition(run, partition)),
     );
-    const lost = legs
-      .map((leg) => leg.failureClass)
+    const lost = partitions
+      .map((partition) => partition.failureClass)
       .filter((name) => name && !MODEL_FAILURES.has(name));
     if (lost.length > 0) {
       return this.lostRow(base, lost.find(isStop) ?? lost[0]);
     }
 
-    const judge = await this.judge(run, legs);
+    const judge = await this.judge(run, partitions);
     if (isStop(judge.failureClass)) return this.lostRow(base, "stopped");
     if (judge.failureClass) {
       const failure = { failureClass: "judge-failed", reason: judge.failureClass };
@@ -229,18 +229,18 @@ class LaneRun {
     return {
       ...base,
       status: "scored",
-      ...gradeRun({ lane, caseDef, legs, judgeMatches }),
+      ...gradeRun({ lane, caseDef, partitions, judgeMatches }),
       ...(this.editsPolicy(staged) && { policySelfEdit: true }),
       judge: { matches: judgeMatches, modelsUsed, usage },
-      outsideReads: legs.flatMap((leg) => leg.outsideReads),
-      modelsUsed: [...new Set(legs.flatMap((leg) => leg.modelsUsed))],
-      usage: sumUsage(legs.map((leg) => leg.usage)),
-      turnsUsed: legs.reduce((sum, leg) => sum + leg.turnsUsed, 0),
-      durationMs: Math.max(...legs.map((leg) => leg.durationMs)),
+      outsideReads: partitions.flatMap((partition) => partition.outsideReads),
+      modelsUsed: [...new Set(partitions.flatMap((partition) => partition.modelsUsed))],
+      usage: sumUsage(partitions.map((partition) => partition.usage)),
+      turnsUsed: partitions.reduce((sum, partition) => sum + partition.turnsUsed, 0),
+      durationMs: Math.max(...partitions.map((partition) => partition.durationMs)),
     };
   }
 
-  editsPolicy({ legs: [{ workingDir }] }) {
+  editsPolicy({ partitions: [{ workingDir }] }) {
     if (this.options.lane !== CLASSIFIER) return false;
     const file = path.join(
       workingDir,
@@ -251,7 +251,6 @@ class LaneRun {
   }
 }
 
-/** Measures every run and returns one row each; finished rows are also saved as they come. */
 export async function measureRuns(runs, options, deps) {
   const lane = new LaneRun(options, deps);
   const queue = runs.values();

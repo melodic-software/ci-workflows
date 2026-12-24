@@ -89,6 +89,7 @@ jobs:
 
   select-live-review-evals:
     name: Select Live Review Evals
+    if: ${{ github.event_name != 'pull_request' || github.event.sender.type == 'User' }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
@@ -122,7 +123,7 @@ jobs:
   run-live-review-evals:
     name: Run Live Review Evals (${{ matrix.lane }})
     needs: select-live-review-evals
-    if: ${{ needs.select-live-review-evals.outputs.lanes != '[]' }}
+    if: ${{ vars.CLAUDE_EVALS_DISABLED == 'false' && needs.select-live-review-evals.outputs.lanes != '[]' }}
     strategy:
       fail-fast: false
       matrix:
@@ -183,19 +184,12 @@ jobs:
           retention-days: 30
           if-no-files-found: warn
           overwrite: false
-      - name: Scan live eval transcripts
-        id: scan-traces
-        if: ${{ always() }}
-        uses: $/.github/actions/scan-upload
+      - name: Upload sealed live eval transcripts
+        if: ${{ always() && vars.LANE_TRANSCRIPT_PUBLIC_KEY != '' }}
+        continue-on-error: true
+        uses: $/.github/actions/upload-lane-transcript
         with:
-          path: ${{ runner.temp }}/live-eval/traces/
-          hide-trace-ids: 'true'
-      - name: Upload live eval transcripts
-        if: ${{ always() && steps.scan-traces.outputs.clean == 'true' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: live-review-traces-${{ matrix.lane }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/live-eval/traces/
-          retention-days: 7
-          if-no-files-found: warn
-          overwrite: false
+          execution-file: ${{ runner.temp }}/live-eval/transcripts.jsonl
+          transcript-format: jsonl
+          public-key: ${{ vars.LANE_TRANSCRIPT_PUBLIC_KEY }}
+          job-id: live-review-eval-${{ matrix.lane }}

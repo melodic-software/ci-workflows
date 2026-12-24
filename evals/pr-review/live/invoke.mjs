@@ -14,14 +14,14 @@ const LIMIT_CLASS_BY_STOP_REASON = Object.freeze({
   "budget-exhausted": "credit-stop",
 });
 
-function buildPayload(settings, leg, outputDir) {
+function buildPayload(settings, partition, outputDir) {
   return {
     providerId: "anthropic",
     harness: "claude-code",
     credentialKind: "subscription",
     promptPath: settings.promptPath,
     jsonSchemaPath: settings.schemaPath,
-    workingDir: leg.workingDir,
+    workingDir: partition.workingDir,
     stage: settings.stage,
     model: settings.model,
     effort: settings.effort,
@@ -90,7 +90,7 @@ function readJson(file) {
 
 export async function invokeAdapter({
   settings,
-  leg,
+  partition,
   outputDir,
   env,
   signal,
@@ -112,7 +112,7 @@ export async function invokeAdapter({
           AUTOMATION_COMMAND: "invoke-agent-adapter",
           AUTOMATION_STAGE: settings.stage,
           AUTOMATION_PAYLOAD_JSON: JSON.stringify(
-            buildPayload(settings, leg, outputDir),
+            buildPayload(settings, partition, outputDir),
           ),
         },
       });

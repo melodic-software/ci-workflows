@@ -22,16 +22,16 @@ function matchesLocation(finding, { path, lineStart, lineEnd }) {
   );
 }
 
-export function legFindings(legs) {
-  return legs.flatMap((leg) => leg.structuredOutput?.findings ?? []);
+export function partitionFindings(partitions) {
+  return partitions.flatMap((partition) => partition.structuredOutput?.findings ?? []);
 }
 
-function reviewLeg(lane, headSha, { legId, manifest, structuredOutput }) {
+function reviewPartition(lane, headSha, { partitionId, manifest, structuredOutput }) {
   const required = manifest.required_files_reviewed;
   const check = (data) =>
     validatePartitionReviewOutput({
       lane,
-      partition: { partitionId: legId, requiredFilesReviewed: required },
+      partition: { partitionId, requiredFilesReviewed: required },
       entry: { data: { ...structuredOutput, ...data } },
       headSha,
       expectedCoverageMode: manifest.coverage_mode,
@@ -48,21 +48,21 @@ function reviewLeg(lane, headSha, { legId, manifest, structuredOutput }) {
   };
 }
 
-function gradeReview({ lane, caseDef, legs, judgeMatches }) {
-  const reviews = legs.map((leg) => reviewLeg(lane, caseDef.headSha, leg));
+function gradeReview({ lane, caseDef, partitions, judgeMatches }) {
+  const reviews = partitions.map((partition) => reviewPartition(lane, caseDef.headSha, partition));
   const blocked = reviews.some((review) => review.blocked);
   const facts = {
     modelFailure: "",
     blocked,
     coverageMiss: reviews.flatMap((review) => review.coverageMiss),
-    verdicts: legs.map((leg) => leg.structuredOutput.verdict),
-    findings: legFindings(legs).length,
+    verdicts: partitions.map((partition) => partition.structuredOutput.verdict),
+    findings: partitionFindings(partitions),
   };
   if (caseDef.label === "negative") {
     return { ...facts, scores: sameScore(!blocked) };
   }
   const judgeMatch = judgeMatches.some((match) => match.sameDefect);
-  const locationMatch = legFindings(legs).some((finding) =>
+  const locationMatch = partitionFindings(partitions).some((finding) =>
     matchesLocation(finding, caseDef.defect),
   );
   const scores = { judge: Number(judgeMatch), location: Number(locationMatch) };
@@ -80,9 +80,9 @@ function gradeReview({ lane, caseDef, legs, judgeMatches }) {
   };
 }
 
-function gradeClassifier({ caseDef, legs }) {
+function gradeClassifier({ caseDef, partitions }) {
   const params = { expectedHeadSha: caseDef.headSha };
-  const [{ structuredOutput: rawOutput }] = legs;
+  const [{ structuredOutput: rawOutput }] = partitions;
   const validation = validateSemanticClassifierOutput({
     ...params,
     raw: rawOutput,
@@ -109,16 +109,16 @@ function missForBothLabels(failureClass, reason) {
   return { modelFailure: failureClass, reason, scores: sameScore(0) };
 }
 
-export function gradeRun({ lane, caseDef, legs, judgeMatches = [] }) {
-  const failed = legs.find(({ failureClass }) => failureClass);
+export function gradeRun({ lane, caseDef, partitions, judgeMatches = [] }) {
+  const failed = partitions.find(({ failureClass }) => failureClass);
   if (lane === "merge-risk-classifier") {
     return failed
-      ? missForBothLabels(failed.failureClass, failed.legId)
-      : gradeClassifier({ caseDef, legs });
+      ? missForBothLabels(failed.failureClass, failed.partitionId)
+      : gradeClassifier({ caseDef, partitions });
   }
-  if (!failed) return gradeReview({ lane, caseDef, legs, judgeMatches });
+  if (!failed) return gradeReview({ lane, caseDef, partitions, judgeMatches });
   return {
-    ...missForBothLabels(failed.failureClass, failed.legId),
+    ...missForBothLabels(failed.failureClass, failed.partitionId),
     ...(caseDef.label === "positive" &&
       caseDef.verdictAgreed && { defectBlocked: sameScore(0) }),
   };

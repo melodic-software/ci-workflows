@@ -62,7 +62,7 @@ export async function judgeFindings({
   fs.writeFileSync(promptPath, buildJudgePrompt(defect, findings));
   const result = await invoke({
     settings: judgeSettings(promptPath),
-    leg: { workingDir },
+    partition: { workingDir },
   });
   const matches = result.structuredOutput?.matches ?? [];
   return {

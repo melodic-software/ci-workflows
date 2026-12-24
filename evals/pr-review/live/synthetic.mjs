@@ -42,7 +42,6 @@ function reviewOutput(lane, { headSha, defect }, manifest, reports) {
   };
 }
 
-/** Stands in for the model: right on every case, blind to every defect, or broken. */
 export function syntheticReply(mode, { lane, caseDef, manifest }) {
   if (mode === "error") {
     return { ...DONE, outcome: "failure", failureClass: "auth" };

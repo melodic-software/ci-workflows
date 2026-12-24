@@ -27,7 +27,7 @@ function invokeFake(t, reply, options = {}) {
   fs.writeFileSync(planFile, JSON.stringify({ "code-review": [reply] }));
   return invokeAdapter({
     settings: SETTINGS,
-    leg: { workingDir: dir },
+    partition: { workingDir: dir },
     outputDir: path.join(dir, "out"),
     env: { FAKE_ADAPTER_PLAN: planFile },
     cliPath: FAKE_ADAPTER,
@@ -237,7 +237,7 @@ test("the production adapter takes each lane's settings up to the credential", a
     const settings = laneSettings(lane, "ci-workflows");
     const { failureClass } = await invokeAdapter({
       settings,
-      leg: { workingDir: dir },
+      partition: { workingDir: dir },
       outputDir: path.join(dir, lane),
       env: { PATH: process.env.PATH },
     });
