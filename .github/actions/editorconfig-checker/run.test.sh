@@ -15,9 +15,13 @@ default_of() {
 }
 
 version="$(default_of version)"
-env BIN=editorconfig-checker ARCHIVE_MEMBER=editorconfig-checker SHA256="$(default_of sha256)" \
-  URL="https://github.com/editorconfig-checker/editorconfig-checker/releases/download/v$version/editorconfig-checker-linux-amd64.tar.gz" \
-  RUNNER_OS=Linux RUNNER_ARCH=X64 GITHUB_PATH="$temporary_directory/github-path" \
+runner_arch=X64
+[[ "$(uname -m)" != aarch64 ]] || runner_arch=ARM64
+release="https://github.com/editorconfig-checker/editorconfig-checker/releases/download/v$version/editorconfig-checker-linux"
+env BIN=editorconfig-checker ARCHIVE_MEMBER=editorconfig-checker \
+  SHA256="$(default_of sha256)" URL="$release-amd64.tar.gz" \
+  SHA256_ARM64="$(sed -n '/^        SHA256_ARM64: /{s///p;q;}' "$action_directory/action.yml")" URL_ARM64="$release-arm64.tar.gz" \
+  RUNNER_OS=Linux RUNNER_ARCH="$runner_arch" GITHUB_PATH="$temporary_directory/github-path" \
   bash "$action_directory/../_shared/install-release.sh" >/dev/null
 
 failures=0
