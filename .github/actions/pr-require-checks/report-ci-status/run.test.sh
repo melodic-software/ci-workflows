@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 script_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 aggregate_script="$script_directory/../aggregate-results/run.sh"

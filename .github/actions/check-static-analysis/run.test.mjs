@@ -866,7 +866,7 @@ test("probe-tools.sh requests on-demand Go only when golangci is active, go.mod 
   fs.mkdirSync(noGoBinDir, { recursive: true });
   const bashBin = resolveBinary("bash");
   fs.symlinkSync(process.execPath, path.join(noGoBinDir, "node"));
-  for (const name of ["bash", "dirname", "git", "grep", "head"]) {
+  for (const name of ["bash", "dirname", "git", "grep"]) {
     fs.symlinkSync(resolveBinary(name), path.join(noGoBinDir, name));
   }
   const runProbe = (envOverrides) => {
@@ -918,6 +918,25 @@ test("probe-tools.sh requests on-demand Go only when golangci is active, go.mod 
     });
     assert.match(preinstalledGo, /^needs-go=false$/mu);
     assert.match(preinstalledGo, /^go-mod-path=$/mu);
+
+    const moduleBlob = execFileSync("git", ["rev-parse", ":tools/statusline/go.mod"], {
+      cwd: dir,
+      env: gitEnv,
+      encoding: "utf8",
+    }).trim();
+    const moreModulesThanAPipeHolds = Array.from(
+      { length: 6000 },
+      (_, index) =>
+        `100644 ${moduleBlob}\tmodules/service-${String(index).padStart(4, "0")}/go.mod\n`,
+    ).join("");
+    execFileSync("git", ["update-index", "--add", "--index-info"], {
+      cwd: dir,
+      env: gitEnv,
+      input: moreModulesThanAPipeHolds,
+    });
+    const firstOfMany = runProbe({ PATH: noGoBinDir });
+    assert.match(firstOfMany, /^needs-go=true$/mu);
+    assert.match(firstOfMany, /^go-mod-path=modules\/service-0000\/go\.mod$/mu);
 
     fs.writeFileSync(path.join(dir, "go.mod"), "module example.com/root\n\ngo 1.24.0\n");
     execFileSync("git", ["add", "go.mod"], { cwd: dir, env: gitEnv });
