@@ -126,10 +126,7 @@ export const STANDARDS_READING_CHECKS = [
   "psscriptanalyzer",
 ] as const;
 
-const CHECK_TOGGLE_KEYS: ReadonlySet<string> = new Set([
-  ...CHECK_TOGGLES.map(camelToKebab),
-  "check-jsonschema",
-]);
+const CHECK_TOGGLE_KEYS: ReadonlySet<string> = new Set(CHECK_TOGGLES.map(camelToKebab));
 
 const MODE_KEYS = [
   "max-file-lines-mode",
@@ -157,8 +154,6 @@ const STRING_DEFAULTS: Readonly<Record<string, string>> = {
   "comment-lint-scope": "diff",
   "comment-lint-max-findings": "",
   "lychee-offline-exclude": "",
-  "check-jsonschema-files": "",
-  "check-jsonschema-builtin-schema": "",
   "managed-files-guard-standards-ref": "main",
   "zizmor-paths": ".",
   "zizmor-fail-on-severity": "low",
@@ -267,7 +262,14 @@ function camelToKebab(name: string): string {
   return name.replace(/[A-Z]/gu, (ch) => `-${ch.toLowerCase()}`);
 }
 
-const WORKFLOW_AUDIT = "zizmor";
+const CALLER_ONLY_OPTIONS: ReadonlySet<string> = new Set([
+  "managed-files-guard",
+  "managed-files-guard-standards-ref",
+  "zizmor",
+  "zizmor-fail-on-severity",
+  "zizmor-paths",
+  "zizmor-require-lockfile",
+]);
 
 function normalizeKey(rawKey: string): string {
   const kebab = camelToKebab(rawKey);
@@ -431,14 +433,15 @@ function parseJsonLayer(
 function extractRepositoryLayer(
   doc: Readonly<Record<string, unknown>> | undefined,
 ): Record<string, unknown> {
-  const layer = extractAutomationLayer(doc);
-  delete layer[WORKFLOW_AUDIT];
-  return layer;
+  return Object.fromEntries(
+    Object.entries(extractAutomationLayer(doc)).filter(([key]) => !CALLER_ONLY_OPTIONS.has(key)),
+  );
 }
 
 function listRepositorySwitches(doc: Readonly<Record<string, unknown>> | undefined): string[] {
   return listUnexplainedSwitches(doc).filter(
-    (setting) => normalizeKey(setting.slice(setting.lastIndexOf(".") + 1)) !== WORKFLOW_AUDIT,
+    (setting) =>
+      !CALLER_ONLY_OPTIONS.has(normalizeKey(setting.slice(setting.lastIndexOf(".") + 1))),
   );
 }
 

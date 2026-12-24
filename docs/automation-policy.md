@@ -99,7 +99,7 @@ The reviews read the file only from the default branch, whatever branch the pull
 
 Limits: text in these files is trusted, so it can contradict the fixed rules, and it is only as safe as the protection of the default branch. The Codex fallback does not read these prompts. A section can only be renamed or removed here after the repositories that use it stop doing so. For rules that are not a change of the prompt, use `REVIEW.md` or `docs/review/policy.md`.
 
-**Configuration schemas:** `run-checks` always validates `automation.json` against `schemas/v1/automation.schema.json`, and `.github/dependabot.yml` when it exists. It also loads `automation.json` as the automation lanes do, because the loader has rules that the schema does not, such as `workAdmission.highWater` not being lower than `lowWater`. No setting turns this off. `checkJsonschemaFiles` is only for other files.
+**Configuration schemas:** `run-checks` always validates `automation.json` against `schemas/v1/automation.schema.json`, and `.github/dependabot.yml` when it exists. It also loads `automation.json` as the automation lanes do, because the loader has rules that the schema does not, such as `workAdmission.highWater` not being lower than `lowWater`. No setting turns this off.
 
 **Runner policy:** `run-checks` runs the runner policy of `melodic-software/standards` in every private repository and in any repository with `.github/runner-policy.json`, when a file under `.github`, an action or `automation.json` changes. It reads the workflows and the repository's own `.github/actions`, and checks what they pass to and read from shared workflows and actions. It fails on a finding, and no setting turns it off. The content of `.github/runner-policy.json` is not read.
 
@@ -113,7 +113,7 @@ On `pull_request` and `merge_group`, `resolve-run-checks-options` also reads `au
 
 - A check runs if either side enables it, and the stricter of the two modes applies.
 - An exclusion counts only when both sides list it. A `:(exclude)` path also counts when it lies inside a folder the base excludes, so it can be narrowed at once. A file glob can be added but not removed. A `!glob` in `typosExclude` counts when either side lists it. Entries of a tool's `exclude` are compared by `glob` and `rule`, and an entry can be narrowed to one `rule` at once; when the base branch has no config file, the change's own entries without a `rule` apply, except those of `psscriptanalyzer`.
-- The comment-lint ceiling can only fall. The comment-lint scope, the JSON schema, the zizmor paths and the managed-files ref come from the base.
+- The comment-lint ceiling can only fall. The comment-lint scope comes from the base.
 - The ceilings in `.github/static-analysis-ratchets.json` also take the stricter side.
 - A check the base leaves off takes all its settings from the change that turns it on.
 - A check found from a config file (`tsc` from `tsconfig.json`, `pyright` from `pyrightconfig.json`, `dotnet-format` from `global.json`) cannot be ended by removing that file: the run fails while a file that the check reads stays. To end the check, first merge its switch-off while the config file is still there, then remove the file. When no such file is left, the check stops and the run prints a notice.
@@ -135,7 +135,6 @@ To change a setting that is held, merge that edit alone first: it is judged by t
 
 - Moving an excluded file: add the new exclusion and keep the old one, then move the file, then remove the old one.
 - Narrowing any other exclusion: keep the broad entry beside the narrow one, then remove it.
-- Deleting the files that `check-jsonschema` validates: switch it off, then delete them.
 
 ### A change must work for every current caller
 

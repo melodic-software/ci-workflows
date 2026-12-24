@@ -14,7 +14,6 @@ export const DEFAULT_PARALLEL_CHECK_IDS: readonly string[] = Object.freeze([
   "eol-renormalize",
   "comment-hygiene",
   "lychee-offline",
-  "check-jsonschema",
   "max-file-lines",
   "policy-ratchets",
   "osv-scanner",

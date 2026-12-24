@@ -175,15 +175,6 @@ jobs:
             uses: $/.github/actions/check-comment-markers
             with:
               exclude: ${{ steps.opts.outputs.comment-hygiene-exclude }}
-          - name: Validate against JSON schema
-            id: check_jsonschema
-            if: ${{ steps.opts.outputs.check-jsonschema == 'true' && steps.opts.outputs.check-jsonschema-files != '' && !contains(steps.detect.outputs.skipped, ',check-jsonschema,') }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/check-jsonschema
-            with:
-              files: ${{ steps.opts.outputs.check-jsonschema-files }}
-              builtin-schema: ${{ steps.opts.outputs.check-jsonschema-builtin-schema }}
           - name: Check estate extras
             id: estate_extras
             if: ${{ !cancelled() }}

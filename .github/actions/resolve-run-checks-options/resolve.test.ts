@@ -59,7 +59,6 @@ test("defaults enable standard checks, keep opt-in checks disabled, and emit sta
     assert.equal(out["markdown-globs"], "**/*.md");
     assert.equal(out["markdown-extra-globs"], "");
     assert.equal(out["shell-globs"], "");
-    assert.equal(out["check-jsonschema"], "false");
     assert.equal(out["zizmor-paths"], ".");
     assert.equal(out["zizmor-require-lockfile"], "when-eligible");
     assert.equal(out["workflow-policies"], "enforcing");
@@ -226,8 +225,6 @@ test("precedence enforces options-json > automation.json > default and resolves 
             markdownExtraGlobs: ["docs/extra.md.tmpl"],
             shellGlobs: ["dot_bashrc", "dot_profile"],
             shellExtraExcludeCodes: "SC2034",
-            checkJsonschema: true,
-            checkJsonschemaFiles: "automation.json",
             maxFileLinesMode: "enforcing",
             tombi: false,
             yamllintMode: "enforcing",
@@ -259,8 +256,6 @@ test("precedence enforces options-json > automation.json > default and resolves 
         "extra-globs": "dot_bashrc\ndot_profile",
         "extra-exclude-codes": "SC2034",
       });
-      assert.equal(fromAuto["check-jsonschema"], "true");
-      assert.equal(fromAuto["check-jsonschema-files"], "automation.json");
       assert.equal(fromAuto["max-file-lines-mode"], "enforcing");
       assert.equal(
         fromAuto["policy-ratchets-mode"],
@@ -346,6 +341,35 @@ test("no automation.json spelling turns the workflow audit off", () => {
       assert.deepEqual(unexplainedSwitches, [], JSON.stringify(checks));
     });
   }
+});
+
+test("only the calling workflow sets the options that the automation.json schema refuses", () => {
+  const options = {
+    managedFilesGuard: true,
+    managedFilesGuardStandardsRef: "other-branch",
+    zizmorPaths: "docs",
+    zizmorFailOnSeverity: "never",
+    zizmorRequireLockfile: "false",
+  };
+  const automation = JSON.stringify({ schemaVersion: 1, checks: { runChecks: options } });
+  withTempRepo({ "automation.json": automation }, (dir) => {
+    const settings = { rootDir: dir, checkDefaults: CHECK_DEFAULTS_FIXTURE };
+    const fromFile = resolveRunChecksOptions(settings);
+    const fromOptions = resolveRunChecksOptions({
+      ...settings,
+      optionsJson: JSON.stringify(options),
+    });
+    for (const [key, byDefault, fromCaller] of [
+      ["managed-files-guard", "false", "true"],
+      ["managed-files-guard-standards-ref", "main", "other-branch"],
+      ["zizmor-paths", ".", "docs"],
+      ["zizmor-fail-on-severity", "low", "never"],
+      ["zizmor-require-lockfile", "when-eligible", "false"],
+    ] as const) {
+      assert.equal(fromFile[key], byDefault, key);
+      assert.equal(fromOptions[key], fromCaller, key);
+    }
+  });
 });
 
 test("typos and editorconfig options stay empty by default and reach their actions when set", () => {

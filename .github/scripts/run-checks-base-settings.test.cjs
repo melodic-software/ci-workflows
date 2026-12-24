@@ -58,11 +58,10 @@ test("a static-analysis tool switched off in the change reaches its runner switc
 });
 
 test("a change that deletes automation.json is judged by the base settings", async () => {
-  const { outputs } = await resolveChange(
-    runChecks({ checkJsonschema: true, ruffMode: "enforcing" }),
-    { "automation.json": null },
-  );
-  assert.equal(outputs["check-jsonschema"], "true");
+  const { outputs } = await resolveChange(runChecks({ shfmt: true, ruffMode: "enforcing" }), {
+    "automation.json": null,
+  });
+  assert.equal(outputs.shfmt, "true");
   assert.equal(outputs["ruff-mode"], "enforcing");
 });
 
@@ -265,32 +264,11 @@ test("an unset comment ceiling is no limit while the base lints only the change"
   }
 });
 
-test("the workflow audit's options can tighten but not loosen", async () => {
-  for (const [option, key, looser, stricter] of [
-    ["zizmorFailOnSeverity", "zizmor-fail-on-severity", "never", "high"],
-    ["zizmorFailOnSeverity", "zizmor-fail-on-severity", "high", "low"],
-    ["zizmorRequireLockfile", "zizmor-require-lockfile", "false", "when-eligible"],
-    ["zizmorRequireLockfile", "zizmor-require-lockfile", "when-eligible", "true"],
-    ["workflowPolicies", "workflow-policies", "advisory", "enforcing"],
-  ]) {
-    const loose = runChecks({ [option]: looser });
-    const strict = runChecks({ [option]: stricter });
-    assert.equal(await changedOutput(key, loose, strict), stricter);
-    assert.equal(await changedOutput(key, strict, loose), stricter);
-  }
-});
-
-test("options that have no stricter side come from the base", async () => {
-  const { outputs } = await resolveChange(
-    runChecks({ managedFilesGuard: true }),
-    runChecks({
-      zizmorPaths: "docs",
-      managedFilesGuard: true,
-      managedFilesGuardStandardsRef: "old-branch",
-    }),
-  );
-  assert.equal(outputs["zizmor-paths"], ".");
-  assert.equal(outputs["managed-files-guard-standards-ref"], "main");
+test("the mode of the workflow policies can tighten but not loosen", async () => {
+  const advisory = runChecks({ workflowPolicies: "advisory" });
+  const enforcing = runChecks({ workflowPolicies: "enforcing" });
+  assert.equal(await changedOutput("workflow-policies", advisory, enforcing), "enforcing");
+  assert.equal(await changedOutput("workflow-policies", enforcing, advisory), "enforcing");
 });
 
 test("a check the base leaves off starts with the change's own settings", async () => {
@@ -427,68 +405,29 @@ test("a removed tsconfig.json only blocks on files covered by its files, include
   }
 });
 
-test("the JSON schema check cannot be dropped by moving or deleting its files", async () => {
-  const dependabot = {
-    checkJsonschema: true,
-    checkJsonschemaFiles: ".github/dependabot.yml",
-    checkJsonschemaBuiltinSchema: "vendor.dependabot",
-  };
-  const base = { ".github/dependabot.yml": "{}", ...runChecks(dependabot) };
-  const files = "check-jsonschema-files";
-  assert.equal(await changedOutput("check-jsonschema", base, runChecks({})), "true");
-  for (const moved of [{}, { ".github/dependabot.yaml": "invalid" }]) {
-    const { outputs, keptFromBase } = await resolveChange(base, {
-      ...runChecks({ checkJsonschema: false }),
-      ".github/dependabot.yml": null,
-      ...moved,
-    });
-    assert.equal(outputs["check-jsonschema"], "true");
-    assert.equal(outputs[files], ".github/dependabot.yml");
-    assert.ok(keptFromBase.includes('check-jsonschema is "true", not "false"'));
-  }
-  assert.equal(
-    await changedOutput(
-      files,
-      base,
-      runChecks({ ...dependabot, checkJsonschemaFiles: "other.yml" }),
-    ),
-    ".github/dependabot.yml other.yml",
-  );
-  const { outputs } = await resolveChange(
-    base,
-    runChecks({
-      checkJsonschema: true,
-      checkJsonschemaFiles: ".github/workflows/*.yml",
-      checkJsonschemaBuiltinSchema: "vendor.github-workflows",
-    }),
-  );
-  assert.equal(outputs[files], ".github/dependabot.yml");
-  assert.equal(outputs["check-jsonschema-builtin-schema"], "vendor.dependabot");
-});
-
 test("a base without automation.json holds the change to the shipped defaults", async () => {
   const { outputs, baseSource } = await resolveChange(
     { "README.md": "" },
-    runChecks({ gitleaks: false, checkJsonschema: true, ruffMode: "advisory" }),
+    runChecks({ gitleaks: false, shfmt: true, ruffMode: "advisory" }),
   );
   assert.equal(outputs.gitleaks, "true");
-  assert.equal(outputs["check-jsonschema"], "true");
+  assert.equal(outputs.shfmt, "true");
   assert.equal(outputs["ruff-mode"], "enforcing");
   assert.match(baseSource, /^the shipped defaults, .* no automation\.json$/u);
 });
 
 test("the base file is found at its second path and at an explicit path", async () => {
   const loose = settings({
-    runChecks: { typos: false, checkJsonschema: false },
+    runChecks: { typos: false, shfmt: false },
   });
-  const strict = settings({ runChecks: { checkJsonschema: true } });
+  const strict = settings({ runChecks: { shfmt: true } });
   for (const [name, configPath] of [
     [".github/automation.json", "automation.json"],
     ["ci/checks.json", "./ci/checks.json"],
   ]) {
     const { outputs } = await resolveChange({ [name]: strict }, { [name]: loose }, { configPath });
     assert.equal(outputs.typos, "true", name);
-    assert.equal(outputs["check-jsonschema"], "true", name);
+    assert.equal(outputs.shfmt, "true", name);
   }
 });
 
@@ -519,7 +458,7 @@ test("a base file that is not a JSON object yields to the shipped defaults, so a
 
 test("one invalid base setting leaves the others in force", async () => {
   const intended = {
-    checkJsonschema: true,
+    shfmt: true,
     ruffMode: "enforcing",
     lycheeOffline: false,
     machineSpecificPathsExclude: ":(exclude)fixtures/",
@@ -539,10 +478,10 @@ test("one invalid base setting leaves the others in force", async () => {
 
   const { outputs } = await resolveChange(
     runChecks({ ...intended, typos: "sometimes" }),
-    runChecks({ typos: false, checkJsonschema: false, ruffMode: "advisory" }),
+    runChecks({ typos: false, shfmt: false, ruffMode: "advisory" }),
   );
   assert.equal(outputs.typos, "true");
-  assert.equal(outputs["check-jsonschema"], "true");
+  assert.equal(outputs.shfmt, "true");
   assert.equal(outputs["ruff-mode"], "enforcing");
 });
 
@@ -579,8 +518,6 @@ test("no merge rule lets the change replace a stricter base value", async () => 
     "lychee-offline-exclude": ["", ".*"],
     "comment-lint-scope": ["repo", "diff"],
     "comment-lint-max-findings": ["3", "50"],
-    "check-jsonschema-files": ["a.yml b.yml", "a.yml"],
-    "check-jsonschema-builtin-schema": ["vendor.dependabot", ""],
     "managed-files-guard-standards-ref": ["main", "old-branch"],
     "zizmor-paths": [".", "docs"],
     "zizmor-fail-on-severity": ["low", "never"],

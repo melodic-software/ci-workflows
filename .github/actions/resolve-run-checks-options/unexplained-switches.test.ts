@@ -21,7 +21,6 @@ test("lists each check that is off without a reason, and nothing else", () => {
           gitleaks: true,
           shfmt: EXPLAINED,
           biomeIncludePlugins: false,
-          checkJsonschema: false,
           biomeMode: "auto",
         },
         staticAnalysis: {

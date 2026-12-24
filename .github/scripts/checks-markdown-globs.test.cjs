@@ -533,7 +533,6 @@ const CORE_CHECK_ORDER = [
     "machine_specific_paths",
     "eol_renormalize",
     "comment_hygiene",
-    "check_jsonschema",
     "estate_extras",
   ],
   ["max_file_lines", "policy_ratchets"],
