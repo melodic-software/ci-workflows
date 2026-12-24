@@ -16,9 +16,7 @@ const CACHE_SCHEMA_VERSION = "v1";
  * @param {string} startDir
  * @returns {string}
  */
-export function resolveRepoRoot(
-  startDir = path.dirname(fileURLToPath(import.meta.url)),
-) {
+export function resolveRepoRoot(startDir = path.dirname(fileURLToPath(import.meta.url))) {
   let dir = path.resolve(startDir);
   while (true) {
     if (fs.existsSync(path.join(dir, ".github", "osv-scanner-pin.json"))) {
@@ -80,10 +78,7 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
   const osvPinPath = path.join(repoRoot, ".github", "osv-scanner-pin.json");
   const osvPin = JSON.parse(fs.readFileSync(osvPinPath, "utf8"));
   const nodeVersionPath = path.join(repoRoot, ".node-version");
-  const nodeVersion = fs
-    .readFileSync(nodeVersionPath, "utf8")
-    .trim()
-    .replace(/^v/u, "");
+  const nodeVersion = fs.readFileSync(nodeVersionPath, "utf8").trim().replace(/^v/u, "");
   const setupUvPath = path.join(actionsDir, "setup-uv", "action.yml");
 
   /**
@@ -95,41 +90,28 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
     Object.fromEntries(
       inputs.map((input) => [
         `${action}.${input}`,
-        readActionInputDefault(
-          path.join(actionsDir, action, "action.yml"),
-          input,
-        ),
+        readActionInputDefault(path.join(actionsDir, action, "action.yml"), input),
       ]),
     );
 
   const arm64Digests = Object.fromEntries(
-    [
-      "actionlint",
-      "editorconfig-checker",
-      "gitleaks",
-      "shellcheck",
-      "typos",
-      "zizmor",
-    ].map((action) => {
-      const digests = fs
-        .readFileSync(path.join(actionsDir, action, "action.yml"), "utf8")
-        .matchAll(/^\s+SHA256_ARM64:\s*([0-9a-f]{64})\s*$/gmu);
-      return [
-        `${action}.sha256-arm64`,
-        [...new Set(Array.from(digests, (match) => match[1]))].join(","),
-      ];
-    }),
+    ["actionlint", "editorconfig-checker", "gitleaks", "shellcheck", "typos", "zizmor"].map(
+      (action) => {
+        const digests = fs
+          .readFileSync(path.join(actionsDir, action, "action.yml"), "utf8")
+          .matchAll(/^\s+SHA256_ARM64:\s*([0-9a-f]{64})\s*$/gmu);
+        return [
+          `${action}.sha256-arm64`,
+          [...new Set(Array.from(digests, (match) => match[1]))].join(","),
+        ];
+      },
+    ),
   );
 
   /** @type {Record<string, string>} */
   const raw = {
     ...arm64Digests,
-    ...inputPins("actionlint", [
-      "version",
-      "sha256",
-      "shellcheck-version",
-      "shellcheck-sha256",
-    ]),
+    ...inputPins("actionlint", ["version", "sha256", "shellcheck-version", "shellcheck-sha256"]),
     ...inputPins("check-comment-lint", ["python-version"]),
     ...inputPins("check-jsonschema", ["version", "python-version"]),
     ...inputPins("editorconfig-checker", ["version", "sha256"]),
@@ -141,19 +123,13 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
     "osv-scanner.provenance.sha256": String(osvPin.provenance?.sha256 ?? ""),
     "osv-scanner.verifier.version": String(osvPin.verifier?.version ?? ""),
     "osv-scanner.verifier.sha256": String(osvPin.verifier?.sha256 ?? ""),
-    "osv-scanner.verifier-arm64.sha256": String(
-      osvPin.verifierArm64?.sha256 ?? "",
-    ),
+    "osv-scanner.verifier-arm64.sha256": String(osvPin.verifierArm64?.sha256 ?? ""),
     "setup-uv.version": readActionRegexField(
       setupUvPath,
       /^\s+version:\s*([0-9]+\.[0-9]+\.[0-9]+)\s*$/mu,
       "setup-uv version",
     ),
-    "setup-uv.checksum": readActionRegexField(
-      setupUvPath,
-      /([0-9a-f]{64})/u,
-      "setup-uv checksum",
-    ),
+    "setup-uv.checksum": readActionRegexField(setupUvPath, /([0-9a-f]{64})/u, "setup-uv checksum"),
     "setup-uv.checksum-arm64": readActionRegexField(
       setupUvPath,
       /'Linux\/ARM64' && '([0-9a-f]{64})'/u,
@@ -166,8 +142,8 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
 
   /** @type {Record<string, string>} */
   const sorted = {};
-  for (const key of Object.keys(raw).sort()) {
-    const val = raw[key];
+  const byName = Object.entries(raw).sort(([name], [other]) => (name < other ? -1 : 1));
+  for (const [key, val] of byName) {
     if (!val) {
       throw new Error(`Empty tool pin value for '${key}'`);
     }
@@ -187,10 +163,7 @@ export function computeToolCacheKey(opts) {
     throw new Error("runnerOs and runnerArch are required");
   }
   const manifest = collectToolPinManifest(opts.repoRoot ?? resolveRepoRoot());
-  const manifestHash = crypto
-    .createHash("sha256")
-    .update(JSON.stringify(manifest))
-    .digest("hex");
+  const manifestHash = crypto.createHash("sha256").update(JSON.stringify(manifest)).digest("hex");
   const restorePrefix = `run-checks-tools-${runnerOs}-${runnerArch}-${CACHE_SCHEMA_VERSION}-`;
   const cacheKey = `${restorePrefix}${manifestHash.slice(0, 16)}`;
   return { cacheKey, restorePrefix, manifestHash, manifest };
@@ -215,9 +188,6 @@ function main() {
   process.stdout.write(`${result.cacheKey}\n`);
 }
 
-if (
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-) {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main();
 }

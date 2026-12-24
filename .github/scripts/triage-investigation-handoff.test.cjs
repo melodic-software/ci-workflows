@@ -149,7 +149,7 @@ test("each decision field is written as one step output, line breaks included", 
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => server.close());
   const output = path.join(makeTemporaryDirectory("handoff-output-"), "output");
-  await promisify(execFile)(
+  const { stdout } = await promisify(execFile)(
     process.execPath,
     [path.join(__dirname, "../actions/resolve-triage-investigation-handoff/resolve-handoff.mjs")],
     {
@@ -163,6 +163,10 @@ test("each decision field is written as one step output, line breaks included", 
         HANDOFF_API_URL: `http://127.0.0.1:${server.address().port}`,
       },
     },
+  );
+  assert.equal(
+    stdout,
+    '{"shouldInvoke":true,"issueNumber":"42","commandLabel":"needs-exploration","reason":"handoff-validated"}\n',
   );
   const written = fs.readFileSync(output, "utf8");
   const [, delimiter] = /^traceparent<<(EOF_\w+)$/mu.exec(written) ?? [];

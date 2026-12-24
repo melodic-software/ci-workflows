@@ -20,9 +20,7 @@ function readLock(file) {
     .split("\n")
     .findIndex((line) => !LOCK_LINE.test(line));
   if (odd >= 0) {
-    throw new Error(
-      `${path.basename(file)} line ${odd + 1} is not one gh-actions-lock writes`,
-    );
+    throw new Error(`${path.basename(file)} line ${odd + 1} is not one gh-actions-lock writes`);
   }
   const { dependencies, ...rest } = parseWorkflow(text);
   if (dependencies === null || typeof dependencies !== "object") {
@@ -35,15 +33,13 @@ function readLock(file) {
 function lockedWorkflows(file) {
   const names = Object.keys(readLock(file).rest.workflows ?? {});
   if (names.length === 0) throw new Error(`${file} lists no workflows`);
-  const outside = names.find(
-    (name) => !/^\.github\/workflows\/[^/]+\.ya?ml$/u.test(name),
-  );
+  const outside = names.find((name) => !/^\.github\/workflows\/[^/]+\.ya?ml$/u.test(name));
   if (outside !== undefined) throw new Error(`${file} names ${outside}`);
   return names;
 }
 
 if (require.main === module) {
-  console.log(lockedWorkflows(process.argv[2]).join("\n"));
+  process.stdout.write(`${lockedWorkflows(process.argv[2]).join("\n")}\n`);
 }
 
 module.exports = { readLock };

@@ -1,7 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { execFileSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
@@ -234,6 +234,22 @@ test("a tracked symlink is not read, and a message stays on one line", () => {
   assert.equal(refused?.status, 1, "a symlinked allowlist fails the check");
   assert.match(refused.stdout, /allowlist allow\.txt is not a regular file/);
   assert.doesNotMatch(refused.stdout, /zzzz/);
+});
+
+test("the log holds one line per diagnostic and one annotation per failure", () => {
+  const root = repository({
+    "src/a.mjs": "const q = `query { viewer { zzzz } }`;\nawait github.graphql(q);\n",
+  });
+  const cli = path.join(ROOT, ".github/actions/check-graphql-operations/check.cjs");
+  const { status, stdout, stderr } = spawnSync("node", [cli, "--root", root, "src"], {
+    encoding: "utf8",
+  });
+  assert.equal(status, 1);
+  assert.equal(stderr, "");
+  assert.equal(
+    stdout,
+    '1 operations validated, 0 unparsed, across 1 files\n::error::src/a.mjs:1: Cannot query field "zzzz" on type "User".\n',
+  );
 });
 
 test("every GraphQL operation under this repository's .github/ validates and every site is readable", (t) => {

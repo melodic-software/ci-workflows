@@ -21,13 +21,9 @@ const isJsonTrue = (value) => typeof value === "boolean" && value;
  * Dependabot may merge its updates.
  */
 function readPolicy(policyFile) {
-  const { autoMerge, cooldownDays, fastTrack } = JSON.parse(
-    fs.readFileSync(policyFile, "utf8"),
-  );
+  const { autoMerge, cooldownDays, fastTrack } = JSON.parse(fs.readFileSync(policyFile, "utf8"));
   const owners = new Set(
-    FOLLOWED_OWNERS.filter(
-      (owner) => autoMerge.publishers[`${owner}/*`]?.tier === "auto",
-    ),
+    FOLLOWED_OWNERS.filter((owner) => autoMerge.publishers[`${owner}/*`]?.tier === "auto"),
   );
   const days = Math.max(cooldownDays.patch, cooldownDays.minor);
   if (owners.size === 0 || !(days >= 0)) {
@@ -47,10 +43,7 @@ function lockKey(key) {
 }
 
 function ownsKey(repository, key) {
-  return (
-    Boolean(repository) &&
-    key.toLowerCase().startsWith(`${repository.toLowerCase()}@`)
-  );
+  return Boolean(repository) && key.toLowerCase().startsWith(`${repository.toLowerCase()}@`);
 }
 
 function fixesCommit(key) {
@@ -110,8 +103,7 @@ function apiGet(path) {
         input: `Accept: application/vnd.github+json\n${token ? `Authorization: Bearer ${token}\n` : ""}`,
       },
     );
-    const [, body, code] =
-      /^([\s\S]*)\n(\d{3})$/u.exec(result.stdout ?? "") ?? [];
+    const [, body, code] = /^([\s\S]*)\n(\d{3})$/u.exec(result.stdout ?? "") ?? [];
     const status = result.status === 0 ? Number(code) : 0;
     response = {
       status,
@@ -120,8 +112,7 @@ function apiGet(path) {
     };
     if (status !== 0 && status !== 429 && status < 500) break;
   }
-  if (response.status === 200 || response.status === 404)
-    remember(path, response);
+  if (response.status === 200 || response.status === 404) remember(path, response);
   return response;
 }
 
@@ -215,9 +206,7 @@ function identityProblem({ repository }, entry) {
 
 function readRelease(repository, tag) {
   const path = `repos/${repository}/releases/tags/${encodeURIComponent(tag)}`;
-  return apiGet(path).status === 404
-    ? null
-    : apiJson(path, `release ${tag} of ${repository}`);
+  return apiGet(path).status === 404 ? null : apiJson(path, `release ${tag} of ${repository}`);
 }
 
 function compareStatus(repository, base, head) {
@@ -244,10 +233,7 @@ function ancestryProblem({ repository }, old, next) {
 function onReleaseBranch(repository, commit) {
   const reaches = (branch) =>
     ["ahead", "identical"].includes(compareStatus(repository, commit, branch));
-  const { default_branch: main } = apiJson(
-    `repos/${repository}`,
-    `the repository ${repository}`,
-  );
+  const { default_branch: main } = apiJson(`repos/${repository}`, `the repository ${repository}`);
   if (reaches(main)) return true;
   const refs = apiJson(
     `repos/${repository}/git/matching-refs/heads/releases/`,
@@ -261,14 +247,10 @@ function onReleaseBranch(repository, commit) {
 
 /** Whether `branch` of `repository` is protected now; a branch that is gone is not. */
 function protectedBranch(repository, branch) {
-  const response = apiGet(
-    `repos/${repository}/branches/${encodeURIComponent(branch)}`,
-  );
+  const response = apiGet(`repos/${repository}/branches/${encodeURIComponent(branch)}`);
   if (response.status === 404) return false;
   if (response.status !== 200) {
-    throw new Error(
-      `could not read a branch of ${repository}: ${response.error}`,
-    );
+    throw new Error(`could not read a branch of ${repository}: ${response.error}`);
   }
   return isJsonTrue(JSON.parse(response.body).protected);
 }
@@ -289,9 +271,7 @@ function releasePush(repository, run) {
     run.event === "push" &&
     run.head_repository?.id === id &&
     !readTags(repository).has(branch) &&
-    (branch === main ||
-      (/^releases\/[^/]+$/u.test(branch) &&
-        protectedBranch(repository, branch)))
+    (branch === main || (/^releases\/[^/]+$/u.test(branch) && protectedBranch(repository, branch)))
   );
 }
 
@@ -326,8 +306,7 @@ function normalizeRelativeActionPath(rawPath) {
   while (segments.length > 0 && segments.at(-1) === "") segments.pop();
   if (segments.length === 0) return null;
   const valid = segments.every(
-    (segment) =>
-      PATH_SEGMENT.test(segment) && segment !== "." && segment !== "..",
+    (segment) => PATH_SEGMENT.test(segment) && segment !== "." && segment !== "..",
   );
   if (!valid) return null;
   const normalized = segments.join("/");
@@ -341,10 +320,7 @@ function parseActionPath(uses, prefixes) {
 }
 
 function isSameActionSource(uses, repository, ref) {
-  return (
-    uses.repository.toLowerCase() === repository.toLowerCase() &&
-    uses.ref === ref
-  );
+  return uses.repository.toLowerCase() === repository.toLowerCase() && uses.ref === ref;
 }
 
 function readRegularFile(file) {
@@ -403,9 +379,7 @@ function referencedPaths({ repository, ref }, root, workflows = []) {
 }
 
 function readActionFile(repository, path, commit) {
-  const files = ["action.yml", "action.yaml"].map((name) =>
-    path ? `${path}/${name}` : name,
-  );
+  const files = ["action.yml", "action.yaml"].map((name) => (path ? `${path}/${name}` : name));
   for (const file of files) {
     const api = `repos/${repository}/contents/${file
       .split("/")
@@ -458,9 +432,7 @@ function declaredUses({ repository, ref }, commit, root, workflows) {
 
 /** Why the `uses` of `next` are not what its files declare, or null when unchanged or equal. */
 function usesProblem(entry, old, next, { root, workflows } = {}) {
-  const [was, is] = [old?.uses, next.uses].map(
-    (uses) => new Set((uses ?? []).map(lockKey)),
-  );
+  const [was, is] = [old?.uses, next.uses].map((uses) => new Set((uses ?? []).map(lockKey)));
   if (isDeepStrictEqual(was, is)) return null;
   const declared = declaredUses(entry, commitOf(next.commit), root, workflows);
   return isDeepStrictEqual(declared, is)
@@ -526,9 +498,7 @@ function holdOf({ repository, ref, waitMs }) {
       ? { stuck: "no push run dates its commit" }
       : { wait: "its commit is younger than the policy's wait" };
   }
-  const youngest = Math.max(
-    ...counted.map((release) => Date.parse(release.published_at)),
-  );
+  const youngest = Math.max(...counted.map((release) => Date.parse(release.published_at)));
   return Date.now() - youngest >= waitMs
     ? null
     : { wait: "its release is younger than the policy's wait" };
@@ -553,6 +523,9 @@ function usesPattern(keys) {
   return `uses:[[:space:]]+["']?(${names.join("|")})(["'[:space:],}]|$)`;
 }
 
+const printLine = (line) => process.stdout.write(`${line}\n`);
+const printError = (line) => process.stderr.write(`${line}\n`);
+
 /** Prints `move KEY`, `wait KEY` or `stuck KEY` for each official entry behind its tag. */
 function classify(lockFile, policy) {
   const { dependencies } = readLock(lockFile);
@@ -567,10 +540,10 @@ function classify(lockFile, policy) {
         identityProblem(official, entry) ??
         ancestryProblem(official, entry.commit, `sha1-${target}`);
       const hold = moved ? { stuck: moved } : holdOf(official);
-      if (hold) console.error(`${key} stays: ${hold.wait ?? hold.stuck}`);
-      console.log(`${hold ? Object.keys(hold)[0] : "move"}\t${key}`);
+      if (hold) printError(`${key} stays: ${hold.wait ?? hold.stuck}`);
+      printLine(`${hold ? Object.keys(hold)[0] : "move"}\t${key}`);
     } catch (error) {
-      console.error(error.message);
+      printError(error.message);
       status = 1;
     }
   }
@@ -583,8 +556,7 @@ function pending(lockFile, policy, keys) {
   for (const key of keys) {
     const official = parseOfficial(key, policy);
     const target = official && dependencies[key] && tagTarget(official);
-    if (target && dependencies[key].commit !== `sha1-${target}`)
-      console.log(key);
+    if (target && dependencies[key].commit !== `sha1-${target}`) printLine(key);
   }
 }
 
@@ -598,7 +570,7 @@ function advancedKinds(policy, beforeFile, afterFile, repository) {
     if (ownsKey(repository, key)) kinds.add("ci-workflows");
     if (parseOfficial(key, policy)) kinds.add("official");
   }
-  for (const kind of kinds) console.log(kind);
+  for (const kind of kinds) printLine(kind);
 }
 
 if (require.main === module) {
@@ -614,11 +586,9 @@ if (require.main === module) {
     pending(rest[0], policy, rest.slice(1));
   } else if (command === "pattern") {
     const [lockFile, ...keys] = rest;
-    console.log(
-      usesPattern(withHolders(keys, readLock(lockFile).dependencies)),
-    );
+    printLine(usesPattern(withHolders(keys, readLock(lockFile).dependencies)));
   } else {
-    console.error(`official-tags.cjs: unknown command ${command}`);
+    printError(`official-tags.cjs: unknown command ${command}`);
     process.exitCode = 2;
   }
 }

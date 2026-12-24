@@ -51,29 +51,21 @@ function classifyFindings(lockFile, findingsFile, repository, policyFile) {
       category === "incomplete-lockfile" &&
       requiredBy &&
       dependencies[requiredBy] &&
-      (isMutableOwnKey(requiredBy, repository) ||
-        (policy && parseOfficial(requiredBy, policy)))
+      (isMutableOwnKey(requiredBy, repository) || (policy && parseOfficial(requiredBy, policy)))
     ) {
       driftedSeeds.push(requiredBy);
       continue;
     }
-    throw new Error(
-      `not only official entries off their tag or drifted: ${category ?? "unknown"}`,
-    );
+    throw new Error(`not only official entries off their tag or drifted: ${category ?? "unknown"}`);
   }
   const aside = withHolders(asideSeeds, dependencies);
   const asideSet = new Set(aside);
-  const drifted = withHolders(driftedSeeds, dependencies).filter(
-    (key) => !asideSet.has(key),
-  );
+  const drifted = withHolders(driftedSeeds, dependencies).filter((key) => !asideSet.has(key));
   return { aside, drifted };
 }
 
 function writeKeySet(file, keys) {
-  fs.writeFileSync(
-    file,
-    keys.length > 0 ? `${[usesPattern(keys), ...keys].join("\n")}\n` : "",
-  );
+  fs.writeFileSync(file, keys.length > 0 ? `${[usesPattern(keys), ...keys].join("\n")}\n` : "");
 }
 
 function blocks(file) {
@@ -102,12 +94,7 @@ function keysByWorkflow({ rest }, kept = []) {
 function restoreEntries(committedFile, advancedFile, aside, waiting) {
   const committed = readLock(committedFile);
   const advanced = readLock(advancedFile);
-  if (
-    !isDeepStrictEqual(
-      keysByWorkflow(committed, aside),
-      keysByWorkflow(advanced),
-    )
-  ) {
+  if (!isDeepStrictEqual(keysByWorkflow(committed, aside), keysByWorkflow(advanced))) {
     throw new Error("the workflows changed by more than the kept entries");
   }
   const { head, entries: old } = blocks(committedFile);
@@ -119,28 +106,21 @@ function restoreEntries(committedFile, advancedFile, aside, waiting) {
     for (const use of committed.dependencies[key].uses ?? []) needed.add(use);
     if (!entries.has(key)) entries.set(key, old.get(key));
   }
-  const sorted = [...entries.keys()].sort().map((key) => entries.get(key));
+  const sorted = [...entries]
+    .sort(([key], [other]) => (key < other ? -1 : 1))
+    .map(([, block]) => block);
   return head + sorted.join("");
 }
 
 const [command, ...files] = process.argv.slice(2);
 if (command === "classify") {
-  const [lockFile, findingsFile, repository, policyFile, asideOut, driftedOut] =
-    files;
-  const { aside, drifted } = classifyFindings(
-    lockFile,
-    findingsFile,
-    repository,
-    policyFile,
-  );
+  const [lockFile, findingsFile, repository, policyFile, asideOut, driftedOut] = files;
+  const { aside, drifted } = classifyFindings(lockFile, findingsFile, repository, policyFile);
   writeKeySet(asideOut, aside);
   writeKeySet(driftedOut, drifted);
 } else {
   const [committedFile, advancedFile, asideFile, waitingFile] = files;
-  const lines = (file) =>
-    fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+  const lines = (file) => fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
   const aside = lines(asideFile).slice(1);
-  process.stdout.write(
-    restoreEntries(committedFile, advancedFile, aside, lines(waitingFile)),
-  );
+  process.stdout.write(restoreEntries(committedFile, advancedFile, aside, lines(waitingFile)));
 }
