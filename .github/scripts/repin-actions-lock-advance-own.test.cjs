@@ -16,6 +16,7 @@ const {
   WORKFLOW,
   advance,
   advanceOfficial,
+  assertBlocked,
   commits,
   renderLock,
 } = require("./repin-actions-lock-fixtures.cjs");
@@ -110,6 +111,24 @@ test("RELOCK_ADVANCE_OWN=false still updates the entry of a synced workflow that
     }),
   );
   assert.equal(result.output, "changed=true\n");
+});
+
+test("RELOCK_ADVANCE_OWN=false leaves the lock as it was when a synced workflow adds a commit only a fork has", (t) => {
+  const review = ".github/workflows/on-review.yml";
+  const fork = `actions/checkout@${NEW}`;
+  const result = withAdvanceOwnEnv("false", () =>
+    advance(t, {
+      committed: {
+        ...COMMITTED,
+        workflows: { ...COMMITTED.workflows, [review]: [CHECKOUT] },
+      },
+      rewritten: { [fork]: "unreachable-pin" },
+      files: { [review]: `jobs:\n  a:\n    steps:\n      - uses: ${fork}\n` },
+      managedWorkflows: [review],
+    }),
+  );
+  assertBlocked(result, /could not update the changed workflows in the lock/u);
+  assert.equal(result.output, "changed=false\nfailure-classes=untrusted-tag\n");
 });
 
 test("RELOCK_ADVANCE_OWN=true advances ci-workflows@main to its new head", (t) => {

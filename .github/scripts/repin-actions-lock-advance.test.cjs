@@ -586,22 +586,6 @@ test("a synced workflow that adds a movable third-party action leaves the lock a
   assertBlocked(result, /updating the changed workflows changed more than their entries/u);
 });
 
-test("a synced workflow that adds a commit only a fork has leaves the lock as it was", (t) => {
-  const review = ".github/workflows/on-review.yml";
-  const fork = `actions/checkout@${NEW}`;
-  const result = advance(t, {
-    committed: {
-      ...COMMITTED,
-      workflows: { ...COMMITTED.workflows, [review]: [CHECKOUT] },
-    },
-    rewritten: { [fork]: "unreachable-pin" },
-    files: { [review]: `jobs:\n  a:\n    steps:\n      - uses: ${fork}\n` },
-    managedWorkflows: [review],
-  });
-  assertBlocked(result, /could not update the changed workflows in the lock/u);
-  assert.equal(result.output, "failure-classes=untrusted-tag\n");
-});
-
 test("a workflow that the sync does not manage and that left its lock entry blocks the advance", (t) => {
   const local = ".github/workflows/local.yml";
   const result = advance(t, {
