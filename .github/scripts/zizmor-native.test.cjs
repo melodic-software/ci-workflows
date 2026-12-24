@@ -34,8 +34,17 @@ const resolveConfigScript = read(
   "resolve-zizmor-config",
   "find-caller-config.sh",
 );
-const { steps } = parseWorkflow(runChecks).jobs["run-checks"];
+const { jobs } = parseWorkflow(runChecks);
+const { steps } = jobs["run-checks"];
 const step = (id) => steps.find((entry) => entry?.id === id);
+
+test("each run-checks job only reads, and its pinned checkout keeps no credentials", () => {
+  for (const [name, { permissions, steps: jobSteps }] of Object.entries(jobs)) {
+    assert.deepEqual(permissions, { contents: "read", "pull-requests": "read" }, name);
+    assert.match(jobSteps[0].uses, /^actions\/checkout@[0-9a-f]{40}$/u, name);
+    assert.equal(jobSteps[0].with["persist-credentials"], false, name);
+  }
+});
 
 test("run-checks runs zizmor once, through the zizmor action, with no SARIF path", () => {
   const zizmorSteps = steps.filter(
