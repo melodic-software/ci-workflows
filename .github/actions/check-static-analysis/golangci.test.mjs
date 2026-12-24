@@ -570,3 +570,16 @@ test("golangci takes its preset from standards, not from a copy in the repositor
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("golangci falls back from the preset to the repository, and then to the standards root", (t) => {
+  const { dir } = initFixtureRepo({ ".golangci.yaml": "" });
+  const presetless = fs.mkdtempSync(path.join(os.tmpdir(), "sa-presetless-"));
+  t.after(() => {
+    for (const folder of [dir, presetless]) fs.rmSync(folder, { recursive: true, force: true });
+  });
+  writeFiles(presetless, { ".golangci.yml": "" });
+  assert.equal(resolveGolangciConfig(dir, presetless), path.join(dir, ".golangci.yaml"));
+  fs.rmSync(path.join(dir, ".golangci.yaml"));
+  assert.equal(resolveGolangciConfig(dir, presetless), path.join(presetless, ".golangci.yml"));
+  assert.equal(resolveGolangciConfig(dir, ""), "");
+});

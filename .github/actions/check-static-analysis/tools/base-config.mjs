@@ -18,6 +18,7 @@ const MAX_LINKS_IN_PATH = 40;
 function openBaseBranch(rootDir, snapshot) {
   const { resolvedBaseRef, baseRef, changedAll, renames } = snapshot;
   const prefix = repoPrefix(rootDir) ?? "";
+  const entries = new Map();
   return {
     listFiles: snapshot.listBaseTreeFiles,
     contains: (file) => !path.posix.join(prefix, file).startsWith("../"),
@@ -25,8 +26,14 @@ function openBaseBranch(rootDir, snapshot) {
       path.posix.relative(prefix, file),
     ),
     read: (file) => {
+      const known = entries.get(file);
+      if (known !== undefined) return known;
       const entry = readBaseEntry(rootDir, resolvedBaseRef, path.posix.join(prefix, file));
-      if (entry !== BASE_FILE_UNREADABLE) return { file, ...entry };
+      if (entry !== BASE_FILE_UNREADABLE) {
+        const read = { file, ...entry };
+        entries.set(file, read);
+        return read;
+      }
       throw new Error(
         `cannot read ${file} on ${baseRef}, and a change is not judged by its own configuration alone. Fix: fetch ${baseRef} in full, then run again`,
       );

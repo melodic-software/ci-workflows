@@ -71,17 +71,15 @@ function runOsvScanner(cwd, env, binary) {
   }
 }
 
-function scanBaseOsv({ rootDir, env, osvBinary, snapshot, diffBaseRef, changedLocks }) {
+function scanBaseOsv({ rootDir, env, snapshot }, osvBinary, changedLocks) {
   const nothingScanned = { findings: [], unreadable: [] };
-  if (changedLocks !== undefined && changedLocks.length === 0) return nothingScanned;
-  const changedLockSet = changedLocks === undefined ? null : new Set(changedLocks);
+  if (changedLocks.length === 0) return nothingScanned;
+  const changed = new Set(changedLocks);
   const baseLockfiles = snapshot.listBaseTreeFiles(
-    (p) =>
-      LOCKFILE_PATTERN.test(p) &&
-      (changedLockSet === null || changedLockSet.has(snapshot.renames.get(p) ?? p)),
+    (p) => LOCKFILE_PATTERN.test(p) && changed.has(snapshot.renames.get(p) ?? p),
   );
   if (baseLockfiles.length === 0) return nothingScanned;
-  const { tmpDir, staged } = stageBaseSnapshots(rootDir, diffBaseRef, baseLockfiles);
+  const { tmpDir, staged } = stageBaseSnapshots(rootDir, snapshot.diffBaseRef, baseLockfiles);
   try {
     return staged.length > 0 ? runOsvScanner(tmpDir, env, osvBinary) : nothingScanned;
   } finally {
@@ -89,9 +87,9 @@ function scanBaseOsv({ rootDir, env, osvBinary, snapshot, diffBaseRef, changedLo
   }
 }
 
-function collectBaseFindings(ctx, findings, scan) {
+function collectBaseFindings(ctx, findings, { osvBinary, changedLocks }) {
   const { snapshot } = ctx;
-  const base = scanBaseOsv(scan);
+  const base = scanBaseOsv(ctx, osvBinary, changedLocks);
   const unreadable = snapshot.atCurrentPaths(base.unreadable);
   for (const { file, error } of unreadable) {
     warn(
@@ -107,30 +105,21 @@ function collectBaseFindings(ctx, findings, scan) {
 
 function judgeLockfiles(ctx, osvBinary) {
   const { rootDir, env, mode, maxFindings, snapshot } = ctx;
-  const effectiveMode = mode === "enforcing" || mode === "advisory" ? mode : "auto";
   const { findings, unreadable } = runOsvScanner(rootDir, env, osvBinary);
   assertAllReadable(unreadable);
-  const changedLocks = snapshot.changedAll
-    ? snapshot.changedAll.filter((p) => !SKIP_DIRS_PATTERN.test(p) && LOCKFILE_PATTERN.test(p))
-    : undefined;
-  const diffBaseRef = snapshot.diffBaseRef ?? snapshot.resolvedBaseRef;
+  const changedLocks = snapshot.changedAll?.filter(
+    (p) => !SKIP_DIRS_PATTERN.test(p) && LOCKFILE_PATTERN.test(p),
+  );
   const baseFindings =
-    effectiveMode === "auto" && diffBaseRef
-      ? collectBaseFindings(ctx, findings, {
-          rootDir,
-          env,
-          osvBinary,
-          snapshot,
-          diffBaseRef,
-          changedLocks,
-        })
+    mode === "auto" && snapshot.diffBaseRef
+      ? collectBaseFindings(ctx, findings, { osvBinary, changedLocks })
       : undefined;
   return evaluateStaticAnalysisRatchet({
     tool: "osv-scanner",
     findings,
-    ...(baseFindings === undefined ? {} : { baseFindings }),
-    ...(changedLocks ? { changedFiles: changedLocks } : {}),
-    ...(maxFindings === undefined ? {} : { maxFindings }),
+    baseFindings,
+    changedFiles: changedLocks,
+    maxFindings,
     mode,
   });
 }

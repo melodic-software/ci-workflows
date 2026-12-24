@@ -10,6 +10,7 @@ import { runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
 import { RUFF_PATTERN } from "./git-snapshots.mjs";
 import { assertValidJsonPayload, runScanner } from "./npm-provisioner.mjs";
 import { readActionVersion, resolveUvTool } from "./pinned-tool.mjs";
+import { findInStandards } from "./standards-config.mjs";
 
 export const RUFF = { binary: "ruff", version: readActionVersion("ruff") };
 const COMPLEXITY_RULE_CODES = Object.freeze(["C901", "PLR0913"]);
@@ -238,11 +239,6 @@ function findOwnRuffConfig(rootDir) {
     fs.existsSync(repoPyproject) && /\[tool\.ruff\b/u.test(fs.readFileSync(repoPyproject, "utf8"));
   if (fs.existsSync(repoRuff)) return repoRuff;
   return hasPyprojectRuff ? repoPyproject : "";
-}
-
-function findInStandards(standardsDir, ...parts) {
-  const file = standardsDir ? path.join(standardsDir, ...parts) : "";
-  return file && fs.existsSync(file) ? file : "";
 }
 
 function selectRuffConfig(rootDir, standardsDir) {

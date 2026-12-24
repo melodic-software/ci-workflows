@@ -176,7 +176,7 @@ function evaluateFiles(params) {
   const headFindings = scanDir(rootDir, headTargets);
 
   let baseFindings;
-  const diffBaseRef = snapshot.diffBaseRef ?? snapshot.resolvedBaseRef;
+  const { diffBaseRef } = snapshot;
   if (mode === "auto" && changedMatching && diffBaseRef) {
     baseFindings = withBaseContentInPlace(
       rootDir,
@@ -191,9 +191,9 @@ function evaluateFiles(params) {
   return evaluateStaticAnalysisRatchet({
     tool,
     findings: headFindings,
-    ...(baseFindings === undefined ? {} : { baseFindings }),
-    ...(changedMatching ? { changedFiles: changedMatching } : {}),
-    ...(maxFindings === undefined ? {} : { maxFindings }),
+    baseFindings,
+    changedFiles: changedMatching,
+    maxFindings,
     mode,
   });
 }

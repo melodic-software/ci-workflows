@@ -32,9 +32,7 @@ fi
 declare -a candidate_dirs=()
 shopt -s nullglob
 if [[ -n ${RUNNER_TOOL_CACHE:-} ]]; then
-  for dir in "$RUNNER_TOOL_CACHE"/Python/*/x64/bin; do
-    candidate_dirs+=("$dir")
-  done
+  candidate_dirs+=("$RUNNER_TOOL_CACHE"/Python/*/x64/bin)
 fi
 declare -a data_bases=()
 if [[ -n ${XDG_DATA_HOME:-} ]]; then
@@ -48,9 +46,7 @@ if [[ -z ${ENSURE_PYTHON_FALLBACK_DIRS+set} ]]; then
 fi
 if ((${#data_bases[@]} > 0)); then
   for base in "${data_bases[@]}"; do
-    for dir in "$base"/mise/installs/python/*/bin "$base"/uv/python/*/bin; do
-      candidate_dirs+=("$dir")
-    done
+    candidate_dirs+=("$base"/mise/installs/python/*/bin "$base"/uv/python/*/bin)
   done
 fi
 shopt -u nullglob

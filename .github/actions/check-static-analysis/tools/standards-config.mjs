@@ -1,6 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 
+export function findInStandards(standardsDir, ...parts) {
+  const file = standardsDir ? path.join(standardsDir, ...parts) : "";
+  return file && fs.existsSync(file) ? file : "";
+}
+
 export function requireStandardsConfig(tool, standardsDir, relativePath) {
   const configPath = path.join(standardsDir || "", relativePath);
   if (standardsDir && fs.existsSync(configPath)) return configPath;

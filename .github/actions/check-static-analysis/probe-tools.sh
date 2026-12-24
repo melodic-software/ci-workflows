@@ -30,6 +30,10 @@ resolve_tools() {
 }
 tools=",$(resolve_tools --resolve-active),"
 unpinned=",$(resolve_tools --resolve-unpinned),"
+installable=""
+if [[ "${RUNNER_OS:-}" == "Linux" && ("${RUNNER_ARCH:-}" == "X64" || "${RUNNER_ARCH:-}" == "ARM64") ]]; then
+  installable="$unpinned"
+fi
 needs_standards="false"
 needs_uv="false"
 needs_go="false"
@@ -77,18 +81,15 @@ if [[ "$tools" == *",golangci,"* ]]; then
         go_mod_path="${go_mods%%$'\n'*}"
       fi
     fi
-    if [[ "${RUNNER_OS:-}" == "Linux" && ("${RUNNER_ARCH:-}" == "X64" || "${RUNNER_ARCH:-}" == "ARM64") ]] &&
-      [[ "$unpinned" == *",golangci,"* ]]; then
+    if [[ "$installable" == *",golangci,"* ]]; then
       needs_golangci="true"
     fi
   fi
 fi
 
-if [[ "${RUNNER_OS:-}" == "Linux" && ("${RUNNER_ARCH:-}" == "X64" || "${RUNNER_ARCH:-}" == "ARM64") ]]; then
-  if [[ "$unpinned" == *",hadolint,"* ]]; then
-    docker_files="$(git ls-files -- '*Dockerfile*' '*.dockerfile' '**/*.dockerfile' 2>/dev/null || true)"
-    [[ -n "$docker_files" ]] && needs_hadolint="true"
-  fi
+if [[ "$installable" == *",hadolint,"* ]]; then
+  docker_files="$(git ls-files -- '*Dockerfile*' '*.dockerfile' '**/*.dockerfile' 2>/dev/null || true)"
+  [[ -n "$docker_files" ]] && needs_hadolint="true"
 fi
 
 {

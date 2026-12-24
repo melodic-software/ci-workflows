@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -113,6 +114,17 @@ function withoutCodeOfRemovedPackage(configs, pkg) {
   return isRemoved ? configs.filter(({ name }) => !CODE_CONFIG_PATTERN.test(name)) : configs;
 }
 
+function createBaseReader(rootDir, baseRef, files) {
+  const { status, stdout } = spawnSync(
+    "git",
+    ["ls-tree", "-z", "--name-only", "--full-tree", baseRef, "--", ...files],
+    { cwd: rootDir, encoding: "utf8" },
+  );
+  const present = status === 0 ? new Set(stdout.split("\0")) : undefined;
+  return (file) =>
+    present === undefined || present.has(file) ? readBaseFile(rootDir, baseRef, file) : null;
+}
+
 export function compareKnipConfig(rootDir, snapshot, folder = ".", folderOnBase = folder) {
   const refuse = (refusal) => ({ edited: [], refusal });
   const baseRef = snapshot.resolvedBaseRef;
@@ -130,10 +142,16 @@ export function compareKnipConfig(rootDir, snapshot, folder = ".", folderOnBase 
     );
   if (isAnyPartLinked(rootDir, prefix, folder))
     return refuse("the checked folder is reached through a symbolic link. Fix: pass its real path");
+  const pathOnBase = (name) => `${prefix}${path.posix.join(folderOnBase, name)}`;
+  const readOnBase = createBaseReader(
+    rootDir,
+    baseRef,
+    [...KNIP_CONFIG_FILES, "package.json"].map(pathOnBase),
+  );
   const read = (name) => ({
     name,
     head: workingFile(rootDir, path.posix.join(folder, name)),
-    base: readBaseFile(rootDir, baseRef, `${prefix}${path.posix.join(folderOnBase, name)}`),
+    base: readOnBase(pathOnBase(name)),
   });
   const configs = KNIP_CONFIG_FILES.map(read);
   const pkg = read("package.json");
@@ -382,11 +400,10 @@ function replaceInvalidManifests(rootDir, baseDir, manifests) {
 
 function scanBaseTree(judged, isConfigEdited) {
   const { rootDir, env, snapshot, packages } = judged;
-  const diffBaseRef = snapshot.diffBaseRef ?? snapshot.resolvedBaseRef;
   const files = snapshot.listBaseTreeFiles(() => true);
   const manifests = files.filter((p) => MANIFEST_PATTERN.test(p));
   if (manifests.length === 0) return [];
-  return withBaseTree(rootDir, diffBaseRef, (baseDir) => {
+  return withBaseTree(rootDir, snapshot.diffBaseRef, (baseDir) => {
     linkPackageFolders(baseDir, packages.onBase);
     const foldersInstalledFromBase = new Set(packages.onBase.map(({ folder }) => folder));
     for (const manifest of manifests) {
@@ -463,13 +480,17 @@ function judgeTree(judged, isConfigEdited) {
   return evaluateStaticAnalysisRatchet({
     tool: "knip",
     findings,
-    ...(baseFindings === undefined ? {} : { baseFindings }),
-    ...(maxFindings === undefined ? {} : { maxFindings }),
+    baseFindings,
+    maxFindings,
     mode,
   });
 }
 
 const isWildcardEntry = (entry) => /[*?[(!]|\{[^}]*\.\.[^}]*\}/u.test(entry.replace(/!$/u, ""));
+
+const hasNamedEntry = ({ entry = [], workspaces = {} }) =>
+  [entry].flat().some((item) => !isWildcardEntry(item)) ||
+  Object.values(workspaces).some(hasNamedEntry);
 
 function withoutNamedEntries({ entry, workspaces, ...config }) {
   return {
@@ -492,15 +513,18 @@ function withoutNamedEntriesIn(rootDir, folder) {
   const contents = KNIP_CONFIG_FILES.flatMap((name) => {
     const file = path.posix.join(folder, name);
     const content = workingFile(rootDir, file);
-    return content instanceof Buffer && !CODE_CONFIG_PATTERN.test(file)
-      ? [{ file, content: JSON.stringify(withoutNamedEntries(parseJsonConfig(content))) }]
+    if (!(content instanceof Buffer) || CODE_CONFIG_PATTERN.test(file)) return [];
+    const config = parseJsonConfig(content);
+    return hasNamedEntry(config)
+      ? [{ file, content: JSON.stringify(withoutNamedEntries(config)) }]
       : [];
   });
   const file = path.posix.join(folder, "package.json");
   const manifest = workingFile(rootDir, file);
   const field = packageField(manifest, "knip");
-  if (!field) return contents;
-  const settings = JSON.stringify(withoutNamedEntries(JSON.parse(field)));
+  const config = field ? JSON.parse(field) : {};
+  if (!hasNamedEntry(config)) return contents;
+  const settings = JSON.stringify(withoutNamedEntries(config));
   return [...contents, { file, content: withKnipField(manifest, settings) }];
 }
 

@@ -166,6 +166,19 @@ function assertProcessSucceeded(tool, res, allowedExitCodes) {
   }
 }
 
+function parseAfterLeadingText(tool, text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    const start = Math.max(text.search(/[{[]/u), 0);
+    try {
+      return JSON.parse(text.slice(start));
+    } catch {
+      throw new Error(`${tool} produced malformed JSON output`);
+    }
+  }
+}
+
 export function assertValidJsonPayload(tool, text, expectedKind, stderrText = "") {
   const trimmed = String(text || "").trim();
   if (!trimmed) {
@@ -176,21 +189,7 @@ export function assertValidJsonPayload(tool, text, expectedKind, stderrText = ""
       `${tool} produced empty output instead of valid JSON${errDetail ? `: ${errDetail}` : ""}`,
     );
   }
-  let parsed;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch {
-    const startIdx = trimmed.search(/[{[]/u);
-    if (startIdx > 0) {
-      try {
-        parsed = JSON.parse(trimmed.slice(startIdx));
-      } catch {
-        throw new Error(`${tool} produced malformed JSON output`);
-      }
-    } else {
-      throw new Error(`${tool} produced malformed JSON output`);
-    }
-  }
+  const parsed = parseAfterLeadingText(tool, trimmed);
   const okKind =
     expectedKind === "array"
       ? Array.isArray(parsed)
