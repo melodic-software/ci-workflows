@@ -86,7 +86,7 @@ The job summary and `summary.md` in the artifact `live-review-eval-<lane>-...` g
 
 ### Accept a new baseline
 
-A baseline is the `summary.json` of a run, committed as `baseline/<lane>.json`.
+A baseline is the `summary.json` of a run, committed as `baseline/<lane>.json`. [METHODOLOGY.md](METHODOLOGY.md#first-baseline) explains the numbers of the first one.
 
 1. Run the whole lane on the commit you want to accept: no `cases`, at least 3 repeats.
 2. Check the run: nearly all cases measured, one served model, and any case that got worse read and understood.

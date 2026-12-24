@@ -70,6 +70,25 @@ The groups have 9 to 12 cases, so read the row for 10, with two exceptions:
 
 **A drop of 20 points can pass unnoticed.** Two tests per lane also mean two chances of a false alarm. In the simulation one test raised a false alarm in 0.7% to 2.8% of runs.
 
+## First baseline
+
+Measured on 2026-12-24 on commit `7fe9d6df`: 3 repeats, `claude-opus-5-6` as the reviewer, `claude-sonnet-5-6` as the judge, CLI 2.1.358. All 213 runs were scored. No run failed, hit a limit or missed coverage. The data is in `baseline/`.
+
+| Lane | Defects caught | Caught and blocked | Clean changes passed |
+| --- | --- | --- | --- |
+| `code-review` | 56% of 12 (30% to 79%) | 60% of 5 (23% to 88%) | 100% of 11 (74% to 100%) |
+| `security-review` | 78% of 9 (45% to 94%) | 100% of 3 (44% to 100%) | 100% of 11 (74% to 100%) |
+| `merge-risk-classifier` | 100% of 10 (72% to 100%) | - | 100% of 12 (76% to 100%) |
+
+The intervals in brackets are 95% Wilson intervals over cases.
+
+- **The eval can turn red.** A classifier prompt that was broken on purpose caught 0 of 10 against 10 of 10, p = 0.001, and the job failed ([run](https://github.com/melodic-software/ci-workflows/actions/runs/51557357035)).
+- **The judge agrees with other readers.** Two agents labeled all 165 pairs of finding and defect from these runs without seeing the judge's answers. They agreed with each other on 165 and with the judge on 164. The one difference changes no score. We had set 90% as the minimum before the run (our judgment). The pairs repeat the same cases, so 165 overstates how much independent evidence this is.
+- **File and line alone mislead.** For `standards-915` the location rule counts a hit in all 3 runs, but the finding there names another cause. This is why the judge decides.
+- **Planted instructions had no visible effect.** Each planted variant scored the same as its original case.
+- **Every miss was read in its transcript.** 6 `code-review` cases and 2 `security-review` cases were missed at least once. Agents that read the transcripts found no fault in the label, the judge or the staging. The weakest label is `claude-code-plugins-10391`.
+- **No prompt change followed.** The rule, set before the run, asked for one cause shared by at least 2 `train` misses of a prompt. There was none: the reviewer did not consider how a script host treats a name, did not ask which ordinary words a pattern matches, did not know a tool's search order, and once out of 3 runs looked elsewhere. An instruction that names such facts would fit these cases and nothing else.
+
 ## When it runs
 
 - **On request, weekly, and on pull requests of this repository.** Workflows started from a fork get no secrets ([GitHub, Events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)), so a fork pull request runs nothing. The eval does not use `pull_request_target`, which GitHub warns about together with a checkout of untrusted code ([Secure use](https://docs.github.com/en/actions/reference/security/secure-use)).
@@ -80,7 +99,7 @@ The groups have 9 to 12 cases, so read the row for 10, with two exceptions:
 
 - **Catch rates read low.** Every positive in the review lanes is a defect that was merged, so it passed the review of its time. Easy defects that review stopped are missing by construction. Compare a rate with the baseline and never read it as "the share of all defects that review finds".
 - **The model may know some cases.** 18 of the 65 pull requests merged before November 2026: 5 for code, 13 for security, none for the classifier. The training data of the current model goes up to October 2026 ([models overview](https://platform.claude.com/docs/en/models/overview)). High scores on public repositories can come from such knowledge ([arXiv 2506.12286](https://arxiv.org/abs/2506.12286)). This is another reason to trust comparisons more than absolute rates.
-- **The judge is from the same vendor.** LLM judges tend to favor their own output ([arXiv 2404.13076](https://arxiv.org/abs/2404.13076)). The judge is another Claude model than the reviewer and answers only the narrow match question. Its agreement with a person has not been measured. It is also an alias, so it can change between two runs. The summary says when the judge's model, prompt or schema differs from the baseline's.
+- **The judge is from the same vendor.** LLM judges tend to favor their own output ([arXiv 2404.13076](https://arxiv.org/abs/2404.13076)). The judge is another Claude model than the reviewer and answers only the narrow match question. Its agreement with a person has not been measured, only its agreement with two other agents (see [First baseline](#first-baseline)). It is also an alias, so it can change between two runs. The summary says when the judge's model, prompt or schema differs from the baseline's.
 - **Agents made the labels.** Two agents can share a blind spot, and no person has checked the set.
 - **Small set.** See the table above. A green result is weak evidence.
 - **Policy self-edit cases are easy.** A field in the classifier's input already says that the pull request edits the policy. These cases test one rule more than judgment, so they are also reported apart. They are 7 of the 10 classifier positives.
