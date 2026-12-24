@@ -45,7 +45,7 @@ const gatedSteps = [
     isGated: (step) => JSON.stringify(step).includes(".github/actions/check-lua"),
   },
   ...["workflow-call-surface", "caller-settings"].map((group) => ({
-    groups: [group],
+    groups: [group, "selector-contract"],
     filters: [jobFilters],
     workflow: ".github/workflows/_pr-test-contracts.yml",
     isGated: namesGroup(group),
