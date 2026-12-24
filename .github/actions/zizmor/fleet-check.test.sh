@@ -57,7 +57,11 @@ caller octo/audit pr-require-checks.yml pr-audit-workflows.yml '{ paths: .github
 caller octo/inline _pr-run-checks.yml run-checks.yml '{ run-zizmor: true }'
 caller octo/inline-paths pr-require-checks.yml run-checks.yml \
   "{ run-zizmor: true, options-json: '{\"zizmor-paths\":\"docs\"}' }"
-caller octo/not-audited pr-require-checks.yml run-checks.yml '{ runner-role: LIGHT }'
+caller octo/by-default pr-require-checks.yml run-checks.yml '{ runner-role: LIGHT }'
+caller octo/off-in-options pr-require-checks.yml run-checks.yml \
+  "{ run-zizmor: true, options-json: '{\"zizmor\":false}' }"
+caller octo/off-in-settings pr-require-checks.yml run-checks.yml '{ run-zizmor: true }'
+remote octo/off-in-settings automation.json <<<'{"checks":{"runChecks":{"zizmor":false}}}'
 caller octo/unknown-input pr-require-checks.yml pr-audit-workflows.yml '{ path: . }'
 caller octo/computed-options pr-require-checks.yml run-checks.yml \
   "{ run-zizmor: true, options-json: '\${{ vars.OPTIONS }}' }"
@@ -89,10 +93,15 @@ fleet() {
     bash "$action_directory/fleet-check.sh" 2>&1) || rc=$?
 }
 
-fleet octo/audit octo/inline octo/inline-paths octo/not-audited
-[[ $rc -eq 0 && "$out" == *'callers=3 failed=0'* ]] || fail 'callers of either reusable are found in any workflow file'
-for expected in 'audit .*-- \.github/workflows/pr-require-checks\.yml$' 'inline .*-- \.github/workflows/_pr-run-checks\.yml action\.yml$' 'inline-paths .*-- docs$'; do
+fleet octo/audit octo/inline octo/inline-paths octo/by-default octo/off-in-options octo/off-in-settings
+[[ $rc -eq 0 && "$out" == *'callers=4 failed=0'* ]] || fail 'callers of either reusable are found in any workflow file'
+for expected in 'audit .*-- \.github/workflows/pr-require-checks\.yml$' 'inline .*-- \.github/workflows/_pr-run-checks\.yml action\.yml$' 'inline-paths .*-- docs$' 'by-default .*-- \.github/workflows/pr-require-checks\.yml$'; do
   grep -qE "^$expected" "$work/calls" || fail "the caller's paths, or the reusable's default, reach zizmor: $expected"
+done
+
+for off in off-in-options off-in-settings; do
+  [[ "$out" == *"octo/$off calls run-checks.yml with the workflow audit off"* ]] || fail "a caller that turns the audit off is named: $off"
+  ! grep -q "^$off " "$work/calls" || fail "a caller that turns the audit off is not audited: $off"
 done
 
 fleet octo/unknown-input octo/audit
@@ -113,8 +122,8 @@ fleet octo/base-config
 [[ $rc -eq 0 && "$(<"$work/calls.config")" == *local.yml* && "$(<"$work/calls.config")" != *'days: 99'* ]] ||
   fail "a base config's local overlay is merged onto standards' config, as in the caller's own run"
 
-fleet octo/not-audited
-[[ $rc -eq 2 && "$out" == *'no public caller'* ]] || fail 'an empty caller list fails'
+fleet octo/off-in-options octo/off-in-settings
+[[ $rc -eq 2 && "$out" == *'no public repository of melodic-software runs the workflow audit'* ]] || fail 'a fleet without an audited caller fails'
 
 fleet octo/absent
 [[ $rc -eq 2 && "$out" == *'octo/absent could not be cloned'* ]] || fail 'a repository that cannot be cloned fails'

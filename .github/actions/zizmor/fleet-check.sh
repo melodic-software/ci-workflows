@@ -22,8 +22,9 @@ standards=$(bash "$here/../download-standards/checkout.sh")
 audits='.jobs[]
   | select(.uses != null)
   | {"workflow": (.uses | sub("@.*$", "") | sub("^.*/", "")), "with": (.with // {})}
-  | select(.workflow == "pr-audit-workflows.yml" or (.workflow == "run-checks.yml" and .with.run-zizmor == true))'
-export VERSION STANDARDS="$standards" WORK="$work"
+  | select(.workflow == "pr-audit-workflows.yml" or .workflow == "run-checks.yml")'
+AUDIT_OFF_STATUS=3
+export AUDIT_OFF_STATUS VERSION STANDARDS="$standards" WORK="$work"
 
 callers=0
 failed=()
@@ -44,11 +45,16 @@ for repository in $repositories; do
     [[ -z "$found" ]] || mapfile -t -O "${#calls[@]}" calls <<<"$found"
   done
   if ((${#calls[@]} > 0)); then
-    callers=$((callers + 1))
+    audited=0
     status=0
     for call in "${calls[@]}"; do
-      bash "$here/fleet-audit.sh" "$repository" "$checkout" "$call" || status=1
+      call_status=0
+      bash "$here/fleet-audit.sh" "$repository" "$checkout" "$call" || call_status=$?
+      ((call_status != AUDIT_OFF_STATUS)) || continue
+      audited=1
+      ((call_status == 0)) || status=1
     done
+    callers=$((callers + audited))
     ((status == 0)) || failed+=("$repository")
   fi
   rm -rf -- "${checkout:?}"
@@ -56,7 +62,7 @@ done
 
 echo "zizmor fleet check: callers=$callers failed=${#failed[@]} version=$VERSION"
 if ((callers == 0)); then
-  echo "::error title=zizmor fleet check::no public caller of pr-audit-workflows.yml, or of run-checks.yml with run-zizmor, was found in $OWNER"
+  echo "::error title=zizmor fleet check::no public repository of $OWNER runs the workflow audit through run-checks.yml or pr-audit-workflows.yml. Fix: if the shared default is off, set zizmor to true in components/check-defaults/check-defaults.json in melodic-software/standards and merge the standards sync here; if callers exist and were not found, correct the query in fleet-check.sh. Not a fix: removing this check."
   exit 2
 fi
 ((${#failed[@]} == 0)) || exit 1
