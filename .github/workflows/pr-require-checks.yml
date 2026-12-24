@@ -118,6 +118,7 @@ jobs:
               .github/actions/_shared/**
               .github/actions/check-lua/**
               .github/actions/download-standards/**
+              .github/actions/setup-api-budget/api-budget.bash
               **/*.lua
             actionlint-pin:
               .github/actions/actionlint/action.yml
@@ -144,6 +145,7 @@ jobs:
               .github/actions/install-golangci-lint/**
               .github/actions/run-go-checks/**
               .github/actions/run-govulncheck/**
+              .github/actions/setup-api-budget/api-budget.bash
               .github/actions/validate-go-paths/**
               fixtures/go/**
               **/*.go
