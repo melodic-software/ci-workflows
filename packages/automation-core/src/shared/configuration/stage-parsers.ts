@@ -24,9 +24,9 @@ import type {
   StageProfileConfig,
 } from "./types.ts";
 import {
+  acceptsObject,
   COMMAND_RULES,
   DEFAULT_THEN_APPLIES,
-  isPlainObject,
   KEBAB_CASE,
   readObject,
   readOptionalBoolean,
@@ -117,14 +117,7 @@ export function parseSingleExecutionStage(
   rejections: Rejection[],
 ): StageExecutionConfig {
   const path = `${mapPath}.${stageId}`;
-  if (!isPlainObject(rawStage)) {
-    rejections.push({
-      path,
-      message: "Expected stage object",
-      code: "invalid-object",
-    });
-    return base;
-  }
+  if (!acceptsObject(rawStage, path, "stage", rejections)) return base;
   rejectUnknownStageKeys(rawStage, mapPath, stageId, rejections);
   const { enabled, mode } = resolveStageEnabledAndMode({
     rawStage,
@@ -233,14 +226,8 @@ export function parseStageConfigurations(
     policyStages[canonicalId] = mergePolicyFromExecution(prevPolicy, execConfig);
   }
   const overrides = rawStages === undefined ? {} : rawStages;
-  if (!isPlainObject(overrides)) {
-    rejections.push({
-      path: "stages",
-      message: "Expected stages map object",
-      code: "invalid-object",
-    });
+  if (!acceptsObject(overrides, "stages", "stages", rejections))
     return { policyStages, executionStages };
-  }
   for (const [stageId, rawStage] of acceptedStageEntries(overrides, "stages", rejections)) {
     const canonicalId = normalizeStageKey(stageId);
     const baseExec = executionStages[canonicalId] ?? {};

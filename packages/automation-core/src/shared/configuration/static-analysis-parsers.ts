@@ -8,6 +8,7 @@ import type {
 import { parseCheckOffReason } from "./check-off-reason.ts";
 import type { Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
+  acceptsObject,
   ConfigValidationError,
   DEFAULT_THEN_APPLIES,
   isPlainObject,
@@ -144,14 +145,7 @@ function parseStaticAnalysisToolEntry(
   path: string,
   rejections: Rejection[],
 ) {
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path,
-      message: "Expected staticAnalysis tool entry to be an object",
-      code: "invalid-object",
-    });
-    return undefined;
-  }
+  if (!acceptsObject(raw, path, toolId, rejections)) return undefined;
   rejectUnknownKeys(raw, TOOL_KEYS, path, rejections, "static analysis setting");
   const enabled =
     raw.enabled === undefined
@@ -172,14 +166,8 @@ function parseStaticAnalysisToolEntry(
 
 function parseStaticAnalysisToolsMap(rawTools: unknown, rejections: Rejection[]) {
   if (rawTools === undefined) return undefined;
-  if (!isPlainObject(rawTools)) {
-    rejections.push({
-      path: "checks.staticAnalysis.tools",
-      message: "Expected checks.staticAnalysis.tools to be an object",
-      code: "invalid-object",
-    });
+  if (!acceptsObject(rawTools, "checks.staticAnalysis.tools", "tools", rejections))
     return undefined;
-  }
   const tools: Record<string, StaticAnalysisToolConfig> = {};
   for (const [toolId, entry] of Object.entries(rawTools)) {
     const entryPath = `checks.staticAnalysis.tools.${toolId}`;
@@ -203,14 +191,7 @@ export function parseStaticAnalysisChecksConfig(
   rejections: Rejection[],
 ): ResolvedAutomationConfig["checks"]["staticAnalysis"] {
   if (raw === undefined) return undefined;
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "checks.staticAnalysis",
-      message: "Expected checks.staticAnalysis to be an object",
-      code: "invalid-object",
-    });
-    return undefined;
-  }
+  if (!acceptsObject(raw, "checks.staticAnalysis", "staticAnalysis", rejections)) return undefined;
   rejectUnknownKeys(
     raw,
     STATIC_ANALYSIS_KEYS,

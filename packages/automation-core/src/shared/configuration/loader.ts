@@ -24,6 +24,7 @@ import {
   ConfigValidationError,
   isAddress,
   isPlainObject,
+  rejectFound,
   requireSchemaVersion,
   unknownKeyMessage,
   validateRawRootObject,
@@ -110,12 +111,22 @@ function collectVendorExtensions(
 
 function checkSchemaAddress(value: unknown, rejections: Rejection[]): void {
   if (value === undefined || isAddress(value)) return;
-  rejections.push({
-    path: "$schema",
-    message:
-      "Expected the address of the schema. Fix: copy the $schema line of automation.json in melodic-software/ci-workflows. Not a fix: a path in this repository",
-    code: "invalid-url",
-  });
+  rejectFound(
+    value,
+    "$schema",
+    {
+      expected: "the address of the schema",
+      fix: "copy the $schema line of automation.json in melodic-software/ci-workflows",
+      notAFix: "a path in this repository",
+      code: "invalid-url",
+    },
+    rejections,
+  );
+}
+
+function invalidJsonMessage(error: unknown, file: string): string {
+  const [place = ""] = / \(line \d+ column \d+\)/u.exec(String(error)) ?? [];
+  return `Expected valid JSON${place}. Fix: correct the syntax error that \`jq empty ${file}\` names. Not a fix: deleting the file, because the defaults then apply`;
 }
 
 function decodeRawInput(
@@ -138,7 +149,7 @@ function decodeRawInput(
     } catch (error) {
       rejections.push({
         path: "$",
-        message: `Invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
+        message: invalidJsonMessage(error, opts.sourcePath ?? DEFAULT_CONFIG_PATH),
         code: "invalid-json",
       });
       return { raw: undefined, options: opts };

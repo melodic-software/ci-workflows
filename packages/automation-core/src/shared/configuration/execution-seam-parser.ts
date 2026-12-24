@@ -13,15 +13,18 @@ import type {
   StageExecutionConfig,
 } from "./types.ts";
 import {
+  acceptsList,
+  acceptsObject,
   isAddress,
-  isPlainObject,
   KEBAB_CASE,
+  LIST_OF_TEXTS,
   readEnumList,
   readEnumValue,
   readOptionalEnumValue,
   readOptionalString,
   readOptionalStringArray,
   readRequiredText,
+  rejectFound,
   rejectUnknownKeys,
 } from "./validators.ts";
 
@@ -54,7 +57,7 @@ const TRANSPORT_SPEC = {
 
 const SECRET_NAME = {
   pattern: /^[A-Z][A-Z0-9_]*$/u,
-  description: 'a secret name in upper-case letters, digits and "_"',
+  description: "the name of a secret in capital letters, such as API_TOKEN",
 };
 
 function readServerArguments(
@@ -64,51 +67,40 @@ function readServerArguments(
 ): readonly string[] | undefined {
   if (value === undefined) return undefined;
   if (Array.isArray(value) && value.every((item) => typeof item === "string")) return value;
-  rejections.push({
+  return rejectFound(
+    value,
     path,
-    message:
-      "Expected a list of texts. Fix: write each argument as text inside one pair of square brackets. Not a fix: all arguments in one text",
-    code: "invalid-string-array",
-  });
-  return undefined;
+    { ...LIST_OF_TEXTS, notAFix: "all arguments in one text" },
+    rejections,
+  );
 }
 
 function readServerUrl(value: unknown, path: string, rejections: Rejection[]): string | undefined {
   if (value === undefined) return undefined;
   if (isAddress(value)) return value;
-  rejections.push({
+  return rejectFound(
+    value,
     path,
-    message:
-      "Expected a full address. Fix: write it with its scheme, such as https://example.com/mcp. Not a fix: only the host name",
-    code: "invalid-url",
-  });
-  return undefined;
+    {
+      expected: "a full address",
+      fix: "write it with its scheme, such as https://example.com/mcp",
+      notAFix: "only the host name",
+      code: "invalid-url",
+    },
+    rejections,
+  );
 }
 
 function parseMcpServerList(raw: unknown, rejections: Rejection[]): readonly McpServerConfig[] {
   if (raw === undefined) {
     return DEFAULT_AUTOMATION_CONFIG.execution.mcpServers;
   }
-  if (!Array.isArray(raw)) {
-    rejections.push({
-      path: "execution.mcpServers",
-      message: "Expected array of MCP server definitions",
-      code: "invalid-array",
-    });
-    return [];
-  }
+  if (!acceptsList(raw, "execution.mcpServers", "MCP servers", rejections)) return [];
   const result: McpServerConfig[] = [];
   for (let i = 0; i < raw.length; i += 1) {
     const item = raw[i];
     const path = `execution.mcpServers[${i}]`;
-    if (!isPlainObject(item)) {
-      rejections.push({
-        path,
-        message: "Expected object",
-        code: "invalid-object",
-      });
-      continue;
-    }
+    if (!acceptsObject(item, path, "MCP server", rejections)) continue;
     rejectUnknownKeys(item, MCP_SERVER_KEYS, path, rejections, "MCP server property");
     const name = readRequiredText(
       item.name,
@@ -153,14 +145,7 @@ function applyStageMap(
   if (rawMap === undefined) {
     return;
   }
-  if (!isPlainObject(rawMap)) {
-    rejections.push({
-      path,
-      message: `Expected ${path} to be an object`,
-      code: "invalid-object",
-    });
-    return;
-  }
+  if (!acceptsObject(rawMap, path, path, rejections)) return;
   for (const [stageId, value] of acceptedStageEntries(rawMap, path, rejections)) {
     const canonicalId = normalizeStageKey(stageId);
     stages[canonicalId] = parseSingleExecutionStage(
@@ -181,14 +166,7 @@ export function parseExecutionSeam(
   if (raw === undefined) {
     return defaults;
   }
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "execution",
-      message: "Expected execution seam to be an object",
-      code: "invalid-object",
-    });
-    return defaults;
-  }
+  if (!acceptsObject(raw, "execution", "execution", rejections)) return defaults;
   rejectUnknownKeys(raw, EXECUTION_KEYS, "execution", rejections, "execution property");
   const defaultHarness =
     readOptionalEnumValue(
