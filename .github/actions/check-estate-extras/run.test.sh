@@ -35,7 +35,20 @@ if command -v gawk >/dev/null 2>&1; then
     exit 1
   fi
   git -C "$repo2" rm -f -q no-exec.awk
+  printf 'function pad(n) { return defined_elsewhere(n) }\nBEGIN { n = 1; print pad(n) }\n' >"$repo2/library.awk"
+  git -C "$repo2" add library.awk
   (cd "$repo2" && CHECKS=awk MODE=enforcing bash "$run_sh" >/dev/null)
+  git -C "$repo2" rm -f -q library.awk
+  printf 'BEGIN { print length(; }\n' >"$repo2/planted.awk"
+  git -C "$repo2" add planted.awk
+  : >"$tmp/output"
+  planted_status=0
+  planted_out="$(cd "$repo2" && GITHUB_OUTPUT="$tmp/output" CHECKS=awk MODE=enforcing bash "$run_sh")" || planted_status=$?
+  [[ "$planted_status" == 1 && "$(<"$tmp/output")" == judged=true ]]
+  [[ "$planted_out" == "::error file=planted.awk,title=estate-extras awk::gawk: planted.awk:1:"*"%0AFix: correct the awk syntax"*"Not a fix: "* ]]
+  printf 'BEGIN { print length("") }\n' >"$repo2/planted.awk"
+  (cd "$repo2" && CHECKS=awk MODE=enforcing bash "$run_sh" >/dev/null)
+  git -C "$repo2" rm -f -q planted.awk
 fi
 bins="$tmp/bins"
 make_stub "$bins" gawk "$(
@@ -79,25 +92,66 @@ printf 'echo "ok"\n' >"$repo3/broken.sh.tmpl"
 git -C "$repo3" add broken.sh.tmpl
 (cd "$repo3" && PATH="$bins:$PATH" RUNNER_TEMP="$tmp" CHECKS="sql,systemd,chezmoi" MODE=enforcing bash "$run_sh" >/dev/null)
 
+make_stub "$bins" sqruff 'echo "LT02"; exit 1'
+printf 'SELECT 2;\n' >"$repo3/second.sql"
+git -C "$repo3" add second.sql
+sql_out="$(cd "$repo3" && PATH="$bins:$PATH" CHECKS=sql ADVISORY_CHECKS=sql MODE=enforcing bash "$run_sh")"
+for file in query.sql second.sql; do
+  [[ "$sql_out" == *"::warning file=$file,title=estate-extras sql::LT02%0AFix: run sqruff fix '$file' and "* ]]
+done
+if (cd "$repo3" && PATH="$bins:$PATH" CHECKS=sql MODE=enforcing bash "$run_sh" >/dev/null); then
+  echo "expected a SQL finding to fail without advisory-checks" >&2
+  exit 1
+fi
+make_stub "$bins" sqruff 'exit 0'
+
+make_stub "$bins" systemd-analyze 'echo "demo.service: Command /opt/demo is not executable: No such file or directory"; exit 1'
+(cd "$repo3" && PATH="$bins:$PATH" CHECKS=systemd MODE=enforcing bash "$run_sh" >/dev/null)
+make_stub "$bins" systemd-analyze 'printf "%s\n" "demo.service:3: Unknown key" "demo.service: Command /opt/demo is not executable: No such file or directory"; exit 1'
+unit_status=0
+unit_out="$(cd "$repo3" && PATH="$bins:$PATH" CHECKS=systemd MODE=enforcing bash "$run_sh")" || unit_status=$?
+[[ "$unit_status" == 1 ]]
+[[ "$unit_out" == "::error file=demo.service,title=estate-extras systemd::demo.service:3: Unknown key%0AFix: "*"Not a fix: "* ]]
+make_stub "$bins" systemd-analyze 'exit 1'
+if (cd "$repo3" && PATH="$bins:$PATH" CHECKS=systemd MODE=enforcing bash "$run_sh" >/dev/null); then
+  echo "expected a systemd-analyze failure without output to fail" >&2
+  exit 1
+fi
+
 advisory_sql="$(cd "$repo3" && PATH="/usr/bin:/bin" RUNNER_TEMP="" SQRUFF_SHA256="bad" CHECKS=sql MODE=advisory bash "$run_sh")"
 [[ "$advisory_sql" == *"::warning title=estate-extras sql::failed to install sqruff:"* ]]
 
 core_bins="$tmp/core-bins"
 mkdir -p "$core_bins"
-for tool in bash dirname git mktemp rm sort; do
+for tool in bash cat chmod dirname git mktemp rm sort; do
   ln -s "$(command -v "$tool")" "$core_bins/$tool"
 done
 awk_count="$(git -C "$repo2" ls-files -- '*.awk' | wc -l)"
+: >"$tmp/output"
 missing_status=0
-missing_out="$(cd "$repo2" && PATH="$core_bins" CHECKS=awk MODE=enforcing bash "$run_sh")" || missing_status=$?
-[[ "$missing_status" == 1 ]]
-[[ "$missing_out" == "::error title=estate-extras awk::gawk is required to lint $((awk_count)) tracked .awk file(s)
-check-estate-extras (enforcing): 1 finding(s)." ]]
+missing_out="$(cd "$repo2" && PATH="$core_bins" GITHUB_OUTPUT="$tmp/output" CHECKS=awk MODE=enforcing bash "$run_sh")" || missing_status=$?
+[[ "$missing_status" == 1 && ! -s "$tmp/output" ]]
+[[ "$missing_out" == "::error title=estate-extras awk::gawk is missing and could not be installed, so $((awk_count)) tracked .awk file(s) were not checked. Fix: "*"check-estate-extras: 1 finding(s), 1 of them blocking." ]]
 missing_out="$(cd "$repo3" && PATH="$core_bins" RUNNER_TEMP="" CHECKS="sql systemd chezmoi" MODE=advisory bash "$run_sh")"
-[[ "$missing_out" == "::warning title=estate-extras sql::failed to install sqruff: RUNNER_TEMP is required
-::warning title=estate-extras systemd::systemd-analyze is required to verify 1 systemd unit file(s)
-::warning title=estate-extras chezmoi::chezmoi is required to validate 1 template file(s)
-check-estate-extras (advisory): 3 finding(s)." ]]
+[[ "$missing_out" == *"::warning title=estate-extras sql::failed to install sqruff: RUNNER_TEMP is required. Fix: "* ]]
+[[ "$missing_out" == *"::warning title=estate-extras systemd::systemd-analyze is missing, so 1 systemd unit file(s) were not checked. Fix: "* ]]
+[[ "$missing_out" == *"::warning title=estate-extras chezmoi::chezmoi is missing, so 1 template file(s) were not checked. Fix: "* ]]
+[[ "$missing_out" == *"check-estate-extras: 3 finding(s), 0 of them blocking." ]]
+
+git -C "$repo2" rm -f -q bad.awk
+apt_bins="$tmp/apt-bins"
+cp -R "$core_bins" "$apt_bins"
+export APT_CALLS="$tmp/apt-calls" APT_BINS="$apt_bins"
+make_stub "$apt_bins" sudo 'while [[ "$1" != apt-get ]]; do shift; done; "$@"'
+make_stub "$apt_bins" apt-get "$(
+  cat <<'STUB'
+if [[ " $* " == *" update "* ]]; then echo update >"$APT_CALLS"; exit 0; fi
+[[ -s "$APT_CALLS" ]] || exit 100
+printf '#!/usr/bin/env bash\nexit 0\n' >"$APT_BINS/gawk"
+chmod +x "$APT_BINS/gawk"
+STUB
+)"
+(cd "$repo2" && PATH="$apt_bins" CHECKS=awk MODE=enforcing bash "$run_sh" >/dev/null)
 
 no_repo="$tmp/no-repo"
 mkdir "$no_repo"

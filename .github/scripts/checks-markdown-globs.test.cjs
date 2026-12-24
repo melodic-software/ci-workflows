@@ -654,13 +654,12 @@ test("workflow policies that do not finish fail the job unless every policy is a
   }
 });
 
-test("run-checks wires check-estate-extras in advisory auto mode without executing chezmoi", () => {
+test("run-checks blocks on the estate extras except SQL, without executing chezmoi", () => {
   const step = stepById(job("run-checks").steps, "estate_extras");
   assert.ok(step, "run-checks.yml must wire estate_extras");
   assert.equal(step.uses, "$/.github/actions/check-estate-extras");
   assert.equal(step["continue-on-error"], true);
-  assert.equal(step.with?.mode, "advisory");
-  assert.equal(step.with?.checks, undefined);
+  assert.deepEqual(step.with, { "advisory-checks": "sql" });
 });
 
 test("every step that may fail reaches the evaluation, so its failure counts", async () => {
