@@ -57,7 +57,7 @@ args_are --root "$check_root" --mode enforcing --format text --repository owner/
 grep -qxF '### naming-lint (enforcing)' "$captures/summary" || fail "summary heading missing"
 grep -qxF 'stub finding' "$captures/summary" || fail "summary does not carry the report"
 grep -qxF 'stub finding' "$captures/out" || fail "log does not carry the report"
-resume_token="$(sed -n 's/^::stop-commands::\(.\{36\}\)$/\1/p' "$captures/out")"
+resume_token="$(sed -n 's/^::stop-commands::\([0-9a-f]\{32\}\)$/\1/p' "$captures/out")"
 grep -q '::warning::' < <(sed "/^::stop-commands::/,/^::${resume_token:-missing}::\$/d" "$captures/out") &&
   fail "a workflow command in the report would run"
 grep -qxF "::${resume_token:-missing}::" "$captures/out" || fail "workflow commands stay off after the report"

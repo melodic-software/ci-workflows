@@ -149,29 +149,44 @@ test("approved native tests and module hygiene stay blocking", () => {
   assert.doesNotMatch(workflow, /go test -count=1/u);
 });
 
-test("a gofmt finding is one annotation that names the file and the fix", () => {
+function checkFormatWithStub(fileName, gofmtScript) {
   const directory = makeTemporaryDirectory("check-gofmt-");
   const stubs = makeTemporaryDirectory("check-gofmt-stubs-");
-  const name = "100%\n::error::spoofed.go";
   execFileSync("git", ["init", "-q"], { cwd: directory });
-  fs.writeFileSync(path.join(directory, name), "package main\n");
+  fs.writeFileSync(path.join(directory, fileName), "package main\n");
   execFileSync("git", ["add", "."], { cwd: directory });
-  fs.writeFileSync(path.join(stubs, "gofmt"), '#!/usr/bin/env bash\nshift\nprintf "%s\\n" "$@"\n', {
+  fs.writeFileSync(path.join(stubs, "gofmt"), `#!/usr/bin/env bash\nshift\n${gofmtScript}\n`, {
     mode: 0o755,
   });
-  const { status, stdout } = spawnSync(
-    "bash",
-    [path.join(root, ".github/actions/run-go-checks/check-gofmt.sh")],
-    {
-      cwd: directory,
-      encoding: "utf8",
-      env: { ...process.env, PATH: `${stubs}${path.delimiter}${process.env.PATH}` },
-    },
+  return spawnSync("bash", [path.join(root, ".github/actions/run-go-checks/check-gofmt.sh")], {
+    cwd: directory,
+    encoding: "utf8",
+    env: { ...process.env, PATH: `${stubs}${path.delimiter}${process.env.PATH}` },
+  });
+}
+
+test("a gofmt finding is one annotation that names the file and the fix", () => {
+  const { status, stdout } = checkFormatWithStub(
+    "100%\n::error::spoofed.go",
+    'printf "%s\\n" "$@"',
   );
   assert.equal(status, 1);
   assert.match(
     stdout,
     /^::error::gofmt would change .* Fix: run 'gofmt -w <file>' .*%0A100%25%0A::error::spoofed\.go\n$/u,
+  );
+});
+
+test("a file name in gofmt's own error cannot run a workflow command", () => {
+  const { status, stdout, stderr } = checkFormatWithStub(
+    "a\n::error::spoofed.go",
+    'printf "%s:1:8: expected IDENT\\n" "$@" >&2\nexit 2',
+  );
+  assert.equal(status, 2);
+  assert.equal(stderr, "");
+  assert.match(
+    stdout,
+    /^::stop-commands::([0-9a-f]{32})\na\n::error::spoofed\.go:1:8: expected IDENT\n::\1::\n::error::gofmt ended with exit code 2, .* Fix: .* Not a fix: .*\n$/u,
   );
 });
 

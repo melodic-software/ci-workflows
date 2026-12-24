@@ -285,7 +285,7 @@ function describeFormatFix(rootDir, standardsDir, inv, file) {
   const setup = fromStandards
     ? " with STANDARDS_DIR set to a checkout of melodic-software/standards"
     : "";
-  return `File is not formatted. Fix: run \`${command}\`${setup}.`;
+  return `File is not formatted. Fix: run \`${command}\`${setup}. Not a fix: a \`# fmt: off\` comment, excluding the file or turning Ruff off.`;
 }
 
 function runRuffFormat(cwd, targets, inv, env, standardsDir) {

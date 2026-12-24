@@ -1,15 +1,5 @@
 # shellcheck shell=bash
 
-# https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#stopping-and-starting-workflow-commands
-print_without_commands() {
-  local log="$1" resume_token
-  resume_token="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
-  printf '::stop-commands::%s\n' "$resume_token"
-  cat -- "$log"
-  [[ -z "$(tail -c1 -- "$log")" ]] || echo
-  printf '::%s::\n' "$resume_token"
-}
-
 run_in_batches() {
   local label="$1" jobs="$2" size="$3"
   shift 3
