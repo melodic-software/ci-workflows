@@ -65,5 +65,7 @@ test("the resolver warns by name and still passes", () => {
     stderr,
     /^::warning::[^\n]*checks\.runChecks\.typos\b[^\n]*Fix: [^\n]*Not a fix: /mu,
   );
-  assert.equal(runResolver({ runChecks: { typos: EXPLAINED } }).stderr, "");
+  const explained = runResolver({ runChecks: { typos: EXPLAINED } });
+  assert.equal(explained.status, 0, explained.stderr);
+  assert.doesNotMatch(explained.stderr, /checks\.runChecks\./u);
 });
