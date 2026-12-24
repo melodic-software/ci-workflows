@@ -18,18 +18,55 @@ export const BIOME = {
   version: PINNED_BIOME_VERSION,
 };
 
+function resolveExtended(rootDir, entry) {
+  const file = path.resolve(rootDir, entry);
+  const isFile = entry.startsWith(".") || (/\.jsonc?$/u.test(entry) && fs.existsSync(file));
+  return isFile ? file : entry;
+}
+
+const isTextList = (value) =>
+  Array.isArray(value) && value.every((entry) => typeof entry === "string");
+
+function extendLiveRules(rootDir, standardsDir, config) {
+  if (!standardsDir || !isTextList(config.extends)) return undefined;
+  const synced = path.join(rootDir, ".github", "standards", path.sep);
+  const components = path.join(standardsDir, "components", path.sep);
+  const findLive = (file) => {
+    const live = path.join(components, path.relative(synced, file));
+    return file.startsWith(synced) && fs.existsSync(live) ? live : undefined;
+  };
+  const extended = config.extends.map((entry) => resolveExtended(rootDir, entry));
+  return extended.some(findLive)
+    ? { ...config, extends: extended.map((file) => findLive(file) ?? file) }
+    : undefined;
+}
+
+function allowOwnCatchAll(repositoryFile, config) {
+  if (config.files?.includes?.[0] !== "**") return [];
+  const rules = { suspicious: { noBiomeFirstException: "off" } };
+  return [{ includes: [path.basename(repositoryFile)], linter: { rules } }];
+}
+
 export function resolveBiomeInvocation(rootDir, standardsDir, env) {
   const cmd = resolveTrustedNpmBinary(BIOME, env);
   const standardsFile = (...parts) => (standardsDir ? path.join(standardsDir, ...parts) : "");
   const rules = standardsFile("components", "biome", "biome.json");
   const complexity = standardsFile("components", "biome", "biome-complexity.json");
-  const repositoryFiles = ["biome.json", "biome.jsonc"]
-    .map((name) => path.join(rootDir, name))
-    .filter((p) => fs.existsSync(p));
-  const configPaths = [rules, ...repositoryFiles.slice(0, 1), complexity].filter(
-    (p) => p && fs.existsSync(p),
-  );
-  return { cmd, configPaths };
+  const repositoryFile =
+    ["biome.json", "biome.jsonc"]
+      .map((name) => path.join(rootDir, name))
+      .find((p) => fs.existsSync(p)) ?? "";
+  const configPaths = [rules, repositoryFile, complexity].filter((p) => p && fs.existsSync(p));
+  const repositoryConfig = repositoryFile
+    ? parseOrEmpty(fs.readFileSync(repositoryFile, "utf8"))
+    : {};
+  return {
+    cmd,
+    configPaths,
+    repositoryFile,
+    liveRepositoryConfig: extendLiveRules(rootDir, standardsDir, repositoryConfig),
+    overrides: allowOwnCatchAll(repositoryFile, repositoryConfig),
+  };
 }
 
 function biomeErrorDetail(stderr) {
@@ -47,21 +84,31 @@ function relativeGitDir(cwd) {
 
 const readsIgnoreFiles = (cwd) => fs.existsSync(path.join(cwd, ".gitignore"));
 
+const LIVE_REPOSITORY_FILE = "biome-repository.jsonc";
+
 /**
  * @template T
  * @param {string} cwd
- * @param {readonly string[]} configPaths
+ * @param {{ readonly configPaths: readonly string[]; readonly repositoryFile: string; readonly liveRepositoryConfig?: object; readonly overrides: readonly object[] }} invocation
  * @param {(configPath: string) => T} run
  * @returns {T}
  */
-export function withLayeredConfig(cwd, configPaths, run) {
+export function withLayeredConfig(cwd, invocation, run) {
+  const { configPaths, repositoryFile, liveRepositoryConfig, overrides } = invocation;
   const configDir = fs.mkdtempSync(path.join(cwd, relativeGitDir(cwd), "sa-biome-cfg-"));
   try {
     const config = path.join(configDir, "biome.json");
+    const liveRepositoryFile = path.join(configDir, LIVE_REPOSITORY_FILE);
+    if (liveRepositoryConfig) {
+      fs.writeFileSync(liveRepositoryFile, JSON.stringify(liveRepositoryConfig));
+    }
     const layers = {
       root: true,
-      extends: configPaths,
+      extends: configPaths.map((file) =>
+        liveRepositoryConfig && file === repositoryFile ? liveRepositoryFile : file,
+      ),
       vcs: { enabled: true, clientKind: "git", useIgnoreFile: readsIgnoreFiles(cwd) },
+      overrides,
     };
     fs.writeFileSync(config, JSON.stringify(layers));
     return run(path.relative(cwd, config));
@@ -70,16 +117,30 @@ export function withLayeredConfig(cwd, configPaths, run) {
   }
 }
 
-function describeFormatFix(cwd, { configPaths, standardsDir }, file) {
+function quoteConfig(config, folders) {
+  return Object.entries(folders)
+    .filter(([, folder]) => folder)
+    .reduce(
+      (quoted, [variable, folder]) =>
+        quoted.replaceAll(`"${path.join(folder, path.sep)}`, `"'"$${variable}"'/`),
+      shellQuote(JSON.stringify(config)),
+    );
+}
+
+function describeFormatFix(cwd, invocation, file) {
+  const { configPaths, repositoryFile, liveRepositoryConfig, standardsDir } = invocation;
+  const folders = { STANDARDS_DIR: standardsDir, PWD: cwd };
   const layers = configPaths.map((config) =>
-    standardsDir && config.startsWith(standardsDir + path.sep)
-      ? `$STANDARDS_DIR/${path.relative(standardsDir, config)}`
-      : `$PWD/${path.relative(cwd, config)}`,
+    liveRepositoryConfig && config === repositoryFile ? `./${LIVE_REPOSITORY_FILE}` : config,
   );
-  const content = JSON.stringify(JSON.stringify({ root: true, extends: layers }));
   const command = [
     'config="$(git rev-parse --git-dir)/biome-layers.json"',
-    `echo ${content} >"$config"`,
+    ...(liveRepositoryConfig
+      ? [
+          `printf %s ${quoteConfig(liveRepositoryConfig, folders)} >"$(dirname "$config")/${LIVE_REPOSITORY_FILE}"`,
+        ]
+      : []),
+    `printf %s ${quoteConfig({ root: true, extends: layers }, folders)} >"$config"`,
     `biome format --write --config-path="$config" -- ${shellQuote(file)}`,
   ].join(" && ");
   return `File is not formatted. Fix: run \`${command}\` with Biome ${PINNED_BIOME_VERSION} on PATH and STANDARDS_DIR set to a checkout of melodic-software/standards.`;
@@ -98,7 +159,7 @@ function findHiddenFiles(cwd, targets) {
 }
 
 function runBiome(cwd, targets, inv, env) {
-  return withLayeredConfig(cwd, inv.configPaths, (configPath) =>
+  return withLayeredConfig(cwd, inv, (configPath) =>
     runScanner({
       tool: "biome",
       command: [
