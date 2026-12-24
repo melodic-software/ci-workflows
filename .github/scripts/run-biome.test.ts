@@ -6,6 +6,7 @@ import path from "node:path";
 import test, { type TestContext } from "node:test";
 
 import { writePinnedTool } from "../actions/check-static-analysis/git-fixture.mjs";
+import { BIOME_PATTERN } from "../actions/check-static-analysis/tools/biome.mjs";
 import { runBiome } from "./run-biome.ts";
 
 function repository(t: TestContext, standards: Readonly<Record<string, object>>) {
@@ -163,5 +164,18 @@ test("passes on Biome's error when Biome lists no files", (t) => {
   assert.throws(
     () => runBiome({ rootDir, standardsDir, env: { ...env, CONFIG_ERROR: "1" }, args }),
     /did not list the files .*\nunknown key/su,
+  );
+});
+
+test("Biome's files are chosen by extension in any letter case", () => {
+  const extensions = "js cjs mjs jsx ts cts mts tsx css htm html json jsonc".split(" ");
+  const files = extensions.flatMap((extension) => [
+    `src/app.${extension}`,
+    `src/app.${extension.toUpperCase()}`,
+  ]);
+  const left = ["package-lock.json", "biome.json", "src/app.md", "src/app.json5"];
+  assert.deepEqual(
+    [...files, ...left].filter((file) => BIOME_PATTERN.test(file)),
+    files,
   );
 });

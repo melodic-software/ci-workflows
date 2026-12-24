@@ -1,7 +1,28 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { parseTyConciseFindings, parseYamllintParsableFindings } from "./index.ts";
+import {
+  parseBiomeJsonFindings,
+  parseTyConciseFindings,
+  parseYamllintParsableFindings,
+} from "./index.ts";
+
+test("a Biome finding carries the message, or the rule name when Biome gives none", () => {
+  const location = { path: "src/a.js", start: { line: 1, column: 1 } };
+  const category = "lint/suspicious/noDebugger";
+  const message = "This is an unexpected use of the debugger statement.";
+  assert.deepEqual(
+    parseBiomeJsonFindings(
+      JSON.stringify({
+        diagnostics: [
+          { severity: "error", category, message, location },
+          { severity: "error", category, location },
+        ],
+      }),
+    ).map((finding) => finding.message),
+    [message, category],
+  );
+});
 
 test("ty lines without a separated message are skipped, and a blank code or line 0 falls back", () => {
   assert.deepEqual(

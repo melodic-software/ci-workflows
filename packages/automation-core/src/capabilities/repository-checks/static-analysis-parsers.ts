@@ -114,7 +114,7 @@ export function parseBiomeJsonFindings(
     const d = diag as {
       severity?: string;
       category?: string;
-      description?: string;
+      message?: string;
       location?: { path?: string | { file?: string } };
     };
     if (d.severity !== "error" && d.severity !== "warning") continue;
@@ -127,7 +127,7 @@ export function parseBiomeJsonFindings(
         tool: "biome" as const,
         file: normalizeFindingPath(rawPath, rootDir),
         code: String(d.category || "biome"),
-        message: String(d.description || d.category || "biome diagnostic"),
+        message: String(d.message || d.category || "biome diagnostic"),
       }),
     );
   }
