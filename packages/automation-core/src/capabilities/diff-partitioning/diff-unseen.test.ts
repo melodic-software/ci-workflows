@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { promptOverridePath, SECTIONED_PROMPT_STAGES } from "#shared/configuration/index.ts";
+
 import { type DiffFileInput, partitionPrDiff } from "./index.ts";
 
 const OLD = "1".repeat(40);
@@ -109,6 +111,32 @@ test("a skipped path leaves out no file that can change what agents or workflows
   for (const name of [".github/workflows/a.yml", "captures/AGENTS.md", "captures/package.json"]) {
     assert.deepEqual(unseenIn([change(name, { isSkippedPath: true })]), [], name);
   }
+});
+
+const REVIEW_POLICY = [...SECTIONED_PROMPT_STAGES.map(promptOverridePath), "docs/review/policy.md"];
+
+for (const [label, overrides] of [
+  ["under a skipped path", { isSkippedPath: true }],
+  ["that a pure rename brings in", RENAMED],
+  ["that is an identical copy", { ...RENAMED, status: "C100" }],
+] as const) {
+  test(`the reviews are shown a review policy file ${label}`, () => {
+    const files = REVIEW_POLICY.map((name) => change(name, overrides));
+    const patchesByPath = Object.fromEntries(
+      REVIEW_POLICY.map((name) => [name, patchOf(name, `@@ -0,0 +1 @@\n+${name}\n`)]),
+    );
+    const { partitions, unseenFiles } = partitionPrDiff({ files, patchesByPath });
+    assert.deepEqual(partitions[0]?.requiredFilesReviewed, REVIEW_POLICY);
+    for (const name of REVIEW_POLICY) assert.ok(partitions[0]?.diffText.includes(`+${name}\n`));
+    assert.deepEqual(unseenFiles, []);
+  });
+}
+
+test("a review policy file that a pure rename brings in is unseen when its text is missing", () => {
+  const files = [change("docs/review/code-review.md", RENAMED)];
+  assert.deepEqual(partitionPrDiff({ files }).unseenFiles, [
+    { filename: "docs/review/code-review.md", reason: "it has no diff" },
+  ]);
 });
 
 test("a file without a diff or with bytes that are not UTF-8 has unseen content", () => {

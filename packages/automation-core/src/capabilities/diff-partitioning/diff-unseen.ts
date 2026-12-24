@@ -19,7 +19,10 @@ const LEFT_OUT: Readonly<Record<Exclude<DiffFileCategory, "reviewable">, string>
 const REPLACEMENT_CHARACTER = "\uFFFD";
 
 const isSameVersion = (file: ClassifiedDiffFile): boolean =>
-  Boolean(file.oldBlob) && file.oldBlob === file.newBlob && file.oldMode === file.newMode;
+  file.category !== "reviewable" &&
+  Boolean(file.oldBlob) &&
+  file.oldBlob === file.newBlob &&
+  file.oldMode === file.newMode;
 
 const isCopyOfAnotherChange = (file: ClassifiedDiffFile): boolean =>
   file.category === "copy_unchanged" && !(file.status.startsWith("C") && file.changes === 0);
