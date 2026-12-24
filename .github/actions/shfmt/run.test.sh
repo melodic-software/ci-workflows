@@ -22,6 +22,7 @@ printf '%s\n' "$count" >"$CAPTURE_DIR/count"
 rm -f -- "$CAPTURE_DIR/.lock"
 printf '%s\0' "$@" >"$CAPTURE_DIR/$count.args"
 printf 'fake shfmt invocation %s\n' "$count"
+printf '%s' "${FAKE_OUTPUT:-}"
 if [[ -n "${FAKE_KILL_WORKER_MATCH:-}" && "$*" == *"$FAKE_KILL_WORKER_MATCH"* ]]; then
   kill -KILL "$PPID"
 fi
@@ -202,6 +203,31 @@ run_action 2 FAKE_KILL_WORKER_MATCH=script.sh
 grep -F '::error::shfmt: batch 000002.files finished without reporting a status.' <<<"$ACTION_OUTPUT" >/dev/null
 [[ "$(grep -c '^fake shfmt invocation' <<<"$ACTION_OUTPUT")" -eq 3 ]]
 printf 'PASS: a killed worker is reported and every batch output is still shown\n'
+
+lines_with_live_commands() {
+  awk '
+    resume == "" && /^::stop-commands::/ { resume = "::" substr($0, 18) "::"; next }
+    resume != "" { if ($0 == resume) resume = ""; next }
+    { print }
+  ' <<<"$ACTION_OUTPUT"
+}
+resume_tokens() {
+  sed -nE 's/^::stop-commands::([0-9a-f]{32})$/\1/p' <<<"$ACTION_OUTPUT"
+}
+
+spoofing_output=$'--- a\n::error::spoofed.sh\n+++ a\n::add-mask::spoofed.sh'
+run_action 2 FAKE_KILL_WORKER_MATCH=script.sh FAKE_OUTPUT="$spoofing_output"
+[[ "$(grep -cx '::error::spoofed.sh' <<<"$ACTION_OUTPUT")" -eq 3 ]]
+live_lines="$(lines_with_live_commands)"
+[[ "$live_lines" != *$'\n::error::spoofed.sh'* && "$live_lines" != *$'\n::add-mask::'* ]]
+grep -Fx '::error::shfmt: batch 000002.files finished without reporting a status.' <<<"$live_lines" >/dev/null
+printf 'PASS: output of shfmt cannot start a workflow command, and the errors of the action still can\n'
+
+tokens="$(resume_tokens)"
+run_action 0
+tokens+=$'\n'"$(resume_tokens)"
+[[ "$(sort -u <<<"$tokens" | wc -l)" -eq 6 ]]
+printf 'PASS: every block of shfmt output has its own resume token\n'
 
 cat >"$temporary_directory/failing-status-write.bash" <<'FAKE'
 echo() { [[ "$*" != 1 ]] && builtin echo "$@"; }

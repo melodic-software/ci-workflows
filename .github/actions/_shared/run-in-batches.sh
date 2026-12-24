@@ -1,5 +1,15 @@
 # shellcheck shell=bash
 
+# https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#stopping-and-starting-workflow-commands
+print_without_commands() {
+  local log="$1" resume_token
+  resume_token="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+  printf '::stop-commands::%s\n' "$resume_token"
+  cat -- "$log"
+  [[ -z "$(tail -c1 -- "$log")" ]] || echo
+  printf '::%s::\n' "$resume_token"
+}
+
 run_in_batches() {
   local label="$1" jobs="$2" size="$3"
   shift 3
@@ -32,7 +42,7 @@ run_in_batches() {
   wait
   for list in "$capture"/*.files; do
     log="${list%.files}.log"
-    [[ ! -f "$log" ]] || cat -- "$log"
+    [[ ! -s "$log" ]] || print_without_commands "$log"
     if [[ -s "${list%.files}.rc" ]]; then
       rc="$(<"${list%.files}.rc")"
     else
