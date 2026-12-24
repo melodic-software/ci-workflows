@@ -20,10 +20,7 @@ const {
 function readWorkspacePolicy(workspace, readStandards) {
   let automationConfig = "";
   try {
-    automationConfig = fs.readFileSync(
-      path.join(workspace, AUTOMATION_CONFIG_PATH),
-      "utf8",
-    );
+    automationConfig = fs.readFileSync(path.join(workspace, AUTOMATION_CONFIG_PATH), "utf8");
   } catch (error) {
     if (error.code !== "ENOENT") {
       return {
@@ -37,10 +34,7 @@ function readWorkspacePolicy(workspace, readStandards) {
   }
   let sourceControl = "";
   try {
-    sourceControl = fs.readFileSync(
-      path.join(workspace, SOURCE_CONTROL_PATH),
-      "utf8",
-    );
+    sourceControl = fs.readFileSync(path.join(workspace, SOURCE_CONTROL_PATH), "utf8");
   } catch (error) {
     if (error.code !== "ENOENT") {
       return {
@@ -55,9 +49,7 @@ function readWorkspacePolicy(workspace, readStandards) {
 function readLockedRuntime(workspace, lockfile) {
   if (!lockfile) return {};
   try {
-    const { packages } = JSON.parse(
-      fs.readFileSync(path.join(workspace, lockfile), "utf8"),
-    );
+    const { packages } = JSON.parse(fs.readFileSync(path.join(workspace, lockfile), "utf8"));
     const names = Object.entries(packages)
       .filter(([key, entry]) => key && !entry.dev)
       .map(([key]) => key.split("node_modules/").pop());
@@ -113,8 +105,7 @@ const QUEUE_STATE = `query($owner: String!, $repo: String!, $number: Int!) {
   }
 }`;
 
-const isApp = (login, appSlug) =>
-  String(login ?? "").replace(/\[bot\]$/u, "") === appSlug;
+const isApp = (login, appSlug) => String(login ?? "").replace(/\[bot\]$/u, "") === appSlug;
 
 async function tryRefreshStaleFailedPr({ github, app, repo, core, pr }) {
   if (
@@ -140,9 +131,7 @@ async function tryRefreshStaleFailedPr({ github, app, repo, core, pr }) {
     );
     return true;
   } catch (error) {
-    core.warning(
-      `Could not refresh stale failed #${pr.number}: ${error.message}`,
-    );
+    core.warning(`Could not refresh stale failed #${pr.number}: ${error.message}`);
     return false;
   }
 }
@@ -155,10 +144,7 @@ async function latestCiStatus(github, repo, sha) {
     filter: "latest",
     per_page: 100,
   });
-  return runs.reduce(
-    (newest, run) => (newest?.id > run.id ? newest : run),
-    null,
-  );
+  return runs.reduce((newest, run) => (newest?.id > run.id ? newest : run), null);
 }
 
 function warnArmFailure(core, pr, error, appSlug) {
@@ -178,9 +164,7 @@ function resolveMergeStrategy(state) {
   const autoMergeAllowed = repository?.autoMergeAllowed ?? true;
   if (pullRequest && Object.hasOwn(pullRequest, "mergeQueue")) {
     if (pullRequest.mergeQueue?.id) return MERGE_STRATEGIES.MERGE_QUEUE;
-    return autoMergeAllowed
-      ? MERGE_STRATEGIES.AUTO_MERGE
-      : MERGE_STRATEGIES.DIRECT_SQUASH;
+    return autoMergeAllowed ? MERGE_STRATEGIES.AUTO_MERGE : MERGE_STRATEGIES.DIRECT_SQUASH;
   }
   if (!autoMergeAllowed) {
     return MERGE_STRATEGIES.DIRECT_SQUASH;
@@ -256,12 +240,8 @@ function logMergeSuccess(core, pr, strategyName, outcome) {
 async function skipReason({ prQuery, pr, inputs, policyFailure }) {
   if (policyFailure) return policyFailure;
   const commits = await listPrCommits(prQuery);
-  const updates = parseCommitMetadata(
-    commits.at(-1)?.commit?.message,
-    pr.head.ref,
-  );
-  if (updates === null)
-    return "its head commit carries no readable Dependabot metadata";
+  const updates = parseCommitMetadata(commits.at(-1)?.commit?.message, pr.head.ref);
+  if (updates === null) return "its head commit carries no readable Dependabot metadata";
   return gateFailure({
     pr,
     updates,
@@ -278,13 +258,9 @@ async function refusePull({ ops, core, pr, reason }) {
   if (pr.auto_merge) {
     try {
       await ops.disarm(pr.node_id);
-      core.notice(
-        `Disarmed the auto-merge armed on an earlier head of #${pr.number}.`,
-      );
+      core.notice(`Disarmed the auto-merge armed on an earlier head of #${pr.number}.`);
     } catch (error) {
-      core.warning(
-        `Could not disarm #${pr.number}, which fails the gate: ${error.message}`,
-      );
+      core.warning(`Could not disarm #${pr.number}, which fails the gate: ${error.message}`);
       return "failed";
     }
   }
@@ -309,26 +285,14 @@ async function mergePull({ ops, core, pr, strategy, appSlug }) {
   return "queued";
 }
 
-async function queueOne({
-  github,
-  app,
-  repo,
-  core,
-  pr,
-  inputs,
-  policyFailure,
-  appSlug,
-}) {
+async function queueOne({ github, app, repo, core, pr, inputs, policyFailure, appSlug }) {
   const ops = createMergeOps(app);
   const prQuery = { github, context: { repo }, pullNumber: pr.number };
   const reason = await skipReason({ prQuery, pr, inputs, policyFailure });
   if (reason) return refusePull({ ops, core, pr, reason });
   const ci = await latestCiStatus(github, repo, pr.head.sha);
   if (ci?.status !== "completed" || ci.conclusion !== "success") {
-    if (
-      ci?.status === "completed" &&
-      FAILED_CI_CONCLUSIONS.has(ci.conclusion)
-    ) {
+    if (ci?.status === "completed" && FAILED_CI_CONCLUSIONS.has(ci.conclusion)) {
       await tryRefreshStaleFailedPr({ github, app, repo, core, pr });
     }
     core.notice(
@@ -363,10 +327,7 @@ async function runQueue({
 }) {
   const repo = context.repo;
   const policy = readWorkspacePolicy(env.GITHUB_WORKSPACE, readStandards);
-  const locked = readLockedRuntime(
-    env.GITHUB_WORKSPACE,
-    env.REVIEW_ONLY_LOCKFILE,
-  );
+  const locked = readLockedRuntime(env.GITHUB_WORKSPACE, env.REVIEW_ONLY_LOCKFILE);
   const rawInputs = callerInputs(env);
   if (locked.names) rawInputs.reviewOnly = JSON.stringify(locked.names);
   const readFailure = policy.failure ?? locked.failure;
@@ -427,16 +388,8 @@ async function checkOpenDependabotPrs({ github, context, core }) {
   return hasOpen;
 }
 
-async function runQueueWithBudget({
-  github,
-  getOctokit,
-  context,
-  core,
-  env = process.env,
-}) {
-  const budget = require(
-    path.join(__dirname, "..", "report-api-budget", "api-budget.cjs"),
-  );
+async function runQueueWithBudget({ github, getOctokit, context, core, env = process.env }) {
+  const budget = require(path.join(__dirname, "..", "report-api-budget", "api-budget.cjs"));
   const app = getOctokit(env.APP_TOKEN);
   budget.watch(github, "github-token");
   budget.watch(app, "release-app-token");

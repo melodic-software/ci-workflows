@@ -159,8 +159,7 @@ async function run({
       const mutation = /^mutation[^{]*\{\s*(\w+)/u.exec(query)?.[1];
       if (!mutation) {
         fail("state");
-        const state =
-          stateReads.length > 1 ? stateReads.shift() : stateReads[0];
+        const state = stateReads.length > 1 ? stateReads.shift() : stateReads[0];
         return {
           repository: {
             pullRequest: {
@@ -200,13 +199,9 @@ test("a ready in-tier update enters the merge queue where the branch has one", a
   const { counts, mutations } = await run({
     rules: [CI_RULE, QUEUE_RULE],
     errors: {
-      enablePullRequestAutoMerge: new Error(
-        "Pull request Pull request is in clean status",
-      ),
+      enablePullRequestAutoMerge: new Error("Pull request Pull request is in clean status"),
     },
-    pulls: [
-      pull(7, { auto_merge: { enabled_by: { login: "github-actions[bot]" } } }),
-    ],
+    pulls: [pull(7, { auto_merge: { enabled_by: { login: "github-actions[bot]" } } })],
   });
   assert.deepEqual(mutations, [
     ["disablePullRequestAutoMerge", "PR_7", undefined],
@@ -273,9 +268,7 @@ for (const [label, options, reason] of [
   [
     "a review-only dependency without a clean AI verdict",
     {
-      reviewOnly: [
-        { repository: "melodic-software/target", dependency: DEPENDENCY },
-      ],
+      reviewOnly: [{ repository: "melodic-software/target", dependency: DEPENDENCY }],
     },
     /review-only dependency and awaits a clean AI review verdict/u,
   ],
@@ -286,11 +279,7 @@ for (const [label, options, reason] of [
     },
     /src\/a\.cjs is modified, which a github-actions update does not do/u,
   ],
-  [
-    "a new workflow file",
-    { files: [{ ...WORKFLOW_FILE, status: "added" }] },
-    /ci\.yml is added/u,
-  ],
+  ["a new workflow file", { files: [{ ...WORKFLOW_FILE, status: "added" }] }, /ci\.yml is added/u],
   ["no changed file", { files: [] }, /it changes no file/u],
   ...[...HOLD_LABELS].map((name) => [
     `an update with the label ${name}`,
@@ -303,9 +292,7 @@ for (const [label, options, reason] of [
       pulls: [pull(7, ARMED)],
       ...options,
     });
-    assert.deepEqual(mutations, [
-      ["disablePullRequestAutoMerge", "PR_7", undefined],
-    ]);
+    assert.deepEqual(mutations, [["disablePullRequestAutoMerge", "PR_7", undefined]]);
     assert.deepEqual(counts, { queued: 0, skipped: 1, failed: 0 });
     assert.match(log, reason);
   });
@@ -322,10 +309,7 @@ for (const [label, options] of [
     "an update that the merge queue removed twice since its last push",
     { timeline: [QUEUE_REMOVAL, QUEUE_REMOVAL] },
   ],
-  [
-    "another base branch",
-    { pulls: [pull(7, { base: { ref: "release", sha: "b".repeat(40) } })] },
-  ],
+  ["another base branch", { pulls: [pull(7, { base: { ref: "release", sha: "b".repeat(40) } })] }],
   [
     "an update already in the queue",
     { states: [{ mergeStateStatus: "CLEAN", isInMergeQueue: true }] },
@@ -348,9 +332,7 @@ test("a major update without a clean AI verdict is left alone and disarmed", asy
       }),
     ],
   });
-  assert.deepEqual(mutations, [
-    ["disablePullRequestAutoMerge", "PR_7", undefined],
-  ]);
+  assert.deepEqual(mutations, [["disablePullRequestAutoMerge", "PR_7", undefined]]);
   assert.equal(counts.skipped, 1);
 });
 
@@ -424,10 +406,7 @@ for (const repository of [
       },
     ],
     ["a failed read", { errors: { commits: httpError(500, DEPENDENCY) } }],
-    [
-      "a failed merge",
-      { errors: { mergePullRequest: httpError(403, `#4711 ${DEPENDENCY}`) } },
-    ],
+    ["a failed merge", { errors: { mergePullRequest: httpError(403, `#4711 ${DEPENDENCY}`) } }],
     ["a wait", { states: [{ mergeStateStatus: "BLOCKED" }] }],
     ["no policy", { sourceControl: "standards_repository: x/y\n" }],
   ]) {
@@ -439,10 +418,7 @@ for (const repository of [
       });
       assert.doesNotMatch(log, /4711|setup-dotnet|build: bump|x\/y/u);
       assert.deepEqual(requestLog, []);
-      assert.match(
-        log,
-        /summary: \| melodic-software\/target \| \d+ \| \d+ \| \d+ \|/u,
-      );
+      assert.match(log, /summary: \| melodic-software\/target \| \d+ \| \d+ \| \d+ \|/u);
     });
   }
 }
@@ -492,12 +468,7 @@ test("no open Dependabot pull request means no job", async () => {
   assert.equal(outputs["has-work"], "false");
 });
 
-for (const repositories of [
-  "",
-  "other/a",
-  "melodic-software/a/b",
-  "melodic-software/a$(id)",
-]) {
+for (const repositories of ["", "other/a", "melodic-software/a/b", "melodic-software/a$(id)"]) {
   test(`the repository list ${JSON.stringify(repositories)} is refused`, async () => {
     const { log, outputs } = await list(repositories, {});
     assert.match(log, /^failed: /mu);
@@ -511,11 +482,9 @@ test("the labels that hold an update are the ones that PR Check Contract blocks 
     "utf8",
   );
   const defaults = [
-    ...contract.matchAll(
-      /^(?:DO_NOT_MERGE|HOLD)_LABEL="\$\{\w+:-([\w-]+)\}"$/gmu,
-    ),
+    ...contract.matchAll(/^(?:DO_NOT_MERGE|HOLD)_LABEL="\$\{\w+:-([\w-]+)\}"$/gmu),
   ].map(([, name]) => name);
-  assert.deepEqual([...HOLD_LABELS].sort(), defaults.sort());
+  assert.deepEqual(new Set(HOLD_LABELS), new Set(defaults));
 });
 
 test("each repository gets its own token, and a dry run cannot write", () => {
@@ -535,10 +504,7 @@ test("each repository gets its own token, and a dry run cannot write", () => {
   );
   assert.match(list.repositories, /^\S+ inputs\.repositories \S+$/u);
   assert.equal(mint["continue-on-error"], true);
-  assert.match(
-    select.with.token,
-    / steps\.token\.outputs\.token \|\| github\.token /u,
-  );
+  assert.match(select.with.token, / steps\.token\.outputs\.token \|\| github\.token /u);
   const job = workflow.jobs["automerge-dependabot-prs"];
   assert.equal(job.strategy["fail-fast"], false);
   const token = job.steps[0].with;
@@ -546,8 +512,5 @@ test("each repository gets its own token, and a dry run cannot write", () => {
   for (const name of ["permission-contents", "permission-pull-requests"]) {
     assert.match(token[name], / inputs\.dry-run && 'read' \|\| 'write' /u);
   }
-  assert.match(
-    token["permission-workflows"],
-    / !inputs\.dry-run && 'write' \|\| '' /u,
-  );
+  assert.match(token["permission-workflows"], / !inputs\.dry-run && 'write' \|\| '' /u);
 });
