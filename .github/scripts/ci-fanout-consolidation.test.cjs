@@ -272,7 +272,7 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
   assert.equal(reviewJob.concurrency?.["cancel-in-progress"], true);
   assert.match(
     String(reviewJob.concurrency?.group ?? ""),
-    /needs\.resolve-review-trigger\.outputs\.pr-number \|\| github\.event\.pull_request\.number/u,
+    /needs\.resolve-review-trigger\.outputs\.pr-number \|\| needs\.resolve-dependabot-review\.outputs\.pr-number/u,
   );
   assert.equal(
     reviewJob.uses,
@@ -295,15 +295,15 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
   assert.equal(resolveJob.steps?.[0]?.uses, "$/" + ".github/actions/resolve-pr-review-trigger");
   assert.equal(
     reviewJob.with?.["pr-number"],
-    `\${{ needs.resolve-review-trigger.outputs.pr-number || github.event.pull_request.number }}`,
+    `\${{ needs.resolve-review-trigger.outputs.pr-number || needs.resolve-dependabot-review.outputs.pr-number }}`,
   );
   assert.equal(
     reviewJob.with?.["head-sha"],
-    `\${{ needs.resolve-review-trigger.outputs.head-sha || github.event.pull_request.head.sha }}`,
+    `\${{ needs.resolve-review-trigger.outputs.head-sha || needs.resolve-dependabot-review.outputs.head-sha }}`,
   );
   assert.equal(
     String(reviewJob.if ?? "").trim(),
-    `\${{ !cancelled() && needs.resolve-review-trigger.outputs.proceed == 'true' }}`,
+    `\${{ !cancelled() && (needs.resolve-review-trigger.outputs.proceed == 'true' || needs.resolve-dependabot-review.outputs.proceed == 'true') }}`,
   );
 
   const prEdited = (changes) =>

@@ -1,16 +1,15 @@
 import fs from "node:fs";
 import process from "node:process";
+
 import {
   findLatestTrustedStickyComment,
   isTrustedAutomationBotComment,
   listIssueComments,
   upsertIssueComment,
 } from "#automation-core/code-hosting";
-import {
-  listStickyMarkers,
-  renderStageStepSummary,
-} from "#automation-core/presentation";
+import { listStickyMarkers, renderStageStepSummary } from "#automation-core/presentation";
 import { BOT_ACTORS, DEPENDABOT_USER_ID } from "#automation-core/types";
+
 import {
   isTrustedAccount,
   readTrustedList,
@@ -40,10 +39,7 @@ const CLOSING_REFERENCE =
   /(?<!\w)(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)[ \t]{0,20}:?[ \t]{0,20}(?:([\w.-]{1,100}\/[\w.-]{1,100})?#|https:\/\/github\.com\/([\w.-]{1,100}\/[\w.-]{1,100})\/issues\/)(\d{1,10})(?!\w)/giu;
 const TRUSTED_VERDICT_MARKERS = ["<!-- automation-review-pull-request -->"];
 const NEEDS_SESSION_LABEL = "needs-session";
-const UNBLOCK_NEEDS_SESSION_STATUSES = new Set([
-  "needs-session",
-  "escalate-max-rounds",
-]);
+const UNBLOCK_NEEDS_SESSION_STATUSES = new Set(["needs-session", "escalate-max-rounds"]);
 const ISSUE_EVENTS_PER_PAGE = 100;
 const MAX_ISSUE_EVENT_PAGES = 10;
 const LABEL_EVENT_GRACE_MS = 120_000;
@@ -58,8 +54,7 @@ function checkSameRepoOrigin(pr, repoFull, env, context) {
   const apiSameRepo = Boolean(
     pr.head?.repo?.full_name === repoFull &&
       pr.base?.repo?.full_name === repoFull &&
-      String(pr.head?.repo?.id ?? "") ===
-        String(env.GITHUB_REPOSITORY_ID ?? "") &&
+      String(pr.head?.repo?.id ?? "") === String(env.GITHUB_REPOSITORY_ID ?? "") &&
       pr.head?.repo?.id === pr.base?.repo?.id,
   );
   const eventHead = context.payload?.pull_request?.head?.repo;
@@ -109,10 +104,7 @@ function isTrustedIssueBody(issue, people) {
   const author = actorKey(issue?.author);
   if (
     author === "" ||
-    !isTrustedAccount(
-      { id: issue.author.databaseId, association: issue.authorAssociation },
-      people,
-    )
+    !isTrustedAccount({ id: issue.author.databaseId, association: issue.authorAssociation }, people)
   ) {
     return false;
   }
@@ -140,13 +132,7 @@ function closingKeywordIssues(body, repoFull) {
   return [...numbers].slice(0, MAX_CLOSING_ISSUES);
 }
 
-async function fetchSameRepoClosingIssues(
-  github,
-  repo,
-  { pullNumber, pullBody },
-  core,
-  env,
-) {
+async function fetchSameRepoClosingIssues(github, repo, { pullNumber, pullBody }, core, env) {
   const repoFull = `${repo.owner}/${repo.repo}`.toLowerCase();
   try {
     const gql = await github.graphql(CLOSING_ISSUES_QUERY, {
@@ -161,21 +147,15 @@ async function fetchSameRepoClosingIssues(
       );
     }
     const sameRepoNodes = (references?.nodes || []).filter(
-      (n) =>
-        String(n?.repository?.nameWithOwner || "").toLowerCase() === repoFull,
+      (n) => String(n?.repository?.nameWithOwner || "").toLowerCase() === repoFull,
     );
-    const named =
-      sameRepoNodes.length === 0
-        ? closingKeywordIssues(pullBody, repoFull)
-        : [];
+    const named = sameRepoNodes.length === 0 ? closingKeywordIssues(pullBody, repoFull) : [];
     if (named.length > 0) {
       core.warning(
         `The body of #${pullNumber} closes ${named.map((n) => `#${n}`).join(", ")}, but GitHub listed no linked issue in this repository; the token may not be able to read issues, or the number may not be an issue. spec-verify falls back to the pull request body's acceptance criteria`,
       );
     }
-    const openNodes = sameRepoNodes.filter(
-      (n) => String(n?.state || "").toUpperCase() === "OPEN",
-    );
+    const openNodes = sameRepoNodes.filter((n) => String(n?.state || "").toUpperCase() === "OPEN");
     if (openNodes.length < sameRepoNodes.length) {
       core.info(
         `Ignored ${sameRepoNodes.length - openNodes.length} closed closing issue(s) for #${pullNumber}`,
@@ -219,9 +199,7 @@ async function fetchOpenPullRequestFiles(github, repo, currentPrNumber) {
         title: node.title || "",
         headBranch: node.headRefName || "",
         isDraft: Boolean(node.isDraft),
-        changedFiles: (node.files?.nodes || [])
-          .map((f) => String(f?.path || ""))
-          .filter(Boolean),
+        changedFiles: (node.files?.nodes || []).map((f) => String(f?.path || "")).filter(Boolean),
       });
     }
     if (!conn?.pageInfo?.hasNextPage || !conn?.pageInfo?.endCursor) break;
@@ -241,10 +219,7 @@ function baseChange(pr, checkedBase, prNumber) {
 }
 
 function hasDependabotLogin(actor) {
-  return (
-    String(actor?.login || "").toLowerCase() ===
-    BOT_ACTORS.DEPENDABOT.login.toLowerCase()
-  );
+  return String(actor?.login || "").toLowerCase() === BOT_ACTORS.DEPENDABOT.login.toLowerCase();
 }
 
 function isVerifiedDependabot(actor) {
@@ -261,17 +236,13 @@ function isTrustedDependabotActor(actor) {
 }
 
 function assertTrustedPullRequestTarget(pr, context, env, sameRepo) {
-  const eventName = String(
-    context?.eventName || env.GITHUB_EVENT_NAME || "",
-  ).trim();
+  const eventName = String(context?.eventName || env.GITHUB_EVENT_NAME || "").trim();
   if (eventName !== "pull_request_target") return;
   const prUserOk = isVerifiedDependabot(pr?.user);
   const payloadSender = context?.payload?.sender;
   const senderOk = !payloadSender || isVerifiedDependabot(payloadSender);
   const defaultBranch = String(
-    pr?.base?.repo?.default_branch ||
-      context?.payload?.repository?.default_branch ||
-      "",
+    pr?.base?.repo?.default_branch || context?.payload?.repository?.default_branch || "",
   ).trim();
   const baseRef = String(pr?.base?.ref || "").trim();
   if (!prUserOk || !senderOk) {
@@ -289,16 +260,9 @@ function assertTrustedPullRequestTarget(pr, context, env, sameRepo) {
   }
 }
 
-export async function fetchPrMetadataAndThreads({
-  github,
-  context,
-  core,
-  env = process.env,
-}) {
+export async function fetchPrMetadataAndThreads({ github, context, core, env = process.env }) {
   const pullNumber = Number(env.PR_NUMBER);
-  const pr = (
-    await github.rest.pulls.get({ ...context.repo, pull_number: pullNumber })
-  ).data;
+  const pr = (await github.rest.pulls.get({ ...context.repo, pull_number: pullNumber })).data;
   if (context.payload?.pull_request) {
     const changed = baseChange(pr, checkedBaseRef(context, env), env.PR_NUMBER);
     if (changed) throw new Error(changed);
@@ -367,8 +331,7 @@ export async function fetchPrMetadataAndThreads({
           authorLogin: c.author?.login || "",
           committerId: c.committer?.id,
           verified:
-            typeof c.commit?.verification?.verified === "boolean" &&
-            c.commit.verification.verified,
+            typeof c.commit?.verification?.verified === "boolean" && c.commit.verification.verified,
           verificationReason: c.commit?.verification?.reason || "",
           message: c.commit?.message || "",
         })),
@@ -377,10 +340,7 @@ export async function fetchPrMetadataAndThreads({
       "utf8",
     );
   }
-  core.setOutput(
-    "context-artifact",
-    `automation-pr-context-${pullNumber}-${env.RUN_ATTEMPT}`,
-  );
+  core.setOutput("context-artifact", `automation-pr-context-${pullNumber}-${env.RUN_ATTEMPT}`);
   core.setOutput(
     "partitions-artifact",
     `automation-pr-partitions-${pullNumber}-${env.RUN_ATTEMPT}`,
@@ -401,10 +361,7 @@ function findNeedsSessionLabel(pr) {
   if (!Array.isArray(pr?.labels)) return null;
   for (const label of pr.labels) {
     const name = typeof label === "string" ? label : label?.name;
-    if (
-      typeof name === "string" &&
-      name.trim().toLowerCase() === NEEDS_SESSION_LABEL
-    ) {
+    if (typeof name === "string" && name.trim().toLowerCase() === NEEDS_SESSION_LABEL) {
       return name;
     }
   }
@@ -432,10 +389,7 @@ function hasEscalatingUnblockStatus(unblockMarkers) {
 }
 
 function extractEscalationTokensFromComment(comment) {
-  if (
-    !isTrustedAutomationBotComment(comment) ||
-    typeof comment.body !== "string"
-  ) {
+  if (!isTrustedAutomationBotComment(comment) || typeof comment.body !== "string") {
     return null;
   }
   const body = comment.body;
@@ -468,11 +422,7 @@ function commentTimestampMs(comment) {
   return parseTimestampMs(comment?.updated_at || comment?.created_at);
 }
 
-function hasOnlyStaleAutomatedEscalations(
-  comments,
-  normalizedHeadSha,
-  labeledAtMs,
-) {
+function hasOnlyStaleAutomatedEscalations(comments, normalizedHeadSha, labeledAtMs) {
   if (!Array.isArray(comments) || !Number.isFinite(labeledAtMs)) {
     return false;
   }
@@ -481,10 +431,7 @@ function hasOnlyStaleAutomatedEscalations(
   for (const comment of comments) {
     const tokens = extractEscalationTokensFromComment(comment);
     if (tokens === null) continue;
-    if (
-      tokens.length === 0 ||
-      tokens.some((token) => shaMatchesHead(token, normalizedHeadSha))
-    ) {
+    if (tokens.length === 0 || tokens.some((token) => shaMatchesHead(token, normalizedHeadSha))) {
       return false;
     }
     staleCount += 1;
@@ -547,13 +494,7 @@ function findLatestNeedsSessionLabelEvent(events) {
   return null;
 }
 
-async function resolveTrustedLabelEventTimestamp({
-  github,
-  repo,
-  core,
-  prNum,
-  labelName,
-}) {
+async function resolveTrustedLabelEventTimestamp({ github, repo, core, prNum, labelName }) {
   let events;
   try {
     events = await listIssueEvents({ github, repo, issueNumber: prNum });
@@ -564,22 +505,13 @@ async function resolveTrustedLabelEventTimestamp({
     return Number.NaN;
   }
   const latestEvent = findLatestNeedsSessionLabelEvent(events);
-  if (
-    !latestEvent?.actor ||
-    !isTrustedAutomationBotComment({ user: latestEvent.actor })
-  ) {
+  if (!latestEvent?.actor || !isTrustedAutomationBotComment({ user: latestEvent.actor })) {
     return Number.NaN;
   }
   return parseTimestampMs(latestEvent.created_at);
 }
 
-async function loadCommentsForLabelCheck({
-  github,
-  repo,
-  prNum,
-  env,
-  loadedComments,
-}) {
+async function loadCommentsForLabelCheck({ github, repo, prNum, env, loadedComments }) {
   if (Array.isArray(loadedComments)) return loadedComments;
   if (env.COMMENTS_FILE && fs.existsSync(env.COMMENTS_FILE)) {
     return JSON.parse(fs.readFileSync(env.COMMENTS_FILE, "utf8"));
@@ -618,14 +550,7 @@ async function resolveCommentsForLabelCheck({
   }
 }
 
-async function removeLabelBestEffort({
-  github,
-  repo,
-  core,
-  prNum,
-  labelName,
-  shortSha,
-}) {
+async function removeLabelBestEffort({ github, repo, core, prNum, labelName, shortSha }) {
   if (typeof github?.rest?.issues?.removeLabel !== "function") return;
   try {
     await github.rest.issues.removeLabel({
@@ -644,13 +569,7 @@ async function removeLabelBestEffort({
   }
 }
 
-async function resolveLivePrForLabelCheck({
-  github,
-  context,
-  core,
-  prNum,
-  livePr,
-}) {
+async function resolveLivePrForLabelCheck({ github, context, core, prNum, livePr }) {
   if (livePr || typeof github?.rest?.pulls?.get !== "function") {
     return livePr;
   }
@@ -723,9 +642,7 @@ async function clearStaleNeedsSessionLabel({
     loadedComments,
     labelName: needsSessionLabel,
   });
-  if (
-    !hasOnlyStaleAutomatedEscalations(comments, normalizedHeadSha, labeledAtMs)
-  ) {
+  if (!hasOnlyStaleAutomatedEscalations(comments, normalizedHeadSha, labeledAtMs)) {
     return;
   }
   await removeLabelBestEffort({
@@ -742,12 +659,7 @@ function provenanceSuffix(provenance) {
   return provenance ? `, provenance: ${provenance}` : "";
 }
 
-export async function publishPrVerdict({
-  github,
-  context,
-  core,
-  env = process.env,
-}) {
+export async function publishPrVerdict({ github, context, core, env = process.env }) {
   const checkedBase = checkedBaseRef(context, env);
   let livePr = null;
   if (context.payload?.pull_request || checkedBase) {
@@ -797,12 +709,8 @@ export async function publishPrVerdict({
   const specProvenance = String(reduced.specProvenance || "");
   const verifyHold = Boolean(reduced.verifyHold);
   const outcome = String(reduced.pipelineOutcome || "fail");
-  const reasons = Array.isArray(reduced.failureReasons)
-    ? reduced.failureReasons
-    : [];
-  const holdReasons = Array.isArray(reduced.holdReasons)
-    ? reduced.holdReasons
-    : [];
+  const reasons = Array.isArray(reduced.failureReasons) ? reduced.failureReasons : [];
+  const holdReasons = Array.isArray(reduced.holdReasons) ? reduced.holdReasons : [];
 
   core.setOutput("code-review-verdict", codeVerdict);
   core.setOutput("security-review-verdict", secVerdict);
@@ -811,11 +719,8 @@ export async function publishPrVerdict({
   core.setOutput("auto-resolved-threads", String(resolvedCount));
   core.setOutput("pipeline-outcome", outcome);
 
-  const stageStatus =
-    outcome === "pass" ? "pass" : outcome === "hold" ? "hold" : "fail";
-  const summaryFindings = Array.isArray(reduced.findingsSummary)
-    ? reduced.findingsSummary
-    : [];
+  const stageStatus = outcome === "pass" ? "pass" : outcome === "hold" ? "hold" : "fail";
+  const summaryFindings = Array.isArray(reduced.findingsSummary) ? reduced.findingsSummary : [];
   const codeMetric = `${codeVerdict} (${reduced.codeFindingsCount ?? "unknown"} finding(s)${provenanceSuffix(codeProvenance)})`;
   const secMetric =
     secVerdict === "skip" && secSkipReason
@@ -850,21 +755,12 @@ export async function publishPrVerdict({
     fs.writeFileSync(env.SUMMARY_PAYLOAD, JSON.stringify(summaryInput), "utf8");
   }
   if (env.WRITE_STEP_SUMMARY === "true" && env.GITHUB_STEP_SUMMARY) {
-    fs.appendFileSync(
-      env.GITHUB_STEP_SUMMARY,
-      `${renderStageStepSummary(summaryInput)}\n`,
-      "utf8",
-    );
+    fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `${renderStageStepSummary(summaryInput)}\n`, "utf8");
   }
 
   const prNum = Number(env.PR_NUMBER || "0");
   let loadedComments = null;
-  if (
-    Number.isInteger(prNum) &&
-    prNum > 0 &&
-    env.COMMENT_OUT &&
-    fs.existsSync(env.COMMENT_OUT)
-  ) {
+  if (Number.isInteger(prNum) && prNum > 0 && env.COMMENT_OUT && fs.existsSync(env.COMMENT_OUT)) {
     try {
       const comments =
         env.COMMENTS_FILE && fs.existsSync(env.COMMENTS_FILE)
@@ -879,9 +775,7 @@ export async function publishPrVerdict({
         comments,
         markers: TRUSTED_VERDICT_MARKERS,
       });
-      const headRef = String(
-        env.HEAD_REF || context?.payload?.pull_request?.head?.ref || "",
-      );
+      const headRef = String(env.HEAD_REF || context?.payload?.pull_request?.head?.ref || "");
       if (
         existing ||
         headRef.startsWith("version-bump/") ||
@@ -891,8 +785,7 @@ export async function publishPrVerdict({
         secProvenance !== "" ||
         specProvenance !== "" ||
         secSkipReason !== "" ||
-        (Array.isArray(reduced.advisoryReasons) &&
-          reduced.advisoryReasons.length > 0)
+        (Array.isArray(reduced.advisoryReasons) && reduced.advisoryReasons.length > 0)
       ) {
         const body = fs.readFileSync(env.COMMENT_OUT, "utf8");
         await upsertIssueComment({
@@ -906,9 +799,7 @@ export async function publishPrVerdict({
         });
       }
     } catch (err) {
-      core.warning(
-        `Could not post PR verdict comment on #${prNum}: ${err.message}`,
-      );
+      core.warning(`Could not post PR verdict comment on #${prNum}: ${err.message}`);
     }
   }
 

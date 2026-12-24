@@ -37,7 +37,15 @@ const versions = (message) =>
     ({ dependencyName, prevVersion, newVersion }) => [dependencyName, prevVersion, newVersion],
   );
 
-const gate = (body) =>
+const TRUST_TIER = { autoMergeUpdates: [], majorGate: "ai-review", ecosystems: {} };
+const REVIEW_TIERS = {
+  own: TRUST_TIER,
+  platform: TRUST_TIER,
+  ecosystem: TRUST_TIER,
+  community: { ...TRUST_TIER, nonMajorGate: "ai-review" },
+};
+
+const gate = (body, review) =>
   gateFailure({
     pr: {
       user: { id: DEPENDABOT_ID },
@@ -54,10 +62,13 @@ const gate = (body) =>
         commit: { verification: { verified: true, reason: "valid" } },
       },
     ],
+    listComments: async () => review?.comments,
+    proveReview: async () => review?.proof,
     inputs: {
       publisherAllowlist: "[]",
       packageAutoMerge: "true",
       reviewOnly: "[]",
+      ...(review && { trustTiers: REVIEW_TIERS }),
     },
   });
 
@@ -93,3 +104,26 @@ for (const [label, body] of [
     assert.match(await gate(body), /table and Updates lines|metadata does not/u);
   });
 }
+
+const VERDICT = `<!-- automation-review-pull-request -->
+<!-- automation-review-pull-request:v1 sha=${HEAD} outcome=pass code=pass security=pass code_findings=0 security_findings=0 -->`;
+const FAILED = VERDICT.replace("outcome=pass", "outcome=fail");
+const comment = (login, body) => ({ user: { login }, body });
+
+for (const login of ["github-actions[bot]", "melodic-automation-lanes[bot]", "someone"]) {
+  test(`a clean verdict comment of ${login} releases nothing without a proven review`, async () => {
+    const comments = [comment(login, VERDICT)];
+    assert.match(await gate(GROUP_BODY, { comments, proof: "no run" }), /verdict: no run$/u);
+    assert.equal(await gate(GROUP_BODY, { comments, proof: "" }), "");
+  });
+}
+
+test("a proven review needs no comment, and a verdict that is not clean stops it", async () => {
+  assert.equal(await gate(GROUP_BODY, { comments: [], proof: "" }), "");
+  for (const login of ["github-actions[bot]", "melodic-automation-lanes[bot]"]) {
+    const comments = [comment(login, VERDICT), comment(login, FAILED)];
+    assert.match(await gate(GROUP_BODY, { comments, proof: "" }), /comment .* is not clean$/u);
+  }
+  const comments = [comment("someone", FAILED)];
+  assert.equal(await gate(GROUP_BODY, { comments, proof: "" }), "");
+});

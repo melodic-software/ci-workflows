@@ -1,0 +1,123 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+
+const { reviewActions, reviewRun, stage } = require("./review-run-fixtures.cjs");
+
+const HEAD = "a".repeat(40);
+const OTHER = "c".repeat(40);
+const PULL = { repository: "melodic-software/target", prNumber: 7, headSha: HEAD };
+
+async function prove(scenario) {
+  const { proveReview } = await import("./prove-review.mjs");
+  const calls = [];
+  const refusal = await proveReview({
+    github: {
+      rest: { actions: reviewActions(PULL, scenario) },
+      paginate: async (method, params) => {
+        calls.push(params);
+        return (await method(params)).data;
+      },
+    },
+    repo: { owner: "melodic-software", repo: "target" },
+    pr: {
+      number: PULL.prNumber,
+      created_at: "2026-12-20T00:00:00Z",
+      head: { sha: HEAD },
+      base: { ref: "main" },
+    },
+  });
+  return { refusal, calls };
+}
+
+test("a finished review that Dependabot started on main proves the update", async () => {
+  const { refusal, calls } = await prove();
+  assert.equal(refusal, "");
+  assert.equal(calls[0].actor, "dependabot[bot]");
+  assert.equal(calls[0].event, "workflow_run");
+});
+
+for (const [label, run] of [
+  ["of another event", { event: "workflow_dispatch" }],
+  ["of a pull request", { event: "pull_request" }],
+  ["of another workflow", { path: ".github/workflows/on-pull-request-unblock.yml" }],
+  ["of another branch", { head_branch: "dependabot/npm_and_yarn/a" }],
+  ["of a fork", { head_repository: { full_name: "someone/target" } }],
+  ["of another commit", { display_title: `Dependabot review ${OTHER}` }],
+  ["that another account caused", { actor: { id: 1, login: "dependabot[bot]" } }],
+  [
+    "that the lanes App caused",
+    { actor: { id: 337595936, login: "melodic-automation-lanes[bot]" } },
+  ],
+  ["that failed", { conclusion: "failure" }],
+  ["that still runs", { status: "in_progress", conclusion: null }],
+  ["without the shared review workflow", { referenced_workflows: [] }],
+  [
+    "with the shared review workflow of another branch",
+    {
+      referenced_workflows: [
+        {
+          path: "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@feature",
+        },
+      ],
+    },
+  ],
+]) {
+  test(`a run ${label} proves nothing`, async () => {
+    assert.match((await prove({ run })).refusal, /^no review run/u);
+  });
+}
+
+for (const [label, scenario, reason] of [
+  ["has no review file", { artifact: { name: "other" } }, /^no review run/u],
+  ["has an expired review file", { artifact: { expired: true } }, /^no review run/u],
+  ["names another pull request", { file: { pr_number: 8 } }, /another pr_number/u],
+  ["names another repository", { file: { repository: "x/y" } }, /another repository/u],
+  ["names another run", { file: { run_id: 1 } }, /another run_id/u],
+  ["names another attempt", { file: { run_attempt: 2 } }, /another run_attempt/u],
+  ["names another commit", { file: { head_sha: OTHER } }, /another head_sha/u],
+  ["names another base", { file: { base_ref: "release" } }, /another base_ref/u],
+]) {
+  test(`a review that ${label} is refused`, async () => {
+    assert.match((await prove(scenario)).refusal, reason);
+  });
+}
+
+for (const name of ["code_review", "security_review"]) {
+  for (const [label, overrides, reason] of [
+    ["was skipped", { verdict: "skip" }, /verdict is 'skip'/u],
+    ["is missing", { verdict: undefined }, /verdict is 'missing'/u],
+    ["has findings", { findings_count: 1 }, /has findings/u],
+    ["ran out of quota", { provenance: "degraded-deterministic" }, /did not come from a reviewer/u],
+    ["was switched off", { provenance: "automation-off-deterministic" }, /did not come from/u],
+    ["was reused", { provenance: "carried-forward:0123456789ab" }, /did not come from/u],
+    ["came from Codex, which gives no count", { provenance: "codex-fallback" }, /did not come/u],
+    ["covers no part", { partitions: [] }, /did not come from a reviewer/u],
+    [
+      "has a part without a reviewer",
+      { partitions: [{ provenance: "primary" }, { provenance: "degraded-deterministic" }] },
+      /did not come from a reviewer/u,
+    ],
+  ]) {
+    test(`a pass whose ${name} ${label} is refused`, async () => {
+      assert.match((await prove({ file: { [name]: stage(overrides) } })).refusal, reason);
+    });
+  }
+}
+
+test("a later run that reviewed nothing does not hide the review", async () => {
+  const runs = [reviewRun(PULL, { id: 901 }), reviewRun(PULL)];
+  assert.equal((await prove({ runs })).refusal, "");
+});
+
+test("reviews that the token may not read prove nothing, and an outage is an error", async () => {
+  for (const status of [403, 404]) {
+    const error = Object.assign(new Error("no"), { status });
+    assert.equal((await prove({ error })).refusal, "its review runs cannot be read");
+  }
+  await assert.rejects(
+    prove({ error: Object.assign(new Error("down"), { status: 502 }) }),
+    /down/u,
+  );
+});
