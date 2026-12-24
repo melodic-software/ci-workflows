@@ -6,6 +6,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const { DEPENDABOT_ID, WEB_FLOW_ID } = require("./gate.cjs");
+const { reviewActions } = require("./review-run-fixtures.cjs");
 const { HOLD_LABELS, listTargets, runRepository } = require("./fleet.cjs");
 const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
 
@@ -110,6 +111,7 @@ async function run({
   timeline = [LAST_PUSH],
   reviewOnly = [],
   comments = [],
+  review = { runs: [] },
   states = [{ mergeStateStatus: "CLEAN" }],
   sourceControl = "standards_repository: melodic-software/standards\n",
   errors = {},
@@ -132,6 +134,7 @@ async function run({
       },
       { endpointName: name },
     );
+  const reviewed = { repository: "melodic-software/target", prNumber: 7, headSha: HEAD };
   const github = {
     log: { error: (line) => requestLog.push(line) },
     rest: {
@@ -148,6 +151,7 @@ async function run({
         listFiles: endpoint("files", files),
       },
       issues: { listComments: endpoint("comments", comments) },
+      actions: reviewActions(reviewed, review),
     },
     request: async (route) => {
       assert.equal(route, "GET /repos/{owner}/{repo}/rules/branches/{branch}");
@@ -336,6 +340,33 @@ test("a major update without a clean AI verdict is left alone and disarmed", asy
   assert.equal(counts.skipped, 1);
 });
 
+const MAJOR = {
+  message: commitMessage("6.0.0", "7.0.0", "major"),
+  pulls: [pull(7, { title: `build: bump ${DEPENDENCY} from 6.0.0 to 7.0.0` })],
+};
+const CLEAN_COMMENT = {
+  user: { login: "melodic-automation-lanes[bot]" },
+  body: `<!-- automation-review-pull-request -->
+<!-- automation-review-pull-request:v1 sha=${HEAD} outcome=pass code=pass security=pass code_findings=0 security_findings=0 -->`,
+};
+
+test("a major update merges after the review run that Dependabot started passed", async () => {
+  const { mutations } = await run({ ...MAJOR, review: {} });
+  assert.deepEqual(mutations, [["mergePullRequest", "PR_7", HEAD]]);
+});
+
+test("a verdict comment that no review run wrote merges nothing", async () => {
+  const { mutations, log } = await run({ ...MAJOR, comments: [CLEAN_COMMENT] });
+  assert.deepEqual(mutations, []);
+  assert.match(log, /no review run that Dependabot started passed on this commit/u);
+});
+
+test("a review whose provider was at its limit merges nothing", async () => {
+  const code_review = { verdict: "pass", provenance: "degraded-deterministic", findings_count: 0 };
+  const { mutations } = await run({ ...MAJOR, review: { file: { code_review } } });
+  assert.deepEqual(mutations, []);
+});
+
 for (const [label, options] of [
   ["CI Status is not a required check", { rules: [QUEUE_RULE] }],
   ["the repository does not use standards", { sourceControl: null }],
@@ -509,6 +540,7 @@ test("each repository gets its own token, and a dry run cannot write", () => {
   assert.equal(job.strategy["fail-fast"], false);
   const token = job.steps[0].with;
   assert.match(token.repositories, /^\S+ matrix\.name \S+$/u);
+  assert.equal(token["permission-actions"], "read");
   for (const name of ["permission-contents", "permission-pull-requests"]) {
     assert.match(token[name], / inputs\.dry-run && 'read' \|\| 'write' /u);
   }

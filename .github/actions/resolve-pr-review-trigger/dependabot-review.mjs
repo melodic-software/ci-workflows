@@ -4,6 +4,8 @@ import process from "node:process";
 const require = createRequire(import.meta.url);
 const {
   DEPENDABOT_ID,
+  DEPENDABOT_REVIEW_TITLE,
+  REVIEW_WORKFLOW_FILE,
   gateFailure,
   parseCommitMetadata,
   readAiVerdicts,
@@ -12,8 +14,6 @@ const {
 
 const PAGE_SIZE = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const REVIEW_WORKFLOW_FILE = "on-pull-request-review.yml";
-const RUN_TITLE = "Dependabot review ";
 export const DAILY_HEAD_LIMIT = 30;
 
 const stop = (reason) => ({ proceed: false, reason });
@@ -61,6 +61,7 @@ async function readReviewNeed({ request, repository, pr, policyText }) {
       comments = await readAll(request, `/repos/${repository}/issues/${pr.number}/comments`);
       return comments;
     },
+    proveReview: async () => "its review has not started",
     inputs,
   });
   return { comments, left };
@@ -69,14 +70,15 @@ async function readReviewNeed({ request, repository, pr, policyText }) {
 async function findSpentReview({ request, repository, workflowRun, runId, now }) {
   const since = new Date(now - DAY_MS).toISOString().replace(/\.\d+Z$/u, "Z");
   const response = await request(
-    `/repos/${repository}/actions/workflows/${REVIEW_WORKFLOW_FILE}/runs?event=workflow_run&created=${encodeURIComponent(`>=${since}`)}&per_page=${PAGE_SIZE}`,
+    `/repos/${repository}/actions/workflows/${REVIEW_WORKFLOW_FILE}/runs?event=workflow_run&actor=dependabot%5Bbot%5D&created=${encodeURIComponent(`>=${since}`)}&per_page=${PAGE_SIZE}`,
   );
   const { total_count: total, workflow_runs: runs } = await response.json();
-  const heads = new Set(runs.filter(({ id }) => id < runId).map((run) => run.display_title));
-  if (heads.has(RUN_TITLE + workflowRun.head_sha)) return "already-started";
+  const earlier = runs.filter(({ id, actor }) => id < runId && actor?.id === DEPENDABOT_ID);
+  const heads = new Set(earlier.map((run) => run.display_title));
+  if (heads.has(DEPENDABOT_REVIEW_TITLE + workflowRun.head_sha)) return "already-started";
   if (total <= runs.length && heads.size < DAILY_HEAD_LIMIT) return "";
   warn(
-    `No review of ${workflowRun.head_sha}: Dependabot pushed ${heads.size} or more other commits here in 24 hours, and the limit is ${DAILY_HEAD_LIMIT}. Start the review by hand: run ${REVIEW_WORKFLOW_FILE} with this pull request's number.`,
+    `No review of ${workflowRun.head_sha}: Dependabot pushed ${heads.size} or more other commits here in 24 hours, and the limit is ${DAILY_HEAD_LIMIT}. Nothing starts it later. Review and merge this update by hand, or comment \`@dependabot recreate\` on another day.`,
   );
   return "daily-limit";
 }

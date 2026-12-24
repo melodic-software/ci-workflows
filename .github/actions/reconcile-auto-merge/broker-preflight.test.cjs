@@ -71,7 +71,7 @@ test("merge-pull-request.yml preflight skips cleanly with a notice when broker-u
   }
 });
 
-test("review-pull-request.yml skips the merge job only on pull_request, where the lanes token broker refuses a merge token", () => {
+test("review-pull-request.yml runs the merge job only for a review that a person started", () => {
   const doc = parseWorkflow(
     fs.readFileSync(path.join(__dirname, "../../workflows/review-pull-request.yml"), "utf8"),
   );
@@ -85,17 +85,12 @@ test("review-pull-request.yml skips the merge job only on pull_request, where th
       },
     });
 
-  assert.equal(mergeJobRuns("pull_request"), false);
-  for (const eventName of [
-    "workflow_run",
-    "pull_request_target",
-    "workflow_dispatch",
-    "schedule",
-  ]) {
-    assert.equal(mergeJobRuns(eventName), true, eventName);
-    assert.equal(mergeJobRuns(eventName, { "run-auto-merge": "false" }), false, eventName);
-    assert.equal(mergeJobRuns(eventName, { stage: "code-review" }), false, eventName);
+  for (const eventName of ["pull_request", "pull_request_target", "workflow_run", "schedule"]) {
+    assert.equal(mergeJobRuns(eventName), false, eventName);
   }
+  assert.equal(mergeJobRuns("workflow_dispatch"), true);
+  assert.equal(mergeJobRuns("workflow_dispatch", { "run-auto-merge": "false" }), false);
+  assert.equal(mergeJobRuns("workflow_dispatch", { stage: "code-review" }), false);
   assert.equal(
     doc.on.workflow_call.outputs["auto-merge-status"].value,
     `\${{ jobs.merge-pull-request.outputs.auto-merge-status || 'skipped' }}`,

@@ -19,6 +19,8 @@ const PACKAGE_ECOSYSTEMS = new Set([
   "docker",
 ]);
 const UPDATE_TYPES = new Set(["version-update:semver-patch", "version-update:semver-minor"]);
+const REVIEW_WORKFLOW_FILE = "on-pull-request-review.yml";
+const DEPENDABOT_REVIEW_TITLE = "Dependabot review ";
 const LANE_AUTHOR = "github-actions[bot]";
 const VERDICT_AUTHORS = new Set([LANE_AUTHOR, "melodic-automation-lanes[bot]"]);
 const AUTOMATION_VERDICT_MARKER = "<!-- automation-review-pull-request -->";
@@ -310,9 +312,9 @@ function readAiVerdicts(comments, headSha) {
     .filter(Boolean);
 }
 
-function hasCleanAiVerdict(comments, headSha) {
-  const verdicts = readAiVerdicts(comments, headSha);
-  return verdicts.length > 0 && verdicts.every(isCleanVerdictMeta);
+async function proveDependabotReview(target) {
+  const { proveReview } = await import("./prove-review.mjs");
+  return proveReview(target);
 }
 
 function resolveDependencyTier(trustTiers, policyEcosystem, name) {
@@ -406,7 +408,7 @@ function evaluateV2Update({ update, inputs, reviewOnly, allowlist, own, packageA
   return "";
 }
 
-async function gateFailure({ pr, updates, listCommits, listComments, inputs }) {
+async function gateFailure({ pr, updates, listCommits, listComments, proveReview, inputs }) {
   if (pr?.user?.id !== DEPENDABOT_ID) return "the PR author is not Dependabot";
   if (!Array.isArray(updates) || updates.length === 0) return "no updated dependencies";
   const reviewOnly = parseJson(inputs.reviewOnly);
@@ -467,8 +469,11 @@ async function gateFailure({ pr, updates, listCommits, listComments, inputs }) {
   }
   if (aiReviewReasons.length > 0) {
     const comments = listComments ? await listComments() : [];
-    if (!hasCleanAiVerdict(comments, pr.head?.sha)) {
-      return `${aiReviewReasons[0]} and awaits a clean AI review verdict`;
+    const unproven = readAiVerdicts(comments, pr.head?.sha).every(isCleanVerdictMeta)
+      ? await proveReview()
+      : "a verdict comment on this commit is not clean";
+    if (unproven) {
+      return `${aiReviewReasons[0]} and awaits a clean AI review verdict: ${unproven}`;
     }
   }
   return "";
@@ -677,6 +682,7 @@ async function gateAtBase({ github, context, pr, env, readStandards, updates, li
     updates,
     listCommits,
     listComments: listPrComments({ github, context, pullNumber: pr.number }),
+    proveReview: () => proveDependabotReview({ github, repo: context.repo, pr }),
     inputs: resolved.inputs,
   });
 }
@@ -778,6 +784,8 @@ async function runReviewEvent({ github, context, core, env, readStandards = read
 module.exports = {
   DEFAULT_PUBLISHER_ALLOWLIST,
   DEPENDABOT_ID,
+  DEPENDABOT_REVIEW_TITLE,
+  REVIEW_WORKFLOW_FILE,
   PACKAGE_ECOSYSTEMS,
   AUTOMATION_CONFIG_PATH,
   SOURCE_CONTROL_PATH,
@@ -787,11 +795,11 @@ module.exports = {
   callerInputs,
   classifyUpdateKind,
   gateFailure,
-  hasCleanAiVerdict,
   listPrComments,
   listPrCommits,
   normalizePolicyEcosystem,
   parseCommitMetadata,
+  proveDependabotReview,
   readAiVerdicts,
   readBasePolicy,
   readStandardsPolicy,

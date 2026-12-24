@@ -12,6 +12,7 @@ const {
   listPrComments,
   listPrCommits,
   parseCommitMetadata,
+  proveDependabotReview,
   readStandardsPolicy,
   resolvePolicyInputs,
   standardsNamed,
@@ -247,6 +248,8 @@ async function skipReason({ prQuery, pr, inputs, policyFailure }) {
     updates,
     listCommits: async () => commits,
     listComments: listPrComments(prQuery),
+    proveReview: () =>
+      proveDependabotReview({ github: prQuery.github, repo: prQuery.context.repo, pr }),
     inputs,
   });
 }

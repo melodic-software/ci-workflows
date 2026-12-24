@@ -65,13 +65,14 @@ const pull = (overrides = {}) => ({
   base: { ref: "main", sha: "b".repeat(40), repo: { default_branch: "main" } },
   ...overrides,
 });
-const reviewRun = (sha, id = RUN_ID - 1) => ({
+const reviewRun = (sha, id = RUN_ID - 1, actor = { id: DEPENDABOT_ID }) => ({
   id,
+  actor,
   display_title: `Dependabot review ${sha}`,
 });
-const otherRuns = (count) =>
+const otherRuns = (count, actor) =>
   Array.from({ length: count }, (_, index) =>
-    reviewRun(index.toString(16).padStart(40, "0"), index + 1),
+    reviewRun(index.toString(16).padStart(40, "0"), index + 1, actor),
   );
 
 async function resolve({
@@ -189,6 +190,14 @@ test("the daily limit stops the review and says so", async (t) => {
   assert.deepEqual([full, unlisted], ["daily-limit", "daily-limit"]);
   assert.equal(lines.length, 2);
   assert.match(lines[0], /^::warning::No review of a{40}: /u);
+});
+
+test("runs that somebody else caused, also from a fork branch dependabot/x, use up no limit", async () => {
+  const { decision, routes } = await resolve({ runs: otherRuns(DAILY_HEAD_LIMIT, { id: 1 }) });
+  assert.equal(decision.reason, "dependabot-review");
+  assert.ok(routes.at(-1).includes("event=workflow_run&actor=dependabot[bot]&"));
+  const run = { actor: { id: 1 }, head_branch: "dependabot/x" };
+  assert.equal(await reasonOf({ run }), "not-a-dependabot-push");
 });
 
 test("data that cannot be read starts no review", async () => {

@@ -8,6 +8,7 @@ const actionDir = path.join(__dirname, "..", "actions", "automerge-dependabot");
 const { DEPENDABOT_ID, SOURCE_CONTROL_PATH, WEB_FLOW_ID, runEvent, runReviewEvent } = require(
   path.join(actionDir, "gate.cjs"),
 );
+const { reviewActions } = require(path.join(actionDir, "review-run-fixtures.cjs"));
 
 const NAMES_STANDARDS = "standards_repository: melodic-software/standards\n";
 const HEAD = "a".repeat(40);
@@ -116,8 +117,6 @@ const v3PolicyText = ({ ecosystems, reviewOnly } = {}) =>
   });
 
 const aiVerdictComment = ({
-  sha = HEAD,
-  author = "github-actions[bot]",
   outcome = "pass",
   code = "pass",
   codeFindings = "0",
@@ -126,19 +125,26 @@ const aiVerdictComment = ({
   securityFindings = "0",
   securityProvenance = "ai-review",
 } = {}) => ({
-  user: { login: author },
+  user: { login: "github-actions[bot]" },
   body: [
     "<!-- automation-review-pull-request -->",
-    `<!-- automation-review-pull-request:v1 sha=${sha} outcome=${outcome} code=${code} code_findings=${codeFindings} code_provenance=${codeProvenance} security=${security} security_findings=${securityFindings} security_provenance=${securityProvenance} -->`,
+    `<!-- automation-review-pull-request:v1 sha=${HEAD} outcome=${outcome} code=${code} code_findings=${codeFindings} code_provenance=${codeProvenance} security=${security} security_findings=${securityFindings} security_provenance=${securityProvenance} -->`,
     "### Review PR",
   ].join("\n"),
 });
+
+const PULL_REPOSITORY = "melodic-software/claude-code-plugins";
+const paginateWith = (comments, commits, github) => async (route, params) => {
+  if (route === github.rest.issues.listComments) return comments;
+  return route === github.rest.pulls.listCommits ? commits : (await route(params)).data;
+};
 
 async function runGate({
   armError = null,
   updates = [update("actions/checkout", "version-update:semver-patch")],
   commits = [dependabotCommit()],
   comments = [],
+  review = { runs: [] },
   packageAutoMerge = "true",
   reviewOnly = "[]",
   publisherAllowlist = "",
@@ -158,6 +164,7 @@ async function runGate({
         },
       },
       issues: { listComments: Symbol("listComments") },
+      actions: reviewActions({ repository: PULL_REPOSITORY, prNumber: 7, headSha: HEAD }, review),
       repos: {
         getContent: async (params) => {
           if (params.path === "automation.json") {
@@ -168,7 +175,7 @@ async function runGate({
         },
       },
     },
-    paginate: async (route) => (route === github.rest.issues.listComments ? comments : commits),
+    paginate: (...call) => paginateWith(comments, commits, github)(...call),
     graphql: async (query, variables) => {
       if (/enablePullRequestAutoMerge/u.test(query)) {
         armCalls.push({ query, variables });
@@ -189,7 +196,7 @@ async function runGate({
           title: "build: bump dependency",
           body: updatesBody(updates),
           head: { sha: HEAD },
-          base: { sha: BASE },
+          base: { ref: "main", sha: BASE },
           auto_merge: null,
         },
       },
@@ -328,14 +335,14 @@ test("v3 trustTiers gates community, >=1.0 major, 0.x->1.0 major, and reviewOnly
     const armed = await runGate({
       policy,
       updates: [depUpdate],
-      comments: [aiVerdictComment()],
+      review: {},
     });
-    assert.deepEqual(armed.notices, [], `${label} should arm when AI verdict is clean`);
+    assert.deepEqual(armed.notices, [], `${label} should arm when its review run passed`);
     assert.equal(armed.armCalls.length, 1, `${label} should call arm`);
   }
 });
 
-test("v3 AI verdict rejects findings, hold outcome, degraded provenance, wrong sha, or untrusted author", async () => {
+test("v3 AI verdict rejects findings, hold outcome and degraded provenance although a review run passed", async () => {
   const communityUpdate = update("left-pad", "version-update:semver-patch", "npm_and_yarn");
   const badVerdicts = [
     ["code finding", aiVerdictComment({ codeFindings: "1" })],
@@ -346,13 +353,12 @@ test("v3 AI verdict rejects findings, hold outcome, degraded provenance, wrong s
       "automation-off security provenance",
       aiVerdictComment({ securityProvenance: "automation-off-deterministic" }),
     ],
-    ["stale sha", aiVerdictComment({ sha: "f".repeat(40) })],
-    ["non-bot author", aiVerdictComment({ author: "octocat" })],
   ];
   for (const [label, comment] of badVerdicts) {
     const result = await runGate({
       updates: [communityUpdate],
       comments: [comment],
+      review: {},
     });
     assert.equal(result.armCalls.length, 0, `${label} must not arm`);
     assert.match(result.notices[0], /awaits a clean AI review verdict/u);
@@ -360,6 +366,7 @@ test("v3 AI verdict rejects findings, hold outcome, degraded provenance, wrong s
   const mixed = await runGate({
     updates: [communityUpdate],
     comments: [aiVerdictComment(), aiVerdictComment({ codeFindings: "1" })],
+    review: {},
   });
   assert.equal(mixed.armCalls.length, 0, "mixed clean+dirty verdicts must not arm");
 });
@@ -402,7 +409,7 @@ test("runReviewEvent arms a gated community Dependabot PR after AI review comple
     title: "build: bump left-pad from 1.2.0 to 1.2.1",
     body: "Updates `left-pad` from 1.2.0 to 1.2.1",
     head: { sha: HEAD, ref: "dependabot/npm_and_yarn/left-pad-1.2.1" },
-    base: { sha: BASE },
+    base: { ref: "main", sha: BASE },
     auto_merge: null,
   };
   const mergeCalls = [];
@@ -417,22 +424,17 @@ test("runReviewEvent arms a gated community Dependabot PR after AI review comple
         },
       },
       issues: { listComments: Symbol("listComments") },
+      actions: reviewActions({ repository: PULL_REPOSITORY, prNumber: 42, headSha: HEAD }),
       repos: {
         getContent: async () => ({ data: NAMES_STANDARDS }),
       },
     },
-    paginate: async (route) =>
-      route === github.rest.issues.listComments
-        ? [aiVerdictComment()]
-        : [
-            {
-              ...dependabotCommit(),
-              commit: {
-                ...dependabotCommit().commit,
-                message: commitMsg,
-              },
-            },
-          ],
+    paginate: (...call) =>
+      paginateWith(
+        [],
+        [{ ...dependabotCommit(), commit: { ...dependabotCommit().commit, message: commitMsg } }],
+        github,
+      )(...call),
     graphql: async () => {
       throw new Error("Pull request is in clean status");
     },

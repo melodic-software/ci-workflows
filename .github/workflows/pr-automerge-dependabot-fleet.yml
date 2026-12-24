@@ -92,6 +92,7 @@ jobs:
           private-key: ${{ secrets.STANDARDS_SYNC_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ matrix.name }}
+          permission-actions: read
           permission-contents: ${{ inputs.dry-run && 'read' || 'write' }}
           permission-pull-requests: ${{ inputs.dry-run && 'read' || 'write' }}
           permission-workflows: ${{ !inputs.dry-run && 'write' || '' }}
