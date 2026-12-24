@@ -2,6 +2,23 @@ import type { Rejection } from "./types.ts";
 import { isPlainObject, readCheckSwitch } from "./validators.ts";
 
 const REASON_PATTERN = /^(?:outside-limit|false-positive|owner-keep): \S.*https?:\/\/\S/u;
+const RULE_OFF_REASON_PATTERN =
+  /^(?:(?:outside-limit|false-positive): (?!https?:\/\/)\S|owner-keep: \S.*https?:\/\/\S)/u;
+
+export function parseRuleOffReason(
+  reason: string,
+  path: string,
+  rejections: Rejection[],
+): string | undefined {
+  if (RULE_OFF_REASON_PATTERN.test(reason)) return reason.trim();
+  rejections.push({
+    path: `${path}.reason`,
+    message:
+      'Expected "<category>: <why>" beside "rule", where the category is outside-limit, false-positive or owner-keep, and owner-keep also links the decision. Fix: correct the code that breaks the rule and remove the entry; only when a category applies, write its reason in this form. Not a fix: a reason that is not true, or removing "rule", which leaves out the files for every rule',
+    code: "invalid-reason",
+  });
+  return undefined;
+}
 
 export function parseCheckOffReason(
   raw: Readonly<Record<string, unknown>>,

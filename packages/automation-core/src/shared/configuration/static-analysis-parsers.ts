@@ -5,7 +5,7 @@ import type {
   StaticAnalysisToolConfig,
 } from "#shared/kernel/index.ts";
 
-import { parseCheckOffReason } from "./check-off-reason.ts";
+import { parseCheckOffReason, parseRuleOffReason } from "./check-off-reason.ts";
 import type { Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
   acceptsObject,
@@ -86,6 +86,7 @@ function parseStaticAnalysisExclusions(
     return [];
   }
   return raw.flatMap((entry: unknown, index) => {
+    const entryPath = `${path}[${String(index)}]`;
     if (
       isPlainObject(entry) &&
       hasText(entry.glob) &&
@@ -93,16 +94,13 @@ function parseStaticAnalysisExclusions(
       (entry.rule === undefined || hasText(entry.rule)) &&
       Object.keys(entry).every((key) => EXCLUSION_KEYS.has(key))
     ) {
-      return [
-        {
-          glob: entry.glob.trim(),
-          ...(entry.rule === undefined ? {} : { rule: entry.rule.trim() }),
-          reason: entry.reason.trim(),
-        },
-      ];
+      const glob = entry.glob.trim();
+      if (entry.rule === undefined) return [{ glob, reason: entry.reason.trim() }];
+      const reason = parseRuleOffReason(entry.reason, entryPath, rejections);
+      return reason === undefined ? [] : [{ glob, rule: entry.rule.trim(), reason }];
     }
     rejections.push({
-      path: `${path}[${String(index)}]`,
+      path: entryPath,
       message:
         'Expected "glob" and "reason", and "rule" only to leave out one rule, none of them blank. Fix: put the files in "glob", the name that the log prints in brackets in "rule", and "<category>: <why>: <link to the evidence>" in "reason". Not a fix: a placeholder reason',
       code: "invalid-object",

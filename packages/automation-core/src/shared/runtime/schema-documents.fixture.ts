@@ -122,6 +122,30 @@ const listsOf = (node: SchemaInFile): readonly unknown[] => {
   ];
 };
 
+const dependentProperties = (node: SchemaInFile, key: string) =>
+  Object.entries(asObject(asObject(asObject(node.schema.dependentSchemas)[key]).properties)).map(
+    ([name, schema]) => [name, child(node, schema)] as const,
+  );
+
+function objectsWith(node: SchemaInFile, key: string, schema: unknown): readonly unknown[] {
+  const property = child(node, schema);
+  const dependents = dependentProperties(node, key);
+  const others = {
+    ...requiredProperties(node),
+    ...Object.fromEntries(dependents.map(([name, dependent]) => [name, sampleOf(dependent)])),
+  };
+  return [
+    ...valuesOf(property).map((value) => ({ ...others, [key]: value })),
+    ...dependents.flatMap(([name, dependent]) =>
+      valuesOf(dependent).map((value) => ({
+        ...others,
+        [key]: sampleOf(property),
+        [name]: value,
+      })),
+    ),
+  ];
+}
+
 function objectsOf(node: SchemaInFile): readonly unknown[] {
   if (node.schema.type !== "object") return [];
   const required = requiredProperties(node);
@@ -140,9 +164,7 @@ function objectsOf(node: SchemaInFile): readonly unknown[] {
     { ...required, [UNKNOWN_KEY]: 1 },
     ...incomplete,
     ...otherFreeNames.map((key) => ({ ...required, [key]: sampleOfFree })),
-    ...properties.flatMap(([key, schema]) =>
-      valuesOf(child(node, schema)).map((value) => ({ ...required, [key]: value })),
-    ),
+    ...properties.flatMap(([key, schema]) => objectsWith(node, key, schema)),
   ];
 }
 

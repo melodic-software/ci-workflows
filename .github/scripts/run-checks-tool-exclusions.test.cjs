@@ -24,7 +24,7 @@ async function yamllintExclusions(baseFiles, headFiles) {
 }
 
 test("an exclusion of one rule applies when the base lists that rule or the whole files", async () => {
-  const forRule = (rule) => ({ glob: "**", rule, reason: "a generated file" });
+  const forRule = (rule) => ({ glob: "**", rule, reason: "outside-limit: a generated file" });
   const wholeFiles = { glob: "**", reason: "all" };
   for (const [base, head, effective] of [
     [[forRule("a")], [forRule("a"), forRule("b")], [forRule("a")]],
@@ -40,7 +40,7 @@ test("an exclusion of one rule applies when the base lists that rule or the whol
 });
 
 test("the exclusions of the PowerShell check follow the same rule", async () => {
-  const known = { glob: "**", rule: "PSKnown", reason: "a generated file" };
+  const known = { glob: "**", rule: "PSKnown", reason: "outside-limit: a generated file" };
   const added = { ...known, rule: "PSAdded" };
   const exclusions = (entries) => ({
     "a.ps1": "",
@@ -86,7 +86,7 @@ test("a base without automation.json takes the change's tool exclusions, an inva
 });
 
 test("a base without automation.json takes no exclusion of one rule and none of the PowerShell check", async () => {
-  const oneRule = { glob: "**", rule: "a", reason: "a generated file" };
+  const oneRule = { glob: "**", rule: "a", reason: "outside-limit: a generated file" };
   assert.deepEqual(
     await yamllintExclusions({ "README.md": "" }, toolExclusions([template, oneRule])),
     [template],
