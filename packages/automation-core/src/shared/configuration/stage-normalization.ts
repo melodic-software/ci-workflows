@@ -1,11 +1,8 @@
-import { STAGE_IDS } from "#shared/kernel/index.ts";
+import { compareCodeUnits, STAGE_IDS } from "#shared/kernel/index.ts";
+
 import { closestName } from "./closest-name.ts";
 import { DEFAULT_STAGE_ROUTING } from "./defaults.ts";
-import type {
-  Rejection,
-  StageExecutionConfig,
-  StagePolicyEntry,
-} from "./types.ts";
+import type { Rejection, StageExecutionConfig, StagePolicyEntry } from "./types.ts";
 import {
   DEFAULT_THEN_APPLIES,
   readOptionalBoolean,
@@ -29,7 +26,7 @@ export const ACCEPTED_STAGE_NAMES: ReadonlySet<string> = new Set([
 
 const CANONICAL_STAGE_NAMES: readonly string[] = [...ACCEPTED_STAGE_NAMES]
   .filter((name) => normalizeStageKey(name) === name)
-  .sort();
+  .sort(compareCodeUnits);
 
 function stageNameHint(name: string): string {
   const closest = closestName(name, CANONICAL_STAGE_NAMES);
@@ -54,14 +51,12 @@ export function acceptedStageEntries(
   });
 }
 
-/** Normalize camelCase legacy/schema stage aliases to canonical kebab-case stage keys. */
 export function normalizeStageKey(stageId: string): string {
   return Object.hasOwn(STAGE_KEY_ALIASES, stageId)
     ? (STAGE_KEY_ALIASES[stageId] ?? stageId)
     : stageId;
 }
 
-/** Seed a canonicalized stage execution map, eliminating unnormalized alias keys. */
 export function buildCanonicalExecutionStages(
   baseExecutionStages: Readonly<Record<string, StageExecutionConfig>>,
 ): Record<string, StageExecutionConfig> {
@@ -82,22 +77,15 @@ export function buildCanonicalExecutionStages(
   return executionStages;
 }
 
-/** Merge a stage mode, where an explicit `enabled: true` clears an inherited `mode: "off"`. */
 export function mergeStageMode(
   enabled: boolean | undefined,
   mode: StagePolicyEntry["mode"],
   inherited: StagePolicyEntry["mode"],
 ): StagePolicyEntry["mode"] {
-  const clearsInheritedOff =
-    Boolean(enabled) && mode === undefined && inherited === "off";
+  const clearsInheritedOff = Boolean(enabled) && mode === undefined && inherited === "off";
   return clearsInheritedOff ? undefined : (mode ?? inherited);
 }
 
-/**
- * Derive effective `enabled` and `mode` so setting `mode: "off"` disables a
- * stage even when `enabled` is inherited from defaults, and later `enabled: true`
- * overrides clear a inherited `mode: "off"`.
- */
 export function resolveStageEnabledAndMode(params: {
   readonly rawStage: Readonly<Record<string, unknown>>;
   readonly base: StageExecutionConfig;

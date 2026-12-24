@@ -1,8 +1,3 @@
-/**
- * `tidy-code` planning (with D8 advisory clone sensor) and result-evaluation
- * subcommand for `run-automation-core`.
- */
-
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
@@ -14,6 +9,8 @@ import {
   planTidyTargets,
   type TidyAreaWatermark,
 } from "#automation-core";
+import { compareCodeUnits } from "#automation-core/types";
+
 import { asRecord } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import {
@@ -32,42 +29,48 @@ import { toStringArray } from "./work-wip-normalize.ts";
 
 const MAX_SCAN_FILES = 200;
 const MAX_FILE_BYTES = 64 * 1024;
-const SKIP_DIR_NAMES = new Set([
-  ".git",
-  "node_modules",
-  "dist",
-  "build",
-  "coverage",
-  "fixtures",
-]);
+const SKIP_DIR_NAMES = new Set([".git", "node_modules", "dist", "build", "coverage", "fixtures"]);
+
+function areasOfDirectory(workspaceDir: string, name: string): readonly string[] {
+  if (name !== "packages") return [name];
+  return readdirSync(path.join(workspaceDir, name), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => `${name}/${entry.name}`);
+}
+
 function discoverWorkspaceAreas(
   workspaceDir: string,
   excludedAreas: ReadonlySet<string>,
 ): readonly string[] {
-  const areas: string[] = [];
-  if (!existsSync(workspaceDir)) return areas;
-  for (const entry of readdirSync(workspaceDir, { withFileTypes: true })) {
-    if (
-      !entry.isDirectory() ||
-      entry.name.startsWith(".") ||
-      SKIP_DIR_NAMES.has(entry.name)
-    ) {
-      continue;
-    }
-    if (entry.name === "packages") {
-      const pkgDir = path.join(workspaceDir, "packages");
-      for (const pkg of readdirSync(pkgDir, { withFileTypes: true })) {
-        if (!pkg.isDirectory()) continue;
-        const rel = `packages/${pkg.name}`;
-        if (!excludedAreas.has(rel)) areas.push(rel);
-      }
-      continue;
-    }
-    if (!excludedAreas.has(entry.name)) {
-      areas.push(entry.name);
-    }
+  if (!existsSync(workspaceDir)) return [];
+  return readdirSync(workspaceDir, { withFileTypes: true })
+    .filter(
+      (entry) =>
+        entry.isDirectory() && !entry.name.startsWith(".") && !SKIP_DIR_NAMES.has(entry.name),
+    )
+    .flatMap((entry) => areasOfDirectory(workspaceDir, entry.name))
+    .filter((area) => !excludedAreas.has(area))
+    .sort(compareCodeUnits);
+}
+
+function resolveExistingPath(workspaceDir: string, relPath: string): string | undefined {
+  try {
+    const absPath = safeResolveWithin(workspaceDir, relPath);
+    return existsSync(absPath) ? absPath : undefined;
+  } catch {
+    return undefined;
   }
-  return areas.sort();
+}
+
+function cloneScanChildren(absPath: string, relPath: string): readonly string[] {
+  return readdirSync(absPath, { withFileTypes: true })
+    .filter((entry) => !(entry.isDirectory() && SKIP_DIR_NAMES.has(entry.name)))
+    .filter(
+      (entry) => !entry.isFile() || isCloneScanEligiblePath(path.posix.join(relPath, entry.name)),
+    )
+    .map((entry) => entry.name)
+    .sort((a, b) => a.localeCompare(b))
+    .map((name) => path.posix.join(relPath, name));
 }
 
 function collectCloneSourceFiles(
@@ -75,43 +78,19 @@ function collectCloneSourceFiles(
   targets: readonly string[],
 ): readonly CloneSourceFile[] {
   const files: CloneSourceFile[] = [];
-  const visit = (relPath: string) => {
+  const visit = (target: string) => {
     if (files.length >= MAX_SCAN_FILES) return;
-    let absPath: string;
-    try {
-      absPath = safeResolveWithin(workspaceDir, relPath);
-    } catch {
-      return;
-    }
-    if (!existsSync(absPath)) return;
+    const absPath = resolveExistingPath(workspaceDir, target);
+    if (absPath === undefined) return;
+    const relPath = target.replaceAll("\\", "/");
     const stat = statSync(absPath);
-    if (stat.isFile()) {
-      const normalized = relPath.replaceAll("\\", "/");
-      if (stat.size <= MAX_FILE_BYTES && isCloneScanEligiblePath(normalized)) {
-        files.push({
-          path: normalized,
-          content: readFileSync(absPath, "utf8"),
-        });
-      }
-      return;
-    }
     if (stat.isDirectory()) {
-      for (const entry of readdirSync(absPath, { withFileTypes: true }).sort(
-        (a, b) => a.name.localeCompare(b.name),
-      )) {
-        if (entry.isDirectory() && SKIP_DIR_NAMES.has(entry.name)) continue;
-        const child = path.posix.join(
-          relPath.replaceAll("\\", "/"),
-          entry.name,
-        );
-        if (entry.isFile() && !isCloneScanEligiblePath(child)) continue;
-        visit(child);
-      }
+      cloneScanChildren(absPath, relPath).forEach(visit);
+    } else if (stat.isFile() && stat.size <= MAX_FILE_BYTES && isCloneScanEligiblePath(relPath)) {
+      files.push({ path: relPath, content: readFileSync(absPath, "utf8") });
     }
   };
-  for (const target of targets) {
-    visit(target);
-  }
+  targets.forEach(visit);
   return files;
 }
 
@@ -125,8 +104,7 @@ function normalizeWatermarks(raw: unknown): readonly TidyAreaWatermark[] {
     list.push({
       area,
       failedStreak:
-        typeof rec.failedStreak === "number" &&
-        Number.isFinite(rec.failedStreak)
+        typeof rec.failedStreak === "number" && Number.isFinite(rec.failedStreak)
           ? Math.max(0, Math.trunc(rec.failedStreak))
           : 0,
       ...(typeof rec.lastTidyTimestampIso === "string"
@@ -153,7 +131,7 @@ function planTidyExecution(
     candidateAreas,
     explicitTargets: toStringArray(payload.targets),
     changedFiles: toStringArray(payload.changedFiles),
-    ...(scope !== undefined ? { scope } : {}),
+    ...(scope === undefined ? {} : { scope }),
     watermarks: normalizeWatermarks(payload.watermarks),
     hasOpenTidyPr: Boolean(payload.hasOpenTidyPr),
   });
@@ -193,17 +171,13 @@ function planTidyExecution(
       "tidy-mode": plan.mode,
       "tidy-targets": JSON.stringify(plan.selectedTargets),
       "advisory-clones-count": String(clones.clones.length),
-      "tidy-reason": stageEnabled
-        ? plan.reason
-        : "Stage code-tidying disabled in configuration",
+      "tidy-reason": stageEnabled ? plan.reason : "Stage code-tidying disabled in configuration",
     },
     summaryMarkdown: "",
   };
 }
 
-function evaluateTidyOutput(
-  payload: Readonly<Record<string, unknown>>,
-): CommandResult {
+function evaluateTidyOutput(payload: Readonly<Record<string, unknown>>): CommandResult {
   const evaluated = evaluateTidyResult({
     rawOutput: readRawLaneOutput(payload),
     hasPatchArtifact: Boolean(payload.hasPatchArtifact),
@@ -239,7 +213,6 @@ function handleTidyCode(ctx: CommandExecutionContext): CommandResult {
   return planTidyExecution(ctx, payload);
 }
 
-export const TIDY_COMMANDS: readonly [
-  string,
-  (ctx: CommandExecutionContext) => CommandResult,
-][] = [["tidy-code", handleTidyCode]];
+export const TIDY_COMMANDS: readonly [string, (ctx: CommandExecutionContext) => CommandResult][] = [
+  ["tidy-code", handleTidyCode],
+];

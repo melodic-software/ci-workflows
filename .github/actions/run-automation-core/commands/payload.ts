@@ -1,15 +1,7 @@
-/**
- * Standalone JSON payload readers and artifact writers for `run-automation-core` subcommands.
- */
-
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+
+import { compareCodeUnits } from "#automation-core/types";
 
 export function collectJsonFiles(rootDir: string, prefix?: string): string[] {
   if (!existsSync(rootDir)) return [];
@@ -26,7 +18,7 @@ export function collectJsonFiles(rootDir: string, prefix?: string): string[] {
       found.push(full);
     }
   }
-  return found.sort();
+  return found.sort(compareCodeUnits);
 }
 
 export function writePrettyJsonFile(filePath: string, value: unknown): void {
@@ -34,7 +26,6 @@ export function writePrettyJsonFile(filePath: string, value: unknown): void {
   writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-/** Write `body` to the payload's `outputFile`, when it names one. */
 export function writeRequestedOutputFile(
   payload: Readonly<Record<string, unknown>>,
   body: string,
@@ -43,12 +34,10 @@ export function writeRequestedOutputFile(
   if (outputFile !== undefined) writeTextFile(outputFile, body);
 }
 
-/** The non-empty strings in a payload list; an empty list for any other value. */
 export function toNonEmptyStrings(raw: unknown): readonly string[] {
   return toStrings(raw).filter((item) => item !== "");
 }
 
-/** The strings in a payload list, blank ones kept; an empty list for any other value. */
 export function toStrings(raw: unknown): readonly string[] {
   if (!Array.isArray(raw)) return [];
   return raw.filter((item): item is string => typeof item === "string");
@@ -75,7 +64,6 @@ export function readPayload(
   return value as Record<string, unknown>;
 }
 
-/** Add fields to the payload's `codexFallback` section, for the steps that read the file next. */
 export function addCodexFallbackFields(
   payloadFile: string | undefined,
   fields: Readonly<Record<string, unknown>>,
@@ -96,36 +84,21 @@ export function readOptionalPayload(
   payloadFile: string | undefined,
   inlinePayload: unknown = undefined,
 ): Record<string, unknown> {
-  return inlinePayload === undefined && !payloadFile
-    ? {}
-    : readPayload(payloadFile, inlinePayload);
+  return inlinePayload === undefined && !payloadFile ? {} : readPayload(payloadFile, inlinePayload);
 }
 
-/** Parse every JSON file under `rootDir`, leaving out documents of `skipMode`. */
-export function readJsonDocuments(
-  rootDir: string,
-  skipMode: string,
-): unknown[] {
+export function readJsonDocuments(rootDir: string, skipMode: string): unknown[] {
   return collectJsonFiles(rootDir)
     .map((file) => JSON.parse(readFileSync(file, "utf8")) as unknown)
-    .filter(
-      (doc) => (doc as { readonly mode?: unknown } | null)?.mode !== skipMode,
-    );
+    .filter((doc) => (doc as { readonly mode?: unknown } | null)?.mode !== skipMode);
 }
 
-/** The run details that a summary card shows, for those the payload has. */
 export function readCardProvenance(payload: Readonly<Record<string, unknown>>) {
   return {
-    ...(typeof payload.headSha === "string"
-      ? { headSha: payload.headSha }
-      : {}),
+    ...(typeof payload.headSha === "string" ? { headSha: payload.headSha } : {}),
     ...(typeof payload.model === "string" ? { model: payload.model } : {}),
-    ...(typeof payload.provider === "string"
-      ? { provider: payload.provider }
-      : {}),
-    ...(typeof payload.harness === "string"
-      ? { harness: payload.harness }
-      : {}),
+    ...(typeof payload.provider === "string" ? { provider: payload.provider } : {}),
+    ...(typeof payload.harness === "string" ? { harness: payload.harness } : {}),
     ...(typeof payload.workflowRunUrl === "string"
       ? { workflowRunUrl: payload.workflowRunUrl }
       : {}),
@@ -137,7 +110,10 @@ export function writeTextFile(filePath: string, content: string): void {
   writeFileSync(filePath, content, "utf8");
 }
 
-/** The untrimmed string, or undefined when the value is not a string or is blank. */
+export function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value !== "" ? value : undefined;
+}
+
 export function nonBlankString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() !== "" ? value : undefined;
 }

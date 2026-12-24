@@ -1,9 +1,4 @@
-/**
- * Pure, zero-trust deterministic `allowScripts` pin sync planner for
- * Dependabot pull requests.
- */
-
-import { isPlainObject } from "#shared/kernel/index.ts";
+import { compareCodeUnits, isPlainObject } from "#shared/kernel/index.ts";
 
 const DEPENDENCY_SECTIONS = [
   "dependencies",
@@ -53,17 +48,14 @@ function canonicalJson(value: unknown): string {
   }
   if (isPlainObject(value)) {
     const entries = Object.keys(value)
-      .sort()
+      .sort(compareCodeUnits)
       .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`);
     return `{${entries.join(",")}}`;
   }
   return JSON.stringify(value);
 }
 
-function readExactManifestVersion(
-  manifest: ParsedPackageManifest,
-  pkgName: string,
-): string | null {
+function readExactManifestVersion(manifest: ParsedPackageManifest, pkgName: string): string | null {
   const specs = new Set<string>();
   for (const sectionName of DEPENDENCY_SECTIONS) {
     const section = manifest[sectionName];
@@ -116,10 +108,7 @@ function verifySingleAllowScriptsSwap(
   const expected = {
     ...beforeObj,
     allowScripts: Object.fromEntries(
-      Object.entries(scripts).map(([key, value]) => [
-        key === oldKey ? newKey : key,
-        value,
-      ]),
+      Object.entries(scripts).map(([key, value]) => [key === oldKey ? newKey : key, value]),
     ),
   };
   return canonicalJson(expected) === canonicalJson(afterObj);
@@ -149,11 +138,6 @@ function collectDriftedAllowScripts(
   return drifted;
 }
 
-/**
- * Plan a strictly validated single-key `allowScripts` pin sync for `package.json`.
- * Returns `null` unless exactly one pinned package moved in lockstep between
- * `package.json` and `package-lock.json` and zero other keys change.
- */
 export function planAllowScriptsPinFix(
   packageJsonText: string,
   packageLockText: string,
@@ -175,12 +159,7 @@ export function planAllowScriptsPinFix(
   const afterObj = parseJsonObject(nextText);
   if (
     !afterObj ||
-    !verifySingleAllowScriptsSwap(
-      manifest,
-      afterObj,
-      target.oldKey,
-      target.newKey,
-    )
+    !verifySingleAllowScriptsSwap(manifest, afterObj, target.oldKey, target.newKey)
   ) {
     return null;
   }

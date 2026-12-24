@@ -1,8 +1,4 @@
-/**
- * Pure zero-trust incremental & convergent PR review planner.
- * Evaluates fail-closed `security-review` carry-forward and plans partition-cached
- * convergent follow-up `code-review`. Zero Node builtins, zero I/O.
- */
+import { compareCodeUnits } from "#shared/kernel/index.ts";
 
 import type {
   EvaluateSecurityCarryForwardParams,
@@ -73,10 +69,6 @@ function checkSecurityCarryForwardPreconditions(
   return "";
 }
 
-/**
- * Strictly fail-closed all-or-nothing PR-wide `security-review` carry-forward evaluator
- * computed cumulatively from `origin_security_reviewed_sha` to current `head_sha`.
- */
 export function evaluateSecurityCarryForward(
   params: EvaluateSecurityCarryForwardParams,
 ): SecurityCarryForwardDecision {
@@ -122,9 +114,8 @@ export function evaluateSecurityCarryForward(
 
 function sameSortedFiles(left: readonly string[], right: readonly string[]): boolean {
   if (left.length !== right.length) return false;
-  const byName = (x: string, y: string) => (x < y ? -1 : Number(x > y));
-  const a = [...left].sort(byName);
-  const b = [...right].sort(byName);
+  const a = [...left].sort(compareCodeUnits);
+  const b = [...right].sort(compareCodeUnits);
   return a.every((item, index) => item === b[index]);
 }
 
@@ -181,10 +172,6 @@ function passedWholeCodeReview(state: ReviewStatePayload): boolean {
   );
 }
 
-/**
- * Plan partition-cached and convergent follow-up `code-review` execution. Every state
- * passed this check for the one before it, so the chain starts with a full review.
- */
 export function planIncrementalCodeReview(
   params: PlanIncrementalCodeReviewParams,
 ): IncrementalCodeReviewPlan {

@@ -1,7 +1,3 @@
-/**
- * Agent adapter resolution and invocation subcommands for `run-automation-core`.
- */
-
 import { mkdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -14,13 +10,21 @@ import {
   type ExecutionTransport,
   getHarnessDriver,
   getProviderMetadata,
+  type PipelineExecutionReport,
+  type RunAgentPipelineInput,
   resolveStageAdapterConfig,
 } from "#automation-core/agent-execution";
 import { normalizeStageKey } from "#automation-core/config";
-import { inferAgentEffectsForStage, inferWorkTypeForStage } from "#automation-core/types";
+import {
+  type AgentInvocation,
+  inferAgentEffectsForStage,
+  inferWorkTypeForStage,
+  type SandboxPolicy,
+} from "#automation-core/types";
 
 import { loadAdapterCredential } from "./adapter-credential.ts";
 import {
+  type AdapterResultFields,
   formatAdapterResult,
   parseAllowedEffects,
   parseCapabilityTier,
@@ -30,7 +34,7 @@ import {
   toStringArray,
 } from "./adapter-payload.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
-import { readTrimmedString } from "./payload.ts";
+import { nonEmptyString, readTrimmedString } from "./payload.ts";
 import { loadWorkspaceConfig, readOptionalPayload } from "./shared.ts";
 import { assertTrustedRunBinary, pluginDirsForRun } from "./trusted-inputs.ts";
 import * as legLog from "./zero-turn-log.ts";
@@ -84,190 +88,220 @@ function handleResolveAdapter(ctx: CommandExecutionContext): CommandResult {
   };
 }
 
+type InvokePayload = Readonly<Record<string, unknown>>;
+
+function nonEmptyList(items: readonly string[]): readonly string[] | undefined {
+  return items.length > 0 ? items : undefined;
+}
+
+function readStageName(ctx: CommandExecutionContext, payload: InvokePayload): string {
+  return normalizeStageKey(nonEmptyString(payload.stage) ?? (ctx.stage || "execution"));
+}
+
+function readMaxTurns(raw: unknown): number {
+  const maxTurns = Number(raw ?? DEFAULT_MAX_TURNS);
+  return Number.isFinite(maxTurns) && maxTurns >= 1 ? maxTurns : DEFAULT_MAX_TURNS;
+}
+
+function readTimeoutMs(raw: unknown): number | undefined {
+  return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : undefined;
+}
+
+function readSandboxPolicy(payload: InvokePayload, workingDir: string): SandboxPolicy {
+  const isExternal = payload.sandboxMode === "external" || payload.sandbox === false;
+  return {
+    workspaceDir: workingDir,
+    allowNetworkHosts: toStringArray(payload.allowNetworkHosts),
+    readOnlyPaths: [],
+    mode: isExternal ? "external" : "bwrap",
+  };
+}
+
+function readInvocation(
+  ctx: CommandExecutionContext,
+  payload: InvokePayload,
+  resolved: Pick<AgentInvocation, "credential" | "model" | "workingDir"> & {
+    readonly stage: string;
+  },
+): AgentInvocation {
+  return {
+    ...resolved,
+    promptPath: String(payload.promptPath ?? ""),
+    jsonSchemaPath: nonEmptyString(payload.jsonSchemaPath),
+    effort: parseEffortLevel(payload.effort),
+    maxTurns: readMaxTurns(payload.maxTurns),
+    tools: nonEmptyList(toStringArray(payload.tools)),
+    allowedTools: toStringArray(payload.allowedTools),
+    disallowedTools: nonEmptyList(toStringArray(payload.disallowedTools)),
+    pluginDirs: nonEmptyList(pluginDirsForRun(ctx, payload, resolved.workingDir)),
+    permissionMode: nonEmptyString(payload.permissionMode),
+    blockOutsideReads: payload.blockOutsideReads === true,
+    sandbox: readSandboxPolicy(payload, resolved.workingDir),
+    traceparent: nonEmptyString(payload.traceparent) ?? `00-${"0".repeat(32)}-${"1".repeat(16)}-01`,
+  };
+}
+
+function prepareOutputDir(payload: InvokePayload, runId: string): string {
+  const baseTmp = readTrimmedString(process.env.RUNNER_TEMP) || os.tmpdir();
+  const outputDir =
+    readTrimmedString(payload.outputDir) ||
+    path.join(baseTmp, `automation-adapter-${runId}-${process.pid}`);
+  mkdirSync(outputDir, { recursive: true });
+  return outputDir;
+}
+
+function readPipelineInput(
+  ctx: CommandExecutionContext,
+  payload: InvokePayload,
+  selected: {
+    readonly harness: string;
+    readonly provider: string;
+    readonly stage: string;
+    readonly invocation: AgentInvocation;
+  },
+): RunAgentPipelineInput {
+  const { stage, invocation } = selected;
+  const runId = readTrimmedString(payload.runId) || `run-${Date.now()}-${process.pid}`;
+  return {
+    ...selected,
+    runId,
+    capability: stage,
+    allowedEffects: parseAllowedEffects(payload.allowedEffects) ?? inferAgentEffectsForStage(stage),
+    routing: {
+      workType: inferWorkTypeForStage(stage),
+      capabilityTier: parseCapabilityTier(payload.capabilityTier),
+      effort: invocation.effort,
+      enforcement: "catalog-enforced",
+    },
+    outputDir: prepareOutputDir(payload, runId),
+    judgeProvenance: resolveJudgeProvenance({
+      stage,
+      model: invocation.model,
+      promptPath: invocation.promptPath,
+      jsonSchemaPath: invocation.jsonSchemaPath,
+      explicitCatalogSha: payload.catalogSha,
+      explicitRubricHash: payload.rubricHash,
+    }),
+    timeoutMs: readTimeoutMs(payload.timeoutMs),
+    exportPatchOnSuccess:
+      typeof payload.exportPatchOnSuccess === "boolean" ? payload.exportPatchOnSuccess : undefined,
+    processExecutor: ctx.runProcess,
+    transport: resolveTransportOverride(ctx, payload.binary),
+  };
+}
+
+function executionFileFields({
+  outcome,
+  runResult,
+}: PipelineExecutionReport): Pick<AdapterResultFields, "executionFile" | "executionFileClean"> {
+  return {
+    executionFile: outcome.executionFilePath ?? outcome.runResultPath ?? outcome.transcriptPath,
+    executionFileClean:
+      outcome.executionFileClean ??
+      !["schema-invalid", "policy-blocked"].includes(runResult.stopReason),
+  };
+}
+
+function writeRunWarnings(
+  { outcome, runResult }: PipelineExecutionReport,
+  handoff: boolean,
+  handoffReason: string,
+): void {
+  const errorLines = legLog.zeroTurnErrorLines({
+    isSuccess: runResult.status === "pass",
+    handoff,
+    turnsUsed: outcome.turnsUsed,
+    harnessProblems: outcome.harnessProblems ?? [],
+  });
+  for (const line of errorLines) {
+    process.stderr.write(line);
+  }
+  process.stderr.write(
+    legLog.refusedThenStoppedWarning(runResult.failureClass, handoffReason, handoff),
+  );
+}
+
+function adapterResultJson(
+  { outcome, runResult }: PipelineExecutionReport,
+  ids: { readonly providerId: string; readonly harness: string },
+  executionFilePath: string | undefined,
+): Readonly<Record<string, unknown>> {
+  return {
+    ok: runResult.status === "pass",
+    ...ids,
+    status: runResult.status,
+    code: runResult.failureClass || undefined,
+    stopReason: runResult.stopReason,
+    turnsUsed: outcome.turnsUsed,
+    usage: outcome.usage,
+    transcriptPath: outcome.transcriptPath,
+    canonicalTranscriptPath: outcome.canonicalTranscriptPath ?? "",
+    runResultPath: outcome.runResultPath ?? "",
+    executionFilePath,
+    otelFile: outcome.otelFile ?? "",
+    logFile: outcome.logFile ?? "",
+    structuredOutputPath: outcome.structuredOutputPath ?? "",
+    harnessProblems: outcome.harnessProblems ?? [],
+  };
+}
+
 async function handleInvokeAgentAdapter(ctx: CommandExecutionContext): Promise<CommandResult> {
   const payload = readInvokePayload(ctx);
-  const meta = getProviderMetadata(String(payload.providerId ?? "claude"));
-  const harnessInput = readTrimmedString(payload.harness) || meta.id;
-  const driver = getHarnessDriver(harnessInput);
+  const provider = getProviderMetadata(String(payload.providerId ?? "claude"));
+  const driver = getHarnessDriver(readTrimmedString(payload.harness) || provider.id);
   const workingDir = String(payload.workingDir ?? ctx.workspaceDir);
   assertTrustedRunBinary(ctx, payload, workingDir);
 
   const model = readTrimmedString(payload.model);
-  const credResult = await loadAdapterCredential({
-    providerId: meta.id,
+  const loaded = await loadAdapterCredential({
+    providerId: provider.id,
     credentialKind: payload.credentialKind,
     explicitEnvVar: payload.credentialEnvVar,
     explicitSecretName: payload.secretName,
     model,
     env: process.env,
   });
-  if (!credResult.ok) {
-    return credResult.failureResult;
+  if (!loaded.ok) {
+    return loaded.failureResult;
   }
-  const effectiveCredential = credResult.credential;
 
-  const stageName = normalizeStageKey(
-    typeof payload.stage === "string" && payload.stage !== ""
-      ? payload.stage
-      : ctx.stage || "execution",
-  );
-  const maxTurns = Number(payload.maxTurns ?? DEFAULT_MAX_TURNS);
-  const tools = toStringArray(payload.tools);
-  const allowedTools = toStringArray(payload.allowedTools);
-  const disallowedTools = toStringArray(payload.disallowedTools);
-  const pluginDirs = pluginDirsForRun(ctx, payload, workingDir);
-  const permissionMode =
-    typeof payload.permissionMode === "string" && payload.permissionMode !== ""
-      ? payload.permissionMode
-      : undefined;
-  const effort = parseEffortLevel(payload.effort);
-  const timeoutMs =
-    typeof payload.timeoutMs === "number" &&
-    Number.isFinite(payload.timeoutMs) &&
-    payload.timeoutMs > 0
-      ? payload.timeoutMs
-      : undefined;
-  const sandboxMode: "bwrap" | "external" =
-    payload.sandboxMode === "external" || payload.sandbox === false ? "external" : "bwrap";
-  const blockOutsideReads = payload.blockOutsideReads === true;
-  const allowNetworkHosts = Array.isArray(payload.allowNetworkHosts)
-    ? toStringArray(payload.allowNetworkHosts)
-    : [];
-  const traceparent =
-    typeof payload.traceparent === "string" && payload.traceparent !== ""
-      ? payload.traceparent
-      : `00-${"0".repeat(32)}-${"1".repeat(16)}-01`;
-  const runId = readTrimmedString(payload.runId) || `run-${Date.now()}-${process.pid}`;
-  const baseTmp = readTrimmedString(process.env.RUNNER_TEMP) || os.tmpdir();
-  const outputDir =
-    readTrimmedString(payload.outputDir) ||
-    path.join(baseTmp, `automation-adapter-${runId}-${process.pid}`);
-  mkdirSync(outputDir, { recursive: true });
-
-  const customTransport = resolveTransportOverride(ctx, payload.binary);
-  const promptPath = String(payload.promptPath ?? "");
-  const jsonSchemaPath =
-    typeof payload.jsonSchemaPath === "string" && payload.jsonSchemaPath !== ""
-      ? payload.jsonSchemaPath
-      : undefined;
-  const judgeProvenance = resolveJudgeProvenance({
-    stage: stageName,
-    model,
-    promptPath,
-    ...(jsonSchemaPath === undefined ? {} : { jsonSchemaPath }),
-    explicitCatalogSha: payload.catalogSha,
-    explicitRubricHash: payload.rubricHash,
-  });
-  const pipeline = createExecutionPipeline({
-    ...(ctx.runProcess === undefined ? {} : { processExecutor: ctx.runProcess }),
-  });
-  const allowedEffects =
-    parseAllowedEffects(payload.allowedEffects) ?? inferAgentEffectsForStage(stageName);
-  const report = await pipeline.run({
-    runId,
-    stage: stageName,
-    capability: stageName,
-    harness: driver.id,
-    provider: meta.id,
-    allowedEffects,
-    routing: {
-      workType: inferWorkTypeForStage(stageName),
-      capabilityTier: parseCapabilityTier(payload.capabilityTier),
-      ...(effort === undefined ? {} : { effort }),
-      enforcement: "catalog-enforced",
-    },
-    invocation: {
-      promptPath,
-      ...(jsonSchemaPath === undefined ? {} : { jsonSchemaPath }),
-      workingDir,
-      stage: stageName,
-      model,
-      ...(effort === undefined ? {} : { effort }),
-      maxTurns: Number.isFinite(maxTurns) && maxTurns >= 1 ? maxTurns : DEFAULT_MAX_TURNS,
-      ...(tools.length > 0 ? { tools } : {}),
-      allowedTools,
-      ...(disallowedTools.length > 0 ? { disallowedTools } : {}),
-      ...(pluginDirs.length > 0 ? { pluginDirs } : {}),
-      ...(permissionMode === undefined ? {} : { permissionMode }),
-      ...(blockOutsideReads ? { blockOutsideReads: true } : {}),
-      sandbox: {
-        workspaceDir: workingDir,
-        allowNetworkHosts,
-        readOnlyPaths: [],
-        mode: sandboxMode,
-      },
-      traceparent,
-      credential: effectiveCredential,
-    },
-    outputDir,
-    ...(judgeProvenance === undefined ? {} : { judgeProvenance }),
-    ...(timeoutMs === undefined ? {} : { timeoutMs }),
-    ...(typeof payload.exportPatchOnSuccess === "boolean"
-      ? { exportPatchOnSuccess: payload.exportPatchOnSuccess }
-      : {}),
-    ...(customTransport === undefined ? {} : { transport: customTransport }),
-  });
-
-  const isSuccess = report.runResult.status === "pass";
-  const modelsUsed =
-    report.outcome.modelsUsed && report.outcome.modelsUsed.length > 0
-      ? report.outcome.modelsUsed.join(",")
-      : model;
-  const executionFile =
-    report.outcome.executionFilePath ??
-    report.outcome.runResultPath ??
-    report.outcome.transcriptPath;
-  const executionFileClean =
-    report.outcome.executionFileClean ??
-    (report.runResult.stopReason !== "schema-invalid" &&
-      report.runResult.stopReason !== "policy-blocked");
-  const handoffReason = report.outcome.handoffReason ?? report.runResult.handoffReason ?? "";
-  const handoff = Boolean(payload.fallbackReady) && handoffReason !== "";
-  for (const line of legLog.zeroTurnErrorLines({
-    isSuccess,
-    handoff,
-    turnsUsed: report.outcome.turnsUsed,
-    harnessProblems: report.outcome.harnessProblems ?? [],
-  })) {
-    process.stderr.write(line);
-  }
-  const { failureClass } = report.runResult;
-  process.stderr.write(legLog.refusedThenStoppedWarning(failureClass, handoffReason, handoff));
-
-  return formatAdapterResult({
-    resultJson: {
-      ok: isSuccess,
-      providerId: meta.id,
+  const stage = readStageName(ctx, payload);
+  const { credential } = loaded;
+  const report = await createExecutionPipeline().run(
+    readPipelineInput(ctx, payload, {
       harness: driver.id,
-      status: report.runResult.status,
-      ...(failureClass ? { code: failureClass } : {}),
-      stopReason: report.runResult.stopReason,
-      turnsUsed: report.outcome.turnsUsed,
-      usage: report.outcome.usage,
-      transcriptPath: report.outcome.transcriptPath,
-      canonicalTranscriptPath: report.outcome.canonicalTranscriptPath ?? "",
-      runResultPath: report.outcome.runResultPath ?? "",
-      executionFilePath: executionFile,
-      otelFile: report.outcome.otelFile ?? "",
-      logFile: report.outcome.logFile ?? "",
-      structuredOutputPath: report.outcome.structuredOutputPath ?? "",
-      harnessProblems: report.outcome.harnessProblems ?? [],
-    },
-    outcome: isSuccess ? "success" : "failure",
-    failureClass,
+      provider: provider.id,
+      stage,
+      invocation: readInvocation(ctx, payload, { workingDir, stage, model, credential }),
+    }),
+  );
+
+  const { outcome, runResult } = report;
+  const handoffReason = outcome.handoffReason ?? runResult.handoffReason ?? "";
+  const handoff = Boolean(payload.fallbackReady) && handoffReason !== "";
+  writeRunWarnings(report, handoff, handoffReason);
+
+  const executionFile = executionFileFields(report);
+  return formatAdapterResult({
+    ...executionFile,
+    resultJson: adapterResultJson(
+      report,
+      { providerId: provider.id, harness: driver.id },
+      executionFile.executionFile,
+    ),
+    outcome: runResult.status === "pass" ? "success" : "failure",
+    failureClass: runResult.failureClass,
     handoff,
     handoffReason,
-    resetsAt: report.outcome.resetsAt ?? "",
-    turnsUsed: report.outcome.turnsUsed,
-    modelsUsed,
-    credential: credResult.secretName,
-    executionFile,
-    executionFileClean,
-    transcriptFile: report.outcome.transcriptPath,
-    otelFile: report.outcome.otelFile,
-    logFile: report.outcome.logFile,
-    structuredOutputFile: report.outcome.structuredOutputPath,
-    runResultFile: report.outcome.runResultPath,
+    resetsAt: outcome.resetsAt ?? "",
+    turnsUsed: outcome.turnsUsed,
+    modelsUsed: nonEmptyList(outcome.modelsUsed ?? [])?.join(",") ?? model,
+    credential: loaded.secretName,
+    transcriptFile: outcome.transcriptPath,
+    otelFile: outcome.otelFile,
+    logFile: outcome.logFile,
+    structuredOutputFile: outcome.structuredOutputPath,
+    runResultFile: outcome.runResultPath,
   });
 }
 
