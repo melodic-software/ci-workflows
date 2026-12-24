@@ -82,13 +82,8 @@ test("code-review is told before upload whether security-review runs, from the v
     /^ +stage-workflow-payload:security-coverage \| \\$/mu,
     "the script must be on the dispatcher's allowlist",
   );
-  assert.equal(
-    publish[at].env.SECURITY_PLAN_JSON,
-    `\${{ inputs.security-plan-json }}`,
-  );
-  assert.ok(
-    at < publish.findIndex((s) => s.name === "Upload PR context artifact"),
-  );
+  assert.equal(publish[at].env.SECURITY_PLAN_JSON, `\${{ inputs.security-plan-json }}`);
+  assert.ok(at < publish.findIndex((s) => s.name === "Upload PR context artifact"));
   assert.match(
     readYaml("workflows/review-pull-request.yml").jobs["review-security"].if,
     /outputs\.run-security-review == 'true' && [\w.-]+\.outputs\.sec-claude-disabled != 'true'/u,
@@ -105,9 +100,5 @@ test("code-review is told before upload whether security-review runs, from the v
   const schema = JSON.parse(
     fs.readFileSync(path.join(capability, "code-review.schema.json"), "utf8"),
   );
-  assert.ok(
-    schema.properties.findings.items.properties.category.enum.includes(
-      "security",
-    ),
-  );
+  assert.ok(schema.properties.findings.items.properties.category.enum.includes("security"));
 });

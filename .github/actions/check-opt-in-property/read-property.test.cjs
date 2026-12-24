@@ -124,10 +124,7 @@ test("falls back to pre-resolved FALLBACK_VALUE when custom properties return 40
   assert.match(enabled.notices[0], /fallback-value/u);
 
   const disabled = await invoke({
-    propertyResult: httpError(
-      403,
-      "Custom properties are not enabled for this repository",
-    ),
+    propertyResult: httpError(403, "Custom properties are not enabled for this repository"),
     env: { FALLBACK_VALUE: "false", FALLBACK_VARIABLE: "LINK_CHECK_ONLINE" },
   });
   assert.deepEqual(disabled.outputs, { run: "false" });
@@ -197,10 +194,7 @@ test("action.yml declares fallback and token inputs within maxActionInputs limit
   assert.match(actionYml, /fallback-variable:/u);
   assert.match(actionYml, /fallback-value:/u);
   assert.match(actionYml, /^\s{2}token:/mu);
-  assert.match(
-    actionYml,
-    /github-token:\s*\$\{\{\s*inputs\.token \|\| github\.token\s*\}\}/u,
-  );
+  assert.match(actionYml, /github-token:\s*\$\{\{\s*inputs\.token \|\| github\.token\s*\}\}/u);
   assert.match(actionYml, /FALLBACK_VARIABLE:/u);
   assert.match(actionYml, /FALLBACK_VALUE:/u);
   const inputsBlock = actionYml.split(/^inputs:\r?\n/mu)[1].split(/^\S/mu)[0];

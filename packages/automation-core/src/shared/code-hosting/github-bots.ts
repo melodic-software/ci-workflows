@@ -4,7 +4,6 @@ import {
   CODEX_BOT_USER_LOGIN,
   DEPENDABOT_USER_ID,
   DEPENDABOT_USER_LOGIN,
-  GITHUB_BOT_ACCOUNTS,
   WEB_FLOW_USER_ID,
   WEB_FLOW_USER_LOGIN,
 } from "#shared/kernel/index.ts";
@@ -15,7 +14,6 @@ export {
   CODEX_BOT_USER_LOGIN,
   DEPENDABOT_USER_ID,
   DEPENDABOT_USER_LOGIN,
-  GITHUB_BOT_ACCOUNTS,
   WEB_FLOW_USER_ID,
   WEB_FLOW_USER_LOGIN,
 };
@@ -49,11 +47,7 @@ export function isPullRequestFromBot(
 }
 
 export function isDependencyBotPullRequest(pr: PullRequestOrigin): boolean {
-  return isPullRequestFromBot(
-    pr,
-    DEPENDENCY_BOT_LOGINS,
-    DEPENDENCY_BOT_BRANCH_PREFIXES,
-  );
+  return isPullRequestFromBot(pr, DEPENDENCY_BOT_LOGINS, DEPENDENCY_BOT_BRANCH_PREFIXES);
 }
 
 function matchesActor(
@@ -82,8 +76,10 @@ export function isWebFlowBotActor(actor: ActorIdentityHint): boolean {
   return matchesActor(actor, WEB_FLOW_USER_LOGIN, WEB_FLOW_USER_ID);
 }
 
-export const TRUSTED_AUTOMATION_BOT_BASE_LOGINS: readonly string[] =
-  Object.freeze(["github-actions", "melodic-automation-lanes"]);
+export const TRUSTED_AUTOMATION_BOT_BASE_LOGINS: readonly string[] = Object.freeze([
+  "github-actions",
+  "melodic-automation-lanes",
+]);
 
 export const TRUSTED_ORG_BOT_BASE_LOGINS: readonly string[] = Object.freeze([
   ...TRUSTED_AUTOMATION_BOT_BASE_LOGINS,
@@ -94,13 +90,9 @@ export const TRUSTED_AUTOMATION_BOT_LOGINS: readonly string[] = Object.freeze(
   TRUSTED_AUTOMATION_BOT_BASE_LOGINS.map((login) => `${login}[bot]`),
 );
 
-const KNOWN_AUTOMATION_BOT_LOGINS = new Set<string>(
-  TRUSTED_AUTOMATION_BOT_LOGINS,
-);
+const KNOWN_AUTOMATION_BOT_LOGINS = new Set<string>(TRUSTED_AUTOMATION_BOT_LOGINS);
 
-const TRUSTED_AUTOMATION_BOT_BASE_SET = new Set<string>(
-  TRUSTED_AUTOMATION_BOT_BASE_LOGINS,
-);
+const TRUSTED_AUTOMATION_BOT_BASE_SET = new Set<string>(TRUSTED_AUTOMATION_BOT_BASE_LOGINS);
 
 export function normalizeBotBaseLogin(login: string | undefined): string {
   return String(login ?? "")
@@ -154,7 +146,5 @@ export function isKnownBotAccount(login: string): boolean {
   if (KNOWN_AUTOMATION_BOT_LOGINS.has(normalized)) {
     return true;
   }
-  return Object.values(BOT_ACTORS).some(
-    (actor) => actor.login.toLowerCase() === normalized,
-  );
+  return Object.values(BOT_ACTORS).some((actor) => actor.login.toLowerCase() === normalized);
 }

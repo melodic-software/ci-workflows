@@ -3,11 +3,7 @@
  * Zero Node builtins, zero I/O.
  */
 
-import {
-  trimTrailingChar,
-  truncateUtf8ToBytes,
-  utf8ByteLength,
-} from "#shared/runtime/index.ts";
+import { trimTrailingChar, truncateUtf8ToBytes, utf8ByteLength } from "#shared/runtime/index.ts";
 
 export { truncateUtf8ToBytes, utf8ByteLength };
 
@@ -59,13 +55,7 @@ function readNextRawRecord(
   const parts = clean.trim().split(/\s+/u);
   if (parts.length < 5) return { entry: null, nextIdx: index };
 
-  const [
-    oldMode = "",
-    newMode = "",
-    oldBlob = "",
-    newBlob = "",
-    rawStatus = "",
-  ] = parts;
+  const [oldMode = "", newMode = "", oldBlob = "", newBlob = "", rawStatus = ""] = parts;
   const letter = rawStatus.charAt(0);
   const hasDualPath = letter === "R" || letter === "C";
   const oldPath = hasDualPath ? (tokens[index++] ?? "") : "";
@@ -133,9 +123,7 @@ function readNextNumstatRecord(
 }
 
 /** Parse NUL-delimited `git diff --numstat -z` output. */
-export function parseGitDiffNumstat(
-  numstatText: string,
-): readonly GitNumstatEntry[] {
+export function parseGitDiffNumstat(numstatText: string): readonly GitNumstatEntry[] {
   if (!numstatText) return Object.freeze([]);
   const tokens = numstatText.split("\0");
   const entries: GitNumstatEntry[] = [];
@@ -152,9 +140,7 @@ const QUOTED_PATH_TOKEN_RE = /\\([0-7]{3}|[\s\S])|[^\\]+|\\/gu;
 
 function decodeEscape(escaped: string): Iterable<number> {
   if (escaped.length === 3) return [Number.parseInt(escaped, 8)];
-  const mapped = Object.hasOwn(ESCAPE_BYTE_MAP, escaped)
-    ? ESCAPE_BYTE_MAP[escaped]
-    : undefined;
+  const mapped = Object.hasOwn(ESCAPE_BYTE_MAP, escaped) ? ESCAPE_BYTE_MAP[escaped] : undefined;
   return mapped === undefined ? TEXT_ENCODER.encode(escaped) : [mapped];
 }
 
@@ -163,14 +149,8 @@ function unquoteGitPath(raw: string): string {
     return trimTrailingChar(raw, "\t");
   }
   const bytes: number[] = [];
-  for (const [token, escaped] of raw
-    .slice(1, -1)
-    .matchAll(QUOTED_PATH_TOKEN_RE)) {
-    bytes.push(
-      ...(escaped === undefined
-        ? TEXT_ENCODER.encode(token)
-        : decodeEscape(escaped)),
-    );
+  for (const [token, escaped] of raw.slice(1, -1).matchAll(QUOTED_PATH_TOKEN_RE)) {
+    bytes.push(...(escaped === undefined ? TEXT_ENCODER.encode(token) : decodeEscape(escaped)));
   }
   return TEXT_DECODER.decode(Uint8Array.from(bytes));
 }
@@ -207,9 +187,7 @@ function extractTargetPathFromDiffBlock(blockLines: readonly string[]): string {
 }
 
 /** Split a unified `git diff` string into per-file patch text keyed by path. */
-export function splitUnifiedDiffByFile(
-  diffText: string,
-): ReadonlyMap<string, string> {
+export function splitUnifiedDiffByFile(diffText: string): ReadonlyMap<string, string> {
   const byFile = new Map<string, string>();
   if (!diffText) return byFile;
   const lines = diffText.split("\n");

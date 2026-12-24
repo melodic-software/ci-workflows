@@ -59,7 +59,7 @@ function readSnapshotFromPayloadFile(payloadFile, snapshotPrAutoMergeState) {
   return snapshotPrAutoMergeState(raw);
 }
 
-export async function fetchLivePrAutoMergeState({ github, context, prNumber }) {
+async function fetchLivePrAutoMergeState({ github, context, prNumber }) {
   const { snapshotPrAutoMergeState } = await import("#automation-core");
   const data = await github.graphql(PR_AUTO_MERGE_STATE_QUERY, {
     owner: context.repo.owner,
@@ -69,12 +69,7 @@ export async function fetchLivePrAutoMergeState({ github, context, prNumber }) {
   return snapshotPrAutoMergeState(data?.repository?.pullRequest);
 }
 
-export async function resolvePrePushAutoMergeState({
-  github,
-  context,
-  core,
-  env = process.env,
-}) {
+export async function resolvePrePushAutoMergeState({ github, context, core, env = process.env }) {
   const { snapshotPrAutoMergeState } = await import("#automation-core");
   const prNumber = parsePrNumber(env);
   if (
@@ -109,15 +104,8 @@ export async function resolvePrePushAutoMergeState({
   return snapshotPrAutoMergeState(null);
 }
 
-export async function rearmPullRequestAutoMerge({
-  github,
-  core,
-  state,
-  newHeadOid,
-}) {
-  const { planAutoMergeRearm, rearmAutoMergeAfterPush } = await import(
-    "#automation-core"
-  );
+export async function rearmPullRequestAutoMerge({ github, core, state, newHeadOid }) {
+  const { planAutoMergeRearm, rearmAutoMergeAfterPush } = await import("#automation-core");
   if (!state?.autoMergeEnabled) {
     return {
       outcome: "skipped",
@@ -134,10 +122,7 @@ export async function rearmPullRequestAutoMerge({
   }
   if (typeof github?.graphql !== "function") {
     const warning = "GitHub GraphQL client unavailable for auto-merge re-arm";
-    logWarning(
-      core,
-      `Failed to re-arm auto-merge after unblock push: ${warning}`,
-    );
+    logWarning(core, `Failed to re-arm auto-merge after unblock push: ${warning}`);
     return {
       outcome: "failed",
       pullRequestId: plan.pullRequestId,
@@ -151,16 +136,12 @@ export async function rearmPullRequestAutoMerge({
     newHeadOid,
     port: {
       async enableAutoMerge({ pullRequestId, mergeMethod, expectedHeadOid }) {
-        const res = await github.graphql(
-          ENABLE_PULL_REQUEST_AUTO_MERGE_MUTATION,
-          {
-            pullRequestId,
-            mergeMethod,
-            expectedHeadOid,
-          },
-        );
-        const request =
-          res?.enablePullRequestAutoMerge?.pullRequest?.autoMergeRequest;
+        const res = await github.graphql(ENABLE_PULL_REQUEST_AUTO_MERGE_MUTATION, {
+          pullRequestId,
+          mergeMethod,
+          expectedHeadOid,
+        });
+        const request = res?.enablePullRequestAutoMerge?.pullRequest?.autoMergeRequest;
         return {
           enabledAt: request?.enabledAt ?? undefined,
           mergeMethod: request?.mergeMethod ?? undefined,
@@ -195,12 +176,7 @@ function setAutoMergeOutputs(core, state) {
   core.setOutput("auto-merge-method", state.mergeMethod || "");
 }
 
-export async function snapshotUnblockAutoMerge({
-  github,
-  context,
-  core,
-  env = process.env,
-}) {
+export async function snapshotUnblockAutoMerge({ github, context, core, env = process.env }) {
   const prNumber = parsePrNumber(env);
   if (prNumber === null) {
     setAutoMergeOutputs(core, EMPTY_AUTO_MERGE_STATE);
@@ -228,11 +204,7 @@ export async function snapshotUnblockAutoMerge({
   }
 }
 
-export async function rearmUnblockAutoMerge({
-  github,
-  core,
-  env = process.env,
-}) {
+export async function rearmUnblockAutoMerge({ github, core, env = process.env }) {
   const { snapshotPrAutoMergeState } = await import("#automation-core");
   const state = snapshotPrAutoMergeState({
     pullRequestId: String(env.PR_NODE_ID || "").trim(),

@@ -34,7 +34,6 @@ case "$AUTOMATION_SCRIPT" in
     stage-workflow-payload:mutation-exec-payload | \
     stage-workflow-payload:mutation-triage-payload | \
     stage-workflow-payload:mutation-merge-payload)
-    bash "$here/../setup-pinned-node/ensure-node.sh"
     exec node "$here/../../scripts/stage-workflow-payload.mjs" "${AUTOMATION_SCRIPT#stage-workflow-payload:}"
     ;;
   *)

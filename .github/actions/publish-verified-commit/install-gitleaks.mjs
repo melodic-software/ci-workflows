@@ -4,12 +4,8 @@ import { fileURLToPath } from "node:url";
 
 import workflowYaml from "../../scripts/workflow-yaml.cjs";
 
-const actionFile = fileURLToPath(
-  new URL("../gitleaks/action.yml", import.meta.url),
-);
-const installer = fileURLToPath(
-  new URL("../_shared/install-release.sh", import.meta.url),
-);
+const actionFile = fileURLToPath(new URL("../gitleaks/action.yml", import.meta.url));
+const installer = fileURLToPath(new URL("../_shared/install-release.sh", import.meta.url));
 
 const action = workflowYaml.parseWorkflow(fs.readFileSync(actionFile, "utf8"));
 const installStep = action.runs.steps.find((step) =>
@@ -18,10 +14,7 @@ const installStep = action.runs.steps.find((step) =>
 
 function resolveForLinux(value) {
   const resolved = String(value)
-    .replace(
-      /\$\{\{ runner\.os == 'Windows' && [^|]+ \|\| (.+?) \}\}/gu,
-      `\${{ $1 }}`,
-    )
+    .replace(/\$\{\{ runner\.os == 'Windows' && [^|]+ \|\| (.+?) \}\}/gu, `\${{ $1 }}`)
     .replace(/\$\{\{ '([^']*)' \}\}/gu, "$1")
     .replace(/\$\{\{ inputs\.([\w-]+) \}\}/gu, (_match, name) =>
       String(action.inputs[name].default),
@@ -36,10 +29,7 @@ function resolveForLinux(value) {
 }
 
 const pinnedRelease = Object.fromEntries(
-  Object.entries(installStep.env).map(([name, value]) => [
-    name,
-    resolveForLinux(value),
-  ]),
+  Object.entries(installStep.env).map(([name, value]) => [name, resolveForLinux(value)]),
 );
 
 execFileSync("bash", [installer], {

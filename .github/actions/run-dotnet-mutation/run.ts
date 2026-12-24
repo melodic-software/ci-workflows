@@ -17,11 +17,8 @@ export interface DotnetMutationDeps {
   readonly writeStdout?: (chunk: string) => void;
 }
 
-const defaultSpawn: NonNullable<DotnetMutationDeps["spawn"]> = (
-  command,
-  args,
-  options,
-) => spawnSync(command, args, options);
+const defaultSpawn: NonNullable<DotnetMutationDeps["spawn"]> = (command, args, options) =>
+  spawnSync(command, args, options);
 
 function isExecutable(filePath: string): boolean {
   try {
@@ -52,22 +49,10 @@ function ensureStryker(
   if (isExecutable(path.join(toolDir, "dotnet-stryker"))) {
     const installed = installedStrykerVersion(toolDir);
     if (installed === undefined || installed === version) return 0;
-    const removed = dotnetTool(
-      "uninstall",
-      "dotnet-stryker",
-      "--tool-path",
-      toolDir,
-    );
+    const removed = dotnetTool("uninstall", "dotnet-stryker", "--tool-path", toolDir);
     if (removed !== 0) return removed;
   }
-  return dotnetTool(
-    "install",
-    "dotnet-stryker",
-    "--tool-path",
-    toolDir,
-    "--version",
-    version,
-  );
+  return dotnetTool("install", "dotnet-stryker", "--tool-path", toolDir, "--version", version);
 }
 
 function findFirstMarkdownFile(rootDir: string): string | undefined {
@@ -93,8 +78,7 @@ export function runDotnetMutation(
   deps: DotnetMutationDeps = {},
 ): number {
   const spawn = deps.spawn ?? defaultSpawn;
-  const writeStdout =
-    deps.writeStdout ?? ((chunk: string) => process.stdout.write(chunk));
+  const writeStdout = deps.writeStdout ?? ((chunk: string) => process.stdout.write(chunk));
 
   const toolDir = env.TOOL_DIR ?? "";
   const reportDir = env.REPORT_DIR ?? "";
@@ -102,9 +86,7 @@ export function runDotnetMutation(
   const workingDirectory = env.STRYKER_WORKING_DIRECTORY || ".";
 
   if (!toolDir || !reportDir) {
-    writeStdout(
-      "::error::run-dotnet-mutation: TOOL_DIR and REPORT_DIR are required.\n",
-    );
+    writeStdout("::error::run-dotnet-mutation: TOOL_DIR and REPORT_DIR are required.\n");
     return 1;
   }
 
@@ -118,14 +100,7 @@ export function runDotnetMutation(
   }
 
   fs.mkdirSync(reportDir, { recursive: true });
-  const args = [
-    "--output",
-    reportDir,
-    "--reporter",
-    "markdown",
-    "--reporter",
-    "json",
-  ];
+  const args = ["--output", reportDir, "--reporter", "markdown", "--reporter", "json"];
   if (env.STRYKER_SINCE) args.push(`--since:${env.STRYKER_SINCE}`);
   if (env.STRYKER_SOLUTION) args.push("--solution", env.STRYKER_SOLUTION);
   if (env.STRYKER_PROJECT) args.push("--project", env.STRYKER_PROJECT);
@@ -142,11 +117,14 @@ export function runDotnetMutation(
   const rc = run.status ?? 1;
 
   const mdReport = findFirstMarkdownFile(reportDir);
-  if (mdReport && env.GITHUB_STEP_SUMMARY) {
-    fs.appendFileSync(
-      env.GITHUB_STEP_SUMMARY,
-      fs.readFileSync(mdReport, "utf8"),
+  if (mdReport === undefined) {
+    writeStdout(
+      `::error::dotnet-stryker exited ${String(rc)} and wrote no report, so no mutant was tested. The log above names the cause. Not a fix: fail-on-threshold=false, which only accepts a low mutation score.\n`,
     );
+    return rc || 1;
+  }
+  if (env.GITHUB_STEP_SUMMARY) {
+    fs.appendFileSync(env.GITHUB_STEP_SUMMARY, fs.readFileSync(mdReport, "utf8"));
   }
 
   if (rc !== 0 && env.FAIL_ON_THRESHOLD === "true") {
@@ -160,9 +138,6 @@ export function runDotnetMutation(
   return 0;
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   process.exitCode = runDotnetMutation();
 }

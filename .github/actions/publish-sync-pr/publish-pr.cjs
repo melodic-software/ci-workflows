@@ -56,20 +56,11 @@ function capturedGit(cwd, args, encoding = "utf8") {
 }
 
 function treeChanges(cwd, baseTree, preparedTree) {
-  const raw = capturedGit(cwd, [
-    "diff-tree",
-    "-r",
-    "-z",
-    "--no-renames",
-    baseTree,
-    preparedTree,
-  ]);
+  const raw = capturedGit(cwd, ["diff-tree", "-r", "-z", "--no-renames", baseTree, preparedTree]);
   const fields = raw.split("\0");
   const changes = [];
   for (let index = 0; index + 1 < fields.length; index += 2) {
-    const meta = /^:(\d{6}) (\d{6}) [0-9a-f]+ ([0-9a-f]+) ([A-Z])/u.exec(
-      fields[index],
-    );
+    const meta = /^:(\d{6}) (\d{6}) [0-9a-f]+ ([0-9a-f]+) ([A-Z])/u.exec(fields[index]);
     if (!meta) {
       throw new PublishFailure("git diff-tree printed an unexpected record");
     }
@@ -136,8 +127,7 @@ function apiCallers({ core, sleep, now }) {
       }
     }
   };
-  const attempt = (operation, fn) =>
-    asPublishFailure(operation, () => limit(operation, fn));
+  const attempt = (operation, fn) => asPublishFailure(operation, () => limit(operation, fn));
   let written = false;
   const write = async (operation, fn) => {
     if (written) await sleep(WRITE_PACING_MS);
@@ -152,13 +142,9 @@ function isUnder(child, parent) {
 }
 
 function withoutReplacedSubtrees(entries) {
-  const replaced = entries
-    .filter((entry) => entry.sha !== null)
-    .map((entry) => entry.path);
+  const replaced = entries.filter((entry) => entry.sha !== null).map((entry) => entry.path);
   return entries.filter(
-    (entry) =>
-      entry.sha !== null ||
-      !replaced.some((parent) => isUnder(entry.path, parent)),
+    (entry) => entry.sha !== null || !replaced.some((parent) => isUnder(entry.path, parent)),
   );
 }
 
@@ -176,11 +162,7 @@ async function createSyncCommit({ github, core, owner, repo, env, api }) {
       entries.push({ ...entry, sha: change.deleted ? null : change.dstSha });
       continue;
     }
-    const content = capturedGit(
-      cwd,
-      ["cat-file", "blob", change.dstSha],
-      "buffer",
-    );
+    const content = capturedGit(cwd, ["cat-file", "blob", change.dstSha], "buffer");
     if (isUtf8(content) && !content.includes(0)) {
       entries.push({ ...entry, content: content.toString("utf8") });
       continue;
@@ -230,9 +212,7 @@ async function createSyncCommit({ github, core, owner, repo, env, api }) {
       message,
     }),
   );
-  core.info(
-    `Created commit ${commit.sha}; verified: ${commit.verification?.verified}.`,
-  );
+  core.info(`Created commit ${commit.sha}; verified: ${commit.verification?.verified}.`);
   return commit.sha;
 }
 
@@ -262,8 +242,7 @@ async function createBranch({ github, api, owner, repo, branch, sha }) {
   } catch (error) {
     if (error instanceof PublishFailure) throw error;
     const alreadyThere =
-      error.status === 422 &&
-      (await readBranchHead({ github, api, owner, repo, branch })) === sha;
+      error.status === 422 && (await readBranchHead({ github, api, owner, repo, branch })) === sha;
     if (!alreadyThere) throw PublishFailure.of("create sync branch", error);
   }
 }
@@ -286,15 +265,7 @@ async function listSyncPulls({ github, api, owner, repo, branch, base }) {
   );
 }
 
-async function removeRefusedBranch({
-  github,
-  api,
-  core,
-  owner,
-  repo,
-  branch,
-  hasChanges,
-}) {
+async function removeRefusedBranch({ github, api, core, owner, repo, branch, hasChanges }) {
   const pulls = await listSyncPulls({ github, api, owner, repo, branch });
   await api.attempt("delete sync branch", () =>
     github.rest.git.deleteRef({ owner, repo, ref: `heads/${branch}` }),
@@ -321,17 +292,7 @@ async function removeRefusedBranch({
   await core.summary.addRaw(`${message}\n`).write();
 }
 
-async function moveBranch({
-  github,
-  api,
-  core,
-  owner,
-  repo,
-  branch,
-  from,
-  to,
-  hasChanges,
-}) {
+async function moveBranch({ github, api, core, owner, repo, branch, from, to, hasChanges }) {
   try {
     await api.limit("update sync branch", async () => {
       const movedTo = await readBranchHead({
@@ -385,8 +346,7 @@ async function addLabels(fn, { api, retryUnresolvedPull, sleep }) {
       return await api.limit("add labels", fn);
     } catch (error) {
       if (error instanceof PublishFailure) throw error;
-      const unresolved =
-        error.status === 422 && error.message?.includes(NODE_NOT_RESOLVED);
+      const unresolved = error.status === 422 && error.message?.includes(NODE_NOT_RESOLVED);
       if (!retryUnresolvedPull || !unresolved || tries >= 2) {
         throw PublishFailure.of("add labels", error);
       }
@@ -395,23 +355,12 @@ async function addLabels(fn, { api, retryUnresolvedPull, sleep }) {
   }
 }
 
-async function createOrUpdatePull({
-  github,
-  api,
-  core,
-  owner,
-  repo,
-  env,
-  base,
-  branchIsNew,
-}) {
+async function createOrUpdatePull({ github, api, core, owner, repo, env, base, branchIsNew }) {
   let body = await asPublishFailure("read pull request body", () =>
     fs.readFileSync(env.BODY_PATH, "utf8"),
   );
   if (body.length > MAX_BODY_LENGTH) {
-    core.warning(
-      "Pull request body is too long. Truncating to 65536 characters.",
-    );
+    core.warning("Pull request body is too long. Truncating to 65536 characters.");
     body = body.substring(0, MAX_BODY_LENGTH);
   }
   const head = `${owner}:${env.BRANCH}`;
@@ -465,9 +414,7 @@ function firstFrame(error) {
   const frame = String(error?.stack ?? "")
     .split("\n")
     .find((line) => /^\s+at /u.test(line));
-  const location = /\(([^()]+:\d+:\d+)\)$|at ([^\s()]+:\d+:\d+)$/u.exec(
-    frame?.trim() ?? "",
-  );
+  const location = /\(([^()]+:\d+:\d+)\)$|at ([^\s()]+:\d+:\d+)$/u.exec(frame?.trim() ?? "");
   const where = location?.[1] ?? location?.[2];
   return where ? ` at ${path.basename(where)}` : "";
 }
@@ -513,9 +460,7 @@ function resolvePublishEnv(rawEnv) {
     for (const [key, value] of Object.entries(parsed)) {
       const envKey = PUBLISH_OPTION_KEYS[key];
       if (!envKey) {
-        throw new PublishFailure(
-          `OPTIONS_JSON contains unsupported key ${key}`,
-        );
+        throw new PublishFailure(`OPTIONS_JSON contains unsupported key ${key}`);
       }
       if (value !== null && value !== undefined) {
         resolved[envKey] = String(value);
@@ -523,9 +468,7 @@ function resolvePublishEnv(rawEnv) {
     }
   }
   if ((!resolved.OWNER || !resolved.REPO) && resolved.REPOSITORY) {
-    const match = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/u.exec(
-      resolved.REPOSITORY,
-    );
+    const match = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/u.exec(resolved.REPOSITORY);
     if (!match) {
       throw new PublishFailure("REPOSITORY must be in owner/repo form");
     }
@@ -562,9 +505,7 @@ async function publish({ github, core, env: rawEnv, sleep, now }) {
   let headSha = remoteHead ?? env.BASE_SHA;
   if (remoteHead === null) {
     action = hasChanges ? "created" : "none";
-  } else if (!hasChanges) {
-    action = remoteHead === env.BASE_SHA ? "not-updated" : "updated";
-  } else {
+  } else if (hasChanges) {
     const { data: head } = await api.attempt("read sync branch commit", () =>
       github.rest.git.getCommit({ owner, repo, commit_sha: remoteHead }),
     );
@@ -574,6 +515,8 @@ async function publish({ github, core, env: rawEnv, sleep, now }) {
       headParents: head.parents.map((parent) => parent.sha),
     });
     action = current ? "not-updated" : "updated";
+  } else {
+    action = remoteHead === env.BASE_SHA ? "not-updated" : "updated";
   }
 
   if (action === "created" || action === "updated") {

@@ -3,11 +3,9 @@
  * inside the harness driver's isolated `$HOME` layout.
  */
 
-import {
-  type McpServerConfig,
-  SecurityGuardError,
-} from "#shared/kernel/index.ts";
+import { type McpServerConfig, SecurityGuardError } from "#shared/kernel/index.ts";
 import { validateOtlpEndpoint } from "#shared/telemetry/index.ts";
+
 import type { IsolatedHomeLayout } from "./isolated-home.ts";
 
 export interface ResolvedMcpServerEntry {
@@ -59,10 +57,7 @@ export function selectMcpServersForStage(params: {
     ) {
       continue;
     }
-    if (
-      (server.transport === "http" || server.transport === "sse") &&
-      server.url !== undefined
-    ) {
+    if ((server.transport === "http" || server.transport === "sse") && server.url !== undefined) {
       validateOtlpEndpoint(server.url, {
         allowInsecureLocalHttp: params.allowInsecureLocalHttp,
       });
@@ -71,11 +66,9 @@ export function selectMcpServersForStage(params: {
       Object.freeze({
         name: server.name,
         transport: server.transport,
-        ...(server.command !== undefined ? { command: server.command } : {}),
-        ...(server.args !== undefined
-          ? { args: Object.freeze([...server.args]) }
-          : {}),
-        ...(server.url !== undefined ? { url: server.url } : {}),
+        ...(server.command === undefined ? {} : { command: server.command }),
+        ...(server.args === undefined ? {} : { args: Object.freeze([...server.args]) }),
+        ...(server.url === undefined ? {} : { url: server.url }),
         env: resolveServerEnv(server.envSecretRefs, params.mcpSecrets),
       }),
     );

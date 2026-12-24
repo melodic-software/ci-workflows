@@ -7,17 +7,13 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const repositoryRoot = path.join(__dirname, "..", "..");
-const read = (...segments) =>
-  fs.readFileSync(path.join(repositoryRoot, ...segments), "utf8");
-const workflow = parseWorkflow(
-  read(".github", "workflows", "pr-audit-workflows.yml"),
-);
-const action = parseWorkflow(
-  read(".github", "actions", "zizmor", "action.yml"),
-);
+const read = (...segments) => fs.readFileSync(path.join(repositoryRoot, ...segments), "utf8");
+const workflow = parseWorkflow(read(".github", "workflows", "pr-audit-workflows.yml"));
+const action = parseWorkflow(read(".github", "actions", "zizmor", "action.yml"));
 const resolveConfigScriptPath = path.join(
   repositoryRoot,
   ".github",
@@ -41,10 +37,9 @@ const resolveConfigScript = read(
 const steps = workflow.jobs.zizmor.steps;
 const step = (id) => steps.find((entry) => entry?.id === id);
 
-test("the reusable takes only runner, paths, fail-on-severity, require-lockfile and validate-workflow-schemas, and grants contents: read", () => {
+test("the reusable takes only paths, fail-on-severity, require-lockfile and validate-workflow-schemas, and grants contents: read", () => {
   const inputs = workflow.on.workflow_call.inputs;
   assert.deepEqual(Object.keys(inputs), [
-    "runner",
     "paths",
     "fail-on-severity",
     "require-lockfile",
@@ -89,11 +84,10 @@ test("the zizmor version and its sha256 live only in the action's input defaults
   );
   assert.equal(install.env.SHA256, `\${{ inputs.sha256 }}`);
 
-  const pinned = execFileSync(
-    "git",
-    ["grep", "-n", "-F", String(version.default), "--", "."],
-    { cwd: repositoryRoot, encoding: "utf8" },
-  )
+  const pinned = execFileSync("git", ["grep", "-n", "-F", String(version.default), "--", "."], {
+    cwd: repositoryRoot,
+    encoding: "utf8",
+  })
     .split("\n")
     .filter(Boolean)
     .filter((line) => !line.startsWith(".github/actions/zizmor/fixtures/"));
@@ -102,6 +96,38 @@ test("the zizmor version and its sha256 live only in the action's input defaults
     [".github/actions/zizmor/action.yml"],
     `the zizmor version ${version.default} is copied outside the action:\n${pinned.join("\n")}`,
   );
+});
+
+test("install-only installs zizmor without auditing a file", () => {
+  const defaults = Object.fromEntries(
+    Object.entries(action.inputs).map(([name, input]) => [name, String(input.default)]),
+  );
+  const cache = {
+    outputs: { "should-restore": "true", "should-save": "true" },
+  };
+  const stepsWith = (given) =>
+    action.runs.steps
+      .filter(
+        (entry) =>
+          entry.if === undefined ||
+          evaluate(entry.if, {
+            inputs: {
+              ...defaults,
+              "options-json": '{"persona":"regular"}',
+              ...given,
+            },
+            steps: { "zizmor-local": cache, "zizmor-cache": { outputs: {} } },
+          }),
+      )
+      .map(({ name }) => name);
+  const installSteps = [
+    "Check local zizmor release asset",
+    "Restore zizmor release asset",
+    "Install zizmor",
+    "Save zizmor release asset",
+  ];
+  assert.deepEqual(stepsWith({ "install-only": "true" }), installSteps);
+  assert.deepEqual(stepsWith({}), [...installSteps, "Ensure Node for options-json", "Run zizmor"]);
 });
 
 function runScript(script, env, cwd) {
@@ -157,10 +183,7 @@ test("the caller's config found, else standards', becomes the action's config, a
       STANDARDS_CHECKOUT: checkout,
     });
     assert.equal(fallback.status, 0, fallback.log);
-    assert.equal(
-      fallback.outputs.config,
-      path.join(checkout, ".github", "zizmor.yml"),
-    );
+    assert.equal(fallback.outputs.config, path.join(checkout, ".github", "zizmor.yml"));
 
     const resolveOverlay = (name, text) => {
       const file = path.join(checkout, name);
@@ -188,10 +211,7 @@ test("the caller's config found, else standards', becomes the action's config, a
       "rules:\n  github-app:\n    ignore:\n      - sync-standards.yml:185\n",
     );
     assert.equal(mergedGithubApp.status, 0, mergedGithubApp.log);
-    assert.match(
-      mergedGithubApp.log,
-      /merged overlay onto \.github\/zizmor\.yml/u,
-    );
+    assert.match(mergedGithubApp.log, /merged overlay onto \.github\/zizmor\.yml/u);
 
     const rejectedUnpinned = resolveOverlay(
       "unpinned-github-app.yaml",
@@ -215,19 +235,14 @@ test("the caller's config found, else standards', becomes the action's config, a
 test("when caller config is the base config, .github/zizmor-local.yaml is read from base ref and merged onto standards", () => {
   const basePolicy =
     'rules:\n  unpinned-uses:\n    config:\n      policies:\n        "*": hash-pin\n';
-  const baseLocalOverlay =
-    "rules:\n  github-app:\n    ignore:\n      - sync-standards.yml:185\n";
-  const headLocalOverlay =
-    "rules:\n  github-app:\n    ignore:\n      - tampered.yml:999\n";
+  const baseLocalOverlay = "rules:\n  github-app:\n    ignore:\n      - sync-standards.yml:185\n";
+  const headLocalOverlay = "rules:\n  github-app:\n    ignore:\n      - tampered.yml:999\n";
 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "zizmor-local-overlay-"));
   try {
     const standardsCheckout = path.join(root, "standards");
     fs.mkdirSync(path.join(standardsCheckout, ".github"), { recursive: true });
-    fs.writeFileSync(
-      path.join(standardsCheckout, ".github", "zizmor.yaml"),
-      basePolicy,
-    );
+    fs.writeFileSync(path.join(standardsCheckout, ".github", "zizmor.yaml"), basePolicy);
 
     const find = (cwd, temp, baseSha) =>
       runScript(
@@ -256,31 +271,19 @@ test("when caller config is the base config, .github/zizmor-local.yaml is read f
     fs.mkdirSync(path.join(nonPrWs, ".github"), { recursive: true });
     fs.mkdirSync(nonPrTmp, { recursive: true });
     fs.writeFileSync(path.join(nonPrWs, ".github", "zizmor.yaml"), basePolicy);
-    fs.writeFileSync(
-      path.join(nonPrWs, ".github", "zizmor-local.yaml"),
-      baseLocalOverlay,
-    );
+    fs.writeFileSync(path.join(nonPrWs, ".github", "zizmor-local.yaml"), baseLocalOverlay);
 
     const foundNonPr = find(nonPrWs, nonPrTmp, "");
     assert.equal(foundNonPr.status, 0, foundNonPr.log);
     assert.equal(foundNonPr.outputs.file, ".github/zizmor.yaml");
-    assert.equal(
-      foundNonPr.outputs["local-overlay"],
-      ".github/zizmor-local.yaml",
-    );
+    assert.equal(foundNonPr.outputs["local-overlay"], ".github/zizmor-local.yaml");
 
     const resolvedNonPr = resolve(nonPrWs, nonPrTmp, foundNonPr.outputs.file);
     assert.equal(resolvedNonPr.status, 0, resolvedNonPr.log);
-    assert.match(
-      resolvedNonPr.log,
-      /merged local overlay onto \.github\/zizmor\.yaml/u,
-    );
+    assert.match(resolvedNonPr.log, /merged local overlay onto \.github\/zizmor\.yaml/u);
     const mergedNonPr = fs.readFileSync(resolvedNonPr.outputs.config, "utf8");
     assert.match(mergedNonPr, /^ {2}unpinned-uses:/mu);
-    assert.match(
-      mergedNonPr,
-      /^ {2}github-app:\n {4}ignore:\n {6}- sync-standards\.yml:185$/mu,
-    );
+    assert.match(mergedNonPr, /^ {2}github-app:\n {4}ignore:\n {6}- sync-standards\.yml:185$/mu);
 
     const gitEnv = {
       ...process.env,
@@ -342,11 +345,7 @@ test("when caller config is the base config, .github/zizmor-local.yaml is read f
     const foundPrAdded = find(prAdded.cwd, prAdded.temp, prAdded.baseSha);
     assert.equal(foundPrAdded.status, 0, foundPrAdded.log);
     assert.equal(foundPrAdded.outputs["local-overlay"], "");
-    const resolvedPrAdded = resolve(
-      prAdded.cwd,
-      prAdded.temp,
-      foundPrAdded.outputs.file,
-    );
+    const resolvedPrAdded = resolve(prAdded.cwd, prAdded.temp, foundPrAdded.outputs.file);
     assert.equal(resolvedPrAdded.status, 0, resolvedPrAdded.log);
     assert.equal(resolvedPrAdded.outputs.config, foundPrAdded.outputs.file);
     assert.doesNotMatch(
@@ -356,11 +355,7 @@ test("when caller config is the base config, .github/zizmor-local.yaml is read f
 
     const directTmp = path.join(root, "direct-tmp");
     fs.mkdirSync(directTmp, { recursive: true });
-    const resolvedDirect = resolve(
-      prAdded.cwd,
-      directTmp,
-      foundPrAdded.outputs.file,
-    );
+    const resolvedDirect = resolve(prAdded.cwd, directTmp, foundPrAdded.outputs.file);
     assert.equal(resolvedDirect.status, 0, resolvedDirect.log);
     assert.equal(resolvedDirect.outputs.config, foundPrAdded.outputs.file);
     assert.doesNotMatch(
@@ -391,14 +386,8 @@ test("resolve-zizmor-config resolves caller config and merges overlays onto stan
   );
   const resolve = step("resolve");
   assert.equal(resolve.uses, "$/.github/actions/resolve-zizmor-config");
-  assert.equal(
-    resolve.with["caller-config"],
-    `\${{ steps.config.outputs.file }}`,
-  );
-  assert.equal(
-    resolve.with["standards-checkout"],
-    `\${{ steps.standards.outputs.path }}`,
-  );
+  assert.equal(resolve.with["caller-config"], `\${{ steps.config.outputs.file }}`);
+  assert.equal(resolve.with["standards-checkout"], `\${{ steps.standards.outputs.path }}`);
   assert.ok(steps.indexOf(find) < steps.indexOf(standards));
   assert.ok(steps.indexOf(standards) < steps.indexOf(resolve));
   assert.ok(steps.indexOf(resolve) < steps.indexOf(step("zizmor")));
@@ -445,9 +434,7 @@ process.stdout.write(entry);
       workspace,
     );
     const file = result.outputs.file;
-    const text = file
-      ? fs.readFileSync(path.resolve(workspace, file), "utf8")
-      : null;
+    const text = file ? fs.readFileSync(path.resolve(workspace, file), "utf8") : null;
     return { status: result.status, file, text, stderr: result.log };
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -486,9 +473,7 @@ test("outside a pull request the checkout's own config applies", () => {
 });
 
 test("this repository audits .github inside run-checks, since fixtures/ fail --strict-collection", () => {
-  const ci = parseWorkflow(
-    read(".github", "workflows", "pr-require-checks.yml"),
-  );
+  const ci = parseWorkflow(read(".github", "workflows", "pr-require-checks.yml"));
   const { permissions, with: inputs } = ci.jobs["pr-run-checks"];
   assert.equal(String(inputs["run-zizmor"]), "true");
   assert.deepEqual(JSON.parse(inputs["options-json"]), {
@@ -509,14 +494,8 @@ test("zizmor no longer bundles a generated SARIF guard", () => {
   const text = read(".github", "workflows", "pr-audit-workflows.yml");
   assert.doesNotMatch(text, /BEGIN GENERATED ZIZMOR SARIF GUARD/u);
   assert.doesNotMatch(text, /zizmor-sarif-guard\.sh/u);
-  assert.equal(
-    fs.existsSync(path.join(__dirname, "zizmor-sarif-guard.sh")),
-    false,
-  );
-  assert.equal(
-    fs.existsSync(path.join(__dirname, "render-zizmor-sarif-guard.cjs")),
-    false,
-  );
+  assert.equal(fs.existsSync(path.join(__dirname, "zizmor-sarif-guard.sh")), false);
+  assert.equal(fs.existsSync(path.join(__dirname, "render-zizmor-sarif-guard.cjs")), false);
 });
 
 test("workflows and actions uphold the native zizmor and OSV contracts", () => {
@@ -527,9 +506,7 @@ test("workflows and actions uphold the native zizmor and OSV contracts", () => {
   assert.match(zizmorAction, /sha256:/u);
   assert.match(zizmorAction, /install-release\.sh/u);
   assert.doesNotMatch(zizmorRun, /\bdocker\b/u);
-  assert.match(auditWorkflow, /\brunner:/u);
   assert.match(auditWorkflow, /\bvalidate-workflow-schemas:/u);
   assert.doesNotMatch(auditWorkflow, /upload-sarif|security-events/u);
-  assert.match(osvWorkflow, /\brunner:/u);
   assert.doesNotMatch(osvWorkflow, /\bdocker\b/u);
 });

@@ -14,10 +14,7 @@ import {
 test("formatGithubOutputEntry formats single-line and multiline values safely", () => {
   assert.equal(formatGithubOutputEntry("status", "ok"), "status=ok\n");
   const multi = formatGithubOutputEntry("summary", "line 1\nline 2");
-  assert.match(
-    multi,
-    /^summary<<EOF_[0-9a-f]{32}\nline 1\nline 2\nEOF_[0-9a-f]{32}\n$/u,
-  );
+  assert.match(multi, /^summary<<EOF_[0-9a-f]{32}\nline 1\nline 2\nEOF_[0-9a-f]{32}\n$/u);
   assert.throws(() => formatGithubOutputEntry("bad\nkey", "v"));
   assert.throws(() => formatGithubOutputEntry("bad=key", "v"));
   assert.throws(() => formatGithubOutputEntry("", "v"));

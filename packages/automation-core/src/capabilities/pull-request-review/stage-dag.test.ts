@@ -7,21 +7,11 @@ test("planStageExecution orders requested, default, then custom stages without d
   assert.deepEqual(
     planStageExecution({
       stageOrder: ["spec-verify", "unknown", "spec-verify"],
-      enabledStages: [
-        "custom",
-        "security-review",
-        "code-review",
-        "spec-verify",
-      ],
+      enabledStages: ["custom", "security-review", "code-review", "spec-verify"],
     }),
     {
       executionMode: "parallel",
-      orderedStages: [
-        "spec-verify",
-        "code-review",
-        "security-review",
-        "custom",
-      ],
+      orderedStages: ["spec-verify", "code-review", "security-review", "custom"],
       waves: [["spec-verify", "code-review", "security-review", "custom"]],
     },
   );
@@ -40,8 +30,5 @@ test("planStageExecution uses the default order when the requested order is empt
 
 test("planStageExecution plans no waves when no stage is enabled", () => {
   assert.deepEqual(planStageExecution({ enabledStages: [] }).waves, []);
-  assert.deepEqual(
-    planStageExecution({ executionMode: "sync", enabledStages: [] }).waves,
-    [],
-  );
+  assert.deepEqual(planStageExecution({ executionMode: "sync", enabledStages: [] }).waves, []);
 });

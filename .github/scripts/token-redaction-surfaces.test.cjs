@@ -12,8 +12,7 @@ const TOKEN = `ghp_${BODY}`;
 const SPLIT = `g\u200Bhp_${BODY}`;
 const leaks = (text) => text.includes(BODY);
 /** Counts `[REDACTED]`, also after markdown escaping. */
-const redactions = (text) =>
-  (text.match(/(?:\[|&#91;)REDACTED(?:\]|&#93;)/gu) ?? []).length;
+const redactions = (text) => (text.match(/(?:\[|&#91;)REDACTED(?:\]|&#93;)/gu) ?? []).length;
 
 test("automation sanitizers strip invisible characters before redacting", async () => {
   const { sanitizeInlineText, sanitizeMultilineText } = await load(
@@ -44,18 +43,14 @@ test("the automation unblock prompt keeps threads ahead of logs and redacts ever
   const prompt = buildUnblockPrompt({
     snapshot,
     targetMode: "fix-checks",
-    failingChecks: [
-      { name: SPLIT, elidedLog: `${SPLIT}\n${"log line\n".repeat(5000)}` },
-    ],
+    failingChecks: [{ name: SPLIT, elidedLog: `${SPLIT}\n${"log line\n".repeat(5000)}` }],
     unresolvedThreadNotes: ["the thread note"],
     extraContext: SPLIT,
   });
   assert.equal(prompt.truncated, true);
   assert.ok(prompt.bytes <= 24_576);
   assert.ok(prompt.promptText.includes("the thread note"));
-  assert.ok(
-    prompt.promptText.endsWith("(cut: context.json has the full context)"),
-  );
+  assert.ok(prompt.promptText.endsWith("(cut: context.json has the full context)"));
   assert.ok(!leaks(prompt.promptText));
 
   const uncut = buildUnblockPrompt({

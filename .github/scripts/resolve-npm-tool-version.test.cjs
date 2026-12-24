@@ -6,17 +6,11 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-const {
-  ResolveError,
-  resolveNpmToolVersion,
-} = require("./resolve-npm-tool-version.cjs");
+const { ResolveError, resolveNpmToolVersion } = require("./resolve-npm-tool-version.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 function writePackage(manifest) {
-  const file = path.join(
-    makeTemporaryDirectory("resolve-npm-"),
-    "package.json",
-  );
+  const file = path.join(makeTemporaryDirectory("resolve-npm-"), "package.json");
   fs.writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
   return file;
 }
@@ -54,10 +48,7 @@ test("absent package.json uses fallback", () => {
   assert.deepEqual(
     resolve({
       versionInput: "  ",
-      packageJsonPath: path.join(
-        os.tmpdir(),
-        "resolve-npm-missing-package.json",
-      ),
+      packageJsonPath: path.join(os.tmpdir(), "resolve-npm-missing-package.json"),
     }),
     { version: "2.5.6", source: "fallback" },
   );
@@ -80,8 +71,7 @@ test("ranged package.json pin fails closed", () => {
   assert.throws(
     () => resolve({ packageJsonPath }),
     (error) =>
-      error instanceof ResolveError &&
-      /not an exact major\.minor\.patch/u.test(error.message),
+      error instanceof ResolveError && /not an exact major\.minor\.patch/u.test(error.message),
   );
 });
 
@@ -92,8 +82,7 @@ test("conflicting dependency section pins fail closed", () => {
   });
   assert.throws(
     () => resolve({ packageJsonPath }),
-    (error) =>
-      error instanceof ResolveError && /conflicting/u.test(error.message),
+    (error) => error instanceof ResolveError && /conflicting/u.test(error.message),
   );
 });
 
@@ -101,8 +90,7 @@ test("ranged version input fails closed", () => {
   assert.throws(
     () => resolve({ versionInput: "^2.5.6" }),
     (error) =>
-      error instanceof ResolveError &&
-      /version input must be an exact/u.test(error.message),
+      error instanceof ResolveError && /version input must be an exact/u.test(error.message),
   );
 });
 
@@ -112,20 +100,11 @@ test("biome action wires resolve step before npx", () => {
     "utf8",
   );
   assert.match(action, /^ {2}fallback-version:/mu);
-  assert.match(
-    action,
-    /^ {2}fallback-version:\n(?: {4,}[^\n]*\n)*? {4}default: \d+\.\d+\.\d+$/mu,
-  );
+  assert.match(action, /^ {2}fallback-version:\n(?: {4,}[^\n]*\n)*? {4}default: \d+\.\d+\.\d+$/mu);
   assert.match(action, /resolve-npm-tool-version\.cjs/u);
   assert.match(action, /PACKAGE_NAME: '@biomejs\/biome'/u);
-  assert.match(
-    action,
-    /VERSION: \$\{\{ steps\.resolve\.outputs\.version \}\}/u,
-  );
+  assert.match(action, /VERSION: \$\{\{ steps\.resolve\.outputs\.version \}\}/u);
   assert.match(action, /node "\$GITHUB_ACTION_PATH\/run\.ts"/u);
-  const runner = fs.readFileSync(
-    path.join(__dirname, "..", "actions", "biome", "run.ts"),
-    "utf8",
-  );
+  const runner = fs.readFileSync(path.join(__dirname, "..", "actions", "biome", "run.ts"), "utf8");
   assert.match(runner, /@biomejs\/biome@\$\{options\.version\}/u);
 });

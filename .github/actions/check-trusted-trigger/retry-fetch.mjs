@@ -17,7 +17,7 @@ const WRITE_RETRY_DELAY_MS = 3000;
 const SERVER_RETRY_DELAYS_MS = [2000, 4000];
 export const ATTEMPT_TIMEOUT_MS = 20_000;
 
-export const graphqlQuery = (url, init) => {
+const graphqlQuery = (url, init) => {
   if (!String(url).endsWith("/graphql") || typeof init.body !== "string") {
     return false;
   }
@@ -35,7 +35,7 @@ export const graphqlQuery = (url, init) => {
   }
 };
 
-export const networkFailure = (error) =>
+const networkFailure = (error) =>
   error?.name === "TimeoutError" ||
   error?.name === "AbortError" ||
   (error?.name === "TypeError" && error.message === "fetch failed") ||
@@ -66,7 +66,7 @@ function brokenText(response, text) {
   }
 }
 
-export const brokenBody = async (response) =>
+const brokenBody = async (response) =>
   response.status === 200 &&
   brokenText(response, await response.clone().text());
 

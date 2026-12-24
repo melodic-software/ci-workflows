@@ -33,11 +33,7 @@ test("isAllowedTestOnlyDeltaFile enforces strict opt-in unit-test carry-forward 
       newMode: "100644",
     },
   ]) {
-    assert.equal(
-      isAllowedTestOnlyDeltaFile(allowed),
-      true,
-      JSON.stringify(allowed),
-    );
+    assert.equal(isAllowedTestOnlyDeltaFile(allowed), true, JSON.stringify(allowed));
     assert.equal(
       isAllowedSecurityCarryForwardDeltaFile(allowed, {
         allowTestOnlyDelta: false,
@@ -116,10 +112,6 @@ test("isAllowedTestOnlyDeltaFile enforces strict opt-in unit-test carry-forward 
       isBinary: true,
     },
   ]) {
-    assert.equal(
-      isAllowedTestOnlyDeltaFile(rejected),
-      false,
-      JSON.stringify(rejected),
-    );
+    assert.equal(isAllowedTestOnlyDeltaFile(rejected), false, JSON.stringify(rejected));
   }
 });

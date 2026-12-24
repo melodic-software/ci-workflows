@@ -7,6 +7,7 @@
 
 import { stripBiDiControlChars } from "#shared/presentation/index.ts";
 import { utf8ByteLength } from "#shared/runtime/index.ts";
+
 import {
   type BreakGlassEvaluationResult,
   comparePathsByDepth,
@@ -15,10 +16,7 @@ import {
 } from "./policy-discovery.ts";
 
 export type PolicyLayerKind =
-  | "org-defaults"
-  | "repo-policy"
-  | "repo-threat-model-fallback"
-  | "nested-directory";
+  "org-defaults" | "repo-policy" | "repo-threat-model-fallback" | "nested-directory";
 
 export interface PolicyDocumentInput {
   readonly path: string;
@@ -76,9 +74,9 @@ function filterAndSortNestedPolicies(
     return Object.freeze([]);
   }
   const touchedSet =
-    touchedDirectories !== undefined
-      ? new Set(touchedDirectories.map(normalizePolicyPath).filter(Boolean))
-      : null;
+    touchedDirectories === undefined
+      ? null
+      : new Set(touchedDirectories.map(normalizePolicyPath).filter(Boolean));
   const deduped = new Map<string, PolicyDocumentInput>();
   for (const doc of nestedPolicies) {
     const normalizedPath = normalizePolicyPath(doc.path);
@@ -91,12 +89,10 @@ function filterAndSortNestedPolicies(
     deduped.set(normalizedPath, {
       path: normalizedPath,
       content: cleaned,
-      ...(doc.sha !== undefined ? { sha: doc.sha } : {}),
+      ...(doc.sha === undefined ? {} : { sha: doc.sha }),
     });
   }
-  return Object.freeze(
-    [...deduped.values()].sort((a, b) => comparePathsByDepth(a.path, b.path)),
-  );
+  return Object.freeze([...deduped.values()].sort((a, b) => comparePathsByDepth(a.path, b.path)));
 }
 
 /**
@@ -104,13 +100,8 @@ function filterAndSortNestedPolicies(
  * org defaults -> repo `docs/review/policy.md` (or `owner-threat-model.md` fallback)
  * -> nested `REVIEW-POLICY.md` files for touched directories only.
  */
-export function mergePolicyCascade(
-  input: MergePolicyCascadeInput,
-): MergedPolicyCascade {
-  const maxTotalChars = Math.max(
-    1024,
-    Math.trunc(input.maxTotalChars ?? DEFAULT_MAX_TOTAL_CHARS),
-  );
+export function mergePolicyCascade(input: MergePolicyCascadeInput): MergedPolicyCascade {
+  const maxTotalChars = Math.max(1024, Math.trunc(input.maxTotalChars ?? DEFAULT_MAX_TOTAL_CHARS));
   const sources: PolicyLayerSource[] = [];
   const sections: string[] = [
     "# Resolved Review Policy Context (Base Branch Only)",
@@ -125,17 +116,10 @@ export function mergePolicyCascade(
     );
   }
   if (input.breakGlass.eligible) {
-    sections.push(
-      "",
-      `> **TRUSTED BREAK-GLASS ELIGIBLE:** ${input.breakGlass.reason}.`,
-    );
+    sections.push("", `> **TRUSTED BREAK-GLASS ELIGIBLE:** ${input.breakGlass.reason}.`);
   }
 
-  const appendLayer = (
-    kind: PolicyLayerKind,
-    heading: string,
-    doc: PolicyDocumentInput,
-  ) => {
+  const appendLayer = (kind: PolicyLayerKind, heading: string, doc: PolicyDocumentInput) => {
     const normalizedPath = normalizePolicyPath(doc.path);
     const cleaned = sanitizeLayerText(doc.content);
     if (normalizedPath === "" || cleaned === "") return false;
@@ -144,7 +128,7 @@ export function mergePolicyCascade(
         kind,
         path: normalizedPath,
         bytes: utf8ByteLength(cleaned),
-        ...(doc.sha !== undefined ? { sha: doc.sha } : {}),
+        ...(doc.sha === undefined ? {} : { sha: doc.sha }),
       }),
     );
     sections.push("", `## ${heading} (\`${normalizedPath}\`)`, "", cleaned);
@@ -152,11 +136,7 @@ export function mergePolicyCascade(
   };
 
   if (input.orgDefaults) {
-    appendLayer(
-      "org-defaults",
-      "Organization Policy Defaults",
-      input.orgDefaults,
-    );
+    appendLayer("org-defaults", "Organization Policy Defaults", input.orgDefaults);
   }
 
   let usedFallbackThreatModel = false;
@@ -171,10 +151,7 @@ export function mergePolicyCascade(
     );
   }
 
-  const nestedDocs = filterAndSortNestedPolicies(
-    input.nestedPolicies,
-    input.touchedDirectories,
-  );
+  const nestedDocs = filterAndSortNestedPolicies(input.nestedPolicies, input.touchedDirectories);
   const nestedPathsIncluded: string[] = [];
   for (const doc of nestedDocs) {
     if (appendLayer("nested-directory", "Nested Directory Policy", doc)) {

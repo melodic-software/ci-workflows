@@ -1,6 +1,6 @@
 export const DEFAULT_CRITERIA_FILE = "REVIEW.md";
 export const DEFAULT_OUTPUT_NAME = "org-review.md";
-export const DEFAULT_REPLACE_MARKER = "<!-- review-base: replace -->";
+const DEFAULT_REPLACE_MARKER = "<!-- review-base: replace -->";
 export const DEFAULT_APPEND_SEPARATOR =
   "\n<!-- The repository REVIEW.md follows: its criteria add to the organization criteria above. -->\n\n";
 

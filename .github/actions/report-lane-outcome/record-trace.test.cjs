@@ -32,10 +32,7 @@ test("the schema declares every field of a record that continues a parent trace,
     (field) => !Object.hasOwn(schema.properties, field),
   );
   assert.deepEqual(undeclared, []);
-  assert.notDeepEqual(
-    schemaErrors(schema.properties.parentSpanId, "D".repeat(16)),
-    [],
-  );
+  assert.notDeepEqual(schemaErrors(schema.properties.parentSpanId, "D".repeat(16)), []);
 });
 
 function recordWithJobId(jobId) {
@@ -58,32 +55,15 @@ function recordWithJobId(jobId) {
 
 test("a record carries the leg's job-id as jobId, and an out-of-shape job-id is refused", () => {
   const record = recordWithJobId("code-review-p01-primary");
-  assert.equal(
-    record.jobId,
-    "code-review-p01-primary",
-    "the record names its leg",
-  );
+  assert.equal(record.jobId, "code-review-p01-primary", "the record names its leg");
   assert.deepEqual(schemaErrors(schema, record), []);
-  for (const bad of [
-    "code review",
-    "1-primary",
-    "leg/../x",
-    `j${"b".repeat(100)}`,
-  ]) {
-    assert.equal(
-      Object.hasOwn(recordWithJobId(bad), "jobId"),
-      false,
-      `${bad} is left out`,
-    );
+  for (const bad of ["code review", "1-primary", "leg/../x", `j${"b".repeat(100)}`]) {
+    assert.equal(Object.hasOwn(recordWithJobId(bad), "jobId"), false, `${bad} is left out`);
     assert.notDeepEqual(
       schemaErrors(schema.properties.jobId, bad),
       [],
       `the schema refuses ${bad}`,
     );
   }
-  assert.equal(
-    Object.hasOwn(recordWithJobId(""), "jobId"),
-    false,
-    "no job-id adds no jobId",
-  );
+  assert.equal(Object.hasOwn(recordWithJobId(""), "jobId"), false, "no job-id adds no jobId");
 });

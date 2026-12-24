@@ -31,8 +31,7 @@ test("buildSyncMatrix computes filtered matrix and sorted full-manifest expected
         }
         return {
           status: 0,
-          stdout:
-            '{"include":[{"repo":"melodic-software/b"},{"repo":"melodic-software/a"}]}\n',
+          stdout: '{"include":[{"repo":"melodic-software/b"},{"repo":"melodic-software/a"}]}\n',
           stderr: "",
         };
       },
@@ -44,10 +43,7 @@ test("buildSyncMatrix computes filtered matrix and sorted full-manifest expected
   assert.equal(calls.length, 2);
   assert.equal(calls[1]?.includes("--targets"), false);
   const text = fs.readFileSync(out, "utf8");
-  assert.match(
-    text,
-    /^expected-repositories=\["melodic-software\/a","melodic-software\/b"\]$/mu,
-  );
+  assert.match(text, /^expected-repositories=\["melodic-software\/a","melodic-software\/b"\]$/mu);
   assert.match(text, /^target-count=1$/mu);
 });
 

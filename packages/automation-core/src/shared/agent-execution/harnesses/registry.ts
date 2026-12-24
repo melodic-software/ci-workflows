@@ -8,6 +8,7 @@ import {
   SecurityGuardError,
   type StageExecutionConfig,
 } from "#shared/kernel/index.ts";
+
 import { getProviderMetadata } from "../provider-catalog.ts";
 import { claudeCodeDriver } from "./claude-code/driver.ts";
 import type { HarnessDriver } from "./types.ts";
@@ -36,9 +37,9 @@ export function resolveStageAdapterConfig(params: {
   const stageConfig = params.config.execution.stages[params.stage];
   const harness =
     stageConfig?.harness ??
-    (stageConfig?.provider !== undefined
-      ? getProviderMetadata(stageConfig.provider).defaultHarness
-      : params.config.execution.defaultHarness);
+    (stageConfig?.provider === undefined
+      ? params.config.execution.defaultHarness
+      : getProviderMetadata(stageConfig.provider).defaultHarness);
   if (!params.config.execution.harnesses.includes(harness)) {
     throw new SecurityGuardError(
       "HARNESS_NOT_PERMITTED",
@@ -49,13 +50,9 @@ export function resolveStageAdapterConfig(params: {
   return Object.freeze({
     harness,
     provider,
-    ...(stageConfig?.model !== undefined ? { model: stageConfig.model } : {}),
-    ...(stageConfig?.effort !== undefined
-      ? { effort: stageConfig.effort }
-      : {}),
-    ...(stageConfig?.maxTurns !== undefined
-      ? { maxTurns: stageConfig.maxTurns }
-      : {}),
-    ...(stageConfig !== undefined ? { stageConfig } : {}),
+    ...(stageConfig?.model === undefined ? {} : { model: stageConfig.model }),
+    ...(stageConfig?.effort === undefined ? {} : { effort: stageConfig.effort }),
+    ...(stageConfig?.maxTurns === undefined ? {} : { maxTurns: stageConfig.maxTurns }),
+    ...(stageConfig === undefined ? {} : { stageConfig }),
   });
 }

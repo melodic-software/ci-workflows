@@ -11,8 +11,7 @@ import workflowYaml from "../../scripts/workflow-yaml.cjs";
 import { findContentRejection } from "./content-scan.mjs";
 import { createVerifiedCommit, formatCommitSummary } from "./run.mjs";
 
-const actionPath = (relative) =>
-  fileURLToPath(new URL(relative, import.meta.url));
+const actionPath = (relative) => fileURLToPath(new URL(relative, import.meta.url));
 
 const toolsDir = fs.mkdtempSync(path.join(os.tmpdir(), "automation-vc-tools-"));
 after(() => fs.rmSync(toolsDir, { recursive: true, force: true }));
@@ -25,11 +24,10 @@ const toolEnv = {
   GITHUB_PATH: path.join(toolsDir, "github-path"),
   GITHUB_STEP_SUMMARY: "",
 };
-const standardsDir = execFileSync(
-  "bash",
-  [actionPath("../download-standards/checkout.sh")],
-  { env: toolEnv, encoding: "utf8" },
-).trim();
+const standardsDir = execFileSync("bash", [actionPath("../download-standards/checkout.sh")], {
+  env: toolEnv,
+  encoding: "utf8",
+}).trim();
 execFileSync(process.execPath, [actionPath("install-gitleaks.mjs")], {
   env: toolEnv,
   stdio: "ignore",
@@ -159,10 +157,7 @@ test("createVerifiedCommit pushes verified GraphQL createCommitOnBranch with bas
     assert.equal(res.headSha, newSha);
     const gqlReq = mock.requests.find((r) => r.url === "/graphql");
     assert.ok(gqlReq);
-    assert.equal(
-      gqlReq.body.variables.input.branch.repositoryNameWithOwner,
-      "o/r",
-    );
+    assert.equal(gqlReq.body.variables.input.branch.repositoryNameWithOwner, "o/r");
     assert.equal(gqlReq.body.variables.input.expectedHeadOid, headSha);
     assert.deepEqual(gqlReq.body.variables.input.additions, undefined);
     assert.deepEqual(gqlReq.body.variables.input.fileChanges.additions, [
@@ -227,10 +222,7 @@ test("createVerifiedCommit creates missing branch at baseSha and retries optimis
   let gqlCount = 0;
 
   const mock = await startMockGitHub((method, url, body) => {
-    if (
-      method === "GET" &&
-      url === "/repos/o/r/git/ref/heads/dossier/issue-5"
-    ) {
+    if (method === "GET" && url === "/repos/o/r/git/ref/heads/dossier/issue-5") {
       if (!refExists) return { status: 404, body: { message: "Not Found" } };
       return { status: 200, body: { object: { sha: currentRemote } } };
     }
@@ -342,11 +334,9 @@ test("createVerifiedCommit preserves 100755 executable mode via verified REST Gi
 
   try {
     fs.mkdirSync(path.join(dir, "scripts"), { recursive: true });
-    fs.writeFileSync(
-      path.join(dir, "scripts/new.sh"),
-      "#!/usr/bin/env bash\necho ok\n",
-      { mode: 0o755 },
-    );
+    fs.writeFileSync(path.join(dir, "scripts/new.sh"), "#!/usr/bin/env bash\necho ok\n", {
+      mode: 0o755,
+    });
     stageAll();
 
     const res = await commitTo(mock, dir, {
@@ -505,10 +495,7 @@ test("createVerifiedCommit with createBranch checks expectedHeadOid only when it
     const appended = await commit(false);
     assert.equal(appended.pushed, true);
     assert.equal(appended.headSha, newSha);
-    assert.equal(
-      mock.requests.at(-1).body.variables.input.expectedHeadOid,
-      remoteSha,
-    );
+    assert.equal(mock.requests.at(-1).body.variables.input.expectedHeadOid, remoteSha);
   } finally {
     await mock.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -561,10 +548,7 @@ test("createVerifiedCommit returns explicit rejectedReason when structured outpu
       structuredOutputFile: path.join(dir, "does-not-exist.json"),
     });
     assert.equal(missingStructuredRes.pushed, false);
-    assert.match(
-      missingStructuredRes.rejectedReason,
-      /missing structured output file/u,
-    );
+    assert.match(missingStructuredRes.rejectedReason, /missing structured output file/u);
 
     fs.writeFileSync(
       structuredPath,
@@ -574,10 +558,7 @@ test("createVerifiedCommit returns explicit rejectedReason when structured outpu
     fs.writeFileSync(patchPath, "not a valid git patch\n", "utf8");
     const badSummaryRes = await attempt();
     assert.equal(badSummaryRes.pushed, false);
-    assert.match(
-      badSummaryRes.rejectedReason,
-      /patch failed git apply --summary/u,
-    );
+    assert.match(badSummaryRes.rejectedReason, /patch failed git apply --summary/u);
 
     fs.writeFileSync(
       patchPath,
@@ -689,10 +670,7 @@ for (const { name, planted, location, rule } of [
       "config.txt": `first line\nvalue=${planted}\n`,
     });
     assert.match(outputs, /^pushed=false$/mu);
-    assert.match(
-      outputs,
-      new RegExp(`^rejected-reason=.*${location}: .*${rule}`, "mu"),
-    );
+    assert.match(outputs, new RegExp(`^rejected-reason=.*${location}: .*${rule}`, "mu"));
     assert.match(outputs, /placeholder.*Not a fix: /u);
     assert.equal(outputs.split("Not a fix: ").length, 2);
     assert.ok(!everythingPrinted.includes(planted));
@@ -705,20 +683,14 @@ test("a token under tests/fixtures/ is rejected", () => {
     "tests/fixtures/config.txt": `value=${plantedToken}\n`,
   });
   assert.match(outputs, /^pushed=false$/mu);
-  assert.match(
-    outputs,
-    /^rejected-reason=.*tests\/fixtures\/config\.txt:1: .*GitHub PAT/mu,
-  );
+  assert.match(outputs, /^rejected-reason=.*tests\/fixtures\/config\.txt:1: .*GitHub PAT/mu);
   assert.ok(!everythingPrinted.includes(plantedToken));
 });
 
 test("many findings are shortened without losing the fix", () => {
   const { outputs } = publishStagedFiles(
     Object.fromEntries(
-      Array.from({ length: 9 }, (_, i) => [
-        `note-${String(i)}.txt`,
-        `see ${plantedHomePath}\n`,
-      ]),
+      Array.from({ length: 9 }, (_, i) => [`note-${String(i)}.txt`, `see ${plantedHomePath}\n`]),
     ),
   );
   assert.match(outputs, /note-4\.txt:1: .*; 4 more; .*placeholder/u);
@@ -749,9 +721,7 @@ test("a secret in a file name is not printed", () => {
 
 test("a clean patch that replaces many files is not rejected", () => {
   const { dir } = createGitRepo(
-    Object.fromEntries(
-      Array.from({ length: 1100 }, (_, i) => [`old-${i}.txt`, `old ${i}\n`]),
-    ),
+    Object.fromEntries(Array.from({ length: 1100 }, (_, i) => [`old-${i}.txt`, `old ${i}\n`])),
   );
   try {
     for (let i = 0; i < 1100; i += 1) {
@@ -769,23 +739,14 @@ test("a clean patch is rejected when the scanner or its rules are missing", () =
   const cleanFiles = { "notes.txt": "clean\n" };
   const binWithoutGitleaks = fs.mkdtempSync(path.join(toolsDir, "bin-"));
   for (const tool of ["bash", "git"]) {
-    const [resolved] = execFileSync("which", [tool], { encoding: "utf8" })
-      .trim()
-      .split("\n");
+    const [resolved] = execFileSync("which", [tool], { encoding: "utf8" }).trim().split("\n");
     fs.symlinkSync(resolved, path.join(binWithoutGitleaks, tool));
   }
   const incompleteRules = fs.mkdtempSync(path.join(toolsDir, "rules-"));
-  fs.cpSync(
-    path.join(standardsDir, "components"),
-    path.join(incompleteRules, "components"),
-    { recursive: true },
-  );
-  fs.rmSync(
-    path.join(
-      incompleteRules,
-      "components/lefthook/guardrails/gitleaks-content.toml",
-    ),
-  );
+  fs.cpSync(path.join(standardsDir, "components"), path.join(incompleteRules, "components"), {
+    recursive: true,
+  });
+  fs.rmSync(path.join(incompleteRules, "components/lefthook/guardrails/gitleaks-content.toml"));
 
   for (const [overrides, reason] of [
     [{ PATH: binWithoutGitleaks }, /gitleaks does not run/u],
@@ -793,10 +754,7 @@ test("a clean patch is rejected when the scanner or its rules are missing", () =
     [{ STANDARDS_DIR: toolsDir }, /standards rules .* are missing/u],
     [{ STANDARDS_DIR: incompleteRules }, /config missing/u],
   ]) {
-    const { outputs, pendingChanges } = publishStagedFiles(
-      cleanFiles,
-      overrides,
-    );
+    const { outputs, pendingChanges } = publishStagedFiles(cleanFiles, overrides);
     assert.match(outputs, /^pushed=false$/mu);
     assert.match(outputs, reason);
     assert.match(outputs, /Not a fix: /u);
@@ -816,10 +774,7 @@ for (const [file, jobId] of [
     const { steps } = jobs[jobId];
     const stop = steps[steps.findIndex(({ id }) => id === "push") + 1];
     assert.equal(stop.if, `\${{ steps.push.outputs.rejected-reason != '' }}`);
-    assert.equal(
-      stop.env.REJECTED_REASON,
-      `\${{ steps.push.outputs.rejected-reason }}`,
-    );
+    assert.equal(stop.env.REJECTED_REASON, `\${{ steps.push.outputs.rejected-reason }}`);
     const run = spawnSync("bash", ["-c", stop.run], {
       encoding: "utf8",
       env: { ...process.env, REJECTED_REASON: "a.txt:1: rule" },

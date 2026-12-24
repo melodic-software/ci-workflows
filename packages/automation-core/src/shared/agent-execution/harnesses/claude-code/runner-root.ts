@@ -33,14 +33,11 @@ export const READ_BLOCKED_ROOTS: readonly string[] = Object.freeze([
 
 /** Whether `dir` resolves under a root the read block covers, or under `home` when given. */
 export function underReadBlockedRoot(dir: string, home = ""): boolean {
-  const real = (p: string) =>
-    fs.existsSync(p) ? fs.realpathSync(p) : path.resolve(p);
+  const real = (p: string) => (fs.existsSync(p) ? fs.realpathSync(p) : path.resolve(p));
   const resolved = real(dir);
   const roots = [...READ_BLOCKED_ROOTS];
   if (home.trim() !== "") roots.push(real(home.trim()));
-  return roots.some(
-    (root) => resolved === root || resolved.startsWith(`${root}/`),
-  );
+  return roots.some((root) => resolved === root || resolved.startsWith(`${root}/`));
 }
 
 // Config files: https://github.com/actions/runner/blob/main/src/Runner.Common/HostContext.cs (GetConfigFile)
@@ -74,7 +71,7 @@ export function cliSupportsReadBlock(version: string): boolean {
   return at === -1 || Number(parts[at]) > Number(READ_BLOCK_MIN_CLI[at]);
 }
 
-export const linuxProcReader: ProcReader = Object.freeze({
+const linuxProcReader: ProcReader = Object.freeze({
   parentPid(pid: number): number | undefined {
     try {
       const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");

@@ -20,10 +20,7 @@ export interface ScopeDeltaCarryForwardInput {
   readonly priorMergeBase: string;
   readonly currentMergeBase: string;
   readonly policySelfEdit: boolean;
-  readonly classifierVerdict?:
-    | SemanticClassifierVerdictRecord
-    | null
-    | undefined;
+  readonly classifierVerdict?: SemanticClassifierVerdictRecord | null | undefined;
 }
 
 export interface ScopeDeltaCarryForwardDecision {
@@ -61,23 +58,17 @@ export function evaluateScopeDeltaCarryForward(
     return deny("policySelfEdit forbids approval carry-forward");
   }
   if (!SHA40_RE.test(priorSha) || !SHA40_RE.test(currentSha)) {
-    return deny(
-      "priorApprovalSha and currentHeadSha must be valid 40-hex SHAs",
-    );
+    return deny("priorApprovalSha and currentHeadSha must be valid 40-hex SHAs");
   }
   if (!SHA40_RE.test(priorBase) || priorBase !== currentBase) {
-    return deny(
-      "merge-base changed since prior approval; fresh review required",
-    );
+    return deny("merge-base changed since prior approval; fresh review required");
   }
   const verdict = input.classifierVerdict;
   if (!verdict) {
     return deny("missing SHA-bound semantic classifier verdict");
   }
   if (verdict.head_sha.trim().toLowerCase() !== currentSha) {
-    return deny(
-      "semantic classifier verdict head_sha does not match currentHeadSha",
-    );
+    return deny("semantic classifier verdict head_sha does not match currentHeadSha");
   }
   if (verdict.scopeDeltaChanged) {
     return deny(
@@ -85,9 +76,7 @@ export function evaluateScopeDeltaCarryForward(
     );
   }
   if (verdict.humanReviewRequired || verdict.axis !== "none") {
-    return deny(
-      `semantic classifier requires human review (axis=${verdict.axis})`,
-    );
+    return deny(`semantic classifier requires human review (axis=${verdict.axis})`);
   }
 
   const canPreserveApproval = input.mode === "enforcing";

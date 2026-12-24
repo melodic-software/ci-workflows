@@ -8,7 +8,6 @@ const test = require("node:test");
 const {
   HEAD_SHA,
   TARGET,
-  actionDir,
   commit,
   dependabotCommit,
   fixture,
@@ -18,7 +17,10 @@ const {
   write,
 } = require("./check-managed-files-fixtures.cjs");
 
-const verifySyncCommits = require(path.join(actionDir, "sync-commits.cjs"));
+const {
+  dependabotMode,
+  verifySyncCommits,
+} = require("../actions/check-managed-files/sync-commits.cjs");
 
 function fakeGithub({ commits, listError } = {}) {
   return {
@@ -63,9 +65,7 @@ function assertFailed({ core, passed }, ...fragments) {
 }
 
 test("a sync commit matching the live identity passes", async () => {
-  const { core, passed } = await runCommits(
-    fakeGithub({ commits: [commit(HEAD_SHA)] }),
-  );
+  const { core, passed } = await runCommits(fakeGithub({ commits: [commit(HEAD_SHA)] }));
   assert.equal(passed, true);
   assert.equal(core.failed, undefined);
   assert.deepEqual(core.errors, []);
@@ -83,9 +83,7 @@ test("a commit authored by anyone but the sync App fails, named", async () => {
 
 test("a commit with no linked GitHub account fails", async () => {
   assertFailed(
-    await runCommits(
-      fakeGithub({ commits: [commit(HEAD_SHA, { login: null })] }),
-    ),
+    await runCommits(fakeGithub({ commits: [commit(HEAD_SHA, { login: null })] })),
     `commit ${HEAD_SHA}: author (no GitHub account)`,
   );
 });
@@ -125,9 +123,7 @@ test("an unverified commit fails, named", async () => {
 
 test("a verified commit whose reason is not valid fails", async () => {
   assertFailed(
-    await runCommits(
-      fakeGithub({ commits: [commit(HEAD_SHA, { reason: "unknown_key" })] }),
-    ),
+    await runCommits(fakeGithub({ commits: [commit(HEAD_SHA, { reason: "unknown_key" })] })),
     `commit ${HEAD_SHA}: signature verified=true, reason unknown_key`,
   );
 });
@@ -141,13 +137,8 @@ test("a listed head other than the checked head fails", async () => {
 });
 
 test("an empty or capped commit list fails", async () => {
-  assertFailed(
-    await runCommits(fakeGithub({ commits: [] })),
-    "the PR lists no commits",
-  );
-  const many = Array.from({ length: 249 }, (_, i) =>
-    commit(i.toString(16).padStart(40, "0")),
-  );
+  assertFailed(await runCommits(fakeGithub({ commits: [] })), "the PR lists no commits");
+  const many = Array.from({ length: 249 }, (_, i) => commit(i.toString(16).padStart(40, "0")));
   assertFailed(
     await runCommits(fakeGithub({ commits: [...many, commit(HEAD_SHA)] })),
     "the PR lists 250 commits",
@@ -156,9 +147,7 @@ test("an empty or capped commit list fails", async () => {
 
 test("an unreadable commit list fails", async () => {
   assertFailed(
-    await runCommits(
-      fakeGithub({ listError: new Error("Resource not accessible") }),
-    ),
+    await runCommits(fakeGithub({ listError: new Error("Resource not accessible") })),
     "could not list the PR's commits: Resource not accessible",
   );
 });
@@ -170,8 +159,7 @@ function assertRejected(result, sha, ...fragments) {
   assert.ok(result.stderr.includes(sha), result.stderr);
   assert.match(result.stderr, /Re-run the standards sync/u);
   assert.match(result.stderr, /do not hand-edit/u);
-  for (const f of fragments)
-    assert.ok(result.stderr.includes(f), result.stderr);
+  for (const f of fragments) assert.ok(result.stderr.includes(f), result.stderr);
 }
 
 test("a faithful sync's content passes and leaves no scratch worktree", () => {
@@ -187,11 +175,7 @@ test("a sync PR replaying older standards content than main fails", () => {
   const fx = fixture({
     mutateStandards: (s) => write(s, "src/config.txt", "config v3\n"),
   });
-  assertRejected(
-    verify(fx),
-    fx.sha,
-    `managed/config.txt: differs from apply at ${fx.sha}`,
-  );
+  assertRejected(verify(fx), fx.sha, `managed/config.txt: differs from apply at ${fx.sha}`);
 });
 
 test("a changed path outside the managed destinations fails, named", () => {
@@ -217,10 +201,7 @@ test("a deletion fails, named", () => {
 });
 
 const retireOld = (s) =>
-  fs.appendFileSync(
-    path.join(s, "fixture-map.tsv"),
-    `${TARGET}\t-\tmanaged/old.txt\n`,
-  );
+  fs.appendFileSync(path.join(s, "fixture-map.tsv"), `${TARGET}\t-\tmanaged/old.txt\n`);
 
 test("a deletion of a path retired-paths lists passes", () => {
   const fx = fixture({
@@ -251,17 +232,12 @@ test("a sync PR keeping a retired path fails", () => {
     mutateStandards: retireOld,
     mutateBase: (t) => write(t, "managed/old.txt", "old\n"),
   });
-  assertRejected(
-    verify(fx),
-    fx.sha,
-    `managed/old.txt: differs from apply at ${fx.sha}`,
-  );
+  assertRejected(verify(fx), fx.sha, `managed/old.txt: differs from apply at ${fx.sha}`);
 });
 
 test("a rename fails on both of its paths, named", () => {
   const fx = fixture({
-    mutateHead: (t) =>
-      fs.renameSync(path.join(t, "README.md"), path.join(t, "docs.md")),
+    mutateHead: (t) => fs.renameSync(path.join(t, "README.md"), path.join(t, "docs.md")),
   });
   assertRejected(
     verify(fx),
@@ -283,10 +259,7 @@ test("a move from a retired path to a managed one with the same bytes passes", (
     },
     mutateBase: (t) => write(t, "managed/old.txt", "old\n"),
     mutateHead: (t) =>
-      fs.renameSync(
-        path.join(t, "managed/old.txt"),
-        path.join(t, "managed/new.txt"),
-      ),
+      fs.renameSync(path.join(t, "managed/old.txt"), path.join(t, "managed/new.txt")),
   });
   const result = verify(fx);
   assert.equal(result.status, 0, result.stderr);
@@ -296,22 +269,14 @@ test("managed bytes that differ from apply fail, named", () => {
   const fx = fixture({
     mutateHead: (t) => write(t, "managed/config.txt", "config v2 tampered\n"),
   });
-  assertRejected(
-    verify(fx),
-    fx.sha,
-    `managed/config.txt: differs from apply at ${fx.sha}`,
-  );
+  assertRejected(verify(fx), fx.sha, `managed/config.txt: differs from apply at ${fx.sha}`);
 });
 
 test("a managed mode that differs from apply fails, named", () => {
   const fx = fixture({
     mutateHead: (t) => fs.chmodSync(path.join(t, "managed/tool.sh"), 0o644),
   });
-  assertRejected(
-    verify(fx),
-    fx.sha,
-    `managed/tool.sh: differs from apply at ${fx.sha}`,
-  );
+  assertRejected(verify(fx), fx.sha, `managed/tool.sh: differs from apply at ${fx.sha}`);
 });
 
 test("a managed file the head omits under a gitignore rule fails", () => {
@@ -325,23 +290,14 @@ test("a managed file the head omits under a gitignore rule fails", () => {
       );
     },
   });
-  assertRejected(
-    verify(fx),
-    fx.sha,
-    `managed/new.txt: differs from apply at ${fx.sha} (!!)`,
-  );
+  assertRejected(verify(fx), fx.sha, `managed/new.txt: differs from apply at ${fx.sha} (!!)`);
 });
 
 test("standards main without sync-manifest.mjs fails", () => {
   const fx = fixture({
-    mutateStandards: (s) =>
-      fs.rmSync(path.join(s, "distribution/sync-manifest.mjs")),
+    mutateStandards: (s) => fs.rmSync(path.join(s, "distribution/sync-manifest.mjs")),
   });
-  assertRejected(
-    verify(fx),
-    fx.sha,
-    `standards@${fx.sha} has no distribution/sync-manifest.mjs`,
-  );
+  assertRejected(verify(fx), fx.sha, `standards@${fx.sha} has no distribution/sync-manifest.mjs`);
 });
 
 test("a standards root that is not a Git checkout fails", () => {
@@ -416,10 +372,7 @@ test("a repository of the standards owner fails until the manifest lists it", ()
   ]) {
     const unlisted = spawnScript(fixture(), "run.sh", { REPOSITORY });
     assert.equal(unlisted.status, 1, unlisted.stdout + unlisted.stderr);
-    assert.ok(
-      unlisted.stderr.startsWith(`::error::${REPOSITORY} is not listed`),
-      unlisted.stderr,
-    );
+    assert.ok(unlisted.stderr.startsWith(`::error::${REPOSITORY} is not listed`), unlisted.stderr);
     assert.match(
       unlisted.stderr,
       /%0AFix: add it under targets in distribution\/sync-manifest\.yml in melodic-software\/standards/u,
@@ -468,8 +421,6 @@ test("a repository of another owner is a no-op, also when it is called standards
     );
   }
 });
-
-const { dependabotMode } = verifySyncCommits;
 
 async function runDependabot(commits, listError) {
   const core = {
@@ -522,9 +473,7 @@ test("an unverified Dependabot commit is not skipped", async () => {
 });
 
 test("a Dependabot commit not committed by web-flow is not skipped", async () => {
-  const { selected } = await runDependabot([
-    dependabotCommit(HEAD_SHA, { committer: 12345 }),
-  ]);
+  const { selected } = await runDependabot([dependabotCommit(HEAD_SHA, { committer: 12345 })]);
   assert.equal(selected, "hand-edit");
 });
 

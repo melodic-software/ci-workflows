@@ -1,11 +1,7 @@
 import fs from "node:fs";
 import process from "node:process";
 
-export async function fetchPrecheckContext({
-  github,
-  context,
-  env = process.env,
-}) {
+export async function fetchPrecheckContext({ github, context, env = process.env }) {
   const [prsRes, commitsRes] = await Promise.all([
     github.rest.pulls.list({ ...context.repo, state: "open", per_page: 50 }),
     github.rest.repos.listCommits({

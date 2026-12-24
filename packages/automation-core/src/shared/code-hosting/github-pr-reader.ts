@@ -8,10 +8,8 @@ import {
   type PullRequestMergeMethod,
   type ReviewThreadIR,
 } from "#shared/kernel/index.ts";
-import {
-  readStickyMarker,
-  type StickyMarkerMatch,
-} from "#shared/presentation/index.ts";
+import { readStickyMarker, type StickyMarkerMatch } from "#shared/presentation/index.ts";
+
 import { TRUSTED_AUTOMATION_BOT_LOGINS } from "./github-bots.ts";
 
 export interface PullRequestCommentRecord {
@@ -32,8 +30,7 @@ function firstString(...values: readonly unknown[]): string | undefined {
 }
 
 function normalizeCheckState(rawState: unknown): CheckRunIR["state"] {
-  const upper =
-    typeof rawState === "string" ? rawState.trim().toUpperCase() : "";
+  const upper = typeof rawState === "string" ? rawState.trim().toUpperCase() : "";
   switch (upper) {
     case "SUCCESS":
     case "COMPLETED":
@@ -63,9 +60,7 @@ function parseChecks(rawChecks: unknown): readonly CheckRunIR[] {
     }
     const kind: CheckRunIR["kind"] =
       item.kind === "code-review-gate" ? "code-review-gate" : "check";
-    const state = normalizeCheckState(
-      item.state ?? item.conclusion ?? item.status,
-    );
+    const state = normalizeCheckState(item.state ?? item.conclusion ?? item.status);
     const url = typeof item.url === "string" ? item.url : undefined;
     result.push({
       name: item.name,
@@ -110,38 +105,24 @@ function normalizePrState(rawState: unknown): PrSnapshotIR["state"] {
 }
 
 function normalizeMergeable(rawMergeable: unknown): PrSnapshotIR["mergeable"] {
-  const upper =
-    typeof rawMergeable === "string" ? rawMergeable.toUpperCase() : "UNKNOWN";
+  const upper = typeof rawMergeable === "string" ? rawMergeable.toUpperCase() : "UNKNOWN";
   if (upper === "MERGEABLE" || upper === "CONFLICTING") {
     return upper;
   }
   return "UNKNOWN";
 }
 
-function normalizeReviewDecision(
-  rawDecision: unknown,
-): PrSnapshotIR["reviewDecision"] {
-  const upper =
-    typeof rawDecision === "string" ? rawDecision.toUpperCase() : null;
-  if (
-    upper === "APPROVED" ||
-    upper === "REVIEW_REQUIRED" ||
-    upper === "CHANGES_REQUESTED"
-  ) {
+function normalizeReviewDecision(rawDecision: unknown): PrSnapshotIR["reviewDecision"] {
+  const upper = typeof rawDecision === "string" ? rawDecision.toUpperCase() : null;
+  if (upper === "APPROVED" || upper === "REVIEW_REQUIRED" || upper === "CHANGES_REQUESTED") {
     return upper;
   }
   return null;
 }
 
-const MERGE_METHODS: readonly PullRequestMergeMethod[] = [
-  "SQUASH",
-  "MERGE",
-  "REBASE",
-];
+const MERGE_METHODS: readonly PullRequestMergeMethod[] = ["SQUASH", "MERGE", "REBASE"];
 
-function normalizeAutoMergeRequest(
-  raw: unknown,
-): AutoMergeSnapshot | null | undefined {
+function normalizeAutoMergeRequest(raw: unknown): AutoMergeSnapshot | null | undefined {
   if (raw === undefined) return undefined;
   if (!isPlainObject(raw)) return null;
   if (typeof raw.enabled === "boolean" && !raw.enabled) return null;
@@ -164,9 +145,7 @@ export function toChangeRef(input: {
   return {
     provider: "github",
     id: String(input.number),
-    url:
-      input.url ??
-      `https://github.com/${input.owner}/${input.repo}/pull/${input.number}`,
+    url: input.url ?? `https://github.com/${input.owner}/${input.repo}/pull/${input.number}`,
     headSha: input.headSha,
   };
 }
@@ -181,9 +160,7 @@ export function parseGitHubPrSnapshot(raw: unknown): PrSnapshotIR {
   }
   const number = raw.number;
   if (typeof number !== "number" || !Number.isInteger(number) || number < 1) {
-    throw new BoundaryParseError(
-      "Pull request payload requires positive integer number",
-    );
+    throw new BoundaryParseError("Pull request payload requires positive integer number");
   }
   const head = isPlainObject(raw.head) ? raw.head : {};
   const headSha = firstString(raw.headSha, raw.headRefOid, head.sha) ?? "";
@@ -201,18 +178,12 @@ export function parseGitHubPrSnapshot(raw: unknown): PrSnapshotIR {
     state: normalizePrState(raw.state),
     isDraft: Boolean(raw.isDraft ?? raw.draft),
     mergeable: normalizeMergeable(raw.mergeable),
-    reviewDecision: normalizeReviewDecision(
-      raw.reviewDecision ?? raw.review_decision,
-    ),
+    reviewDecision: normalizeReviewDecision(raw.reviewDecision ?? raw.review_decision),
     checks: parseChecks(raw.checks),
-    unresolvedThreads: parseReviewThreads(
-      raw.unresolvedThreads ?? raw.reviewThreads,
-    ),
+    unresolvedThreads: parseReviewThreads(raw.unresolvedThreads ?? raw.reviewThreads),
     hadPreviousPassingCi: Boolean(raw.hadPreviousPassingCi),
     ownerGatePending: Boolean(raw.ownerGatePending),
-    ...(typeof raw.isInMergeQueue === "boolean"
-      ? { isInMergeQueue: raw.isInMergeQueue }
-      : {}),
+    ...(typeof raw.isInMergeQueue === "boolean" ? { isInMergeQueue: raw.isInMergeQueue } : {}),
     ...(autoMergeRequest === undefined ? {} : { autoMergeRequest }),
   };
 }

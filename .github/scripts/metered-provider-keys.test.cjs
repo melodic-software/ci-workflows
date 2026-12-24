@@ -12,9 +12,7 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 const CORE = path.join(__dirname, "../actions/run-automation-core");
 const load = (file) => import(pathToFileURL(path.join(CORE, file)).href);
 const jobsOf = (file) =>
-  parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "../workflows", file), "utf8"),
-  ).jobs;
+  parseWorkflow(fs.readFileSync(path.join(__dirname, "../workflows", file), "utf8")).jobs;
 
 const SWITCH_VALUES = [
   [undefined, false],
@@ -24,17 +22,13 @@ const SWITCH_VALUES = [
   ["true", true],
 ];
 
-const reviewHasKey = (provider, env) =>
-  switchMatrixOutputs(provider, env)["code-has-primary-key"];
+const reviewHasKey = (provider, env) => switchMatrixOutputs(provider, env)["code-has-primary-key"];
 
-const switchedTo = (name, value) =>
-  value === undefined ? {} : { [name]: value };
+const switchedTo = (name, value) => (value === undefined ? {} : { [name]: value });
 
 /** The key Claude Code would get for one agent leg. */
 async function keyFor(credentialKind, env) {
-  const { loadAdapterCredential } = await load(
-    "commands/adapter-credential.ts",
-  );
+  const { loadAdapterCredential } = await load("commands/adapter-credential.ts");
   const result = await loadAdapterCredential({
     providerId: "anthropic",
     credentialKind,
@@ -71,10 +65,7 @@ for (const [value, counts] of SWITCH_VALUES) {
       CLAUDE_CODE_OAUTH_TOKEN: "subscription",
       ...switchedTo("METERED_API_KEYS_ENABLED", value),
     };
-    assert.equal(
-      await keyFor("api-key", env),
-      counts ? "paid-key" : "subscription",
-    );
+    assert.equal(await keyFor("api-key", env), counts ? "paid-key" : "subscription");
     assert.equal(await keyFor("subscription", env), "subscription");
   });
 
@@ -96,15 +87,11 @@ test("only the step that installs the CLI reads the Claude API key without the s
   const switchesOf = (file) =>
     Object.values(jobsOf(file) ?? {})
       .flatMap(({ steps }) => steps ?? [])
-      .filter(({ env }) =>
-        /secrets\.CLAUDE_API_KEY/u.test(JSON.stringify(env ?? {})),
-      )
+      .filter(({ env }) => /secrets\.CLAUDE_API_KEY/u.test(JSON.stringify(env ?? {})))
       .map(({ name, env }) => [
         file,
         name,
-        Object.keys(env).filter(
-          (key) => env[key] === `\${{ vars.METERED_API_KEYS_ENABLED }}`,
-        ),
+        Object.keys(env).filter((key) => env[key] === `\${{ vars.METERED_API_KEYS_ENABLED }}`),
       ]);
   assert.deepEqual(
     fs
@@ -113,16 +100,8 @@ test("only the step that installs the CLI reads the Claude API key without the s
       .flatMap(switchesOf),
     [
       ["_execute-agent.yml", "Ensure provider CLI and credential", []],
-      [
-        "_execute-agent.yml",
-        "Invoke headless agent adapter",
-        ["METERED_API_KEYS_ENABLED"],
-      ],
-      [
-        "_resolve-pr-context.yml",
-        "Check configured switches and credentials",
-        ["METERED_ON"],
-      ],
+      ["_execute-agent.yml", "Invoke headless agent adapter", ["METERED_API_KEYS_ENABLED"]],
+      ["_resolve-pr-context.yml", "Check configured switches and credentials", ["METERED_ON"]],
     ],
   );
 });
@@ -131,8 +110,5 @@ test("the agent step gets no key of another provider", () => {
   const { env } = Object.values(jobsOf("_execute-agent.yml"))
     .flatMap(({ steps }) => steps ?? [])
     .find(({ id }) => id === "adapter");
-  assert.doesNotMatch(
-    JSON.stringify(env),
-    /OPENAI_API_KEY|GEMINI_API_KEY|CUSTOM_AGENT_TOKEN/u,
-  );
+  assert.doesNotMatch(JSON.stringify(env), /OPENAI_API_KEY|GEMINI_API_KEY|CUSTOM_AGENT_TOKEN/u);
 });

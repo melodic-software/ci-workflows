@@ -3,11 +3,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+
 import { DEFAULT_AUTOMATION_CONFIG } from "#shared/configuration/index.ts";
-import {
-  type AgentInvocation,
-  SecurityGuardError,
-} from "#shared/kernel/index.ts";
+import { type AgentInvocation, SecurityGuardError } from "#shared/kernel/index.ts";
+
 import {
   findRunnerInstallRoot,
   missingRunnerRootProblem,
@@ -94,19 +93,11 @@ test("the claude-code driver creates a 0700 isolated $HOME and strips ambient cr
 
   try {
     assert.notEqual(prepared.env.HOME, ambient.HOME);
-    assert.equal(
-      prepared.env.CLAUDE_CODE_OAUTH_TOKEN,
-      "oauth-secret-value-1234",
-    );
-    for (const key of [
-      "OPENAI_API_KEY",
-      "ANTHROPIC_API_KEY",
-      "GEMINI_API_KEY",
-    ]) {
+    assert.equal(prepared.env.CLAUDE_CODE_OAUTH_TOKEN, "oauth-secret-value-1234");
+    for (const key of ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY"]) {
       assert.equal(prepared.env[key], undefined);
     }
-    const mode =
-      fs.statSync(path.dirname(prepared.isolatedHomeDir)).mode & 0o777;
+    const mode = fs.statSync(path.dirname(prepared.isolatedHomeDir)).mode & 0o777;
     assert.equal(mode, 0o700);
     assert.equal(
       prepared.settingsFiles.some((file) => file.endsWith(".claude-mcp.json")),
@@ -132,9 +123,7 @@ test("a harness or provider without a driver is refused", () => {
   ]) {
     assert.throws(
       () => getHarnessDriver(name),
-      (error: unknown) =>
-        error instanceof SecurityGuardError &&
-        error.code === "UNKNOWN_PROVIDER",
+      (error: unknown) => error instanceof SecurityGuardError && error.code === "UNKNOWN_PROVIDER",
       name,
     );
   }
@@ -212,8 +201,7 @@ test("claude-code driver refuses an allowed Bash that --restricted would remove,
           promptText: "Verify spec.",
         }),
       (error: unknown) =>
-        error instanceof SecurityGuardError &&
-        error.code === "RESTRICTED_TOOL_NOT_LOADED",
+        error instanceof SecurityGuardError && error.code === "RESTRICTED_TOOL_NOT_LOADED",
     );
   }
 
@@ -241,11 +229,7 @@ test("claude-code driver refuses an allowed Bash that --restricted would remove,
 });
 
 test("capability translation, D4 manifest subset, and provider credential binding work deterministically", () => {
-  assert.deepEqual(resolveToolsForHarness(["read", "edit"]), [
-    "Read",
-    "Edit",
-    "MultiEdit",
-  ]);
+  assert.deepEqual(resolveToolsForHarness(["read", "edit"]), ["Read", "Edit", "MultiEdit"]);
 
   const subset = buildHarnessManifestSubset({
     harness: "claude-code",
@@ -304,10 +288,7 @@ test("claude-code driver enforces sandbox settings and blockOutsideReads", () =>
     assert.equal(parsed.sandbox?.enabled, true);
     assert.equal(parsed.sandbox?.allowUnsandboxedCommands, false);
     assert.equal(parsed.sandbox?.failIfUnavailable, true);
-    assert.deepEqual(parsed.sandbox?.network?.allowedDomains, [
-      "github.com",
-      "api.github.com",
-    ]);
+    assert.deepEqual(parsed.sandbox?.network?.allowedDomains, ["github.com", "api.github.com"]);
     assert.equal(parsed.permissions?.blockReadsOutsideWorkingDirectories, true);
   } finally {
     sandboxed.cleanup();
@@ -322,10 +303,7 @@ test("claude-code driver enforces sandbox settings and blockOutsideReads", () =>
   try {
     const parsed = readSettings(external.args);
     assert.equal(parsed.sandbox, undefined);
-    assert.equal(
-      parsed.permissions?.blockReadsOutsideWorkingDirectories,
-      undefined,
-    );
+    assert.equal(parsed.permissions?.blockReadsOutsideWorkingDirectories, undefined);
   } finally {
     external.cleanup();
   }
@@ -337,10 +315,7 @@ test("claude-code strips unsupported top-level if/then/else keywords from --json
     import.meta.dirname,
     "../../capabilities/pull-request-review/spec-verify.schema.json",
   );
-  const schema = JSON.parse(fs.readFileSync(specSchemaPath, "utf8")) as Record<
-    string,
-    unknown
-  >;
+  const schema = JSON.parse(fs.readFileSync(specSchemaPath, "utf8")) as Record<string, unknown>;
   assert.equal("if" in schema, true, "fixture schema has top-level if");
   const prepared = driver.prepareInvocation({
     invocation: makeInvocation({ stage: "spec-verify" }),
@@ -351,10 +326,7 @@ test("claude-code strips unsupported top-level if/then/else keywords from --json
     const args = prepared.args ?? [];
     const idx = args.indexOf("--json-schema");
     assert.ok(idx >= 0);
-    const serialized = JSON.parse(args[idx + 1] ?? "{}") as Record<
-      string,
-      unknown
-    >;
+    const serialized = JSON.parse(args[idx + 1] ?? "{}") as Record<string, unknown>;
     assert.equal(serialized.type, "object");
     assert.ok(Array.isArray(serialized.required));
     assert.equal("if" in serialized, false);
@@ -403,9 +375,7 @@ test("claude-code driver refuses the sandboxed read block when the runner's RUNN
     "/mnt/runner/_temp",
     "",
   ]) {
-    withRunnerEnv({ RUNNER_TEMP: runnerTemp }, () =>
-      prepareBlockedRead().cleanup(),
-    );
+    withRunnerEnv({ RUNNER_TEMP: runnerTemp }, () => prepareBlockedRead().cleanup());
   }
   for (const runnerTemp of ["/opt/runner/_temp", "/homework/_temp"]) {
     withRunnerEnv({ RUNNER_TEMP: runnerTemp }, () =>
@@ -468,9 +438,7 @@ test("missingRunnerRootProblem refuses only a self-hosted Linux runner outside a
   };
   const noContainer = () => false;
   assert.match(
-    String(
-      missingRunnerRootProblem(undefined, selfHosted, "linux", noContainer),
-    ),
+    String(missingRunnerRootProblem(undefined, selfHosted, "linux", noContainer)),
     /no Runner\.Worker ancestor/u,
   );
   assert.equal(
@@ -486,17 +454,9 @@ test("missingRunnerRootProblem refuses only a self-hosted Linux runner outside a
     ),
     undefined,
   );
+  assert.equal(missingRunnerRootProblem(undefined, selfHosted, "darwin", noContainer), undefined);
   assert.equal(
-    missingRunnerRootProblem(undefined, selfHosted, "darwin", noContainer),
-    undefined,
-  );
-  assert.equal(
-    missingRunnerRootProblem(
-      undefined,
-      selfHosted,
-      "linux",
-      (file) => file === "/.dockerenv",
-    ),
+    missingRunnerRootProblem(undefined, selfHosted, "linux", (file) => file === "/.dockerenv"),
     undefined,
   );
 });
@@ -513,13 +473,9 @@ test("claude-code driver denies its own settings, manifest and runner root entri
       runnerInstallRoot: runnerRoot,
     });
     try {
-      const settingsFile = prepared.settingsFiles.find((file) =>
-        file.endsWith("settings.json"),
-      );
+      const settingsFile = prepared.settingsFiles.find((file) => file.endsWith("settings.json"));
       assert.ok(settingsFile);
-      const harnessRoot = fs.realpathSync(
-        path.dirname(path.dirname(path.dirname(settingsFile))),
-      );
+      const harnessRoot = fs.realpathSync(path.dirname(path.dirname(path.dirname(settingsFile))));
       const settings = JSON.parse(fs.readFileSync(settingsFile, "utf8")) as {
         sandbox: { filesystem: { denyRead: string[] } };
         permissions: { deny: string[] };
@@ -527,9 +483,7 @@ test("claude-code driver denies its own settings, manifest and runner root entri
       const expected = [
         path.join(harnessRoot, "home/.claude/manifest.json"),
         path.join(harnessRoot, "home/.claude/settings.json"),
-        ...RUNNER_ROOT_SECRET_ENTRIES.map((entry) =>
-          path.join(runnerRoot, entry),
-        ),
+        ...RUNNER_ROOT_SECRET_ENTRIES.map((entry) => path.join(runnerRoot, entry)),
       ];
       assert.deepEqual(settings.sandbox.filesystem.denyRead, expected);
       assert.deepEqual(settings.permissions.deny, [
@@ -543,9 +497,7 @@ test("claude-code driver denies its own settings, manifest and runner root entri
 });
 
 test("claude-code driver puts the harness root under RUNNER_TEMP in Actions and refuses one outside the read block", () => {
-  const runnerTemp = fs.realpathSync(
-    fs.mkdtempSync(path.join(os.tmpdir(), "runner-temp-")),
-  );
+  const runnerTemp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "runner-temp-")));
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), "harness-out-"));
   const prepare = (blockOutsideReads: boolean, tempRootDir?: string) =>
     HARNESS_DRIVERS["claude-code"].prepareInvocation({
@@ -562,27 +514,21 @@ test("claude-code driver puts the harness root under RUNNER_TEMP in Actions and 
       const prepared = prepare(false);
       try {
         assert.ok(
-          prepared.isolatedHomeDir.startsWith(
-            `${runnerTemp}/automation-harness-`,
-          ),
+          prepared.isolatedHomeDir.startsWith(`${runnerTemp}/automation-harness-`),
           prepared.isolatedHomeDir,
         );
       } finally {
         prepared.cleanup();
       }
     });
-    withRunnerEnv(
-      { RUNNER_TEMP: "/srv/runner/_temp", GITHUB_ACTIONS: "true" },
-      () => {
-        assert.throws(
-          () => prepare(true, outside),
-          (error: unknown) =>
-            error instanceof SecurityGuardError &&
-            error.code === "HARNESS_TEMP_OUTSIDE_READ_BLOCK",
-        );
-        assert.deepEqual(fs.readdirSync(outside), []);
-      },
-    );
+    withRunnerEnv({ RUNNER_TEMP: "/srv/runner/_temp", GITHUB_ACTIONS: "true" }, () => {
+      assert.throws(
+        () => prepare(true, outside),
+        (error: unknown) =>
+          error instanceof SecurityGuardError && error.code === "HARNESS_TEMP_OUTSIDE_READ_BLOCK",
+      );
+      assert.deepEqual(fs.readdirSync(outside), []);
+    });
   } finally {
     fs.rmSync(runnerTemp, { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
@@ -602,14 +548,8 @@ test("the claude-code driver discloses maxTurns, timeoutMs, UTC timestamps, and 
   try {
     assert.equal(thorough.discloseLimits?.maxTurns, true);
     assert.equal(thorough.discloseLimits?.timeoutMs, 45 * 60_000);
-    assert.equal(
-      thorough.discloseLimits?.startedAt,
-      "2026-12-22T18:00:00.000Z",
-    );
-    assert.equal(
-      thorough.discloseLimits?.deadlineAt,
-      "2026-12-22T18:45:00.000Z",
-    );
+    assert.equal(thorough.discloseLimits?.startedAt, "2026-12-22T18:00:00.000Z");
+    assert.equal(thorough.discloseLimits?.deadlineAt, "2026-12-22T18:45:00.000Z");
     for (const pattern of [
       /\[execution-limits\]/u,
       /max_turns=40/u,

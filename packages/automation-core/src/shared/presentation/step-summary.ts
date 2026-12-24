@@ -70,25 +70,20 @@ const SEVERITY_BADGES: Readonly<Record<string, string>> = {
 /** Render a concise uppercase text badge for a stage or check outcome. */
 export function formatOutcomeBadge(outcome: string): string {
   const normalized = outcome.trim().toLowerCase();
-  return (
-    OUTCOME_BADGES[normalized] ?? sanitizeInlineText(outcome).toUpperCase()
-  );
+  return OUTCOME_BADGES[normalized] ?? sanitizeInlineText(outcome).toUpperCase();
 }
 
 /** Render a normalized severity badge string. */
 export function formatSeverityBadge(severity: string): string {
   const normalized = severity.trim().toLowerCase();
-  return (
-    SEVERITY_BADGES[normalized] ??
-    `[${sanitizeInlineText(severity).toUpperCase()}]`
-  );
+  return SEVERITY_BADGES[normalized] ?? `[${sanitizeInlineText(severity).toUpperCase()}]`;
 }
 
 /**
  * Pure 0-I/O GitHub Step Summary renderer for a single automation stage.
  * Callers persist the returned Markdown via runtime `writeStepSummary`.
  */
-export function formatStageStepSummary(input: StageStepSummaryInput): string {
+export function renderStageStepSummary(input: StageStepSummaryInput): string {
   const stageName = input.stage ?? input.stageId ?? "unknown";
   const outcomeValue = input.outcome ?? input.status ?? "unknown";
   const badge = formatOutcomeBadge(outcomeValue);
@@ -101,9 +96,7 @@ export function formatStageStepSummary(input: StageStepSummaryInput): string {
     metadataParts.push(`Findings: ${findingsCount}`);
   }
   if (input.durationMs !== undefined) {
-    metadataParts.push(
-      `Duration: ${Math.max(0, Math.round(input.durationMs))}ms`,
-    );
+    metadataParts.push(`Duration: ${Math.max(0, Math.round(input.durationMs))}ms`);
   }
   if (metadataParts.length > 0) {
     lines.push("", metadataParts.join(" | "));
@@ -114,8 +107,7 @@ export function formatStageStepSummary(input: StageStepSummaryInput): string {
   if (input.provenance !== undefined) {
     lines.push("", renderProvenanceLine(input.provenance));
   }
-  const linksLine =
-    input.links !== undefined ? renderLinksLine(input.links) : undefined;
+  const linksLine = input.links === undefined ? undefined : renderLinksLine(input.links);
   if (linksLine !== undefined) {
     lines.push("", linksLine);
   }
@@ -128,9 +120,7 @@ export function formatStageStepSummary(input: StageStepSummaryInput): string {
     );
   }
   if (input.detailsBody !== undefined && input.detailsBody.trim().length > 0) {
-    const openTag = shouldExpandStickyDetails(outcomeValue)
-      ? "<details open>"
-      : "<details>";
+    const openTag = shouldExpandStickyDetails(outcomeValue) ? "<details open>" : "<details>";
     lines.push(
       "",
       openTag,
@@ -144,13 +134,8 @@ export function formatStageStepSummary(input: StageStepSummaryInput): string {
   return normalizeEmDashes(lines.join("\n"));
 }
 
-/** Alias preserving expected caller naming for 0-I/O step summary rendering. */
-export const renderStageStepSummary = formatStageStepSummary;
-
 /** Render a concise Markdown table for a stacked-PR merge frontier evaluation. */
-export function formatFrontierStepSummary(
-  input: FrontierStepSummaryInput,
-): string {
+export function formatFrontierStepSummary(input: FrontierStepSummaryInput): string {
   const lines: string[] = [
     `### ${sanitizeInlineText(input.heading)}`,
     "",

@@ -3,7 +3,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
+
 import { CODEX_BOT_USER_ID, CODEX_BOT_USER_LOGIN } from "#automation-core";
+
 import { handleAwaitCodexFallback } from "./commands/codex-fallback-wait.ts";
 import { PR_VERDICT_COMMANDS } from "./commands/pr-verdicts.ts";
 
@@ -22,9 +24,10 @@ const CLEAN = {
 const SUMMARY = {
   id: 1,
   user: CODEX,
-  body: `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ${JSON.stringify(
-    { code_review: CLEAN, security_review: CLEAN },
-  )} -->`,
+  body: `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ${JSON.stringify({
+    code_review: CLEAN,
+    security_review: CLEAN,
+  })} -->`,
 };
 const FINDING = {
   user: CODEX,
@@ -32,9 +35,7 @@ const FINDING = {
   commit_id: HEAD_SHA,
   body: "<!-- codex-security-review-finding:v1 -->\n\n### \u{1F6E1}\uFE0F Codex Security Review\n\nA finding.",
 };
-const LIMIT = [
-  { leg: "primary", result: "failure", failureClass: "rate-limit" },
-];
+const LIMIT = [{ leg: "primary", result: "failure", failureClass: "rate-limit" }];
 const reduce = new Map(PR_VERDICT_COMMANDS).get("reduce-pr-verdicts");
 
 interface World {
@@ -79,10 +80,7 @@ async function runReview(t: TestContext, world: World) {
   );
   if (world.ownReview) {
     writeFileSync(
-      path.join(
-        dir,
-        "automation-structured-output-security-review-p01-primary-1.json",
-      ),
+      path.join(dir, "automation-structured-output-security-review-p01-primary-1.json"),
       JSON.stringify({
         partition_id: "p01",
         head_sha: HEAD_SHA,
@@ -121,9 +119,7 @@ async function runReview(t: TestContext, world: World) {
     warn: (message: string) => warnings.push(message),
   } as unknown as Parameters<typeof handleAwaitCodexFallback>[0];
   await handleAwaitCodexFallback(ctx);
-  const result = JSON.parse(
-    String(reduce?.(ctx).outputs?.["result-json"] ?? "{}"),
-  );
+  const result = JSON.parse(String(reduce?.(ctx).outputs?.["result-json"] ?? "{}"));
   return {
     reads,
     warnings,
@@ -142,17 +138,11 @@ for (const [name, world] of [
     "the next page of comments is on another host",
     { findings: [[], []], nextHost: "https://example.test" },
   ],
-  [
-    "there are more comments than are read",
-    { findings: Array.from({ length: 51 }, () => []) },
-  ],
+  ["there are more comments than are read", { findings: Array.from({ length: 51 }, () => []) }],
 ] as const) {
   test(`a sensitive change is on hold after a limit stop when ${name}`, async (t) => {
     const run = await runReview(t, world);
-    assert.deepEqual(
-      [run.code, run.security, run.outcome],
-      ["pass", "hold", "hold"],
-    );
+    assert.deepEqual([run.code, run.security, run.outcome], ["pass", "hold", "hold"]);
     assert.equal(run.codeCount, 0);
     assert.equal(
       run.warnings.length,
@@ -163,10 +153,7 @@ for (const [name, world] of [
 
 for (const [name, finding] of [
   ["no finding", undefined],
-  [
-    "a finding on another commit",
-    { ...FINDING, original_commit_id: "b".repeat(40) },
-  ],
+  ["a finding on another commit", { ...FINDING, original_commit_id: "b".repeat(40) }],
   [
     "a code finding",
     {
@@ -178,10 +165,7 @@ for (const [name, finding] of [
     "the marker from another account",
     { ...FINDING, user: { id: 5, login: "octocat", type: "User" } },
   ],
-  [
-    "the marker in a longer comment",
-    { ...FINDING, body: `Note\n${FINDING.body}` },
-  ],
+  ["the marker in a longer comment", { ...FINDING, body: `Note\n${FINDING.body}` }],
 ] as const) {
   test(`a sensitive change passes with a clean Codex review and ${name}`, async (t) => {
     const run = await runReview(t, { findings: [finding ? [finding] : []] });
@@ -268,10 +252,7 @@ test("an absent or non-boolean securityFindingOnHead fails closed on sensitive c
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const commentsFile = path.join(dir, "comments.json");
   writeFileSync(commentsFile, JSON.stringify([SUMMARY]));
-  const reduceDirect = (
-    securitySensitive: boolean,
-    codexFallback: Record<string, unknown>,
-  ) => {
+  const reduceDirect = (securitySensitive: boolean, codexFallback: Record<string, unknown>) => {
     const payloadFile = path.join(dir, "direct-payload.json");
     writeFileSync(
       payloadFile,
@@ -309,11 +290,7 @@ test("an absent or non-boolean securityFindingOnHead fails closed on sensitive c
   ]) {
     const sensitive = reduceDirect(true, codexFallback);
     assert.deepEqual(
-      [
-        sensitive.codeVerdict,
-        sensitive.securityVerdict,
-        sensitive.pipelineOutcome,
-      ],
+      [sensitive.codeVerdict, sensitive.securityVerdict, sensitive.pipelineOutcome],
       ["pass", "hold", "hold"],
     );
   }

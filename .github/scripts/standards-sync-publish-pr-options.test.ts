@@ -19,10 +19,7 @@ const { assertQuiet, fakeGithub, runPublish, withPrepared } =
       readonly outputs: Record<string, string>;
     }>;
     readonly withPrepared: (
-      fn: (
-        root: string,
-        prepared: { readonly target: string },
-      ) => Promise<void>,
+      fn: (root: string, prepared: { readonly target: string }) => Promise<void>,
     ) => Promise<void>;
   };
 

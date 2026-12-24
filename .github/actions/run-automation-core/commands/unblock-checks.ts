@@ -3,14 +3,10 @@
  */
 
 import { type CheckRunIR, isReviewVerdictCheck } from "#automation-core";
+
 import { asRecord, toCheckState } from "./auto-merge-snapshot.ts";
 
-/**
- * Order the evidence for `elideCiLog`, which keeps error lines and the last lines:
- * failures, then the job log, then the other annotations on a single line, so that
- * they cannot take the places of the end of the log.
- */
-export function extractRawLog(rec: Readonly<Record<string, unknown>>): string {
+function extractRawLog(rec: Readonly<Record<string, unknown>>): string {
   const parts: string[] = [];
   for (const value of [rec.excerpt, rec.logTail, rec.text, rec.summary]) {
     if (typeof value === "string" && value) parts.push(value);
@@ -41,9 +37,11 @@ export function extractRawLog(rec: Readonly<Record<string, unknown>>): string {
   parts.push(...failures);
   if (typeof rec.rawLog === "string" && rec.rawLog) parts.push(rec.rawLog);
   if (others.length > 0) {
-    parts.push(
-      `Other annotations: ${others.join(" | ")}`.replaceAll(/\s+/gu, " "),
+    const oneLineToSpareTheLogTail = `Other annotations: ${others.join(" | ")}`.replaceAll(
+      /\s+/gu,
+      " ",
     );
+    parts.push(oneLineToSpareTheLogTail);
   }
   return parts.join("\n");
 }
@@ -70,15 +68,13 @@ export function buildUnblockChecks(
         ? String(rec.url ?? rec.htmlUrl ?? rec.detailsUrl)
         : undefined;
     const source: CheckRunIR["source"] =
-      rec.source === "merge_group" || rec.source === "pr"
-        ? rec.source
-        : undefined;
+      rec.source === "merge_group" || rec.source === "pr" ? rec.source : undefined;
     checks.push({
       name,
       kind: rec.kind === "code-review-gate" ? "code-review-gate" : "check",
       state: toCheckState(rec.state ?? rec.conclusion),
       ...(url ? { url } : {}),
-      ...(source !== undefined ? { source } : {}),
+      ...(source === undefined ? {} : { source }),
     });
     const log = extractRawLog(rec);
     if (log) {
@@ -96,17 +92,14 @@ export function buildMergeGroupExtraContext(input: {
   readonly hasMergeGroupChecks: boolean;
 }): string | undefined {
   const isMergeGroup =
-    input.triggerEvent.toLowerCase() === "merge_group" ||
-    input.hasMergeGroupChecks;
+    input.triggerEvent.toLowerCase() === "merge_group" || input.hasMergeGroupChecks;
   if (!isMergeGroup) {
     return undefined;
   }
   const details: string[] = [];
   if (input.failedRunId) details.push(`run=${input.failedRunId}`);
-  if (input.failedHeadSha)
-    details.push(`mergeCommit=${input.failedHeadSha.slice(0, 12)}`);
-  if (input.mergeGroupBaseSha)
-    details.push(`base=${input.mergeGroupBaseSha.slice(0, 12)}`);
+  if (input.failedHeadSha) details.push(`mergeCommit=${input.failedHeadSha.slice(0, 12)}`);
+  if (input.mergeGroupBaseSha) details.push(`base=${input.mergeGroupBaseSha.slice(0, 12)}`);
   const meta = details.length > 0 ? ` (${details.join(", ")})` : "";
   return `Triggered from a merge_group failure${meta}. Failing checks tagged source: merge_group come from the merge queue test merge.`;
 }

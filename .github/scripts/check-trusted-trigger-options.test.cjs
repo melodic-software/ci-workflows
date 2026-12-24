@@ -44,9 +44,7 @@ const ISSUE_FIELDS = {
 
 async function runMain({ event, rerunner, env = {}, remoteConfig = {} }) {
   const { main } = await import(
-    pathToFileURL(
-      path.join(ACTIONS, "check-trusted-trigger", "check-trusted-trigger.mjs"),
-    ).href
+    pathToFileURL(path.join(ACTIONS, "check-trusted-trigger", "check-trusted-trigger.mjs")).href
   );
   const dir = makeTemporaryDirectory("ctt-options-");
   const at = (name) => path.join(dir, name);
@@ -107,14 +105,8 @@ test("the app field name resolves from options-json, payload-file, automation.js
     }),
     "ok",
   );
-  assert.equal(
-    await runMain({ ...field, env: { OPTIONS_PAYLOAD_FILE: payload } }),
-    "ok",
-  );
-  assert.equal(
-    await runMain({ ...field, env: { GITHUB_WORKSPACE: dir } }),
-    "ok",
-  );
+  assert.equal(await runMain({ ...field, env: { OPTIONS_PAYLOAD_FILE: payload } }), "ok");
+  assert.equal(await runMain({ ...field, env: { GITHUB_WORKSPACE: dir } }), "ok");
   assert.equal(await runMain({ ...field, remoteConfig: config }), "ok");
   assert.equal(await runMain(field), "untrusted-actor");
   assert.equal(
@@ -135,14 +127,8 @@ test("a whitespace-only app field variable falls through to the configured optio
   const blankName = { APP_FIELD_NAME: " " };
   const blankOption = { APP_FIELD_OPTION_NAME: "\t " };
 
-  assert.equal(
-    await runMain({ ...field, env: { OPTIONS_JSON, ...blankName } }),
-    "ok",
-  );
-  assert.equal(
-    await runMain({ ...field, env: { OPTIONS_JSON, ...blankOption } }),
-    "ok",
-  );
+  assert.equal(await runMain({ ...field, env: { OPTIONS_JSON, ...blankName } }), "ok");
+  assert.equal(await runMain({ ...field, env: { OPTIONS_JSON, ...blankOption } }), "ok");
   assert.equal(
     await runMain({
       ...field,
@@ -163,14 +149,8 @@ test("a lanes App field event admits a human re-runner and refuses denied and un
     env: { OPTIONS_JSON: JSON.stringify(FIELD_OPTIONS) },
   };
   assert.equal(await runMain({ ...field, rerunner: HUMAN }), "ok");
-  assert.equal(
-    await runMain({ ...field, rerunner: DENIED }),
-    "untrusted-rerunner",
-  );
-  assert.equal(
-    await runMain({ ...field, rerunner: 999901 }),
-    "untrusted-rerunner",
-  );
+  assert.equal(await runMain({ ...field, rerunner: DENIED }), "untrusted-rerunner");
+  assert.equal(await runMain({ ...field, rerunner: 999901 }), "untrusted-rerunner");
 });
 
 test("a push checks only who started the run, not the sender", async () => {

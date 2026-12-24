@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { Ajv2020 } from "ajv/dist/2020.js";
+import { compileSchemaFromFile } from "#automation-core/runtime";
+
 import { executeCommandAsync } from "./cli.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -13,15 +14,8 @@ function makeTempDir(prefix: string): string {
   return mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-function createSchemaValidator(schemaFile: string): (data: unknown) => boolean {
-  const ajv = new Ajv2020({ allErrors: true, strict: false });
-  ajv.addFormat("uri", /^https?:\/\/\S+$/u);
-  ajv.addFormat("date-time", /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/u);
-  const schema = JSON.parse(
-    readFileSync(path.join(REPO_ROOT, "schemas/v1", schemaFile), "utf8"),
-  ) as Record<string, unknown>;
-  return ajv.compile(schema);
-}
+const compileSchema = (schemaFile: string) =>
+  compileSchemaFromFile(path.join(REPO_ROOT, "schemas/v1", schemaFile));
 
 function readJsonl(file: string): Record<string, unknown>[] {
   return readFileSync(file, "utf8")
@@ -44,8 +38,7 @@ interface SpanRecord {
 }
 
 function spanAttributes(record: Record<string, unknown> | undefined) {
-  const span = (record as SpanRecord | undefined)?.resourceSpans[0]
-    ?.scopeSpans[0]?.spans[0];
+  const span = (record as SpanRecord | undefined)?.resourceSpans[0]?.scopeSpans[0]?.spans[0];
   return new Map(span?.attributes.map(({ key, value }) => [key, value]));
 }
 
@@ -129,10 +122,8 @@ test("emit-telemetry round-trips usage, costUsd, turns, maxTurns, models, and sa
       },
     });
 
-    const validateSpan = createSchemaValidator("otel-span.schema.json");
-    const validateLifecycle = createSchemaValidator(
-      "lifecycle-event.schema.json",
-    );
+    const validateSpan = compileSchema("otel-span.schema.json");
+    const validateLifecycle = compileSchema("lifecycle-event.schema.json");
 
     const otelRecords = readJsonl(otelOutputFile);
     assert.equal(otelRecords.length, 2);
@@ -161,10 +152,9 @@ test("emit-telemetry round-trips usage, costUsd, turns, maxTurns, models, and sa
     assert.deepEqual(spanAttrs.get("gen_ai.usage.cache_read_input_tokens"), {
       intValue: "8000",
     });
-    assert.deepEqual(
-      spanAttrs.get("gen_ai.usage.cache_creation_input_tokens"),
-      { intValue: "1500" },
-    );
+    assert.deepEqual(spanAttrs.get("gen_ai.usage.cache_creation_input_tokens"), {
+      intValue: "1500",
+    });
 
     const [lifecycleEvent] = readJsonl(lifecycleOutputFile);
     assert.ok(lifecycleEvent);
@@ -200,10 +190,7 @@ test("emit-telemetry round-trips usage, costUsd, turns, maxTurns, models, and sa
     });
     const [secretEvent] = readJsonl(secretLifecycleFile);
     assert.ok(secretEvent);
-    assert.equal(
-      (secretEvent.dispatchMetadata as Record<string, unknown>).credential,
-      "redacted",
-    );
+    assert.equal((secretEvent.dispatchMetadata as Record<string, unknown>).credential, "redacted");
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -219,10 +206,7 @@ test("report-harness-problems reads run-result.v1.json and publishes only a coun
     writeFileSync(
       runResultFile,
       JSON.stringify({
-        harnessProblems: [
-          `curl failed with ${leakedToken}`,
-          "bwrap denied /tmp",
-        ],
+        harnessProblems: [`curl failed with ${leakedToken}`, "bwrap denied /tmp"],
       }),
       "utf8",
     );
@@ -250,19 +234,14 @@ test("report-harness-problems reads run-result.v1.json and publishes only a coun
         stopReason: "max-turns",
         harnessProblemsCount: 2,
         effort: "high",
-        harnessProblems: [
-          `curl failed with ${leakedToken}`,
-          "bwrap denied /tmp",
-        ],
+        harnessProblems: [`curl failed with ${leakedToken}`, "bwrap denied /tmp"],
         otelOutputFile,
         lifecycleOutputFile,
       },
     });
 
-    const validateSpan = createSchemaValidator("otel-span.schema.json");
-    const validateLifecycle = createSchemaValidator(
-      "lifecycle-event.schema.json",
-    );
+    const validateSpan = compileSchema("otel-span.schema.json");
+    const validateLifecycle = compileSchema("lifecycle-event.schema.json");
     const [spanRecord, lifecycleRecord] = readJsonl(otelOutputFile);
     assert.equal(validateSpan(spanRecord), true);
     assert.equal(validateLifecycle(lifecycleRecord), true);

@@ -7,6 +7,7 @@ import {
   FILE_SCOPED_STATIC_ANALYSIS_TOOLS,
   requireStaticAnalysisExclusions,
 } from "#automation-core/config";
+
 import { parseOptionsObject } from "../../scripts/merge-action-options.mts";
 import { listRepoFiles } from "../check-static-analysis/tools/git-snapshots.mjs";
 import { isOnBaseBranch, readBaseDocument } from "./base-document.ts";
@@ -18,6 +19,7 @@ import {
   strictestSettings,
   writeExclusions,
 } from "./strictest-settings.ts";
+import { describeUnexplainedSwitches, listUnexplainedSwitches } from "./unexplained-switches.ts";
 import { settingsForEvent } from "./whole-repository-events.ts";
 
 const RUNNER_POLICY_FILE = ".github/runner-policy.json";
@@ -41,6 +43,7 @@ export interface ResolvedRunChecks {
   readonly baseSource: string;
   readonly baseWarning: string;
   readonly removedConfigs: readonly RemovedConfig[];
+  readonly unexplainedSwitches: readonly string[];
 }
 
 interface RemovedConfig {
@@ -179,14 +182,7 @@ const STRING_DEFAULTS: Readonly<Record<string, string>> = {
 
 const VALID_COMMENT_LINT_SCOPES = new Set(["diff", "repo"]);
 const POWERSHELL_SCRIPT = /\.psm?1$/iu;
-const SKIP_SCAN_DIRS = new Set([
-  ".git",
-  "node_modules",
-  ".work",
-  "dist",
-  "bin",
-  "obj",
-]);
+const SKIP_SCAN_DIRS = new Set([".git", "node_modules", ".work", "dist", "bin", "obj"]);
 
 function hasMatchingFile(
   dir: string,
@@ -226,22 +222,13 @@ function detectOptionalRepoCodeCheck(rootDir: string, key: string): boolean {
   }
   switch (key) {
     case "shfmt":
-      return hasMatchingFile(
-        rootDir,
-        (name) => name.endsWith(".sh") || name.endsWith(".bash"),
-        3,
-      );
+      return hasMatchingFile(rootDir, (name) => name.endsWith(".sh") || name.endsWith(".bash"), 3);
     case "psscriptanalyzer":
-      return listRepoFiles(rootDir).some((file) =>
-        POWERSHELL_SCRIPT.test(file),
-      );
+      return listRepoFiles(rootDir).some((file) => POWERSHELL_SCRIPT.test(file));
     case "dotnet-format":
       return hasMatchingFile(
         rootDir,
-        (name) =>
-          name.endsWith(".sln") ||
-          name.endsWith(".slnx") ||
-          name.endsWith(".csproj"),
+        (name) => name.endsWith(".sln") || name.endsWith(".slnx") || name.endsWith(".csproj"),
         2,
       );
     default:
@@ -278,9 +265,7 @@ function normalizeKey(rawKey: string): string {
   return aliased;
 }
 
-function normalizeObjectKeys(
-  raw: Readonly<Record<string, unknown>>,
-): Record<string, unknown> {
+function normalizeObjectKeys(raw: Readonly<Record<string, unknown>>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(raw)) {
     if (value === undefined || value === null) continue;
@@ -315,10 +300,7 @@ function coerceString(value: unknown, label: string): string {
 }
 
 function coerceCommentLintScope(value: unknown, label: string): string {
-  if (
-    typeof value === "string" &&
-    VALID_COMMENT_LINT_SCOPES.has(value.trim())
-  ) {
+  if (typeof value === "string" && VALID_COMMENT_LINT_SCOPES.has(value.trim())) {
     return value.trim();
   }
   throw new Error(`${label} must be diff or repo`);
@@ -335,11 +317,7 @@ function coerceCommentLintMaxFindings(value: unknown, label: string): string {
   throw new Error(`${label} must be a non-negative integer or empty string`);
 }
 
-function coerceGlobList(
-  value: unknown,
-  separator: string,
-  label: string,
-): string {
+function coerceGlobList(value: unknown, separator: string, label: string): string {
   if (typeof value === "string") return value.trim();
   if (Array.isArray(value) && value.every((item) => typeof item === "string")) {
     return value
@@ -399,10 +377,7 @@ function applyAutomationStaticAnalysis(
     if (typeof entry.enabled === "boolean") {
       layer[key] = entry.enabled;
     }
-    if (
-      typeof entry.mode === "string" &&
-      VALID_MODES.has(entry.mode as CheckMode)
-    ) {
+    if (typeof entry.mode === "string" && VALID_MODES.has(entry.mode as CheckMode)) {
       layer[`${key}-mode`] = entry.mode;
     }
     if (key === "biome" && typeof entry.includePlugins === "boolean") {
@@ -422,7 +397,11 @@ function extractAutomationLayer(
   applyAutomationTools(checks, layer);
   applyAutomationStaticAnalysis(checks, layer);
   if (isRecord(checks.runChecks)) {
-    Object.assign(layer, normalizeObjectKeys(checks.runChecks));
+    const switches = Object.entries(checks.runChecks).map(([key, value]) => [
+      key,
+      isRecord(value) ? value.enabled : value,
+    ]);
+    Object.assign(layer, normalizeObjectKeys(Object.fromEntries(switches)));
   }
   delete layer["policy-ratchets-mode"];
   return layer;
@@ -477,11 +456,7 @@ function resolveModeOption(key: string, layers: ResolutionLayers): CheckMode {
   return "auto";
 }
 
-function resolveStringOption(
-  key: string,
-  defaultValue: string,
-  layers: ResolutionLayers,
-): string {
+function resolveStringOption(key: string, defaultValue: string, layers: ResolutionLayers): string {
   if (Object.hasOwn(layers.options, key)) {
     return coerceString(layers.options[key], `options-json "${key}"`);
   }
@@ -491,24 +466,12 @@ function resolveStringOption(
   return defaultValue;
 }
 
-function resolveGlobOption(
-  key: string,
-  separator: string,
-  layers: ResolutionLayers,
-): string {
+function resolveGlobOption(key: string, separator: string, layers: ResolutionLayers): string {
   if (Object.hasOwn(layers.options, key)) {
-    return coerceGlobList(
-      layers.options[key],
-      separator,
-      `options-json "${key}"`,
-    );
+    return coerceGlobList(layers.options[key], separator, `options-json "${key}"`);
   }
   if (Object.hasOwn(layers.automation, key)) {
-    return coerceGlobList(
-      layers.automation[key],
-      separator,
-      `automation.json "${key}"`,
-    );
+    return coerceGlobList(layers.automation[key], separator, `automation.json "${key}"`);
   }
   return "";
 }
@@ -517,10 +480,7 @@ function resolveExclusions(tool: string, layers: ResolutionLayers): string {
   const key = `${tool}-exclude`;
   if (Object.hasOwn(layers.options, key)) {
     return writeExclusions(
-      requireStaticAnalysisExclusions(
-        layers.options[key],
-        `options-json "${key}"`,
-      ),
+      requireStaticAnalysisExclusions(layers.options[key], `options-json "${key}"`),
     );
   }
   if (Object.hasOwn(layers.automation, key)) {
@@ -555,8 +515,7 @@ function resolveMarkdownGlobs(layers: ResolutionLayers): {
       'options-json "markdown-extra-globs"',
     );
     return {
-      markdownGlobs:
-        extra === "" ? BASE_MARKDOWN_GLOB : `${BASE_MARKDOWN_GLOB} ${extra}`,
+      markdownGlobs: extra === "" ? BASE_MARKDOWN_GLOB : `${BASE_MARKDOWN_GLOB} ${extra}`,
       markdownExtraGlobs: extra,
     };
   }
@@ -577,18 +536,14 @@ function resolveMarkdownGlobs(layers: ResolutionLayers): {
       'automation.json "markdown-extra-globs"',
     );
     return {
-      markdownGlobs:
-        extra === "" ? BASE_MARKDOWN_GLOB : `${BASE_MARKDOWN_GLOB} ${extra}`,
+      markdownGlobs: extra === "" ? BASE_MARKDOWN_GLOB : `${BASE_MARKDOWN_GLOB} ${extra}`,
       markdownExtraGlobs: extra,
     };
   }
   return { markdownGlobs: BASE_MARKDOWN_GLOB, markdownExtraGlobs: "" };
 }
 
-function buildStaticAnalysisOptionsJson(
-  settings: Settings,
-  tools: readonly string[],
-): string {
+function buildStaticAnalysisOptionsJson(settings: Settings, tools: readonly string[]): string {
   const payload: Record<string, string> = {
     tools: tools.join(","),
     "biome-include-plugins": settings["biome-include-plugins"] ?? "false",
@@ -614,10 +569,7 @@ function resolveSettings(
 
   for (const [key, defaultValue] of Object.entries(BOOLEAN_DEFAULTS)) {
     let effectiveDefault = defaultValue;
-    if (
-      key === "managed-files-guard" &&
-      isEnabledFlag(params.runManagedFilesGuard)
-    ) {
+    if (key === "managed-files-guard" && isEnabledFlag(params.runManagedFilesGuard)) {
       effectiveDefault = true;
     }
     if (key === "zizmor" && isEnabledFlag(params.runZizmor)) {
@@ -628,8 +580,7 @@ function resolveSettings(
 
   for (const key of OPTIONAL_REPO_CODE_CHECKS) {
     const resolved =
-      Object.hasOwn(layers.options, key) ||
-      Object.hasOwn(layers.automation, key)
+      Object.hasOwn(layers.options, key) || Object.hasOwn(layers.automation, key)
         ? resolveBooleanOption(key, false, layers)
         : detectedChecks.has(key);
     settings[key] = String(resolved);
@@ -645,24 +596,15 @@ function resolveSettings(
       settings[key] = Object.hasOwn(layers.options, key)
         ? coerceCommentLintScope(layers.options[key], `options-json "${key}"`)
         : Object.hasOwn(layers.automation, key)
-          ? coerceCommentLintScope(
-              layers.automation[key],
-              `automation.json "${key}"`,
-            )
+          ? coerceCommentLintScope(layers.automation[key], `automation.json "${key}"`)
           : defaultValue;
       continue;
     }
     if (key === "comment-lint-max-findings") {
       settings[key] = Object.hasOwn(layers.options, key)
-        ? coerceCommentLintMaxFindings(
-            layers.options[key],
-            `options-json "${key}"`,
-          )
+        ? coerceCommentLintMaxFindings(layers.options[key], `options-json "${key}"`)
         : Object.hasOwn(layers.automation, key)
-          ? coerceCommentLintMaxFindings(
-              layers.automation[key],
-              `automation.json "${key}"`,
-            )
+          ? coerceCommentLintMaxFindings(layers.automation[key], `automation.json "${key}"`)
           : defaultValue;
       continue;
     }
@@ -677,8 +619,7 @@ function resolveSettings(
   settings["markdown-globs"] = markdownGlobs;
   settings["markdown-extra-globs"] = markdownExtraGlobs;
   settings["shell-globs"] = resolveGlobOption("shell-globs", "\n", layers);
-  settings["typos-paths"] =
-    settings["typos-paths"]?.trim() || DEFAULT_TYPOS_PATHS;
+  settings["typos-paths"] = settings["typos-paths"]?.trim() || DEFAULT_TYPOS_PATHS;
   return settings;
 }
 
@@ -697,8 +638,7 @@ function deriveJobOutputs(settings: Settings): Record<string, string> {
     shellcheckPayload["extra-globs"] = settings["shell-globs"];
   }
   if (settings["shell-extra-exclude-codes"]) {
-    shellcheckPayload["extra-exclude-codes"] =
-      settings["shell-extra-exclude-codes"];
+    shellcheckPayload["extra-exclude-codes"] = settings["shell-extra-exclude-codes"];
   }
 
   const inRepoCodeJob = (check: string) => REPO_CODE_CHECKS.includes(check);
@@ -707,15 +647,11 @@ function deriveJobOutputs(settings: Settings): Record<string, string> {
   return {
     "shellcheck-options-json": JSON.stringify(shellcheckPayload),
     "typos-options-json": JSON.stringify(typosOptions(settings)),
-    "editorconfig-exclude": listEntries(
-      settings["editorconfig-exclude"] ?? "",
-    ).join("|"),
+    "editorconfig-exclude": listEntries(settings["editorconfig-exclude"] ?? "").join("|"),
     "needs-standards": readsStandards(
       STANDARDS_READING_CHECKS.filter((check) => !inRepoCodeJob(check)),
     ),
-    "repo-code-needs-standards": readsStandards(
-      STANDARDS_READING_CHECKS.filter(inRepoCodeJob),
-    ),
+    "repo-code-needs-standards": readsStandards(STANDARDS_READING_CHECKS.filter(inRepoCodeJob)),
     "osv-scanner-options-json": buildStaticAnalysisOptionsJson(
       settings,
       STATIC_ANALYSIS_TOOLS.filter((tool) => !inRepoCodeJob(tool)),
@@ -807,9 +743,7 @@ function resolveBaseSettings(
   };
 }
 
-export function resolveRunChecks(
-  params: ResolveRunChecksParams = {},
-): ResolvedRunChecks {
+export function resolveRunChecks(params: ResolveRunChecksParams = {}): ResolvedRunChecks {
   const rootDir = path.resolve(params.rootDir ?? process.cwd());
   const options = parseJsonLayer(params.optionsJson, "options-json", true);
   const configPath =
@@ -818,16 +752,13 @@ export function resolveRunChecks(
       : (params.configPath ?? "")
     ).trim() || "automation.json";
   const detectedChecks = new Set<string>(
-    OPTIONAL_REPO_CODE_CHECKS.filter((key) =>
-      detectOptionalRepoCodeCheck(rootDir, key),
-    ),
+    OPTIONAL_REPO_CODE_CHECKS.filter((key) => detectOptionalRepoCodeCheck(rootDir, key)),
   );
   const settingsFrom: SettingsFromLayer = (automation) =>
     resolveSettings({ options, automation }, detectedChecks, params);
 
-  const head = settingsFrom(
-    extractAutomationLayer(loadAutomationDocument(rootDir, configPath)),
-  );
+  const document = loadAutomationDocument(rootDir, configPath);
+  const head = settingsFrom(extractAutomationLayer(document));
   const baseRef = (params.baseRef ?? "").trim();
   const base =
     baseRef === ""
@@ -863,6 +794,7 @@ export function resolveRunChecks(
     baseSource: base?.source ?? "",
     baseWarning: base?.warning ?? "",
     removedConfigs,
+    unexplainedSwitches: listUnexplainedSwitches(document),
   };
 }
 
@@ -872,9 +804,7 @@ export function resolveRunChecksOptions(
   return resolveRunChecks(params).outputs;
 }
 
-export function formatGithubOutput(
-  outputs: Readonly<Record<string, string>>,
-): string {
+export function formatGithubOutput(outputs: Readonly<Record<string, string>>): string {
   const chunks: string[] = [];
   for (const [key, value] of Object.entries(outputs)) {
     if (value.includes("\n") || value.includes("\r")) {
@@ -893,10 +823,7 @@ export function formatGithubOutput(
 }
 
 function annotate(level: "notice" | "warning" | "error", text: string): void {
-  const data = text
-    .replaceAll("%", "%25")
-    .replaceAll("\r", "%0D")
-    .replaceAll("\n", "%0A");
+  const data = text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
   process.stderr.write(`::${level}::resolve-run-checks-options: ${data}\n`);
 }
 
@@ -915,6 +842,11 @@ function reportBaseSettings(resolved: ResolvedRunChecks): void {
   );
 }
 
+function reportUnexplainedSwitches(settings: readonly string[]): void {
+  if (settings.length === 0) return;
+  annotate("warning", describeUnexplainedSwitches(settings));
+}
+
 function main(): void {
   const resolved = resolveRunChecks({
     rootDir: process.env.GITHUB_WORKSPACE || process.cwd(),
@@ -927,6 +859,7 @@ function main(): void {
     eventName: process.env.GITHUB_EVENT_NAME || "",
   });
   reportBaseSettings(resolved);
+  reportUnexplainedSwitches(resolved.unexplainedSwitches);
   const formatted = formatGithubOutput(resolved.outputs);
   if (process.env.GITHUB_OUTPUT) {
     fs.appendFileSync(process.env.GITHUB_OUTPUT, formatted, "utf8");
@@ -935,10 +868,7 @@ function main(): void {
   }
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
     main();
   } catch (error) {

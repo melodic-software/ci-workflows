@@ -10,6 +10,7 @@ import type {
   SecurityReviewFileInput,
   StageLegOutcomeInput,
 } from "#automation-core";
+
 import { asRecord } from "./auto-merge-snapshot.ts";
 import { toStrings } from "./payload.ts";
 
@@ -31,8 +32,7 @@ export function normalizePrFiles(raw: unknown): readonly NormalizedPrFile[] {
     if (!filename) continue;
     const additions = typeof rec.additions === "number" ? rec.additions : 0;
     const deletions = typeof rec.deletions === "number" ? rec.deletions : 0;
-    const changes =
-      typeof rec.changes === "number" ? rec.changes : additions + deletions;
+    const changes = typeof rec.changes === "number" ? rec.changes : additions + deletions;
     files.push({
       filename,
       ...(typeof rec.status === "string" && rec.status.trim() !== ""
@@ -44,24 +44,19 @@ export function normalizePrFiles(raw: unknown): readonly NormalizedPrFile[] {
       ...(typeof rec.oldFilename === "string" || rec.oldFilename === null
         ? { oldFilename: rec.oldFilename }
         : {}),
-      ...(typeof rec.previousFilename === "string" ||
-      rec.previousFilename === null
+      ...(typeof rec.previousFilename === "string" || rec.previousFilename === null
         ? { previousFilename: rec.previousFilename }
         : {}),
       ...(typeof rec.oldMode === "string" ? { oldMode: rec.oldMode } : {}),
       ...(typeof rec.newMode === "string" ? { newMode: rec.newMode } : {}),
       ...(typeof rec.isBinary === "boolean" ? { isBinary: rec.isBinary } : {}),
-      ...(typeof rec.isSubmodule === "boolean"
-        ? { isSubmodule: rec.isSubmodule }
-        : {}),
+      ...(typeof rec.isSubmodule === "boolean" ? { isSubmodule: rec.isSubmodule } : {}),
     });
   }
   return files;
 }
 
-export function normalizeOpenPrList(
-  raw: unknown,
-): readonly OpenPrChangedFiles[] {
+export function normalizeOpenPrList(raw: unknown): readonly OpenPrChangedFiles[] {
   if (!Array.isArray(raw)) return [];
   const list: OpenPrChangedFiles[] = [];
   for (const item of raw) {
@@ -79,9 +74,7 @@ export function normalizeOpenPrList(
   return list;
 }
 
-export function normalizeLegOutcomes(
-  raw: unknown,
-): readonly StageLegOutcomeInput[] {
+export function normalizeLegOutcomes(raw: unknown): readonly StageLegOutcomeInput[] {
   if (!Array.isArray(raw)) return [];
   const list: StageLegOutcomeInput[] = [];
   for (const item of raw) {
@@ -92,24 +85,16 @@ export function normalizeLegOutcomes(
     list.push({
       leg,
       ...(typeof rec.result === "string" ? { result: rec.result } : {}),
-      ...(typeof rec.failureClass === "string"
-        ? { failureClass: rec.failureClass }
-        : {}),
-      ...(typeof rec.laneClass === "string"
-        ? { laneClass: rec.laneClass }
-        : {}),
+      ...(typeof rec.failureClass === "string" ? { failureClass: rec.failureClass } : {}),
+      ...(typeof rec.laneClass === "string" ? { laneClass: rec.laneClass } : {}),
       ...(typeof rec.handoff === "boolean" ? { handoff: rec.handoff } : {}),
-      ...(typeof rec.handoffReason === "string"
-        ? { handoffReason: rec.handoffReason }
-        : {}),
+      ...(typeof rec.handoffReason === "string" ? { handoffReason: rec.handoffReason } : {}),
     });
   }
   return list;
 }
 
-export function normalizeCodexComments(
-  raw: unknown,
-): readonly CodexCommentInput[] {
+export function normalizeCodexComments(raw: unknown): readonly CodexCommentInput[] {
   if (!Array.isArray(raw)) return [];
   const list: CodexCommentInput[] = [];
   for (const item of raw) {
@@ -117,9 +102,7 @@ export function normalizeCodexComments(
     if (rec === null) continue;
     const userObj = asRecord(rec.user);
     list.push({
-      ...(typeof rec.id === "number" || typeof rec.id === "string"
-        ? { id: rec.id }
-        : {}),
+      ...(typeof rec.id === "number" || typeof rec.id === "string" ? { id: rec.id } : {}),
       ...(userObj
         ? {
             user: {
@@ -129,15 +112,9 @@ export function normalizeCodexComments(
             },
           }
         : {}),
-      ...(typeof rec.body === "string" || rec.body === null
-        ? { body: rec.body }
-        : {}),
-      ...(typeof rec.created_at === "string"
-        ? { created_at: rec.created_at }
-        : {}),
-      ...(typeof rec.updated_at === "string"
-        ? { updated_at: rec.updated_at }
-        : {}),
+      ...(typeof rec.body === "string" || rec.body === null ? { body: rec.body } : {}),
+      ...(typeof rec.created_at === "string" ? { created_at: rec.created_at } : {}),
+      ...(typeof rec.updated_at === "string" ? { updated_at: rec.updated_at } : {}),
     });
   }
   return list;
@@ -189,26 +166,16 @@ export function buildDegradationInput(
         payload.automationOff ??
         payload.automationLanesOff,
     ),
-    codeReviewDisabled: Boolean(
-      rawDeg.codeReviewDisabled ?? payload.codeReviewDisabled,
-    ),
+    codeReviewDisabled: Boolean(rawDeg.codeReviewDisabled ?? payload.codeReviewDisabled),
     securityReviewDisabled: Boolean(
       rawDeg.securityReviewDisabled ?? payload.securityReviewDisabled,
     ),
-    codeProviderDisabled: Boolean(
-      rawDeg.codeProviderDisabled ?? payload.codeProviderDisabled,
-    ),
+    codeProviderDisabled: Boolean(rawDeg.codeProviderDisabled ?? payload.codeProviderDisabled),
     securityProviderDisabled: Boolean(
       rawDeg.securityProviderDisabled ?? payload.securityProviderDisabled,
     ),
-    specProviderDisabled: Boolean(
-      rawDeg.specProviderDisabled ?? payload.specProviderDisabled,
-    ),
-    codexProviderDisabled: Boolean(
-      rawDeg.codexProviderDisabled ?? payload.codexProviderDisabled,
-    ),
-    specLegOutcomes: normalizeLegOutcomes(
-      rawDeg.specLegOutcomes ?? payload.specLegOutcomes,
-    ),
+    specProviderDisabled: Boolean(rawDeg.specProviderDisabled ?? payload.specProviderDisabled),
+    codexProviderDisabled: Boolean(rawDeg.codexProviderDisabled ?? payload.codexProviderDisabled),
+    specLegOutcomes: normalizeLegOutcomes(rawDeg.specLegOutcomes ?? payload.specLegOutcomes),
   };
 }

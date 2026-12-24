@@ -37,15 +37,8 @@ function verifyPartitionsAndOutcomes(
       );
     }
     const expectedPayload = computePartitionPayloadHash(receipt);
-    const expectedChain = computeChainDigest(
-      "execution",
-      receipt.previousDigest,
-      expectedPayload,
-    );
-    if (
-      receipt.payloadHash !== expectedPayload ||
-      receipt.chainDigest !== expectedChain
-    ) {
+    const expectedChain = computeChainDigest("execution", receipt.previousDigest, expectedPayload);
+    if (receipt.payloadHash !== expectedPayload || receipt.chainDigest !== expectedChain) {
       errors.push(
         `Partition "${receipt.partitionId}" receipt SHA-256 digest mismatch (tampered execution receipt)`,
       );
@@ -55,14 +48,10 @@ function verifyPartitionsAndOutcomes(
         errors.push(`Mutant "${outcome.mutantId}" failed restore check`);
       }
       if (!knownMutantIds.has(outcome.mutantId)) {
-        errors.push(
-          `Execution receipt references unknown mutant "${outcome.mutantId}"`,
-        );
+        errors.push(`Execution receipt references unknown mutant "${outcome.mutantId}"`);
       }
       if (seenOutcomes.has(outcome.mutantId)) {
-        errors.push(
-          `Duplicate execution outcome recorded for mutant "${outcome.mutantId}"`,
-        );
+        errors.push(`Duplicate execution outcome recorded for mutant "${outcome.mutantId}"`);
       }
       seenOutcomes.add(outcome.mutantId);
     }
@@ -70,9 +59,7 @@ function verifyPartitionsAndOutcomes(
 
   for (const expectedPartitionId of input.expectedPartitionIds ?? []) {
     if (!seenPartitions.has(expectedPartitionId)) {
-      errors.push(
-        `Missing execution receipt for partition "${expectedPartitionId}"`,
-      );
+      errors.push(`Missing execution receipt for partition "${expectedPartitionId}"`);
     }
   }
 
@@ -114,10 +101,7 @@ export function verifyMutationChain(
   const partitionDigests = [...input.partitionReceipts]
     .sort((a, b) => a.partitionIndex - b.partitionIndex)
     .map((r) => r.chainDigest);
-  const expectedMergePayload = computeMergePayloadHash(
-    partitionDigests,
-    input.mergeReceipt,
-  );
+  const expectedMergePayload = computeMergePayloadHash(partitionDigests, input.mergeReceipt);
   const expectedMergeChain = computeChainDigest(
     "merge",
     partitionDigests.join(","),
@@ -127,15 +111,12 @@ export function verifyMutationChain(
     !input.mergeReceipt.allPartitionsGitDiffClean ||
     input.mergeReceipt.payloadHash !== expectedMergePayload ||
     input.mergeReceipt.chainDigest !== expectedMergeChain ||
-    JSON.stringify(input.mergeReceipt.previousDigests) !==
-      JSON.stringify(partitionDigests)
+    JSON.stringify(input.mergeReceipt.previousDigests) !== JSON.stringify(partitionDigests)
   ) {
     errors.push("Merged execution receipt SHA-256 verification failed");
   }
 
-  const expectedClassPayload = computeClassificationPayloadHash(
-    input.classifiedSurvivors,
-  );
+  const expectedClassPayload = computeClassificationPayloadHash(input.classifiedSurvivors);
   const expectedClassChain = computeChainDigest(
     "classification",
     input.mergeReceipt.chainDigest,

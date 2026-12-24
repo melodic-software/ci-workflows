@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import { CODEX_BOT_USER_ID, CODEX_BOT_USER_LOGIN } from "#automation-core";
+
 import { handleAwaitCodexFallback } from "./commands/codex-fallback-wait.ts";
 
 const HEAD_SHA = "a".repeat(40);
@@ -102,16 +104,8 @@ for (const [name, user, wrap] of [
     { id: CODEX_BOT_USER_ID, login: CODEX_BOT_USER_LOGIN, type: "Bot" },
     (body: string) => body,
   ],
-  [
-    "our bot, as part of a longer comment",
-    OUR_BOT,
-    (b: string) => `Note\n${b}`,
-  ],
-  [
-    "our bot, for another commit",
-    OUR_BOT,
-    (body: string) => body.replace(HEAD_SHA, OTHER_SHA),
-  ],
+  ["our bot, as part of a longer comment", OUR_BOT, (b: string) => `Note\n${b}`],
+  ["our bot, for another commit", OUR_BOT, (body: string) => body.replace(HEAD_SHA, OTHER_SHA)],
 ] as const) {
   test(`request text from ${name} isn't our request`, async () => {
     const { posted } = await runWait([

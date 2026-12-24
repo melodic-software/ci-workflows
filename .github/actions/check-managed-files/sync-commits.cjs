@@ -3,16 +3,14 @@
 const { createRetry } = require("./retry.cjs");
 
 const SYNC_BOT = "melodic-standards-sync[bot]";
-const SYNC_BOT_EMAIL =
-  "300666570+melodic-standards-sync[bot]@users.noreply.github.com";
+const SYNC_BOT_EMAIL = "300666570+melodic-standards-sync[bot]@users.noreply.github.com";
 const GITHUB_COMMITTER = "web-flow";
 const DEPENDABOT_ID = 49699333;
 const WEB_FLOW_ID = 19864447;
 // pulls/{n}/commits lists at most 250 commits, so a list that long may be cut:
 // https://docs.github.com/en/rest/pulls/pulls#list-commits-on-a-pull-request
 const COMMIT_LIST_CAP = 250;
-const RERUN =
-  "Re-run the standards sync to regenerate this PR; do not hand-edit a sync PR.";
+const RERUN = "Re-run the standards sync to regenerate this PR; do not hand-edit a sync PR.";
 
 function signatureProblems(commit) {
   const verification = commit.commit?.verification ?? {};
@@ -67,9 +65,7 @@ function checkCommits(commits, headSha, commitProblems) {
   }
   const head = commits.at(-1);
   if (head.sha !== headSha) {
-    problems.push(
-      `the last listed commit ${head.sha} is not the checked head ${headSha}`,
-    );
+    problems.push(`the last listed commit ${head.sha} is not the checked head ${headSha}`);
   }
   return problems;
 }
@@ -78,9 +74,7 @@ async function listProblems(
   { github, core, owner, repo, pullNumber, headSha, sleep, now, withRetry },
   commitProblems,
 ) {
-  const retry =
-    withRetry ??
-    createRetry({ sleep, now, log: (message) => core.warning(message) });
+  const retry = withRetry ?? createRetry({ sleep, now, log: (message) => core.warning(message) });
   let commits;
   try {
     commits = await retry(
@@ -99,7 +93,7 @@ async function listProblems(
   return checkCommits(commits, headSha, commitProblems);
 }
 
-module.exports = async function verifySyncCommits(args) {
+async function verifySyncCommits(args) {
   const problems = await listProblems(args, syncCommitProblems);
   if (problems.length === 0) return true;
   for (const problem of problems) args.core.error(problem);
@@ -107,9 +101,9 @@ module.exports = async function verifySyncCommits(args) {
     `Sync PR commits are not all the sync App's (${problems.length} problem(s) above). ${RERUN}`,
   );
   return false;
-};
+}
 
-module.exports.dependabotMode = async function dependabotMode(args) {
+async function dependabotMode(args) {
   const problems = await listProblems(args, dependabotCommitProblems);
   if (problems.length === 0) {
     args.core.info("Every PR commit is a verified Dependabot commit: skip.");
@@ -120,4 +114,6 @@ module.exports.dependabotMode = async function dependabotMode(args) {
     "Not every PR commit is a verified Dependabot commit: checking for managed-file hand-edits.",
   );
   return "hand-edit";
-};
+}
+
+module.exports = { dependabotMode, verifySyncCommits };

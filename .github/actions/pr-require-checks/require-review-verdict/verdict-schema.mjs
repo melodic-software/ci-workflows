@@ -1,12 +1,7 @@
-import {
-  extractQueueScope,
-  isPlainObject,
-  isPositiveInt,
-} from "../merge-queue.mjs";
+import { extractQueueScope, isPlainObject, isPositiveInt } from "../merge-queue.mjs";
 
 const VERDICT_MARKER = "<!-- automation-review-pull-request -->";
-const VERDICT_V1_RE =
-  /^<!-- automation-review-pull-request:v1 ([^\r\n]+) -->$/u;
+const VERDICT_V1_RE = /^<!-- automation-review-pull-request:v1 ([^\r\n]+) -->$/u;
 const VERDICT_TOKEN_RE = /^[A-Za-z0-9_-]+=[^ \t\r\n<>]+$/u;
 const CARRIED_FORWARD_RE = /^carried-forward:[0-9a-f]{12}$/u;
 const ISO_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/u;
@@ -61,19 +56,13 @@ function parseRawOptionsObject(optionsJson) {
     try {
       parsed = JSON.parse(optionsJson);
     } catch {
-      throw new Error(
-        "require-review-verdict: options-json must be valid JSON",
-      );
+      throw new Error("require-review-verdict: options-json must be valid JSON");
     }
   }
   if (!isPlainObject(parsed)) {
-    throw new Error(
-      "require-review-verdict: options-json must be a JSON object",
-    );
+    throw new Error("require-review-verdict: options-json must be a JSON object");
   }
-  const unknown = Object.keys(parsed).filter(
-    (k) => !ALLOWED_OPTION_KEYS.has(k),
-  );
+  const unknown = Object.keys(parsed).filter((k) => !ALLOWED_OPTION_KEYS.has(k));
   if (unknown.length > 0) {
     throw new Error(
       `require-review-verdict: unsupported options-json key(s): ${unknown.join(", ")}`,
@@ -85,9 +74,7 @@ function parseRawOptionsObject(optionsJson) {
 function resolveRepository(parsed, env) {
   const repository = String(parsed.repository ?? env.GITHUB_REPOSITORY ?? "");
   if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/u.test(repository)) {
-    throw new Error(
-      `require-review-verdict: invalid repository '${repository}'`,
-    );
+    throw new Error(`require-review-verdict: invalid repository '${repository}'`);
   }
   return repository;
 }
@@ -95,22 +82,17 @@ function resolveRepository(parsed, env) {
 function parseWaitOptions(parsed, env) {
   return {
     pollAttempts: parseNonNegativeInt(parsed["poll-attempts"], 1),
-    pollIntervalSeconds: parseNonNegativeInt(
-      parsed["poll-interval-seconds"],
-      5,
-    ),
+    pollIntervalSeconds: parseNonNegativeInt(parsed["poll-interval-seconds"], 5),
     waitBudgetSeconds: parseNonNegativeInt(
       parsed["wait-budget-seconds"] ?? env.REVIEW_WAIT_BUDGET_SECONDS,
       240,
     ),
     fallbackPollIntervalSeconds: parseNonNegativeInt(
-      parsed["fallback-poll-interval-seconds"] ??
-        env.REVIEW_WAIT_FALLBACK_POLL_SECONDS,
+      parsed["fallback-poll-interval-seconds"] ?? env.REVIEW_WAIT_FALLBACK_POLL_SECONDS,
       15,
     ),
     eventListenSliceSeconds: parseNonNegativeInt(
-      parsed["event-listen-slice-seconds"] ??
-        env.REVIEW_WAIT_LISTEN_SLICE_SECONDS,
+      parsed["event-listen-slice-seconds"] ?? env.REVIEW_WAIT_LISTEN_SLICE_SECONDS,
       60,
     ),
   };
@@ -119,18 +101,12 @@ function parseWaitOptions(parsed, env) {
 function parseReviewWorkflowOptions(parsed) {
   return {
     reviewWorkflow: String(
-      parsed["review-workflow"] ??
-        ".github/workflows/on-pull-request-review.yml",
+      parsed["review-workflow"] ?? ".github/workflows/on-pull-request-review.yml",
     ),
-    referencedReviewWorkflow: String(
-      parsed["referenced-review-workflow"] ?? "",
-    ),
-    referencedVerifyWorkflow: String(
-      parsed["referenced-verify-workflow"] ?? "",
-    ),
+    referencedReviewWorkflow: String(parsed["referenced-review-workflow"] ?? ""),
+    referencedVerifyWorkflow: String(parsed["referenced-verify-workflow"] ?? ""),
     verdictCheckName: String(
-      parsed["verdict-check-name"] ??
-        "Review Pull Request / Publish Pipeline Verdict",
+      parsed["verdict-check-name"] ?? "Review Pull Request / Publish Pipeline Verdict",
     ),
     verifyTriggerCheckName: String(
       parsed["verify-trigger-check-name"] ?? "Verify Trigger / Verify Trigger",
@@ -174,13 +150,7 @@ export function extractMergeQueuePrs(queuePayload, ownPr) {
   }));
 }
 
-function validateDimensionVerdict({
-  verdict,
-  provenance,
-  findings,
-  exempt,
-  allowCarriedForward,
-}) {
+function validateDimensionVerdict({ verdict, provenance, findings, exempt, allowCarriedForward }) {
   if (exempt) return { ok: true, carriedForward: "" };
   const prov = provenance ?? "";
   if (prov.startsWith("carried-forward:")) {
@@ -189,9 +159,7 @@ function validateDimensionVerdict({
       verdict === "pass" &&
       CARRIED_FORWARD_RE.test(prov) &&
       (findings === undefined || findings === "0");
-    return validCarry
-      ? { ok: true, carriedForward: prov }
-      : { ok: false, carriedForward: "" };
+    return validCarry ? { ok: true, carriedForward: prov } : { ok: false, carriedForward: "" };
   }
   if (verdict === "pass") return { ok: true, carriedForward: "" };
   if (verdict === "skip" && DETERMINISTIC_SKIP_PROVENANCES.has(prov)) {
@@ -241,11 +209,7 @@ function findLatestTrustedComment(comments, botLogin, botId) {
 
 function validateCommentTimestamp(updatedAt, startedAt, completedAt) {
   if (!startedAt || !completedAt) return "ok";
-  if (
-    !ISO_UTC_RE.test(startedAt) ||
-    !ISO_UTC_RE.test(completedAt) ||
-    !ISO_UTC_RE.test(updatedAt)
-  ) {
+  if (!ISO_UTC_RE.test(startedAt) || !ISO_UTC_RE.test(completedAt) || !ISO_UTC_RE.test(updatedAt)) {
     return "tampered";
   }
   const startMs = Date.parse(startedAt);
@@ -301,8 +265,7 @@ export function evaluateVerdictComment(params) {
   );
   if (timeStatus !== "ok") return { status: timeStatus };
 
-  const provenance =
-    secCheck.carriedForward || codeCheck.carriedForward || "fresh";
+  const provenance = secCheck.carriedForward || codeCheck.carriedForward || "fresh";
   return { status: "valid", provenance, meta };
 }
 
@@ -311,11 +274,7 @@ function matchesFileRules(files, fileRules) {
   return files.every((file) =>
     fileRules.some((rule) => {
       const statuses = rule.statuses;
-      if (
-        Array.isArray(statuses) &&
-        statuses.length > 0 &&
-        !statuses.includes(file.status)
-      ) {
+      if (Array.isArray(statuses) && statuses.length > 0 && !statuses.includes(file.status)) {
         return false;
       }
       return (rule.filePatterns ?? []).some((pat) =>
@@ -326,8 +285,7 @@ function matchesFileRules(files, fileRules) {
 }
 
 function matchesCommitRule(commit, rule, allowedCommitters, requireVerified) {
-  const authorOk =
-    commit.author?.id === rule.userId && commit.author?.login === rule.login;
+  const authorOk = commit.author?.id === rule.userId && commit.author?.login === rule.login;
   const committerOk = allowedCommitters.has(commit.committer?.id);
   const sigOk =
     !requireVerified ||
@@ -347,20 +305,11 @@ function matchesPrEnvelope({ rule, pr, commits, headSha, repository }) {
     return false;
   }
   return (
-    isPositiveInt(pr.commits) &&
-    commits.length === pr.commits &&
-    commits.at(-1)?.sha === headSha
+    isPositiveInt(pr.commits) && commits.length === pr.commits && commits.at(-1)?.sha === headSha
   );
 }
 
-export function evaluateExemptBot({
-  rule,
-  pr,
-  commits,
-  files,
-  headSha,
-  repository,
-}) {
+export function evaluateExemptBot({ rule, pr, commits, files, headSha, repository }) {
   if (
     !isPlainObject(rule) ||
     !isPlainObject(pr) ||
@@ -374,11 +323,7 @@ export function evaluateExemptBot({
   }
   const allowedCommitters = new Set(rule.allowedCommitterIds ?? [rule.userId]);
   const requireVerified = Boolean(rule.requireVerifiedCommits ?? true);
-  if (
-    !commits.every((c) =>
-      matchesCommitRule(c, rule, allowedCommitters, requireVerified),
-    )
-  ) {
+  if (!commits.every((c) => matchesCommitRule(c, rule, allowedCommitters, requireVerified))) {
     return false;
   }
   if (!isPositiveInt(pr.changed_files) || files.length !== pr.changed_files) {
@@ -398,9 +343,7 @@ function parseJsonLines(text) {
 }
 
 function spanAttributeValues(attrs, key) {
-  return attrs
-    .filter((a) => a.key === key)
-    .map((a) => String(a.value?.stringValue ?? ""));
+  return attrs.filter((a) => a.key === key).map((a) => String(a.value?.stringValue ?? ""));
 }
 
 function matchesStageRecord(rec, expected) {
@@ -497,9 +440,7 @@ export function parseTelemetryVerdict(params) {
   ) {
     return { valid: false, baseRef: "" };
   }
-  const bases = stageRecords.map((r) =>
-    String(r.dispatchMetadata?.baseRef ?? ""),
-  );
+  const bases = stageRecords.map((r) => String(r.dispatchMetadata?.baseRef ?? ""));
   if (bases.some((b) => !b)) return { valid: true, baseRef: "" };
   const uniqueBases = [...new Set(bases)];
   return {

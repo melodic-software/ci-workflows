@@ -100,10 +100,7 @@ function matchSecurityRule(text: string): SecurityRule | undefined {
   return SECURITY_DISCLOSURE_RULES.find((rule) => rule.pattern.test(text));
 }
 
-function stripAndCountComments(
-  value: string,
-  counters: { commentsStripped: number },
-): string {
+function stripAndCountComments(value: string, counters: { commentsStripped: number }): string {
   const withoutComments = stripHtmlComments(value);
   if (withoutComments !== value) {
     counters.commentsStripped += 1;
@@ -111,17 +108,11 @@ function stripAndCountComments(
   return withoutComments;
 }
 
-function cleanTextField(
-  value: string,
-  counters: { commentsStripped: number },
-): string {
+function cleanTextField(value: string, counters: { commentsStripped: number }): string {
   return sanitizeMultilineText(stripAndCountComments(value, counters));
 }
 
-function stripAndSanitizeInline(
-  value: string,
-  counters: { commentsStripped: number },
-): string {
+function stripAndSanitizeInline(value: string, counters: { commentsStripped: number }): string {
   return sanitizeInlineText(stripAndCountComments(value, counters))
     .replaceAll(/\s{2,}/gu, " ")
     .trim();
@@ -226,9 +217,7 @@ export function dropSecurityDisclosures(
         rationale: cleanProposal.rationale,
         targetPaths: cleanProposal.targetPaths,
         evidence: cleanProposal.evidence,
-        ...(cleanProposal.partition === undefined
-          ? {}
-          : { partition: cleanProposal.partition }),
+        ...(cleanProposal.partition === undefined ? {} : { partition: cleanProposal.partition }),
       });
       continue;
     }
@@ -282,12 +271,8 @@ export function buildSealedDisclosuresPayload(
   return {
     schemaVersion: 1,
     generatedAt: metadata.generatedAt,
-    ...(metadata.repository === undefined
-      ? {}
-      : { repository: metadata.repository }),
-    ...(metadata.workflowRunId === undefined
-      ? {}
-      : { workflowRunId: metadata.workflowRunId }),
+    ...(metadata.repository === undefined ? {} : { repository: metadata.repository }),
+    ...(metadata.workflowRunId === undefined ? {} : { workflowRunId: metadata.workflowRunId }),
     disclosureCount: disclosures.length,
     disclosures,
   };
@@ -339,9 +324,7 @@ export function normalizeArchitectureScanOutput(
       ? (categoryRaw as ArchitectureProposalCategory)
       : "coupling";
     const priority =
-      rec.priority === "high" ||
-      rec.priority === "medium" ||
-      rec.priority === "low"
+      rec.priority === "high" || rec.priority === "medium" || rec.priority === "low"
         ? rec.priority
         : undefined;
     const outOfScope = asStringList(rec.out_of_scope ?? rec.outOfScope);
@@ -352,14 +335,11 @@ export function normalizeArchitectureScanOutput(
       rationale: typeof rec.rationale === "string" ? rec.rationale : "",
       targetPaths: asStringList(rec.target_paths ?? rec.targetPaths),
       evidence: asStringList(rec.evidence),
-      acceptanceCriteria: asStringList(
-        rec.acceptance_criteria ?? rec.acceptanceCriteria,
-      ),
+      acceptanceCriteria: asStringList(rec.acceptance_criteria ?? rec.acceptanceCriteria),
       ...(outOfScope.length > 0 ? { outOfScope } : {}),
       category,
       ...(priority === undefined ? {} : { priority }),
-      securitySensitive:
-        rec.security_sensitive === true || rec.securitySensitive === true,
+      securitySensitive: rec.security_sensitive === true || rec.securitySensitive === true,
       ...(partition === undefined ? {} : { partition }),
     });
   }

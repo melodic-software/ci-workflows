@@ -198,11 +198,7 @@ test("a rejected usage limit that resets past the wait cap stops a subscription 
     spawn: cli.spawn,
     now: HOUR_BEFORE,
   });
-  assert.deepEqual(
-    cli.spawned[0].signals,
-    ["SIGINT"],
-    "the leg is stopped with SIGINT",
-  );
+  assert.deepEqual(cli.spawned[0].signals, ["SIGINT"], "the leg is stopped with SIGINT");
   assert.equal(outputs["lane-class"], "rate-limit");
   assert.equal(outputs["lane-resets"], RESET_2030_ISO);
   assert.equal(outputs.handoff, "true");
@@ -243,10 +239,7 @@ test("a real CLI waiting on a reset past the wait cap ends well before its own w
     hang: true,
     now: HOUR_BEFORE,
   });
-  assert.ok(
-    Date.now() - started < 4000,
-    `ended after ${Date.now() - started} ms`,
-  );
+  assert.ok(Date.now() - started < 4000, `ended after ${Date.now() - started} ms`);
   assert.equal(outputs["handoff-reason"], "limit-stop");
 });
 
@@ -353,10 +346,7 @@ test("a far-reset rejection the CLI works past, or that no 429 retry follows, do
   const rejected = rejectedThenHang("seven_day_opus", RESET_2030);
   for (const [name, messages] of [
     ["assistant output, then success", [...rejected, assistant, result({})]],
-    [
-      "assistant output, then a 429 retry",
-      [...rejected, assistant, RETRY_429, result({})],
-    ],
+    ["assistant output, then a 429 retry", [...rejected, assistant, RETRY_429, result({})]],
     ["no retry, then success", [...rejected, result({})]],
     [
       "a later allowed event, then a 429 retry",

@@ -3,14 +3,6 @@ name: Run Mutation Tests
 on:
   workflow_call:
     inputs:
-      agent-runner:
-        description: Ignored. Each job names its own runner role.
-        type: string
-        default: ''
-      control-runner:
-        description: Ignored. Each job names its own runner role.
-        type: string
-        default: ''
       head-sha:
         description: Head commit SHA bounding the diff scoped for mutation testing.
         type: string
@@ -64,7 +56,7 @@ jobs:
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
-    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
@@ -114,7 +106,6 @@ jobs:
         uses: $/.github/actions/run-automation-core
         env:
           ANTHROPIC_PROVIDER_DISABLED: ${{ vars.ANTHROPIC_PROVIDER_DISABLED == 'true' }}
-          OPENAI_PROVIDER_DISABLED: ${{ vars.OPENAI_PROVIDER_DISABLED == 'true' }}
         with:
           command: resolve-config
           config-path: ${{ steps.opts.outputs.config-path }}
@@ -256,7 +247,7 @@ jobs:
     name: Resolve Survivor Triage Context
     needs: [resolve-mutation-plan, build-mutation-partitions, run-mutation-partition]
     if: ${{ needs.build-mutation-partitions.outputs.partition-count != '' && needs.build-mutation-partitions.outputs.partition-count != '0' && needs.run-mutation-partition.result == 'success' }}
-    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
@@ -336,7 +327,7 @@ jobs:
     name: Verify Chain & Publish Survivor Report
     needs: [resolve-mutation-plan, generate-mutants, build-mutation-partitions, run-mutation-partition, resolve-survivor-triage, triage-survivors]
     if: ${{ always() && !cancelled() && needs.resolve-mutation-plan.outputs.enabled == 'true' && needs.build-mutation-partitions.outputs.partition-count != '' && needs.build-mutation-partitions.outputs.partition-count != '0' }}
-    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:

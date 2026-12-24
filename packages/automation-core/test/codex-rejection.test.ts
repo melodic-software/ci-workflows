@@ -1,16 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import { HEAD_SHA, type ReviewLane, reduceReviewLane } from "./reduce-lane.ts";
 
 const BOT = { id: 7, login: "codex-bot[bot]", type: "Bot" };
 const SUMMARY = "<!-- codex-pull-request-review-summary -->";
-const LIMIT_TEXT =
-  "skipped (AI providers rate-limited/credit-stopped and fallback unavailable)";
+const LIMIT_TEXT = "skipped (AI providers rate-limited/credit-stopped and fallback unavailable)";
 
 function degradedReasons(lane: ReviewLane, body: string | null) {
-  const legs = [
-    { leg: "primary", result: "failure", failureClass: "rate-limit" },
-  ];
+  const legs = [{ leg: "primary", result: "failure", failureClass: "rate-limit" }];
   return reduceReviewLane(lane, legs, {
     securitySensitive: false,
     codexFallback: {
@@ -38,20 +36,14 @@ for (const lane of ["code-review", "security-review"] as const) {
     })} -->`;
 
   for (const [body, category] of [
-    [
-      summary({ ...CLEAN, commit_sha: "b".repeat(40) }),
-      "it is for another commit",
-    ],
+    [summary({ ...CLEAN, commit_sha: "b".repeat(40) }), "it is for another commit"],
     [summary({ ...CLEAN, status: "running" }), "it is not finished"],
     [
       summary({ ...CLEAN, has_unresolved_findings: null }),
       "its findings are not known to be clear",
     ],
     [summary(null), "it has no result for this review"],
-    [
-      `${SUMMARY}\n<!-- codex-review-state:v1 {oops -->`,
-      "it could not be read",
-    ],
+    [`${SUMMARY}\n<!-- codex-review-state:v1 {oops -->`, "it could not be read"],
   ] as const) {
     test(`${lane}: the skip text says why Codex's result wasn't used: ${category}`, () => {
       assert.deepEqual(degradedReasons(lane, body), [

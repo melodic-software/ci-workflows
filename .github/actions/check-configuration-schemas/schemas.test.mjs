@@ -5,17 +5,13 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import test from "node:test";
+
 import workflowYaml from "../../scripts/workflow-yaml.cjs";
 
 const ACTION_DIRECTORY = import.meta.dirname;
-const VALIDATOR_DIRECTORY = path.join(
-  path.dirname(ACTION_DIRECTORY),
-  "check-jsonschema",
-);
+const VALIDATOR_DIRECTORY = path.join(path.dirname(ACTION_DIRECTORY), "check-jsonschema");
 const readAction = (directory) =>
-  workflowYaml.parseWorkflow(
-    fs.readFileSync(path.join(directory, "action.yml"), "utf8"),
-  );
+  workflowYaml.parseWorkflow(fs.readFileSync(path.join(directory, "action.yml"), "utf8"));
 const action = readAction(ACTION_DIRECTORY);
 const validatorVersion = readAction(VALIDATOR_DIRECTORY).inputs.version.default;
 const uvIsMissing = spawnSync("uvx", ["--version"]).status !== 0;
@@ -40,16 +36,11 @@ function runInRepository(files, command, args, env) {
 
 function validate(stepId, files, configPath = "") {
   const step = action.runs.steps.find(({ id }) => id === stepId);
-  return runInRepository(
-    files,
-    "bash",
-    [path.join(VALIDATOR_DIRECTORY, "run.sh")],
-    {
-      VERSION: validatorVersion,
-      FILES: step.with.files.replace(/\$\{\{.*\}\}/u, configPath),
-      BUILTIN: step.with["builtin-schema"] ?? "",
-    },
-  );
+  return runInRepository(files, "bash", [path.join(VALIDATOR_DIRECTORY, "run.sh")], {
+    VERSION: validatorVersion,
+    FILES: step.with.files.replace(/\$\{\{.*\}\}/u, configPath),
+    BUILTIN: step.with["builtin-schema"] ?? "",
+  });
 }
 
 function loadAsLanesDo(files, configPath = "automation.json") {
@@ -61,8 +52,7 @@ function loadAsLanesDo(files, configPath = "automation.json") {
   );
 }
 
-const automationConfig = (checks) =>
-  JSON.stringify({ schemaVersion: 1, checks });
+const automationConfig = (checks) => JSON.stringify({ schemaVersion: 1, checks });
 const dependabotConfig = (key) =>
   `version: 2\nupdates:\n  - package-ecosystem: npm\n    ${key}: /\n    schedule:\n      interval: weekly\n`;
 const workflowFile = (key) =>
@@ -131,11 +121,7 @@ for (const [key, settings] of Object.entries(LOADER_ONLY_PROBLEMS)) {
     assert.ok(passed, log);
   });
 
-  for (const file of [
-    "automation.json",
-    ".github/automation.json",
-    "ci/settings.json",
-  ]) {
+  for (const file of ["automation.json", ".github/automation.json", "ci/settings.json"]) {
     test(`${key}: loading ${file} fails and names the file and the key`, () => {
       const { passed, log } = loadAsLanesDo({ [file]: text }, file);
       assert.equal(passed, false);
@@ -173,14 +159,53 @@ test("the schema check reads automation.json and an explicit config path", {
 }, () => {
   const broken = automationConfig({ runCheck: {} });
   for (const file of ["automation.json", "ci/settings.json"]) {
-    const { passed, log } = validate(
-      "automation_config",
-      { [file]: broken },
-      "ci/settings.json",
-    );
+    const { passed, log } = validate("automation_config", { [file]: broken }, "ci/settings.json");
     assert.equal(passed, false);
     assert.ok(log.includes(file), log);
   }
+});
+
+for (const [name, fix] of Object.entries({
+  "red-main-recovery": 'name it "recover-red-main".',
+  "recover-red-mains": 'name it "recover-red-main".',
+  "publish-nowhere": "use the name of the workflow file",
+})) {
+  test(`capabilities.${name} gives a warning and does not fail the check`, () => {
+    const { passed, log } = loadAsLanesDo({
+      "automation.json": JSON.stringify({
+        schemaVersion: 1,
+        capabilities: { [name]: { enabled: false } },
+      }),
+    });
+    assert.ok(passed, log);
+    assert.ok(log.startsWith(`::warning file=automation.json::capabilities.${name}: `), log);
+    assert.ok(log.includes(`Fix: ${fix}`), log);
+  });
+}
+
+test("a capability named like a workflow file of the repository or of ci-workflows gives no warning", () => {
+  const { passed, log } = loadAsLanesDo({
+    ".github/workflows/upstream-apply-changelog.yaml": "on: push\n",
+    "automation.json": JSON.stringify({
+      schemaVersion: 1,
+      capabilities: {
+        "recover-red-main": { enabled: false },
+        "upstream-apply-changelog": { enabled: true },
+      },
+    }),
+  });
+  assert.ok(passed, log);
+  assert.equal(log, "");
+});
+
+test("a line break in a capability name cannot start a log line", () => {
+  const { log } = loadAsLanesDo({
+    "automation.json": JSON.stringify({
+      schemaVersion: 1,
+      capabilities: { "a\n::error::b": {} },
+    }),
+  });
+  assert.match(log, /^::warning [^\n]*\n$/u);
 });
 
 test("a line break in the config cannot start a log line", () => {
@@ -205,20 +230,16 @@ test("each file kind has its own outcome and none can stop the others", () => {
 });
 
 test("the report names only the failed kinds, says how to fix them, and fails", () => {
-  const { status, stdout } = spawnSync(
-    "bash",
-    [path.join(ACTION_DIRECTORY, "report.sh")],
-    {
-      encoding: "utf8",
-      env: {
-        PATH: process.env.PATH,
-        AUTOMATION_CONFIG: "success",
-        AUTOMATION_CONFIG_LOAD: "failure",
-        DEPENDABOT_CONFIG: "failure",
-        WORKFLOWS: "skipped",
-      },
+  const { status, stdout } = spawnSync("bash", [path.join(ACTION_DIRECTORY, "report.sh")], {
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      AUTOMATION_CONFIG: "success",
+      AUTOMATION_CONFIG_LOAD: "failure",
+      DEPENDABOT_CONFIG: "failure",
+      WORKFLOWS: "skipped",
     },
-  );
+  });
   assert.equal(status, 1);
   assert.match(
     stdout,

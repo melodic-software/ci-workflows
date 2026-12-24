@@ -6,12 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-const {
-  TARGET,
-  actionDir,
-  git,
-  gitEnv,
-} = require("./check-managed-files-fixtures.cjs");
+const { TARGET, actionDir, git, gitEnv } = require("./check-managed-files-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const verifySync = path.join(actionDir, "verify-sync.sh");
@@ -123,9 +118,8 @@ function githubApi({
     replies[path] = `${JSON.stringify({ tag_name: tag, ...release })}\n200`;
   }
   for (const [dir, uses] of Object.entries(ciPathUses)) {
-    replies[
-      `melodic-software/ci-workflows/contents/${dir}/action.yml?ref=${CI_NEW}`
-    ] = `${JSON.stringify(compositeAction(uses))}\n200`;
+    replies[`melodic-software/ci-workflows/contents/${dir}/action.yml?ref=${CI_NEW}`] =
+      `${JSON.stringify(compositeAction(uses))}\n200`;
   }
   for (const [path, status] of Object.entries(compares)) {
     replies[`${path}?per_page=1`] = `${JSON.stringify({ status })}\n200`;
@@ -165,9 +159,7 @@ function verify({
   upstream = ciWorkflows,
 }) {
   const dir = makeTemporaryDirectory("managed-files-lock-");
-  const [standards, target] = ["standards", "target"].map((name) =>
-    path.join(dir, name),
-  );
+  const [standards, target] = ["standards", "target"].map((name) => path.join(dir, name));
   const write = (root, file, text) => {
     const full = path.join(root, file);
     if (text === null) return fs.rmSync(full, { force: true });
@@ -192,14 +184,12 @@ function verify({
   commit(standards, "standards");
 
   write(target, "managed.txt", "v1\n");
-  for (const [file, text] of Object.entries(targetFiles))
-    write(target, file, text);
+  for (const [file, text] of Object.entries(targetFiles)) write(target, file, text);
   write(target, LOCK, before);
   let base = commit(target, "base");
   git(target, "switch", "--quiet", "--create", "chore/standards-sync");
   write(target, "managed.txt", "v2\n");
-  for (const [file, text] of Object.entries(headFiles))
-    write(target, file, text);
+  for (const [file, text] of Object.entries(headFiles)) write(target, file, text);
   write(target, LOCK, after);
   const head = commit(target, "sync");
   if (mainMovesLock) {
@@ -223,8 +213,7 @@ function verify({
       PATH: `${bin}${path.delimiter}${process.env.PATH}`,
       GIT_CONFIG_COUNT: "2",
       GIT_CONFIG_KEY_0: `url.${upstream}.insteadOf`,
-      GIT_CONFIG_VALUE_0:
-        "https://github.com/melodic-software/ci-workflows.git",
+      GIT_CONFIG_VALUE_0: "https://github.com/melodic-software/ci-workflows.git",
       GIT_CONFIG_KEY_1: `url.${actions}/.insteadOf`,
       GIT_CONFIG_VALUE_1: "https://github.com/actions/",
       REPOSITORY: TARGET,
@@ -238,9 +227,7 @@ function verify({
 
 function assertRejected(result, problem) {
   assert.equal(result.status, 1, result.stdout + result.stderr);
-  const errorLines = result.stderr
-    .split("\n")
-    .filter((line) => line.startsWith("::error::"));
+  const errorLines = result.stderr.split("\n").filter((line) => line.startsWith("::error::"));
   assert.equal(errorLines.length, 1, result.stderr);
   const decoded = errorLines[0].slice("::error::".length).split("%0A");
   assert.ok(decoded.includes(`  - ${LOCK}: ${problem}`), result.stderr);
@@ -316,10 +303,7 @@ test("a sync PR whose ci-workflows brings or drops an official tag passes", () =
   const locked = (ci, commit, used = commit !== undefined) =>
     lock({ ci })
       .replace("dependencies:\n", `$&${commit ? entry(commit) : ""}`)
-      .replace(
-        "        uses:\n",
-        `$&${used ? "            - 'actions/cache@v6'\n" : ""}`,
-      );
+      .replace("        uses:\n", `$&${used ? "            - 'actions/cache@v6'\n" : ""}`);
   const setup = `actions/setup-python@${"a".repeat(40)}`;
   for (const [before, after, ciUses] of [
     [undefined, CACHE_TAG, ["actions/cache@v6", setup]],
@@ -408,10 +392,7 @@ test("a sync PR that adds an official action through uses its action file does n
 });
 
 test("only the lock comparison sees the guard's token, which the action passes to verify-sync alone", () => {
-  const probe = path.join(
-    makeTemporaryDirectory("managed-files-token-"),
-    "seen",
-  );
+  const probe = path.join(makeTemporaryDirectory("managed-files-token-"), "seen");
   const engine = ENGINE.replace(
     "case $1 in",
     `printf 'engine %s %s\\n' "\${GH_TOKEN-none}" "\${LOCK_CHANGES_TOKEN-none}" >>${JSON.stringify(probe)}\ncase $1 in`,
@@ -442,9 +423,7 @@ test("only the lock comparison sees the guard's token, which the action passes t
     "utf8",
   );
   assert.equal(
-    actionText.match(
-      /^ {8}LOCK_CHANGES_TOKEN: \$\{\{ inputs\.github-token \}\}$/gmu,
-    )?.length,
+    actionText.match(/^ {8}LOCK_CHANGES_TOKEN: \$\{\{ inputs\.github-token \}\}$/gmu)?.length,
     2,
   );
   assert.doesNotMatch(actionText, /^ {8}GH_TOKEN:/mu);
@@ -498,10 +477,7 @@ test("a ci-workflows main that cannot be fetched fails the check", () => {
     stubs: { sleep: "#!/bin/sh\n" },
   });
   assert.equal(result.status, 1, result.stdout + result.stderr);
-  assert.match(
-    result.stderr,
-    /::error::.*git fetch of ci-workflows main failed/u,
-  );
+  assert.match(result.stderr, /::error::.*git fetch of ci-workflows main failed/u);
 });
 
 test("a sync PR that hides another lock change from this reader fails", () => {
@@ -580,8 +556,7 @@ esac
 test("a sync PR that renames a managed workflow may rename it in actions.lock", () => {
   const retired = ".github/workflows/on-review-hosted.yml";
   const renamed = ".github/workflows/on-review.yml";
-  const entry = (name) =>
-    lock().replace("dependencies:\n", `    '${name}': []\ndependencies:\n`);
+  const entry = (name) => lock().replace("dependencies:\n", `    '${name}': []\ndependencies:\n`);
   const engine = (paths) => `#!/usr/bin/env bash
 case $1 in
   dest-paths) printf '%s\\n' managed.txt '${renamed}' ;;
@@ -597,8 +572,5 @@ esac
   };
   const result = verify({ ...change, engine: engine(`'${retired}'`) });
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  assertRejected(
-    verify({ ...change, engine: engine("''") }),
-    "lines outside dependencies changed",
-  );
+  assertRejected(verify({ ...change, engine: engine("''") }), "lines outside dependencies changed");
 });

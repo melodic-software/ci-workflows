@@ -1,11 +1,12 @@
-import {
-  isPlainObject,
-  type StaticAnalysisMode,
-} from "#shared/kernel/index.ts";
+import { isPlainObject, type StaticAnalysisMode } from "#shared/kernel/index.ts";
+
 import type { Rejection } from "./types.ts";
 
-export const STATIC_ANALYSIS_MODES: ReadonlySet<StaticAnalysisMode> =
-  new Set<StaticAnalysisMode>(["auto", "enforcing", "advisory"]);
+export const STATIC_ANALYSIS_MODES: ReadonlySet<StaticAnalysisMode> = new Set<StaticAnalysisMode>([
+  "auto",
+  "enforcing",
+  "advisory",
+]);
 
 /** Structured error thrown by strict configuration loading when validation rejects input. */
 export class ConfigValidationError extends Error {
@@ -23,11 +24,7 @@ export class ConfigValidationError extends Error {
 
 export { isPlainObject };
 
-export const unknownKeyMessage = (
-  label: string,
-  key: string,
-  hint?: string,
-): string =>
+export const unknownKeyMessage = (label: string, key: string, hint?: string): string =>
   `Unknown ${label} "${key}"${hint === undefined ? "" : ` (${hint})`}. Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file`;
 
 export function rejectUnknownKeys(
@@ -108,8 +105,7 @@ export function readOptionalEnum<T extends string>(
   return undefined;
 }
 
-export const DEFAULT_THEN_APPLIES =
-  "deleting the setting, because the default then applies";
+export const DEFAULT_THEN_APPLIES = "deleting the setting, because the default then applies";
 
 interface EnumSpec<T extends string> {
   readonly allowed: readonly T[];
@@ -143,9 +139,7 @@ export function readOptionalEnumValue<T extends string>(
   spec: EnumSpec<T>,
   rejections: Rejection[],
 ): T | undefined {
-  return value === undefined
-    ? undefined
-    : readEnumValue(value, path, spec, rejections);
+  return value === undefined ? undefined : readEnumValue(value, path, spec, rejections);
 }
 
 export function readObject(
@@ -208,10 +202,7 @@ export function readOptionalStringArray(
   return value.map((item) => item.trim()).filter((item) => item.length > 0);
 }
 
-export function requireSchemaVersion(
-  value: unknown,
-  rejections: Rejection[],
-): void {
+export function requireSchemaVersion(value: unknown, rejections: Rejection[]): void {
   if (value === 1) return;
   rejections.push({
     path: "schemaVersion",

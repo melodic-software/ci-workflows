@@ -15,7 +15,7 @@ const STEP_ENTRY =
 const NEW_ENTRY_ORDER =
   "a new entry works only once it is on the base branch. For a new or renamed step, first merge its entry together with a step that has that id and a scoped token (`repositories:` or no `owner:`, and `permission-*`), then widen the token in a second change";
 
-function stripComment(line) {
+export function stripComment(line) {
   let inSingle = false;
   let inDouble = false;
   for (let i = 0; i < line.length; i += 1) {
@@ -24,12 +24,7 @@ function stripComment(line) {
       inSingle = !inSingle;
     } else if (ch === '"' && !inSingle) {
       inDouble = !inDouble;
-    } else if (
-      ch === "#" &&
-      !inSingle &&
-      !inDouble &&
-      (i === 0 || /\s/.test(line[i - 1]))
-    ) {
+    } else if (ch === "#" && !inSingle && !inDouble && (i === 0 || /\s/.test(line[i - 1]))) {
       return line.slice(0, i);
     }
   }
@@ -51,13 +46,13 @@ export function isFullZizmorConfig(configText) {
   return /^ {2}(?:unpinned-uses|dependabot-cooldown):/m.test(configText);
 }
 
-function parseOverlayAllowedRules(overlayText, { strictRules = true } = {}) {
-  const ignoresByRule = new Map();
+export function listOverlayEntries(overlayText, { strictRules = true } = {}) {
+  const listed = [];
   let inRules = false;
   let currentRule = null;
   let inIgnoreList = false;
 
-  for (const rawLine of overlayText.split(/\r?\n/)) {
+  for (const [index, rawLine] of overlayText.split(/\r?\n/).entries()) {
     const line = stripComment(rawLine).trimEnd();
     if (line.trim().length === 0) {
       continue;
@@ -78,9 +73,7 @@ function parseOverlayAllowedRules(overlayText, { strictRules = true } = {}) {
     }
 
     if (!inRules) {
-      throw new Error(
-        `unexpected indented line before "rules:": "${trimmed}".`,
-      );
+      throw new Error(`unexpected indented line before "rules:": "${trimmed}".`);
     }
 
     if (indent === 2 && trimmed.endsWith(":")) {
@@ -104,9 +97,7 @@ function parseOverlayAllowedRules(overlayText, { strictRules = true } = {}) {
         }
         const inlineRest = trimmed.slice(trimmed.indexOf(":") + 1).trim();
         if (inlineRest.length > 0) {
-          throw new Error(
-            `zizmor overlay "${currentRule}.ignore" must use a block sequence.`,
-          );
+          throw new Error(`zizmor overlay "${currentRule}.ignore" must use a block sequence.`);
         }
         inIgnoreList = true;
         continue;
@@ -115,20 +106,14 @@ function parseOverlayAllowedRules(overlayText, { strictRules = true } = {}) {
       if (inIgnoreList && indent >= 4 && trimmed.startsWith("- ")) {
         const entry = unquote(trimmed.slice(2));
         if (entry.length === 0) {
-          throw new Error(
-            `overlay.rules.${currentRule}.ignore entries must be non-empty.`,
-          );
+          throw new Error(`overlay.rules.${currentRule}.ignore entries must be non-empty.`);
         }
         if (entry.includes("*") || entry.includes("..")) {
           throw new Error(
             `overlay.rules.${currentRule}.ignore entry "${entry}" must name an explicit workflow file without wildcards or parent traversal.`,
           );
         }
-        if (
-          currentRule === "github-app" &&
-          !LINE_ENTRY.test(entry) &&
-          !STEP_ENTRY.test(entry)
-        ) {
+        if (currentRule === "github-app" && !LINE_ENTRY.test(entry) && !STEP_ENTRY.test(entry)) {
           throw new Error(
             `overlay.rules.github-app.ignore entry ${JSON.stringify(entry)} must be step-pinned or line-pinned. Fix: write <workflow>.yml#<step-id>, <workflow>.yml#<job-id>.<step-id> or <workflow>.yml:<line>. Ignoring the whole workflow is not a fix.`,
           );
@@ -138,22 +123,25 @@ function parseOverlayAllowedRules(overlayText, { strictRules = true } = {}) {
             `overlay.rules.${currentRule}.ignore entry ${JSON.stringify(entry)} is not a workflow file. Fix: write one "- <workflow>.yml" or "- <workflow>.yml:<line>" per line, with ordinary line breaks and nothing else in the entry. Moving the setting to another rule is not a fix.`,
           );
         }
-        const list = ignoresByRule.get(currentRule) ?? [];
-        list.push(entry);
-        ignoresByRule.set(currentRule, list);
+        listed.push({ rule: currentRule, entry, line: index + 1 });
         continue;
       }
 
-      throw new Error(
-        `unsupported syntax under overlay rule "${currentRule}": "${trimmed}".`,
-      );
+      throw new Error(`unsupported syntax under overlay rule "${currentRule}": "${trimmed}".`);
     }
   }
 
-  for (const [rule, entries] of ignoresByRule.entries()) {
-    ignoresByRule.set(rule, [...new Set(entries)]);
-  }
-  return ignoresByRule;
+  return listed;
+}
+
+function parseOverlayAllowedRules(overlayText, options) {
+  const ignoresByRule = Map.groupBy(listOverlayEntries(overlayText, options), ({ rule }) => rule);
+  return new Map(
+    [...ignoresByRule].map(([rule, listed]) => [
+      rule,
+      [...new Set(listed.map(({ entry }) => entry))],
+    ]),
+  );
 }
 
 function isOverlaySubset(candidateMap, allowedBaseMap) {
@@ -169,11 +157,7 @@ function isOverlaySubset(candidateMap, allowedBaseMap) {
 }
 
 function parseHeadOverlay(headOverlayText, strictRules) {
-  if (
-    !strictRules ||
-    headOverlayText === null ||
-    headOverlayText === undefined
-  ) {
+  if (!strictRules || headOverlayText === null || headOverlayText === undefined) {
     return null;
   }
   if (isFullZizmorConfig(headOverlayText)) {
@@ -183,11 +167,7 @@ function parseHeadOverlay(headOverlayText, strictRules) {
 }
 
 function resolveEffectiveOverlay(overlayText, headAllowed, strictRules) {
-  if (
-    overlayText === null ||
-    overlayText === undefined ||
-    overlayText.trim().length === 0
-  ) {
+  if (overlayText === null || overlayText === undefined || overlayText.trim().length === 0) {
     return new Map();
   }
 
@@ -229,8 +209,7 @@ function blockMapping(rows) {
   const entries = [];
   for (const row of rows) {
     const key = /^(?<name>[^:]+):(?:\s+(?<value>.*))?$/u.exec(row.text)?.groups;
-    const isKey =
-      key && row.indent === rows[0].indent && !/^-(?:\s|$)/u.test(row.text);
+    const isKey = key && row.indent === rows[0].indent && !/^-(?:\s|$)/u.test(row.text);
     if (isKey) {
       entries.push({
         key: unquote(key.name),
@@ -248,19 +227,14 @@ function blockMapping(rows) {
 function blockSequence(rows) {
   const items = [];
   for (const row of rows) {
-    const marker =
-      row.indent === rows[0].indent ? /^-(?:\s+|$)/u.exec(row.text) : null;
+    const marker = row.indent === rows[0].indent ? /^-(?:\s+|$)/u.exec(row.text) : null;
     if (marker === null) {
       items.at(-1)?.push(row);
       continue;
     }
     const text = row.text.slice(marker[0].length);
     const holdsOnlyAnchor = /^(?:&\S+)?$/u.test(text);
-    items.push(
-      holdsOnlyAnchor
-        ? []
-        : [{ ...row, indent: row.indent + marker[0].length, text }],
-    );
+    items.push(holdsOnlyAnchor ? [] : [{ ...row, indent: row.indent + marker[0].length, text }]);
   }
   return items;
 }
@@ -296,9 +270,7 @@ function describeAmbiguousStep(entry, matches) {
   const jobs = [...new Set(matches.map(({ job }) => job))];
   const jobForms = jobs.map((job) => `${workflow}#${job}.${step}`).join(" or ");
   const alternative =
-    jobs.length > 1
-      ? `, or, if this change adds the entry, write ${jobForms}`
-      : "";
+    jobs.length > 1 ? `, or, if this change adds the entry, write ${jobForms}` : "";
   return `step id "${step}" occurs ${matches.length} times in .github/workflows/${workflow} (jobs: ${jobs.join(", ")}). Fix: give each step its own id${alternative}. Switching to a line number is not a fix.`;
 }
 
@@ -311,12 +283,10 @@ function locateStep(entry, workflowsDirectory) {
     return { problem: `${shownFile} does not exist. ${remedy}` };
   }
   const matches = workflowSteps(readFileSync(file, "utf8")).filter(
-    (candidate) =>
-      candidate.id === step && (job === undefined || candidate.job === job),
+    (candidate) => candidate.id === step && (job === undefined || candidate.job === job),
   );
   if (matches.length === 0) {
-    const place =
-      job === undefined ? shownFile : `job "${job}" of ${shownFile}`;
+    const place = job === undefined ? shownFile : `job "${job}" of ${shownFile}`;
     return {
       problem: `${place} has no block-style step with id "${step}". ${remedy}`,
     };
@@ -346,9 +316,7 @@ function pinToLines(entries, headEntries, workflowsDirectory) {
     } else if (headEntries !== null && !headEntries.includes(entry)) {
       dropped.push(entry);
     } else {
-      throw new Error(
-        `overlay.rules.github-app.ignore entry "${entry}": ${problem}`,
-      );
+      throw new Error(`overlay.rules.github-app.ignore entry "${entry}": ${problem}`);
     }
   }
   return { pins, dropped };
@@ -365,11 +333,7 @@ function findKey(lines, key, indent, from) {
       return null;
     }
     const colon = content.indexOf(":");
-    if (
-      lineIndent === indent &&
-      colon !== -1 &&
-      unquote(content.slice(0, colon)) === key
-    ) {
+    if (lineIndent === indent && colon !== -1 && unquote(content.slice(0, colon)) === key) {
       return { index, inlineValue: content.slice(colon + 1).trim() };
     }
   }
@@ -429,9 +393,7 @@ function locateBaseIgnores(lines, rule, baseName) {
     };
   }
 
-  const firstChild = lines.findIndex(
-    (line, index) => index > ruleKey.index && hasContent(line),
-  );
+  const firstChild = lines.findIndex((line, index) => index > ruleKey.index && hasContent(line));
   const childIndent = firstChild === -1 ? 0 : indentOf(lines[firstChild]);
   if (ruleKey.inlineValue || (childIndent > 2 && childIndent !== 4)) {
     throw baseLayoutError(baseName, ruleKey.index, rule);
@@ -473,22 +435,14 @@ export function mergeZizmorConfigs(baseText, overlayText, options = {}) {
   for (const entries of headAllowed?.values() ?? []) {
     pinToLines(entries, null, workflowsDirectory);
   }
-  const effective = resolveEffectiveOverlay(
-    overlayText,
-    headAllowed,
-    strictRules,
-  );
+  const effective = resolveEffectiveOverlay(overlayText, headAllowed, strictRules);
   const pendingSteps = (headAllowed?.get("github-app") ?? []).filter(
     (entry) => !effective.get("github-app")?.includes(entry),
   );
   const droppedIgnores = [];
   const joins = [...effective].map(([rule, entries]) => {
     const headEntries = headAllowed && (headAllowed.get(rule) ?? []);
-    const { pins, dropped } = pinToLines(
-      entries,
-      headEntries,
-      workflowsDirectory,
-    );
+    const { pins, dropped } = pinToLines(entries, headEntries, workflowsDirectory);
     droppedIgnores.push(...dropped.map((entry) => ({ rule, entry })));
     return { rule, pins, base: locateBaseIgnores(lines, rule, baseName) };
   });
@@ -497,8 +451,7 @@ export function mergeZizmorConfigs(baseText, overlayText, options = {}) {
     .toReversed()
     .toSorted(
       (a, b) =>
-        b.base.insertAt - a.base.insertAt ||
-        Number(b.base.isNewRule) - Number(a.base.isNewRule),
+        b.base.insertAt - a.base.insertAt || Number(b.base.isNewRule) - Number(a.base.isNewRule),
     );
   for (const { pins, base } of lastFirst) {
     const added = [...new Set(pins.map(({ entry }) => entry))].filter(
@@ -571,21 +524,18 @@ async function main(argv) {
   const baseText = await readFile(path.resolve(values.base), "utf8");
   const headOverlay = values["head-overlay"];
   const checkedOutOverlay = headOverlay ?? values.overlay;
-  const { config, overlayIgnores, droppedIgnores, pendingSteps } =
-    mergeZizmorConfigs(
-      baseText,
-      values.overlay ? await readIfPresent(values.overlay, null) : null,
-      {
-        strictRules: !values["allow-full-config"],
-        headOverlayText: headOverlay
-          ? await readIfPresent(headOverlay, "")
-          : null,
-        baseName: values.base,
-        workflowsDirectory: checkedOutOverlay
-          ? workflowsDirectoryBeside(checkedOutOverlay)
-          : undefined,
-      },
-    );
+  const { config, overlayIgnores, droppedIgnores, pendingSteps } = mergeZizmorConfigs(
+    baseText,
+    values.overlay ? await readIfPresent(values.overlay, null) : null,
+    {
+      strictRules: !values["allow-full-config"],
+      headOverlayText: headOverlay ? await readIfPresent(headOverlay, "") : null,
+      baseName: values.base,
+      workflowsDirectory: checkedOutOverlay
+        ? workflowsDirectoryBeside(checkedOutOverlay)
+        : undefined,
+    },
+  );
   await writeFile(path.resolve(values.output), config, "utf8");
   for (const { rule, entry, step, inBase } of overlayIgnores) {
     const origin = inBase
@@ -606,10 +556,7 @@ async function main(argv) {
   }
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   main(process.argv.slice(2)).catch((error) => {
     process.stderr.write(`merge-config: ${error.message}\n`);
     process.exitCode = 1;

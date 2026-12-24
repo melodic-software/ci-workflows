@@ -7,26 +7,11 @@ const test = require("node:test");
 const { spawnSync } = require("node:child_process");
 const { generateKeyPairSync } = require("node:crypto");
 
-const workflowPath = path.join(
-  __dirname,
-  "..",
-  "workflows",
-  "sync-standards.yml",
-);
+const workflowPath = path.join(__dirname, "..", "workflows", "sync-standards.yml");
 const workflow = fs.readFileSync(workflowPath, "utf8");
-const attestActionDir = path.join(
-  __dirname,
-  "..",
-  "actions",
-  "attest-standards-sync-app",
-);
-const attestationSource = fs.readFileSync(
-  path.join(attestActionDir, "attest.cjs"),
-  "utf8",
-);
-const { attestStandardsSyncApp } = require(
-  path.join(attestActionDir, "attest.cjs"),
-);
+const attestActionDir = path.join(__dirname, "..", "actions", "attest-standards-sync-app");
+const attestationSource = fs.readFileSync(path.join(attestActionDir, "attest.cjs"), "utf8");
+const { attestStandardsSyncApp } = require(path.join(attestActionDir, "attest.cjs"));
 const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const privateKeyPem = privateKey.export({ type: "pkcs8", format: "pem" });
 
@@ -39,10 +24,7 @@ function repository(name, id) {
 }
 
 function expectedRepositories(count = 2) {
-  return Array.from(
-    { length: count },
-    (_, index) => `melodic-software/repository-${index + 1}`,
-  );
+  return Array.from({ length: count }, (_, index) => `melodic-software/repository-${index + 1}`);
 }
 
 function pageOf(...repositories) {
@@ -79,7 +61,6 @@ async function runAttestation({
   snapshots,
   repositoryRequestError,
 } = {}) {
-  const originalEnvironment = { ...process.env };
   const calls = [];
   const metadataCalls = [];
   const abortTimeouts = [];
@@ -94,7 +75,7 @@ async function runAttestation({
       repositories: repositoriesFrom(expected),
     },
   ];
-  Object.assign(process.env, {
+  const attestEnv = {
     APP_CLIENT_ID: "Iv23standards",
     APP_PRIVATE_KEY: privateKeyPem,
     APP_SLUG: "melodic-standards-sync",
@@ -107,90 +88,82 @@ async function runAttestation({
     TRUST_ROOT_REPOSITORIES: "melodic-software/azure-iac",
     SOURCE_REPOSITORY: "melodic-software/standards",
     ...env,
-  });
-  try {
-    const github = {
-      request: async (route, options) => {
-        assert.equal(route, "GET /installation/repositories");
-        assert.equal(
-          options.headers.authorization,
-          undefined,
-          "inventory must rely on the Octokit installation-token auth hook",
-        );
-        const authenticatedOptions = {
-          ...options,
-          headers: {
-            ...options.headers,
-            authorization: "token installation-auth-hook",
-          },
-        };
-        calls.push({ route, options: authenticatedOptions });
-        if (repositoryRequestError) throw repositoryRequestError;
-        if (options.page === 1) repositoryObservation += 1;
-        const snapshotPages =
-          snapshots?.[repositoryObservation] ?? pages ?? defaultPages;
-        const page = snapshotPages[options.page - 1];
-        assert.notEqual(page, undefined, `unexpected page ${options.page}`);
-        return { data: page };
-      },
-    };
-    const fetchMetadata = async (url, options) => {
-      metadataCalls.push({ url, options });
-      if (metadataRequestError) throw metadataRequestError;
-      return {
-        json: async () => {
-          if (metadataJsonError) throw metadataJsonError;
-          return metadataData === undefined
-            ? {
-                id: 144867070,
-                app_slug: "melodic-standards-sync",
-                repository_selection: "selected",
-                target_type: "Organization",
-                account: { login: "melodic-software" },
-                suspended_at: null,
-                ...installation,
-              }
-            : metadataData;
+  };
+  const github = {
+    request: async (route, options) => {
+      assert.equal(route, "GET /installation/repositories");
+      assert.equal(
+        options.headers.authorization,
+        undefined,
+        "inventory must rely on the Octokit installation-token auth hook",
+      );
+      const authenticatedOptions = {
+        ...options,
+        headers: {
+          ...options.headers,
+          authorization: "token installation-auth-hook",
         },
-        status: metadataStatus,
       };
-    };
-    const abortSignal = {
-      timeout: (milliseconds) => {
-        abortTimeouts.push(milliseconds);
-        return { milliseconds };
-      },
-    };
-    const core = {
-      info: (message) => info.push(message),
-      setOutput: (name, value) => {
-        outputs[name] = value;
-      },
-      setSecret: (value) => secrets.push(value),
-      warning: (message) => warnings.push(message),
-    };
-    await attestStandardsSyncApp({
-      github,
-      core,
-      env: process.env,
-      fetchImpl: fetchMetadata,
-      abortSignalImpl: abortSignal,
-    });
+      calls.push({ route, options: authenticatedOptions });
+      if (repositoryRequestError) throw repositoryRequestError;
+      if (options.page === 1) repositoryObservation += 1;
+      const snapshotPages = snapshots?.[repositoryObservation] ?? pages ?? defaultPages;
+      const page = snapshotPages[options.page - 1];
+      assert.notEqual(page, undefined, `unexpected page ${options.page}`);
+      return { data: page };
+    },
+  };
+  const fetchMetadata = async (url, options) => {
+    metadataCalls.push({ url, options });
+    if (metadataRequestError) throw metadataRequestError;
     return {
-      abortTimeouts,
-      calls,
-      info,
-      metadataCalls,
-      outputs,
-      secrets,
-      warnings,
+      json: async () => {
+        if (metadataJsonError) throw metadataJsonError;
+        return metadataData === undefined
+          ? {
+              id: 144867070,
+              app_slug: "melodic-standards-sync",
+              repository_selection: "selected",
+              target_type: "Organization",
+              account: { login: "melodic-software" },
+              suspended_at: null,
+              ...installation,
+            }
+          : metadataData;
+      },
+      status: metadataStatus,
     };
-  } finally {
-    for (const name of Object.keys(process.env)) {
-      if (!(name in originalEnvironment)) delete process.env[name];
-    }
-    Object.assign(process.env, originalEnvironment);
-  }
+  };
+  const abortSignal = {
+    timeout: (milliseconds) => {
+      abortTimeouts.push(milliseconds);
+      return { milliseconds };
+    },
+  };
+  const core = {
+    info: (message) => info.push(message),
+    setOutput: (name, value) => {
+      outputs[name] = value;
+    },
+    setSecret: (value) => secrets.push(value),
+    warning: (message) => warnings.push(message),
+  };
+  await attestStandardsSyncApp({
+    github,
+    core,
+    env: attestEnv,
+    fetchImpl: fetchMetadata,
+    abortSignalImpl: abortSignal,
+  });
+  return {
+    abortTimeouts,
+    calls,
+    info,
+    metadataCalls,
+    outputs,
+    secrets,
+    warnings,
+  };
 }
 
 test("attests JWT metadata and one exact repository page", async () => {
@@ -199,45 +172,25 @@ test("attests JWT metadata and one exact repository page", async () => {
   const after = Math.floor(Date.now() / 1000);
   assert.equal(result.metadataCalls.length, 1);
   assert.equal(result.calls.length, 2);
-  assert.equal(
-    result.metadataCalls[0].url,
-    "https://api.github.com/app/installations/144867070",
-  );
-  const jwt = result.metadataCalls[0].options.headers.authorization.replace(
-    /^Bearer /u,
-    "",
-  );
+  assert.equal(result.metadataCalls[0].url, "https://api.github.com/app/installations/144867070");
+  const jwt = result.metadataCalls[0].options.headers.authorization.replace(/^Bearer /u, "");
   assert.match(
     result.metadataCalls[0].options.headers.authorization,
     /^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/u,
   );
   const [encodedHeader, encodedPayload] = jwt.split(".");
-  assert.deepEqual(
-    JSON.parse(Buffer.from(encodedHeader, "base64url").toString("utf8")),
-    { alg: "RS256", typ: "JWT" },
-  );
-  const payload = JSON.parse(
-    Buffer.from(encodedPayload, "base64url").toString("utf8"),
-  );
+  assert.deepEqual(JSON.parse(Buffer.from(encodedHeader, "base64url").toString("utf8")), {
+    alg: "RS256",
+    typ: "JWT",
+  });
+  const payload = JSON.parse(Buffer.from(encodedPayload, "base64url").toString("utf8"));
   assert.equal(payload.iss, "Iv23standards");
   assert.equal(payload.exp - payload.iat, 600);
   assert.ok(payload.iat >= before - 60 && payload.iat <= after - 60);
-  assert.equal(
-    result.metadataCalls[0].options.headers.authorization,
-    `Bearer ${jwt}`,
-  );
-  assert.equal(
-    result.metadataCalls[0].options.headers["user-agent"],
-    "standards-sync-attestation",
-  );
-  assert.equal(
-    result.metadataCalls[0].options.headers.accept,
-    "application/vnd.github+json",
-  );
-  assert.equal(
-    result.metadataCalls[0].options.headers["x-github-api-version"],
-    "2026-03-10",
-  );
+  assert.equal(result.metadataCalls[0].options.headers.authorization, `Bearer ${jwt}`);
+  assert.equal(result.metadataCalls[0].options.headers["user-agent"], "standards-sync-attestation");
+  assert.equal(result.metadataCalls[0].options.headers.accept, "application/vnd.github+json");
+  assert.equal(result.metadataCalls[0].options.headers["x-github-api-version"], "2026-03-10");
   assert.deepEqual(result.abortTimeouts, [30_000]);
   assert.equal(result.metadataCalls[0].options.method, "GET");
   assert.equal(result.metadataCalls[0].options.redirect, "error");
@@ -247,14 +200,8 @@ test("attests JWT metadata and one exact repository page", async () => {
   assert.deepEqual(result.calls[0].options.page, 1);
   assert.deepEqual(result.calls[0].options.per_page, 100);
   assert.deepEqual(result.calls[0].options.request, { timeout: 30_000 });
-  assert.equal(
-    result.calls[0].options.headers.authorization,
-    "token installation-auth-hook",
-  );
-  assert.equal(
-    result.calls[0].options.headers["x-github-api-version"],
-    "2026-03-10",
-  );
+  assert.equal(result.calls[0].options.headers.authorization, "token installation-auth-hook");
+  assert.equal(result.calls[0].options.headers["x-github-api-version"], "2026-03-10");
   assert.equal(result.secrets.length, 1, "derived JWT must be masked");
   assert.equal(result.secrets[0], jwt);
   assert.deepEqual(result.info, [
@@ -313,21 +260,12 @@ test("the workflow names azure-iac as a trust root", () => {
   );
   assert.ok(optionsMatch, "attest step must pass options-json");
   const options = JSON.parse(optionsMatch[1]);
-  assert.equal(
-    options["trust-root-repositories"],
-    "melodic-software/azure-iac",
-  );
+  assert.equal(options["trust-root-repositories"], "melodic-software/azure-iac");
 });
 
 test("the attest action passes the calling repository as the sync source", () => {
-  const actionYaml = fs.readFileSync(
-    path.join(attestActionDir, "action.yml"),
-    "utf8",
-  );
-  assert.match(
-    actionYaml,
-    /SOURCE_REPOSITORY: \$\{\{ github\.repository \}\}\n/u,
-  );
+  const actionYaml = fs.readFileSync(path.join(attestActionDir, "action.yml"), "utf8");
+  assert.match(actionYaml, /SOURCE_REPOSITORY: \$\{\{ github\.repository \}\}\n/u);
 });
 
 test("OPTIONS_JSON populates attestation policy and rejects invalid payloads", async () => {
@@ -416,9 +354,7 @@ test("equal-count access with one swap reports both the unreachable target and t
   ]);
   assert.equal(result.warnings.length, 2);
   assert.ok(
-    result.warnings.some((message) =>
-      /over-grant: melodic-software\/excess/u.test(message),
-    ),
+    result.warnings.some((message) => /over-grant: melodic-software\/excess/u.test(message)),
   );
 });
 
@@ -438,18 +374,12 @@ test("paginates past the manifest size when the App holds more repositories", as
   });
   assert.equal(result.calls.length, 4, "two pages read twice");
   assert.deepEqual(JSON.parse(result.outputs["unreachable-repositories"]), []);
-  assert.equal(
-    result.warnings.length,
-    1,
-    "one annotation for every excess repository",
-  );
+  assert.equal(result.warnings.length, 1, "one annotation for every excess repository");
   assert.match(result.warnings[0], /extra-1, .*extra-99 selected/u);
 });
 
 test("paginates a full exact repository set", async () => {
-  const result = await runAttestation(
-    secondPageCase(repository("repository-101", 101)),
-  );
+  const result = await runAttestation(secondPageCase(repository("repository-101", 101)));
   assert.equal(result.metadataCalls.length, 1);
   assert.equal(result.calls.length, 4);
 });
@@ -471,11 +401,7 @@ for (const [name, options, pattern] of [
     },
     /APP_PRIVATE_KEY is missing/u,
   ],
-  [
-    "malformed metadata envelope",
-    { metadataData: null },
-    /metadata response is malformed/u,
-  ],
+  ["malformed metadata envelope", { metadataData: null }, /metadata response is malformed/u],
   [
     "non-success metadata response",
     {
@@ -508,27 +434,16 @@ for (const [name, options, pattern] of [
     },
     /token installation/u,
   ],
-  [
-    "malformed expected JSON",
-    { env: { EXPECTED_REPOSITORIES: "{" } },
-    /not valid JSON/u,
-  ],
+  ["malformed expected JSON", { env: { EXPECTED_REPOSITORIES: "{" } }, /not valid JSON/u],
   ["empty expected set", { expected: [] }, /non-empty array/u],
   [
     "duplicate expected repository",
     {
-      expected: [
-        "melodic-software/repository-1",
-        "melodic-software/repository-1",
-      ],
+      expected: ["melodic-software/repository-1", "melodic-software/repository-1"],
     },
     /duplicate expected repository/u,
   ],
-  [
-    "foreign expected owner",
-    { expected: ["other/repository-1"] },
-    /invalid expected repository/u,
-  ],
+  ["foreign expected owner", { expected: ["other/repository-1"] }, /invalid expected repository/u],
   [
     "nested expected repository path",
     { expected: ["melodic-software/group/repository-1"] },
@@ -539,11 +454,7 @@ for (const [name, options, pattern] of [
     { installation: { repository_selection: "all" } },
     /metadata does not match/u,
   ],
-  [
-    "wrong metadata installation",
-    { installation: { id: 1 } },
-    /metadata does not match/u,
-  ],
+  ["wrong metadata installation", { installation: { id: 1 } }, /metadata does not match/u],
   [
     "wrong metadata App slug",
     { installation: { app_slug: "wrong-app" } },
@@ -621,16 +532,10 @@ test("fails closed on duplicate entries across pages", async () => {
 
 for (const [name, duplicate] of [
   ["repository ID", repositoryEntry("melodic-software/repository-101", 1)],
-  [
-    "repository full name",
-    repositoryEntry("melodic-software/repository-1", 101),
-  ],
+  ["repository full name", repositoryEntry("melodic-software/repository-1", 101)],
 ]) {
   test(`fails closed on a duplicate ${name}`, async () => {
-    await assert.rejects(
-      runAttestation(secondPageCase(duplicate)),
-      /duplicate entry/u,
-    );
+    await assert.rejects(runAttestation(secondPageCase(duplicate)), /duplicate entry/u);
   });
 }
 
@@ -642,14 +547,8 @@ test("fails closed when total_count changes", async () => {
 });
 
 test("fails closed when equal-count access changes between observations", async () => {
-  const first = pageOf(
-    repository("repository-1", 1),
-    repository("repository-2", 2),
-  );
-  const second = pageOf(
-    repository("repository-1", 1),
-    repository("replacement", 3),
-  );
+  const first = pageOf(repository("repository-1", 1), repository("repository-2", 2));
+  const second = pageOf(repository("repository-1", 1), repository("replacement", 3));
   await assert.rejects(
     runAttestation({ snapshots: [first, second] }),
     /changed between consecutive observations/u,
@@ -672,9 +571,7 @@ test("workflow gates every target mutation behind full-manifest attestation", ()
     path.join(__dirname, "..", "actions", "build-sync-matrix", "build.ts"),
     "utf8",
   );
-  const fullCall = buildMatrixSource.match(
-    /const full = spawn\(([\s\S]*?)\);/u,
-  )?.[1];
+  const fullCall = buildMatrixSource.match(/const full = spawn\(([\s\S]*?)\);/u)?.[1];
   assert.ok(fullCall, "build-sync-matrix must compute full manifest matrix");
   assert.match(fullCall, /"distribution\/sync-manifest\.sh"/u);
   assert.doesNotMatch(fullCall, /--targets/u);
@@ -683,24 +580,12 @@ test("workflow gates every target mutation behind full-manifest attestation", ()
   assert.match(attest, /owner: melodic-software/u);
   assert.match(attest, /permission-metadata: read/u);
   assert.doesNotMatch(attest, /permission-contents:/u);
-  assert.match(
-    attest,
-    /uses: \$\/\.github\/actions\/attest-standards-sync-app/u,
-  );
+  assert.match(attest, /uses: \$\/\.github\/actions\/attest-standards-sync-app/u);
   assert.match(attestationSource, /await fetchImpl\(/u);
-  assert.match(
-    attestationSource,
-    /abortSignalImpl\.timeout\(REQUEST_TIMEOUT_MILLISECONDS\)/u,
-  );
-  assert.doesNotMatch(
-    attestationSource,
-    /github\.request\(\s*['"]GET \/app\/installations/u,
-  );
+  assert.match(attestationSource, /abortSignalImpl\.timeout\(REQUEST_TIMEOUT_MILLISECONDS\)/u);
+  assert.doesNotMatch(attestationSource, /github\.request\(\s*['"]GET \/app\/installations/u);
   assert.doesNotMatch(attest, /^\s+repositories:/mu);
-  assert.doesNotMatch(
-    attest,
-    /Check out target|create-pull-request|permission-contents: write/u,
-  );
+  assert.doesNotMatch(attest, /Check out target|create-pull-request|permission-contents: write/u);
   assert.doesNotMatch(
     beforeSync,
     /Check out target|(?:path|working-directory): \.target|cd \.target|sync-manifest\.sh apply|create-pull-request|permission-contents: write/u,
@@ -748,30 +633,18 @@ function runTargetGate(target, unreachable) {
 
 test("the per-target gate is the sync job's first step and reads the attest output", () => {
   const sync = workflow.match(/\n {2}sync:\n([\s\S]*)$/u)?.[1] ?? "";
-  assert.match(
-    sync,
-    /steps:\n {6}- name: Require App access to this target\n/u,
-  );
+  assert.match(sync, /steps:\n {6}- name: Require App access to this target\n/u);
   const { block } = extractTargetGate();
   assert.match(block, /uses: \$\/\.github\/actions\/check-sync-target-access/u);
-  assert.match(
-    block,
-    /unreachable: \$\{\{ needs\.attest\.outputs\.unreachable-repositories \}\}/u,
-  );
+  assert.match(block, /unreachable: \$\{\{ needs\.attest\.outputs\.unreachable-repositories \}\}/u);
   assert.match(block, /target: \$\{\{ matrix\.repo \}\}/u);
 });
 
 test("an unreachable target fails only its own sync job", () => {
   const unreachable = JSON.stringify(["melodic-software/claude-code-plugins"]);
-  const blocked = runTargetGate(
-    "melodic-software/claude-code-plugins",
-    unreachable,
-  );
+  const blocked = runTargetGate("melodic-software/claude-code-plugins", unreachable);
   assert.equal(blocked.status, 1);
-  assert.match(
-    blocked.stdout,
-    /::error::.*cannot reach melodic-software\/claude-code-plugins/u,
-  );
+  assert.match(blocked.stdout, /::error::.*cannot reach melodic-software\/claude-code-plugins/u);
   const other = runTargetGate("melodic-software/dotfiles", unreachable);
   assert.equal(other.status, 0, other.stdout + other.stderr);
 });

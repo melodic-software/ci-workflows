@@ -34,11 +34,16 @@ outputs:
     value: ${{ steps.run.outputs.prepared-count }}
   outside-line:
     description: >-
-      From prepare: JSON array with one {tool, group, file, current,
-      outsideLinePastCooldown} object for each tool that has a release outside
-      the line its policy entry allows and past its cooldown. A tool whose
-      outcome is failed or deferred can be missing.
+      From prepare: JSON array with one {tool, group, file, policy,
+      current, outsideLinePastCooldown} object for each tool that has a release
+      outside the line its policy entry allows and past its cooldown. A tool
+      whose outcome is failed or deferred can be missing.
     value: ${{ steps.run.outputs.outside-line }}
+  unfinished-groups:
+    description: >-
+      From prepare: JSON array of the groups with a tool whose outcome is failed
+      or deferred, so outside-line can miss a tool of theirs.
+    value: ${{ steps.run.outputs.unfinished-groups }}
 
 runs:
   using: composite

@@ -399,7 +399,7 @@ for (const [label, sourceControl] of [
     assertOnlyDisarmed(appCalls);
     assert.match(
       notices[0],
-      /#7 left alone: docs\/conventions\/source-control\.yaml names .*, not melodic-software\/standards, so no dependabot policy is read/u,
+      /#7 left alone: .*docs\/conventions\/source-control\.yaml names .*, not melodic-software\/standards, so no dependabot policy is read/u,
     );
   });
 }

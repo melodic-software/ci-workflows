@@ -9,11 +9,7 @@ import {
   deduplicateSyncedPluginCopies,
 } from "./diff-dedupe.ts";
 import type { GitNumstatEntry, GitRawEntry } from "./diff-parser.ts";
-import type {
-  DiffFileCategory,
-  DiffFileInput,
-  DiffRiskTier,
-} from "./diff-types.ts";
+import type { DiffFileCategory, DiffFileInput, DiffRiskTier } from "./diff-types.ts";
 
 export {
   type DeduplicatePatchCopiesOptions,
@@ -88,8 +84,7 @@ export function classifyDiffFile(entry: DiffFileInput): DiffFileClassification {
   const deletions = entry.deletions ?? 0;
   const changes = additions + deletions;
   const isTierA = TIER_A_PATTERNS.some((re) => re.test(filename));
-  const isGeneratedMedia =
-    !isTierA && GENERATED_MEDIA_PATTERNS.some((re) => re.test(filename));
+  const isGeneratedMedia = !isTierA && GENERATED_MEDIA_PATTERNS.some((re) => re.test(filename));
   const riskTier: DiffRiskTier = isTierA
     ? "A"
     : isGeneratedMedia || TIER_C_PATTERNS.some((re) => re.test(filename))
@@ -116,10 +111,7 @@ export function classifyDiffFile(entry: DiffFileInput): DiffFileClassification {
   });
 }
 
-function combineRawRecord(
-  r: GitRawEntry,
-  ns: GitNumstatEntry | undefined,
-): CombinedDiffFile {
+function combineRawRecord(r: GitRawEntry, ns: GitNumstatEntry | undefined): CombinedDiffFile {
   const additions = ns?.additions ?? 0;
   const deletions = ns?.deletions ?? 0;
   return Object.freeze({
@@ -198,13 +190,9 @@ export function selectPathsForPatchFetch(entries: readonly DiffFileInput[]): {
     });
   }
   const tierA = reviewable.filter((f) => f.riskTier === "A");
-  const tierB = reviewable
-    .filter((f) => f.riskTier === "B")
-    .slice(0, TIER2_MAX_FILES_FOR_FETCH);
+  const tierB = reviewable.filter((f) => f.riskTier === "B").slice(0, TIER2_MAX_FILES_FOR_FETCH);
   const tierC = reviewable.filter((f) => f.riskTier === "C").slice(0, 60);
-  const pathsToFetch = [
-    ...new Set([...tierA, ...tierB, ...tierC].map((f) => f.filename)),
-  ];
+  const pathsToFetch = [...new Set([...tierA, ...tierB, ...tierC].map((f) => f.filename))];
   return Object.freeze({
     pathsToFetch: Object.freeze(pathsToFetch),
     preclassifiedTier3: true,

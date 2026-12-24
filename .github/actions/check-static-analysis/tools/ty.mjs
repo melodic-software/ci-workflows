@@ -31,9 +31,7 @@ const PINNED_TY_VERSION = "1.5.0";
  */
 export function buildTyEnv(standardsDir, env) {
   const stdDir = String(standardsDir || "").trim();
-  const cfgPath = stdDir
-    ? path.join(stdDir, "components", "ty", "ty.toml")
-    : "";
+  const cfgPath = stdDir ? path.join(stdDir, "components", "ty", "ty.toml") : "";
   if (!cfgPath || !fs.existsSync(cfgPath)) return env;
   const cfgRoot = path.join(stdDir, "components");
   return {
@@ -49,24 +47,17 @@ function readPythonMinor(rootDir) {
   );
   const version =
     tyConfig === null
-      ? parseTomlStringEntries(pyproject ?? "").get(
-          "tool.ty.environment.python-version",
-        )
+      ? parseTomlStringEntries(pyproject ?? "").get("tool.ty.environment.python-version")
       : parseTomlStringEntries(tyConfig).get("environment.python-version");
   const [, minor] =
-    /^(?:3\.|py3)(\d+)$/u.exec(
-      version ?? parseRequiresPythonTargetVersion(pyproject ?? ""),
-    ) ?? [];
+    /^(?:3\.|py3)(\d+)$/u.exec(version ?? parseRequiresPythonTargetVersion(pyproject ?? "")) ?? [];
   return minor === undefined ? undefined : Number(minor);
 }
 
 const raisedVersionArgs = (cwd, changedMinor) =>
-  changedMinor > readPythonMinor(cwd)
-    ? ["--python-version", `3.${String(changedMinor)}`]
-    : [];
+  changedMinor > readPythonMinor(cwd) ? ["--python-version", `3.${String(changedMinor)}`] : [];
 
-const requirementsBeside = (file) =>
-  path.posix.join(path.posix.dirname(file), "requirements.txt");
+const requirementsBeside = (file) => path.posix.join(path.posix.dirname(file), "requirements.txt");
 
 function readPinsBeside(rootDir, target, base) {
   if (base) {
@@ -76,9 +67,7 @@ function readPinsBeside(rootDir, target, base) {
   }
   const file = requirementsBeside(target);
   const absolute = path.join(rootDir, file);
-  const isRegularFile = fs
-    .lstatSync(absolute, { throwIfNoEntry: false })
-    ?.isFile();
+  const isRegularFile = fs.lstatSync(absolute, { throwIfNoEntry: false })?.isFile();
   return { file, text: isRegularFile ? fs.readFileSync(absolute, "utf8") : "" };
 }
 
@@ -101,9 +90,7 @@ const explainUnresolvedImport = (finding) =>
     : finding;
 
 function runTy(cwd, files, packages, { standardsDir, env, changedMinor }) {
-  const launcher = hasCommand("ty", env)
-    ? ["ty"]
-    : ["uvx", `ty@${PINNED_TY_VERSION}`];
+  const launcher = hasCommand("ty", env) ? ["ty"] : ["uvx", `ty@${PINNED_TY_VERSION}`];
   return runScanner({
     tool: "ty",
     command: [
@@ -122,9 +109,7 @@ function runTy(cwd, files, packages, { standardsDir, env, changedMinor }) {
     env: buildTyEnv(standardsDir ?? "", env),
     findingsExitCodes: [1],
     parse: ({ stdout, stderr }) =>
-      parseTyConciseFindings(`${stdout}\n${stderr}`, cwd).map(
-        explainUnresolvedImport,
-      ),
+      parseTyConciseFindings(`${stdout}\n${stderr}`, cwd).map(explainUnresolvedImport),
   });
 }
 

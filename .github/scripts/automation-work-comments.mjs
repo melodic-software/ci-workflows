@@ -1,7 +1,5 @@
-import {
-  normalizeBotBaseLogin,
-  TRUSTED_ORG_BOT_BASE_LOGINS,
-} from "#automation-core/code-hosting";
+import { normalizeBotBaseLogin, TRUSTED_ORG_BOT_BASE_LOGINS } from "#automation-core/code-hosting";
+
 import { isTrustedAccount } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import {
   OUTCOME_COMMENT_MARKER,
@@ -49,14 +47,11 @@ function readActor(actor) {
 
 function trustKindOf({ type, login, id }, association, { ids, humans }) {
   if (type === "Bot") {
-    return LANE_BOTS.has(login) &&
-      (login === WORKFLOW_BOT || isTrustedAccount({ id }, ids))
+    return LANE_BOTS.has(login) && (login === WORKFLOW_BOT || isTrustedAccount({ id }, ids))
       ? "org-bot"
       : "";
   }
-  return type === "User" &&
-    login !== "" &&
-    isTrustedAccount({ id, association }, humans)
+  return type === "User" && login !== "" && isTrustedAccount({ id, association }, humans)
     ? "org-member"
     : "";
 }
@@ -69,8 +64,7 @@ export const isTrustedPerson = (author, association, trustedList) =>
   trustKindOf(readActor(author), association, trustedList) === "org-member";
 
 /** Text by an outsider as GitHub shows it, with a note where it shows less. */
-const asShown = (corePkg, body, bodyText) =>
-  corePkg.replaceUnshownText(body || "", bodyText || "");
+const asShown = (corePkg, body, bodyText) => corePkg.replaceUnshownText(body || "", bodyText || "");
 
 const COMMENT_NOTE = "[HTML comment removed]";
 const countOf = (text, part) => text.split(part).length - 1;
@@ -85,11 +79,7 @@ export function readIssueText(corePkg, issue, core, trustedList, current) {
     ...issue,
     bodyText: issue.body_text,
   };
-  const trustKind = trustKindOf(
-    readActor(issue.user),
-    issue.author_association,
-    trustedList,
-  );
+  const trustKind = trustKindOf(readActor(issue.user), issue.author_association, trustedList);
   if (trustKind === "org-member") {
     return { title: title || "", body: body || "" };
   }
@@ -134,8 +124,7 @@ function isLaneContent(body, corePkg) {
   ];
   return (
     !RECORD_MARKERS.test(text) &&
-    (OTHER_CONTENT_MARKERS.test(text) ||
-      markers.some((marker) => text.startsWith(marker)))
+    (OTHER_CONTENT_MARKERS.test(text) || markers.some((marker) => text.startsWith(marker)))
   );
 }
 
@@ -144,20 +133,13 @@ function isLaneContent(body, corePkg) {
  * members, our own lanes and whoever opened the issue. Every workflow can post
  * as `github-actions`, so its comments count only as lane content.
  */
-export function selectReporterContextComments(
-  rawComments,
-  issueAuthor,
-  corePkg,
-  trustedList,
-) {
+export function selectReporterContextComments(rawComments, issueAuthor, corePkg, trustedList) {
   const reporter = readActor(issueAuthor);
   return rawComments.filter((comment) => {
     if (!comment) return false;
     const author = readActor(comment.author ?? comment.user);
     const isReporter =
-      author.login !== "" &&
-      author.type === reporter.type &&
-      author.login === reporter.login;
+      author.login !== "" && author.type === reporter.type && author.login === reporter.login;
     const trustKind = trustKindOf(
       author,
       comment.authorAssociation ?? comment.author_association,
@@ -190,8 +172,7 @@ export function selectWorkContextComments(rawComments, corePkg, trustedList) {
     const trustKind = trustKindOf(author, association, trustedList);
     if (!trustKind || !isUneditedOrSelfEdited(comment, author)) continue;
     const standing = { author_association: association, trust_kind: trustKind };
-    const rejection =
-      trustKind === "org-bot" ? describeRejectedPatch(comment.body) : "";
+    const rejection = trustKind === "org-bot" ? describeRejectedPatch(comment.body) : "";
     if (rejection) {
       lastRejection = toContextComment(comment, standing, rejection);
       continue;

@@ -8,8 +8,7 @@ import type { PullRequestState } from "./domain-values.ts";
 
 export type CheckKind = "check" | "code-review-gate";
 export type CheckSource = "pr" | "merge_group";
-export type CheckState =
-  "SUCCESS" | "SKIPPED" | "NEUTRAL" | "PENDING" | "FAILURE";
+export type CheckState = "SUCCESS" | "SKIPPED" | "NEUTRAL" | "PENDING" | "FAILURE";
 
 export interface CheckRunIR {
   readonly name: string;
@@ -21,8 +20,7 @@ export interface CheckRunIR {
 
 export type MergeableState = "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
 export type PullRequestMergeMethod = "SQUASH" | "MERGE" | "REBASE";
-export type ReviewDecision =
-  "APPROVED" | "REVIEW_REQUIRED" | "CHANGES_REQUESTED" | null;
+export type ReviewDecision = "APPROVED" | "REVIEW_REQUIRED" | "CHANGES_REQUESTED" | null;
 
 export interface AutoMergeSnapshot {
   readonly enabled: boolean;
@@ -100,11 +98,7 @@ export interface SecurityReviewSkipDecision {
 }
 
 export type SemanticRiskAxis =
-  | "intent-change"
-  | "design-change"
-  | "security-critical"
-  | "cost-risk"
-  | "none";
+  "intent-change" | "design-change" | "security-critical" | "cost-risk" | "none";
 
 export interface SemanticClassifierVerdictRecord {
   readonly head_sha: string;

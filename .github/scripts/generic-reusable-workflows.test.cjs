@@ -11,8 +11,7 @@ const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.join(__dirname, "../..");
-const loadEsm = (relPath) =>
-  import(pathToFileURL(path.join(REPO_ROOT, relPath)).href);
+const loadEsm = (relPath) => import(pathToFileURL(path.join(REPO_ROOT, relPath)).href);
 
 const GENERIC_WORKFLOWS = [
   "maintenance-file-dead-links.yml",
@@ -24,17 +23,11 @@ const GENERIC_WORKFLOWS = [
 
 test("all 5 promoted generic reusable workflows enforce <= 7 inputs and zero fromJSON", () => {
   for (const name of GENERIC_WORKFLOWS) {
-    const raw = fs.readFileSync(
-      path.join(REPO_ROOT, ".github/workflows", name),
-      "utf8",
-    );
+    const raw = fs.readFileSync(path.join(REPO_ROOT, ".github/workflows", name), "utf8");
     const wf = parseWorkflow(raw);
     const inputs = wf.on?.workflow_call?.inputs ?? {};
     const keys = Object.keys(inputs);
-    assert.ok(
-      keys.length <= 7,
-      `${name} has ${keys.length} inputs (max 7): ${keys.join(", ")}`,
-    );
+    assert.ok(keys.length <= 7, `${name} has ${keys.length} inputs (max 7): ${keys.join(", ")}`);
     assert.doesNotMatch(
       raw,
       /\bfromJSON\s*\(/u,
@@ -43,16 +36,43 @@ test("all 5 promoted generic reusable workflows enforce <= 7 inputs and zero fro
   }
 });
 
+test("the dead suppression check is due on Sundays and on every run that is not scheduled", () => {
+  const workflow = parseWorkflow(
+    fs.readFileSync(
+      path.join(REPO_ROOT, ".github/workflows/maintenance-file-recurring-issues.yml"),
+      "utf8",
+    ),
+  );
+  const script = workflow.jobs["file-recurring-issues"].steps.find(({ id }) => id === "week").run;
+  const isDue = (eventName, weekday) => {
+    const dir = makeTemporaryDirectory("weekly-run-");
+    const output = path.join(dir, "output");
+    fs.writeFileSync(output, "");
+    fs.writeFileSync(path.join(dir, "date"), `#!/usr/bin/env bash\necho ${weekday}\n`, {
+      mode: 0o755,
+    });
+    execFileSync("bash", ["-euo", "pipefail", "-c", script], {
+      env: {
+        ...process.env,
+        EVENT_NAME: eventName,
+        GITHUB_OUTPUT: output,
+        PATH: `${dir}:${process.env.PATH}`,
+      },
+    });
+    return fs.readFileSync(output, "utf8") === "is-weekly-run=true\n";
+  };
+  assert.equal(isDue("schedule", 7), true);
+  assert.equal(isDue("schedule", 6), false);
+  assert.equal(isDue("workflow_dispatch", 3), true);
+});
+
 test("download-full-history gates --filter=blob:none on public visibility", () => {
   const script = fs.readFileSync(
     path.join(REPO_ROOT, ".github/actions/download-full-history/deepen.sh"),
     "utf8",
   );
   assert.match(script, /REPO_VISIBILITY.*==.*"public"/u);
-  assert.match(
-    script,
-    /git fetch --prune --unshallow --no-tags --filter=blob:none/u,
-  );
+  assert.match(script, /git fetch --prune --unshallow --no-tags --filter=blob:none/u);
   assert.match(script, /git fetch --prune --unshallow --no-tags\n/u);
 });
 
@@ -103,20 +123,16 @@ test("file-dead-links parse-links.sh sanitizes valid links and drops malformed e
       },
     ]),
   );
-  execFileSync(
-    "bash",
-    [path.join(REPO_ROOT, ".github/actions/file-dead-links/parse-links.sh")],
-    {
-      env: {
-        PATH: process.env.PATH,
-        GITHUB_OUTPUT: outPath,
-        DOWNLOAD: "success",
-        DEAD_LINKS: linksPath,
-        RUN_CONCLUSION: "failure",
-        MAX_LINKS: "50",
-      },
+  execFileSync("bash", [path.join(REPO_ROOT, ".github/actions/file-dead-links/parse-links.sh")], {
+    env: {
+      PATH: process.env.PATH,
+      GITHUB_OUTPUT: outPath,
+      DOWNLOAD: "success",
+      DEAD_LINKS: linksPath,
+      RUN_CONCLUSION: "failure",
+      MAX_LINKS: "50",
     },
-  );
+  });
   const out = fs.readFileSync(outPath, "utf8");
   assert.match(out, /^found=true$/mu);
   assert.match(out, /https:\/\/example\.com\/missing/u);
@@ -124,9 +140,7 @@ test("file-dead-links parse-links.sh sanitizes valid links and drops malformed e
 });
 
 test("label-outside-actor shouldProcessEvent replaces workflow fromJSON expression cleanly", async () => {
-  const { shouldProcessEvent } = await loadEsm(
-    ".github/actions/label-outside-actor/flag.mjs",
-  );
+  const { shouldProcessEvent } = await loadEsm(".github/actions/label-outside-actor/flag.mjs");
   assert.equal(
     shouldProcessEvent(
       "issues",
@@ -177,16 +191,28 @@ test("label-outside-actor shouldProcessEvent replaces workflow fromJSON expressi
   );
 });
 
+test("label-outside-actor says a person is no member only when the event shows it", async () => {
+  const { commentBody, readEvent } = await loadEsm(".github/actions/label-outside-actor/flag.mjs");
+  const bodyFor = (senderId) =>
+    commentBody(
+      readEvent("issues", {
+        action: "edited",
+        sender: { id: senderId, type: "User" },
+        issue: { number: 7, user: { id: 99 }, author_association: "NONE" },
+      }),
+    );
+  assert.match(bodyFor(99), /is neither an organization member nor on/u);
+  assert.doesNotMatch(bodyFor(98), /neither an organization member/u);
+  assert.match(bodyFor(98), /is not on the trusted-actor list/u);
+});
+
 test("file-recurring-issues files due items and skips covered or future rows", async () => {
-  const { fileDue } = await loadEsm(
-    ".github/actions/file-recurring-issues/file-due.mjs",
-  );
+  const { fileDue } = await loadEsm(".github/actions/file-recurring-issues/file-due.mjs");
   const calls = [];
   const call = async (method, apiPath, body) => {
     calls.push({ method, apiPath, body });
     if (method === "GET" && apiPath.includes("/issues?")) return [];
-    if (method === "GET" && apiPath.includes("/labels/"))
-      return { name: "recurring" };
+    if (method === "GET" && apiPath.includes("/labels/")) return { name: "recurring" };
     if (method === "POST" && apiPath.endsWith("/issues")) {
       return { number: 42, type: { name: "Task" } };
     }
@@ -227,10 +253,7 @@ test("delete-stale-branches rules exclude protected prefixes and parse linked is
   assert.ok(excluded("main", "main"));
   assert.ok(excluded("release/v1.0", "main"));
   assert.equal(excluded("feat/stale", "main"), null);
-  assert.deepEqual(
-    linkedIssues("Fixes #12 and closes org/repo#34", "org/repo"),
-    [12, 34],
-  );
+  assert.deepEqual(linkedIssues("Fixes #12 and closes org/repo#34", "org/repo"), [12, 34]);
 });
 
 test("detect-silent-revert write-summary.sh writes a concise domain outcome table", () => {
@@ -239,12 +262,7 @@ test("detect-silent-revert write-summary.sh writes a concise domain outcome tabl
   fs.writeFileSync(summaryPath, "");
   execFileSync(
     "bash",
-    [
-      path.join(
-        REPO_ROOT,
-        ".github/actions/detect-silent-revert/write-summary.sh",
-      ),
-    ],
+    [path.join(REPO_ROOT, ".github/actions/detect-silent-revert/write-summary.sh")],
     {
       env: {
         PATH: process.env.PATH,

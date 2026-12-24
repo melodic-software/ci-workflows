@@ -12,13 +12,11 @@ const DEFAULT_COMMENT_CHAR_LIMIT = 12_000;
 const REMOVED_COMMENT = "[HTML comment removed]";
 const REMOVED_REST = "[unclosed HTML comment and all text after it removed]";
 const REMOVED_PART = "[hidden text removed]";
-const FORMULA_NOTE =
-  "[formulas below may hide text from readers; nothing was removed]";
+const FORMULA_NOTE = "[formulas below may hide text from readers; nothing was removed]";
 const REMOVED_FORMATTING = "[formatting and any hidden text removed]";
 const REMOVED_END = "\n[text after this point removed]";
 
-export type IssueFormKind =
-  "bug" | "feature" | "task" | "agent-ready" | "decomposed";
+export type IssueFormKind = "bug" | "feature" | "task" | "agent-ready" | "decomposed";
 
 export interface StructuredIssueFormInput {
   readonly kind?: IssueFormKind;
@@ -56,20 +54,11 @@ function appendBulletSection(
  * headings (`Summary`, `Context`, `Acceptance Criteria`, `Verification Plan`,
  * `Out of Scope`, `Files Likely Affected`).
  */
-export function renderStructuredIssueBody(
-  input: StructuredIssueFormInput,
-): string {
-  const sections: string[] = [
-    `## Summary\n${sanitizeMultilineText(input.summary).trim()}`,
-  ];
+export function renderStructuredIssueBody(input: StructuredIssueFormInput): string {
+  const sections: string[] = [`## Summary\n${sanitizeMultilineText(input.summary).trim()}`];
   const contextParts: string[] = [];
-  if (
-    input.parentWorkItemId !== undefined &&
-    input.parentWorkItemId.trim().length > 0
-  ) {
-    contextParts.push(
-      `Parent work item: ${sanitizeInlineText(input.parentWorkItemId)}`,
-    );
+  if (input.parentWorkItemId !== undefined && input.parentWorkItemId.trim().length > 0) {
+    contextParts.push(`Parent work item: ${sanitizeInlineText(input.parentWorkItemId)}`);
   }
   if (input.context !== undefined && input.context.trim().length > 0) {
     contextParts.push(sanitizeMultilineText(input.context).trim());
@@ -77,32 +66,16 @@ export function renderStructuredIssueBody(
   if (contextParts.length > 0) {
     sections.push(`## Context\n${contextParts.join("\n\n")}`);
   }
-  appendBulletSection(
-    sections,
-    "Acceptance Criteria",
-    input.acceptanceCriteria,
-    true,
-  );
-  appendBulletSection(
-    sections,
-    "Verification Plan",
-    input.verificationPlan,
-    true,
-  );
+  appendBulletSection(sections, "Acceptance Criteria", input.acceptanceCriteria, true);
+  appendBulletSection(sections, "Verification Plan", input.verificationPlan, true);
   appendBulletSection(sections, "Out of Scope", input.outOfScope);
-  appendBulletSection(
-    sections,
-    "Files Likely Affected",
-    input.filesLikelyAffected,
-  );
+  appendBulletSection(sections, "Files Likely Affected", input.filesLikelyAffected);
   appendBulletSection(sections, "Constraints", input.constraints);
   return normalizeEmDashes(sections.join("\n\n"));
 }
 
 /** Parse level-2/3 headings from a structured issue body, ignoring comments and fences. */
-export function parseIssueBodySections(
-  markdown: string,
-): Readonly<Record<string, string>> {
+export function parseIssueBodySections(markdown: string): Readonly<Record<string, string>> {
   const result: Record<string, string> = {};
   for (const [heading, text] of parseMarkdownSections(markdown, 3)) {
     result[heading] = text;
@@ -110,12 +83,7 @@ export function parseIssueBodySections(
   return result;
 }
 
-/**
- * Replace every HTML comment with a note, inside code too: telling code from
- * hidden text takes a full Markdown parser. Comments before any text need no note.
- * A comment that `shown`, GitHub's plain text, contains is in code and stays.
- */
-export function replaceHiddenText(raw: string, shown = ""): string {
+function replaceHtmlCommentsEvenInCode(raw: string, shown = ""): string {
   const text = stripBiDiControlChars(raw).replaceAll("\r\n", "\n");
   const parts: string[] = [];
   let hasText = false;
@@ -128,7 +96,8 @@ export function replaceHiddenText(raw: string, shown = ""): string {
     hasText ||= /[^ \n]| {4}/.test(part);
     const close = text.indexOf("-->", open + 2);
     const comment = text.slice(open, close < 0 ? undefined : close + 3);
-    if (close >= 0 && shown.includes(comment)) {
+    const isShownByGitHub = close >= 0 && shown.includes(comment);
+    if (isShownByGitHub) {
       hasText = true;
       parts.push(comment);
     } else if (hasText) {
@@ -180,12 +149,8 @@ const REFERENCE = new RegExp(
   ].join("|"),
   "giu",
 );
-const EMOJI =
-  /\p{Regional_Indicator}+|[\p{Extended_Pictographic}\p{Emoji_Modifier}]/gu;
-const EMOJI_OR_NAME = new RegExp(
-  `${EMOJI.source}|:[+_-]?[a-z0-9][a-z0-9_+-]{0,40}:`,
-  "giu",
-);
+const EMOJI = /\p{Regional_Indicator}+|[\p{Extended_Pictographic}\p{Emoji_Modifier}]/gu;
+const EMOJI_OR_NAME = new RegExp(`${EMOJI.source}|:[+_-]?[a-z0-9][a-z0-9_+-]{0,40}:`, "giu");
 const SOME_EMOJI = "[emoji]";
 /** Names that stay: an agent needs these marks, and they spell no message. */
 const COMMON_EMOJI =
@@ -194,8 +159,7 @@ const COMMON_EMOJI =
 const flagLettersOf = (text: string): string =>
   (text.match(/\p{Regional_Indicator}/gu) ?? []).join("");
 /** GitHub gives these a summary of its own. */
-const UNNAMED_DETAILS =
-  /<details(?:[ \t]{1,4}open)?[ \t]{0,4}>(?!\s{0,99}<summary)/giu;
+const UNNAMED_DETAILS = /<details(?:[ \t]{1,4}open)?[ \t]{0,4}>(?!\s{0,99}<summary)/giu;
 const CODE = /(```[\s\S]*?```|`[^`\n]*`)/u;
 
 /**
@@ -203,11 +167,7 @@ const CODE = /(```[\s\S]*?```|`[^`\n]*`)/u;
  * What the comparison leaves out must not carry words to an agent. One that
  * `shown` has in both forms stays, or only in code with `isShortInText`.
  */
-function shortenUnshown(
-  text: string,
-  shown: string,
-  isShortInText: boolean,
-): string {
+function shortenUnshown(text: string, shown: string, isShortInText: boolean): string {
   const references = new Set(shown.match(REFERENCE));
   const emoji = new Set(shown.match(EMOJI_OR_NAME));
   const areFlagsShown = flagLettersOf(text) === flagLettersOf(shown);
@@ -216,17 +176,12 @@ function shortenUnshown(
       const found = rest.at(-1) as Record<string, string | undefined>;
       if (found.address !== undefined) return reference;
       const number = found.urlNumber ?? found.number;
-      const short =
-        number === undefined ? `@${found.commit ?? found.id}` : `#${number}`;
-      const repo =
-        found.urlRepo ?? found.commitRepo ?? found.numberRepo ?? found.idRepo;
-      const shortForms = [repo, repo?.split("/")[0]].map(
-        (name) => `${name}${short}`,
-      );
+      const short = number === undefined ? `@${found.commit ?? found.id}` : `#${number}`;
+      const repo = found.urlRepo ?? found.commitRepo ?? found.numberRepo ?? found.idRepo;
+      const shortForms = [repo, repo?.split("/")[0]].map((name) => `${name}${short}`);
       shortForms.push(short.replace("@", ""));
       const form = shortForms.find((one) => references.has(one));
-      const isKept =
-        references.has(reference) && (isCode || form === undefined);
+      const isKept = references.has(reference) && (isCode || form === undefined);
       if (isKept) return reference;
       const shortened = form ?? short.replace("@", "");
       if (found.part === undefined) return shortened;
@@ -255,26 +210,19 @@ const lettersOf = (text: string): string =>
     .replace(/[\s\p{P}$+<=>^`|~]+/gu, "");
 
 /** The letters of `text` as GitHub shows it. Markup in code, which `shown` has as written, stays. */
-function shownLettersOf(
-  text: string,
-  shown: string,
-  shownLines: ReadonlySet<string>,
-): string {
+function shownLettersOf(text: string, shown: string, shownLines: ReadonlySet<string>): string {
   const keepShown = (markup: string, ...rest: readonly unknown[]): string => {
     if (/^[<&(]/.test(markup)) return shown.includes(markup) ? markup : " ";
     const [offset, whole] = rest.slice(-2) as [number, string];
     const end = whole.indexOf("\n", offset);
     const line = whole.slice(offset, end < 0 ? undefined : end);
-    return /^[ \t>]*[\d*+`~-]/.test(markup) &&
-      shownLines.has(line.replace(/^[ \t>]+/, "").trim())
+    return /^[ \t>]*[\d*+`~-]/.test(markup) && shownLines.has(line.replace(/^[ \t>]+/, "").trim())
       ? markup
       : " ";
   };
   return lettersOf(
     text
-      .replace(UNNAMED_DETAILS, (tag) =>
-        shown.includes(tag) ? tag : " Details ",
-      )
+      .replace(UNNAMED_DETAILS, (tag) => (shown.includes(tag) ? tag : " Details "))
       .replace(PLAIN_MARKUP, keepShown),
   );
 }
@@ -289,7 +237,7 @@ export function replaceUnshownText(body: string, shown: string): string {
   const visible = stripBiDiControlChars(shown).replaceAll("\r\n", "\n");
   const lines = new Set(visible.split("\n").map((line) => line.trim()));
   const letters = lettersOf(visible);
-  const text = replaceHiddenText(body, visible);
+  const text = replaceHtmlCommentsEvenInCode(body, visible);
   const note = [shown.replaceAll("\r\n", "\n"), visible]
     .flatMap((form) => [form, form.replaceAll("\\$", "\\#")])
     .some(hasHidingFormula)
@@ -301,9 +249,7 @@ export function replaceUnshownText(body: string, shown: string): string {
       if (fence !== undefined) return `${fence}${REMOVED_PART}`;
       if (link !== undefined) return `${link}) ${REMOVED_PART}`;
       const [upload] = UPLOADS.exec(part) ?? [];
-      return upload === undefined
-        ? REMOVED_PART
-        : `![${REMOVED_PART}](${upload})`;
+      return upload === undefined ? REMOVED_PART : `![${REMOVED_PART}](${upload})`;
     });
   const attempts = [
     (raw: string) => raw,
@@ -338,12 +284,9 @@ export function sanitizeBoundedWorkItemComment(
   body: string,
   maxChars = DEFAULT_COMMENT_CHAR_LIMIT,
 ): string {
-  const visible = normalizeEmDashes(replaceHiddenText(body));
+  const visible = normalizeEmDashes(replaceHtmlCommentsEvenInCode(body));
   const text = redactSensitiveTokens(visible).trim();
   if (text.length <= maxChars) return text;
   const cut = text.slice(0, Math.max(0, maxChars - REMOVED_END.length));
-  return `${cut.replace(/[\uD800-\uDBFF]$/, "")}${REMOVED_END}`.slice(
-    0,
-    maxChars,
-  );
+  return `${cut.replace(/[\uD800-\uDBFF]$/, "")}${REMOVED_END}`.slice(0, maxChars);
 }

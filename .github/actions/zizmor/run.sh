@@ -90,25 +90,8 @@ for target in "${targets[@]}"; do
   fi
 done
 
-# zizmor's own directory walk skips what ignore files hide, so the files it would collect are passed by name: https://docs.zizmor.sh/usage/#input-collection
-collected() {
-  local target=$1 prefix=${1%/}/ within=${1%/}/ kinds top file LC_ALL=C
-  if [[ ! -d "$target" ]]; then
-    printf '%s\0' "$target"
-    return
-  fi
-  [[ "$target" == . ]] && prefix=
-  kinds='(^|/)(\.github/workflows/[^/]+\.ya?ml|dependabot\.ya?ml|\.pre-commit-(config|hooks)\.yaml|action\.ya?ml)$'
-  top=$(git -C "$target" rev-parse --show-toplevel)
-  if [[ "$top" == "$(cd -- "$target" && pwd -P)" ]]; then
-    within=
-    kinds='^(\.github/(workflows/[^/]+|dependabot)\.ya?ml|\.pre-commit-(config|hooks)\.yaml)$|(^|/)action\.ya?ml$'
-  fi
-  git -C "$target" ls-files -z | while IFS= read -r -d '' file; do
-    [[ "$within$file" =~ $kinds ]] || continue
-    printf '%s\0' "$prefix$file"
-  done
-}
+# shellcheck source=collected-files.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/collected-files.sh"
 
 work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/zizmor.XXXXXX")
 trap 'rm -rf -- "$work"; summary' EXIT
@@ -189,22 +172,8 @@ if ! jq -e 'type == "array"' "$work/$run.json" >/dev/null 2>&1; then
   exit 2
 fi
 
-# Workflow-command escaping: https://github.com/actions/toolkit/blob/main/packages/core/src/command.ts
-jq -r --arg annotate "$ANNOTATE_FILES" --arg repository "$ANNOTATE_REPOSITORY" '
-  def data: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
-  def property: data | gsub(":"; "%3A") | gsub(","; "%2C");
-  .[]
-  | select(.ignored | not)
-  | ((.locations | map(select(.symbolic.kind == "Primary"))) + .locations)[0] as $at
-  | ($at.symbolic.key.Local.verbatim_path // "") as $path
-  | ($at.concrete.location.start_point.row + 1) as $line
-  | "zizmor \(.ident) (\(.determinations.severity | ascii_downcase))" as $title
-  | "::error "
-    + if $path == "" then "title=\($title | property)"
-      elif $annotate == "true" then "file=\($path | property),line=\($line),title=\($title | property)"
-      else "title=\("\($title) \($repository):\($path):\($line)" | property)" end
-    + "::\("\(.desc) \(.url)" | data)"
-' "$work/$run.json"
+jq -r -f "$(dirname -- "${BASH_SOURCE[0]}")/annotations.jq" --arg annotate "$ANNOTATE_FILES" --arg repository "$ANNOTATE_REPOSITORY" \
+  "$work/$run.json"
 findings=$(jq '[.[] | select(.ignored | not)] | length' "$work/$run.json")
 
 blocking=false

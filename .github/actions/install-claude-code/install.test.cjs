@@ -7,11 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-const {
-  InstallError,
-  SIGNING_KEY_FINGERPRINT,
-  install,
-} = require("./install.cjs");
+const { InstallError, SIGNING_KEY_FINGERPRINT, install } = require("./install.cjs");
 
 const RELEASES = "https://downloads.claude.ai/claude-code-releases";
 const BINARY = "claude binary\n";
@@ -46,20 +42,17 @@ function world(
   const ran = [];
   const body = (url) => {
     if (url.endsWith("/latest")) return latest;
-    if (url.endsWith("/manifest.json"))
-      return JSON.stringify(manifest(url.split("/").at(-2)));
+    if (url.endsWith("/manifest.json")) return JSON.stringify(manifest(url.split("/").at(-2)));
     return /\/claude(?:\.exe)?$/u.test(url) ? binary : "data";
   };
   const spawn = (command, args) => {
     if (command === "curl") {
       const url = args.at(-1);
       urls.push(url);
-      if (curl.status === 0)
-        fs.writeFileSync(args[args.indexOf("-o") + 1], body(url));
+      if (curl.status === 0) fs.writeFileSync(args[args.indexOf("-o") + 1], body(url));
       return curl;
     }
-    if (command === "gpg")
-      return args.includes("--verify") ? gpg : { status: 0 };
+    if (command === "gpg") return args.includes("--verify") ? gpg : { status: 0 };
     ran.push(command);
     return cli;
   };
@@ -135,24 +128,13 @@ for (const [name, options, pattern] of [
     },
     /invalid linux-x64 binary name/u,
   ],
-  [
-    "no network",
-    { curl: { status: 6 } },
-    /download .*\/latest failed \(exit 6\)/u,
-  ],
-  [
-    "a latest answer that is not a version",
-    { latest: "<html>" },
-    /exact major\.minor\.patch/u,
-  ],
+  ["no network", { curl: { status: 6 } }, /download .*\/latest failed \(exit 6\)/u],
+  ["a latest answer that is not a version", { latest: "<html>" }, /exact major\.minor\.patch/u],
   ["a version range", { wanted: "^9.9.9" }, /exact major\.minor\.patch/u],
 ]) {
   test(`fails closed on ${name}`, (t) => {
     const w = world(t, options);
-    assert.throws(
-      w.run,
-      (error) => error instanceof InstallError && pattern.test(error.message),
-    );
+    assert.throws(w.run, (error) => error instanceof InstallError && pattern.test(error.message));
     assert.deepEqual(w.ran, []);
     assert.deepEqual(fs.readdirSync(w.installDir), []);
   });

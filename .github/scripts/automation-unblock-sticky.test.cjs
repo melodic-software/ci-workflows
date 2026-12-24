@@ -20,8 +20,7 @@ async function post(comments, env, opts) {
 }
 
 const pushed = (sha, attempt) => round(sha, attempt, { PUSHED: "true" });
-const failedPush = (sha, attempt) =>
-  round(sha, attempt, { PATCH_NAME: "fix.patch" });
+const failedPush = (sha, attempt) => round(sha, attempt, { PATCH_NAME: "fix.patch" });
 const escalation = (sha) => ({
   ELIGIBLE: "false",
   EVAL_STATUS: "escalate-max-rounds",
@@ -33,15 +32,11 @@ const escalation = (sha) => ({
 async function recorded(comments) {
   const { parseLatestUnblockMarker } = await import("#automation-core");
   const { countPushFailuresForHead } = await load("automation-unblock-ops.mjs");
-  const { attempt, sha } = parseLatestUnblockMarker(
-    comments.map(({ body }) => body),
-  );
+  const { attempt, sha } = parseLatestUnblockMarker(comments.map(({ body }) => body));
   return {
     attempt,
     sha,
-    failures: [HEAD_1, HEAD_2].map((head) =>
-      countPushFailuresForHead(comments, head),
-    ),
+    failures: [HEAD_1, HEAD_2].map((head) => countPushFailuresForHead(comments, head)),
   };
 }
 
@@ -120,10 +115,7 @@ test("a comment that could not be rendered leaves the recorded one alone", async
   const comments = [];
   await post(comments, pushed(HEAD_1, 1));
   const [{ body }] = comments;
-  assert.deepEqual(
-    await post(comments, failedPush(HEAD_2, 2), { render: false }),
-    ["create"],
-  );
+  assert.deepEqual(await post(comments, failedPush(HEAD_2, 2), { render: false }), ["create"]);
   assert.equal(comments[0].body, body);
   assert.deepEqual(await recorded(comments), {
     attempt: 1,
@@ -135,9 +127,7 @@ test("a comment that could not be rendered leaves the recorded one alone", async
 test("a comment deleted during the run is written again", async () => {
   const comments = [];
   await post(comments, pushed(HEAD_1, 1));
-  assert.deepEqual(await post(comments, pushed(HEAD_2, 2), { deleted: 1 }), [
-    "create",
-  ]);
+  assert.deepEqual(await post(comments, pushed(HEAD_2, 2), { deleted: 1 }), ["create"]);
 });
 
 test("one of our comments that only quotes the marker is left alone", async () => {
@@ -233,8 +223,7 @@ test("escalation routing applies needs-session to mechanical/infra blockers and 
           }),
           PATCH_NAME: "fix.patch",
           PUSHED: "false",
-          PUSH_REJECTED_REASON:
-            "restricted workflow path .github/workflows/ci.yml",
+          PUSH_REJECTED_REASON: "restricted workflow path .github/workflows/ci.yml",
         }),
       "needs-session",
       "needs-session",
@@ -250,8 +239,7 @@ test("escalation routing applies needs-session to mechanical/infra blockers and 
           }),
           PATCH_NAME: "fix.patch",
           PUSHED: "false",
-          PUSH_REJECTED_REASON:
-            "unverified fix: structured output verification_passed=false",
+          PUSH_REJECTED_REASON: "unverified fix: structured output verification_passed=false",
         }),
       "needs-session",
       "needs-session",

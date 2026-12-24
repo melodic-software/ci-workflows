@@ -5,10 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import {
-  parseAstGrepFindings,
-  main as runAstGrepMain,
-} from "./ast-grep-staged.mjs";
+import { parseAstGrepFindings, main as runAstGrepMain } from "./ast-grep-staged.mjs";
 
 function makeTempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -43,10 +40,7 @@ test("parseAstGrepFindings parses compact JSON array cleanly", () => {
 });
 
 test("ast-grep-staged blocks newly introduced findings and skips when binary is absent", () => {
-  assert.equal(
-    runAstGrepMain(["src/a.ts"], { HOOK_AST_GREP_ENABLED: "false" }),
-    0,
-  );
+  assert.equal(runAstGrepMain(["src/a.ts"], { HOOK_AST_GREP_ENABLED: "false" }), 0);
   const tmp = makeTempDir("lh-sg-test-");
   try {
     execFileSync("git", ["init", "-q", tmp]);

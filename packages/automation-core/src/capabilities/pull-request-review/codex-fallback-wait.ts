@@ -4,11 +4,7 @@
  * Zero Node builtins, zero I/O, zero hardcoded numeric GitHub user IDs.
  */
 
-import {
-  CODEX_BOT_USER_ID,
-  CODEX_BOT_USER_LOGIN,
-  SHA_PATTERN,
-} from "#shared/kernel/index.ts";
+import { CODEX_BOT_USER_ID, CODEX_BOT_USER_LOGIN, SHA_PATTERN } from "#shared/kernel/index.ts";
 
 import {
   type CodexCommentInput,
@@ -17,10 +13,8 @@ import {
   isAfterBaseChange,
 } from "./codex-comment-parser.ts";
 
-export const CODEX_CODE_REQUEST_MARKER_PREFIX =
-  "<!-- automation-codex-code-request:";
-export const CODEX_SECURITY_REQUEST_MARKER_PREFIX =
-  "<!-- automation-codex-security-request:";
+export const CODEX_CODE_REQUEST_MARKER_PREFIX = "<!-- automation-codex-code-request:";
+export const CODEX_SECURITY_REQUEST_MARKER_PREFIX = "<!-- automation-codex-security-request:";
 /** Account that the review workflow posts its Codex requests from. */
 export const CODEX_REQUEST_AUTHOR_LOGIN = "github-actions[bot]";
 export const DEFAULT_POLL_INTERVAL_MS = 15_000;
@@ -60,9 +54,7 @@ export type CodexFallbackWaitDecision =
       readonly action: "request";
       readonly stages: readonly [CodexFallbackWaitStage];
       readonly commentBody: string;
-      readonly reason:
-        | "request-codex-security-review"
-        | "request-codex-code-review";
+      readonly reason: "request-codex-security-review" | "request-codex-code-review";
     }
   | {
       readonly action: "wait";
@@ -70,19 +62,12 @@ export type CodexFallbackWaitDecision =
       readonly reason: "awaiting-codex-review";
     };
 
-function nonNegativeNumber(
-  value: number | undefined,
-  fallback: number,
-): number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0
-    ? value
-    : fallback;
+function nonNegativeNumber(value: number | undefined, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : fallback;
 }
 
 function positiveNumber(value: number | undefined, fallback: number): number {
-  return typeof value === "number" && Number.isFinite(value) && value > 0
-    ? value
-    : fallback;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
 function isStageAtShaWithStatus(
@@ -91,10 +76,7 @@ function isStageAtShaWithStatus(
   status: string,
 ): boolean {
   return (
-    stage !== null &&
-    stage !== undefined &&
-    stage.commit_sha === headSha &&
-    stage.status === status
+    stage !== null && stage !== undefined && stage.commit_sha === headSha && stage.status === status
   );
 }
 
@@ -119,9 +101,7 @@ interface WaitLane {
   readonly review: CodexStageReviewState | null | undefined;
   readonly requestedAfter: string | undefined;
   readonly requestBody: string;
-  readonly requestReason:
-    | "request-codex-security-review"
-    | "request-codex-code-review";
+  readonly requestReason: "request-codex-security-review" | "request-codex-code-review";
   readonly openGraceMs: number;
 }
 
@@ -137,19 +117,11 @@ function decidePendingWaitAction(params: {
 }): CodexFallbackWaitDecision {
   const { headSha, elapsedMs } = params;
   const pending = params.lanes
-    .filter(
-      (lane) =>
-        lane.needed &&
-        !isStageAtShaWithStatus(lane.review, headSha, "completed"),
-    )
+    .filter((lane) => lane.needed && !isStageAtShaWithStatus(lane.review, headSha, "completed"))
     .map((lane) => ({
       ...lane,
       running: isStageAtShaWithStatus(lane.review, headSha, "running"),
-      requested: hasPostedRequest(
-        params.comments,
-        lane.requestBody,
-        lane.requestedAfter,
-      ),
+      requested: hasPostedRequest(params.comments, lane.requestBody, lane.requestedAfter),
     }));
   if (pending.length === 0) {
     return Object.freeze({
@@ -213,9 +185,7 @@ export function evaluateCodexFallbackWaitStep(
     baseChangedAt: params.baseChangedAt,
   });
   const hasOpenFinding = states.some(({ state }) =>
-    [state?.code_review, state?.security_review].some(
-      (review) => review?.has_unresolved_findings,
-    ),
+    [state?.code_review, state?.security_review].some((review) => review?.has_unresolved_findings),
   );
   const baseChangedAt = hasOpenFinding ? undefined : params.baseChangedAt;
   const state = states[0]?.state;
@@ -244,25 +214,13 @@ export function evaluateCodexFallbackWaitStep(
         needed: params.needCodeReview,
         requestBody: `@codex review\n${CODEX_CODE_REQUEST_MARKER_PREFIX}${headSha} -->`,
         requestReason: "request-codex-code-review",
-        openGraceMs: nonNegativeNumber(
-          params.initialOpenGraceMs,
-          DEFAULT_INITIAL_OPEN_GRACE_MS,
-        ),
+        openGraceMs: nonNegativeNumber(params.initialOpenGraceMs, DEFAULT_INITIAL_OPEN_GRACE_MS),
       },
     ],
     elapsedMs: nonNegativeNumber(params.elapsedMs, 0),
     maxWaitMs: nonNegativeNumber(params.maxWaitMs, DEFAULT_MAX_WAIT_MS),
-    pollIntervalMs: positiveNumber(
-      params.pollIntervalMs,
-      DEFAULT_POLL_INTERVAL_MS,
-    ),
-    requestAckGraceMs: nonNegativeNumber(
-      params.requestAckGraceMs,
-      DEFAULT_REQUEST_ACK_GRACE_MS,
-    ),
-    requestPostedAtMs: nonNegativeNumber(
-      params.requestPostedAtMs ?? undefined,
-      0,
-    ),
+    pollIntervalMs: positiveNumber(params.pollIntervalMs, DEFAULT_POLL_INTERVAL_MS),
+    requestAckGraceMs: nonNegativeNumber(params.requestAckGraceMs, DEFAULT_REQUEST_ACK_GRACE_MS),
+    requestPostedAtMs: nonNegativeNumber(params.requestPostedAtMs ?? undefined, 0),
   });
 }

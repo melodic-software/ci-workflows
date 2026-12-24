@@ -3,18 +3,14 @@ import { createRequire } from "node:module";
 import process from "node:process";
 
 import { resetLabel } from "../setup-api-budget/rate-limit-classify.mjs";
-import {
-  API_POOLS,
-  entryOf,
-  poolOf,
-} from "../setup-api-budget/rate-limits.mjs";
+import { API_POOLS, entryOf, poolOf } from "../setup-api-budget/rate-limits.mjs";
 
-export { API_POOLS, entryOf, poolOf };
+export { entryOf, poolOf };
 
 const require = createRequire(import.meta.url);
 const apiBudget = require("../report-api-budget/api-budget.cjs");
 
-export const { readingLine, routeOf, routeOk } = apiBudget;
+const { routeOf } = apiBudget;
 
 export const SERVER_RETRY_BUDGET_MS = 60_000;
 const MAX_WAIT_BUDGET_SECONDS = 1200;
@@ -27,7 +23,7 @@ const SHARES = {
   "stop-floor": 0.02,
 };
 
-export const BUILT_IN_LIMITS = Object.freeze({
+const BUILT_IN_LIMITS = Object.freeze({
   "github-token": SHARES,
   "lanes-app": SHARES,
   graphql: SHARES,
@@ -37,8 +33,7 @@ export const BUILT_IN_LIMITS = Object.freeze({
 
 export function waitBudgetMs(value = process.env.API_BUDGET_WAIT_SECONDS) {
   const seconds = /^\d{1,4}$/.test(String(value ?? "")) ? Number(value) : 0;
-  return seconds * 1000 > SERVER_RETRY_BUDGET_MS &&
-    seconds <= MAX_WAIT_BUDGET_SECONDS
+  return seconds * 1000 > SERVER_RETRY_BUDGET_MS && seconds <= MAX_WAIT_BUDGET_SECONDS
     ? seconds * 1000
     : SERVER_RETRY_BUDGET_MS;
 }
@@ -53,10 +48,7 @@ export function apiLimits({ resolvedPath = process.env.RESOLVED_CONFIG } = {}) {
     }
   }
   return Object.fromEntries(
-    API_POOLS.map((name) => [
-      name,
-      { ...BUILT_IN_LIMITS[name], ...(set[name] ?? {}) },
-    ]),
+    API_POOLS.map((name) => [name, { ...BUILT_IN_LIMITS[name], ...(set[name] ?? {}) }]),
   );
 }
 
@@ -72,7 +64,7 @@ function headerObject(headers) {
   return headers;
 }
 
-export function recordReading({
+function recordReading({
   token = process.env.API_BUDGET_TOKEN,
   dir = process.env.RUNNER_TEMP,
   status,
@@ -92,13 +84,11 @@ const bearerOf = (headers) => {
   const value =
     typeof headers?.get === "function"
       ? headers.get("authorization")
-      : Object.entries(headers ?? {}).find(
-          ([name]) => name.toLowerCase() === "authorization",
-        )?.[1];
+      : Object.entries(headers ?? {}).find(([name]) => name.toLowerCase() === "authorization")?.[1];
   return String(value ?? "").replace(/^(bearer|token)\s+/i, "");
 };
 
-export function budgetToken(init, { token, env = process.env } = {}) {
+function budgetToken(init, { token, env = process.env } = {}) {
   if (token) return token;
   const own = env.GH_TOKEN || env.GITHUB_TOKEN;
   const bearer = bearerOf(init?.headers);
@@ -107,9 +97,8 @@ export function budgetToken(init, { token, env = process.env } = {}) {
     : env.API_BUDGET_TOKEN;
 }
 
-export const COUNTED = Symbol.for("api-budget.counted");
-export const countsRequests = (fetchImpl) =>
-  Object.assign(fetchImpl, { [COUNTED]: true });
+const COUNTED = Symbol.for("api-budget.counted");
+export const countsRequests = (fetchImpl) => Object.assign(fetchImpl, { [COUNTED]: true });
 
 export function countRequests(fetchImpl, { token } = {}) {
   if (fetchImpl?.[COUNTED]) return fetchImpl;

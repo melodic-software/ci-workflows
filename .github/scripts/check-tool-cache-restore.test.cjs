@@ -28,13 +28,7 @@ const COMPUTE_KEY_MJS = path.join(
 
 const action = parseWorkflow(
   fs.readFileSync(
-    path.join(
-      __dirname,
-      "..",
-      "actions",
-      "setup-check-tool-cache",
-      "action.yml",
-    ),
+    path.join(__dirname, "..", "actions", "setup-check-tool-cache", "action.yml"),
     "utf8",
   ),
 );
@@ -51,9 +45,7 @@ function runs(stepName, context) {
     .replace(/inputs\.cache-hit/gu, JSON.stringify(context.cacheHit ?? "false"))
     .replace(
       "contains(',pull_request,merge_group,schedule,', format(',{0},', github.event_name))",
-      String(
-        ["pull_request", "merge_group", "schedule"].includes(context.event),
-      ),
+      String(["pull_request", "merge_group", "schedule"].includes(context.event)),
     )
     .replace(
       "startsWith(github.event_name, 'pull_request')",
@@ -83,10 +75,7 @@ test("the shared tool cache is restored on pull_request, merge_group, default br
   assert.equal(restore("pull_request", "refs/pull/7/merge"), true);
   assert.equal(restore("pull_request_target", "refs/heads/main"), false);
   assert.equal(restore("pull_request_review", "refs/heads/main"), false);
-  assert.equal(
-    restore("merge_group", "refs/heads/gh-readonly-queue/main/pr-7-abc"),
-    true,
-  );
+  assert.equal(restore("merge_group", "refs/heads/gh-readonly-queue/main/pr-7-abc"), true);
   assert.equal(restore("push", "refs/heads/feature"), false);
   assert.equal(restore("workflow_dispatch", "refs/heads/feature"), false);
 });
@@ -116,10 +105,7 @@ test("the shared tool cache is saved only on the default branch or a schedule", 
   assert.equal(save("push", "refs/heads/feature"), false);
   assert.equal(save("workflow_dispatch", "refs/heads/main"), true);
   assert.equal(save("pull_request_review", "refs/heads/main"), false);
-  assert.equal(
-    save("merge_group", "refs/heads/gh-readonly-queue/main/pr-7-abc"),
-    false,
-  );
+  assert.equal(save("merge_group", "refs/heads/gh-readonly-queue/main/pr-7-abc"), false);
   assert.equal(save("workflow_dispatch", "refs/heads/feature"), false);
 });
 
@@ -176,9 +162,7 @@ test("setup-check-tool-cache computes key via compute-key.sh without calling ens
 });
 
 test("compute-cache-key manifest includes pinned Node and uv versions", async () => {
-  const { collectToolPinManifest } = await import(
-    pathToFileURL(COMPUTE_KEY_MJS).href
-  );
+  const { collectToolPinManifest } = await import(pathToFileURL(COMPUTE_KEY_MJS).href);
   const manifest = collectToolPinManifest(REPO_ROOT);
   assert.match(manifest["node.version"] ?? "", /^\d+\.\d+\.\d+$/u);
   assert.match(manifest["setup-uv.version"] ?? "", /^\d+\.\d+\.\d+$/u);
@@ -237,13 +221,10 @@ test("compute-cache-key manifest covers zizmor and the Linux ARM64 digests", asy
 });
 
 test("compute-cache-key reports the first broken pin in manifest order", async (t) => {
-  const { collectToolPinManifest } = await import(
-    pathToFileURL(COMPUTE_KEY_MJS).href
-  );
+  const { collectToolPinManifest } = await import(pathToFileURL(COMPUTE_KEY_MJS).href);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "compute-key-pins-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const actionFile = (name) =>
-    path.join(".github", "actions", name, "action.yml");
+  const actionFile = (name) => path.join(".github", "actions", name, "action.yml");
   for (const file of [
     ".node-version",
     path.join(".github", "osv-scanner-pin.json"),
@@ -261,10 +242,7 @@ test("compute-cache-key reports the first broken pin in manifest order", async (
   ]) {
     fs.cpSync(path.join(REPO_ROOT, file), path.join(root, file));
   }
-  assert.deepEqual(
-    collectToolPinManifest(root),
-    collectToolPinManifest(REPO_ROOT),
-  );
+  assert.deepEqual(collectToolPinManifest(root), collectToolPinManifest(REPO_ROOT));
   const breakPins = (name, message) => {
     fs.writeFileSync(path.join(root, actionFile(name)), "");
     assert.throws(() => collectToolPinManifest(root), {
@@ -305,11 +283,7 @@ test("compute-key.sh rejects GITHUB_WORKSPACE-resident node binaries and runs on
     },
   });
   assert.equal(res.status, 0, `${res.stdout}${res.stderr}`);
-  assert.equal(
-    fs.existsSync(marker),
-    false,
-    "workspace node must never be executed",
-  );
+  assert.equal(fs.existsSync(marker), false, "workspace node must never be executed");
   assert.match(
     fs.readFileSync(githubOutput, "utf8"),
     /^cache-key=run-checks-tools-Linux-X64-v1-[0-9a-f]{16}$/mu,
@@ -391,10 +365,7 @@ test("setup-uv, check-jsonschema, and check-static-analysis reuse ci-workflows-r
   const expectedPythonDir = `\${{ runner.temp }}/ci-workflows-release-cache/uv-python`;
   const expectedCacheDir = `\${{ runner.temp }}/ci-workflows-release-cache/uv-cache`;
   const setupUv = parseWorkflow(
-    fs.readFileSync(
-      path.join(REPO_ROOT, ".github", "actions", "setup-uv", "action.yml"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(REPO_ROOT, ".github", "actions", "setup-uv", "action.yml"), "utf8"),
   );
   const uvStep = setupUv.runs.steps.find((s) =>
     String(s.uses ?? "").startsWith("astral-sh/setup-uv@"),
@@ -408,9 +379,7 @@ test("setup-uv, check-jsonschema, and check-static-analysis reuse ci-workflows-r
     ".github/actions/check-jsonschema/action.yml",
     ".github/actions/check-static-analysis/action.yml",
   ]) {
-    const doc = parseWorkflow(
-      fs.readFileSync(path.join(REPO_ROOT, rel), "utf8"),
-    );
+    const doc = parseWorkflow(fs.readFileSync(path.join(REPO_ROOT, rel), "utf8"));
     const step = doc.runs.steps.find((s) => s.env?.UV_CACHE_DIR !== undefined);
     assert.ok(step, `${rel} sets UV_CACHE_DIR`);
     assert.equal(step.env.UV_CACHE_DIR, expectedCacheDir, rel);

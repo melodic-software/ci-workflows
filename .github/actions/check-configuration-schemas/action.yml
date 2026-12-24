@@ -2,7 +2,8 @@ name: Check Configuration Schemas
 description: >-
   Validate a repository's automation.json, Dependabot config and, on request,
   its workflows against their JSON Schemas, and load automation.json as the
-  automation lanes do. Each file kind has its own outcome output. A kind the
+  automation lanes do. A name under `capabilities` that no workflow file has
+  gives a warning. Each file kind has its own outcome output. A kind the
   repository does not have is skipped.
 
 inputs:

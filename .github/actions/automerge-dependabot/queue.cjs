@@ -3,10 +3,12 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const {
+  AUTOMATION_CONFIG_PATH,
   DEPENDABOT_ID,
   SOURCE_CONTROL_PATH,
   callerInputs,
   gateFailure,
+  hasAutomationStandardsRepository,
   listPrComments,
   listPrCommits,
   parseCommitMetadata,
@@ -16,6 +18,23 @@ const {
 } = require("./gate.cjs");
 
 function readWorkspacePolicy(workspace, readStandards) {
+  let automationConfig = "";
+  try {
+    automationConfig = fs.readFileSync(
+      path.join(workspace, AUTOMATION_CONFIG_PATH),
+      "utf8",
+    );
+  } catch (error) {
+    if (error.code !== "ENOENT") {
+      return {
+        failure: `${AUTOMATION_CONFIG_PATH} could not be read: ${error.message}`,
+      };
+    }
+  }
+  if (hasAutomationStandardsRepository(automationConfig)) {
+    const named = standardsNamed(automationConfig);
+    return named.failure ? named : readStandards();
+  }
   let sourceControl = "";
   try {
     sourceControl = fs.readFileSync(

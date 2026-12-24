@@ -1,0 +1,76 @@
+name: Reconcile CI Budget Failover
+description: >-
+  Evaluate deterministic CI budget failover transitions, enforce
+  hosted runner role immutability, plan fresh-event requeues, and optionally
+  apply spillover variable patches.
+
+inputs:
+  dry-run:
+    description: When true, evaluate and report the failover decision without mutating organization variables.
+    required: false
+    default: 'true'
+  simulated-spend:
+    description: Optional simulated private Actions spend in USD for dry-run drills.
+    required: false
+    default: ''
+  target-tier:
+    description: Optional explicit tier ID override or rollback target.
+    required: false
+    default: ''
+  enterprise:
+    description: GitHub Enterprise slug for itemized Actions billing usage queries.
+    required: false
+    default: ''
+  organization:
+    description: Target GitHub organization owning the spillover runner role variables.
+    required: false
+    default: ''
+  token:
+    description: Optional GitHub token with enterprise billing read and organization Actions variable write access.
+    required: false
+    default: ''
+
+outputs:
+  previous-tier:
+    description: Active failover tier ID before evaluation.
+    value: ${{ steps.reconcile.outputs.previous-tier }}
+  next-tier:
+    description: Selected failover tier ID after evaluation.
+    value: ${{ steps.reconcile.outputs.next-tier }}
+  changed:
+    description: Whether the selected tier or any spillover runner role variable changed.
+    value: ${{ steps.reconcile.outputs.changed }}
+  dry-run:
+    description: Effective dry-run mode used for this evaluation.
+    value: ${{ steps.reconcile.outputs.dry-run }}
+  reason:
+    description: Deterministic transition reason code.
+    value: ${{ steps.reconcile.outputs.reason }}
+  patch-count:
+    description: Count of spillover runner role variable patches planned.
+    value: ${{ steps.reconcile.outputs.patch-count }}
+  alert-count:
+    description: Count of alerts emitted during evaluation.
+    value: ${{ steps.reconcile.outputs.alert-count }}
+  decision-json:
+    description: Full serialized failover decision and requeue plan payload.
+    value: ${{ steps.reconcile.outputs.decision-json }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Reconcile CI budget failover
+      id: reconcile
+      shell: bash
+      env:
+        DRY_RUN: ${{ inputs.dry-run }}
+        SIMULATED_SPEND: ${{ inputs.simulated-spend }}
+        TARGET_TIER: ${{ inputs.target-tier }}
+        ENTERPRISE_SLUG: ${{ inputs.enterprise }}
+        ORGANIZATION_NAME: ${{ inputs.organization }}
+        FAILOVER_TOKEN: ${{ inputs.token }}
+      run: node "$GITHUB_ACTION_PATH/cli.ts"

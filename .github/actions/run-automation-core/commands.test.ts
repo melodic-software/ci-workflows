@@ -3,17 +3,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+
 import { sanitizeJudgeProvenance } from "#automation-core";
-import {
-  buildStepContext,
-  finalizeBatchResult,
-  readBatchSteps,
-} from "./commands/batch.ts";
+
+import { buildStepContext, finalizeBatchResult, readBatchSteps } from "./commands/batch.ts";
 import { handleAwaitCodexFallback } from "./commands/codex-fallback-wait.ts";
-import {
-  MAX_HARNESS_PROBLEMS,
-  readHarnessProblems,
-} from "./commands/harness-problems.ts";
+import { MAX_HARNESS_PROBLEMS, readHarnessProblems } from "./commands/harness-problems.ts";
 import { loadPrVerdictArtifacts } from "./commands/pr-verdict-artifacts.ts";
 import { zeroTurnErrorLines } from "./commands/zero-turn-log.ts";
 
@@ -105,24 +100,15 @@ test("loadPrVerdictArtifacts prioritizes attempt and partition legs cleanly", ()
     const outDir = path.join(tmp, "out");
     mkdirSync(outDir, { recursive: true });
     writeFileSync(
-      path.join(
-        outDir,
-        "automation-structured-output-code-review-p01-primary-1.json",
-      ),
+      path.join(outDir, "automation-structured-output-code-review-p01-primary-1.json"),
       JSON.stringify({ verdict: "pass", old: true }),
     );
     writeFileSync(
-      path.join(
-        outDir,
-        "automation-structured-output-code-review-p01-fallback-2.json",
-      ),
+      path.join(outDir, "automation-structured-output-code-review-p01-fallback-2.json"),
       JSON.stringify({ verdict: "pass", winner: "fallback" }),
     );
     writeFileSync(
-      path.join(
-        outDir,
-        "automation-structured-output-spec-verify-spec-verify-primary-1.json",
-      ),
+      path.join(outDir, "automation-structured-output-spec-verify-spec-verify-primary-1.json"),
       JSON.stringify({ verdict: "pass", criteria_checked: [] }),
     );
 
@@ -182,19 +168,13 @@ test("handleAwaitCodexFallback emits openai-provider-disabled when provider disa
     ...baseCtx,
     payload: { codexProviderDisabled: true },
   });
-  assert.equal(
-    legacyPayload.outputs["wait-reason"],
-    "openai-provider-disabled",
-  );
+  assert.equal(legacyPayload.outputs["wait-reason"], "openai-provider-disabled");
 
   const canonicalPayload = await handleAwaitCodexFallback({
     ...baseCtx,
     payload: { openaiProviderDisabled: true },
   });
-  assert.equal(
-    canonicalPayload.outputs["wait-reason"],
-    "openai-provider-disabled",
-  );
+  assert.equal(canonicalPayload.outputs["wait-reason"], "openai-provider-disabled");
 });
 
 test("loadPrVerdictArtifacts extracts winning leg judgeProvenance from lifecycle-event.v1.jsonl and sanitizes tainted fields", () => {
@@ -206,35 +186,23 @@ test("loadPrVerdictArtifacts extracts winning leg judgeProvenance from lifecycle
     mkdirSync(path.join(otelDir, "automation-otel-code-review-p01-primary-1"), {
       recursive: true,
     });
-    mkdirSync(
-      path.join(otelDir, "automation-otel-code-review-p01-fallback-1"),
-      { recursive: true },
-    );
-    mkdirSync(
-      path.join(otelDir, "automation-otel-spec-verify-spec-verify-primary-1"),
-      { recursive: true },
-    );
+    mkdirSync(path.join(otelDir, "automation-otel-code-review-p01-fallback-1"), {
+      recursive: true,
+    });
+    mkdirSync(path.join(otelDir, "automation-otel-spec-verify-spec-verify-primary-1"), {
+      recursive: true,
+    });
 
     writeFileSync(
-      path.join(
-        outDir,
-        "automation-structured-output-code-review-p01-fallback-1.json",
-      ),
+      path.join(outDir, "automation-structured-output-code-review-p01-fallback-1.json"),
       JSON.stringify({ verdict: "pass", findings: [] }),
     );
     writeFileSync(
-      path.join(
-        outDir,
-        "automation-structured-output-spec-verify-spec-verify-primary-1.json",
-      ),
+      path.join(outDir, "automation-structured-output-spec-verify-spec-verify-primary-1.json"),
       JSON.stringify({ verdict: "pass", criteria_checked: [] }),
     );
     writeFileSync(
-      path.join(
-        otelDir,
-        "automation-otel-code-review-p01-primary-1",
-        "lifecycle-event.v1.jsonl",
-      ),
+      path.join(otelDir, "automation-otel-code-review-p01-primary-1", "lifecycle-event.v1.jsonl"),
       JSON.stringify({
         dispatchMetadata: {
           judgeProvenance: {
@@ -247,11 +215,7 @@ test("loadPrVerdictArtifacts extracts winning leg judgeProvenance from lifecycle
     );
     const leaked = ["ghp", "abcdefghijklmnopqrstuvwxyz0123"].join("_");
     writeFileSync(
-      path.join(
-        otelDir,
-        "automation-otel-code-review-p01-fallback-1",
-        "lifecycle-event.v1.jsonl",
-      ),
+      path.join(otelDir, "automation-otel-code-review-p01-fallback-1", "lifecycle-event.v1.jsonl"),
       JSON.stringify({
         dispatchMetadata: {
           judgeProvenance: {
@@ -263,11 +227,7 @@ test("loadPrVerdictArtifacts extracts winning leg judgeProvenance from lifecycle
       }),
     );
     writeFileSync(
-      path.join(
-        otelDir,
-        "automation-otel-spec-verify-spec-verify-primary-1",
-        "telemetry.jsonl",
-      ),
+      path.join(otelDir, "automation-otel-spec-verify-spec-verify-primary-1", "telemetry.jsonl"),
       JSON.stringify({
         dispatchMetadata: {
           judgeProvenance: {
@@ -324,33 +284,19 @@ test("loadPrVerdictArtifacts matches judgeProvenance to the winning artifact att
     }
 
     writeFileSync(
-      path.join(
-        outDir,
-        "automation-structured-output-code-review-p01-primary-1.json",
-      ),
+      path.join(outDir, "automation-structured-output-code-review-p01-primary-1.json"),
       JSON.stringify({ verdict: "pass", findings: [] }),
     );
     writeFileSync(
-      path.join(
-        outDir,
-        "automation-structured-output-code-review-p01-primary-2.json",
-      ),
+      path.join(outDir, "automation-structured-output-code-review-p01-primary-2.json"),
       "{broken-retry-output",
     );
     writeFileSync(
-      path.join(
-        outDir,
-        "automation-structured-output-spec-verify-spec-verify-primary-1.json",
-      ),
+      path.join(outDir, "automation-structured-output-spec-verify-spec-verify-primary-1.json"),
       JSON.stringify({ verdict: "pass", criteria_checked: [] }),
     );
 
-    const writeOtel = (
-      dirName: string,
-      catalogChar: string,
-      model: string,
-      rubricChar: string,
-    ) => {
+    const writeOtel = (dirName: string, catalogChar: string, model: string, rubricChar: string) => {
       writeFileSync(
         path.join(otelDir, dirName, "lifecycle-event.v1.jsonl"),
         JSON.stringify({
@@ -365,18 +311,8 @@ test("loadPrVerdictArtifacts matches judgeProvenance to the winning artifact att
       );
     };
 
-    writeOtel(
-      "automation-otel-code-review-p01-primary-1",
-      "1",
-      "attempt-1-code-model",
-      "2",
-    );
-    writeOtel(
-      "automation-otel-code-review-p01-primary-2",
-      "9",
-      "attempt-2-failed-retry",
-      "8",
-    );
+    writeOtel("automation-otel-code-review-p01-primary-1", "1", "attempt-1-code-model", "2");
+    writeOtel("automation-otel-code-review-p01-primary-2", "9", "attempt-2-failed-retry", "8");
     writeOtel(
       "automation-otel-spec-verify-spec-verify-primary-1",
       "3",

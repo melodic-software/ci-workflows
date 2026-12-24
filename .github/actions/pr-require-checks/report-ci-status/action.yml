@@ -33,7 +33,10 @@ inputs:
       Optional compact JSON object (`<= 21,000` chars) consolidating policy and
       scope-aware skip inputs (`treat-skipped-as`, `draft`, `fail-on-draft`,
       `needs-status`, `scope-outputs`, `scope-job`, `scope-map`,
-      `event-sanctioned-skips`, `event-name`).
+      `event-sanctioned-skips`, `event-name`, `earlier-pass-job`).
+      `earlier-pass-job` names the job that runs `detect-earlier-pass`: when a
+      merge queue run has its `run-url` output, skipped jobs pass. That job's
+      own result never counts.
     default: '{}'
 
 outputs:

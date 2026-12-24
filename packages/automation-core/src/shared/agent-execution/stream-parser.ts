@@ -22,10 +22,7 @@ function parseJsonRecord(text: string): Record<string, unknown> | null {
   }
 }
 
-function dispatchParsedObject(
-  state: MutableParseState,
-  obj: Record<string, unknown>,
-): void {
+function dispatchParsedObject(state: MutableParseState, obj: Record<string, unknown>): void {
   const reset = extractResetsAt(obj);
   if (reset !== null) {
     state.resetsAt = reset;
@@ -37,10 +34,7 @@ function dispatchParsedObject(
  * Parses scrubbed stdout into canonical transcript events, token/cost telemetry, and candidate
  * structured output. A cut stdout gives a document only when the harness submitted one.
  */
-export function parseAgentStream(
-  stdout: string,
-  stdoutCut = false,
-): ParsedStreamResult {
+export function parseAgentStream(stdout: string, stdoutCut = false): ParsedStreamResult {
   const state: MutableParseState = {
     harness: "claude-code",
     events: [],
@@ -80,33 +74,28 @@ export function parseAgentStream(
   const structuredOutput =
     state.structuredOutput !== undefined || state.documentRefused || stdoutCut
       ? state.structuredOutput
-      : (parseJsonFromMarkdownText(lastChunk) ??
-        parseJsonFromMarkdownText(finalText));
+      : (parseJsonFromMarkdownText(lastChunk) ?? parseJsonFromMarkdownText(finalText));
 
   return Object.freeze({
     harness: state.harness,
     canonicalEvents: Object.freeze(state.events),
     finalText,
-    ...(structuredOutput !== undefined ? { structuredOutput } : {}),
+    ...(structuredOutput === undefined ? {} : { structuredOutput }),
     ...(state.documentRefused ? { documentRefused: true } : {}),
     usage: state.usage,
     turnsUsed: state.turnsUsed,
     modelsUsed: Object.freeze([
       ...new Set([
-        ...(state.answeringModel !== undefined ? [state.answeringModel] : []),
+        ...(state.answeringModel === undefined ? [] : [state.answeringModel]),
         ...state.modelsUsed,
       ]),
     ]),
     costUsd: state.costUsd,
     durationMs: state.durationMs,
     resetsAt: state.resetsAt,
-    ...(state.stopReasonHint !== undefined
-      ? { stopReasonHint: state.stopReasonHint }
-      : {}),
+    ...(state.stopReasonHint === undefined ? {} : { stopReasonHint: state.stopReasonHint }),
     harnessProblems: Object.freeze(state.problems),
-    ...(state.apiErrorStatus !== undefined
-      ? { apiErrorStatus: state.apiErrorStatus }
-      : {}),
+    ...(state.apiErrorStatus === undefined ? {} : { apiErrorStatus: state.apiErrorStatus }),
     ...(state.limitRejected ? { limitRejected: true } : {}),
   });
 }

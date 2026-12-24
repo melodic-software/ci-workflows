@@ -3,9 +3,7 @@
 const SYNC_ID_NAMES = ["BASE_SHA", "BASE_TREE", "PREPARED_TREE"];
 
 function malformedSyncIds(env) {
-  return SYNC_ID_NAMES.filter(
-    (name) => !/^[0-9a-f]{40}$/u.test(env[name] ?? ""),
-  );
+  return SYNC_ID_NAMES.filter((name) => !/^[0-9a-f]{40}$/u.test(env[name] ?? ""));
 }
 
 function holdsPreparedSync({ env, headTree, headParents }) {

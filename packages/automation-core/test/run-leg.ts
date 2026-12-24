@@ -2,17 +2,14 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+
 import { createExecutionPipeline } from "../src/shared/agent-execution/index.ts";
 import type { RawExecutionOutput } from "../src/shared/kernel/index.ts";
 
 const ZERO_SHA = "0".repeat(40);
 const MODEL = "claude-opus-4-6";
 
-export function toolCall(
-  id: string,
-  name: string,
-  parent: string | null = null,
-) {
+export function toolCall(id: string, name: string, parent: string | null = null) {
   return {
     type: "assistant",
     parent_tool_use_id: parent,

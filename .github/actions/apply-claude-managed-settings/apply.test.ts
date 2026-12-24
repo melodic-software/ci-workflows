@@ -24,7 +24,7 @@ test("applyManagedSettings validates settings then installs root-owned 644 manag
         calls.push({
           command,
           args,
-          ...(options.input !== undefined ? { input: options.input } : {}),
+          ...(options.input === undefined ? {} : { input: options.input }),
         });
         return { status: 0, stdout: "", stderr: "" };
       },
@@ -36,18 +36,7 @@ test("applyManagedSettings validates settings then installs root-owned 644 manag
     [
       ["node", "/actions/run-claude-cli/managed-settings.cjs"],
       ["sudo", "-n", "true"],
-      [
-        "sudo",
-        "install",
-        "-d",
-        "-o",
-        "root",
-        "-g",
-        "root",
-        "-m",
-        "755",
-        "/etc/claude-code",
-      ],
+      ["sudo", "install", "-d", "-o", "root", "-g", "root", "-m", "755", "/etc/claude-code"],
       ["sudo", "tee", "/etc/claude-code/managed-settings.json"],
       ["sudo", "chown", "root:root", "/etc/claude-code/managed-settings.json"],
       ["sudo", "chmod", "644", "/etc/claude-code/managed-settings.json"],
@@ -98,10 +87,7 @@ test("applyDropIn fails closed without invoking sudo when drop-in validation fai
   );
   assert.equal(rc, 1);
   assert.deepEqual(calls, ["node"]);
-  assert.match(
-    stdout.join(""),
-    /::error title=apply-claude-managed-settings::bad/u,
-  );
+  assert.match(stdout.join(""), /::error title=apply-claude-managed-settings::bad/u);
 });
 
 test("main rejects unknown mode", () => {

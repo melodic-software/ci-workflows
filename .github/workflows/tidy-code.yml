@@ -3,14 +3,6 @@ name: Tidy Code
 on:
   workflow_call:
     inputs:
-      agent-runner:
-        description: Ignored. Each job names its own runner role.
-        type: string
-        default: ''
-      control-runner:
-        description: Ignored. Each job names its own runner role.
-        type: string
-        default: ''
       base-branch:
         description: Repository base branch for periodic Loop 3 tidying PRs (`main`).
         type: string
@@ -70,7 +62,7 @@ jobs:
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
-    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
@@ -126,7 +118,6 @@ jobs:
         uses: $/.github/actions/run-automation-core
         env:
           ANTHROPIC_PROVIDER_DISABLED: ${{ vars.ANTHROPIC_PROVIDER_DISABLED == 'true' }}
-          OPENAI_PROVIDER_DISABLED: ${{ vars.OPENAI_PROVIDER_DISABLED == 'true' }}
         with:
           command: resolve-config
           config-path: ${{ steps.opts.outputs.config-path }}
@@ -221,7 +212,7 @@ jobs:
     name: Push Tidying
     needs: [select-tidy-targets, tidy-code]
     if: ${{ always() && !cancelled() && needs.select-tidy-targets.outputs.can-publish == 'true' && needs.tidy-code.outputs.patch-artifact != '' }}
-    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
@@ -297,7 +288,7 @@ jobs:
     name: Publish Tidying
     needs: [select-tidy-targets, tidy-code, push-tidying]
     if: ${{ always() && !cancelled() && needs.select-tidy-targets.outputs.should-run == 'true' }}
-    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:

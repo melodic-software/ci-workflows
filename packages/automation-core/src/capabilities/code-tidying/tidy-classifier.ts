@@ -1,5 +1,4 @@
-export type TidyFindingKind =
-  "unused-export" | "unused-file" | "dead-branch" | "generated-residue";
+export type TidyFindingKind = "unused-export" | "unused-file" | "dead-branch" | "generated-residue";
 
 export interface TidyCandidateFinding {
   readonly kind: TidyFindingKind;

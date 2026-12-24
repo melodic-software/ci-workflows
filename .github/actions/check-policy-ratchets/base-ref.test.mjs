@@ -8,10 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { normalizeBaseBranch } from "./base-ref.mjs";
 
-const SCRIPT = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "base-ref.mjs",
-);
+const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "base-ref.mjs");
 
 test("normalizeBaseBranch accepts pull_request branch names and merge_group refs", () => {
   assert.equal(normalizeBaseBranch("main"), "main");

@@ -7,11 +7,7 @@ const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
-const {
-  LANES_BOT,
-  LISTED_PERSON,
-  STANDARDS_DIR,
-} = require("./trusted-list-fixture.cjs");
+const { LANES_BOT, LISTED_PERSON, STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPORTER = { __typename: "User", login: "reporter" };
@@ -38,12 +34,7 @@ const comment = (author, body, overrides = {}) => ({
 
 const LANES = [
   ["triage", "automation-work-triage-ops.mjs", "stageWorkTriageContext", "0"],
-  [
-    "explore and research",
-    "automation-investigation-ops.mjs",
-    "stageInvestigationContext",
-    "1",
-  ],
+  ["explore and research", "automation-investigation-ops.mjs", "stageInvestigationContext", "1"],
 ];
 
 async function stage([, file, step], comments, user = REPORTER, issue = {}) {
@@ -65,8 +56,7 @@ async function stage([, file, step], comments, user = REPORTER, issue = {}) {
             : { issueFieldValues: { nodes: [] } },
         },
       }),
-      paginate: async () =>
-        comments.map(({ author, body }, id) => ({ id, user: author, body })),
+      paginate: async () => comments.map(({ author, body }, id) => ({ id, user: author, body })),
       rest: {
         issues: {
           listComments() {},
@@ -96,9 +86,7 @@ async function stage([, file, step], comments, user = REPORTER, issue = {}) {
       DEDUP_INPUT_FILE: dedupFile,
     },
   });
-  const context = JSON.parse(
-    fs.readFileSync(path.join(dir, "context.json"), "utf8"),
-  );
+  const context = JSON.parse(fs.readFileSync(path.join(dir, "context.json"), "utf8"));
   return {
     shown: context.comments.map(({ body }) => body),
     notShown: context.comments_not_shown,
@@ -124,10 +112,7 @@ for (const lane of LANES) {
       }),
     ],
     ["one of our lanes", comment(LANES_BOT, "x")],
-    [
-      "a listed person",
-      comment(LISTED_PERSON, "x", { authorAssociation: "CONTRIBUTOR" }),
-    ],
+    ["a listed person", comment(LISTED_PERSON, "x", { authorAssociation: "CONTRIBUTOR" })],
     ["the reporter", comment(REPORTER, "x")],
     [
       "the reporter, who edited it",
@@ -150,10 +135,7 @@ for (const lane of LANES) {
       "a bot that is not one of our lanes",
       comment({ __typename: "Bot", login: "other-app" }, "secret text"),
     ],
-    [
-      "a bot with the reporter's login",
-      comment({ ...REPORTER, __typename: "Bot" }, "secret text"),
-    ],
+    ["a bot with the reporter's login", comment({ ...REPORTER, __typename: "Bot" }, "secret text")],
     [
       "another app with one of our lanes' names",
       comment({ ...LANES_BOT, databaseId: 99 }, "secret text"),
@@ -169,11 +151,7 @@ for (const lane of LANES) {
     ],
     ["a deleted account", comment(null, "secret text")],
     ["a deleted account on its own issue", comment(null, "secret text"), null],
-    [
-      "the reporter of an unknown issue author",
-      comment(REPORTER, "secret text"),
-      null,
-    ],
+    ["the reporter of an unknown issue author", comment(REPORTER, "secret text"), null],
     [
       "the reporter, edited by someone else",
       comment(REPORTER, "secret text", {
@@ -196,13 +174,8 @@ for (const lane of LANES) {
   });
 
   test(`${lane[0]} counts the comments its limit leaves out`, async () => {
-    const many = Array.from({ length: 31 }, (_, n) =>
-      comment(REPORTER, `${n}`),
-    );
-    const { shown, notShown } = await stage(lane, [
-      comment(OUTSIDER, "secret text"),
-      ...many,
-    ]);
+    const many = Array.from({ length: 31 }, (_, n) => comment(REPORTER, `${n}`));
+    const { shown, notShown } = await stage(lane, [comment(OUTSIDER, "secret text"), ...many]);
     assert.equal(shown.length, 30);
     assert.equal(shown[0], lane[3]);
     assert.equal(notShown, 2);
@@ -249,10 +222,7 @@ test("the comment query asks for the text that GitHub shows", async () => {
 });
 
 test("explore and research count a comment that GitHub returns empty", async () => {
-  const { shown, notShown } = await stage(LANES[1], [
-    null,
-    comment(REPORTER, "x"),
-  ]);
+  const { shown, notShown } = await stage(LANES[1], [null, comment(REPORTER, "x")]);
   assert.deepEqual(shown, ["x"]);
   assert.equal(notShown, 1);
 });
@@ -280,10 +250,7 @@ test("triage still checks every comment for an earlier run", async () => {
 });
 
 test("the agents are told what comments_not_shown means", () => {
-  const capabilities = path.join(
-    __dirname,
-    "../../packages/automation-core/src/capabilities",
-  );
+  const capabilities = path.join(__dirname, "../../packages/automation-core/src/capabilities");
   for (const file of [
     "work-triage/work-triage.md",
     "exploration/explore.md",
@@ -296,9 +263,7 @@ test("the agents are told what comments_not_shown means", () => {
 
 test("the work lane escapes the agent's pull request title", async () => {
   const { publishWork } = await import(
-    pathToFileURL(
-      path.join(__dirname, "../actions/publish-work-result/publish.mjs"),
-    ).href
+    pathToFileURL(path.join(__dirname, "../actions/publish-work-result/publish.mjs")).href
   );
   const dir = makeTemporaryDirectory("work-title-");
   const write = (name, text) => {
@@ -347,10 +312,7 @@ test("the work lane escapes the agent's pull request title", async () => {
 
 test("unblock runs for one pull request coalesce without queue: max", () => {
   const { concurrency } = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../workflows/unblock-pull-request.yml"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
   );
   assert.deepEqual(concurrency, {
     group: `pull-request-unblocking-\${{ inputs.pr-number }}`,

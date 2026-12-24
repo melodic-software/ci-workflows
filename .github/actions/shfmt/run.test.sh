@@ -22,6 +22,9 @@ printf '%s\n' "$count" >"$CAPTURE_DIR/count"
 rm -f -- "$CAPTURE_DIR/.lock"
 printf '%s\0' "$@" >"$CAPTURE_DIR/$count.args"
 printf 'fake shfmt invocation %s\n' "$count"
+if [[ -n "${FAKE_KILL_WORKER_MATCH:-}" && "$*" == *"$FAKE_KILL_WORKER_MATCH"* ]]; then
+  kill -KILL "$PPID"
+fi
 if [[ -n "${FAKE_STATUS_MATCH:-}" ]]; then
   IFS=',' read -r -a pairs <<<"$FAKE_STATUS_MATCH"
   for pair in "${pairs[@]}"; do
@@ -187,6 +190,19 @@ run_action 2 FAKE_STATUS_MATCH='fanout/f50.sh=2,fanout/f01.sh=1'
 printf 'PASS: the most severe batch status is the action status\n'
 run_action 1 FAKE_STATUS_MATCH='fanout/f50.sh=1'
 printf 'PASS: diffs in one batch fail the action when the other batches are clean\n'
+
+run_action 2 FAKE_KILL_WORKER_MATCH=script.sh
+grep -F '::error::shfmt: batch 000002.files finished without reporting a status.' <<<"$ACTION_OUTPUT" >/dev/null
+[[ "$(grep -c '^fake shfmt invocation' <<<"$ACTION_OUTPUT")" -eq 3 ]]
+printf 'PASS: a killed worker is reported and every batch output is still shown\n'
+
+cat >"$temporary_directory/failing-status-write.bash" <<'FAKE'
+echo() { [[ "$*" != 1 ]] && builtin echo "$@"; }
+FAKE
+run_action 2 FAKE_STATUS_MATCH='fanout/f50.sh=1' BASH_ENV="$temporary_directory/failing-status-write.bash"
+[[ "$(grep -c '^::error::shfmt: batch .* finished without reporting a status\.$' <<<"$ACTION_OUTPUT")" -eq 1 ]]
+[[ "$(grep -c '^fake shfmt invocation' <<<"$ACTION_OUTPUT")" -eq 3 ]]
+printf 'PASS: a batch whose status could not be written fails the action\n'
 
 grep -F "run: bash \"\$GITHUB_ACTION_PATH/run.sh\"" "$action_directory/action.yml" >/dev/null
 grep -F "SHFMT_BATCH_SIZE: '40'" "$action_directory/action.yml" >/dev/null

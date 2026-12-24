@@ -13,14 +13,9 @@ const REJECTION_CATEGORIES = Object.freeze([
  * Empty when Codex left no result at all.
  */
 export function describeCodexRejection(
-  decision: Pick<
-    CodexFallbackStageDecision,
-    "satisfied" | "commentId" | "reason"
-  >,
+  decision: Pick<CodexFallbackStageDecision, "satisfied" | "commentId" | "reason">,
 ): string {
   if (decision.satisfied || decision.commentId === null) return "";
-  const category = REJECTION_CATEGORIES.find(([needle]) =>
-    decision.reason.includes(needle),
-  );
+  const category = REJECTION_CATEGORIES.find(([needle]) => decision.reason.includes(needle));
   return `Codex result not used: ${category?.[1] ?? "it could not be read"}`;
 }

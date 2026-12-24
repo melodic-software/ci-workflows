@@ -9,9 +9,7 @@ const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { DEPENDABOT_ID, SOURCE_CONTROL_PATH, WEB_FLOW_ID } = require(
   path.join(__dirname, "../actions/automerge-dependabot/gate.cjs"),
 );
-const { runQueue } = require(
-  path.join(__dirname, "../actions/automerge-dependabot/queue.cjs"),
-);
+const { runQueue } = require(path.join(__dirname, "../actions/automerge-dependabot/queue.cjs"));
 
 const HEAD = "a".repeat(40);
 const BRANCH = "dependabot/github_actions/actions/setup-dotnet-6.1.0";
@@ -41,10 +39,7 @@ async function runStaleRefreshCase(behindBy) {
   const workspace = makeTemporaryDirectory("queue-refresh-");
   const scPath = path.join(workspace, SOURCE_CONTROL_PATH);
   fs.mkdirSync(path.dirname(scPath), { recursive: true });
-  fs.writeFileSync(
-    scPath,
-    "standards_repository: melodic-software/standards\n",
-  );
+  fs.writeFileSync(scPath, "standards_repository: melodic-software/standards\n");
   const branchUpdates = [];
   const github = {
     rest: {

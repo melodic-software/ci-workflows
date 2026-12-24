@@ -5,6 +5,7 @@ import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+
 import {
   abortableSleep,
   appendJsonlRecord,
@@ -34,10 +35,7 @@ import {
 
 test("sha256 helpers produce stable hex digests and bounded prefixes", () => {
   const full = sha256Hex("hello world");
-  assert.equal(
-    full,
-    "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9",
-  );
+  assert.equal(full, "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9");
   assert.equal(sha256ShortHex("hello world"), "b94d27b9");
   assert.equal(sha256ShortHex("hello world", 2), "b94d");
   assert.equal(sha256ShortHex(new Uint8Array([1, 2, 3]), 12).length, 12);
@@ -78,10 +76,7 @@ High-cardinality histogram buckets are intentionally deferred.
   assert.equal(byPath.matched, true);
   assert.equal(byPath.confidence, "path");
 
-  const byKeyword = matchOutOfScopeProposal(
-    "Add high cardinality histograms per PR file",
-    kb,
-  );
+  const byKeyword = matchOutOfScopeProposal("Add high cardinality histograms per PR file", kb);
   assert.equal(byKeyword.matched, true);
   assert.equal(byKeyword.confidence, "keyword");
 
@@ -96,10 +91,7 @@ test("retry helpers honor Retry-After, x-ratelimit-reset, jitter, monotonic timi
   assert.equal(parseRetryAfterMs({ "retry-after": futureDate }, now), 5000);
 
   const resetEpoch = String(Math.floor(now / 1000) + 10);
-  assert.equal(
-    parseRateLimitResetMs({ "x-ratelimit-reset": resetEpoch }, now),
-    11_000,
-  );
+  assert.equal(parseRateLimitResetMs({ "x-ratelimit-reset": resetEpoch }, now), 11_000);
   assert.equal(
     extractHeaderDelayMs(
       { "x-ratelimit-remaining": "0", "x-ratelimit-reset": resetEpoch },
@@ -269,8 +261,7 @@ test("runtime IO helpers write step summary and round-trip jsonl records", async
 });
 
 test("REST pagination reports item caps, repeated links, and page caps", async () => {
-  const link = (page: number) =>
-    `<https://api.github.com/items?page=${page}>; rel="next"`;
+  const link = (page: number) => `<https://api.github.com/items?page=${page}>; rel="next"`;
   const requests: unknown[] = [];
 
   const maxItems = await paginateRestList(
@@ -357,10 +348,7 @@ test("log elision keeps the same lines with and without runner timestamps", () =
   const plain = elideCiLog(lines.join("\n"), { tailLines: 1 });
   const timestamped = elideCiLog(stamped.join("\n"), { tailLines: 1 });
 
-  assert.deepEqual(
-    { ...timestamped, originalBytes: 0 },
-    { ...plain, originalBytes: 0 },
-  );
+  assert.deepEqual({ ...timestamped, originalBytes: 0 }, { ...plain, originalBytes: 0 });
   assert.equal(timestamped.errorAnchorCount, 2);
   assert.equal(timestamped.removedBoilerplateLines, 2);
   assert.match(timestamped.text, /^ {4}at frame29 \(a\.ts:29:1\)$/m);
@@ -434,8 +422,5 @@ test("a transient cause counts only when the error has no HTTP status", () => {
   assert.equal(isTransientNetworkError(withCause({ status: 503 })), true);
   assert.equal(isTransientNetworkError(withCause({ status: 404 })), false);
   assert.equal(isTransientNetworkError(withCause({}, "ECONNRESET")), false);
-  assert.equal(
-    isTransientNetworkError(withCause({}, { code: "ERR_INVALID_URL" })),
-    false,
-  );
+  assert.equal(isTransientNetworkError(withCause({}, { code: "ERR_INVALID_URL" })), false);
 });

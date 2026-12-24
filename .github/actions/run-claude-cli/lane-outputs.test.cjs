@@ -73,15 +73,9 @@ test("fileClean is true only for a readable file with no credential", async () =
     fs.writeFileSync(file, text);
     return file;
   };
+  assert.equal(fileClean(write("clean.json", '[{"type":"result"}]'), [TOKEN]), true, "clean");
   assert.equal(
-    fileClean(write("clean.json", '[{"type":"result"}]'), [TOKEN]),
-    true,
-    "clean",
-  );
-  assert.equal(
-    fileClean(write("key.json", '[{"text":"sk-ant-api03-abcdefghij"}]'), [
-      TOKEN,
-    ]),
+    fileClean(write("key.json", '[{"text":"sk-ant-api03-abcdefghij"}]'), [TOKEN]),
     false,
     "key-shaped string",
   );
@@ -90,11 +84,7 @@ test("fileClean is true only for a readable file with no credential", async () =
     false,
     "leg secret",
   );
-  assert.equal(
-    fileClean(path.join(dir, "missing.json"), [TOKEN]),
-    false,
-    "missing file",
-  );
+  assert.equal(fileClean(path.join(dir, "missing.json"), [TOKEN]), false, "missing file");
 });
 
 test("run writes execution-file-clean from a scan of the execution file", async () => {
@@ -124,10 +114,7 @@ test("run writes execution-file-clean from a scan of the execution file", async 
     await assert.rejects(() => run(env), /class=rate-limit/u, name);
     const outputs = readOutputs(env.GITHUB_OUTPUT);
     assert.equal(outputs["execution-file-clean"], expected, name);
-    assert.ok(
-      fs.existsSync(outputs["execution-file"]),
-      `${name}: the file is kept`,
-    );
+    assert.ok(fs.existsSync(outputs["execution-file"]), `${name}: the file is kept`);
   }
 });
 
@@ -163,10 +150,7 @@ test("run on a rejected key sets handoff and a summary row that names the dead k
   const env = runEnv(dir, {});
   env.FAKE_KEY = legFile(dir, "key.jsonl", AUTH);
   env.FAKE_KEY_EXIT = "1";
-  await assert.rejects(
-    () => run(env),
-    /intake ended class=auth on AUTOMATIONS_CLAUDE_API_KEY/u,
-  );
+  await assert.rejects(() => run(env), /intake ended class=auth on AUTOMATIONS_CLAUDE_API_KEY/u);
   const outputs = readOutputs(env.GITHUB_OUTPUT);
   assert.equal(outputs["lane-class"], "auth");
   assert.equal(outputs.handoff, "true");
@@ -186,18 +170,12 @@ test("run on a rejected key sets handoff and a summary row that names the dead k
 test("run on a 403 key stops with no handoff and names the error in the log, summary and record", async () => {
   const dir = path.join(root, "run-permission");
   const env = runEnv(dir, {});
-  env.FAKE_KEY = legFile(
-    dir,
-    "key.jsonl",
-    authLeg({ status: 403, text: PERMISSION_TEXT }),
-  );
+  env.FAKE_KEY = legFile(dir, "key.jsonl", authLeg({ status: 403, text: PERMISSION_TEXT }));
   env.FAKE_KEY_EXIT = "1";
   const facts = `api_error_status=403 error_type=permission_error error_code=workspace_access_denied request_id=${REQUEST_ID}`;
   await assert.rejects(
     () => run(env),
-    (error) =>
-      error.message ===
-      `intake ended class=auth on AUTOMATIONS_CLAUDE_API_KEY ${facts}`,
+    (error) => error.message === `intake ended class=auth on AUTOMATIONS_CLAUDE_API_KEY ${facts}`,
   );
   const outputs = readOutputs(env.GITHUB_OUTPUT);
   assert.equal(outputs["lane-class"], "auth");
@@ -210,10 +188,7 @@ test("run on a 403 key stops with no handoff and names the error in the log, sum
     .trim()
     .split("\n")
     .map((l) => JSON.parse(l));
-  assert.deepEqual(
-    [record.class, record.next, record.request_id],
-    ["auth", null, REQUEST_ID],
-  );
+  assert.deepEqual([record.class, record.next, record.request_id], ["auth", null, REQUEST_ID]);
 });
 
 function structuredRun(name, messages, exit, overrides = {}) {
@@ -231,10 +206,7 @@ const FINDINGS = { findings: 2, summary: "Two findings.", comments: [] };
 test("a successful leg with json-schema-file writes the structured output to its own file", async () => {
   const env = structuredRun(
     "run-structured",
-    [
-      { type: "system", subtype: "init" },
-      result({ structured_output: FINDINGS }),
-    ],
+    [{ type: "system", subtype: "init" }, result({ structured_output: FINDINGS })],
     0,
   );
   await run(env);
@@ -260,12 +232,7 @@ test("no structured-output-file without json-schema-file, on a failed leg, or wi
       { LANE_JSON_SCHEMA_FILE: "" },
     ],
     ["run-structured-max-turns", [maxTurns], 1, {}],
-    [
-      "run-structured-string",
-      [result({ structured_output: "not an object" })],
-      0,
-      {},
-    ],
+    ["run-structured-string", [result({ structured_output: "not an object" })], 0, {}],
   ]) {
     const env = structuredRun(name, messages, exit, overrides);
     try {
@@ -301,10 +268,7 @@ test("a structured output holding the credential or a key shape is not written a
     const outputs = readOutputs(env.GITHUB_OUTPUT);
     assert.equal(outputs["lane-class"], "credential-stop");
     assert.equal(outputs["structured-output-file"], "");
-    assert.equal(
-      fs.existsSync(path.join(env.LANE_WORK_DIR, "structured-output.json")),
-      false,
-    );
+    assert.equal(fs.existsSync(path.join(env.LANE_WORK_DIR, "structured-output.json")), false);
     assert.notEqual(outputs["log-file"], "");
   }
 });
@@ -321,10 +285,7 @@ test("a clean leg whose log the scan withholds ends credential-stop", async () =
     }),
   ]);
   env.FAKE_KEY_EXIT = "0";
-  await assert.rejects(
-    () => run(env),
-    /the execution log held a credential and was not written/u,
-  );
+  await assert.rejects(() => run(env), /the execution log held a credential and was not written/u);
   const outputs = readOutputs(env.GITHUB_OUTPUT);
   assert.equal(outputs["lane-class"], "credential-stop");
   assert.equal(outputs["log-file"], "");
@@ -340,10 +301,7 @@ test("a failed leg whose log the scan withholds keeps its own class", async () =
   );
   env.FAKE_KEY = legFile(dir, "key.jsonl", leak);
   env.FAKE_KEY_EXIT = "1";
-  await assert.rejects(
-    () => run(env),
-    /the execution log held a credential and was not written/u,
-  );
+  await assert.rejects(() => run(env), /the execution log held a credential and was not written/u);
   const outputs = readOutputs(env.GITHUB_OUTPUT);
   assert.equal(outputs["lane-class"], "credit-stop");
   assert.equal(outputs["log-file"], "");
@@ -414,11 +372,7 @@ test("a handoff to the fallback job says the fallback job runs instead, whatever
     ["rate-limit", "limit-stop", "limit stop: the fallback job runs instead"],
   ]) {
     const table = summaryTable([record(failureClass, "fallback")], reason);
-    assert.match(
-      table,
-      new RegExp(`\\| fallback \\| ${note} \\|$`, "mu"),
-      reason,
-    );
+    assert.match(table, new RegExp(`\\| fallback \\| ${note} \\|$`, "mu"), reason);
   }
   assert.match(
     summaryTable([record("rate-limit", null)], ""),
@@ -446,11 +400,7 @@ test("a handoff with no further leg says so and names no fallback job", async ()
       "auth",
       "credential refused: handed off, no further leg runs; the owner replaces the secret",
     ],
-    [
-      "other",
-      "credit-stop",
-      "credits used up: handed off, no further leg runs",
-    ],
+    ["other", "credit-stop", "credits used up: handed off, no further leg runs"],
     ["rate-limit", "limit-stop", "limit stop: handed off, no further leg runs"],
   ]) {
     const table = summaryTable([record(failureClass)], reason);
@@ -476,10 +426,7 @@ test("run on a refused last subscription leg with handoff-only warns once and na
     ],
   );
   const outputs = readOutputs(env.GITHUB_OUTPUT);
-  assert.deepEqual(
-    [outputs.handoff, outputs["handoff-reason"]],
-    ["true", "auth"],
-  );
+  assert.deepEqual([outputs.handoff, outputs["handoff-reason"]], ["true", "auth"]);
   const summary = fs.readFileSync(env.GITHUB_STEP_SUMMARY, "utf8");
   assert.match(
     summary,
@@ -499,9 +446,7 @@ test("run on a refused subscription token with a fallback ready warns the owner 
   env.FAKE_SUB_EXIT = "1";
   const lines = await captureStdout(() => run(env));
   const opened = lines.findIndex((l) => l.startsWith("::stop-commands::"));
-  const closed = lines.indexOf(
-    `::${lines[opened].slice("::stop-commands::".length)}::`,
-  );
+  const closed = lines.indexOf(`::${lines[opened].slice("::stop-commands::".length)}::`);
   const warnings = lines
     .map((l, i) => [l, i])
     .filter(([l]) => l.startsWith("::warning") && l.includes("class=auth"));
@@ -522,12 +467,7 @@ test("run on a refused subscription token with a fallback ready warns the owner 
 test("no refused-credential warning without an auth handoff to the fallback job", async () => {
   for (const [name, overrides, leg, messages] of [
     ["key auth", {}, "KEY", AUTH],
-    [
-      "no fallback",
-      { LANE_API_KEY: "", LANE_SUBSCRIPTION_TOKEN: TOKEN },
-      "SUB",
-      AUTH,
-    ],
+    ["no fallback", { LANE_API_KEY: "", LANE_SUBSCRIPTION_TOKEN: TOKEN }, "SUB", AUTH],
     [
       "limit stop",
       {
@@ -539,10 +479,7 @@ test("no refused-credential warning without an auth handoff to the fallback job"
       SESSION_LIMIT,
     ],
   ]) {
-    const dir = path.join(
-      root,
-      `run-no-auth-warning-${name.replace(" ", "-")}`,
-    );
+    const dir = path.join(root, `run-no-auth-warning-${name.replace(" ", "-")}`);
     const env = runEnv(dir, overrides);
     env[`FAKE_${leg}`] = legFile(dir, "leg.jsonl", messages);
     env[`FAKE_${leg}_EXIT`] = "1";

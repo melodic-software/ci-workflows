@@ -19,7 +19,7 @@ concurrency:
 jobs:
   detect-changes:
     name: Detect Changes
-    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none
     permissions:
@@ -91,6 +91,9 @@ jobs:
               .github/**
               .lefthook/**
               .node-version
+              .npmrc
+              automation.json
+              config/ecosystems/**
               docs/conventions/ecosystems/**
               evals/**
               fixtures/composite-action/**
@@ -102,6 +105,7 @@ jobs:
               **/*_test.*
               **/test_*.py
             zizmor-fleet:
+              .github/actions/detect-dead-suppressions/**
               .github/actions/zizmor/**
               .github/actions/_shared/install-release.sh
               .github/actions/download-standards/**
@@ -124,6 +128,12 @@ jobs:
               .github/scripts/check-workflow-call-surface.cjs
               .github/scripts/workflow-yaml.cjs
               .github/actions/download-standards/**
+            caller-settings:
+              .github/workflows/_pr-test-contracts.yml
+              .github/scripts/caller-breaks.cjs
+              .github/scripts/check-caller-settings.ts
+              packages/automation-core/**
+              schemas/**
             go:
               .github/workflows/pr-require-checks.yml
               .github/workflows/pr-run-checks-go.yml
@@ -175,7 +185,7 @@ jobs:
   check-managed-files:
     name: Check Managed Files
     if: ${{ contains(',pull_request,merge_group,', format(',{0},', github.event_name)) }}
-    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
@@ -216,7 +226,7 @@ jobs:
     name: CI Status
     if: ${{ always() }}
     needs: [detect-changes, pr-run-checks, check-managed-files, test-contracts, pr-run-checks-go]
-    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 12
     cache-mode: none
     permissions:

@@ -70,9 +70,7 @@ function firstParsed<T>(
 }
 
 /** Extracts total USD cost from heterogeneous CLI result payloads without synthesizing unprinted spend. */
-export function extractResultCostUsd(
-  record: Readonly<Record<string, unknown>>,
-): number | null {
+export function extractResultCostUsd(record: Readonly<Record<string, unknown>>): number | null {
   return firstParsed(
     [
       record.total_cost_usd,
@@ -86,9 +84,7 @@ export function extractResultCostUsd(
 }
 
 /** Extracts non-negative integer duration in milliseconds from CLI result payloads. */
-export function extractResultDurationMs(
-  record: Readonly<Record<string, unknown>>,
-): number | null {
+export function extractResultDurationMs(record: Readonly<Record<string, unknown>>): number | null {
   const parsed = firstParsed(
     [record.duration_ms, record.durationMs, record.elapsed_ms],
     asFiniteNumber,
@@ -97,17 +93,9 @@ export function extractResultDurationMs(
 }
 
 /** Extracts reset timestamp from structured stream payloads or rate-limit headers. */
-export function extractResetsAt(
-  record: Readonly<Record<string, unknown>>,
-): string | null {
+export function extractResetsAt(record: Readonly<Record<string, unknown>>): string | null {
   return firstParsed(
-    [
-      record.resets_at,
-      record.resetsAt,
-      record.reset_at,
-      record.resetAt,
-      record.rate_limit_reset,
-    ],
+    [record.resets_at, record.resetsAt, record.reset_at, record.resetAt, record.rate_limit_reset],
     normalizeResetTimestamp,
   );
 }
@@ -125,24 +113,16 @@ export function emptyAgentUsage(): AgentUsage {
 }
 
 /** Accumulates usage fields deterministically without mutating inputs. */
-export function mergeAgentUsage(
-  base: AgentUsage,
-  delta: Partial<AgentUsage>,
-): AgentUsage {
+export function mergeAgentUsage(base: AgentUsage, delta: Partial<AgentUsage>): AgentUsage {
   const contextWindow =
-    delta.contextWindowTokens !== undefined
-      ? delta.contextWindowTokens
-      : base.contextWindowTokens;
+    delta.contextWindowTokens === undefined ? base.contextWindowTokens : delta.contextWindowTokens;
 
   return Object.freeze({
     inputTokens: base.inputTokens + toNonNegativeInt(delta.inputTokens ?? 0),
     outputTokens: base.outputTokens + toNonNegativeInt(delta.outputTokens ?? 0),
-    cacheReadTokens:
-      base.cacheReadTokens + toNonNegativeInt(delta.cacheReadTokens ?? 0),
-    cacheWriteTokens:
-      base.cacheWriteTokens + toNonNegativeInt(delta.cacheWriteTokens ?? 0),
-    reasoningTokens:
-      base.reasoningTokens + toNonNegativeInt(delta.reasoningTokens ?? 0),
+    cacheReadTokens: base.cacheReadTokens + toNonNegativeInt(delta.cacheReadTokens ?? 0),
+    cacheWriteTokens: base.cacheWriteTokens + toNonNegativeInt(delta.cacheWriteTokens ?? 0),
+    reasoningTokens: base.reasoningTokens + toNonNegativeInt(delta.reasoningTokens ?? 0),
     contextWindowTokens: contextWindow,
   });
 }

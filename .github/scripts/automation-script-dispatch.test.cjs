@@ -1,13 +1,61 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
+const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
-const DISPATCH = pathToFileURL(
-  path.join(__dirname, "../actions/run-automation-script/dispatch.mjs"),
-).href;
+const { evaluate } = require("./actions-expression.cjs");
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { flattenSteps } = require("./verify-actions-lock.cjs");
+const { parseWorkflow } = require("./workflow-yaml.cjs");
+
+const GITHUB_DIR = path.join(__dirname, "..");
+const ACTION_DIR = path.join(GITHUB_DIR, "actions/run-automation-script");
+const DISPATCH = pathToFileURL(path.join(ACTION_DIR, "dispatch.mjs")).href;
+const PINNED = fs.readFileSync(path.join(GITHUB_DIR, "../.node-version"), "utf8").trim();
+
+const readYaml = (file) => parseWorkflow(fs.readFileSync(file, "utf8"));
+
+function writeFakeNode(directory, version) {
+  fs.mkdirSync(directory, { recursive: true });
+  fs.writeFileSync(
+    path.join(directory, "node"),
+    `#!/bin/sh\n[ "$1" = --version ] && { echo v${version}; exit; }\necho "ran on ${version}"\n`,
+    { mode: 0o755 },
+  );
+  return directory;
+}
+
+function runShellSteps(steps, env) {
+  const root = makeTemporaryDirectory("pinned-node-");
+  const added = path.join(root, "github-path");
+  fs.writeFileSync(added, "");
+  const old = writeFakeNode(path.join(root, "old"), "18.0.0");
+  const cache = path.join(root, "tools");
+  writeFakeNode(path.join(cache, "node", PINNED, "x64/bin"), PINNED);
+  fs.writeFileSync(path.join(cache, "node", PINNED, "x64.complete"), "");
+  return steps.map(({ run }) => {
+    const addedByEarlierSteps = fs.readFileSync(added, "utf8").split("\n").filter(Boolean);
+    const { status, stdout, stderr } = spawnSync("bash", ["-e", "-c", run], {
+      cwd: path.join(GITHUB_DIR, ".."),
+      encoding: "utf8",
+      env: {
+        PATH: [...addedByEarlierSteps.reverse(), old, "/usr/bin", "/bin"].join(":"),
+        HOME: root,
+        GITHUB_PATH: added,
+        RUNNER_TEMP: root,
+        RUNNER_TOOL_CACHE: cache,
+        RUNNER_ARCH: "X64",
+        ...env,
+      },
+    });
+    assert.equal(status, 0, stderr);
+    return stdout;
+  });
+}
 
 test("every operation id reaches the function that serves it", async () => {
   const { OPERATIONS, dispatchAutomationScript } = await import(DISPATCH);
@@ -44,4 +92,69 @@ test("an unknown or inherited operation id is refused by name", async () => {
   await assert.rejects(dispatchAutomationScript(undefined, {}), {
     message: "Unsupported automation github-script operation: ",
   });
+});
+
+test("a payload script runs on the pinned Node when an older one comes first on PATH", () => {
+  const steps = readYaml(path.join(ACTION_DIR, "action.yml")).runs.steps;
+  const outputs = runShellSteps(
+    steps.filter((step) => step.run),
+    {
+      GITHUB_ACTION_PATH: ACTION_DIR,
+      AUTOMATION_SCRIPT: "stage-workflow-payload:pr-plan-stages",
+    },
+  );
+  assert.equal(outputs.at(-1), `ran on ${PINNED}\n`);
+});
+
+test("the action finds the pinned Node for exactly the shell scripts that run node", () => {
+  const [ensure] = readYaml(path.join(ACTION_DIR, "action.yml")).runs.steps;
+  const finds = (script, runner = "bash") => evaluate(ensure.if, { inputs: { runner, script } });
+  const scripts = fs
+    .readFileSync(path.join(ACTION_DIR, "dispatch-bash.sh"), "utf8")
+    .match(/[\w-]+\.sh\b/gu);
+  assert.ok(scripts.includes("automation-pr-diff-stage.sh"));
+  for (const script of scripts) {
+    const source = fs.readFileSync(path.join(__dirname, script), "utf8");
+    assert.equal(finds(script), /\bnode "/u.test(source), script);
+  }
+  assert.equal(finds("stage-workflow-payload:pr-plan-stages"), true);
+  assert.equal(finds("unblock:stage-publish", "github-script"), false);
+});
+
+test("the embedded-script check runs on the pinned Node when an older one comes first on PATH", () => {
+  const { steps } = readYaml(path.join(GITHUB_DIR, "workflows/_pr-test-contracts.yml")).jobs[
+    "test-contracts"
+  ];
+  const outputs = runShellSteps(
+    steps.filter((step) => /ensure-node\.sh|verify-actionlint-shellcheck\.ts/u.test(step.run)),
+    {},
+  );
+  assert.equal(outputs.at(-1), `ran on ${PINNED}\n`);
+});
+
+const findsPinnedNode = (run) => /setup-pinned-node\/[\w-]+\.sh/u.test(run);
+const isOneCommand = (run) =>
+  /^bash "?[^\s"]*setup-pinned-node\/[\w-]+\.sh"?(?: "[^"]*")?$/u.test(run.trim());
+
+test("a step that finds the pinned Node and does anything else is told apart", () => {
+  const find = "bash .github/actions/setup-pinned-node/ensure-node.sh";
+  for (const run of [find, `${find}\n`, `${find} "$VERSION_FILE"`])
+    assert.equal(isOneCommand(run), true, run);
+  for (const rest of ["\nnode x", " && node x", "; node x", " | node x"])
+    assert.equal(isOneCommand(`${find}${rest}`), false, rest);
+});
+
+test("no step finds the pinned Node and uses it, because GITHUB_PATH counts from the next step on", () => {
+  const files = fs
+    .globSync(["workflows/*.yml", "actions/**/action.yml"], { cwd: GITHUB_DIR })
+    .sort();
+  const mixed = files.flatMap((file) => {
+    const { jobs, runs } = readYaml(path.join(GITHUB_DIR, file));
+    return [runs, ...Object.values(jobs ?? {})]
+      .flatMap((owner) => flattenSteps(owner?.steps ?? []))
+      .filter(({ run }) => findsPinnedNode(run) && !isOneCommand(run))
+      .map(({ name }) => `${file}: ${name}`);
+  });
+  assert.ok(files.length > 100);
+  assert.deepEqual(mixed, []);
 });

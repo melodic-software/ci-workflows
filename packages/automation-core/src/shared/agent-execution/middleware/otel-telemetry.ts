@@ -10,6 +10,7 @@ import {
   exportOtlpPayload,
   sanitizeHarnessProblems,
 } from "#shared/telemetry/index.ts";
+
 import { scrubCredentials, writeOutputArtifact } from "../security.ts";
 import { emptyAgentUsage } from "../stream-metadata.ts";
 import { updateRunResult } from "./canonical-outcome-writer.ts";
@@ -40,11 +41,9 @@ export const withOtelTelemetry: ExecutionMiddleware = async (ctx, next) => {
       runAttempt: ctx.runAttempt,
       stage: ctx.stage,
     });
-  const usage =
-    ctx.outcome?.usage ?? ctx.parsedStream?.usage ?? emptyAgentUsage();
+  const usage = ctx.outcome?.usage ?? ctx.parsedStream?.usage ?? emptyAgentUsage();
   const status = ctx.runResult?.status ?? "pass";
-  const stopReason =
-    ctx.runResult?.stopReason ?? ctx.outcome?.stopReason ?? "completed";
+  const stopReason = ctx.runResult?.stopReason ?? ctx.outcome?.stopReason ?? "completed";
 
   const attrs = buildAutomationSpanAttributes({
     capability: ctx.capability,
@@ -70,9 +69,7 @@ export const withOtelTelemetry: ExecutionMiddleware = async (ctx, next) => {
     cacheReadTokens: usage.cacheReadTokens,
     cacheWriteTokens: usage.cacheWriteTokens,
     reasoningTokens: usage.reasoningTokens,
-    harnessProblemsCount: (
-      ctx.runResult?.harnessProblems ?? ctx.outcome?.harnessProblems
-    )?.length,
+    harnessProblemsCount: (ctx.runResult?.harnessProblems ?? ctx.outcome?.harnessProblems)?.length,
   });
 
   const payload = buildOtlpSpanRecord({
@@ -80,19 +77,12 @@ export const withOtelTelemetry: ExecutionMiddleware = async (ctx, next) => {
     spanName: `automation.stage.${ctx.stage}`,
     startTimeUnixNano: ctx.startTimeUnixNano ?? BigInt(Date.now()) * 1_000_000n,
     endTimeUnixNano: ctx.endTimeUnixNano ?? BigInt(Date.now()) * 1_000_000n,
-    statusCode:
-      status === "pass" || status === "skip" || status === "hold"
-        ? "OK"
-        : "ERROR",
+    statusCode: status === "pass" || status === "skip" || status === "hold" ? "OK" : "ERROR",
     statusMessage: ctx.classifiedFailure?.summary,
     attributes: attrs,
   });
 
-  const otelFile = writeOutputArtifact(
-    ctx.outputDir,
-    "otel.jsonl",
-    `${JSON.stringify(payload)}\n`,
-  );
+  const otelFile = writeOutputArtifact(ctx.outputDir, "otel.jsonl", `${JSON.stringify(payload)}\n`);
   ctx.otelPayload = payload;
   if (ctx.outcome !== undefined) {
     ctx.outcome = Object.freeze({ ...ctx.outcome, otelFile });

@@ -107,15 +107,12 @@ test("fetchPrMetadataAndThreads executes closing-issues, review-threads, and ope
 
 test("pr-reduce-payload hydrates parallel artifact downloads and reduce-pr-verdicts renders comment inline", async () => {
   const { runPrPayloadAction } = await loadEsm("stage-pr-payloads.mjs");
-  const { executeCommandAsync } = await loadEsm(
-    "../actions/run-automation-core/cli.ts",
-  );
+  const { executeCommandAsync } = await loadEsm("../actions/run-automation-core/cli.ts");
   const tmpDir = makeTemporaryDirectory("pr-inline-comment-");
   const artifactsDir = path.join(tmpDir, "review-artifacts");
   const headSha = "d".repeat(40);
   const contextArtifact = "automation-pr-context-42-1";
-  const outputArtifact =
-    "automation-structured-output-code-review-p01-primary-1.json";
+  const outputArtifact = "automation-structured-output-code-review-p01-primary-1.json";
   for (const artifact of [contextArtifact, outputArtifact]) {
     fs.mkdirSync(path.join(artifactsDir, artifact), { recursive: true });
   }

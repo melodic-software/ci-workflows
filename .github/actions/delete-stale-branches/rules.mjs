@@ -1,13 +1,10 @@
-const LANE_BRANCH =
-  /^work-resolve-issue\/issue-([1-9][0-9]*)-[1-9][0-9]*-[1-9][0-9]*$/u;
+const LANE_BRANCH = /^work-resolve-issue\/issue-([1-9][0-9]*)-[1-9][0-9]*-[1-9][0-9]*$/u;
 const DEFAULT_MAX_DELETES = 25;
 
 export function maxDeletes(raw) {
   if (raw === undefined || raw === "") return DEFAULT_MAX_DELETES;
   const value = Number(raw);
-  return Number.isInteger(value) && value >= 0 && value <= 100
-    ? value
-    : DEFAULT_MAX_DELETES;
+  return Number.isInteger(value) && value >= 0 && value <= 100 ? value : DEFAULT_MAX_DELETES;
 }
 
 const EXCLUDED_PREFIXES = ["release/", "dependabot/", "gh-readonly-queue/"];
@@ -30,14 +27,8 @@ export function linkedIssues(body, repo) {
     `\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)\\b:?\\s+${ref}`,
     "giu",
   );
-  return [
-    ...new Set(
-      [...String(body ?? "").matchAll(pattern)].map((m) => Number(m[1])),
-    ),
-  ];
+  return [...new Set([...String(body ?? "").matchAll(pattern)].map((m) => Number(m[1])))];
 }
 
 export const lastPull = (pulls) =>
-  [...pulls].sort((a, b) =>
-    String(b.created_at).localeCompare(String(a.created_at)),
-  )[0] ?? null;
+  [...pulls].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0] ?? null;

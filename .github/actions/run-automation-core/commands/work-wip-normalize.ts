@@ -5,6 +5,7 @@ import {
   type WipCandidateWorkItem,
   type WorkItemId,
 } from "#automation-core";
+
 import { toNonEmptyStrings } from "./payload.ts";
 
 export { toNonEmptyStrings as toStringArray };
@@ -21,9 +22,7 @@ export function candidateWorkItemId(
   return toWorkItemId(rec.workItemId ?? rec.number ?? rec.id);
 }
 
-function normalizePriority(
-  raw: unknown,
-): WipCandidateWorkItem["priority"] | undefined {
+function normalizePriority(raw: unknown): WipCandidateWorkItem["priority"] | undefined {
   if (typeof raw !== "string") return undefined;
   const lower = raw.trim().toLowerCase();
   if (
@@ -38,9 +37,7 @@ function normalizePriority(
   return undefined;
 }
 
-export function normalizeWipCandidates(
-  raw: unknown,
-): readonly WipCandidateWorkItem[] {
+export function normalizeWipCandidates(raw: unknown): readonly WipCandidateWorkItem[] {
   if (!Array.isArray(raw)) return [];
   const list: WipCandidateWorkItem[] = [];
   for (const entry of raw) {
@@ -51,10 +48,7 @@ export function normalizeWipCandidates(
     const priority = normalizePriority(rec.priority);
     list.push({
       workItemId,
-      state:
-        String(rec.state ?? "open").toLowerCase() === "closed"
-          ? "closed"
-          : "open",
+      state: String(rec.state ?? "open").toLowerCase() === "closed" ? "closed" : "open",
       labels: toNonEmptyStrings(rec.labels),
       ...(typeof rec.workStatus === "string" && rec.workStatus.trim() !== ""
         ? { workStatus: rec.workStatus.trim() }
@@ -63,9 +57,8 @@ export function normalizeWipCandidates(
       ...(typeof rec.explicitManualDispatch === "boolean"
         ? { explicitManualDispatch: rec.explicitManualDispatch }
         : {}),
-      ...(priority !== undefined ? { priority } : {}),
-      ...(typeof rec.blockedByCount === "number" &&
-      Number.isFinite(rec.blockedByCount)
+      ...(priority === undefined ? {} : { priority }),
+      ...(typeof rec.blockedByCount === "number" && Number.isFinite(rec.blockedByCount)
         ? { blockedByCount: rec.blockedByCount }
         : {}),
       alreadyClaimed: Boolean(rec.alreadyClaimed),
@@ -75,9 +68,7 @@ export function normalizeWipCandidates(
   return list;
 }
 
-export function normalizeOpenWorkPrs(
-  raw: unknown,
-): readonly OpenWorkPullRequestInfo[] {
+export function normalizeOpenWorkPrs(raw: unknown): readonly OpenWorkPullRequestInfo[] {
   if (!Array.isArray(raw)) return [];
   const list: OpenWorkPullRequestInfo[] = [];
   for (const entry of raw) {
@@ -94,19 +85,15 @@ export function normalizeOpenWorkPrs(
       ...(typeof rec.authorType === "string" && rec.authorType
         ? { authorType: rec.authorType }
         : {}),
-      ...(typeof rec.slotId === "string" && rec.slotId
-        ? { slotId: rec.slotId }
-        : {}),
-      ...(workItemId !== undefined ? { workItemId } : {}),
+      ...(typeof rec.slotId === "string" && rec.slotId ? { slotId: rec.slotId } : {}),
+      ...(workItemId === undefined ? {} : { workItemId }),
       isDraft: Boolean(rec.isDraft),
     });
   }
   return list;
 }
 
-export function normalizeActiveWork(
-  raw: unknown,
-): readonly ActiveWipWorkEntry[] {
+export function normalizeActiveWork(raw: unknown): readonly ActiveWipWorkEntry[] {
   if (!Array.isArray(raw)) return [];
   const list: ActiveWipWorkEntry[] = [];
   for (const entry of raw) {
@@ -118,13 +105,11 @@ export function normalizeActiveWork(
         ? rec.issueNumber
         : undefined;
     const slotId =
-      typeof rec.slotId === "string" && rec.slotId.trim() !== ""
-        ? rec.slotId.trim()
-        : undefined;
+      typeof rec.slotId === "string" && rec.slotId.trim() !== "" ? rec.slotId.trim() : undefined;
     list.push({
-      ...(workItemId !== undefined ? { workItemId } : {}),
-      ...(issueNum !== undefined ? { issueNumber: issueNum } : {}),
-      ...(slotId !== undefined ? { slotId } : {}),
+      ...(workItemId === undefined ? {} : { workItemId }),
+      ...(issueNum === undefined ? {} : { issueNumber: issueNum }),
+      ...(slotId === undefined ? {} : { slotId }),
     });
   }
   return list;

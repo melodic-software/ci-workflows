@@ -20,11 +20,7 @@ export function runWave1cPayloadAction(kind, env) {
 
   if (kind === "arch-context-payload") {
     const telemetryDir = path.join(runnerTemp, "telemetry");
-    const contextOutputFile = path.join(
-      runnerTemp,
-      "arch-context",
-      "context.json",
-    );
+    const contextOutputFile = path.join(runnerTemp, "arch-context", "context.json");
     writePayload({
       partition: env.SCAN_PARTITION || "",
       repository: env.GITHUB_REPOSITORY || "",
@@ -71,11 +67,7 @@ export function runWave1cPayloadAction(kind, env) {
   }
 
   if (kind === "mutation-resolve-payload") {
-    const contextOutputFile = path.join(
-      runnerTemp,
-      "mutation-gen-context",
-      "context.json",
-    );
+    const contextOutputFile = path.join(runnerTemp, "mutation-gen-context", "context.json");
     writePayload({
       baseSha: env.MUTATION_BASE_SHA || "",
       headSha: env.MUTATION_HEAD_SHA || env.GITHUB_SHA || "",
@@ -114,11 +106,7 @@ export function runWave1cPayloadAction(kind, env) {
   }
 
   if (kind === "mutation-triage-payload") {
-    const contextOutputFile = path.join(
-      runnerTemp,
-      "mutation-triage-context",
-      "context.json",
-    );
+    const contextOutputFile = path.join(runnerTemp, "mutation-triage-context", "context.json");
     writePayload({
       baseSha: env.MUTATION_BASE_SHA || "",
       headSha: env.MUTATION_HEAD_SHA || env.GITHUB_SHA || "",
@@ -138,11 +126,7 @@ export function runWave1cPayloadAction(kind, env) {
     writePayload({
       headSha: env.MUTATION_HEAD_SHA || env.GITHUB_SHA || "",
       workflowRunUrl,
-      generationFile: path.join(
-        runnerTemp,
-        "mutation-partitions",
-        "generation-chain.v1.json",
-      ),
+      generationFile: path.join(runnerTemp, "mutation-partitions", "generation-chain.v1.json"),
       receiptsDir: path.join(runnerTemp, "mutation-receipts"),
       triageOutputsDir: path.join(runnerTemp, "mutation-triage-outputs"),
       model: env.RESOLVED_MODEL || undefined,

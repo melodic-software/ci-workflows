@@ -222,7 +222,7 @@ test("govulncheck is authenticated, bounded, structured, and separate", () => {
   assert.match(govulnScanScript, /timeout --signal=TERM --kill-after=30s 10m/u);
   assert.match(
     govulnScanScript,
-    /-db=https:\/\/vuln\.go\.dev -format=sarif \.\/\.\.\./u,
+    /-db=https:\/\/vuln\.go\.dev -format=json \.\/\.\.\./u,
   );
 });
 

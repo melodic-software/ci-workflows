@@ -186,18 +186,6 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "catalogRef": { "type": "string", "minLength": 1 },
-        "policy": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "blockedCapabilityTiers": {
-              "type": "array",
-              "uniqueItems": true,
-              "items": { "$ref": "#/$defs/capabilityTier" }
-            }
-          }
-        },
         "defaultHarness": { "$ref": "#/$defs/harnessId" },
         "harnesses": {
           "type": "array",
@@ -365,7 +353,8 @@
         }
       }
     },
-    "policyCascade": { "$ref": "#/$defs/policyCascadeConfig" }
+    "policyCascade": { "$ref": "#/$defs/policyCascadeConfig" },
+    "conventions": { "$ref": "./conventions.schema.json" }
   },
   "$defs": {
     "kebabCase": {
@@ -542,7 +531,7 @@
     },
     "specVerifyMode": {
       "enum": ["off", "advisory", "enforcing"],
-      "description": "`enforcing` (the default) fails or holds the verdict on a spec-verify fail or hold; `advisory` reports it in the verdict comment without failing the verdict; `off` disables the stage."
+      "description": "`enforcing` fails or holds the verdict on a spec-verify fail or hold; `advisory` (the default) reports it in the verdict comment without failing the verdict; `off` disables the stage."
     },
     "specVerifyStage": {
       "type": "object",
@@ -572,6 +561,15 @@
       "$ref": "#/$defs/stageExecutionConfig",
       "properties": { "mode": { "$ref": "#/$defs/specVerifyMode" } }
     },
+    "stageProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "workType": { "$ref": "#/$defs/workType" },
+        "capabilityTier": { "$ref": "#/$defs/capabilityTier" },
+        "workload": { "$ref": "#/$defs/kebabCase" }
+      }
+    },
     "stageExecutionConfig": {
       "type": "object",
       "additionalProperties": false,
@@ -579,15 +577,7 @@
         "enabled": { "type": "boolean" },
         "harness": { "$ref": "#/$defs/harnessId" },
         "provider": { "$ref": "#/$defs/kebabCase" },
-        "profile": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "workType": { "$ref": "#/$defs/workType" },
-            "capabilityTier": { "$ref": "#/$defs/capabilityTier" },
-            "workload": { "$ref": "#/$defs/kebabCase" }
-          }
-        },
+        "profile": { "$ref": "#/$defs/stageProfile" },
         "command": {
           "type": "array",
           "minItems": 1,
@@ -663,15 +653,7 @@
         "enabled": { "type": "boolean" },
         "harness": { "$ref": "#/$defs/harnessId" },
         "provider": { "$ref": "#/$defs/kebabCase" },
-        "profile": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "workType": { "$ref": "#/$defs/workType" },
-            "capabilityTier": { "$ref": "#/$defs/capabilityTier" },
-            "workload": { "$ref": "#/$defs/kebabCase" }
-          }
-        },
+        "profile": { "$ref": "#/$defs/stageProfile" },
         "command": {
           "type": "array",
           "minItems": 1,
@@ -716,15 +698,7 @@
         "enabled": { "type": "boolean" },
         "harness": { "$ref": "#/$defs/harnessId" },
         "provider": { "$ref": "#/$defs/kebabCase" },
-        "profile": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "workType": { "$ref": "#/$defs/workType" },
-            "capabilityTier": { "$ref": "#/$defs/capabilityTier" },
-            "workload": { "$ref": "#/$defs/kebabCase" }
-          }
-        },
+        "profile": { "$ref": "#/$defs/stageProfile" },
         "command": {
           "type": "array",
           "minItems": 1,
@@ -782,8 +756,11 @@
     "staticAnalysisToolConfig": {
       "type": "object",
       "additionalProperties": false,
+      "if": { "required": ["reason"], "properties": { "reason": true } },
+      "then": { "required": ["enabled"], "properties": { "enabled": { "const": false } } },
       "properties": {
         "enabled": { "type": "boolean" },
+        "reason": { "$ref": "#/$defs/checkOffReason" },
         "mode": { "enum": ["auto", "enforcing", "advisory"] },
         "includePlugins": { "type": "boolean" },
         "exclude": {
@@ -792,6 +769,25 @@
           "items": { "$ref": "#/$defs/staticAnalysisExclusion" }
         }
       }
+    },
+    "checkOffReason": {
+      "type": "string",
+      "pattern": "^(?:outside-limit|false-positive|owner-keep): \\S.*https?://\\S",
+      "description": "Why the check is off: `<category>: <why>: <link to the evidence>`. The categories are in `standards/review/code-quality.md` of melodic-software/standards, under \"Lint exclusions instead of fixes\"."
+    },
+    "checkSwitch": {
+      "oneOf": [
+        { "type": "boolean" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled", "reason"],
+          "properties": {
+            "enabled": { "const": false },
+            "reason": { "$ref": "#/$defs/checkOffReason" }
+          }
+        }
+      ]
     },
     "staticAnalysisExclusion": {
       "type": "object",
@@ -830,35 +826,35 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "typos": { "type": "boolean" },
+        "typos": { "$ref": "#/$defs/checkSwitch" },
         "typosExclude": {
           "type": "string",
           "description": "Space-separated globs, in gitignore syntax, that `typos` skips."
         },
         "typosPaths": {
           "type": "string",
-          "description": "Space-separated files or folders that `typos` reads. The default is `.`, which leaves out hidden folders."
+          "description": "Space-separated files or folders that `typos` reads. The default is `.`."
         },
-        "gitleaks": { "type": "boolean" },
-        "editorconfig": { "type": "boolean" },
+        "gitleaks": { "$ref": "#/$defs/checkSwitch" },
+        "editorconfig": { "$ref": "#/$defs/checkSwitch" },
         "editorconfigExclude": {
           "type": "string",
           "description": "Space-separated regular expressions of paths that `editorconfig-checker` skips. Write a space inside one as `\\s`."
         },
-        "markdown": { "type": "boolean" },
+        "markdown": { "$ref": "#/$defs/checkSwitch" },
         "markdownGlobs": { "$ref": "#/$defs/stringOrStringArray" },
         "markdownExtraGlobs": { "$ref": "#/$defs/stringOrStringArray" },
-        "shellcheck": { "type": "boolean" },
+        "shellcheck": { "$ref": "#/$defs/checkSwitch" },
         "shellGlobs": { "$ref": "#/$defs/stringOrStringArray" },
         "shellExtraExcludeCodes": { "type": "string" },
-        "actionlint": { "type": "boolean" },
-        "execBit": { "type": "boolean" },
-        "machineSpecificPaths": { "type": "boolean" },
+        "actionlint": { "$ref": "#/$defs/checkSwitch" },
+        "execBit": { "$ref": "#/$defs/checkSwitch" },
+        "machineSpecificPaths": { "$ref": "#/$defs/checkSwitch" },
         "machineSpecificPathsExclude": { "type": "string" },
-        "eolRenormalize": { "type": "boolean" },
-        "commentHygiene": { "type": "boolean" },
+        "eolRenormalize": { "$ref": "#/$defs/checkSwitch" },
+        "commentHygiene": { "$ref": "#/$defs/checkSwitch" },
         "commentHygieneExclude": { "type": "string" },
-        "commentLint": { "type": "boolean" },
+        "commentLint": { "$ref": "#/$defs/checkSwitch" },
         "commentLintScope": { "enum": ["diff", "repo"] },
         "commentLintMaxFindings": {
           "oneOf": [
@@ -866,14 +862,14 @@
             { "type": "string", "pattern": "^[0-9]*$" }
           ]
         },
-        "lycheeOffline": { "type": "boolean" },
+        "lycheeOffline": { "$ref": "#/$defs/checkSwitch" },
         "lycheeOfflineExclude": { "type": "string" },
-        "checkJsonschema": { "type": "boolean" },
+        "checkJsonschema": { "$ref": "#/$defs/checkSwitch" },
         "checkJsonschemaFiles": { "type": "string" },
         "checkJsonschemaBuiltinSchema": { "type": "string" },
-        "maxFileLines": { "type": "boolean" },
+        "maxFileLines": { "$ref": "#/$defs/checkSwitch" },
         "maxFileLinesMode": { "enum": ["auto", "enforcing", "advisory"] },
-        "policyRatchets": { "type": "boolean" },
+        "policyRatchets": { "$ref": "#/$defs/checkSwitch" },
         "workflowPolicies": {
           "enum": ["advisory", "enforcing"],
           "description": "Mode of the runner, concurrency and naming policies of melodic-software/standards, which run where the zizmor workflow audit runs. The default, `enforcing`, fails on any finding. `advisory` lists findings and never fails on them, except the runner policy in a private repository or one with `.github/runner-policy.json`."
@@ -902,11 +898,11 @@
         "yamllintMode": { "enum": ["auto", "enforcing", "advisory"] },
         "tombi": { "type": "boolean" },
         "tombiMode": { "enum": ["auto", "enforcing", "advisory"] },
-        "tsc": { "type": "boolean" },
-        "pyright": { "type": "boolean" },
-        "shfmt": { "type": "boolean" },
-        "psscriptanalyzer": { "type": "boolean" },
-        "dotnetFormat": { "type": "boolean" }
+        "tsc": { "$ref": "#/$defs/checkSwitch" },
+        "pyright": { "$ref": "#/$defs/checkSwitch" },
+        "shfmt": { "$ref": "#/$defs/checkSwitch" },
+        "psscriptanalyzer": { "$ref": "#/$defs/checkSwitch" },
+        "dotnetFormat": { "$ref": "#/$defs/checkSwitch" }
       }
     },
     "codeqlConfig": {

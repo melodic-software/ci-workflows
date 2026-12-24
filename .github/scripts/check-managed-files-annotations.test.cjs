@@ -5,12 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-const {
-  TARGET,
-  git,
-  spawnScript,
-  write,
-} = require("./check-managed-files-fixtures.cjs");
+const { TARGET, git, spawnScript, write } = require("./check-managed-files-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const STUB_ENGINE = `#!/usr/bin/env bash
@@ -50,11 +45,7 @@ function makeFixture() {
   git(standards, "init", "--quiet", "--initial-branch=main");
   write(standards, "distribution/sync-manifest.mjs", "// marker\n");
   write(standards, "distribution/sync-manifest.sh", STUB_ENGINE, 0o755);
-  write(
-    standards,
-    "fixture-map.tsv",
-    `${TARGET}\tsrc/config.txt\tmanaged/config.txt\n`,
-  );
+  write(standards, "fixture-map.tsv", `${TARGET}\tsrc/config.txt\tmanaged/config.txt\n`);
   write(standards, "src/config.txt", "config v2\n");
   git(standards, "add", "--all");
   git(standards, "commit", "--quiet", "--message", "standards");
@@ -99,9 +90,7 @@ test("check-managed-files run.sh and verify-sync.sh each emit one %0A-encoded ::
   ]) {
     const result = spawnScript(fx, script);
     assert.equal(result.status, 1, result.stderr);
-    const errorLines = result.stderr
-      .split(/\r?\n/u)
-      .filter((line) => line.startsWith("::error::"));
+    const errorLines = result.stderr.split(/\r?\n/u).filter((line) => line.startsWith("::error::"));
     assert.equal(
       errorLines.length,
       1,

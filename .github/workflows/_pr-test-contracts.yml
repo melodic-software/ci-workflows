@@ -56,11 +56,6 @@ jobs:
         with:
           paths: fixtures/typescript/good
           config: fixtures/typescript/good/biome.json
-      - name: Lint and format-check repo scripts, actions, hooks, prompts, and packages
-        if: ${{ !contains(inputs.skipped, ',typescript,') }}
-        uses: $/.github/actions/biome
-        with:
-          paths: .github/scripts .github/actions .lefthook packages/automation-core
       - name: Build .NET contract fixture
         if: ${{ !contains(inputs.skipped, ',dotnet,') }}
         uses: $/.github/actions/dotnet-build
@@ -84,11 +79,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/verify-actionlint-attestation.test.sh
+      - name: Ensure Node for the embedded-script check
+        if: ${{ !contains(inputs.skipped, ',actionlint,') }}
+        run: bash .github/actions/setup-pinned-node/ensure-node.sh
       - name: Prove embedded scripts are checked by ShellCheck
         if: ${{ !contains(inputs.skipped, ',actionlint,') }}
-        run: |
-          bash .github/actions/setup-pinned-node/ensure-node.sh
-          node .github/scripts/verify-actionlint-shellcheck.ts
+        run: node .github/scripts/verify-actionlint-shellcheck.ts
       - name: Lint composite action shell
         if: ${{ !contains(inputs.skipped, ',actionlint,') }}
         run: bash .github/scripts/composite-run-shellcheck.sh
@@ -133,7 +129,7 @@ jobs:
         env:
           REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
         run: node --test .github/actions/check-workflow-policies/run.test.ts
-      - name: Download standards for the comment policy test
+      - name: Download standards for the comment policy and line cap tests
         id: comment-policy-standards
         if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
         uses: $/.github/actions/download-standards
@@ -147,6 +143,11 @@ jobs:
         env:
           REAL_STANDARDS_ROOT: ${{ steps.comment-policy-standards.outputs.path }}
         run: bash .github/actions/check-managed-files/standards-link.test.sh
+      - name: Test which files the line cap blocks
+        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+        env:
+          REAL_STANDARDS_ROOT: ${{ steps.comment-policy-standards.outputs.path }}
+        run: bash .github/actions/check-max-file-lines/enforcement.test.sh
       - name: Download standards for zizmor config
         id: zizmor-standards
         if: ${{ !contains(inputs.skipped, ',zizmor-fleet,') }}
@@ -201,6 +202,8 @@ jobs:
             run: npm run test:scripts
           - name: Test composite actions
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            env:
+              ZIZMOR: ${{ steps.zizmor.outputs.zizmor-path }}
             run: npm run test:actions
           - name: Test git hooks
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
@@ -235,6 +238,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
         run: node .github/scripts/check-workflow-call-surface.cjs "$BASE_SHA" "$REPOSITORY"
+      - name: Check the settings of every public caller with the schema reader of standards and the loader
+        if: ${{ !contains(inputs.skipped, ',selector-contract,') && !contains(inputs.skipped, ',caller-settings,') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          STANDARDS: ${{ steps.comment-policy-standards.outputs.path }}
+        run: |
+          npm ci --prefix "$STANDARDS" --ignore-scripts --no-audit --no-fund
+          node .github/scripts/check-caller-settings.ts "$STANDARDS" "$REPOSITORY"
 
   install-claude-code:
     name: Install Claude Code
@@ -260,7 +272,7 @@ jobs:
   test-lua:
     name: Test Lua
     if: ${{ !contains(inputs.skipped, ',lua,') }}
-    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
     steps:

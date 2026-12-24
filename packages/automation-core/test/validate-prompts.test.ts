@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+
 import { validatePrompts } from "../scripts/validate-prompts.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
@@ -17,19 +18,11 @@ interface FixtureOptions {
 
 function createPromptFixture(options: FixtureOptions): string {
   const tmp = mkdtempSync(path.join(os.tmpdir(), "validate-prompts-auto-"));
-  const capDir = path.join(
-    tmp,
-    "packages",
-    "automation-core",
-    "src",
-    "capabilities",
-    "demo",
-  );
+  const capDir = path.join(tmp, "packages", "automation-core", "src", "capabilities", "demo");
   mkdirSync(capDir, { recursive: true });
   writeFileSync(
     path.join(capDir, "demo.schema.json"),
-    options.schemaContent ??
-      JSON.stringify({ $schema: DRAFT_07_SCHEMA, type: "object" }),
+    options.schemaContent ?? JSON.stringify({ $schema: DRAFT_07_SCHEMA, type: "object" }),
   );
   writeFileSync(
     path.join(capDir, "demo.md"),
@@ -42,8 +35,7 @@ function createPromptFixture(options: FixtureOptions): string {
       capability: "demo",
       stage: "demo",
       allowedEffects: ["read-only"],
-      outputSchema:
-        "packages/automation-core/src/capabilities/demo/demo.schema.json",
+      outputSchema: "packages/automation-core/src/capabilities/demo/demo.schema.json",
       maxBytes: 512,
       ...(options.manifestOverrides ?? {}),
     }),
@@ -79,10 +71,7 @@ test("repository capability prompts and outputSchemas pass validation", () => {
 });
 
 test("validatePrompts accepts Draft-07 and omitted $schema", () => {
-  for (const schema of [
-    { $schema: DRAFT_07_SCHEMA, type: "object" },
-    { type: "object" },
-  ]) {
+  for (const schema of [{ $schema: DRAFT_07_SCHEMA, type: "object" }, { type: "object" }]) {
     const result = validateFixture({ schemaContent: JSON.stringify(schema) });
     assert.equal(result.ok, true, result.errors.join("\n"));
     assert.equal(result.checked, 1);
@@ -139,10 +128,7 @@ test("validatePrompts rejects an outputSchema that Ajv strict mode refuses", () 
     const result = validateFixture({ schemaContent: JSON.stringify(schema) });
     assert.equal(result.ok, false, name);
     assert.equal(result.errors.length, 1, result.errors.join("\n"));
-    assert.match(
-      result.errors[0] ?? "",
-      /does not compile in Ajv strict mode/u,
-    );
+    assert.match(result.errors[0] ?? "", /does not compile in Ajv strict mode/u);
     assert.match(result.errors[0] ?? "", message);
   }
 });

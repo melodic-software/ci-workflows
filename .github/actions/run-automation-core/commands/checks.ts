@@ -13,17 +13,15 @@ import {
   type StageFinding,
   type StageReport,
 } from "#automation-core/types";
+
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readPayload } from "./shared.ts";
 
-function normalizeStageFindings(
-  raw: unknown,
-): readonly StageFinding[] | undefined {
+function normalizeStageFindings(raw: unknown): readonly StageFinding[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const findings: StageFinding[] = [];
   for (const item of raw) {
-    if (item === null || typeof item !== "object" || Array.isArray(item))
-      continue;
+    if (item === null || typeof item !== "object" || Array.isArray(item)) continue;
     const rec = item as Record<string, unknown>;
     const severity: CheckSeverity = sanitizeClosedToken(
       rec.severity,
@@ -32,21 +30,15 @@ function normalizeStageFindings(
     );
     const remediationKind: RemediationKind | undefined =
       typeof rec.remediationKind === "string"
-        ? sanitizeClosedToken(
-            rec.remediationKind,
-            REMEDIATION_KINDS,
-            "deterministic-check",
-          )
+        ? sanitizeClosedToken(rec.remediationKind, REMEDIATION_KINDS, "deterministic-check")
         : undefined;
     findings.push({
       severity,
       message: String(rec.message ?? ""),
       ...(typeof rec.path === "string" ? { path: rec.path } : {}),
       ...(typeof rec.line === "number" ? { line: rec.line } : {}),
-      ...(typeof rec.proofCommand === "string"
-        ? { proofCommand: rec.proofCommand }
-        : {}),
-      ...(remediationKind !== undefined ? { remediationKind } : {}),
+      ...(typeof rec.proofCommand === "string" ? { proofCommand: rec.proofCommand } : {}),
+      ...(remediationKind === undefined ? {} : { remediationKind }),
     });
   }
   return findings;
@@ -56,15 +48,13 @@ function handleRenderSummary(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const rawStatus = String(payload.status ?? "pass");
   const status: StageReport["status"] =
-    rawStatus === "fail" || rawStatus === "skip" || rawStatus === "hold"
-      ? rawStatus
-      : "pass";
+    rawStatus === "fail" || rawStatus === "skip" || rawStatus === "hold" ? rawStatus : "pass";
   const findings = normalizeStageFindings(payload.findings);
   const inputReport: StageReport = {
     stageId: String(payload.stageId ?? payload.stage ?? "summary"),
     status,
     summary: String(payload.summary ?? ""),
-    ...(findings !== undefined ? { findings } : {}),
+    ...(findings === undefined ? {} : { findings }),
   };
   const report = assertSoundStageReport(inputReport, {
     requireRunProvenErrors: Boolean(payload.requireRunProvenErrors),
@@ -83,9 +73,7 @@ function handleEvaluateChecks(ctx: CommandExecutionContext): CommandResult {
       ? payload.configPath
       : ctx.configPath;
   const outcomes =
-    payload.outcomes &&
-    typeof payload.outcomes === "object" &&
-    !Array.isArray(payload.outcomes)
+    payload.outcomes && typeof payload.outcomes === "object" && !Array.isArray(payload.outcomes)
       ? (payload.outcomes as Record<string, string | undefined>)
       : {};
   const evaluated = evaluateChecksOutcome({ configPath, outcomes });
@@ -98,10 +86,8 @@ function handleEvaluateChecks(ctx: CommandExecutionContext): CommandResult {
   };
 }
 
-export const CHECKS_COMMANDS: readonly [
-  string,
-  (ctx: CommandExecutionContext) => CommandResult,
-][] = [
-  ["render-summary", handleRenderSummary],
-  ["evaluate-checks", handleEvaluateChecks],
-];
+export const CHECKS_COMMANDS: readonly [string, (ctx: CommandExecutionContext) => CommandResult][] =
+  [
+    ["render-summary", handleRenderSummary],
+    ["evaluate-checks", handleEvaluateChecks],
+  ];

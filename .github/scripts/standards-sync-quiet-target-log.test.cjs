@@ -27,9 +27,7 @@ const {
 test("per-target steps run no action that prints a target's git output", () => {
   assert.ok(syncJob.length > 0, "the sync job must exist");
   const offenders = steps(syncJob).flatMap((step) =>
-    unreviewedUses(step).map(
-      (uses) => `${step.match(/- name: (.*)/u)[1]}: ${uses}`,
-    ),
+    unreviewedUses(step).map((uses) => `${step.match(/- name: (.*)/u)[1]}: ${uses}`),
   );
   assert.deepEqual(offenders, []);
 });
@@ -37,9 +35,7 @@ test("per-target steps run no action that prints a target's git output", () => {
 test("per-target inline scripts run no git command that prints commits or branches", () => {
   const printing =
     /\bgit\s+(?:-C\s+\S+\s+)?(?:checkout|switch|reset|log|show|status|fetch|pull|clone|cherry-pick|rebase|merge|commit|branch|stash|diff)\b/u;
-  const offenders = runBlocks(syncJob).filter((script) =>
-    printing.test(script),
-  );
+  const offenders = runBlocks(syncJob).filter((script) => printing.test(script));
   assert.deepEqual(offenders, []);
 });
 
@@ -47,10 +43,7 @@ test("Check out target checks out the default branch head and prints none of the
   withTempDir((root) => {
     const { baseSha } = makeTarget(root);
     fs.mkdirSync(path.join(root, ".target"));
-    fs.writeFileSync(
-      path.join(root, ".target", "stale.txt"),
-      "left by an earlier job\n",
-    );
+    fs.writeFileSync(path.join(root, ".target", "stale.txt"), "left by an earlier job\n");
     const result = runCheckout(root);
     assert.equal(result.status, 0, result.log);
     assertQuiet(result.log);
@@ -59,9 +52,7 @@ test("Check out target checks out the default branch head and prints none of the
     assert.equal(git(target, "status", "--porcelain"), "");
     assert.ok(!fs.existsSync(path.join(target, "stale.txt")));
     assert.equal(git(target, "rev-parse", "--is-shallow-repository"), "true");
-    const header = Buffer.from(`x-access-token:${FIXTURE_TOKEN}`).toString(
-      "base64",
-    );
+    const header = Buffer.from(`x-access-token:${FIXTURE_TOKEN}`).toString("base64");
     assert.match(result.log, new RegExp(`^::add-mask::${header}$`, "mu"));
     const config = fs.readFileSync(path.join(target, ".git", "config"), "utf8");
     assert.doesNotMatch(config, /extraheader|AUTHORIZATION/iu);
@@ -74,10 +65,7 @@ test("Check out target fails with a message that names no target content", () =>
     fs.rmSync(path.join(root, "server"), { recursive: true });
     const result = runCheckout(root);
     assert.notEqual(result.status, 0);
-    assert.match(
-      result.log,
-      /^::error::Could not read the target's default branch/mu,
-    );
+    assert.match(result.log, /^::error::Could not read the target's default branch/mu);
     assertQuiet(result.log);
   }));
 
@@ -136,18 +124,13 @@ test("every github-script entry in the per-target job contains a failing API wit
     });
     assert.ok(logs.length > 0, `${name} must report the failure`);
     assertQuiet(logs.join("\n"));
-    assert.doesNotMatch(
-      logs.join("\n"),
-      /rejected error/u,
-      `${name} must not reject`,
-    );
+    assert.doesNotMatch(logs.join("\n"), /rejected error/u, `${name} must not reject`);
   }
 });
 
 test("Check out target leaves Git LFS pointers unsmudged, as actions/checkout does with lfs: false", () =>
   withTempDir((root) => {
-    const pointer =
-      "version https://git-lfs.github.com/spec/v1\noid sha256:fixture\nsize 4\n";
+    const pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:fixture\nsize 4\n";
     const driver = path.join(root, "lfs-standin-smudge.sh");
     const marker = path.join(root, "lfs-standin-smudge.seen");
     fs.writeFileSync(
@@ -171,25 +154,17 @@ test("Check out target leaves Git LFS pointers unsmudged, as actions/checkout do
       GIT_CONFIG_NOSYSTEM: "1",
       GIT_CONFIG_GLOBAL: globalConfig,
     };
-    const saved = Object.fromEntries(
-      Object.keys(isolated).map((key) => [key, process.env[key]]),
-    );
+    const saved = Object.fromEntries(Object.keys(isolated).map((key) => [key, process.env[key]]));
     Object.assign(process.env, isolated);
     try {
       makeTarget(root, (work) => {
-        fs.appendFileSync(
-          path.join(work, ".gitattributes"),
-          "*.bin filter=lfs\n",
-        );
+        fs.appendFileSync(path.join(work, ".gitattributes"), "*.bin filter=lfs\n");
         fs.writeFileSync(path.join(work, "asset.bin"), pointer);
       });
       const result = runCheckout(root);
       assert.equal(result.status, 0, result.log);
       assert.equal(fs.readFileSync(marker, "utf8"), "skip=1\n");
-      assert.equal(
-        fs.readFileSync(path.join(root, ".target", "asset.bin"), "utf8"),
-        pointer,
-      );
+      assert.equal(fs.readFileSync(path.join(root, ".target", "asset.bin"), "utf8"), pointer);
     } finally {
       for (const [key, value] of Object.entries(saved)) {
         if (value === undefined) delete process.env[key];
@@ -223,9 +198,7 @@ function flakyGitOnPath(root, subcommand, failures) {
     { mode: 0o755 },
   );
   const count = () =>
-    fs.existsSync(attempts)
-      ? fs.readFileSync(attempts, "utf8").trim().split("\n").length
-      : 0;
+    fs.existsSync(attempts) ? fs.readFileSync(attempts, "utf8").trim().split("\n").length : 0;
   return { env: { PATH: `${bin}:${process.env.PATH}` }, count };
 }
 
@@ -241,14 +214,8 @@ for (const [subcommand, step] of [
       assert.equal(result.status, 0, result.log);
       assertQuiet(result.log);
       assert.equal(flaky.count(), 2);
-      assert.match(
-        result.log,
-        new RegExp(`^${step} failed on attempt 1 of 3; retrying\\.$`, "mu"),
-      );
-      assert.equal(
-        git(path.join(root, ".target"), "rev-parse", "HEAD"),
-        baseSha,
-      );
+      assert.match(result.log, new RegExp(`^${step} failed on attempt 1 of 3; retrying\\.$`, "mu"));
+      assert.equal(git(path.join(root, ".target"), "rev-parse", "HEAD"), baseSha);
     }));
 }
 
@@ -266,10 +233,7 @@ for (const [subcommand, message] of [
       assert.equal(flaky.count(), 3);
       assert.match(
         result.log,
-        new RegExp(
-          `^::error::${message}; git's output stays out of this public log\\.$`,
-          "mu",
-        ),
+        new RegExp(`^::error::${message}; git's output stays out of this public log\\.$`, "mu"),
       );
     }));
 }

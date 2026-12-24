@@ -3,11 +3,10 @@ name: Run Checks
 on:
   workflow_call:
     inputs:
-      runner: { description: Ignored. Each job names its own runner role., type: string }
       runner-role:
-        description: Runner role for both check jobs.
+        description: Runner role for both check jobs. Defaults to `LIGHT`; pass `BUILD` for a larger runner (for example, repositories that need a preinstalled Go toolchain, containers, or heavier builds).
         type: string
-        default: BUILD
+        default: LIGHT
       filters:
         description: Newline-separated `detect-changes` filter groups, added to the shipped `default-filters.txt`. Name a check only to run it on more files. The comment lint, line cap and policy ratchets run whatever the groups say.
         type: string
@@ -40,7 +39,7 @@ permissions: {}
 jobs:
   run-checks:
     name: Core Checks
-    runs-on: ${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || 'ubuntu-24.04' }}
+    runs-on: ${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || (contains(inputs.runner-role, 'LIGHT') && 'ubuntu-slim' || 'ubuntu-24.04') }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -333,7 +332,7 @@ jobs:
 
   run-repo-code-checks:
     name: Run Repository Code Checks
-    runs-on: ${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || 'ubuntu-24.04' }}
+    runs-on: ${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || (contains(inputs.runner-role, 'LIGHT') && 'ubuntu-slim' || 'ubuntu-24.04') }}
     cache-mode: read
     timeout-minutes: 15
     permissions:

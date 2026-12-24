@@ -45,9 +45,11 @@ When an explicit `config-path` names a file that does not exist, the first probe
 - `levels.json` in `.github/actions/run-automation-core` names the model of each level. The standards sync delivers it.
 - A `capabilityTier` in `automation.json` below the default level of its stage has no effect. A `model` there replaces the level.
 
-**Files the checks leave out:** `checks.runChecks` takes `typosExclude` (globs in gitignore syntax, where a later `!glob` puts files back), `editorconfigExclude` (regular expressions), and `typosPaths` (what `typos` reads, `.` by default; name a hidden folder to include it, as in `. .changes`; a path the checkout lacks is skipped with a notice, and the check fails when none exists). Each is one string with spaces between entries. An exclusion is for files that must keep their exact content, such as vendored sources. To clear a finding, correct the file.
+**Files the checks leave out:** `checks.runChecks` takes `typosExclude` (globs in gitignore syntax, where a later `!glob` puts files back), `editorconfigExclude` (regular expressions), and `typosPaths` (what `typos` reads, `.` by default; a path the checkout lacks is skipped with a notice, and the check fails when none exists). Each is one string with spaces between entries. An exclusion is for files that must keep their exact content, such as vendored sources. To clear a finding, correct the file.
 
 A static-analysis tool that reads single files (not `osv-scanner`, `golangci` or `knip`) takes `exclude` under `checks.staticAnalysis.tools`: `"tombi": { "exclude": [{ "glob": ".chezmoiexternal.toml", "reason": "a Go template, not TOML" }] }`. Globs start at the repository root, and `**/` matches any depth. Each run prints the glob, the reason and how many files it left out.
+
+**Checks that are off:** a check that is off says why: `"typos": { "enabled": false, "reason": "<category>: <why>: <link to the evidence>" }` in `checks.runChecks`. A static-analysis tool takes the same two keys under its name in `checks.staticAnalysis.tools`, beside its other settings. The categories `outside-limit`, `false-positive` and `owner-keep` are those of [`code-quality.md`](https://github.com/melodic-software/standards/blob/main/standards/review/code-quality.md) in `melodic-software/standards`. Plain `false` still works, and `run-checks` prints a warning for it. A check that finds no files of its kind passes by itself, so it needs no setting.
 
 **Runs without a change:** on `schedule` and `workflow_dispatch`, `osv-scanner` in `auto` mode fails on any finding, and the comment lint judges the whole repository. It fails above `checks.runChecks.commentLintMaxFindings`. When that is unset it only lists its findings, unless the repository sets `commentLintScope` to `repo`: then any finding fails.
 
@@ -95,6 +97,8 @@ Callers follow `@main`, so a merge here is live at once. When a workflow or `act
 
 The log here is public, so the check does not read private repositories. It compares the change with two public lists in `components/runner-policy/policy.json` of `melodic-software/standards` instead: `approvedReusableWorkflowContracts` for shared workflows and `approvedActionContracts` for shared actions. The runner policy keeps the lists complete: in a private repository, a call that they do not cover fails. When that file is the caller named in a finding, first search the repositories you can read for the call, and change them. Then remove the name from the list. Then remove it here.
 
+When the schemas or the configuration loader change, `check-caller-settings.ts` reads the `automation.json` of every public repository twice: with the schema validator that the required check of `melodic-software/standards` runs, given the schema files of the change instead of those on `main`, and with the loader of the change. It fails when the validator cannot use the schema or a repository has a setting that the change refuses. It does not compare with `main`, so a repository whose settings are already broken there also stops the change: repair that repository first. If the validator needs an update for a new schema form, merge that in `melodic-software/standards` first. Settings of private repositories are not read, for the same reason as above.
+
 Not covered: option names inside `options-json`, changes in what a check does, and three cases that only a private repository can have: an input that some callers leave out becomes required, an output of a shared workflow goes, or a call was merged past a failed check.
 
 ### When a check itself is broken
@@ -110,7 +114,7 @@ Turn the check back on once it is fixed. Loosening the caller workflow, raising 
 All lane execution obeys single-source switch precedence in `standards/components/configuration-switches/switches.json` and caller contracts in `standards/components/runner-policy/policy.json`:
 
 - **Kill Switches**: `AUTOMATION_LANES_ENABLED` (org) and `AUTOMATION_LANES_REPO_ENABLED` (repo) fail closed when disabled. Per-lane opt-out variables halt execution cleanly without failing checks (`request-lane-token` treats HTTP 403 `kill-switch` as a clean skip). `recover-red-main.yml` also stops cleanly when the default branch's `automation.json` sets `capabilities.recover-red-main.enabled` to `false`; a missing value counts as enabled.
-- **Runner Roles**: Each job names a role, never a machine, and a caller passes no runner. github-iac maps a role to a machine in one organization variable per role, which only private repositories can read. Everywhere else the variable is empty and the job uses the free fallback, `ubuntu-24.04`.
+- **Runner Roles**: Each job names a role, never a machine, and a caller passes no runner. github-iac maps a role to a machine in one organization variable per role, which only private repositories can read. Everywhere else the variable is empty and the job uses its role's free fallback (`ubuntu-slim` for `LIGHT` and `HOSTED_LIGHT`, `ubuntu-24.04` for `BUILD`, `AGENT`, and `HOSTED_BUILD`).
 
   | Role | Use it for |
   | --- | --- |
@@ -120,9 +124,9 @@ All lane execution obeys single-source switch precedence in `standards/component
   | `HOSTED_LIGHT` | Short jobs that hold a credential |
   | `HOSTED_BUILD` | Longer jobs that hold a credential, and containers |
 
-  - Write `runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}` with the role you need. A public repository's platform checks keep literal labels such as `windows-2025`.
-  - `LIGHT`, `BUILD` and `AGENT` may move to another provider, so they hold no write permission except `issues` and `pull-requests`, no stored secret and, apart from `AGENT`, no deployment environment. The hosted roles always stay on GitHub.
-  - A repository that needs another size for its shared checks passes `runner-role: LIGHT` to `run-checks.yml`.
+  - Write `runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}` for `LIGHT` / `HOSTED_LIGHT` or `runs-on: ${{ vars.RUNNER_ROLE_BUILD || 'ubuntu-24.04' }}` for `BUILD` / `AGENT` / `HOSTED_BUILD`. A public repository's platform checks keep literal labels such as `windows-2025`.
+  - `LIGHT`, `BUILD` and `AGENT` may move to another provider, so they hold no write permission except `issues` and `pull-requests`, no stored secret and, apart from `AGENT`, no deployment environment. The hosted roles are for GitHub-hosted runners only. The organization variable is the default, and a repository variable of the same name overrides it. In a repository that is not public, `check-runner-roles` refuses a value for them that is not a GitHub-hosted Ubuntu label.
+  - `run-checks.yml` runs its jobs on `LIGHT`. A repository whose shared checks need a larger machine or containers passes `runner-role: BUILD`.
   - `run-checks` enforces this on every run in this organization (`check-runner-roles`). A repository of another owner does not receive the role variables, so the check skips it. In a repository that is not public it also fails when a role variable is missing or a hosted role leaves GitHub.
 - **Zero-LLM Strictness**: `admit-work-items.yml` and `analyze-telemetry.yml` accept zero model credentials (`allowedSecrets: {}`) and perform zero reasoning calls.
 - **Subscription First**: Agent stages consume subscription OAuth credentials (`CLAUDE_CODE_OAUTH_TOKEN`) or BYO `AGENT_CREDENTIAL` first; a metered Claude API key activates only when `METERED_API_KEYS_ENABLED` is `true`. A metered Claude run without an active API key uses the subscription token it was passed.

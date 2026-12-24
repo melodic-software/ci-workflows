@@ -69,11 +69,7 @@ test("static-analysis parsers handle ast-grep and golangci and checks-summary co
     summary.failureMessage,
     /^Failed: ast-grep\. Open the step .* fix the lines .* Not a fix: /u,
   );
-  assert.equal(
-    evaluateChecksOutcome({ outcomes: { "ast-grep": "success" } })
-      .failureMessage,
-    "",
-  );
+  assert.equal(evaluateChecksOutcome({ outcomes: { "ast-grep": "success" } }).failureMessage, "");
 });
 
 test("static-analysis parsers handle ty, hadolint, yamllint, and tombi outputs", () => {

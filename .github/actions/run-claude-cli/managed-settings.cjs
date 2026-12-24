@@ -40,10 +40,7 @@ function settingsProblem(settings, baseUrl) {
   if (settings.permissions?.disableBypassPermissionsMode !== "disable") {
     return 'does not set permissions.disableBypassPermissionsMode to "disable"';
   }
-  if (
-    settings.allowManagedHooksOnly !== true &&
-    settings.disableAllHooks !== true
-  ) {
+  if (settings.allowManagedHooksOnly !== true && settings.disableAllHooks !== true) {
     return "sets neither allowManagedHooksOnly nor disableAllHooks to true";
   }
   return null;
@@ -65,9 +62,7 @@ function checkApplied(env) {
 if (require.main === module) {
   const problem = checkApplied(process.env);
   if (problem !== null) {
-    process.stdout.write(
-      `::error title=apply-claude-managed-settings::${problem}\n`,
-    );
+    process.stdout.write(`::error title=apply-claude-managed-settings::${problem}\n`);
     process.exitCode = 1;
   }
 }

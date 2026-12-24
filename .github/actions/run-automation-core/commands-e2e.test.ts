@@ -104,12 +104,12 @@ test("config, prompt, dag, and batch subcommands execute end-to-end", async () =
   }
 });
 
-test("resolve-config reports the spec-verify stage-mode a repository sets, and the enforcing default", async () => {
+test("resolve-config reports the spec-verify stage-mode a repository sets, and the advisory default", async () => {
   for (const [specVerify, expected] of [
     [{ enabled: true, mode: "advisory" }, "advisory"],
     [{ enabled: true, mode: "enforcing" }, "enforcing"],
-    [undefined, "enforcing"],
-    [{ enabled: true }, "enforcing"],
+    [undefined, "advisory"],
+    [{ enabled: true }, "advisory"],
   ] as const) {
     const dir = makeTempDir("resolve-config-spec-mode-");
     try {

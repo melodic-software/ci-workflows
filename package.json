@@ -10,6 +10,7 @@
     "#automation-core/checks": "./packages/automation-core/src/capabilities/repository-checks/index.ts",
     "#automation-core/code-hosting": "./packages/automation-core/src/shared/code-hosting/index.ts",
     "#automation-core/config": "./packages/automation-core/src/shared/configuration/index.ts",
+    "#automation-core/config/closest-name": "./packages/automation-core/src/shared/configuration/closest-name.ts",
     "#automation-core/types": "./packages/automation-core/src/shared/kernel/index.ts",
     "#automation-core/agent-execution": "./packages/automation-core/src/shared/agent-execution/index.ts",
     "#automation-core/execution-classifier": "./packages/automation-core/src/shared/agent-execution/execution-classifier.mts",
@@ -23,6 +24,7 @@
   "scripts": {
     "test": "npm --prefix packages/automation-core test",
     "typecheck": "npm --prefix packages/automation-core run typecheck && tsc --noEmit -p tsconfig.json",
+    "biome": "node .github/scripts/run-biome.ts",
     "test:scripts": "node --test '.github/scripts/**/*.test.{cjs,mjs,ts}'",
     "test:actions": "node --test '.github/actions/**/*.test.{cjs,mjs,ts}'",
     "test:hooks": "node --test '.lefthook/**/*.test.{cjs,mjs,ts}'",

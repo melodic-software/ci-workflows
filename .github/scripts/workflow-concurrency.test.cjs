@@ -61,8 +61,7 @@ test("reusable workflow_call workflows never collide with caller concurrency gro
     /"ctx":\{0\}[\s\S]*?inputs\.options-json \|\| '\{\}'/u,
   );
 
-  const readScript = (n) =>
-    fs.readFileSync(path.join(REPO_ROOT, ".github/scripts", n), "utf8");
+  const readScript = (n) => fs.readFileSync(path.join(REPO_ROOT, ".github/scripts", n), "utf8");
   const workQueueWfText = readWorkflow("implement-work-item.yml").text;
   const workQueueOps = readScript("automation-work-queue.mjs");
   assert.doesNotMatch(workQueueWfText, /labels:\s*'agent-ready'/u);
@@ -91,7 +90,7 @@ test("_partitioned-agent-stage plans fallbacks on LIGHT without id-token: write"
   assert.ok(job, `_partitioned-agent-stage.yml missing job ${jobId}`);
   assert.equal(
     job["runs-on"],
-    `\${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}`,
+    `\${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}`,
     `${jobId} is a short planning job`,
   );
   assert.equal(

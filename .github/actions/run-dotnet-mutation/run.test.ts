@@ -8,6 +8,11 @@ import { runDotnetMutation } from "./run.ts";
 
 const { makeTemporaryDirectory } = temporaryDirectories;
 
+function writeReport(reportDir: string): void {
+  fs.mkdirSync(path.join(reportDir, "reports"), { recursive: true });
+  fs.writeFileSync(path.join(reportDir, "reports", "mutation-report.md"), "# Mutation Report\n");
+}
+
 test("runDotnetMutation installs dotnet-stryker, runs it, appends markdown summary, and handles advisory mode", () => {
   const dir = makeTemporaryDirectory("dotnet-mutation-");
   const toolDir = path.join(dir, "tools");
@@ -46,11 +51,7 @@ test("runDotnetMutation installs dotnet-stryker, runs it, appends markdown summa
           ...(options.cwd ? { cwd: options.cwd } : {}),
         });
         if (command.endsWith("dotnet-stryker")) {
-          fs.mkdirSync(path.join(reportDir, "reports"), { recursive: true });
-          fs.writeFileSync(
-            path.join(reportDir, "reports", "mutation-report.md"),
-            "# Mutation Report\n",
-          );
+          writeReport(reportDir);
           return { status: 2 };
         }
         return { status: 0 };
@@ -103,12 +104,35 @@ test("runDotnetMutation propagates non-zero exit when fail-on-threshold is true"
       FAIL_ON_THRESHOLD: "true",
     },
     {
-      spawn: () => ({ status: 3 }),
+      spawn: () => {
+        writeReport(reportDir);
+        return { status: 3 };
+      },
       writeStdout: () => {},
     },
   );
   assert.equal(rc, 3);
 });
+
+for (const status of [1, 0, null]) {
+  test(`a mutation test that exits ${String(status)} without a report fails in advisory mode`, () => {
+    const dir = makeTemporaryDirectory("dotnet-mutation-no-report-");
+    const stdout: string[] = [];
+    const rc = runDotnetMutation(
+      {
+        TOOL_DIR: path.join(dir, "tools"),
+        REPORT_DIR: path.join(dir, "report"),
+        FAIL_ON_THRESHOLD: "false",
+      },
+      {
+        spawn: (command) => ({ status: command === "dotnet" ? 0 : status }),
+        writeStdout: (chunk) => stdout.push(chunk),
+      },
+    );
+    assert.equal(rc, 1);
+    assert.match(stdout.join(""), /^::error::dotnet-stryker .* wrote no report/mu);
+  });
+}
 
 test("runDotnetMutation runs the requested version when the tool path holds another one", () => {
   const dir = makeTemporaryDirectory("dotnet-mutation-pin-");
@@ -127,9 +151,7 @@ test("runDotnetMutation runs the requested version when the tool path holds anot
         writeStdout: () => {},
         spawn: (command, args) => {
           const verb = args[1] ?? "";
-          calls.push(
-            command === strykerBin ? fs.readFileSync(command, "utf8") : verb,
-          );
+          calls.push(command === strykerBin ? fs.readFileSync(command, "utf8") : verb);
           if (verb === "uninstall") {
             fs.rmSync(strykerBin);
             fs.rmSync(store, { recursive: true });
@@ -138,18 +160,12 @@ test("runDotnetMutation runs the requested version when the tool path holds anot
             fs.mkdirSync(path.join(store, version), { recursive: true });
             fs.writeFileSync(strykerBin, version, { mode: 0o755 });
           }
+          if (command === strykerBin) writeReport(path.join(dir, "report"));
           return { status: 0 };
         },
       },
     );
 
   assert.deepEqual(["5.2.0", "5.2.0", "5.1.0"].map(runVersion), [0, 0, 0]);
-  assert.deepEqual(calls, [
-    "install",
-    "5.2.0",
-    "5.2.0",
-    "uninstall",
-    "install",
-    "5.1.0",
-  ]);
+  assert.deepEqual(calls, ["install", "5.2.0", "5.2.0", "uninstall", "install", "5.1.0"]);
 });

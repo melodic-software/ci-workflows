@@ -14,12 +14,9 @@ const isMarkedReady = (event) =>
 
 /** The last time a person marked the issue ready: a bot can't approve a change. */
 const findReadyMark = (events) =>
-  events.findLast(
-    (event) => isMarkedReady(event) && event.actor?.__typename === "User",
-  );
+  events.findLast((event) => isMarkedReady(event) && event.actor?.__typename === "User");
 
-const RELEASE =
-  "to release it, a person sets Work status to another value and back to agent-ready";
+const RELEASE = "to release it, a person sets Work status to another value and back to agent-ready";
 
 /** Why changes to an issue need a person's look before it runs; empty when they don't. */
 function reasonToHold(issue) {
@@ -34,9 +31,7 @@ function reasonToHold(issue) {
       .filter((event) => event?.__typename === "RenamedTitleEvent")
       .map((event) => event.createdAt),
   ];
-  return changes.some(
-    (at) => at && Date.parse(at) >= Date.parse(mark.createdAt),
-  )
+  return changes.some((at) => at && Date.parse(at) >= Date.parse(mark.createdAt))
     ? `its title or body changed after it was marked ready; ${RELEASE}`
     : "";
 }
@@ -46,14 +41,7 @@ function reasonToHold(issue) {
  * owners, members and our own lanes are never held. `current` is the text the
  * answer holds for.
  */
-export async function readIssueHold({
-  github,
-  repo,
-  number,
-  author,
-  association,
-  trustedList,
-}) {
+export async function readIssueHold({ github, repo, number, author, association, trustedList }) {
   if (isTrustedAuthor(author, association, trustedList)) return { reason: "" };
   const data =
     typeof github?.graphql === "function"

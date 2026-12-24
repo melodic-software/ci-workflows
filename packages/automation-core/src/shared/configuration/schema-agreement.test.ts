@@ -3,11 +3,8 @@ import test from "node:test";
 
 import { ALLOWED_EFFECTS } from "#shared/kernel/index.ts";
 import { compileAutomationSchema } from "#shared/runtime/automation-schema.fixture.ts";
-import {
-  EFFORT_ESCALATION,
-  loadConfig,
-  parseAutomationConfig,
-} from "./index.ts";
+
+import { EFFORT_ESCALATION, loadConfig, parseAutomationConfig } from "./index.ts";
 
 const validate = compileAutomationSchema();
 
@@ -24,8 +21,7 @@ const capability = (entry: object) => ({
   ...VERSION_1,
   capabilities: { explore: entry },
 });
-const activity = (entry: unknown) =>
-  capability({ activities: { comment: entry } });
+const activity = (entry: unknown) => capability({ activities: { comment: entry } });
 
 const rejectedPaths = (config: object) => {
   const outcome = parseAutomationConfig({ raw: config });
@@ -39,9 +35,10 @@ const ACCEPTED: Readonly<Record<string, object>> = {
     ...VERSION_1,
     execution: {
       stages: Object.fromEntries(
-        ["triage", "research", "exploration", "code-review"].map(
-          (id, index) => [id, { effort: EFFORT_ESCALATION[index] }],
-        ),
+        ["triage", "research", "exploration", "code-review"].map((id, index) => [
+          id,
+          { effort: EFFORT_ESCALATION[index] },
+        ]),
       ),
     },
   },
@@ -66,6 +63,24 @@ const ACCEPTED: Readonly<Record<string, object>> = {
     ...VERSION_1,
     implementation: { inlineRefine: { enabled: true } },
   },
+  "conventions configuration": {
+    ...VERSION_1,
+    conventions: {
+      standardsRepository: "melodic-software/standards",
+      sourceControl: {
+        subjectPattern: "^(feat|fix): .+",
+        workspaceEnvironmentDown: false,
+      },
+      commentPolicy: {
+        posture: "necessary",
+        lint: "report",
+        docScope: "public",
+      },
+      ecosystems: {
+        node: { runtime: "24" },
+      },
+    },
+  },
 };
 
 for (const [name, config] of Object.entries(ACCEPTED)) {
@@ -79,11 +94,7 @@ const REJECTED: readonly (readonly [string, object, string])[] = [
   ["no version", {}, "schemaVersion"],
   ["version 2", { schemaVersion: 2 }, "schemaVersion"],
   ["version 1 as text", { schemaVersion: "1" }, "schemaVersion"],
-  [
-    "an object of tools",
-    { ...VERSION_1, checks: { tools: { biome: true } } },
-    "checks.tools",
-  ],
+  ["an object of tools", { ...VERSION_1, checks: { tools: { biome: true } } }, "checks.tools"],
   [
     "an unknown effort",
     executionStage({ effort: "extreme" }),
@@ -152,16 +163,8 @@ const REJECTED: readonly (readonly [string, object, string])[] = [
     capability({ allowedEffects: "comment" }),
     "capabilities.explore.allowedEffects",
   ],
-  [
-    "a list of activities",
-    capability({ activities: [] }),
-    "capabilities.explore.activities",
-  ],
-  [
-    "an activity that is not an object",
-    activity(true),
-    "capabilities.explore.activities.comment",
-  ],
+  ["a list of activities", capability({ activities: [] }), "capabilities.explore.activities"],
+  ["an activity that is not an object", activity(true), "capabilities.explore.activities.comment"],
   [
     "an activity without an effect",
     activity({ enabled: true }),
@@ -203,6 +206,16 @@ const REJECTED: readonly (readonly [string, object, string])[] = [
     "implementation.inlineRefine.enable",
   ],
   ["a conwip section", { ...VERSION_1, conwip: { highWater: 2 } }, "conwip"],
+  [
+    "an unknown conventions key",
+    { ...VERSION_1, conventions: { bogus: true } },
+    "conventions.bogus",
+  ],
+  [
+    "an invalid conventions commentPolicy posture",
+    { ...VERSION_1, conventions: { commentPolicy: { posture: "loud" } } },
+    "conventions.commentPolicy.posture",
+  ],
 ];
 
 for (const [name, config, path] of REJECTED) {
@@ -262,10 +275,7 @@ test("every fix that the message about permitted effects names clears the check"
   for (const entry of [{ allowedEffects: ["read-only"] }, { enabled: false }]) {
     assert.deepEqual(messagesFor(capability(entry)), []);
   }
-  assert.equal(
-    messagesFor(capability({ allowedEffects: [], enabled: false })).length,
-    1,
-  );
+  assert.equal(messagesFor(capability({ allowedEffects: [], enabled: false })).length, 1);
 });
 
 test("escalation never lowers the effort of a stage", () => {
@@ -274,10 +284,7 @@ test("escalation never lowers the effort of a stage", () => {
       ...VERSION_1,
       execution: { stages: { "pull-request-unblocking": entry } },
     }).execution.stages["pull-request-unblocking"]?.escalationEffort;
-  assert.equal(
-    escalationAfter({ effort: "high", escalationEffort: "low" }),
-    "high",
-  );
+  assert.equal(escalationAfter({ effort: "high", escalationEffort: "low" }), "high");
   assert.equal(escalationAfter({ effort: "low" }), "xhigh");
 });
 

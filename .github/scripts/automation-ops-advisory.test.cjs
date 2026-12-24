@@ -59,9 +59,7 @@ test("publishPrVerdict posts an advisory spec failure without failing the check,
       shouldSetFailed: false,
       failureReasons: [],
       holdReasons: [],
-      advisoryReasons: [
-        "spec-verify failed criteria check (advisory: does not block)",
-      ],
+      advisoryReasons: ["spec-verify failed criteria check (advisory: does not block)"],
     });
     assert.equal(advisory.created.length, 1);
     assert.deepEqual(advisory.failed, []);
@@ -98,9 +96,7 @@ test("pr-verdict-comment-payload lists advisory spec reasons in the comment deta
         failureReasons: [],
         holdReasons: [],
         degradedReasons: [],
-        advisoryReasons: [
-          "spec-verify failed criteria check (advisory: does not block)",
-        ],
+        advisoryReasons: ["spec-verify failed criteria check (advisory: does not block)"],
         findingsSummary: [],
       }),
       HEAD_SHA: "abcdef123456",
@@ -143,18 +139,9 @@ test("the verdict comment names Codex for each stage that passed on its review",
     assert.equal(payload.securityVerdict, "pass");
     return payload.summary.split(" | ").slice(0, 2);
   };
-  assert.deepEqual(summaryOf("codex-fallback", ""), [
-    "code=pass (Codex)",
-    "security=pass",
-  ]);
-  assert.deepEqual(summaryOf("", "codex-fallback"), [
-    "code=pass",
-    "security=pass (Codex)",
-  ]);
-  assert.deepEqual(summaryOf("degraded-deterministic", undefined), [
-    "code=pass",
-    "security=pass",
-  ]);
+  assert.deepEqual(summaryOf("codex-fallback", ""), ["code=pass (Codex)", "security=pass"]);
+  assert.deepEqual(summaryOf("", "codex-fallback"), ["code=pass", "security=pass (Codex)"]);
+  assert.deepEqual(summaryOf("degraded-deterministic", undefined), ["code=pass", "security=pass"]);
 });
 
 test("pr-reduce-payload hydrates unarchived archive:false structured output files alongside directories and forwards ARTIFACT_OUT", async () => {
@@ -174,18 +161,13 @@ test("pr-reduce-payload hydrates unarchived archive:false structured output file
       recursive: true,
     });
     fs.writeFileSync(
-      path.join(
-        artifactsDir,
-        "automation-pr-context-7-1",
-        "partition-summary.json",
-      ),
+      path.join(artifactsDir, "automation-pr-context-7-1", "partition-summary.json"),
       JSON.stringify({
         coverage_mode: "full",
         partitions: [{ id: "01", partitionId: "p01" }],
       }),
     );
-    const flatOutputName =
-      "automation-structured-output-code-review-p01-primary-1.json";
+    const flatOutputName = "automation-structured-output-code-review-p01-primary-1.json";
     fs.writeFileSync(
       path.join(artifactsDir, flatOutputName),
       JSON.stringify({ verdict: "pass", findings: [] }),
@@ -222,13 +204,8 @@ test("pr-reduce-payload hydrates unarchived archive:false structured output file
 });
 
 test("run-checks.yml disables telemetry KPI rollup summaries on both check jobs", () => {
-  const wf = fs.readFileSync(
-    path.join(__dirname, "../workflows/run-checks.yml"),
-    "utf8",
-  );
-  const matches = wf.match(
-    /"include-rollup":"false","write-summary":"false"/gu,
-  );
+  const wf = fs.readFileSync(path.join(__dirname, "../workflows/run-checks.yml"), "utf8");
+  const matches = wf.match(/"include-rollup":"false","write-summary":"false"/gu);
   assert.equal(matches?.length, 2);
   assert.doesNotMatch(wf, /"include-rollup":"true"/u);
 });

@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
 
-const MERGE_GROUP_REF_RE =
-  /^(?:refs\/heads\/)?gh-readonly-queue\/(.+)\/pr-([0-9]+)-[0-9a-f]{40}$/u;
+const MERGE_GROUP_REF_RE = /^(?:refs\/heads\/)?gh-readonly-queue\/(.+)\/pr-([0-9]+)-[0-9a-f]{40}$/u;
 
 export function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -40,19 +39,14 @@ export function extractQueueScope(queuePayload, ownPr, checkUpstream = true) {
   ) {
     return null;
   }
-  const ownMatches = entries.nodes.filter(
-    (n) => n.pullRequest.number === ownPr,
-  );
+  const ownMatches = entries.nodes.filter((n) => n.pullRequest.number === ownPr);
   if (ownMatches.length !== 1) return null;
   const ownPos = ownMatches[0].position;
-  const filtered = checkUpstream
-    ? entries.nodes.filter((n) => n.position <= ownPos)
-    : ownMatches;
+  const filtered = checkUpstream ? entries.nodes.filter((n) => n.position <= ownPos) : ownMatches;
   return {
     ownPos,
     entries: filtered.sort(
-      (a, b) =>
-        a.position - b.position || a.pullRequest.number - b.pullRequest.number,
+      (a, b) => a.position - b.position || a.pullRequest.number - b.pullRequest.number,
     ),
   };
 }

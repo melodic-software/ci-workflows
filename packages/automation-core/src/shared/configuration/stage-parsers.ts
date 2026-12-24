@@ -1,14 +1,12 @@
 import { WORK_TYPES } from "#shared/kernel/index.ts";
+
 import {
   EFFORT_ESCALATION,
   HARNESS_SET,
   higherEffort,
   normalizeCapabilityTier,
 } from "./catalog.ts";
-import {
-  DEFAULT_AUTOMATION_CONFIG,
-  DEFAULT_STAGE_ROUTING,
-} from "./defaults.ts";
+import { DEFAULT_AUTOMATION_CONFIG, DEFAULT_STAGE_ROUTING } from "./defaults.ts";
 import {
   parseArchitectureStageConfig,
   parseMutationTestingConfig,
@@ -45,18 +43,9 @@ import {
 
 type StageMode = NonNullable<StagePolicyEntry["mode"]>;
 
-const SPEC_VERIFY_MODES: readonly StageMode[] = [
-  "off",
-  "advisory",
-  "enforcing",
-];
+const SPEC_VERIFY_MODES: readonly StageMode[] = ["off", "advisory", "enforcing"];
 
-const STAGE_MODES: readonly StageMode[] = [
-  ...SPEC_VERIFY_MODES,
-  "deterministic",
-  "tiered",
-  "llm",
-];
+const STAGE_MODES: readonly StageMode[] = [...SPEC_VERIFY_MODES, "deterministic", "tiered", "llm"];
 
 const WORK_TYPE_SPEC = {
   allowed: WORK_TYPES,
@@ -80,14 +69,12 @@ function parseStageProfile(
   if (raw === undefined && legacyTier === undefined) {
     return base;
   }
-  const obj =
-    raw === undefined ? {} : readObject(raw, path, "profile", rejections);
+  const obj = raw === undefined ? {} : readObject(raw, path, "profile", rejections);
   if (obj === undefined) {
     return base;
   }
   const tierRaw = readOptionalString(obj, "capabilityTier", path, rejections);
-  const capabilityTier =
-    tierRaw === undefined ? legacyTier : normalizeCapabilityTier(tierRaw);
+  const capabilityTier = tierRaw === undefined ? legacyTier : normalizeCapabilityTier(tierRaw);
   if (tierRaw !== undefined && capabilityTier === undefined) {
     rejections.push({
       path: `${path}.capabilityTier`,
@@ -131,17 +118,12 @@ export function parseSingleExecutionStage(
     rawStage,
     base,
     path,
-    allowedModes:
-      normalizeStageKey(stageId) === "spec-verify"
-        ? SPEC_VERIFY_MODES
-        : STAGE_MODES,
+    allowedModes: normalizeStageKey(stageId) === "spec-verify" ? SPEC_VERIFY_MODES : STAGE_MODES,
     rejections,
   });
   const legacyTierRaw = readOptionalString(rawStage, "tier", path, rejections);
   const legacyTier =
-    legacyTierRaw === undefined
-      ? undefined
-      : normalizeCapabilityTier(legacyTierRaw);
+    legacyTierRaw === undefined ? undefined : normalizeCapabilityTier(legacyTierRaw);
   if (legacyTierRaw !== undefined && legacyTier === undefined) {
     rejections.push({
       path: `${path}.tier`,
@@ -157,12 +139,8 @@ export function parseSingleExecutionStage(
     rejections,
   );
   const effort =
-    readOptionalEnumValue(
-      rawStage.effort,
-      `${path}.effort`,
-      EFFORT_SPEC,
-      rejections,
-    ) ?? base.effort;
+    readOptionalEnumValue(rawStage.effort, `${path}.effort`, EFFORT_SPEC, rejections) ??
+    base.effort;
   const escalationEffort = higherEffort(
     readOptionalEnumValue(
       rawStage.escalationEffort,
@@ -172,18 +150,12 @@ export function parseSingleExecutionStage(
     ) ?? base.escalationEffort,
     effort,
   );
-  const provider =
-    readOptionalString(rawStage, "provider", path, rejections) ?? base.provider;
-  const command =
-    readOptionalStringArray(rawStage, "command", path, rejections) ??
-    base.command;
-  const prompt =
-    readOptionalString(rawStage, "prompt", path, rejections) ?? base.prompt;
-  const model =
-    readOptionalString(rawStage, "model", path, rejections) ?? base.model;
+  const provider = readOptionalString(rawStage, "provider", path, rejections) ?? base.provider;
+  const command = readOptionalStringArray(rawStage, "command", path, rejections) ?? base.command;
+  const prompt = readOptionalString(rawStage, "prompt", path, rejections) ?? base.prompt;
+  const model = readOptionalString(rawStage, "model", path, rejections) ?? base.model;
   const maxTurns =
-    readOptionalPositiveInt(rawStage, "maxTurns", path, rejections, 1) ??
-    base.maxTurns;
+    readOptionalPositiveInt(rawStage, "maxTurns", path, rejections, 1) ?? base.maxTurns;
   const harness =
     readOptionalEnum(
       rawStage,
@@ -193,14 +165,11 @@ export function parseSingleExecutionStage(
       rejections,
     ) ?? base.harness;
   const skipPaths =
-    readOptionalStringArray(rawStage, "skipPaths", path, rejections) ??
-    base.skipPaths;
+    readOptionalStringArray(rawStage, "skipPaths", path, rejections) ?? base.skipPaths;
   const escalateOn =
-    readOptionalStringArray(rawStage, "escalateOn", path, rejections) ??
-    base.escalateOn;
+    readOptionalStringArray(rawStage, "escalateOn", path, rejections) ?? base.escalateOn;
   const prePushSimplify =
-    readOptionalBoolean(rawStage, "prePushSimplify", path, rejections) ??
-    base.prePushSimplify;
+    readOptionalBoolean(rawStage, "prePushSimplify", path, rejections) ?? base.prePushSimplify;
   const incremental = parseStageIncrementalConfig(
     rawStage.incremental,
     path,
@@ -213,18 +182,8 @@ export function parseSingleExecutionStage(
     rejections,
     base.semanticClassifier,
   );
-  const mutationExt = parseMutationTestingConfig(
-    rawStage,
-    path,
-    rejections,
-    base,
-  );
-  const archExt = parseArchitectureStageConfig(
-    rawStage,
-    path,
-    rejections,
-    base,
-  );
+  const mutationExt = parseMutationTestingConfig(rawStage, path, rejections, base);
+  const archExt = parseArchitectureStageConfig(rawStage, path, rejections, base);
 
   return {
     ...(enabled === undefined ? {} : { enabled }),
@@ -253,11 +212,7 @@ function mergePolicyFromExecution(
   prevPolicy: StagePolicyEntry,
   execConfig: StageExecutionConfig,
 ): StagePolicyEntry {
-  const nextMode = mergeStageMode(
-    execConfig.enabled,
-    execConfig.mode,
-    prevPolicy.mode,
-  );
+  const nextMode = mergeStageMode(execConfig.enabled, execConfig.mode, prevPolicy.mode);
   return {
     enabled: execConfig.enabled ?? prevPolicy.enabled,
     ...(nextMode === undefined ? {} : { mode: nextMode }),
@@ -269,9 +224,7 @@ function mergePolicyFromExecution(
 export function parseStageConfigurations(
   rawStages: unknown,
   rejections: Rejection[],
-  baseExecutionStages: Readonly<
-    Record<string, StageExecutionConfig>
-  > = DEFAULT_STAGE_ROUTING,
+  baseExecutionStages: Readonly<Record<string, StageExecutionConfig>> = DEFAULT_STAGE_ROUTING,
 ): {
   readonly policyStages: Readonly<Record<string, StagePolicyEntry>>;
   readonly executionStages: Readonly<Record<string, StageExecutionConfig>>;
@@ -283,10 +236,7 @@ export function parseStageConfigurations(
   for (const [stageId, execConfig] of Object.entries(baseExecutionStages)) {
     const canonicalId = normalizeStageKey(stageId);
     const prevPolicy = policyStages[canonicalId] ?? { enabled: true };
-    policyStages[canonicalId] = mergePolicyFromExecution(
-      prevPolicy,
-      execConfig,
-    );
+    policyStages[canonicalId] = mergePolicyFromExecution(prevPolicy, execConfig);
   }
   const overrides = rawStages === undefined ? {} : rawStages;
   if (!isPlainObject(overrides)) {
@@ -298,29 +248,16 @@ export function parseStageConfigurations(
     return { policyStages, executionStages };
   }
   const overridden = new Set<string>();
-  for (const [stageId, rawStage] of acceptedStageEntries(
-    overrides,
-    "stages",
-    rejections,
-  )) {
+  for (const [stageId, rawStage] of acceptedStageEntries(overrides, "stages", rejections)) {
     const canonicalId = normalizeStageKey(stageId);
     overridden.add(canonicalId);
     const baseExec = executionStages[canonicalId] ?? {};
-    const parsedExec = parseSingleExecutionStage(
-      "stages",
-      stageId,
-      rawStage,
-      baseExec,
-      rejections,
-    );
+    const parsedExec = parseSingleExecutionStage("stages", stageId, rawStage, baseExec, rejections);
     validateStageEscalation(canonicalId, parsedExec, rejections);
     executionStages[canonicalId] = parsedExec;
 
     const prevPolicy = policyStages[canonicalId] ?? { enabled: true };
-    policyStages[canonicalId] = mergePolicyFromExecution(
-      prevPolicy,
-      parsedExec,
-    );
+    policyStages[canonicalId] = mergePolicyFromExecution(prevPolicy, parsedExec);
   }
   for (const [stageId, execConfig] of Object.entries(baseExecutionStages)) {
     const canonicalId = normalizeStageKey(stageId);

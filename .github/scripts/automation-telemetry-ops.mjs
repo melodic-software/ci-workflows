@@ -1,9 +1,7 @@
 import fs from "node:fs";
 import process from "node:process";
-import {
-  isPrivateRepoWithoutReadToken,
-  withBoundedRetry,
-} from "./automation-work-queue.mjs";
+
+import { isPrivateRepoWithoutReadToken, withBoundedRetry } from "./automation-work-queue.mjs";
 
 const MAX_RUN_PAGES = 5;
 const MAX_PR_PAGES = 5;
@@ -78,12 +76,7 @@ async function fetchClosedPullsInWindow({ github, context, windowStartMs }) {
   return mergedPulls.sort((a, b) => a.mergedMs - b.mergedMs);
 }
 
-async function fetchCompletedRunsInWindow({
-  github,
-  context,
-  windowStartMs,
-  windowStartIso,
-}) {
+async function fetchCompletedRunsInWindow({ github, context, windowStartMs, windowStartIso }) {
   if (typeof github?.rest?.actions?.listWorkflowRunsForRepo !== "function") {
     return [];
   }
@@ -112,8 +105,7 @@ async function fetchCompletedRunsInWindow({
     if (runs.length < PAGE_SIZE) break;
   }
   return completed.sort(
-    (a, b) =>
-      a.sortMs - b.sortMs || Number(a.run.id || 0) - Number(b.run.id || 0),
+    (a, b) => a.sortMs - b.sortMs || Number(a.run.id || 0) - Number(b.run.id || 0),
   );
 }
 
@@ -130,13 +122,9 @@ function buildSingleRunSample({
   const headBranch = String(run.head_branch || "").trim();
   const headSha = String(run.head_sha || "").trim();
   const isDefaultBranch =
-    (headBranch !== "" && baseBranches.has(headBranch)) ||
-    run.event === "merge_group";
+    (headBranch !== "" && baseBranches.has(headBranch)) || run.event === "merge_group";
   const unblockAttempt = UNBLOCK_STAGE_PATTERN.test(stageId);
-  const runAttempt =
-    Number.isInteger(run.run_attempt) && run.run_attempt > 0
-      ? run.run_attempt
-      : 1;
+  const runAttempt = Number.isInteger(run.run_attempt) && run.run_attempt > 0 ? run.run_attempt : 1;
 
   let recoveryTimeMs;
   if (isDefaultBranch && sortMs > 0) {
@@ -144,10 +132,7 @@ function buildSingleRunSample({
     if (status === "fail" && !openFailureStartByKey.has(recoveryKey)) {
       openFailureStartByKey.set(recoveryKey, sortMs);
     } else if (status === "pass" && openFailureStartByKey.has(recoveryKey)) {
-      recoveryTimeMs = Math.max(
-        0,
-        sortMs - openFailureStartByKey.get(recoveryKey),
-      );
+      recoveryTimeMs = Math.max(0, sortMs - openFailureStartByKey.get(recoveryKey));
       openFailureStartByKey.delete(recoveryKey);
     }
   }
@@ -165,14 +150,9 @@ function buildSingleRunSample({
     }
   }
 
-  const durationMs = durationBetweenMs(
-    run.run_started_at || run.created_at,
-    run.updated_at,
-  );
+  const durationMs = durationBetweenMs(run.run_started_at || run.created_at, run.updated_at);
   const failureClass =
-    String(run.conclusion || "").toLowerCase() === "timed_out"
-      ? "timeout"
-      : undefined;
+    String(run.conclusion || "").toLowerCase() === "timed_out" ? "timeout" : undefined;
   return {
     runId: String(run.id),
     stageId,
@@ -184,17 +164,13 @@ function buildSingleRunSample({
     cacheReadTokens: 0,
     ...(unblockAttempt ? { unblockAttempt: true } : {}),
     ...(fixupCommitCount > 0 ? { fixupCommitCount } : {}),
-    ...(recoveryTimeMs !== undefined ? { recoveryTimeMs } : {}),
+    ...(recoveryTimeMs === undefined ? {} : { recoveryTimeMs }),
     ...(failureClass ? { failureClass, stopReason: "timeout" } : {}),
     timestampIso: String(run.updated_at || run.created_at || windowEndIso),
   };
 }
 
-function buildWorkflowRunSamples({
-  completedRuns,
-  baseBranches,
-  windowEndIso,
-}) {
+function buildWorkflowRunSamples({ completedRuns, baseBranches, windowEndIso }) {
   const samples = [];
   const openFailureStartByKey = new Map();
   const lastFailedShaByBranchStage = new Map();
@@ -218,12 +194,9 @@ function buildMergedPullSamples(mergedPulls) {
   for (const { pr } of mergedPulls) {
     const title = String(pr.title || "").trim();
     const hasRegressionLabel = (pr.labels || []).some((l) =>
-      REGRESSION_LABEL_PATTERN.test(
-        String(typeof l === "string" ? l : l?.name || "").trim(),
-      ),
+      REGRESSION_LABEL_PATTERN.test(String(typeof l === "string" ? l : l?.name || "").trim()),
     );
-    const isRevertOrHotfix =
-      REVERT_OR_HOTFIX_TITLE_PATTERN.test(title) || hasRegressionLabel;
+    const isRevertOrHotfix = REVERT_OR_HOTFIX_TITLE_PATTERN.test(title) || hasRegressionLabel;
     const leadTimeMs = durationBetweenMs(pr.created_at, pr.merged_at);
     const fixupCommitCount = FIXUP_TITLE_PATTERN.test(title) ? 1 : 0;
     samples.push({
@@ -256,9 +229,7 @@ export async function collectTelemetryRuns({
   const nowMs = now();
   const parsedDays = Number.parseInt(String(env.LOOKBACK_DAYS || "14"), 10);
   const lookbackDays =
-    Number.isInteger(parsedDays) && parsedDays > 0
-      ? Math.min(90, parsedDays)
-      : 14;
+    Number.isInteger(parsedDays) && parsedDays > 0 ? Math.min(90, parsedDays) : 14;
   const windowStartMs = nowMs - lookbackDays * 86_400_000;
   const windowStartIso = new Date(windowStartMs).toISOString();
   const windowEndIso = new Date(nowMs).toISOString();
@@ -280,9 +251,7 @@ export async function collectTelemetryRuns({
         context,
         windowStartMs,
       });
-  const baseBranches = new Set([
-    String(env.DEFAULT_BRANCH || "main").trim() || "main",
-  ]);
+  const baseBranches = new Set([String(env.DEFAULT_BRANCH || "main").trim() || "main"]);
   for (const { pr } of mergedPulls) {
     const baseRef = String(pr?.base?.ref || "").trim();
     if (baseRef) baseBranches.add(baseRef);
@@ -315,8 +284,5 @@ export async function collectTelemetryRuns({
     throw new Error("PAYLOAD_FILE is required.");
   }
   fs.writeFileSync(env.PAYLOAD_FILE, JSON.stringify(payload), "utf8");
-  core?.setOutput?.(
-    "artifact-name",
-    `telemetry-summary-${env.RUN_ID}-${env.RUN_ATTEMPT}`,
-  );
+  core?.setOutput?.("artifact-name", `telemetry-summary-${env.RUN_ID}-${env.RUN_ATTEMPT}`);
 }

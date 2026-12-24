@@ -34,20 +34,14 @@ function withNpm(
 const target = { component: "some-policy", entry: "check.mjs" };
 
 test("npm installs the component without running its scripts, and retries a failed download", () => {
-  withNpm(
-    `echo "$@" >"$(dirname "$0")/../calls"`,
-    ({ standardsRoot, callsFile }) => {
-      assert.deepEqual(
-        installStandardsComponent({ ...target, standardsRoot }),
-        {},
-      );
-      const directory = path.join(standardsRoot, "components", "some-policy");
-      assert.equal(
-        fs.readFileSync(callsFile, "utf8"),
-        `ci --omit=dev --ignore-scripts --no-audit --no-fund --fetch-retries=8 --fetch-retry-mintimeout=1000 --fetch-retry-maxtimeout=60000 --prefix ${directory}\n`,
-      );
-    },
-  );
+  withNpm(`echo "$@" >"$(dirname "$0")/../calls"`, ({ standardsRoot, callsFile }) => {
+    assert.deepEqual(installStandardsComponent({ ...target, standardsRoot }), {});
+    const directory = path.join(standardsRoot, "components", "some-policy");
+    assert.equal(
+      fs.readFileSync(callsFile, "utf8"),
+      `ci --omit=dev --ignore-scripts --no-audit --no-fund --fetch-retries=8 --fetch-retry-mintimeout=1000 --fetch-retry-maxtimeout=60000 --prefix ${directory}\n`,
+    );
+  });
 });
 
 test("a failed or endless npm run is reported with the component and the cause", () => {
@@ -67,10 +61,7 @@ test("a failed or endless npm run is reported with the component and the cause",
       }).problem ?? "",
       /some-policy: no result within 0\.2 s$/u,
     );
-    assert.ok(
-      Date.now() - started < 30_000,
-      "its child process is stopped too",
-    );
+    assert.ok(Date.now() - started < 30_000, "its child process is stopped too");
   });
 });
 

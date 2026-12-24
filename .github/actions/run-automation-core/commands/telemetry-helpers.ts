@@ -15,12 +15,8 @@ import {
   sanitizeClosedToken,
   sanitizeCredentialName,
 } from "#automation-core/telemetry";
-import {
-  HARNESS_IDS,
-  type HarnessId,
-  PROVIDER_IDS,
-  type ProviderId,
-} from "#automation-core/types";
+import { HARNESS_IDS, type HarnessId, PROVIDER_IDS, type ProviderId } from "#automation-core/types";
+
 import type { CommandExecutionContext } from "./batch.ts";
 
 function extractHarnessProblemsCount(rec: Readonly<Record<string, unknown>>): {
@@ -37,9 +33,7 @@ export function stringField(value: unknown, fallback = ""): string {
 }
 
 export function optionalFiniteNumber(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value)
-    ? value
-    : undefined;
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
 function optionalNonNegInt(value: unknown): number | undefined {
@@ -68,14 +62,11 @@ export function normalizeTelemetryMetrics(
   credentialSecretName: string,
 ): NormalizedTelemetryMetrics {
   const modelsList = Array.isArray(payload.models)
-    ? payload.models.filter(
-        (m): m is string => typeof m === "string" && m.trim() !== "",
-      )
+    ? payload.models.filter((m): m is string => typeof m === "string" && m.trim() !== "")
     : [];
   const explicitModel = stringField(payload.model).trim();
   const primaryModel = explicitModel || modelsList[0] || "unknown";
-  const effectiveModels =
-    modelsList.length > 0 ? modelsList : explicitModel ? [explicitModel] : [];
+  const effectiveModels = modelsList.length > 0 ? modelsList : explicitModel ? [explicitModel] : [];
   const rawInputTokens = optionalNonNegInt(payload.inputTokens);
   const rawOutputTokens = optionalNonNegInt(payload.outputTokens);
   const cacheReadTokens = optionalNonNegInt(payload.cacheReadTokens);
@@ -83,13 +74,12 @@ export function normalizeTelemetryMetrics(
   const rawTurns = optionalNonNegInt(payload.turns);
   const maxTurns = optionalNonNegInt(payload.maxTurns);
   const rawCostUsd = optionalFiniteNumber(payload.costUsd);
-  const costUsd =
-    rawCostUsd !== undefined && rawCostUsd >= 0 ? rawCostUsd : undefined;
+  const costUsd = rawCostUsd !== undefined && rawCostUsd >= 0 ? rawCostUsd : undefined;
   return {
     inputTokens: rawInputTokens ?? 0,
     outputTokens: rawOutputTokens ?? 0,
-    ...(cacheReadTokens !== undefined ? { cacheReadTokens } : {}),
-    ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
+    ...(cacheReadTokens === undefined ? {} : { cacheReadTokens }),
+    ...(cacheWriteTokens === undefined ? {} : { cacheWriteTokens }),
     hasUsage:
       rawInputTokens !== undefined ||
       rawOutputTokens !== undefined ||
@@ -97,18 +87,16 @@ export function normalizeTelemetryMetrics(
       cacheWriteTokens !== undefined,
     turnsUsed: rawTurns ?? 0,
     hasTurns: rawTurns !== undefined,
-    ...(maxTurns !== undefined ? { maxTurns } : {}),
-    ...(costUsd !== undefined ? { costUsd } : {}),
+    ...(maxTurns === undefined ? {} : { maxTurns }),
+    ...(costUsd === undefined ? {} : { costUsd }),
     primaryModel,
     effectiveModels,
-    sanitizedCredential: credentialSecretName
-      ? sanitizeCredentialName(credentialSecretName)
-      : "",
+    sanitizedCredential: credentialSecretName ? sanitizeCredentialName(credentialSecretName) : "",
     ...extractHarnessProblemsCount(payload),
   };
 }
 
-export function resolveTraceInputs(
+function resolveTraceInputs(
   ctx: CommandExecutionContext,
   payload: Readonly<Record<string, unknown>>,
 ): {
@@ -127,18 +115,13 @@ export function resolveTraceInputs(
       ? payload.capability
       : stage;
   const parentTraceparent =
-    typeof payload.parentTraceparent === "string" &&
-    payload.parentTraceparent !== ""
+    typeof payload.parentTraceparent === "string" && payload.parentTraceparent !== ""
       ? payload.parentTraceparent
       : ctx.traceparent || process.env.AUTOMATION_TRACEPARENT || "";
   const runId = stringField(payload.runId, process.env.GITHUB_RUN_ID || "1");
-  const rawAttempt = stringField(
-    payload.runAttempt,
-    process.env.GITHUB_RUN_ATTEMPT || "1",
-  );
+  const rawAttempt = stringField(payload.runAttempt, process.env.GITHUB_RUN_ATTEMPT || "1");
   const parsedAttempt = Number.parseInt(rawAttempt, 10);
-  const runAttempt =
-    Number.isInteger(parsedAttempt) && parsedAttempt >= 1 ? parsedAttempt : 1;
+  const runAttempt = Number.isInteger(parsedAttempt) && parsedAttempt >= 1 ? parsedAttempt : 1;
   return { parentTraceparent, runId, runAttempt, stage, capability };
 }
 
@@ -166,9 +149,7 @@ export function normalizeExtraKpiSample(
         : statusRaw === "hold"
           ? "hold"
           : "fail";
-  const semanticClassifier = parseSemanticClassifierCalibrationSample(
-    rec.semanticClassifier,
-  );
+  const semanticClassifier = parseSemanticClassifierCalibrationSample(rec.semanticClassifier);
   return {
     runId: stringField(rec.runId, fallbackRunId),
     stageId: stringField(rec.stageId || rec.stage, fallbackStage),
@@ -178,7 +159,7 @@ export function normalizeExtraKpiSample(
     inputTokens: optionalFiniteNumber(rec.inputTokens) ?? 0,
     outputTokens: optionalFiniteNumber(rec.outputTokens) ?? 0,
     cacheReadTokens: optionalFiniteNumber(rec.cacheReadTokens) ?? 0,
-    ...(semanticClassifier !== null ? { semanticClassifier } : {}),
+    ...(semanticClassifier === null ? {} : { semanticClassifier }),
   };
 }
 
@@ -191,14 +172,10 @@ export function resolveTelemetryUrls(params: {
   readonly explicitRunUrl?: string;
   readonly explicitEntityUrl?: string;
 }): { readonly runUrl: string; readonly entityUrl: string } {
-  const cleanServer =
-    (params.serverUrl ?? "").trim().replace(/\/+$/u, "") ||
-    "https://github.com";
+  const cleanServer = (params.serverUrl ?? "").trim().replace(/\/+$/u, "") || "https://github.com";
   const cleanRepo = params.repository.trim();
   const repoBase =
-    cleanRepo && cleanRepo !== "unknown/repo"
-      ? `${cleanServer}/${cleanRepo}`
-      : cleanServer;
+    cleanRepo && cleanRepo !== "unknown/repo" ? `${cleanServer}/${cleanRepo}` : cleanServer;
   const runUrl =
     (params.explicitRunUrl ?? "").trim() ||
     `${repoBase}/actions/runs/${encodeURIComponent(params.runId || "1")}`;
@@ -222,10 +199,7 @@ export function resolveTelemetryUrls(params: {
   return { runUrl, entityUrl: runUrl };
 }
 
-function telemetryProvider(
-  explicit: string,
-  explicitSystem: string,
-): ProviderId {
+function telemetryProvider(explicit: string, explicitSystem: string): ProviderId {
   for (const raw of [explicit, explicitSystem]) {
     const token = raw.trim().toLowerCase();
     const provider = PROVIDER_IDS.find((id) => id === token);
@@ -243,18 +217,11 @@ export function resolveTelemetryProviderAndHarness(params: {
   readonly genAiSystem: string;
   readonly harness: HarnessId;
 } {
-  const provider = telemetryProvider(
-    params.explicitProvider,
-    params.explicitProviderSystem,
-  );
+  const provider = telemetryProvider(params.explicitProvider, params.explicitProviderSystem);
   return {
     provider,
     genAiSystem: params.explicitProviderSystem.trim() || provider,
-    harness: sanitizeClosedToken(
-      params.explicitHarness,
-      HARNESS_IDS,
-      "claude-code",
-    ),
+    harness: sanitizeClosedToken(params.explicitHarness, HARNESS_IDS, "claude-code"),
   };
 }
 
@@ -275,12 +242,10 @@ export function normalizeExtendedTelemetrySample(
     ...(typeof rec.mergedDeployment === "boolean"
       ? { mergedDeployment: rec.mergedDeployment }
       : {}),
-    ...(leadTimeMs !== undefined ? { leadTimeMs } : {}),
-    ...(recoveryTimeMs !== undefined ? { recoveryTimeMs } : {}),
-    ...(typeof rec.unblockAttempt === "boolean"
-      ? { unblockAttempt: rec.unblockAttempt }
-      : {}),
-    ...(fixupCommitCount !== undefined ? { fixupCommitCount } : {}),
+    ...(leadTimeMs === undefined ? {} : { leadTimeMs }),
+    ...(recoveryTimeMs === undefined ? {} : { recoveryTimeMs }),
+    ...(typeof rec.unblockAttempt === "boolean" ? { unblockAttempt: rec.unblockAttempt } : {}),
+    ...(fixupCommitCount === undefined ? {} : { fixupCommitCount }),
     ...(typeof rec.failureClass === "string" && rec.failureClass !== ""
       ? { failureClass: rec.failureClass }
       : {}),
@@ -308,15 +273,10 @@ export function resolveScopedTrace(
   const inputs = resolveTraceInputs(ctx, payload);
   const legId = stringField(payload.legId).trim();
   const partitionId = (
-    stringField(
-      payload.partitionId,
-      process.env.AUTOMATION_PARTITION_ID || "",
-    ) || legId
+    stringField(payload.partitionId, process.env.AUTOMATION_PARTITION_ID || "") || legId
   ).trim();
   const trace = deriveTraceContext({
-    ...(inputs.parentTraceparent
-      ? { traceparent: inputs.parentTraceparent }
-      : {}),
+    ...(inputs.parentTraceparent ? { traceparent: inputs.parentTraceparent } : {}),
     runId: inputs.runId,
     runAttempt: inputs.runAttempt,
     stage: inputs.stage,

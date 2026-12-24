@@ -22,6 +22,7 @@ import {
   scoreMergeRisk,
   shouldRunSemanticClassifier,
 } from "#automation-core";
+
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { loadWorkspaceConfig, readPayload } from "./shared.ts";
 
@@ -30,10 +31,7 @@ function toStringArray(value: unknown): string[] {
   return value.map((item) => String(item ?? "").trim()).filter(Boolean);
 }
 
-function readOptionalDoc(
-  rootDir: string,
-  relPath: string,
-): PolicyDocumentInput | null {
+function readOptionalDoc(rootDir: string, relPath: string): PolicyDocumentInput | null {
   if (!rootDir || !relPath) return null;
   const resolved = path.resolve(rootDir, relPath);
   const rootPrefix = `${path.resolve(rootDir)}${path.sep}`;
@@ -44,9 +42,7 @@ function readOptionalDoc(
   return content.trim() === "" ? null : { path: relPath, content };
 }
 
-function handleResolvePolicyCascade(
-  ctx: CommandExecutionContext,
-): CommandResult {
+function handleResolvePolicyCascade(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const { config } = loadWorkspaceConfig(ctx);
   const changedFiles = toStringArray(payload.changedFiles);
@@ -59,8 +55,7 @@ function handleResolvePolicyCascade(
     typeof payload.baseRootDir === "string" && payload.baseRootDir.trim() !== ""
       ? payload.baseRootDir.trim()
       : ctx.workspaceDir;
-  const standardsDir =
-    typeof payload.standardsDir === "string" ? payload.standardsDir.trim() : "";
+  const standardsDir = typeof payload.standardsDir === "string" ? payload.standardsDir.trim() : "";
 
   const orgDefaults =
     (payload.orgDefaults as PolicyDocumentInput | null | undefined) ??
@@ -71,9 +66,7 @@ function handleResolvePolicyCascade(
   const fallbackThreatModel =
     (payload.fallbackThreatModel as PolicyDocumentInput | null | undefined) ??
     readOptionalDoc(baseRoot, plan.fallbackThreatModelPath);
-  const nestedPolicies: PolicyDocumentInput[] = Array.isArray(
-    payload.nestedPolicies,
-  )
+  const nestedPolicies: PolicyDocumentInput[] = Array.isArray(payload.nestedPolicies)
     ? (payload.nestedPolicies as PolicyDocumentInput[])
     : plan.nestedCandidatePaths
         .map((candidate) => readOptionalDoc(baseRoot, candidate))
@@ -82,18 +75,14 @@ function handleResolvePolicyCascade(
   const rawHealth = String(payload.baseBranchHealth ?? "")
     .trim()
     .toLowerCase();
-  const baseBranchHealth =
-    rawHealth === "green" || rawHealth === "red" ? rawHealth : "unknown";
+  const baseBranchHealth = rawHealth === "green" || rawHealth === "red" ? rawHealth : "unknown";
   const breakGlass = evaluateBreakGlassEligibility({
     labels: toStringArray(payload.labels),
     headRef: String(payload.headRef ?? ""),
     baseBranchHealth,
     policySelfEdit: plan.selfEdit.policySelfEdit,
     trustedBreakGlassLabels: config.policyCascade?.breakGlassLabels,
-    authorIsTrusted:
-      typeof payload.authorIsTrusted === "boolean"
-        ? payload.authorIsTrusted
-        : true,
+    authorIsTrusted: typeof payload.authorIsTrusted === "boolean" ? payload.authorIsTrusted : true,
   });
 
   const merged = mergePolicyCascade({
@@ -108,11 +97,7 @@ function handleResolvePolicyCascade(
 
   for (const rawDir of toStringArray(payload.targetDirs)) {
     mkdirSync(rawDir, { recursive: true });
-    writeFileSync(
-      path.join(rawDir, "policy-context.md"),
-      merged.markdown,
-      "utf8",
-    );
+    writeFileSync(path.join(rawDir, "policy-context.md"), merged.markdown, "utf8");
   }
 
   return {
@@ -127,9 +112,7 @@ function handleResolvePolicyCascade(
   };
 }
 
-function loadOptionalClassifierOutput(
-  payload: Record<string, unknown>,
-): unknown {
+function loadOptionalClassifierOutput(payload: Record<string, unknown>): unknown {
   if (payload.rawOutput !== undefined) {
     return payload.rawOutput;
   }
@@ -160,18 +143,8 @@ function evaluateOptionalCarryForward(params: {
   readonly allowCarryForward: boolean;
   readonly rawOutput: unknown;
 }) {
-  const {
-    payload,
-    mode,
-    headSha,
-    policySelfEdit,
-    allowCarryForward,
-    rawOutput,
-  } = params;
-  if (
-    typeof payload.priorApprovalSha !== "string" ||
-    payload.priorApprovalSha.trim() === ""
-  ) {
+  const { payload, mode, headSha, policySelfEdit, allowCarryForward, rawOutput } = params;
+  if (typeof payload.priorApprovalSha !== "string" || payload.priorApprovalSha.trim() === "") {
     return undefined;
   }
   return evaluateScopeDeltaCarryForward({
@@ -184,16 +157,12 @@ function evaluateOptionalCarryForward(params: {
     policySelfEdit,
     classifierVerdict:
       rawOutput && typeof rawOutput === "object"
-        ? (rawOutput as Parameters<
-            typeof evaluateScopeDeltaCarryForward
-          >[0]["classifierVerdict"])
+        ? (rawOutput as Parameters<typeof evaluateScopeDeltaCarryForward>[0]["classifierVerdict"])
         : null,
   });
 }
 
-function handleEvaluateSemanticClassifier(
-  ctx: CommandExecutionContext,
-): CommandResult {
+function handleEvaluateSemanticClassifier(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const { config } = loadWorkspaceConfig(ctx);
   const stageCfg = resolveSemanticClassifierConfig(config);
@@ -236,9 +205,7 @@ function handleEvaluateSemanticClassifier(
   };
 }
 
-function handlePlanSemanticClassifier(
-  ctx: CommandExecutionContext,
-): CommandResult {
+function handlePlanSemanticClassifier(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const { config } = loadWorkspaceConfig(ctx);
   const scCfg = resolveSemanticClassifierConfig(config);
@@ -266,16 +233,9 @@ function handlePlanSemanticClassifier(
     breakGlassReason: String(payload.breakGlassReason ?? ""),
     priorApprovalSha: String(payload.priorApprovalSha ?? ""),
   });
-  if (
-    typeof payload.contextOutFile === "string" &&
-    payload.contextOutFile.trim() !== ""
-  ) {
+  if (typeof payload.contextOutFile === "string" && payload.contextOutFile.trim() !== "") {
     mkdirSync(path.dirname(payload.contextOutFile), { recursive: true });
-    writeFileSync(
-      payload.contextOutFile,
-      JSON.stringify(contextPayload, null, 2),
-      "utf8",
-    );
+    writeFileSync(payload.contextOutFile, JSON.stringify(contextPayload, null, 2), "utf8");
   }
   return {
     outputs: {
@@ -287,9 +247,7 @@ function handlePlanSemanticClassifier(
   };
 }
 
-function handleEvaluateRedMainRecovery(
-  ctx: CommandExecutionContext,
-): CommandResult {
+function handleEvaluateRedMainRecovery(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const config = resolveRedMainRecoveryConfig(
     payload.config as Parameters<typeof resolveRedMainRecoveryConfig>[0],
@@ -298,9 +256,8 @@ function handleEvaluateRedMainRecovery(
     baseGreenSha: String(payload.baseGreenSha ?? ""),
     range: toStringArray(payload.range),
     statusesBySha:
-      (payload.statusesBySha as Parameters<
-        typeof attributeRedMainCulprit
-      >[0]["statusesBySha"]) ?? {},
+      (payload.statusesBySha as Parameters<typeof attributeRedMainCulprit>[0]["statusesBySha"]) ??
+      {},
   });
   if (!attribution.culpritSha || !payload.culprit) {
     return {
@@ -317,9 +274,7 @@ function handleEvaluateRedMainRecovery(
       summaryMarkdown: "",
     };
   }
-  const culprit = payload.culprit as Parameters<
-    typeof decideRedMainRecovery
-  >[0]["culprit"];
+  const culprit = payload.culprit as Parameters<typeof decideRedMainRecovery>[0]["culprit"];
   const decision = decideRedMainRecovery({
     culprit,
     trustedEnqueuers: toStringArray(payload.trustedEnqueuers),
@@ -331,9 +286,7 @@ function handleEvaluateRedMainRecovery(
       ? String(payload.platformFaultReason)
       : undefined,
     revertAppliesCleanly:
-      typeof payload.revertAppliesCleanly === "boolean"
-        ? payload.revertAppliesCleanly
-        : null,
+      typeof payload.revertAppliesCleanly === "boolean" ? payload.revertAppliesCleanly : null,
     canPushRevert: Boolean(payload.canPushRevert),
   });
   const shouldRevert = decision.decision === "auto-revert" && !config.dryRun;

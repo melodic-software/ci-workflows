@@ -5,9 +5,7 @@ const { execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
-const {
-  makeTemporaryDirectory,
-} = require("../../scripts/temporary-directories.cjs");
+const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 
 const CHECK = path.join(__dirname, "check.cjs");
 const WORKFLOW = ".github/workflows/pr-require-checks.yml";
@@ -137,10 +135,7 @@ test("every uncovered path is named with the pattern that covers it", () => {
 
 test("adding the named patterns to the group clears the failure", () => {
   const files = ["src/a.js", "tools/deep/run.sh", "Makefile"];
-  const filters = FILTERS.replace(
-    "manifests:",
-    "  tools/**\n  Makefile\nmanifests:",
-  );
+  const filters = FILTERS.replace("manifests:", "  tools/**\n  Makefile\nmanifests:");
   const root = repository(files, callerWorkflow(reusableCall(filters)));
   assert.equal(check(root).status, 0);
 });
@@ -183,22 +178,13 @@ test("a detect-changes step declares groups too, and each declaration is checked
   const wide = FILTERS.replace("manifests:", "  tools/**\nmanifests:");
   const covered = repository(files, callerWorkflow(detectStep(wide)));
   assert.equal(check(covered).status, 0);
-  const uncovered = repository(
-    files,
-    callerWorkflow(detectStep(wide), reusableCall(FILTERS)),
-  );
-  assertFails(
-    check(uncovered),
-    /job `pr-run-checks`: .* does not cover all of tools\/\*\*,/u,
-  );
+  const uncovered = repository(files, callerWorkflow(detectStep(wide), reusableCall(FILTERS)));
+  assertFails(check(uncovered), /job `pr-run-checks`: .* does not cover all of tools\/\*\*,/u);
 });
 
 test("a missing group fails", () => {
   const root = repository(["src/a.js"]);
-  assertFails(
-    check(root, { group: "docs" }),
-    /no job passes a `docs` group in its `filters`/u,
-  );
+  assertFails(check(root, { group: "docs" }), /no job passes a `docs` group in its `filters`/u);
 });
 
 test("a group without patterns or with a rejected pattern fails", () => {
@@ -215,10 +201,7 @@ test("a group without patterns or with a rejected pattern fails", () => {
 });
 
 test("a missing or malformed workflow fails", () => {
-  assertFails(
-    check(repository(["src/a.js"], null)),
-    /cannot read this workflow: ENOENT/u,
-  );
+  assertFails(check(repository(["src/a.js"], null)), /cannot read this workflow: ENOENT/u);
   assertFails(
     check(repository(["src/a.js"], "jobs:\n\ttab: 1\n")),
     /cannot read this workflow: line 2: tab indentation/u,

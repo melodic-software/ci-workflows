@@ -1,4 +1,5 @@
 import { normalizeEmDashes } from "#shared/presentation/index.ts";
+
 import type { KpiRollupSummary } from "./kpi-metrics.ts";
 
 /** Serialize a computed KPI rollup as one NDJSON line cleanly without I/O. */

@@ -1,15 +1,10 @@
-import {
-  commitPulls,
-  GitHubError,
-  graphQLReader,
-  isFault,
-} from "./github-client.mjs";
+import { commitPulls, GitHubError, graphQLReader, isFault } from "./github-client.mjs";
 
 export const PR_NUMBER = /^[1-9][0-9]{0,9}$/;
 export const HEAD_REF = /^[A-Za-z0-9._/-]+$/;
 export const SHA = /^[0-9a-f]{40}$/;
 export const RUN_ID = /^[1-9][0-9]{0,19}$/;
-export const RUN_ATTEMPT = /^[1-9][0-9]{0,4}$/;
+const RUN_ATTEMPT = /^[1-9][0-9]{0,4}$/;
 export const REPOSITORY = /^[A-Za-z0-9-]+\/(?!\.\.?$)[A-Za-z0-9_.-]+$/;
 const HEAD_READ_DELAYS_MS = [5000, 10_000, 20_000, 25_000];
 
@@ -47,9 +42,7 @@ async function headRefSha(github, pull) {
   }
   const encoded = ref.split("/").map(encodeURIComponent).join("/");
   try {
-    const sha = (
-      await github("GET", `/repos/${repository}/git/ref/heads/${encoded}`)
-    )?.object?.sha;
+    const sha = (await github("GET", `/repos/${repository}/git/ref/heads/${encoded}`))?.object?.sha;
     return SHA.test(sha ?? "") ? sha : null;
   } catch (error) {
     if (error?.status === 404) return null;
@@ -57,13 +50,7 @@ async function headRefSha(github, pull) {
   }
 }
 
-export async function readPull(
-  github,
-  base,
-  prNumber,
-  sleep,
-  confirmable = () => true,
-) {
+async function readPull(github, base, prNumber, sleep, confirmable = () => true) {
   for (let read = 0; ; read += 1) {
     const pull = await github("GET", `${base}/pulls/${prNumber}`);
     if (!confirmable(pull)) {
@@ -84,13 +71,7 @@ export async function fetchPull(github, repository, number, sleep) {
   const sameRepo = (pull) => pull.head?.repo?.full_name === repository;
   let read;
   try {
-    read = await readPull(
-      github,
-      `/repos/${repository}`,
-      number,
-      sleep,
-      sameRepo,
-    );
+    read = await readPull(github, `/repos/${repository}`, number, sleep, sameRepo);
   } catch (error) {
     throw new Stop("no-pr", isFault(error));
   }
@@ -100,12 +81,7 @@ export async function fetchPull(github, repository, number, sleep) {
   return read.pull;
 }
 
-export async function resolveRunPull(
-  github,
-  repository,
-  run,
-  attemptTimeoutMs,
-) {
+export async function resolveRunPull(github, repository, run, attemptTimeoutMs) {
   if (!SHA.test(run.head_sha ?? "")) {
     throw new Stop("no-pr");
   }
@@ -115,10 +91,7 @@ export async function resolveRunPull(
       repository,
       sha: run.head_sha,
       readRest: () =>
-        github(
-          "GET",
-          `/repos/${repository}/commits/${run.head_sha}/pulls?per_page=100&page=1`,
-        ),
+        github("GET", `/repos/${repository}/commits/${run.head_sha}/pulls?per_page=100&page=1`),
       readGraphQL: graphQLReader(github),
       timeoutMs: attemptTimeoutMs,
     });
@@ -137,11 +110,7 @@ export async function resolveRunPull(
   return matches[0];
 }
 
-export async function readOrRefuse(
-  github,
-  apiPath,
-  reason = "untrusted-actor",
-) {
+export async function readOrRefuse(github, apiPath, reason = "untrusted-actor") {
   let body;
   try {
     body = await github("GET", apiPath);
@@ -159,11 +128,7 @@ export async function readRerunner(github, repository, runId, runAttempt) {
   if (!RUN_ID.test(runId) || !RUN_ATTEMPT.test(runAttempt)) {
     throw new Stop(refuse);
   }
-  const own = await readOrRefuse(
-    github,
-    `/repos/${repository}/actions/runs/${runId}`,
-    refuse,
-  );
+  const own = await readOrRefuse(github, `/repos/${repository}/actions/runs/${runId}`, refuse);
   if (
     String(own.id) !== runId ||
     own.run_attempt !== Number(runAttempt) ||
@@ -174,27 +139,14 @@ export async function readRerunner(github, repository, runId, runAttempt) {
   return own.triggering_actor.id;
 }
 
-export async function checkRerunner({
-  github,
-  repository,
-  runId,
-  runAttempt,
-  pool,
-  deniedIds,
-}) {
+export async function checkRerunner({ github, repository, runId, runAttempt, pool, deniedIds }) {
   const rerunnerId = await readRerunner(github, repository, runId, runAttempt);
   if (!pool.has(rerunnerId) || deniedIds.has(rerunnerId)) {
     throw new Stop("untrusted-rerunner");
   }
 }
 
-export async function requireOnDefaultBranch(
-  github,
-  repository,
-  defaultBranch,
-  headSha,
-  reason,
-) {
+export async function requireOnDefaultBranch(github, repository, defaultBranch, headSha, reason) {
   let tagAbsent = false;
   let fault = false;
   try {
@@ -211,10 +163,7 @@ export async function requireOnDefaultBranch(
     `/repos/${repository}/git/ref/heads/${defaultBranch}`,
     reason,
   );
-  if (
-    tip.ref !== `refs/heads/${defaultBranch}` ||
-    !SHA.test(tip.object?.sha ?? "")
-  ) {
+  if (tip.ref !== `refs/heads/${defaultBranch}` || !SHA.test(tip.object?.sha ?? "")) {
     throw new Stop(reason);
   }
   const comparison = await readOrRefuse(

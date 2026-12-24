@@ -16,13 +16,7 @@ test("a config path is written the way git lists it", () => {
 });
 
 test("a config path that names no file in the repository is rejected", () => {
-  for (const rawPath of [
-    "/abs.json",
-    "..\\x.json",
-    "a/../../x.json",
-    ".",
-    "custom/",
-  ]) {
+  for (const rawPath of ["/abs.json", "..\\x.json", "a/../../x.json", ".", "custom/"]) {
     assert.throws(
       () => normalizeConfigPath(rawPath),
       /must be a repository-relative path to a file/u,

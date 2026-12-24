@@ -12,6 +12,7 @@ import {
   TRUSTED_AUTOMATION_BOT_LOGINS,
   validateResolvedThreads,
 } from "#automation-core";
+
 import { isExplicitTrue } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readPayload, toStrings } from "./payload.ts";
@@ -24,9 +25,7 @@ const TRUSTED_UNBLOCK_MARKER_BOTS = new Set(
   TRUSTED_AUTOMATION_BOT_LOGINS.map((login) => login.toLowerCase()),
 );
 
-export function extractTrustedUnblockCommentBodies(
-  raw: unknown,
-): readonly string[] {
+export function extractTrustedUnblockCommentBodies(raw: unknown): readonly string[] {
   if (!Array.isArray(raw)) {
     return [];
   }
@@ -45,10 +44,7 @@ export function extractTrustedUnblockCommentBodies(
     if (typeof record.authorIsBot === "boolean" && !record.authorIsBot) {
       continue;
     }
-    if (
-      record.authorType !== undefined &&
-      String(record.authorType) !== "Bot"
-    ) {
+    if (record.authorType !== undefined && String(record.authorType) !== "Bot") {
       continue;
     }
     if (
@@ -70,9 +66,7 @@ export function extractTrustedUnblockCommentBodies(
   return bodies;
 }
 
-export function normalizeReviewThreads(
-  rawThreads: unknown,
-): readonly AnnotatedReviewThread[] {
+export function normalizeReviewThreads(rawThreads: unknown): readonly AnnotatedReviewThread[] {
   if (!Array.isArray(rawThreads)) return [];
   const threads: AnnotatedReviewThread[] = [];
   for (const item of rawThreads) {
@@ -85,9 +79,7 @@ export function normalizeReviewThreads(
       resolved: Boolean(rec.resolved ?? rec.isResolved),
       outdated: Boolean(rec.outdated ?? rec.isOutdated),
       ...(typeof rec.path === "string" ? { path: rec.path } : {}),
-      ...(typeof rec.authorLogin === "string"
-        ? { authorLogin: rec.authorLogin }
-        : {}),
+      ...(typeof rec.authorLogin === "string" ? { authorLogin: rec.authorLogin } : {}),
       autoResolvable: isExplicitTrue(rec.autoResolvable),
     });
   }
@@ -99,9 +91,7 @@ interface ThreadReply {
   readonly reply: string;
 }
 
-function normalizeRequestedThreadEntries(
-  rawList: unknown,
-): readonly ThreadReply[] {
+function normalizeRequestedThreadEntries(rawList: unknown): readonly ThreadReply[] {
   if (!Array.isArray(rawList)) return [];
   const entries: ThreadReply[] = [];
   for (const item of rawList) {
@@ -119,10 +109,8 @@ function normalizeRequestedThreadEntries(
         entries.push({
           id,
           reply:
-            sanitizeMultilineText(
-              String(rec.reply ?? ""),
-              MAX_THREAD_REPLY_CHARS,
-            ).trim() || DEFAULT_THREAD_REPLY,
+            sanitizeMultilineText(String(rec.reply ?? ""), MAX_THREAD_REPLY_CHARS).trim() ||
+            DEFAULT_THREAD_REPLY,
         });
       }
     }
@@ -171,18 +159,11 @@ function validateThreadOutputAgainstContext(params: {
   readonly unresolvedThreads: readonly AnnotatedReviewThread[];
   readonly hasPatch: boolean;
 }): ThreadValidation {
-  if (
-    params.outputObj.status === "needs-human" ||
-    params.outputObj.status === "needs-session"
-  ) {
+  if (params.outputObj.status === "needs-human" || params.outputObj.status === "needs-session") {
     return skippedValidation(params.outputObj.status);
   }
   const changedFiles = params.outputObj.changed_files;
-  if (
-    !params.hasPatch &&
-    Array.isArray(changedFiles) &&
-    changedFiles.length > 0
-  ) {
+  if (!params.hasPatch && Array.isArray(changedFiles) && changedFiles.length > 0) {
     return skippedValidation("changes-without-patch");
   }
   if (!isExplicitTrue(params.outputObj.verification_passed)) {
@@ -190,23 +171,16 @@ function validateThreadOutputAgainstContext(params: {
   }
   const allowlist = evaluateAutoResolvableThreads(params.unresolvedThreads);
   const allowedSet = new Set(allowlist.autoResolvableThreadIds);
-  const requested = normalizeRequestedThreadEntries(
-    params.outputObj.resolved_threads,
-  );
+  const requested = normalizeRequestedThreadEntries(params.outputObj.resolved_threads);
   const accepted = requested.filter(
     (entry, index) =>
-      allowedSet.has(entry.id) &&
-      requested.findIndex(({ id }) => id === entry.id) === index,
+      allowedSet.has(entry.id) && requested.findIndex(({ id }) => id === entry.id) === index,
   );
-  const rejected = requested
-    .filter((entry) => !allowedSet.has(entry.id))
-    .map((entry) => entry.id);
+  const rejected = requested.filter((entry) => !allowedSet.has(entry.id)).map((entry) => entry.id);
   return { accepted, rejected, skippedReason: "" };
 }
 
-export function handleValidateResolvedThreads(
-  ctx: CommandExecutionContext,
-): CommandResult {
+export function handleValidateResolvedThreads(ctx: CommandExecutionContext): CommandResult {
   const hasPayload = Boolean(ctx.payloadFile || ctx.payload !== undefined);
   const payload = hasPayload ? readPayload(ctx.payloadFile, ctx.payload) : {};
   const outputFile = String(
@@ -225,14 +199,8 @@ export function handleValidateResolvedThreads(
     ) {
       return validationResult(skippedValidation("missing-artifact-file"));
     }
-    const outputObj = JSON.parse(readFileSync(outputFile, "utf8")) as Record<
-      string,
-      unknown
-    >;
-    const context = JSON.parse(readFileSync(contextFile, "utf8")) as Record<
-      string,
-      unknown
-    >;
+    const outputObj = JSON.parse(readFileSync(outputFile, "utf8")) as Record<string, unknown>;
+    const context = JSON.parse(readFileSync(contextFile, "utf8")) as Record<string, unknown>;
     return validationResult(
       validateThreadOutputAgainstContext({
         outputObj,
@@ -245,11 +213,7 @@ export function handleValidateResolvedThreads(
     );
   }
 
-  if (
-    payload.output &&
-    typeof payload.output === "object" &&
-    !Array.isArray(payload.output)
-  ) {
+  if (payload.output && typeof payload.output === "object" && !Array.isArray(payload.output)) {
     return validationResult(
       validateThreadOutputAgainstContext({
         outputObj: payload.output as Record<string, unknown>,
@@ -260,16 +224,10 @@ export function handleValidateResolvedThreads(
   }
 
   const trustedSet = new Set(toStrings(payload.trustedThreadIds));
-  const beforeThreads = normalizeReviewThreads(
-    payload.beforeThreads ?? payload.unresolvedThreads,
-  );
+  const beforeThreads = normalizeReviewThreads(payload.beforeThreads ?? payload.unresolvedThreads);
   const afterThreads = normalizeReviewThreads(payload.afterThreads);
   if (beforeThreads.length > 0 && afterThreads.length > 0) {
-    const validation = validateResolvedThreads(
-      beforeThreads,
-      afterThreads,
-      trustedSet,
-    );
+    const validation = validateResolvedThreads(beforeThreads, afterThreads, trustedSet);
     return threadResult(
       validation,
       beforeThreads
@@ -281,8 +239,6 @@ export function handleValidateResolvedThreads(
 
   const requested = normalizeRequestedThreadEntries(payload.requested);
   const accepted = requested.filter((entry) => trustedSet.has(entry.id));
-  const rejected = requested
-    .filter((entry) => !trustedSet.has(entry.id))
-    .map((entry) => entry.id);
+  const rejected = requested.filter((entry) => !trustedSet.has(entry.id)).map((entry) => entry.id);
   return threadResult({ accepted, rejected }, accepted, rejected.length);
 }

@@ -5,14 +5,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const test = require("node:test");
-const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const {
   FIXTURE_BRANCH,
   FIXTURE_PATH,
   FIXTURE_CONTENT,
   SYNC_BRANCH,
   assertQuiet,
-  prepareSync,
+  preparedCopy,
   fakeGithub,
   runPublish,
   callNames,
@@ -20,8 +19,7 @@ const {
   richTarget,
 } = require("./standards-sync-fixtures.cjs");
 
-const callArgs = (run, name) =>
-  run.calls.find((call) => call.name === name).args;
+const callArgs = (run, name) => run.calls.find((call) => call.name === name).args;
 const staleBranch = (prepared) => ({
   branchHead: "d".repeat(40),
   headCommit: {
@@ -31,8 +29,7 @@ const staleBranch = (prepared) => ({
 });
 
 test("Open or update reviewed sync PR creates the branch and PR from the prepared tree and logs no target content", async () => {
-  const root = makeTemporaryDirectory("sync-quiet-log-");
-  const prepared = prepareSync(root);
+  const { root, prepared } = preparedCopy();
   const run = await runPublish(root, prepared, fakeGithub({}));
   assertQuiet(run.logs);
   const tree = callArgs(run, "createTree");
@@ -67,8 +64,7 @@ test("Open or update reviewed sync PR creates the branch and PR from the prepare
 });
 
 test("Open or update reviewed sync PR leaves a branch that already holds the sync and only refreshes its PR", async () => {
-  const root = makeTemporaryDirectory("sync-quiet-log-");
-  const prepared = prepareSync(root);
+  const { root, prepared } = preparedCopy();
   const head = "d".repeat(40);
   const run = await runPublish(
     root,
@@ -92,8 +88,7 @@ test("Open or update reviewed sync PR leaves a branch that already holds the syn
 });
 
 test("Open or update reviewed sync PR force-resets a stale branch onto the default branch head", async () => {
-  const root = makeTemporaryDirectory("sync-quiet-log-");
-  const prepared = prepareSync(root);
+  const { root, prepared } = preparedCopy();
   const run = await runPublish(
     root,
     prepared,
@@ -119,14 +114,9 @@ test("Open or update reviewed sync PR force-resets a stale branch onto the defau
 });
 
 test("Open or update reviewed sync PR resets the branch to the default branch and opens no PR when nothing changed", async () => {
-  const root = makeTemporaryDirectory("sync-quiet-log-");
-  const prepared = prepareSync(root);
+  const { root, prepared } = preparedCopy();
   prepared.outputs.tree = prepared.outputs["base-tree"];
-  const run = await runPublish(
-    root,
-    prepared,
-    fakeGithub({ branchHead: "d".repeat(40) }),
-  );
+  const run = await runPublish(root, prepared, fakeGithub({ branchHead: "d".repeat(40) }));
   assertQuiet(run.logs);
   assert.deepEqual(callNames(run.calls), ["getRef", "getRef", "updateRef"]);
   assert.equal(run.calls[2].args.sha, prepared.baseSha);
@@ -165,14 +155,9 @@ const failingCalls = [
   ["addLabels", "add labels", {}],
 ];
 
-for (const [
-  call,
-  operation,
-  { stale = false, prExists = false, fixture },
-] of failingCalls) {
+for (const [call, operation, { stale = false, prExists = false, fixture }] of failingCalls) {
   test(`a failed ${call} call fails the step naming only "${operation}" and its status`, async () => {
-    const root = makeTemporaryDirectory("sync-quiet-log-");
-    const prepared = prepareSync(root, fixture);
+    const { root, prepared } = preparedCopy(fixture);
     const run = await runPublish(
       root,
       prepared,
@@ -189,9 +174,7 @@ for (const [
     assert.ok(callNames(run.calls).includes(call), `${call} must be reached`);
     assertQuiet(run.logs);
     assert.ok(
-      run.logs.endsWith(
-        `failed: Publishing the sync PR stopped: ${operation} failed (HTTP 503).`,
-      ),
+      run.logs.endsWith(`failed: Publishing the sync PR stopped: ${operation} failed (HTTP 503).`),
       run.logs,
     );
   });
@@ -236,19 +219,12 @@ test("a tree the API builds differently from the prepared tree fails before any 
     const run = await runPublish(root, prepared, fake);
     assert.ok(!callNames(run.calls).includes("createCommit"));
     assert.ok(!callNames(run.calls).includes("createRef"));
-    assert.match(
-      run.logs,
-      /failed: Publishing the sync PR stopped: the API built tree 8{40}/u,
-    );
+    assert.match(run.logs, /failed: Publishing the sync PR stopped: the API built tree 8{40}/u);
   }));
 
 test("a PR a retried create already made for a new branch reports as created", () =>
   withPrepared(async (root, prepared) => {
-    const run = await runPublish(
-      root,
-      prepared,
-      fakeGithub({ prExists: true }),
-    );
+    const run = await runPublish(root, prepared, fakeGithub({ prExists: true }));
     assert.ok(callNames(run.calls).includes("pulls.update"));
     assert.equal(run.outputs["pull-request-operation"], "created");
     assert.equal(run.outputs["pull-request-number"], "17");
@@ -270,9 +246,7 @@ test("a target with mode, symlink, gitlink, type and unusual-path changes across
     assert.equal(trees[0].args.base_tree, prepared.outputs["base-tree"]);
     assert.notEqual(trees[1].args.base_tree, prepared.outputs["base-tree"]);
     const entries = Object.fromEntries(
-      trees
-        .flatMap((call) => call.args.tree)
-        .map((entry) => [entry.path, entry]),
+      trees.flatMap((call) => call.args.tree).map((entry) => [entry.path, entry]),
     );
     assert.equal(entries["run.sh"].mode, "100755");
     assert.equal(entries["becomes-link.txt"].mode, "120000");
@@ -290,10 +264,7 @@ test("a created PR whose node is not yet resolvable gets its labels on retry", (
   withPrepared(async (root, prepared) => {
     const fake = fakeGithub({});
     const unresolved = () =>
-      Object.assign(
-        new Error("Could not resolve to a node with the global id"),
-        { status: 422 },
-      );
+      Object.assign(new Error("Could not resolve to a node with the global id"), { status: 422 });
     let tries = 0;
     fake.github.rest.issues.addLabels = async (args) => {
       fake.calls.push({ name: "addLabels", args });
@@ -320,11 +291,7 @@ test("a created PR whose node is not yet resolvable gets its labels on retry", (
       throw unresolved();
     };
     const noRetry = await runPublish(root, prepared, updated);
-    assert.equal(
-      updatedTries,
-      1,
-      "an existing PR's label failure is not retried",
-    );
+    assert.equal(updatedTries, 1, "an existing PR's label failure is not retried");
     assert.match(
       noRetry.logs,
       /failed: Publishing the sync PR stopped: add labels failed \(HTTP 422\)\.$/u,
@@ -346,11 +313,7 @@ test("a body over 65536 characters is truncated with a warning", () =>
 test("no changes with the sync branch already at the base touches nothing", () =>
   withPrepared(async (root, prepared) => {
     prepared.outputs.tree = prepared.outputs["base-tree"];
-    const run = await runPublish(
-      root,
-      prepared,
-      fakeGithub({ branchHead: prepared.baseSha }),
-    );
+    const run = await runPublish(root, prepared, fakeGithub({ branchHead: prepared.baseSha }));
     assert.deepEqual(callNames(run.calls), ["getRef"]);
     assert.equal(run.outputs["pull-request-operation"], "none");
     assert.equal(run.outputs["pull-request-head-sha"], prepared.baseSha);
@@ -363,10 +326,7 @@ test("a malformed commit or tree id fails before any API call", () =>
       env: { BASE_SHA: "not-a-sha", PREPARED_TREE: "" },
     });
     assert.deepEqual(run.calls, []);
-    assert.equal(
-      run.logs,
-      "failed: BASE_SHA, PREPARED_TREE is not a commit or tree id.",
-    );
+    assert.equal(run.logs, "failed: BASE_SHA, PREPARED_TREE is not a commit or tree id.");
   }));
 
 test("a failed git command names the command and its exit code", () =>
@@ -394,13 +354,10 @@ test("an unexpected error names only its type and code location", () =>
 
 const nowMs = 1_800_000_000_000;
 const limitError = (status, headers = {}) =>
-  Object.assign(
-    new Error(`You have exceeded a secondary rate limit. ${FIXTURE_CONTENT}`),
-    {
-      status,
-      response: { status, headers, data: { message: FIXTURE_CONTENT } },
-    },
-  );
+  Object.assign(new Error(`You have exceeded a secondary rate limit. ${FIXTURE_CONTENT}`), {
+    status,
+    response: { status, headers, data: { message: FIXTURE_CONTENT } },
+  });
 const rateLimitLine = (seconds, retry) =>
   `create tree hit a rate limit (HTTP 403); waiting ${seconds} s before retry ${retry} of 2.`;
 
@@ -411,22 +368,14 @@ test("content writes after the first are paced one second apart", () =>
     const writes = callNames(run.calls).filter((name) =>
       ["createBlob", "createTree", "createCommit"].includes(name),
     );
-    assert.deepEqual(writes, [
-      "createBlob",
-      "createBlob",
-      "createTree",
-      "createCommit",
-    ]);
+    assert.deepEqual(writes, ["createBlob", "createBlob", "createTree", "createCommit"]);
     assert.deepEqual(run.sleeps, [1000, 1000, 1000]);
   }, binaryTarget));
 
 const manyTextFiles = {
   changeTarget: (target) => {
     for (let index = 0; index < 40; index += 1) {
-      fs.writeFileSync(
-        path.join(target, `file-${index}.txt`),
-        `naïve ${index}\n`,
-      );
+      fs.writeFileSync(path.join(target, `file-${index}.txt`), `naïve ${index}\n`);
     }
   },
 };
@@ -528,10 +477,7 @@ test("a write still rate limited after two retries fails the step", () =>
     fake.treeErrors = [limitError(403), limitError(403), limitError(403)];
     const run = await runPublish(root, prepared, fake);
     assertQuiet(run.logs);
-    assert.equal(
-      callNames(run.calls).filter((name) => name === "createTree").length,
-      3,
-    );
+    assert.equal(callNames(run.calls).filter((name) => name === "createTree").length, 3);
     assert.ok(!callNames(run.calls).includes("createCommit"));
     assert.match(
       run.logs,
@@ -549,10 +495,7 @@ test("a 403 that is not a rate limit is not retried", () =>
       }),
     ];
     const run = await runPublish(root, prepared, fake);
-    assert.equal(
-      callNames(run.calls).filter((name) => name === "createTree").length,
-      1,
-    );
+    assert.equal(callNames(run.calls).filter((name) => name === "createTree").length, 1);
     assert.deepEqual(run.sleeps, []);
     assert.match(
       run.logs,
@@ -566,18 +509,10 @@ test("the publish step leaves 403 and 429 to its own rate-limit handling", () =>
     "utf8",
   );
   const exempt = /^\s+retry-exempt-status-codes: (\S+)$/mu.exec(action)?.[1];
-  assert.deepEqual(exempt?.split(",").sort(), [
-    "400",
-    "401",
-    "403",
-    "404",
-    "422",
-    "429",
-  ]);
+  assert.deepEqual(exempt?.split(",").sort(), ["400", "401", "403", "404", "422", "429"]);
 });
 
-const referenceExists = () =>
-  Object.assign(new Error("Reference already exists"), { status: 422 });
+const referenceExists = () => Object.assign(new Error("Reference already exists"), { status: 422 });
 
 test("a create-branch retry that finds the branch at the new head counts as created", () =>
   withPrepared(async (root, prepared) => {
@@ -637,20 +572,13 @@ test("a directory replaced by a file at a tree chunk edge publishes the prepared
       ],
       { cwd: prepared.target, encoding: "utf8" },
     ).split("\0");
-    assert.deepEqual(
-      [raw[99], raw[100]],
-      ["docs", "docs/x.md"],
-      "the split falls between them",
-    );
+    assert.deepEqual([raw[99], raw[100]], ["docs", "docs/x.md"], "the split falls between them");
     const run = await runPublish(root, prepared, fakeGithub({}));
     assert.doesNotMatch(run.logs, /failed:/u, run.logs);
     const sent = run.calls
       .filter((call) => call.name === "createTree")
       .flatMap((call) => call.args.tree.map((entry) => entry.path));
-    assert.ok(
-      !sent.includes("docs/x.md"),
-      "the replaced subtree needs no deletion",
-    );
+    assert.ok(!sent.includes("docs/x.md"), "the replaced subtree needs no deletion");
     assert.equal(callArgs(run, "createCommit").tree, prepared.outputs.tree);
   }, dirBecomesFileAtChunkEdge));
 
@@ -662,15 +590,11 @@ test("a file replaced by a directory publishes the prepared tree", () =>
       assert.equal(callArgs(run, "createCommit").tree, prepared.outputs.tree);
     },
     {
-      addBaseFiles: (work) =>
-        fs.writeFileSync(path.join(work, "notes"), "a file\n"),
+      addBaseFiles: (work) => fs.writeFileSync(path.join(work, "notes"), "a file\n"),
       changeTarget: (target) => {
         fs.rmSync(path.join(target, "notes"));
         fs.mkdirSync(path.join(target, "notes"));
-        fs.writeFileSync(
-          path.join(target, "notes", "a.md"),
-          "a directory now\n",
-        );
+        fs.writeFileSync(path.join(target, "notes", "a.md"), "a directory now\n");
       },
     },
   ));
@@ -724,14 +648,8 @@ test("every API call on the update path waits out a rate limit and then succeeds
     ]) {
       assert.ok(limitedCalls(run).includes(name), name);
     }
-    assert.ok(
-      run.logs.includes("update sync branch hit a rate limit"),
-      run.logs,
-    );
-    assert.ok(
-      run.logs.includes("create pull request hit a rate limit"),
-      run.logs,
-    );
+    assert.ok(run.logs.includes("update sync branch hit a rate limit"), run.logs);
+    assert.ok(run.logs.includes("create pull request hit a rate limit"), run.logs);
     assert.ok(run.logs.includes("add labels hit a rate limit"), run.logs);
     assert.equal(run.outputs["pull-request-operation"], "updated");
   }));

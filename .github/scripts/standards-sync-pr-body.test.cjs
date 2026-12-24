@@ -7,12 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-const workflowPath = path.join(
-  __dirname,
-  "..",
-  "workflows",
-  "sync-standards.yml",
-);
+const workflowPath = path.join(__dirname, "..", "workflows", "sync-standards.yml");
 const workflowText = fs.readFileSync(workflowPath, "utf8");
 const workflowLines = workflowText.split(/\r?\n/u);
 
@@ -28,11 +23,7 @@ const buildBodyScript = path.join(
   "build-body.sh",
 );
 
-function runBuildBody({
-  refs = "",
-  targetCount = "1",
-  lockAdvances = "",
-} = {}) {
+function runBuildBody({ refs = "", targetCount = "1", lockAdvances = "" } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sync-pr-body-"));
   const standardsDir = path.join(dir, ".standards-src", "distribution");
   fs.mkdirSync(standardsDir, { recursive: true });
@@ -65,10 +56,7 @@ function runBuildBody({
 }
 
 test("workflow_call declares an optional refs string input wired to the PR body step", () => {
-  assert.match(
-    workflowText,
-    /^ {6}refs:\n(?: {8}.*\n)+? {8}type: string\n {8}default: ''$/mu,
-  );
+  assert.match(workflowText, /^ {6}refs:\n(?: {8}.*\n)+? {8}type: string\n {8}default: ''$/mu);
   assert.match(
     workflowText,
     /^ {6}target-count: \$\{\{ steps\.build\.outputs\.target-count \}\}$/mu,
@@ -93,12 +81,7 @@ test("default sync PR body opens with a contract No related issue line before Su
   assert.equal(lines[1], "");
   assert.equal(lines[2], "## Summary");
   assert.doesNotMatch(body, /No linked issue —/u);
-  for (const heading of [
-    "## Summary",
-    "## Fix",
-    "## Verification",
-    "## Related",
-  ]) {
+  for (const heading of ["## Summary", "## Fix", "## Verification", "## Related"]) {
     assert.ok(body.includes(heading), `missing ${heading}`);
   }
 });
@@ -139,10 +122,7 @@ test("multi-target sync rejects bare refs and accepts qualified owner/repo#N ref
     refs: "melodic-software/claude-code-plugins#18899",
     targetCount: 3,
   });
-  assert.equal(
-    body.split("\n")[0],
-    "Refs: melodic-software/claude-code-plugins#18899",
-  );
+  assert.equal(body.split("\n")[0], "Refs: melodic-software/claude-code-plugins#18899");
 });
 
 test("invalid refs input fails closed instead of writing a malformed linkage line", () => {

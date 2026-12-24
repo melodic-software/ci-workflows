@@ -1,15 +1,15 @@
 import {
   escapeMarkdownTableCell,
-  formatStageStepSummary,
   normalizeEmDashes,
+  renderStageStepSummary,
   renderStickyCard,
   sanitizeInlineText,
 } from "#shared/presentation/index.ts";
+
 import { firstString } from "./mutant-planner.ts";
 import type { MutantOutcomeRecord } from "./mutation-chain.ts";
 
-export type SurvivorDisposition =
-  "actionable-gap" | "equivalent-or-benign" | "no-coverage";
+export type SurvivorDisposition = "actionable-gap" | "equivalent-or-benign" | "no-coverage";
 
 export interface AgentMutantTriageEntry {
   readonly mutantId: string;
@@ -67,10 +67,7 @@ const BENIGN_MUTATOR_PATTERN =
 function deterministicClassification(
   outcome: MutantOutcomeRecord,
   hasCoveringTestCommand: boolean,
-): Omit<
-  ClassifiedSurvivorRecord,
-  "mutantId" | "path" | "line" | "mutator" | "replacementPreview"
-> {
+): Omit<ClassifiedSurvivorRecord, "mutantId" | "path" | "line" | "mutator" | "replacementPreview"> {
   if (!hasCoveringTestCommand) {
     return {
       disposition: "no-coverage",
@@ -83,8 +80,7 @@ function deterministicClassification(
     return {
       disposition: "equivalent-or-benign",
       rationale: `Mutator "${outcome.mutator}" only alters diagnostic/non-semantic output.`,
-      testRecommendation:
-        "No behavioral test required unless log contract is asserted.",
+      testRecommendation: "No behavioral test required unless log contract is asserted.",
       source: "deterministic",
     };
   }
@@ -99,9 +95,7 @@ function deterministicClassification(
 /**
  * Normalize raw `classify-survivors` JSON array from `mutation-test.schema.json`.
  */
-export function normalizeAgentSurvivorTriage(
-  raw: unknown,
-): readonly AgentMutantTriageEntry[] {
+export function normalizeAgentSurvivorTriage(raw: unknown): readonly AgentMutantTriageEntry[] {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     return [];
   }
@@ -117,9 +111,7 @@ export function normalizeAgentSurvivorTriage(
     const disp = rec.disposition;
     if (
       mutantId === "" ||
-      (disp !== "actionable-gap" &&
-        disp !== "equivalent-or-benign" &&
-        disp !== "no-coverage")
+      (disp !== "actionable-gap" && disp !== "equivalent-or-benign" && disp !== "no-coverage")
     ) {
       continue;
     }
@@ -142,43 +134,31 @@ export function normalizeAgentSurvivorTriage(
  * `classify-survivors`: Classify surviving mutants deterministically and with
  * optional agent triage, enforcing ZERO numeric kill-rate `%` gate.
  */
-export function classifySurvivingMutants(
-  input: ClassifySurvivorsInput,
-): ClassifiedSurvivorsResult {
+export function classifySurvivingMutants(input: ClassifySurvivorsInput): ClassifiedSurvivorsResult {
   const totalEvaluated = input.outcomes.length;
-  const killedCount = input.outcomes.filter(
-    (o) => o.status === "killed",
-  ).length;
+  const killedCount = input.outcomes.filter((o) => o.status === "killed").length;
   const rawSurvivors = input.outcomes.filter((o) => o.status === "survived");
   const diffSurvivors = rawSurvivors.filter((o) => o.inChangedDiff);
   const suppressedOutsideDiffCount = rawSurvivors.length - diffSurvivors.length;
 
-  const triageMap = new Map(
-    (input.agentTriage ?? []).map((entry) => [entry.mutantId, entry]),
-  );
+  const triageMap = new Map((input.agentTriage ?? []).map((entry) => [entry.mutantId, entry]));
 
-  const classifiedAll: ClassifiedSurvivorRecord[] = diffSurvivors.map(
-    (outcome) => {
-      const { mutantId, path, line, mutator, replacementPreview } = outcome;
-      const base = { mutantId, path, line, mutator, replacementPreview };
-      const fallback = deterministicClassification(
-        outcome,
-        input.hasCoveringTestCommand,
-      );
-      const triage = triageMap.get(mutantId);
-      if (triage === undefined || BENIGN_MUTATOR_PATTERN.test(mutator)) {
-        return { ...base, ...fallback };
-      }
-      return {
-        ...base,
-        disposition: triage.disposition,
-        rationale: triage.rationale,
-        testRecommendation:
-          triage.testRecommendation || fallback.testRecommendation,
-        source: "agent",
-      };
-    },
-  );
+  const classifiedAll: ClassifiedSurvivorRecord[] = diffSurvivors.map((outcome) => {
+    const { mutantId, path, line, mutator, replacementPreview } = outcome;
+    const base = { mutantId, path, line, mutator, replacementPreview };
+    const fallback = deterministicClassification(outcome, input.hasCoveringTestCommand);
+    const triage = triageMap.get(mutantId);
+    if (triage === undefined || BENIGN_MUTATOR_PATTERN.test(mutator)) {
+      return { ...base, ...fallback };
+    }
+    return {
+      ...base,
+      disposition: triage.disposition,
+      rationale: triage.rationale,
+      testRecommendation: triage.testRecommendation || fallback.testRecommendation,
+      source: "agent",
+    };
+  });
   const countOf = (disposition: SurvivorDisposition): number =>
     classifiedAll.filter((s) => s.disposition === disposition).length;
 
@@ -199,26 +179,27 @@ export function classifySurvivingMutants(
  * Render the sticky PR/issue survivor report (`<!-- automation-run-mutation-tests -->`)
  * and step summary via `#shared/presentation`.
  */
-export function renderMutationSummaryReport(
-  input: MutationSummaryReportInput,
-): { readonly cardMarkdown: string; readonly stepSummaryMarkdown: string } {
+export function renderMutationSummaryReport(input: MutationSummaryReportInput): {
+  readonly cardMarkdown: string;
+  readonly stepSummaryMarkdown: string;
+} {
   const c = input.classification;
   const shortDigest = input.chainFinalDigest.slice(0, 12);
   const integrityLine = input.chainValid
     ? `SHA-256 chain verified (\`${shortDigest}\`) and per-partition \`git diff --quiet HEAD\` clean.`
     : `INTEGRITY FAILURE: ${input.chainErrors.map(sanitizeInlineText).join("; ")}`;
 
-  const verdict: "pass" | "info" | "fail" = !input.chainValid
-    ? "fail"
-    : c.actionableGapCount > 0 || c.noCoverageCount > 0
+  const verdict: "pass" | "info" | "fail" = input.chainValid
+    ? c.actionableGapCount > 0 || c.noCoverageCount > 0
       ? "info"
-      : "pass";
+      : "pass"
+    : "fail";
 
-  const summary = !input.chainValid
-    ? `Mutation verification failed integrity checks (${c.totalEvaluated} mutants evaluated).`
-    : c.diffScopedSurvivors.length === 0
+  const summary = input.chainValid
+    ? c.diffScopedSurvivors.length === 0
       ? `No diff-scoped surviving mutants across ${c.totalEvaluated} evaluated mutants (advisory, zero % gate).`
-      : `${c.actionableGapCount} actionable gap(s), ${c.noCoverageCount} uncovered, ${c.equivalentCount} equivalent across ${c.totalEvaluated} mutants (advisory, zero % gate).`;
+      : `${c.actionableGapCount} actionable gap(s), ${c.noCoverageCount} uncovered, ${c.equivalentCount} equivalent across ${c.totalEvaluated} mutants (advisory, zero % gate).`
+    : `Mutation verification failed integrity checks (${c.totalEvaluated} mutants evaluated).`;
 
   const rowLimit = Math.max(1, Math.trunc(input.maxReportItems ?? 25));
   const displayedSurvivors = c.diffScopedSurvivors.slice(0, rowLimit);
@@ -273,7 +254,7 @@ export function renderMutationSummaryReport(
     detailsBody,
   });
 
-  const stepSummaryMarkdown = formatStageStepSummary({
+  const stepSummaryMarkdown = renderStageStepSummary({
     stageId: "mutation-testing",
     status: verdict === "fail" ? "fail" : "pass",
     summary,

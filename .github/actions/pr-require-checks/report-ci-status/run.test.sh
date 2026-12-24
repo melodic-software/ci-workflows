@@ -250,6 +250,35 @@ run_named_lanes_case "a second JSON value fails closed" 1 "results must be one J
 run_named_lanes_case "malformed JSON fails closed" 1 "results must be one JSON object (jq: parse error: " \
   '{"lint":' '{}'
 
+scoped_needs_json() {
+  jq -n --arg scope "$1" --argjson outputs "$2" \
+    '{scope: {result: $scope, outputs: $outputs}, test: {result: "skipped", outputs: {}}}'
+}
+
+scope_options='{"scope-job":"scope","scope-map":{"test":"code"}}'
+run_named_lanes_case "the scope job's results output allows a skip" 0 "All jobs passed." \
+  "$(scoped_needs_json success '{"results":"{\"code\":\"false\"}"}')" "$scope_options"
+run_named_lanes_case "the scope job's results output refuses a skip" 1 "Skipped but required: test. " \
+  "$(scoped_needs_json success '{"results":"{\"code\":\"true\"}"}')" "$scope_options"
+run_named_lanes_case "a scope job that failed without outputs is named" 1 "Failed: scope. " \
+  "$(scoped_needs_json failure '{}')" "$scope_options"
+run_named_lanes_case "a scope job that failed with an empty results output is named" 1 "Failed: scope. " \
+  "$(scoped_needs_json failure '{"results":""}')" "$scope_options"
+run_named_lanes_case "an empty scope-outputs value names the failed job as the cause" 1 \
+  "reads an output of a job that failed, that output is empty: remove " \
+  "$(scoped_needs_json failure '{}')" '{"scope-job":"scope","scope-map":{"test":"code"},"scope-outputs": }'
+run_named_lanes_case "a results output that is not a JSON object allows no skip" 1 "Skipped but required: test. " \
+  "$(scoped_needs_json success '{"results":"5"}')" "$scope_options"
+run_named_lanes_case "a scope job with one output per filter group allows a skip" 0 "All jobs passed." \
+  "$(scoped_needs_json success '{"code":"false"}')" "$scope_options"
+run_named_lanes_case "an output beside results still allows a skip" 0 "All jobs passed." \
+  "$(scoped_needs_json success '{"results":"{\"docs\":\"true\"}","code":"false"}')" "$scope_options"
+run_named_lanes_case "the results output wins over an output of the same name" 1 "Skipped but required: test. " \
+  "$(scoped_needs_json success '{"results":"{\"code\":\"true\"}","code":"false"}')" "$scope_options"
+run_named_lanes_case "scope-outputs wins over the scope job's results output" 1 "Skipped but required: test. " \
+  "$(scoped_needs_json success '{"results":"{\"code\":\"false\"}"}')" \
+  '{"scope-job":"scope","scope-map":{"test":"code"},"scope-outputs":{"code":"true"}}'
+
 run_not_run_case() {
   local name="$1" expected_notice="$2" expected_rows="$3" options_json="$4"
   local summary_file="$temporary_directory/summary" output rows
@@ -281,6 +310,49 @@ run_not_run_case "a skip that no rule allows is not listed as allowed" "" "" \
   '{"needs-status":{"scope":"success","test":"skipped"},"scope-job":"scope","scope-outputs":{"test":"true"}}'
 run_named_lanes_case "a caller cannot pass its own not-needed result" 1 "Not a job result: test (not-needed)" \
   "lint=success test=not-needed" '{}'
+
+run_earlier_pass_case() {
+  local name="$1" expected_rc="$2" expected_output="$3" event="$4" lookup="$5" test_result="$6"
+  local results output rc=0
+  results="$(jq -n --argjson lookup "$lookup" --arg test "$test_result" \
+    '{lookup: $lookup, checks: {result: "skipped", outputs: {}}, test: {result: $test}}')"
+  : >"$gh_output"
+  output="$(env -i PATH="$PATH" "${run_context[@]}" GITHUB_OUTPUT="$gh_output" EVENT_NAME="$event" \
+    RESULTS="$results" OPTIONS_JSON='{"earlier-pass-job":"lookup","scope-job":"checks"}' \
+    bash "$script_directory/resolve-options.sh" 2>&1)" || rc=$?
+  if [[ "$rc" == 0 ]]; then
+    local resolved_lanes
+    resolved_lanes="$(read_output results)"
+    output+="$(env -i PATH="$PATH" "${run_context[@]}" RESULTS="$resolved_lanes" \
+      TREAT_SKIPPED_AS=fail bash "$aggregate_script" 2>&1)" || rc=$?
+  fi
+  if [[ "$rc" != "$expected_rc" || "$output" != *"$expected_output"* ]]; then
+    echo "FAIL $name: exit $rc, expected $expected_rc with '$expected_output'; output: $output"
+    failures=$((failures + 1))
+  else
+    echo "ok $name"
+  fi
+}
+
+earlier_run=https://github.com/o/r/actions/runs/7
+found='{"result":"success","outputs":{"run-url":"'"$earlier_run"'"}}'
+run_earlier_pass_case "skipped jobs pass in the queue with an earlier pass" 0 \
+  "Did not run: checks, test (passed on the same files in ${earlier_run})" merge_group "$found" skipped
+run_earlier_pass_case "a failed job still fails with an earlier pass" 1 "Failed: test. " merge_group "$found" failure
+run_earlier_pass_case "a pull request cannot use an earlier pass" 1 "Skipped but required: checks, test. " \
+  pull_request "$found" skipped
+run_earlier_pass_case "no earlier pass leaves skipped jobs required" 1 "Skipped but required: checks, test. " \
+  merge_group '{"result":"success","outputs":{"run-url":""}}' skipped
+run_earlier_pass_case "a lookup without outputs leaves skipped jobs required" 1 "Skipped but required: checks, test. " \
+  merge_group '{"result":"success"}' skipped
+run_earlier_pass_case "a failed lookup gives no earlier pass" 1 "Skipped but required: checks, test. " \
+  merge_group '{"result":"failure","outputs":{"run-url":"'"$earlier_run"'"}}' skipped
+run_earlier_pass_case "an address of another repository gives no earlier pass" 1 "Skipped but required: checks, test. " \
+  merge_group '{"result":"success","outputs":{"run-url":"https://github.com/o/other/actions/runs/7"}}' skipped
+run_named_lanes_case "a failed lookup does not fail jobs that ran" 0 "All jobs passed." \
+  '{"lookup":{"result":"failure","outputs":{}},"test":{"result":"success"}}' '{"earlier-pass-job":"lookup"}'
+run_named_lanes_case "a lookup alone is not a result" 1 "must be a non-empty JSON object" \
+  '{"lookup":{"result":"success","outputs":{}}}' '{"earlier-pass-job":"lookup"}'
 
 oversized_pad="$(printf '%*s' 21050 '' | tr ' ' 'a')"
 run_resolve_rejection_case "oversized options-json (>21000 chars) fails closed" \

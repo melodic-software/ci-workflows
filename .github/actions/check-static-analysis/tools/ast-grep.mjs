@@ -38,8 +38,8 @@ function runAstGrep(cwd, targets, inv, env) {
     cwd,
     env,
     findingsExitCodes: [1],
-    parse: ({ stdout }) => {
-      assertValidJsonPayload("ast-grep", stdout, "array");
+    parse: ({ stdout, stderr }) => {
+      assertValidJsonPayload("ast-grep", stdout, "array", stderr);
       return parseAstGrepJsonFindings(stdout, cwd);
     },
   });

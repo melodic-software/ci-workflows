@@ -5,10 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import {
-  unsealLanePayload,
-  withTranscriptSealing,
-} from "./transcript-sealing.ts";
+import { unsealLanePayload, withTranscriptSealing } from "./transcript-sealing.ts";
 import type { ExecutionContext } from "./types.ts";
 
 test("withTranscriptSealing seals a transcript as UTF-8 text, replacing invalid bytes", async () => {
@@ -19,9 +16,7 @@ test("withTranscriptSealing seals a transcript as UTF-8 text, replacing invalid 
     const { publicKey, privateKey } = crypto.generateKeyPairSync("x25519");
     const ctx = {
       outputDir,
-      sealPublicKey: publicKey
-        .export({ format: "pem", type: "spki" })
-        .toString(),
+      sealPublicKey: publicKey.export({ format: "pem", type: "spki" }).toString(),
       outcome: { transcriptPath },
     } as unknown as ExecutionContext;
 
@@ -30,10 +25,7 @@ test("withTranscriptSealing seals a transcript as UTF-8 text, replacing invalid 
     const envelope = JSON.parse(
       fs.readFileSync(path.join(outputDir, "transcript.sealed.json"), "utf8"),
     );
-    assert.equal(
-      unsealLanePayload(envelope, privateKey).toString("hex"),
-      "61efbfbd62",
-    );
+    assert.equal(unsealLanePayload(envelope, privateKey).toString("hex"), "61efbfbd62");
   } finally {
     fs.rmSync(outputDir, { recursive: true, force: true });
   }

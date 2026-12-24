@@ -1,26 +1,12 @@
-import {
-  CAPABILITY_TIER_RANK,
-  DEFAULT_CAPABILITY_TIER,
-  EFFORT_ESCALATION,
-} from "./catalog.ts";
+import { CAPABILITY_TIER_RANK, DEFAULT_CAPABILITY_TIER, EFFORT_ESCALATION } from "./catalog.ts";
 import type { EffectiveSwitches } from "./switches.ts";
 import type { Rejection, StageExecutionConfig } from "./types.ts";
 
 /** The variable of the provider's circuit breaker when it is on. */
-export function activeBreaker(
-  provider: string,
-  switches: EffectiveSwitches,
-): string | undefined {
+export function activeBreaker(provider: string, switches: EffectiveSwitches): string | undefined {
   switch (provider) {
     case "anthropic":
-      return switches.anthropicProviderDisabled
-        ? "ANTHROPIC_PROVIDER_DISABLED"
-        : undefined;
-    case "openai":
-    case "openai-compatible":
-      return switches.openaiProviderDisabled
-        ? "OPENAI_PROVIDER_DISABLED"
-        : undefined;
+      return switches.anthropicProviderDisabled ? "ANTHROPIC_PROVIDER_DISABLED" : undefined;
     default:
       return undefined;
   }
@@ -35,10 +21,7 @@ export function validateStageEscalation(
   stageConfig: StageExecutionConfig,
   rejections: Rejection[],
 ): void {
-  if (
-    stageConfig.effort !== undefined &&
-    !EFFORT_ESCALATION.includes(stageConfig.effort)
-  ) {
+  if (stageConfig.effort !== undefined && !EFFORT_ESCALATION.includes(stageConfig.effort)) {
     rejections.push({
       path: `stages.${stageId}.effort`,
       message: `Invalid effort "${stageConfig.effort}"`,
@@ -53,10 +36,7 @@ export function validateStageEscalation(
       code: "invalid-escalation-tier",
     });
   }
-  if (
-    stageConfig.escalateOn !== undefined &&
-    stageConfig.escalateOn.length === 0
-  ) {
+  if (stageConfig.escalateOn !== undefined && stageConfig.escalateOn.length === 0) {
     rejections.push({
       path: `stages.${stageId}.escalateOn`,
       message: "escalateOn triggers list should omit empty arrays",

@@ -22,8 +22,7 @@ const RULE_FILES = {
   "python/lang/correctness/useless-comparison.yaml": "rules: []\n",
   "generic/nginx/security/request-host-used.yaml": "rules: []\n",
   "generic/secrets/security/detected-token.yaml": "rules: []\n",
-  "yaml/github-actions/security/github-actions-mutable-action-tag.yaml":
-    "rules: []\n",
+  "yaml/github-actions/security/github-actions-mutable-action-tag.yaml": "rules: []\n",
   "yaml/github-actions/security/run-shell-injection.yaml": "rules: []\n",
 };
 
@@ -82,13 +81,7 @@ function makeRulesRepository(dir) {
 }
 
 /** Run the action's script against a fake Opengrep that answers with `body`. */
-function runScan({
-  body = report(),
-  exitCode = 0,
-  env = {},
-  slow,
-  tracked = [],
-} = {}) {
+function runScan({ body = report(), exitCode = 0, env = {}, slow, tracked = [] } = {}) {
   const dir = makeTemporaryDirectory("scan-code-");
   const at = (name) => path.join(dir, name);
   for (const name of ["bin", "temp", "workspace"]) fs.mkdirSync(at(name));
@@ -158,8 +151,7 @@ done
       ...env,
     },
   });
-  const read = (name) =>
-    fs.existsSync(at(name)) ? fs.readFileSync(at(name), "utf8") : null;
+  const read = (name) => (fs.existsSync(at(name)) ? fs.readFileSync(at(name), "utf8") : null);
   return {
     status: result.status,
     log: `${result.stdout}${result.stderr}`,
@@ -169,9 +161,7 @@ done
     downloads: read("downloads") ?? "",
     rules: read("rules")?.trim().split("\n"),
     workspace: at("workspace"),
-    leftovers: fs
-      .readdirSync(at("temp"))
-      .filter((name) => name !== "ci-workflows"),
+    leftovers: fs.readdirSync(at("temp")).filter((name) => name !== "ci-workflows"),
   };
 }
 
@@ -179,9 +169,7 @@ function selectedRulesDigest(repository, commit) {
   const script = fs.readFileSync(path.join(ACTION_DIR, "scan.sh"), "utf8");
   const block = /^rule_files=\(\n([\s\S]*?)\n\)$/mu.exec(script);
   assert.ok(block, "scan.sh lists its rule files in rule_files=(...)");
-  const paths = block[1]
-    .split("\n")
-    .map((line) => line.trim().replace(/^'(.*)'$/u, "$1"));
+  const paths = block[1].split("\n").map((line) => line.trim().replace(/^'(.*)'$/u, "$1"));
   return sha256(
     execFileSync("git", [
       "-C",
@@ -231,10 +219,7 @@ test("findings pass, and the summary names each rule and place without any code"
     run.summary,
     /^\| ERROR \| HIGH \| `python\.lang\.security\.audit\.eval-detected` \| \[`src\/a\\\|b c\.ts:3`\]\(https:\/\/github\.com\/owner\/private\/blob\/a{40}\/src\/a%7Cb%20c\.ts#L3\) \|\n\| WARNING \| LOW \| `python\.lang\.security\.audit\.eval-detected` \| \[`src\/app\.py:7`\]/mu,
   );
-  assert.match(
-    run.summary,
-    /1 file could only be read in part[\s\S]*`deploy\.sh`/u,
-  );
+  assert.match(run.summary, /1 file could only be read in part[\s\S]*`deploy\.sh`/u);
   assert.deepEqual(run.leftovers, [], "the report holds source code");
 });
 
@@ -324,14 +309,9 @@ test("the action pins Opengrep and the rules by version and checksum", () => {
 });
 
 test("the weekly scan reads all history with read-only access and uploads nothing", () => {
-  const file = path.join(
-    ROOT,
-    ".github/workflows/maintenance-scan-secrets-and-code.yml",
-  );
+  const file = path.join(ROOT, ".github/workflows/maintenance-scan-secrets-and-code.yml");
   const workflow = parseWorkflow(fs.readFileSync(file, "utf8"));
-  assert.deepEqual(Object.keys(workflow.on), ["workflow_call"]);
-  const { inputs } = workflow.on.workflow_call;
-  assert.deepEqual(Object.keys(inputs), ["runner"]);
+  assert.deepEqual(workflow.on, { workflow_call: null });
   assert.deepEqual(workflow.permissions, {});
   const { scan } = workflow.jobs;
   assert.deepEqual(scan.permissions, { contents: "read" });
