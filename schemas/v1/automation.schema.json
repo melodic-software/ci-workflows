@@ -868,7 +868,7 @@
         "checkJsonschemaFiles": { "type": "string" },
         "checkJsonschemaBuiltinSchema": { "type": "string" },
         "maxFileLines": { "$ref": "#/$defs/checkSwitch" },
-        "maxFileLinesMode": { "enum": ["auto", "enforcing", "advisory"] },
+        "maxFileLinesMode": { "enum": ["auto", "enforcing"] },
         "policyRatchets": { "$ref": "#/$defs/checkSwitch" },
         "workflowPolicies": {
           "enum": ["advisory", "enforcing"],
