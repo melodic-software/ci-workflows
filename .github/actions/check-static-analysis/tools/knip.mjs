@@ -488,10 +488,6 @@ function judgeTree(judged, isConfigEdited) {
 
 const isWildcardEntry = (entry) => /[*?[(!]|\{[^}]*\.\.[^}]*\}/u.test(entry.replace(/!$/u, ""));
 
-const hasNamedEntry = ({ entry = [], workspaces = {} }) =>
-  [entry].flat().some((item) => !isWildcardEntry(item)) ||
-  Object.values(workspaces).some(hasNamedEntry);
-
 function withoutNamedEntries({ entry, workspaces, ...config }) {
   return {
     ...config,
@@ -513,18 +509,15 @@ function withoutNamedEntriesIn(rootDir, folder) {
   const contents = KNIP_CONFIG_FILES.flatMap((name) => {
     const file = path.posix.join(folder, name);
     const content = workingFile(rootDir, file);
-    if (!(content instanceof Buffer) || CODE_CONFIG_PATTERN.test(file)) return [];
-    const config = parseJsonConfig(content);
-    return hasNamedEntry(config)
-      ? [{ file, content: JSON.stringify(withoutNamedEntries(config)) }]
+    return content instanceof Buffer && !CODE_CONFIG_PATTERN.test(file)
+      ? [{ file, content: JSON.stringify(withoutNamedEntries(parseJsonConfig(content))) }]
       : [];
   });
   const file = path.posix.join(folder, "package.json");
   const manifest = workingFile(rootDir, file);
   const field = packageField(manifest, "knip");
-  const config = field ? JSON.parse(field) : {};
-  if (!hasNamedEntry(config)) return contents;
-  const settings = JSON.stringify(withoutNamedEntries(config));
+  if (!field) return contents;
+  const settings = JSON.stringify(withoutNamedEntries(JSON.parse(field)));
   return [...contents, { file, content: withKnipField(manifest, settings) }];
 }
 
