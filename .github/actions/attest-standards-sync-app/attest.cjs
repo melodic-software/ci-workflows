@@ -39,6 +39,8 @@ function resolveAttestEnv(env, fail) {
   return resolved;
 }
 
+const byName = (left, right) => left.localeCompare(right);
+
 async function attestStandardsSyncApp({
   github,
   core,
@@ -67,9 +69,7 @@ async function attestStandardsSyncApp({
     fail(`token App slug ${actualSlug} does not equal ${expectedSlug}`);
   }
   if (actualInstallationId !== expectedInstallationId) {
-    fail(
-      `token installation ${actualInstallationId} does not equal ${expectedInstallationId}`,
-    );
+    fail(`token installation ${actualInstallationId} does not equal ${expectedInstallationId}`);
   }
 
   let expected;
@@ -87,10 +87,7 @@ async function attestStandardsSyncApp({
   );
   const expectedSet = new Set();
   for (const repository of expected) {
-    if (
-      typeof repository !== "string" ||
-      !repositoryNamePattern.test(repository)
-    ) {
+    if (typeof repository !== "string" || !repositoryNamePattern.test(repository)) {
       fail(`invalid expected repository: ${String(repository)}`);
     }
     if (expectedSet.has(repository)) {
@@ -99,8 +96,7 @@ async function attestStandardsSyncApp({
     expectedSet.add(repository);
   }
 
-  const base64url = (value) =>
-    Buffer.from(JSON.stringify(value), "utf8").toString("base64url");
+  const base64url = (value) => Buffer.from(JSON.stringify(value), "utf8").toString("base64url");
   const now = Math.floor(Date.now() / 1000);
   const unsignedJwt = `${base64url({ alg: "RS256", typ: "JWT" })}.${base64url({
     iat: now - 60,
@@ -113,9 +109,7 @@ async function attestStandardsSyncApp({
   const normalizedPrivateKey = privateKey.includes("\n")
     ? privateKey
     : privateKey.replace(/\\n/gu, "\n");
-  const jwt = `${unsignedJwt}.${signer
-    .sign(normalizedPrivateKey)
-    .toString("base64url")}`;
+  const jwt = `${unsignedJwt}.${signer.sign(normalizedPrivateKey).toString("base64url")}`;
   core.setSecret(jwt);
 
   const apiUrl = required("GITHUB_API_URL").replace(/\/+$/gu, "");
@@ -139,9 +133,7 @@ async function attestStandardsSyncApp({
     fail(`installation metadata request failed: ${error.message}`);
   }
   if (appResponse.status !== 200) {
-    fail(
-      `installation metadata request failed with HTTP ${appResponse.status}`,
-    );
+    fail(`installation metadata request failed with HTTP ${appResponse.status}`);
   }
   let installation;
   try {
@@ -149,26 +141,24 @@ async function attestStandardsSyncApp({
   } catch (error) {
     fail(`installation metadata response is not valid JSON: ${error.message}`);
   }
-  if (
-    !installation ||
-    typeof installation !== "object" ||
-    Array.isArray(installation)
-  ) {
+  if (!installation || typeof installation !== "object" || Array.isArray(installation)) {
     fail("installation metadata response is malformed");
   }
   if (
     String(installation.id) !== expectedInstallationId ||
     installation.app_slug !== expectedSlug ||
-    installation.repository_selection !== "selected" ||
+    installation.repository_selection !== "all" ||
     installation.target_type !== "Organization" ||
     installation.account?.login !== expectedOwner ||
     installation.suspended_at !== null
   ) {
     fail(
-      "installation metadata does not match the approved active selected-repository App",
+      "installation metadata does not match the approved active App with access to all repositories",
     );
   }
 
+  const archived = new Set();
+  const publicNames = new Set();
   const readRepositorySnapshot = async () => {
     const seenIds = new Set();
     const snapshot = new Set();
@@ -222,6 +212,12 @@ async function attestStandardsSyncApp({
         }
         seenIds.add(id);
         snapshot.add(fullName);
+        if (repository.archived) {
+          archived.add(fullName);
+        }
+        if (repository.visibility === "public") {
+          publicNames.add(fullName);
+        }
       }
       if (snapshot.size > totalCount) {
         fail(`repository pagination exceeded total_count on page ${page}`);
@@ -233,7 +229,7 @@ async function attestStandardsSyncApp({
         fail(`repository page ${page} is incomplete`);
       }
     }
-    return [...snapshot].sort();
+    return [...snapshot].sort(byName);
   };
 
   const firstSnapshot = await readRepositorySnapshot();
@@ -242,26 +238,20 @@ async function attestStandardsSyncApp({
     fail("repository access changed between consecutive observations");
   }
   const actualSet = new Set(secondSnapshot);
-  const missing = [...expectedSet]
-    .filter((repository) => !actualSet.has(repository))
-    .sort();
-  const excess = secondSnapshot.filter(
-    (repository) => !expectedSet.has(repository),
-  );
+  const missing = [...expectedSet].filter((repository) => !actualSet.has(repository)).sort(byName);
+  const excess = secondSnapshot.filter((repository) => !expectedSet.has(repository));
   const trustRoots = required("TRUST_ROOT_REPOSITORIES")
     .split(",")
     .map((name) => name.trim());
-  const reachableTrustRoots = excess.filter((repository) =>
-    trustRoots.includes(repository),
-  );
+  const reachableTrustRoots = excess.filter((repository) => trustRoots.includes(repository));
   if (reachableTrustRoots.length > 0) {
     fail(
-      `trust root ${reachableTrustRoots.join(", ")} is selected on installation ${expectedInstallationId}; remove it under Repository access before any sync runs`,
+      `trust root ${reachableTrustRoots.join(", ")} is reachable on installation ${expectedInstallationId} but is no manifest target; restore its manifest entry before any sync runs`,
     );
   }
   const sourceRepository = required("SOURCE_REPOSITORY");
-  const overGranted = excess.filter(
-    (repository) => repository !== sourceRepository,
+  const untargeted = excess.filter(
+    (repository) => repository !== sourceRepository && !archived.has(repository),
   );
   core.setOutput("unreachable-repositories", JSON.stringify(missing));
   if (missing.length > 0) {
@@ -269,17 +259,16 @@ async function attestStandardsSyncApp({
       `Standards sync App cannot reach manifest targets ${missing.join(", ")}; their sync jobs will fail.`,
     );
   }
-  if (overGranted.length > 0) {
+  if (untargeted.length > 0) {
+    const named = untargeted.filter((repository) => publicNames.has(repository));
+    const hidden = untargeted.length - named.length;
+    const list = [...named, ...(hidden > 0 ? [`${hidden} not public`] : [])].join(", ");
     core.warning(
-      `Standards sync App over-grant: ${overGranted.join(", ")} selected on installation ${expectedInstallationId} but not manifest targets. Remove them under Repository access.`,
+      `Active repositories without shared files: ${list}. Add each one to the sync manifest.`,
     );
   }
-  const sourceNote =
-    overGranted.length < excess.length
-      ? `; sync source ${sourceRepository} selected as expected`
-      : "";
   core.info(
-    `Attested ${expectedSet.size - missing.length} of ${expectedSet.size} manifest targets for ${expectedSlug} (${overGranted.length} over-granted${sourceNote}).`,
+    `Attested ${expectedSet.size - missing.length} of ${expectedSet.size} manifest targets for ${expectedSlug} (active repositories outside the manifest: ${untargeted.length}).`,
   );
 }
 

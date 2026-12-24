@@ -16,7 +16,12 @@ const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const privateKeyPem = privateKey.export({ type: "pkcs8", format: "pem" });
 
 function repositoryEntry(fullName, id) {
-  return { id, full_name: fullName, owner: { login: "melodic-software" } };
+  return {
+    id,
+    full_name: fullName,
+    owner: { login: "melodic-software" },
+    visibility: "public",
+  };
 }
 
 function repository(name, id) {
@@ -123,7 +128,7 @@ async function runAttestation({
           ? {
               id: 144867070,
               app_slug: "melodic-standards-sync",
-              repository_selection: "selected",
+              repository_selection: "all",
               target_type: "Organization",
               account: { login: "melodic-software" },
               suspended_at: null,
@@ -205,7 +210,7 @@ test("attests JWT metadata and one exact repository page", async () => {
   assert.equal(result.secrets.length, 1, "derived JWT must be masked");
   assert.equal(result.secrets[0], jwt);
   assert.deepEqual(result.info, [
-    "Attested 2 of 2 manifest targets for melodic-standards-sync (0 over-granted).",
+    "Attested 2 of 2 manifest targets for melodic-standards-sync (active repositories outside the manifest: 0).",
   ]);
   assert.deepEqual(JSON.parse(result.outputs["unreachable-repositories"]), []);
   assert.deepEqual(result.warnings, []);
@@ -225,7 +230,7 @@ test("a manifest target the App cannot reach is reported unreachable, not a fail
   );
 });
 
-test("an extra selected repository is an over-grant finding, not a failed attestation", async () => {
+test("an active repository that is no target gives a warning, not a failed attestation", async () => {
   const result = await runAttestation({
     pages: pageOf(
       repository("repository-1", 1),
@@ -237,11 +242,27 @@ test("an extra selected repository is an over-grant finding, not a failed attest
   assert.equal(result.warnings.length, 1);
   assert.match(
     result.warnings[0],
-    /over-grant: melodic-software\/excess selected on installation 144867070/u,
+    /without shared files: melodic-software\/excess\. Add each one/u,
   );
 });
 
-test("an over-grant that reaches azure-iac fails the whole attestation", async () => {
+test("the warning counts a repository that is not public and never names it", async () => {
+  const result = await runAttestation({
+    pages: pageOf(
+      repository("repository-1", 1),
+      repository("repository-2", 2),
+      repository("excess", 3),
+      { ...repository("secret-game", 4), visibility: "private" },
+      { ...repository("unknown-state", 5), visibility: undefined },
+    ),
+  });
+  assert.deepEqual(result.warnings, [
+    "Active repositories without shared files: melodic-software/excess, 2 not public. Add each one to the sync manifest.",
+  ]);
+  assert.doesNotMatch(JSON.stringify([result.info, result.outputs]), /secret-game|unknown-state/u);
+});
+
+test("a trust root that is no target fails the whole attestation", async () => {
   await assert.rejects(
     runAttestation({
       pages: pageOf(
@@ -250,7 +271,7 @@ test("an over-grant that reaches azure-iac fails the whole attestation", async (
         repository("azure-iac", 3),
       ),
     }),
-    /trust root melodic-software\/azure-iac is selected on installation 144867070/u,
+    /trust root melodic-software\/azure-iac is reachable on installation 144867070/u,
   );
 });
 
@@ -296,18 +317,19 @@ test("OPTIONS_JSON populates attestation policy and rejects invalid payloads", a
   );
 });
 
-test("the selected sync source is expected access, not an over-grant", async () => {
+test("the sync source and an archived repository give no warning", async () => {
   const result = await runAttestation({
     pages: pageOf(
       repository("repository-1", 1),
       repository("repository-2", 2),
       repository("standards", 3),
+      { ...repository("old", 4), archived: true },
     ),
   });
   assert.deepEqual(JSON.parse(result.outputs["unreachable-repositories"]), []);
   assert.deepEqual(result.warnings, []);
   assert.deepEqual(result.info, [
-    "Attested 2 of 2 manifest targets for melodic-standards-sync (0 over-granted; sync source melodic-software/standards selected as expected).",
+    "Attested 2 of 2 manifest targets for melodic-standards-sync (active repositories outside the manifest: 0).",
   ]);
 });
 
@@ -321,11 +343,11 @@ test("a trust root fails the attestation even as the sync source", async () => {
         repository("azure-iac", 3),
       ),
     }),
-    /trust root melodic-software\/azure-iac is selected on installation 144867070/u,
+    /trust root melodic-software\/azure-iac is reachable on installation 144867070/u,
   );
 });
 
-test("excess beside the sync source is still an over-grant", async () => {
+test("an active repository beside the sync source still gives a warning", async () => {
   const result = await runAttestation({
     pages: pageOf(
       repository("repository-1", 1),
@@ -337,15 +359,15 @@ test("excess beside the sync source is still an over-grant", async () => {
   assert.equal(result.warnings.length, 1);
   assert.match(
     result.warnings[0],
-    /over-grant: melodic-software\/excess selected on installation 144867070/u,
+    /without shared files: melodic-software\/excess\. Add each one/u,
   );
   assert.doesNotMatch(result.warnings[0], /melodic-software\/standards/u);
   assert.deepEqual(result.info, [
-    "Attested 2 of 2 manifest targets for melodic-standards-sync (1 over-granted; sync source melodic-software/standards selected as expected).",
+    "Attested 2 of 2 manifest targets for melodic-standards-sync (active repositories outside the manifest: 1).",
   ]);
 });
 
-test("equal-count access with one swap reports both the unreachable target and the over-grant", async () => {
+test("equal-count access with one swap reports both the unreachable target and the other repository", async () => {
   const result = await runAttestation({
     pages: pageOf(repository("repository-1", 1), repository("excess", 2)),
   });
@@ -354,7 +376,9 @@ test("equal-count access with one swap reports both the unreachable target and t
   ]);
   assert.equal(result.warnings.length, 2);
   assert.ok(
-    result.warnings.some((message) => /over-grant: melodic-software\/excess/u.test(message)),
+    result.warnings.some((message) =>
+      /without shared files: melodic-software\/excess/u.test(message),
+    ),
   );
 });
 
@@ -375,7 +399,7 @@ test("paginates past the manifest size when the App holds more repositories", as
   assert.equal(result.calls.length, 4, "two pages read twice");
   assert.deepEqual(JSON.parse(result.outputs["unreachable-repositories"]), []);
   assert.equal(result.warnings.length, 1, "one annotation for every excess repository");
-  assert.match(result.warnings[0], /extra-1, .*extra-99 selected/u);
+  assert.match(result.warnings[0], /extra-1, .*extra-99\./u);
 });
 
 test("paginates a full exact repository set", async () => {
@@ -450,8 +474,8 @@ for (const [name, options, pattern] of [
     /invalid expected repository/u,
   ],
   [
-    "all-repositories installation",
-    { installation: { repository_selection: "all" } },
+    "selected-repositories installation",
+    { installation: { repository_selection: "selected" } },
     /metadata does not match/u,
   ],
   ["wrong metadata installation", { installation: { id: 1 } }, /metadata does not match/u],
