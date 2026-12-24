@@ -7,10 +7,12 @@ import { test } from "node:test";
 
 import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
+import { YAMLLINT } from "./tools/yamllint.mjs";
 
 const RUN_PATH = path.join(import.meta.dirname, "run.mjs");
 const RATCHETS = ".github/static-analysis-ratchets.json";
 const FINDS_ONE_PER_FILE = `#!/usr/bin/env bash
+[[ "$1" == --version ]] && echo "yamllint ${YAMLLINT.version}" && exit 0
 while [[ "$1" != -- ]]; do shift; done
 shift
 printf '%s:1:1: [error] planted violation (planted)\\n' "$@"
