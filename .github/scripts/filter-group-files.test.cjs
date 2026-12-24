@@ -150,6 +150,21 @@ for (const group of ["go", "dotnet", "lua", "psscriptanalyzer"]) {
   });
 }
 
+test("a change to a jq module of the zizmor action starts the audit of the public callers", () => {
+  const action = ".github/actions/zizmor";
+  const includes = read(`${action}/annotations.jq`).matchAll(
+    /^include\s"([^"]+)" \{"search": "([^"]+)"\};$/gmu,
+  );
+  const modules = [...includes].map(([, name, folder]) => path.join(action, folder, `${name}.jq`));
+  assert.notDeepEqual(modules, []);
+  const gated = { groups: ["zizmor-fleet"], filters: [jobFilters] };
+  assert.deepEqual(
+    modules.filter((file) => groupsSkippedBy(file, gated).length > 0),
+    [],
+    `A change to these files skips the audit of the public callers. Fix: add each file to the zizmor-fleet group under \`filters\` in ${gate}. Not a fix: leaving a file out of this test.`,
+  );
+});
+
 test("a Lua file in any folder starts the contract tests", () => {
   const { "scope-outputs": scopeOutputs } = JSON.parse(
     jobs["ci-status"].steps.find(({ id }) => id === "report").with["options-json"],

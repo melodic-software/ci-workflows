@@ -108,6 +108,7 @@ jobs:
               .github/actions/detect-dead-suppressions/**
               .github/actions/zizmor/**
               .github/actions/_shared/install-release.sh
+              .github/actions/_shared/workflow-command.jq
               .github/actions/download-standards/**
               .github/workflows/pr-audit-workflows.yml
             lua:
