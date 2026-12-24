@@ -85,3 +85,27 @@ test("a reference that people see only as code, or not at all, closes nothing", 
   }
   assert.deepEqual(extractClosingIssueNumbers("`a\nb` Closes #7 `c`"), ["#7"]);
 });
+
+test("only a fence at the start of a line hides a heading", () => {
+  const body = "## Summary\nUse ``` here.\n## Fix\n`a` and ``` there.\n## Related\n~~~\n## Fenced";
+  assert.deepEqual(
+    [...parsePrTemplateSections(body)],
+    [
+      ["Summary", "Use ``` here."],
+      ["Fix", "`a` and ``` there."],
+      ["Related", ""],
+    ],
+  );
+});
+
+test("a fence in an HTML block hides its headings and closing references, but not the text around it", () => {
+  const body =
+    "## Summary\n<details>\nkept\n```\n## Fix\nCloses #9\n<!-- a\n```\nCloses #9 -->\nlast\n</details>";
+  assert.deepEqual(
+    [...parsePrTemplateSections(body)],
+    [["Summary", "<details>\nkept\n\nlast\n</details>"]],
+  );
+  assert.deepEqual(extractClosingIssueNumbers(body), []);
+  const fenceInComment = "<div>\n<!--\n```\n-->\n## Fix\ntext";
+  assert.deepEqual([...parsePrTemplateSections(fenceInComment)], [["Fix", "text"]]);
+});

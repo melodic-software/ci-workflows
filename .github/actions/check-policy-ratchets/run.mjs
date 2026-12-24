@@ -5,6 +5,7 @@ import process from "node:process";
 
 import { summarizePolicyRatchets } from "#automation-core/checks";
 
+import { writeError, writeLog } from "../check-static-analysis/tools/step-log.mjs";
 import { qualifyBaseRef } from "./base-ref.mjs";
 
 const ENGINE = "components/policy-ratchets/check-policy-ratchets.mjs";
@@ -79,31 +80,25 @@ function appendToFile(file, text) {
   if (file) appendFileSync(file, `${text}\n`, "utf8");
 }
 
-function oneLine(text) {
-  return text.replaceAll(/[\r\n]/gu, " ");
-}
-
 function formatFinding({ file, line, rule, message }) {
   const location = line ? `${file}:${String(line)}` : file;
-  return oneLine(`${location}: [${rule}] ${message}`);
+  return `${location}: [${rule}] ${message}`;
 }
 
-function writeLog(report, hasBase) {
+function writeReport(report, hasBase) {
   for (const finding of report.blockingFindings) {
-    process.stderr.write(`[error] ${formatFinding(finding)}\n`);
+    writeError(`[error] ${formatFinding(finding)}`);
   }
   for (const finding of report.advisoryFindings) {
-    process.stdout.write(`[advisory] ${formatFinding(finding)}\n`);
+    writeLog(`[advisory] ${formatFinding(finding)}`);
   }
   if (report.configWarning) {
-    process.stdout.write(`::warning::policy-ratchets: ${oneLine(report.configWarning)}\n`);
+    writeLog(`::warning::policy-ratchets: ${report.configWarning}`);
   }
   const scope = hasBase ? ", blocking on findings under these or the head settings" : "";
-  process.stdout.write(
-    `policy-ratchets: ratchet settings from ${oneLine(report.configSource)}${scope}\n`,
-  );
-  process.stdout.write(
-    `policy-ratchets (${report.mode}): ${String(report.blockingFindings.length)} blocking, ${String(report.advisoryFindings.length)} advisory.\n`,
+  writeLog(`policy-ratchets: ratchet settings from ${report.configSource}${scope}`);
+  writeLog(
+    `policy-ratchets (${report.mode}): ${String(report.blockingFindings.length)} blocking, ${String(report.advisoryFindings.length)} advisory.`,
   );
 }
 
@@ -117,8 +112,11 @@ function checkPolicyRatchets(env) {
     mutationReport: report.mutationReport,
   });
   appendToFile(env.GITHUB_STEP_SUMMARY, summaryMarkdown);
-  appendToFile(env.GITHUB_OUTPUT, `config-source=${oneLine(report.configSource)}`);
-  writeLog(report, Boolean(env.BASE_REF));
+  appendToFile(
+    env.GITHUB_OUTPUT,
+    `config-source=${report.configSource.replaceAll(/[\r\n]+/gu, " ")}`,
+  );
+  writeReport(report, Boolean(env.BASE_REF));
   return report.ok;
 }
 
@@ -126,7 +124,7 @@ let isPassing = false;
 try {
   isPassing = checkPolicyRatchets(process.env);
 } catch (error) {
-  process.stderr.write(`::error::policy-ratchets: ${oneLine(error.message)}\n`);
+  writeError(`::error::policy-ratchets: ${error.message}`);
 }
 appendToFile(process.env.GITHUB_OUTPUT, `outcome=${isPassing ? "success" : "failure"}`);
 process.exitCode = isPassing ? 0 : 1;
