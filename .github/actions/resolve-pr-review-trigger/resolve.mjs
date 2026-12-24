@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+
 import {
   isTrustedAccount,
   loadTrustedList,
@@ -46,15 +47,12 @@ const POSITIVE_INT_RE = /^[1-9][0-9]*$/u;
 
 function hasHoldLabel(labels) {
   if (!Array.isArray(labels)) return false;
-  return labels.some(
-    (label) => String(label?.name ?? "").toLowerCase() === HOLD_LABEL,
-  );
+  return labels.some((label) => String(label?.name ?? "").toLowerCase() === HOLD_LABEL);
 }
 
 function isSameRepository(pr, repository, repositoryId) {
   const sameRepoName = pr?.head?.repo?.full_name === repository;
-  const sameRepoId =
-    !repositoryId || String(pr?.head?.repo?.id ?? "") === String(repositoryId);
+  const sameRepoId = !repositoryId || String(pr?.head?.repo?.id ?? "") === String(repositoryId);
   return sameRepoName && sameRepoId;
 }
 
@@ -99,9 +97,7 @@ function findUntrusted(pr, sender, trustedIds) {
     association: pr.author_association,
   };
   const accounts =
-    sender?.id === author.id
-      ? [author]
-      : [author, { role: "sender", id: sender?.id }];
+    sender?.id === author.id ? [author] : [author, { role: "sender", id: sender?.id }];
   return accounts.find((account) => !isTrustedAccount(account, trustedIds));
 }
 
@@ -204,10 +200,7 @@ export function evaluateReviewTrigger(options) {
   ) {
     return { proceed: false, reason: "pull-request-target-dependabot-only" };
   }
-  if (
-    eventName === "pull_request_target" &&
-    (defaultBranch === "" || baseRef !== defaultBranch)
-  ) {
+  if (eventName === "pull_request_target" && (defaultBranch === "" || baseRef !== defaultBranch)) {
     return { proceed: false, reason: "pull-request-target-non-default-base" };
   }
 
@@ -278,9 +271,7 @@ async function fetchPullRequest({ request, repository, prNumber }) {
 
 function writeOutputs(values, outputFile) {
   if (!outputFile) return;
-  const lines = Object.entries(values).map(
-    ([key, value]) => `${key}=${String(value ?? "")}`,
-  );
+  const lines = Object.entries(values).map(([key, value]) => `${key}=${String(value ?? "")}`);
   appendFileSync(outputFile, `${lines.join("\n")}\n`, "utf8");
 }
 
@@ -297,9 +288,7 @@ function writeStopOutputs(reason, outputFile) {
 }
 
 const readTrustedIds = (eventName, env) =>
-  eventName === "workflow_dispatch"
-    ? new Set()
-    : loadTrustedList(trustedListPath(env)).ids;
+  eventName === "workflow_dispatch" ? new Set() : loadTrustedList(trustedListPath(env)).ids;
 
 function warnUntrusted({ reason, accountId }) {
   if (!reason.startsWith("untrusted-")) return;

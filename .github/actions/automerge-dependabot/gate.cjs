@@ -18,18 +18,11 @@ const PACKAGE_ECOSYSTEMS = new Set([
   "go_modules",
   "docker",
 ]);
-const UPDATE_TYPES = new Set([
-  "version-update:semver-patch",
-  "version-update:semver-minor",
-]);
+const UPDATE_TYPES = new Set(["version-update:semver-patch", "version-update:semver-minor"]);
 const LANE_AUTHOR = "github-actions[bot]";
 const AUTOMATION_VERDICT_MARKER = "<!-- automation-review-pull-request -->";
-const AUTOMATION_VERDICT_META_RE =
-  /^<!-- automation-review-pull-request:v1 ([^\n]+) -->$/u;
-const PRE_AI_PROVENANCES = new Set([
-  "automation-off-deterministic",
-  "degraded-deterministic",
-]);
+const AUTOMATION_VERDICT_META_RE = /^<!-- automation-review-pull-request:v1 ([^\n]+) -->$/u;
+const PRE_AI_PROVENANCES = new Set(["automation-off-deterministic", "degraded-deterministic"]);
 const TRUST_TIER_ORDER = ["own", "platform", "ecosystem"];
 
 const globToRegExp = (glob) =>
@@ -68,12 +61,8 @@ function metadataMismatch(pr, updates) {
   const claims = [
     /\bbump (\S+) from (\S+) to (\S+)/iu.exec(String(pr.title ?? "")),
     ...body.matchAll(/^Updates `([^`]+)` from (\S+) to (\S+)\s*$/gmu),
-    ...body.matchAll(
-      /^Updated \[([^\]]+)\]\([^)]*\) from (\S+) to (\S+)\.\s*$/gmu,
-    ),
-    ...body.matchAll(
-      /^\| \[([^\]]+)\]\([^)]*\) \| `([^`]+)` \| `([^`]+)` \|\s*$/gmu,
-    ),
+    ...body.matchAll(/^Updated \[([^\]]+)\]\([^)]*\) from (\S+) to (\S+)\.\s*$/gmu),
+    ...body.matchAll(/^\| \[([^\]]+)\]\([^)]*\) \| `([^`]+)` \| `([^`]+)` \|\s*$/gmu),
   ].filter(Boolean);
   const claimed = new Set(claims.map((m) => `${m[1]} from ${m[2]} to ${m[3]}`));
   const actual = new Set();
@@ -81,13 +70,10 @@ function metadataMismatch(pr, updates) {
     if (!update?.prevVersion || !update?.newVersion) {
       return `${update?.dependencyName} has no from or to version in the metadata`;
     }
-    actual.add(
-      `${update.dependencyName} from ${update.prevVersion} to ${update.newVersion}`,
-    );
+    actual.add(`${update.dependencyName} from ${update.prevVersion} to ${update.newVersion}`);
   }
   for (const entry of actual) {
-    if (!claimed.has(entry))
-      return `the title, table and Updates lines do not name ${entry}`;
+    if (!claimed.has(entry)) return `the title, table and Updates lines do not name ${entry}`;
   }
   for (const entry of claimed) {
     if (!actual.has(entry))
@@ -136,11 +122,11 @@ function standardsNamed(sourceControl) {
 
 function readStandardsPolicy(env) {
   try {
-    const checkout = execFileSync(
-      "bash",
-      [path.join(DOWNLOAD_STANDARDS, "checkout.sh")],
-      { env, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },
-    ).trim();
+    const checkout = execFileSync("bash", [path.join(DOWNLOAD_STANDARDS, "checkout.sh")], {
+      env,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "inherit"],
+    }).trim();
     return {
       text: fs.readFileSync(path.join(checkout, STANDARDS_POLICY_PATH), "utf8"),
     };
@@ -153,11 +139,9 @@ function readStandardsPolicy(env) {
 
 const DEFAULT_PUBLISHER_ALLOWLIST = ["actions/*", "github/*", "anthropics/*"];
 
-const isObject = (value) =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
+const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const isGlobList = (value) =>
-  Array.isArray(value) &&
-  value.every((entry) => typeof entry === "string" && entry.length > 0);
+  Array.isArray(value) && value.every((entry) => typeof entry === "string" && entry.length > 0);
 const isStringList = (value) =>
   Array.isArray(value) && value.every((entry) => typeof entry === "string");
 
@@ -177,10 +161,7 @@ const POLICY_ECOSYSTEM_BY_METADATA = {
 };
 
 function normalizePolicyEcosystem(ecosystem) {
-  return (
-    POLICY_ECOSYSTEM_BY_METADATA[String(ecosystem ?? "")] ??
-    String(ecosystem ?? "")
-  );
+  return POLICY_ECOSYSTEM_BY_METADATA[String(ecosystem ?? "")] ?? String(ecosystem ?? "");
 }
 
 function isValidTrustTiers(trustTiers) {
@@ -217,9 +198,7 @@ function resolveReviewOnly(inputs, policyReviewOnly, repository) {
   const callerReviewOnly = parseJson(inputs.reviewOnly);
   if (!Array.isArray(callerReviewOnly)) return inputs.reviewOnly;
   const scoped = policyReviewOnly
-    .filter(
-      (entry) => entry.repository.toLowerCase() === repository.toLowerCase(),
-    )
+    .filter((entry) => entry.repository.toLowerCase() === repository.toLowerCase())
     .map((entry) => entry.dependency);
   return JSON.stringify([...new Set([...callerReviewOnly, ...scoped])]);
 }
@@ -239,11 +218,7 @@ function resolvePolicyInputs(inputs, policyText, repository) {
     );
 
   if (isObject(policy?.trustTiers)) {
-    if (
-      !isValidTrustTiers(policy.trustTiers) ||
-      !isGlobList(ecosystems) ||
-      !validReviewOnly
-    ) {
+    if (!isValidTrustTiers(policy.trustTiers) || !isGlobList(ecosystems) || !validReviewOnly) {
       return {
         failure: `the standards ${STANDARDS_POLICY_PATH} is not a readable dependabot policy (trustTiers, autoMerge.ecosystems, reviewOnly)`,
       };
@@ -253,9 +228,7 @@ function resolvePolicyInputs(inputs, policyText, repository) {
       (tierName) => trustTiers[tierName].ecosystems["github-actions"] ?? [],
     );
     const ownGlobs = Object.values(trustTiers.own.ecosystems).flat();
-    const usePolicySsot = isEmptyOrLegacyDefaultAllowlist(
-      inputs.publisherAllowlist,
-    );
+    const usePolicySsot = isEmptyOrLegacyDefaultAllowlist(inputs.publisherAllowlist);
     const resolved = {
       ...inputs,
       policyVersion: 3,
@@ -296,9 +269,7 @@ function resolvePolicyInputs(inputs, policyText, repository) {
     const auto = Object.keys(publishers).filter(
       (publisher) => publishers[publisher]?.tier === "auto",
     );
-    resolved.publisherAllowlist = JSON.stringify([
-      ...new Set([...auto, ...tracks.flat()]),
-    ]);
+    resolved.publisherAllowlist = JSON.stringify([...new Set([...auto, ...tracks.flat()])]);
   }
   return { inputs: resolved };
 }
@@ -404,14 +375,7 @@ function evaluateV3Update({
   return `${name} is a ${tierName} update requiring human review`;
 }
 
-function evaluateV2Update({
-  update,
-  inputs,
-  reviewOnly,
-  allowlist,
-  own,
-  packageAutoMerge,
-}) {
+function evaluateV2Update({ update, inputs, reviewOnly, allowlist, own, packageAutoMerge }) {
   const name = String(update?.dependencyName ?? "");
   const ecosystem = update?.packageEcosystem;
   const canonicalEco = normalizePolicyEcosystem(ecosystem);
@@ -427,8 +391,7 @@ function evaluateV2Update({
   } else if (!packageAutoMerge) {
     return `${name} is a package update and this repository turned package auto-merge off`;
   }
-  if (!UPDATE_TYPES.has(update?.updateType))
-    return `${name} is not a patch or minor update`;
+  if (!UPDATE_TYPES.has(update?.updateType)) return `${name} is not a patch or minor update`;
   if (
     breaksBelowOne(
       update,
@@ -442,8 +405,7 @@ function evaluateV2Update({
 
 async function gateFailure({ pr, updates, listCommits, listComments, inputs }) {
   if (pr?.user?.id !== DEPENDABOT_ID) return "the PR author is not Dependabot";
-  if (!Array.isArray(updates) || updates.length === 0)
-    return "no updated dependencies";
+  if (!Array.isArray(updates) || updates.length === 0) return "no updated dependencies";
   const reviewOnly = parseJson(inputs.reviewOnly);
   if (!isStringList(reviewOnly)) {
     return "the review-only-dependencies input is not a JSON array of names";
@@ -514,8 +476,7 @@ function calculateUpdateType(previous, next) {
   const from = previous.replace("v", "").split(".");
   const to = next.replace("v", "").split(".");
   if (from[0] !== to[0]) return "version-update:semver-major";
-  if (from.length < 2 || to.length < 2 || from[1] !== to[1])
-    return "version-update:semver-minor";
+  if (from.length < 2 || to.length < 2 || from[1] !== to[1]) return "version-update:semver-minor";
   return "version-update:semver-patch";
 }
 
@@ -559,9 +520,7 @@ function parseCommitMetadata(message, branch) {
   }
   if (entries.length === 0) return null;
   const linked = new Map();
-  for (const line of text.matchAll(
-    /^Updates `(\S+)` (?:from (\S+) )?to (\S+)$/gmu,
-  )) {
+  for (const line of text.matchAll(/^Updates `(\S+)` (?:from (\S+) )?to (\S+)$/gmu)) {
     linked.set(line[1], [
       ...(linked.get(line[1]) ?? []),
       { prevVersion: line[2] ?? "", newVersion: line[3] },
@@ -578,17 +537,12 @@ function parseCommitMetadata(message, branch) {
     seen.set(name, nth + 1);
     const link = linked.get(name)?.[nth];
     const prevVersion =
-      link?.prevVersion ||
-      sentences.get(name)?.from ||
-      (index === 0 ? (bump?.[1] ?? "") : "");
+      link?.prevVersion || sentences.get(name)?.from || (index === 0 ? (bump?.[1] ?? "") : "");
     const newVersion =
-      entry["dependency-version"] ||
-      link?.newVersion ||
-      (index === 0 ? (bump?.[2] ?? "") : "");
+      entry["dependency-version"] || link?.newVersion || (index === 0 ? (bump?.[2] ?? "") : "");
     updates.push({
       dependencyName: name,
-      updateType:
-        entry["update-type"] || calculateUpdateType(prevVersion, newVersion),
+      updateType: entry["update-type"] || calculateUpdateType(prevVersion, newVersion),
       packageEcosystem: ecosystem,
       prevVersion,
       newVersion,
@@ -666,9 +620,7 @@ async function applyGateOutcome({ github, context, core, pr, reason }) {
         merge_method: "squash",
         sha: pr.head.sha,
       });
-      core.info(
-        `Squash-merged #${pr.number} at ${pr.head.sha} directly (PR is in clean status).`,
-      );
+      core.info(`Squash-merged #${pr.number} at ${pr.head.sha} directly (PR is in clean status).`);
       return;
     }
     if (!/is in unstable status/iu.test(error.message)) throw error;
@@ -702,15 +654,7 @@ const callerInputs = (env) => ({
   reviewOnly: env.REVIEW_ONLY_DEPENDENCIES,
 });
 
-async function gateAtBase({
-  github,
-  context,
-  pr,
-  env,
-  readStandards,
-  updates,
-  listCommits,
-}) {
+async function gateAtBase({ github, context, pr, env, readStandards, updates, listCommits }) {
   const policy = await readBasePolicy({
     github,
     context,
@@ -736,23 +680,14 @@ async function gateAtBase({
 
 // An armed skip is disarmed: only a push by someone without write access turns auto-merge off:
 // https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/automatically-merging-a-pull-request#about-auto-merge
-async function runEvent({
-  github,
-  context,
-  core,
-  env,
-  readStandards = readStandardsPolicy,
-}) {
+async function runEvent({ github, context, core, env, readStandards = readStandardsPolicy }) {
   const pr = context.payload.pull_request;
   async function eventFailure() {
     if (pr.user?.id !== DEPENDABOT_ID) return "the PR author is not Dependabot";
-    if (env.SENDER_ID !== String(DEPENDABOT_ID))
-      return "this event was not sent by Dependabot";
-    if (env.METADATA_OUTCOME !== "success")
-      return "fetching the Dependabot metadata failed";
+    if (env.SENDER_ID !== String(DEPENDABOT_ID)) return "this event was not sent by Dependabot";
+    if (env.METADATA_OUTCOME !== "success") return "fetching the Dependabot metadata failed";
     const updates = parseJson(env.UPDATED_DEPENDENCIES_JSON || "");
-    if (updates === undefined)
-      return "the Dependabot metadata is not valid JSON";
+    if (updates === undefined) return "the Dependabot metadata is not valid JSON";
     return gateAtBase({
       github,
       context,
@@ -760,8 +695,7 @@ async function runEvent({
       env,
       readStandards,
       updates,
-      listCommits: () =>
-        listPrCommits({ github, context, pullNumber: pr.number }),
+      listCommits: () => listPrCommits({ github, context, pullNumber: pr.number }),
     });
   }
 
@@ -777,10 +711,7 @@ async function resolveTargetPullRequest({ github, context, env }) {
     });
     return data;
   };
-  const explicitNumber = Number.parseInt(
-    String(env.PR_NUMBER ?? "").trim(),
-    10,
-  );
+  const explicitNumber = Number.parseInt(String(env.PR_NUMBER ?? "").trim(), 10);
   if (Number.isInteger(explicitNumber) && explicitNumber > 0) {
     return getPull(explicitNumber);
   }
@@ -814,18 +745,10 @@ async function resolveTargetPullRequest({ github, context, env }) {
   return null;
 }
 
-async function runReviewEvent({
-  github,
-  context,
-  core,
-  env,
-  readStandards = readStandardsPolicy,
-}) {
+async function runReviewEvent({ github, context, core, env, readStandards = readStandardsPolicy }) {
   const pr = await resolveTargetPullRequest({ github, context, env });
   if (pr?.state !== "open" || pr.user?.id !== DEPENDABOT_ID) {
-    core.notice(
-      "Auto-merge review trigger skipped: no matching open Dependabot PR.",
-    );
+    core.notice("Auto-merge review trigger skipped: no matching open Dependabot PR.");
     return;
   }
   const commits = await listPrCommits({
@@ -833,10 +756,7 @@ async function runReviewEvent({
     context,
     pullNumber: pr.number,
   });
-  const updates = parseCommitMetadata(
-    commits.at(-1)?.commit?.message,
-    pr.head?.ref,
-  );
+  const updates = parseCommitMetadata(commits.at(-1)?.commit?.message, pr.head?.ref);
   const reason =
     updates === null
       ? "its head commit carries no readable Dependabot metadata"
