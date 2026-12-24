@@ -1,13 +1,9 @@
 import { createHash } from "node:crypto";
-import process from "node:process";
 
+import { printLine } from "./print-line.mjs";
 import { RESEND, rateLimitLatch, refusedForLimit, SERVER_RETRY_BUDGET_MS } from "./rate-guard.mjs";
 
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-export function printLine(line) {
-  process.stdout.write(`${line}\n`);
-}
 
 export const RESEND_ONCE = Symbol("resend a write once");
 const WRITE_RETRY_DELAY_MS = 3000;

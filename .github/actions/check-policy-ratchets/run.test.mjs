@@ -333,6 +333,37 @@ test("a valid report with a matching exit code gives the verdict", (t) => {
   }
 });
 
+test("the step summary lists each advisory finding, and its message once", (t) => {
+  const root = useTempDir(t);
+  const workspace = usePullRequest(t, {});
+  const summaryOf = (advisoryFindings) => {
+    writeFiles(root, { [ENGINE]: engineThatReports({ advisoryFindings }, 0) });
+    return runAction(t, workspace, { STANDARDS_DIR: root }).summary;
+  };
+  const summary = summaryOf([
+    { ...FINDING, line: 3 },
+    { file: "a\n```\n.mjs", rule: "no-magic-id", message: "name its owner" },
+    { ...FINDING, line: 9 },
+  ]);
+  assert.ok(
+    summary.endsWith(
+      `
+#### Advisory findings: 3
+
+\`\`\`text
+[max-params] too many
+- ${SAMPLE}:3
+- ${SAMPLE}:9
+[no-magic-id] name its owner
+- a \`\`\` .mjs
+\`\`\`
+`,
+    ),
+    summary,
+  );
+  assert.doesNotMatch(summaryOf([]), /Advisory findings/u);
+});
+
 test("a file name with a line break cannot start a workflow command", (t) => {
   const workspace = usePullRequest(t, {
     head: { "a\n::error::x.mjs": OVER_SHARED_LIMIT },

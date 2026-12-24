@@ -310,6 +310,7 @@ export async function fetchPrMetadataAndThreads({ github, context, core, env = p
       commitsCount: pr.commits || 1,
       commitsTruncated: (pr.commits || 0) > 250,
       linkedIssues: closing.linkedIssues,
+      authorKind: isDependabot ? "dependabot" : "not-dependabot",
     }),
     "utf8",
   );

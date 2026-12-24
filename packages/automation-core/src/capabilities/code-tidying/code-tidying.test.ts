@@ -11,8 +11,6 @@ import {
   planTidyTargets,
 } from "./index.ts";
 
-const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..", "..", "..");
-
 test("classifyTidyCandidates safeguards protected public exports", () => {
   const plan = classifyTidyCandidates([
     { kind: "unused-file", path: "src/old.ts", confidence: "high" },
@@ -150,11 +148,10 @@ test("planTidyTargets generalizes area selection with failure circuit breaker an
   assert.ok(evaluated.prBody.split("\n").length <= 40);
   assert.match(evaluated.stickyComment, /<!-- automation-tidy-code -->/);
 
-  const tidyDir = path.join(REPO_ROOT, "packages/automation-core/src/capabilities/code-tidying");
   const manifest = JSON.parse(
-    fs.readFileSync(path.join(tidyDir, "tidy.manifest.json"), "utf8"),
+    fs.readFileSync(path.join(import.meta.dirname, "tidy.manifest.json"), "utf8"),
   ) as { maxBytes: number; capability: string };
   assert.equal(manifest.capability, "code-tidying");
-  assert.ok(fs.statSync(path.join(tidyDir, "tidy.md")).size <= manifest.maxBytes);
-  assert.ok(fs.existsSync(path.join(tidyDir, "tidy.schema.json")));
+  assert.ok(fs.statSync(path.join(import.meta.dirname, "tidy.md")).size <= manifest.maxBytes);
+  assert.ok(fs.existsSync(path.join(import.meta.dirname, "tidy.schema.json")));
 });

@@ -4,12 +4,9 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
-const { pathToFileURL } = require("node:url");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { LANES_BOT: LANES, STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
-
-const loadEsm = (file) => import(pathToFileURL(path.join(__dirname, file)).href);
 
 const OUTSIDER = { __typename: "User", login: "someone" };
 const MEMBER = { __typename: "User", login: "member" };
@@ -116,7 +113,7 @@ function githubWith(issue, { pulls = [], unreadable = false } = {}) {
 }
 
 async function runStep(file, name, issue, options, env = {}) {
-  const ops = await loadEsm(file);
+  const ops = await import(`./${file}`);
   const dir = makeTemporaryDirectory("work-intake-");
   const payload = path.join(dir, "payload.json");
   const messages = [];
@@ -202,8 +199,8 @@ test("admission reads further comments only for an issue that is marked ready", 
 });
 
 test("the queries ask for the fields that the checks depend on", async () => {
-  const { WORK_READY_ISSUES_QUERY, WORK_EXPLICIT_ISSUE_QUERY } = await loadEsm(
-    "automation-work-queue.mjs",
+  const { WORK_READY_ISSUES_QUERY, WORK_EXPLICIT_ISSUE_QUERY } = await import(
+    "./automation-work-queue.mjs"
   );
   for (const query of [WORK_READY_ISSUES_QUERY, WORK_EXPLICIT_ISSUE_QUERY]) {
     assert.match(query, /comments\(last: 30\) \{[^}]*\btotalCount\b/u);

@@ -379,6 +379,8 @@ function splitCombinedDiffFile(combinedFile, rawFile, numstatFile) {
   fs.writeFileSync(numstatFile, numstat);
 }
 
+const usesSkipPaths = ({ authorKind }) => authorKind === "not-dependabot";
+
 function handleDiffSelectPaths(env) {
   splitCombinedDiffFile(env.COMBINED_DIFF_FILE, env.RAW_FILE, env.NUMSTAT_FILE);
   fs.writeFileSync(
@@ -387,6 +389,7 @@ function handleDiffSelectPaths(env) {
       rawFile: env.RAW_FILE,
       numstatFile: env.NUMSTAT_FILE,
       pathsOutputFile: env.PATHS_FILE,
+      usesSkipPaths: usesSkipPaths(readJson(env.META_FILE)),
     }),
     "utf8",
   );
@@ -405,6 +408,7 @@ function handlePrPartitionPayload(env) {
       numstatFile: env.NUMSTAT_FILE,
       patchFile: fast ? "" : env.PATCH_FILE,
       requireFullPatches: !fast,
+      usesSkipPaths: usesSkipPaths(meta),
       prNumber: meta.pullNumber,
       headSha: env.HEAD_SHA,
       baseRef: meta.baseRef,

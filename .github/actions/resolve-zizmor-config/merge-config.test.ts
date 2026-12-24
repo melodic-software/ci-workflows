@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { type TestContext, test } from "node:test";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import temporaryDirectories from "../../scripts/temporary-directories.cjs";
 import { isFullZizmorConfig, mergeZizmorConfigs } from "./merge-config.mjs";
 
+const { makeTemporaryDirectory } = temporaryDirectories;
 const MERGE_CLI = fileURLToPath(new URL("merge-config.mjs", import.meta.url));
 
 const ignoreOverlay = (rule: string, ...entries: string[]) =>
@@ -344,31 +345,27 @@ test("stops when the base layout would lead to a second definition of the rule",
 });
 
 test("the command prints where each overlay ignore came from", () => {
-  const directory = mkdtempSync(path.join(tmpdir(), "zizmor-merge-"));
-  try {
-    const base = path.join(directory, "base.yaml");
-    const overlay = path.join(directory, "overlay.yaml");
-    const output = path.join(directory, "merged.yaml");
-    writeFileSync(base, SHARED_IGNORES_BASE);
-    writeFileSync(
-      overlay,
-      ignoreOverlay("dangerous-triggers", "on-pull-request-unblock.yml", "on-work-implement.yml"),
-    );
-    const printed = execFileSync(
-      process.execPath,
-      [MERGE_CLI, ...["--base", base, "--overlay", overlay, "--output", output]],
-      { encoding: "utf8" },
-    );
-    assert.equal(
-      printed,
-      `zizmor ignore dangerous-triggers on-pull-request-unblock.yml: already in the base config, so the overlay line is redundant
+  const directory = makeTemporaryDirectory("zizmor-merge-");
+  const base = path.join(directory, "base.yaml");
+  const overlay = path.join(directory, "overlay.yaml");
+  const output = path.join(directory, "merged.yaml");
+  writeFileSync(base, SHARED_IGNORES_BASE);
+  writeFileSync(
+    overlay,
+    ignoreOverlay("dangerous-triggers", "on-pull-request-unblock.yml", "on-work-implement.yml"),
+  );
+  const printed = execFileSync(
+    process.execPath,
+    [MERGE_CLI, ...["--base", base, "--overlay", overlay, "--output", output]],
+    { encoding: "utf8" },
+  );
+  assert.equal(
+    printed,
+    `zizmor ignore dangerous-triggers on-pull-request-unblock.yml: already in the base config, so the overlay line is redundant
 zizmor ignore dangerous-triggers on-work-implement.yml: from the overlay
 `,
-    );
-    assert.match(readFileSync(output, "utf8"), /- on-work-implement\.yml$/mu);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
+  );
+  assert.match(readFileSync(output, "utf8"), /- on-work-implement\.yml$/mu);
 });
 
 test("accepts indentless YAML block sequences in repository overlays", () => {
@@ -392,9 +389,8 @@ function releaseWorkflow(steps: string, laterJobs = "") {
   return `on: push\njobs:\n  publish:\n    runs-on: ubuntu-24.04\n    steps:\n${steps}${laterJobs}`;
 }
 
-function workflowsWith(context: TestContext, release: string) {
-  const directory = mkdtempSync(path.join(tmpdir(), "zizmor-steps-"));
-  context.after(() => rmSync(directory, { recursive: true, force: true }));
+function workflowsWith(release: string) {
+  const directory = makeTemporaryDirectory("zizmor-steps-");
   writeFileSync(path.join(directory, "release.yml"), release);
   return directory;
 }
@@ -403,7 +399,7 @@ function ignoredLines(config: string) {
   return [...config.matchAll(/^ {6}- (.+)$/gmu)].map(([, entry]) => entry);
 }
 
-test("a step entry follows its step when the step moves ten lines", (context) => {
+test("a step entry follows its step when the step moves ten lines", () => {
   const overlay = appOverlay("release.yml#token");
   for (const [stepsBefore, line] of [
     ["", 8],
@@ -411,7 +407,7 @@ test("a step entry follows its step when the step moves ten lines", (context) =>
     ["      - run: 'true'\n".repeat(10), 18],
   ] as const) {
     const { config, overlayIgnores } = mergeZizmorConfigs(BASE_CONFIG, overlay, {
-      workflowsDirectory: workflowsWith(context, releaseWorkflow(stepsBefore + TOKEN_STEP)),
+      workflowsDirectory: workflowsWith(releaseWorkflow(stepsBefore + TOKEN_STEP)),
     });
     assert.deepEqual(ignoredLines(config), [`release.yml:${line}`]);
     assert.deepEqual(overlayIgnores, [
@@ -425,7 +421,7 @@ test("a step entry follows its step when the step moves ten lines", (context) =>
   }
 });
 
-test("finds the step in every block layout that GitHub accepts", (context) => {
+test("finds the step in every block layout that GitHub accepts", () => {
   for (const [layout, workflow, line] of [
     [
       "indentless steps with uses first",
@@ -464,15 +460,14 @@ test("finds the step in every block layout that GitHub accepts", (context) => {
     ],
   ] as const) {
     const { config } = mergeZizmorConfigs(BASE_CONFIG, appOverlay("release.yml#token"), {
-      workflowsDirectory: workflowsWith(context, workflow),
+      workflowsDirectory: workflowsWith(workflow),
     });
     assert.deepEqual(ignoredLines(config), [`release.yml:${line}`], layout);
   }
 });
 
-test("a step entry that names nothing fails and says how to repair it", (context) => {
+test("a step entry that names nothing fails and says how to repair it", () => {
   const workflowsDirectory = workflowsWith(
-    context,
     releaseWorkflow(`${TOKEN_STEP}      - id: shell\n        run: 'true'\n`),
   );
   for (const [entry, problem] of [
@@ -496,13 +491,10 @@ test("a step entry that names nothing fails and says how to repair it", (context
   }
 });
 
-test("a step id used by two jobs fails, and either offered fix clears it", (context) => {
+test("a step id used by two jobs fails, and either offered fix clears it", () => {
   const verifyJob = (id: string) =>
     `  verify:\n    steps:\n${TOKEN_STEP.replace("token #", `${id} #`)}`;
-  const workflowsDirectory = workflowsWith(
-    context,
-    releaseWorkflow(TOKEN_STEP, verifyJob("token")),
-  );
+  const workflowsDirectory = workflowsWith(releaseWorkflow(TOKEN_STEP, verifyJob("token")));
   const lines = (entry: string, directory: string) =>
     ignoredLines(
       mergeZizmorConfigs(BASE_CONFIG, appOverlay(entry), {
@@ -517,26 +509,21 @@ test("a step id used by two jobs fails, and either offered fix clears it", (cont
   assert.deepEqual(
     lines(
       "release.yml#token",
-      workflowsWith(context, releaseWorkflow(TOKEN_STEP, verifyJob("verify-token"))),
+      workflowsWith(releaseWorkflow(TOKEN_STEP, verifyJob("verify-token"))),
     ),
     ["release.yml:8"],
   );
   assert.throws(
-    () =>
-      lines(
-        "release.yml#publish.token",
-        workflowsWith(context, releaseWorkflow(TOKEN_STEP.repeat(2))),
-      ),
+    () => lines("release.yml#publish.token", workflowsWith(releaseWorkflow(TOKEN_STEP.repeat(2)))),
     /occurs 2 times in .+Fix: give each step its own id\. /u,
   );
 });
 
-test("a step id used in a parallel group and in another job is ambiguous", (context) => {
+test("a step id used in a parallel group and in another job is ambiguous", () => {
   assert.throws(
     () =>
       mergeZizmorConfigs(BASE_CONFIG, appOverlay("release.yml#token"), {
         workflowsDirectory: workflowsWith(
-          context,
           `jobs:\n  a:\n    steps:\n      - parallel:\n          - id: token\n            uses: x/y@v1\n  b:\n    steps:\n      - id: token\n        uses: x/y@v1\n`,
         ),
       }),
@@ -544,11 +531,11 @@ test("a step id used in a parallel group and in another job is ambiguous", (cont
   );
 });
 
-test("a line entry and step entries for the same step give one ignore", (context) => {
+test("a line entry and step entries for the same step give one ignore", () => {
   const { config } = mergeZizmorConfigs(
     BASE_CONFIG,
     appOverlay("release.yml:8", "release.yml#token", "release.yml#publish.token"),
-    { workflowsDirectory: workflowsWith(context, releaseWorkflow(TOKEN_STEP)) },
+    { workflowsDirectory: workflowsWith(releaseWorkflow(TOKEN_STEP)) },
   );
   assert.deepEqual(ignoredLines(config), ["release.yml:8"]);
 });
@@ -560,9 +547,8 @@ test("only github-app ignores can name a step", () => {
   );
 });
 
-test("a head overlay cannot add a step entry that the base lacks", (context) => {
+test("a head overlay cannot add a step entry that the base lacks", () => {
   const workflowsDirectory = workflowsWith(
-    context,
     releaseWorkflow(TOKEN_STEP + TOKEN_STEP.replace("token #", "second #")),
   );
   const head = appOverlay("release.yml#token", "release.yml#second");
@@ -586,8 +572,8 @@ test("a head overlay cannot add a step entry that the base lacks", (context) => 
   assert.deepEqual(merge(brokenBase, appOverlay("release.yml#token")), ["release.yml:8"]);
 });
 
-test("a change that removes the step passes only when it also removes the entry", (context) => {
-  const workflowsDirectory = workflowsWith(context, releaseWorkflow("      - run: 'true'\n"));
+test("a change that removes the step passes only when it also removes the entry", () => {
+  const workflowsDirectory = workflowsWith(releaseWorkflow("      - run: 'true'\n"));
   const base = appOverlay("release.yml#token");
   const merge = (headOverlayText: string) =>
     mergeZizmorConfigs(BASE_CONFIG, base, {
@@ -602,9 +588,8 @@ test("a change that removes the step passes only when it also removes the entry"
   }
 });
 
-test("the command reads workflows from the repository that holds the overlay", (context) => {
-  const parent = mkdtempSync(path.join(tmpdir(), "zizmor-overlay-"));
-  context.after(() => rmSync(parent, { recursive: true, force: true }));
+test("the command reads workflows from the repository that holds the overlay", () => {
+  const parent = makeTemporaryDirectory("zizmor-overlay-");
   const repository = path.join(parent, ".github");
   const workflows = path.join(repository, ".github", "workflows");
   mkdirSync(workflows, { recursive: true });
@@ -632,9 +617,8 @@ test("the command reads workflows from the repository that holds the overlay", (
   }
 });
 
-test("a second workflows folder cannot redirect a step entry", (context) => {
-  const repository = mkdtempSync(path.join(tmpdir(), "zizmor-decoy-"));
-  context.after(() => rmSync(repository, { recursive: true, force: true }));
+test("a second workflows folder cannot redirect a step entry", () => {
+  const repository = makeTemporaryDirectory("zizmor-decoy-");
   const write = (file: string, text: string) => {
     const target = path.join(repository, file);
     mkdirSync(path.dirname(target), { recursive: true });

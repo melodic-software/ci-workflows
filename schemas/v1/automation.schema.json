@@ -482,6 +482,12 @@
       "uniqueItems": true,
       "items": { "type": "string", "pattern": "\\S" }
     },
+    "skipPaths": {
+      "description": "Globs of repository paths. `**` crosses folders and `*` does not. On `diff-partitioning`, `code-review` and `security-review` are not shown the matching files, except files that can change what agents or workflows do, and a session merges the pull request by hand. A renamed file must match with both names. A Dependabot pull request is always shown in full. On `spec-verify`, the stage does not run when every changed file matches. Other stages ignore this list.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "\\S" }
+    },
     "stageName": {
       "enum": [
         "architecture-scanning",
@@ -522,11 +528,7 @@
         "enabled": { "type": "boolean" },
         "mode": { "enum": ["off", "advisory", "enforcing", "deterministic", "tiered", "llm"] },
         "escalateOn": { "$ref": "#/$defs/escalateOn" },
-        "skipPaths": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "pattern": "\\S" }
-        },
+        "skipPaths": { "$ref": "#/$defs/skipPaths" },
         "incremental": { "$ref": "#/$defs/stageIncrementalConfig" },
         "semanticClassifier": { "$ref": "#/$defs/semanticClassifierConfig" }
       }
@@ -541,11 +543,7 @@
       "properties": {
         "enabled": { "type": "boolean" },
         "mode": { "$ref": "#/$defs/specVerifyMode" },
-        "skipPaths": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "pattern": "\\S" }
-        },
+        "skipPaths": { "$ref": "#/$defs/skipPaths" },
         "escalateOn": { "$ref": "#/$defs/escalateOn" }
       }
     },
@@ -592,11 +590,7 @@
         "prompt": { "type": "string", "pattern": "\\S" },
         "mode": { "enum": ["off", "advisory", "enforcing", "deterministic", "tiered", "llm"] },
         "escalateOn": { "$ref": "#/$defs/escalateOn" },
-        "skipPaths": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "pattern": "\\S" }
-        },
+        "skipPaths": { "$ref": "#/$defs/skipPaths" },
         "incremental": { "$ref": "#/$defs/stageIncrementalConfig" },
         "semanticClassifier": { "$ref": "#/$defs/semanticClassifierConfig" },
         "prePushSimplify": { "type": "boolean" }
@@ -669,11 +663,7 @@
         "prompt": { "type": "string", "pattern": "\\S" },
         "mode": { "enum": ["off", "advisory", "enforcing", "deterministic", "tiered", "llm"] },
         "escalateOn": { "$ref": "#/$defs/escalateOn" },
-        "skipPaths": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "pattern": "\\S" }
-        },
+        "skipPaths": { "$ref": "#/$defs/skipPaths" },
         "setupCommand": { "type": "string", "pattern": "\\S" },
         "coveringTestCommand": { "type": "string", "pattern": "\\S" },
         "mutateGlobs": {
@@ -715,11 +705,7 @@
         "prompt": { "type": "string", "pattern": "\\S" },
         "mode": { "enum": ["off", "advisory", "enforcing", "deterministic", "tiered", "llm"] },
         "escalateOn": { "$ref": "#/$defs/escalateOn" },
-        "skipPaths": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "pattern": "\\S" }
-        },
+        "skipPaths": { "$ref": "#/$defs/skipPaths" },
         "maxOpenIssues": { "type": "integer", "minimum": 1, "maximum": 100 },
         "maxProposalsPerRun": { "type": "integer", "minimum": 1, "maximum": 50 },
         "cadenceDays": { "type": "integer", "minimum": 1, "maximum": 365 },

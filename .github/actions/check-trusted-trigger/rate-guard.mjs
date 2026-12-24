@@ -10,6 +10,7 @@ import {
   resetLabel,
   SIGNALS,
 } from "../setup-api-budget/rate-limit-classify.mjs";
+import { printLine } from "./print-line.mjs";
 import {
   apiLimits,
   countRequests,
@@ -49,13 +50,10 @@ const STOP_FILE = process.env.RUNNER_TEMP
 
 export function createRateLimitLatch(options = {}) {
   const now = options.now ?? (() => Date.now());
-  const log = options.log ?? ((line) => console.log(line));
+  const log = options.log ?? printLine;
   const limits = options.limits ?? (() => apiLimits());
-  const stopFile =
-    options.stopFile !== undefined ? options.stopFile : STOP_FILE;
-  const sleep =
-    options.sleep ??
-    ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const stopFile = options.stopFile === undefined ? STOP_FILE : options.stopFile;
+  const sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   const hold = options.hold ?? process.env.API_BUDGET_HOLD === "1";
   const budgetMs = options.budgetMs ?? waitBudgetMs();
   const patient = budgetMs > SERVER_RETRY_BUDGET_MS;
@@ -115,8 +113,7 @@ export function createRateLimitLatch(options = {}) {
     const resend = observeOpts.resend ?? false;
     const floorGraceMs = observeOpts.floorGraceMs ?? 0;
     const pool = poolOf(url);
-    const classifiesBody =
-      SIGNALS.statuses.includes(response.status) || pool === "graphql";
+    const classifiesBody = SIGNALS.statuses.includes(response.status) || pool === "graphql";
     const body = classifiesBody
       ? await response
           .clone()
@@ -133,10 +130,7 @@ export function createRateLimitLatch(options = {}) {
       },
     );
     if (verdict.latched) {
-      stops.set(
-        verdict.pool,
-        Math.max(stops.get(verdict.pool) ?? 0, verdict.reset),
-      );
+      stops.set(verdict.pool, Math.max(stops.get(verdict.pool) ?? 0, verdict.reset));
       if (stopFile) {
         try {
           mkdirSync(dirname(stopFile), { recursive: true });
@@ -153,9 +147,7 @@ export function createRateLimitLatch(options = {}) {
       }
     } else if (verdict.low && !warned.has(pool)) {
       warned.add(pool);
-      log(
-        `::warning::GitHub's ${pool} API is below read-floor; reads continue`,
-      );
+      log(`::warning::GitHub's ${pool} API is below read-floor; reads continue`);
     }
     return verdict;
   }

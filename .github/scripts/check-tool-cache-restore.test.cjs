@@ -3,11 +3,10 @@
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
-const { pathToFileURL } = require("node:url");
 
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
@@ -17,13 +16,6 @@ const COMPUTE_KEY_SH = path.join(
   "actions",
   "setup-check-tool-cache",
   "compute-key.sh",
-);
-const COMPUTE_KEY_MJS = path.join(
-  REPO_ROOT,
-  ".github",
-  "actions",
-  "setup-check-tool-cache",
-  "compute-cache-key.mjs",
 );
 
 const action = parseWorkflow(
@@ -162,7 +154,9 @@ test("setup-check-tool-cache computes key via compute-key.sh without calling ens
 });
 
 test("compute-cache-key manifest includes pinned Node and uv versions", async () => {
-  const { collectToolPinManifest } = await import(pathToFileURL(COMPUTE_KEY_MJS).href);
+  const { collectToolPinManifest } = await import(
+    "../actions/setup-check-tool-cache/compute-cache-key.mjs"
+  );
   const manifest = collectToolPinManifest(REPO_ROOT);
   assert.match(manifest["node.version"] ?? "", /^\d+\.\d+\.\d+$/u);
   assert.match(manifest["setup-uv.version"] ?? "", /^\d+\.\d+\.\d+$/u);
@@ -170,7 +164,9 @@ test("compute-cache-key manifest includes pinned Node and uv versions", async ()
 });
 
 test("compute-cache-key manifest covers zizmor and the Linux ARM64 digests", async () => {
-  const { collectToolPinManifest } = await import(pathToFileURL(COMPUTE_KEY_MJS).href);
+  const { collectToolPinManifest } = await import(
+    "../actions/setup-check-tool-cache/compute-cache-key.mjs"
+  );
   const manifest = collectToolPinManifest(REPO_ROOT);
   const pinned = [
     "actionlint",
@@ -199,10 +195,11 @@ test("compute-cache-key manifest covers zizmor and the Linux ARM64 digests", asy
   assert.notEqual(manifest["setup-uv.checksum-arm64"], manifest["setup-uv.checksum"]);
 });
 
-test("compute-cache-key reports the first broken pin in manifest order", async (t) => {
-  const { collectToolPinManifest } = await import(pathToFileURL(COMPUTE_KEY_MJS).href);
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "compute-key-pins-"));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+test("compute-cache-key reports the first broken pin in manifest order", async () => {
+  const { collectToolPinManifest } = await import(
+    "../actions/setup-check-tool-cache/compute-cache-key.mjs"
+  );
+  const root = makeTemporaryDirectory("compute-key-pins-");
   const actionFile = (name) => path.join(".github", "actions", name, "action.yml");
   for (const file of [
     ".node-version",
@@ -234,9 +231,8 @@ test("compute-cache-key reports the first broken pin in manifest order", async (
   breakPins("gitleaks", "Missing input 'version'");
 });
 
-test("compute-key.sh rejects GITHUB_WORKSPACE-resident node binaries and runs on verified non-workspace system node", (t) => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "compute-key-test-"));
-  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+test("compute-key.sh rejects GITHUB_WORKSPACE-resident node binaries and runs on verified non-workspace system node", () => {
+  const tmp = makeTemporaryDirectory("compute-key-test-");
   const wsBin = path.join(tmp, "workspace", "bin");
   const sysBin = path.join(tmp, "sys", "bin");
   const marker = path.join(tmp, "poison.hit");
@@ -278,9 +274,8 @@ function writeFakeNode(file, version, marker) {
   );
 }
 
-function computeKeyWithoutNodeOnPath(t, prepare) {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "compute-key-fallback-"));
-  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+function computeKeyWithoutNodeOnPath(prepare) {
+  const tmp = makeTemporaryDirectory("compute-key-fallback-");
   const bin = path.join(tmp, "bin");
   const marker = path.join(tmp, "node.used");
   const githubOutput = path.join(tmp, "github.out");
@@ -316,12 +311,12 @@ function computeKeyWithoutNodeOnPath(t, prepare) {
   return path.relative(tmp, fs.readFileSync(marker, "utf8").trim());
 }
 
-test("compute-key.sh falls back to the pinned tool-cache node and accepts major 18", (t) => {
+test("compute-key.sh falls back to the pinned tool-cache node and accepts major 18", () => {
   const pinned = fs
     .readFileSync(path.join(REPO_ROOT, ".node-version"), "utf8")
     .trim()
     .replace(/^v/u, "");
-  const used = computeKeyWithoutNodeOnPath(t, (tmp, marker) => {
+  const used = computeKeyWithoutNodeOnPath((tmp, marker) => {
     const root = path.join(tmp, "tool-cache", "node", pinned);
     writeFakeNode(path.join(root, "x64", "bin", "node"), "v18.0.0", marker);
     fs.writeFileSync(path.join(root, "x64.complete"), "");
@@ -329,9 +324,9 @@ test("compute-key.sh falls back to the pinned tool-cache node and accepts major 
   assert.equal(used, `tool-cache/node/${pinned}/x64/bin/node`);
 });
 
-test("compute-key.sh falls back to the newest mise node of at least major 18", (t) => {
+test("compute-key.sh falls back to the newest mise node of at least major 18", () => {
   const installs = "home/.local/share/mise/installs/node";
-  const used = computeKeyWithoutNodeOnPath(t, (tmp, marker) => {
+  const used = computeKeyWithoutNodeOnPath((tmp, marker) => {
     const node = (dir) => path.join(tmp, installs, dir, "bin", "node");
     writeFakeNode(node("9.0.0"), "v20.0.0", marker);
     writeFakeNode(node("20.1.0"), "v20.1.0", marker);
