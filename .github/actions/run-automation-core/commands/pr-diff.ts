@@ -16,6 +16,7 @@ import {
   visibleText,
 } from "#automation-core";
 import type { FinalizedPartition } from "#automation-core/capabilities/diff-partitioning";
+import { globMatchesPath } from "#automation-core/runtime";
 import { compareCodeUnits } from "#automation-core/types";
 
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
@@ -28,20 +29,35 @@ function readTextIfPresent(file: unknown): string {
   return file && existsSync(String(file)) ? readFileSync(String(file), "utf8") : "";
 }
 
+type WorkspaceConfig = ReturnType<typeof loadWorkspaceConfig>["config"];
+
+function markSkippedPaths(
+  files: readonly CombinedDiffFile[],
+  globs: readonly string[],
+): readonly CombinedDiffFile[] {
+  const isSkipped = (name: string) => globs.some((glob) => globMatchesPath(glob, name));
+  return files.map((file) => ({
+    ...file,
+    isSkippedPath: isSkipped(file.filename) && isSkipped(file.oldFilename ?? file.filename),
+  }));
+}
+
 function readMergedDiff(
   payload: Readonly<Record<string, unknown>>,
   workspaceDir: string,
+  { stages }: WorkspaceConfig,
 ): readonly CombinedDiffFile[] {
   const files = combineDiffNumstat(
     parseGitDiffRaw(readTextIfPresent(payload.rawFile)),
     parseGitDiffNumstat(readTextIfPresent(payload.numstatFile)),
   );
-  return markVendoredFiles(files, workspaceDir);
+  const skipPaths = payload.usesSkipPaths ? stages["diff-partitioning"]?.skipPaths : [];
+  return markSkippedPaths(markVendoredFiles(files, workspaceDir), skipPaths ?? []);
 }
 
 function handleSelectDiffPaths(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const merged = readMergedDiff(payload, ctx.workspaceDir);
+  const merged = readMergedDiff(payload, ctx.workspaceDir, loadWorkspaceConfig(ctx).config);
   const selection = selectPathsForPatchFetch(merged);
   if (payload.pathsOutputFile) {
     writeTextFile(
@@ -200,7 +216,7 @@ function renderPartitionSummary(
 
 function writeRiskInput(
   payload: Payload,
-  { stages }: ReturnType<typeof loadWorkspaceConfig>["config"],
+  { stages }: WorkspaceConfig,
   pullRequest: ReviewedPullRequest,
   plan: PartitionPlan,
 ): void {
@@ -300,11 +316,11 @@ function describePartitionPlan(plan: PartitionPlan, artifact: string): CommandRe
 
 function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const files = readMergedDiff(payload, ctx.workspaceDir);
+  const { config } = loadWorkspaceConfig(ctx);
+  const files = readMergedDiff(payload, ctx.workspaceDir, config);
   const patchesByPath = splitUnifiedDiffByFile(readTextIfPresent(payload.patchFile));
   const pullRequest = readPullRequest(payload);
   const { prNumber, headSha, baseRef, mergeBase, title, body } = pullRequest;
-  const { config } = loadWorkspaceConfig(ctx);
   const plan = partitionPrDiff({
     files,
     patchesByPath,

@@ -145,7 +145,7 @@ function buildDedupedSummary(allFiles: readonly ClassifiedDiffFile[]): DedupedSu
   return Object.freeze({
     pure_renames: renamesIn("pure_rename"),
     copies_unchanged: renamesIn("copy_unchanged"),
-    generated_media: namesIn("generated_media", "marked_vendored"),
+    generated_media: namesIn("generated_media", "marked_vendored", "skipped_path"),
     binaries: namesIn("binary"),
     submodules: namesIn("submodule"),
   });

@@ -10,6 +10,7 @@ const LEFT_OUT: Readonly<Record<Exclude<DiffFileCategory, "reviewable">, string>
   generated_media: "generated and media files are left out",
   marked_vendored:
     ".gitattributes on the base branch marks it linguist-vendored or linguist-generated",
+  skipped_path: "stages.diff-partitioning.skipPaths on the base branch leaves it out",
   submodule: "submodules are left out",
   pure_rename: "a rename that changes more than the name is left out",
   copy_unchanged: "a copy that is not identical is left out",
