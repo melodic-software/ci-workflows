@@ -9,7 +9,7 @@ fail_on_draft="${FAIL_ON_DRAFT:-true}"
 resolved_results="${RESULTS:-}"
 event_name="${EVENT_NAME:-${GITHUB_EVENT_NAME:-}}"
 max_options_chars=21000
-supported_keys='["treat-skipped-as","draft","fail-on-draft","needs-status","scope-outputs","scope-job","scope-map","event-sanctioned-skips","event-name"]'
+supported_keys='["treat-skipped-as","draft","fail-on-draft","needs-status","scope-outputs","scope-job","scope-map","event-sanctioned-skips","event-name","earlier-pass-job"]'
 lanes_input=needs-status
 
 reject_input() {
@@ -70,8 +70,9 @@ list_lanes() {
 }
 
 report_lanes_not_run() {
-  local not_needed not_for_event line="" summary=""
+  local not_needed not_for_event passed_earlier line="" summary=""
   not_needed="$(list_lanes not-needed)"
+  passed_earlier="$(list_lanes passed-earlier)"
   not_for_event="$(list_lanes not-run-for-event)"
   if [[ -n "$not_needed" ]]; then
     line="${not_needed} (no changed file needs it)"
@@ -81,11 +82,26 @@ report_lanes_not_run() {
     line+="${line:+; }${not_for_event} (does not run on ${event_name})"
     summary+="| ${not_for_event} | Does not run on \`${event_name}\` |"$'\n'
   fi
+  if [[ -n "$passed_earlier" ]]; then
+    line+="${line:+; }${passed_earlier} (passed on the same files in ${earlier_run_url})"
+    summary+="| ${passed_earlier} | Passed on the same files in ${earlier_run_url} |"$'\n'
+  fi
   [[ -n "$line" ]] || return 0
   echo "::notice title=CI Status::Did not run: ${line}"
   [[ -n "${GITHUB_STEP_SUMMARY:-}" ]] || return 0
   printf '### Jobs that did not run\n\n| Job | Reason |\n| --- | --- |\n%s' "$summary" >>"$GITHUB_STEP_SUMMARY"
 }
+
+earlier_run_url=""
+earlier_pass_job="$(jq -r '."earlier-pass-job" // "" | tostring' <<<"$OPTIONS_JSON")"
+if [[ -n "$earlier_pass_job" ]]; then
+  if [[ "$event_name" == merge_group ]]; then
+    earlier_run_url="$(jq -r --arg job "$earlier_pass_job" --arg runs "${GITHUB_SERVER_URL:-}/${GITHUB_REPOSITORY:-}/actions/runs/" '
+      ."needs-status"[$job]? // {} | objects | select(.result == "success") | .outputs."run-url"? // ""
+      | strings | select(startswith($runs) and (ltrimstr($runs) | test("\\A[0-9]+\\z")))' <<<"$OPTIONS_JSON")"
+  fi
+  OPTIONS_JSON="$(jq -c --arg job "$earlier_pass_job" 'if (."needs-status" | type) == "object" then del(."needs-status"[$job]) else . end' <<<"$OPTIONS_JSON")"
+fi
 
 if jq -e 'has("needs-status") and (."needs-status" != null)' <<<"$OPTIONS_JSON" >/dev/null 2>&1; then
   # shellcheck disable=SC2016 # jq variables, not shell expansion
@@ -154,9 +170,13 @@ if jq -e 'has("needs-status") and (."needs-status" != null)' <<<"$OPTIONS_JSON" 
   )"; then
     reject_lanes "$resolved_results"
   fi
+  if [[ -n "$earlier_run_url" ]]; then
+    resolved_results="${resolved_results//=skipped/=passed-earlier}"
+  fi
   report_lanes_not_run
   resolved_results="${resolved_results//=not-needed/=success}"
   resolved_results="${resolved_results//=not-run-for-event/=success}"
+  resolved_results="${resolved_results//=passed-earlier/=success}"
 fi
 
 normalize_results_whitespace() {
