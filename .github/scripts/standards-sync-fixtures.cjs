@@ -202,6 +202,7 @@ function fakeGithub({
   deleteRefError,
   closeError,
   openPulls,
+  queueStates = [],
 }) {
   const calls = [];
   const record = (name, result) => async (args) => {
@@ -220,7 +221,7 @@ function fakeGithub({
       git: {
         getRef: record("getRef", () => {
           const reads = calls.filter((call) => call.name === "getRef").length;
-          const sha = reads > 1 && refAfterRead ? refAfterRead : branchHead;
+          const sha = reads > 1 && refAfterRead !== undefined ? refAfterRead : branchHead;
           if (!sha) throw notFound;
           return { object: { sha } };
         }),
@@ -262,6 +263,11 @@ function fakeGithub({
       issues: { addLabels: record("addLabels", []) },
     },
     paginate: async (fn, args) => (await fn(args)).data,
+    graphql: async (_query, args) => {
+      calls.push({ name: "graphql", args });
+      if (queueStates instanceof Error) throw queueStates;
+      return { repository: { pullRequests: { nodes: queueStates } } };
+    },
   };
   return { github, calls, failAt };
 }
@@ -360,11 +366,13 @@ function limitFirstCallOfEachMethod(fake) {
   }
 }
 
+const PUBLISH_TIME = 1_800_000_000_000;
+
 async function runPublish(root, prepared, fake, options = {}) {
   const {
     body = "Fixture body.\n",
     env: envOverrides = {},
-    now = () => 1_800_000_000_000,
+    now = () => PUBLISH_TIME,
     rateLimitFirstCall = false,
   } = options;
   const bodyPath = path.join(root, "body.md");
@@ -504,6 +512,7 @@ module.exports = {
   FIXTURE_PATH,
   FIXTURE_TOKEN,
   FIXTURE_CONTENT,
+  PUBLISH_TIME,
   SYNC_BRANCH,
   steps,
   runBlocks,

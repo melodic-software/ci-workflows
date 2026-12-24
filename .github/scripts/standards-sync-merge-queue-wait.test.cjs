@@ -162,6 +162,10 @@ test("a queued PR defers without waiting or failing, emitting PR URL and merge-q
   );
   assert.match(
     summaries[0],
+    /push there that starts a sync of melodic-software\/claude-code-plugins repeats it sooner/u,
+  );
+  assert.match(
+    summaries[0],
     /syncs nothing while .* public sync pull request failed or was cancelled/u,
   );
   assert.match(summaries[0], /dry-run off and targets melodic-software\/claude-code-plugins\./u);
@@ -211,7 +215,7 @@ test("no open sync PR proceeds after one query", async () => {
   assert.equal(outputs.queued, "false");
   assert.equal(outputs["merge-queue-state"], "clear");
   assert.equal(queries[0].variables.headRefName, "chore/standards-sync");
-  assert.match(queries[0].query, /states: \[OPEN\]/u);
+  assert.deepEqual(queries[0].variables.states, ["OPEN"]);
 });
 
 test("an open PR outside any merge queue proceeds at once (repos without a queue)", async () => {

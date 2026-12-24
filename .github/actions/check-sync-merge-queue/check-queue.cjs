@@ -15,20 +15,17 @@ async function checkSyncMergeQueue({ github, core, env = process.env }) {
   }
 }
 
-async function checkQueue({ github, core, env }) {
-  const owner = env.OWNER;
-  const repo = env.REPO;
-  const headRefName = env.BRANCH;
-
-  let nodes;
+async function readSyncPulls({ github, core, owner, repo, branch, states }) {
   try {
     const { repository } = await github.graphql(
-      `query($owner: String!, $repo: String!, $headRefName: String!) {
+      `query($owner: String!, $repo: String!, $headRefName: String!, $states: [PullRequestState!]!) {
         repository(owner: $owner, name: $repo) {
-          pullRequests(headRefName: $headRefName, states: [OPEN], first: 10) {
+          pullRequests(headRefName: $headRefName, states: $states, first: 10, orderBy: { field: CREATED_AT, direction: DESC }) {
             nodes {
               number
               url
+              state
+              mergedAt
               isInMergeQueue
               headRepositoryOwner { login }
               timelineItems(last: 1, itemTypes: [ADDED_TO_MERGE_QUEUE_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT]) {
@@ -38,27 +35,55 @@ async function checkQueue({ github, core, env }) {
           }
         }
       }`,
-      { owner, repo, headRefName },
+      { owner, repo, headRefName: branch, states },
     );
-    nodes = repository?.pullRequests?.nodes ?? [];
+    const pulls = repository?.pullRequests?.nodes ?? [];
+    return pulls.filter((pull) => pull.headRepositoryOwner?.login === owner);
   } catch (error) {
-    core.setOutput("queued", "false");
-    core.setOutput("merge-queue-state", "unknown");
     core.warning(
-      `Could not read the merge-queue state of ${owner}/${repo}:${headRefName}: ${describeApiFailure("read merge-queue state", error)}.`,
+      `Could not read the merge-queue state of ${owner}/${repo}:${branch}: ${describeApiFailure("read merge-queue state", error)}.`,
     );
-    return;
+    return null;
   }
+}
 
-  const isQueued = (pull) =>
+function isQueued(pull) {
+  return (
     pull.isInMergeQueue ||
-    pull.timelineItems?.nodes?.at(-1)?.__typename === "AddedToMergeQueueEvent";
-  const queued = nodes.filter(
-    (pull) => isQueued(pull) && pull.headRepositoryOwner?.login === owner,
+    pull.timelineItems?.nodes?.at(-1)?.__typename === "AddedToMergeQueueEvent"
   );
+}
+
+const DEFERRAL_CAUSES = {
+  queued: "is already in the merge queue",
+  merged: "was merged during this run",
+};
+
+async function reportDeferral({ core, owner, repo, branch, pulls, state }) {
+  const target = `${owner}/${repo}`;
+  const prList = pulls.map((pull) => `#${pull.number} (${pull.url})`).join(", ");
+  const message =
+    `Deferred sync for ${target}: ${prList} on ${branch} ${DEFERRAL_CAUSES[state]} ` +
+    `(state: ${state}), so this run changed nothing there. The next nightly run of Maintenance Sync Standards ` +
+    "in melodic-software/standards that starts after that pull request has left the queue repeats the sync if " +
+    `it is still needed; a push there that starts a sync of ${target} repeats it sooner. The nightly run syncs ` +
+    "nothing while the newest run of a workflow on any open public sync pull request failed or was cancelled; " +
+    "its error then names the pull request to fix. Fix, if the sync cannot wait: when that pull request has " +
+    `left the queue, start the workflow by hand with dry-run off and targets ${target}. Not a fix: editing the ` +
+    `synced files in ${target}, because the next sync overwrites them.`;
+  core.info(message);
+  await core.summary.addRaw(`${message}\n`).write();
+}
+
+async function checkQueue({ github, core, env }) {
+  const owner = env.OWNER;
+  const repo = env.REPO;
+  const branch = env.BRANCH;
+  const pulls = await readSyncPulls({ github, core, owner, repo, branch, states: ["OPEN"] });
+  const queued = (pulls ?? []).filter(isQueued);
   if (queued.length === 0) {
     core.setOutput("queued", "false");
-    core.setOutput("merge-queue-state", "clear");
+    core.setOutput("merge-queue-state", pulls === null ? "unknown" : "clear");
     return;
   }
 
@@ -66,18 +91,7 @@ async function checkQueue({ github, core, env }) {
   core.setOutput("merge-queue-state", "queued");
   core.setOutput("pr-number", queued.map((pull) => pull.number).join(","));
   core.setOutput("pr-url", queued.map((pull) => pull.url).join(", "));
-  const prList = queued.map((pull) => `#${pull.number} (${pull.url})`).join(", ");
-  const message =
-    `Deferred sync for ${owner}/${repo}: ${prList} on ${headRefName} is already in the merge queue ` +
-    "(state: queued), so this run changed nothing there. The next nightly run of Maintenance Sync Standards " +
-    "in melodic-software/standards that starts after that pull request has left the queue repeats the sync if " +
-    "it is still needed. That run syncs nothing while the newest run of a workflow on any open public sync " +
-    "pull request failed or was cancelled; its error then names the pull request to fix. Fix, if the sync " +
-    "cannot wait: when that pull request has left the queue, start the workflow by hand with dry-run off and " +
-    `targets ${owner}/${repo}. Not a fix: editing the synced files in ${owner}/${repo}, because the next sync ` +
-    "overwrites them.";
-  core.info(message);
-  await core.summary.addRaw(`${message}\n`).write();
+  await reportDeferral({ core, owner, repo, branch, pulls: queued, state: "queued" });
 }
 
-module.exports = { checkSyncMergeQueue };
+module.exports = { checkSyncMergeQueue, isQueued, readSyncPulls, reportDeferral };
