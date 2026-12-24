@@ -173,7 +173,7 @@ test("decideRedMainRecovery enforces caps, age limits, revert loops, and clean a
   });
   assert.equal(plan.branchName, `red-main-revert/${SHA_CULPRIT.slice(0, 12)}`);
   assert.equal(plan.culpritPrLabel, POST_MERGE_REVERTED_LABEL);
-  assert.deepEqual(plan.revertPrLabels, ["auto-revert", "break-glass"]);
+  assert.deepEqual(plan.revertPrLabels, ["break-glass"]);
   assert.equal(extractRedMainRevertCulprit(plan.prBody), SHA_CULPRIT);
 });
 

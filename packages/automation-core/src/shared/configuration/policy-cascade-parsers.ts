@@ -46,7 +46,7 @@ export const DEFAULT_POLICY_CASCADE_CONFIG: PolicyCascadeConfig = Object.freeze(
   fallbackThreatModelPath: "docs/review/owner-threat-model.md",
   nestedFilename: "REVIEW-POLICY.md",
   failClosedOnSelfEdit: true,
-  breakGlassLabels: Object.freeze(["break-glass", "auto-revert"]),
+  breakGlassLabels: Object.freeze(["break-glass"]),
 });
 
 export const DEFAULT_SEMANTIC_CLASSIFIER_CONFIG: SemanticClassifierConfig = Object.freeze({

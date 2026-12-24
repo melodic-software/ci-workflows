@@ -27,7 +27,7 @@ test("DEFAULT_STAGE_INCREMENTAL_CONFIG defaults enabled=true with per-repo opt-o
       repoPolicyPath: "docs/review/policy.md",
       nestedFilename: "REVIEW-POLICY.md",
       failClosedOnSelfEdit: true,
-      breakGlassLabels: ["break-glass", "auto-revert"],
+      breakGlassLabels: ["break-glass"],
     },
     stages: {
       "code-review": {
