@@ -130,6 +130,7 @@ test("the central job leaves every review rule that the review itself reports to
     "CODEOWNERS",
     ".github/CODEOWNERS",
     "docs/CODEOWNERS",
+    "docs/conventions/source-control.yaml",
   ]) {
     assert.equal(detectPolicySelfEdit([name]).policySelfEdit, true, name);
     assert.deepEqual(await listed([file(name)], { fullName: "acme/app" }), {
