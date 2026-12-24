@@ -21,6 +21,7 @@ pnpm-lock.yaml      linguist-generated
 *.g.cs              linguist-generated
 *.Designer.cs       linguist-generated
 Migrations/*.cs     linguist-generated
+vendor/**           linguist-vendored linguist-generated
 
 *.png    binary
 *.jpg    binary

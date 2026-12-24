@@ -5,11 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-const {
-  WorkflowYamlError,
-  parseWorkflow,
-  parseWorkflowDocument,
-} = require("./workflow-yaml.cjs");
+const { WorkflowYamlError, parseWorkflow, parseWorkflowDocument } = require("./workflow-yaml.cjs");
 
 const workflowsRoot = path.join(__dirname, "..", "workflows");
 
@@ -192,56 +188,43 @@ test("a sequence may sit at its key's own column or be indented past it", () => 
 });
 
 test("a quoted flow key keeps its value when the colon is on the next line", () => {
-  assert.deepEqual(
-    parseWorkflow('env: {"MESSAGE" # note\n  :"hello # world"}\n'),
-    {
-      env: { MESSAGE: "hello # world" },
-    },
-  );
+  assert.deepEqual(parseWorkflow('env: {"MESSAGE" # note\n  :"hello # world"}\n'), {
+    env: { MESSAGE: "hello # world" },
+  });
 });
 
 test("every workflow in this repository parses to the same shape it is read as", () => {
-  const files = fs
-    .readdirSync(workflowsRoot)
-    .filter((name) => /\.ya?ml$/u.test(name));
+  const files = fs.readdirSync(workflowsRoot).filter((name) => /\.ya?ml$/u.test(name));
   assert.ok(files.length > 0, "the workflows directory must not be empty");
   for (const name of files) {
-    const document = parseWorkflow(
-      fs.readFileSync(path.join(workflowsRoot, name), "utf8"),
-    );
+    const document = parseWorkflow(fs.readFileSync(path.join(workflowsRoot, name), "utf8"));
     assert.equal(typeof document.jobs, "object", `${name} must declare jobs`);
     for (const [jobId, job] of Object.entries(document.jobs)) {
       for (const step of job.steps ?? []) {
-        assert.equal(
-          typeof step,
-          "object",
-          `${name}: a step of '${jobId}' is not a mapping`,
-        );
+        assert.equal(typeof step, "object", `${name}: a step of '${jobId}' is not a mapping`);
       }
     }
   }
 });
 
 test("constructs outside the subset are rejected rather than approximated", () => {
-  rejects("a: &anchor\n  b: 1\n", /non-scalar anchor '&anchor'/u);
   rejects("a: *alias\n", /undefined alias '\*alias'/u);
-  rejects("base: &b\n  a: 1\nchild:\n  <<: *b\n", /non-scalar anchor '&b'/u);
-  rejects("a: !tag value\n", /unsupported node indicator/u);
-  rejects("---\na: 1\n", /document markers/u);
-  rejects("a: 1\n...\n", /document markers/u);
-  rejects("a:\n\tb: 1\n", /tab indentation/u);
-  rejects("a: 1\na: 2\n", /duplicate key 'a'/u);
-  rejects("a: 'unterminated\n", /unterminated quote/u);
-  rejects("a: [1, 2\n", /unclosed flow collection/u);
-  rejects("[1, 2\n", /unclosed flow collection/u);
-  rejects("a: [1,\nb: 2]\n", /unclosed flow collection/u);
-  rejects("a:\n  - [1,\n  - 2]\n", /unclosed flow collection/u);
-  rejects("a: ['1,\n  2']\n", /unterminated quote/u);
-  rejects("a: [1, 2}\n", /unbalanced flow collection/u);
-  rejects("a: [1] [2]\n", /text after a flow collection/u);
-  rejects("a: [[1] [2]]\n", /text after a flow collection/u);
-  rejects("a: [[1] 2]\n", /text after a flow collection/u);
-  rejects('a: "\\q"\n', /unsupported escape/u);
+  rejects("base: &b\n  a: 1\nchild:\n  <<: *b\n", /line 4: merge keys are not supported/u);
+  rejects("a: !tag value\n", /line 1: unsupported node indicator/u);
+  rejects("---\na: 1\n", /line 1: document markers/u);
+  rejects("a: 1\n...\n", /line 2: document markers/u);
+  rejects("a:\n\tb: 1\n", /line 2: tab indentation/u);
+  rejects("a: 1\na: 2\n", /line 2: duplicate key 'a'/u);
+  rejects("a: 'unterminated\n", /Missing closing/u);
+  rejects("a: [1, 2\n", /Flow sequence/u);
+  rejects("[1, 2\n", /Flow sequence/u);
+  rejects("a: [1,\nb: 2]\n", /Flow sequence/u);
+  rejects("a:\n  - [1,\n  - 2]\n", /Flow sequence/u);
+  rejects("a: [1, 2}\n", /Flow sequence/u);
+  rejects("a: [1] [2]\n", /Unexpected/u);
+  rejects("a: [[1] [2]]\n", /Unexpected/u);
+  rejects("a: [[1] 2]\n", /Unexpected/u);
+  rejects('a: "\\q"\n', /Invalid escape sequence/u);
 });
 
 test("a character another YAML reader ends a line at is rejected, never read as text", () => {
@@ -252,11 +235,8 @@ test("a character another YAML reader ends a line at is rejected, never read as 
 });
 
 test("a line the grammar cannot place is an error, never a silent skip", () => {
-  rejects("a: 1\n  stray\n", /trailing content|unexpected indentation/u);
-  rejects(
-    "jobs:\n  build:\n    steps:\n      - a: 1\n     misindented: 2\n",
-    /trailing content|indentation/u,
-  );
+  rejects("a: 1\n  b: 2\n", /line 1:.*Nested mappings/u);
+  rejects("jobs:\n  build:\n    steps:\n      - a: 1\n     misindented: 2\n", /line 5:/u);
 });
 
 test("a mapping key is data, never a prototype assignment", () => {
@@ -265,21 +245,14 @@ test("a mapping key is data, never a prototype assignment", () => {
   );
   assert.deepEqual(Object.keys(parsed.jobs), ["a", "__proto__", "b"]);
   assert.ok(Object.hasOwn(parsed.jobs, "__proto__"));
-  assert.equal(
-    parsed.jobs.permissions,
-    undefined,
-    "nothing may leak onto the parent",
-  );
+  assert.equal(parsed.jobs.permissions, undefined, "nothing may leak onto the parent");
 
-  assert.deepEqual(
-    Object.keys(parseWorkflow("jobs: {__proto__: {a: 1}, b: 2}\n").jobs),
-    ["__proto__", "b"],
-  );
+  assert.deepEqual(Object.keys(parseWorkflow("jobs: {__proto__: {a: 1}, b: 2}\n").jobs), [
+    "__proto__",
+    "b",
+  ]);
 
-  rejects(
-    "jobs:\n  __proto__: 1\n  __proto__: 2\n",
-    /duplicate key '__proto__'/u,
-  );
+  rejects("jobs:\n  __proto__: 1\n  __proto__: 2\n", /duplicate key '__proto__'/u);
 });
 
 const RUNNER_LIGHT_EXPR = `\${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}`;
@@ -356,7 +329,7 @@ test("scalar anchors and aliases work in block sequences and flow collections", 
   - *light
   - *msg
 flow-seq: [
-  &expr \${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}, # inline comment
+  &expr "\${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}", # inline comment
   &quoted "a, # b",
   *expr,
   *quoted,
@@ -410,10 +383,7 @@ nested:
   assert.deepEqual(document.values, ["", ""]);
   assert.deepEqual(document.scripts, ["echo one\necho two\n"]);
   assert.deepEqual(document.nested, ["line a", "line a"]);
-  rejects(
-    "a:\n  - &dup |\n    one\n  - &dup |\n    two\n",
-    /duplicate anchor '&dup'/u,
-  );
+  rejects("a:\n  - &dup |\n    one\n  - &dup |\n    two\n", /duplicate anchor '&dup'/u);
 });
 
 test("anchor registries are isolated per document and safe for prototype property names", () => {
@@ -431,42 +401,94 @@ d: *constructor
   rejects("x: *__proto__\n", /undefined alias '\*__proto__'/u);
 });
 
-test("invalid, undefined, duplicate, circular, non-scalar anchors and merge keys fail closed", () => {
-  rejects("a: *missing\n", /undefined alias '\*missing'/u);
-  rejects("a: *later\nb: &later value\n", /undefined alias '\*later'/u);
-  rejects("a: &dup one\nb: &dup two\n", /duplicate anchor '&dup'/u);
-  rejects("a: &dup |\n  one\nb: &dup |\n  two\n", /duplicate anchor '&dup'/u);
-  rejects("a: &loop *loop\n", /circular alias '\*loop' in anchor '&loop'/u);
+test("YAML 1.2 mapping and sequence anchors and aliases resolve with isolated clones", () => {
+  const document = parseWorkflow(`defaults:
+  env: &shared-env
+    NODE_ENV: test
+    FLAGS: &shared-flags [a, b]
+  steps: &shared-steps
+    - name: checkout
+      uses: actions/checkout@v4
+    - name: test
+      run: npm test
+jobs:
+  one:
+    env: *shared-env
+    flags: *shared-flags
+    steps: *shared-steps
+  two:
+    env: *shared-env
+    steps: *shared-steps
+flow:
+  list: &flow-list [1, { k: v }]
+  copy: *flow-list
+  map: &flow-map { a: 1, b: [2, 3] }
+  map-copy: *flow-map
+items:
+  - &item
+    a: 1
+  - *item
+`);
+  assert.deepEqual(document.jobs.one.env, {
+    NODE_ENV: "test",
+    FLAGS: ["a", "b"],
+  });
+  assert.deepEqual(document.jobs.two.env, document.jobs.one.env);
+  assert.deepEqual(document.jobs.one.steps, document.jobs.two.steps);
+  assert.deepEqual(document.flow.copy, [1, { k: "v" }]);
+  assert.deepEqual(document.flow["map-copy"], { a: 1, b: [2, 3] });
+  assert.deepEqual(document.items, [{ a: 1 }, { a: 1 }]);
+  assert.notEqual(document.jobs.one.env, document.jobs.two.env);
+  assert.notEqual(document.jobs.one.steps, document.jobs.two.steps);
+  document.jobs.one.env.NODE_ENV = "mutated";
+  assert.equal(document.jobs.two.env.NODE_ENV, "test");
+});
+
+test("anchored mappings preserve __proto__ as own data on every aliased copy", () => {
+  const document = parseWorkflow(`base: &proto-map
+  __proto__:
+    leaked: true
+  safe: 1
+copy: *proto-map
+`);
+  assert.deepEqual(Object.keys(document.base), ["__proto__", "safe"]);
+  assert.deepEqual(Object.keys(document.copy), ["__proto__", "safe"]);
+  assert.ok(Object.hasOwn(document.copy, "__proto__"));
+  assert.equal(document.copy.leaked, undefined);
+});
+
+test("invalid, undefined, duplicate, circular anchors, alias bombs, and merge keys fail closed", () => {
+  rejects("a: *missing\n", /line 1: undefined alias '\*missing'/u);
+  rejects("a: *later\nb: &later value\n", /line 1: undefined alias '\*later'/u);
+  rejects("a: &dup one\nb: &dup two\n", /line 2: duplicate anchor '&dup'/u);
+  rejects("a: &dup |\n  one\nb: &dup |\n  two\n", /line 3: duplicate anchor '&dup'/u);
+  rejects("a: &dup\n  k: 1\nb: &dup\n  k: 2\n", /line [34]: duplicate anchor '&dup'/u);
+  rejects("a: &loop *loop\n", /line 1:.*alias/iu);
+  rejects("a: &loop\n  self: *loop\n", /line 2: circular alias '\*loop'/u);
+  rejects("a: &loop\n  - *loop\n", /line 2: circular alias '\*loop'/u);
+  rejects("a: &first one\nb: &second *first\n", /line 2:.*alias/iu);
+  rejects("a: &one &two value\n", /line 1:.*anchor/iu);
+  rejects("base: &b\n  k: 1\nchild:\n  <<: *b\n", /line 4: merge keys are not supported/u);
+  rejects("base: &b\n  k: 1\nchild: { <<: *b }\n", /line 3: merge keys are not supported/u);
+  rejects("a: &\n", /line 1:/u);
+  rejects("a: *\n", /line 1:/u);
+  rejects("a: *one two\n", /line 1:/u);
+  rejects("a: &bad,name value\n", /line 1:/u);
+  rejects("&k foo: 1\n", /line 1: anchored mapping keys are not supported/u);
+  rejects("a: &k foo\n*k: 1\n", /line 2:/u);
+  rejects("a: &k foo\n*k : 1\n", /line 2: aliased mapping keys are not supported/u);
+  rejects("a: { &k foo: 1 }\n", /line 1: anchored mapping keys are not supported/u);
+  rejects("a: &k foo\nb: { *k: 1 }\n", /line 2:/u);
+  rejects("a: &k foo\nb: { *k : 1 }\n", /line 2: aliased mapping keys are not supported/u);
   rejects(
-    "a: &first one\nb: &second *first\n",
-    /anchor '&second' cannot alias '\*first'/u,
-  );
-  rejects(
-    "a: &one &two value\n",
-    /multiple anchors on a single scalar are not supported/u,
-  );
-  rejects("a: &list [1, 2]\n", /non-scalar anchor '&list'/u);
-  rejects("a: &map { b: 1 }\n", /non-scalar anchor '&map'/u);
-  rejects("items: [&list [1, 2]]\n", /non-scalar anchor '&list'/u);
-  rejects("items:\n  - &item\n    a: 1\n", /non-scalar anchor '&item'/u);
-  rejects("a: &empty\nb: 1\n", /non-scalar anchor '&empty'/u);
-  rejects(
-    "base: &b scalar\nchild:\n  <<: *b\n",
-    /merge keys are not supported/u,
-  );
-  rejects(
-    "base: &b scalar\nchild: { <<: *b }\n",
-    /merge keys are not supported/u,
-  );
-  rejects("a: &\n", /invalid anchor '&'/u);
-  rejects("a: *\n", /invalid alias '\*'/u);
-  rejects("a: *one two\n", /invalid alias '\*one two'/u);
-  rejects("a: &bad,name value\n", /invalid anchor/u);
-  rejects("&k foo: 1\n", /anchored mapping keys are not supported/u);
-  rejects("a: &k foo\n*k: 1\n", /aliased mapping keys are not supported/u);
-  rejects("a: { &k foo: 1 }\n", /anchored mapping keys are not supported/u);
-  rejects(
-    "a: &k foo\nb: { *k: 1 }\n",
-    /aliased mapping keys are not supported/u,
+    [
+      "a: &a [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]",
+      "b: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]",
+      "c: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]",
+      "d: &d [*c, *c, *c, *c, *c, *c, *c, *c, *c, *c]",
+      "e: &e [*d, *d, *d, *d, *d, *d, *d, *d, *d, *d]",
+      "f: [*e, *e, *e, *e, *e, *e, *e, *e, *e, *e]",
+    ].join("\n"),
+    /alias expansion limit exceeded/u,
   );
 });

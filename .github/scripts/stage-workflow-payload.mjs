@@ -63,6 +63,7 @@ export function stageWorkflowPayload(kind, env = process.env) {
       "comment-hygiene": env.COMMENT_HYGIENE,
       "lychee-offline": env.LYCHEE_OFFLINE,
       "check-jsonschema": env.CHECK_JSONSCHEMA,
+      "estate-extras": blankAsSkipped(env.ESTATE_EXTRAS),
       "max-file-lines": env.MAX_FILE_LINES,
       "policy-ratchets": env.POLICY_RATCHETS,
       "osv-scanner": env.OSV_SCANNER,

@@ -427,6 +427,7 @@ test("run-checks compares with the base branch after the read-only checks, then 
         "eol_renormalize",
         "comment_hygiene",
         "check_jsonschema",
+        "estate_extras",
       ],
       ["max_file_lines", "policy_ratchets"],
       "configuration_schemas",
@@ -667,6 +668,17 @@ test("workflow policies that do not finish fail the job unless every policy is a
     assert.equal(evaluate(staged, contexts), expected, name);
     assert.equal(evaluate(warning.if, contexts), warns, name);
   }
+});
+
+test("run-checks wires check-estate-extras in advisory auto mode without executing chezmoi", () => {
+  const step = flatten(job("run-checks").steps).find(
+    (candidate) => candidate.id === "estate_extras",
+  );
+  assert.ok(step, "run-checks.yml must wire estate_extras");
+  assert.equal(step.uses, "$/.github/actions/check-estate-extras");
+  assert.equal(step["continue-on-error"], true);
+  assert.equal(step.with?.mode, "advisory");
+  assert.equal(step.with?.checks, undefined);
 });
 
 test("every outcome a job stages reaches the evaluation, so a failure counts", async () => {

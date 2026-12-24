@@ -163,6 +163,14 @@ jobs:
             with:
               files: ${{ steps.opts.outputs.check-jsonschema-files }}
               builtin-schema: ${{ steps.opts.outputs.check-jsonschema-builtin-schema }}
+          - name: Check estate extras
+            id: estate_extras
+            if: ${{ !cancelled() }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/check-estate-extras
+            with:
+              mode: advisory
       - parallel:
           - name: Check max file lines policy
             id: max_file_lines
@@ -271,7 +279,7 @@ jobs:
       - name: Stage check outcomes payload
         id: stage-outcome
         if: ${{ !cancelled() }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/collect-checks-outcome
         env:
           CONFIG_PATH: ${{ steps.opts.outputs.config-path }}
           DETECT: ${{ steps.detect.outcome }}
@@ -290,6 +298,7 @@ jobs:
           EOL_RENORMALIZE: ${{ steps.eol_renormalize.outcome }}
           COMMENT_HYGIENE: ${{ steps.comment_hygiene.outcome }}
           CHECK_JSONSCHEMA: ${{ steps.check_jsonschema.outcome }}
+          ESTATE_EXTRAS: ${{ steps.estate_extras.outcome }}
           MAX_FILE_LINES: ${{ steps.max_file_lines.outcome }}
           POLICY_RATCHETS: ${{ steps.policy_ratchets.outcome }}
           OSV_SCANNER: ${{ steps.osv_scanner.outputs.osv-scanner-outcome || steps.osv_scanner.outcome }}
@@ -301,16 +310,10 @@ jobs:
           WORKFLOW_POLICIES: ${{ steps.opts.outputs.workflow-policies == 'advisory' && steps.opts.outputs.enforced-policies == '' && steps.workflow_policies.outcome == 'failure' && 'skipped' || steps.workflow_policies.outcome }}
           POLICY_LITERALS: ${{ steps.policy_literals.outcome }}
           OUTCOME_PAYLOAD: ${{ runner.temp }}/automation-checks-outcome.json
-        with:
-          runner: bash
-          script: stage-workflow-payload:checks-outcome-payload
       - name: Evaluate check outcomes and write summary
         id: outcome
         if: ${{ !cancelled() }}
-        uses: $/.github/actions/run-automation-core
-        with:
-          command: evaluate-checks
-          payload-file: ${{ runner.temp }}/automation-checks-outcome.json
+        uses: $/.github/actions/assess-checks-outcome
       - name: Enforce checks outcome
         if: ${{ !cancelled() && steps.outcome.outputs.outcome != 'success' }}
         shell: bash
@@ -446,7 +449,7 @@ jobs:
       - name: Stage check outcomes payload
         id: stage-outcome
         if: ${{ !cancelled() }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/collect-checks-outcome
         env:
           CONFIG_PATH: ${{ steps.opts.outputs.config-path }}
           DETECT: ${{ steps.detect.outcome }}
@@ -469,16 +472,10 @@ jobs:
           PSSCRIPTANALYZER: ${{ steps.psscriptanalyzer.outcome }}
           DOTNET_FORMAT: ${{ steps.dotnet_format.outcome }}
           OUTCOME_PAYLOAD: ${{ runner.temp }}/automation-checks-outcome.json
-        with:
-          runner: bash
-          script: stage-workflow-payload:checks-outcome-payload
       - name: Evaluate check outcomes and write summary
         id: outcome
         if: ${{ !cancelled() }}
-        uses: $/.github/actions/run-automation-core
-        with:
-          command: evaluate-checks
-          payload-file: ${{ runner.temp }}/automation-checks-outcome.json
+        uses: $/.github/actions/assess-checks-outcome
       - name: Enforce checks outcome
         if: ${{ !cancelled() && steps.outcome.outputs.outcome != 'success' }}
         shell: bash
