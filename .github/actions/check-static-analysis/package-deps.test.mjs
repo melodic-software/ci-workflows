@@ -151,6 +151,65 @@ test("lockfileProblem accepts only public registry tarballs with sha512 integrit
   );
 });
 
+test("lockfileProblem accepts a bundled package only on request and only if a locked package lists it", () => {
+  const hashed = { resolved: "https://registry.npmjs.org/x/-/x-1.0.0.tgz", integrity: INTEGRITY };
+  const locked = { ...hashed, bundleDependencies: ["y"] };
+  const bundled = { version: "1.0.0", inBundle: true };
+  const problemOf = (packages, allowBundled = true) =>
+    lockfileProblem(JSON.stringify({ lockfileVersion: 3, packages: { "": {}, ...packages } }), {
+      allowRootFields: true,
+      allowBundled,
+    });
+  const x = "node_modules/x";
+  const y = `${x}/node_modules/y`;
+  const z = `${y}/node_modules/z`;
+
+  assert.equal(problemOf({ [x]: locked, [y]: bundled, [z]: bundled }), "");
+  const scoped = { ...hashed, bundleDependencies: ["@s/y"] };
+  assert.equal(problemOf({ [x]: scoped, [`${x}/node_modules/@s/y`]: bundled }), "");
+  assert.match(
+    problemOf({ [x]: locked, [y]: bundled }, false),
+    /^node_modules\/x\/node_modules\/y is not/u,
+  );
+  const needsY = { dependencies: { y: "1.0.0" } };
+  for (const packages of [
+    { [x]: hashed, [y]: bundled },
+    { [x]: { ...hashed, ...needsY }, [y]: bundled },
+    { [x]: { ...hashed, bundleDependencies: "y" }, [y]: bundled },
+    {
+      [x]: { ...hashed, bundleDependencies: ["real-name"] },
+      [y]: { ...bundled, name: "real-name" },
+    },
+    {
+      [x]: { ...hashed, bundleDependencies: ["w"] },
+      [`${x}/node_modules/w`]: { ...bundled, ...needsY },
+      [y]: bundled,
+    },
+    { [x]: hashed, [y]: { ...bundled, bundleDependencies: ["z"] }, [z]: bundled },
+    { "": { ...locked, bundleDependencies: ["x"] }, [x]: bundled },
+    { "node_modules/w": { resolved: "undefined", link: true }, undefined: {}, [x]: bundled },
+    { [y]: bundled },
+    { [x]: { version: "1.0.0", bundleDependencies: ["y"] }, [y]: bundled },
+    { [x]: { resolved: "w", link: true }, w: locked, [y]: bundled },
+    { [x]: { resolved: "w", link: true }, w: locked, "w/node_modules/y": bundled },
+    {
+      [x]: { resolved: "my-node_modules/w", link: true },
+      "my-node_modules/w": locked,
+      "my-node_modules/w/node_modules/y": bundled,
+    },
+    { [x]: locked, [y]: { ...bundled, inBundle: "true" } },
+    { [x]: locked, [y]: { ...bundled, integrity: INTEGRITY } },
+    { [x]: locked, [y]: { ...bundled, resolved: "https://packages.example.invalid/y.tgz" } },
+    { [x]: locked, [y]: { ...bundled, link: true } },
+  ]) {
+    assert.match(
+      problemOf(packages),
+      /is not a public npm registry tarball|has no address and no hash/u,
+      JSON.stringify(packages),
+    );
+  }
+});
+
 test("manifestProblem accepts only registry ranges, dist-tags and npm aliases", () => {
   const deps = (spec, field = "dependencies") =>
     JSON.stringify({ name: "p", [field]: { x: spec } });
