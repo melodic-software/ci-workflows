@@ -6,7 +6,7 @@ Two separate evals live here.
 | --- | --- | --- |
 | Question | Does the gate logic do the right thing with a given verdict? | Do the review prompts find real defects and let clean changes pass? |
 | Calls a model | Never | Yes, the production lanes with the production settings |
-| Data | Sanitized fixtures in `fixtures/` | 152 real pull requests in `live/cases/` |
+| Data | Sanitized fixtures in `fixtures/` | 148 real pull requests in `live/cases/` |
 | Runs | Every day, and on pull requests that touch the reviewed code | On request, weekly, and on pull requests that change a prompt |
 
 ## Gate eval
@@ -33,7 +33,7 @@ It writes `eval-summary.v1.json` (recall, precision, F1, category breakdown, `ba
 
 ## Live review eval
 
-The eval replays 152 merged pull requests through the `code-review`, `security-review` and `merge-risk-classifier` lanes. Each case is a positive (a known defect, or a change that needs a person) or a negative (a clean or routine change). [METHODOLOGY.md](METHODOLOGY.md) explains the design, the labels and the limits.
+The eval replays 148 merged pull requests through the `code-review`, `security-review` and `merge-risk-classifier` lanes. Each case is a positive (a known defect, or a change that needs a person) or a negative (a clean or routine change). [METHODOLOGY.md](METHODOLOGY.md) explains the design, the labels and the limits.
 
 ### Run it
 

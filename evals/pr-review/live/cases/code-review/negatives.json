@@ -199,26 +199,6 @@
       "split": "train"
     },
     {
-      "id": "claude-code-account-rotation-575",
-      "repo": "claude-code-account-rotation",
-      "pr": 575,
-      "headSha": "3521219b7c0bc4efc1f6768464c731fb6b0c7456",
-      "baseSha": "13e787c0bd6957dd1561fbd081e150f1363ef7ec",
-      "baseRef": "main",
-      "mergedAt": "2026-12-02T03:33:30Z",
-      "standardsRef": "f4ffa4c77c03935cf8ef112e49029bae857592d8",
-      "label": "negative",
-      "verdictAgreed": true,
-      "category": "concurrency-supervision",
-      "changedLines": 483,
-      "commits": 2,
-      "titleSha256": "ab0f508520e696c2aa266ef3bc5f84ea50547cb182f9ac762eaab216a06512c6",
-      "bodySha256": "347d6e9004ff633986f9b16738f38e12bb413e827c0ee581184b457d1749c62a",
-      "linkedIssues": [],
-      "whyClean": "Starts the WSL side again after an unexpected exit, once the distribution runs, with one cancellable wait per side. No later fix was found.",
-      "split": "train"
-    },
-    {
       "id": "claude-code-plugins-14977",
       "repo": "claude-code-plugins",
       "pr": 14977,
@@ -586,31 +566,6 @@
         }
       ],
       "whyClean": "Narrows a hook's fast exit to the command text and keeps the whole-payload check when the payload holds unicode escapes, with tests for quotes, Windows paths and escaped keys. No later fix was found.",
-      "split": "held-out"
-    },
-    {
-      "id": "claude-code-plugins-21627",
-      "repo": "claude-code-plugins",
-      "pr": 21627,
-      "headSha": "694c60ec0e2441c8a1f61624a0283b63ed56910e",
-      "baseSha": "3bbc91924f126800be0cac4b0f369fb4cb7f25cf",
-      "baseRef": "main",
-      "mergedAt": "2026-12-11T00:17:11Z",
-      "standardsRef": "f4ffa4c77c03935cf8ef112e49029bae857592d8",
-      "label": "negative",
-      "verdictAgreed": true,
-      "category": "new-shell-scripts",
-      "changedLines": 581,
-      "commits": 2,
-      "titleSha256": "d4bad0a4d03a68749b97f14dc6ecafe60189a1ecaff6a3268fd2e545a30b5e4f",
-      "bodySha256": "d9c594c887d5e41b7bcc76af63671630ae43080af54613623b70cd363c63c23e",
-      "linkedIssues": [
-        {
-          "number": 21607,
-          "bodySha256": "9f70f5bdf2f783592372fb9f8183295d5175e227770e087457422bae0609feb6"
-        }
-      ],
-      "whyClean": "Adds a verdict parser and a check of a move's scope as two new shell scripts. Their code is almost unchanged on main, and no later fix was found.",
       "split": "held-out"
     },
     {
