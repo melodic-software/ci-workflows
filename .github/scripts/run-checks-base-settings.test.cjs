@@ -17,7 +17,7 @@ const resolver = import(pathToFileURL(path.join(ACTION_DIR, "resolve.ts")).href)
 
 const fixture = import(pathToFileURL(path.join(ACTION_DIR, "check-defaults-fixture.ts")).href);
 
-const strictest = import(pathToFileURL(path.join(ACTION_DIR, "strictest-settings.ts")).href);
+const strictest = import("../actions/resolve-run-checks-options/strictest-settings.ts");
 
 const GIT_ENV = {
   PATH: process.env.PATH,

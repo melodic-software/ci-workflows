@@ -33,6 +33,15 @@ const MODE_SPEC = {
 const readMode: FieldReader<StaticAnalysisMode> = (value, path, rejections) =>
   readEnumValue(value, path, MODE_SPEC, rejections);
 
+const LINE_CAP_MODE_SPEC = {
+  allowed: ["auto", "enforcing"] as const,
+  label: "line cap mode",
+  notAFix: "turning maxFileLines off, because the line cap blocks in every repository",
+};
+
+const readLineCapMode: FieldReader<"auto" | "enforcing"> = (value, path, rejections) =>
+  readEnumValue(value, path, LINE_CAP_MODE_SPEC, rejections);
+
 const readString = readWhen(
   (value) => typeof value === "string",
   "Expected string",
@@ -112,7 +121,7 @@ const RUN_CHECKS_READERS: FieldReaders<RunChecksConfig> = {
   hadolint: readToolSwitch,
   yamllint: readToolSwitch,
   tombi: readToolSwitch,
-  maxFileLinesMode: readMode,
+  maxFileLinesMode: readLineCapMode,
   policyRatchetsMode: readMode,
   osvScannerMode: readMode,
   biomeMode: readMode,
