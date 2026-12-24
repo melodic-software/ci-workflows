@@ -99,5 +99,7 @@ for (const script of [
     fs.writeFileSync(path.join(repository, ".gitattributes"), "* text=auto\n");
     git("add", ".gitattributes");
     assert.deepEqual(scan(script, repository), { hasFailed: true, output: "judged=true\n" });
+    git("rm", "--force", ...Object.keys(REPOSITORY_WITH_FINDINGS));
+    assert.deepEqual(scan(script, repository), { hasFailed: false, output: "judged=true\n" });
   });
 }

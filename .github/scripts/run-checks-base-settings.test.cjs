@@ -22,6 +22,7 @@ const {
   staticAnalysis,
   strictest,
 } = require("./run-checks-settings-fixtures.cjs");
+const { readAssignments } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 for (const [spelling, checks] of [
@@ -745,9 +746,9 @@ test("the comment lint, line cap and policy ratchets ignore the caller's path fi
 
 test("both jobs report a failure when their settings cannot be resolved", () => {
   for (const job of ["run-checks", "run-repo-code-checks"]) {
-    const { env } = jobSteps(job).find((step) => step.id === "stage-outcome");
+    const stage = jobSteps(job).find((step) => step.id === "stage-outcome");
     assert.match(
-      env.CONFIGURATION,
+      readAssignments(stage.with["computed-outcomes"]).configuration,
       /^\$\{\{ steps\.opts\.outcome == 'success' && .* \|\| 'failure' \}\}$/u,
       job,
     );

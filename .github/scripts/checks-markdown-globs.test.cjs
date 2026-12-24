@@ -8,7 +8,7 @@ const { spawnSync } = require("node:child_process");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
-const { evaluate } = require("./actions-expression.cjs");
+const { evaluate, readAssignments } = require("./actions-expression.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const repoRoot = path.join(__dirname, "..", "..");
@@ -521,10 +521,15 @@ test("the workflow outcome is success only when both jobs report success", () =>
   }
 });
 
+const computedOutcomes = (name) =>
+  readAssignments(
+    job(name).steps.find((step) => step.id === "stage-outcome").with["computed-outcomes"],
+  );
+
 test("each job stages only outcomes of its own steps", () => {
   for (const job of ["run-checks", "run-repo-code-checks"]) {
     const steps = checks.jobs[job].steps.flatMap((s) => s.parallel ?? [s]);
-    const staged = Object.values(steps.find((step) => step.id === "stage-outcome").env).join(" ");
+    const staged = Object.values(computedOutcomes(job)).join(" ");
     for (const [, id] of staged.matchAll(/steps\.([a-z_]+)\./gu)) {
       assert.ok(
         steps.some((step) => step.id === id),
@@ -532,24 +537,23 @@ test("each job stages only outcomes of its own steps", () => {
       );
     }
   }
-  const stage = (job) => checks.jobs[job].steps.find((step) => step.id === "stage-outcome").env;
   for (const key of [
-    "BIOME",
-    "RUFF",
-    "GOLANGCI",
-    "KNIP",
-    "AST_GREP",
-    "TY",
-    "HADOLINT",
-    "YAMLLINT",
-    "TOMBI",
+    "biome",
+    "ruff",
+    "golangci",
+    "knip",
+    "ast-grep",
+    "ty",
+    "hadolint",
+    "yamllint",
+    "tombi",
   ]) {
-    assert.equal(stage("run-checks")[key], undefined, key);
-    assert.notEqual(stage("run-repo-code-checks")[key], undefined, key);
+    assert.equal(computedOutcomes("run-checks")[key], undefined, key);
+    assert.notEqual(computedOutcomes("run-repo-code-checks")[key], undefined, key);
   }
-  assert.equal(stage("run-repo-code-checks").OSV_SCANNER, undefined);
+  assert.equal(computedOutcomes("run-repo-code-checks")["osv-scanner"], undefined);
   assert.match(
-    stage("run-checks").OSV_SCANNER,
+    computedOutcomes("run-checks")["osv-scanner"],
     /steps\.osv_scanner\.outputs\.osv-scanner-outcome/u,
   );
 });
@@ -633,7 +637,7 @@ test("the policies run in a private repository, or one with a runner policy file
 
 test("workflow policies that do not finish fail the job unless every policy is advisory", () => {
   const { steps } = job("run-checks");
-  const staged = steps.find((step) => step.id === "stage-outcome").env.WORKFLOW_POLICIES;
+  const staged = computedOutcomes("run-checks")["workflow-policies"];
   const warning = steps.find(
     (step) => step.name === "Warn that the advisory policies did not finish",
   );
@@ -689,11 +693,9 @@ test("every step that may fail reaches the evaluation, so its failure counts", a
           steps: { opts: { outcome: "success" }, [id]: { outcome: "failure", outputs: {} } },
         };
         stageWorkflowPayload("checks-outcome-payload", {
-          ...Object.fromEntries(
-            Object.entries(stage.env)
-              .filter(([key]) => !["CONFIG_PATH", "OUTCOME_PAYLOAD"].includes(key))
-              .map(([key, value]) => [key, String(evaluate(value, contexts) ?? "")]),
-          ),
+          COMPUTED_OUTCOMES: Object.entries(computedOutcomes(name))
+            .map(([check, value]) => `${check}=${evaluate(value, contexts) ?? ""}`)
+            .join("\n"),
           STEPS: JSON.stringify(contexts.steps),
           OUTCOME_PAYLOAD: payload,
         });

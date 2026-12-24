@@ -38,11 +38,6 @@ while IFS= read -r -d '' path && IFS= read -r -d '' lineno && IFS= read -r _cont
   [[ "$lineno" != 1 ]] || shebang_paths+=("$path")
 done <"$candidates"
 
-if ((${#shebang_paths[@]} == 0)); then
-  echo "All shebang files are mode 100755 in the index."
-  exit 0
-fi
-
 ls_rc=0
 git -c core.quotePath=false ls-files --stage -z -- "${paths[@]}" >"$stage" 2>"$errfile" || ls_rc=$?
 if [[ "$ls_rc" -ne 0 ]]; then

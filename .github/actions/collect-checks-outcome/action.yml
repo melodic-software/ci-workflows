@@ -7,10 +7,14 @@ inputs:
   steps:
     description: >-
       The caller's `steps` context as JSON. A check has the outcome of the step
-      with its id, or the value of the environment variable with that name in
-      capitals. A failed step whose `judged` output is `false` counts as a check
-      that judged no code.
+      with its id. A failed step whose `judged` output is `false` counts as a
+      check that judged no code.
     required: true
+  computed-outcomes:
+    description: >-
+      `check=outcome` lines for the checks whose outcome is not that of the step
+      with their id. A line replaces the outcome of the step.
+    default: ''
 
 runs:
   using: composite
@@ -23,4 +27,5 @@ runs:
       shell: bash
       env:
         STEPS: ${{ inputs.steps }}
+        COMPUTED_OUTCOMES: ${{ inputs.computed-outcomes }}
       run: node "$GITHUB_ACTION_PATH/../../scripts/stage-workflow-payload.mjs" checks-outcome-payload

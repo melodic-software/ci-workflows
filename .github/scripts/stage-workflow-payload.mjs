@@ -56,22 +56,38 @@ const CHECKS = [
 
 const stepIdOf = (check) => (check === "change-detection" ? "detect" : check.replaceAll("-", "_"));
 
-function readCheckOutcome(env, steps, check) {
-  const stepId = stepIdOf(check);
-  const step = steps[stepId];
-  const outcome = env[stepId.toUpperCase()] ?? step?.outcome;
+function readComputedOutcomes(lines) {
+  const outcomes = new Map(
+    lines
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => line.split("=")),
+  );
+  const unknown = [...outcomes.keys()].filter((check) => !CHECKS.includes(check));
+  if (unknown.length > 0) {
+    throw new Error(
+      `computed-outcomes names unknown checks, so their failures would not count: ${unknown.join(", ")}. Fix: in the caller, use a name from CHECKS in .github/scripts/stage-workflow-payload.mjs, or add the new check to CHECKS. Not a fix: removing the line.`,
+    );
+  }
+  return outcomes;
+}
+
+function readCheckOutcome(computed, steps, check) {
+  const step = steps[stepIdOf(check)];
+  const outcome = computed.get(check) ?? step?.outcome;
   if (outcome === "failure" && step?.outputs?.judged === "false") return "not-judged";
   return outcome === "" ? "skipped" : outcome;
 }
 
 function writeChecksOutcomePayload(env) {
   const steps = JSON.parse(env.STEPS || "{}");
+  const computed = readComputedOutcomes(env.COMPUTED_OUTCOMES || "");
   fs.writeFileSync(
     env.OUTCOME_PAYLOAD,
     JSON.stringify({
       configPath: env.CONFIG_PATH || "automation.json",
       outcomes: Object.fromEntries(
-        CHECKS.map((check) => [check, readCheckOutcome(env, steps, check)]),
+        CHECKS.map((check) => [check, readCheckOutcome(computed, steps, check)]),
       ),
     }),
     "utf8",
