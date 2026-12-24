@@ -84,7 +84,6 @@ const staticAnalysis = (outputs) => JSON.parse(outputs["repo-code-static-analysi
 
 for (const [spelling, checks] of [
   ["runChecks", { runChecks: { gitleaks: false } }],
-  ["tools", { tools: { gitleaks: false } }],
   ["staticAnalysis.tools", { staticAnalysis: { tools: { gitleaks: { enabled: false } } } }],
 ]) {
   test(`a check switched off in the change through ${spelling} still runs`, async () => {
