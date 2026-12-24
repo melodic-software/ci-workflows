@@ -20,20 +20,29 @@ export const BIOME = {
 
 const EXTENDS_A_FILE = /^\.|\.jsonc?$/u;
 
-function extendLiveRules(rootDir, standardsDir, repositoryFile) {
+const isTextList = (value) =>
+  Array.isArray(value) && value.every((entry) => typeof entry === "string");
+
+function extendLiveRules(rootDir, standardsDir, config) {
+  if (!standardsDir || !isTextList(config.extends)) return undefined;
   const synced = path.join(rootDir, ".github", "standards", path.sep);
   const components = path.join(standardsDir, "components", path.sep);
   const findLive = (file) => {
     const live = path.join(components, path.relative(synced, file));
     return file.startsWith(synced) && fs.existsSync(live) ? live : undefined;
   };
-  const config = parseOrEmpty(fs.readFileSync(repositoryFile, "utf8"));
-  const extended = [config.extends ?? []]
-    .flat()
-    .map((entry) => (EXTENDS_A_FILE.test(entry) ? path.resolve(rootDir, entry) : entry));
+  const extended = config.extends.map((entry) =>
+    EXTENDS_A_FILE.test(entry) ? path.resolve(rootDir, entry) : entry,
+  );
   return extended.some(findLive)
     ? { ...config, extends: extended.map((file) => findLive(file) ?? file) }
     : undefined;
+}
+
+function allowOwnCatchAll(repositoryFile, config) {
+  if (config.files?.includes?.[0] !== "**") return [];
+  const rules = { suspicious: { noBiomeFirstException: "off" } };
+  return [{ includes: [path.basename(repositoryFile)], linter: { rules } }];
 }
 
 export function resolveBiomeInvocation(rootDir, standardsDir, env) {
@@ -46,11 +55,16 @@ export function resolveBiomeInvocation(rootDir, standardsDir, env) {
       .map((name) => path.join(rootDir, name))
       .find((p) => fs.existsSync(p)) ?? "";
   const configPaths = [rules, repositoryFile, complexity].filter((p) => p && fs.existsSync(p));
-  const liveRepositoryConfig =
-    repositoryFile && standardsDir
-      ? extendLiveRules(rootDir, standardsDir, repositoryFile)
-      : undefined;
-  return { cmd, configPaths, repositoryFile, liveRepositoryConfig };
+  const repositoryConfig = repositoryFile
+    ? parseOrEmpty(fs.readFileSync(repositoryFile, "utf8"))
+    : {};
+  return {
+    cmd,
+    configPaths,
+    repositoryFile,
+    liveRepositoryConfig: extendLiveRules(rootDir, standardsDir, repositoryConfig),
+    overrides: allowOwnCatchAll(repositoryFile, repositoryConfig),
+  };
 }
 
 function biomeErrorDetail(stderr) {
@@ -70,20 +84,15 @@ const readsIgnoreFiles = (cwd) => fs.existsSync(path.join(cwd, ".gitignore"));
 
 const LIVE_REPOSITORY_FILE = "biome-repository.jsonc";
 
-const allowOwnCatchAll = (repositoryFile) => ({
-  includes: [path.basename(repositoryFile)],
-  linter: { rules: { suspicious: { noBiomeFirstException: "off" } } },
-});
-
 /**
  * @template T
  * @param {string} cwd
- * @param {{ readonly configPaths: readonly string[]; readonly repositoryFile: string; readonly liveRepositoryConfig?: object }} invocation
+ * @param {{ readonly configPaths: readonly string[]; readonly repositoryFile: string; readonly liveRepositoryConfig?: object; readonly overrides: readonly object[] }} invocation
  * @param {(configPath: string) => T} run
  * @returns {T}
  */
 export function withLayeredConfig(cwd, invocation, run) {
-  const { configPaths, repositoryFile, liveRepositoryConfig } = invocation;
+  const { configPaths, repositoryFile, liveRepositoryConfig, overrides } = invocation;
   const configDir = fs.mkdtempSync(path.join(cwd, relativeGitDir(cwd), "sa-biome-cfg-"));
   try {
     const config = path.join(configDir, "biome.json");
@@ -97,7 +106,7 @@ export function withLayeredConfig(cwd, invocation, run) {
         liveRepositoryConfig && file === repositoryFile ? liveRepositoryFile : file,
       ),
       vcs: { enabled: true, clientKind: "git", useIgnoreFile: readsIgnoreFiles(cwd) },
-      overrides: repositoryFile ? [allowOwnCatchAll(repositoryFile)] : [],
+      overrides,
     };
     fs.writeFileSync(config, JSON.stringify(layers));
     return run(path.relative(cwd, config));
@@ -106,28 +115,30 @@ export function withLayeredConfig(cwd, invocation, run) {
   }
 }
 
-const EXTEND_LIVE_RULES = [
-  String.raw`sed -e 's|"\(\./\)\{0,1\}\.github/standards/|"'"$STANDARDS_DIR"'/components/|g'`,
-  String.raw`-e 's|"\./|"'"$PWD"'/|g'`,
-].join(" ");
+function quoteConfig(config, folders) {
+  return Object.entries(folders)
+    .filter(([, folder]) => folder)
+    .reduce(
+      (quoted, [variable, folder]) =>
+        quoted.replaceAll(`"${path.join(folder, path.sep)}`, `"'"$${variable}"'/`),
+      shellQuote(JSON.stringify(config)),
+    );
+}
 
 function describeFormatFix(cwd, invocation, file) {
   const { configPaths, repositoryFile, liveRepositoryConfig, standardsDir } = invocation;
-  const layers = configPaths.map((config) => {
-    if (liveRepositoryConfig && config === repositoryFile) return `./${LIVE_REPOSITORY_FILE}`;
-    return standardsDir && config.startsWith(standardsDir + path.sep)
-      ? `$STANDARDS_DIR/${path.relative(standardsDir, config)}`
-      : `$PWD/${path.relative(cwd, config)}`;
-  });
-  const content = JSON.stringify(JSON.stringify({ root: true, extends: layers }));
+  const folders = { STANDARDS_DIR: standardsDir, PWD: cwd };
+  const layers = configPaths.map((config) =>
+    liveRepositoryConfig && config === repositoryFile ? `./${LIVE_REPOSITORY_FILE}` : config,
+  );
   const command = [
     'config="$(git rev-parse --git-dir)/biome-layers.json"',
     ...(liveRepositoryConfig
       ? [
-          `${EXTEND_LIVE_RULES} ${path.basename(repositoryFile)} >"$(dirname "$config")/${LIVE_REPOSITORY_FILE}"`,
+          `printf %s ${quoteConfig(liveRepositoryConfig, folders)} >"$(dirname "$config")/${LIVE_REPOSITORY_FILE}"`,
         ]
       : []),
-    `echo ${content} >"$config"`,
+    `printf %s ${quoteConfig({ root: true, extends: layers }, folders)} >"$config"`,
     `biome format --write --config-path="$config" -- ${shellQuote(file)}`,
   ].join(" && ");
   return `File is not formatted. Fix: run \`${command}\` with Biome ${PINNED_BIOME_VERSION} on PATH and STANDARDS_DIR set to a checkout of melodic-software/standards.`;

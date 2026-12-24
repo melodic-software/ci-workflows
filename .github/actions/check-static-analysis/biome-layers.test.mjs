@@ -25,6 +25,7 @@ const OLDER_COPY = JSON.stringify({
   ...UNFORMATTED_JSON,
 });
 const SYNCED_COPY = ".github/standards/biome/biome.json";
+const TAB_INDENTED = "export function b() {\n\tconsole.log(1)\n}\n";
 
 function setUp(t, files) {
   const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-biome-live-"));
@@ -42,34 +43,7 @@ function setUp(t, files) {
       standardsDir,
       env: gitEnv,
     }).blockingFindings;
-  return { dir, gitEnv, standardsDir, check };
-}
-
-const describe = (findings) => findings.map(({ file, code }) => `${file} ${code}`).sort();
-
-for (const entry of [`./${SYNCED_COPY}`, SYNCED_COPY]) {
-  test(`the live standards rules win over an older synced copy that biome.jsonc extends as ${entry}`, (t) => {
-    const { dir, gitEnv, standardsDir, check } = setUp(t, {
-      "biome.jsonc": `{
-  // the shared rules, then our own
-  "extends": ["${entry}", "./config/own.json"],
-  "linter": { "rules": { "suspicious": { "noConsole": "off" } } }
-}
-`,
-      "config/own.json":
-        '{ "root": false, "javascript": { "formatter": { "semicolons": "asNeeded" } } }\n',
-      [SYNCED_COPY]: OLDER_COPY,
-      "src/a.js": "debugger\n",
-      "src/b.js": "export function b() {\n\tconsole.log(1)\n}\n",
-    });
-
-    const findings = check();
-
-    assert.deepEqual(describe(findings), [
-      "src/a.js lint/suspicious/noDebugger",
-      "src/b.js format",
-    ]);
-
+  const runFormatFix = (findings) => {
     const [biome] = resolveBiomeInvocation(dir, standardsDir, gitEnv).cmd;
     const [, fix] = /`(.*)`/u.exec(findings.find(({ code }) => code === "format")?.message) ?? [];
     execFileSync("bash", ["-ec", fix], {
@@ -80,22 +54,58 @@ for (const entry of [`./${SYNCED_COPY}`, SYNCED_COPY]) {
         STANDARDS_DIR: standardsDir,
       },
     });
+  };
+  return { check, runFormatFix };
+}
+
+const describe = (findings) => findings.map(({ file, code }) => `${file} ${code}`).sort();
+
+for (const prefix of ["./", ""]) {
+  test(`the live standards rules win over an older synced copy that biome.jsonc extends as ${prefix}${SYNCED_COPY}`, (t) => {
+    const { check, runFormatFix } = setUp(t, {
+      "biome.jsonc": `{
+  // the shared rules, then our own
+  "extends": ["${prefix}${SYNCED_COPY}", "${prefix}config/own.json"],
+  "linter": { "rules": { "suspicious": { "noConsole": "off" } } }
+}
+`,
+      "config/own.json":
+        '{ "root": false, "javascript": { "formatter": { "semicolons": "asNeeded" } } }\n',
+      [SYNCED_COPY]: OLDER_COPY,
+      "src/a.js": "debugger\n",
+      "src/b.js": TAB_INDENTED,
+    });
+
+    const findings = check();
+
+    assert.deepEqual(describe(findings), [
+      "src/a.js lint/suspicious/noDebugger",
+      "src/b.js format",
+    ]);
+    runFormatFix(findings);
     assert.deepEqual(describe(check()), ["src/a.js lint/suspicious/noDebugger"]);
   });
 }
 
 test("a synced copy without a live counterpart still applies", (t) => {
   const retired = ".github/standards/biome/retired.json";
-  const { check } = setUp(t, {
+  const { check, runFormatFix } = setUp(t, {
     "biome.json": JSON.stringify({
       extends: [`./${SYNCED_COPY}`, `./${retired}`],
+      files: { includes: ["./src/**", "!**/it's generated.js"] },
     }),
     [SYNCED_COPY]: OLDER_COPY,
     [retired]: JSON.stringify({ root: false, ...rules("suspicious", { noDebugger: "off" }) }),
-    "src/a.js": "debugger;\nconsole.log(1);\n",
+    "src/a.js": "debugger;\n",
+    "src/b.js": TAB_INDENTED,
+    "src/it's generated.js": TAB_INDENTED,
   });
 
-  assert.deepEqual(describe(check()), ["src/a.js lint/suspicious/noConsole"]);
+  const findings = check();
+
+  assert.deepEqual(describe(findings), ["src/b.js format", "src/b.js lint/suspicious/noConsole"]);
+  runFormatFix(findings);
+  assert.deepEqual(describe(check()), ["src/b.js lint/suspicious/noConsole"]);
 });
 
 test("a root file may extend the synced copy and start its includes with **", (t) => {
@@ -113,3 +123,27 @@ test("a root file may extend the synced copy and start its includes with **", (t
 
   assert.deepEqual(describe(check()), ["src/a.js lint/suspicious/noDebugger"]);
 });
+
+test("a root file whose includes start with an exclusion, so that Biome reads no file, is reported", (t) => {
+  const { check } = setUp(t, {
+    "biome.json": JSON.stringify({ files: { includes: ["!generated"] } }),
+    "src/a.js": "debugger;\n",
+  });
+
+  assert.deepEqual(describe(check()), ["biome.json lint/suspicious/noBiomeFirstException"]);
+});
+
+for (const [malformed, error] of [
+  [[5, `./${SYNCED_COPY}`], /expected a string, but received a number/u],
+  [`./${SYNCED_COPY}`, /`extends` field must be/u],
+]) {
+  test(`Biome reports the malformed extends ${JSON.stringify(malformed)}`, (t) => {
+    const { check } = setUp(t, {
+      "biome.json": JSON.stringify({ extends: malformed }),
+      [SYNCED_COPY]: LIVE_RULES,
+      "src/a.js": "debugger;\n",
+    });
+
+    assert.throws(check, error);
+  });
+}
