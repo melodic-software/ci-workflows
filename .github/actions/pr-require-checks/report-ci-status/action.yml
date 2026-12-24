@@ -56,6 +56,7 @@ runs:
         RESULTS: ${{ inputs.results }}
         EVENT_NAME: ${{ github.event_name }}
         DRAFT: ${{ inputs.draft }}
+        EVENT_DRAFT: ${{ github.event.pull_request.draft }}
         FAIL_ON_DRAFT: ${{ inputs.fail-on-draft }}
       run: bash "$GITHUB_ACTION_PATH/resolve-options.sh"
 

@@ -18,8 +18,10 @@ if [[ "${EVENT_DRAFT:-}" != true ]]; then
 fi
 
 rerun=""
+not_a_fix="rerunning this check, because a rerun reuses this run's draft event, or changing the draft policy"
 if [[ "${CONTRACT_ONLY:-}" == true ]]; then
   rerun=" If this check does not start again by itself after that, re-run it."
+  not_a_fix="changing the draft policy"
   if ! live_draft="$(gh api "${PR_URL:?}" --jq .draft)"; then
     echo "::error::draft policy: GitHub did not return this pull request's draft state. Fix: re-run this job. If it fails again, give its token pull-requests: read. Not a fix: changing the draft policy."
     exit 1
@@ -30,5 +32,5 @@ if [[ "${CONTRACT_ONLY:-}" == true ]]; then
   fi
 fi
 
-echo "::error::draft policy: this pull request is a draft, and this check refuses drafts. Fix: finish the work, then mark the pull request ready for review.${rerun} Not a fix: changing the draft policy."
+echo "::error::draft policy: this pull request is a draft, and this check refuses drafts. Fix: finish the work, then mark the pull request ready for review.${rerun} Not a fix: ${not_a_fix}."
 exit 1
