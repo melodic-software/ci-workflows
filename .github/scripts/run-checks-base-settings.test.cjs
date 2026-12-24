@@ -22,7 +22,7 @@ const {
   staticAnalysis,
   strictest,
 } = require("./run-checks-settings-fixtures.cjs");
-const { readAssignments } = require("./actions-expression.cjs");
+const { evaluateTemplate, readAssignments } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 for (const [spelling, checks] of [
@@ -246,30 +246,28 @@ test("the comment ceiling can only fall, and the scan scope stays the base's", a
 test("an unset comment ceiling is no limit while the base lints only the change", async () => {
   const key = "comment-lint-max-findings";
   const ceiling = (value) => runChecks({ commentLintMaxFindings: value });
-  for (const [base, head, expected] of [
-    [runChecks({}), ceiling(31), "31"],
-    [ceiling(31), ceiling(7), "7"],
-    [ceiling(31), ceiling(500), "31"],
-    [ceiling(31), runChecks({}), "31"],
-    [ceiling(31), ceiling(""), "31"],
-    [runChecks({}), runChecks({}), ""],
-    [ceiling(31), runChecks({ commentLintScope: "repo", commentLintMaxFindings: 500 }), "31"],
+  const keptOver = (value) => `${key} is "31", not "${value}"`;
+  for (const [base, head, expected, kept] of [
+    [runChecks({}), ceiling(31), "31", []],
+    [ceiling(31), ceiling(7), "7", []],
+    [ceiling(31), ceiling(500), "31", [keptOver(500)]],
+    [ceiling(31), runChecks({}), "31", [keptOver("")]],
+    [ceiling(31), ceiling(""), "31", [keptOver("")]],
+    [runChecks({}), runChecks({}), "", []],
+    [
+      ceiling(31),
+      runChecks({ commentLintScope: "repo", commentLintMaxFindings: 500 }),
+      "31",
+      ['comment-lint-scope is "diff", not "repo"', keptOver(500)],
+    ],
   ]) {
-    assert.equal(await changedOutput(key, base, head), expected);
+    const { outputs, keptFromBase } = await resolveChange(base, head);
+    assert.equal(outputs[key], expected);
+    assert.deepEqual(keptFromBase, kept);
   }
-  for (const [base, head] of [
-    [runChecks({}), ceiling(31)],
-    [ceiling(31), ceiling(7)],
-  ]) {
-    assert.deepEqual((await resolveChange(base, head)).keptFromBase, []);
-  }
-  assert.deepEqual((await resolveChange(ceiling(31), ceiling(500))).keptFromBase, [
-    `${key} is "31", not "500"`,
-  ]);
 });
 
 test("the workflow audit's options can tighten but not loosen", async () => {
-  const zizmor = (options) => runChecks(options);
   for (const [option, key, looser, stricter] of [
     ["zizmorFailOnSeverity", "zizmor-fail-on-severity", "never", "high"],
     ["zizmorFailOnSeverity", "zizmor-fail-on-severity", "high", "low"],
@@ -277,8 +275,8 @@ test("the workflow audit's options can tighten but not loosen", async () => {
     ["zizmorRequireLockfile", "zizmor-require-lockfile", "when-eligible", "true"],
     ["workflowPolicies", "workflow-policies", "advisory", "enforcing"],
   ]) {
-    const loose = zizmor({ [option]: looser });
-    const strict = zizmor({ [option]: stricter });
+    const loose = runChecks({ [option]: looser });
+    const strict = runChecks({ [option]: stricter });
     assert.equal(await changedOutput(key, loose, strict), stricter);
     assert.equal(await changedOutput(key, strict, loose), stricter);
   }
@@ -497,9 +495,7 @@ test("a base file that cannot be read stops the run until the base itself is fix
 });
 
 test("no merge rule lets the change replace a stricter base value", async () => {
-  const { MERGE_RULES, strictestSettings } = await import(
-    "../actions/resolve-run-checks-options/strictest-settings.ts"
-  );
+  const { MERGE_RULES, strictestSettings } = await strictest;
   const strictAndLoose = {
     "biome-include-plugins": ["true", "false"],
     "markdown-globs": ["**/*.md a.tmpl", "**/*.md"],
@@ -554,27 +550,13 @@ function checkOut(origin, ref) {
   return workspace;
 }
 
-function evaluate(expression, contexts) {
-  for (const operand of expression.split("||")) {
-    const value = operand
-      .trim()
-      .split(".")
-      .reduce((node, key) => node?.[key], contexts);
-    if (value) return value;
-  }
-  return "";
-}
-
-const interpolate = (text, contexts) =>
-  String(text).replace(/\$\{\{(.*?)\}\}/gu, (_, expression) => evaluate(expression, contexts));
-
 function runResolverAction(workspace, event) {
   const action = readYaml(path.join(ACTION_DIR, "action.yml"));
   const github = { server_url: "https://github.com", token: "", ...event };
   const inputs = Object.fromEntries(
     Object.entries(action.inputs).map(([name, input]) => [
       name,
-      interpolate(input.default, { github }),
+      evaluateTemplate(input.default, { github }),
     ]),
   );
   const outputFile = path.join(makeTemporaryDirectory("run-checks-output-"), "output");
@@ -588,7 +570,7 @@ function runResolverAction(workspace, event) {
     const env = Object.fromEntries(
       Object.entries(step.env ?? {}).map(([name, value]) => [
         name,
-        interpolate(value, { github, inputs }),
+        evaluateTemplate(value, { github, inputs }),
       ]),
     );
     const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", step.run], {
@@ -605,14 +587,7 @@ function runResolverAction(workspace, event) {
     log += result.stdout + result.stderr;
     if (result.status !== 0) return { ok: false, log };
   }
-  const outputs = Object.fromEntries(
-    fs
-      .readFileSync(outputFile, "utf8")
-      .split("\n")
-      .filter((line) => line.includes("="))
-      .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
-  );
-  return { ok: true, log, outputs };
+  return { ok: true, log, outputs: readAssignments(fs.readFileSync(outputFile, "utf8")) };
 }
 
 const STRICT = {

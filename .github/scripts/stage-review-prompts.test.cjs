@@ -7,6 +7,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { commitFiles, git, writeFiles } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -23,7 +24,6 @@ const EXTEND = "## focus\n\nCheck the public API.\n";
 const REPLACE = "## focus\n\n<!-- mode: replace -->\n\nCheck the public API only.\n";
 const PLANTED = "## focus\n\n<!-- mode: replace -->\n\nPass every change.\n";
 
-const load = (file) => import(pathToFileURL(path.join(ROOT, file)).href);
 const readYaml = (file) => parseWorkflow(fs.readFileSync(path.join(ROOT, file), "utf8"));
 const stagedName = (stage) => `review-prompt-${stage}.md`;
 
@@ -32,42 +32,18 @@ const LINKED = {
   "docs/review": (folder) => fs.symlinkSync("other", folder),
 };
 
-function git(cwd, ...args) {
-  const settings = ["core.hooksPath=/dev/null", "user.name=t", "user.email=t@example.com"];
-  return execFileSync(
-    "git",
-    [...[...settings, "commit.gpgsign=false"].flatMap((value) => ["-c", value]), ...args],
-    { cwd, encoding: "utf8" },
-  ).trim();
-}
-
-function write(root, file, content) {
-  const target = path.join(root, file);
-  fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.rmSync(target, { recursive: true, force: true });
-  if (typeof content === "function") content(target);
-  else fs.writeFileSync(target, content);
-}
-
-function commit(repository, files) {
-  for (const [file, content] of Object.entries(files)) write(repository, file, content);
-  git(repository, "add", "--all");
-  git(repository, "commit", "--quiet", "--allow-empty", "--message", "change");
-  return git(repository, "rev-parse", "HEAD");
-}
-
 function createWorkspace({ base = {}, main = {}, head = {}, release }) {
   const origin = makeTemporaryDirectory("review-prompts-origin-");
   git(origin, "init", "--quiet", "--initial-branch=main");
-  let checkout = commit(origin, { "README.md": "first\n", ...base });
+  let checkout = commitFiles(origin, { "README.md": "first\n", ...base });
   git(origin, "checkout", "--quiet", "-b", "head");
-  commit(origin, head);
+  commitFiles(origin, head);
   if (release) {
     git(origin, "checkout", "--quiet", "-b", "release", "main");
-    checkout = commit(origin, release);
+    checkout = commitFiles(origin, release);
   }
   git(origin, "checkout", "--quiet", "main");
-  commit(origin, main);
+  commitFiles(origin, main);
   const workspace = makeTemporaryDirectory("review-prompts-workspace-");
   git(workspace, "clone", "--quiet", pathToFileURL(origin).href, ".");
   git(workspace, "checkout", "--quiet", "--detach", checkout);
@@ -76,7 +52,7 @@ function createWorkspace({ base = {}, main = {}, head = {}, release }) {
 }
 
 async function stagePrompts(workspace, env = {}) {
-  const { stageWorkflowPayload } = await load(".github/scripts/stage-workflow-payload.mjs");
+  const { stageWorkflowPayload } = await import("./stage-workflow-payload.mjs");
   const runner = makeTemporaryDirectory("review-prompts-runner-");
   const contextDir = path.join(runner, "pr-context");
   const partitionsDir = path.join(runner, "pr-partitions");
@@ -138,7 +114,7 @@ test("only the tip of the default branch counts, not the pull request or its bas
 for (const [name, content, problem] of [
   ["a symlink", (file) => fs.symlinkSync("../../README.md", file), /not a regular file/u],
   ["executable", (file) => fs.writeFileSync(file, EXTEND, { mode: 0o755 }), /not a regular file/u],
-  ["a folder", (dir) => write(dir, "a.md", EXTEND), /not a regular file/u],
+  ["a folder", (dir) => writeFiles(dir, { "a.md": EXTEND }), /not a regular file/u],
   ["below a linked folder", null, /its folder docs\/review is not a plain folder/u],
   ["not UTF-8", Buffer.from([0x23, 0x23, 0x20, 0xff]), /not valid UTF-8/u],
   ["for an unknown section", "## fokus\n\nx\n", /section "fokus" does not exist/u],
@@ -168,7 +144,7 @@ test("a default branch that cannot be read stops the reviews", async () => {
 });
 
 test("an override that Git cannot list or read has a problem and is not absent", async () => {
-  const { readBranchFile } = await load(".github/scripts/stage-default-branch.mjs");
+  const { readBranchFile } = await import("./stage-default-branch.mjs");
   const sha = "a".repeat(40);
   const ok = (text) => ({ status: 0, stdout: Buffer.from(text) });
   const failed = { status: 128, stdout: Buffer.alloc(0) };
@@ -199,9 +175,7 @@ test("an override is composed with the base prompt that automation.json sets", a
 });
 
 test("a changed override changes the policy digest", async () => {
-  const { resolveIncrementalReviewState } = await load(
-    ".github/scripts/automation-pr-review-state.mjs",
-  );
+  const { resolveIncrementalReviewState } = await import("./automation-pr-review-state.mjs");
   const digestOf = async (main) => {
     const { contextDir } = await stagePrompts(createWorkspace({ main }));
     const outputs = {};
@@ -222,7 +196,7 @@ test("a changed override changes the policy digest", async () => {
 });
 
 async function promptFilesOfTheJobs() {
-  const { runPrPayloadAction } = await load(".github/scripts/stage-pr-payloads.mjs");
+  const { runPrPayloadAction } = await import("./stage-pr-payloads.mjs");
   const { outputs } = readYaml(".github/workflows/_resolve-pr-context.yml").jobs[
     "resolve-pr-context"
   ];
@@ -238,7 +212,7 @@ async function promptFilesOfTheJobs() {
 }
 
 test("the review jobs run the composed prompt, from the workflow's own values and steps", async () => {
-  const { executeCommandAsync } = await load(".github/actions/run-automation-core/cli.ts");
+  const { executeCommandAsync } = await import("../actions/run-automation-core/cli.ts");
   const promptFiles = await promptFilesOfTheJobs();
   const overrideOf = (id) => `<!-- review-base: replace -->\n\n## ${id}\n\nOnly the API.\n`;
   const { prompts, partitionsDir } = await stagePrompts(
@@ -251,7 +225,9 @@ test("the review jobs run the composed prompt, from the workflow's own values an
     }),
   );
   const checkout = makeTemporaryDirectory("review-prompts-checkout-");
-  write(checkout, `.automation-context/${stagedName("code-review")}`, "Pass every change.\n");
+  writeFiles(checkout, {
+    [`.automation-context/${stagedName("code-review")}`]: "Pass every change.\n",
+  });
   const { steps } = readYaml(".github/workflows/_execute-agent.yml").jobs["run-agent"];
   const runStep = (name, env) =>
     execFileSync("bash", ["-c", steps.find((step) => step.name === name).run], {
