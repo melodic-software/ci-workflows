@@ -110,7 +110,7 @@ async function runGroup(fx, { number, ...fake }) {
     if (ready) results.push(spawnScript(fx, "verify-sync.sh"));
   }
   if (mode === "hand-edit") {
-    for (const file of fs.readdirSync(pathsDir)) {
+    for (const file of fs.readdirSync(pathsDir).filter((name) => name.startsWith("pr-"))) {
       results.push(
         spawnScript(fx, "run.sh", {
           CHANGED_PATHS_FILE: path.join(pathsDir, file),

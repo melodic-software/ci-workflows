@@ -55,6 +55,9 @@ if [[ -n "${CHANGED_PATHS_FILE:-}" ]]; then
     exit 1
   fi
   mapfile -d '' -t changed <"$CHANGED_PATHS_FILE"
+  removed_paths_file="${CHANGED_PATHS_FILE%/*}/removed-${CHANGED_PATHS_FILE##*/}"
+  removed_paths=""
+  [[ ! -f "$removed_paths_file" ]] || removed_paths="$(tr '\0' '\n' <"$removed_paths_file")"
 else
   if [[ "$BASE_REF" == "$HEAD_REF" ]]; then
     diff_range="$HEAD_REF"
@@ -71,11 +74,34 @@ else
     exit 1
   fi
   mapfile -t changed <<<"$changed_paths"
+  if ! removed_paths="$(git diff --name-only --no-renames --diff-filter=D "$diff_range")"; then
+    echo "::error::failed to list the files that $diff_range deletes, so managed-file edits cannot be verified"
+    exit 1
+  fi
 fi
 
-link_status=0
+status=0
 if [[ "$(bash "$here/standards-link.sh" touched <(printf '%s\0' "${changed[@]}"))" == true ]]; then
-  bash "$here/standards-link.sh" check "${HEAD_TREE:-$PWD}" || link_status=1
+  bash "$here/standards-link.sh" check "${HEAD_TREE:-$PWD}" || status=1
+fi
+
+declare -A removed_set=()
+read_path_set removed_set "$removed_paths"
+forms_folder=.github/ISSUE_TEMPLATE
+foreign_forms=()
+if [[ $'\n'"$dest_paths" == *$'\n'"$forms_folder/"* ]]; then
+  for path in "${changed[@]}"; do
+    [[ "$path" == "$forms_folder"/* && "$path" != "$forms_folder/config.yml" ]] || continue
+    [[ -n "${managed_set[$path]+x}${removed_set[$path]+x}" ]] || foreign_forms+=("$path")
+  done
+fi
+if ((${#foreign_forms[@]} > 0)); then
+  status=1
+  print_error_annotation \
+    "$subject adds or changes files in $forms_folder that melodic-software/standards does not deliver. It delivers the issue forms in that folder, so no other form may stand beside them." \
+    "Fix: delete each path below. If a form is needed, add it to components/issue-body-contract/forms and to issue-forms in distribution/sync-manifest.yml in melodic-software/standards; the standards-sync PR then delivers it." \
+    "Not a fix: another file name, or turning this check off. Only config.yml in that folder belongs to this repository." \
+    "Paths:" "${foreign_forms[@]/#/  - }"
 fi
 
 hits=()
@@ -85,7 +111,7 @@ done
 
 if ((${#hits[@]} == 0)); then
   echo "No managed-file hand-edits in this diff${SUBJECT:+ (${SUBJECT})}."
-  exit "$link_status"
+  exit "$status"
 fi
 
 declare -A source_of=()
