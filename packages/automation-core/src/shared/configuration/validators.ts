@@ -2,11 +2,11 @@ import { isPlainObject, type StaticAnalysisMode } from "#shared/kernel/index.ts"
 
 import type { Rejection } from "./types.ts";
 
-export const STATIC_ANALYSIS_MODES: ReadonlySet<StaticAnalysisMode> = new Set<StaticAnalysisMode>([
+export const STATIC_ANALYSIS_MODES: readonly StaticAnalysisMode[] = [
   "auto",
   "enforcing",
   "advisory",
-]);
+];
 
 export class ConfigValidationError extends Error {
   readonly rejections: readonly Rejection[];
@@ -86,25 +86,9 @@ export function readOptionalString(
   return value.trim();
 }
 
-export function readOptionalEnum<T extends string>(
-  obj: Readonly<Record<string, unknown>>,
-  key: string,
-  pathPrefix: string,
-  spec: { readonly allowed: ReadonlySet<T>; readonly message: string },
-  rejections: Rejection[],
-): T | undefined {
-  const value = readOptionalString(obj, key, pathPrefix, rejections);
-  if (value === undefined) return undefined;
-  if (spec.allowed.has(value as T)) return value as T;
-  rejections.push({
-    path: `${pathPrefix}.${key}`,
-    message: spec.message,
-    code: "invalid-enum",
-  });
-  return undefined;
-}
-
 export const DEFAULT_THEN_APPLIES = "deleting the setting, because the default then applies";
+
+export const ENTRY_IN_USE = "a placeholder, or deleting an entry that is in use";
 
 interface EnumSpec<T extends string> {
   readonly allowed: readonly T[];
@@ -213,21 +197,32 @@ export function parseSection<T extends object>(
   return out as T;
 }
 
-export function readOptionalPositiveInt(
+interface IntegerRange {
+  readonly min: number;
+  readonly max?: number;
+}
+
+export function readOptionalInteger(
   obj: Readonly<Record<string, unknown>>,
   key: string,
   pathPrefix: string,
   rejections: Rejection[],
-  min = 0,
+  { min, max }: IntegerRange,
 ): number | undefined {
   const value = obj[key];
   if (value === undefined) {
     return undefined;
   }
-  if (typeof value !== "number" || !Number.isInteger(value) || value < min) {
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    value < min ||
+    value > (max ?? value)
+  ) {
+    const range = max === undefined ? `of ${min} or more` : `from ${min} to ${max}`;
     rejections.push({
       path: `${pathPrefix}.${key}`,
-      message: `Expected integer >= ${min}`,
+      message: `Expected a whole number ${range}, found ${describeFound(value)}. Fix: use a number in that range. Not a fix: ${DEFAULT_THEN_APPLIES}`,
       code: "invalid-integer",
     });
     return undefined;
@@ -235,26 +230,132 @@ export function readOptionalPositiveInt(
   return value;
 }
 
+export const isNonBlankString = (value: unknown): value is string =>
+  typeof value === "string" && value.trim() !== "";
+
+export const isAddress = (value: unknown): value is string =>
+  typeof value === "string" && !/\s/u.test(value) && URL.canParse(value);
+
+interface TextShape {
+  readonly pattern: RegExp;
+  readonly description: string;
+}
+
+export const KEBAB_CASE: TextShape = {
+  pattern: /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u,
+  description: "lower-case words joined by single hyphens",
+};
+
+export const NON_EMPTY_TEXT: TextShape = {
+  pattern: /\S/u,
+  description: "text that is not empty",
+};
+
+export function readRequiredText(
+  value: unknown,
+  path: string,
+  { pattern, description }: TextShape,
+  notAFix: string,
+  rejections: Rejection[],
+): string | undefined {
+  if (typeof value === "string" && pattern.test(value)) return value;
+  rejections.push({
+    path,
+    message: `Expected ${description}, found ${describeFound(value)}. Fix: write it in that form. Not a fix: ${notAFix}`,
+    code: "invalid-string",
+  });
+  return undefined;
+}
+
+export function readShapedText(
+  value: unknown,
+  path: string,
+  shape: TextShape,
+  rejections: Rejection[],
+): string | undefined {
+  return value === undefined
+    ? undefined
+    : readRequiredText(value, path, shape, DEFAULT_THEN_APPLIES, rejections);
+}
+
+interface ListRules {
+  readonly minItems?: number;
+  readonly mayRepeat?: boolean;
+  readonly item?: TextShape;
+}
+
+export const COMMAND_RULES: ListRules = { minItems: 1, mayRepeat: true };
+
 export function readOptionalStringArray(
   obj: Readonly<Record<string, unknown>>,
   key: string,
   pathPrefix: string,
   rejections: Rejection[],
-  message = "Expected array of strings",
+  { minItems = 0, mayRepeat = false, item: itemShape }: ListRules = {},
 ): readonly string[] | undefined {
   const value = obj[key];
-  if (value === undefined) {
+  const path = `${pathPrefix}.${key}`;
+  const reject = (at: string, message: string, code: string): undefined => {
+    rejections.push({ path: at, message, code });
     return undefined;
-  }
+  };
+  if (value === undefined) return undefined;
   if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
+    return reject(
+      path,
+      `Expected a list of texts. Fix: write each item as text inside one pair of square brackets. Not a fix: ${DEFAULT_THEN_APPLIES}`,
+      "invalid-string-array",
+    );
+  }
+  if (value.length < minItems) {
+    return reject(
+      path,
+      "Expected at least one item, found an empty list. Fix: add an item, or delete the setting if it is optional. Not a fix: an item that names nothing",
+      "invalid-string-array",
+    );
+  }
+  const blank = value.findIndex((item) => !isNonBlankString(item));
+  if (blank >= 0) {
+    return reject(
+      `${path}[${blank}]`,
+      "Expected text, found an empty item. Fix: write the missing text, or delete the item. Not a fix: a placeholder",
+      "invalid-string",
+    );
+  }
+  const repeated = value.findIndex((item, index) => value.indexOf(item) !== index);
+  if (!mayRepeat && repeated >= 0) {
+    return reject(
+      `${path}[${repeated}]`,
+      `${JSON.stringify(value[repeated])} is already in the list. Fix: delete one of the two. Not a fix: another spelling of the same item`,
+      "duplicate-items",
+    );
+  }
+  return itemShape === undefined
+    ? value.map((item) => item.trim())
+    : value.flatMap(
+        (item, index) =>
+          readRequiredText(item, `${path}[${index}]`, itemShape, ENTRY_IN_USE, rejections) ?? [],
+      );
+}
+
+export function readEnumList<T extends string>(
+  value: unknown,
+  path: string,
+  spec: EnumSpec<T>,
+  rejections: Rejection[],
+): readonly T[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || new Set(value).size !== value.length) {
     rejections.push({
-      path: `${pathPrefix}.${key}`,
-      message,
-      code: "invalid-string-array",
+      path,
+      message: `Expected a list that names each ${spec.label} once. Fix: list any of ${spec.allowed.join(", ")} in square brackets. Not a fix: ${spec.notAFix}`,
+      code: "invalid-array",
     });
     return undefined;
   }
-  return value.map((item) => item.trim()).filter((item) => item.length > 0);
+  return value.flatMap(
+    (item, index) => readEnumValue(item, `${path}[${index}]`, spec, rejections) ?? [],
+  );
 }
 
 export function requireSchemaVersion(value: unknown, rejections: Rejection[]): void {

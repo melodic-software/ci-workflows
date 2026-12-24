@@ -1,8 +1,18 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import test from "node:test";
 
 import { ALLOWED_EFFECTS } from "#shared/kernel/index.ts";
-import { compileAutomationSchema } from "#shared/runtime/automation-schema.fixture.ts";
+import {
+  compileAutomationSchema,
+  findRepoRoot,
+} from "#shared/runtime/automation-schema.fixture.ts";
+import {
+  documentsFor,
+  keysOfDocument,
+  namedProperties,
+} from "#shared/runtime/schema-documents.fixture.ts";
 
 import { EFFORT_ESCALATION, loadConfig, parseAutomationConfig } from "./index.ts";
 
@@ -27,6 +37,51 @@ const rejectedPaths = (config: object) => {
   const outcome = parseAutomationConfig({ raw: config });
   return outcome.ok ? [] : outcome.rejections.map(({ path }) => path);
 };
+
+const SCHEMA_FILE = path.join(findRepoRoot(), "schemas", "v1", "automation.schema.json");
+
+function schemaWithoutRatchets() {
+  const schema = JSON.parse(readFileSync(SCHEMA_FILE, "utf8"));
+  delete schema.properties.checks.properties.ratchets;
+  return { schema, file: SCHEMA_FILE };
+}
+
+const LOADER_SCHEMA = schemaWithoutRatchets();
+
+const DOCUMENTS = documentsFor(LOADER_SCHEMA);
+
+const LOADED = new Set(DOCUMENTS.filter((document) => parseAutomationConfig({ raw: document }).ok));
+
+test("every value of every setting gets the same verdict from the schema and the loader, except the two that break the rule only the loader has", () => {
+  const disputed = DOCUMENTS.filter((document) => validate(document) !== LOADED.has(document));
+  assert.deepEqual(disputed, [
+    { ...VERSION_1, workAdmission: { lowWater: 499 } },
+    { ...VERSION_1, workAdmission: { lowWater: 500 } },
+  ]);
+});
+
+test("the documents that both accept hold every setting of the schema", () => {
+  const accepted = new Set([...LOADED].flatMap(keysOfDocument));
+  const missing = namedProperties(LOADER_SCHEMA).filter((key) => !accepted.has(key));
+  assert.deepEqual(missing, []);
+});
+
+test("the loader reads no setting that the schema lacks", () => {
+  const known = new Set(namedProperties(LOADER_SCHEMA));
+  const unknown = new Set<string>();
+  const watch = (value: unknown): unknown =>
+    value === null || typeof value !== "object"
+      ? value
+      : new Proxy(value, {
+          get(target, key) {
+            const isSetting = typeof key === "string" && !Array.isArray(target);
+            if (isSetting && !known.has(key) && !Object.hasOwn(target, key)) unknown.add(key);
+            return watch(Reflect.get(target, key));
+          },
+        });
+  for (const document of LOADED) parseAutomationConfig({ raw: watch(document) });
+  assert.deepEqual([...unknown], []);
+});
 
 const ACCEPTED: Readonly<Record<string, object>> = {
   "version 1": VERSION_1,
@@ -262,7 +317,35 @@ const MESSAGES: Readonly<Record<string, readonly [object, string]>> = {
   ],
   "an object of tools": [
     { ...VERSION_1, checks: { tools: { biome: true } } },
-    'Expected a list of tool names, such as ["biome"]. Fix: list the tools that agent lanes install, and switch checks on or off in checks.runChecks. Not a fix: deleting the setting, because the default then applies',
+    "Expected a list that names each tool for agent runs once. Fix: list any of shfmt, typos, ruff, shellcheck, zip, markdownlint-cli2, pyright, pytest, biome, ast-grep, golangci-lint, osv-scanner, knip, vulture, actionlint, zizmor, gitleaks, ty, hadolint, yamllint, tombi in square brackets. Not a fix: switching a check on or off here, because this list only names what agent runs install",
+  ],
+  "a setting in the wrong section": [
+    stage("code-review", { effort: "high" }),
+    '"effort" is not a setting of stages.code-review. Fix: move it to execution.stages.code-review. Not a fix: deleting the setting, because the default then applies',
+  ],
+  "a number above the limit": [
+    executionStage({ maxTurns: 201 }),
+    "Expected a whole number from 1 to 200, found 201. Fix: use a number in that range. Not a fix: deleting the setting, because the default then applies",
+  ],
+  "an empty list of triggers": [
+    executionStage({ escalateOn: [] }),
+    "Expected at least one item, found an empty list. Fix: add an item, or delete the setting if it is optional. Not a fix: an item that names nothing",
+  ],
+  "an empty list item": [
+    executionStage({ skipPaths: ["docs/**", ""] }),
+    "Expected text, found an empty item. Fix: write the missing text, or delete the item. Not a fix: a placeholder",
+  ],
+  "a mode with a space after it": [
+    { ...VERSION_1, checks: { staticAnalysis: { mode: "enforcing " } } },
+    'Invalid static analysis mode: found "enforcing ". Fix: use one of auto, enforcing, advisory. Not a fix: deleting the setting, because the default then applies',
+  ],
+  "a server name of another form": [
+    { ...VERSION_1, execution: { mcpServers: [{ name: "a_b", transport: "stdio" }] } },
+    'Expected lower-case words joined by single hyphens, found "a_b". Fix: write it in that form. Not a fix: deleting it, because every server needs one',
+  ],
+  "a custom check without a command": [
+    { ...VERSION_1, checks: { customChecks: [{ id: "a" }] } },
+    "Expected text that is not empty, found nothing. Fix: write it in that form. Not a fix: deleting it, because it is required here",
   ],
   "a section that is not an object": [
     { ...VERSION_1, implementation: true },
@@ -294,27 +377,20 @@ test("escalation never lowers the effort of a stage", () => {
 });
 
 test("a stage override keeps the inherited profile fields that it does not name", () => {
-  const profileAfter = (override: object) =>
-    loadConfig({
-      ...executionStage({
-        profile: {
-          workType: "review",
-          capabilityTier: "frontier",
-          workload: "nightly",
-        },
-      }),
-      stages: { "code-review": override },
-    }).execution.stages["code-review"]?.profile;
   const inherited = {
     workType: "review",
     capabilityTier: "frontier",
     workload: "nightly",
   };
+  const profileAfter = (override: object) =>
+    loadConfig({
+      ...VERSION_1,
+      execution: {
+        stageOverrides: { "code-review": { profile: inherited } },
+        stages: { "code-review": override },
+      },
+    }).execution.stages["code-review"]?.profile;
   assert.deepEqual(profileAfter({ enabled: true }), inherited);
-  assert.deepEqual(profileAfter({ tier: "balanced" }), {
-    ...inherited,
-    capabilityTier: "balanced",
-  });
   assert.deepEqual(profileAfter({ profile: { workload: "hourly" } }), {
     ...inherited,
     workload: "hourly",

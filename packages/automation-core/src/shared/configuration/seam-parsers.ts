@@ -1,23 +1,66 @@
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
 import type { AuthMode, Rejection, ResolvedAutomationConfig, SecretProvider } from "./types.ts";
 import {
+  COMMAND_RULES,
+  DEFAULT_THEN_APPLIES,
+  ENTRY_IN_USE,
   isPlainObject,
+  NON_EMPTY_TEXT,
   readOptionalBoolean,
-  readOptionalEnum,
+  readOptionalEnumValue,
   readOptionalString,
   readOptionalStringArray,
+  readRequiredText,
+  readShapedText,
+  rejectUnknownKeys,
 } from "./validators.ts";
 
-const SECRET_PROVIDERS = new Set<SecretProvider>([
+const SECRETS_KEYS: ReadonlySet<string> = new Set([
+  "provider",
+  "credentialModes",
+  "command",
+  "envMapping",
+] satisfies (keyof ResolvedAutomationConfig["secrets"])[]);
+
+const WORK_TRACKING_KEYS: ReadonlySet<string> = new Set([
+  "provider",
+  "statusField",
+  "project",
+] satisfies (keyof ResolvedAutomationConfig["workTracking"])[]);
+
+const COMPUTE_KEYS: ReadonlySet<string> = new Set([
+  "agentRunner",
+  "controlRunner",
+  "tokenBrokerRunner",
+  "harnessRunners",
+] satisfies (keyof ResolvedAutomationConfig["compute"])[]);
+
+const DEPENDABOT_KEYS: ReadonlySet<string> = new Set([
+  "autoTierEnabled",
+  "reviewOnlyDependencies",
+  "protectedPathPrefixes",
+] satisfies (keyof ResolvedAutomationConfig["dependabot"])[]);
+
+const RUNNER_LABEL = {
+  pattern: /^[a-z0-9][a-z0-9._-]{0,63}$/u,
+  description:
+    'a runner label of at most 64 lower-case letters, digits, ".", "_" and "-" that starts with a letter or digit',
+};
+
+const SECRET_PROVIDERS: readonly SecretProvider[] = [
   "oidc-token-broker",
   "vault-exec",
   "custom-command",
   "env",
-]);
+];
 
-const WORK_TRACKING_PROVIDERS = new Set<
-  "github-issues" | "linear" | "jira" | "azure-devops" | "custom"
->(["github-issues", "linear", "jira", "azure-devops", "custom"]);
+const WORK_TRACKING_PROVIDERS: readonly ResolvedAutomationConfig["workTracking"]["provider"][] = [
+  "github-issues",
+  "linear",
+  "jira",
+  "azure-devops",
+  "custom",
+];
 
 const AUTH_MODES = new Set<AuthMode>([
   "oauth-secret",
@@ -31,6 +74,7 @@ export function readStringMap(
   fallback: Readonly<Record<string, string>>,
   path: string,
   rejections: Rejection[],
+  shape = NON_EMPTY_TEXT,
 ): Readonly<Record<string, string>> {
   if (raw === undefined) {
     return fallback;
@@ -45,15 +89,8 @@ export function readStringMap(
   }
   const map: Record<string, string> = {};
   for (const [key, val] of Object.entries(raw)) {
-    if (typeof val === "string") {
-      map[key] = val;
-    } else {
-      rejections.push({
-        path: `${path}.${key}`,
-        message: "Expected string",
-        code: "invalid-string",
-      });
-    }
+    const text = readRequiredText(val, `${path}.${key}`, shape, ENTRY_IN_USE, rejections);
+    if (text !== undefined) map[key] = text;
   }
   return map;
 }
@@ -74,12 +111,12 @@ export function parseSecretsSeam(
     });
     return defaults;
   }
+  rejectUnknownKeys(raw, SECRETS_KEYS, "secrets", rejections, "secrets property");
   const provider =
-    readOptionalEnum(
-      raw,
-      "provider",
-      "secrets",
-      { allowed: SECRET_PROVIDERS, message: "Unknown secrets provider" },
+    readOptionalEnumValue(
+      raw.provider,
+      "secrets.provider",
+      { allowed: SECRET_PROVIDERS, label: "secrets provider", notAFix: DEFAULT_THEN_APPLIES },
       rejections,
     ) ?? defaults.provider;
   const credentialModes: Record<string, AuthMode> = {
@@ -104,7 +141,7 @@ export function parseSecretsSeam(
       code: "invalid-object",
     });
   }
-  const command = readOptionalStringArray(raw, "command", "secrets", rejections);
+  const command = readOptionalStringArray(raw, "command", "secrets", rejections, COMMAND_RULES);
   const envMapping = readStringMap(
     raw.envMapping,
     defaults.envMapping,
@@ -135,14 +172,15 @@ export function parseWorkTrackingSeam(
     });
     return defaults;
   }
+  rejectUnknownKeys(raw, WORK_TRACKING_KEYS, "workTracking", rejections, "workTracking property");
   const provider =
-    readOptionalEnum(
-      raw,
-      "provider",
-      "workTracking",
+    readOptionalEnumValue(
+      raw.provider,
+      "workTracking.provider",
       {
         allowed: WORK_TRACKING_PROVIDERS,
-        message: "Unknown workTracking provider",
+        label: "work tracking provider",
+        notAFix: DEFAULT_THEN_APPLIES,
       },
       rejections,
     ) ?? defaults.provider;
@@ -172,19 +210,19 @@ export function parseComputeSeam(
     });
     return defaults;
   }
+  rejectUnknownKeys(raw, COMPUTE_KEYS, "compute", rejections, "compute property");
+  const readRunner = (key: "agentRunner" | "controlRunner" | "tokenBrokerRunner") =>
+    readShapedText(raw[key], `compute.${key}`, RUNNER_LABEL, rejections) ?? defaults[key];
   return {
-    agentRunner:
-      readOptionalString(raw, "agentRunner", "compute", rejections) ?? defaults.agentRunner,
-    controlRunner:
-      readOptionalString(raw, "controlRunner", "compute", rejections) ?? defaults.controlRunner,
-    tokenBrokerRunner:
-      readOptionalString(raw, "tokenBrokerRunner", "compute", rejections) ??
-      defaults.tokenBrokerRunner,
+    agentRunner: readRunner("agentRunner"),
+    controlRunner: readRunner("controlRunner"),
+    tokenBrokerRunner: readRunner("tokenBrokerRunner"),
     harnessRunners: readStringMap(
       raw.harnessRunners,
       defaults.harnessRunners,
       "compute.harnessRunners",
       rejections,
+      RUNNER_LABEL,
     ),
   };
 }
@@ -205,6 +243,7 @@ export function parseDependabotSection(
     });
     return defaults;
   }
+  rejectUnknownKeys(raw, DEPENDABOT_KEYS, "dependabot", rejections, "dependabot property");
   return {
     autoTierEnabled:
       readOptionalBoolean(raw, "autoTierEnabled", "dependabot", rejections) ??

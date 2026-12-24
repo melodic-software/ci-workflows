@@ -3,9 +3,18 @@ import type { Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
   isPlainObject,
   readOptionalBoolean,
-  readOptionalPositiveInt,
+  readOptionalInteger,
   readOptionalStringArray,
+  rejectUnknownKeys,
 } from "./validators.ts";
+
+const WORK_ADMISSION_KEYS: ReadonlySet<string> = new Set([
+  "enabled",
+  "lowWater",
+  "highWater",
+  "bypassTags",
+  "scopeMemoryPaths",
+] satisfies (keyof ResolvedAutomationConfig["workAdmission"])[]);
 
 export function parseAdmissionConfig(
   raw: unknown,
@@ -23,10 +32,19 @@ export function parseAdmissionConfig(
     });
     return defaults;
   }
+  rejectUnknownKeys(
+    raw,
+    WORK_ADMISSION_KEYS,
+    "workAdmission",
+    rejections,
+    "workAdmission property",
+  );
   const lowWater =
-    readOptionalPositiveInt(raw, "lowWater", "workAdmission", rejections, 0) ?? defaults.lowWater;
+    readOptionalInteger(raw, "lowWater", "workAdmission", rejections, { min: 0, max: 500 }) ??
+    defaults.lowWater;
   const highWater =
-    readOptionalPositiveInt(raw, "highWater", "workAdmission", rejections, 1) ?? defaults.highWater;
+    readOptionalInteger(raw, "highWater", "workAdmission", rejections, { min: 1, max: 1000 }) ??
+    defaults.highWater;
   if (highWater < lowWater) {
     rejections.push({
       path: "workAdmission.highWater",

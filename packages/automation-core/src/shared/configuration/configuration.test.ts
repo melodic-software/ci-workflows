@@ -7,6 +7,7 @@ import {
   compileAutomationSchema,
   findRepoRoot,
 } from "#shared/runtime/automation-schema.fixture.ts";
+
 import {
   CAPABILITY_TIERS,
   ConfigValidationError,
@@ -18,37 +19,19 @@ import {
   parseAutomationConfig,
   resolveEffectiveSwitches,
   resolveStageGrants,
-  validateStageEscalation,
 } from "./index.ts";
 
 const validate = compileAutomationSchema();
 
-function assertConfigRejected(
-  section: Readonly<Record<string, unknown>>,
-  pattern: RegExp,
-): void {
-  assert.throws(
-    () => loadConfigStrict({ schemaVersion: 1, ...section }),
-    pattern,
-  );
+function assertConfigRejected(section: Readonly<Record<string, unknown>>, pattern: RegExp): void {
+  assert.throws(() => loadConfigStrict({ schemaVersion: 1, ...section }), pattern);
 }
 
 test("canonical defaults use automation.json and never default any stage to fast", () => {
   assert.equal(DEFAULT_CONFIG_PATH, "automation.json");
-  assert.deepEqual(CAPABILITY_TIERS, [
-    "frontier",
-    "strong",
-    "balanced",
-    "fast",
-  ]);
-  assert.equal(
-    DEFAULT_STAGE_ROUTING.triage?.profile?.capabilityTier,
-    "balanced",
-  );
-  assert.equal(
-    DEFAULT_STAGE_ROUTING["work-triage"]?.profile?.capabilityTier,
-    "balanced",
-  );
+  assert.deepEqual(CAPABILITY_TIERS, ["frontier", "strong", "balanced", "fast"]);
+  assert.equal(DEFAULT_STAGE_ROUTING.triage?.profile?.capabilityTier, "balanced");
+  assert.equal(DEFAULT_STAGE_ROUTING["work-triage"]?.profile?.capabilityTier, "balanced");
   for (const [stageId, stage] of Object.entries(DEFAULT_STAGE_ROUTING)) {
     assert.notEqual(
       stage.profile?.capabilityTier,
@@ -58,17 +41,11 @@ test("canonical defaults use automation.json and never default any stage to fast
   }
   assert.equal(loadConfig().schemaVersion, 1);
   assert.equal(loadConfig().pipeline.executionMode, "parallel");
-  const repoAutomationJson = readFileSync(
-    path.join(findRepoRoot(), "automation.json"),
-    "utf8",
-  );
+  const repoAutomationJson = readFileSync(path.join(findRepoRoot(), "automation.json"), "utf8");
   assert.doesNotThrow(() => loadConfigStrict(repoAutomationJson));
   assert.equal(DEFAULT_AUTOMATION_CONFIG.compute.agentRunner, "ubuntu-24.04");
   assert.equal(DEFAULT_AUTOMATION_CONFIG.compute.controlRunner, "ubuntu-slim");
-  assert.equal(
-    DEFAULT_AUTOMATION_CONFIG.compute.tokenBrokerRunner,
-    "ubuntu-slim",
-  );
+  assert.equal(DEFAULT_AUTOMATION_CONFIG.compute.tokenBrokerRunner, "ubuntu-slim");
 });
 
 test("switches honor canonical exact true matching and fail-closed defaults", () => {
@@ -76,10 +53,7 @@ test("switches honor canonical exact true matching and fail-closed defaults", ()
   assert.equal(defaultSwitches.automationLanesEnabled, false);
   assert.equal(defaultSwitches.automationLanesRepoEnabled, false);
   assert.equal(defaultSwitches.meteredApiKeysEnabled, false);
-  assert.equal(
-    defaultSwitches.resolvedFrom.METERED_API_KEYS_ENABLED,
-    "default",
-  );
+  assert.equal(defaultSwitches.resolvedFrom.METERED_API_KEYS_ENABLED, "default");
 
   const canonicalEnabled = resolveEffectiveSwitches({
     AUTOMATION_LANES_ENABLED: "true",
@@ -89,10 +63,7 @@ test("switches honor canonical exact true matching and fail-closed defaults", ()
   assert.equal(canonicalEnabled.automationLanesEnabled, true);
   assert.equal(canonicalEnabled.automationLanesRepoEnabled, true);
   assert.equal(canonicalEnabled.meteredApiKeysEnabled, true);
-  assert.equal(
-    canonicalEnabled.resolvedFrom.METERED_API_KEYS_ENABLED,
-    "canonical",
-  );
+  assert.equal(canonicalEnabled.resolvedFrom.METERED_API_KEYS_ENABLED, "canonical");
 
   const nonTrueIgnored = resolveEffectiveSwitches({
     AUTOMATION_LANES_ENABLED: "1",
@@ -100,10 +71,7 @@ test("switches honor canonical exact true matching and fail-closed defaults", ()
   });
   assert.equal(nonTrueIgnored.automationLanesEnabled, false);
   assert.equal(nonTrueIgnored.meteredApiKeysEnabled, false);
-  assert.equal(
-    nonTrueIgnored.resolvedFrom.METERED_API_KEYS_ENABLED,
-    "canonical",
-  );
+  assert.equal(nonTrueIgnored.resolvedFrom.METERED_API_KEYS_ENABLED, "canonical");
 });
 
 test("loader parses canonical automation.json matching kernel ResolvedAutomationConfig", () => {
@@ -176,19 +144,6 @@ test("loader enforces canonical automation.json and rejects unknown top-level se
   );
 });
 
-test("an empty escalateOn list is rejected", () => {
-  const rejections: { path: string; message: string; code: string }[] = [];
-  validateStageEscalation(
-    "code-review",
-    { enabled: true, escalateOn: [] },
-    rejections,
-  );
-  assert.deepEqual(
-    rejections.map(({ code }) => code),
-    ["empty-escalation-triggers"],
-  );
-});
-
 test("each level keeps its own name", () => {
   for (const capabilityTier of CAPABILITY_TIERS) {
     const config = loadConfigStrict({
@@ -198,8 +153,7 @@ test("each level keeps its own name", () => {
       },
     });
     assert.equal(
-      config.execution.stages["pull-request-unblocking"]?.profile
-        ?.capabilityTier,
+      config.execution.stages["pull-request-unblocking"]?.profile?.capabilityTier,
       capabilityTier,
     );
   }
@@ -259,7 +213,7 @@ test("execution.stages overrides survive default merging and retain provider, co
       },
       stages: {
         "code-review": {
-          maxTurns: 11,
+          mode: "advisory",
         },
       },
     }),
@@ -270,18 +224,13 @@ test("execution.stages overrides survive default merging and retain provider, co
   assert.equal(merged?.provider, "anthropic");
   assert.deepEqual(merged?.command, ["custom-agent", "--json"]);
   assert.equal(merged?.prompt, "prompts/custom-review.md");
-  assert.equal(merged?.maxTurns, 11);
+  assert.equal(merged?.maxTurns, 7);
+  assert.equal(merged?.mode, "advisory");
 });
 
 test("checks.mutation, checks.mutationTesting, stages.mutationTesting, and stages.scanArchitecture resolve additively", () => {
-  assert.equal(
-    DEFAULT_STAGE_ROUTING["architecture-scanning"]?.profile?.capabilityTier,
-    "strong",
-  );
-  assert.equal(
-    DEFAULT_STAGE_ROUTING["mutation-testing"]?.profile?.capabilityTier,
-    "balanced",
-  );
+  assert.equal(DEFAULT_STAGE_ROUTING["architecture-scanning"]?.profile?.capabilityTier, "strong");
+  assert.equal(DEFAULT_STAGE_ROUTING["mutation-testing"]?.profile?.capabilityTier, "balanced");
 
   const parsed = loadConfigStrict({
     schemaVersion: 1,
@@ -323,29 +272,15 @@ test("checks.mutation, checks.mutationTesting, stages.mutationTesting, and stage
 
   assert.equal(parsed.checks.mutation?.setupCommand, "npm ci --offline");
   assert.equal(parsed.checks.mutationTesting?.coveringTestCommand, "npm test");
-  assert.deepEqual(parsed.checks.mutationTesting?.excludePaths, [
-    "**/*.test.ts",
-    "dist/**",
-  ]);
+  assert.deepEqual(parsed.checks.mutationTesting?.excludePaths, ["**/*.test.ts", "dist/**"]);
   assert.equal(parsed.checks.mutationTesting?.partitionRules?.length, 1);
-  assert.equal(
-    parsed.stages["mutation-testing"]?.coveringTestCommand,
-    "npm run test:unit",
-  );
-  assert.deepEqual(parsed.stages["mutation-testing"]?.mutateGlobs, [
-    "src/**/*.ts",
-  ]);
+  assert.equal(parsed.stages["mutation-testing"]?.coveringTestCommand, "npm run test:unit");
+  assert.deepEqual(parsed.stages["mutation-testing"]?.mutateGlobs, ["src/**/*.ts"]);
   assert.equal(parsed.stages["architecture-scanning"]?.maxOpenIssues, 4);
   assert.equal(parsed.stages["architecture-scanning"]?.maxProposalsPerRun, 3);
   assert.equal(parsed.stages["architecture-scanning"]?.cadenceDays, 14);
-  assert.equal(
-    parsed.stages["architecture-scanning"]?.telemetrySummaryEnabled,
-    true,
-  );
-  assert.equal(
-    parsed.execution.stages["architecture-scanning"]?.profile?.capabilityTier,
-    "strong",
-  );
+  assert.equal(parsed.stages["architecture-scanning"]?.telemetrySummaryEnabled, true);
+  assert.equal(parsed.execution.stages["architecture-scanning"]?.profile?.capabilityTier, "strong");
 });
 
 test("execution.stages normalizes scanArchitecture, mutationTesting, and specVerify aliases into canonical stage policies", () => {
@@ -353,7 +288,7 @@ test("execution.stages normalizes scanArchitecture, mutationTesting, and specVer
     schemaVersion: 1,
     execution: {
       stages: {
-        scanArchitecture: { mode: "off", maxOpenIssues: 2 },
+        scanArchitecture: { mode: "off" },
         mutationTesting: { enabled: false },
         specVerify: { mode: "off" },
       },
@@ -362,25 +297,15 @@ test("execution.stages normalizes scanArchitecture, mutationTesting, and specVer
 
   assert.equal(disabled.stages["architecture-scanning"]?.mode, "off");
   assert.equal(disabled.stages["architecture-scanning"]?.enabled, false);
-  assert.equal(disabled.stages["architecture-scanning"]?.maxOpenIssues, 2);
   assert.equal(disabled.execution.stages["architecture-scanning"]?.mode, "off");
-  assert.equal(
-    disabled.execution.stages["architecture-scanning"]?.enabled,
-    false,
-  );
+  assert.equal(disabled.execution.stages["architecture-scanning"]?.enabled, false);
   assert.equal(Object.hasOwn(disabled.stages, "scanArchitecture"), false);
-  assert.equal(
-    Object.hasOwn(disabled.execution.stages, "scanArchitecture"),
-    false,
-  );
+  assert.equal(Object.hasOwn(disabled.execution.stages, "scanArchitecture"), false);
 
   assert.equal(disabled.stages["mutation-testing"]?.enabled, false);
   assert.equal(disabled.execution.stages["mutation-testing"]?.enabled, false);
   assert.equal(Object.hasOwn(disabled.stages, "mutationTesting"), false);
-  assert.equal(
-    Object.hasOwn(disabled.execution.stages, "mutationTesting"),
-    false,
-  );
+  assert.equal(Object.hasOwn(disabled.execution.stages, "mutationTesting"), false);
 
   assert.equal(disabled.stages["spec-verify"]?.mode, "off");
   assert.equal(disabled.stages["spec-verify"]?.enabled, false);
@@ -420,10 +345,7 @@ test("execution.stages normalizes scanArchitecture, mutationTesting, and specVer
         );
         if (aliasKey !== canonicalKey) {
           assert.equal(Object.hasOwn(resolved.stages, aliasKey), false);
-          assert.equal(
-            Object.hasOwn(resolved.execution.stages, aliasKey),
-            false,
-          );
+          assert.equal(Object.hasOwn(resolved.execution.stages, aliasKey), false);
         }
         if ("mode" in disablePatch) {
           assert.equal(resolved.stages[canonicalKey]?.mode, "off");
@@ -461,10 +383,7 @@ test("execution.stages normalizes scanArchitecture, mutationTesting, and specVer
   });
 
   assert.equal(overridden.stages["architecture-scanning"]?.enabled, true);
-  assert.equal(
-    overridden.execution.stages["architecture-scanning"]?.enabled,
-    true,
-  );
+  assert.equal(overridden.execution.stages["architecture-scanning"]?.enabled, true);
 });
 
 test("execution.stageOverrides parses per schema and execution.stages wins over it", () => {
@@ -481,10 +400,7 @@ test("execution.stageOverrides parses per schema and execution.stages wins over 
     },
   });
 
-  assert.equal(
-    overridden.execution.stages["work-implementation"]?.maxTurns,
-    60,
-  );
+  assert.equal(overridden.execution.stages["work-implementation"]?.maxTurns, 60);
   assert.equal(overridden.stages["spec-verify"]?.mode, "off");
 
   const merged = loadConfigStrict({
@@ -517,14 +433,8 @@ test("checks.staticAnalysis parses per-tool toggles and modes and rejects unknow
   });
   assert.equal(configured.checks.staticAnalysis?.mode, "advisory");
   assert.equal(configured.checks.staticAnalysis?.tools?.ty?.mode, "enforcing");
-  assert.equal(
-    configured.checks.staticAnalysis?.tools?.hadolint?.enabled,
-    false,
-  );
-  assert.equal(
-    configured.checks.staticAnalysis?.tools?.biome?.includePlugins,
-    false,
-  );
+  assert.equal(configured.checks.staticAnalysis?.tools?.hadolint?.enabled, false);
+  assert.equal(configured.checks.staticAnalysis?.tools?.biome?.includePlugins, false);
 
   assertConfigRejected(
     {
@@ -655,10 +565,7 @@ test("incremental stage configuration parses on both stages and execution.stages
     followUpMode: "delta-focused",
     convergeAfterRound: 2,
   });
-  assert.equal(
-    parsed.execution.stages["code-review"]?.incremental?.followUpMode,
-    "delta-focused",
-  );
+  assert.equal(parsed.execution.stages["code-review"]?.incremental?.followUpMode, "delta-focused");
 
   const execOnly = loadConfigStrict({
     schemaVersion: 1,
@@ -678,14 +585,8 @@ test("incremental stage configuration parses on both stages and execution.stages
     execOnly.execution.stages["code-review"]?.incremental?.followUpMode,
     "blocking-only",
   );
-  assert.equal(
-    execOnly.execution.stages["code-review"]?.incremental?.convergeAfterRound,
-    3,
-  );
-  assert.equal(
-    execOnly.stages["code-review"]?.incremental?.followUpMode,
-    "blocking-only",
-  );
+  assert.equal(execOnly.execution.stages["code-review"]?.incremental?.convergeAfterRound, 3);
+  assert.equal(execOnly.stages["code-review"]?.incremental?.followUpMode, "blocking-only");
 
   assert.equal(
     validate({

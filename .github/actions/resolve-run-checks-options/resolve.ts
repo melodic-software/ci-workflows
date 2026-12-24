@@ -311,18 +311,6 @@ function loadAutomationDocument(
   return undefined;
 }
 
-function applyAutomationTools(
-  checks: Readonly<Record<string, unknown>>,
-  layer: Record<string, unknown>,
-): void {
-  const tools = checks.tools;
-  if (!isRecord(tools)) return;
-  for (const [rawKey, flag] of Object.entries(tools)) {
-    if (typeof flag !== "boolean") continue;
-    layer[normalizeKey(rawKey)] = flag;
-  }
-}
-
 function applyAutomationStaticAnalysis(
   checks: Readonly<Record<string, unknown>>,
   layer: Record<string, unknown>,
@@ -358,7 +346,6 @@ function extractAutomationLayer(
   const checks = doc.checks;
   if (!isRecord(checks)) return {};
   const layer: Record<string, unknown> = {};
-  applyAutomationTools(checks, layer);
   applyAutomationStaticAnalysis(checks, layer);
   if (isRecord(checks.runChecks)) {
     const switches = Object.entries(checks.runChecks).map(([key, value]) => [

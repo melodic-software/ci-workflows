@@ -5,8 +5,10 @@ import type {
   SemanticClassifierMode,
 } from "./types.ts";
 import {
+  DEFAULT_THEN_APPLIES,
   isPlainObject,
   readOptionalBoolean,
+  readOptionalEnumValue,
   readOptionalString,
   readOptionalStringArray,
   rejectUnknownKeys,
@@ -29,7 +31,11 @@ const SEMANTIC_CLASSIFIER_KNOWN_KEYS = new Set([
   "allowScopeDeltaCarryForward",
 ]);
 
-const SEMANTIC_CLASSIFIER_MODES = new Set<SemanticClassifierMode>(["off", "advisory", "enforcing"]);
+const SEMANTIC_CLASSIFIER_MODES: readonly SemanticClassifierMode[] = [
+  "off",
+  "advisory",
+  "enforcing",
+];
 
 export const DEFAULT_POLICY_CASCADE_CONFIG: PolicyCascadeConfig = Object.freeze({
   enabled: true,
@@ -128,19 +134,17 @@ export function parseSemanticClassifierConfig(
   }
   rejectUnknownKeys(raw, SEMANTIC_CLASSIFIER_KNOWN_KEYS, scPath, rejections);
   const fallback = base ?? DEFAULT_SEMANTIC_CLASSIFIER_CONFIG;
-  const rawMode = readOptionalString(raw, "mode", scPath, rejections);
-  let mode: SemanticClassifierMode = fallback.mode;
-  if (rawMode !== undefined) {
-    if (SEMANTIC_CLASSIFIER_MODES.has(rawMode as SemanticClassifierMode)) {
-      mode = rawMode as SemanticClassifierMode;
-    } else {
-      rejections.push({
-        path: `${scPath}.mode`,
-        message: `Invalid semanticClassifier mode "${rawMode}"`,
-        code: "invalid-enum",
-      });
-    }
-  }
+  const mode =
+    readOptionalEnumValue(
+      raw.mode,
+      `${scPath}.mode`,
+      {
+        allowed: SEMANTIC_CLASSIFIER_MODES,
+        label: "semanticClassifier mode",
+        notAFix: DEFAULT_THEN_APPLIES,
+      },
+      rejections,
+    ) ?? fallback.mode;
   const explicitEnabled = readOptionalBoolean(raw, "enabled", scPath, rejections);
   const enabled =
     explicitEnabled === undefined ? (mode === "off" ? false : fallback.enabled) : explicitEnabled;

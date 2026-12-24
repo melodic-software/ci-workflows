@@ -1,11 +1,6 @@
 import { WORK_TYPES } from "#shared/kernel/index.ts";
 
-import {
-  EFFORT_ESCALATION,
-  HARNESS_SET,
-  higherEffort,
-  normalizeCapabilityTier,
-} from "./catalog.ts";
+import { CAPABILITY_TIERS, EFFORT_ESCALATION, HARNESS_SET, higherEffort } from "./catalog.ts";
 import { DEFAULT_AUTOMATION_CONFIG, DEFAULT_STAGE_ROUTING } from "./defaults.ts";
 import {
   parseArchitectureStageConfig,
@@ -15,6 +10,7 @@ import {
 } from "./extension-stage-parsers.ts";
 import { parseSemanticClassifierConfig } from "./policy-cascade-parsers.ts";
 import { validateStageEscalation } from "./routing-policy.ts";
+import { rejectUnknownStageKeys } from "./stage-keys.ts";
 import {
   acceptedStageEntries,
   buildCanonicalExecutionStages,
@@ -23,22 +19,24 @@ import {
   resolveStageEnabledAndMode,
 } from "./stage-normalization.ts";
 import type {
-  CapabilityTier,
   Rejection,
   StageExecutionConfig,
   StagePolicyEntry,
   StageProfileConfig,
 } from "./types.ts";
 import {
+  COMMAND_RULES,
   DEFAULT_THEN_APPLIES,
   isPlainObject,
+  KEBAB_CASE,
   readObject,
   readOptionalBoolean,
-  readOptionalEnum,
   readOptionalEnumValue,
-  readOptionalPositiveInt,
+  readOptionalInteger,
   readOptionalString,
   readOptionalStringArray,
+  readShapedText,
+  rejectUnknownKeys,
 } from "./validators.ts";
 
 type StageMode = NonNullable<StagePolicyEntry["mode"]>;
@@ -53,6 +51,24 @@ const WORK_TYPE_SPEC = {
   notAFix: DEFAULT_THEN_APPLIES,
 };
 
+const PROFILE_KEYS: ReadonlySet<string> = new Set([
+  "workType",
+  "capabilityTier",
+  "workload",
+] satisfies (keyof StageProfileConfig)[]);
+
+const CAPABILITY_TIER_SPEC = {
+  allowed: CAPABILITY_TIERS,
+  label: "capability tier",
+  notAFix: DEFAULT_THEN_APPLIES,
+};
+
+export const HARNESS_SPEC = {
+  allowed: [...HARNESS_SET],
+  label: "harness",
+  notAFix: DEFAULT_THEN_APPLIES,
+};
+
 const EFFORT_SPEC = {
   allowed: EFFORT_ESCALATION,
   label: "effort",
@@ -62,33 +78,30 @@ const EFFORT_SPEC = {
 function parseStageProfile(
   raw: unknown,
   base: StageProfileConfig | undefined,
-  legacyTier: CapabilityTier | undefined,
   path: string,
   rejections: Rejection[],
 ): StageProfileConfig | undefined {
-  if (raw === undefined && legacyTier === undefined) {
+  if (raw === undefined) {
     return base;
   }
-  const obj = raw === undefined ? {} : readObject(raw, path, "profile", rejections);
+  const obj = readObject(raw, path, "profile", rejections);
   if (obj === undefined) {
     return base;
   }
-  const tierRaw = readOptionalString(obj, "capabilityTier", path, rejections);
-  const capabilityTier = tierRaw === undefined ? legacyTier : normalizeCapabilityTier(tierRaw);
-  if (tierRaw !== undefined && capabilityTier === undefined) {
-    rejections.push({
-      path: `${path}.capabilityTier`,
-      message: "Invalid capability tier",
-      code: "invalid-enum",
-    });
-  }
+  rejectUnknownKeys(obj, PROFILE_KEYS, path, rejections, "profile property");
+  const capabilityTier = readOptionalEnumValue(
+    obj.capabilityTier,
+    `${path}.capabilityTier`,
+    CAPABILITY_TIER_SPEC,
+    rejections,
+  );
   const workType = readOptionalEnumValue(
     obj.workType,
     `${path}.workType`,
     WORK_TYPE_SPEC,
     rejections,
   );
-  const workload = readOptionalString(obj, "workload", path, rejections);
+  const workload = readShapedText(obj.workload, `${path}.workload`, KEBAB_CASE, rejections);
   return {
     ...base,
     ...(workType === undefined ? {} : { workType }),
@@ -113,6 +126,7 @@ export function parseSingleExecutionStage(
     });
     return base;
   }
+  rejectUnknownStageKeys(rawStage, mapPath, stageId, rejections);
   const { enabled, mode } = resolveStageEnabledAndMode({
     rawStage,
     base,
@@ -120,23 +134,7 @@ export function parseSingleExecutionStage(
     allowedModes: normalizeStageKey(stageId) === "spec-verify" ? SPEC_VERIFY_MODES : STAGE_MODES,
     rejections,
   });
-  const legacyTierRaw = readOptionalString(rawStage, "tier", path, rejections);
-  const legacyTier =
-    legacyTierRaw === undefined ? undefined : normalizeCapabilityTier(legacyTierRaw);
-  if (legacyTierRaw !== undefined && legacyTier === undefined) {
-    rejections.push({
-      path: `${path}.tier`,
-      message: "Invalid tier",
-      code: "invalid-enum",
-    });
-  }
-  const profile = parseStageProfile(
-    rawStage.profile,
-    base.profile,
-    legacyTier,
-    `${path}.profile`,
-    rejections,
-  );
+  const profile = parseStageProfile(rawStage.profile, base.profile, `${path}.profile`, rejections);
   const effort =
     readOptionalEnumValue(rawStage.effort, `${path}.effort`, EFFORT_SPEC, rejections) ??
     base.effort;
@@ -149,24 +147,23 @@ export function parseSingleExecutionStage(
     ) ?? base.escalationEffort,
     effort,
   );
-  const provider = readOptionalString(rawStage, "provider", path, rejections) ?? base.provider;
-  const command = readOptionalStringArray(rawStage, "command", path, rejections) ?? base.command;
+  const provider =
+    readShapedText(rawStage.provider, `${path}.provider`, KEBAB_CASE, rejections) ?? base.provider;
+  const command =
+    readOptionalStringArray(rawStage, "command", path, rejections, COMMAND_RULES) ?? base.command;
   const prompt = readOptionalString(rawStage, "prompt", path, rejections) ?? base.prompt;
   const model = readOptionalString(rawStage, "model", path, rejections) ?? base.model;
   const maxTurns =
-    readOptionalPositiveInt(rawStage, "maxTurns", path, rejections, 1) ?? base.maxTurns;
+    readOptionalInteger(rawStage, "maxTurns", path, rejections, { min: 1, max: 200 }) ??
+    base.maxTurns;
   const harness =
-    readOptionalEnum(
-      rawStage,
-      "harness",
-      path,
-      { allowed: HARNESS_SET, message: "Unknown harness" },
-      rejections,
-    ) ?? base.harness;
+    readOptionalEnumValue(rawStage.harness, `${path}.harness`, HARNESS_SPEC, rejections) ??
+    base.harness;
   const skipPaths =
     readOptionalStringArray(rawStage, "skipPaths", path, rejections) ?? base.skipPaths;
   const escalateOn =
-    readOptionalStringArray(rawStage, "escalateOn", path, rejections) ?? base.escalateOn;
+    readOptionalStringArray(rawStage, "escalateOn", path, rejections, { minItems: 1 }) ??
+    base.escalateOn;
   const prePushSimplify =
     readOptionalBoolean(rawStage, "prePushSimplify", path, rejections) ?? base.prePushSimplify;
   const incremental = parseStageIncrementalConfig(

@@ -63,21 +63,15 @@ const TOOL_RUNNERS = new Map([
 ]);
 
 /** @param {Record<string, any>} checks */
-function extractAutomationToolsMap(checks) {
+function readStaticAnalysisTools(checks) {
   /** @type {Record<string, { readonly enabled?: boolean; readonly mode?: "auto" | "enforcing" | "advisory"; readonly includePlugins?: boolean }>} */
   const tools = {};
-  if (checks.tools && typeof checks.tools === "object" && !Array.isArray(checks.tools)) {
-    for (const [tool, flag] of Object.entries(checks.tools)) {
-      if (typeof flag === "boolean") tools[tool] = { enabled: flag };
-    }
-  }
   const saTools = checks.staticAnalysis?.tools;
   if (!saTools || typeof saTools !== "object") return tools;
   for (const [tool, entry] of Object.entries(saTools)) {
     if (!entry || typeof entry !== "object") continue;
     const mode = normalizeModeValue(entry.mode);
     tools[tool] = {
-      ...(tools[tool] ?? {}),
       ...(typeof entry.enabled === "boolean" ? { enabled: entry.enabled } : {}),
       ...(mode ? { mode } : {}),
       ...(typeof entry.includePlugins === "boolean"
@@ -98,7 +92,7 @@ function parseAutomationConfig(document) {
   if (!checks || typeof checks !== "object") return { tools: {} };
   return {
     mode: normalizeModeValue(checks.staticAnalysis?.mode),
-    tools: extractAutomationToolsMap(checks),
+    tools: readStaticAnalysisTools(checks),
   };
 }
 
@@ -294,7 +288,7 @@ function executeBatchTool(tool, shared) {
 
 /**
  * Resolve the effective enabled static-analysis tools after applying env flags,
- * `detectResults`, and `automation.json` (`checks.staticAnalysis` / `checks.tools`).
+ * `detectResults`, and `automation.json` (`checks.staticAnalysis`).
  * @param {readonly string[]} requestedTools
  * @param {{ rootDir?: string; configPath?: string; detectResults?: string | Readonly<Record<string, unknown>>; env?: NodeJS.ProcessEnv }} [opts]
  * @returns {string[]}

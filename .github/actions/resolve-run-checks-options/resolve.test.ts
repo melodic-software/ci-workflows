@@ -343,33 +343,6 @@ test("typos and editorconfig options stay empty by default and reach their actio
   });
 });
 
-test("checks.tools boolean map switches checks on and off", () => {
-  withTempRepo(
-    {
-      ".github/automation.json": JSON.stringify({
-        schemaVersion: 1,
-        checks: {
-          tools: {
-            "check-jsonschema": true,
-            "golangci-lint": false,
-            "markdownlint-cli2": false,
-            ty: false,
-            tombi: false,
-          },
-        },
-      }),
-    },
-    (dir) => {
-      const out = resolveRunChecksOptions({ rootDir: dir });
-      assert.equal(out["check-jsonschema"], "true");
-      assert.equal(out.golangci, "false");
-      assert.equal(out.markdown, "false");
-      assert.equal(out.ty, "false");
-      assert.equal(out.tombi, "false");
-    },
-  );
-});
-
 test("each job needs standards exactly when one of its standards-reading checks is on", () => {
   assert.ok(
     STANDARDS_READING_CHECKS.includes("policy-ratchets"),
