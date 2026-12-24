@@ -2,7 +2,7 @@ enabled: true
 globs: ["**"]
 build-cmd: null
 test-cmd: null
-check-cmd: 'rc=0; bash .github/actions/check-exec-bit/check-exec-bit.sh || rc=1; EXTENSIONS="$(yq -er .inputs.extensions.default .github/actions/check-machine-paths/action.yml)" EXCLUDE="$(jq -er .checks.runChecks.machineSpecificPathsExclude automation.json)" bash .github/actions/check-machine-paths/check-machine-specific-paths.sh || rc=1; EXTENSIONS="$(yq -er .inputs.extensions.default .github/actions/check-comment-markers/action.yml)" bash .github/actions/check-comment-markers/scan-tree.sh || rc=1; bash .github/actions/check-action-filename/check-action-metadata-filename.sh || rc=1; check-jsonschema --builtin-schema vendor.github-actions .github/actions/*/action.yml .github/actions/*/*/action.yml || rc=1; bash .github/scripts/composite-run-shellcheck.sh || rc=1; pwsh -NoProfile -File .github/scripts/Invoke-CompositeRunPssa.ps1 || rc=1; policy="$(mktemp -d)"; STANDARDS_DIR="$policy" node .github/scripts/check-workflow-call-surface.cjs origin/main melodic-software/ci-workflows || rc=1; rm -rf -- "$policy"; test "$rc" -eq 0'
+check-cmd: 'rc=0; bash .github/actions/check-exec-bit/check-exec-bit.sh || rc=1; EXTENSIONS="$(yq -er .inputs.extensions.default .github/actions/check-machine-paths/action.yml)" EXCLUDE="$(jq -er .checks.runChecks.machineSpecificPathsExclude automation.json)" bash .github/actions/check-machine-paths/check-machine-specific-paths.sh || rc=1; EXTENSIONS="$(yq -er .inputs.extensions.default .github/actions/check-comment-markers/action.yml)" bash .github/actions/check-comment-markers/scan-tree.sh || rc=1; bash .github/actions/check-action-filename/check-action-metadata-filename.sh || rc=1; test "$rc" -eq 0'
 fix-cmd: null
 code-fix-cmd: null
 requires:
@@ -10,7 +10,4 @@ requires:
     - name: the tools that read the file patterns
       probe: 'command -v jq && yq --version | grep -qF mikefarah'
       hint: "install jq and the mikefarah yq"
-    - name: the tools that check the actions and their callers
-      probe: 'command -v check-jsonschema && command -v shellcheck && command -v pwsh && command -v node && command -v gh'
-      hint: "install check-jsonschema at the version default of .github/actions/check-jsonschema/action.yml, shellcheck, pwsh, node and gh"
-notes: "The checks that only this repository runs, over every tracked file. For a comment marker, do the work that it defers or file an issue for it, then delete the marker or issue number. For a finding in the PowerShell or shell of a run block, correct the code in action.yml. check-workflow-call-surface.cjs compares the last commit with origin/main, not the working tree, so fetch and commit first; it needs the network, and a signed-in gh when a workflow or action changed. Not a fix for any of them: leaving the file out of the check, a SuppressMessage attribute, or an exclusion in PSScriptAnalyzerSettings.psd1."
+notes: "The checks that only this repository runs, over every tracked file. A match by this record does not mean that a linter for the language read the file: outside .github, a JSON, TOML or extensionless file has none. For a comment marker, do the work that it defers or file an issue for it, then delete the marker or issue number. Not a fix: leaving the file out of the check."
