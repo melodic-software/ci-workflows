@@ -4,25 +4,21 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 
-import { CODEX_BOT_USER_ID, CODEX_BOT_USER_LOGIN } from "#automation-core";
-
+import {
+  CODE_REQUEST,
+  CODEX,
+  HEAD_SHA,
+  OUR_BOT,
+  pagedResponse,
+  reduceVerdicts,
+  SECURITY_REQUEST,
+  verdictPayload,
+  WAIT_PAYLOAD,
+} from "./codex-test-helpers.ts";
 import { handleAwaitCodexFallback } from "./commands/codex-fallback-wait.ts";
-import { PR_VERDICT_COMMANDS } from "./commands/pr-verdicts.ts";
 
-const HEAD_SHA = "a".repeat(40);
 const at = (minute: number) => `2026-01-01T00:${String(minute).padStart(2, "0")}:00Z`;
-const OUR_BOT = { id: 41_898_282, login: "github-actions[bot]", type: "Bot" };
-const CODEX = {
-  id: CODEX_BOT_USER_ID,
-  login: CODEX_BOT_USER_LOGIN,
-  type: "Bot",
-};
-const SECURITY_REQUEST = `@codex security review\n<!-- automation-codex-security-request:${HEAD_SHA} -->`;
-const CODE_REQUEST = `@codex review\n<!-- automation-codex-code-request:${HEAD_SHA} -->`;
 const REQUESTS = [SECURITY_REQUEST, CODE_REQUEST];
-const LIMIT = [{ leg: "primary", result: "failure", failureClass: "rate-limit" }];
-
-const reduce = new Map(PR_VERDICT_COMMANDS).get("reduce-pr-verdicts");
 
 const SUMMARY_ID = 1000;
 type Findings = boolean | null;
@@ -103,27 +99,9 @@ async function runReview(t: TestContext, world: World) {
   writeFileSync(
     payloadFile,
     JSON.stringify({
-      repository: "octo/repo",
-      prNumber: 1,
-      headSha: HEAD_SHA,
-      apiBaseUrl: "https://api.example.test",
-      needCodeReview: true,
-      needSecurityReview: true,
+      ...WAIT_PAYLOAD,
+      ...verdictPayload(dir, world.isSameRepo),
       securitySensitive: false,
-      ctxResult: "success",
-      stage: "all",
-      runCodeReview: true,
-      runSecurityReview: true,
-      specSkip: true,
-      partitionSummary: {
-        coverage_mode: "full",
-        partitions: [{ id: "01", partitionId: "p01" }],
-      },
-      commentsFile: path.join(dir, "comments.json"),
-      codeLegOutcomes: LIMIT,
-      securityLegOutcomes: LIMIT,
-      isSameRepo: world.isSameRepo ?? true,
-      degradation: { isSameRepo: world.isSameRepo ?? true },
     }),
   );
   const posted: string[] = [];
@@ -145,7 +123,7 @@ async function runReview(t: TestContext, world: World) {
       }
       return Response.json({}, { status: 201 });
     }
-    const { pathname, searchParams } = new URL(url);
+    const { pathname } = new URL(url);
     if (pathname.endsWith("/comments")) {
       commentReads += 1;
       const stopped = world.commentsStop && commentReads > 1;
@@ -159,15 +137,7 @@ async function runReview(t: TestContext, world: World) {
     if (world.lateEvents && eventReads > 1) {
       return Response.json(world.lateEvents);
     }
-    const page = Number(searchParams.get("page") ?? 1);
-    return Response.json(pages[page - 1] ?? [], {
-      headers:
-        page < pages.length
-          ? {
-              link: `<${world.nextHost ?? "https://api.example.test"}${pathname}?page=${page + 1}>; rel="next"`,
-            }
-          : {},
-    });
+    return pagedResponse(url, pages, world);
   };
   const ctx = {
     payloadFile,
@@ -181,8 +151,7 @@ async function runReview(t: TestContext, world: World) {
   } as unknown as Parameters<typeof handleAwaitCodexFallback>[0];
   await handleAwaitCodexFallback(ctx);
   const payload = JSON.parse(readFileSync(payloadFile, "utf8"));
-  const reduced = reduce?.(ctx);
-  const result = JSON.parse(String(reduced?.outputs?.["result-json"]));
+  const result = reduceVerdicts(ctx);
   return {
     posted,
     comments,

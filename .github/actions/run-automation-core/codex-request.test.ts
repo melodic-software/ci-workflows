@@ -1,19 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { CODEX_BOT_USER_ID, CODEX_BOT_USER_LOGIN } from "#automation-core";
-
+import {
+  CODE_REQUEST,
+  CODEX,
+  HEAD_SHA,
+  OUR_BOT,
+  SECURITY_REQUEST,
+  WAIT_PAYLOAD,
+} from "./codex-test-helpers.ts";
 import { handleAwaitCodexFallback } from "./commands/codex-fallback-wait.ts";
 
-const HEAD_SHA = "a".repeat(40);
 const OTHER_SHA = "b".repeat(40);
-const SECURITY_REQUEST = `@codex security review\n<!-- automation-codex-security-request:${HEAD_SHA} -->`;
-const CODE_REQUEST = `@codex review\n<!-- automation-codex-code-request:${HEAD_SHA} -->`;
-const OUR_BOT = {
-  id: 41_898_282,
-  login: "github-actions[bot]",
-  type: "Bot",
-};
 const SOMEONE = { id: 5, login: "octocat", type: "User" };
 
 interface Comment {
@@ -46,14 +44,7 @@ async function runWait(
   };
   const result = await handleAwaitCodexFallback({
     payloadFile: "",
-    payload: {
-      repository: "octo/repo",
-      prNumber: 1,
-      headSha: HEAD_SHA,
-      needCodeReview: true,
-      needSecurityReview: true,
-      apiBaseUrl: "https://api.example.test",
-    },
+    payload: { ...WAIT_PAYLOAD },
     token: "unused",
     fetchImpl: fetchImpl as typeof fetch,
     sleep: async (ms: number) => {
@@ -99,11 +90,7 @@ test("a request comment counts with carriage returns and outer space", async () 
 
 for (const [name, user, wrap] of [
   ["another account", SOMEONE, (body: string) => body],
-  [
-    "the Codex app",
-    { id: CODEX_BOT_USER_ID, login: CODEX_BOT_USER_LOGIN, type: "Bot" },
-    (body: string) => body,
-  ],
+  ["the Codex app", CODEX, (body: string) => body],
   ["our bot, as part of a longer comment", OUR_BOT, (b: string) => `Note\n${b}`],
   ["our bot, for another commit", OUR_BOT, (body: string) => body.replace(HEAD_SHA, OTHER_SHA)],
 ] as const) {

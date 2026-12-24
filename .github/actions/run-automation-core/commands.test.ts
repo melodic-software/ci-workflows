@@ -97,6 +97,29 @@ test("readHarnessProblems strips control/BiDi characters and enforces item & cha
   assert.ok(!parsed[0]?.includes("\u202E"));
 });
 
+const SPEC_PASS = { verdict: "pass", criteria_checked: [] };
+
+function writeOutput(outputsDir: string, leg: string, content: object | string) {
+  writeFileSync(
+    path.join(outputsDir, `automation-structured-output-${leg}.json`),
+    typeof content === "string" ? content : JSON.stringify(content),
+  );
+}
+
+function writeProvenance(
+  otelDir: string,
+  leg: string,
+  judgeProvenance: object,
+  fileName = "lifecycle-event.v1.jsonl",
+) {
+  const legDir = path.join(otelDir, `automation-otel-${leg}`);
+  mkdirSync(legDir, { recursive: true });
+  writeFileSync(
+    path.join(legDir, fileName),
+    JSON.stringify({ dispatchMetadata: { judgeProvenance } }),
+  );
+}
+
 const filler = (length: number) => "Ab1".repeat(length).slice(0, length);
 
 test("readHarnessProblems applies the shared token rules", () => {
@@ -193,18 +216,9 @@ test("loadPrVerdictArtifacts prioritizes attempt and partition legs cleanly", ()
   try {
     const outDir = path.join(tmp, "out");
     mkdirSync(outDir, { recursive: true });
-    writeFileSync(
-      path.join(outDir, "automation-structured-output-code-review-p01-primary-1.json"),
-      JSON.stringify({ verdict: "pass", old: true }),
-    );
-    writeFileSync(
-      path.join(outDir, "automation-structured-output-code-review-p01-fallback-2.json"),
-      JSON.stringify({ verdict: "pass", winner: "fallback" }),
-    );
-    writeFileSync(
-      path.join(outDir, "automation-structured-output-spec-verify-spec-verify-primary-1.json"),
-      JSON.stringify({ verdict: "pass", criteria_checked: [] }),
-    );
+    writeOutput(outDir, "code-review-p01-primary-1", { verdict: "pass", old: true });
+    writeOutput(outDir, "code-review-p01-fallback-2", { verdict: "pass", winner: "fallback" });
+    writeOutput(outDir, "spec-verify-spec-verify-primary-1", SPEC_PASS);
 
     const loaded = loadPrVerdictArtifacts({
       partitions: [{ id: "01", partitionId: "p01" }],
@@ -277,60 +291,29 @@ test("loadPrVerdictArtifacts extracts winning leg judgeProvenance from lifecycle
     const outDir = path.join(tmp, "out");
     const otelDir = path.join(tmp, "otel");
     mkdirSync(outDir, { recursive: true });
-    mkdirSync(path.join(otelDir, "automation-otel-code-review-p01-primary-1"), {
-      recursive: true,
-    });
-    mkdirSync(path.join(otelDir, "automation-otel-code-review-p01-fallback-1"), {
-      recursive: true,
-    });
-    mkdirSync(path.join(otelDir, "automation-otel-spec-verify-spec-verify-primary-1"), {
-      recursive: true,
-    });
 
-    writeFileSync(
-      path.join(outDir, "automation-structured-output-code-review-p01-fallback-1.json"),
-      JSON.stringify({ verdict: "pass", findings: [] }),
-    );
-    writeFileSync(
-      path.join(outDir, "automation-structured-output-spec-verify-spec-verify-primary-1.json"),
-      JSON.stringify({ verdict: "pass", criteria_checked: [] }),
-    );
-    writeFileSync(
-      path.join(otelDir, "automation-otel-code-review-p01-primary-1", "lifecycle-event.v1.jsonl"),
-      JSON.stringify({
-        dispatchMetadata: {
-          judgeProvenance: {
-            catalogSha: "1111111",
-            resolvedModelId: "primary-model",
-            rubricHash: "2222222",
-          },
-        },
-      }),
-    );
+    writeOutput(outDir, "code-review-p01-fallback-1", { verdict: "pass", findings: [] });
+    writeOutput(outDir, "spec-verify-spec-verify-primary-1", SPEC_PASS);
+    writeProvenance(otelDir, "code-review-p01-primary-1", {
+      catalogSha: "1111111",
+      resolvedModelId: "primary-model",
+      rubricHash: "2222222",
+    });
     const leaked = ["ghp", "abcdefghijklmnopqrstuvwxyz0123"].join("_");
-    writeFileSync(
-      path.join(otelDir, "automation-otel-code-review-p01-fallback-1", "lifecycle-event.v1.jsonl"),
-      JSON.stringify({
-        dispatchMetadata: {
-          judgeProvenance: {
-            catalogSha: "A".repeat(40),
-            resolvedModelId: `claude-opus-5-5 ${leaked}`,
-            rubricHash: "F".repeat(64),
-          },
-        },
-      }),
-    );
-    writeFileSync(
-      path.join(otelDir, "automation-otel-spec-verify-spec-verify-primary-1", "telemetry.jsonl"),
-      JSON.stringify({
-        dispatchMetadata: {
-          judgeProvenance: {
-            catalogSha: "c".repeat(40),
-            resolvedModelId: "claude-sonnet-5-5",
-            rubricHash: "d".repeat(64),
-          },
-        },
-      }),
+    writeProvenance(otelDir, "code-review-p01-fallback-1", {
+      catalogSha: "A".repeat(40),
+      resolvedModelId: `claude-opus-5-5 ${leaked}`,
+      rubricHash: "F".repeat(64),
+    });
+    writeProvenance(
+      otelDir,
+      "spec-verify-spec-verify-primary-1",
+      {
+        catalogSha: "c".repeat(40),
+        resolvedModelId: "claude-sonnet-5-5",
+        rubricHash: "d".repeat(64),
+      },
+      "telemetry.jsonl",
     );
 
     const loaded = loadPrVerdictArtifacts({
@@ -368,57 +351,23 @@ test("loadPrVerdictArtifacts matches judgeProvenance to the winning artifact att
     const outDir = path.join(tmp, "out");
     const otelDir = path.join(tmp, "otel");
     mkdirSync(outDir, { recursive: true });
-    for (const dirName of [
-      "automation-otel-code-review-p01-primary-1",
-      "automation-otel-code-review-p01-primary-2",
-      "automation-otel-spec-verify-spec-verify-primary-1",
-      "automation-otel-spec-verify-spec-verify-primary-2",
-    ]) {
-      mkdirSync(path.join(otelDir, dirName), { recursive: true });
+
+    writeOutput(outDir, "code-review-p01-primary-1", { verdict: "pass", findings: [] });
+    writeOutput(outDir, "code-review-p01-primary-2", "{broken-retry-output");
+    writeOutput(outDir, "spec-verify-spec-verify-primary-1", SPEC_PASS);
+
+    for (const [leg, catalogChar, resolvedModelId, rubricChar] of [
+      ["code-review-p01-primary-1", "1", "attempt-1-code-model", "2"],
+      ["code-review-p01-primary-2", "9", "attempt-2-failed-retry", "8"],
+      ["spec-verify-spec-verify-primary-1", "3", "attempt-1-spec-model", "4"],
+      ["spec-verify-spec-verify-primary-2", "7", "attempt-2-spec-retry", "6"],
+    ] as const) {
+      writeProvenance(otelDir, leg, {
+        catalogSha: catalogChar.repeat(40),
+        resolvedModelId,
+        rubricHash: rubricChar.repeat(64),
+      });
     }
-
-    writeFileSync(
-      path.join(outDir, "automation-structured-output-code-review-p01-primary-1.json"),
-      JSON.stringify({ verdict: "pass", findings: [] }),
-    );
-    writeFileSync(
-      path.join(outDir, "automation-structured-output-code-review-p01-primary-2.json"),
-      "{broken-retry-output",
-    );
-    writeFileSync(
-      path.join(outDir, "automation-structured-output-spec-verify-spec-verify-primary-1.json"),
-      JSON.stringify({ verdict: "pass", criteria_checked: [] }),
-    );
-
-    const writeOtel = (dirName: string, catalogChar: string, model: string, rubricChar: string) => {
-      writeFileSync(
-        path.join(otelDir, dirName, "lifecycle-event.v1.jsonl"),
-        JSON.stringify({
-          dispatchMetadata: {
-            judgeProvenance: {
-              catalogSha: catalogChar.repeat(40),
-              resolvedModelId: model,
-              rubricHash: rubricChar.repeat(64),
-            },
-          },
-        }),
-      );
-    };
-
-    writeOtel("automation-otel-code-review-p01-primary-1", "1", "attempt-1-code-model", "2");
-    writeOtel("automation-otel-code-review-p01-primary-2", "9", "attempt-2-failed-retry", "8");
-    writeOtel(
-      "automation-otel-spec-verify-spec-verify-primary-1",
-      "3",
-      "attempt-1-spec-model",
-      "4",
-    );
-    writeOtel(
-      "automation-otel-spec-verify-spec-verify-primary-2",
-      "7",
-      "attempt-2-spec-retry",
-      "6",
-    );
 
     const loaded = loadPrVerdictArtifacts({
       partitions: [{ id: "01", partitionId: "partition-01" }],

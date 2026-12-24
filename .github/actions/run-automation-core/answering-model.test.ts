@@ -7,6 +7,7 @@ import test, { type TestContext } from "node:test";
 import { renderStickyCard, sanitizeJudgeProvenance } from "#automation-core/presentation";
 
 import { executeCommandAsync } from "./cli.ts";
+import { withEnv } from "./test-helpers.ts";
 
 const STARTED = { type: "system", subtype: "init", model: "started-model" };
 const RESULT = {
@@ -39,18 +40,9 @@ function readSpanModels(file: string) {
 async function review(t: TestContext, events: readonly object[]) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "answering-model-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const previousToken = process.env.CLAUDE_CODE_OAUTH_TOKEN;
-  process.env.CLAUDE_CODE_OAUTH_TOKEN = "made-up-value";
-  t.after(() => {
-    if (previousToken === undefined) {
-      delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
-    } else {
-      process.env.CLAUDE_CODE_OAUTH_TOKEN = previousToken;
-    }
-  });
   const promptPath = path.join(dir, "prompt.md");
   writeFileSync(promptPath, "Review.");
-  const { outputs } = await executeCommandAsync({
+  const request = {
     command: "invoke-agent-adapter",
     workspaceDir: process.cwd(),
     stage: "code-review",
@@ -68,7 +60,10 @@ async function review(t: TestContext, events: readonly object[]) {
       workingDir: process.cwd(),
       allowedTools: ["Read"],
     },
-  });
+  };
+  const { outputs } = await withEnv({ CLAUDE_CODE_OAUTH_TOKEN: "made-up-value" }, () =>
+    executeCommandAsync(request),
+  );
   const runResult = JSON.parse(readFileSync(outputs["run-result-file"] ?? "", "utf8"));
   const judgeProvenance = sanitizeJudgeProvenance(runResult.judgeProvenance);
   assert.ok(judgeProvenance);

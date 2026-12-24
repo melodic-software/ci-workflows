@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
 import { executeCommandAsync } from "./cli.ts";
 import { refusedThenStoppedWarning } from "./commands/zero-turn-log.ts";
+import { captureStderr, makeTemporaryDirectory, withEnv } from "./test-helpers.ts";
 
 const REFUSED = [
   {
@@ -37,19 +37,11 @@ const LIMIT = {
 };
 
 async function invoke(events: readonly object[], fallbackReady: string) {
-  const tmp = mkdtempSync(path.join(os.tmpdir(), "automation-refused-log-"));
-  const prevToken = process.env.CLAUDE_CODE_OAUTH_TOKEN;
-  const origWrite = process.stderr.write.bind(process.stderr);
-  const chunks: string[] = [];
-  process.stderr.write = ((chunk: string | Uint8Array) => {
-    chunks.push(String(chunk));
-    return true;
-  }) as typeof process.stderr.write;
-  try {
-    process.env.CLAUDE_CODE_OAUTH_TOKEN = "made-up-value";
-    const promptPath = path.join(tmp, "prompt.md");
-    writeFileSync(promptPath, "Review.", "utf8");
-    const { outputs } = await executeCommandAsync({
+  const tmp = makeTemporaryDirectory("automation-refused-log-");
+  const promptPath = path.join(tmp, "prompt.md");
+  writeFileSync(promptPath, "Review.", "utf8");
+  const run = () =>
+    executeCommandAsync({
       command: "invoke-agent-adapter",
       workspaceDir: tmp,
       stage: "code-review",
@@ -67,16 +59,10 @@ async function invoke(events: readonly object[], fallbackReady: string) {
         fallbackReady,
       },
     });
-    return { outputs, log: chunks.join("") };
-  } finally {
-    process.stderr.write = origWrite;
-    if (prevToken === undefined) {
-      delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
-    } else {
-      process.env.CLAUDE_CODE_OAUTH_TOKEN = prevToken;
-    }
-    rmSync(tmp, { recursive: true, force: true });
-  }
+  const { result, log } = await withEnv({ CLAUDE_CODE_OAUTH_TOKEN: "made-up-value" }, () =>
+    captureStderr(run),
+  );
+  return { outputs: result.outputs, log };
 }
 
 test("the job log names the stop reason and the next step after refused output", async () => {

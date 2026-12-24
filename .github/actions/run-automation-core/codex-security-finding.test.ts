@@ -4,17 +4,17 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 
-import { CODEX_BOT_USER_ID, CODEX_BOT_USER_LOGIN } from "#automation-core";
-
+import {
+  CODEX,
+  HEAD_SHA,
+  LIMIT,
+  pagedResponse,
+  reduceVerdicts,
+  verdictPayload,
+  WAIT_PAYLOAD,
+} from "./codex-test-helpers.ts";
 import { handleAwaitCodexFallback } from "./commands/codex-fallback-wait.ts";
-import { PR_VERDICT_COMMANDS } from "./commands/pr-verdicts.ts";
 
-const HEAD_SHA = "a".repeat(40);
-const CODEX = {
-  id: CODEX_BOT_USER_ID,
-  login: CODEX_BOT_USER_LOGIN,
-  type: "Bot",
-};
 const CLEAN = {
   commit_sha: HEAD_SHA,
   has_any_findings: false,
@@ -35,8 +35,6 @@ const FINDING = {
   commit_id: HEAD_SHA,
   body: "<!-- codex-security-review-finding:v1 -->\n\n### \u{1F6E1}\uFE0F Codex Security Review\n\nA finding.",
 };
-const LIMIT = [{ leg: "primary", result: "failure", failureClass: "rate-limit" }];
-const reduce = new Map(PR_VERDICT_COMMANDS).get("reduce-pr-verdicts");
 
 interface World {
   readonly findings?: readonly (readonly object[])[];
@@ -53,28 +51,10 @@ async function runReview(t: TestContext, world: World) {
   writeFileSync(
     payloadFile,
     JSON.stringify({
-      repository: "octo/repo",
-      prNumber: 1,
-      headSha: HEAD_SHA,
-      apiBaseUrl: "https://api.example.test",
-      needCodeReview: true,
-      needSecurityReview: true,
+      ...WAIT_PAYLOAD,
+      ...verdictPayload(dir),
       securitySensitive: true,
-      ctxResult: "success",
-      stage: "all",
-      runCodeReview: true,
-      runSecurityReview: true,
-      specSkip: true,
-      partitionSummary: {
-        coverage_mode: "full",
-        partitions: [{ id: "01", partitionId: "p01" }],
-      },
-      commentsFile: path.join(dir, "comments.json"),
       structuredOutputsDir: dir,
-      codeLegOutcomes: LIMIT,
-      securityLegOutcomes: LIMIT,
-      isSameRepo: true,
-      degradation: { isSameRepo: true },
       ...world.payload,
     }),
   );
@@ -94,20 +74,14 @@ async function runReview(t: TestContext, world: World) {
   const pages = world.findings ?? [[]];
   let reads = 0;
   const fetchImpl = async (url: string) => {
-    const { pathname, searchParams } = new URL(url);
+    const { pathname } = new URL(url);
     if (pathname !== "/repos/octo/repo/pulls/1/comments") {
       return Response.json(pathname.endsWith("/comments") ? [SUMMARY] : []);
     }
     reads += 1;
-    const page = Number(searchParams.get("page") ?? 1);
-    return Response.json(pages[page - 1] ?? [], {
+    return pagedResponse(url, pages, {
+      nextHost: world.nextHost,
       status: reads > (world.failedReads ?? 0) ? 200 : 500,
-      headers:
-        page < pages.length
-          ? {
-              link: `<${world.nextHost ?? "https://api.example.test"}${pathname}?page=${page + 1}>; rel="next"`,
-            }
-          : {},
     });
   };
   const warnings: string[] = [];
@@ -119,7 +93,7 @@ async function runReview(t: TestContext, world: World) {
     warn: (message: string) => warnings.push(message),
   } as unknown as Parameters<typeof handleAwaitCodexFallback>[0];
   await handleAwaitCodexFallback(ctx);
-  const result = JSON.parse(String(reduce?.(ctx).outputs?.["result-json"] ?? "{}"));
+  const result = reduceVerdicts(ctx);
   return {
     reads,
     warnings,
@@ -257,30 +231,16 @@ test("an absent or non-boolean securityFindingOnHead fails closed on sensitive c
     writeFileSync(
       payloadFile,
       JSON.stringify({
-        headSha: HEAD_SHA,
+        ...verdictPayload(dir),
         securitySensitive,
-        ctxResult: "success",
-        stage: "all",
-        runCodeReview: true,
-        runSecurityReview: true,
-        specSkip: true,
-        partitionSummary: {
-          coverage_mode: "full",
-          partitions: [{ id: "01", partitionId: "p01" }],
-        },
-        commentsFile,
         structuredOutputsDir: dir,
-        codeLegOutcomes: LIMIT,
-        securityLegOutcomes: LIMIT,
-        isSameRepo: true,
-        degradation: { isSameRepo: true },
         codexFallback,
       }),
     );
     const ctx = {
       payloadFile,
     } as unknown as Parameters<typeof handleAwaitCodexFallback>[0];
-    return JSON.parse(String(reduce?.(ctx).outputs?.["result-json"] ?? "{}"));
+    return reduceVerdicts(ctx);
   };
 
   for (const codexFallback of [

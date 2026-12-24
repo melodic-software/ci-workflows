@@ -14,6 +14,7 @@ import {
   renderVerdictCommentIfRequested,
 } from "./commands/pr-verdict-comment.ts";
 import { buildPolicyReasonLines } from "./commands/pr-verdict-report.ts";
+import { withEnv } from "./test-helpers.ts";
 
 const BASE_REDUCED: ReducedPipelineVerdicts = {
   pipelineOutcome: "pass",
@@ -103,7 +104,7 @@ test("inlineText escapes # to prevent issue auto-linking without corrupting brac
   assert.equal(inlineText("<script>#1</script>"), "&lt;script>&#35;1&lt;/script>");
 });
 
-test("renderVerdictCommentIfRequested keeps sticky comment crisp and writes full marker-free report to artifact", () => {
+test("renderVerdictCommentIfRequested keeps sticky comment crisp and writes full marker-free report to artifact", async () => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), "verdict-separation-"));
   const headSha = "a1b2c3d4e5f6789012345678901234567890abcd";
   const commentOutFile = path.join(tmp, "pr-verdict-comment.md");
@@ -217,9 +218,7 @@ test("renderVerdictCommentIfRequested keeps sticky comment crisp and writes full
 
     const disabledCommentFile = path.join(tmp, "disabled-comment.md");
     const disabledArtifactFile = path.join(tmp, "disabled-artifact.md");
-    const prevDisabled = process.env.GH_ARTIFACTS_DISABLED;
-    process.env.GH_ARTIFACTS_DISABLED = "true";
-    try {
+    await withEnv({ GH_ARTIFACTS_DISABLED: "true" }, () => {
       renderVerdictCommentIfRequested(
         {
           commentOutFile: disabledCommentFile,
@@ -229,13 +228,7 @@ test("renderVerdictCommentIfRequested keeps sticky comment crisp and writes full
         reduced,
         headSha,
       );
-    } finally {
-      if (prevDisabled === undefined) {
-        delete process.env.GH_ARTIFACTS_DISABLED;
-      } else {
-        process.env.GH_ARTIFACTS_DISABLED = prevDisabled;
-      }
-    }
+    });
     const disabledComment = readFileSync(disabledCommentFile, "utf8");
     assert.equal(existsSync(disabledArtifactFile), false);
     assert.doesNotMatch(disabledComment, /Full report in the `pr-review-verdict` PR artifact/u);
