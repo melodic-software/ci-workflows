@@ -3,11 +3,6 @@ name: PR Review Resolve Trigger
 on:
   workflow_call:
     inputs:
-      event-name:
-        description: GitHub Actions event name; defaults to github.event_name when empty.
-        required: false
-        type: string
-        default: ''
       verify-proceed:
         description: Output of `verify-trigger` (`true` on verified `workflow_dispatch`).
         required: false
@@ -26,27 +21,27 @@ on:
     outputs:
       proceed:
         description: "`true` when the review workflow should execute."
-        value: ${{ jobs.resolve-review-trigger.outputs.proceed }}
+        value: ${{ jobs.resolve-review-trigger.outputs.proceed || jobs.resolve-dependabot-review.outputs.proceed }}
       reason:
         description: Machine-readable gate decision reason.
-        value: ${{ jobs.resolve-review-trigger.outputs.reason }}
+        value: ${{ jobs.resolve-review-trigger.outputs.reason || jobs.resolve-dependabot-review.outputs.reason }}
       pr-number:
         description: Resolved positive integer pull request number.
-        value: ${{ jobs.resolve-review-trigger.outputs.pr-number }}
+        value: ${{ jobs.resolve-review-trigger.outputs.pr-number || jobs.resolve-dependabot-review.outputs.pr-number }}
       head-sha:
         description: Resolved 40-hex pull request head commit SHA.
-        value: ${{ jobs.resolve-review-trigger.outputs.head-sha }}
+        value: ${{ jobs.resolve-review-trigger.outputs.head-sha || jobs.resolve-dependabot-review.outputs.head-sha }}
 
 permissions: {}
 
 jobs:
   resolve-review-trigger:
     name: Resolve Review Trigger
+    if: ${{ github.event_name == 'pull_request' || inputs.verify-proceed == 'true' }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none
     permissions:
-      contents: read
       pull-requests: read
     outputs:
       proceed: ${{ steps.resolve.outputs.proceed }}
@@ -58,8 +53,34 @@ jobs:
         id: resolve
         uses: $/.github/actions/resolve-pr-review-trigger
         with:
-          event-name: ${{ inputs.event-name || github.event_name }}
+          event-name: ${{ github.event_name }}
           verify-proceed: ${{ inputs.verify-proceed }}
           pr-number: ${{ inputs.pr-number }}
           head-sha: ${{ inputs.head-sha }}
+          token: ${{ github.token }}
+
+  resolve-dependabot-review:
+    name: Resolve Dependabot Review
+    if: >-
+      ${{ vars.DEPENDABOT_REVIEW_ENABLED == 'true'
+      && github.event.workflow_run.actor.login == 'dependabot[bot]'
+      && github.event.workflow_run.head_repository.full_name == github.repository }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      actions: read
+      pull-requests: read
+    outputs:
+      proceed: ${{ steps.resolve.outputs.proceed }}
+      reason: ${{ steps.resolve.outputs.reason }}
+      pr-number: ${{ steps.resolve.outputs.pr-number }}
+      head-sha: ${{ steps.resolve.outputs.head-sha }}
+    steps:
+      - name: Resolve the update that Dependabot pushed
+        id: resolve
+        uses: $/.github/actions/resolve-pr-review-trigger
+        with:
+          event-name: ${{ github.event_name }}
+          dependabot-review-enabled: ${{ vars.DEPENDABOT_REVIEW_ENABLED }}
           token: ${{ github.token }}
