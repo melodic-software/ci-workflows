@@ -68,7 +68,7 @@ run_case "refuse passes a push (no pull request)" 0 "" 0 \
   DRAFT_POLICY=refuse EVENT_DRAFT= CONTRACT_ONLY=false
 
 run_case "refuse fails a draft full run without a live read" 1 \
-  "ready for review. Not a fix: rerunning this check, because a rerun reuses this run's draft event, or changing the draft policy." 0 \
+  "ready for review. If it is already ready and no newer run exists, convert it to a draft and mark it ready again. Not a fix: rerunning this check, because a rerun reuses this run's draft event, or changing the draft policy." 0 \
   DRAFT_POLICY=refuse EVENT_DRAFT=true CONTRACT_ONLY=false LIVE_DRAFT=false
 
 run_case "refuse passes a contract re-run after the draft became ready" 0 \
@@ -301,6 +301,15 @@ run_not_run_case "a job that no changed file needs is listed with its reason" \
   "::notice title=CI Status::Did not run: test, audit (no changed file needs it)" \
   "| test, audit | No changed file needs it |" \
   '{"needs-status":{"scope":"success","test":"skipped","audit":"skipped"},"scope-job":"scope","scope-outputs":{"code":"false","audit":"false"},"scope-map":{"test":"code"}}'
+for step_name in "Resolve report options" "Apply the draft policy"; do
+  step_text="$(awk -v start="    - name: $step_name" '/^    - name: /{inside = ($0 == start)} inside' "$script_directory/action.yml")"
+  if grep -qxF "        EVENT_DRAFT: \${{ github.event.pull_request.draft }}" <<<"$step_text"; then
+    echo "ok the step '$step_name' reads the draft state of the event"
+  else
+    echo "FAIL action.yml: the step '$step_name' does not set EVENT_DRAFT from github.event.pull_request.draft"
+    failures=$((failures + 1))
+  fi
+done
 run_not_run_case "a refused draft is the reason that its jobs did not run" \
   "::notice title=CI Status::Did not run: test (the pull request is a draft)" \
   "| test | The pull request is a draft |" \
