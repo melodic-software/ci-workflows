@@ -100,23 +100,23 @@ test("only the list of trusted accounts waits for the owner in a public reposito
   );
 });
 
-for (const [name, group] of [
-  [".github/merge-paths.json", "session"],
-  ["docs/review/policy.md", "session"],
-  ["docs/review/code-review.md", "session"],
-  ["docs/review/security-review.md", "session"],
-  ["docs/review/merge-risk-classifier.md", "session"],
-  ["REVIEW.md", "session"],
-  ["review-policy.md", "session"],
-  ["src/a/REVIEW-POLICY.md", "session"],
-  [".github/CODEOWNERS", "session"],
-  [".github/version-bump/policy.yaml", "session"],
-  [".github/workflows/on-pull-request-review.yml", "session"],
-  [".github/workflows/pr-check-contract.yml", "session"],
-  [".github/workflows/pr-require-checks.yml", "session"],
+for (const name of [
+  ".github/merge-paths.json",
+  "docs/review/policy.md",
+  "docs/review/code-review.md",
+  "docs/review/security-review.md",
+  "docs/review/merge-risk-classifier.md",
+  "REVIEW.md",
+  "review-policy.md",
+  "src/a/REVIEW-POLICY.md",
+  ".github/CODEOWNERS",
+  ".github/version-bump/policy.yaml",
+  ".github/workflows/on-pull-request-review.yml",
+  ".github/workflows/pr-check-contract.yml",
+  ".github/workflows/pr-require-checks.yml",
 ]) {
   test(`every repository holds a change to ${name}`, async () => {
-    const expected = { path: name, group };
+    const expected = { path: name, group: "session" };
     assert.deepEqual(await listed([file(name)], { fullName: "acme/app" }), expected);
     assert.deepEqual(await listed([file(name)]), expected);
   });
@@ -151,11 +151,11 @@ test("no repository repeats a path that holds everywhere", () => {
   }
 });
 
-const settings = (before, after) => ({
+const settings = (before, after, name = "automation.json") => ({
   fullName: "acme/app",
   contents: {
-    ...(before === undefined ? {} : { [`${BASE}:automation.json`]: before }),
-    ...(after === undefined ? {} : { [`${HEAD}:automation.json`]: after }),
+    ...(before === undefined ? {} : { [`${BASE}:${name}`]: before }),
+    ...(after === undefined ? {} : { [`${HEAD}:${name}`]: after }),
   },
 });
 const review = (enabled, extra = {}) =>
@@ -226,15 +226,8 @@ test("both places of the settings file are left to a session when a review is sw
       [review(true), undefined, held],
       [review(true), `${review(true)}\n`, null],
     ]) {
-      const contents = {
-        ...(before === undefined ? {} : { [`${BASE}:${name}`]: before }),
-        ...(after === undefined ? {} : { [`${HEAD}:${name}`]: after }),
-      };
       assert.deepEqual(
-        await listed([file("README.md"), file(name)], {
-          fullName: "acme/app",
-          contents,
-        }),
+        await listed([file("README.md"), file(name)], settings(before, after, name)),
         expected,
       );
     }

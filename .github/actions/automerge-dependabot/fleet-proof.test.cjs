@@ -17,6 +17,7 @@ const {
   run,
   sessionPull,
 } = require("./fleet-fixtures.cjs");
+const { stage } = require("./review-run-fixtures.cjs");
 const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 
 const RUN_ID = 100;
@@ -50,12 +51,7 @@ function storedZip(name, text) {
   return Buffer.concat([local, central, Buffer.from("PK\x05\x06"), end]);
 }
 
-const passed = {
-  verdict: "pass",
-  provenance: "",
-  findings_count: 0,
-  partitions: [{ verdict: "pass", provenance: "primary" }],
-};
+const passed = stage();
 const reviewFile = (overrides = {}) =>
   JSON.stringify({
     schema_version: 2,

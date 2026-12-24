@@ -6,14 +6,18 @@ import { DAILY_HEAD_LIMIT, resolveDependabotReview } from "./dependabot-review.m
 import { resolveReviewTrigger } from "./resolve.mjs";
 
 const require = createRequire(import.meta.url);
-const { DEPENDABOT_ID, WEB_FLOW_ID } = require("../automerge-dependabot/gate.cjs");
+const {
+  DEPENDENCY,
+  HEAD,
+  commitMessage,
+  commitWith,
+} = require("../automerge-dependabot/fleet-fixtures.cjs");
+const { DEPENDABOT_ID } = require("../automerge-dependabot/gate.cjs");
 
 const REPO = "melodic-software/example";
 const REPO_ID = 7;
-const HEAD = "a".repeat(40);
 const RUN_ID = 5000;
 const NOW = Date.parse("2026-12-23T12:00:00Z");
-const DEPENDENCY = "actions/setup-dotnet";
 const BRANCH = `dependabot/github_actions/${DEPENDENCY}-7`;
 const VERDICT = `<!-- automation-review-pull-request -->
 <!-- automation-review-pull-request:v1 sha=${HEAD} outcome=fail code=fail -->`;
@@ -32,27 +36,8 @@ const POLICY = JSON.stringify({
   autoMerge: { ecosystems: ["github-actions"], reviewOnly: [] },
 });
 
-const commitTo = (to, type, author = DEPENDABOT_ID) => ({
-  sha: HEAD,
-  author: { id: author },
-  committer: { id: WEB_FLOW_ID },
-  commit: {
-    message: `build: bump ${DEPENDENCY} from 6.0.0 to ${to}
-
-Bumps [${DEPENDENCY}](https://github.com/${DEPENDENCY}) from 6.0.0 to ${to}.
-
----
-updated-dependencies:
-- dependency-name: ${DEPENDENCY}
-  dependency-version: ${to}
-  dependency-type: direct:production
-  update-type: version-update:semver-${type}
-...
-
-Signed-off-by: dependabot[bot] <support@github.com>`,
-    verification: { verified: true, reason: "valid" },
-  },
-});
+const commitTo = (to, type, author = DEPENDABOT_ID) =>
+  commitWith(commitMessage("6.0.0", to, type), { author: { id: author } });
 const pull = (overrides = {}) => ({
   number: 42,
   state: "open",

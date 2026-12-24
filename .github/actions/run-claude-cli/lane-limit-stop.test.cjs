@@ -22,14 +22,26 @@ test("a subscription limit stop is rate-limit with the rejected window's reset",
   assert.equal(outputs.credential, TOKEN_NAME);
 });
 
-function rejectedThenHang(rateLimitType, resetsAt) {
-  return [
-    { type: "system", subtype: "init" },
-    {
-      type: "rate_limit_event",
-      rate_limit_info: { status: "rejected", resetsAt, rateLimitType },
+const HANGING = { fallbackReady: true, hang: true, legTimeoutMs: 1 };
+
+const STILL_WORKING = {
+  type: "assistant",
+  message: { content: [{ type: "text", text: "Still working." }] },
+};
+
+function limitEvent(status, rateLimitType, resetsAt) {
+  return {
+    type: "rate_limit_event",
+    rate_limit_info: {
+      status,
+      rateLimitType,
+      ...(resetsAt === undefined ? {} : { resetsAt }),
     },
-  ];
+  };
+}
+
+function rejectedThenHang(rateLimitType, resetsAt) {
+  return [{ type: "system", subtype: "init" }, limitEvent("rejected", rateLimitType, resetsAt)];
 }
 
 test("a subscription leg that times out after a rejected window is a limit stop and hands off", async () => {
@@ -39,9 +51,7 @@ test("a subscription leg that times out after a rejected window is a limit stop 
   ]) {
     const { outputs, records } = await runCase({
       sub: rejectedThenHang(window, resetsAt),
-      fallbackReady: true,
-      hang: true,
-      legTimeoutMs: 1,
+      ...HANGING,
     });
     assert.equal(outputs["lane-class"], "rate-limit", window);
     assert.equal(outputs["lane-resets"], iso, window);
@@ -70,9 +80,7 @@ test("a subscription leg that times out with no rejected window stays timeout an
   ]) {
     const { outputs, records } = await runCase({
       sub,
-      fallbackReady: true,
-      hang: true,
-      legTimeoutMs: 1,
+      ...HANGING,
     });
     assert.equal(outputs["lane-class"], "timeout", name);
     assert.equal(outputs["lane-resets"], "", name);
@@ -82,33 +90,24 @@ test("a subscription leg that times out with no rejected window stays timeout an
 });
 
 test("a subscription leg that times out after a rejection that no longer holds stays timeout and does not hand off", async () => {
-  const assistant = {
-    type: "assistant",
-    message: { content: [{ type: "text", text: "Still working." }] },
-  };
   for (const [name, sub] of [
     [
       "rejected then allowed",
       [
         ...rejectedThenHang("seven_day_opus", 1767830400),
-        {
-          type: "rate_limit_event",
-          rate_limit_info: { status: "allowed", rateLimitType: "five_hour" },
-        },
-        assistant,
-        assistant,
+        limitEvent("allowed", "five_hour"),
+        STILL_WORKING,
+        STILL_WORKING,
       ],
     ],
     [
       "rejected then assistant message",
-      [...rejectedThenHang("seven_day_opus", 1767830400), assistant],
+      [...rejectedThenHang("seven_day_opus", 1767830400), STILL_WORKING],
     ],
   ]) {
     const { outputs, records } = await runCase({
       sub,
-      fallbackReady: true,
-      hang: true,
-      legTimeoutMs: 1,
+      ...HANGING,
     });
     assert.equal(outputs["lane-class"], "timeout", name);
     assert.equal(outputs["lane-resets"], "", name);
@@ -132,9 +131,7 @@ test("a subscription leg that fails unnamed after a rejected window is a limit s
 test("the fallback leg that times out after a rejected window is a limit stop that hands off nothing", async () => {
   const { outputs, records } = await runCase({
     fallback: rejectedThenHang("seven_day", 1767830400),
-    fallbackReady: true,
-    hang: true,
-    legTimeoutMs: 1,
+    ...HANGING,
   });
   assert.equal(outputs["lane-class"], "rate-limit");
   assert.equal(outputs["lane-resets"], "2026-01-08T00:00:00Z");
@@ -146,9 +143,7 @@ test("the fallback leg that times out after a rejected window is a limit stop th
 test("a key leg that times out after a rejected window keeps class timeout", async () => {
   const { outputs } = await runCase({
     key: rejectedThenHang("seven_day", 1767830400),
-    fallbackReady: true,
-    hang: true,
-    legTimeoutMs: 1,
+    ...HANGING,
   });
   assert.equal(outputs["lane-class"], "timeout");
   assert.equal(outputs.handoff, "false");
@@ -186,18 +181,17 @@ const RESET_2030_ISO = "2030-01-01T00:00:00Z";
 
 const HOUR_BEFORE = () => new Date("2029-12-31T23:00:00Z");
 
+function runWaiting({ spawn }, options = {}) {
+  return runCase({ sub: SUCCESS, fallbackReady: true, spawn, now: HOUR_BEFORE, ...options });
+}
+
 const TWENTY_MINUTES_BEFORE = () => new Date("2029-12-31T23:40:00Z");
 
 const CAP_BEFORE = () => new Date("2029-12-31T23:30:00Z");
 
 test("a rejected usage limit that resets past the wait cap stops a subscription leg at once and hands off as a limit stop", async () => {
   const cli = waitingCli(waitingOn("seven_day", RESET_2030));
-  const { outputs, records } = await runCase({
-    sub: SUCCESS,
-    fallbackReady: true,
-    spawn: cli.spawn,
-    now: HOUR_BEFORE,
-  });
+  const { outputs, records } = await runWaiting(cli);
   assert.deepEqual(cli.spawned[0].signals, ["SIGINT"], "the leg is stopped with SIGINT");
   assert.equal(outputs["lane-class"], "rate-limit");
   assert.equal(outputs["lane-resets"], RESET_2030_ISO);
@@ -265,12 +259,7 @@ test("a rejected usage limit that resets inside the wait cap, or at it, does not
     ["exactly the cap before the reset", CAP_BEFORE],
   ]) {
     const cli = waitingCli(waitingOn("seven_day", RESET_2030));
-    const { outputs, records } = await runCase({
-      sub: SUCCESS,
-      fallbackReady: true,
-      spawn: cli.spawn,
-      now,
-    });
+    const { outputs, records } = await runWaiting(cli, { now });
     assert.deepEqual(cli.spawned[0].signals, [], name);
     assert.equal(records[0].exit_code, 1, name);
     assert.equal(outputs["lane-class"], "rate-limit", name);
@@ -283,24 +272,12 @@ test("a usage-limit event that is not rejected does not stop the leg, however fa
     const cli = waitingCli(
       [
         { type: "system", subtype: "init" },
-        {
-          type: "rate_limit_event",
-          rate_limit_info: {
-            status,
-            resetsAt: RESET_2030,
-            rateLimitType: "seven_day",
-          },
-        },
+        limitEvent(status, "seven_day", RESET_2030),
         result({}),
       ],
       { exitCode: 0 },
     );
-    const { outputs } = await runCase({
-      sub: SUCCESS,
-      fallbackReady: true,
-      spawn: cli.spawn,
-      now: HOUR_BEFORE,
-    });
+    const { outputs } = await runWaiting(cli);
     assert.deepEqual(cli.spawned[0].signals, [], status);
     assert.equal(outputs["lane-class"], "", status);
     assert.equal(outputs.handoff, "false", status);
@@ -327,51 +304,25 @@ test("a 529 overload the CLI retries does not stop the leg early", async () => {
       modelUsage: {},
     }),
   ]);
-  const { outputs } = await runCase({
-    sub: SUCCESS,
-    fallbackReady: true,
-    spawn: cli.spawn,
-    now: HOUR_BEFORE,
-  });
+  const { outputs } = await runWaiting(cli);
   assert.deepEqual(cli.spawned[0].signals, []);
   assert.equal(outputs["lane-class"], "overloaded");
   assert.equal(outputs.handoff, "false");
 });
 
 test("a far-reset rejection the CLI works past, or that no 429 retry follows, does not stop the leg", async () => {
-  const assistant = {
-    type: "assistant",
-    message: { content: [{ type: "text", text: "Still working." }] },
-  };
   const rejected = rejectedThenHang("seven_day_opus", RESET_2030);
   for (const [name, messages] of [
-    ["assistant output, then success", [...rejected, assistant, result({})]],
-    ["assistant output, then a 429 retry", [...rejected, assistant, RETRY_429, result({})]],
+    ["assistant output, then success", [...rejected, STILL_WORKING, result({})]],
+    ["assistant output, then a 429 retry", [...rejected, STILL_WORKING, RETRY_429, result({})]],
     ["no retry, then success", [...rejected, result({})]],
     [
       "a later allowed event, then a 429 retry",
-      [
-        ...rejected,
-        {
-          type: "rate_limit_event",
-          rate_limit_info: {
-            status: "allowed",
-            resetsAt: RESET_2030,
-            rateLimitType: "seven_day",
-          },
-        },
-        RETRY_429,
-        result({}),
-      ],
+      [...rejected, limitEvent("allowed", "seven_day", RESET_2030), RETRY_429, result({})],
     ],
   ]) {
     const cli = waitingCli(messages, { exitCode: 0 });
-    const { outputs } = await runCase({
-      sub: SUCCESS,
-      fallbackReady: true,
-      spawn: cli.spawn,
-      now: HOUR_BEFORE,
-    });
+    const { outputs } = await runWaiting(cli);
     assert.deepEqual(cli.spawned[0].signals, [], name);
     assert.equal(outputs["handoff-reason"], "", name);
   }
@@ -386,11 +337,7 @@ test("a leg stopped on a far reset still has its step files put back", async () 
       fs.appendFileSync(output, "lane-class=credit-stop\n");
     },
   });
-  const { outputs } = await runCase({
-    sub: SUCCESS,
-    fallbackReady: true,
-    spawn: cli.spawn,
-    now: HOUR_BEFORE,
+  const { outputs } = await runWaiting(cli, {
     prepare: (dir) => {
       output = path.join(dir, "output");
       fs.writeFileSync(output, original);

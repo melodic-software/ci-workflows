@@ -288,6 +288,13 @@ run_case() {
   fi
 }
 
+run_queue_case() {
+  local expected_status="$1"
+  shift
+  run_case "$expected_status" PR_NUMBER='' EVENT_NAME=merge_group \
+    MERGE_GROUP_HEAD_REF="refs/heads/gh-readonly-queue/${queue_base:-main}/pr-${pr_number}-0123456789abcdef0123456789abcdef01234567" "$@"
+}
+
 expect_output() {
   if ! grep -qxF -- "$1" "$output_file"; then
     fail_case "expected output '$1', got:" "$output_file" "$log_file"

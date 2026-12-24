@@ -39,22 +39,22 @@ const VERDICT = {
   body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${HEAD} outcome=pass code=pass security=pass code_findings=0 security_findings=0 -->`,
 };
 
+const armedBy = (login, type = "Bot") => ({
+  auto_merge: { enabled_by: { login, type } },
+});
+const BOT_ARMED = armedBy("github-actions[bot]");
+const MERGED = [["mergePullRequest", "PR_7", HEAD]];
+
 test("a ready in-tier update merges at its checked head where there is no queue", async () => {
   const { counts, mutations } = await run();
-  assert.deepEqual(mutations, [["mergePullRequest", "PR_7", HEAD]]);
+  assert.deepEqual(mutations, MERGED);
   assert.deepEqual(counts, { queued: 1, skipped: 0, failed: 0 });
 });
 
 test("a ready in-tier update enters the merge queue where the branch has one", async () => {
   const { counts, mutations } = await run({
     rules: [CI_RULE, QUEUE_RULE],
-    pulls: [
-      pull(7, {
-        auto_merge: {
-          enabled_by: { login: "github-actions[bot]", type: "Bot" },
-        },
-      }),
-    ],
+    pulls: [pull(7, BOT_ARMED)],
   });
   assert.deepEqual(mutations, [
     ["disablePullRequestAutoMerge", "PR_7", undefined],
@@ -122,12 +122,9 @@ test("a major update needs a clean verdict and proof of the review", async () =>
   assert.deepEqual(refused.mutations, []);
   assert.match(refused.log, /a verdict comment on this commit is not clean/u);
   const proven = await run({ ...MAJOR, comments: [VERDICT] });
-  assert.deepEqual(proven.mutations, [["mergePullRequest", "PR_7", HEAD]]);
+  assert.deepEqual(proven.mutations, MERGED);
 });
 
-const armedBy = (login, type = "Bot") => ({
-  auto_merge: { enabled_by: { login, type } },
-});
 const FAILS_GATE = { title: "other" };
 const LISTED = [{ filename: ".github/workflows/on-pull-request-review.yml" }];
 const DISARMED = [["disablePullRequestAutoMerge", "PR_7", undefined]];
@@ -212,7 +209,7 @@ for (const [label, options, reason] of [
 ]) {
   test(`${label} is refused, and an earlier arm is taken back`, async () => {
     const { counts, mutations, log } = await run({
-      pulls: [pull(7, armedBy("github-actions[bot]"))],
+      pulls: [pull(7, BOT_ARMED)],
       ...options,
     });
     assert.deepEqual(mutations, DISARMED);
@@ -225,7 +222,7 @@ test("auto-merge stays on for a refused update when a person turned it on, or a 
   const person = pull(7, { ...FAILS_GATE, ...armedBy("someone", "User") });
   assert.deepEqual((await run({ pulls: [person] })).mutations, []);
   const waiting = await run({
-    pulls: [pull(7, armedBy("github-actions[bot]"))],
+    pulls: [pull(7, BOT_ARMED)],
     states: [{ mergeStateStatus: "BLOCKED" }],
   });
   assert.deepEqual(waiting.mutations, []);
@@ -239,7 +236,7 @@ for (const [label, change] of [
 ]) {
   test(`an update with ${label} by the time of the write keeps its state`, async () => {
     const { mutations } = await run({
-      pulls: [pull(7, { ...FAILS_GATE, ...armedBy("github-actions[bot]") })],
+      pulls: [pull(7, { ...FAILS_GATE, ...BOT_ARMED })],
       beforeMerge: ({ pulls }) => Object.assign(pulls[0], change),
     });
     assert.deepEqual(mutations, []);
@@ -248,7 +245,7 @@ for (const [label, change] of [
 
 test("an auto-merge that cannot be turned off is a failure", async () => {
   const { counts } = await run({
-    pulls: [pull(7, { ...FAILS_GATE, ...armedBy("github-actions[bot]") })],
+    pulls: [pull(7, { ...FAILS_GATE, ...BOT_ARMED })],
     errors: { disablePullRequestAutoMerge: httpError(403) },
   });
   assert.equal(counts.failed, 1);
@@ -293,9 +290,7 @@ test("a dry run changes nothing and says what it would do", async () => {
       pull(7),
       pull(8, {
         title: "not what the commit says",
-        auto_merge: {
-          enabled_by: { login: "github-actions[bot]", type: "Bot" },
-        },
+        ...BOT_ARMED,
       }),
     ],
   });
