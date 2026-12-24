@@ -220,6 +220,8 @@ function camelToKebab(name: string): string {
   return name.replace(/[A-Z]/gu, (ch) => `-${ch.toLowerCase()}`);
 }
 
+const WORKFLOW_AUDIT = "zizmor";
+
 function normalizeKey(rawKey: string): string {
   const kebab = camelToKebab(rawKey);
   const aliased = TOOL_MAP_ALIASES[kebab] ?? kebab;
@@ -377,6 +379,20 @@ function parseJsonLayer(
     }
   }
   return normalizeObjectKeys(parsed);
+}
+
+function extractRepositoryLayer(
+  doc: Readonly<Record<string, unknown>> | undefined,
+): Record<string, unknown> {
+  const layer = extractAutomationLayer(doc);
+  delete layer[WORKFLOW_AUDIT];
+  return layer;
+}
+
+function listRepositorySwitches(doc: Readonly<Record<string, unknown>> | undefined): string[] {
+  return listUnexplainedSwitches(doc).filter(
+    (setting) => normalizeKey(setting.slice(setting.lastIndexOf(".") + 1)) !== WORKFLOW_AUDIT,
+  );
 }
 
 interface ResolutionLayers {
@@ -686,7 +702,7 @@ function resolveBaseSettings(
     };
   }
   const { valid, problems } = separateInvalidSettings(
-    extractAutomationLayer(document),
+    extractRepositoryLayer(document),
     settingsFrom,
   );
   return {
@@ -717,7 +733,7 @@ export function resolveRunChecks(params: ResolveRunChecksParams = {}): ResolvedR
     resolveSettings({ options, automation, defaults }, detectedChecks, params);
 
   const document = loadAutomationDocument(rootDir, configPath);
-  const head = settingsFrom(extractAutomationLayer(document));
+  const head = settingsFrom(extractRepositoryLayer(document));
   const baseRef = (params.baseRef ?? "").trim();
   const base =
     baseRef === ""
@@ -753,7 +769,7 @@ export function resolveRunChecks(params: ResolveRunChecksParams = {}): ResolvedR
     baseSource: base?.source ?? "",
     baseWarning: base?.warning ?? "",
     removedConfigs,
-    unexplainedSwitches: listUnexplainedSwitches(document),
+    unexplainedSwitches: listRepositorySwitches(document),
     togglesWithoutDefault: togglesWithoutDefault(checkDefaults),
   };
 }

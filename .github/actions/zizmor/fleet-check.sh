@@ -62,7 +62,7 @@ done
 
 echo "zizmor fleet check: callers=$callers failed=${#failed[@]} version=$VERSION"
 if ((callers == 0)); then
-  echo "::error title=zizmor fleet check::no public repository of $OWNER runs the workflow audit through run-checks.yml or pr-audit-workflows.yml. Fix: if callers are named above with the workflow audit off, remove zizmor: false from their options-json or automation.json; if none of them sets it, the shared default is off, so set zizmor to true in components/check-defaults/check-defaults.json in melodic-software/standards and merge the standards sync here; if no caller is named, correct the query in fleet-check.sh. Not a fix: removing this check."
+  echo "::error title=zizmor fleet check::no public repository of $OWNER runs the workflow audit through run-checks.yml or pr-audit-workflows.yml. Fix: if callers are named above with the workflow audit off, remove zizmor: false, or its alias zizmorEnabled: false, from their options-json; if none of them sets it, the shared default is off, so set zizmor to true in components/check-defaults/check-defaults.json in melodic-software/standards and merge the standards sync here; if no caller is named, correct the query in fleet-check.sh. Not a fix: removing this check."
   exit 2
 fi
 ((${#failed[@]} == 0)) || exit 1

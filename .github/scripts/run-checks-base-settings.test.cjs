@@ -269,7 +269,7 @@ test("an unset comment ceiling is no limit while the base lints only the change"
 });
 
 test("the workflow audit's options can tighten but not loosen", async () => {
-  const zizmor = (options) => runChecks({ zizmor: true, ...options });
+  const zizmor = (options) => runChecks(options);
   for (const [option, key, looser, stricter] of [
     ["zizmorFailOnSeverity", "zizmor-fail-on-severity", "never", "high"],
     ["zizmorFailOnSeverity", "zizmor-fail-on-severity", "high", "low"],
@@ -286,9 +286,8 @@ test("the workflow audit's options can tighten but not loosen", async () => {
 
 test("options that have no stricter side come from the base", async () => {
   const { outputs } = await resolveChange(
-    runChecks({ zizmor: true, managedFilesGuard: true }),
+    runChecks({ managedFilesGuard: true }),
     runChecks({
-      zizmor: true,
       zizmorPaths: "docs",
       managedFilesGuard: true,
       managedFilesGuardStandardsRef: "old-branch",
