@@ -175,7 +175,7 @@ function verifyIsolation({
   }
   if (probe.status !== 0) {
     throw new LaneError(
-      `bwrap ${BWRAP_PROBE.join(" ")} failed: bubblewrap cannot create a PID namespace. In a Docker worker, Docker's default seccomp profile blocks it: set the ci-runner target's seccompProfile: userns. On an Ubuntu 24.04 host run \`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\` in runner isolation, before sudo is removed (see .github/actions/install-subprocess-isolation)`,
+      `bwrap ${BWRAP_PROBE.join(" ")} failed: bubblewrap cannot create a PID namespace. In a Docker worker, Docker's default seccomp profile blocks it: start the worker with a seccomp profile that allows user namespaces. On an Ubuntu 24.04 host run \`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\` in runner isolation, before sudo is removed (see .github/actions/install-subprocess-isolation)`,
     );
   }
   if (!sandboxEnabled(env)) return;
