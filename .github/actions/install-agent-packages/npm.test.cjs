@@ -451,3 +451,41 @@ test("a checkout that brings its packages stays as it is", async () => {
   assert.equal(run.has("node_modules/sample/index.js"), true);
   assert.equal(run.changed, "");
 });
+
+test(
+  "nested package-lock.json folders are installed with nested .npmrc hidden",
+  withBwrap,
+  async () => {
+    const run = await install(
+      makeCheckout({
+        ".gitignore": "**/node_modules/\n",
+        "src/lanes-token-broker/package.json": manifest,
+        "src/lanes-token-broker/package-lock.json": lock,
+        "src/lanes-token-broker/.npmrc": "registry=http://127.0.0.1:9/\n",
+      }),
+    );
+    assert.equal(run.code, 0, run.output);
+    assert.match(
+      run.read("src/lanes-token-broker/node_modules/sample/index.js"),
+      /sample 1\.0\.0/u,
+    );
+    assert.equal(run.problems, "");
+    assert.equal(run.changed, "");
+  },
+);
+
+test(
+  "a nested package-lock.json reached through a symlinked directory is refused",
+  withBwrap,
+  async () => {
+    const made = makeCheckout({
+      ".gitignore": "**/node_modules/\n",
+      "real/package.json": manifest,
+      "real/package-lock.json": lock,
+    });
+    fs.symlinkSync("real", path.join(made.checkout, "alias"));
+    const run = await runInstall(made, "npm.sh", { PATH: registry.npmPath });
+    assert.equal(run.code, 0, run.output);
+    assert.match(run.read("real/node_modules/sample/index.js"), /sample 1\.0\.0/u);
+  },
+);

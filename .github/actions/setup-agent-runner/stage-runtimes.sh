@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+install_pwsh="${INSTALL_PWSH:-false}"
+install_playwright="${INSTALL_PLAYWRIGHT:-false}"
+options_json="${OPTIONS_JSON:-}"
+playwright_version="${PLAYWRIGHT_VERSION:-1.59.1}"
+browsers_dir="${PLAYWRIGHT_BROWSERS_DIR:-/opt/playwright-browsers}"
+
+if [[ -n "$options_json" && "$options_json" != "{}" ]] && command -v jq >/dev/null 2>&1; then
+  if [[ "$install_pwsh" != "true" ]]; then
+    install_pwsh="$(jq -r '(.["install-pwsh"] // false) | tostring' <<<"$options_json" 2>/dev/null || echo false)"
+  fi
+  if [[ "$install_playwright" != "true" ]]; then
+    install_playwright="$(jq -r '(.["install-playwright"] // false) | tostring' <<<"$options_json" 2>/dev/null || echo false)"
+  fi
+fi
+
+if [[ "${RUNNER_OS:-Linux}" != "Linux" ]] || [[ "$install_pwsh" != "true" && "$install_playwright" != "true" ]]; then
+  exit 0
+fi
+
+if [[ "$install_pwsh" == "true" ]] && ! command -v pwsh >/dev/null 2>&1; then
+  arch="$(uname -m)"
+  pwsh_version="7.5.4"
+  case "$arch" in
+    x86_64)
+      pwsh_arch="x64"
+      pwsh_sha256="1fd7983fe56ca9e6233f126925edb24bf6b6b33e356b69996d925c4db94e2fef"
+      ;;
+    aarch64 | arm64)
+      pwsh_arch="arm64"
+      pwsh_sha256="4b32d4cb86a43dfb83d5602d0294295bf22fafbf9e0785d1aaef81938cda92f8"
+      ;;
+    *)
+      echo "::error::Unsupported Linux architecture for PowerShell bootstrap: $arch" >&2
+      exit 1
+      ;;
+  esac
+  work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/stage-pwsh.XXXXXXXX")"
+  trap 'rm -rf -- "${work:-}"' EXIT
+  curl --fail --silent --show-error --location \
+    --proto '=https' --proto-redir '=https' --tlsv1.2 \
+    --connect-timeout 10 --max-time 180 --retry 5 --retry-all-errors \
+    --output "$work/pwsh.tar.gz" \
+    "https://github.com/PowerShell/PowerShell/releases/download/v${pwsh_version}/powershell-${pwsh_version}-linux-${pwsh_arch}.tar.gz"
+  printf '%s  %s\n' "$pwsh_sha256" "$work/pwsh.tar.gz" | sha256sum --check --strict -
+  sudo mkdir -p /opt/microsoft/powershell/7
+  sudo tar -xzf "$work/pwsh.tar.gz" -C /opt/microsoft/powershell/7
+  sudo chmod +x /opt/microsoft/powershell/7/pwsh
+  sudo ln -sf /opt/microsoft/powershell/7/pwsh /usr/local/bin/pwsh
+  rm -rf -- "$work"
+  trap - EXIT
+fi
+
+if [[ "$install_playwright" == "true" ]]; then
+  if [[ ! -d "$browsers_dir" ]] || [[ -z "$(ls -A "$browsers_dir" 2>/dev/null || true)" ]]; then
+    sudo install -d -m 0755 -- "$browsers_dir"
+    sudo chown "$(id -u):$(id -g)" -- "$browsers_dir"
+    work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/stage-playwright.XXXXXXXX")"
+    trap 'rm -rf -- "${work:-}"' EXIT
+    npm install --no-save --no-audit --no-fund --ignore-scripts \
+      --prefix "$work" "playwright-core@${playwright_version}" >/dev/null
+    sudo PLAYWRIGHT_BROWSERS_PATH="$browsers_dir" \
+      "$work/node_modules/.bin/playwright-core" install-deps chromium
+    PLAYWRIGHT_BROWSERS_PATH="$browsers_dir" \
+      "$work/node_modules/.bin/playwright-core" install chromium
+    sudo chmod -R a+rX -- "$browsers_dir"
+    rm -rf -- "$work"
+    trap - EXIT
+  fi
+  if [[ -n "${GITHUB_ENV:-}" ]]; then
+    printf 'PLAYWRIGHT_BROWSERS_PATH=%s\n' "$browsers_dir" >>"$GITHUB_ENV"
+  fi
+fi

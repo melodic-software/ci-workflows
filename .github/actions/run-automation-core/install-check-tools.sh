@@ -44,6 +44,19 @@ read_pinned_js_constant() {
   ' "$file"
 }
 
+read_sh_var() {
+  local file="$1"
+  local name="$2"
+  awk -v k="$name" '
+    $0 ~ "^" k "=" {
+      sub(/^[^"'\'']*["'\'']/, "")
+      sub(/["'\''].*$/, "")
+      print
+      exit
+    }
+  ' "$file"
+}
+
 version_ge() {
   local have="${1#v}"
   local want="${2#v}"
@@ -72,8 +85,10 @@ version_ge() {
   ((10#$h3 >= 10#$w3))
 }
 
+semver_awk='{ for (i = 1; i <= NF; i++) if ($i ~ /^v?[0-9]+\.[0-9]+/) { print $i; exit } }'
+
 tool_satisfies_floor() {
-  local tool="$1" want="" have=""
+  local tool="$1" want="" have="" exact=0
   if ! command -v "$tool" >/dev/null 2>&1; then return 1; fi
   case "$tool" in
     shellcheck)
@@ -81,6 +96,7 @@ tool_satisfies_floor() {
       have="$(shellcheck --version 2>/dev/null | awk '/^version:[[:space:]]*/ { print $2; exit }' || true)"
       ;;
     shfmt)
+      exact=1
       want="$(read_action_default "$actions_root/shfmt/action.yml" version)"
       have="$(shfmt --version 2>/dev/null | awk 'NR == 1 { print $1 }' || true)"
       ;;
@@ -104,10 +120,54 @@ tool_satisfies_floor() {
       want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/biome.mjs" PINNED_BIOME_VERSION)"
       have="$(biome --version 2>/dev/null | awk 'NR == 1 { print $NF }' || true)"
       ;;
+    ast-grep)
+      want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/ast-grep.mjs" PINNED_AST_GREP_VERSION)"
+      have="$(ast-grep --version 2>/dev/null | awk "$semver_awk" || true)"
+      ;;
+    knip)
+      want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/knip.mjs" PINNED_KNIP_VERSION)"
+      have="$(knip --version 2>/dev/null | awk "$semver_awk" || true)"
+      ;;
+    golangci-lint)
+      want="$(read_action_default "$actions_root/install-golangci-lint/action.yml" version)"
+      have="$(golangci-lint version --short 2>/dev/null | awk "$semver_awk" || true)"
+      ;;
+    osv-scanner)
+      want="$(jq -r '.version // empty' "$actions_root/../osv-scanner-pin.json" 2>/dev/null || true)"
+      have="$(osv-scanner --version 2>/dev/null | awk "$semver_awk" || true)"
+      ;;
+    hadolint)
+      want="$(read_sh_var "$actions_root/check-static-analysis/install-hadolint.sh" version)"
+      have="$(hadolint --version 2>/dev/null | awk "$semver_awk" || true)"
+      ;;
+    actionlint)
+      want="$(read_action_default "$actions_root/actionlint/action.yml" version)"
+      have="$(actionlint -version 2>/dev/null | awk "$semver_awk" || true)"
+      ;;
+    zizmor)
+      want="$(read_action_default "$actions_root/zizmor/action.yml" version)"
+      have="$(zizmor --version 2>/dev/null | awk "$semver_awk" || true)"
+      ;;
+    gitleaks)
+      want="$(read_action_default "$actions_root/gitleaks/action.yml" version)"
+      have="$(gitleaks version 2>/dev/null | awk "$semver_awk" || true)"
+      ;;
+    ty)
+      want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/ty.mjs" PINNED_TY_VERSION)"
+      have="$(ty --version 2>/dev/null | awk "$semver_awk" || true)"
+      ;;
+    yamllint)
+      want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/yamllint.mjs" PINNED_YAMLLINT_VERSION)"
+      have="$(yamllint --version 2>/dev/null | awk "$semver_awk" || true)"
+      ;;
+    tombi)
+      want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/tombi.mjs" PINNED_TOMBI_VERSION)"
+      have="$(tombi --version 2>/dev/null | awk "$semver_awk" || true)"
+      ;;
     *) return 0 ;;
   esac
   [[ -n "$want" ]] || return 1
-  if [[ "$tool" == shfmt ]]; then
+  if ((exact == 1)); then
     [[ "${have#v}" == "${want#v}" ]]
   else
     version_ge "$have" "$want"
@@ -126,7 +186,7 @@ append_github_path() {
 install_release_tool() {
   local tool="$1"
   local action_file="$actions_root/$tool/action.yml"
-  local version sha256 sha256_arm64 url url_arm64 archive_member=""
+  local version sha256 sha256_arm64 url url_arm64 archive_member="" version_cmd=""
   version="$(read_action_default "$action_file" version)"
   sha256="$(read_action_default "$action_file" sha256)"
   sha256_arm64="$(awk '/^[[:space:]]+SHA256_ARM64:[[:space:]]*/ { print $2; exit }' "$action_file")"
@@ -146,35 +206,64 @@ install_release_tool() {
       url_arm64="https://github.com/koalaman/shellcheck/releases/download/v${version}/shellcheck-v${version}.linux.aarch64.tar.gz"
       archive_member="shellcheck-v${version}/shellcheck"
       ;;
+    actionlint)
+      url="https://github.com/kjanat/actionlint/releases/download/v${version}/actionlint_${version}_linux_amd64.tar.gz"
+      url_arm64="https://github.com/kjanat/actionlint/releases/download/v${version}/actionlint_${version}_linux_arm64.tar.gz"
+      archive_member="actionlint"
+      ;;
+    zizmor)
+      url="https://github.com/zizmorcore/zizmor/releases/download/v${version}/zizmor-x86_64-unknown-linux-gnu.tar.gz"
+      url_arm64="https://github.com/zizmorcore/zizmor/releases/download/v${version}/zizmor-aarch64-unknown-linux-gnu.tar.gz"
+      archive_member="zizmor"
+      ;;
+    gitleaks)
+      url="https://github.com/gitleaks/gitleaks/releases/download/v${version}/gitleaks_${version}_linux_x64.tar.gz"
+      url_arm64="https://github.com/gitleaks/gitleaks/releases/download/v${version}/gitleaks_${version}_linux_arm64.tar.gz"
+      archive_member="gitleaks"
+      version_cmd="version"
+      ;;
     *) return 1 ;;
   esac
-  URL="$url" SHA256="$sha256" URL_ARM64="$url_arm64" SHA256_ARM64="$sha256_arm64" BIN="$tool" ARCHIVE_MEMBER="$archive_member" ASSET_CACHE_DIR="$cache_root/$tool" bash "$installer"
+  URL="$url" SHA256="$sha256" URL_ARM64="$url_arm64" SHA256_ARM64="$sha256_arm64" \
+    BIN="$tool" ARCHIVE_MEMBER="$archive_member" VERSION_CMD="$version_cmd" \
+    ASSET_CACHE_DIR="$cache_root/$tool" bash "$installer"
 }
 
-install_ruff_tool() {
-  local action_file="$actions_root/ruff/action.yml"
-  local version
-  version="$(read_action_default "$action_file" version)"
+install_uv_tool() {
+  local tool="$1" pkg="$2" version="$3"
   [[ -n "$version" ]] || return 1
   install -d -m 0755 -- "$bin_dir"
   local work
-  work="$(mktemp -d "$runtime_root/install-ruff.XXXXXXXX")"
+  work="$(mktemp -d "$runtime_root/install-${tool}.XXXXXXXX")"
   trap 'rm -rf -- "${work:-}"' RETURN
   if command -v uv >/dev/null 2>&1; then
-    (cd "$work" && UV_TOOL_BIN_DIR="$bin_dir" uv tool install --quiet "ruff==${version}")
+    (cd "$work" && UV_TOOL_BIN_DIR="$bin_dir" uv tool install --quiet "${pkg}==${version}")
     append_github_path "$bin_dir"
     return 0
   fi
   if command -v python3 >/dev/null 2>&1; then
-    local py_dir="$runtime_root/py-ruff"
-    (cd "$work" && PYTHONSAFEPATH=1 python3 -I -m pip install --quiet --disable-pip-version-check --target "$py_dir" "ruff==${version}")
-    if [[ -x "$py_dir/bin/ruff" ]]; then
-      install -m 0755 -- "$py_dir/bin/ruff" "$bin_dir/ruff"
-      append_github_path "$bin_dir"
+    local venv_dir="$runtime_root/venv-${tool}-${version}"
+    (cd "$work" && PYTHONSAFEPATH=1 python3 -I -m venv "$venv_dir" &&
+      PYTHONSAFEPATH=1 "$venv_dir/bin/python" -I -m pip install --quiet --disable-pip-version-check "${pkg}==${version}")
+    if [[ -x "$venv_dir/bin/$tool" ]]; then
+      append_github_path "$venv_dir/bin"
       return 0
     fi
   fi
   return 1
+}
+
+install_ruff_tool() {
+  local version
+  version="$(read_action_default "$actions_root/ruff/action.yml" version)"
+  install_uv_tool "ruff" "ruff" "$version"
+}
+
+install_pinned_uv_tool() {
+  local tool="$1" file="$2" constant="$3"
+  local version
+  version="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/$file" "$constant")"
+  install_uv_tool "$tool" "$tool" "$version"
 }
 
 install_zip_tool() {
@@ -215,32 +304,37 @@ install_markdownlint_tool() {
   install_npm_tool "markdownlint-cli2" "" "markdownlint-cli2" "$version"
 }
 
-install_biome_tool() {
+install_pinned_npm_tool() {
+  local tool="$1" pkg="$2" file="$3" constant="$4"
   local version
-  version="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/biome.mjs" PINNED_BIOME_VERSION)"
+  version="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/$file" "$constant")"
   [[ -n "$version" ]] || return 1
-  install_npm_tool "biome" "" "@biomejs/biome" "$version"
+  install_npm_tool "$tool" "" "$pkg" "$version"
 }
 
-install_pytest_tool() {
+install_golangci_tool() {
+  local out_file
+  install -d -m 0755 -- "$runtime_root"
+  out_file="$(mktemp "$runtime_root/golangci-out.XXXXXXXX")"
+  trap 'rm -f -- "${out_file:-}"' RETURN
+  GITHUB_OUTPUT="$out_file" RUNNER_TEMP="${RUNNER_TEMP:-/tmp}" \
+    bash "$actions_root/check-static-analysis/install-golangci.sh"
+  append_github_path "$bin_dir"
+}
+
+install_hadolint_tool() {
+  local path_file="${GITHUB_PATH:-$(mktemp "$runtime_root/hadolint-path.XXXXXXXX")}"
+  RUNNER_TEMP="${RUNNER_TEMP:-/tmp}" GITHUB_PATH="$path_file" \
+    bash "$actions_root/check-static-analysis/install-hadolint.sh"
+}
+
+install_osv_tool() {
+  local binary
   install -d -m 0755 -- "$bin_dir"
-  local work
-  work="$(mktemp -d "$runtime_root/install-pytest.XXXXXXXX")"
-  trap 'rm -rf -- "${work:-}"' RETURN
-  if command -v uv >/dev/null 2>&1; then
-    (cd "$work" && UV_TOOL_BIN_DIR="$bin_dir" uv tool install --quiet "pytest==${pytest_version}")
-    append_github_path "$bin_dir"
-    return 0
-  fi
-  if command -v python3 >/dev/null 2>&1; then
-    local venv_dir="$runtime_root/venv-pytest-${pytest_version}"
-    (cd "$work" && PYTHONSAFEPATH=1 python3 -I -m venv "$venv_dir" && PYTHONSAFEPATH=1 "$venv_dir/bin/python" -I -m pip install --quiet --disable-pip-version-check "pytest==${pytest_version}")
-    if [[ -x "$venv_dir/bin/pytest" ]]; then
-      append_github_path "$venv_dir/bin"
-      return 0
-    fi
-  fi
-  return 1
+  binary="$(RUNNER_TEMP="${RUNNER_TEMP:-/tmp}" bash "$actions_root/check-static-analysis/install-osv.sh")"
+  [[ -x "$binary" ]] || return 1
+  install -m 0755 -- "$binary" "$bin_dir/osv-scanner"
+  append_github_path "$bin_dir"
 }
 
 ensure_optional_tool() {
@@ -270,13 +364,23 @@ for tool in $cleaned; do
   if [[ -n "${seen[$tool]:-}" ]]; then continue; fi
   seen["$tool"]=1
   case "$tool" in
-    shfmt | typos | shellcheck) ensure_optional_tool "$tool" install_release_tool "$tool" ;;
+    shfmt | typos | shellcheck | actionlint | zizmor | gitleaks)
+      ensure_optional_tool "$tool" install_release_tool "$tool"
+      ;;
+    golangci-lint) ensure_optional_tool golangci-lint install_golangci_tool ;;
+    hadolint) ensure_optional_tool hadolint install_hadolint_tool ;;
+    osv-scanner) ensure_optional_tool osv-scanner install_osv_tool ;;
     ruff) ensure_optional_tool ruff install_ruff_tool ;;
+    pytest) ensure_optional_tool pytest install_uv_tool "pytest" "pytest" "$pytest_version" ;;
+    ty) ensure_optional_tool ty install_pinned_uv_tool "ty" "ty.mjs" "PINNED_TY_VERSION" ;;
+    yamllint) ensure_optional_tool yamllint install_pinned_uv_tool "yamllint" "yamllint.mjs" "PINNED_YAMLLINT_VERSION" ;;
+    tombi) ensure_optional_tool tombi install_pinned_uv_tool "tombi" "tombi.mjs" "PINNED_TOMBI_VERSION" ;;
     zip) ensure_optional_tool zip install_zip_tool ;;
     markdownlint-cli2) ensure_optional_tool markdownlint-cli2 install_markdownlint_tool ;;
     pyright) ensure_optional_tool pyright install_npm_tool "pyright" "pyright" "pyright" ;;
-    pytest) ensure_optional_tool pytest install_pytest_tool ;;
-    biome) ensure_optional_tool biome install_biome_tool ;;
+    biome) ensure_optional_tool biome install_pinned_npm_tool "biome" "@biomejs/biome" "biome.mjs" "PINNED_BIOME_VERSION" ;;
+    ast-grep) ensure_optional_tool ast-grep install_pinned_npm_tool "ast-grep" "@ast-grep/cli" "ast-grep.mjs" "PINNED_AST_GREP_VERSION" ;;
+    knip) ensure_optional_tool knip install_pinned_npm_tool "knip" "knip" "knip.mjs" "PINNED_KNIP_VERSION" ;;
     *) echo "Warning: ignoring unallowlisted check tool '${tool}'." >&2 ;;
   esac
 done

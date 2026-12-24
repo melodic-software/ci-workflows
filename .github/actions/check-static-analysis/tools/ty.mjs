@@ -48,14 +48,47 @@ const raisedVersionArgs = (cwd, changedMinor) =>
 
 const requirementsBeside = (file) => path.posix.join(path.posix.dirname(file), "requirements.txt");
 
-function readPins(rootDir, file, base) {
+function ancestorDirs(file) {
+  const dirs = [];
+  let dir = path.posix.dirname(file);
+  while (true) {
+    dirs.push(dir);
+    if (dir === "." || dir === "") break;
+    const parent = path.posix.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return dirs;
+}
+
+function readCandidate(rootDir, file, base) {
   if (base) {
-    const text = baseFile(rootDir, base.ref, file)?.toString("utf8") ?? "";
-    return { file, text, baseRef: base.ref };
+    const raw = baseFile(rootDir, base.ref, file);
+    if (raw === null) return null;
+    return { file, text: raw.toString("utf8"), baseRef: base.ref };
   }
   const absolute = path.join(rootDir, file);
-  const isRegularFile = fs.lstatSync(absolute, { throwIfNoEntry: false })?.isFile();
-  return { file, text: isRegularFile ? fs.readFileSync(absolute, "utf8") : "" };
+  const stat = fs.lstatSync(absolute, { throwIfNoEntry: false });
+  if (!stat?.isFile()) return null;
+  return { file, text: fs.readFileSync(absolute, "utf8") };
+}
+
+function readPinsForTarget(rootDir, targetFile, base) {
+  const reqFile = requirementsBeside(targetFile);
+  const req = readCandidate(rootDir, reqFile, base);
+  if (req !== null) return req;
+  for (const dir of ancestorDirs(targetFile)) {
+    const lockFile = dir === "." ? "uv.lock" : path.posix.join(dir, "uv.lock");
+    const lock = readCandidate(rootDir, lockFile, base);
+    if (lock !== null) return lock;
+  }
+  return { file: reqFile, text: "", ...(base ? { baseRef: base.ref } : {}) };
+}
+
+function uvLockDirs(file) {
+  return ancestorDirs(file).map((dir) =>
+    dir === "." ? "uv.lock" : path.posix.join(dir, "uv.lock"),
+  );
 }
 
 function withFilesBesideChangedPins(snapshot) {
@@ -63,7 +96,9 @@ function withFilesBesideChangedPins(snapshot) {
   if (!changedAll) return snapshot;
   const changed = new Set([...changedAll, ...renames.keys()]);
   const beside = repoFiles.filter(
-    (file) => TY_PATTERN.test(file) && changed.has(requirementsBeside(file)),
+    (file) =>
+      TY_PATTERN.test(file) &&
+      (changed.has(requirementsBeside(file)) || uvLockDirs(file).some((lock) => changed.has(lock))),
   );
   return { ...snapshot, changedAll: [...new Set([...changedAll, ...beside])] };
 }
@@ -72,7 +107,7 @@ const explainUnresolvedImport = (finding) =>
   finding.code === "import-not-found"
     ? {
         ...finding,
-        message: `${finding.message}. If it is a package, pin it with its hash in ${requirementsBeside(finding.file)} (uv pip compile --generate-hashes)`,
+        message: `${finding.message}. If it is a package, pin it with its hash in ${requirementsBeside(finding.file)} (uv pip compile --generate-hashes) or uv.lock`,
       }
     : finding;
 
@@ -116,10 +151,13 @@ export function checkTy(ctx) {
         scanDir: (cwd, targets, judged, base) => {
           const packagesByPins = new Map();
           const filesByPackages = Map.groupBy(targets, (target) => {
-            const file = requirementsBeside(base ? base.pathOf(target) : target);
-            if (!packagesByPins.has(file))
-              packagesByPins.set(file, packageFolder(readPins(cwd, file, base)));
-            return packagesByPins.get(file);
+            const targetPath = base ? base.pathOf(target) : target;
+            const pins = readPinsForTarget(cwd, targetPath, base);
+            const cacheKey = `${base?.ref ?? "head"}:${pins.file}`;
+            if (!packagesByPins.has(cacheKey)) {
+              packagesByPins.set(cacheKey, packageFolder(pins));
+            }
+            return packagesByPins.get(cacheKey);
           });
           return [...filesByPackages].flatMap(([packages, files]) =>
             runTy(cwd, files, packages, judged),

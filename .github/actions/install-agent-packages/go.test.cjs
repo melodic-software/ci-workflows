@@ -1,0 +1,62 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+
+const {
+  assertRefused,
+  makeCheckout,
+  makePrograms,
+  runInstall,
+  withBwrap,
+} = require("./checkout-fixture.cjs");
+
+function fakeGo() {
+  return makePrograms({
+    go: `
+mkdir -p "$GOMODCACHE/cache"
+printf '%s\\t%s\\t%s\\t%s\\n' "$PWD" "$GOPROXY" "$GOTOOLCHAIN" "$*" >>"$GOMODCACHE/cache/go.log"
+touch "$GOMODCACHE/cache/downloaded"
+`,
+  });
+}
+
+test("nested go.sum modules are downloaded into GOMODCACHE inside bwrap", withBwrap, async () => {
+  const made = makeCheckout({
+    "tools/claude-statusline/go.mod": "module example.com/statusline\n\ngo 1.24.0\n",
+    "tools/claude-statusline/go.sum": "example.com/dep v1.0.0 h1:abc=\n",
+  });
+  const envFile = path.join(made.root, "github-env");
+  const { PATH } = fakeGo();
+
+  const run = await runInstall(made, "go.sh", { PATH, GITHUB_ENV: envFile });
+  assert.equal(run.code, 0, run.output);
+  assert.equal(run.problems, "");
+  assert.equal(run.changed, "");
+  const calls = fs.readFileSync(path.join(run.temp, "agent-go/mod/cache/go.log"), "utf8");
+  assert.match(
+    calls,
+    /tools\/claude-statusline\thttps:\/\/proxy\.golang\.org\tlocal\tmod download/u,
+  );
+  const exportedEnv = fs.readFileSync(envFile, "utf8");
+  assert.match(exportedEnv, /^GOMODCACHE=.*agent-go\/mod$/mu);
+  assert.equal(fs.existsSync(path.join(run.temp, "agent-go/mod/cache/downloaded")), true);
+});
+
+test(
+  "go.mod with a replace directive pointing outside the module is refused",
+  withBwrap,
+  async () => {
+    const made = makeCheckout({
+      "tools/app/go.mod":
+        "module example.com/app\n\ngo 1.24.0\n\nreplace example.com/x => ../../outside\n",
+      "tools/app/go.sum": "example.com/x v1.0.0 h1:abc=\n",
+    });
+    const { PATH } = fakeGo();
+
+    const run = await runInstall(made, "go.sh", { PATH });
+    assertRefused(run, /replace directive pointing outside/u);
+  },
+);

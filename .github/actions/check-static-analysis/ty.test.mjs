@@ -272,3 +272,83 @@ test("ty installs nothing from a requirements file that is a symbolic link", (t)
   );
   assert.deepEqual(uvCalls, []);
 });
+
+const UV_LOCK_PYGMENTS = `version = 1
+revision = 3
+
+[[package]]
+name = "pygments"
+version = "2.21.0"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/pygments-2.21.0-py3-none-any.whl", hash = "sha256:${"a".repeat(64)}", size = 1000 },
+]
+
+[[package]]
+name = "my-app"
+version = "0.1.0"
+source = { virtual = "." }
+`;
+
+test("ty reads hash-pinned packages from an ancestor uv.lock when no requirements.txt sits beside the file", (t) => {
+  const { result, uvCalls, tyCalls, installed } = scan(t, {
+    "uv.lock": UV_LOCK_PYGMENTS,
+    "src/app/a.py": "import pygments\n",
+    "src/app/b.py": "import pygments\n",
+  });
+  assert.equal(result.ok, true, result.errorMessage);
+  assert.equal(uvCalls.length, 1);
+  assert.equal(installed, `pygments==2.21.0 ${HASH}\n`);
+  assert.deepEqual(tyCalls.map(filesOf), [["src/app/a.py", "src/app/b.py"]]);
+  assert.notEqual(packagesOf(tyCalls[0]), "");
+});
+
+test("a change to an ancestor uv.lock triggers ty re-check of descendant Python files", (t) => {
+  const updatedLock = UV_LOCK_PYGMENTS.replaceAll("2.21.0", "2.20.0");
+  const { result, installed, tyCalls } = scan(
+    t,
+    {
+      "research/scripts/uv.lock": UV_LOCK_PYGMENTS,
+      "research/scripts/sub/analyze.py": "import pygments\n",
+    },
+    {
+      mode: "auto",
+      prepare: (dir) => writeFiles(dir, { "research/scripts/uv.lock": updatedLock }),
+    },
+  );
+  assert.equal(result.ok, true);
+  assert.deepEqual(installed.match(/==\S+/gu), ["==2.20.0", "==2.21.0"]);
+  assert.deepEqual(tyCalls.map(filesOf), [
+    ["research/scripts/sub/analyze.py"],
+    ["research/scripts/sub/analyze.py"],
+  ]);
+  assert.notEqual(packagesOf(tyCalls[0]), packagesOf(tyCalls[1]));
+});
+
+test("ty installs nothing from a uv.lock that references a git source", (t) => {
+  const badLock = `version = 1
+
+[[package]]
+name = "pygments"
+version = "2.21.0"
+source = { git = "https://github.com/pygments/pygments" }
+wheels = []
+`;
+  const { uvCalls, tyCalls } = scan(t, {
+    "uv.lock": badLock,
+    "src/a.py": "import pygments\n",
+  });
+  assert.deepEqual(uvCalls, []);
+  assert.deepEqual(tyCalls.map(packagesOf), [""]);
+});
+
+test("ty installs nothing from a uv.lock that is a symbolic link", (t) => {
+  const { uvCalls } = scan(
+    t,
+    { "real.lock": UV_LOCK_PYGMENTS, "src/a.py": "import pygments\n" },
+    {
+      prepare: (dir) => fs.symlinkSync("real.lock", path.join(dir, "uv.lock")),
+    },
+  );
+  assert.deepEqual(uvCalls, []);
+});
