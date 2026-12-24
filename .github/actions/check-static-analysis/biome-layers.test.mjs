@@ -27,12 +27,16 @@ const OLDER_COPY = JSON.stringify({
 const SYNCED_COPY = ".github/standards/biome/biome.json";
 const TAB_INDENTED = "export function b() {\n\tconsole.log(1)\n}\n";
 
-function setUp(t, files) {
+function setUp(t, files, worktree) {
   const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-biome-live-"));
   writeFiles(standardsDir, { "components/biome/biome.json": LIVE_RULES });
-  const { dir, gitEnv } = initFixtureRepo(files);
+  const { dir: clone, gitEnv } = initFixtureRepo(files);
+  const dir = path.join(clone, worktree ?? ".");
+  if (worktree) {
+    execFileSync("git", ["worktree", "add", "-q", worktree], { cwd: clone, env: gitEnv });
+  }
   t.after(() => {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(clone, { recursive: true, force: true });
     fs.rmSync(standardsDir, { recursive: true, force: true });
   });
   const check = () =>
@@ -107,6 +111,27 @@ test("a synced copy without a live counterpart still applies", (t) => {
   runFormatFix(findings);
   assert.deepEqual(describe(check()), ["src/b.js lint/suspicious/noConsole"]);
 });
+
+for (const worktree of [undefined, ".claude/worktrees/task"]) {
+  test(`the printed format fix works in ${worktree ? "a worktree inside the main checkout" : "a normal clone"}`, (t) => {
+    const { check, runFormatFix } = setUp(
+      t,
+      {
+        ".gitignore": ".claude/worktrees/\n",
+        "biome.json": JSON.stringify({ extends: [`./${SYNCED_COPY}`] }),
+        [SYNCED_COPY]: OLDER_COPY,
+        "src/b.js": "export function b() {\n\treturn 1;\n}\n",
+      },
+      worktree,
+    );
+
+    const findings = check();
+
+    assert.deepEqual(describe(findings), ["src/b.js format"]);
+    runFormatFix(findings);
+    assert.deepEqual(check(), []);
+  });
+}
 
 test("a package file that the root file extends next to the synced copy still applies", (t) => {
   const { check, runFormatFix } = setUp(t, {
