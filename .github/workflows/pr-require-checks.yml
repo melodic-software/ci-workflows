@@ -109,6 +109,7 @@ jobs:
               .github/actions/_shared/install-release.sh
               .github/actions/_shared/workflow-command.*
               .github/actions/download-standards/**
+              .github/workflows/_pr-test-contracts.yml
               .github/workflows/pr-audit-workflows.yml
               .github/workflows/run-checks.yml
               .github/actions/resolve-run-checks-options/**
@@ -156,6 +157,7 @@ jobs:
               .github/actions/_shared/install-release.sh
               .github/actions/repin-actions-lock/**
               .github/scripts/workflow-yaml.cjs
+              .github/workflows/_pr-test-contracts.yml
             install-claude-code:
               .github/actions/install-claude-code/**
               .github/actions/setup-pinned-node/**

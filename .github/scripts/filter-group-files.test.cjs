@@ -185,36 +185,57 @@ test("a Lua file in any folder starts the contract tests", () => {
   }
 });
 
-test("the live lock test runs for a changed action and every day, not in the merge queue", () => {
-  const contractsWorkflow = ".github/workflows/_pr-test-contracts.yml";
-  const action = ".github/actions/repin-actions-lock";
-  const contractsJob = parseWorkflow(read(contractsWorkflow)).jobs["test-contracts"];
-  const liveTest = contractsJob.steps
-    .flatMap((step) => step.parallel ?? [step])
-    .find(({ run }) => run === `bash ${action}/advance-live.test.sh`);
-  assert.ok(
-    liveTest,
-    `No step of ${contractsWorkflow} runs the live lock test. Fix: add a step with exactly "run: bash ${action}/advance-live.test.sh". Not a fix: removing this test.`,
-  );
-  for (const [eventName, changedFile, runs] of [
-    ["pull_request", `${action}/relock.sh`, true],
-    ["pull_request", ".github/actions/typos/run.sh", false],
-    ["schedule", "", true],
-    ["merge_group", `${action}/relock.sh`, false],
-  ]) {
-    const outputs = detectChanges(changedFile, jobFilters, eventName);
-    const contexts = {
-      github: { event_name: eventName },
-      inputs: outputs,
-      needs: { "detect-changes": { outputs } },
-    };
-    const isStarted = [jobs["test-contracts"], contractsJob, liveTest].every(
-      ({ if: condition = "true" }) => evaluate(condition, contexts),
+const contractsWorkflow = ".github/workflows/_pr-test-contracts.yml";
+for (const { script, group, usedFile, inQueue } of [
+  {
+    script: ".github/actions/repin-actions-lock/advance-live.test.sh",
+    group: "repin-actions-lock",
+    usedFile: ".github/actions/repin-actions-lock/relock.sh",
+    inQueue: false,
+  },
+  {
+    script: ".github/actions/zizmor/fleet-check.sh",
+    group: "zizmor-fleet",
+    usedFile: ".github/actions/zizmor/run.sh",
+    inQueue: true,
+  },
+  {
+    script: ".github/scripts/check-caller-settings.ts",
+    group: "caller-settings",
+    usedFile: "schemas/v1/automation.schema.json",
+    inQueue: true,
+  },
+]) {
+  test(`${path.basename(script)} runs for a changed file it uses and every day, ${inQueue ? "also" : "not"} in the merge queue`, () => {
+    const contractsJob = parseWorkflow(read(contractsWorkflow)).jobs["test-contracts"];
+    const liveStep = contractsJob.steps
+      .flatMap((step) => step.parallel ?? [step])
+      .find(({ run }) => run?.includes(script));
+    assert.ok(
+      liveStep,
+      `No step of ${contractsWorkflow} runs ${script}. Fix: add a step whose \`run\` starts it. Not a fix: removing this test.`,
     );
-    assert.equal(
-      isStarted,
-      runs,
-      `${contractsWorkflow} ${runs ? "skips" : "runs"} the live lock test on ${eventName} with the changed file "${changedFile}". It reads tags that move on GitHub, so it must run when ${action} changes and in the daily run, where a moved tag stops no merge. Fix: correct the \`if\` of the step that runs advance-live.test.sh, the \`if\` of the test-contracts job in that file or in ${gate}, or the repin-actions-lock group in ${gate}. Not a fix: changing this table or removing the live test.`,
-    );
-  }
-});
+    for (const [eventName, changedFile, runs] of [
+      ["pull_request", usedFile, true],
+      ["pull_request", contractsWorkflow, true],
+      ["pull_request", ".github/actions/typos/run.sh", false],
+      ["schedule", "", true],
+      ["merge_group", usedFile, inQueue],
+    ]) {
+      const outputs = detectChanges(changedFile, jobFilters, eventName);
+      const contexts = {
+        github: { event_name: eventName },
+        inputs: outputs,
+        needs: { "detect-changes": { outputs } },
+      };
+      const isStarted = [jobs["test-contracts"], contractsJob, liveStep].every(
+        ({ if: condition = "true" }) => evaluate(condition, contexts),
+      );
+      assert.equal(
+        isStarted,
+        runs,
+        `${contractsWorkflow} ${runs ? "skips" : "runs"} ${script} on ${eventName} with the changed file "${changedFile}". It must run when a file it uses changes and in the daily run. In the merge queue only a check that protects the callers may run, not one that reads moving tags. Fix: correct the \`if\` of the step that runs it, the \`if\` of the test-contracts job in that file or in ${gate}, or the ${group} group in ${gate}. Not a fix: changing this table or removing the step.`,
+      );
+    }
+  });
+}
