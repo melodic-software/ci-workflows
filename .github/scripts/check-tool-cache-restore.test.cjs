@@ -170,9 +170,7 @@ test("compute-cache-key manifest includes pinned Node and uv versions", async ()
 });
 
 test("compute-cache-key manifest covers zizmor and the Linux ARM64 digests", async () => {
-  const { collectToolPinManifest } = await import(
-    pathToFileURL(COMPUTE_KEY_MJS).href
-  );
+  const { collectToolPinManifest } = await import(pathToFileURL(COMPUTE_KEY_MJS).href);
   const manifest = collectToolPinManifest(REPO_ROOT);
   const pinned = [
     "actionlint",
@@ -183,41 +181,22 @@ test("compute-cache-key manifest covers zizmor and the Linux ARM64 digests", asy
     "zizmor",
   ].map((name) => {
     const { inputs, runs } = parseWorkflow(
-      fs.readFileSync(
-        path.join(REPO_ROOT, ".github", "actions", name, "action.yml"),
-        "utf8",
-      ),
+      fs.readFileSync(path.join(REPO_ROOT, ".github", "actions", name, "action.yml"), "utf8"),
     );
     const digests = runs.steps.flatMap(({ env }) => env?.SHA256_ARM64 ?? []);
     return [name, inputs.version.default, [...new Set(digests)].join(",")];
   });
   assert.deepEqual(
-    pinned.map(([name]) => [
-      name,
-      manifest[`${name}.version`],
-      manifest[`${name}.sha256-arm64`],
-    ]),
+    pinned.map(([name]) => [name, manifest[`${name}.version`], manifest[`${name}.sha256-arm64`]]),
     pinned,
   );
   const osv = JSON.parse(
-    fs.readFileSync(
-      path.join(REPO_ROOT, ".github", "osv-scanner-pin.json"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(REPO_ROOT, ".github", "osv-scanner-pin.json"), "utf8"),
   );
-  assert.equal(
-    manifest["osv-scanner.binary-arm64.sha256"],
-    osv.binaryArm64.sha256,
-  );
-  assert.equal(
-    manifest["osv-scanner.verifier-arm64.sha256"],
-    osv.verifierArm64.sha256,
-  );
+  assert.equal(manifest["osv-scanner.binary-arm64.sha256"], osv.binaryArm64.sha256);
+  assert.equal(manifest["osv-scanner.verifier-arm64.sha256"], osv.verifierArm64.sha256);
   assert.match(manifest["setup-uv.checksum-arm64"] ?? "", /^[0-9a-f]{64}$/u);
-  assert.notEqual(
-    manifest["setup-uv.checksum-arm64"],
-    manifest["setup-uv.checksum"],
-  );
+  assert.notEqual(manifest["setup-uv.checksum-arm64"], manifest["setup-uv.checksum"]);
 });
 
 test("compute-cache-key reports the first broken pin in manifest order", async (t) => {

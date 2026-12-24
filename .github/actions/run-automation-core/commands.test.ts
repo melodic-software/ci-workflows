@@ -63,9 +63,7 @@ test("batch helpers validate steps, build child context, and merge non-result ou
 
 test("batch steps run under their trimmed id and command", () => {
   assert.deepEqual(
-    readBatchSteps("", [
-      { id: " a ", command: " resolve-config\n", stage: "work-triage" },
-    ]),
+    readBatchSteps("", [{ id: " a ", command: " resolve-config\n", stage: "work-triage" }]),
     [{ id: "a", command: "resolve-config", stage: "work-triage" }],
   );
 });

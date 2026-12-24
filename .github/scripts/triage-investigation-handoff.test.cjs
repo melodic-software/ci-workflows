@@ -11,8 +11,7 @@ const { crc32, deflateRawSync } = require("node:zlib");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
-const load = () =>
-  import("../actions/resolve-triage-investigation-handoff/resolve-handoff.mjs");
+const load = () => import("../actions/resolve-triage-investigation-handoff/resolve-handoff.mjs");
 
 const TRACEPARENT = `00-${"a".repeat(32)}-${"b".repeat(16)}-01`;
 const HANDOFF = JSON.stringify({
@@ -137,10 +136,7 @@ test("a payload without a work item reference is rejected with the validator's r
 
 test("each decision field is written as one step output, line breaks included", async (t) => {
   const traceparent = `${TRACEPARENT}\nreason=second-line`;
-  const zip = zipOf(
-    "triage-handoff.json",
-    JSON.stringify({ ...JSON.parse(HANDOFF), traceparent }),
-  );
+  const zip = zipOf("triage-handoff.json", JSON.stringify({ ...JSON.parse(HANDOFF), traceparent }));
   const server = http.createServer((request, response) => {
     response.end(
       request.url.endsWith("/zip")
@@ -155,12 +151,7 @@ test("each decision field is written as one step output, line breaks included", 
   const output = path.join(makeTemporaryDirectory("handoff-output-"), "output");
   await promisify(execFile)(
     process.execPath,
-    [
-      path.join(
-        __dirname,
-        "../actions/resolve-triage-investigation-handoff/resolve-handoff.mjs",
-      ),
-    ],
+    [path.join(__dirname, "../actions/resolve-triage-investigation-handoff/resolve-handoff.mjs")],
     {
       env: {
         PATH: process.env.PATH,

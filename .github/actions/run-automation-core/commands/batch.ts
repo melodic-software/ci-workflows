@@ -87,9 +87,7 @@ export function readBatchSteps(
     const id = typeof rec.id === "string" ? rec.id.trim() : "";
     const command = typeof rec.command === "string" ? rec.command.trim() : "";
     if (!id || !command) {
-      throw new Error(
-        "each batch step requires non-empty string 'id' and 'command'",
-      );
+      throw new Error("each batch step requires non-empty string 'id' and 'command'");
     }
     if (command === "batch") {
       throw new Error("nested batch commands are not supported");
