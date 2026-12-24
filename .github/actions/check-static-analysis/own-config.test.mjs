@@ -17,14 +17,10 @@ const STYLE_FREE = {
   formatter: { enabled: false },
   assist: { enabled: false },
 };
-const biomeConfig = (settings) =>
-  JSON.stringify({ ...STYLE_FREE, ...settings });
+const biomeConfig = (settings) => JSON.stringify({ ...STYLE_FREE, ...settings });
 const LINTER_OFF = { linter: { enabled: false } };
 
-function change(
-  t,
-  { base, baseLinks = {}, edit, remove = [], rename = [], links = {} },
-) {
+function change(t, { base, baseLinks = {}, edit, remove = [], rename = [], links = {} }) {
   const { dir, gitEnv } = initFixtureRepo({ "README.md": "x\n", ...base });
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const git = (...args) => execFileSync("git", args, { cwd: dir, env: gitEnv });
@@ -151,6 +147,25 @@ const HIDES_OWN_FINDING = [
     found: ["bad.toml", "syntax/expected-value"],
   })),
   {
+    tool: "tombi",
+    how: "adds a pyproject.toml that excludes itself",
+    edit: {
+      "pyproject.toml":
+        '[project]\nname = 1\nversion = "1"\n[tool.tombi.files]\nexclude = ["pyproject.toml"]\n',
+    },
+    found: ["pyproject.toml", "jsonschema/type-mismatch"],
+  },
+  {
+    tool: "tombi",
+    how: "edits a tombi.toml that already excludes itself",
+    base: { "tombi.toml": '[files]\nexclude = ["tombi.toml"]\n' },
+    edit: {
+      "tombi.toml":
+        '[lint.rules]\nkey-empty = "error"\n[files]\nexclude = ["tombi.toml"]\n[lint]\n',
+    },
+    found: ["tombi.toml", "discouraged/tables-out-of-order"],
+  },
+  {
     tool: "biome",
     how: "turns the linter off",
     base: { "biome.json": biomeConfig({}) },
@@ -255,9 +270,7 @@ for (const { tool, how, found, ...files } of HIDES_OWN_FINDING) {
       const result = check(repository, { tool, mode });
       assert.equal(result.ok, false);
       assert.ok(
-        result.blockingFindings.some(
-          ({ file, code }) => file === found[0] && code === found[1],
-        ),
+        result.blockingFindings.some(({ file, code }) => file === found[0] && code === found[1]),
         JSON.stringify(result.blockingFindings),
       );
       assert.equal(contentOf(), before, "the content of the change is back");
@@ -527,10 +540,7 @@ test("following the message clears the check: the edit of the configuration merg
   const together = change(t, { edit: { ...config, ...vendored } });
   const blocked = check(together, { tool: "ruff", mode: "enforcing" });
   assert.equal(blocked.ok, false);
-  assert.match(
-    blocked.blockingFindings[0].message,
-    /\(with ruff\.toml as on HEAD\)$/u,
-  );
+  assert.match(blocked.blockingFindings[0].message, /\(with ruff\.toml as on HEAD\)$/u);
   assert.match(
     blocked.remedy.join("\n"),
     /Blocked: this change edits ruff\.toml.*Fix: .*Not a fix: .*merge the edit of ruff\.toml alone first/su,
@@ -560,8 +570,7 @@ test("following the message clears two styles that contradict each other: off fi
     base: { ...style({}), ...code("\t") },
     edit: { ...spaces, ...code("  ") },
   });
-  const passes = () =>
-    check(repository, { tool: "biome", mode: "enforcing" }).ok;
+  const passes = () => check(repository, { tool: "biome", mode: "enforcing" }).ok;
   assert.equal(passes(), false);
 
   repository.git("reset", "-q", "--hard");
@@ -592,8 +601,7 @@ test("a configuration that the change replaces with a link is judged as the base
 });
 
 test("a change that lowers the ceiling is held to the base branch's own ceiling under its configuration", (t) => {
-  const ceiling = (maxFindings) =>
-    JSON.stringify({ tools: { ruff: { maxFindings } } });
+  const ceiling = (maxFindings) => JSON.stringify({ tools: { ruff: { maxFindings } } });
   const RATCHETS = ".github/static-analysis-ratchets.json";
   const repository = change(t, {
     base: {
@@ -632,10 +640,7 @@ test("a configuration in the root folder is put back when the checkout is reache
   const link = `${repository.dir}-link`;
   fs.symlinkSync(repository.dir, link);
   t.after(() => fs.rmSync(link));
-  const result = check(
-    { ...repository, dir: link },
-    { tool: "ruff", mode: "enforcing" },
-  );
+  const result = check({ ...repository, dir: link }, { tool: "ruff", mode: "enforcing" });
   assert.deepEqual(
     result.blockingFindings.map(({ code }) => code),
     ["F401"],
@@ -660,8 +665,8 @@ for (const { tool, name, bad } of OPTION_LIKE_NAMES) {
     writeFiles(standardsDir, { ".yamllint.yaml": "extends: default\n" });
     const result = check(repository, { tool, standardsDir });
     assert.deepEqual(
-      [...new Set(result.blockingFindings.map(({ file }) => file))].sort(),
-      [name, other].sort(),
+      new Set(result.blockingFindings.map(({ file }) => file)),
+      new Set([name, other]),
     );
   });
 }
