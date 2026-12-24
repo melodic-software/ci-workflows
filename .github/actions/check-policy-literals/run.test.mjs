@@ -4,7 +4,7 @@ import path from "node:path";
 import test from "node:test";
 
 import tempDirs from "../../scripts/temporary-directories.cjs";
-import { runPolicyLiterals } from "./run.mjs";
+import { main, runPolicyLiterals } from "./run.mjs";
 
 const { makeTemporaryDirectory } = tempDirs;
 
@@ -75,5 +75,19 @@ test("advisory mode tolerates missing standards checkout while enforcing fails",
   assert.equal(
     runPolicyLiterals({ standardsRoot: "", targetRoot: ".", mode: "enforcing" }).ok,
     false,
+  );
+});
+
+test("the step summary is headed by the check it reports", () => {
+  const summary = path.join(makeTemporaryDirectory("policy-literals-summary-"), "summary.md");
+  const exitCode = main({
+    STANDARDS_ROOT: makeStandards({ [VARS_REGISTRY]: reporting([UNREGISTERED_VAR]) }),
+    TARGET_ROOT: makeTemporaryDirectory("policy-literals-repo-"),
+    GITHUB_STEP_SUMMARY: summary,
+  });
+  assert.equal(exitCode, 0);
+  assert.match(
+    fs.readFileSync(summary, "utf8"),
+    /^### Vars registry \(advisory\)\n.*unregistered-var: vars\.UNKNOWN_FLAG/su,
   );
 });

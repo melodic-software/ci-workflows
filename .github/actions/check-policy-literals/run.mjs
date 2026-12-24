@@ -115,7 +115,7 @@ export function main(env = process.env) {
   if (env.GITHUB_STEP_SUMMARY) {
     fs.appendFileSync(
       env.GITHUB_STEP_SUMMARY,
-      `### Policy literals (${report.mode})\n\`\`\`text\n${lines.join("\n")}\n\`\`\`\n`,
+      `### Vars registry (${report.mode})\n\`\`\`text\n${lines.join("\n")}\n\`\`\`\n`,
       "utf8",
     );
   }
@@ -127,7 +127,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     process.exitCode = main();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    process.stdout.write(`::error title=Policy literals::${escapeData(message)}\n`);
+    process.stdout.write(`::error title=Vars registry::${escapeData(message)}\n`);
     process.exitCode = 1;
   }
 }
