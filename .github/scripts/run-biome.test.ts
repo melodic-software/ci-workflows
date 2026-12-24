@@ -74,3 +74,20 @@ test("refuses to run without the standards rules or a command", (t) => {
   );
   assert.throws(() => runBiome({ rootDir, standardsDir, env, args: [] }), /^Error: Usage:/u);
 });
+
+test("refuses a path or a spaced option value before the separator instead of running on every file", (t) => {
+  const { rootDir, standardsDir, env, readCall } = repository(t, { "biome.json": {} });
+  const run = (...args: string[]) => runBiome({ rootDir, standardsDir, env, args });
+  assert.throws(() => run("format", "--write", "kept.ts"), /"kept\.ts" stands before "--"/u);
+  assert.throws(() => run("format", "left-out.ts", "--", "kept.ts"), /"left-out\.ts"/u);
+  assert.throws(() => run("check", "--max-diagnostics", "5"), /--option=value/u);
+  assert.throws(readCall, { code: "ENOENT" });
+  assert.equal(run("format", "--write", "--max-diagnostics=5", "--", "kept.ts"), 3);
+  assert.deepEqual(readCall().args, [
+    "format",
+    "--write",
+    "--max-diagnostics=5",
+    "--no-errors-on-unmatched",
+    "kept.ts",
+  ]);
+});

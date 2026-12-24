@@ -20,10 +20,19 @@ export interface BiomeRun {
   readonly env?: NodeJS.ProcessEnv;
 }
 
+function refuseMisplacedArguments(biomeArgs: readonly string[]): void {
+  const misplaced = biomeArgs.filter((arg) => !arg.startsWith("-")).slice(1);
+  if (misplaced.length === 0) return;
+  throw new Error(
+    `run-biome.ts did not start Biome: ${misplaced.map((arg) => JSON.stringify(arg)).join(", ")} stands before "--", where only the Biome command and its options may stand. Fix: put paths after "--", and write the value of an option as --option=value. Not a fix: leaving the path out, because Biome then runs on every tracked file.\n${USAGE}`,
+  );
+}
+
 export function runBiome({ rootDir, standardsDir, args, env = process.env }: BiomeRun): number {
   const separator = args.includes("--") ? args.indexOf("--") : args.length;
   const biomeArgs = args.slice(0, separator);
   if (biomeArgs.length === 0) throw new Error(USAGE);
+  refuseMisplacedArguments(biomeArgs);
   const { cmd, configPaths } = resolveBiomeInvocation(rootDir, standardsDir, env);
   if (!configPaths.some((file) => file.startsWith(standardsDir + path.sep))) {
     throw new Error(
