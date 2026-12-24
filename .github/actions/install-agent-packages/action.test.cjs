@@ -8,7 +8,10 @@ const { test } = require("node:test");
 const { evaluate } = require("#scripts/actions-expression.cjs");
 const { parseWorkflow } = require("#scripts/workflow-yaml");
 
-const readYaml = (file) => parseWorkflow(fs.readFileSync(path.join(__dirname, file), "utf8"));
+const read = (file) => fs.readFileSync(path.join(__dirname, file), "utf8");
+const readYaml = (file) => parseWorkflow(read(file));
+
+const SETUP_DOTNET_OFFLINE_RETRY_SECONDS = 371;
 
 test("an agent that edits gets the packages after the bubblewrap probe and before it starts", () => {
   const { steps } = readYaml("../../workflows/_execute-agent.yml").jobs["run-agent"];
@@ -25,6 +28,22 @@ test("an agent that edits gets the packages after the bubblewrap probe and befor
   const goesOnFor = (stage) => evaluate(step["continue-on-error"], { inputs: { stage } });
   assert.equal(goesOnFor("pull-request-unblocking"), true);
   assert.equal(goesOnFor("work-implementation"), false);
+  const limits = ["npm.sh", "nuget.sh"].map((file) =>
+    Number(/^limit=(\d+)$/mu.exec(read(file))[1]),
+  );
+  const longest = limits.reduce((sum, limit) => sum + limit, SETUP_DOTNET_OFFLINE_RETRY_SECONDS);
+  assert.ok(step["timeout-minutes"] * 60 > longest, `the parts can take ${longest} seconds`);
+});
+
+test("the NuGet script gets the SDK version, and an SDK that is there is used", () => {
+  const { steps } = readYaml("action.yml").runs;
+  const setup = steps.find(({ uses }) => uses?.startsWith("actions/setup-dotnet@"));
+  const nuget = steps.find(({ run }) => run?.includes("/nuget.sh"));
+  assert.equal(setup.name, "Set up .NET");
+  assert.deepEqual(setup.with, { "check-latest": false, "skip-lts-prepass": true });
+  assert.deepEqual(nuget.env, {
+    DOTNET_SDK_VERSION: `\${{ steps.${setup.id}.outputs.dotnet-version }}`,
+  });
 });
 
 test("each package manager runs only for its own file, also after another one failed", () => {

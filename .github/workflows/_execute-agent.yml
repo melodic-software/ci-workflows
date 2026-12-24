@@ -208,7 +208,7 @@ jobs:
       - name: Install the repository's locked packages
         if: ${{ steps.opts.outputs.export-patch == 'true' }}
         continue-on-error: ${{ inputs.stage == 'pull-request-unblocking' }}
-        timeout-minutes: 9
+        timeout-minutes: 15
         uses: $/.github/actions/install-agent-packages
 
       - name: Invoke headless agent adapter
