@@ -187,6 +187,7 @@ test("biome keeps a standards rule for the change that turns it off in the root 
 });
 
 const UNFORMATTED = {
+  "src/biomes.json": '{"a":1}',
   "src/data.json": '{"a":1}',
   "src/settings.jsonc": '{"a":1}',
   "src/style.css": "a{color:red}",
@@ -237,25 +238,91 @@ for (const [description, repositoryFiles] of [
   ]) {
     test(`biome ${mode} mode checks CSS and JSON, but no lockfile or ignored folder, in a repository ${description}`, (t) => {
       const standardsDir = standardsWithBiomePreset(t);
-      writeFiles(standardsDir, { "components/biome/biome.json": STANDARDS_RULES });
+      writeFiles(standardsDir, {
+        "components/biome/biome.json": STANDARDS_RULES,
+        "biome.jsonc": '{ "root": true, "files": { "includes": ["nothing/**"] } }',
+      });
       const { dir, gitEnv } = initFixtureRepo({ ".gitignore": "obj/\n", ...repositoryFiles });
       t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
       writeFiles(dir, { ...UNFORMATTED, ...NEVER_CHECKED });
       execFileSync("git", ["add", "."], { cwd: dir, env: gitEnv });
+
+      const check = () =>
+        runStaticAnalysisCheck({
+          tool: "biome",
+          rootDir: dir,
+          mode,
+          baseRef,
+          standardsDir,
+          env: gitEnv,
+        });
+      const { blockingFindings } = check();
+
+      assert.deepEqual(blockingFindings.map(({ file }) => file).sort(), Object.keys(UNFORMATTED));
+
+      const fixes = blockingFindings.map(({ message }) => /`(.*)`/u.exec(message)?.[1]);
+      for (const fix of fixes) {
+        execFileSync("bash", ["-ec", fix], {
+          cwd: dir,
+          env: { ...gitEnv, STANDARDS_DIR: standardsDir },
+        });
+      }
+      assert.deepEqual(check().blockingFindings, []);
+    });
+  }
+}
+
+for (const [ignoreFile, rules] of [
+  [".gitignore", { ".gitignore": "obj/\n" }],
+  [".ignore", { ".gitignore": "node_modules\n", ".ignore": "obj/\n" }],
+]) {
+  for (const [mode, baseRef] of [
+    ["auto", "HEAD"],
+    ["enforcing", undefined],
+  ]) {
+    test(`biome ${mode} mode blocks a tracked file that ${ignoreFile} hides from it`, (t) => {
+      const { dir, gitEnv } = initFixtureRepo({ "biome.json": '{ "root": true }\n', ...rules });
+      t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+      writeFiles(dir, { "obj/hidden.js": "debugger;\n" });
+      execFileSync("git", ["add", "--force", "."], { cwd: dir, env: gitEnv });
 
       const { blockingFindings } = runStaticAnalysisCheck({
         tool: "biome",
         rootDir: dir,
         mode,
         baseRef,
-        standardsDir,
         env: gitEnv,
       });
 
-      assert.deepEqual(blockingFindings.map(({ file }) => file).sort(), Object.keys(UNFORMATTED));
+      assert.deepEqual(
+        blockingFindings.map(({ file, code }) => [file, code]),
+        [["obj/hidden.js", "ignored-file"]],
+      );
     });
   }
 }
+
+test("biome auto mode blocks an edit of a file that a merged .gitignore rule already hides", (t) => {
+  const { dir, gitEnv } = initFixtureRepo({ "src/a.js": "alert();\n" });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  writeFiles(dir, { ".gitignore": "src/\n" });
+  execFileSync("git", ["add", "."], { cwd: dir, env: gitEnv });
+  execFileSync("git", ["commit", "-q", "-m", "hide"], { cwd: dir, env: gitEnv });
+  writeFiles(dir, { "src/a.js": "debugger;\n" });
+
+  const { blockingFindings } = runStaticAnalysisCheck({
+    tool: "biome",
+    rootDir: dir,
+    mode: "auto",
+    baseRef: "HEAD",
+    env: gitEnv,
+  });
+
+  assert.deepEqual(
+    blockingFindings.map(({ code }) => code),
+    ["ignored-file"],
+  );
+});
 
 for (const mode of ["auto", "enforcing"]) {
   test(`biome ${mode} mode passes a change that only touches files its configuration ignores`, () => {

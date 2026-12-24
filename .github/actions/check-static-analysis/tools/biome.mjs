@@ -7,9 +7,10 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { parseBiomeJsonFindings } from "#automation-core/checks";
+import { shellQuote } from "#scripts/merge-action-options";
 
 import { collectChangedMatching, runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
-import { JS_TS_PATTERN, LOCKFILE_PATTERN } from "./git-snapshots.mjs";
+import { JS_TS_PATTERN, LOCKFILE_PATTERN, listIgnoredTrackedFiles } from "./git-snapshots.mjs";
 import { parseJsonConfig } from "./json-config.mjs";
 import { assertValidJsonPayload, resolveTrustedNpmBinary, runScanner } from "./npm-provisioner.mjs";
 import { installTouchedPackageDependencies, removeDependencyLinks } from "./package-deps.mjs";
@@ -58,14 +59,56 @@ function relativeGitDir(cwd) {
   return execFileSync("git", args, { cwd, encoding: "utf8" }).trimEnd();
 }
 
-function writeLayeredConfig(configDir, cwd, configPaths) {
-  const useIgnoreFile = fs.existsSync(path.join(cwd, ".gitignore"));
-  const config = {
-    root: true,
-    extends: configPaths,
-    vcs: { enabled: true, clientKind: "git", useIgnoreFile },
-  };
-  fs.writeFileSync(path.join(configDir, "biome.json"), JSON.stringify(config));
+const readsIgnoreFiles = (cwd) => fs.existsSync(path.join(cwd, ".gitignore"));
+
+/**
+ * @template T
+ * @param {string} cwd
+ * @param {readonly string[]} configPaths
+ * @param {(configPath: string) => T} run
+ * @returns {T}
+ */
+export function withLayeredConfig(cwd, configPaths, run) {
+  const configDir = fs.mkdtempSync(path.join(cwd, relativeGitDir(cwd), "sa-biome-cfg-"));
+  try {
+    const config = path.join(configDir, "biome.json");
+    const layers = {
+      root: true,
+      extends: configPaths,
+      vcs: { enabled: true, clientKind: "git", useIgnoreFile: readsIgnoreFiles(cwd) },
+    };
+    fs.writeFileSync(config, JSON.stringify(layers));
+    return run(path.relative(cwd, config));
+  } finally {
+    fs.rmSync(configDir, { recursive: true, force: true });
+  }
+}
+
+function describeFormatFix(cwd, { configPaths, standardsDir }, file) {
+  const layers = configPaths.map((config) =>
+    standardsDir && config.startsWith(standardsDir + path.sep)
+      ? `$STANDARDS_DIR/${path.relative(standardsDir, config)}`
+      : `$PWD/${path.relative(cwd, config)}`,
+  );
+  const content = JSON.stringify(JSON.stringify({ root: true, extends: layers }));
+  const command = [
+    'config="$(git rev-parse --git-dir)/biome-layers.json"',
+    `echo ${content} >"$config"`,
+    `biome format --write --config-path="$config" -- ${shellQuote(file)}`,
+  ].join(" && ");
+  return `File is not formatted. Fix: run \`${command}\` with STANDARDS_DIR set to a checkout of melodic-software/standards.`;
+}
+
+const HIDDEN_FILE_MESSAGE =
+  "A .gitignore or .ignore rule matches this tracked file, so Biome does not check it. Fix: change the rule so that it no longer matches the file, or remove the file from git if it does not belong there. Not a fix: excluding the file or turning Biome off.";
+
+function findHiddenFiles(cwd, targets) {
+  if (!readsIgnoreFiles(cwd)) return [];
+  const hidden = [".gitignore", ".ignore"].flatMap((name) => listIgnoredTrackedFiles(cwd, name));
+  return [...new Set(hidden)]
+    .filter((file) => BIOME_PATTERN.test(file))
+    .filter((file) => targets.includes(".") || targets.includes(file))
+    .map((file) => ({ tool: "biome", file, code: "ignored-file", message: HIDDEN_FILE_MESSAGE }));
 }
 
 /**
@@ -73,22 +116,19 @@ function writeLayeredConfig(configDir, cwd, configPaths) {
  * failing closed on execution/parse errors.
  * @param {string} cwd
  * @param {readonly string[]} targets
- * @param {{ readonly cmd: readonly string[]; readonly configPaths: readonly string[] }} inv
+ * @param {{ readonly cmd: readonly string[]; readonly configPaths: readonly string[]; readonly standardsDir: string }} inv
  * @param {NodeJS.ProcessEnv} env
  */
 function runBiome(cwd, targets, inv, env) {
-  if (targets.length === 0) return [];
-  const configDir = fs.mkdtempSync(path.join(cwd, relativeGitDir(cwd), "sa-biome-cfg-"));
-  try {
-    writeLayeredConfig(configDir, cwd, inv.configPaths);
-    return runScanner({
+  return withLayeredConfig(cwd, inv.configPaths, (configPath) =>
+    runScanner({
       tool: "biome",
       command: [
         ...inv.cmd,
         "check",
         "--reporter=json",
         "--no-errors-on-unmatched",
-        `--config-path=${path.join(path.relative(cwd, configDir), "biome.json")}`,
+        `--config-path=${configPath}`,
         "--",
         ...targets,
       ],
@@ -99,10 +139,14 @@ function runBiome(cwd, targets, inv, env) {
         assertValidJsonPayload("biome", stdout, "object", biomeErrorDetail(stderr));
         return parseBiomeJsonFindings(stdout, cwd);
       },
-    }).filter(({ file }) => !LOCKFILE_PATTERN.test(file));
-  } finally {
-    fs.rmSync(configDir, { recursive: true, force: true });
-  }
+    }),
+  )
+    .filter(({ file }) => !LOCKFILE_PATTERN.test(file))
+    .map((finding) =>
+      finding.code === "format"
+        ? { ...finding, message: describeFormatFix(cwd, inv, finding.file) }
+        : finding,
+    );
 }
 
 /**
@@ -137,9 +181,9 @@ const BIOME_CONFIG_PATTERN = new RegExp(
   String.raw`(?:^|\/)(?:${BIOME_JSON}|\.gitignore|\.ignore|\.editorconfig)$|\.grit$`,
   "u",
 );
-const NOT_COMPARED = String.raw`(?:^|\/)${BIOME_JSON}|${LOCKFILE_PATTERN.source}`;
+const LOADED_AS_CONFIG = String.raw`(?:^|\/)(?:\.?biome|biome-(?:complexity|strict))\.jsonc?$`;
 export const BIOME_PATTERN = new RegExp(
-  String.raw`\.(?:[cm]?[jt]s|[jt]sx|css|jsonc?)$(?<!${NOT_COMPARED})`,
+  String.raw`(?:${JS_TS_PATTERN.source}|\.(?:css|jsonc?)$)(?<!${LOADED_AS_CONFIG}|${LOCKFILE_PATTERN.source})`,
   "u",
 );
 
@@ -186,9 +230,11 @@ function scanBiome(ctx) {
     emptyMessage: "No JS, TS, CSS or JSON files found",
     resolveFullTargets: (matchingFiles) =>
       includePlugins ? ["."] : matchingFiles.filter((p) => !p.startsWith("plugins/")),
-    scanDir: (cwd, targets) =>
-      targets.length === 0
-        ? []
-        : runBiome(cwd, targets, resolveBiomeInvocation(cwd, standardsDir, env), env),
+    scanDir: (cwd, targets, _judged, base) => {
+      if (targets.length === 0) return [];
+      const invocation = resolveBiomeInvocation(cwd, standardsDir, env);
+      const findings = runBiome(cwd, targets, { ...invocation, standardsDir }, env);
+      return base ? findings : [...findings, ...findHiddenFiles(cwd, targets)];
+    },
   });
 }
