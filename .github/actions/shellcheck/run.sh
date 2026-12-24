@@ -137,7 +137,7 @@ declare -A judged_on_base=()
 if [[ -n "${BASE_SETTINGS:-}" ]]; then
   while IFS= read -r -d '' file; do
     judged_on_base["$file"]=1
-  done < <(list_files_judged_on_base "${BASE_COMMIT:?}" "${normal_files[@]}" "${extra_files[@]}")
+  done < <(list_files_judged_on_base "${BASE_COMMIT:?}" "$rcfile" "${normal_files[@]}" "${extra_files[@]}")
   if [[ ${#judged_on_base[@]} -gt 0 ]]; then
     batch_size=1
   fi
@@ -178,7 +178,7 @@ extra_files=("${deduplicated_extra_files[@]}")
 
 if [[ ${#normal_files[@]} -eq 0 && ${#extra_files[@]} -eq 0 ]]; then
   if [[ ${#judged_on_base[@]} -gt 0 ]]; then
-    echo 'This change affects no shell script, so there is nothing to check with the settings from before it.'
+    echo 'This change affects no script that this check reads, so there is nothing to check with the settings from before it.'
   elif [[ ${#explicit_files[@]} -gt 0 ]]; then
     printf '::notice::shellcheck: files listed %d path(s); none of them is an existing shell script. Nothing to check.\n' \
       "${#explicit_files[@]}"
