@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { locate, runPrintedBiomeFix } from "./check-fixture.mjs";
 import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { resolveBiomeInvocation } from "./tools/biome.mjs";
@@ -16,14 +17,9 @@ test("D7 ruff ignores a preset in the repository and composes extend-select with
   const consumerDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-cons-"));
   const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-std-"));
   try {
-    fs.mkdirSync(path.join(standardsDir, "components", "ruff"), {
-      recursive: true,
+    writeFiles(standardsDir, {
+      "components/ruff/ruff-complexity.toml": "extend-select = ['C901', 'PLR0913']\n",
     });
-    fs.writeFileSync(
-      path.join(standardsDir, "components", "ruff", "ruff-complexity.toml"),
-      "extend-select = ['C901', 'PLR0913']\n",
-      "utf8",
-    );
     writeFiles(consumerDir, {
       "ruff.toml": "line-length = 100\n",
       ".github/standards/ruff/ruff-complexity.toml": "[lint]\nselect = []\n",
@@ -141,16 +137,15 @@ function blockedByStandardsUnder(t, rootFile, changedRootFile = rootFile) {
     "generated/report.ts": SIX_PARAMETERS_AND_CONSOLE,
   });
   execFileSync("git", ["add", "."], { cwd: dir, env: gitEnv });
-  return runStaticAnalysisCheck({
+  const { blockingFindings } = runStaticAnalysisCheck({
     tool: "biome",
     rootDir: dir,
     mode: "auto",
     baseRef: "HEAD",
     standardsDir,
     env: gitEnv,
-  })
-    .blockingFindings.map(({ file, code }) => `${file} ${code}`)
-    .sort();
+  });
+  return locate(blockingFindings);
 }
 
 test("biome applies the standards rules under a root file that only sets the scope", (t) => {
@@ -263,14 +258,8 @@ for (const [description, repositoryFiles] of [
 
       assert.deepEqual(blockingFindings.map(({ file }) => file).sort(), Object.keys(UNFORMATTED));
 
-      const [biome] = resolveBiomeInvocation(dir, standardsDir, gitEnv).cmd;
-      const PATH = [path.dirname(biome), gitEnv.PATH].join(path.delimiter);
-      const fixes = blockingFindings.map(({ message }) => /`(.*)`/u.exec(message)?.[1]);
-      for (const fix of fixes) {
-        execFileSync("bash", ["-ec", fix], {
-          cwd: dir,
-          env: { ...gitEnv, PATH, STANDARDS_DIR: standardsDir },
-        });
+      for (const finding of blockingFindings) {
+        runPrintedBiomeFix({ dir, standardsDir, gitEnv }, finding);
       }
       assert.deepEqual(check().blockingFindings, []);
     });
@@ -688,10 +677,7 @@ test("ty resolves standards defaults, and tools skip cleanly when no matching fi
   const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-std-p2-"));
   const { dir } = initFixtureRepo({ "README.md": "# empty\n" });
   try {
-    fs.mkdirSync(path.join(standardsDir, "components", "ty"), {
-      recursive: true,
-    });
-    fs.writeFileSync(path.join(standardsDir, "components", "ty", "ty.toml"), "[rules]\n", "utf8");
+    writeFiles(standardsDir, { "components/ty/ty.toml": "[rules]\n" });
 
     const tyEnv = buildTyEnv(standardsDir, {});
     assert.equal(tyEnv.XDG_CONFIG_HOME, path.join(standardsDir, "components"));

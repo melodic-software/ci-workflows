@@ -14,6 +14,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 
 link_file=docs/conventions/source-control.yaml
 link='standards_repository: melodic-software/standards'
+linked_json='{"schemaVersion":1,"conventions":{"standardsRepository":"melodic-software/standards"}}'
 repository="$tmp/repository"
 failures=0
 
@@ -68,7 +69,7 @@ for target in "${targets[@]}"; do
   rm -- "$repository/$link_file"
   expect 1 "$target" "removing the file"
 
-  write_automation '{"schemaVersion":1,"conventions":{"standardsRepository":"melodic-software/standards"}}'
+  write_automation "$linked_json"
   rm -- "$repository/$link_file"
   expect 0 "$target" "migrating to automation.json and removing source-control.yaml"
 
@@ -89,15 +90,15 @@ for text in "# $link" "nested:\n  $link" 'standards_repository: none' "${link}-f
   expect 1 "$target" "writing: $text"
 done
 
-printf '\xef\xbb\xbf{"schemaVersion":1,"conventions":{"standardsRepository":"melodic-software/standards"}}\n' >"$repository/automation.json"
+printf '\xef\xbb\xbf%s\n' "$linked_json" >"$repository/automation.json"
 rm -- "$repository/$link_file"
 expect 0 "$target" "automation.json with UTF-8 BOM satisfies link without source-control.yaml"
 
-write_automation '{"schemaVersion":1,"conventions":{"standardsRepository":"melodic-software/standards"}}'
+write_automation "$linked_json"
 write_link 'standards_repository: none'
 expect 0 "$target" "automation.json overrides legacy source-control.yaml opt-out"
 
-write_automation '{"schemaVersion":1,"conventions":{"standardsRepository":"melodic-software/standards"}}'
+write_automation "$linked_json"
 write_pointer other AGENTS.md
 rm -- "$repository/$link_file"
 expect 0 "$target" "automation.json satisfies link even when custom convention home has no source-control.yaml"
@@ -124,7 +125,7 @@ for bad_json in \
   expect 1 "$target" "automation.json rejects: $bad_json"
 done
 
-printf '%s\n' '{"schemaVersion":1,"conventions":{"standardsRepository":"melodic-software/standards"}}' >"$repository/other/auto.json"
+printf '%s\n' "$linked_json" >"$repository/other/auto.json"
 ln -s other/auto.json "$repository/automation.json"
 expect 1 "$target" "replacing automation.json with a symlink"
 
@@ -146,7 +147,7 @@ write_automation '{"schemaVersion":1,"conventions":{}}'
 write_pointer other AGENTS.md
 expect 1 "$target" "automation.json omitting standardsRepository still enforces custom convention home"
 
-write_automation '{"schemaVersion":1,"conventions":{"standardsRepository":"melodic-software/standards"}}'
+write_automation "$linked_json"
 write_pointer other other/guide.md
 ln -s other/guide.md "$repository/AGENTS.md"
 expect 1 "$target" "symlinked AGENTS.md still fails even when automation.json matches"
@@ -158,7 +159,7 @@ cat <<'EOF' >"$sparse_tree/AGENTS.md"
 The home is `docs/conventions`.
 <!-- END GENERATED: convention-home -->
 EOF
-printf '%s\n' '{"schemaVersion":1,"conventions":{"standardsRepository":"melodic-software/standards"}}' >"$sparse_tree/automation.json"
+printf '%s\n' "$linked_json" >"$sparse_tree/automation.json"
 status=0
 STANDARDS_ROOT="$REAL_STANDARDS_ROOT" bash "$action_directory/standards-link.sh" check "$sparse_tree" >"$tmp/log" 2>&1 || status=$?
 if [[ "$status" != 0 ]]; then
@@ -166,34 +167,23 @@ if [[ "$status" != 0 ]]; then
   failures=$((failures + 1))
 fi
 
-migrated="$tmp/migrated"
-git -c init.defaultBranch=main init -q "$migrated"
-printf '%s\n' '{"schemaVersion":1,"conventions":{"standardsRepository":"melodic-software/standards"}}' >"$migrated/automation.json"
-git -C "$migrated" add -A
-git -C "$migrated" -c user.name=t -c user.email=t@example.invalid commit -q -m "migrated base"
-migrated_base="$(git -C "$migrated" rev-parse HEAD)"
+expect_after_migration() {
+  local repository="$tmp/migrated" base
+  git -c init.defaultBranch=main init -q "$repository"
+  write_automation "$linked_json"
+  commit "migrated base"
+  base="$(git -C "$repository" rev-parse HEAD)"
 
-for case_spec in \
-  '0|updating another automation.json key|{"schemaVersion":1,"compute":{"controlRunner":"ubuntu-slim"},"conventions":{"standardsRepository":"melodic-software/standards"}}' \
-  '1|removing standardsRepository from automation.json|{"schemaVersion":1,"conventions":{}}' \
-  '1|changing standardsRepository in automation.json|{"schemaVersion":1,"conventions":{"standardsRepository":"other/standards"}}'; do
-  IFS='|' read -r want case_name content <<<"$case_spec"
-  printf '%s\n' "$content" >"$migrated/automation.json"
-  git -C "$migrated" add -A
-  git -C "$migrated" -c user.name=t -c user.email=t@example.invalid commit -q -m "$case_name"
-  status=0
-  (
-    cd "$migrated"
-    REPOSITORY="$target" BASE_REF="$migrated_base" HEAD_REF=HEAD STANDARDS_ROOT="$REAL_STANDARDS_ROOT" \
-      bash "$action_directory/run.sh"
-  ) >"$tmp/log" 2>&1 || status=$?
-  if [[ "$status" != "$want" ]]; then
-    echo "FAIL: migrated repo: $case_name: exit $status, want $want ($(<"$tmp/log"))"
-    failures=$((failures + 1))
-  fi
-  git -C "$migrated" reset -q --hard "$migrated_base"
-  git -C "$migrated" clean -qfd
-done
+  write_automation '{"schemaVersion":1,"compute":{"controlRunner":"ubuntu-slim"},"conventions":{"standardsRepository":"melodic-software/standards"}}'
+  expect 0 "$target" "migrated repo: updating another automation.json key"
+
+  write_automation '{"schemaVersion":1,"conventions":{}}'
+  expect 1 "$target" "migrated repo: removing standardsRepository from automation.json"
+
+  write_automation '{"schemaVersion":1,"conventions":{"standardsRepository":"other/standards"}}'
+  expect 1 "$target" "migrated repo: changing standardsRepository in automation.json"
+}
+expect_after_migration
 
 git -C "$repository" mv "$link_file" other/source-control.yaml
 expect 1 "$target" "moving the file"
