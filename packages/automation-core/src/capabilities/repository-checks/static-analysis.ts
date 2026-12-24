@@ -63,13 +63,18 @@ function findingsWithoutCounterpart(
   });
 }
 
+function highestMeasureFirst(a: StaticAnalysisFinding, b: StaticAnalysisFinding): number {
+  return (b.measure?.value ?? 0) - (a.measure?.value ?? 0);
+}
+
 function relocateMovedFindings(
   baseFindings: readonly StaticAnalysisFinding[],
   findings: readonly StaticAnalysisFinding[],
 ): readonly StaticAnalysisFinding[] {
-  const arrived = findingsWithoutCounterpart(findings, baseFindings);
+  const arrived = findingsWithoutCounterpart(findings, baseFindings).sort(highestMeasureFirst);
+  const departures = findingsWithoutCounterpart(baseFindings, findings).sort(highestMeasureFirst);
   const currentFiles = new Map<StaticAnalysisFinding, string>();
-  for (const departed of findingsWithoutCounterpart(baseFindings, findings)) {
+  for (const departed of departures) {
     const index = arrived.findIndex(
       ({ code, sourceLine }) => code === departed.code && sourceLine === departed.sourceLine,
     );
@@ -93,22 +98,37 @@ interface MeasureRise {
   readonly now: MeasuredFinding;
 }
 
+function findingsWithUnmatchedSubject(
+  findings: readonly MeasuredFinding[],
+  others: readonly MeasuredFinding[],
+): readonly MeasuredFinding[] {
+  const known = new Set(others.map(({ measure }) => measure.subject));
+  return findings.filter(({ measure }) => !known.has(measure.subject));
+}
+
 function pairMeasures(
   baseFindings: readonly MeasuredFinding[],
   findings: readonly MeasuredFinding[],
 ): readonly MeasureRise[] {
-  const highestFirst = (a: MeasuredFinding, b: MeasuredFinding) =>
-    b.measure.value - a.measure.value;
-  const unpaired = baseFindings.toSorted(highestFirst);
+  const departedSubjects = findingsWithUnmatchedSubject(baseFindings, findings);
+  const arrivedSubjects = findingsWithUnmatchedSubject(findings, baseFindings);
+  const subjectChangedHands = (before: MeasuredFinding, now: MeasuredFinding) =>
+    now.measure.value > before.measure.value &&
+    departedSubjects.some(({ measure }) => measure.value >= now.measure.value) &&
+    arrivedSubjects.some(({ measure }) => measure.value <= before.measure.value);
+  const unpaired = baseFindings.toSorted(highestMeasureFirst);
   const take = (matches: (item: MeasuredFinding) => boolean) => {
     const index = unpaired.findIndex(matches);
     return index === -1 ? undefined : unpaired.splice(index, 1)[0];
   };
   return findings
-    .toSorted(highestFirst)
+    .toSorted(highestMeasureFirst)
     .map((now) => ({
       now,
-      sameSubject: take(({ measure }) => measure.subject === now.measure.subject),
+      sameSubject: take(
+        (before) =>
+          before.measure.subject === now.measure.subject && !subjectChangedHands(before, now),
+      ),
     }))
     .flatMap(({ now, sameSubject }) => {
       const before = sameSubject ?? take(() => true);

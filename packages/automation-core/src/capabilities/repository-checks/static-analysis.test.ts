@@ -58,9 +58,10 @@ test("auto mode passes a finding whose line and measured value changed", () => {
   assert.deepEqual(result.remedy, []);
 });
 
+const measured = (subject: string, value: number, line: number) =>
+  finding("C901", { line, measure: { subject, value } });
+
 test("auto mode blocks only the finding whose measure rose for the same subject", () => {
-  const measured = (subject: string, value: number, line: number) =>
-    finding("C901", { line, measure: { subject, value } });
   const result = compare(
     [measured("parse", 30, 5), measured("render", 20, 50)],
     [measured("render", 21, 5), measured("parse", 30, 50)],
@@ -73,6 +74,29 @@ test("auto mode blocks only the finding whose measure rose for the same subject"
     result.remedy.includes("  src/app.py:5 [C901]: render was 20 before, render is 21 now"),
   );
   assert.match(result.remedy.join("\n"), /Fix: simplify .*\nNot a fix: /u);
+});
+
+test("auto mode compares by value when a subject takes over the name of another", () => {
+  const base = [measured("run", 20, 5), measured("runV2", 40, 50)];
+  const legacy = measured("runLegacy", 20, 5);
+  assert.equal(compare(base, [legacy, measured("run", 40, 50)]).ok, true);
+  assert.equal(compare(base, [legacy, measured("run", 41, 50)]).ok, false);
+  assert.equal(compare(base, [measured("run", 40, 50)]).ok, false);
+});
+
+test("auto mode keeps apart the values of findings that moved with the same source line", () => {
+  const main = (file: string, value: number) => ({
+    ...measured("main", value, 1),
+    file,
+    sourceLine: "def main():",
+  });
+  const result = evaluateStaticAnalysisRatchet({
+    tool: "ruff",
+    baseFindings: [main("a.py", 40), main("b.py", 20)],
+    findings: [main("api.py", 20), main("worker.py", 40)],
+    mode: "auto",
+  });
+  assert.equal(result.ok, true, result.remedy.join("\n"));
 });
 
 test("auto mode keeps a finding in an unchanged file advisory", () => {
