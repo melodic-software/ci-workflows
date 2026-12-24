@@ -66,4 +66,37 @@ if [[ $status != 0 || $output != *'not our ref'* || $output == *[$'\r\n']'::erro
   printf 'a git log that succeeds and writes to stderr: want exit 0, that text without a workflow command, and the whole history read, got %s\n%s\n' "$status" "$output" >&2
   exit 1
 fi
+
+resolved_merge="$work/resolved-merge"
+git -c init.defaultBranch=main init -q "$resolved_merge"
+git -C "$resolved_merge" config uploadpack.allowFilter true
+git -C "$resolved_merge" config uploadpack.allowAnySHA1InWant true
+commit_all_files() {
+  local number
+  for number in {1..100}; do printf '%s %s\n' "$1" "$number" >"$resolved_merge/file$number"; done
+  git -C "$resolved_merge" add -A
+  git -C "$resolved_merge" -c user.name=t -c user.email=t@example.invalid commit -qm "$1"
+}
+commit_all_files original
+git -C "$resolved_merge" checkout -qb branch
+commit_all_files ours
+git -C "$resolved_merge" checkout -q main
+commit_all_files theirs
+git -C "$resolved_merge" checkout -q branch
+git -C "$resolved_merge" -c user.name=t -c user.email=t@example.invalid merge main >/dev/null || true
+commit_all_files resolved-by-hand
+base_sha="$(git -C "$resolved_merge" rev-parse main)"
+
+clone="$work/resolved-merge-clone"
+git clone -q --no-checkout --filter=blob:none "file://$resolved_merge" "$clone"
+for conflict_input in 'origin/main~1' 'origin/main' 'origin/branch~1'; do
+  git -C "$clone" checkout -q --detach "$conflict_input"
+done
+git -C "$clone" update-ref --no-deref HEAD origin/branch
+scan "$work/bin:$PATH"
+git -C "$resolved_merge" log -p --remerge-diff "$base_sha..HEAD" >"$work/whole-history"
+if [[ $status != 0 ]] || ! grep -qFx '+resolved-by-hand 100' "$work/history-read" || ! cmp -s "$work/whole-history" "$work/history-read"; then
+  printf 'a partial clone without the files of a resolved merge: want exit 0 and the whole history read, got %s\n%s\n' "$status" "$output" >&2
+  exit 1
+fi
 echo 'ok: a partial clone is read in whole, or fails with the fix'

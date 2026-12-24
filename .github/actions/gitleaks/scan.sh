@@ -144,6 +144,7 @@ if [[ -n "${REPORT_FORMAT// /}" || -n "${REPORT_PATH// /}" ]]; then
   require_within_workspace "$report_parent" 'report path' "$REPORT_PATH"
 fi
 
+commits=''
 args=("$SCAN_MODE" "$PATH_TO_SCAN")
 if [[ "$SCAN_MODE" == git ]]; then
   if [[ -z "${LOG_OPTS// /}" ]]; then
@@ -192,6 +193,33 @@ if [[ "$SCAN_MODE" == git && "${RUNNER_OS:-}" != Windows ]]; then
   chmod +x -- "$scratch/bin/git"
   scan=(env "PATH=$scratch/bin:$PATH" "REAL_GIT=$(command -v git)" "GIT_LOG_STATUS_FILE=$scratch/git-log-status" "${scan[@]}")
 fi
+
+git_log_errors="$scratch/git-log-status.stderr"
+print_git_log_errors() {
+  [[ -s "$git_log_errors" ]] || return 0
+  tr '\r' '\n' <"$git_log_errors" | sed -e 's/##\[/## [/g' -e 's/^/[git] /' >&2
+}
+partial_clone_fix=''
+if [[ "$SCAN_MODE" == git ]] && git -C "$resolved_scan" config --get-regexp '^remote\..*\.partialclonefilter$' >/dev/null; then
+  partial_clone_fix="This is a partial clone, so git downloads old file contents during the scan. Fix: run the download-full-history action with full-blobs: 'true' before this scan."
+fi
+fail_unread_history() {
+  local fix='Fix: run it again on a fresh checkout. If that fails too, run git fsck in a full clone.'
+  echo "::error::gitleaks did not read the whole history (git log exit $1), so the scan proves nothing. ${partial_clone_fix:-$fix} Not a fix: narrowing log-opts or skipping the scan."
+  exit 2
+}
+if [[ -n "$commits" && -n "$partial_clone_fix" ]]; then
+  # --remerge-diff asks the remote for files that only its own merge holds, and that refusal also loses the real files of the same request:
+  # https://github.com/git/git/blob/v2.53.0/promisor-remote.c#L285-L303
+  download_status=0
+  timeout --kill-after=10s "$TIME_LIMIT" git -C "$resolved_scan" \
+    log --merges -m -p --no-renames --format= "$commits" >/dev/null 2>"$git_log_errors" || download_status=$?
+  if ((download_status != 0)); then
+    print_git_log_errors
+    fail_unread_history "$download_status"
+  fi
+fi
+
 status=0
 if [[ "$REPORT_ONLY" == true ]]; then
   "${scan[@]}" >"$scratch/log" 2>&1 || status=$?
@@ -200,14 +228,7 @@ else
   "${scan[@]}" || status=$?
 fi
 
-git_log_errors="$scratch/git-log-status.stderr"
-if [[ -s "$git_log_errors" ]]; then
-  tr '\r' '\n' <"$git_log_errors" | sed -e 's/##\[/## [/g' -e 's/^/[git] /' >&2
-fi
-partial_clone_fix=''
-if [[ "$SCAN_MODE" == git ]] && git -C "$resolved_scan" config --get-regexp '^remote\..*\.partialclonefilter$' >/dev/null; then
-  partial_clone_fix="This is a partial clone, so git downloads old file contents during the scan. Fix: run the download-full-history action with full-blobs: 'true' before this scan."
-fi
+print_git_log_errors
 
 if ((status == 124)); then
   scanned="$PATH_TO_SCAN"
@@ -228,11 +249,7 @@ fi
 if [[ "$watch_git" == true && ("$status" == 0 || "$REPORT_ONLY" == true) ]]; then
   git_status=unknown
   if [[ -s "$scratch/git-log-status" ]]; then git_status="$(<"$scratch/git-log-status")"; fi
-  if [[ "$git_status" != 0 ]]; then
-    fix='Fix: run it again on a fresh checkout. If that fails too, run git fsck in a full clone.'
-    echo "::error::gitleaks did not read the whole history (git log exit $git_status), so the scan proves nothing. ${partial_clone_fix:-$fix} Not a fix: narrowing log-opts or skipping the scan."
-    exit 2
-  fi
+  if [[ "$git_status" != 0 ]]; then fail_unread_history "$git_status"; fi
 fi
 
 if [[ -n "${REPORT_PATH// /}" ]]; then
