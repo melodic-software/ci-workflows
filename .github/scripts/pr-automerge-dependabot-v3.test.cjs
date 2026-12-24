@@ -117,6 +117,7 @@ const v3PolicyText = ({ ecosystems, reviewOnly } = {}) =>
   });
 
 const aiVerdictComment = ({
+  sha = HEAD,
   outcome = "pass",
   code = "pass",
   codeFindings = "0",
@@ -128,7 +129,7 @@ const aiVerdictComment = ({
   user: { login: "github-actions[bot]" },
   body: [
     "<!-- automation-review-pull-request -->",
-    `<!-- automation-review-pull-request:v1 sha=${HEAD} outcome=${outcome} code=${code} code_findings=${codeFindings} code_provenance=${codeProvenance} security=${security} security_findings=${securityFindings} security_provenance=${securityProvenance} -->`,
+    `<!-- automation-review-pull-request:v1 sha=${sha} outcome=${outcome} code=${code} code_findings=${codeFindings} code_provenance=${codeProvenance} security=${security} security_findings=${securityFindings} security_provenance=${securityProvenance} -->`,
     "### Review PR",
   ].join("\n"),
 });
@@ -369,6 +370,12 @@ test("v3 AI verdict rejects findings, hold outcome and degraded provenance altho
     review: {},
   });
   assert.equal(mixed.armCalls.length, 0, "mixed clean+dirty verdicts must not arm");
+  const earlierCommit = await runGate({
+    updates: [communityUpdate],
+    comments: [aiVerdictComment({ sha: "f".repeat(40), outcome: "fail", codeFindings: "1" })],
+    review: {},
+  });
+  assert.equal(earlierCommit.armCalls.length, 1, "a verdict on an earlier commit does not count");
 });
 
 test("v3 fails closed on 0.x updates with missing or unrecognized updateType", async () => {
@@ -416,7 +423,8 @@ test("runReviewEvent arms a gated community Dependabot PR after AI review comple
   const github = {
     rest: {
       pulls: {
-        get: async () => ({ data: pr }),
+        list: async () => ({ data: [{ ...pr, number: 41, head: { sha: BASE, ref: "x" } }, pr] }),
+        get: async () => assert.fail("the listed pull request is used"),
         listCommits: Symbol("listCommits"),
         merge: async (params) => {
           mergeCalls.push(params);
@@ -448,9 +456,10 @@ test("runReviewEvent arms a gated community Dependabot PR after AI review comple
       payload: {
         workflow_run: {
           conclusion: "success",
-          head_branch: pr.head.ref,
-          head_sha: HEAD,
-          pull_requests: [{ number: 42 }],
+          display_title: `Dependabot review ${HEAD}`,
+          head_branch: "main",
+          head_sha: "d".repeat(40),
+          pull_requests: [],
         },
       },
     },

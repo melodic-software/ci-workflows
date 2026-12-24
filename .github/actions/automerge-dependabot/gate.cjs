@@ -742,11 +742,15 @@ async function resolveTargetPullRequest({ github, context, env }) {
       state: "open",
       per_page: 100,
     });
+    const reviewedSha = String(workflowRun.display_title ?? "").replace(
+      DEPENDABOT_REVIEW_TITLE,
+      "",
+    );
     return (
       pulls.find(
         (candidate) =>
           candidate.user?.id === DEPENDABOT_ID &&
-          (candidate.head?.sha === workflowRun.head_sha ||
+          ([workflowRun.head_sha, reviewedSha].includes(candidate.head?.sha) ||
             candidate.head?.ref === workflowRun.head_branch),
       ) ?? null
     );

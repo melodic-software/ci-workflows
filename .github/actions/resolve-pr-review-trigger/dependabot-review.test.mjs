@@ -183,6 +183,14 @@ test("one head commit gets one review, also when that review failed", async () =
   for (const scenario of [
     { runs: [reviewRun(HEAD, RUN_ID), reviewRun(HEAD, RUN_ID + 1)] },
     { comments: [{ user: { login: "someone" }, body: VERDICT }] },
+    {
+      comments: [
+        {
+          user: { login: "github-actions[bot]" },
+          body: VERDICT.replace(HEAD, "f".repeat(40)),
+        },
+      ],
+    },
   ]) {
     assert.equal(await reasonOf(scenario), "dependabot-review");
   }
