@@ -1,0 +1,197 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { test } from "node:test";
+
+import { DAILY_HEAD_LIMIT } from "./dependabot-review.mjs";
+import { resolveReviewTrigger } from "./resolve.mjs";
+
+const require = createRequire(import.meta.url);
+const { DEPENDABOT_ID, WEB_FLOW_ID } = require("../automerge-dependabot/gate.cjs");
+
+const REPO = "melodic-software/example";
+const REPO_ID = 7;
+const HEAD = "a".repeat(40);
+const RUN_ID = 5000;
+const NOW = Date.parse("2026-12-23T12:00:00Z");
+const DEPENDENCY = "actions/setup-dotnet";
+const BRANCH = `dependabot/github_actions/${DEPENDENCY}-7`;
+const VERDICT = `<!-- automation-review-pull-request -->
+<!-- automation-review-pull-request:v1 sha=${HEAD} outcome=fail code=fail -->`;
+const tier = (autoMergeUpdates, ecosystems = {}) => ({
+  autoMergeUpdates,
+  majorGate: "ai-review",
+  ecosystems,
+});
+const POLICY = JSON.stringify({
+  trustTiers: {
+    own: tier(["patch", "minor"]),
+    platform: tier(["patch", "minor"], { "github-actions": ["actions/*"] }),
+    ecosystem: tier(["patch", "minor"]),
+    community: { ...tier([]), nonMajorGate: "ai-review" },
+  },
+  autoMerge: { ecosystems: ["github-actions"], reviewOnly: [] },
+});
+
+const commitTo = (to, type, author = DEPENDABOT_ID) => ({
+  sha: HEAD,
+  author: { id: author },
+  committer: { id: WEB_FLOW_ID },
+  commit: {
+    message: `build: bump ${DEPENDENCY} from 6.0.0 to ${to}
+
+Bumps [${DEPENDENCY}](https://github.com/${DEPENDENCY}) from 6.0.0 to ${to}.
+
+---
+updated-dependencies:
+- dependency-name: ${DEPENDENCY}
+  dependency-version: ${to}
+  dependency-type: direct:production
+  update-type: version-update:semver-${type}
+...
+
+Signed-off-by: dependabot[bot] <support@github.com>`,
+    verification: { verified: true, reason: "valid" },
+  },
+});
+const pull = (overrides = {}) => ({
+  number: 42,
+  state: "open",
+  draft: false,
+  labels: [],
+  title: `build: bump ${DEPENDENCY} from 6.0.0 to 7.0.0`,
+  body: "",
+  user: { id: DEPENDABOT_ID },
+  head: { sha: HEAD, ref: BRANCH, repo: { full_name: REPO, id: REPO_ID } },
+  base: { ref: "main", sha: "b".repeat(40), repo: { default_branch: "main" } },
+  ...overrides,
+});
+const reviewRun = (sha, id = RUN_ID - 1) => ({
+  id,
+  display_title: `Dependabot review ${sha}`,
+});
+const otherRuns = (count) =>
+  Array.from({ length: count }, (_, index) =>
+    reviewRun(index.toString(16).padStart(40, "0"), index + 1),
+  );
+
+async function resolve({
+  pr = pull(),
+  commits = [commitTo("7.0.0", "major")],
+  comments = [],
+  runs = [],
+  total = runs.length,
+  run = {},
+  policyText = POLICY,
+} = {}) {
+  const routes = [];
+  const request = async (route) => {
+    routes.push(decodeURIComponent(route));
+    const body = [
+      [/\/pulls\?/u, [pr]],
+      [/\/commits\?/u, commits],
+      [/\/comments\?/u, comments],
+      [/\/runs\?/u, { total_count: total, workflow_runs: runs }],
+    ].find(([pattern]) => pattern.test(route))[1];
+    if (body instanceof Error) throw body;
+    return { json: async () => body };
+  };
+  const decision = await resolveReviewTrigger(
+    {
+      eventName: "workflow_run",
+      repository: REPO,
+      repositoryId: String(REPO_ID),
+      payload: {
+        workflow_run: {
+          event: "pull_request",
+          actor: { id: DEPENDABOT_ID },
+          head_branch: BRANCH,
+          head_sha: HEAD,
+          ...run,
+        },
+      },
+      policyText,
+      runId: RUN_ID,
+      now: NOW,
+    },
+    request,
+  );
+  return { decision, routes };
+}
+const reasonOf = async (scenario) => (await resolve(scenario)).decision.reason;
+
+test("a Dependabot update that the policy sends to an AI review gets one at its head", async () => {
+  const { decision, routes } = await resolve();
+  assert.deepEqual(decision, {
+    proceed: true,
+    reason: "dependabot-review",
+    prNumber: "42",
+    headSha: HEAD,
+  });
+  assert.ok(routes[0].endsWith(`&head=melodic-software:${BRANCH}`));
+  assert.ok(routes.at(-1).includes("created=>=2026-12-22T12:00:00Z"));
+});
+
+test("an update that merges without a review, or that the gate refuses, starts none", async () => {
+  const minor = [commitTo("6.1.0", "minor")];
+  const title = `build: bump ${DEPENDENCY} from 6.0.0 to 6.1.0`;
+  for (const scenario of [
+    { pr: pull({ title }), commits: minor },
+    { commits: [commitTo("7.0.0", "major", 1)] },
+    { commits: [{ ...commitTo("7.0.0", "major"), commit: { message: "x" } }] },
+  ]) {
+    assert.equal(await reasonOf(scenario), "dependabot-needs-no-review");
+  }
+});
+
+test("only the current head of an open, unheld Dependabot pull request into the default branch counts", async () => {
+  const none = "no-current-dependabot-pull-request";
+  const head = pull().head;
+  for (const [scenario, reason] of [
+    [{ run: { event: "workflow_dispatch" } }, "not-a-dependabot-push"],
+    [{ run: { actor: { id: 1 } } }, "not-a-dependabot-push"],
+    [{ pr: pull({ user: { id: 1 } }) }, none],
+    [{ pr: pull({ head: { ...head, sha: "c".repeat(40) } }) }, none],
+    [{ pr: pull({ base: { ...pull().base, ref: "release" } }) }, none],
+    [{ pr: pull({ draft: true }) }, "draft-pr"],
+    [{ pr: pull({ labels: [{ name: "do-not-merge" }] }) }, "hold-label-present"],
+    [
+      { pr: pull({ head: { ...head, repo: { full_name: "fork/x", id: 9 } } }) },
+      "cross-repository-pr",
+    ],
+  ]) {
+    assert.equal(await reasonOf(scenario), reason);
+  }
+});
+
+test("one head commit gets one review, also when that review failed", async () => {
+  for (const login of ["github-actions[bot]", "melodic-automation-lanes[bot]"]) {
+    const comments = [{ user: { login }, body: VERDICT }];
+    assert.equal(await reasonOf({ comments }), "already-reviewed", login);
+  }
+  assert.equal(await reasonOf({ runs: [reviewRun(HEAD)] }), "already-started");
+  for (const scenario of [
+    { runs: [reviewRun(HEAD, RUN_ID), reviewRun(HEAD, RUN_ID + 1)] },
+    { comments: [{ user: { login: "someone" }, body: VERDICT }] },
+  ]) {
+    assert.equal(await reasonOf(scenario), "dependabot-review");
+  }
+});
+
+test("the daily limit stops the review and says so", async (t) => {
+  const lines = [];
+  t.mock.method(process.stdout, "write", (line) => lines.push(line) > 0);
+  const below = await reasonOf({ runs: otherRuns(DAILY_HEAD_LIMIT - 1) });
+  assert.equal(below, "dependabot-review");
+  assert.deepEqual(lines, []);
+  const full = await reasonOf({ runs: otherRuns(DAILY_HEAD_LIMIT) });
+  const unlisted = await reasonOf({ runs: otherRuns(1), total: 101 });
+  t.mock.restoreAll();
+  assert.deepEqual([full, unlisted], ["daily-limit", "daily-limit"]);
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /^::warning::No review of a{40}: /u);
+});
+
+test("data that cannot be read starts no review", async () => {
+  await assert.rejects(resolve({ comments: new Error("HTTP 502") }), /502/u);
+  await assert.rejects(resolve({ policyText: "{}" }), /Dependabot policy: /u);
+});

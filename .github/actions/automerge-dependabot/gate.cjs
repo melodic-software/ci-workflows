@@ -20,6 +20,7 @@ const PACKAGE_ECOSYSTEMS = new Set([
 ]);
 const UPDATE_TYPES = new Set(["version-update:semver-patch", "version-update:semver-minor"]);
 const LANE_AUTHOR = "github-actions[bot]";
+const VERDICT_AUTHORS = new Set([LANE_AUTHOR, "melodic-automation-lanes[bot]"]);
 const AUTOMATION_VERDICT_MARKER = "<!-- automation-review-pull-request -->";
 const AUTOMATION_VERDICT_META_RE = /^<!-- automation-review-pull-request:v1 ([^\n]+) -->$/u;
 const PRE_AI_PROVENANCES = new Set(["automation-off-deterministic", "degraded-deterministic"]);
@@ -301,14 +302,16 @@ function isCleanVerdictMeta(meta) {
   return true;
 }
 
+function readAiVerdicts(comments, headSha) {
+  if (!Array.isArray(comments) || !headSha) return [];
+  return comments
+    .filter((comment) => VERDICT_AUTHORS.has(comment?.user?.login))
+    .map((comment) => parseAutomationVerdictMeta(headSha, comment.body))
+    .filter(Boolean);
+}
+
 function hasCleanAiVerdict(comments, headSha) {
-  if (!Array.isArray(comments) || !headSha) return false;
-  const verdicts = [];
-  for (const comment of comments) {
-    if (comment?.user?.login !== LANE_AUTHOR) continue;
-    const meta = parseAutomationVerdictMeta(headSha, comment.body);
-    if (meta) verdicts.push(meta);
-  }
+  const verdicts = readAiVerdicts(comments, headSha);
   return verdicts.length > 0 && verdicts.every(isCleanVerdictMeta);
 }
 
@@ -789,6 +792,7 @@ module.exports = {
   listPrCommits,
   normalizePolicyEcosystem,
   parseCommitMetadata,
+  readAiVerdicts,
   readBasePolicy,
   readStandardsPolicy,
   resolvePolicyInputs,

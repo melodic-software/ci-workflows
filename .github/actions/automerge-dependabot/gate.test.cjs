@@ -3,7 +3,13 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 
-const { DEPENDABOT_ID, WEB_FLOW_ID, gateFailure, parseCommitMetadata } = require("./gate.cjs");
+const {
+  DEPENDABOT_ID,
+  WEB_FLOW_ID,
+  gateFailure,
+  hasCleanAiVerdict,
+  parseCommitMetadata,
+} = require("./gate.cjs");
 
 const HEAD = "a".repeat(40);
 const metadata = (type, ...updates) => `
@@ -93,3 +99,20 @@ for (const [label, body] of [
     assert.match(await gate(body), /table and Updates lines|metadata does not/u);
   });
 }
+
+test("a clean verdict counts from the two review publishers and from nobody else", () => {
+  const body = `<!-- automation-review-pull-request -->
+<!-- automation-review-pull-request:v1 sha=${HEAD} outcome=pass code=pass security=pass code_findings=0 security_findings=0 -->`;
+  const from = (login, text = body) => ({ user: { login }, body: text });
+  const failed = body.replace("outcome=pass", "outcome=fail");
+  for (const [comments, clean] of [
+    [[from("github-actions[bot]")], true],
+    [[from("melodic-automation-lanes[bot]")], true],
+    [[from("melodic-automation-lanes")], false],
+    [[from("melodic-standards-sync[bot]")], false],
+    [[from("someone")], false],
+    [[from("github-actions[bot]"), from("melodic-automation-lanes[bot]", failed)], false],
+  ]) {
+    assert.equal(hasCleanAiVerdict(comments, HEAD), clean, comments.at(-1).user.login);
+  }
+});

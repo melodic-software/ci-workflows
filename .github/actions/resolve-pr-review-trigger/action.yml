@@ -5,6 +5,10 @@ description: >-
   author who is an organization member or on the trusted-actor list, and any other
   sender on that list) and
   resolve the target pull request number and 40-hex head SHA for workflow_dispatch.
+  On `workflow_run` of the requested checks of a Dependabot push, the update is reviewed when the
+  shared Dependabot policy sends it to an AI review: once per head commit, and for at most 30
+  Dependabot commits per repository in 24 hours. The caller must set
+  `run-name` to `Dependabot review <head SHA>` for that event, because the count reads it.
   A standards sync pull request is not reviewed unless the repository's base commit
   has `.github/standards-sync-review-exempt.json` with `{"exemptPathsPattern": "<pattern>"}`,
   a non-empty string that JavaScript accepts as `new RegExp(pattern, "u")`. It is then
@@ -13,7 +17,7 @@ description: >-
 
 inputs:
   event-name:
-    description: GitHub Actions event name (`pull_request`, `pull_request_target`, or `workflow_dispatch`).
+    description: GitHub Actions event name (`pull_request`, `pull_request_target`, `workflow_run`, or `workflow_dispatch`).
     required: true
   verify-proceed:
     description: Output of `verify-trigger` (`true` on verified `workflow_dispatch`).
@@ -28,7 +32,7 @@ inputs:
     required: false
     default: ''
   token:
-    description: GitHub token with `pull-requests:read` to resolve head SHA on `workflow_dispatch` and list changed files. In a private repository, reading `.github/standards-sync-review-exempt.json` also needs `contents:read`.
+    description: GitHub token with `pull-requests:read` to resolve head SHA on `workflow_dispatch` and list changed files. In a private repository, reading `.github/standards-sync-review-exempt.json` also needs `contents:read`. `workflow_run` also needs `actions:read`.
     required: false
     default: ${{ github.token }}
 

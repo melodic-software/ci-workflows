@@ -9,8 +9,10 @@ import {
   loadTrustedList,
   trustedListPath,
 } from "../check-trusted-trigger/trusted-actors.mjs";
+import { resolveDependabotReview } from "./dependabot-review.mjs";
 import { standardsSyncNeedsReview } from "./standards-sync-review.mjs";
 
+const STANDARDS_POLICY_PATH = "components/dependabot-policy/policy.json";
 const KERNEL_DOMAIN_VALUES_REL = path.join(
   "packages",
   "automation-core",
@@ -228,6 +230,19 @@ export function evaluateReviewTrigger(options) {
 }
 
 export async function resolveReviewTrigger(options, request) {
+  if (options.eventName === "workflow_run") {
+    const { repository, repositoryId } = options;
+    return resolveDependabotReview({
+      ...options,
+      request,
+      validate: (pr) =>
+        validateDispatchedPullRequest(pr, {
+          repository,
+          repositoryId,
+          prNumber: pr.number,
+        }),
+    });
+  }
   const decision = evaluateReviewTrigger(options);
   const { eventName, repository, payload } = options;
   if (
@@ -287,6 +302,11 @@ function writeStopOutputs(reason, outputFile) {
   );
 }
 
+const readPolicyText = (eventName, env) =>
+  eventName === "workflow_run"
+    ? readFileSync(path.join(env.STANDARDS_DIR, STANDARDS_POLICY_PATH), "utf8")
+    : "";
+
 const readTrustedIds = (eventName, env) =>
   eventName === "workflow_dispatch" ? new Set() : loadTrustedList(trustedListPath(env)).ids;
 
@@ -321,6 +341,8 @@ export async function main(env = process.env) {
       inputHeadSha: env.INPUT_HEAD_SHA || "",
       payload,
       trustedIds: readTrustedIds(eventName, env),
+      policyText: readPolicyText(eventName, env),
+      runId: Number(env.GITHUB_RUN_ID),
     },
     request,
   );

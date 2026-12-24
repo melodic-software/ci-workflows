@@ -727,6 +727,8 @@ export async function publishPrVerdict({ github, context, core, env = process.en
       ? `skip (reason: ${secSkipReason})`
       : `${secVerdict} (${reduced.securityFindingsCount ?? "unknown"} finding(s)${provenanceSuffix(secProvenance)})`;
 
+  const isDependabotUpdate =
+    Boolean(env.DEPENDABOT_TIER) && env.DEPENDABOT_TIER !== "not-dependabot";
   const summaryInput = {
     stageId: `review-pull-request (PR #${env.PR_NUMBER})`,
     status: stageStatus,
@@ -740,10 +742,9 @@ export async function publishPrVerdict({ github, context, core, env = process.en
       headSha: (env.HEAD_SHA || "").slice(0, 7),
       diffCoverage: `${env.COVERAGE_MODE || "full"} (${env.PARTITION_COUNT || "1"} partition(s))`,
       mergeRisk: `${env.RISK_TIER || "unknown"} (${env.RISK_SCORE || "0"}/100, escalated=${env.RISK_ESC || "false"})`,
-      dependabotTier:
-        env.DEPENDABOT_TIER && env.DEPENDABOT_TIER !== "not-dependabot"
-          ? `${env.DEPENDABOT_TIER}${env.DEPENDABOT_REASONS ? ` (${env.DEPENDABOT_REASONS})` : ""}`
-          : "n/a",
+      dependabotTier: isDependabotUpdate
+        ? `${env.DEPENDABOT_TIER}${env.DEPENDABOT_REASONS ? ` (${env.DEPENDABOT_REASONS})` : ""}`
+        : "n/a",
       codeReview: codeMetric,
       securityReview: secMetric,
       specVerify: `${specStatus} (verifyHold=${verifyHold}${provenanceSuffix(specProvenance)})`,
@@ -778,6 +779,7 @@ export async function publishPrVerdict({ github, context, core, env = process.en
       const headRef = String(env.HEAD_REF || context?.payload?.pull_request?.head?.ref || "");
       if (
         existing ||
+        isDependabotUpdate ||
         headRef.startsWith("version-bump/") ||
         outcome !== "pass" ||
         summaryFindings.length > 0 ||
