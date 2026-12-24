@@ -119,6 +119,10 @@ test("the change that adds the first local overlay is checked, and its entry wai
   assert.equal(wrong.status, 1);
   assert.match(wrong.log, /has no block-style step with id "nope"/u);
 
+  const full = add(FULL_CONFIG);
+  assert.equal(full.status, 1);
+  assert.match(full.log, /found disallowed rule "[\w-]+"\. Fix: delete that rule/u);
+
   const right = add(STEP_OVERLAY);
   assert.equal(right.status, 0, right.log);
   assert.match(right.log, /release\.yml#token: not applied, because /u);

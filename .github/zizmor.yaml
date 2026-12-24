@@ -5,4 +5,5 @@ rules:
       - pr-automerge-dependabot-queue.yml
   github-app:
     ignore:
-      - sync-standards.yml:145
+      # outside-limit: the attestation compares every repository of the installation, and GitHub lists only those that the token can reach: https://docs.github.com/en/rest/apps/installations#list-repositories-accessible-to-the-app-installation
+      - sync-standards.yml#attest.token

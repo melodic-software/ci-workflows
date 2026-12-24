@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 const ALLOWED_OVERLAY_RULES = new Set(["dangerous-triggers", "github-app"]);
+const LOCAL_OVERLAY_NAME = "zizmor-local.yaml";
 const WORKFLOW_LOCATION = /^[\w.-]+\.ya?ml(?::\d+){0,2}$/u;
 const LINE_ENTRY = /^[\w.-]+\.ya?ml:\d+$/u;
 const STEP_ENTRY =
@@ -81,7 +82,7 @@ export function listOverlayEntries(overlayText, { strictRules = true } = {}) {
       inIgnoreList = false;
       if (strictRules && !ALLOWED_OVERLAY_RULES.has(currentRule)) {
         throw new Error(
-          `zizmor overlay may only extend ${[...ALLOWED_OVERLAY_RULES].join(", ")}; found disallowed rule "${currentRule}".`,
+          `zizmor overlay may only extend ${[...ALLOWED_OVERLAY_RULES].join(", ")}; found disallowed rule "${currentRule}". Fix: delete that rule from the overlay; the shared rules live in .github/zizmor.yaml of melodic-software/standards. Copying the shared configuration here is not a fix.`,
         );
       }
       continue;
@@ -156,11 +157,11 @@ function isOverlaySubset(candidateMap, allowedBaseMap) {
   return true;
 }
 
-function parseHeadOverlay(headOverlayText, strictRules) {
+function parseHeadOverlay(headOverlayText, { strictRules, headMayBeFullConfig }) {
   if (!strictRules || headOverlayText === null || headOverlayText === undefined) {
     return null;
   }
-  if (isFullZizmorConfig(headOverlayText)) {
+  if (headMayBeFullConfig && isFullZizmorConfig(headOverlayText)) {
     return new Map();
   }
   return parseOverlayAllowedRules(headOverlayText, { strictRules: true });
@@ -427,11 +428,12 @@ export function mergeZizmorConfigs(baseText, overlayText, options = {}) {
     baseName = "base zizmor config",
     strictRules = true,
     headOverlayText = null,
+    headMayBeFullConfig = true,
     workflowsDirectory = path.join(".github", "workflows"),
   } = options;
   const normalizedBase = baseText.endsWith("\n") ? baseText : `${baseText}\n`;
   const lines = normalizedBase.split("\n");
-  const headAllowed = parseHeadOverlay(headOverlayText, strictRules);
+  const headAllowed = parseHeadOverlay(headOverlayText, { strictRules, headMayBeFullConfig });
   for (const entries of headAllowed?.values() ?? []) {
     pinToLines(entries, null, workflowsDirectory);
   }
@@ -530,6 +532,7 @@ async function main(argv) {
     {
       strictRules: !values["allow-full-config"],
       headOverlayText: headOverlay ? await readIfPresent(headOverlay, "") : null,
+      headMayBeFullConfig: path.basename(headOverlay ?? "") !== LOCAL_OVERLAY_NAME,
       baseName: values.base,
       workflowsDirectory: checkedOutOverlay
         ? workflowsDirectoryBeside(checkedOutOverlay)
