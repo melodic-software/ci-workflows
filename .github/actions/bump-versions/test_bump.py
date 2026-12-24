@@ -464,6 +464,72 @@ class RegexPinTest(unittest.TestCase):
             )
 
 
+class InstallCommandPinTest(unittest.TestCase):
+    COMMAND = "Install-PSResource PSScriptAnalyzer -Version {} -TrustRepository\n"
+
+    def bump_to(self, version: str, text: str) -> str:
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp, "install.ps1")
+            file.write_text(text, encoding="utf-8")
+            tool = {
+                **THIRD,
+                "source": {"type": "psgallery", "package": "PSScriptAnalyzer"},
+                "file": str(file),
+                "version": {
+                    "regex": "Install-PSResource PSScriptAnalyzer"
+                    " -Version ([0-9.]+) -TrustRepository$"
+                },
+            }
+            try:
+                with mock.patch.object(bump.Verifier, "registry"):
+                    edits, _ = bump.planned_edits(
+                        tool, bump.Release(version, version, NOW), Path(tmp), POLICY
+                    )
+                pins.rewrite(edits)
+            except bump.BumpError:
+                self.assertEqual(file.read_text(encoding="utf-8"), text)
+                raise
+            return file.read_text(encoding="utf-8")
+
+    def test_a_release_moves_the_version_in_the_command(self) -> None:
+        self.assertEqual(
+            self.bump_to("1.26.0", self.COMMAND.format("1.0.0")),
+            self.COMMAND.format("1.26.0"),
+        )
+
+    def test_a_version_with_text_after_it_is_never_written(self) -> None:
+        for version in (
+            "1.26.0; rm -rf x",
+            "1.26.0 extra",
+            "1.26.0\n",
+            '1.26.0" -Fix "',
+            "\uff11.26.0",
+        ):
+            with (
+                self.subTest(version=version),
+                self.assertRaisesRegex(bump.BumpError, "not a plain version"),
+            ):
+                self.bump_to(version, self.COMMAND.format("1.0.0"))
+
+    def test_a_build_suffix_the_pattern_cannot_hold_is_not_written(self) -> None:
+        with self.assertRaisesRegex(bump.BumpError, "would not read back"):
+            self.bump_to("1.26.0+8", self.COMMAND.format("1.0.0"))
+
+    def test_a_command_changed_elsewhere_is_not_bumped(self) -> None:
+        for text in (
+            self.COMMAND.format("1.0.0 -Reinstall"),
+            self.COMMAND.format("1.0.0; rm -rf x"),
+            self.COMMAND.format("1.0.0").replace("PSScriptAnalyzer", "Other"),
+        ):
+            with (
+                self.subTest(text=text),
+                self.assertRaisesRegex(
+                    bump.BumpError, r"PSScriptAnalyzer.*\(0 found\)"
+                ),
+            ):
+                self.bump_to("1.26.0", text)
+
+
 class ManifestPatternTest(unittest.TestCase):
     def digest(self, spec: dict[str, str], value: str) -> str:
         rel = bump.Release("1.2.0", "v1.2.0", NOW)

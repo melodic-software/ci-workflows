@@ -1,14 +1,1 @@
-enabled: true
-globs: ["*.ps1", "*.psm1", "*.psd1"]
-project-discovery: []
-build-cmd: null
-test-cmd: "pwsh -NoProfile -File .github/scripts/Invoke-CompositeRunPssa.test.ps1"
-check-cmd: "pwsh -NoProfile -File .github/actions/psscriptanalyzer/Invoke-Pssa.ps1"
-fix-cmd: "pwsh -NoProfile -File .github/actions/psscriptanalyzer/Invoke-Pssa.ps1 -Fix"
-code-fix-cmd: null
-opt-in: "PSScriptAnalyzerSettings.psd1 at the repository root"
-install-hint: "pwsh 7.4 or later; Install-PSResource PSScriptAnalyzer -Version 1.25.0 -TrustRepository (the version CI pins); yq (mikefarah) for the composite test"
-tool-pin:
-  PSScriptAnalyzer: "1.25.0"
-gates: []
-notes: "Pin: .github/actions/psscriptanalyzer/action.yml. CI runs pwsh -File without -NoProfile on a runner with no profile; -NoProfile keeps a local profile out. The check-cmd analyzes every tracked *.ps1, *.psm1 and *.psd1, not only the changed files, as CI does. The fix-cmd applies the indentation, whitespace and brace rules only, then runs the check. Invoke-Pssa.ps1 exits 0 with a warning when PSScriptAnalyzer 1.25.0 is not installed: read its output, a skip is not a pass, or pass -RequireAnalyzer to fail instead. Glob gaps: CI's powershell filter also fires on any .github/** change and on fixtures/composite-action/** (pr-require-checks.yml), which the test reads; these globs select only PowerShell files."
+test-cmd: "pwsh -NoProfile -File .github/scripts/Invoke-CompositeRunPssa.test.ps1 && pwsh -NoProfile -File .github/scripts/Invoke-PssaFix.test.ps1"
