@@ -298,6 +298,10 @@ for case in '200000 100000=2' '150000 100000=2' '100000 100000=1' '800000 100000
   grep -F "across $expected process(es)" <<<"$ACTION_OUTPUT" >/dev/null
 done
 run_action 0 SHELLCHECK_JOBS='' SHELLCHECK_CPU_MAX_FILE="$temporary_directory/missing"
+if [[ "$ACTION_OUTPUT" == *"$temporary_directory/missing"* ]]; then
+  printf 'FAIL: a missing cpu.max prints an error line\n%s\n' "$ACTION_OUTPUT" >&2
+  exit 1
+fi
 grep -F "across $unquoted_jobs process(es)" <<<"$ACTION_OUTPUT" >/dev/null
 run_action 0 SHELLCHECK_JOBS='' SHELLCHECK_CPU_MAX_FILE="$temporary_directory/missing" \
   OMP_NUM_THREADS=64 OMP_THREAD_LIMIT=1
