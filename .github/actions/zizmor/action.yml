@@ -30,8 +30,8 @@ inputs:
       must be passed as dedicated inputs. When the GitHub API is out, the offline
       rerun passes with an error line naming the audits that did not run;
       `degraded-fails: true` fails that run instead, for a caller that must have
-      the online audits. pr-audit-workflows.yml and run-checks.yml set it on a
-      pull request from a fork.
+      the online audits. run-checks.yml sets it on a pull request
+      from a fork.
     default: '{}'
 
   install-only:

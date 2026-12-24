@@ -42,27 +42,26 @@ remote() {
 }
 
 caller() {
-  local repository=$1 file=$2 reusable=$3 inputs=$4
+  local repository=$1 file=$2 inputs=$3
   remote "$repository" ".github/workflows/$file" <<YAML
 on: pull_request
 jobs:
   check:
-    uses: melodic-software/ci-workflows/.github/workflows/$reusable@main
+    uses: melodic-software/ci-workflows/.github/workflows/run-checks.yml@main
     with: $inputs
 YAML
 }
 
 remote melodic-software/standards .github/zizmor.yaml <<<$'rules:\n  dependabot-cooldown:\n    config:\n      days: 3'
-caller octo/audit pr-require-checks.yml pr-audit-workflows.yml '{ paths: .github, fail-on-severity: high }'
-caller octo/inline _pr-run-checks.yml run-checks.yml '{ run-zizmor: true }'
-caller octo/inline-paths pr-require-checks.yml run-checks.yml \
+caller octo/inline _pr-run-checks.yml '{ run-zizmor: true }'
+caller octo/inline-paths pr-require-checks.yml \
   "{ run-zizmor: true, options-json: '{\"zizmor-paths\":\"docs\"}' }"
-caller octo/by-default pr-require-checks.yml run-checks.yml '{ runner-role: LIGHT }'
-caller octo/off-in-options pr-require-checks.yml run-checks.yml \
+caller octo/by-default pr-require-checks.yml '{ runner-role: LIGHT }'
+caller octo/off-in-options pr-require-checks.yml \
   "{ run-zizmor: true, options-json: '{\"zizmor\":false}' }"
-caller octo/refused-setting pr-require-checks.yml run-checks.yml '{ runner-role: LIGHT }'
+caller octo/refused-setting pr-require-checks.yml '{ runner-role: LIGHT }'
 remote octo/refused-setting automation.json <<<'{"checks":{"runChecks":{"zizmor":false}}}'
-caller octo/broken-settings pr-require-checks.yml run-checks.yml '{ runner-role: LIGHT }'
+caller octo/broken-settings pr-require-checks.yml '{ runner-role: LIGHT }'
 remote octo/broken-settings automation.json <<<'{nope'
 remote octo/other-owner .github/workflows/pr-require-checks.yml <<'YAML'
 on: pull_request
@@ -73,19 +72,18 @@ jobs:
   own:
     uses: ./.github/workflows/run-checks.yml
 YAML
-caller octo/unknown-input pr-require-checks.yml pr-audit-workflows.yml '{ path: . }'
-caller octo/computed-options pr-require-checks.yml run-checks.yml \
+caller octo/unknown-input pr-require-checks.yml '{ path: . }'
+caller octo/computed-options pr-require-checks.yml \
   "{ run-zizmor: true, options-json: '\${{ vars.OPTIONS }}' }"
 mkdir -- "$work/remotes/octo/inline-paths.git/docs"
-remote octo/audit action.yml <<<'name: Root'
 remote octo/inline action.yml <<<'name: Root'
 
-caller octo/bad-config pr-require-checks.yml pr-audit-workflows.yml '{ paths: . }'
+caller octo/bad-config pr-require-checks.yml '{ runner-role: LIGHT }'
 remote octo/bad-config .github/zizmor.yaml <<<$'rules:\n  dangerous-triggers:\n    disable: true'
 
-caller octo/unread-overlay pr-require-checks.yml pr-audit-workflows.yml '{ paths: . }'
+caller octo/unread-overlay pr-require-checks.yml '{ runner-role: LIGHT }'
 remote octo/unread-overlay .github/zizmor-local.yaml <<<$'rules:\n  dangerous-triggers:\n    disable: true'
-caller octo/base-config pr-require-checks.yml pr-audit-workflows.yml '{ paths: . }'
+caller octo/base-config pr-require-checks.yml '{ runner-role: LIGHT }'
 remote octo/base-config .github/zizmor.yaml <<<$'rules:\n  dependabot-cooldown:\n    config:\n      days: 99'
 remote octo/base-config .github/zizmor-local.yaml <<<$'rules:\n  dangerous-triggers:\n    ignore:\n      - local.yml'
 
@@ -116,17 +114,17 @@ fleet() {
   fleet_from "$action_directory" "$@"
 }
 
-fleet octo/audit octo/inline octo/inline-paths octo/by-default octo/off-in-options octo/refused-setting
-[[ $rc -eq 0 && "$out" == *'callers=5 failed=0'* ]] || fail 'callers of either reusable are found in any workflow file'
-for expected in 'audit .*-- \.github/workflows/pr-require-checks\.yml$' 'inline .*-- \.github/workflows/_pr-run-checks\.yml action\.yml$' 'inline-paths .*-- docs$' 'by-default .*-- \.github/workflows/pr-require-checks\.yml$' 'refused-setting .*-- \.github/workflows/pr-require-checks\.yml$'; do
+fleet octo/inline octo/inline-paths octo/by-default octo/off-in-options octo/refused-setting
+[[ $rc -eq 0 && "$out" == *'callers=4 failed=0'* ]] || fail 'callers are found in any workflow file'
+for expected in 'inline .*-- \.github/workflows/_pr-run-checks\.yml action\.yml$' 'inline-paths .*-- docs$' 'by-default .*-- \.github/workflows/pr-require-checks\.yml$' 'refused-setting .*-- \.github/workflows/pr-require-checks\.yml$'; do
   grep -qE "^$expected" "$work/calls" || fail "the caller's paths, or the reusable's default, reach zizmor: $expected"
 done
 
 [[ "$out" == *'octo/off-in-options calls run-checks.yml with the workflow audit off'* ]] || fail 'a caller that turns the audit off is named'
 ! grep -q '^off-in-options ' "$work/calls" || fail 'a caller that turns the audit off is not audited'
 
-fleet octo/unknown-input octo/audit
-[[ $rc -eq 1 && "$out" == *'octo/unknown-input passes inputs pr-audit-workflows.yml does not declare: path'* ]] ||
+fleet octo/unknown-input octo/inline
+[[ $rc -eq 1 && "$out" == *'octo/unknown-input passes inputs run-checks.yml does not declare: path'* ]] ||
   fail 'an input the reusable does not declare fails its caller'
 [[ $(wc -l <"$work/calls") -eq 1 ]] || fail 'one failed caller does not stop the next'
 

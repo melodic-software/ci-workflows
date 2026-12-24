@@ -91,10 +91,6 @@ workflows:
     '.github/workflows/on-work-implement.yml': []
     '.github/workflows/post-merge-detect-silent-revert.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
-    '.github/workflows/pr-audit-workflows.yml':
-        - 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
-        - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
-        - 'astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951'
     '.github/workflows/pr-automerge-dependabot-fleet.yml':
         - 'actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e'
         - 'actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3'

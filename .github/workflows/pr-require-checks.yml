@@ -110,7 +110,6 @@ jobs:
               .github/actions/_shared/workflow-command.*
               .github/actions/download-standards/**
               .github/workflows/_pr-test-contracts.yml
-              .github/workflows/pr-audit-workflows.yml
               .github/workflows/run-checks.yml
               .github/actions/resolve-run-checks-options/**
             lua:
