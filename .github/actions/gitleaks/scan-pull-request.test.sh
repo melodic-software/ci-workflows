@@ -85,6 +85,28 @@ git -C "$origin" add .gitleaksignore
 git -C "$origin" commit -qm 'name the false alarm'
 check 'a finding named in .gitleaksignore passes' 0
 
+git -C "$origin" checkout -q --detach "$base_sha"
+commit_settings 'token = from-the-other-branch' 'change the settings on another branch'
+other_sha="$(git -C "$origin" rev-parse HEAD)"
+git -C "$origin" checkout -q main
+git -C "$origin" reset -q --hard "$base_sha"
+commit_settings 'token = from-this-branch' 'change the settings on this branch'
+git -C "$origin" merge -q "$other_sha" >/dev/null || true
+commit_settings "token = $secret" 'resolve the conflict with a secret'
+leaking_sha="$(git -C "$origin" rev-parse HEAD)"
+commit_settings 'token = from-the-environment' 'remove the secret'
+check 'a secret that a merge commit adds and a later commit removes fails' 1
+expect_output "in commit $leaking_sha."
+
+git -C "$origin" reset -q --hard "$base_sha"
+printf 'title = "changed"\n' >>"$origin/.gitleaks.toml"
+git -C "$origin" add .gitleaks.toml
+commit_settings "token = $secret" 'add a secret and change the rules'
+leaking_sha="$(git -C "$origin" rev-parse HEAD)"
+check 'a finding under the base rules is named too' 1
+expect_output 'Checking with the settings from before this change'
+expect_output "in commit $leaking_sha."
+
 git -C "$origin" reset -q --hard "$base_sha"
 commit_settings 'token = from-the-environment' 'read the token from the environment'
 check 'a branch rewritten without the secret passes' 0
