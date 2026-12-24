@@ -415,6 +415,18 @@ test("a file that the prepare script adds is read, and only tracked files are ju
   assert.deepEqual(dead, ["`use.sh:3`: ShellCheck `SC2154`"]);
 });
 
+test("a tracked file that the prepare script overwrites is judged as committed", (t) => {
+  const dir = repository(t, {
+    "copy.sh": script("# GENERATED", disable("SC2086"), "true"),
+    "prepare.sh": script(
+      `printf '%s\\n' '#!/usr/bin/env bash' '${disable("SC2086")}' 'true' >"$1/copy.sh"`,
+    ),
+  });
+  const { status, dead, log } = detect(dir, { PREPARE_SCRIPT: "prepare.sh" });
+  assert.equal(status, 0, log);
+  assert.deepEqual(dead, ["`copy.sh:3`: ShellCheck `SC2086`"]);
+});
+
 test("a prepare script that fails or is missing stops the step", (t) => {
   const dir = repository(t, { "prepare.sh": script("exit 3") });
   for (const PREPARE_SCRIPT of ["prepare.sh", "gone.sh"]) {

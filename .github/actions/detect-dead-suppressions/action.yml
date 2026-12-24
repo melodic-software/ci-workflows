@@ -24,8 +24,9 @@ inputs:
       Repository-relative path of a Bash script that adds the files that shell scripts source but the
       repository builds instead of tracking. Without them the report can list a suppression that the
       repository's own check needs. The script runs in the checkout before the scan. Its one argument is
-      the folder that holds the copy of the tracked files. It must not change a tracked file there. The
-      files it adds are read, not judged.
+      the folder that holds the copy of the tracked files. The files it adds are read, not judged. Its
+      changes to tracked files there are discarded, so reported lines match the repository. It can reach
+      the token of its job, so never check out an untrusted ref together with this input.
     default: ''
 
 outputs:

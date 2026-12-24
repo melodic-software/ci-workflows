@@ -36,6 +36,7 @@ if [[ -n "${PREPARE_SCRIPT:-}" ]]; then
     echo "::error::detect-dead-suppressions: the script '${PREPARE_SCRIPT//'%'/%25}' failed; its error is above. Fix the script, or correct its path in dead-suppressions-prepare-script of the workflow that calls maintenance-file-recurring-issues.yml. Removing the input is not a fix: the report could then list suppressions that are needed."
     exit 1
   fi
+  git checkout-index --all --force --prefix="$WORK/tree/"
 fi
 
 node "$here/detect.mjs"
