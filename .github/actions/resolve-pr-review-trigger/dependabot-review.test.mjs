@@ -222,6 +222,14 @@ test("the daily limit stops the review and says so", async (t) => {
   assert.match(lines[0], /^::warning::No review of a{40}: /u);
 });
 
+test("commits that got no review use up no limit", async () => {
+  const runs = otherRuns(DAILY_HEAD_LIMIT).map((run) => ({ ...run, status: "completed" }));
+  const skipped = { name: "Review Pull Request", conclusion: "skipped" };
+  const reviewed = { name: "Review Pull Request / Code Review", conclusion: "success" };
+  assert.equal(await reasonOf({ runs, jobs: [skipped] }), "dependabot-review");
+  assert.equal(await reasonOf({ runs, jobs: [reviewed] }), "daily-limit");
+});
+
 test("runs that somebody else caused, also from a fork branch dependabot/x, use up no limit", async () => {
   const { decision, routes } = await resolve({ runs: otherRuns(DAILY_HEAD_LIMIT, { id: 1 }) });
   assert.equal(decision.reason, "dependabot-review");

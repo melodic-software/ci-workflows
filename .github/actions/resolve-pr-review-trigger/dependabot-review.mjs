@@ -76,6 +76,18 @@ async function hasStartedReview({ request, repository, run }) {
   return jobs.some(({ name }) => name.startsWith("Review Pull Request / "));
 }
 
+async function isBelowDailyLimit({ request, repository, runs }) {
+  const heads = new Set(runs.map((run) => run.display_title));
+  if (heads.size < DAILY_HEAD_LIMIT) return true;
+  const reviewed = new Set();
+  for (const run of runs) {
+    if (reviewed.has(run.display_title)) continue;
+    if (await hasStartedReview({ request, repository, run })) reviewed.add(run.display_title);
+    if (reviewed.size >= DAILY_HEAD_LIMIT) return false;
+  }
+  return true;
+}
+
 async function findSpentReview({ request, repository, workflowRun, runId, now }) {
   const since = new Date(now - DAY_MS).toISOString().replace(/\.\d+Z$/u, "Z");
   const response = await request(
@@ -83,15 +95,15 @@ async function findSpentReview({ request, repository, workflowRun, runId, now })
   );
   const { total_count: total, workflow_runs: runs } = await response.json();
   const earlier = runs.filter(({ id, actor }) => id < runId && actor?.id === DEPENDABOT_ID);
-  const heads = new Set(earlier.map((run) => run.display_title));
   const title = DEPENDABOT_REVIEW_TITLE + workflowRun.head_sha;
   for (const run of earlier.filter((candidate) => candidate.display_title === title)) {
     if (await hasStartedReview({ request, repository, run })) return "already-started";
   }
-  heads.delete(title);
-  if (total <= runs.length && heads.size < DAILY_HEAD_LIMIT) return "";
+  const others = earlier.filter((run) => run.display_title !== title);
+  const isListComplete = total <= runs.length;
+  if (isListComplete && (await isBelowDailyLimit({ request, repository, runs: others }))) return "";
   warn(
-    `No review of ${workflowRun.head_sha}: Dependabot pushed ${heads.size} or more other commits here in 24 hours, and the limit is ${DAILY_HEAD_LIMIT}. Nothing starts it later. Review and merge this update by hand, or comment \`@dependabot recreate\` on another day.`,
+    `No review of ${workflowRun.head_sha}: in 24 hours, ${DAILY_HEAD_LIMIT} other Dependabot commits here got a review, or this workflow ran more than ${PAGE_SIZE} times. Nothing starts it later. Review and merge this update by hand, or comment \`@dependabot recreate\` on another day.`,
   );
   return "daily-limit";
 }
