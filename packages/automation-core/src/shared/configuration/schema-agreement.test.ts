@@ -205,6 +205,11 @@ const REJECTED: readonly (readonly [string, object, string])[] = [
     { ...VERSION_1, implementation: { inlineRefine: { enable: true } } },
     "implementation.inlineRefine.enable",
   ],
+  [
+    "execution stages that are not an object",
+    { ...VERSION_1, execution: { stages: ["code-review"] } },
+    "execution.stages",
+  ],
   ["a conwip section", { ...VERSION_1, conwip: { highWater: 2 } }, "conwip"],
   [
     "an unknown conventions key",

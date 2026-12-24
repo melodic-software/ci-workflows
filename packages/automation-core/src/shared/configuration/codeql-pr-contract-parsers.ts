@@ -2,13 +2,10 @@ import type {
   CodeqlChecksConfig,
   CodeqlLanguage,
   PrContractChecksConfig,
-  PrContractDraftPolicy,
-  PrContractLinkageMode,
-  PrContractTitleMode,
 } from "#shared/kernel/index.ts";
 
 import type { Rejection } from "./types.ts";
-import { isPlainObject } from "./validators.ts";
+import { type FieldReaders, parseSection, readBoolean, readOneOf, readWhen } from "./validators.ts";
 
 const VALID_CODEQL_LANGUAGES = new Set<CodeqlLanguage>([
   "actions",
@@ -17,24 +14,6 @@ const VALID_CODEQL_LANGUAGES = new Set<CodeqlLanguage>([
   "javascript-typescript",
   "python",
 ]);
-
-const PR_CONTRACT_ENUMS: ReadonlyMap<string, readonly string[]> = new Map([
-  ["draft", ["allow", "refuse"] satisfies PrContractDraftPolicy[]],
-  ["titleMode", ["enforce", "off"] satisfies PrContractTitleMode[]],
-  ["linkageMode", ["advisory", "enforce", "off"] satisfies PrContractLinkageMode[]],
-]);
-
-const PR_CONTRACT_BOOLEAN_KEYS = new Set(["enforceHoldLabel", "allowForks", "requireScope"]);
-
-const PR_CONTRACT_STRING_KEYS = new Set([
-  "holdLabel",
-  "doNotMergeLabel",
-  "linkageLabel",
-  "issueRefPattern",
-  "prTemplatePath",
-]);
-
-const PR_CONTRACT_STRING_ARRAY_KEYS = new Set(["exemptAuthors", "types"]);
 
 function parseCodeqlLanguageItem(
   item: unknown,
@@ -67,11 +46,12 @@ function parseCodeqlLanguageItem(
 
 function parseCodeqlLanguages(
   value: unknown,
+  path: string,
   rejections: Rejection[],
 ): readonly CodeqlLanguage[] | undefined {
   if (!Array.isArray(value) || value.length === 0) {
     rejections.push({
-      path: "checks.codeql.languages",
+      path,
       message: "Expected non-empty array of CodeQL languages",
       code: "invalid-array",
     });
@@ -84,71 +64,6 @@ function parseCodeqlLanguages(
     if (lang !== undefined) languages.push(lang);
   }
   return languages;
-}
-
-function parseCodeqlField(
-  key: string,
-  value: unknown,
-  out: Record<string, unknown>,
-  rejections: Rejection[],
-): void {
-  const fieldPath = `checks.codeql.${key}`;
-  if (key === "languages") {
-    const languages = parseCodeqlLanguages(value, rejections);
-    if (languages !== undefined) out.languages = languages;
-    return;
-  }
-  if (key === "minRateLimitRemaining") {
-    if (typeof value === "number" && Number.isInteger(value) && value >= 0) {
-      out.minRateLimitRemaining = value;
-      return;
-    }
-    rejections.push({
-      path: fieldPath,
-      message: "Expected integer >= 0",
-      code: "invalid-integer",
-    });
-    return;
-  }
-  if (key === "maxAgeDays") {
-    if (typeof value === "number" && Number.isFinite(value) && value > 0) {
-      out.maxAgeDays = value;
-      return;
-    }
-    rejections.push({
-      path: fieldPath,
-      message: "Expected positive number",
-      code: "invalid-number",
-    });
-    return;
-  }
-  rejections.push({
-    path: fieldPath,
-    message: `Unknown codeql property '${key}'`,
-    code: "unknown-property",
-  });
-}
-
-export function parseCodeqlChecksConfig(
-  raw: unknown,
-  rejections: Rejection[],
-): CodeqlChecksConfig | undefined {
-  if (raw === undefined) return undefined;
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "checks.codeql",
-      message: "Expected checks.codeql to be an object",
-      code: "invalid-object",
-    });
-    return undefined;
-  }
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(raw)) {
-    if (value !== undefined) {
-      parseCodeqlField(key, value, out, rejections);
-    }
-  }
-  return out as CodeqlChecksConfig;
 }
 
 function parseNonEmptyStringArray(
@@ -180,105 +95,66 @@ function parseNonEmptyStringArray(
   return items;
 }
 
-function parsePrContractSpecialField(
-  key: string,
-  value: unknown,
-  out: Record<string, unknown>,
-  rejections: Rejection[],
-): boolean {
-  const fieldPath = `checks.prContract.${key}`;
-  const allowed = PR_CONTRACT_ENUMS.get(key);
-  if (allowed !== undefined) {
-    if (typeof value === "string" && allowed.includes(value)) {
-      out[key] = value;
-    } else {
-      rejections.push({
-        path: fieldPath,
-        message: `Expected ${allowed.map((item) => `"${item}"`).join(" or ")}`,
-        code: "invalid-enum",
-      });
-    }
-    return true;
-  }
-  if (key === "rateLimitWaitSeconds") {
-    if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 3600) {
-      out.rateLimitWaitSeconds = value;
-    } else {
-      rejections.push({
-        path: fieldPath,
-        message: "Expected integer from 0 to 3600",
-        code: "invalid-integer",
-      });
-    }
-    return true;
-  }
-  return false;
-}
+const readNonEmptyString = readWhen(
+  (value): value is string => typeof value === "string" && value.length > 0,
+  "Expected non-empty string",
+  "invalid-string",
+);
 
-function parsePrContractField(
-  key: string,
-  value: unknown,
-  out: Record<string, unknown>,
-  rejections: Rejection[],
-): void {
-  if (parsePrContractSpecialField(key, value, out, rejections)) {
-    return;
-  }
-  const fieldPath = `checks.prContract.${key}`;
-  if (PR_CONTRACT_BOOLEAN_KEYS.has(key)) {
-    if (typeof value === "boolean") {
-      out[key] = value;
-      return;
-    }
-    rejections.push({
-      path: fieldPath,
-      message: "Expected boolean value",
-      code: "invalid-boolean",
-    });
-    return;
-  }
-  if (PR_CONTRACT_STRING_KEYS.has(key)) {
-    if (typeof value === "string" && value.length > 0) {
-      out[key] = value;
-      return;
-    }
-    rejections.push({
-      path: fieldPath,
-      message: "Expected non-empty string",
-      code: "invalid-string",
-    });
-    return;
-  }
-  if (PR_CONTRACT_STRING_ARRAY_KEYS.has(key)) {
-    const parsed = parseNonEmptyStringArray(value, fieldPath, rejections);
-    if (parsed !== undefined) out[key] = parsed;
-    return;
-  }
-  rejections.push({
-    path: fieldPath,
-    message: `Unknown prContract property '${key}'`,
-    code: "unknown-property",
-  });
-}
+const isCount = (value: unknown): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0;
 
-export function parsePrContractChecksConfig(
+const CODEQL_READERS: FieldReaders<CodeqlChecksConfig> = {
+  languages: parseCodeqlLanguages,
+  minRateLimitRemaining: readWhen(isCount, "Expected integer >= 0", "invalid-integer"),
+  maxAgeDays: readWhen(
+    (value): value is number => typeof value === "number" && Number.isFinite(value) && value > 0,
+    "Expected positive number",
+    "invalid-number",
+  ),
+};
+
+const PR_CONTRACT_READERS: FieldReaders<PrContractChecksConfig> = {
+  draft: readOneOf(["allow", "refuse"]),
+  exemptAuthors: parseNonEmptyStringArray,
+  enforceHoldLabel: readBoolean,
+  allowForks: readBoolean,
+  holdLabel: readNonEmptyString,
+  titleMode: readOneOf(["enforce", "off"]),
+  types: parseNonEmptyStringArray,
+  requireScope: readBoolean,
+  doNotMergeLabel: readNonEmptyString,
+  linkageLabel: readNonEmptyString,
+  linkageMode: readOneOf(["advisory", "enforce", "off"]),
+  issueRefPattern: readNonEmptyString,
+  prTemplatePath: readNonEmptyString,
+  rateLimitWaitSeconds: readWhen(
+    (value): value is number => isCount(value) && value <= 3600,
+    "Expected integer from 0 to 3600",
+    "invalid-integer",
+  ),
+};
+
+export const parseCodeqlChecksConfig = (
   raw: unknown,
   rejections: Rejection[],
-): PrContractChecksConfig | undefined {
-  if (raw === undefined) return undefined;
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "checks.prContract",
-      message: "Expected checks.prContract to be an object",
-      code: "invalid-object",
-    });
-    return undefined;
-  }
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(raw)) {
-    if (value !== undefined) {
-      parsePrContractField(key, value, out, rejections);
-    }
-  }
-  return out as PrContractChecksConfig;
-}
+): CodeqlChecksConfig | undefined =>
+  parseSection(
+    raw,
+    "checks.codeql",
+    CODEQL_READERS,
+    (key) => `Unknown codeql property '${key}'`,
+    rejections,
+  );
+
+export const parsePrContractChecksConfig = (
+  raw: unknown,
+  rejections: Rejection[],
+): PrContractChecksConfig | undefined =>
+  parseSection(
+    raw,
+    "checks.prContract",
+    PR_CONTRACT_READERS,
+    (key) => `Unknown prContract property '${key}'`,
+    rejections,
+  );

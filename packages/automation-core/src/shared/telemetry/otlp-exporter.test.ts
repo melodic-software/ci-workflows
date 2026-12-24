@@ -460,12 +460,13 @@ test("exportOtlpPayload rejects HTTP redirects on live loopback server", async (
     res.end();
   });
   try {
-    await assert.rejects(() =>
+    await assert.rejects(
       exportOtlpPayload({
         endpoint: `http://127.0.0.1:${server.port}/v1/traces`,
         payload: { hello: "redirect" },
         allowInsecureLocalHttp: true,
       }),
+      { code: "OTLP_EXPORT_FAILED", message: "OTLP endpoint answered with a redirect" },
     );
   } finally {
     await server.close();
