@@ -13,7 +13,6 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 const REPO_ROOT = path.join(__dirname, "..", "..");
 const SCRIPT = path.join(__dirname, "verify-actions-lock.cjs");
 const ACTION_FILE = path.join(REPO_ROOT, ".github", "actions", "verify-actions-lock", "action.yml");
-const AUDIT_WORKFLOW_FILE = path.join(REPO_ROOT, ".github", "workflows", "pr-audit-workflows.yml");
 
 const SHA_A = "1".repeat(40);
 const SHA_B = "2".repeat(40);
@@ -634,19 +633,7 @@ jobs:
   );
 });
 
-test("pr-audit-workflows.yml runs verify-actions-lock unconditionally after checkout", () => {
-  const workflow = parseWorkflow(fs.readFileSync(AUDIT_WORKFLOW_FILE, "utf8"));
-  const steps = workflow.jobs.zizmor.steps;
-  const checkout = steps.find((step) => step?.id === "checkout");
-  const verify = steps.find((step) => step?.uses === "$/.github/actions/verify-actions-lock");
-  assert.ok(checkout, "pr-audit-workflows.yml checkout step must have id: checkout");
-  assert.ok(verify, "pr-audit-workflows.yml must invoke $/.github/actions/verify-actions-lock");
-  assert.equal(
-    verify.if,
-    `\${{ always() && !cancelled() && steps.checkout.outcome == 'success' }}`,
-  );
-  assert.equal(verify["continue-on-error"], undefined);
-
+test("run-checks.yml runs the verify-actions-lock action when the workflow audit is on", () => {
   const action = parseWorkflow(fs.readFileSync(ACTION_FILE, "utf8"));
   assert.equal(action.name, "Verify Actions Lock");
   assert.equal(action.runs.using, "node24");

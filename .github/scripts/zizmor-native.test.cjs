@@ -12,7 +12,7 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const repositoryRoot = path.join(__dirname, "..", "..");
 const read = (...segments) => fs.readFileSync(path.join(repositoryRoot, ...segments), "utf8");
-const workflow = parseWorkflow(read(".github", "workflows", "pr-audit-workflows.yml"));
+const runChecks = read(".github", "workflows", "run-checks.yml");
 const action = parseWorkflow(read(".github", "actions", "zizmor", "action.yml"));
 const resolveConfigScriptPath = path.join(
   repositoryRoot,
@@ -34,28 +34,19 @@ const resolveConfigScript = read(
   "resolve-zizmor-config",
   "find-caller-config.sh",
 );
-const steps = workflow.jobs.zizmor.steps;
+const { jobs } = parseWorkflow(runChecks);
+const { steps } = jobs["run-checks"];
 const step = (id) => steps.find((entry) => entry?.id === id);
 
-test("the reusable takes only paths, fail-on-severity, require-lockfile and validate-workflow-schemas, and grants contents: read", () => {
-  const inputs = workflow.on.workflow_call.inputs;
-  assert.deepEqual(Object.keys(inputs), [
-    "paths",
-    "fail-on-severity",
-    "require-lockfile",
-    "validate-workflow-schemas",
-  ]);
-  assert.equal(inputs.paths.default, ".");
-  assert.equal(action.inputs.paths.default, inputs.paths.default);
-  assert.equal(inputs["fail-on-severity"].default, "low");
-  assert.equal(inputs["require-lockfile"].default, "when-eligible");
-  assert.equal(inputs["validate-workflow-schemas"].default, "true");
-  assert.deepEqual(workflow.permissions, { contents: "read" });
-  assert.deepEqual(workflow.jobs.zizmor.permissions, { contents: "read" });
-  assert.equal(step("checkout").with["persist-credentials"], false);
+test("each run-checks job only reads, and its pinned checkout keeps no credentials", () => {
+  for (const [name, { permissions, steps: jobSteps }] of Object.entries(jobs)) {
+    assert.deepEqual(permissions, { contents: "read", "pull-requests": "read" }, name);
+    assert.match(jobSteps[0].uses, /^actions\/checkout@[0-9a-f]{40}$/u, name);
+    assert.equal(jobSteps[0].with["persist-credentials"], false, name);
+  }
 });
 
-test("the reusable runs zizmor once, through the zizmor action, with no SARIF path", () => {
+test("run-checks runs zizmor once, through the zizmor action, with no SARIF path", () => {
   const zizmorSteps = steps.filter(
     (entry) => String(entry?.uses ?? "") === "$/.github/actions/zizmor",
   );
@@ -64,8 +55,8 @@ test("the reusable runs zizmor once, through the zizmor action, with no SARIF pa
     ["$/.github/actions/zizmor"],
   );
   assert.deepEqual(step("zizmor").with, {
-    paths: `\${{ inputs.paths }}`,
-    "options-json": `\${{ format('{{"fail-on-severity":{0},"config":{1},"degraded-fails":{2}}}', toJSON(inputs.fail-on-severity), toJSON(steps.resolve.outputs.config), toJSON(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) }}`,
+    paths: `\${{ steps.opts.outputs.zizmor-paths }}`,
+    "options-json": `\${{ format('{{"fail-on-severity":{0},"config":{1},"degraded-fails":{2}}}', toJSON(steps.opts.outputs.zizmor-fail-on-severity), toJSON(steps.zizmor_config.outputs.config), toJSON(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) }}`,
   });
   for (const entry of steps) {
     assert.doesNotMatch(String(entry?.uses ?? ""), /upload-sarif/u);
@@ -372,9 +363,9 @@ test("when caller config is the base config, .github/zizmor-local.yaml is read f
   }
 });
 
-test("resolve-zizmor-config resolves caller config and merges overlays onto standards", () => {
-  const find = step("config");
-  assert.equal(find.uses, "$/.github/actions/resolve-zizmor-config");
+test("run-checks resolves the caller's config against standards before it runs zizmor", () => {
+  const resolve = step("zizmor_config");
+  assert.equal(resolve.uses, "$/.github/actions/resolve-zizmor-config");
   for (const candidate of [
     ".github/zizmor.yml",
     ".github/zizmor.yaml",
@@ -383,19 +374,17 @@ test("resolve-zizmor-config resolves caller config and merges overlays onto stan
   ]) {
     assert.ok(resolveConfigScript.includes(candidate), candidate);
   }
-  const standards = step("standards");
-  assert.equal(standards.uses, "$/.github/actions/download-standards");
   assert.equal(
-    find.with["base-sha"],
+    resolve.with["base-sha"],
     `\${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}`,
   );
-  const resolve = step("resolve");
-  assert.equal(resolve.uses, "$/.github/actions/resolve-zizmor-config");
-  assert.equal(resolve.with["caller-config"], `\${{ steps.config.outputs.file }}`);
   assert.equal(resolve.with["standards-checkout"], `\${{ steps.standards.outputs.path }}`);
-  assert.ok(steps.indexOf(find) < steps.indexOf(standards));
-  assert.ok(steps.indexOf(standards) < steps.indexOf(resolve));
-  assert.ok(steps.indexOf(resolve) < steps.indexOf(step("zizmor")));
+  const order = ["standards", "zizmor_config", "zizmor"].map((id) => steps.indexOf(step(id)));
+  assert.ok(!order.includes(-1));
+  assert.deepEqual(
+    order,
+    order.toSorted((a, b) => a - b),
+  );
 });
 
 function findConfig({ baseSha, base = {}, head = {} }) {
@@ -484,18 +473,15 @@ test("this repository audits .github inside run-checks, since fixtures/ fail --s
   assert.deepEqual(permissions, { contents: "read", "pull-requests": "read" });
 });
 
-test("the reusable pins checkout by SHA and lets no zizmor step pass on error", () => {
-  const text = read(".github", "workflows", "pr-audit-workflows.yml");
-  assert.match(text, /uses: actions\/checkout@[0-9a-f]{40} # v\d+\.\d+\.\d+/u);
-  for (const entry of [...steps, ...action.runs.steps]) {
+test("the zizmor action lets no step pass on error", () => {
+  for (const entry of action.runs.steps) {
     assert.equal(entry?.["continue-on-error"], undefined, entry?.name);
   }
 });
 
 test("zizmor no longer bundles a generated SARIF guard", () => {
-  const text = read(".github", "workflows", "pr-audit-workflows.yml");
-  assert.doesNotMatch(text, /BEGIN GENERATED ZIZMOR SARIF GUARD/u);
-  assert.doesNotMatch(text, /zizmor-sarif-guard\.sh/u);
+  assert.doesNotMatch(runChecks, /BEGIN GENERATED ZIZMOR SARIF GUARD/u);
+  assert.doesNotMatch(runChecks, /zizmor-sarif-guard\.sh/u);
   assert.equal(fs.existsSync(path.join(__dirname, "zizmor-sarif-guard.sh")), false);
   assert.equal(fs.existsSync(path.join(__dirname, "render-zizmor-sarif-guard.cjs")), false);
 });
@@ -503,12 +489,10 @@ test("zizmor no longer bundles a generated SARIF guard", () => {
 test("workflows and actions uphold the native zizmor and OSV contracts", () => {
   const zizmorAction = read(".github", "actions", "zizmor", "action.yml");
   const zizmorRun = read(".github", "actions", "zizmor", "run.sh");
-  const auditWorkflow = read(".github", "workflows", "pr-audit-workflows.yml");
   const osvWorkflow = read(".github", "workflows", "pr-scan-dependencies.yml");
   assert.match(zizmorAction, /sha256:/u);
   assert.match(zizmorAction, /install-release\.sh/u);
   assert.doesNotMatch(zizmorRun, /\bdocker\b/u);
-  assert.match(auditWorkflow, /\bvalidate-workflow-schemas:/u);
-  assert.doesNotMatch(auditWorkflow, /upload-sarif|security-events/u);
+  assert.doesNotMatch(runChecks, /upload-sarif|security-events/u);
   assert.doesNotMatch(osvWorkflow, /\bdocker\b/u);
 });

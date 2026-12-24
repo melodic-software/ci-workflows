@@ -19,26 +19,14 @@ function occurrences(content, pattern) {
 
 test("immutable release assets have a bounded exponential retry budget", () => {
   for (const [name, content, expected] of [
-    ["zizmor", read(".github/workflows/pr-audit-workflows.yml"), 0],
     ["standards sync", read(".github/workflows/sync-standards.yml"), 0],
     ["go quality", read(".github/workflows/pr-run-checks-go.yml"), 0],
     ["shared installer", read(".github/actions/_shared/install-release.sh"), 1],
-    [
-      "Node installer",
-      read(".github/actions/setup-pinned-node/install-node.sh"),
-      1,
-    ],
+    ["Node installer", read(".github/actions/setup-pinned-node/install-node.sh"), 1],
   ]) {
+    assert.equal(occurrences(content, /--connect-timeout 10 --max-time 120/gu), expected, name);
     assert.equal(
-      occurrences(content, /--connect-timeout 10 --max-time 120/gu),
-      expected,
-      name,
-    );
-    assert.equal(
-      occurrences(
-        content,
-        /--retry 8 --retry-all-errors --retry-max-time 300/gu,
-      ),
+      occurrences(content, /--retry 8 --retry-all-errors --retry-max-time 300/gu),
       expected,
       name,
     );
@@ -47,16 +35,8 @@ test("immutable release assets have a bounded exponential retry budget", () => {
 
   for (const [name, content, expected] of [
     ["standards sync npm", read(".github/workflows/sync-standards.yml"), 2],
-    [
-      "managed-files-guard npm",
-      read(".github/actions/check-managed-files/action.yml"),
-      1,
-    ],
-    [
-      "standards component npm",
-      read(".github/scripts/install-standards-component.ts"),
-      1,
-    ],
+    ["managed-files-guard npm", read(".github/actions/check-managed-files/action.yml"), 1],
+    ["standards component npm", read(".github/scripts/install-standards-component.ts"), 1],
   ]) {
     assert.equal(
       occurrences(content, /--fetch-retries=8 --fetch-retry-mintimeout=1000/gu),
@@ -89,9 +69,7 @@ test("every shared-installer consumer caches its verified release asset", () => 
     );
     const steps = parseWorkflow(content).runs.steps;
     assert.ok(
-      steps.every(
-        (step) => !String(step.uses ?? "").startsWith("actions/cache@"),
-      ),
+      steps.every((step) => !String(step.uses ?? "").startsWith("actions/cache@")),
       `${dir}: the combined actions/cache step saves on every ref`,
     );
     for (const [pattern, kind] of [
@@ -99,10 +77,7 @@ test("every shared-installer consumer caches its verified release asset", () => 
         /uses: actions\/cache\/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6\.1\.0/gu,
         "restore",
       ],
-      [
-        /uses: actions\/cache\/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6\.1\.0/gu,
-        "save",
-      ],
+      [/uses: actions\/cache\/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6\.1\.0/gu, "save"],
     ]) {
       assert.equal(
         occurrences(content, pattern),
@@ -119,15 +94,10 @@ test("every shared-installer consumer caches its verified release asset", () => 
         .slice(0, index)
         .find(
           (step) =>
-            String(step.uses).startsWith("actions/cache/restore@") &&
-            step.with.path === cacheDir,
+            String(step.uses).startsWith("actions/cache/restore@") && step.with.path === cacheDir,
         );
       assert.ok(restore, `${dir}: no restore before installing ${cacheDir}`);
-      assert.match(
-        restore.id ?? "",
-        /^[a-z][a-z0-9-]*$/u,
-        `${dir}: restore id`,
-      );
+      assert.match(restore.id ?? "", /^[a-z][a-z0-9-]*$/u, `${dir}: restore id`);
       assert.match(
         restore.with.key,
         /^[a-z-]+-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\$\{\{ inputs\.[a-z-]*version \}\}-\$\{\{ (?:runner\.os == 'Windows' && inputs\.windows-sha256 \|\| )?inputs\.[a-z-]*sha256 \}\}$/u,
@@ -149,8 +119,7 @@ test("every shared-installer consumer caches its verified release asset", () => 
         .slice(0, index)
         .find(
           (step) =>
-            step.id === localId &&
-            /_shared\/check-cached-asset\.sh/u.test(String(step.run ?? "")),
+            step.id === localId && /_shared\/check-cached-asset\.sh/u.test(String(step.run ?? "")),
         );
       assert.ok(
         localStep,
@@ -195,30 +164,27 @@ test("every shared-installer consumer caches its verified release asset", () => 
       );
     });
   }
-  assert.deepEqual(cachedActions.sort(), [
-    "actionlint",
-    "editorconfig-checker",
-    "gitleaks",
-    "install-lychee",
-    "shellcheck",
-    "shfmt",
-    "typos",
-    "zizmor",
-  ]);
+  assert.deepEqual(
+    cachedActions.sort((a, b) => a.localeCompare(b)),
+    [
+      "actionlint",
+      "editorconfig-checker",
+      "gitleaks",
+      "install-lychee",
+      "shellcheck",
+      "shfmt",
+      "typos",
+      "zizmor",
+    ],
+  );
 });
 
 test("OSV native release downloads are bounded", () => {
   const workflow = read(".github/workflows/pr-scan-dependencies.yml");
   const install = read(".github/actions/osv-scanner/install.sh");
   assert.match(workflow, /uses: \$\/\.github\/actions\/osv-scanner/u);
-  assert.equal(
-    occurrences(install, /--connect-timeout 10 --max-time 180/gu),
-    1,
-  );
-  assert.equal(
-    occurrences(install, /--retry 8 --retry-all-errors --retry-max-time 360/gu),
-    1,
-  );
+  assert.equal(occurrences(install, /--connect-timeout 10 --max-time 180/gu), 1);
+  assert.equal(occurrences(install, /--retry 8 --retry-all-errors --retry-max-time 360/gu), 1);
   assert.match(install, /download\(\)[\s\S]*?curl --fail/u);
   assert.doesNotMatch(workflow, /\bdocker\s+(?:run|pull|image|buildx)\b/iu);
   assert.doesNotMatch(install, /\bdocker\s+(?:run|pull|image|buildx)\b/iu);
@@ -242,23 +208,11 @@ test("Standards App attestation uses bounded fresh API reads", () => {
   const workflow = read(".github/workflows/sync-standards.yml");
   const attest = read(".github/actions/attest-standards-sync-app/attest.cjs");
 
-  assert.match(
-    workflow,
-    /uses: \$\/\.github\/actions\/attest-standards-sync-app/u,
-  );
+  assert.match(workflow, /uses: \$\/\.github\/actions\/attest-standards-sync-app/u);
   assert.match(attest, /const REQUEST_TIMEOUT_MILLISECONDS = 30_000;/u);
+  assert.equal(occurrences(attest, /request: \{ timeout: REQUEST_TIMEOUT_MILLISECONDS \}/gu), 1);
   assert.equal(
-    occurrences(
-      attest,
-      /request: \{ timeout: REQUEST_TIMEOUT_MILLISECONDS \}/gu,
-    ),
-    1,
-  );
-  assert.equal(
-    occurrences(
-      attest,
-      /abortSignalImpl\.timeout\(REQUEST_TIMEOUT_MILLISECONDS\)/gu,
-    ),
+    occurrences(attest, /abortSignalImpl\.timeout\(REQUEST_TIMEOUT_MILLISECONDS\)/gu),
     1,
   );
   assert.doesNotMatch(attest, /retryCount|requestWithRetry/iu);

@@ -112,6 +112,5 @@ export interface PrContractChecksConfig {
   readonly linkageLabel?: string | undefined;
   readonly linkageMode?: PrContractLinkageMode | undefined;
   readonly issueRefPattern?: string | undefined;
-  readonly prTemplatePath?: string | undefined;
   readonly rateLimitWaitSeconds?: number | undefined;
 }

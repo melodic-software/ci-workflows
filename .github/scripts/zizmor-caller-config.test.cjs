@@ -12,13 +12,9 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 const repositoryRoot = path.join(__dirname, "..", "..");
 const fixtures = path.join(__dirname, "fixtures", "zizmor-caller-config");
 const { steps } = parseWorkflow(
-  fs.readFileSync(
-    path.join(repositoryRoot, ".github", "workflows", "pr-audit-workflows.yml"),
-    "utf8",
-  ),
-).jobs.zizmor;
-const step = steps.find((entry) => entry?.id === "config");
-const checkout = steps.find((entry) => entry?.id === "checkout");
+  fs.readFileSync(path.join(repositoryRoot, ".github", "workflows", "run-checks.yml"), "utf8"),
+).jobs["run-checks"];
+const step = steps.find((entry) => entry?.id === "zizmor_config");
 const actionDir = path.join(repositoryRoot, ".github", "actions", "resolve-zizmor-config");
 const findCallerConfigScript = path.join(actionDir, "find-caller-config.sh");
 
@@ -108,7 +104,7 @@ function run(dir, baseSha, mode = "not-found") {
   };
 }
 
-test("the workflow delegates caller zizmor config resolution to the resolve-zizmor-config action", () => {
+test("run-checks delegates caller zizmor config resolution to the resolve-zizmor-config action", () => {
   assert.equal(step.uses, "$/.github/actions/resolve-zizmor-config");
   assert.equal(
     step.with["base-sha"],
@@ -121,10 +117,6 @@ test("the workflow delegates caller zizmor config resolution to the resolve-zizm
     actionDoc.runs.steps[0].run.trim(),
     'bash "$GITHUB_ACTION_PATH/find-caller-config.sh"',
   );
-});
-
-test("the checkout fetches the merge commit's parents, so the base commit is local", () => {
-  assert.equal(checkout.with["fetch-depth"], 2);
 });
 
 test("base is the merge commit's first parent: its config is read with git, no API call", () => {

@@ -10,7 +10,7 @@ shopt -s inherit_errexit
 : "${AUDIT_OFF_STATUS:?fleet-audit: AUDIT_OFF_STATUS is required}"
 repository=$1
 checkout=$2
-call=$3
+inputs=$3
 
 here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -19,31 +19,23 @@ fail() {
   exit 1
 }
 
-workflow=$(jq -r .workflow <<<"$call")
-reusable="$here/../../workflows/$workflow"
-allowed=$(yq -o=json '.on.workflow_call.inputs | keys' "$reusable")
-unknown=$(jq -r --argjson allowed "$allowed" '.with | keys - $allowed | join(", ")' <<<"$call")
+workflow=run-checks.yml
+allowed=$(yq -o=json '.on.workflow_call.inputs | keys' "$here/../../workflows/$workflow")
+unknown=$(jq -r --argjson allowed "$allowed" 'keys - $allowed | join(", ")' <<<"$inputs")
 [[ -z "$unknown" ]] || fail "passes inputs $workflow does not declare: ${unknown//[$'\r\n']/ }"
 
-if [[ "$workflow" == run-checks.yml ]]; then
-  options=$(jq -r '.with["options-json"] // "{}"' <<<"$call")
-  run_zizmor=$(jq -r '.with["run-zizmor"] // false' <<<"$call")
-  settings="$WORK/settings"
-  env -u BASE_REF -u CONFIG_PATH -u GITHUB_OUTPUT GITHUB_WORKSPACE="$checkout" RUN_ZIZMOR="$run_zizmor" \
-    OPTIONS_JSON="$options" node "$here/../resolve-run-checks-options/resolve.ts" >"$settings" ||
-    fail "calls $workflow with options this check cannot read; the resolver's error is above. Fix: correct the option or file that it names; options-json must be a JSON literal, because this check cannot evaluate an expression. Not a fix: removing the call."
-  if grep -qx 'zizmor=false' "$settings"; then
-    echo "zizmor fleet check: $repository calls $workflow with the workflow audit off"
-    exit "$AUDIT_OFF_STATUS"
-  fi
-  paths=$(sed -n 's/^zizmor-paths=//p' "$settings")
-  threshold=$(sed -n 's/^zizmor-fail-on-severity=//p' "$settings")
-else
-  default_paths=$(yq '.on.workflow_call.inputs.paths.default' "$reusable")
-  paths=$(jq -r --arg paths "$default_paths" '.with.paths // $paths' <<<"$call")
-  paths=${paths//[$'\r\n']/ }
-  threshold=$(jq -r '.with["fail-on-severity"] // "low"' <<<"$call")
+options=$(jq -r '.["options-json"] // "{}"' <<<"$inputs")
+run_zizmor=$(jq -r '.["run-zizmor"] // false' <<<"$inputs")
+settings="$WORK/settings"
+env -u BASE_REF -u CONFIG_PATH -u GITHUB_OUTPUT GITHUB_WORKSPACE="$checkout" RUN_ZIZMOR="$run_zizmor" \
+  OPTIONS_JSON="$options" node "$here/../resolve-run-checks-options/resolve.ts" >"$settings" ||
+  fail "calls $workflow with options this check cannot read; the resolver's error is above. Fix: correct the option or file that it names; options-json must be a JSON literal, because this check cannot evaluate an expression. Not a fix: removing the call."
+if grep -qx 'zizmor=false' "$settings"; then
+  echo "zizmor fleet check: $repository calls $workflow with the workflow audit off"
+  exit "$AUDIT_OFF_STATUS"
 fi
+paths=$(sed -n 's/^zizmor-paths=//p' "$settings")
+threshold=$(sed -n 's/^zizmor-fail-on-severity=//p' "$settings")
 case "$threshold" in
   never | low | medium | high) ;;
   *) fail 'passes a fail-on-severity that is not never, low, medium or high' ;;

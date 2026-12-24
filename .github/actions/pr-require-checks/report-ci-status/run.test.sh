@@ -157,7 +157,7 @@ run_scope_case() {
 }
 
 run_scope_case "authorized skip via scope-map and scope-outputs passes with treat-skipped-as=fail" 0 \
-  '{"treat-skipped-as":"fail","needs-status":{"select-tests":"success","test-bash":"skipped","pr-audit-workflows":"skipped","lint-repo":"success"},"scope-outputs":{"run_bash":"false","run_workflows":"false"},"scope-map":{"test-bash":"run_bash","pr-audit-workflows":"run_workflows"}}'
+  '{"treat-skipped-as":"fail","needs-status":{"select-tests":"success","test-bash":"skipped","test-python":"skipped","lint-repo":"success"},"scope-outputs":{"run_bash":"false","run_python":"false"},"scope-map":{"test-bash":"run_bash","test-python":"run_python"}}'
 
 run_scope_case "authorized skip via direct run_<lane> convention passes" 0 \
   '{"treat-skipped-as":"fail","needs-status":{"select-tests":"success","lint-shell":"skipped","check-tests":"success"},"scope-outputs":{"run_lint_shell":"false"}}'

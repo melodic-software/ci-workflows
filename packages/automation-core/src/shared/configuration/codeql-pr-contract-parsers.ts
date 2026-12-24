@@ -112,7 +112,6 @@ const PR_CONTRACT_READERS: FieldReaders<PrContractChecksConfig> = {
   linkageLabel: readText,
   linkageMode: readOneOf(["advisory", "enforce", "off"]),
   issueRefPattern: readText,
-  prTemplatePath: readText,
   rateLimitWaitSeconds: readInteger({ min: 0, max: 3600 }),
 };
 

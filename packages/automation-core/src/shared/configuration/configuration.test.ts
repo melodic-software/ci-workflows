@@ -642,7 +642,6 @@ test("checks.codeql and checks.prContract parse, validate against schema, and re
         linkageLabel: "needs-issue-linkage",
         linkageMode: "enforce",
         issueRefPattern: "#[0-9]+",
-        prTemplatePath: ".github/PULL_REQUEST_TEMPLATE.md",
         rateLimitWaitSeconds: 120,
       },
     },
