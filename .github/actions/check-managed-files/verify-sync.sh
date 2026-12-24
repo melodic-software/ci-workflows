@@ -156,10 +156,8 @@ GIT_LFS_SKIP_SMUDGE=1 git worktree add --quiet --detach "$worktree" "$HEAD_REF" 
 if ! bash "$engine" apply --source-root "$STANDARDS_ROOT" \
   --target "${REPOSITORY,,}" --target-root "$worktree" >/dev/null; then
   problems+=("sync-manifest apply at $STANDARDS_SHA failed on the PR head")
-elif ! GIT_LFS_SKIP_SMUDGE=1 git -C "$worktree" -c core.fileMode=true status --porcelain -z \
+elif GIT_LFS_SKIP_SMUDGE=1 git -C "$worktree" -c core.fileMode=true status --porcelain -z \
   --untracked-files=all --ignored=matching >"$scratch/status"; then
-  problems+=("could not read the scratch worktree status")
-else
   mapfile -d '' -t status_fields <"$scratch/status"
   i=0
   while ((i < ${#status_fields[@]})); do
@@ -169,6 +167,8 @@ else
     # https://git-scm.com/docs/git-status#_porcelain_format_version_1
     case "$entry" in R* | C*) ((i += 2)) ;; *) ((i += 1)) ;; esac
   done
+else
+  problems+=("could not read the scratch worktree status")
 fi
 
 ((${#problems[@]} == 0)) || fail "${problems[@]}"
