@@ -253,9 +253,9 @@ def split_bumps(
                 None,
             )
             bump_name = (
-                _split_mirror_name(group_items, run.taken, used)
-                if reason is not None
-                else None
+                None
+                if reason is None
+                else _split_mirror_name(group_items, run.taken, used)
             )
             if reason is None or bump_name is None:
                 rest.extend(group_items)

@@ -12,6 +12,8 @@ export const AST_GREP = {
   version: PINNED_AST_GREP_VERSION,
 };
 
+const isPositiveConditionFirst = ({ code }) => code.startsWith("positive-condition-first-");
+
 function runAstGrep(cwd, targets, inv, env) {
   if (targets.length === 0) return [];
   return runScanner({
@@ -37,7 +39,8 @@ export function checkAstGrep(ctx) {
     maxFindings,
     snapshot,
     filePattern: AST_GREP_PATTERN,
-    emptyMessage: "No JS/TS files found for ast-grep",
+    heldToBase: isPositiveConditionFirst,
+    emptyMessage: "No files in a language with ast-grep rules",
     scanDir: (cwd, targets) => {
       if (!inv) {
         const configPath = requireStandardsConfig(

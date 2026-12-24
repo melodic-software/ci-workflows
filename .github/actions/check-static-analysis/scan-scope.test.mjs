@@ -16,6 +16,15 @@ shift
 printf '%s:1:1: [error] planted violation (planted)\\n' "$@"
 exit 1
 `;
+const REPORTS_EACH_LINE_AS_A_RULE = String.raw`#!/usr/bin/env node
+const { readFileSync } = require("node:fs");
+const files = process.argv.slice(process.argv.indexOf("--") + 1);
+const findings = files.flatMap((file) =>
+  readFileSync(file, "utf8").trim().split("\n").map((ruleId) => ({ file, ruleId, message: "planted" })),
+);
+console.log(JSON.stringify(findings));
+process.exitCode = findings.length > 0 ? 1 : 0;
+`;
 const UNUSED_IMPORT = "import os\n";
 const BIOME = JSON.stringify({ root: true, formatter: { enabled: false } });
 const ceiling = (tool, maxFindings) => JSON.stringify({ tools: { [tool]: { maxFindings } } });
@@ -25,7 +34,8 @@ function change(t, scenario) {
   git("add", "-A");
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-scope-bin-"));
   writePinnedTool(bin, "yamllint", FINDS_ONE_PER_FILE);
-  writeFiles(bin, { ".yamllint.yaml": "" });
+  writePinnedTool(bin, "ast-grep", REPORTS_EACH_LINE_AS_A_RULE);
+  writeFiles(bin, { ".yamllint.yaml": "", "components/ast-grep/sgconfig.yaml": "" });
   t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
   const env = { ...gitEnv, PATH: `${bin}:${gitEnv.PATH ?? ""}`, STANDARDS_DIR: bin };
   const enforce = (tool, options = {}) =>
@@ -58,6 +68,93 @@ test("enforcing mode blocks a violation in a changed file and passes one in an u
 
   const unrelated = change(t, { base: OLD_VIOLATION, edit: { "clean.txt": "y\n" } });
   assert.equal(unrelated.enforce("yamllint").ok, true);
+});
+
+const POSITIVE_FIRST = "positive-condition-first-python\n";
+
+test("enforcing mode blocks a file that gains a finding of the positive-condition-first rules, and names the count", (t) => {
+  const { enforce } = change(t, {
+    base: { "old.py": POSITIVE_FIRST },
+    edit: { "old.py": POSITIVE_FIRST.repeat(2), "new.sh": "positive-condition-first-shell\n" },
+  });
+  const result = enforce("ast-grep");
+  assert.deepEqual(blockedFiles(result), ["new.sh", "old.py"]);
+  assert.deepEqual(result.remedy.slice(0, 3), [
+    "Blocked: these counts rose against the base branch.",
+    "  new.sh [positive-condition-first-shell]: 0 before, 1 now",
+    "  old.py [positive-condition-first-python]: 1 before, 2 now",
+  ]);
+  assert.match(result.remedy.at(-1), /^Not a fix: /u);
+});
+
+for (const [label, scenario, options] of [
+  ["an edited file", { edit: { "old.py": `${POSITIVE_FIRST.trim()}\n\n` } }],
+  ["a renamed file", { rename: [["old.py", "moved.py"]] }],
+  ["a change of the settings", { edit: { "automation.json": "{}" } }],
+  ["a run without a base branch", {}, { baseRef: "" }],
+]) {
+  test(`enforcing mode lists an old finding of the positive-condition-first rules and passes ${label}`, (t) => {
+    const { enforce } = change(t, { base: { "old.py": POSITIVE_FIRST }, ...scenario });
+    const result = enforce("ast-grep", options);
+    assert.equal(result.ok, true);
+    assert.equal(result.advisoryFindings.length, 1);
+  });
+}
+
+for (const [label, baseRef] of [
+  ["a pull request", "main"],
+  ["a run without a base branch", ""],
+]) {
+  test(`auto mode with a ceiling does not count old findings of the positive-condition-first rules on ${label}`, (t) => {
+    const { enforce } = change(t, {
+      base: { "old.py": POSITIVE_FIRST, [RATCHETS]: ceiling("ast-grep", 0) },
+      edit: { "old.py": `${POSITIVE_FIRST.trim()}\n\n` },
+    });
+    const result = enforce("ast-grep", { mode: "auto", baseRef });
+    assert.equal(result.ok, true, result.remedy.join("\n"));
+    assert.equal(result.advisoryFindings.length, 1);
+  });
+}
+
+test("auto mode with a ceiling blocks a new finding of the positive-condition-first rules, and names the ceiling only for other rules", (t) => {
+  const { enforce } = change(t, {
+    base: { "old.py": POSITIVE_FIRST, [RATCHETS]: ceiling("ast-grep", 0) },
+    edit: { "new.py": POSITIVE_FIRST, "new.ts": "no-boolean-literal-equality-ts\n" },
+  });
+  const result = enforce("ast-grep", { mode: "auto" });
+  assert.deepEqual(blockedFiles(result), ["new.py", "new.ts"]);
+  assert.match(result.remedy.join("\n"), /1 findings in total, and the ceiling/u);
+});
+
+test("enforcing mode blocks a new finding of the positive-condition-first rules in a file whose name has a backslash", (t) => {
+  const { enforce } = change(t, {
+    base: { "old.py": POSITIVE_FIRST },
+    edit: { "a\\b.py": POSITIVE_FIRST },
+  });
+  assert.deepEqual(blockedFiles(enforce("ast-grep")), ["a/b.py"]);
+});
+
+test("a new link to a file with an old finding of the positive-condition-first rules does not block", (t) => {
+  const { dir, env, enforce } = change(t, { base: { "old.py": POSITIVE_FIRST } });
+  fs.symlinkSync("old.py", path.join(dir, "link.py"));
+  execFileSync("git", ["add", "link.py"], { cwd: dir, env });
+  for (const mode of ["auto", "enforcing"]) {
+    const result = enforce("ast-grep", { mode });
+    assert.equal(result.ok, true, result.remedy.join("\n"));
+  }
+});
+
+test("enforcing mode still blocks an old finding of every other ast-grep rule in a changed file", (t) => {
+  const { enforce } = change(t, {
+    base: { "old.ts": "no-boolean-literal-equality-ts\n", "old.py": POSITIVE_FIRST },
+    edit: {
+      "old.ts": "no-boolean-literal-equality-ts\n\n",
+      "old.py": `${POSITIVE_FIRST.trim()}\n\n`,
+    },
+  });
+  const result = enforce("ast-grep");
+  assert.deepEqual(blockedFiles(result), ["old.ts"]);
+  assert.match(result.remedy[0], /enforcing mode allows no finding/u);
 });
 
 test("enforcing mode checks a renamed file under its new name", (t) => {

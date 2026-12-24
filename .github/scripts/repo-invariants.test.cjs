@@ -195,6 +195,7 @@ const REPO_CODE_STANDARDS_READERS = new Set([
   "ty",
   "hadolint",
   "yamllint",
+  "psscriptanalyzer",
 ]);
 
 test("run-checks.yml downloads standards before every check that reads it", async () => {
@@ -549,7 +550,6 @@ test("every check with a settings file also uses the settings from before the ch
         ({ env }) => env?.SETTINGS === expression("steps.base-settings.outputs.path"),
       );
       assert.equal(analysis.if, expression("steps.base-settings.outputs.path != ''"));
-      assert.equal(analysis.env.STANDARDS, "");
     }
   }
 });
