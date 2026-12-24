@@ -1,4 +1,9 @@
-import { CODEX_FALLBACK_PROVENANCE, type ReducedPipelineVerdicts } from "#automation-core";
+import {
+  AUTOMATION_OFF_DETERMINISTIC_PROVENANCE,
+  CODEX_FALLBACK_PROVENANCE,
+  DEGRADED_DETERMINISTIC_PROVENANCE,
+  type ReducedPipelineVerdicts,
+} from "#automation-core";
 import {
   formatShortSha,
   neutralizeHtmlComments,
@@ -11,6 +16,12 @@ import {
 import { redactSensitiveTokens } from "#automation-core/runtime";
 
 const MAX_REASONS = 20;
+const NOT_RUN_PROVENANCES = new Set<unknown>([
+  AUTOMATION_OFF_DETERMINISTIC_PROVENANCE,
+  DEGRADED_DETERMINISTIC_PROVENANCE,
+]);
+const LOCAL_REVIEW_LINE =
+  "- Next step: this does not block the merge. An agent reviews the diff locally before it merges this pull request.";
 
 export interface OverlapItem {
   readonly prNumber?: unknown;
@@ -21,6 +32,8 @@ export interface VerdictHeadingInput {
   readonly pipelineOutcome?: string;
   readonly specStatus?: string;
   readonly verifyHold?: boolean;
+  readonly codeProvenance?: unknown;
+  readonly securityProvenance?: unknown;
   readonly failureReasons?: readonly unknown[];
   readonly holdReasons?: readonly unknown[];
   readonly degradedReasons?: readonly unknown[];
@@ -62,11 +75,20 @@ function hasPassWarnings(rec: VerdictHeadingInput): boolean {
   );
 }
 
+function stagesNotRun(rec: VerdictHeadingInput): readonly string[] {
+  return [
+    ...(NOT_RUN_PROVENANCES.has(rec.codeProvenance) ? ["Code"] : []),
+    ...(NOT_RUN_PROVENANCES.has(rec.securityProvenance) ? ["Security"] : []),
+  ];
+}
+
 export function headingForOutcome(input: VerdictHeadingInput | string): string {
   const rec: VerdictHeadingInput = typeof input === "string" ? { pipelineOutcome: input } : input;
   const outcome = String(rec.pipelineOutcome ?? "fail");
   if (outcome === "hold") return "Pull Request Review On Hold";
   if (outcome !== "pass") return "Pull Request Review Failed";
+  const notRun = stagesNotRun(rec);
+  if (notRun.length > 0) return `${notRun.join(" and ")} Review Did Not Run`;
   if (rec.specStatus === "hold" || rec.verifyHold) {
     return "Pull Request Review Passed (Spec Hold)";
   }
@@ -118,6 +140,9 @@ export function buildPolicyReasonLines(reduced: ReducedPipelineVerdicts): string
     ...reasonLines("Failure", reduced.failureReasons),
     ...reasonLines("Hold", reduced.holdReasons),
     ...reasonLines("Degraded", reduced.degradedReasons),
+    ...(reduced.pipelineOutcome === "pass" && stagesNotRun(reduced).length > 0
+      ? [LOCAL_REVIEW_LINE]
+      : []),
     ...reasonLines("Advisory", reduced.advisoryReasons),
   ];
 }
