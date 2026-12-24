@@ -7,7 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-const { InstallError, SIGNING_KEY_FINGERPRINT, install } = require("./install.cjs");
+const { InstallError, RELEASE_SIGNER_FINGERPRINT, install } = require("./install.cjs");
 
 const RELEASES = "https://downloads.claude.ai/claude-code-releases";
 const BINARY = "claude binary\n";
@@ -32,7 +32,7 @@ function world(
     manifest = manifestFor,
     binary = BINARY,
     curl = { status: 0 },
-    gpg = { status: 0, stdout: signedBy(SIGNING_KEY_FINGERPRINT) },
+    gpg = { status: 0, stdout: signedBy(RELEASE_SIGNER_FINGERPRINT) },
     cli = { status: 0, stdout: "9.9.9 (Claude Code)\n" },
   } = {},
 ) {

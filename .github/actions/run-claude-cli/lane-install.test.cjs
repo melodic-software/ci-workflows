@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-const { SIGNING_KEY_FINGERPRINT } = require("../install-claude-code/install.cjs");
+const { RELEASE_SIGNER_FINGERPRINT } = require("../install-claude-code/install.cjs");
 const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
 const { LaneError, install } = require("./lane.cjs");
 const { root } = require("./lane-test-helpers.cjs");
@@ -15,7 +15,7 @@ const BINARY = "claude binary\n";
 const CHECKSUM = crypto.createHash("sha256").update(BINARY).digest("hex");
 const SIGNED = {
   status: 0,
-  stdout: `[GNUPG:] GOODSIG x\n[GNUPG:] VALIDSIG ${SIGNING_KEY_FINGERPRINT}\n`,
+  stdout: `[GNUPG:] GOODSIG x\n[GNUPG:] VALIDSIG ${RELEASE_SIGNER_FINGERPRINT}\n`,
 };
 const REPORTED = { status: 0, stdout: "2.1.400 (Claude Code)\n" };
 

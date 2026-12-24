@@ -1,6 +1,9 @@
+import path from "node:path";
+
 const REGISTRY_TARBALL_PREFIX = "https://registry.npmjs.org/";
 const INTEGRITY_PATTERN = /^sha512-[A-Za-z0-9+/]{86}==$/u;
 const LOCK_SEGMENT = String.raw`(?:@[^/\\:]+\/)?(?!\.\.?(?:\/|$))[^/\\:]+`;
+const PACKAGE_PLACE_PATTERN = /^(?:(?<folder>.+?)\/)?node_modules\/(?<name>.+)$/u;
 const WORKSPACE_SEGMENT = String.raw`(?!(?:\.\.?|node_modules)(?:\/|$))[^/\\:]+`;
 const LOCK_KEY_PATTERN = new RegExp(
   String.raw`^node_modules\/${LOCK_SEGMENT}(?:\/node_modules\/${LOCK_SEGMENT})*$`,
@@ -68,7 +71,9 @@ function withoutWorkspace(key, workspaces) {
 export function mayDeclareDependencies(manifestText) {
   try {
     const manifest = JSON.parse(manifestText);
-    return DEPENDENCY_FIELDS.some((field) => Object.keys(manifest[field] ?? {}).length > 0);
+    return ["workspaces", ...DEPENDENCY_FIELDS].some(
+      (field) => Object.keys(manifest[field] ?? {}).length > 0,
+    );
   } catch {
     return true;
   }
@@ -82,18 +87,29 @@ function lockedPackages(lockText) {
   }
 }
 
-export function packagesChangedInLock(baseLockText, headLockText) {
+export function workspacesInLock(lockText) {
+  return [...linkedWorkspaces(Object.fromEntries(lockedPackages(lockText)))];
+}
+
+const ONLY_ROOT_FOLDER = new Map([[".", "."]]);
+
+export function packagesChangedInLock(
+  baseLockText,
+  headLockText,
+  formerFolders = ONLY_ROOT_FOLDER,
+) {
   const inBase = new Map(lockedPackages(baseLockText));
   return lockedPackages(headLockText).flatMap(([key, entry]) => {
-    const name = key.replace(/^node_modules\//u, "");
+    const { folder: current = ".", name = "" } = PACKAGE_PLACE_PATTERN.exec(key)?.groups ?? {};
+    const folder = formerFolders.get(current);
     const isChanged =
-      LOCK_KEY_PATTERN.test(key) &&
+      folder !== undefined &&
       DEPENDENCY_NAME_PATTERN.test(name) &&
       !entry?.link &&
-      entry?.version !== inBase.get(key)?.version;
+      entry?.version !== inBase.get(path.posix.join(folder, "node_modules", name))?.version;
     if (!isChanged) return [];
     const { version, bin, peerDependencies, peerDependenciesMeta } = Object(entry);
-    return [{ name, version, bin, peerDependencies, peerDependenciesMeta }];
+    return [{ folder, name, version, bin, peerDependencies, peerDependenciesMeta }];
   });
 }
 
