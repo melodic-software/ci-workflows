@@ -23,6 +23,11 @@ on:
         type: string
         required: false
         default: ''
+      dead-suppressions-prepare-script:
+        description: The `prepare-script` input of `detect-dead-suppressions`.
+        type: string
+        required: false
+        default: ''
 
 permissions: {}
 
@@ -99,6 +104,7 @@ jobs:
         uses: $/.github/actions/detect-dead-suppressions
         with:
           exclude: ${{ inputs.dead-suppressions-exclude }}
+          prepare-script: ${{ inputs.dead-suppressions-prepare-script }}
 
       - name: Open, update or close the issue
         uses: $/.github/actions/report-dead-suppressions
