@@ -2,13 +2,12 @@
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { test } = require("node:test");
-const { pathToFileURL } = require("node:url");
 
 const { evaluate, readAssignments } = require("./actions-expression.cjs");
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const repoRoot = path.join(__dirname, "..", "..");
@@ -22,9 +21,8 @@ const markdownAction = parseWorkflow(readRepo(".github/actions/markdownlint/acti
 const markdownRunner = readRepo(".github/actions/markdownlint/run.sh");
 const flatten = (steps) =>
   steps.flatMap((step) => (step.parallel ? flatten(step.parallel) : [step]));
-const markdownStep = flatten(checks.jobs["run-repo-code-checks"]?.steps ?? []).find(
-  (step) => step.id === "markdown",
-);
+const stepById = (steps, id) => flatten(steps).find((step) => step.id === id);
+const markdownStep = stepById(checks.jobs["run-repo-code-checks"]?.steps ?? [], "markdown");
 const optionsJsonInput = checks.on.workflow_call.inputs["options-json"];
 
 const BASE_GLOB = "**/*.md";
@@ -171,7 +169,7 @@ test("checks that run repository code have their own job", () => {
 
 test("both check jobs add the shipped path filters to the caller's", () => {
   for (const id of ["run-checks", "run-repo-code-checks"]) {
-    const detect = flatten(job(id).steps).find((step) => step.id === "detect");
+    const detect = stepById(job(id).steps, "detect");
     assert.deepEqual(
       detect.with,
       { filters: `\${{ inputs.filters }}`, defaults: "run-checks" },
@@ -184,7 +182,7 @@ test("both check jobs add the shipped path filters to the caller's", () => {
 });
 
 test("the typos and editorconfig checks receive the resolved exclusions", () => {
-  const options = (id) => flatten(job("run-checks").steps).find((step) => step.id === id).with;
+  const options = (id) => stepById(job("run-checks").steps, id).with;
   assert.deepEqual(options("typos"), {
     "options-json": `\${{ steps.opts.outputs.typos-options-json }}`,
   });
@@ -379,9 +377,9 @@ test("the repository-code job enforces read-only cache mode and restores shared 
 test("each job publishes its own trace span and telemetry artifact", () => {
   const published = ["run-checks", "run-repo-code-checks"].map((name) => {
     const { steps } = job(name);
-    const options = steps.find((step) => step.id === "emit-telemetry").with["options-json"];
+    const options = stepById(steps, "emit-telemetry").with["options-json"];
     const field = (key) => new RegExp(`"${key}":"([a-z-]+)"`, "u").exec(options)?.[1];
-    assert.equal(field("stage"), steps.find((step) => step.id === "trace").with.stage, name);
+    assert.equal(field("stage"), stepById(steps, "trace").with.stage, name);
     return {
       stage: field("stage"),
       task: field("task-name"),
@@ -444,7 +442,7 @@ test("run-checks compares with the base branch after the read-only checks, then 
 });
 
 test("the shell files that shellGlobs adds are format-checked too", () => {
-  const shfmt = flatten(job("run-repo-code-checks").steps).find((step) => step.id === "shfmt");
+  const shfmt = stepById(job("run-repo-code-checks").steps, "shfmt");
   assert.deepEqual(shfmt.with, {
     "extra-globs": `\${{ steps.opts.outputs.shell-globs }}`,
   });
@@ -522,13 +520,11 @@ test("the workflow outcome is success only when both jobs report success", () =>
 });
 
 const computedOutcomes = (name) =>
-  readAssignments(
-    job(name).steps.find((step) => step.id === "stage-outcome").with["computed-outcomes"],
-  );
+  readAssignments(stepById(job(name).steps, "stage-outcome").with["computed-outcomes"]);
 
 test("each job stages only outcomes of its own steps", () => {
   for (const job of ["run-checks", "run-repo-code-checks"]) {
-    const steps = checks.jobs[job].steps.flatMap((s) => s.parallel ?? [s]);
+    const steps = flatten(checks.jobs[job].steps);
     const staged = Object.values(computedOutcomes(job)).join(" ");
     for (const [, id] of staged.matchAll(/steps\.([a-z_]+)\./gu)) {
       assert.ok(
@@ -564,24 +560,18 @@ test("the dependency scan runs in run-checks and the other static-analysis tools
   const tools = (key) => JSON.parse(out[key]).tools.split(",");
   assert.deepEqual(tools("osv-scanner-options-json"), ["osv-scanner"]);
   assert.equal(tools("repo-code-static-analysis-options-json").includes("osv-scanner"), false);
-  const step = (job, id) => checks.jobs[job].steps.find((candidate) => candidate.id === id);
   assert.equal(
-    step("run-checks", "osv_scanner").with["options-json"],
+    stepById(job("run-checks").steps, "osv_scanner").with["options-json"],
     `\${{ steps.opts.outputs.osv-scanner-options-json }}`,
   );
   assert.equal(
-    step("run-repo-code-checks", "static_analysis").with["options-json"],
+    stepById(job("run-repo-code-checks").steps, "static_analysis").with["options-json"],
     `\${{ steps.opts.outputs.repo-code-static-analysis-options-json }}`,
   );
 });
 
 async function loadResolveOptions() {
-  const mod = await import(
-    pathToFileURL(
-      path.join(repoRoot, ".github", "actions", "resolve-run-checks-options", "resolve.ts"),
-    ).href
-  );
-  return mod.resolveRunChecksOptions;
+  return (await import("../actions/resolve-run-checks-options/resolve.ts")).resolveRunChecksOptions;
 }
 
 test("the markdown step forwards resolved globs and repeats the composite default", () => {
@@ -612,7 +602,7 @@ test("dotfiles template paths are appended after the composite default", async (
 });
 
 test("the policies run in a private repository, or one with a runner policy file, without run-zizmor", () => {
-  const step = job("run-checks").steps.find(({ id }) => id === "workflow_policies");
+  const step = stepById(job("run-checks").steps, "workflow_policies");
   for (const [zizmor, enforced, skipped, runs, policies] of [
     ["false", "runner-policy", "", true, "runner-policy"],
     ["false", "runner-policy", ",typos,zizmor,", false],
@@ -665,9 +655,7 @@ test("workflow policies that do not finish fail the job unless every policy is a
 });
 
 test("run-checks wires check-estate-extras in advisory auto mode without executing chezmoi", () => {
-  const step = flatten(job("run-checks").steps).find(
-    (candidate) => candidate.id === "estate_extras",
-  );
+  const step = stepById(job("run-checks").steps, "estate_extras");
   assert.ok(step, "run-checks.yml must wire estate_extras");
   assert.equal(step.uses, "$/.github/actions/check-estate-extras");
   assert.equal(step["continue-on-error"], true);
@@ -676,34 +664,28 @@ test("run-checks wires check-estate-extras in advisory auto mode without executi
 });
 
 test("every step that may fail reaches the evaluation, so its failure counts", async () => {
-  const { stageWorkflowPayload } = await import(
-    pathToFileURL(path.join(__dirname, "stage-workflow-payload.mjs")).href
-  );
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "check-outcomes-"));
-  try {
-    for (const [name, { steps }] of Object.entries(checks.jobs)) {
-      const stage = steps.find((step) => step.id === "stage-outcome");
-      assert.equal(stage.with.steps, `\${{ toJSON(steps) }}`, name);
-      const payload = path.join(directory, `${name}.json`);
-      const checkSteps = flatten(steps).filter(
-        (step) => step["continue-on-error"] && step.id !== "emit-telemetry",
-      );
-      for (const { id } of checkSteps) {
-        const contexts = {
-          steps: { opts: { outcome: "success" }, [id]: { outcome: "failure", outputs: {} } },
-        };
-        stageWorkflowPayload("checks-outcome-payload", {
-          COMPUTED_OUTCOMES: Object.entries(computedOutcomes(name))
-            .map(([check, value]) => `${check}=${evaluate(value, contexts) ?? ""}`)
-            .join("\n"),
-          STEPS: JSON.stringify(contexts.steps),
-          OUTCOME_PAYLOAD: payload,
-        });
-        const { outcomes } = JSON.parse(fs.readFileSync(payload, "utf8"));
-        assert.ok(Object.values(outcomes).includes("failure"), `${name}: ${id}`);
-      }
+  const { stageWorkflowPayload } = await import("./stage-workflow-payload.mjs");
+  const directory = makeTemporaryDirectory("check-outcomes-");
+  for (const [name, { steps }] of Object.entries(checks.jobs)) {
+    const stage = stepById(steps, "stage-outcome");
+    assert.equal(stage.with.steps, `\${{ toJSON(steps) }}`, name);
+    const payload = path.join(directory, `${name}.json`);
+    const checkSteps = flatten(steps).filter(
+      (step) => step["continue-on-error"] && step.id !== "emit-telemetry",
+    );
+    for (const { id } of checkSteps) {
+      const contexts = {
+        steps: { opts: { outcome: "success" }, [id]: { outcome: "failure", outputs: {} } },
+      };
+      stageWorkflowPayload("checks-outcome-payload", {
+        COMPUTED_OUTCOMES: Object.entries(computedOutcomes(name))
+          .map(([check, value]) => `${check}=${evaluate(value, contexts) ?? ""}`)
+          .join("\n"),
+        STEPS: JSON.stringify(contexts.steps),
+        OUTCOME_PAYLOAD: payload,
+      });
+      const { outcomes } = JSON.parse(fs.readFileSync(payload, "utf8"));
+      assert.ok(Object.values(outcomes).includes("failure"), `${name}: ${id}`);
     }
-  } finally {
-    fs.rmSync(directory, { recursive: true, force: true });
   }
 });

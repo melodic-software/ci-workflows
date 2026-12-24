@@ -3,10 +3,10 @@
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const action = fs.readFileSync(
@@ -38,54 +38,48 @@ const SYNC_PR = {
 };
 
 function modeOutputs(overrides) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "managed-files-mode-"));
+  const dir = makeTemporaryDirectory("managed-files-mode-");
   const output = path.join(dir, "out");
-  try {
-    execFileSync("bash", [modeScriptPath], {
-      env: {
-        ...process.env,
-        GITHUB_EVENT_NAME: "pull_request",
-        ...SYNC_PR,
-        ...overrides,
-        GITHUB_OUTPUT: output,
-      },
-      stdio: "pipe",
-    });
-    return Object.fromEntries(
-      fs
-        .readFileSync(output, "utf8")
-        .trim()
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => line.split(/=(.*)/su).slice(0, 2)),
-    );
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  execFileSync("bash", [modeScriptPath], {
+    env: {
+      ...process.env,
+      GITHUB_EVENT_NAME: "pull_request",
+      ...SYNC_PR,
+      ...overrides,
+      GITHUB_OUTPUT: output,
+    },
+    stdio: "pipe",
+  });
+  return Object.fromEntries(
+    fs
+      .readFileSync(output, "utf8")
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => line.split(/=(.*)/su).slice(0, 2)),
+  );
 }
 
-function mode(overrides) {
-  return `mode=${modeOutputs(overrides).mode}`;
-}
+const mode = (overrides) => modeOutputs(overrides).mode;
 
 test("a PR meeting all three sync conditions is verified, not skipped", () => {
-  assert.equal(mode({}), "mode=sync");
+  assert.equal(mode({}), "sync");
 });
 
 test("a sync-App PR from another branch gets the hand-edit check", () => {
-  assert.equal(mode({ PR_HEAD_REF: "chore/other" }), "mode=hand-edit");
+  assert.equal(mode({ PR_HEAD_REF: "chore/other" }), "hand-edit");
 });
 
 test("a sync-App PR from a fork gets the hand-edit check", () => {
-  assert.equal(mode({ PR_HEAD_REPO: "someone/claude-code-plugins" }), "mode=hand-edit");
+  assert.equal(mode({ PR_HEAD_REPO: "someone/claude-code-plugins" }), "hand-edit");
 });
 
 test("a missing head repository never counts as same-repo", () => {
-  assert.equal(mode({ PR_HEAD_REPO: "", PR_BASE_REPO: "" }), "mode=hand-edit");
+  assert.equal(mode({ PR_HEAD_REPO: "", PR_BASE_REPO: "" }), "hand-edit");
 });
 
 test("the sync branch opened by anyone else gets the hand-edit check", () => {
-  assert.equal(mode({ PR_AUTHOR: "some-contributor" }), "mode=hand-edit");
+  assert.equal(mode({ PR_AUTHOR: "some-contributor" }), "hand-edit");
 });
 
 test("a user login matching the App name without [bot] is not sync", () => {
@@ -93,7 +87,7 @@ test("a user login matching the App name without [bot] is not sync", () => {
     mode({
       PR_AUTHOR: "melodic-standards-sync",
     }),
-    "mode=hand-edit",
+    "hand-edit",
   );
 });
 
@@ -105,7 +99,7 @@ test("a non-PR run is not sync", () => {
       PR_HEAD_REPO: "",
       PR_BASE_REPO: "",
     }),
-    "mode=hand-edit",
+    "hand-edit",
   );
 });
 
@@ -116,20 +110,20 @@ const DEPENDABOT_PR = {
 };
 
 test("a Dependabot PR is a candidate for its commit check, never skipped outright", () => {
-  assert.equal(mode(DEPENDABOT_PR), "mode=dependabot");
+  assert.equal(mode(DEPENDABOT_PR), "dependabot");
 });
 
 test("the dependabot[bot] login under another account id is not a candidate", () => {
-  assert.equal(mode({ ...DEPENDABOT_PR, PR_AUTHOR_ID: "12345" }), "mode=hand-edit");
+  assert.equal(mode({ ...DEPENDABOT_PR, PR_AUTHOR_ID: "12345" }), "hand-edit");
 });
 
 test("a user login named dependabot without [bot] is not a candidate", () => {
-  assert.equal(mode({ ...DEPENDABOT_PR, PR_AUTHOR: "dependabot" }), "mode=hand-edit");
+  assert.equal(mode({ ...DEPENDABOT_PR, PR_AUTHOR: "dependabot" }), "hand-edit");
 });
 
 test("a merge_group run hands the group to the merge-group step", () => {
   for (const pr of [{}, DEPENDABOT_PR, { PR_AUTHOR: "" }]) {
-    assert.equal(mode({ ...pr, GITHUB_EVENT_NAME: "merge_group" }), "mode=merge-group");
+    assert.equal(mode({ ...pr, GITHUB_EVENT_NAME: "merge_group" }), "merge-group");
   }
 });
 
@@ -157,7 +151,7 @@ test("merge-group.cjs selects the same mode as the mode step", () => {
       head: { ref: env.PR_HEAD_REF, repo: { full_name: env.PR_HEAD_REPO } },
       base: { repo: { full_name: env.PR_BASE_REPO } },
     };
-    assert.equal(`mode=${selectMode(pr)}`, mode(env), JSON.stringify(overrides));
+    assert.equal(selectMode(pr), mode(env), JSON.stringify(overrides));
   }
 });
 
@@ -272,23 +266,19 @@ test("the last step removes every checkout the guard adds, also after a failure,
   const { steps } = parseWorkflow(action).runs;
   const last = steps.at(-1);
   assert.equal(last.if, `\${{ always() }}`);
-  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "managed-files-"));
-  try {
-    fs.writeFileSync(path.join(workspace, "tracked"), "");
-    const checkouts = steps.map((s) => s.with?.path).filter(Boolean);
-    assert.ok(checkouts.length > 0);
-    for (const checkout of checkouts) {
-      fs.mkdirSync(path.join(workspace, checkout, ".github"), {
-        recursive: true,
-      });
-    }
-    execFileSync("bash", ["-e", "-o", "pipefail", "-c", last.run], {
-      env: { ...process.env, GITHUB_WORKSPACE: workspace },
+  const workspace = makeTemporaryDirectory("managed-files-");
+  fs.writeFileSync(path.join(workspace, "tracked"), "");
+  const checkouts = steps.map((s) => s.with?.path).filter(Boolean);
+  assert.ok(checkouts.length > 0);
+  for (const checkout of checkouts) {
+    fs.mkdirSync(path.join(workspace, checkout, ".github"), {
+      recursive: true,
     });
-    assert.deepEqual(fs.readdirSync(workspace), ["tracked"]);
-  } finally {
-    fs.rmSync(workspace, { recursive: true, force: true });
   }
+  execFileSync("bash", ["-e", "-o", "pipefail", "-c", last.run], {
+    env: { ...process.env, GITHUB_WORKSPACE: workspace },
+  });
+  assert.deepEqual(fs.readdirSync(workspace), ["tracked"]);
 });
 
 test("select-mode.sh enables API file listing only for same-repo matching PR refs", () => {
@@ -333,7 +323,7 @@ test("a change to a file that links to standards gets that file checked out, and
     steps.find((s) => s.name === "Reject hand-edits of managed files").env.HEAD_TREE,
     `\${{ github.workspace }}\${{ steps.link.outputs.touched == 'true' && '/.managed-files-guard-head' || '' }}`,
   );
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "managed-files-link-"));
+  const dir = makeTemporaryDirectory("managed-files-link-");
   const file = path.join(dir, "paths");
   const touched = (...paths) => {
     fs.writeFileSync(file, paths.map((p) => `${p}\0`).join(""));
@@ -343,28 +333,24 @@ test("a change to a file that links to standards gets that file checked out, and
       { encoding: "utf8" },
     ).trim();
   };
-  try {
-    for (const name of [
-      "automation.json",
-      "docs/conventions/source-control.yaml",
-      "other/source-control.yaml",
-      "source-control.yaml",
-      "AGENTS.md",
-      "CLAUDE.md",
-    ]) {
-      assert.equal(touched("a.txt", name), "true", name);
-    }
-    for (const paths of [
-      [],
-      ["a.txt"],
-      ["docs/AGENTS.md"],
-      ["docs/automation.json"],
-      ["docs/my-source-control.yaml"],
-      ["source-control.yaml/x"],
-    ]) {
-      assert.equal(touched(...paths), "false", paths.join());
-    }
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+  for (const name of [
+    "automation.json",
+    "docs/conventions/source-control.yaml",
+    "other/source-control.yaml",
+    "source-control.yaml",
+    "AGENTS.md",
+    "CLAUDE.md",
+  ]) {
+    assert.equal(touched("a.txt", name), "true", name);
+  }
+  for (const paths of [
+    [],
+    ["a.txt"],
+    ["docs/AGENTS.md"],
+    ["docs/automation.json"],
+    ["docs/my-source-control.yaml"],
+    ["source-control.yaml/x"],
+  ]) {
+    assert.equal(touched(...paths), "false", paths.join());
   }
 });
