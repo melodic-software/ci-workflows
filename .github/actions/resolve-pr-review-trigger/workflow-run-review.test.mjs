@@ -18,6 +18,7 @@ const REPO = "melodic-software/example";
 const REPO_ID = "1277265216";
 const HEAD = "a".repeat(40);
 const BASE = "b".repeat(40);
+const RUN_ID = 5000;
 const MEMBER = { id: 1, login: "kyle-sexton" };
 const RELEASE_BOT = { id: 337859524, login: "melodic-release[bot]" };
 const SYNC_BOT = { id: 300666570, login: "melodic-standards-sync[bot]" };
@@ -32,6 +33,12 @@ const TRUSTED_IDS = new Set([
 const EXEMPT_DOCS = JSON.stringify({ exemptPathsPattern: "docs/.+" });
 const VERDICT = `<!-- automation-review-pull-request -->
 <!-- automation-review-pull-request:v1 sha=${HEAD} outcome=pass code=pass code_findings=0 security=pass security_findings=0 -->`;
+const FAIL_VERDICT = `<!-- automation-review-pull-request -->
+<!-- automation-review-pull-request:v1 sha=${HEAD} outcome=fail code=fail code_findings=1 security=pass security_findings=0 -->`;
+const VERDICT_JOB = {
+  name: "Review Pull Request / Publish Pipeline Verdict",
+  conclusion: "success",
+};
 
 function makePr(overrides = {}) {
   return {
@@ -64,6 +71,17 @@ function makeWorkflowRun(overrides = {}) {
   };
 }
 
+function makeReviewRun(overrides = {}) {
+  return {
+    id: RUN_ID - 1,
+    status: "completed",
+    conclusion: "success",
+    head_sha: BASE,
+    display_title: `PR review ${HEAD}`,
+    ...overrides,
+  };
+}
+
 function pagedResponse(items, url) {
   if (items instanceof Error) throw items;
   const page = Number(url.searchParams.get("page"));
@@ -71,29 +89,56 @@ function pagedResponse(items, url) {
   return Response.json(items.slice((page - 1) * perPage, page * perPage));
 }
 
+function createFakeRequest({ pulls, fullPr, comments, exemptions, files, runs, jobs, routes }) {
+  const handlers = [
+    [
+      (p) => p.includes("/contents/"),
+      () => {
+        if (exemptions === undefined) throw new Error("HTTP 404");
+        return new Response(exemptions);
+      },
+    ],
+    [(p) => p.endsWith("/files"), (url) => pagedResponse(files, url)],
+    [(p) => p.endsWith("/comments"), (url) => pagedResponse(comments, url)],
+    [(p) => p.endsWith("/runs"), () => Response.json({ workflow_runs: runs })],
+    [(p) => p.endsWith("/jobs"), () => Response.json({ jobs })],
+    [(p) => p.endsWith("/pulls"), () => Response.json(pulls)],
+    [(p) => /\/pulls\/\d+$/u.test(p), () => Response.json(fullPr ?? pulls[0])],
+  ];
+  return async (route) => {
+    routes.push(decodeURIComponent(route));
+    const url = new URL(route, "https://api.example.invalid");
+    const match = handlers.find(([predicate]) => predicate(url.pathname));
+    if (!match) throw new Error(`Unexpected route: ${route}`);
+    return match[1](url);
+  };
+}
+
 async function resolve({
   pulls = [makePr()],
+  fullPr,
   comments = [],
   exemptions,
   files = [],
+  runs = [],
+  jobs = [],
   run = {},
+  runId = RUN_ID,
   repository = REPO,
   repositoryId = REPO_ID,
   trustedIds = TRUSTED_IDS,
 } = {}) {
   const routes = [];
-  const request = async (route) => {
-    routes.push(decodeURIComponent(route));
-    const url = new URL(route, "https://api.example.invalid");
-    if (url.pathname.includes("/contents/")) {
-      if (exemptions === undefined) throw new Error("HTTP 404");
-      return new Response(exemptions);
-    }
-    if (url.pathname.endsWith("/files")) return pagedResponse(files, url);
-    if (url.pathname.endsWith("/comments")) return pagedResponse(comments, url);
-    if (url.pathname.endsWith("/pulls")) return Response.json(pulls);
-    throw new Error(`Unexpected route: ${route}`);
-  };
+  const request = createFakeRequest({
+    pulls,
+    fullPr,
+    comments,
+    exemptions,
+    files,
+    runs,
+    jobs,
+    routes,
+  });
 
   const decision = await resolveReviewTrigger(
     {
@@ -101,6 +146,7 @@ async function resolve({
       repository,
       repositoryId,
       trustedIds,
+      runId,
       payload: {
         repository: { default_branch: "main" },
         workflow_run: makeWorkflowRun(run),
@@ -124,6 +170,7 @@ test("successful pull_request workflow_run proceeds with prNumber, headSha, prAu
   assert.deepEqual(routes, [
     `/repos/${REPO}/pulls?state=open&head=melodic-software:feat/event-driven`,
     `/repos/${REPO}/issues/42/comments?per_page=100&page=1`,
+    `/repos/${REPO}/actions/workflows/on-pull-request-review.yml/runs?per_page=100`,
   ]);
 });
 
@@ -296,11 +343,10 @@ test("enforces trusted actor checks on both PR author and workflow_run actor", a
   assert.equal(untrustedSender.routes.length, 1);
 });
 
-test("enforces standards-sync-bot exclusion and standardsSyncNeedsReview", async () => {
-  const syncPr = makePr({
+test("fetches full PR with changed_files for standards-sync-bot exclusion and fails safe on truncation", async () => {
+  const syncListPr = makePr({
     user: SYNC_BOT,
     author_association: "NONE",
-    changed_files: 1,
     head: {
       sha: HEAD,
       ref: "chore/standards-sync",
@@ -309,19 +355,42 @@ test("enforces standards-sync-bot exclusion and standardsSyncNeedsReview", async
   });
   const syncRun = { actor: SYNC_BOT, head_branch: "chore/standards-sync" };
 
-  const withoutFile = await resolve({ pulls: [syncPr], run: syncRun });
+  const withoutFile = await resolve({
+    pulls: [syncListPr],
+    fullPr: { ...syncListPr, changed_files: 1 },
+    run: syncRun,
+  });
   assert.deepEqual(withoutFile.decision, { proceed: false, reason: "standards-sync-bot-pr" });
+  assert.ok(withoutFile.routes.includes(`/repos/${REPO}/pulls/42`));
 
   const exemptOnly = await resolve({
-    pulls: [syncPr],
+    pulls: [syncListPr],
+    fullPr: { ...syncListPr, changed_files: 1 },
     run: syncRun,
     exemptions: EXEMPT_DOCS,
     files: [{ filename: "docs/guide.md" }],
   });
   assert.deepEqual(exemptOnly.decision, { proceed: false, reason: "standards-sync-bot-pr" });
 
+  const truncatedFiles = await resolve({
+    pulls: [syncListPr],
+    fullPr: { ...syncListPr, changed_files: 2 },
+    run: syncRun,
+    exemptions: EXEMPT_DOCS,
+    files: [{ filename: "docs/guide.md" }],
+  });
+  assert.deepEqual(truncatedFiles.decision, {
+    proceed: true,
+    reason: "standards-sync-needs-review",
+    prNumber: "42",
+    headSha: HEAD,
+    prAuthor: "melodic-standards-sync[bot]",
+    headRef: "chore/standards-sync",
+  });
+
   const nonExempt = await resolve({
-    pulls: [syncPr],
+    pulls: [syncListPr],
+    fullPr: { ...syncListPr, changed_files: 1 },
     run: syncRun,
     exemptions: EXEMPT_DOCS,
     files: [{ filename: "src/index.ts" }],
@@ -336,27 +405,29 @@ test("enforces standards-sync-bot exclusion and standardsSyncNeedsReview", async
   });
 
   const humanRerun = await resolve({
-    pulls: [syncPr],
+    pulls: [syncListPr],
     run: { actor: MEMBER, head_branch: "chore/standards-sync" },
   });
   assert.equal(humanRerun.decision.proceed, true);
   assert.equal(humanRerun.decision.reason, "workflow-run-checks-passed");
 });
 
-test("deduplicates against existing AI verdict comments for the exact headSha", async () => {
-  for (const login of ["github-actions[bot]", "melodic-automation-lanes[bot]"]) {
-    const { decision } = await resolve({
-      comments: [{ user: { login }, body: VERDICT }],
-    });
-    assert.deepEqual(decision, { proceed: false, reason: "already-reviewed" }, login);
-  }
+test("deduplicates real melodic-automation-lanes[bot] verdict comments including paginated comments", async () => {
+  const direct = await resolve({
+    comments: [{ user: { login: "melodic-automation-lanes[bot]" }, body: VERDICT }],
+  });
+  assert.deepEqual(direct.decision, { proceed: false, reason: "already-reviewed" });
+  assert.equal(
+    direct.routes.some((route) => route.includes("/actions/workflows/")),
+    false,
+  );
 
   const pagedComments = [
     ...Array.from({ length: 100 }, (_, i) => ({
       user: { login: "kyle-sexton" },
       body: `note ${i}`,
     })),
-    { user: { login: "github-actions[bot]" }, body: VERDICT },
+    { user: { login: "melodic-automation-lanes[bot]" }, body: VERDICT },
   ];
   const paged = await resolve({ comments: pagedComments });
   assert.deepEqual(paged.decision, { proceed: false, reason: "already-reviewed" });
@@ -364,7 +435,7 @@ test("deduplicates against existing AI verdict comments for the exact headSha", 
   const staleSha = await resolve({
     comments: [
       {
-        user: { login: "github-actions[bot]" },
+        user: { login: "melodic-automation-lanes[bot]" },
         body: VERDICT.replace(HEAD, "f".repeat(40)),
       },
     ],
@@ -377,9 +448,90 @@ test("deduplicates against existing AI verdict comments for the exact headSha", 
   assert.equal(untrustedVerdict.decision.proceed, true);
 });
 
+test("deduplicates clean-pass and in-progress review runs without any verdict comment", async () => {
+  const workflowRunCleanPass = await resolve({
+    runs: [makeReviewRun({ display_title: `Review ${HEAD}` })],
+    jobs: [VERDICT_JOB],
+  });
+  assert.deepEqual(workflowRunCleanPass.decision, { proceed: false, reason: "already-reviewed" });
+
+  const prTriggeredCleanPass = await resolve({
+    runs: [makeReviewRun({ head_sha: HEAD, display_title: "On Pull Request Review" })],
+    jobs: [VERDICT_JOB],
+  });
+  assert.deepEqual(prTriggeredCleanPass.decision, { proceed: false, reason: "already-reviewed" });
+
+  const inProgress = await resolve({
+    runs: [makeReviewRun({ status: "in_progress", conclusion: null })],
+    jobs: [{ name: "Review Pull Request / Code Review", conclusion: null }],
+  });
+  assert.deepEqual(inProgress.decision, { proceed: false, reason: "already-reviewed" });
+
+  const skippedRun = await resolve({
+    runs: [makeReviewRun()],
+    jobs: [{ name: "Review Pull Request / Publish Pipeline Verdict", conclusion: "skipped" }],
+  });
+  assert.equal(skippedRun.decision.proceed, true);
+
+  const failedWithoutComment = await resolve({
+    runs: [makeReviewRun({ conclusion: "failure" })],
+    jobs: [{ name: "Review Pull Request / Publish Pipeline Verdict", conclusion: "failure" }],
+  });
+  assert.equal(failedWithoutComment.decision.proceed, true);
+
+  const currentOrLaterRun = await resolve({
+    runs: [makeReviewRun({ id: RUN_ID }), makeReviewRun({ id: RUN_ID + 1 })],
+    jobs: [VERDICT_JOB],
+  });
+  assert.equal(currentOrLaterRun.decision.proceed, true);
+});
+
+test("rejects forged github-actions[bot] comments without a real review run and accepts confirmed ones", async () => {
+  const forged = await resolve({
+    comments: [{ user: { login: "github-actions[bot]" }, body: VERDICT }],
+    runs: [],
+  });
+  assert.equal(forged.decision.proceed, true);
+
+  const confirmedPass = await resolve({
+    comments: [{ user: { login: "github-actions[bot]" }, body: VERDICT }],
+    runs: [makeReviewRun()],
+    jobs: [VERDICT_JOB],
+  });
+  assert.deepEqual(confirmedPass.decision, { proceed: false, reason: "already-reviewed" });
+
+  const confirmedFail = await resolve({
+    comments: [{ user: { login: "github-actions[bot]" }, body: FAIL_VERDICT }],
+    runs: [makeReviewRun({ conclusion: "failure" })],
+    jobs: [{ name: "Review Pull Request / Publish Pipeline Verdict", conclusion: "failure" }],
+  });
+  assert.deepEqual(confirmedFail.decision, { proceed: false, reason: "already-reviewed" });
+});
+
+test("does not treat degraded or pre-AI verdict comments as already reviewed", async () => {
+  const degradedVerdicts = [
+    `<!-- automation-review-pull-request -->
+<!-- automation-review-pull-request:v1 sha=${HEAD} outcome=pass code=pass code_provenance=degraded-deterministic security=pass security_provenance=ai -->`,
+    `<!-- automation-review-pull-request -->
+<!-- automation-review-pull-request:v1 sha=${HEAD} outcome=pass code=pass code_provenance=automation-off-deterministic security=pass security_provenance=automation-off-deterministic -->`,
+    `<!-- automation-review-pull-request -->
+<!-- automation-review-pull-request:v1 sha=${HEAD} outcome=pass code=pass code_provenance=ai security=pass security_provenance=degraded-deterministic -->`,
+  ];
+  for (const body of degradedVerdicts) {
+    for (const login of ["melodic-automation-lanes[bot]", "github-actions[bot]"]) {
+      const { decision } = await resolve({
+        comments: [{ user: { login }, body }],
+        runs: [makeReviewRun()],
+        jobs: [VERDICT_JOB],
+      });
+      assert.equal(decision.proceed, true, `${login}: ${body}`);
+    }
+  }
+});
+
 test("main() writes pr-author and head-ref for workflow_run proceed and empty strings on stop", async (t) => {
   const dir = makeTemporaryDirectory("workflow-run-main-");
-  const writeAndRun = async ({ workflowRun, pulls, comments = [] }) => {
+  const writeAndRun = async ({ workflowRun, pulls, comments = [], runs = [] }) => {
     const eventFile = path.join(dir, `event-${Math.random().toString(36).slice(2)}.json`);
     const outputFile = path.join(dir, `output-${Math.random().toString(36).slice(2)}`);
     writeFileSync(
@@ -387,7 +539,9 @@ test("main() writes pr-author and head-ref for workflow_run proceed and empty st
       JSON.stringify({ repository: { default_branch: "main" }, workflow_run: workflowRun }),
     );
     t.mock.method(globalThis, "fetch", async (url) => {
-      if (String(url).includes("/comments")) return Response.json(comments);
+      const text = String(url);
+      if (text.includes("/comments")) return Response.json(comments);
+      if (text.includes("/runs")) return Response.json({ workflow_runs: runs });
       return Response.json(pulls);
     });
     await main({
@@ -396,6 +550,7 @@ test("main() writes pr-author and head-ref for workflow_run proceed and empty st
       GITHUB_OUTPUT: outputFile,
       GITHUB_REPOSITORY: REPO,
       GITHUB_REPOSITORY_ID: REPO_ID,
+      GITHUB_RUN_ID: String(RUN_ID),
       STANDARDS_DIR,
     });
     t.mock.restoreAll();

@@ -14,7 +14,15 @@ import {
 import { standardsSyncNeedsReview } from "./standards-sync-review.mjs";
 
 const require = createRequire(import.meta.url);
-const { readAiVerdicts } = require("../automerge-dependabot/gate.cjs");
+const {
+  PRE_AI_PROVENANCES,
+  REVIEW_WORKFLOW_FILE,
+  readAiVerdicts,
+} = require("../automerge-dependabot/gate.cjs");
+
+const REVIEW_JOB_PREFIX = "Review Pull Request / ";
+const VERDICT_JOB_NAME = "Review Pull Request / Publish Pipeline Verdict";
+const LANES_VERDICT_AUTHOR = "melodic-automation-lanes[bot]";
 
 const stop = (reason) => ({ proceed: false, reason });
 
@@ -35,6 +43,11 @@ async function findPullRequest({ request, repository, workflowRun, payload }) {
   return pulls.find(
     (pr) => pr.head?.sha === workflowRun.head_sha && targetsDefaultBranch(pr, payload),
   );
+}
+
+async function fetchFullPullRequest({ request, repository, prNumber }) {
+  const response = await request(`/repos/${repository}/pulls/${prNumber}`);
+  return await response.json();
 }
 
 function validatePullRequest({ pr, workflowRun, repository, repositoryId, payload, trustedIds }) {
@@ -77,14 +90,90 @@ function validatePullRequest({ pr, workflowRun, repository, repositoryId, payloa
   };
 }
 
-export async function resolveWorkflowRunReview({
-  request,
-  repository,
-  repositoryId,
-  payload = {},
-  trustedIds = new Set(),
-}) {
-  const workflowRun = payload.workflow_run;
+function isDegradedVerdict(meta) {
+  return (
+    PRE_AI_PROVENANCES.has(meta?.code_provenance ?? "none") ||
+    PRE_AI_PROVENANCES.has(meta?.security_provenance ?? "none")
+  );
+}
+
+function summarizeVerdictComments(comments, headSha) {
+  let hasRealLanesVerdict = false;
+  let hasRealActionsVerdict = false;
+  let hasDegradedVerdict = false;
+  for (const comment of comments) {
+    for (const meta of readAiVerdicts([comment], headSha)) {
+      if (isDegradedVerdict(meta)) {
+        hasDegradedVerdict = true;
+      } else if (comment?.user?.login === LANES_VERDICT_AUTHOR) {
+        hasRealLanesVerdict = true;
+      } else {
+        hasRealActionsVerdict = true;
+      }
+    }
+  }
+  return {
+    hasRealLanesVerdict,
+    hasRealActionsVerdict,
+    hasOnlyDegradedVerdict: hasDegradedVerdict && !hasRealLanesVerdict && !hasRealActionsVerdict,
+  };
+}
+
+function isCandidateReviewRun({ run, headSha, runId, allowFailedVerdict }) {
+  const isEarlier = !Number.isFinite(runId) || runId <= 0 || run.id < runId;
+  if (!isEarlier) return false;
+  const matchesHead = run.head_sha === headSha || String(run.display_title ?? "").includes(headSha);
+  if (!matchesHead) return false;
+  if (run.status !== "completed" || run.conclusion === "success") return true;
+  return allowFailedVerdict && run.conclusion === "failure";
+}
+
+async function runConfirmsReview({ request, repository, run, allowFailedVerdict }) {
+  const response = await request(
+    `/repos/${repository}/actions/runs/${run.id}/jobs?filter=all&per_page=100`,
+  );
+  const { jobs } = await response.json();
+  if (!Array.isArray(jobs)) return false;
+  if (run.status !== "completed") {
+    return jobs.some((job) => String(job?.name ?? "").startsWith(REVIEW_JOB_PREFIX));
+  }
+  return jobs.some(
+    (job) =>
+      job?.name === VERDICT_JOB_NAME &&
+      (job.conclusion === "success" || (allowFailedVerdict && job.conclusion === "failure")),
+  );
+}
+
+async function hasConfirmedReviewRun({ request, repository, headSha, runId, allowFailedVerdict }) {
+  const response = await request(
+    `/repos/${repository}/actions/workflows/${REVIEW_WORKFLOW_FILE}/runs?per_page=100`,
+  );
+  const { workflow_runs: runs } = await response.json();
+  if (!Array.isArray(runs)) return false;
+  const candidates = runs.filter((run) =>
+    isCandidateReviewRun({ run, headSha, runId, allowFailedVerdict }),
+  );
+  for (const run of candidates) {
+    if (await runConfirmsReview({ request, repository, run, allowFailedVerdict })) return true;
+  }
+  return false;
+}
+
+async function isAlreadyReviewed({ request, repository, prNumber, headSha, runId }) {
+  const comments = await readAll(request, `/repos/${repository}/issues/${prNumber}/comments`);
+  const summary = summarizeVerdictComments(comments, headSha);
+  if (summary.hasRealLanesVerdict) return true;
+  if (summary.hasOnlyDegradedVerdict) return false;
+  return hasConfirmedReviewRun({
+    request,
+    repository,
+    headSha,
+    runId,
+    allowFailedVerdict: summary.hasRealActionsVerdict,
+  });
+}
+
+function validateWorkflowRunEnvelope({ workflowRun, repository, repositoryId }) {
   if (workflowRun?.event !== "pull_request") {
     return stop("non-pull-request-workflow-run");
   }
@@ -100,6 +189,20 @@ export async function resolveWorkflowRunReview({
   if (!workflowRun.head_branch) {
     return stop("no-matching-pull-request");
   }
+  return null;
+}
+
+export async function resolveWorkflowRunReview({
+  request,
+  repository,
+  repositoryId,
+  payload = {},
+  trustedIds = new Set(),
+  runId,
+}) {
+  const workflowRun = payload.workflow_run;
+  const envelopeFailure = validateWorkflowRunEnvelope({ workflowRun, repository, repositoryId });
+  if (envelopeFailure) return envelopeFailure;
 
   const pr = await findPullRequest({ request, repository, workflowRun, payload });
   if (!pr) {
@@ -126,10 +229,11 @@ export async function resolveWorkflowRunReview({
       headRef: checked.headRef,
     })
   ) {
+    const fullPr = await fetchFullPullRequest({ request, repository, prNumber: pr.number });
     const needsReview = await standardsSyncNeedsReview({
       request,
       repository,
-      pullRequest: pr,
+      pullRequest: fullPr,
     });
     if (!needsReview) {
       return stop(STANDARDS_SYNC_STOP);
@@ -137,8 +241,15 @@ export async function resolveWorkflowRunReview({
     reviewStandardsSync = true;
   }
 
-  const comments = await readAll(request, `/repos/${repository}/issues/${pr.number}/comments`);
-  if (readAiVerdicts(comments, checked.headSha).length > 0) {
+  if (
+    await isAlreadyReviewed({
+      request,
+      repository,
+      prNumber: pr.number,
+      headSha: checked.headSha,
+      runId,
+    })
+  ) {
     return stop("already-reviewed");
   }
 

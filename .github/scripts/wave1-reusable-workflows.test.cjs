@@ -113,14 +113,14 @@ test("each trigger starts only its own resolve job, and any other run starts no 
   }
 });
 
-test("only the Dependabot job may read workflow runs, and it reads the repository's own switch", () => {
+test("only the workflow_run jobs may read workflow runs, and Dependabot reads the repository's own switch", () => {
   const {
     "resolve-review-trigger": review,
     "resolve-workflow-run-review": workflowRunReview,
     "resolve-dependabot-review": dependabot,
   } = TRIGGER.jobs;
   assert.deepEqual(review.permissions, { "pull-requests": "read" });
-  assert.deepEqual(workflowRunReview.permissions, { "pull-requests": "read" });
+  assert.deepEqual(workflowRunReview.permissions, { actions: "read", "pull-requests": "read" });
   assert.equal(workflowRunReview.steps.length, 1);
   assert.deepEqual(workflowRunReview.steps[0].with, {
     "event-name": `\${{ github.event_name }}`,
