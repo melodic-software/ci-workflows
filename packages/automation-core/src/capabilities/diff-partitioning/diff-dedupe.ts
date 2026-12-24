@@ -1,4 +1,4 @@
-import type { DiffFileCategory, DiffFileInput } from "./diff-types.ts";
+import type { DiffFileCategory, DiffFileInput, DiffRiskTier } from "./diff-types.ts";
 import { HUNK_HEADER_RE } from "./hunk-splitter.ts";
 
 const GIT_BLOB_OID_RE = /^[0-9a-f]{7,64}$/u;
@@ -48,7 +48,7 @@ function lookupVerifiedCanonical(
   return Object.hasOwn(record, copyPath) ? record[copyPath] : undefined;
 }
 
-function changeShapeKey(entry: DiffFileInput): string {
+export function changeShapeKey(entry: DiffFileInput): string {
   return [
     entry.status ?? "M",
     entry.oldMode ?? "",
@@ -85,15 +85,14 @@ function extractNormalizedHunkSignature(patchText: string): string {
     const oldCount = hunkMatch[2] ?? "1";
     const newStart = Number.parseInt(hunkMatch[3] ?? "0", 10);
     const newCount = hunkMatch[4] ?? "1";
-    const suffix = hunkMatch[5] ?? "";
     if (hasPriorHunk) {
       const oldDelta = oldStart - lastOldStart;
       const newDelta = newStart - lastNewStart;
-      normalized.push(`@@ -+${oldDelta},${oldCount} ++${newDelta},${newCount} @@${suffix}`);
+      normalized.push(`@@ -+${oldDelta},${oldCount} ++${newDelta},${newCount} @@`);
     } else {
       hasPriorHunk = true;
       initialLineDelta = newStart - oldStart;
-      normalized.push(`@@ -0,${oldCount} +0,${newCount} @@${suffix}`);
+      normalized.push(`@@ -0,${oldCount} +0,${newCount} @@`);
     }
     lastOldStart = oldStart;
     lastNewStart = newStart;
@@ -112,6 +111,23 @@ function hasZeroHunkLineShift(anchorPatch: string, candidatePatch: string): bool
   const candidateStart = firstHunkOldStart(candidatePatch);
   if (anchorStart === undefined || candidateStart === undefined) return false;
   return Number.parseInt(anchorStart, 10) === Number.parseInt(candidateStart, 10);
+}
+
+function assignBucketRepresentatives<T extends { readonly filename: string }>(
+  bucket: readonly T[],
+  canGroup: (anchor: T, candidate: T) => boolean,
+  repByFile: Map<string, string>,
+): void {
+  const sorted = [...bucket].sort((a, b) => compareRepresentativePaths(a.filename, b.filename));
+  const anchors: T[] = [];
+  for (const candidate of sorted) {
+    const matchingAnchor = anchors.find((anchor) => canGroup(anchor, candidate));
+    if (matchingAnchor) {
+      repByFile.set(candidate.filename, matchingAnchor.filename);
+    } else {
+      anchors.push(candidate);
+    }
+  }
 }
 
 function deduplicateByContentKey<
@@ -138,16 +154,8 @@ function deduplicateByContentKey<
   }
   const repByFile = new Map<string, string>();
   for (const bucket of groups.values()) {
-    if (bucket.length < 2) continue;
-    const sorted = [...bucket].sort((a, b) => compareRepresentativePaths(a.filename, b.filename));
-    const anchors: T[] = [];
-    for (const candidate of sorted) {
-      const matchingAnchor = anchors.find((anchor) => canGroup(anchor, candidate));
-      if (matchingAnchor) {
-        repByFile.set(candidate.filename, matchingAnchor.filename);
-      } else {
-        anchors.push(candidate);
-      }
+    if (bucket.length >= 2) {
+      assignBucketRepresentatives(bucket, canGroup, repByFile);
     }
   }
   if (repByFile.size === 0) {
@@ -187,6 +195,7 @@ export interface DeduplicatePatchCopiesOptions {
 export function deduplicateIdenticalPatchCopies<
   T extends DiffFileInput & {
     readonly category: DiffFileCategory;
+    readonly riskTier?: DiffRiskTier | undefined;
     readonly patchText: string;
   },
 >(entries: readonly T[], options?: DeduplicatePatchCopiesOptions): readonly T[] {
@@ -210,6 +219,9 @@ export function deduplicateIdenticalPatchCopies<
     },
     (anchor, candidate) => {
       if (lookupVerifiedCanonical(verifiedCopyMap, candidate.filename) === anchor.filename) {
+        return true;
+      }
+      if (anchor.riskTier === "C" && candidate.riskTier === "C") {
         return true;
       }
       const blobsDiffer =

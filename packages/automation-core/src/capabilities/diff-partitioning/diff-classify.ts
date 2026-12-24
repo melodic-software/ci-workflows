@@ -1,4 +1,5 @@
 import {
+  changeShapeKey,
   type DeduplicatePatchCopiesOptions,
   deduplicateIdenticalPatchCopies,
   deduplicateSyncedPluginCopies,
@@ -16,6 +17,7 @@ export {
 };
 
 export const TIER2_MAX_FILES_FOR_FETCH = 300;
+export const TIER_C_DEDUPE_MAX_FETCH = 2000;
 
 export interface DiffFileClassification {
   readonly riskTier: DiffRiskTier;
@@ -182,17 +184,32 @@ export function selectPathsForPatchFetch(entries: readonly DiffFileInput[]): {
     })),
   );
   const reviewable = classified.filter((f) => f.category === "reviewable");
-  const preclassifiedTier3 = reviewable.length > TIER2_MAX_FILES_FOR_FETCH;
-  if (!preclassifiedTier3) {
+  if (reviewable.length <= TIER2_MAX_FILES_FOR_FETCH) {
     return Object.freeze({
       pathsToFetch: Object.freeze(reviewable.map((f) => f.filename)),
       preclassifiedTier3: false,
     });
   }
   const tierA = reviewable.filter((f) => f.riskTier === "A");
-  const tierB = reviewable.filter((f) => f.riskTier === "B").slice(0, TIER2_MAX_FILES_FOR_FETCH);
-  const tierC = reviewable.filter((f) => f.riskTier === "C").slice(0, 60);
-  const pathsToFetch = [...new Set([...tierA, ...tierB, ...tierC].map((f) => f.filename))];
+  const tierB = reviewable.filter((f) => f.riskTier === "B");
+  const tierC = reviewable.filter((f) => f.riskTier === "C");
+  const distinctTierCShapes = new Set(tierC.map((f) => changeShapeKey(f))).size;
+  if (
+    reviewable.length <= TIER_C_DEDUPE_MAX_FETCH &&
+    tierA.length + tierB.length + distinctTierCShapes <= TIER2_MAX_FILES_FOR_FETCH
+  ) {
+    return Object.freeze({
+      pathsToFetch: Object.freeze(reviewable.map((f) => f.filename)),
+      preclassifiedTier3: false,
+    });
+  }
+  const pathsToFetch = [
+    ...new Set(
+      [...tierA, ...tierB.slice(0, TIER2_MAX_FILES_FOR_FETCH), ...tierC.slice(0, 60)].map(
+        (f) => f.filename,
+      ),
+    ),
+  ];
   return Object.freeze({
     pathsToFetch: Object.freeze(pathsToFetch),
     preclassifiedTier3: true,

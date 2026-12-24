@@ -190,7 +190,8 @@ test("Tier 3 lists every file that only the summary names, with or without a sam
       newBlob: String(i).padStart(40, "0"),
     }),
   );
-  const unseen = unseenIn(files);
+  const hunks = Object.fromEntries(files.map((f, i) => [f.filename, `@@ -1 +1 @@\n-a\n+b-${i}\n`]));
+  const unseen = unseenIn(files, hunks);
   assert.equal(unseen.length, 315);
   assert.ok(
     unseen.every(([name, reason]) => /^docs/u.test(name ?? "") && /too large/u.test(reason ?? "")),
