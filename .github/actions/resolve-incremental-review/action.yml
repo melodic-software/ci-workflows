@@ -35,7 +35,7 @@ outputs:
     description: "`true` when security-review passed fail-closed cumulative carry-forward verification."
     value: ${{ steps.resolve.outputs.security-carried-forward }}
   policy-digest:
-    description: SHA-256 policy digest binding config, prompts, schemas, threat model, workflow SHA, and merge-base.
+    description: SHA-256 digest that an earlier review must match before its pass is reused.
     value: ${{ steps.resolve.outputs.policy-digest }}
 
 runs:
