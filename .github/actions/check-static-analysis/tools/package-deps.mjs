@@ -137,13 +137,10 @@ export function linkInstalledPackages(installedDir, targetDir) {
   }
 }
 
-function canLinkInto(rootDir, folder) {
+export function isRealFolder(rootDir, folder) {
   const dir = path.join(rootDir, folder);
   return (
-    fs.existsSync(dir) &&
-    fs.statSync(dir).isDirectory() &&
-    !isReachedThroughLink(rootDir, folder) &&
-    !fs.existsSync(path.join(dir, "node_modules"))
+    fs.existsSync(dir) && fs.statSync(dir).isDirectory() && !isReachedThroughLink(rootDir, folder)
   );
 }
 
@@ -151,8 +148,10 @@ export function linkPackageFolders(rootDir, folders) {
   const links = [];
   try {
     for (const { installedDir, folder } of folders) {
-      if (!fs.existsSync(installedDir) || !canLinkInto(rootDir, folder)) continue;
       const target = path.join(rootDir, folder, "node_modules");
+      const isMissing =
+        fs.existsSync(installedDir) && isRealFolder(rootDir, folder) && !fs.existsSync(target);
+      if (!isMissing) continue;
       fs.rmSync(target, { force: true });
       links.push(target);
       linkInstalledPackages(installedDir, target);

@@ -304,7 +304,7 @@ test(
   "a workspace folder that the change turns into a file leaves no packages behind",
   POSIX_ONLY,
   (t) => {
-    const { dir, knip } = fixture(t, WITH_MEMBER);
+    const { dir, knip } = fixture(t, { ...WITH_MEMBER, "packages/member/knip.json": "{}" });
     fs.rmSync(path.join(dir, "packages/member"), { recursive: true });
     writeFiles(dir, { "packages/member": "text\n" });
     knip();

@@ -32,6 +32,7 @@ import { assertValidJsonPayload, resolveTrustedNpmBinary, runScanner } from "./n
 import {
   installPackageRootDependencies,
   isReachedThroughLink,
+  isRealFolder,
   linkInstalledPackages,
   linkPackageFolders,
   removeDependencyLinks,
@@ -221,8 +222,7 @@ function listFoldersWithoutTheirPackage(rootDir, snapshot) {
   return snapshot
     .listBaseTreeFiles((file) => MANIFEST_PATTERN.test(file) && !manifests.has(file))
     .map((file) => path.posix.dirname(file))
-    .filter((folder) => fs.existsSync(path.join(rootDir, folder)))
-    .filter((folder) => !isReachedThroughLink(rootDir, folder));
+    .filter((folder) => isRealFolder(rootDir, folder));
 }
 
 const movedManifests = ({ renames }) =>
