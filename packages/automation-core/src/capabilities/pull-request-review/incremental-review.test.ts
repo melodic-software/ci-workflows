@@ -7,6 +7,7 @@ import {
   evaluateSecurityCarryForward,
   formatCarriedForwardProvenance,
   planIncrementalCodeReview,
+  REVIEW_CALLER_PATH,
   type ReviewStatePayload,
   reducePrPipelineVerdicts,
   validatePriorReviewState,
@@ -23,11 +24,9 @@ const HASH_P1 = "1".repeat(64);
 const HASH_P2 = "2".repeat(64);
 const HASH_P2_MOD = "3".repeat(64);
 
-function makeState(
-  overrides: Partial<ReviewStatePayload> = {},
-): ReviewStatePayload {
+function makeState(overrides: Partial<ReviewStatePayload> = {}): ReviewStatePayload {
   return {
-    schema_version: 1,
+    schema_version: 2,
     repository: "melodic-software/claude-code-plugins",
     pr_number: 42,
     run_id: 9001,
@@ -88,9 +87,12 @@ test("verifyPriorReviewRun authenticates passing runs, workflow ref, check-run a
   const validParams = {
     repository: repo,
     prNumber: 42,
+    baseRef: "main",
     run: {
       id: 9001,
       run_attempt: 1,
+      path: REVIEW_CALLER_PATH,
+      event: "pull_request",
       status: "completed",
       conclusion: "success",
       head_sha: PRIOR_HEAD_SHA,
@@ -121,8 +123,7 @@ test("verifyPriorReviewRun authenticates passing runs, workflow ref, check-run a
       ...validParams,
       run: { ...validParams.run, referenced_workflows: [{ path }] },
     });
-  const reviewWorkflow =
-    "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml";
+  const reviewWorkflow = "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml";
   assert.equal(verifyWithRef(`${reviewWorkflow}@refs/heads/main`).valid, true);
   assert.equal(verifyWithRef(`${reviewWorkflow}@refs/tags/v1`).valid, false);
 
@@ -152,9 +153,7 @@ test("verifyPriorReviewRun authenticates passing runs, workflow ref, check-run a
       ...validParams,
       run: {
         ...validParams.run,
-        referenced_workflows: [
-          { path: "attacker/ci-workflows/.github/workflows/review.yml@main" },
-        ],
+        referenced_workflows: [{ path: "attacker/ci-workflows/.github/workflows/review.yml@main" }],
       },
     }).valid,
     false,
@@ -187,6 +186,7 @@ test("validatePriorReviewState rejects merge_base, policy_digest, repo, or run m
     prNumber: 42,
     expectedRunId: 9001,
     expectedRunAttempt: 1,
+    expectedHeadSha: PRIOR_HEAD_SHA,
     baseRef: "main",
     mergeBase: MERGE_BASE,
     currentPolicyDigest: POLICY_DIGEST,
@@ -200,19 +200,9 @@ test("validatePriorReviewState rejects merge_base, policy_digest, repo, or run m
     }).valid,
     false,
   );
-  assert.equal(
-    validatePriorReviewState({ ...baseParams, mergeBase: "9".repeat(40) })
-      .valid,
-    false,
-  );
-  assert.equal(
-    validatePriorReviewState({ ...baseParams, expectedRunId: 9999 }).valid,
-    false,
-  );
-  assert.equal(
-    validatePriorReviewState({ ...baseParams, baseRef: "release/1.0" }).valid,
-    false,
-  );
+  assert.equal(validatePriorReviewState({ ...baseParams, mergeBase: "9".repeat(40) }).valid, false);
+  assert.equal(validatePriorReviewState({ ...baseParams, expectedRunId: 9999 }).valid, false);
+  assert.equal(validatePriorReviewState({ ...baseParams, baseRef: "release/1.0" }).valid, false);
   assert.equal(
     validatePriorReviewState({
       ...baseParams,
@@ -314,8 +304,7 @@ test("evaluateSecurityCarryForward enforces fail-closed all-or-nothing allowlist
     },
   ];
   assert.equal(
-    evaluateSecurityCarryForward({ ...baseParams, deltaFiles: testDelta })
-      .carryForward,
+    evaluateSecurityCarryForward({ ...baseParams, deltaFiles: testDelta }).carryForward,
     false,
   );
   assert.equal(
@@ -434,10 +423,44 @@ test("planIncrementalCodeReview caches unchanged passing partitions and converge
   });
   assert.equal(allCached.allPartitionsCached, true);
   assert.equal(allCached.effectiveFollowUpMode, "delta-focused");
-  assert.equal(
-    allCached.carriedForwardProvenance,
-    formatCarriedForwardProvenance(PRIOR_HEAD_SHA),
-  );
+  assert.equal(allCached.carriedForwardProvenance, formatCarriedForwardProvenance(PRIOR_HEAD_SHA));
+});
+
+test("planIncrementalCodeReview starts over when the code review before it did not pass for every part", () => {
+  const passed = makeState().code_review;
+  for (const codeReview of [
+    { ...passed, verdict: "skip" },
+    { ...passed, partitions: [] },
+    {
+      ...passed,
+      partitions: passed.partitions.map((part, index) =>
+        index === 0 ? part : { ...part, verdict: "skip" },
+      ),
+    },
+  ]) {
+    const plan = planIncrementalCodeReview({
+      incremental: {
+        enabled: true,
+        partitionCache: true,
+        carryForwardSecurityOnNonSensitiveDelta: true,
+        allowTestOnlyDelta: false,
+        followUpMode: "delta-focused",
+        convergeAfterRound: 2,
+      },
+      priorState: makeState({ round: 3, code_review: codeReview }),
+      partitions: [
+        {
+          id: "01",
+          partitionId: "partition-01",
+          contentHash: HASH_P1,
+          files: ["packages/a.ts"],
+        },
+      ],
+    });
+    assert.equal(plan.enabled, false);
+    assert.equal(plan.round, 1);
+    assert.deepEqual(plan.cachedPartitionIds, []);
+  }
 });
 
 test("reducePrPipelineVerdicts emits verdict=pass, findings=0, and carried-forward provenance (never skip)", () => {

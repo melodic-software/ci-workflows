@@ -1,9 +1,9 @@
 name: Resolve PR Review Trigger
 description: >-
   Evaluate pull request review trigger eligibility (same-repo check, draft/label
-  filtering, Dependabot pull_request_target routing, release bot exclusion, an
-  author who is an organization member or on the trusted-actor list, and any other
-  sender on that list) and
+  filtering, default base branch, Dependabot pull_request_target routing, release bot
+  exclusion, an author who is an organization member or on the trusted-actor list, and
+  any other sender on that list) and
   resolve the target pull request number and 40-hex head SHA for workflow_dispatch.
   On `workflow_run` of the requested checks of a Dependabot push, the update is reviewed when the
   shared Dependabot policy sends it to an AI review: once per head commit, and for at most 30

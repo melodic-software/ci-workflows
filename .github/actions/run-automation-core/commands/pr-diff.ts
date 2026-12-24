@@ -18,20 +18,17 @@ import {
   splitUnifiedDiffByFile,
 } from "#automation-core";
 import type { FinalizedPartition } from "#automation-core/capabilities/diff-partitioning";
+
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { writeTextFile } from "./payload.ts";
 import { buildVerifiedBannerCopyMap } from "./pr-diff-banner.ts";
 import { loadWorkspaceConfig, readPayload } from "./shared.ts";
 
 function readTextIfPresent(file: unknown): string {
-  return file && existsSync(String(file))
-    ? readFileSync(String(file), "utf8")
-    : "";
+  return file && existsSync(String(file)) ? readFileSync(String(file), "utf8") : "";
 }
 
-function readMergedDiff(
-  payload: Readonly<Record<string, unknown>>,
-): readonly CombinedDiffFile[] {
+function readMergedDiff(payload: Readonly<Record<string, unknown>>): readonly CombinedDiffFile[] {
   return combineDiffNumstat(
     parseGitDiffRaw(readTextIfPresent(payload.rawFile)),
     parseGitDiffNumstat(readTextIfPresent(payload.numstatFile)),
@@ -45,9 +42,7 @@ function handleSelectDiffPaths(ctx: CommandExecutionContext): CommandResult {
   if (payload.pathsOutputFile) {
     writeTextFile(
       String(payload.pathsOutputFile),
-      selection.pathsToFetch.length > 0
-        ? `${selection.pathsToFetch.join("\0")}\0`
-        : "",
+      selection.pathsToFetch.length > 0 ? `${selection.pathsToFetch.join("\0")}\0` : "",
     );
   }
   return {
@@ -63,9 +58,7 @@ function handleSelectDiffPaths(ctx: CommandExecutionContext): CommandResult {
 }
 
 function hasStructuredAcceptanceCriteriaInBody(body: string): boolean {
-  const match = /^(#{1,4})\s+acceptance\s+criteria\b[^\n]*\n([\s\S]*)/imu.exec(
-    body,
-  );
+  const match = /^(#{1,4})\s+acceptance\s+criteria\b[^\n]*\n([\s\S]*)/imu.exec(body);
   if (!match) {
     return false;
   }
@@ -80,9 +73,7 @@ interface LinkedIssue {
   readonly body: string;
 }
 
-function readLinkedIssues(
-  payload: Readonly<Record<string, unknown>>,
-): readonly LinkedIssue[] {
+function readLinkedIssues(payload: Readonly<Record<string, unknown>>): readonly LinkedIssue[] {
   if (!Array.isArray(payload.linkedIssues)) {
     return [];
   }
@@ -110,21 +101,17 @@ function resolveHasLinkedIssueCriteria(
     return payload.linkedIssueCriteriaCount > 0;
   }
   return (
-    linkedIssues.some((issue) =>
-      hasStructuredAcceptanceCriteriaInBody(issue.body),
-    ) || hasStructuredAcceptanceCriteriaInBody(body)
+    linkedIssues.some((issue) => hasStructuredAcceptanceCriteriaInBody(issue.body)) ||
+    hasStructuredAcceptanceCriteriaInBody(body)
   );
 }
 
-function computePartitionContentHash(
-  coverageMode: string,
-  partition: FinalizedPartition,
-): string {
+function computePartitionContentHash(coverageMode: string, partition: FinalizedPartition): string {
   return sha256Hex(
     JSON.stringify({
       coverage_mode: coverageMode,
       partition_mode: partition.partitionMode,
-      files: [...partition.requiredFilesReviewed].sort(),
+      files: [...partition.requiredFilesReviewed].sort((a, b) => (a < b ? -1 : Number(a > b))),
       diff_text: partition.diffText,
     }),
   );
@@ -133,12 +120,10 @@ function computePartitionContentHash(
 function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const merged = readMergedDiff(payload);
-  const patchesByPath = splitUnifiedDiffByFile(
-    readTextIfPresent(payload.patchFile),
-  );
+  const patchesByPath = splitUnifiedDiffByFile(readTextIfPresent(payload.patchFile));
   const prNumber = Number(payload.prNumber ?? 0);
   const headSha = String(payload.headSha ?? "");
-  const baseRef = String(payload.baseRef ?? "main");
+  const baseRef = String(payload.baseRef ?? "");
   const mergeBase = String(payload.mergeBase ?? "");
   const title = String(payload.title ?? "");
   const body = String(payload.body ?? "");
@@ -172,9 +157,7 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
     title,
     body,
     requireFullPatches:
-      typeof payload.requireFullPatches === "boolean"
-        ? payload.requireFullPatches
-        : true,
+      typeof payload.requireFullPatches === "boolean" ? payload.requireFullPatches : true,
   });
 
   const prContextPayload = {
@@ -225,11 +208,7 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
   if (payload.riskInputOutFile) {
     const specSkipPaths = config.stages["spec-verify"]?.skipPaths;
     const mergeRiskEscalateOn = config.stages["merge-risk"]?.escalateOn;
-    const hasLinkedIssueCriteria = resolveHasLinkedIssueCriteria(
-      payload,
-      body,
-      linkedIssues,
-    );
+    const hasLinkedIssueCriteria = resolveHasLinkedIssueCriteria(payload, body, linkedIssues);
     writeTextFile(
       String(payload.riskInputOutFile),
       JSON.stringify({
@@ -237,9 +216,7 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
         commitsCount,
         filesTruncated: false,
         commitsTruncated,
-        ...(specSkipPaths && specSkipPaths.length > 0
-          ? { skipPaths: specSkipPaths }
-          : {}),
+        ...(specSkipPaths && specSkipPaths.length > 0 ? { skipPaths: specSkipPaths } : {}),
         ...(mergeRiskEscalateOn && mergeRiskEscalateOn.length > 0
           ? { escalateOn: mergeRiskEscalateOn }
           : {}),
@@ -258,11 +235,7 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
       "utf8",
     );
     if (plan.tier === 1 && plan.partitions[0]) {
-      writeFileSync(
-        path.join(ctxDir, "pr.diff"),
-        plan.partitions[0].diffText,
-        "utf8",
-      );
+      writeFileSync(path.join(ctxDir, "pr.diff"), plan.partitions[0].diffText, "utf8");
       writeFileSync(
         path.join(ctxDir, "manifest.json"),
         JSON.stringify(plan.partitions[0].manifest, null, 2),
@@ -277,11 +250,7 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
       const pDir = path.join(baseDir, p.id);
       mkdirSync(pDir, { recursive: true });
       writeFileSync(path.join(pDir, p.diffFile), p.diffText, "utf8");
-      writeFileSync(
-        path.join(pDir, "manifest.json"),
-        JSON.stringify(p.manifest, null, 2),
-        "utf8",
-      );
+      writeFileSync(path.join(pDir, "manifest.json"), JSON.stringify(p.manifest, null, 2), "utf8");
       writeFileSync(path.join(pDir, "pr-context.json"), prContextJson, "utf8");
     }
   }

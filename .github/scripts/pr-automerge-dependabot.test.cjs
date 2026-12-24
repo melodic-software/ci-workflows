@@ -15,24 +15,15 @@ const {
 } = require(path.join(actionDir, "gate.cjs"));
 const SYNCED_COPY_PATH = ".github/standards/dependabot-policy/policy.json";
 const NAMES_STANDARDS = "standards_repository: melodic-software/standards\n";
-const workflowPath = path.join(
-  __dirname,
-  "..",
-  "workflows",
-  "pr-automerge-dependabot.yml",
-);
+const workflowPath = path.join(__dirname, "..", "workflows", "pr-automerge-dependabot.yml");
 const workflowLines = fs.readFileSync(workflowPath, "utf8").split(/\r?\n/u);
 const gateStepIndex = workflowLines.findIndex((line) =>
   line.includes("- name: Gate and arm auto-merge"),
 );
-const actionLines = fs
-  .readFileSync(path.join(actionDir, "action.yml"), "utf8")
-  .split(/\r?\n/u);
+const actionLines = fs.readFileSync(path.join(actionDir, "action.yml"), "utf8").split(/\r?\n/u);
 
 function keyValue(lines, name, missing) {
-  const line = lines.find((candidate) =>
-    candidate.trim().startsWith(`${name}:`),
-  );
+  const line = lines.find((candidate) => candidate.trim().startsWith(`${name}:`));
   assert.ok(line, missing);
   return line
     .trim()
@@ -41,11 +32,7 @@ function keyValue(lines, name, missing) {
 }
 
 const stepInput = (name) =>
-  keyValue(
-    workflowLines.slice(gateStepIndex),
-    name,
-    `${name} must be passed to the gate step`,
-  );
+  keyValue(workflowLines.slice(gateStepIndex), name, `${name} must be passed to the gate step`);
 
 const actionEnv = (name) =>
   keyValue(actionLines, name, `${name} must be set on the composite's step`);
@@ -80,10 +67,7 @@ const update = (
 
 const updatesBody = (updates) =>
   updates
-    .map(
-      (u) =>
-        `Updates \`${u?.dependencyName}\` from ${u?.prevVersion} to ${u?.newVersion}`,
-    )
+    .map((u) => `Updates \`${u?.dependencyName}\` from ${u?.prevVersion} to ${u?.newVersion}`)
     .join("\n");
 
 async function runGate({
@@ -181,9 +165,7 @@ async function runGate({
           return standardsPolicy;
         },
   });
-  const armCalls = graphqlCalls.filter((call) =>
-    /enablePullRequestAutoMerge/u.test(call.query),
-  );
+  const armCalls = graphqlCalls.filter((call) => /enablePullRequestAutoMerge/u.test(call.query));
   const disarmCalls = graphqlCalls.filter((call) =>
     /disablePullRequestAutoMerge/u.test(call.query),
   );
@@ -205,27 +187,15 @@ function assertSkipped(result, reason) {
 
 test("the default publisher-allowlist is empty so standards policy.json trustTiers is SSOT", () => {
   assert.equal(defaultAllowlist(), "");
-  assert.deepEqual(DEFAULT_PUBLISHER_ALLOWLIST, [
-    "actions/*",
-    "github/*",
-    "anthropics/*",
-  ]);
-  assert.equal(
-    stepInput("publisher-allowlist"),
-    `\${{ inputs.publisher-allowlist }}`,
-  );
-  assert.equal(
-    actionEnv("PUBLISHER_ALLOWLIST"),
-    `\${{ inputs.publisher-allowlist }}`,
-  );
+  assert.deepEqual(DEFAULT_PUBLISHER_ALLOWLIST, ["actions/*", "github/*", "anthropics/*"]);
+  assert.equal(stepInput("publisher-allowlist"), `\${{ inputs.publisher-allowlist }}`);
+  assert.equal(actionEnv("PUBLISHER_ALLOWLIST"), `\${{ inputs.publisher-allowlist }}`);
 });
 
 test("a narrowed allowlist skips a publisher it leaves out", async () => {
   assertSkipped(
     await runGate({
-      updates: [
-        update("anthropics/claude-code-action", "version-update:semver-patch"),
-      ],
+      updates: [update("anthropics/claude-code-action", "version-update:semver-patch")],
       publisherAllowlist: NARROWED_ALLOWLIST,
     }),
     /anthropics\/claude-code-action is not an allowlisted publisher/u,
@@ -291,9 +261,7 @@ test("the standards repository comes from the base commit's automation.json or s
 
 test("the standards policy's fast track arms an own action", async () => {
   const { armCalls, notices, policyReads, standardsReads } = await runGate({
-    updates: [
-      update("melodic-software/ci-workflows", "version-update:semver-patch"),
-    ],
+    updates: [update("melodic-software/ci-workflows", "version-update:semver-patch")],
   });
   assert.equal(policyReads.length, 2);
   assert.equal(standardsReads.length, 1);
@@ -303,17 +271,12 @@ test("the standards policy's fast track arms an own action", async () => {
 
 test("a leftover synced copy at the base is ignored in favor of the standards policy", async () => {
   const { standardsReads, notices } = await runGate({
-    updates: [
-      update("melodic-software/ci-workflows", "version-update:semver-patch"),
-    ],
+    updates: [update("melodic-software/ci-workflows", "version-update:semver-patch")],
     baseSyncedCopy: policyText(),
     policy: policyText({ fastTrack: { "github-actions": [], own: [] } }),
   });
   assert.equal(standardsReads.length, 1);
-  assert.match(
-    notices[0],
-    /melodic-software\/ci-workflows is not an allowlisted publisher/u,
-  );
+  assert.match(notices[0], /melodic-software\/ci-workflows is not an allowlisted publisher/u);
 });
 
 test("with no readable standards policy, nothing arms and an earlier arm is disarmed, a synced copy notwithstanding", async () => {
@@ -352,14 +315,9 @@ test("with the standards policy, a fast-tracked major still goes to a person", a
   assertSkipped(
     await runGate({
       updates: [
-        update(
-          "melodic-software/ci-workflows",
-          "version-update:semver-major",
-          "github_actions",
-          {
-            newVersion: "2.0.0",
-          },
-        ),
+        update("melodic-software/ci-workflows", "version-update:semver-major", "github_actions", {
+          newVersion: "2.0.0",
+        }),
       ],
     }),
     /melodic-software\/ci-workflows is not a patch or minor update/u,
@@ -373,14 +331,11 @@ const ownMinor = (versions = {}) =>
     newVersion: "0.74.0",
     ...versions,
   });
-const OWN_ALLOWLIST =
-  '["actions/*","github/*","anthropics/*","melodic-software/*"]';
-const vendorMinorBelowOne = update(
-  "actions/checkout",
-  "version-update:semver-minor",
-  undefined,
-  { prevVersion: "0.3.0", newVersion: "0.4.0" },
-);
+const OWN_ALLOWLIST = '["actions/*","github/*","anthropics/*","melodic-software/*"]';
+const vendorMinorBelowOne = update("actions/checkout", "version-update:semver-minor", undefined, {
+  prevVersion: "0.3.0",
+  newVersion: "0.4.0",
+});
 const belowOne = (name) =>
   new RegExp(
     `${name.replaceAll("/", "\\/").replaceAll(".", "\\.")} changes its minor version below 1\\.0`,
@@ -460,11 +415,7 @@ test("own globs come only from the standards policy, never the caller's inputs",
     /is not a readable dependabot policy/u,
     "no policy text resolves no inputs",
   );
-  const unsynced = resolvePolicyInputs(
-    caller,
-    policyText({ fastTrack: {} }),
-    repository,
-  ).inputs;
+  const unsynced = resolvePolicyInputs(caller, policyText({ fastTrack: {} }), repository).inputs;
   assert.deepEqual(unsynced.ownGlobs, []);
   assert.match(
     await gateFailure({
@@ -489,9 +440,7 @@ test("with the standards policy, a review-tier publisher is not armed", async ()
 test("a standards policy with no fast track arms only its auto-tier publishers", async () => {
   assertSkipped(
     await runGate({
-      updates: [
-        update("melodic-software/ci-workflows", "version-update:semver-patch"),
-      ],
+      updates: [update("melodic-software/ci-workflows", "version-update:semver-patch")],
       policy: policyText({ fastTrack: {} }),
     }),
     /melodic-software\/ci-workflows is not an allowlisted publisher/u,
@@ -499,19 +448,13 @@ test("a standards policy with no fast track arms only its auto-tier publishers",
 });
 
 test("a caller's narrowed allowlist wins over the standards policy", async () => {
-  for (const name of [
-    "melodic-software/ci-workflows",
-    "anthropics/claude-code-action",
-  ]) {
+  for (const name of ["melodic-software/ci-workflows", "anthropics/claude-code-action"]) {
     assertSkipped(
       await runGate({
         updates: [update(name, "version-update:semver-patch")],
         publisherAllowlist: NARROWED_ALLOWLIST,
       }),
-      new RegExp(
-        `${name.replace("/", "\\/")} is not an allowlisted publisher`,
-        "u",
-      ),
+      new RegExp(`${name.replace("/", "\\/")} is not an allowlisted publisher`, "u"),
     );
   }
 });
@@ -523,10 +466,7 @@ for (const [label, policy] of [
     "without autoMerge.ecosystems",
     JSON.stringify({ autoMerge: { publishers: {}, reviewOnly: [] } }),
   ],
-  [
-    "with a non-list fast track",
-    policyText({ fastTrack: { own: "melodic-software/*" } }),
-  ],
+  ["with a non-list fast track", policyText({ fastTrack: { own: "melodic-software/*" } })],
 ]) {
   test(`a standards policy ${label} arms nothing and disarms an earlier arm`, async () => {
     const result = await runGate({ policy, autoMerge: { enabled_by: {} } });
@@ -549,17 +489,13 @@ test("a base source-control.yaml the API cannot return arms nothing", async () =
 test("the standards policy's autoMerge.ecosystems leaves other ecosystems for a person", async () => {
   assertSkipped(
     await runGate({
-      updates: [
-        update("left-pad", "version-update:semver-patch", "npm_and_yarn"),
-      ],
+      updates: [update("left-pad", "version-update:semver-patch", "npm_and_yarn")],
       policy: policyText({ ecosystems: ["github-actions"] }),
     }),
     /left-pad is a npm_and_yarn update, which the policy's autoMerge.ecosystems leaves out/u,
   );
   const { armCalls } = await runGate({
-    updates: [
-      update("left-pad", "version-update:semver-patch", "npm_and_yarn"),
-    ],
+    updates: [update("left-pad", "version-update:semver-patch", "npm_and_yarn")],
     policy: policyText({ ecosystems: ["npm"] }),
   });
   assert.equal(armCalls.length, 1);
@@ -574,9 +510,7 @@ test("the standards policy's reviewOnly entries for this repository are never ar
   });
   assertSkipped(
     await runGate({
-      updates: [
-        update("tedious", "version-update:semver-patch", "npm_and_yarn"),
-      ],
+      updates: [update("tedious", "version-update:semver-patch", "npm_and_yarn")],
       policy: policyText({
         reviewOnly: [entry("melodic-software/claude-code-plugins")],
       }),
@@ -587,18 +521,12 @@ test("the standards policy's reviewOnly entries for this repository are never ar
     updates: [update("tedious", "version-update:semver-patch", "npm_and_yarn")],
     policy: policyText({ reviewOnly: [entry("melodic-software/other")] }),
   });
-  assert.equal(
-    armCalls.length,
-    1,
-    "another repository's entry does not apply here",
-  );
+  assert.equal(armCalls.length, 1, "another repository's entry does not apply here");
 });
 
 test("the job runs only on pull_request events authored by Dependabot's account id", () => {
   const job = workflowLines.indexOf("  enable-auto-merge:");
-  const ifLine = workflowLines
-    .slice(job, job + 4)
-    .find((line) => line.trim().startsWith("if:"));
+  const ifLine = workflowLines.slice(job, job + 4).find((line) => line.trim().startsWith("if:"));
   assert.match(ifLine, /github\.event_name == 'pull_request'/u);
   assert.match(ifLine, /github\.event\.pull_request\.user\.id == 49699333/u);
 });
@@ -612,14 +540,8 @@ test("the sender and metadata outcome come from the event and the metadata step"
     `\${{ steps.metadata.outputs.updated-dependencies-json }}`,
   );
   assert.equal(actionEnv("SENDER_ID"), `\${{ inputs.sender-id }}`);
-  assert.equal(
-    actionEnv("METADATA_OUTCOME"),
-    `\${{ inputs.metadata-outcome }}`,
-  );
-  assert.equal(
-    actionEnv("UPDATED_DEPENDENCIES_JSON"),
-    `\${{ inputs.updated-dependencies-json }}`,
-  );
+  assert.equal(actionEnv("METADATA_OUTCOME"), `\${{ inputs.metadata-outcome }}`);
+  assert.equal(actionEnv("UPDATED_DEPENDENCIES_JSON"), `\${{ inputs.updated-dependencies-json }}`);
 });
 
 test("the reusable runs the shared gate composite through $/", () => {
@@ -630,9 +552,7 @@ test("the reusable runs the shared gate composite through $/", () => {
 });
 
 test("PR-derived values reach the script through env, never an expression", () => {
-  const script = actionLines.findIndex((line) =>
-    /^ {8}script: \|$/u.test(line),
-  );
+  const script = actionLines.findIndex((line) => /^ {8}script: \|$/u.test(line));
   assert.notEqual(script, -1, "the composite's script block must exist");
   assert.doesNotMatch(actionLines.slice(script).join("\n"), /\$\{\{/u);
 });
@@ -716,17 +636,11 @@ test("a vendor group with one major bump is skipped", async () => {
 });
 
 test("a non-Dependabot author is skipped", async () => {
-  assertSkipped(
-    await runGate({ authorId: 12345 }),
-    /the PR author is not Dependabot/u,
-  );
+  assertSkipped(await runGate({ authorId: 12345 }), /the PR author is not Dependabot/u);
 });
 
 test("an event sent by anyone but Dependabot is skipped", async () => {
-  assertSkipped(
-    await runGate({ senderId: 12345 }),
-    /this event was not sent by Dependabot/u,
-  );
+  assertSkipped(await runGate({ senderId: 12345 }), /this event was not sent by Dependabot/u);
 });
 
 test("a foreign head commit is skipped", async () => {
@@ -738,10 +652,7 @@ test("a foreign head commit is skipped", async () => {
 
 test("a forged Dependabot author with the pusher's own signature is skipped", async () => {
   const forged = { ...dependabotCommit(), committer: { id: 12345 } };
-  assertSkipped(
-    await runGate({ commits: [forged] }),
-    /is not a verified Dependabot commit/u,
-  );
+  assertSkipped(await runGate({ commits: [forged] }), /is not a verified Dependabot commit/u);
 });
 
 test("an unsigned commit claiming Dependabot authorship is skipped", async () => {
@@ -749,10 +660,7 @@ test("an unsigned commit claiming Dependabot authorship is skipped", async () =>
     ...dependabotCommit(),
     commit: { verification: { verified: false, reason: "unsigned" } },
   };
-  assertSkipped(
-    await runGate({ commits: [unsigned] }),
-    /is not a verified Dependabot commit/u,
-  );
+  assertSkipped(await runGate({ commits: [unsigned] }), /is not a verified Dependabot commit/u);
 });
 
 test("a verified commit whose reason is not valid is skipped", async () => {
@@ -760,10 +668,7 @@ test("a verified commit whose reason is not valid is skipped", async () => {
     ...dependabotCommit(),
     commit: { verification: { verified: true, reason: "unknown_key" } },
   };
-  assertSkipped(
-    await runGate({ commits: [odd] }),
-    /is not a verified Dependabot commit/u,
-  );
+  assertSkipped(await runGate({ commits: [odd] }), /is not a verified Dependabot commit/u);
 });
 
 test("a publisher spelled in another case stays rejected", async () => {
@@ -776,10 +681,7 @@ test("a publisher spelled in another case stays rejected", async () => {
 });
 
 test("empty metadata is skipped", async () => {
-  assertSkipped(
-    await runGate({ metadataJson: "" }),
-    /the Dependabot metadata is not valid JSON/u,
-  );
+  assertSkipped(await runGate({ metadataJson: "" }), /the Dependabot metadata is not valid JSON/u);
 });
 
 test("invalid metadata is skipped", async () => {
@@ -809,10 +711,7 @@ test("the gate step runs after a failed metadata fetch", () => {
       .slice(metadata, gateStepIndex)
       .some((line) => line.trim() === "continue-on-error: true"),
   );
-  assert.equal(
-    workflowLines[gateStepIndex + 1].trim(),
-    `if: \${{ !cancelled() }}`,
-  );
+  assert.equal(workflowLines[gateStepIndex + 1].trim(), `if: \${{ !cancelled() }}`);
 });
 
 test("a head that moved after the event is skipped", async () => {
@@ -822,8 +721,7 @@ test("a head that moved after the event is skipped", async () => {
   );
 });
 
-const defaultAllowlist = () =>
-  inputDefault("publisher-allowlist").replace(/^(['"])(.*)\1$/u, "$2");
+const defaultAllowlist = () => inputDefault("publisher-allowlist").replace(/^(['"])(.*)\1$/u, "$2");
 
 function inputDefault(name) {
   const input = workflowLines.indexOf(`      ${name}:`);
@@ -837,22 +735,10 @@ function inputDefault(name) {
 test("package auto-merge is on by default with no review-only names", () => {
   assert.equal(inputDefault("package-auto-merge"), "true");
   assert.equal(inputDefault("review-only-dependencies"), '"[]"');
-  assert.equal(
-    stepInput("package-auto-merge"),
-    `\${{ inputs.package-auto-merge }}`,
-  );
-  assert.equal(
-    stepInput("review-only-dependencies"),
-    `\${{ inputs.review-only-dependencies }}`,
-  );
-  assert.equal(
-    actionEnv("PACKAGE_AUTO_MERGE"),
-    `\${{ inputs.package-auto-merge }}`,
-  );
-  assert.equal(
-    actionEnv("REVIEW_ONLY_DEPENDENCIES"),
-    `\${{ inputs.review-only-dependencies }}`,
-  );
+  assert.equal(stepInput("package-auto-merge"), `\${{ inputs.package-auto-merge }}`);
+  assert.equal(stepInput("review-only-dependencies"), `\${{ inputs.review-only-dependencies }}`);
+  assert.equal(actionEnv("PACKAGE_AUTO_MERGE"), `\${{ inputs.package-auto-merge }}`);
+  assert.equal(actionEnv("REVIEW_ONLY_DEPENDENCIES"), `\${{ inputs.review-only-dependencies }}`);
 });
 
 for (const [ecosystem, name, updateType] of [
@@ -923,9 +809,7 @@ test("a package minor at or above 1.0 is armed", async () => {
 test("a package update is skipped when the caller turns package auto-merge off", async () => {
   assertSkipped(
     await runGate({
-      updates: [
-        update("lefthook", "version-update:semver-patch", "npm_and_yarn"),
-      ],
+      updates: [update("lefthook", "version-update:semver-patch", "npm_and_yarn")],
       packageAutoMerge: "false",
     }),
     /lefthook is a package update and this repository turned package auto-merge off/u,
@@ -983,13 +867,7 @@ for (const ecosystem of ["cargo", "bundler"]) {
 test("a package named like an allowlisted publisher is judged as a package", async () => {
   assertSkipped(
     await runGate({
-      updates: [
-        update(
-          "actions/checkout",
-          "version-update:semver-major",
-          "npm_and_yarn",
-        ),
-      ],
+      updates: [update("actions/checkout", "version-update:semver-major", "npm_and_yarn")],
     }),
     /actions\/checkout is not a patch or minor update/u,
   );
@@ -1036,8 +914,7 @@ const setupDotnet = update(
 test("a single update whose title names its versions arms", async () => {
   const { armCalls, notices } = await runGate({
     updates: [setupDotnet],
-    title:
-      "build: bump actions/setup-dotnet from 6.0.0 to 6.1.0 in /.github/actions/dotnet-format",
+    title: "build: bump actions/setup-dotnet from 6.0.0 to 6.1.0 in /.github/actions/dotnet-format",
     body: "Bumps [actions/setup-dotnet](https://github.com/actions/setup-dotnet) from 6.0.0 to 6.1.0.",
   });
   assert.deepEqual(notices, []);
@@ -1047,8 +924,7 @@ test("a single update whose title names its versions arms", async () => {
 test("a grouped update whose Updates lines name its versions arms", async () => {
   const { armCalls, notices } = await runGate({
     updates: [setupDotnet, setupDotnet],
-    title:
-      "build: bump the vendor-actions group across 2 directories with 1 update",
+    title: "build: bump the vendor-actions group across 2 directories with 1 update",
     body: "Updates `actions/setup-dotnet` from 6.0.0 to 6.1.0\nUpdates `actions/setup-dotnet` from 6.0.0 to 6.1.0",
   });
   assert.deepEqual(notices, []);
@@ -1059,8 +935,7 @@ test("a grouped update whose body was cut off after its table arms", async () =>
   const checkout = { ...setupDotnet, dependencyName: "actions/checkout" };
   const { armCalls, notices } = await runGate({
     updates: [setupDotnet, checkout],
-    title:
-      "build: bump the vendor-actions group across 1 directory with 2 updates",
+    title: "build: bump the vendor-actions group across 1 directory with 2 updates",
     body: [
       "| Package | From | To |",
       "| --- | --- | --- |",
@@ -1078,8 +953,7 @@ test("a table row the metadata lacks skips", async () => {
   assertSkipped(
     await runGate({
       updates: [setupDotnet],
-      title:
-        "build: bump the vendor-actions group across 1 directory with 2 updates",
+      title: "build: bump the vendor-actions group across 1 directory with 2 updates",
       body: [
         "| [actions/setup-dotnet](https://github.com/actions/setup-dotnet) | `6.0.0` | `6.1.0` |",
         "| [actions/checkout](https://github.com/actions/checkout) | `5.0.0` | `6.0.0` |",
@@ -1097,10 +971,7 @@ test("a title naming other versions than the metadata skips and disarms", async 
     autoMerge: { enabled_by: { login: "github-actions[bot]" } },
   });
   assert.equal(result.armCalls.length, 0);
-  assert.match(
-    result.notices[0],
-    /do not name actions\/setup-dotnet from 6\.0\.0 to 6\.1\.0/u,
-  );
+  assert.match(result.notices[0], /do not name actions\/setup-dotnet from 6\.0\.0 to 6\.1\.0/u);
   assert.equal(result.disarmCalls.length, 1);
 });
 
@@ -1108,8 +979,7 @@ test("an Updates line the metadata lacks skips", async () => {
   assertSkipped(
     await runGate({
       updates: [setupDotnet],
-      title:
-        "build: bump the vendor-actions group across 1 directory with 2 updates",
+      title: "build: bump the vendor-actions group across 1 directory with 2 updates",
       body: "Updates `actions/setup-dotnet` from 6.0.0 to 6.1.0\nUpdates `actions/checkout` from 5.0.0 to 6.0.0",
     }),
     /metadata does not include actions\/checkout from 5\.0\.0 to 6\.0\.0/u,
@@ -1153,9 +1023,7 @@ test("any other arm failure still fails the job", async () => {
 test("the standards read checks out the resolved commit and fails closed without it", () => {
   const { execFileSync } = require("node:child_process");
   const os = require("node:os");
-  const { STANDARDS_POLICY_PATH, readStandardsPolicy } = require(
-    path.join(actionDir, "gate.cjs"),
-  );
+  const { STANDARDS_POLICY_PATH, readStandardsPolicy } = require(path.join(actionDir, "gate.cjs"));
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "gate-standards-"));
   try {
     const standards = path.join(root, "standards");
@@ -1167,15 +1035,7 @@ test("the standards read checks out the resolved commit and fails closed without
     git("-c", "init.defaultBranch=main", "init", "-q");
     git("config", "uploadpack.allowAnySHA1InWant", "true");
     git("add", ".");
-    git(
-      "-c",
-      "user.name=t",
-      "-c",
-      "user.email=t@example.invalid",
-      "commit",
-      "-qm",
-      "s",
-    );
+    git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "s");
     fs.mkdirSync(path.join(root, "temp"));
     const env = {
       PATH: process.env.PATH,
@@ -1183,7 +1043,7 @@ test("the standards read checks out the resolved commit and fails closed without
       STANDARDS_REF: "main",
       STANDARDS_URL: `file://${standards}`,
     };
-    assert.deepEqual(readStandardsPolicy(env), { text: policyText() });
+    assert.equal(readStandardsPolicy(env).text, policyText());
     const missing = readStandardsPolicy({ ...env, STANDARDS_REF: "absent" });
     assert.equal(missing.text, undefined);
     assert.match(missing.failure, /could not be read/u);
@@ -1236,10 +1096,7 @@ test("standardsNamed accepts only the standards repository download-standards re
     ["", "no standards_repository"],
     ["convention: conventional\n", "no standards_repository"],
     ["standards_repository: other/standards\n", "other/standards"],
-    [
-      "  standards_repository: melodic-software/standards\n",
-      "no standards_repository",
-    ],
+    ["  standards_repository: melodic-software/standards\n", "no standards_repository"],
   ]) {
     assert.equal(
       standardsNamed(text).failure,

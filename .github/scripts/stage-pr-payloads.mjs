@@ -645,7 +645,7 @@ function buildReducePayloadObject({
     repository: env.REPOSITORY,
     prNumber: Number(env.PR_NUMBER || "0"),
     headSha: env.HEAD_SHA,
-    baseRef: env.BASE_REF || "main",
+    baseRef: env.BASE_REF || "",
     baseSha: env.BASE_SHA || "",
     mergeBase: env.MERGE_BASE || "",
     runId: Number(env.RUN_ID || "0"),

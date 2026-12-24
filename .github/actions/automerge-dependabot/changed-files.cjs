@@ -22,21 +22,13 @@ const DEPENDENCY_FILES = {
   docker: [/(?:^|\/)Dockerfile[^/]*$/u],
 };
 
-/** Why the files of a pull request are not only the dependency files of its ecosystem, or "". */
-async function fileRefusal({ github, repo, pr }) {
-  const ecosystem = normalizePolicyEcosystem(pr.head.ref.split("/")[1]);
-  const allowed = Object.hasOwn(DEPENDENCY_FILES, ecosystem)
-    ? DEPENDENCY_FILES[ecosystem]
-    : [];
-  const files = await github.paginate(github.rest.pulls.listFiles, {
-    ...repo,
-    pull_number: pr.number,
-    per_page: 100,
-  });
+/** Why the files of an update are not only the dependency files of its ecosystem, or "". */
+function fileRefusal(headRef, files) {
+  const ecosystem = normalizePolicyEcosystem(headRef.split("/")[1]);
+  const allowed = Object.hasOwn(DEPENDENCY_FILES, ecosystem) ? DEPENDENCY_FILES[ecosystem] : [];
   if (files.length === 0) return "it changes no file";
   const other = files.find(
-    ({ filename, status }) =>
-      status !== "modified" || !allowed.some((file) => file.test(filename)),
+    ({ filename, status }) => status !== "modified" || !allowed.some((file) => file.test(filename)),
   );
   return other
     ? `${other.filename} is ${other.status}, which a ${ecosystem} update does not do`

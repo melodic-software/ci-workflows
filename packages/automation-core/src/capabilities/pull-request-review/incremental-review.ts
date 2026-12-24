@@ -34,18 +34,12 @@ export {
   verifyPriorReviewRun,
 };
 
-const DISALLOWED_DEPENDABOT_TIERS = new Set([
-  "review",
-  "review-required",
-  "manual-review",
-]);
+const DISALLOWED_DEPENDABOT_TIERS = new Set(["review", "review-required", "manual-review"]);
 
 function hasCleanPriorSecurityPass(state: ReviewStatePayload): boolean {
   const sec = state.security_review;
   if (sec.verdict !== "pass" || sec.findings_count !== 0) return false;
-  return sec.partitions.every(
-    (part) => part.verdict === "pass" && part.findings.length === 0,
-  );
+  return sec.partitions.every((part) => part.verdict === "pass" && part.findings.length === 0);
 }
 
 function checkSecurityCarryForwardPreconditions(
@@ -69,8 +63,7 @@ function checkSecurityCarryForwardPreconditions(
     return "prior security-review did not pass cleanly with 0 findings";
   }
   if (
-    RISK_TIER_RANK[params.currentMergeRiskTier] >
-    RISK_TIER_RANK[params.priorState.merge_risk_tier]
+    RISK_TIER_RANK[params.currentMergeRiskTier] > RISK_TIER_RANK[params.priorState.merge_risk_tier]
   ) {
     return `merge-risk tier escalated from ${params.priorState.merge_risk_tier} to ${params.currentMergeRiskTier}`;
   }
@@ -127,13 +120,11 @@ export function evaluateSecurityCarryForward(
   });
 }
 
-function sameSortedFiles(
-  left: readonly string[],
-  right: readonly string[],
-): boolean {
+function sameSortedFiles(left: readonly string[], right: readonly string[]): boolean {
   if (left.length !== right.length) return false;
-  const a = [...left].sort();
-  const b = [...right].sort();
+  const byName = (x: string, y: string) => (x < y ? -1 : Number(x > y));
+  const a = [...left].sort(byName);
+  const b = [...right].sort(byName);
   return a.every((item, index) => item === b[index]);
 }
 
@@ -181,23 +172,33 @@ function buildPriorPassByHash(
   return map;
 }
 
-/** Plan partition-cached and convergent follow-up `code-review` execution. */
+function passedWholeCodeReview(state: ReviewStatePayload): boolean {
+  const { verdict, partitions } = state.code_review;
+  return (
+    verdict === "pass" &&
+    partitions.length > 0 &&
+    partitions.every((part) => part.verdict === "pass")
+  );
+}
+
+/**
+ * Plan partition-cached and convergent follow-up `code-review` execution. Every state
+ * passed this check for the one before it, so the chain starts with a full review.
+ */
 export function planIncrementalCodeReview(
   params: PlanIncrementalCodeReviewParams,
 ): IncrementalCodeReviewPlan {
-  const { incremental, priorState, partitions } = params;
+  const { incremental, partitions } = params;
+  const priorState =
+    params.priorState && passedWholeCodeReview(params.priorState) ? params.priorState : null;
   const active = incremental.enabled && priorState !== null;
   const round = active ? priorState.round + 1 : 1;
   const effectiveFollowUpMode = resolveFollowUpMode(active, round, incremental);
   const priorPassByHash = buildPriorPassByHash(active, incremental, priorState);
-  const provenance = active
-    ? formatCarriedForwardProvenance(priorState.head_sha)
-    : "";
+  const provenance = active ? formatCarriedForwardProvenance(priorState.head_sha) : "";
   const planned: IncrementalCodePartitionPlan[] = partitions.map((part) => {
     const matched = priorPassByHash.get(part.contentHash);
-    const cached = Boolean(
-      matched && sameSortedFiles(matched.files, part.files),
-    );
+    const cached = Boolean(matched && sameSortedFiles(matched.files, part.files));
     return Object.freeze({
       id: part.id,
       partitionId: part.partitionId,
@@ -211,14 +212,9 @@ export function planIncrementalCodeReview(
     });
   });
 
-  const cachedPartitionIds = planned
-    .filter((p) => p.cached)
-    .map((p) => p.partitionId);
-  const activePartitionIds = planned
-    .filter((p) => !p.cached)
-    .map((p) => p.partitionId);
-  const allPartitionsCached =
-    planned.length > 0 && activePartitionIds.length === 0;
+  const cachedPartitionIds = planned.filter((p) => p.cached).map((p) => p.partitionId);
+  const activePartitionIds = planned.filter((p) => !p.cached).map((p) => p.partitionId);
+  const allPartitionsCached = planned.length > 0 && activePartitionIds.length === 0;
 
   return Object.freeze({
     enabled: active,

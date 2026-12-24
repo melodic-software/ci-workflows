@@ -12,8 +12,11 @@ import type {
 import type { SecurityReviewFileInput } from "./security-review-skip.ts";
 import type { ReviewFindingRecord } from "./verdict-types.ts";
 
-export const REVIEW_STATE_SCHEMA_VERSION = 1 as const;
+/** Version 1 could follow a run without a code review, so it doesn't prove the whole change. */
+export const REVIEW_STATE_SCHEMA_VERSION = 2 as const;
 export const CARRIED_FORWARD_PROVENANCE_PREFIX = "carried-forward:";
+/** The workflow file that starts the reviews in every repository. */
+export const REVIEW_CALLER_PATH = ".github/workflows/on-pull-request-review.yml";
 export const CANONICAL_REVIEW_WORKFLOW_REF =
   "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main";
 
@@ -29,6 +32,8 @@ export interface ReviewStatePartition {
 export interface ReviewStateStageSnapshot {
   readonly verdict: string;
   readonly provenance: string;
+  /** Why the stage did not run, when a rule and not a switch skipped it. */
+  readonly skip_reason?: string | undefined;
   readonly findings_count: number;
   readonly partitions: readonly ReviewStatePartition[];
 }
@@ -60,19 +65,16 @@ export interface ReferencedWorkflowRecord {
 export interface PriorWorkflowRunRecord {
   readonly id: number;
   readonly run_attempt: number;
+  readonly path?: string | undefined;
+  readonly event?: string | undefined;
+  readonly head_branch?: string | null | undefined;
   readonly status?: string | undefined;
   readonly conclusion?: string | null | undefined;
   readonly head_sha?: string | undefined;
   readonly repository?: { readonly full_name?: string | undefined } | undefined;
-  readonly head_repository?:
-    | { readonly full_name?: string | undefined }
-    | undefined;
-  readonly pull_requests?:
-    | readonly { readonly number?: number | undefined }[]
-    | undefined;
-  readonly referenced_workflows?:
-    | readonly ReferencedWorkflowRecord[]
-    | undefined;
+  readonly head_repository?: { readonly full_name?: string | undefined } | undefined;
+  readonly pull_requests?: readonly { readonly number?: number | undefined }[] | undefined;
+  readonly referenced_workflows?: readonly ReferencedWorkflowRecord[] | undefined;
 }
 
 export interface PriorCheckRunRecord {
@@ -93,6 +95,7 @@ export interface PriorArtifactRecord {
 export interface VerifyPriorRunParams {
   readonly repository: string;
   readonly prNumber: number;
+  readonly baseRef: string;
   readonly run: PriorWorkflowRunRecord;
   readonly checkRuns: readonly PriorCheckRunRecord[];
   readonly artifacts: readonly PriorArtifactRecord[];
@@ -111,6 +114,8 @@ export interface ValidatePriorReviewStateParams {
   readonly prNumber: number;
   readonly expectedRunId: number;
   readonly expectedRunAttempt: number;
+  /** Head commit of the run, or empty for a hand-started run, which has that of the base. */
+  readonly expectedHeadSha: string;
   readonly baseRef: string;
   readonly mergeBase: string;
   readonly currentPolicyDigest: string;

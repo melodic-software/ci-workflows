@@ -1,0 +1,125 @@
+"use strict";
+
+const { DEPENDABOT_ID } = require("./gate.cjs");
+
+const HOLD_LABELS = [
+  "do-not-merge",
+  "needs-human",
+  "needs-session",
+  "needs-owner-decision",
+  "security: outside-actor",
+  "wip",
+];
+const PERMANENT_LABELS = ["owner-decision", "needs-owner-decision"];
+// https://docs.github.com/en/graphql/reference/enums#mergestatestatus
+const READY_STATES = new Set(["CLEAN", "HAS_HOOKS", "UNSTABLE"]);
+const FAILED_CHECKS = new Set(["failed_checks", "checks_timed_out"]);
+const MAX_EJECTIONS = 2;
+const STATE_READS = 4;
+const STATE_WAIT_MS = 5000;
+
+const PULL_FACTS = `query($owner: String!, $repo: String!, $number: Int!, $head: String!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      state
+      isDraft
+      isInMergeQueue
+      mergeStateStatus
+      headRefOid
+      baseRefName
+      changedFiles
+      labels(first: 100) { totalCount nodes { name } }
+      baseChanges: timelineItems(first: 1, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) {
+        nodes { __typename }
+      }
+      labelEvents: timelineItems(first: 100, itemTypes: [LABELED_EVENT]) {
+        pageInfo { hasNextPage }
+        nodes { ... on LabeledEvent { label { name } } }
+      }
+      queueEvents: timelineItems(last: 100, itemTypes: [PULL_REQUEST_COMMIT, HEAD_REF_FORCE_PUSHED_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT]) {
+        nodes { __typename ... on RemovedFromMergeQueueEvent { reason } }
+      }
+    }
+    pullRequests(headRefName: $head, first: 100) {
+      pageInfo { hasNextPage }
+      nodes {
+        number
+        baseRefName
+        isCrossRepository
+        baseChanges: timelineItems(first: 1, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) {
+          nodes { __typename }
+        }
+      }
+    }
+  }
+}`;
+
+/** Read everything that can hold a pull request, again while GitHub works out its merge state. */
+async function readPullFacts({ github, repo, pr, sleep }) {
+  let facts;
+  for (let reads = 1; reads <= STATE_READS; reads += 1) {
+    if (reads > 1) await sleep(STATE_WAIT_MS);
+    const { repository } = await github.graphql(PULL_FACTS, {
+      ...repo,
+      number: pr.number,
+      head: pr.head.ref,
+    });
+    facts = { ...repository.pullRequest, sameBranch: repository.pullRequests };
+    if (facts.mergeStateStatus !== "UNKNOWN") break;
+  }
+  return facts;
+}
+
+const named = (nodes, names) =>
+  nodes.find(({ label, name }) => names.includes(String(label?.name ?? name).toLowerCase()));
+
+function labelReason({ labels, labelEvents }) {
+  const held = named(labels.nodes, HOLD_LABELS);
+  if (held) return `it carries the ${held.name} label`;
+  if (named(labelEvents.nodes, PERMANENT_LABELS)) {
+    return "it was held for an owner decision, and removing the label does not end that";
+  }
+  return labels.totalCount > labels.nodes.length || labelEvents.pageInfo.hasNextPage
+    ? "it has more labels or label events than the job reads"
+    : "";
+}
+
+function historyReason({ baseChanges, sameBranch }, branch) {
+  if (baseChanges.nodes.length > 0) return "its base branch was changed";
+  if (sameBranch.pageInfo.hasNextPage) {
+    return "its branch has more pull requests than the job reads";
+  }
+  const other = sameBranch.nodes.find(
+    (pull) =>
+      !pull.isCrossRepository && (pull.baseRefName !== branch || pull.baseChanges.nodes.length > 0),
+  );
+  return other ? `#${other.number} from the same branch had another base branch` : "";
+}
+
+function queueReason({ isInMergeQueue, queueEvents }, pr) {
+  if (isInMergeQueue) return "it is already in the merge queue";
+  const events = queueEvents.nodes;
+  const lastPush = events.findLastIndex(
+    (event) => event.__typename !== "RemovedFromMergeQueueEvent",
+  );
+  const ejections = events
+    .slice(lastPush + 1)
+    .filter((event) => pr.user?.id === DEPENDABOT_ID || FAILED_CHECKS.has(event.reason)).length;
+  return ejections >= MAX_EJECTIONS ? `the merge queue removed this commit ${ejections} times` : "";
+}
+
+/** Why this pull request waits whatever its reviews say, or an empty string. */
+function holdReason(facts, { branch, pr }) {
+  if (facts.state !== "OPEN") return "it is not open";
+  if (facts.headRefOid !== pr.head.sha) return "it has a newer commit";
+  if (facts.isDraft) return "it is a draft";
+  if (facts.baseRefName !== branch) return `it does not target ${branch}`;
+  return (
+    labelReason(facts) ||
+    historyReason(facts, branch) ||
+    queueReason(facts, pr) ||
+    (READY_STATES.has(facts.mergeStateStatus) ? "" : `its merge state is ${facts.mergeStateStatus}`)
+  );
+}
+
+module.exports = { HOLD_LABELS, holdReason, labelReason, readPullFacts };

@@ -15,6 +15,13 @@ on:
         description: Report what would merge, with read-only tokens.
         type: boolean
         default: true
+      session-pull-requests:
+        description: >-
+          Also handle pull requests of the other trusted actors, except sync,
+          release and version-bump ones. Each needs proof of a passing code and
+          security review of its exact commit against the default branch.
+        type: boolean
+        default: false
       environment:
         description: >-
           Caller-repository environment that holds the App secrets. Restrict its
@@ -60,13 +67,14 @@ jobs:
           repositories: ${{ inputs.repositories }}
           permission-pull-requests: read
 
-      - name: List repositories with open Dependabot pull requests
+      - name: List repositories with open pull requests to handle
         id: list
         uses: $/.github/actions/automerge-dependabot-fleet
         with:
           operation: list
           token: ${{ steps.token.outputs.token || github.token }}
           repositories: ${{ inputs.repositories }}
+          options-json: ${{ format('{{"session-pull-requests":{0}}}', toJSON(inputs.session-pull-requests)) }}
 
   automerge-dependabot-prs:
     name: Automerge (${{ matrix.repository }})
@@ -84,7 +92,7 @@ jobs:
       max-parallel: 4
       matrix: ${{ fromJson(needs.select-repositories.outputs.matrix) }}
     steps:
-      - name: Mint a token for this repository
+      - name: Mint a token that only reads this repository
         id: token
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
@@ -92,16 +100,50 @@ jobs:
           private-key: ${{ secrets.STANDARDS_SYNC_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ matrix.name }}
-          permission-actions: read
-          permission-contents: ${{ inputs.dry-run && 'read' || 'write' }}
-          permission-pull-requests: ${{ inputs.dry-run && 'read' || 'write' }}
-          permission-workflows: ${{ !inputs.dry-run && 'write' || '' }}
+          permission-contents: read
+          permission-pull-requests: read
 
-      - name: Merge or queue the updates that pass the gate
+      - name: Mint a token that only reads review runs
+        id: review-token
+        continue-on-error: true
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.STANDARDS_SYNC_APP_CLIENT_ID }}
+          private-key: ${{ secrets.STANDARDS_SYNC_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ matrix.name }}
+          permission-actions: read
+
+      - name: Decide which pull requests may merge
+        id: evaluate
+        uses: $/.github/actions/automerge-dependabot-fleet
+        with:
+          operation: evaluate
+          token: ${{ steps.token.outputs.token }}
+          review-token: ${{ steps.review-token.outputs.token }}
+          repositories: ${{ matrix.repository }}
+          options-json: ${{ format('{{"app-slug":{0},"dry-run":{1},"session-pull-requests":{2}}}', toJSON(steps.token.outputs.app-slug), toJSON(inputs.dry-run), toJSON(inputs.session-pull-requests)) }}
+
+      - name: Mint a token for what was decided
+        id: write-token
+        if: ${{ !inputs.dry-run && steps.evaluate.outputs.has-work == 'true' }}
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.STANDARDS_SYNC_APP_CLIENT_ID }}
+          private-key: ${{ secrets.STANDARDS_SYNC_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ matrix.name }}
+          permission-contents: ${{ steps.evaluate.outputs.writes-contents == 'true' && 'write' || '' }}
+          permission-pull-requests: write
+          permission-workflows: ${{ steps.evaluate.outputs.has-workflow-changes == 'true' && 'write' || '' }}
+
+      - name: Check the decided pull requests again and merge or queue them
+        if: ${{ !inputs.dry-run && steps.evaluate.outputs.has-work == 'true' }}
         uses: $/.github/actions/automerge-dependabot-fleet
         with:
           operation: merge
           token: ${{ steps.token.outputs.token }}
-          repository: ${{ matrix.repository }}
-          app-slug: ${{ steps.token.outputs.app-slug }}
-          dry-run: ${{ inputs.dry-run }}
+          review-token: ${{ steps.review-token.outputs.token }}
+          write-token: ${{ steps.write-token.outputs.token }}
+          repositories: ${{ matrix.repository }}
+          options-json: ${{ format('{{"app-slug":{0},"dry-run":{1},"session-pull-requests":{2}}}', toJSON(steps.token.outputs.app-slug), toJSON(inputs.dry-run), toJSON(inputs.session-pull-requests)) }}

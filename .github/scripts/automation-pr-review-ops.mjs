@@ -303,7 +303,7 @@ export async function fetchPrMetadataAndThreads({ github, context, core, env = p
     JSON.stringify({
       pullNumber,
       baseSha: pr.base?.sha || "",
-      baseRef: pr.base?.ref || "main",
+      baseRef: pr.base?.ref || "",
       title: pr.title || "",
       body: pr.body || "",
       commitsCount: pr.commits || 1,

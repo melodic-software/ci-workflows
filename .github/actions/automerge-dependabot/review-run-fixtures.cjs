@@ -19,7 +19,7 @@ const stage = (overrides = {}) => ({
 });
 
 const reviewFile = ({ repository, prNumber, headSha }, overrides = {}) => ({
-  schema_version: 1,
+  schema_version: 2,
   repository,
   pr_number: prNumber,
   run_id: RUN_ID,

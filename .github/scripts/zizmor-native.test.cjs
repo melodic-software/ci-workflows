@@ -127,7 +127,12 @@ test("install-only installs zizmor without auditing a file", () => {
     "Save zizmor release asset",
   ];
   assert.deepEqual(stepsWith({ "install-only": "true" }), installSteps);
-  assert.deepEqual(stepsWith({}), [...installSteps, "Ensure Node for options-json", "Run zizmor"]);
+  assert.deepEqual(stepsWith({}), [
+    ...installSteps,
+    "Ensure Node",
+    "Run zizmor",
+    "Check the review workflow's trigger",
+  ]);
 });
 
 function runScript(script, env, cwd) {

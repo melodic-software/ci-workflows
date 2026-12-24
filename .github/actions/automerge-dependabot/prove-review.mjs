@@ -1,45 +1,11 @@
 import { extractReviewStateFromZipBuffer } from "../../scripts/automation-pr-review-state.mjs";
+import { passFileName, reviewStateRefusal } from "../_review-verdict/pass-file.mjs";
 import gate from "./gate.cjs";
 
 const { DEPENDABOT_ID, DEPENDABOT_REVIEW_TITLE, REVIEW_WORKFLOW_FILE } = gate;
 const SHARED_REVIEW =
   "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main";
 const UNREADABLE = new Set([403, 404]);
-const REVIEWERS = new Set(["primary", "fallback", "subscription", "api-key"]);
-
-const passFileName = (prNumber, run) =>
-  `automation-review-state-${prNumber}-${run.id}-${run.run_attempt}`;
-
-function stageRefusal(name, stage) {
-  if (stage?.verdict !== "pass") {
-    return `the ${name} verdict is '${String(stage?.verdict ?? "missing")}'`;
-  }
-  if (stage.findings_count !== 0) return `the ${name} has findings`;
-  const partitions = Array.isArray(stage.partitions) ? stage.partitions : [];
-  const reviewed =
-    stage.provenance === "" &&
-    partitions.length > 0 &&
-    partitions.every(({ provenance }) => REVIEWERS.has(provenance));
-  return reviewed ? "" : `the ${name} pass did not come from a reviewer of this run`;
-}
-
-function passFileRefusal(state, { repository, run, prNumber, headSha, baseRef }) {
-  for (const [field, expected] of [
-    ["repository", repository],
-    ["pr_number", prNumber],
-    ["run_id", run.id],
-    ["run_attempt", run.run_attempt],
-    ["head_sha", headSha],
-    ["base_ref", baseRef],
-  ]) {
-    if (state[field] !== expected) return `its review file names another ${field}`;
-  }
-  return (
-    stageRefusal("code review", state.code_review) ||
-    stageRefusal("security review", state.security_review)
-  );
-}
-
 const isFinishedReview = (run, { repository, headSha, baseRef }) =>
   run.path === `.github/workflows/${REVIEW_WORKFLOW_FILE}` &&
   run.event === "workflow_run" &&
@@ -82,7 +48,11 @@ async function findRefusal({ github, repo, pr }) {
       artifact_id: file.id,
       archive_format: "zip",
     });
-    return passFileRefusal(extractReviewStateFromZipBuffer(Buffer.from(data)), { ...pull, run });
+    return reviewStateRefusal(extractReviewStateFromZipBuffer(Buffer.from(data)), {
+      ...pull,
+      run,
+      onlyClean: true,
+    });
   }
   return "no review run that Dependabot started passed on this commit";
 }

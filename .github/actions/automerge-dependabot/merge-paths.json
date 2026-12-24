@@ -1,0 +1,96 @@
+{
+  "everyRepository": {
+    "owner": [".github/merge-paths.json", "docs/review/**"],
+    "session": [
+      ".github/version-bump/policy.yaml",
+      ".github/workflows/on-pull-request-review.yml",
+      ".github/workflows/pr-check-contract.yml",
+      ".github/workflows/pr-require-checks.yml"
+    ]
+  },
+  "automationSettings": {
+    "paths": ["automation.json", ".github/automation.json"],
+    "unrelated": [
+      "$schema",
+      "compute",
+      "checks.affectedTestCommand",
+      "checks.languages",
+      "checks.ratchets",
+      "checks.runChecks",
+      "checks.staticAnalysis",
+      "checks.tools",
+      "execution.stages.exploration",
+      "execution.stages.research",
+      "execution.stages.work-implementation",
+      "execution.stages.work-triage",
+      "stages.checks",
+      "stages.telemetry-analysis",
+      "stages.work-implementation",
+      "stages.work-triage",
+      "capabilities.analyze-telemetry",
+      "capabilities.implement-work-item",
+      "capabilities.run-checks"
+    ]
+  },
+  "repositories": {
+    "melodic-software/ci-workflows": {
+      "owner": [".github/actions/automerge-dependabot/merge-paths.json"],
+      "session": [
+        ".github/actions/_review-verdict/**",
+        ".github/actions/automerge-dependabot*/**",
+        ".github/actions/check-kill-switch/**",
+        ".github/actions/check-merge-kill-switch/**",
+        ".github/actions/check-trusted-trigger/**",
+        ".github/actions/collect-pr-review-context/**",
+        ".github/actions/collect-review-standards/**",
+        ".github/actions/download-standards/**",
+        ".github/actions/enable-sync-automerge/**",
+        ".github/actions/pr-require-checks/**",
+        ".github/actions/publish-agent-output/**",
+        ".github/actions/publish-pr-context/**",
+        ".github/actions/publish-pr-verdict/**",
+        ".github/actions/reconcile-auto-merge/**",
+        ".github/actions/request-lane-token/**",
+        ".github/actions/resolve-incremental-review/**",
+        ".github/actions/resolve-pr-review-trigger/**",
+        ".github/actions/run-automation-core/**",
+        ".github/actions/run-automation-script/**",
+        ".github/actions/run-claude-cli/**",
+        ".github/actions/select-model-credential/**",
+        ".github/actions/validate-pr-review-inputs/**",
+        ".github/scripts/automation-pr-*",
+        ".github/scripts/merge-action-options.mts",
+        ".github/scripts/partitioned-leg-ops.mjs",
+        ".github/scripts/stage-*",
+        ".github/workflows/_execute-agent.yml",
+        ".github/workflows/_partitioned-agent-stage.yml",
+        ".github/workflows/_resolve-pr-context.yml",
+        ".github/workflows/merge-pull-request.yml",
+        ".github/workflows/pr-automerge-*.yml",
+        ".github/workflows/review-pull-request.yml",
+        ".github/workflows/sync-standards.yml",
+        ".github/workflows/verify-trigger.yml",
+        "packages/automation-core/src/capabilities/diff-partitioning/**",
+        "packages/automation-core/src/capabilities/merge-risk-classifier/**",
+        "packages/automation-core/src/capabilities/policy-cascade/**",
+        "packages/automation-core/src/capabilities/pull-request-merging/**",
+        "packages/automation-core/src/capabilities/pull-request-review/**",
+        "packages/automation-core/src/shared/**"
+      ]
+    },
+    "melodic-software/standards": {
+      "owner": [
+        "components/dependabot-policy/**",
+        "components/trusted-actors/**",
+        "standards/review/**"
+      ],
+      "session": [
+        ".github/workflows/pr-automerge-dependabot-fleet.yml",
+        "components/dependabot-automerge/**",
+        "components/pr-review/**",
+        "distribution/render-workflow-callers.mjs",
+        "distribution/select-dependabot-fleet.sh"
+      ]
+    }
+  }
+}

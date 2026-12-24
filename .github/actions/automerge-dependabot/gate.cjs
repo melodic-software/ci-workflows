@@ -95,6 +95,7 @@ function parseJson(text) {
 
 const STANDARDS_POLICY_PATH = "components/dependabot-policy/policy.json";
 const AUTOMATION_CONFIG_PATH = "automation.json";
+const TRUSTED_ACTORS_PATH = "components/trusted-actors/trusted-actors.json";
 const SOURCE_CONTROL_PATH = "docs/conventions/source-control.yaml";
 const DOWNLOAD_STANDARDS = path.join(__dirname, "..", "download-standards");
 
@@ -132,6 +133,7 @@ function readStandardsPolicy(env) {
     }).trim();
     return {
       text: fs.readFileSync(path.join(checkout, STANDARDS_POLICY_PATH), "utf8"),
+      actorsFile: path.join(checkout, TRUSTED_ACTORS_PATH),
     };
   } catch (error) {
     return {
@@ -795,6 +797,7 @@ module.exports = {
   SOURCE_CONTROL_PATH,
   hasAutomationStandardsRepository,
   STANDARDS_POLICY_PATH,
+  TRUSTED_ACTORS_PATH,
   WEB_FLOW_ID,
   callerInputs,
   classifyUpdateKind,

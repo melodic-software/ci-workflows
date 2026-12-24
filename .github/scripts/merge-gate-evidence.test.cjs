@@ -7,6 +7,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { reviewFileOf } = require("./review-file-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const GATES = path.resolve(__dirname, "..", "actions", "pr-require-checks");
@@ -46,9 +47,7 @@ function telemetryJsonl() {
     },
   };
   const span = {
-    resourceSpans: [
-      { scopeSpans: [{ spans: [{ status: { code: 1 }, attributes }] }] },
-    ],
+    resourceSpans: [{ scopeSpans: [{ spans: [{ status: { code: 1 }, attributes }] }] }],
   };
   return `${JSON.stringify(stage)}\n${JSON.stringify(span)}\n`;
 }
@@ -71,7 +70,13 @@ function reviewRun(overrides) {
   };
 }
 
-function gateGh({ run, artifacts = [], checkRuns = true }) {
+function gateGh({
+  run,
+  artifacts = [],
+  checkRuns = true,
+  reviewed = {},
+  comment = "code=pass security=pass",
+}) {
   const isDispatch = run?.event === "workflow_dispatch";
   const routes = [
     ["event=workflow_dispatch", { workflow_runs: isDispatch ? [run] : [] }],
@@ -94,7 +99,7 @@ function gateGh({ run, artifacts = [], checkRuns = true }) {
           id: 500,
           user: { type: "Bot", login: "review-bot[bot]", id: 42 },
           updated_at: "2026-12-21T10:00:05Z",
-          body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${SHA} outcome=pass code=pass security=pass -->`,
+          body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${SHA} outcome=pass ${comment} -->`,
         },
       ],
     ],
@@ -126,6 +131,14 @@ function gateGh({ run, artifacts = [], checkRuns = true }) {
           head_sha: SHA,
         }),
         "telemetry.jsonl": telemetryJsonl(),
+        "review-state.json": JSON.stringify({
+          pr_number: 20,
+          head_sha: SHA,
+          base_ref: "main",
+          code_review: { verdict: "pass", provenance: "" },
+          security_review: { verdict: "pass", provenance: "" },
+          ...reviewed,
+        }),
       };
       return files[member] ?? "";
     },
@@ -156,14 +169,11 @@ test("a workflow_dispatch review passes on its own telemetry, else on the verdic
   const run = reviewRun({ event: "workflow_dispatch" });
   const context = "automation-pr-context-20-1";
   const otel = "automation-otel-review-20-100-1";
-  assert.deepEqual(
-    await verdictOf(gateGh({ run, artifacts: [context, otel] })),
-    {
-      verdict: "pass",
-      provenance: "workflow-dispatch",
-      runUrl: RUN_URL,
-    },
-  );
+  assert.deepEqual(await verdictOf(gateGh({ run, artifacts: [context, otel] })), {
+    verdict: "pass",
+    provenance: "workflow-dispatch",
+    runUrl: RUN_URL,
+  });
   assert.deepEqual(await verdictOf(gateGh({ run, artifacts: [context] })), {
     verdict: "pass",
     provenance: "fresh",
@@ -186,6 +196,107 @@ test("a workflow_dispatch review passes on its own telemetry, else on the verdic
   );
 });
 
+test("a workflow_dispatch review counts only for the base branch that it recorded", async () => {
+  const context = "automation-pr-context-20-1";
+  const otel = "automation-otel-review-20-100-1";
+  const reviewed = (branch, artifacts) =>
+    verdictOf(
+      gateGh({
+        run: reviewRun({ event: "workflow_dispatch", head_branch: branch }),
+        artifacts,
+      }),
+      { "base-ref": branch },
+    );
+  assert.equal((await reviewed("main", [context, otel])).verdict, "pass");
+  await assert.rejects(
+    reviewed("release", [context, otel]),
+    /reviewed base 'main' instead of 'release'/u,
+  );
+  await assert.rejects(reviewed("main", [context]), /reviewed base 'missing' instead of 'main'/u);
+});
+
+test("a workflow_dispatch review still counts after its one-day context expired, by its review file", async () => {
+  const run = reviewRun({ event: "workflow_dispatch" });
+  const otel = "automation-otel-review-20-100-1";
+  const file = "automation-review-state-20-100-1";
+  const judge = (artifacts, reviewed, bot = {}) =>
+    verdictOf(gateGh({ run, artifacts, reviewed }), {
+      "base-ref": "main",
+      "verdict-bot-login": "",
+      ...bot,
+    });
+  assert.equal((await judge([otel, file])).provenance, "workflow-dispatch");
+  for (const other of [{ head_sha: "b".repeat(40) }, { pr_number: 21 }]) {
+    await assert.rejects(judge([otel, file], other), /does not match PR #20/u);
+  }
+  await assert.rejects(judge([otel], {}), /its record has expired, so start a new review/u);
+  const bot = { "verdict-bot-login": "review-bot[bot]" };
+  assert.equal((await judge([file], {}, bot)).provenance, "fresh");
+  await assert.rejects(
+    judge([file], { base_ref: "release" }, bot),
+    /reviewed base 'release' instead of 'main'/u,
+  );
+});
+
+const ONE_STAGE = {
+  "security-review": ["code review", "code=skip security=pass"],
+  "code-review": ["security review", "code=pass security=skip"],
+  "spec-verify": ["code review", "code=skip security=skip"],
+};
+const CONTEXT_FILE = "automation-pr-context-20-1";
+const TELEMETRY = "automation-otel-review-20-100-1";
+const REVIEW_FILE = "automation-review-state-20-100-1";
+
+async function judgeByHand(settings, artifacts, options = {}) {
+  const { comment, base = "main", ...reviewed } = options;
+  const text = await reviewFileOf(settings, { prNumber: 20, runId: 100 });
+  return verdictOf(
+    gateGh({
+      run: reviewRun({ event: "workflow_dispatch" }),
+      artifacts,
+      reviewed: { ...JSON.parse(text), ...reviewed },
+      comment,
+    }),
+    { "base-ref": base },
+  );
+}
+
+for (const [stage, [missing, comment]] of Object.entries(ONE_STAGE)) {
+  test(`a hand-started run of ${stage} alone is not a full review`, async () => {
+    for (const artifacts of [
+      [CONTEXT_FILE, TELEMETRY, REVIEW_FILE],
+      [TELEMETRY, REVIEW_FILE],
+      [REVIEW_FILE],
+    ]) {
+      await assert.rejects(
+        judgeByHand({ STAGE: stage }, artifacts),
+        new RegExp(`its ${missing} is 'skip'`, "u"),
+      );
+    }
+    await assert.rejects(
+      judgeByHand({ STAGE: stage }, [CONTEXT_FILE, TELEMETRY], { comment }),
+      /verdict comment status: not_pass/u,
+    );
+  });
+}
+
+test("a hand-started run of both reviews counts, also when CI Status accepts why one was skipped", async () => {
+  const docsOnly = { SEC_SKIP: "true", SEC_SKIP_REASON: "docs-only-low-risk" };
+  const limited = { verdict: "skip", provenance: "degraded-deterministic" };
+  for (const [settings, state] of [
+    [{}, {}],
+    [docsOnly, {}],
+    [{}, { code_review: limited }],
+  ]) {
+    const { provenance } = await judgeByHand(settings, [CONTEXT_FILE, TELEMETRY, REVIEW_FILE], {
+      ...state,
+      comment: "code=unknown security=unknown",
+    });
+    assert.equal(provenance, "workflow-dispatch");
+  }
+  assert.equal((await judgeByHand({}, [CONTEXT_FILE, TELEMETRY])).provenance, "workflow-dispatch");
+});
+
 test("an exempt pull request reports the exemption and the run it saw", async () => {
   const exempt = { exempt: true, "exempt-label": "release PR" };
   const expected = { verdict: "exempt", provenance: "exempt:release PR" };
@@ -195,16 +306,10 @@ test("an exempt pull request reports the exemption and the run it saw", async ()
   });
   const withRun = { ...expected, runUrl: RUN_URL };
   assert.deepEqual(
-    await verdictOf(
-      gateGh({ run: reviewRun({ conclusion: "skipped" }) }),
-      exempt,
-    ),
+    await verdictOf(gateGh({ run: reviewRun({ conclusion: "skipped" }) }), exempt),
     withRun,
   );
-  assert.deepEqual(
-    await verdictOf(gateGh({ run: reviewRun() }), exempt),
-    withRun,
-  );
+  assert.deepEqual(await verdictOf(gateGh({ run: reviewRun() }), exempt), withRun);
   assert.deepEqual(
     await verdictOf(gateGh({ run: reviewRun(), checkRuns: false }), exempt),
     withRun,
@@ -263,10 +368,7 @@ function assertQueueRead(call) {
 test("both merge gates read the queue through the gh command line", () => {
   const holds = runGate(CHECK, {});
   assert.equal(holds.result.status, 0, holds.result.stderr);
-  assert.equal(
-    holds.result.stdout,
-    "Checked merge-queue PR(s) 20: no holds active.\n",
-  );
+  assert.equal(holds.result.stdout, "Checked merge-queue PR(s) 20: no holds active.\n");
   assertQueueRead(holds.calls[0]);
 
   const verdict = runGate(VERIFY, {
@@ -274,10 +376,7 @@ test("both merge gates read the queue through the gh command line", () => {
     OPTIONS_JSON: JSON.stringify({ exempt: true }),
   });
   assert.equal(verdict.result.status, 0, verdict.result.stderr);
-  assert.equal(
-    verdict.result.stdout,
-    "Verified review verdict: exempt (exempt:caller-exempt)\n",
-  );
+  assert.equal(verdict.result.stdout, "Verified review verdict: exempt (exempt:caller-exempt)\n");
   assertQueueRead(verdict.calls[0]);
   assert.deepEqual(verdict.calls[1], ["api", "repos/acme/app/pulls/20"]);
 });

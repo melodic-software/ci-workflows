@@ -1,63 +1,87 @@
 name: Automerge Dependabot Fleet
 description: >-
   One step of pr-automerge-dependabot-fleet.yml. `list` finds the repositories
-  that have an open Dependabot pull request. `merge` runs the gate of
-  automerge-dependabot on one repository and merges or queues what passes. The
-  log can be public, so for a repository that is not public it holds counts only.
+  that have an open pull request to handle. `evaluate` decides, with tokens that
+  can only read, which pull requests of one repository may merge. `merge` checks
+  each of them again and merges or queues it. The log can be public, so for a
+  repository that is not public it holds counts only.
 
 inputs:
   operation:
-    description: "`list` or `merge`."
+    description: "`list`, `evaluate` or `merge`."
     required: true
   token:
     description: >-
-      GitHub App token. `list` needs pull requests read. `merge` needs contents,
-      pull requests and workflows write, or read for a dry run.
+      GitHub App token that only reads. `list` needs pull requests. `evaluate`
+      and `merge` need contents and pull requests.
     required: true
+  review-token:
+    description: >-
+      Token that reads the Actions runs of the repository, for `evaluate` and
+      `merge`. Without it, no review can be proven in a repository that is not
+      public.
+    required: false
+    default: ""
+  write-token:
+    description: >-
+      Token for `merge`. It needs contents and pull requests write to merge or
+      to turn auto-merge off, workflows write when a workflow file changed, and
+      only pull requests write to comment.
+    required: false
+    default: ""
   repositories:
-    description: Comma- or whitespace-separated `owner/repo` names, for `list`.
+    description: >-
+      Comma- or whitespace-separated `owner/repo` names for `list`, one name
+      for `evaluate` and `merge`.
+    required: true
+  options-json:
+    description: >-
+      JSON object with `app-slug` (the App that owns the tokens), `dry-run`
+      (`false` to plan merges; anything else only reports) and
+      `session-pull-requests` (`true` to handle pull requests of trusted actors
+      other than Dependabot too).
     required: false
-    default: ""
-  repository:
-    description: "`owner/repo` name, for `merge`."
-    required: false
-    default: ""
-  app-slug:
-    description: Slug of the App that owns the token, for `merge`.
-    required: false
-    default: ""
-  dry-run:
-    description: "`false` to merge; anything else only reports."
-    required: false
-    default: "true"
+    default: "{}"
 
 outputs:
   matrix:
     description: Job matrix of the repositories to handle, from `list`.
     value: ${{ steps.run.outputs.matrix }}
   has-work:
-    description: "`true` when the matrix is not empty, from `list`."
+    description: >-
+      `true` when the matrix is not empty, from `list`, or when `merge` has
+      something to do, from `evaluate`.
     value: ${{ steps.run.outputs.has-work }}
+  writes-contents:
+    description: >-
+      `true` when a pull request may merge or its auto-merge has to be turned
+      off, from `evaluate`.
+    value: ${{ steps.run.outputs.writes-contents }}
+  has-workflow-changes:
+    description: "`true` when one of those changes a workflow file, from `evaluate`."
+    value: ${{ steps.run.outputs.has-workflow-changes }}
 
 runs:
   using: composite
   steps:
-    - name: List repositories or merge pull requests
+    - name: List repositories, or evaluate or merge pull requests
       id: run
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         ACTION_PATH: ${{ github.action_path }}
-        APP_SLUG: ${{ inputs.app-slug }}
-        DRY_RUN: ${{ inputs.dry-run }}
         OPERATION: ${{ inputs.operation }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
         OWNER: ${{ github.repository_owner }}
+        PLAN_FILE: ${{ runner.temp }}/automerge-plan.json
+        READ_TOKEN: ${{ inputs.token }}
         REPOSITORIES: ${{ inputs.repositories }}
-        REPOSITORY: ${{ inputs.repository }}
+        REPOSITORY: ${{ inputs.repositories }}
+        REVIEW_TOKEN: ${{ inputs.review-token }}
+        WRITE_TOKEN: ${{ inputs.write-token }}
       with:
         github-token: ${{ inputs.token }}
         debug: false
         script: |
           const path = require("node:path");
-          const fleet = require(path.join(process.env.ACTION_PATH, "..", "automerge-dependabot", "fleet.cjs"));
-          const operation = { list: fleet.listTargets, merge: fleet.runRepository }[process.env.OPERATION];
-          await operation({ github, core, env: process.env });
+          const { runOperation } = require(path.join(process.env.ACTION_PATH, "..", "automerge-dependabot", "fleet.cjs"));
+          await runOperation({ github, getOctokit, core, env: process.env });

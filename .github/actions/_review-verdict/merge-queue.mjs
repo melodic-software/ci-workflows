@@ -62,10 +62,11 @@ export function flattenPages(pages) {
   return Array.isArray(pages[0]) ? pages.flat() : pages;
 }
 
-export function ghRest(endpoint, { paginate = false } = {}) {
+export function ghRest(endpoint, { paginate = false } = {}, exec = {}) {
   const args = ["api", endpoint];
   if (paginate) args.push("--paginate", "--slurp");
   const out = execFileSync("gh", args, {
+    ...exec,
     encoding: "utf8",
     maxBuffer: 32 * 1024 * 1024,
   });

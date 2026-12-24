@@ -1,0 +1,577 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+const { pathToFileURL } = require("node:url");
+const { crc32 } = require("node:zlib");
+
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+
+const ROOT = path.resolve(__dirname, "../..");
+const load = (file) => import(pathToFileURL(path.join(ROOT, file)).href);
+const REPOSITORY = "melodic-software/demo";
+const REVIEW_WORKFLOW = ".github/workflows/on-pull-request-review.yml";
+const SHARED = "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main";
+const BIG = "0123456789abcde\n".repeat(6_000);
+
+function zipOf(name, text) {
+  const data = Buffer.from(text);
+  const fields = Buffer.alloc(26);
+  fields.writeUInt32LE(crc32(data), 10);
+  fields.writeUInt32LE(data.length, 14);
+  fields.writeUInt32LE(data.length, 18);
+  fields.writeUInt16LE(name.length, 22);
+  const local = [Buffer.from("PK\x03\x04"), fields, Buffer.from(name), data];
+  const central = [
+    Buffer.from("PK\x01\x02"),
+    Buffer.alloc(2),
+    fields,
+    Buffer.alloc(14),
+    Buffer.from(name),
+  ];
+  const end = Buffer.alloc(22);
+  end.write("PK\x05\x06", "latin1");
+  end.writeUInt16LE(1, 10);
+  end.writeUInt32LE(Buffer.concat(local).length, 16);
+  return Buffer.concat([...local, ...central, end]);
+}
+
+const GUARD = Array.from({ length: 20 }, (_, line) => `guard ${line}\n`).join("");
+const ORIGINAL = {
+  "src/app.ts": "1\n",
+  "src/guard.ts": GUARD,
+  [REVIEW_WORKFLOW]: "on: x\n",
+};
+
+function createHistory(pushes) {
+  const cwd = makeTemporaryDirectory("carried-pass-");
+  const git = (...args) =>
+    execFileSync(
+      "git",
+      [
+        ...["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false"],
+        ...["-c", "user.name=t", "-c", "user.email=t@example.test"],
+        ...args,
+      ],
+      { cwd, encoding: "utf8" },
+    ).trim();
+  const commit = (contents) => {
+    for (const [name, text] of Object.entries(contents)) {
+      const file = path.join(cwd, name);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      if (text === null) fs.rmSync(file);
+      else fs.writeFileSync(file, text);
+    }
+    git("add", "-A");
+    git("commit", "--quiet", "--allow-empty", "-m", "change");
+    return git("rev-parse", "HEAD");
+  };
+  git("init", "--quiet", "--initial-branch=main");
+  return { cwd, git, base: commit(ORIGINAL), heads: pushes.map(commit) };
+}
+
+const addAndTakeOut = (files) => [
+  { "src/app.ts": "2\n" },
+  files,
+  Object.fromEntries(Object.keys(files).map((name) => [name, ORIGINAL[name] ?? null])),
+];
+
+const edits = (files, text = "") =>
+  [2, 3, 4].map((push) =>
+    Object.fromEntries(files.map((name) => [name, `${name} ${push}\n${text}`])),
+  );
+
+async function partition({ cwd, base, head }) {
+  const { executeCommandAsync } = await load(".github/actions/run-automation-core/cli.ts");
+  const contextDir = fs.mkdtempSync(path.join(cwd, ".context-"));
+  const diff = (name, ...args) => {
+    const file = path.join(contextDir, name);
+    fs.writeFileSync(file, execFileSync("git", ["diff", ...args, base, head], { cwd }));
+    return file;
+  };
+  const renames = ["-z", "--find-renames", "--find-copies-harder"];
+  const { outputs } = await executeCommandAsync({
+    command: "partition-pr-diff",
+    workspaceDir: cwd,
+    payload: {
+      rawFile: diff("raw", "--raw", "--no-abbrev", ...renames),
+      numstatFile: diff("numstat", "--numstat", ...renames),
+      patchFile: diff("patch", "--no-renames"),
+      prNumber: 7,
+      headSha: head,
+      baseRef: "main",
+      mergeBase: base,
+      contextOutDir: contextDir,
+      partitionsOutDir: contextDir,
+    },
+  });
+  const summary = JSON.parse(
+    fs.readFileSync(path.join(contextDir, "partition-summary.json"), "utf8"),
+  );
+  return {
+    contextDir,
+    matrix: outputs["partition-matrix"],
+    coverage: summary.coverage_mode,
+    partitions: summary.partitions,
+  };
+}
+
+async function resolve({ history, prior, number, eventName = "pull_request" }) {
+  const { resolveIncrementalReviewState } = await load(
+    ".github/scripts/automation-pr-review-state.mjs",
+  );
+  const { cwd, base, head } = history;
+  const change = await partition(history);
+  const outputs = {};
+  const actions = {
+    listWorkflowRunsForRepo: async () => ({
+      data: { workflow_runs: prior ? [prior.run] : [] },
+    }),
+    listWorkflowRunArtifacts: async () => ({
+      data: {
+        artifacts: [{ id: 8, name: `automation-review-state-7-${prior.run.id}-1` }],
+      },
+    }),
+    downloadArtifact: async () => ({
+      data: zipOf("review-state.json", JSON.stringify(prior.state)),
+    }),
+  };
+  const listForRef = async () => ({
+    data: {
+      check_runs: [
+        {
+          conclusion: "success",
+          app: { slug: "github-actions" },
+          details_url: `https://github.com/${REPOSITORY}/actions/runs/${prior.run.id}/job/1`,
+        },
+      ],
+    },
+  });
+  await resolveIncrementalReviewState({
+    github: { rest: { actions, checks: { listForRef } } },
+    context: {
+      eventName,
+      repo: { owner: "melodic-software", repo: "demo" },
+    },
+    core: {
+      setOutput: (key, value) => {
+        outputs[key] = value;
+      },
+    },
+    env: {
+      GITHUB_WORKSPACE: cwd,
+      GITHUB_RUN_ID: String(number),
+      PR_NUMBER: "7",
+      HEAD_SHA: head,
+      BASE_SHA: base,
+      BASE_REF: "main",
+      MERGE_BASE: base,
+      EVENT_NAME: eventName,
+      MERGE_RISK_TIER: "low",
+      PARTITION_MATRIX: change.matrix,
+      CONTEXT_DIR: change.contextDir,
+      PARTITIONS_OUT_DIR: change.contextDir,
+      CI_WORKFLOWS_SHA: "e".repeat(40),
+    },
+  });
+  return { ...change, outputs, number, head, base };
+}
+
+function reviewRun(state, run = {}) {
+  const repository = { full_name: REPOSITORY };
+  return {
+    id: state.run_id,
+    run_attempt: 1,
+    path: REVIEW_WORKFLOW,
+    event: "pull_request",
+    status: "completed",
+    conclusion: "success",
+    head_sha: state.head_sha,
+    repository,
+    head_repository: repository,
+    referenced_workflows: [{ path: SHARED }],
+    ...run,
+  };
+}
+
+async function reviewAfter({ files = {}, run = {}, eventName }) {
+  const { cwd, base, heads } = createHistory(addAndTakeOut(files));
+  const [first, middle, head] = heads;
+  const history = { cwd, base, head };
+  const { outputs, partitions } = await resolve({ history, number: 1 });
+  const snapshot = {
+    verdict: "pass",
+    provenance: "",
+    findings_count: 0,
+    partitions: partitions.map((part) => ({
+      partition_id: part.partitionId,
+      content_hash: part.contentHash,
+      files: part.requiredFilesReviewed,
+      verdict: "pass",
+      provenance: "primary",
+      findings: [],
+    })),
+  };
+  const priorState = {
+    schema_version: 2,
+    repository: REPOSITORY,
+    pr_number: 7,
+    run_id: 5001,
+    run_attempt: 1,
+    round: 1,
+    base_ref: "main",
+    base_sha: base,
+    merge_base: base,
+    head_sha: middle,
+    origin_security_reviewed_sha: first,
+    merge_risk_tier: "low",
+    policy_digest: outputs["policy-digest"],
+    code_review: snapshot,
+    security_review: snapshot,
+  };
+  return resolve({
+    history,
+    prior: { run: reviewRun(priorState, run), state: priorState },
+    number: 5002,
+    eventName,
+  });
+}
+
+async function refusalOf(
+  { outputs, contextDir, coverage, partitions, number, head, base },
+  { missing = [], ...settings } = {},
+) {
+  const { executeCommandAsync } = await load(".github/actions/run-automation-core/cli.ts");
+  const { passFileRefusal } = await load(".github/actions/_review-verdict/pass-file.mjs");
+  const results = path.join(contextDir, "results");
+  fs.mkdirSync(results);
+  const { partition } = JSON.parse(outputs["code-partition-matrix"]);
+  const reviewed = partition.map((one) => one.partition_id);
+  const legs = partitions.filter((one) => reviewed.includes(one.partitionId));
+  const fresh = outputs["security-carried-forward"] === "false";
+  for (const [stage, parts] of [
+    ["code-review", legs.filter((one) => !missing.includes(one.partitionId))],
+    ["security-review", fresh ? partitions : []],
+  ]) {
+    for (const { id, requiredFilesReviewed } of parts) {
+      fs.writeFileSync(
+        path.join(results, `automation-structured-output-${stage}-p${id}-primary-1.json`),
+        JSON.stringify({
+          head_sha: head,
+          coverage_mode: coverage,
+          files_reviewed: requiredFilesReviewed,
+          verdict: "pass",
+          findings: [],
+          summary: "clean",
+        }),
+      );
+    }
+  }
+  const file = path.join(contextDir, "review-state.json");
+  const reduced = await executeCommandAsync({
+    command: "reduce-pr-verdicts",
+    workspaceDir: ROOT,
+    payload: {
+      repository: REPOSITORY,
+      prNumber: 7,
+      headSha: head,
+      baseRef: "main",
+      baseSha: base,
+      mergeBase: base,
+      runId: number,
+      runAttempt: "1",
+      mergeRiskTier: "low",
+      ctxResult: "success",
+      stage: "all",
+      runCodeReview: legs.length > 0,
+      runSecurityReview: fresh,
+      runSpecVerify: false,
+      specEnabled: false,
+      specSkip: true,
+      partitionSummaryFile: path.join(contextDir, "partition-summary.json"),
+      incrementalPlanFile: path.join(contextDir, "incremental-plan.json"),
+      reviewStateOutFile: file,
+      structuredOutputsDir: results,
+      ...settings,
+    },
+  });
+  const text = fs.readFileSync(file, "utf8");
+  const refusal = passFileRefusal(text, {
+    repository: REPOSITORY,
+    run: { id: number, run_attempt: 1 },
+    prNumber: 7,
+    headSha: head,
+    baseRef: "main",
+  });
+  const { pipelineOutcome } = JSON.parse(reduced.outputs["result-json"]);
+  return { refusal, state: JSON.parse(text), pipelineOutcome };
+}
+
+const FOLLOW_UP = ["delta.diff", "prior-findings.json"];
+const staged = ({ contextDir }) => {
+  const files = fs.readdirSync(contextDir, { recursive: true });
+  return FOLLOW_UP.filter((name) => files.some((file) => path.basename(file) === name));
+};
+
+async function reviewPushes(runs, pushes = edits(["src/app.ts"])) {
+  const { cwd, git, base, heads } = createHistory(pushes);
+  const reviews = [];
+  let prior;
+  for (const [index, options] of runs.entries()) {
+    const { run, rewrite = (state) => state, settings } = options;
+    options.before?.({ cwd, git, heads });
+    const review = await resolve({
+      history: { cwd, base, head: heads[index] },
+      prior,
+      number: 5001 + index,
+      eventName: run?.event,
+    });
+    options.after?.(review);
+    const { refusal, state, pipelineOutcome } = await refusalOf(review, settings);
+    assert.equal(pipelineOutcome, "pass");
+    const saved = rewrite(state);
+    prior = { run: reviewRun(saved, run), state: saved };
+    reviews.push({
+      round: review.outputs["review-round"],
+      staged: staged(review),
+      code: state.code_review.verdict,
+      refusal,
+    });
+  }
+  return reviews;
+}
+
+const OTHER = ".github/workflows/other.yml";
+for (const [label, options] of [
+  [
+    "a workflow file that only an earlier commit had",
+    { files: { [OTHER]: "on: push\n" }, run: { path: OTHER, event: "push" } },
+  ],
+  ["another event of the review workflow", { run: { event: "push" } }],
+  [
+    "a version of the review workflow that only an earlier commit had",
+    { files: { [REVIEW_WORKFLOW]: "on: y\n" } },
+  ],
+  ["a review file of another commit than its run", { run: { head_sha: "9".repeat(40) } }],
+  [
+    "a hand-started run of another branch",
+    { run: { event: "workflow_dispatch", head_branch: "feat/x" } },
+  ],
+]) {
+  test(`an earlier state from ${label} is not used, so both reviews run`, async () => {
+    const review = await reviewAfter(options);
+    assert.equal(review.outputs["review-round"], "1");
+    assert.equal(review.outputs["code-carried-forward"], "false");
+    assert.equal(review.outputs["security-carried-forward"], "false");
+    assert.equal((await refusalOf(review)).refusal, "");
+  });
+}
+
+test("a pass that the review workflow gave earlier is reused, but is no proof for a merge", async () => {
+  for (const run of [{}, BY_HAND]) {
+    const review = await reviewAfter({ run });
+    assert.equal(review.outputs["code-carried-forward"], "true");
+    assert.equal(review.outputs["security-carried-forward"], "true");
+    assert.match(
+      (await refusalOf(review)).refusal,
+      /code review pass came from 'carried-forward:/u,
+    );
+  }
+});
+
+const BY_HAND = {
+  event: "workflow_dispatch",
+  head_branch: "main",
+  head_sha: "9".repeat(40),
+};
+const FULL = { round: "1", staged: [], code: "pass", refusal: "" };
+const FOLLOWING = { round: "2", staged: FOLLOW_UP, code: "pass", refusal: "" };
+
+test("a review that a person starts by hand covers the whole change, so it can be proof", async () => {
+  assert.deepEqual(await reviewPushes([{}, { run: BY_HAND }, {}]), [FULL, FULL, FOLLOWING]);
+  const review = await reviewAfter({ eventName: "workflow_dispatch" });
+  assert.deepEqual(staged(review), []);
+  assert.equal(review.outputs["review-round"], "1");
+  assert.equal(review.outputs["code-carried-forward"], "false");
+  assert.equal(review.outputs["security-carried-forward"], "false");
+  assert.equal((await refusalOf(review)).refusal, "");
+});
+
+test("a code review that reused a pass for some files names its origin and is no proof", async () => {
+  let written;
+  const rewrite = (state) => {
+    written = state.code_review;
+    return state;
+  };
+  const both = ["src/app.ts", "src/lib.ts"];
+  const [first, second] = await reviewPushes(
+    [{}, { rewrite }],
+    [edits(both, BIG)[0], edits(["src/lib.ts"], BIG)[1]],
+  );
+  assert.deepEqual(first, FULL);
+  assert.equal(second.round, "2");
+  assert.equal(written.provenance, "");
+  assert.match(written.partitions[0].provenance, /^carried-forward:[0-9a-f]{12}$/u);
+  assert.match(second.refusal, /code review pass came from 'carried-forward:/u);
+});
+
+const RATE_LIMIT = {
+  securitySensitive: false,
+  degradation: { isSameRepo: true },
+  codeLegOutcomes: [{ leg: "primary", result: "failure", failureClass: "rate-limit" }],
+  codexFallback: {
+    codePartitionFailureClasses: { "partition-02": "rate-limit" },
+  },
+};
+const NO_CODE_REVIEW = [
+  ["stopped at a rate limit", { settings: { ...RATE_LIMIT, missing: ["partition-01"] } }],
+  [
+    "stopped at a rate limit for a part of the change",
+    { settings: { ...RATE_LIMIT, missing: ["partition-02"] } },
+    edits(["src/app.ts", "src/lib.ts"], BIG),
+  ],
+  [
+    "was switched off",
+    {
+      settings: {
+        degradation: { isSameRepo: true, codeReviewDisabled: true },
+        missing: ["partition-01"],
+      },
+    },
+  ],
+  [
+    "was not part of a hand-started run",
+    {
+      settings: { stage: "security-review", runCodeReview: false },
+      run: BY_HAND,
+    },
+  ],
+];
+
+for (const [label, skipped, pushes] of NO_CODE_REVIEW) {
+  test(`after a code review that ${label}, the next one covers the whole change`, async () => {
+    const [first, second, third] = await reviewPushes([skipped, {}, {}], pushes);
+    assert.equal(first.code, "skip");
+    assert.match(first.refusal, /code review verdict is 'skip'/u);
+    assert.deepEqual([second, third], [FULL, FOLLOWING]);
+  });
+
+  test(`a code review that ${label} breaks the chain of the passes before it`, async () => {
+    const [first, second, third] = await reviewPushes([{}, skipped, {}], pushes);
+    assert.deepEqual([first, third], [FULL, FULL]);
+    assert.equal(second.code, "skip");
+  });
+}
+
+test("a review file from before this rule is no proof and no start for a follow-up review", async () => {
+  const { passFileRefusal } = await load(".github/actions/_review-verdict/pass-file.mjs");
+  let old;
+  const reviews = await reviewPushes([
+    {},
+    {
+      rewrite: (state) => {
+        old = { ...state, schema_version: 1 };
+        return old;
+      },
+    },
+    {},
+  ]);
+  assert.deepEqual(reviews, [FULL, FOLLOWING, FULL]);
+  assert.match(
+    passFileRefusal(JSON.stringify(old), {
+      repository: REPOSITORY,
+      run: { id: old.run_id, run_attempt: 1 },
+      prNumber: 7,
+      headSha: old.head_sha,
+      baseRef: "main",
+    }),
+    /names schema_version '1'/u,
+  );
+});
+
+function loseEarlierVersion({ cwd, git, heads }) {
+  const blob = git("rev-parse", `${heads[0]}:src/app.ts`);
+  fs.rmSync(path.join(cwd, ".git/objects", blob.slice(0, 2), blob.slice(2)));
+}
+
+const [EDIT, NEXT_EDIT, LAST_EDIT] = edits(["src/app.ts"]);
+const NEW = { "src/new.ts": `${GUARD}more\n` };
+const LARGE_PARTS = edits(["src/a.ts", "src/b.ts", "zed/lib.ts"], BIG);
+for (const [label, pushes, options] of [
+  [
+    "are too large",
+    [
+      { ...EDIT, "src/notes.txt": BIG.repeat(3) },
+      { ...NEXT_EDIT, "src/notes.txt": "short\n" },
+      LAST_EDIT,
+    ],
+  ],
+  [
+    "are too large for one part next to a part with an earlier pass",
+    [
+      {
+        ...edits(["src/app.ts", "src/lib.ts"], BIG)[0],
+        "src/notes.txt": BIG.repeat(3),
+      },
+      { ...edits(["src/lib.ts"], BIG)[1], "src/notes.txt": "short\n" },
+      edits(["src/app.ts", "src/lib.ts"], BIG)[2],
+    ],
+  ],
+  [
+    "include a version that git cannot read",
+    [EDIT, NEXT_EDIT, LAST_EDIT],
+    { before: loseEarlierVersion },
+  ],
+  [
+    "show a deletion of an earlier push that was part of a rename until now",
+    [{ ...NEW, "src/guard.ts": null }, { "src/new.ts": "nothing like it\n" }, EDIT],
+  ],
+  ["delete a file that git pairs with a new one", [NEW, { "src/guard.ts": null }, EDIT]],
+  [
+    "edit a file and delete one that git pairs with a new one",
+    [{ ...NEW, ...EDIT }, { ...NEXT_EDIT, "src/guard.ts": null }, LAST_EDIT],
+  ],
+  [
+    "take a file out of the pull request",
+    [{ ...EDIT, "src/lib.ts": "lib\n" }, { "src/lib.ts": null }, NEXT_EDIT],
+  ],
+  [
+    "take a file out and leave only parts with an earlier pass",
+    [LARGE_PARTS[0], { "zed/lib.ts": null }, edits(["src/a.ts", "src/b.ts"], BIG)[1]],
+  ],
+  [
+    "include a file that no part lists",
+    [EDIT, { ...NEXT_EDIT, "logo.png": "picture\n" }, LAST_EDIT],
+  ],
+  [
+    "edit a file that was binary until now",
+    [
+      { ...EDIT, "src/text.ts": `\0\n${GUARD}` },
+      { ...NEXT_EDIT, "src/text.ts": `text\n${GUARD}` },
+      LAST_EDIT,
+    ],
+  ],
+]) {
+  test(`when the changes since the earlier review ${label}, the review covers the whole change`, async () => {
+    const reviews = await reviewPushes([{}, options ?? {}, {}], pushes);
+    assert.deepEqual(reviews, [FULL, FULL, FOLLOWING]);
+  });
+}
+
+test("a follow-up review sees each file that changed since the earlier review", async () => {
+  let delta;
+  const after = ({ contextDir }) => {
+    delta = fs.readFileSync(path.join(contextDir, "delta.diff"), "utf8");
+  };
+  const reviews = await reviewPushes(
+    [{}, { after }],
+    [EDIT, { ...NEXT_EDIT, "src/guard.ts": null, "src/lib.ts": "lib\n" }],
+  );
+  assert.deepEqual(reviews, [FULL, FOLLOWING]);
+  assert.match(delta, /^-src\/app\.ts 2\n\+src\/app\.ts 3$/mu);
+  assert.match(delta, /^--- a\/src\/guard\.ts\n\+\+\+ \/dev\/null$/mu);
+  assert.match(delta, /^\+lib$/mu);
+});

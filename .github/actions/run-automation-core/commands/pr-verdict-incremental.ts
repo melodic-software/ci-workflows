@@ -8,6 +8,7 @@ import { existsSync, readFileSync } from "node:fs";
 import {
   type CarriedForwardStageInput,
   type CoverageMode,
+  formatCarriedForwardProvenance,
   type MergeRiskTier,
   type PartitionVerdictEntry,
   REVIEW_STATE_SCHEMA_VERSION,
@@ -91,6 +92,7 @@ function buildStagePartitionSnapshots(params: {
   readonly stageVerdict: string;
   readonly stageProvenance: string;
   readonly carriedForward: boolean;
+  readonly cachedProvenance?: string | undefined;
 }): readonly ReviewStatePartition[] {
   return params.partitions.map((part) => {
     const entry = params.verdicts[part.partitionId];
@@ -101,10 +103,10 @@ function buildStagePartitionSnapshots(params: {
     const verdict = params.carriedForward
       ? params.stageVerdict
       : String(data?.verdict ?? params.stageVerdict);
-    const provenance =
-      entry?.leg === "carried-forward" || params.carriedForward
-        ? params.stageProvenance
-        : String(entry?.leg ?? params.stageProvenance);
+    const cached = entry?.leg === "carried-forward" ? params.cachedProvenance : undefined;
+    const provenance = params.carriedForward
+      ? params.stageProvenance
+      : (cached ?? String(entry?.leg ?? params.stageProvenance));
     return {
       partition_id: part.partitionId,
       content_hash:
@@ -194,7 +196,7 @@ export function writeReviewStateIfRequested(params: {
     run_id: Number(params.payload.runId ?? 0),
     run_attempt: Number(params.payload.runAttempt ?? 1),
     round: Number(params.plan?.round ?? 1),
-    base_ref: String(params.payload.baseRef ?? "main"),
+    base_ref: String(params.payload.baseRef ?? ""),
     base_sha: binding.baseSha,
     merge_base: binding.mergeBase,
     head_sha: binding.headSha,
@@ -216,11 +218,15 @@ export function writeReviewStateIfRequested(params: {
         stageVerdict: params.reduced.codeVerdict,
         stageProvenance: params.reduced.codeProvenance,
         carriedForward: Boolean(params.plan?.codeCarriedForward),
+        cachedProvenance: params.plan?.cachedCodeProvenance
+          ? formatCarriedForwardProvenance(params.plan.cachedCodeProvenance)
+          : undefined,
       }),
     },
     security_review: {
       verdict: params.reduced.securityVerdict,
       provenance: params.reduced.securityProvenance,
+      skip_reason: params.reduced.securitySkipReason,
       findings_count: params.reduced.securityFindingsCount ?? 0,
       partitions: buildStagePartitionSnapshots({
         partitions: params.partitions,

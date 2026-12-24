@@ -7,15 +7,10 @@ const { DEPENDENCY_FILES, fileRefusal } = require("./changed-files.cjs");
 const { PACKAGE_ECOSYSTEMS, normalizePolicyEcosystem } = require("./gate.cjs");
 
 const refusal = (ecosystem, ...names) =>
-  fileRefusal({
-    github: {
-      rest: { pulls: { listFiles: "listFiles" } },
-      paginate: async () =>
-        names.map((filename) => ({ filename, status: "modified" })),
-    },
-    repo: { owner: "melodic-software", repo: "target" },
-    pr: { number: 7, head: { ref: `dependabot/${ecosystem}/name-1.0.1` } },
-  });
+  fileRefusal(
+    `dependabot/${ecosystem}/name-1.0.1`,
+    names.map((filename) => ({ filename, status: "modified" })),
+  );
 
 for (const [ecosystem, ...names] of [
   [
@@ -39,8 +34,8 @@ for (const [ecosystem, ...names] of [
   ["go_modules", "go.mod", "go.sum"],
   ["docker", "images/a/Dockerfile", "Dockerfile.cloud-parity"],
 ]) {
-  test(`${ecosystem} may change its own dependency files`, async () => {
-    assert.equal(await refusal(ecosystem, ...names), "");
+  test(`${ecosystem} may change its own dependency files`, () => {
+    assert.equal(refusal(ecosystem, ...names), "");
   });
 }
 
@@ -55,15 +50,15 @@ for (const [ecosystem, name] of [
   ["cargo", "Cargo.toml"],
   ["constructor", "package.json"],
 ]) {
-  test(`${ecosystem} may not change ${name}`, async () => {
-    assert.match(await refusal(ecosystem, name), /does not do$/u);
+  test(`${ecosystem} may not change ${name}`, () => {
+    assert.match(refusal(ecosystem, name), /does not do$/u);
   });
 }
 
 test("every ecosystem that can merge has its dependency files", () => {
   const ecosystems = ["github_actions", ...PACKAGE_ECOSYSTEMS];
   assert.deepEqual(
-    [...new Set(ecosystems.map(normalizePolicyEcosystem))].sort(),
-    Object.keys(DEPENDENCY_FILES).sort(),
+    new Set(ecosystems.map(normalizePolicyEcosystem)),
+    new Set(Object.keys(DEPENDENCY_FILES)),
   );
 });

@@ -7,7 +7,11 @@ const { reviewActions, reviewRun, stage } = require("./review-run-fixtures.cjs")
 
 const HEAD = "a".repeat(40);
 const OTHER = "c".repeat(40);
-const PULL = { repository: "melodic-software/target", prNumber: 7, headSha: HEAD };
+const PULL = {
+  repository: "melodic-software/target",
+  prNumber: 7,
+  headSha: HEAD,
+};
 
 async function prove(scenario) {
   const { proveReview } = await import("./prove-review.mjs");
@@ -72,12 +76,12 @@ for (const [label, run] of [
 for (const [label, scenario, reason] of [
   ["has no review file", { artifact: { name: "other" } }, /^no review run/u],
   ["has an expired review file", { artifact: { expired: true } }, /^no review run/u],
-  ["names another pull request", { file: { pr_number: 8 } }, /another pr_number/u],
-  ["names another repository", { file: { repository: "x/y" } }, /another repository/u],
-  ["names another run", { file: { run_id: 1 } }, /another run_id/u],
-  ["names another attempt", { file: { run_attempt: 2 } }, /another run_attempt/u],
-  ["names another commit", { file: { head_sha: OTHER } }, /another head_sha/u],
-  ["names another base", { file: { base_ref: "release" } }, /another base_ref/u],
+  ["names another pull request", { file: { pr_number: 8 } }, /names pr_number /u],
+  ["names another repository", { file: { repository: "x/y" } }, /names repository /u],
+  ["names another run", { file: { run_id: 1 } }, /names run_id /u],
+  ["names another attempt", { file: { run_attempt: 2 } }, /names run_attempt /u],
+  ["names another commit", { file: { head_sha: OTHER } }, /names head_sha /u],
+  ["names another base", { file: { base_ref: "release" } }, /names base_ref /u],
 ]) {
   test(`a review that ${label} is refused`, async () => {
     assert.match((await prove(scenario)).refusal, reason);
@@ -89,15 +93,21 @@ for (const name of ["code_review", "security_review"]) {
     ["was skipped", { verdict: "skip" }, /verdict is 'skip'/u],
     ["is missing", { verdict: undefined }, /verdict is 'missing'/u],
     ["has findings", { findings_count: 1 }, /has findings/u],
-    ["ran out of quota", { provenance: "degraded-deterministic" }, /did not come from a reviewer/u],
-    ["was switched off", { provenance: "automation-off-deterministic" }, /did not come from/u],
-    ["was reused", { provenance: "carried-forward:0123456789ab" }, /did not come from/u],
-    ["came from Codex, which gives no count", { provenance: "codex-fallback" }, /did not come/u],
-    ["covers no part", { partitions: [] }, /did not come from a reviewer/u],
+    ["ran out of quota", { provenance: "degraded-deterministic" }, /not from a reviewer/u],
+    ["was switched off", { provenance: "automation-off-deterministic" }, /not from a reviewer/u],
+    ["was reused", { provenance: "carried-forward:0123456789ab" }, /not from a reviewer/u],
+    [
+      "came from Codex, which gives no count",
+      { provenance: "codex-fallback" },
+      /not from a reviewer/u,
+    ],
+    ["covers no part", { partitions: [] }, /not from a reviewer/u],
     [
       "has a part without a reviewer",
-      { partitions: [{ provenance: "primary" }, { provenance: "degraded-deterministic" }] },
-      /did not come from a reviewer/u,
+      {
+        partitions: [{ provenance: "primary" }, { provenance: "degraded-deterministic" }],
+      },
+      /not from a reviewer/u,
     ],
   ]) {
     test(`a pass whose ${name} ${label} is refused`, async () => {

@@ -14,14 +14,17 @@ import {
   combineDiffNumstat,
   evaluateSecurityCarryForward,
   isPriorReviewRunCandidate,
+  PARTITION_MAX_BYTES,
   POLICY_DIGEST_MISMATCH,
   parseGitDiffNumstat,
   parseGitDiffRaw,
   planIncrementalCodeReview,
+  REVIEW_CALLER_PATH,
   validatePriorReviewState,
   verifyPriorReviewRun,
 } from "#automation-core";
 import { DEFAULT_STAGE_INCREMENTAL_CONFIG } from "#automation-core/config";
+
 import { buildGitEnv } from "./git-auth-env.mjs";
 import { splitCombinedDiff } from "./pr-git.mjs";
 
@@ -51,9 +54,7 @@ const SEC_SCHEMA_PATH = path.join(
 );
 
 function readFileOrEmpty(filePath) {
-  return filePath && fs.existsSync(filePath)
-    ? fs.readFileSync(filePath, "utf8")
-    : "";
+  return filePath && fs.existsSync(filePath) ? fs.readFileSync(filePath, "utf8") : "";
 }
 
 function resolveContainedFile(rootDir, relativePath) {
@@ -64,11 +65,7 @@ function resolveContainedFile(rootDir, relativePath) {
     if (!fs.existsSync(candidate)) return "";
     const realCandidate = fs.realpathSync(candidate);
     const rel = path.relative(realRoot, realCandidate);
-    if (
-      path.isAbsolute(rel) ||
-      rel === ".." ||
-      rel.startsWith(`..${path.sep}`)
-    ) {
+    if (path.isAbsolute(rel) || rel === ".." || rel.startsWith(`..${path.sep}`)) {
       return "";
     }
     return realCandidate;
@@ -83,8 +80,7 @@ function readResolvedPromptContent(promptPath, workspaceDir, fallbackPath) {
     return readFileOrEmpty(fallbackPath);
   }
   const resolved =
-    resolveContainedFile(workspaceDir, configured) ||
-    resolveContainedFile(REPO_ROOT, configured);
+    resolveContainedFile(workspaceDir, configured) || resolveContainedFile(REPO_ROOT, configured);
   if (!resolved) {
     return `MISSING_OR_UNTRUSTED_PROMPT:${configured}`;
   }
@@ -106,9 +102,7 @@ function buildEffectiveStageConfig(rawStageConfig, incrementalConfig, env) {
 }
 
 function resolveCiWorkflowsCommitSha(env) {
-  const fromEnv = String(
-    env.CI_WORKFLOWS_SHA || env.GITHUB_ACTION_REF || "",
-  ).trim();
+  const fromEnv = String(env.CI_WORKFLOWS_SHA || env.GITHUB_ACTION_REF || "").trim();
   if (SHA_RE.test(fromEnv)) return fromEnv;
   const rev = spawnSync("git", ["rev-parse", "HEAD"], {
     cwd: REPO_ROOT,
@@ -187,9 +181,7 @@ export function extractReviewStateFromZipBuffer(rawBuffer) {
     const extraLen = buf.readUInt16LE(cursor + 30);
     const commentLen = buf.readUInt16LE(cursor + 32);
     const localOffset = buf.readUInt32LE(cursor + 42);
-    const name = buf
-      .subarray(cursor + 46, cursor + 46 + nameLen)
-      .toString("utf8");
+    const name = buf.subarray(cursor + 46, cursor + 46 + nameLen).toString("utf8");
     cursor += 46 + nameLen + extraLen + commentLen;
     if (name !== "review-state.json") continue;
     if (uncompressedSize > MAX_REVIEW_STATE_BYTES) {
@@ -214,31 +206,31 @@ function parseJsonObject(raw, fallback) {
   }
 }
 
-function ensureCommitAndCheckAncestor(cwd, gitEnv, ancestorSha, headSha) {
-  const git = (...args) =>
-    spawnSync("git", args, { cwd, env: gitEnv, encoding: "utf8" });
-  if (git("cat-file", "-e", `${ancestorSha}^{commit}`).status !== 0) {
-    git(
-      "fetch",
-      "--quiet",
-      "--no-tags",
-      "--filter=blob:none",
-      "origin",
-      ancestorSha,
-    );
+function ensureCommit(git, sha) {
+  if (git("cat-file", "-e", `${sha}^{commit}`).status !== 0) {
+    git("fetch", "--quiet", "--no-tags", "--filter=blob:none", "origin", sha);
   }
+}
+
+const isHandStarted = (run) => run.event === "workflow_dispatch";
+
+function hasReviewWorkflowOfBase(cwd, gitEnv, run, mergeBase) {
+  if (isHandStarted(run)) return true;
+  const git = (...args) => spawnSync("git", args, { cwd, env: gitEnv, encoding: "utf8" });
+  ensureCommit(git, run.head_sha);
+  const [own, base] = [run.head_sha, mergeBase].map((commit) =>
+    git("ls-tree", commit, "--", REVIEW_CALLER_PATH),
+  );
+  return own.status === 0 && base.status === 0 && own.stdout === base.stdout;
+}
+
+function ensureCommitAndCheckAncestor(cwd, gitEnv, ancestorSha, headSha) {
+  const git = (...args) => spawnSync("git", args, { cwd, env: gitEnv, encoding: "utf8" });
+  ensureCommit(git, ancestorSha);
   if (git("merge-base", "--is-ancestor", ancestorSha, headSha).status === 0) {
     return true;
   }
-  git(
-    "fetch",
-    "--quiet",
-    "--no-tags",
-    "--filter=blob:none",
-    "--deepen=50",
-    "origin",
-    headSha,
-  );
+  git("fetch", "--quiet", "--no-tags", "--filter=blob:none", "--deepen=50", "origin", headSha);
   return git("merge-base", "--is-ancestor", ancestorSha, headSha).status === 0;
 }
 
@@ -269,42 +261,58 @@ function computeDeltaFilesBetweenCommits(cwd, gitEnv, fromSha, toSha) {
   );
 }
 
+function readPartitionDeltas({ cwd, gitEnv, plan, priorState, headSha }) {
+  const diff = (...args) => {
+    const run = spawnSync(
+      "git",
+      [
+        "--literal-pathspecs",
+        "-c",
+        "core.quotePath=false",
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--text",
+        "--no-renames",
+        ...args,
+      ],
+      { cwd, env: gitEnv, encoding: "utf8", maxBuffer: PARTITION_MAX_BYTES },
+    );
+    return run.error || run.status !== 0 ? null : run.stdout;
+  };
+  const pathsBetween = (from, to) =>
+    diff("--name-only", "-z", from, to)?.split("\0").filter(Boolean);
+  const paths = pathsBetween(plan.priorHeadSha, headSha);
+  const earlierPaths = pathsBetween(priorState.merge_base, plan.priorHeadSha);
+  if (!paths || !earlierPaths) return null;
+  const filesOf = ({ partitions }) => partitions.flatMap(({ files }) => files);
+  const changed = new Set(paths);
+  const current = new Set(filesOf(plan));
+  const known = changed
+    .difference(new Set(earlierPaths))
+    .union(new Set(filesOf(priorState.code_review)));
+  if (!changed.isSubsetOf(current) || !current.isSubsetOf(known)) return null;
+  const deltas = new Map();
+  for (const part of plan.partitions.filter(({ cached }) => !cached)) {
+    const delta = diff("--unified=3", plan.priorHeadSha, headSha, "--", ...part.files);
+    if (delta === null) return null;
+    deltas.set(part.id, delta);
+  }
+  return deltas;
+}
+
 function stageFollowUpPartitionArtifacts(params) {
-  const { cwd, gitEnv, plan, tier, contextDir, partitionsDir, headSha } =
-    params;
-  if (!plan.enabled || !SHA_RE.test(plan.priorHeadSha)) return;
+  const { plan, deltas, tier, contextDir, partitionsDir } = params;
   for (const part of plan.partitions) {
     if (part.cached) continue;
-    const targetDir =
-      tier === 1 ? contextDir : path.join(partitionsDir, part.id);
+    const targetDir = tier === 1 ? contextDir : path.join(partitionsDir, part.id);
     if (!targetDir || !fs.existsSync(targetDir)) continue;
-    const diffRun =
-      part.files.length > 0
-        ? spawnSync(
-            "git",
-            [
-              "--literal-pathspecs",
-              "-c",
-              "core.quotePath=false",
-              "diff",
-              "--no-color",
-              "--no-ext-diff",
-              "--no-textconv",
-              "--no-renames",
-              "--unified=3",
-              plan.priorHeadSha,
-              headSha,
-              "--",
-              ...part.files,
-            ],
-            { cwd, env: gitEnv, encoding: "utf8" },
-          )
-        : { status: 0, stdout: "" };
-    const deltaDiff =
-      diffRun.status === 0 && diffRun.stdout
-        ? diffRun.stdout
-        : "# No delta diff lines since prior reviewed commit.\n";
-    fs.writeFileSync(path.join(targetDir, "delta.diff"), deltaDiff, "utf8");
+    fs.writeFileSync(
+      path.join(targetDir, "delta.diff"),
+      deltas.get(part.id) || "# No delta diff lines since prior reviewed commit.\n",
+      "utf8",
+    );
     fs.writeFileSync(
       path.join(targetDir, "prior-findings.json"),
       JSON.stringify(
@@ -351,6 +359,8 @@ async function loadVerifiedPriorState({
   baseRef,
   mergeBase,
   policyDigest,
+  cwd,
+  gitEnv,
   core,
 }) {
   if (typeof github?.rest?.actions?.listWorkflowRunsForRepo !== "function") {
@@ -367,11 +377,17 @@ async function loadVerifiedPriorState({
       (run) =>
         run &&
         Number(run.id) !== currentRunId &&
-        isPriorReviewRunCandidate(run, repository, prNumber),
+        isPriorReviewRunCandidate(run, repository, prNumber, baseRef),
     )
     .slice(0, MAX_CANDIDATE_RUNS);
 
   for (const run of candidates) {
+    if (!hasReviewWorkflowOfBase(cwd, gitEnv, run, mergeBase)) {
+      core.info?.(
+        `Ignored review run ${run.id}: its commit changes the review workflow or could not be read`,
+      );
+      continue;
+    }
     const [checksRes, artifactsRes] = await Promise.all([
       github.rest.checks.listForRef({
         ...repo,
@@ -387,6 +403,7 @@ async function loadVerifiedPriorState({
     const verified = verifyPriorReviewRun({
       repository,
       prNumber,
+      baseRef,
       run,
       checkRuns: checksRes?.data?.check_runs || [],
       artifacts: artifactsRes?.data?.artifacts || [],
@@ -405,14 +422,13 @@ async function loadVerifiedPriorState({
       prNumber,
       expectedRunId: run.id,
       expectedRunAttempt: run.run_attempt,
+      expectedHeadSha: isHandStarted(run) ? "" : run.head_sha,
       baseRef,
       mergeBase,
       currentPolicyDigest: policyDigest,
     });
     if (accepted.state) return accepted;
-    core.info?.(
-      `Ignored prior review state from run ${run.id}: ${accepted.reason}`,
-    );
+    core.info?.(`Ignored prior review state from run ${run.id}: ${accepted.reason}`);
   }
   return null;
 }
@@ -442,9 +458,7 @@ function buildFilteredMatrix(rawMatrix, codePlan) {
   const list = Array.isArray(fullMatrix.partition) ? fullMatrix.partition : [];
   if (!codePlan.enabled) return list;
   const activeIdSet = new Set(codePlan.activePartitionIds);
-  return list.filter((entry) =>
-    activeIdSet.has(String(entry.partition_id || "")),
-  );
+  return list.filter((entry) => activeIdSet.has(String(entry.partition_id || "")));
 }
 
 function writeStagedIncrementalPlan(params) {
@@ -519,27 +533,15 @@ function readIncrementalInputs(env, context) {
     ...DEFAULT_STAGE_INCREMENTAL_CONFIG,
     ...parseJsonObject(env.SEC_INCREMENTAL_CONFIG, {}),
   };
-  const codeStageConfig = buildEffectiveStageConfig(
-    env.CODE_STAGE_CONFIG,
-    codeIncremental,
-    env,
-  );
-  const securityStageConfig = buildEffectiveStageConfig(
-    env.SEC_STAGE_CONFIG,
-    secIncremental,
-    env,
-  );
+  const codeStageConfig = buildEffectiveStageConfig(env.CODE_STAGE_CONFIG, codeIncremental, env);
+  const securityStageConfig = buildEffectiveStageConfig(env.SEC_STAGE_CONFIG, secIncremental, env);
   const workspaceDir = env.GITHUB_WORKSPACE || process.cwd();
   const contextDir = String(env.CONTEXT_DIR || "");
   const mergeBase = String(env.MERGE_BASE || "").trim();
   const policyDigest = computeReviewPolicyDigest({
     codeStageConfig,
     securityStageConfig,
-    codePrompt: readResolvedPromptContent(
-      codeStageConfig.prompt,
-      workspaceDir,
-      CODE_PROMPT_PATH,
-    ),
+    codePrompt: readResolvedPromptContent(codeStageConfig.prompt, workspaceDir, CODE_PROMPT_PATH),
     securityPrompt: readResolvedPromptContent(
       securityStageConfig.prompt,
       workspaceDir,
@@ -554,14 +556,10 @@ function readIncrementalInputs(env, context) {
     mergeBase,
   });
   const summary = parseJsonObject(
-    readFileOrEmpty(
-      contextDir ? path.join(contextDir, "partition-summary.json") : "",
-    ),
+    readFileOrEmpty(contextDir ? path.join(contextDir, "partition-summary.json") : ""),
     { tier: 1, partitions: [] },
   );
-  const summaryPartitions = Array.isArray(summary.partitions)
-    ? summary.partitions
-    : [];
+  const summaryPartitions = Array.isArray(summary.partitions) ? summary.partitions : [];
   const partitionContentHashes = Object.fromEntries(
     summaryPartitions
       .filter((p) => p?.partitionId && p?.contentHash)
@@ -572,7 +570,7 @@ function readIncrementalInputs(env, context) {
     prNumber: Number(env.PR_NUMBER || "0"),
     headSha: String(env.HEAD_SHA || "").trim(),
     baseSha: String(env.BASE_SHA || "").trim(),
-    baseRef: String(env.BASE_REF || "main").trim(),
+    baseRef: String(env.BASE_REF || "").trim(),
     mergeBase,
     contextDir,
     codeIncremental,
@@ -584,13 +582,7 @@ function readIncrementalInputs(env, context) {
   };
 }
 
-function emitIncrementalOutputs(
-  core,
-  env,
-  policyDigest,
-  codePlan,
-  secDecision,
-) {
+function emitIncrementalOutputs(core, env, policyDigest, codePlan, secDecision) {
   core.setOutput("policy-digest", policyDigest);
   core.setOutput("review-round", String(codePlan.round));
   core.setOutput(
@@ -600,10 +592,7 @@ function emitIncrementalOutputs(
     }),
   );
   core.setOutput("code-carried-forward", String(codePlan.allPartitionsCached));
-  core.setOutput(
-    "code-carried-forward-provenance",
-    codePlan.carriedForwardProvenance,
-  );
+  core.setOutput("code-carried-forward-provenance", codePlan.carriedForwardProvenance);
   core.setOutput("security-carried-forward", String(secDecision.carryForward));
   core.setOutput("security-carried-forward-provenance", secDecision.provenance);
   core.setOutput(
@@ -612,16 +601,44 @@ function emitIncrementalOutputs(
   );
 }
 
+function prepareCodeReview(params) {
+  const { codeReview, priorState, inputs, cwd, gitEnv, partitionsDir, core } = params;
+  const plan = planIncrementalCodeReview({ ...codeReview, priorState });
+  if (!plan.enabled) return plan;
+  const { headSha, tier, contextDir } = inputs;
+  ensureCommitAndCheckAncestor(cwd, gitEnv, plan.priorHeadSha, headSha);
+  const deltas = readPartitionDeltas({
+    cwd,
+    gitEnv,
+    plan,
+    priorState,
+    headSha,
+  });
+  if (deltas) {
+    stageFollowUpPartitionArtifacts({
+      plan,
+      deltas,
+      tier,
+      contextDir,
+      partitionsDir,
+    });
+    return plan;
+  }
+  core.info?.(
+    "The deltas cannot show everything since the last code review; falling back to full review",
+  );
+  return planIncrementalCodeReview({ ...codeReview, priorState: null });
+}
+
 /** Resolve incremental review state, security carry-forward, and code partition cache plan. */
-export async function resolveIncrementalReviewState({
-  github,
-  context,
-  core,
-  env = process.env,
-}) {
+export async function resolveIncrementalReviewState({ github, context, core, env = process.env }) {
   const inputs = readIncrementalInputs(env, context);
+  const cwd = env.GITHUB_WORKSPACE || process.cwd();
+  const gitEnv = buildGitEnv(env);
+  const eventName = String(env.EVENT_NAME || context.eventName || "");
+  const startedByHand = eventName === "workflow_dispatch";
   const prior = await tryLoadPriorState(
-    inputs.codeIncremental.enabled || inputs.secIncremental.enabled,
+    !startedByHand && (inputs.codeIncremental.enabled || inputs.secIncremental.enabled),
     {
       github,
       repo: context.repo,
@@ -632,6 +649,8 @@ export async function resolveIncrementalReviewState({
       baseRef: inputs.baseRef,
       mergeBase: inputs.mergeBase,
       policyDigest: inputs.policyDigest,
+      cwd,
+      gitEnv,
       core,
     },
   );
@@ -639,8 +658,6 @@ export async function resolveIncrementalReviewState({
   const priorState = prior?.state ?? null;
   const reusableState = prior?.reusable ? priorState : null;
 
-  const cwd = env.GITHUB_WORKSPACE || process.cwd();
-  const gitEnv = buildGitEnv(env);
   const { originIsAncestor, deltaFiles } = resolveOriginDelta(
     cwd,
     gitEnv,
@@ -649,7 +666,7 @@ export async function resolveIncrementalReviewState({
   );
   const secDecision = evaluateSecurityCarryForward({
     incremental: inputs.secIncremental,
-    eventName: String(env.EVENT_NAME || context.eventName || ""),
+    eventName,
     dependabotTier: String(env.DEPENDABOT_TIER || "not-dependabot"),
     priorState: reusableState,
     originIsAncestor,
@@ -658,40 +675,27 @@ export async function resolveIncrementalReviewState({
     filesTruncated: env.FILES_TRUNCATED === "true",
     commitsTruncated: env.COMMITS_TRUNCATED === "true",
   });
-  const codePlan = planIncrementalCodeReview({
+  const codeReview = {
     incremental: {
       ...inputs.codeIncremental,
-      partitionCache:
-        inputs.codeIncremental.partitionCache && reusableState !== null,
+      partitionCache: inputs.codeIncremental.partitionCache && reusableState !== null,
     },
-    priorState,
     partitions: inputs.summaryPartitions.map((p) => ({
       id: String(p.id || ""),
       partitionId: String(p.partitionId || ""),
       contentHash: String(p.contentHash || ""),
-      files: Array.isArray(p.requiredFilesReviewed)
-        ? p.requiredFilesReviewed.map(String)
-        : [],
+      files: Array.isArray(p.requiredFilesReviewed) ? p.requiredFilesReviewed.map(String) : [],
     })),
+  };
+  const codePlan = prepareCodeReview({
+    codeReview,
+    priorState,
+    inputs,
+    cwd,
+    gitEnv,
+    partitionsDir: String(env.PARTITIONS_OUT_DIR || ""),
+    core,
   });
-
-  if (codePlan.enabled) {
-    ensureCommitAndCheckAncestor(
-      cwd,
-      gitEnv,
-      codePlan.priorHeadSha,
-      inputs.headSha,
-    );
-    stageFollowUpPartitionArtifacts({
-      cwd,
-      gitEnv,
-      plan: codePlan,
-      tier: inputs.tier,
-      contextDir: inputs.contextDir,
-      partitionsDir: String(env.PARTITIONS_OUT_DIR || ""),
-      headSha: inputs.headSha,
-    });
-  }
 
   writeStagedIncrementalPlan({
     contextDir: inputs.contextDir,
