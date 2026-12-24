@@ -1,10 +1,13 @@
 import { createRequire } from "node:module";
 import process from "node:process";
 
+import { PAGE_SIZE, readAll } from "./read-all-pages.mjs";
+
 const require = createRequire(import.meta.url);
 const {
   DEPENDABOT_ID,
   DEPENDABOT_REVIEW_TITLE,
+  POLICY_ONLY_INPUTS,
   REVIEW_WORKFLOW_FILE,
   gateFailure,
   parseCommitMetadata,
@@ -12,24 +15,11 @@ const {
   resolvePolicyInputs,
 } = require("../automerge-dependabot/gate.cjs");
 
-const PAGE_SIZE = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const DAILY_HEAD_LIMIT = 30;
 
 const stop = (reason) => ({ proceed: false, reason });
 const warn = (text) => process.stdout.write(`::warning::${text}\n`);
-
-async function readAll(request, route) {
-  const items = [];
-  let page = [];
-  do {
-    const number = items.length / PAGE_SIZE + 1;
-    const response = await request(`${route}?per_page=${PAGE_SIZE}&page=${number}`);
-    page = await response.json();
-    items.push(...page);
-  } while (page.length === PAGE_SIZE);
-  return items;
-}
 
 async function findPullRequest({ request, repository, workflowRun }) {
   const [owner] = repository.split("/");
@@ -45,11 +35,7 @@ async function findPullRequest({ request, repository, workflowRun }) {
 }
 
 async function readReviewNeed({ request, repository, pr, policyText }) {
-  const { inputs, failure } = resolvePolicyInputs(
-    { publisherAllowlist: "", packageAutoMerge: "true", reviewOnly: "[]" },
-    policyText,
-    repository,
-  );
+  const { inputs, failure } = resolvePolicyInputs(POLICY_ONLY_INPUTS, policyText, repository);
   if (failure) throw new Error(`Dependabot policy: ${failure}`);
   const commits = await readAll(request, `/repos/${repository}/pulls/${pr.number}/commits`);
   let comments = null;

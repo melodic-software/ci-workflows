@@ -1,5 +1,7 @@
 import { isPlainObject } from "./merge-queue.mjs";
 
+export const SHARED_REVIEW =
+  "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main";
 export const PASS_FILE_MEMBER = "review-state.json";
 const DOCS_ONLY_SKIP_REASON = "docs-only-low-risk";
 const CODEX = "codex-fallback";
