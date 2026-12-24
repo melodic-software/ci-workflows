@@ -21,7 +21,7 @@ inputs:
     required: false
     default: 'false'
   run-zizmor:
-    description: Optional opt-in toggle (`true` or `false`) enabling `zizmor` unless overridden in `options-json`.
+    description: Turns the `zizmor` workflow audit on unless `options-json` turns it off. The shared check defaults already turn it on, so callers can leave this out.
     required: false
     default: 'false'
   base-ref:

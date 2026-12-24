@@ -211,7 +211,7 @@ test("precedence enforces options-json > automation.json > default and resolves 
       "automation.json": JSON.stringify({
         schemaVersion: 1,
         checks: {
-          tools: ["zizmor"],
+          tools: ["shfmt"],
           ratchets: { mode: "advisory" },
           staticAnalysis: {
             mode: "advisory",
@@ -248,7 +248,7 @@ test("precedence enforces options-json > automation.json > default and resolves 
       assert.equal(fromAuto["config-path"], "automation.json");
       assert.equal(fromAuto.traceparent, "");
       assert.equal(
-        fromAuto.zizmor,
+        fromAuto.shfmt,
         "false",
         "a checks.tools list names what agents install and switches no check on",
       );
@@ -679,13 +679,17 @@ test("a toggle takes its shared default, an input switches it on, and options-js
       optionsJson: "{}",
     });
     assert.equal(defaults["managed-files-guard"], "false");
-    assert.equal(defaults.zizmor, "false");
+    assert.equal(defaults.zizmor, "true");
     assert.equal(defaults["managed-files-guard-standards-ref"], "main");
     assert.equal(defaults["zizmor-fail-on-severity"], "low");
 
     const onByInputs = resolveRunChecksOptions({
       rootDir: dir,
       optionsJson: "{}",
+      checkDefaults: {
+        ...CHECK_DEFAULTS_FIXTURE,
+        runChecks: { ...CHECK_DEFAULTS_FIXTURE.runChecks, zizmor: false },
+      },
       runManagedFilesGuard: true,
       runZizmor: "true",
     });
