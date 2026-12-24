@@ -16,13 +16,6 @@
     "schemaVersion": {
       "const": 1
     },
-    "policy": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "path": { "type": "string", "pattern": "\\S" }
-      }
-    },
     "secrets": {
       "type": "object",
       "additionalProperties": false,
