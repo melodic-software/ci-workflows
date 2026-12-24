@@ -297,30 +297,39 @@ function installRootPackage(context, pkg, run) {
   if (source.reason) return { reason: source.reason };
   if (!env.RUNNER_TEMP) return { reason: "RUNNER_TEMP is not set" };
   const base = installBasePackages(context, source, run);
-  if (base.reason) return { reason: base.reason };
 
   const { isNew = false, folderOnBase = pkg, texts: [, baseLockText] = ["", ""] } = source;
   const headLockText = readLockfile(path.join(rootDir, pkg));
   const locks = { folderOnBase, baseLockText, headLockText };
   const formerFolders = mapToFormerFolders(pkg, locks, renames);
-  const baseFolders = underTheirOwnNames(isNew ? [] : formerFolders.values());
-  const onBase = listInstalledFolders(base.stageDir, baseFolders, folderOnBase);
-  const onHead = listInstalledFolders(base.stageDir, formerFolders, pkg);
-  const changed = packagesChangedInLock(baseLockText, headLockText, formerFolders);
-  if (changed.length === 0) return { reason: "", onHead, onBase };
+  const baseFolders = underTheirOwnNames(isNew ? [] : [".", ...workspacesInLock(baseLockText)]);
+  const fromBase = base.reason
+    ? { onHead: [], onBase: [] }
+    : {
+        onHead: listInstalledFolders(base.stageDir, formerFolders, pkg),
+        onBase: listInstalledFolders(base.stageDir, baseFolders, folderOnBase),
+      };
+  if (headLockText === "" || headLockText === baseLockText) {
+    return { reason: base.reason, ...fromBase };
+  }
 
   const head = installHeadPackages(context, pkg, headLockText, run);
+  const reason = [
+    base.reason && `the package-lock.json of the base branch can't be installed: ${base.reason}`,
+    head.reason && `the package-lock.json of this change can't be installed: ${head.reason}`,
+  ]
+    .filter(Boolean)
+    .join("; ");
   if (!head.reason) {
     const headFolders = underTheirOwnNames(formerFolders.keys());
-    return {
-      reason: "",
-      onHead: listInstalledFolders(head.stageDir, headFolders, pkg),
-      onBase,
-    };
+    const onHead = listInstalledFolders(head.stageDir, headFolders, pkg);
+    return { reason, onHead, onBase: fromBase.onBase };
   }
-  describePackages(base.stageDir, changed);
-  const reason = `the package-lock.json of this change can't be installed: ${head.reason}`;
-  return { reason, onHead, onBase };
+  if (!base.reason) {
+    const changed = packagesChangedInLock(baseLockText, headLockText, formerFolders);
+    describePackages(base.stageDir, changed);
+  }
+  return { reason, ...fromBase };
 }
 
 function readLockfile(pkgDir) {

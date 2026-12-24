@@ -72,8 +72,15 @@ test("knip fails when a tool configuration ends it before its report is complete
       output,
     );
   }
-  const { blockingFindings } = run('console.log("note {}");\nexport default {};\n');
-  assert.ok(blockingFindings.some(({ file }) => file === "src/planted.mjs"));
+  for (const output of ["note {}\n", "loading config..."]) {
+    const { blockingFindings } = run(
+      `process.stdout.write(${JSON.stringify(output)});\nexport default {};\n`,
+    );
+    assert.ok(
+      blockingFindings.some(({ file }) => file === "src/planted.mjs"),
+      output,
+    );
+  }
 });
 
 function knipAfter(files, change) {

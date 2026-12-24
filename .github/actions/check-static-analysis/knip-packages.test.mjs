@@ -128,6 +128,16 @@ function fixture(t, files = FILES) {
   return { dir, git, knip, installs };
 }
 
+function readLog(t, run) {
+  const { mock } = t.mock.method(process.stderr, "write", () => true);
+  try {
+    const result = run();
+    return { result, log: mock.calls.map(({ arguments: [line] }) => line).join("") };
+  } finally {
+    mock.restore();
+  }
+}
+
 const findings = (result) =>
   result.blockingFindings.map(({ file, code }) => `${file} ${code}`).sort();
 
@@ -352,21 +362,14 @@ test("packages are not linked into a folder that is reached through a link", POS
 
 test("knip misjudges packages when they can't be installed, and says so", POSIX_ONLY, (t) => {
   const { "package-lock.json": _lock, ...withoutLock } = FILES;
-  for (const [files, cause] of [
-    [
-      withoutLock,
-      /^\[warn\] knip: dependencies of \. not installed: package-lock\.json is not .* Fix: commit .* may be wrong\.$/mu,
-    ],
-  ]) {
-    const { knip, installs } = fixture(t, files);
-    const { mock } = t.mock.method(process.stderr, "write", () => true);
-    const result = knip();
-    const log = mock.calls.map(({ arguments: [line] }) => line).join("");
-    mock.restore();
-    assert.deepEqual(installs(), []);
-    assert.deepEqual(findings(result), ["package.json binaries", "package.json devDependencies"]);
-    assert.match(log, cause);
-  }
+  const { knip, installs } = fixture(t, withoutLock);
+  const { result, log } = readLog(t, knip);
+  assert.deepEqual(installs(), []);
+  assert.deepEqual(findings(result), ["package.json binaries", "package.json devDependencies"]);
+  assert.match(
+    log,
+    /^\[warn\] knip: dependencies of \. not installed: package-lock\.json is not .* Fix: commit .* may be wrong\.$/mu,
+  );
 });
 
 test(
@@ -409,11 +412,8 @@ test(
   (t) => {
     const { dir, knip } = fixture(t);
     addPackage(dir, UNPUBLISHED, { lint: "new-tool ." });
-    const { mock } = t.mock.method(process.stderr, "write", () => true);
-    const added = findings(knip());
-    const log = mock.calls.map(({ arguments: [line] }) => line).join("");
-    mock.restore();
-    assert.deepEqual(added, []);
+    const { result, log } = readLog(t, knip);
+    assert.deepEqual(findings(result), []);
     assert.match(
       log,
       /knip: dependencies of \. not installed: .*\(no matching version for @new\/cli/u,
@@ -462,6 +462,92 @@ test(
     }
   },
 );
+
+const memberImportingPlugin = (major, versionsByFolder) => ({
+  "package.json": JSON.stringify({ private: true, workspaces: ["packages/*"] }),
+  "knip.json": "{}",
+  "package-lock.json": lock({
+    "node_modules/member": { resolved: "packages/member", link: true },
+    "packages/member": {},
+    "node_modules/vite": locked("vite", { bin: { vite: "cli.js" } }),
+    ...Object.fromEntries(
+      Object.entries(versionsByFolder).map(([folder, version]) => [
+        path.posix.join(folder, "node_modules/plugin"),
+        locked("plugin", { version }),
+      ]),
+    ),
+  }),
+  "packages/member/package.json": JSON.stringify({
+    name: "member",
+    scripts: { serve: "vite" },
+    devDependencies: { vite: "1.0.0", plugin: `${major}.0.0` },
+  }),
+  "packages/member/vite.config.mjs": importingPlugin(major)["vite.config.mjs"],
+});
+
+test(
+  "a workspace may upgrade a package that npm then moves into or out of its own folder",
+  POSIX_ONLY,
+  (t) => {
+    const member = "packages/member";
+    for (const [before, after] of [
+      [{ ".": "1.0.0" }, { ".": "1.0.0", [member]: "2.0.0" }],
+      [{ ".": "2.0.0", [member]: "1.0.0" }, { ".": "2.0.0" }],
+    ]) {
+      const { dir, knip } = fixture(t, memberImportingPlugin(1, before));
+      writeFiles(dir, memberImportingPlugin(2, after));
+      for (const mode of ["auto", "enforcing"]) assert.deepEqual(findings(knip({ mode })), []);
+    }
+  },
+);
+
+test("a tool configuration may import a workspace that the change adds", POSIX_ONLY, (t) => {
+  const { dir, git, knip } = fixture(t, {
+    ...FILES,
+    ...usingVite({}, {}, "export default {};\n"),
+  });
+  writeFiles(dir, {
+    ...usingVite(
+      { fresh: "*" },
+      {
+        "node_modules/fresh": { resolved: "packages/fresh", link: true },
+        "packages/fresh": {},
+      },
+      'import fresh from "fresh";\nexport default fresh;\n',
+    ),
+    "packages/fresh/package.json": '{"name":"fresh","main":"index.mjs"}',
+    "packages/fresh/index.mjs": "export default {};\n",
+  });
+  git("add", "-A");
+  for (const mode of ["auto", "enforcing"]) assert.deepEqual(findings(knip({ mode })), []);
+});
+
+test("a change may repair a lockfile that can't be installed", POSIX_ONLY, (t) => {
+  const { "vite.config.mjs": _config, ...withoutConfig } = importingPlugin(1);
+  const { dir, git, knip } = fixture(t, {
+    ...FILES,
+    ...withoutConfig,
+    "package-lock.json": lock({
+      ...LOCKED,
+      "node_modules/plugin": locked("plugin", { version: UNPUBLISHED }),
+    }),
+  });
+  writeFiles(dir, importingPlugin(1));
+  git("add", "-A");
+  for (const mode of ["auto", "enforcing"]) {
+    const { result, log } = readLog(t, () => knip({ mode }));
+    assert.deepEqual(findings(result), []);
+    assert.match(log, /package-lock\.json of the base branch can't be installed: .*plugin/u);
+  }
+});
+
+test("the base branch gets the packages of a lockfile that the change adds", POSIX_ONLY, (t) => {
+  const { "package-lock.json": _lock, ...withoutLock } = { ...FILES, ...importingPlugin(1) };
+  const { dir, git, knip } = fixture(t, withoutLock);
+  writeFiles(dir, importingPlugin(1));
+  git("add", "-A");
+  assert.deepEqual(findings(knip({ mode: "auto" })), []);
+});
 
 test(
   "the unchanged base branch is judged with its own packages when knip.json changes too",

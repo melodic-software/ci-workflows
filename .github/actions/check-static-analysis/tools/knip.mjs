@@ -276,17 +276,17 @@ function assertNothingSkipped(stderr) {
   );
 }
 
-function parseReportLine(line) {
+function parseReport(text) {
   try {
-    return JSON.parse(line);
+    return JSON.parse(text);
   } catch {
     return undefined;
   }
 }
 
 function readReport({ stdout, stderr }, root) {
-  const lastLine = stdout.trimEnd().split("\n").at(-1);
-  if (Array.isArray(parseReportLine(lastLine)?.issues)) return lastLine;
+  const report = /\{"issues":.*$/u.exec(stdout.trimEnd())?.[0] ?? "";
+  if (Array.isArray(parseReport(report)?.issues)) return report;
   const detail = stderr.trim().slice(0, 300);
   throw new Error(
     `knip did not finish its report for ${describeFolder(root)}${detail ? ` (${detail})` : ""}, so its findings there are unknown. knip runs the code of tool configurations, such as vite.config.ts. Fix: if one of them calls process.exit() or writes to stdout when the process ends, remove that. Not a fix: turning off knip, or its plugin for that tool`,
@@ -388,7 +388,9 @@ function scanBaseTree(judged, isConfigEdited) {
   if (manifests.length === 0) return [];
   return withBaseTree(rootDir, diffBaseRef, (baseDir) => {
     linkPackageFolders(baseDir, packages.onBase);
+    const foldersInstalledFromBase = new Set(packages.onBase.map(({ folder }) => folder));
     for (const manifest of manifests) {
+      if (foldersInstalledFromBase.has(path.posix.dirname(manifest))) continue;
       const current = snapshot.renames.get(manifest) ?? manifest;
       const installedDir = path.join(rootDir, path.dirname(current), "node_modules");
       const baseModules = path.join(baseDir, path.dirname(manifest), "node_modules");
