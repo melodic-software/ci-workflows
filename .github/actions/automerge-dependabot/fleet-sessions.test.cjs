@@ -19,6 +19,7 @@ const { HOLD_LABELS } = require("./pull-facts.cjs");
 
 const session = (options = {}) => run({ sessions: true, pulls: [sessionPull()], ...options });
 const MERGED = [["mergePullRequest", "PR_7", HEAD]];
+const LISTED = [{ filename: ".github/workflows/on-pull-request-review.yml" }];
 const labelHistory = (name, hasNextPage = false) => ({
   pageInfo: { hasNextPage },
   nodes: [{ label: { name } }],
@@ -208,8 +209,7 @@ for (const dependabot of [false, true]) {
 }
 
 test("a listed path gets one comment that names it, and no merge or label", async () => {
-  const files = [{ filename: ".github/workflows/on-pull-request-review.yml" }];
-  const first = await session({ files });
+  const first = await session({ files: LISTED });
   assert.deepEqual(first.mutations, []);
   assert.equal(first.outputs["writes-contents"], "false");
   assert.equal(first.posted.length, 1);
@@ -218,19 +218,19 @@ test("a listed path gets one comment that names it, and no merge or label", asyn
   assert.match(body, /`\.github\/workflows\/on-pull-request-review\.yml`/u);
   const comment = (login) => ({ user: { login }, body });
   const again = await session({
-    files,
+    files: LISTED,
     comments: [comment("melodic-standards-sync[bot]")],
   });
   assert.deepEqual(again.posted, []);
-  const imitated = await session({ files, comments: [comment("someone")] });
+  const imitated = await session({ files: LISTED, comments: [comment("someone")] });
   assert.equal(imitated.posted.length, 1);
-  const dry = await session({ files, dryRun: true });
+  const dry = await session({ files: LISTED, dryRun: true });
   assert.deepEqual([dry.posted, dry.outputs], [[], {}]);
 });
 
 test("a listed path holds a Dependabot update too", async () => {
   const { mutations, posted } = await run({
-    files: [{ filename: ".github/workflows/on-pull-request-review.yml" }],
+    files: LISTED,
   });
   assert.deepEqual(mutations, []);
   assert.equal(posted.length, 1);
@@ -238,7 +238,7 @@ test("a listed path holds a Dependabot update too", async () => {
 
 test("the paths of the decided commit count, not those of the branch at that moment", async () => {
   const { mutations, posted } = await session({
-    files: [{ filename: ".github/workflows/on-pull-request-review.yml" }],
+    files: LISTED,
     branchFiles: [{ filename: "src/index.js" }],
   });
   assert.deepEqual(mutations, []);

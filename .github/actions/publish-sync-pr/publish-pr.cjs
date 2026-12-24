@@ -10,9 +10,13 @@ const { describeApiFailure } = require(
 const { holdsPreparedSync, malformedSyncIds } = require(
   path.join(__dirname, "..", "_shared", "sync-branch-state.cjs"),
 );
+const { isQueued, readSyncPulls, reportDeferral } = require(
+  path.join(__dirname, "..", "check-sync-merge-queue", "check-queue.cjs"),
+);
 
 const PR_ALREADY_EXISTS = "A pull request already exists for";
 const NODE_NOT_RESOLVED = "Could not resolve to a node";
+const BRANCH_MISSING = /Reference does not exist/iu;
 const UPDATE_RULE_REFUSAL = /Cannot update this protected ref/iu;
 const MAX_BODY_LENGTH = 65536;
 const TREE_CHUNK_SIZE = 100;
@@ -22,6 +26,8 @@ const RATE_LIMIT_FLOOR_MS = 60 * 1000;
 const RATE_LIMIT_MAX_WAIT_MS = 300 * 1000;
 
 class PublishFailure extends Error {
+  branchIsGone = false;
+
   constructor(message) {
     super(message);
     this.name = "PublishFailure";
@@ -292,7 +298,53 @@ async function removeRefusedBranch({ github, api, core, owner, repo, branch, has
   await core.summary.addRaw(`${message}\n`).write();
 }
 
-async function moveBranch({ github, api, core, owner, repo, branch, from, to, hasChanges }) {
+async function deferToMergeQueue({
+  github,
+  core,
+  owner,
+  repo,
+  branch,
+  from,
+  startedAt,
+  workflow,
+  updateError,
+}) {
+  const isRefused = updateError.status === 422;
+  const branchIsGone =
+    updateError.branchIsGone || (isRefused && BRANCH_MISSING.test(updateError.message ?? ""));
+  if (!isRefused && !branchIsGone) return false;
+  const states = ["OPEN", "MERGED"];
+  const pulls = await readSyncPulls({ github, core, owner, repo, branch, states });
+  if (pulls === null) throw updateError;
+  const startedSecond = Math.floor(startedAt / 1000) * 1000;
+  const deferrals = {
+    queued: pulls.filter((pull) => pull.state === "OPEN" && isQueued(pull)),
+    merged: pulls.filter(
+      (pull) =>
+        pull.state === "MERGED" &&
+        pull.headRefOid === from &&
+        (branchIsGone || Date.parse(pull.mergedAt) >= startedSecond),
+    ),
+  };
+  const state = Object.keys(deferrals).find((name) => deferrals[name].length > 0);
+  if (!state) return false;
+  await reportDeferral({ core, owner, repo, branch, pulls: deferrals[state], state, workflow });
+  return true;
+}
+
+async function moveBranch({
+  github,
+  api,
+  core,
+  owner,
+  repo,
+  branch,
+  from,
+  to,
+  hasChanges,
+  startedAt,
+  workflow,
+}) {
   try {
     await api.limit("update sync branch", async () => {
       const movedTo = await readBranchHead({
@@ -304,9 +356,11 @@ async function moveBranch({ github, api, core, owner, repo, branch, from, to, ha
       });
       if (movedTo === to) return;
       if (movedTo !== from) {
-        throw new PublishFailure(
+        const moved = new PublishFailure(
           `the sync branch moved from ${from} after this run first read it, so it was not reset; a push after this check and before the reset would still be overwritten`,
         );
+        moved.branchIsGone = movedTo === null;
+        throw moved;
       }
       return github.rest.git.updateRef({
         owner,
@@ -317,8 +371,22 @@ async function moveBranch({ github, api, core, owner, repo, branch, from, to, ha
       });
     });
     core.info(`Updated branch ${branch} to ${to}.`);
-    return { replaced: false };
+    return { replaced: false, deferred: false };
   } catch (error) {
+    const deferred = await asPublishFailure("update sync branch", () =>
+      deferToMergeQueue({
+        github,
+        core,
+        owner,
+        repo,
+        branch,
+        from,
+        startedAt,
+        workflow,
+        updateError: error,
+      }),
+    );
+    if (deferred) return { replaced: false, deferred };
     if (error instanceof PublishFailure) throw error;
     if (!UPDATE_RULE_REFUSAL.test(error.message ?? "")) {
       throw PublishFailure.of("update sync branch", error);
@@ -337,7 +405,7 @@ async function moveBranch({ github, api, core, owner, repo, branch, from, to, ha
     await createBranch({ github, api, owner, repo, branch, sha: to });
     core.info(`Created branch ${branch} at ${to}.`);
   }
-  return { replaced: true };
+  return { replaced: true, deferred: false };
 }
 
 async function addLabels(fn, { api, retryUnresolvedPull, sleep }) {
@@ -496,6 +564,7 @@ async function publish({ github, core, env: rawEnv, sleep, now }) {
   }
   const api = apiCallers({ core, sleep, now });
   const hasChanges = env.PREPARED_TREE !== env.BASE_TREE;
+  const startedAt = now();
   core.setOutput("pull-request-branch", branch);
   core.setOutput("pull-request-operation", "none");
 
@@ -534,7 +603,7 @@ async function publish({ github, core, env: rawEnv, sleep, now }) {
       await createBranch({ github, api, owner, repo, branch, sha: headSha });
       core.info(`Created branch ${branch} at ${headSha}.`);
     } else {
-      ({ replaced } = await moveBranch({
+      const move = await moveBranch({
         github,
         api,
         core,
@@ -544,7 +613,11 @@ async function publish({ github, core, env: rawEnv, sleep, now }) {
         from: remoteHead,
         to: headSha,
         hasChanges,
-      }));
+        startedAt,
+        workflow: env.GITHUB_WORKFLOW,
+      });
+      if (move.deferred) return;
+      replaced = move.replaced;
     }
   } else if (action === "not-updated") {
     core.info(`Branch ${branch} already holds this sync and was not updated.`);

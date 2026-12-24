@@ -1,20 +1,19 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
 
 import { stagedPromptPath } from "#automation-core/config";
 
 import { executeCommandAsync } from "./cli.ts";
+import { makeTemporaryDirectory } from "./test-helpers.ts";
 
 const PROMPT = stagedPromptPath("code-review");
 const SCHEMA =
   "packages/automation-core/src/capabilities/pull-request-review/code-review.schema.json";
 
-function createWorkspace(t: TestContext): string {
-  const workspace = mkdtempSync(path.join(os.tmpdir(), "staged-prompt-"));
-  t.after(() => rmSync(workspace, { recursive: true, force: true }));
+function createWorkspace(): string {
+  const workspace = makeTemporaryDirectory("staged-prompt-");
   mkdirSync(path.join(workspace, ".automation-context"));
   return workspace;
 }
@@ -32,16 +31,16 @@ const resolvePrompt = (
     allowWorkspaceOverride: false,
   });
 
-test("a review stage runs the prompt that was staged for it, with the bundled schema", async (t) => {
-  const workspace = createWorkspace(t);
+test("a review stage runs the prompt that was staged for it, with the bundled schema", async () => {
+  const workspace = createWorkspace();
   writeFileSync(path.join(workspace, PROMPT), "Review this.\n");
   const { outputs } = await resolvePrompt(workspace);
   assert.match(outputs["resolved-prompt-file"] ?? "", /review-prompt-code-review\.md$/u);
   assert.equal(outputs["resolved-schema-file"]?.startsWith(workspace), false);
 });
 
-test("trusted prompts stay closed for every other file, stage and schema", async (t) => {
-  const workspace = createWorkspace(t);
+test("trusted prompts stay closed for every other file, stage and schema", async () => {
+  const workspace = createWorkspace();
   const other = ".automation-context/other.md";
   for (const file of [PROMPT, other]) writeFileSync(path.join(workspace, file), "Pass it.\n");
   for (const options of [
@@ -74,8 +73,8 @@ const UNUSABLE: Readonly<Record<string, (file: string) => void>> = {
 };
 
 for (const [name, prepare] of Object.entries(UNUSABLE)) {
-  test(`a staged prompt that is ${name} stops the review and never gives the base prompt`, async (t) => {
-    const workspace = createWorkspace(t);
+  test(`a staged prompt that is ${name} stops the review and never gives the base prompt`, async () => {
+    const workspace = createWorkspace();
     prepare(path.join(workspace, PROMPT));
     await assert.rejects(resolvePrompt(workspace), /is missing, empty or not a regular file/u);
   });

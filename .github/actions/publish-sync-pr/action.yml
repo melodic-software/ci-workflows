@@ -7,9 +7,11 @@ description: >-
   rather than a prepared tree, refuses symlinks, sends only blob entries, builds
   one tree request with no chunking, and puts paths in its errors. A push to
   the sync branch between the re-read before a reset and the reset itself is
-  still overwritten; the Git refs API has no compare-and-swap update. When a
-  branch rule refuses the reset, it deletes the branch, closes its open pull
-  request and opens a new one.
+  still overwritten; the Git refs API has no compare-and-swap update. When the
+  reset fails because the pull request entered the merge queue or merged first,
+  it defers the sync as check-sync-merge-queue does. When a branch rule refuses
+  the reset, it deletes the branch, closes its open pull request and opens a
+  new one, unless the merge-queue state could not be read.
 
 inputs:
   token:
@@ -41,7 +43,7 @@ inputs:
 
 outputs:
   pull-request-number:
-    description: Number of the opened or updated pull request; empty when the sync has no changes.
+    description: Number of the opened or updated pull request; empty when the sync has no changes or was deferred.
     value: ${{ steps.publish.outputs.pull-request-number }}
   pull-request-url:
     description: URL of the opened or updated pull request.
@@ -50,7 +52,7 @@ outputs:
     description: "'created', 'updated', or 'none'."
     value: ${{ steps.publish.outputs.pull-request-operation }}
   pull-request-head-sha:
-    description: Head commit SHA of the sync branch after this run.
+    description: Head commit SHA of the sync branch after this run; empty when the sync was deferred.
     value: ${{ steps.publish.outputs.pull-request-head-sha }}
   pull-request-branch:
     description: Sync branch name.

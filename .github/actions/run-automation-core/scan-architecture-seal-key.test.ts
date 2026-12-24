@@ -29,27 +29,32 @@ function createDisclosureScanOutput() {
   };
 }
 
-test("filter-architecture-disclosures seals disclosures using canonical LANE_TRANSCRIPT_PUBLIC_KEY env var", async () => {
-  const tmpDir = makeTemporaryDirectory("scan-seal-canonical-");
+async function filterDisclosures(
+  prefix: string,
+  envFor: (publicPem: string) => Record<string, string | undefined>,
+) {
+  const tmpDir = makeTemporaryDirectory(prefix);
   writeFileSync(path.join(tmpDir, "automation.json"), JSON.stringify({ schemaVersion: 1 }));
   const { publicKey, privateKey } = generateKeyPairSync("x25519");
   const publicPem = publicKey.export({ type: "spki", format: "pem" }).toString();
   const sealedOutputFile = path.join(tmpDir, "sealed/disclosures-envelope.v1.json");
+  const res = await withEnv(envFor(publicPem), () =>
+    executeCommandAsync({
+      command: "filter-architecture-disclosures",
+      workspaceDir: tmpDir,
+      payload: { scanOutput: createDisclosureScanOutput(), sealedOutputFile },
+    }),
+  );
+  return { res, sealedOutputFile, privateKey };
+}
 
-  const res = await withEnv(
-    {
+test("filter-architecture-disclosures seals disclosures using canonical LANE_TRANSCRIPT_PUBLIC_KEY env var", async () => {
+  const { res, sealedOutputFile, privateKey } = await filterDisclosures(
+    "scan-seal-canonical-",
+    (publicPem) => ({
       LANE_TRANSCRIPT_PUBLIC_KEY: publicPem,
       [LEGACY_SEAL_ENV_NAME]: undefined,
-    },
-    () =>
-      executeCommandAsync({
-        command: "filter-architecture-disclosures",
-        workspaceDir: tmpDir,
-        payload: {
-          scanOutput: createDisclosureScanOutput(),
-          sealedOutputFile,
-        },
-      }),
+    }),
   );
 
   assert.equal(res.outputs["dropped-security-count"], "1");
@@ -63,27 +68,10 @@ test("filter-architecture-disclosures seals disclosures using canonical LANE_TRA
 });
 
 test("filter-architecture-disclosures ignores removed legacy seal key env var when canonical key is unset", async () => {
-  const tmpDir = makeTemporaryDirectory("scan-seal-legacy-");
-  writeFileSync(path.join(tmpDir, "automation.json"), JSON.stringify({ schemaVersion: 1 }));
-  const { publicKey } = generateKeyPairSync("x25519");
-  const publicPem = publicKey.export({ type: "spki", format: "pem" }).toString();
-  const sealedOutputFile = path.join(tmpDir, "sealed/disclosures-envelope.v1.json");
-
-  const res = await withEnv(
-    {
-      LANE_TRANSCRIPT_PUBLIC_KEY: undefined,
-      [LEGACY_SEAL_ENV_NAME]: publicPem,
-    },
-    () =>
-      executeCommandAsync({
-        command: "filter-architecture-disclosures",
-        workspaceDir: tmpDir,
-        payload: {
-          scanOutput: createDisclosureScanOutput(),
-          sealedOutputFile,
-        },
-      }),
-  );
+  const { res, sealedOutputFile } = await filterDisclosures("scan-seal-legacy-", (publicPem) => ({
+    LANE_TRANSCRIPT_PUBLIC_KEY: undefined,
+    [LEGACY_SEAL_ENV_NAME]: publicPem,
+  }));
 
   assert.equal(res.outputs["dropped-security-count"], "1");
   assert.equal(res.outputs["sealed-envelope-written"], "false");

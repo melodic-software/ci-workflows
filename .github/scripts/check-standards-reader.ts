@@ -160,10 +160,15 @@ export async function judgeReaders(sources: Sources): Promise<Verdict[]> {
 
 function findPluginFolders(node: unknown): string[] {
   if (typeof node !== "object" || node === null) return [];
-  const { repository, "sparse-checkout": folders } = node as Record<string, unknown>;
-  return repository === PLUGINS && typeof folders === "string"
-    ? folders.split("\n").filter(Boolean)
-    : Object.values(node).flatMap(findPluginFolders);
+  const {
+    repository,
+    "sparse-checkout": folders,
+    "sparse-checkout-cone-mode": listsFolders = true,
+  } = node as Record<string, unknown>;
+  if (repository !== PLUGINS || typeof folders !== "string") {
+    return Object.values(node).flatMap(findPluginFolders);
+  }
+  return listsFolders ? folders.split("\n").filter(Boolean) : [];
 }
 
 export function clonePlugins(standards: string, scratch: string): string {

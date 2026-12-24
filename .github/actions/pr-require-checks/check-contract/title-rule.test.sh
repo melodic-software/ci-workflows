@@ -114,8 +114,7 @@ expect_log "::error::check-contract: title-mode must be 'enforce' or 'off', got:
 echo 'case: title-mode off also holds in a merge group'
 set_pull 'any title at all' "$conforming_body" someone ''
 set_queue "1:${pr_number}::any title at all"
-queue_ref="refs/heads/gh-readonly-queue/main/pr-${pr_number}-0123456789abcdef0123456789abcdef01234567"
-run_case 0 PR_NUMBER='' EVENT_NAME=merge_group MERGE_GROUP_HEAD_REF="$queue_ref" TITLE_MODE=off
+run_queue_case 0 TITLE_MODE=off
 expect_output 'title=skipped'
 expect_output 'do-not-merge=pass'
 
