@@ -5,15 +5,16 @@ description: >-
   and hold label. The fork guard, title, and label checks gate (and
   on `merge_group`, title and label checks evaluate every queued pull request at
   or ahead of the queued PR in one GraphQL request); the linkage check is
-  advisory by default (a marker comment plus a label) so a body edit never
+  advisory by default (a marker comment) so a body edit never
   re-runs the file-lint jobs.
 
 inputs:
   token:
     description: >-
       Token used for every API read and write. Needs `pull-requests: write` on
-      the calling job for the advisory comment and label; with a read-only token
-      the writes degrade to `::notice::` and the exit code is unchanged. Must be
+      the calling job to post the advisory comment and remove an old label;
+      with a read-only token the writes degrade to `::notice::` and the exit
+      code is unchanged. Must be
       `GITHUB_TOKEN` or a GitHub App token: the advisory comment is upserted by
       finding a previous comment whose author is a `Bot`, so a classic PAT posts
       a new comment on every failing run instead of editing its own.
@@ -63,7 +64,8 @@ inputs:
       the `Revert "..."` title GitHub writes always passes), `require-scope`
       (`true`/`false`; it applies to a list of types, not to another pattern),
       `do-not-merge-label` (default `do-not-merge`), `hold-label` (default
-      `needs-human`), `linkage-label` (default `needs-issue-linkage`),
+      `needs-human`), `linkage-label` (default `needs-issue-linkage`; the step
+      only removes it from a pull request that still has it),
       `linkage-mode` (`advisory`, `enforce` or `off`), `issue-ref-pattern` (POSIX ERE),
       and `rate-limit-wait-seconds` (`0`-`3600`, default `60`). Also accepts
       `exempt-authors`, `enforce-hold-label`, `allow-forks`, `repository`, and
