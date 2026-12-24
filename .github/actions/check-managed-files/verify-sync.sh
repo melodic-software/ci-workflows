@@ -17,7 +17,7 @@ source "$actions/check-managed-files/lib.sh"
 
 fail() {
   local -a lines=(
-    "Standards-sync PR does not match standards main, resolved to ${STANDARDS_SHA:-unknown}."
+    "Standards-sync PR does not match standards main at ${STANDARDS_SHA:-an unknown commit}, the commit it was made from."
   )
   local line
   for line in "$@"; do
@@ -163,4 +163,4 @@ else
 fi
 
 ((${#problems[@]} == 0)) || fail "${problems[@]}"
-echo "Sync PR matches standards main@$STANDARDS_SHA exactly."
+echo "Sync PR matches standards main@$STANDARDS_SHA exactly, the commit it was made from."

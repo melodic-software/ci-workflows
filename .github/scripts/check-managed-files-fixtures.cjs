@@ -11,6 +11,9 @@ const actionDir = path.join(__dirname, "..", "actions", "check-managed-files");
 const BOT = "melodic-standards-sync[bot]";
 const BOT_EMAIL = "300666570+melodic-standards-sync[bot]@users.noreply.github.com";
 const HEAD_SHA = "fedcba9876543210fedcba9876543210fedcba98";
+const SOURCE_SHA = "abcdef0123456789abcdef0123456789abcdef01";
+
+const syncMessage = (source) => `chore: sync standards components (${source})`;
 
 function commit(
   sha,
@@ -20,6 +23,7 @@ function commit(
     committer = "web-flow",
     verified = true,
     reason = "valid",
+    message = syncMessage(SOURCE_SHA),
   } = {},
 ) {
   return {
@@ -27,7 +31,7 @@ function commit(
     author: login === null ? null : { login },
     committer: committer === null ? null : { login: committer },
     commit: {
-      message: "chore: sync standards components",
+      message,
       author: { email },
       verification: { verified, reason },
     },
@@ -184,6 +188,7 @@ module.exports = {
   BOT,
   DEPENDABOT_ID,
   HEAD_SHA,
+  SOURCE_SHA,
   TARGET,
   actionDir,
   commit,
@@ -193,5 +198,6 @@ module.exports = {
   gitEnv,
   keepToolAtBase,
   spawnScript,
+  syncMessage,
   write,
 };

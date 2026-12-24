@@ -14,12 +14,15 @@ const {
   commit,
   dependabotCommit,
   fixture,
+  git,
   keepToolAtBase,
   spawnScript,
+  syncMessage,
   write,
 } = require("./check-managed-files-fixtures.cjs");
 
 const { resolveMergeGroup } = require(path.join(actionDir, "merge-group.cjs"));
+const { checkoutSyncSource } = require(path.join(actionDir, "sync-source.cjs"));
 
 const QUEUE_SHA = "0123456789abcdef0123456789abcdef01234567";
 
@@ -67,6 +70,10 @@ async function runGroup(fx, { number, ...fake }) {
   const core = {
     errors: [],
     failed: undefined,
+    outputs: {},
+    setOutput(name, value) {
+      this.outputs[name] = value;
+    },
     info() {},
     warning() {},
     error(message) {
@@ -89,7 +96,19 @@ async function runGroup(fx, { number, ...fake }) {
     pathsDir,
   });
   const results = [];
-  if (mode === "sync") results.push(spawnScript(fx, "verify-sync.sh"));
+  if (mode === "sync") {
+    const ready = await checkoutSyncSource({
+      github: groupGithub(fake),
+      core,
+      owner: "melodic-software",
+      repo: "target",
+      source: core.outputs["sync-source"],
+      baseRef: fx.base,
+      workspace: fx.target,
+      standardsRoot: fx.standards,
+    });
+    if (ready) results.push(spawnScript(fx, "verify-sync.sh"));
+  }
   if (mode === "hand-edit") {
     for (const file of fs.readdirSync(pathsDir)) {
       results.push(
@@ -142,34 +161,31 @@ test("merge group: a sync PR that matched standards main passes", async () => {
     login: BOT,
     ref: "chore/standards-sync",
   });
-  const result = await runGroup(fixture(), {
+  const fx = fixture();
+  const result = await runGroup(fx, {
     number: 7,
     pulls: [sync],
     files: { 7: SYNC_FILES },
-    commits: { 7: [commit(HEAD_SHA)] },
+    commits: { 7: [commit(HEAD_SHA, { message: syncMessage(fx.sha) })] },
   });
   assert.equal(result.mode, "sync");
   assert.equal(result.status, 0, result.stderr);
 });
 
-test("merge group: a sync PR fails after standards main moves past it", async () => {
-  const sync = pull(7, { login: BOT, ref: "chore/standards-sync" });
+test("merge group: a sync PR passes after standards main moves past it", async () => {
   const fx = fixture({
     mutateStandards: (s) => write(s, "src/config.txt", "config v3\n"),
   });
-  const sha = fx.sha;
+  const source = git(fx.standards, "rev-parse", "HEAD~1");
   const result = await runGroup(fx, {
     number: 7,
-    pulls: [sync],
+    pulls: [pull(7, { login: BOT, ref: "chore/standards-sync" })],
     files: { 7: SYNC_FILES },
-    commits: { 7: [commit(HEAD_SHA)] },
+    commits: { 7: [commit(HEAD_SHA, { message: syncMessage(source) })] },
   });
   assert.equal(result.mode, "sync");
-  assert.equal(result.status, 1);
-  assert.ok(
-    result.stderr.includes(`managed/config.txt: differs from apply at ${sha}`),
-    result.stderr,
-  );
+  assert.equal(result.failed, undefined);
+  assert.equal(result.status, 0, result.stderr);
 });
 
 test("merge group: a sync PR whose commits are not the App's fails", async () => {

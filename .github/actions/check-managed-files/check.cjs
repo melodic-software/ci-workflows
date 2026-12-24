@@ -7,6 +7,7 @@ const apiBudget = require("../report-api-budget/api-budget.cjs");
 const { resolveMergeGroup } = require("./merge-group.cjs");
 const { writePullPaths } = require("./pull-files.cjs");
 const { dependabotMode, verifySyncCommits } = require("./sync-commits.cjs");
+const { checkoutSyncSource } = require("./sync-source.cjs");
 
 async function runDependabotModeStep({ github, context, core, env = process.env }) {
   apiBudget.watch(github, env.BUDGET_TOKEN);
@@ -32,6 +33,20 @@ async function runVerifySyncCommitsStep({ github, context, core, env = process.e
     repo: context.repo.repo,
     pullNumber: context.payload.pull_request.number,
     headSha: env.HEAD_SHA,
+  });
+}
+
+async function runCheckoutSyncSourceStep({ github, context, core, env = process.env }) {
+  apiBudget.watch(github, env.BUDGET_TOKEN);
+  await checkoutSyncSource({
+    github,
+    core,
+    owner: context.repo.owner,
+    repo: context.repo.repo,
+    source: env.SYNC_SOURCE,
+    baseRef: env.BASE_REF,
+    workspace: env.GITHUB_WORKSPACE,
+    standardsRoot: env.STANDARDS_ROOT,
   });
 }
 
@@ -75,6 +90,7 @@ async function runMergeGroupStep({ github, context, core, env = process.env }) {
 module.exports = {
   runDependabotModeStep,
   runMergeGroupStep,
+  runCheckoutSyncSourceStep,
   runVerifySyncCommitsStep,
   runWritePullPathsStep,
 };
