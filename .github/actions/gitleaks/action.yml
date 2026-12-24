@@ -14,9 +14,10 @@ inputs:
   scan-mode:
     description: >-
       What to scan: `dir` (the working tree, the default) or `git` (commit
-      history, scoped by `log-opts`). Git mode requires a valid, non-shallow
-      local worktree or repository; check out with fetch-depth: 0, or run
-      download-full-history, with full-blobs `true` to scan all history.
+      history with what each merge commit adds, scoped by `log-opts`). Git
+      mode requires a valid, non-shallow local worktree or repository; check
+      out with fetch-depth: 0, or run download-full-history, with full-blobs
+      `true` to scan all history.
     default: dir
   version:
     description: Exact gitleaks version to install.

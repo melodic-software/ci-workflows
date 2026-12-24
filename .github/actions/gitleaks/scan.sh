@@ -161,12 +161,13 @@ if [[ "$SCAN_MODE" == git ]]; then
           echo "::error::gitleaks: $commits selects no commits; check out the pull request head"
           exit 2
         fi
-        LOG_OPTS="--remerge-diff $commits"
         ;;
-      schedule | workflow_dispatch) LOG_OPTS=--all ;;
-      *) LOG_OPTS=HEAD ;;
+      schedule | workflow_dispatch) commits=--all ;;
+      *) commits=HEAD ;;
     esac
+    LOG_OPTS="$commits"
   fi
+  LOG_OPTS="--remerge-diff $LOG_OPTS"
   args+=("--log-opts=$LOG_OPTS")
 fi
 args+=(--config "$CONFIG" --no-banner --redact)

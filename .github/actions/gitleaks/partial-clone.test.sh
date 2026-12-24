@@ -47,7 +47,7 @@ scan() {
   output="$(
     cd -- "$clone" && env PATH="$1" HISTORY_READ="$work/history-read" \
       BASE_SETTINGS="$work/config.toml" BASE_SHA="$base_sha" CONFIG="$work/config.toml" \
-      EVENT_NAME=pull_request GITHUB_WORKSPACE="$work" PATH_TO_SCAN="$clone" REDACT=true \
+      EVENT_NAME="${event:-pull_request}" GITHUB_WORKSPACE="$work" PATH_TO_SCAN="$clone" REDACT=true \
       RUNNER_TEMP="$work" SCAN_MODE=git TIME_LIMIT="${2:-1m}" bash "$action_dir/scan.sh" 2>&1
   )" || status=$?
 }
@@ -114,6 +114,21 @@ if [[ $status != 124 || $output != *'stopped after 0.001s'*"Fix: run the downloa
   exit 1
 fi
 expect_whole_history_read 'a partial clone without the files of a resolved merge'
+
+expect_every_branch_read() {
+  event=schedule scan "$work/bin:$PATH"
+  git -C "$origin" log -p --remerge-diff --all | sed '/^remerge CONFLICT/d' | sort >"$work/whole-history"
+  if [[ $status != 0 ]] || ! sort "$work/history-read" | cmp -s "$work/whole-history" -; then
+    printf '%s: want exit 0 and every branch read, got %s\n%s\n' "$1" "$status" "$output" >&2
+    exit 1
+  fi
+}
+rm -rf -- "$clone"
+git clone -q --no-checkout --filter=blob:none "file://$origin" "$clone"
+expect_every_branch_read 'a scheduled scan of a partial clone'
+(cd -- "$clone" && FULL_BLOBS=true bash "$action_dir/../download-full-history/deepen.sh") >/dev/null 2>&1
+git -C "$clone" remote set-url origin "file://$work/unreachable"
+expect_every_branch_read 'a scheduled scan after download-full-history with full-blobs'
 
 new_origin crossed-merges
 commit_files theirs 50
