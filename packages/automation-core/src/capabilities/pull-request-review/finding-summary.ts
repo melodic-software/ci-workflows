@@ -6,7 +6,7 @@ import type { ReducedFindingSummary, ReviewFindingRecord } from "./verdict-types
 const MAX_FINDINGS = 50;
 const MAX_FINDING_TEXT_LENGTH = 600;
 const MAX_FINDING_PATH_LENGTH = 256;
-// MAX_ARG_STRLEN: https://man7.org/linux/man-pages/man2/execve.2.html
+// Published as one environment variable, capped by MAX_ARG_STRLEN: https://man7.org/linux/man-pages/man2/execve.2.html
 const MAX_SUMMARY_JSON_BYTES = 90_000;
 const CUT_MARKER = " (cut)";
 const SEVERITY_RANK: Readonly<Record<string, number>> = Object.freeze({

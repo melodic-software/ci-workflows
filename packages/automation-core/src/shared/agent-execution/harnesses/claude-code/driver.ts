@@ -254,6 +254,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
           AUTOMATION_HARNESS_MANIFEST: manifestPath,
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
           CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: "1",
+          // 1-hour writes cost more and help only past 5 idle minutes: https://code.claude.com/docs/en/prompt-caching#cache-lifetime
           CLAUDE_CODE_PROMPT_CACHE_TTL: "5m",
         },
       });

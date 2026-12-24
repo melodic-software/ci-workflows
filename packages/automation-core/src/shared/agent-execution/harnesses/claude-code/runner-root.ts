@@ -98,6 +98,7 @@ export function findRunnerInstallRoot(
   return undefined;
 }
 
+// Denying an absent entry mounts nothing (readDenyTargetOf): https://github.com/anthropic-experimental/sandbox-runtime/blob/main/src/sandbox/linux-sandbox-utils.ts
 export function runnerRootDenyRead(runnerRoot: string | undefined): string[] {
   return runnerRoot === undefined
     ? []

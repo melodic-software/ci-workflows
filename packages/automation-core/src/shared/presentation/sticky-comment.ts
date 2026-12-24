@@ -7,7 +7,9 @@ import {
 } from "./sanitizer.ts";
 
 const SHORT_SHA_LENGTH = 7;
-const MAX_COMMENT_LENGTH = 60_000;
+const GITHUB_COMMENT_LIMIT = 65_536;
+const COMMENT_HEADROOM = 5_536;
+const MAX_COMMENT_LENGTH = GITHUB_COMMENT_LIMIT - COMMENT_HEADROOM;
 const CUT_NOTICE = "\n\n(cut)";
 
 export type StickyOutcome =
