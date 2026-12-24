@@ -129,7 +129,7 @@ expect_contains 'text=auto CRLF blob is listed' 'notes.txt (index=crlf, expected
 expect_contains 'text=auto mixed blob is listed' 'mixed.txt (index=mixed, expected=lf)'
 
 not_text="$temporary_directory/not-text"
-init_repo "$not_text" $'*.dat -text\n*.bin binary'
+init_repo "$not_text" $'* text=auto\n*.dat -text\n*.bin binary'
 commit_all "$not_text"
 printf 'one\r\ntwo\r\n' >"$not_text/blob.dat"
 printf 'one\r\ntwo\r\n' >"$not_text/blob.bin"
@@ -140,11 +140,46 @@ run_case '-text and binary CRLF blobs are skipped' 0 "$not_text"
 expect_contains 'non-text tree prints success' "$clean_message"
 
 unspecified="$temporary_directory/unspecified"
-init_repo "$unspecified" ''
+init_repo "$unspecified" '.gitattributes text'
 printf 'one\r\ntwo\r\n' >"$unspecified/notes.txt"
 commit_all "$unspecified"
 run_case 'CRLF blob without a text attribute is skipped' 0 "$unspecified"
 expect_contains 'unspecified tree prints success' "$clean_message"
+
+expect_nothing_checked() {
+  expect_contains "$1 names the cause" "$2, so nothing was checked"
+  expect_contains "$1 names the fix" 'Fix: if a change removed the file or its rules, undo that change. Otherwise add this repository to the components `repository-text` and `editorconfig` in distribution/sync-manifest.yml of melodic-software/standards'
+  expect_contains "$1 names what is not a fix" 'Not a fix: copying the file by hand'
+}
+
+gained="$temporary_directory/gained"
+init_repo "$gained" ''
+printf 'one\r\ntwo\r\n' >"$gained/notes.txt"
+commit_all "$gained"
+cp -- "$(git -C "$action_dir" rev-parse --show-toplevel)/.gitattributes" "$gained/.gitattributes"
+run_case 'an untracked .gitattributes is no rule' 2 "$gained"
+expect_nothing_checked 'missing file' 'this repository has no tracked .gitattributes'
+git -C "$gained" add .gitattributes
+run_case 'the CRLF blob fails once the repository gained the shared .gitattributes' 1 "$gained"
+expect_contains 'gained rules list the CRLF blob' 'notes.txt (index=crlf, expected=lf)'
+
+nested_rules="$temporary_directory/nested-rules"
+init_repo "$nested_rules" ''
+mkdir -p -- "$nested_rules/docs"
+printf '*.md text\n' >"$nested_rules/docs/.gitattributes"
+printf 'one\n' >"$nested_rules/docs/a.md"
+commit_all "$nested_rules"
+run_case 'a rule below the root counts' 0 "$nested_rules"
+PATHS=':/docs/.gitattributes' run_case 'a rule outside PATHS counts' 0 "$nested_rules"
+
+for attributes in '*.md diff=markdown' '* -text' '*.cmd text eol=crlf' '# * text=auto'; do
+  no_rules="$(mktemp -d "$temporary_directory/no-rules.XXXXXX")"
+  init_repo "$no_rules" "$attributes"
+  printf 'one\r\n' >"$no_rules/notes.txt"
+  commit_all "$no_rules"
+  run_case "only '$attributes' is no rule" 2 "$no_rules"
+  expect_nothing_checked "'$attributes'" 'no tracked .gitattributes sets text, text=auto or eol for any tracked file'
+done
 
 mixed="$temporary_directory/mixed"
 init_repo "$mixed" $'* text=auto eol=lf\n*.cmd text eol=crlf\n*.png binary'

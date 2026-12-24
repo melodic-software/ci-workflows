@@ -1,7 +1,8 @@
 name: EditorConfig Checker
 description: >-
   Validate files against the repo .editorconfig with editorconfig-checker,
-  using the caller's config, or standards' when the caller has none.
+  using the caller's config, or standards' when the caller has none. Fails
+  when the root .editorconfig is missing or sets no rule.
 
 inputs:
   paths:

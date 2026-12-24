@@ -10,6 +10,19 @@ git ls-files -z --eol -- "${paths[@]}" >"$listing" || {
   exit 2
 }
 
+missing_rules=''
+if [[ -z "$(git ls-files -- ':(top,glob)**/.gitattributes')" ]]; then
+  missing_rules='this repository has no tracked .gitattributes'
+else
+  eol_attributes="$(git ls-files --format='%(eolattr)' -- :/)"
+  [[ $'\n'"$eol_attributes" == *$'\n'text* ]] ||
+    missing_rules='no tracked .gitattributes sets text, text=auto or eol for any tracked file'
+fi
+if [[ -n "$missing_rules" ]]; then
+  echo "::error::check-line-endings: $missing_rules, so nothing was checked. Fix: if a change removed the file or its rules, undo that change. Otherwise add this repository to the components \`repository-text\` and \`editorconfig\` in distribution/sync-manifest.yml of melodic-software/standards, unless it is listed there, and merge the sync pull request that adds the file. Not a fix: copying the file by hand, or turning this check off."
+  exit 2
+fi
+
 # A text file (text, text=auto, or any eol=, which sets text) is stored with LF in the index; eol=
 # sets only the working-tree ending: https://git-scm.com/docs/gitattributes#_eol
 drifted=()
