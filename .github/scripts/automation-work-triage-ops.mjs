@@ -17,8 +17,8 @@ import { fetchIssueComments } from "./automation-work-queue.mjs";
 const ISSUE_WORK_STATUS_QUERY =
   "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } } } }";
 
-const FORBIDDEN_EXACT = new Set(["agent-ready", "provenance: untrusted", "governance-managed"]);
-const FORBIDDEN_PREFIXES = ["work-class:", "status:", "merge-path:", "post-merge:"];
+const FORBIDDEN_EXACT = new Set(["agent-ready", "provenance: untrusted"]);
+const FORBIDDEN_PREFIXES = ["work-class:", "status:", "post-merge:"];
 const INVESTIGATION_COMMAND_LABELS = new Set(["needs-exploration", "needs-research"]);
 
 export function isForbiddenLabel(label) {
