@@ -91,6 +91,7 @@ test("computeReviewPolicyDigest invalidates on any policy, prompt, schema, threa
     codeSchema: '{"type":"object"}',
     securitySchema: '{"type":"object"}',
     ownerThreatModel: "threat model v1",
+    policyContext: "policy context v1",
     ciWorkflowsSha: "a".repeat(40),
     mergeBase: "b".repeat(40),
   };
@@ -106,6 +107,7 @@ test("computeReviewPolicyDigest invalidates on any policy, prompt, schema, threa
     ["codeSchema", '{"type":"object","additionalProperties":false}'],
     ["securitySchema", '{"type":"object","additionalProperties":false}'],
     ["ownerThreatModel", "threat model v2"],
+    ["policyContext", "policy context v2"],
     ["ciWorkflowsSha", "c".repeat(40)],
     ["mergeBase", "d".repeat(40)],
   ]) {
@@ -585,7 +587,7 @@ test("zero-trust review workflows enforce cache-mode: none and never use actions
   }
 });
 
-test("resolveIncrementalReviewState binds policy_digest to resolved stage configs, overrides, and selected prompt content", async () => {
+test("resolveIncrementalReviewState binds policy_digest to resolved stage configs, overrides, selected prompt content, and the staged policy context", async () => {
   const { resolveIncrementalReviewState } = await loadEsm(
     ".github/scripts/automation-pr-review-state.mjs",
   );
@@ -661,10 +663,16 @@ test("resolveIncrementalReviewState binds policy_digest to resolved stage config
     "utf8",
   );
   const changedPromptBody = await runDigest();
+  fs.writeFileSync(path.join(contextDir, "policy-context.md"), "Policy v1\n", "utf8");
+  const firstPolicy = await runDigest();
+  fs.writeFileSync(path.join(contextDir, "policy-context.md"), "Policy v2\n", "utf8");
+  const changedPolicy = await runDigest();
 
   assert.notEqual(baseline, changedModel);
   assert.notEqual(baseline, changedOverride);
   assert.notEqual(baseline, changedPromptBody);
+  assert.notEqual(changedPromptBody, firstPolicy);
+  assert.notEqual(firstPolicy, changedPolicy);
 
   const resolveWf = fs.readFileSync(
     path.join(REPO_ROOT, ".github/workflows/_resolve-pr-context.yml"),

@@ -92,9 +92,9 @@ export function mergePolicyCascade(input: MergePolicyCascadeInput): MergedPolicy
   const maxTotalChars = Math.max(1024, Math.trunc(input.maxTotalChars ?? DEFAULT_MAX_TOTAL_CHARS));
   const sources: PolicyLayerSource[] = [];
   const sections: string[] = [
-    "# Resolved Review Policy Context (Base Branch Only)",
+    "# Resolved Review Policy Context",
     "",
-    "Precedence: Nested directory policy > Repository policy > Organization defaults. All files resolved strictly from the trusted base branch.",
+    "Precedence: Nested directory policy > Repository policy > Organization defaults. Organization defaults come from `main` of `melodic-software/standards`; all other files come from the default branch of this repository. None comes from the pull request.",
   ];
 
   if (input.selfEdit.policySelfEdit) {
@@ -152,7 +152,7 @@ export function mergePolicyCascade(input: MergePolicyCascadeInput): MergedPolicy
       "",
       "## Default Fallback",
       "",
-      "No repository or organization policy files were staged on the base branch; apply default conservative security and correctness review criteria.",
+      "No repository or organization policy files were staged; apply default conservative security and correctness review criteria.",
     );
   }
 
