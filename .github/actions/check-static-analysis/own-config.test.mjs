@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
+import { changeFixtureRepo, writeFiles } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 
 const UNFORMATTED = "x=1\n";
@@ -20,19 +20,12 @@ const STYLE_FREE = {
 const biomeConfig = (settings) => JSON.stringify({ ...STYLE_FREE, ...settings });
 const LINTER_OFF = { linter: { enabled: false } };
 
-function change(t, { base, baseLinks = {}, edit, remove = [], rename = [], links = {} }) {
-  const { dir, gitEnv } = initFixtureRepo({ "README.md": "x\n", ...base });
+function change(t, { base, links = {}, ...scenario }) {
+  const { dir, gitEnv, git } = changeFixtureRepo({
+    base: { "README.md": "x\n", ...base },
+    ...scenario,
+  });
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const git = (...args) => execFileSync("git", args, { cwd: dir, env: gitEnv });
-  for (const [link, target] of Object.entries(baseLinks)) {
-    fs.mkdirSync(path.dirname(path.join(dir, link)), { recursive: true });
-    fs.symlinkSync(target, path.join(dir, link));
-    git("add", link);
-    git("commit", "-q", "-m", `link ${link}`);
-  }
-  for (const file of remove) fs.rmSync(path.join(dir, file));
-  for (const [from, to] of rename) git("mv", from, to);
-  writeFiles(dir, edit ?? {});
   for (const [link, target] of Object.entries(links)) {
     fs.rmSync(path.join(dir, link), { recursive: true, force: true });
     fs.symlinkSync(target, path.join(dir, link));

@@ -6,8 +6,28 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { compileSchemaFromFile } from "#automation-core/runtime";
+
 import { executeCommandAsync } from "../run-automation-core/cli.ts";
 import { buildTelemetryPayload, laneRecordLine } from "./stage-payload.mjs";
+
+const LIFECYCLE_SCHEMA = path.resolve("schemas/v1/lifecycle-event.schema.json");
+
+const readJsonLines = (file) =>
+  fs
+    .readFileSync(file, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+
+const agentStagePayload = (env) =>
+  buildTelemetryPayload({
+    PIPELINE_NAME: "run-agent-stage",
+    STAGE: "run-agent-stage",
+    TASK_RESULT: "success",
+    OTEL_FILE: "/tmp/telemetry/otel.jsonl",
+    ...env,
+  });
 
 test("buildTelemetryPayload builds run-agent-stage telemetry payload cleanly", () => {
   const payload = buildTelemetryPayload({
@@ -131,18 +151,12 @@ test("review telemetry counts every review hold once", () => {
 });
 
 test("buildTelemetryPayload parses real token, cost, and duration metrics and ignores invalid values", () => {
-  const payload = buildTelemetryPayload({
-    PIPELINE_NAME: "run-agent-stage",
-    TASK_NAME: "investigate",
-    STAGE: "run-agent-stage",
-    CAPABILITY: "investigate",
-    TASK_RESULT: "success",
+  const payload = agentStagePayload({
     DURATION_MS: "18420",
     INPUT_TOKENS: "4500",
     OUTPUT_TOKENS: "920",
     CACHE_READ_TOKENS: "31000",
     COST_USD: "0.0425",
-    OTEL_FILE: "/tmp/telemetry/otel.jsonl",
   });
 
   assert.equal(payload.durationMs, 18420);
@@ -151,18 +165,12 @@ test("buildTelemetryPayload parses real token, cost, and duration metrics and ig
   assert.equal(payload.cacheReadTokens, 31000);
   assert.equal(payload.costUsd, 0.0425);
 
-  const zeroPayload = buildTelemetryPayload({
-    PIPELINE_NAME: "run-agent-stage",
-    TASK_NAME: "investigate",
-    STAGE: "run-agent-stage",
-    CAPABILITY: "investigate",
-    TASK_RESULT: "success",
+  const zeroPayload = agentStagePayload({
     DURATION_MS: "0",
     INPUT_TOKENS: "0",
     OUTPUT_TOKENS: "0",
     CACHE_READ_TOKENS: "0",
     COST_USD: "0",
-    OTEL_FILE: "/tmp/telemetry/otel.jsonl",
   });
   assert.equal(zeroPayload.durationMs, 0);
   assert.equal(zeroPayload.inputTokens, 0);
@@ -170,18 +178,12 @@ test("buildTelemetryPayload parses real token, cost, and duration metrics and ig
   assert.equal(zeroPayload.cacheReadTokens, 0);
   assert.equal(zeroPayload.costUsd, 0);
 
-  const invalidPayload = buildTelemetryPayload({
-    PIPELINE_NAME: "run-agent-stage",
-    TASK_NAME: "investigate",
-    STAGE: "run-agent-stage",
-    CAPABILITY: "investigate",
-    TASK_RESULT: "success",
+  const invalidPayload = agentStagePayload({
     DURATION_MS: "-5",
     INPUT_TOKENS: "12.5",
     OUTPUT_TOKENS: "10abc",
     CACHE_READ_TOKENS: "NaN",
     COST_USD: "-0.1",
-    OTEL_FILE: "/tmp/telemetry/otel.jsonl",
   });
   assert.equal(invalidPayload.durationMs, undefined);
   assert.equal(invalidPayload.inputTokens, undefined);
@@ -191,74 +193,46 @@ test("buildTelemetryPayload parses real token, cost, and duration metrics and ig
 });
 
 test("buildTelemetryPayload parses explicit handoff boolean and handoffReason", () => {
-  const handoffTrue = buildTelemetryPayload({
-    PIPELINE_NAME: "run-agent-stage",
-    TASK_NAME: "code-review",
-    STAGE: "run-agent-stage",
-    CAPABILITY: "code-review",
+  const handoffTrue = agentStagePayload({
     TASK_RESULT: "failure",
     FAILURE_CLASS: "rate-limit",
     HANDOFF: "true",
     HANDOFF_REASON: "limit-stop",
-    OTEL_FILE: "/tmp/telemetry/otel.jsonl",
   });
   assert.equal(handoffTrue.handoff, true);
   assert.equal(handoffTrue.handoffReason, "limit-stop");
 
-  const handoffFalse = buildTelemetryPayload({
-    PIPELINE_NAME: "run-agent-stage",
-    TASK_NAME: "code-review",
-    STAGE: "run-agent-stage",
-    CAPABILITY: "code-review",
+  const handoffFalse = agentStagePayload({
     TASK_RESULT: "failure",
     FAILURE_CLASS: "max-turns",
     HANDOFF: "false",
     HANDOFF_REASON: "",
-    OTEL_FILE: "/tmp/telemetry/otel.jsonl",
   });
   assert.equal(handoffFalse.handoff, false);
   assert.equal(handoffFalse.handoffReason, undefined);
 });
 
 test("buildTelemetryPayload parses cacheCreationTokens, stopReason, and fallbackReason", () => {
-  const payload = buildTelemetryPayload({
-    PIPELINE_NAME: "run-agent-stage",
-    TASK_NAME: "implement",
-    STAGE: "run-agent-stage",
-    CAPABILITY: "implement",
-    TASK_RESULT: "success",
+  const payload = agentStagePayload({
     CACHE_CREATION_TOKENS: "1250",
     STOP_REASON: "end_turn",
     FALLBACK_REASON: "credit-stop",
-    OTEL_FILE: "/tmp/telemetry/otel.jsonl",
   });
   assert.equal(payload.cacheCreationTokens, 1250);
   assert.equal(payload.stopReason, "end_turn");
   assert.equal(payload.fallbackReason, "credit-stop");
 
-  const zeroPayload = buildTelemetryPayload({
-    PIPELINE_NAME: "run-agent-stage",
-    TASK_NAME: "implement",
-    STAGE: "run-agent-stage",
-    CAPABILITY: "implement",
-    TASK_RESULT: "success",
+  const zeroPayload = agentStagePayload({
     CACHE_CREATION_TOKENS: "0",
     STOP_REASON: "  ",
     FALLBACK_REASON: "",
-    OTEL_FILE: "/tmp/telemetry/otel.jsonl",
   });
   assert.equal(zeroPayload.cacheCreationTokens, 0);
   assert.equal(zeroPayload.stopReason, undefined);
   assert.equal(zeroPayload.fallbackReason, undefined);
 
-  const invalidPayload = buildTelemetryPayload({
-    PIPELINE_NAME: "run-agent-stage",
-    TASK_NAME: "implement",
-    STAGE: "run-agent-stage",
-    CAPABILITY: "implement",
-    TASK_RESULT: "success",
+  const invalidPayload = agentStagePayload({
     CACHE_CREATION_TOKENS: "-42",
-    OTEL_FILE: "/tmp/telemetry/otel.jsonl",
   });
   assert.equal(invalidPayload.cacheCreationTokens, undefined);
 });
@@ -324,24 +298,8 @@ test("buildTelemetryPayload derives URLs and forwards provider, harness, and wor
       stage: "code-review",
       payload: e2ePayload,
     });
-    const req = createRequire(import.meta.url);
-    const mod = req("ajv/dist/2020.js");
-    const Ajv2020 = typeof mod === "function" ? mod : mod.default;
-    const ajv = new Ajv2020({ allErrors: true, strict: false });
-    ajv.addFormat("uri", /^https?:\/\/\S+$/u);
-    ajv.addFormat("date-time", /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/u);
-    const schema = JSON.parse(
-      fs.readFileSync(
-        path.join(process.cwd(), "schemas", "v1", "lifecycle-event.schema.json"),
-        "utf8",
-      ),
-    );
-    const validate = ajv.compile(schema);
-    const events = fs
-      .readFileSync(lifecycleFile, "utf8")
-      .trim()
-      .split("\n")
-      .map((l) => JSON.parse(l));
+    const validate = compileSchemaFromFile(LIFECYCLE_SCHEMA);
+    const events = readJsonLines(lifecycleFile);
     assert.equal(events.length, 1);
     assert.equal(validate(events[0]), true, JSON.stringify(validate.errors));
     assert.equal(events[0].workItemRef, undefined);
@@ -361,8 +319,7 @@ test("buildTelemetryPayload derives URLs and forwards provider, harness, and wor
 });
 
 test("publish-stage-telemetry lifecycle contract pins required fields for downstream PR verdict and issue consumers", async () => {
-  const schemaPath = path.join(process.cwd(), "schemas", "v1", "lifecycle-event.schema.json");
-  const schema = JSON.parse(fs.readFileSync(schemaPath, "utf8"));
+  const schema = JSON.parse(fs.readFileSync(LIFECYCLE_SCHEMA, "utf8"));
   assert.deepEqual(
     schema.required,
     [
@@ -386,14 +343,7 @@ test("publish-stage-telemetry lifecycle contract pins required fields for downst
     "workItemRef is optional (present for issue entities, omitted for PR/run-only entities)",
   );
 
-  const req = createRequire(import.meta.url);
-  const mod = req("ajv/dist/2020.js");
-  const Ajv2020 = typeof mod === "function" ? mod : mod.default;
-  const ajv = new Ajv2020({ allErrors: true, strict: false });
-  ajv.addFormat("uri", /^https?:\/\/\S+$/u);
-  ajv.addFormat("date-time", /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/u);
-  const validate = ajv.compile(schema);
-
+  const validate = compileSchemaFromFile(LIFECYCLE_SCHEMA);
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "stage-telemetry-contract-"));
   try {
     const prOtelFile = path.join(tmpDir, "pr-telemetry.jsonl");
@@ -422,11 +372,7 @@ test("publish-stage-telemetry lifecycle contract pins required fields for downst
       payload: prPayload,
     });
 
-    const prLifecycleEvents = fs
-      .readFileSync(prLifecycleFile, "utf8")
-      .trim()
-      .split("\n")
-      .map((l) => JSON.parse(l));
+    const prLifecycleEvents = readJsonLines(prLifecycleFile);
     assert.equal(prLifecycleEvents.length, 1);
     const prEvent = prLifecycleEvents[0];
     assert.equal(validate(prEvent), true, JSON.stringify(validate.errors));
@@ -452,12 +398,9 @@ test("publish-stage-telemetry lifecycle contract pins required fields for downst
       },
     ]);
 
-    const prTelemetryLines = fs
-      .readFileSync(prOtelFile, "utf8")
-      .trim()
-      .split("\n")
-      .map((l) => JSON.parse(l));
-    const embeddedLifecycle = prTelemetryLines.find((record) => record.schemaVersion === 1);
+    const embeddedLifecycle = readJsonLines(prOtelFile).find(
+      (record) => record.schemaVersion === 1,
+    );
     assert.deepEqual(
       embeddedLifecycle,
       prEvent,
@@ -488,7 +431,8 @@ test("publish-stage-telemetry lifecycle contract pins required fields for downst
       stage: "triage",
       payload: issuePayload,
     });
-    const issueEvent = JSON.parse(fs.readFileSync(issueLifecycleFile, "utf8").trim());
+    const [issueEvent, ...otherEvents] = readJsonLines(issueLifecycleFile);
+    assert.deepEqual(otherEvents, []);
     assert.equal(validate(issueEvent), true, JSON.stringify(validate.errors));
     assert.deepEqual(issueEvent.workItemRef, {
       provider: "github",
@@ -678,7 +622,7 @@ test("buildTelemetryPayload forwards sanitized judgeProvenance from AUTOMATION_R
       workspaceDir: dir,
       payloadFile,
     });
-    const event = JSON.parse(fs.readFileSync(lifecycleFile, "utf8").trim().split("\n").at(-1));
+    const event = readJsonLines(lifecycleFile).at(-1);
     assert.deepEqual(event.dispatchMetadata.judgeProvenance, {
       catalogSha: "a".repeat(40),
       resolvedModelId: "claude-sonnet-5-5 [REDACTED]",

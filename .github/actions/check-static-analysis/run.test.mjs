@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
-import { initFixtureRepo, writePinnedTool } from "./git-fixture.mjs";
+import { initFixtureRepo, runProbe, writePinnedTool } from "./git-fixture.mjs";
 import {
   parseRequestedTools,
   resolveGitBaseRef,
@@ -19,7 +19,6 @@ import {
 } from "./run.mjs";
 
 const RUN_SCRIPT = path.join(import.meta.dirname, "run.mjs");
-const PROBE_SCRIPT = path.join(import.meta.dirname, "probe-tools.sh");
 
 function isolatedNpmEnv(fakeBinDir, runnerTemp) {
   const env = {
@@ -29,22 +28,6 @@ function isolatedNpmEnv(fakeBinDir, runnerTemp) {
   };
   delete env.AUTOMATION_SA_TOOLS_CACHE_DIR;
   return env;
-}
-
-function runProbe(dir, env, bash = "bash") {
-  const outFile = path.join(dir, "probe-output");
-  fs.writeFileSync(outFile, "", "utf8");
-  execFileSync(bash, [PROBE_SCRIPT], {
-    cwd: dir,
-    env: {
-      ...process.env,
-      RUNNER_OS: "Linux",
-      RUNNER_ARCH: "X64",
-      GITHUB_OUTPUT: outFile,
-      ...env,
-    },
-  });
-  return fs.readFileSync(outFile, "utf8");
 }
 
 test("check-static-analysis skips unconfigured/non-matching repos and honors a tool's mode in automation.json", () => {

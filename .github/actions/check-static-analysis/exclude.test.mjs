@@ -44,10 +44,7 @@ function fixture(t, files, tools) {
     writePinnedTool(bin, name, script);
   }
   writeFiles(bin, { ".yamllint.yaml": "" });
-  t.after(() => {
-    fs.rmSync(dir, { recursive: true, force: true });
-    fs.rmSync(bin, { recursive: true, force: true });
-  });
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
   const receivedYamlFiles = () =>
     fs
       .readFileSync(path.join(bin, "yamllint.targets"), "utf8")
@@ -61,7 +58,24 @@ function fixture(t, files, tools) {
   };
 }
 
+const checkExcluding = ({ dir, env, standardsDir }, tool, exclude, options) =>
+  runStaticAnalysisCheck({
+    tool,
+    rootDir: dir,
+    standardsDir,
+    mode: "enforcing",
+    env: { ...env, [`STATIC_ANALYSIS_EXCLUDE_${tool.toUpperCase()}`]: JSON.stringify(exclude) },
+    ...options,
+  });
+
 const blockedFiles = (result) => result.blockingFindings.map(({ file }) => file).sort();
+
+const BIOME_FILES = {
+  "biome.json": "{}\n",
+  "data.json": "{}\n",
+  "src/kept.js": "export {};\n",
+  "vendored/left-out.js": "export {};\n",
+};
 
 const TEMPLATES = {
   "template.yaml": "{{ x }}\n",
@@ -83,16 +97,9 @@ test("a glob leaves out its files from the repository root, at any depth with **
     ["**/modify_*.yml", ["kept.yml", "sub/template.yaml", "template.yaml"]],
     [".config\\deep\\*.yml", ["kept.yml", "modify_a.yml", "sub/template.yaml", "template.yaml"]],
   ]) {
-    const result = runStaticAnalysisCheck({
-      tool: "yamllint",
-      rootDir: dir,
-      standardsDir,
-      mode: "enforcing",
-      env: {
-        ...env,
-        STATIC_ANALYSIS_EXCLUDE_YAMLLINT: JSON.stringify([{ glob, reason: "a template" }]),
-      },
-    });
+    const result = checkExcluding({ dir, env, standardsDir }, "yamllint", [
+      { glob, reason: "a template" },
+    ]);
     assert.deepEqual(blockedFiles(result), judged, glob);
   }
 });
@@ -103,19 +110,12 @@ test("a changed file that is excluded is judged on neither side, and its sibling
   });
   writeFiles(dir, { "template.yaml": "{{ y }}\n", "new.yml": "a: 1\n" });
   spawnSync("git", ["add", "."], { cwd: dir, env });
-  const result = runStaticAnalysisCheck({
-    tool: "yamllint",
-    rootDir: dir,
-    standardsDir,
-    mode: "auto",
-    baseRef: "HEAD",
-    env: {
-      ...env,
-      STATIC_ANALYSIS_EXCLUDE_YAMLLINT: JSON.stringify([
-        { glob: "template.yaml", reason: "a template" },
-      ]),
-    },
-  });
+  const result = checkExcluding(
+    { dir, env, standardsDir },
+    "yamllint",
+    [{ glob: "template.yaml", reason: "a template" }],
+    { mode: "auto", baseRef: "HEAD" },
+  );
   assert.deepEqual(blockedFiles(result), ["new.yml"]);
   assert.deepEqual(result.advisoryFindings, []);
 });
@@ -126,18 +126,12 @@ test("the tool never receives an excluded file, in a full scan or a comparison w
       yamllint: FAKE_YAMLLINT,
     });
     writeFiles(dir, { "template.yaml": "{{ y }}\n", "kept.yml": "a: 2\n" });
-    runStaticAnalysisCheck({
-      tool: "yamllint",
-      rootDir: dir,
-      standardsDir,
-      ...mode,
-      env: {
-        ...env,
-        STATIC_ANALYSIS_EXCLUDE_YAMLLINT: JSON.stringify([
-          { glob: "template.yaml", reason: "a template" },
-        ]),
-      },
-    });
+    checkExcluding(
+      { dir, env, standardsDir },
+      "yamllint",
+      [{ glob: "template.yaml", reason: "a template" }],
+      mode,
+    );
     const received = receivedYamlFiles();
     assert.ok(received.includes("kept.yml"), mode.mode);
     assert.ok(!received.includes("template.yaml"), mode.mode);
@@ -145,28 +139,13 @@ test("the tool never receives an excluded file, in a full scan or a comparison w
 });
 
 test("a tool that scans the whole folder leaves out and counts every excluded file, whatever its type", (t) => {
-  const { dir, env } = fixture(
-    t,
-    {
-      "biome.json": "{}\n",
-      "data.json": "{}\n",
-      "src/kept.js": "export {};\n",
-      "vendored/left-out.js": "export {};\n",
-    },
-    { biome: FAKE_BIOME },
-  );
+  const { dir, env } = fixture(t, BIOME_FILES, { biome: FAKE_BIOME });
   const scan = (...globs) => {
-    const result = runStaticAnalysisCheck({
-      tool: "biome",
-      rootDir: dir,
-      mode: "enforcing",
-      env: {
-        ...env,
-        STATIC_ANALYSIS_EXCLUDE_BIOME: JSON.stringify(
-          globs.map((glob) => ({ glob, reason: "vendored" })),
-        ),
-      },
-    });
+    const result = checkExcluding(
+      { dir, env },
+      "biome",
+      globs.map((glob) => ({ glob, reason: "vendored" })),
+    );
     return {
       judged: blockedFiles(result),
       counts: result.exclusions.map(({ fileCount }) => fileCount),
@@ -184,42 +163,25 @@ test("a tool that scans the whole folder leaves out and counts every excluded fi
 });
 
 test("an exclusion of one rule keeps the other rules and the other files", (t) => {
-  const { dir, env } = fixture(
-    t,
-    {
-      "biome.json": "{}\n",
-      "data.json": "{}\n",
-      "src/kept.js": "export {};\n",
-      "vendored/left-out.js": "export {};\n",
-    },
-    { biome: FAKE_BIOME },
-  );
+  const { dir, env } = fixture(t, BIOME_FILES, { biome: FAKE_BIOME });
   for (const [glob, rule, judged, fileCount] of [
     ["**", "lint/x", [], 3],
     ["src/**", "lint/x", ["data.json", "vendored/left-out.js"], 1],
     ["**", "lint/y", ["data.json", "src/kept.js", "vendored/left-out.js"], 0],
   ]) {
-    const result = runStaticAnalysisCheck({
-      tool: "biome",
-      rootDir: dir,
-      mode: "enforcing",
-      env: {
-        ...env,
-        STATIC_ANALYSIS_EXCLUDE_BIOME: JSON.stringify([
-          {
-            glob,
-            rule,
-            reason: "outside-limit: generated: https://example.invalid/why",
-          },
-        ]),
+    const result = checkExcluding({ dir, env }, "biome", [
+      {
+        glob,
+        rule,
+        reason: "outside-limit: generated: https://example.invalid/why",
       },
-    });
+    ]);
     assert.deepEqual(blockedFiles(result), judged, `${rule} in ${glob}`);
     assert.equal(result.exclusions[0].fileCount, fileCount);
   }
 });
 
-test("a change that moves a rule from automation.json to the tool's config keeps the entry of the base", (t) => {
+test("a change that moves a rule from automation.json to the tool's config keeps the entry of the base", () => {
   const excluding = (...rules) =>
     rules.map((rule) => ({
       glob: "**",
@@ -236,7 +198,6 @@ test("a change that moves a rule from automation.json to the tool's config keeps
     "automation.json": automation("F401", "F841"),
     "ruff.toml": '[lint]\nselect = ["F"]\n',
   });
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   writeFiles(dir, {
     "automation.json": automation("F401"),
     "ruff.toml": '[lint]\nselect = ["F"]\nignore = ["F841"]\n',

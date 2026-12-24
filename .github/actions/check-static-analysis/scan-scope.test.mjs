@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
+import { changeFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 
 const RUN_PATH = path.join(import.meta.dirname, "run.mjs");
@@ -20,19 +20,14 @@ const UNUSED_IMPORT = "import os\n";
 const BIOME = JSON.stringify({ root: true, formatter: { enabled: false } });
 const ceiling = (tool, maxFindings) => JSON.stringify({ tools: { [tool]: { maxFindings } } });
 
-function change(t, { base = {}, edit = {}, rename = [] }) {
-  const { dir, gitEnv } = initFixtureRepo(base);
+function change(t, scenario) {
+  const { dir, gitEnv, git } = changeFixtureRepo(scenario);
+  git("add", "-A");
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-scope-bin-"));
   writePinnedTool(bin, "yamllint", FINDS_ONE_PER_FILE);
   writeFiles(bin, { ".yamllint.yaml": "" });
-  t.after(() => {
-    fs.rmSync(dir, { recursive: true, force: true });
-    fs.rmSync(bin, { recursive: true, force: true });
-  });
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
   const env = { ...gitEnv, PATH: `${bin}:${gitEnv.PATH ?? ""}`, STANDARDS_DIR: bin };
-  for (const [from, to] of rename) execFileSync("git", ["mv", from, to], { cwd: dir, env });
-  writeFiles(dir, edit);
-  execFileSync("git", ["add", "-A"], { cwd: dir, env });
   const enforce = (tool, options = {}) =>
     runStaticAnalysisCheck({
       tool,
