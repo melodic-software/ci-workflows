@@ -170,6 +170,32 @@ test("visibleText keeps comment markers in code only until the block that holds 
     ["code span in a declaration", "<!A\n\n`<!-- hidden -->`", "<!A\n\n``"],
     ["code span in CDATA", "<![CDATA[\n\n`<!-- hidden -->`", "<![CDATA[\n\n``"],
     [
+      "fence in an HTML block with a no-break space on a line of its own",
+      "<div>\n```\n\u00A0\n```\n<!-- hidden -->after",
+      "<div>\n```\n\u00A0\n```\nafter",
+    ],
+    [
+      "fence mark before a no-break space, which closes nothing",
+      "~~~\nx\n~~~\u00A0\n~~~\n<!-- hidden -->after",
+      "~~~\nx\n~~~\u00A0\n~~~\nafter",
+    ],
+    ...[
+      "<search x>y",
+      "<!a",
+      "<div\u00A0>",
+      "<b>\u00A0",
+      "<a\u00A0b>",
+      "<lin\u212A>",
+      "<\u017Fection>",
+    ].map(
+      (line) =>
+        [
+          `fence after ${JSON.stringify(line)}, which opens no HTML block on GitHub`,
+          `${line}\n\`\`\`\n\n>\n\`\`\`\n<!-- hidden -->after`,
+          `${line}\n\`\`\`\n\n>\n\`\`\`\nafter`,
+        ] as const,
+    ),
+    [
       "fence deeper than any real nesting",
       `${"- ".repeat(40)}\`\`\`\n${" ".repeat(80)}<!-- hidden -->after`,
       `${"- ".repeat(40)}\`\`\`\n${" ".repeat(80)}after`,
@@ -183,6 +209,7 @@ test("visibleText keeps comment markers in code only until the block that holds 
 test("visibleProse drops comments and code but keeps the text around them", () => {
   assert.equal(visibleProse("a <!-- b -->c\n```\nd\n```\n- ~~~\n  e\nf"), "a c\nf");
   assert.equal(visibleProse("Closes `x` #7"), "Closes \uFFFC #7");
+  assert.equal(visibleProse("```\nx\n```\u00A0\n```\nCloses #7"), "Closes #7");
 });
 
 test("textOutsideFences drops comments and fenced code but keeps code spans", () => {

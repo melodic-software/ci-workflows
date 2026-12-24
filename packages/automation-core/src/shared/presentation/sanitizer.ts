@@ -35,39 +35,42 @@ const RAW_HTML_TOKEN = /<!--/u;
 const LINE_END = /\r\n?|\n/u;
 const FENCE_OPEN = /^ {0,3}(?<fence>`{3,}(?![^`]*`)|~{3,})/u;
 const THEMATIC_BREAK = /^ {0,3}(?<mark>[-*_])[ \t]*(?:\k<mark>[ \t]*){2,}[\r\n]*$/u;
-const HEADING = /^ {0,3}#{1,6}(?:\s|$)/u;
-const BLANK_LINE = /^\s*$/u;
+const HEADING = /^ {0,3}#{1,6}(?:[ \t\r\n]|$)/u;
+const BLANK_LINE = /^[ \t]*[\r\n]*$/u;
 const HTML_BLOCK_TAG =
-  "address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|source|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul";
-const HTML_ATTRIBUTE = "\\s+[a-z_:][\\w.:-]*(?:\\s*=\\s*(?:[^\\s\"'=<>`]+|'[^']*'|\"[^\"]*\"))?";
+  "address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|section|source|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul";
+const HTML_SPACE = "[ \\t\\v\\f\\r\\n]";
+const HTML_ATTRIBUTE = `${HTML_SPACE}+[a-z_:][a-z0-9_.:-]*(?:${HTML_SPACE}*=${HTML_SPACE}*(?:[^ \\t\\v\\f\\r\\n"'=<>\`]+|'[^']*'|"[^"]*"))?`;
 const LONE_TAG: LeafBlock = {
   open: new RegExp(
-    `^ {0,3}<(?:[a-z][a-z0-9-]*(?:${HTML_ATTRIBUTE})*\\s*/?|/[a-z][a-z0-9-]*\\s*)>\\s*$`,
-    "iu",
+    `^ {0,3}<(?:[a-z][a-z0-9-]*(?:${HTML_ATTRIBUTE})*${HTML_SPACE}*/?|/[a-z][a-z0-9-]*${HTML_SPACE}*)>[ \\t\\f\\r\\n]*$`,
+    "i",
   ),
   close: BLANK_LINE,
 };
-// https://spec.commonmark.org/0.31.2/#html-blocks, and "source", which only GitHub's parser has:
 // https://github.com/github/cmark-gfm/blob/master/src/scanners.re
 const HTML_BLOCKS: readonly LeafBlock[] = [
   {
-    open: /^ {0,3}<(?:pre|script|style|textarea)(?:[\s>]|$)/iu,
-    close: /<\/(?:pre|script|style|textarea)>/iu,
+    open: /^ {0,3}<(?:pre|script|style|textarea)(?:[ \t\v\f\r\n>]|$)/i,
+    close: /<\/(?:pre|script|style|textarea)>/i,
   },
   { open: /^ {0,3}<!--/u, close: /-->/u },
   { open: /^ {0,3}<\?/u, close: /\?>/u },
-  { open: /^ {0,3}<![a-z]/iu, close: />/u },
+  { open: /^ {0,3}<![A-Z]/u, close: />/u },
   { open: /^ {0,3}<!\[CDATA\[/u, close: /\]\]>/u },
-  { open: new RegExp(`^ {0,3}</?(?:${HTML_BLOCK_TAG})(?:\\s|/?>|$)`, "iu"), close: BLANK_LINE },
+  {
+    open: new RegExp(`^ {0,3}</?(?:${HTML_BLOCK_TAG})(?:${HTML_SPACE}|/?>|$)`, "i"),
+    close: BLANK_LINE,
+  },
 ];
 const NOT_PARAGRAPH = [FENCE_OPEN, THEMATIC_BREAK, HEADING, ...HTML_BLOCKS.map(({ open }) => open)];
 const INDENTED_CODE = /^ {4}/u;
 const TAB_STOP = 4;
-const CONTAINER_PREFIX = /^[\s>*+\-\d.)]*/u;
+const CONTAINER_PREFIX = /^[ \t>*+\-\d.)]*/u;
 const QUOTE_MARKER = /^ {0,3}> ?/u;
-const EMPTY_ITEM_MARKER = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?=\s*$)/u;
+const EMPTY_ITEM_MARKER = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?=[ \t]*[\r\n]*$)/u;
 const ITEM_MARKER = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?: {1,4}(?! )| )/u;
-const PARAGRAPH_ENDING_ITEM_MARKER = /^ {0,3}(?:[-*+]|1[.)])[ \t]+\S/u;
+const PARAGRAPH_ENDING_ITEM_MARKER = /^ {0,3}(?:[-*+]|1[.)])[ \t]+[^ \t\r\n]/u;
 const MAX_CONTAINER_DEPTH = 32;
 
 interface LeafBlock {
@@ -115,7 +118,7 @@ function expandPrefixTabs(line: string): string {
 }
 
 function insideItem(indent: number): RegExp {
-  return new RegExp(`^(?:\\s*$| {${indent}})`, "u");
+  return new RegExp(`^(?:[ \\t]*[\\r\\n]*$| {${indent}})`, "u");
 }
 
 function continueContainers(containers: readonly RegExp[], line: string): MarkdownLine {
@@ -190,7 +193,7 @@ function findFenceClose({ containers }: MarkdownPosition, rest: string): RegExp 
   const fence = FENCE_OPEN.exec(rest)?.groups?.fence;
   return fence === undefined
     ? undefined
-    : new RegExp(`^ {0,3}${fence}${fence.charAt(0)}*\\s*$`, "u");
+    : new RegExp(`^ {0,3}${fence}${fence.charAt(0)}*[ \\t]*[\\r\\n]*$`, "u");
 }
 
 function findHtmlClose({ inParagraph }: MarkdownPosition, rest: string): RegExp | undefined {
