@@ -166,9 +166,13 @@ test("a reader that standards moved warns and names the list to correct", async 
   assert.match(message, /^::warning .* correct READERS in \S+check-standards-reader\.ts\. /u);
 });
 
+const PLUGIN_FILES = ["read/a.txt", "read/deep/c.txt", "other/b.txt", "other/deep/d.py"];
+
 function clonedFiles(t: TestContext, withInputs: string): string[] {
   const github = temporaryDirectories.makeTemporaryDirectory("standards-reader-github-");
-  const { dir: plugins } = initFixtureRepo({ "read/a.txt": "a\n", "other/b.txt": "b\n" });
+  const { dir: plugins } = initFixtureRepo(
+    Object.fromEntries(PLUGIN_FILES.map((file) => [file, `${file}\n`])),
+  );
   mkdirSync(path.join(github, "melodic-software"));
   renameSync(plugins, path.join(github, `${PLUGINS}.git`));
   const { dir: standards } = initFixtureRepo({
@@ -196,16 +200,32 @@ ${withInputs}`,
     standards,
     temporaryDirectories.makeTemporaryDirectory("standards-reader-clone-"),
   );
-  return ["read/a.txt", "other/b.txt"].filter((file) => existsSync(path.join(clone, file)));
+  return PLUGIN_FILES.filter((file) => existsSync(path.join(clone, file)));
 }
 
 test("the plugins clone holds the folders that standards checks out", (t) => {
   const files = clonedFiles(t, "          sparse-checkout: |\n            read\n");
-  assert.deepEqual(files, ["read/a.txt"]);
+  assert.deepEqual(files, ["read/a.txt", "read/deep/c.txt"]);
+});
+
+test("the plugins clone leaves out what standards checks out by pattern for another check", (t) => {
+  const files = clonedFiles(
+    t,
+    `          sparse-checkout: |
+            read/deep
+      - uses: actions/checkout@v7
+        with:
+          repository: ${PLUGINS}
+          sparse-checkout: |
+            *.py
+          sparse-checkout-cone-mode: false
+`,
+  );
+  assert.deepEqual(files, ["read/a.txt", "read/deep/c.txt"]);
 });
 
 test("the plugins clone holds every folder when standards checks out all of them", (t) => {
-  assert.deepEqual(clonedFiles(t, ""), ["read/a.txt", "other/b.txt"]);
+  assert.deepEqual(clonedFiles(t, ""), PLUGIN_FILES);
 });
 
 test("packages are installed where standards has them, and a missing folder is left out", () => {
