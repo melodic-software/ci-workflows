@@ -2,19 +2,19 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
-import os from "node:os";
 import path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import tempDirs from "../../scripts/temporary-directories.cjs";
 import workflowYaml from "../../scripts/workflow-yaml.cjs";
 import { findContentRejection } from "./content-scan.mjs";
 import { createVerifiedCommit, formatCommitSummary } from "./run.mjs";
 
+const { makeTemporaryDirectory } = tempDirs;
 const actionPath = (relative) => fileURLToPath(new URL(relative, import.meta.url));
 
-const toolsDir = fs.mkdtempSync(path.join(os.tmpdir(), "automation-vc-tools-"));
-after(() => fs.rmSync(toolsDir, { recursive: true, force: true }));
+const toolsDir = makeTemporaryDirectory("automation-vc-tools-");
 
 const toolEnv = {
   ...process.env,
@@ -36,7 +36,7 @@ const gitleaksBin = path.join(toolsDir, "ci-workflows/bin");
 process.env.PATH = `${gitleaksBin}${path.delimiter}${process.env.PATH}`;
 
 function createGitRepo(files) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "automation-vc-test-"));
+  const dir = makeTemporaryDirectory("automation-vc-test-");
   const gitEnv = {
     ...process.env,
     GIT_CONFIG_NOSYSTEM: "1",
@@ -171,7 +171,6 @@ test("createVerifiedCommit pushes verified GraphQL createCommitOnBranch with bas
     ]);
   } finally {
     await mock.close();
-    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -205,7 +204,6 @@ test("createVerifiedCommit exits pushed=false without clobbering when remote PR 
     );
   } finally {
     await mock.close();
-    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -213,7 +211,7 @@ test("createVerifiedCommit creates missing branch at baseSha and retries optimis
   const { dir, headSha } = createGitRepo({
     "README.md": "# demo\n",
   });
-  const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), "automation-stage-"));
+  const stageDir = makeTemporaryDirectory("automation-stage-");
   fs.writeFileSync(path.join(stageDir, "explore.md"), "# Explore\n", "utf8");
   let refExists = false;
   let currentRemote = headSha;
@@ -276,8 +274,6 @@ test("createVerifiedCommit creates missing branch at baseSha and retries optimis
     assert.equal(gqlCount, 2);
   } finally {
     await mock.close();
-    fs.rmSync(dir, { recursive: true, force: true });
-    fs.rmSync(stageDir, { recursive: true, force: true });
   }
 });
 
@@ -305,7 +301,6 @@ test("createVerifiedCommit rejects restricted paths without calling GitHub API",
     assert.equal(mock.requests.length, 0);
   } finally {
     await mock.close();
-    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -357,7 +352,6 @@ test("createVerifiedCommit preserves 100755 executable mode via verified REST Gi
     assert.equal("committer" in commitReq.body, false);
   } finally {
     await mock.close();
-    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -409,7 +403,6 @@ test("createVerifiedCommit with resetToBase builds verified replacement commit b
     assert.equal("committer" in commitReq.body, false);
   } finally {
     await mock.close();
-    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -453,7 +446,6 @@ test("createVerifiedCommit with resetToBase never mutates live branch ref when c
     );
   } finally {
     await mock.close();
-    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -498,7 +490,6 @@ test("createVerifiedCommit with createBranch checks expectedHeadOid only when it
     assert.equal(mock.requests.at(-1).body.variables.input.expectedHeadOid, remoteSha);
   } finally {
     await mock.close();
-    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -571,7 +562,6 @@ test("createVerifiedCommit returns explicit rejectedReason when structured outpu
     assert.equal(mock.requests.length, 0);
   } finally {
     await mock.close();
-    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -606,49 +596,42 @@ function publishStagedFiles(files, overrides = {}) {
   const outputDir = fs.mkdtempSync(path.join(toolsDir, "outputs-"));
   const outputFile = path.join(outputDir, "github-output");
   const summaryFile = path.join(outputDir, "summary.md");
-  try {
-    for (const [name, content] of Object.entries(files)) {
-      const file = path.join(dir, name);
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, content);
-    }
-    execFileSync("git", ["add", "-A"], { cwd: dir });
-    const run = spawnSync(process.execPath, [actionPath("run.mjs")], {
-      cwd: dir,
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        GH_TOKEN: "test-token",
-        GITHUB_REPOSITORY: "o/r",
-        GITHUB_API_URL: "http://127.0.0.1:9",
-        GITHUB_GRAPHQL_URL: "http://127.0.0.1:9/graphql",
-        GITHUB_OUTPUT: outputFile,
-        GITHUB_STEP_SUMMARY: summaryFile,
-        BRANCH: "automation/issue-1",
-        COMMIT_HEADLINE: "feat: change",
-        STANDARDS_DIR: standardsDir,
-        ...overrides,
-      },
-    });
-    assert.equal(run.status, 0, run.stderr);
-    const outputs = fs.readFileSync(outputFile, "utf8");
-    const pendingChanges = execFileSync("git", ["status", "--porcelain"], {
-      cwd: dir,
-      encoding: "utf8",
-    });
-    return {
-      outputs,
-      pendingChanges,
-      everythingPrinted: [
-        run.stdout,
-        run.stderr,
-        outputs,
-        fs.readFileSync(summaryFile, "utf8"),
-      ].join("\n"),
-    };
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+  for (const [name, content] of Object.entries(files)) {
+    const file = path.join(dir, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content);
   }
+  execFileSync("git", ["add", "-A"], { cwd: dir });
+  const run = spawnSync(process.execPath, [actionPath("run.mjs")], {
+    cwd: dir,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      GH_TOKEN: "test-token",
+      GITHUB_REPOSITORY: "o/r",
+      GITHUB_API_URL: "http://127.0.0.1:9",
+      GITHUB_GRAPHQL_URL: "http://127.0.0.1:9/graphql",
+      GITHUB_OUTPUT: outputFile,
+      GITHUB_STEP_SUMMARY: summaryFile,
+      BRANCH: "automation/issue-1",
+      COMMIT_HEADLINE: "feat: change",
+      STANDARDS_DIR: standardsDir,
+      ...overrides,
+    },
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const outputs = fs.readFileSync(outputFile, "utf8");
+  const pendingChanges = execFileSync("git", ["status", "--porcelain"], {
+    cwd: dir,
+    encoding: "utf8",
+  });
+  return {
+    outputs,
+    pendingChanges,
+    everythingPrinted: [run.stdout, run.stderr, outputs, fs.readFileSync(summaryFile, "utf8")].join(
+      "\n",
+    ),
+  };
 }
 
 for (const { name, planted, location, rule } of [
@@ -723,16 +706,12 @@ test("a clean patch that replaces many files is not rejected", () => {
   const { dir } = createGitRepo(
     Object.fromEntries(Array.from({ length: 1100 }, (_, i) => [`old-${i}.txt`, `old ${i}\n`])),
   );
-  try {
-    for (let i = 0; i < 1100; i += 1) {
-      fs.rmSync(path.join(dir, `old-${i}.txt`));
-      fs.writeFileSync(path.join(dir, `new-${i}.md`), `replacement ${i}\n`);
-    }
-    execFileSync("git", ["add", "-A"], { cwd: dir });
-    assert.equal(findContentRejection({ cwd: dir, standardsDir }), "");
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+  for (let i = 0; i < 1100; i += 1) {
+    fs.rmSync(path.join(dir, `old-${i}.txt`));
+    fs.writeFileSync(path.join(dir, `new-${i}.md`), `replacement ${i}\n`);
   }
+  execFileSync("git", ["add", "-A"], { cwd: dir });
+  assert.equal(findContentRejection({ cwd: dir, standardsDir }), "");
 });
 
 test("a clean patch is rejected when the scanner or its rules are missing", () => {
