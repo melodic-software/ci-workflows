@@ -121,16 +121,11 @@ function resolveSecurityStage(params: ReviewStagesParams): { verdict: string; pr
     return { ...initial, verdict: "hold" };
   }
   params.degradedReasons.push(...degradedReasons);
-  const isBlocked = hasBlockingFinding(params.securityFindings);
-  if (verdict === "escalate" && !isBlocked) {
+  if (verdict === "escalate" && !hasBlockingFinding(params.securityFindings)) {
     params.advisoryReasons.push(
       `security-review escalated without error/critical findings (${params.securityFindings.length} warning(s)); treating as advisory pass`,
     );
     return { verdict: "pass", provenance };
-  }
-  if (verdict === "pass" && isBlocked) {
-    params.failureReasons.push("security-review passed despite error/critical findings");
-    return { verdict: "fail", provenance };
   }
   return { verdict, provenance };
 }
@@ -152,10 +147,7 @@ function evaluateReviewStages(params: ReviewStagesParams) {
       degradedReasons: params.degradedReasons,
       findingsOut: params.codeFindings,
     });
-    codeVerdict =
-      resolved.verdict === "pass" && hasBlockingFinding(params.codeFindings)
-        ? "changes-requested"
-        : resolved.verdict;
+    codeVerdict = resolved.verdict;
     codeProvenance = resolved.provenance;
     if (codeVerdict === "changes-requested") {
       params.failureReasons.push(

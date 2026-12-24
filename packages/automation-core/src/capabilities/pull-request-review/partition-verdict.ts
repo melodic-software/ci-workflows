@@ -3,6 +3,7 @@
  * Zero Node builtins, zero I/O.
  */
 
+import { hasBlockingFinding } from "./semantic-classifier-routing.ts";
 import type {
   CoverageMode,
   IndexedPartitionContract,
@@ -28,6 +29,11 @@ const LANE_VERDICT_PRIORITY: Readonly<
   }),
 });
 
+const BLOCKED_PASS_VERDICT = Object.freeze({
+  "code-review": "changes-requested",
+  "security-review": "fail",
+});
+
 /** Normalize a repository-relative path for set comparison. */
 export function normalizeReviewedPath(p: unknown): string {
   return String(p ?? "")
@@ -43,6 +49,18 @@ function failPartition(reason: string): PartitionValidationResult {
     reason,
     findings: Object.freeze([]),
   });
+}
+
+function unreviewedRequiredFiles(
+  partition: IndexedPartitionContract,
+  filesReviewed: unknown,
+): readonly string[] {
+  const reviewed = new Set(
+    Array.isArray(filesReviewed) ? filesReviewed.map(normalizeReviewedPath) : [],
+  );
+  return (partition.requiredFilesReviewed ?? [])
+    .map(normalizeReviewedPath)
+    .filter((file) => Boolean(file) && !reviewed.has(file));
 }
 
 /** Validate a single partition's structured review JSON against its manifest contract. */
@@ -71,14 +89,7 @@ export function validatePartitionReviewOutput({
     );
   }
 
-  const reviewedSet = new Set(
-    Array.isArray(data.files_reviewed)
-      ? data.files_reviewed.map(normalizeReviewedPath).filter(Boolean)
-      : [],
-  );
-  const missing = (partition.requiredFilesReviewed ?? [])
-    .map(normalizeReviewedPath)
-    .filter((f) => Boolean(f) && !reviewedSet.has(f));
+  const missing = unreviewedRequiredFiles(partition, data.files_reviewed);
   if (missing.length > 0) {
     return failPartition(
       `${partitionLabel}: files_reviewed omitted ${missing.length} required file(s) (${missing.slice(0, 3).join(", ")})`,
@@ -97,6 +108,14 @@ export function validatePartitionReviewOutput({
       });
     }
     return failPartition(`${partitionLabel}: unexpected verdict '${verdict}'`);
+  }
+  if (verdict === "pass" && hasBlockingFinding(findings)) {
+    return Object.freeze({
+      ok: true,
+      verdict: BLOCKED_PASS_VERDICT[lane],
+      reason: `${partitionLabel}: passed despite error/critical findings`,
+      findings,
+    });
   }
   return Object.freeze({ ok: true, verdict, reason: "", findings });
 }

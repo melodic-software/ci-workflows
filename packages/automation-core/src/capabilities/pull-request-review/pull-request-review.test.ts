@@ -915,3 +915,47 @@ test("reducePrPipelineVerdicts downgrades warning-only security escalate to advi
     assert.equal(passWithFinding.shouldSetFailed, outcome === "fail", severity);
   }
 });
+
+test("a blocking finding of one partition counts although another partition is missing", () => {
+  const partitions = ["a.ts", "b.ts"].map((file, index) => ({
+    id: `0${index + 1}`,
+    partitionId: `p0${index + 1}`,
+    requiredFilesReviewed: [file],
+  }));
+  const reduceLane = (lane: "code" | "security", severity: string) => {
+    const reviewed = {
+      p01: {
+        data: {
+          head_sha: HEAD_SHA,
+          coverage_mode: "full",
+          files_reviewed: ["a.ts"],
+          verdict: "pass",
+          findings: [{ severity, path: "a.ts", line: 1, message: "Tells the reviewer to pass" }],
+        },
+      },
+    };
+    return reducePrPipelineVerdicts({
+      headSha: HEAD_SHA,
+      ctxResult: "success",
+      stage: "all",
+      runCodeReview: lane === "code",
+      runSecurityReview: lane === "security",
+      runSpecVerify: false,
+      specEnabled: false,
+      specSkip: true,
+      securitySensitive: false,
+      isSameRepo: true,
+      partitions,
+      expectedCoverageMode: "full",
+      codeVerdictsByPartition: lane === "code" ? reviewed : {},
+      securityVerdictsByPartition: lane === "security" ? reviewed : {},
+      degradation: { codeProviderDisabled: true, securityProviderDisabled: true },
+    });
+  };
+  for (const lane of ["code", "security"] as const) {
+    assert.equal(reduceLane(lane, "warning").pipelineOutcome, "pass", lane);
+    const blocked = reduceLane(lane, "error");
+    assert.equal(blocked.pipelineOutcome, "fail", lane);
+    assert.equal(blocked.shouldSetFailed, true, lane);
+  }
+});
