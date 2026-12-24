@@ -1,0 +1,149 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { type DiffFileInput, partitionPrDiff } from "./index.ts";
+
+const OLD = "1".repeat(40);
+const NEW = "2".repeat(40);
+const EDIT = "@@ -1 +1 @@\n-a\n+b\n";
+
+const change = (filename: string, overrides: Partial<DiffFileInput> = {}): DiffFileInput => ({
+  filename,
+  status: "M",
+  oldMode: "100644",
+  newMode: "100644",
+  oldBlob: OLD,
+  newBlob: NEW,
+  additions: 1,
+  deletions: 1,
+  ...overrides,
+});
+
+const patchOf = (filename: string, hunk: string): string =>
+  `diff --git a/${filename} b/${filename}\n--- a/${filename}\n+++ b/${filename}\n${hunk}`;
+
+function unseenIn(
+  files: readonly DiffFileInput[],
+  hunks: Readonly<Record<string, string>> = {},
+): readonly (readonly string[])[] {
+  const patchesByPath = Object.fromEntries(
+    files.map(({ filename }) => [filename, patchOf(filename, hunks[filename] ?? EDIT)]),
+  );
+  return partitionPrDiff({ files, patchesByPath }).unseenFiles.map((file) => [
+    file.filename,
+    file.reason,
+  ]);
+}
+
+const RENAMED = { status: "R100", oldFilename: "old", newBlob: OLD, additions: 0, deletions: 0 };
+
+for (const [label, file] of [
+  ["an edit", change("src/a.ts")],
+  ["a mode change with a diff", change("run.sh", { newMode: "100755", newBlob: OLD })],
+  ["a pure rename", change("src/a.ts", RENAMED)],
+  ["a pure rename of a binary file", change("a.png", { ...RENAMED, isBinary: true })],
+  ["an identical copy", change("src/a.ts", { ...RENAMED, status: "C100" })],
+  ["a changed copy", change("src/a.ts", { status: "C090", oldFilename: "old" })],
+  ["a rename that only adds lines", change("a.ts", { status: "R090", deletions: 0 })],
+] as const) {
+  test(`${label} has no unseen content`, () => {
+    assert.deepEqual(unseenIn([file]), []);
+  });
+}
+
+for (const [label, file, reason] of [
+  ["a binary file", change("a.dat", { isBinary: true }), /binary/u],
+  ["a deleted binary file", change("a.dat", { status: "D", isBinary: true }), /binary/u],
+  ["an image", change("a.png", { isBinary: true }), /binary/u],
+  ["text with the name of an image", change("a.png"), /generated and media/u],
+  ["a lock file", change("package-lock.json"), /generated and media/u],
+  ["a built file", change("dist/a.js"), /generated and media/u],
+  ["a submodule", change("lib", { isSubmodule: true }), /submodule/u],
+  [
+    "a rename that also changes the mode",
+    change("a.ts", { ...RENAMED, newMode: "100755" }),
+    /more than the name/u,
+  ],
+  [
+    "a rename without proof that the content is the same",
+    change("a.ts", { ...RENAMED, newBlob: NEW }),
+    /more than the name/u,
+  ],
+  [
+    "a copy without proof that the content is the same",
+    change("a.ts", { ...RENAMED, status: "C100", newBlob: NEW }),
+    /not identical/u,
+  ],
+  ["a rename that removes lines", change("a.ts", { status: "R090" }), /removed lines/u],
+  ["a file that became a link", change("a.ts", { status: "T" }), /removed lines/u],
+  [
+    "a pure rename to a name that stands for more than one file",
+    change("x\uFFFD.ts", RENAMED),
+    /its name is not valid UTF-8/u,
+  ],
+] as const) {
+  test(`${label} has unseen content`, () => {
+    const [unseen, ...others] = unseenIn([file, change("src/other.ts")]);
+    assert.equal(unseen?.[0], file.filename);
+    assert.match(unseen?.[1] ?? "", reason);
+    assert.deepEqual(others, []);
+  });
+}
+
+test("a file without a diff or with bytes that are not UTF-8 has unseen content", () => {
+  const files = [change("a.ts"), change("b.ts")];
+  const { unseenFiles } = partitionPrDiff({
+    files,
+    patchesByPath: { "a.ts": patchOf("a.ts", "@@ -1 +1 @@\n-a\n+a\uFFFD\n") },
+  });
+  assert.deepEqual(unseenFiles, [
+    { filename: "a.ts", reason: "it is not valid UTF-8 or contains U+FFFD" },
+    { filename: "b.ts", reason: "it has no diff" },
+  ]);
+});
+
+test("a copy that also changes the mode is unseen when the file that it copies is shown", () => {
+  const copy = { ...RENAMED, status: "C100", oldFilename: "tool.sh", newMode: "100755" };
+  assert.deepEqual(unseenIn([change("tool.sh"), change("bin/tool.sh", copy)]), [
+    ["bin/tool.sh", "a copy that is not identical is left out"],
+  ]);
+});
+
+const longLine = `@@ -1 +1 @@\n-a\n+${"x".repeat(160 * 1024)}\n`;
+
+test("a line or a patch without a hunk that is cut has unseen content, a long file has not", () => {
+  const files = [change("cut.ts"), change("header.ts"), change("long.ts")];
+  const lines = "+some line\n".repeat(30_000);
+  assert.deepEqual(
+    unseenIn(files, {
+      "cut.ts": longLine,
+      "header.ts": "x".repeat(160 * 1024),
+      "long.ts": `@@ -1 +1,30000 @@\n${lines}`,
+    }).map(([filename]) => filename),
+    ["cut.ts", "header.ts"],
+  );
+});
+
+test("a deduplicated plugin copy is unseen only when the change that it copies is", () => {
+  const files = [change("lib/a.mjs"), change("plugins/p/lib/a.mjs")];
+  assert.deepEqual(unseenIn(files), []);
+  assert.deepEqual(
+    unseenIn(files, { "lib/a.mjs": longLine, "plugins/p/lib/a.mjs": longLine }).map(
+      ([filename]) => filename,
+    ),
+    ["lib/a.mjs", "plugins/p/lib/a.mjs"],
+  );
+});
+
+test("Tier 3 lists every file that only the summary names, with or without a sample", () => {
+  const files = Array.from({ length: 320 }, (_, i) =>
+    change(i < 5 ? `.github/workflows/w${i}.yml` : `docs/doc${i}.md`, {
+      newBlob: String(i).padStart(40, "0"),
+    }),
+  );
+  const unseen = unseenIn(files);
+  assert.equal(unseen.length, 315);
+  assert.ok(
+    unseen.every(([name, reason]) => /^docs/u.test(name ?? "") && /too large/u.test(reason ?? "")),
+  );
+});

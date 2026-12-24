@@ -33,6 +33,13 @@ test("the review file of a run with a review switched off is no proof", async ()
   assert.match(await refusalOf({ ...DOCS_ONLY, SEC_EN: "false" }), /security review .*'skip'/u);
 });
 
+test("the review file of a run that does not know the unseen files is no proof", async () => {
+  assert.match(
+    await refusalOf({}, { unseenFiles: null }),
+    /does not say which files no reviewer was shown in full/u,
+  );
+});
+
 test("an unknown base branch is not recorded as main", async () => {
   assert.match(await refusalOf({}, { baseRef: "" }), /base_ref '' instead/u);
 });

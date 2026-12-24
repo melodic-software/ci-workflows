@@ -65,6 +65,7 @@ const reviewFile = (overrides = {}) =>
     run_attempt: 1,
     base_ref: "main",
     head_sha: HEAD,
+    unseen_files: [],
     code_review: passed,
     security_review: passed,
     ...overrides,
@@ -177,6 +178,7 @@ test("a normal review and a hand-started one lead to a merge", async (t) => {
 const RETARGETED = {
   states: [{ baseChanges: { nodes: [{ __typename: "BaseRefChangedEvent" }] } }],
 };
+const UNSEEN = [{ filename: "src/a.ts", reason: "git treats it as binary" }];
 const switchedOff = { verdict: "skip", provenance: "" };
 const verdictComment = {
   user: { login: "github-actions[bot]" },
@@ -205,6 +207,8 @@ for (const [label, options] of [
     "both reviews switched off",
     { file: { code_review: switchedOff, security_review: switchedOff } },
   ],
+  ["a file that no reviewer was shown in full", { file: { unseen_files: UNSEEN } }],
+  ["a review file without the list of unseen files", { file: { unseen_files: undefined } }],
   ["a verdict comment without a run", { review: null, comments: [verdictComment] }],
   ["a check with the verdict's name that is no job of the run", { jobs: [] }],
   [
@@ -300,6 +304,10 @@ test("a review file that GitHub refuses to give leaves the pull request open wit
     review: { event: "pull_request_target", head_branch: update.head.ref },
   };
   assert.deepEqual((await judge(t, majorUpdate)).mutations, MERGED);
+  for (const unseen of [UNSEEN, undefined]) {
+    const update = await judge(t, { ...majorUpdate, file: { unseen_files: unseen } });
+    assert.deepEqual(update.mutations, MERGED);
+  }
   for (const [status, options] of [
     [401, {}],
     [403, {}],

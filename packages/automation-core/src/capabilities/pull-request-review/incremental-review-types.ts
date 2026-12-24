@@ -52,6 +52,10 @@ export interface ReviewStatePayload {
   readonly origin_security_reviewed_sha: string;
   readonly merge_risk_tier: MergeRiskTier;
   readonly policy_digest: string;
+  /** Changed files that no reviewer was shown in full. Missing when that is unknown. */
+  readonly unseen_files?:
+    | readonly { readonly filename: string; readonly reason: string }[]
+    | undefined;
   readonly code_review: ReviewStateStageSnapshot;
   readonly security_review: ReviewStateStageSnapshot;
 }

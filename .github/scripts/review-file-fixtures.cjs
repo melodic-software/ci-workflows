@@ -12,7 +12,10 @@ const HEAD = "a".repeat(40);
 const SHA = "b".repeat(40);
 
 /** Text of the review file that the real reducer writes for one partition that passed. */
-async function reviewFileOf(settings, { baseRef = "main", prNumber = 7, runId = 5001 } = {}) {
+async function reviewFileOf(
+  settings,
+  { baseRef = "main", prNumber = 7, runId = 5001, unseenFiles = [] } = {},
+) {
   const { computeBaseReviewFlags } = await load(".github/scripts/stage-security-coverage.mjs");
   const { executeCommandAsync } = await load(".github/actions/run-automation-core/cli.ts");
   const flags = computeBaseReviewFlags(
@@ -60,6 +63,7 @@ async function reviewFileOf(settings, { baseRef = "main", prNumber = 7, runId = 
       partitionSummary: {
         schema_version: 1,
         coverage_mode: "full",
+        unseen_files: unseenFiles,
         partitions: [{ id: "01", partitionId: "p01", requiredFilesReviewed: ["a.md"] }],
       },
       reviewStateOutFile: file,

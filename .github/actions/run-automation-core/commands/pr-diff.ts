@@ -193,6 +193,7 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
     coverage_mode: plan.coverageMode,
     partition_count: plan.partitions.length,
     deduped_summary: plan.dedupedSummary,
+    unseen_files: plan.unseenFiles,
     partitions: plan.partitions.map((p) => ({
       id: p.id,
       partitionId: p.partitionId,

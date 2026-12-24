@@ -207,6 +207,7 @@ export function writeReviewStateIfRequested(params: {
     ),
     merge_risk_tier: normalizeRiskTier(params.payload.mergeRiskTier),
     policy_digest: binding.policyDigest,
+    unseen_files: params.partitionSummary.unseen_files as ReviewStatePayload["unseen_files"],
     code_review: {
       verdict: params.reduced.codeVerdict,
       provenance: params.reduced.codeProvenance,

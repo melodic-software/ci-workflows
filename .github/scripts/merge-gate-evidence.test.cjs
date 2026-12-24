@@ -287,6 +287,8 @@ test("a hand-started run of both reviews counts, also when CI Status accepts why
     [{}, {}],
     [docsOnly, {}],
     [{}, { code_review: limited }],
+    [{}, { unseen_files: [{ filename: "a.ts", reason: "git treats it as binary" }] }],
+    [{}, { unseen_files: undefined }],
   ]) {
     const { provenance } = await judgeByHand(settings, [CONTEXT_FILE, TELEMETRY, REVIEW_FILE], {
       ...state,

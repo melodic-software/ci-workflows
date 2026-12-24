@@ -51,7 +51,7 @@ async function findRefusal({ github, repo, pr }) {
     return reviewStateRefusal(extractReviewStateFromZipBuffer(Buffer.from(data)), {
       ...pull,
       run,
-      onlyClean: true,
+      isDependabot: true,
     });
   }
   return "no review run that Dependabot started passed on this commit";

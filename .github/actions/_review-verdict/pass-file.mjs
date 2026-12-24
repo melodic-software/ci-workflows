@@ -18,13 +18,13 @@ function parsePassFile(text) {
   }
 }
 
-function stageRefusal(name, stage, onlyClean) {
+function stageRefusal(name, stage, isDependabot) {
   if (stage?.verdict !== "pass") {
     return `the ${name} verdict is '${String(stage?.verdict ?? "missing")}'`;
   }
-  if (onlyClean && stage.findings_count !== 0) return `the ${name} has findings`;
+  if (isDependabot && stage.findings_count !== 0) return `the ${name} has findings`;
   const mayReview = (reviewers, source) =>
-    reviewers.has(source) && !(onlyClean && source === CODEX);
+    reviewers.has(source) && !(isDependabot && source === CODEX);
   const partitions = Array.isArray(stage.partitions) ? stage.partitions : [];
   const others = [
     ...[stage.provenance].filter((source) => !mayReview(STAGE_REVIEWERS, source)),
@@ -40,11 +40,21 @@ function stageRefusal(name, stage, onlyClean) {
 export const skippedAsDocsOnly = (stage) =>
   stage?.verdict === "skip" && !stage.provenance && stage.skip_reason === DOCS_ONLY_SKIP_REASON;
 
+function unseenRefusal({ unseen_files: files }) {
+  if (!Array.isArray(files)) {
+    return "the review file does not say which files no reviewer was shown in full";
+  }
+  if (files.length === 0) return "";
+  const more = files.length > 1 ? ` and ${files.length - 1} more` : "";
+  return `no reviewer was shown all of '${files[0]?.filename}' (${files[0]?.reason})${more}`;
+}
+
 /**
  * Why this review state does not prove both reviews of the pull request, or an empty string.
- * `onlyClean` also refuses findings, a skipped review and Codex, whose number of findings can be unknown.
+ * `isDependabot` also refuses findings, a skipped review and Codex, whose number of findings can be
+ * unknown, and accepts changes that no reviewer was shown in full.
  */
-export function reviewStateRefusal(state, { repository, run, prNumber, onlyClean, ...pull }) {
+export function reviewStateRefusal(state, { repository, run, prNumber, isDependabot, ...pull }) {
   for (const [field, expected] of [
     ["schema_version", 2],
     ["repository", repository],
@@ -59,10 +69,11 @@ export function reviewStateRefusal(state, { repository, run, prNumber, onlyClean
     }
   }
   return (
-    stageRefusal("code review", state.code_review, onlyClean) ||
-    (!onlyClean && skippedAsDocsOnly(state.security_review)
+    stageRefusal("code review", state.code_review, isDependabot) ||
+    (!isDependabot && skippedAsDocsOnly(state.security_review)
       ? ""
-      : stageRefusal("security review", state.security_review, onlyClean))
+      : stageRefusal("security review", state.security_review, isDependabot)) ||
+    (isDependabot ? "" : unseenRefusal(state))
   );
 }
 

@@ -3,7 +3,7 @@ import { trimTrailingChar, truncateUtf8ToBytes, utf8ByteLength } from "#shared/r
 export { truncateUtf8ToBytes, utf8ByteLength };
 
 const TEXT_ENCODER = new TextEncoder();
-const TEXT_DECODER = new TextDecoder("utf-8");
+const TEXT_DECODER = new TextDecoder("utf-8", { ignoreBOM: true });
 
 const ESCAPE_BYTE_MAP: Readonly<Record<string, number>> = Object.freeze({
   a: 7,

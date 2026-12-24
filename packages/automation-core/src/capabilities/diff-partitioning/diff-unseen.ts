@@ -1,0 +1,67 @@
+import type { ClassifiedDiffFile, DiffFileCategory, FinalizedPartition } from "./diff-types.ts";
+
+export interface UnseenDiffFile {
+  readonly filename: string;
+  readonly reason: string;
+}
+
+const LEFT_OUT: Readonly<Record<Exclude<DiffFileCategory, "reviewable">, string>> = {
+  binary: "git treats it as binary",
+  generated_media: "generated and media files are left out",
+  submodule: "submodules are left out",
+  pure_rename: "a rename that changes more than the name is left out",
+  copy_unchanged: "a copy that is not identical is left out",
+};
+
+const REPLACEMENT_CHARACTER = "\uFFFD";
+
+const isSameVersion = (file: ClassifiedDiffFile): boolean =>
+  Boolean(file.oldBlob) && file.oldBlob === file.newBlob && file.oldMode === file.newMode;
+
+const isCopyOfAnotherChange = (file: ClassifiedDiffFile): boolean =>
+  file.category === "copy_unchanged" && !(file.status.startsWith("C") && file.changes === 0);
+
+function patchGap({ patchText, status, deletions }: ClassifiedDiffFile): string {
+  if (!patchText) return "it has no diff";
+  if (/^[RT]/u.test(status) && deletions > 0) return "its removed lines are not in the diff";
+  return patchText.includes(REPLACEMENT_CHARACTER)
+    ? "it is not valid UTF-8 or contains U+FFFD"
+    : "";
+}
+
+/**
+ * A copy of another change in this diff counts as shown when that change is. The patch of a rename
+ * or a type change holds only the new version, so removed lines are missing from it. Different
+ * names that are not valid UTF-8 can decode to one name, and then only one of the files is in the
+ * list of changes.
+ */
+export function findUnseenFiles(
+  files: readonly ClassifiedDiffFile[],
+  partitions: readonly FinalizedPartition[],
+): readonly UnseenDiffFile[] {
+  const full = partitions.filter((partition) => partition.partitionMode === "full");
+  const listed = new Set(full.flatMap((partition) => partition.requiredFilesReviewed));
+  const truncated = new Set(full.flatMap((partition) => partition.truncatedFiles));
+  const byName = new Map(files.map((file) => [file.filename, file]));
+
+  const partitionGap = (filename: string): string => {
+    if (truncated.has(filename)) return "a line is too long and was cut";
+    return listed.has(filename) ? "" : "the change is too large to show whole";
+  };
+  const reasonFor = (file: ClassifiedDiffFile): string => {
+    if (file.filename.includes(REPLACEMENT_CHARACTER)) {
+      return "its name is not valid UTF-8 or contains U+FFFD";
+    }
+    if (isSameVersion(file)) return "";
+    const original = (isCopyOfAnotherChange(file) && byName.get(file.oldFilename ?? "")) || file;
+    return original.category === "reviewable"
+      ? patchGap(original) || partitionGap(original.filename)
+      : LEFT_OUT[original.category];
+  };
+
+  return Object.freeze(
+    files
+      .map((file) => ({ filename: file.filename, reason: reasonFor(file) }))
+      .filter(({ reason }) => reason !== ""),
+  );
+}
