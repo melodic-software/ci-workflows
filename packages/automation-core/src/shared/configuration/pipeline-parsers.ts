@@ -4,22 +4,20 @@ import {
 } from "./codeql-pr-contract-parsers.ts";
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
 import { MUTATION_KEYS, parseMutationTestingConfig } from "./extension-stage-parsers.ts";
+import { acceptsList, readEnumList, readOptionalStringArray } from "./list-readers.ts";
 import { parseRunChecksConfig } from "./run-checks-parsers.ts";
 import { parseStaticAnalysisChecksConfig } from "./static-analysis-parsers.ts";
 import type { Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
-  acceptsList,
   acceptsObject,
   DEFAULT_THEN_APPLIES,
   isPlainObject,
   KEBAB_CASE,
   NON_EMPTY_TEXT,
-  readEnumList,
   readEnumValue,
   readOptionalBoolean,
   readOptionalEnumValue,
   readOptionalString,
-  readOptionalStringArray,
   readRequiredText,
   rejectUnknownKeys,
 } from "./validators.ts";

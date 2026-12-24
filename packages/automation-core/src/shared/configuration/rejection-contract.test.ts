@@ -110,7 +110,7 @@ test("every checks setting takes the keys of the schema and rejects a value of a
       'checks.runChecks.commentLintScope | Expected "diff" or "repo", found "x". Fix: use one of these values. Not a fix: deleting the setting, because the default then applies | invalid-enum',
       "checks.runChecks.typosPaths | Expected text, found 1. Fix: write one text in quotes. Not a fix: deleting the setting, because the default then applies | invalid-string",
       "checks.runChecks.commentLintMaxFindings | Expected a whole number of 0 or more, found 1.5. Fix: write the highest number of comment findings that a full run may have. Not a fix: raising it to pass new findings | invalid-integer",
-      "checks.runChecks.shellGlobs | Expected one text, or a list that names each text once, found a list with 1 item(s). Fix: write one text in quotes, or each text once inside one pair of square brackets. Not a fix: deleting the setting, because the default then applies | invalid-string-or-array",
+      "checks.runChecks.shellGlobs[0] | Expected text, found an empty item. Fix: write the missing text, or delete the item. Not a fix: a placeholder | invalid-string",
       "checks.codeql.maxAgeDays | Expected a number above 0, found 0. Fix: use a number in that range. Not a fix: deleting the setting, because the default then applies | invalid-number",
       'checks.codeql.bogus | Unknown codeql property "bogus". Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file | unknown-property',
       'checks.prContract.linkageMode | Expected "advisory" or "enforce" or "off", found "x". Fix: use one of these values. Not a fix: deleting the setting, because the default then applies | invalid-enum',
@@ -307,6 +307,11 @@ test("no message repeats a value from a place where a secret can be pasted", () 
     { secrets: { command: pasted } },
     { secrets: { envMapping: pasted } },
     { secrets: { envMapping: { github: [pasted] } } },
+    { execution: pasted },
+    { execution: { stages: { "code-review": { command: pasted } } } },
+    { checks: { customChecks: pasted } },
+    { checks: { customChecks: [pasted] } },
+    { conventions: { standardsRepository: pasted } },
     { execution: { mcpServers: pasted } },
     { execution: { mcpServers: [pasted] } },
     server({ command: [pasted] }),
@@ -327,9 +332,49 @@ test("no message repeats a value from a place where a secret can be pasted", () 
   }
 });
 
-test("a file with broken JSON is named with the place of the error and a fix", () => {
-  assert.deepEqual(messagesOf({ jsonText: '{"a": 1,}', sourcePath: "x.json" }), [
-    "Expected valid JSON (line 1 column 9). Fix: correct the syntax error that `jq empty x.json` names. Not a fix: deleting the file, because the defaults then apply",
+test("a file with broken JSON gets the cause, the place and a fix, without the text around it", () => {
+  const atThatPlace = "correct the syntax at that place";
+  for (const [jsonText, found, fix] of [
+    [
+      " \n",
+      "an empty file",
+      'write {"schemaVersion": 1} and the settings that the repository needs',
+    ],
+    [
+      '\uFEFF{"schemaVersion": 1}',
+      "a byte order mark, an invisible character, at the start",
+      "save the file as UTF-8 without a byte order mark",
+    ],
+    [
+      '{"a": 1,}',
+      "a syntax error: Expected double-quoted property name in JSON at position 8 (line 1 column 9)",
+      atThatPlace,
+    ],
+    ['{"a":', "a syntax error: Unexpected end of JSON input", atThatPlace],
+    ['{\n  "a": NaN\n}', "a syntax error: Unexpected character at line 2 column 8", atThatPlace],
+    ['{"a": [truly]}', "a syntax error: Unexpected character at line 1 column 11", atThatPlace],
+    ["undefined", "a syntax error: Unexpected character at line 1 column 1", atThatPlace],
+  ] as const) {
+    assert.deepEqual(messagesOf({ jsonText }), [
+      `Expected valid JSON, found ${found}. Fix: ${fix}. Not a fix: deleting the file, because the defaults then apply`,
+    ]);
+  }
+  assert.deepEqual(messagesOf({ jsonText: '{"schemaVersion": 1}' }), []);
+});
+
+test("a blank, repeated or wrong item of a list is named with its place", () => {
+  const globs = (shellGlobs: unknown) => rejectionsFor({ checks: { runChecks: { shellGlobs } } });
+  assert.deepEqual(globs(["*.sh", " "]), [
+    "checks.runChecks.shellGlobs[1] | Expected text, found an empty item. Fix: write the missing text, or delete the item. Not a fix: a placeholder | invalid-string",
+  ]);
+  assert.deepEqual(globs(["*.sh", "*.sh"]), [
+    'checks.runChecks.shellGlobs[1] | "*.sh" is already in the list. Fix: delete one of the two. Not a fix: another spelling of the same item | duplicate-items',
+  ]);
+  assert.deepEqual(globs([1]), [
+    "checks.runChecks.shellGlobs | Expected one text, or a list of texts, found a list with 1 item(s). Fix: write one text in quotes, or each text inside one pair of square brackets. Not a fix: deleting the setting, because the default then applies | invalid-string-or-array",
+  ]);
+  assert.deepEqual(rejectionsFor({ checks: { languages: ["python", "python"] } }), [
+    'checks.languages[1] | "python" is already in the list. Fix: delete one of the two. Not a fix: another spelling of the same item | duplicate-items',
   ]);
 });
 

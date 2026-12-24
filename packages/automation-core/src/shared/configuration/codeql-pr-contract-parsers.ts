@@ -4,6 +4,7 @@ import type {
   PrContractChecksConfig,
 } from "#shared/kernel/index.ts";
 
+import { readStringArray, repeatedItemMessage } from "./list-readers.ts";
 import type { Rejection } from "./types.ts";
 import {
   DEFAULT_THEN_APPLIES,
@@ -18,10 +19,8 @@ import {
   readInteger,
   readOneOf,
   readShapedText,
-  readStringArray,
   readWhen,
   rejectFound,
-  repeatedItemMessage,
   unknownKeyMessage,
 } from "./validators.ts";
 

@@ -1,8 +1,8 @@
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
+import { COMMAND_RULES, readOptionalStringArray } from "./list-readers.ts";
 import type { AuthMode, Rejection, ResolvedAutomationConfig, SecretProvider } from "./types.ts";
 import {
   acceptsObject,
-  COMMAND_RULES,
   DEFAULT_THEN_APPLIES,
   ENTRY_IN_USE,
   isPlainObject,
@@ -11,7 +11,6 @@ import {
   readOptionalBoolean,
   readOptionalEnumValue,
   readOptionalString,
-  readOptionalStringArray,
   readRequiredText,
   readShapedText,
   rejectFound,

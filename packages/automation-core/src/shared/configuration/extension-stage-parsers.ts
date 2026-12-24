@@ -1,3 +1,4 @@
+import { acceptsList, readOptionalStringArray } from "./list-readers.ts";
 import type {
   ArchitectureScanningConfig,
   IncrementalFollowUpMode,
@@ -9,14 +10,12 @@ import type {
   StagePolicyEntry,
 } from "./types.ts";
 import {
-  acceptsList,
   acceptsObject,
   DEFAULT_THEN_APPLIES,
   readOptionalBoolean,
   readOptionalEnumValue,
   readOptionalInteger,
   readOptionalString,
-  readOptionalStringArray,
   rejectUnknownKeys,
 } from "./validators.ts";
 

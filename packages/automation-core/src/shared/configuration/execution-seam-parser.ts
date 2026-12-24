@@ -1,4 +1,10 @@
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
+import {
+  acceptsList,
+  LIST_OF_TEXTS,
+  readEnumList,
+  readOptionalStringArray,
+} from "./list-readers.ts";
 import { readStringMap } from "./seam-parsers.ts";
 import {
   acceptedStageEntries,
@@ -13,16 +19,12 @@ import type {
   StageExecutionConfig,
 } from "./types.ts";
 import {
-  acceptsList,
   acceptsObject,
   isAddress,
   KEBAB_CASE,
-  LIST_OF_TEXTS,
-  readEnumList,
   readEnumValue,
   readOptionalEnumValue,
   readOptionalString,
-  readOptionalStringArray,
   readRequiredText,
   rejectFound,
   rejectUnknownKeys,

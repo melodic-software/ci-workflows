@@ -1,11 +1,11 @@
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
+import { readOptionalStringArray } from "./list-readers.ts";
 import type { Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
   acceptsObject,
   DEFAULT_THEN_APPLIES,
   readOptionalBoolean,
   readOptionalInteger,
-  readOptionalStringArray,
   rejectFound,
   rejectUnknownKeys,
 } from "./validators.ts";

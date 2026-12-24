@@ -3,6 +3,7 @@ import { parseCapabilitiesConfig } from "./capability-parsers.ts";
 import { parseConventionsConfig } from "./conventions-parser.ts";
 import { DEFAULT_AUTOMATION_CONFIG, DEFAULT_CONFIG_PATH } from "./defaults.ts";
 import { parseExecutionSeam } from "./execution-seam-parser.ts";
+import { invalidJsonMessage } from "./json-syntax.ts";
 import {
   parseChecksConfig,
   parsePipelineConfig,
@@ -124,11 +125,6 @@ function checkSchemaAddress(value: unknown, rejections: Rejection[]): void {
   );
 }
 
-function invalidJsonMessage(error: unknown, file: string): string {
-  const [place = ""] = / \(line \d+ column \d+\)/u.exec(String(error)) ?? [];
-  return `Expected valid JSON${place}. Fix: correct the syntax error that \`jq empty ${file}\` names. Not a fix: deleting the file, because the defaults then apply`;
-}
-
 function decodeRawInput(
   input: LoadConfigInput | Readonly<Record<string, unknown>> | string,
   rejections: Rejection[],
@@ -146,10 +142,10 @@ function decodeRawInput(
   if (opts.jsonText !== undefined) {
     try {
       return { raw: JSON.parse(opts.jsonText), options: opts };
-    } catch (error) {
+    } catch {
       rejections.push({
         path: "$",
-        message: invalidJsonMessage(error, opts.sourcePath ?? DEFAULT_CONFIG_PATH),
+        message: invalidJsonMessage(opts.jsonText),
         code: "invalid-json",
       });
       return { raw: undefined, options: opts };

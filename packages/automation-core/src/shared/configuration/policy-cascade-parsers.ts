@@ -1,3 +1,4 @@
+import { readOptionalStringArray } from "./list-readers.ts";
 import type {
   PolicyCascadeConfig,
   Rejection,
@@ -11,7 +12,6 @@ import {
   readOptionalBoolean,
   readOptionalEnumValue,
   readOptionalString,
-  readOptionalStringArray,
   rejectFound,
   rejectUnknownKeys,
 } from "./validators.ts";

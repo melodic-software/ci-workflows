@@ -5,12 +5,12 @@ import type {
 } from "#shared/kernel/index.ts";
 
 import { parseCheckSwitch } from "./check-off-reason.ts";
+import { isTextList, rejectBlankItem, rejectRepeatedItem } from "./list-readers.ts";
 import type { Rejection } from "./types.ts";
 import {
   DEFAULT_THEN_APPLIES,
   type FieldReader,
   type FieldReaders,
-  isNonBlankString,
   isPlainObject,
   parseSection,
   readBoolean,
@@ -50,17 +50,20 @@ const readString = readWhen((value) => typeof value === "string", {
   code: "invalid-string",
 });
 
-const readStringOrArray = readWhen(
-  (value): value is StringOrStringArray =>
-    typeof value === "string" ||
-    (Array.isArray(value) && value.every(isNonBlankString) && new Set(value).size === value.length),
-  {
-    expected: "one text, or a list that names each text once",
-    fix: "write one text in quotes, or each text once inside one pair of square brackets",
-    notAFix: DEFAULT_THEN_APPLIES,
-    code: "invalid-string-or-array",
-  },
-);
+const TEXT_OR_TEXTS = {
+  expected: "one text, or a list of texts",
+  fix: "write one text in quotes, or each text inside one pair of square brackets",
+  notAFix: DEFAULT_THEN_APPLIES,
+  code: "invalid-string-or-array",
+};
+
+const readStringOrArray: FieldReader<StringOrStringArray> = (value, path, rejections) => {
+  if (typeof value === "string") return value;
+  if (!isTextList(value)) return rejectFound(value, path, TEXT_OR_TEXTS, rejections);
+  const isRejected =
+    rejectBlankItem(value, path, rejections) || rejectRepeatedItem(value, path, rejections);
+  return isRejected ? undefined : value;
+};
 
 function readToolSwitch(
   value: unknown,

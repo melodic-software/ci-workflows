@@ -1,3 +1,4 @@
+import { readOptionalStringArray } from "./list-readers.ts";
 import type {
   CommentPolicyConventionsConfig,
   CommentPolicyDocScope,
@@ -15,7 +16,6 @@ import {
   readOptionalBoolean,
   readOptionalEnumValue,
   readOptionalInteger,
-  readOptionalStringArray,
   readShapedText,
   rejectUnknownKeys,
 } from "./validators.ts";

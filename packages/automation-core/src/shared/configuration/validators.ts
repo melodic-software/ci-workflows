@@ -67,21 +67,28 @@ export const DEFAULT_THEN_APPLIES = "deleting the setting, because the default t
 
 export const ENTRY_IN_USE = "a placeholder, or deleting an entry that is in use";
 
-interface EnumSpec<T extends string> {
+export interface EnumSpec<T extends string> {
   readonly allowed: readonly T[];
   readonly label: string;
   readonly otherFix?: string;
   readonly notAFix: string;
 }
 
-const MAY_HOLD_A_SECRET =
-  /^(?:\$$|secrets\b|execution\.mcpServers\b(?!\[\d+\]\.(?:name|transport)$))/u;
+const PLACES_FOR_A_SECRET = [
+  /^\$$/u,
+  /^secrets\b/u,
+  /^execution$/u,
+  /^execution\.mcpServers\b(?!\[\d+\]\.(?:name|transport)$)/u,
+  /^checks\.customChecks(?:\[\d+\])?$/u,
+  /^conventions\.standardsRepository$/u,
+  /\.command$/u,
+];
 
 export function describeFound(value: unknown, path: string): string {
   if (value === undefined) return "nothing";
   if (Array.isArray(value)) return `a list with ${value.length} item(s)`;
   if (isPlainObject(value)) return `an object with ${Object.keys(value).length} key(s)`;
-  return MAY_HOLD_A_SECRET.test(path)
+  return PLACES_FOR_A_SECRET.some((place) => place.test(path))
     ? "a value that is hidden because it may be a secret"
     : JSON.stringify(value);
 }
@@ -161,27 +168,6 @@ export const readObject = (
   rejections: Rejection[],
 ): Readonly<Record<string, unknown>> | undefined =>
   acceptsObject(value, path, label, rejections) ? value : undefined;
-
-export function acceptsList(
-  value: unknown,
-  path: string,
-  items: string,
-  rejections: Rejection[],
-): value is readonly unknown[] {
-  if (Array.isArray(value)) return true;
-  rejectFound(
-    value,
-    path,
-    {
-      expected: `a list of ${items}`,
-      fix: "write one object for each inside one pair of square brackets",
-      notAFix: DEFAULT_THEN_APPLIES,
-      code: "invalid-array",
-    },
-    rejections,
-  );
-  return false;
-}
 
 export type FieldReader<T> = (
   value: unknown,
@@ -332,103 +318,6 @@ export function readShapedText(
   return value === undefined
     ? undefined
     : readRequiredText(value, path, shape, DEFAULT_THEN_APPLIES, rejections);
-}
-
-interface ListRules {
-  readonly minItems?: number;
-  readonly mayRepeat?: boolean;
-  readonly item?: TextShape;
-}
-
-export const COMMAND_RULES: ListRules = { minItems: 1, mayRepeat: true };
-
-export function readOptionalStringArray(
-  obj: Readonly<Record<string, unknown>>,
-  key: string,
-  pathPrefix: string,
-  rejections: Rejection[],
-  rules?: ListRules,
-): readonly string[] | undefined {
-  const value = obj[key];
-  return value === undefined
-    ? undefined
-    : readStringArray(value, `${pathPrefix}.${key}`, rejections, rules);
-}
-
-export const LIST_OF_TEXTS = {
-  expected: "a list of texts",
-  fix: "write each item as text inside one pair of square brackets",
-  notAFix: DEFAULT_THEN_APPLIES,
-  code: "invalid-string-array",
-};
-
-export const repeatedItemMessage = (item: unknown, path: string): string =>
-  `${describeFound(item, path)} is already in the list. Fix: delete one of the two. Not a fix: another spelling of the same item`;
-
-export function readStringArray(
-  value: unknown,
-  path: string,
-  rejections: Rejection[],
-  { minItems = 0, mayRepeat = false, item: itemShape }: ListRules = {},
-): readonly string[] | undefined {
-  const reject = (at: string, message: string, code: string): undefined => {
-    rejections.push({ path: at, message, code });
-    return undefined;
-  };
-  if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
-    return rejectFound(value, path, LIST_OF_TEXTS, rejections);
-  }
-  if (value.length < minItems) {
-    return reject(
-      path,
-      "Expected at least one item, found an empty list. Fix: add an item, or delete the setting if it is optional. Not a fix: an item that names nothing",
-      "invalid-string-array",
-    );
-  }
-  const blank = value.findIndex((item) => !isNonBlankString(item));
-  if (blank >= 0) {
-    return reject(
-      `${path}[${blank}]`,
-      "Expected text, found an empty item. Fix: write the missing text, or delete the item. Not a fix: a placeholder",
-      "invalid-string",
-    );
-  }
-  const repeated = value.findIndex((item, index) => value.indexOf(item) !== index);
-  if (!mayRepeat && repeated >= 0) {
-    const at = `${path}[${repeated}]`;
-    return reject(at, repeatedItemMessage(value[repeated], at), "duplicate-items");
-  }
-  return itemShape === undefined
-    ? value.map((item) => item.trim())
-    : value.flatMap(
-        (item, index) =>
-          readRequiredText(item, `${path}[${index}]`, itemShape, ENTRY_IN_USE, rejections) ?? [],
-      );
-}
-
-export function readEnumList<T extends string>(
-  value: unknown,
-  path: string,
-  spec: EnumSpec<T>,
-  rejections: Rejection[],
-): readonly T[] | undefined {
-  if (value === undefined) return undefined;
-  if (!Array.isArray(value) || new Set(value).size !== value.length) {
-    return rejectFound(
-      value,
-      path,
-      {
-        expected: `a list that names each ${spec.label} once`,
-        fix: `list any of ${spec.allowed.join(", ")} in square brackets`,
-        notAFix: spec.notAFix,
-        code: "invalid-array",
-      },
-      rejections,
-    );
-  }
-  return value.flatMap(
-    (item, index) => readEnumValue(item, `${path}[${index}]`, spec, rejections) ?? [],
-  );
 }
 
 export function requireSchemaVersion(value: unknown, rejections: Rejection[]): void {

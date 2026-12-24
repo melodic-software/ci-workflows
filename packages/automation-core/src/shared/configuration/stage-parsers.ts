@@ -8,6 +8,7 @@ import {
   parseStageIncrementalConfig,
   pickStageExtensionPolicyFields,
 } from "./extension-stage-parsers.ts";
+import { COMMAND_RULES, readOptionalStringArray } from "./list-readers.ts";
 import { parseSemanticClassifierConfig } from "./policy-cascade-parsers.ts";
 import { rejectUnknownStageKeys } from "./stage-keys.ts";
 import {
@@ -25,7 +26,6 @@ import type {
 } from "./types.ts";
 import {
   acceptsObject,
-  COMMAND_RULES,
   DEFAULT_THEN_APPLIES,
   KEBAB_CASE,
   readObject,
@@ -33,7 +33,6 @@ import {
   readOptionalEnumValue,
   readOptionalInteger,
   readOptionalString,
-  readOptionalStringArray,
   readShapedText,
   rejectUnknownKeys,
 } from "./validators.ts";
