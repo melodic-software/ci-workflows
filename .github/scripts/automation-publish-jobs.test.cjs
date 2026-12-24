@@ -485,7 +485,7 @@ test("publish-investigation publishes GitHub Issue Artifacts with zero branch pu
     scan: { outcome: "success" },
     publish_explore: { outcome: "success" },
     publish_research: { outcome: "skipped" },
-    emit: { outcome: "success" },
+    emit: { outcome: "success", outputs: { "compensation-needed": "false" } },
   };
   assert.equal(
     evaluateExpression(taskResult, {
@@ -496,6 +496,15 @@ test("publish-investigation publishes GitHub Issue Artifacts with zero branch pu
   assert.equal(
     evaluateExpression(taskResult, {
       steps: { ...okSteps, scan: { outcome: "failure" } },
+    }),
+    "failure",
+  );
+  assert.equal(
+    evaluateExpression(taskResult, {
+      steps: {
+        ...okSteps,
+        emit: { outcome: "success", outputs: { "compensation-needed": "true" } },
+      },
     }),
     "failure",
   );

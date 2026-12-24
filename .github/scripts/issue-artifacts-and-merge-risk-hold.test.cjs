@@ -270,9 +270,11 @@ test("stageWorkContext stages Issue Artifacts into <CONTEXT_DIR>/artifacts and f
     "melodic-software/demo",
   ]);
   const ctx = JSON.parse(fs.readFileSync(path.join(dir, "context.json"), "utf8"));
-  assert.deepEqual(ctx.staged_artifacts, ["research.md"]);
+  assert.deepEqual(ctx.staged_artifacts, ["explore.md", "research.md"]);
   assert.equal(fs.existsSync(path.join(dir, "artifacts", "evil-extra.md")), false);
-  assert.equal(fs.existsSync(path.join(dir, "artifacts", "explore.md")), false);
+  const stagedExplore = fs.readFileSync(path.join(dir, "artifacts", "explore.md"), "utf8");
+  assert.match(stagedExplore, /Findings\./u);
+  assert.doesNotMatch(stagedExplore, /Tampered/u);
   assert.equal(outputs["artifact-name"], "automation-work-context-99-1");
 
   const sanitizedDir = makeTemporaryDirectory("work-artifacts-sanitized-");

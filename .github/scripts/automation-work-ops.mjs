@@ -68,11 +68,22 @@ function sanitizeArtifactBody(rawBody) {
   return `${cleaned.slice(0, cut)}${ARTIFACT_TRUNCATION_SUFFIX}`;
 }
 
-function indexLatestAllowedArtifacts(entries) {
+function hasTrustedArtifactProvenance(entry) {
+  if (!isTrustedArtifactActor(entry?.creator)) return false;
+  return entry?.updatedByActor == null || isTrustedArtifactActor(entry.updatedByActor);
+}
+
+function indexLatestTrustedArtifacts(entries, core) {
   const latestByName = new Map();
   for (const entry of entries) {
     const name = typeof entry?.name === "string" ? entry.name.trim() : "";
     if (!ALLOWED_ISSUE_ARTIFACTS.has(name)) continue;
+    if (!hasTrustedArtifactProvenance(entry)) {
+      core?.warning?.(
+        `Dropped issue artifact '${name}' due to untrusted creator or editor provenance.`,
+      );
+      continue;
+    }
     const prev = latestByName.get(name);
     if (!prev || Number(entry?.number ?? 0) >= Number(prev.number ?? 0)) {
       latestByName.set(name, entry);
@@ -81,21 +92,10 @@ function indexLatestAllowedArtifacts(entries) {
   return latestByName;
 }
 
-function hasTrustedArtifactProvenance(entry) {
-  if (!isTrustedArtifactActor(entry?.creator)) return false;
-  return entry?.updatedByActor == null || isTrustedArtifactActor(entry.updatedByActor);
-}
-
 function selectTrustedIssueArtifacts(entries, core) {
   if (!Array.isArray(entries)) return [];
   const verified = [];
-  for (const [name, entry] of indexLatestAllowedArtifacts(entries)) {
-    if (!hasTrustedArtifactProvenance(entry)) {
-      core?.warning?.(
-        `Dropped issue artifact '${name}' due to untrusted creator or editor provenance.`,
-      );
-      continue;
-    }
+  for (const [name, entry] of indexLatestTrustedArtifacts(entries, core)) {
     const body = sanitizeArtifactBody(entry?.body);
     if (body !== "") verified.push({ name, body });
   }

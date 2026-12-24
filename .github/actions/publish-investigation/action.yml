@@ -199,6 +199,13 @@ runs:
         github-token: ${{ inputs.github-token }}
         script: investigation:emit-events
 
+    - name: Fail when investigation label write failed
+      if: ${{ steps.emit.outputs.compensation-needed == 'true' }}
+      shell: bash
+      run: |
+        echo "::error::Investigation label emission failed; past-tense labels were not applied."
+        exit 1
+
     - name: Write investigation step summary
       if: ${{ always() && !cancelled() && steps.emit.outcome == 'success' }}
       continue-on-error: true
@@ -213,4 +220,4 @@ runs:
       continue-on-error: true
       uses: $/.github/actions/publish-stage-telemetry
       with:
-        options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"investigation","task-name":"publish-investigation","stage":"investigation","capability":"investigation","task-result":{0},"entity-kind":"issue","entity-id":{1},"parent-traceparent":{2},"artifact-name":{3},"file-stem":{4},"include-rollup":"true","retention-days":"7"}}', toJSON((steps.stage.outcome == 'failure' || steps.scan.outcome == 'failure' || steps.publish_explore.outcome == 'failure' || steps.publish_research.outcome == 'failure' || steps.emit.outcome == 'failure') && 'failure' || 'success'), toJSON(inputs.issue-number), toJSON(inputs.traceparent), toJSON(format('automation-otel-investigation-{0}-{1}-{2}', inputs.issue-number, github.run_id, github.run_attempt)), toJSON(format('investigation-{0}-{1}-{2}', inputs.issue-number, github.run_id, github.run_attempt))) }}
+        options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"investigation","task-name":"publish-investigation","stage":"investigation","capability":"investigation","task-result":{0},"entity-kind":"issue","entity-id":{1},"parent-traceparent":{2},"artifact-name":{3},"file-stem":{4},"include-rollup":"true","retention-days":"7"}}', toJSON((steps.stage.outcome == 'failure' || steps.scan.outcome == 'failure' || steps.publish_explore.outcome == 'failure' || steps.publish_research.outcome == 'failure' || steps.emit.outcome == 'failure' || steps.emit.outputs.compensation-needed == 'true') && 'failure' || 'success'), toJSON(inputs.issue-number), toJSON(inputs.traceparent), toJSON(format('automation-otel-investigation-{0}-{1}-{2}', inputs.issue-number, github.run_id, github.run_attempt)), toJSON(format('investigation-{0}-{1}-{2}', inputs.issue-number, github.run_id, github.run_attempt))) }}

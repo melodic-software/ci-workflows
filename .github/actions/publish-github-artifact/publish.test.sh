@@ -32,16 +32,24 @@ ARTIFACT_KIND=pr ARTIFACT_TARGET=42 ARTIFACT_NAME=pr-review-verdict \
 ARTIFACT_KIND=issue ARTIFACT_TARGET=99 ARTIFACT_NAME=mutation-survivor-report \
   ARTIFACT_BODY_FILE="$body" ARTIFACT_TYPE=plan ARTIFACT_REPOSITORY=o/r \
   bash "$script_dir/publish.sh"
-expected_create=$'issue artifact list 99 --json number,name -R o/r\n'"issue artifact create 99 --name mutation-survivor-report --body-file $body --type plan -R o/r"
+expected_create=$'issue artifact list 99 --json number,name,creator -R o/r\n'"issue artifact create 99 --name mutation-survivor-report --body-file $body --type plan -R o/r"
 [[ "$(cat "$calls")" == "$expected_create" ]]
 
 : >"$calls"
-FAKE_ISSUE_ARTIFACTS_JSON='[{"number":2,"name":"other"},{"number":5,"name":"mutation-survivor-report"},{"number":9,"name":"mutation-survivor-report"}]' \
+FAKE_ISSUE_ARTIFACTS_JSON='[{"number":2,"name":"other","creator":{"login":"melodic-automation-lanes[bot]"}},{"number":5,"name":"mutation-survivor-report","creator":{"login":"melodic-automation-lanes[bot]"}},{"number":9,"name":"mutation-survivor-report","creator":{"login":"melodic-automation-lanes[bot]"}}]' \
   ARTIFACT_KIND=issue ARTIFACT_TARGET=99 ARTIFACT_NAME=mutation-survivor-report \
   ARTIFACT_BODY_FILE="$body" ARTIFACT_TYPE=plan ARTIFACT_REPOSITORY=o/r \
   bash "$script_dir/publish.sh"
-expected_edit=$'issue artifact list 99 --json number,name -R o/r\n'"issue artifact edit 99 9 --body-file $body -R o/r"
+expected_edit=$'issue artifact list 99 --json number,name,creator -R o/r\n'"issue artifact edit 99 9 --body-file $body -R o/r"
 [[ "$(cat "$calls")" == "$expected_edit" ]]
+
+: >"$calls"
+FAKE_ISSUE_ARTIFACTS_JSON='[{"number":7,"name":"explore.md","creator":{"login":"human-user"}}]' \
+  ARTIFACT_KIND=issue ARTIFACT_TARGET=99 ARTIFACT_NAME=explore.md \
+  ARTIFACT_BODY_FILE="$body" ARTIFACT_TYPE=generic ARTIFACT_REPOSITORY=o/r \
+  bash "$script_dir/publish.sh"
+expected_create_new=$'issue artifact list 99 --json number,name,creator -R o/r\n'"issue artifact create 99 --name explore.md --body-file $body --type generic -R o/r"
+[[ "$(cat "$calls")" == "$expected_create_new" ]]
 
 : >"$calls"
 GH_ARTIFACTS_DISABLED=true ARTIFACT_KIND=pr ARTIFACT_TARGET=42 ARTIFACT_NAME=v \
