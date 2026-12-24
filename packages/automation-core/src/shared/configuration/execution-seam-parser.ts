@@ -21,10 +21,7 @@ import {
   readOptionalStringArray,
 } from "./validators.ts";
 
-function parseMcpServerList(
-  raw: unknown,
-  rejections: Rejection[],
-): readonly McpServerConfig[] {
+function parseMcpServerList(raw: unknown, rejections: Rejection[]): readonly McpServerConfig[] {
   if (raw === undefined) {
     return DEFAULT_AUTOMATION_CONFIG.execution.mcpServers;
   }
@@ -49,22 +46,14 @@ function parseMcpServerList(
       continue;
     }
     const name = readOptionalString(item, "name", path, rejections);
-    const transportRaw = readOptionalString(
-      item,
-      "transport",
-      path,
-      rejections,
-    );
+    const transportRaw = readOptionalString(item, "transport", path, rejections);
     if (
       name === undefined ||
-      (transportRaw !== "stdio" &&
-        transportRaw !== "http" &&
-        transportRaw !== "sse")
+      (transportRaw !== "stdio" && transportRaw !== "http" && transportRaw !== "sse")
     ) {
       rejections.push({
         path,
-        message:
-          'MCP server requires name and transport ("stdio"|"http"|"sse")',
+        message: 'MCP server requires name and transport ("stdio"|"http"|"sse")',
         code: "invalid-mcp-server",
       });
       continue;
@@ -72,18 +61,8 @@ function parseMcpServerList(
     const command = readOptionalString(item, "command", path, rejections);
     const args = readOptionalStringArray(item, "args", path, rejections);
     const url = readOptionalString(item, "url", path, rejections);
-    const envSecretRefs = readOptionalStringArray(
-      item,
-      "envSecretRefs",
-      path,
-      rejections,
-    );
-    const allowedStages = readOptionalStringArray(
-      item,
-      "allowedStages",
-      path,
-      rejections,
-    );
+    const envSecretRefs = readOptionalStringArray(item, "envSecretRefs", path, rejections);
+    const allowedStages = readOptionalStringArray(item, "allowedStages", path, rejections);
     result.push({
       name,
       transport: transportRaw,
@@ -103,14 +82,18 @@ function applyStageMap(
   stages: Record<string, StageExecutionConfig>,
   rejections: Rejection[],
 ): void {
-  if (!isPlainObject(rawMap)) {
+  if (rawMap === undefined) {
     return;
   }
-  for (const [stageId, value] of acceptedStageEntries(
-    rawMap,
-    path,
-    rejections,
-  )) {
+  if (!isPlainObject(rawMap)) {
+    rejections.push({
+      path,
+      message: `Expected ${path} to be an object`,
+      code: "invalid-object",
+    });
+    return;
+  }
+  for (const [stageId, value] of acceptedStageEntries(rawMap, path, rejections)) {
     const canonicalId = normalizeStageKey(stageId);
     stages[canonicalId] = parseSingleExecutionStage(
       path,
@@ -147,14 +130,8 @@ export function parseExecutionSeam(
       { allowed: HARNESS_SET, message: "Unknown harness id" },
       rejections,
     ) ?? defaults.defaultHarness;
-  const harnessesRaw = readOptionalStringArray(
-    raw,
-    "harnesses",
-    "execution",
-    rejections,
-  );
-  const isHarnessId = (id: string): id is HarnessId =>
-    HARNESS_SET.has(id as HarnessId);
+  const harnessesRaw = readOptionalStringArray(raw, "harnesses", "execution", rejections);
+  const isHarnessId = (id: string): id is HarnessId => HARNESS_SET.has(id as HarnessId);
   for (const id of harnessesRaw?.filter((h) => !isHarnessId(h)) ?? []) {
     rejections.push({
       path: "execution.harnesses",
@@ -165,20 +142,7 @@ export function parseExecutionSeam(
   const harnesses = harnessesRaw?.filter(isHarnessId) ?? defaults.harnesses;
 
   const stages = buildCanonicalExecutionStages(defaults.stages);
-  if (raw.stageOverrides !== undefined && !isPlainObject(raw.stageOverrides)) {
-    rejections.push({
-      path: "execution.stageOverrides",
-      message: "Expected execution.stageOverrides to be an object",
-      code: "invalid-object",
-    });
-  } else {
-    applyStageMap(
-      raw.stageOverrides,
-      "execution.stageOverrides",
-      stages,
-      rejections,
-    );
-  }
+  applyStageMap(raw.stageOverrides, "execution.stageOverrides", stages, rejections);
   applyStageMap(raw.stages, "execution.stages", stages, rejections);
   const promptOverrides = readStringMap(
     raw.promptOverrides,
