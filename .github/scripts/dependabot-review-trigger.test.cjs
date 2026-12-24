@@ -31,23 +31,28 @@ test("the checks that a push of Dependabot requests start the review", () => {
     resolve.steps[0].with["dependabot-review-enabled"],
     `\${{ vars.DEPENDABOT_REVIEW_ENABLED }}`,
   );
-  const starts = ({ actor = "dependabot[bot]", from = "o/r", enabled = "true" } = {}) =>
-    evaluate(resolve.if, {
-      github: {
-        event_name: "workflow_run",
-        repository: "o/r",
-        event: { workflow_run: { actor: { login: actor }, head_repository: { full_name: from } } },
-      },
-      vars: {
-        AUTOMATION_LANES_ENABLED: "true",
-        AUTOMATION_LANES_REPO_ENABLED: "true",
-        DEPENDABOT_REVIEW_ENABLED: enabled,
-      },
-    });
-  assert.equal(starts(), true);
-  assert.equal(starts({ actor: "octocat" }), false);
-  assert.equal(starts({ from: "fork/r" }), false);
-  assert.equal(starts({ enabled: "" }), false);
+  const run = ({ actor = "dependabot[bot]", from = "o/r", enabled = "true", lanes = "true" }) => ({
+    github: {
+      event_name: "workflow_run",
+      repository: "o/r",
+      event: { workflow_run: { actor: { login: actor }, head_repository: { full_name: from } } },
+    },
+    vars: {
+      AUTOMATION_LANES_ENABLED: lanes,
+      AUTOMATION_LANES_REPO_ENABLED: lanes,
+      DEPENDABOT_REVIEW_ENABLED: enabled,
+    },
+  });
+  for (const [change, job, step] of [
+    [{}, true, true],
+    [{ actor: "octocat" }, false, true],
+    [{ enabled: "" }, false, true],
+    [{ from: "fork/r" }, true, false],
+    [{ lanes: "false" }, false, false],
+  ]) {
+    assert.equal(evaluate(resolve.if, run(change)), job, JSON.stringify(change));
+    assert.equal(evaluate(resolve.steps[0].if, run(change)), step, JSON.stringify(change));
+  }
 });
 
 test("a workflow_run never takes the path of a pull request or a manual review", () => {
