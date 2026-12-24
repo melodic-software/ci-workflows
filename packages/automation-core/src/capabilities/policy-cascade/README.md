@@ -4,7 +4,7 @@ Pure, zero-I/O hierarchical review policy discovery, fail-closed policy self-edi
 
 ## Precedence (Strictly from the Default Branch)
 
-1. Organization defaults (`standards/review/policy-defaults.md` on `main` of `melodic-software/standards`), for repositories whose `automation.json` (`conventions.standardsRepository`), or without that setting `docs/conventions/source-control.yaml`, uses those standards at the pull request's base commit
+1. Organization defaults (`standards/review/policy-defaults.md` on `main` of `melodic-software/standards`), for the repositories that [`standards-opt-in.mjs`](../../../../../.github/actions/_shared/standards-opt-in.mjs) opts in at the pull request's base commit
 2. Repository policy (`docs/review/policy.md`, falling back to `docs/review/owner-threat-model.md`)
 3. Nested directory policies (`<dir>/REVIEW-POLICY.md`) scoped strictly to directories touched by the PR diff.
 
