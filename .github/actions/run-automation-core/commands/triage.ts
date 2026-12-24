@@ -82,6 +82,7 @@ function handleEvaluateWorkTriageAdmission(ctx: CommandExecutionContext): Comman
       "triage-admitted": String(admitted),
       "triage-bypassed-backpressure": String(Boolean(payload.bypassBackpressure)),
       "triage-admission-reason": reason,
+      "triage-held": String(decision.outcome === "blocked-human-hold"),
       "scope-excluded": String(scopeMatch.matched),
       "scope-exclusion-reason": scopeMatch.matched
         ? (scopeMatch.rationale ?? scopeMatch.heading ?? "")

@@ -1,6 +1,6 @@
 import type { CapabilityTier } from "#shared/configuration/index.ts";
 import { parseIssueBodySections } from "#shared/presentation/index.ts";
-import { hasHumanHoldLabel, type WorkItemSnapshot } from "#shared/work-tracking/index.ts";
+import { hasIssueHoldLabel, type WorkItemSnapshot } from "#shared/work-tracking/index.ts";
 
 export type TriageWorkType = "bug" | "feature" | "refactor" | "docs" | "chore" | "security";
 
@@ -44,7 +44,7 @@ export function evaluateWorkTriageAdmission(
       hasAcceptanceCriteria: false,
     };
   }
-  if (hasHumanHoldLabel(workItem.labels, options.holdLabels)) {
+  if (hasIssueHoldLabel(workItem.labels, options.holdLabels)) {
     return {
       admitted: false,
       outcome: "blocked-human-hold",

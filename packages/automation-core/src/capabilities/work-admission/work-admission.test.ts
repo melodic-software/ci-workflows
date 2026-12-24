@@ -96,6 +96,13 @@ test("evaluateWorkAdmission FSM enforces dependency ordering, holds, single-owne
       workStatus: "agent-ready",
     },
     {
+      workItemId: asWorkItemId("107"),
+      state: "open",
+      priority: "high",
+      labels: ["session-owned"],
+      workStatus: "agent-ready",
+    },
+    {
       workItemId: asWorkItemId("104"),
       state: "open",
       priority: "high",
@@ -132,6 +139,7 @@ test("evaluateWorkAdmission FSM enforces dependency ordering, holds, single-owne
   const byId = new Map(first.decisions.map((d) => [d.workItemId, d]));
   assert.equal(byId.get(asWorkItemId("102"))?.state, "blocked-dependency");
   assert.equal(byId.get(asWorkItemId("103"))?.state, "skipped-hold");
+  assert.equal(byId.get(asWorkItemId("107"))?.state, "skipped-hold");
   assert.equal(byId.get(asWorkItemId("105"))?.reasonCode, "active-cooldown");
   assert.equal(byId.get(asWorkItemId("101"))?.reasonCode, "conwip-ceiling-reached");
 

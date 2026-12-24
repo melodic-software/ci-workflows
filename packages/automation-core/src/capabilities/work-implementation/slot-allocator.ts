@@ -1,5 +1,5 @@
 import { asWorkItemId, type WorkItemId } from "#shared/kernel/index.ts";
-import { hasHumanHoldLabel, PRIORITY_RANK } from "#shared/work-tracking/index.ts";
+import { hasIssueHoldLabel, PRIORITY_RANK } from "#shared/work-tracking/index.ts";
 
 import {
   classifyOpenPullRequestsForWip,
@@ -186,7 +186,7 @@ export function getWipCandidateSkipReason(
   if (candidate.state !== "open") {
     return "closed";
   }
-  if (hasHumanHoldLabel(candidate.labels, options.holdLabels)) {
+  if (hasIssueHoldLabel(candidate.labels, options.holdLabels)) {
     return "human-hold-label";
   }
   if (candidate.alreadyClaimed) {

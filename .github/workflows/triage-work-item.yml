@@ -89,6 +89,8 @@ jobs:
       scope-exclusion-reason: ${{ steps.admission.outputs.scope-exclusion-reason || '' }}
       triage-admitted: ${{ steps.admission.outputs.triage-admitted || 'false' }}
       triage-admission-reason: ${{ steps.admission.outputs.triage-admission-reason || '' }}
+      run-agent: ${{ steps.plan.outputs.run-agent }}
+      run-apply: ${{ steps.plan.outputs.run-apply }}
       investigation-enabled: ${{ steps.config.outputs.investigation-enabled }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
@@ -199,8 +201,23 @@ jobs:
           payload-file: ${{ runner.temp }}/triage-admission-input.json
           write-summary: 'false'
 
+      - name: Plan triage jobs
+        id: plan
+        uses: $/.github/actions/run-automation-script
+        env:
+          ALREADY_TRIAGED: ${{ steps.dedup.outputs.already-triaged }}
+          DETERMINISTIC_FEATURE: ${{ steps.preclassify.outputs.deterministic-feature }}
+          ENABLED: ${{ steps.config.outputs.stage-enabled }}
+          EVENT_NAME: ${{ github.event_name }}
+          HELD: ${{ steps.admission.outputs.triage-held }}
+          HOLD_REASON: ${{ steps.admission.outputs.triage-admission-reason }}
+          ISSUE_NUMBER: ${{ inputs.issue-number || inputs.work-item-id }}
+          SCOPE_EXCLUDED: ${{ steps.admission.outputs.scope-excluded }}
+        with:
+          script: work-triage:plan
+
       - name: Upload triage context artifact
-        if: ${{ steps.stage.outputs.artifact-name != '' && steps.dedup.outputs.already-triaged != 'true' && steps.preclassify.outputs.deterministic-feature != 'true' && steps.admission.outputs.scope-excluded != 'true' }}
+        if: ${{ steps.plan.outputs.run-agent == 'true' && steps.stage.outputs.artifact-name != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.stage.outputs.artifact-name }}
@@ -212,7 +229,7 @@ jobs:
   triage-work-item:
     name: Run Triage
     needs: resolve-config
-    if: ${{ needs.resolve-config.outputs.enabled == 'true' && needs.resolve-config.outputs.already-triaged != 'true' && needs.resolve-config.outputs.deterministic-feature != 'true' && needs.resolve-config.outputs.scope-excluded != 'true' }}
+    if: ${{ needs.resolve-config.outputs.run-agent == 'true' }}
     permissions:
       contents: read
     uses: $/.github/workflows/_partitioned-agent-stage.yml
@@ -230,7 +247,7 @@ jobs:
   apply-triage:
     name: Apply Triage
     needs: [resolve-config, triage-work-item]
-    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.enabled == 'true' && needs.resolve-config.outputs.already-triaged != 'true' }}
+    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.run-apply == 'true' }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none

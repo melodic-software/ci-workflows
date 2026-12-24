@@ -164,7 +164,10 @@ const GATES = {
   },
   "triage-work-item.yml": {
     steps: [STAGE_ON],
-    jobs: { "triage-work-item": ENABLED, "apply-triage": ENABLED },
+    jobs: {
+      "triage-work-item": ".outputs.run-agent == 'true'",
+      "apply-triage": ".outputs.run-apply == 'true'",
+    },
   },
   "unblock-pull-request.yml": {
     steps: [
@@ -183,7 +186,7 @@ const GATES = {
   },
 };
 const PLANS_ONLY = "automation-investigation-plan-phases.sh";
-const PURE_LOCAL_SCRIPTS = new Set([PLANS_ONLY, "unblock:finalize-resolution"]);
+const PURE_LOCAL_SCRIPTS = new Set([PLANS_ONLY, "unblock:finalize-resolution", "work-triage:plan"]);
 const PICKS_WORK = ["allocate-wip-slots", "simplify-code", "tidy-code"];
 const RUNS_UNLESS_STAGE_IS_OFF = "publish-unblock";
 const isRequired = (condition, gate) => !condition.includes("||") && condition.includes(gate);

@@ -6,7 +6,7 @@ export {
   type StickyCommentLookup,
   selectWorkItemComments,
 } from "./comment-selector.ts";
-export { hasHumanHoldLabel } from "./hold-labels.ts";
+export { hasHumanHoldLabel, hasIssueHoldLabel } from "./hold-labels.ts";
 export {
   computeWorkItemBodySha256,
   normalizeGitHubIssueComment,
