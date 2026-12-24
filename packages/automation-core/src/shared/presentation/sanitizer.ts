@@ -26,39 +26,54 @@ export function escapePlainText(text: string): string {
     .replaceAll(/[\\`~]/gu, "\\$&");
 }
 
-function stripFencedBlocks(text: string, fence: string): string {
-  let cursor = 0;
-  let out = "";
-  while (true) {
-    const start = text.indexOf(fence, cursor);
-    if (start < 0) break;
-    const nlIdx = text.indexOf("\n", start + fence.length);
-    if (nlIdx < 0) break;
-    const closeIdx = text.indexOf(fence, nlIdx + 1);
-    if (closeIdx < 0) break;
-    out += text.slice(cursor, start);
-    cursor = closeIdx + fence.length;
-  }
-  return out + text.slice(cursor);
-}
-
 const COMMENT_OPEN = "<!--";
 const COMMENT_CLOSE = "-->";
 const SHORTEST_COMMENT = "<!-->";
 const INLINE_TOKEN = /\\[\\`<]|(?<ticks>`+)(?<span>.*?(?<!`)\k<ticks>(?!`))?|<!--/su;
+const RAW_HTML_TOKEN = /<!--/u;
 
 const LINE_END = /\r\n?|\n/u;
 const FENCE_OPEN = /^ {0,3}(?<fence>`{3,}(?![^`]*`)|~{3,})/u;
 const THEMATIC_BREAK = /^ {0,3}(?<mark>[-*_])[ \t]*(?:\k<mark>[ \t]*){2,}[\r\n]*$/u;
 const HEADING = /^ {0,3}#{1,6}(?:\s|$)/u;
-const COMMENT_BLOCK = /^ {0,3}<!--/u;
-const NOT_PARAGRAPH = [FENCE_OPEN, THEMATIC_BREAK, HEADING, COMMENT_BLOCK];
-const INDENTED_CODE = /^ {0,3}(?: {4}|\t)/u;
+const BLANK_LINE = /^\s*$/u;
+const HTML_BLOCK_TAG =
+  "address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|source|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul";
+const HTML_ATTRIBUTE = "\\s+[a-z_:][\\w.:-]*(?:\\s*=\\s*(?:[^\\s\"'=<>`]+|'[^']*'|\"[^\"]*\"))?";
+const LONE_TAG: LeafBlock = {
+  open: new RegExp(
+    `^ {0,3}<(?:[a-z][a-z0-9-]*(?:${HTML_ATTRIBUTE})*\\s*/?|/[a-z][a-z0-9-]*\\s*)>\\s*$`,
+    "iu",
+  ),
+  close: BLANK_LINE,
+};
+// https://spec.commonmark.org/0.31.2/#html-blocks, and "source", which only GitHub's parser has:
+// https://github.com/github/cmark-gfm/blob/master/src/scanners.re
+const HTML_BLOCKS: readonly LeafBlock[] = [
+  {
+    open: /^ {0,3}<(?:pre|script|style|textarea)(?:[\s>]|$)/iu,
+    close: /<\/(?:pre|script|style|textarea)>/iu,
+  },
+  { open: /^ {0,3}<!--/u, close: /-->/u },
+  { open: /^ {0,3}<\?/u, close: /\?>/u },
+  { open: /^ {0,3}<![a-z]/iu, close: />/u },
+  { open: /^ {0,3}<!\[CDATA\[/u, close: /\]\]>/u },
+  { open: new RegExp(`^ {0,3}</?(?:${HTML_BLOCK_TAG})(?:\\s|/?>|$)`, "iu"), close: BLANK_LINE },
+];
+const NOT_PARAGRAPH = [FENCE_OPEN, THEMATIC_BREAK, HEADING, ...HTML_BLOCKS.map(({ open }) => open)];
+const INDENTED_CODE = /^ {4}/u;
+const TAB_STOP = 4;
+const CONTAINER_PREFIX = /^[\s>*+\-\d.)]*/u;
 const QUOTE_MARKER = /^ {0,3}> ?/u;
 const EMPTY_ITEM_MARKER = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?=\s*$)/u;
-const ITEM_MARKER = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?: {1,4}(?! )|[ \t])/u;
+const ITEM_MARKER = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?: {1,4}(?! )| )/u;
 const PARAGRAPH_ENDING_ITEM_MARKER = /^ {0,3}(?:[-*+]|1[.)])[ \t]+\S/u;
 const MAX_CONTAINER_DEPTH = 32;
+
+interface LeafBlock {
+  readonly open: RegExp;
+  readonly close: RegExp;
+}
 
 interface MarkdownLine {
   readonly containers: readonly RegExp[];
@@ -71,6 +86,13 @@ interface MarkdownPosition {
   readonly inEmptyItem: boolean;
 }
 
+interface InlineScan {
+  readonly from: number;
+  readonly end: number;
+  readonly isHtml: boolean;
+  readonly hasOpenTicks: boolean;
+}
+
 interface MarkdownRange {
   readonly kind: "comment" | "fence" | "span";
   readonly start: number;
@@ -78,11 +100,22 @@ interface MarkdownRange {
 }
 
 function isBlank(line: string): boolean {
-  return line.trim() === "";
+  return BLANK_LINE.test(line);
+}
+
+function expandPrefixTabs(line: string): string {
+  const [prefix = ""] = CONTAINER_PREFIX.exec(line) ?? [];
+  if (!prefix.includes("\t")) return line;
+  let expanded = "";
+  for (const character of prefix) {
+    expanded +=
+      character === "\t" ? " ".repeat(TAB_STOP - (expanded.length % TAB_STOP)) : character;
+  }
+  return expanded + line.slice(prefix.length);
 }
 
 function insideItem(indent: number): RegExp {
-  return new RegExp(`^(?:\\s*$| {${indent}}| {0,3}\\t)`, "u");
+  return new RegExp(`^(?:\\s*$| {${indent}})`, "u");
 }
 
 function continueContainers(containers: readonly RegExp[], line: string): MarkdownLine {
@@ -133,15 +166,14 @@ function readLine(
   const opened = openContainers(continued, previous.inParagraph && staysInside);
   const { rest } = opened;
   const opensContainer = opened.containers.length > continued.containers.length;
-  const isLeafBlock = NOT_PARAGRAPH.some((block) => block.test(rest));
-  const continuesParagraph =
-    previous.inParagraph && !opensContainer && !isLeafBlock && !isBlank(rest);
+  const endsParagraph = isBlank(rest) || NOT_PARAGRAPH.some((block) => block.test(rest));
+  const continuesParagraph = previous.inParagraph && !opensContainer && !endsParagraph;
   if (continuesParagraph) return { position: previous, rest };
   const endsEmptyItem = previous.inEmptyItem && staysInside && isBlank(rest);
   return {
     position: {
       containers: endsEmptyItem ? opened.containers.slice(0, -1) : opened.containers,
-      inParagraph: !isLeafBlock && !isBlank(rest) && !INDENTED_CODE.test(rest),
+      inParagraph: !endsParagraph && !INDENTED_CODE.test(rest) && !LONE_TAG.open.test(rest),
       inEmptyItem: opensContainer && isBlank(rest) && opened.containers.at(-1) !== QUOTE_MARKER,
     },
     rest,
@@ -153,21 +185,29 @@ function findLineEnd(text: string, from: number): number {
   return found === null ? text.length : from + found.index + found[0].length;
 }
 
-function openedFence({ containers }: MarkdownPosition, rest: string): string | undefined {
-  return containers.length < MAX_CONTAINER_DEPTH ? FENCE_OPEN.exec(rest)?.groups?.fence : undefined;
+function findFenceClose({ containers }: MarkdownPosition, rest: string): RegExp | undefined {
+  if (containers.length >= MAX_CONTAINER_DEPTH) return undefined;
+  const fence = FENCE_OPEN.exec(rest)?.groups?.fence;
+  return fence === undefined
+    ? undefined
+    : new RegExp(`^ {0,3}${fence}${fence.charAt(0)}*\\s*$`, "u");
 }
 
-function findFenceEnd(
+function findHtmlClose({ inParagraph }: MarkdownPosition, rest: string): RegExp | undefined {
+  const blocks = inParagraph ? HTML_BLOCKS : [...HTML_BLOCKS, LONE_TAG];
+  return blocks.find(({ open }) => open.test(rest))?.close;
+}
+
+function findBlockEnd(
   text: string,
   from: number,
-  fence: string,
+  close: RegExp,
   containers: readonly RegExp[],
 ): number {
-  const close = new RegExp(`^ {0,3}${fence}${fence.charAt(0)}*\\s*$`, "u");
   let start = from;
   while (start < text.length) {
     const end = findLineEnd(text, start);
-    const line = continueContainers(containers, text.slice(start, end));
+    const line = continueContainers(containers, expandPrefixTabs(text.slice(start, end)));
     if (line.containers.length < containers.length) return start;
     if (close.test(line.rest)) return end;
     start = end;
@@ -192,17 +232,17 @@ function readInlineRange(
 
 function findInlineRanges(
   text: string,
-  from: number,
+  { from, end, isHtml, hasOpenTicks: paragraphHasOpenTicks }: InlineScan,
   lastCommentClose: number,
-  paragraphHasOpenTicks: boolean,
-): { ranges: readonly MarkdownRange[]; hasOpenTicks: boolean } {
+): { ranges: readonly MarkdownRange[]; end: number; hasOpenTicks: boolean } {
   const ranges: MarkdownRange[] = [];
+  const tokens = isHtml ? RAW_HTML_TOKEN : INLINE_TOKEN;
   let hasOpenTicks = paragraphHasOpenTicks;
   let cursor = from;
-  let lineEnd = findLineEnd(text, cursor);
+  let scanEnd = end;
   while (true) {
-    const token = INLINE_TOKEN.exec(text.slice(cursor, lineEnd));
-    if (token === null) return { ranges, hasOpenTicks };
+    const token = tokens.exec(text.slice(cursor, scanEnd));
+    if (token === null) return { ranges, end: scanEnd, hasOpenTicks };
     const start = cursor + token.index;
     const found = readInlineRange(text, start, token, lastCommentClose);
     const ticks = token.groups?.ticks;
@@ -210,7 +250,7 @@ function findInlineRanges(
     const range = hasOpenTicks && ticks !== undefined ? undefined : found;
     if (range !== undefined) ranges.push(range);
     cursor = range?.end ?? start + (ticks ?? token[0]).length;
-    if (cursor > lineEnd) lineEnd = findLineEnd(text, cursor);
+    if (cursor > scanEnd) scanEnd = findLineEnd(text, cursor);
   }
 }
 
@@ -222,25 +262,32 @@ function findMarkdownRanges(text: string): readonly MarkdownRange[] {
   let cursor = 0;
   while (cursor < text.length) {
     const lineEnd = findLineEnd(text, cursor);
-    const line = readLine(position, text.slice(cursor, lineEnd));
+    const line = readLine(position, expandPrefixTabs(text.slice(cursor, lineEnd)));
     const continuesParagraph = line.position === position;
     ({ position } = line);
-    const fence = openedFence(position, line.rest);
-    if (fence === undefined) {
-      const inline = findInlineRanges(
-        text,
-        lineEnd - line.rest.length,
-        lastCommentClose,
-        continuesParagraph && hasOpenTicks,
-      );
-      ({ hasOpenTicks } = inline);
-      for (const range of inline.ranges) ranges.push(range);
-      cursor = findLineEnd(text, inline.ranges.at(-1)?.end ?? cursor);
-    } else {
-      const end = findFenceEnd(text, lineEnd, fence, position.containers);
+    const { containers } = position;
+    const fenceClose = findFenceClose(position, line.rest);
+    if (fenceClose !== undefined) {
+      const end = findBlockEnd(text, lineEnd, fenceClose, containers);
       ranges.push({ kind: "fence", start: cursor, end });
       cursor = end;
+      continue;
     }
+    const htmlClose = findHtmlClose(position, line.rest);
+    const isHtml = htmlClose !== undefined;
+    const spansLines = isHtml && !htmlClose.test(line.rest);
+    const inline = findInlineRanges(
+      text,
+      {
+        from: cursor,
+        end: spansLines ? findBlockEnd(text, lineEnd, htmlClose, containers) : lineEnd,
+        isHtml,
+        hasOpenTicks: continuesParagraph && hasOpenTicks,
+      },
+      lastCommentClose,
+    );
+    ({ hasOpenTicks, end: cursor } = inline);
+    for (const range of inline.ranges) ranges.push(range);
   }
   return ranges;
 }
@@ -269,8 +316,8 @@ export function visibleProse(markdown: string): string {
   return replaceRanges(markdown, { comment: "", fence: "", span: OBJECT_REPLACEMENT_CHARACTER });
 }
 
-export function stripCodeFences(text: string): string {
-  return stripFencedBlocks(stripFencedBlocks(text, "```"), "~~~");
+export function textOutsideFences(markdown: string): string {
+  return replaceRanges(markdown, { comment: "", fence: "" });
 }
 
 export function sanitizeInlineText(text: string): string {

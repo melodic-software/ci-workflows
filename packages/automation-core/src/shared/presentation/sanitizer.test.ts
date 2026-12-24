@@ -13,7 +13,7 @@ import {
   sanitizeMultilineText,
   sanitizePlainTitle,
   stripBiDiControlChars,
-  stripCodeFences,
+  textOutsideFences,
   visibleProse,
   visibleText,
 } from "./index.ts";
@@ -55,26 +55,6 @@ test("single-line slots collapse every Markdown line ending, including a lone ca
   assert.equal(sanitizePlainTitle("a\rb"), "a b");
   assert.equal(escapeMarkdownTableCell("a\r| b"), "a \\| b");
   assert.equal(sanitizeInlineText("a\r\nb\n\nc\r\n\r\nd"), "a b c  d");
-});
-
-test("visibleText and stripCodeFences operate independently", () => {
-  const md = [
-    "Intro text",
-    "<!-- hidden comment -->",
-    "```ts",
-    "## Not a heading",
-    "Fixes #999",
-    "```",
-    "Visible text",
-  ].join("\n");
-
-  const withoutComments = visibleText(md);
-  assert.ok(!withoutComments.includes("hidden comment"));
-  assert.ok(withoutComments.includes("Fixes #999"));
-
-  const withoutFences = stripCodeFences(withoutComments);
-  assert.ok(!withoutFences.includes("Fixes #999"));
-  assert.ok(withoutFences.includes("Visible text"));
 });
 
 test("visibleText keeps comment markers in code only until the block that holds the code ends", () => {
@@ -148,6 +128,47 @@ test("visibleText keeps comment markers in code only until the block that holds 
       "`a\n\n`<!-- shown -->`",
       "`a\n\n`<!-- shown -->`",
     ],
+    ["tab after an item marker", "-\t```\n  <!-- hidden -->after", "-\t```\n  after"],
+    [
+      "tab that indents a line of an item",
+      "-\t```\n\t<!-- shown -->\n<!-- hidden -->after",
+      "-\t```\n\t<!-- shown -->\nafter",
+    ],
+    [
+      "tab shared by an outer and an inner item",
+      "- -\t~~~\n\t<!-- shown -->\n   <!-- hidden -->after",
+      "- -\t~~~\n\t<!-- shown -->\n   after",
+    ],
+    ["fence behind a tab", "\t```\n<!-- hidden -->after", "\t```\nafter"],
+    [
+      "fence in an HTML block",
+      "<div>\n```\n<!-- hidden -->\n```\n`<!-- hidden -->`\n\n`<!-- shown -->`",
+      "<div>\n```\n\n```\n``\n\n`<!-- shown -->`",
+    ],
+    [
+      "fence in an HTML block that interrupts a paragraph in a quote",
+      "> a\n> </TD>\n> ```\n> <!-- hidden -->\n```\n<!-- shown -->",
+      "> a\n> </TD>\n> ```\n> \n```\n<!-- shown -->",
+    ],
+    [
+      "fence in an HTML block that a blank line does not end",
+      "<pre>\n\n```\n<!-- hidden --></pre>\n```\n<!-- shown -->",
+      "<pre>\n\n```\n</pre>\n```\n<!-- shown -->",
+    ],
+    [
+      "fence after a lone tag",
+      '<a title="x">\n~~~\n<!-- hidden -->after',
+      '<a title="x">\n~~~\nafter',
+    ],
+    [
+      "fence after a lone tag that continues a paragraph",
+      "a\n<b>\n~~~\n<!-- shown -->",
+      "a\n<b>\n~~~\n<!-- shown -->",
+    ],
+    ["code span after a comment block", "<!-- a -->`<!-- hidden -->`", "``"],
+    ["code span in a processing instruction", "<?a\n\n`<!-- hidden -->` ?>", "<?a\n\n`` ?>"],
+    ["code span in a declaration", "<!A\n\n`<!-- hidden -->`", "<!A\n\n``"],
+    ["code span in CDATA", "<![CDATA[\n\n`<!-- hidden -->`", "<![CDATA[\n\n``"],
     [
       "fence deeper than any real nesting",
       `${"- ".repeat(40)}\`\`\`\n${" ".repeat(80)}<!-- hidden -->after`,
@@ -162,4 +183,9 @@ test("visibleText keeps comment markers in code only until the block that holds 
 test("visibleProse drops comments and code but keeps the text around them", () => {
   assert.equal(visibleProse("a <!-- b -->c\n```\nd\n```\n- ~~~\n  e\nf"), "a c\nf");
   assert.equal(visibleProse("Closes `x` #7"), "Closes \uFFFC #7");
+});
+
+test("textOutsideFences drops comments and fenced code but keeps code spans", () => {
+  assert.equal(textOutsideFences("a <!-- b -->`c`\n```ts\nd\n```\ne"), "a `c`\ne");
+  assert.equal(textOutsideFences("a ``` b\n~~~\nc"), "a ``` b\n");
 });
