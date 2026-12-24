@@ -6,7 +6,9 @@ import { isPlainObject } from "#automation-core/types";
 import {
   type CappedOverflowTier,
   type FailoverPolicy,
+  OVERFLOW_METER_ADAPTERS,
   OVERFLOW_TRUST_BOUNDARIES,
+  type OverflowMeterAdapter,
   type OverflowTrustBoundary,
   type PauseTier,
   POLICY_SCHEMA_VERSION,
@@ -27,6 +29,7 @@ const DEFAULT_POLICY_FILENAME = "runner-tiers.json";
 const SPILLOVER_ROLE_SET = new Set<string>(SPILLOVER_ROLE_VARIABLES);
 const PROTECTED_ROLE_SET = new Set<string>(PROTECTED_HOSTED_ROLE_VARIABLES);
 const OVERFLOW_TRUST_BOUNDARY_SET = new Set<string>(OVERFLOW_TRUST_BOUNDARIES);
+const OVERFLOW_METER_ADAPTER_SET = new Set<string>(OVERFLOW_METER_ADAPTERS);
 
 export const MAX_OVERFLOW_BUDGET_CAP_USD = 100;
 
@@ -195,6 +198,11 @@ function validateCappedOverflowTier({
   context,
 }: TierValidationBase): CappedOverflowTier {
   const meterAdapter = readNonEmptyString(raw, "meterAdapter", context);
+  if (!OVERFLOW_METER_ADAPTER_SET.has(meterAdapter)) {
+    throw new PolicyValidationError(
+      `${context}.meterAdapter '${meterAdapter}' must be one of [${OVERFLOW_METER_ADAPTERS.join(", ")}]`,
+    );
+  }
   const monthlyBudgetCapUsd = readPositiveNumber(raw, "monthlyBudgetCapUsd", context);
   if (monthlyBudgetCapUsd > MAX_OVERFLOW_BUDGET_CAP_USD) {
     throw new PolicyValidationError(
@@ -222,7 +230,7 @@ function validateCappedOverflowTier({
     id,
     displayName,
     kind: TIER_KINDS.CAPPED_OVERFLOW,
-    meterAdapter,
+    meterAdapter: meterAdapter as OverflowMeterAdapter,
     monthlyBudgetCapUsd,
     tripUsd,
     providerHardCutoffRequired: true,
@@ -344,6 +352,10 @@ export function validateFailoverPolicy(rawPolicy: unknown): FailoverPolicy {
   const finalTier = tiers.at(-1);
   if (finalTier === undefined || finalTier.kind !== TIER_KINDS.PAUSE) {
     throw new PolicyValidationError(`final tier must be kind '${TIER_KINDS.PAUSE}'`);
+  }
+  const overflowTierCount = tiers.filter((tier) => tier.kind === TIER_KINDS.CAPPED_OVERFLOW).length;
+  if (overflowTierCount > 1) {
+    throw new PolicyValidationError("tiers must declare at most 1 capped-overflow tier");
   }
 
   return Object.freeze({

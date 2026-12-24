@@ -202,11 +202,10 @@ export class UbicloudInvoiceMeter implements OverflowBudgetMeter {
         },
       });
       if (!response.ok) {
-        const detail = await response.text().catch(() => "");
         return {
           ok: false,
           errorCode: `http-${response.status}`,
-          errorMessage: `GET /project/${projectId}/invoice/current failed with HTTP ${response.status}${detail ? `: ${detail.slice(0, 200)}` : ""}`,
+          errorMessage: `Ubicloud current invoice request failed with HTTP ${response.status}.`,
         };
       }
       const payload = await response.json();
@@ -217,12 +216,12 @@ export class UbicloudInvoiceMeter implements OverflowBudgetMeter {
         spendUsd,
         source: this.adapterId,
       };
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+    } catch {
       return {
         ok: false,
         errorCode: "overflow-meter-error",
-        errorMessage: message,
+        errorMessage:
+          "Ubicloud current invoice request failed due to a network or response parse error.",
       };
     }
   }

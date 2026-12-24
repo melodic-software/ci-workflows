@@ -252,7 +252,14 @@ function resolvePrimaryMeter(options: CliRunOptions, deps?: CliDependencies): Pr
   });
 }
 
-function resolveOverflowMeter(options: CliRunOptions, deps?: CliDependencies): OverflowBudgetMeter {
+function resolveOverflowMeterForAdapter(
+  adapter: CappedOverflowTier["meterAdapter"],
+  options: CliRunOptions,
+  deps?: CliDependencies,
+): OverflowBudgetMeter | undefined {
+  if (adapter === "none") {
+    return undefined;
+  }
   if (deps?.overflowMeter !== undefined) {
     return deps.overflowMeter;
   }
@@ -340,18 +347,20 @@ function findRelevantOverflowTier(params: {
   readonly options: CliRunOptions;
 }): CappedOverflowTier | undefined {
   const { policy, runnerState, billing, options } = params;
-  if (options.targetTierId !== undefined || !billing.ok) {
+  if (options.targetTierId !== undefined || !runnerState.ok) {
     return undefined;
   }
   const primaryTier = getPrimaryTier(policy);
   const currentTier = findTierById(policy, runnerState.currentTierId) ?? primaryTier;
+  if (!billing.ok) {
+    return currentTier.kind === TIER_KINDS.CAPPED_OVERFLOW ? currentTier : undefined;
+  }
   const currentIndex = Math.max(
     policy.tiers.findIndex((tier) => tier.id === currentTier.id),
     0,
   );
   if (
     currentIndex > 0 &&
-    runnerState.ok &&
     isFromEarlierUtcMonth(runnerState.currentTierSince, options.utcNow) &&
     billing.summary.utilizationPercent < primaryTier.tripPercent
   ) {
@@ -375,9 +384,9 @@ function findRelevantOverflowTier(params: {
 async function resolveOverflowBilling(params: {
   readonly overflowTier: CappedOverflowTier | undefined;
   readonly options: CliRunOptions;
-  readonly overflowMeter: OverflowBudgetMeter;
+  readonly deps?: CliDependencies | undefined;
 }): Promise<OverflowBillingSnapshot | undefined> {
-  const { overflowTier, options, overflowMeter } = params;
+  const { overflowTier, options, deps } = params;
   if (overflowTier === undefined) {
     return undefined;
   }
@@ -397,6 +406,14 @@ async function resolveOverflowBilling(params: {
       source: "none",
     };
   }
+  const overflowMeter = resolveOverflowMeterForAdapter(overflowTier.meterAdapter, options, deps);
+  if (overflowMeter === undefined || overflowMeter.adapterId !== overflowTier.meterAdapter) {
+    return {
+      ok: false,
+      errorCode: "overflow-meter-adapter-mismatch",
+      errorMessage: `Expected overflow meter adapter '${overflowTier.meterAdapter}', got '${overflowMeter?.adapterId ?? "none"}'.`,
+    };
+  }
   return overflowMeter.readOverflowBilling(options.utcNow);
 }
 
@@ -413,9 +430,8 @@ function buildManualOverride(options: CliRunOptions): ManualOverrideRequest | un
 function computeEffectiveDryRun(options: CliRunOptions): boolean {
   const hasSimulation =
     options.simulatedSpendUsd !== undefined || options.simulatedOverflowSpendUsd !== undefined;
-  const isOrgSimulationWithoutOverride =
-    options.targetRepo === undefined && hasSimulation && options.targetTierId === undefined;
-  return options.dryRun || isOrgSimulationWithoutOverride;
+  const isOrgSimulation = options.targetRepo === undefined && hasSimulation;
+  return options.dryRun || isOrgSimulation;
 }
 
 async function runCanaryCleanup(
@@ -561,7 +577,6 @@ export async function runFailoverCli(
 
   const primaryTier = getPrimaryTier(policy);
   const primaryMeter = resolvePrimaryMeter(options, deps);
-  const overflowMeter = resolveOverflowMeter(options, deps);
   const workflowDispatcher = resolveWorkflowDispatcher(options, deps);
 
   const runnerState = await resolveCurrentRunnerState(options, primaryTier.id, variableStore);
@@ -572,7 +587,7 @@ export async function runFailoverCli(
   const overflowBilling = await resolveOverflowBilling({
     overflowTier,
     options,
-    overflowMeter,
+    deps,
   });
 
   const decision = evaluateFailoverTransition({

@@ -128,7 +128,10 @@
         "id": { "$ref": "#/$defs/tierId" },
         "displayName": { "type": "string", "minLength": 1 },
         "kind": { "const": "capped-overflow" },
-        "meterAdapter": { "type": "string", "minLength": 1 },
+        "meterAdapter": {
+          "type": "string",
+          "enum": ["ubicloud-invoice", "none"]
+        },
         "monthlyBudgetCapUsd": {
           "type": "number",
           "exclusiveMinimum": 0,

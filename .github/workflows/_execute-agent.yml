@@ -125,8 +125,8 @@ jobs:
         with:
           timeout-minutes: ${{ steps.opts.outputs.timeout-minutes }}
 
-      - name: Install subprocess isolation on hosted runners
-        if: ${{ runner.environment == 'github-hosted' }}
+      - name: Install subprocess isolation on Linux runners
+        if: ${{ runner.os == 'Linux' }}
         timeout-minutes: 10
         uses: $/.github/actions/install-subprocess-isolation
         with:

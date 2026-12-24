@@ -380,7 +380,48 @@ describe("deterministic 3-tier failover state machine", () => {
     );
   });
 
-  test("stays steady on Tier 1 with INFO alert when Layer 2 overflow token is unconfigured", () => {
+  test("Tier 0 (>= 85%) with overflow meter API error advances directly to pause with CRITICAL alert", () => {
+    const decision = evaluate(TIER_0_ID, {
+      billing: simulatedSnapshot(260),
+      overflowBilling: {
+        ok: false,
+        errorCode: "http-503",
+        errorMessage: "Ubicloud current invoice request failed with HTTP 503.",
+      },
+    });
+
+    assert.equal(decision.nextTierId, PAUSE_ID);
+    assert.equal(decision.changed, true);
+    assert.equal(decision.reason, TRANSITION_REASONS.FAIL_CLOSED_OVERFLOW_METER_ERROR);
+    const meterAlert = decision.alerts.find(
+      (alert) => alert.code === ALERT_CODES.OVERFLOW_METER_UNAVAILABLE,
+    );
+    assert.ok(meterAlert);
+    assert.equal(meterAlert.severity, ALERT_SEVERITIES.CRITICAL);
+    assert.equal(
+      decision.alerts.some((alert) => alert.code === ALERT_CODES.NON_SECRET_ROLES_PAUSED),
+      true,
+    );
+  });
+
+  test("Tier 0 (>= 85%) with unconfigured overflow meter enters Tier 1 with WARNING alert", () => {
+    const decision = evaluate(TIER_0_ID, {
+      billing: simulatedSnapshot(260),
+      overflowBilling: overflowUnconfigured(),
+    });
+
+    assert.equal(decision.nextTierId, TIER_1_ID);
+    assert.equal(decision.changed, true);
+    assert.equal(decision.reason, TRANSITION_REASONS.BUDGET_THRESHOLD_TRIPPED);
+    const unconfiguredAlert = decision.alerts.find(
+      (alert) => alert.code === ALERT_CODES.OVERFLOW_METER_UNCONFIGURED,
+    );
+    assert.ok(unconfiguredAlert);
+    assert.equal(unconfiguredAlert.severity, ALERT_SEVERITIES.WARNING);
+    assert.match(unconfiguredAlert.message, /assumed active and not verified via API/u);
+  });
+
+  test("stays steady on Tier 1 with WARNING alert when Layer 2 overflow token is unconfigured", () => {
     const decision = evaluate(TIER_1_ID, {
       billing: simulatedSnapshot(265),
       overflowBilling: overflowUnconfigured(),
@@ -391,9 +432,9 @@ describe("deterministic 3-tier failover state machine", () => {
     assert.equal(decision.failClosed, false);
     assert.equal(decision.reason, TRANSITION_REASONS.STEADY);
     assert.equal(decision.alerts.length, 1);
-    assert.equal(decision.alerts[0]?.severity, ALERT_SEVERITIES.INFO);
+    assert.equal(decision.alerts[0]?.severity, ALERT_SEVERITIES.WARNING);
     assert.equal(decision.alerts[0]?.code, ALERT_CODES.OVERFLOW_METER_UNCONFIGURED);
-    assert.match(decision.alerts[0]?.message ?? "", /Layer 1 provider-side hard cutoff/u);
+    assert.match(decision.alerts[0]?.message ?? "", /assumed active and not verified via API/u);
   });
 
   test("fails closed holding Tier 1 with WARNING alert on overflow meter API error (never reverts to GHEC)", () => {
@@ -455,6 +496,20 @@ describe("deterministic 3-tier failover state machine", () => {
     }
   });
 
+  test("holds pause and tier-1-overflow in a new UTC month when that month's spend is already over the trip", () => {
+    for (const tierId of [PAUSE_ID, TIER_1_ID]) {
+      const decision = evaluate(tierId, {
+        currentTierSince: new Date("2026-05-28T09:00:00Z"),
+        billing: simulatedSnapshot(260),
+        overflowBilling: overflowConfigured(10),
+      });
+
+      assert.equal(decision.nextTierId, tierId);
+      assert.equal(decision.changed, false);
+      assert.notEqual(decision.reason, TRANSITION_REASONS.MONTHLY_UTC_RESET);
+    }
+  });
+
   test("holds current tier mid-month when billing readout dips from lag (both Tier 1 and Pause)", () => {
     for (const tierId of [TIER_1_ID, PAUSE_ID]) {
       const held = evaluate(tierId, {
@@ -485,6 +540,30 @@ describe("deterministic 3-tier failover state machine", () => {
     assert.deepEqual(decision.patches, []);
     assert.equal(decision.alerts[0]?.code, ALERT_CODES.BILLING_API_UNAVAILABLE);
     assert.equal(decision.alerts[0]?.severity, ALERT_SEVERITIES.CRITICAL);
+  });
+
+  test("still trips Tier 1 overflow to pause at $45 during a GitHub primary billing API outage", () => {
+    const decision = evaluate(TIER_1_ID, {
+      billing: {
+        ok: false,
+        errorCode: "http-503",
+        errorMessage: "Service Unavailable",
+      },
+      overflowBilling: overflowConfigured(45),
+    });
+
+    assert.equal(decision.nextTierId, PAUSE_ID);
+    assert.equal(decision.changed, true);
+    assert.equal(decision.failClosed, false);
+    assert.equal(decision.reason, TRANSITION_REASONS.OVERFLOW_CAP_TRIPPED);
+    assert.equal(
+      decision.alerts.some((alert) => alert.code === ALERT_CODES.OVERFLOW_CAP_TRIPPED),
+      true,
+    );
+    assert.equal(
+      decision.alerts.some((alert) => alert.code === ALERT_CODES.NON_SECRET_ROLES_PAUSED),
+      true,
+    );
   });
 
   test("supports manual override and rollback without touching HOSTED_* roles", () => {

@@ -41,6 +41,19 @@ export interface ParsedTargetRepository {
 
 const HTTP_NOT_FOUND = 404;
 
+function assertSameOrganization(
+  organization: string | undefined,
+  owner: string,
+  targetRepo: string,
+): void {
+  const expectedOrg = organization?.trim() ?? "";
+  if (expectedOrg.length > 0 && owner.toLowerCase() !== expectedOrg.toLowerCase()) {
+    throw new Error(
+      `Refused cross-organization target-repo '${targetRepo}': owner '${owner}' does not match organization '${expectedOrg}'.`,
+    );
+  }
+}
+
 export function parseTargetRepository(
   organization: string | undefined,
   targetRepo: string,
@@ -49,10 +62,10 @@ export function parseTargetRepository(
   if (trimmed.length === 0) {
     throw new Error("target-repo must be a non-empty repository name");
   }
-  const parts = trimmed.split("/");
+  const parts = trimmed.split("/").map((segment) => segment.trim());
   if (parts.length === 1) {
     const owner = organization?.trim() ?? "";
-    const repo = parts[0]?.trim() ?? "";
+    const repo = parts[0] ?? "";
     if (owner.length === 0 || repo.length === 0) {
       throw new Error(
         `target-repo '${targetRepo}' requires organization when not specified as owner/repo`,
@@ -60,15 +73,12 @@ export function parseTargetRepository(
     }
     return { owner, repo };
   }
-  if (parts.length === 2) {
-    const owner = parts[0]?.trim() ?? "";
-    const repo = parts[1]?.trim() ?? "";
-    if (owner.length === 0 || repo.length === 0) {
-      throw new Error(`Invalid target-repo '${targetRepo}'; expected repo or owner/repo`);
-    }
-    return { owner, repo };
+  const [owner = "", repo = ""] = parts;
+  if (parts.length !== 2 || owner.length === 0 || repo.length === 0) {
+    throw new Error(`Invalid target-repo '${targetRepo}'; expected repo or owner/repo`);
   }
-  throw new Error(`Invalid target-repo '${targetRepo}'; expected repo or owner/repo`);
+  assertSameOrganization(organization, owner, targetRepo);
+  return { owner, repo };
 }
 
 async function readVariableAtPath(
@@ -132,26 +142,44 @@ export class OrgVariableStore implements VariableStore {
   ): Promise<number> {
     assertSpilloverOnlyPatches(patches);
     for (const patch of patches) {
-      await this.#writeOrgVariable(patch.variable, patch.nextValue);
+      await this.#patchExistingOrgRoleVariable(patch.variable, patch.nextValue);
     }
-    await this.#writeOrgVariable(ACTIVE_TIER_VARIABLE, nextTierId);
+    await this.#upsertActiveTierVariable(nextTierId);
     return patches.length;
   }
 
-  async #writeOrgVariable(variableName: string, value: string): Promise<void> {
+  async #patchExistingOrgRoleVariable(variableName: string, value: string): Promise<void> {
     const existing = await readVariableAtPath(this.#config, this.#collectionPath, variableName);
     if (existing === undefined) {
-      await requestGitHubJson(this.#config, "POST", this.#collectionPath, {
-        name: variableName,
-        value,
-        visibility: "all",
-      });
-      return;
+      throw new Error(
+        `Refused to create missing organization runner role variable '${variableName}' with broad visibility; provision it via github-iac first.`,
+      );
     }
     const encodedName = encodeURIComponent(variableName);
     await requestGitHubJson(this.#config, "PATCH", `${this.#collectionPath}/${encodedName}`, {
       name: variableName,
       value,
+    });
+  }
+
+  async #upsertActiveTierVariable(nextTierId: string): Promise<void> {
+    const existing = await readVariableAtPath(
+      this.#config,
+      this.#collectionPath,
+      ACTIVE_TIER_VARIABLE,
+    );
+    if (existing === undefined) {
+      await requestGitHubJson(this.#config, "POST", this.#collectionPath, {
+        name: ACTIVE_TIER_VARIABLE,
+        value: nextTierId,
+        visibility: "private",
+      });
+      return;
+    }
+    const encodedName = encodeURIComponent(ACTIVE_TIER_VARIABLE);
+    await requestGitHubJson(this.#config, "PATCH", `${this.#collectionPath}/${encodedName}`, {
+      name: ACTIVE_TIER_VARIABLE,
+      value: nextTierId,
     });
   }
 }
@@ -185,6 +213,27 @@ export class RepoVariableStore implements VariableStore {
   }
 
   async cleanupCanaryVariables(): Promise<readonly string[]> {
+    const activeTier = await readVariableAtPath(
+      this.#config,
+      this.#collectionPath,
+      ACTIVE_TIER_VARIABLE,
+    );
+    if (activeTier === undefined) {
+      const existingRoles: string[] = [];
+      for (const roleName of SPILLOVER_ROLE_VARIABLES) {
+        const existing = await readVariableAtPath(this.#config, this.#collectionPath, roleName);
+        if (existing !== undefined) {
+          existingRoles.push(roleName);
+        }
+      }
+      if (existingRoles.length > 0) {
+        throw new Error(
+          `Refused cleanup-canary on '${this.targetLabel}': ${ACTIVE_TIER_VARIABLE} is absent while ${existingRoles.join(", ")} exist (preserving manual repository pins).`,
+        );
+      }
+      return Object.freeze([]);
+    }
+
     const deleted: string[] = [];
     for (const variableName of CANARY_VARIABLES) {
       const encodedName = encodeURIComponent(variableName);

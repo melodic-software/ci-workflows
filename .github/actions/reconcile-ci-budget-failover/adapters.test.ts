@@ -131,8 +131,101 @@ describe("VariableStore adapters (OrgVariableStore & RepoVariableStore)", () => 
     );
   });
 
-  test("parseTargetRepository accepts bare repo or owner/repo and rejects malformed names", () => {
+  test("OrgVariableStore refuses missing RUNNER_ROLE_* and creates CI_BUDGET_ACTIVE_TIER with visibility private", async () => {
+    const postBodies: Array<Record<string, unknown>> = [];
+    const existingRoles = new Set<string>(["RUNNER_ROLE_LIGHT", "RUNNER_ROLE_BUILD"]);
+    const store = new OrgVariableStore("melodic-software", {
+      token: "org-token",
+      apiBaseUrl: "https://api.example.test",
+      fetchImpl: async (input, init) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        if (method === "GET" && url.includes("/actions/variables/")) {
+          const name = decodeURIComponent(url.split("/").at(-1) ?? "");
+          return existingRoles.has(name)
+            ? new Response(
+                JSON.stringify({ value: "ubuntu-24.04", updated_at: "2026-06-01T00:00:00Z" }),
+                {
+                  status: 200,
+                },
+              )
+            : new Response(null, { status: 404 });
+        }
+        if (method === "POST") {
+          postBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+          return new Response(null, { status: 204 });
+        }
+        return new Response(null, { status: 204 });
+      },
+    });
+
+    await assert.rejects(
+      () =>
+        store.applySpilloverPatches(
+          [{ variable: "RUNNER_ROLE_AGENT", previousValue: "", nextValue: "ubicloud-standard-2" }],
+          "tier-1-overflow",
+        ),
+      /Refused to create missing organization runner role variable 'RUNNER_ROLE_AGENT'/u,
+    );
+    assert.deepEqual(postBodies, []);
+
+    existingRoles.add("RUNNER_ROLE_AGENT");
+    await store.applySpilloverPatches(
+      [
+        {
+          variable: "RUNNER_ROLE_AGENT",
+          previousValue: "ubuntu-24.04",
+          nextValue: "ubicloud-standard-2",
+        },
+      ],
+      "tier-1-overflow",
+    );
+    assert.deepEqual(postBodies, [
+      { name: ACTIVE_TIER_VARIABLE, value: "tier-1-overflow", visibility: "private" },
+    ]);
+  });
+
+  test("RepoVariableStore.cleanupCanaryVariables refuses deleting manual pins when CI_BUDGET_ACTIVE_TIER is absent", async () => {
+    const deleteUrls: string[] = [];
+    const repoVars = new Map<string, { value: string; updated_at: string }>([
+      ["RUNNER_ROLE_LIGHT", { value: "custom-manual-pin", updated_at: "2026-06-01T00:00:00Z" }],
+    ]);
+    const store = new RepoVariableStore("melodic-software", "manual-pinned-repo", {
+      token: "org-token",
+      apiBaseUrl: "https://api.example.test",
+      fetchImpl: async (input, init) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        if (method === "DELETE") {
+          deleteUrls.push(url);
+          return new Response(null, { status: 204 });
+        }
+        const name = decodeURIComponent(url.split("/").at(-1) ?? "");
+        const found = repoVars.get(name);
+        return found
+          ? new Response(JSON.stringify(found), { status: 200 })
+          : new Response(null, { status: 404 });
+      },
+    });
+
+    await assert.rejects(
+      () => store.cleanupCanaryVariables(),
+      /CI_BUDGET_ACTIVE_TIER is absent while RUNNER_ROLE_LIGHT exist/u,
+    );
+    assert.deepEqual(deleteUrls, []);
+
+    repoVars.clear();
+    const cleanedWhenEmpty = await store.cleanupCanaryVariables();
+    assert.deepEqual(cleanedWhenEmpty, []);
+    assert.deepEqual(deleteUrls, []);
+  });
+
+  test("parseTargetRepository accepts bare repo or same-org owner/repo and rejects cross-org or malformed names", () => {
     assert.deepEqual(parseTargetRepository("melodic-software", "ci-canary"), {
+      owner: "melodic-software",
+      repo: "ci-canary",
+    });
+    assert.deepEqual(parseTargetRepository("melodic-software", "melodic-software/ci-canary"), {
       owner: "melodic-software",
       repo: "ci-canary",
     });
@@ -140,6 +233,10 @@ describe("VariableStore adapters (OrgVariableStore & RepoVariableStore)", () => 
       owner: "melodic-software",
       repo: "ci-canary",
     });
+    assert.throws(
+      () => parseTargetRepository("melodic-software", "other-org/ci-canary"),
+      /Refused cross-organization target-repo/u,
+    );
     assert.throws(() => parseTargetRepository(undefined, "ci-canary"), /requires organization/u);
     assert.throws(() => parseTargetRepository("melodic-software", "a/b/c"), /Invalid target-repo/u);
   });
@@ -365,14 +462,34 @@ describe("Primary & Overflow Budget Meters", () => {
 
     const errorMeter = new UbicloudInvoiceMeter({
       token: "ubi-secret",
-      projectId: "proj-123",
+      projectId: "proj-secret-id-999",
       apiBaseUrl: "https://api.ubicloud.test",
-      fetchImpl: async () => new Response("rate limited", { status: 429 }),
+      fetchImpl: async () => new Response("sensitive internal body", { status: 429 }),
     });
     const errorSnap = await errorMeter.readOverflowBilling(MID_MONTH_UTC);
     assert.equal(errorSnap.ok, false);
     if (!errorSnap.ok) {
       assert.equal(errorSnap.errorCode, "http-429");
+      assert.equal(errorSnap.errorMessage.includes("proj-secret-id-999"), false);
+      assert.equal(errorSnap.errorMessage.includes("sensitive internal body"), false);
+      assert.match(errorSnap.errorMessage, /HTTP 429/u);
+    }
+
+    const networkErrorMeter = new UbicloudInvoiceMeter({
+      token: "ubi-secret",
+      projectId: "proj-secret-id-999",
+      apiBaseUrl: "https://api.ubicloud.test",
+      fetchImpl: async () => {
+        throw new Error(
+          "connect ECONNREFUSED https://api.ubicloud.test/project/proj-secret-id-999",
+        );
+      },
+    });
+    const networkSnap = await networkErrorMeter.readOverflowBilling(MID_MONTH_UTC);
+    assert.equal(networkSnap.ok, false);
+    if (!networkSnap.ok) {
+      assert.equal(networkSnap.errorMessage.includes("proj-secret-id-999"), false);
+      assert.equal(networkSnap.errorMessage.includes("ubi-secret"), false);
     }
   });
 });
@@ -431,7 +548,9 @@ describe("Hollywood Principle, org simulation safety guard, and isolated canary 
 
     for (const simEnv of [
       { SIMULATED_SPEND: "270" },
+      { SIMULATED_SPEND: "270", TARGET_TIER: "tier-1-overflow" },
       { CURRENT_TIER_ID: "tier-1-overflow", SIMULATED_OVERFLOW_SPEND: "48" },
+      { SIMULATED_OVERFLOW_SPEND: "48", TARGET_TIER: "pause" },
     ]) {
       const result = await runFailoverCli(
         parseCliOptionsFromEnv({
@@ -685,5 +804,108 @@ describe("Hollywood Principle, org simulation safety guard, and isolated canary 
     assert.equal(visResult.decision.failClosed, true);
     assert.equal(visResult.appliedPatchCount, 0);
     assert.match(visResult.decision.alerts[0]?.message ?? "", /unknown-repository-visibility/u);
+  });
+
+  test("CLI still enforces overflow cap during primary billing outage, fails closed on meter mismatch, and holds over-trip month rollover", async () => {
+    let overflowQueries = 0;
+    const outageResult = await runFailoverCli(
+      parseCliOptionsFromEnv({
+        DRY_RUN: "true",
+        ORGANIZATION_NAME: "melodic-software",
+        UTC_NOW: MID_MONTH_UTC.toISOString(),
+      }),
+      {
+        variableStore: {
+          scope: "organization",
+          targetLabel: "melodic-software",
+          async readRunnerState() {
+            return {
+              activeTierId: "tier-1-overflow",
+              activeTierSince: new Date("2026-06-10T00:00:00Z"),
+              roleValues: {},
+            };
+          },
+          async applySpilloverPatches() {
+            return 3;
+          },
+        },
+        primaryMeter: {
+          async readPrimaryBilling() {
+            return { ok: false, errorCode: "http-503", errorMessage: "GitHub billing down" };
+          },
+        },
+        overflowMeter: {
+          adapterId: "ubicloud-invoice",
+          async readOverflowBilling() {
+            overflowQueries += 1;
+            return { ok: true, configured: true, spendUsd: 45, source: "ubicloud-invoice" };
+          },
+        },
+      },
+    );
+    assert.equal(overflowQueries, 1);
+    assert.equal(outageResult.decision.nextTierId, "pause");
+    assert.equal(outageResult.decision.reason, TRANSITION_REASONS.OVERFLOW_CAP_TRIPPED);
+
+    let mismatchedCalled = 0;
+    const mismatchResult = await runFailoverCli(
+      parseCliOptionsFromEnv({
+        DRY_RUN: "true",
+        SIMULATED_SPEND: "260",
+        UTC_NOW: MID_MONTH_UTC.toISOString(),
+      }),
+      {
+        overflowMeter: {
+          adapterId: "wrong-adapter",
+          async readOverflowBilling() {
+            mismatchedCalled += 1;
+            return { ok: true, configured: true, spendUsd: 0, source: "wrong-adapter" };
+          },
+        },
+      },
+    );
+    assert.equal(mismatchedCalled, 0);
+    assert.equal(mismatchResult.decision.nextTierId, "pause");
+    assert.equal(
+      mismatchResult.decision.reason,
+      TRANSITION_REASONS.FAIL_CLOSED_OVERFLOW_METER_ERROR,
+    );
+
+    const overTripRollover = await runFailoverCli(
+      parseCliOptionsFromEnv({
+        DRY_RUN: "false",
+        ORGANIZATION_NAME: "melodic-software",
+        UTC_NOW: "2026-07-02T06:00:00Z",
+      }),
+      {
+        variableStore: {
+          scope: "organization",
+          targetLabel: "melodic-software",
+          async readRunnerState() {
+            return {
+              activeTierId: "pause",
+              activeTierSince: new Date("2026-06-28T09:00:00Z"),
+              roleValues: {
+                RUNNER_ROLE_LIGHT: "ci-budget-paused",
+                RUNNER_ROLE_BUILD: "ci-budget-paused",
+                RUNNER_ROLE_AGENT: "ci-budget-paused",
+              },
+            };
+          },
+          async applySpilloverPatches() {
+            throw new Error("must not reset to Tier 0 when new month spend already exceeds trip");
+          },
+        },
+        primaryMeter: {
+          async readPrimaryBilling(policy, utcNow) {
+            return { ok: true, summary: buildSimulatedBillingSummary(260, policy, utcNow) };
+          },
+        },
+      },
+    );
+    assert.equal(overTripRollover.decision.nextTierId, "pause");
+    assert.equal(overTripRollover.decision.changed, false);
+    assert.notEqual(overTripRollover.decision.reason, TRANSITION_REASONS.MONTHLY_UTC_RESET);
+    assert.equal(overTripRollover.appliedPatchCount, 0);
   });
 });

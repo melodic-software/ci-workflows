@@ -41,7 +41,7 @@ on:
   workflow_call:
     inputs:
       dry-run:
-        description: Evaluate transitions without mutating runner role variables.
+        description: Evaluate transitions without mutating runner role variables (melodic-software/github-iac is the single designated org-scope caller).
         type: boolean
         required: false
         default: true
@@ -66,7 +66,7 @@ on:
         required: false
         default: ''
       target-repo:
-        description: Optional repository name for isolated canary drills using repository variables.
+        description: Optional repository name for isolated canary drills using repository variables (omit only from designated org-scope caller melodic-software/github-iac).
         type: string
         required: false
         default: ''
@@ -77,13 +77,16 @@ on:
         default: false
     secrets:
       CI_BUDGET_FAILOVER_TOKEN:
-        description: Organization-scoped GitHub token for runner role variable updates and repository reads.
+        description: Organization-scoped GitHub token for runner role variable updates and repository reads (org-scope writes restricted to melodic-software/github-iac).
         required: false
       CI_BUDGET_BILLING_TOKEN:
         description: Optional enterprise- or org-scoped GitHub token for Actions billing usage reads.
         required: false
       UBICLOUD_API_TOKEN:
         description: Optional Ubicloud API token for Layer 2 current invoice metering.
+        required: false
+      UBICLOUD_PROJECT_ID:
+        description: Optional Ubicloud project identifier for Layer 2 current invoice metering (stored as secret for log masking).
         required: false
 
 permissions: {}
@@ -110,7 +113,7 @@ jobs:
           OVERRIDE_REASON: ${{ inputs.override-reason }}
           TARGET_REPO: ${{ inputs.target-repo }}
           CLEANUP_CANARY: ${{ inputs.cleanup-canary && 'true' || 'false' }}
-          OVERFLOW_METER_PROJECT_ID: ${{ vars.UBICLOUD_PROJECT_ID }}
+          OVERFLOW_METER_PROJECT_ID: ${{ secrets.UBICLOUD_PROJECT_ID }}
         with:
           dry-run: ${{ inputs.dry-run && 'true' || 'false' }}
           target-tier: ${{ inputs.target-tier }}

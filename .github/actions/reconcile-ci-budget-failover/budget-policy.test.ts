@@ -119,6 +119,7 @@ describe("budget failover policy invariants", () => {
       [{ ...baseOverflow, monthlyBudgetCapUsd: 0 }, /monthlyBudgetCapUsd/u],
       [{ ...baseOverflow, tripUsd: 50 }, /tripUsd/u],
       [{ ...baseOverflow, tripUsd: 60 }, /tripUsd/u],
+      [{ ...baseOverflow, meterAdapter: "aws-cur" }, /meterAdapter/u],
       [{ ...baseOverflow, trustBoundary: "full-org-secrets" }, /trustBoundary/u],
       [
         {
@@ -148,6 +149,17 @@ describe("budget failover policy invariants", () => {
       assert.throws(() => validateFailoverPolicy(raw), PolicyValidationError);
       assert.throws(() => validateFailoverPolicy(raw), expectedMessage);
     }
+
+    const withTwoOverflows = readRawDefaultPolicy();
+    withTwoOverflows.tiers.splice(2, 0, {
+      ...baseOverflow,
+      id: "tier-2-overflow",
+      displayName: "Second Overflow",
+    });
+    assert.throws(
+      () => validateFailoverPolicy(withTwoOverflows),
+      /at most 1 capped-overflow tier/u,
+    );
   });
 
   test("RUNNER_ROLE_HOSTED_* can never appear in roleTargets or patches", () => {

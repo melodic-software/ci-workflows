@@ -32,6 +32,10 @@ export const OVERFLOW_TRUST_BOUNDARIES = [
 
 export type OverflowTrustBoundary = (typeof OVERFLOW_TRUST_BOUNDARIES)[number];
 
+export const OVERFLOW_METER_ADAPTERS = ["ubicloud-invoice", "none"] as const;
+
+export type OverflowMeterAdapter = (typeof OVERFLOW_METER_ADAPTERS)[number];
+
 export const TRANSITION_REASONS = {
   STEADY: "steady",
   BUDGET_THRESHOLD_TRIPPED: "budget-threshold-tripped",
@@ -99,7 +103,7 @@ export interface PrimaryBudgetTier extends BaseTierDefinition {
 
 export interface CappedOverflowTier extends BaseTierDefinition {
   readonly kind: typeof TIER_KINDS.CAPPED_OVERFLOW;
-  readonly meterAdapter: string;
+  readonly meterAdapter: OverflowMeterAdapter;
   readonly monthlyBudgetCapUsd: number;
   readonly tripUsd: number;
   readonly providerHardCutoffRequired: true;
