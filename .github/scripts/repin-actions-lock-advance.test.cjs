@@ -29,7 +29,6 @@ const {
   UNREADABLE,
   POLICY,
 } = require("./repin-actions-lock-fixtures.cjs");
-const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 test("a moved ci-workflows main advances while a moved third-party tag keeps its commit", (t) => {
   const result = advance(t);
@@ -585,64 +584,6 @@ test("a synced workflow that adds a movable third-party action leaves the lock a
     managedWorkflows: [review],
   });
   assertBlocked(result, /updating the changed workflows changed more than their entries/u);
-});
-
-test("a synced workflow that adds a commit only a fork has leaves the lock as it was", () => {
-  const review = ".github/workflows/on-review.yml";
-  const before = renderLock({
-    ...COMMITTED,
-    workflows: { ...COMMITTED.workflows, [review]: [CHECKOUT] },
-  });
-  const dir = makeTemporaryDirectory("relock-fork-commit-");
-  const lock = path.join(dir, LOCK);
-  const output = path.join(dir, "output");
-  const calls = path.join(dir, "calls.log");
-  const tool = path.join(dir, "gh-actions-lock");
-  const refusal = (category) =>
-    JSON.stringify({
-      findings: [{ category, severity: "error", workflow: review }],
-    });
-  fs.mkdirSync(path.dirname(lock), { recursive: true });
-  fs.writeFileSync(lock, before);
-  fs.writeFileSync(
-    path.join(dir, review),
-    `jobs:\n  a:\n    steps:\n      - uses: actions/checkout@${NEW}\n`,
-  );
-  fs.writeFileSync(
-    tool,
-    `#!/usr/bin/env bash
-printf '%s\\n' "$1" >>'${calls}'
-case $1 in
-  --verify-local) echo '${refusal("not-pinned")}' ;;
-  *) echo '${refusal("unreachable-pin")}' ;;
-esac
-exit 1
-`,
-    { mode: 0o755 },
-  );
-  const result = spawnSync(
-    "bash",
-    [path.join(__dirname, "..", "actions", "repin-actions-lock", "relock.sh")],
-    {
-      cwd: dir,
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        GITHUB_OUTPUT: output,
-        RUNNER_TEMP: makeTemporaryDirectory("relock-scratch-"),
-        RELOCK_LOCK_BIN: tool,
-        RELOCK_ADVANCE_OWN: "false",
-        RELOCK_MANAGED_WORKFLOWS: review,
-        RELOCK_OFFICIAL_POLICY: "",
-        RELOCK_RETIRED_WORKFLOWS: "",
-      },
-    },
-  );
-  assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, /could not update the changed workflows in the lock/u);
-  assert.equal(fs.readFileSync(calls, "utf8"), "--verify-local\n--no-narrow\n");
-  assert.equal(fs.readFileSync(lock, "utf8"), before);
-  assert.equal(fs.readFileSync(output, "utf8"), "changed=false\nfailure-classes=untrusted-tag\n");
 });
 
 test("a workflow that the sync does not manage and that left its lock entry blocks the advance", (t) => {

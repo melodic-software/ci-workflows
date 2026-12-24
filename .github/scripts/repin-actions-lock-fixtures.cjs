@@ -90,7 +90,7 @@ function simulateGhActionsLock() {
   }
   const findings = [
     ...Object.entries(rewritten)
-      .filter(([key]) => reached.has(key) && dependencies[key])
+      .filter(([key]) => reached.has(key))
       .map(([dependency, category]) => ({
         category,
         severity: "error",

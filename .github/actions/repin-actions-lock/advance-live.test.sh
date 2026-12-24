@@ -12,6 +12,7 @@ old_checkout=9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
 old_ci_workflows=362bca100c357543d1176d7d495dc30bba4eb842
 old_cache=5a3ec84eff668545956fd18022155c47e93e2684
 old_fetch_metadata=dbb049abf0d677abbd7f7eee0375145b417fdd34
+fork_checkout=ab52a6e5d54e392542cac8da79f0e58efff57687
 
 fail() {
   printf 'FAIL: %s\n' "$*" >&2
@@ -126,7 +127,7 @@ advance() {
     RELOCK_VERSION="$(yq '.runs.steps[0].env.RELOCK_VERSION' "$script_dir/action.yml")" \
     RELOCK_SHA256="$(yq '.runs.steps[0].env.RELOCK_SHA256' "$script_dir/action.yml")" \
     RELOCK_SHA256_ARM64="$(yq '.runs.steps[0].env.RELOCK_SHA256_ARM64' "$script_dir/action.yml")" \
-    RELOCK_OFFICIAL_POLICY="$tmp/policy.json" \
+    RELOCK_OFFICIAL_POLICY="${RELOCK_OFFICIAL_POLICY-$tmp/policy.json}" \
     RELOCK_MANAGED_WORKFLOWS="${1:-}" \
     RUNNER_TEMP="$tmp" GITHUB_PATH="$tmp/path" GITHUB_OUTPUT="$tmp/output" \
     RUNNER_OS="${RUNNER_OS:-Linux}" RUNNER_ARCH="${RUNNER_ARCH:-X64}" \
@@ -185,3 +186,15 @@ expect_output changed=true ci-workflows-advanced=true failure-classes=untrusted-
 diff <(sed "s/$old_ci_workflows/$(locked_ci_workflows)/" "$tmp/off-tag") "$lock" ||
   fail "only ci-workflows may move while actions/checkout's locked commit is off its tag"
 echo "actions/checkout@v7 stayed at $other_branch, outside the tag's history, while ci-workflows advanced"
+
+[[ "$(gh api "repos/actions/checkout/compare/main...$fork_checkout" --jq .status)" == diverged ]] ||
+  fail "$fork_checkout must be a commit outside actions/checkout's main"
+sed -i "s/actions\/checkout@v7/actions\/checkout@$fork_checkout/" .github/workflows/locked.yml
+cp -- "$tmp/before" "$lock"
+! RELOCK_ADVANCE_OWN=false RELOCK_OFFICIAL_POLICY='' \
+  advance .github/workflows/locked.yml 2>"$tmp/errors" || fail "a commit only a fork has must fail the step"
+grep -q "could not update the changed workflows in the lock" "$tmp/errors" ||
+  fail "the relock call did not refuse a commit only a fork has"
+expect_output changed=false failure-classes=untrusted-tag
+cmp -- "$tmp/before" "$lock" || fail "a commit only a fork has must leave the lock unchanged"
+echo "locked.yml's change to actions/checkout@$fork_checkout, which only a fork has, was refused and the lock stayed"
