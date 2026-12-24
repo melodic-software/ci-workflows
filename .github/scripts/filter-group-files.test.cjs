@@ -63,7 +63,7 @@ function patternsOf(group, filters) {
   return block?.slice(block.indexOf("\n") + 1) ?? "";
 }
 
-function detectChanges(changedFile, filters) {
+function detectChanges(changedFile, filters, eventName = "pull_request") {
   const directory = makeTemporaryDirectory("filter-group-files-");
   const list = path.join(directory, "files");
   const output = path.join(directory, "output");
@@ -71,7 +71,7 @@ function detectChanges(changedFile, filters) {
   execFileSync("bash", [path.join(repositoryRoot, ".github/actions/detect-changes/match.sh")], {
     env: {
       PATH: process.env.PATH,
-      EVENT_NAME: "pull_request",
+      EVENT_NAME: eventName,
       FILTERS: filters,
       FILES_LIST_PATH: list,
       GITHUB_OUTPUT: output,
@@ -182,5 +182,33 @@ test("a Lua file in any folder starts the contract tests", () => {
     for (const condition of [jobs["test-contracts"].if, scopeOutputs["test-contracts"]]) {
       assert.equal(evaluate(condition, { needs }), starts, `${file}: ${condition}`);
     }
+  }
+});
+
+test("the live lock test runs for a changed action and every day, not in the merge queue", () => {
+  const contractsWorkflow = ".github/workflows/_pr-test-contracts.yml";
+  const action = ".github/actions/repin-actions-lock";
+  const liveTest = parseWorkflow(read(contractsWorkflow))
+    .jobs["test-contracts"].steps.flatMap((step) => step.parallel ?? [step])
+    .find(({ run }) => run === `bash ${action}/advance-live.test.sh`);
+  for (const [eventName, changedFile, runs] of [
+    ["pull_request", `${action}/relock.sh`, true],
+    ["pull_request", "docs/automation-policy.md", false],
+    ["schedule", "", true],
+    ["merge_group", `${action}/relock.sh`, false],
+  ]) {
+    const outputs = detectChanges(changedFile, jobFilters, eventName);
+    const isJobStarted = evaluate(jobs["test-contracts"].if, {
+      needs: { "detect-changes": { outputs } },
+    });
+    const isStepStarted = evaluate(liveTest.if, {
+      github: { event_name: eventName },
+      inputs: outputs,
+    });
+    assert.equal(
+      isJobStarted && isStepStarted,
+      runs,
+      `${contractsWorkflow} ${runs ? "skips" : "runs"} the live lock test on ${eventName} with the changed file "${changedFile}". It reads tags that move on GitHub, so it must run when ${action} changes and in the daily run, where a moved tag stops no merge. Fix: correct the \`if\` of the step that runs advance-live.test.sh, or the repin-actions-lock group in ${gate}. Not a fix: changing this table or removing the live test.`,
+    );
   }
 });
