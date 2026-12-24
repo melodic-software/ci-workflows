@@ -57,6 +57,15 @@ test("writes the changed paths NUL-separated, both paths of a rename included", 
   assert.equal(fs.readFileSync(file, "utf8"), "a.txt\0docs/new.md\0REVIEW.md\0");
 });
 
+test("lists a deleted file and the old name of a renamed one as removed", async () => {
+  const { dir } = await write([
+    { filename: "a.txt", status: "modified" },
+    { filename: "gone.txt", status: "removed" },
+    { filename: "new.md", previous_filename: "old.md", status: "renamed" },
+  ]);
+  assert.equal(fs.readFileSync(path.join(dir, "removed-pr-12"), "utf8"), "gone.txt\0old.md\0");
+});
+
 test("an empty diff writes an empty list, not a fallback", async () => {
   const { file } = await write([]);
   assert.notEqual(file, "");

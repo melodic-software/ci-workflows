@@ -89,7 +89,6 @@ jobs:
               **/action.yaml
             selector-contract:
               .github/**
-              .lefthook/**
               .node-version
               .npmrc
               automation.json
@@ -111,12 +110,15 @@ jobs:
               .github/actions/_shared/workflow-command.*
               .github/actions/download-standards/**
               .github/workflows/pr-audit-workflows.yml
+              .github/workflows/run-checks.yml
+              .github/actions/resolve-run-checks-options/**
             lua:
               .github/workflows/pr-require-checks.yml
               .github/workflows/_pr-test-contracts.yml
               .github/actions/_shared/**
               .github/actions/check-lua/**
               .github/actions/download-standards/**
+              .github/actions/setup-api-budget/api-budget.bash
               **/*.lua
             actionlint-pin:
               .github/actions/actionlint/action.yml
@@ -143,6 +145,7 @@ jobs:
               .github/actions/install-golangci-lint/**
               .github/actions/run-go-checks/**
               .github/actions/run-govulncheck/**
+              .github/actions/setup-api-budget/api-budget.bash
               .github/actions/validate-go-paths/**
               fixtures/go/**
               **/*.go
@@ -166,13 +169,11 @@ jobs:
     uses: $/.github/workflows/run-checks.yml
     with:
       run-zizmor: true
-      options-json: '{"zizmor-paths":".github","knip-mode":"auto"}'
+      options-json: '{"zizmor-paths":".github"}'
       filters: |
         markdown:
           .github/**
         ruff:
-          .github/**
-        vulture:
           .github/**
         knip:
           .github/**

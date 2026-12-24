@@ -1,8 +1,3 @@
-/**
- * Download and fail-closed validate the triage-investigation handoff artifact
- * emitted by a completed work-triage `workflow_run`.
- */
-
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -79,9 +74,7 @@ export function extractFileFromZipBuffer(zipBuffer, targetFilename) {
 
     const entryEnd = cursor + 46 + nameLen + extraLen + commentLen;
     if (entryEnd > centralOffset + centralSize) return null;
-    const entryName = buf
-      .subarray(cursor + 46, cursor + 46 + nameLen)
-      .toString("utf8");
+    const entryName = buf.subarray(cursor + 46, cursor + 46 + nameLen).toString("utf8");
     cursor = entryEnd;
 
     if (!isSafeEntryMatch(entryName, targetFilename)) continue;
@@ -118,13 +111,7 @@ function githubHeaders(token) {
   };
 }
 
-async function downloadArtifactZip({
-  apiUrl,
-  repository,
-  artifactId,
-  token,
-  fetchImpl,
-}) {
+async function downloadArtifactZip({ apiUrl, repository, artifactId, token, fetchImpl }) {
   const zipUrl = `${apiUrl}/repos/${repository}/actions/artifacts/${artifactId}/zip`;
   const firstRes = await fetchImpl(zipUrl, {
     method: "GET",
@@ -136,9 +123,7 @@ async function downloadArtifactZip({
   if (firstRes.status >= 300 && firstRes.status < 400) {
     const location = firstRes.headers.get("location");
     if (!location) {
-      throw new Error(
-        `Artifact zip redirect missing location header (${firstRes.status})`,
-      );
+      throw new Error(`Artifact zip redirect missing location header (${firstRes.status})`);
     }
     const blobRes = await fetchImpl(location, {
       method: "GET",
@@ -186,10 +171,7 @@ export async function resolveHandoffFromRun({
     return reject("missing-github-token");
   }
 
-  const baseApiUrl = String(apiUrl || "https://api.github.com").replace(
-    /\/+$/u,
-    "",
-  );
+  const baseApiUrl = String(apiUrl || "https://api.github.com").replace(/\/+$/u, "");
   const listUrl = `${baseApiUrl}/repos/${cleanRepo}/actions/runs/${cleanRunId}/artifacts?name=${encodeURIComponent(artifactName)}&per_page=10`;
   const listRes = await fetchImpl(listUrl, {
     method: "GET",
@@ -200,9 +182,7 @@ export async function resolveHandoffFromRun({
     return reject("handoff-artifact-missing");
   }
   if (!listRes.ok) {
-    throw new Error(
-      `Failed to list artifacts for run ${cleanRunId} (${listRes.status})`,
-    );
+    throw new Error(`Failed to list artifacts for run ${cleanRunId} (${listRes.status})`);
   }
 
   const body = await listRes.json();
@@ -249,19 +229,14 @@ export async function resolveHandoffFromRun({
         ? "needs-research"
         : "";
   if (!commandLabel) {
-    return reject(
-      `handoff-non-investigation-action:${resolved.payload.nextAction}`,
-    );
+    return reject(`handoff-non-investigation-action:${resolved.payload.nextAction}`);
   }
   return Object.freeze({
     shouldInvoke: true,
     reason: "handoff-validated",
     issueNumber: String(resolved.payload.workItemRef.id),
     commandLabel,
-    traceparent:
-      typeof parsedPayload.traceparent === "string"
-        ? parsedPayload.traceparent
-        : "",
+    traceparent: typeof parsedPayload.traceparent === "string" ? parsedPayload.traceparent : "",
   });
 }
 
@@ -281,21 +256,13 @@ async function main() {
     runConclusion: process.env.HANDOFF_RUN_CONCLUSION,
     repository: process.env.HANDOFF_REPOSITORY,
     token: process.env.HANDOFF_GITHUB_TOKEN,
-    artifactName:
-      process.env.HANDOFF_ARTIFACT_NAME || DEFAULT_HANDOFF_ARTIFACT_NAME,
-    targetFilename:
-      process.env.HANDOFF_TARGET_FILENAME || DEFAULT_HANDOFF_FILENAME,
+    artifactName: process.env.HANDOFF_ARTIFACT_NAME || DEFAULT_HANDOFF_ARTIFACT_NAME,
+    targetFilename: process.env.HANDOFF_TARGET_FILENAME || DEFAULT_HANDOFF_FILENAME,
     apiUrl: process.env.HANDOFF_API_URL || "https://api.github.com",
   });
   writeDecision(decision);
-  console.log(
-    JSON.stringify({
-      shouldInvoke: decision.shouldInvoke,
-      issueNumber: decision.issueNumber,
-      commandLabel: decision.commandLabel,
-      reason: decision.reason,
-    }),
-  );
+  const { shouldInvoke, issueNumber, commandLabel, reason } = decision;
+  process.stdout.write(`${JSON.stringify({ shouldInvoke, issueNumber, commandLabel, reason })}\n`);
 }
 
 if (
@@ -304,7 +271,7 @@ if (
 ) {
   main().catch((error) => {
     writeDecision(reject("artifact-fetch-failed"));
-    console.error(error instanceof Error ? error.message : String(error));
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;
   });
 }

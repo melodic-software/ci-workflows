@@ -4,20 +4,20 @@ import {
 } from "./codeql-pr-contract-parsers.ts";
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
 import { MUTATION_KEYS, parseMutationTestingConfig } from "./extension-stage-parsers.ts";
+import { acceptsList, readEnumList, readOptionalStringArray } from "./list-readers.ts";
 import { parseRunChecksConfig } from "./run-checks-parsers.ts";
 import { parseStaticAnalysisChecksConfig } from "./static-analysis-parsers.ts";
 import type { Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
+  acceptsObject,
   DEFAULT_THEN_APPLIES,
   isPlainObject,
   KEBAB_CASE,
   NON_EMPTY_TEXT,
-  readEnumList,
   readEnumValue,
   readOptionalBoolean,
   readOptionalEnumValue,
   readOptionalString,
-  readOptionalStringArray,
   readRequiredText,
   rejectUnknownKeys,
 } from "./validators.ts";
@@ -69,7 +69,6 @@ const AGENT_TOOL_SPEC = {
     "golangci-lint",
     "osv-scanner",
     "knip",
-    "vulture",
     "actionlint",
     "zizmor",
     "gitleaks",
@@ -79,6 +78,7 @@ const AGENT_TOOL_SPEC = {
     "tombi",
   ],
   label: "tool for agent runs",
+  otherFix: "delete the entry if agent runs do not need it",
   notAFix: "switching a check on or off here, because this list only names what agent runs install",
 };
 const MUTATION_CHECK_KEYS: ReadonlySet<string> = new Set(MUTATION_KEYS);
@@ -89,7 +89,7 @@ const TELEMETRY_KEYS: ReadonlySet<string> = new Set(["otel", "stepSummary", "sin
 const PIPELINE_KEYS: ReadonlySet<string> = new Set(["executionMode", "stageOrder"]);
 const BOT_LOGIN = {
   pattern: /^[A-Za-z0-9][A-Za-z0-9-]{0,63}(?:\[bot\])?$/u,
-  description: 'the login of a bot, with or without "[bot]" at its end',
+  description: "the login of a bot, such as renovate or renovate[bot]",
 };
 const EXECUTION_MODE_SPEC = {
   allowed: ["parallel", "sync"] as const,
@@ -120,14 +120,7 @@ function parseCustomChecks(
   if (raw === undefined) {
     return [];
   }
-  if (!Array.isArray(raw)) {
-    rejections.push({
-      path: "checks.customChecks",
-      message: "Expected array of custom check objects",
-      code: "invalid-array",
-    });
-    return [];
-  }
+  if (!acceptsList(raw, "checks.customChecks", "custom checks", rejections)) return [];
   const parsed: {
     readonly id: string;
     readonly command: string;
@@ -137,14 +130,7 @@ function parseCustomChecks(
   for (let index = 0; index < raw.length; index += 1) {
     const entry = raw[index];
     const path = `checks.customChecks[${index}]`;
-    if (!isPlainObject(entry)) {
-      rejections.push({
-        path,
-        message: "Expected object",
-        code: "invalid-object",
-      });
-      continue;
-    }
+    if (!acceptsObject(entry, path, "custom check", rejections)) continue;
     rejectUnknownKeys(entry, CUSTOM_CHECK_KEYS, path, rejections, "custom check property");
     const id = readRequiredText(entry.id, `${path}.id`, KEBAB_CASE, REQUIRED_SETTING, rejections);
     const command = readRequiredText(
@@ -180,14 +166,8 @@ function parseStatefulVerification(
   if (raw === undefined) {
     return undefined;
   }
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "checks.statefulVerification",
-      message: "Expected statefulVerification object",
-      code: "invalid-object",
-    });
+  if (!acceptsObject(raw, "checks.statefulVerification", "statefulVerification", rejections))
     return undefined;
-  }
   rejectUnknownKeys(
     raw,
     STATEFUL_VERIFICATION_KEYS,
@@ -225,14 +205,7 @@ export function parseChecksConfig(
   if (raw === undefined) {
     return defaults;
   }
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "checks",
-      message: "Expected checks to be an object",
-      code: "invalid-object",
-    });
-    return defaults;
-  }
+  if (!acceptsObject(raw, "checks", "checks", rejections)) return defaults;
   rejectUnknownKeys(raw, CHECKS_KEYS, "checks", rejections, "checks property");
   const languages =
     readEnumList(raw.languages, "checks.languages", LANGUAGE_SPEC, rejections) ??
@@ -289,14 +262,7 @@ export function parseReviewersConfig(
   if (raw === undefined) {
     return defaults;
   }
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "reviewers",
-      message: "Expected reviewers to be an object",
-      code: "invalid-object",
-    });
-    return defaults;
-  }
+  if (!acceptsObject(raw, "reviewers", "reviewers", rejections)) return defaults;
   rejectUnknownKeys(raw, REVIEWERS_KEYS, "reviewers", rejections, "reviewers property");
   const trustedBots =
     readOptionalStringArray(raw, "trustedBots", "reviewers", rejections, { item: BOT_LOGIN }) ??
@@ -312,14 +278,7 @@ export function parseTelemetryConfig(
   if (raw === undefined) {
     return defaults;
   }
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "telemetry",
-      message: "Expected telemetry to be an object",
-      code: "invalid-object",
-    });
-    return defaults;
-  }
+  if (!acceptsObject(raw, "telemetry", "telemetry", rejections)) return defaults;
   rejectUnknownKeys(raw, TELEMETRY_KEYS, "telemetry", rejections, "telemetry property");
   const otel = readOptionalBoolean(raw, "otel", "telemetry", rejections) ?? defaults.otel;
   const stepSummary =
@@ -338,14 +297,7 @@ export function parsePipelineConfig(
   if (raw === undefined) {
     return defaults;
   }
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "pipeline",
-      message: "Expected pipeline to be an object",
-      code: "invalid-object",
-    });
-    return defaults;
-  }
+  if (!acceptsObject(raw, "pipeline", "pipeline", rejections)) return defaults;
   rejectUnknownKeys(raw, PIPELINE_KEYS, "pipeline", rejections, "pipeline property");
   const executionMode =
     readOptionalEnumValue(

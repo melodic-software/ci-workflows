@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-GITHUB_ACTION_PATH="${GITHUB_ACTION_PATH:-}"
 GITHUB_STEP_SUMMARY="${GITHUB_STEP_SUMMARY:-}"
 GITHUB_OUTPUT="${GITHUB_OUTPUT:-}"
 TOKENS="${TOKENS:-}"
@@ -9,8 +8,8 @@ RESPONSES="${RESPONSES:-}"
 OUTSIDE="${OUTSIDE:-}"
 EMIT_CALLS_OUTPUT="${EMIT_CALLS_OUTPUT:-false}"
 
-# shellcheck source=/dev/null
-. "$GITHUB_ACTION_PATH/api-budget.bash" || exit 0
+# shellcheck source=../setup-api-budget/api-budget.bash
+. "$(dirname -- "${BASH_SOURCE[0]}")/../setup-api-budget/api-budget.bash" || exit 0
 
 append_summary() {
   [[ -n $1 && -n $GITHUB_STEP_SUMMARY && ! -d $GITHUB_STEP_SUMMARY ]] || return 0

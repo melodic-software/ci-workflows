@@ -343,6 +343,14 @@ test("a file name with a line break cannot start a workflow command", (t) => {
   assert.doesNotMatch(`${stdout}\n${stderr}`, /^::error::/mu);
 });
 
+test("a file name cannot start a workflow command in the middle of a line", (t) => {
+  const workspace = usePullRequest(t, { head: { "a ##[error]x.mjs": OVER_SHARED_LIMIT } });
+  const { status, stdout, stderr } = runAction(t, workspace);
+  assert.equal(status, 1);
+  assert.match(stderr, /^\[error\] a ## \[error\]x\.mjs:1: \[max-params\] /u);
+  assert.doesNotMatch(`${stdout}\n${stderr}`, /##\[/u);
+});
+
 test("a mode that does not exist fails the check", (t) => {
   const { status, stderr, outputs } = runAction(t, usePullRequest(t, {}), {
     POLICY_RATCHETS_MODE: "off",

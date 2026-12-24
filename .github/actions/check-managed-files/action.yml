@@ -1,9 +1,11 @@
 name: Check Managed Files
 description: >-
   Fail when a PR hand-edits files managed by melodic-software/standards'
-  sync-manifest (ci-workflows#208), or when a sync target stops naming
-  melodic-software/standards as the `standards_repository` in its
-  source-control.yaml, the line that makes the shared policy apply. A
+  sync-manifest (ci-workflows#208), puts a file of its own beside synced issue
+  forms in .github/ISSUE_TEMPLATE, or when a sync target stops naming
+  melodic-software/standards via `conventions.standardsRepository` in
+  `automation.json` (or legacy `standards_repository` in
+  `source-control.yaml`), the link that makes the shared policy apply. A
   standards-sync PR is instead verified to hold exactly what sync-manifest
   apply produces at the standards commit named in the message of its
   App-authored, GitHub-signed commit, plus at most an advance of its locked ci-workflows commit and of official actions'
@@ -122,6 +124,7 @@ runs:
         sparse-checkout: |
           /AGENTS.md
           /CLAUDE.md
+          /automation.json
           source-control.yaml
         sparse-checkout-cone-mode: false
         persist-credentials: false

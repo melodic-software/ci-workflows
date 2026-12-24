@@ -148,6 +148,11 @@ jobs:
         env:
           REAL_STANDARDS_ROOT: ${{ steps.comment-policy-standards.outputs.path }}
         run: bash .github/actions/check-max-file-lines/enforcement.test.sh
+      - name: Test that shell files are found by the rule of standards
+        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+        env:
+          REAL_STANDARDS_ROOT: ${{ steps.comment-policy-standards.outputs.path }}
+        run: bash .github/actions/_shared/shell-files.test.sh
       - name: Download standards for zizmor config
         id: zizmor-standards
         if: ${{ !contains(inputs.skipped, ',zizmor-fleet,') }}
@@ -205,9 +210,6 @@ jobs:
             env:
               ZIZMOR: ${{ steps.zizmor.outputs.zizmor-path }}
             run: npm run test:actions
-          - name: Test git hooks
-            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
-            run: npm run test:hooks
           - name: Test shell scripts
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: npm run test:shell

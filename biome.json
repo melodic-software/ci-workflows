@@ -8,7 +8,6 @@
       ".github/actions/**/*.cjs",
       ".github/actions/**/*.mjs",
       ".github/actions/**/*.ts",
-      ".lefthook/**/*.mjs",
       "packages/automation-core/**/*.mjs",
       "packages/automation-core/**/*.mts",
       "packages/automation-core/**/*.ts",

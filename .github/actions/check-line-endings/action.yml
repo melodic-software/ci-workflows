@@ -3,7 +3,8 @@ description: >-
   Read-only detection of index-level line-ending drift: inspects tracked files
   via `git ls-files --eol` and fails when a text file (`text`, `text=auto`,
   or any `eol=`) has a CRLF or mixed blob in the index, which
-  `git add --renormalize` would rewrite, without mutating the git index.
+  `git add --renormalize` would rewrite, without mutating the git index. Also
+  fails when no tracked .gitattributes marks any tracked file as text.
 
 inputs:
   paths:

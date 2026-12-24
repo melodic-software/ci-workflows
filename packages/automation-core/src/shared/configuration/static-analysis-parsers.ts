@@ -8,6 +8,7 @@ import type {
 import { parseCheckOffReason } from "./check-off-reason.ts";
 import type { Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
+  acceptsObject,
   ConfigValidationError,
   DEFAULT_THEN_APPLIES,
   isPlainObject,
@@ -16,6 +17,7 @@ import {
   readOptionalEnumValue,
   rejectUnknownKeys,
   STATIC_ANALYSIS_MODES,
+  unknownKeyMessage,
 } from "./validators.ts";
 
 const STATIC_ANALYSIS_KEYS: ReadonlySet<string> = new Set([
@@ -37,7 +39,6 @@ const STATIC_ANALYSIS_TOOL_IDS = new Set([
   "ruff",
   "golangci",
   "knip",
-  "vulture",
   "ast-grep",
   "ty",
   "hadolint",
@@ -48,7 +49,6 @@ const STATIC_ANALYSIS_TOOL_IDS = new Set([
 export const FILE_SCOPED_STATIC_ANALYSIS_TOOLS = [
   "biome",
   "ruff",
-  "vulture",
   "ast-grep",
   "ty",
   "hadolint",
@@ -145,14 +145,7 @@ function parseStaticAnalysisToolEntry(
   path: string,
   rejections: Rejection[],
 ) {
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path,
-      message: "Expected staticAnalysis tool entry to be an object",
-      code: "invalid-object",
-    });
-    return undefined;
-  }
+  if (!acceptsObject(raw, path, toolId, rejections)) return undefined;
   rejectUnknownKeys(raw, TOOL_KEYS, path, rejections, "static analysis setting");
   const enabled =
     raw.enabled === undefined
@@ -173,21 +166,15 @@ function parseStaticAnalysisToolEntry(
 
 function parseStaticAnalysisToolsMap(rawTools: unknown, rejections: Rejection[]) {
   if (rawTools === undefined) return undefined;
-  if (!isPlainObject(rawTools)) {
-    rejections.push({
-      path: "checks.staticAnalysis.tools",
-      message: "Expected checks.staticAnalysis.tools to be an object",
-      code: "invalid-object",
-    });
+  if (!acceptsObject(rawTools, "checks.staticAnalysis.tools", "tools", rejections))
     return undefined;
-  }
   const tools: Record<string, StaticAnalysisToolConfig> = {};
   for (const [toolId, entry] of Object.entries(rawTools)) {
     const entryPath = `checks.staticAnalysis.tools.${toolId}`;
     if (!STATIC_ANALYSIS_TOOL_IDS.has(toolId)) {
       rejections.push({
         path: entryPath,
-        message: `Unknown staticAnalysis tool '${toolId}'`,
+        message: unknownKeyMessage("static analysis tool", toolId),
         code: "invalid-enum",
       });
       continue;
@@ -204,14 +191,7 @@ export function parseStaticAnalysisChecksConfig(
   rejections: Rejection[],
 ): ResolvedAutomationConfig["checks"]["staticAnalysis"] {
   if (raw === undefined) return undefined;
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "checks.staticAnalysis",
-      message: "Expected checks.staticAnalysis to be an object",
-      code: "invalid-object",
-    });
-    return undefined;
-  }
+  if (!acceptsObject(raw, "checks.staticAnalysis", "staticAnalysis", rejections)) return undefined;
   rejectUnknownKeys(
     raw,
     STATIC_ANALYSIS_KEYS,

@@ -139,6 +139,44 @@ test("file-dead-links parse-links.sh sanitizes valid links and drops malformed e
   assert.doesNotMatch(out, /javascript:alert/u);
 });
 
+test("file-dead-links update-rollup.sh names the fix and what is not a fix, with or without a guidance link", () => {
+  const dir = makeTemporaryDirectory("dead-links-rollup-");
+  const calls = path.join(dir, "calls");
+  fs.writeFileSync(
+    path.join(dir, "gh"),
+    '#!/usr/bin/env bash\nprintf "%s\\n" "$@" >>"$CALLS"\n[[ "$*" != *"-f title="* ]] || echo 7\n',
+    { mode: 0o755 },
+  );
+  for (const demotionUrl of ["", "https://example.com/demotion"]) {
+    fs.writeFileSync(calls, "");
+    execFileSync(
+      "bash",
+      [path.join(REPO_ROOT, ".github/actions/file-dead-links/update-rollup.sh")],
+      {
+        env: {
+          PATH: `${dir}:${process.env.PATH}`,
+          CALLS: calls,
+          GH_TOKEN: "unused",
+          GITHUB_REPOSITORY: "melodic-software/target",
+          WORK_STATUS_FIELD_NAME: "",
+          DEMOTION_PATH: demotionUrl,
+          LINKS: JSON.stringify([
+            {
+              url: "https://example.com/gone",
+              status: 404,
+              locations: [{ path: "a.md", line: 3 }],
+            },
+          ]),
+        },
+      },
+    );
+    const issue = fs.readFileSync(calls, "utf8");
+    assert.match(issue, /`https:\/\/example\.com\/gone`, status 404: `a\.md` line 3/u);
+    assert.match(issue, /^Fix: .*live source.*\.lycheeignore.* Not a fix: .*closing this issue/mu);
+    assert.equal(issue.includes("(https://example.com/demotion)"), demotionUrl !== "");
+  }
+});
+
 test("label-outside-actor shouldProcessEvent replaces workflow fromJSON expression cleanly", async () => {
   const { shouldProcessEvent } = await loadEsm(".github/actions/label-outside-actor/flag.mjs");
   assert.equal(

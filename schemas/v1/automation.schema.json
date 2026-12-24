@@ -103,7 +103,6 @@
               "golangci-lint",
               "osv-scanner",
               "knip",
-              "vulture",
               "actionlint",
               "zizmor",
               "gitleaks",
@@ -128,7 +127,6 @@
                 "ruff": { "$ref": "#/$defs/staticAnalysisToolConfig" },
                 "golangci": { "$ref": "#/$defs/repositoryScopedToolConfig" },
                 "knip": { "$ref": "#/$defs/repositoryScopedToolConfig" },
-                "vulture": { "$ref": "#/$defs/staticAnalysisToolConfig" },
                 "ast-grep": { "$ref": "#/$defs/staticAnalysisToolConfig" },
                 "ty": { "$ref": "#/$defs/staticAnalysisToolConfig" },
                 "hadolint": { "$ref": "#/$defs/staticAnalysisToolConfig" },
@@ -200,7 +198,11 @@
               "envSecretRefs": {
                 "type": "array",
                 "uniqueItems": true,
-                "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" }
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Z0-9_]*$",
+                  "description": "the name of a secret in capital letters, such as API_TOKEN"
+                }
               },
               "allowedStages": {
                 "type": "array",
@@ -341,7 +343,8 @@
           "items": {
             "type": "string",
             "minLength": 1,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,63}(?:\\[bot\\])?$"
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,63}(?:\\[bot\\])?$",
+            "description": "the login of a bot, such as renovate or renovate[bot]"
           }
         }
       }
@@ -869,7 +872,7 @@
         "checkJsonschemaFiles": { "type": "string" },
         "checkJsonschemaBuiltinSchema": { "type": "string" },
         "maxFileLines": { "$ref": "#/$defs/checkSwitch" },
-        "maxFileLinesMode": { "enum": ["auto", "enforcing", "advisory"] },
+        "maxFileLinesMode": { "enum": ["auto", "enforcing"] },
         "policyRatchets": { "$ref": "#/$defs/checkSwitch" },
         "workflowPolicies": {
           "enum": ["advisory", "enforcing"],
@@ -887,8 +890,6 @@
         "golangciMode": { "enum": ["auto", "enforcing", "advisory"] },
         "knip": { "type": "boolean" },
         "knipMode": { "enum": ["auto", "enforcing", "advisory"] },
-        "vulture": { "type": "boolean" },
-        "vultureMode": { "enum": ["auto", "enforcing", "advisory"] },
         "astGrep": { "type": "boolean" },
         "astGrepMode": { "enum": ["auto", "enforcing", "advisory"] },
         "ty": { "type": "boolean" },

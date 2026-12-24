@@ -1,26 +1,26 @@
 name: Check Static Analysis
 description: >-
   Run org-wide static-analysis tools (`osv-scanner`, `biome`, 22-family `ruff`,
-  `knip`, `vulture`, `ast-grep`, `golangci`, `ty`, `hadolint`, `yamllint`, or
-  `tombi`) individually or batched in a single pass with fleet-safe
-  auto-activation and shrinking-ratchet enforcement via
-  `@melodic-software/automation-core`. `ty` resolves third-party imports from
-  the wheels of a hash-pinned `requirements.txt` beside the scanned file, which
-  are unpacked but never run.
+  `knip`, `ast-grep`, `golangci`, `ty`, `hadolint`, `yamllint`, or `tombi`)
+  individually or batched in a single pass with fleet-safe auto-activation and
+  shrinking-ratchet enforcement via `@melodic-software/automation-core`. `ty`
+  resolves third-party imports from the wheels of a hash-pinned
+  `requirements.txt` beside the scanned file, which are unpacked but never run.
 
 inputs:
   tool:
     description: >-
       Single static-analysis tool to run (`osv-scanner`, `biome`, `ruff`,
-      `knip`, `vulture`, `ast-grep`, `golangci`, `ty`, `hadolint`, `yamllint`,
-      or `tombi`).
+      `knip`, `ast-grep`, `golangci`, `ty`, `hadolint`, `yamllint`, or `tombi`).
     required: false
     default: ''
   mode:
     description: >-
       Default enforcement mode (`auto`, `enforcing`, or `advisory`). In `auto` mode,
       each tool activates only when matching files exist and blocks regressions
-      against PR `base-ref` or recorded ceilings in `ratchet-config`.
+      against PR `base-ref` or recorded ceilings in `ratchet-config`. In
+      `enforcing` mode, a run with a `base-ref` checks the changed files, and
+      every file when the change edits the settings of the check.
     required: false
     default: auto
   token:
@@ -52,9 +52,6 @@ outputs:
   knip-outcome:
     description: Per-tool outcome (`success`, `failure`, or `skipped`) for `knip`.
     value: ${{ steps.run.outputs.knip-outcome }}
-  vulture-outcome:
-    description: Per-tool outcome (`success`, `failure`, or `skipped`) for `vulture`.
-    value: ${{ steps.run.outputs.vulture-outcome }}
   ast-grep-outcome:
     description: Per-tool outcome (`success`, `failure`, or `skipped`) for `ast-grep`.
     value: ${{ steps.run.outputs.ast-grep-outcome }}
@@ -92,7 +89,6 @@ runs:
         BIOME_ENABLED: 'true'
         RUFF_ENABLED: 'true'
         KNIP_ENABLED: 'true'
-        VULTURE_ENABLED: 'true'
         AST_GREP_ENABLED: 'true'
         GOLANGCI_ENABLED: 'true'
         BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}
@@ -152,8 +148,6 @@ runs:
         STATIC_ANALYSIS_MODE_RUFF: ''
         STATIC_ANALYSIS_ENABLED_KNIP: 'true'
         STATIC_ANALYSIS_MODE_KNIP: ''
-        STATIC_ANALYSIS_ENABLED_VULTURE: 'true'
-        STATIC_ANALYSIS_MODE_VULTURE: ''
         STATIC_ANALYSIS_ENABLED_AST_GREP: 'true'
         STATIC_ANALYSIS_MODE_AST_GREP: ''
         STATIC_ANALYSIS_ENABLED_GOLANGCI: 'true'

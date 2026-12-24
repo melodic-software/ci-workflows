@@ -7,13 +7,12 @@ import { parseCodexReviewStateFromBody } from "../src/capabilities/pull-request-
 import {
   parseTombiGithubFindings,
   parseTyConciseFindings,
-  parseVultureTextFindings,
   parseYamllintParsableFindings,
 } from "../src/capabilities/repository-checks/index.ts";
 import { parseJsonFromMarkdownText } from "../src/shared/agent-execution/stream-state.ts";
 import { parseIssueBodySections } from "../src/shared/presentation/issue-body.ts";
 import { parsePrTemplateSections } from "../src/shared/presentation/pr-template.ts";
-import { stripCodeFences, stripHtmlComments } from "../src/shared/presentation/sanitizer.ts";
+import { visibleText } from "../src/shared/presentation/sanitizer.ts";
 import { parseNextLink } from "../src/shared/runtime/pagination.ts";
 import { parseScopeKnowledgeBase } from "../src/shared/runtime/scope-filter.ts";
 
@@ -52,12 +51,23 @@ test("automation-core scanners stay linear on adversarial CodeQL ReDoS witnesses
     parseTombiGithubFindings(
       `::error file=a.toml,line=1,title=tombi\t(${"title=tombi\t((".repeat(5_000)}::msg`,
     );
-    parseVultureTextFindings(`a:0:\t${"\t\t".repeat(10_000)}`);
   });
 
   assertLinear("sanitizer", () => {
-    stripHtmlComments("<!--".repeat(10_000));
-    stripCodeFences("```\n".repeat(10_000));
+    visibleText("<!--".repeat(10_000));
+    visibleText("<!---->".repeat(10_000));
+    visibleText("`".repeat(20_000));
+    visibleText(Array.from({ length: 200 }, (_, index) => "`".repeat(index + 1)).join("a"));
+    visibleText("> ".repeat(10_000) + "\n".repeat(10_000));
+    visibleText("- ".repeat(11_000) + "\n".repeat(43_000));
+    visibleText("- ```\n".repeat(10_000));
+    visibleText("-\t".repeat(20_000));
+    visibleText("<div>\n\n".repeat(10_000));
+    visibleText("<pre><!--\n".repeat(10_000));
+    visibleText("<div>\n```a\n\n".repeat(10_000));
+    visibleText(`<a${" a".repeat(20_000)}`);
+    visibleText(`<a${" ".repeat(20_000)}`);
+    visibleText(`<a a=${"a".repeat(20_000)}`);
   });
 
   assertLinear("stream-state", () => {

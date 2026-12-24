@@ -189,8 +189,8 @@ test("hadolint with another version on PATH fails and says which version to inst
   assert.equal(check().ok, true);
 });
 
-test("the probe asks for uv and hadolint when PATH has other versions of the tools", (t) => {
-  const { dir, gitEnv } = initFixtureRepo({ Dockerfile: "FROM scratch\n", "a.yml": "a: 1\n" });
+function makeProbe(t, { files, tools }) {
+  const { dir, gitEnv } = initFixtureRepo(files);
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const bin = makeBin(t);
   const probe = () => {
@@ -204,11 +204,19 @@ test("the probe asks for uv and hadolint when PATH has other versions of the too
         PATH: `${bin}:${gitEnv.PATH ?? ""}`,
         RUNNER_ARCH: "X64",
         RUNNER_OS: "Linux",
-        TOOLS_LIST: "hadolint,yamllint",
+        TOOLS_LIST: tools,
       },
     });
     return fs.readFileSync(output, "utf8").match(/^needs-(?:uv|hadolint)=.*$/gmu);
   };
+  return { bin, probe };
+}
+
+test("the probe asks for uv and hadolint when PATH has other versions of the tools", (t) => {
+  const { bin, probe } = makeProbe(t, {
+    files: { Dockerfile: "FROM scratch\n", "a.yml": "a: 1\n" },
+    tools: "hadolint,yamllint",
+  });
 
   writeScript(bin, "hadolint", "echo Haskell Dockerfile Linter 2.0.0");
   writeScript(bin, "yamllint", "echo yamllint 1.0.0");
@@ -217,4 +225,23 @@ test("the probe asks for uv and hadolint when PATH has other versions of the too
   writePinnedTool(bin, "hadolint", REPORTS_NOTHING);
   writePinnedTool(bin, "yamllint", REPORTS_NOTHING);
   assert.deepEqual(probe(), ["needs-uv=false", "needs-hadolint=false"]);
+});
+
+test("the probe asks for uv for every kind of file that a Python tool judges, and for no other", (t) => {
+  const uvToolsByFile = {
+    "nested/a.py": ["ruff", "ty"],
+    "nested/a.pyi": ["ruff", "ty"],
+    "nested/a.ipynb": ["ruff"],
+  };
+  for (const [file, uvTools] of Object.entries(uvToolsByFile)) {
+    for (const tool of ["ruff", "ty"]) {
+      const { bin, probe } = makeProbe(t, { files: { [file]: "\n" }, tools: tool });
+      writeScript(bin, tool, `echo ${tool} 0.0.1`);
+      assert.equal(
+        probe()[0],
+        `needs-uv=${String(uvTools.includes(tool))}`,
+        `${tool} with ${file}`,
+      );
+    }
+  }
 });

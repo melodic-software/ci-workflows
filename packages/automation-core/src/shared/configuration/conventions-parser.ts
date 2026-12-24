@@ -1,3 +1,4 @@
+import { readOptionalStringArray } from "./list-readers.ts";
 import type {
   CommentPolicyConventionsConfig,
   CommentPolicyDocScope,
@@ -8,14 +9,13 @@ import type {
   SourceControlConventionsConfig,
 } from "./types.ts";
 import {
+  acceptsObject,
   DEFAULT_THEN_APPLIES,
-  isPlainObject,
   NON_EMPTY_TEXT,
   readObject,
   readOptionalBoolean,
   readOptionalEnumValue,
   readOptionalInteger,
-  readOptionalStringArray,
   readShapedText,
   rejectUnknownKeys,
 } from "./validators.ts";
@@ -46,6 +46,11 @@ const COMMENT_POLICY_KEYS = new Set([
   "exclude",
   "keepOpening",
 ]);
+
+const STANDARDS_REPOSITORY = {
+  pattern: /^(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+|none|false)$/u,
+  description: '<owner>/<repo> of the standards repository, "none" or "false"',
+};
 
 const TEXT_ITEMS = { item: NON_EMPTY_TEXT };
 
@@ -180,14 +185,8 @@ function parseEcosystemConventions(
   if (obj === undefined) return undefined;
   const parsed: Record<string, Readonly<Record<string, unknown>>> = {};
   for (const [ecosystem, entry] of Object.entries(obj)) {
-    if (!isPlainObject(entry)) {
-      rejections.push({
-        path: `conventions.ecosystems.${ecosystem}`,
-        message: `Expected conventions.ecosystems.${ecosystem} to be an object`,
-        code: "invalid-object",
-      });
+    if (!acceptsObject(entry, `conventions.ecosystems.${ecosystem}`, ecosystem, rejections))
       continue;
-    }
     parsed[ecosystem] = Object.freeze({ ...entry });
   }
   return Object.freeze(parsed);
@@ -213,7 +212,7 @@ export function parseConventionsConfig(
     readShapedText(
       obj.standardsRepository,
       "conventions.standardsRepository",
-      NON_EMPTY_TEXT,
+      STANDARDS_REPOSITORY,
       rejections,
     ),
   );

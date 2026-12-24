@@ -18,7 +18,6 @@ resolve_tools() {
     STATIC_ANALYSIS_ENABLED_BIOME="${BIOME_ENABLED:-true}" \
     STATIC_ANALYSIS_ENABLED_RUFF="${RUFF_ENABLED:-true}" \
     STATIC_ANALYSIS_ENABLED_KNIP="${KNIP_ENABLED:-true}" \
-    STATIC_ANALYSIS_ENABLED_VULTURE="${VULTURE_ENABLED:-true}" \
     STATIC_ANALYSIS_ENABLED_AST_GREP="${AST_GREP_ENABLED:-true}" \
     STATIC_ANALYSIS_ENABLED_GOLANGCI="${GOLANGCI_ENABLED:-true}" \
     STATIC_ANALYSIS_ENABLED_TY="${TY_ENABLED:-true}" \
@@ -47,28 +46,23 @@ if [[ "$tools" == *",biome,"* ]] ||
   needs_standards="true"
 fi
 
-py_files="$(git ls-files -- '*.py' '**/*.py' 2>/dev/null || true)"
-if [[ -n "$py_files" ]]; then
-  if [[ "$unpinned" == *",ruff,"* ]]; then
-    needs_uv="true"
-  fi
-  if [[ "$unpinned" == *",vulture,"* ]]; then
-    needs_uv="true"
-  fi
-  if [[ "$unpinned" == *",ty,"* ]] ||
-    { [[ "$tools" == *",ty,"* ]] && ! command -v uv >/dev/null 2>&1; }; then
-    needs_uv="true"
-  fi
+uv_file_patterns=()
+if [[ "$unpinned" == *",ruff,"* ]]; then
+  uv_file_patterns+=('*.py' '*.pyi' '*.ipynb')
 fi
-
+if [[ "$unpinned" == *",ty,"* ]] ||
+  { [[ "$tools" == *",ty,"* ]] && ! command -v uv >/dev/null 2>&1; }; then
+  uv_file_patterns+=('*.py' '*.pyi')
+fi
 if [[ "$unpinned" == *",yamllint,"* ]]; then
-  yaml_files="$(git ls-files -- '*.yml' '*.yaml' '**/*.yml' '**/*.yaml' 2>/dev/null || true)"
-  [[ -n "$yaml_files" ]] && needs_uv="true"
+  uv_file_patterns+=('*.yml' '*.yaml')
 fi
-
 if [[ "$unpinned" == *",tombi,"* ]]; then
-  toml_files="$(git ls-files -- '*.toml' '**/*.toml' 2>/dev/null || true)"
-  [[ -n "$toml_files" ]] && needs_uv="true"
+  uv_file_patterns+=('*.toml')
+fi
+if ((${#uv_file_patterns[@]} > 0)); then
+  uv_files="$(git ls-files -- "${uv_file_patterns[@]}" 2>/dev/null || true)"
+  [[ -n "$uv_files" ]] && needs_uv="true"
 fi
 
 if [[ "$tools" == *",golangci,"* ]]; then

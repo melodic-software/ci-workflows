@@ -460,7 +460,6 @@ jobs:
           RUFF: ${{ steps.static_analysis.outputs.ruff-outcome || steps.static_analysis.outcome }}
           GOLANGCI: ${{ steps.static_analysis.outputs.golangci-outcome || steps.static_analysis.outcome }}
           KNIP: ${{ steps.static_analysis.outputs.knip-outcome || steps.static_analysis.outcome }}
-          VULTURE: ${{ steps.static_analysis.outputs.vulture-outcome || steps.static_analysis.outcome }}
           AST_GREP: ${{ steps.static_analysis.outputs.ast-grep-outcome || steps.static_analysis.outcome }}
           TY: ${{ steps.static_analysis.outputs.ty-outcome || steps.static_analysis.outcome }}
           HADOLINT: ${{ steps.static_analysis.outputs.hadolint-outcome || steps.static_analysis.outcome }}

@@ -2,7 +2,7 @@ enabled: true
 globs: ["*.js", "*.cjs", "*.mjs", "*.jsx", "*.ts", "*.tsx", "*.css", "*.json", "*.jsonc"]
 project-discovery: []
 build-cmd: null
-test-cmd: "npm run test:scripts && npm run test:actions && npm run test:hooks"
+test-cmd: "npm run test:scripts && npm run test:actions"
 requires: {}
 check-cmd: >-
   biome ci --config-path=fixtures/typescript/good/biome.json --error-on-warnings fixtures/typescript/good &&

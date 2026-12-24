@@ -5,12 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import { inspect } from "node:util";
 
-const SHELL_TEST_PATTERNS = [
-  ".github/actions/**/*.test.sh",
-  ".github/scripts/**/*.test.sh",
-  ".lefthook/**/*.test.sh",
-];
+const SHELL_TEST_PATTERNS = [".github/actions/**/*.test.sh", ".github/scripts/**/*.test.sh"];
 
 export const TOKEN_TESTS: ReadonlyMap<string, string> = new Map([
   [
@@ -81,7 +78,7 @@ export async function runShellTests(
     }
   };
   await Promise.all(Array.from({ length: os.availableParallelism() }, work));
-  return failed.sort();
+  return failed.sort((a, b) => a.localeCompare(b));
 }
 
 export function describeResult(result: ShellTestResult): string {
@@ -114,18 +111,19 @@ async function main(): Promise<number> {
     `${files.length - failed.length} of ${files.length} shell test files passed.\n`,
   );
   for (const [file, reason] of TOKEN_TESTS) {
-    process.stdout.write(
-      `Not run here: ${file} (${reason}; needs GH_TOKEN).\n`,
-    );
+    process.stdout.write(`Not run here: ${file} (${reason}; needs GH_TOKEN).\n`);
   }
   return failed.length === 0 ? 0 : 1;
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
-  main().then((exitCode) => {
-    process.exitCode = exitCode;
-  });
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main().then(
+    (exitCode) => {
+      process.exitCode = exitCode;
+    },
+    (error: unknown) => {
+      process.stderr.write(`${inspect(error)}\n`);
+      process.exitCode = 1;
+    },
+  );
 }

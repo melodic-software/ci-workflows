@@ -1,16 +1,15 @@
 import { extractMarkdownHeading } from "../runtime/string-scan.ts";
-import { sanitizeInlineText, stripCodeFences, stripHtmlComments } from "./sanitizer.ts";
+import { sanitizeInlineText, textOutsideFences } from "./sanitizer.ts";
 
 export function parseMarkdownSections(
   markdown: string,
   maxLevel: number,
 ): ReadonlyMap<string, string> {
-  const stripped = stripCodeFences(stripHtmlComments(markdown));
   const sections = new Map<string, string>();
   let currentHeading: string | undefined;
   let buffer: string[] = [];
 
-  for (const line of stripped.split(/\r?\n/)) {
+  for (const line of textOutsideFences(markdown).split(/\r?\n/)) {
     const heading = extractMarkdownHeading(line.trim(), 2, maxLevel);
     if (heading !== null) {
       if (currentHeading !== undefined) {

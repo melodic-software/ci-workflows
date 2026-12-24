@@ -15,9 +15,8 @@ inputs:
     default: main
   mode:
     description: >-
-      Enforcement mode (`auto`, `enforcing`, or `advisory`). `auto` and
-      `enforcing` fail on a finding when there is a base branch. `advisory`,
-      and any run without a base branch, reports and passes.
+      `auto` or `enforcing`, which do the same: fail on a finding when there is
+      a base branch, and report and pass without one.
     required: false
     default: auto
   base-ref:

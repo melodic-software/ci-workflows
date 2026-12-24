@@ -5,9 +5,10 @@ on:
     inputs:
       paths:
         description: >-
-          Whitespace-separated paths to audit. zizmor collects the workflow,
-          action and Dependabot files under them. A .github/actions entry that
-          does not exist in the checkout is skipped.
+          Whitespace-separated paths to audit. Every workflow, action, Dependabot
+          and pre-commit file that Git tracks under them is audited, even one a
+          .gitignore names. A .github/actions entry that does not exist in the
+          checkout is skipped.
         type: string
         default: .
       fail-on-severity:

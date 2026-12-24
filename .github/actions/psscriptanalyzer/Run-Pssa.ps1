@@ -1,4 +1,4 @@
-#Requires -Version 7.4
+#Requires -Version 7.6
 <#
 .SYNOPSIS
     Validate settings and invoke Invoke-Pssa.ps1 from composite action environment variables.

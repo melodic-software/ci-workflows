@@ -74,10 +74,11 @@ render_body() {
        | join("\n"))
     + (if $more > 0 then "\n- +\($more) more, see the run." else "" end)
     + "\n\n## Context\n\nThe status is the code alone: the text the server sent is left out, since it is written outside the org and intake reads this body.\n\n"
+    + "Fix: point each listed place at a live source that holds the same fact, or remove the pointer. A page that is alive but refuses the checker gets an exact-URL `.lycheeignore` entry under a reason comment of at most 2 lines ending in a URL that records the dated evidence. Not a fix: ignoring a page that is gone or more than the exact URL, or closing this issue while a listed link is dead.\n\n"
     + (if ($demote | length) > 0 then
-        "Repair each pointer by [the demotion path when a pointer later dies](\($demote)): point at a live source that holds the same fact, or demote the pointer to a stamped record or an archived-snapshot citation; never re-expand it into a copy. A page that is alive but refuses the checker gets an exact-URL `.lycheeignore` entry under a reason comment of at most 2 lines ending in a URL that records the dated evidence.\n\n"
+        "When no live source is left, follow [the demotion path when a pointer later dies](\($demote)): demote the pointer to a stamped record or an archived-snapshot citation; never re-expand it into a copy.\n\n"
       else "" end)
-    + "## Acceptance criteria\n\n- [ ] Every URL listed above is removed, replaced with a live target, or ignored via `.lycheeignore` with dated evidence so the weekly link check reports zero dead links.\n"
+    + "## Acceptance criteria\n\n- [ ] Every URL listed above is removed, replaced with a live target, or, when its page is alive, ignored via `.lycheeignore` with dated evidence, so the weekly link check reports zero dead links.\n"
   ' <<<"$LINKS"
 }
 

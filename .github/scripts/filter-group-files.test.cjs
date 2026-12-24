@@ -51,7 +51,7 @@ const gatedSteps = [
     isGated: namesGroup(group),
   })),
   {
-    groups: ["knip", "osv-scanner", "ruff", "vulture"],
+    groups: ["knip", "osv-scanner", "ruff"],
     filters: [checkFilters, defaultCheckFilters],
     workflow: ".github/workflows/run-checks.yml",
     isGated: ({ uses }) => uses === "$/.github/actions/check-static-analysis",

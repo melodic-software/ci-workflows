@@ -89,6 +89,8 @@ tools:
     fields:
       - path: .inputs.sha256.default
         digest: {asset: editorconfig-checker-linux-amd64.tar.gz}
+      - path: .inputs.windows-sha256.default
+        digest: {asset: editorconfig-checker-windows-amd64.zip}
       - path: .runs.steps[0].env.SHA256_ARM64
         digest: {asset: editorconfig-checker-linux-arm64.tar.gz}
       - path: .runs.steps[2].env.SHA256_ARM64
@@ -570,14 +572,6 @@ tools:
     file: .github/actions/check-static-analysis/tools/ty.mjs
     version: {regex: '^const PINNED_TY_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$'}
     source: {type: pypi, package: ty}
-
-  vulture-static-analysis:
-    class: third-party
-    trustTier: ecosystem
-    line: major
-    file: .github/actions/check-static-analysis/tools/vulture.mjs
-    version: {regex: '^const PINNED_VULTURE_VERSION = "([0-9]+(?:\.[0-9]+)+)";$'}
-    source: {type: pypi, package: vulture}
 
   yamllint-static-analysis:
     class: third-party

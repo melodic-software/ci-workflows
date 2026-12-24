@@ -444,7 +444,7 @@ test("checks.staticAnalysis parses per-tool toggles and modes and rejects unknow
         },
       },
     },
-    /checks\.staticAnalysis\.tools\.not-a-tool/u,
+    /checks\.staticAnalysis\.tools\.not-a-tool: Unknown static analysis tool "not-a-tool"\. Fix: .* or delete it\. Not a fix: /u,
   );
 });
 

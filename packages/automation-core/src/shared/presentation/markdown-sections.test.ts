@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  extractClosingIssueNumbers,
   parseIssueBodySections,
   parsePrTemplateSections,
   resolvePrTemplateMarkdown,
@@ -63,4 +64,48 @@ test("every PR template section takes its bullets from the briefing", () => {
       "## Other\nkept",
     ].join("\n\n"),
   );
+});
+
+const TEXT_BETWEEN_CODE_MARKERS = "Escape `<!--`.\n## Related\nCloses #7\nand `-->`.";
+
+test("comment markers in code hide neither a section nor a closing reference", () => {
+  assert.deepEqual([...parsePrTemplateSections(TEXT_BETWEEN_CODE_MARKERS).keys()], ["Related"]);
+  assert.deepEqual(extractClosingIssueNumbers(TEXT_BETWEEN_CODE_MARKERS), ["#7"]);
+});
+
+test("a reference that people see only as code, or not at all, closes nothing", () => {
+  for (const body of [
+    "`<!-- Closes #9 -->`",
+    "`Closes #9`",
+    "- ```\n  <!-- Closes #9 -->\n\ntext",
+    "``<!-- Closes #9 -->`",
+    "Closes `x` #9",
+  ]) {
+    assert.deepEqual(extractClosingIssueNumbers(body), [], body);
+  }
+  assert.deepEqual(extractClosingIssueNumbers("`a\nb` Closes #7 `c`"), ["#7"]);
+});
+
+test("only a fence at the start of a line hides a heading", () => {
+  const body = "## Summary\nUse ``` here.\n## Fix\n`a` and ``` there.\n## Related\n~~~\n## Fenced";
+  assert.deepEqual(
+    [...parsePrTemplateSections(body)],
+    [
+      ["Summary", "Use ``` here."],
+      ["Fix", "`a` and ``` there."],
+      ["Related", ""],
+    ],
+  );
+});
+
+test("a fence in an HTML block hides its headings and closing references, but not the text around it", () => {
+  const body =
+    "## Summary\n<details>\nkept\n```\n## Fix\nCloses #9\n<!-- a\n```\nCloses #9 -->\nlast\n</details>";
+  assert.deepEqual(
+    [...parsePrTemplateSections(body)],
+    [["Summary", "<details>\nkept\n\nlast\n</details>"]],
+  );
+  assert.deepEqual(extractClosingIssueNumbers(body), []);
+  const fenceInComment = "<div>\n<!--\n```\n-->\n## Fix\ntext";
+  assert.deepEqual([...parsePrTemplateSections(fenceInComment)], [["Fix", "text"]]);
 });

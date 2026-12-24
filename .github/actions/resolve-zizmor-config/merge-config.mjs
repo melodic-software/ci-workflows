@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 const ALLOWED_OVERLAY_RULES = new Set(["dangerous-triggers", "github-app"]);
+const LOCAL_OVERLAY_NAME = "zizmor-local.yaml";
 const WORKFLOW_LOCATION = /^[\w.-]+\.ya?ml(?::\d+){0,2}$/u;
 const LINE_ENTRY = /^[\w.-]+\.ya?ml:\d+$/u;
 const STEP_ENTRY =
@@ -46,7 +47,10 @@ export function isFullZizmorConfig(configText) {
   return /^ {2}(?:unpinned-uses|dependabot-cooldown):/m.test(configText);
 }
 
-export function listOverlayEntries(overlayText, { strictRules = true } = {}) {
+export function listOverlayEntries(
+  overlayText,
+  { strictRules = true, overlayName = "zizmor overlay" } = {},
+) {
   const listed = [];
   let inRules = false;
   let currentRule = null;
@@ -54,6 +58,7 @@ export function listOverlayEntries(overlayText, { strictRules = true } = {}) {
 
   for (const [index, rawLine] of overlayText.split(/\r?\n/).entries()) {
     const line = stripComment(rawLine).trimEnd();
+    const failure = (message) => new Error(`${overlayName}:${index + 1}: ${message}`);
     if (line.trim().length === 0) {
       continue;
     }
@@ -62,9 +67,7 @@ export function listOverlayEntries(overlayText, { strictRules = true } = {}) {
 
     if (indent === 0) {
       if (trimmed !== "rules:") {
-        throw new Error(
-          `zizmor overlay may only declare top-level "rules:" (found: "${trimmed}").`,
-        );
+        throw failure(`zizmor overlay may only declare top-level "rules:" (found: "${trimmed}").`);
       }
       inRules = true;
       currentRule = null;
@@ -73,15 +76,15 @@ export function listOverlayEntries(overlayText, { strictRules = true } = {}) {
     }
 
     if (!inRules) {
-      throw new Error(`unexpected indented line before "rules:": "${trimmed}".`);
+      throw failure(`unexpected indented line before "rules:": "${trimmed}".`);
     }
 
     if (indent === 2 && trimmed.endsWith(":")) {
       currentRule = unquote(trimmed.slice(0, -1));
       inIgnoreList = false;
       if (strictRules && !ALLOWED_OVERLAY_RULES.has(currentRule)) {
-        throw new Error(
-          `zizmor overlay may only extend ${[...ALLOWED_OVERLAY_RULES].join(", ")}; found disallowed rule "${currentRule}".`,
+        throw failure(
+          `zizmor overlay may only extend ${[...ALLOWED_OVERLAY_RULES].join(", ")}; found disallowed rule "${currentRule}". Fix: delete that rule from the overlay; the shared rules live in .github/zizmor.yaml of melodic-software/standards. Copying the shared configuration here is not a fix.`,
         );
       }
       continue;
@@ -91,13 +94,13 @@ export function listOverlayEntries(overlayText, { strictRules = true } = {}) {
       if (indent === 4 && trimmed.includes(":")) {
         const key = unquote(trimmed.slice(0, trimmed.indexOf(":")));
         if (key !== "ignore") {
-          throw new Error(
+          throw failure(
             `zizmor overlay rule "${currentRule}" may only set "ignore" (found: "${key}").`,
           );
         }
         const inlineRest = trimmed.slice(trimmed.indexOf(":") + 1).trim();
         if (inlineRest.length > 0) {
-          throw new Error(`zizmor overlay "${currentRule}.ignore" must use a block sequence.`);
+          throw failure(`zizmor overlay "${currentRule}.ignore" must use a block sequence.`);
         }
         inIgnoreList = true;
         continue;
@@ -106,20 +109,20 @@ export function listOverlayEntries(overlayText, { strictRules = true } = {}) {
       if (inIgnoreList && indent >= 4 && trimmed.startsWith("- ")) {
         const entry = unquote(trimmed.slice(2));
         if (entry.length === 0) {
-          throw new Error(`overlay.rules.${currentRule}.ignore entries must be non-empty.`);
+          throw failure(`overlay.rules.${currentRule}.ignore entries must be non-empty.`);
         }
         if (entry.includes("*") || entry.includes("..")) {
-          throw new Error(
+          throw failure(
             `overlay.rules.${currentRule}.ignore entry "${entry}" must name an explicit workflow file without wildcards or parent traversal.`,
           );
         }
         if (currentRule === "github-app" && !LINE_ENTRY.test(entry) && !STEP_ENTRY.test(entry)) {
-          throw new Error(
+          throw failure(
             `overlay.rules.github-app.ignore entry ${JSON.stringify(entry)} must be step-pinned or line-pinned. Fix: write <workflow>.yml#<step-id>, <workflow>.yml#<job-id>.<step-id> or <workflow>.yml:<line>. Ignoring the whole workflow is not a fix.`,
           );
         }
         if (currentRule !== "github-app" && !WORKFLOW_LOCATION.test(entry)) {
-          throw new Error(
+          throw failure(
             `overlay.rules.${currentRule}.ignore entry ${JSON.stringify(entry)} is not a workflow file. Fix: write one "- <workflow>.yml" or "- <workflow>.yml:<line>" per line, with ordinary line breaks and nothing else in the entry. Moving the setting to another rule is not a fix.`,
           );
         }
@@ -127,7 +130,7 @@ export function listOverlayEntries(overlayText, { strictRules = true } = {}) {
         continue;
       }
 
-      throw new Error(`unsupported syntax under overlay rule "${currentRule}": "${trimmed}".`);
+      throw failure(`unsupported syntax under overlay rule "${currentRule}": "${trimmed}".`);
     }
   }
 
@@ -156,29 +159,33 @@ function isOverlaySubset(candidateMap, allowedBaseMap) {
   return true;
 }
 
-function parseHeadOverlay(headOverlayText, strictRules) {
+function parseHeadOverlay(headOverlayText, { strictRules, headMayBeFullConfig, headOverlayName }) {
   if (!strictRules || headOverlayText === null || headOverlayText === undefined) {
     return null;
   }
-  if (isFullZizmorConfig(headOverlayText)) {
+  if (headMayBeFullConfig && isFullZizmorConfig(headOverlayText)) {
     return new Map();
   }
-  return parseOverlayAllowedRules(headOverlayText, { strictRules: true });
+  return parseOverlayAllowedRules(headOverlayText, {
+    strictRules: true,
+    overlayName: headOverlayName,
+  });
 }
 
-function resolveEffectiveOverlay(overlayText, headAllowed, strictRules) {
+function resolveEffectiveOverlay(overlayText, headAllowed, { strictRules, overlayName }) {
   if (overlayText === null || overlayText === undefined || overlayText.trim().length === 0) {
     return new Map();
   }
 
   try {
-    return parseOverlayAllowedRules(overlayText, { strictRules });
+    return parseOverlayAllowedRules(overlayText, { strictRules, overlayName });
   } catch (error) {
     if (!strictRules || headAllowed === null) {
       throw error;
     }
     const baseAllowed = parseOverlayAllowedRules(overlayText, {
       strictRules: false,
+      overlayName,
     });
     if (!isOverlaySubset(headAllowed, baseAllowed)) {
       throw error;
@@ -426,16 +433,26 @@ export function mergeZizmorConfigs(baseText, overlayText, options = {}) {
   const {
     baseName = "base zizmor config",
     strictRules = true,
+    overlayName,
     headOverlayText = null,
+    headOverlayName,
+    headMayBeFullConfig = true,
     workflowsDirectory = path.join(".github", "workflows"),
   } = options;
   const normalizedBase = baseText.endsWith("\n") ? baseText : `${baseText}\n`;
   const lines = normalizedBase.split("\n");
-  const headAllowed = parseHeadOverlay(headOverlayText, strictRules);
+  const headAllowed = parseHeadOverlay(headOverlayText, {
+    strictRules,
+    headMayBeFullConfig,
+    headOverlayName,
+  });
   for (const entries of headAllowed?.values() ?? []) {
     pinToLines(entries, null, workflowsDirectory);
   }
-  const effective = resolveEffectiveOverlay(overlayText, headAllowed, strictRules);
+  const effective = resolveEffectiveOverlay(overlayText, headAllowed, {
+    strictRules,
+    overlayName,
+  });
   const pendingSteps = (headAllowed?.get("github-app") ?? []).filter(
     (entry) => !effective.get("github-app")?.includes(entry),
   );
@@ -524,12 +541,16 @@ async function main(argv) {
   const baseText = await readFile(path.resolve(values.base), "utf8");
   const headOverlay = values["head-overlay"];
   const checkedOutOverlay = headOverlay ?? values.overlay;
+  const isBaseCopy = checkedOutOverlay !== values.overlay;
   const { config, overlayIgnores, droppedIgnores, pendingSteps } = mergeZizmorConfigs(
     baseText,
     values.overlay ? await readIfPresent(values.overlay, null) : null,
     {
       strictRules: !values["allow-full-config"],
+      overlayName: isBaseCopy ? `${values.overlay} (copied from the base branch)` : values.overlay,
+      headOverlayName: headOverlay,
       headOverlayText: headOverlay ? await readIfPresent(headOverlay, "") : null,
+      headMayBeFullConfig: path.basename(headOverlay ?? "") !== LOCAL_OVERLAY_NAME,
       baseName: values.base,
       workflowsDirectory: checkedOutOverlay
         ? workflowsDirectoryBeside(checkedOutOverlay)

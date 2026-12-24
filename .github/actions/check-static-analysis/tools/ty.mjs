@@ -5,7 +5,7 @@ import path from "node:path";
 import { parseTyConciseFindings } from "#automation-core/checks";
 
 import { runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
-import { baseFile, PY_PATTERN } from "./git-snapshots.mjs";
+import { baseFile, TY_PATTERN } from "./git-snapshots.mjs";
 import { runScanner } from "./npm-provisioner.mjs";
 import { createPackageFolders } from "./pinned-packages.mjs";
 import { resolveUvTool } from "./pinned-tool.mjs";
@@ -65,7 +65,7 @@ function withFilesBesideChangedPins(snapshot) {
   if (!changedAll) return snapshot;
   const changed = new Set([...changedAll, ...renames.keys()]);
   const beside = repoFiles.filter(
-    (file) => PY_PATTERN.test(file) && changed.has(requirementsBeside(file)),
+    (file) => TY_PATTERN.test(file) && changed.has(requirementsBeside(file)),
   );
   return { ...snapshot, changedAll: [...new Set([...changedAll, ...beside])] };
 }
@@ -112,8 +112,9 @@ export function checkTy(ctx) {
         isConfig: (file) => file === "ty.toml" || file === "pyproject.toml",
         isUnusedSuppression: ({ code }) => code === "unused-ignore-comment",
         readChange: () => ({ changedMinor: readPythonMinor(ctx.rootDir) }),
-        filePattern: PY_PATTERN,
+        filePattern: TY_PATTERN,
         emptyMessage: "No Python files found",
+        judgesFilesTogether: true,
         scanDir: (cwd, targets, judged, base) => {
           const filesByPackages = Map.groupBy(targets, (target) =>
             packageFolder(readPinsBeside(cwd, target, base)),

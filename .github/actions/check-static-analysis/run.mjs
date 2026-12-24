@@ -2,7 +2,7 @@
 /**
  * Fleet-safe static-analysis ratchet orchestrator for `run-checks.yml`.
  * Supports single-tool (`--tool` / `STATIC_ANALYSIS_TOOL`) and single-pass batched
- * (`--tools=osv-scanner,biome,ruff,knip,vulture,ast-grep,golangci` / `STATIC_ANALYSIS_TOOLS`)
+ * (`--tools=osv-scanner,biome,ruff,knip,ast-grep,golangci` / `STATIC_ANALYSIS_TOOLS`)
  * execution sharing one `git ls-files`, one `git diff`, and one base-ref resolution.
  */
 
@@ -42,7 +42,6 @@ import {
 import { checkTombi } from "./tools/tombi.mjs";
 import { TOOL_PINS } from "./tools/tool-pins.mjs";
 import { checkTy } from "./tools/ty.mjs";
-import { checkVulture } from "./tools/vulture.mjs";
 import { checkYamllint } from "./tools/yamllint.mjs";
 
 export { resolveDiffBaseRef, resolveGitBaseRef };
@@ -53,7 +52,6 @@ const TOOL_RUNNERS = new Map([
   ["biome", checkBiome],
   ["ruff", checkRuff],
   ["knip", checkKnip],
-  ["vulture", checkVulture],
   ["ast-grep", checkAstGrep],
   ["golangci", checkGolangci],
   ["ty", checkTy],
@@ -120,7 +118,11 @@ function readLimitSources(rootDir, opts, snapshot) {
       tools: {},
     },
   });
-  return { base: sourcesOf("base"), head: sourcesOf("head") };
+  return {
+    base: sourcesOf("base"),
+    head: sourcesOf("head"),
+    hasChanged: [ratchets, ...automation].some(({ base, head }) => base !== head),
+  };
 }
 
 /** @param {string | Readonly<Record<string, unknown>> | undefined} raw */
@@ -327,8 +329,10 @@ export function runStaticAnalysisBatch(opts) {
     detectResults: opts.detectResults,
     env,
   });
-  const snapshot = enabledTools.length > 0 ? createRepoSnapshot(rootDir, opts.baseRef || "") : null;
-  const limitSources = snapshot && readLimitSources(rootDir, opts, snapshot);
+  const repository =
+    enabledTools.length > 0 ? createRepoSnapshot(rootDir, opts.baseRef || "") : null;
+  const limitSources = repository && readLimitSources(rootDir, opts, repository);
+  const snapshot = repository && { ...repository, hasChangedSettings: limitSources.hasChanged };
   const standardsDir = (opts.standardsDir || "").trim();
   const includePlugins = typeof opts.includePlugins !== "boolean" || opts.includePlugins;
   const explicitKeys = parseExplicitOptionsKeys(env);
@@ -427,6 +431,9 @@ function writeToolBatchSummary(tool, result) {
   if (hiddenAdvisories > 0) {
     writeLog(`${tool}: ${String(hiddenAdvisories)} more advisory finding(s) not shown`);
   }
+  if (result.scanScope) {
+    writeLog(`${tool}: ${result.scanScope}.`);
+  }
   const skipped = result.skipped ? "skipped: " : "";
   writeLog(`${tool} (${result.mode}): ${skipped}${result.report.summary}.`);
 }
@@ -485,16 +492,6 @@ const STATIC_ANALYSIS_OPTION_SPECS = [
     defaultValue: "true",
   },
   { key: "knip-mode", envVar: "STATIC_ANALYSIS_MODE_KNIP", defaultValue: "" },
-  {
-    key: "vulture-enabled",
-    envVar: "STATIC_ANALYSIS_ENABLED_VULTURE",
-    defaultValue: "true",
-  },
-  {
-    key: "vulture-mode",
-    envVar: "STATIC_ANALYSIS_MODE_VULTURE",
-    defaultValue: "",
-  },
   {
     key: "ast-grep-enabled",
     envVar: "STATIC_ANALYSIS_ENABLED_AST_GREP",

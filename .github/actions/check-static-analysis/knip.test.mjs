@@ -458,7 +458,7 @@ test("a knip configuration that is a link fails, and a change that makes it a fi
     assert.equal(check().ok, true);
     assert.match(
       logs.join("\n"),
-      /the configuration on HEAD cannot be used, so only the configuration of this change applies/u,
+      /the configuration on HEAD cannot be used in the repository root, so only the configuration of this change applies/u,
     );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

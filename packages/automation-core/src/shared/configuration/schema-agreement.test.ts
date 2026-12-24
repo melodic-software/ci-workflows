@@ -60,6 +60,14 @@ test("every value of every setting gets the same verdict from the schema and the
   ]);
 });
 
+test("every message about a value that the loader rejects gives a fix and what does not count as one", () => {
+  const messages = DOCUMENTS.flatMap((document) => messagesFor(document as object));
+  assert.deepEqual(
+    messages.filter((message) => !/\. Fix: .+\. Not a fix: ./u.test(message)),
+    [],
+  );
+});
+
 test("the documents that both accept hold every setting of the schema", () => {
   const accepted = new Set([...LOADED].flatMap(keysOfDocument));
   const missing = namedProperties(LOADER_SCHEMA).filter((key) => !accepted.has(key));
@@ -313,11 +321,11 @@ const MESSAGES: Readonly<Record<string, readonly [object, string]>> = {
   ],
   "an empty list of effects": [
     capability({ allowedEffects: [] }),
-    `Expected a non-empty list of distinct effects. Fix: use ${EFFECTS}; to permit none, replace it with "enabled": false. Not a fix: only deleting it, which permits every effect`,
+    `Expected a non-empty list of distinct effects, found a list with 0 item(s). Fix: use ${EFFECTS}; to permit none, replace it with "enabled": false. Not a fix: only deleting it, which permits every effect`,
   ],
   "an object of tools": [
     { ...VERSION_1, checks: { tools: { biome: true } } },
-    "Expected a list that names each tool for agent runs once. Fix: list any of shfmt, typos, ruff, shellcheck, zip, markdownlint-cli2, pyright, pytest, biome, ast-grep, golangci-lint, osv-scanner, knip, vulture, actionlint, zizmor, gitleaks, ty, hadolint, yamllint, tombi in square brackets. Not a fix: switching a check on or off here, because this list only names what agent runs install",
+    "Expected a list that names each tool for agent runs once, found an object with 1 key(s). Fix: list any of shfmt, typos, ruff, shellcheck, zip, markdownlint-cli2, pyright, pytest, biome, ast-grep, golangci-lint, osv-scanner, knip, actionlint, zizmor, gitleaks, ty, hadolint, yamllint, tombi in square brackets. Not a fix: switching a check on or off here, because this list only names what agent runs install",
   ],
   "a setting in the wrong section": [
     stage("code-review", { effort: "high" }),

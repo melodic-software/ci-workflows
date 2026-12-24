@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -222,4 +223,39 @@ test("select-diff-paths and partition-pr-diff write path lists and one context p
   const risk = JSON.parse(read(riskInputOutFile));
   assert.deepEqual(risk.skipPaths, ["docs/**"]);
   assert.deepEqual(risk.escalateOn, ["size"]);
+});
+
+test("the review leaves out a vendor folder only when .gitattributes of the checkout marks it", async (t) => {
+  const tmp = makeTempDir(t);
+  execFileSync("git", ["init", "--quiet"], { cwd: tmp });
+  writeFile(
+    tmp,
+    ".gitattributes",
+    [
+      "vendor/theirs/** linguist-vendored",
+      "vendor/built/** linguist-generated=true",
+      "vendor/ours/** linguist-vendored=false",
+    ].join("\n"),
+  );
+  const reviewed = ["plugins/p/vendor/a.js", "vendor/ours/a.js"];
+  const leftOut = ["vendor/built/a.js", "vendor/theirs/a b.js"];
+  const files = [...reviewed, ...leftOut];
+  const pathsOutputFile = path.join(tmp, "paths.txt");
+  const contextOutDir = path.join(tmp, "context");
+  const diff = {
+    rawFile: writeFile(
+      tmp,
+      "raw.txt",
+      files.map((file, i) => `:100644 100644 ${i}1 ${i}2 M\0${file}\0`).join(""),
+    ),
+    numstatFile: writeFile(tmp, "numstat.txt", files.map((file) => `1\t1\t${file}\0`).join("")),
+  };
+
+  await run(tmp, "select-diff-paths", { ...diff, pathsOutputFile });
+  assert.equal(read(pathsOutputFile), `${reviewed.join("\0")}\0`);
+
+  await run(tmp, "partition-pr-diff", { ...diff, contextOutDir, requireFullPatches: false });
+  const summary = JSON.parse(read(path.join(contextOutDir, "partition-summary.json")));
+  assert.deepEqual(summary.deduped_summary.generated_media, leftOut);
+  assert.deepEqual(summary.partitions[0].requiredFilesReviewed, reviewed);
 });

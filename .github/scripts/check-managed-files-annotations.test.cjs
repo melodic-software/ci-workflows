@@ -127,3 +127,55 @@ test("the stated fix for a hand-edit clears the check, and an unmapped path poin
   const undone = runCheck();
   assert.equal(undone.status, 0, undone.stderr);
 });
+
+const FORMS = ".github/ISSUE_TEMPLATE";
+
+function commitForms(fx, forms) {
+  for (const [name, text] of Object.entries(forms)) write(fx.target, `${FORMS}/${name}`, text);
+  git(fx.target, "add", "--all");
+  git(fx.target, "commit", "--quiet", "--message", "forms");
+  return git(fx.target, "rev-parse", "HEAD");
+}
+
+function checkForms({ synced, before = {}, change }) {
+  const fx = makeFixture();
+  if (synced) {
+    write(fx.standards, "fixture-map.tsv", `${TARGET}\tsrc/task.yml\t${FORMS}/task.yml\n`);
+  }
+  const base = commitForms(fx, { "task.yml": "name: Task\n", ...before });
+  change(fx);
+  const { status, stderr } = spawnScript(fx, "run.sh", { BASE_REF: base, HEAD_REF: "HEAD" });
+  return { status, stderr };
+}
+
+test("beside synced issue forms, a file that the sync does not own fails with its path and both fixes", () => {
+  const change = (fx) => commitForms(fx, { "own.yml": "name: Own\n", "config.yml": "a: 1\n" });
+  const refused = checkForms({ synced: true, change });
+  assert.equal(refused.status, 1, refused.stderr);
+  assert.match(
+    refused.stderr,
+    /^::error::This PR adds or changes files in \.github\/ISSUE_TEMPLATE .*Fix: delete each path below\..*Not a fix: .*Paths:%0A {2}- \.github\/ISSUE_TEMPLATE\/own\.yml$/mu,
+  );
+  assert.equal(checkForms({ synced: false, change }).status, 0);
+});
+
+test("a form that the sync does not own fails when git would quote its name", () => {
+  const { status, stderr } = checkForms({
+    synced: true,
+    change: (fx) => commitForms(fx, { "größe.yml": "name: Own\n" }),
+  });
+  assert.equal(status, 1, stderr);
+  assert.match(stderr, /Paths:%0A {2}- \.github\/ISSUE_TEMPLATE\/größe\.yml$/mu);
+});
+
+test("deleting a form that the sync does not own passes", () => {
+  const { status, stderr } = checkForms({
+    synced: true,
+    before: { "own.yml": "name: Own\n", "größe.yml": "name: Own\n" },
+    change: (fx) => {
+      git(fx.target, "rm", "--quiet", `${FORMS}/own.yml`, `${FORMS}/größe.yml`);
+      git(fx.target, "commit", "--quiet", "--message", "delete");
+    },
+  });
+  assert.equal(status, 0, stderr);
+});

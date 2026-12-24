@@ -13,8 +13,9 @@ import {
   sanitizeMultilineText,
   sanitizePlainTitle,
   stripBiDiControlChars,
-  stripCodeFences,
-  stripHtmlComments,
+  textOutsideFences,
+  visibleProse,
+  visibleText,
 } from "./index.ts";
 
 test("sanitizer escapes mentions, dashes, BiDi controls, HTML comments, and table pipes cleanly", () => {
@@ -56,22 +57,162 @@ test("single-line slots collapse every Markdown line ending, including a lone ca
   assert.equal(sanitizeInlineText("a\r\nb\n\nc\r\n\r\nd"), "a b c  d");
 });
 
-test("stripHtmlComments and stripCodeFences operate independently", () => {
-  const md = [
-    "Intro text",
-    "<!-- hidden comment -->",
-    "```ts",
-    "## Not a heading",
-    "Fixes #999",
-    "```",
-    "Visible text",
-  ].join("\n");
+test("visibleText keeps comment markers in code only until the block that holds the code ends", () => {
+  const cases: readonly (readonly [name: string, markdown: string, visible: string])[] = [
+    ["quote", "> ```\n> <!-- shown -->\n<!-- hidden -->after", "> ```\n> <!-- shown -->\nafter"],
+    ["item", "- ```\n  <!-- shown -->\n\n<!-- hidden -->after", "- ```\n  <!-- shown -->\n\nafter"],
+    [
+      "later line of an item",
+      "1. a\n\n   ~~~\n   <!-- shown -->\n<!-- hidden -->after",
+      "1. a\n\n   ~~~\n   <!-- shown -->\nafter",
+    ],
+    [
+      "item after a lazy line",
+      "- a\nlazy\n  ```\n  <!-- shown -->\n<!-- hidden -->after",
+      "- a\nlazy\n  ```\n  <!-- shown -->\nafter",
+    ],
+    [
+      "item in a quote",
+      "> - ```\n>   <!-- shown -->\n>\n> <!-- hidden -->after",
+      "> - ```\n>   <!-- shown -->\n>\n> after",
+    ],
+    [
+      "Windows line ends",
+      "> ```\r\n> <!-- shown -->\r\n<!-- hidden -->after",
+      "> ```\r\n> <!-- shown -->\r\nafter",
+    ],
+    [
+      "fence that follows a quote",
+      "> a\n```\n<!-- shown -->\n```\n<!-- hidden -->after",
+      "> a\n```\n<!-- shown -->\n```\nafter",
+    ],
+    [
+      "blank line in an item",
+      "- ```\n  a\n\n  <!-- shown -->\n  ```\n<!-- hidden -->after",
+      "- ```\n  a\n\n  <!-- shown -->\n  ```\nafter",
+    ],
+    ["fence in a comment", "<!--\n```\n-->a <!-- hidden -->after", "a after"],
+    [
+      "open fence outside a block",
+      "```\n<!-- shown -->\n\n<!-- shown -->",
+      "```\n<!-- shown -->\n\n<!-- shown -->",
+    ],
+    ["fence closed after a lone CR", "~~~\r~~~\n<!-- hidden -->after", "~~~\r~~~\nafter"],
+    [
+      "fence opened after a lone CR",
+      "text\r~~~\n<!-- shown -->\n~~~",
+      "text\r~~~\n<!-- shown -->\n~~~",
+    ],
+    ["marker that ends its line", "-\n  ```\n<!-- hidden -->after", "-\n  ```\nafter"],
+    ["number that ends its line", "1.\n   ```\n<!-- hidden -->after", "1.\n   ```\nafter"],
+    [
+      "blank line after an empty item",
+      "-\n\n  ```\n<!-- shown -->\n  ```",
+      "-\n\n  ```\n<!-- shown -->\n  ```",
+    ],
+    [
+      "spaced thematic break",
+      "- - -\n  ```\n<!-- shown -->\n  ```\nend",
+      "- - -\n  ```\n<!-- shown -->\n  ```\nend",
+    ],
+    [
+      "heading in an item",
+      "- # h\ntext\n  ```\n<!-- shown -->\n  ```\n<!-- hidden -->after",
+      "- # h\ntext\n  ```\n<!-- shown -->\n  ```\nafter",
+    ],
+    ["unequal backtick runs", "`` <!-- hidden --> ` after", "``  ` after"],
+    ["equal backtick runs", "`` ` <!-- shown --> `` after", "`` ` <!-- shown --> `` after"],
+    ["code span over two lines", "`a\nb` <!-- hidden --> `c`", "`a\nb`  `c`"],
+    [
+      "code span in the paragraph after open backticks",
+      "`a\n\n`<!-- shown -->`",
+      "`a\n\n`<!-- shown -->`",
+    ],
+    ["tab after an item marker", "-\t```\n  <!-- hidden -->after", "-\t```\n  after"],
+    [
+      "tab that indents a line of an item",
+      "-\t```\n\t<!-- shown -->\n<!-- hidden -->after",
+      "-\t```\n\t<!-- shown -->\nafter",
+    ],
+    [
+      "tab shared by an outer and an inner item",
+      "- -\t~~~\n\t<!-- shown -->\n   <!-- hidden -->after",
+      "- -\t~~~\n\t<!-- shown -->\n   after",
+    ],
+    ["fence behind a tab", "\t```\n<!-- hidden -->after", "\t```\nafter"],
+    [
+      "fence in an HTML block",
+      "<div>\n```\n<!-- hidden -->\n```\n`<!-- hidden -->`\n\n`<!-- shown -->`",
+      "<div>\n```\n\n```\n``\n\n`<!-- shown -->`",
+    ],
+    [
+      "fence in an HTML block that interrupts a paragraph in a quote",
+      "> a\n> </TD>\n> ```\n> <!-- hidden -->\n```\n<!-- shown -->",
+      "> a\n> </TD>\n> ```\n> \n```\n<!-- shown -->",
+    ],
+    [
+      "fence in an HTML block that a blank line does not end",
+      "<pre>\n\n```\n<!-- hidden --></pre>\n```\n<!-- shown -->",
+      "<pre>\n\n```\n</pre>\n```\n<!-- shown -->",
+    ],
+    [
+      "fence after a lone tag",
+      '<a title="x">\n~~~\n<!-- hidden -->after',
+      '<a title="x">\n~~~\nafter',
+    ],
+    [
+      "fence after a lone tag that continues a paragraph",
+      "a\n<b>\n~~~\n<!-- shown -->",
+      "a\n<b>\n~~~\n<!-- shown -->",
+    ],
+    ["code span after a comment block", "<!-- a -->`<!-- hidden -->`", "``"],
+    ["code span in a processing instruction", "<?a\n\n`<!-- hidden -->` ?>", "<?a\n\n`` ?>"],
+    ["code span in a declaration", "<!A\n\n`<!-- hidden -->`", "<!A\n\n``"],
+    ["code span in CDATA", "<![CDATA[\n\n`<!-- hidden -->`", "<![CDATA[\n\n``"],
+    [
+      "fence in an HTML block with a no-break space on a line of its own",
+      "<div>\n```\n\u00A0\n```\n<!-- hidden -->after",
+      "<div>\n```\n\u00A0\n```\nafter",
+    ],
+    [
+      "fence mark before a no-break space, which closes nothing",
+      "~~~\nx\n~~~\u00A0\n~~~\n<!-- hidden -->after",
+      "~~~\nx\n~~~\u00A0\n~~~\nafter",
+    ],
+    ...[
+      "<search x>y",
+      "<!a",
+      "<div\u00A0>",
+      "<b>\u00A0",
+      "<a\u00A0b>",
+      "<lin\u212A>",
+      "<\u017Fection>",
+    ].map(
+      (line) =>
+        [
+          `fence after ${JSON.stringify(line)}, which opens no HTML block on GitHub`,
+          `${line}\n\`\`\`\n\n>\n\`\`\`\n<!-- hidden -->after`,
+          `${line}\n\`\`\`\n\n>\n\`\`\`\nafter`,
+        ] as const,
+    ),
+    [
+      "fence deeper than any real nesting",
+      `${"- ".repeat(40)}\`\`\`\n${" ".repeat(80)}<!-- hidden -->after`,
+      `${"- ".repeat(40)}\`\`\`\n${" ".repeat(80)}after`,
+    ],
+  ];
+  for (const [name, markdown, visible] of cases) {
+    assert.equal(visibleText(markdown), visible, name);
+  }
+});
 
-  const withoutComments = stripHtmlComments(md);
-  assert.ok(!withoutComments.includes("hidden comment"));
-  assert.ok(withoutComments.includes("Fixes #999"));
+test("visibleProse drops comments and code but keeps the text around them", () => {
+  assert.equal(visibleProse("a <!-- b -->c\n```\nd\n```\n- ~~~\n  e\nf"), "a c\nf");
+  assert.equal(visibleProse("Closes `x` #7"), "Closes \uFFFC #7");
+  assert.equal(visibleProse("```\nx\n```\u00A0\n```\nCloses #7"), "Closes #7");
+});
 
-  const withoutFences = stripCodeFences(withoutComments);
-  assert.ok(!withoutFences.includes("Fixes #999"));
-  assert.ok(withoutFences.includes("Visible text"));
+test("textOutsideFences drops comments and fenced code but keeps code spans", () => {
+  assert.equal(textOutsideFences("a <!-- b -->`c`\n```ts\nd\n```\ne"), "a `c`\ne");
+  assert.equal(textOutsideFences("a ``` b\n~~~\nc"), "a ``` b\n");
 });

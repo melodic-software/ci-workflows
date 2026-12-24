@@ -180,3 +180,14 @@ test("allocateWipSlots keeps an item free when a PR closes the same number in an
   );
   assert.deepEqual(skipped, { 105: "active-open-pr" });
 });
+
+test("a pull request names its work item between comment markers that people see as code", () => {
+  const { activeWorkItemIds } = classifyOpenPullRequestsForWip([
+    {
+      number: 5,
+      headRefName: "fix/markers",
+      body: "Escape `<!--`.\nRefs #42\nand `-->`.\n<!-- Refs #43 -->\nWrite `Refs #44`.",
+    },
+  ]);
+  assert.deepEqual([...activeWorkItemIds], ["42"]);
+});

@@ -122,6 +122,7 @@ const STANDARDS_RULES = JSON.stringify({
   root: false,
   linter: { rules: { suspicious: { noConsole: "error" } } },
   formatter: { indentStyle: "space", lineWidth: 100 },
+  html: { formatter: { enabled: true } },
 });
 
 const SIX_PARAMETERS_AND_CONSOLE =
@@ -189,6 +190,8 @@ test("biome keeps a standards rule for the change that turns it off in the root 
 const UNFORMATTED = {
   "src/biomes.json": '{"a":1}',
   "src/data.json": '{"a":1}',
+  "src/page.htm": "<p>a</p  >",
+  "src/page.html": "<p>a</p  >",
   "src/settings.jsonc": '{"a":1}',
   "src/style.css": "a{color:red}",
 };
@@ -236,7 +239,7 @@ for (const [description, repositoryFiles] of [
     ["auto", "HEAD"],
     ["enforcing", undefined],
   ]) {
-    test(`biome ${mode} mode checks CSS and JSON, but no lockfile or ignored folder, in a repository ${description}`, (t) => {
+    test(`biome ${mode} mode checks CSS, HTML and JSON, but no lockfile or ignored folder, in a repository ${description}`, (t) => {
       const standardsDir = standardsWithBiomePreset(t);
       writeFiles(standardsDir, {
         "components/biome/biome.json": STANDARDS_RULES,

@@ -22,10 +22,5 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      - name: Check out contract action
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/actions/pr-require-checks
       - name: Check pull-request contract
         uses: $/.github/actions/pr-require-checks/check-pr-contract

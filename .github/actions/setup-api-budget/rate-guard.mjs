@@ -50,58 +50,16 @@ export {
   SIGNALS,
 };
 
-/**
- * The one copy of how long a job may wait out a rate limit before it stops and
- * leaves the run to the lost-run reconciler, in seconds (outage posture
- * element 1, docs/conventions/pr-pipeline/README.md). A workflow cannot import
- * this module, so each literal below is pinned to it by rate-guard.test.mjs:
- * - `step`: one process's waits, summed. The latch's budget for rate-limit
- *   waits and, counted apart, a client's 5xx retries (retryServerErrors), and
- *   the `rate-limit-wait-seconds` default of check-contract and
- *   aggregate-results, which ci-status's report-ci-status composite keeps.
- * - `ciStatusReads`: ci-status's reads, from the job's start: its
- *   GH_READ_JOB_SECONDS less GH_READ_MARGIN_SECONDS.
- * - `rerunCiStatus`: pr-dispatch-feedback.yml's rerun-ci-status find step,
- *   its POLL_LIMIT_SECONDS.
- * - `rerunCiStatusRate`: that step's rate-limit waits, counted with the
- *   poll's, its RATE_WAIT_SECONDS. The job's timeout-minutes holds it, and
- *   the reconciler's PENDING_BACKOFF_MINUTES holds the timeout, so no
- *   recovery waits longer.
- * - `workResolveIssue`: waitBudgetMs's cap, the most a caller may set as
- *   check-kill-switch's `wait-seconds` input or as API_BUDGET_WAIT_SECONDS,
- *   which createRateLimitLatch and handoff-evidence.sh read.
- * - `mergeGroup`: one merge-group run's waits for a pool's reset, together.
- *   check-plugins' read of the queued pull request waits first, up to all of
- *   it (QUEUED_PR_WAIT_SECONDS), before the bump, fragment, release and
- *   vendor gates refuse and eject the group; ci-status's verdict reader,
- *   whose job needs check-plugins, waits only what that left
- *   (MERGE_GROUP_WAIT_SECONDS less the job's queued-pr-waited output, as
- *   BABYSIT_READ_FLOOR_WAIT_SECONDS) for a reset after a read it did not send
- *   below the read floor, then judges again (owner decision D417), and with
- *   nothing left its refusal stands. Each job's timeout-minutes holds the
- *   whole wait, on top of check-plugins' 9 and ci-status's
- *   GH_READ_JOB_SECONDS. The merge queue's check_response_timeout_minutes,
- *   30 (https://docs.github.com/en/rest/repos/rules#get-rules-for-a-branch),
- *   must hold the wait and the run's work. ci-status starts after the slowest
- *   lane, so a reader's wait adds to the whole run: the longest of 100 recent
- *   merge-group runs took 1,002 s (ci-status from 303 s, for 696 s), so 10
- *   minutes of waiting leaves about 3 to spare.
- */
 export const WAIT_BUDGET_SECONDS = Object.freeze({
   step: 60,
-  ciStatusReads: 765,
-  rerunCiStatus: 600,
-  rerunCiStatusRate: 720,
   workResolveIssue: 1200,
-  mergeGroup: 600,
 });
 
 export const SERVER_RETRY_BUDGET_MS = WAIT_BUDGET_SECONDS.step * 1000;
 
 export function waitBudgetMs(value = process.env.API_BUDGET_WAIT_SECONDS) {
   const seconds = /^\d{1,4}$/.test(String(value ?? "")) ? Number(value) : 0;
-  return seconds * 1000 > SERVER_RETRY_BUDGET_MS &&
-    seconds <= WAIT_BUDGET_SECONDS.workResolveIssue
+  return seconds * 1000 > SERVER_RETRY_BUDGET_MS && seconds <= WAIT_BUDGET_SECONDS.workResolveIssue
     ? seconds * 1000
     : SERVER_RETRY_BUDGET_MS;
 }
@@ -124,18 +82,12 @@ export function recordReading({
   } catch {}
 }
 
-export function recordFailure({
-  method,
-  url,
-  status,
-  dir = process.env.RUNNER_TEMP,
-}) {
+export function recordFailure({ method, url, status, dir = process.env.RUNNER_TEMP }) {
   if (!dir) {
     return;
   }
   try {
-    const path = new URL(String(url?.url ?? url), "https://api.github.com")
-      .pathname;
+    const path = new URL(String(url?.url ?? url), "https://api.github.com").pathname;
     const verb = String(method ?? "GET").toUpperCase();
     if (
       verb === "GET" &&
@@ -197,9 +149,7 @@ const bearerOf = (headers) => {
   const value =
     typeof headers?.get === "function"
       ? headers.get("authorization")
-      : Object.entries(headers ?? {}).find(
-          ([name]) => name.toLowerCase() === "authorization",
-        )?.[1];
+      : Object.entries(headers ?? {}).find(([name]) => name.toLowerCase() === "authorization")?.[1];
   return String(value ?? "").replace(/^(bearer|token)\s+/i, "");
 };
 export function budgetToken(init, { token, env = process.env } = {}) {
@@ -214,8 +164,7 @@ export function budgetToken(init, { token, env = process.env } = {}) {
 }
 
 export const COUNTED = Symbol.for("api-budget.counted");
-export const countsRequests = (fetchImpl) =>
-  Object.assign(fetchImpl, { [COUNTED]: true });
+export const countsRequests = (fetchImpl) => Object.assign(fetchImpl, { [COUNTED]: true });
 export function countRequests(fetchImpl, { token } = {}) {
   if (fetchImpl?.[COUNTED]) {
     return fetchImpl;
@@ -256,8 +205,8 @@ export function serverErrorHold({ status, headers, body }) {
   }
   const parsed = parseBody(body);
   const errors = Array.isArray(parsed?.errors) ? parsed.errors : [];
-  const texts = [parsed?.message, ...errors.map((error) => error?.message)].map(
-    (text) => String(text ?? ""),
+  const texts = [parsed?.message, ...errors.map((error) => error?.message)].map((text) =>
+    String(text ?? ""),
   );
   return (
     !texts.some((text) => SIGNALS.message.test(text)) &&
@@ -265,16 +214,7 @@ export function serverErrorHold({ status, headers, body }) {
   );
 }
 
-/**
- * How long to hold a read before sending it again, in ms, or null when the
- * answer is no rate limit. Retry-After counts from the answer, so it is waited
- * exactly. `secondaryOn429` reads a 429 whose window is not spent as a
- * secondary limit, held SIGNALS.fallbackSeconds rather than the latch's hour.
- */
-export function limitWaitMs(
-  answer,
-  { now = Date.now(), secondaryOn429 = false } = {},
-) {
+export function limitWaitMs(answer, { now = Date.now(), secondaryOn429 = false } = {}) {
   const verdict = classify(answer, { now, secondaryOn429 });
   if (!verdict.latched) {
     return null;
@@ -312,6 +252,44 @@ export class RateLimitStop extends Error {
     this.pool = pool;
     this.reset = reset;
   }
+}
+
+const readsBody = (status, pool) => SIGNALS.statuses.includes(status) || pool === "graphql";
+
+const bodyText = (response) =>
+  response
+    .clone()
+    .text()
+    .catch(() => "");
+
+function requestCounts(headers) {
+  const get = headerReader(headers);
+  const [limit, remaining] = ["limit", "remaining"].map((name) =>
+    Number(get(`x-ratelimit-${name}`)),
+  );
+  return { limit, remaining };
+}
+
+function atStopFloor(headers, stopFloor) {
+  const { limit, remaining } = requestCounts(headers);
+  return stopFloor !== null && remaining > 0 && remaining <= stopFloor * limit;
+}
+
+function stopReason({ pool, response, stopFloor, floored, server }) {
+  const { status } = response;
+  if (floored) {
+    const { limit, remaining } = requestCounts(response.headers);
+    return `left GitHub's ${poolLabel(pool)} ${remaining} of ${limit} requests, at or under its stop-floor share ${stopFloor} (status ${status})`;
+  }
+  return server
+    ? `got a GitHub server error, HTTP ${status} with a Retry-After`
+    : `hit GitHub's ${poolLabel(pool)} rate limit (status ${status})`;
+}
+
+function appendIfPossible(path, line) {
+  try {
+    appendFileSync(path, line);
+  } catch {}
 }
 
 let failing = false;
@@ -378,10 +356,7 @@ function readFallbacks(path) {
 }
 
 function serverHeld(causes, stops, pools, at) {
-  const ending =
-    at === null
-      ? []
-      : [...new Set(pools)].filter((pool) => stops.get(pool) === at);
+  const ending = at === null ? [] : [...new Set(pools)].filter((pool) => stops.get(pool) === at);
   let status = null;
   for (const pool of ending) {
     const own = causes.filter((c) => c.pool === pool && c.reset === at);
@@ -396,7 +371,7 @@ function serverHeld(causes, stops, pools, at) {
 export function createRateLimitLatch(options = {}) {
   const {
     now = () => Date.now(),
-    log = (line) => console.log(line),
+    log = (line) => process.stdout.write(`${line}\n`),
     fail = failProcess,
     limits = () => apiLimitsOrBuiltIn({ log }),
     stopFile = STOP_FILE,
@@ -434,11 +409,9 @@ export function createRateLimitLatch(options = {}) {
     return at * 1000 > now() ? at : null;
   }
 
-  const heldBy = (url, at) =>
-    stops.get(poolOf(url)) === at ? poolOf(url) : "*";
+  const heldBy = (url, at) => (stops.get(poolOf(url)) === at ? poolOf(url) : "*");
 
-  const serverStatus = (url) =>
-    serverHeld(causes, stops, [poolOf(url), "*"], until(url));
+  const serverStatus = (url) => serverHeld(causes, stops, [poolOf(url), "*"], until(url));
 
   const resetMs = (url) => {
     const at = until(url);
@@ -491,19 +464,103 @@ export function createRateLimitLatch(options = {}) {
     throw stop;
   }
 
+  function writeStop(key, fallback) {
+    if (!stopFile) {
+      return "";
+    }
+    try {
+      mkdirSync(dirname(stopFile), { recursive: true });
+      appendFileSync(stopFile, `${key}\n`);
+    } catch (error) {
+      return `; the stop could not be recorded in the job's stop file (${error?.code ?? error?.message}), so later steps do not see it`;
+    }
+    if (fallback) {
+      appendIfPossible(fallbackFile, `${key}\n`);
+    }
+    return "";
+  }
+
+  function recordStop({ pool, reset, reset_source }) {
+    const key = `${pool} ${reset}`;
+    const fallback = reset_source === "fallback";
+    holdUntil(stops, pool, reset);
+    if (fallback) {
+      fallbacks.add(key);
+    }
+    return writeStop(key, fallback);
+  }
+
+  function recordEarlyStop(answer, options) {
+    const stop = headerStop(answer, options);
+    return stop && { ...stop, unrecorded: recordStop(stop) };
+  }
+
+  function recordVerdict(verdict, early) {
+    const recorded = early?.pool === verdict.pool && early.reset === verdict.reset;
+    return recorded ? early.unrecorded : recordStop(verdict);
+  }
+
+  function recordCause({ pool, reset }, cause, unrecorded) {
+    causes.push({ pool, reset, cause });
+    if (stopFile && !unrecorded) {
+      appendIfPossible(causeFile, `${pool} ${reset} ${cause}\n`);
+    }
+  }
+
+  function nextStep(url, { refused, floored, resend, unrecorded }) {
+    if (!unrecorded && waits(url)) {
+      if (resend && refused) {
+        return { holds: true, outcome: "it is sent again after the reset" };
+      }
+      if (patient && floored) {
+        return { holds: true, outcome: "the next call waits for the reset" };
+      }
+    }
+    const holds = hold && !unrecorded;
+    return { holds, outcome: `this step ${holds ? "holds" : "fails"}` };
+  }
+
+  async function reportStop(
+    url,
+    response,
+    { method, resend, stopFloor, body, verdict, unrecorded },
+  ) {
+    const { status, headers } = response;
+    const refused = await refusedForLimit(response);
+    const floored = !refused && atStopFloor(headers, stopFloor);
+    const server = !floored && serverErrorHold({ status, headers, body });
+    recordCause(verdict, server ? `server-${status}` : "limit", unrecorded);
+    const { holds, outcome } = nextStep(url, { refused, floored, resend, unrecorded });
+    const what = stopReason({ pool: verdict.pool, response, stopFloor, floored, server });
+    const level = `${holds ? "::notice" : "::error"}${server ? " title=GitHub server error" : ""}::`;
+    log(
+      `${level}${method} ${url} ${what}: no call to it before ${resetLabel(verdict.reset)} (${verdict.reset_source === "fallback" ? FALLBACK_NOTE : verdict.reset_source}); ${outcome}${unrecorded}`,
+    );
+    if (!holds) {
+      fail();
+    }
+  }
+
+  function warnLow(pool, headers) {
+    if (warned.has(pool)) {
+      return;
+    }
+    warned.add(pool);
+    const { limit, remaining } = requestCounts(headers);
+    log(
+      `::warning::GitHub's ${pool} API has under its read floor left (${remaining} of ${limit}); reads continue`,
+    );
+  }
+
   async function observe(url, response, observeOptions = {}) {
     const {
       method = "GET",
       token = undefined,
       resend = false,
       floorGraceMs = 0,
-    } = typeof observeOptions === "string"
-      ? { method: observeOptions }
-      : observeOptions;
+    } = typeof observeOptions === "string" ? { method: observeOptions } : observeOptions;
+    const { status, headers } = response;
     const pool = poolOf(url);
-    const classifiesBody =
-      SIGNALS.statuses.includes(response.status) || pool === "graphql";
-    const needsBody = classifiesBody || response.status >= 500;
     const stopFloor = margin(pool, "stop-floor", token);
     const options = {
       now: now(),
@@ -511,110 +568,16 @@ export function createRateLimitLatch(options = {}) {
       stopFloor,
       floorGraceMs,
     };
-    const recorded = new Map();
-    const record = ({ pool: held, reset, reset_source }) => {
-      const key = `${held} ${reset}`;
-      if (!recorded.has(key)) {
-        holdUntil(stops, held, reset);
-        const fallback = reset_source === "fallback";
-        if (fallback) {
-          fallbacks.add(key);
-        }
-        let failed = "";
-        if (stopFile) {
-          try {
-            mkdirSync(dirname(stopFile), { recursive: true });
-            appendFileSync(stopFile, `${key}\n`);
-          } catch (error) {
-            failed = `; the stop could not be recorded in the job's stop file (${error?.code ?? error?.message}), so later steps do not see it`;
-          }
-          if (fallback && !failed) {
-            try {
-              appendFileSync(fallbackFile, `${key}\n`);
-            } catch {}
-          }
-        }
-        recorded.set(key, failed);
-      }
-      return recorded.get(key);
-    };
-    const early = headerStop(
-      { url, status: response.status, headers: response.headers },
-      options,
-    );
-    if (early) {
-      record(early);
-    }
-    const body = needsBody
-      ? await response
-          .clone()
-          .text()
-          .catch(() => "")
-      : null;
-    const verdict = classify(
-      {
-        url,
-        status: response.status,
-        headers: response.headers,
-        body: classifiesBody ? body : null,
-      },
-      options,
-    );
+    const early = recordEarlyStop({ url, status, headers }, options);
+    const classifiesBody = readsBody(status, pool);
+    const body = classifiesBody || status >= 500 ? await bodyText(response) : null;
+    const verdict = classify({ url, status, headers, body: classifiesBody ? body : null }, options);
     low.set(pool, verdict.low);
-    const get = headerReader(response.headers);
-    const [limit, remaining] = ["limit", "remaining"].map((name) =>
-      Number(get(`x-ratelimit-${name}`)),
-    );
     if (verdict.latched) {
-      const unrecorded = record(verdict);
-      const refused = await refusedForLimit(response);
-      const floored =
-        !refused &&
-        stopFloor !== null &&
-        remaining > 0 &&
-        remaining <= stopFloor * limit;
-      const server =
-        !floored &&
-        serverErrorHold({
-          status: response.status,
-          headers: response.headers,
-          body,
-        });
-      const cause = server ? `server-${response.status}` : "limit";
-      causes.push({ pool: verdict.pool, reset: verdict.reset, cause });
-      if (stopFile && !unrecorded) {
-        try {
-          appendFileSync(
-            causeFile,
-            `${verdict.pool} ${verdict.reset} ${cause}\n`,
-          );
-        } catch {}
-      }
-      const resent = !unrecorded && resend && waits(url) && refused;
-      const outwaits = patient && !unrecorded && floored && waits(url);
-      const holds = resent || outwaits || (hold && !unrecorded);
-      const then = resent
-        ? "it is sent again after the reset"
-        : outwaits
-          ? "the next call waits for the reset"
-          : `this step ${holds ? "holds" : "fails"}`;
-      const what = floored
-        ? `left GitHub's ${poolLabel(verdict.pool)} ${remaining} of ${limit} requests, at or under its stop-floor share ${stopFloor} (status ${response.status})`
-        : server
-          ? `got a GitHub server error, HTTP ${response.status} with a Retry-After`
-          : `hit GitHub's ${poolLabel(verdict.pool)} rate limit (status ${response.status})`;
-      const level = `${holds ? "::notice" : "::error"}${server ? " title=GitHub server error" : ""}::`;
-      log(
-        `${level}${method} ${url} ${what}: no call to it before ${resetLabel(verdict.reset)} (${verdict.reset_source === "fallback" ? FALLBACK_NOTE : verdict.reset_source}); ${then}${unrecorded}`,
-      );
-      if (!holds) {
-        fail();
-      }
-    } else if (verdict.low && !warned.has(pool)) {
-      warned.add(pool);
-      log(
-        `::warning::GitHub's ${pool} API has under its read floor left (${remaining} of ${limit}); reads continue`,
-      );
+      const unrecorded = recordVerdict(verdict, early);
+      await reportStop(url, response, { method, resend, stopFloor, body, verdict, unrecorded });
+    } else if (verdict.low) {
+      warnLow(pool, headers);
     }
     return verdict;
   }
@@ -638,30 +601,30 @@ export function createRateLimitLatch(options = {}) {
     waitOut,
     guard: (fetchImpl, { token, sleep: wait, floorGraceMs = 0 } = {}) => {
       const send = countRequests(fetchImpl, { token });
+      async function attempt(url, init, again) {
+        await waitOut(url, init.method ?? "GET", wait);
+        check(url, init.method);
+        if (isContentWrite(url, init.method, init.body)) {
+          recordContentWrite({ at: Math.floor(now() / 1000) });
+        }
+        const response = await send(url, init);
+        await observe(url, response, {
+          method: init.method,
+          token,
+          resend: Boolean(init[RESEND]) || again,
+          floorGraceMs,
+        });
+        return response;
+      }
       return countsRequests(async function guarded(url, init = {}) {
         const method = String(init.method ?? "GET").toUpperCase();
-        for (
-          let again = patient && method === "GET" && init[RESEND] === undefined;
-          ;
-          again = false
-        ) {
-          await waitOut(url, init.method ?? "GET", wait);
-          check(url, init.method);
-          if (isContentWrite(url, init.method, init.body)) {
-            recordContentWrite({ at: Math.floor(now() / 1000) });
-          }
-          const response = await send(url, init);
-          await observe(url, response, {
-            method: init.method,
-            token,
-            resend: Boolean(init[RESEND]) || again,
-            floorGraceMs,
-          });
-          if (!again || !waits(url) || !(await refusedForLimit(response))) {
-            return response;
-          }
-          await response.body?.cancel().catch(() => {});
+        const again = patient && method === "GET" && init[RESEND] === undefined;
+        const response = await attempt(url, init, again);
+        if (!again || !waits(url) || !(await refusedForLimit(response))) {
+          return response;
         }
+        await response.body?.cancel().catch(() => {});
+        return attempt(url, init, false);
       });
     },
   };
@@ -674,7 +637,6 @@ export const rateLimitLatch = createRateLimitLatch();
 export function budgetLatch(token, latch = rateLimitLatch) {
   return {
     ...latch,
-    guard: (fetchImpl, options = {}) =>
-      latch.guard(fetchImpl, { ...options, token }),
+    guard: (fetchImpl, options = {}) => latch.guard(fetchImpl, { ...options, token }),
   };
 }

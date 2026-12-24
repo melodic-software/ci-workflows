@@ -3,6 +3,7 @@ import type {
   PullFileIR,
   SemanticClassifierConfig,
 } from "#shared/kernel/index.ts";
+import { stripBiDiControlChars } from "#shared/presentation/index.ts";
 
 export interface ShouldRunSemanticClassifierInput {
   readonly config?: Partial<SemanticClassifierConfig> | undefined;
@@ -128,7 +129,7 @@ export function buildSemanticClassifierContext(
     headSha: input.headSha.trim(),
     baseRef: input.baseRef.trim() || "main",
     prNumber: Math.max(0, Math.trunc(input.prNumber)),
-    prTitle: input.prTitle.trim().slice(0, 240),
+    prTitle: stripBiDiControlChars(input.prTitle).trim().slice(0, 240),
     deterministicPreFilter: Object.freeze({
       score: input.deterministicAssessment.score,
       tier: input.deterministicAssessment.tier,

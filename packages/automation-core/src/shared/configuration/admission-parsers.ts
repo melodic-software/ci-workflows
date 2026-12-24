@@ -1,10 +1,12 @@
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
+import { readOptionalStringArray } from "./list-readers.ts";
 import type { Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
-  isPlainObject,
+  acceptsObject,
+  DEFAULT_THEN_APPLIES,
   readOptionalBoolean,
   readOptionalInteger,
-  readOptionalStringArray,
+  rejectFound,
   rejectUnknownKeys,
 } from "./validators.ts";
 
@@ -24,14 +26,7 @@ export function parseAdmissionConfig(
   if (raw === undefined) {
     return defaults;
   }
-  if (!isPlainObject(raw)) {
-    rejections.push({
-      path: "workAdmission",
-      message: "Expected workAdmission section to be an object",
-      code: "invalid-object",
-    });
-    return defaults;
-  }
+  if (!acceptsObject(raw, "workAdmission", "workAdmission", rejections)) return defaults;
   rejectUnknownKeys(
     raw,
     WORK_ADMISSION_KEYS,
@@ -46,11 +41,17 @@ export function parseAdmissionConfig(
     readOptionalInteger(raw, "highWater", "workAdmission", rejections, { min: 1, max: 1000 }) ??
     defaults.highWater;
   if (highWater < lowWater) {
-    rejections.push({
-      path: "workAdmission.highWater",
-      message: `highWater (${highWater}) cannot be lower than lowWater (${lowWater})`,
-      code: "invalid-watermarks",
-    });
+    rejectFound(
+      highWater,
+      "workAdmission.highWater",
+      {
+        expected: `highWater to be lowWater (${lowWater}) or more`,
+        fix: "set both so that highWater is not the lower one",
+        notAFix: DEFAULT_THEN_APPLIES,
+        code: "invalid-watermarks",
+      },
+      rejections,
+    );
   }
   return {
     enabled: readOptionalBoolean(raw, "enabled", "workAdmission", rejections) ?? defaults.enabled,

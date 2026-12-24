@@ -3,8 +3,7 @@ import { asWorkItemId, type WorkItemId } from "#shared/kernel/index.ts";
 import {
   containsNegatedClosingKeyword,
   extractClosedIssueIds,
-  stripCodeFences,
-  stripHtmlComments,
+  visibleProse,
 } from "#shared/presentation/index.ts";
 
 export interface OpenWorkPullRequestInfo {
@@ -71,7 +70,7 @@ function extractWorkItemIdsFromBody(
   repository: string | undefined,
 ): readonly string[] {
   const ids = [...extractClosedIssueIds(body, repository)];
-  const stripped = stripCodeFences(stripHtmlComments(body));
+  const stripped = visibleProse(body);
   for (const line of stripped.split(/\r?\n/)) {
     if (containsNegatedClosingKeyword(line)) {
       continue;
@@ -114,6 +113,12 @@ function extractWorkItemIdsFromPullRequest(
   return [...ids].map((id) => asWorkItemId(id));
 }
 
+function addAll(target: Set<string>, values: readonly string[]): void {
+  for (const value of values) {
+    target.add(value);
+  }
+}
+
 export function classifyOpenPullRequestsForWip(
   openPrs: readonly OpenWorkPullRequestInfo[],
   repository?: string,
@@ -131,23 +136,18 @@ export function classifyOpenPullRequestsForWip(
       continue;
     }
     const workItemIds = extractWorkItemIdsFromPullRequest(pr, repository);
-    for (const workItemId of workItemIds) {
-      activeWorkItemIds.add(workItemId);
-    }
+    addAll(activeWorkItemIds, workItemIds);
     const slot = pr.slotId?.trim() || extractSlotIdFromBranch(pr.headRefName);
-    if (slot !== undefined && slot.length > 0) {
+    if (slot) {
       occupiedSlotIds.add(slot);
-      if (isAutonomousWorkPullRequest(pr)) {
-        for (const workItemId of workItemIds) {
-          autonomousWorkItemIds.add(workItemId);
-        }
-      }
-    } else if (isAutonomousWorkPullRequest(pr)) {
+    }
+    if (!isAutonomousWorkPullRequest(pr)) {
+      continue;
+    }
+    addAll(autonomousWorkItemIds, workItemIds);
+    if (!slot) {
       unnamedAutonomousCount += 1;
-      for (const workItemId of workItemIds) {
-        autonomousWorkItemIds.add(workItemId);
-        unnamedAutonomousWorkItemIds.add(workItemId);
-      }
+      addAll(unnamedAutonomousWorkItemIds, workItemIds);
     }
   }
 

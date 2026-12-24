@@ -5,7 +5,6 @@ export const STATIC_ANALYSIS_TOOLS = Object.freeze([
   "biome",
   "ruff",
   "knip",
-  "vulture",
   "ast-grep",
   "golangci",
   "ty",
@@ -148,16 +147,21 @@ export function parseRuffJsonFindings(
       filename?: string;
       code?: string;
       message?: string;
+      cell?: number | null;
       location?: { row?: number };
     };
     const line = typeof row.location?.row === "number" ? row.location.row : undefined;
+    const message = String(row.message || "ruff finding");
+    const isInNotebookCell = typeof row.cell === "number";
     findings.push(
       Object.freeze({
         tool: "ruff" as const,
         file: normalizeFindingPath(String(row.filename || "unknown"), rootDir),
-        ...(line === undefined ? {} : { line }),
+        ...(line === undefined || isInNotebookCell ? {} : { line }),
         code: String(row.code || "RUFF"),
-        message: String(row.message || "ruff finding"),
+        message: isInNotebookCell
+          ? `cell ${String(row.cell)}, line ${String(line)}: ${message}`
+          : message,
       }),
     );
   }
@@ -288,34 +292,6 @@ export function collectLineFindings(params: {
     );
   }
   return Object.freeze(findings);
-}
-
-function parseVultureLine(trimmed: string): ParsedLineFinding | null {
-  const marker = /:(\d+):[ \t]+/u.exec(trimmed);
-  if (!marker || marker.index === 0) return null;
-  const file = trimmed.slice(0, marker.index);
-  const line = Number.parseInt(marker[1] ?? "0", 10);
-  const message = trimmed.slice(marker.index + marker[0].length).trim();
-  if (message.length === 0) return null;
-  return { file, line, code: vultureKindCode(message), message };
-}
-
-function vultureKindCode(message: string): string {
-  const withoutNames = message.replaceAll(/'[^']*'/gu, " ");
-  const kind = /^([a-z]+)\s+([a-z-]+)/u.exec(withoutNames);
-  return kind ? `${kind[1] ?? ""}-${kind[2] ?? ""}` : "dead-code";
-}
-
-export function parseVultureTextFindings(
-  text: string,
-  rootDir = "",
-): readonly StaticAnalysisFinding[] {
-  return collectLineFindings({
-    tool: "vulture",
-    text,
-    rootDir,
-    parseLine: parseVultureLine,
-  });
 }
 
 export function parseAstGrepJsonFindings(

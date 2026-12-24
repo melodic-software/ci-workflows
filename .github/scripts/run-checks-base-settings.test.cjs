@@ -17,7 +17,7 @@ const resolver = import(pathToFileURL(path.join(ACTION_DIR, "resolve.ts")).href)
 
 const fixture = import(pathToFileURL(path.join(ACTION_DIR, "check-defaults-fixture.ts")).href);
 
-const strictest = import(pathToFileURL(path.join(ACTION_DIR, "strictest-settings.ts")).href);
+const strictest = import("../actions/resolve-run-checks-options/strictest-settings.ts");
 
 const GIT_ENV = {
   PATH: process.env.PATH,
@@ -615,7 +615,9 @@ test("a base file that cannot be read stops the run until the base itself is fix
 });
 
 test("no merge rule lets the change replace a stricter base value", async () => {
-  const { MERGE_RULES, strictestSettings } = await strictest;
+  const { MERGE_RULES, strictestSettings } = await import(
+    "../actions/resolve-run-checks-options/strictest-settings.ts"
+  );
   const strictAndLoose = {
     "biome-include-plugins": ["true", "false"],
     "markdown-globs": ["**/*.md a.tmpl", "**/*.md"],

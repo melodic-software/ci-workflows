@@ -5,14 +5,18 @@ build-cmd: null
 test-cmd: null
 check-cmd: |
   rc=0
-  actionlint -config-file "${STANDARDS_DIR:-$(git config --path --get ghq.root || printf '%s' "$HOME/ghq")/github.com/melodic-software/standards}/.github/actionlint.yaml" || rc=1
+  standards="${STANDARDS_DIR:-$(git config --path --get ghq.root || printf '%s' "$HOME/ghq")/github.com/melodic-software/standards}"
+  zizmor_config="$(mktemp)"
+  actionlint -config-file "$standards/.github/actionlint.yaml" || rc=1
   bash .github/scripts/composite-run-shellcheck.sh || rc=1
   pwsh -NoProfile -File .github/scripts/Invoke-CompositeRunPssa.ps1 || rc=1
   check-jsonschema --builtin-schema vendor.dependabot .github/dependabot.yml || rc=1
   check-jsonschema --builtin-schema vendor.github-workflows .github/workflows/*.yml || rc=1
   check-jsonschema --builtin-schema vendor.github-actions .github/actions/*/action.yml .github/actions/*/*/action.yml || rc=1
-  git ls-files -z -- '.github/workflows/*.yml' '.github/workflows/*.yaml' '.github/**/action.yml' '.github/**/action.yaml' '.github/dependabot.yml' '.github/dependabot.yaml' | xargs -0 zizmor --strict-collection --persona=regular --offline || rc=1
+  node .github/actions/resolve-zizmor-config/merge-config.mjs --base "$standards/.github/zizmor.yaml" --overlay .github/zizmor.yaml --output "$zizmor_config" || rc=1
+  git ls-files -z -- '.github/workflows/*.yml' '.github/workflows/*.yaml' '.github/**/action.yml' '.github/**/action.yaml' '.github/dependabot.yml' '.github/dependabot.yaml' | xargs -0 zizmor --config="$zizmor_config" --strict-collection --persona=regular --offline || rc=1
   node .github/scripts/check-workflow-call-surface.cjs origin/main melodic-software/ci-workflows || rc=1
+  rm -f -- "$zizmor_config"
   exit "$rc"
 requires:
   check-cmd:

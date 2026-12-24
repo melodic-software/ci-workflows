@@ -1,6 +1,6 @@
 import { isPositiveInt } from "./merge-queue.mjs";
 
-export const MAX_WALKBACK_RUNS = 20;
+const MAX_WALKBACK_RUNS = 20;
 
 function inspectCandidateRun({ latestCheckRun, run }) {
   if (run.status !== "completed") {

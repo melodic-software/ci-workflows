@@ -133,8 +133,8 @@ function collectClassifiedFiles(
 
 function buildDedupedSummary(allFiles: readonly ClassifiedDiffFile[]): DedupedSummary {
   const filesIn = (category: DiffFileCategory) => allFiles.filter((f) => f.category === category);
-  const namesIn = (category: DiffFileCategory) =>
-    Object.freeze(filesIn(category).map((f) => f.filename));
+  const namesIn = (...categories: readonly DiffFileCategory[]) =>
+    Object.freeze(allFiles.filter((f) => categories.includes(f.category)).map((f) => f.filename));
   const renamesIn = (category: DiffFileCategory) =>
     Object.freeze(
       filesIn(category).map((f) => ({
@@ -145,7 +145,7 @@ function buildDedupedSummary(allFiles: readonly ClassifiedDiffFile[]): DedupedSu
   return Object.freeze({
     pure_renames: renamesIn("pure_rename"),
     copies_unchanged: renamesIn("copy_unchanged"),
-    generated_media: namesIn("generated_media"),
+    generated_media: namesIn("generated_media", "marked_vendored"),
     binaries: namesIn("binary"),
     submodules: namesIn("submodule"),
   });

@@ -36,6 +36,7 @@ export interface CombinedDiffFile {
   readonly changes: number;
   readonly isBinary: boolean;
   readonly isSubmodule: boolean;
+  readonly isMarkedVendored?: boolean | undefined;
 }
 
 const TIER_A_PATTERNS = [
@@ -50,10 +51,12 @@ const TIER_A_PATTERNS = [
 
 const GENERATED_MEDIA_PATTERNS = [
   /(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml|yarn\.lock|uv\.lock|Cargo\.lock|poetry\.lock|Gemfile\.lock|go\.sum|composer\.lock|packages\.lock\.json)$/u,
-  /(?:^|\/)(?:dist|build|vendor|node_modules|coverage)\//u,
+  /(?:^|\/)(?:dist|build|node_modules|coverage)\//u,
   /\.(?:min\.js|min\.css|map|snap|generated\.[^/]+|pb\.go)$/iu,
   /\.(?:png|jpe?g|gif|webp|ico|woff2?|ttf|eot|mp3|wav|ogg|opus|flac|mp4|pdf|zip|tar|gz|tgz|wasm|exe|dll|so|dylib)$/iu,
 ];
+
+const VENDOR_FOLDER = /(?:^|\/)vendor\//u;
 
 const TIER_C_PATTERNS = [
   /^(?:docs|\.changes)\//u,
@@ -71,36 +74,34 @@ function directoryGroupFor(filename: string): string {
   return `${parts[0]}/${parts[1]}`;
 }
 
-export function classifyDiffFile(entry: DiffFileInput): DiffFileClassification {
-  const filename = entry.filename;
+function contentCategoryFor({ filename, isMarkedVendored }: DiffFileInput): DiffFileCategory {
+  if (GENERATED_MEDIA_PATTERNS.some((re) => re.test(filename))) return "generated_media";
+  return isMarkedVendored && VENDOR_FOLDER.test(filename) ? "marked_vendored" : "reviewable";
+}
+
+function categoryFor(entry: DiffFileInput, contentCategory: DiffFileCategory): DiffFileCategory {
   const status = String(entry.status ?? "M");
-  const additions = entry.additions ?? 0;
-  const deletions = entry.deletions ?? 0;
-  const changes = additions + deletions;
+  const isUnchanged = (entry.additions ?? 0) + (entry.deletions ?? 0) === 0;
+  if (entry.isSubmodule) return "submodule";
+  if (entry.isBinary) return "binary";
+  if (status.startsWith("C") && isUnchanged) return "copy_unchanged";
+  if (status.startsWith("R") && isUnchanged) return "pure_rename";
+  return contentCategory;
+}
+
+export function classifyDiffFile(entry: DiffFileInput): DiffFileClassification {
+  const { filename } = entry;
   const isTierA = TIER_A_PATTERNS.some((re) => re.test(filename));
-  const isGeneratedMedia = !isTierA && GENERATED_MEDIA_PATTERNS.some((re) => re.test(filename));
+  const contentCategory = isTierA ? "reviewable" : contentCategoryFor(entry);
   const riskTier: DiffRiskTier = isTierA
     ? "A"
-    : isGeneratedMedia || TIER_C_PATTERNS.some((re) => re.test(filename))
+    : contentCategory !== "reviewable" || TIER_C_PATTERNS.some((re) => re.test(filename))
       ? "C"
       : "B";
 
-  let category: DiffFileCategory = "reviewable";
-  if (entry.isSubmodule) {
-    category = "submodule";
-  } else if (entry.isBinary) {
-    category = "binary";
-  } else if (status.startsWith("C") && changes === 0) {
-    category = "copy_unchanged";
-  } else if (status.startsWith("R") && changes === 0) {
-    category = "pure_rename";
-  } else if (isGeneratedMedia) {
-    category = "generated_media";
-  }
-
   return Object.freeze({
     riskTier,
-    category,
+    category: categoryFor(entry, contentCategory),
     directoryGroup: directoryGroupFor(filename),
   });
 }

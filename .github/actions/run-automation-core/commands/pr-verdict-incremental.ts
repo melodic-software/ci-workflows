@@ -1,8 +1,3 @@
-/**
- * Incremental review state helpers for `reduce-pr-verdicts`:
- * injects verified cached partition passes and writes self-bound `review-state.json`.
- */
-
 import { existsSync, readFileSync } from "node:fs";
 
 import {
@@ -54,7 +49,6 @@ export function readStagedIncrementalPlan(
   return asRecord(payload.incrementalPlan);
 }
 
-/** Merge verified cached zero-finding partition passes into `codeVerdictsByPartition`. */
 export function mergeCachedCodePartitions(params: {
   readonly partitions: readonly ReviewedPartitionSpec[];
   readonly baseVerdicts: Readonly<Record<string, PartitionVerdictEntry | null>>;
@@ -172,7 +166,6 @@ function resolveStateBindingInputs(
   return { headSha, policyDigest, baseSha, mergeBase };
 }
 
-/** Write self-bound `review-state.json` when `reviewStateOutFile` is configured. */
 export function writeReviewStateIfRequested(params: {
   readonly payload: Readonly<Record<string, unknown>>;
   readonly partitionSummary: Readonly<Record<string, unknown>>;

@@ -136,11 +136,7 @@ test("every composite action input is self-documented in action.yml", () => {
 });
 
 test("guard actions are the sole implementation of their guards", () => {
-  const roots = [
-    path.join(REPO_ROOT, ".github"),
-    path.join(REPO_ROOT, "packages"),
-    path.join(REPO_ROOT, ".lefthook"),
-  ];
+  const roots = [path.join(REPO_ROOT, ".github"), path.join(REPO_ROOT, "packages")];
   for (const root of roots) {
     for (const file of walkFiles(root)) {
       const base = path.basename(file);
@@ -406,7 +402,7 @@ test("no cross-boundary deep parent traversals in .github/ or packages/", () => 
   );
 });
 
-test("run-checks.yml wires all 11 static-analysis tools with automation.json absorption", () => {
+test("run-checks.yml wires all 10 static-analysis tools with automation.json absorption", () => {
   const raw = fs.readFileSync(path.join(WORKFLOWS_DIR, "run-checks.yml"), "utf8");
   const doc = parseWorkflow(raw);
   assert.equal(doc.on.workflow_call.inputs["options-json"]?.type, "string");
@@ -417,18 +413,7 @@ test("run-checks.yml wires all 11 static-analysis tools with automation.json abs
       "run-repo-code-checks",
       "static_analysis",
       "repo-code-static-analysis-options-json",
-      [
-        "BIOME",
-        "RUFF",
-        "GOLANGCI",
-        "KNIP",
-        "VULTURE",
-        "AST_GREP",
-        "TY",
-        "HADOLINT",
-        "YAMLLINT",
-        "TOMBI",
-      ],
+      ["BIOME", "RUFF", "GOLANGCI", "KNIP", "AST_GREP", "TY", "HADOLINT", "YAMLLINT", "TOMBI"],
     ],
   ]) {
     const steps = doc.jobs[job].steps;
