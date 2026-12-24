@@ -116,7 +116,7 @@ On `pull_request` and `merge_group`, `resolve-run-checks-options` also reads `au
 - The comment-lint ceiling can only fall. The comment-lint scope, the JSON schema, the zizmor paths and the managed-files ref come from the base.
 - The ceilings in `.github/static-analysis-ratchets.json` also take the stricter side.
 - A check the base leaves off takes all its settings from the change that turns it on.
-- A check found from a config file, such as `tsc` from `tsconfig.json`, stops when a change removes that file, even if the code it reads stays. The run prints a notice. A check the base enables by name keeps running.
+- A check found from a config file (`tsc` from `tsconfig.json`, `pyright` from `pyrightconfig.json`, `dotnet-format` from `global.json`) cannot be ended by removing that file: the run fails while a file that the check reads stays. To end the check, first merge its switch-off while the config file is still there, then remove the file. When no such file is left, the check stops and the run prints a notice.
 
 A base with no config file counts as the shipped defaults. An invalid base setting counts as its shipped default, and a base file that is not a JSON object counts as the shipped defaults throughout; both print a warning. The run fails when the base branch cannot be fetched or its config is not a regular file. Without a base branch (push or schedule runs) the working-tree config applies alone. The run prints a notice naming each setting it kept.
 

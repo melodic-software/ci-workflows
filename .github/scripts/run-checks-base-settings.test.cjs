@@ -334,25 +334,50 @@ test("a check found from repository files follows the files in the change", asyn
   );
 });
 
-test("a change that removes the config file a check is found by is told the check stops", async () => {
-  for (const [check, file] of [
-    ["tsc", "tsconfig.json"],
-    ["pyright", "pyrightconfig.json"],
-    ["dotnet-format", "global.json"],
-  ]) {
-    const base = { [file]: "{}", "app.csproj": "", ...runChecks({}) };
-    for (const head of [{ [file]: null }, { [file]: null, ...runChecks({ [check]: false }) }]) {
-      const { outputs, removedConfigs } = await resolveChange(base, head);
-      assert.equal(outputs[check], "false");
-      assert.deepEqual(removedConfigs, [{ check, file }]);
+const CONFIG_FOUND_CHECKS = [
+  { check: "tsc", setting: "tsc", file: "tsconfig.json", input: "src/app.ts" },
+  { check: "pyright", setting: "pyright", file: "pyrightconfig.json", input: "tools/app.py" },
+  {
+    check: "dotnet-format",
+    setting: "dotnetFormat",
+    file: "global.json",
+    input: "src/app.csproj",
+  },
+];
+
+test("a change that removes the config file a check is found by names a file the check would stop reading", async () => {
+  for (const { check, setting, file, input } of CONFIG_FOUND_CHECKS) {
+    const base = { [file]: "{}", [input]: "", ...runChecks({}) };
+    for (const head of [
+      { [file]: null },
+      { [file]: null, ...runChecks({ [setting]: false }) },
+      { [file]: null, ...runChecks({ [setting]: true }) },
+    ]) {
+      const { removedConfigs } = await resolveChange(base, head);
+      assert.deepEqual(removedConfigs, [{ check, setting, file, input }]);
     }
-    const kept = await resolveChange(base, { "app.csproj": null });
+    const withoutInputs = await resolveChange(base, { [file]: null, [input]: null });
+    assert.equal(withoutInputs.outputs[check], "false");
+    assert.deepEqual(withoutInputs.removedConfigs, [{ check, setting, file, input: undefined }]);
+    const kept = await resolveChange(base, { [input]: null });
     assert.deepEqual(kept.removedConfigs, []);
     const leftOff = await resolveChange(
-      { ...base, ...runChecks({ [check]: false }) },
+      { ...base, ...runChecks({ [setting]: false }) },
       { [file]: null },
     );
     assert.deepEqual(leftOff.removedConfigs, []);
+  }
+});
+
+test("JavaScript counts as code that tsc reads only when the removed tsconfig.json says so", async () => {
+  for (const [tsconfig, input] of [
+    ['{ "compilerOptions": { "allowJs": true } }', "app.js"],
+    ['{ "compilerOptions": { "checkJs": true } }', "app.js"],
+    ['{ "compilerOptions": { "allowJs": false } }', undefined],
+  ]) {
+    const base = { "tsconfig.json": tsconfig, "app.js": "", ...runChecks({}) };
+    const { removedConfigs } = await resolveChange(base, { "tsconfig.json": null });
+    assert.equal(removedConfigs[0].input, input, tsconfig);
   }
 });
 
@@ -619,7 +644,7 @@ function assertHeldToMain({ ok, log, outputs }) {
   );
   assert.match(
     log,
-    /::notice::.*tsconfig\.json is on the base branch but not in this change, so tsc does not run\. Fix: .*Not a fix: /u,
+    /::notice::.*tsconfig\.json is on the base branch but not in this change, and no file that tsc reads is left, so tsc does not run\./u,
   );
 }
 
@@ -640,6 +665,28 @@ test("on pull_request the action fetches the base branch and holds the change to
   openPullRequest(origin, { repository: origin, branch: "change" });
   const workspace = checkOut(origin, "refs/pull/7/merge");
   assertHeldToMain(runResolverAction(workspace, { base_ref: "main" }));
+});
+
+test("the action fails when a change keeps the code and removes the config file its check is found by", () => {
+  const code = { "src/app.ts": "" };
+  const origin = newRepository({ "tsconfig.json": "{}", ...code, ...runChecks({}) });
+  git(origin, "checkout", "--quiet", "-b", "change");
+  commitFiles(origin, { "tsconfig.json": null });
+  const withoutConfig = checkOut(origin, "refs/heads/change");
+  const { ok, log } = runResolverAction(withoutConfig, { base_ref: "main" });
+  assert.equal(ok, false);
+  assert.match(
+    log,
+    /::error::.*tsconfig\.json .*src\/app\.ts.* Fix: restore tsconfig\.json.*checks\.runChecks\.tsc.* Not a fix: /u,
+  );
+  commitFiles(origin, { "tsconfig.json": "{}" });
+  const restored = checkOut(origin, "refs/heads/change");
+  assert.equal(runResolverAction(restored, { base_ref: "main" }).ok, true);
+  git(origin, "checkout", "--quiet", "main");
+  commitFiles(origin, runChecks({ tsc: { enabled: false, reason: "owner-keep: test" } }));
+  const switchedOffFirst = checkOut(origin, "refs/heads/main");
+  git(switchedOffFirst, "rm", "--quiet", "tsconfig.json");
+  assert.equal(runResolverAction(switchedOffFirst, { base_ref: "main" }).ok, true);
 });
 
 test("a fork's own main branch does not stand in for the base", () => {

@@ -1,9 +1,11 @@
 name: Check Estate Extras
 description: >-
   Run opt-in deterministic checks for specialized estate file types:
-  `awk` (`gawk --sandbox --lint=fatal --pretty-print=/dev/null`), `sql`
-  (`sqruff`), `systemd` (`systemd-analyze verify`), and explicit opt-in
-  `chezmoi` (`chezmoi execute-template` plus rendered syntax checks).
+  `awk` (`gawk --sandbox --pretty-print=/dev/null`, which parses and never
+  runs the program; installs gawk when the runner lacks it), `sql` (`sqruff`),
+  `systemd` (`systemd-analyze verify`, without its finding that a command is
+  not installed on the runner), and explicit opt-in `chezmoi` (`chezmoi
+  execute-template` plus rendered syntax checks).
   SECURITY NOTE: `chezmoi` evaluates Go template functions (including `output`)
   and executes repository code; it is excluded from `auto` and must only be
   enabled explicitly in an isolated job with a read-only token, no secrets,
@@ -24,6 +26,12 @@ inputs:
       `advisory` reports findings as warnings and exits 0.
     required: false
     default: enforcing
+  advisory-checks:
+    description: >-
+      Comma- or whitespace-separated checks whose findings are warnings in
+      `enforcing` mode too.
+    required: false
+    default: ''
   sqruff-version:
     description: Exact quarylabs/sqruff release version to install for `sql` checks.
     required: false
@@ -35,14 +43,21 @@ inputs:
     required: false
     default: 473b68200b1e041472f9b7dadcc363f5962b50b09c3d00feafe98afb154c0421
 
+outputs:
+  judged:
+    description: "`true` when every check that can fail the step had its tool. `false` after a failure means that a tool was missing."
+    value: ${{ steps.scan.outputs.judged || 'false' }}
+
 runs:
   using: composite
   steps:
     - name: Run opt-in estate extra checks
+      id: scan
       shell: bash
       env:
         CHECKS: ${{ inputs.checks }}
         MODE: ${{ inputs.mode }}
+        ADVISORY_CHECKS: ${{ inputs.advisory-checks }}
         SQRUFF_VERSION: ${{ inputs.sqruff-version }}
         SQRUFF_SHA256: ${{ inputs.sqruff-sha256 }}
         SQRUFF_SHA256_ARM64: 2e5a1fb18cbfc6c273d475971c04824281cb5f2b20627f79402f240717818512

@@ -5,6 +5,7 @@ shopt -s inherit_errexit
 
 CHECKS="${CHECKS:-auto}"
 MODE="${MODE:-enforcing}"
+ADVISORY_CHECKS="${ADVISORY_CHECKS:-}"
 SQRUFF_VERSION="${SQRUFF_VERSION:-0.45.0}"
 SQRUFF_SHA256="${SQRUFF_SHA256:-}"
 SQRUFF_SHA256_ARM64="${SQRUFF_SHA256_ARM64:-}"
@@ -18,9 +19,6 @@ case "$MODE" in
     ;;
 esac
 
-level="error"
-[[ "$MODE" == "advisory" ]] && level="warning"
-
 declare -a selected=()
 if [[ "$CHECKS" == "auto" ]]; then
   selected=(awk sql systemd)
@@ -28,7 +26,13 @@ else
   read -r -a selected <<<"${CHECKS//,/ }"
 fi
 
-for item in "${selected[@]}"; do
+declare -a advisory=()
+read -r -a advisory <<<"${ADVISORY_CHECKS//,/ }"
+if [[ "$MODE" == "advisory" ]]; then
+  advisory=(awk sql systemd chezmoi)
+fi
+
+for item in "${selected[@]}" "${advisory[@]}"; do
   case "$item" in
     awk | sql | systemd | chezmoi) ;;
     *)
@@ -45,7 +49,9 @@ list_tracked() {
     "$into" git ls-files -z -- "$@"
 }
 
-failures=0
+findings=0
+blocking_findings=0
+has_judged_blocking_checks=true
 chezmoi_work=""
 trap '[[ -n "$chezmoi_work" && -d "$chezmoi_work" ]] && rm -rf -- "$chezmoi_work"' EXIT
 
@@ -59,26 +65,53 @@ record_finding() {
   local detail="$2"
   local file="${3:-}"
   local location=""
+  local level="error"
+  if [[ " ${advisory[*]} " == *" $tool "* ]]; then
+    level="warning"
+  else
+    blocking_findings=$((blocking_findings + 1))
+  fi
   if [[ -n "$file" ]]; then
     location="file=$(escape_property "$file"),"
   fi
   printf '::%s %stitle=estate-extras %s::%s\n' "$level" "$location" "$(escape_property "$tool")" "$(escape_data "$detail")"
-  failures=$((failures + 1))
+  findings=$((findings + 1))
+}
+
+record_setup_failure() {
+  local tool="$1"
+  local cause="$2"
+  local blocking_before="$blocking_findings"
+  record_finding "$tool" "$cause. Fix: re-run the job after a failed download; otherwise correct that cause on the runner. Not a fix: removing or renaming the files, or this check."
+  if ((blocking_findings > blocking_before)); then
+    has_judged_blocking_checks=false
+  fi
+}
+
+install_missing_gawk() {
+  if command -v gawk >/dev/null 2>&1 || ! command -v apt-get >/dev/null 2>&1; then
+    return 0
+  fi
+  local -a apt=(sudo -n timeout -k 2 120 apt-get -o DPkg::Lock::Timeout=60 -o Acquire::Retries=3 -qq)
+  local -a install=("${apt[@]}" install -y --no-install-recommends gawk)
+  "${install[@]}" >&2 || { "${apt[@]}" update >&2 && "${install[@]}" >&2; } || true
 }
 
 run_awk() {
   local -a files=()
   list_tracked files '*.awk'
   ((${#files[@]} > 0)) || return 0
+  install_missing_gawk
   if ! command -v gawk >/dev/null 2>&1; then
-    record_finding awk "gawk is required to lint ${#files[@]} tracked .awk file(s)"
+    record_setup_failure awk "gawk is missing and could not be installed, so ${#files[@]} tracked .awk file(s) were not checked"
     return 0
   fi
   local file output
   for file in "${files[@]}"; do
     [[ -f "$file" ]] || continue
-    if ! output="$(gawk --sandbox --lint=fatal --pretty-print=/dev/null -f "$file" 2>&1)"; then
-      record_finding awk "${output:-gawk --lint=fatal failed}" "$file"
+    if ! output="$(LC_ALL=C gawk --sandbox --pretty-print=/dev/null -f "$file" 2>&1)"; then
+      record_finding awk "${output:-gawk cannot parse $file}
+Fix: correct the awk syntax at the line that gawk names. Not a fix: renaming the file, or leaving it out of this check." "$file"
     fi
   done
 }
@@ -87,11 +120,11 @@ run_sql() {
   local -a files=()
   list_tracked files '*.sql'
   ((${#files[@]} > 0)) || return 0
-  local sqruff_bin="" install_out="" output=""
+  local sqruff_bin="" install_out="" file="" output=""
   if command -v sqruff >/dev/null 2>&1; then
     sqruff_bin="$(command -v sqruff)"
   elif [[ -z "${RUNNER_TEMP:-}" ]]; then
-    record_finding sql "failed to install sqruff: RUNNER_TEMP is required"
+    record_setup_failure sql "failed to install sqruff: RUNNER_TEMP is required"
     return 0
   else
     local release="https://github.com/quarylabs/sqruff/releases/download/v${SQRUFF_VERSION}"
@@ -104,14 +137,18 @@ run_sql() {
         ARCHIVE_MEMBER=sqruff \
         bash "$SHARED_DIR/install-release.sh" 2>&1
     )"; then
-      record_finding sql "failed to install sqruff: $install_out"
+      record_setup_failure sql "failed to install sqruff: $install_out"
       return 0
     fi
     sqruff_bin="${RUNNER_TEMP}/ci-workflows/bin/sqruff"
   fi
-  if ! output="$("$sqruff_bin" lint "${files[@]}" 2>&1)"; then
-    record_finding sql "${output:-sqruff lint reported findings}" "${files[0]}"
-  fi
+  for file in "${files[@]}"; do
+    [[ -f "$file" ]] || continue
+    if ! output="$("$sqruff_bin" --nocolor lint --format human "$file" 2>&1)"; then
+      record_finding sql "${output:-sqruff rejects $file}
+Fix: run sqruff fix ${file@Q} and correct by hand what it leaves. If the file is not in the ANSI dialect, first set it in a .sqruff file at the repository root: [sqruff], then dialect = <name>. Not a fix: a noqa comment, or switching a rule off." "$file"
+    fi
+  done
 }
 
 run_systemd() {
@@ -119,15 +156,18 @@ run_systemd() {
   list_tracked files '*.service' '*.timer'
   ((${#files[@]} > 0)) || return 0
   if ! command -v systemd-analyze >/dev/null 2>&1; then
-    record_finding systemd "systemd-analyze is required to verify ${#files[@]} systemd unit file(s)"
+    record_setup_failure systemd "systemd-analyze is missing, so ${#files[@]} systemd unit file(s) were not checked"
     return 0
   fi
   local file output
+  local command_missing_here=': Command .+ is not executable: No such file or directory$'
   for file in "${files[@]}"; do
     [[ -f "$file" ]] || continue
-    if ! output="$(systemd-analyze verify --man=no --recursive-errors=no "$file" 2>&1)"; then
-      record_finding systemd "${output:-systemd-analyze verify failed}" "$file"
-    fi
+    output="$(LC_ALL=C systemd-analyze verify --man=no --recursive-errors=no "$file" 2>&1)" && continue
+    output="${output:-systemd-analyze rejects $file}"
+    output="$(grep -Ev "$command_missing_here" <<<"$output")" || continue
+    record_finding systemd "$output
+Fix: correct the setting or section that systemd-analyze names in $file. Not a fix: removing the setting when the unit needs it, or renaming the file." "$file"
   done
 }
 
@@ -136,7 +176,7 @@ run_chezmoi() {
   list_tracked files '*.tmpl'
   ((${#files[@]} > 0)) || return 0
   if ! command -v chezmoi >/dev/null 2>&1; then
-    record_finding chezmoi "chezmoi is required to validate ${#files[@]} template file(s)"
+    record_setup_failure chezmoi "chezmoi is missing, so ${#files[@]} template file(s) were not checked"
     return 0
   fi
   local file rendered output
@@ -177,10 +217,12 @@ for item in "${selected[@]}"; do
   esac
 done
 
-if ((failures > 0)); then
-  echo "check-estate-extras ($MODE): $failures finding(s)."
-  [[ "$MODE" == "enforcing" ]] && exit 1
-else
-  echo "check-estate-extras ($MODE): passed."
+if [[ "$has_judged_blocking_checks" == true ]]; then
+  echo 'judged=true' >>"${GITHUB_OUTPUT:-/dev/null}"
 fi
-exit 0
+if ((findings > 0)); then
+  echo "check-estate-extras: $findings finding(s), $blocking_findings of them blocking."
+else
+  echo "check-estate-extras: passed."
+fi
+((blocking_findings == 0))
