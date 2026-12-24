@@ -96,6 +96,7 @@ function makeRuntime(
         ...env,
       },
       github: {
+        paginate: async (list, params) => (await list(params)).data,
         rest: {
           actions: {
             listWorkflowRunsForRepo: async (query) => {
@@ -228,7 +229,8 @@ async function assessRevertibleCulprit(attempt, env) {
   });
   rest.actions.listJobsForWorkflowRun = async () => ({ data: { jobs } });
   rest.pulls = { list: async () => ({ data: [] }) };
-  runtime.github.paginate = async (list, params, mapPage) => mapPage(await list(params), () => {});
+  runtime.github.paginate = async (list, params, mapPage = ({ data }) => data) =>
+    mapPage(await list(params), () => {});
   rest.issues.create = async (issue) => {
     issues.push(issue.body);
     return { data: { number: 8 } };
