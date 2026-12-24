@@ -36,7 +36,9 @@ const PR_CONTRACT_STRING_KEYS = new Set([
 
 const PR_CONTRACT_STRING_ARRAY_KEYS = new Set(["exemptAuthors", "types", "ownerApprovalPaths"]);
 
-const OWNER_APPROVAL_PATH = /^(?!!|\.{0,2}\/)[^?{}[\]\\]*[^?{}[\]\\/]$/u;
+const UNSUPPORTED_GLOB = /^!|[?{}[\]\\]/u;
+const EMPTY_OR_DOT_SEGMENT = /(?:^|\/)\.{0,2}(?:\/|$)/u;
+const FILE_NAME_OR_STAR = /(?:\*|[^/]\.)[^/]*$/u;
 
 function parseCodeqlLanguageItem(
   item: unknown,
@@ -182,16 +184,24 @@ function parseNonEmptyStringArray(
   return items;
 }
 
+function canMatchFile(pattern: string): boolean {
+  return (
+    pattern === pattern.trim() &&
+    FILE_NAME_OR_STAR.test(pattern) &&
+    ![UNSUPPORTED_GLOB, EMPTY_OR_DOT_SEGMENT].some((mistake) => mistake.test(pattern))
+  );
+}
+
 function rejectUnmatchablePaths(
   paths: readonly string[],
   fieldPath: string,
   rejections: Rejection[],
 ): void {
   for (const [index, item] of paths.entries()) {
-    if (OWNER_APPROVAL_PATH.test(item)) continue;
+    if (canMatchFile(item)) continue;
     rejections.push({
       path: `${fieldPath}[${index}]`,
-      message: `"${item}" matches no file, so it protects nothing. Fix: write the path from the root of the repository, without a leading "/", "./" or "!" and without a "/" at the end, and use only "*" (within a folder) and "**" (across folders). Write one entry per alternative instead of "?", "{a,b}" or "[ab]". Not a fix: deleting it, because its files then no longer wait for the owner`,
+      message: `"${item}" matches no file, so it protects nothing. Fix: for a folder, end it with "/**"; for a file without an extension, add "*" after its name. Write the path from the root of the repository, without a space at either end and without an empty, "." or ".." folder in it, and use only "*" (within a folder) and "**" (across folders). Write one entry per alternative instead of "!", "?", "{a,b}" or "[ab]". Not a fix: deleting it, because its files then no longer wait for the owner`,
       code: "invalid-path-pattern",
     });
   }

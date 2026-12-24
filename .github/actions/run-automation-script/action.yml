@@ -300,6 +300,9 @@ outputs:
   should-escalate:
     description: "`true` when resolved unblock state requires human escalation."
     value: ${{ steps.js.outputs.should-escalate }}
+  posts-comment:
+    description: "`true` when the unblock run has to comment on the pull request."
+    value: ${{ steps.js.outputs.posts-comment }}
   stale-base-outcome:
     description: Outcome of stale-base branch merge (`merged`, `already-current`, `conflict`, or `skipped`).
     value: ${{ steps.js.outputs.stale-base-outcome }}

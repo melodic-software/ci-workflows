@@ -300,6 +300,7 @@ test("computeUnblockResolution and unblock:finalize-resolution resolve eligible,
     eligible: "false",
     "eval-status": "needs-session",
     "should-escalate": "true",
+    "posts-comment": "true",
   });
 
   const envOutputs = {};
@@ -319,6 +320,7 @@ test("computeUnblockResolution and unblock:finalize-resolution resolve eligible,
     eligible: "false",
     "eval-status": "push-failed",
     "should-escalate": "false",
+    "posts-comment": "false",
   });
 
   for (const badJson of ["null", "[]", '"string"', "42"]) {
@@ -400,5 +402,5 @@ test("unblock-pull-request.yml wires stale-base sync and finalize-resolution cle
     `${"$"}{{ steps.stale-base-sync.outputs.stale-base-message }}`,
   );
   const publishMint = wfDoc.jobs["publish-unblock"].steps.find(({ id }) => id === "mint");
-  assert.match(publishMint.if, /needs\.resolve-unblock\.outputs\.should-escalate == 'true'/u);
+  assert.match(publishMint.if, /needs\.resolve-unblock\.outputs\.posts-comment == 'true'/u);
 });

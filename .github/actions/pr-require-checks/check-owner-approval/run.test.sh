@@ -83,11 +83,27 @@ expect() {
   fi
 }
 
+expect_output() {
+  local label="$1" expected="$2"
+  shift 2
+  export GITHUB_OUTPUT="$scratch/output"
+  : >"$GITHUB_OUTPUT"
+  expect "$@"
+  if [[ "$(<"$GITHUB_OUTPUT")" == "$expected" ]]; then
+    echo "PASS: $label"
+  else
+    printf 'FAIL: %s: expected the output "%s", got "%s"\n' "$label" "$expected" "$(<"$GITHUB_OUTPUT")"
+    failures=$((failures + 1))
+  fi
+  unset GITHUB_OUTPUT
+}
+
 gate=.github/actions/pr-require-checks/check-contract/run.sh
 waits='which waits for the owner, and no administrator'
 
 change README.md
-expect 'an ordinary change passes' 0 'changes nothing that waits for the owner'
+expect_output 'an ordinary change reports no owner path' changes-owner-paths=false \
+  'an ordinary change passes' 0 'changes nothing that waits for the owner'
 change "README.md"$'\n'"$gate"
 expect 'a gate path waits and is named with its capability' 1 "#7 changes $gate (merge-gate), $waits of this repository has approved its current commit 111111111111."
 expect 'the repository name matches in any letter case' 1 "$waits" REPOSITORY=Melodic-Software/CI-Workflows
@@ -142,9 +158,11 @@ expect 'an unreadable list on the base branch stops the check' 1 "$unread_base" 
 expect 'another repository runs the list of main already' 0 'nothing that waits' REPOSITORY=melodic-software/other
 
 change "$gate" "$(review APPROVED "$head")"
-expect 'an approval of the current commit releases it' 0 'owner approved commit 111111111111 of #7'
+expect_output 'an approved change still reports its owner path' changes-owner-paths=true \
+  'an approval of the current commit releases it' 0 'owner approved commit 111111111111 of #7'
 change "$gate" "$(review APPROVED "$older")"
-expect 'a new commit voids an approval' 1 "$waits"
+expect_output 'a waiting change reports its owner path' changes-owner-paths=true \
+  'a new commit voids an approval' 1 "$waits"
 change "$gate" "$(review COMMENTED "$head" $'/owner-approve\r\nread it all')"
 expect 'the phrase releases a pull request of the owner' 0 'owner approved commit'
 change "$gate" "$(review COMMENTED "$older" /owner-approve)"
@@ -166,7 +184,8 @@ expect 'a later refusal ends an approval' 1 "$waits"
 change "$gate" "$(review CHANGES_REQUESTED "$head")" "$(review APPROVED "$head")" "$(review COMMENTED "$head" thanks)"
 expect 'the last verdict counts, not a later remark' 0 'owner approved commit'
 change "$gate" "$(review APPROVED "$head" '' unknown)"
-expect 'an unreadable permission stops the check' 1 'the permission of unknown could not be read'
+expect_output 'an owner path is reported before the permission is read' changes-owner-paths=true \
+  'an unreadable permission stops the check' 1 'the permission of unknown could not be read'
 
 change 'renamed docs/old.md'
 printf '[[{"filename":"docs/old.md","previous_filename":"docs/review/policy.md"}]]' >"$fixtures/files.json"
@@ -224,7 +243,8 @@ expect 'a foreign merge-group ref stops the check' 1 'names no pull request' "${
 expect 'an event without a pull request has nothing to check' 0 'nothing to check' EVENT_NAME=push PR_NUMBER=
 
 rm "$fixtures/pull.json"
-expect 'an unreadable pull request stops the check' 1 'pull request #7 or the merge queue could not be read'
+expect_output 'an unreadable pull request reports nothing' '' \
+  'an unreadable pull request stops the check' 1 'pull request #7 or the merge queue could not be read'
 change README.md
 unreadable='the list of owner paths could not be read'
 printf '{' >"$scratch/broken.json"
@@ -238,17 +258,29 @@ expect 'an unreadable own list stops the check' 1 "$unreadable" OWNER_APPROVAL_P
 expect 'an own list that never arrived stops the check' 1 "$unreadable" OWNER_APPROVAL_PATHS=
 
 dead_paths() {
-  local name="$1" root="$2" pattern
-  while IFS= read -r pattern; do
-    if [[ -z "$(git -C "$root" ls-files ":(top,glob)$pattern" ":(top,glob)$pattern/*")" ]]; then
-      echo "FAIL: no file of $name matches its listed path $pattern"
-      failures=$((failures + 1))
-    fi
-  done < <(jq -r --arg name "$name" '.repositories[$name][][]' "$here/owner-paths.json")
+  local name="$1" root="$2" list="$3"
+  git -C "$root" ls-files -z | jq -L "$here" -Rrs --arg name "$name" --slurpfile list "$list" 'include "owner-approval";
+    split("\u0000") as $files | $list[0].repositories[$name][][]
+    | glob_regex as $regex | select(any($files[]; test($regex; "p")) | not)'
 }
-dead_paths melodic-software/ci-workflows "$repository"
+
+expect_dead_paths() {
+  local label="$1" expected="$2" actual
+  shift 2
+  actual="$(dead_paths "$@")"
+  if [[ "$actual" == "$expected" ]]; then
+    echo "PASS: $label"
+  else
+    printf 'FAIL: %s: expected these paths without a file: "%s", got:\n%s\n' "$label" "$expected" "$actual"
+    failures=$((failures + 1))
+  fi
+}
+
+jq -n '{repositories: {demo: {tokens: [".github/actions", ".github/actions/**", "absent.json"]}}}' >"$scratch/folder.json"
+expect_dead_paths 'a folder without /** and an absent file protect nothing' $'.github/actions\nabsent.json' demo "$repository" "$scratch/folder.json"
+expect_dead_paths 'every listed path of ci-workflows matches a file' '' melodic-software/ci-workflows "$repository" "$here/owner-paths.json"
 if [[ -n "${REAL_STANDARDS_ROOT:-}" ]]; then
-  dead_paths melodic-software/standards "$REAL_STANDARDS_ROOT"
+  expect_dead_paths 'every listed path of standards matches a file' '' melodic-software/standards "$REAL_STANDARDS_ROOT" "$here/owner-paths.json"
 else
   echo 'REAL_STANDARDS_ROOT unset: skipped the listed paths of melodic-software/standards.'
 fi

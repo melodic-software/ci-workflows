@@ -100,6 +100,7 @@ runs:
         CLOSING_FAILED: ${{ steps.opts.outputs.closing-failed }}
         NEW_HEAD_SHA: ${{ steps.opts.outputs.new-head-sha }}
         OLD_HEAD_SHA: ${{ steps.opts.outputs.old-head-sha }}
+        CHANGES_OWNER_PATHS: ${{ steps.opts.outputs.changes-owner-paths }}
         STALE_BASE_VERDICT: ${{ steps.opts.outputs.stale-base-verdict }}
         STALE_BASE_COMMIT_SHA: ${{ steps.opts.outputs.stale-base-commit-sha }}
         STALE_BASE_MESSAGE: ${{ steps.opts.outputs.stale-base-message }}

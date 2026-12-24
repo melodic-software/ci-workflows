@@ -131,6 +131,7 @@ find_approver() {
 paths="$scratch/paths.json"
 held="$scratch/held.jsonl"
 result=0
+changes_owner_paths=false
 while IFS= read -r pull; do
   : >"$held"
   changed_paths "$pull"
@@ -143,6 +144,8 @@ while IFS= read -r pull; do
     echo "check-owner-approval: #${number} changes nothing that waits for the owner."
     continue
   fi
+  changes_owner_paths=true
+  echo 'changes-owner-paths=true' >>"${GITHUB_OUTPUT:-/dev/null}"
   find_approver "$pull"
   if [[ -n "$approver" ]]; then
     echo "check-owner-approval: ${approver} approved commit ${head} of #${number}, which changes ${reasons}."
@@ -151,4 +154,5 @@ while IFS= read -r pull; do
     echo "::error::check-owner-approval: #${number} changes $(escape_annotation "$reasons"), which waits for the owner, and no administrator of this repository has approved its current commit ${head}. Fix: the owner reads the change and submits a review on that commit, \"Approve\", or on their own pull request \"Comment\" with ${APPROVAL_PHRASE} as the first line; then re-run this job. A new commit needs a new approval. An agent never writes that review: it reports that the pull request waits. Not a fix: removing this check or the entry in its list."
   fi
 done <"$pulls"
+[[ "$changes_owner_paths" == true ]] || echo 'changes-owner-paths=false' >>"${GITHUB_OUTPUT:-/dev/null}"
 [[ "$result" -eq 0 ]]

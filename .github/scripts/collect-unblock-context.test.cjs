@@ -66,6 +66,7 @@ test("collectUnblockContext short-circuits fail-closed on non-positive or non-in
       "head-sha": "",
       "head-ref": "",
       "base-ref": "",
+      "changes-owner-paths": "false",
     });
   }
 });

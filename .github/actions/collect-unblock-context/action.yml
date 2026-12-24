@@ -42,6 +42,11 @@ outputs:
   base-ref:
     description: Pull request base branch ref, or empty when unavailable.
     value: ${{ steps.collect.outputs.base-ref }}
+  changes-owner-paths:
+    description: >-
+      `true` when `check-owner-approval` holds the change for the owner,
+      `unknown` when that could not be read.
+    value: ${{ steps.collect.outputs.changes-owner-paths }}
 
 runs:
   using: composite
@@ -55,6 +60,7 @@ runs:
         EVAL_PAYLOAD_FILE: ${{ inputs.eval-payload-file }}
         OPTIONS_JSON: ${{ inputs.options-json }}
         STANDARDS_DIR: ${{ inputs.standards-dir }}
+        GH_TOKEN: ${{ inputs.github-token }}
       with:
         github-token: ${{ inputs.github-token }}
         script: |

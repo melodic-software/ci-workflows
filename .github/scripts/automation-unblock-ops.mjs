@@ -364,6 +364,12 @@ export async function finalizeUnblockResolution({ core, env = process.env }) {
   core.setOutput("eligible", String(resolution.eligible));
   core.setOutput("eval-status", resolution.evalStatus);
   core.setOutput("should-escalate", String(resolution.shouldEscalate));
+  const pushedOwnerPaths =
+    resolution.evalStatus === "unblocked" && payload.changesOwnerPaths === "true";
+  core.setOutput(
+    "posts-comment",
+    String(resolution.eligible || resolution.shouldEscalate || pushedOwnerPaths),
+  );
 }
 
 /** The new round marker, or the one `body` records when that round is higher. */
@@ -495,7 +501,12 @@ export async function stageUnblockPublish({ github, context, core, env = process
     !isStaleBaseSilentExit &&
     !isRoundPost &&
     (env.SHOULD_ESCALATE === "true" || staleBaseVerdict === "escalate-conflict");
-  const shouldPost = Number.isInteger(prNumber) && prNumber > 0 && (isRoundPost || isEscalatePost);
+  const effectivePushed = env.PUSHED === "true" || staleBaseVerdict === "exit-synced";
+  const needsNewApproval = env.CHANGES_OWNER_PATHS === "true" && effectivePushed;
+  const shouldPost =
+    Number.isInteger(prNumber) &&
+    prNumber > 0 &&
+    (isRoundPost || isEscalatePost || needsNewApproval);
 
   const corePkg = await import("#automation-core");
   let comments = [];
@@ -597,7 +608,9 @@ export async function stageUnblockPublish({ github, context, core, env = process
   const maxRounds = Number(env.MAX_ROUNDS || "3");
   const effectiveHeadSha = env.NEW_HEAD_SHA || staleBaseCommitSha || env.OLD_HEAD_SHA || "";
   const headSha = effectiveHeadSha.slice(0, 12);
-  const effectivePushed = env.PUSHED === "true" || staleBaseVerdict === "exit-synced";
+  if (needsNewApproval) {
+    summary = `This change waits for the owner, and an approval counts for one commit only: this run pushed ${headSha}, so an earlier approval has ended and the owner has to approve that commit. ${summary}`;
+  }
   fs.writeFileSync(
     env.COMMENT_PAYLOAD,
     JSON.stringify({

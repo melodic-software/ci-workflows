@@ -973,7 +973,7 @@
           "maximum": 3600
         },
         "ownerApprovalPaths": {
-          "description": "Further paths whose change waits for the owner's approval of the current head commit, added to the shared list. Paths start at the root of the repository, without `/` or `./`. `*` stays within a folder, `**` does not; other glob characters are refused.",
+          "description": "Further paths whose change waits for the owner's approval of the current head commit, added to the shared list. Paths start at the root of the repository. A folder ends with `/**`, and a file without an extension with `*`. `*` stays within a folder, `**` does not. A path that can match no file is refused.",
           "type": "array",
           "items": { "type": "string", "minLength": 1 }
         }

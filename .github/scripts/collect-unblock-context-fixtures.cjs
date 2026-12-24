@@ -28,7 +28,7 @@ function pullRequestNode(overrides) {
 }
 
 /** Runs collectUnblockContext on a pull request and returns the payload it writes. */
-async function runCollect({ pullRequest, rest, env }) {
+async function runCollect({ pullRequest, rest, env, outputs = {} }) {
   const payloadFile = path.join(makeTemporaryDirectory("collect-unblock-"), "eval.json");
   await collectUnblockContext({
     github: {
@@ -44,7 +44,12 @@ async function runCollect({ pullRequest, rest, env }) {
       },
     },
     context: { repo: { owner: "acme", repo: "demo" } },
-    core: { info: () => {}, setOutput: () => {} },
+    core: {
+      info: () => {},
+      setOutput: (name, value) => {
+        outputs[name] = value;
+      },
+    },
     env: { EVAL_PAYLOAD_FILE: payloadFile, STANDARDS_DIR, ...env },
   });
   return JSON.parse(fs.readFileSync(payloadFile, "utf8"));

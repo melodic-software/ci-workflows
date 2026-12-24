@@ -69,6 +69,9 @@ outputs:
   capability-tier:
     description: Resolved `capability-tier` option.
     value: ${{ steps.resolve.outputs.capability-tier }}
+  changes-owner-paths:
+    description: Resolved `changes-owner-paths` option.
+    value: ${{ steps.resolve.outputs.changes-owner-paths }}
   checkout-ref:
     description: Resolved `checkout-ref` option.
     value: ${{ steps.resolve.outputs.checkout-ref }}

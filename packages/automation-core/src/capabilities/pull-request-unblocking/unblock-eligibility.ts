@@ -94,9 +94,6 @@ function checkPreconditionBlockers(
   if (hasHumanHoldLabel(input.labels, input.holdLabels)) {
     return rejectUnblock("PR carries human-hold label");
   }
-  if (input.snapshot.ownerGatePending) {
-    return rejectUnblock("Owner gate approval pending");
-  }
   if (input.baseBranchHealth === "red" && !input.isBreakGlassPr) {
     return rejectUnblock(
       "Base branch is red; pausing non-break-glass PR unblock until main recovers",
@@ -151,7 +148,12 @@ export function evaluateUnblockEligibility(
   const mergeStateUpper = (input.mergeStateStatus ?? "").trim().toUpperCase();
   const isConflicting = input.snapshot.mergeable === "CONFLICTING" || mergeStateUpper === "DIRTY";
   const isStaleBehind = Boolean(input.syncStaleBase) && mergeStateUpper === "BEHIND";
+  const hasRepairWork =
+    hasFailingCheck || isConflicting || input.snapshot.unresolvedThreads.length > 0;
 
+  if (input.snapshot.ownerGatePending && !hasRepairWork) {
+    return rejectUnblock("Owner gate approval pending");
+  }
   if (isDependabotAuthor(input.authorLogin, input.isBotAuthor)) {
     return evaluateDependabotEligibility({
       input,

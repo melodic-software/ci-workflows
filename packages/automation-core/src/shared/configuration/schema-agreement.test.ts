@@ -74,6 +74,9 @@ const ACCEPTED: Readonly<Record<string, object>> = {
     "Broker*.cs",
     "infra/**",
     "**/roles/**",
+    ".github/CODEOWNERS*",
+    ".env.example",
+    "src/*",
     "**",
   ),
   "conventions configuration": {
@@ -274,7 +277,7 @@ const MESSAGES: Readonly<Record<string, readonly [object, string]>> = {
   ],
   "an owner path that matches no file": [
     ownerPaths("./infra/**"),
-    '"./infra/**" matches no file, so it protects nothing. Fix: write the path from the root of the repository, without a leading "/", "./" or "!" and without a "/" at the end, and use only "*" (within a folder) and "**" (across folders). Write one entry per alternative instead of "?", "{a,b}" or "[ab]". Not a fix: deleting it, because its files then no longer wait for the owner',
+    '"./infra/**" matches no file, so it protects nothing. Fix: for a folder, end it with "/**"; for a file without an extension, add "*" after its name. Write the path from the root of the repository, without a space at either end and without an empty, "." or ".." folder in it, and use only "*" (within a folder) and "**" (across folders). Write one entry per alternative instead of "!", "?", "{a,b}" or "[ab]". Not a fix: deleting it, because its files then no longer wait for the owner',
   ],
   "a section that is not an object": [
     { ...VERSION_1, implementation: true },
@@ -298,8 +301,19 @@ for (const path of [
   "infra/{a,b}.json",
   "infra/[ab].json",
   "infra\\a.json",
+  "infra",
+  "infra/roles",
+  ".github",
+  "infra//a.json",
+  "infra/./a.json",
+  "infra/../a.json",
+  "infra/..",
+  "infra/**/",
+  " infra/**",
+  "infra/** ",
+  "infra/a.json\n",
 ]) {
-  test(`the loader rejects the owner path ${path}, which matches no file`, () => {
+  test(`the loader rejects the owner path ${JSON.stringify(path)}, which matches no file`, () => {
     assert.deepEqual(rejectedPaths(ownerPaths("infra/**", path)), [
       "checks.prContract.ownerApprovalPaths[1]",
     ]);

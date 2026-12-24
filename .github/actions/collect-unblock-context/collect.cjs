@@ -7,6 +7,7 @@ const {
   isTrustedAccount,
   readTrustedList,
 } = require("./codex-request.mjs");
+const { isContractCheck, readChangesOwnerPaths } = require("./owner-paths.cjs");
 
 const MARKER_BOTS = new Set(["github-actions", "melodic-automation-lanes"]);
 const FAILING_CONCLUSIONS = new Set(["failure", "timed_out", "action_required"]);
@@ -500,6 +501,7 @@ async function collectUnblockContext({ github, context, core, env }) {
     core.setOutput("head-sha", "");
     core.setOutput("head-ref", "");
     core.setOutput("base-ref", "");
+    core.setOutput("changes-owner-paths", "false");
     return;
   }
 
@@ -608,6 +610,28 @@ async function collectUnblockContext({ github, context, core, env }) {
     }
   }
 
+  const unblockEnabled = effectiveEnv.UNBLOCK_ENABLED === "true";
+  const hasWork =
+    failingChecks.length > 0 ||
+    unresolvedThreads.length > 0 ||
+    pr?.mergeable === "CONFLICTING" ||
+    pr?.mergeStateStatus === "BEHIND";
+  const changesOwnerPaths =
+    unblockEnabled && hasWork
+      ? await readChangesOwnerPaths({
+          repo: context.repo,
+          baseRef,
+          prNumber,
+          core,
+          env: effectiveEnv,
+        })
+      : "false";
+  core.setOutput("changes-owner-paths", changesOwnerPaths);
+  const ownerGatePending = changesOwnerPaths !== "false" && failingChecks.some(isContractCheck);
+  if (ownerGatePending) {
+    failingChecks = failingChecks.filter((check) => !isContractCheck(check));
+  }
+
   const pipelineOutcome = inferPipelineOutcome({
     inputPipelineOutcome: effectiveEnv.INPUT_PIPELINE_OUTCOME,
     failingChecks,
@@ -626,7 +650,7 @@ async function collectUnblockContext({ github, context, core, env }) {
   fs.writeFileSync(
     payloadFile,
     JSON.stringify({
-      unblockEnabled: effectiveEnv.UNBLOCK_ENABLED === "true",
+      unblockEnabled,
       maxRounds: Number.isInteger(maxRounds) ? maxRounds : 3,
       pushedUnblockRounds: countPushedRounds(pr?.commits?.nodes, prNumber),
       prNumber,
@@ -655,6 +679,7 @@ async function collectUnblockContext({ github, context, core, env }) {
       baseRepoFullName: pr?.baseRepository?.nameWithOwner || "",
       labels,
       labelsTruncated: Boolean(pr?.labels?.pageInfo?.hasNextPage),
+      ownerGatePending,
       ciStatusFailed: failingChecks.length > 0,
       pipelineOutcome,
       unresolvedThreadCount: unresolvedThreads.length,
