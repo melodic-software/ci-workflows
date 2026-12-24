@@ -62,10 +62,14 @@ function workingFile(rootDir, relPath) {
   return stats.isFile() ? fs.readFileSync(abs) : NOT_A_REGULAR_FILE;
 }
 
-function isReachedThroughLink(rootDir, prefix) {
+function isReachedThroughLink(rootDir, prefix, folder) {
   const depth = prefix.split("/").length - 1;
   const top = path.resolve(rootDir, "../".repeat(depth));
-  return path.resolve(top, prefix) !== path.resolve(rootDir) || fs.lstatSync(top).isSymbolicLink();
+  return (
+    path.resolve(top, prefix) !== path.resolve(rootDir) ||
+    fs.lstatSync(top).isSymbolicLink() ||
+    fs.realpathSync(path.join(rootDir, folder)) !== path.join(fs.realpathSync(rootDir), folder)
+  );
 }
 
 function loadsModules(configs) {
@@ -96,7 +100,7 @@ function restoreKnipField(pkg, baseField, configs) {
   return isOnlyConfig ? [{ file: "knip.json", name, content: baseField }] : [];
 }
 
-export function compareKnipConfig(rootDir, snapshot) {
+export function compareKnipConfig(rootDir, snapshot, folder = ".", folderOnBase = folder) {
   const refuse = (refusal) => ({ edited: [], refusal });
   const baseRef = snapshot.resolvedBaseRef;
   if (!baseRef) {
@@ -111,12 +115,12 @@ export function compareKnipConfig(rootDir, snapshot) {
     return refuse(
       "git cannot tell where the checked folder is in the repository. Fix: run the check in a git checkout",
     );
-  if (isReachedThroughLink(rootDir, prefix))
+  if (isReachedThroughLink(rootDir, prefix, folder))
     return refuse("the checked folder is reached through a symbolic link. Fix: pass its real path");
   const read = (name) => ({
     name,
-    head: workingFile(rootDir, name),
-    base: readBaseFile(rootDir, baseRef, `${prefix}${name}`),
+    head: workingFile(rootDir, path.posix.join(folder, name)),
+    base: readBaseFile(rootDir, baseRef, `${prefix}${path.posix.join(folderOnBase, name)}`),
   });
   const configs = KNIP_CONFIG_FILES.map(read);
   const pkg = read("package.json");
@@ -189,13 +193,28 @@ function listFormerRoots(rootDir, snapshot, roots) {
     .filter(createBaseConfigLookup(rootDir, snapshot));
 }
 
+function listFormerFolders({ rootDir, snapshot }) {
+  const hasConfigOnBase = createBaseConfigLookup(rootDir, snapshot);
+  const hasConfigFile = (folder) =>
+    KNIP_CONFIG_FILES.some((name) => fs.existsSync(path.join(rootDir, folder, name)));
+  return new Map(
+    [...snapshot.renames]
+      .filter((moved) => moved.every((file) => MANIFEST_PATTERN.test(file)))
+      .map(([former, current]) => [path.posix.dirname(current), path.posix.dirname(former)])
+      .filter(([current, former]) => !hasConfigOnBase(current) && !hasConfigFile(former)),
+  );
+}
+
 function compareKnipConfigs(rootDir, snapshot, roots) {
   const formerRoots = listFormerRoots(rootDir, snapshot, roots);
   const folders = [...new Set([...roots.flatMap(withEnclosingFolders), ...formerRoots])];
+  const formerFolders = listFormerFolders({ rootDir, snapshot });
   const comparisons = folders.map((folder) => {
     const { edited, cannotCompare, refusal } = compareKnipConfig(
-      path.join(rootDir, folder),
+      rootDir,
       snapshot,
+      folder,
+      formerFolders.get(folder),
     );
     if (refusal !== undefined) {
       const place = folder === "." ? "" : `in ${folder}: `;
@@ -286,17 +305,33 @@ function linkInstalledPackages(installedDir, targetDir) {
   }
 }
 
-function copyKnipConfig(rootDir, baseDir, folder) {
-  if (!fs.existsSync(path.join(baseDir, folder))) return;
+function copyKnipConfig(rootDir, baseDir, folder, folderOnBase = folder) {
+  if (!fs.existsSync(path.join(baseDir, folderOnBase))) return;
   for (const name of KNIP_CONFIG_FILES) {
-    const [head, base] = [rootDir, baseDir].map((dir) => path.join(dir, folder, name));
+    const head = path.join(rootDir, folder, name);
+    const base = path.join(baseDir, folderOnBase, name);
     fs.rmSync(base, { force: true });
     if (fs.existsSync(head)) fs.copyFileSync(head, base);
   }
-  const manifests = [rootDir, baseDir].map((dir) => path.join(dir, folder, "package.json"));
+  const manifests = [path.join(rootDir, folder), path.join(baseDir, folderOnBase)].map((dir) =>
+    path.join(dir, "package.json"),
+  );
   if (!manifests.every((manifest) => fs.existsSync(manifest))) return;
   const [head, base] = manifests.map((manifest) => parseManifest(fs.readFileSync(manifest)));
   fs.writeFileSync(manifests[1], JSON.stringify({ ...base, knip: head.knip }));
+}
+
+function copyKnipConfigs({ rootDir, snapshot }, baseDir, manifests) {
+  const folders = [
+    ...listPackageRoots(rootDir, snapshot.repoFiles),
+    ...manifests.map((manifest) => path.posix.dirname(manifest)),
+  ].flatMap(withEnclosingFolders);
+  const formerFolders = listFormerFolders({ rootDir, snapshot });
+  const movedAway = new Set(formerFolders.values());
+  for (const folder of new Set([...folders, ...formerFolders.keys()])) {
+    if (movedAway.has(folder)) continue;
+    copyKnipConfig(rootDir, baseDir, folder, formerFolders.get(folder));
+  }
 }
 
 function replaceInvalidManifests(rootDir, baseDir, manifests) {
@@ -327,13 +362,7 @@ function scanBaseTree(judged, isConfigEdited) {
       }
     }
     replaceInvalidManifests(rootDir, baseDir, manifests);
-    if (isConfigEdited) {
-      const folders = [
-        ...listPackageRoots(rootDir, snapshot.repoFiles),
-        ...manifests.map((manifest) => path.posix.dirname(manifest)),
-      ].flatMap(withEnclosingFolders);
-      for (const folder of new Set(folders)) copyKnipConfig(rootDir, baseDir, folder);
-    }
+    if (isConfigEdited) copyKnipConfigs(judged, baseDir, manifests);
     return runKnipInPackages(baseDir, listActiveRoots({ ...judged, rootDir: baseDir }, files), env);
   });
 }

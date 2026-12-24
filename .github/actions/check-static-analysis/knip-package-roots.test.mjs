@@ -216,6 +216,56 @@ test("a file that only a nested package uses clears after the step that its find
   assert.deepEqual(check().result.blockingFindings, []);
 });
 
+test("a nested folder that git reads as its own bare repository can't hide a loosened configuration", (t) => {
+  const { "one/lib.mjs": planted, ...files } = packageWithUnusedExport("one");
+  const { dir, git, check } = openRepo(t, {
+    ...files,
+    "one/lib.mjs": "export const used = 1;\n",
+    "one/knip.json": "{}",
+  });
+  writeFiles(dir, {
+    "one/lib.mjs": planted,
+    "one/knip.json": JSON.stringify({ ignore: ["lib.mjs"] }),
+  });
+  git("add", "-A");
+  git("init", "-q", "--bare", "one");
+  const { blockingFindings } = check().result;
+  assert.deepEqual(locate(blockingFindings), ["one/lib.mjs exports"]);
+});
+
+test("a package that moves keeps its own configuration, and still can't loosen it", (t) => {
+  const { "one/lib.mjs": planted, ...files } = packageWithUnusedExport("one");
+  const settings = { ignore: ["old/**"] };
+  for (const mode of ["auto", "enforcing"]) {
+    const { dir, git, check } = openRepo(t, {
+      ...files,
+      "one/lib.mjs": "export const used = 1;\n",
+      "one/knip.json": JSON.stringify(settings),
+      "one/old/dead.mjs": "export const dead = 1;\n",
+    });
+    git("mv", "one", "two");
+    assert.deepEqual(check({ mode }).result.blockingFindings, []);
+    writeFiles(dir, {
+      "two/lib.mjs": planted,
+      "two/knip.json": JSON.stringify({ ignore: [...settings.ignore, "lib.mjs"] }),
+    });
+    const { blockingFindings } = check({ mode }).result;
+    assert.deepEqual(locate(blockingFindings), ["two/lib.mjs exports"]);
+  }
+});
+
+test("a moved package with an edited configuration does not count its old findings as new", (t) => {
+  const { dir, git, check } = openRepo(t, {
+    ...packageWithUnusedExport("one"),
+    "one/knip.json": "{}",
+  });
+  git("mv", "one", "two");
+  writeFiles(dir, { "two/knip.json": '{ "ignore": ["gen/**"] }' });
+  const { result } = check({ mode: "auto" });
+  assert.deepEqual(result.blockingFindings, []);
+  assert.deepEqual(locate(result.advisoryFindings), ["two/lib.mjs exports"]);
+});
+
 test("removing the package.json of a checked package fails while its files stay", (t) => {
   const { "one/lib.mjs": _, ...clean } = packageWithUnusedExport("one");
   const files = { ...clean, "one/lib.mjs": "export const used = 1;\n" };
