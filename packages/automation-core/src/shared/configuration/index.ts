@@ -47,6 +47,12 @@ export {
   parseSemanticClassifierConfig,
   resolveSemanticClassifierConfig,
 } from "./policy-cascade-parsers.ts";
+export {
+  promptOverridePath,
+  SECTIONED_PROMPT_STAGES,
+  type SectionedPromptStage,
+  stagedPromptPath,
+} from "./prompt-files.ts";
 export { activeBreaker } from "./routing-policy.ts";
 export { WORKFLOW_POLICY_MODES } from "./run-checks-parsers.ts";
 export {

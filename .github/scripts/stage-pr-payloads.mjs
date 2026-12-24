@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -11,6 +11,7 @@ import {
   mergePolicyCascade,
 } from "../../packages/automation-core/src/capabilities/policy-cascade/index.ts";
 import { scoreMergeRisk } from "../../packages/automation-core/src/capabilities/pull-request-review/merge-risk.ts";
+import { stagedPromptPath } from "../../packages/automation-core/src/shared/configuration/prompt-files.ts";
 import { sanitizeJudgeProvenance } from "../../packages/automation-core/src/shared/presentation/sticky-comment.ts";
 import {
   DEFAULT_AUTOMATION_FILE,
@@ -30,8 +31,14 @@ import {
   inlineText,
   reviewerBadge,
 } from "../actions/run-automation-core/commands/pr-verdict-report.ts";
-import { buildGitEnv } from "./git-auth-env.mjs";
 import { hasTwoPaths, rawStatus, splitCombinedDiff } from "./pr-git.mjs";
+import {
+  createGitRunner,
+  readBranchFile,
+  resolveDefaultBranchTip,
+  SHA_PATTERN,
+} from "./stage-default-branch.mjs";
+import { handleReviewPrompts } from "./stage-review-prompts.mjs";
 import {
   collectPolicyTargetDirs,
   computeBaseReviewFlags,
@@ -40,7 +47,6 @@ import {
 } from "./stage-security-coverage.mjs";
 
 const QUOTA_CLASSES = new Set(["rate-limit", "credit-stop", "limit-stop"]);
-const SHA_PATTERN = /^[0-9a-f]{40}$/u;
 const OWNER_THREAT_MODEL_PATH = "docs/review/owner-threat-model.md";
 const OWNER_THREAT_MODEL_FALLBACK = "No owner threat model is defined on the base branch.\n";
 const STANDARDS_CHECKOUT_SCRIPT = fileURLToPath(
@@ -50,8 +56,6 @@ const STANDARDS_CHECKOUT_SCRIPT = fileURLToPath(
 const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
 const readJsonIfPresent = (file, fallback) =>
   file && fs.existsSync(file) ? readJson(file) : fallback;
-
-const stdoutText = (run) => (run.status === 0 ? run.stdout.toString().trim() : "");
 
 /**
  * Resolve the PR base SHA from `META_FILE` API metadata and the event values,
@@ -77,46 +81,9 @@ export function resolveTrustedPrBaseSha(env) {
   return trusted ? sha : "";
 }
 
-function resolveDefaultBranchTip(git, branch, prefetched) {
-  const tracking = `refs/remotes/origin/${branch}`;
-  if (prefetched) {
-    const existingTip = stdoutText(git("rev-parse", "--verify", `${tracking}^{commit}`));
-    if (SHA_PATTERN.test(existingTip)) {
-      return existingTip;
-    }
-  }
-  const fetched = git(
-    "fetch",
-    "--quiet",
-    "--no-tags",
-    "--depth=1",
-    "--filter=blob:none",
-    "origin",
-    `+refs/heads/${branch}:${tracking}`,
-  );
-  if (fetched.status !== 0) {
-    process.stderr.write(`Could not fetch ${branch}; staging the owner threat model fallback.\n`);
-    return "";
-  }
-  return stdoutText(git("rev-parse", "--verify", `${tracking}^{commit}`));
-}
-
 function readBaseBranchBlob(git, tip, filePath) {
-  const entry = /^100644 blob ([0-9a-f]{40})\t/u.exec(
-    stdoutText(git("ls-tree", tip, "--", filePath)),
-  );
-  if (!entry) return null;
-  const blob = git("cat-file", "blob", entry[1]);
-  return blob.status === 0 ? { sha: entry[1], buffer: blob.stdout } : null;
-}
-
-function buildGitRunner(env) {
-  const gitEnv = buildGitEnv(env);
-  return (...args) =>
-    spawnSync("git", args, {
-      cwd: env.GITHUB_WORKSPACE || process.cwd(),
-      env: gitEnv,
-    });
+  const { sha, buffer } = readBranchFile(git, tip, filePath);
+  return buffer ? { sha, buffer } : null;
 }
 
 function ensureBaseAncestorOfTip(git, branch, baseSha, tip) {
@@ -153,15 +120,12 @@ function blobToPolicyDoc(blob, filePath) {
 function readDefaultBranchPolicyBundle(env, changedFiles) {
   const baseSha = resolveTrustedPrBaseSha(env);
   const branch = env.DEFAULT_BRANCH || "";
-  if (!baseSha || !branch || branch.startsWith("-")) {
+  if (!baseSha) {
     return null;
   }
-  const git = buildGitRunner(env);
-  if (git("check-ref-format", `refs/heads/${branch}`).status !== 0) {
-    return null;
-  }
+  const git = createGitRunner(env);
   const tip = resolveDefaultBranchTip(git, branch, env.OWNER_THREAT_MODEL_PREFETCHED === "true");
-  if (!SHA_PATTERN.test(tip) || !ensureBaseAncestorOfTip(git, branch, baseSha, tip)) {
+  if (!tip || !ensureBaseAncestorOfTip(git, branch, baseSha, tip)) {
     return null;
   }
   const plan = buildPolicyDiscoveryPlan({ changedFiles });
@@ -533,9 +497,7 @@ function buildSemanticClassifierPlan(env, workflowModifiedSkip, isAutoTier) {
       model: cfg.model || "",
       effort: cfg.effort || "medium",
       maxTurns: cfg.maxTurns || 12,
-      prompt:
-        cfg.prompt ||
-        "packages/automation-core/src/capabilities/merge-risk-classifier/merge-risk-classifier.md",
+      prompt: stagedPromptPath("merge-risk-classifier"),
     }),
   };
 }
@@ -864,6 +826,7 @@ const PAYLOAD_HANDLERS = {
   "diff-select-paths": handleDiffSelectPaths,
   "pr-partition-payload": handlePrPartitionPayload,
   "owner-threat-model": handleOwnerThreatModel,
+  "review-prompts": handleReviewPrompts,
   "dependabot-tier-payload": handleDependabotTierPayload,
   "security-coverage": handleSecurityCoverage,
   "pr-plan-stages": handlePrPlanStages,

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 
 import {
@@ -72,6 +72,18 @@ export function resolvePromptOrSchemaFile(
     return bundledPath;
   }
   throw new Error(`file not found in workspace or bundled defaults: ${relativePath}`);
+}
+
+/** The path of a non-empty file that an earlier step staged, reached without a symlink. */
+export function requireStagedFile(workspaceDir: string, relativePath: string): string {
+  const file = safeResolveWithin(workspaceDir, relativePath);
+  const stat = lstatSync(file, { throwIfNoEntry: false });
+  if (!stat?.isFile() || stat.size === 0 || realpathSync(file) !== file) {
+    throw new Error(
+      `${relativePath} is missing, empty or not a regular file, so the agent does not start. The step that stages the context writes it. Fix: re-run all jobs of this workflow run.`,
+    );
+  }
+  return file;
 }
 
 export interface WorkspaceConfigResult {

@@ -7,5 +7,11 @@
   "allowedEffects": ["read-only"],
   "outputSchema": "packages/automation-core/src/capabilities/pull-request-review/security-review.schema.json",
   "maxBytes": 3072,
-  "requireRunProvenEvidence": false
+  "requireRunProvenEvidence": false,
+  "sections": [
+    { "id": "focus", "start": ", trust-boundary, credential", "end": "and privacy" },
+    { "id": "focus", "start": "Focus on secret/token leaks", "end": "privacy leaks. " },
+    { "id": "skip", "start": ", and never emit `error`", "end": "synced from `melodic-software/standards`" },
+    { "id": "blocking", "start": "a confirmed vulnerability", "end": "trust-boundary regression, or " }
+  ]
 }

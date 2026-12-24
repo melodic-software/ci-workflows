@@ -8,6 +8,8 @@ Pure, zero-I/O hierarchical review policy discovery, fail-closed policy self-edi
 2. Repository policy (`docs/review/policy.md`, falling back to `docs/review/owner-threat-model.md`)
 3. Nested directory policies (`<dir>/REVIEW-POLICY.md`) scoped strictly to directories touched by the PR diff.
 
+The prompt overrides `docs/review/<stage>.md` are not part of this cascade. They change the prompt itself: see "Review prompt sections" in `docs/automation-policy.md`.
+
 ## Safety Invariants
 
 - Never reads policy documents from untrusted PR head branches.

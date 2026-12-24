@@ -10,7 +10,11 @@ import {
   KEBAB_CASE_PATTERN,
   ALLOWED_EFFECTS as KERNEL_ALLOWED_EFFECTS,
 } from "#shared/kernel/index.ts";
-import { stripBiDiControlChars } from "#shared/presentation/index.ts";
+import {
+  composePrompt,
+  parsePromptSections,
+  stripBiDiControlChars,
+} from "#shared/presentation/index.ts";
 
 export const ALLOWED_EFFECTS: ReadonlySet<string> = new Set(KERNEL_ALLOWED_EFFECTS);
 export { KEBAB_CASE_PATTERN };
@@ -160,6 +164,7 @@ function validatePromptFile(
   mdPath: string,
   entryName: string,
   budgetBytes: number,
+  sections: unknown,
   errors: string[],
 ): void {
   const size = statSync(mdPath).size;
@@ -172,6 +177,11 @@ function validatePromptFile(
   const mdText = readFileSync(mdPath, "utf8");
   if (stripBiDiControlChars(mdText) !== mdText) {
     errors.push(`${entryName}: contains forbidden BiDi/invisible Unicode`);
+  }
+  try {
+    composePrompt(mdText, parsePromptSections(sections), null, entryName);
+  } catch (error) {
+    errors.push(`${entryName}: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
@@ -215,7 +225,7 @@ function validateCapabilityDir(dir: string, repoRoot: string, errors: string[]):
     }
 
     const cap = validateManifestFields(rawManifest, stem, repoRoot, errors);
-    validatePromptFile(mdPath, entry.name, cap, errors);
+    validatePromptFile(mdPath, entry.name, cap, rawManifest.sections, errors);
   }
   return entries.length;
 }

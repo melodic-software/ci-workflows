@@ -102,7 +102,12 @@ test("PR review context action stages the owner threat model after partitioning 
   const steps = action.runs.steps;
   assert.deepEqual(
     steps.map((s) => s.name),
-    ["Partition PR diff", "Stage trusted base owner threat model", "Stage review criteria"],
+    [
+      "Partition PR diff",
+      "Stage trusted base owner threat model",
+      "Stage review prompts",
+      "Stage review criteria",
+    ],
   );
   const [partition, staging] = steps;
   assert.equal(partition.id, "partition");

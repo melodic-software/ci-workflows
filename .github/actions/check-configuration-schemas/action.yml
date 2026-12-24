@@ -2,9 +2,11 @@ name: Check Configuration Schemas
 description: >-
   Validate a repository's automation.json, Dependabot config and, on request,
   its workflows against their JSON Schemas, and load automation.json as the
-  automation lanes do. A name under `capabilities` that no workflow file has
-  gives a warning. Each file kind has its own outcome output. A kind the
-  repository does not have is skipped.
+  automation lanes do. Compose each review prompt with its override file in
+  `docs/review`, as the reviews do after the merge. A name under `capabilities`
+  that no workflow file has gives a warning. Each file kind has its own outcome
+  output. A kind the repository does not have is skipped, and a review prompt
+  without an override passes.
 
 inputs:
   config-path:
@@ -24,12 +26,14 @@ outputs:
   workflows-outcome:
     description: Outcome (`success`, `failure`, or `skipped`) for the workflow files.
     value: ${{ steps.workflows.outcome }}
+  review-prompts-outcome:
+    description: Outcome (`success` or `failure`, or `skipped` when `automation.json` does not load) for the review prompt overrides in `docs/review`.
+    value: ${{ steps.review_prompts.outcome }}
 
 runs:
   using: composite
   steps:
     - name: Ensure Node is available
-      if: ${{ hashFiles(inputs.config-path, 'automation.json', '.github/automation.json') != '' }}
       continue-on-error: true
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
@@ -69,6 +73,15 @@ runs:
         builtin-schema: vendor.github-workflows
         files: .github/workflows/*.yml .github/workflows/*.yaml
 
+    - name: Compose the review prompts as the reviews do
+      id: review_prompts
+      if: ${{ steps.automation_config_load.outcome != 'failure' }}
+      continue-on-error: true
+      shell: bash
+      env:
+        CONFIG_PATH: ${{ inputs.config-path }}
+      run: node "$GITHUB_ACTION_PATH/load-review-prompts.mjs"
+
     - name: Report the schema failures
       if: ${{ contains(steps.*.outcome, 'failure') }}
       shell: bash
@@ -77,4 +90,5 @@ runs:
         AUTOMATION_CONFIG_LOAD: ${{ steps.automation_config_load.outcome }}
         DEPENDABOT_CONFIG: ${{ steps.dependabot_config.outcome }}
         WORKFLOWS: ${{ steps.workflows.outcome }}
+        REVIEW_PROMPTS: ${{ steps.review_prompts.outcome }}
       run: bash "$GITHUB_ACTION_PATH/report.sh"

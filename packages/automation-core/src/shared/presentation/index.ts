@@ -20,6 +20,13 @@ export {
   resolvePrTemplateMarkdown,
 } from "./pr-template.ts";
 export {
+  composePrompt,
+  MAX_PROMPT_OVERRIDE_BYTES,
+  type PromptSection,
+  parsePromptSections,
+  REPLACE_BASE_MARKER,
+} from "./prompt-sections.ts";
+export {
   escapeHtmlAngles,
   escapeMarkdownTableCell,
   escapePlainText,

@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { stagedPromptPath } from "#automation-core/config";
 import { compileSchemaFromFile } from "#automation-core/runtime";
 import { BUNDLED_ROOT } from "#actions/run-automation-core/commands/shared.ts";
 
 import { invokeAdapter } from "./invoke.mjs";
-import { LANES } from "./lanes.mjs";
+import { LANES, laneSettings } from "./lanes.mjs";
 import { parseCliArgs, runCli, runEval } from "./run.mjs";
 import { syntheticReply } from "./synthetic.mjs";
 
@@ -145,6 +147,8 @@ function setUp(t, plan, setup = {}) {
     staged,
     outDir,
     calls: () => readLines(`${planFile}.calls`).map(({ key }) => key),
+    payloads: () =>
+      readLines(`${planFile}.calls`).map(({ payload }) => payload),
     results: () => readLines(path.join(outDir, "results.jsonl")),
     errors: () =>
       readLines(path.join(outDir, "errors.jsonl")).map((row) => row.class),
@@ -182,6 +186,31 @@ test("a live run scores both labels and leaves its artifacts", async (t) => {
     "clean-r1",
     "clean-r2",
   ]);
+});
+
+test("the lane reads the prompt that production stages and records the base prompt", async (t) => {
+  const lane = setUp(t, plan([CAUGHT]));
+  const summary = await lane.run();
+  const reviews = lane
+    .payloads()
+    .filter(({ stage }) => stage === "code-review");
+  assert.equal(reviews.length, 2);
+  for (const { promptPath, workingDir } of reviews) {
+    assert.equal(
+      promptPath,
+      path.join(workingDir, stagedPromptPath("code-review")),
+    );
+  }
+  assert.equal(
+    summary.promptSha256,
+    createHash("sha256")
+      .update(
+        fs.readFileSync(
+          laneSettings("code-review", "melodic-software/demo").promptPath,
+        ),
+      )
+      .digest("hex"),
+  );
 });
 
 test("the transcripts are saved with one message per line and no cut-off line", async (t) => {

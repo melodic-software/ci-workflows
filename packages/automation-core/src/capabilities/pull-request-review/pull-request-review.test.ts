@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { promptOverridePath, SECTIONED_PROMPT_STAGES } from "#shared/configuration/index.ts";
 import type { ResolvedAutomationConfig } from "#shared/kernel/index.ts";
 
 import {
@@ -192,6 +193,11 @@ test("scoreMergeRisk and shouldSkipSecurityReview remain strictly fail-closed", 
       newMode: "100644",
     },
     { filename: "docs/review/rules.md", oldMode: "100644", newMode: "100644" },
+    ...SECTIONED_PROMPT_STAGES.map((stage) => ({
+      filename: promptOverridePath(stage),
+      oldMode: "100644",
+      newMode: "100644",
+    })),
     { filename: "docs/SECURITY.md", oldMode: "100644", newMode: "100644" },
     { filename: "docs/REVIEW.md", oldMode: "100644", newMode: "100644" },
     { filename: "src/app.ts", oldMode: "100644", newMode: "100644" },

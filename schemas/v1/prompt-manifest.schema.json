@@ -88,6 +88,32 @@
       "minimum": 256,
       "maximum": 3072
     },
+    "sections": {
+      "description": "Parts of the prompt that a repository can extend, replace or turn off in docs/review/<stage>.md, in the order of the prompt. One id may name several parts.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "start", "end"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,63}$"
+          },
+          "start": {
+            "description": "The first words of the part. They occur once in the prompt.",
+            "type": "string",
+            "minLength": 1
+          },
+          "end": {
+            "description": "The last words of the part: their first occurrence after the start.",
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
     "requireRunProvenEvidence": {
       "type": "boolean"
     },

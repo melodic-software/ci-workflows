@@ -8,6 +8,7 @@ const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 const { crc32 } = require("node:zlib");
 
+const { writeStagedPrompts } = require("./review-file-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -90,6 +91,7 @@ const edits = (files, text = "") =>
 async function partition({ cwd, base, head }) {
   const { executeCommandAsync } = await load(".github/actions/run-automation-core/cli.ts");
   const contextDir = fs.mkdtempSync(path.join(cwd, ".context-"));
+  writeStagedPrompts(contextDir);
   const diff = (name, ...args) => {
     const file = path.join(contextDir, name);
     fs.writeFileSync(file, execFileSync("git", ["diff", ...args, base, head], { cwd }));

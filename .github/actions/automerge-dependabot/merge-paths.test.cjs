@@ -103,6 +103,9 @@ test("only the list of trusted accounts waits for the owner in a public reposito
 for (const [name, group] of [
   [".github/merge-paths.json", "session"],
   ["docs/review/policy.md", "session"],
+  ["docs/review/code-review.md", "session"],
+  ["docs/review/security-review.md", "session"],
+  ["docs/review/merge-risk-classifier.md", "session"],
   ["REVIEW.md", "session"],
   ["review-policy.md", "session"],
   ["src/a/REVIEW-POLICY.md", "session"],

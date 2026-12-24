@@ -23,6 +23,7 @@ case "$AUTOMATION_SCRIPT" in
     stage-workflow-payload:pr-partition-payload | \
     stage-workflow-payload:pr-overlap-payload | \
     stage-workflow-payload:owner-threat-model | \
+    stage-workflow-payload:review-prompts | \
     stage-workflow-payload:dependabot-tier-payload | \
     stage-workflow-payload:security-coverage | \
     stage-workflow-payload:pr-plan-stages | \

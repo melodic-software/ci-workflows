@@ -287,6 +287,7 @@ jobs:
             automation-config-schema=${{ steps.configuration_schemas.outputs.automation-config-outcome || steps.configuration_schemas.outcome }}
             dependabot-config-schema=${{ steps.configuration_schemas.outputs.dependabot-config-outcome || steps.configuration_schemas.outcome }}
             workflow-schemas=${{ steps.configuration_schemas.outputs.workflows-outcome || steps.configuration_schemas.outcome }}
+            review-prompt-overrides=${{ steps.configuration_schemas.outputs.review-prompts-outcome || steps.configuration_schemas.outcome }}
             osv-scanner=${{ steps.osv_scanner.outputs.osv-scanner-outcome || steps.osv_scanner.outcome }}
             workflow-policies=${{ steps.opts.outputs.workflow-policies == 'advisory' && steps.opts.outputs.enforced-policies == '' && steps.workflow_policies.outcome == 'failure' && 'skipped' || steps.workflow_policies.outcome }}
         env:

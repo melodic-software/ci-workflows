@@ -7,6 +7,10 @@ import { promisify } from "node:util";
 
 import { buildPolicyDiscoveryPlan, sha256Hex } from "#automation-core";
 import {
+  DEFAULT_STAGE_ROUTING,
+  SECTIONED_PROMPT_STAGES,
+} from "#automation-core/config";
+import {
   runOptIn,
   runStage,
 } from "#actions/collect-review-standards/collect.mjs";
@@ -35,6 +39,15 @@ export const PATCH_DIFF_ARGS = Object.freeze([
     " ",
   ),
 ]);
+
+const PRODUCTION_PROMPT_FILES = JSON.stringify(
+  Object.fromEntries(
+    SECTIONED_PROMPT_STAGES.map((stage) => [
+      stage,
+      DEFAULT_STAGE_ROUTING[stage].prompt,
+    ]),
+  ),
+);
 
 class StagingError extends Error {
   constructor(failureClass, message, options) {
@@ -193,6 +206,7 @@ function productionEnv(caseDef, { dir, standardsRoot }) {
     PARTITIONS_ARTIFACT: "partitions",
     CONTEXT_DIR: at("pr-context"),
     PARTITIONS_OUT_DIR: at("pr-partitions"),
+    PROMPT_FILES: PRODUCTION_PROMPT_FILES,
   };
 }
 
@@ -287,6 +301,7 @@ async function stageReviewRules(git, env) {
     : "";
   await orFail("policy-missing", "review policy", () => {
     runPrPayloadAction("owner-threat-model", env);
+    runPrPayloadAction("review-prompts", env);
     runStage({
       env: {
         OPTED_IN: String(optedIn),
