@@ -114,6 +114,10 @@ for broken in 'exit 1' 'exit 101' 'echo "thread panicked" >&2; exit 101' \
   check "${fake_config[@]}"
   expect "StyLua that runs '$broken' has not checked anything" 2 'StyLua failed (exit' 'Fix: ' 'Not a fix: '
 done
+fake_tool stylua "echo '{\"file\":\"a%b:c,d\\r\\ne.lua\",\"mismatches\":[{\"original_start_line\":0}]}'; exit 1"
+check "${fake_config[@]}"
+expect 'a file name is escaped in its annotation' 1 \
+  '::error file=a%25b%3Ac%2Cd%0D%0Ae.lua,line=1,col=1,title=StyLua::a%25b:c,d%0D%0Ae.lua:1:1: StyLua: not formatted'
 check CONFIG_DIR="$temporary_directory/empty-config"
 expect 'a config folder without stylua.toml is refused' 2 'empty-config has no stylua.toml. Fix: correct config-dir'
 

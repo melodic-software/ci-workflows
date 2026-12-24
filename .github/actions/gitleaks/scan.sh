@@ -250,22 +250,7 @@ if [[ -n "${REPORT_PATH// /}" ]]; then
         exit 2
       }
       if ((status == 1)); then
-        jq -r '
-        def escape_property:
-          tostring
-          | gsub("%"; "%25")
-          | gsub("\\r"; "%0D")
-          | gsub("\\n"; "%0A")
-          | gsub(":"; "%3A")
-          | gsub(","; "%2C");
-        def escape_data:
-          tostring
-          | gsub("%"; "%25")
-          | gsub("\\r"; "%0D")
-          | gsub("\\n"; "%0A");
-        .runs[].results[]
-        | "::error file=\((.locations[0].physicalLocation.artifactLocation.uri // "") | escape_property),line=\((.locations[0].physicalLocation.region.startLine // 1) | escape_property)::Secret detected by Gitleaks (rule: \((.ruleId // "unknown") | escape_data))."
-      ' "$REPORT_PATH"
+        jq -r -f "$(dirname -- "${BASH_SOURCE[0]}")/annotations.jq" "$REPORT_PATH"
       fi
       ;;
     *)

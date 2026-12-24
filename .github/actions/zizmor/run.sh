@@ -2,6 +2,7 @@
 # shellcheck shell=bash
 # Exit 0 passes, 1 is a finding or a check failure, 2 is a tool or input failure.
 set -euo pipefail
+shopt -s inherit_errexit
 
 if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
   _here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -172,22 +173,8 @@ if ! jq -e 'type == "array"' "$work/$run.json" >/dev/null 2>&1; then
   exit 2
 fi
 
-# Workflow-command escaping: https://github.com/actions/toolkit/blob/main/packages/core/src/command.ts
-jq -r --arg annotate "$ANNOTATE_FILES" --arg repository "$ANNOTATE_REPOSITORY" '
-  def data: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
-  def property: data | gsub(":"; "%3A") | gsub(","; "%2C");
-  .[]
-  | select(.ignored | not)
-  | ((.locations | map(select(.symbolic.kind == "Primary"))) + .locations)[0] as $at
-  | ($at.symbolic.key.Local.verbatim_path // "") as $path
-  | ($at.concrete.location.start_point.row + 1) as $line
-  | "zizmor \(.ident) (\(.determinations.severity | ascii_downcase))" as $title
-  | "::error "
-    + if $path == "" then "title=\($title | property)"
-      elif $annotate == "true" then "file=\($path | property),line=\($line),title=\($title | property)"
-      else "title=\("\($title) \($repository):\($path):\($line)" | property)" end
-    + "::\("\(.desc) \(.url)" | data)"
-' "$work/$run.json"
+jq -r -f "$(dirname -- "${BASH_SOURCE[0]}")/annotations.jq" --arg annotate "$ANNOTATE_FILES" --arg repository "$ANNOTATE_REPOSITORY" \
+  "$work/$run.json"
 findings=$(jq '[.[] | select(.ignored | not)] | length' "$work/$run.json")
 
 blocking=false

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 script_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 aggregate_script="$script_directory/../aggregate-results/run.sh"
@@ -249,6 +250,35 @@ run_named_lanes_case "a second JSON value fails closed" 1 "results must be one J
   '{"lint":"success"} {"test":"failure"}' '{}'
 run_named_lanes_case "malformed JSON fails closed" 1 "results must be one JSON object (jq: parse error: " \
   '{"lint":' '{}'
+
+scoped_needs_json() {
+  jq -n --arg scope "$1" --argjson outputs "$2" \
+    '{scope: {result: $scope, outputs: $outputs}, test: {result: "skipped", outputs: {}}}'
+}
+
+scope_options='{"scope-job":"scope","scope-map":{"test":"code"}}'
+run_named_lanes_case "the scope job's results output allows a skip" 0 "All jobs passed." \
+  "$(scoped_needs_json success '{"results":"{\"code\":\"false\"}"}')" "$scope_options"
+run_named_lanes_case "the scope job's results output refuses a skip" 1 "Skipped but required: test. " \
+  "$(scoped_needs_json success '{"results":"{\"code\":\"true\"}"}')" "$scope_options"
+run_named_lanes_case "a scope job that failed without outputs is named" 1 "Failed: scope. " \
+  "$(scoped_needs_json failure '{}')" "$scope_options"
+run_named_lanes_case "a scope job that failed with an empty results output is named" 1 "Failed: scope. " \
+  "$(scoped_needs_json failure '{"results":""}')" "$scope_options"
+run_named_lanes_case "an empty scope-outputs value names the failed job as the cause" 1 \
+  "reads an output of a job that failed, that output is empty: remove " \
+  "$(scoped_needs_json failure '{}')" '{"scope-job":"scope","scope-map":{"test":"code"},"scope-outputs": }'
+run_named_lanes_case "a results output that is not a JSON object allows no skip" 1 "Skipped but required: test. " \
+  "$(scoped_needs_json success '{"results":"5"}')" "$scope_options"
+run_named_lanes_case "a scope job with one output per filter group allows a skip" 0 "All jobs passed." \
+  "$(scoped_needs_json success '{"code":"false"}')" "$scope_options"
+run_named_lanes_case "an output beside results still allows a skip" 0 "All jobs passed." \
+  "$(scoped_needs_json success '{"results":"{\"docs\":\"true\"}","code":"false"}')" "$scope_options"
+run_named_lanes_case "the results output wins over an output of the same name" 1 "Skipped but required: test. " \
+  "$(scoped_needs_json success '{"results":"{\"code\":\"true\"}","code":"false"}')" "$scope_options"
+run_named_lanes_case "scope-outputs wins over the scope job's results output" 1 "Skipped but required: test. " \
+  "$(scoped_needs_json success '{"results":"{\"code\":\"false\"}"}')" \
+  '{"scope-job":"scope","scope-map":{"test":"code"},"scope-outputs":{"code":"true"}}'
 
 run_not_run_case() {
   local name="$1" expected_notice="$2" expected_rows="$3" options_json="$4"

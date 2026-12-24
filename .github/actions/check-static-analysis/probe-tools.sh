@@ -74,10 +74,10 @@ if [[ "$tools" == *",golangci,"* ]]; then
   if [[ -n "$go_mods" ]]; then
     if ! command -v go >/dev/null 2>&1; then
       needs_go="true"
-      if printf '%s\n' "$go_mods" | grep -qx 'go.mod'; then
+      if grep -qx 'go.mod' <<<"$go_mods"; then
         go_mod_path="go.mod"
       else
-        go_mod_path="$(printf '%s\n' "$go_mods" | head -n 1)"
+        go_mod_path="${go_mods%%$'\n'*}"
       fi
     fi
     if [[ "${RUNNER_OS:-}" == "Linux" && ("${RUNNER_ARCH:-}" == "X64" || "${RUNNER_ARCH:-}" == "ARM64") ]] &&
