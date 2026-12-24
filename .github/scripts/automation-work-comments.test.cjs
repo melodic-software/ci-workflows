@@ -4,12 +4,9 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
-const { pathToFileURL } = require("node:url");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { LANES_BOT, STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
-
-const loadEsm = (relPath) => import(pathToFileURL(path.join(__dirname, relPath)).href);
 
 const OWNER = { __typename: "User", login: "owner" };
 
@@ -30,7 +27,7 @@ const botComment = (body, overrides = {}) =>
   comment({ author: LANES_BOT, authorAssociation: "NONE", body, ...overrides });
 
 async function stage(nodes, github = {}) {
-  const { stageWorkContext } = await loadEsm("automation-work-ops.mjs");
+  const { stageWorkContext } = await import("./automation-work-ops.mjs");
   const contextDir = makeTemporaryDirectory("automation-work-context-");
   await stageWorkContext({
     github: {
@@ -106,8 +103,8 @@ test("the work context keeps a member's comment that the member edited", async (
 
 test("the work context keeps the comments our lanes write on issues", async () => {
   const core = await import("#automation-core");
-  const { buildIssueOutcomeComment } = await loadEsm(
-    "../actions/publish-work-result/work-status.mjs",
+  const { buildIssueOutcomeComment } = await import(
+    "../actions/publish-work-result/work-status.mjs"
   );
   const bodies = [
     core.renderTriageComment({
@@ -150,7 +147,7 @@ test("the work context keeps the comments our lanes write on issues", async () =
 const OUTCOME = "<!-- automation-work-outcome -->\nOutcome";
 
 async function failureRecord(rejectedReason, overrides = {}) {
-  const { buildFailureComment } = await loadEsm("../actions/publish-work-result/work-status.mjs");
+  const { buildFailureComment } = await import("../actions/publish-work-result/work-status.mjs");
   return botComment(
     buildFailureComment({
       failureClass: "push-work",
@@ -293,16 +290,16 @@ for (const [name, dropped] of [
 }
 
 test("the work context drops the investigation lane's failure record", async () => {
-  const { buildInvestigationFailureComment } = await loadEsm(
-    "automation-investigation-failure.mjs",
+  const { buildInvestigationFailureComment } = await import(
+    "./automation-investigation-failure.mjs"
   );
   const { comments } = await stage([botComment(buildInvestigationFailureComment({}))]);
   assert.deepEqual(comments, []);
 });
 
 test("buildInvestigationFailureComment strips nested HTML comment markers and angle brackets", async () => {
-  const { buildInvestigationFailureComment, INVESTIGATION_FAILURE_MARKER } = await loadEsm(
-    "automation-investigation-failure.mjs",
+  const { buildInvestigationFailureComment, INVESTIGATION_FAILURE_MARKER } = await import(
+    "./automation-investigation-failure.mjs"
   );
   const body = buildInvestigationFailureComment({
     commandLabel: "<!<!-- -->--",

@@ -15,6 +15,12 @@ const {
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const ROOT = path.resolve(__dirname, "..", "..");
+const CLI = path.join(ROOT, ".github/actions/check-graphql-operations/check.cjs");
+const GIT_ENV = {
+  ...process.env,
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+};
 const schema = loadSchema();
 const OPERATION_FIX =
   "Correct the operation. If GitHub's published schema already allows it, refresh schemas/github/schema.docs.graphql.gz in ci-workflows as .github/actions/check-graphql-operations/action.yml there says. An allowlist row is not a fix.";
@@ -27,13 +33,8 @@ function repository(files) {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     fs.writeFileSync(path.join(root, file), text);
   }
-  const env = {
-    ...process.env,
-    GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_CONFIG_NOSYSTEM: "1",
-  };
-  execFileSync("git", ["-C", root, "init", "-q"], { env });
-  execFileSync("git", ["-C", root, "add", "."], { env });
+  execFileSync("git", ["-C", root, "init", "-q"], { env: GIT_ENV });
+  execFileSync("git", ["-C", root, "add", "."], { env: GIT_ENV });
   return root;
 }
 
@@ -212,13 +213,7 @@ test("a tracked symlink is not read, and a message stays on one line", () => {
       'const q = `query { viewer { pullRequests(first: """\n::warning::x\n""") { totalCount } } }`;\n',
   });
   fs.symlinkSync(path.join(outside, "secret.mjs"), path.join(root, "src/link.mjs"));
-  execFileSync("git", ["-C", root, "add", "src/link.mjs"], {
-    env: {
-      ...process.env,
-      GIT_CONFIG_GLOBAL: "/dev/null",
-      GIT_CONFIG_NOSYSTEM: "1",
-    },
-  });
+  execFileSync("git", ["-C", root, "add", "src/link.mjs"], { env: GIT_ENV });
   const { failures, diagnostics } = check({ root, paths: ["src"], schema });
   assert.ok(failures.length > 0, "the block string is not an Int");
   for (const line of [...failures, ...diagnostics]) {
@@ -226,16 +221,10 @@ test("a tracked symlink is not read, and a message stays on one line", () => {
     assert.doesNotMatch(line, /link\.mjs|zzzz/);
   }
   fs.symlinkSync(path.join(outside, "secret.mjs"), path.join(root, "allow.txt"));
-  const cli = path.join(ROOT, ".github/actions/check-graphql-operations/check.cjs");
-  let refused;
-  try {
-    execFileSync("node", [cli, "--root", root, "--allowlist", "allow.txt", "src"], {
-      encoding: "utf8",
-    });
-  } catch (error) {
-    refused = error;
-  }
-  assert.equal(refused?.status, 1, "a symlinked allowlist fails the check");
+  const refused = spawnSync("node", [CLI, "--root", root, "--allowlist", "allow.txt", "src"], {
+    encoding: "utf8",
+  });
+  assert.equal(refused.status, 1, "a symlinked allowlist fails the check");
   assert.match(refused.stdout, /allowlist allow\.txt is not a regular file/);
   assert.doesNotMatch(refused.stdout, /zzzz/);
 });
@@ -244,8 +233,7 @@ test("the log holds one line per diagnostic and one annotation per failure", () 
   const root = repository({
     "src/a.mjs": "const q = `query { viewer { zzzz } }`;\nawait github.graphql(q);\n",
   });
-  const cli = path.join(ROOT, ".github/actions/check-graphql-operations/check.cjs");
-  const { status, stdout, stderr } = spawnSync("node", [cli, "--root", root, "src"], {
+  const { status, stdout, stderr } = spawnSync("node", [CLI, "--root", root, "src"], {
     encoding: "utf8",
   });
   assert.equal(status, 1);
