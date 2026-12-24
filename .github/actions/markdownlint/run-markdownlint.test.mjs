@@ -349,6 +349,14 @@ for (const [
     { files: ["old.md"], scope: /this change edits \.markdownlint-cli2\.jsonc/u },
   ],
   [
+    "every violation when the edited configuration has a workflow command in its path",
+    {
+      base: { "old.md": NO_HEADING },
+      edit: { "a\n::error::b ##[error]/.markdownlint.json": "{}" },
+    },
+    { files: ["old.md"], scope: /edits a ::error::b ## \[error\]\/\.markdownlint\.json$/u },
+  ],
+  [
     "every violation when the change edits automation.json",
     { base: { "old.md": NO_HEADING }, edit: { "automation.json": "{}\n" } },
     { files: ["old.md"], scope: /this change edits automation\.json/u },

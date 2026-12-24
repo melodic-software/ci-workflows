@@ -4,6 +4,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs as parseNodeArgs } from "node:util";
 
+import { withoutCommands } from "../check-static-analysis/tools/step-log.mjs";
 import { chooseScanScope, isSettingsFile } from "./scan-scope.mjs";
 
 const ROOT_OPTIONS_FILES = [".markdownlint-cli2.jsonc", ".markdownlint-cli2.yaml"];
@@ -159,7 +160,7 @@ export async function runMarkdownlint({
   const merged = mergesOverrides ? await readMergedRoot({ cwd, configPath, pkgDir }) : undefined;
   const mergedFs = merged ? makeVirtualRootFs(cwd, merged.rootPath, merged.content) : fsNode;
   const scope = baseRef ? chooseScanScope({ cwd, baseRef, configPath }) : {};
-  if (scope.description) logMessage(`markdownlint: ${scope.description}`);
+  if (scope.description) logMessage(withoutCommands(`markdownlint: ${scope.description}`));
 
   return markdownlintCli2({
     argv: ["--config", configPath, ...globs],

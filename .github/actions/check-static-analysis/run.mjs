@@ -434,7 +434,7 @@ function writeToolBatchSummary(tool, result) {
     writeLog(`${tool}: ${String(hiddenAdvisories)} more advisory finding(s) not shown`);
   }
   if (result.scanScope) {
-    process.stdout.write(`${tool}: ${result.scanScope}.\n`);
+    writeLog(`${tool}: ${result.scanScope}.`);
   }
   const skipped = result.skipped ? "skipped: " : "";
   writeLog(`${tool} (${result.mode}): ${skipped}${result.report.summary}.`);
