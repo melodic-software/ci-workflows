@@ -9,7 +9,7 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-import { redactSensitiveTokens } from "#automation-core/runtime";
+import { redactShortAndSensitiveTokens } from "#automation-core/runtime";
 
 import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
 
@@ -37,7 +37,7 @@ function readJudgeProvenanceFromRunResult(env) {
     if (!HEX_SHA_RE.test(catalogSha) || !HEX_SHA_RE.test(rubricHash)) {
       return undefined;
     }
-    const resolvedModelId = redactSensitiveTokens(rawModel.replace(/\p{Cc}+/gu, " "))
+    const resolvedModelId = redactShortAndSensitiveTokens(rawModel.replace(/\p{Cc}+/gu, " "))
       .trim()
       .slice(0, 120);
     if (resolvedModelId === "") return undefined;

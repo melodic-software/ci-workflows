@@ -711,6 +711,8 @@ test("buildTelemetryPayload applies the shared token rules to the resolved model
       [`ghs_1234567_${jwt}`, "[REDACTED]"],
       [jwt, "[REDACTED]"],
       [["xoxb", value].join("-"), "[REDACTED]"],
+      [["sk", value.slice(0, 8)].join("-"), "[REDACTED]"],
+      [`AIza${value.slice(0, 20)}`, "[REDACTED]"],
       ...["\n", "\t", "\f", "\v", "\u0085"].map((gap) => [
         `Bearer${gap}Ab1Ab1Ab`,
         "Bearer [REDACTED]",
