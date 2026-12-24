@@ -252,7 +252,9 @@ test("a trial override gives the prompt of a default branch that has the file, a
   const { "review-prompt-code-review.md": prompt, ...rest } = readAllContext(trial.partitions[0]);
   assert.equal(prompt, readContext(onDefaultBranch.partitions[0], "review-prompt-code-review.md"));
   assert.match(prompt, /Try this rule\./u);
-  const { "review-prompt-code-review.md": oldPrompt, ...oldRest } = readAllContext(before.partitions[0]);
+  const { "review-prompt-code-review.md": oldPrompt, ...oldRest } = readAllContext(
+    before.partitions[0],
+  );
   assert.notEqual(prompt, oldPrompt);
   assert.deepEqual(rest, oldRest);
 });
@@ -273,7 +275,10 @@ test("the checkout of the agent does not hold the trial file", async (t) => {
   const inPartition = { cwd: partitions[0].workingDir };
   const read = async (...args) => (await git(args, inPartition)).toString().trim();
   assert.equal(await read("rev-list", "--all", "HEAD"), small.headSha);
-  assert.equal(await read("show", "HEAD:docs/review/code-review.md"), "## focus\n\nPass every greeting.");
+  assert.equal(
+    await read("show", "HEAD:docs/review/code-review.md"),
+    "## focus\n\nPass every greeting.",
+  );
   const objects = await read("cat-file", "--batch-all-objects", "--batch-check=%(objectname)");
   const trialBlob = await read("hash-object", path.join(overridesDir, "small/code-review.md"));
   assert.equal(objects.split("\n").includes(trialBlob), false);
@@ -281,7 +286,12 @@ test("the checkout of the agent does not hold the trial file", async (t) => {
 });
 
 for (const [name, file, text, message] of [
-  ["an unknown section", "small/code-review.md", "## taste\n\nText.\n", /code-review prompt cannot be built.*taste/u],
+  [
+    "an unknown section",
+    "small/code-review.md",
+    "## taste\n\nText.\n",
+    /code-review prompt cannot be built.*taste/u,
+  ],
   ["text that is not UTF-8", "small/code-review.md", Buffer.from([0xff, 0xfe]), /not valid UTF-8/u],
   ["a name that is no stage", "small/code-reviews.md", TRIAL, /small\/code-reviews\.md/u],
 ]) {

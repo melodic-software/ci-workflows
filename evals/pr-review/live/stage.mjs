@@ -11,6 +11,7 @@ import { BUNDLED_ROOT } from "#actions/run-automation-core/commands/shared.ts";
 import { buildPolicyDiscoveryPlan, sha256Hex } from "#automation-core";
 import { DEFAULT_STAGE_ROUTING, SECTIONED_PROMPT_STAGES } from "#automation-core/config";
 import { runPrPayloadAction } from "#scripts/stage-pr-payloads.mjs";
+
 import { withTrialOverrides } from "./overrides.mjs";
 
 const OWNER = "melodic-software";
@@ -320,11 +321,7 @@ async function checkoutPartition(git, env, { repo, workingDir, sources }) {
   return fs.existsSync(manifest) ? readJson(manifest) : null;
 }
 
-async function stageInto(
-  caseDir,
-  caseDef,
-  { lane, git, standardsRoot, overridesDir, api },
-) {
+async function stageInto(caseDir, caseDef, { lane, git, standardsRoot, overridesDir, api }) {
   const stagingDir = path.join(caseDir, "staging");
   const env = productionEnv(caseDef, { dir: stagingDir, standardsRoot });
   const meta = await fetchMetadata(caseDef, api);

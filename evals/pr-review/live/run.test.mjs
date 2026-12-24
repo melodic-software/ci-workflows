@@ -470,7 +470,10 @@ test("a trial override that names no repository of the cases stops the run", asy
 
   const { length } = lane.staged;
   addOverride("ci-workflow");
-  await assert.rejects(lane.run({ reps: 2 }), /overrides\/ci-workflow names no repository .*ci-workflows, other-lane/u);
+  await assert.rejects(
+    lane.run({ reps: 2 }),
+    /overrides\/ci-workflow names no repository .*ci-workflows, other-lane/u,
+  );
   assert.equal(lane.staged.length, length);
 });
 

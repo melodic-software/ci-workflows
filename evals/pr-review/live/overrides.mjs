@@ -9,7 +9,7 @@ const TRIAL_BRANCH = "live-eval-trial";
 
 export function checkOverrideRepos(dir, cases) {
   if (!fs.existsSync(dir)) return;
-  const repos = [...new Set(cases.map(({ repo }) => repo))].sort();
+  const repos = [...new Set(cases.map(({ repo }) => repo))].sort((a, b) => a.localeCompare(b));
   const unknown = fs.readdirSync(dir).filter((name) => !repos.includes(name));
   if (unknown.length === 0) return;
   throw new Error(
