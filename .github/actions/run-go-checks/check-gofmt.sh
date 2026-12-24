@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# shellcheck source=../_shared/workflow-command.sh
+source "${BASH_SOURCE[0]%/*}/../_shared/workflow-command.sh"
+
 mapfile -d '' -t files < <(git ls-files -z -- '*.go')
 if ((${#files[@]} == 0)); then
   echo '::error::Go module contains no tracked .go files.'
@@ -9,6 +12,7 @@ fi
 
 unformatted="$(gofmt -l "${files[@]}")"
 if [[ -n "$unformatted" ]]; then
-  printf '::error::gofmt required for:\n%s\n' "$unformatted"
+  message="gofmt would change the files below. Fix: run 'gofmt -w <file>' for each in the module folder, then commit. Not a fix: turning this check off."
+  printf '::error::%s\n' "$(escape_data "$message"$'\n'"$unformatted")"
   exit 1
 fi

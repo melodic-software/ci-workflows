@@ -158,6 +158,13 @@ run_action 0 SHFMT_JOBS='' SHFMT_BATCH_SIZE=''
 grep -F 'Checking 2 file(s):' <<<"$ACTION_OUTPUT" >/dev/null
 printf 'PASS: an empty ambient fan-out value reads as unset and takes the default\n'
 
+spoofed="$repository/raw/a"$'\n::error::spoofed.sh'
+printf '#!/usr/bin/env bash\ntrue\n' >"$spoofed"
+run_action 0 PATHS=raw
+[[ "$ACTION_OUTPUT" == *'- raw/a%0A::error::spoofed.sh'* && "$ACTION_OUTPUT" != *$'\n::error::spoofed.sh'* ]]
+rm -f -- "$spoofed"
+printf 'PASS: a listed file name cannot start a workflow command\n'
+
 mkdir -p -- "$repository/fanout"
 for i in $(seq -w 1 85); do
   printf '#!/usr/bin/env bash\ntrue\n' >"$repository/fanout/f$i.sh"

@@ -32,4 +32,12 @@ git -C "$repo" mv tools/one/action.yaml tools/one/action.yml
 check
 [[ "$status" == 0 ]] || fail 'the stated rename must clear the finding'
 
+folder="$repo/tools/two"$'\n::error::spoofed'
+mkdir -p "$folder"
+echo 'name: Two' >"$folder/action.yaml"
+git -C "$repo" add -A
+check
+[[ "$status" == 1 && "$output" == '::error file=tools/two%0A%3A%3Aerror%3A%3Aspoofed/action.yaml::'* && "$output" != *$'\n'* ]] ||
+  fail 'a folder name with a newline must stay inside one finding'
+
 echo 'All action filename tests passed.'
