@@ -145,14 +145,8 @@ export const MERGE_RULES: Readonly<Record<string, MergeRule>> = {
     merge: keepBase,
   },
   "zizmor-paths": { within: "zizmor", merge: keepBase },
-  "zizmor-fail-on-severity": {
-    within: "zizmor",
-    merge: strictestOf(["never", "high", "medium", "low"]),
-  },
-  "zizmor-require-lockfile": {
-    within: "zizmor",
-    merge: strictestOf(["false", "when-eligible", "true"]),
-  },
+  "zizmor-fail-on-severity": { within: "zizmor", merge: keepBase },
+  "zizmor-require-lockfile": { within: "zizmor", merge: keepBase },
   "workflow-policies": {
     within: "zizmor",
     merge: strictestOf(WORKFLOW_POLICY_MODES),
