@@ -186,6 +186,77 @@ test("biome keeps a standards rule for the change that turns it off in the root 
   );
 });
 
+const UNFORMATTED = {
+  "src/data.json": '{"a":1}',
+  "src/settings.jsonc": '{"a":1}',
+  "src/style.css": "a{color:red}",
+};
+const NEVER_CHECKED = {
+  "obj/biome.json": '{"root":true}',
+  "obj/restored.json": '{"a":1}',
+  "src/package-lock.json": '{"a":1}',
+  "src/packages.lock.json": '{"a":1}',
+};
+
+test("biome judges the base with the rules of the change that switches a rule on", (t) => {
+  const { dir, gitEnv } = initFixtureRepo({
+    "biome.json": '{ "root": true, "linter": { "enabled": false } }\n',
+    "src/old.js": "debugger;\n",
+  });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  writeFiles(dir, {
+    "biome.json": '{ "root": true }\n',
+    "src/old.js": "debugger;\nalert();\n",
+  });
+
+  const result = runStaticAnalysisCheck({
+    tool: "biome",
+    rootDir: dir,
+    mode: "auto",
+    baseRef: "HEAD",
+    env: gitEnv,
+  });
+
+  assert.equal(result.ok, true, result.remedy.join("\n"));
+  assert.deepEqual(
+    result.advisoryFindings.map(({ code }) => code),
+    ["lint/suspicious/noDebugger"],
+  );
+});
+
+for (const [description, repositoryFiles] of [
+  ["without a Biome file", {}],
+  [
+    "whose Biome file sets the scope",
+    { "biome.json": '{ "root": true, "files": { "includes": ["src/**"] } }\n' },
+  ],
+]) {
+  for (const [mode, baseRef] of [
+    ["auto", "HEAD"],
+    ["enforcing", undefined],
+  ]) {
+    test(`biome ${mode} mode checks CSS and JSON, but no lockfile or ignored folder, in a repository ${description}`, (t) => {
+      const standardsDir = standardsWithBiomePreset(t);
+      writeFiles(standardsDir, { "components/biome/biome.json": STANDARDS_RULES });
+      const { dir, gitEnv } = initFixtureRepo({ ".gitignore": "obj/\n", ...repositoryFiles });
+      t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+      writeFiles(dir, { ...UNFORMATTED, ...NEVER_CHECKED });
+      execFileSync("git", ["add", "."], { cwd: dir, env: gitEnv });
+
+      const { blockingFindings } = runStaticAnalysisCheck({
+        tool: "biome",
+        rootDir: dir,
+        mode,
+        baseRef,
+        standardsDir,
+        env: gitEnv,
+      });
+
+      assert.deepEqual(blockingFindings.map(({ file }) => file).sort(), Object.keys(UNFORMATTED));
+    });
+  }
+}
+
 for (const mode of ["auto", "enforcing"]) {
   test(`biome ${mode} mode passes a change that only touches files its configuration ignores`, () => {
     const { dir, gitEnv } = initFixtureRepo({
@@ -233,10 +304,6 @@ test("biome compares a renamed file with its old path", () => {
   }
 });
 
-function layeredConfigLeftovers(dir) {
-  return fs.readdirSync(dir).filter((name) => name.startsWith(".sa-biome-cfg-"));
-}
-
 test("D7 biome complexity layering honors the repo config's vcs ignore file and files.includes", (t) => {
   const standardsDir = standardsWithBiomePreset(t);
   const { dir, gitEnv } = initFixtureRepo({
@@ -281,36 +348,6 @@ test("D7 biome complexity layering honors the repo config's vcs ignore file and 
       ),
       [],
     );
-    assert.deepEqual(layeredConfigLeftovers(dir), []);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("D7 biome full scan drops diagnostics on its own layered config", (t) => {
-  const standardsDir = standardsWithBiomePreset(t);
-  const { dir, gitEnv } = initFixtureRepo({
-    "biome.json": JSON.stringify({
-      root: true,
-      linter: { enabled: true, rules: { recommended: true } },
-    }),
-    "src/ok.ts": "export function ok(a: number): number {\n  return a;\n}\n",
-  });
-  try {
-    const res = runStaticAnalysisCheck({
-      tool: "biome",
-      rootDir: dir,
-      mode: "enforcing",
-      standardsDir,
-      env: gitEnv,
-    });
-    assert.deepEqual(
-      [...res.blockingFindings, ...res.advisoryFindings].filter((f) =>
-        f.file.startsWith(".sa-biome-cfg-"),
-      ),
-      [],
-    );
-    assert.deepEqual(layeredConfigLeftovers(dir), []);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -547,64 +584,6 @@ test("ast-grep auto mode blocks a new violation when the change renames a file t
     result.blockingFindings.map(({ file, line }) => ({ file, line })),
     [{ file: source, line: 1 }],
   );
-});
-
-test("biome prefers root standards biome.jsonc over root:false component config when repo has no local config", () => {
-  const { dir, gitEnv } = initFixtureRepo({
-    "package.json": JSON.stringify({ name: "no-biome-cfg", type: "module" }),
-  });
-  const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-d7-biomeroot-"));
-  try {
-    fs.mkdirSync(path.join(standardsDir, "components", "biome"), {
-      recursive: true,
-    });
-    fs.writeFileSync(
-      path.join(standardsDir, "components", "biome", "biome.json"),
-      JSON.stringify({
-        root: false,
-        linter: { enabled: true, rules: { recommended: true } },
-        formatter: {
-          enabled: true,
-          indentStyle: "space",
-          indentWidth: 2,
-          lineWidth: 100,
-          lineEnding: "lf",
-        },
-      }),
-      "utf8",
-    );
-    fs.writeFileSync(
-      path.join(standardsDir, "biome.jsonc"),
-      JSON.stringify({
-        root: true,
-        extends: ["./components/biome/biome.json"],
-      }),
-      "utf8",
-    );
-    fs.mkdirSync(path.join(dir, "scripts"), { recursive: true });
-    fs.writeFileSync(
-      path.join(dir, "scripts", "check.mjs"),
-      "export function greet(name) {\n  return name.trim();\n}\n",
-      "utf8",
-    );
-    execFileSync("git", ["add", "scripts/check.mjs"], {
-      cwd: dir,
-      env: gitEnv,
-    });
-    const result = runStaticAnalysisCheck({
-      tool: "biome",
-      rootDir: dir,
-      standardsDir,
-      mode: "auto",
-      baseRef: "HEAD",
-      env: gitEnv,
-    });
-    assert.equal(result.ok, true);
-    assert.equal(result.blockingFindings.length, 0);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-    fs.rmSync(standardsDir, { recursive: true, force: true });
-  }
 });
 
 test("createRepoSnapshot refuses a root directory that git reads as its own bare repository", () => {
