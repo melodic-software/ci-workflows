@@ -708,6 +708,21 @@ test("a newly synced workflow registers when ci-workflows main moves again durin
   );
 });
 
+test("a synced workflow that cannot register is reported once and stays out of the lock", (t) => {
+  const added = ".github/workflows/on-schedule.yml";
+  const other = "other/tool@v1";
+  const result = advance(t, {
+    files: { [added]: `steps:\n  - uses: ${CI}\n  - uses: ${other}\n` },
+    managedWorkflows: [added],
+    upstream: { ...UPSTREAM, [other]: { commit: NEW } },
+  });
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(result.stderr.match(/registering the synced workflows changed more/gu)?.length, 1);
+  assert.match(result.output, /^failure-classes=untrusted-tag$/mu);
+  assert.match(result.output, /^ci-workflows-advanced=true$/mu);
+  assert.ok(!result.after.includes(added));
+});
+
 test("a refused ci-workflows head is tried and reported once while a synced workflow is added", (t) => {
   const added = ".github/workflows/on-schedule.yml";
   const other = "other/tool@v1";
