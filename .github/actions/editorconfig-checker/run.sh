@@ -23,18 +23,14 @@ LC_ALL=C awk -v enforced_rule="$enforced_rule" '
   END { exit !found }
 ' .editorconfig || nothing_checked 'its root .editorconfig sets no rule that editorconfig-checker enforces'
 
-CONFIG="${CONFIG:-.editorconfig-checker.json}"
-standards_check_base "$CONFIG" .editorconfig-checker.json .editorconfig-checker.json
-CONFIG="$(standards_config "$CONFIG" .editorconfig-checker.json .editorconfig-checker.json)"
-args=(-config "$CONFIG")
+config=.editorconfig-checker.json
+standards_check_base "$config" "$config" "$config"
+config="$(standards_config "$config" "$config" "$config")"
+args=(-config "$config")
 EXCLUDE="${EXCLUDE:-}"
-FORMAT="${FORMAT:-}"
 PATHS="${PATHS:-}"
 if [[ -n "${EXCLUDE// /}" ]]; then
   args+=(-exclude "$EXCLUDE")
-fi
-if [[ -n "${FORMAT// /}" ]]; then
-  args+=(-format "$FORMAT")
 fi
 paths=()
 read -r -d '' -a paths <<<"$PATHS" || true

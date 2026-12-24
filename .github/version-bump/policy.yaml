@@ -89,6 +89,8 @@ tools:
     fields:
       - path: .inputs.sha256.default
         digest: {asset: editorconfig-checker-linux-amd64.tar.gz}
+      - path: .inputs.windows-sha256.default
+        digest: {asset: editorconfig-checker-windows-amd64.zip}
       - path: .runs.steps[0].env.SHA256_ARM64
         digest: {asset: editorconfig-checker-linux-arm64.tar.gz}
       - path: .runs.steps[2].env.SHA256_ARM64
