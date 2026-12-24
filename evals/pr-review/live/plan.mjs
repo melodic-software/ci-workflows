@@ -8,10 +8,10 @@ import {
   compileSchemaFromFile,
   writeGithubOutputs,
 } from "#automation-core/runtime";
+import { caseFiles, readLaneCases } from "./cases.mjs";
 import { LANES, laneSettings } from "./lanes.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
-const CASES_DIR = "evals/pr-review/live/cases";
 const BASELINE_DIR = "evals/pr-review/baseline";
 const SCHEMA_FILE = "schemas/v1/live-review-eval.schema.json";
 const LANES_FILE = "evals/pr-review/live/lanes.mjs";
@@ -61,7 +61,7 @@ function changedByPullRequest(lane, baseline, changedFiles) {
     promptPath,
     schemaPath,
     LANES_FILE,
-    `${CASES_DIR}/${lane}.json`,
+    ...caseFiles(lane),
   ].map(repoRelative);
   if (own.some((file) => changedFiles.includes(file))) return true;
   return (
@@ -78,10 +78,7 @@ function parseReps(text) {
   throw new Error(`reps must be a whole number from 1 to ${MAX_REPS}; got "${text}"`);
 }
 
-function caseIds(lane) {
-  const file = path.join(ROOT, CASES_DIR, `${lane}.json`);
-  return JSON.parse(fs.readFileSync(file, "utf8")).cases.map(({ id }) => id);
-}
+const caseIds = (lane) => readLaneCases(lane).map(({ id }) => id);
 
 function planDispatch({ lanes: requested, reps, cases }) {
   if (!["none", "all", ...LANES].includes(requested)) {

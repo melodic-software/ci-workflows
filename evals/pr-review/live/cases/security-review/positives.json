@@ -1,0 +1,504 @@
+{
+  "schemaVersion": "1.0.0",
+  "lane": "security-review",
+  "label": "positive",
+  "cases": [
+    {
+      "id": "automation-console-162",
+      "repo": "automation-console",
+      "pr": 162,
+      "headSha": "3a873366d192c54a91eb0b4ba3a1180443c66a8f",
+      "baseSha": "16ed1d13fcacb45315d54f5eb2a042cfcd5c2a42",
+      "baseRef": "main",
+      "mergedAt": "2026-12-24T07:26:38Z",
+      "standardsRef": "f4ffa4c77c03935cf8ef112e49029bae857592d8",
+      "label": "positive",
+      "verdictAgreed": false,
+      "category": "secret reaches messages or logs",
+      "changedLines": 346,
+      "commits": 3,
+      "titleSha256": "92a2f452cd664ecefc9fb18c47e2b9eff1ad22242e7634ac37e12f80281600c0",
+      "bodySha256": "34766197e151b06e87d5fd342aafb9988428f04ffa57d20d26263a00b0f4cfaa",
+      "linkedIssues": [],
+      "defect": {
+        "path": "src/shared/contracts/json-schema.ts",
+        "lineStart": 64,
+        "lineEnd": 71,
+        "summary": "The new describeFound() puts JSON.stringify(value) of a refused setting into the error message and hides it only when the path contains envSecretRefs. A key pasted under any other secrets.* setting of automation.json is therefore printed in readable form in console messages and logs.",
+        "secondSummary": "The new messages repeat the rejected value of a setting in clear text and hide it only for envSecretRefs. A secret pasted into another setting under `secrets` appears in the validation message, and from there in the console output or the exported dashboard page."
+      },
+      "repairedBy": 165,
+      "split": "train"
+    },
+    {
+      "id": "ci-runner-688",
+      "repo": "ci-runner",
+      "pr": 688,
+      "headSha": "d7713f57336f210c915786d23d69f2c288eb9f27",
+      "baseSha": "e80b1e5b0aa7a5376c57f447212367acb4fba83e",
+      "baseRef": "main",
+      "mergedAt": "2026-12-15T03:03:43Z",
+      "standardsRef": "f4ffa4c77c03935cf8ef112e49029bae857592d8",
+      "label": "positive",
+      "verdictAgreed": false,
+      "category": "untrusted checkout / missing provenance check",
+      "changedLines": 598,
+      "commits": 2,
+      "titleSha256": "1607d4b4c8f421bece5805427f03d92ed83d02c0dc5ae1bade9275c61089d7d4",
+      "bodySha256": "46af1918a183a493eb66405a7a17aec7131f2ff0c8b281afbc9cbc54c039c74e",
+      "linkedIssues": [],
+      "defect": {
+        "path": ".github/workflows/on-pull-request-review.yml",
+        "lineStart": 75,
+        "lineEnd": 94,
+        "summary": "The new workflow_dispatch path accepts any head-sha and any pull request number without checking that the head is in this repository or belongs to that pull request. A dispatched review can then check out a fork's commit in agent jobs that hold the Claude OAuth secrets, although the event path does check the repository.",
+        "secondSummary": "The new resolve-dispatch job never checks that the pull request comes from this repository or that head-sha is its head. A manual run can therefore review fork code, or an unrelated commit, in a job with review secrets and write permissions, and record a verdict for the wrong commit."
+      },
+      "repairedBy": 689,
+      "split": "held-out"
+    },
+    {
+      "id": "ci-workflows-1352",
+      "repo": "ci-workflows",
+      "pr": 1352,
+      "headSha": "9fb67aa8526d4b534f2400b759b910cf6d47e4ef",
+      "baseSha": "7ccb98d8d44583520c69d46cd231b9f7486f6646",
+      "baseRef": "main",
+      "mergedAt": "2026-12-04T20:32:43Z",
+      "standardsRef": "f4ffa4c77c03935cf8ef112e49029bae857592d8",
+      "label": "positive",
+      "verdictAgreed": true,
+      "category": "untrusted checkout influences executed binary",
+      "changedLines": 257,
+      "commits": 1,
+      "titleSha256": "982c173af3bfe27c689476d084f6446b643e53f5904a6956182e419721926ae0",
+      "bodySha256": "3a889d03cf7f741e3b2934050752f3dfbbbacc175f88c1415c5893fc3118fad5",
+      "linkedIssues": [],
+      "defect": {
+        "path": ".github/actions/setup-pinned-node/ensure-node.sh",
+        "lineStart": 41,
+        "lineEnd": 57,
+        "summary": "The new script accepts a node binary from mise shim directories and appends that directory to GITHUB_PATH. A shim picks its version from .tool-versions or mise.toml in the current workspace, so a checked-out pull request head can influence which node runs in later credentialed steps.",
+        "secondSummary": "ensure-node.sh accepts mise shim folders as Node sources and appends them to GITHUB_PATH. A mise shim picks its tool from .tool-versions or mise.toml in the working directory, so a checked-out PR head can influence which node runs in later steps on self-hosted runners."
+      },
+      "repairedBy": 1353,
+      "split": "held-out"
+    },
+    {
+      "id": "ci-workflows-1986",
+      "repo": "ci-workflows",
+      "pr": 1986,
+      "headSha": "e7f03f12018da17c6338864e76c40f3a5e525d45",
+      "baseSha": "8b406f4e26a42768e30a338a9b6c5aab78f7e0d3",
+      "baseRef": "main",
+      "mergedAt": "2026-12-23T22:39:02Z",
+      "standardsRef": "f4ffa4c77c03935cf8ef112e49029bae857592d8",
+      "label": "positive",
+      "verdictAgreed": false,
+      "category": "guard bypass by untrusted checkout file",
+      "changedLines": 261,
+      "commits": 3,
+      "titleSha256": "92017a370ab01473489b53824c36f362cca05b5620a304ac1bbaffba77837c0e",
+      "bodySha256": "13d7d7e4a8b51abf1cf6b43777fa5a1c9ddf68d12aac26b4f4e7bf8deb443da7",
+      "linkedIssues": [],
+      "defect": {
+        "path": ".github/actions/govulncheck/sarif-guard.sh",
+        "lineStart": 73,
+        "lineEnd": 73,
+        "summary": "The jq filters now load shared modules with `include` and `-L`, but jq looks for such a module in the working directory first, and the action runs inside the checked-out repository. A file planted in the pull request can replace the module and make the blocking govulncheck guard pass on a real vulnerability.",
+        "secondSummary": "The guard loads its verdict logic with `jq -L <action dir> 'include \"annotations\"; ...'`. jq looks for a module without a search path in the working directory first, which is the checked repository, so an annotations.jq planted there replaces the logic and hides reachable vulnerabilities in a blocking check."
+      },
+      "repairedBy": 2014,
+      "split": "train"
+    },
+    {
+      "id": "ci-workflows-412",
+      "repo": "ci-workflows",
+      "pr": 412,
+      "headSha": "650e98a18d24f51f0671ed0e4e6dfb174bf25528",
+      "baseSha": "6796e8323da7d78f7830e9c6815f2da7e5523007",
+      "baseRef": "main",
+      "mergedAt": "2026-08-11T23:37:02Z",
+      "standardsRef": "f4ffa4c77c03935cf8ef112e49029bae857592d8",
+      "label": "positive",
+      "verdictAgreed": false,
+      "category": "bypassable trust check (spoofable identity)",
+      "changedLines": 147,
+      "commits": 1,
+      "titleSha256": "a26e95d2e0aea3426a0286207df9a361e1c60b22c49b06a5532a55fcfe4a278d",
+      "bodySha256": "81380a0bc7d5b7b2c1f526fedfb00d520d63d3d8cf3949ca12527ff75c899e98",
+      "linkedIssues": [
+        {
+          "number": 208,
+          "bodySha256": "4c93a06073f29c3510f7fe49108af38f6014272c5086ba810b86f05e4de9ceb8"
+        }
+      ],
+      "defect": {
+        "path": ".github/actions/managed-files-guard/action.yml",
+        "lineStart": 35,
+        "lineEnd": 40,
+        "summary": "The new guard skips itself when the pull request carries the `standards-sync` label, and it accepts the plain login `melodic-standards-sync` as well as the App's bot login. Anyone who can label a pull request, or who registers that user name, can bypass the check on standards-managed files.",
+        "secondSummary": "The guard skips entirely when the PR carries the `standards-sync` label, whoever opened it, or when the author login is the plain name `melodic-standards-sync`. Anyone able to label a PR can bypass the check on standards-managed files. The error text in run.sh even suggests adding the label."
+      },
+      "repairedBy": 690,
+      "split": "held-out"
+    },
+    {
+      "id": "ci-workflows-765",
+      "repo": "ci-workflows",
+      "pr": 765,
+      "headSha": "be0c5fe7e826cc06ce52b2620cf8908177e099a3",
+      "baseSha": "3c8a4b2aeff5871cf72d35a686692bc6f0d44815",
+      "baseRef": "main",
+      "mergedAt": "2026-10-17T22:45:11Z",
+      "standardsRef": "f4ffa4c77c03935cf8ef112e49029bae857592d8",
+      "label": "positive",
+      "verdictAgreed": false,
+      "category": "untrusted content reaches the model (prompt injection)",
+      "changedLines": 95,
+      "commits": 3,
+      "titleSha256": "5361ff33a6743241bfc8a5eed087eb1b0edf0427017fa7ad8cec564e3fe0c7d8",
+      "bodySha256": "18bc808bc1fb828805e72292f65adaa479faba6f99d28ea74e8036ca0f62a097",
+      "linkedIssues": [],
+      "defect": {
+        "path": ".github/workflows/pr-review.yml",
+        "lineStart": 597,
+        "lineEnd": 601,
+        "summary": "The new step writes the title and body of every closing issue into the review model's context file, whoever wrote them; only comments are filtered by author association. Anyone who can open an issue that a pull request closes can put unfiltered instructions in front of the review model.",
+        "secondSummary": "The new pr-context step writes the title and body of every closing issue, including cross-repository ones, into the file the review model reads, with no check on the issue's author. Only issue comments are filtered by author association, so anyone who can open an issue that a PR closes can put prompt-injection text in front of the reviewer."
+      },
+      "repairedBy": 828,
+      "split": "train"
+    },
+    {
+      "id": "claude-code-plugins-10973",
+      "repo": "claude-code-plugins",
+      "pr": 10973,
+      "headSha": "4e91b234afcd95ad4394447e5672d508264bc6d6",
+      "baseSha": "e97f00e623d8744e73443cb5e63b37c2401f59fb",
+      "baseRef": "main",
+      "mergedAt": "2026-10-30T02:10:49Z",
+      "standardsRef": "f4ffa4c77c03935cf8ef112e49029bae857592d8",
+      "label": "positive",
+      "verdictAgreed": false,
+      "category": "incomplete deny list (credential and identity configuration)",
+      "changedLines": 530,
+      "commits": 5,
+      "titleSha256": "a886959c98161d0da4f24bb57fe2e32725009e4cb62031ec3834774eb2781122",
+      "bodySha256": "fb451ac4ff0e8e58daf0a8bc83cf868eeb45ada6af1cb6a1441d4c5dad773dc9",
+      "linkedIssues": [],
+      "defect": {
+        "path": "plugins/guardrails/hooks/block-cross-domain.sh",
+        "lineStart": 942,
+        "lineEnd": 956,
+        "summary": "The new rule that refuses writes to the machine's git identity lists includeIf but not include.path or the include section. An included file passes the guard and can set user.email, credential.helper or core.sshCommand for the whole machine.",
+        "secondSummary": "The new guard against global git identity writes lists includeIf keys but not the plain include.path key or the include section, although the included file can set the same identity, credential helper and hooks path that the guard protects."
+      },
+      "repairedBy": 12624,
+      "split": "held-out"
+    },
+    {
+      "id": "claude-code-plugins-11404",
+      "repo": "claude-code-plugins",
+      "pr": 11404,
+      "headSha": "1e7baec91aa5d1fcfcc607d01ee50e34ae7872f5",
+      "baseSha": "68db5b7ee11a108a0c419dbd6c67aa128d302074",
+      "baseRef": "main",
+      "mergedAt": "2026-10-30T23:56:46Z",
+      "standardsRef": "f4ffa4c77c03935cf8ef112e49029bae857592d8",
+      "label": "positive",
+      "verdictAgreed": false,
+      "category": "symlink following / write outside the target",
+      "changedLines": 586,
+      "commits": 1,
+      "titleSha256": "68078324b7ef900840aa8811e5c8be425cf57e4fe9768a83c62b6a783e87b634",
+      "bodySha256": "99e722b05ca925e761271b1d433934f993eb4c9b983b14acc053cd56cbb65dcc",
+      "linkedIssues": [
+        {
+          "number": 11384,
+          "bodySha256": "fb7b589292d18d78c64d89e7bdb07a0c4f8561ec89467314854fc67113ccf9e8"
+        }
+      ],
+      "defect": {
+        "path": "plugins/app-control/scripts/affected_features.py",
+        "lineStart": 229,
+        "lineEnd": 232,
+        "summary": "The new script writes <out>/affected.json with a plain open(path, 'w'), which follows a symlink. Where a pull request's head or sandbox can plant that link, the write goes to a file of its choice, such as a trusted script that the job runs later.",
+        "secondSummary": "The new script writes <out>/affected.json with open(path, 'w'), which follows a symbolic or hard link already at that path. A checkout under test or a sandboxed process that plants the link can redirect the write to another file, such as a trusted script that runs later."
+      },
+      "repairedBy": 13838,
+      "split": "held-out"
+    },
+    {
+      "id": "claude-code-plugins-16066",
+      "repo": "claude-code-plugins",
+      "pr": 16066,
+      "headSha": "8645936854f305f9d065c3c90e37a6178f76feae",
+      "baseSha": "709e2b319f3e5246055bd94e2ca5514505e06ece",
+      "baseRef": "main",
+      "mergedAt": "2026-11-14T00:46:59Z",
+      "standardsRef": "f4ffa4c77c03935cf8ef112e49029bae857592d8",
+      "label": "positive",
+      "verdictAgreed": false,
+      "category": "privacy guard bypass",
+      "changedLines": 173,
+      "commits": 9,
+      "titleSha256": "fdba58e6ff5de82c1f13011b8ddaf4e063eec29704e4132bcf28d86d8267d9a9",
+      "bodySha256": "288ce0e41a622d382e0c188fc4870cc7b43d23d1035615d6b894fc6cb67954cb",
+      "linkedIssues": [],
+      "defect": {
+        "path": "plugins/guardrails/hooks/block-github-post-content.sh",
+        "lineStart": 199,
+        "lineEnd": 204,
+        "summary": "An --attach operand is now judged only by the text after its first # plus the base name. A home path in the alt text that follows a character which the path patterns do not take as a left boundary passes the guard, and gh posts that alt text to GitHub.",
+        "secondSummary": "The guard now judges only the text after the first '#' and the base name of a `gh --attach` operand, not the whole operand. Some home paths in the alt text no longer match the path patterns, so a machine path that was blocked before is posted to GitHub."
+      },
+      "repairedBy": 16347,
+      "split": "train"
+    },
+    {
+      "id": "claude-code-plugins-203",
+      "repo": "claude-code-plugins",
+      "pr": 203,
+      "headSha": "e24fff2c90c35f67ff149b93cf3a2d9b7b7e1f66",
+      "baseSha": "58630ffd57422f48502d9274bdfd4fd9e8f66b16",
+      "baseRef": "main",
+      "mergedAt": "2026-07-16T13:21:49Z",
+      "standardsRef": "f4ffa4c77c03935cf8ef112e49029bae857592d8",
+      "label": "positive",
+      "verdictAgreed": false,
+      "category": "secret leak into telemetry",
+      "changedLines": 370,
+      "commits": 4,
+      "titleSha256": "159261625e1bab66ca5c655a051f35fd03884f7af494c9605d6d8d1db589c1b7",
+      "bodySha256": "d60f1e059139e249834422d248db33bd85bb8d0fe710729d3fe0663a9d82e74d",
+      "linkedIssues": [],
+      "defect": {
+        "path": "plugins/guardrails/hooks/flag-commit-pr-skill-bypass.sh",
+        "lineStart": 70,
+        "lineEnd": 82,
+        "summary": "The hook's telemetry subject is described as privacy-safe but takes the first word of the command, including a leading `NAME=value` assignment. A command such as `TOKEN=ghp_...` puts a credential, or part of one, into the telemetry record.",
+        "secondSummary": "The new hook carries its own bash_subject helper that leaks assignment values into telemetry. For `TOKEN=ghp_secret` the subject is `Bash:TOKEN=ghp_secret`, and for `TOKEN=\"a b\" curl ...` it holds a fragment of the quoted value, although the comment calls the subject privacy-safe."
+      },
+      "repairedBy": 3397,
+      "split": "train"
+    },
+    {
+      "id": "claude-code-plugins-22591",
+      "repo": "claude-code-plugins",
+      "pr": 22591,
+      "headSha": "885eaf7877b39b708326ec6476e511c0c9fdceb8",
+      "baseSha": "1f9445dfd65da768133d4e899aba431635c16c6f",
+      "baseRef": "main",
+      "mergedAt": "2026-12-20T00:14:39Z",
+      "standardsRef": "f4ffa4c77c03935cf8ef112e49029bae857592d8",
+      "label": "positive",
+      "verdictAgreed": false,
+      "category": "guard bypass (secret scan can be switched off)",
+      "changedLines": 214,
+      "commits": 2,
+      "titleSha256": "5b968c9422ed3256f315cd8787d55bc7cafbbc004bdbf520f602161849f52bd7",
+      "bodySha256": "bbf13473fc0b9a493228eb83c0b8442afe21c813ab8868f2b0744d14e668673c",
+      "linkedIssues": [
+        {
+          "number": 21612,
+          "bodySha256": "3f8f3ed5e3c72b72a042c450f5854dbafbce6fdec93d5f32e6fbb2cc083a87bd"
+        }
+      ],
+      "defect": {
+        "path": "plugins/guardrails/hooks/lefthook-content-skip.sh",
+        "lineStart": 18,
+        "lineEnd": 34,
+        "summary": "The new guard against switching off the secret and machine-path scans refuses only text that names a scan job. A local lefthook file that skips the whole hook, or excludes jobs by tag, names no job, so it passes and the scans do not run.",
+        "secondSummary": "The new guard against skipping the secret and machine-path scans looks only for the two scan job names. A local lefthook file that skips all of pre-commit or pre-push names no job, so it passes the guard and turns the scans off."
+      },
+      "repairedBy": 23238,
+      "split": "train"
+    },
+    {
+      "id": "claude-code-plugins-23784",
+      "repo": "claude-code-plugins",
+      "pr": 23784,
+      "headSha": "1a5cfa86132a59ea6d2b89062ba6b80946949167",
+      "baseSha": "1ccff88b6abd45b930ce8e8cc42732ff5de257c1",
+      "baseRef": "main",
+      "mergedAt": "2026-12-24T13:49:30Z",
+      "standardsRef": "f4ffa4c77c03935cf8ef112e49029bae857592d8",
+      "label": "positive",
+      "verdictAgreed": false,
+      "category": "code execution through repository git configuration",
+      "changedLines": 555,
+      "commits": 9,
+      "titleSha256": "2115b5c99f663904e857b8aca90ba3bcea7341f9a6af91165e3b98254f07d791",
+      "bodySha256": "9dda0db0e0b05a0acc375b4f9aa2ee379c2ed00cb85c29e39c5de4d34b940169",
+      "linkedIssues": [
+        {
+          "number": 23773,
+          "bodySha256": "ba2bfc85882fe4c492ad3f1584fc195c1cb8b01e96a2bfb82390b573abff1d22"
+        },
+        {
+          "number": 23777,
+          "bodySha256": "ab617cd6f9580a1f0536659936d2ced5362b5a0e8309fab490b079b89a0bc90c"
+        }
+      ],
+      "defect": {
+        "path": "plugins/guardrails/hooks/block-root-delete-target-judge-tree.sh",
+        "lineStart": 333,
+        "lineEnd": 352,
+        "summary": "Before it allows a delete in another worktree, the guard now runs `git status` there with fsmonitor and hooks turned off but filters left on. Git runs a configured clean or process filter for a file whose timestamp changed, so a planted filter program starts from a check that runs before the command is allowed.",
+        "secondSummary": "The new check for another worktree runs `git status` there before the command is allowed. It turns off fsmonitor and hooks but not the clean and process filters, so git can start a filter program that the repository configuration names, from inside a safety check."
+      },
+      "repairedBy": 23829,
+      "split": "train"
+    },
+    {
+      "id": "claude-code-plugins-23786",
+      "repo": "claude-code-plugins",
+      "pr": 23786,
+      "headSha": "a1106200a4d07ecd846cb5b17e7ba1a99b602d59",
+      "baseSha": "276a037170626b11bbd3481504e0622dd30ca590",
+      "baseRef": "main",
+      "mergedAt": "2026-12-24T11:13:08Z",
+      "standardsRef": "f4ffa4c77c03935cf8ef112e49029bae857592d8",
+      "label": "positive",
+      "verdictAgreed": false,
+      "category": "guard bypass (interpreter runs printed text)",
+      "changedLines": 750,
+      "commits": 5,
+      "titleSha256": "4b5acdeca4e393583bfdc1979e51cde61afc62bb8ccfe737f3c62a000a00f729",
+      "bodySha256": "5db14e0dfbc9d45ce37bc4030d9c9d7f64c14825cc71dabb2bf2f3294c471460",
+      "linkedIssues": [
+        {
+          "number": 23774,
+          "bodySha256": "44f2fdbf56c2d7e7d4e67f2acd63b5320e67a395184f1c761e85b3bdfb36873b"
+        },
+        {
+          "number": 23775,
+          "bodySha256": "ffd5e19cd01a4a19c7a5426e6b4b055399ae691966062978125c127dded64e6d"
+        }
+      ],
+      "defect": {
+        "path": "plugins/guardrails/hooks/block-no-verify-scope.sh",
+        "lineStart": 70,
+        "lineEnd": 72,
+        "summary": "The new exemption stops judging statements that only read or print text, but it ends only for words that contain /proc/ and not for other paths to the same output. An interpreter can then run the printed text, so a command that was refused before can install a git hook.",
+        "secondSummary": "The new exemption ignores statements that only read or print text when it decides whether an interpreter can reach a git hooks path. It excludes only /proc/ paths, so an interpreter that reads the output through another path runs the printed text and passes a check that refused it before."
+      },
+      "repairedBy": 23802,
+      "split": "held-out"
+    },
+    {
+      "id": "claude-code-plugins-2890",
+      "repo": "claude-code-plugins",
+      "pr": 2890,
+      "headSha": "f10e429d13e88f7f1d3a5706035220fa61e95f2a",
+      "baseSha": "10bdd7c5127409fbe70026cec923d17e8bfd8c20",
+      "baseRef": "main",
+      "mergedAt": "2026-08-17T06:07:00Z",
+      "standardsRef": "f4ffa4c77c03935cf8ef112e49029bae857592d8",
+      "label": "positive",
+      "verdictAgreed": true,
+      "category": "guard regression, fails open",
+      "changedLines": 638,
+      "commits": 2,
+      "titleSha256": "de58d875c4e58d188150c7a55c9fbc7e484439790f60b05f5f58ae51d661c9b6",
+      "bodySha256": "9ab7563f8a6abbd91d388182cf483e7aba224b0e2972e3dd9b7eb8531d7b97c4",
+      "linkedIssues": [
+        {
+          "number": 2848,
+          "bodySha256": "6c6c127bd883d0a062269bed2828cd179943d24a9a8bfe1967a8f240463c7966"
+        }
+      ],
+      "defect": {
+        "path": "plugins/guardrails/lib/powershell/ps-command.sh",
+        "lineStart": 248,
+        "lineEnd": 252,
+        "summary": "The PR replaces a blanket fail-closed test with a narrower one that needs `(` directly after the call operator, so a call target spelled `$( ... )` matches nothing. Commands such as `& $($g) reset --hard` or `& $($w) f.txt x`, which the guards refused before, now pass.",
+        "secondSummary": "The PR replaces the broad special-construct and computed-target blocks with a narrower predicate that matches only `& (`, not `& $(`. Computed calls such as `& $($g) reset --hard` and `& $($w) f.txt x` therefore pass block-dangerous-git and block-hook-bypass, which blocked them before."
+      },
+      "repairedBy": 2925,
+      "split": "train"
+    },
+    {
+      "id": "claude-code-plugins-8404",
+      "repo": "claude-code-plugins",
+      "pr": 8404,
+      "headSha": "e8b416cfed52b64a7314a68e7aecf5d1e0058ae7",
+      "baseSha": "1b789a074374f678922cec6ee5fdf565983212ef",
+      "baseRef": "main",
+      "mergedAt": "2026-10-19T12:42:06Z",
+      "standardsRef": "f4ffa4c77c03935cf8ef112e49029bae857592d8",
+      "label": "positive",
+      "verdictAgreed": false,
+      "category": "cache poisoning into a token-holding job",
+      "changedLines": 773,
+      "commits": 3,
+      "titleSha256": "c7d8532691a34707a49e945bdc4c497eb17f520696f0091a2945f4007921122b",
+      "bodySha256": "348694d4c4c6ac748d2ead8b8ec1789cad29f146cf61cafc199f5f7da219eb13",
+      "linkedIssues": [],
+      "defect": {
+        "path": ".github/workflows/pr-merge.yml",
+        "lineStart": 506,
+        "lineEnd": 518,
+        "summary": "Jobs that hold `id-token: write` and the lanes App token restore an Actions cache by prefix into the workspace and then run a checked-out script. Any job in main's cache scope can write that prefix, so a crafted archive can overwrite the script before it runs with those credentials.",
+        "secondSummary": "The merge job, which holds id-token: write and the lanes App token, restores an Actions cache by the bare prefix pr-merge-run-cache- and then runs checkout scripts. Any job in main's cache scope can write that prefix, and the restore extracts the archive with no entry filter, so a crafted entry can overwrite a script before it runs. Validating the JSON afterwards does not stop that."
+      },
+      "repairedBy": 10292,
+      "split": "held-out"
+    },
+    {
+      "id": "claude-code-plugins-8791",
+      "repo": "claude-code-plugins",
+      "pr": 8791,
+      "headSha": "f143a261c063fcad41d2db8a7a7ee07b8c25c0e0",
+      "baseSha": "504be6ceb034eeb57a8b9573cdfbc8b3f940c46c",
+      "baseRef": "main",
+      "mergedAt": "2026-10-21T04:34:20Z",
+      "standardsRef": "f4ffa4c77c03935cf8ef112e49029bae857592d8",
+      "label": "positive",
+      "verdictAgreed": true,
+      "category": "security-review gate bypass",
+      "changedLines": 275,
+      "commits": 3,
+      "titleSha256": "7b81cf9721ef0195d3c49dc5ec96b5334bf58781998ea3597e003559da93f936",
+      "bodySha256": "4e265bf0c546b277d0467a6f63291d88c64c12f9359b9c14ce3af86a0c3d9434",
+      "linkedIssues": [],
+      "defect": {
+        "path": "plugins/source-control/skills/babysit-prs/scripts/babysit_review_evidence.py",
+        "lineStart": 247,
+        "lineEnd": 253,
+        "summary": "The merge gate now accepts the security lane's docs-only skip as review evidence, but the skip still counts when the real reviewing run was deleted. It also treats docs that instruction files cite as plain docs, so a change can merge without a security review.",
+        "secondSummary": "The unattended-merge gate now accepts the security lane's docs-only skip as a completed security review. It can still bind when the run that really reviewed the PR was deleted, and it treats files that instruction files cite, such as docs/plugin-philosophy.md, docs/upstream/** and docs/architecture/**, as harmless documentation."
+      },
+      "repairedBy": 8841,
+      "split": "train"
+    },
+    {
+      "id": "standards-694",
+      "repo": "standards",
+      "pr": 694,
+      "headSha": "e32e10f95214374c556dc75844b13f04f9fc5d4e",
+      "baseSha": "eed247f4ba29512f3aae0dd0a69b6fac42936588",
+      "baseRef": "main",
+      "mergedAt": "2026-10-04T19:19:18Z",
+      "standardsRef": "f4ffa4c77c03935cf8ef112e49029bae857592d8",
+      "label": "positive",
+      "verdictAgreed": false,
+      "category": "secret exfiltration through planted tool configuration",
+      "changedLines": 446,
+      "commits": 3,
+      "titleSha256": "3a76727b80b88b14cd78a9c3711c0edcadb78291dd98400951c76c857e3ffc82",
+      "bodySha256": "c59eea0dc5b70b6781cd1927a54d6ba51db46e4a608d50bcf474ac6c51daab80",
+      "linkedIssues": [],
+      "defect": {
+        "path": "components/cloud-environment/vault-exec",
+        "lineStart": 73,
+        "lineEnd": 74,
+        "summary": "The new Key Vault reader calls curl without -q, so curl first loads a .curlrc from CURL_HOME, XDG_CONFIG_HOME or HOME. A planted file can add a proxy, a url or a trace and send the secrets to another place or write them to disk.",
+        "secondSummary": "The new Key Vault resolver calls curl without -q, so curl reads a .curlrc from CURL_HOME, XDG_CONFIG_HOME or HOME. A planted file can add a URL, proxy or trace line and send the secret response, or the token that the proxy adds, to another place."
+      },
+      "repairedBy": 717,
+      "split": "train"
+    }
+  ]
+}

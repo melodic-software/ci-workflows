@@ -170,6 +170,32 @@ test("the comparison uses only cases measured on both sides", () => {
   );
 });
 
+test("a case set that differs from the baseline's is named and never turns a lane red", () => {
+  const shared = both(1, 1);
+  const lineOf = (now, before) => {
+    const summary = summarize(now, META);
+    const comparison = compareToBaseline(summary, summarize(before, META));
+    return { comparison, markdown: renderMarkdown({ ...summary, comparison }) };
+  };
+  const added = Array.from({ length: 6 }, (_, i) => scored(`added-${i}`, "positive", 0));
+  const removed = [scored("removed", "positive", 1), scored("relabeled", "positive", 1)];
+  const now = [...shared, ...added, scored("relabeled", "negative", 0)];
+  const before = [...shared, ...removed];
+
+  assert.equal(verdictOf(now, before), "no-regression");
+  const { comparison, markdown } = lineOf(now, before);
+  assert.equal(comparison.positives.n, 6);
+  assert.deepEqual(comparison.casesOnlyHere, [
+    ...added.map(({ caseId }) => caseId),
+    "relabeled",
+  ]);
+  assert.deepEqual(comparison.casesOnlyInBaseline, ["removed", "relabeled"]);
+  assert.match(markdown, /7 of 19 measured cases have no match in the baseline.*added-0/u);
+  assert.match(markdown, /2 of 14 baseline cases have no match in this run.*removed, relabeled/u);
+
+  assert.doesNotMatch(lineOf(shared, shared).markdown, /have no match/u);
+});
+
 test("a baseline that can hardly drop is called out", () => {
   const low = [...many(4, "positive", 1), scored("zero", "positive", 0)];
   const rows = [...low, ...many(6, "negative", 1)];

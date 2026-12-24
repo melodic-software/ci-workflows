@@ -154,6 +154,9 @@ export function compareToBaseline(summary, baseline) {
   const pairs = summary.cases
     .map((now) => ({ now, before: byId.get(now.id) }))
     .filter(({ now, before }) => before?.label === now.label);
+  const paired = new Set(pairs.map(({ now }) => now.id));
+  const unpairedIds = ({ cases }) =>
+    cases.map(({ id }) => id).filter((id) => !paired.has(id));
   return {
     baselineCommitSha: baseline.commitSha,
     baselineModelsUsed: baseline.modelsUsed,
@@ -161,6 +164,10 @@ export function compareToBaseline(summary, baseline) {
     judgeChanged: judgeChanged(summary, baseline),
     positives: compareLabel(pairs, "positive"),
     negatives: compareLabel(pairs, "negative"),
+    casesMeasured: summary.cases.length,
+    casesOnlyHere: unpairedIds(summary),
+    baselineCases: baseline.cases.length,
+    casesOnlyInBaseline: unpairedIds(baseline),
     changedCases: pairs
       .filter(({ now, before }) => now.score !== before.score)
       .map(({ now, before }) => ({
@@ -214,6 +221,37 @@ function blind(name, { canDrop }) {
   ];
 }
 
+function unmatchedLines({
+  casesMeasured,
+  casesOnlyHere,
+  baselineCases,
+  casesOnlyInBaseline,
+}) {
+  const line = (ids, total, side, other, effect) =>
+    ids.length === 0
+      ? []
+      : [
+          "",
+          `**${ids.length} of ${total} ${side} cases have no match in ${other}**${effect}: ${ids.join(", ")}.`,
+        ];
+  return [
+    ...line(
+      casesOnlyHere,
+      casesMeasured,
+      "measured",
+      "the baseline",
+      ", so a miss there cannot show as a regression until a new baseline is accepted",
+    ),
+    ...line(
+      casesOnlyInBaseline,
+      baselineCases,
+      "baseline",
+      "this run",
+      " (removed, relabeled, not selected or not measured)",
+    ),
+  ];
+}
+
 function comparisonLines({ comparison }) {
   if (!comparison) return ["No baseline to compare with."];
   const line = (name, { n, canDrop, meanDiff, p, regressed }) =>
@@ -227,6 +265,7 @@ function comparisonLines({ comparison }) {
     line("Clean changes passed", comparison.negatives),
     ...blind("defects caught", comparison.positives),
     ...blind("clean changes passed", comparison.negatives),
+    ...unmatchedLines(comparison),
     ...(comparison.judgeChanged
       ? [
           "",
