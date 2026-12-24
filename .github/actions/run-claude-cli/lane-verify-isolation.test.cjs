@@ -26,21 +26,24 @@ const {
 } = require("./lane-test-helpers.cjs");
 
 test("run refuses a loader, TLS or proxy variable before any leg", async () => {
-  const dir = path.join(root, "run-unsafe");
-  fs.mkdirSync(dir);
-  const calls = path.join(dir, "calls.jsonl");
-  await assert.rejects(
-    () =>
-      run({
-        ...configEnv({ LANE_WORK_DIR: dir }),
-        PATH: process.env.PATH,
-        FAKE_CALLS: calls,
-        NODE_OPTIONS: "--require /tmp/planted.js",
-      }),
-    /sets NODE_OPTIONS/u,
-  );
-  assert.equal(fs.existsSync(calls), false);
+  const env = runEnv(path.join(root, "run-unsafe"), {
+    NODE_OPTIONS: "--require /tmp/planted.js",
+  });
+  await assert.rejects(() => run(env), /sets NODE_OPTIONS/u);
+  assert.equal(fs.existsSync(env.FAKE_CALLS), false);
 });
+
+const asRoot = (mode) => () => ({ uid: 0, mode });
+const rootOwned = asRoot(0o100644);
+
+function settingsFile(name, settings) {
+  const file = path.join(root, name);
+  fs.writeFileSync(file, JSON.stringify(settings));
+  return file;
+}
+
+const notInstalled = (command) =>
+  Object.assign(new Error(`spawnSync ${command} ENOENT`), { code: "ENOENT" });
 
 const PINNED = {
   apiKeyHelper: "",
@@ -50,11 +53,9 @@ const PINNED = {
 };
 
 test("verifyManagedSettings needs a root-owned, pinned, non-writable file", async () => {
-  const file = path.join(root, "managed-settings.json");
-  fs.writeFileSync(file, JSON.stringify(PINNED));
-  const asRoot = (mode) => () => ({ uid: 0, mode });
+  const file = settingsFile("managed-settings.json", PINNED);
   assert.throws(() => verifyManagedSettings(file), /not owned by root/u);
-  assert.doesNotThrow(() => verifyManagedSettings(file, { stat: asRoot(0o100644) }));
+  assert.doesNotThrow(() => verifyManagedSettings(file, { stat: rootOwned }));
   assert.throws(() => verifyManagedSettings(file, { stat: asRoot(0o100666) }), /writable/u);
   assert.throws(() => verifyManagedSettings(path.join(root, "absent.json")), /missing/u);
   for (const [settings, refusal] of [
@@ -78,7 +79,7 @@ test("verifyManagedSettings needs a root-owned, pinned, non-writable file", asyn
     ],
   ]) {
     fs.writeFileSync(file, JSON.stringify(settings));
-    assert.throws(() => verifyManagedSettings(file, { stat: asRoot(0o100644) }), refusal);
+    assert.throws(() => verifyManagedSettings(file, { stat: rootOwned }), refusal);
   }
   fs.writeFileSync(
     file,
@@ -88,7 +89,7 @@ test("verifyManagedSettings needs a root-owned, pinned, non-writable file", asyn
       disableAllHooks: true,
     }),
   );
-  assert.doesNotThrow(() => verifyManagedSettings(file, { stat: asRoot(0o100644) }));
+  assert.doesNotThrow(() => verifyManagedSettings(file, { stat: rootOwned }));
 });
 
 function applyVerdict(settings, loopbackBaseUrl = "") {
@@ -105,9 +106,7 @@ test("apply-claude-managed-settings writes settings verifyManagedSettings accept
   const action = readAction("apply-claude-managed-settings");
   const file = path.join(root, "default-managed-settings.json");
   fs.writeFileSync(file, action.inputs.settings.default);
-  assert.doesNotThrow(() =>
-    verifyManagedSettings(file, { stat: () => ({ uid: 0, mode: 0o100644 }) }),
-  );
+  assert.doesNotThrow(() => verifyManagedSettings(file, { stat: rootOwned }));
   assert.match(
     action.runs.steps[0].run,
     /^node "\$GITHUB_ACTION_PATH\/\.\.\/run-claude-cli\/managed-settings\.cjs"$/mu,
@@ -142,51 +141,52 @@ const NOT_LOOPBACK = [
   "not a url",
 ];
 
+const notExactly = (url) => (error) =>
+  error instanceof LaneError &&
+  error.message.startsWith(`loopback-base-url ${JSON.stringify(url)} is not exactly`);
+
 test("verifyManagedSettings keeps the public API pin unless loopback-base-url opts in", async () => {
   const file = path.join(root, "loopback-settings.json");
-  const stat = () => ({ uid: 0, mode: 0o100644 });
   for (const url of [LOOPBACK, LOOPBACK_V6]) {
     fs.writeFileSync(file, JSON.stringify(atLoopback(url)));
     assert.throws(
-      () => verifyManagedSettings(file, { stat }),
+      () => verifyManagedSettings(file, { stat: rootOwned }),
       /does not pin env\.ANTHROPIC_BASE_URL to https:\/\/api\.anthropic\.com$/u,
     );
-    assert.doesNotThrow(() => verifyManagedSettings(file, { stat, loopbackBaseUrl: url }));
+    assert.doesNotThrow(() =>
+      verifyManagedSettings(file, { stat: rootOwned, loopbackBaseUrl: url }),
+    );
   }
   fs.writeFileSync(file, JSON.stringify(PINNED));
   assert.throws(
-    () => verifyManagedSettings(file, { stat, loopbackBaseUrl: LOOPBACK }),
+    () => verifyManagedSettings(file, { stat: rootOwned, loopbackBaseUrl: LOOPBACK }),
     /does not pin env\.ANTHROPIC_BASE_URL to http:\/\/127\.0\.0\.1:47100$/u,
   );
   fs.writeFileSync(file, JSON.stringify(atLoopback("http://127.0.0.1:47101")));
   assert.throws(
-    () => verifyManagedSettings(file, { stat, loopbackBaseUrl: LOOPBACK }),
+    () => verifyManagedSettings(file, { stat: rootOwned, loopbackBaseUrl: LOOPBACK }),
     /does not pin env\.ANTHROPIC_BASE_URL to http:\/\/127\.0\.0\.1:47100$/u,
   );
 });
 
 test("verifyManagedSettings refuses a loopback-base-url that is not exactly http://127.0.0.1:<port> or http://[::1]:<port>", async () => {
   const file = path.join(root, "not-loopback-settings.json");
-  const stat = () => ({ uid: 0, mode: 0o100644 });
   for (const url of NOT_LOOPBACK) {
     fs.writeFileSync(file, JSON.stringify(atLoopback(url)));
     assert.throws(
-      () => verifyManagedSettings(file, { stat, loopbackBaseUrl: url }),
-      (error) =>
-        error instanceof LaneError &&
-        error.message.startsWith(`loopback-base-url ${JSON.stringify(url)} is not exactly`),
+      () => verifyManagedSettings(file, { stat: rootOwned, loopbackBaseUrl: url }),
+      notExactly(url),
       url,
     );
   }
 });
 
 test("verifyIsolation checks the managed settings against loopback-base-url from its environment", async () => {
-  const file = path.join(root, "isolation-loopback-settings.json");
-  fs.writeFileSync(file, JSON.stringify(atLoopback(LOOPBACK)));
+  const file = settingsFile("isolation-loopback-settings.json", atLoopback(LOOPBACK));
   const options = {
     managedSettings: file,
     dockerSocket: path.join(root, "absent-loopback.sock"),
-    stat: () => ({ uid: 0, mode: 0o100644 }),
+    stat: rootOwned,
     spawn: (command) => ({ status: command === "sudo" ? 1 : 0 }),
   };
   assert.doesNotThrow(() =>
@@ -217,9 +217,7 @@ test("readConfig takes loopback-base-url only on an api-key leg", async () => {
   for (const url of NOT_LOOPBACK) {
     assert.throws(
       () => readConfig(configEnv({ LANE_LOOPBACK_BASE_URL: url })),
-      (error) =>
-        error instanceof LaneError &&
-        error.message.startsWith(`loopback-base-url ${JSON.stringify(url)} is not exactly`),
+      notExactly(url),
       url,
     );
   }
@@ -302,10 +300,13 @@ test("verifyEnvironment refuses loader, TLS and proxy variables, NO_PROXY and em
 });
 
 test("verifyIsolation probes a PID namespace and refuses an unsafe environment", async () => {
-  const file = path.join(root, "probe-settings.json");
-  fs.writeFileSync(file, JSON.stringify(PINNED));
-  const stat = () => ({ uid: 0, mode: 0o100644 });
-  const dockerSocket = path.join(root, "absent-probe.sock");
+  const file = settingsFile("probe-settings.json", PINNED);
+  const options = {
+    managedSettings: file,
+    env: {},
+    dockerSocket: path.join(root, "absent-probe.sock"),
+    stat: rootOwned,
+  };
   const probes = [];
   const answer = (bwrap) => (command, args) => {
     if (command === "sudo") return { status: 1 };
@@ -314,10 +315,7 @@ test("verifyIsolation probes a PID namespace and refuses an unsafe environment",
   };
   assert.doesNotThrow(() =>
     verifyIsolation({
-      managedSettings: file,
-      env: {},
-      dockerSocket,
-      stat,
+      ...options,
       spawn: answer({ status: 0 }),
     }),
   );
@@ -325,35 +323,24 @@ test("verifyIsolation probes a PID namespace and refuses an unsafe environment",
   assert.throws(
     () =>
       verifyIsolation({
-        managedSettings: file,
-        env: {},
-        dockerSocket,
-        stat,
+        ...options,
         spawn: answer({ status: 1 }),
       }),
     /cannot create a PID namespace.*Docker's default seccomp profile.*apparmor_restrict_unprivileged_userns=0/u,
   );
-  const missing = Object.assign(new Error("spawnSync bwrap ENOENT"), {
-    code: "ENOENT",
-  });
   assert.throws(
     () =>
       verifyIsolation({
-        managedSettings: file,
-        env: {},
-        dockerSocket,
-        stat,
-        spawn: answer({ status: null, error: missing }),
+        ...options,
+        spawn: answer({ status: null, error: notInstalled("bwrap") }),
       }),
     /bubblewrap is missing/u,
   );
   assert.throws(
     () =>
       verifyIsolation({
-        managedSettings: file,
+        ...options,
         env: { LD_PRELOAD: "/tmp/planted.so" },
-        dockerSocket,
-        stat,
         spawn: answer({ status: 0 }),
       }),
     /sets LD_PRELOAD/u,
@@ -361,16 +348,13 @@ test("verifyIsolation probes a PID namespace and refuses an unsafe environment",
 });
 
 test("verifyIsolation fails closed on a missing socat unless the sandbox is off", async () => {
-  const file = path.join(root, "socat-settings.json");
-  fs.writeFileSync(file, JSON.stringify(PINNED));
+  const file = settingsFile("socat-settings.json", PINNED);
   const options = {
     managedSettings: file,
     dockerSocket: path.join(root, "absent-socat.sock"),
-    stat: () => ({ uid: 0, mode: 0o100644 }),
+    stat: rootOwned,
   };
-  const missing = Object.assign(new Error("spawnSync socat ENOENT"), {
-    code: "ENOENT",
-  });
+  const missing = notInstalled("socat");
   const answer = (socat) => (command) => {
     if (command === "sudo") return { status: 1 };
     if (command === "socat") return socat;
@@ -411,10 +395,9 @@ test("verifyIsolation fails closed on a missing socat unless the sandbox is off"
 });
 
 test("verifyIsolation refuses a writable docker socket", async () => {
-  const file = path.join(root, "isolation-settings.json");
-  fs.writeFileSync(file, JSON.stringify(PINNED));
+  const file = settingsFile("isolation-settings.json", PINNED);
   const spawn = (command) => ({ status: command === "sudo" ? 1 : 0 });
-  const io = { stat: () => ({ uid: 0, mode: 0o100644 }), spawn, env: {} };
+  const io = { stat: rootOwned, spawn, env: {} };
   const socket = path.join(root, "docker.sock");
   fs.writeFileSync(socket, "");
   assert.throws(

@@ -1,0 +1,104 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { execFile, execFileSync, spawnSync } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const { makeTemporaryDirectory } = require("#scripts/temporary-directories.cjs");
+
+const SINK = ".automation-context/harness-problems.jsonl";
+
+const bwrapWorks = spawnSync("bwrap", ["--ro-bind", "/", "/", "true"]).status === 0;
+const withBwrap = { skip: !bwrapWorks && !process.env.CI && "bwrap cannot run here" };
+
+const findCommand = (name) =>
+  execFileSync("bash", ["-c", `command -v ${name}`], { encoding: "utf8" }).trim();
+
+function writeFiles(directory, files) {
+  for (const [name, content] of Object.entries(files)) {
+    const file = path.join(directory, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, typeof content === "string" ? content : JSON.stringify(content));
+  }
+  return directory;
+}
+
+function makePrograms(programs) {
+  const bin = makeTemporaryDirectory("programs-");
+  for (const [name, commands] of Object.entries(programs)) {
+    fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${commands}\n`, { mode: 0o755 });
+  }
+  return { bin, PATH: `${bin}:${process.env.PATH}` };
+}
+
+const oneSecondTimeout = `shift 2\nexec '${findCommand("timeout")}' 1 "$@"`;
+
+function makeCheckout(files) {
+  const root = fs.realpathSync(makeTemporaryDirectory("agent-packages-"));
+  const checkout = writeFiles(path.join(root, "checkout"), files);
+  const git = (...args) => execFileSync("git", args, { cwd: checkout, encoding: "utf8" });
+  const commit = () => {
+    git("add", "--all", "--force", ":!.automation-context");
+    git("commit", "--quiet", "--no-verify", "--allow-empty", "--message=base");
+  };
+  git("init", "--quiet");
+  git("config", "user.name", "test");
+  git("config", "user.email", "test@example.invalid");
+  git("config", "commit.gpgsign", "false");
+  git("config", "core.autocrlf", "false");
+  commit();
+  writeFiles(checkout, { ".automation-context/context.json": "{}" });
+  return { root, checkout, git, commit };
+}
+
+async function runInstall({ root, checkout, git }, script, env) {
+  const temp = path.join(root, "temp");
+  fs.mkdirSync(temp);
+  const { code, output } = await new Promise((resolve) => {
+    execFile(
+      "bash",
+      [path.join(__dirname, script)],
+      {
+        cwd: checkout,
+        env: {
+          ...process.env,
+          RUNNER_TEMP: temp,
+          CLAUDE_CODE_OAUTH_TOKEN: "planted-token",
+          ...env,
+        },
+      },
+      (error, stdout, stderr) => resolve({ code: error?.code ?? 0, output: stdout + stderr }),
+    );
+  });
+  const has = (file) => fs.existsSync(path.join(checkout, file));
+  const read = (file) => (has(file) ? fs.readFileSync(path.join(checkout, file), "utf8") : "");
+  return {
+    code,
+    output,
+    has,
+    read,
+    temp,
+    problems: read(SINK),
+    changed: git("status", "--porcelain", "--", ".", ":!.automation-context"),
+  };
+}
+
+function assertRefused(run, reason, left = []) {
+  assert.equal(run.code, 1, run.output);
+  assert.match(run.problems, reason);
+  assert.match(run.output, reason);
+  assert.deepEqual(fs.readdirSync(run.temp), left);
+  assert.equal(run.changed, "");
+}
+
+module.exports = {
+  assertRefused,
+  findCommand,
+  makeCheckout,
+  makePrograms,
+  oneSecondTimeout,
+  runInstall,
+  withBwrap,
+  writeFiles,
+};

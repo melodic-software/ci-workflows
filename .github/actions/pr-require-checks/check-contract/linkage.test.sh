@@ -310,15 +310,14 @@ run_case 0
 expect_log '::notice::check-contract: upserting the linkage comment was refused (HTTP 403); continuing without it'
 rm -f -- "$fixtures/POST_${comments_key}.err"
 
-echo 'case: a linkage pass removes the label and deletes the marker comment'
+echo 'case: a linkage pass deletes the marker comment'
 set_comments "[$(bot_comment 1001 '<!-- check-contract:linkage -->\nstale failure text')]"
-set_pull 'feat: add check-contract' "$conforming_body" someone 'needs-issue-linkage'
+set_pull 'feat: add check-contract' "$conforming_body" someone ''
 run_case 0
 expect_output 'linkage=pass'
 expect_gh_call "DELETE repos/${repository}/issues/comments/1001"
 expect_no_gh_call "PATCH repos/${repository}/issues/comments/1001"
-expect_gh_call "DELETE repos/${repository}/issues/${pr_number}/labels/needs-issue-linkage"
-echo 'case: a linkage pass with no label or marker comment issues no delete'
+echo 'case: a linkage pass with no marker comment issues no delete'
 set_comments '[]'
 set_pull 'feat: add check-contract' "$conforming_body" someone ''
 run_case 0
@@ -354,20 +353,12 @@ expect_gh_call "PATCH repos/${repository}/issues/comments/1200 "
 expect_no_gh_call 'comments/900'
 rm -f -- "$fixtures/GET_${comments_key}.pages.json"
 
-echo 'case: a non-ASCII linkage label is percent-encoded as UTF-8 in the DELETE path'
-set_comments '[]'
-set_pull 'feat: add check-contract' "$conforming_body" someone 'needs-issue-linkage-é'
-run_case 0 'LINKAGE_LABEL=needs-issue-linkage-é'
-expect_output 'linkage=pass'
-expect_gh_call "DELETE repos/${repository}/issues/${pr_number}/labels/needs-issue-linkage-%C3%A9"
-
 echo 'case: linkage-mode off reads no body and clears what an earlier run left'
 set_comments "[$(bot_comment 900 '<!-- check-contract:linkage -->\nold')]"
-set_pull 'feat: add check-contract' 'nothing here' someone 'needs-issue-linkage'
+set_pull 'feat: add check-contract' 'nothing here' someone ''
 run_case 0 'OPTIONS_JSON={"linkage-mode":"off"}'
 expect_output 'linkage=skipped'
 expect_no_log 'issue-linkage contract'
 expect_gh_call "DELETE repos/${repository}/issues/comments/900"
-expect_gh_call "DELETE repos/${repository}/issues/${pr_number}/labels/needs-issue-linkage"
 
 report_contract_tests 'check-contract linkage'

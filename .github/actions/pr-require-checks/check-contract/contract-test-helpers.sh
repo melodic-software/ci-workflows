@@ -275,7 +275,6 @@ run_case() {
     REQUIRE_SCOPE=false \
     DO_NOT_MERGE_LABEL=do-not-merge \
     EXEMPT_AUTHORS='' \
-    LINKAGE_LABEL=needs-issue-linkage \
     LINKAGE_MODE=advisory \
     ISSUE_REF_PATTERN='' \
     GH_API_RETRY_BASE_SECONDS=0 \
@@ -286,6 +285,13 @@ run_case() {
   if [[ "$actual_status" -ne "$expected_status" ]]; then
     fail_case "expected exit $expected_status, got $actual_status" "$log_file"
   fi
+}
+
+run_queue_case() {
+  local expected_status="$1"
+  shift
+  run_case "$expected_status" PR_NUMBER='' EVENT_NAME=merge_group \
+    MERGE_GROUP_HEAD_REF="refs/heads/gh-readonly-queue/${queue_base:-main}/pr-${pr_number}-0123456789abcdef0123456789abcdef01234567" "$@"
 }
 
 expect_output() {

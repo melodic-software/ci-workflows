@@ -1,9 +1,10 @@
 "use strict";
 
-const { execFileSync, spawnSync } = require("node:child_process");
+const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
+const { NO_GIT_CONFIG, git } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const actionDir = path.join(__dirname, "..", "actions", "check-managed-files");
@@ -77,23 +78,7 @@ while IFS=$'\\t' read -r t source dest; do
 done <"$source_root/fixture-map.tsv"
 `;
 
-const gitEnv = {
-  ...process.env,
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_CONFIG_NOSYSTEM: "1",
-  GIT_AUTHOR_NAME: "fixture",
-  GIT_AUTHOR_EMAIL: "fixture@example.invalid",
-  GIT_COMMITTER_NAME: "fixture",
-  GIT_COMMITTER_EMAIL: "fixture@example.invalid",
-};
-
-function git(cwd, ...args) {
-  return execFileSync("git", args, {
-    cwd,
-    env: gitEnv,
-    encoding: "utf8",
-  }).trim();
-}
+const gitEnv = { ...process.env, ...NO_GIT_CONFIG };
 
 function write(root, file, content, mode = 0o644) {
   const full = path.join(root, file);

@@ -31,9 +31,8 @@ const cleanPackage = (folder) => ({
 });
 
 function openRepo(t, files) {
-  const { dir, gitEnv } = initFixtureRepo(files);
+  const { dir, gitEnv, git } = initFixtureRepo(files);
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const git = (...args) => execFileSync("git", args, { cwd: dir, env: gitEnv });
   const check = (options = {}) => {
     git("add", "-A");
     return runKnip({ dir, gitEnv }, { mode: "enforcing", ...options });

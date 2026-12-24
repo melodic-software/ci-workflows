@@ -41,7 +41,7 @@ inputs:
     description: >-
       Optional JSON object carrying contract options (`draft`,
       `exempt-authors`, `enforce-hold-label`, `allow-forks`, `hold-label`,
-      `title-mode`, `types`, `require-scope`, `do-not-merge-label`, `linkage-label`,
+      `title-mode`, `types`, `require-scope`, `do-not-merge-label`,
       `linkage-mode`, `issue-ref-pattern`, `rate-limit-wait-seconds`).
     required: false
     default: '{}'
@@ -53,7 +53,7 @@ inputs:
     default: automation.json
   token:
     description: >-
-      Token for GitHub API reads and advisory linkage comments/labels
+      Token for GitHub API reads and advisory linkage comments
       (`contents: read` and `pull-requests: write`).
     required: false
     default: ${{ github.token }}

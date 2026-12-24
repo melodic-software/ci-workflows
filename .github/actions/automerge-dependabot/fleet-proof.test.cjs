@@ -5,7 +5,6 @@ const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
-const zlib = require("node:zlib");
 
 const { DEPENDABOT_ID } = require("./gate.cjs");
 const {
@@ -17,7 +16,9 @@ const {
   run,
   sessionPull,
 } = require("./fleet-fixtures.cjs");
+const { stage } = require("./review-run-fixtures.cjs");
 const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
+const { zipOf } = require("../../scripts/zip-fixtures.cjs");
 
 const RUN_ID = 100;
 const MAIN_SHA = "c".repeat(40);
@@ -26,36 +27,7 @@ const VERDICT = "Review Pull Request / Publish Pipeline Verdict";
 const PERSON = { id: 501, type: "User" };
 const MERGED = [["mergePullRequest", "PR_7", HEAD]];
 
-function storedZip(name, text) {
-  const data = Buffer.from(text);
-  const fields = Buffer.alloc(26);
-  fields.writeUInt16LE(20, 0);
-  fields.writeUInt32LE(zlib.crc32(data), 10);
-  fields.writeUInt32LE(data.length, 14);
-  fields.writeUInt32LE(data.length, 18);
-  fields.writeUInt16LE(name.length, 22);
-  const local = Buffer.concat([Buffer.from("PK\x03\x04"), fields, Buffer.from(name), data]);
-  const central = Buffer.concat([
-    Buffer.from("PK\x01\x02"),
-    Buffer.from([20, 0]),
-    fields,
-    Buffer.alloc(14),
-    Buffer.from(name),
-  ]);
-  const end = Buffer.alloc(18);
-  end.writeUInt16LE(1, 4);
-  end.writeUInt16LE(1, 6);
-  end.writeUInt32LE(central.length, 8);
-  end.writeUInt32LE(local.length, 12);
-  return Buffer.concat([local, central, Buffer.from("PK\x05\x06"), end]);
-}
-
-const passed = {
-  verdict: "pass",
-  provenance: "",
-  findings_count: 0,
-  partitions: [{ verdict: "pass", provenance: "primary" }],
-};
+const passed = stage();
 const reviewFile = (overrides = {}) =>
   JSON.stringify({
     schema_version: 2,
@@ -121,7 +93,7 @@ function fakeGh({ reviewRuns, file, jobs, failedDownload = "", member = "review-
     ["head_sha=", { workflow_runs: ofPullRequest }],
   ];
   const zip = path.join(directory, "artifact.zip");
-  fs.writeFileSync(zip, storedZip(member, file));
+  fs.writeFileSync(zip, zipOf(member, file));
   fs.writeFileSync(
     path.join(directory, "gh"),
     `#!${process.execPath}

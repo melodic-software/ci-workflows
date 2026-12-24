@@ -6,39 +6,17 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
-const { crc32 } = require("node:zlib");
 
+const { git, writeFiles } = require("./git-fixtures.cjs");
 const { writeStagedPrompts } = require("./review-file-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { zipOf } = require("./zip-fixtures.cjs");
 
 const ROOT = path.resolve(__dirname, "../..");
-const load = (file) => import(pathToFileURL(path.join(ROOT, file)).href);
 const REPOSITORY = "melodic-software/demo";
 const REVIEW_WORKFLOW = ".github/workflows/on-pull-request-review.yml";
 const SHARED = "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main";
 const BIG = "0123456789abcde\n".repeat(6_000);
-
-function zipOf(name, text) {
-  const data = Buffer.from(text);
-  const fields = Buffer.alloc(26);
-  fields.writeUInt32LE(crc32(data), 10);
-  fields.writeUInt32LE(data.length, 14);
-  fields.writeUInt32LE(data.length, 18);
-  fields.writeUInt16LE(name.length, 22);
-  const local = [Buffer.from("PK\x03\x04"), fields, Buffer.from(name), data];
-  const central = [
-    Buffer.from("PK\x01\x02"),
-    Buffer.alloc(2),
-    fields,
-    Buffer.alloc(14),
-    Buffer.from(name),
-  ];
-  const end = Buffer.alloc(22);
-  end.write("PK\x05\x06", "latin1");
-  end.writeUInt16LE(1, 10);
-  end.writeUInt32LE(Buffer.concat(local).length, 16);
-  return Buffer.concat([...local, ...central, end]);
-}
 
 const GUARD = Array.from({ length: 20 }, (_, line) => `guard ${line}\n`).join("");
 const ORIGINAL = {
@@ -49,32 +27,17 @@ const ORIGINAL = {
 
 function createHistory(pushes) {
   const cwd = makeTemporaryDirectory("carried-pass-");
-  const git = (...args) =>
-    execFileSync(
-      "git",
-      [
-        ...["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false"],
-        ...["-c", "user.name=t", "-c", "user.email=t@example.test"],
-        ...args,
-      ],
-      { cwd, encoding: "utf8" },
-    ).trim();
   const commit = ({ submodule, ...contents }) => {
-    for (const [name, text] of Object.entries(contents)) {
-      const file = path.join(cwd, name);
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      if (text === null) fs.rmSync(file);
-      else fs.writeFileSync(file, text);
-    }
-    git("add", "-A");
+    writeFiles(cwd, contents);
+    git(cwd, "add", "-A");
     if (submodule) {
-      git("update-index", "--add", "--cacheinfo", `160000,${submodule.repeat(40)},lib`);
+      git(cwd, "update-index", "--add", "--cacheinfo", `160000,${submodule.repeat(40)},lib`);
     }
-    git("commit", "--quiet", "--allow-empty", "-m", "change");
-    return git("rev-parse", "HEAD");
+    git(cwd, "commit", "--quiet", "--allow-empty", "-m", "change");
+    return git(cwd, "rev-parse", "HEAD");
   };
-  git("init", "--quiet", "--initial-branch=main");
-  return { cwd, git, base: commit(ORIGINAL), heads: pushes.map(commit) };
+  git(cwd, "init", "--quiet", "--initial-branch=main");
+  return { cwd, base: commit(ORIGINAL), heads: pushes.map(commit) };
 }
 
 const addAndTakeOut = (files) => [
@@ -89,7 +52,7 @@ const edits = (files, text = "") =>
   );
 
 async function partition({ cwd, base, head }) {
-  const { executeCommandAsync } = await load(".github/actions/run-automation-core/cli.ts");
+  const { executeCommandAsync } = await import("../actions/run-automation-core/cli.ts");
   const contextDir = fs.mkdtempSync(path.join(cwd, ".context-"));
   writeStagedPrompts(contextDir);
   const diff = (name, ...args) => {
@@ -125,9 +88,7 @@ async function partition({ cwd, base, head }) {
 }
 
 async function resolve({ history, prior, number, eventName = "pull_request" }) {
-  const { resolveIncrementalReviewState } = await load(
-    ".github/scripts/automation-pr-review-state.mjs",
-  );
+  const { resolveIncrementalReviewState } = await import("./automation-pr-review-state.mjs");
   const { cwd, base, head } = history;
   const change = await partition(history);
   const outputs = {};
@@ -246,12 +207,22 @@ async function reviewAfter({ files = {}, run = {}, eventName }) {
   });
 }
 
+async function refusalOfText(text, { number, head }) {
+  const { passFileRefusal } = await import("../actions/_review-verdict/pass-file.mjs");
+  return passFileRefusal(text, {
+    repository: REPOSITORY,
+    run: { id: number, run_attempt: 1 },
+    prNumber: 7,
+    headSha: head,
+    baseRef: "main",
+  });
+}
+
 async function refusalOf(
   { outputs, contextDir, coverage, partitions, number, head, base },
   { missing = [], ...settings } = {},
 ) {
-  const { executeCommandAsync } = await load(".github/actions/run-automation-core/cli.ts");
-  const { passFileRefusal } = await load(".github/actions/_review-verdict/pass-file.mjs");
+  const { executeCommandAsync } = await import("../actions/run-automation-core/cli.ts");
   const results = path.join(contextDir, "results");
   fs.mkdirSync(results);
   const { partition } = JSON.parse(outputs["code-partition-matrix"]);
@@ -305,13 +276,7 @@ async function refusalOf(
     },
   });
   const text = fs.readFileSync(file, "utf8");
-  const refusal = passFileRefusal(text, {
-    repository: REPOSITORY,
-    run: { id: number, run_attempt: 1 },
-    prNumber: 7,
-    headSha: head,
-    baseRef: "main",
-  });
+  const refusal = await refusalOfText(text, { number, head });
   const { pipelineOutcome } = JSON.parse(reduced.outputs["result-json"]);
   return { refusal, state: JSON.parse(text), pipelineOutcome };
 }
@@ -323,12 +288,12 @@ const staged = ({ contextDir }) => {
 };
 
 async function reviewPushes(runs, pushes = edits(["src/app.ts"])) {
-  const { cwd, git, base, heads } = createHistory(pushes);
+  const { cwd, base, heads } = createHistory(pushes);
   const reviews = [];
   let prior;
   for (const [index, options] of runs.entries()) {
     const { run, rewrite = (state) => state, settings } = options;
-    options.before?.({ cwd, git, heads });
+    options.before?.({ cwd, heads });
     const review = await resolve({
       history: { cwd, base, head: heads[index] },
       prior,
@@ -350,6 +315,13 @@ async function reviewPushes(runs, pushes = edits(["src/app.ts"])) {
   return reviews;
 }
 
+async function assertBothReviewsRun(review) {
+  assert.equal(review.outputs["review-round"], "1");
+  assert.equal(review.outputs["code-carried-forward"], "false");
+  assert.equal(review.outputs["security-carried-forward"], "false");
+  assert.equal((await refusalOf(review)).refusal, "");
+}
+
 const OTHER = ".github/workflows/other.yml";
 for (const [label, options] of [
   [
@@ -368,11 +340,7 @@ for (const [label, options] of [
   ],
 ]) {
   test(`an earlier state from ${label} is not used, so both reviews run`, async () => {
-    const review = await reviewAfter(options);
-    assert.equal(review.outputs["review-round"], "1");
-    assert.equal(review.outputs["code-carried-forward"], "false");
-    assert.equal(review.outputs["security-carried-forward"], "false");
-    assert.equal((await refusalOf(review)).refusal, "");
+    await assertBothReviewsRun(await reviewAfter(options));
   });
 }
 
@@ -400,10 +368,7 @@ test("a review that a person starts by hand covers the whole change, so it can b
   assert.deepEqual(await reviewPushes([{}, { run: BY_HAND }, {}]), [FULL, FULL, FOLLOWING]);
   const review = await reviewAfter({ eventName: "workflow_dispatch" });
   assert.deepEqual(staged(review), []);
-  assert.equal(review.outputs["review-round"], "1");
-  assert.equal(review.outputs["code-carried-forward"], "false");
-  assert.equal(review.outputs["security-carried-forward"], "false");
-  assert.equal((await refusalOf(review)).refusal, "");
+  await assertBothReviewsRun(review);
 });
 
 test("a code review that reused a pass for some files names its origin and is no proof", async () => {
@@ -473,7 +438,6 @@ for (const [label, skipped, pushes] of NO_CODE_REVIEW) {
 }
 
 test("a review file from before this rule is no proof and no start for a follow-up review", async () => {
-  const { passFileRefusal } = await load(".github/actions/_review-verdict/pass-file.mjs");
   let old;
   const reviews = await reviewPushes([
     {},
@@ -487,27 +451,23 @@ test("a review file from before this rule is no proof and no start for a follow-
   ]);
   assert.deepEqual(reviews, [FULL, FOLLOWING, FULL]);
   assert.match(
-    passFileRefusal(JSON.stringify(old), {
-      repository: REPOSITORY,
-      run: { id: old.run_id, run_attempt: 1 },
-      prNumber: 7,
-      headSha: old.head_sha,
-      baseRef: "main",
-    }),
+    await refusalOfText(JSON.stringify(old), { number: old.run_id, head: old.head_sha }),
     /names schema_version '1'/u,
   );
 });
 
-function loseEarlierVersion({ cwd, git, heads }) {
-  const blob = git("rev-parse", `${heads[0]}:src/app.ts`);
+function loseEarlierVersion({ cwd, heads }) {
+  const blob = git(cwd, "rev-parse", `${heads[0]}:src/app.ts`);
   fs.rmSync(path.join(cwd, ".git/objects", blob.slice(0, 2), blob.slice(2)));
 }
 
 const [EDIT, NEXT_EDIT, LAST_EDIT] = edits(["src/app.ts"]);
 const NEW = { "src/new.ts": `${GUARD}more\n` };
 const unseen = (name, reason) => `no reviewer was shown all of '${name}' (${reason})`;
-const LOGO = unseen("logo.png", "generated and media files are left out");
-const BINARY = unseen("src/text.ts", "git treats it as binary");
+const LEFT_OUT = "generated and media files are left out";
+const AS_BINARY = "git treats it as binary";
+const LOGO = unseen("logo.png", LEFT_OUT);
+const BINARY = unseen("src/text.ts", AS_BINARY);
 const LARGE_PARTS = edits(["src/a.ts", "src/b.ts", "zed/lib.ts"], BIG);
 for (const [label, pushes, options] of [
   [
@@ -593,31 +553,24 @@ test("a follow-up review sees each file that changed since the earlier review", 
 
 const LONG_LINE = { "src/long.ts": `${"x".repeat(160 * 1024)}\n` };
 const CUT = unseen("src/long.ts", "a line is too long and was cut");
-for (const [label, files, name, reason] of [
-  ["a source file with a NUL byte", { "src/a.ts": "a\0\n" }, "src/a.ts", "git treats it as binary"],
+for (const [label, files, refusal] of [
+  ["a source file with a NUL byte", { "src/a.ts": "a\0\n" }, unseen("src/a.ts", AS_BINARY)],
   [
     "a file that .gitattributes calls binary",
     { ".gitattributes": "a.ts binary\n", "src/a.ts": "a\n" },
-    "src/a.ts",
-    "git treats it as binary",
+    unseen("src/a.ts", AS_BINARY),
   ],
   [
     "a file without a diff by .gitattributes",
     { ".gitattributes": "a.ts -diff\n", "src/a.ts": "a\n" },
-    "src/a.ts",
-    "git treats it as binary",
+    unseen("src/a.ts", AS_BINARY),
   ],
-  ["a line that is cut", LONG_LINE, "src/long.ts", "a line is too long and was cut"],
-  [
-    "a lock file",
-    { "package-lock.json": "{}\n" },
-    "package-lock.json",
-    "generated and media files are left out",
-  ],
+  ["a line that is cut", LONG_LINE, CUT],
+  ["a lock file", { "package-lock.json": "{}\n" }, unseen("package-lock.json", LEFT_OUT)],
 ]) {
   test(`${label} passes both reviews, but is no proof for a merge`, async () => {
     const [review] = await reviewPushes([{}], [{ ...EDIT, ...files }]);
-    assert.deepEqual(review, { ...FULL, refusal: unseen(name, reason) });
+    assert.deepEqual(review, { ...FULL, refusal });
   });
 }
 
@@ -664,23 +617,18 @@ test("a push that only moves an ignored submodule reuses no earlier security pas
 });
 
 test("a submodule that the base branch tells git to ignore is still a changed file", () => {
-  const { cwd, git } = createHistory([]);
-  const moveSubmodule = (digit) => {
-    git("update-index", "--add", "--cacheinfo", `160000,${digit.repeat(40)},lib`);
-    git("commit", "--quiet", "-m", "change");
-    return git("rev-parse", "HEAD");
-  };
-  fs.writeFileSync(path.join(cwd, ".gitmodules"), IGNORED_SUBMODULE);
-  git("add", ".gitmodules");
-  const base = moveSubmodule("1");
-  const head = moveSubmodule("2");
-  git("branch", "base", base);
+  const { cwd, heads } = createHistory([
+    { ".gitmodules": IGNORED_SUBMODULE, submodule: "1" },
+    { submodule: "2" },
+  ]);
+  const [base, head] = heads;
+  git(cwd, "branch", "base", base);
   const job = makeTemporaryDirectory("submodule-");
   const file = (name) => path.join(job, name);
   fs.writeFileSync(file("meta"), JSON.stringify({ baseSha: base }));
   fs.writeFileSync(file("gh"), `#!/bin/sh\necho ${base}\n`, { mode: 0o755 });
   const work = file("work");
-  git("clone", "--quiet", "--depth=1", "--branch=base", pathToFileURL(cwd).href, work);
+  git(job, "clone", "--quiet", "--depth=1", "--branch=base", pathToFileURL(cwd).href, work);
   execFileSync("bash", [path.join(__dirname, "automation-pr-diff-stage.sh")], {
     cwd: work,
     stdio: "pipe",

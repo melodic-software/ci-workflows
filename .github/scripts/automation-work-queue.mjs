@@ -385,6 +385,14 @@ async function resolveExplicitCandidate({
   ];
 }
 
+export function readExplicitIssue({ EXPLICIT_ISSUE: raw = "" }) {
+  const named = raw.trim();
+  if (raw !== "" && !/^[1-9][0-9]*$/u.test(named)) {
+    throw new Error("issue-number / work-item-id must be a positive integer.");
+  }
+  return named;
+}
+
 export async function fetchCandidateQueue({
   github,
   context,
@@ -393,10 +401,7 @@ export async function fetchCandidateQueue({
   now = () => Date.now(),
 }) {
   const nowMs = now();
-  const explicitRaw = (env.EXPLICIT_ISSUE || "").trim();
-  if (explicitRaw !== "" && !/^[1-9][0-9]*$/u.test(explicitRaw)) {
-    throw new Error("issue-number must be a positive integer.");
-  }
+  const explicitIssue = readExplicitIssue(env);
   const trustedList = readTrustedList(env, (message) => core.warning(message));
   const openPullRequests = await listAllOpenPullRequests(github, context.repo, trustedList);
   const activeWork = await listActiveWork({ github, context, core });
@@ -405,7 +410,7 @@ export async function fetchCandidateQueue({
     String(env.IS_MANUAL_DISPATCH || "")
       .trim()
       .toLowerCase() === "true";
-  if (explicitRaw === "") {
+  if (explicitIssue === "") {
     const issues = await fetchReadyOpenIssueNodes(github, context.repo);
     for (const item of issues) {
       const workStatus = readIssueField(item, "work status");
@@ -450,7 +455,7 @@ export async function fetchCandidateQueue({
     candidates = await resolveExplicitCandidate({
       github,
       repo: context.repo,
-      explicitNumber: Number(explicitRaw),
+      explicitNumber: Number(explicitIssue),
       isManualDispatch,
       core,
       nowMs,

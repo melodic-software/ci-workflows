@@ -56,6 +56,19 @@ const MAX_TURNS = [
   }),
 ];
 
+const HANDOFF_STOPS = [
+  ["limit stop", SESSION_LIMIT, "limit-stop", "rate-limit"],
+  ["credit stop", CREDIT_STOP, "credit-stop", "other"],
+  ["401", authLeg({ status: 401 }), "auth", "auth"],
+  ["402", authLeg({ status: 402 }), "auth", "auth"],
+];
+
+let keyTimeout;
+const keyTimeoutRun = () => {
+  keyTimeout ??= runCase({ key: SUCCESS, keySleep: true, legTimeoutMs: HANG_LEG_TIMEOUT_MS });
+  return keyTimeout;
+};
+
 test("a key-leg credit stop ends the run with lane-class credit-stop and runs no second leg", async () => {
   const { outputs, calls, records } = await runCase({ key: CREDIT_STOP });
   assert.deepEqual(
@@ -208,12 +221,12 @@ test("a rejected subscription token, the last leg, hands off nothing", async () 
 });
 
 test("a key leg hands off on no other failure class", async () => {
-  for (const [name, key, extra] of [
-    ["max-turns", MAX_TURNS, {}],
-    ["rate-limit", SESSION_LIMIT, {}],
-    ["timeout", SUCCESS, { keySleep: true, legTimeoutMs: HANG_LEG_TIMEOUT_MS }],
+  for (const [name, runKeyLeg] of [
+    ["max-turns", () => runCase({ key: MAX_TURNS })],
+    ["rate-limit", () => runCase({ key: SESSION_LIMIT })],
+    ["timeout", keyTimeoutRun],
   ]) {
-    const { outputs, records } = await runCase({ key, ...extra });
+    const { outputs, records } = await runKeyLeg();
     assert.equal(outputs["lane-class"], name, name);
     assert.equal(outputs.handoff, "false", name);
     assert.equal(records[0].next, null, name);
@@ -227,12 +240,7 @@ test("a key leg's handoff names its reason: credit-stop or auth", async () => {
 });
 
 test("with a fallback ready, a subscription leg hands off on a limit stop, a credit stop or a 401 or 402", async () => {
-  for (const [name, sub, reason, laneClass] of [
-    ["limit stop", SESSION_LIMIT, "limit-stop", "rate-limit"],
-    ["credit stop", CREDIT_STOP, "credit-stop", "other"],
-    ["401", authLeg({ status: 401 }), "auth", "auth"],
-    ["402", authLeg({ status: 402 }), "auth", "auth"],
-  ]) {
+  for (const [name, sub, reason, laneClass] of HANDOFF_STOPS) {
     const { outputs, records } = await runCase({ sub, fallbackReady: true });
     assert.equal(outputs.handoff, "true", name);
     assert.equal(outputs["handoff-reason"], reason, name);
@@ -243,17 +251,16 @@ test("with a fallback ready, a subscription leg hands off on a limit stop, a cre
 });
 
 test("with a fallback ready, a subscription leg hands off on no other stop", async () => {
-  for (const [name, sub, extra] of [
-    ["403", authLeg({ status: 403, text: PERMISSION_TEXT }), {}],
-    ["throttle", THROTTLE, {}],
-    ["warning only", WARNED_THROTTLE, {}],
-    ["max-turns", MAX_TURNS, {}],
-    ["success", SUCCESS, {}],
+  for (const [name, sub] of [
+    ["403", authLeg({ status: 403, text: PERMISSION_TEXT })],
+    ["throttle", THROTTLE],
+    ["warning only", WARNED_THROTTLE],
+    ["max-turns", MAX_TURNS],
+    ["success", SUCCESS],
   ]) {
     const { outputs, records } = await runCase({
       sub,
       fallbackReady: true,
-      ...extra,
     });
     assert.equal(outputs.handoff, "false", name);
     assert.equal(outputs["handoff-reason"], "", name);
@@ -274,12 +281,7 @@ test("a key leg hands off only to the subscription job, fallback ready or not", 
 });
 
 test("with handoff-only, a last subscription leg hands off on the same stops and names no next leg", async () => {
-  for (const [name, sub, reason, laneClass] of [
-    ["limit stop", SESSION_LIMIT, "limit-stop", "rate-limit"],
-    ["credit stop", CREDIT_STOP, "credit-stop", "other"],
-    ["401", authLeg({ status: 401 }), "auth", "auth"],
-    ["402", authLeg({ status: 402 }), "auth", "auth"],
-  ]) {
+  for (const [name, sub, reason, laneClass] of HANDOFF_STOPS) {
     const { outputs, records } = await runCase({
       sub,
       fallbackReady: true,
@@ -344,11 +346,7 @@ test("max-turns and timeout on the key leg end the run with their class", async 
   const maxTurns = await runCase({ key: MAX_TURNS });
   assert.equal(maxTurns.calls.length, 1);
   assert.equal(maxTurns.outputs["lane-class"], "max-turns");
-  const timedOut = await runCase({
-    key: SUCCESS,
-    keySleep: true,
-    legTimeoutMs: HANG_LEG_TIMEOUT_MS,
-  });
+  const timedOut = await keyTimeoutRun();
   assert.equal(timedOut.outputs["lane-class"], "timeout");
   assert.equal(timedOut.records.length, 1);
 });

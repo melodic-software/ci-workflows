@@ -14,7 +14,7 @@ const CHECK = "vars-registry";
 const CHECKER = "components/configuration-switches/check-vars-registry.mjs";
 
 function parseMode(raw) {
-  const value = String(raw ?? "advisory").trim();
+  const value = String(raw).trim();
   if (VALID_MODES.has(value)) return value;
   throw new Error(`mode must be advisory or enforcing, got "${value}"`);
 }
@@ -104,7 +104,7 @@ function emitAnnotations({ check, findings, problem }, level) {
 
 export function main(env = process.env) {
   const report = runPolicyLiterals({
-    standardsRoot: env.STANDARDS_ROOT ?? "",
+    standardsRoot: env.STANDARDS_ROOT,
     targetRoot: env.TARGET_ROOT || ".",
     mode: env.MODE || "advisory",
   });

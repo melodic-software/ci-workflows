@@ -113,8 +113,8 @@ describe("serialized decision", () => {
     const primary = getPrimaryTier(POLICY);
     const scenarios = [
       { spendUsd: 250, overflowSpendUsd: 0 },
-      { spendUsd: 260, overflowSpendUsd: 20 },
-      { spendUsd: 280, overflowSpendUsd: 46 },
+      { spendUsd: 260, overflowSpendUsd: 39.99 },
+      { spendUsd: 280, overflowSpendUsd: 40 },
     ];
     const outcomes = scenarios.map(({ spendUsd, overflowSpendUsd }) => {
       const { nextTierId, reason, alerts } = evaluate(POLICY, {

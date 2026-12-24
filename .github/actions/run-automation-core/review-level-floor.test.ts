@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
 
 import { executeCommandAsync } from "./cli.ts";
 import { MODEL_BY_LEVEL } from "./commands/shared.ts";
+import { makeTemporaryDirectory } from "./test-helpers.ts";
 
-function modelReader(t: TestContext, stage: string) {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "review-level-floor-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+function modelReader(stage: string) {
+  const dir = makeTemporaryDirectory("review-level-floor-");
   return async (config: object) => {
     writeFileSync(
       path.join(dir, "automation.json"),
@@ -31,8 +30,8 @@ function atLevel(stage: string, capabilityTier: string) {
 }
 
 for (const stage of ["code-review", "security-review", "spec-verify"]) {
-  test(`${stage} keeps its default model in a repository that sets a lower level`, async (t) => {
-    const modelOf = modelReader(t, stage);
+  test(`${stage} keeps its default model in a repository that sets a lower level`, async () => {
+    const modelOf = modelReader(stage);
     assert.equal(await modelOf({}), MODEL_BY_LEVEL.frontier);
     for (const level of ["fast", "balanced", "strong"]) {
       assert.equal(await modelOf(atLevel(stage, level)), MODEL_BY_LEVEL.frontier);
@@ -40,15 +39,15 @@ for (const stage of ["code-review", "security-review", "spec-verify"]) {
   });
 }
 
-test("a stage runs on the model that levels.json names for its level", async (t) => {
-  const modelOf = modelReader(t, "pull-request-unblocking");
+test("a stage runs on the model that levels.json names for its level", async () => {
+  const modelOf = modelReader("pull-request-unblocking");
   for (const level of ["balanced", "strong", "frontier"] as const) {
     assert.equal(await modelOf(atLevel("pull-request-unblocking", level)), MODEL_BY_LEVEL[level]);
   }
 });
 
-test("a stage runs on the model that the repository names", async (t) => {
-  const modelOf = modelReader(t, "code-review");
+test("a stage runs on the model that the repository names", async () => {
+  const modelOf = modelReader("code-review");
   assert.equal(
     await modelOf({
       execution: { stages: { "code-review": { model: "named" } } },

@@ -47,7 +47,6 @@ export interface CulpritMetadata {
   readonly mergedAt: string;
   readonly prNumber?: number | undefined;
   readonly enqueuerLogin?: string | undefined;
-  readonly labels?: readonly string[] | undefined;
 }
 
 export interface RecoveryDecisionInput {

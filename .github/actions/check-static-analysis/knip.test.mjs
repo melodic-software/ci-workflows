@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -21,14 +20,14 @@ const KNIP_FIXTURE = {
 const { "knip.json": _config, ...WITHOUT_CONFIG } = KNIP_FIXTURE;
 
 test("knip compares against base revision analysis and blocks newly added unused exports in existing files", () => {
-  const { dir, gitEnv } = initFixtureRepo(KNIP_FIXTURE);
+  const { dir, gitEnv, git } = initFixtureRepo(KNIP_FIXTURE);
   try {
     fs.writeFileSync(
       path.join(dir, "src", "lib.mjs"),
       "export const used = 1;\nexport const newlyUnusedExport = 2;\n",
       "utf8",
     );
-    execFileSync("git", ["add", "src/lib.mjs"], { cwd: dir, env: gitEnv });
+    git("add", "src/lib.mjs");
 
     const knipRegressed = runStaticAnalysisCheck({
       tool: "knip",
@@ -77,10 +76,10 @@ test("knip fails when a tool configuration ends it before its report is complete
 });
 
 function knipAfter(files, change) {
-  const { dir, gitEnv } = initFixtureRepo(files);
+  const { dir, gitEnv, git } = initFixtureRepo(files);
   try {
     change(dir);
-    execFileSync("git", ["add", "-A"], { cwd: dir, env: gitEnv });
+    git("add", "-A");
     return runKnip({ dir, gitEnv });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -402,8 +401,7 @@ test("a change can't hide tracked source files from knip with .gitignore", () =>
 });
 
 test("tracked source files that .gitignore already matched only warn in a later change", () => {
-  const { dir, gitEnv } = initFixtureRepo(KNIP_FIXTURE);
-  const git = (...args) => execFileSync("git", args, { cwd: dir, env: gitEnv });
+  const { dir, gitEnv, git } = initFixtureRepo(KNIP_FIXTURE);
   try {
     writeFiles(dir, { ".gitignore": "/src/lib.mjs\n" });
     git("add", ".gitignore");
@@ -433,8 +431,7 @@ test("knip runs with an unchanged .knip.json as its only configuration", () => {
 });
 
 test("a knip configuration that is a link fails, and a change that makes it a file passes", () => {
-  const { dir, gitEnv } = initFixtureRepo(KNIP_FIXTURE);
-  const git = (...args) => execFileSync("git", args, { cwd: dir, env: gitEnv });
+  const { dir, gitEnv, git } = initFixtureRepo(KNIP_FIXTURE);
   try {
     fs.symlinkSync("knip.json", path.join(dir, ".knip.json"));
     git("add", ".knip.json");
@@ -477,7 +474,7 @@ test("knip still runs when package.json changes outside its knip field", () => {
 });
 
 test("compareKnipConfig compares the working tree's knip configuration with the base branch", () => {
-  const { dir, gitEnv } = initFixtureRepo({
+  const { dir, git } = initFixtureRepo({
     ...KNIP_FIXTURE,
     "sub/package.json": JSON.stringify({
       name: "sub",
@@ -485,7 +482,6 @@ test("compareKnipConfig compares the working tree's knip configuration with the 
     }),
     "sub/knip.json": "{}",
   });
-  const git = (...args) => execFileSync("git", args, { cwd: dir, env: gitEnv });
   const change = (root = dir, resolvedBaseRef = "HEAD") => {
     const { edited, cannotCompare, refusal } = compareKnipConfig(root, {
       resolvedBaseRef,
@@ -543,11 +539,10 @@ test("compareKnipConfig compares the working tree's knip configuration with the 
 });
 
 test("compareKnipConfig refuses a code configuration that imports anything but Node builtins and types", () => {
-  const { dir, gitEnv } = initFixtureRepo({
+  const { dir, git } = initFixtureRepo({
     "package.json": JSON.stringify({ name: "knip-fixture", type: "module" }),
     "knip.ts": "export default {};\n",
   });
-  const git = (...args) => execFileSync("git", args, { cwd: dir, env: gitEnv });
   const reasonFor = (config) => {
     fs.writeFileSync(path.join(dir, "knip.ts"), config, "utf8");
     git("add", "knip.ts");

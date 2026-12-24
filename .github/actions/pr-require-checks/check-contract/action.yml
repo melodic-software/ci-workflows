@@ -64,9 +64,7 @@ inputs:
       the `Revert "..."` title GitHub writes always passes), `require-scope`
       (`true`/`false`; it applies to a list of types, not to another pattern),
       `do-not-merge-label` (default `do-not-merge`), `hold-label` (default
-      `needs-human`), `linkage-label` (default `needs-issue-linkage`; the step
-      only removes it from a pull request that still has it),
-      `linkage-mode` (`advisory`, `enforce` or `off`), `issue-ref-pattern` (POSIX ERE),
+      `needs-human`), `linkage-mode` (`advisory`, `enforce` or `off`), `issue-ref-pattern` (POSIX ERE),
       and `rate-limit-wait-seconds` (`0`-`3600`, default `60`). Also accepts
       `exempt-authors`, `enforce-hold-label`, `allow-forks`, `repository`, and
       `pr-number`. Without `types`, the title rule is

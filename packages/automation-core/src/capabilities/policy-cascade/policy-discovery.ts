@@ -34,7 +34,7 @@ const DEFAULT_ORG_DEFAULTS_PATH = "standards/review/policy-defaults.md";
 const DEFAULT_REPO_POLICY_PATH = "docs/review/policy.md";
 const DEFAULT_FALLBACK_THREAT_MODEL_PATH = "docs/review/owner-threat-model.md";
 const DEFAULT_NESTED_FILENAME = "REVIEW-POLICY.md";
-const DEFAULT_BREAK_GLASS_LABELS: readonly string[] = Object.freeze(["break-glass", "auto-revert"]);
+const DEFAULT_BREAK_GLASS_LABELS: readonly string[] = Object.freeze(["break-glass"]);
 
 const POLICY_SELF_EDIT_PATTERNS: readonly RegExp[] = Object.freeze([
   /^docs\/review\//iu,

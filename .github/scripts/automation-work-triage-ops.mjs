@@ -146,6 +146,17 @@ export async function stageWorkTriageContext({ github, context, core, env = proc
   );
 }
 
+/** Decides which triage jobs run. A person's manual dispatch overrides a hold. */
+export function planWorkTriage({ core, env = process.env }) {
+  const held = env.HELD === "true" && env.EVENT_NAME !== "workflow_dispatch";
+  const runApply = env.ENABLED === "true" && env.ALREADY_TRIAGED !== "true" && !held;
+  const runAgent =
+    runApply && env.DETERMINISTIC_FEATURE !== "true" && env.SCOPE_EXCLUDED !== "true";
+  if (held) core.notice(`Issue #${env.ISSUE_NUMBER} has a hold label; not triaged.`);
+  core.setOutput("run-apply", String(runApply));
+  core.setOutput("run-agent", String(runAgent));
+}
+
 function scopeExclusionReason(env) {
   return env.SCOPE_EXCLUSION_REASON || "matched repository out-of-scope memory";
 }

@@ -693,7 +693,7 @@ export async function publishRedMainRevertPr({ github, context, core, env = proc
   await github.rest.issues.addLabels({
     ...context.repo,
     issue_number: prNumber,
-    labels: [...(plan.revertPrLabels || ["auto-revert", "break-glass"])],
+    labels: [...plan.revertPrLabels],
   });
   if (culpritPrNumber > 0) {
     await github.rest.issues.addLabels({

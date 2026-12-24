@@ -21,7 +21,7 @@ if ! jq -e 'type == "object"' <<<"$options_json" >/dev/null 2>&1; then
   reject "this step's options-json must be a JSON object" 'pass a JSON object in the calling workflow, such as {"linkage-mode":"enforce"}'
 fi
 
-supported_options='["draft","exempt-authors","enforce-hold-label","allow-forks","hold-label","title-mode","types","require-scope","do-not-merge-label","linkage-label","linkage-mode","issue-ref-pattern","rate-limit-wait-seconds"]'
+supported_options='["draft","exempt-authors","enforce-hold-label","allow-forks","hold-label","title-mode","types","require-scope","do-not-merge-label","linkage-mode","issue-ref-pattern","rate-limit-wait-seconds"]'
 unknown_keys="$(jq -r --argjson supported "$supported_options" 'keys - $supported | join(", ")' <<<"$options_json")"
 if [[ -n "$unknown_keys" ]]; then
   reject "this step's options-json contains unsupported key(s): ${unknown_keys}" "use only $(jq -r 'join(", ")' <<<"$supported_options")"

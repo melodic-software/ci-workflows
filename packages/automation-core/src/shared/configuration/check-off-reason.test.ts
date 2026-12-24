@@ -17,6 +17,7 @@ const asTool = (value: unknown) => ({
   schemaVersion: 1,
   checks: { staticAnalysis: { tools: { knip: value } } },
 });
+const bothForms = (value: unknown) => [asCheck(value), asTool(value)];
 
 const validate = compileAutomationSchema();
 
@@ -26,7 +27,7 @@ for (const reason of [
   `owner-keep: the owner wants it off: ${LINK}`,
 ]) {
   test(`a check and a tool that are off accept "${reason}"`, () => {
-    for (const config of [asCheck(off(reason)), asTool(off(reason))]) {
+    for (const config of bothForms(off(reason))) {
       assert.equal(validate(config), true, JSON.stringify(validate.errors));
     }
     assert.equal(loadConfigStrict(asCheck(off(reason))).checks.runChecks?.typos, false);
@@ -38,8 +39,7 @@ for (const reason of [
 }
 
 test("text left in angle brackets is no reason, also with a link", () => {
-  const withWhy = (why: string) => off(`outside-limit: ${why}`);
-  const configsOf = (why: string) => [asCheck(withWhy(why)), asTool(withWhy(why))];
+  const configsOf = (why: string) => bothForms(off(`outside-limit: ${why}`));
   for (const why of [
     `<why>: ${LINK}`,
     `< why >: ${LINK}`,
@@ -88,7 +88,7 @@ const REJECTED: readonly (readonly [string, object, RegExp])[] = [
 
 for (const [name, value, message] of REJECTED) {
   test(`the schema and the loader both reject ${name}`, () => {
-    for (const config of [asCheck(value), asTool(value)]) {
+    for (const config of bothForms(value)) {
       assert.equal(validate(config), false);
       assert.throws(() => loadConfigStrict(config), message);
     }

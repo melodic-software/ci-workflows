@@ -26,6 +26,17 @@
     Path to the PSScriptAnalyzerSettings.psd1 ruleset. CI passes it explicitly.
     When omitted, PSScriptAnalyzerSettings.psd1 in the current directory.
 
+.PARAMETER CustomRuleFolder
+    Folder with rule modules (*.psm1) that run beside the built-in rules.
+    -Exclusion turns such a rule off; the settings do not. A finding of such a
+    rule fails the run only when its file has more of them than on
+    -CustomRuleBase. The others are listed.
+
+.PARAMETER CustomRuleBase
+    Commit or branch to compare the findings of the custom rules with. These
+    rules then run only on files that differ from it. When omitted, they run on
+    every file, and their findings are listed and fail nothing.
+
 .PARAMETER ExcludePath
     Path substrings to skip (matched against forward-slash-normalized full
     paths). The .git directory is always skipped.
@@ -79,6 +90,8 @@ param(
     [Parameter(Position = 0, ValueFromRemainingArguments)]
     [string[]]$Path = @(),
     [string]$Settings,
+    [string]$CustomRuleFolder,
+    [string]$CustomRuleBase,
     [string[]]$ExcludePath = @(),
     [string]$Exclusion,
     [switch]$FailOnNoFiles,
@@ -231,6 +244,78 @@ function Get-AnalysisPass {
     }
 }
 
+function Get-BasePath {
+    [CmdletBinding()]
+    [OutputType([System.Collections.Generic.Dictionary[string, string]])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Commit
+    )
+
+    $renames = & git diff --relative --diff-filter=R --find-renames --name-status -z $Commit
+    if ($LASTEXITCODE -ne 0) {
+        throw "git diff against $Commit failed"
+    }
+    $fields = ($renames -join "`n") -split "`0"
+    $basePaths = [System.Collections.Generic.Dictionary[string, string]]::new()
+    for ($index = 0; $index + 2 -lt $fields.Count; $index += 3) {
+        $basePaths[$fields[$index + 2]] = $fields[$index + 1]
+    }
+    return $basePaths
+}
+
+function Get-UnchangedFile {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Commit
+    )
+
+    $onBase = & git ls-tree -r --name-only -z $Commit
+    if ($LASTEXITCODE -ne 0) {
+        throw "git ls-tree of $Commit failed"
+    }
+    $changed = & git diff --relative --name-only -z $Commit
+    if ($LASTEXITCODE -ne 0) {
+        throw "git diff against $Commit failed"
+    }
+    $changedNames = [System.Collections.Generic.HashSet[string]]::new([string[]](($changed -join "`n") -split "`0"))
+    ($onBase -join "`n") -split "`0" | Where-Object { -not $changedNames.Contains($_) }
+}
+
+function Get-BaseRuleCount {
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Commit,
+
+        [Parameter(Mandatory)]
+        [string]$File,
+
+        [Parameter(Mandatory)]
+        [string[]]$RulePath
+    )
+
+    $counts = @{}
+    if (-not (& git ls-tree --name-only $Commit -- $File)) {
+        return $counts
+    }
+    $copy = Join-Path ([System.IO.Path]::GetTempPath()) "$(New-Guid)$([System.IO.Path]::GetExtension($File))"
+    try {
+        & git cat-file blob "${Commit}:./$File" > $copy
+        if ($LASTEXITCODE -ne 0) {
+            throw "git cat-file of $File at $Commit failed"
+        }
+        Invoke-ScriptAnalyzer -Path $copy -Settings @{} -CustomRulePath $RulePath -ErrorAction Stop |
+            Group-Object RuleName | ForEach-Object { $counts[$_.Name] = $_.Count }
+    } finally {
+        Remove-Item -LiteralPath $copy -ErrorAction Ignore
+    }
+    return $counts
+}
+
 function Get-ParseError {
     [CmdletBinding()]
     [OutputType([System.Management.Automation.Language.ParseError])]
@@ -325,6 +410,29 @@ try {
     exit 2
 }
 
+$customRules = @()
+if ($CustomRuleFolder) {
+    $customRules = @(Get-ChildItem -LiteralPath $CustomRuleFolder -Filter *.psm1 -File -ErrorAction Ignore)
+    if (-not $customRules) {
+        Write-Error ("$CustomRuleFolder has no rule module (*.psm1). Restore the folder, or pass the one that has " +
+            'the modules with -CustomRuleFolder.') -ErrorAction Continue
+        exit 2
+    }
+}
+$basePaths = @{}
+$unchangedFiles = [System.Collections.Generic.HashSet[string]]::new()
+if ($customRules -and $CustomRuleBase) {
+    $baseCommit = & git merge-base $CustomRuleBase HEAD
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error ("This clone has no common commit of $CustomRuleBase and HEAD, so old findings of the custom " +
+            'rules cannot be told from new ones. Fetch the history of both. Dropping -CustomRuleBase is not a fix.') `
+            -ErrorAction Continue
+        exit 2
+    }
+    $basePaths = Get-BasePath -Commit $baseCommit
+    Get-UnchangedFile -Commit $baseCommit | ForEach-Object { [void]$unchangedFiles.Add($_) }
+}
+
 $candidates = [System.Collections.Generic.List[string]]::new()
 if ($Path.Count -eq 0) {
     $raw = & git -c core.quotePath=false ls-files -z -- ':(icase)*.ps1' ':(icase)*.ps[md]1'
@@ -380,6 +488,8 @@ try {
 }
 
 $findingCount = 0
+$customRuleFileCount = 0
+$oldFindings = [System.Collections.Generic.List[string]]::new()
 $failedFiles = [System.Collections.Generic.HashSet[string]]::new()
 
 $formatting = Get-FormattingSetting -Ruleset $ruleset
@@ -421,6 +531,37 @@ foreach ($file in $files) {
         }
         $analysisErrors += $passErrors
     }
+    $risenRules = @()
+    $relative = $location -replace '\\', '/'
+    $isLink = $null -ne (Get-Item -LiteralPath $file -Force).LinkTarget
+    if ($customRules -and -not $isLink -and -not $unchangedFiles.Contains($relative)) {
+        $customRuleFileCount++
+        try {
+            $customFindings = @(Invoke-ScriptAnalyzer -Path ([WildcardPattern]::Escape($file)) `
+                    -Settings @{} -CustomRulePath $customRules.FullName -ErrorAction Stop | Where-Object {
+                    -not (Test-LeftOut -Exclusions $exclusions -Location $location -Rule $_.RuleName)
+                })
+            $baseCounts = @{}
+            if ($customFindings -and $CustomRuleBase) {
+                $baseCounts = Get-BaseRuleCount -Commit $baseCommit -File ($basePaths[$relative] ?? $relative) `
+                    -RulePath $customRules.FullName
+            }
+            foreach ($group in $customFindings | Group-Object RuleName) {
+                $before = $baseCounts[$group.Name] ?? 0
+                if ($CustomRuleBase -and $group.Count -gt $before) {
+                    $findings += $group.Group
+                    $risenRules += "$location [$($group.Name)]: $before before this change, $($group.Count) now. " +
+                    "Correct findings of that rule in that file until it has $before."
+                } else {
+                    $group.Group | ForEach-Object {
+                        $oldFindings.Add("${location}:$($_.Line):$($_.Column) $($_.Message) [$($_.RuleName)]")
+                    }
+                }
+            }
+        } catch {
+            $analysisErrors += $_
+        }
+    }
     $analysisErrors | Where-Object { $_ } | ForEach-Object {
         [void]$failedFiles.Add($file)
         "PSScriptAnalyzer error for ${location}: $($_.Exception.Message)"
@@ -431,15 +572,25 @@ foreach ($file in $files) {
             '{0}:{1}:{2} {3} [{4}]' -f $location, $_.Line, $_.Column, $_.Message, $_.RuleName
         } | Select-Object -Unique)
     $findingLines
+    $risenRules
     $findingCount += $findingLines.Count
 }
 
 $exclusions | Format-Exclusion
+if ($customRules -and $CustomRuleBase) {
+    Write-Output ("PSScriptAnalyzer: the custom rules checked only the $customRuleFileCount file(s) that differ from " +
+        "$CustomRuleBase.")
+}
 if ($findingCount -gt 0) {
     Write-Output ''
     Write-Output "PSScriptAnalyzer: $findingCount finding(s) across $($files.Count) file(s)."
     Write-Output ('Fix the code at each location above. Excluding the file, suppressing the rule or ' +
         'changing the settings is not a fix.')
+}
+if ($oldFindings) {
+    Write-Output ("PSScriptAnalyzer: $($oldFindings.Count) finding(s) of the custom rules do not fail this run, " +
+        'because it did not add them or has no base branch to compare with:')
+    $oldFindings
 }
 if ($failedFiles.Count -gt 0) {
     Write-Output ''
@@ -453,5 +604,6 @@ if ($findingCount -gt 0) {
     exit 1
 }
 
-Write-Output "PSScriptAnalyzer: clean across $($files.Count) file(s)."
+$verdict = $oldFindings ? 'no new finding' : 'clean'
+Write-Output "PSScriptAnalyzer: $verdict across $($files.Count) file(s)."
 exit 0

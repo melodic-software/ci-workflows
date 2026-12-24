@@ -72,6 +72,12 @@ outputs:
   investigation-branch:
     description: Computed investigation branch name.
     value: ${{ steps.bash.outputs.investigation-branch }}
+  run-agent:
+    description: "`true` when the triage agent should run."
+    value: ${{ steps.js.outputs.run-agent }}
+  run-apply:
+    description: "`true` when a triage result should be applied."
+    value: ${{ steps.js.outputs.run-apply }}
   run-explore:
     description: "`true` when investigation explore phase should run."
     value: ${{ steps.bash.outputs.run-explore }}
@@ -460,7 +466,6 @@ runs:
     - name: Ensure Node for a script that runs it
       if: >-
         ${{ inputs.script == 'automation-pr-diff-stage.sh'
-        || inputs.script == 'agent-stage-install-packages.sh'
         || startsWith(inputs.script, 'stage-workflow-payload:') }}
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"

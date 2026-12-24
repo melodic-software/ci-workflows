@@ -7,6 +7,7 @@ const { spawnSync } = require("node:child_process");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { commitFiles, git } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -67,26 +68,6 @@ function writeFile(file, text) {
   fs.writeFileSync(file, text);
 }
 
-function git(cwd, ...args) {
-  const run = spawnSync(
-    "git",
-    [
-      "-c",
-      "core.hooksPath=/dev/null",
-      "-c",
-      "user.name=test",
-      "-c",
-      "user.email=test@example.com",
-      "-c",
-      "commit.gpgsign=false",
-      ...args,
-    ],
-    { cwd, encoding: "utf8" },
-  );
-  assert.equal(run.status, 0, `git ${args.join(" ")}: ${run.stderr}`);
-  return run.stdout.trim();
-}
-
 function setModel(repo, model) {
   const file = path.join(repo, MODEL_PATH);
   fs.rmSync(file, { force: true });
@@ -99,12 +80,7 @@ function setModel(repo, model) {
   }
 }
 
-function commit(repo, message) {
-  writeFile(path.join(repo, "README.md"), `${message}\n`);
-  git(repo, "add", "-A");
-  git(repo, "commit", "--quiet", "-m", message);
-  return git(repo, "rev-parse", "HEAD");
-}
+const commit = (repo, message) => commitFiles(repo, { "README.md": `${message}\n` });
 
 function baseFixture({
   model = { kind: "file", text: TRUSTED },

@@ -100,62 +100,49 @@ function result(fields) {
   };
 }
 
+function failedResult(fields) {
+  return result({
+    is_error: true,
+    num_turns: 0,
+    usage: { input_tokens: 0, output_tokens: 0 },
+    ...fields,
+  });
+}
+
+function assistantError(error, text) {
+  return { type: "assistant", error, message: { content: [{ type: "text", text }] } };
+}
+
+function limitEvent(status) {
+  return {
+    type: "rate_limit_event",
+    rate_limit_info: { status, resetsAt: 1767225600, rateLimitType: "five_hour" },
+  };
+}
+
 const SUCCESS = [{ type: "system", subtype: "init" }, result({})];
 
 const CREDIT_STOP = [
   { type: "system", subtype: "init" },
-  {
-    type: "assistant",
-    error: "invalid_request",
-    message: { content: [{ type: "text", text: "Credit balance is too low" }] },
-  },
-  result({
-    is_error: true,
-    num_turns: 0,
+  assistantError("invalid_request", "Credit balance is too low"),
+  failedResult({
     result: "Credit balance is too low",
     api_error_status: 400,
-    usage: { input_tokens: 0, output_tokens: 0 },
     modelUsage: {},
   }),
 ];
 
 const AUTH = [
-  {
-    type: "assistant",
-    error: "authentication_failed",
-    message: { content: [{ type: "text", text: "Invalid API key" }] },
-  },
-  result({
-    is_error: true,
-    num_turns: 0,
-    result: "Invalid API key · Fix external API key",
-    api_error_status: 401,
-    usage: { input_tokens: 0, output_tokens: 0 },
-  }),
+  assistantError("authentication_failed", "Invalid API key"),
+  ...authLeg({ status: 401, text: "Invalid API key · Fix external API key" }),
 ];
 
 const SESSION_LIMIT = [
-  {
-    type: "rate_limit_event",
-    rate_limit_info: {
-      status: "rejected",
-      resetsAt: 1767225600,
-      rateLimitType: "five_hour",
-    },
-  },
-  {
-    type: "assistant",
-    error: "rate_limit",
-    message: {
-      content: [{ type: "text", text: "You've hit your session limit · resets 3:45pm" }],
-    },
-  },
-  result({
-    is_error: true,
-    num_turns: 0,
+  limitEvent("rejected"),
+  assistantError("rate_limit", "You've hit your session limit · resets 3:45pm"),
+  failedResult({
     result: "You've hit your session limit · resets 3:45pm",
     api_error_status: 429,
-    usage: { input_tokens: 0, output_tokens: 0 },
     modelUsage: {},
   }),
 ];
@@ -183,7 +170,6 @@ async function runCase(options = {}) {
     fallback = null,
     fallbackReady = false,
     handoffOnly = false,
-    keyExit = 1,
     subExit = 1,
     keySleep = false,
     hang = false,
@@ -213,7 +199,7 @@ async function runCase(options = {}) {
   };
   Object.assign(
     baseEnv,
-    fakeAnswer(dir, "KEY", key, keyExit),
+    fakeAnswer(dir, "KEY", key, 1),
     fakeAnswer(dir, "SUB", sub ?? fallback, subExit),
   );
   if (keySleep) baseEnv.FAKE_KEY_SLEEP = "1";
@@ -268,10 +254,8 @@ async function runCase(options = {}) {
 
 function authLeg({ status, errors, text = "API Error", outputTokens = 0 }) {
   return [
-    result({
+    failedResult({
       ...(errors ? { subtype: "error_during_execution", errors } : {}),
-      is_error: true,
-      num_turns: 0,
       result: text,
       ...(status === undefined ? {} : { api_error_status: status }),
       usage: { input_tokens: 0, output_tokens: outputTokens },
@@ -288,17 +272,7 @@ const PERMISSION_TEXT =
 
 const THROTTLE = SESSION_LIMIT.filter((m) => m.type !== "rate_limit_event");
 
-const WARNED_THROTTLE = [
-  {
-    type: "rate_limit_event",
-    rate_limit_info: {
-      status: "allowed_warning",
-      resetsAt: 1767225600,
-      rateLimitType: "five_hour",
-    },
-  },
-  ...THROTTLE,
-];
+const WARNED_THROTTLE = [limitEvent("allowed_warning"), ...THROTTLE];
 
 function configEnv(overrides = {}) {
   const prompt = path.join(root, "config-prompt.md");

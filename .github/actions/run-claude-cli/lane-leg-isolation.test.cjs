@@ -5,6 +5,7 @@ const { spawn: spawnChild, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
+const { setTimeout: sleep } = require("node:timers/promises");
 
 const { fakeChild } = require("./fake-child.cjs");
 const {
@@ -252,35 +253,42 @@ test(
   },
 );
 
+function actionTree(dir) {
+  const work = path.join(dir, "_work");
+  const workspace = path.join(work, "repo");
+  fs.mkdirSync(workspace, { recursive: true });
+  return { action: writableTree(path.join(work, "_actions", "owner", "action")), workspace };
+}
+
 test(
   "_work/_actions beside RUNNER_WORKSPACE is read-only during the leg and writable after",
   asNonRoot,
   async () => {
-    let action;
+    let tree;
     const { calls } = await runCase({
       key: SUCCESS,
       prepare: (dir) => {
-        const work = path.join(dir, "_work");
-        fs.mkdirSync(path.join(work, "repo"), { recursive: true });
-        action = writableTree(path.join(work, "_actions", "owner", "action"));
+        tree = actionTree(dir);
         return {
-          RUNNER_WORKSPACE: path.join(work, "repo"),
-          FAKE_WRITE: action,
+          RUNNER_WORKSPACE: tree.workspace,
+          FAKE_WRITE: tree.action,
         };
       },
     });
     assert.deepEqual(calls[0].writes, ["EACCES"]);
-    assert.equal(fs.readFileSync(action, "utf8"), "original\n");
-    fs.appendFileSync(action, "after\n");
+    assert.equal(fs.readFileSync(tree.action, "utf8"), "original\n");
+    fs.appendFileSync(tree.action, "after\n");
   },
 );
+
+function successfulChild() {
+  return fakeChild({ stdout: SUCCESS.map((m) => JSON.stringify(m)).join("\n") });
+}
 
 function recordingSpawn(spawned) {
   return (command, args) => {
     spawned.push([command, args]);
-    return fakeChild({
-      stdout: SUCCESS.map((m) => JSON.stringify(m)).join("\n"),
-    });
+    return successfulChild();
   };
 }
 
@@ -350,25 +358,23 @@ test(
 );
 
 test("under bwrap a leg cannot put the write bits back on _work/_actions", withBwrap, async () => {
-  let action;
+  let tree;
   const { calls } = await runCase({
     key: SUCCESS,
     prepare: (dir) => {
-      const work = path.join(dir, "_work");
-      fs.mkdirSync(path.join(work, "repo"), { recursive: true });
-      action = writableTree(path.join(work, "_actions", "owner", "action"));
+      tree = actionTree(dir);
       return {
-        RUNNER_WORKSPACE: path.join(work, "repo"),
-        FAKE_CHMOD: action,
-        FAKE_WRITE: action,
+        RUNNER_WORKSPACE: tree.workspace,
+        FAKE_CHMOD: tree.action,
+        FAKE_WRITE: tree.action,
       };
     },
     spawn: spawnChild,
   });
   assert.deepEqual(calls[0].chmods, ["EROFS"]);
   assert.notEqual(calls[0].writes[0], "written");
-  assert.equal(fs.readFileSync(action, "utf8"), "original\n");
-  assert.equal(fs.statSync(action).mode & 0o777, 0o755);
+  assert.equal(fs.readFileSync(tree.action, "utf8"), "original\n");
+  assert.equal(fs.statSync(tree.action).mode & 0o777, 0o755);
 });
 
 test("a CLI under bwrap does not outlive a timed-out leg", withBwrap, async () => {
@@ -432,9 +438,7 @@ test("a failed mode restore still cuts off what a leg appended to the step files
                 code: "EIO",
               });
             };
-            return fakeChild({
-              stdout: SUCCESS.map((m) => JSON.stringify(m)).join("\n"),
-            });
+            return successfulChild();
           },
         }),
       /EIO/u,
@@ -463,13 +467,18 @@ test("a same-size rewrite of a step file is put back byte for byte", async () =>
     spawn: () => {
       fs.chmodSync(output, 0o644);
       fs.writeFileSync(output, forged);
-      return fakeChild({
-        stdout: SUCCESS.map((m) => JSON.stringify(m)).join("\n"),
-      });
+      return successfulChild();
     },
   });
   assert.equal(fs.readFileSync(output, "utf8"), original);
 });
+
+async function untilWritten(file) {
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline && !fs.statSync(file, { throwIfNoEntry: false })?.size) {
+    await sleep(50);
+  }
+}
 
 test(
   "a process the leg leaves behind cannot add a lane-class after the launcher writes its own",
@@ -483,7 +492,7 @@ test(
     env.FAKE_STRAGGLE = env.GITHUB_OUTPUT;
     env.FAKE_STRAGGLE_DONE = path.join(dir, "straggler-done");
     await run(env);
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000);
+    await untilWritten(env.FAKE_STRAGGLE_DONE);
     assert.equal(fs.readFileSync(env.FAKE_STRAGGLE_DONE, "utf8"), "EROFS");
     const lines = fs.readFileSync(env.GITHUB_OUTPUT, "utf8").trim().split("\n");
     assert.deepEqual(

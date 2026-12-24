@@ -518,6 +518,20 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
     });
     assert.equal(admRes.outputs["triage-admitted"], "true");
     assert.equal(admRes.outputs["scope-excluded"], "false");
+    assert.equal(admRes.outputs["triage-held"], "false");
+
+    const heldRes = await executeCommandAsync({
+      command: "evaluate-work-triage-admission",
+      workspaceDir: tmp,
+      payload: {
+        title: "Fix bug",
+        body: "## Acceptance Criteria\n- [ ] Passes unit tests\n",
+        authorLogin: "maintainer",
+        authorTrusted: true,
+        labels: ["session-owned"],
+      },
+    });
+    assert.equal(heldRes.outputs["triage-held"], "true");
 
     const dedupRes = await executeCommandAsync({
       command: "evaluate-work-triage-dedup",

@@ -3,14 +3,7 @@
   "title": "Security Review Output v1",
   "type": "object",
   "additionalProperties": false,
-  "required": [
-    "verdict",
-    "head_sha",
-    "coverage_mode",
-    "files_reviewed",
-    "summary",
-    "findings"
-  ],
+  "required": ["verdict", "head_sha", "coverage_mode", "files_reviewed", "summary", "findings"],
   "properties": {
     "verdict": { "enum": ["pass", "fail", "escalate"] },
     "head_sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },

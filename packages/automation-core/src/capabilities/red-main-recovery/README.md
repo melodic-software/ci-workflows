@@ -9,4 +9,4 @@ Pure, zero-I/O culprit attribution, demotion tracking, and signed auto-revert PR
 - Reverts only when `options-json` gives both `broker-url` and `broker-audience`, because only the broker's token can push the revert. Without them the decision is `fix-forward`: the issue asks for a fix in a new pull request.
 - Confirms persistent check failures across re-runs before attributing culprits.
 - Attributes a single unique green-to-red first-parent transition (fails closed on ambiguity).
-- Prevents revert-of-revert oscillation, enforces daily revert caps and culprit age limits, and labels culprit PRs `post-merge: reverted` while tagging revert PRs `auto-revert` + `break-glass`.
+- Prevents revert-of-revert oscillation, enforces daily revert caps and culprit age limits, and labels culprit PRs `post-merge: reverted` while tagging revert PRs `break-glass`.

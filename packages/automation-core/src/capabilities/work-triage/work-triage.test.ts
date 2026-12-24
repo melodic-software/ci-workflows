@@ -46,6 +46,22 @@ test("work triage deduplicates unchanged body and linked open PRs with opaque Wo
   assert.deepEqual(activePr.matchingPrNumbers, [55]);
 });
 
+test("work triage holds an issue a local session owns", () => {
+  const admission = evaluateWorkTriageAdmission(
+    normalizeGitHubIssueSnapshot({
+      number: 98,
+      title: "Fix retries",
+      body: "## Acceptance Criteria\n- [ ] Works",
+      state: "open",
+      user: { login: "alice" },
+      author_association: "OWNER",
+      labels: ["session-owned"],
+    }),
+  );
+  assert.equal(admission.admitted, false);
+  assert.equal(admission.outcome, "blocked-human-hold");
+});
+
 test("work triage admission, preclassification, and handoff preserve #1454/#1456 chain", () => {
   const issue = normalizeGitHubIssueSnapshot({
     number: 99,

@@ -7,9 +7,8 @@ const path = require("node:path");
 const test = require("node:test");
 
 const { RELEASE_SIGNER_FINGERPRINT } = require("../install-claude-code/install.cjs");
-const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
 const { LaneError, install } = require("./lane.cjs");
-const { root } = require("./lane-test-helpers.cjs");
+const { readAction, root } = require("./lane-test-helpers.cjs");
 
 const BINARY = "claude binary\n";
 const CHECKSUM = crypto.createHash("sha256").update(BINARY).digest("hex");
@@ -56,9 +55,8 @@ function installWorld(options = {}) {
   };
 }
 
-const actionDefault = parseWorkflow(
-  fs.readFileSync(path.join(__dirname, "action.yml"), "utf8"),
-).runs.steps.find(({ id }) => id === "install").env.LANE_CLI_VERSION_INPUT;
+const actionDefault = readAction("run-claude-cli").runs.steps.find(({ id }) => id === "install").env
+  .LANE_CLI_VERSION_INPUT;
 
 for (const [input, version] of [
   [actionDefault, "2.1.400"],

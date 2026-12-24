@@ -6,6 +6,7 @@ import {
   findLatestStickyWorkComment,
   findTrustedTriageComment,
   hasHumanHoldLabel,
+  hasIssueHoldLabel,
   normalizeGitHubIssueComment,
   normalizeGitHubIssueSnapshot,
   parseWorkItemId,
@@ -38,6 +39,14 @@ test("issue reader normalizes opaque WorkItemId and rejects malformed payloads",
   );
   assert.throws(() => parseWorkItemId("   "));
   assert.throws(() => normalizeGitHubIssueSnapshot("invalid"));
+});
+
+test("session-owned holds an issue but never a pull request", () => {
+  assert.equal(hasIssueHoldLabel(["agent-ready", "Session-Owned"]), true);
+  assert.equal(hasIssueHoldLabel(["agent-ready", "needs-human"]), true);
+  assert.equal(hasIssueHoldLabel(["agent-ready", "paused"], ["paused"]), true);
+  assert.equal(hasIssueHoldLabel(["agent-ready"]), false);
+  assert.equal(hasHumanHoldLabel(["session-owned"]), false);
 });
 
 test("only comments marked trusted are selected or read for a triage marker", () => {

@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { isPlainObject } from "#automation-core/types";
+
 import { MODES_BY_STRICTNESS } from "./strictest-settings.ts";
 
 const DEFAULTS_FILE = path.join(import.meta.dirname, "check-defaults.json");
@@ -58,9 +60,6 @@ export interface CheckDefaults {
 
 type CheckToggle = (typeof CHECK_TOGGLES)[number];
 
-const isSection = (value: unknown): value is Section =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 function unknownKeys(section: Section, known: readonly string[], prefix: string): string[] {
   return Object.keys(section)
     .filter((key) => !known.includes(key))
@@ -73,21 +72,21 @@ const modeProblems = (section: Section, prefix: string): string[] =>
     : [`${prefix}mode must be ${MODES_BY_STRICTNESS.join(", ")}`];
 
 function toolProblems(tools: unknown): string[] {
-  if (!isSection(tools)) return ["staticAnalysis.tools must be an object"];
+  if (!isPlainObject(tools)) return ["staticAnalysis.tools must be an object"];
   return [
     ...unknownKeys(tools, STATIC_ANALYSIS_TOOLS, "staticAnalysis.tools."),
     ...Object.entries(tools).flatMap(([tool, entry]) => {
       const prefix = `staticAnalysis.tools.${tool}.`;
-      const settings = isSection(entry) ? entry : {};
+      const settings = isPlainObject(entry) ? entry : {};
       return [...unknownKeys(settings, ["mode"], prefix), ...modeProblems(settings, prefix)];
     }),
   ];
 }
 
 function problemsIn(document: unknown): string[] {
-  if (!isSection(document)) return ["it is not a JSON object"];
+  if (!isPlainObject(document)) return ["it is not a JSON object"];
   const { staticAnalysis, runChecks } = document;
-  if (!isSection(staticAnalysis) || !isSection(runChecks)) {
+  if (!isPlainObject(staticAnalysis) || !isPlainObject(runChecks)) {
     return ["staticAnalysis and runChecks must both be objects"];
   }
   return [

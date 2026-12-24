@@ -136,6 +136,49 @@ test("the pull-request token is minted only with a full broker and no kill switc
   );
 });
 
+test("the triage plan decides which jobs run, and a manual dispatch overrides a hold", async () => {
+  const { planWorkTriage } = await import("./automation-work-triage-ops.mjs");
+  const jobs = jobsOf("triage-work-item.yml");
+  const step = stepOf(jobs["resolve-config"], "Plan triage jobs");
+  const started = ({ eventName = "issues", enabled = "true", dedup, preclassify, admission }) => {
+    const contexts = {
+      github: { event_name: eventName },
+      inputs: { "issue-number": "7" },
+      steps: {
+        admission: { outputs: admission ?? {} },
+        config: { outputs: { "stage-enabled": enabled } },
+        dedup: { outputs: dedup ?? {} },
+        preclassify: { outputs: preclassify ?? {} },
+      },
+    };
+    const env = Object.fromEntries(
+      Object.entries(step.env).map(([key, value]) => [key, render(value, contexts)]),
+    );
+    const plan = {};
+    planWorkTriage({
+      core: { notice() {}, setOutput: (name, value) => Object.assign(plan, { [name]: value }) },
+      env,
+    });
+    const outputs = outputsOf(jobs["resolve-config"], {
+      ...contexts,
+      vars: {},
+      steps: { ...contexts.steps, plan: { outputs: plan } },
+    });
+    const needs = { "resolve-config": { outputs } };
+    return ["triage-work-item", "apply-triage"].map((name) =>
+      evaluate(jobs[name].if.replace("always() && !cancelled()", "true"), { needs }),
+    );
+  };
+  const held = { "triage-held": "true" };
+  assert.deepEqual(started({}), [true, true]);
+  assert.deepEqual(started({ admission: held }), [false, false]);
+  assert.deepEqual(started({ admission: held, eventName: "workflow_dispatch" }), [true, true]);
+  assert.deepEqual(started({ enabled: "false" }), [false, false]);
+  assert.deepEqual(started({ dedup: { "already-triaged": "true" } }), [false, false]);
+  assert.deepEqual(started({ admission: { "scope-excluded": "true" } }), [false, true]);
+  assert.deepEqual(started({ preclassify: { "deterministic-feature": "true" } }), [false, true]);
+});
+
 test("triage leaves skipped reasons empty and acts only on what the apply step produced", () => {
   const jobs = jobsOf("triage-work-item.yml");
   const outputs = outputsOf(jobs["resolve-config"], {

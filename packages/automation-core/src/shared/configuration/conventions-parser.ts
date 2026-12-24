@@ -11,6 +11,7 @@ import type {
 import {
   acceptsObject,
   DEFAULT_THEN_APPLIES,
+  type EnumSpec,
   NON_EMPTY_TEXT,
   readObject,
   readOptionalBoolean,
@@ -61,9 +62,23 @@ const STANDARDS_REPOSITORY = {
 
 const TEXT_ITEMS = { item: NON_EMPTY_TEXT };
 
-const COMMENT_POSTURES: readonly CommentPolicyPosture[] = ["explanatory", "necessary", "none"];
-const COMMENT_LINT_MODES: readonly CommentPolicyLintMode[] = ["off", "report", "block"];
-const COMMENT_DOC_SCOPES: readonly CommentPolicyDocScope[] = ["all", "public", "none"];
+const COMMENT_POSTURE: EnumSpec<CommentPolicyPosture> = {
+  allowed: ["explanatory", "necessary", "none"],
+  label: "commentPolicy posture",
+  notAFix: DEFAULT_THEN_APPLIES,
+};
+const COMMENT_LINT_MODE: EnumSpec<CommentPolicyLintMode> = {
+  allowed: ["off", "report", "block"],
+  label: "commentPolicy lint mode",
+  notAFix: DEFAULT_THEN_APPLIES,
+};
+const COMMENT_DOC_SCOPE: EnumSpec<CommentPolicyDocScope> = {
+  allowed: ["all", "public", "none"],
+  label: "commentPolicy docScope",
+  notAFix: DEFAULT_THEN_APPLIES,
+};
+
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 function assignDefined<T extends object, K extends keyof T>(
   target: T,
@@ -82,13 +97,7 @@ function parseSourceControlConventions(
   const obj = readObject(raw, prefix, "sourceControl", rejections);
   if (obj === undefined) return undefined;
   rejectUnknownKeys(obj, SOURCE_CONTROL_KEYS, prefix, rejections, "sourceControl property");
-  const parsed: {
-    subjectPattern?: string;
-    prTitlePattern?: string;
-    worktreeRegenerableFolders?: readonly string[];
-    contentScanExempt?: readonly string[];
-    workspaceEnvironmentDown?: boolean;
-  } = {};
+  const parsed: Mutable<SourceControlConventionsConfig> = {};
   for (const key of ["subjectPattern", "prTitlePattern"] as const) {
     assignDefined(
       parsed,
@@ -116,58 +125,21 @@ function parseCommentPolicyConventions(
   const obj = readObject(raw, prefix, "commentPolicy", rejections);
   if (obj === undefined) return undefined;
   rejectUnknownKeys(obj, COMMENT_POLICY_KEYS, prefix, rejections, "commentPolicy property");
-  const parsed: {
-    posture?: CommentPolicyPosture;
-    lint?: CommentPolicyLintMode;
-    keepList?: string;
-    classCMaxLines?: number;
-    docScope?: CommentPolicyDocScope;
-    docMaxLines?: number;
-    allow?: readonly string[];
-    exclude?: readonly string[];
-    keepOpening?: readonly string[];
-  } = {};
+  const parsed: Mutable<CommentPolicyConventionsConfig> = {};
   assignDefined(
     parsed,
     "posture",
-    readOptionalEnumValue(
-      obj.posture,
-      `${prefix}.posture`,
-      {
-        allowed: COMMENT_POSTURES,
-        label: "commentPolicy posture",
-        notAFix: DEFAULT_THEN_APPLIES,
-      },
-      rejections,
-    ),
+    readOptionalEnumValue(obj.posture, `${prefix}.posture`, COMMENT_POSTURE, rejections),
   );
   assignDefined(
     parsed,
     "lint",
-    readOptionalEnumValue(
-      obj.lint,
-      `${prefix}.lint`,
-      {
-        allowed: COMMENT_LINT_MODES,
-        label: "commentPolicy lint mode",
-        notAFix: DEFAULT_THEN_APPLIES,
-      },
-      rejections,
-    ),
+    readOptionalEnumValue(obj.lint, `${prefix}.lint`, COMMENT_LINT_MODE, rejections),
   );
   assignDefined(
     parsed,
     "docScope",
-    readOptionalEnumValue(
-      obj.docScope,
-      `${prefix}.docScope`,
-      {
-        allowed: COMMENT_DOC_SCOPES,
-        label: "commentPolicy docScope",
-        notAFix: DEFAULT_THEN_APPLIES,
-      },
-      rejections,
-    ),
+    readOptionalEnumValue(obj.docScope, `${prefix}.docScope`, COMMENT_DOC_SCOPE, rejections),
   );
   assignDefined(
     parsed,
@@ -207,13 +179,7 @@ export function parseConventionsConfig(
   const obj = readObject(raw, "conventions", "conventions", rejections);
   if (obj === undefined) return undefined;
   rejectUnknownKeys(obj, CONVENTIONS_KEYS, "conventions", rejections, "conventions property");
-  const parsed: {
-    home?: string;
-    standardsRepository?: string;
-    sourceControl?: SourceControlConventionsConfig;
-    commentPolicy?: CommentPolicyConventionsConfig;
-    ecosystems?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
-  } = {};
+  const parsed: Mutable<ConventionsConfig> = {};
   assignDefined(
     parsed,
     "home",

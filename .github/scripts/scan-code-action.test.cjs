@@ -7,6 +7,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
+const { commitFiles, git } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -51,33 +52,10 @@ function report({ results = [], errors = [], scanned = ["src/app.py"] } = {}) {
 
 function makeRulesRepository(dir) {
   const repository = path.join(dir, "rules-source");
-  const git = (...args) =>
-    execFileSync(
-      "git",
-      [
-        "-C",
-        repository,
-        "-c",
-        "user.name=CI Test",
-        "-c",
-        "user.email=ci-test@example.invalid",
-        "-c",
-        "commit.gpgsign=false",
-        ...args,
-      ],
-      { encoding: "utf8" },
-    ).trim();
   fs.mkdirSync(repository);
-  git("init", "-q");
-  git("config", "uploadpack.allowAnySHA1InWant", "true");
-  for (const [file, content] of Object.entries(RULE_FILES)) {
-    const target = path.join(repository, file);
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, content);
-  }
-  git("add", "-A");
-  git("commit", "-qm", "rules");
-  return { repository, commit: git("rev-parse", "HEAD") };
+  git(repository, "init", "-q");
+  git(repository, "config", "uploadpack.allowAnySHA1InWant", "true");
+  return { repository, commit: commitFiles(repository, RULE_FILES) };
 }
 
 let rulesSource;

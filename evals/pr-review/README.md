@@ -7,7 +7,7 @@ Two separate evals live here.
 | Question | Does the gate logic do the right thing with a given verdict? | Do the review prompts find real defects and let clean changes pass? |
 | Calls a model | Never | Yes, the production lanes with the production settings |
 | Data | Sanitized fixtures in `fixtures/` | 148 real pull requests in `live/cases/` |
-| Runs | Every day, and on pull requests that touch the reviewed code | On request, weekly, and on pull requests that change a prompt |
+| Runs | Every day, and on pull requests that touch the reviewed code | On request, weekly, and on pull requests that change how a reviewer starts |
 
 ## Gate eval
 
@@ -52,7 +52,16 @@ gh workflow run maintenance-run-review-evals.yml -R melodic-software/ci-workflow
 These runs start on their own, and only for a lane that has a baseline:
 
 - every Monday, because the model setting is an alias and the CLI is the latest one, so both can change without a commit here;
-- on a pull request from this repository that changes the lane's prompt, schema, cases or settings.
+- on a pull request from this repository that changes how the reviewer of the lane starts: its finished prompt, schema, model, flags, settings or environment.
+
+`live/start.mjs` decides that without a model. It runs the production code of the base and of the pull request with a stand-in for Claude Code, and compares what the stand-in gets. So a new layout of a schema starts nothing. If the base cannot be read this way, the lane runs. The comparison does not see:
+
+- the other files that the reviewer can read, such as the diff, the policy text and the organization rules;
+- how the sections of a repository get into the prompt, because no case has such a file;
+- the parts that only a runner adds, the version of the CLI and the npm packages;
+- code outside the `paths` of the workflow, because the workflow does not start.
+
+After such a change, start the lane by hand. **A change of the cases starts nothing.** Start the lane by hand when the new cases are ready.
 
 Nothing runs unless the variable `CLAUDE_EVALS_DISABLED` is exactly `false`.
 
@@ -100,7 +109,7 @@ The job summary and `summary.md` in the artifact `live-review-eval-<lane>-...` g
 
 A baseline is the `summary.json` of a run, committed as `baseline/<lane>.json`. [METHODOLOGY.md](METHODOLOGY.md#first-baseline) explains the numbers of the first one.
 
-Do this too after a change of the cases of a lane, so that the new cases count.
+Do this too after a change of the cases of a lane, so that the new cases count. That run does not start on its own.
 
 1. Run the whole lane on the commit you want to accept: no `cases`, at least 3 repeats.
 2. Check the run: nearly all cases measured, one served model, and any case that got worse read and understood.
@@ -126,6 +135,7 @@ Never accept a new baseline only to turn a red run green.
 | `cases/<lane>/positives.json`, `cases/<lane>/negatives.json`, `cases/planted.json` | Labeled pull requests, planted variants. `code-review` has a second file of positives, `positives-2.json`, because of the limit of 1000 lines |
 | `cases.mjs` | Reads the cases of a lane |
 | `plan.mjs` | Decides which lanes a workflow event runs |
+| `start.mjs` | Finds the lanes whose reviewer starts differently than at the base of a pull request |
 | `lanes.mjs`, `stage.mjs` | Production settings per lane, and the files the reviewer sees |
 | `overrides.mjs`, `overrides/<repo>/<stage>.md` | Trial review sections of a repository, only on a branch |
 | `run.mjs`, `measure.mjs`, `invoke.mjs` | The run with its retries, and one call through the production adapter |

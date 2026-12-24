@@ -186,6 +186,7 @@ jobs:
         osv-scanner:
           .github/**
         psscriptanalyzer:
+          .github/actions/check-max-file-lines/run.sh
           .github/actions/download-standards/**
           .github/actions/psscriptanalyzer/**
           .github/workflows/run-checks.yml

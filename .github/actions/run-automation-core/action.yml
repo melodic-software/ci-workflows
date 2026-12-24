@@ -424,6 +424,9 @@ outputs:
   triage-admission-reason:
     description: Machine-readable work triage admission reason.
     value: ${{ steps.run.outputs.triage-admission-reason }}
+  triage-held:
+    description: "`true` when a hold label or `session-owned` keeps automation off the item."
+    value: ${{ steps.run.outputs.triage-held }}
   scope-excluded:
     description: "`true` when matched a declined scope-memory entry."
     value: ${{ steps.run.outputs.scope-excluded }}

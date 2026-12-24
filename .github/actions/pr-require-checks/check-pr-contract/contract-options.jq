@@ -16,7 +16,6 @@ else
     "types",
     "requireScope",
     "doNotMergeLabel",
-    "linkageLabel",
     "linkageMode",
     "issueRefPattern",
     "rateLimitWaitSeconds"
@@ -28,38 +27,24 @@ else
   if ($unknown | length) > 0 then
     error("checks.prContract contains unsupported key(s): " + ($unknown | join(", ")) + "; supported keys: " + ($supported | join(", ")) + $removed)
   else
-    def non_empty_str($k):
-      if ($c | has($k)) then
-        if ($c[$k] | type == "string") and ($c[$k] | length > 0) then $c[$k]
-        else error("checks.prContract." + $k + " must be a non-empty string")
-        end
+    def option($k; valid; $rule):
+      if $c | has($k) then
+        $c[$k] | if valid then . else error("checks.prContract." + $k + " must be " + $rule) end
       else null end;
-    def bool_val($k):
-      if ($c | has($k)) then
-        if ($c[$k] | type == "boolean") then $c[$k]
-        else error("checks.prContract." + $k + " must be a boolean")
-        end
-      else null end;
+    def is_text: type == "string" and length > 0;
+    def non_empty_str($k): option($k; is_text; "a non-empty string");
+    def bool_val($k): option($k; type == "boolean"; "a boolean");
     def str_array_csv($k):
-      if ($c | has($k)) then
-        if ($c[$k] | type == "array") and ([$c[$k][] | (type == "string") and (length > 0)] | all) then
-          ($c[$k] | join(","))
-        else error("checks.prContract." + $k + " must be an array of non-empty strings")
-        end
-      else null end;
+      option($k; type == "array" and all(.[]; is_text); "an array of non-empty strings")
+      | if . == null then null else join(",") end;
     def enum_val($k; $allowed):
-      if ($c | has($k)) then
-        if ($c[$k] | type == "string") and ($allowed | index($c[$k]) != null) then $c[$k]
-        else error("checks.prContract." + $k + " must be one of " + ($allowed | join(", ")))
-        end
-      else null end;
+      option($k; type == "string" and IN($allowed[]); "one of " + ($allowed | join(", ")));
     def rate_wait:
-      if ($c | has("rateLimitWaitSeconds")) then
-        if ($c.rateLimitWaitSeconds | type == "number") and (($c.rateLimitWaitSeconds | floor) == $c.rateLimitWaitSeconds) and ($c.rateLimitWaitSeconds >= 0) and ($c.rateLimitWaitSeconds <= 3600) then
-          $c.rateLimitWaitSeconds
-        else error("checks.prContract.rateLimitWaitSeconds must be an integer from 0 to 3600")
-        end
-      else null end;
+      option(
+        "rateLimitWaitSeconds";
+        type == "number" and floor == . and . >= 0 and . <= 3600;
+        "an integer from 0 to 3600"
+      );
     {
       "draft": enum_val("draft"; ["allow", "refuse"]),
       "exempt-authors": str_array_csv("exemptAuthors"),
@@ -70,7 +55,6 @@ else
       "types": str_array_csv("types"),
       "require-scope": bool_val("requireScope"),
       "do-not-merge-label": non_empty_str("doNotMergeLabel"),
-      "linkage-label": non_empty_str("linkageLabel"),
       "linkage-mode": enum_val("linkageMode"; ["advisory", "enforce", "off"]),
       "issue-ref-pattern": non_empty_str("issueRefPattern"),
       "rate-limit-wait-seconds": rate_wait

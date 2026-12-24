@@ -413,6 +413,22 @@ test("a usage limit of the judge stops the lane too", async (t) => {
   assert.equal(summary.verdict, "not-measured");
 });
 
+test("a finding that quotes a 32-hex or a 64-hex word leaves no line with both", async (t) => {
+  const r2KeyPairRule = /^(?=.*\b[0-9a-f]{32}\b)(?=.*\b[0-9a-f]{64}\b)/imu;
+  for (const length of [32, 64]) {
+    const quoting = { ...finding, message: `${"e".repeat(length)} is not used` };
+    const lane = setUp(t, plan([{ output: { ...CAUGHT.output, findings: [quoting] } }]));
+    await lane.run();
+    for (const name of ["results.jsonl", "summary.json", "summary.md"]) {
+      assert.doesNotMatch(
+        fs.readFileSync(path.join(lane.outDir, name), "utf8"),
+        r2KeyPairRule,
+        name,
+      );
+    }
+  }
+});
+
 test("an error row is measured again on resume", async (t) => {
   const lane = setUp(t, plan([{ failureClass: "auth" }]));
   await lane.run();

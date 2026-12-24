@@ -202,17 +202,14 @@ jobs:
         shell: bash
         run: |
           bwrap --unshare-pid --dev-bind / / true && exit 0
-          echo "::error::bubblewrap cannot create a PID namespace on this runner, and Claude Code's subprocess environment scrub runs Bash in one (https://code.claude.com/docs/en/env-vars#what-the-subprocess-environment-scrub-removes). Install bubblewrap in the runner image and allow unprivileged user namespaces: in a Docker worker, set the ci-runner target's seccompProfile: userns; on an Ubuntu 24.04 host, set kernel.apparmor_restrict_unprivileged_userns=0 in runner isolation (see .github/actions/install-subprocess-isolation)."
+          echo "::error::bubblewrap cannot create a PID namespace on this runner, and Claude Code's subprocess environment scrub runs Bash in one (https://code.claude.com/docs/en/env-vars#what-the-subprocess-environment-scrub-removes). Install bubblewrap in the runner image and allow unprivileged user namespaces: in a Docker worker, use a seccomp profile that allows user namespaces; on an Ubuntu 24.04 host, set kernel.apparmor_restrict_unprivileged_userns=0 in runner isolation (see .github/actions/install-subprocess-isolation)."
           exit 1
 
       - name: Install the repository's locked packages
         if: ${{ steps.opts.outputs.export-patch == 'true' }}
         continue-on-error: ${{ inputs.stage == 'pull-request-unblocking' }}
-        timeout-minutes: 6
-        uses: $/.github/actions/run-automation-script
-        with:
-          runner: bash
-          script: agent-stage-install-packages.sh
+        timeout-minutes: 15
+        uses: $/.github/actions/install-agent-packages
 
       - name: Invoke headless agent adapter
         id: adapter

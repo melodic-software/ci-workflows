@@ -66,7 +66,7 @@ test("detectPolicySelfEdit covers the file that chooses the organization standar
 
 test("evaluateBreakGlassEligibility blocks self-edits and grants trusted red-main reverts", () => {
   const blockedOnSelfEdit = evaluateBreakGlassEligibility({
-    labels: ["break-glass", "auto-revert"],
+    labels: ["break-glass"],
     headRef: "red-main-revert/abcdef123456",
     baseBranchHealth: "red",
     policySelfEdit: true,

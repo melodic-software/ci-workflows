@@ -30,6 +30,28 @@ const {
   runCase,
 } = require("./lane-test-helpers.cjs");
 
+const flagValues = (args, flag) => args.flatMap((arg, i) => (arg === flag ? [args[i + 1]] : []));
+
+function assertRefusesNonBoolean(variable, option, values) {
+  for (const value of values) {
+    assert.throws(
+      () => readConfig(configEnv({ [variable]: value })),
+      (error) =>
+        error instanceof LaneError &&
+        error.message === `${option} ${JSON.stringify(value)} is not true, false or empty`,
+      value,
+    );
+  }
+}
+
+const cliSteps = readAction("run-claude-cli").runs.steps;
+
+function assertStepOption(id, variable, expected) {
+  const { env } = cliSteps.find((s) => s.id === id);
+  assert.equal(env[variable], expected, id);
+  assert.equal(env.OPTIONS_JSON, `\${{ inputs.options-json }}`, id);
+}
+
 test("stdout is captured in memory and an overflow past the byte cap stops the leg as class other", async () => {
   const seen = [];
   let child;
@@ -273,7 +295,6 @@ test("an empty effort leaves --effort out; an invalid one still fails", async ()
 });
 
 test("the sandbox settings pass by default; sandbox false omits them; other values fail", async () => {
-  const settings = (args) => args.flatMap((arg, i) => (arg === "--settings" ? [args[i + 1]] : []));
   const expected = [
     JSON.stringify({
       sandbox: {
@@ -287,29 +308,20 @@ test("the sandbox settings pass by default; sandbox false omits them; other valu
   for (const value of [undefined, "", "true", " true "]) {
     const config = readConfig(configEnv({ LANE_SANDBOX: value }));
     assert.equal(config.sandbox, true, String(value));
-    assert.deepEqual(settings(cliArgs(config)), expected, String(value));
+    assert.deepEqual(flagValues(cliArgs(config), "--settings"), expected, String(value));
   }
   assert.equal(SANDBOX_SETTINGS, expected[0]);
   const off = readConfig(configEnv({ LANE_SANDBOX: "false" }));
   assert.equal(off.sandbox, false);
   assert.equal(cliArgs(off).includes("--settings"), false);
-  for (const value of ["no", "False", "0"]) {
-    assert.throws(
-      () => readConfig(configEnv({ LANE_SANDBOX: value })),
-      (error) =>
-        error instanceof LaneError &&
-        error.message === `sandbox ${JSON.stringify(value)} is not true, false or empty`,
-      value,
-    );
-  }
+  assertRefusesNonBoolean("LANE_SANDBOX", "sandbox", ["no", "False", "0"]);
 });
 
 test("block-outside-reads off leaves the settings byte-identical; on adds the read block beside the sandbox and needs CLI 2.1.257", async () => {
-  const settings = (args) => args.flatMap((arg, i) => (arg === "--settings" ? [args[i + 1]] : []));
   for (const value of [undefined, "", "false", " false "]) {
     const config = readConfig(configEnv({ LANE_BLOCK_OUTSIDE_READS: value }));
     assert.equal(config.blockOutsideReads, false, String(value));
-    assert.deepEqual(settings(cliArgs(config)), [SANDBOX_SETTINGS], String(value));
+    assert.deepEqual(flagValues(cliArgs(config), "--settings"), [SANDBOX_SETTINGS], String(value));
     const unsandboxed = readConfig(
       configEnv({ LANE_BLOCK_OUTSIDE_READS: value, LANE_SANDBOX: "false" }),
     );
@@ -318,7 +330,7 @@ test("block-outside-reads off leaves the settings byte-identical; on adds the re
   const on = readConfig(configEnv({ LANE_BLOCK_OUTSIDE_READS: "true" }));
   assert.equal(on.blockOutsideReads, true);
   assert.deepEqual(
-    settings(cliArgs(on)).map((s) => JSON.parse(s)),
+    flagValues(cliArgs(on), "--settings").map((s) => JSON.parse(s)),
     [
       {
         ...JSON.parse(SANDBOX_SETTINGS),
@@ -330,19 +342,10 @@ test("block-outside-reads off leaves the settings byte-identical; on adds the re
     configEnv({ LANE_BLOCK_OUTSIDE_READS: "true", LANE_SANDBOX: "false" }),
   );
   assert.deepEqual(
-    settings(cliArgs(unsandboxed)).map((s) => JSON.parse(s)),
+    flagValues(cliArgs(unsandboxed), "--settings").map((s) => JSON.parse(s)),
     [{ permissions: { blockReadsOutsideWorkingDirectories: true } }],
   );
-  for (const value of ["yes", "True", "1"]) {
-    assert.throws(
-      () => readConfig(configEnv({ LANE_BLOCK_OUTSIDE_READS: value })),
-      (error) =>
-        error instanceof LaneError &&
-        error.message ===
-          `block-outside-reads ${JSON.stringify(value)} is not true, false or empty`,
-      value,
-    );
-  }
+  assertRefusesNonBoolean("LANE_BLOCK_OUTSIDE_READS", "block-outside-reads", ["yes", "True", "1"]);
   for (const version of ["2.1.257", "2.2.0", "3.0.0"]) {
     assert.equal(
       readConfig(
@@ -376,19 +379,11 @@ test("block-outside-reads off leaves the settings byte-identical; on adds the re
     false,
     "an older CLI is fine while the block is off",
   );
-  const cli = readAction("run-claude-cli");
-  const run = cli.runs.steps.find((s) => s.id === "run");
-  assert.equal(run.env.LANE_BLOCK_OUTSIDE_READS, "false");
-  assert.equal(run.env.OPTIONS_JSON, `\${{ inputs.options-json }}`);
+  assertStepOption("run", "LANE_BLOCK_OUTSIDE_READS", "false");
 });
 
 test("the sandbox default is true and options-json reaches both the isolation and run steps", async () => {
-  const cli = readAction("run-claude-cli");
-  for (const id of ["isolation", "run"]) {
-    const step = cli.runs.steps.find((s) => s.id === id);
-    assert.equal(step.env.LANE_SANDBOX, "true", id);
-    assert.equal(step.env.OPTIONS_JSON, `\${{ inputs.options-json }}`, id);
-  }
+  for (const id of ["isolation", "run"]) assertStepOption(id, "LANE_SANDBOX", "true");
 });
 
 test("disallow-mcp appends mcp__* by default, deduplicates, opts out with false, and fails on other values", async () => {
@@ -429,22 +424,11 @@ test("disallow-mcp appends mcp__* by default, deduplicates, opts out with false,
   );
   assert.deepEqual(disallowed(cliArgs(offWithList)), ["Bash"]);
 
-  for (const value of ["no", "False", "0"]) {
-    assert.throws(
-      () => readConfig(configEnv({ LANE_DISALLOW_MCP: value })),
-      (error) =>
-        error instanceof LaneError &&
-        error.message === `disallow-mcp ${JSON.stringify(value)} is not true, false or empty`,
-      value,
-    );
-  }
+  assertRefusesNonBoolean("LANE_DISALLOW_MCP", "disallow-mcp", ["no", "False", "0"]);
 });
 
 test("the disallow-mcp option defaults to true and reaches run-claude-cli", async () => {
-  const action = readAction("run-claude-cli");
-  const step = action.runs.steps.find((s) => s.id === "run");
-  assert.equal(step.env.LANE_DISALLOW_MCP, "true");
-  assert.equal(step.env.OPTIONS_JSON, `\${{ inputs.options-json }}`);
+  assertStepOption("run", "LANE_DISALLOW_MCP", "true");
 });
 
 test("plugin-dirs pass as --plugin-dir and --add-dir, add-dirs as --add-dir, resolved in the workspace", async () => {
@@ -466,9 +450,8 @@ test("plugin-dirs pass as --plugin-dir and --add-dir, add-dirs as --add-dir, res
   assert.deepEqual(config.addDirs, [docs]);
   const args = cliArgs(config);
   assert.ok(args.includes("--restricted"));
-  const pairs = (flag) => args.flatMap((arg, i) => (arg === flag ? [args[i + 1]] : []));
-  assert.deepEqual(pairs("--plugin-dir"), [review, tidy]);
-  assert.deepEqual(pairs("--add-dir"), [review, tidy, docs]);
+  assert.deepEqual(flagValues(args, "--plugin-dir"), [review, tidy]);
+  assert.deepEqual(flagValues(args, "--add-dir"), [review, tidy, docs]);
   const none = cliArgs(readConfig(configEnv()));
   assert.equal(none.includes("--plugin-dir"), false);
   assert.equal(none.includes("--add-dir"), false);
