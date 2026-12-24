@@ -192,6 +192,33 @@ test("visibleText keeps comment markers in code only until the block that holds 
           `a ${markup} <!-- shown --> \`c`,
         ] as const,
     ),
+    ...[
+      'a <b\nx="y">z</b>, `<!-- shown -->` and `<!-- shown -->`',
+      'a <b title="\nx"> `<!--` b `-->` c',
+      "a <br\n/>`<!-- shown -->`",
+      '> a <b\n> x="y"> `<!-- shown -->`',
+      "a <?p\n?> `<!-- shown -->`",
+      "a <b\nthen `<!-- shown -->`",
+      'a <b title="\nx `<!-- shown -->`',
+      "a <?p\n`<!-- shown -->`",
+    ].map(
+      (markdown) =>
+        [
+          `code span after markup in ${JSON.stringify(markdown)}, which ends or is text`,
+          markdown,
+          markdown,
+        ] as const,
+    ),
+    [
+      "backtick in a tag that a quote marker does not end",
+      "> a <b\n> x='`'> <!-- hidden --> `c`",
+      "> a <b\n> x='`'>  `c`",
+    ],
+    [
+      "comment in a tag over two lines, which stays hidden",
+      'a <b x="`<!-- hidden -->\n`"> `<!-- shown -->`',
+      'a <b x="`\n`"> `<!-- shown -->`',
+    ],
     ["code span after a comment block", "<!-- a -->`<!-- hidden -->`", "``"],
     ["code span in a processing instruction", "<?a\n\n`<!-- hidden -->` ?>", "<?a\n\n`` ?>"],
     ["code span in a declaration", "<!A\n\n`<!-- hidden -->`", "<!A\n\n``"],
@@ -233,8 +260,9 @@ test("visibleText keeps comment markers in code only until the block that holds 
   }
 });
 
-test("visibleText reads a long line of unclosed markup in linear time", () => {
-  for (const opener of ["<?", "<!A ", "<![CDATA[", '<b x="', "<b x", "<x`"]) {
+test("visibleText reads a long paragraph of unclosed markup in linear time", () => {
+  const openers = ["<?", "<!A ", "<![CDATA[", '<b x="', "<b x", "<x`"];
+  for (const opener of openers.flatMap((markup) => [markup, `${markup}\nb `])) {
     const markdown = `a ${opener.repeat(100_000)}`;
     const started = performance.now();
     assert.equal(visibleText(markdown), markdown);
