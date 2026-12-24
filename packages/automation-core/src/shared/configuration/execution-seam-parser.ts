@@ -5,7 +5,6 @@ import {
   readEnumList,
   readOptionalStringArray,
 } from "./list-readers.ts";
-import { readStringMap } from "./seam-parsers.ts";
 import {
   acceptedStageEntries,
   buildCanonicalExecutionStages,
@@ -36,7 +35,6 @@ const EXECUTION_KEYS: ReadonlySet<string> = new Set([
   "mcpServers",
   "stages",
   "stageOverrides",
-  "promptOverrides",
 ] satisfies (keyof ResolvedAutomationConfig["execution"] | "stageOverrides")[]);
 
 const MCP_SERVER_KEYS: ReadonlySet<string> = new Set([
@@ -184,18 +182,11 @@ export function parseExecutionSeam(
   const stages = buildCanonicalExecutionStages(defaults.stages);
   applyStageMap(raw.stageOverrides, "execution.stageOverrides", stages, rejections);
   applyStageMap(raw.stages, "execution.stages", stages, rejections);
-  const promptOverrides = readStringMap(
-    raw.promptOverrides,
-    defaults.promptOverrides,
-    "execution.promptOverrides",
-    rejections,
-  );
 
   return {
     defaultHarness,
     harnesses,
     mcpServers: parseMcpServerList(raw.mcpServers, rejections),
     stages,
-    promptOverrides,
   };
 }

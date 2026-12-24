@@ -214,11 +214,7 @@
           }
         },
         "stages": { "$ref": "#/$defs/stageExecutionMap" },
-        "stageOverrides": { "$ref": "#/$defs/stageExecutionMap" },
-        "promptOverrides": {
-          "type": "object",
-          "additionalProperties": { "type": "string", "pattern": "\\S" }
-        }
+        "stageOverrides": { "$ref": "#/$defs/stageExecutionMap" }
       }
     },
     "stages": {

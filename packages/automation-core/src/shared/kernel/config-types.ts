@@ -225,7 +225,6 @@ export interface ExecutionConfig {
   readonly harnesses: readonly HarnessId[];
   readonly mcpServers: readonly McpServerConfig[];
   readonly stages: Readonly<Record<string, StageExecutionConfig>>;
-  readonly promptOverrides: Readonly<Record<string, string>>;
 }
 
 export interface StagePolicyEntry extends MutationTestingConfig, ArchitectureScanningConfig {
