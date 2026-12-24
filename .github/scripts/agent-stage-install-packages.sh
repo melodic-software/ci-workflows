@@ -11,6 +11,7 @@ if [[ -f package-lock.json ]]; then
     --fetch-timeout=30000 --fetch-retries=1 --registry=https://registry.npmjs.org/
     --allow-git=none --allow-remote=none --allow-file=none --allow-directory=none)
   hidden_from_install=(.npmrc npm-shrinkwrap.json)
+  program_files="Commit the bin files of workspaces as executable and with LF line ends, as npm makes them."
 else
   echo "No supported lock file at the repository root, so no packages are installed."
   exit 0
@@ -21,7 +22,8 @@ if [[ -e $folder || -L $folder ]]; then
 fi
 
 limit=300
-in_package_folders=(":(glob)**/$folder/**" ":(exclude).automation-context")
+not_context=":(exclude).automation-context"
+in_package_folders=(":(glob)**/$folder/**" "$not_context")
 
 stop() {
   local problem
@@ -42,7 +44,7 @@ home=$(mktemp -d "$RUNNER_TEMP/locked-packages.XXXXXXXX")
 trap 'rm -rf "$home"' EXIT
 : >"$home/empty"
 
-writes_only_to_checkout_and_home=(bwrap --die-with-parent --ro-bind / / --dev-bind /dev /dev
+writes_only_to_checkout_and_home=(bwrap --die-with-parent --ro-bind / / --dev /dev --ro-bind-try /dev/shm /dev/shm
   --bind "$PWD" "$PWD" --ro-bind "$PWD/.git" "$PWD/.git"
   --ro-bind-try "$PWD/.automation-context" "$PWD/.automation-context" --bind "$home" "$home")
 for file in "${hidden_from_install[@]}"; do
@@ -63,12 +65,13 @@ elif ((status == 124)); then
   reason="it took longer than $limit seconds. Run the job again"
 elif ((status != 0)); then
   reason="exit code $status: $(<"$home/errors")"
-elif [[ $(git status --porcelain) != "$before" ]]; then
-  reason="it changes files that git tracks or does not ignore. Add $folder/ to .gitignore and track no files in it"
 else
-  exit 0
+  after=$(git status --porcelain)
+  [[ $after != "$before" ]] || exit 0
+  changed=$(diff <(echo "$before") <(echo "$after") | sed -nE 's/^[<>] //p') || true
+  reason="it changes files that git tracks or does not ignore. Add $folder/ to .gitignore and track no files in it. $program_files Changed: $changed"
 fi
 git clean -ffdxq -- "${in_package_folders[@]}"
-git ls-files -z --modified -- "${in_package_folders[@]}" |
+git ls-files -z --modified -- . "$not_context" |
   git checkout-index -z --force --quiet --stdin
 stop "${install[*]:0:2} failed: $reason"

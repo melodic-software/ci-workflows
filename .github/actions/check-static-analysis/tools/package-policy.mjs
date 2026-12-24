@@ -13,6 +13,7 @@ const WORKSPACE_DIR_PATTERN = new RegExp(
   String.raw`^${WORKSPACE_SEGMENT}(?:\/${WORKSPACE_SEGMENT})*$`,
   "u",
 );
+const BUNDLED_KEY_PATTERN = /^(?<around>(?:.*\/)?node_modules\/.+)\/node_modules\/.+$/u;
 const RANGE_PATTERN = /^(?!\.)[\w.+\-*^~<>=| ]*$/u;
 const ALIAS_PATTERN = /^npm:(?:@[\w.\-~]+\/)?(?!\.)[\w.\-~]+(?:@(?!\.)[\w.+\-*^~<>=| ]*)?$/u;
 const DEPENDENCY_NAME_PATTERN = /^(?:@[\w.\-~]+\/)?(?!\.)[\w.\-~]+$/u;
@@ -113,7 +114,34 @@ export function packagesChangedInLock(
   });
 }
 
-export function lockfileProblem(lockText, { allowRootFields = false } = {}) {
+function isLockedTarball(entry) {
+  return (
+    typeof entry?.resolved === "string" &&
+    entry.resolved.startsWith(REGISTRY_TARBALL_PREFIX) &&
+    typeof entry.integrity === "string" &&
+    INTEGRITY_PATTERN.test(entry.integrity)
+  );
+}
+
+function isCoveredByHashOfPackageAround(key, packages) {
+  const { inBundle, link, resolved, integrity } = Object(packages[key]);
+  const isBundled = typeof inBundle === "boolean" && inBundle;
+  if (!isBundled || link || resolved !== undefined || integrity !== undefined) return false;
+  const place = BUNDLED_KEY_PATTERN.exec(key);
+  const around = place && packages[place.groups.around];
+  return Boolean(around) && !around.link;
+}
+
+function hasAllowedSource(key, packages, { workspaces, allowBundled }) {
+  const entry = packages[key];
+  return (
+    (entry?.link && workspaces.has(entry.resolved)) ||
+    isLockedTarball(entry) ||
+    (allowBundled && isCoveredByHashOfPackageAround(key, packages))
+  );
+}
+
+export function lockfileProblem(lockText, { allowRootFields = false, allowBundled = false } = {}) {
   let lock;
   try {
     lock = JSON.parse(lockText);
@@ -131,13 +159,7 @@ export function lockfileProblem(lockText, { allowRootFields = false } = {}) {
     if (!LOCK_KEY_PATTERN.test(withoutWorkspace(key, workspaces))) {
       return `${key} is not a node_modules path`;
     }
-    if (entry?.link && workspaces.has(entry.resolved)) continue;
-    const resolved = typeof entry?.resolved === "string" ? entry.resolved : "";
-    if (
-      !resolved.startsWith(REGISTRY_TARBALL_PREFIX) ||
-      typeof entry.integrity !== "string" ||
-      !INTEGRITY_PATTERN.test(entry.integrity)
-    ) {
+    if (!hasAllowedSource(key, lock.packages, { workspaces, allowBundled })) {
       return `${key} is not a public npm registry tarball with an integrity hash`;
     }
   }

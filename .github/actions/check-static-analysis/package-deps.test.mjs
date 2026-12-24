@@ -151,6 +151,48 @@ test("lockfileProblem accepts only public registry tarballs with sha512 integrit
   );
 });
 
+test("lockfileProblem accepts a bundled package only on request and only inside a locked package", () => {
+  const locked = { resolved: "https://registry.npmjs.org/x/-/x-1.0.0.tgz", integrity: INTEGRITY };
+  const bundled = { version: "1.0.0", inBundle: true };
+  const problemOf = (packages, allowBundled = true) =>
+    lockfileProblem(JSON.stringify({ lockfileVersion: 3, packages: { "": {}, ...packages } }), {
+      allowRootFields: true,
+      allowBundled,
+    });
+  const x = "node_modules/x";
+  const y = `${x}/node_modules/y`;
+  const z = `${y}/node_modules/z`;
+
+  assert.equal(problemOf({ [x]: locked, [y]: bundled, [z]: bundled }), "");
+  assert.match(
+    problemOf({ [x]: locked, [y]: bundled }, false),
+    /^node_modules\/x\/node_modules\/y is not/u,
+  );
+  for (const packages of [
+    { "": locked, [x]: bundled },
+    { "node_modules/w": { resolved: "undefined", link: true }, undefined: {}, [x]: bundled },
+    { [y]: bundled },
+    { [x]: { version: "1.0.0" }, [y]: bundled },
+    { [x]: { resolved: "w", link: true }, w: locked, [y]: bundled },
+    { [x]: { resolved: "w", link: true }, w: locked, "w/node_modules/y": bundled },
+    {
+      [x]: { resolved: "my-node_modules/w", link: true },
+      "my-node_modules/w": {},
+      "my-node_modules/w/node_modules/y": bundled,
+    },
+    { [x]: locked, [y]: { ...bundled, inBundle: "true" } },
+    { [x]: locked, [y]: { ...bundled, integrity: INTEGRITY } },
+    { [x]: locked, [y]: { ...bundled, resolved: "https://packages.example.invalid/y.tgz" } },
+    { [x]: locked, [y]: { ...bundled, link: true } },
+  ]) {
+    assert.match(
+      problemOf(packages),
+      /is not a public npm registry tarball/u,
+      JSON.stringify(packages),
+    );
+  }
+});
+
 test("manifestProblem accepts only registry ranges, dist-tags and npm aliases", () => {
   const deps = (spec, field = "dependencies") =>
     JSON.stringify({ name: "p", [field]: { x: spec } });

@@ -5,7 +5,7 @@ import {
   manifestProblem,
 } from "../actions/check-static-analysis/tools/package-policy.mjs";
 
-const policy = { allowRootFields: true };
+const policy = { allowRootFields: true, allowBundled: true };
 
 function findProblem() {
   if (!fs.existsSync("package.json")) return "package.json is not there";

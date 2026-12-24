@@ -121,12 +121,13 @@ function makeCheckout(files) {
   const git = (...args) => execFileSync("git", args, { cwd: checkout, encoding: "utf8" });
   const commit = () => {
     git("add", "--all", "--force", ":!.automation-context");
-    git("commit", "--quiet", "--no-verify", "--message=base");
+    git("commit", "--quiet", "--no-verify", "--allow-empty", "--message=base");
   };
   git("init", "--quiet");
   git("config", "user.name", "test");
   git("config", "user.email", "test@example.invalid");
   git("config", "commit.gpgsign", "false");
+  git("config", "core.autocrlf", "false");
   commit();
   writeFiles(checkout, { ".automation-context/context.json": "{}" });
   return { root, checkout, git, commit };
@@ -295,12 +296,15 @@ test("a workspace that asks for more than a registry version is refused", withBw
 
 for (const [place, to] of [
   ["out of the checkout", "../outside"],
+  ["into shared memory", `/dev/shm/agent-packages-${process.pid}`],
   ["into .git", ".git/member"],
   ["into the agent's context", ".automation-context/member"],
 ]) {
-  test(`a workspace folder that links ${place} changes nothing there`, withBwrap, async () => {
+  test(`a workspace folder that links ${place} changes nothing there`, withBwrap, async (t) => {
     const made = makeCheckout(workspace);
-    const linked = writeFiles(path.join(made.checkout, to), {
+    const linked = path.resolve(made.checkout, to);
+    t.after(() => fs.rmSync(linked, { recursive: true, force: true }));
+    writeFiles(linked, {
       "package.json": member,
       "node_modules/kept/index.js": "kept\n",
     });
@@ -337,6 +341,85 @@ test("a failed install brings back the files that npm deletes", withBwrap, async
   assert.equal(run.read("member/node_modules/kept/index.js"), "kept\n");
   assertNothingInstalled(run, /git tracks or does not ignore/u);
 });
+
+for (const [difference, content, mode] of [
+  ["without the execute bit", "#!/usr/bin/env node\n", 0o644],
+  ["with CRLF line ends", "#!/usr/bin/env node\r\n", 0o755],
+]) {
+  test(`a workspace's bin file ${difference} is named and restored`, withBwrap, async () => {
+    const bin = { tool: "cli.js" };
+    const locked = structuredClone(workspace["package-lock.json"]);
+    locked.packages.member.bin = bin;
+    const made = makeCheckout({
+      ...workspace,
+      "package-lock.json": locked,
+      "member/package.json": { ...member, bin },
+      "member/cli.js": content,
+    });
+    const file = path.join(made.checkout, "member/cli.js");
+    fs.chmodSync(file, mode);
+    made.commit();
+    const run = await install(made);
+    assertNothingInstalled(run, /executable and with LF line ends.* Changed: M member\/cli\.js/u);
+    assert.equal(run.read("member/cli.js"), content);
+    assert.equal(fs.statSync(file).mode & 0o111, mode & 0o111);
+  });
+}
+
+const outerManifest = {
+  name: "outer",
+  version: "1.0.0",
+  dependencies: { inner: "1.0.0" },
+  bundleDependencies: ["inner"],
+};
+const publishOuter = (files) =>
+  publish("outer", "1.0.0", { "package/package.json": outerManifest, ...files });
+const installWithInner = (outer, inner) => {
+  const root = { ...manifest, dependencies: { outer: "1.0.0" } };
+  const { dependencies, bundleDependencies } = outerManifest;
+  const packages = {
+    "node_modules/outer": { ...outer, dependencies, bundleDependencies },
+    "node_modules/outer/node_modules/inner": inner,
+  };
+  return install(
+    makeCheckout({ ...good, "package.json": root, "package-lock.json": lockOf(root, packages) }),
+  );
+};
+
+test("a bundled package comes with the package around it", withBwrap, async () => {
+  const outer = publishOuter({
+    "package/node_modules/inner/package.json": { name: "inner", version: "1.0.0" },
+    "package/node_modules/inner/index.js": "from the bundle\n",
+  });
+  const run = await installWithInner(outer, { version: "1.0.0", inBundle: true });
+  assert.equal(run.code, 0, run.output);
+  assert.equal(run.read("node_modules/outer/node_modules/inner/index.js"), "from the bundle\n");
+  assert.deepEqual(registry.requests, ["/outer/-/outer-1.0.0.tgz"]);
+});
+
+test("npm asks for nothing when a bundled package is missing", withBwrap, async () => {
+  publish("inner", "1.0.0");
+  const run = await installWithInner(publishOuter({}), { version: "1.0.0", inBundle: true });
+  assert.equal(run.code, 0, run.output);
+  assert.equal(run.has("node_modules/outer/node_modules/inner"), false);
+  assert.deepEqual(registry.requests, ["/outer/-/outer-1.0.0.tgz"]);
+});
+
+test(
+  "a package without an address and a hash is refused unless it is bundled",
+  withBwrap,
+  async () => {
+    for (const inner of [
+      { version: "1.0.0" },
+      { version: "1.0.0", inBundle: true, resolved: `${elsewhere()}inner/-/inner-1.0.0.tgz` },
+    ]) {
+      assertNothingInstalled(
+        await installWithInner(publishOuter({}), inner),
+        /outer\/node_modules\/inner is not a public/u,
+      );
+    }
+  },
+);
 
 function publishWithGitFolder(version) {
   const marker = path.join(makeTemporaryDirectory("planted-"), "ran");

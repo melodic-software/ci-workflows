@@ -1,12 +1,19 @@
 # Install locked packages before an agent starts
 
-An agent that writes a patch must run the repository's tests, and most tests need packages. Its sandbox reaches only GitHub. So `_execute-agent.yml` installs what the lock file at the repository root names, just before the agent starts and before a step holds the model credential. The command is fixed here: no install scripts, only the public registry, no credential in its environment, and write access only to the checkout and its own temporary folder. npm is the first package manager. Another one is one more branch in `agent-stage-install-packages.sh`: its lock file, a check of that file, the folder it fills, the settings files to hide, and an install command that runs no code from a package.
+An agent that writes a patch must run the repository's tests, and most tests need packages. Its sandbox reaches only GitHub. So `_execute-agent.yml` installs what the lock file at the repository root names, just before the agent starts and before a step holds the model credential. The command is fixed here: no install scripts, only the public registry, no credential in its environment, and write access only to the checkout and its own temporary folder. npm is the first package manager. Another one is one more branch in `agent-stage-install-packages.sh`: its lock file, a check of that file, the folder it fills, the settings files to hide, what it does to program files, and an install command that runs no code from a package.
 
 A pull request under repair writes the files that the install reads, and a package can hold any file. So three limits are not a formality:
 
 - **Where it writes.** A folder in the checkout can be a link, and npm deletes and writes files behind it. Outside the checkout that could plant a program that a later step runs beside the model credential. Inside it could empty the agent's context or delete source files.
-- **What it reads.** A `.npmrc` in the checkout can send a scope to another registry, so npm does not see it. Nor does it see `npm-shrinkwrap.json`, which it would prefer to the lock file that is checked. The lock file and `package.json` must pass `package-policy.mjs`, the rules of the static analysis check: an address in the public registry and a sha512 hash for every package.
+- **What it reads.** A `.npmrc` in the checkout can send a scope to another registry, so npm does not see it. Nor does it see `npm-shrinkwrap.json`, which it would prefer to the lock file that is checked. The lock file and `package.json` must pass `package-policy.mjs`, the rules of the static analysis check: an address in the public registry and a sha512 hash for every package. npm records neither for a bundled package, so it passes only inside a package that has both: that hash covers it, and npm downloads nothing in its place.
 - **What it leaves behind.** Git runs commands that the configuration of a nested repository names. So a package with its own `.git` fails the install, and the `.git` is deleted before git runs again.
+
+## What a package can still do
+
+These limits hold for the install. After it, a package's code runs in the agent's shell as soon as the agent runs the tests. It can do there what the agent can do: read and change the checkout, so it can also change the patch, and reach GitHub. The hash only proves that the code is what the lock file names, not that it is harmless.
+
+- The agent's shell does not get the model credential. Code there can write git data that would run commands, so the adapter and the patch export must read the checkout without its git configuration ([#2049](https://github.com/melodic-software/ci-workflows/pull/2049), [#2089](https://github.com/melodic-software/ci-workflows/pull/2089)).
+- The patch is untrusted, as it already was: text that the agent reads can steer it too. Another job publishes it, and the checks and reviews of the pull request judge the result. Nothing marks which lines came from a package.
 
 ## Considered options
 
@@ -18,8 +25,9 @@ A pull request under repair writes the files that the install reads, and a packa
 
 ## Consequences
 
-- An agent cannot add a dependency or repair a lock file. That needs its own pull request from somewhere else.
-- When the install fails, the lane stops before it uses the model. `unblock-pull-request` goes on without packages, because the lock file may be what it was called to repair, and lists the problem in its result.
+- An agent cannot add a dependency or let npm write the lock file, because it does not reach the registry. That needs a session or a pull request from somewhere else.
+- When the install fails, the lane stops before it uses the model. `unblock-pull-request` goes on without packages and lists the problem in its result, because the lock file may be why the pull request is blocked. There it can still edit by hand, for example settle a merge conflict or take back a wrong change in `package.json`. When npm would have to write the lock file, it answers `needs-session`.
 - A lock file that names a Git repository, another host or a private registry fails the install. So does a repository that tracks a link in a `node_modules` folder.
+- npm makes the `bin` files of a workspace executable and gives their first line an LF end. When that changes a tracked file, the install fails, names the file and restores it. The repository has to commit the file that way once.
 - A package that builds itself in an install script stays unbuilt.
 - Lock files in subfolders are not installed.
