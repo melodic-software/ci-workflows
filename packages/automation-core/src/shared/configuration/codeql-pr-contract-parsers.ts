@@ -5,7 +5,18 @@ import type {
 } from "#shared/kernel/index.ts";
 
 import type { Rejection } from "./types.ts";
-import { type FieldReaders, parseSection, readBoolean, readOneOf, readWhen } from "./validators.ts";
+import {
+  type FieldReader,
+  type FieldReaders,
+  NON_EMPTY_TEXT,
+  parseSection,
+  readBoolean,
+  readOneOf,
+  readShapedText,
+  readStringArray,
+  readWhen,
+  unknownKeyMessage,
+} from "./validators.ts";
 
 const VALID_CODEQL_LANGUAGES = new Set<CodeqlLanguage>([
   "actions",
@@ -66,40 +77,11 @@ function parseCodeqlLanguages(
   return languages;
 }
 
-function parseNonEmptyStringArray(
-  value: unknown,
-  fieldPath: string,
-  rejections: Rejection[],
-): readonly string[] | undefined {
-  if (!Array.isArray(value)) {
-    rejections.push({
-      path: fieldPath,
-      message: "Expected array of non-empty strings",
-      code: "invalid-string-array",
-    });
-    return undefined;
-  }
-  const items: string[] = [];
-  for (let i = 0; i < value.length; i += 1) {
-    const item = value[i];
-    if (typeof item !== "string" || item.length === 0) {
-      rejections.push({
-        path: `${fieldPath}[${i}]`,
-        message: "Expected non-empty string",
-        code: "invalid-string",
-      });
-      continue;
-    }
-    items.push(item);
-  }
-  return items;
-}
+const readTextList: FieldReader<readonly string[]> = (value, path, rejections) =>
+  readStringArray(value, path, rejections, { mayRepeat: true, item: NON_EMPTY_TEXT });
 
-const readNonEmptyString = readWhen(
-  (value): value is string => typeof value === "string" && value.length > 0,
-  "Expected non-empty string",
-  "invalid-string",
-);
+const readText: FieldReader<string> = (value, path, rejections) =>
+  readShapedText(value, path, NON_EMPTY_TEXT, rejections);
 
 const isCount = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= 0;
@@ -116,18 +98,18 @@ const CODEQL_READERS: FieldReaders<CodeqlChecksConfig> = {
 
 const PR_CONTRACT_READERS: FieldReaders<PrContractChecksConfig> = {
   draft: readOneOf(["allow", "refuse"]),
-  exemptAuthors: parseNonEmptyStringArray,
+  exemptAuthors: readTextList,
   enforceHoldLabel: readBoolean,
   allowForks: readBoolean,
-  holdLabel: readNonEmptyString,
+  holdLabel: readText,
   titleMode: readOneOf(["enforce", "off"]),
-  types: parseNonEmptyStringArray,
+  types: readTextList,
   requireScope: readBoolean,
-  doNotMergeLabel: readNonEmptyString,
-  linkageLabel: readNonEmptyString,
+  doNotMergeLabel: readText,
+  linkageLabel: readText,
   linkageMode: readOneOf(["advisory", "enforce", "off"]),
-  issueRefPattern: readNonEmptyString,
-  prTemplatePath: readNonEmptyString,
+  issueRefPattern: readText,
+  prTemplatePath: readText,
   rateLimitWaitSeconds: readWhen(
     (value): value is number => isCount(value) && value <= 3600,
     "Expected integer from 0 to 3600",
@@ -143,7 +125,7 @@ export const parseCodeqlChecksConfig = (
     raw,
     "checks.codeql",
     CODEQL_READERS,
-    (key) => `Unknown codeql property '${key}'`,
+    (key) => unknownKeyMessage("codeql property", key),
     rejections,
   );
 
@@ -155,6 +137,6 @@ export const parsePrContractChecksConfig = (
     raw,
     "checks.prContract",
     PR_CONTRACT_READERS,
-    (key) => `Unknown prContract property '${key}'`,
+    (key) => unknownKeyMessage("prContract property", key),
     rejections,
   );

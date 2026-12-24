@@ -75,7 +75,7 @@ test("partial conventions block keeps only specified fields and preserves raw re
 const INVALID_CASES: readonly (readonly [string, unknown, string])[] = [
   ["non-object conventions", true, "conventions"],
   ["unknown top-level conventions key", { unknownKey: "x" }, "conventions.unknownKey"],
-  ["empty standardsRepository", { standardsRepository: "" }, "conventions.standardsRepository"],
+  ["blank standardsRepository", { standardsRepository: " " }, "conventions.standardsRepository"],
   ["non-object sourceControl", { sourceControl: [] }, "conventions.sourceControl"],
   [
     "unknown sourceControl key",
@@ -90,12 +90,12 @@ const INVALID_CASES: readonly (readonly [string, unknown, string])[] = [
   [
     "duplicate worktreeRegenerableFolders",
     { sourceControl: { worktreeRegenerableFolders: ["dist", "dist"] } },
-    "conventions.sourceControl.worktreeRegenerableFolders",
+    "conventions.sourceControl.worktreeRegenerableFolders[1]",
   ],
   [
-    "empty contentScanExempt item",
-    { sourceControl: { contentScanExempt: [""] } },
-    "conventions.sourceControl.contentScanExempt",
+    "blank contentScanExempt item",
+    { sourceControl: { contentScanExempt: [" "] } },
+    "conventions.sourceControl.contentScanExempt[0]",
   ],
   [
     "non-boolean workspaceEnvironmentDown",
@@ -132,7 +132,7 @@ const INVALID_CASES: readonly (readonly [string, unknown, string])[] = [
   [
     "duplicate commentPolicy exclude",
     { commentPolicy: { exclude: ["a", "a"] } },
-    "conventions.commentPolicy.exclude",
+    "conventions.commentPolicy.exclude[1]",
   ],
   ["non-object ecosystems", { ecosystems: [] }, "conventions.ecosystems"],
   ["non-object ecosystem entry", { ecosystems: { node: "24" } }, "conventions.ecosystems.node"],

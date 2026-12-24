@@ -45,9 +45,9 @@ test("invalid enum, boolean, and integer fields keep their exact rejection text 
     }),
     [
       'checks.staticAnalysis.mode | Invalid static analysis mode: found "x". Fix: use one of auto, enforcing, advisory. Not a fix: deleting the setting, because the default then applies | invalid-enum',
-      "checks.runChecks.biome | Expected boolean value | invalid-boolean",
+      'checks.runChecks.biome | Expected true or false, found "x". Fix: write true or false without quotes. Not a fix: deleting the setting, because the default then applies | invalid-boolean',
       "checks.codeql.minRateLimitRemaining | Expected integer >= 0 | invalid-integer",
-      "checks.prContract.allowForks | Expected boolean value | invalid-boolean",
+      'checks.prContract.allowForks | Expected true or false, found "x". Fix: write true or false without quotes. Not a fix: deleting the setting, because the default then applies | invalid-boolean',
       'telemetry.sink | Invalid telemetry sink: found "x". Fix: use one of step-summary, jsonl-artifact, otlp-http. Not a fix: deleting the setting, because the default then applies | invalid-enum',
       'secrets.provider | Invalid secrets provider: found "x". Fix: use one of oidc-token-broker, vault-exec, custom-command, env. Not a fix: deleting the setting, because the default then applies | invalid-enum',
       'workTracking.provider | Invalid work tracking provider: found "x". Fix: use one of github-issues, linear, jira, azure-devops, custom. Not a fix: deleting the setting, because the default then applies | invalid-enum',
@@ -95,23 +95,23 @@ test("every checks setting takes the keys of the schema and rejects a value of a
           shellGlobs: [""],
         },
         codeql: { maxAgeDays: 0, bogus: 1 },
-        prContract: { linkageMode: "x", holdLabel: "", rateLimitWaitSeconds: 3601, bogus: 1 },
+        prContract: { linkageMode: "x", holdLabel: " ", rateLimitWaitSeconds: 3601, bogus: 1 },
       },
     }),
     [
-      "checks.runChecks.typos | Expected boolean value | invalid-boolean",
+      'checks.runChecks.typos | Expected true or false, found "x". Fix: write true or false without quotes. Not a fix: deleting the setting, because the default then applies | invalid-boolean',
       "checks.runChecks.ruff | Expected true or false. Fix: write the object under this tool's name in checks.staticAnalysis.tools, and delete this setting. Not a fix: false without its reason | invalid-boolean",
-      "checks.runChecks.ruffMode | Expected mode to be auto, enforcing, or advisory | invalid-enum",
+      'checks.runChecks.ruffMode | Invalid check mode: found "x". Fix: use one of auto, enforcing, advisory. Not a fix: deleting the setting, because the default then applies | invalid-enum',
       'checks.runChecks.commentLintScope | Expected "diff" or "repo" | invalid-enum',
       "checks.runChecks.typosPaths | Expected string | invalid-string",
       "checks.runChecks.commentLintMaxFindings | Expected a whole number of 0 or more. Fix: write the highest number of comment findings that a full run may have. Not a fix: raising it to pass new findings | invalid-integer",
       "checks.runChecks.shellGlobs | Expected string or array of distinct non-empty strings | invalid-string-or-array",
       "checks.codeql.maxAgeDays | Expected positive number | invalid-number",
-      "checks.codeql.bogus | Unknown codeql property 'bogus' | unknown-property",
+      'checks.codeql.bogus | Unknown codeql property "bogus". Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file | unknown-property',
       'checks.prContract.linkageMode | Expected "advisory" or "enforce" or "off" | invalid-enum',
-      "checks.prContract.holdLabel | Expected non-empty string | invalid-string",
+      'checks.prContract.holdLabel | Expected text that is not empty, found " ". Fix: write it in that form. Not a fix: deleting the setting, because the default then applies | invalid-string',
       "checks.prContract.rateLimitWaitSeconds | Expected integer from 0 to 3600 | invalid-integer",
-      "checks.prContract.bogus | Unknown prContract property 'bogus' | unknown-property",
+      'checks.prContract.bogus | Unknown prContract property "bogus". Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file | unknown-property',
     ],
   );
 });
@@ -185,7 +185,7 @@ test("capabilities keep every setting they are given, leave a missing value out,
     }),
     [
       "capabilities.explore | Expected capability to be an object | invalid-object",
-      "capabilities.run-checks.enabled | Expected boolean value | invalid-boolean",
+      'capabilities.run-checks.enabled | Expected true or false, found "false". Fix: write true or false without quotes. Not a fix: deleting the setting, because the default then applies | invalid-boolean',
     ],
   );
 });
@@ -231,7 +231,7 @@ test("values the schema forbids are rejected by name instead of falling back to 
   assert.deepEqual(
     rejectionsFor({
       checks: { customChecks: [{ id: "a", command: "b", mode: "enforce" }] },
-      secrets: { credentialModes: "oauth-secret" },
+      secrets: { credentialModes: { github: "oauth" }, envMapping: ["A"] },
       execution: { harnesses: ["claude-cod"], promptOverrides: { triage: 1 } },
       investigation: { enabled: "false" },
       implementation: { inlineRefine: true },
@@ -239,15 +239,19 @@ test("values the schema forbids are rejected by name instead of falling back to 
     }),
     [
       'checks.customChecks[0].mode | Invalid custom check mode: found "enforce". Fix: use one of advisory, enforcing. Not a fix: deleting the setting, because the default then applies | invalid-enum',
-      "secrets.credentialModes | Expected credentialModes to be an object | invalid-object",
+      'secrets.credentialModes.github | Invalid credential mode: found "oauth". Fix: use one of oauth-secret, local-session, metered-api-key, self-hosted-none. Not a fix: a placeholder, or deleting an entry that is in use | invalid-enum',
+      'secrets.envMapping | Expected names with their texts, found ["A"]. Fix: write it as {"name": "text"}. Not a fix: deleting the setting, because the default then applies | invalid-object',
       'execution.harnesses[0] | Invalid harness: found "claude-cod". Fix: use one of claude-code. Not a fix: deleting the setting, because the default then applies | invalid-enum',
       "execution.promptOverrides.triage | Expected text that is not empty, found 1. Fix: write it in that form. Not a fix: a placeholder, or deleting an entry that is in use | invalid-string",
-      "investigation.enabled | Expected boolean value | invalid-boolean",
+      'investigation.enabled | Expected true or false, found "false". Fix: write true or false without quotes. Not a fix: deleting the setting, because the default then applies | invalid-boolean',
       "implementation.inlineRefine | Expected inlineRefine to be an object, found true. Fix: write its settings in braces, as schemas/v1/automation.schema.json in melodic-software/ci-workflows names them. Not a fix: deleting it, because none of its settings then apply | invalid-object",
       'simplification.cadence.kind | Invalid cadence kind: found "x". Fix: use one of commit-count, merge-count, interval-hours. Not a fix: deleting the setting, because the default then applies | invalid-enum',
       'simplification.trigger | Invalid simplification trigger: found "x". Fix: use one of pre-review, post-merge-count, post-merge-interval. Not a fix: deleting the setting, because the default then applies | invalid-enum',
     ],
   );
+  assert.deepEqual(rejectionsFor({ secrets: { credentialModes: "oauth-secret" } }), [
+    "secrets.credentialModes | Expected credentialModes to be an object | invalid-object",
+  ]);
   assert.deepEqual(rejectionsFor({ simplification: { cadence: [] } }), [
     "simplification.cadence | Expected cadence to be an object | invalid-object",
   ]);

@@ -7,11 +7,14 @@ import type {
 import { parseCheckSwitch } from "./check-off-reason.ts";
 import type { Rejection } from "./types.ts";
 import {
+  DEFAULT_THEN_APPLIES,
+  type FieldReader,
   type FieldReaders,
   isNonBlankString,
   isPlainObject,
   parseSection,
   readBoolean,
+  readEnumValue,
   readOneOf,
   readWhen,
   STATIC_ANALYSIS_MODES,
@@ -20,10 +23,14 @@ import {
 
 export const WORKFLOW_POLICY_MODES = ["advisory", "enforcing"] as const;
 
-const readMode = readOneOf<StaticAnalysisMode>(
-  STATIC_ANALYSIS_MODES,
-  "Expected mode to be auto, enforcing, or advisory",
-);
+const MODE_SPEC = {
+  allowed: STATIC_ANALYSIS_MODES,
+  label: "check mode",
+  notAFix: DEFAULT_THEN_APPLIES,
+};
+
+const readMode: FieldReader<StaticAnalysisMode> = (value, path, rejections) =>
+  readEnumValue(value, path, MODE_SPEC, rejections);
 
 const readString = readWhen(
   (value) => typeof value === "string",

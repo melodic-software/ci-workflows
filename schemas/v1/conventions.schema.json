@@ -5,22 +5,22 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
-    "standardsRepository": { "type": "string", "minLength": 1 },
+    "standardsRepository": { "type": "string", "pattern": "\\S" },
     "sourceControl": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "subjectPattern": { "type": "string", "minLength": 1 },
-        "prTitlePattern": { "type": "string", "minLength": 1 },
+        "subjectPattern": { "type": "string", "pattern": "\\S" },
+        "prTitlePattern": { "type": "string", "pattern": "\\S" },
         "worktreeRegenerableFolders": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         },
         "contentScanExempt": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         },
         "workspaceEnvironmentDown": { "type": "boolean" }
       }
@@ -31,24 +31,24 @@
       "properties": {
         "posture": { "enum": ["explanatory", "necessary", "none"] },
         "lint": { "enum": ["off", "report", "block"] },
-        "keepList": { "type": "string", "minLength": 1 },
+        "keepList": { "type": "string", "pattern": "\\S" },
         "classCMaxLines": { "type": "integer", "minimum": 1 },
         "docScope": { "enum": ["all", "public", "none"] },
         "docMaxLines": { "type": "integer", "minimum": 1 },
         "allow": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         },
         "exclude": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         },
         "keepOpening": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         }
       }
     },

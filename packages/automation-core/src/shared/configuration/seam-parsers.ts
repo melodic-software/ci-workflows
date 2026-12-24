@@ -3,9 +3,11 @@ import type { AuthMode, Rejection, ResolvedAutomationConfig, SecretProvider } fr
 import {
   COMMAND_RULES,
   DEFAULT_THEN_APPLIES,
+  describeFound,
   ENTRY_IN_USE,
   isPlainObject,
   NON_EMPTY_TEXT,
+  readEnumValue,
   readOptionalBoolean,
   readOptionalEnumValue,
   readOptionalString,
@@ -63,12 +65,18 @@ const WORK_TRACKING_PROVIDERS: readonly ResolvedAutomationConfig["workTracking"]
   "custom",
 ];
 
-const AUTH_MODES = new Set<AuthMode>([
+const AUTH_MODES: readonly AuthMode[] = [
   "oauth-secret",
   "local-session",
   "metered-api-key",
   "self-hosted-none",
-]);
+];
+
+const AUTH_MODE_SPEC = {
+  allowed: AUTH_MODES,
+  label: "credential mode",
+  notAFix: ENTRY_IN_USE,
+};
 
 export function readStringMap(
   raw: unknown,
@@ -83,7 +91,7 @@ export function readStringMap(
   if (!isPlainObject(raw)) {
     rejections.push({
       path,
-      message: "Expected string map",
+      message: `Expected names with their texts, found ${describeFound(raw)}. Fix: write it as {"name": "text"}. Not a fix: ${DEFAULT_THEN_APPLIES}`,
       code: "invalid-object",
     });
     return fallback;
@@ -125,15 +133,13 @@ export function parseSecretsSeam(
   };
   if (isPlainObject(raw.credentialModes)) {
     for (const [key, value] of Object.entries(raw.credentialModes)) {
-      if (typeof value === "string" && AUTH_MODES.has(value as AuthMode)) {
-        credentialModes[key] = value as AuthMode;
-      } else {
-        rejections.push({
-          path: `secrets.credentialModes.${key}`,
-          message: "Invalid AuthMode",
-          code: "invalid-enum",
-        });
-      }
+      const mode = readEnumValue(
+        value,
+        `secrets.credentialModes.${key}`,
+        AUTH_MODE_SPEC,
+        rejections,
+      );
+      if (mode !== undefined) credentialModes[key] = mode;
     }
   } else if (raw.credentialModes !== undefined) {
     rejections.push({
