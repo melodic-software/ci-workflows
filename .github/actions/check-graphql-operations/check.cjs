@@ -27,6 +27,7 @@ const QUERY_FILE = /\bquery=@/;
 const COMMENT = /^\s*(?:#|\/\/|\*)/;
 const CONSTANT = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*/g;
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
+const PY_WORD = /\w+/y;
 const PY_PREFIX = /^(?:[rRuUbB]|[fFtT][rR]?|[rR][fFtTbB]|[bB][rR])$/;
 const PY_ASSIGNMENT = /[ \t]*=(?!=)[ \t]*/y;
 const PY_NUMBER = /(-?\d+(?:\.\d+)?)[ \t]*(?:#.*)?(?:\r?\n|$)/y;
@@ -42,6 +43,11 @@ const UNREADABLE_FIX =
 const ROW_FORMAT =
   "Write the row as `<file> <count> <reason>` or `exclude <path prefix> <reason>`.";
 const SELECTION = "__typename";
+const OPTION_FLAGS = new Map([
+  ["--root", "root"],
+  ["--schema", "schema"],
+  ["--allowlist", "allowlist"],
+]);
 
 const GIT_ENV = {
   ...process.env,
@@ -99,6 +105,11 @@ function groupLength(text, i, open, close) {
   return text.length - i;
 }
 
+function bracketStep(c) {
+  if ("([{".includes(c)) return 1;
+  return ")]}".includes(c) ? -1 : 0;
+}
+
 function substitutionLength(text, i, shell, quote) {
   const next = text[i + 1];
   if (text.startsWith("{{", i + 1)) return 1 + groupLength(text, i + 1, "{", "}");
@@ -112,17 +123,15 @@ function substitutionLength(text, i, shell, quote) {
   return name ? 1 + name[0].length : 0;
 }
 
+function openBrackets(code) {
+  const count = (bracket) => code.split(bracket).length - 1;
+  return { parens: count("(") - count(")"), braces: count("{") - count("}") };
+}
+
 function placeholder(out, scope, after = "") {
   if ((out.match(/(?<!\\)"/g) ?? []).length % 2 === 1) return PLACEHOLDER;
   const code = out.replace(/"(?:[^"\\]|\\.)*"/g, '""');
-  let parens = 0;
-  let braces = 0;
-  for (const c of code) {
-    if (c === "(") parens += 1;
-    else if (c === ")") parens -= 1;
-    else if (c === "{") braces += 1;
-    else if (c === "}") braces -= 1;
-  }
+  const { parens, braces } = openBrackets(code);
   scope.complete = false;
   if (parens > 0) return /[:[=]\s*$/.test(code) ? ` "${PLACEHOLDER}" ` : " ";
   if (braces > 0) {
@@ -188,6 +197,15 @@ function substitute(out, expression, scope, after) {
   return interpolate(out, inner ?? "", scope, after);
 }
 
+function escapedCharacter(text, i) {
+  return text[i + 1] === "n" ? "\n" : text[i + 1];
+}
+
+function escapeAt(text, i, raw) {
+  if (raw) return text.startsWith("'\\''", i) ? { value: "'", length: 4 } : null;
+  return text[i] === "\\" ? { value: escapedCharacter(text, i), length: 2 } : null;
+}
+
 function readLiteral(text, start, scope, prefix = "") {
   const quote = text[start];
   const raw = quote === "'" && scope.shell;
@@ -196,24 +214,15 @@ function readLiteral(text, start, scope, prefix = "") {
   while (i < text.length) {
     const c = text[i];
     const length = c === "$" ? substitutionLength(text, i, scope.shell, quote) : 0;
+    const escaped = escapeAt(text, i, raw);
     if (length > 0) {
-      out += substitute(
-        out,
-        text.slice(i, i + length),
-        scope,
-        text.slice(i + length, i + length + 64),
-      );
-      i += length;
-    } else if (raw && c === "'") {
-      if (!text.startsWith("'\\''", i)) {
-        return { body: out.slice(prefix.length), end: i + 1 };
-      }
-      out += "'";
-      i += 4;
-    } else if (!raw && c === "\\") {
-      out += text[i + 1] === "n" ? "\n" : text[i + 1];
-      i += 2;
-    } else if (!raw && c === quote) {
+      const end = i + length;
+      out += substitute(out, text.slice(i, end), scope, text.slice(end, end + 64));
+      i = end;
+    } else if (escaped) {
+      out += escaped.value;
+      i += escaped.length;
+    } else if (c === quote) {
       return { body: out.slice(prefix.length), end: i + 1 };
     } else {
       out += c;
@@ -223,22 +232,21 @@ function readLiteral(text, start, scope, prefix = "") {
   return null;
 }
 
+function literalEnd(text, start) {
+  return readLiteral(text, start, { shell: false, values: new Map() })?.end ?? text.length;
+}
+
 function expressionLength(text, i) {
   let depth = 0;
   let j = i;
   while (j < text.length) {
     const c = text[j];
     if (/[`'"]/.test(c)) {
-      const literal = readLiteral(text, j, { shell: false, values: new Map() });
-      if (!literal) return text.length - i;
-      j = literal.end;
+      j = literalEnd(text, j);
       continue;
     }
-    if ("([{".includes(c)) depth += 1;
-    else if (")]}".includes(c)) {
-      if (depth === 0) break;
-      depth -= 1;
-    } else if (depth === 0 && /[+;,]/.test(c)) break;
+    if (depth === 0 && /[)\]}+;,]/.test(c)) break;
+    depth += bracketStep(c);
     j += 1;
   }
   return j - i;
@@ -282,30 +290,36 @@ function fieldLength(text, i) {
   return text.length - i;
 }
 
+function pythonStepLength(text, i, formatted) {
+  const c = text[i];
+  if (c === "\\") return 2;
+  if (!formatted || !/[{}]/.test(c)) return 1;
+  if (text[i + 1] === c) return 2;
+  return c === "{" ? fieldLength(text, i) : 1;
+}
+
+function pythonBodyEnd(text, start, delimiter, formatted) {
+  const oneLine = delimiter.length === 1;
+  let i = start;
+  while (i < text.length && !text.startsWith(delimiter, i)) {
+    if (oneLine && text[i] === "\n") break;
+    i += pythonStepLength(text, i, formatted);
+  }
+  return Math.min(i, text.length);
+}
+
 function pythonLiteral(text, q, prefix) {
   const quote = text[q];
-  const triple = text.startsWith(quote.repeat(3), q);
-  const bodyStart = q + (triple ? 3 : 1);
+  const tripled = quote.repeat(3);
+  const delimiter = text.startsWith(tripled, q) ? tripled : quote;
+  const bodyStart = q + delimiter.length;
   const formatted = /[fFtT]/.test(prefix);
-  let i = bodyStart;
-  let closing = 0;
-  while (i < text.length) {
-    const c = text[i];
-    if (c === "\\") i += 2;
-    else if (formatted && (c === "{" || c === "}") && text[i + 1] === c) {
-      i += 2;
-    } else if (formatted && c === "{") i += fieldLength(text, i);
-    else if (triple ? text.startsWith(quote.repeat(3), i) : c === quote) {
-      closing = triple ? 3 : 1;
-      break;
-    } else if (!triple && c === "\n") break;
-    else i += 1;
-  }
+  const bodyEnd = pythonBodyEnd(text, bodyStart, delimiter, formatted);
   return {
     open: bodyStart - 1,
     bodyStart,
-    bodyEnd: Math.min(i, text.length),
-    end: Math.min(i, text.length) + closing,
+    bodyEnd,
+    end: text.startsWith(delimiter, bodyEnd) ? bodyEnd + delimiter.length : bodyEnd,
     raw: /[rR]/.test(prefix),
     formatted,
     continues: false,
@@ -313,55 +327,60 @@ function pythonLiteral(text, q, prefix) {
   };
 }
 
+function pythonTokenAt(text, i) {
+  const c = text[i];
+  if (c === "#") {
+    const end = text.indexOf("\n", i);
+    return { kind: "space", end: end < 0 ? text.length : end };
+  }
+  if (text.startsWith("\\\n", i)) return { kind: "space", end: i + 2 };
+  if (c === "\n") return { kind: "newline", end: i + 1 };
+  if (/\s/.test(c)) return { kind: "space", end: i + 1 };
+  const name = matchAt(PY_WORD, text, i)?.[0] ?? "";
+  const after = i + name.length;
+  if (/["']/.test(text[after]) && (!name || PY_PREFIX.test(name))) {
+    const literal = pythonLiteral(text, after, name);
+    return { kind: "literal", literal, end: literal.end };
+  }
+  return { kind: "code", name, end: Math.max(after, i + 1) };
+}
+
+function addPythonConstant(constants, text, { name, end }) {
+  if (!/^[A-Za-z_]/.test(name) || constants.has(name)) return;
+  const assignment = matchAt(PY_ASSIGNMENT, text, end);
+  if (assignment) constants.set(name, end + assignment[0].length);
+}
+
+function joinLiterals(previous, literal) {
+  if (!previous) return;
+  previous.next = literal;
+  literal.continues = true;
+}
+
 function pythonTokens(text) {
   const literals = new Map();
   const constants = new Map();
-  const word = /\w+/y;
   let depth = 0;
   let previous = null;
   let lineStart = true;
   let i = 0;
   while (i < text.length) {
-    const c = text[i];
-    if (c === "#") {
-      const end = text.indexOf("\n", i);
-      i = end < 0 ? text.length : end;
-    } else if (c === "\\" && text[i + 1] === "\n") {
-      i += 2;
-    } else if (c === "\n") {
-      if (depth === 0) {
-        previous = null;
-        lineStart = true;
-      }
-      i += 1;
-    } else if (/\s/.test(c)) {
-      i += 1;
-    } else {
-      const name = matchAt(word, text, i)?.[0] ?? "";
-      const after = i + name.length;
-      const quoted = text[after] === '"' || text[after] === "'";
-      if (quoted && (!name || PY_PREFIX.test(name))) {
-        const literal = pythonLiteral(text, after, name);
-        literals.set(literal.open, literal);
-        if (previous) {
-          previous.next = literal;
-          literal.continues = true;
-        }
-        previous = literal;
-        i = literal.end;
-      } else {
-        const value =
-          lineStart && /^[A-Za-z_]/.test(name) ? matchAt(PY_ASSIGNMENT, text, after) : null;
-        if (value && !constants.has(name)) {
-          constants.set(name, value.index + value[0].length);
-        }
-        if ("([{".includes(c)) depth += 1;
-        else if (")]}".includes(c)) depth = Math.max(0, depth - 1);
-        previous = null;
-        i += Math.max(name.length, 1);
-      }
+    const token = pythonTokenAt(text, i);
+    if (token.kind === "newline" && depth === 0) {
+      previous = null;
+      lineStart = true;
+    } else if (token.kind === "literal") {
+      literals.set(token.literal.open, token.literal);
+      joinLiterals(previous, token.literal);
+      previous = token.literal;
+      lineStart = false;
+    } else if (token.kind === "code") {
+      if (lineStart) addPythonConstant(constants, text, token);
+      depth = Math.max(0, depth + bracketStep(text[i]));
+      previous = null;
       lineStart = false;
     }
+    i = token.end;
   }
   return { literals, constants };
 }
@@ -377,29 +396,28 @@ function readPythonChain(text, open, scope) {
   }
 }
 
+function textAfterField(text, { bodyEnd, next }, end) {
+  const continuation = next ? text.slice(next.bodyStart, next.bodyEnd) : "";
+  return (text.slice(end, bodyEnd) + continuation).slice(0, 64);
+}
+
 function readPythonLiteral(text, literal, scope, prefix) {
   let out = prefix;
   let i = literal.bodyStart;
   while (i < literal.bodyEnd) {
     const c = text[i];
+    const doubled = literal.formatted && /[{}]/.test(c) && text[i + 1] === c;
     if (c === "\\" && !literal.raw) {
-      out += text[i + 1] === "n" ? "\n" : text[i + 1];
+      out += escapedCharacter(text, i);
       i += 2;
-    } else if (literal.formatted && (c === "{" || c === "}") && text[i + 1] === c) {
-      out += c;
-      i += 2;
-    } else if (literal.formatted && c === "{") {
+    } else if (literal.formatted && c === "{" && !doubled) {
       const end = i + fieldLength(text, i);
       const expression = text.slice(i + 1, end - 1).trim();
-      const { next } = literal;
-      const after = (
-        text.slice(end, literal.bodyEnd) + (next ? text.slice(next.bodyStart, next.bodyEnd) : "")
-      ).slice(0, 64);
-      out += interpolate(out, expression, scope, after);
+      out += interpolate(out, expression, scope, textAfterField(text, literal, end));
       i = end;
     } else {
       out += c;
-      i += 1;
+      i += doubled ? 2 : 1;
     }
   }
   return out.slice(prefix.length);
@@ -540,63 +558,79 @@ function countFailure(file, have, want) {
   return `${file}: ${have} sites cannot be checked, the allowlist lists ${want}. ${fix}`;
 }
 
-function check({ root, paths, schema, allowlist = "" }) {
-  const listed = readAllowlist(allowlist);
-  const failures = [...listed.errors];
-  const diagnostics = [];
-  const excluded = [...listed.excluded.keys()];
-  const all = trackedSources(root, paths);
-  for (const [prefix, reason] of listed.excluded) {
-    if (!all.some((file) => file.startsWith(prefix))) {
-      failures.push(
-        `allowlist excludes ${prefix} (${reason}), which matches no tracked source. Remove the row, or correct the prefix if the files moved.`,
-      );
-    }
-  }
-  const found = new Map();
-  let validated = 0;
-  let unparsed = 0;
-  let senders = 0;
-  for (const file of all) {
-    if (excluded.some((prefix) => file.startsWith(prefix))) continue;
-    if (!fs.lstatSync(path.join(root, file), { throwIfNoEntry: false })?.isFile()) {
-      continue;
-    }
-    const entry = extract(schema, file, fs.readFileSync(path.join(root, file), "utf8"));
-    const checked = entry.operations.map((operation) => ({
-      ...operation,
-      ...problems(schema, operation),
-    }));
-    const syntax = checked.filter((operation) => operation.syntax);
-    const gap = Math.max(0, entry.callSites - entry.operations.length);
-    diagnostics.push(
-      ...syntax.map((operation) => `${file}:${operation.line}: ${operation.syntax}`),
+function isRegularFile(file) {
+  return fs.lstatSync(file, { throwIfNoEntry: false })?.isFile() ?? false;
+}
+
+function checkFile(schema, root, file) {
+  const entry = extract(schema, file, fs.readFileSync(path.join(root, file), "utf8"));
+  const checked = entry.operations.map((operation) => ({
+    ...operation,
+    ...problems(schema, operation),
+  }));
+  const unparsed = checked.filter((operation) => operation.syntax);
+  const gap = Math.max(0, entry.callSites - entry.operations.length);
+  return {
+    file,
+    validated: checked.length - unparsed.length,
+    unparsed: unparsed.length,
+    unreadable: unparsed.length + entry.unsupported.length + gap,
+    diagnostics: [
+      ...unparsed.map((operation) => `${file}:${operation.line}: ${operation.syntax}`),
       ...entry.unsupported,
       ...(gap
         ? [`${file}: ${entry.callSites} request sites, ${entry.operations.length} operations`]
         : []),
+    ],
+    failures: checked.flatMap((operation) =>
+      operation.errors.map((message) => `${file}:${operation.line}: ${message} ${OPERATION_FIX}`),
+    ),
+  };
+}
+
+function excludeFailures(excluded, files) {
+  return [...excluded]
+    .filter(([prefix]) => !files.some((file) => file.startsWith(prefix)))
+    .map(
+      ([prefix, reason]) =>
+        `allowlist excludes ${prefix} (${reason}), which matches no tracked source. Remove the row, or correct the prefix if the files moved.`,
     );
-    const count = syntax.length + entry.unsupported.length + gap;
-    if (count > 0) found.set(file, count);
-    for (const operation of checked) {
-      for (const message of operation.errors) {
-        failures.push(`${file}:${operation.line}: ${message} ${OPERATION_FIX}`);
-      }
-    }
-    validated += checked.length - syntax.length;
-    unparsed += syntax.length;
-    if (checked.length > 0) senders += 1;
-  }
-  for (const file of new Set([...found.keys(), ...listed.counts.keys()])) {
-    const have = found.get(file) ?? 0;
-    const want = listed.counts.get(file) ?? 0;
-    if (have !== want) {
-      failures.push(countFailure(file, have, want));
-    }
-  }
-  diagnostics.push(
-    `${validated} operations validated, ${unparsed} unparsed, across ${senders} files`,
+}
+
+function countFailures(reports, counts) {
+  const found = new Map(
+    reports
+      .filter(({ unreadable }) => unreadable > 0)
+      .map((report) => [report.file, report.unreadable]),
   );
+  return [...new Set([...found.keys(), ...counts.keys()])]
+    .map((file) => ({ file, have: found.get(file) ?? 0, want: counts.get(file) ?? 0 }))
+    .filter(({ have, want }) => have !== want)
+    .map(({ file, have, want }) => countFailure(file, have, want));
+}
+
+function check({ root, paths, schema, allowlist = "" }) {
+  const listed = readAllowlist(allowlist);
+  const all = trackedSources(root, paths);
+  const excluded = [...listed.excluded.keys()];
+  const reports = all
+    .filter((file) => !excluded.some((prefix) => file.startsWith(prefix)))
+    .filter((file) => isRegularFile(path.join(root, file)))
+    .map((file) => checkFile(schema, root, file));
+  const total = (count) => reports.reduce((sum, report) => sum + count(report), 0);
+  const validated = total((report) => report.validated);
+  const unparsed = total((report) => report.unparsed);
+  const senders = reports.filter((report) => report.validated + report.unparsed > 0).length;
+  const failures = [
+    ...listed.errors,
+    ...excludeFailures(listed.excluded, all),
+    ...reports.flatMap((report) => report.failures),
+    ...countFailures(reports, listed.counts),
+  ];
+  const diagnostics = [
+    ...reports.flatMap((report) => report.diagnostics),
+    `${validated} operations validated, ${unparsed} unparsed, across ${senders} files`,
+  ];
   // https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands
   const oneLine = (line) => line.replace(/\r?\n|\r/g, "\\n");
   return {
@@ -607,19 +641,22 @@ function check({ root, paths, schema, allowlist = "" }) {
 
 const printLine = (line) => process.stdout.write(`${line}\n`);
 
-function main(argv) {
+function readOptions(argv) {
   const options = { root: ".", schema: SCHEMA, allowlist: "", paths: [] };
   for (let i = 0; i < argv.length; i += 1) {
-    const flag = argv[i];
-    if (flag === "--root") options.root = argv[++i];
-    else if (flag === "--schema") options.schema = argv[++i];
-    else if (flag === "--allowlist") options.allowlist = argv[++i];
-    else options.paths.push(flag);
+    const option = OPTION_FLAGS.get(argv[i]);
+    if (option) options[option] = argv[++i];
+    else options.paths.push(argv[i]);
   }
   if (options.paths.length === 0) options.paths.push(".github");
+  return options;
+}
+
+function main(argv) {
+  const options = readOptions(argv);
   const root = path.resolve(options.root);
   const file = options.allowlist && path.resolve(root, options.allowlist);
-  if (file && !fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) {
+  if (file && !isRegularFile(file)) {
     printLine(
       `::error::allowlist ${options.allowlist} is not a regular file. Commit the list at that path as a file, or correct the \`allowlist\` input. A symlink is not a fix.`,
     );
