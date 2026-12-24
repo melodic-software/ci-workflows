@@ -24,6 +24,7 @@ import {
   statFileMeta,
 } from "./diff-summary.ts";
 import { buildTier3Partitions } from "./diff-tier3.ts";
+import { findUnseenFiles, type UnseenDiffFile } from "./diff-unseen.ts";
 
 export const TIER1_MAX_BYTES = 150 * BYTES_PER_KB;
 export const TIER1_MAX_FILES = 30;
@@ -79,6 +80,8 @@ export interface PartitionPrDiffResult {
   readonly partitions: readonly FinalizedPartition[];
   readonly dedupedSummary: DedupedSummary;
   readonly riskInputFiles: readonly DiffRiskInputFile[];
+  /** Changed files that no partition shows in full. */
+  readonly unseenFiles: readonly UnseenDiffFile[];
   readonly summary: PartitionPrDiffSummary;
 }
 
@@ -95,13 +98,7 @@ function collectClassifiedFiles(
       ? (patchesByPath.get(p) ?? "")
       : ((patchesByPath as Readonly<Record<string, string>>)[p] ?? "");
 
-  const deduped = new Map<
-    string,
-    ClassifiedDiffFile & {
-      readonly oldBlob?: string | undefined;
-      readonly newBlob?: string | undefined;
-    }
-  >();
+  const deduped = new Map<string, ClassifiedDiffFile>();
   for (const raw of files) {
     if (!raw?.filename || deduped.has(raw.filename)) continue;
     const classified = classifyDiffFile(raw);
@@ -208,7 +205,7 @@ function buildPlanResponse(params: {
   readonly partitions: readonly FinalizedPartition[];
   readonly dedupedSummary: DedupedSummary;
   readonly riskInputFiles: readonly DiffRiskInputFile[];
-  readonly totalFiles: number;
+  readonly allFiles: readonly ClassifiedDiffFile[];
   readonly reviewableFiles: number;
   readonly totalReviewableBytes: number;
 }): PartitionPrDiffResult {
@@ -218,8 +215,9 @@ function buildPlanResponse(params: {
     partitions: params.partitions,
     dedupedSummary: params.dedupedSummary,
     riskInputFiles: params.riskInputFiles,
+    unseenFiles: findUnseenFiles(params.allFiles, params.partitions),
     summary: Object.freeze({
-      totalFiles: params.totalFiles,
+      totalFiles: params.allFiles.length,
       reviewableFiles: params.reviewableFiles,
       totalReviewableBytes: params.totalReviewableBytes,
       partitionCount: params.partitions.length,
@@ -278,7 +276,7 @@ export function partitionPrDiff({
   const base = {
     dedupedSummary,
     riskInputFiles,
-    totalFiles: allFiles.length,
+    allFiles,
     reviewableFiles: reviewable.length,
     totalReviewableBytes,
   };

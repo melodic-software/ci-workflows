@@ -4,6 +4,8 @@ export interface PatchChunk {
   readonly text: string;
   readonly partIndex: number;
   readonly partTotal: number;
+  /** Whether the text lacks a part of the patch. */
+  readonly truncated: boolean;
   readonly lineStart: number | null;
   readonly lineEnd: number | null;
 }
@@ -25,6 +27,7 @@ interface MutableHunkBucket {
   oldCount: number;
   newCount: number;
   bytes: number;
+  truncated: boolean;
 }
 
 function parseHunkHeader(line: string): ParsedHunkHeader | null {
@@ -76,6 +79,7 @@ function newBucket(cursors: {
     oldCount: 0,
     newCount: 0,
     bytes: 0,
+    truncated: false,
   };
 }
 
@@ -85,6 +89,7 @@ function splitOversizedHunk(
   maxBytes: number,
 ): readonly {
   readonly text: string;
+  readonly truncated: boolean;
   readonly lineStart: number;
   readonly lineEnd: number;
 }[] {
@@ -110,6 +115,7 @@ function splitOversizedHunk(
     }
     active.lines.push(rawLine);
     active.bytes += lineBytes;
+    active.truncated ||= rawLine !== hunkLines[i];
     advanceBucketCursors(active, rawLine, cursors);
   }
   if (active.lines.length > 0) buckets.push(active);
@@ -117,6 +123,7 @@ function splitOversizedHunk(
     return [
       {
         text: `${fileHeader}${hunkLines.join("\n")}\n`,
+        truncated: false,
         lineStart: cursors.newCursor,
         lineEnd: cursors.newCursor,
       },
@@ -126,6 +133,7 @@ function splitOversizedHunk(
     const hunkLine = `@@ -${bucket.oldStart},${bucket.oldCount} +${bucket.newStart},${bucket.newCount} @@${suffix} [cut ${idx + 1}/${buckets.length}]`;
     return {
       text: `${fileHeader}${hunkLine}\n${bucket.lines.join("\n")}\n`,
+      truncated: bucket.truncated,
       lineStart: bucket.newStart,
       lineEnd: bucket.newStart + Math.max(0, bucket.newCount - 1),
     };
@@ -166,6 +174,7 @@ function packHunksIntoBoundedPieces(
 ) {
   const rawPieces: {
     text: string;
+    truncated: boolean;
     lineStart: number | null;
     lineEnd: number | null;
   }[] = [];
@@ -179,6 +188,7 @@ function packHunksIntoBoundedPieces(
     if (buffered.length === 0) return;
     rawPieces.push({
       text: `${fileHeader}${buffered.join("\n")}\n`,
+      truncated: false,
       lineStart: startLine,
       lineEnd: endLine,
     });
@@ -218,6 +228,7 @@ export function splitPatchIntoLineBoundedChunks(
         text: normalized,
         partIndex: 1,
         partTotal: 1,
+        truncated: false,
         lineStart: null,
         lineEnd: null,
       }),
@@ -233,6 +244,7 @@ export function splitPatchIntoLineBoundedChunks(
         text: `${bounded}\n`,
         partIndex: 1,
         partTotal: 1,
+        truncated: true,
         lineStart: null,
         lineEnd: null,
       }),
@@ -252,6 +264,7 @@ export function splitPatchIntoLineBoundedChunks(
         text: piece.text,
         partIndex: idx + 1,
         partTotal: total,
+        truncated: piece.truncated,
         lineStart: piece.lineStart,
         lineEnd: piece.lineEnd,
       }),

@@ -174,6 +174,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
     tier: 1,
     coverage_mode: "full",
     partition_count: 1,
+    unseen_files: [],
     partitions: [
       {
         id: "01",
@@ -909,6 +910,7 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
     head_sha: priorHead,
     origin_security_reviewed_sha: priorHead,
     policy_digest: first.outputs["policy-digest"],
+    unseen_files: [],
     round: 3,
     merge_risk_tier: "low",
     code_review: snapshot,

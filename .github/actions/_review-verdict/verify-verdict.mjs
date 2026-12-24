@@ -218,7 +218,7 @@ function readPassFileVerdict({
         prNumber,
         headSha,
         baseRef: options.baseRef,
-        onlyClean: options.isDependabot,
+        isDependabot: options.isDependabot,
       })
     : "it has no review file";
   if (refusal) {
@@ -823,8 +823,9 @@ const markReadFailures = (gh) => ({
 /**
  * Prove a passing review of this exact commit against the default branch from the review file
  * of the newest run that reviewed it, hand-started ones included. Return the reason when there is no proof, or an empty string. Comments and
- * check names do not count. A failed read throws. With `isDependabot`, a review that Dependabot's
- * push started counts too, and only passes without a finding count.
+ * check names do not count, and a change that no reviewer was shown in full is not proven. A failed
+ * read throws. With `isDependabot`, a review that Dependabot's push started counts too, only passes
+ * without a finding count, and such a change is accepted.
  */
 export function proveReviewed({ gh, repository, pull, baseRef, trustedActorsFile, isDependabot }) {
   const options = parseOptions(

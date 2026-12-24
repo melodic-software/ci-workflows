@@ -87,6 +87,10 @@ test("a file that waits for the owner wins over one a session may merge", async 
 for (const [name, group] of [
   [".github/merge-paths.json", "owner"],
   ["docs/review/policy.md", "owner"],
+  ["REVIEW.md", "owner"],
+  ["review-policy.md", "owner"],
+  ["src/a/REVIEW-POLICY.md", "owner"],
+  [".github/CODEOWNERS", "owner"],
   [".github/version-bump/policy.yaml", "session"],
   [".github/workflows/on-pull-request-review.yml", "session"],
   [".github/workflows/pr-check-contract.yml", "session"],
@@ -98,6 +102,28 @@ for (const [name, group] of [
     assert.deepEqual(await listed([file(name)]), expected);
   });
 }
+
+test("every edit of a review rule that the review itself reports waits for the owner", async () => {
+  const { detectPolicySelfEdit } = await import(
+    "../../../packages/automation-core/src/capabilities/policy-cascade/index.ts"
+  );
+  for (const name of [
+    "docs/review/a/b.md",
+    "standards/review/a.md",
+    "REVIEW.md",
+    "REVIEW-POLICY.md",
+    "a/REVIEW-POLICY.md",
+    "CODEOWNERS",
+    ".github/CODEOWNERS",
+    "docs/CODEOWNERS",
+  ]) {
+    assert.equal(detectPolicySelfEdit([name]).policySelfEdit, true, name);
+    assert.deepEqual(await listed([file(name)], { fullName: "acme/app" }), {
+      path: name,
+      group: "owner",
+    });
+  }
+});
 
 test("no repository repeats a path that holds everywhere", () => {
   const shared = Object.values(RULES.everyRepository).flat();
@@ -129,7 +155,36 @@ for (const [label, before, after, held] of [
     review(true, { checks: { prContract: { enforceHoldLabel: false } } }),
     true,
   ],
-  ["another check setting", review(true), review(true, { checks: { tools: ["typos"] } }), false],
+  [
+    "another check setting",
+    review(true),
+    review(true, { checks: { runChecks: { typos: false } } }),
+    false,
+  ],
+  [
+    "a switched-off secret scan",
+    review(true),
+    review(true, { checks: { runChecks: { gitleaks: false } } }),
+    true,
+  ],
+  [
+    "a workflow scan that only warns",
+    review(true),
+    review(true, { checks: { staticAnalysis: { tools: { zizmor: { mode: "advisory" } } } } }),
+    true,
+  ],
+  [
+    "a list of tools without the vulnerability scan",
+    review(true, { checks: { tools: ["osv-scanner", "typos"] } }),
+    review(true, { checks: { tools: ["typos"] } }),
+    true,
+  ],
+  [
+    "another analysis setting",
+    review(true),
+    review(true, { checks: { staticAnalysis: { tools: { biome: { mode: "auto" } } } } }),
+    false,
+  ],
   ["another layout", review(true), `${review(true)}\n`, false],
 ]) {
   test(`${label} in automation.json ${held ? "waits for the owner" : "does not hold"}`, async () => {
@@ -169,6 +224,7 @@ test("both places of the settings file wait for the owner when a review is switc
 for (const [label, before, after, held] of [
   ["uses", "", "jobs:\n  a:\n    environment: production\n", true],
   ["used", "jobs:\n  a:\n    environment:\n      name: x\n", "", true],
+  ["hides", "", 'jobs:\n  a:\n    "environ\\u006dent": production\n', true],
   ["does not use", "", "jobs:\n  a:\n    runs-on: x\n", false],
 ]) {
   test(`a workflow that ${label} an environment ${held ? "is held" : "is not held"}`, async () => {

@@ -229,6 +229,7 @@ async function reviewAfter({ files = {}, run = {}, eventName }) {
     origin_security_reviewed_sha: first,
     merge_risk_tier: "low",
     policy_digest: outputs["policy-digest"],
+    unseen_files: [],
     code_review: snapshot,
     security_review: snapshot,
   };
@@ -499,6 +500,9 @@ function loseEarlierVersion({ cwd, git, heads }) {
 
 const [EDIT, NEXT_EDIT, LAST_EDIT] = edits(["src/app.ts"]);
 const NEW = { "src/new.ts": `${GUARD}more\n` };
+const unseen = (name, reason) => `no reviewer was shown all of '${name}' (${reason})`;
+const LOGO = unseen("logo.png", "generated and media files are left out");
+const BINARY = unseen("src/text.ts", "git treats it as binary");
 const LARGE_PARTS = edits(["src/a.ts", "src/b.ts", "zed/lib.ts"], BIG);
 for (const [label, pushes, options] of [
   [
@@ -545,6 +549,7 @@ for (const [label, pushes, options] of [
   [
     "include a file that no part lists",
     [EDIT, { ...NEXT_EDIT, "logo.png": "picture\n" }, LAST_EDIT],
+    { refusals: ["", LOGO, LOGO] },
   ],
   [
     "edit a file that was binary until now",
@@ -553,11 +558,16 @@ for (const [label, pushes, options] of [
       { ...NEXT_EDIT, "src/text.ts": `text\n${GUARD}` },
       LAST_EDIT,
     ],
+    { refusals: [BINARY, "", ""] },
   ],
 ]) {
   test(`when the changes since the earlier review ${label}, the review covers the whole change`, async () => {
-    const reviews = await reviewPushes([{}, options ?? {}, {}], pushes);
-    assert.deepEqual(reviews, [FULL, FULL, FOLLOWING]);
+    const { refusals = ["", "", ""], ...second } = options ?? {};
+    const reviews = await reviewPushes([{}, second, {}], pushes);
+    assert.deepEqual(
+      reviews,
+      [FULL, FULL, FOLLOWING].map((review, index) => ({ ...review, refusal: refusals[index] })),
+    );
   });
 }
 
@@ -574,4 +584,104 @@ test("a follow-up review sees each file that changed since the earlier review", 
   assert.match(delta, /^-src\/app\.ts 2\n\+src\/app\.ts 3$/mu);
   assert.match(delta, /^--- a\/src\/guard\.ts\n\+\+\+ \/dev\/null$/mu);
   assert.match(delta, /^\+lib$/mu);
+});
+
+const LONG_LINE = { "src/long.ts": `${"x".repeat(160 * 1024)}\n` };
+const CUT = unseen("src/long.ts", "a line is too long and was cut");
+for (const [label, files, name, reason] of [
+  ["a source file with a NUL byte", { "src/a.ts": "a\0\n" }, "src/a.ts", "git treats it as binary"],
+  [
+    "a file that .gitattributes calls binary",
+    { ".gitattributes": "a.ts binary\n", "src/a.ts": "a\n" },
+    "src/a.ts",
+    "git treats it as binary",
+  ],
+  [
+    "a file without a diff by .gitattributes",
+    { ".gitattributes": "a.ts -diff\n", "src/a.ts": "a\n" },
+    "src/a.ts",
+    "git treats it as binary",
+  ],
+  ["a line that is cut", LONG_LINE, "src/long.ts", "a line is too long and was cut"],
+  [
+    "a lock file",
+    { "package-lock.json": "{}\n" },
+    "package-lock.json",
+    "generated and media files are left out",
+  ],
+]) {
+  test(`${label} passes both reviews, but is no proof for a merge`, async () => {
+    const [review] = await reviewPushes([{}], [{ ...EDIT, ...files }]);
+    assert.deepEqual(review, { ...FULL, refusal: unseen(name, reason) });
+  });
+}
+
+test("a file that an earlier review was not shown stays unseen in the reviews after it", async () => {
+  const pushes = [{ ...EDIT, ...LONG_LINE }, NEXT_EDIT, LAST_EDIT];
+  assert.deepEqual(await reviewPushes([{}, {}, {}], pushes), [
+    { ...FULL, refusal: CUT },
+    { ...FOLLOWING, refusal: CUT },
+    { ...FOLLOWING, round: "3", refusal: CUT },
+  ]);
+});
+
+test("when an unchanged file is shown whole for the first time, the review covers the whole change", async () => {
+  const almostTooLong = `${"x".repeat(150 * 1024 - 320)}\n`;
+  const pushes = [
+    { "src/app.ts": BIG, "src/long.ts": almostTooLong },
+    { "src/app.ts": "2\n" },
+    { "src/app.ts": "3\n" },
+  ];
+  assert.deepEqual(await reviewPushes([{}, {}, {}], pushes), [
+    { ...FULL, refusal: CUT },
+    FULL,
+    FOLLOWING,
+  ]);
+});
+
+test("a review file without the list of unseen files is no start for a follow-up review", async () => {
+  const rewrite = ({ unseen_files: _, ...state }) => state;
+  assert.deepEqual(await reviewPushes([{ rewrite }, {}, {}]), [FULL, FULL, FOLLOWING]);
+});
+
+test("a submodule that the base branch tells git to ignore is still a changed file", () => {
+  const { cwd, git } = createHistory([]);
+  const moveSubmodule = (digit) => {
+    git("update-index", "--add", "--cacheinfo", `160000,${digit.repeat(40)},lib`);
+    git("commit", "--quiet", "-m", "change");
+    return git("rev-parse", "HEAD");
+  };
+  fs.writeFileSync(
+    path.join(cwd, ".gitmodules"),
+    '[submodule "lib"]\n\tpath = lib\n\turl = ./lib\n\tignore = all\n',
+  );
+  git("add", ".gitmodules");
+  const base = moveSubmodule("1");
+  const head = moveSubmodule("2");
+  git("branch", "base", base);
+  const job = makeTemporaryDirectory("submodule-");
+  const file = (name) => path.join(job, name);
+  fs.writeFileSync(file("meta"), JSON.stringify({ baseSha: base }));
+  fs.writeFileSync(file("gh"), `#!/bin/sh\necho ${base}\n`, { mode: 0o755 });
+  const work = file("work");
+  git("clone", "--quiet", "--depth=1", "--branch=base", pathToFileURL(cwd).href, work);
+  execFileSync("bash", [path.join(__dirname, "automation-pr-diff-stage.sh")], {
+    cwd: work,
+    stdio: "pipe",
+    env: {
+      ...process.env,
+      PATH: `${job}${path.delimiter}${process.env.PATH}`,
+      GH_TOKEN: "none",
+      GITHUB_SERVER_URL: "https://github.example.test",
+      REPO: REPOSITORY,
+      HEAD_SHA: head,
+      META_FILE: file("meta"),
+      RAW_FILE: file("raw"),
+      NUMSTAT_FILE: file("numstat"),
+      SELECT_PAYLOAD: file("select"),
+      PATHS_FILE: file("paths"),
+      GITHUB_OUTPUT: file("output"),
+    },
+  });
+  assert.match(fs.readFileSync(file("raw"), "utf8"), /^:160000 160000 1{40} 2{40} M\0lib\0$/u);
 });

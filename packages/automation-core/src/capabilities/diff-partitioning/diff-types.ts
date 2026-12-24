@@ -31,6 +31,7 @@ export interface DiffPiece {
   readonly bytes: number;
   readonly partIndex: number;
   readonly partTotal: number;
+  readonly truncated: boolean;
   readonly lineStart: number | null;
   readonly lineEnd: number | null;
 }
@@ -48,6 +49,8 @@ export interface ClassifiedDiffFile {
   readonly status: string;
   readonly oldMode?: string | undefined;
   readonly newMode?: string | undefined;
+  readonly oldBlob?: string | undefined;
+  readonly newBlob?: string | undefined;
   readonly additions: number;
   readonly deletions: number;
   readonly changes: number;
@@ -104,6 +107,7 @@ export interface FinalizePartitionParams {
   readonly diffText: string;
   readonly filesMeta: readonly PartitionFileMeta[];
   readonly requiredFilesReviewed: readonly string[];
+  readonly truncatedFiles?: readonly string[] | undefined;
   readonly dedupedSummary: DedupedSummary;
   readonly prMeta: PartitionPrMeta;
 }
@@ -135,5 +139,6 @@ export interface FinalizedPartition {
   readonly byteLength: number;
   readonly fileCount: number;
   readonly requiredFilesReviewed: readonly string[];
+  readonly truncatedFiles: readonly string[];
   readonly manifest: PartitionManifest;
 }

@@ -261,7 +261,15 @@ function computeDeltaFilesBetweenCommits(cwd, gitEnv, fromSha, toSha) {
   );
 }
 
-function readPartitionDeltas({ cwd, gitEnv, plan, priorState, headSha }) {
+function showsEarlierUnseenFile({ current, priorState, unseenFiles }) {
+  if (!Array.isArray(priorState.unseen_files)) return true;
+  const stillUnseen = new Set(unseenFiles.map((file) => file.filename));
+  return priorState.unseen_files.some(
+    (file) => current.has(file?.filename) && !stillUnseen.has(file.filename),
+  );
+}
+
+function readPartitionDeltas({ cwd, gitEnv, plan, priorState, headSha, unseenFiles }) {
   const diff = (...args) => {
     const run = spawnSync(
       "git",
@@ -293,6 +301,7 @@ function readPartitionDeltas({ cwd, gitEnv, plan, priorState, headSha }) {
     .difference(new Set(earlierPaths))
     .union(new Set(filesOf(priorState.code_review)));
   if (!changed.isSubsetOf(current) || !current.isSubsetOf(known)) return null;
+  if (showsEarlierUnseenFile({ current, priorState, unseenFiles })) return null;
   const deltas = new Map();
   for (const part of plan.partitions.filter(({ cached }) => !cached)) {
     const delta = diff("--unified=3", plan.priorHeadSha, headSha, "--", ...part.files);
@@ -578,6 +587,7 @@ function readIncrementalInputs(env, context) {
     policyDigest,
     tier: Number(summary.tier || 1),
     summaryPartitions,
+    unseenFiles: Array.isArray(summary.unseen_files) ? summary.unseen_files : [],
     partitionContentHashes,
   };
 }
@@ -605,7 +615,7 @@ function prepareCodeReview(params) {
   const { codeReview, priorState, inputs, cwd, gitEnv, partitionsDir, core } = params;
   const plan = planIncrementalCodeReview({ ...codeReview, priorState });
   if (!plan.enabled) return plan;
-  const { headSha, tier, contextDir } = inputs;
+  const { headSha, tier, contextDir, unseenFiles } = inputs;
   ensureCommitAndCheckAncestor(cwd, gitEnv, plan.priorHeadSha, headSha);
   const deltas = readPartitionDeltas({
     cwd,
@@ -613,6 +623,7 @@ function prepareCodeReview(params) {
     plan,
     priorState,
     headSha,
+    unseenFiles,
   });
   if (deltas) {
     stageFollowUpPartitionArtifacts({

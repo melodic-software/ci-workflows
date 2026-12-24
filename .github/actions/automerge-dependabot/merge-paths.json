@@ -1,6 +1,16 @@
 {
   "everyRepository": {
-    "owner": [".github/merge-paths.json", "docs/review/**"],
+    "owner": [
+      ".github/merge-paths.json",
+      "docs/review/**",
+      "standards/review/**",
+      "REVIEW.md",
+      "REVIEW-POLICY.md",
+      "**/REVIEW-POLICY.md",
+      "CODEOWNERS",
+      ".github/CODEOWNERS",
+      "docs/CODEOWNERS"
+    ],
     "session": [
       ".github/version-bump/policy.yaml",
       ".github/workflows/on-pull-request-review.yml",
@@ -10,6 +20,10 @@
   },
   "automationSettings": {
     "paths": ["automation.json", ".github/automation.json"],
+    "security": {
+      "runChecks": ["gitleaks", "osvScanner", "osvScannerMode", "workflowPolicies"],
+      "tools": ["gitleaks", "osv-scanner", "zizmor"]
+    },
     "unrelated": [
       "$schema",
       "compute",
@@ -81,8 +95,7 @@
     "melodic-software/standards": {
       "owner": [
         "components/dependabot-policy/**",
-        "components/trusted-actors/**",
-        "standards/review/**"
+        "components/trusted-actors/**"
       ],
       "session": [
         ".github/workflows/pr-automerge-dependabot-fleet.yml",

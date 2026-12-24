@@ -39,18 +39,9 @@ test("parseGitDiffRaw, parseGitDiffNumstat, and combineDiffNumstat handle rename
     "assets/logo.png",
     "",
   ].join("\0");
-  const numstat = [
-    "0\t0\t",
-    "old.ts",
-    "new.ts",
-    "-\t-\tassets/logo.png",
-    "",
-  ].join("\0");
+  const numstat = ["0\t0\t", "old.ts", "new.ts", "-\t-\tassets/logo.png", ""].join("\0");
 
-  const combined = combineDiffNumstat(
-    parseGitDiffRaw(raw),
-    parseGitDiffNumstat(numstat),
-  );
+  const combined = combineDiffNumstat(parseGitDiffRaw(raw), parseGitDiffNumstat(numstat));
   assert.equal(combined.length, 2);
   const first = combined[0];
   const second = combined[1];
@@ -61,8 +52,7 @@ test("parseGitDiffRaw, parseGitDiffNumstat, and combineDiffNumstat handle rename
 });
 
 test("splitPatchIntoLineBoundedChunks enforces byte bounds across large hunks", () => {
-  const header =
-    "diff --git a/src/big.ts b/src/big.ts\n--- a/src/big.ts\n+++ b/src/big.ts\n";
+  const header = "diff --git a/src/big.ts b/src/big.ts\n--- a/src/big.ts\n+++ b/src/big.ts\n";
   const bodyLines = Array.from(
     { length: 120 },
     (_, i) => `+const v${i} = "${"x".repeat(40)}";`,
@@ -108,10 +98,7 @@ test("partitionPrDiff assigns Tier 1 full, Tier 2 partitioned, and Tier 3 risk-p
     deletions: 0,
   }));
   const patches320 = Object.fromEntries(
-    files320.map((f) => [
-      f.filename,
-      patchFor(f.filename, "@@ -1 +1 @@\n+x\n"),
-    ]),
+    files320.map((f) => [f.filename, patchFor(f.filename, "@@ -1 +1 @@\n+x\n")]),
   );
   const tier3 = partitionPrDiff({ files: files320, patchesByPath: patches320 });
   assert.equal(tier3.tier, 3);
@@ -133,10 +120,13 @@ test("splitUnifiedDiffByFile decodes git-quoted paths that hold raw and escaped 
     "+new",
     "",
   ].join("\n");
-  assert.deepEqual(
-    [...splitUnifiedDiffByFile(patch).keys()],
-    ['docs/"🚀 🚀 éé\\\t.md'],
-  );
+  assert.deepEqual([...splitUnifiedDiffByFile(patch).keys()], ['docs/"🚀 🚀 éé\\\t.md']);
+});
+
+test("splitUnifiedDiffByFile keeps a byte order mark at the start of a git-quoted path", () => {
+  const quoted = String.raw`b/\357\273\277a\"b.ts`;
+  const patch = `diff --git "a/x" "${quoted}"\n--- /dev/null\n+++ "${quoted}"\n@@ -0,0 +1 @@\n+new\n`;
+  assert.deepEqual([...splitUnifiedDiffByFile(patch).keys()], ['\uFEFFa"b.ts']);
 });
 
 test("selectPathsForPatchFetch and partitionPrDiff deduplicate blob-identical synced copies before >300 cutoff while keeping diverged copies reviewable", () => {
@@ -146,10 +136,7 @@ test("selectPathsForPatchFetch and partitionPrDiff deduplicate blob-identical sy
   const divergedNewOid = "4444444444444444444444444444444444444444";
   const hunk = "@@ -1,2 +1,2 @@\n-export const v = 1;\n+export const v = 2;\n";
 
-  const syncedPaths = Array.from(
-    { length: 340 },
-    (_, i) => `plugins/p${i}/lib/shared.mjs`,
-  );
+  const syncedPaths = Array.from({ length: 340 }, (_, i) => `plugins/p${i}/lib/shared.mjs`);
   const rawRecords = [
     `:100644 100644 ${oldOid} ${newOid} M\0lib/shared.mjs`,
     ...syncedPaths.map((p) => `:100644 100644 ${oldOid} ${newOid} M\0${p}`),
@@ -173,12 +160,15 @@ test("selectPathsForPatchFetch and partitionPrDiff deduplicate blob-identical sy
   );
   const selection = selectPathsForPatchFetch(combined);
   assert.equal(selection.preclassifiedTier3, false);
-  assert.deepEqual([...selection.pathsToFetch].sort(), [
-    "lib/shared.mjs",
-    "plugins/diverged-context/lib/shared.mjs",
-    "plugins/mode-changed/lib/shared.mjs",
-    "plugins/orphan/lib/only-plugin.mjs",
-  ]);
+  assert.deepEqual(
+    [...selection.pathsToFetch].sort((a, b) => a.localeCompare(b)),
+    [
+      "lib/shared.mjs",
+      "plugins/diverged-context/lib/shared.mjs",
+      "plugins/mode-changed/lib/shared.mjs",
+      "plugins/orphan/lib/only-plugin.mjs",
+    ],
+  );
 
   const patchesByPath = Object.fromEntries(
     selection.pathsToFetch.map((p) => [p, patchFor(p, hunk)]),
@@ -193,17 +183,17 @@ test("selectPathsForPatchFetch and partitionPrDiff deduplicate blob-identical sy
   assert.equal(result.summary.totalFiles, 344);
   assert.equal(result.summary.reviewableFiles, 4);
   assert.equal(result.dedupedSummary.copies_unchanged.length, 340);
-  assert.equal(
-    result.dedupedSummary.copies_unchanged[0]?.old_filename,
-    "lib/shared.mjs",
-  );
+  assert.equal(result.dedupedSummary.copies_unchanged[0]?.old_filename, "lib/shared.mjs");
   const reviewed = result.partitions[0]?.manifest.required_files_reviewed ?? [];
-  assert.deepEqual([...reviewed].sort(), [
-    "lib/shared.mjs",
-    "plugins/diverged-context/lib/shared.mjs",
-    "plugins/mode-changed/lib/shared.mjs",
-    "plugins/orphan/lib/only-plugin.mjs",
-  ]);
+  assert.deepEqual(
+    [...reviewed].sort((a, b) => a.localeCompare(b)),
+    [
+      "lib/shared.mjs",
+      "plugins/diverged-context/lib/shared.mjs",
+      "plugins/mode-changed/lib/shared.mjs",
+      "plugins/orphan/lib/only-plugin.mjs",
+    ],
+  );
 });
 
 test("selectPathsForPatchFetch and partitionPrDiff collapse banner-shifted synced copies and identical added fragments down to one canonical diff while keeping 1-byte diverged copies reviewable", () => {
@@ -218,13 +208,11 @@ test("selectPathsForPatchFetch and partitionPrDiff collapse banner-shifted synce
 
   const copyPaths = Array.from(
     { length: 83 },
-    (_, i) =>
-      `plugins/plugin-${String(i).padStart(2, "0")}/lib/prerequisites.mjs`,
+    (_, i) => `plugins/plugin-${String(i).padStart(2, "0")}/lib/prerequisites.mjs`,
   );
   const fragmentPaths = Array.from(
     { length: 83 },
-    (_, i) =>
-      `.changes/plugin-${String(i).padStart(2, "0")}/chore-sync-prereq.md`,
+    (_, i) => `.changes/plugin-${String(i).padStart(2, "0")}/chore-sync-prereq.md`,
   );
 
   const rawRecords = [
@@ -248,12 +236,15 @@ test("selectPathsForPatchFetch and partitionPrDiff collapse banner-shifted synce
   );
   const selection = selectPathsForPatchFetch(combined);
   assert.equal(selection.preclassifiedTier3, false);
-  assert.deepEqual([...selection.pathsToFetch].sort(), [
-    ".changes/plugin-00/chore-sync-prereq.md",
-    "lib/prerequisites.mjs",
-    "plugins/diverged/lib/prerequisites.mjs",
-    "plugins/plugin-00/lib/prerequisites.mjs",
-  ]);
+  assert.deepEqual(
+    [...selection.pathsToFetch].sort((a, b) => a.localeCompare(b)),
+    [
+      ".changes/plugin-00/chore-sync-prereq.md",
+      "lib/prerequisites.mjs",
+      "plugins/diverged/lib/prerequisites.mjs",
+      "plugins/plugin-00/lib/prerequisites.mjs",
+    ],
+  );
 
   const sharedHunkBody = [
     " function run(file, args) {",
@@ -335,11 +326,14 @@ test("selectPathsForPatchFetch and partitionPrDiff collapse banner-shifted synce
   assert.equal(result.summary.reviewableFiles, 3);
   assert.equal(result.dedupedSummary.copies_unchanged.length, 165);
   const reviewed = result.partitions[0]?.manifest.required_files_reviewed ?? [];
-  assert.deepEqual([...reviewed].sort(), [
-    ".changes/plugin-00/chore-sync-prereq.md",
-    "lib/prerequisites.mjs",
-    "plugins/diverged/lib/prerequisites.mjs",
-  ]);
+  assert.deepEqual(
+    [...reviewed].sort((a, b) => a.localeCompare(b)),
+    [
+      ".changes/plugin-00/chore-sync-prereq.md",
+      "lib/prerequisites.mjs",
+      "plugins/diverged/lib/prerequisites.mjs",
+    ],
+  );
   const copyEntries = result.dedupedSummary.copies_unchanged.filter((c) =>
     c.filename.endsWith("/lib/prerequisites.mjs"),
   );
@@ -352,20 +346,13 @@ test("selectPathsForPatchFetch and partitionPrDiff collapse banner-shifted synce
     c.filename.startsWith(".changes/"),
   );
   assert.equal(fragEntries.length, 82);
-  assert.ok(
-    fragEntries.every(
-      (c) => c.old_filename === ".changes/plugin-00/chore-sync-prereq.md",
-    ),
-  );
+  assert.ok(fragEntries.every((c) => c.old_filename === ".changes/plugin-00/chore-sync-prereq.md"));
 });
 
 test("partitionPrDiff deduplicates identical hunk patches even without git blob OIDs and refuses 1-byte or status differences", () => {
   const hunk = "@@ -10,2 +10,2 @@\n-const x = 1;\n+const x = 2;\n";
 
-  const copies = Array.from(
-    { length: 39 },
-    (_, i) => `plugins/p${i}/lib/a.mjs`,
-  );
+  const copies = Array.from({ length: 39 }, (_, i) => `plugins/p${i}/lib/a.mjs`);
   const files = [
     { filename: "lib/a.mjs", status: "M", additions: 1, deletions: 1 },
     ...copies.map((filename) => ({
@@ -394,10 +381,7 @@ test("partitionPrDiff deduplicates identical hunk patches even without git blob 
       "plugins/one-byte-diff/lib/a.mjs",
       "@@ -10,2 +10,2 @@\n-const x = 1;\n+const x = 3;\n",
     ),
-    "plugins/added-not-modified/lib/a.mjs": patchFor(
-      "plugins/added-not-modified/lib/a.mjs",
-      hunk,
-    ),
+    "plugins/added-not-modified/lib/a.mjs": patchFor("plugins/added-not-modified/lib/a.mjs", hunk),
   };
 
   const result = partitionPrDiff({
@@ -411,11 +395,10 @@ test("partitionPrDiff deduplicates identical hunk patches even without git blob 
   assert.equal(result.summary.reviewableFiles, 3);
   assert.equal(result.dedupedSummary.copies_unchanged.length, 39);
   const reviewed = result.partitions[0]?.manifest.required_files_reviewed ?? [];
-  assert.deepEqual([...reviewed].sort(), [
-    "lib/a.mjs",
-    "plugins/added-not-modified/lib/a.mjs",
-    "plugins/one-byte-diff/lib/a.mjs",
-  ]);
+  assert.deepEqual(
+    [...reviewed].sort((a, b) => a.localeCompare(b)),
+    ["lib/a.mjs", "plugins/added-not-modified/lib/a.mjs", "plugins/one-byte-diff/lib/a.mjs"],
+  );
 });
 
 test("partitionPrDiff refuses unverified differing-blob copies and unrelated same-basename files", () => {
@@ -434,10 +417,7 @@ test("partitionPrDiff refuses unverified differing-blob copies and unrelated sam
   ];
   const patchesByPath = {
     "lib/helper.mjs": patchFor("lib/helper.mjs", hunkAt(10)),
-    "plugins/unverified/lib/helper.mjs": patchFor(
-      "plugins/unverified/lib/helper.mjs",
-      hunkAt(12),
-    ),
+    "plugins/unverified/lib/helper.mjs": patchFor("plugins/unverified/lib/helper.mjs", hunkAt(12)),
     "plugins/other/unrelated/helper.mjs": patchFor(
       "plugins/other/unrelated/helper.mjs",
       hunkAt(10),
@@ -452,11 +432,10 @@ test("partitionPrDiff refuses unverified differing-blob copies and unrelated sam
   assert.equal(result.summary.reviewableFiles, 3);
   assert.equal(result.dedupedSummary.copies_unchanged.length, 0);
   const reviewed = result.partitions[0]?.manifest.required_files_reviewed ?? [];
-  assert.deepEqual([...reviewed].sort(), [
-    "lib/helper.mjs",
-    "plugins/other/unrelated/helper.mjs",
-    "plugins/unverified/lib/helper.mjs",
-  ]);
+  assert.deepEqual(
+    [...reviewed].sort((a, b) => a.localeCompare(b)),
+    ["lib/helper.mjs", "plugins/other/unrelated/helper.mjs", "plugins/unverified/lib/helper.mjs"],
+  );
 });
 
 test("verifyBannerOnlyCopyPair validates full-file banner equivalence and rejects off-hunk divergence", () => {
@@ -487,10 +466,7 @@ test("verifyBannerOnlyCopyPair validates full-file banner equivalence and reject
     }),
     false,
   );
-  assert.equal(
-    verifyBannerOnlyCopyPair({ ...pair, canonicalPath: "lib/other.sh" }),
-    false,
-  );
+  assert.equal(verifyBannerOnlyCopyPair({ ...pair, canonicalPath: "lib/other.sh" }), false);
 
   const mdCanonical = "---\nname: guide\n---\n# Guide\nBody\n";
   const mdCopy =
@@ -512,8 +488,7 @@ test("verifyBannerOnlyCopyPair validates full-file banner equivalence and reject
 test("partitionPrDiff preserves Tier 3 coverage when post-fetch deduplication drops a 321-file Tier B PR below 301", () => {
   const makeOid = (n: number, suffix: string) =>
     `${n.toString(16).padStart(8, "0")}${suffix.repeat(32)}`;
-  const hunkAt = (start: number) =>
-    `@@ -${start},2 +${start},2 @@\n-const a = 1;\n+const a = 2;\n`;
+  const hunkAt = (start: number) => `@@ -${start},2 +${start},2 @@\n-const a = 1;\n+const a = 2;\n`;
 
   const files: ReturnType<typeof modifiedFile>[] = [];
   const verifiedCopyMap: Record<string, string> = {};
@@ -560,11 +535,7 @@ test("partitionPrDiff preserves Tier 3 coverage when post-fetch deduplication dr
 
   const withMissingTierA = [
     ...files,
-    modifiedFile(
-      ".github/workflows/ci.yml",
-      makeOid(9999, "1"),
-      makeOid(9999, "2"),
-    ),
+    modifiedFile(".github/workflows/ci.yml", makeOid(9999, "1"), makeOid(9999, "2")),
   ];
   assert.throws(
     () =>

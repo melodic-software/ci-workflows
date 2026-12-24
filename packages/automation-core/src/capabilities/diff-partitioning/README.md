@@ -8,6 +8,7 @@ Pure-TypeScript PR diff parser, risk classifier, `--cut-lines` hunk splitter, an
 - `diff-classify.ts`: Classifies risk tiers (`A` | `B` | `C`) and review categories (`classifyDiffFile`), combines raw+numstat entries (`combineDiffNumstat`), and picks files for patch fetching (`selectPathsForPatchFetch`).
 - `hunk-splitter.ts`: Splits oversized patches and hunks at line boundaries (`splitPatchIntoLineBoundedChunks`) so no partition chunk exceeds byte ceilings.
 - `diff-summary.ts` & `diff-partition.ts`: Packs pieces into <=12 bounded partitions (`<=150 KB`, `<=25` files per partition) emitting `partition_id`, `partition-XX.diff`, and `readonly` partition manifests (`partitionPrDiff`).
+- `diff-unseen.ts`: Lists the changed files that no partition shows in full, and why (`unseenFiles` of `partitionPrDiff`).
 
 ## Contracts
 

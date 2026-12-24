@@ -54,7 +54,7 @@ fi
 
 combined_file="$(mktemp)"
 trap 'rm -f "$combined_file"' EXIT
-git --literal-pathspecs -c core.quotePath=false diff --raw --numstat --no-abbrev -z --find-renames --find-copies-harder "$merge_base" "$HEAD_SHA" >"$combined_file"
+git --literal-pathspecs -c core.quotePath=false diff --raw --numstat --no-abbrev -z --find-renames --find-copies-harder --ignore-submodules=none "$merge_base" "$HEAD_SHA" >"$combined_file"
 echo "merge-base=$merge_base" >>"$GITHUB_OUTPUT"
 echo "default-branch-prefetched=$default_branch_prefetched" >>"$GITHUB_OUTPUT"
 COMBINED_DIFF_FILE="$combined_file" node "$script_dir/stage-workflow-payload.mjs" diff-select-paths

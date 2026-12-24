@@ -6,6 +6,7 @@ const RULES = require("./merge-paths.json");
 const OWN_LIST = ".github/merge-paths.json";
 const WORKFLOW_FILE = /^\.github\/workflows\/[^/]+\.ya?ml$/u;
 const ENVIRONMENT = /(?:^|[\s{,"'])environment["']?\s*:/mu;
+const ESCAPED_KEY = /"[^"\n]*\\[^"\n]*"\s*:/mu;
 const GROUPS = ["owner", "session"];
 
 const globToRegExp = (glob) =>
@@ -17,7 +18,7 @@ const globToRegExp = (glob) =>
           ({ "**": ".*", "*": "[^/]*" })[part] ?? part.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"),
       )
       .join("")}$`,
-    "u",
+    "iu",
   );
 
 const isGlobList = (value) =>
@@ -91,10 +92,22 @@ function withoutUnrelated(settings) {
   return copy;
 }
 
+function securitySwitches({ checks }) {
+  const { runChecks, tools } = RULES.automationSettings.security;
+  const { mode, tools: analysis } = checks?.staticAnalysis ?? {};
+  return [
+    mode,
+    ...runChecks.map((name) => checks?.runChecks?.[name]),
+    ...tools.flatMap((name) => [analysis?.[name], checks?.tools?.includes(name)]),
+  ];
+}
+
 function changesReviewSettings(before, after) {
   const [old, next] = [before, after].map((text) => (text === "" ? {} : parseJson(text)));
   if (old === undefined || next === undefined) return true;
-  return !isDeepStrictEqual(withoutUnrelated(old), withoutUnrelated(next));
+  return [withoutUnrelated, securitySwitches].some(
+    (read) => !isDeepStrictEqual(read(old), read(next)),
+  );
 }
 
 function matchPaths(names, rules) {
@@ -122,7 +135,7 @@ async function findListedPath({ github, repo, mergeBase, headSha, files, rules }
   }
   if (listed) return listed;
   for (const path of names.filter((name) => WORKFLOW_FILE.test(name))) {
-    if ((await versions(path)).some((text) => ENVIRONMENT.test(text))) {
+    if ((await versions(path)).some((text) => ENVIRONMENT.test(text) || ESCAPED_KEY.test(text))) {
       return { path, group: "session" };
     }
   }

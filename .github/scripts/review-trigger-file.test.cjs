@@ -64,6 +64,8 @@ test("the check fails the step, and this repository's own file passes", () => {
     assert.equal(result.status, 1, text);
     assert.match(result.stdout, /^::error file=/u);
   }
+  fs.writeFileSync(file, `---\n${workflow(TARGET, CLEAN)}`);
+  assert.equal(run(directory).status, 0);
   const forged = String.raw`"x\n::stop-commands::y"`;
   fs.writeFileSync(file, workflow(TARGET, "run: 'true'").replace("resolve:", `${forged}:`));
   assert.match(run(directory).stdout, /^::error [^\n]*x%0A::stop-commands::y[^\n]*\n$/u);

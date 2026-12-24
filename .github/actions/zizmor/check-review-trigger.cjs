@@ -2,7 +2,7 @@
 
 const fs = require("node:fs");
 const { escapeData } = require("../../scripts/workflow-commands.cjs");
-const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
+const { parseWorkflowDocument } = require("../../scripts/workflow-yaml.cjs");
 
 const REVIEW_WORKFLOW = ".github/workflows/on-pull-request-review.yml";
 const CHECKOUT = /checkout/iu;
@@ -18,7 +18,7 @@ function hasTargetTrigger(on) {
  * Return each step that a file with that trigger may not have.
  */
 function findForbiddenSteps(text) {
-  const workflow = parseWorkflow(text);
+  const workflow = parseWorkflowDocument(text);
   if (!hasTargetTrigger(workflow?.on)) return [];
   return Object.entries(workflow.jobs ?? {}).flatMap(([job, { steps }]) =>
     (steps ?? []).flatMap((step, index) => {
@@ -31,21 +31,27 @@ function findForbiddenSteps(text) {
   );
 }
 
+const report = (message) => {
+  process.stdout.write(
+    `::error file=${REVIEW_WORKFLOW},title=Review trigger::${escapeData(message)}\n`,
+  );
+  process.exitCode = 1;
+};
+
 function main() {
   if (!fs.existsSync(REVIEW_WORKFLOW)) return;
   let problems;
   try {
     problems = findForbiddenSteps(fs.readFileSync(REVIEW_WORKFLOW, "utf8"));
   } catch (error) {
-    problems = [`the file could not be read: ${error.message}`];
+    report(`the file could not be read: ${error.message}. Fix: correct the YAML.`);
+    return;
   }
-  if (problems.length === 0) return;
   for (const problem of problems) {
-    process.stdout.write(
-      `::error file=${REVIEW_WORKFLOW},title=Review trigger::${escapeData(problem)}. A review workflow that uses \`pull_request_target\` may have no checkout and no \`run:\` step. Fix: move the step into a shared action or reusable workflow that reads no pull request code. Not a fix: renaming the file.\n`,
+    report(
+      `${problem}. A review workflow that uses \`pull_request_target\` may have no checkout and no \`run:\` step. Fix: move the step into a shared action or reusable workflow that reads no pull request code. Not a fix: renaming the file.`,
     );
   }
-  process.exitCode = 1;
 }
 
 module.exports = { findForbiddenSteps };

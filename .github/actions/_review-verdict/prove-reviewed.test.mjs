@@ -49,6 +49,7 @@ const reviewFile = (overrides = {}) => ({
   run_attempt: 1,
   base_ref: "main",
   head_sha: HEAD,
+  unseen_files: [],
   code_review: passed,
   security_review: passed,
   ...overrides,
@@ -197,6 +198,10 @@ function prove({
   return { reason, endpoints };
 }
 
+const UNSEEN = [
+  { filename: "src/a.ts", reason: "git treats it as binary" },
+  { filename: "package-lock.json", reason: "generated and media files are left out" },
+];
 const docsOnly = {
   verdict: "skip",
   provenance: "",
@@ -274,6 +279,21 @@ const partlyCarried = (provenance) => ({
   }),
 });
 for (const [label, options, expected] of [
+  [
+    "a review that was not shown every file",
+    { file: reviewFile({ unseen_files: UNSEEN }) },
+    /no reviewer was shown all of 'src\/a\.ts' \(git treats it as binary\) and 1 more$/u,
+  ],
+  [
+    "a hand-started review that was not shown every file",
+    { run: handStarted(), file: reviewFile({ unseen_files: UNSEEN }) },
+    /no reviewer was shown all of/u,
+  ],
+  [
+    "a review file without the list of unseen files",
+    { file: reviewFile({ unseen_files: undefined }) },
+    /does not say which files no reviewer was shown in full/u,
+  ],
   [
     "a review of another base branch",
     { file: reviewFile({ base_ref: "feat/parent" }) },
@@ -509,6 +529,8 @@ const codex = {
 
 for (const [label, options] of [
   ["that Dependabot started", {}],
+  ["that was not shown every file", { file: reviewFile({ unseen_files: UNSEEN }) }],
+  ["without the list of unseen files", { file: reviewFile({ unseen_files: undefined }) }],
   ["next to a later run that reviewed nothing", { again: { artifacts: [] } }],
   [
     "that a person started",

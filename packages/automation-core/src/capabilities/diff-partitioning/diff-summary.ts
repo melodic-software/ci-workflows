@@ -104,6 +104,7 @@ export function expandPieces(list: readonly ClassifiedDiffFile[]): readonly Diff
           bytes: utf8ByteLength(c.text),
           partIndex: c.partIndex,
           partTotal: c.partTotal,
+          truncated: c.truncated,
           lineStart: c.lineStart,
           lineEnd: c.lineEnd,
         }),
@@ -257,6 +258,7 @@ export function finalizePackedPartitions(
           ...(shared.tier === 2 ? { line_start: p.lineStart, line_end: p.lineEnd } : {}),
         })),
         requiredFilesReviewed: [...partition.files],
+        truncatedFiles: partition.pieces.filter((p) => p.truncated).map((p) => p.filename),
       }),
     ),
   );
@@ -272,6 +274,7 @@ export function finalizePartition({
   diffText,
   filesMeta,
   requiredFilesReviewed,
+  truncatedFiles = [],
   dedupedSummary,
   prMeta,
 }: FinalizePartitionParams): FinalizedPartition {
@@ -288,6 +291,7 @@ export function finalizePartition({
     byteLength: utf8ByteLength(diffText),
     fileCount: uniqueFiles.length,
     requiredFilesReviewed: frozenReviewed,
+    truncatedFiles: Object.freeze([...truncatedFiles]),
     manifest: Object.freeze({
       schema_version: 1 as const,
       partition_id: partitionId,
