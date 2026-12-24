@@ -63,26 +63,20 @@ async function run(env) {
     outcome.outputs["lane-class"],
     outcome.structuredOutput,
   );
-  const structuredClean =
-    structuredText === null || !holdsCredential(structuredText, secrets);
+  const structuredClean = structuredText === null || !holdsCredential(structuredText, secrets);
   const structuredFile = path.join(config.resultsDir, "structured-output.json");
   const structuredWritten = structuredText !== null && structuredClean;
   if (structuredWritten) fs.writeFileSync(structuredFile, structuredText);
   const laneClass =
-    outcome.outputs["lane-class"] ||
-    (clean && structuredClean ? "" : "credential-stop");
+    outcome.outputs["lane-class"] || (clean && structuredClean ? "" : "credential-stop");
   writeOutputs(env.GITHUB_OUTPUT, {
     ...outcome.outputs,
     "lane-class": laneClass,
-    "execution-file-clean": String(
-      fileClean(outcome.outputs["execution-file"], secrets),
-    ),
+    "execution-file-clean": String(fileClean(outcome.outputs["execution-file"], secrets)),
     "log-file": clean ? logFile : "",
     "structured-output-file": structuredWritten ? structuredFile : "",
   });
-  const otherModel = clean
-    ? modelNote(outcome.records[0], outcome.outputs["lane-models"])
-    : "";
+  const otherModel = clean ? modelNote(outcome.records[0], outcome.outputs["lane-models"]) : "";
   if (env.GITHUB_STEP_SUMMARY && clean) {
     fs.appendFileSync(
       env.GITHUB_STEP_SUMMARY,
@@ -94,35 +88,22 @@ async function run(env) {
   const warning = clean ? usageWarning(outcome.records[0]) : null;
   if (warning !== null) process.stdout.write(`${warning}\n`);
   if (otherModel !== "") {
-    process.stdout.write(
-      `::warning title=run-claude-cli model::${otherModel}\n`,
-    );
+    process.stdout.write(`::warning title=run-claude-cli model::${otherModel}\n`);
   }
   if (outcome.telemetryWarning) {
-    process.stdout.write(
-      `::warning title=run-claude-cli telemetry::${outcome.telemetryWarning}\n`,
-    );
+    process.stdout.write(`::warning title=run-claude-cli telemetry::${outcome.telemetryWarning}\n`);
   }
-  if (
-    outcome.outputs["handoff-reason"] === "auth" &&
-    config.leg.leg === "subscription"
-  ) {
-    const after = config.handoffOnly
-      ? "No further leg runs."
-      : "The fallback job runs instead.";
+  if (outcome.outputs["handoff-reason"] === "auth" && config.leg.leg === "subscription") {
+    const after = config.handoffOnly ? "No further leg runs." : "The fallback job runs instead.";
     process.stdout.write(
       `::warning title=run-claude-cli credential::class=auth: the API refused ${outcome.outputs.credential}; the owner must replace the secret. ${after}\n`,
     );
   }
   if (!clean) {
-    throw new LaneError(
-      "the execution log held a credential and was not written",
-    );
+    throw new LaneError("the execution log held a credential and was not written");
   }
   if (!structuredClean) {
-    throw new LaneError(
-      "the structured output held a credential and was not written",
-    );
+    throw new LaneError("the structured output held a credential and was not written");
   }
   if (laneClass !== "") {
     const facts = errorTokens(outcome.records[0]);
@@ -151,9 +132,7 @@ if (require.main === module) {
   })().catch((error) => {
     const known = error instanceof LaneError;
     if (!known) console.error(error);
-    const message = known
-      ? error.message
-      : "unexpected failure (see the step log)";
+    const message = known ? error.message : "unexpected failure (see the step log)";
     process.stdout.write(`::error title=run-claude-cli::${message}\n`);
     process.exitCode = 1;
   });
