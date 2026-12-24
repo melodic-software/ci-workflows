@@ -74,7 +74,6 @@ export function resolvePromptOrSchemaFile(
   throw new Error(`file not found in workspace or bundled defaults: ${relativePath}`);
 }
 
-/** The path of a non-empty file that an earlier step staged, reached without a symlink. */
 export function requireStagedFile(workspaceDir: string, relativePath: string): string {
   const file = safeResolveWithin(workspaceDir, relativePath);
   const stat = lstatSync(file, { throwIfNoEntry: false });

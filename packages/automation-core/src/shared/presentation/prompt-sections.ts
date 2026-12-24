@@ -165,6 +165,11 @@ function splitSections(
       throw textBeforeSections(line, firstLine + index, ids[0]);
     }
   }
+  if (fence !== "") {
+    throw new Error(
+      `section "${[...sections.keys()].at(-1)}" has a code block that stays open. Fix: close it with ${fence}`,
+    );
+  }
   return sections;
 }
 

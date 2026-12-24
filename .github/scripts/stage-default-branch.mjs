@@ -18,7 +18,6 @@ export function createGitRunner(env) {
     });
 }
 
-/** The commit at the tip of the default branch, or an empty string when Git cannot tell. */
 export function resolveDefaultBranchTip(git, branch, prefetched) {
   if (!branch || branch.startsWith("-")) return "";
   if (git("check-ref-format", `refs/heads/${branch}`).status !== 0) return "";
@@ -55,10 +54,6 @@ function findBrokenFolder(git, commit, filePath) {
     });
 }
 
-/**
- * Read one file of a commit: `{ sha, buffer }` for a regular (100644) file, `{}` when
- * the commit does not have it, and `{ problem }` for anything else.
- */
 export function readBranchFile(git, commit, filePath) {
   const listed = git("ls-tree", commit, "--", filePath);
   if (listed.status !== 0) return { problem: "Git cannot list it" };

@@ -41,7 +41,6 @@ function readBundledBase(promptFile) {
   return { base: read(promptFile), sections: parsePromptSections(manifest.sections) };
 }
 
-/** Compose the prompt of one stage from the bundled base and the override file of one commit. */
 export function composeStagePrompt(git, commit, stage, promptFile) {
   const file = promptOverridePath(stage);
   const { sha = "", buffer, problem } = readBranchFile(git, commit, file);
@@ -66,7 +65,6 @@ function composeFromDefaultBranch(git, tip, stage, promptFile) {
   }
 }
 
-/** Stage the composed prompt of every sectioned stage beside the review policy files. */
 export function handleReviewPrompts(env) {
   const promptFiles = JSON.parse(env.PROMPT_FILES);
   const dirs = collectPolicyTargetDirs(env.CONTEXT_DIR, env.PARTITIONS_OUT_DIR);

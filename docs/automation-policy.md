@@ -82,7 +82,7 @@ Check that a public function keeps its signature.
 
 <!-- mode: replace -->
 
-Only a confirmed bug or a deleted test.
+Only a confirmed bug or vulnerability, or a deleted test.
 ```
 
 - A section without a mode line adds its text to the base text. `<!-- mode: replace -->` uses only its own text, and `<!-- mode: off -->` removes the base text. A section that the file does not name stays as it is.

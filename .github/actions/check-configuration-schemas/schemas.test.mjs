@@ -236,7 +236,7 @@ const COMPOSE = `
   git add --all && git commit --quiet --allow-empty --message change && "$NODE" "$LOADER"`;
 
 const composePrompts = (files, prepare = "") =>
-  runInRepository(files, "bash", ["-euo", "pipefail", "-c", `${prepare}\n${COMPOSE}`], {
+  runInRepository(files, "bash", ["--norc", "-euo", "pipefail", "-c", `${prepare}\n${COMPOSE}`], {
     NODE: process.execPath,
     LOADER: path.join(ACTION_DIRECTORY, "load-review-prompts.mjs"),
     CONFIG_PATH: "automation.json",

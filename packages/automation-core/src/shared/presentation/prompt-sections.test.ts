@@ -90,6 +90,11 @@ for (const [name, lines, problem] of [
   ["an unknown heading in a fence", ["## focus", "```", "## x", "```"], /line 3.*code.*###/u],
   ["a section in a fence", ["## focus", "```md", "## skip", "- a", "```", "x"], /line 3.*code/u],
   ["a section in a long fence", ["## focus", "~~~~", "~~~", "```", "## skip"], /line 5.*code/u],
+  [
+    "a code block that stays open",
+    ["## skip", "- a", "## focus", "x", "```sh", "make soup"],
+    /"focus" .*code block/u,
+  ],
   ["a section in a named fence", ["## focus", "~~~ a`b", "~~~", "~~~", "## skip"], /line 5.*code/u],
   ["an indented first section", [" ## focus", "x"], /line 1.*indented.*###/u],
   ["an indented section", ["## focus", "x", "    ## skip", "y"], /line 3.*indented.*###/u],
@@ -140,10 +145,17 @@ for (const [name, lines, problem] of [
   });
 }
 
-test("a heading cannot put line breaks or unlimited text into an error", () => {
+test("a heading cannot put line breaks into an error", () => {
   assert.throws(
-    () => compose(`## ${"a\u2028::error::".repeat(20)}`),
-    ({ message }: Error) => message.length < 300 && !/[\n\r\u2028]/u.test(message),
+    () => compose("## a\u2028::error::"),
+    ({ message }: Error) => !/[\n\r\u2028]/u.test(message),
+  );
+});
+
+test("a long unknown heading is cut in the error", () => {
+  assert.throws(
+    () => compose(`## ${"a::error::".repeat(100)}`),
+    ({ message }: Error) => /does not exist/u.test(message) && message.length < 400,
   );
 });
 
