@@ -91,37 +91,21 @@ jobs:
       - name: Check links (online)
         id: lychee
         if: steps.gate.outputs.run == 'true'
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          REPORT: ${{ runner.temp }}/lychee/report.json
-          STANDARDS_PATH: ${{ steps.config.outputs.standards == 'true' && steps.standards.outputs.path || '' }}
-          CALLER_CONFIG: ${{ steps.config.outputs.file }}
-          EXTRA_ARGS: ${{ inputs.extra-args }}
-          GLOBS: ${{ inputs.globs }}
-        run: |
-          set -euo pipefail
-          mkdir -p -- "$(dirname -- "$REPORT")"
-          args=(--no-progress --verbose --format json --output "$REPORT")
-          if [[ -n "$STANDARDS_PATH" ]]; then args+=(--config "${STANDARDS_PATH}/lychee.toml"); fi
-          if [[ -n "$CALLER_CONFIG" ]]; then args+=(--config "$CALLER_CONFIG"); fi
-          args+=(--host-concurrency 4 --host-request-interval 250ms --max-retries 4 --retry-wait-time 5 --timeout 40)
-          split_quoted() {
-            mapfile -d '' -t "$1" < <(printf '%s\n' "$2" | xargs -r printf -- '%s\0')
-            wait "$!" || { printf 'exit_code=2\n' >>"$GITHUB_OUTPUT"; exit 1; }
-          }
-          split_quoted extra "$EXTRA_ARGS"
-          split_quoted globs "$GLOBS"
-          rc=0
-          lychee "${args[@]}" "${extra[@]}" "${globs[@]}" || rc=$?
-          printf 'exit_code=%s\n' "$rc" >>"$GITHUB_OUTPUT"
+        uses: $/.github/actions/check-online-links
+        with:
+          token: ${{ github.token }}
+          report: ${{ runner.temp }}/lychee/report.json
+          standards-path: ${{ steps.config.outputs.standards == 'true' && steps.standards.outputs.path || '' }}
+          config: ${{ steps.config.outputs.file }}
+          extra-args: ${{ inputs.extra-args }}
+          globs: ${{ inputs.globs }}
 
       - name: Write the report
         if: steps.gate.outputs.run == 'true' && !cancelled()
         uses: $/.github/actions/report-online-links
         with:
           report: ${{ runner.temp }}/lychee/report.json
-          lychee-exit: ${{ steps.lychee.outputs.exit_code }}
+          lychee-exit: ${{ steps.lychee.outputs.exit-code }}
           max-rows: '200'
 
       - name: Extract the dead links

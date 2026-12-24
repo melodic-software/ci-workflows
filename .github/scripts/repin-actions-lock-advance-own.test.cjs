@@ -137,6 +137,8 @@ test("sync-standards.yml gates advance-own on component edits, Monday UTC, or wo
   const advanceStep = syncSteps.find((s) => s.id === "advance-lock");
   assert.ok(applyStep, "apply step must exist");
   assert.ok(advanceStep, "advance-lock step must exist");
+  assert.equal(applyStep.uses, "$/.github/actions/apply-sync-components");
+  const applyScript = path.join(__dirname, "../actions/apply-sync-components/apply.sh");
   assert.equal(advanceStep.with["advance-own"], `${"$"}{{ steps.apply.outputs.advance-own }}`);
 
   const runApplyDecision = ({ dirty, weekday, eventName, eventPayload }) => {
@@ -169,7 +171,7 @@ esac
     if (eventPayload !== undefined) {
       fs.writeFileSync(eventFile, JSON.stringify(eventPayload));
     }
-    const res = spawnSync("bash", ["-c", applyStep.run], {
+    const res = spawnSync("bash", [applyScript], {
       cwd: tmp,
       encoding: "utf8",
       env: {

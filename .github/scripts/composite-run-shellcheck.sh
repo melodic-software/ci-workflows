@@ -55,11 +55,17 @@ sanitize_expressions() {
 
 files=("$@")
 if [[ ${#files[@]} -eq 0 ]]; then
-  mapfile -d '' -t files < <(git ls-files -z -- '.github/actions/*/action.yml')
-fi
-if [[ ${#files[@]} -eq 0 ]]; then
-  echo '::error::composite-run-shellcheck: no composite action metadata files to check.'
-  exit 1
+  mapfile -d '' -t files < <(
+    git ls-files -z -- ':(glob)**/action.yml' ':(glob)**/action.yaml' ':(exclude,glob)**/fixtures/**'
+  )
+  wait "$!" || {
+    echo '::error::composite-run-shellcheck: git cannot list the action files. Fix: check out the repository and run this from its root. Not a fix: switching actionlint off.'
+    exit 1
+  }
+  if [[ ${#files[@]} -eq 0 ]]; then
+    echo 'composite-run-shellcheck: git tracks no action.yml or action.yaml outside fixtures folders, so there is nothing to check.'
+    exit 0
+  fi
 fi
 
 for file in "${files[@]}"; do
@@ -84,7 +90,7 @@ for file in "${files[@]}"; do
   dump="$(yq -r '
     (.runs.steps |= (if tag == "!!seq" then [.[] | (.parallel // [.])[]] else . end)) | (
       "USING " + (.runs.using // ""),
-      "EXPECTED " + ((.runs.steps // []) | [.[] | select(has("run")) | select((.shell // "") | test("^([^ ]*/)?(bash|sh)( |$)"))] | length | tostring),
+      "EXPECTED " + ((.runs.steps // []) | [.[] | select(has("run")) | select((.shell // "") | test("^(([^ ]*/)?env +(-S +)?)?([^ ]*/)?(bash|sh)( |$)"))] | length | tostring),
       ((.runs.steps // []) | to_entries[] | select(.value | has("run")) | "STEP " + (.key | tostring) + " " + ((.value.shell // "") | @base64) + " " + ((.value.run // "") | @base64))
     )
   ' "$file")"
@@ -125,7 +131,10 @@ for file in "${files[@]}"; do
           echo "::error file=$file::composite-run-shellcheck: runs.steps[$index] has a run: block with no shell:; refusing to guess the dialect."
           exit 1
         fi
-        leading="${shell%% *}"
+        read -r -a command <<<"$shell"
+        [[ "${command[0]##*/}" != env ]] || command=("${command[@]:1}")
+        [[ "${command[0]:-}" != -S ]] || command=("${command[@]:1}")
+        leading="${command[0]:-}"
         leading="${leading##*/}"
         case "$leading" in
           bash) dialect='bash' ;;
@@ -167,6 +176,10 @@ for file in "${files[@]}"; do
 done
 
 total=$((${#bash_scripts[@]} + ${#sh_scripts[@]}))
+if [[ "$total" -eq 0 && $# -eq 0 ]]; then
+  echo 'composite-run-shellcheck: no run: step of the actions named above has bash or sh as its shell, so there is nothing to check.'
+  exit 0
+fi
 if [[ "$total" -eq 0 ]]; then
   echo '::error::composite-run-shellcheck: no bash/sh run: block was extracted; the file set or the extraction is wrong.'
   exit 1
@@ -197,5 +210,8 @@ if [[ ${#sh_scripts[@]} -gt 0 ]]; then
   # shellcheck disable=SC2310 # run_embedded_shellcheck records every batch status explicitly.
   run_embedded_shellcheck sh "${sh_scripts[@]}" || sh_status=$?
   ((sh_status <= status)) || status=$sh_status
+fi
+if [[ "$status" -ne 0 ]]; then
+  echo '::error::composite-run-shellcheck: ShellCheck reports the run: steps named above as <action file>.step-<index in runs.steps>.<shell>; line N there is line N-1 of the run: body. Fix: correct that code, or move it to a script file and correct it there. Not a fix: a shellcheck disable comment, or switching actionlint off.'
 fi
 exit "$status"
