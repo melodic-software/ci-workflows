@@ -3,7 +3,7 @@ import fs from "node:fs";
 import {
   lockfileProblem,
   manifestProblem,
-} from "../actions/check-static-analysis/tools/package-policy.mjs";
+} from "../check-static-analysis/tools/package-policy.mjs";
 
 const policy = { allowRootFields: true, allowBundled: true };
 

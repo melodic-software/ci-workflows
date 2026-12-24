@@ -1,41 +1,26 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { execFile, execFileSync, spawnSync } = require("node:child_process");
+const { execFileSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
 const { after, before, test } = require("node:test");
 
-const { evaluate } = require("./actions-expression.cjs");
-const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
-const { parseWorkflow } = require("./workflow-yaml.cjs");
+const { makeTemporaryDirectory } = require("#scripts/temporary-directories.cjs");
 
-const GITHUB_DIR = path.join(__dirname, "..");
-const DISPATCH = path.join(GITHUB_DIR, "actions/run-automation-script/dispatch-bash.sh");
-const SCRIPT = "agent-stage-install-packages.sh";
-const findCommand = (name) =>
-  execFileSync("bash", ["-c", `command -v ${name}`], { encoding: "utf8" }).trim();
+const {
+  assertRefused,
+  findCommand,
+  makeCheckout,
+  runInstall,
+  withBwrap,
+  writeFiles,
+} = require("./checkout-fixture.cjs");
+
 const NPM = findCommand("npm");
 const TIMEOUT = findCommand("timeout");
-const SINK = ".automation-context/harness-problems.jsonl";
-
-const bwrapWorks = spawnSync("bwrap", ["--ro-bind", "/", "/", "true"]).status === 0;
-const withBwrap = { skip: !bwrapWorks && !process.env.CI && "bwrap cannot run here" };
-
-const { steps } = parseWorkflow(
-  fs.readFileSync(path.join(GITHUB_DIR, "workflows/_execute-agent.yml"), "utf8"),
-).jobs["run-agent"];
-
-function writeFiles(directory, files) {
-  for (const [name, content] of Object.entries(files)) {
-    const file = path.join(directory, name);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, typeof content === "string" ? content : JSON.stringify(content));
-  }
-  return directory;
-}
 
 const registry = { tarballs: new Map(), requests: [], npmPath: "" };
 
@@ -117,84 +102,19 @@ const workspace = {
   "package-lock.json": lockWithMember("2.0.0", publish("sample", "2.0.0")),
 };
 
-function makeCheckout(files) {
-  const root = fs.realpathSync(makeTemporaryDirectory("agent-packages-"));
-  const checkout = writeFiles(path.join(root, "checkout"), files);
-  const git = (...args) => execFileSync("git", args, { cwd: checkout, encoding: "utf8" });
-  const commit = () => {
-    git("add", "--all", "--force", ":!.automation-context");
-    git("commit", "--quiet", "--no-verify", "--allow-empty", "--message=base");
-  };
-  git("init", "--quiet");
-  git("config", "user.name", "test");
-  git("config", "user.email", "test@example.invalid");
-  git("config", "commit.gpgsign", "false");
-  git("config", "core.autocrlf", "false");
-  commit();
-  writeFiles(checkout, { ".automation-context/context.json": "{}" });
-  return { root, checkout, git, commit };
-}
-
-async function install({ root, checkout, git }, npmPath = registry.npmPath) {
-  const temp = path.join(root, "temp");
-  fs.mkdirSync(temp);
+async function install(made, npmPath = registry.npmPath) {
   registry.requests = [];
-  const step = steps.find(({ with: options }) => options?.script === SCRIPT);
-  const { code, output } = await new Promise((resolve) => {
-    execFile(
-      "bash",
-      [DISPATCH],
-      {
-        cwd: checkout,
-        env: {
-          ...process.env,
-          PATH: npmPath,
-          AUTOMATION_SCRIPT: step.with.script,
-          RUNNER_TEMP: temp,
-          CLAUDE_CODE_OAUTH_TOKEN: "planted-token",
-        },
-      },
-      (error, stdout, stderr) => resolve({ code: error?.code ?? 0, output: stdout + stderr }),
-    );
-  });
-  assert.deepEqual(fs.readdirSync(temp), [], "the temporary folder is empty again");
+  const run = await runInstall(made, "npm.sh", { PATH: npmPath });
+  assert.deepEqual(fs.readdirSync(run.temp), [], "the temporary folder is empty again");
   const strayRequests = registry.requests.filter((url) => url.startsWith("/elsewhere/"));
   assert.deepEqual(strayRequests, [], "only the public registry is asked");
-  const has = (file) => fs.existsSync(path.join(checkout, file));
-  const read = (file) => (has(file) ? fs.readFileSync(path.join(checkout, file), "utf8") : "");
-  return {
-    code,
-    output,
-    has,
-    read,
-    problems: read(SINK),
-    changed: git("status", "--porcelain", "--", ".", ":!.automation-context"),
-  };
+  return run;
 }
 
 function assertNothingInstalled(run, reason) {
-  assert.equal(run.code, 1, run.output);
-  assert.match(run.problems, reason);
-  assert.match(run.output, reason);
+  assertRefused(run, reason);
   assert.equal(run.has("node_modules"), false);
-  assert.equal(run.changed, "");
 }
-
-test("an agent that edits gets the packages after the bubblewrap probe and before it starts", () => {
-  const at = steps.findIndex((step) => step.with?.script === SCRIPT);
-  const probeAt = steps.findIndex(({ name }) => name?.startsWith("Verify bubblewrap"));
-  const step = steps[at];
-  assert.ok(probeAt !== -1 && probeAt < at);
-  assert.equal(steps[at + 1].id, "adapter");
-  assert.equal(step.env, undefined);
-  const runsFor = (exportPatch) =>
-    evaluate(step.if, { steps: { opts: { outputs: { "export-patch": exportPatch } } } });
-  assert.equal(runsFor("true"), true);
-  assert.equal(runsFor("false"), false);
-  const goesOnFor = (stage) => evaluate(step["continue-on-error"], { inputs: { stage } });
-  assert.equal(goesOnFor("pull-request-unblocking"), true);
-  assert.equal(goesOnFor("work-implementation"), false);
-});
 
 test("the locked packages are installed without running a script", withBwrap, async () => {
   const run = await install(
@@ -527,15 +447,12 @@ test("an install that takes too long says so and what to do", withBwrap, async (
   assertNothingInstalled(run, /took longer than 300 seconds\. Run the job again/u);
 });
 
-test("a checkout without a supported lock file, or with its packages, stays as it is", async () => {
-  for (const files of [
-    { "package.json": manifest },
-    { ...good, "node_modules/sample/index.js": "committed\n" },
-  ]) {
-    const run = await install(makeCheckout(files));
-    assert.equal(run.code, 0, run.output);
-    assert.match(run.output, /no packages are installed/u);
-    assert.equal(run.has("node_modules/sample/index.js"), "node_modules/sample/index.js" in files);
-    assert.equal(run.changed, "");
-  }
+test("a checkout that brings its packages stays as it is", async () => {
+  const run = await install(
+    makeCheckout({ ...good, "node_modules/sample/index.js": "committed\n" }),
+  );
+  assert.equal(run.code, 0, run.output);
+  assert.match(run.output, /no packages are installed/u);
+  assert.equal(run.has("node_modules/sample/index.js"), true);
+  assert.equal(run.changed, "");
 });
