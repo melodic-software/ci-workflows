@@ -1,0 +1,34 @@
+name: Apply Sync Components
+description: >-
+  Write the managed components of standards into the target checkout and
+  decide whether its ci-workflows lock advances.
+
+inputs:
+  manifest:
+    description: Sync manifest, relative to the standards checkout.
+    required: true
+  target:
+    description: Full `owner/repo` name of the target.
+    required: true
+
+outputs:
+  advance-own:
+    description: "`true` when the ci-workflows lock of the target should advance."
+    value: ${{ steps.apply.outputs.advance-own }}
+  managed-workflows:
+    description: Workflow paths that the sync manages in the target, one per line.
+    value: ${{ steps.apply.outputs.managed-workflows }}
+  retired-workflows:
+    description: Workflow paths that the sync removed from the target, one per line.
+    value: ${{ steps.apply.outputs.retired-workflows }}
+
+runs:
+  using: composite
+  steps:
+    - name: Apply managed components
+      id: apply
+      shell: bash
+      env:
+        MANIFEST: ${{ inputs.manifest }}
+        TARGET: ${{ inputs.target }}
+      run: bash "$GITHUB_ACTION_PATH/apply.sh"

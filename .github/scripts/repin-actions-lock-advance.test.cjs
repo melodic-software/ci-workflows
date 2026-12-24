@@ -28,7 +28,6 @@ const {
   CLAUDE,
   UNREADABLE,
 } = require("./repin-actions-lock-fixtures.cjs");
-const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 test("a moved ci-workflows main advances while a moved third-party tag keeps its commit", (t) => {
   const result = advance(t);
@@ -284,18 +283,18 @@ test("a failed advance keeps the sync going and then fails the target's job", ()
   assert.equal(last, "Fail when the lock could not be advanced");
   const block = stepBlock(last);
   assert.match(block, /if: steps\.advance-lock\.outcome == 'failure'/u);
-  assert.match(block, /exit 1/u);
+  assert.match(block, /uses: \$\/\.github\/actions\/report-lock-failure/u);
   assert.match(
     block,
-    /FAILURE_CLASSES: \$\{\{ steps\.advance-lock\.outputs\.failure-classes \|\| 'tool-failure' \}\}/u,
+    /failure-classes: \$\{\{ steps\.advance-lock\.outputs\.failure-classes \|\| 'tool-failure' \}\}/u,
   );
 });
 
-const [reportStep] = parseWorkflow(stepBlock("Fail when the lock could not be advanced"));
+const reportScript = path.join(__dirname, "../actions/report-lock-failure/report.sh");
 const FIXTURE_NAMES = /bump\.yml|setup-python|actions\/checkout|claude-code-action|anthropics/u;
 
 function reportFailure(classes) {
-  return spawnSync("bash", ["-e", "-c", reportStep.run], {
+  return spawnSync("bash", [reportScript], {
     encoding: "utf8",
     env: { ...process.env, FAILURE_CLASSES: classes },
   });

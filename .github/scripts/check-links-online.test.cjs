@@ -14,6 +14,7 @@ const { readOptInProperty } = require(
 );
 const reportActionDir = path.join(__dirname, "..", "actions", "report-online-links");
 const reportScript = path.join(reportActionDir, "write-report.sh");
+const checkScript = path.join(__dirname, "..", "actions", "check-online-links", "check.sh");
 const resolveConfigScript = path.join(
   __dirname,
   "..",
@@ -100,7 +101,7 @@ exit "$FAKE_EXIT"
 `,
     { mode: 0o755 },
   );
-  const result = spawnSync("bash", ["-c", lychee.run], {
+  const result = spawnSync("bash", [checkScript], {
     cwd: directory,
     encoding: "utf8",
     env: {
@@ -112,7 +113,7 @@ exit "$FAKE_EXIT"
       STANDARDS_PATH: standardsPath,
       CALLER_CONFIG: callerConfig,
       EXTRA_ARGS: extraArgs,
-      GLOBS: globs,
+      FILE_GLOBS: globs,
       CAPTURE_ARGV: capturePath,
       CAPTURE_TOKEN: tokenPath,
       FAKE_EXIT: String(exitCode),
@@ -135,15 +136,14 @@ test("lychee installs via shared install-lychee and hands a verbose JSON report 
   assert.equal(installLychee.id, "install-lychee");
   assert.equal(lychee.id, "lychee");
   assert.equal(lychee.name, "Check links (online)");
-  assert.equal(lychee.uses, undefined);
-  assert.equal(lychee.shell, "bash");
-  assert.equal(lychee.env.GITHUB_TOKEN, `\${{ github.token }}`);
-  assert.equal(lychee.env.REPORT, `\${{ runner.temp }}/lychee/report.json`);
+  assert.equal(lychee.uses, "$/.github/actions/check-online-links");
+  assert.equal(lychee.with.token, `\${{ github.token }}`);
+  assert.equal(lychee.with.report, `\${{ runner.temp }}/lychee/report.json`);
   assert.equal(gate.uses, "$/.github/actions/check-opt-in-property");
   assert.equal(gate.with["opt-in-property"], `\${{ inputs.opt-in-property }}`);
   assert.equal(report.uses, "$/.github/actions/report-online-links");
-  assert.equal(report.with.report, lychee.env.REPORT);
-  assert.equal(report.with["lychee-exit"], `\${{ steps.lychee.outputs.exit_code }}`);
+  assert.equal(report.with.report, lychee.with.report);
+  assert.equal(report.with["lychee-exit"], `\${{ steps.lychee.outputs.exit-code }}`);
   assert.equal(checkout.with["persist-credentials"], false);
 
   const run = runLycheeStep({
@@ -155,7 +155,7 @@ test("lychee installs via shared install-lychee and hands a verbose JSON report 
     exitCode: 2,
   });
   assert.equal(run.status, 0, run.log);
-  assert.equal(run.output, "exit_code=2\n");
+  assert.equal(run.output, "exit-code=2\n");
   assert.equal(run.token, "test-token");
   assert.equal(fs.existsSync(path.dirname(run.reportPath)), true);
   assert.deepEqual(run.argv, [
@@ -203,7 +203,7 @@ test("direct lychee invocation rejects shell injection and malformed quotes", ()
     extraArgs: "--exclude-path 'unterminated",
   });
   assert.equal(malformed.status, 1);
-  assert.equal(malformed.output, "exit_code=2\n");
+  assert.equal(malformed.output, "exit-code=2\n");
   assert.equal(malformed.argv, undefined);
 });
 
@@ -221,7 +221,7 @@ test("globs split like extra args: empty adds nothing and malformed quotes fail"
 
   const malformed = runLycheeStep({ globs: "'unterminated" });
   assert.equal(malformed.status, 1);
-  assert.equal(malformed.output, "exit_code=2\n");
+  assert.equal(malformed.output, "exit-code=2\n");
   assert.equal(malformed.argv, undefined);
 });
 
@@ -267,10 +267,10 @@ test("the default path layers the caller's lychee.toml over standards'; a named 
   assert.notEqual(empty.status, 0);
   assert.equal(empty.output, "");
   assert.equal(
-    lychee.env.STANDARDS_PATH,
+    lychee.with["standards-path"],
     `\${{ steps.config.outputs.standards == 'true' && steps.standards.outputs.path || '' }}`,
   );
-  assert.equal(lychee.env.CALLER_CONFIG, `\${{ steps.config.outputs.file }}`);
+  assert.equal(lychee.with.config, `\${{ steps.config.outputs.file }}`);
   const layered = runLycheeStep({
     standardsPath: "standards-dir",
     callerConfig: "lychee.toml",
@@ -536,7 +536,7 @@ test("the workflow names a short-lived dead-links artifact in its outputs, with 
   assert.match(upload.uses, /^actions\/upload-artifact@[0-9a-f]{40}$/u);
   assert.equal(upload.with.name, `\${{ steps.dead.outputs.artifact }}`);
   assert.equal(upload.with["retention-days"], 3);
-  assert.equal(dead.with.report, lychee.env.REPORT);
+  assert.equal(dead.with.report, lychee.with.report);
   assert.equal(path.basename(dead.with["dead-links"]), path.basename(upload.with.path));
 });
 

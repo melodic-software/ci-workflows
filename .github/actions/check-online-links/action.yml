@@ -1,0 +1,44 @@
+name: Check Online Links
+description: >-
+  Run lychee over the network and write its JSON report. A link failure
+  does not fail the step; `exit-code` carries it to `report-online-links`.
+
+inputs:
+  token:
+    description: GitHub token for links to GitHub.
+    required: true
+  report:
+    description: Path of the JSON report to write.
+    required: true
+  standards-path:
+    description: Checkout of standards whose lychee config applies; empty for none.
+    default: ''
+  config:
+    description: Caller's lychee config file; empty for none.
+    default: ''
+  extra-args:
+    description: Quoted extra lychee arguments.
+    default: ''
+  globs:
+    description: Quoted globs of the files to read.
+    default: ''
+
+outputs:
+  exit-code:
+    description: Exit code of lychee, or 2 when the caller's arguments cannot be split.
+    value: ${{ steps.check.outputs.exit-code }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check links (online)
+      id: check
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        REPORT: ${{ inputs.report }}
+        STANDARDS_PATH: ${{ inputs.standards-path }}
+        CALLER_CONFIG: ${{ inputs.config }}
+        EXTRA_ARGS: ${{ inputs.extra-args }}
+        FILE_GLOBS: ${{ inputs.globs }}
+      run: bash "$GITHUB_ACTION_PATH/check.sh"

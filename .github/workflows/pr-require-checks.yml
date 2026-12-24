@@ -166,7 +166,7 @@ jobs:
     uses: $/.github/workflows/run-checks.yml
     with:
       run-zizmor: true
-      options-json: '{"zizmor-paths":".github"}'
+      options-json: '{"zizmor-paths":".github","knip-mode":"auto"}'
       filters: |
         markdown:
           .github/**

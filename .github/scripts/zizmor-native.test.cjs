@@ -476,9 +476,7 @@ test("this repository audits .github inside run-checks, since fixtures/ fail --s
   const ci = parseWorkflow(read(".github", "workflows", "pr-require-checks.yml"));
   const { permissions, with: inputs } = ci.jobs["pr-run-checks"];
   assert.equal(String(inputs["run-zizmor"]), "true");
-  assert.deepEqual(JSON.parse(inputs["options-json"]), {
-    "zizmor-paths": ".github",
-  });
+  assert.equal(JSON.parse(inputs["options-json"])["zizmor-paths"], ".github");
   assert.deepEqual(permissions, { contents: "read", "pull-requests": "read" });
 });
 
