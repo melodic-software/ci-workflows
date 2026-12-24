@@ -149,6 +149,20 @@ cat >"$endless_json" <<'JSON'
 JSON
 run_case 'a strip pattern that keeps matching its own replacement ends' 1 "$dirty" "$endless_json"
 
+bare_number_json="$temporary_directory/bare-number-patterns.json"
+cat >"$bare_number_json" <<'JSON'
+{
+  "stripPatterns": [],
+  "rules": [{ "kind": "issue-reference", "detail": "bare number", "regex": "#[0-9]+", "caseSensitive": true }]
+}
+JSON
+bare_number="$temporary_directory/bare-number"
+init_repo "$bare_number"
+printf '# see #12 later\n' >"$bare_number/app.sh"
+commit_all "$bare_number"
+run_case 'the prefilter passes a bare number on to a caller rule' 1 "$bare_number" "$bare_number_json"
+expect_stdout 'a caller rule reports the bare number' 'app.sh:1:issue-reference:bare number'
+
 clean="$temporary_directory/clean"
 init_repo "$clean"
 printf '# nothing deferred\necho ok\n' >"$clean/app.sh"
