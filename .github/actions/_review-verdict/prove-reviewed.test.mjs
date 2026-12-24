@@ -210,6 +210,11 @@ const UNSEEN = [
   { filename: "src/a.ts", reason: "git treats it as binary" },
   { filename: "package-lock.json", reason: "generated and media files are left out" },
 ];
+const SKIPPED = {
+  filename: "captures/a/transcript.md",
+  reason: "stages.diff-partitioning.skipPaths on the base branch leaves it out",
+  skipped: true,
+};
 const docsOnly = {
   verdict: "skip",
   provenance: "",
@@ -222,6 +227,10 @@ for (const [label, options] of [
   [
     "a security review that a docs-only change skipped",
     { file: reviewFile({ security_review: docsOnly }) },
+  ],
+  [
+    "a review with a file that the base branch skips",
+    { file: reviewFile({ unseen_files: [SKIPPED] }) },
   ],
   [
     "a review by Codex after a usage limit",
@@ -286,6 +295,11 @@ for (const [label, options, expected] of [
   [
     "a review that was not shown every file",
     { file: reviewFile({ unseen_files: UNSEEN }) },
+    /no reviewer was shown all of 'src\/a\.ts' \(git treats it as binary\) and 1 more$/u,
+  ],
+  [
+    "a review with a skipped file and another one that it was not shown",
+    { file: reviewFile({ unseen_files: [SKIPPED, ...UNSEEN] }) },
     /no reviewer was shown all of 'src\/a\.ts' \(git treats it as binary\) and 1 more$/u,
   ],
   [

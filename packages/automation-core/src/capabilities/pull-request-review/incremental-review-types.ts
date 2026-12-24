@@ -45,7 +45,11 @@ export interface ReviewStatePayload {
   readonly merge_risk_tier: MergeRiskTier;
   readonly policy_digest: string;
   readonly unseen_files?:
-    | readonly { readonly filename: string; readonly reason: string }[]
+    | readonly {
+        readonly filename: string;
+        readonly reason: string;
+        readonly skipped?: true | undefined;
+      }[]
     | undefined;
   readonly code_review: ReviewStateStageSnapshot;
   readonly security_review: ReviewStateStageSnapshot;

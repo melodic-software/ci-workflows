@@ -303,8 +303,9 @@ test("the review leaves out the skipPaths of diff-partitioning, except a file mo
     { names: ["src/run.mjs", "captures/talk/raw/run.mjs"], status: "R090" },
     { names: ["captures/a/raw/b.txt", "captures/talk/raw/b.txt"], status: "R090" },
     { names: ["captures/talk/raw/page.html"], status: "M" },
+    { names: ["captures/talk/raw/c.txt", "src/c.txt"], status: "R090" },
   ];
-  const reviewed = ["captures/talk/notes.md", "captures/talk/raw/run.mjs"];
+  const reviewed = ["captures/talk/notes.md", "captures/talk/raw/run.mjs", "src/c.txt"];
   const leftOut = ["captures/talk/raw/b.txt", "captures/talk/raw/page.html"];
   const pathsOutputFile = path.join(tmp, "paths.txt");
   const contextOutDir = path.join(tmp, "context");
@@ -331,9 +332,13 @@ test("the review leaves out the skipPaths of diff-partitioning, except a file mo
 
   const { summary, requiredFilesReviewed } = await reviewedWith({ ...diff, usesSkipPaths: true });
   assert.deepEqual(requiredFilesReviewed, reviewed);
-  const unseen = summary.unseen_files.map(({ filename }: { filename: string }) => filename);
+  const skipped = summary.unseen_files.filter((file: { skipped?: true }) => file.skipped);
   assert.deepEqual(
-    leftOut.filter((name) => !unseen.includes(name)),
-    [],
+    skipped.map(({ filename }: { filename: string }) => filename),
+    leftOut,
   );
+  const movedOut = summary.unseen_files.find(
+    ({ filename }: { filename: string }) => filename === "src/c.txt",
+  );
+  assert.equal(movedOut.reason, "it comes from a path that no reviewer was shown");
 });
