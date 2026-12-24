@@ -138,8 +138,10 @@ test("a new link to a file with an old finding of the positive-condition-first r
   const { dir, env, enforce } = change(t, { base: { "old.py": POSITIVE_FIRST } });
   fs.symlinkSync("old.py", path.join(dir, "link.py"));
   execFileSync("git", ["add", "link.py"], { cwd: dir, env });
-  const result = enforce("ast-grep");
-  assert.equal(result.ok, true, result.remedy.join("\n"));
+  for (const mode of ["auto", "enforcing"]) {
+    const result = enforce("ast-grep", { mode });
+    assert.equal(result.ok, true, result.remedy.join("\n"));
+  }
 });
 
 test("enforcing mode still blocks an old finding of every other ast-grep rule in a changed file", (t) => {

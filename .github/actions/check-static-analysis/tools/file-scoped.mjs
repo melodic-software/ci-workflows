@@ -69,10 +69,9 @@ function scanChangedFilesOnBase({ rootDir, snapshot, filePattern, scanDir }) {
 }
 
 function compareChangedFiles(params) {
-  const { rootDir, snapshot } = params;
   return {
     baseFindings: scanChangedFilesOnBase(params),
-    changedFiles: snapshot.changedAll?.filter((file) => !isLink(rootDir, file)),
+    changedFiles: params.snapshot.changedAll,
   };
 }
 
@@ -118,6 +117,7 @@ export function runFileScopedRatchet(params) {
     return findings.filter((finding) => {
       const { file } = finding;
       if (ignoredFiles.has(file)) return false;
+      if (params.heldToBase?.(finding) && isLink(cwd, file)) return false;
       const matching = leftOut.filter(({ exclusion }) => leavesOut(exclusion, finding));
       for (const { files } of matching) files.add(file);
       return matching.length === 0;
