@@ -145,7 +145,7 @@ done
 git -C "$origin" checkout -q branch
 printf 'original 1\nfrom branch\n' >"$origin/file1"
 git -C "$origin" -c user.name=t -c user.email=t@example.invalid commit -qam branch
-git -C "$origin" merge -q --no-commit second third >/dev/null
+git -C "$origin" -c user.name=t -c user.email=t@example.invalid merge -q --no-commit second third >/dev/null
 printf 'added first\noriginal 1\nfrom branch\n-- added last\n++ added last\n' >"$origin/file1"
 printf 'added file\n' >"$origin/a \"quoted\" name"
 git -C "$origin" add -A
@@ -169,6 +169,21 @@ diff --git a/file1 b/file1
 if [[ $status != 0 || "$(<"$work/history-read")" != *"$wanted" || "$(grep -c '^+from ' "$work/history-read")" != 3 ]]; then
   printf 'a partial clone with a merge of three branches: want exit 0, each line of a branch once and, at the end:\n%s\ngot %s\n%s\n' "$wanted" "$status" "$output" >&2
   cat -- "$work/history-read" >&2
+  exit 1
+fi
+
+{
+  printf 'diff --cc large\n@@@@ -0,0 -0,0 -0,0 +1,40000 @@@@\n'
+  seq -f '+++line %.0f of a file with lines as wide as in a usual lock file' 40000
+} >"$work/large-merge"
+{
+  printf 'diff --git a/large b/large\n@@ -0,0 +1,40000 @@\n'
+  seq -f '+line %.0f of a file with lines as wide as in a usual lock file' 40000
+} >"$work/wanted"
+status=0
+timeout 10 awk -f "$action_dir/combined-diff.awk" "$work/large-merge" >"$work/converted" || status=$?
+if ((status != 0)) || ! cmp -- "$work/wanted" "$work/converted"; then
+  printf 'a merge of three branches that adds 40000 lines: want every line within 10 seconds, got exit %s\n' "$status" >&2
   exit 1
 fi
 echo 'ok: a partial clone is read in whole, or fails with the fix'

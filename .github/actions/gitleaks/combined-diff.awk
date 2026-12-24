@@ -1,10 +1,10 @@
 function flush() {
   if (added) {
-    printf "%s@@ -0,0 +%d,%d @@\n%s", header, line - added, added, text
+    printf "%s@@ -0,0 +%d,%d @@\n", header, line - added, added
+    for (i = 1; i <= added; i++) print "+" text[i]
     header = ""
   }
   added = 0
-  text = ""
 }
 
 /^commit / { flush(); part = "message" }
@@ -35,8 +35,7 @@ part == "header" && /^(new file mode|---|\+\+\+) / { header = header $0 "\n" }
 part == "hunk" {
   origin = substr($0, 1, parents)
   if (origin ~ /^\++$/) {
-    text = text "+" substr($0, parents + 1) "\n"
-    added++
+    text[++added] = substr($0, parents + 1)
     line++
   } else {
     flush()
