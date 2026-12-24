@@ -54,18 +54,22 @@ function findBrokenFolder(git, commit, filePath) {
     });
 }
 
-export function readBranchFile(git, commit, filePath) {
+export function readRegularFile(git, commit, filePath) {
   const listed = git("ls-tree", commit, "--", filePath);
   if (listed.status !== 0) return { problem: "Git cannot list it" };
   const entry = listed.stdout.toString();
-  if (entry === "") {
-    const folder = findBrokenFolder(git, commit, filePath);
-    return folder
-      ? { problem: `its folder ${folder} is not a plain folder, or Git cannot list it` }
-      : {};
-  }
+  if (entry === "") return {};
   const sha = REGULAR_FILE.exec(entry)?.[1];
   if (!sha) return { problem: "it is not a regular file with mode 100644" };
   const blob = git("cat-file", "blob", sha);
   return blob.status === 0 ? { sha, buffer: blob.stdout } : { problem: "Git cannot read it" };
+}
+
+export function readBranchFile(git, commit, filePath) {
+  const file = readRegularFile(git, commit, filePath);
+  if (file.sha || file.problem) return file;
+  const folder = findBrokenFolder(git, commit, filePath);
+  return folder
+    ? { problem: `its folder ${folder} is not a plain folder, or Git cannot list it` }
+    : {};
 }

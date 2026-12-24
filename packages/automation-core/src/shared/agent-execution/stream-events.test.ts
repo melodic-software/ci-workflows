@@ -52,6 +52,30 @@ test("Claude events keep their order, sequence and JSON key order", () => {
   );
 });
 
+test("Claude content that is no block, and an unknown event type, add no event", () => {
+  const events = eventLines([
+    { type: 5 },
+    { type: "stream_event" },
+    { type: "assistant" },
+    { type: "assistant", message: { content: "text" } },
+    {
+      type: "assistant",
+      message: { content: [null, "text", [], { type: 5 }, { type: "text", text: "a" }] },
+    },
+    { type: "user", message: { content: [null, "text"] } },
+  ]);
+  assert.deepEqual(events, [
+    `{"sequence":0,"harness":"claude-code","kind":"turn.assistant","role":"assistant","turn":3,"text":"a",${TAIL}`,
+  ]);
+});
+
+test("a rate limit event without a reset time keeps the earlier one", () => {
+  const earlier = { type: "rate_limit_event", rate_limit_info: { resetsAt: 1765656000 } };
+  const later = { type: "rate_limit_event", rate_limit_info: { status: "warning" } };
+  const stdout = [earlier, later].map((line) => JSON.stringify(line)).join("\n");
+  assert.equal(parseAgentStream(stdout).resetsAt, "2025-12-13T20:00:00.000Z");
+});
+
 test("the harness environment allowlist holds no provider credential key", () => {
   assert.deepEqual(
     SAFE_BASE_ENV_KEYS.filter((key) => STRIPPED_PROVIDER_ENV_KEYS.includes(key)),

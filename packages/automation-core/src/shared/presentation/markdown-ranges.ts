@@ -71,13 +71,10 @@ interface Paragraph {
   readonly markup: readonly InlineMarkup[];
 }
 
-interface InlineState {
+interface InlineScan {
   readonly paragraph: Paragraph;
   readonly hasOpenTicks: boolean;
   readonly markupEnd: number;
-}
-
-interface InlineScan extends InlineState {
   readonly position: MarkdownPosition;
   readonly isHtml: boolean;
   readonly from: number;
