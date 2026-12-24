@@ -100,6 +100,8 @@ fi
 run_case 'declarative JSON PATTERNS_FILE flags matching comment markers' 1 "$dirty" "$declarative_json"
 expect_stdout 'declarative JSON emits rewritten path:lineno:kind:detail' 'app.sh:1:warning-marker:TODO'
 expect_stderr 'declarative JSON counts the hit' 'comment-hygiene: 1 violation(s)'
+expect_stderr 'declarative JSON names the policy that decides the fix' "$declarative_json accepts."
+expect_stderr 'declarative JSON says what is not a fix' 'Not a fix: '
 
 literal_repo="$temporary_directory/literal"
 init_repo "$literal_repo"
@@ -116,6 +118,15 @@ fi
 run_case 'bundled policy flags TODO' 1 "$dirty" "$action_dir/comment-hygiene-patterns.sh"
 expect_stdout 'bundled policy emits rewritten path:lineno:kind:detail' 'app.sh:1:warning-marker:TODO'
 expect_stderr 'bundled policy counts the hit' 'comment-hygiene: 1 violation(s)'
+expect_stderr 'bundled policy says how to fix a marker' 'Fix for warning-marker: '
+expect_stderr 'bundled policy says how to fix a reference' 'Fix for tracker-ref: '
+expect_stderr 'bundled policy says what is not a fix' 'Not a fix: '
+
+followed="$temporary_directory/followed"
+init_repo "$followed"
+printf '# TODO(#12): use the shared parser\necho ok\n' >"$followed/app.sh"
+commit_all "$followed"
+run_case 'a marker that names its issue, as the fix says, passes' 0 "$followed" ''
 
 run_case 'empty PATTERNS_FILE defaults to bundled policy' 1 "$dirty" '   '
 expect_stdout 'defaulted policy emits rewritten path:lineno:kind:detail' 'app.sh:1:warning-marker:TODO'
