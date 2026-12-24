@@ -46,7 +46,6 @@ const reviewRun = ({ repository, headSha }, overrides = {}) => ({
   ...overrides,
 });
 
-/** Stands in for `github.rest.actions` of a repository with one Dependabot review of `pull`. */
 function reviewActions(pull, { run = {}, runs, file = {}, artifact = {}, error } = {}) {
   const listed = runs ?? [reviewRun(pull, run)];
   const zip = () =>

@@ -7,7 +7,9 @@ description: >-
   resolve the target pull request number and 40-hex head SHA for workflow_dispatch.
   On `workflow_run` of the requested checks of a Dependabot push, the update is reviewed when the
   shared Dependabot policy sends it to an AI review: once per head commit, and for at most 30
-  Dependabot commits per repository in 24 hours. The caller must set
+  Dependabot commits per repository. Both rules look back 24 hours. The repository's own
+  `package-auto-merge` and `review-only-dependencies` settings are not read here, so a person
+  starts the review of an update that only those settings send to one. The caller must set
   `run-name` to `Dependabot review <head SHA>` for that event, because the count reads it.
   A standards sync pull request is not reviewed unless the repository's base commit
   has `.github/standards-sync-review-exempt.json` with `{"exemptPathsPattern": "<pattern>"}`,

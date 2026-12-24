@@ -3,7 +3,11 @@ description: >-
   Re-evaluates an open Dependabot pull request after AI review completes
   (workflow_run, issue_comment, or explicit pr-number) and arms squash
   auto-merge or squash-merges directly when the review verdict is clean on
-  the verified head SHA.
+  the verified head SHA. An update that needs an AI review is released only
+  with `actions: read` and a review run that a Dependabot push started.
+  `pr-automerge-dependabot.yml` does not grant that permission. In the
+  repositories that the central merge run of `standards` covers, that run
+  releases such an update; elsewhere a person merges it.
 
 inputs:
   pr-number:
