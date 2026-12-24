@@ -1,5 +1,2 @@
 # Formatter-only commits, skipped by GitHub's blame view and by local `git blame` once a clone runs
 # `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
-
-# Shared Biome rules (#1925)
-60b24af47f4573d2a8b4770d8d7bf2d74e65d132
