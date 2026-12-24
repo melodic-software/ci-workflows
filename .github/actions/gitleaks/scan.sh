@@ -200,14 +200,19 @@ else
   "${scan[@]}" || status=$?
 fi
 
+git_log_errors="$scratch/git-log-status.stderr"
+if [[ -s "$git_log_errors" ]]; then cat -- "$git_log_errors" >&2; fi
+partial_clone_fix=''
+if [[ "$SCAN_MODE" == git ]] && git -C "$resolved_scan" config --get-regexp '^remote\..*\.partialclonefilter$' >/dev/null; then
+  partial_clone_fix="This is a partial clone, so git downloads old file contents during the scan. Fix: run the download-full-history action with full-blobs: 'true' before this scan."
+fi
+
 if ((status == 124)); then
   scanned="$PATH_TO_SCAN"
   fix='Fix: take large generated files (build output, dependencies, data dumps) out of the working tree and your unmerged commits. If there are none, open an issue in melodic-software/ci-workflows with a link to this run.'
   if [[ "$SCAN_MODE" == git ]]; then
     scanned="$LOG_OPTS in $PATH_TO_SCAN"
-    if git -C "$resolved_scan" config --get-regexp '^remote\..*\.partialclonefilter$' >/dev/null; then
-      fix="This is a partial clone, so git downloads old file contents one commit at a time. Fix: run the download-full-history action with full-blobs: 'true' before this scan."
-    fi
+    fix="${partial_clone_fix:-$fix}"
   fi
   echo "::error::gitleaks: stopped after $TIME_LIMIT without finishing the scan of $scanned, so it proves nothing. $fix Not a fix: raising the limit, narrowing log-opts, excluding paths, skipping the scan or rewriting merged history."
   exit "$status"
@@ -222,7 +227,8 @@ if [[ "$watch_git" == true && ("$status" == 0 || "$REPORT_ONLY" == true) ]]; the
   git_status=unknown
   if [[ -s "$scratch/git-log-status" ]]; then git_status="$(<"$scratch/git-log-status")"; fi
   if [[ "$git_status" != 0 ]]; then
-    echo "::error::gitleaks did not read the whole history (git log exit $git_status), so the scan proves nothing. Fix: run it again on a fresh checkout. If that fails too, run git fsck in a full clone. Not a fix: narrowing log-opts or skipping the scan."
+    fix='Fix: run it again on a fresh checkout. If that fails too, run git fsck in a full clone.'
+    echo "::error::gitleaks did not read the whole history (git log exit $git_status), so the scan proves nothing. ${partial_clone_fix:-$fix} Not a fix: narrowing log-opts or skipping the scan."
     exit 2
   fi
 fi
