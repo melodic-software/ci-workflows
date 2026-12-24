@@ -105,7 +105,6 @@ function applyStageMap(
   }
 }
 
-/** Parse the `execution` architectural seam section (`execution.*`). */
 export function parseExecutionSeam(
   raw: unknown,
   rejections: Rejection[],

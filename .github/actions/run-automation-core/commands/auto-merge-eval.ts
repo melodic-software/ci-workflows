@@ -1,7 +1,3 @@
-/**
- * Auto-merge eligibility and mutation planning subcommand (`evaluate-auto-merge`).
- */
-
 import {
   evaluateAutoMergeEligibility,
   hasHumanHoldLabel,

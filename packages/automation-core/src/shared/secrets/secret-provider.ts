@@ -1,8 +1,3 @@
-/**
- * Orthogonal secret-resolution providers (`oidc-token-broker`, `vault-exec`,
- * `custom-command`, `env`) executing without shell expansion.
- */
-
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
@@ -169,9 +164,6 @@ async function resolveViaOidcBroker(
   return parseStructuredAgentCredential(bodyText, options);
 }
 
-/**
- * Resolves a runtime `AgentCredential` via one of the 4 supported secret providers without shell expansion.
- */
 export async function resolveSecretCredential(
   options: ResolveSecretOptions,
 ): Promise<AgentCredential> {

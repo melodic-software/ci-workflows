@@ -1,8 +1,3 @@
-/**
- * Pure presentation formatters for `telemetry-summary.v1.json` reports and sticky comments.
- * Zero I/O; delegates escaping and collapsible presentation to `#shared/presentation/index.ts`.
- */
-
 import {
   escapeMarkdownTableCell,
   normalizeEmDashes,
@@ -55,7 +50,6 @@ function buildRemediationsLines(summary: TelemetrySummaryV1): readonly string[] 
   );
 }
 
-/** Render a collapsible sticky summary card for `analyze-telemetry` reports. */
 export function renderTelemetrySummaryReport(summary: TelemetrySummaryV1): string {
   const hasCriticalOrHigh = summary.remediations.some(
     (r) => r.severity === "critical" || r.severity === "high",

@@ -55,10 +55,6 @@ function checkGatePreconditions(input: AutoMergeEligibilityInput, reasons: strin
   }
 }
 
-/**
- * Purely evaluate whether a PR satisfies all deterministic merge gates (state,
- * mergeability, unresolved threads, checks, owner/review gates, and AI verdict).
- */
 export function evaluateAutoMergeEligibility(
   input: AutoMergeEligibilityInput,
 ): AutoMergeEligibilityResult {

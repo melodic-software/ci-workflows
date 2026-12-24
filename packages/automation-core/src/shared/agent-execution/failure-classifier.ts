@@ -1,9 +1,3 @@
-/**
- * Deterministic failure classification mapping what the harness reported and its exit status
- * into closed `FailureClass`, closed `StopReason`, and handoff decisions. For Claude Code, agent
- * and tool text never names a class that hands off.
- */
-
 import type { FailureClass, HandoffReason, HarnessId, StopReason } from "#shared/kernel/index.ts";
 
 export interface ClassifiedExecutionFailure {
@@ -91,7 +85,6 @@ const FAILURE_RULES: readonly ClassificationRule[] = Object.freeze([
   },
 ]);
 
-/** Maps closed `FailureClass` to optional handoff reason when human/provider intervention is needed. */
 export function handoffReasonForFailureClass(
   failureClass: FailureClass | undefined,
 ): HandoffReason | undefined {
@@ -125,11 +118,6 @@ interface HarnessReport {
   readonly outputCut?: "stdout" | "stderr" | undefined;
 }
 
-/**
- * The text that can name a class. Claude Code's error list can repeat tool errors, so it never
- * names a turn cap or a class that hands off. Claude Code reports a failed sign-in and its turn
- * cap in fields of their own.
- */
 function textNaming(failureClass: FailureClass, report: HarnessReport): string {
   const stderr = report.stderr ?? "";
   const problems = (report.harnessProblems ?? []).join("\n");
@@ -164,7 +152,6 @@ function reportedRule(report: HarnessReport): ClassificationRule | undefined {
   return FAILURE_RULES.find(({ failureClass }) => failureClass === reported);
 }
 
-/** Classifies CLI execution errors, timeouts, schema rejections, and stream errors cleanly. */
 export function classifyExecutionFailure(
   params: HarnessReport & {
     readonly exitCode: number;
@@ -237,7 +224,6 @@ export function classifyExecutionFailure(
   });
 }
 
-/** Alias helper classifying raw error messages into closed `FailureClass` tokens. */
 export function classifyStreamError(message: string, exitCode = 1): ClassifiedExecutionFailure {
   return classifyExecutionFailure({ exitCode, stderr: message });
 }

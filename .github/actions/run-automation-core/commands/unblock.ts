@@ -1,7 +1,3 @@
-/**
- * PR unblock subcommands for `run-automation-core`.
- */
-
 import { writeFileSync } from "node:fs";
 
 import {

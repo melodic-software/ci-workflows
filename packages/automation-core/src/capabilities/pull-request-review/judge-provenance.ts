@@ -1,8 +1,3 @@
-/**
- * Judge provenance selection for reduced PR review verdicts.
- * Zero Node builtins, zero I/O.
- */
-
 import { type StickyJudgeProvenance, sanitizeJudgeProvenance } from "#shared/presentation/index.ts";
 
 import type { JudgedStageKey } from "./verdict-types.ts";

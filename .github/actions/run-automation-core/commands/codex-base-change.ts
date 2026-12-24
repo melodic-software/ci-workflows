@@ -22,10 +22,6 @@ async function fetchBaseChangedAt(
   return { at: latest, error: "" };
 }
 
-/**
- * Read the time of a pull request's latest base change and pass it on to the step that
- * reduces the verdicts. Empty when there was none, null when it could not be read.
- */
 export async function readBaseChangedAt(
   params: PullRequestReadParams,
   payloadFile: string | undefined,

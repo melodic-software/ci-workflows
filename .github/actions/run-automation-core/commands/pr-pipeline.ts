@@ -1,7 +1,3 @@
-/**
- * PR auto-merge eligibility and Dependabot policy subcommands for `run-automation-core`.
- */
-
 import { existsSync, readFileSync } from "node:fs";
 
 import {
@@ -54,7 +50,6 @@ const TIER_SEVERITY: Readonly<Record<DependabotClassificationResult["tier"], num
   "not-dependabot": 3,
 };
 
-/** Read review-only dependencies and optional v3 trustTiers from the standards policy. */
 function readStandardsPolicy(
   payload: Record<string, unknown>,
 ): StandardsDependabotPolicy | undefined {

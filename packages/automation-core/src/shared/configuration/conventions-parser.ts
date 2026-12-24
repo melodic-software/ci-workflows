@@ -234,7 +234,6 @@ function parseEcosystemConventions(
   return Object.freeze(parsed);
 }
 
-/** Parse optional top-level `conventions` configuration without fabricating absent defaults. */
 export function parseConventionsConfig(
   raw: unknown,
   rejections: Rejection[],

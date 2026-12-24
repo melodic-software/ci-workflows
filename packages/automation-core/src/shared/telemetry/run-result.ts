@@ -1,10 +1,3 @@
-/**
- * Canonical `run-result.v1.json` (`AgentExecutionResult`) builder matching
- * `schemas/v1/agent-execution-result.schema.json`, preserving `#1454` + `#1456`
- * `harnessProblems` and `discloseLimits` semantics, judged-stage provenance guards,
- * subscription cost-source attribution, and optional DORA+Rework metrics.
- */
-
 import {
   type AgentExecutionArtifacts,
   type AgentExecutionCost,
@@ -74,7 +67,6 @@ export interface BuildRunResultInput {
   readonly recordedAt?: string | undefined;
 }
 
-/** Normalizes, redacts and then bounds `#1456` `harnessProblems` lines for schema-safe persistence. */
 export function sanitizeHarnessProblems(
   problems: readonly string[] | undefined,
 ): readonly string[] | undefined {
@@ -94,7 +86,6 @@ export function sanitizeHarnessProblems(
   return sanitized.length > 0 ? Object.freeze(sanitized) : undefined;
 }
 
-/** Determines canonical `cost.source` without fabricating dollar spend for OAuth/local sessions. */
 export function resolveCostAttribution(params: {
   readonly costUsd: number | null | undefined;
   readonly authMode: AuthMode;
@@ -162,7 +153,6 @@ function assertJudgedStageProvenance(input: BuildRunResultInput): void {
   }
 }
 
-/** Builds a schema-valid `AgentExecutionResult` (`run-result.v1.json`) record. */
 export function buildRunResult(input: BuildRunResultInput): AgentExecutionResult {
   assertJudgedStageProvenance(input);
   const trace = deriveTraceContext({

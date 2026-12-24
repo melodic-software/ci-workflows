@@ -10,7 +10,6 @@ import { toNonEmptyStrings } from "./payload.ts";
 
 export { toNonEmptyStrings as toStringArray };
 
-/** The work item id in a raw payload value; undefined when the value is missing or blank. */
 function toWorkItemId(raw: unknown): WorkItemId | undefined {
   const text = String(raw ?? "");
   return text.trim() === "" ? undefined : asWorkItemId(text);

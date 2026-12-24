@@ -26,10 +26,6 @@ export interface DiffMutationSummaryReport {
   readonly summary: string;
 }
 
-/**
- * Classify surviving mutants scoped strictly to changed PR diff hunks, without
- * imposing any brittle numeric kill-rate `%` gate (retired in favor of diff-scoped survivor classification).
- */
 export function buildDiffMutationSummaryReport(input: {
   readonly totalMutantsEvaluated: number;
   readonly killedCount: number;
@@ -54,7 +50,6 @@ export function buildDiffMutationSummaryReport(input: {
   };
 }
 
-/** Render a concise Markdown surviving-mutant diagnostic table for PR review context. */
 export function formatDiffMutationMarkdown(report: DiffMutationSummaryReport): string {
   if (report.diffScopedSurvivors.length === 0) {
     return `### Mutation Testing - ${sanitizeInlineText(report.summary)}`;

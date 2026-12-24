@@ -133,9 +133,6 @@ function decodeRawInput(
   return { raw, options: opts };
 }
 
-/**
- * Parse canonical `automation.json` cleanly without side effects or I/O.
- */
 export function parseAutomationConfig(
   input: LoadConfigInput | Readonly<Record<string, unknown>> | string = {
     raw: undefined,
@@ -219,7 +216,6 @@ export function parseAutomationConfig(
   };
 }
 
-/** Load automation configuration and throw `ConfigValidationError` on rejections. */
 export function loadConfig(
   input: LoadConfigInput | Readonly<Record<string, unknown>> | string = {},
 ): ResolvedAutomationConfig {

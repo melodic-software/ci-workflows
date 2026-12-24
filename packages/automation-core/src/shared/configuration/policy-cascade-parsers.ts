@@ -67,7 +67,6 @@ function readOptionalUnitInterval(
   return value;
 }
 
-/** Parse optional top-level `policyCascade` configuration. */
 export function parsePolicyCascadeConfig(
   raw: unknown,
   rejections: Rejection[],
@@ -111,7 +110,6 @@ export function parsePolicyCascadeConfig(
   });
 }
 
-/** Parse optional `semanticClassifier` stage configuration. */
 export function parseSemanticClassifierConfig(
   raw: unknown,
   pathPrefix: string,
@@ -158,11 +156,6 @@ export function parseSemanticClassifierConfig(
   });
 }
 
-/**
- * Single source of truth for resolving the active `semanticClassifier` config
- * from a resolved `automation.json`. `execution.stages["merge-risk"]` overrides
- * `stages["merge-risk"]`, matching every other stage property in `resolve-config`.
- */
 export function resolveSemanticClassifierConfig(config: {
   readonly stages: Readonly<
     Record<string, { readonly semanticClassifier?: SemanticClassifierConfig | undefined }>

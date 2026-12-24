@@ -218,7 +218,6 @@ function resolveThresholdOptions(options: SemanticClassifierCalibrationOptions):
   return { maxEffectiveFpRate, minResolvedFlaggedSamples };
 }
 
-/** Validate and normalize an untrusted calibration sample record fail-closed. */
 export function parseSemanticClassifierCalibrationSample(
   raw: unknown,
 ): SemanticClassifierCalibrationSample | null {
@@ -259,10 +258,6 @@ export function parseSemanticClassifierCalibrationSample(
   });
 }
 
-/**
- * Compute per-axis and overall Tricorder effective false-positive calibration
- * metrics for `semanticClassifier` verdicts paired with PR resolution outcomes.
- */
 export function computeSemanticClassifierCalibration(
   samples: readonly SemanticClassifierCalibrationSample[],
   options: SemanticClassifierCalibrationOptions = {},

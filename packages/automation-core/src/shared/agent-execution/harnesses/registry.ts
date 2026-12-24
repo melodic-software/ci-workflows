@@ -1,7 +1,3 @@
-/**
- * Zone 2 harness registry and stage-execution resolution helpers.
- */
-
 import {
   type HarnessId,
   type ResolvedAutomationConfig,
@@ -17,12 +13,10 @@ export const HARNESS_DRIVERS = Object.freeze({
   "claude-code": claudeCodeDriver,
 });
 
-/** Looks up a `HarnessDriver` by harness ID or provider alias. */
 export function getHarnessDriver(harnessOrProvider: string): HarnessDriver {
   return HARNESS_DRIVERS[getProviderMetadata(harnessOrProvider).defaultHarness];
 }
 
-/** Resolves effective stage harness, provider, model, effort, and maxTurns from `ResolvedAutomationConfig`. */
 export function resolveStageAdapterConfig(params: {
   readonly config: ResolvedAutomationConfig;
   readonly stage: string;

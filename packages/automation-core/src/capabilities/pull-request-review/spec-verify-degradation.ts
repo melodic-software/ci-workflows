@@ -1,8 +1,3 @@
-/**
- * Pure `spec-verify` stage reducer with criteria soundness checks and
- * optional Tier-3 degradation for same-repo PRs. Zero Node builtins, zero I/O.
- */
-
 import {
   hasNonQuotaLegFailure,
   isQuotaOnlyLegFailure,
@@ -37,10 +32,6 @@ function reduceCompletedSpecArtifact(
   return { specStatus: "hold", specProvenance: "", verifyHold: true };
 }
 
-/**
- * Reduce `spec-verify` outcome with criteria soundness checks and
- * optional Tier-3 degradation for same-repo PRs.
- */
 export function reduceSpecVerifyStage(params: {
   readonly headSha: string;
   readonly specSkip: boolean;

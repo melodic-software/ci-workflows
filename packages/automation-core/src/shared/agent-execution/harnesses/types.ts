@@ -1,7 +1,3 @@
-/**
- * Zone 2 HarnessDriver contracts and prepared invocation descriptor.
- */
-
 import type {
   AgentInvocation,
   AllowedEffect,
@@ -19,7 +15,6 @@ export interface PrepareHarnessInput {
   readonly allowedEffects?: readonly AllowedEffect[] | undefined;
   readonly baseEnv?: Readonly<Record<string, string | undefined>> | undefined;
   readonly tempRootDir?: string | undefined;
-  /** Runner install root; detected from the process ancestry in GitHub Actions when omitted. */
   readonly runnerInstallRoot?: string | undefined;
   readonly allowInsecureLocalHttp?: boolean | undefined;
   readonly timeoutMs?: number | undefined;

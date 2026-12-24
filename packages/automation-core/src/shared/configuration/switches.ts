@@ -89,9 +89,6 @@ function resolveSingleSwitch(
   return { value: definition.defaultValue, source: "default" };
 }
 
-/**
- * Resolve all canonical configuration switches with exact `"true"` matching.
- */
 export function resolveEffectiveSwitches(
   env: Readonly<Record<string, string | undefined>> = {},
 ): EffectiveSwitches {

@@ -1,8 +1,3 @@
-/**
- * Source path filtering and alpha-normalized tokenization for the D8 clone sensor.
- * Zero I/O.
- */
-
 import { replaceDelimitedBlocks } from "#shared/runtime/index.ts";
 
 export interface IndexedToken {
@@ -73,7 +68,6 @@ const BOILERPLATE_HEAD_TOKENS = new Set([
 const TOKEN_REGEX =
   /[A-Za-z_$][A-Za-z0-9_$]*|\d+(?:\.\d+)?|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|===|!==|==|!=|<=|>=|=>|&&|\|\||[{}()[\].,:;+\-*/%<>=!&|^~?]/gu;
 
-/** Return true if a repository path is eligible for clone scanning (skips tests/fixtures/docs). */
 export function isCloneScanEligiblePath(filePath: string): boolean {
   const normalized = filePath.trim().replaceAll("\\", "/");
   if (normalized === "") return false;
@@ -100,7 +94,6 @@ function classifyToken(raw: string): Omit<IndexedToken, "line"> {
   return { kind: /^[A-Za-z_$]/u.test(raw) ? "id" : "op", text: raw };
 }
 
-/** Tokenize source text preserving 1-based line numbers and normalizing literals. */
 export function tokenizeSourceForClones(content: string): readonly IndexedToken[] {
   return stripCommentsPreserveLines(content)
     .split("\n")
@@ -112,7 +105,6 @@ export function tokenizeSourceForClones(content: string): readonly IndexedToken[
     );
 }
 
-/** Suppress import declarations, type signatures, and low-variety windows to keep FP <10%. */
 export function isLowSignalCloneWindow(windowTokens: readonly IndexedToken[]): boolean {
   let boilerplateHits = 0;
   let logicOpHits = 0;

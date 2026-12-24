@@ -1,9 +1,3 @@
-/**
- * Pure deterministic command lifecycle finite state machine (`queued` -> `preparing` ->
- * `running` -> `validating` -> terminal states `completed | failed | handed-off | cancelled`).
- * Zero Node builtins, zero I/O.
- */
-
 import type { StopReason } from "./domain-values.ts";
 import { ok } from "./result.ts";
 import type { Result } from "./types.ts";

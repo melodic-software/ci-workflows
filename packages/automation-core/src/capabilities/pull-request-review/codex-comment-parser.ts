@@ -1,9 +1,3 @@
-/**
- * Pure fail-closed parser for `chatgpt-codex-connector[bot]` PR issue comments
- * carrying `<!-- codex-review-state:v1 {...} -->` markers.
- * Zero Node builtins, zero I/O, zero hardcoded numeric GitHub user IDs.
- */
-
 import { CODEX_BOT_USER_LOGIN, isPlainObject, SHA_PATTERN } from "#shared/kernel/index.ts";
 
 export const DEFAULT_CODEX_BOT_LOGIN = CODEX_BOT_USER_LOGIN;
@@ -58,13 +52,9 @@ export interface CodexStateExtractionResult {
   readonly state: CodexReviewState | null;
   readonly reason: string;
   readonly commentId: number | string | null;
-  /** The reviews in this state that aren't known to be newer than the latest base change. */
   readonly outdated?: readonly CodexReviewLane[] | undefined;
 }
 
-/**
- * Strictly verify that a PR comment author matches the trusted Codex App bot ID and login.
- */
 export function isTrustedCodexCommentAuthor(
   user: CodexCommentAuthor | null | undefined,
   expectedBotUserId: number | undefined,
@@ -196,9 +186,6 @@ function parseCodexStatePayload(payload: string): CodexBodyParseResult {
   });
 }
 
-/**
- * Parse the latest `<!-- codex-review-state:v1 {...} -->` JSON block in a comment body.
- */
 export function parseCodexReviewStateFromBody(body: unknown): CodexBodyParseResult {
   if (typeof body !== "string" || body === "") {
     return Object.freeze({ found: false, state: null, error: "" });
@@ -226,11 +213,6 @@ function isTimeAfterBaseChange(
   return (timeMs ?? Number.NaN) > changedMs;
 }
 
-/**
- * Whether a comment is newer than the pull request's latest base change.
- * `baseChangedAt` is empty or undefined when there is nothing to compare with, and null when
- * the latest change could not be read, so no comment counts as newer.
- */
 export function isAfterBaseChange(
   comment: CodexCommentInput,
   baseChangedAt: string | null | undefined,
@@ -238,10 +220,6 @@ export function isAfterBaseChange(
   return isTimeAfterBaseChange(commentTimestampMs(comment), baseChangedAt);
 }
 
-/**
- * Like `isAfterBaseChange` for one review. Both reviews share the summary comment and its
- * time, so this reads the review's own row, which must show the same status as the state.
- */
 function isReviewAfterBaseChange(
   body: string,
   state: CodexReviewState | null,
@@ -257,12 +235,6 @@ function isReviewAfterBaseChange(
   return isTimeAfterBaseChange(isOwnRow ? Date.parse(row?.[2] ?? "") : null, baseChangedAt);
 }
 
-/**
- * Extract the trusted `codex-review-state:v1` states across PR issue comments, newest first, down
- * to the one that opens Codex's first review summary. A review is clean only when all of them are.
- * Strictly ignores comments authored by untrusted accounts and fails closed on malformed markers
- * and on a missing review summary.
- */
 export function extractCodexReviewStates(params: {
   readonly comments: readonly CodexCommentInput[];
   readonly expectedBotUserId?: number | undefined;
@@ -326,11 +298,6 @@ function hasMatchingSecurityReceiptBody(body: unknown, headSha: string): boolean
   return prefix.length >= 7 && headSha.startsWith(prefix);
 }
 
-/**
- * Verify that a trusted `chatgpt-codex-connector[bot]` comment carries a clean
- * `codex-review-receipt:v1` Codex Security Review receipt matching `headSha`.
- * The comment must open with the whole receipt.
- */
 export function hasTrustedCleanCodexSecurityReceipt(params: {
   readonly comments: readonly CodexCommentInput[];
   readonly headSha: string;

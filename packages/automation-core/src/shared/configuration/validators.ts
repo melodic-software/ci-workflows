@@ -8,7 +8,6 @@ export const STATIC_ANALYSIS_MODES: ReadonlySet<StaticAnalysisMode> = new Set<St
   "advisory",
 ]);
 
-/** Structured error thrown by strict configuration loading when validation rejects input. */
 export class ConfigValidationError extends Error {
   readonly rejections: readonly Rejection[];
 
@@ -184,7 +183,6 @@ export const readOneOf = <T extends string>(
 ): FieldReader<T> =>
   readWhen((value): value is T => allowed.some((item) => item === value), message, "invalid-enum");
 
-/** Parse a section field by field, in the order of the document, and reject keys without a reader. */
 export function parseSection<T extends object>(
   raw: unknown,
   path: string,
@@ -268,7 +266,6 @@ export function requireSchemaVersion(value: unknown, rejections: Rejection[]): v
   });
 }
 
-/** Validate top-level JSON structure and allowed schema keys + `^x-` extensions. */
 export function validateRawRootObject(
   raw: unknown,
   rejections: Rejection[],

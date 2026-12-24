@@ -1,8 +1,3 @@
-/**
- * Declarative PR pipeline stage DAG planner (`parallel` fan-out vs `sync` sequential waves).
- * Pure TS, zero filesystem or network I/O.
- */
-
 import {
   DEFAULT_PR_PIPELINE_STAGE_ORDER,
   type PipelineExecutionMode,
@@ -16,9 +11,6 @@ export interface StageExecutionPlan {
   readonly waves: readonly (readonly string[])[];
 }
 
-/**
- * Plan ordered execution waves for enabled PR pipeline stages.
- */
 export function planStageExecution(input: {
   readonly executionMode?: PipelineExecutionMode;
   readonly stageOrder?: readonly string[];

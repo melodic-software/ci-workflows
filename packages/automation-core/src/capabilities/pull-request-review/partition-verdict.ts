@@ -1,8 +1,3 @@
-/**
- * Pure per-partition structured review validator and lane reducer for `verdict-reducer.ts`.
- * Zero Node builtins, zero I/O.
- */
-
 import type {
   CoverageMode,
   IndexedPartitionContract,
@@ -28,7 +23,6 @@ const LANE_VERDICT_PRIORITY: Readonly<
   }),
 });
 
-/** Normalize a repository-relative path for set comparison. */
 export function normalizeReviewedPath(p: unknown): string {
   return String(p ?? "")
     .trim()
@@ -45,7 +39,6 @@ function failPartition(reason: string): PartitionValidationResult {
   });
 }
 
-/** Validate a single partition's structured review JSON against its manifest contract. */
 export function validatePartitionReviewOutput({
   lane,
   partition,
@@ -107,7 +100,6 @@ export interface ReducePartitionLaneResult {
   readonly hasNonMissingFailure: boolean;
 }
 
-/** Reduce per-partition verdicts for a single review lane. */
 export function reducePartitionLane(params: {
   readonly lane: "code-review" | "security-review";
   readonly partitions: readonly IndexedPartitionContract[];

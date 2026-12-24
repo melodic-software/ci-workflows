@@ -1,7 +1,3 @@
-/**
- * Mutation survivor triage preparation, chain verification, and report subcommands.
- */
-
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 

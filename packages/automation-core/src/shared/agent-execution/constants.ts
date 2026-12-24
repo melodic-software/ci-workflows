@@ -1,7 +1,3 @@
-/**
- * Shared security, path-isolation, and runtime constants for Zone 2/3 agent execution.
- */
-
 export const SAFE_STAGE_NAME_PATTERN = /^[a-z][a-z0-9-]{0,63}$/u;
 
 export const DEFAULT_MAX_TURNS = 25;

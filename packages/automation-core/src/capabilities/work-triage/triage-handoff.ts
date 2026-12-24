@@ -28,10 +28,6 @@ export interface TriageInvestigationHandoffPayload {
   readonly summary: string;
 }
 
-/**
- * Evaluate the #1454/#1456 single-owner investigation chain (`explore` then optional
- * `research`, short-circuiting cleanly when existing fix is verified).
- */
 export function evaluateTriageInvestigationChain(
   input: TriageInvestigationChainInput,
 ): TriageInvestigationChainDecision {
@@ -75,7 +71,6 @@ export function evaluateTriageInvestigationChain(
   };
 }
 
-/** Build structured deterministic handoff payload passed from triage to downstream runners. */
 export function buildTriageInvestigationHandoffPayload(input: {
   readonly workItemRef: WorkItemRef;
   readonly nextAction: TriageNextAction;
@@ -93,7 +88,6 @@ export function buildTriageInvestigationHandoffPayload(input: {
   };
 }
 
-/** Parse and validate an investigation handoff payload at workflow boundaries. */
 export function resolveTriageInvestigationHandoff(
   raw: unknown,
 ):

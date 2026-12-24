@@ -1,7 +1,3 @@
-/**
- * Parse signed Dependabot commit metadata and evaluate v3 standards trust tiers.
- */
-
 import { DEPENDABOT_USER_ID, WEB_FLOW_USER_ID } from "#automation-core";
 
 interface DependabotCommit {
@@ -160,10 +156,6 @@ function parseMessageEntries(message: string): ParsedDependabotUpdate[] {
   return parsed;
 }
 
-/**
- * Extract dependency updates from verified Dependabot commits ending at headSha.
- * Returns an empty list if commits are truncated, unverified, or lack names.
- */
 export function readVerifiedCommitUpdates(
   payload: Record<string, unknown>,
   headSha: unknown,
@@ -237,10 +229,6 @@ function resolveMatchedTrustTier(
   return "community";
 }
 
-/**
- * Evaluate a single Dependabot update against v3 trustTiers when present.
- * Returns null if the policy lacks v3 trustTiers.
- */
 export function evaluateV3TrustTier(
   policy: StandardsDependabotPolicy,
   ecosystem: string,

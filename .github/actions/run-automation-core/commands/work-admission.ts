@@ -1,7 +1,3 @@
-/**
- * Work-admission FSM subcommand for `run-automation-core`.
- */
-
 import {
   type AdmissionCandidateInput,
   type AdmissionOpenPrInput,

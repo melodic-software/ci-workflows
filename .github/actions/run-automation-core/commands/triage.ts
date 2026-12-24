@@ -1,7 +1,3 @@
-/**
- * Work-triage, scope admission, and investigation handoff subcommands for `run-automation-core`.
- */
-
 import {
   buildTriageInvestigationHandoffPayload,
   evaluateWorkTriageAdmission,

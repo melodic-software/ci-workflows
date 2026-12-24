@@ -20,7 +20,6 @@ function lastLineBreakIndex(value: string): number {
   );
 }
 
-/** Whether the newest review verdict that our workflow posted is a hold for exactly this head commit. */
 export function isReviewOnHold(
   comments: readonly PullRequestCommentRecord[],
   headSha: string,
@@ -29,10 +28,6 @@ export function isReviewOnHold(
   return headSha !== "" && verdict?.headSha === headSha && verdict.marker.meta.outcome === "hold";
 }
 
-/**
- * Whether a check only repeats the review verdict: the jobs of `review-pull-request.yml` that
- * review or publish, and `CI Status`, which reports the result of other checks.
- */
 export function isReviewVerdictCheck(checkName: string): boolean {
   for (const name of EXACT_VERDICT_CHECKS) {
     if (checkName === name || checkName.endsWith(` / ${name}`)) return true;

@@ -62,7 +62,6 @@ interface Setup {
   readonly sensitive?: string;
 }
 
-/** Scores the change, stages the reduce payload and reduces it, as `review-pull-request.yml` does. */
 async function verdict(file: string, setup: Setup = {}) {
   const tmp: string = makeTemporaryDirectory("security-verdict-");
   mkdirSync(path.join(tmp, "outputs"));

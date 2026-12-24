@@ -1,10 +1,6 @@
 import { extractMarkdownHeading } from "../runtime/string-scan.ts";
 import { sanitizeInlineText, stripCodeFences, stripHtmlComments } from "./sanitizer.ts";
 
-/**
- * Split Markdown into the text under each heading from level 2 to `maxLevel`,
- * ignoring comments and fenced blocks. The last of several equal headings wins.
- */
 export function parseMarkdownSections(
   markdown: string,
   maxLevel: number,

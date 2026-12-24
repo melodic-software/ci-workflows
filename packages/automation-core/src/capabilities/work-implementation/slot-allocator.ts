@@ -150,10 +150,6 @@ function reservePreexistingSlots(
   return { occupied, overflowSlots };
 }
 
-/**
- * Pure CQS-compliant slot claim: returns `{ claimedSlotId, nextOccupiedSlotIds }`
- * without mutating the caller's `occupiedSlotIds` set.
- */
 export function claimNextSlotId(
   availableSlotIds: readonly string[],
   occupiedSlotIds: ReadonlySet<string>,
@@ -179,7 +175,6 @@ export function claimNextSlotId(
   };
 }
 
-/** Return deterministic skip reason if a candidate work item cannot enter a WIP slot. */
 export function getWipCandidateSkipReason(
   candidate: WipCandidateWorkItem,
   options: {
@@ -209,7 +204,6 @@ export function getWipCandidateSkipReason(
   return undefined;
 }
 
-/** Allocate available CONWIP slots purely across ordered candidate work items. */
 export function allocateWipSlots(input: {
   readonly candidates: readonly WipCandidateWorkItem[];
   readonly openPullRequests: readonly OpenWorkPullRequestInfo[];

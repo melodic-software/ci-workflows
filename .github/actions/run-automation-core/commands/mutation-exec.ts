@@ -1,7 +1,3 @@
-/**
- * Partition mutation execution subcommand enforcing clean git diff invariants and SHA-256 receipts.
- */
-
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";

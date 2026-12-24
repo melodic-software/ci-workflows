@@ -1,8 +1,3 @@
-/**
- * Tier-3 risk-prioritized partition builder for `diff-partitioning`.
- * Zero Node builtins, zero I/O.
- */
-
 import {
   buildStatSampledText,
   type ClassifiedDiffFile,
@@ -18,7 +13,6 @@ import {
   statFileMeta,
 } from "./diff-summary.ts";
 
-/** Build Tier-3 full Tier-A/B plus stat-sampled summary partitions (`<= maxPartitions`). */
 export function buildTier3Partitions(params: {
   readonly reviewable: readonly ClassifiedDiffFile[];
   readonly dedupedSummary: DedupedSummary;

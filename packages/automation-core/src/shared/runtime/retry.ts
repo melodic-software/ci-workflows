@@ -74,7 +74,6 @@ function readHeader(headers: HeaderSource | undefined, targetName: string): stri
   return undefined;
 }
 
-/** Parse Retry-After header (delta-seconds or HTTP-date) into delay milliseconds. */
 export function parseRetryAfterMs(
   headers: HeaderSource | undefined,
   nowMs = Date.now(),
@@ -94,7 +93,6 @@ export function parseRetryAfterMs(
   return undefined;
 }
 
-/** Parse x-ratelimit-reset Unix epoch seconds into wait milliseconds plus buffer. */
 export function parseRateLimitResetMs(
   headers: HeaderSource | undefined,
   nowMs = Date.now(),
@@ -110,7 +108,6 @@ export function parseRateLimitResetMs(
   return Math.max(0, resetEpochMs - nowMs + RATE_LIMIT_SAFETY_BUFFER_MS);
 }
 
-/** Extract retry delay from Retry-After or rate-limit reset headers, capped by maxDelayMs. */
 export function extractHeaderDelayMs(
   headers: HeaderSource | undefined,
   maxDelayMs = DEFAULT_MAX_DELAY_MS,
@@ -131,7 +128,6 @@ export function extractHeaderDelayMs(
   return undefined;
 }
 
-/** Compute bounded jittered exponential backoff milliseconds for 1-based attempt index. */
 export function calculateBackoffMs(
   attempt: number,
   options: {
@@ -156,7 +152,6 @@ export function calculateBackoffMs(
   return Math.max(0, Math.min(maxDelayMs, Math.round(exponential + offset)));
 }
 
-/** Abort-aware timer delay that cleans up signal listeners on completion. */
 export function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) {
     return Promise.reject(signal.reason);
@@ -177,7 +172,6 @@ export function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> 
   });
 }
 
-/** Determine whether an HTTP status code represents a transient retryable condition. */
 export function isRetryableHttpStatus(status: number): boolean {
   return RETRYABLE_HTTP_STATUSES.has(status);
 }
@@ -190,11 +184,6 @@ function hasTransientErrorCode(error: unknown): boolean {
   return typeof code === "string" && TRANSIENT_ERROR_CODES.has(code);
 }
 
-/**
- * Determine whether a thrown error represents a transient network/socket failure.
- * Node's `fetch` rejects with a `TypeError` that has the socket error on `cause`,
- * so the cause counts too, unless the error has an HTTP status of its own.
- */
 export function isTransientNetworkError(error: unknown): boolean {
   if (typeof error !== "object" || error === null) {
     return false;
@@ -252,7 +241,6 @@ function elapsedMsSince(startNs: bigint, monotonicNs: () => bigint): number {
   return Number(deltaNs / NS_PER_MS);
 }
 
-/** Execute an async operation with monotonic timing, AbortSignal support, and bounded retries. */
 export async function withBoundedRetryDetailed<T>(
   operation: (context: RetryOperationContext) => Promise<T>,
   options: RetryOptions = {},
@@ -304,7 +292,6 @@ export async function withBoundedRetryDetailed<T>(
   throw new Error("Retry loop terminated unexpectedly");
 }
 
-/** Execute an async operation with bounded jittered retries and return its value. */
 export async function withBoundedRetry<T>(
   operation: (context: RetryOperationContext) => Promise<T>,
   options: RetryOptions = {},

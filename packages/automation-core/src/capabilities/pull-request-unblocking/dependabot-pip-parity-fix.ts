@@ -1,8 +1,3 @@
-/**
- * Pure, zero-trust deterministic lockstep sync planner for identical-input
- * lagging `pip` `group-by: dependency-name` directories on Dependabot PRs.
- */
-
 import type { DeterministicDependabotFixPlan } from "./dependabot-allow-scripts-fix.ts";
 import { type PipDependencyGroup, parsePipDependencyGroups } from "./dependabot-pip-groups.ts";
 
@@ -237,10 +232,6 @@ async function buildParityPlanForGroup(params: {
   return null;
 }
 
-/**
- * Plan a strictly validated lockstep sync for an identical-input lagging `pip`
- * `group-by: dependency-name` directory without running `uv` or `pip`.
- */
 export async function planPipGroupParityFix(
   input: PipGroupParityInput,
 ): Promise<DeterministicDependabotFixPlan | null> {

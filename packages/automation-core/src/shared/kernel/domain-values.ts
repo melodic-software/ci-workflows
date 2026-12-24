@@ -1,7 +1,3 @@
-/**
- * Pure closed domain vocabularies. Zero Node builtins, zero I/O.
- */
-
 export const HARNESS_IDS = Object.freeze(["claude-code"] as const);
 export type HarnessId = (typeof HARNESS_IDS)[number];
 

@@ -1,10 +1,3 @@
-/**
- * Pure two-layer merge-risk classifier input builder and pre-filter gate.
- * Composes zero-token deterministic `MergeRiskAssessment` with semantic frontier
- * classification over the 4 policy axes (Risk, Architecture, Decisions, Break-glass).
- * Zero Node builtins, zero I/O.
- */
-
 import type {
   MergeRiskAssessment,
   PullFileIR,
@@ -76,10 +69,6 @@ export interface SemanticClassifierContextPayload {
 
 const DEFAULT_MAX_FILES_LISTED = 120;
 
-/**
- * Layer-1 zero-token gate deciding whether Layer-2 semantic classification should run.
- * Defaults to `advisory` mode so precision/recall are measured before enforcing.
- */
 export function shouldRunSemanticClassifier(
   input: ShouldRunSemanticClassifierInput,
 ): SemanticClassifierRunDecision {
@@ -120,7 +109,6 @@ export function shouldRunSemanticClassifier(
   });
 }
 
-/** Build a compact, bounded context payload for the semantic risk classifier. */
 export function buildSemanticClassifierContext(
   input: BuildClassifierContextInput,
 ): SemanticClassifierContextPayload {

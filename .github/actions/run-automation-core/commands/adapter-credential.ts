@@ -21,7 +21,6 @@ const PAID_PROVIDER_KEYS: ReadonlySet<string> = new Set([
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-/** Pay-per-use keys count only while the switch is exactly `true`. */
 const withActiveKeys = (env: Env): Env =>
   env.METERED_API_KEYS_ENABLED === "true"
     ? env

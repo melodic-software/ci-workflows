@@ -1,9 +1,3 @@
-/**
- * Pure zero-I/O target planning and result evaluation for Loop 3 `code-tidying`.
- * Generalizes periodic codebase tidying cleanly across arbitrary repo layouts
- * without hardcoding repository-specific directories.
- */
-
 import type { StageReport } from "#shared/kernel/index.ts";
 import {
   formatShortSha,
@@ -115,7 +109,6 @@ function selectPeriodicAreas(input: PlanTidyTargetsInput): TidyTargetPlan {
   };
 }
 
-/** Deterministically select repository-agnostic Loop 3 tidy targets and circuit-break failed areas. */
 export function planTidyTargets(input: PlanTidyTargetsInput): TidyTargetPlan {
   if (input.hasOpenTidyPr) {
     return {
@@ -212,7 +205,6 @@ function buildInvalidTidyOutput(headSha: string | undefined): EvaluateTidyResult
   };
 }
 
-/** Validate `tidy-code` output, enforce verification gate, and render <=40-line PR briefings. */
 export function evaluateTidyResult(input: EvaluateTidyResultInput): EvaluateTidyResultOutput {
   const parsed = parseRawTidyOutput(input.rawOutput);
   if (parsed === null) return buildInvalidTidyOutput(input.headSha);

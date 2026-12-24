@@ -12,7 +12,6 @@ export interface ExplorationCommentInput {
   readonly links?: readonly StickyCardLink[];
 }
 
-/** Render a canonical `<!-- automation-exploration -->` sticky work-item comment. */
 export function renderExplorationComment(input: ExplorationCommentInput): string {
   const stickyOutcome = input.outcome === "blocked" ? "blocked" : "pass";
   const bullets = [

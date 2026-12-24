@@ -1,16 +1,9 @@
-/**
- * Preparation steps of the harness driver.
- */
-
 import type { DiscloseLimitsConfig } from "#shared/kernel/index.ts";
 
 import { buildStageDiscloseLimits, formatLimitsNotice } from "../limits-notice.ts";
 import { type ResolvedMcpServerEntry, selectMcpServersForStage } from "./mcp-config.ts";
 import type { PrepareHarnessInput } from "./types.ts";
 
-/**
- * Builds the limits of the stage and the prompt text that discloses them.
- */
 export function buildStageLimits(
   input: PrepareHarnessInput,
   stage: string,
@@ -29,7 +22,6 @@ export function buildStageLimits(
   };
 }
 
-/** Selects the MCP servers that the harness input declares for the stage. */
 export function selectStageMcpServers(
   input: PrepareHarnessInput,
   stage: string,

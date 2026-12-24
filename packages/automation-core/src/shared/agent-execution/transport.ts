@@ -1,8 +1,3 @@
-/**
- * Clean ExecutionTransport abstraction replacing `createProcessTerminalAdapter` LSP violations
- * with a cohesive process transport.
- */
-
 import { spawn } from "node:child_process";
 
 import type { ProcessExecutor } from "#shared/kernel/index.ts";
@@ -24,7 +19,6 @@ export interface TransportResponse {
   readonly stdout: string;
   readonly stderr: string;
   readonly timedOut: boolean;
-  /** The stream that lost output past the size cap; `stdout` when both did. */
   readonly outputCut?: "stdout" | "stderr" | undefined;
 }
 
@@ -118,7 +112,6 @@ function defaultSpawnExecutor(
   });
 }
 
-/** Creates a cohesive child-process transport with optional injected `ProcessExecutor` for tests. */
 export function createProcessTransport(executor?: ProcessExecutor): ExecutionTransport {
   const run = executor ?? defaultSpawnExecutor;
   return Object.freeze({

@@ -2,7 +2,6 @@ import { CAPABILITY_TIER_RANK, DEFAULT_CAPABILITY_TIER, EFFORT_ESCALATION } from
 import type { EffectiveSwitches } from "./switches.ts";
 import type { Rejection, StageExecutionConfig } from "./types.ts";
 
-/** The variable of the provider's circuit breaker when it is on. */
 export function activeBreaker(provider: string, switches: EffectiveSwitches): string | undefined {
   switch (provider) {
     case "anthropic":
@@ -12,10 +11,6 @@ export function activeBreaker(provider: string, switches: EffectiveSwitches): st
   }
 }
 
-/**
- * Validate stage effort and tier routing configuration constraints cleanly
- * (e.g., valid effort level and valid capability tier against rank table).
- */
 export function validateStageEscalation(
   stageId: string,
   stageConfig: StageExecutionConfig,

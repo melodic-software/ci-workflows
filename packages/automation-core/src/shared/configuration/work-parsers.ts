@@ -16,7 +16,6 @@ const INLINE_REFINE_KEYS: ReadonlySet<string> = new Set([
   "enabled",
 ] satisfies (keyof ResolvedAutomationConfig["implementation"]["inlineRefine"])[]);
 
-/** Parse investigation branch prefix settings. */
 export function parseInvestigationConfig(
   raw: unknown,
   rejections: Rejection[],

@@ -49,13 +49,6 @@ function normalizeAttemptKeySegment(value: string | undefined): string {
   return (value ?? "").trim().toLowerCase().replaceAll(SAFE_ATTEMPT_KEY_CHARS_RE, "_");
 }
 
-/**
- * Compute the deduplication key recorded in unblock round markers.
- * Non-`merge_group` attempts on `headSha` return `headSha` unchanged, while
- * `merge_group` failures scope the key by `failedHeadSha` so a prior non-push
- * unblock on `headSha` does not mask a later merge-queue failure while repeat
- * attempts on the same failure stay deduplicated.
- */
 export function computeAttemptKey(input: AttemptKeyInput): string {
   const head = normalizeAttemptKeySegment(input.headSha);
   if (head === "") {
@@ -134,10 +127,6 @@ function evaluateDependabotEligibility(params: {
   );
 }
 
-/**
- * Deterministically evaluate whether an open PR is eligible for automated unblocking
- * (`fix-checks`, `resolve-threads`, or `rebase`) while respecting human holds and attempt caps.
- */
 export function evaluateUnblockEligibility(
   input: UnblockEligibilityInput,
 ): UnblockEligibilityDecision {

@@ -1,7 +1,3 @@
-/**
- * Stream event handlers for Claude Code (`stream-json`).
- */
-
 import { buildRateLimitEvent, toCanonicalTranscriptUsage } from "./canonical-transcript.ts";
 import {
   emptyAgentUsage,
@@ -46,11 +42,6 @@ function recordClaudeAssistantBlock(
   }
 }
 
-/**
- * `--max-turns` stops the main agent after that many model responses. Claude Code writes one event
- * per content block, so a response is its message id. The result's `num_turns` also counts every
- * tool result, so a run with parallel tool calls reports more turns than its cap and still succeeds.
- */
 function recordMainResponse(state: MutableParseState, obj: Record<string, unknown>): void {
   const msg = asRecord(obj.message);
   if (
@@ -65,7 +56,6 @@ function recordMainResponse(state: MutableParseState, obj: Record<string, unknow
   }
 }
 
-/** Tracks whether the last result for a document of the main agent was a refusal. */
 function recordDocumentCalls(state: MutableParseState, obj: Record<string, unknown>): void {
   if (typeof obj.parent_tool_use_id === "string") return;
   const content = asRecord(obj.message)?.content;
@@ -163,7 +153,6 @@ function handleClaudeAssistant(state: MutableParseState, obj: Record<string, unk
   }
 }
 
-/** Handles one parsed JSON event line from Claude Code CLI. */
 export function handleClaudeEvent(state: MutableParseState, obj: Record<string, unknown>): void {
   const eventType = typeof obj.type === "string" ? obj.type : "";
   if (eventType === "system") {

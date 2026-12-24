@@ -1,8 +1,3 @@
-/**
- * Pure candidate deduplication, sorting, and pre-capacity classification helpers
- * for the Work Admission FSM. Zero I/O.
- */
-
 import type { ResolvedAutomationConfig, WorkItemId } from "#shared/kernel/index.ts";
 import { hasHumanHoldLabel, PRIORITY_RANK } from "#shared/work-tracking/index.ts";
 
@@ -25,7 +20,6 @@ function priorityRank(candidate: AdmissionCandidateInput): number {
   return PRIORITY_RANK[candidate.priority ?? "none"] ?? PRIORITY_RANK.none;
 }
 
-/** Deduplicate candidates by `workItemId`, keeping highest-priority / explicit dispatch entry. */
 export function deduplicateAdmissionCandidates(
   candidates: readonly AdmissionCandidateInput[],
 ): readonly AdmissionCandidateInput[] {
@@ -49,7 +43,6 @@ function hasAnyLabel(labels: readonly string[], wanted: readonly string[]): bool
   return labels.some((label) => wantedSet.has(label.trim().toLowerCase()));
 }
 
-/** Return true if any label matches configured CONWIP bypass tags. */
 export function hasBypassTag(labels: readonly string[], bypassTags: readonly string[]): boolean {
   return hasAnyLabel(labels, bypassTags);
 }
@@ -97,7 +90,6 @@ function hasCooldownActive(candidate: AdmissionCandidateInput, nowMs: number): b
   return Number.isFinite(untilMs) && untilMs > nowMs;
 }
 
-/** Deterministically sort candidates by dispatch, bypass tag, priority, and numeric ID. */
 export function sortAdmissionCandidates(
   candidates: readonly AdmissionCandidateInput[],
   bypassTags: readonly string[],
@@ -116,7 +108,6 @@ export function sortAdmissionCandidates(
   });
 }
 
-/** Classify any pre-capacity blocker (`closed`, `claimed-active`, `skipped-hold`, `blocked-dependency`, `outside-scope`, `not-ready`). */
 export function classifyPreCapacityRejection(params: {
   readonly candidate: AdmissionCandidateInput;
   readonly policy: ResolvedAutomationConfig["workAdmission"];

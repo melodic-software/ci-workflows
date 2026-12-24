@@ -14,10 +14,6 @@ export interface TidyClassificationPlan {
   readonly protectedSkipped: readonly TidyCandidateFinding[];
 }
 
-/**
- * Purely partition dead-code and residue findings into safe automatic removals,
- * protected public entrypoint exclusions, and uncertain manual-review candidates.
- */
 export function classifyTidyCandidates(
   candidates: readonly TidyCandidateFinding[],
 ): TidyClassificationPlan {

@@ -6,7 +6,6 @@ import {
   paginateGraphqlConnection,
 } from "#shared/runtime/index.ts";
 
-/** Paginate pull request changed files cleanly without `first: 100` silent truncation. */
 export async function paginatePullFiles(
   fetchPage: (
     after: string | null,
@@ -17,7 +16,6 @@ export async function paginatePullFiles(
   return paginateGraphqlConnection(fetchPage, options);
 }
 
-/** Paginate pull request commits cleanly without silent truncation. */
 export async function paginatePullCommits(
   fetchPage: (
     after: string | null,
@@ -28,7 +26,6 @@ export async function paginatePullCommits(
   return paginateGraphqlConnection(fetchPage, options);
 }
 
-/** Paginate pull request review threads cleanly without silent truncation. */
 export async function paginatePullReviewThreads(
   fetchPage: (
     after: string | null,

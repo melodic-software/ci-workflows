@@ -1,8 +1,3 @@
-/**
- * Preserves `#1456` `discloseLimits` prompt notice formatting so agents receive deterministic
- * turn/timeout bounds, UTC clock timestamps, and stage-calibrated pacing across all harness drivers.
- */
-
 import type { DiscloseLimitsConfig } from "#shared/kernel/index.ts";
 
 const FAST_FINISH_STAGES: ReadonlySet<string> = new Set([
@@ -23,7 +18,6 @@ const THOROUGH_STAGES: ReadonlySet<string> = new Set([
   "mutation-testing",
 ]);
 
-/** Returns stage-calibrated pacing guidance (thoroughness-first vs fast-finish). */
 export function getStagePacingNotice(stage?: string | undefined): string {
   const normalized = (stage ?? "").trim().toLowerCase();
   if (FAST_FINISH_STAGES.has(normalized)) {
@@ -50,10 +44,6 @@ function timeoutFields(
   };
 }
 
-/**
- * Builds a frozen `DiscloseLimitsConfig` with turn disclosure, resolved timeout/deadline, and stage
- * pacing.
- */
 export function buildStageDiscloseLimits(params: {
   readonly stage?: string | undefined;
   readonly timeoutMs?: number | undefined;
@@ -92,7 +82,6 @@ function formatTimeoutLimitLine(config: DiscloseLimitsConfig): string | undefine
   return `Runtime limit: ${parts.join(", ")}.`;
 }
 
-/** Formats runtime turn, timeout, clock, and pacing disclosures for prompt delivery, or empty string when omitted. */
 export function formatLimitsNotice(
   config: DiscloseLimitsConfig | undefined,
   maxTurns: number,

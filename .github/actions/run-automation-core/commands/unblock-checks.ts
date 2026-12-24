@@ -1,7 +1,3 @@
-/**
- * Check log extraction and merge-group context formatting helpers for PR unblock.
- */
-
 import { type CheckRunIR, isReviewVerdictCheck } from "#automation-core";
 
 import { asRecord, toCheckState } from "./auto-merge-snapshot.ts";

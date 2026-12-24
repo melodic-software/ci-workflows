@@ -1,8 +1,3 @@
-/**
- * Pure TypeScript configuration IR contracts for `automation.json` (`schemas/v1/automation.schema.json`).
- * Zero Node builtins, zero I/O. Every exported interface declares readonly properties.
- */
-
 import type {
   CodeqlChecksConfig,
   CodeqlLanguage,
@@ -44,10 +39,8 @@ export type {
 };
 
 export type PipelineExecutionMode = "parallel" | "sync";
-export type SimplifyTrigger =
-  "pre-review" | "post-merge-count" | "post-merge-interval";
-export type SimplifyCadenceKind =
-  "commit-count" | "merge-count" | "interval-hours";
+export type SimplifyTrigger = "pre-review" | "post-merge-count" | "post-merge-interval";
+export type SimplifyCadenceKind = "commit-count" | "merge-count" | "interval-hours";
 export type TelemetrySink = "step-summary" | "jsonl-artifact" | "otlp-http";
 
 export interface McpServerConfig {
@@ -125,12 +118,7 @@ export interface SecretsConfig {
 }
 
 export interface WorkTrackingConfig {
-  readonly provider:
-    | "github-issues"
-    | "linear"
-    | "jira"
-    | "azure-devops"
-    | "custom";
+  readonly provider: "github-issues" | "linear" | "jira" | "azure-devops" | "custom";
   readonly statusField: string;
   readonly project?: string | undefined;
 }
@@ -142,8 +130,7 @@ export interface ComputeConfig {
   readonly harnessRunners: Readonly<Record<string, string>>;
 }
 
-export type IncrementalFollowUpMode =
-  "full" | "delta-focused" | "blocking-only";
+export type IncrementalFollowUpMode = "full" | "delta-focused" | "blocking-only";
 
 export interface StageIncrementalConfig {
   readonly enabled: boolean;
@@ -202,9 +189,7 @@ export interface ConventionsConfig {
   readonly standardsRepository?: string | undefined;
   readonly sourceControl?: SourceControlConventionsConfig | undefined;
   readonly commentPolicy?: CommentPolicyConventionsConfig | undefined;
-  readonly ecosystems?:
-    | Readonly<Record<string, Readonly<Record<string, unknown>>>>
-    | undefined;
+  readonly ecosystems?: Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined;
 }
 
 export interface StageProfileConfig {
@@ -213,12 +198,9 @@ export interface StageProfileConfig {
   readonly workload?: string | undefined;
 }
 
-type StageMode =
-  "off" | "advisory" | "enforcing" | "deterministic" | "tiered" | "llm";
+type StageMode = "off" | "advisory" | "enforcing" | "deterministic" | "tiered" | "llm";
 
-export interface StageExecutionConfig
-  extends MutationTestingConfig,
-    ArchitectureScanningConfig {
+export interface StageExecutionConfig extends MutationTestingConfig, ArchitectureScanningConfig {
   readonly enabled?: boolean | undefined;
   readonly harness?: HarnessId | undefined;
   readonly provider?: ProviderId | string | undefined;
@@ -246,9 +228,7 @@ export interface ExecutionConfig {
   readonly promptOverrides: Readonly<Record<string, string>>;
 }
 
-export interface StagePolicyEntry
-  extends MutationTestingConfig,
-    ArchitectureScanningConfig {
+export interface StagePolicyEntry extends MutationTestingConfig, ArchitectureScanningConfig {
   readonly enabled: boolean;
   readonly mode?: StageMode | undefined;
   readonly escalateOn?: readonly string[] | undefined;
@@ -265,9 +245,7 @@ export interface CapabilityActivityPolicy {
 export interface CapabilityGrantPolicy {
   readonly enabled?: boolean | undefined;
   readonly allowedEffects?: readonly AllowedEffect[] | undefined;
-  readonly activities?:
-    | Readonly<Record<string, CapabilityActivityPolicy>>
-    | undefined;
+  readonly activities?: Readonly<Record<string, CapabilityActivityPolicy>> | undefined;
 }
 
 export interface WorkAdmissionConfig {

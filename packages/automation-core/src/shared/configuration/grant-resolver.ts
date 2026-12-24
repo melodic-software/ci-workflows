@@ -22,7 +22,6 @@ const READ_ONLY_CAPABILITY_STAGES = new Set([
   "telemetry-analysis",
 ]);
 
-/** Resolve effective execution grants and credential variable names cleanly without reading secrets. */
 export function resolveStageGrants(
   stageId: string,
   config: ResolvedAutomationConfig,

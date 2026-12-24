@@ -1,8 +1,3 @@
-/**
- * Zone 2 Claude Code CLI driver with isolated `0700` `$HOME`, `0600` settings/MCP configs,
- * `--restricted --strict-mcp-config`, native `--json-schema`, and `#1456` `maxTurns` disclosure.
- */
-
 import fs from "node:fs";
 import path from "node:path";
 
@@ -24,8 +19,7 @@ import {
 } from "./runner-root.ts";
 
 const UNSUPPORTED_CLAUDE_SCHEMA_KEYS = new Set(["if", "then", "else"]);
-// `--restricted` removes these built-in tools unless `--tools` names them
-// (https://code.claude.com/docs/en/cli-reference), so `--allowedTools` alone grants nothing.
+// Tools that --restricted removes: https://code.claude.com/docs/en/cli-reference
 const RESTRICTED_REMOVED_TOOLS = Object.freeze(["Bash", "PowerShell", "WebFetch"]);
 
 function toolBaseName(rule: string): string {
@@ -63,7 +57,6 @@ function assertRunnerTempReadBlocked(): void {
   );
 }
 
-/** On a GitHub Actions runner, harness state goes under `RUNNER_TEMP` so the read block covers it. */
 function harnessTempBase(): string | undefined {
   const runnerTemp = (process.env.RUNNER_TEMP ?? "").trim();
   return process.env.GITHUB_ACTIONS === "true" && runnerTemp !== "" ? runnerTemp : undefined;
@@ -182,8 +175,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       const mcpConfigPath = writeMcpConfigForHarness(layout, mcpEntries);
 
       const settingsRelativePath = "home/.claude/settings.json";
-      // Sandbox filesystem paths starting with `/` are absolute:
-      // https://code.claude.com/docs/en/settings-reference#sandbox-path-prefixes
+      // Absolute sandbox paths: https://code.claude.com/docs/en/settings-reference#sandbox-path-prefixes
       const harnessRoot = fs.realpathSync(layout.rootDir);
       const denyRead = [
         ...[manifestPath, settingsRelativePath, mcpConfigPath]
@@ -262,8 +254,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
           AUTOMATION_HARNESS_MANIFEST: manifestPath,
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
           CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: "1",
-          // Review legs send requests seconds apart, so the dearer 1-hour cache writes go unused:
-          // https://code.claude.com/docs/en/prompt-caching#choose-the-ttl-yourself
+          // 1-hour writes cost more and help only past 5 idle minutes: https://code.claude.com/docs/en/prompt-caching#cache-lifetime
           CLAUDE_CODE_PROMPT_CACHE_TTL: "5m",
         },
       });

@@ -1,8 +1,3 @@
-/**
- * Canonical transcript event normalization and `canonical-transcript.v1.jsonl` formatting
- * matching `schemas/v1/canonical-transcript.schema.json`.
- */
-
 import type { AgentUsage, HarnessId, StopReason } from "#shared/kernel/index.ts";
 import { toNonNegativeInt } from "#shared/telemetry/otel-telemetry.ts";
 

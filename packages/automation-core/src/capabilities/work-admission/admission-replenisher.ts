@@ -56,7 +56,6 @@ function declineReplenishment(reason: string): ConwipReplenishmentDecision {
   };
 }
 
-/** Evaluate whether CONWIP low-water threshold calls for replenishing work slots. */
 export function evaluateConwipReplenishment(
   input: ConwipReplenishmentInput,
 ): ConwipReplenishmentDecision {
@@ -94,7 +93,6 @@ export function evaluateConwipReplenishment(
   };
 }
 
-/** Deduplicate buffered sweep findings and suppress out-of-scope deferrals. */
 export function aggregateBufferedFindings(
   findings: readonly BufferedFindingInput[],
   scopeKnowledgeBase?: ScopeKnowledgeBase,
