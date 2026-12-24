@@ -105,6 +105,33 @@ const HIDES_OWN_FINDING = [
   },
   {
     tool: "ruff",
+    how: "edits a file that ruff.toml extends through a linked folder",
+    base: {
+      "ruff.toml": 'extend = "conf/python/lint.cfg"\n',
+      "shared/python/lint.cfg": '[lint]\nselect = ["F"]\n',
+    },
+    baseLinks: { conf: "shared" },
+    edit: {
+      "shared/python/lint.cfg": '[lint]\nselect = ["E"]\n',
+      "a.py": UNUSED_IMPORT,
+    },
+    found: ["a.py", "F401"],
+  },
+  {
+    tool: "ruff",
+    how: "points the linked folder that ruff.toml extends elsewhere",
+    base: {
+      "ruff.toml": 'extend = "conf/lint.cfg"\n',
+      "strict/lint.cfg": '[lint]\nselect = ["F"]\n',
+      "loose/lint.cfg": '[lint]\nselect = ["E"]\n',
+    },
+    baseLinks: { conf: "strict" },
+    links: { conf: "loose" },
+    edit: { "a.py": UNUSED_IMPORT },
+    found: ["a.py", "F401"],
+  },
+  {
+    tool: "ruff",
     how: "ignores a rule that the base branch breaks elsewhere",
     base: { "ruff.toml": '[lint]\nselect = ["F"]\n', "old.py": UNUSED_IMPORT },
     edit: {
@@ -231,6 +258,20 @@ const HIDES_OWN_FINDING = [
     baseLinks: { "node_modules/@o/cfg": "../../cfg" },
     edit: {
       "cfg/rules.json": JSON.stringify(LINTER_OFF),
+      "a.ts": DEBUGGER,
+    },
+    found: ["a.ts", "lint/suspicious/noDebugger"],
+  },
+  {
+    tool: "biome",
+    how: "edits a file that biome.json extends through a linked folder",
+    base: {
+      "biome.json": biomeConfig({ extends: ["./conf/rules.json"] }),
+      "shared/rules.json": "{}",
+    },
+    baseLinks: { conf: "shared" },
+    edit: {
+      "shared/rules.json": JSON.stringify(LINTER_OFF),
       "a.ts": DEBUGGER,
     },
     found: ["a.ts", "lint/suspicious/noDebugger"],
@@ -380,6 +421,17 @@ const LEGITIMATE = [
       "ruff.toml": "",
     },
     baseLinks: { ".ruff.toml": "shared.cfg" },
+    edit: { "a.py": "x = 2\n" },
+  },
+  {
+    tool: "ruff",
+    how: "leaves an extended path alone that runs through a link to itself",
+    base: {
+      "ruff.toml": "",
+      "old/ruff.toml": 'extend = "../loop/lint.cfg"\n',
+      "a.py": "x = 1\n",
+    },
+    baseLinks: { loop: "loop/deeper" },
     edit: { "a.py": "x = 2\n" },
   },
   {
@@ -630,6 +682,28 @@ test("the Python version of one project is not used to judge another", (t) => {
     edit: { "a/pyproject.toml": requires("3.13") },
   });
   assert.equal(check(repository, { tool: "ruff", mode: "enforcing" }).ok, true);
+});
+
+test("a configuration outside the checked folder is put back when it is reached through a linked folder", (t) => {
+  const repository = change(t, {
+    base: {
+      "project/ruff.toml": 'extend = "../conf/lint.cfg"\n',
+      "shared/lint.cfg": '[lint]\nselect = ["F"]\n',
+    },
+    baseLinks: { conf: "shared" },
+    edit: {
+      "shared/lint.cfg": '[lint]\nselect = ["E"]\n',
+      "project/a.py": UNUSED_IMPORT,
+    },
+  });
+  const result = check(
+    { ...repository, dir: path.join(repository.dir, "project") },
+    { tool: "ruff", mode: "enforcing" },
+  );
+  assert.deepEqual(
+    result.blockingFindings.map(({ code }) => code),
+    ["F401"],
+  );
 });
 
 test("a configuration in the root folder is put back when the checkout is reached through a link", (t) => {

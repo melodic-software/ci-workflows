@@ -12,6 +12,8 @@ import {
   SKIP_DIRS_PATTERN,
 } from "./git-snapshots.mjs";
 
+const MAX_LINKS_IN_PATH = 40;
+
 function openBaseBranch(rootDir, snapshot) {
   const { resolvedBaseRef, baseRef, changedAll, renames } = snapshot;
   const prefix = repoPrefix(rootDir) ?? "";
@@ -31,26 +33,43 @@ function openBaseBranch(rootDir, snapshot) {
   };
 }
 
+function followFirstLink(base, file) {
+  const parts = file.split("/");
+  for (const [depth, part] of parts.entries()) {
+    if (part === "..") continue;
+    const linkPath = parts.slice(0, depth + 1).join("/");
+    const { link } = base.read(linkPath);
+    if (link === undefined) continue;
+    const folder = path.posix.dirname(linkPath);
+    return { linkPath, file: path.posix.join(folder, link, ...parts.slice(depth + 1)) };
+  }
+  return undefined;
+}
+
 function listConfigSources(base, { isConfig, listExtended = () => [] }) {
   const sources = new Set();
   const visited = new Set();
   const readText = (file) => String(base.read(file).content ?? "");
-  const pending = base.listFiles(isConfig).map((file) => ({ file, readAs: file }));
-  for (const { file, readAs } of pending) {
-    const { link, content } = base.read(file);
-    const folder = path.posix.dirname(file);
-    const targets =
-      link === undefined
-        ? listExtended({
-            file: readAs,
-            text: String(content ?? ""),
-            folders: [...new Set([folder, path.posix.dirname(readAs)])],
-            listOnBase: base.listFiles,
-            readTextOnBase: readText,
-          }).map((target) => ({ file: target, readAs: target }))
-        : [{ file: path.posix.join(folder, link), readAs }];
-    for (const target of targets) {
-      const visit = JSON.stringify(target);
+  const pending = base.listFiles(isConfig).map((file) => ({ file, readAs: file, links: 0 }));
+  const listTargets = ({ file, readAs, links }) => {
+    const { content } = base.read(file);
+    if (content instanceof Buffer) {
+      return listExtended({
+        file: readAs,
+        text: String(content),
+        folders: [...new Set([path.posix.dirname(file), path.posix.dirname(readAs)])],
+        listOnBase: base.listFiles,
+        readTextOnBase: readText,
+      }).map((target) => ({ file: target, readAs: target, links: 0 }));
+    }
+    const followed = links < MAX_LINKS_IN_PATH ? followFirstLink(base, file) : undefined;
+    if (followed === undefined) return [];
+    sources.add(followed.linkPath);
+    return [{ file: followed.file, readAs, links: links + 1 }];
+  };
+  for (const source of pending) {
+    for (const target of listTargets(source)) {
+      const visit = JSON.stringify([target.file, target.readAs]);
       if (visited.has(visit) || !base.contains(target.file)) continue;
       visited.add(visit);
       sources.add(target.file);
