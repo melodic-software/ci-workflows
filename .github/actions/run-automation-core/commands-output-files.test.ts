@@ -331,9 +331,9 @@ test("the review leaves out the skipPaths of diff-partitioning, except a file mo
 
   const { summary, requiredFilesReviewed } = await reviewedWith({ ...diff, usesSkipPaths: true });
   assert.deepEqual(requiredFilesReviewed, reviewed);
-  const unseen = summary.unseen_files.map(({ filename }: { filename: string }) => filename);
+  const skipped = summary.unseen_files.filter((file: { skipped?: true }) => file.skipped);
   assert.deepEqual(
-    leftOut.filter((name) => !unseen.includes(name)),
-    [],
+    skipped.map(({ filename }: { filename: string }) => filename),
+    leftOut,
   );
 });

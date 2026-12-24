@@ -42,10 +42,13 @@ function stageRefusal(name, stage, isDependabot) {
 export const skippedAsDocsOnly = (stage) =>
   stage?.verdict === "skip" && !stage.provenance && stage.skip_reason === DOCS_ONLY_SKIP_REASON;
 
-function unseenRefusal({ unseen_files: files }) {
-  if (!Array.isArray(files)) {
+const isSkippedOnPurpose = (file) => typeof file?.skipped === "boolean" && file.skipped;
+
+function unseenRefusal({ unseen_files: unseen }) {
+  if (!Array.isArray(unseen)) {
     return "the review file does not say which files no reviewer was shown in full";
   }
+  const files = unseen.filter((file) => !isSkippedOnPurpose(file));
   if (files.length === 0) return "";
   const more = files.length > 1 ? ` and ${files.length - 1} more` : "";
   return `no reviewer was shown all of '${files[0]?.filename}' (${files[0]?.reason})${more}`;

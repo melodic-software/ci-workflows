@@ -118,6 +118,7 @@ function collectClassifiedFiles(
       changes: raw.changes ?? additions + deletions,
       isBinary: Boolean(raw.isBinary),
       isSubmodule: Boolean(raw.isSubmodule),
+      isSkippedPath: Boolean(raw.isSkippedPath),
       ...classified,
       patchText,
       patchBytes: patchText ? utf8ByteLength(patchText) : 0,

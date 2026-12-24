@@ -107,6 +107,37 @@ test("the vendored mark leaves out nothing outside a vendor folder", () => {
   assert.deepEqual(unseenIn([change("src/a.ts", { isMarkedVendored: true })]), []);
 });
 
+test("only a plain file that skipPaths names is marked as skipped", () => {
+  const skipped = (name: string, overrides: Partial<DiffFileInput> = {}): DiffFileInput =>
+    change(name, { isSkippedPath: true, ...overrides });
+  const files = [
+    skipped("captures/talk.md"),
+    skipped("captures/slide.png", { isBinary: true }),
+    skipped("captures/gone.md", { status: "D", newMode: "000000" }),
+    skipped("captures/link.md", { newMode: "120000" }),
+    skipped("captures/run.sh", { newMode: "100755" }),
+    skipped("captures/lib", { newMode: "160000", isSubmodule: true }),
+    skipped("captures/token.png", { isBinary: true }),
+    skipped("captures/x\uFFFD.md"),
+    change("slide.png", { isBinary: true }),
+    change("copy.md", {
+      ...RENAMED,
+      status: "C100",
+      oldFilename: "captures/talk.md",
+      newMode: "100755",
+    }),
+  ];
+  const unseen = partitionPrDiff({ files }).unseenFiles;
+  assert.deepEqual(
+    unseen.map(({ filename }) => filename),
+    files.map(({ filename }) => filename),
+  );
+  assert.deepEqual(
+    unseen.filter((file) => file.skipped).map(({ filename }) => filename),
+    ["captures/talk.md", "captures/slide.png", "captures/gone.md"],
+  );
+});
+
 test("a skipped path leaves out no file that can change what agents or workflows do", () => {
   for (const name of [".github/workflows/a.yml", "captures/AGENTS.md", "captures/package.json"]) {
     assert.deepEqual(unseenIn([change(name, { isSkippedPath: true })]), [], name);
