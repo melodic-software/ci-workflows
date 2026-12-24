@@ -2,10 +2,10 @@
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
 
+const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 const { DEPENDABOT_ID, SOURCE_CONTROL_PATH } = require("./gate.cjs");
 const queueModule = require("./queue.cjs");
 
@@ -53,21 +53,25 @@ function makePull(number = 7, overrides = {}) {
   };
 }
 
+function repositoryState(mergeQueue = null, autoMergeAllowed = true) {
+  return {
+    repository: { autoMergeAllowed, pullRequest: { isInMergeQueue: false, mergeQueue } },
+  };
+}
+
 async function runCapabilityScenario({
   pulls = [makePull(7)],
-  queueState,
+  queueState = repositoryState(),
   appErrors = {},
   appSlug = "custom-merge-bot",
 } = {}) {
-  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "queue-cap-"));
+  const workspace = makeTemporaryDirectory("queue-cap-");
   const scPath = path.join(workspace, SOURCE_CONTROL_PATH);
   fs.mkdirSync(path.dirname(scPath), { recursive: true });
   fs.writeFileSync(scPath, "standards_repository: melodic-software/standards\n");
 
   const appCalls = [];
   const warnings = [];
-  const infos = [];
-  const notices = [];
   const failures = [];
 
   const github = {
@@ -114,31 +118,28 @@ async function runCapabilityScenario({
   };
 
   const core = {
-    info: (msg) => infos.push(msg),
-    notice: (msg) => notices.push(msg),
+    info() {},
+    notice() {},
     warning: (msg) => warnings.push(msg),
     setFailed: (msg) => failures.push(msg),
   };
 
-  try {
-    const counts = await runQueue({
-      github,
-      app,
-      context: { repo: { owner: "example", repo: "personal-repo" } },
-      core,
-      readStandards: () => ({ text: POLICY }),
-      env: {
-        APP_SLUG: appSlug,
-        GITHUB_WORKSPACE: workspace,
-        PUBLISHER_ALLOWLIST: '["actions/*"]',
-        PACKAGE_AUTO_MERGE: "true",
-        REVIEW_ONLY_DEPENDENCIES: "[]",
-      },
-    });
-    return { counts, appCalls, warnings, infos, notices, failures };
-  } finally {
-    fs.rmSync(workspace, { recursive: true, force: true });
-  }
+  const counts = await runQueue({
+    github,
+    app,
+    context: { repo: { owner: "example", repo: "personal-repo" } },
+    core,
+    readStandards: () => ({ text: POLICY }),
+    env: {
+      APP_SLUG: appSlug,
+      GITHUB_WORKSPACE: workspace,
+      PUBLISHER_ALLOWLIST: '["actions/*"]',
+      PACKAGE_AUTO_MERGE: "true",
+      REVIEW_ONLY_DEPENDENCIES: "[]",
+    },
+  });
+  const mutations = appCalls.map((call) => call.mutation);
+  return { counts, appCalls, mutations, warnings, failures };
 }
 
 test("resolveMergeStrategy selects merge-queue, auto-merge, or direct-squash from repository capabilities", () => {
@@ -149,15 +150,7 @@ test("resolveMergeStrategy selects merge-queue, auto-merge, or direct-squash fro
     DIRECT_SQUASH: "direct-squash",
   });
 
-  assert.equal(
-    queueModule.resolveMergeStrategy({
-      repository: {
-        autoMergeAllowed: true,
-        pullRequest: { isInMergeQueue: false, mergeQueue: { id: "MQ_1" } },
-      },
-    }),
-    "merge-queue",
-  );
+  assert.equal(queueModule.resolveMergeStrategy(repositoryState({ id: "MQ_1" })), "merge-queue");
   assert.equal(
     queueModule.resolveMergeStrategy({
       repository: {
@@ -166,105 +159,53 @@ test("resolveMergeStrategy selects merge-queue, auto-merge, or direct-squash fro
     }),
     "merge-queue",
   );
-  assert.equal(
-    queueModule.resolveMergeStrategy({
-      repository: {
-        autoMergeAllowed: true,
-        pullRequest: { isInMergeQueue: false, mergeQueue: null },
-      },
-    }),
-    "auto-merge",
-  );
-  assert.equal(
-    queueModule.resolveMergeStrategy({
-      repository: {
-        autoMergeAllowed: false,
-        pullRequest: { isInMergeQueue: false, mergeQueue: null },
-      },
-    }),
-    "direct-squash",
-  );
+  assert.equal(queueModule.resolveMergeStrategy(repositoryState()), "auto-merge");
+  assert.equal(queueModule.resolveMergeStrategy(repositoryState(null, false)), "direct-squash");
 });
 
 test("uses squash auto-merge when mergeQueue is null and autoMergeAllowed is true", async () => {
-  const { counts, appCalls, warnings } = await runCapabilityScenario({
-    queueState: {
-      repository: {
-        autoMergeAllowed: true,
-        pullRequest: { isInMergeQueue: false, mergeQueue: null },
-      },
-    },
-  });
+  const { counts, appCalls, mutations, warnings } = await runCapabilityScenario();
   assert.deepEqual(counts, { queued: 1, skipped: 0, failed: 0 });
   assert.deepEqual(warnings, []);
-  assert.deepEqual(
-    appCalls.map((call) => call.mutation),
-    ["enablePullRequestAutoMerge"],
-  );
+  assert.deepEqual(mutations, ["enablePullRequestAutoMerge"]);
   assert.match(appCalls[0].query, /mergeMethod:\s*SQUASH/u);
   assert.deepEqual(appCalls[0].variables, { id: "PR_7", head: HEAD });
 });
 
 test("falls back to direct squash mergePullRequest when auto-merge arm fails on a mergeable PR without mergeQueue", async () => {
-  const { counts, appCalls, warnings } = await runCapabilityScenario({
-    queueState: {
-      repository: {
-        autoMergeAllowed: true,
-        pullRequest: { isInMergeQueue: false, mergeQueue: null },
-      },
-    },
+  const { counts, appCalls, mutations, warnings } = await runCapabilityScenario({
     appErrors: {
       "PR_7:enablePullRequestAutoMerge": "Pull request is in clean status",
     },
   });
   assert.deepEqual(counts, { queued: 1, skipped: 0, failed: 0 });
   assert.deepEqual(warnings, []);
-  assert.deepEqual(
-    appCalls.map((call) => call.mutation),
-    ["enablePullRequestAutoMerge", "mergePullRequest"],
-  );
+  assert.deepEqual(mutations, ["enablePullRequestAutoMerge", "mergePullRequest"]);
   assert.match(appCalls[1].query, /mergeMethod:\s*SQUASH/u);
   assert.deepEqual(appCalls[1].variables, { id: "PR_7", head: HEAD });
 });
 
 test("surfaces the original auto-merge error when both enablePullRequestAutoMerge and direct-squash fallback fail", async () => {
-  const { counts, appCalls, warnings, failures } = await runCapabilityScenario({
-    queueState: {
-      repository: {
-        autoMergeAllowed: true,
-        pullRequest: { isInMergeQueue: false, mergeQueue: null },
-      },
-    },
+  const { counts, mutations, warnings, failures } = await runCapabilityScenario({
     appErrors: {
       "PR_7:enablePullRequestAutoMerge": "Required status check is pending",
       "PR_7:mergePullRequest": "Base branch policy prohibits merge",
     },
   });
   assert.deepEqual(counts, { queued: 0, skipped: 0, failed: 1 });
-  assert.deepEqual(
-    appCalls.map((call) => call.mutation),
-    ["enablePullRequestAutoMerge", "mergePullRequest"],
-  );
+  assert.deepEqual(mutations, ["enablePullRequestAutoMerge", "mergePullRequest"]);
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /Required status check is pending/u);
   assert.equal(failures.length, 1);
 });
 
 test("uses direct-squash immediately when mergeQueue is null and autoMergeAllowed is false", async () => {
-  const { counts, appCalls, warnings } = await runCapabilityScenario({
-    queueState: {
-      repository: {
-        autoMergeAllowed: false,
-        pullRequest: { isInMergeQueue: false, mergeQueue: null },
-      },
-    },
+  const { counts, appCalls, mutations, warnings } = await runCapabilityScenario({
+    queueState: repositoryState(null, false),
   });
   assert.deepEqual(counts, { queued: 1, skipped: 0, failed: 0 });
   assert.deepEqual(warnings, []);
-  assert.deepEqual(
-    appCalls.map((call) => call.mutation),
-    ["mergePullRequest"],
-  );
+  assert.deepEqual(mutations, ["mergePullRequest"]);
   assert.match(appCalls[0].query, /mergeMethod:\s*SQUASH/u);
   assert.deepEqual(appCalls[0].variables, { id: "PR_7", head: HEAD });
 });
@@ -276,18 +217,12 @@ test("replaces another actor's arm and squash-merges already-app-armed PRs when 
         auto_merge: { enabled_by: { login: "github-actions[bot]" } },
       }),
     ],
-    queueState: {
-      repository: {
-        autoMergeAllowed: true,
-        pullRequest: { isInMergeQueue: false, mergeQueue: null },
-      },
-    },
   });
   assert.deepEqual(foreignArmed.counts, { queued: 1, skipped: 0, failed: 0 });
-  assert.deepEqual(
-    foreignArmed.appCalls.map((call) => call.mutation),
-    ["disablePullRequestAutoMerge", "enablePullRequestAutoMerge"],
-  );
+  assert.deepEqual(foreignArmed.mutations, [
+    "disablePullRequestAutoMerge",
+    "enablePullRequestAutoMerge",
+  ]);
 
   const appArmed = await runCapabilityScenario({
     pulls: [
@@ -295,38 +230,20 @@ test("replaces another actor's arm and squash-merges already-app-armed PRs when 
         auto_merge: { enabled_by: { login: "custom-merge-bot[bot]" } },
       }),
     ],
-    queueState: {
-      repository: {
-        autoMergeAllowed: true,
-        pullRequest: { isInMergeQueue: false, mergeQueue: null },
-      },
-    },
   });
   assert.deepEqual(appArmed.counts, { queued: 1, skipped: 0, failed: 0 });
-  assert.deepEqual(
-    appArmed.appCalls.map((call) => call.mutation),
-    ["mergePullRequest"],
-  );
+  assert.deepEqual(appArmed.mutations, ["mergePullRequest"]);
 });
 
 test("missing workflows warning uses appSlug or falls back to 'merge app' with no hardcoded melodic-release", async () => {
   const customSlugRun = await runCapabilityScenario({
     appSlug: "my-org-release-bot",
-    queueState: {
-      repository: {
-        autoMergeAllowed: true,
-        pullRequest: { isInMergeQueue: false, mergeQueue: null },
-      },
-    },
     appErrors: {
       "PR_7:enablePullRequestAutoMerge": MISSING_WORKFLOWS_ERROR,
     },
   });
   assert.deepEqual(customSlugRun.counts, { queued: 0, skipped: 0, failed: 1 });
-  assert.deepEqual(
-    customSlugRun.appCalls.map((call) => call.mutation),
-    ["enablePullRequestAutoMerge"],
-  );
+  assert.deepEqual(customSlugRun.mutations, ["enablePullRequestAutoMerge"]);
   assert.match(
     customSlugRun.warnings[0],
     /^my-org-release-bot lacks workflows: write, so #7 was not queued/u,
@@ -335,12 +252,7 @@ test("missing workflows warning uses appSlug or falls back to 'merge app' with n
 
   const emptySlugRun = await runCapabilityScenario({
     appSlug: "",
-    queueState: {
-      repository: {
-        autoMergeAllowed: true,
-        pullRequest: { isInMergeQueue: false, mergeQueue: { id: "MQ_1" } },
-      },
-    },
+    queueState: repositoryState({ id: "MQ_1" }),
     appErrors: {
       "PR_7:enablePullRequestAutoMerge": MISSING_WORKFLOWS_ERROR,
     },

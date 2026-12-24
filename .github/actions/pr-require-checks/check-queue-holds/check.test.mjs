@@ -12,6 +12,8 @@ import { checkQueueHolds, main, parseOptions } from "./check.mjs";
 
 const SHA = "a".repeat(40);
 const MG_REF = `refs/heads/gh-readonly-queue/main/pr-20-${SHA}`;
+const APP_AUTHOR = { __typename: "Bot", databaseId: 777 };
+const APP_NEEDS_ISSUE = { "automation-app-id": 777, "require-linked-issue-for-app": true };
 
 function makeNode(position, pr) {
   return {
@@ -41,48 +43,28 @@ function makeQueue(nodes, totalCount = nodes.length) {
   };
 }
 
+function check(nodes, { options = {}, labels = "do-not-merge", totalCount, rest = () => [] } = {}) {
+  return checkQueueHolds({
+    gh: { queryMergeQueue: () => makeQueue(nodes, totalCount), rest },
+    githubRef: MG_REF,
+    repository: "acme/app",
+    options: parseOptions(JSON.stringify(options), labels),
+  });
+}
+
 describe("check-queue-holds", () => {
   test("passes when own PR and upstream PR carry no hold labels", () => {
-    const options = parseOptions("{}", "do-not-merge,human-gated");
-    const gh = {
-      queryMergeQueue() {
-        return makeQueue([makeNode(1, { number: 15 }), makeNode(2, { number: 20 })]);
-      },
-      rest() {
-        return [];
-      },
-    };
-    const res = checkQueueHolds({
-      gh,
-      githubRef: MG_REF,
-      repository: "acme/app",
-      options,
+    const res = check([makeNode(1, { number: 15 }), makeNode(2, { number: 20 })], {
+      labels: "do-not-merge,human-gated",
     });
     assert.equal(res.held, false);
     assert.deepEqual(res.checkedPrs, [15, 20]);
   });
 
   test("blocks merge group when an upstream PR carries a hold label", () => {
-    const options = parseOptions("{}", "do-not-merge,human-gated");
-    const gh = {
-      queryMergeQueue() {
-        return makeQueue([
-          makeNode(1, {
-            number: 15,
-            labels: { totalCount: 1, nodes: [{ name: "do-not-merge" }] },
-          }),
-          makeNode(2, { number: 20 }),
-        ]);
-      },
-      rest() {
-        return [];
-      },
-    };
-    const res = checkQueueHolds({
-      gh,
-      githubRef: MG_REF,
-      repository: "acme/app",
-      options,
+    const held = { totalCount: 1, nodes: [{ name: "do-not-merge" }] };
+    const res = check([makeNode(1, { number: 15, labels: held }), makeNode(2, { number: 20 })], {
+      labels: "do-not-merge,human-gated",
     });
     assert.equal(res.held, true);
     assert.match(res.findings[0], /upstream of #20/u);
@@ -90,53 +72,29 @@ describe("check-queue-holds", () => {
   });
 
   test("fails closed when queue is truncated or own PR is missing", () => {
-    const options = parseOptions("{}", "do-not-merge");
-    const gh = {
-      queryMergeQueue() {
-        return makeQueue([makeNode(1, { number: 20 })], 2);
-      },
-    };
     assert.throws(
-      () =>
-        checkQueueHolds({
-          gh,
-          githubRef: MG_REF,
-          repository: "acme/app",
-          options,
-        }),
+      () => check([makeNode(1, { number: 20 })], { totalCount: 2 }),
       /could not be validated/u,
     );
   });
 
   test("enforces kill switch, app issue linkage, and untrusted timeline removal", () => {
-    const options = parseOptions(
-      JSON.stringify({
+    const closingIssuesReferences = {
+      totalCount: 1,
+      nodes: [
+        {
+          number: 5,
+          repository: { nameWithOwner: "acme/app" },
+          labels: { totalCount: 0, nodes: [] },
+        },
+      ],
+    };
+    const res = check([makeNode(1, { number: 20, author: APP_AUTHOR, closingIssuesReferences })], {
+      options: {
         "kill-switch-active": true,
-        "automation-app-id": 777,
-        "require-linked-issue-for-app": true,
+        ...APP_NEEDS_ISSUE,
         "check-linked-issue-trust": true,
         "trusted-human-ids": [101],
-      }),
-      "do-not-merge",
-    );
-    const gh = {
-      queryMergeQueue() {
-        return makeQueue([
-          makeNode(1, {
-            number: 20,
-            author: { __typename: "Bot", databaseId: 777 },
-            closingIssuesReferences: {
-              totalCount: 1,
-              nodes: [
-                {
-                  number: 5,
-                  repository: { nameWithOwner: "acme/app" },
-                  labels: { totalCount: 0, nodes: [] },
-                },
-              ],
-            },
-          }),
-        ]);
       },
       rest(endpoint) {
         if (endpoint.includes("/issues/5/timeline")) {
@@ -151,12 +109,6 @@ describe("check-queue-holds", () => {
         }
         return [];
       },
-    };
-    const res = checkQueueHolds({
-      gh,
-      githubRef: MG_REF,
-      repository: "acme/app",
-      options,
     });
     assert.equal(res.held, true);
     assert.equal(res.findings.length, 2);
@@ -165,22 +117,10 @@ describe("check-queue-holds", () => {
   });
 
   test("allows automation PR changing only baseline-only-files without issue link", () => {
-    const options = parseOptions(
-      JSON.stringify({
-        "automation-app-id": 777,
-        "require-linked-issue-for-app": true,
+    const res = check([makeNode(1, { number: 20, author: APP_AUTHOR })], {
+      options: {
+        ...APP_NEEDS_ISSUE,
         "baseline-only-files": ["baselines/ratchet.json"],
-      }),
-      "do-not-merge",
-    );
-    const gh = {
-      queryMergeQueue() {
-        return makeQueue([
-          makeNode(1, {
-            number: 20,
-            author: { __typename: "Bot", databaseId: 777 },
-          }),
-        ]);
       },
       rest(endpoint) {
         if (endpoint === "repos/acme/app/pulls/20") {
@@ -191,43 +131,14 @@ describe("check-queue-holds", () => {
         }
         return [];
       },
-    };
-    const res = checkQueueHolds({
-      gh,
-      githubRef: MG_REF,
-      repository: "acme/app",
-      options,
     });
     assert.equal(res.held, false);
   });
 
   test("rejects automation PR with multiple Refs fallback lines under require-linked-issue-for-app", () => {
-    const options = parseOptions(
-      JSON.stringify({
-        "automation-app-id": 777,
-        "require-linked-issue-for-app": true,
-      }),
-      "do-not-merge",
-    );
-    const gh = {
-      queryMergeQueue() {
-        return makeQueue([
-          makeNode(1, {
-            number: 20,
-            body: "Refs: #10\nRefs: #11\n",
-            author: { __typename: "Bot", databaseId: 777 },
-          }),
-        ]);
-      },
-      rest() {
-        return [];
-      },
-    };
-    const res = checkQueueHolds({
-      gh,
-      githubRef: MG_REF,
-      repository: "acme/app",
-      options,
+    const body = "Refs: #10\nRefs: #11\n";
+    const res = check([makeNode(1, { number: 20, body, author: APP_AUTHOR })], {
+      options: APP_NEEDS_ISSUE,
     });
     assert.equal(res.held, true);
     assert.match(res.findings[0], /must link exactly one issue/u);
