@@ -249,6 +249,29 @@ test("enforcing mode checks every file when the checked folder is not the root o
   assert.deepEqual(blockedFiles(result), ["new.yml", "old.yml"]);
 });
 
+for (const mode of ["auto", "enforcing"]) {
+  test(`${mode} mode in a folder of the repository blocks a new finding of the positive-condition-first rules and passes old ones`, (t) => {
+    const { dir, enforce } = change(t, {
+      base: {
+        "project/old.py": POSITIVE_FIRST,
+        "project/former.py": POSITIVE_FIRST,
+        "outside.go": "positive-condition-first-go\n",
+      },
+      rename: [
+        ["project/former.py", "project/renamed.py"],
+        ["outside.go", "project/moved.go"],
+      ],
+      edit: {
+        "project/old.py": `${POSITIVE_FIRST.trim()}\n\n`,
+        "project/new.sh": "positive-condition-first-shell\n",
+        "outside.cs": "positive-condition-first-csharp\n",
+      },
+    });
+    const result = enforce("ast-grep", { mode, rootDir: path.join(dir, "project") });
+    assert.deepEqual(blockedFiles(result), ["new.sh"]);
+  });
+}
+
 test("biome checks every changed file type that it checks in a whole run", (t) => {
   const { enforce } = change(t, {
     base: { "biome.json": BIOME, "old.ts": "debugger;\n" },

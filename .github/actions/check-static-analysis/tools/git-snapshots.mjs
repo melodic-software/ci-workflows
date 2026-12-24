@@ -272,7 +272,8 @@ function restoreContent({ abs, head }) {
 
 export function withBaseContentInPlace(rootDir, resolvedBaseRef, files, renames, scan) {
   const basePaths = new Map([...renames].map(([basePath, currentPath]) => [currentPath, basePath]));
-  const pathOnBase = (file) => basePaths.get(file) ?? file;
+  const prefix = repoPrefix(rootDir) ?? "";
+  const pathOnBase = (file) => basePaths.get(`${prefix}${file}`) ?? `${prefix}${file}`;
   const realRoot = fs.realpathSync(rootDir);
   const swapped = [];
   const staged = [];
