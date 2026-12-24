@@ -79,16 +79,21 @@ describe("budget failover policy invariants", () => {
     assert.equal(terminal?.kind, TIER_KINDS.PAUSE);
   });
 
-  test("Tier 0 defaults match the check-runner-roles fallback table for every spillover role", () => {
-    assert.deepEqual(
-      getPrimaryTier(DEFAULT_POLICY).roleTargets,
-      Object.fromEntries(
-        SPILLOVER_ROLE_VARIABLES.map((variable) => [
-          variable,
-          runnerRoles.ROLES.get(variable.replace("RUNNER_ROLE_", ""))?.fallback,
-        ]),
-      ),
-    );
+  test("Tier 0 defaults pin valid GitHub-hosted Ubuntu labels for every spillover role", () => {
+    const githubUbuntuLabel = /^ubuntu-(?:slim|\d+\.\d+(?:-arm)?)$/u;
+    const roleTargets = getPrimaryTier(DEFAULT_POLICY).roleTargets;
+
+    for (const variable of SPILLOVER_ROLE_VARIABLES) {
+      const roleName = variable.replace("RUNNER_ROLE_", "");
+      assert.equal(runnerRoles.ROLES.has(roleName), true, `expected ${roleName} in runner roles`);
+      assert.match(roleTargets[variable], githubUbuntuLabel);
+    }
+
+    assert.deepEqual(roleTargets, {
+      RUNNER_ROLE_LIGHT: "ubuntu-slim",
+      RUNNER_ROLE_BUILD: "ubuntu-24.04",
+      RUNNER_ROLE_AGENT: "ubuntu-24.04-arm",
+    });
   });
 
   test("rejects uncapped pay-as-you-go tiers, excessive caps, bad trip thresholds, and unknown kinds", () => {
