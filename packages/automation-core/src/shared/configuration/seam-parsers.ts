@@ -2,11 +2,15 @@ import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
 import type { AuthMode, Rejection, ResolvedAutomationConfig, SecretProvider } from "./types.ts";
 import {
   COMMAND_RULES,
+  DEFAULT_THEN_APPLIES,
+  ENTRY_IN_USE,
   isPlainObject,
+  NON_EMPTY_TEXT,
   readOptionalBoolean,
-  readOptionalEnum,
+  readOptionalEnumValue,
   readOptionalString,
   readOptionalStringArray,
+  readRequiredText,
   readShapedText,
   rejectUnknownKeys,
 } from "./validators.ts";
@@ -37,24 +41,26 @@ const DEPENDABOT_KEYS: ReadonlySet<string> = new Set([
   "protectedPathPrefixes",
 ] satisfies (keyof ResolvedAutomationConfig["dependabot"])[]);
 
-const NON_EMPTY_TEXT = { pattern: /\S/u, description: "text that is not empty" };
-
 const RUNNER_LABEL = {
   pattern: /^[a-z0-9][a-z0-9._-]{0,63}$/u,
   description:
     'a runner label of at most 64 lower-case letters, digits, ".", "_" and "-" that starts with a letter or digit',
 };
 
-const SECRET_PROVIDERS = new Set<SecretProvider>([
+const SECRET_PROVIDERS: readonly SecretProvider[] = [
   "oidc-token-broker",
   "vault-exec",
   "custom-command",
   "env",
-]);
+];
 
-const WORK_TRACKING_PROVIDERS = new Set<
-  "github-issues" | "linear" | "jira" | "azure-devops" | "custom"
->(["github-issues", "linear", "jira", "azure-devops", "custom"]);
+const WORK_TRACKING_PROVIDERS: readonly ResolvedAutomationConfig["workTracking"]["provider"][] = [
+  "github-issues",
+  "linear",
+  "jira",
+  "azure-devops",
+  "custom",
+];
 
 const AUTH_MODES = new Set<AuthMode>([
   "oauth-secret",
@@ -83,7 +89,7 @@ export function readStringMap(
   }
   const map: Record<string, string> = {};
   for (const [key, val] of Object.entries(raw)) {
-    const text = readShapedText(val, `${path}.${key}`, shape, rejections);
+    const text = readRequiredText(val, `${path}.${key}`, shape, ENTRY_IN_USE, rejections);
     if (text !== undefined) map[key] = text;
   }
   return map;
@@ -107,11 +113,10 @@ export function parseSecretsSeam(
   }
   rejectUnknownKeys(raw, SECRETS_KEYS, "secrets", rejections, "secrets property");
   const provider =
-    readOptionalEnum(
-      raw,
-      "provider",
-      "secrets",
-      { allowed: SECRET_PROVIDERS, message: "Unknown secrets provider" },
+    readOptionalEnumValue(
+      raw.provider,
+      "secrets.provider",
+      { allowed: SECRET_PROVIDERS, label: "secrets provider", notAFix: DEFAULT_THEN_APPLIES },
       rejections,
     ) ?? defaults.provider;
   const credentialModes: Record<string, AuthMode> = {
@@ -169,13 +174,13 @@ export function parseWorkTrackingSeam(
   }
   rejectUnknownKeys(raw, WORK_TRACKING_KEYS, "workTracking", rejections, "workTracking property");
   const provider =
-    readOptionalEnum(
-      raw,
-      "provider",
-      "workTracking",
+    readOptionalEnumValue(
+      raw.provider,
+      "workTracking.provider",
       {
         allowed: WORK_TRACKING_PROVIDERS,
-        message: "Unknown workTracking provider",
+        label: "work tracking provider",
+        notAFix: DEFAULT_THEN_APPLIES,
       },
       rejections,
     ) ?? defaults.provider;

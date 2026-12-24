@@ -14,6 +14,11 @@ const VALUES_OF_EVERY_TYPE: readonly unknown[] = [null, true, 0, 1.5, "", "!", [
 
 const TEXTS = ["no-such-value", "NO_SUCH_VALUE", "1", "https://example.com/a"];
 
+const BLANK_TEXT = " ";
+
+const padded = (value: unknown): readonly string[] =>
+  typeof value === "string" ? [`${value} `, ` ${value}`, `${value}\n`] : [];
+
 const CHECK_OFF_REASON = "false-positive: a sample: https://example.com/a";
 
 const isObject = (value: unknown): value is Schema =>
@@ -109,7 +114,12 @@ const listsOf = (node: SchemaInFile): readonly unknown[] => {
   if (node.schema.type !== "array") return [];
   const item = child(node, node.schema.items);
   const sample = sampleOf(item);
-  return [[sample, sample], ...valuesOf(item).map((value) => [value])];
+  return [
+    [sample, sample],
+    [sample, BLANK_TEXT],
+    ...padded(sample).map((text) => [sample, text]),
+    ...valuesOf(item).map((value) => [value]),
+  ];
 };
 
 function objectsOf(node: SchemaInFile): readonly unknown[] {
@@ -138,11 +148,13 @@ function objectsOf(node: SchemaInFile): readonly unknown[] {
 
 function valuesOf(node: SchemaInFile): readonly unknown[] {
   const { schema } = node;
+  const accepted = [sampleOf(node), ...asList(schema.enum)];
   return [
     ...VALUES_OF_EVERY_TYPE,
     ...TEXTS,
-    sampleOf(node),
-    ...asList(schema.enum),
+    BLANK_TEXT,
+    ...accepted,
+    ...accepted.flatMap(padded),
     ...limitsOf(schema),
     ...listsOf(node),
     ...objectsOf(node),

@@ -2,11 +2,11 @@ import { isPlainObject, type StaticAnalysisMode } from "#shared/kernel/index.ts"
 
 import type { Rejection } from "./types.ts";
 
-export const STATIC_ANALYSIS_MODES: ReadonlySet<StaticAnalysisMode> = new Set<StaticAnalysisMode>([
+export const STATIC_ANALYSIS_MODES: readonly StaticAnalysisMode[] = [
   "auto",
   "enforcing",
   "advisory",
-]);
+];
 
 export class ConfigValidationError extends Error {
   readonly rejections: readonly Rejection[];
@@ -86,25 +86,9 @@ export function readOptionalString(
   return value.trim();
 }
 
-export function readOptionalEnum<T extends string>(
-  obj: Readonly<Record<string, unknown>>,
-  key: string,
-  pathPrefix: string,
-  spec: { readonly allowed: ReadonlySet<T>; readonly message: string },
-  rejections: Rejection[],
-): T | undefined {
-  const value = readOptionalString(obj, key, pathPrefix, rejections);
-  if (value === undefined) return undefined;
-  if (spec.allowed.has(value as T)) return value as T;
-  rejections.push({
-    path: `${pathPrefix}.${key}`,
-    message: spec.message,
-    code: "invalid-enum",
-  });
-  return undefined;
-}
-
 export const DEFAULT_THEN_APPLIES = "deleting the setting, because the default then applies";
+
+export const ENTRY_IN_USE = "a placeholder, or deleting an entry that is in use";
 
 interface EnumSpec<T extends string> {
   readonly allowed: readonly T[];
@@ -249,6 +233,9 @@ export function readOptionalInteger(
 export const isNonBlankString = (value: unknown): value is string =>
   typeof value === "string" && value.trim() !== "";
 
+export const isAddress = (value: unknown): value is string =>
+  typeof value === "string" && !/\s/u.test(value) && URL.canParse(value);
+
 interface TextShape {
   readonly pattern: RegExp;
   readonly description: string;
@@ -259,20 +246,36 @@ export const KEBAB_CASE: TextShape = {
   description: "lower-case words joined by single hyphens",
 };
 
-export function readShapedText(
+export const NON_EMPTY_TEXT: TextShape = {
+  pattern: /\S/u,
+  description: "text that is not empty",
+};
+
+export function readRequiredText(
   value: unknown,
   path: string,
   { pattern, description }: TextShape,
+  notAFix: string,
   rejections: Rejection[],
 ): string | undefined {
-  if (value === undefined) return undefined;
   if (typeof value === "string" && pattern.test(value)) return value;
   rejections.push({
     path,
-    message: `Expected ${description}, found ${describeFound(value)}. Fix: write it in that form. Not a fix: ${DEFAULT_THEN_APPLIES}`,
+    message: `Expected ${description}, found ${describeFound(value)}. Fix: write it in that form. Not a fix: ${notAFix}`,
     code: "invalid-string",
   });
   return undefined;
+}
+
+export function readShapedText(
+  value: unknown,
+  path: string,
+  shape: TextShape,
+  rejections: Rejection[],
+): string | undefined {
+  return value === undefined
+    ? undefined
+    : readRequiredText(value, path, shape, DEFAULT_THEN_APPLIES, rejections);
 }
 
 interface ListRules {
@@ -319,19 +322,19 @@ export function readOptionalStringArray(
       "invalid-string",
     );
   }
-  const items = value.map((item) => item.trim());
-  const repeated = items.findIndex((item, index) => items.indexOf(item) !== index);
+  const repeated = value.findIndex((item, index) => value.indexOf(item) !== index);
   if (!mayRepeat && repeated >= 0) {
     return reject(
       `${path}[${repeated}]`,
-      `${JSON.stringify(items[repeated])} is already in the list. Fix: delete one of the two. Not a fix: another spelling of the same item`,
+      `${JSON.stringify(value[repeated])} is already in the list. Fix: delete one of the two. Not a fix: another spelling of the same item`,
       "duplicate-items",
     );
   }
   return itemShape === undefined
-    ? items
-    : items.flatMap(
-        (item, index) => readShapedText(item, `${path}[${index}]`, itemShape, rejections) ?? [],
+    ? value.map((item) => item.trim())
+    : value.flatMap(
+        (item, index) =>
+          readRequiredText(item, `${path}[${index}]`, itemShape, ENTRY_IN_USE, rejections) ?? [],
       );
 }
 

@@ -1,8 +1,9 @@
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
 import type { Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
+  DEFAULT_THEN_APPLIES,
   isPlainObject,
-  readOptionalEnum,
+  readOptionalEnumValue,
   readOptionalInteger,
   rejectUnknownKeys,
 } from "./validators.ts";
@@ -19,17 +20,17 @@ const CADENCE_KEYS: ReadonlySet<string> = new Set([
   "threshold",
 ] satisfies (keyof ResolvedAutomationConfig["simplification"]["cadence"])[]);
 
-const CADENCE_KINDS = new Set<"commit-count" | "merge-count" | "interval-hours">([
-  "commit-count",
-  "merge-count",
-  "interval-hours",
-]);
+const CADENCE_KIND_SPEC = {
+  allowed: ["commit-count", "merge-count", "interval-hours"] as const,
+  label: "cadence kind",
+  notAFix: DEFAULT_THEN_APPLIES,
+};
 
-const TRIGGER_MODES = new Set<"pre-review" | "post-merge-count" | "post-merge-interval">([
-  "pre-review",
-  "post-merge-count",
-  "post-merge-interval",
-]);
+const TRIGGER_SPEC = {
+  allowed: ["pre-review", "post-merge-count", "post-merge-interval"] as const,
+  label: "simplification trigger",
+  notAFix: DEFAULT_THEN_APPLIES,
+};
 
 export function parseSimplifyConfig(
   raw: unknown,
@@ -70,14 +71,10 @@ export function parseSimplifyConfig(
     "cadence property",
   );
   const kind =
-    readOptionalEnum(
-      cadenceRaw,
-      "kind",
-      "simplification.cadence",
-      {
-        allowed: CADENCE_KINDS,
-        message: 'Expected "commit-count", "merge-count", or "interval-hours"',
-      },
+    readOptionalEnumValue(
+      cadenceRaw.kind,
+      "simplification.cadence.kind",
+      CADENCE_KIND_SPEC,
       rejections,
     ) ?? defaults.cadence.kind;
   const threshold =
@@ -87,16 +84,8 @@ export function parseSimplifyConfig(
     }) ?? defaults.cadence.threshold;
 
   const trigger =
-    readOptionalEnum(
-      raw,
-      "trigger",
-      "simplification",
-      {
-        allowed: TRIGGER_MODES,
-        message: 'Expected "pre-review", "post-merge-count", or "post-merge-interval"',
-      },
-      rejections,
-    ) ?? defaults.trigger;
+    readOptionalEnumValue(raw.trigger, "simplification.trigger", TRIGGER_SPEC, rejections) ??
+    defaults.trigger;
 
   return {
     cadence: { kind, threshold },

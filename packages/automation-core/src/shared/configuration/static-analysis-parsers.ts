@@ -9,9 +9,10 @@ import { parseCheckOffReason } from "./check-off-reason.ts";
 import type { Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
   ConfigValidationError,
+  DEFAULT_THEN_APPLIES,
   isPlainObject,
   readOptionalBoolean,
-  readOptionalEnum,
+  readOptionalEnumValue,
   rejectUnknownKeys,
   STATIC_ANALYSIS_MODES,
 } from "./validators.ts";
@@ -125,13 +126,13 @@ function parseStaticAnalysisMode(
   path: string,
   rejections: Rejection[],
 ): StaticAnalysisMode | undefined {
-  return readOptionalEnum(
-    raw,
-    "mode",
-    path,
+  return readOptionalEnumValue(
+    raw.mode,
+    `${path}.mode`,
     {
       allowed: STATIC_ANALYSIS_MODES,
-      message: "Expected staticAnalysis mode to be auto, enforcing, or advisory",
+      label: "static analysis mode",
+      notAFix: DEFAULT_THEN_APPLIES,
     },
     rejections,
   );

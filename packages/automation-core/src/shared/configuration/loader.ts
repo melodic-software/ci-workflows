@@ -22,6 +22,7 @@ import { type EffectiveSwitches, resolveEffectiveSwitches } from "./switches.ts"
 import type { ConfigWarning, Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
   ConfigValidationError,
+  isAddress,
   isPlainObject,
   readObject,
   readOptionalString,
@@ -111,7 +112,7 @@ function collectVendorExtensions(
 }
 
 function checkSchemaAddress(value: unknown, rejections: Rejection[]): void {
-  if (value === undefined || (typeof value === "string" && URL.canParse(value))) return;
+  if (value === undefined || isAddress(value)) return;
   rejections.push({
     path: "$schema",
     message:

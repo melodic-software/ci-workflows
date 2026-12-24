@@ -6,17 +6,19 @@ import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
 import { MUTATION_KEYS, parseMutationTestingConfig } from "./extension-stage-parsers.ts";
 import { parseRunChecksConfig } from "./run-checks-parsers.ts";
 import { parseStaticAnalysisChecksConfig } from "./static-analysis-parsers.ts";
-import type { PipelineExecutionMode, Rejection, ResolvedAutomationConfig } from "./types.ts";
+import type { Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
   DEFAULT_THEN_APPLIES,
   isPlainObject,
   KEBAB_CASE,
+  NON_EMPTY_TEXT,
   readEnumList,
+  readEnumValue,
   readOptionalBoolean,
-  readOptionalEnum,
+  readOptionalEnumValue,
   readOptionalString,
   readOptionalStringArray,
-  readShapedText,
+  readRequiredText,
   rejectUnknownKeys,
 } from "./validators.ts";
 
@@ -77,7 +79,7 @@ const AGENT_TOOL_SPEC = {
     "tombi",
   ],
   label: "tool for agent runs",
-  notAFix: "switching a check on or off here, because only checks.runChecks does that",
+  notAFix: "switching a check on or off here, because this list only names what agent runs install",
 };
 const MUTATION_CHECK_KEYS: ReadonlySet<string> = new Set(MUTATION_KEYS);
 const CUSTOM_CHECK_KEYS: ReadonlySet<string> = new Set(["id", "command", "mode", "paths"]);
@@ -89,14 +91,27 @@ const BOT_LOGIN = {
   pattern: /^[A-Za-z0-9][A-Za-z0-9-]{0,63}(?:\[bot\])?$/u,
   description: 'the login of a bot, with or without "[bot]" at its end',
 };
-const EXECUTION_MODES = new Set<PipelineExecutionMode>(["parallel", "sync"]);
-const CUSTOM_CHECK_MODES = new Set<"advisory" | "enforcing">(["advisory", "enforcing"]);
-const STATEFUL_MODES = new Set<"tui" | "web" | "api">(["tui", "web", "api"]);
-const TELEMETRY_SINKS = new Set<"step-summary" | "jsonl-artifact" | "otlp-http">([
-  "step-summary",
-  "jsonl-artifact",
-  "otlp-http",
-]);
+const EXECUTION_MODE_SPEC = {
+  allowed: ["parallel", "sync"] as const,
+  label: "execution mode",
+  notAFix: DEFAULT_THEN_APPLIES,
+};
+const CUSTOM_CHECK_MODE_SPEC = {
+  allowed: ["advisory", "enforcing"] as const,
+  label: "custom check mode",
+  notAFix: DEFAULT_THEN_APPLIES,
+};
+const REQUIRED_SETTING = "deleting it, because it is required here";
+const STATEFUL_MODE_SPEC = {
+  allowed: ["tui", "web", "api"] as const,
+  label: "statefulVerification mode",
+  notAFix: REQUIRED_SETTING,
+};
+const TELEMETRY_SINK_SPEC = {
+  allowed: ["step-summary", "jsonl-artifact", "otlp-http"] as const,
+  label: "telemetry sink",
+  notAFix: DEFAULT_THEN_APPLIES,
+};
 
 function parseCustomChecks(
   raw: unknown,
@@ -131,31 +146,27 @@ function parseCustomChecks(
       continue;
     }
     rejectUnknownKeys(entry, CUSTOM_CHECK_KEYS, path, rejections, "custom check property");
-    const id = readShapedText(entry.id, `${path}.id`, KEBAB_CASE, rejections);
-    const command = readOptionalString(entry, "command", path, rejections);
-    const mode = readOptionalEnum(
-      entry,
-      "mode",
-      path,
-      {
-        allowed: CUSTOM_CHECK_MODES,
-        message: 'Expected "advisory" or "enforcing"',
-      },
+    const id = readRequiredText(entry.id, `${path}.id`, KEBAB_CASE, REQUIRED_SETTING, rejections);
+    const command = readRequiredText(
+      entry.command,
+      `${path}.command`,
+      NON_EMPTY_TEXT,
+      REQUIRED_SETTING,
+      rejections,
+    );
+    const mode = readOptionalEnumValue(
+      entry.mode,
+      `${path}.mode`,
+      CUSTOM_CHECK_MODE_SPEC,
       rejections,
     );
     const paths = readOptionalStringArray(entry, "paths", path, rejections);
     if (id !== undefined && command !== undefined) {
       parsed.push({
         id,
-        command,
+        command: command.trim(),
         ...(mode === undefined ? {} : { mode }),
         ...(paths === undefined ? {} : { paths }),
-      });
-    } else {
-      rejections.push({
-        path,
-        message: "Custom check requires non-empty id and command",
-        code: "missing-required-field",
       });
     }
   }
@@ -184,28 +195,24 @@ function parseStatefulVerification(
     rejections,
     "statefulVerification property",
   );
-  const command = readOptionalString(raw, "command", "checks.statefulVerification", rejections);
-  const modeRaw = readOptionalString(raw, "mode", "checks.statefulVerification", rejections);
+  const command = readRequiredText(
+    raw.command,
+    "checks.statefulVerification.command",
+    NON_EMPTY_TEXT,
+    REQUIRED_SETTING,
+    rejections,
+  );
+  const mode = readEnumValue(
+    raw.mode,
+    "checks.statefulVerification.mode",
+    STATEFUL_MODE_SPEC,
+    rejections,
+  );
   const seedFlag = readOptionalString(raw, "seedFlag", "checks.statefulVerification", rejections);
-  if (modeRaw === undefined || !STATEFUL_MODES.has(modeRaw as "tui" | "web" | "api")) {
-    rejections.push({
-      path: "checks.statefulVerification.mode",
-      message: 'Expected mode to be "tui", "web", or "api"',
-      code: "invalid-enum",
-    });
-    return undefined;
-  }
-  if (command === undefined) {
-    rejections.push({
-      path: "checks.statefulVerification.command",
-      message: "statefulVerification requires non-empty command",
-      code: "missing-required-field",
-    });
-    return undefined;
-  }
+  if (command === undefined || mode === undefined) return undefined;
   return {
-    command,
-    mode: modeRaw as "tui" | "web" | "api",
+    command: command.trim(),
+    mode,
     ...(seedFlag === undefined ? {} : { seedFlag }),
   };
 }
@@ -318,16 +325,8 @@ export function parseTelemetryConfig(
   const stepSummary =
     readOptionalBoolean(raw, "stepSummary", "telemetry", rejections) ?? defaults.stepSummary;
   const sink =
-    readOptionalEnum(
-      raw,
-      "sink",
-      "telemetry",
-      {
-        allowed: TELEMETRY_SINKS,
-        message: 'Expected "step-summary", "jsonl-artifact", or "otlp-http"',
-      },
-      rejections,
-    ) ?? defaults.sink;
+    readOptionalEnumValue(raw.sink, "telemetry.sink", TELEMETRY_SINK_SPEC, rejections) ??
+    defaults.sink;
   return { otel, stepSummary, sink };
 }
 
@@ -349,11 +348,10 @@ export function parsePipelineConfig(
   }
   rejectUnknownKeys(raw, PIPELINE_KEYS, "pipeline", rejections, "pipeline property");
   const executionMode =
-    readOptionalEnum(
-      raw,
-      "executionMode",
-      "pipeline",
-      { allowed: EXECUTION_MODES, message: 'Expected "parallel" or "sync"' },
+    readOptionalEnumValue(
+      raw.executionMode,
+      "pipeline.executionMode",
+      EXECUTION_MODE_SPEC,
       rejections,
     ) ?? defaults.executionMode;
   const stageOrder =

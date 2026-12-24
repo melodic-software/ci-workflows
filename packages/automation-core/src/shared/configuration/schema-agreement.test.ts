@@ -317,7 +317,7 @@ const MESSAGES: Readonly<Record<string, readonly [object, string]>> = {
   ],
   "an object of tools": [
     { ...VERSION_1, checks: { tools: { biome: true } } },
-    "Expected a list that names each tool for agent runs once. Fix: list any of shfmt, typos, ruff, shellcheck, zip, markdownlint-cli2, pyright, pytest, biome, ast-grep, golangci-lint, osv-scanner, knip, vulture, actionlint, zizmor, gitleaks, ty, hadolint, yamllint, tombi in square brackets. Not a fix: switching a check on or off here, because only checks.runChecks does that",
+    "Expected a list that names each tool for agent runs once. Fix: list any of shfmt, typos, ruff, shellcheck, zip, markdownlint-cli2, pyright, pytest, biome, ast-grep, golangci-lint, osv-scanner, knip, vulture, actionlint, zizmor, gitleaks, ty, hadolint, yamllint, tombi in square brackets. Not a fix: switching a check on or off here, because this list only names what agent runs install",
   ],
   "a setting in the wrong section": [
     stage("code-review", { effort: "high" }),
@@ -334,6 +334,18 @@ const MESSAGES: Readonly<Record<string, readonly [object, string]>> = {
   "an empty list item": [
     executionStage({ skipPaths: ["docs/**", ""] }),
     "Expected text, found an empty item. Fix: write the missing text, or delete the item. Not a fix: a placeholder",
+  ],
+  "a mode with a space after it": [
+    { ...VERSION_1, checks: { staticAnalysis: { mode: "enforcing " } } },
+    'Invalid static analysis mode: found "enforcing ". Fix: use one of auto, enforcing, advisory. Not a fix: deleting the setting, because the default then applies',
+  ],
+  "a server name of another form": [
+    { ...VERSION_1, execution: { mcpServers: [{ name: "a_b", transport: "stdio" }] } },
+    'Expected lower-case words joined by single hyphens, found "a_b". Fix: write it in that form. Not a fix: deleting it, because every server needs one',
+  ],
+  "a custom check without a command": [
+    { ...VERSION_1, checks: { customChecks: [{ id: "a" }] } },
+    "Expected text that is not empty, found nothing. Fix: write it in that form. Not a fix: deleting it, because it is required here",
   ],
   "a section that is not an object": [
     { ...VERSION_1, implementation: true },

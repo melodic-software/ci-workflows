@@ -9,8 +9,10 @@ import type {
   StagePolicyEntry,
 } from "./types.ts";
 import {
+  DEFAULT_THEN_APPLIES,
   isPlainObject,
   readOptionalBoolean,
+  readOptionalEnumValue,
   readOptionalInteger,
   readOptionalString,
   readOptionalStringArray,
@@ -205,11 +207,11 @@ export function parseArchitectureStageConfig(
   };
 }
 
-const INCREMENTAL_FOLLOW_UP_MODES = new Set<IncrementalFollowUpMode>([
+const INCREMENTAL_FOLLOW_UP_MODES: readonly IncrementalFollowUpMode[] = [
   "full",
   "delta-focused",
   "blocking-only",
-]);
+];
 
 const INCREMENTAL_KNOWN_KEYS = new Set([
   "enabled",
@@ -228,25 +230,6 @@ export const DEFAULT_STAGE_INCREMENTAL_CONFIG: StageIncrementalConfig = Object.f
   followUpMode: "delta-focused",
   convergeAfterRound: 2,
 });
-
-function parseIncrementalFollowUpMode(
-  raw: Readonly<Record<string, unknown>>,
-  incPath: string,
-  fallback: IncrementalFollowUpMode,
-  rejections: Rejection[],
-): IncrementalFollowUpMode {
-  const followUpModeRaw = readOptionalString(raw, "followUpMode", incPath, rejections);
-  if (followUpModeRaw === undefined) return fallback;
-  if (INCREMENTAL_FOLLOW_UP_MODES.has(followUpModeRaw as IncrementalFollowUpMode)) {
-    return followUpModeRaw as IncrementalFollowUpMode;
-  }
-  rejections.push({
-    path: `${incPath}.followUpMode`,
-    message: `Invalid incremental followUpMode "${followUpModeRaw}"`,
-    code: "invalid-enum",
-  });
-  return fallback;
-}
 
 export function parseStageIncrementalConfig(
   raw: unknown,
@@ -279,7 +262,17 @@ export function parseStageIncrementalConfig(
     allowTestOnlyDelta:
       readOptionalBoolean(raw, "allowTestOnlyDelta", incPath, rejections) ??
       fallback.allowTestOnlyDelta,
-    followUpMode: parseIncrementalFollowUpMode(raw, incPath, fallback.followUpMode, rejections),
+    followUpMode:
+      readOptionalEnumValue(
+        raw.followUpMode,
+        `${incPath}.followUpMode`,
+        {
+          allowed: INCREMENTAL_FOLLOW_UP_MODES,
+          label: "incremental followUpMode",
+          notAFix: DEFAULT_THEN_APPLIES,
+        },
+        rejections,
+      ) ?? fallback.followUpMode,
     convergeAfterRound,
   });
 }

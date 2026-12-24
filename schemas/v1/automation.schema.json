@@ -20,7 +20,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "path": { "type": "string", "minLength": 1 }
+        "path": { "type": "string", "pattern": "\\S" }
       }
     },
     "secrets": {
@@ -35,11 +35,11 @@
         "command": {
           "type": "array",
           "minItems": 1,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         },
         "envMapping": {
           "type": "object",
-          "additionalProperties": { "type": "string", "minLength": 1 }
+          "additionalProperties": { "type": "string", "pattern": "\\S" }
         }
       }
     },
@@ -50,8 +50,8 @@
         "provider": {
           "enum": ["github-issues", "linear", "jira", "azure-devops", "custom"]
         },
-        "statusField": { "type": "string", "minLength": 1 },
-        "project": { "type": "string", "minLength": 1 }
+        "statusField": { "type": "string", "pattern": "\\S" },
+        "project": { "type": "string", "pattern": "\\S" }
       }
     },
     "compute": {
@@ -148,7 +148,7 @@
         "runChecks": { "$ref": "#/$defs/runChecksConfig" },
         "codeql": { "$ref": "#/$defs/codeqlConfig" },
         "prContract": { "$ref": "#/$defs/prContractConfig" },
-        "affectedTestCommand": { "type": "string", "minLength": 1 },
+        "affectedTestCommand": { "type": "string", "pattern": "\\S" },
         "mutation": { "$ref": "#/$defs/mutationCheckConfig" },
         "mutationTesting": { "$ref": "#/$defs/mutationCheckConfig" },
         "ratchets": { "$ref": "./ratchet-overrides.schema.json" },
@@ -160,12 +160,12 @@
             "required": ["id", "command"],
             "properties": {
               "id": { "$ref": "#/$defs/kebabCase" },
-              "command": { "type": "string", "minLength": 1 },
+              "command": { "type": "string", "pattern": "\\S" },
               "mode": { "enum": ["advisory", "enforcing"] },
               "paths": {
                 "type": "array",
                 "uniqueItems": true,
-                "items": { "type": "string", "minLength": 1 }
+                "items": { "type": "string", "pattern": "\\S" }
               }
             }
           }
@@ -175,9 +175,9 @@
           "additionalProperties": false,
           "required": ["command", "mode"],
           "properties": {
-            "command": { "type": "string", "minLength": 1 },
+            "command": { "type": "string", "pattern": "\\S" },
             "mode": { "enum": ["tui", "web", "api"] },
-            "seedFlag": { "type": "string", "minLength": 1 }
+            "seedFlag": { "type": "string", "pattern": "\\S" }
           }
         }
       }
@@ -201,7 +201,7 @@
             "properties": {
               "name": { "$ref": "#/$defs/kebabCase" },
               "transport": { "enum": ["stdio", "http", "sse"] },
-              "command": { "type": "string", "minLength": 1 },
+              "command": { "type": "string", "pattern": "\\S" },
               "args": { "type": "array", "items": { "type": "string" } },
               "url": { "type": "string", "format": "uri" },
               "envSecretRefs": {
@@ -212,7 +212,7 @@
               "allowedStages": {
                 "type": "array",
                 "uniqueItems": true,
-                "items": { "type": "string", "minLength": 1 }
+                "items": { "type": "string", "pattern": "\\S" }
               }
             }
           }
@@ -221,7 +221,7 @@
         "stageOverrides": { "$ref": "#/$defs/stageExecutionMap" },
         "promptOverrides": {
           "type": "object",
-          "additionalProperties": { "type": "string", "minLength": 1 }
+          "additionalProperties": { "type": "string", "pattern": "\\S" }
         }
       }
     },
@@ -247,7 +247,7 @@
           "type": "array",
           "minItems": 1,
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         }
       }
     },
@@ -265,12 +265,12 @@
         "bypassTags": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         },
         "scopeMemoryPaths": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         }
       }
     },
@@ -329,12 +329,12 @@
         "reviewOnlyDependencies": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         },
         "protectedPathPrefixes": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         }
       }
     },
@@ -447,15 +447,15 @@
       "additionalProperties": false,
       "properties": {
         "enabled": { "type": "boolean", "default": true },
-        "orgDefaultsPath": { "type": "string", "minLength": 1, "default": "standards/review/policy-defaults.md" },
-        "repoPolicyPath": { "type": "string", "minLength": 1, "default": "docs/review/policy.md" },
-        "fallbackThreatModelPath": { "type": "string", "minLength": 1, "default": "docs/review/owner-threat-model.md" },
-        "nestedFilename": { "type": "string", "minLength": 1, "default": "REVIEW-POLICY.md" },
+        "orgDefaultsPath": { "type": "string", "pattern": "\\S", "default": "standards/review/policy-defaults.md" },
+        "repoPolicyPath": { "type": "string", "pattern": "\\S", "default": "docs/review/policy.md" },
+        "fallbackThreatModelPath": { "type": "string", "pattern": "\\S", "default": "docs/review/owner-threat-model.md" },
+        "nestedFilename": { "type": "string", "pattern": "\\S", "default": "REVIEW-POLICY.md" },
         "failClosedOnSelfEdit": { "type": "boolean", "default": true },
         "breakGlassLabels": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         }
       }
     },
@@ -483,7 +483,7 @@
       "type": "array",
       "minItems": 1,
       "uniqueItems": true,
-      "items": { "type": "string", "minLength": 1 }
+      "items": { "type": "string", "pattern": "\\S" }
     },
     "stageName": {
       "enum": [
@@ -528,7 +528,7 @@
         "skipPaths": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         },
         "incremental": { "$ref": "#/$defs/stageIncrementalConfig" },
         "semanticClassifier": { "$ref": "#/$defs/semanticClassifierConfig" }
@@ -547,7 +547,7 @@
         "skipPaths": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         },
         "escalateOn": { "$ref": "#/$defs/escalateOn" }
       }
@@ -586,19 +586,19 @@
         "command": {
           "type": "array",
           "minItems": 1,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         },
-        "model": { "type": "string", "minLength": 1 },
+        "model": { "type": "string", "pattern": "\\S" },
         "effort": { "$ref": "#/$defs/effort" },
         "escalationEffort": { "$ref": "#/$defs/escalationEffort" },
         "maxTurns": { "type": "integer", "minimum": 1, "maximum": 200 },
-        "prompt": { "type": "string", "minLength": 1 },
+        "prompt": { "type": "string", "pattern": "\\S" },
         "mode": { "enum": ["off", "advisory", "enforcing", "deterministic", "tiered", "llm"] },
         "escalateOn": { "$ref": "#/$defs/escalateOn" },
         "skipPaths": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         },
         "incremental": { "$ref": "#/$defs/stageIncrementalConfig" },
         "semanticClassifier": { "$ref": "#/$defs/semanticClassifierConfig" },
@@ -610,20 +610,20 @@
       "additionalProperties": false,
       "required": ["paths"],
       "properties": {
-        "name": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "pattern": "\\S" },
         "paths": {
           "type": "array",
           "minItems": 1,
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         },
         "excludePaths": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         },
-        "setupCommand": { "type": "string", "minLength": 1 },
-        "coveringTestCommand": { "type": "string", "minLength": 1 },
+        "setupCommand": { "type": "string", "pattern": "\\S" },
+        "coveringTestCommand": { "type": "string", "pattern": "\\S" },
         "maxMutants": { "type": "integer", "minimum": 1, "maximum": 500 }
       }
     },
@@ -631,17 +631,17 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "setupCommand": { "type": "string", "minLength": 1 },
-        "coveringTestCommand": { "type": "string", "minLength": 1 },
+        "setupCommand": { "type": "string", "pattern": "\\S" },
+        "coveringTestCommand": { "type": "string", "pattern": "\\S" },
         "mutateGlobs": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         },
         "excludePaths": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         },
         "partitionRules": {
           "type": "array",
@@ -663,31 +663,31 @@
         "command": {
           "type": "array",
           "minItems": 1,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         },
-        "model": { "type": "string", "minLength": 1 },
+        "model": { "type": "string", "pattern": "\\S" },
         "effort": { "$ref": "#/$defs/effort" },
         "escalationEffort": { "$ref": "#/$defs/escalationEffort" },
         "maxTurns": { "type": "integer", "minimum": 1, "maximum": 200 },
-        "prompt": { "type": "string", "minLength": 1 },
+        "prompt": { "type": "string", "pattern": "\\S" },
         "mode": { "enum": ["off", "advisory", "enforcing", "deterministic", "tiered", "llm"] },
         "escalateOn": { "$ref": "#/$defs/escalateOn" },
         "skipPaths": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         },
-        "setupCommand": { "type": "string", "minLength": 1 },
-        "coveringTestCommand": { "type": "string", "minLength": 1 },
+        "setupCommand": { "type": "string", "pattern": "\\S" },
+        "coveringTestCommand": { "type": "string", "pattern": "\\S" },
         "mutateGlobs": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         },
         "excludePaths": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         },
         "partitionRules": {
           "type": "array",
@@ -709,19 +709,19 @@
         "command": {
           "type": "array",
           "minItems": 1,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         },
-        "model": { "type": "string", "minLength": 1 },
+        "model": { "type": "string", "pattern": "\\S" },
         "effort": { "$ref": "#/$defs/effort" },
         "escalationEffort": { "$ref": "#/$defs/escalationEffort" },
         "maxTurns": { "type": "integer", "minimum": 1, "maximum": 200 },
-        "prompt": { "type": "string", "minLength": 1 },
+        "prompt": { "type": "string", "pattern": "\\S" },
         "mode": { "enum": ["off", "advisory", "enforcing", "deterministic", "tiered", "llm"] },
         "escalateOn": { "$ref": "#/$defs/escalateOn" },
         "skipPaths": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         },
         "maxOpenIssues": { "type": "integer", "minimum": 1, "maximum": 100 },
         "maxProposalsPerRun": { "type": "integer", "minimum": 1, "maximum": 50 },
@@ -729,11 +729,11 @@
         "labels": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         },
         "telemetrySummaryEnabled": { "type": "boolean" },
-        "telemetrySummaryPath": { "type": "string", "minLength": 1 },
-        "sealPublicKey": { "type": "string", "minLength": 1 }
+        "telemetrySummaryPath": { "type": "string", "pattern": "\\S" },
+        "sealPublicKey": { "type": "string", "pattern": "\\S" }
       }
     },
     "capabilityPolicy": {
@@ -826,7 +826,7 @@
         {
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "type": "string", "pattern": "\\S" }
         }
       ]
     },

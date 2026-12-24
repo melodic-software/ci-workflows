@@ -31,7 +31,6 @@ import {
   KEBAB_CASE,
   readObject,
   readOptionalBoolean,
-  readOptionalEnum,
   readOptionalEnumValue,
   readOptionalInteger,
   readOptionalString,
@@ -61,6 +60,12 @@ const PROFILE_KEYS: ReadonlySet<string> = new Set([
 const CAPABILITY_TIER_SPEC = {
   allowed: CAPABILITY_TIERS,
   label: "capability tier",
+  notAFix: DEFAULT_THEN_APPLIES,
+};
+
+export const HARNESS_SPEC = {
+  allowed: [...HARNESS_SET],
+  label: "harness",
   notAFix: DEFAULT_THEN_APPLIES,
 };
 
@@ -152,13 +157,8 @@ export function parseSingleExecutionStage(
     readOptionalInteger(rawStage, "maxTurns", path, rejections, { min: 1, max: 200 }) ??
     base.maxTurns;
   const harness =
-    readOptionalEnum(
-      rawStage,
-      "harness",
-      path,
-      { allowed: HARNESS_SET, message: "Unknown harness" },
-      rejections,
-    ) ?? base.harness;
+    readOptionalEnumValue(rawStage.harness, `${path}.harness`, HARNESS_SPEC, rejections) ??
+    base.harness;
   const skipPaths =
     readOptionalStringArray(rawStage, "skipPaths", path, rejections) ?? base.skipPaths;
   const escalateOn =

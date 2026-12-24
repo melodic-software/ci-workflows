@@ -21,7 +21,7 @@ import {
 export const WORKFLOW_POLICY_MODES = ["advisory", "enforcing"] as const;
 
 const readMode = readOneOf<StaticAnalysisMode>(
-  [...STATIC_ANALYSIS_MODES],
+  STATIC_ANALYSIS_MODES,
   "Expected mode to be auto, enforcing, or advisory",
 );
 

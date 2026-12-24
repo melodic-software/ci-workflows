@@ -1,4 +1,3 @@
-import { HARNESS_SET } from "./catalog.ts";
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
 import { readStringMap } from "./seam-parsers.ts";
 import {
@@ -6,7 +5,7 @@ import {
   buildCanonicalExecutionStages,
   normalizeStageKey,
 } from "./stage-normalization.ts";
-import { parseSingleExecutionStage } from "./stage-parsers.ts";
+import { HARNESS_SPEC, parseSingleExecutionStage } from "./stage-parsers.ts";
 import type {
   McpServerConfig,
   Rejection,
@@ -14,14 +13,15 @@ import type {
   StageExecutionConfig,
 } from "./types.ts";
 import {
-  DEFAULT_THEN_APPLIES,
+  isAddress,
   isPlainObject,
   KEBAB_CASE,
   readEnumList,
-  readOptionalEnum,
+  readEnumValue,
+  readOptionalEnumValue,
   readOptionalString,
   readOptionalStringArray,
-  readShapedText,
+  readRequiredText,
   rejectUnknownKeys,
 } from "./validators.ts";
 
@@ -44,10 +44,12 @@ const MCP_SERVER_KEYS: ReadonlySet<string> = new Set([
   "allowedStages",
 ] satisfies (keyof McpServerConfig)[]);
 
-const HARNESS_SPEC = {
-  allowed: [...HARNESS_SET],
-  label: "harness",
-  notAFix: DEFAULT_THEN_APPLIES,
+const EVERY_SERVER_NEEDS_ONE = "deleting it, because every server needs one";
+
+const TRANSPORT_SPEC = {
+  allowed: ["stdio", "http", "sse"] as const,
+  label: "transport",
+  notAFix: EVERY_SERVER_NEEDS_ONE,
 };
 
 const SECRET_NAME = {
@@ -73,7 +75,7 @@ function readServerArguments(
 
 function readServerUrl(value: unknown, path: string, rejections: Rejection[]): string | undefined {
   if (value === undefined) return undefined;
-  if (typeof value === "string" && URL.canParse(value)) return value;
+  if (isAddress(value)) return value;
   rejections.push({
     path,
     message:
@@ -108,19 +110,20 @@ function parseMcpServerList(raw: unknown, rejections: Rejection[]): readonly Mcp
       continue;
     }
     rejectUnknownKeys(item, MCP_SERVER_KEYS, path, rejections, "MCP server property");
-    const name = readShapedText(item.name, `${path}.name`, KEBAB_CASE, rejections);
-    const transportRaw = readOptionalString(item, "transport", path, rejections);
-    if (
-      name === undefined ||
-      (transportRaw !== "stdio" && transportRaw !== "http" && transportRaw !== "sse")
-    ) {
-      rejections.push({
-        path,
-        message: 'MCP server requires name and transport ("stdio"|"http"|"sse")',
-        code: "invalid-mcp-server",
-      });
-      continue;
-    }
+    const name = readRequiredText(
+      item.name,
+      `${path}.name`,
+      KEBAB_CASE,
+      EVERY_SERVER_NEEDS_ONE,
+      rejections,
+    );
+    const transport = readEnumValue(
+      item.transport,
+      `${path}.transport`,
+      TRANSPORT_SPEC,
+      rejections,
+    );
+    if (name === undefined || transport === undefined) continue;
     const command = readOptionalString(item, "command", path, rejections);
     const args = readServerArguments(item.args, `${path}.args`, rejections);
     const url = readServerUrl(item.url, `${path}.url`, rejections);
@@ -130,7 +133,7 @@ function parseMcpServerList(raw: unknown, rejections: Rejection[]): readonly Mcp
     const allowedStages = readOptionalStringArray(item, "allowedStages", path, rejections);
     result.push({
       name,
-      transport: transportRaw,
+      transport,
       ...(command === undefined ? {} : { command }),
       ...(args === undefined ? {} : { args }),
       ...(url === undefined ? {} : { url }),
@@ -188,11 +191,10 @@ export function parseExecutionSeam(
   }
   rejectUnknownKeys(raw, EXECUTION_KEYS, "execution", rejections, "execution property");
   const defaultHarness =
-    readOptionalEnum(
-      raw,
-      "defaultHarness",
-      "execution",
-      { allowed: HARNESS_SET, message: "Unknown harness id" },
+    readOptionalEnumValue(
+      raw.defaultHarness,
+      "execution.defaultHarness",
+      HARNESS_SPEC,
       rejections,
     ) ?? defaults.defaultHarness;
   const harnesses =
