@@ -6,10 +6,8 @@ import process from "node:process";
 import test from "node:test";
 
 import { DEPENDABOT_USER_ID, WEB_FLOW_USER_ID } from "#automation-core";
-import {
-  compileSchemaFromFile,
-  readJsonlRecords,
-} from "#automation-core/runtime";
+import { compileSchemaFromFile, readJsonlRecords } from "#automation-core/runtime";
+
 import { executeCommandAsync } from "./cli.ts";
 
 function compileSchema(name: string) {
@@ -29,8 +27,7 @@ test("config, prompt, dag, and batch subcommands execute end-to-end", async () =
       {
         id: "prm",
         command: "resolve-prompt",
-        promptFile:
-          "packages/automation-core/src/capabilities/work-triage/work-triage.md",
+        promptFile: "packages/automation-core/src/capabilities/work-triage/work-triage.md",
         jsonSchemaFile:
           "packages/automation-core/src/capabilities/work-triage/work-triage.schema.json",
       },
@@ -45,14 +42,9 @@ test("config, prompt, dag, and batch subcommands execute end-to-end", async () =
   const parsed = JSON.parse(res.outputs["result-json"] ?? "{}");
   assert.equal(parsed.results.cfg.outputs["stage-enabled"], "true");
   assert.notEqual(parsed.results.cfg.outputs.model, "");
-  assert.match(
-    parsed.results.prm.outputs["resolved-prompt-file"],
-    /work-triage\.md$/,
-  );
+  assert.match(parsed.results.prm.outputs["resolved-prompt-file"], /work-triage\.md$/);
   assert.match(parsed.results.dag.outputs["pipeline-waves"], /code-review/);
-  assert.ok(
-    ["anthropic", "claude"].includes(parsed.results.adp.outputs.provider),
-  );
+  assert.ok(["anthropic", "claude"].includes(parsed.results.adp.outputs.provider));
 
   await assert.rejects(
     executeCommandAsync({
@@ -165,12 +157,12 @@ test("invoke-agent-adapter forwards --tools, scrubs secret, and validates Ajv ou
         capturedArgs = args;
         capturedHome = opts.env.HOME ?? "";
         const settingsIdx = args.indexOf("--settings");
-        const settingsFile =
-          settingsIdx >= 0 ? args[settingsIdx + 1] : undefined;
+        const settingsFile = settingsIdx >= 0 ? args[settingsIdx + 1] : undefined;
         if (settingsFile !== undefined) {
-          capturedSettings = JSON.parse(
-            readFileSync(settingsFile, "utf8"),
-          ) as Record<string, unknown>;
+          capturedSettings = JSON.parse(readFileSync(settingsFile, "utf8")) as Record<
+            string,
+            unknown
+          >;
         }
         return {
           exitCode: 0,
@@ -205,16 +197,10 @@ test("invoke-agent-adapter forwards --tools, scrubs secret, and validates Ajv ou
     assert.ok(capturedArgs.includes("--tools"));
     assert.ok(capturedArgs.some((a) => a.includes("Read,Grep")));
     assert.notEqual(capturedHome, process.env.HOME);
+    assert.equal((capturedSettings.sandbox as { enabled?: boolean } | undefined)?.enabled, true);
     assert.equal(
-      (capturedSettings.sandbox as { enabled?: boolean } | undefined)?.enabled,
-      true,
-    );
-    assert.equal(
-      (
-        capturedSettings.sandbox as
-          | { allowUnsandboxedCommands?: boolean }
-          | undefined
-      )?.allowUnsandboxedCommands,
+      (capturedSettings.sandbox as { allowUnsandboxedCommands?: boolean } | undefined)
+        ?.allowUnsandboxedCommands,
       false,
     );
     assert.equal(
@@ -229,10 +215,7 @@ test("invoke-agent-adapter forwards --tools, scrubs secret, and validates Ajv ou
     assert.deepEqual(JSON.parse(readFileSync(structuredPath, "utf8")), {
       verdict: "pass",
     });
-    const transcript = readFileSync(
-      path.join(outputDir, "transcript.jsonl"),
-      "utf8",
-    );
+    const transcript = readFileSync(path.join(outputDir, "transcript.jsonl"), "utf8");
     assert.ok(!transcript.includes("sk-ant-oat01-supersecret-value-123456"));
 
     const implOut = path.join(tmp, "out-impl");
@@ -273,8 +256,7 @@ test("invoke-agent-adapter forwards --tools, scrubs secret, and validates Ajv ou
     assert.equal(capturedFallbackToken, "");
 
     const prevFallback = process.env.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN;
-    process.env.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN =
-      "sk-ant-oat01-fallback-credential-999999";
+    process.env.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN = "sk-ant-oat01-fallback-credential-999999";
     try {
       const implOk = await executeCommandAsync({
         command: "invoke-agent-adapter",
@@ -308,14 +290,8 @@ test("invoke-agent-adapter forwards --tools, scrubs secret, and validates Ajv ou
         },
       });
       assert.equal(implOk.outputs.outcome, "success");
-      assert.equal(
-        implOk.outputs.credential,
-        "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN",
-      );
-      assert.equal(
-        capturedFallbackToken,
-        "sk-ant-oat01-fallback-credential-999999",
-      );
+      assert.equal(implOk.outputs.credential, "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN");
+      assert.equal(capturedFallbackToken, "sk-ant-oat01-fallback-credential-999999");
 
       const unblockOk = await executeCommandAsync({
         command: "invoke-agent-adapter",
@@ -401,10 +377,7 @@ test("derive-trace-context and emit-telemetry await NDJSON files and produce can
       stage: "code-review",
       payload: { runId: "9001", runAttempt: 2 },
     });
-    assert.match(
-      traceRes.outputs.traceparent ?? "",
-      /^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/,
-    );
+    assert.match(traceRes.outputs.traceparent ?? "", /^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
 
     const emitRes = await executeCommandAsync({
       command: "emit-telemetry",
@@ -431,43 +404,26 @@ test("derive-trace-context and emit-telemetry await NDJSON files and produce can
     });
     assert.equal(emitRes.outputs["trace-id"], traceRes.outputs["trace-id"]);
     assert.notEqual(emitRes.outputs["span-id"], traceRes.outputs["span-id"]);
-    assert.equal(
-      emitRes.outputs["parent-span-id"],
-      traceRes.outputs["span-id"],
-    );
+    assert.equal(emitRes.outputs["parent-span-id"], traceRes.outputs["span-id"]);
     const validateLifecycle = compileSchema("lifecycle-event.schema.json");
     const validateSpan = compileSchema("otel-span.schema.json");
-    const lifecycleLines =
-      await readJsonlRecords<Record<string, unknown>>(lifecycleOutputFile);
+    const lifecycleLines = await readJsonlRecords<Record<string, unknown>>(lifecycleOutputFile);
     assert.equal(lifecycleLines.length, 1);
     const firstEvent = lifecycleLines[0];
     assert.ok(firstEvent);
     assert.equal(firstEvent.schemaVersion, 1);
     assert.equal(firstEvent.eventType, "stage.completed");
-    assert.equal(
-      (firstEvent.dispatchMetadata as Record<string, unknown>).legId,
-      "p01-primary",
-    );
-    assert.equal(
-      (firstEvent.dispatchMetadata as Record<string, unknown>).baseRef,
-      "main",
-    );
-    assert.equal(
-      validateLifecycle(firstEvent),
-      true,
-      JSON.stringify(validateLifecycle.errors),
-    );
-    const otelLines =
-      await readJsonlRecords<Record<string, unknown>>(otelOutputFile);
+    assert.equal((firstEvent.dispatchMetadata as Record<string, unknown>).legId, "p01-primary");
+    assert.equal((firstEvent.dispatchMetadata as Record<string, unknown>).baseRef, "main");
+    assert.equal(validateLifecycle(firstEvent), true, JSON.stringify(validateLifecycle.errors));
+    const otelLines = await readJsonlRecords<Record<string, unknown>>(otelOutputFile);
     assert.ok(otelLines.length >= 2);
-    const readSpanAttr = (
-      record: Record<string, unknown>,
-      key: string,
-    ): unknown => {
+    const readSpanAttr = (record: Record<string, unknown>, key: string): unknown => {
       const spans = (
         (
-          (record.resourceSpans as Array<Record<string, unknown>>)?.[0]
-            ?.scopeSpans as Array<Record<string, unknown>>
+          (record.resourceSpans as Array<Record<string, unknown>>)?.[0]?.scopeSpans as Array<
+            Record<string, unknown>
+          >
         )?.[0]?.spans as Array<Record<string, unknown>>
       )?.[0];
       const attrs =
@@ -480,11 +436,7 @@ test("derive-trace-context and emit-telemetry await NDJSON files and produce can
     const firstSpan = otelLines[0];
     assert.ok(firstSpan);
     assert.equal(readSpanAttr(firstSpan, "automation.work_type"), "review");
-    assert.equal(
-      validateSpan(firstSpan),
-      true,
-      JSON.stringify(validateSpan.errors),
-    );
+    assert.equal(validateSpan(firstSpan), true, JSON.stringify(validateSpan.errors));
 
     const inferredRes = await executeCommandAsync({
       command: "emit-telemetry",
@@ -504,28 +456,15 @@ test("derive-trace-context and emit-telemetry await NDJSON files and produce can
       },
     });
     assert.ok(inferredRes.outputs.traceparent);
-    const eventsAfter =
-      await readJsonlRecords<Record<string, unknown>>(lifecycleOutputFile);
+    const eventsAfter = await readJsonlRecords<Record<string, unknown>>(lifecycleOutputFile);
     const secondEvent = eventsAfter[1];
     assert.ok(secondEvent);
-    assert.equal(
-      validateLifecycle(secondEvent),
-      true,
-      JSON.stringify(validateLifecycle.errors),
-    );
-    const spansAfter =
-      await readJsonlRecords<Record<string, unknown>>(otelOutputFile);
+    assert.equal(validateLifecycle(secondEvent), true, JSON.stringify(validateLifecycle.errors));
+    const spansAfter = await readJsonlRecords<Record<string, unknown>>(otelOutputFile);
     const secondStageSpan = spansAfter[2];
     assert.ok(secondStageSpan);
-    assert.equal(
-      validateSpan(secondStageSpan),
-      true,
-      JSON.stringify(validateSpan.errors),
-    );
-    assert.equal(
-      readSpanAttr(secondStageSpan, "automation.work_type"),
-      "review",
-    );
+    assert.equal(validateSpan(secondStageSpan), true, JSON.stringify(validateSpan.errors));
+    assert.equal(readSpanAttr(secondStageSpan, "automation.work_type"), "review");
     assert.equal(readSpanAttr(secondStageSpan, "gen_ai.system"), "anthropic");
     assert.ok(readFileSync(rollupOutputFile, "utf8").trim().length > 0);
   } finally {
@@ -582,9 +521,7 @@ test("PR risk, D3 spec-verify short-circuit, D6 overlap, verdict comments, reduc
           {
             prNumber: 11,
             headBranch: "feat/other",
-            changedFiles: [
-              "packages/automation-core/src/shared/kernel/types.ts",
-            ],
+            changedFiles: ["packages/automation-core/src/shared/kernel/types.ts"],
           },
         ],
       },
@@ -624,10 +561,7 @@ test("PR risk, D3 spec-verify short-circuit, D6 overlap, verdict comments, reduc
         partitionSummary: { partitions: [], coverage_mode: "full" },
       },
     });
-    assert.equal(
-      JSON.parse(reducedRes.outputs["result-json"] ?? "{}").pipelineOutcome,
-      "pass",
-    );
+    assert.equal(JSON.parse(reducedRes.outputs["result-json"] ?? "{}").pipelineOutcome, "pass");
 
     const mergeRes = await executeCommandAsync({
       command: "evaluate-auto-merge",
@@ -740,12 +674,12 @@ test("invoke-agent-adapter parses AUTOMATION_INVOKE_PLUGIN_DIRS and forwards --p
     process.env.AUTOMATION_INVOKE_PROMPT_PATH = promptPath;
     process.env.RUNNER_TEMP = tmp;
     process.env.AUTOMATION_INVOKE_STAGE = "work-implementation";
-    process.env.AUTOMATION_INVOKE_PLUGIN_DIRS =
-      '["plugins/review", "plugins/tidy"]';
+    process.env.AUTOMATION_INVOKE_PLUGIN_DIRS = '["plugins/review", "plugins/tidy"]';
 
     assert.deepEqual(await pluginFlags(), ["plugins/review", "plugins/tidy"]);
 
-    process.env.AUTOMATION_INVOKE_PLUGIN_DIRS = "plugins/alpha\nplugins/beta\n";
+    process.env.AUTOMATION_INVOKE_PLUGIN_DIRS = "plugins/env\nplugins/lines\n";
+    assert.deepEqual(await pluginFlags(), ["plugins/env", "plugins/lines"]);
     assert.deepEqual(
       await pluginFlags({
         providerId: "claude",
@@ -791,10 +725,7 @@ test("partition-pr-diff forwards specVerify skipPaths, escalateOn, and hasLinked
     );
     writeFileSync(numstatFile, "5\t2\t\0src/app.ts\0", "utf8");
 
-    const score = async (
-      name: string,
-      pr: { prNumber: number; title: string; body: string },
-    ) => {
+    const score = async (name: string, pr: { prNumber: number; title: string; body: string }) => {
       const riskFile = path.join(tmp, `${name}.json`);
       await executeCommandAsync({
         command: "partition-pr-diff",
