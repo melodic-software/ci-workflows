@@ -13,7 +13,7 @@ import {
 import { parseJsonFromMarkdownText } from "../src/shared/agent-execution/stream-state.ts";
 import { parseIssueBodySections } from "../src/shared/presentation/issue-body.ts";
 import { parsePrTemplateSections } from "../src/shared/presentation/pr-template.ts";
-import { stripCodeFences, stripHtmlComments } from "../src/shared/presentation/sanitizer.ts";
+import { stripCodeFences, visibleText } from "../src/shared/presentation/sanitizer.ts";
 import { parseNextLink } from "../src/shared/runtime/pagination.ts";
 import { parseScopeKnowledgeBase } from "../src/shared/runtime/scope-filter.ts";
 
@@ -56,7 +56,13 @@ test("automation-core scanners stay linear on adversarial CodeQL ReDoS witnesses
   });
 
   assertLinear("sanitizer", () => {
-    stripHtmlComments("<!--".repeat(10_000));
+    visibleText("<!--".repeat(10_000));
+    visibleText("<!---->".repeat(10_000));
+    visibleText("`".repeat(20_000));
+    visibleText(Array.from({ length: 200 }, (_, index) => "`".repeat(index + 1)).join("a"));
+    visibleText("> ".repeat(10_000) + "\n".repeat(10_000));
+    visibleText("- ".repeat(11_000) + "\n".repeat(43_000));
+    visibleText("- ```\n".repeat(10_000));
     stripCodeFences("```\n".repeat(10_000));
   });
 

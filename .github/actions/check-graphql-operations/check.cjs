@@ -1,53 +1,5 @@
 "use strict";
 
-// GraphQL operations committed in a repository validate against GitHub's
-// public schema. GitHub rejects an invalid operation only at run time, after
-// the lane that sends it has already started, so a spread of a type that
-// cannot occur at that position (a User-typed field spread `... on Bot`)
-// breaks every run until someone notices.
-//
-// What it checks, over the tracked JS, shell, workflow and Python files under
-// the given paths (test files and Python `tests/` directories excluded):
-// - every string literal that opens with `query`, `mutation` or
-//   `subscription` (after an optional `query=`) and then `(` or `{` (an
-//   operation name between them is allowed) parses and validates;
-// - in JS, a `+` chain continues the literal, and `${NAME}` or `+ NAME` takes
-//   the value of a same-file `const NAME =` built only from literals;
-// - in Python, only a string token opens a literal, so a quote inside another
-//   string or a comment opens none; adjacent literals (across lines inside
-//   brackets, and across comments) continue it, triple quotes included, and
-//   an f-string `{NAME}` takes the value of a same-file `NAME =` statement
-//   built only from a number or literals, `{{` and `}}` being braces. A `+`
-//   ends the literal;
-// - any other interpolation (JS `${...}`, workflow `${{ }}`, shell `$NAME`,
-//   `${...}` and `$(...)` outside single quotes, a Python f-string `{...}`)
-//   takes a placeholder of its position: text inside a GraphQL string,
-//   `"interpolated"` in an argument value (a type error on it alone is
-//   dropped), `__typename` in a selection set, and nothing elsewhere. One
-//   followed by arguments or a selection names a field, which no placeholder
-//   can stand for. Once a placeholder stands in, an unused variable or
-//   fragment is not an error: the interpolated text may use it;
-// - a literal that opens with `{` and reads as a shorthand query, and
-//   `query=@file`, cannot be checked;
-// - a file with more request sites (`github.graphql(`,
-//   `github.graphql.paginate(`, `request("POST /graphql"`, or a `gh api` /
-//   `gh_api` command whose path is `graphql`, continuation lines joined, and
-//   not a `function graphql(` wrapper) than extracted operations has sites it
-//   cannot see. A Python argv list (`["api", "graphql", ...]`) is not counted
-//   as a site.
-// An operation that does not parse after that or names a field by
-// interpolation, a shorthand or `query=@file`, and each unseen request site
-// count against their file. The caller's allowlist lists each such file with
-// its count and a reason, and the paths whose operations go to another
-// GraphQL API; the check fails when the counts differ from that list, either
-// way. Without an allowlist every count must be zero.
-//
-// The schema is GitHub's published SDL, committed gzipped at
-// schemas/github/schema.docs.graphql.gz (outside .github/, so the review
-// lanes skip the blob); refresh it with `gzip -9 -n` over
-// https://docs.github.com/public/fpt/schema.docs.graphql when an operation
-// needs a newer field.
-
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -65,10 +17,8 @@ const SCHEMA = path.join(
   "schema.docs.graphql.gz",
 );
 const SOURCE = /\.(?:c?js|mjs|sh|bash|ya?ml|py)$/;
-const TEST_FILE =
-  /\.test\.[^/]+$|(?:^|\/)tests\/.+\.py$|(?:^|\/)(?:test_[^/]*|[^/]*_test)\.py$/;
-const OPENING =
-  /[`'"]\s*(?:query=)?(?:query|mutation|subscription)\b\s*(?:[A-Za-z_]\w*\s*)?[({]/g;
+const TEST_FILE = /\.test\.[^/]+$|(?:^|\/)tests\/.+\.py$|(?:^|\/)(?:test_[^/]*|[^/]*_test)\.py$/;
+const OPENING = /[`'"]\s*(?:query=)?(?:query|mutation|subscription)\b\s*(?:[A-Za-z_]\w*\s*)?[({]/g;
 const SHORTHAND = /[`'"]\s*\{/g;
 const CALL_SITE =
   /\bgraphql(?:\.paginate)?\(|\brequest\(\s*[`'"](?:POST\s+)?\/graphql\b|\bgh(?:_api|\s+api)\b.*\sgraphql\b/;
@@ -83,9 +33,14 @@ const PY_NUMBER = /(-?\d+(?:\.\d+)?)[ \t]*(?:#.*)?(?:\r?\n|$)/y;
 const PY_OPEN_PAREN = /\((?:[ \t\f\v]|(?:#[^\r\n]*)?\r?\n)*/y;
 const PY_QUOTE = /[A-Za-z]{0,2}(?:"""|'''|"|')/y;
 const PY_END = /[ \t]*(?:#.*)?(?:\r?\n|$)/y;
-const PY_CLOSE_PAREN =
-  /(?:[ \t\f\v]|(?:#[^\r\n]*)?\r?\n)*\)[ \t]*(?:#.*)?(?:\r?\n|$)/y;
+const PY_CLOSE_PAREN = /(?:[ \t\f\v]|(?:#[^\r\n]*)?\r?\n)*\)[ \t]*(?:#.*)?(?:\r?\n|$)/y;
 const PLACEHOLDER = "interpolated";
+const OPERATION_FIX =
+  "Correct the operation. If GitHub's published schema already allows it, refresh schemas/github/schema.docs.graphql.gz in ci-workflows as .github/actions/check-graphql-operations/action.yml there says. An allowlist row is not a fix.";
+const UNREADABLE_FIX =
+  "Write each operation that the log lists for this file as one string literal that starts with `query` or `mutation`. Raising the count is not a fix for an operation that can be written that way.";
+const ROW_FORMAT =
+  "Write the row as `<file> <count> <reason>` or `exclude <path prefix> <reason>`.";
 const SELECTION = "__typename";
 
 const GIT_ENV = {
@@ -112,11 +67,10 @@ function readAllowlist(text) {
     const line = raw.replace(/#.*/, "").trim();
     if (!line) return;
     const [key, value, ...reason] = line.split(/\s+/);
-    if (reason.length === 0) errors.push(`allowlist line ${n + 1}: no reason`);
+    if (reason.length === 0) errors.push(`allowlist line ${n + 1}: no reason. ${ROW_FORMAT}`);
     else if (key === "exclude") excluded.set(value, reason.join(" "));
-    else if (!/^\d+$/.test(value)) {
-      errors.push(`allowlist line ${n + 1}: the second field is not a count`);
-    } else counts.set(key, Number(value));
+    else if (/^\d+$/.test(value)) counts.set(key, Number(value));
+    else errors.push(`allowlist line ${n + 1}: the second field is not a count. ${ROW_FORMAT}`);
   });
   return { excluded, counts, errors };
 }
@@ -147,8 +101,7 @@ function groupLength(text, i, open, close) {
 
 function substitutionLength(text, i, shell, quote) {
   const next = text[i + 1];
-  if (text.startsWith("{{", i + 1))
-    return 1 + groupLength(text, i + 1, "{", "}");
+  if (text.startsWith("{{", i + 1)) return 1 + groupLength(text, i + 1, "{", "}");
   if (shell && quote === "'") return 0;
   if (next === "{" && (shell || quote === "`")) {
     return 1 + groupLength(text, i + 1, "{", "}");
@@ -231,9 +184,7 @@ function interpolate(out, expression, scope, after) {
 }
 
 function substitute(out, expression, scope, after) {
-  const inner = scope.shell
-    ? null
-    : /^\$\{([^{].*)\}$/s.exec(expression)?.[1].trim();
+  const inner = scope.shell ? null : /^\$\{([^{].*)\}$/s.exec(expression)?.[1].trim();
   return interpolate(out, inner ?? "", scope, after);
 }
 
@@ -244,8 +195,7 @@ function readLiteral(text, start, scope, prefix = "") {
   let i = start + 1;
   while (i < text.length) {
     const c = text[i];
-    const length =
-      c === "$" ? substitutionLength(text, i, scope.shell, quote) : 0;
+    const length = c === "$" ? substitutionLength(text, i, scope.shell, quote) : 0;
     if (length > 0) {
       out += substitute(
         out,
@@ -312,9 +262,7 @@ function readChain(text, start, scope) {
     }
     const length = expressionLength(text, j);
     const expression = text.slice(j, j + length).trim();
-    const after = text
-      .slice(j + length, j + length + 64)
-      .replace(/^\s*\+\s*[`'"]?/, "");
+    const after = text.slice(j + length, j + length + 64).replace(/^\s*\+\s*[`'"]?/, "");
     body += interpolate(body, expression, scope, after);
     i = j + length;
   }
@@ -403,9 +351,7 @@ function pythonTokens(text) {
         i = literal.end;
       } else {
         const value =
-          lineStart && /^[A-Za-z_]/.test(name)
-            ? matchAt(PY_ASSIGNMENT, text, after)
-            : null;
+          lineStart && /^[A-Za-z_]/.test(name) ? matchAt(PY_ASSIGNMENT, text, after) : null;
         if (value && !constants.has(name)) {
           constants.set(name, value.index + value[0].length);
         }
@@ -439,11 +385,7 @@ function readPythonLiteral(text, literal, scope, prefix) {
     if (c === "\\" && !literal.raw) {
       out += text[i + 1] === "n" ? "\n" : text[i + 1];
       i += 2;
-    } else if (
-      literal.formatted &&
-      (c === "{" || c === "}") &&
-      text[i + 1] === c
-    ) {
+    } else if (literal.formatted && (c === "{" || c === "}") && text[i + 1] === c) {
       out += c;
       i += 2;
     } else if (literal.formatted && c === "{") {
@@ -451,8 +393,7 @@ function readPythonLiteral(text, literal, scope, prefix) {
       const expression = text.slice(i + 1, end - 1).trim();
       const { next } = literal;
       const after = (
-        text.slice(end, literal.bodyEnd) +
-        (next ? text.slice(next.bodyStart, next.bodyEnd) : "")
+        text.slice(end, literal.bodyEnd) + (next ? text.slice(next.bodyStart, next.bodyEnd) : "")
       ).slice(0, 64);
       out += interpolate(out, expression, scope, after);
       i = end;
@@ -493,10 +434,7 @@ function isShorthand(schema, source) {
   const { selections } = definition.selectionSet;
   return (
     selections.length > 0 &&
-    selections.every(
-      (selection) =>
-        selection.kind === Kind.FIELD && selection.name.value in fields,
-    )
+    selections.every((selection) => selection.kind === Kind.FIELD && selection.name.value in fields)
   );
 }
 
@@ -556,23 +494,17 @@ function extract(schema, file, text) {
   }
   text.split("\n").forEach((line, n) => {
     if (QUERY_FILE.test(line) && !COMMENT.test(line)) {
-      unsupported.push(
-        `${file}:${n + 1}: an operation read from a file is not checked`,
-      );
+      unsupported.push(`${file}:${n + 1}: an operation read from a file is not checked`);
     }
   });
   const callSites = text
     .replace(/\\\r?\n/g, " ")
     .split("\n")
-    .filter(
-      (line) =>
-        CALL_SITE.test(line) && !COMMENT.test(line) && !WRAPPER.test(line),
-    ).length;
+    .filter((line) => CALL_SITE.test(line) && !COMMENT.test(line) && !WRAPPER.test(line)).length;
   return { operations, unsupported, callSites };
 }
 
-const placeholderValue = (node) =>
-  node.kind === Kind.STRING && node.value === PLACEHOLDER;
+const placeholderValue = (node) => node.kind === Kind.STRING && node.value === PLACEHOLDER;
 
 function problems(schema, operation) {
   if (operation.opaque) {
@@ -585,13 +517,10 @@ function problems(schema, operation) {
     return { syntax: error.message, errors: [] };
   }
   const errors = validate(schema, document)
-    .filter(
-      (error) => !error.nodes?.length || !error.nodes.every(placeholderValue),
-    )
+    .filter((error) => !error.nodes?.length || !error.nodes.every(placeholderValue))
     .filter(
       (error) =>
-        !operation.partial ||
-        !/^(?:Variable|Fragment) ".+" is never used/.test(error.message),
+        !operation.partial || !/^(?:Variable|Fragment) ".+" is never used/.test(error.message),
     )
     .map((error) => error.message);
   return { syntax: null, errors };
@@ -603,6 +532,14 @@ function loadSchema(file = SCHEMA) {
   });
 }
 
+function countFailure(file, have, want) {
+  const fix =
+    have > want
+      ? UNREADABLE_FIX
+      : `Set the count in the allowlist row to ${have}${have === 0 ? ", or remove the row" : ""}.`;
+  return `${file}: ${have} sites cannot be checked, the allowlist lists ${want}. ${fix}`;
+}
+
 function check({ root, paths, schema, allowlist = "" }) {
   const listed = readAllowlist(allowlist);
   const failures = [...listed.errors];
@@ -612,7 +549,7 @@ function check({ root, paths, schema, allowlist = "" }) {
   for (const [prefix, reason] of listed.excluded) {
     if (!all.some((file) => file.startsWith(prefix))) {
       failures.push(
-        `allowlist excludes ${prefix} (${reason}), which matches no tracked source`,
+        `allowlist excludes ${prefix} (${reason}), which matches no tracked source. Remove the row, or correct the prefix if the files moved.`,
       );
     }
   }
@@ -622,16 +559,10 @@ function check({ root, paths, schema, allowlist = "" }) {
   let senders = 0;
   for (const file of all) {
     if (excluded.some((prefix) => file.startsWith(prefix))) continue;
-    if (
-      !fs.lstatSync(path.join(root, file), { throwIfNoEntry: false })?.isFile()
-    ) {
+    if (!fs.lstatSync(path.join(root, file), { throwIfNoEntry: false })?.isFile()) {
       continue;
     }
-    const entry = extract(
-      schema,
-      file,
-      fs.readFileSync(path.join(root, file), "utf8"),
-    );
+    const entry = extract(schema, file, fs.readFileSync(path.join(root, file), "utf8"));
     const checked = entry.operations.map((operation) => ({
       ...operation,
       ...problems(schema, operation),
@@ -639,21 +570,17 @@ function check({ root, paths, schema, allowlist = "" }) {
     const syntax = checked.filter((operation) => operation.syntax);
     const gap = Math.max(0, entry.callSites - entry.operations.length);
     diagnostics.push(
-      ...syntax.map(
-        (operation) => `${file}:${operation.line}: ${operation.syntax}`,
-      ),
+      ...syntax.map((operation) => `${file}:${operation.line}: ${operation.syntax}`),
       ...entry.unsupported,
       ...(gap
-        ? [
-            `${file}: ${entry.callSites} request sites, ${entry.operations.length} operations`,
-          ]
+        ? [`${file}: ${entry.callSites} request sites, ${entry.operations.length} operations`]
         : []),
     );
     const count = syntax.length + entry.unsupported.length + gap;
     if (count > 0) found.set(file, count);
     for (const operation of checked) {
       for (const message of operation.errors) {
-        failures.push(`${file}:${operation.line}: ${message}`);
+        failures.push(`${file}:${operation.line}: ${message} ${OPERATION_FIX}`);
       }
     }
     validated += checked.length - syntax.length;
@@ -664,15 +591,12 @@ function check({ root, paths, schema, allowlist = "" }) {
     const have = found.get(file) ?? 0;
     const want = listed.counts.get(file) ?? 0;
     if (have !== want) {
-      failures.push(
-        `${file}: ${have} sites cannot be checked, the allowlist lists ${want}`,
-      );
+      failures.push(countFailure(file, have, want));
     }
   }
   diagnostics.push(
     `${validated} operations validated, ${unparsed} unparsed, across ${senders} files`,
   );
-  // A newline in scanned text or a file name would let a caller's files write workflow commands:
   // https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands
   const oneLine = (line) => line.replace(/\r?\n|\r/g, "\\n");
   return {
@@ -680,6 +604,8 @@ function check({ root, paths, schema, allowlist = "" }) {
     diagnostics: diagnostics.map(oneLine),
   };
 }
+
+const printLine = (line) => process.stdout.write(`${line}\n`);
 
 function main(argv) {
   const options = { root: ".", schema: SCHEMA, allowlist: "", paths: [] };
@@ -694,8 +620,8 @@ function main(argv) {
   const root = path.resolve(options.root);
   const file = options.allowlist && path.resolve(root, options.allowlist);
   if (file && !fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) {
-    console.log(
-      `::error::allowlist ${options.allowlist} is not a regular file`,
+    printLine(
+      `::error::allowlist ${options.allowlist} is not a regular file. Commit the list at that path as a file, or correct the \`allowlist\` input. A symlink is not a fix.`,
     );
     return 1;
   }
@@ -706,8 +632,8 @@ function main(argv) {
     schema: loadSchema(options.schema),
     allowlist,
   });
-  for (const line of diagnostics) console.log(line);
-  for (const line of failures) console.log(`::error::${line}`);
+  for (const line of diagnostics) printLine(line);
+  for (const line of failures) printLine(`::error::${line}`);
   return failures.length > 0 ? 1 : 0;
 }
 

@@ -32,7 +32,8 @@ export {
   sanitizePlainTitle,
   stripBiDiControlChars,
   stripCodeFences,
-  stripHtmlComments,
+  visibleProse,
+  visibleText,
 } from "./sanitizer.ts";
 export {
   type FrontierEntrySummary,

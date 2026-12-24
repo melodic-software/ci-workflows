@@ -3,8 +3,7 @@ import { asWorkItemId, type WorkItemId } from "#shared/kernel/index.ts";
 import {
   containsNegatedClosingKeyword,
   extractClosedIssueIds,
-  stripCodeFences,
-  stripHtmlComments,
+  visibleProse,
 } from "#shared/presentation/index.ts";
 
 export interface OpenWorkPullRequestInfo {
@@ -71,7 +70,7 @@ function extractWorkItemIdsFromBody(
   repository: string | undefined,
 ): readonly string[] {
   const ids = [...extractClosedIssueIds(body, repository)];
-  const stripped = stripCodeFences(stripHtmlComments(body));
+  const stripped = visibleProse(body);
   for (const line of stripped.split(/\r?\n/)) {
     if (containsNegatedClosingKeyword(line)) {
       continue;

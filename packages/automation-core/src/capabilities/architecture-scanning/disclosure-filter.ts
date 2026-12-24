@@ -1,7 +1,8 @@
 import {
   sanitizeInlineText,
   sanitizeMultilineText,
-  stripHtmlComments,
+  stripBiDiControlChars,
+  visibleText,
 } from "#shared/presentation/index.ts";
 
 export type ArchitectureProposalCategory =
@@ -101,8 +102,8 @@ function matchSecurityRule(text: string): SecurityRule | undefined {
 }
 
 function stripAndCountComments(value: string, counters: { commentsStripped: number }): string {
-  const withoutComments = stripHtmlComments(value);
-  if (withoutComments !== value) {
+  const withoutComments = visibleText(value);
+  if (withoutComments !== stripBiDiControlChars(value)) {
     counters.commentsStripped += 1;
   }
   return withoutComments;

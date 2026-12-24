@@ -14,7 +14,8 @@ import {
   sanitizePlainTitle,
   stripBiDiControlChars,
   stripCodeFences,
-  stripHtmlComments,
+  visibleProse,
+  visibleText,
 } from "./index.ts";
 
 test("sanitizer escapes mentions, dashes, BiDi controls, HTML comments, and table pipes cleanly", () => {
@@ -56,7 +57,7 @@ test("single-line slots collapse every Markdown line ending, including a lone ca
   assert.equal(sanitizeInlineText("a\r\nb\n\nc\r\n\r\nd"), "a b c  d");
 });
 
-test("stripHtmlComments and stripCodeFences operate independently", () => {
+test("visibleText and stripCodeFences operate independently", () => {
   const md = [
     "Intro text",
     "<!-- hidden comment -->",
@@ -67,11 +68,98 @@ test("stripHtmlComments and stripCodeFences operate independently", () => {
     "Visible text",
   ].join("\n");
 
-  const withoutComments = stripHtmlComments(md);
+  const withoutComments = visibleText(md);
   assert.ok(!withoutComments.includes("hidden comment"));
   assert.ok(withoutComments.includes("Fixes #999"));
 
   const withoutFences = stripCodeFences(withoutComments);
   assert.ok(!withoutFences.includes("Fixes #999"));
   assert.ok(withoutFences.includes("Visible text"));
+});
+
+test("visibleText keeps comment markers in code only until the block that holds the code ends", () => {
+  const cases: readonly (readonly [name: string, markdown: string, visible: string])[] = [
+    ["quote", "> ```\n> <!-- shown -->\n<!-- hidden -->after", "> ```\n> <!-- shown -->\nafter"],
+    ["item", "- ```\n  <!-- shown -->\n\n<!-- hidden -->after", "- ```\n  <!-- shown -->\n\nafter"],
+    [
+      "later line of an item",
+      "1. a\n\n   ~~~\n   <!-- shown -->\n<!-- hidden -->after",
+      "1. a\n\n   ~~~\n   <!-- shown -->\nafter",
+    ],
+    [
+      "item after a lazy line",
+      "- a\nlazy\n  ```\n  <!-- shown -->\n<!-- hidden -->after",
+      "- a\nlazy\n  ```\n  <!-- shown -->\nafter",
+    ],
+    [
+      "item in a quote",
+      "> - ```\n>   <!-- shown -->\n>\n> <!-- hidden -->after",
+      "> - ```\n>   <!-- shown -->\n>\n> after",
+    ],
+    [
+      "Windows line ends",
+      "> ```\r\n> <!-- shown -->\r\n<!-- hidden -->after",
+      "> ```\r\n> <!-- shown -->\r\nafter",
+    ],
+    [
+      "fence that follows a quote",
+      "> a\n```\n<!-- shown -->\n```\n<!-- hidden -->after",
+      "> a\n```\n<!-- shown -->\n```\nafter",
+    ],
+    [
+      "blank line in an item",
+      "- ```\n  a\n\n  <!-- shown -->\n  ```\n<!-- hidden -->after",
+      "- ```\n  a\n\n  <!-- shown -->\n  ```\nafter",
+    ],
+    ["fence in a comment", "<!--\n```\n-->a <!-- hidden -->after", "a after"],
+    [
+      "open fence outside a block",
+      "```\n<!-- shown -->\n\n<!-- shown -->",
+      "```\n<!-- shown -->\n\n<!-- shown -->",
+    ],
+    ["fence closed after a lone CR", "~~~\r~~~\n<!-- hidden -->after", "~~~\r~~~\nafter"],
+    [
+      "fence opened after a lone CR",
+      "text\r~~~\n<!-- shown -->\n~~~",
+      "text\r~~~\n<!-- shown -->\n~~~",
+    ],
+    ["marker that ends its line", "-\n  ```\n<!-- hidden -->after", "-\n  ```\nafter"],
+    ["number that ends its line", "1.\n   ```\n<!-- hidden -->after", "1.\n   ```\nafter"],
+    [
+      "blank line after an empty item",
+      "-\n\n  ```\n<!-- shown -->\n  ```",
+      "-\n\n  ```\n<!-- shown -->\n  ```",
+    ],
+    [
+      "spaced thematic break",
+      "- - -\n  ```\n<!-- shown -->\n  ```\nend",
+      "- - -\n  ```\n<!-- shown -->\n  ```\nend",
+    ],
+    [
+      "heading in an item",
+      "- # h\ntext\n  ```\n<!-- shown -->\n  ```\n<!-- hidden -->after",
+      "- # h\ntext\n  ```\n<!-- shown -->\n  ```\nafter",
+    ],
+    ["unequal backtick runs", "`` <!-- hidden --> ` after", "``  ` after"],
+    ["equal backtick runs", "`` ` <!-- shown --> `` after", "`` ` <!-- shown --> `` after"],
+    ["code span over two lines", "`a\nb` <!-- hidden --> `c`", "`a\nb`  `c`"],
+    [
+      "code span in the paragraph after open backticks",
+      "`a\n\n`<!-- shown -->`",
+      "`a\n\n`<!-- shown -->`",
+    ],
+    [
+      "fence deeper than any real nesting",
+      `${"- ".repeat(40)}\`\`\`\n${" ".repeat(80)}<!-- hidden -->after`,
+      `${"- ".repeat(40)}\`\`\`\n${" ".repeat(80)}after`,
+    ],
+  ];
+  for (const [name, markdown, visible] of cases) {
+    assert.equal(visibleText(markdown), visible, name);
+  }
+});
+
+test("visibleProse drops comments and code but keeps the text around them", () => {
+  assert.equal(visibleProse("a <!-- b -->c\n```\nd\n```\n- ~~~\n  e\nf"), "a c\nf");
+  assert.equal(visibleProse("Closes `x` #7"), "Closes \uFFFC #7");
 });
