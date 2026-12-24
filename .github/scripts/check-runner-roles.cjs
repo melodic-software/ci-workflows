@@ -67,6 +67,8 @@ const DEFAULT_MODEL_SECRETS = new Set([
   "OPENAI_API_KEY",
 ]);
 
+class RunnerRolesError extends Error {}
+
 const isMap = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 function resolveRoleFallback(entry, roleName) {
@@ -143,23 +145,33 @@ function readSecretGroup(parsed) {
   return DEFAULT_MODEL_SECRETS;
 }
 
+function readSharedRoles(file) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (Array.isArray(parsed?.roles) && parsed.roles.length > 0) return parsed;
+    throw new Error("it lists no roles");
+  } catch (error) {
+    throw new RunnerRolesError(
+      `The shared runner roles could not be read from ${file}, so no workflow was checked: ${error.message}. Fix ${RUNNER_ROLES_REL_PATH} in melodic-software/standards, then rerun this job.`,
+    );
+  }
+}
+
 function loadRunnerRolesCatalog({ standardsRoot = "", strict = false } = {}) {
   const trimmedStandards = standardsRoot.trim();
-  const resolvedPath = trimmedStandards ? path.join(trimmedStandards, RUNNER_ROLES_REL_PATH) : "";
-  if (resolvedPath !== "" && fs.existsSync(resolvedPath)) {
-    const parsed = JSON.parse(fs.readFileSync(resolvedPath, "utf8"));
-    if (Array.isArray(parsed?.roles) && parsed.roles.length > 0) {
-      return {
-        roles: buildRolesMap(parsed.roles, { strict }),
-        modelSecrets: readSecretGroup(parsed),
-        source: resolvedPath,
-      };
-    }
+  if (trimmedStandards === "") {
+    return {
+      roles: buildRolesMap(DEFAULT_ROLE_DEFINITIONS, { strict }),
+      modelSecrets: DEFAULT_MODEL_SECRETS,
+      source: "built-in",
+    };
   }
+  const source = path.join(trimmedStandards, RUNNER_ROLES_REL_PATH);
+  const parsed = readSharedRoles(source);
   return {
-    roles: buildRolesMap(DEFAULT_ROLE_DEFINITIONS, { strict }),
-    modelSecrets: DEFAULT_MODEL_SECRETS,
-    source: "built-in",
+    roles: buildRolesMap(parsed.roles, { strict }),
+    modelSecrets: readSecretGroup(parsed),
+    source,
   };
 }
 
@@ -405,13 +417,21 @@ function annotation({ file, line, message }) {
 }
 
 function main(env = process.env, log = (line) => process.stdout.write(`${line}\n`)) {
-  const { findings, checkedWorkflows } = checkRunnerRoles({
-    root: env.INPUT_ROOT || process.cwd(),
-    isPublic: env.INPUT_VISIBILITY === "public",
-    variables: JSON.parse(env.INPUT_VARIABLES?.trim() || "{}") ?? {},
-    strict: env.INPUT_STRICT === "true",
-    standardsRoot: env.INPUT_STANDARDS_ROOT || env["INPUT_STANDARDS-ROOT"] || "",
-  });
+  let result;
+  try {
+    result = checkRunnerRoles({
+      root: env.INPUT_ROOT || process.cwd(),
+      isPublic: env.INPUT_VISIBILITY === "public",
+      variables: JSON.parse(env.INPUT_VARIABLES?.trim() || "{}") ?? {},
+      strict: env.INPUT_STRICT === "true",
+      standardsRoot: env.INPUT_STANDARDS_ROOT || env["INPUT_STANDARDS-ROOT"] || "",
+    });
+  } catch (error) {
+    if (!(error instanceof RunnerRolesError)) throw error;
+    log(annotation({ message: error.message }));
+    return 1;
+  }
+  const { findings, checkedWorkflows } = result;
   for (const finding of findings) log(annotation(finding));
   log(`${RULE}: ${findings.length} finding(s) in ${checkedWorkflows} workflow(s).`);
   return findings.length > 0 ? 1 : 0;

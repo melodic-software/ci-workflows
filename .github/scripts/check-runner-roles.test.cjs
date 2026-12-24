@@ -524,6 +524,43 @@ test("loads role capabilities and model secret groups from standards runner-role
   });
 });
 
+test("fails when the standards checkout has no usable runner-roles.json", () => {
+  const root = makeRepository(job(named("LIGHT")));
+  const cases = [
+    [null, /ENOENT/u],
+    ["{", /JSON/u],
+    [JSON.stringify({ roles: [] }), /it lists no roles/u],
+  ];
+  for (const [text, reason] of cases) {
+    const standardsRoot = makeTemporaryDirectory("check-runner-roles-unusable-");
+    if (text !== null) {
+      const directory = path.join(standardsRoot, "components/runner-roles");
+      fs.mkdirSync(directory, { recursive: true });
+      fs.writeFileSync(path.join(directory, "runner-roles.json"), text);
+    }
+    const lines = [];
+    const env = {
+      INPUT_ROOT: root,
+      INPUT_VISIBILITY: "public",
+      "INPUT_STANDARDS-ROOT": standardsRoot,
+    };
+    assert.equal(
+      main(env, (line) => lines.push(line)),
+      1,
+    );
+    assert.equal(lines.length, 1);
+    assert.match(
+      lines[0],
+      /^::error title=runner-roles::The shared runner roles could not be read/u,
+    );
+    assert.match(lines[0], reason);
+  }
+});
+
+test("uses the built-in roles when no standards checkout is given", () => {
+  assert.equal(loadRunnerRolesCatalog().source, "built-in");
+});
+
 test("no shared workflow has a runner input", () => {
   const found = parsedRepositoryWorkflows().flatMap(([name, { on }]) => {
     const inputs = on?.workflow_call?.inputs ?? {};
