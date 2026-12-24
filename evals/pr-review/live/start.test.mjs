@@ -1,0 +1,143 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import process from "node:process";
+import test, { after, before } from "node:test";
+
+import { LANES } from "./lanes.mjs";
+
+const ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
+const NOT_COPIED = [".git", ".work", "node_modules"].map((name) => path.join(ROOT, name));
+const REVIEW = "packages/automation-core/src/capabilities/pull-request-review";
+const LANE_SETTINGS = "evals/pr-review/live/lanes.mjs";
+const BROKEN = '\nthrow new Error("broken");\n';
+
+let repository;
+let baseCommit;
+
+function git(...args) {
+  const settings = ["user.name=t", "user.email=t@example.com", "commit.gpgsign=false"];
+  const options = [...settings, "core.hooksPath=/dev/null"].flatMap((item) => ["-c", item]);
+  return execFileSync("git", ["-C", repository, ...options, ...args], { encoding: "utf8" }).trim();
+}
+
+function commitAll() {
+  git("add", "--all");
+  git("commit", "--quiet", "--message", "change");
+  return git("rev-parse", "HEAD");
+}
+
+before(() => {
+  repository = fs.mkdtempSync(path.join(os.tmpdir(), "live-start-test-"));
+  fs.cpSync(ROOT, repository, {
+    recursive: true,
+    filter: (source) => !NOT_COPIED.includes(source),
+  });
+  git("init", "--quiet");
+  fs.writeFileSync(path.join(repository, ".git/info/exclude"), "/node_modules\n");
+  fs.symlinkSync(path.join(ROOT, "node_modules"), path.join(repository, "node_modules"));
+  baseCommit = commitAll();
+});
+
+after(() => fs.rmSync(repository, { recursive: true, force: true }));
+
+function edit([name, from, to]) {
+  const file = path.join(repository, name);
+  const text = fs.readFileSync(file, "utf8");
+  assert.ok(text.includes(from), `${name} has no ${from}`);
+  fs.writeFileSync(
+    file,
+    text.replace(from, () => to),
+  );
+}
+
+function planPullRequest(changes, base = baseCommit) {
+  git("reset", "--quiet", "--hard", base);
+  changes.forEach(edit);
+  commitAll();
+  const log = execFileSync(process.execPath, ["evals/pr-review/live/plan.mjs"], {
+    cwd: repository,
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      EVALS_DISABLED: "false",
+      GITHUB_EVENT_NAME: "pull_request",
+      GITHUB_REPOSITORY: "o/r",
+      HEAD_REPOSITORY: "o/r",
+      GITHUB_OUTPUT: path.join(repository, ".git/github-output"),
+    },
+  });
+  const [, lanes] = /^Live review eval lanes: (.*)$/mu.exec(log);
+  return { lanes: JSON.parse(lanes).map(({ lane }) => lane), log };
+}
+
+for (const [name, expected, ...changes] of [
+  [
+    "only case files, a baseline and docs change",
+    [],
+    ["evals/pr-review/live/cases/code-review/positives.json", '"pr": 44,', '"pr": 45,'],
+    ["evals/pr-review/baseline/code-review.json", '"reps": 3', '"reps": 2'],
+    ["evals/pr-review/README.md", "# PR Review Evals", "# Evals"],
+  ],
+  ["a schema only gets another layout", [], [`${REVIEW}/code-review.schema.json`, "{\n", "{\n\n"]],
+  [
+    "a prompt changes",
+    ["code-review"],
+    [`${REVIEW}/code-review.md`, "test value; omit", "test value; always omit"],
+  ],
+  [
+    "a schema changes",
+    ["security-review"],
+    [
+      `${REVIEW}/security-review.schema.json`,
+      '  "required": [',
+      '  "minProperties": 1,\n  "required": [',
+    ],
+  ],
+  [
+    "the code that builds the prompts changes",
+    LANES,
+    [
+      ".github/scripts/stage-review-prompts.mjs",
+      "text: composePrompt(base,",
+      'text: "Be brief. " + composePrompt(base,',
+    ],
+  ],
+  [
+    "the flags of the reviewer change",
+    LANES,
+    [
+      "packages/automation-core/src/shared/agent-execution/harnesses/claude-code/driver.ts",
+      '"--strict-mcp-config",',
+      '"--strict-mcp-config", "--debug",',
+    ],
+  ],
+  [
+    "the turns of a lane in one repository change",
+    ["security-review"],
+    [LANE_SETTINGS, '"security-review": 50', '"security-review": 51'],
+  ],
+  [
+    "a level names another model",
+    LANES,
+    [
+      ".github/actions/run-automation-core/levels.json",
+      '"frontier": "best"',
+      '"frontier": "other"',
+    ],
+  ],
+]) {
+  test(`when ${name}, a pull request starts ${expected.join(", ") || "no lane"}`, () => {
+    assert.deepEqual(planPullRequest(changes).lanes, [...expected]);
+  });
+}
+
+test("a base whose start cannot be read starts the lanes and says why", () => {
+  git("reset", "--quiet", "--hard", baseCommit);
+  fs.appendFileSync(path.join(repository, LANE_SETTINGS), BROKEN);
+  const { lanes, log } = planPullRequest([[LANE_SETTINGS, BROKEN, ""]], commitAll());
+  assert.deepEqual(lanes, [...LANES]);
+  assert.match(log, /^code-review: its start at the base cannot be read, so it runs: "broken"$/mu);
+});

@@ -23,13 +23,7 @@
     },
     "axis": {
       "type": "string",
-      "enum": [
-        "intent-change",
-        "design-change",
-        "security-critical",
-        "cost-risk",
-        "none"
-      ]
+      "enum": ["intent-change", "design-change", "security-critical", "cost-risk", "none"]
     },
     "confidence": {
       "type": "number",

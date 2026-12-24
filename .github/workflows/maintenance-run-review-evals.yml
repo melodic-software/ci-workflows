@@ -7,11 +7,9 @@ on:
   pull_request:
     paths:
       - 'evals/pr-review/**'
-      - 'packages/automation-core/src/capabilities/pull-request-review/**'
-      - 'packages/automation-core/src/capabilities/policy-cascade/**'
-      - 'packages/automation-core/src/capabilities/merge-risk-classifier/**'
-      - 'packages/automation-core/src/shared/configuration/defaults-routing.ts'
-      - '.github/actions/run-automation-core/levels.json'
+      - 'packages/automation-core/src/**'
+      - '.github/actions/run-automation-core/**'
+      - '.github/scripts/stage-*.mjs'
       - '.github/workflows/maintenance-run-review-evals.yml'
   workflow_dispatch:
     inputs:
