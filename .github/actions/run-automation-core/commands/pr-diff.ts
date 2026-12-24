@@ -33,9 +33,8 @@ type WorkspaceConfig = ReturnType<typeof loadWorkspaceConfig>["config"];
 
 function markSkippedPaths(
   files: readonly CombinedDiffFile[],
-  { stages }: WorkspaceConfig,
+  globs: readonly string[],
 ): readonly CombinedDiffFile[] {
-  const globs = stages["diff-partitioning"]?.skipPaths ?? [];
   const isSkipped = (name: string) => globs.some((glob) => globMatchesPath(glob, name));
   return files.map((file) => ({
     ...file,
@@ -46,13 +45,14 @@ function markSkippedPaths(
 function readMergedDiff(
   payload: Readonly<Record<string, unknown>>,
   workspaceDir: string,
-  config: WorkspaceConfig,
+  { stages }: WorkspaceConfig,
 ): readonly CombinedDiffFile[] {
   const files = combineDiffNumstat(
     parseGitDiffRaw(readTextIfPresent(payload.rawFile)),
     parseGitDiffNumstat(readTextIfPresent(payload.numstatFile)),
   );
-  return markSkippedPaths(markVendoredFiles(files, workspaceDir), config);
+  const skipPaths = payload.usesSkipPaths ? stages["diff-partitioning"]?.skipPaths : [];
+  return markSkippedPaths(markVendoredFiles(files, workspaceDir), skipPaths ?? []);
 }
 
 function handleSelectDiffPaths(ctx: CommandExecutionContext): CommandResult {

@@ -341,6 +341,31 @@ test("fetchPrMetadataAndThreads keeps trusted same-repo closing issues and passe
   );
 });
 
+test("only a pull request that Dependabot did not open uses the paths the reviews leave out", async () => {
+  const { meta } = await fetchMetaWithClosingIssues(closingIssues([]));
+  assert.equal(meta.authorKind, "not-dependabot");
+
+  const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
+  const tmpDir = makeTemporaryDirectory("skip-paths-");
+  const metaFile = path.join(tmpDir, "meta.json");
+  const payloadFile = path.join(tmpDir, "payload.json");
+  for (const [authorKind, usesSkipPaths] of [
+    ["not-dependabot", true],
+    ["dependabot", false],
+    [undefined, false],
+  ]) {
+    fs.writeFileSync(metaFile, JSON.stringify({ authorKind }));
+    for (const [handler, output] of [
+      ["pr-partition-payload", "PARTITION_PAYLOAD"],
+      ["diff-select-paths", "SELECT_PAYLOAD"],
+    ]) {
+      stageWorkflowPayload(handler, { STANDARDS_DIR, META_FILE: metaFile, [output]: payloadFile });
+      const payload = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
+      assert.equal(payload.usesSkipPaths, usesSkipPaths, `${handler} ${authorKind}`);
+    }
+  }
+});
+
 test("fetchPrMetadataAndThreads logs when a pull request closes more issues than it reads", async () => {
   const { meta, infos } = await fetchMetaWithClosingIssues(closingIssues([trustedIssue(3)], 11));
   assert.deepEqual(meta.linkedIssues, [{ number: 3, body: trustedIssue(3).body }]);

@@ -260,7 +260,7 @@ test("the review leaves out a vendor folder only when .gitattributes of the chec
   assert.deepEqual(summary.partitions[0].requiredFilesReviewed, reviewed);
 });
 
-test("the review leaves out the skipPaths of diff-partitioning, except a file moved into them", async (t) => {
+test("the review leaves out the skipPaths of diff-partitioning, except a file moved into them and unless the payload says not to", async (t) => {
   const tmp = makeTempDir(t);
   writeJson(tmp, "automation.json", {
     schemaVersion: 1,
@@ -285,12 +285,20 @@ test("the review leaves out the skipPaths of diff-partitioning, except a file mo
     numstatFile: writeFile(tmp, "numstat.txt", records.map(numstatRecord).join("")),
   };
 
-  await run(tmp, "select-diff-paths", { ...diff, pathsOutputFile });
-  assert.equal(read(pathsOutputFile), `${reviewed.join("\0")}\0`);
+  const reviewedWith = async (payload: Readonly<Record<string, unknown>>) => {
+    await run(tmp, "select-diff-paths", { ...payload, pathsOutputFile });
+    await run(tmp, "partition-pr-diff", { ...payload, contextOutDir, requireFullPatches: false });
+    const summary = JSON.parse(read(path.join(contextOutDir, "partition-summary.json")));
+    const { requiredFilesReviewed } = summary.partitions[0];
+    assert.equal(read(pathsOutputFile), `${requiredFilesReviewed.join("\0")}\0`);
+    return { summary, requiredFilesReviewed };
+  };
 
-  await run(tmp, "partition-pr-diff", { ...diff, contextOutDir, requireFullPatches: false });
-  const summary = JSON.parse(read(path.join(contextOutDir, "partition-summary.json")));
-  assert.deepEqual(summary.partitions[0].requiredFilesReviewed, reviewed);
+  const everyFile = records.map(({ names }) => names.at(-1));
+  assert.deepEqual((await reviewedWith(diff)).requiredFilesReviewed, everyFile);
+
+  const { summary, requiredFilesReviewed } = await reviewedWith({ ...diff, usesSkipPaths: true });
+  assert.deepEqual(requiredFilesReviewed, reviewed);
   const unseen = summary.unseen_files.map(({ filename }: { filename: string }) => filename);
   assert.deepEqual(
     leftOut.filter((name) => !unseen.includes(name)),

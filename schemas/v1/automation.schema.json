@@ -483,7 +483,7 @@
       "items": { "type": "string", "pattern": "\\S" }
     },
     "skipPaths": {
-      "description": "Globs of repository paths. `**` crosses folders and `*` does not. On `diff-partitioning`, `code-review` and `security-review` are not shown the matching files, except files that can change what agents or workflows do, and a session merges the pull request by hand. A renamed file must match with both names. On `spec-verify`, the stage does not run when every changed file matches. Other stages ignore this list.",
+      "description": "Globs of repository paths. `**` crosses folders and `*` does not. On `diff-partitioning`, `code-review` and `security-review` are not shown the matching files, except files that can change what agents or workflows do, and a session merges the pull request by hand. A renamed file must match with both names. A Dependabot pull request is always shown in full. On `spec-verify`, the stage does not run when every changed file matches. Other stages ignore this list.",
       "type": "array",
       "uniqueItems": true,
       "items": { "type": "string", "pattern": "\\S" }
