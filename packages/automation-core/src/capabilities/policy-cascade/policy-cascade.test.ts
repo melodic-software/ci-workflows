@@ -47,6 +47,12 @@ test("detectPolicySelfEdit fails closed on review policy and CODEOWNERS modifica
   ]);
 });
 
+test("detectPolicySelfEdit covers the file that chooses the organization standards", () => {
+  const selfEdit = detectPolicySelfEdit(["docs/conventions/source-control.yaml"]);
+  assert.equal(selfEdit.policySelfEdit, true);
+  assert.deepEqual(selfEdit.matchedPaths, ["docs/conventions/source-control.yaml"]);
+});
+
 test("evaluateBreakGlassEligibility blocks self-edits and grants trusted red-main reverts", () => {
   const blockedOnSelfEdit = evaluateBreakGlassEligibility({
     labels: ["break-glass", "auto-revert"],
@@ -151,6 +157,17 @@ test("mergePolicyCascade composes org -> repo (with owner-threat-model fallback)
   assert.match(repoPreferred.markdown, /Canonical 4-Axis Repo Policy/u);
   assert.doesNotMatch(repoPreferred.markdown, /Legacy Owner Threat Model/u);
   assert.match(repoPreferred.markdown, /FAIL-CLOSED POLICY SELF-EDIT/u);
+});
+
+test("mergePolicyCascade names the source of the organization defaults and of all other files", () => {
+  const { markdown } = mergePolicyCascade({
+    selfEdit: detectPolicySelfEdit([]),
+    breakGlass: evaluateBreakGlassEligibility({ labels: [], policySelfEdit: false }),
+  });
+  const header = markdown.slice(0, markdown.indexOf("\n## "));
+  assert.match(header, /organization defaults come from `main` of `melodic-software\/standards`/iu);
+  assert.match(header, /all other files come from the default branch of this repository/iu);
+  assert.doesNotMatch(header, /base branch/iu);
 });
 
 test("mergePolicyCascade reports each policy layer's size in UTF-8 bytes", () => {
