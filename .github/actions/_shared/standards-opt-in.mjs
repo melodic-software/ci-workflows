@@ -18,17 +18,10 @@ export function parseStandardsRepositoryFromAutomationJson(automationJsonText) {
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
     return { present: false, value: "" };
   }
-  const conventions = parsed.conventions;
-  if (
-    conventions === null ||
-    typeof conventions !== "object" ||
-    Array.isArray(conventions) ||
-    typeof conventions.standardsRepository !== "string"
-  ) {
-    return { present: false, value: "" };
-  }
-  const value = conventions.standardsRepository.trim();
-  return value.length > 0 ? { present: true, value } : { present: false, value: "" };
+  const named = parsed.conventions?.standardsRepository;
+  if (named === undefined) return { present: false, value: "" };
+  const isText = typeof named === "string" && named !== "";
+  return { present: true, value: isText ? named : JSON.stringify(named) };
 }
 
 export function parseStandardsRepository(yamlText) {

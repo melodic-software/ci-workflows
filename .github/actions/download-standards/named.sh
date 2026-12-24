@@ -8,7 +8,10 @@ input=$(cat)
 input=${input#$'\xef\xbb\xbf'}
 
 if jq -e 'type == "object"' >/dev/null 2>&1 <<<"$input"; then
-  named=$(jq -r '.conventions.standardsRepository | if type == "string" then gsub("^[[:space:]]+|[[:space:]]+$"; "") else "" end' <<<"$input")
+  named=$(jq -r '.conventions
+    | if type == "object" and has("standardsRepository") then
+        .standardsRepository | if type == "string" and . != "" then . else tojson end
+      else "" end' <<<"$input")
 else
   named=$(sed -n -e '/^standards_repository:/{s/^standards_repository:[[:space:]]*//' \
     -e 's/[[:space:]]#.*$//' -e 's/[[:space:]]*$//' -e "s/^\"\(.*\)\"$/\1/" \

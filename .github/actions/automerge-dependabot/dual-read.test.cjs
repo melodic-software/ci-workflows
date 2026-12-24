@@ -27,10 +27,15 @@ const OTHER_STANDARDS_JSON = JSON.stringify({
 const EMPTY_AUTOMATION_JSON = JSON.stringify({ schemaVersion: 1 });
 const BASE = "b".repeat(40);
 
-test("hasAutomationStandardsRepository detects non-empty conventions.standardsRepository", () => {
+test("hasAutomationStandardsRepository detects conventions.standardsRepository, also with a refused value", () => {
   assert.equal(hasAutomationStandardsRepository(NAMES_STANDARDS_JSON), true);
   assert.equal(hasAutomationStandardsRepository(OTHER_STANDARDS_JSON), true);
   assert.equal(hasAutomationStandardsRepository(EMPTY_AUTOMATION_JSON), false);
+  for (const standardsRepository of [false, "", " melodic-software/standards "]) {
+    const text = JSON.stringify({ conventions: { standardsRepository } });
+    assert.equal(hasAutomationStandardsRepository(text), true, text);
+    assert.match(standardsNamed(text).failure, /names .*, not melodic-software\/standards/u);
+  }
   assert.equal(hasAutomationStandardsRepository("{broken"), false);
   assert.equal(hasAutomationStandardsRepository(""), false);
 });

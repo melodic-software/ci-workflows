@@ -38,7 +38,7 @@ test("parseStandardsRepositoryFromAutomationJson matches download-standards/name
       "json mixed case and BOM",
       `\uFEFF${JSON.stringify({
         schemaVersion: 1,
-        conventions: { standardsRepository: " Melodic-Software/Standards " },
+        conventions: { standardsRepository: "Melodic-Software/Standards" },
       })}`,
     ],
     [
@@ -62,6 +62,12 @@ test("parseStandardsRepositoryFromAutomationJson matches download-standards/name
         schemaVersion: 1,
         conventions: { standardsRepository: true },
       }),
+    ],
+    ["json false without quotes", JSON.stringify({ conventions: { standardsRepository: false } })],
+    ["json blank", JSON.stringify({ conventions: { standardsRepository: "" } })],
+    [
+      "json with spaces around the name",
+      JSON.stringify({ conventions: { standardsRepository: " melodic-software/standards " } }),
     ],
   ];
 

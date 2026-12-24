@@ -101,12 +101,7 @@ const DOWNLOAD_STANDARDS = path.join(__dirname, "..", "download-standards");
 
 function hasAutomationStandardsRepository(text) {
   const parsed = parseJson(text);
-  return (
-    isObject(parsed) &&
-    isObject(parsed.conventions) &&
-    typeof parsed.conventions.standardsRepository === "string" &&
-    parsed.conventions.standardsRepository.trim().length > 0
-  );
+  return isObject(parsed) && parsed.conventions?.standardsRepository !== undefined;
 }
 
 function standardsNamed(sourceControl) {
