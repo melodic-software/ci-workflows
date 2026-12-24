@@ -93,7 +93,6 @@ test("shared report-api-budget.sh emits plain api-calls, api-routes, api-budget,
       env: {
         PATH: process.env.PATH,
         RUNNER_TEMP: dir,
-        GITHUB_ACTION_PATH: ACTION_DIR,
         GITHUB_OUTPUT: ghOut,
         GITHUB_STEP_SUMMARY: ghSummary,
         TOKENS: "github-token lanes-app",
