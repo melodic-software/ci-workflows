@@ -103,7 +103,7 @@ function refuseIgnoredFiles(
   });
   if (ignored.length === 0) return;
   throw new Error(
-    `run-biome.ts stopped: Biome skips every file selected by ${quoteAll(ignored)}. Fix: leave out the path if the file is deleted, is a symbolic link, or is one that biome.json leaves out on purpose. If Biome should check the file, correct "files.includes" in biome.json or the .gitignore or .ignore rule that hides it. Not a fix: leaving out every path, ${RUNS_ON_EVERY_FILE}.\n${USAGE}`,
+    `run-biome.ts stopped: Biome skips every file selected by ${quoteAll(ignored)}. Fix: leave out the path if the file is deleted, is a symbolic link, or is one that biome.jsonc leaves out on purpose. If Biome should check the file, correct "files.includes" in biome.jsonc or the .gitignore or .ignore rule that hides it. Not a fix: leaving out every path, ${RUNS_ON_EVERY_FILE}.\n${USAGE}`,
   );
 }
 
@@ -134,7 +134,7 @@ export function runBiome({ rootDir, standardsDir, args, env = process.env }: Bio
   const invocation = resolveBiomeInvocation(rootDir, standardsDir, env);
   if (!invocation.configPaths.some((file) => file.startsWith(standardsDir + path.sep))) {
     throw new Error(
-      `${standardsDir} holds no Biome rules. Fix: set STANDARDS_DIR to a checkout of melodic-software/standards. Not a fix: copying the rules into biome.json.`,
+      `${standardsDir} holds no Biome rules. Fix: set STANDARDS_DIR to a checkout of melodic-software/standards. Not a fix: copying the rules into biome.jsonc.`,
     );
   }
   if (files.length === 0) return 0;

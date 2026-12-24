@@ -1,0 +1,16 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "root": true,
+  "files": {
+    "includes": [
+      "**",
+      // outside-limit: a generated, minified build of the npm package yaml, marked DO NOT EDIT: https://www.npmjs.com/package/yaml
+      "!vendor/yaml.min.cjs",
+      // outside-limit: an edit of one of these files starts the paid live eval of its review lanes; format each in the next change that edits it: https://github.com/melodic-software/ci-workflows/blob/main/evals/pr-review/README.md#run-it
+      "!evals/pr-review/live/lanes.mjs",
+      "!packages/automation-core/src/capabilities/merge-risk-classifier/merge-risk-classifier.schema.json",
+      "!packages/automation-core/src/capabilities/pull-request-review/code-review.schema.json",
+      "!packages/automation-core/src/capabilities/pull-request-review/security-review.schema.json"
+    ]
+  }
+}

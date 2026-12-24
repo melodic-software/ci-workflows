@@ -99,6 +99,8 @@ Do this too after a change of the cases of a lane, so that the new cases count.
    gh run download <run-id> -R melodic-software/ci-workflows -p 'live-review-eval-code-review-*' -D .work/live-out
    mkdir -p evals/pr-review/baseline
    cp .work/live-out/*/summary.json evals/pr-review/baseline/code-review.json
+   git add evals/pr-review/baseline/code-review.json
+   npm run biome -- format --write -- evals/pr-review/baseline/code-review.json
    ```
 
 4. Open a pull request with the file. Say in it which rates moved and why that is acceptable. The select job checks the file against `schemas/v1/live-review-eval.schema.json`. A change of only the baseline starts no model run.

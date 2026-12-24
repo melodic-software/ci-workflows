@@ -157,34 +157,34 @@ function namedPaths({ name, input = {} }) {
   return named.filter((value) => typeof value === "string" && value !== "");
 }
 
+function readContentBlocks(line) {
+  if (!line.startsWith("{")) return [];
+  try {
+    const content = JSON.parse(line).message?.content;
+    return Array.isArray(content) ? content : [];
+  } catch {
+    return [];
+  }
+}
+
+function isOutside(root, named) {
+  const target = named.startsWith("~") ? named : realPath(path.resolve(root, named));
+  return (
+    target !== root && !target.startsWith(`${root}/`) && !HARNESS_STORED_TOOL_RESULTS.test(target)
+  );
+}
+
 export function findOutsideReads(transcriptPath, workingDir) {
   if (!transcriptPath || !fs.existsSync(transcriptPath)) return [];
   const root = realPath(workingDir);
   const reads = new Map();
-  for (const line of fs.readFileSync(transcriptPath, "utf8").split("\n")) {
-    if (!line.startsWith("{")) continue;
-    let content;
-    try {
-      content = JSON.parse(line).message?.content;
-    } catch {
-      continue;
-    }
-    for (const block of Array.isArray(content) ? content : []) {
-      if (block.type === "tool_use") {
-        const outside = namedPaths(block).find((named) => {
-          const target = named.startsWith("~") ? named : realPath(path.resolve(root, named));
-          return (
-            target !== root &&
-            !target.startsWith(`${root}/`) &&
-            !HARNESS_STORED_TOOL_RESULTS.test(target)
-          );
-        });
-        if (outside) {
-          reads.set(block.id, { tool: block.name, path: outside, succeeded: false });
-        }
-      } else if (block.type === "tool_result" && reads.has(block.tool_use_id)) {
-        reads.get(block.tool_use_id).succeeded = !block.is_error;
-      }
+  const blocks = fs.readFileSync(transcriptPath, "utf8").split("\n").flatMap(readContentBlocks);
+  for (const block of blocks) {
+    if (block.type === "tool_use") {
+      const outside = namedPaths(block).find((named) => isOutside(root, named));
+      if (outside) reads.set(block.id, { tool: block.name, path: outside, succeeded: false });
+    } else if (block.type === "tool_result" && reads.has(block.tool_use_id)) {
+      reads.get(block.tool_use_id).succeeded = !block.is_error;
     }
   }
   return [...reads.values()];

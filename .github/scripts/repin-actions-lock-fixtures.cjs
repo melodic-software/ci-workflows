@@ -6,6 +6,8 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
+const { compareCodeUnits } = require("#automation-core/types");
+
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const actionsDir = path.join(__dirname, "..", "actions");
@@ -624,7 +626,7 @@ function officialLock(commitsByKey, uses = {}) {
   const held = new Set(Object.values(uses).flat());
   const keys = Object.keys(dependencies).filter((key) => !held.has(key));
   return {
-    workflows: { [WORKFLOW]: keys.sort((a, b) => (a < b ? -1 : 1)) },
+    workflows: { [WORKFLOW]: keys.sort(compareCodeUnits) },
     dependencies,
   };
 }

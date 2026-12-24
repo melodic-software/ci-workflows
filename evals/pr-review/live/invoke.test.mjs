@@ -14,9 +14,7 @@ const FAKE_ADAPTER = path.join(import.meta.dirname, "fake-adapter.mjs");
 const SETTINGS = laneSettings("code-review", "ci-workflows");
 
 function tempDir(t) {
-  const dir = fs.realpathSync(
-    fs.mkdtempSync(path.join(os.tmpdir(), "live-invoke-")),
-  );
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "live-invoke-")));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -54,10 +52,7 @@ test("failure classes come from both the class and the stop reason", async (t) =
     [{ failureClass: "timeout" }, "timeout"],
     [{ failureClass: "schema-invalid" }, "schema-invalid"],
     [{ failureClass: "schema-invalid", stopReason: "rate-limited" }, "rate-limit"],
-    [
-      { failureClass: "schema-invalid", stopReason: "budget-exhausted" },
-      "credit-stop",
-    ],
+    [{ failureClass: "schema-invalid", stopReason: "budget-exhausted" }, "credit-stop"],
     [{}, "review-unposted"],
     [{ crash: true }, "adapter-crashed"],
   ]) {
@@ -109,10 +104,7 @@ function outsideReadsOf(t, calls) {
   ]);
   const text = ["cut {", ...lines.map((line) => JSON.stringify(line))];
   fs.writeFileSync(transcript, text.join("\n"));
-  return findOutsideReads(transcript, checkout).map(({ tool, succeeded }) => [
-    tool,
-    succeeded,
-  ]);
+  return findOutsideReads(transcript, checkout).map(({ tool, succeeded }) => [tool, succeeded]);
 }
 
 test("reads outside the checkout are found, refused ones apart", (t) => {
@@ -133,8 +125,7 @@ test("reads outside the checkout are found, refused ones apart", (t) => {
 });
 
 test("reads of the checkout and of the harness's stored results are fine", (t) => {
-  const stored =
-    "/tmp/automation-harness-AbC123/home/.claude/projects/p/s/tool-results/1.txt";
+  const stored = "/tmp/automation-harness-AbC123/home/.claude/projects/p/s/tool-results/1.txt";
   const found = outsideReadsOf(t, (checkout) => [
     ["Read", { file_path: path.join(checkout, "a.js") }, false],
     ["Read", { file_path: "missing/b.js" }, true],
@@ -152,9 +143,7 @@ test("a Glob pattern is relative to the folder the call names", (t) => {
     ["../../other/*.ts", [["Glob", true]]],
     ["/etc/*.conf", [["Glob", true]]],
   ]) {
-    const found = outsideReadsOf(t, () => [
-      ["Glob", { path: "src", pattern }, false],
-    ]);
+    const found = outsideReadsOf(t, () => [["Glob", { path: "src", pattern }, false]]);
     assert.deepEqual(found, expected, pattern);
   }
 });
@@ -216,9 +205,9 @@ test("the production adapter accepts the judge's stage, prompt and schema", asyn
   assert.deepEqual(verdict.modelsUsed, ["model-a"]);
   assert.equal(verdict.usage.outputTokens, 4);
   const { args, stdin } = seen();
-  const valueOf = (flag) => args[args.indexOf(flag) + 1];
-  assert.equal(valueOf("--tools"), "Read");
-  assert.match(valueOf("--json-schema"), /sameDefect/u);
+  const readFlag = (flag) => args[args.indexOf(flag) + 1];
+  assert.equal(readFlag("--tools"), "Read");
+  assert.match(readFlag("--json-schema"), /sameDefect/u);
   assert.match(stdin, /# Defect Match Judge[\s\S]*"message": "found it"/u);
 });
 

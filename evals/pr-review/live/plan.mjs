@@ -4,10 +4,8 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-import {
-  compileSchemaFromFile,
-  writeGithubOutputs,
-} from "#automation-core/runtime";
+import { compileSchemaFromFile, writeGithubOutputs } from "#automation-core/runtime";
+
 import { caseFiles, readLaneCases } from "./cases.mjs";
 import { LANES, laneSettings } from "./lanes.mjs";
 
@@ -34,9 +32,7 @@ export function loadBaselines(dir = path.join(ROOT, BASELINE_DIR)) {
     if (!fs.existsSync(file)) continue;
     const baseline = JSON.parse(fs.readFileSync(file, "utf8"));
     if (!validate(baseline)) {
-      throw new Error(
-        `Baseline ${file} breaks ${SCHEMA_FILE}: ${JSON.stringify(validate.errors)}`,
-      );
+      throw new Error(`Baseline ${file} breaks ${SCHEMA_FILE}: ${JSON.stringify(validate.errors)}`);
     }
     if (baseline.lane !== lane || baseline.mode !== "live") {
       throw new Error(
@@ -50,23 +46,15 @@ export function loadBaselines(dir = path.join(ROOT, BASELINE_DIR)) {
 
 function settingsDiffer(lane, baseline) {
   const now = laneSettings(lane, "ci-workflows");
-  return ["model", "effort", "maxTurns"].some(
-    (key) => now[key] !== baseline.settings[key],
-  );
+  return ["model", "effort", "maxTurns"].some((key) => now[key] !== baseline.settings[key]);
 }
 
 function changedByPullRequest(lane, baseline, changedFiles) {
   const { promptPath, schemaPath } = laneSettings(lane, "ci-workflows");
-  const own = [
-    promptPath,
-    schemaPath,
-    LANES_FILE,
-    ...caseFiles(lane),
-  ].map(repoRelative);
+  const own = [promptPath, schemaPath, LANES_FILE, ...caseFiles(lane)].map(repoRelative);
   if (own.some((file) => changedFiles.includes(file))) return true;
   return (
-    ROUTING_FILES.some((file) => changedFiles.includes(file)) &&
-    settingsDiffer(lane, baseline)
+    ROUTING_FILES.some((file) => changedFiles.includes(file)) && settingsDiffer(lane, baseline)
   );
 }
 
@@ -85,7 +73,10 @@ function planDispatch({ lanes: requested, reps, cases }) {
     throw new Error(`Unknown lane "${requested}"`);
   }
   const lanes = LANES.filter((lane) => ["all", lane].includes(requested));
-  const wanted = cases.split(",").map((id) => id.trim()).filter(Boolean);
+  const wanted = cases
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
   const repsAsked = parseReps(reps);
   const plan = lanes.map((lane) => ({
     lane,
@@ -154,7 +145,7 @@ function main(env = process.env) {
     changedFiles: event === "pull_request" ? mergeCommitFiles() : [],
     baselines: loadBaselines(),
   });
-  console.log(`Live review eval lanes: ${JSON.stringify(lanes)}`);
+  process.stdout.write(`Live review eval lanes: ${JSON.stringify(lanes)}\n`);
   writeGithubOutputs({ lanes: JSON.stringify(lanes) });
 }
 

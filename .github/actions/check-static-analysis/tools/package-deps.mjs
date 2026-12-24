@@ -2,6 +2,8 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
+import { compareCodeUnits } from "#automation-core/types";
+
 import { baseFile } from "./git-snapshots.mjs";
 import { withEnclosingFolders } from "./knip-package-roots.mjs";
 import { buildIsolatedNpmEnv } from "./npm-provisioner.mjs";
@@ -32,7 +34,7 @@ export function touchedNpmPackages(rootDir, changedFiles) {
       packages.add(nearest);
     }
   }
-  return [...packages].sort((one, other) => (one < other ? -1 : 1));
+  return [...packages].sort(compareCodeUnits);
 }
 
 function knownAllowSettings(cwd, env, timeoutMs) {

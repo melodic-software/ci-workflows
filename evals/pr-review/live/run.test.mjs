@@ -513,20 +513,19 @@ async function runSynthetic(t, lane, ...args) {
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "live-cli-"));
   t.after(() => fs.rmSync(outDir, { recursive: true, force: true }));
   const stepSummary = path.join(outDir, "step-summary.md");
-  const log = t.mock.method(console, "log", () => {});
+  const lines = [];
   const exitCode = await runCli(["--lane", lane, "--out-dir", outDir, "--reps", "1", ...args], {
     env: { GITHUB_STEP_SUMMARY: stepSummary },
     stageCase: async (item, { workRoot }) => fakeStage(item, workRoot),
+    print: (text) => lines.push(text),
   });
-  const printed = log.mock.calls.map((call) => call.arguments[0]).join("\n");
-  log.mock.restore();
   const file = path.join(outDir, "summary.json");
   const summary = JSON.parse(fs.readFileSync(file, "utf8"));
   assert.equal(
     fs.readFileSync(stepSummary, "utf8"),
     fs.readFileSync(path.join(outDir, "summary.md"), "utf8"),
   );
-  return { exitCode, printed, summary, file };
+  return { exitCode, printed: lines.join("\n"), summary, file };
 }
 
 for (const lane of LANES) {
