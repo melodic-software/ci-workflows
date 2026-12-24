@@ -5,13 +5,14 @@ import { compileAutomationSchema } from "#shared/runtime/automation-schema.fixtu
 
 import { CHECKS_WITH_EXCLUSIONS, loadConfigStrict } from "./index.ts";
 
+const validate = compileAutomationSchema();
+
 test("a file-scoped static-analysis tool takes exclusions with a reason, in the parser and in the schema", () => {
   const template = { glob: "**/*.tmpl.yaml", reason: "a Go template" };
   const withExclusions = (tool: string, exclude: unknown) => ({
     schemaVersion: 1,
     checks: { staticAnalysis: { tools: { [tool]: { exclude } } } },
   });
-  const validate = compileAutomationSchema();
   const oneRule = {
     ...template,
     rule: "one-rule",
@@ -65,7 +66,6 @@ test("an unknown key of an exclusion is named, and deleting a misspelled rule is
 });
 
 test("an exclusion of one rule needs a category, a reason and a link, and one of whole files does not", () => {
-  const validate = compileAutomationSchema();
   const LINK = "https://example.invalid/decision";
   const withReason = (reason: string, rule?: string) => ({
     schemaVersion: 1,
@@ -107,7 +107,6 @@ test("an exclusion of one rule needs a category, a reason and a link, and one of
 });
 
 test("a tool without modes takes no mode, in the parser and in the schema", () => {
-  const validate = compileAutomationSchema();
   for (const setting of [{ mode: "auto" }, { includePlugins: true }]) {
     const config = {
       schemaVersion: 1,

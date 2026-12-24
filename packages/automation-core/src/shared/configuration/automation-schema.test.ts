@@ -6,11 +6,12 @@ import test from "node:test";
 import { Ajv } from "ajv";
 import { Ajv2020 } from "ajv/dist/2020.js";
 
-import { compareCodeUnits } from "#shared/kernel/index.ts";
+import { compareCodeUnits, isPlainObject } from "#shared/kernel/index.ts";
 import { findRepoRoot } from "#shared/runtime/automation-schema.fixture.ts";
 
 const DRAFT_2020_12 = "https://json-schema.org/draft/2020-12/schema";
 const DRAFT_07 = "http://json-schema.org/draft-07/schema#";
+const AUTOMATION_SCHEMA_PATH = path.join(findRepoRoot(), "schemas", "v1", "automation.schema.json");
 
 interface RefOccurrence {
   readonly pointer: string;
@@ -18,13 +19,8 @@ interface RefOccurrence {
 }
 
 interface MetaValidateOptions {
-  readonly schemaDir?: string;
-  readonly schemaName?: string;
+  readonly schemaPath?: string;
   readonly strictRequired?: boolean;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function readJsonObject(filePath: string): Record<string, unknown> {
@@ -40,19 +36,12 @@ function createStrictAjvForSchema(
   strictRequired: boolean,
 ): Ajv | Ajv2020 {
   const dialect = schema.$schema;
+  const options = { strict: true, strictRequired, validateFormats: false };
   if (dialect === DRAFT_2020_12) {
-    return new Ajv2020({
-      strict: true,
-      strictRequired,
-      validateFormats: false,
-    });
+    return new Ajv2020(options);
   }
   if (dialect === DRAFT_07) {
-    return new Ajv({
-      strict: true,
-      strictRequired,
-      validateFormats: false,
-    });
+    return new Ajv(options);
   }
   throw new Error(
     `Unsupported or missing $schema declaration: ${JSON.stringify(dialect)} (expected ${DRAFT_2020_12} or ${DRAFT_07})`,
@@ -62,9 +51,10 @@ function createStrictAjvForSchema(
 function registerSiblingSchemas(
   ajv: Ajv | Ajv2020,
   schema: Record<string, unknown>,
-  schemaDir: string,
-  schemaName: string,
+  schemaPath: string,
 ): void {
+  const schemaDir = path.dirname(schemaPath);
+  const schemaName = path.basename(schemaPath);
   const rootId = typeof schema.$id === "string" && schema.$id.length > 0 ? schema.$id : undefined;
   for (const name of fs.readdirSync(schemaDir).sort()) {
     if (!name.endsWith(".schema.json") || name === schemaName) {
@@ -84,8 +74,8 @@ function metaValidateAndCompileSchema(
   options: MetaValidateOptions = {},
 ): void {
   const ajv = createStrictAjvForSchema(schema, options.strictRequired ?? true);
-  if (options.schemaDir !== undefined && options.schemaName !== undefined) {
-    registerSiblingSchemas(ajv, schema, options.schemaDir, options.schemaName);
+  if (options.schemaPath !== undefined) {
+    registerSiblingSchemas(ajv, schema, options.schemaPath);
   }
   const metaValid = ajv.validateSchema(schema);
   if (!metaValid) {
@@ -195,41 +185,25 @@ function findSchemaFiles(rootDir: string): string[] {
     path.join(rootDir, "evals"),
     path.join(rootDir, "packages", "automation-core", "src", "capabilities"),
   ];
-  const found: string[] = [];
-  const walk = (dir: string): void => {
-    if (!fs.existsSync(dir)) {
-      return;
-    }
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const fullPath = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        walk(fullPath);
-      } else if (entry.isFile() && entry.name.endsWith(".schema.json")) {
-        found.push(fullPath);
-      }
-    }
-  };
-  for (const dir of searchRoots) {
-    walk(dir);
-  }
-  return found.sort(compareCodeUnits);
+  return searchRoots
+    .filter((dir) => fs.existsSync(dir))
+    .flatMap((dir) =>
+      fs
+        .readdirSync(dir, { recursive: true, encoding: "utf8" })
+        .filter((name) => name.endsWith(".schema.json"))
+        .map((name) => path.join(dir, name)),
+    )
+    .sort(compareCodeUnits);
 }
 
 test("automation.schema.json passes draft 2020-12 meta-validation, Ajv strict mode, and $ref resolution", () => {
-  const folder = path.join(findRepoRoot(), "schemas", "v1");
-  const schemaPath = path.join(folder, "automation.schema.json");
-  const root = readJsonObject(schemaPath);
+  const root = readJsonObject(AUTOMATION_SCHEMA_PATH);
 
   assert.equal(root.$schema, DRAFT_2020_12);
-  const refCount = assertAllRefsResolve(root, schemaPath);
+  const refCount = assertAllRefsResolve(root, AUTOMATION_SCHEMA_PATH);
   assert.ok(refCount > 0, "automation.schema.json should contain resolvable $ref entries");
   assert.doesNotThrow(
-    () =>
-      metaValidateAndCompileSchema(root, {
-        schemaDir: folder,
-        schemaName: "automation.schema.json",
-        strictRequired: true,
-      }),
+    () => metaValidateAndCompileSchema(root, { schemaPath: AUTOMATION_SCHEMA_PATH }),
     "Every standards pull request fails while this schema breaks strict mode. Fix: correct the keyword that the error names, such as a missing type beside properties. Not a fix: turning strict mode off.",
   );
 });
@@ -254,20 +228,14 @@ test("every repository *.schema.json passes declared meta-schema validation, $re
       `${relativePath}: all $ref targets must resolve`,
     );
     assert.doesNotThrow(
-      () =>
-        metaValidateAndCompileSchema(schema, {
-          schemaDir: path.dirname(schemaPath),
-          schemaName: path.basename(schemaPath),
-          strictRequired,
-        }),
+      () => metaValidateAndCompileSchema(schema, { schemaPath, strictRequired }),
       `${relativePath}: must pass declared meta-schema validation and strict compilation`,
     );
   }
 });
 
 test("regression (#1836): omitting type alongside properties in automation.schema.json fails strict compilation", () => {
-  const folder = path.join(findRepoRoot(), "schemas", "v1");
-  const mutated = readJsonObject(path.join(folder, "automation.schema.json"));
+  const mutated = readJsonObject(AUTOMATION_SCHEMA_PATH);
   const defs = mutated.$defs as Record<string, Record<string, unknown>>;
   assert.ok(
     isPlainObject(defs.repositoryScopedToolConfig),
@@ -276,12 +244,7 @@ test("regression (#1836): omitting type alongside properties in automation.schem
   delete defs.repositoryScopedToolConfig.type;
 
   assert.throws(
-    () =>
-      metaValidateAndCompileSchema(mutated, {
-        schemaDir: folder,
-        schemaName: "automation.schema.json",
-        strictRequired: true,
-      }),
+    () => metaValidateAndCompileSchema(mutated, { schemaPath: AUTOMATION_SCHEMA_PATH }),
     /missing type "object" for keyword "properties"/u,
   );
 });
@@ -312,8 +275,6 @@ test("invalid meta-schema keywords and unsupported $schema URIs fail determinist
 });
 
 test("dangling internal and missing sibling $ref targets fail deterministically", () => {
-  const schemaPath = path.join(findRepoRoot(), "schemas", "v1", "automation.schema.json");
-
   const danglingInternal = {
     $schema: DRAFT_2020_12,
     type: "object",
@@ -324,7 +285,7 @@ test("dangling internal and missing sibling $ref targets fail deterministically"
     },
   };
   assert.throws(
-    () => assertAllRefsResolve(danglingInternal, schemaPath),
+    () => assertAllRefsResolve(danglingInternal, AUTOMATION_SCHEMA_PATH),
     /unresolved internal \$ref "#\/\$defs\/doesNotExist"/u,
   );
 
@@ -336,7 +297,7 @@ test("dangling internal and missing sibling $ref targets fail deterministically"
     },
   };
   assert.throws(
-    () => assertAllRefsResolve(missingSibling, schemaPath),
+    () => assertAllRefsResolve(missingSibling, AUTOMATION_SCHEMA_PATH),
     /unresolved file \$ref "\.\/nonexistent-sibling\.schema\.json"/u,
   );
 });

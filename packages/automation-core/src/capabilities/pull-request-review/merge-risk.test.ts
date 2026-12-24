@@ -16,6 +16,7 @@ test("merge-risk path-segment precision avoids substring, routine doc, and routi
     deletions: 2,
     changes: 7,
   });
+  const assess = (filename: string) => scoreMergeRisk({ files: [fileChange(filename)] });
 
   for (const securityPath of [
     ".github/workflows/deploy.yml",
@@ -50,7 +51,7 @@ test("merge-risk path-segment precision avoids substring, routine doc, and routi
       true,
       `SECURITY_PATH_PATTERN recall: ${securityPath}`,
     );
-    const assessment = scoreMergeRisk({ files: [fileChange(securityPath)] });
+    const assessment = assess(securityPath);
     assert.equal(
       assessment.signals.some((signal) => signal.id === "security-path"),
       true,
@@ -84,7 +85,7 @@ test("merge-risk path-segment precision avoids substring, routine doc, and routi
     "src/QUOTA.json",
     "src/QuotaRefresh.cs",
   ]) {
-    const assessment = scoreMergeRisk({ files: [fileChange(billingPath)] });
+    const assessment = assess(billingPath);
     assert.equal(
       assessment.signals.some((signal) => signal.id === "billing"),
       true,
@@ -124,9 +125,7 @@ test("merge-risk path-segment precision avoids substring, routine doc, and routi
       false,
       `SECURITY_PATH_PATTERN negative: ${benignSubstringPath}`,
     );
-    const assessment = scoreMergeRisk({
-      files: [fileChange(benignSubstringPath)],
-    });
+    const assessment = assess(benignSubstringPath);
     assert.deepEqual(
       assessment.signals,
       [],
@@ -151,9 +150,7 @@ test("merge-risk path-segment precision avoids substring, routine doc, and routi
     "tests/test_quota_helper.py",
     "pkg/cost_test.go",
   ]) {
-    const assessment = scoreMergeRisk({
-      files: [fileChange(routineDocOrTestPath)],
-    });
+    const assessment = assess(routineDocOrTestPath);
     assert.deepEqual(
       assessment.signals,
       [],
