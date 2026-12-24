@@ -208,7 +208,7 @@ jobs:
           broker-url: ${{ needs.resolve-config.outputs.broker-url }}
           broker-audience: ${{ needs.resolve-config.outputs.broker-audience }}
           lane: explore
-          activity: publish-investigation
+          activity: explore
 
       - name: Publish investigation
         id: publish
