@@ -4,6 +4,8 @@ set -euo pipefail
 
 # shellcheck source=machine-path-patterns.sh
 source "${BASH_SOURCE[0]%/*}/machine-path-patterns.sh"
+# shellcheck source=../_shared/workflow-command.sh
+source "${BASH_SOURCE[0]%/*}/../_shared/workflow-command.sh"
 
 PATH_BOUNDARY="(^|[[:space:]\"'\`(=]|file://)"
 MACOS_PATTERN="${PATH_BOUNDARY}${HPP_MACOS_USER_BODY}"
@@ -95,7 +97,8 @@ run_check() {
     if [[ -n "$filtered" ]]; then
       echo "Machine-specific path detected (${label}):" >&2
       mapfile -t hits <<<"$filtered"
-      printf '%s\n' "${hits[@]:0:MAX_HITS_SHOWN}" >&2
+      hits=("${hits[@]%$'\r'}")
+      print_names "${hits[@]:0:MAX_HITS_SHOWN}" >&2
       if ((${#hits[@]} > MAX_HITS_SHOWN)); then
         echo "showing $MAX_HITS_SHOWN of ${#hits[@]}" >&2
       fi

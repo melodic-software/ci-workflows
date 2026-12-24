@@ -50,9 +50,24 @@ test("shell, jq and JavaScript escape a workflow command's property alike", () =
 });
 
 test("no listed file name starts a workflow command", () => {
-  const names = ["a b.sh", "a\n::error::b.sh", "::error::c.sh", "d ##[error]e.sh"];
+  const names = [
+    "a b.sh",
+    "a\n::error::b.sh",
+    "::error::c.sh",
+    "d ##[error]e.sh",
+    "100%.sh",
+    "f\r.sh",
+  ];
   assert.equal(
     fromShell("workflow-command.sh", "print_names", names),
-    "- a b.sh\n- a%0A::error::b.sh\n- ::error::c.sh\n- d ## [error]e.sh\n",
+    [
+      "- a b.sh",
+      "- a$'\\n'::error::b.sh",
+      "- ::error::c.sh",
+      "- d ##\\[error]e.sh",
+      "- 100%.sh",
+      "- f$'\\r'.sh",
+      "",
+    ].join("\n"),
   );
 });

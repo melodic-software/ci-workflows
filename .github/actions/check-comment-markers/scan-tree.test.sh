@@ -163,7 +163,7 @@ init_repo "$newline"
 printf '# TODO later\n' >"$newline/a"$'\n::error::spoofed.sh'
 commit_all "$newline"
 run_case 'a marker in a file whose name holds a newline is flagged' 1 "$newline" ''
-expect_stdout 'the file name cannot start a workflow command' '- a%0A::error::spoofed.sh:1:warning-marker:TODO'
+expect_stdout 'the file name cannot start a workflow command' "- a\$'\n'::error::spoofed.sh:1:warning-marker:TODO"
 
 endless_json="$temporary_directory/endless-patterns.json"
 cat >"$endless_json" <<'JSON'

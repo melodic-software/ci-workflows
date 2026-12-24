@@ -203,7 +203,16 @@ printf 'one\r\ntwo\r\n' >"$newline/$newline_name"
 stage_unnormalized "$newline" "$newline_name"
 commit_index "$newline"
 run_case 'a stale blob whose name holds a newline fails' 1 "$newline"
-expect_contains 'its name cannot start a workflow command' '- a%0A::error::spoofed.txt (index=crlf, expected=lf)'
+expect_contains 'its name cannot start a workflow command' "- a\$'\n'::error::spoofed.txt (index=crlf, expected=lf)"
+
+percent="$temporary_directory/percent"
+init_repo "$percent" '* text=auto eol=lf'
+commit_all "$percent"
+printf 'one\r\n' >"$percent/100%.txt"
+stage_unnormalized "$percent" '100%.txt'
+commit_index "$percent"
+run_case 'a stale blob whose name holds a percent sign fails' 1 "$percent"
+expect_contains 'its name is the one that the fix needs' '- 100%.txt (index=crlf, expected=lf)'
 
 scoped="$temporary_directory/scoped"
 init_repo "$scoped" '* text=auto eol=lf'

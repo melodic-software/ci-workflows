@@ -161,7 +161,7 @@ printf 'PASS: an empty ambient fan-out value reads as unset and takes the defaul
 spoofed="$repository/raw/a"$'\n::error::spoofed.sh'
 printf '#!/usr/bin/env bash\ntrue\n' >"$spoofed"
 run_action 0 PATHS=raw
-[[ "$ACTION_OUTPUT" == *'- raw/a%0A::error::spoofed.sh'* && "$ACTION_OUTPUT" != *$'\n::error::spoofed.sh'* ]]
+[[ "$ACTION_OUTPUT" == *"- raw/a\$'\n'::error::spoofed.sh"* && "$ACTION_OUTPUT" != *$'\n::error::spoofed.sh'* ]]
 rm -f -- "$spoofed"
 printf 'PASS: a listed file name cannot start a workflow command\n'
 

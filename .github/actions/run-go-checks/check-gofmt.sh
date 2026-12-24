@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 # shellcheck source=../_shared/workflow-command.sh
 source "${BASH_SOURCE[0]%/*}/../_shared/workflow-command.sh"
