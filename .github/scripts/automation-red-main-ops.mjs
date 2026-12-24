@@ -160,7 +160,7 @@ function parseWorkflowName(env) {
 }
 
 function parseDemotionSha(body) {
-  const match = /<!--\s*red-main-demotion\s+sha=([0-9a-f]{40})\s*-->/iu.exec(String(body || ""));
+  const match = /^<!--\s*red-main-demotion\s+sha=([0-9a-f]{40})\s*-->/iu.exec(String(body || ""));
   return match?.[1]?.toLowerCase() ?? "";
 }
 
@@ -234,7 +234,7 @@ async function listOpenDemotionIssues(github, repo) {
     creator: DEMOTION_ISSUE_AUTHOR,
     per_page: 100,
   });
-  return issues.filter((issue) => parseDemotionSha(issue.body) !== "");
+  return issues.filter((issue) => !issue.pull_request && parseDemotionSha(issue.body) !== "");
 }
 
 async function ensureDemotionIssue({
@@ -248,13 +248,12 @@ async function ensureDemotionIssue({
   decision,
   reasons,
 }) {
-  const marker = `${DEMOTION_MARKER_PREFIX}${headSha} -->`;
   const existing = await listOpenDemotionIssues(github, repo);
-  const match = existing.find((issue) => String(issue.body || "").includes(marker));
+  const match = existing.find((issue) => parseDemotionSha(issue.body) === headSha.toLowerCase());
   if (match) return match.number;
 
   const body = [
-    marker,
+    `${DEMOTION_MARKER_PREFIX}${headSha} -->`,
     "",
     `Default branch check \`${workflowName}\` failed on \`${headSha.slice(0, 12)}\`.`,
     "",

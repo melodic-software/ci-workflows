@@ -324,20 +324,26 @@ test("a green run of another workflow or of an older commit leaves the issue ope
   );
 });
 
-test("a red commit gets one unlabeled issue, and a marker from another author does not count", async () => {
+const lookalikes = (redSha) => [
+  demotionIssue(redSha, { number: 8, user: { login: "stranger" } }),
+  demotionIssue(redSha, { number: 9, body: `Quoted: <!-- red-main-demotion sha=${redSha} -->` }),
+  demotionIssue(redSha, { number: 10, pull_request: {} }),
+];
+
+test("a red commit gets one unlabeled issue, and a lookalike does not count", async () => {
   const {
     dir,
     shas: [green, red],
   } = repositoryWithCommits(2);
   const failed = run("push", red, "failure", 9);
   const runs = [failed, run("push", green, "success", 1)];
-  const planted = demotionIssue(red, { user: { login: "stranger" } });
+  const planted = lookalikes(red);
 
-  const first = await assess({ dir, runs, failed, openIssues: [planted] });
+  const first = await assess({ dir, runs, failed, openIssues: planted });
   assert.equal(first.created.length, 1);
   assert.equal("labels" in first.created[0], false);
 
-  const again = await assess({ dir, runs, failed, openIssues: [planted, demotionIssue(red)] });
+  const again = await assess({ dir, runs, failed, openIssues: [...planted, demotionIssue(red)] });
   assert.equal(again.created.length, 0);
 });
 
@@ -353,11 +359,7 @@ test("a green run closes only the recovery's own issues, past the first page too
     await closeCleared({
       dir,
       runs: [run("push", fix, "success", 9)],
-      openIssues: [
-        ...unrelated,
-        demotionIssue(red, { number: 8, user: { login: "stranger" } }),
-        demotionIssue(red),
-      ],
+      openIssues: [...unrelated, ...lookalikes(red), demotionIssue(red)],
     }),
     [7],
   );
