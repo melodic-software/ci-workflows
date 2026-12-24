@@ -35,11 +35,43 @@ function readOutputs(file) {
   );
 }
 
+function readLog(outputs) {
+  return fs
+    .readFileSync(outputs["log-file"], "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
+}
+
+const ON_SUBSCRIPTION = { LANE_API_KEY: "", LANE_SUBSCRIPTION_TOKEN: TOKEN };
+
+function legRun({ name, leg = "KEY", messages, exit = 1, overrides = {} }) {
+  const dir = path.join(root, name);
+  const env = runEnv(dir, overrides);
+  env[`FAKE_${leg}`] = legFile(dir, "leg.jsonl", messages);
+  env[`FAKE_${leg}_EXIT`] = String(exit);
+  return env;
+}
+
+function summaryRecord(overrides) {
+  return {
+    leg: 1,
+    secret: TOKEN_NAME,
+    num_turns: 0,
+    denials: { count: 0 },
+    resets: null,
+    next: null,
+    ...overrides,
+  };
+}
+
 test("run writes the outputs, the log and the summary, and fails on a lane class", async () => {
-  const dir = path.join(root, "run");
-  const env = runEnv(dir, { LANE_API_KEY: "", LANE_SUBSCRIPTION_TOKEN: TOKEN });
-  env.FAKE_SUB = legFile(dir, "sub.jsonl", SESSION_LIMIT);
-  env.FAKE_SUB_EXIT = "1";
+  const env = legRun({
+    name: "run",
+    leg: "SUB",
+    messages: SESSION_LIMIT,
+    overrides: ON_SUBSCRIPTION,
+  });
   await assert.rejects(
     () => run(env),
     /intake ended class=rate-limit on AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN/u,
@@ -47,11 +79,7 @@ test("run writes the outputs, the log and the summary, and fails on a lane class
   const outputs = readOutputs(env.GITHUB_OUTPUT);
   assert.equal(outputs["lane-class"], "rate-limit");
   assert.equal(outputs.credential, TOKEN_NAME);
-  const log = fs
-    .readFileSync(outputs["log-file"], "utf8")
-    .trim()
-    .split("\n")
-    .map((l) => JSON.parse(l));
+  const log = readLog(outputs);
   assert.deepEqual(
     log.map((r) => [r.class, r.secret]),
     [["rate-limit", TOKEN_NAME]],
@@ -104,13 +132,12 @@ test("run writes execution-file-clean from a scan of the execution file", async 
       "false",
     ],
   ]) {
-    const dir = path.join(root, `run-execution-file-${name}`);
-    const env = runEnv(dir, {
-      LANE_API_KEY: "",
-      LANE_SUBSCRIPTION_TOKEN: TOKEN,
+    const env = legRun({
+      name: `run-execution-file-${name}`,
+      leg: "SUB",
+      messages,
+      overrides: ON_SUBSCRIPTION,
     });
-    env.FAKE_SUB = legFile(dir, "sub.jsonl", messages);
-    env.FAKE_SUB_EXIT = "1";
     await assert.rejects(() => run(env), /class=rate-limit/u, name);
     const outputs = readOutputs(env.GITHUB_OUTPUT);
     assert.equal(outputs["execution-file-clean"], expected, name);
@@ -119,11 +146,8 @@ test("run writes execution-file-clean from a scan of the execution file", async 
 });
 
 test("run on a key-leg credit stop sets lane-class credit-stop and starts no subscription leg", async () => {
-  const dir = path.join(root, "run-credit-stop");
-  const env = runEnv(dir, {});
-  env.FAKE_KEY = legFile(dir, "key.jsonl", CREDIT_STOP);
-  env.FAKE_KEY_EXIT = "1";
-  env.FAKE_SUB = legFile(dir, "sub.jsonl", SUCCESS);
+  const env = legRun({ name: "run-credit-stop", messages: CREDIT_STOP });
+  env.FAKE_SUB = legFile(env.LANE_WORK_DIR, "sub.jsonl", SUCCESS);
   env.FAKE_SUB_EXIT = "0";
   await assert.rejects(
     () => run(env),
@@ -146,10 +170,7 @@ test("run on a key-leg credit stop sets lane-class credit-stop and starts no sub
 });
 
 test("run on a rejected key sets handoff and a summary row that names the dead key", async () => {
-  const dir = path.join(root, "run-auth");
-  const env = runEnv(dir, {});
-  env.FAKE_KEY = legFile(dir, "key.jsonl", AUTH);
-  env.FAKE_KEY_EXIT = "1";
+  const env = legRun({ name: "run-auth", messages: AUTH });
   await assert.rejects(() => run(env), /intake ended class=auth on AUTOMATIONS_CLAUDE_API_KEY/u);
   const outputs = readOutputs(env.GITHUB_OUTPUT);
   assert.equal(outputs["lane-class"], "auth");
@@ -159,19 +180,15 @@ test("run on a rejected key sets handoff and a summary row that names the dead k
     summaryText,
     /\| 1 \| AUTOMATIONS_CLAUDE_API_KEY \| auth \| .* \| subscription \| credential unusable: 401 or 402 hands off to the subscription job, 403 \(permission\) stops the run; the owner fixes the key by hand \|/u,
   );
-  const [record] = fs
-    .readFileSync(outputs["log-file"], "utf8")
-    .trim()
-    .split("\n")
-    .map((l) => JSON.parse(l));
+  const [record] = readLog(outputs);
   assert.deepEqual([record.class, record.next], ["auth", "subscription"]);
 });
 
 test("run on a 403 key stops with no handoff and names the error in the log, summary and record", async () => {
-  const dir = path.join(root, "run-permission");
-  const env = runEnv(dir, {});
-  env.FAKE_KEY = legFile(dir, "key.jsonl", authLeg({ status: 403, text: PERMISSION_TEXT }));
-  env.FAKE_KEY_EXIT = "1";
+  const env = legRun({
+    name: "run-permission",
+    messages: authLeg({ status: 403, text: PERMISSION_TEXT }),
+  });
   const facts = `api_error_status=403 error_type=permission_error error_code=workspace_access_denied request_id=${REQUEST_ID}`;
   await assert.rejects(
     () => run(env),
@@ -183,22 +200,19 @@ test("run on a 403 key stops with no handoff and names the error in the log, sum
   const summaryText = fs.readFileSync(env.GITHUB_STEP_SUMMARY, "utf8");
   assert.equal(summaryText.includes(`| auth | ${facts} |`), true);
   assert.equal(summaryText.includes("not permitted"), false);
-  const [record] = fs
-    .readFileSync(outputs["log-file"], "utf8")
-    .trim()
-    .split("\n")
-    .map((l) => JSON.parse(l));
+  const [record] = readLog(outputs);
   assert.deepEqual([record.class, record.next, record.request_id], ["auth", null, REQUEST_ID]);
 });
 
 function structuredRun(name, messages, exit, overrides = {}) {
-  const dir = path.join(root, name);
   const schema = path.join(root, `${name}-schema.json`);
   fs.writeFileSync(schema, '{"type":"object"}');
-  const env = runEnv(dir, { LANE_JSON_SCHEMA_FILE: schema, ...overrides });
-  env.FAKE_KEY = legFile(dir, "key.jsonl", messages);
-  env.FAKE_KEY_EXIT = String(exit);
-  return env;
+  return legRun({
+    name,
+    messages,
+    exit,
+    overrides: { LANE_JSON_SCHEMA_FILE: schema, ...overrides },
+  });
 }
 
 const FINDINGS = { findings: 2, summary: "Two findings.", comments: [] };
@@ -274,17 +288,18 @@ test("a structured output holding the credential or a key shape is not written a
 });
 
 test("a clean leg whose log the scan withholds ends credential-stop", async () => {
-  const dir = path.join(root, "run-clean-log-leak");
-  const env = runEnv(dir);
-  env.FAKE_KEY = legFile(dir, "key.jsonl", [
-    { type: "system", subtype: "init" },
-    result({
-      modelUsage: {
-        "sk-ant-api03-abcdefghijkl": { inputTokens: 1, outputTokens: 1 },
-      },
-    }),
-  ]);
-  env.FAKE_KEY_EXIT = "0";
+  const env = legRun({
+    name: "run-clean-log-leak",
+    exit: 0,
+    messages: [
+      { type: "system", subtype: "init" },
+      result({
+        modelUsage: {
+          "sk-ant-api03-abcdefghijkl": { inputTokens: 1, outputTokens: 1 },
+        },
+      }),
+    ],
+  });
   await assert.rejects(() => run(env), /the execution log held a credential and was not written/u);
   const outputs = readOutputs(env.GITHUB_OUTPUT);
   assert.equal(outputs["lane-class"], "credential-stop");
@@ -292,15 +307,12 @@ test("a clean leg whose log the scan withholds ends credential-stop", async () =
 });
 
 test("a failed leg whose log the scan withholds keeps its own class", async () => {
-  const dir = path.join(root, "run-log-leak");
-  const env = runEnv(dir);
   const leak = CREDIT_STOP.map((m) =>
     m.type === "result"
       ? { ...m, result: "Credit balance is too low sk-ant-api03-abcdefghijkl" }
       : m,
   );
-  env.FAKE_KEY = legFile(dir, "key.jsonl", leak);
-  env.FAKE_KEY_EXIT = "1";
+  const env = legRun({ name: "run-log-leak", messages: leak });
   await assert.rejects(() => run(env), /the execution log held a credential and was not written/u);
   const outputs = readOutputs(env.GITHUB_OUTPUT);
   assert.equal(outputs["lane-class"], "credit-stop");
@@ -318,16 +330,12 @@ test("run refuses both credentials before any leg starts", async () => {
 });
 
 test("the summary shows a closed token per class and never a record's message", async () => {
-  const record = (failureClass) => ({
-    leg: 1,
-    secret: KEY_NAME,
-    class: failureClass,
-    num_turns: 0,
-    denials: { count: 0 },
-    resets: null,
-    next: null,
-    message: "::error::planted CLI text",
-  });
+  const record = (failureClass) =>
+    summaryRecord({
+      secret: KEY_NAME,
+      class: failureClass,
+      message: "::error::planted CLI text",
+    });
   const classes = [
     "",
     "credit-stop",
@@ -353,15 +361,6 @@ test("the summary shows a closed token per class and never a record's message", 
 });
 
 test("a handoff to the fallback job says the fallback job runs instead, whatever the class", async () => {
-  const record = (failureClass, next) => ({
-    leg: 1,
-    secret: TOKEN_NAME,
-    class: failureClass,
-    num_turns: 0,
-    denials: { count: 0 },
-    resets: null,
-    next,
-  });
   for (const [failureClass, reason, note] of [
     [
       "auth",
@@ -371,29 +370,20 @@ test("a handoff to the fallback job says the fallback job runs instead, whatever
     ["other", "credit-stop", "credits used up: the fallback job runs instead"],
     ["rate-limit", "limit-stop", "limit stop: the fallback job runs instead"],
   ]) {
-    const table = summaryTable([record(failureClass, "fallback")], reason);
+    const table = summaryTable([summaryRecord({ class: failureClass, next: "fallback" })], reason);
     assert.match(table, new RegExp(`\\| fallback \\| ${note} \\|$`, "mu"), reason);
   }
   assert.match(
-    summaryTable([record("rate-limit", null)], ""),
+    summaryTable([summaryRecord({ class: "rate-limit" })], ""),
     /\| rate-limit \| .* \| limit stop: rerun after the reset \|$/mu,
   );
   assert.match(
-    summaryTable([record("auth", "subscription")], "auth"),
+    summaryTable([summaryRecord({ class: "auth", next: "subscription" })], "auth"),
     /\| subscription \| credential unusable: 401 or 402 hands off to the subscription job/u,
   );
 });
 
 test("a handoff with no further leg says so and names no fallback job", async () => {
-  const record = (failureClass) => ({
-    leg: 1,
-    secret: TOKEN_NAME,
-    class: failureClass,
-    num_turns: 0,
-    denials: { count: 0 },
-    resets: null,
-    next: null,
-  });
   for (const [failureClass, reason, note] of [
     [
       "auth",
@@ -403,21 +393,19 @@ test("a handoff with no further leg says so and names no fallback job", async ()
     ["other", "credit-stop", "credits used up: handed off, no further leg runs"],
     ["rate-limit", "limit-stop", "limit stop: handed off, no further leg runs"],
   ]) {
-    const table = summaryTable([record(failureClass)], reason);
+    const table = summaryTable([summaryRecord({ class: failureClass })], reason);
     assert.match(table, new RegExp(`\\|  \\| ${note} \\|$`, "mu"), reason);
     assert.doesNotMatch(table, /fallback/u, reason);
   }
 });
 
 test("run on a refused last subscription leg with handoff-only warns once and names no fallback job", async () => {
-  const dir = path.join(root, "run-handoff-only-auth");
-  const env = runEnv(dir, {
-    LANE_API_KEY: "",
-    LANE_SUBSCRIPTION_TOKEN: TOKEN,
-    LANE_FALLBACK_READY: "handoff-only",
+  const env = legRun({
+    name: "run-handoff-only-auth",
+    leg: "SUB",
+    messages: AUTH,
+    overrides: { ...ON_SUBSCRIPTION, LANE_FALLBACK_READY: "handoff-only" },
   });
-  env.FAKE_SUB = legFile(dir, "sub.jsonl", AUTH);
-  env.FAKE_SUB_EXIT = "1";
   const lines = await captureStdout(() => run(env));
   assert.deepEqual(
     lines.filter((l) => l.includes("run-claude-cli credential")),
@@ -436,14 +424,12 @@ test("run on a refused last subscription leg with handoff-only warns once and na
 });
 
 test("run on a refused subscription token with a fallback ready warns the owner once, after the stop-commands block", async () => {
-  const dir = path.join(root, "run-fallback-auth");
-  const env = runEnv(dir, {
-    LANE_API_KEY: "",
-    LANE_SUBSCRIPTION_TOKEN: TOKEN,
-    LANE_FALLBACK_READY: "true",
+  const env = legRun({
+    name: "run-fallback-auth",
+    leg: "SUB",
+    messages: AUTH,
+    overrides: { ...ON_SUBSCRIPTION, LANE_FALLBACK_READY: "true" },
   });
-  env.FAKE_SUB = legFile(dir, "sub.jsonl", AUTH);
-  env.FAKE_SUB_EXIT = "1";
   const lines = await captureStdout(() => run(env));
   const opened = lines.findIndex((l) => l.startsWith("::stop-commands::"));
   const closed = lines.indexOf(`::${lines[opened].slice("::stop-commands::".length)}::`);
@@ -467,22 +453,15 @@ test("run on a refused subscription token with a fallback ready warns the owner 
 test("no refused-credential warning without an auth handoff to the fallback job", async () => {
   for (const [name, overrides, leg, messages] of [
     ["key auth", {}, "KEY", AUTH],
-    ["no fallback", { LANE_API_KEY: "", LANE_SUBSCRIPTION_TOKEN: TOKEN }, "SUB", AUTH],
-    [
-      "limit stop",
-      {
-        LANE_API_KEY: "",
-        LANE_SUBSCRIPTION_TOKEN: TOKEN,
-        LANE_FALLBACK_READY: "true",
-      },
-      "SUB",
-      SESSION_LIMIT,
-    ],
+    ["no fallback", ON_SUBSCRIPTION, "SUB", AUTH],
+    ["limit stop", { ...ON_SUBSCRIPTION, LANE_FALLBACK_READY: "true" }, "SUB", SESSION_LIMIT],
   ]) {
-    const dir = path.join(root, `run-no-auth-warning-${name.replace(" ", "-")}`);
-    const env = runEnv(dir, overrides);
-    env[`FAKE_${leg}`] = legFile(dir, "leg.jsonl", messages);
-    env[`FAKE_${leg}_EXIT`] = "1";
+    const env = legRun({
+      name: `run-no-auth-warning-${name.replace(" ", "-")}`,
+      leg,
+      messages,
+      overrides,
+    });
     const lines = await captureStdout(() => run(env));
     assert.equal(
       lines.some((l) => l.includes("run-claude-cli credential")),

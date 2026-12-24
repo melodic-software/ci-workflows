@@ -41,6 +41,11 @@ const passed = {
   findings_count: 0,
   ...reviewedBy("primary", "fallback"),
 };
+const codex = {
+  ...passed,
+  provenance: "codex-fallback",
+  ...reviewedBy("codex-fallback"),
+};
 const reviewFile = (overrides = {}) => ({
   schema_version: 2,
   repository: REPO,
@@ -133,10 +138,10 @@ function prove({
     again?.artifacts ?? [`automation-review-state-${NUMBER}-${RERUN_ID}-1`]
   ).map((name) => ({ id: 19, name, workflow_run: { id: RERUN_ID } }));
   const runs = [run, rerun, olderRun].filter(Boolean);
-  const [byHand, automatic] = ["workflow_dispatch", "workflow_run"].map((event) =>
-    runs.filter((one) => one.event === event),
+  const ofEvent = (event) => runs.filter((one) => one.event === event);
+  const ofPullRequest = runs.filter(
+    (one) => !["workflow_dispatch", "workflow_run"].includes(one.event),
   );
-  const ofPullRequest = runs.filter((one) => ![...byHand, ...automatic].includes(one));
   const routes = [
     [`runs/${RUN_ID}/jobs`, [{ jobs }]],
     [`runs/${RUN_ID}/artifacts`, [{ artifacts: [own] }]],
@@ -150,10 +155,13 @@ function prove({
       ],
     ],
     [`runs/${RERUN_ID}/artifacts`, [{ artifacts: rerunArtifacts }]],
-    ["/runs?event=workflow_dispatch&branch=main&", [{ workflow_runs: byHand }]],
+    [
+      "/runs?event=workflow_dispatch&branch=main&",
+      [{ workflow_runs: ofEvent("workflow_dispatch") }],
+    ],
     [
       "/runs?event=workflow_run&actor=dependabot%5Bbot%5D&branch=main&",
-      [{ workflow_runs: automatic }],
+      [{ workflow_runs: ofEvent("workflow_run") }],
     ],
     [`/runs?head_sha=${HEAD}`, { workflow_runs: ofPullRequest }],
   ];
@@ -219,11 +227,7 @@ for (const [label, options] of [
     "a review by Codex after a usage limit",
     {
       file: reviewFile({
-        code_review: {
-          ...passed,
-          provenance: "codex-fallback",
-          ...reviewedBy("codex-fallback"),
-        },
+        code_review: codex,
       }),
     },
   ],
@@ -521,11 +525,6 @@ const automatic = (overrides = {}) => ({
   jobs: [passingJob(VERDICT)],
   ...overrides,
 });
-const codex = {
-  ...passed,
-  provenance: "codex-fallback",
-  ...reviewedBy("codex-fallback"),
-};
 
 for (const [label, options] of [
   ["that Dependabot started", {}],
