@@ -113,6 +113,22 @@ export function packagesChangedInLock(
   });
 }
 
+function lockedPlaceProblem(key, entry, workspaces) {
+  if (key === "" || workspaces.has(key)) return "";
+  if (!LOCK_KEY_PATTERN.test(withoutWorkspace(key, workspaces))) {
+    return `${key} is not a node_modules path`;
+  }
+  if (entry?.link && workspaces.has(entry.resolved)) return "";
+  const resolved = typeof entry?.resolved === "string" ? entry.resolved : "";
+  const isVerifiedTarball =
+    resolved.startsWith(REGISTRY_TARBALL_PREFIX) &&
+    typeof entry.integrity === "string" &&
+    INTEGRITY_PATTERN.test(entry.integrity);
+  return isVerifiedTarball
+    ? ""
+    : `${key} is not a public npm registry tarball with an integrity hash`;
+}
+
 export function lockfileProblem(lockText, { allowRootFields = false } = {}) {
   let lock;
   try {
@@ -125,21 +141,10 @@ export function lockfileProblem(lockText, { allowRootFields = false } = {}) {
   }
   const workspaces = allowRootFields ? linkedWorkspaces(lock.packages) : new Set();
   for (const [key, entry] of Object.entries(lock.packages)) {
-    const specs = dependencySpecProblem(entry, `${key || "root"} `);
-    if (specs) return specs;
-    if (key === "" || workspaces.has(key)) continue;
-    if (!LOCK_KEY_PATTERN.test(withoutWorkspace(key, workspaces))) {
-      return `${key} is not a node_modules path`;
-    }
-    if (entry?.link && workspaces.has(entry.resolved)) continue;
-    const resolved = typeof entry?.resolved === "string" ? entry.resolved : "";
-    if (
-      !resolved.startsWith(REGISTRY_TARBALL_PREFIX) ||
-      typeof entry.integrity !== "string" ||
-      !INTEGRITY_PATTERN.test(entry.integrity)
-    ) {
-      return `${key} is not a public npm registry tarball with an integrity hash`;
-    }
+    const problem =
+      dependencySpecProblem(entry, `${key || "root"} `) ||
+      lockedPlaceProblem(key, entry, workspaces);
+    if (problem) return problem;
   }
   return "";
 }
