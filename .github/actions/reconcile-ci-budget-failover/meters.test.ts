@@ -316,7 +316,7 @@ describe("Primary & Overflow Budget Meters", () => {
 });
 
 describe("Hollywood Principle, month rollover, and primary outage fail-closed guards", () => {
-  test("UbicloudInvoiceMeter makes 0 calls in Tier 0 (< 85%) and trips to Pause at $45 when in Tier 1", async () => {
+  test("UbicloudInvoiceMeter makes 0 calls in Tier 0 (< 85%) and trips to Pause at $40 when in Tier 1", async () => {
     let overflowCalls = 0;
     const overflowMeter = new UbicloudInvoiceMeter({
       token: "ubi-token",
@@ -324,7 +324,7 @@ describe("Hollywood Principle, month rollover, and primary outage fail-closed gu
       apiBaseUrl: "https://api.ubicloud.test",
       fetchImpl: async () => {
         overflowCalls += 1;
-        return new Response(JSON.stringify({ net_amount: "45.00" }), {
+        return new Response(JSON.stringify({ net_amount: "40.00" }), {
           status: 200,
         });
       },
@@ -521,7 +521,7 @@ describe("Hollywood Principle, month rollover, and primary outage fail-closed gu
             return {
               ok: true,
               configured: true,
-              spendUsd: 45,
+              spendUsd: 40,
               source: "ubicloud-invoice",
             };
           },

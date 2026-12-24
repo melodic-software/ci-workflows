@@ -341,10 +341,10 @@ describe("deterministic 3-tier failover state machine", () => {
     assert.equal(decision.hostedRolesUntouched, true);
   });
 
-  test("cascades Tier 0 -> Ubicloud -> Pause in one pass when GHEC >= 85% and overflow >= $45", () => {
+  test("cascades Tier 0 -> Ubicloud -> Pause in one pass when GHEC >= 85% and overflow >= $40", () => {
     const decision = evaluate(TIER_0_ID, {
       billing: simulatedSnapshot(260),
-      overflowBilling: overflowConfigured(45),
+      overflowBilling: overflowConfigured(40),
     });
 
     assert.equal(decision.nextTierId, PAUSE_ID);
@@ -364,10 +364,21 @@ describe("deterministic 3-tier failover state machine", () => {
     );
   });
 
-  test("transitions Ubicloud overflow -> Pause when overflow spend reaches $45 trip", () => {
+  test("stays on Ubicloud overflow at $39.99 and transitions to Pause when overflow spend reaches $40 trip", () => {
+    const belowTrip = evaluate(TIER_1_ID, {
+      billing: simulatedSnapshot(265),
+      overflowBilling: overflowConfigured(39.99),
+    });
+
+    assert.equal(belowTrip.nextTierId, TIER_1_ID);
+    assert.equal(belowTrip.changed, false);
+    assert.equal(belowTrip.reason, TRANSITION_REASONS.STEADY);
+    assert.deepEqual(belowTrip.patches, []);
+    assert.deepEqual(belowTrip.alerts, []);
+
     const decision = evaluate(TIER_1_ID, {
       billing: simulatedSnapshot(265),
-      overflowBilling: overflowConfigured(45),
+      overflowBilling: overflowConfigured(40),
     });
 
     assert.equal(decision.nextTierId, PAUSE_ID);
@@ -561,14 +572,14 @@ describe("deterministic 3-tier failover state machine", () => {
     assert.equal(decision.alerts[0]?.severity, ALERT_SEVERITIES.CRITICAL);
   });
 
-  test("still trips Tier 1 overflow to pause at $45 during a GitHub primary billing API outage", () => {
+  test("still trips Tier 1 overflow to pause at $40 during a GitHub primary billing API outage", () => {
     const decision = evaluate(TIER_1_ID, {
       billing: {
         ok: false,
         errorCode: "http-503",
         errorMessage: "Service Unavailable",
       },
-      overflowBilling: overflowConfigured(45),
+      overflowBilling: overflowConfigured(40),
     });
 
     assert.equal(decision.nextTierId, PAUSE_ID);
@@ -770,7 +781,7 @@ describe("CLI orchestration, fail-closed guards, and summary rendering", () => {
     const exitCode = await main({
       DRY_RUN: "true",
       SIMULATED_SPEND: "255",
-      SIMULATED_OVERFLOW_SPEND: "46",
+      SIMULATED_OVERFLOW_SPEND: "41",
       UTC_NOW: MID_MONTH_UTC.toISOString(),
       GITHUB_OUTPUT: outputFile,
       GITHUB_STEP_SUMMARY: summaryFile,
@@ -780,9 +791,9 @@ describe("CLI orchestration, fail-closed guards, and summary rendering", () => {
     const outputText = fs.readFileSync(outputFile, "utf8");
     const summaryText = fs.readFileSync(summaryFile, "utf8");
     assert.match(outputText, /^next-tier=pause$/mu);
-    assert.match(outputText, /^overflow-spend-usd=46$/mu);
+    assert.match(outputText, /^overflow-spend-usd=41$/mu);
     assert.match(summaryText, /CI Budget Failover Evaluation/u);
-    assert.match(summaryText, /Overflow Spend.*\$46\.00/u);
+    assert.match(summaryText, /Overflow Spend.*\$41\.00/u);
 
     const formatted = renderFailoverStepSummary({
       decision: evaluate(TIER_0_ID, {

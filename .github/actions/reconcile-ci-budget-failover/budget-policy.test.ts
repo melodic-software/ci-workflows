@@ -63,6 +63,8 @@ describe("budget failover policy invariants", () => {
         tier.monthlyBudgetCapUsd > 0 && tier.monthlyBudgetCapUsd <= MAX_OVERFLOW_BUDGET_CAP_USD,
       );
       assert.ok(tier.tripUsd > 0 && tier.tripUsd < tier.monthlyBudgetCapUsd);
+      assert.equal(tier.monthlyBudgetCapUsd, 50);
+      assert.equal(tier.tripUsd, 40);
       assert.equal(tier.providerHardCutoffRequired, true);
       assert.equal(tier.meterAdapter, "ubicloud-invoice");
       assert.equal(tier.trustBoundary, "soc2-ephemeral-vm-spillover");
@@ -96,7 +98,7 @@ describe("budget failover policy invariants", () => {
       kind: "capped-overflow",
       meterAdapter: "ubicloud-invoice",
       monthlyBudgetCapUsd: 50,
-      tripUsd: 45,
+      tripUsd: 40,
       providerHardCutoffRequired: true,
       trustBoundary: "soc2-ephemeral-vm-spillover",
       roleTargets: {
