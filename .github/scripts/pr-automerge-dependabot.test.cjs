@@ -1,20 +1,35 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
+
+const {
+  BASE,
+  DEPENDABOT_ID,
+  HEAD,
+  NAMES_STANDARDS,
+  assertSkipped,
+  dependabotCommit,
+  update,
+  updatesBody,
+} = require("./pr-automerge-dependabot-fixtures.cjs");
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const actionDir = path.join(__dirname, "..", "actions", "automerge-dependabot");
 const {
   DEFAULT_PUBLISHER_ALLOWLIST,
   SOURCE_CONTROL_PATH,
+  STANDARDS_POLICY_PATH,
   gateFailure,
+  readStandardsPolicy,
   resolvePolicyInputs,
   runEvent,
+  standardsNamed,
 } = require(path.join(actionDir, "gate.cjs"));
 const SYNCED_COPY_PATH = ".github/standards/dependabot-policy/policy.json";
-const NAMES_STANDARDS = "standards_repository: melodic-software/standards\n";
 const workflowPath = path.join(__dirname, "..", "workflows", "pr-automerge-dependabot.yml");
 const workflowLines = fs.readFileSync(workflowPath, "utf8").split(/\r?\n/u);
 const gateStepIndex = workflowLines.findIndex((line) =>
@@ -37,38 +52,9 @@ const stepInput = (name) =>
 const actionEnv = (name) =>
   keyValue(actionLines, name, `${name} must be set on the composite's step`);
 
-const DEPENDABOT_ID = 49699333;
-const HEAD = "a".repeat(40);
-const BASE = "b".repeat(40);
-
-const WEB_FLOW_ID = 19864447;
-const dependabotCommit = (sha = HEAD) => ({
-  sha,
-  author: { id: DEPENDABOT_ID },
-  committer: { id: WEB_FLOW_ID },
-  commit: { verification: { verified: true, reason: "valid" } },
-});
 const foreignHead = { ...dependabotCommit(), author: { id: 12345 } };
+const commitVerifiedAs = (verification) => ({ ...dependabotCommit(), commit: { verification } });
 const NARROWED_ALLOWLIST = '["actions/*","github/*"]';
-
-const update = (
-  dependencyName,
-  updateType,
-  packageEcosystem = "github_actions",
-  versions = {},
-) => ({
-  dependencyName,
-  updateType,
-  packageEcosystem,
-  prevVersion: "1.0.0",
-  newVersion: "1.0.1",
-  ...versions,
-});
-
-const updatesBody = (updates) =>
-  updates
-    .map((u) => `Updates \`${u?.dependencyName}\` from ${u?.prevVersion} to ${u?.newVersion}`)
-    .join("\n");
 
 async function runGate({
   armError = null,
@@ -177,12 +163,6 @@ async function runGate({
     policyReads,
     standardsReads,
   };
-}
-
-function assertSkipped(result, reason) {
-  assert.equal(result.armCalls.length, 0);
-  assert.equal(result.notices.length, 1);
-  assert.match(result.notices[0], reason);
 }
 
 test("the default publisher-allowlist is empty so standards policy.json trustTiers is SSOT", () => {
@@ -577,108 +557,83 @@ test("a grouped vendor minor across every publisher is armed", async () => {
   assert.equal(armCalls.length, 1);
 });
 
-test("a vendor major is skipped", async () => {
-  assertSkipped(
-    await runGate({
-      updates: [update("actions/checkout", "version-update:semver-major")],
-    }),
+for (const [label, options, reason] of [
+  [
+    "a vendor major",
+    { updates: [update("actions/checkout", "version-update:semver-major")] },
     /actions\/checkout is not a patch or minor update/u,
-  );
-});
-
-test("a vendor update with no computable update type is skipped", async () => {
-  assertSkipped(
-    await runGate({ updates: [update("actions/checkout", undefined)] }),
+  ],
+  [
+    "a vendor update with no computable update type",
+    { updates: [update("actions/checkout", undefined)] },
     /not a patch or minor update/u,
-  );
-});
-
-test("a community patch is skipped", async () => {
-  assertSkipped(
-    await runGate({
-      updates: [update("docker/login-action", "version-update:semver-patch")],
-    }),
+  ],
+  [
+    "a community patch",
+    { updates: [update("docker/login-action", "version-update:semver-patch")] },
     /docker\/login-action is not an allowlisted publisher/u,
-  );
-});
-
-test("a publisher whose name only contains an allowlisted owner is skipped", async () => {
-  assertSkipped(
-    await runGate({
-      updates: [update("evil-actions/checkout", "version-update:semver-patch")],
-    }),
+  ],
+  [
+    "a publisher whose name only contains an allowlisted owner",
+    { updates: [update("evil-actions/checkout", "version-update:semver-patch")] },
     /evil-actions\/checkout is not an allowlisted publisher/u,
-  );
-});
-
-test("a mixed vendor and community group is skipped", async () => {
-  assertSkipped(
-    await runGate({
+  ],
+  [
+    "a mixed vendor and community group",
+    {
       updates: [
         update("actions/checkout", "version-update:semver-patch"),
         update("docker/build-push-action", "version-update:semver-patch"),
       ],
-    }),
+    },
     /docker\/build-push-action is not an allowlisted publisher/u,
-  );
-});
-
-test("a vendor group with one major bump is skipped", async () => {
-  assertSkipped(
-    await runGate({
+  ],
+  [
+    "a vendor group with one major bump",
+    {
       updates: [
         update("actions/checkout", "version-update:semver-patch"),
         update("actions/upload-artifact", "version-update:semver-major"),
       ],
-    }),
+    },
     /actions\/upload-artifact is not a patch or minor update/u,
-  );
-});
-
-test("a non-Dependabot author is skipped", async () => {
-  assertSkipped(await runGate({ authorId: 12345 }), /the PR author is not Dependabot/u);
-});
-
-test("an event sent by anyone but Dependabot is skipped", async () => {
-  assertSkipped(await runGate({ senderId: 12345 }), /this event was not sent by Dependabot/u);
-});
-
-test("a foreign head commit is skipped", async () => {
-  assertSkipped(
-    await runGate({ commits: [dependabotCommit("b".repeat(40)), foreignHead] }),
+  ],
+  ["a non-Dependabot author", { authorId: 12345 }, /the PR author is not Dependabot/u],
+  [
+    "an event sent by anyone but Dependabot",
+    { senderId: 12345 },
+    /this event was not sent by Dependabot/u,
+  ],
+  [
+    "a foreign head commit",
+    { commits: [dependabotCommit("b".repeat(40)), foreignHead] },
     new RegExp(`commit ${HEAD} is not a verified Dependabot commit`, "u"),
-  );
-});
-
-test("a forged Dependabot author with the pusher's own signature is skipped", async () => {
-  const forged = { ...dependabotCommit(), committer: { id: 12345 } };
-  assertSkipped(await runGate({ commits: [forged] }), /is not a verified Dependabot commit/u);
-});
-
-test("an unsigned commit claiming Dependabot authorship is skipped", async () => {
-  const unsigned = {
-    ...dependabotCommit(),
-    commit: { verification: { verified: false, reason: "unsigned" } },
-  };
-  assertSkipped(await runGate({ commits: [unsigned] }), /is not a verified Dependabot commit/u);
-});
-
-test("a verified commit whose reason is not valid is skipped", async () => {
-  const odd = {
-    ...dependabotCommit(),
-    commit: { verification: { verified: true, reason: "unknown_key" } },
-  };
-  assertSkipped(await runGate({ commits: [odd] }), /is not a verified Dependabot commit/u);
-});
-
-test("a publisher spelled in another case stays rejected", async () => {
-  assertSkipped(
-    await runGate({
-      updates: [update("Actions/checkout", "version-update:semver-patch")],
-    }),
+  ],
+  [
+    "a forged Dependabot author with the pusher's own signature",
+    { commits: [{ ...dependabotCommit(), committer: { id: 12345 } }] },
+    /is not a verified Dependabot commit/u,
+  ],
+  [
+    "an unsigned commit claiming Dependabot authorship",
+    { commits: [commitVerifiedAs({ verified: false, reason: "unsigned" })] },
+    /is not a verified Dependabot commit/u,
+  ],
+  [
+    "a verified commit whose reason is not valid",
+    { commits: [commitVerifiedAs({ verified: true, reason: "unknown_key" })] },
+    /is not a verified Dependabot commit/u,
+  ],
+  [
+    "a publisher spelled in another case",
+    { updates: [update("Actions/checkout", "version-update:semver-patch")] },
     /Actions\/checkout is not an allowlisted publisher/u,
-  );
-});
+  ],
+]) {
+  test(`${label} is skipped`, async () => {
+    assertSkipped(await runGate(options), reason);
+  });
+}
 
 test("empty metadata is skipped", async () => {
   assertSkipped(await runGate({ metadataJson: "" }), /the Dependabot metadata is not valid JSON/u);
@@ -1021,71 +976,51 @@ test("any other arm failure still fails the job", async () => {
 });
 
 test("the standards read checks out the resolved commit and fails closed without it", () => {
-  const { execFileSync } = require("node:child_process");
-  const os = require("node:os");
-  const { STANDARDS_POLICY_PATH, readStandardsPolicy } = require(path.join(actionDir, "gate.cjs"));
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "gate-standards-"));
-  try {
-    const standards = path.join(root, "standards");
-    const git = (...args) => execFileSync("git", ["-C", standards, ...args]);
-    fs.mkdirSync(path.join(standards, path.dirname(STANDARDS_POLICY_PATH)), {
-      recursive: true,
-    });
-    fs.writeFileSync(path.join(standards, STANDARDS_POLICY_PATH), policyText());
-    git("-c", "init.defaultBranch=main", "init", "-q");
-    git("config", "uploadpack.allowAnySHA1InWant", "true");
-    git("add", ".");
-    git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "s");
-    fs.mkdirSync(path.join(root, "temp"));
-    const env = {
-      PATH: process.env.PATH,
-      RUNNER_TEMP: path.join(root, "temp"),
-      STANDARDS_REF: "main",
-      STANDARDS_URL: `file://${standards}`,
-    };
-    assert.equal(readStandardsPolicy(env).text, policyText());
-    const missing = readStandardsPolicy({ ...env, STANDARDS_REF: "absent" });
-    assert.equal(missing.text, undefined);
-    assert.match(missing.failure, /could not be read/u);
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
+  const root = makeTemporaryDirectory("gate-standards-");
+  const standards = path.join(root, "standards");
+  const git = (...args) => execFileSync("git", ["-C", standards, ...args]);
+  fs.mkdirSync(path.join(standards, path.dirname(STANDARDS_POLICY_PATH)), { recursive: true });
+  fs.writeFileSync(path.join(standards, STANDARDS_POLICY_PATH), policyText());
+  git("-c", "init.defaultBranch=main", "init", "-q");
+  git("config", "uploadpack.allowAnySHA1InWant", "true");
+  git("add", ".");
+  git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "s");
+  fs.mkdirSync(path.join(root, "temp"));
+  const env = {
+    PATH: process.env.PATH,
+    RUNNER_TEMP: path.join(root, "temp"),
+    STANDARDS_REF: "main",
+    STANDARDS_URL: `file://${standards}`,
+  };
+  assert.equal(readStandardsPolicy(env).text, policyText());
+  const missing = readStandardsPolicy({ ...env, STANDARDS_REF: "absent" });
+  assert.equal(missing.text, undefined);
+  assert.match(missing.failure, /could not be read/u);
 });
 
 test("an unreadable standards repository fails the event path closed, a synced copy at the base notwithstanding", async () => {
-  const os = require("node:os");
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "gate-unreadable-"));
-  try {
-    fs.mkdirSync(path.join(root, "temp"));
-    for (const standardsEnv of [
-      { STANDARDS_URL: `file://${path.join(root, "absent")}` },
-      { STANDARDS_REF: "bad..ref" },
-    ]) {
-      const result = await runGate({
-        autoMerge: { enabled_by: {} },
-        baseSyncedCopy: policyText(),
-        standardsEnv: {
-          PATH: process.env.PATH,
-          RUNNER_TEMP: path.join(root, "temp"),
-          STANDARDS_REF: "main",
-          STANDARDS_URL: `file://${path.join(root, "absent")}`,
-          ...standardsEnv,
-        },
-      });
-      assert.equal(result.armCalls.length, 0);
-      assert.match(
-        result.notices[0],
-        /the standards components\/dependabot-policy\/policy\.json could not be read/u,
-      );
-      assert.equal(result.disarmCalls.length, 1);
-    }
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+  const root = makeTemporaryDirectory("gate-unreadable-");
+  for (const standardsRef of ["main", "bad..ref"]) {
+    const result = await runGate({
+      autoMerge: { enabled_by: {} },
+      baseSyncedCopy: policyText(),
+      standardsEnv: {
+        PATH: process.env.PATH,
+        RUNNER_TEMP: root,
+        STANDARDS_REF: standardsRef,
+        STANDARDS_URL: `file://${path.join(root, "absent")}`,
+      },
+    });
+    assert.equal(result.armCalls.length, 0);
+    assert.match(
+      result.notices[0],
+      /the standards components\/dependabot-policy\/policy\.json could not be read/u,
+    );
+    assert.equal(result.disarmCalls.length, 1);
   }
 });
 
 test("standardsNamed accepts only the standards repository download-standards reads", () => {
-  const { standardsNamed } = require(path.join(actionDir, "gate.cjs"));
   for (const named of [
     NAMES_STANDARDS,
     'standards_repository: "Melodic-Software/standards" # org layer\n',

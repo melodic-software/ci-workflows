@@ -174,16 +174,19 @@ const forgedCommit = () => ({
 
 const success = { id: 2, status: "completed", conclusion: "success" };
 
-const DEFAULT_TIER_POLICY = JSON.stringify({
-  autoMerge: {
-    publishers: {
-      "actions/*": { tier: "auto" },
-      "github/*": { tier: "auto" },
-      "anthropics/*": { tier: "auto" },
+const tierPolicy = ({ publishers, ecosystems = ["github-actions"], fastTrack }) =>
+  JSON.stringify({
+    fastTrack,
+    autoMerge: {
+      publishers: Object.fromEntries(publishers.map((glob) => [glob, { tier: "auto" }])),
+      ecosystems,
+      reviewOnly: [],
     },
-    ecosystems: ["github-actions", "npm", "pip", "uv", "nuget"],
-    reviewOnly: [],
-  },
+  });
+
+const DEFAULT_TIER_POLICY = tierPolicy({
+  publishers: ["actions/*", "github/*", "anthropics/*"],
+  ecosystems: ["github-actions", "npm", "pip", "uv", "nuget"],
 });
 
 async function runWithFakes({
@@ -308,15 +311,7 @@ function assertOnlyDisarmed(appCalls) {
 
 test("standards' policy sets the publishers the queue arms", async () => {
   const { counts, notices, standardsReads } = await runWithFakes({
-    standardsPolicy: {
-      text: JSON.stringify({
-        autoMerge: {
-          publishers: { "github/*": { tier: "auto" } },
-          ecosystems: ["github-actions"],
-          reviewOnly: [],
-        },
-      }),
-    },
+    standardsPolicy: { text: tierPolicy({ publishers: ["github/*"] }) },
   });
   assert.equal(standardsReads.length, 1);
   assert.deepEqual(counts, { queued: 0, skipped: 1, failed: 0 });
@@ -326,13 +321,7 @@ test("standards' policy sets the publishers the queue arms", async () => {
 test("a leftover synced copy is ignored in favor of standards' policy", async () => {
   const { counts, notices, standardsReads } = await runWithFakes({
     syncedCopy: DEFAULT_TIER_POLICY,
-    policy: JSON.stringify({
-      autoMerge: {
-        publishers: { "github/*": { tier: "auto" } },
-        ecosystems: ["github-actions"],
-        reviewOnly: [],
-      },
-    }),
+    policy: tierPolicy({ publishers: ["github/*"] }),
   });
   assert.equal(standardsReads.length, 1);
   assert.deepEqual(counts, { queued: 0, skipped: 1, failed: 0 });
@@ -448,15 +437,7 @@ const ownPull = dependabotPull(10, {
     ref: "dependabot/github_actions/melodic-software/ci-workflows/dot-github/actions/psscriptanalyzer-0.74.0",
   },
 });
-const ownPolicy = (fastTrack) =>
-  JSON.stringify({
-    fastTrack,
-    autoMerge: {
-      publishers: { "actions/*": { tier: "auto" } },
-      ecosystems: ["github-actions"],
-      reviewOnly: [],
-    },
-  });
+const ownPolicy = (fastTrack) => tierPolicy({ publishers: ["actions/*"], fastTrack });
 
 test("an own action's minor below 1.0 is queued when the standards policy lists it in fastTrack.own", async () => {
   const { counts, notices } = await runWithFakes({

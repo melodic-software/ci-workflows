@@ -42,6 +42,16 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
     },
   };
 
+  const evaluate = ({ routes, onRequest, ...options }) =>
+    evaluateTrigger({
+      repository: "acme/repo",
+      list,
+      runId: RUN_ID,
+      runAttempt: "1",
+      github: createFakeGitHub({ ...pullRoutes, ...routes }, { GitHubError, onRequest }),
+      ...options,
+    });
+
   const goodPrEvent = {
     sender: { id: ACTORS.human.id },
     repository: { default_branch: "main" },
@@ -52,22 +62,14 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
       base: { ref: "main", sha: SHA_MAIN },
     },
   };
-  const okPr = await evaluateTrigger({
-    eventName: "pull_request",
-    event: goodPrEvent,
-    repository: "acme/repo",
-    list,
-    runId: RUN_ID,
-    runAttempt: "1",
-    github: createFakeGitHub(pullRoutes, { GitHubError }),
-  });
+  const okPr = await evaluate({ eventName: "pull_request", event: goodPrEvent });
   assert.equal(okPr.proceed, "true");
   assert.equal(okPr["pr-number"], "42");
   assert.equal(okPr["head-sha"], SHA_PR);
 
   await assert.rejects(
     () =>
-      evaluateTrigger({
+      evaluate({
         eventName: "pull_request",
         event: {
           ...goodPrEvent,
@@ -80,16 +82,11 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
             },
           },
         },
-        repository: "acme/repo",
-        list,
-        runId: RUN_ID,
-        runAttempt: "1",
-        github: createFakeGitHub(pullRoutes, { GitHubError }),
       }),
     (e) => e.reason === "fork",
   );
 
-  const gqlFallback = await evaluateTrigger({
+  const gqlFallback = await evaluate({
     eventName: "workflow_run",
     event: {
       sender: { id: ACTORS.human.id },
@@ -101,49 +98,41 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
         triggering_actor: { id: ACTORS.human.id },
       },
     },
-    repository: "acme/repo",
-    list,
-    runId: RUN_ID,
-    runAttempt: "1",
-    github: createFakeGitHub(
-      {
-        ...pullRoutes,
-        [`GET /repos/acme/repo/commits/${SHA_PR}/pulls?per_page=100&page=1`]: () => {
-          throw new GitHubError(500, "rest fail");
-        },
-        "POST /graphql": {
-          data: {
-            repository: {
-              object: {
-                associatedPullRequests: {
-                  pageInfo: { hasNextPage: false },
-                  nodes: [
-                    {
-                      number: 51,
-                      state: "OPEN",
-                      isDraft: false,
-                      mergedAt: null,
-                      headRefName: "feat/gql",
-                      headRefOid: SHA_PR,
-                      baseRefName: "main",
-                      baseRefOid: SHA_MAIN,
-                      headRepository: { nameWithOwner: "acme/repo" },
-                      author: {
-                        __typename: "User",
-                        login: "owner-user",
-                        databaseId: ACTORS.human.id,
-                      },
-                      labels: { pageInfo: { hasNextPage: false }, nodes: [] },
+    routes: {
+      [`GET /repos/acme/repo/commits/${SHA_PR}/pulls?per_page=100&page=1`]: () => {
+        throw new GitHubError(500, "rest fail");
+      },
+      "POST /graphql": {
+        data: {
+          repository: {
+            object: {
+              associatedPullRequests: {
+                pageInfo: { hasNextPage: false },
+                nodes: [
+                  {
+                    number: 51,
+                    state: "OPEN",
+                    isDraft: false,
+                    mergedAt: null,
+                    headRefName: "feat/gql",
+                    headRefOid: SHA_PR,
+                    baseRefName: "main",
+                    baseRefOid: SHA_MAIN,
+                    headRepository: { nameWithOwner: "acme/repo" },
+                    author: {
+                      __typename: "User",
+                      login: "owner-user",
+                      databaseId: ACTORS.human.id,
                     },
-                  ],
-                },
+                    labels: { pageInfo: { hasNextPage: false }, nodes: [] },
+                  },
+                ],
               },
             },
           },
         },
       },
-      { GitHubError },
-    ),
+    },
   });
   assert.equal(gqlFallback.proceed, "true");
   assert.equal(gqlFallback["pr-number"], "51");
@@ -151,31 +140,21 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
   const headLagRequested = [];
   await assert.rejects(
     () =>
-      evaluateTrigger({
+      evaluate({
         eventName: "workflow_dispatch",
         event: {
           sender: { id: ACTORS.human.id },
           repository: { default_branch: "main" },
         },
         prNumber: "42",
-        repository: "acme/repo",
-        list,
-        runId: RUN_ID,
-        runAttempt: "1",
         sleep: async () => {},
-        github: createFakeGitHub(
-          {
-            ...pullRoutes,
-            "GET /repos/acme/repo/pulls/42": goodPrEvent.pull_request,
-            "GET /repos/acme/repo/git/ref/heads/feat/x": {
-              object: { sha: SHA_MAIN },
-            },
+        routes: {
+          "GET /repos/acme/repo/pulls/42": goodPrEvent.pull_request,
+          "GET /repos/acme/repo/git/ref/heads/feat/x": {
+            object: { sha: SHA_MAIN },
           },
-          {
-            GitHubError,
-            onRequest: ({ method, apiPath }) => headLagRequested.push(`${method} ${apiPath}`),
-          },
-        ),
+        },
+        onRequest: ({ method, apiPath }) => headLagRequested.push(`${method} ${apiPath}`),
       }),
     (e) => e.reason === "head-lag",
   );
