@@ -10,7 +10,10 @@ description: >-
   the fallback line is staged and the policy leaves those files out. For a
   repository that uses the standards of `melodic-software/standards`, the step
   downloads `main` of that repository for the organization defaults, and fails
-  if the download fails or the defaults file is missing or empty.
+  if the download fails or the defaults file is missing or empty. The prompts of
+  code-review, security-review and merge-risk-classifier are staged beside these
+  files, each composed from its base prompt and `docs/review/<stage>.md` of the
+  default branch tip. The step fails when that file cannot be used or read.
 
 inputs:
   config-path:
@@ -20,11 +23,14 @@ inputs:
     description: PR head commit SHA; a base equal to it is never trusted.
     required: true
   stage-owner-threat-model:
-    description: "`true` to stage the owner threat model, `policy-context.md`, `org-review.md`, and the glossaries after partitioning."
+    description: "`true` to stage the owner threat model, `policy-context.md`, the review prompts, `org-review.md`, and the glossaries after partitioning."
     default: 'true'
   owner-threat-model-prefetched:
     description: "`true` when the default branch tip was already prefetched into origin/<default-branch>."
     default: 'false'
+  prompt-files:
+    description: JSON object with the configured base prompt path of each stage whose prompt is composed here. Required when `stage-owner-threat-model` is `true`.
+    default: '{}'
 
 outputs:
   partition-count:
@@ -70,6 +76,21 @@ runs:
       with:
         runner: bash
         script: stage-workflow-payload:owner-threat-model
+
+    - name: Stage review prompts
+      if: ${{ inputs.stage-owner-threat-model == 'true' }}
+      uses: $/.github/actions/run-automation-script
+      env:
+        PROMPT_FILES: ${{ inputs.prompt-files }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        OWNER_THREAT_MODEL_PREFETCHED: ${{ inputs.owner-threat-model-prefetched }}
+        CONTEXT_DIR: ${{ runner.temp }}/pr-context
+        PARTITIONS_OUT_DIR: ${{ runner.temp }}/pr-partitions
+        GH_TOKEN: ${{ github.token }}
+        GITHUB_SERVER_URL: ${{ github.server_url }}
+      with:
+        runner: bash
+        script: stage-workflow-payload:review-prompts
 
     - name: Stage review criteria
       if: ${{ inputs.stage-owner-threat-model == 'true' }}

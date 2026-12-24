@@ -105,6 +105,24 @@ test("validatePrompts rejects BiDi Unicode characters and byte-budget overflows"
   assertRejected(overBudget, "exceeds budget");
 });
 
+test("validatePrompts rejects sections that are malformed or not in the prompt", () => {
+  const promptContent = "Taste the soup. Return JSON.\n";
+  const validate = (sections: unknown) =>
+    validateFixture({ promptContent, manifestOverrides: { sections } });
+  const focus = { id: "focus", start: "Taste", end: "soup. " };
+  const valid = validate([focus]);
+  assert.equal(valid.ok, true, valid.errors.join("\n"));
+  for (const [sections, problem] of [
+    ["focus", "must be an array"],
+    [[null], "id in kebab case"],
+    [[{ ...focus, id: "Focus" }], "id in kebab case"],
+    [[{ ...focus, end: "" }], "its start and its end"],
+    [[{ ...focus, start: "Smell" }], 'Section "focus" of the base prompt cannot be found'],
+  ] as const) {
+    assertRejected(validate(sections), problem);
+  }
+});
+
 test("validatePrompts rejects an outputSchema that Ajv strict mode refuses", () => {
   const cases: readonly (readonly [string, object, RegExp])[] = [
     [

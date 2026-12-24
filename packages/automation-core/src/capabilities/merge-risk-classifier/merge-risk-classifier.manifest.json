@@ -7,5 +7,10 @@
   "allowedEffects": ["read-only"],
   "outputSchema": "packages/automation-core/src/capabilities/merge-risk-classifier/merge-risk-classifier.schema.json",
   "maxBytes": 2816,
-  "requireRunProvenEvidence": false
+  "requireRunProvenEvidence": false,
+  "sections": [
+    { "id": "risk", "start": ": Real credential/secret", "end": "`iac`, or `runner`." },
+    { "id": "architecture", "start": ": Structural boundary", "end": "coupling change." },
+    { "id": "decisions", "start": ": Upfront or midstream", "end": "owner judgment." }
+  ]
 }

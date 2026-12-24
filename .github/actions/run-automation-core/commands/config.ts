@@ -9,6 +9,8 @@ import {
   resolveEffectiveSwitches,
   resolveSemanticClassifierConfig,
   resolveTierForAdapter,
+  SECTIONED_PROMPT_STAGES,
+  stagedPromptPath,
 } from "#automation-core/config";
 import { renderStageStepSummary } from "#automation-core/presentation";
 import { EFFORT_LEVELS } from "#automation-core/types";
@@ -20,6 +22,7 @@ import {
   loadWorkspaceConfig,
   MODEL_BY_LEVEL,
   readOptionalPayload,
+  requireStagedFile,
   resolvePromptOrSchemaFile,
 } from "./shared.ts";
 
@@ -175,12 +178,19 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
   };
 }
 
+function resolveStagePrompt(ctx: CommandExecutionContext): string {
+  const stage = SECTIONED_PROMPT_STAGES.find((name) => name === ctx.stage);
+  return stage !== undefined && ctx.promptFile === stagedPromptPath(stage)
+    ? requireStagedFile(ctx.workspaceDir, ctx.promptFile)
+    : resolvePromptOrSchemaFile(ctx, ctx.promptFile);
+}
+
 function handleResolvePrompt(ctx: CommandExecutionContext): CommandResult {
   const { promptFile, jsonSchemaFile } = ctx;
   if (!promptFile) {
     throw new Error("resolve-prompt requires prompt-file");
   }
-  const resolvedPrompt = resolvePromptOrSchemaFile(ctx, promptFile);
+  const resolvedPrompt = resolveStagePrompt(ctx);
   const resolvedSchema = jsonSchemaFile ? resolvePromptOrSchemaFile(ctx, jsonSchemaFile) : "";
   return {
     outputs: {

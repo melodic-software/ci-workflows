@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { stagedPromptPath } from "#automation-core/config";
 import { calculateBackoffMs } from "#automation-core/runtime";
 import { gradeRun, partitionFindings } from "./grade.mjs";
 import { findOutsideReads } from "./invoke.mjs";
@@ -159,7 +160,10 @@ class LaneRun {
     }
     const step = `partition-${partitionId}`;
     const result = await this.invoke(run, step, {
-      settings: laneSettings(lane, run.caseDef.repo),
+      settings: {
+        ...laneSettings(lane, run.caseDef.repo),
+        promptPath: path.join(workingDir, stagedPromptPath(lane)),
+      },
       partition: { workingDir },
     });
     const outsideReads = findOutsideReads(result.transcriptPath, workingDir);

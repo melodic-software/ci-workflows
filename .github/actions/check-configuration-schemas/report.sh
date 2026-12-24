@@ -11,4 +11,5 @@ report "${AUTOMATION_CONFIG:-}" automation.json 'ci-workflows schemas/v1/automat
 report "${AUTOMATION_CONFIG_LOAD:-}" automation.json 'the rules of the loader that the automation lanes use'
 report "${DEPENDABOT_CONFIG:-}" .github/dependabot.yml "the vendor.dependabot schema of check-jsonschema"
 report "${WORKFLOWS:-}" .github/workflows "the vendor.github-workflows schema of check-jsonschema"
+report "${REVIEW_PROMPTS:-}" docs/review 'the format of review prompt overrides in docs/automation-policy.md of ci-workflows'
 exit 1

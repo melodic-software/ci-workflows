@@ -14,6 +14,7 @@ const CHECKS = [
   "automation-config-schema",
   "dependabot-config-schema",
   "workflow-schemas",
+  "review-prompt-overrides",
   "comment-lint",
   "typos",
   "gitleaks",

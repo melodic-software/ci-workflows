@@ -78,7 +78,7 @@ const AUTH_MODE_SPEC = {
   notAFix: ENTRY_IN_USE,
 };
 
-export function readStringMap(
+function readStringMap(
   raw: unknown,
   fallback: Readonly<Record<string, string>>,
   path: string,

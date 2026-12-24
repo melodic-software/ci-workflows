@@ -8,6 +8,7 @@ const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 const { deflateRawSync } = require("node:zlib");
 
+const { writeStagedPrompts } = require("./review-file-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -169,6 +170,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
 
   const ctxDir1 = path.join(tmp, "ctx-r1");
   fs.mkdirSync(ctxDir1, { recursive: true });
+  writeStagedPrompts(ctxDir1);
   const hashP1 = "1".repeat(64);
   const hashP2 = "2".repeat(64);
   const summaryR1 = {
@@ -293,6 +295,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
   fs.mkdirSync(path.join(partDir2, "01"), { recursive: true });
   fs.mkdirSync(path.join(partDir2, "02"), { recursive: true });
   fs.mkdirSync(ctxDir2, { recursive: true });
+  writeStagedPrompts(ctxDir2);
   fs.writeFileSync(path.join(ctxDir2, "owner-threat-model.md"), "Owner threat model\n");
   for (const dir of [ctxDir2, partDir2]) {
     fs.writeFileSync(path.join(dir, "org-review.md"), "Criteria\n");
@@ -598,16 +601,14 @@ test("zero-trust review workflows enforce cache-mode: none and never use actions
   }
 });
 
-test("resolveIncrementalReviewState binds policy_digest to resolved stage configs, overrides, selected prompt content, and the staged policy files", async () => {
+test("resolveIncrementalReviewState binds policy_digest to resolved stage configs, overrides, the staged prompts, and the staged policy files", async () => {
   const { resolveIncrementalReviewState } = await loadEsm(
     ".github/scripts/automation-pr-review-state.mjs",
   );
   const tmp = makeTemporaryDirectory("inc-policy-binding-");
   const contextDir = path.join(tmp, "context");
-  const customPromptRel = "prompts/custom-code-review.md";
   fs.mkdirSync(contextDir, { recursive: true });
-  fs.mkdirSync(path.join(tmp, "prompts"), { recursive: true });
-  fs.writeFileSync(path.join(tmp, customPromptRel), "Review prompt v1\n", "utf8");
+  writeStagedPrompts(contextDir);
   fs.writeFileSync(
     path.join(contextDir, "partition-summary.json"),
     JSON.stringify({ tier: 1, partitions: [] }),
@@ -643,7 +644,7 @@ test("resolveIncrementalReviewState binds policy_digest to resolved stage config
           model: "claude-opus-5-5",
           effort: "high",
           maxTurns: 25,
-          prompt: customPromptRel,
+          prompt: "",
         }),
         SEC_STAGE_CONFIG: JSON.stringify({
           model: "claude-opus-5-5",
@@ -664,20 +665,21 @@ test("resolveIncrementalReviewState binds policy_digest to resolved stage config
       model: "claude-sonnet-5-5",
       effort: "high",
       maxTurns: 25,
-      prompt: customPromptRel,
+      prompt: "",
     }),
   });
   const changedOverride = await runDigest({ OVERRIDE_EFFORT: "xhigh" });
-  fs.writeFileSync(
-    path.join(tmp, customPromptRel),
-    "Review prompt v2 with stricter rule\n",
-    "utf8",
-  );
-  const changedPromptBody = await runDigest();
 
   assert.notEqual(baseline, changedModel);
   assert.notEqual(baseline, changedOverride);
-  assert.notEqual(baseline, changedPromptBody);
+  for (const stage of ["code-review", "security-review"]) {
+    const file = path.join(contextDir, `review-prompt-${stage}.md`);
+    fs.writeFileSync(file, "Review prompt v2 with stricter rule\n");
+    assert.notEqual(await runDigest(), baseline, `the ${stage} prompt must change policy_digest`);
+    fs.rmSync(file);
+    await assert.rejects(runDigest(), /ENOENT/u, `a missing ${stage} prompt must stop the job`);
+    writeStagedPrompts(contextDir);
+  }
 
   for (const file of ["owner-threat-model.md", "policy-context.md", "org-review.md"]) {
     const unstaged = await runDigest();
@@ -711,6 +713,7 @@ test("resolveIncrementalReviewState warns loudly and fails closed on HTTP 403 mi
   const tmp = makeTemporaryDirectory("inc-403-warning-");
   const contextDir = path.join(tmp, "context");
   fs.mkdirSync(contextDir, { recursive: true });
+  writeStagedPrompts(contextDir);
   fs.writeFileSync(
     path.join(contextDir, "partition-summary.json"),
     JSON.stringify({ tier: 1, partitions: [] }),
@@ -814,6 +817,7 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
 
   async function resolve({ state, ciWorkflowsSha }) {
     const contextDir = fs.mkdtempSync(path.join(tmp, "ctx-"));
+    writeStagedPrompts(contextDir);
     fs.writeFileSync(
       path.join(contextDir, "partition-summary.json"),
       JSON.stringify({ tier: 1, partitions: [partition] }),

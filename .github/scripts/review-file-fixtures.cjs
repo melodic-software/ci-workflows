@@ -73,4 +73,10 @@ async function reviewFileOf(
   return fs.readFileSync(file, "utf8");
 }
 
-module.exports = { reviewFileOf };
+function writeStagedPrompts(contextDir, text = "Review prompt v1\n") {
+  for (const stage of ["code-review", "security-review"]) {
+    fs.writeFileSync(path.join(contextDir, `review-prompt-${stage}.md`), text);
+  }
+}
+
+module.exports = { reviewFileOf, writeStagedPrompts };

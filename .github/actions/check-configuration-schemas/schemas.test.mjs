@@ -229,14 +229,104 @@ test("the validator, which prints refused values, starts only after the loader a
   assert.doesNotMatch(log, /pasted-token-value/u);
 });
 
+const REVIEW_FILE = "docs/review/code-review.md";
+const COMPOSE = `
+  git init --quiet && git config user.name t && git config user.email t@example.com
+  git config core.hooksPath /dev/null && git config commit.gpgsign false
+  git add --all && git commit --quiet --allow-empty --message change && "$NODE" "$LOADER"`;
+
+const composePrompts = (files, prepare = "") =>
+  runInRepository(files, "bash", ["--norc", "-euo", "pipefail", "-c", `${prepare}\n${COMPOSE}`], {
+    NODE: process.execPath,
+    LOADER: path.join(ACTION_DIRECTORY, "load-review-prompts.mjs"),
+    CONFIG_PATH: "automation.json",
+  });
+
+test("review prompt overrides that the reviews can use pass, and so does a repository without one", () => {
+  for (const files of [
+    {},
+    { "docs/review/policy.md": "# Policy\n", "docs/review/other.md": "## anything\n" },
+    {
+      [REVIEW_FILE]: "# Code review\n\n## focus\n\nCheck the API.\n",
+      "docs/review/security-review.md": "## skip\n\n<!-- mode: off -->\n",
+      "docs/review/merge-risk-classifier.md":
+        "<!-- review-base: replace -->\n\n## risk\n\nOnly money.\n",
+    },
+  ]) {
+    const { passed, log } = composePrompts(files);
+    assert.ok(passed, log);
+    assert.equal(log, "");
+  }
+});
+
+test("each review prompt override that the reviews cannot use fails by file and section", () => {
+  const { passed, log } = composePrompts({
+    [REVIEW_FILE]: "## fokus\n\nCheck the API.\n",
+    "docs/review/security-review.md": "## focus\n",
+    "docs/review/merge-risk-classifier.md": "## risk\n\nMoney.\n\n## risk\n\nMore money.\n",
+  });
+  assert.equal(passed, false);
+  assert.match(
+    log,
+    /^docs\/review\/code-review\.md: section "fokus" .* Fix: .*\ndocs\/review\/security-review\.md: section "focus" .* Fix: .*\ndocs\/review\/merge-risk-classifier\.md: .*"risk" twice.* Fix: .*\n$/u,
+  );
+});
+
+for (const [name, prepare] of Object.entries({
+  "a symlink": `ln -s ../../README.md ${REVIEW_FILE}`,
+  "a broken symlink": `ln -s nowhere.md ${REVIEW_FILE}`,
+  "an executable file": `printf '## focus\\n\\nx\\n' > ${REVIEW_FILE} && chmod +x ${REVIEW_FILE}`,
+})) {
+  test(`a review prompt override that is ${name} fails before it merges`, () => {
+    const files = { "README.md": "## focus\n\nx\n" };
+    const { passed, log } = composePrompts(files, `mkdir -p docs/review && ${prepare}`);
+    assert.equal(passed, false);
+    assert.match(log, /^docs\/review\/code-review\.md: it is not a regular file/u);
+  });
+}
+
+test("a review prompt override is checked against the base prompt that automation.json sets", () => {
+  const { passed, log } = composePrompts({
+    "automation.json": JSON.stringify({
+      schemaVersion: 1,
+      execution: {
+        stages: {
+          "code-review": {
+            prompt:
+              "packages/automation-core/src/capabilities/pull-request-review/security-review.md",
+          },
+          "security-review": {
+            prompt: "packages/automation-core/src/capabilities/pull-request-review/spec-verify.md",
+          },
+        },
+      },
+    }),
+    [REVIEW_FILE]: "## focus\n\nCheck the API.\n",
+    "docs/review/security-review.md": "## focus\n\nCheck the API.\n",
+  });
+  assert.equal(passed, false);
+  assert.match(log, /^docs\/review\/security-review\.md: .*this prompt has no sections.*\n$/u);
+});
+
+test("a review prompt override cannot start a log line", () => {
+  const { passed, log } = composePrompts({ [REVIEW_FILE]: "## a\r\n::error::b\n" });
+  assert.equal(passed, false);
+  assert.doesNotMatch(log, /^::/mu);
+});
+
 test("each file kind has its own outcome and none can stop the others", () => {
   const checks = action.runs.steps.slice(0, -1);
+  assert.equal(
+    action.runs.steps.find(({ id }) => id === "review_prompts").if,
+    `\${{ steps.automation_config_load.outcome != 'failure' }}`,
+  );
   assert.deepEqual(
     Object.values(action.outputs).map(({ value }) => value),
     [
       `\${{ steps.automation_config_load.outcome == 'success' && steps.automation_config.outcome || steps.automation_config_load.outcome }}`,
       `\${{ steps.dependabot_config.outcome }}`,
       `\${{ steps.workflows.outcome }}`,
+      `\${{ steps.review_prompts.outcome }}`,
     ],
   );
   for (const step of checks) assert.equal(step["continue-on-error"], true);
@@ -251,11 +341,12 @@ test("the report names only the failed kinds, says how to fix them, and fails", 
       AUTOMATION_CONFIG_LOAD: "failure",
       DEPENDABOT_CONFIG: "failure",
       WORKFLOWS: "skipped",
+      REVIEW_PROMPTS: "failure",
     },
   });
   assert.equal(status, 1);
   assert.match(
     stdout,
-    /^::error .*::automation\.json does not match the rules of the loader .* Fix: .* Not a fix: .*\n::error .*::\.github\/dependabot\.yml does not match .* Fix: .* Not a fix: .*\n$/u,
+    /^::error .*::automation\.json does not match the rules of the loader .* Fix: .* Not a fix: .*\n::error .*::\.github\/dependabot\.yml does not match .* Fix: .* Not a fix: .*\n::error .*::docs\/review does not match .* Fix: .* Not a fix: .*\n$/u,
   );
 });

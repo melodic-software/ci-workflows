@@ -40,7 +40,10 @@ export interface CombinedDiffFile {
   readonly isSkippedPath?: boolean | undefined;
 }
 
+const REVIEW_POLICY_FOLDER = /^docs\/review\//iu;
+
 const TIER_A_PATTERNS = [
+  REVIEW_POLICY_FOLDER,
   /^\.github\/(?:workflows|actions|scripts|prompts)\//u,
   /^\.claude\//u,
   /(?:^|\/)(?:AGENTS|CLAUDE|SKILL)\.md$/u,
@@ -87,6 +90,7 @@ function categoryFor(entry: DiffFileInput, contentCategory: DiffFileCategory): D
   const isUnchanged = (entry.additions ?? 0) + (entry.deletions ?? 0) === 0;
   if (entry.isSubmodule) return "submodule";
   if (entry.isBinary) return "binary";
+  if (REVIEW_POLICY_FOLDER.test(entry.filename)) return contentCategory;
   if (status.startsWith("C") && isUnchanged) return "copy_unchanged";
   if (status.startsWith("R") && isUnchanged) return "pure_rename";
   return contentCategory;

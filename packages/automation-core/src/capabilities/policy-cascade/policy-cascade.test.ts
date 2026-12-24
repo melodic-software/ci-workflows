@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { promptOverridePath, SECTIONED_PROMPT_STAGES } from "#shared/configuration/index.ts";
+
 import {
   buildPolicyDiscoveryPlan,
   detectPolicySelfEdit,
@@ -45,6 +47,15 @@ test("detectPolicySelfEdit fails closed on review policy and CODEOWNERS modifica
     "docs/review/policy.md",
     "packages/billing/REVIEW-POLICY.md",
   ]);
+});
+
+test("detectPolicySelfEdit covers every review prompt override", () => {
+  for (const stage of SECTIONED_PROMPT_STAGES) {
+    const file = promptOverridePath(stage);
+    const selfEdit = detectPolicySelfEdit([file]);
+    assert.equal(selfEdit.policySelfEdit, true, file);
+    assert.deepEqual(selfEdit.matchedPaths, [file]);
+  }
 });
 
 test("detectPolicySelfEdit covers the file that chooses the organization standards", () => {

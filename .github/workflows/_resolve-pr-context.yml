@@ -239,13 +239,13 @@ jobs:
       code-model: ${{ steps.opts.outputs.model || steps.stage-configs.outputs.code-model }}
       code-effort: ${{ steps.opts.outputs.effort || steps.stage-configs.outputs.code-effort }}
       code-max-turns: ${{ steps.stage-configs.outputs.code-max-turns }}
-      code-prompt: ${{ steps.stage-configs.outputs.code-prompt }}
+      code-prompt: .automation-context/review-prompt-code-review.md
       sec-provider: ${{ steps.opts.outputs.provider || steps.stage-configs.outputs.sec-provider }}
       sec-harness: ${{ steps.opts.outputs.harness || steps.stage-configs.outputs.sec-harness }}
       sec-model: ${{ steps.opts.outputs.model || steps.stage-configs.outputs.sec-model }}
       sec-effort: ${{ steps.opts.outputs.effort || steps.stage-configs.outputs.sec-effort }}
       sec-max-turns: ${{ steps.stage-configs.outputs.sec-max-turns }}
-      sec-prompt: ${{ steps.stage-configs.outputs.sec-prompt }}
+      sec-prompt: .automation-context/review-prompt-security-review.md
       spec-provider: ${{ steps.opts.outputs.provider || steps.stage-configs.outputs.spec-provider }}
       spec-harness: ${{ steps.opts.outputs.harness || steps.stage-configs.outputs.spec-harness }}
       spec-model: ${{ steps.opts.outputs.model || steps.stage-configs.outputs.spec-model }}
@@ -414,6 +414,7 @@ jobs:
           head-sha: ${{ steps.validate.outputs.head-sha }}
           stage-owner-threat-model: ${{ steps.cred.outputs.all-ai-disabled != 'true' }}
           owner-threat-model-prefetched: ${{ steps.git-diff.outputs.default-branch-prefetched || 'false' }}
+          prompt-files: ${{ format('{{"code-review":{0},"security-review":{1},"merge-risk-classifier":{2}}}', toJSON(steps.stage-configs.outputs.code-prompt), toJSON(steps.stage-configs.outputs.sec-prompt), toJSON(fromJSON(steps.stage-configs.outputs.classifier-stage-config || '{}').prompt)) }}
 
       - name: Score merge risk, trace context, and open PR overlap
         id: risk

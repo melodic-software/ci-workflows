@@ -23,7 +23,7 @@ import {
   validatePriorReviewState,
   verifyPriorReviewRun,
 } from "#automation-core";
-import { DEFAULT_STAGE_INCREMENTAL_CONFIG } from "#automation-core/config";
+import { DEFAULT_STAGE_INCREMENTAL_CONFIG, stagedPromptPath } from "#automation-core/config";
 
 import { buildGitEnv } from "./git-auth-env.mjs";
 import { splitCombinedDiff } from "./pr-git.mjs";
@@ -36,14 +36,6 @@ const ZIP_LOC_SIG = 0x04034b50;
 const SHA_RE = /^[0-9a-f]{40}$/u;
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..");
-const CODE_PROMPT_PATH = path.join(
-  REPO_ROOT,
-  "packages/automation-core/src/capabilities/pull-request-review/code-review.md",
-);
-const SEC_PROMPT_PATH = path.join(
-  REPO_ROOT,
-  "packages/automation-core/src/capabilities/pull-request-review/security-review.md",
-);
 const CODE_SCHEMA_PATH = path.join(
   REPO_ROOT,
   "packages/automation-core/src/capabilities/pull-request-review/code-review.schema.json",
@@ -55,36 +47,6 @@ const SEC_SCHEMA_PATH = path.join(
 
 function readFileOrEmpty(filePath) {
   return filePath && fs.existsSync(filePath) ? fs.readFileSync(filePath, "utf8") : "";
-}
-
-function resolveContainedFile(rootDir, relativePath) {
-  if (!rootDir || !relativePath || path.isAbsolute(relativePath)) return "";
-  try {
-    const realRoot = fs.realpathSync(path.resolve(rootDir));
-    const candidate = path.resolve(realRoot, relativePath);
-    if (!fs.existsSync(candidate)) return "";
-    const realCandidate = fs.realpathSync(candidate);
-    const rel = path.relative(realRoot, realCandidate);
-    if (path.isAbsolute(rel) || rel === ".." || rel.startsWith(`..${path.sep}`)) {
-      return "";
-    }
-    return realCandidate;
-  } catch {
-    return "";
-  }
-}
-
-function readResolvedPromptContent(promptPath, workspaceDir, fallbackPath) {
-  const configured = String(promptPath || "").trim();
-  if (!configured) {
-    return readFileOrEmpty(fallbackPath);
-  }
-  const resolved =
-    resolveContainedFile(workspaceDir, configured) || resolveContainedFile(REPO_ROOT, configured);
-  if (!resolved) {
-    return `MISSING_OR_UNTRUSTED_PROMPT:${configured}`;
-  }
-  return `${configured}\n${fs.readFileSync(resolved, "utf8")}`;
 }
 
 function buildEffectiveStageConfig(rawStageConfig, incrementalConfig, env) {
@@ -544,19 +506,16 @@ function readIncrementalInputs(env, context) {
   };
   const codeStageConfig = buildEffectiveStageConfig(env.CODE_STAGE_CONFIG, codeIncremental, env);
   const securityStageConfig = buildEffectiveStageConfig(env.SEC_STAGE_CONFIG, secIncremental, env);
-  const workspaceDir = env.GITHUB_WORKSPACE || process.cwd();
   const contextDir = String(env.CONTEXT_DIR || "");
   const readStagedFile = (name) => readFileOrEmpty(contextDir ? path.join(contextDir, name) : "");
+  const readStagedPrompt = (stage) =>
+    fs.readFileSync(path.join(contextDir, path.basename(stagedPromptPath(stage))), "utf8");
   const mergeBase = String(env.MERGE_BASE || "").trim();
   const policyDigest = computeReviewPolicyDigest({
     codeStageConfig,
     securityStageConfig,
-    codePrompt: readResolvedPromptContent(codeStageConfig.prompt, workspaceDir, CODE_PROMPT_PATH),
-    securityPrompt: readResolvedPromptContent(
-      securityStageConfig.prompt,
-      workspaceDir,
-      SEC_PROMPT_PATH,
-    ),
+    codePrompt: readStagedPrompt("code-review"),
+    securityPrompt: readStagedPrompt("security-review"),
     codeSchema: readFileOrEmpty(CODE_SCHEMA_PATH),
     securitySchema: readFileOrEmpty(SEC_SCHEMA_PATH),
     ownerThreatModel: readStagedFile("owner-threat-model.md"),
