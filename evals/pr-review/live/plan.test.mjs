@@ -116,6 +116,9 @@ test("a pull request runs only the lanes whose prompt, schema or cases it change
       "security-review",
     ]);
   }
+  assert.deepEqual(pullRequest(["evals/pr-review/live/cases/code-review/positives-2.json"]), [
+    "code-review",
+  ]);
   assert.deepEqual(pullRequest([CODE_PROMPT], { baselines: {} }), []);
   assert.deepEqual(pullRequest([CODE_PROMPT], { sameRepository: false }), []);
 });

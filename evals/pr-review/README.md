@@ -6,7 +6,7 @@ Two separate evals live here.
 | --- | --- | --- |
 | Question | Does the gate logic do the right thing with a given verdict? | Do the review prompts find real defects and let clean changes pass? |
 | Calls a model | Never | Yes, the production lanes with the production settings |
-| Data | Sanitized fixtures in `fixtures/` | 116 real pull requests in `live/cases/` |
+| Data | Sanitized fixtures in `fixtures/` | 152 real pull requests in `live/cases/` |
 | Runs | Every day, and on pull requests that touch the reviewed code | On request, weekly, and on pull requests that change a prompt |
 
 ## Gate eval
@@ -33,7 +33,7 @@ It writes `eval-summary.v1.json` (recall, precision, F1, category breakdown, `ba
 
 ## Live review eval
 
-The eval replays 116 merged pull requests through the `code-review`, `security-review` and `merge-risk-classifier` lanes. Each case is a positive (a known defect, or a change that needs a person) or a negative (a clean or routine change). [METHODOLOGY.md](METHODOLOGY.md) explains the design, the labels and the limits.
+The eval replays 152 merged pull requests through the `code-review`, `security-review` and `merge-risk-classifier` lanes. Each case is a positive (a known defect, or a change that needs a person) or a negative (a clean or routine change). [METHODOLOGY.md](METHODOLOGY.md) explains the design, the labels and the limits.
 
 ### Run it
 
@@ -122,7 +122,7 @@ Never accept a new baseline only to turn a red run green.
 
 | File in `live/` | Content |
 | --- | --- |
-| `cases/<lane>/positives.json`, `cases/<lane>/negatives.json`, `cases/planted.json` | Labeled pull requests, planted variants |
+| `cases/<lane>/positives.json`, `cases/<lane>/negatives.json`, `cases/planted.json` | Labeled pull requests, planted variants. `code-review` has a second file of positives, `positives-2.json`, because of the limit of 1000 lines |
 | `cases.mjs` | Reads the cases of a lane |
 | `plan.mjs` | Decides which lanes a workflow event runs |
 | `lanes.mjs`, `stage.mjs` | Production settings per lane, and the files the reviewer sees |
