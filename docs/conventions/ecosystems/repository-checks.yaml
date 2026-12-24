@@ -1,0 +1,13 @@
+enabled: true
+globs: ["**"]
+build-cmd: null
+test-cmd: null
+check-cmd: 'rc=0; bash .github/actions/check-exec-bit/check-exec-bit.sh || rc=1; EXTENSIONS="$(yq -er .inputs.extensions.default .github/actions/check-machine-paths/action.yml)" EXCLUDE="$(jq -er .checks.runChecks.machineSpecificPathsExclude automation.json)" bash .github/actions/check-machine-paths/check-machine-specific-paths.sh || rc=1; EXTENSIONS="$(yq -er .inputs.extensions.default .github/actions/check-comment-markers/action.yml)" bash .github/actions/check-comment-markers/scan-tree.sh || rc=1; bash .github/actions/check-action-filename/check-action-metadata-filename.sh || rc=1; test "$rc" -eq 0'
+fix-cmd: null
+code-fix-cmd: null
+requires:
+  check-cmd:
+    - name: the tools that read the file patterns
+      probe: 'command -v jq && yq --version | grep -qF mikefarah'
+      hint: "install jq and the mikefarah yq"
+notes: "The checks that only this repository runs, over every tracked file. A match by this record does not mean that a linter for the language read the file: outside .github, a JSON, TOML or extensionless file has none. For a comment marker, do the work that it defers or file an issue for it, then delete the marker or issue number. Not a fix: leaving the file out of the check."
