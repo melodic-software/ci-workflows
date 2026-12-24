@@ -350,21 +350,26 @@ describe("require-review-verdict", () => {
   });
 
   test("verifies telemetry base branch and rejects multi-base mismatch", () => {
-    const tel = makeTelemetry({
-      runId: 77,
-      attempt: 1,
-      pr: 12,
-      repo: "acme/app",
-      baseRef: "main",
+    const telemetryFor = (baseRef) =>
+      makeTelemetry({ runId: 77, attempt: 1, pr: 12, repo: "acme/app", baseRef });
+    const parse = (telemetryJsonl) =>
+      parseTelemetryVerdict({
+        telemetryJsonl,
+        runId: 77,
+        runAttempt: 1,
+        prNumber: 12,
+        repository: "acme/app",
+      });
+    assert.deepEqual(parse(telemetryFor("main")), { valid: true, baseRef: "main" });
+    assert.deepEqual(parse(telemetryFor("main") + telemetryFor("release")), {
+      valid: true,
+      baseRef: "~several",
     });
-    const ok = parseTelemetryVerdict({
-      telemetryJsonl: tel,
-      runId: 77,
-      runAttempt: 1,
-      prNumber: 12,
-      repository: "acme/app",
-    });
-    assert.deepEqual(ok, { valid: true, baseRef: "main" });
+    const { gh } = makePullRequestWaitHarness({ runSnapshots: [[completedPassRun]] });
+    assert.throws(
+      () => verifyPullRequest(gh, reviewOptions({ "base-ref": "release" })),
+      /reviewed base 'main' instead of 'release'/u,
+    );
   });
 
   test("verifies merge_group across own and upstream PRs and fails closed on upstream failure", () => {
