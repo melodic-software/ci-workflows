@@ -112,8 +112,31 @@ try {
         $failures++
         Write-Output "FAIL: exit $exitCode, want 2 for the file that could not be formatted"
     }
+
+    Set-Content -LiteralPath (Join-Path $scratch 'misspelled.psd1') -Value "@{ Sverity = @('Error') }"
+    $brokenBySettings = 'clean-bom.ps1', 'exported-without-help.psm1'
+    Push-Location -LiteralPath $scratch
+    try {
+        $rejection = & pwsh -NoProfile -File $runner -RequireAnalyzer -Settings misspelled.psd1 @brokenBySettings 2>&1 |
+            Out-String
+        $rejectionExitCode = $LASTEXITCODE
+    } finally {
+        Pop-Location
+    }
+    foreach ($name in $brokenBySettings) {
+        $expected = "(?m)^PSScriptAnalyzer error for $([regex]::Escape($name)): sverity is not"
+        $lines = [regex]::Matches($rejection, $expected)
+        if ($lines.Count -ne 1) {
+            $failures++
+            Write-Output "FAIL: $($lines.Count) lines name the rejected settings key for $name, want 1"
+        }
+    }
+    if ($rejectionExitCode -ne 2) {
+        $failures++
+        Write-Output "FAIL: exit $rejectionExitCode, want 2 for settings that the analyzer rejects"
+    }
     if ($failures) {
-        Write-Output $output
+        Write-Output $output $rejection
     }
 } finally {
     Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue

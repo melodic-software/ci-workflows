@@ -516,7 +516,6 @@ for (const { name, run, status, message } of [
 
 test("PowerShell analysis has no retry", () => {
   assert.equal(runner.match(/Invoke-ScriptAnalyzer @params/gu)?.length, 1);
-  assert.match(runner, /ErrorVariable\s*=\s*'\+analysisErrors'/u);
   assert.doesNotMatch(runner, /\$maxAttempts|RULE_ERROR|exit 3/u);
   assert.doesNotMatch(runner, /pwsh\s+-NoProfile/u);
 });

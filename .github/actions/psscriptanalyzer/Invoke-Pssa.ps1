@@ -408,16 +408,18 @@ foreach ($file in $files) {
     $findings = @()
     $analysisErrors = @()
     foreach ($pass in Get-AnalysisPass -File $file -Settings $Settings -Ruleset $ruleset) {
+        $passErrors = @()
         $params = $pass + @{
             Path          = [WildcardPattern]::Escape($file)
-            ErrorVariable = '+analysisErrors'
+            ErrorVariable = 'passErrors'
             ErrorAction   = 'SilentlyContinue'
         }
         try {
             $findings += @(Invoke-ScriptAnalyzer @params)
         } catch {
-            $analysisErrors += $_
+            $passErrors = @($_)
         }
+        $analysisErrors += $passErrors
     }
     $analysisErrors | Where-Object { $_ } | ForEach-Object {
         [void]$failedFiles.Add($file)
