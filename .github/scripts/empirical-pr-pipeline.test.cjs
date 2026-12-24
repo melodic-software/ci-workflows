@@ -339,10 +339,8 @@ test("resolve-config merges nested stages.merge-risk.semanticClassifier, resolve
   assert.deepEqual(staged.policyGovernance.policySelfEditPaths, ["docs/review/policy.md"]);
 });
 
-test("assessRedMainRecovery preserves requireConfirmedRerun on attempt 1 and collects per-run failing checks", async () => {
-  const paginate = async (list, params, mapPage) => mapPage(await list(params), () => {});
-  const { assessRedMainRecovery } = await loadEsm(".github/scripts/automation-red-main-ops.mjs");
-  const repoDir = makeTemporaryDirectory("red-main-assess-");
+function makeCommits(prefix, messages) {
+  const repoDir = makeTemporaryDirectory(prefix);
   const git = (...args) => {
     const r = spawnSync(
       "git",
@@ -363,71 +361,38 @@ test("assessRedMainRecovery preserves requireConfirmedRerun on attempt 1 and col
     return r.stdout.trim();
   };
   git("init", "-b", "main");
-  fs.writeFileSync(path.join(repoDir, "a.txt"), "base\n");
-  git("add", ".");
-  git("commit", "-m", "base (#1)");
-  const shaBase = git("rev-parse", "HEAD");
-  fs.writeFileSync(path.join(repoDir, "b.txt"), "flake\n");
-  git("add", ".");
-  git("commit", "-m", "unrelated flake (#2)");
-  const shaFlake = git("rev-parse", "HEAD");
-  fs.writeFileSync(path.join(repoDir, "c.txt"), "reg\n");
-  git("add", ".");
-  git("commit", "-m", "real regression (#3)");
-  const shaReg = git("rev-parse", "HEAD");
+  const shas = messages.map((message, index) => {
+    fs.writeFileSync(path.join(repoDir, `${index}.txt`), `${message}\n`);
+    git("add", ".");
+    git("commit", "-m", message);
+    return git("rev-parse", "HEAD");
+  });
+  return { repoDir, shas };
+}
 
-  const runAssess = async (regAttempt) => {
-    const outputs = {};
-    const github = {
-      paginate,
+const workflowRun = (id, headSha, conclusion, runAttempt = 1) => ({
+  id,
+  name: "PR Require Checks",
+  head_sha: headSha,
+  conclusion,
+  run_attempt: runAttempt,
+  html_url: `https://example.invalid/${id}`,
+});
+
+async function assessRuns(repoDir, workflowRuns, failedJobName = () => "Unit Tests") {
+  const { assessRedMainRecovery } = await loadEsm(".github/scripts/automation-red-main-ops.mjs");
+  const outputs = {};
+  const listJobs = async ({ run_id }) => ({
+    data: { jobs: [{ id: run_id, name: failedJobName(run_id), conclusion: "failure" }] },
+  });
+  await assessRedMainRecovery({
+    github: {
+      paginate: async (list, params, mapPage) => mapPage(await list(params), () => {}),
       rest: {
         actions: {
-          listWorkflowRunsForRepo: async () => ({
-            data: {
-              workflow_runs: [
-                {
-                  id: 300,
-                  name: "PR Require Checks",
-                  head_sha: shaReg,
-                  conclusion: "failure",
-                  run_attempt: regAttempt,
-                  html_url: "https://example.invalid/300",
-                },
-                {
-                  id: 200,
-                  name: "PR Require Checks",
-                  head_sha: shaFlake,
-                  conclusion: "failure",
-                  run_attempt: 1,
-                  html_url: "https://example.invalid/200",
-                },
-                {
-                  id: 100,
-                  name: "PR Require Checks",
-                  head_sha: shaBase,
-                  conclusion: "success",
-                  run_attempt: 1,
-                  html_url: "https://example.invalid/100",
-                },
-              ],
-            },
-          }),
-          listJobsForWorkflowRunAttempt: async ({ run_id }) => ({
-            data: {
-              jobs:
-                run_id === 200
-                  ? [{ id: 1, name: "Flaky Lint", conclusion: "failure" }]
-                  : [{ id: 2, name: "Unit Tests", conclusion: "failure" }],
-            },
-          }),
-          listJobsForWorkflowRun: async ({ run_id }) => ({
-            data: {
-              jobs:
-                run_id === 200
-                  ? [{ id: 1, name: "Flaky Lint", conclusion: "failure" }]
-                  : [{ id: 2, name: "Unit Tests", conclusion: "failure" }],
-            },
-          }),
+          listWorkflowRunsForRepo: async () => ({ data: { workflow_runs: workflowRuns } }),
+          listJobsForWorkflowRunAttempt: listJobs,
+          listJobsForWorkflowRun: listJobs,
         },
         pulls: { list: async () => ({ data: [] }) },
         issues: {
@@ -435,27 +400,43 @@ test("assessRedMainRecovery preserves requireConfirmedRerun on attempt 1 and col
           create: async () => ({ data: { number: 99 } }),
         },
       },
-    };
-    await assessRedMainRecovery({
-      github,
-      context: { repo: { owner: "melodic-software", repo: "demo" } },
-      core: {
-        setOutput(k, v) {
-          outputs[k] = v;
-        },
+    },
+    context: { repo: { owner: "melodic-software", repo: "demo" } },
+    core: {
+      setOutput(k, v) {
+        outputs[k] = v;
       },
-      env: {
-        REPO_DIR: repoDir,
-        BASE_BRANCH: "main",
-        WORKFLOW_NAME: "PR Require Checks",
-        RUN_ID: "300",
-        HEAD_SHA: shaReg,
-        BROKER_URL: "https://broker.example.invalid",
-        BROKER_AUDIENCE: "lanes",
-      },
-    });
-    return outputs;
-  };
+    },
+    env: {
+      REPO_DIR: repoDir,
+      BASE_BRANCH: "main",
+      WORKFLOW_NAME: "PR Require Checks",
+      RUN_ID: String(workflowRuns[0].id),
+      HEAD_SHA: workflowRuns[0].head_sha,
+      BROKER_URL: "https://broker.example.invalid",
+      BROKER_AUDIENCE: "lanes",
+    },
+  });
+  return outputs;
+}
+
+test("assessRedMainRecovery preserves requireConfirmedRerun on attempt 1 and collects per-run failing checks", async () => {
+  const flaky = makeCommits("red-main-assess-", [
+    "base (#1)",
+    "unrelated flake (#2)",
+    "real regression (#3)",
+  ]);
+  const [shaBase, shaFlake, shaReg] = flaky.shas;
+  const runAssess = (regAttempt) =>
+    assessRuns(
+      flaky.repoDir,
+      [
+        workflowRun(300, shaReg, "failure", regAttempt),
+        workflowRun(200, shaFlake, "failure"),
+        workflowRun(100, shaBase, "success"),
+      ],
+      (runId) => (runId === 200 ? "Flaky Lint" : "Unit Tests"),
+    );
 
   const attempt1 = await runAssess(1);
   assert.equal(attempt1["should-revert"], "false");
@@ -465,102 +446,13 @@ test("assessRedMainRecovery preserves requireConfirmedRerun on attempt 1 and col
   assert.equal(withEarlierUnrelatedFlake["should-revert"], "false");
   assert.notEqual(withEarlierUnrelatedFlake["culprit-sha"], shaFlake);
 
-  const directRepoDir = makeTemporaryDirectory("red-main-direct-");
-  const gitDirect = (...args) => {
-    const r = spawnSync(
-      "git",
-      [
-        "-C",
-        directRepoDir,
-        "-c",
-        "user.name=t",
-        "-c",
-        "user.email=t@e.com",
-        "-c",
-        "commit.gpgsign=false",
-        ...args,
-      ],
-      { encoding: "utf8" },
-    );
-    assert.equal(r.status, 0, r.stderr);
-    return r.stdout.trim();
-  };
-  gitDirect("init", "-b", "main");
-  fs.writeFileSync(path.join(directRepoDir, "a.txt"), "base\n");
-  gitDirect("add", ".");
-  gitDirect("commit", "-m", "base (#10)");
-  const shaDirectBase = gitDirect("rev-parse", "HEAD");
-  fs.writeFileSync(path.join(directRepoDir, "b.txt"), "reg\n");
-  gitDirect("add", ".");
-  gitDirect("commit", "-m", "direct regression (#11)");
-  const shaDirectReg = gitDirect("rev-parse", "HEAD");
-
-  const runDirect = async (attempt) => {
-    const outputs = {};
-    const github = {
-      paginate,
-      rest: {
-        actions: {
-          listWorkflowRunsForRepo: async () => ({
-            data: {
-              workflow_runs: [
-                {
-                  id: 400,
-                  name: "PR Require Checks",
-                  head_sha: shaDirectReg,
-                  conclusion: "failure",
-                  run_attempt: attempt,
-                  html_url: "https://example.invalid/400",
-                },
-                {
-                  id: 399,
-                  name: "PR Require Checks",
-                  head_sha: shaDirectBase,
-                  conclusion: "success",
-                  run_attempt: 1,
-                  html_url: "https://example.invalid/399",
-                },
-              ],
-            },
-          }),
-          listJobsForWorkflowRunAttempt: async () => ({
-            data: {
-              jobs: [{ id: 2, name: "Unit Tests", conclusion: "failure" }],
-            },
-          }),
-          listJobsForWorkflowRun: async () => ({
-            data: {
-              jobs: [{ id: 2, name: "Unit Tests", conclusion: "failure" }],
-            },
-          }),
-        },
-        pulls: { list: async () => ({ data: [] }) },
-        issues: {
-          listForRepo: async () => ({ data: [] }),
-          create: async () => ({ data: { number: 100 } }),
-        },
-      },
-    };
-    await assessRedMainRecovery({
-      github,
-      context: { repo: { owner: "melodic-software", repo: "demo" } },
-      core: {
-        setOutput(k, v) {
-          outputs[k] = v;
-        },
-      },
-      env: {
-        REPO_DIR: directRepoDir,
-        BASE_BRANCH: "main",
-        WORKFLOW_NAME: "PR Require Checks",
-        RUN_ID: "400",
-        HEAD_SHA: shaDirectReg,
-        BROKER_URL: "https://broker.example.invalid",
-        BROKER_AUDIENCE: "lanes",
-      },
-    });
-    return outputs;
-  };
+  const direct = makeCommits("red-main-direct-", ["base (#10)", "direct regression (#11)"]);
+  const [shaDirectBase, shaDirectReg] = direct.shas;
+  const runDirect = (attempt) =>
+    assessRuns(direct.repoDir, [
+      workflowRun(400, shaDirectReg, "failure", attempt),
+      workflowRun(399, shaDirectBase, "success"),
+    ]);
 
   const directAttempt1 = await runDirect(1);
   assert.equal(directAttempt1["should-revert"], "false");

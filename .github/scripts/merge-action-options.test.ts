@@ -617,41 +617,40 @@ test("select-model-credential, publish-verified-commit, reconcile-auto-merge, re
 test("bash tool actions and preflight merge OPTIONS_JSON cleanly", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bash-tool-opts-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const runAction = (script: string, env: Record<string, string>, options: object) =>
+    spawnSync("bash", [path.join(REPO_ROOT, ".github/actions", script)], {
+      env: {
+        PATH: process.env.PATH,
+        HOME: dir,
+        ...env,
+        OPTIONS_JSON: JSON.stringify(options),
+      },
+      encoding: "utf8",
+    });
 
   const outFile = path.join(dir, "gh-out");
   const sumFile = path.join(dir, "gh-sum");
   fs.writeFileSync(outFile, "", "utf8");
   fs.writeFileSync(sumFile, "", "utf8");
-  const preflight = spawnSync(
-    "bash",
-    [path.join(REPO_ROOT, ".github/actions/reconcile-auto-merge/preflight.sh")],
+  const preflight = runAction(
+    "reconcile-auto-merge/preflight.sh",
     {
-      env: {
-        PATH: process.env.PATH,
-        HOME: dir,
-        GH_TOKEN: "ghs_test",
-        IS_FORK: "false",
-        PR_NUMBER: "",
-        BASE_REF: "",
-        GITHUB_OUTPUT: outFile,
-        GITHUB_STEP_SUMMARY: sumFile,
-        OPTIONS_JSON: JSON.stringify({
-          "is-fork": true,
-          "pr-number": 77,
-          "base-ref": "main",
-        }),
-      },
-      encoding: "utf8",
+      GH_TOKEN: "ghs_test",
+      IS_FORK: "false",
+      PR_NUMBER: "",
+      BASE_REF: "",
+      GITHUB_OUTPUT: outFile,
+      GITHUB_STEP_SUMMARY: sumFile,
     },
+    { "is-fork": true, "pr-number": 77, "base-ref": "main" },
   );
   assert.equal(preflight.status, 0, preflight.stderr);
   assert.match(fs.readFileSync(outFile, "utf8"), /auto-merge-reason=fork-pr/u);
   assert.match(fs.readFileSync(sumFile, "utf8"), /PR #77/u);
 
-  const zizmorCheck = spawnSync("bash", [path.join(REPO_ROOT, ".github/actions/zizmor/run.sh")], {
-    env: {
-      PATH: process.env.PATH,
-      HOME: dir,
+  const zizmorCheck = runAction(
+    "zizmor/run.sh",
+    {
       ZIZMOR: "/bin/true",
       VERSION: "9.9.9",
       PATHS: ".github/workflows .github/actions",
@@ -659,28 +658,16 @@ test("bash tool actions and preflight merge OPTIONS_JSON cleanly", (t) => {
       PERSONA: "regular",
       DEGRADED_FAILS: "false",
       ZIZMOR_TOKEN: "tok",
-      OPTIONS_JSON: JSON.stringify({ "fail-on-severity": "invalid-level" }),
     },
-    encoding: "utf8",
-  });
+    { "fail-on-severity": "invalid-level" },
+  );
   assert.equal(zizmorCheck.status, 2);
   assert.match(zizmorCheck.stdout, /got 'invalid-level'/u);
 
-  const checkSchema = spawnSync(
-    "bash",
-    [path.join(REPO_ROOT, ".github/actions/check-jsonschema/run.sh")],
-    {
-      env: {
-        PATH: process.env.PATH,
-        HOME: dir,
-        VERSION: "0.40.0",
-        OPTIONS_JSON: JSON.stringify({
-          files: "nonexistent-wave2d2.json",
-          "builtin-schema": "vendor.dependabot",
-        }),
-      },
-      encoding: "utf8",
-    },
+  const checkSchema = runAction(
+    "check-jsonschema/run.sh",
+    { VERSION: "0.40.0" },
+    { files: "nonexistent-wave2d2.json", "builtin-schema": "vendor.dependabot" },
   );
   assert.equal(checkSchema.status, 1);
   assert.match(
@@ -703,31 +690,21 @@ test("bash tool actions and preflight merge OPTIONS_JSON cleanly", (t) => {
   });
   const bumpGhOut = path.join(dir, "bump-gh-out");
   fs.writeFileSync(bumpGhOut, "", "utf8");
-  const bumpRun = spawnSync(
-    "bash",
-    [path.join(REPO_ROOT, ".github/actions/bump-versions/run.sh")],
+  const bumpRun = runAction(
+    "bump-versions/run.sh",
     {
-      env: {
-        PATH: `${shimDir}:${process.env.PATH ?? ""}`,
-        HOME: dir,
-        GITHUB_ACTION_PATH: path.join(REPO_ROOT, ".github/actions/bump-versions"),
-        GITHUB_OUTPUT: bumpGhOut,
-        BUMP_COMMAND: "prepare",
-        BUMP_POLICY: ".github/version-bump/policy.yaml",
-        STANDARDS_REF: "main",
-        BUMP_OUT: ".work/version-bump",
-        BUMP_ONLY: "",
-        BUMP_DRY_RUN: "false",
-        BUMP_APP_SLUG: "",
-        OPTIONS_JSON: JSON.stringify({
-          policy: "custom/policy.yaml",
-          out: bumpOutDir,
-          only: null,
-          "dry-run": null,
-        }),
-      },
-      encoding: "utf8",
+      PATH: `${shimDir}:${process.env.PATH ?? ""}`,
+      GITHUB_ACTION_PATH: path.join(REPO_ROOT, ".github/actions/bump-versions"),
+      GITHUB_OUTPUT: bumpGhOut,
+      BUMP_COMMAND: "prepare",
+      BUMP_POLICY: ".github/version-bump/policy.yaml",
+      STANDARDS_REF: "main",
+      BUMP_OUT: ".work/version-bump",
+      BUMP_ONLY: "",
+      BUMP_DRY_RUN: "false",
+      BUMP_APP_SLUG: "",
     },
+    { policy: "custom/policy.yaml", out: bumpOutDir, only: null, "dry-run": null },
   );
   assert.equal(bumpRun.status, 0, bumpRun.stderr);
   const bumpArgs = fs.readFileSync(bumpArgsFile, "utf8").split("\n");
@@ -748,21 +725,17 @@ test("bash tool actions and preflight merge OPTIONS_JSON cleanly", (t) => {
     const toolPath = execFileSync("which", [tool], { encoding: "utf8" }).trim();
     fs.symlinkSync(toolPath, path.join(armBinDir, tool));
   }
-  const armRun = spawnSync("bash", [path.join(REPO_ROOT, ".github/actions/bump-versions/run.sh")], {
-    env: {
+  const armRun = runAction(
+    "bump-versions/run.sh",
+    {
       PATH: armBinDir,
-      HOME: dir,
       GITHUB_ACTION_PATH: path.join(REPO_ROOT, ".github/actions/bump-versions"),
       GITHUB_OUTPUT: bumpGhOut,
       BUMP_COMMAND: "arm",
       BUMP_OUT: ".work/version-bump",
-      OPTIONS_JSON: JSON.stringify({
-        "pr-number": 2534,
-        "app-slug": "melodic-version-bumps",
-      }),
     },
-    encoding: "utf8",
-  });
+    { "pr-number": 2534, "app-slug": "melodic-version-bumps" },
+  );
   assert.equal(armRun.status, 0, armRun.stderr);
   const armArgs = fs.readFileSync(armArgsFile, "utf8").trim().split("\n");
   assert.deepEqual(armArgs.slice(-5), [

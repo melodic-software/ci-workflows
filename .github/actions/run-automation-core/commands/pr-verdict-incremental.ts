@@ -3,8 +3,7 @@
  * injects verified cached partition passes and writes self-bound `review-state.json`.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import path from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 
 import {
   type CarriedForwardStageInput,
@@ -18,6 +17,14 @@ import {
   type ReviewStatePayload,
 } from "#automation-core";
 
+import { asRecord } from "./auto-merge-snapshot.ts";
+import { readTrimmedString, writeTextFile } from "./payload.ts";
+import type { PartitionArtifactSpec } from "./pr-verdict-artifacts.ts";
+
+interface ReviewedPartitionSpec extends PartitionArtifactSpec {
+  readonly requiredFilesReviewed?: readonly string[] | undefined;
+}
+
 export interface StagedIncrementalPlan {
   readonly round?: number | undefined;
   readonly policyDigest?: string | undefined;
@@ -28,45 +35,27 @@ export interface StagedIncrementalPlan {
   readonly securityCarriedForward?: CarriedForwardStageInput | undefined;
   readonly cachedCodePartitionIds?: readonly string[] | undefined;
   readonly cachedCodeProvenance?: string | undefined;
-  readonly partitionContentHashes?:
-    | Readonly<Record<string, string>>
-    | undefined;
+  readonly partitionContentHashes?: Readonly<Record<string, string>> | undefined;
 }
 
 export function readStagedIncrementalPlan(
   payload: Readonly<Record<string, unknown>>,
 ): StagedIncrementalPlan | null {
-  const filePath =
-    typeof payload.incrementalPlanFile === "string"
-      ? payload.incrementalPlanFile.trim()
-      : "";
+  const filePath = readTrimmedString(payload.incrementalPlanFile);
   if (filePath !== "" && existsSync(filePath)) {
     try {
-      const parsed = JSON.parse(readFileSync(filePath, "utf8")) as unknown;
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        return parsed as StagedIncrementalPlan;
-      }
+      const parsed = asRecord(JSON.parse(readFileSync(filePath, "utf8")));
+      if (parsed !== null) return parsed;
     } catch {
       return null;
     }
   }
-  if (
-    payload.incrementalPlan &&
-    typeof payload.incrementalPlan === "object" &&
-    !Array.isArray(payload.incrementalPlan)
-  ) {
-    return payload.incrementalPlan as StagedIncrementalPlan;
-  }
-  return null;
+  return asRecord(payload.incrementalPlan);
 }
 
 /** Merge verified cached zero-finding partition passes into `codeVerdictsByPartition`. */
 export function mergeCachedCodePartitions(params: {
-  readonly partitions: readonly {
-    readonly id: string;
-    readonly partitionId: string;
-    readonly requiredFilesReviewed?: readonly string[] | undefined;
-  }[];
+  readonly partitions: readonly ReviewedPartitionSpec[];
   readonly baseVerdicts: Readonly<Record<string, PartitionVerdictEntry | null>>;
   readonly plan: StagedIncrementalPlan | null;
   readonly headSha: string;
@@ -96,11 +85,7 @@ export function mergeCachedCodePartitions(params: {
 }
 
 function buildStagePartitionSnapshots(params: {
-  readonly partitions: readonly {
-    readonly id: string;
-    readonly partitionId: string;
-    readonly requiredFilesReviewed?: readonly string[] | undefined;
-  }[];
+  readonly partitions: readonly ReviewedPartitionSpec[];
   readonly contentHashes: Readonly<Record<string, string>>;
   readonly verdicts: Readonly<Record<string, PartitionVerdictEntry | null>>;
   readonly stageVerdict: string;
@@ -110,9 +95,7 @@ function buildStagePartitionSnapshots(params: {
   return params.partitions.map((part) => {
     const entry = params.verdicts[part.partitionId];
     const data = entry?.data;
-    const findings: readonly ReviewFindingRecord[] = Array.isArray(
-      data?.findings,
-    )
+    const findings: readonly ReviewFindingRecord[] = Array.isArray(data?.findings)
       ? data.findings
       : [];
     const verdict = params.carriedForward
@@ -125,9 +108,7 @@ function buildStagePartitionSnapshots(params: {
     return {
       partition_id: part.partitionId,
       content_hash:
-        params.contentHashes[part.partitionId] ??
-        params.contentHashes[part.id] ??
-        "0".repeat(64),
+        params.contentHashes[part.partitionId] ?? params.contentHashes[part.id] ?? "0".repeat(64),
       files: [...(part.requiredFilesReviewed ?? [])],
       verdict,
       provenance,
@@ -137,12 +118,7 @@ function buildStagePartitionSnapshots(params: {
 }
 
 function normalizeRiskTier(raw: unknown): MergeRiskTier {
-  if (
-    raw === "low" ||
-    raw === "medium" ||
-    raw === "high" ||
-    raw === "critical"
-  ) {
+  if (raw === "low" || raw === "medium" || raw === "high" || raw === "critical") {
     return raw;
   }
   return "medium";
@@ -198,30 +174,18 @@ function resolveStateBindingInputs(
 export function writeReviewStateIfRequested(params: {
   readonly payload: Readonly<Record<string, unknown>>;
   readonly partitionSummary: Readonly<Record<string, unknown>>;
-  readonly partitions: readonly {
-    readonly id: string;
-    readonly partitionId: string;
-    readonly requiredFilesReviewed?: readonly string[] | undefined;
-  }[];
+  readonly partitions: readonly ReviewedPartitionSpec[];
   readonly codeVerdicts: Readonly<Record<string, PartitionVerdictEntry | null>>;
-  readonly securityVerdicts: Readonly<
-    Record<string, PartitionVerdictEntry | null>
-  >;
+  readonly securityVerdicts: Readonly<Record<string, PartitionVerdictEntry | null>>;
   readonly reduced: ReducedPipelineVerdicts;
   readonly plan: StagedIncrementalPlan | null;
 }): void {
-  const outFile =
-    typeof params.payload.reviewStateOutFile === "string"
-      ? params.payload.reviewStateOutFile.trim()
-      : "";
+  const outFile = readTrimmedString(params.payload.reviewStateOutFile);
   if (outFile === "") return;
 
   const binding = resolveStateBindingInputs(params.payload, params.plan);
   if (!binding) return;
-  const contentHashes = collectPartitionContentHashes(
-    params.partitionSummary,
-    params.plan,
-  );
+  const contentHashes = collectPartitionContentHashes(params.partitionSummary, params.plan);
 
   const state: ReviewStatePayload = {
     schema_version: REVIEW_STATE_SCHEMA_VERSION,
@@ -269,6 +233,5 @@ export function writeReviewStateIfRequested(params: {
     },
   };
 
-  mkdirSync(path.dirname(outFile), { recursive: true });
-  writeFileSync(outFile, JSON.stringify(state, null, 2), "utf8");
+  writeTextFile(outFile, JSON.stringify(state, null, 2));
 }

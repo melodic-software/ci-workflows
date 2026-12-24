@@ -37,6 +37,29 @@ function writeExecutable(file, source) {
   fs.chmodSync(file, 0o755);
 }
 
+function packTar(archive, tree, member) {
+  const packed = spawnSync(
+    bashExecutable(),
+    ["-c", 'tar -czf "$1" -C "$2" "$3"', "--", bashPath(archive), bashPath(tree), member],
+    { encoding: "utf8" },
+  );
+  assert.equal(packed.status, 0, packed.stderr);
+}
+
+function packZip(archive, memberFile) {
+  const packed = spawnSync(
+    "python3",
+    [
+      "-c",
+      'import sys, zipfile\nwith zipfile.ZipFile(sys.argv[1], "w") as z:\n  z.write(sys.argv[2], arcname="fixture-tool.exe")',
+      archive,
+      memberFile,
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(packed.status, 0, packed.stderr);
+}
+
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "install-release-test-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -66,23 +89,23 @@ cp -- "$MOCK_CURL_SOURCE" "$out"
   return { root, runnerTemp, mocks, shadow, githubPath, curlLog, versionLog };
 }
 
+function installerArgs(env) {
+  return [
+    "-c",
+    'export PATH="$1:$2$' + '{3:+:$3}:$PATH"; exec bash "$4"',
+    "--",
+    env.TEST_MOCK_PATH,
+    env.TEST_SHADOW_PATH,
+    env.TEST_RUNTIME_PATH,
+    bashPath(installer),
+  ];
+}
+
 function run(env) {
-  return spawnSync(
-    bashExecutable(),
-    [
-      "-c",
-      'export PATH="$1:$2$' + '{3:+:$3}:$PATH"; exec bash "$4"',
-      "--",
-      env.TEST_MOCK_PATH,
-      env.TEST_SHADOW_PATH,
-      env.TEST_RUNTIME_PATH,
-      bashPath(installer),
-    ],
-    {
-      encoding: "utf8",
-      env: { ...process.env, ...env },
-    },
-  );
+  return spawnSync(bashExecutable(), installerArgs(env), {
+    encoding: "utf8",
+    env: { ...process.env, ...env },
+  });
 }
 
 function baseEnv(state, source) {
@@ -178,12 +201,7 @@ test("checksummed tar members support stripping before installation", (t) => {
   fs.mkdirSync(path.join(tree, "package"), { recursive: true });
   writeExecutable(path.join(tree, "package", "fixture-tool"), toolSource("tar"));
   const archive = path.join(state.root, "tool.tar.gz");
-  const packed = spawnSync(
-    bashExecutable(),
-    ["-c", 'tar -czf "$1" -C "$2" package/fixture-tool', "--", bashPath(archive), bashPath(tree)],
-    { encoding: "utf8" },
-  );
-  assert.equal(packed.status, 0, packed.stderr);
+  packTar(archive, tree, "package/fixture-tool");
 
   const result = run({
     ...baseEnv(state, archive),
@@ -245,18 +263,7 @@ test("Linux ARM64 selects URL_ARM64, SHA256_ARM64, and ARCHIVE_MEMBER_ARM64 when
   fs.mkdirSync(path.join(tree, "tool-aarch64"), { recursive: true });
   writeExecutable(path.join(tree, "tool-aarch64", "fixture-tool"), toolSource("arm64-tar"));
   const archive = path.join(state.root, "tool-arm64.tar.gz");
-  const packed = spawnSync(
-    bashExecutable(),
-    [
-      "-c",
-      'tar -czf "$1" -C "$2" tool-aarch64/fixture-tool',
-      "--",
-      bashPath(archive),
-      bashPath(tree),
-    ],
-    { encoding: "utf8" },
-  );
-  assert.equal(packed.status, 0, packed.stderr);
+  packTar(archive, tree, "tool-aarch64/fixture-tool");
 
   const result = run({
     ...baseEnv(state, archive),
@@ -323,17 +330,7 @@ test("checksummed .zip archive members extract safely on Windows X64", (t) => {
   const memberFile = path.join(state.root, "fixture-tool.exe");
   writeExecutable(memberFile, toolSource("zip"));
   const archive = path.join(state.root, "tool.zip");
-  const packed = spawnSync(
-    "python3",
-    [
-      "-c",
-      'import sys, zipfile\nwith zipfile.ZipFile(sys.argv[1], "w") as z:\n  z.write(sys.argv[2], arcname="fixture-tool.exe")',
-      archive,
-      memberFile,
-    ],
-    { encoding: "utf8" },
-  );
-  assert.equal(packed.status, 0, packed.stderr);
+  packZip(archive, memberFile);
 
   const result = run({
     ...baseEnv(state, archive),
@@ -353,17 +350,7 @@ test("Windows PowerShell Expand-Archive fallback passes a .zip-suffixed archive 
   const memberFile = path.join(state.root, "fixture-tool.exe");
   writeExecutable(memberFile, toolSource("ps-zip"));
   const archive = path.join(state.root, "tool.zip");
-  const packed = spawnSync(
-    "python3",
-    [
-      "-c",
-      'import sys, zipfile\nwith zipfile.ZipFile(sys.argv[1], "w") as z:\n  z.write(sys.argv[2], arcname="fixture-tool.exe")',
-      archive,
-      memberFile,
-    ],
-    { encoding: "utf8" },
-  );
-  assert.equal(packed.status, 0, packed.stderr);
+  packZip(archive, memberFile);
 
   const minimalBin = path.join(state.root, "minimal-bin");
   fs.mkdirSync(minimalBin);
@@ -480,19 +467,7 @@ function runAsync(command, args, env) {
 }
 
 function runInstallerAsync(env) {
-  return runAsync(
-    bashExecutable(),
-    [
-      "-c",
-      'export PATH="$1:$2$' + '{3:+:$3}:$PATH"; exec bash "$4"',
-      "--",
-      env.TEST_MOCK_PATH,
-      env.TEST_SHADOW_PATH,
-      env.TEST_RUNTIME_PATH,
-      bashPath(installer),
-    ],
-    env,
-  );
+  return runAsync(bashExecutable(), installerArgs(env), env);
 }
 
 function paddedToolSource(label, paddingLines = 8192) {
