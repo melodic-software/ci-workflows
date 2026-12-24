@@ -585,11 +585,13 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
   assert.equal(resolved["comment-lint"], "true");
   assert.equal(resolved.biome, "true");
   assert.equal(resolved["managed-files-guard"], "false");
-  assert.equal(
-    resolved["ruff-mode"],
-    readCheckDefaults().staticAnalysis.mode,
-    "options-json exempts only the tools that it names",
-  );
+  for (const tool of ["ruff", "knip"]) {
+    assert.equal(
+      resolved[`${tool}-mode`],
+      readCheckDefaults().staticAnalysis.mode,
+      "this repository exempts no tool from the shared mode",
+    );
+  }
 
   for (const job of [
     "hygiene",

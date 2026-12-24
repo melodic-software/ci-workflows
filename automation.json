@@ -36,17 +36,12 @@
     ],
     "runChecks": {
       "actionlint": false,
-      "shellcheck": true,
       "golangci": false,
-      "commentLint": true,
       "machineSpecificPathsExclude": ":(exclude).github/actions/check-machine-paths/check-machine-specific-paths.test.sh"
     },
     "ratchets": {
-      "maxInlineRunLines": 23,
-      "maxInlineScriptLines": 4,
-      "maxIfOperators": 4,
       "maxWorkflowInputsByFile": {
-        ".github/workflows/review-pull-request.yml": 10
+        ".github/workflows/review-pull-request.yml": 8
       }
     },
     "prContract": {

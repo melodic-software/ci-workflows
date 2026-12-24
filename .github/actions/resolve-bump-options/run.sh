@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+: "${OPTIONS_JSON?}" "${EVENT_NAME:?}" "${GITHUB_OUTPUT:?}"
+
+problems=$(jq -nr --argjson options "$OPTIONS_JSON" '
+  {tools: "string", policy: "string", "issue-labels": "string",
+   "dry-run": "boolean", osslsigncode: "boolean", "report-failure": "boolean"} as $types
+  | if ($options | type) != "object" then "it is not a JSON object"
+    else $options | to_entries[]
+      | if $types[.key] == null then "unknown key \(.key | @json) (known: \($types | keys | join(", ")))"
+        elif .value != null and (.value | type) != $types[.key] then "\(.key) must be a \($types[.key])"
+        else empty end
+    end') || problems="it is not valid JSON"
+if [[ -n "$problems" ]]; then
+  echo "::error::bump-pinned-versions.yml, input options-json: ${problems//$'\n'/; }. Fix: correct options-json in the workflow that calls this one."
+  exit 1
+fi
+jq -nr --argjson options "$OPTIONS_JSON" --arg event "$EVENT_NAME" '
+  $options
+  | ((.tools // "") == "" and .["dry-run"] != true) as $full
+  | {
+      "prepare-options": ({only: .tools, "dry-run", osslsigncode, policy} | tojson),
+      "issue-labels": (if (.["issue-labels"] // "") == "" then "recurring" else .["issue-labels"] end),
+      "full-run": $full,
+      report: (.["report-failure"] != false and ($full or $event == "schedule"))
+    }
+  | to_entries[] | "\(.key)=\(.value)"' >>"$GITHUB_OUTPUT"

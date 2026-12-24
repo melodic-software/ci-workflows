@@ -1,0 +1,36 @@
+name: Resolve Bump Options
+description: >-
+  Check the options-json input of bump-pinned-versions.yml and turn it into the
+  settings of its jobs. An unknown key or a value of another type fails.
+
+inputs:
+  options-json:
+    description: >-
+      JSON object with the keys tools, policy, issue-labels, dry-run,
+      osslsigncode and report-failure, each of them optional.
+    required: true
+
+outputs:
+  prepare-options:
+    description: The options-json of the bump-versions action for its command prepare.
+    value: ${{ steps.resolve.outputs.prepare-options }}
+  issue-labels:
+    description: Comma-separated labels of every issue that the run opens.
+    value: ${{ steps.resolve.outputs.issue-labels }}
+  full-run:
+    description: "`true` when the run covers every tool and is not a dry run."
+    value: ${{ steps.resolve.outputs.full-run }}
+  report:
+    description: "`true` when a failed run opens an issue."
+    value: ${{ steps.resolve.outputs.report }}
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve the options
+      id: resolve
+      shell: bash
+      env:
+        OPTIONS_JSON: ${{ inputs.options-json }}
+        EVENT_NAME: ${{ github.event_name }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh"

@@ -38,6 +38,4 @@ runs:
         TOKENS: ${{ inputs.tokens }}
         RESPONSES: ${{ inputs.responses }}
         API_BUDGET_FORMAT: brief
-      run: |
-        library_folder="$GITHUB_ACTION_PATH/../setup-api-budget"
-        GITHUB_ACTION_PATH="$library_folder" bash "$library_folder/../_shared/report-api-budget.sh"
+      run: bash "$GITHUB_ACTION_PATH/../_shared/report-api-budget.sh"

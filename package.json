@@ -29,9 +29,8 @@
     "biome": "node .github/scripts/run-biome.ts",
     "test:scripts": "node --test '.github/scripts/**/*.test.{cjs,mjs,ts}'",
     "test:actions": "node --test '.github/actions/**/*.test.{cjs,mjs,ts}'",
-    "test:hooks": "node --test '.lefthook/**/*.test.{cjs,mjs,ts}'",
     "test:shell": "node .github/scripts/run-shell-tests.ts",
-    "verify": "npm run typecheck && npm test && npm --prefix packages/automation-core run validate:prompts && npm run test:scripts && npm run test:actions && npm run test:hooks && npm run test:shell"
+    "verify": "npm run typecheck && npm test && npm --prefix packages/automation-core run validate:prompts && npm run test:scripts && npm run test:actions && npm run test:shell"
   },
   "description": "Test dependencies for the node --test suites under .github/scripts, and the check-graphql-operations action's runtime.",
   "devDependencies": {

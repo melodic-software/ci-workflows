@@ -18,8 +18,6 @@ const {
 } = require("./check-trusted-trigger-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
-const BUDGET_LIBRARY = path.join(REPO_ROOT, ".github", "actions", "setup-api-budget");
-
 const ACTORS = {
   human: { id: 101, kind: "human", login: "owner-user" },
   lanesApp: { id: 201, kind: "bot", login: "automation-lanes[bot]" },
@@ -290,7 +288,6 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
         encoding: "utf8",
         env: {
           PATH: process.env.PATH,
-          GITHUB_ACTION_PATH: BUDGET_LIBRARY,
           API_BUDGET_FORMAT: "brief",
           RUNNER_TEMP: runnerTemp,
           GITHUB_STEP_SUMMARY: summaryPath,

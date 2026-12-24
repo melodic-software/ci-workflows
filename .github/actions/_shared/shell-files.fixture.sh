@@ -3,8 +3,9 @@
 shell_commands=(
   env-bash env-path env-split env-split-path env-split-joined env-split-long
   env-split-unset env-split-chdir env-assignment posix crlf dash
+  directive directive-later
 )
-other_commands=(node-tool env-node zsh-tool late-shebang empty template.tmpl linked)
+other_commands=(node-tool env-node zsh-tool late-shebang late-directive zsh-directive empty template.tmpl linked)
 
 write_commands() {
   local directory="$1" name
@@ -21,6 +22,10 @@ write_commands() {
     ['posix']='#!/bin/sh'
     ['crlf']=$'#!/bin/sh\r'
     ['dash']='#! /bin/dash -e'
+    ['directive']='# shellcheck shell=bash'
+    ['directive-later']='#shellcheck disable=SC2034 shell=sh'
+    ['late-directive']=$'\n# shellcheck shell=bash'
+    ['zsh-directive']='# shellcheck shell=zsh'
     ['node-tool']='#!/usr/bin/env node'
     ['env-node']='#!/usr/bin/env -S SHELL=/bin/bash node'
     ['zsh-tool']='#!/usr/bin/env zsh'

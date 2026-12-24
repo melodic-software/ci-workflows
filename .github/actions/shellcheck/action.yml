@@ -1,7 +1,7 @@
 name: Shellcheck
 description: >-
   Lint shell scripts (*.sh, *.bash, and files with no extension whose first
-  line is an sh, bash or dash shebang) with ShellCheck against the caller's
+  line is an sh, bash or dash shebang or `# shellcheck shell=` directive) with ShellCheck against the caller's
   rcfile, or standards' when the caller has none.
 
 inputs:

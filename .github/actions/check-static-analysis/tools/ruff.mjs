@@ -7,15 +7,15 @@ import { parseRuffJsonFindings } from "#automation-core/checks";
 import { shellQuote } from "#scripts/merge-action-options";
 
 import { runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
-import { PY_PATTERN } from "./git-snapshots.mjs";
+import { RUFF_PATTERN } from "./git-snapshots.mjs";
 import { assertValidJsonPayload, runScanner } from "./npm-provisioner.mjs";
 import { readActionVersion, resolveUvTool } from "./pinned-tool.mjs";
 
 export const RUFF = { binary: "ruff", version: readActionVersion("ruff") };
 const COMPLEXITY_RULE_CODES = Object.freeze(["C901", "PLR0913"]);
-const LINT_CODE_BY_FORMAT_CODE = Object.freeze({
-  "invalid-syntax": "invalid-syntax",
-  io: "E902",
+const LINT_CODES_BY_FORMAT_CODE = Object.freeze({
+  "invalid-syntax": ["invalid-syntax"],
+  io: ["E902", "invalid-syntax"],
 });
 const MIN_RUFF_PYTHON_MINOR = 7;
 const MAX_RUFF_PYTHON_MINOR = 15;
@@ -375,7 +375,7 @@ function withoutLintDuplicates(formatFindings, lintFindings) {
   return formatFindings.filter(
     ({ file, code }) =>
       !lintFindings.some(
-        (lint) => lint.file === file && lint.code === LINT_CODE_BY_FORMAT_CODE[code],
+        (lint) => lint.file === file && LINT_CODES_BY_FORMAT_CODE[code]?.includes(lint.code),
       ),
   );
 }
@@ -421,12 +421,12 @@ export function checkRuff(ctx) {
     readChange: () => ({
       changedMinor: readTargetMinor(
         rootDir,
-        snapshot.repoFiles.find((file) => PY_PATTERN.test(file)),
+        snapshot.repoFiles.find((file) => RUFF_PATTERN.test(file)),
         resolveRuffInvocation(rootDir, standardsDir, env),
         env,
       ),
     }),
-    filePattern: PY_PATTERN,
+    filePattern: RUFF_PATTERN,
     emptyMessage: "No Python files found",
     scanDir: (cwd, targets, judged) => {
       if (targets.length === 0) return [];

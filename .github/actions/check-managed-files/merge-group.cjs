@@ -78,13 +78,13 @@ async function groupPulls(args, number, target) {
 }
 
 async function pullFiles(args, number) {
-  const { count, paths } = await listPullFiles(args, number);
-  if (count >= FILE_LIST_CAP) {
+  const listed = await listPullFiles(args, number);
+  if (listed.count >= FILE_LIST_CAP) {
     throw new GroupError(
-      `pull request #${number} lists ${count} files, the API cap, so the list may be incomplete`,
+      `pull request #${number} lists ${listed.count} files, the API cap, so the list may be incomplete`,
     );
   }
-  return paths;
+  return listed;
 }
 
 function groupDiff({ workspace, baseSha, headSha }) {
@@ -129,7 +129,7 @@ async function resolveMergeGroup(input) {
     let sync = false;
     for (const pr of pulls) {
       const files = await pullFiles(args, pr.number);
-      for (const file of files) covered.add(file);
+      for (const file of files.paths) covered.add(file);
       const commitArgs = {
         ...args,
         pullNumber: pr.number,

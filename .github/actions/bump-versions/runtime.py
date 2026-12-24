@@ -97,7 +97,7 @@ def nupkg_hash_matches(data: bytes, package_hash: str, algo: str) -> bool:
 def run_raw(
     args: list[str], *, env: dict[str, str] | None = None, input_text: str | None = None
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(  # noqa: S603 -- argv comes from fixed tool names and policy/registry values passed as separate arguments
+    return subprocess.run(  # noqa: S603 -- no shell reads argv; an afterBump command comes from the policy file of the repository
         args,
         check=False,
         capture_output=True,

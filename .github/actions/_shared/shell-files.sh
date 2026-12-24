@@ -6,6 +6,7 @@ ENV_ARGUMENT="($ENV_OPTION_WITH_VALUE|-[^[:space:]]+|[^[:space:]=]+=[^[:space:]]
 ENV_JOINED_SPLIT='(-[[:alpha:]]*S|--split-string=)'
 ENV_PREFIX="env[[:blank:]]+($ENV_ARGUMENT|$ENV_JOINED_SPLIT)*$DIRECTORY_PREFIX"
 SHELL_SHEBANG="^#![[:blank:]]*/$DIRECTORY_PREFIX($ENV_PREFIX)?(sh|bash|dash)([[:space:]]|\$)"
+SHELL_DIRECTIVE="^#[[:blank:]]*shellcheck[[:blank:]]([^#]*[[:blank:]])?shell=(sh|bash|dash)([[:space:]]|\$)"
 
 is_shell_file() {
   local first_line=''
@@ -16,7 +17,7 @@ is_shell_file() {
   esac
   [[ -f "$1" && ! -L "$1" ]] || return 1
   IFS= read -r -n 256 first_line <"$1" || true
-  [[ "$first_line" =~ $SHELL_SHEBANG ]]
+  [[ "$first_line" =~ $SHELL_SHEBANG || "$first_line" =~ $SHELL_DIRECTIVE ]]
 }
 
 keep_shell_files() {

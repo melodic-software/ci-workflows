@@ -20,7 +20,7 @@ const WORKFLOW = ".github/workflows/_pr-test-contracts.yml";
 const LANE_WORKFLOW = ".github/workflows/pr-require-checks.yml";
 const LANE = "selector-contract";
 const TEST_FILE = /(?:[-_.]test\.(?:[cm]?[jt]sx?|sh|bash|ps1|py)|(?:^|\/)test_\w+\.py)$/u;
-const TEST_ROOTS = [".github/actions", ".github/scripts", ".lefthook"];
+const TEST_ROOTS = [".github/actions", ".github/scripts"];
 
 const flattenSteps = (steps) => steps.flatMap((step) => step.parallel ?? [step]);
 

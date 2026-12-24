@@ -24,12 +24,21 @@ async function pullFiles({ github, owner, repo, withRetry }, number) {
     paths: files.flatMap((file) =>
       file.previous_filename ? [file.filename, file.previous_filename] : [file.filename],
     ),
+    removed: files.flatMap((file) => [
+      ...(file.status === "removed" ? [file.filename] : []),
+      ...(file.status === "renamed" ? [file.previous_filename] : []),
+    ]),
   };
 }
 
-function writePathList(dir, number, paths) {
+const terminated = (paths) => paths.map((p) => `${p}\0`).join("");
+
+function writePathList(dir, number, { paths, removed }) {
   const file = path.join(dir, `pr-${number}`);
-  fs.writeFileSync(file, paths.map((p) => `${p}\0`).join(""));
+  fs.writeFileSync(file, terminated(paths));
+  if (removed.length > 0) {
+    fs.writeFileSync(path.join(dir, `removed-pr-${number}`), terminated(removed));
+  }
   return file;
 }
 
@@ -54,7 +63,7 @@ async function writePullPaths(input) {
     );
     return "";
   }
-  return writePathList(dir, pullNumber, listed.paths);
+  return writePathList(dir, pullNumber, listed);
 }
 
 module.exports = { FILE_LIST_CAP, pullFiles, writePathList, writePullPaths };

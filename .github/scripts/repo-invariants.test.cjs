@@ -136,11 +136,7 @@ test("every composite action input is self-documented in action.yml", () => {
 });
 
 test("guard actions are the sole implementation of their guards", () => {
-  const roots = [
-    path.join(REPO_ROOT, ".github"),
-    path.join(REPO_ROOT, "packages"),
-    path.join(REPO_ROOT, ".lefthook"),
-  ];
+  const roots = [path.join(REPO_ROOT, ".github"), path.join(REPO_ROOT, "packages")];
   for (const root of roots) {
     for (const file of walkFiles(root)) {
       const base = path.basename(file);

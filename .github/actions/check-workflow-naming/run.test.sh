@@ -16,7 +16,7 @@ mkdir -p -- "$component" "$captures" "$check_root"
 cat >"$component/naming-lint.mjs" <<'STUB'
 import { writeFileSync } from "node:fs";
 writeFileSync(process.env.CAPTURE_FILE, process.argv.slice(2).join("\0"));
-process.stdout.write(`stub finding\nnaming-lint (stub): 1 finding(s), 0 blocking.\n`);
+process.stdout.write(`stub finding\n::warning::from a job id\nnaming-lint (stub): 1 finding(s), 0 blocking.\n`);
 process.exitCode = Number(process.env.STUB_STATUS ?? "0");
 STUB
 
@@ -57,6 +57,10 @@ args_are --root "$check_root" --mode enforcing --format text --repository owner/
 grep -qxF '### naming-lint (enforcing)' "$captures/summary" || fail "summary heading missing"
 grep -qxF 'stub finding' "$captures/summary" || fail "summary does not carry the report"
 grep -qxF 'stub finding' "$captures/out" || fail "log does not carry the report"
+resume_token="$(sed -n 's/^::stop-commands::\(.\{36\}\)$/\1/p' "$captures/out")"
+sed "/^::stop-commands::/,/^::${resume_token:-missing}::\$/d" "$captures/out" | grep -q '::warning::' &&
+  fail "a workflow command in the report would run"
+grep -qxF "::${resume_token:-missing}::" "$captures/out" || fail "workflow commands stay off after the report"
 
 run_runner 0 "$stub_root" advisory "$check_root" owner/name
 args_are --root "$check_root" --mode advisory --format text --repository owner/name
@@ -67,6 +71,8 @@ args_are --root "$check_root" --mode enforcing --format text
 STUB_STATUS=1 run_runner 1 "$stub_root" enforcing "$check_root" owner/name
 grep -qF '::error::naming-lint found blocking naming findings' "$captures/out" ||
   fail "exit 1 does not name the blocking findings"
+grep -qF 'Fix: rename per melodic-software/standards components/github-actions-conventions. Not a fix: advisory mode, or a new vocabulary word where an existing one fits.' "$captures/out" ||
+  fail "exit 1 does not say what fixes a finding and what does not"
 STUB_STATUS=2 run_runner 2 "$stub_root" enforcing "$check_root" owner/name
 grep -qF '::error::naming-lint could not run (exit 2)' "$captures/out" ||
   fail "exit 2 does not say the analyzer could not run"

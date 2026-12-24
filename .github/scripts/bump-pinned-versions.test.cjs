@@ -10,17 +10,17 @@ const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
-const workflow = parseWorkflow(
-  fs.readFileSync(path.join(__dirname, "../workflows/bump-pinned-versions.yml"), "utf8"),
-);
+const readYaml = (file) => parseWorkflow(fs.readFileSync(path.join(__dirname, "..", file), "utf8"));
+const workflow = readYaml("workflows/bump-pinned-versions.yml");
+const optionsAction = readYaml("actions/resolve-bump-options/action.yml");
 const { bump, report } = workflow.jobs;
 const step = (job, id) =>
   job.steps.find((candidate) => candidate.id === id || candidate.name === id);
 
-function runStep(id, env) {
+function runBash(args, env) {
   const output = path.join(makeTemporaryDirectory("bump-options-"), "output");
   fs.writeFileSync(output, "");
-  const result = spawnSync("bash", ["-e", "-c", step(bump, id).run], {
+  const result = spawnSync("bash", args, {
     encoding: "utf8",
     env: { PATH: process.env.PATH, GITHUB_OUTPUT: output, ...env },
   });
@@ -34,8 +34,10 @@ function runStep(id, env) {
   return { ...result, outputs };
 }
 
+const runStep = (id, env) => runBash(["-e", "-c", step(bump, id).run], env);
+
 const readOptions = (options, event = "schedule") =>
-  runStep("options", {
+  runBash([path.join(__dirname, "../actions/resolve-bump-options/run.sh")], {
     OPTIONS_JSON: typeof options === "string" ? options : JSON.stringify(options),
     EVENT_NAME: event,
   });
@@ -144,6 +146,11 @@ test("both kinds of issue get the same labels, also when the option is empty or 
 
 test("the bump job hands on what its own steps wrote", () => {
   const written = Object.keys(readOptions({}).outputs);
+  assert.equal(step(bump, "options").with["options-json"], `\${{ inputs.options-json }}`);
+  assert.deepEqual(
+    Object.entries(optionsAction.outputs).map(([name, { value }]) => [name, value]),
+    written.map((name) => [name, `\${{ steps.resolve.outputs.${name} }}`]),
+  );
   const from = (id, name) => [name, `\${{ steps.${id}.outputs.${name} }}`];
   assert.deepEqual(
     bump.outputs,

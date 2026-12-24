@@ -1,7 +1,8 @@
 name: Check Managed Files
 description: >-
   Fail when a PR hand-edits files managed by melodic-software/standards'
-  sync-manifest (ci-workflows#208), or when a sync target stops naming
+  sync-manifest (ci-workflows#208), puts a file of its own beside synced issue
+  forms in .github/ISSUE_TEMPLATE, or when a sync target stops naming
   melodic-software/standards as the `standards_repository` in its
   source-control.yaml, the line that makes the shared policy apply. A
   standards-sync PR is instead verified to hold exactly what sync-manifest
