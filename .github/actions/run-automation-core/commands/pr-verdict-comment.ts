@@ -7,23 +7,27 @@ import {
 
 import { asRecord } from "./auto-merge-snapshot.ts";
 import { readTrimmedString, writeTextFile } from "./payload.ts";
+import { readPartitionSummary } from "./pr-verdict-artifacts.ts";
 import {
   buildFindingLines,
   buildPolicyReasonLines,
   formatFindingLine,
   formatOverlapLine,
+  formatUnseenFileLine,
   headingForOutcome,
   inlineText,
   type NormalizedCommentContext,
   type OverlapItem,
   renderVerdictArtifact,
   reviewerBadge,
+  type UnseenFile,
 } from "./pr-verdict-report.ts";
 
 export { headingForOutcome, inlineText };
 
 const BLOCKING_SEVERITIES = new Set(["error", "critical", "high"]);
 const MAX_WARNING_LINES = 10;
+const MAX_UNSEEN_FILE_LINES = 10;
 
 function parseOverlapMatches(raw: unknown): readonly OverlapItem[] {
   if (Array.isArray(raw)) return raw as readonly OverlapItem[];
@@ -43,6 +47,7 @@ function buildDetailLines(
     ...ctx.highRiskFiles.map((filePath) => `- High-risk file: ${inlineText(filePath)}`),
     ...ctx.overlaps.map(formatOverlapLine),
     ...buildFindingLines(reduced),
+    ...ctx.unseenFiles.map(formatUnseenFileLine),
   ];
 }
 
@@ -59,6 +64,10 @@ function buildArtifactPointerParts(
   const parts: string[] = [];
   if (unlistedFindings > 0) {
     parts.push(`${unlistedFindings} more finding(s)`);
+  }
+  const unlistedUnseenFiles = ctx.unseenFiles.length - MAX_UNSEEN_FILE_LINES;
+  if (unlistedUnseenFiles > 0) {
+    parts.push(`${unlistedUnseenFiles} more file(s) not shown in full`);
   }
   if (ctx.highRiskFiles.length > 0) {
     parts.push(`${ctx.highRiskFiles.length} high-risk file(s)`);
@@ -84,6 +93,7 @@ function buildStickyDetailLines(
   return [
     ...buildPolicyReasonLines(reduced),
     ...listedFindings.map(formatFindingLine),
+    ...ctx.unseenFiles.slice(0, MAX_UNSEEN_FILE_LINES).map(formatUnseenFileLine),
     ...(pointerParts.length > 0
       ? [`- Full report in the \`pr-review-verdict\` PR artifact (${pointerParts.join(", ")}).`]
       : []),
@@ -94,7 +104,9 @@ function normalizeCommentContext(
   payload: Readonly<Record<string, unknown>>,
 ): NormalizedCommentContext {
   const ctx = asRecord(payload.commentContext) ?? {};
+  const { unseen_files: unseenFiles } = readPartitionSummary(payload);
   return {
+    unseenFiles: Array.isArray(unseenFiles) ? (unseenFiles as readonly UnseenFile[]) : [],
     highRiskFiles: Array.isArray(ctx.highRiskFiles) ? ctx.highRiskFiles.map(String) : [],
     overlaps: parseOverlapMatches(ctx.overlapFindings),
     partitionCount: String(ctx.partitionCount || "1"),

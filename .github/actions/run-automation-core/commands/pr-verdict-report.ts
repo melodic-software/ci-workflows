@@ -43,7 +43,13 @@ export interface VerdictHeadingInput {
   readonly securityFindingsCount?: unknown;
 }
 
+export interface UnseenFile {
+  readonly filename?: unknown;
+  readonly reason?: unknown;
+}
+
 export interface NormalizedCommentContext {
+  readonly unseenFiles: readonly UnseenFile[];
   readonly highRiskFiles: readonly string[];
   readonly overlaps: readonly OverlapItem[];
   readonly partitionCount: string;
@@ -135,6 +141,9 @@ export function formatOverlapLine(match: OverlapItem): string {
   return `- Overlap with PR #${String(match?.prNumber ?? "?")}: ${inlineText(files)}`;
 }
 
+export const formatUnseenFileLine = ({ filename, reason }: UnseenFile): string =>
+  `- Not shown to a reviewer in full: ${inlineText(filename)} (${inlineText(reason)})`;
+
 export function buildPolicyReasonLines(reduced: ReducedPipelineVerdicts): string[] {
   return [
     ...reasonLines("Failure", reduced.failureReasons),
@@ -186,6 +195,11 @@ export function renderVerdictArtifact(params: {
     lines,
     "High-Risk Files",
     ctx.highRiskFiles.map((filePath) => `- ${inlineText(filePath)}`),
+  );
+  appendArtifactSection(
+    lines,
+    "Files Not Shown in Full",
+    ctx.unseenFiles.map(formatUnseenFileLine),
   );
   appendArtifactSection(lines, "Open PR Overlaps", ctx.overlaps.map(formatOverlapLine));
 

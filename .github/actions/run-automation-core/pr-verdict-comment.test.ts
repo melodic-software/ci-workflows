@@ -282,3 +282,37 @@ test("the sticky comment lists each warning and counts the ones past the limit",
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("the verdict names each file that no reviewer was shown in full", () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "verdict-unseen-"));
+  const commentOutFile = path.join(tmp, "comment.md");
+  const artifactOutFile = path.join(tmp, "artifact.md");
+  const unseenFiles = Array.from({ length: 12 }, (_, index) => ({
+    filename: `vendor/lib${index}.js`,
+    reason: "generated and media files are left out",
+  }));
+  const namedIn = (file: string): number =>
+    readFileSync(file, "utf8").match(
+      /- Not shown to a reviewer in full: vendor\/lib\d+\.js \(generated and media files are left out\)/gu,
+    )?.length ?? 0;
+  const render = (unseen_files: unknown, output: Readonly<Record<string, string>>): void =>
+    renderVerdictCommentIfRequested(
+      { commentOutFile, ...output, partitionSummary: { unseen_files } },
+      BASE_REDUCED,
+      "",
+    );
+  try {
+    render(unseenFiles, { artifactOutFile });
+    assert.equal(namedIn(commentOutFile), 10);
+    assert.match(readFileSync(commentOutFile, "utf8"), /\(2 more file\(s\) not shown in full\)/u);
+    assert.equal(namedIn(artifactOutFile), 12);
+
+    render(unseenFiles, {});
+    assert.equal(namedIn(commentOutFile), 12);
+
+    render([], { artifactOutFile });
+    assert.doesNotMatch(readFileSync(commentOutFile, "utf8"), /<details/u);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

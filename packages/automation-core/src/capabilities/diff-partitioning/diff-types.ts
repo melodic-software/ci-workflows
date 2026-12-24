@@ -16,6 +16,7 @@ export interface DiffFileInput {
   readonly changes?: number | undefined;
   readonly isBinary?: boolean | undefined;
   readonly isSubmodule?: boolean | undefined;
+  readonly isMarkedVendored?: boolean | undefined;
 }
 
 export type DiffCoverageMode = "full" | "partitioned" | "risk-prioritized";
