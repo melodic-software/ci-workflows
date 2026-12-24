@@ -101,6 +101,19 @@ test("refuses a path or a spaced option value before the separator instead of ru
   ]);
 });
 
+test("refuses the options that make Biome choose the files itself", (t) => {
+  const { rootDir, standardsDir, env, readCall } = repository(t, { "biome.json": {} });
+  for (const option of ["--staged", "--changed"]) {
+    for (const paths of [[], ["--", "kept.ts"]]) {
+      assert.throws(
+        () => runBiome({ rootDir, standardsDir, env, args: ["lint", option, ...paths] }),
+        new RegExp(`did not start Biome: ${option} .* Fix: .* Not a fix: `, "u"),
+      );
+    }
+  }
+  assert.throws(readCall, { code: "ENOENT" });
+});
+
 test("refuses a pathspec that selects no file for Biome, and a separator with nothing after it", (t) => {
   const { rootDir, standardsDir, env, readCall } = repository(t, { "biome.json": {} });
   const run = (...args: string[]) => runBiome({ rootDir, standardsDir, env, args });
@@ -110,6 +123,11 @@ test("refuses a pathspec that selects no file for Biome, and a separator with no
   fs.writeFileSync(path.join(rootDir, "new.ts"), "");
   for (const unmatched of ["kep.ts", "new.ts", "notes.md", "biome.json", "package-lock.json"]) {
     assert.throws(() => run("lint", "--", "kept.ts", unmatched), refusal(unmatched));
+  }
+  for (const unmatched of [":!kep.ts", ":(top,exclude)notes.md", ":/^new.ts"]) {
+    assert.throws(() => run("lint", "--", ".", unmatched), {
+      message: new RegExp(`matches ${RegExp.escape(JSON.stringify(unmatched))}\\. Fix: `, "u"),
+    });
   }
   assert.throws(
     () => run("lint", "--", "kept.ts", ":!kept.ts"),
