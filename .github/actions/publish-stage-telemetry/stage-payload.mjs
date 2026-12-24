@@ -12,6 +12,7 @@ import { pathToFileURL } from "node:url";
 import { redactShortAndSensitiveTokens } from "#automation-core/runtime";
 
 import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
+import workflowCommands from "../../scripts/workflow-commands.cjs";
 
 /**
  * Parse an optional non-negative safe integer from an env string.
@@ -323,9 +324,6 @@ export function buildTelemetryPayload(rawEnv) {
   return payload;
 }
 
-const escapeCommandData = (text) =>
-  text.replace(/%/gu, "%25").replace(/\r/gu, "%0D").replace(/\n/gu, "%0A");
-
 /**
  * The lane-outcome annotation (docs/lane-outcome.md) for this leg, built by
  * report-lane-outcome's record writer from the same inputs as the payload.
@@ -385,7 +383,7 @@ export function laneRecordLine(rawEnv) {
     record.outcome === "success" || record.outcome === "skip" || record.handoff
       ? "notice"
       : "warning";
-  return `::${level}::${escapeCommandData(`${laneId} leg recorded. ${recordText(record)}`)}`;
+  return `::${level}::${workflowCommands.escapeData(`${laneId} leg recorded. ${recordText(record)}`)}`;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
@@ -423,7 +421,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   try {
     recordLine = laneRecordLine(resolvedEnv);
   } catch (error) {
-    recordLine = `::warning::${escapeCommandData(`publish-stage-telemetry wrote no lane record: ${error.name}: ${error.message}`)}`;
+    recordLine = `::warning::${workflowCommands.escapeData(`publish-stage-telemetry wrote no lane record: ${error.name}: ${error.message}`)}`;
   }
   if (recordLine !== "") process.stdout.write(`${recordLine}\n`);
 }

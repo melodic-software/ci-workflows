@@ -118,6 +118,21 @@ fake_tool stylua "echo '{\"file\":\"a%b:c,d\\r\\ne.lua\",\"mismatches\":[{\"orig
 check "${fake_config[@]}"
 expect 'a file name is escaped in its annotation' 1 \
   '::error file=a%25b%3Ac%2Cd%0D%0Ae.lua,line=1,col=1,title=StyLua::a%25b:c,d%0D%0Ae.lua:1:1: StyLua: not formatted'
+write annotations.jq 'def unformatted: "from the checkout"; def stylua_syntax_error: empty; def stylua_cause: empty; def selene_finding($level): "from the checkout";'
+write workflow-command.jq 'def data: "from the checkout"; def property: "from the checkout";'
+fake_tool stylua "echo '{\"file\":\"clean.lua\",\"mismatches\":[{\"original_start_line\":0}]}'; exit 1"
+fake_tool selene 'echo "{\"code\":\"undefined_variable\",\"message\":\"unknown\",\"primary_label\":{\"filename\":\"clean.lua\",\"span\":{\"start_line\":0,\"start_column\":0}}}"
+printf "Results:\n1 errors\n0 warnings\n0 parse errors\n"; exit 1'
+check "${fake_config[@]}"
+expect 'jq modules in the checkout are ignored' 1 'clean.lua:1:1: StyLua: not formatted' \
+  'clean.lua:1:1: selene undefined_variable: unknown'
+expect_silent_on 'jq modules in the checkout are ignored' 'from the checkout'
+fake_tool stylua "echo '{\"type\":\"parse_error\",\"filename\":\"clean.lua\",\"message\":\"unexpected token\",\"location\":{\"start_line\":1,\"start_column\":1}}' >&2; exit 1"
+fake_tool selene "$no_findings"
+check "${fake_config[@]}"
+expect 'a StyLua parse error is named with jq modules in the checkout' 2 'clean.lua:1:1: StyLua parse_error: unexpected token'
+remove annotations.jq
+remove workflow-command.jq
 check CONFIG_DIR="$temporary_directory/empty-config"
 expect 'a config folder without stylua.toml is refused' 2 'empty-config has no stylua.toml. Fix: correct config-dir'
 

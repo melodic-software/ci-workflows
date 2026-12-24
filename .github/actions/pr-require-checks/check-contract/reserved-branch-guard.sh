@@ -22,7 +22,7 @@ check_reserved_branch_guard() {
   local lowered="${normalized,,}"
   if [[ "$lowered" == gh-readonly-queue || "$lowered" == gh-readonly-queue/* ]]; then
     reserved_branch_result=fail
-    echo "::error::check-contract: pull requests from reserved merge-queue branch namespace 'gh-readonly-queue/' are disallowed (head.ref='$(escape_annotation "$head_ref")')."
+    echo "::error::check-contract: pull requests from reserved merge-queue branch namespace 'gh-readonly-queue/' are disallowed (head.ref='$(escape_data "$head_ref")')."
     return 0
   fi
 

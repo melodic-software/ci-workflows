@@ -347,6 +347,10 @@ cat >"$temporary_directory/history-report.json" <<'JSON'
 JSON
 run_report_only_case 'report-only passes on a finding and names its place' 0 report-only-finding \
   '| `test-rule` | [`src/a b.js:7`](https://github.com/owner/private/blob/0123456789abcdef0123456789abcdef01234567/src/a%20b.js#L7) | 2026-01-02 |'
+printf 'def plural($count; $one; $many): "forged"; def code: "forged"; def place($commit; $path; $line): "forged"; def rows($max): "forged";\n' >"$temporary_directory/findings.jq"
+cd -- "$temporary_directory"
+run_report_only_case 'report-only ignores a jq module in the working directory' 0 report-only-finding '| 2026-01-02 |'
+cd -- "$OLDPWD"
 run_report_only_case 'report-only says how much a clean scan read' 0 report-only-clean 'read 2 commits and found no possible secrets'
 run_report_only_case 'report-only fails when gitleaks stops early, whatever it found' 1 report-only-partial 'before completing a trustworthy scan'
 FAKE_COMMITS=0 run_report_only_case 'report-only fails when no commit was read' 2 report-only-clean 'read no commit'

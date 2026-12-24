@@ -2,6 +2,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import workflowCommands from "../../scripts/workflow-commands.cjs";
 import { budgetedClient, pages } from "../_shared/github-rest.mjs";
 import { loadTrustedList, trustedListPath } from "../check-trusted-trigger/trusted-actors.mjs";
 
@@ -256,9 +257,6 @@ export async function detectEarlierPass({ read, env, event, trusted, options, no
   return `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${earlier.id}`;
 }
 
-const oneLine = (text) =>
-  text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
-
 async function main(env) {
   let runUrl = "";
   try {
@@ -276,7 +274,7 @@ async function main(env) {
     );
   } catch (error) {
     process.stdout.write(
-      `::notice title=Earlier pass::Everything runs: ${oneLine(error.message)}.\n`,
+      `::notice title=Earlier pass::Everything runs: ${workflowCommands.escapeData(error.message)}.\n`,
     );
   }
   appendFileSync(env.GITHUB_OUTPUT, `run-url=${runUrl}\n`);

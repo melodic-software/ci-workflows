@@ -104,7 +104,7 @@ report_results() {
 require_pattern() {
   local name="$1" value="$2" pattern="$3" shape="$4"
   if [[ ! "$value" =~ $pattern ]]; then
-    echo "::error::check-contract: ${name} must be ${shape}, got: $(escape_annotation "$value")"
+    echo "::error::check-contract: ${name} must be ${shape}, got: $(escape_data "$value")"
     exit 1
   fi
 }
@@ -132,7 +132,7 @@ if [[ "$PR_TEMPLATE_PATH" == *$'\n'* || "$PR_TEMPLATE_PATH" == *$'\r'* ]]; then
   exit 1
 fi
 if [[ "$ISSUE_REF_PATTERN" == '^'* || ("$ISSUE_REF_PATTERN" == *'$' && "$ISSUE_REF_PATTERN" != *'\$') ]]; then
-  echo "::error::check-contract: issue-ref-pattern must not be anchored with ^ or \$: $(escape_annotation "$ISSUE_REF_PATTERN")"
+  echo "::error::check-contract: issue-ref-pattern must not be anchored with ^ or \$: $(escape_data "$ISSUE_REF_PATTERN")"
   exit 1
 fi
 pattern_status=0
@@ -143,9 +143,9 @@ awk 'BEGIN {
 }' </dev/null 2>/dev/null || pattern_status=$?
 if [[ "$pattern_status" -ne 0 ]]; then
   if [[ "$pattern_status" -eq 3 ]]; then
-    echo "::error::check-contract: issue-ref-pattern matches the empty string: $(escape_annotation "$ISSUE_REF_PATTERN")"
+    echo "::error::check-contract: issue-ref-pattern matches the empty string: $(escape_data "$ISSUE_REF_PATTERN")"
   else
-    echo "::error::check-contract: issue-ref-pattern is not a valid extended regex: $(escape_annotation "$ISSUE_REF_PATTERN")"
+    echo "::error::check-contract: issue-ref-pattern is not a valid extended regex: $(escape_data "$ISSUE_REF_PATTERN")"
   fi
   exit 1
 fi
@@ -153,7 +153,7 @@ fi
 if [[ "${EVENT_NAME:-}" == merge_group ]]; then
   merge_group_ref_pattern='^(refs/heads/)?gh-readonly-queue/(.+)/pr-([0-9]+)-[0-9a-f]{40}$'
   if [[ ! "${MERGE_GROUP_HEAD_REF:-}" =~ $merge_group_ref_pattern ]]; then
-    echo "::error::check-contract: cannot read a pull request number from the merge-group head ref '$(escape_annotation "${MERGE_GROUP_HEAD_REF:-}")', which GitHub writes as gh-readonly-queue/<base branch>/pr-<number>-<commit SHA>. Fix: run this action only on the merge_group event that GitHub sends, and queue the pull request again. If GitHub changed that form, correct merge_group_ref_pattern in pr-require-checks/check-contract/run.sh of melodic-software/ci-workflows. Not a fix: removing this check."
+    echo "::error::check-contract: cannot read a pull request number from the merge-group head ref '$(escape_data "${MERGE_GROUP_HEAD_REF:-}")', which GitHub writes as gh-readonly-queue/<base branch>/pr-<number>-<commit SHA>. Fix: run this action only on the merge_group event that GitHub sends, and queue the pull request again. If GitHub changed that form, correct merge_group_ref_pattern in pr-require-checks/check-contract/run.sh of melodic-software/ci-workflows. Not a fix: removing this check."
     if [[ "$ENFORCE_HOLD_LABEL" == true ]]; then
       hold_result=fail
     fi
@@ -208,7 +208,7 @@ fi
 hold_unreadable() {
   if [[ "$ENFORCE_HOLD_LABEL" == true ]]; then
     hold_result=fail
-    echo "::error::check-contract: hold-label-unreadable: cannot tell whether $1 carries the '$(escape_annotation "$HOLD_LABEL")' hold label, so this run fails; re-run this job once GitHub answers."
+    echo "::error::check-contract: hold-label-unreadable: cannot tell whether $1 carries the '$(escape_data "$HOLD_LABEL")' hold label, so this run fails; re-run this job once GitHub answers."
   fi
 }
 fail_pr_unreadable() {
@@ -222,7 +222,7 @@ if ! gh_api POST graphql -f query="$pr_query" "${pr_query_variables[@]}"; then
   if [[ "$GH_FAILURE" == rate-limit ]]; then
     echo "::error::check-contract: could not read ${pr_read} (HTTP ${GH_HTTP_STATUS}): rate limited past rate-limit-wait-seconds; re-run this job after the limit resets"
   else
-    echo "::error::check-contract: could not read ${pr_read} (HTTP ${GH_HTTP_STATUS:-unknown}): $(escape_annotation "$GH_MESSAGE")"
+    echo "::error::check-contract: could not read ${pr_read} (HTTP ${GH_HTTP_STATUS:-unknown}): $(escape_data "$GH_MESSAGE")"
   fi
   fail_pr_unreadable
 fi
@@ -285,8 +285,8 @@ if [[ "${EVENT_NAME:-}" == merge_group ]]; then
   ' <"$pr_response" >"$queue_entries_json" 2>/dev/null; then
     title_result=fail
     do_not_merge_result=fail
-    echo "::error::check-contract: merge-queue-unreadable: cannot verify titles or '$(escape_annotation "$DO_NOT_MERGE_LABEL")' across the merge queue of '$(escape_annotation "$merge_group_branch")' (pull request #${PR_NUMBER} absent from it, or its entries, titles, or labels incomplete); failing closed."
-    hold_unreadable "the merge queue of '$(escape_annotation "$merge_group_branch")' (pull request #${PR_NUMBER} absent from it, or its entries or their labels incomplete)"
+    echo "::error::check-contract: merge-queue-unreadable: cannot verify titles or '$(escape_data "$DO_NOT_MERGE_LABEL")' across the merge queue of '$(escape_data "$merge_group_branch")' (pull request #${PR_NUMBER} absent from it, or its entries, titles, or labels incomplete); failing closed."
+    hold_unreadable "the merge queue of '$(escape_data "$merge_group_branch")' (pull request #${PR_NUMBER} absent from it, or its entries or their labels incomplete)"
   else
     while IFS= read -r -d '' entry_pos && IFS= read -r -d '' entry_number && IFS= read -r -d '' entry_title; do
       entry_problem="$(title_problem "$entry_title")"
@@ -299,7 +299,7 @@ if [[ "${EVENT_NAME:-}" == merge_group ]]; then
     while IFS=$'\t' read -r dnm_pos dnm_number; do
       [[ -n "$dnm_number" ]] || continue
       do_not_merge_result=fail
-      echo "::error::check-contract: queued pull request #${dnm_number} (position ${dnm_pos}) carries the '$(escape_annotation "$DO_NOT_MERGE_LABEL")' label and is in this merge group. ${do_not_merge_fix}"
+      echo "::error::check-contract: queued pull request #${dnm_number} (position ${dnm_pos}) carries the '$(escape_data "$DO_NOT_MERGE_LABEL")' label and is in this merge group. ${do_not_merge_fix}"
     done < <(jq -r --arg label "$DO_NOT_MERGE_LABEL" '.[] | select(any(.labels[]; . == $label)) | "\(.position)\t\(.number)"' <"$queue_entries_json")
 
     if [[ "$ENFORCE_HOLD_LABEL" == true ]]; then
@@ -307,7 +307,7 @@ if [[ "${EVENT_NAME:-}" == merge_group ]]; then
       while IFS=$'\t' read -r held_pos held_number; do
         [[ -n "$held_number" ]] || continue
         hold_result=fail
-        echo "::error::check-contract: queued pull request #${held_number} carries the '$(escape_annotation "$HOLD_LABEL")' hold label and is in this merge group; a person removes it to release the hold. (position ${held_pos})"
+        echo "::error::check-contract: queued pull request #${held_number} carries the '$(escape_data "$HOLD_LABEL")' hold label and is in this merge group; a person removes it to release the hold. (position ${held_pos})"
       done < <(jq -r --arg label "$HOLD_LABEL" '.[] | select(any(.labels[]; . == $label)) | "\(.position)\t\(.number)"' <"$queue_entries_json")
     fi
   fi
@@ -332,14 +332,14 @@ fi
 
 if grep -qxF -- "$DO_NOT_MERGE_LABEL" "$scratch/labels.txt"; then
   do_not_merge_result=fail
-  echo "::error::check-contract: this PR carries the '$(escape_annotation "$DO_NOT_MERGE_LABEL")' label. ${do_not_merge_fix}"
+  echo "::error::check-contract: this PR carries the '$(escape_data "$DO_NOT_MERGE_LABEL")' label. ${do_not_merge_fix}"
 fi
 
 if [[ "$ENFORCE_HOLD_LABEL" == true ]]; then
   hold_result=pass
   if grep -qxF -- "$HOLD_LABEL" "$scratch/labels.txt"; then
     hold_result=fail
-    echo "::error::check-contract: this PR carries the '$(escape_annotation "$HOLD_LABEL")' hold label; a person removes it to release the hold."
+    echo "::error::check-contract: this PR carries the '$(escape_data "$HOLD_LABEL")' hold label; a person removes it to release the hold."
   fi
 fi
 
@@ -841,7 +841,7 @@ if [[ "$LINKAGE_MODE" == off ]]; then
   linkage_result=skipped
 elif [[ "$is_exempt_author" == true ]]; then
   linkage_result=exempt
-  echo "::notice::check-contract: PR author \"$(escape_annotation "$pr_author")\" matches an exempt-authors entry; skipping the issue-linkage check."
+  echo "::notice::check-contract: PR author \"$(escape_data "$pr_author")\" matches an exempt-authors entry; skipping the issue-linkage check."
 else
   # shellcheck disable=SC2310 # each template read in resolve_required_sections returns its own failure.
   if ! REQUIRED_SECTIONS="$(resolve_required_sections)"; then
@@ -930,7 +930,7 @@ if [[ "$linkage_result" == fail ]]; then
   fi
   comment_body="${comment_heading}This PR body does not yet satisfy the issue-linkage contract:"$'\n'
   for message in "${linkage_errors[@]}"; do
-    echo "::${annotation_level}::check-contract: $(escape_annotation "$message")"
+    echo "::${annotation_level}::check-contract: $(escape_data "$message")"
     comment_body+=$'\n'"- ${message}"
   done
   comment_body+=$'\n\n''Edit the body and this comment updates itself on the next run.'

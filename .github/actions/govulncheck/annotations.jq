@@ -44,16 +44,16 @@ def annotation($highest):
   | "\(.trace | nearest_own_call) reaches a function with the known vulnerability \($id) (https://pkg.go.dev/vuln/\($id)): \($vulnerable | symbol). \(remedy($vulnerable.module; $vulnerable.version; .fixed_version; $highest)) \(not_a_fix)"
   | "::error title=govulncheck \($id)::\(data)";
 
-def reachable_annotations:
-  [.results[] | select(.level == "error") | .ruleId] as $ids
-  | [(.properties.findings // [])[] | select((.trace[0].function // "") != "")] as $reachable
-  | if ($reachable | map(.osv) | unique) != ($ids | unique) then
-      error("the error results and the reachable findings name different vulnerabilities")
-    else
-      $reachable
-      | group_by(.trace[0].module)[]
-      | highest_fix as $highest
-      | group_by(.osv)[]
-      | min_by(.trace | length)
-      | annotation($highest)
-    end;
+.runs[0]
+| [.results[] | select(.level == "error") | .ruleId] as $ids
+| [(.properties.findings // [])[] | select((.trace[0].function // "") != "")] as $reachable
+| if ($reachable | map(.osv) | unique) != ($ids | unique) then
+    error("the error results and the reachable findings name different vulnerabilities")
+  else
+    $reachable
+    | group_by(.trace[0].module)[]
+    | highest_fix as $highest
+    | group_by(.osv)[]
+    | min_by(.trace | length)
+    | annotation($highest)
+  end
