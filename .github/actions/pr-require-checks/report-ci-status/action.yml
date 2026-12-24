@@ -76,6 +76,7 @@ runs:
       with:
         results: ${{ steps.resolve.outputs.results }}
         treat-skipped-as: ${{ steps.resolve.outputs.treat-skipped-as }}
+        draft-refused: ${{ steps.resolve.outputs.draft == 'refuse' && github.event.pull_request.draft == true }}
 
     - name: Fail on the draft policy
       if: ${{ !cancelled() && steps.resolve.outputs.fail-on-draft == 'true' && steps.draft.outcome != 'success' }}

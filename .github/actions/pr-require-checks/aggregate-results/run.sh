@@ -97,7 +97,11 @@ if ((not_passed_count > 0)); then
   message="CI Status: ${not_passed_count} of ${#lanes[@]} jobs did not pass. Rule: ${rule}. Logs: ${run_url}"
   add_guidance failure 'Failed' "Fix: open the job's log and correct the cause of the error it reports."
   add_guidance cancelled 'Cancelled' "The job ran past its timeout-minutes, or its run was stopped. Fix: if it timed out, correct what made it slow or hang. If a newer run replaced this one, read that run. If a person stopped it, run it again once."
-  add_guidance skipped 'Skipped but required' "The job's \`if:\` was false, or another job that it needs did not succeed. Fix: correct that condition or that other job, so that the skipped job runs."
+  skipped_guidance="The job's \`if:\` was false, or another job that it needs did not succeed. Fix: correct that condition or that other job, so that the skipped job runs."
+  if [[ "${DRAFT_REFUSED:-false}" == true ]]; then
+    skipped_guidance="A refused draft can skip jobs. Fix: finish the work, then mark the pull request ready for review, which starts a new run. If that run skips the job too, correct the job's \`if:\` or the other job that it needs."
+  fi
+  add_guidance skipped 'Skipped but required' "$skipped_guidance"
   add_guidance unknown 'Not a job result' "Fix: pass \`results: \${{ toJSON(needs) }}\` in the ci-status job."
   message+="%0ANot a fix: re-running until it passes, raising a timeout, removing or skipping a job, or making it advisory."
   echo "::error::${message}"
