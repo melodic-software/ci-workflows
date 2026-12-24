@@ -48,7 +48,10 @@ function listChangedTargets({ rootDir, snapshot, fullTargets }) {
   return changedAll.filter((file) => !isExcluded(exclusions, file) && isRegularFile(file));
 }
 
-function explainFullScan({ rootDir, snapshot, maxFindings = 0, judgesFilesTogether }) {
+const isLink = (rootDir, file) => fs.lstatSync(path.join(rootDir, file)).isSymbolicLink();
+
+function explainFullScan(params) {
+  const { rootDir, snapshot, maxFindings = 0, judgesFilesTogether, matchingFiles } = params;
   if (!snapshot.changedAll) return "this run has no base branch to compare with";
   if (snapshot.hasChangedSettings) return "this change edits the settings of the check";
   if (repoPrefix(rootDir) !== "") return "the checked folder is not the root of the repository";
@@ -56,6 +59,8 @@ function explainFullScan({ rootDir, snapshot, maxFindings = 0, judgesFilesTogeth
   if (snapshot.repoFiles.some((file) => file.includes("\\"))) {
     return "a file name with a backslash cannot be found in the list of changed files";
   }
+  const link = matchingFiles.find((file) => isLink(rootDir, file));
+  if (link !== undefined) return `${link} is a link to another file, which this change may edit`;
   if (judgesFilesTogether) return "a change in one file can cause a finding in another";
   return snapshot.changedAll.length > MAX_CHANGED_FILES
     ? `this change has more than ${String(MAX_CHANGED_FILES)} files`
