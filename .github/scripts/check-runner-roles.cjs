@@ -67,6 +67,8 @@ const DEFAULT_MODEL_SECRETS = new Set([
   "OPENAI_API_KEY",
 ]);
 
+class RunnerRolesError extends Error {}
+
 const isMap = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 function resolveRoleFallback(entry, roleName) {
@@ -140,21 +142,28 @@ function readSecretGroup(parsed) {
       );
     }
   }
-  return DEFAULT_MODEL_SECRETS;
+  return new Set();
+}
+
+function readSharedCatalog(source, strict) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(source, "utf8"));
+    const roles = buildRolesMap(Array.isArray(parsed?.roles) ? parsed.roles : [], { strict });
+    if (roles.size === 0) throw new Error("it lists no roles");
+    const modelSecrets = readSecretGroup(parsed);
+    if (modelSecrets.size === 0) throw new Error("it lists no model secrets");
+    return { roles, modelSecrets, source };
+  } catch (error) {
+    throw new RunnerRolesError(
+      `The shared runner roles could not be read from ${source}, so no workflow was checked: ${error.message}. Fix ${RUNNER_ROLES_REL_PATH} in melodic-software/standards, then rerun this job.`,
+    );
+  }
 }
 
 function loadRunnerRolesCatalog({ standardsRoot = "", strict = false } = {}) {
   const trimmedStandards = standardsRoot.trim();
-  const resolvedPath = trimmedStandards ? path.join(trimmedStandards, RUNNER_ROLES_REL_PATH) : "";
-  if (resolvedPath !== "" && fs.existsSync(resolvedPath)) {
-    const parsed = JSON.parse(fs.readFileSync(resolvedPath, "utf8"));
-    if (Array.isArray(parsed?.roles) && parsed.roles.length > 0) {
-      return {
-        roles: buildRolesMap(parsed.roles, { strict }),
-        modelSecrets: readSecretGroup(parsed),
-        source: resolvedPath,
-      };
-    }
+  if (trimmedStandards !== "") {
+    return readSharedCatalog(path.join(trimmedStandards, RUNNER_ROLES_REL_PATH), strict);
   }
   return {
     roles: buildRolesMap(DEFAULT_ROLE_DEFINITIONS, { strict }),
@@ -405,13 +414,21 @@ function annotation({ file, line, message }) {
 }
 
 function main(env = process.env, log = (line) => process.stdout.write(`${line}\n`)) {
-  const { findings, checkedWorkflows } = checkRunnerRoles({
-    root: env.INPUT_ROOT || process.cwd(),
-    isPublic: env.INPUT_VISIBILITY === "public",
-    variables: JSON.parse(env.INPUT_VARIABLES?.trim() || "{}") ?? {},
-    strict: env.INPUT_STRICT === "true",
-    standardsRoot: env.INPUT_STANDARDS_ROOT || env["INPUT_STANDARDS-ROOT"] || "",
-  });
+  let result;
+  try {
+    result = checkRunnerRoles({
+      root: env.INPUT_ROOT || process.cwd(),
+      isPublic: env.INPUT_VISIBILITY === "public",
+      variables: JSON.parse(env.INPUT_VARIABLES?.trim() || "{}") ?? {},
+      strict: env.INPUT_STRICT === "true",
+      standardsRoot: env.INPUT_STANDARDS_ROOT || env["INPUT_STANDARDS-ROOT"] || "",
+    });
+  } catch (error) {
+    if (!(error instanceof RunnerRolesError)) throw error;
+    log(annotation({ message: error.message }));
+    return 1;
+  }
+  const { findings, checkedWorkflows } = result;
   for (const finding of findings) log(annotation(finding));
   log(`${RULE}: ${findings.length} finding(s) in ${checkedWorkflows} workflow(s).`);
   return findings.length > 0 ? 1 : 0;

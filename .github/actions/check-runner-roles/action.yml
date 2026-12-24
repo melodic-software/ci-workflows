@@ -32,7 +32,8 @@ inputs:
   standards-root:
     description: >-
       Optional path to a `melodic-software/standards` checkout containing
-      `components/runner-roles/runner-roles.json`. Empty uses built-in defaults.
+      `components/runner-roles/runner-roles.json`. Empty uses built-in defaults;
+      a path without a usable file fails the check.
     required: false
     default: ""
 
