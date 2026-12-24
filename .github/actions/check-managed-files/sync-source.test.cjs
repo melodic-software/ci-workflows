@@ -36,7 +36,7 @@ function mergeSync(fx) {
   return git(fx.target, "rev-parse", "HEAD");
 }
 
-async function run(fx, { source, applied, mergedBy = BOT }) {
+async function run(fx, { source, applied, mergedBy = BOT, listError }) {
   const mergeCommit = applied && mergeSync(fx);
   const requests = [];
   const core = {
@@ -68,7 +68,10 @@ async function run(fx, { source, applied, mergedBy = BOT }) {
           },
         },
       },
-      paginate: async () => [commit(MERGED_HEAD, { message: syncMessage(applied) })],
+      paginate: async () => {
+        if (listError) throw listError;
+        return [commit(MERGED_HEAD, { message: syncMessage(applied) })];
+      },
     },
     core,
     owner: "melodic-software",
@@ -143,6 +146,34 @@ test("a rollback to a commit older than the last merged sync is refused", async 
     fx,
     `standards commit ${source} is older than ${fx.sha}`,
   );
+});
+
+test("a mailmap in the target does not hide the last merged sync", async () => {
+  const fx = fixture({
+    mutateStandards: moveStandards,
+    mutateBase: (target) =>
+      write(target, ".mailmap", `Sync <sync@example.invalid> <${SYNC_BOT_EMAIL}>\n`),
+  });
+  const source = git(fx.standards, "rev-parse", "HEAD~1");
+  assertRefused(
+    await run(fx, { source, applied: fx.sha }),
+    fx,
+    `standards commit ${source} is older than ${fx.sha}`,
+  );
+});
+
+test("an unreadable commit list of the last merged sync PR asks for a re-run, not a rebuild", async () => {
+  const fx = fixture({ mutateStandards: moveStandards });
+  const source = git(fx.standards, "rev-parse", "HEAD~1");
+  const { ready, failed } = await run(fx, {
+    source,
+    applied: source,
+    listError: new Error("Bad gateway"),
+  });
+  assert.equal(ready, false);
+  assert.match(failed, /could not list the PR's commits: Bad gateway/u);
+  assert.match(failed, /Fix: re-run this job\.$/u);
+  assert.doesNotMatch(failed, /Maintenance Sync Standards/u);
 });
 
 test("a last sync commit that no merged sync PR of the App explains is refused", async () => {

@@ -34,6 +34,7 @@ function lastSyncCommit({ workspace, baseRef }) {
     "log",
     "-1",
     "--format=%H",
+    "--no-mailmap",
     "--fixed-strings",
     `--author=<${SYNC_BOT_EMAIL}>`,
     baseRef,
@@ -58,11 +59,12 @@ async function lastMergedSource(args, mergeCommit) {
   if (!pull) {
     throw new SourceError(`the last sync commit ${mergeCommit} belongs to no merged sync PR`);
   }
-  const { source, problems } = await readSyncSource({
+  const { source, problems, readError } = await readSyncSource({
     ...args,
     pullNumber: pull.number,
     headSha: pull.head?.sha,
   });
+  if (readError) throw readError;
   if (problems.length > 0) {
     throw new SourceError(
       `the last merged sync PR #${pull.number} does not prove its standards commit: ${problems.join("; ")}`,

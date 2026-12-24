@@ -93,18 +93,18 @@ async function readCommits(
       "could not list the PR's commits",
     );
   } catch (error) {
-    return { commits: [], problems: [error.message] };
+    return { commits: [], problems: [error.message], readError: error };
   }
   return { commits, problems: checkCommits(commits, headSha, commitProblems) };
 }
 
 async function readSyncSource(args) {
-  const { commits, problems } = await readCommits(args, syncCommitProblems);
+  const { commits, problems, readError } = await readCommits(args, syncCommitProblems);
   const source = recordedSource(commits.at(-1));
   if (problems.length === 0 && source === null) {
     problems.push(`commit ${args.headSha}: its message names no standards commit`);
   }
-  return { source, problems };
+  return { source, problems, readError };
 }
 
 async function verifySyncCommits(args) {

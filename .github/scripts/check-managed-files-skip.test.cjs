@@ -256,6 +256,14 @@ test("the sync source is checked out before any step runs code of standards", ()
   const at = (name) => steps.findIndex((s) => s.name === name);
   const move = at("Move standards to the commit the sync PR was made from");
   assert.equal(steps[move].if, "(steps.group.outputs.mode || steps.mode.outputs.mode) == 'sync'");
+  assert.equal(
+    steps[move].env.SYNC_SOURCE,
+    `\${{ steps.group.outputs.sync-source || steps.commits.outputs.sync-source }}`,
+  );
+  assert.equal(
+    steps[move].env.BASE_REF,
+    `\${{ github.event.merge_group.base_sha || inputs.base-ref }}`,
+  );
   assert.equal(move, at("Check out standards manifest source") + 1);
   assert.equal(move, at("Detect the engine flavor") - 1);
 });
