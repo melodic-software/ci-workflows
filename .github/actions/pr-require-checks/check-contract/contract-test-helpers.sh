@@ -275,7 +275,6 @@ run_case() {
     REQUIRE_SCOPE=false \
     DO_NOT_MERGE_LABEL=do-not-merge \
     EXEMPT_AUTHORS='' \
-    LINKAGE_LABEL=needs-issue-linkage \
     LINKAGE_MODE=advisory \
     ISSUE_REF_PATTERN='' \
     GH_API_RETRY_BASE_SECONDS=0 \
