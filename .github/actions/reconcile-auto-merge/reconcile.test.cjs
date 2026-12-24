@@ -14,6 +14,8 @@ const mergeWorkflow = fs.readFileSync(
   "utf8",
 );
 
+const context = { repo: { owner: "melodic-software", repo: "ci-workflows" } };
+
 const stepText = (text, name, nextName) =>
   text.slice(text.indexOf(`- name: ${name}`), text.indexOf(`- name: ${nextName}`));
 
@@ -52,6 +54,44 @@ function createFakeCore() {
   };
 }
 
+function writeLabelsPayload(labels) {
+  const payloadFile = path.join(makeTemporaryDirectory("reconcile-labels-"), "payload.json");
+  const nodes = labels.map((name) => ({ name }));
+  fs.writeFileSync(payloadFile, JSON.stringify({ pullRequest: { labels: { nodes } } }));
+  return payloadFile;
+}
+
+async function evaluateFetchedState({ pullRequest, labels = [], env }) {
+  const { executeCommandAsync } = await import("../run-automation-core/cli.ts");
+  const payloadFile = path.join(makeTemporaryDirectory("reconcile-evaluate-"), "payload.json");
+  const repository = { nameWithOwner: "melodic-software/ci-workflows" };
+  const fetched = {
+    state: "OPEN",
+    isDraft: false,
+    isCrossRepository: false,
+    headRefOid: env.HEAD_SHA,
+    headRepository: repository,
+    baseRepository: repository,
+    labels: { pageInfo: { hasNextPage: false }, nodes: labels },
+    reviewThreads: {
+      totalCount: 0,
+      pageInfo: { hasNextPage: false, endCursor: null },
+      nodes: [],
+    },
+    ...pullRequest,
+  };
+  await reconcile.fetchState({
+    github: { graphql: async () => ({ repository: { pullRequest: fetched } }) },
+    context,
+    env: { VERIFY_HOLD: "false", ...env, PAYLOAD_FILE: payloadFile },
+  });
+  return executeCommandAsync({
+    command: "evaluate-auto-merge",
+    workspaceDir: path.resolve(__dirname, "../../.."),
+    payloadFile,
+  });
+}
+
 test("fetchState writes normalized payload JSON from GraphQL PR state", async () => {
   const dir = makeTemporaryDirectory("reconcile-fetch-");
   const payloadFile = path.join(dir, "payload.json");
@@ -73,7 +113,7 @@ test("fetchState writes normalized payload JSON from GraphQL PR state", async ()
   };
   await reconcile.fetchState({
     github,
-    context: { repo: { owner: "melodic-software", repo: "ci-workflows" } },
+    context,
     env: {
       PR_NUMBER: "42",
       MERGE_ENABLED: "true",
@@ -128,7 +168,7 @@ test("fetchState keeps a verdict only for the base branch it was given", async (
           };
         },
       },
-      context: { repo: { owner: "melodic-software", repo: "ci-workflows" } },
+      context,
       env: {
         PR_NUMBER: "42",
         MERGE_ENABLED: "true",
@@ -399,8 +439,6 @@ test("enqueue, merge, dequeue, and disarm write failure summary and rethrow on e
 });
 
 test("fetchState output round-trips through evaluate-auto-merge to arm, enqueue, and merge mutations", async () => {
-  const { executeCommandAsync } = await import("../run-automation-core/cli.ts");
-  const repoRoot = path.resolve(__dirname, "../../..");
   const headSha = "c".repeat(40);
 
   for (const scenario of [
@@ -446,56 +484,21 @@ test("fetchState output round-trips through evaluate-auto-merge to arm, enqueue,
       },
     },
   ]) {
-    const dir = makeTemporaryDirectory("reconcile-roundtrip-");
-    const payloadFile = path.join(dir, "payload.json");
-    await reconcile.fetchState({
-      github: {
-        async graphql() {
-          return {
-            repository: {
-              pullRequest: {
-                id: "PR_rt",
-                state: "OPEN",
-                isDraft: false,
-                isCrossRepository: false,
-                headRefOid: headSha,
-                mergeable: "MERGEABLE",
-                mergeStateStatus: scenario.mergeStateStatus,
-                isInMergeQueue: false,
-                mergeQueue: scenario.mergeQueue,
-                headRepository: {
-                  nameWithOwner: "melodic-software/ci-workflows",
-                },
-                baseRepository: {
-                  nameWithOwner: "melodic-software/ci-workflows",
-                },
-                autoMergeRequest: null,
-                labels: { pageInfo: { hasNextPage: false }, nodes: [] },
-                reviewThreads: {
-                  totalCount: 0,
-                  pageInfo: { hasNextPage: false, endCursor: null },
-                  nodes: [],
-                },
-              },
-            },
-          };
-        },
+    const evalRes = await evaluateFetchedState({
+      pullRequest: {
+        id: "PR_rt",
+        mergeable: "MERGEABLE",
+        mergeStateStatus: scenario.mergeStateStatus,
+        isInMergeQueue: false,
+        mergeQueue: scenario.mergeQueue,
+        autoMergeRequest: null,
       },
-      context: { repo: { owner: "melodic-software", repo: "ci-workflows" } },
       env: {
         PR_NUMBER: "42",
         MERGE_ENABLED: "true",
         PIPELINE_OUTCOME: "pass",
-        VERIFY_HOLD: "false",
         HEAD_SHA: headSha,
-        PAYLOAD_FILE: payloadFile,
       },
-    });
-
-    const evalRes = await executeCommandAsync({
-      command: "evaluate-auto-merge",
-      workspaceDir: repoRoot,
-      payloadFile,
     });
     assert.equal(evalRes.outputs[scenario.flag], "true", scenario.name);
 
@@ -600,17 +603,7 @@ test("resolve-status.sh selects the first non-empty status in precedence order",
 });
 
 test("dequeue posts idempotent sticky diagnostic when needs-human unblock comment is on a superseded SHA and never removes the label", async () => {
-  const dir = makeTemporaryDirectory("reconcile-stale-hold-");
-  const payloadFile = path.join(dir, "payload.json");
-  fs.writeFileSync(
-    payloadFile,
-    JSON.stringify({
-      pullRequest: {
-        labels: { nodes: [{ name: "needs-human" }] },
-      },
-    }),
-    "utf8",
-  );
+  const payloadFile = writeLabelsPayload(["needs-human"]);
 
   const headSha = "a6fad6fc8d5d2a44a3a4c8b0f399021a2e8299ba";
   const staleSha = "c1c26319b3e2";
@@ -746,17 +739,7 @@ test("dequeue posts no stale-SHA diagnostic for current-SHA needs-human, untrust
   ];
 
   for (const item of cases) {
-    const dir = makeTemporaryDirectory("reconcile-no-stale-");
-    const payloadFile = path.join(dir, "payload.json");
-    fs.writeFileSync(
-      payloadFile,
-      JSON.stringify({
-        pullRequest: {
-          labels: { nodes: item.labels.map((name) => ({ name })) },
-        },
-      }),
-      "utf8",
-    );
+    const payloadFile = writeLabelsPayload(item.labels);
     let commentWrites = 0;
     const { core, outputs } = createFakeCore();
     await reconcile.dequeue({
@@ -781,7 +764,7 @@ test("dequeue posts no stale-SHA diagnostic for current-SHA needs-human, untrust
           },
         },
       },
-      context: { repo: { owner: "melodic-software", repo: "ci-workflows" } },
+      context,
       core,
       env: {
         PR_NUMBER: "42",
@@ -797,15 +780,7 @@ test("dequeue posts no stale-SHA diagnostic for current-SHA needs-human, untrust
 });
 
 test("dequeue keeps auto-merge-status dequeued when stale-hold comment upsert fails", async () => {
-  const dir = makeTemporaryDirectory("reconcile-stale-warn-");
-  const payloadFile = path.join(dir, "payload.json");
-  fs.writeFileSync(
-    payloadFile,
-    JSON.stringify({
-      pullRequest: { labels: { nodes: [{ name: "needs-human" }] } },
-    }),
-    "utf8",
-  );
+  const payloadFile = writeLabelsPayload(["needs-human"]);
   const warnings = [];
   const { core, outputs } = createFakeCore();
   core.warning = (msg) => warnings.push(msg);
@@ -826,7 +801,7 @@ test("dequeue keeps auto-merge-status dequeued when stale-hold comment upsert fa
         },
       },
     },
-    context: { repo: { owner: "melodic-software", repo: "ci-workflows" } },
+    context,
     core,
     env: {
       PR_NUMBER: "55",
@@ -860,8 +835,6 @@ test("reconcile-auto-merge action dequeue step passes context and PAYLOAD_FILE",
 });
 
 test("fetchState + evaluate-auto-merge round-trip keeps clean queued PRs in merge queue on UNKNOWN mergeability or disabled merge", async () => {
-  const { executeCommandAsync } = await import("../run-automation-core/cli.ts");
-  const repoRoot = path.resolve(__dirname, "../../..");
   const headSha = "d".repeat(40);
 
   for (const scenario of [
@@ -899,61 +872,24 @@ test("fetchState + evaluate-auto-merge round-trip keeps clean queued PRs in merg
       expectedStatus: "dequeue",
     },
   ]) {
-    const dir = makeTemporaryDirectory("reconcile-single-owner-");
-    const payloadFile = path.join(dir, "payload.json");
-    await reconcile.fetchState({
-      github: {
-        async graphql() {
-          return {
-            repository: {
-              pullRequest: {
-                id: "PR_so",
-                state: "OPEN",
-                isDraft: false,
-                isCrossRepository: false,
-                headRefOid: headSha,
-                baseRefName: "main",
-                mergeable: scenario.mergeable,
-                mergeStateStatus: scenario.mergeStateStatus,
-                isInMergeQueue: true,
-                mergeQueue: { id: "MQ_so" },
-                headRepository: {
-                  nameWithOwner: "melodic-software/ci-workflows",
-                },
-                baseRepository: {
-                  nameWithOwner: "melodic-software/ci-workflows",
-                },
-                autoMergeRequest: { enabledAt: "2026-12-21T00:00:00Z" },
-                labels: {
-                  pageInfo: { hasNextPage: false },
-                  nodes: scenario.labels,
-                },
-                reviewThreads: {
-                  totalCount: 0,
-                  pageInfo: { hasNextPage: false, endCursor: null },
-                  nodes: [],
-                },
-              },
-            },
-          };
-        },
+    const evalRes = await evaluateFetchedState({
+      pullRequest: {
+        id: "PR_so",
+        baseRefName: "main",
+        mergeable: scenario.mergeable,
+        mergeStateStatus: scenario.mergeStateStatus,
+        isInMergeQueue: true,
+        mergeQueue: { id: "MQ_so" },
+        autoMergeRequest: { enabledAt: "2026-12-21T00:00:00Z" },
       },
-      context: { repo: { owner: "melodic-software", repo: "ci-workflows" } },
+      labels: scenario.labels,
       env: {
         PR_NUMBER: "77",
         MERGE_ENABLED: scenario.mergeEnabled,
         PIPELINE_OUTCOME: scenario.pipelineOutcome,
-        VERIFY_HOLD: "false",
         HEAD_SHA: headSha,
         BASE_REF: "main",
-        PAYLOAD_FILE: payloadFile,
       },
-    });
-
-    const evalRes = await executeCommandAsync({
-      command: "evaluate-auto-merge",
-      workspaceDir: repoRoot,
-      payloadFile,
     });
     assert.equal(evalRes.outputs["should-dequeue"], scenario.expectedDequeue, scenario.name);
     assert.equal(evalRes.outputs["should-disable"], scenario.expectedDisable, scenario.name);
