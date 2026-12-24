@@ -9,6 +9,8 @@ import { runPrPayloadAction } from "./stage-pr-payloads.mjs";
 import { runWave1cPayloadAction } from "./stage-wave1c-payloads.mjs";
 
 const blankAsSkipped = (value) => (value === "" ? "skipped" : value);
+const failureWithoutJudging = (outcome, judged) =>
+  outcome === "failure" && judged !== "true" ? "not-judged" : outcome;
 
 function writeCleanupEvalPayload(env, { advisoryCloneCount, prNumber }) {
   const outFile = env.OUT_ARTIFACT && env.OUT_DIR ? path.join(env.OUT_DIR, env.OUT_ARTIFACT) : "";
@@ -49,7 +51,7 @@ export function stageWorkflowPayload(kind, env = process.env) {
       "automation-config-schema": blankAsSkipped(env.AUTOMATION_CONFIG_SCHEMA),
       "dependabot-config-schema": blankAsSkipped(env.DEPENDABOT_CONFIG_SCHEMA),
       "workflow-schemas": blankAsSkipped(env.WORKFLOW_SCHEMAS),
-      "comment-lint": env.COMMENT_LINT,
+      "comment-lint": failureWithoutJudging(env.COMMENT_LINT, env.COMMENT_LINT_JUDGED),
       typos: env.TYPOS,
       gitleaks: env.GITLEAKS,
       editorconfig: env.EDITORCONFIG,
@@ -82,7 +84,7 @@ export function stageWorkflowPayload(kind, env = process.env) {
       hadolint: blankAsSkipped(env.HADOLINT),
       yamllint: blankAsSkipped(env.YAMLLINT),
       tombi: blankAsSkipped(env.TOMBI),
-      tsc: blankAsSkipped(env.TSC),
+      tsc: failureWithoutJudging(blankAsSkipped(env.TSC), env.TSC_JUDGED),
       pyright: blankAsSkipped(env.PYRIGHT),
       shfmt: blankAsSkipped(env.SHFMT),
       psscriptanalyzer: blankAsSkipped(env.PSSCRIPTANALYZER),

@@ -82,7 +82,8 @@ test("listCommits: three 503s fail closed and name the 3 attempts", async () => 
     run.core.errors.includes("could not list the PR's commits: Service Unavailable (3 attempts)"),
     run.core.errors.join("\n"),
   );
-  assert.match(run.core.failed, /Sync PR commits are not all/u);
+  assert.match(run.core.failed, /could not be read, .* Fix: re-run this job\. .* Not a fix: /u);
+  assert.doesNotMatch(run.core.failed, /standards sync/u);
 });
 
 test("listCommits: three 503s never skip a Dependabot PR", async () => {

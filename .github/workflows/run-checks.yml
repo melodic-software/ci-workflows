@@ -288,6 +288,7 @@ jobs:
           DEPENDABOT_CONFIG_SCHEMA: ${{ steps.configuration_schemas.outputs.dependabot-config-outcome || steps.configuration_schemas.outcome }}
           WORKFLOW_SCHEMAS: ${{ steps.configuration_schemas.outputs.workflows-outcome || steps.configuration_schemas.outcome }}
           COMMENT_LINT: ${{ steps.comment_lint.outcome }}
+          COMMENT_LINT_JUDGED: ${{ steps.comment_lint.outputs.judged }}
           TYPOS: ${{ steps.typos.outcome }}
           GITLEAKS: ${{ steps.gitleaks.outcome }}
           EDITORCONFIG: ${{ steps.editorconfig.outcome }}
@@ -466,6 +467,7 @@ jobs:
           YAMLLINT: ${{ steps.static_analysis.outputs.yamllint-outcome || steps.static_analysis.outcome }}
           TOMBI: ${{ steps.static_analysis.outputs.tombi-outcome || steps.static_analysis.outcome }}
           TSC: ${{ steps.tsc.outcome }}
+          TSC_JUDGED: ${{ steps.tsc.outputs.judged }}
           PYRIGHT: ${{ steps.pyright.outcome }}
           SHFMT: ${{ steps.shfmt.outcome }}
           PSSCRIPTANALYZER: ${{ steps.psscriptanalyzer.outcome }}

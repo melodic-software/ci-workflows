@@ -482,6 +482,21 @@ test("each job checks out and sets up Node first, and fails when its checks fail
   }
 });
 
+test("the comment lint and tsc report whether they judged the code", () => {
+  for (const [name, variable, id, action] of [
+    ["run-checks", "COMMENT_LINT", "comment_lint", "check-comment-lint"],
+    ["run-repo-code-checks", "TSC", "tsc", "check-tsc"],
+  ]) {
+    const payload = job(name).steps.find((step) => step.id === "stage-outcome");
+    assert.equal(payload.env[variable], `\${{ steps.${id}.outcome }}`);
+    assert.equal(payload.env[`${variable}_JUDGED`], `\${{ steps.${id}.outputs.judged }}`);
+    const { outputs, runs } = parseWorkflow(readRepo(`.github/actions/${action}/action.yml`));
+    const judging = runs.steps.at(-1);
+    assert.match(judging.run, /run\.sh/u);
+    assert.equal(outputs.judged.value, `\${{ steps.${judging.id}.outputs.judged }}`);
+  }
+});
+
 test("run-checks keeps the trimmed shared tool cache save gate", () => {
   const save = checks.jobs["run-checks"].steps.filter(
     (step) =>
@@ -696,8 +711,9 @@ test("every outcome a job stages reaches the evaluation, so a failure counts", a
         OUTCOME_PAYLOAD: payload,
       });
       const staged = JSON.parse(fs.readFileSync(payload, "utf8")).outcomes;
-      const failed = Object.values(staged).filter((o) => o === "failure");
-      assert.equal(failed.length, Object.keys(outcomes).length, name);
+      const failed = Object.values(staged).filter((o) => ["failure", "not-judged"].includes(o));
+      const checkNames = Object.keys(outcomes).filter((key) => !key.endsWith("_JUDGED"));
+      assert.equal(failed.length, checkNames.length, name);
     }
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });

@@ -217,6 +217,25 @@ class StandardsCooldownTest(unittest.TestCase):
             str(raised.exception),
         )
 
+    def test_a_refused_standards_repository_does_not_fall_back_to_source_control_yaml(
+        self,
+    ) -> None:
+        self.standards_say(self.STANDARDS)
+        for value in (False, "", " melodic-software/standards "):
+            self.write(
+                policy_mod.AUTOMATION_JSON,
+                json.dumps({"conventions": {"standardsRepository": value}}),
+            )
+            with (
+                self.subTest(value=value),
+                mock.patch.object(runtime, "yq_json", return_value={"tools": {}}),
+                mock.patch.object(bump, "standards_checkout") as checkout,
+                self.assertRaises(SystemExit) as raised,
+            ):
+                bump.load_policy(self.yaml)
+            checkout.assert_not_called()
+            self.assertIn("not melodic-software/standards", str(raised.exception))
+
     def test_unreadable_standards_fails_closed(self) -> None:
         self.write(self.SYNCED_COPY, json.dumps(self.STANDARDS))
         temp = self.root / "temp"

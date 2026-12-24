@@ -274,12 +274,7 @@ def _read_standards_source() -> str:
         except json.JSONDecodeError:
             doc = None
         conventions = doc.get("conventions") if isinstance(doc, dict) else None
-        repo = (
-            conventions.get("standardsRepository")
-            if isinstance(conventions, dict)
-            else None
-        )
-        if isinstance(repo, str) and repo.strip():
+        if isinstance(conventions, dict) and "standardsRepository" in conventions:
             return automation_text
     try:
         return SOURCE_CONTROL.read_text(encoding="utf-8")

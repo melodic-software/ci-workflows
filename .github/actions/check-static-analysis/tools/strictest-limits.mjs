@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { STATIC_ANALYSIS_TOOLS } from "#automation-core/checks";
+import { invalidJsonMessage } from "#automation-core/config/json-syntax";
 
 import { MODES_BY_STRICTNESS } from "../../resolve-run-checks-options/strictest-settings.ts";
 import { BASE_FILE_UNREADABLE, isSameContent, readBaseFile, repoPrefix } from "./git-snapshots.mjs";
@@ -35,10 +36,11 @@ export function rejectRatchetModes(ratchets, configPath) {
 }
 
 export function parseJson(content, source) {
+  const text = content.toString("utf8");
   try {
-    return JSON.parse(content.toString("utf8"));
-  } catch (error) {
-    throw new Error(`${source} is not valid JSON: ${error.message}`);
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`${source}: ${invalidJsonMessage(text)}`);
   }
 }
 

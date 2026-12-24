@@ -218,7 +218,7 @@ const BIOME_CONFIG_PATTERN = new RegExp(
 );
 const LOADED_AS_CONFIG = String.raw`(?:^|\/)(?:\.?biome|biome-(?:complexity|strict))\.jsonc?$`;
 export const BIOME_PATTERN = new RegExp(
-  String.raw`(?:${JS_TS_PATTERN.source}|\.(?:css|html?|jsonc?)$)(?<!${LOADED_AS_CONFIG}|${LOCKFILE_PATTERN.source})`,
+  String.raw`(?i:${JS_TS_PATTERN.source}|\.(?:css|html?|jsonc?)$)(?<!${LOADED_AS_CONFIG}|${LOCKFILE_PATTERN.source})`,
   "u",
 );
 

@@ -136,6 +136,12 @@ grep -qxF "lint $head_sha origin/main python3=$venv/bin/python3 token=unset conf
 [[ "$(git -C "$tmp/workspace" merge-base origin/main "$head_sha")" == "$(git -C "$origin" merge-base main feature)" ]] ||
   fail "block: the merge base 120 commits behind main was not fetched"
 
+grep -qx 'judged=true' "$GITHUB_OUTPUT" || fail "block with a finding: the step does not say that code was judged"
+
+HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=block STUB_STATUS=2 run
+[[ $rc -eq 2 ]] || fail "a broken engine: exit $rc, want 2 ($(<"$tmp/out"))"
+grep -q '^judged=' "$GITHUB_OUTPUT" && fail "a broken engine: the step says that code was judged"
+
 HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=report STUB_STATUS=0 run
 [[ $rc -eq 0 ]] || fail "report: exit $rc, want 0 ($(<"$tmp/out"))"
 grep -q '^lint ' "$LOG" || fail "report: the lint did not run"
@@ -227,12 +233,14 @@ git -C "$origin" reset -q --hard HEAD~1
 HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=1 STUB_LEVEL=block STUB_STATUS=1 STUB_REPO_OUTPUT='a.py:1: narration\nb.py:2: narration\n' run
 [[ $rc -eq 1 ]] || fail "repo findings above ratchet: exit $rc, want 1 ($(<"$tmp/out"))"
 grep -q "found 2 finding(s), above this repository's ceiling of 1\." "$tmp/out" || fail "repo above ratchet: missing error ($(<"$tmp/out"))"
+grep -qx 'judged=true' "$GITHUB_OUTPUT" || fail "repo above ratchet: the step does not say that code was judged"
 grep -q 'not only those a change just added.*Fix: delete listed comments.*is not a fix' "$tmp/out" ||
   fail "repo above ratchet: the error does not say whose the findings are, the fix and what is not one ($(<"$tmp/out"))"
 
 HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=5 STUB_LEVEL=block STUB_STATUS=2 STUB_REPO_OUTPUT='comment-lint-ci: usage error\n' run
 [[ $rc -eq 1 ]] || fail "repo scanner exit 2 with ratchet: exit $rc, want 1 ($(<"$tmp/out"))"
 grep -q 'refusing to treat a scanner failure as clean' "$tmp/out" || fail "repo exit 2: missing fail-closed error ($(<"$tmp/out"))"
+grep -q '^judged=' "$GITHUB_OUTPUT" && fail "repo exit 2: the step says that code was judged"
 
 HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=5 STUB_LEVEL=block STUB_STATUS=1 STUB_REPO_OUTPUT='ModuleNotFoundError: No module named pygments\n' run
 [[ $rc -eq 1 ]] || fail "repo scanner crash with 0 findings and ratchet: exit $rc, want 1 ($(<"$tmp/out"))"

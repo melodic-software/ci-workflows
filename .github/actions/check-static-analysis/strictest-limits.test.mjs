@@ -156,12 +156,16 @@ for (const [form, command] of [
 }
 
 for (const file of [RATCHETS, AUTOMATION]) {
-  test(`an error that quotes ${file} stays on one line and names the file`, (t) => {
+  test(`an error about ${file} names the file and does not quote it`, (t) => {
     const { dir, stepLog } = repoWithOneOldFinding(t);
     writeFiles(dir, { [file]: "x\n::error::y" });
     const { status, stderr } = stepLog();
     assert.equal(status, 1);
-    assert.match(stderr, /\[error\] .*\.json is not valid JSON: .*x ::error::y.*\n.*Blocked: /u);
+    assert.match(
+      stderr,
+      /\[error\] .*\.json: Expected valid JSON, found .* line 1 column 1\. Fix: .*\n.*Blocked: /u,
+    );
+    assert.doesNotMatch(stderr, /::error::y/u);
     assert.doesNotMatch(stderr, /^\s*::/mu);
   });
 }
@@ -260,7 +264,7 @@ test("a base branch that can't be read stops the run and names the cause", (t) =
 
 test("a change can repair a base branch file that is not valid JSON", (t) => {
   const { dir, check } = repoWithOneOldFinding(t, "{");
-  assert.throws(() => check(), /static-analysis-ratchets\.json is not valid/u);
+  assert.throws(() => check(), /static-analysis-ratchets\.json: Expected valid JSON, found /u);
   writeFiles(dir, { [RATCHETS]: ratchets({ yamllint: { maxFindings: 1 } }) });
   assert.equal(check().ok, true);
 });

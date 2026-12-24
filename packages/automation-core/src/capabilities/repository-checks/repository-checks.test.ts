@@ -65,11 +65,33 @@ test("static-analysis parsers handle ast-grep and golangci and checks-summary co
   });
   assert.equal(summary.outcome, "failure");
   assert.deepEqual(summary.failedChecks, ["ast-grep"]);
-  assert.match(
-    summary.failureMessage,
-    /^Failed: ast-grep\. Open the step .* fix the lines .* Not a fix: /u,
-  );
+  assert.match(summary.failureMessage, /^Failed: ast-grep\. Open the step .* fix .* Not a fix: /u);
+  assert.doesNotMatch(summary.failureMessage, /no code was judged/iu);
   assert.equal(evaluateChecksOutcome({ outcomes: { "ast-grep": "success" } }).failureMessage, "");
+});
+
+test("a check that judged no code fails the run without claiming that it reported lines", () => {
+  const stopped = evaluateChecksOutcome({ outcomes: { tsc: "not-judged", typos: "success" } });
+  assert.equal(stopped.outcome, "failure");
+  assert.deepEqual(stopped.failedChecks, ["tsc"]);
+  assert.match(
+    stopped.failureMessage,
+    /^Stopped before judging any code: tsc\. Open the step .* re-run the failed jobs.* Not a fix: /u,
+  );
+  assert.doesNotMatch(stopped.failureMessage, /Failed:/u);
+  assert.deepEqual(
+    stopped.report.findings?.map(({ message }) => message),
+    ["check 'tsc' stopped before it judged any code"],
+  );
+
+  const both = evaluateChecksOutcome({
+    outcomes: { "comment-lint": "not-judged", typos: "failure" },
+  });
+  assert.deepEqual(both.failedChecks, ["comment-lint", "typos"]);
+  assert.match(
+    both.failureMessage,
+    /^Failed: typos\. .* Stopped before judging any code: comment-lint\. /u,
+  );
 });
 
 test("static-analysis parsers handle ty, hadolint, yamllint, and tombi outputs", () => {

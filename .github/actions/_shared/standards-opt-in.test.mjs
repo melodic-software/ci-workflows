@@ -16,12 +16,12 @@ test("exports canonical automation.json and legacy source-control defaults", () 
   assert.equal(DEFAULT_STANDARDS_REPOSITORY, "melodic-software/standards");
 });
 
-test("parseStandardsRepositoryFromAutomationJson extracts trimmed string and ignores absent or malformed input", () => {
+test("parseStandardsRepositoryFromAutomationJson reads the value as it stands and ignores an absent key or malformed input", () => {
   assert.deepEqual(
     parseStandardsRepositoryFromAutomationJson(
       JSON.stringify({
         schemaVersion: 1,
-        conventions: { standardsRepository: " melodic-software/standards " },
+        conventions: { standardsRepository: "melodic-software/standards" },
       }),
     ),
     { present: true, value: "melodic-software/standards" },
@@ -40,14 +40,30 @@ test("parseStandardsRepositoryFromAutomationJson extracts trimmed string and ign
     "[]",
     JSON.stringify({ schemaVersion: 1 }),
     JSON.stringify({ conventions: {} }),
-    JSON.stringify({ conventions: { standardsRepository: "" } }),
-    JSON.stringify({ conventions: { standardsRepository: "   " } }),
-    JSON.stringify({ conventions: { standardsRepository: 123 } }),
   ]) {
     assert.deepEqual(parseStandardsRepositoryFromAutomationJson(invalid), {
       present: false,
       value: "",
     });
+  }
+});
+
+test("a standardsRepository that the schema refuses is no opt-in and no reason to read the YAML file", () => {
+  for (const [standardsRepository, configuredValue] of [
+    [" melodic-software/standards ", " melodic-software/standards "],
+    ["", '""'],
+    ["   ", "   "],
+    [false, "false"],
+    [123, "123"],
+    [null, "null"],
+  ]) {
+    const { optedIn, ...rest } = evaluateStandardsOptIn({
+      repository: "melodic-software/demo",
+      automationJsonText: JSON.stringify({ conventions: { standardsRepository } }),
+      yamlText: "standards_repository: melodic-software/standards\n",
+    });
+    assert.equal(optedIn, false, configuredValue);
+    assert.equal(rest.configuredValue, configuredValue);
   }
 });
 

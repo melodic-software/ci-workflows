@@ -1,7 +1,15 @@
+import {
+  findClosableMarkup,
+  HTML_SPACE,
+  HTML_TAG,
+  type InlineMarkup,
+  matchMarkup,
+} from "./inline-markup.ts";
+
 const COMMENT_OPEN = "<!--";
 const COMMENT_CLOSE = "-->";
 const SHORTEST_COMMENT = "<!-->";
-const INLINE_TOKEN = /\\[\\`<]|(?<ticks>`+)(?<span>.*?(?<!`)\k<ticks>(?!`))?|<!--/su;
+const INLINE_TOKEN = /\\[\\`<]|(?<ticks>`+)(?<span>.*?(?<!`)\k<ticks>(?!`))?|<!--|</su;
 const RAW_HTML_TOKEN = /<!--/u;
 
 const LINE_END = /\r\n?|\n/u;
@@ -11,13 +19,8 @@ const HEADING = /^ {0,3}#{1,6}(?:[ \t\r\n]|$)/u;
 const BLANK_LINE = /^[ \t]*[\r\n]*$/u;
 const HTML_BLOCK_TAG =
   "address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|section|source|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul";
-const HTML_SPACE = "[ \\t\\v\\f\\r\\n]";
-const HTML_ATTRIBUTE = `${HTML_SPACE}+[a-z_:][a-z0-9_.:-]*(?:${HTML_SPACE}*=${HTML_SPACE}*(?:[^ \\t\\v\\f\\r\\n"'=<>\`]+|'[^']*'|"[^"]*"))?`;
 const LONE_TAG: LeafBlock = {
-  open: new RegExp(
-    `^ {0,3}<(?:[a-z][a-z0-9-]*(?:${HTML_ATTRIBUTE})*${HTML_SPACE}*/?|/[a-z][a-z0-9-]*${HTML_SPACE}*)>[ \\t\\f\\r\\n]*$`,
-    "i",
-  ),
+  open: new RegExp(`^ {0,3}${HTML_TAG}[ \\t\\f\\r\\n]*$`, "i"),
   close: BLANK_LINE,
 };
 // https://github.com/github/cmark-gfm/blob/master/src/scanners.re
@@ -61,11 +64,31 @@ interface MarkdownPosition {
   readonly inEmptyItem: boolean;
 }
 
-interface InlineScan {
+interface Paragraph {
   readonly from: number;
   readonly end: number;
-  readonly isHtml: boolean;
+  readonly content: string;
+  readonly markup: readonly InlineMarkup[];
+}
+
+interface InlineState {
+  readonly paragraph: Paragraph;
   readonly hasOpenTicks: boolean;
+  readonly markupEnd: number;
+}
+
+interface InlineScan extends InlineState {
+  readonly position: MarkdownPosition;
+  readonly isHtml: boolean;
+  readonly from: number;
+  readonly end: number;
+}
+
+interface InlineToken {
+  readonly range?: MarkdownRange | undefined;
+  readonly length: number;
+  readonly hasOpenTicks: boolean;
+  readonly markupEnd: number;
 }
 
 export interface MarkdownRange {
@@ -190,6 +213,20 @@ function findBlockEnd(
   return start;
 }
 
+function readParagraph(text: string, from: number, position: MarkdownPosition): Paragraph {
+  let end = findLineEnd(text, from);
+  let content = text.slice(from, end);
+  while (position.inParagraph && end < text.length) {
+    const nextEnd = findLineEnd(text, end);
+    const line = readLine(position, expandPrefixTabs(text.slice(end, nextEnd)));
+    if (line.position !== position) break;
+    const width = nextEnd - end;
+    content += line.rest.padStart(width).slice(-width);
+    end = nextEnd;
+  }
+  return { from, end, content, markup: findClosableMarkup(content) };
+}
+
 function readInlineRange(
   text: string,
   start: number,
@@ -205,27 +242,68 @@ function readInlineRange(
   return { kind: "comment", start, end };
 }
 
+function readInlineToken(
+  text: string,
+  token: RegExpExecArray,
+  scan: InlineScan,
+  lastCommentClose: number,
+): InlineToken {
+  const { from, paragraph, hasOpenTicks, markupEnd } = scan;
+  const start = from + token.index;
+  const isInMarkup = start < markupEnd;
+  if (token[0] === "<") {
+    const readsMarkup = !hasOpenTicks && !isInMarkup;
+    return {
+      length: 1,
+      hasOpenTicks,
+      markupEnd: readsMarkup
+        ? start + matchMarkup(paragraph.content, start - paragraph.from, paragraph.markup)
+        : markupEnd,
+    };
+  }
+  const ticks = token.groups?.ticks;
+  if (ticks !== undefined && (hasOpenTicks || isInMarkup)) {
+    return { length: ticks.length, hasOpenTicks, markupEnd };
+  }
+  const found = readInlineRange(text, start, token, lastCommentClose);
+  const range = isInMarkup && found !== undefined && found.end > markupEnd ? undefined : found;
+  const width = isInMarkup ? 1 : (ticks ?? token[0]).length;
+  return {
+    range,
+    length: range === undefined ? width : range.end - start,
+    hasOpenTicks: hasOpenTicks || (ticks !== undefined && range === undefined),
+    markupEnd,
+  };
+}
+
 function findInlineRanges(
   text: string,
-  { from, end, isHtml, hasOpenTicks: paragraphHasOpenTicks }: InlineScan,
+  line: InlineScan,
   lastCommentClose: number,
-): { ranges: readonly MarkdownRange[]; end: number; hasOpenTicks: boolean } {
+): { ranges: readonly MarkdownRange[]; scan: InlineScan } {
   const ranges: MarkdownRange[] = [];
-  const tokens = isHtml ? RAW_HTML_TOKEN : INLINE_TOKEN;
-  let hasOpenTicks = paragraphHasOpenTicks;
-  let cursor = from;
-  let scanEnd = end;
+  const tokens = line.isHtml ? RAW_HTML_TOKEN : INLINE_TOKEN;
+  let scan = line;
   while (true) {
-    const token = tokens.exec(text.slice(cursor, scanEnd));
-    if (token === null) return { ranges, end: scanEnd, hasOpenTicks };
-    const start = cursor + token.index;
-    const found = readInlineRange(text, start, token, lastCommentClose);
-    const ticks = token.groups?.ticks;
-    hasOpenTicks ||= ticks !== undefined && found === undefined;
-    const range = hasOpenTicks && ticks !== undefined ? undefined : found;
+    const { from, end, paragraph, position } = scan;
+    const token = tokens.exec(text.slice(from, end));
+    if (token === null) return { ranges, scan };
+    const { range, length, hasOpenTicks, markupEnd } = readInlineToken(
+      text,
+      token,
+      scan,
+      lastCommentClose,
+    );
     if (range !== undefined) ranges.push(range);
-    cursor = range?.end ?? start + (ticks ?? token[0]).length;
-    if (cursor > scanEnd) scanEnd = findLineEnd(text, cursor);
+    const next = from + token.index + length;
+    scan = {
+      ...scan,
+      from: next,
+      end: next > end ? findLineEnd(text, next) : end,
+      paragraph: next > paragraph.end ? readParagraph(text, next, position) : paragraph,
+      hasOpenTicks,
+      markupEnd,
+    };
   }
 }
 
@@ -265,7 +343,9 @@ export function findMarkdownRanges(text: string): readonly MarkdownRange[] {
   const ranges: MarkdownRange[] = [];
   const lastCommentClose = text.lastIndexOf(COMMENT_CLOSE);
   let position: MarkdownPosition = { containers: [], inParagraph: false, inEmptyItem: false };
+  let paragraph: Paragraph = { from: 0, end: 0, content: "", markup: [] };
   let hasOpenTicks = false;
+  let markupEnd = 0;
   let cursor = 0;
   while (cursor < text.length) {
     const lineEnd = findLineEnd(text, cursor);
@@ -289,12 +369,15 @@ export function findMarkdownRanges(text: string): readonly MarkdownRange[] {
       {
         from: cursor,
         end: blockEnd,
+        position,
         isHtml,
+        paragraph: cursor < paragraph.end ? paragraph : readParagraph(text, cursor, position),
         hasOpenTicks: continuesParagraph && hasOpenTicks,
+        markupEnd,
       },
       lastCommentClose,
     );
-    ({ hasOpenTicks, end: cursor } = inline);
+    ({ paragraph, hasOpenTicks, markupEnd, end: cursor } = inline.scan);
     const found = spansLines
       ? mergeFencesOutsideComments(
           findFencesInHtml(text.slice(0, blockEnd), lineEnd, position),
