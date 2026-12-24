@@ -1,0 +1,224 @@
+{
+  "cases": [
+    {
+      "id": "automation-console-74",
+      "label": "negative",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "ci-workflows-1063",
+      "label": "negative",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "ci-runner-725",
+      "label": "negative",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "ci-workflows-1154",
+      "label": "negative",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "ci-workflows-1223",
+      "label": "negative",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "ci-workflows-818",
+      "label": "negative",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "ci-workflows-830",
+      "label": "negative",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "ci-workflows-1613",
+      "label": "negative",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "ci-workflows-1697",
+      "label": "negative",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "ci-workflows-1251",
+      "label": "negative",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "claude-code-plugins-11595",
+      "label": "negative",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "claude-code-plugins-16468",
+      "label": "negative",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "claude-code-account-rotation-466",
+      "label": "negative",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "claude-code-plugins-16705",
+      "label": "negative",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "claude-code-plugins-11432",
+      "label": "negative",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "standards-717",
+      "label": "negative",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "standards-533",
+      "label": "negative",
+      "split": "train",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "claude-code-plugins-22296",
+      "label": "negative",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "claude-code-plugins-9019",
+      "label": "negative",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    },
+    {
+      "id": "claude-code-plugins-22459",
+      "label": "negative",
+      "split": "held-out",
+      "score": 1,
+      "runs": 3,
+      "scoreByGrader": {
+        "judge": 1,
+        "location": 1
+      }
+    }
+  ]
+}

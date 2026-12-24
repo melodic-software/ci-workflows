@@ -107,24 +107,23 @@ The job summary and `summary.md` in the artifact `live-review-eval-<lane>-...` g
 
 ### Accept a new baseline
 
-A baseline is the `summary.json` of a run, committed as `baseline/<lane>.json`. [METHODOLOGY.md](METHODOLOGY.md#first-baseline) explains the numbers of the first one.
+A baseline is the `summary.json` of a run, committed as `baseline/<lane>.json`. Its cases are in `<lane>.positives.json` and `<lane>.negatives.json`, because of the limit of 1000 lines. [METHODOLOGY.md](METHODOLOGY.md#current-baselines) says which runs the current ones come from, and why the one for `code-review` joins two runs.
 
 Do this too after a change of the cases of a lane, so that the new cases count. That run does not start on its own.
 
 1. Run the whole lane on the commit you want to accept: no `cases`, at least 3 repeats.
 2. Check the run: nearly all cases measured, one served model, and any case that got worse read and understood.
-3. Download the artifact and copy the file:
+3. Download the artifact and write the files:
 
    ```bash
    gh run download <run-id> -R melodic-software/ci-workflows -p 'live-review-eval-code-review-*' -D .work/live-out
-   mkdir -p evals/pr-review/baseline
-   cp .work/live-out/*/summary.json evals/pr-review/baseline/code-review.json
-   git add --intent-to-add evals/pr-review/baseline/code-review.json
-   npm run biome -- format --write -- evals/pr-review/baseline/code-review.json
-   git add evals/pr-review/baseline/code-review.json
+   node evals/pr-review/live/baseline.mjs .work/live-out/*/summary.json
+   git add --intent-to-add evals/pr-review/baseline
+   npm run biome -- format --write -- evals/pr-review/baseline
+   git add evals/pr-review/baseline
    ```
 
-4. Open a pull request with the file. Say in it which rates moved and why that is acceptable. The select job checks the file against `schemas/v1/live-review-eval.schema.json`. A change of only the baseline starts no model run.
+4. Open a pull request with the files. Say in it which rates moved and why that is acceptable. The select job checks them against `schemas/v1/live-review-eval.schema.json`. A change of only the baseline starts no model run.
 
 Never accept a new baseline only to turn a red run green.
 
@@ -142,3 +141,4 @@ Never accept a new baseline only to turn a red run green.
 | `synthetic.mjs` | The made-up answers of `oracle`, `null` and `error` |
 | `grade.mjs`, `judge.mjs`, `judge.md` | Scoring of one run |
 | `stats.mjs`, `summary.mjs` | Rates, intervals, comparison with the baseline |
+| `baseline.mjs` | Reads a baseline, and writes one from a `summary.json` |

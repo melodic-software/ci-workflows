@@ -55,11 +55,11 @@ That leaves 52: 13 positives and 12 negatives for code, 9 and 9 for security, 2 
 - Many negatives merged only days before 2026-12-24. "No later repair found" says little there, and `whyClean` says so.
 - Some new code positives have a small effect or need knowledge of a platform permission. The catch rate can differ from the old set's without any change of the prompt (our judgment).
 
-**Recheck of old cases.** An agent read six positives that all three baseline runs had missed: `ci-workflows-949`, `standards-915`, `claude-code-account-rotation-368`, `claude-code-plugins-18986`, `claude-code-plugins-9439` and `claude-code-plugins-10391`. The first five are hard but fair: the checkout holds what a reviewer needs. Three of them can be caught: later runs on the same day found `standards-915` in 2 of 3 repeats ([medium effort](https://github.com/melodic-software/ci-workflows/actions/runs/51625509828), [Fable](https://github.com/melodic-software/ci-workflows/actions/runs/51629792582)), and `claude-code-plugins-18986` in 2 of 3 and `claude-code-plugins-9439` in 1 of 3 ([extra-high effort](https://github.com/melodic-software/ci-workflows/actions/runs/51625520129)).
+**Recheck of old cases.** An agent read six positives that all three repeats of the first baseline had missed: `ci-workflows-949`, `standards-915`, `claude-code-account-rotation-368`, `claude-code-plugins-18986`, `claude-code-plugins-9439` and `claude-code-plugins-10391`. The first five are hard but fair: the checkout holds what a reviewer needs. Three of them can be caught: later runs on the same day found `standards-915` in 2 of 3 repeats ([medium effort](https://github.com/melodic-software/ci-workflows/actions/runs/51625509828), [Fable](https://github.com/melodic-software/ci-workflows/actions/runs/51629792582)), and `claude-code-plugins-18986` in 2 of 3 and `claude-code-plugins-9439` in 1 of 3 ([extra-high effort](https://github.com/melodic-software/ci-workflows/actions/runs/51625520129)).
 
 - `claude-code-plugins-10391` was removed. Its label says that an outsider can make a bot write text for the lane, and nobody had proven that.
 - `claude-code-plugins-18986` now names #18996 as its repair, because #18997 changed only a test.
-- `ci-workflows-1986` was missed in all baseline runs too, and was not part of this recheck. It was [removed later](#corrections).
+- `ci-workflows-1986` was missed in all repeats of the first baseline too, and was not part of this recheck. It was [removed later](#corrections).
 
 ## Third batch
 
@@ -153,7 +153,7 @@ No case moved between `train` and `held-out`. So two groups are no longer split 
 - **Repeats:** 3 per case (our judgment), averaged per case first. The case is the unit, so 20 cases with 3 repeats are n = 20 ([arXiv 2411.00640](https://arxiv.org/abs/2411.00640)).
 - **Interval:** 95% Wilson, which is recommended for small n ([Brown, Cai and DasGupta](https://repository.upenn.edu/handle/20.500.14332/47517); for LLM evals [arXiv 2503.01747](https://arxiv.org/abs/2503.01747)). For example, 8 of 10 is 49% to 94%.
 - **Regression:** an exact one-sided sign-flip test on the per-case differences from the baseline, at 0.05, once for positives and once for negatives. Comparing the same cases reduces noise ([arXiv 2411.00640](https://arxiv.org/abs/2411.00640)). An exact test is our judgment, because normal approximations do badly with little data ([arXiv 2503.01747](https://arxiv.org/abs/2503.01747)).
-- **Only shared cases are compared.** A case that is new, removed or relabeled has no counterpart in the baseline. It cannot turn a lane red, and the summary lists it. Until a new baseline is accepted, the test sees only the 63 cases that the committed baseline shares with the set, so a prompt that fails on the new ones stays green (our judgment).
+- **Only shared cases are compared.** A case that is new, removed or relabeled has no counterpart in the baseline. It cannot turn a lane red, and the summary lists it. The [current baselines](#current-baselines) hold all 148 cases. When cases are added later, a prompt that fails on them stays green until a new baseline holds them (our judgment).
 - **No target score.** A lane is compared only with its own baseline (our judgment).
 
 What drop the test can detect, from our own simulation (one-sided 0.05, 3 repeats, baseline at 80%, drop found 80% of the time; the range covers three shapes of regression):
@@ -169,18 +169,31 @@ What drop the test can detect, from our own simulation (one-sided 0.05, 3 repeat
 | 10 | 32-48 |
 | 6 | 53-72 |
 
-The rows for 12, 17, 19, 23 and 25 were added with the second batch. The same simulation with the same settings gave them, and it repeated the older rows for 10 and 20 to within a point. These were the group sizes after the second batch: 25 and 23 for code, 17 and 20 for security, 12 and 19 for the classifier. Now code has 45 and 36, and security has 16 positives. We did not simulate these sizes. The code groups find smaller drops than the row for 25, but how much smaller is not known. For 16, read the row for 17 as slightly too good. The rows apply once a baseline holds all cases. Until then the groups have 7 to 12 shared cases, so read the row for 10. There are two exceptions:
+The rows for 12, 17, 19, 23 and 25 were added with the second batch. The same simulation with the same settings gave them, and it repeated the older rows for 10 and 20 to within a point. These were the group sizes after the second batch: 25 and 23 for code, 17 and 20 for security, 12 and 19 for the classifier. Now code has 45 and 36, and security has 16 positives. We did not simulate these sizes. At a baseline of 80% the code groups find smaller drops than the row for 25, but how much smaller is not known. For 16, read the row for 17 as slightly too good. The [current baselines](#current-baselines) hold all cases, so the groups have these sizes in a comparison too. There are two exceptions:
 
-- **Low baseline.** The table holds only near a baseline of 80%. A case that already scores 0 cannot get worse, and the test needs at least 5 worse cases. With fewer than 5 positives above 0 in the baseline, no drop can ever turn the lane red, not even to 0%. The summary counts these cases and warns.
-- **Classifier positives.** 7 of the 12 are policy self-edits, which the input already gives away. Only 5 need judgment, and 3 of them are in the first baseline. If the lane loses those 3, p is 0.125 and the lane stays green. With all 5 in a baseline, the loss of all 5 turns it red (p = 0.031), and the loss of 4 does not. Read the rate without policy edits by hand.
+- **Low baseline.** The table holds only near a baseline of 80%. A case that already scores 0 cannot get worse, and the test needs at least 5 worse cases. With fewer than 5 positives above 0 in the baseline, no drop can ever turn the lane red, not even to 0%. The summary counts these cases and warns. The code positives are far from 80%: their baseline is 47%, and 19 of the 45 score 0 in it. So the table does not hold for them, and only the other 26 can show a drop.
+- **Classifier positives.** 7 of the 12 are policy self-edits, which the input already gives away. Only 5 need judgment, and all 5 are in the current baseline. If the lane loses all 5, it turns red (p = 0.031). The loss of 4 does not. Read the rate without policy edits by hand.
 
 **A drop of 20 points can still pass unnoticed.** Two tests per lane also mean two chances of a false alarm. In the simulation one test raised a false alarm in 0.7% to 2.9% of runs.
 
+## Current baselines
+
+Measured on 2026-12-24, all 148 cases: 3 repeats, `claude-opus-5-6` as the reviewer, `claude-sonnet-5-6` as the judge, CLI 2.1.358. Every attempt was scored, and none missed coverage. The data is in `baseline/`.
+
+| Lane | From | Defects caught | Caught and blocked | Clean changes passed |
+| --- | --- | --- | --- | --- |
+| `code-review` | [46 cases](https://github.com/melodic-software/ci-workflows/actions/runs/51640607772), [35 cases](https://github.com/melodic-software/ci-workflows/actions/runs/51652077256) | 47% of 45 (34% to 62%) | 70% of 9 (39% to 90%) | 98% of 36 (87% to 100%) |
+| `security-review` | [one run](https://github.com/melodic-software/ci-workflows/actions/runs/51664223513) | 79% of 16 (55% to 92%) | 100% of 3 (44% to 100%) | 100% of 20 (84% to 100%) |
+| `merge-risk-classifier` | [one run](https://github.com/melodic-software/ci-workflows/actions/runs/51640607772) | 100% of 12 (76% to 100%) | - | 100% of 19 (83% to 100%) |
+
+- **The code baseline joins two runs.** The secret scan withheld the result files of the [run with all 81 code cases](https://github.com/melodic-software/ci-workflows/actions/runs/51664223513). So `summary.mjs` computed the baseline from the saved rows of two earlier runs, without the cases that were [removed later](#corrections). Each case comes from one run only. Prompt, schema, settings, judge and CLI were the same in both. The file has one commit and one date, and they are those of the second run. The log of the withheld run shows similar rates: 47% and 99%.
+- **Two judgments are older than the text of their defect.** `ci-workflows-1661` and `standards-1002` were [corrected](#corrections) after the run. Both were missed in all 3 repeats, and for each finding the judge's reason names another fault, which the new words do not touch. So the judgments were kept. The judge has not seen the new text.
+
 ## First baseline
 
-This section is a record of the old set of 65 cases. No baseline of the current set exists yet, so do not compare these rates with a rate over all 148 cases.
+This section is a record of the old set of 65 cases. Do not compare these rates with the [current ones](#current-baselines), because the cases differ.
 
-Measured on 2026-12-24 on commit `7fe9d6df`: 3 repeats, `claude-opus-5-6` as the reviewer, `claude-sonnet-5-6` as the judge, CLI 2.1.358. All 213 runs were scored. No run failed, hit a limit or missed coverage. The data is in `baseline/`.
+Measured on 2026-12-24 on commit `7fe9d6df`: 3 repeats, `claude-opus-5-6` as the reviewer, `claude-sonnet-5-6` as the judge, CLI 2.1.358. All 213 runs were scored. No run failed, hit a limit or missed coverage. The data is in the Git history of `baseline/`.
 
 | Lane | Defects caught | Caught and blocked | Clean changes passed |
 | --- | --- | --- | --- |
@@ -206,7 +219,7 @@ The intervals in brackets are 95% Wilson intervals over cases.
 
 ## Known limits
 
-- **Catch rates read low.** Every positive in the review lanes is a defect that was merged, so it passed the review of its time. Easy defects that review stopped are missing by construction. Compare a rate with the baseline and never read it as "the share of all defects that review finds".
+- **Catch rates read low.** Every positive in the review lanes is a defect that was merged, and most had passed a review. Easy defects that review stopped are missing by construction. An audit by an agent on 2026-12-24 found no Claude review before the merge for 7 of the 45 code positives and 1 of the 16 security positives. The case files do not record this. Compare a rate with the baseline and never read it as "the share of all defects that review finds".
 - **The model may know some cases.** 22 of the 148 pull requests merged before November 2026: 6 for code, 16 for security, none for the classifier. The training data of the current model goes up to October 2026 ([models overview](https://platform.claude.com/docs/en/models/overview)). High scores on public repositories can come from such knowledge ([arXiv 2506.12286](https://arxiv.org/abs/2506.12286)). This is another reason to trust comparisons more than absolute rates.
 - **The judge is from the same vendor.** LLM judges tend to favor their own output ([arXiv 2404.13076](https://arxiv.org/abs/2404.13076)). The judge is another Claude model than the reviewer and answers only the narrow match question. Its agreement with a person has not been measured, only its agreement with two other agents (see [First baseline](#first-baseline)). It is also an alias, so it can change between two runs. The summary says when the judge's model, prompt or schema differs from the baseline's.
 - **Agents made the labels.** Two agents can share a blind spot, and no person has checked the set.
