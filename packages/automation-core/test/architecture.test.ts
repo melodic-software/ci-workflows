@@ -14,12 +14,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { compareCodeUnits } from "#shared/kernel/index.ts";
+
 const SRC_ROOT = path.resolve(import.meta.dirname, "..", "src");
 const MAX_MODULE_LINES = 400;
 const MAX_README_BYTES = 5120;
-const BUILTIN_SET = new Set(
-  builtinModules.map((name) => name.replace(/^node:/u, "")),
-);
+const BUILTIN_SET = new Set(builtinModules.map((name) => name.replace(/^node:/u, "")));
 
 const EXPECTED_CAPABILITIES = [
   "architecture-scanning",
@@ -42,18 +42,10 @@ const EXPECTED_CAPABILITIES = [
   "work-triage",
 ];
 
-const ZERO_IO_SHARED_DIRS = new Set([
-  "kernel",
-  "presentation",
-  "configuration",
-]);
+const ZERO_IO_SHARED_DIRS = new Set(["kernel", "presentation", "configuration"]);
 
 const IO_ALLOWED_CAPABILITIES = new Set(["telemetry-analysis"]);
-const SYNCED_STANDARDS_DIR_REL = path.join(
-  "capabilities",
-  "repository-checks",
-  "standards",
-);
+const SYNCED_STANDARDS_DIR_REL = path.join("capabilities", "repository-checks", "standards");
 
 const CONJUNCTION_FILENAME_PATTERN = /(?:^|[-_.])(?:and|or)(?:[-_.]|$)/iu;
 const RETIRED_MONIKER = ["fac", "tory"].join("");
@@ -84,12 +76,11 @@ function walkFiles(
     if (entry.isDirectory()) {
       out.push(...walkFiles(full, { includeTests }));
     } else if (/\.(?:mjs|mts|ts)$/u.test(entry.name)) {
-      if (!includeTests && /\.test\.(?:mjs|mts|ts)$/u.test(entry.name))
-        continue;
+      if (!includeTests && /\.test\.(?:mjs|mts|ts)$/u.test(entry.name)) continue;
       out.push(full);
     }
   }
-  return out.sort();
+  return out.sort(compareCodeUnits);
 }
 
 function listDirs(dir: string): string[] {
@@ -121,10 +112,7 @@ function isNodeBuiltin(spec: string): boolean {
   return spec.startsWith("node:") || BUILTIN_SET.has(head);
 }
 
-function resolveSelfReference(
-  packageRoot: string,
-  spec: string,
-): string | null {
+function resolveSelfReference(packageRoot: string, spec: string): string | null {
   const manifestFile = path.join(packageRoot, "package.json");
   if (!existsSync(manifestFile)) return null;
   const manifest: {
@@ -138,11 +126,7 @@ function resolveSelfReference(
   return target === undefined ? null : path.resolve(packageRoot, target);
 }
 
-function resolveModuleImport(
-  fromFile: string,
-  spec: string,
-  sharedRoot: string,
-): string | null {
+function resolveModuleImport(fromFile: string, spec: string, sharedRoot: string): string | null {
   let candidate: string;
   if (spec.startsWith("#shared/")) {
     candidate = path.resolve(sharedRoot, spec.slice("#shared/".length));
@@ -185,11 +169,7 @@ function auditKernelPurity(kernelRoot: string, srcRoot: string): string[] {
   return violations;
 }
 
-function auditModuleBoundaries(
-  srcRoot: string,
-  sharedRoot: string,
-  capsRoot: string,
-): string[] {
+function auditModuleBoundaries(srcRoot: string, sharedRoot: string, capsRoot: string): string[] {
   const syncedStandardsRoot = path.join(srcRoot, SYNCED_STANDARDS_DIR_REL);
   const violations: string[] = [];
   for (const file of walkFiles(sharedRoot)) {
@@ -201,13 +181,9 @@ function auditModuleBoundaries(
       }
       const resolved = resolveModuleImport(file, spec, sharedRoot);
       const isSyncedStandardsJson = Boolean(
-        resolved?.endsWith(".json") &&
-          resolved.startsWith(`${syncedStandardsRoot}${path.sep}`),
+        resolved?.endsWith(".json") && resolved.startsWith(`${syncedStandardsRoot}${path.sep}`),
       );
-      if (
-        resolved?.startsWith(`${capsRoot}${path.sep}`) &&
-        !isSyncedStandardsJson
-      ) {
+      if (resolved?.startsWith(`${capsRoot}${path.sep}`) && !isSyncedStandardsJson) {
         violations.push(`${rel} imported capability module ${spec}`);
       }
     }
@@ -273,9 +249,7 @@ function auditCircularImports(srcRoot: string, sharedRoot: string): string[] {
       if (nextState === 1) {
         const start = stack.indexOf(next);
         cycles.push(
-          [...stack.slice(start), next]
-            .map((p) => path.relative(srcRoot, p))
-            .join(" -> "),
+          [...stack.slice(start), next].map((p) => path.relative(srcRoot, p)).join(" -> "),
         );
       } else if (nextState === 0) {
         visit(next);
@@ -291,34 +265,23 @@ function auditCircularImports(srcRoot: string, sharedRoot: string): string[] {
   return cycles;
 }
 
-function auditCodeHygiene(
-  srcRoot: string,
-  actionScriptsRoot: string,
-): string[] {
+function auditCodeHygiene(srcRoot: string, actionScriptsRoot: string): string[] {
   const violations: string[] = [];
   for (const file of walkFiles(srcRoot)) {
     const rel = toPosixRelative(srcRoot, file);
     const text = readFileSync(file, "utf8");
     const lines = text.split("\n").length;
     if (lines >= MAX_MODULE_LINES) {
-      violations.push(
-        `${rel} is ${lines} lines (must be strictly < ${MAX_MODULE_LINES})`,
-      );
+      violations.push(`${rel} is ${lines} lines (must be strictly < ${MAX_MODULE_LINES})`);
     }
     if (CONJUNCTION_FILENAME_PATTERN.test(path.basename(file))) {
-      violations.push(
-        `${rel} filename contains forbidden -and-/-or- conjunction`,
-      );
+      violations.push(`${rel} filename contains forbidden -and-/-or- conjunction`);
     }
     if (RETIRED_FILENAME_PATTERN.test(path.basename(file))) {
-      violations.push(
-        `${rel} filename contains forbidden '${RETIRED_MONIKER}' term`,
-      );
+      violations.push(`${rel} filename contains forbidden '${RETIRED_MONIKER}' term`);
     }
     if (RETIRED_SYMBOL_PATTERN.test(text)) {
-      violations.push(
-        `${rel} references retired ${RETIRED_MONIKER}-core alias or symbol`,
-      );
+      violations.push(`${rel} references retired ${RETIRED_MONIKER}-core alias or symbol`);
     }
   }
   for (const file of walkFiles(actionScriptsRoot)) {
@@ -350,10 +313,7 @@ function auditCapabilities(capsRoot: string): string[] {
       violations.push(`capabilities/${capName} missing index.ts barrel`);
     }
     const readmePath = path.join(capDir, "README.md");
-    if (
-      existsSync(readmePath) &&
-      statSync(readmePath).size >= MAX_README_BYTES
-    ) {
+    if (existsSync(readmePath) && statSync(readmePath).size >= MAX_README_BYTES) {
       violations.push(`capabilities/${capName}/README.md exceeds 5KB budget`);
     }
     const hasTests = readdirSync(capDir).some((f) => /\.test\.ts$/u.test(f));
@@ -414,12 +374,7 @@ test("Rule 1-8: automation-core preserves vertical slice boundaries, zero-I/O pu
   const repoRoot = path.resolve(SRC_ROOT, "..", "..", "..");
   const report = auditArchitecture({
     srcRoot: SRC_ROOT,
-    actionScriptsRoot: path.join(
-      repoRoot,
-      ".github",
-      "actions",
-      "run-automation-core",
-    ),
+    actionScriptsRoot: path.join(repoRoot, ".github", "actions", "run-automation-core"),
   });
   assert.deepEqual(report, {
     kernelViolations: [],
@@ -452,10 +407,7 @@ test("capabilities cannot import each other by path, by package name or from a c
   );
   write("src/index.ts", "export {};\n");
   write("src/shared/kernel/index.ts", "export {};\n");
-  write(
-    "src/shared/runtime/index.ts",
-    'export * from "@example/core/checks";\n',
-  );
+  write("src/shared/runtime/index.ts", 'export * from "@example/core/checks";\n');
   write("src/capabilities/beta/index.ts", "export {};\n");
   write(
     "src/capabilities/alpha/index.ts",

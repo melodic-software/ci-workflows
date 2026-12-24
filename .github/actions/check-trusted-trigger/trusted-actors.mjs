@@ -2,8 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { isPlainObject } from "./pull-checks.mjs";
 
-export const STANDARDS_LIST_PATH =
-  "components/trusted-actors/trusted-actors.json";
+export const STANDARDS_LIST_PATH = "components/trusted-actors/trusted-actors.json";
 
 export function trustedListPath(env, given) {
   if (env.STANDARDS_DIR) {
@@ -21,13 +20,18 @@ const MEMBER_ASSOCIATIONS = new Set(["OWNER", "MEMBER"]);
 const ACTOR_KEYS = ["id", "kind", "login"];
 const KINDS = new Set(["human", "bot"]);
 
+const sortedKeys = (object) =>
+  Object.keys(object)
+    .sort((a, b) => (a < b ? -1 : 1))
+    .join();
+
 const readRawTrustedActors = (path) => JSON.parse(readFileSync(path, "utf8"));
 
 export function loadTrustedList(listPath) {
   const list = readRawTrustedActors(listPath);
   if (
     !isPlainObject(list) ||
-    Object.keys(list).sort().join() !== "actors,version" ||
+    sortedKeys(list) !== "actors,version" ||
     list.version !== 1 ||
     !Array.isArray(list.actors)
   ) {
@@ -39,7 +43,7 @@ export function loadTrustedList(listPath) {
   for (const actor of list.actors) {
     if (
       !isPlainObject(actor) ||
-      Object.keys(actor).sort().join() !== ACTOR_KEYS.join() ||
+      sortedKeys(actor) !== ACTOR_KEYS.join() ||
       !Number.isInteger(actor.id) ||
       actor.id < 1 ||
       typeof actor.login !== "string" ||
@@ -66,5 +70,4 @@ export function readTrustedList(env, warn) {
 }
 
 export const isTrustedAccount = ({ id, association }, ids) =>
-  MEMBER_ASSOCIATIONS.has(String(association ?? "").toUpperCase()) ||
-  ids.has(id);
+  MEMBER_ASSOCIATIONS.has(String(association ?? "").toUpperCase()) || ids.has(id);

@@ -4,11 +4,7 @@ const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const {
-  FILE_COMMAND_VARIABLES,
-  LaneError,
-  sandboxEnabled,
-} = require("./lane-shared.cjs");
+const { FILE_COMMAND_VARIABLES, LaneError, sandboxEnabled } = require("./lane-shared.cjs");
 const { expectedBaseUrl, settingsProblem } = require("./managed-settings.cjs");
 
 const DOCKER_SOCKET = "/var/run/docker.sock";
@@ -45,16 +41,12 @@ function readOnlyPaths(config, baseEnv, files = []) {
   const extra = config.readOnlyExtra ?? [];
   const missing = extra.filter((dir) => !fs.existsSync(dir));
   if (missing.length > 0) {
-    throw new LaneError(
-      `read-only-paths entries do not exist: ${missing.join(", ")}`,
-    );
+    throw new LaneError(`read-only-paths entries do not exist: ${missing.join(", ")}`);
   }
   return [
     ...[
       path.join(config.workDir, "cli"),
-      runnerWorkspace === ""
-        ? ""
-        : path.join(path.dirname(runnerWorkspace), "_actions"),
+      runnerWorkspace === "" ? "" : path.join(path.dirname(runnerWorkspace), "_actions"),
       ...files,
     ].filter((dir) => dir !== "" && fs.existsSync(dir)),
     ...extra,
@@ -121,8 +113,7 @@ function verifyManagedSettings(
       throw new LaneError(`${file} is not a regular file`);
     }
     if (info.uid !== 0) throw new LaneError(`${file} is not owned by root`);
-    if ((info.mode & 0o022) !== 0)
-      throw new LaneError(`${file} is writable by group or others`);
+    if ((info.mode & 0o022) !== 0) throw new LaneError(`${file} is writable by group or others`);
     try {
       settings = JSON.parse(read(fd, "utf8"));
     } catch {
@@ -149,13 +140,10 @@ function verifyEnvironment(env) {
   const unsafe = Object.keys(env)
     .filter((name) => {
       const upper = name.toUpperCase();
-      return (
-        UNSAFE_VARIABLES.has(upper) ||
-        (upper.endsWith("_PROXY") && upper !== "NO_PROXY")
-      );
+      return UNSAFE_VARIABLES.has(upper) || (upper.endsWith("_PROXY") && upper !== "NO_PROXY");
     })
     .filter((name) => (env[name] ?? "") !== "")
-    .sort();
+    .sort((a, b) => (a < b ? -1 : 1));
   if (unsafe.length > 0) {
     throw new LaneError(
       `the step environment sets ${unsafe.join(", ")}: no head code may run before run-claude-cli, and none of these may reach the CLI`,
@@ -176,20 +164,14 @@ function verifyIsolation({
     loopbackBaseUrl: env.LANE_LOOPBACK_BASE_URL ?? "",
   });
   if (spawn("sudo", ["-n", "true"], { stdio: "ignore" }).status === 0) {
-    throw new LaneError(
-      "sudo still works: run runner isolation before run-claude-cli",
-    );
+    throw new LaneError("sudo still works: run runner isolation before run-claude-cli");
   }
   if (dockerReachable(dockerSocket)) {
-    throw new LaneError(
-      `${dockerSocket} is writable: runner isolation must remove docker access`,
-    );
+    throw new LaneError(`${dockerSocket} is writable: runner isolation must remove docker access`);
   }
   const probe = spawn("bwrap", BWRAP_PROBE, { stdio: "ignore" });
   if (probe.error?.code === "ENOENT") {
-    throw new LaneError(
-      "bubblewrap is missing: CLAUDE_CODE_SUBPROCESS_ENV_SCRUB needs it",
-    );
+    throw new LaneError("bubblewrap is missing: CLAUDE_CODE_SUBPROCESS_ENV_SCRUB needs it");
   }
   if (probe.status !== 0) {
     throw new LaneError(

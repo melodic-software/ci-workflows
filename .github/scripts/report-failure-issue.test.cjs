@@ -84,19 +84,14 @@ test("a failure with the issue open comments and opens no second one", async () 
   assert.deepEqual(f.result, { action: "commented", issue: 5 });
   assert.deepEqual(
     f.calls.filter(([n]) => n !== "list"),
-    [
-      [
-        "comment",
-        { owner: "o", repo: "r", issue_number: 5, body: `Failed run: ${RUN}` },
-      ],
-    ],
+    [["comment", { owner: "o", repo: "r", issue_number: 5, body: `Failed run: ${RUN}` }]],
   );
 });
 
 test("a pass closes the open issue as completed", async () => {
   const f = await report([{ number: 5, title: KEY }], { FAILED: "false" });
   assert.deepEqual(f.result, { action: "closed", issue: 5 });
-  assert.deepEqual(f.calls.filter(([n]) => n === "update")[0][1], {
+  assert.deepEqual(f.calls.find(([n]) => n === "update")[1], {
     owner: "o",
     repo: "r",
     issue_number: 5,
@@ -148,11 +143,7 @@ test("embeds a hidden HTML-comment marker and matches it even after the issue is
   });
   const [, created] = f1.calls.find(([n]) => n === "create");
   assert.equal(created.title, PARITY.ISSUE_TITLE);
-  assert.ok(
-    created.body.includes(
-      "<!-- report-failure-issue: parity:uv/astral-sh.uv -->",
-    ),
-  );
+  assert.ok(created.body.includes("<!-- report-failure-issue: parity:uv/astral-sh.uv -->"));
 
   const f2 = await report(
     [
@@ -175,10 +166,7 @@ test("legacy fallback matches an unmarked issue titled key and ignores different
     body: "Other stream\n\n<!-- report-failure-issue: other-stream -->",
   };
   const f1 = await report(
-    [
-      otherStream,
-      { number: 12, title: legacy.ISSUE_KEY, body: "Legacy unmarked body" },
-    ],
+    [otherStream, { number: 12, title: legacy.ISSUE_KEY, body: "Legacy unmarked body" }],
     { ...legacy, FAILED: "false" },
   );
   assert.deepEqual(f1.result, { action: "closed", issue: 12 });

@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+
 import { Ajv } from "ajv";
 import { Ajv2020 } from "ajv/dist/2020.js";
 
+import { compareCodeUnits } from "#shared/kernel/index.ts";
 import { findRepoRoot } from "#shared/runtime/automation-schema.fixture.ts";
 
 const DRAFT_2020_12 = "https://json-schema.org/draft/2020-12/schema";
@@ -63,17 +65,13 @@ function registerSiblingSchemas(
   schemaDir: string,
   schemaName: string,
 ): void {
-  const rootId =
-    typeof schema.$id === "string" && schema.$id.length > 0
-      ? schema.$id
-      : undefined;
+  const rootId = typeof schema.$id === "string" && schema.$id.length > 0 ? schema.$id : undefined;
   for (const name of fs.readdirSync(schemaDir).sort()) {
     if (!name.endsWith(".schema.json") || name === schemaName) {
       continue;
     }
     const sibling = readJsonObject(path.join(schemaDir, name));
-    const resolvedKey =
-      rootId !== undefined ? new URL(name, rootId).href : name;
+    const resolvedKey = rootId === undefined ? name : new URL(name, rootId).href;
     ajv.addSchema(sibling, resolvedKey);
     if (resolvedKey !== name) {
       ajv.addSchema(sibling, name);
@@ -91,9 +89,7 @@ function metaValidateAndCompileSchema(
   }
   const metaValid = ajv.validateSchema(schema);
   if (!metaValid) {
-    throw new Error(
-      `Schema failed meta-schema validation: ${ajv.errorsText(ajv.errors)}`,
-    );
+    throw new Error(`Schema failed meta-schema validation: ${ajv.errorsText(ajv.errors)}`);
   }
   ajv.compile(schema);
 }
@@ -154,15 +150,9 @@ function resolveJsonPointer(document: unknown, pointer: string): boolean {
   return true;
 }
 
-function assertExternalRefResolves(
-  ref: string,
-  pointer: string,
-  schemaPath: string,
-): void {
+function assertExternalRefResolves(ref: string, pointer: string, schemaPath: string): void {
   if (/^[a-z][a-z0-9+.-]*:/iu.test(ref)) {
-    throw new Error(
-      `${schemaPath} (${pointer}): unsupported remote $ref ${JSON.stringify(ref)}`,
-    );
+    throw new Error(`${schemaPath} (${pointer}): unsupported remote $ref ${JSON.stringify(ref)}`);
   }
   const hashIndex = ref.indexOf("#");
   const relativeFile = hashIndex === -1 ? ref : ref.slice(0, hashIndex);
@@ -183,10 +173,7 @@ function assertExternalRefResolves(
   }
 }
 
-function assertAllRefsResolve(
-  schema: Record<string, unknown>,
-  schemaPath: string,
-): number {
+function assertAllRefsResolve(schema: Record<string, unknown>, schemaPath: string): number {
   const refs = collectSchemaRefs(schema);
   for (const { pointer, ref } of refs) {
     if (ref.startsWith("#")) {
@@ -225,7 +212,7 @@ function findSchemaFiles(rootDir: string): string[] {
   for (const dir of searchRoots) {
     walk(dir);
   }
-  return found.sort();
+  return found.sort(compareCodeUnits);
 }
 
 test("automation.schema.json passes draft 2020-12 meta-validation, Ajv strict mode, and $ref resolution", () => {
@@ -235,10 +222,7 @@ test("automation.schema.json passes draft 2020-12 meta-validation, Ajv strict mo
 
   assert.equal(root.$schema, DRAFT_2020_12);
   const refCount = assertAllRefsResolve(root, schemaPath);
-  assert.ok(
-    refCount > 0,
-    "automation.schema.json should contain resolvable $ref entries",
-  );
+  assert.ok(refCount > 0, "automation.schema.json should contain resolvable $ref entries");
   assert.doesNotThrow(
     () =>
       metaValidateAndCompileSchema(root, {
@@ -308,20 +292,14 @@ test("invalid meta-schema keywords and unsupported $schema URIs fail determinist
     type: "object",
     required: "not-an-array",
   };
-  assert.throws(
-    () => metaValidateAndCompileSchema(invalidRequired),
-    /meta-schema validation/u,
-  );
+  assert.throws(() => metaValidateAndCompileSchema(invalidRequired), /meta-schema validation/u);
 
   const invalidProperties = {
     $schema: DRAFT_2020_12,
     type: "object",
     properties: [],
   };
-  assert.throws(
-    () => metaValidateAndCompileSchema(invalidProperties),
-    /meta-schema validation/u,
-  );
+  assert.throws(() => metaValidateAndCompileSchema(invalidProperties), /meta-schema validation/u);
 
   const unsupportedDialect = {
     $schema: "https://json-schema.org/draft/2099-01/schema",
@@ -334,12 +312,7 @@ test("invalid meta-schema keywords and unsupported $schema URIs fail determinist
 });
 
 test("dangling internal and missing sibling $ref targets fail deterministically", () => {
-  const schemaPath = path.join(
-    findRepoRoot(),
-    "schemas",
-    "v1",
-    "automation.schema.json",
-  );
+  const schemaPath = path.join(findRepoRoot(), "schemas", "v1", "automation.schema.json");
 
   const danglingInternal = {
     $schema: DRAFT_2020_12,

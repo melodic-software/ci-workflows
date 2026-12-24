@@ -89,15 +89,8 @@ function readDefaults(path) {
         .filter(([field, value]) => !fields[field]?.(value))
         .map(([field]) => field),
     ];
-    if (
-      typeof entry !== "object" ||
-      entry === null ||
-      Array.isArray(entry) ||
-      bad.length
-    ) {
-      throw new Error(
-        `${path}: ${name} has a missing or invalid ${bad.join(", ") || "entry"}`,
-      );
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry) || bad.length) {
+      throw new Error(`${path}: ${name} has a missing or invalid ${bad.join(", ") || "entry"}`);
     }
   }
   return defaults;
@@ -106,7 +99,7 @@ function readDefaults(path) {
 export function apiLimitsOrBuiltIn({
   resolvedPath = process.env.RESOLVED_CONFIG,
   defaultsPath = DEFAULTS,
-  log = (line) => console.log(line),
+  log = (line) => process.stdout.write(`${line}\n`),
 } = {}) {
   try {
     return apiLimits({ resolvedPath, defaultsPath });
@@ -122,8 +115,7 @@ export function apiLimits({
   resolvedPath = process.env.RESOLVED_CONFIG,
   defaultsPath = DEFAULTS,
 } = {}) {
-  const defaults =
-    defaultsPath === null ? BUILT_IN_LIMITS : readDefaults(defaultsPath);
+  const defaults = defaultsPath === null ? BUILT_IN_LIMITS : readDefaults(defaultsPath);
   let set = {};
   if (resolvedPath) {
     try {
@@ -133,10 +125,7 @@ export function apiLimits({
     }
   }
   return Object.fromEntries(
-    API_POOLS.map((name) => [
-      name,
-      { ...defaults[name], ...(set[name] ?? {}) },
-    ]),
+    API_POOLS.map((name) => [name, { ...defaults[name], ...(set[name] ?? {}) }]),
   );
 }
 
@@ -170,11 +159,7 @@ export function isContentWrite(url, method = "GET", body) {
 }
 
 export const entryOf = (pool, token = process.env.API_BUDGET_TOKEN) =>
-  pool === "graphql"
-    ? "graphql"
-    : API_POOLS.includes(token)
-      ? token
-      : "github-token";
+  pool === "graphql" ? "graphql" : API_POOLS.includes(token) ? token : "github-token";
 
 const READING = {
   limit: /^\d+$/,
@@ -224,11 +209,7 @@ const ROUTE_NAME =
 export function routeOf(url) {
   const text = String(url?.url ?? url ?? "");
   const host = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)([^?#]*)/i.exec(text);
-  if (
-    host &&
-    !/^(api|uploads)\.github\.com$/i.test(host[1]) &&
-    !/^\/api\//.test(host[2])
-  ) {
+  if (host && !/^(api|uploads)\.github\.com$/i.test(host[1]) && !/^\/api\//.test(host[2])) {
     return "other";
   }
   const path = text
@@ -255,12 +236,7 @@ export function routeOf(url) {
       : /^[0-9a-f]{7,}$/i.test(seg)
         ? TAG_SHA
         : null;
-    if (
-      name &&
-      !tail &&
-      segments[i - 1] === "workflows" &&
-      WORKFLOW_FILE.test(seg)
-    ) {
+    if (name && !tail && segments[i - 1] === "workflows" && WORKFLOW_FILE.test(seg)) {
       file = out.push(seg) - 1;
       name = false;
     } else if (tail || name) {
@@ -271,12 +247,7 @@ export function routeOf(url) {
       i++;
     } else if (placeholder) {
       out.push(placeholder);
-    } else if (
-      REST_PATH_WORDS.has(seg) &&
-      seg !== "api" &&
-      seg !== "v3" &&
-      seg !== "graphql"
-    ) {
+    } else if (REST_PATH_WORDS.has(seg) && seg !== "api" && seg !== "v3" && seg !== "graphql") {
       out.push(seg);
       tail = ROUTE_TAIL.test(seg);
       name = ROUTE_NAME.test(seg);

@@ -38,8 +38,7 @@ export function buildSyncMatrix(
   deps: BuildSyncMatrixDeps = {},
 ): number {
   const spawn = deps.spawn ?? defaultSpawn;
-  const writeStderr =
-    deps.writeStderr ?? ((chunk: string) => process.stderr.write(chunk));
+  const writeStderr = deps.writeStderr ?? ((chunk: string) => process.stderr.write(chunk));
 
   const manifest = env.MANIFEST ?? "";
   const targets = env.TARGETS ?? "";
@@ -65,14 +64,7 @@ export function buildSyncMatrix(
 
   const full = spawn(
     "bash",
-    [
-      "distribution/sync-manifest.sh",
-      "matrix",
-      "--source-root",
-      ".",
-      "--manifest",
-      manifest,
-    ],
+    ["distribution/sync-manifest.sh", "matrix", "--source-root", ".", "--manifest", manifest],
     { encoding: "utf8" },
   );
   if (full.status !== 0) {
@@ -97,7 +89,7 @@ export function buildSyncMatrix(
     if (unique.size !== repos.length) {
       throw new Error("manifest contains duplicate targets");
     }
-    const expectedRepositories = JSON.stringify([...repos].sort());
+    const expectedRepositories = JSON.stringify([...repos].sort((a, b) => (a < b ? -1 : 1)));
     const targetCount = String((matrixDoc.include ?? []).length);
 
     if (env.GITHUB_OUTPUT) {
@@ -114,9 +106,6 @@ export function buildSyncMatrix(
   }
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   process.exitCode = buildSyncMatrix();
 }

@@ -11,17 +11,8 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const ROOT = path.join(__dirname, "..", "..");
 const ACTION_DIR = path.join(ROOT, ".github", "actions", "report-api-budget");
-const LIB = path.join(
-  ROOT,
-  ".github",
-  "actions",
-  "setup-api-budget",
-  "api-budget.bash",
-);
-const ACTION_TEXT = fs.readFileSync(
-  path.join(ACTION_DIR, "action.yml"),
-  "utf8",
-);
+const LIB = path.join(ROOT, ".github", "actions", "setup-api-budget", "api-budget.bash");
+const ACTION_TEXT = fs.readFileSync(path.join(ACTION_DIR, "action.yml"), "utf8");
 const ACTION = parseWorkflow(ACTION_TEXT);
 const { API_BUDGET_FORMAT } = ACTION.runs.steps[0].env;
 const {
@@ -161,9 +152,7 @@ test("recordReading appends one line per response and needs a token name and RUN
     state(dir),
     `200 1000 999 1 ${RESET} core other\n200 1000 998 2 ${RESET} core other\n`,
   );
-  assert.deepEqual(fs.readdirSync(path.join(dir, "api-budget")), [
-    "github-token",
-  ]);
+  assert.deepEqual(fs.readdirSync(path.join(dir, "api-budget")), ["github-token"]);
 });
 
 test("watch records every response and refusal of one Octokit client and rethrows the error", async () => {
@@ -221,10 +210,7 @@ test("api_budget_read reads only the leading header block and passes the body th
   const body = "keep1\nHTTP/1.1 200 x\nflagged()\n\nafter\n";
   const file = path.join(dir, "r.http");
   fs.writeFileSync(file, head({ used: 120 }) + body);
-  assert.equal(
-    bash(dir, `api_budget_read github-token "${file}"`).stdout,
-    body,
-  );
+  assert.equal(bash(dir, `api_budget_read github-token "${file}"`).stdout, body);
   assert.equal(state(dir), `200 1000 880 120 ${RESET} core other\n`);
   fs.writeFileSync(file, head({ used: 121 }) + body);
   bash(dir, `api_budget_read github-token "${file}" 'repos/{repo}/pulls/{n}'`);
@@ -235,10 +221,7 @@ test("api_budget_read reads only the leading header block and passes the body th
     `200 1000 878 122 ${RESET} core other`,
   ]);
   fs.writeFileSync(file, "[1]\n");
-  assert.equal(
-    bash(dir, `api_budget_read lanes-app "${file}"`).stdout,
-    "[1]\n",
-  );
+  assert.equal(bash(dir, `api_budget_read lanes-app "${file}"`).stdout, "[1]\n");
   assert.equal(fs.existsSync(path.join(dir, "api-budget", "lanes-app")), false);
 });
 
@@ -261,15 +244,8 @@ test("api_budget_emit writes the last reading of each resource, core last, cost 
 
 test("api_budget_emit writes a line for each refused reading, cost=na with no earlier reading in the window", () => {
   const dir = makeTemporaryDirectory("api-budget-refused-");
-  record(
-    dir,
-    { used: 900 },
-    { status: 403, used: 1000 },
-    { used: 3, reset: RESET + 3600 },
-  );
-  const lines = bash(dir, "api_budget_emit github-token")
-    .stdout.split("\n")
-    .filter(Boolean);
+  record(dir, { used: 900 }, { status: 403, used: 1000 }, { used: 3, reset: RESET + 3600 });
+  const lines = bash(dir, "api_budget_emit github-token").stdout.split("\n").filter(Boolean);
   assert.deepEqual(
     lines.map((line) => line.slice(line.indexOf(" used="))),
     [
@@ -282,10 +258,7 @@ test("api_budget_emit writes a line for each refused reading, cost=na with no ea
 test("the action reads the named gh api -i files, then emits each token with the summary and costs output", () => {
   const dir = makeTemporaryDirectory("api-budget-action-");
   record(dir, { used: 13 }, { used: 41 });
-  fs.writeFileSync(
-    path.join(dir, "compare.http"),
-    `${head({ used: 42 })}${"d".repeat(40)}\n`,
-  );
+  fs.writeFileSync(path.join(dir, "compare.http"), `${head({ used: 42 })}${"d".repeat(40)}\n`);
   fs.writeFileSync(
     path.join(dir, "pr-context.json.http"),
     `${head({ used: 7, resource: "graphql" })}{"data":{}}\n`,
@@ -299,10 +272,7 @@ test("the action reads the named gh api -i files, then emits each token with the
   const job = "github-token=4 graphql=1";
   const route = "github-token other=4";
   assert.doesNotMatch(out, /::notice title=api-/u);
-  assert.equal(
-    out,
-    `${CALLS}${job}\n${ROUTES}${route}\n${NOTICE}${graphql}\n${NOTICE}${core}\n`,
-  );
+  assert.equal(out, `${CALLS}${job}\n${ROUTES}${route}\n${NOTICE}${graphql}\n${NOTICE}${core}\n`);
   assert.equal(
     summary,
     `api-calls ${job}\napi-routes ${route}\napi-budget: ${graphql}\napi-budget: ${core}\ngithub-token-cost=29\n`,
@@ -375,10 +345,7 @@ test("nothing in the action or the workflow reads GET /rate_limit", () => {
     fs.readFileSync(path.join(ACTION_DIR, "api-budget.cjs"), "utf8"),
     WORKFLOW_TEXT,
   ].join("\n");
-  assert.doesNotMatch(
-    sources,
-    /(?:gh api|request\(|fetch\()[^\n]*rate_limit|rateLimit\.get/u,
-  );
+  assert.doesNotMatch(sources, /(?:gh api|request\(|fetch\()[^\n]*rate_limit|rateLimit\.get/u);
 });
 
 const ROUTE_VECTORS =
@@ -414,11 +381,7 @@ repos/o/r/actions/workflows/pr-require-checks.yml/runs?event=workflow_dispatch&b
 repos/o/r/merge-async	repos/{repo}/{x}	merge-async`
     .split("\n")
     .map((row) => row.split("\t"))
-    .map(([url, route, names]) => [
-      url,
-      route,
-      names && names !== "-" ? names.split(",") : [],
-    ])
+    .map(([url, route, names]) => [url, route, names && names !== "-" ? names.split(",") : []])
     .concat([["", "other", []]]);
 
 test("routeOf and the shell's api_route template each request path alike, except that the shell keeps a workflow's file name", () => {
@@ -432,17 +395,13 @@ test("routeOf and the shell's api_route template each request path alike, except
   assert.deepEqual(
     shell.stdout.split("\n").slice(0, -1),
     ROUTE_VECTORS.map(([url, route]) =>
-      route.replace(
-        "workflows/{x}",
-        `workflows/${/workflows\/([^/]+)/u.exec(url)?.[1]}`,
-      ),
+      route.replace("workflows/{x}", `workflows/${/workflows\/([^/]+)/u.exec(url)?.[1]}`),
     ),
     shell.stderr,
   );
   ROUTE_VECTORS.forEach(([url, route, names]) => {
     assert.ok(routeOk(route), `${url} -> ${route}`);
-    for (const name of names)
-      assert.ok(!route.includes(name), `${url} leaks ${name}`);
+    for (const name of names) assert.ok(!route.includes(name), `${url} leaks ${name}`);
   });
 });
 
@@ -454,7 +413,7 @@ test("api-budget.bash's route word list is api-budget.cjs's REST_PATH_WORDS", ()
   );
   assert.deepEqual(
     keys.stdout.split("\n").filter(Boolean).sort(),
-    [...REST_PATH_WORDS, ...PLACEHOLDERS].sort(),
+    [...REST_PATH_WORDS, ...PLACEHOLDERS].sort((a, b) => (a < b ? -1 : 1)),
   );
 });
 
@@ -489,9 +448,7 @@ test("api_budget_emit_routes counts N by route, most first, 304s left out, a lin
 
 test("api_budget_emit_routes names at most 15 routes in at most 1000 bytes and sums the rest", () => {
   const dir = makeTemporaryDirectory("api-budget-emit-routes-cap-");
-  const words = [...REST_PATH_WORDS]
-    .filter((w) => !/^(api|v3|repos)$/u.test(w))
-    .slice(0, 20);
+  const words = [...REST_PATH_WORDS].filter((w) => !/^(api|v3|repos)$/u.test(w)).slice(0, 20);
   routeLines(
     dir,
     words.map((w, i) => [30 - i, `200 na na na na core repos/{repo}/${w}`]),
@@ -501,17 +458,14 @@ test("api_budget_emit_routes names at most 15 routes in at most 1000 bytes and s
     bash(dir, "api_budget_emit_routes github-token").stdout,
     `${ROUTES}github-token ${shown.join(" ")} rest=${15 + 14 + 13 + 12 + 11}\n`,
   );
-  const long = (w) =>
-    `repos/{repo}/${w}/${"{n}/".repeat(Math.floor((66 - 2 * w.length) / 4))}${w}`;
+  const long = (w) => `repos/{repo}/${w}/${"{n}/".repeat(Math.floor((66 - 2 * w.length) / 4))}${w}`;
   routeLines(
     dir,
     words.map((w, i) => [30 - i, `200 na na na na core ${long(w)}`]),
   );
   const capped = bash(dir, "api_budget_emit_routes github-token").stdout;
   assert.ok(capped.length <= 1001, capped.length);
-  const named = [...capped.matchAll(/ (\S+)=(\d+)/gu)].filter(
-    ([, route]) => route !== "rest",
-  );
+  const named = [...capped.matchAll(/ (\S+)=(\d+)/gu)].filter(([, route]) => route !== "rest");
   assert.ok(named.length < 15, named.length);
   assert.deepEqual(
     named.map(([, route]) => route),

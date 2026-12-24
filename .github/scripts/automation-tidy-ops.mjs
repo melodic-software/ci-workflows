@@ -1,8 +1,7 @@
 import process from "node:process";
-import {
-  ensureOpenPullRequest,
-  upsertStickyComment,
-} from "#automation-core/code-hosting";
+
+import { ensureOpenPullRequest, upsertStickyComment } from "#automation-core/code-hosting";
+
 import {
   hasOpenLanePullRequest,
   listFilenames,
@@ -14,10 +13,7 @@ import {
   readLatestTrustedArtifactJson,
   sanitizeRecordedAt,
 } from "./automation-simplify-checkpoint.mjs";
-import {
-  isPrivateRepoWithoutReadToken,
-  withBoundedRetry,
-} from "./automation-work-queue.mjs";
+import { isPrivateRepoWithoutReadToken, withBoundedRetry } from "./automation-work-queue.mjs";
 
 const COMPARE_MAX_FILES = 300;
 const TIDY_STICKY_MARKER = "<!-- automation-tidy-code -->";
@@ -36,10 +32,7 @@ function normalizeWatermarkEntries(rawList, nowMs) {
       item.failedStreak >= 0
         ? Math.trunc(item.failedStreak)
         : 0;
-    const lastTidyTimestampIso = sanitizeRecordedAt(
-      item.lastTidyTimestampIso,
-      nowMs,
-    );
+    const lastTidyTimestampIso = sanitizeRecordedAt(item.lastTidyTimestampIso, nowMs);
     entries.push({
       area,
       failedStreak,
@@ -74,9 +67,7 @@ function parseSelectedTargets(raw) {
     try {
       const parsed = JSON.parse(trimmed);
       if (Array.isArray(parsed)) {
-        return parsed
-          .map((item) => (typeof item === "string" ? item.trim() : ""))
-          .filter(Boolean);
+        return parsed.map((item) => (typeof item === "string" ? item.trim() : "")).filter(Boolean);
       }
     } catch {
       return [];
@@ -95,11 +86,9 @@ function mergeTidyWatermarks({
 }) {
   const byArea = new Map(priorWatermarks.map((entry) => [entry.area, entry]));
   const isFailure =
-    outcome === "failed" ||
-    (outcome === "changes-proposed" && shouldPublish && !pushed);
+    outcome === "failed" || (outcome === "changes-proposed" && shouldPublish && !pushed);
   const isSuccess =
-    outcome === "clean" ||
-    (outcome === "changes-proposed" && (!shouldPublish || pushed));
+    outcome === "clean" || (outcome === "changes-proposed" && (!shouldPublish || pushed));
 
   if (!isFailure && !isSuccess) {
     return priorWatermarks;
@@ -157,9 +146,7 @@ export async function prepareTidyContext({
           per_page: 100,
         }),
       );
-      changedFiles.push(
-        ...listFilenames((cmp.data?.files || []).slice(0, COMPARE_MAX_FILES)),
-      );
+      changedFiles.push(...listFilenames((cmp.data?.files || []).slice(0, COMPARE_MAX_FILES)));
     } catch (error) {
       core?.info?.(
         `Could not compare ${baseSha}...${headSha}; falling back to periodic areas: ${error?.message || error}`,
@@ -193,7 +180,7 @@ export async function prepareTidyContext({
     headSha,
     targets: splitTargets(env.TARGETS),
     scope: String(env.SCOPE || "").trim(),
-    changedFiles: [...new Set(changedFiles)].sort(),
+    changedFiles: [...new Set(changedFiles)].sort((a, b) => (a < b ? -1 : 1)),
     watermarks,
     hasOpenTidyPr,
     contextFile: env.CONTEXT_FILE || "",
@@ -220,11 +207,7 @@ export async function publishTidyResult({
   const sticky = readFileOrEmpty(env.STICKY_COMMENT_FILE);
 
   let prNumber = "";
-  if (!canPublishWithToken) {
-    core?.info?.(
-      "Skipping chore/tidy-code PR creation and sticky comment publication because OIDC broker inputs were omitted (workflow permissions are read-only contents: read).",
-    );
-  } else {
+  if (canPublishWithToken) {
     if (pushed && branch) {
       const pr = await ensureOpenPullRequest({
         github,
@@ -246,6 +229,10 @@ export async function publishTidyResult({
         markers: [TIDY_STICKY_MARKER],
       });
     }
+  } else {
+    core?.info?.(
+      "Skipping chore/tidy-code PR creation and sticky comment publication because OIDC broker inputs were omitted (workflow permissions are read-only contents: read).",
+    );
   }
   let watermarksPath = "";
   const selectedTargets = parseSelectedTargets(env.SELECTED_TARGETS);
@@ -255,10 +242,7 @@ export async function publishTidyResult({
     .toLowerCase();
   const shouldPublish = env.TIDY_SHOULD_PUBLISH === "true";
   const skipDryRunUnpushed =
-    !canPublishWithToken &&
-    outcome === "changes-proposed" &&
-    shouldPublish &&
-    !pushed;
+    !canPublishWithToken && outcome === "changes-proposed" && shouldPublish && !pushed;
   if (
     env.WATERMARKS_FILE &&
     selectedTargets.length > 0 &&

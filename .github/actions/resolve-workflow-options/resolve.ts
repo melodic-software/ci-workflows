@@ -29,10 +29,7 @@ function parseJson(trimmed: string, label: string): unknown {
   }
 }
 
-function parseJsonObject(
-  raw: string | undefined,
-  label: string,
-): Record<string, unknown> {
+function parseJsonObject(raw: string | undefined, label: string): Record<string, unknown> {
   const trimmed = (raw ?? "").trim();
   if (trimmed === "") {
     return {};
@@ -57,10 +54,7 @@ function stringifyOptionValue(value: unknown): string {
   return JSON.stringify(value);
 }
 
-function parseKeyList(
-  raw: string | undefined,
-  label: string,
-): Set<string> | null {
+function parseKeyList(raw: string | undefined, label: string): Set<string> | null {
   const trimmed = (raw ?? "").trim();
   if (trimmed === "") {
     return null;
@@ -74,11 +68,7 @@ function parseKeyList(
 
 const MAX_CTX_DEPTH = 8;
 
-function setOptionIfPresent(
-  target: Record<string, unknown>,
-  key: string,
-  value: unknown,
-): void {
+function setOptionIfPresent(target: Record<string, unknown>, key: string, value: unknown): void {
   if (!isSafeKey(key)) {
     return;
   }
@@ -107,9 +97,7 @@ function flattenOptionsObject(
   }
   const nestedCtx = rawOptions.ctx;
   if (isPlainRecord(nestedCtx)) {
-    for (const [key, value] of Object.entries(
-      flattenOptionsObject(nestedCtx, depth + 1),
-    )) {
+    for (const [key, value] of Object.entries(flattenOptionsObject(nestedCtx, depth + 1))) {
       setOptionIfPresent(flattened, key, value);
     }
   }
@@ -122,6 +110,10 @@ function flattenOptionsObject(
   return flattened;
 }
 
+function compareKeys(a: string, b: string): number {
+  return a < b ? -1 : 1;
+}
+
 export interface ResolveWorkflowOptionsInput {
   readonly inputsJson?: string | undefined;
   readonly optionsJson?: string | undefined;
@@ -130,45 +122,36 @@ export interface ResolveWorkflowOptionsInput {
   readonly topLevelOnlyKeysJson?: string | undefined;
 }
 
-export function resolveWorkflowOptions(
-  input: ResolveWorkflowOptionsInput,
-): Record<string, string> {
+export function resolveWorkflowOptions(input: ResolveWorkflowOptionsInput): Record<string, string> {
   const legacyInputs = parseJsonObject(input.inputsJson, "inputs-json");
+  const legacyOptionsField = legacyInputs["options-json"];
+  const optionsJson = input.optionsJson ?? "";
   const rawOptionsField =
-    (input.optionsJson ?? "").trim() !== ""
-      ? input.optionsJson
-      : typeof legacyInputs["options-json"] === "string"
-        ? legacyInputs["options-json"]
-        : "";
+    optionsJson.trim() === "" && typeof legacyOptionsField === "string"
+      ? legacyOptionsField
+      : optionsJson;
   const parsedOptions = parseJsonObject(rawOptionsField, "options-json");
   const effectiveOptions = flattenOptionsObject(parsedOptions);
   const defaults = parseJsonObject(input.defaultsJson, "defaults-json");
   const allowedKeys = parseKeyList(input.strictKeysJson, "strict-keys");
-  const topLevelOnlyKeys = parseKeyList(
-    input.topLevelOnlyKeysJson,
-    "top-level-only-keys",
-  );
+  const topLevelOnlyKeys = parseKeyList(input.topLevelOnlyKeysJson, "top-level-only-keys");
 
   if (topLevelOnlyKeys !== null) {
     const forbiddenOverrides = Object.keys(effectiveOptions).filter(
-      (key) =>
-        topLevelOnlyKeys.has(key) &&
-        stringifyOptionValue(effectiveOptions[key]) !== "",
+      (key) => topLevelOnlyKeys.has(key) && stringifyOptionValue(effectiveOptions[key]) !== "",
     );
     if (forbiddenOverrides.length > 0) {
       throw new Error(
-        `options-json key(s) must be passed as top-level workflow inputs (used in concurrency.group): ${forbiddenOverrides.sort().join(", ")}`,
+        `options-json key(s) must be passed as top-level workflow inputs (used in concurrency.group): ${forbiddenOverrides.sort(compareKeys).join(", ")}`,
       );
     }
   }
 
   if (allowedKeys !== null) {
-    const unknownKeys = Object.keys(effectiveOptions).filter(
-      (key) => !allowedKeys.has(key),
-    );
+    const unknownKeys = Object.keys(effectiveOptions).filter((key) => !allowedKeys.has(key));
     if (unknownKeys.length > 0) {
       throw new Error(
-        `options-json contains unsupported key(s): ${unknownKeys.sort().join(", ")}`,
+        `options-json contains unsupported key(s): ${unknownKeys.sort(compareKeys).join(", ")}`,
       );
     }
   }
@@ -183,13 +166,11 @@ export function resolveWorkflowOptions(
   }
 
   const resolved: Record<string, string> = {};
-  for (const key of [...candidateKeys].sort()) {
+  for (const key of [...candidateKeys].sort(compareKeys)) {
     const rawLegacy = Object.hasOwn(legacyInputs, key)
       ? stringifyOptionValue(legacyInputs[key])
       : "";
-    const defaultVal = Object.hasOwn(defaults, key)
-      ? stringifyOptionValue(defaults[key])
-      : "";
+    const defaultVal = Object.hasOwn(defaults, key) ? stringifyOptionValue(defaults[key]) : "";
     const optionVal = Object.hasOwn(effectiveOptions, key)
       ? stringifyOptionValue(effectiveOptions[key])
       : "";
@@ -239,9 +220,6 @@ export function main(env: NodeJS.ProcessEnv = process.env): number {
   return 0;
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   process.exitCode = main();
 }

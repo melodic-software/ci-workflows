@@ -2,10 +2,8 @@
 import { readFileSync } from "node:fs";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
-import {
-  isTrustedAccount,
-  readTrustedList,
-} from "../check-trusted-trigger/trusted-actors.mjs";
+
+import { isTrustedAccount, readTrustedList } from "../check-trusted-trigger/trusted-actors.mjs";
 
 export const ACTIONS_BOT_ID = 41898282;
 export const DEFAULT_LABEL = "security: outside-actor";
@@ -25,8 +23,7 @@ const KINDS = {
   pull_request_target: "pull request",
 };
 
-const isPull = (payload) =>
-  Boolean(payload.pull_request ?? payload.issue?.pull_request);
+const isPull = (payload) => Boolean(payload.pull_request ?? payload.issue?.pull_request);
 
 const itemNumber = (payload) => {
   const number = payload.issue?.number ?? payload.pull_request?.number;
@@ -37,17 +34,10 @@ const idOf = (user) => (Number.isInteger(user?.id) ? user.id : null);
 const loginOf = (user) =>
   typeof user?.login === "string" && LOGIN.test(user.login) ? user.login : null;
 const who = (actor) =>
-  actor.login
-    ? `\`${actor.login}\``
-    : "an account whose login could not be read";
+  actor.login ? `\`${actor.login}\`` : "an account whose login could not be read";
 
 function eventSubject(payload) {
-  const content =
-    payload.comment ??
-    payload.review ??
-    payload.pull_request ??
-    payload.issue ??
-    {};
+  const content = payload.comment ?? payload.review ?? payload.pull_request ?? payload.issue ?? {};
   const sender = payload.sender ?? {};
   const bySender =
     SENDER_ACTIONS.has(payload.action) &&
@@ -56,12 +46,7 @@ function eventSubject(payload) {
   return { content, sender, bySender };
 }
 
-export function shouldProcessEvent(
-  eventName,
-  payload,
-  repository,
-  labelName = DEFAULT_LABEL,
-) {
+export function shouldProcessEvent(eventName, payload, repository, labelName = DEFAULT_LABEL) {
   if (!payload || !Object.hasOwn(KINDS, eventName)) return false;
   if (payload.action === "unlabeled") {
     return payload.label?.name === labelName;
@@ -74,10 +59,7 @@ export function shouldProcessEvent(
     return false;
   }
   if (bySender) return true;
-  return !isTrustedAccount(
-    { association: content.author_association },
-    new Set(),
-  );
+  return !isTrustedAccount({ association: content.author_association }, new Set());
 }
 
 export function readEvent(eventName, payload) {
@@ -100,8 +82,7 @@ export function readEvent(eventName, payload) {
   };
 }
 
-export const markerFor = (author) =>
-  `${MARKER} actor=${author.id ?? "unknown"} -->`;
+export const markerFor = (author) => `${MARKER} actor=${author.id ?? "unknown"} -->`;
 
 export function commentBody(author) {
   const fault = author.bySender
@@ -134,11 +115,9 @@ export function readRemoval(payload) {
   };
 }
 
-export const mayRemove = (remover, humans) =>
-  !remover.bot && humans.has(remover.id);
+export const mayRemove = (remover, humans) => !remover.bot && humans.has(remover.id);
 
-export const removalMarkerFor = (remover) =>
-  `${MARKER} removed-by=${remover.id ?? "unknown"} -->`;
+export const removalMarkerFor = (remover) => `${MARKER} removed-by=${remover.id ?? "unknown"} -->`;
 
 export function removalBody(remover, labelName, needsHumanLabel) {
   return [
@@ -163,10 +142,9 @@ function createGitHub({ token, apiUrl = "https://api.github.com" }) {
       ...(hasBody && { body: JSON.stringify(body) }),
     });
     if (!response.ok) {
-      throw Object.assign(
-        new Error(`${method} ${apiPath}: status ${response.status}`),
-        { status: response.status },
-      );
+      throw Object.assign(new Error(`${method} ${apiPath}: status ${response.status}`), {
+        status: response.status,
+      });
     }
     if (response.status === 204) return null;
     return response.json();
@@ -177,10 +155,7 @@ async function paginate(github, apiPath) {
   const items = [];
   for (let page = 1; page <= 10; page += 1) {
     const sep = apiPath.includes("?") ? "&" : "?";
-    const batch = await github(
-      "GET",
-      `${apiPath}${sep}per_page=100&page=${page}`,
-    );
+    const batch = await github("GET", `${apiPath}${sep}per_page=100&page=${page}`);
     if (!Array.isArray(batch)) break;
     items.push(...batch);
     if (batch.length < 100) break;
@@ -188,24 +163,18 @@ async function paginate(github, apiPath) {
   return items;
 }
 
-const commentOnce = (github, base, marker, body, seen, posted) => async () => {
-  const comments = await paginate(github, `${base}/comments`);
-  if (comments.some((comment) => isOwnMarker(comment, marker))) {
-    return seen;
-  }
-  await github("POST", `${base}/comments`, { body });
-  return posted;
-};
+const commentOnce =
+  ({ github, base, marker, body, seen, posted }) =>
+  async () => {
+    const comments = await paginate(github, `${base}/comments`);
+    if (comments.some((comment) => isOwnMarker(comment, marker))) {
+      return seen;
+    }
+    await github("POST", `${base}/comments`, { body });
+    return posted;
+  };
 
-async function writeFlag({
-  github,
-  base,
-  item,
-  labelName,
-  needsHumanLabel,
-  comment,
-  what,
-}) {
+async function writeFlag({ github, base, item, labelName, needsHumanLabel, comment, what }) {
   const labels = item.pull ? [labelName, needsHumanLabel] : [labelName];
   const results = await Promise.allSettled([
     comment(),
@@ -232,14 +201,7 @@ export async function main({
       throw new Error("GITHUB_REPOSITORY is malformed");
     }
     const payload = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8"));
-    if (
-      !shouldProcessEvent(
-        env.GITHUB_EVENT_NAME,
-        payload,
-        env.GITHUB_REPOSITORY,
-        labelName,
-      )
-    ) {
+    if (!shouldProcessEvent(env.GITHUB_EVENT_NAME, payload, env.GITHUB_REPOSITORY, labelName)) {
       log(
         "security-outside-actor: event does not require outside-actor processing; nothing changed",
       );
@@ -260,9 +222,7 @@ export async function main({
     if (payload.action === "unlabeled") {
       const remover = readRemoval(payload);
       if (!remover) {
-        throw new Error(
-          "the event names no issue or pull request this workflow handles",
-        );
+        throw new Error("the event names no issue or pull request this workflow handles");
       }
       if (mayRemove(remover, trusted.humans)) {
         log(
@@ -277,14 +237,14 @@ export async function main({
         item: remover,
         labelName,
         needsHumanLabel,
-        comment: commentOnce(
-          client,
+        comment: commentOnce({
+          github: client,
           base,
-          removalMarkerFor(remover),
-          removalBody(remover, labelName, needsHumanLabel),
-          "restored",
-          "restored and commented",
-        ),
+          marker: removalMarkerFor(remover),
+          body: removalBody(remover, labelName, needsHumanLabel),
+          seen: "restored",
+          posted: "restored and commented",
+        }),
         what: `restoring ${labelName} on #${remover.number}`,
       });
       log(
@@ -295,9 +255,7 @@ export async function main({
 
     const author = readEvent(env.GITHUB_EVENT_NAME, payload);
     if (!author) {
-      throw new Error(
-        "the event names no issue or pull request this workflow handles",
-      );
+      throw new Error("the event names no issue or pull request this workflow handles");
     }
     if (isTrustedAccount(author, trusted.ids)) {
       log(
@@ -312,14 +270,14 @@ export async function main({
       item: author,
       labelName,
       needsHumanLabel,
-      comment: commentOnce(
-        client,
+      comment: commentOnce({
+        github: client,
         base,
-        markerFor(author),
-        commentBody(author),
-        "labeled",
-        "commented",
-      ),
+        marker: markerFor(author),
+        body: commentBody(author),
+        seen: "labeled",
+        posted: "commented",
+      }),
       what: `flagging #${author.number}`,
     });
     log(

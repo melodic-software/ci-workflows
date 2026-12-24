@@ -1,9 +1,11 @@
 import process from "node:process";
+
 import {
   ensureOpenPullRequest,
   isRestrictedPath,
   upsertStickyComment,
 } from "#automation-core/code-hosting";
+
 import {
   hasOpenLanePullRequest,
   listFilenames,
@@ -15,10 +17,7 @@ import {
   collectPendingBatchCommits,
   readLatestSimplifyCheckpoint,
 } from "./automation-simplify-checkpoint.mjs";
-import {
-  isPrivateRepoWithoutReadToken,
-  withBoundedRetry,
-} from "./automation-work-queue.mjs";
+import { isPrivateRepoWithoutReadToken, withBoundedRetry } from "./automation-work-queue.mjs";
 
 const COMMIT_FILES_PER_PAGE = 100;
 const COMMIT_FILES_MAX_PAGES = 3;
@@ -31,20 +30,13 @@ function computeElapsedHours(lastTimestampIso, nowMs) {
   return Math.floor((nowMs - lastMs) / 3_600_000);
 }
 
-async function preparePrSimplifyContext({
-  github,
-  repo,
-  prNumber,
-  explicitHeadSha,
-}) {
+async function preparePrSimplifyContext({ github, repo, prNumber, explicitHeadSha }) {
   const prRes = await withBoundedRetry(() =>
     github.rest.pulls.get({ ...repo, pull_number: prNumber }),
   );
   const pr = prRes.data;
   const repoFull = `${repo.owner}/${repo.repo}`;
-  const sameRepo =
-    pr.head?.repo?.full_name === repoFull &&
-    pr.base?.repo?.full_name === repoFull;
+  const sameRepo = pr.head?.repo?.full_name === repoFull && pr.base?.repo?.full_name === repoFull;
   if (!sameRepo) {
     throw new Error(`PR #${prNumber} originates from a fork; skipping.`);
   }
@@ -68,9 +60,8 @@ async function preparePrSimplifyContext({
     targetBranch: String(pr.head?.ref || ""),
     headSha,
     commits: [{ sha: headSha, title: String(pr.title || `PR #${prNumber}`) }],
-    changedFiles: [...new Set(changedFiles)].sort(),
-    changedFilesTruncated:
-      changedFiles.length >= PR_FILES_MAX_PAGES * COMMIT_FILES_PER_PAGE,
+    changedFiles: [...new Set(changedFiles)].sort((a, b) => (a < b ? -1 : 1)),
+    changedFilesTruncated: changedFiles.length >= PR_FILES_MAX_PAGES * COMMIT_FILES_PER_PAGE,
     mergesSinceLastRun: 1,
     commitsSinceLastRun: 1,
     hoursSinceLastRun: 0,
@@ -120,9 +111,7 @@ async function prepareBatchSimplifyContext({
               page,
             }),
           );
-          const files = Array.isArray(detail.data?.files)
-            ? detail.data.files
-            : [];
+          const files = Array.isArray(detail.data?.files) ? detail.data.files : [];
           for (const name of listFilenames(files)) changedFiles.add(name);
           if (files.length < COMMIT_FILES_PER_PAGE) break;
           if (page === COMMIT_FILES_MAX_PAGES) changedFilesTruncated = true;
@@ -142,7 +131,7 @@ async function prepareBatchSimplifyContext({
     targetBranch: "chore/simplify-batch",
     headSha,
     commits: windowCommits,
-    changedFiles: [...changedFiles].sort(),
+    changedFiles: [...changedFiles].sort((a, b) => (a < b ? -1 : 1)),
     changedFilesTruncated,
     mergesSinceLastRun: pending.totalPendingCount,
     commitsSinceLastRun: pending.totalPendingCount,
@@ -164,10 +153,7 @@ function selectPublishableFiles({ requestedTargets, targets, changedFiles }) {
   return {
     changedFiles: publishable.length === 0 ? targets : publishable,
     restrictedOmitted:
-      requestedTargets.length +
-      changedFiles.length -
-      targets.length -
-      publishable.length,
+      requestedTargets.length + changedFiles.length - targets.length - publishable.length,
   };
 }
 
@@ -184,9 +170,7 @@ export async function prepareSimplifyContext({
   const baseBranch = String(env.BASE_BRANCH || "main").trim() || "main";
   const explicitHeadSha = String(env.HEAD_SHA || "").trim();
   const requestedTargets = splitTargets(env.TARGETS);
-  const targets = requestedTargets.filter(
-    (target) => !isRestrictedPath(target),
-  );
+  const targets = requestedTargets.filter((target) => !isRestrictedPath(target));
   const scope = String(env.SCOPE || "").trim();
   const privateBrokerless = await isPrivateRepoWithoutReadToken({
     github,
@@ -257,12 +241,7 @@ export async function prepareSimplifyContext({
 }
 
 /** Open/reuse batch simplify PR or update sticky `<!-- automation-simplify-code -->` PR comment. */
-export async function publishSimplifyResult({
-  github,
-  context,
-  core,
-  env = process.env,
-}) {
+export async function publishSimplifyResult({ github, context, core, env = process.env }) {
   const prRaw = String(env.PR_NUMBER || "").trim();
   let prNumber = /^[1-9][0-9]*$/u.test(prRaw) ? prRaw : "";
   const pushed = env.PUSHED === "true";
@@ -272,11 +251,7 @@ export async function publishSimplifyResult({
   const body = readFileOrEmpty(env.PR_BODY_FILE);
   const sticky = readFileOrEmpty(env.STICKY_COMMENT_FILE);
 
-  if (!canPublishWithToken) {
-    core?.info?.(
-      "Skipping PR branch creation and sticky comment publication because OIDC broker inputs were omitted (workflow permissions are read-only contents: read).",
-    );
-  } else {
+  if (canPublishWithToken) {
     if (!prNumber && pushed && branch) {
       const pr = await ensureOpenPullRequest({
         github,
@@ -299,6 +274,10 @@ export async function publishSimplifyResult({
         markers: [SIMPLIFY_STICKY_MARKER],
       });
     }
+  } else {
+    core?.info?.(
+      "Skipping PR branch creation and sticky comment publication because OIDC broker inputs were omitted (workflow permissions are read-only contents: read).",
+    );
   }
   let checkpointPath = "";
   const outcome = String(env.SIMPLIFY_OUTCOME || "").toLowerCase();
