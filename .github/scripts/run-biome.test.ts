@@ -53,7 +53,7 @@ test("layers the rules as CI does, passes the chosen files that CI checks and re
   const args = ["check", "--write", "--", ":(exclude)left-out.ts"];
   assert.equal(runBiome({ rootDir, standardsDir, env, args }), 3);
   assert.deepEqual(readCall(), {
-    args: ["check", "--write", "--no-errors-on-unmatched", "data.json", "kept.ts"],
+    args: ["check", "--write", "data.json", "kept.ts"],
     extends: [
       path.join(rules, "biome.json"),
       path.join(rootDir, "biome.json"),
@@ -85,11 +85,34 @@ test("refuses a path or a spaced option value before the separator instead of ru
   assert.throws(() => run("check", "--max-diagnostics", "5"), /--option=value/u);
   assert.throws(readCall, { code: "ENOENT" });
   assert.equal(run("format", "--write", "--max-diagnostics=5", "--", "kept.ts"), 3);
-  assert.deepEqual(readCall().args, [
-    "format",
-    "--write",
-    "--max-diagnostics=5",
-    "--no-errors-on-unmatched",
-    "kept.ts",
-  ]);
+  assert.deepEqual(readCall().args, ["format", "--write", "--max-diagnostics=5", "kept.ts"]);
+});
+
+test("refuses a pathspec that selects no file for Biome, and a separator with nothing after it", (t) => {
+  const { rootDir, standardsDir, env, readCall } = repository(t, { "biome.json": {} });
+  const run = (...args: string[]) => runBiome({ rootDir, standardsDir, env, args });
+  const refusal = (...pathspecs: string[]) => ({
+    message: new RegExp(`: no tracked file .* matches ${pathspecs.join(" ")}\\. Fix: `, "u"),
+  });
+  fs.writeFileSync(path.join(rootDir, "new.ts"), "");
+  for (const unmatched of ["kep.ts", "new.ts", "notes.md", "biome.json", "package-lock.json"]) {
+    assert.throws(() => run("lint", "--", "kept.ts", unmatched), refusal(`"${unmatched}"`));
+  }
+  assert.throws(
+    () => run("lint", "--", "kept.ts", ":!kept.ts"),
+    refusal('"kept.ts"', '":!kept.ts"'),
+  );
+  assert.throws(() => run("format", "--write", "--"), /nothing stands after "--"\. Fix: /u);
+  assert.throws(readCall, { code: "ENOENT" });
+  execFileSync("git", ["add", "new.ts"], { cwd: rootDir });
+  assert.equal(run("lint", "--", "new.ts"), 3);
+  assert.deepEqual(readCall().args, ["lint", "new.ts"]);
+});
+
+test("lets Biome fail on ignored files only when a pathspec chose them", (t) => {
+  const { rootDir, standardsDir, env, readCall } = repository(t, { "biome.json": {} });
+  runBiome({ rootDir, standardsDir, env, args: ["lint"] });
+  assert.ok(readCall().args.includes("--no-errors-on-unmatched"));
+  runBiome({ rootDir, standardsDir, env, args: ["lint", "--", "data.json"] });
+  assert.ok(!readCall().args.includes("--no-errors-on-unmatched"));
 });
