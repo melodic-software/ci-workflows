@@ -9,9 +9,11 @@ import { parseTombiGithubFindings } from "#automation-core/checks";
 
 import { runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
 import { TOML_PATTERN } from "./git-snapshots.mjs";
-import { hasCommand, runScanner } from "./npm-provisioner.mjs";
+import { runScanner } from "./npm-provisioner.mjs";
+import { resolveUvTool } from "./pinned-tool.mjs";
 
 const PINNED_TOMBI_VERSION = "1.12.1";
+export const TOMBI = { binary: "tombi", version: PINNED_TOMBI_VERSION };
 const TOMBI_CONFIG_FILES = ["tombi.toml", ".tombi.toml", ".config/tombi.toml", "pyproject.toml"];
 const isTombiConfig = (file) => TOMBI_CONFIG_FILES.includes(file);
 
@@ -22,7 +24,7 @@ const isTombiConfig = (file) => TOMBI_CONFIG_FILES.includes(file);
  * @param {NodeJS.ProcessEnv} env
  */
 function runTombi(cwd, targets, env) {
-  const cmd = hasCommand("tombi", env) ? ["tombi"] : ["uvx", `tombi@${PINNED_TOMBI_VERSION}`];
+  const cmd = resolveUvTool(TOMBI, env);
   const lint = (operands, input) =>
     runScanner({
       tool: "tombi",

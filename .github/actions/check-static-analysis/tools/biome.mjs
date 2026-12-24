@@ -14,6 +14,7 @@ import { assertValidJsonPayload, resolveTrustedNpmBinary, runScanner } from "./n
 import { installTouchedPackageDependencies, removeDependencyLinks } from "./package-deps.mjs";
 
 const PINNED_BIOME_VERSION = "2.6.11";
+export const BIOME = { binary: "biome", version: PINNED_BIOME_VERSION };
 
 /**
  * Resolve the trusted `biome` command and the configuration files to layer; a later file wins.

@@ -10,6 +10,7 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
+import { writePinnedTool } from "./git-fixture.mjs";
 import {
   parseRequestedTools,
   resolveGitBaseRef,
@@ -310,14 +311,8 @@ test("scanner crashes and invalid output fail closed instead of passing with 0 f
   });
   const fakeBinDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-fakebin-"));
   try {
-    const fakeRuff = path.join(fakeBinDir, "ruff");
-    fs.writeFileSync(fakeRuff, "#!/usr/bin/env bash\necho 'boom' >&2\nexit 2\n", {
-      mode: 0o755,
-    });
-    const fakeVulture = path.join(fakeBinDir, "vulture");
-    fs.writeFileSync(fakeVulture, "#!/usr/bin/env bash\nexit 3\n", {
-      mode: 0o755,
-    });
+    writePinnedTool(fakeBinDir, "ruff", "#!/usr/bin/env bash\necho 'boom' >&2\nexit 2\n");
+    writePinnedTool(fakeBinDir, "vulture", "#!/usr/bin/env bash\nexit 3\n");
     const fakeEnv = {
       ...process.env,
       PATH: `${fakeBinDir}:${process.env.PATH || ""}`,

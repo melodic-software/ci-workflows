@@ -23,6 +23,7 @@ import { assertValidJsonPayload, resolveTrustedNpmBinary, runScanner } from "./n
 import { installRootPackageDependencies, removeDependencyLinks } from "./package-deps.mjs";
 
 const PINNED_KNIP_VERSION = "6.57.0";
+export const KNIP = { binary: "knip", version: PINNED_KNIP_VERSION };
 const UNUSED_FILE_MESSAGE =
   'knip finds nothing that uses this file. Fix: delete it. If a workflow, a shell script or a computed path uses it, name its path, without wildcards, in "entry" of the knip configuration instead. Not a fix: naming a file there that nothing uses.';
 

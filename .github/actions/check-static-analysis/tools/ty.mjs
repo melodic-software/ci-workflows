@@ -10,8 +10,9 @@ import { parseTyConciseFindings } from "#automation-core/checks";
 
 import { runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
 import { baseFile, PY_PATTERN } from "./git-snapshots.mjs";
-import { hasCommand, runScanner } from "./npm-provisioner.mjs";
+import { runScanner } from "./npm-provisioner.mjs";
 import { createPackageFolders } from "./pinned-packages.mjs";
+import { resolveUvTool } from "./pinned-tool.mjs";
 import {
   parseRequiresPythonTargetVersion,
   parseTomlStringEntries,
@@ -19,6 +20,7 @@ import {
 } from "./ruff.mjs";
 
 const PINNED_TY_VERSION = "1.5.0";
+export const TY = { binary: "ty", version: PINNED_TY_VERSION };
 
 /**
  * Build the `ty` environment so `standards/components/ty/ty.toml` is discovered
@@ -90,11 +92,10 @@ const explainUnresolvedImport = (finding) =>
     : finding;
 
 function runTy(cwd, files, packages, { standardsDir, env, changedMinor }) {
-  const launcher = hasCommand("ty", env) ? ["ty"] : ["uvx", `ty@${PINNED_TY_VERSION}`];
   return runScanner({
     tool: "ty",
     command: [
-      ...launcher,
+      ...resolveUvTool(TY, env),
       "check",
       "--force-exclude",
       "--output-format",
