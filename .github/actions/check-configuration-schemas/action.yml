@@ -17,7 +17,7 @@ inputs:
 outputs:
   automation-config-outcome:
     description: Outcome (`success`, `failure`, or `skipped`) for `automation.json`.
-    value: ${{ steps.automation_config.outcome == 'success' && steps.automation_config_load.outcome || steps.automation_config.outcome }}
+    value: ${{ steps.automation_config_load.outcome == 'success' && steps.automation_config.outcome || steps.automation_config_load.outcome }}
   dependabot-config-outcome:
     description: Outcome (`success`, `failure`, or `skipped`) for `.github/dependabot.yml`.
     value: ${{ steps.dependabot_config.outcome }}
@@ -28,28 +28,28 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Validate the automation config
-      id: automation_config
-      if: ${{ hashFiles(inputs.config-path, 'automation.json', '.github/automation.json') != '' }}
-      continue-on-error: true
-      uses: $/.github/actions/check-jsonschema
-      with:
-        files: ${{ inputs.config-path != 'automation.json' && inputs.config-path || '' }} automation.json .github/automation.json
-
     - name: Ensure Node is available
-      if: ${{ steps.automation_config.outcome == 'success' }}
+      if: ${{ hashFiles(inputs.config-path, 'automation.json', '.github/automation.json') != '' }}
       continue-on-error: true
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
     - name: Load the automation config as the lanes do
       id: automation_config_load
-      if: ${{ steps.automation_config.outcome == 'success' }}
+      if: ${{ hashFiles(inputs.config-path, 'automation.json', '.github/automation.json') != '' }}
       continue-on-error: true
       shell: bash
       env:
         CONFIG_PATH: ${{ inputs.config-path }}
       run: node "$GITHUB_ACTION_PATH/load-config.mjs"
+
+    - name: Validate the automation config
+      id: automation_config
+      if: ${{ steps.automation_config_load.outcome == 'success' }}
+      continue-on-error: true
+      uses: $/.github/actions/check-jsonschema
+      with:
+        files: ${{ inputs.config-path != 'automation.json' && inputs.config-path || '' }} automation.json .github/automation.json
 
     - name: Validate the Dependabot config
       id: dependabot_config
