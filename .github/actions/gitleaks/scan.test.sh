@@ -409,10 +409,15 @@ if grep -F 'raw-test-secret' <<<"$annotation_output" >/dev/null; then
   exit 1
 fi
 
-if CONFIG="$temporary_directory/missing.toml" GITHUB_WORKSPACE="$temporary_directory" PATH_TO_SCAN="$temporary_directory" SCAN_MODE=dir REPORT_FORMAT='' REPORT_PATH='' REDACT=true bash "$action_dir/scan.sh" >/dev/null 2>&1; then
-  echo 'missing config unexpectedly passed' >&2
+expect_refused() {
+  local name="$1" message="$2" output status=0
+  shift 2
+  output="$("${scan_env[@]}" FAKE_MODE=clean "$@" bash "$action_dir/scan.sh" 2>&1)" || status=$?
+  [[ "$status" == 2 && "$output" == *"::error::$message"* ]] && return 0
+  printf '%s: expected exit 2 with %q, got %s\n%s\n' "$name" "$message" "$status" "$output" >&2
   exit 1
-fi
+}
+expect_refused 'missing config' 'config file not found' CONFIG="$temporary_directory/missing.toml"
 
 if [[ "$(uname -s)" == Linux* || "$(uname -s)" == MINGW* ]]; then
   ln -s "$temporary_directory/config.toml" "$temporary_directory/config-link.toml"
@@ -421,37 +426,19 @@ if [[ "$(uname -s)" == Linux* || "$(uname -s)" == MINGW* ]]; then
   mkdir -- "$temporary_directory/report-target"
   ln -s "$temporary_directory/report-target" "$temporary_directory/report-link"
   if [[ -L "$temporary_directory/config-link.toml" && -L "$temporary_directory/scan-link" && -L "$temporary_directory/report-link" ]]; then
-    for contract in config scan report; do
-      config="$temporary_directory/config.toml"
-      scan="$temporary_directory"
-      format=''
-      report=''
-      case "$contract" in
-        config) config="$temporary_directory/config-link.toml" ;;
-        scan) scan="$temporary_directory/scan-link" ;;
-        report)
-          format=json
-          report="$temporary_directory/report-link/result.json"
-          ;;
-        *)
-          echo "unknown symlink contract: $contract" >&2
-          exit 1
-          ;;
-      esac
-      if "${scan_env[@]}" CONFIG="$config" FAKE_MODE=clean PATH_TO_SCAN="$scan" REPORT_FORMAT="$format" REPORT_PATH="$report" bash "$action_dir/scan.sh" >/dev/null 2>&1; then
-        echo "$contract symlink unexpectedly passed" >&2
-        exit 1
-      fi
-    done
+    expect_refused 'config symlink' 'gitleaks: config must be a regular, non-symlink file' \
+      CONFIG="$temporary_directory/config-link.toml"
+    expect_refused 'scan symlink' 'gitleaks: scan path must exist and cannot be a symlink' \
+      PATH_TO_SCAN="$temporary_directory/scan-link"
+    expect_refused 'report symlink' 'gitleaks: report parent cannot be a symlink' \
+      REPORT_FORMAT=json REPORT_PATH="$temporary_directory/report-link/result.json"
   else
     echo 'skip: filesystem does not support test symlinks'
   fi
 fi
 
-if CONFIG="$temporary_directory/config.toml" GITHUB_WORKSPACE="$temporary_directory" PATH_TO_SCAN="$action_dir" SCAN_MODE=dir REPORT_FORMAT='' REPORT_PATH='' REDACT=true bash "$action_dir/scan.sh" >/dev/null 2>&1; then
-  echo 'out-of-workspace scan unexpectedly passed' >&2
-  exit 1
-fi
+expect_refused 'out-of-workspace scan' 'gitleaks: scan path must resolve inside GITHUB_WORKSPACE' \
+  PATH_TO_SCAN="$action_dir"
 
 standards="$temporary_directory/standards"
 git -c init.defaultBranch=main init -q "$standards"

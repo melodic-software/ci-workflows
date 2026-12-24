@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+unset SAVE_CACHE SHA256_ARM64
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 CHECK_SH="$SCRIPT_DIR/check-cached-asset.sh"

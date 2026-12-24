@@ -6,9 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-const {
-  makeTemporaryDirectory,
-} = require("../../scripts/temporary-directories.cjs");
+const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
 const {
   COUNT_MAX,
@@ -31,7 +29,7 @@ assert.ok(outcomeScript, "the outcome step must carry a literal script");
 const temporaryDirectory = makeTemporaryDirectory("outcome-");
 
 function writeExecutionFile(contents) {
-  const file = path.join(temporaryDirectory, "execution.json");
+  const file = path.join(makeTemporaryDirectory("outcome-"), "execution.json");
   fs.writeFileSync(file, JSON.stringify(contents));
   return file;
 }
@@ -86,9 +84,7 @@ async function runOutcome({
     ACTION_PATH: __dirname,
   };
   const keys = Object.keys(stepEnv);
-  const originalValues = Object.fromEntries(
-    keys.map((key) => [key, process.env[key]]),
-  );
+  const originalValues = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
   Object.assign(process.env, stepEnv);
   const outputs = {};
   const errors = [];
@@ -172,10 +168,7 @@ test("a success with execution evidence is a review that ran", async () => {
 });
 
 test("a success with no execution evidence is the validation-skip shape, not a review", async () => {
-  for (const executionFile of [
-    "",
-    path.join(temporaryDirectory, "never-written.json"),
-  ]) {
+  for (const executionFile of ["", path.join(temporaryDirectory, "never-written.json")]) {
     const { outputs, errors, warnings } = await runOutcome({
       outcome: "success",
       executionFile,
@@ -273,14 +266,8 @@ test("a usage limit reads as a skipped review and names its class", async () => 
   assert.equal(outputs.review_failed, "true");
   assert.equal(outputs.failure_class, "rate-limit");
   assert.equal(errors.length, 1);
-  assert.match(
-    errors[0],
-    /^AI review skipped: usage limit reached; re-run after it resets/u,
-  );
-  assert.match(
-    errors[0],
-    /\(Claude review exited with: failure, rate-limit\)\. /u,
-  );
+  assert.match(errors[0], /^AI review skipped: usage limit reached; re-run after it resets/u);
+  assert.match(errors[0], /\(Claude review exited with: failure, rate-limit\)\. /u);
 });
 
 test("a usage limit on a lane that is not a review names the lane", async () => {
@@ -341,11 +328,7 @@ test("a failed step that stopped inside its budget, or reported no start, is not
       startedAt,
       timeoutMinutes,
     });
-    assert.equal(
-      outputs.failure_class,
-      "no-execution",
-      `${startedAt}/${timeoutMinutes}`,
-    );
+    assert.equal(outputs.failure_class, "no-execution", `${startedAt}/${timeoutMinutes}`);
   }
 });
 
@@ -527,10 +510,7 @@ test("a fallback reason rides beside the credential on the notice's and the erro
   assert.deepEqual(ok.failed, []);
   assert.equal(ok.notices.length, 1);
   const okRecord = readRecord(ok.notices[0]);
-  assert.equal(
-    okRecord.credential.secret,
-    "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN",
-  );
+  assert.equal(okRecord.credential.secret, "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN");
   assert.deepEqual(okRecord.fallback, { reason: "credit-stop" });
   assert.equal(okRecord.turns, 5);
   const authFailed = writeExecutionFile([
@@ -644,10 +624,7 @@ test("a 403 the launcher stopped is recorded with its error type, code and reque
 
 const contractExamples = [
   ...fs
-    .readFileSync(
-      path.join(__dirname, "..", "..", "..", "docs", "lane-outcome.md"),
-      "utf8",
-    )
+    .readFileSync(path.join(__dirname, "..", "..", "..", "docs", "lane-outcome.md"), "utf8")
     .matchAll(/^```json\n([\s\S]*?)^```$/gmu),
 ].flatMap(([, block]) => {
   try {
@@ -659,23 +636,15 @@ const contractExamples = [
       .map((line) => JSON.parse(line));
   }
 });
-const [
-  keyLegExample,
-  subscriptionLegExample,
-  reviewLimitExample,
-  fallbackLegExample,
-] = contractExamples;
+const [keyLegExample, subscriptionLegExample, reviewLimitExample, fallbackLegExample] =
+  contractExamples;
 
 const { schema, schemaErrors } = require("./record-schema.cjs");
 
 test("the schema accepts the contract's four examples and rejects malformed records", () => {
   assert.equal(contractExamples.length, 4);
   for (const example of contractExamples) {
-    assert.deepEqual(
-      schemaErrors(schema, example),
-      [],
-      JSON.stringify(example),
-    );
+    assert.deepEqual(schemaErrors(schema, example), [], JSON.stringify(example));
   }
   const good = reviewLimitExample;
   const credential = { secret: "CLAUDE_CODE_OAUTH_TOKEN", kind: "oauth-token" };
@@ -757,11 +726,7 @@ test("with a lane id and a credential, every message carries one record that val
     assert.equal(messages[0].split(MARKER).length, 2, label);
     const record = readRecord(messages[0]);
     assert.equal(outputs.record, JSON.stringify(record), label);
-    assert.equal(
-      messages[0].includes(`${MARKER}${outputs.record}`),
-      true,
-      label,
-    );
+    assert.equal(messages[0].includes(`${MARKER}${outputs.record}`), true, label);
     assert.deepEqual(schemaErrors(schema, record), [], label);
     assert.equal(record.lane, "pr-review", label);
     assert.deepEqual(
@@ -944,10 +909,7 @@ test("the step outcome and class map to the record's outcome", async () => {
       },
       ["failure", "incomplete"],
     ],
-    [
-      { outcome: "cancelled", executionFile: "" },
-      ["cancellation", "no-execution"],
-    ],
+    [{ outcome: "cancelled", executionFile: "" }, ["cancellation", "no-execution"]],
     [
       { outcome: "skipped", ...skip, knownFailureClass: "sandbox-unavailable" },
       ["skip", "sandbox-unavailable"],
@@ -979,11 +941,7 @@ test("the step outcome and class map to the record's outcome", async () => {
       credential: "CLAUDE_CODE_OAUTH_TOKEN",
     });
     const record = readRecord([...errors, ...warnings, ...notices][0]);
-    assert.deepEqual(
-      [record.outcome, record.class],
-      expected,
-      JSON.stringify(run),
-    );
+    assert.deepEqual([record.outcome, record.class], expected, JSON.stringify(run));
   }
 });
 
@@ -1029,11 +987,7 @@ const shellRun = (ids, ok = []) =>
 test("with detect-failed-shell, a green run whose three allowed Bash calls all failed stays a success, flagged by a warning and the record", async () => {
   const executionFile = shellRun(["b1", "b2", "b3"]);
   const off = await runOutcome({ outcome: "success", executionFile });
-  assert.equal(
-    off.outputs.review_ran,
-    "true",
-    "without the input the plain success rule holds",
-  );
+  assert.equal(off.outputs.review_ran, "true", "without the input the plain success rule holds");
   assert.deepEqual(off.errors, []);
   assert.deepEqual(off.warnings, [], "without the input nothing is flagged");
 
@@ -1044,21 +998,9 @@ test("with detect-failed-shell, a green run whose three allowed Bash calls all f
     laneId: "pr-review-security",
     credential: "CLAUDE_CODE_OAUTH_TOKEN",
   });
-  assert.equal(
-    outputs.review_failed,
-    "false",
-    "a shell-failed run does not fail the lane",
-  );
-  assert.equal(
-    outputs.review_ran,
-    "true",
-    "a shell-failed run concludes as the success it was",
-  );
-  assert.equal(
-    outputs.failure_class,
-    undefined,
-    "a shell-failed run carries no failure class",
-  );
+  assert.equal(outputs.review_failed, "false", "a shell-failed run does not fail the lane");
+  assert.equal(outputs.review_ran, "true", "a shell-failed run concludes as the success it was");
+  assert.equal(outputs.failure_class, undefined, "a shell-failed run carries no failure class");
   assert.deepEqual(errors, []);
   assert.deepEqual(failed, []);
   assert.deepEqual(notices, []);
@@ -1095,10 +1037,7 @@ test("with detect-failed-shell, one normal non-zero exit is still a review unles
   });
   assert.equal(lowered.outputs.review_ran, "true");
   assert.equal(lowered.warnings.length, 1);
-  assert.match(
-    lowered.warnings[0],
-    /^Claude review completed, shell-failed: /u,
-  );
+  assert.match(lowered.warnings[0], /^Claude review completed, shell-failed: /u);
   for (const bad of ["0", "two", "-1"]) {
     const { failed, outputs } = await runOutcome({
       outcome: "success",
@@ -1106,11 +1045,7 @@ test("with detect-failed-shell, one normal non-zero exit is still a review unles
       detectFailedShell: "true",
       failedShellMinCalls: bad,
     });
-    assert.deepEqual(
-      failed,
-      ["failed-shell-min-calls must be a whole number from 1."],
-      bad,
-    );
+    assert.deepEqual(failed, ["failed-shell-min-calls must be a whole number from 1."], bad);
     assert.equal("review_ran" in outputs, false, bad);
   }
 });
@@ -1137,9 +1072,7 @@ test("with detect-failed-shell, a run with one working Bash call is still a revi
 });
 
 const unpostedRun = () =>
-  writeExecutionFile([
-    { type: "result", subtype: "success", is_error: false, num_turns: 61 },
-  ]);
+  writeExecutionFile([{ type: "result", subtype: "success", is_error: false, num_turns: 61 }]);
 
 test("a green session that returned no review to post concludes review-unposted, red, with the lane's reason", async () => {
   const { outputs, errors, failed } = await runOutcome({
@@ -1157,14 +1090,8 @@ test("a green session that returned no review to post concludes review-unposted,
   assert.equal(outputs.review_failed, "true");
   assert.equal(outputs.review_ran, "false");
   assert.equal(errors.length, 1);
-  assert.match(
-    errors[0],
-    /^Claude review concluded: success, review-unposted, /u,
-  );
-  assert.match(
-    errors[0],
-    /no completed review was found: the leg wrote no structured output\./u,
-  );
+  assert.match(errors[0], /^Claude review concluded: success, review-unposted, /u);
+  assert.match(errors[0], /no completed review was found: the leg wrote no structured output\./u);
   const record = readRecord(errors[0]);
   assert.equal(record.outcome, "failure");
   assert.equal(record.class, "review-unposted");
@@ -1181,11 +1108,7 @@ test("without completion-class, or with incomplete, a failed completion check st
       completionClass,
     });
     assert.equal(outputs.failure_class, "incomplete", completionClass);
-    assert.match(
-      errors[0],
-      /^Claude review concluded: success, incomplete, /u,
-      completionClass,
-    );
+    assert.match(errors[0], /^Claude review concluded: success, incomplete, /u, completionClass);
   }
 });
 
@@ -1197,9 +1120,7 @@ test("a completion-class outside incomplete and review-unposted fails the step a
     completion: "no summary",
     completionClass: "max-turns",
   });
-  assert.deepEqual(failed, [
-    "completion-class must be empty, incomplete or review-unposted.",
-  ]);
+  assert.deepEqual(failed, ["completion-class must be empty, incomplete or review-unposted."]);
   assert.deepEqual(errors, []);
   assert.deepEqual(outputs, {});
 });
@@ -1214,14 +1135,8 @@ test("a caller that sets lane-id but cannot get a record gets the sentence alone
       /\blane-id is empty or invalid\./u,
     ],
     [{ laneId: "pr-review" }, /\bcredential is empty or invalid\./u],
-    [
-      { laneId: "pr-review", credential: "CLAUDE_API_KEY" },
-      /\bcredential is empty or invalid\./u,
-    ],
-    [
-      { laneId: "Pr Review" },
-      /\blane-id and credential are empty or invalid\./u,
-    ],
+    [{ laneId: "pr-review", credential: "CLAUDE_API_KEY" }, /\bcredential is empty or invalid\./u],
+    [{ laneId: "Pr Review" }, /\blane-id and credential are empty or invalid\./u],
   ]) {
     const label = JSON.stringify(inputs);
     const { notices, warnings, outputs } = await runOutcome({
@@ -1239,11 +1154,7 @@ test("a caller that sets lane-id but cannot get a record gets the sentence alone
     );
     assert.equal(warnings.length, 1, label);
     assert.match(warnings[0], missing, label);
-    assert.doesNotMatch(
-      warnings[0],
-      /class=|credential=|lane-outcome /u,
-      label,
-    );
+    assert.doesNotMatch(warnings[0], /class=|credential=|lane-outcome /u, label);
   }
 });
 
@@ -1290,22 +1201,10 @@ test("the schema states the emitter's own patterns, closed sets and limits", () 
   const { properties } = schema;
   assert.equal(properties.lane.pattern, LANE_ID_PATTERN.source);
   assert.deepEqual(properties.class.enum, FAILURE_CLASSES);
-  assert.equal(
-    properties.credential.properties.secret.pattern,
-    SECRET_NAME_PATTERN.source,
-  );
-  assert.equal(
-    properties.credential.properties.role.pattern,
-    CREDENTIAL_PATTERN.source,
-  );
-  assert.equal(
-    properties.resets.properties.window.pattern,
-    WINDOW_PATTERN.source,
-  );
-  assert.deepEqual(
-    properties.fallback.properties.reason.enum,
-    FALLBACK_REASONS,
-  );
+  assert.equal(properties.credential.properties.secret.pattern, SECRET_NAME_PATTERN.source);
+  assert.equal(properties.credential.properties.role.pattern, CREDENTIAL_PATTERN.source);
+  assert.equal(properties.resets.properties.window.pattern, WINDOW_PATTERN.source);
+  assert.deepEqual(properties.fallback.properties.reason.enum, FALLBACK_REASONS);
   assert.equal(properties.models.maxItems, MAX_MODELS);
   assert.equal(properties.turns.maximum, COUNT_MAX);
   assert.equal(properties.maxTurns.maximum, COUNT_MAX);
@@ -1319,9 +1218,7 @@ const MAIN_OUTPUT = {
     },
     errors: [],
     warnings: [],
-    notices: [
-      "Claude review completed. Findings (if any) are in the PR comments.",
-    ],
+    notices: ["Claude review completed. Findings (if any) are in the PR comments."],
     failed: [],
   },
   "validation skip": {
@@ -1390,9 +1287,7 @@ const MAIN_OUTPUT = {
     },
     errors: [],
     warnings: [],
-    notices: [
-      "Claude review completed. Findings (if any) are in the PR comments.",
-    ],
+    notices: ["Claude review completed. Findings (if any) are in the PR comments."],
     failed: [],
   },
   denied: {
@@ -1555,13 +1450,8 @@ test("with no lane-id, every branch writes its sentence alone", async () => {
   };
   assert.deepEqual(Object.keys(cases), Object.keys(MAIN_OUTPUT));
   for (const [name, inputs] of Object.entries(cases)) {
-    const { outputs, errors, warnings, notices, failed } =
-      await runOutcome(inputs);
-    assert.deepEqual(
-      { outputs, errors, warnings, notices, failed },
-      MAIN_OUTPUT[name],
-      name,
-    );
+    const { outputs, errors, warnings, notices, failed } = await runOutcome(inputs);
+    assert.deepEqual({ outputs, errors, warnings, notices, failed }, MAIN_OUTPUT[name], name);
   }
 });
 
@@ -1581,10 +1471,7 @@ test("past six digits of turns the record leaves the count out", async () => {
 
 test("with 45 long model ids the record still ends inside the runner's 4,096-character cut", async () => {
   const models = Object.fromEntries(
-    Array.from({ length: 45 }, (_, i) => [
-      `${"m".repeat(98)}${String(i).padStart(2, "0")}`,
-      {},
-    ]),
+    Array.from({ length: 45 }, (_, i) => [`${"m".repeat(98)}${String(i).padStart(2, "0")}`, {}]),
   );
   const credential = `${"R".repeat(76)}_CLAUDE_CODE_OAUTH_TOKEN`;
   const file = writeExecutionFile([
@@ -1646,11 +1533,7 @@ test('a failing key leg that did not hand off stays an error; only handoff "true
     const { errors, notices } = await leg(handoff);
     assert.equal(errors.length, 1, JSON.stringify(handoff));
     assert.equal(notices.length, 0, JSON.stringify(handoff));
-    assert.equal(
-      "handoff" in readRecord(errors[0]),
-      false,
-      JSON.stringify(handoff),
-    );
+    assert.equal("handoff" in readRecord(errors[0]), false, JSON.stringify(handoff));
   }
   const handedOff = await leg("true");
   assert.equal(handedOff.errors.length, 0);
@@ -1841,10 +1724,7 @@ test("the record carries run id, attempt, trace and span ids, duration and the j
       "",
     ].join("\n"),
   );
-  fs.writeFileSync(
-    path.join(budgetDir, "lanes-app"),
-    "201 5000 4999 1 1792645200 core\n",
-  );
+  fs.writeFileSync(path.join(budgetDir, "lanes-app"), "201 5000 4999 1 1792645200 core\n");
   const executionFile = writeExecutionFile([
     {
       type: "result",
@@ -1892,14 +1772,7 @@ test("a run-context field is absent, not guessed, when its input is missing or o
     laneId: "pr-review",
     credential: "CLAUDE_CODE_OAUTH_TOKEN",
   };
-  const fields = [
-    "durationMs",
-    "runId",
-    "runAttempt",
-    "traceId",
-    "spanId",
-    "githubCalls",
-  ];
+  const fields = ["durationMs", "runId", "runAttempt", "traceId", "spanId", "githubCalls"];
   const bare = readRecord((await runOutcome(base)).notices[0]);
   assert.deepEqual(
     fields.filter((field) => field in bare),
@@ -1927,10 +1800,7 @@ test("a run-context field is absent, not guessed, when its input is missing or o
       })
     ).notices[0],
   );
-  assert.equal(
-    "runId" in forged || "traceId" in forged || "spanId" in forged,
-    false,
-  );
+  assert.equal("runId" in forged || "traceId" in forged || "spanId" in forged, false);
 });
 
 test("a caller class outside the closed enum is other in the record and unchanged in the sentence and output", async () => {
@@ -2009,14 +1879,9 @@ test("with every field at its longest the record stays within 1,024 characters a
     apiBudgetDir: budgetDir,
   });
   const record = readRecord([...errors, ...notices][0]);
-  assert.ok(
-    JSON.stringify(record).length <= 1024,
-    String(JSON.stringify(record).length),
-  );
+  assert.ok(JSON.stringify(record).length <= 1024, String(JSON.stringify(record).length));
   assert.deepEqual(schemaErrors(schema, record), []);
-  assert.ok(
-    "traceId" in record && "spanId" in record && "durationMs" in record,
-  );
+  assert.ok("traceId" in record && "spanId" in record && "durationMs" in record);
 });
 
 test("parent-traceparent preserves root traceId and sets parentSpanId on lane-outcome record", async () => {

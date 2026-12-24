@@ -18,12 +18,12 @@ run_case() {
   )"
   status=$?
   set -e
+  CASE_OUTPUT="$output"
   if [[ "$status" != "$expected" ]]; then
     printf 'FAIL: %s: expected status %s, got %s\n%s\n' "$name" "$expected" "$status" "$output" >&2
     failures=$((failures + 1))
     return 0
   fi
-  CASE_OUTPUT="$output"
   printf 'PASS: %s (status %s)\n' "$name" "$expected"
 }
 
