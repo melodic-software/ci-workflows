@@ -1,0 +1,49 @@
+name: Check Estate Extras
+description: >-
+  Run opt-in deterministic checks for specialized estate file types:
+  `awk` (`gawk --sandbox --lint=fatal --pretty-print=/dev/null`), `sql`
+  (`sqruff`), `systemd` (`systemd-analyze verify`), and explicit opt-in
+  `chezmoi` (`chezmoi execute-template` plus rendered syntax checks).
+  SECURITY NOTE: `chezmoi` evaluates Go template functions (including `output`)
+  and executes repository code; it is excluded from `auto` and must only be
+  enabled explicitly in an isolated job with a read-only token, no secrets,
+  and no cache writes.
+
+inputs:
+  checks:
+    description: >-
+      Comma- or whitespace-separated subset of `awk`, `sql`, `systemd`, and
+      `chezmoi`, or `auto` (default) to run the safe non-executing checkers
+      (`awk`, `sql`, `systemd`) whose tracked file types exist. `chezmoi`
+      requires explicit opt-in because template rendering executes repo code.
+    required: false
+    default: auto
+  mode:
+    description: >-
+      `enforcing` (default) fails the step when findings are reported;
+      `advisory` reports findings as warnings and exits 0.
+    required: false
+    default: enforcing
+  sqruff-version:
+    description: Exact quarylabs/sqruff release version to install for `sql` checks.
+    required: false
+    default: 0.45.0
+  sqruff-sha256:
+    description: >-
+      SHA-256 of the `sqruff-linux-x86_64-musl.tar.gz` release asset for
+      `sqruff-version`. Change together with `sqruff-version`.
+    required: false
+    default: 473b68200b1e041472f9b7dadcc363f5962b50b09c3d00feafe98afb154c0421
+
+runs:
+  using: composite
+  steps:
+    - name: Run opt-in estate extra checks
+      shell: bash
+      env:
+        CHECKS: ${{ inputs.checks }}
+        MODE: ${{ inputs.mode }}
+        SQRUFF_VERSION: ${{ inputs.sqruff-version }}
+        SQRUFF_SHA256: ${{ inputs.sqruff-sha256 }}
+        SQRUFF_SHA256_ARM64: 2e5a1fb18cbfc6c273d475971c04824281cb5f2b20627f79402f240717818512
+      run: bash "$GITHUB_ACTION_PATH/run.sh"

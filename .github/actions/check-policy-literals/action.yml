@@ -1,0 +1,45 @@
+name: Check Policy Literals
+description: >-
+  Run declarative org policy checks from melodic-software/standards:
+  `literal-ban-policy` (including inverted switch polarity and model-version
+  rules), `no-magic-ids`, and `configuration-switches/check-vars-registry.mjs`
+  (when available on standards `main`).
+
+inputs:
+  mode:
+    description: >-
+      `advisory` (default) reports findings as warnings and exits 0;
+      `enforcing` reports findings as errors and fails the step.
+    required: false
+    default: advisory
+  root:
+    description: Repository root directory to scan.
+    required: false
+    default: "."
+  standards-root:
+    description: >-
+      Optional path to an already checked-out `melodic-software/standards`
+      directory. When empty, this action downloads `standards` automatically.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Download standards policy sources
+      id: standards
+      if: ${{ inputs.standards-root == '' }}
+      continue-on-error: true
+      uses: $/.github/actions/download-standards
+
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Run literal-ban, no-magic-ids, and vars registry checks
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        TARGET_ROOT: ${{ inputs.root }}
+        STANDARDS_ROOT: ${{ inputs.standards-root || steps.standards.outputs.path }}
+      run: node "$GITHUB_ACTION_PATH/run.mjs"

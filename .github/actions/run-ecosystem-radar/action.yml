@@ -1,0 +1,58 @@
+name: Run Ecosystem Radar
+description: >-
+  Run the quarterly tooling and ecosystem health scanner from
+  `melodic-software/standards` (`components/ecosystem-radar/check-ecosystem-radar.mjs`)
+  and open or update a single tracking issue only when signals fire.
+
+inputs:
+  standards-ref:
+    description: Git ref of `melodic-software/standards` to read the radar component from.
+    required: false
+    default: main
+  dry-run:
+    description: >-
+      When `'true'`, run the scanner and write the step summary without opening
+      or updating any GitHub issue.
+    required: false
+    default: "false"
+  repository:
+    description: Target repository (`OWNER/REPO`) where a rollup tracking issue is opened or updated.
+    required: false
+    default: ${{ github.repository }}
+  github-token:
+    description: >-
+      GitHub token with read access for API queries and `issues: write` when
+      not a dry run.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  has-findings:
+    description: "`true` when at least one EOL, maintenance, or Scorecard signal fired; `false` otherwise."
+    value: ${{ steps.radar.outputs.has-findings }}
+  issue-number:
+    description: Created or updated tracking issue number, or empty when none was touched.
+    value: ${{ steps.radar.outputs.issue-number }}
+
+runs:
+  using: composite
+  steps:
+    - name: Download standards checkout
+      id: standards
+      uses: $/.github/actions/download-standards
+      with:
+        ref: ${{ inputs.standards-ref }}
+
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Run ecosystem radar and reconcile tracking issue
+      id: radar
+      shell: bash
+      env:
+        STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        TARGET_REPOSITORY: ${{ inputs.repository }}
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: node "$GITHUB_ACTION_PATH/run.mjs"

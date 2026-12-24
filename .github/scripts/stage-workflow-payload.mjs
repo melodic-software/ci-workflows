@@ -72,6 +72,7 @@ export function stageWorkflowPayload(kind, env = process.env) {
       "actions-lock": blankAsSkipped(env.ACTIONS_LOCK),
       "runner-roles": blankAsSkipped(env.RUNNER_ROLES),
       "workflow-policies": blankAsSkipped(env.WORKFLOW_POLICIES),
+      "policy-literals": blankAsSkipped(env.POLICY_LITERALS),
       biome: env.BIOME,
       ruff: env.RUFF,
       knip: env.KNIP,
