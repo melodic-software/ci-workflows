@@ -121,12 +121,30 @@ test("the change that adds the first local overlay is checked, and its entry wai
 
   const full = add(FULL_CONFIG);
   assert.equal(full.status, 1);
-  assert.match(full.log, /found disallowed rule "[\w-]+"\. Fix: delete that rule/u);
+  assert.match(
+    full.log,
+    /^merge-config: \.github\/zizmor-local\.yaml:2: .+ found disallowed rule "unpinned-uses"\. Fix: delete that rule/mu,
+  );
 
   const right = add(STEP_OVERLAY);
   assert.equal(right.status, 0, right.log);
   assert.match(right.log, /release\.yml#token: not applied, because /u);
   assert.equal(right.config, FULL_CONFIG);
+});
+
+test("a broken overlay on the base branch is named as the copy it was read from", (context) => {
+  const { status, log } = resolve(context, {
+    base: "rules:\n  artipacked:\n    ignore:\n      - release.yml\n",
+    head: {
+      ".github/zizmor.yaml": STEP_OVERLAY,
+      ".github/workflows/release.yml": TOKEN_JOB,
+    },
+  });
+  assert.equal(status, 1);
+  assert.match(
+    log,
+    /zizmor-base-config\.yml \(copied from the base branch\):2: .+ found disallowed rule "artipacked"/u,
+  );
 });
 
 test("a rename drops the old entry and says how to introduce the new one", (context) => {

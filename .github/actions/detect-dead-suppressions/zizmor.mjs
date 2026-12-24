@@ -42,7 +42,7 @@ function commentSuppressions(file, text) {
 }
 
 function configSuppressions({ file, text }) {
-  return listOverlayEntries(text).map(({ rule, entry, line }) => {
+  return listOverlayEntries(text, { overlayName: file }).map(({ rule, entry, line }) => {
     const [workflow] = entry.split(/[:#]/u);
     return {
       tool: "zizmor",
