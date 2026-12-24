@@ -391,7 +391,9 @@ run_case 'missing SARIF results fail closed' 2 missing-sarif-results sarif "$tem
 run_case 'empty SARIF runs fail closed' 2 empty-sarif-runs sarif "$temporary_directory/report"
 run_case 'explicit redaction remains clean' 0 clean '' '' true
 
+printf 'def data: "forged"; def property: "forged";\n' >"$temporary_directory/workflow-command.jq"
 annotation_output="$(
+  cd -- "$temporary_directory"
   "${scan_env[@]}" \
     FAKE_MODE=finding-sarif \
     REPORT_FORMAT=sarif \

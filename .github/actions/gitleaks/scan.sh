@@ -250,11 +250,7 @@ if [[ -n "${REPORT_PATH// /}" ]]; then
         exit 2
       }
       if ((status == 1)); then
-        jq -r -L "$(dirname -- "${BASH_SOURCE[0]}")/../_shared" '
-        include "workflow-command";
-        .runs[].results[]
-        | "::error file=\((.locations[0].physicalLocation.artifactLocation.uri // "") | tostring | property),line=\((.locations[0].physicalLocation.region.startLine // 1) | tostring | property)::Secret detected by Gitleaks (rule: \((.ruleId // "unknown") | tostring | data))."
-      ' "$REPORT_PATH"
+        jq -r -f "$(dirname -- "${BASH_SOURCE[0]}")/annotations.jq" "$REPORT_PATH"
       fi
       ;;
     *)

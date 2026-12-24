@@ -119,6 +119,12 @@ stage online 12 "$temporary_directory/escape.json"
 run_lane
 [[ "$out" == *"::error file=dir%2Ca/b%3Ac%0D%0A100%25.yml,line=1,title=zizmor x (low)::a: b, c%0D%0Ad 100%25 u"* ]] || fail 'workflow-command properties and data are escaped'
 
+printf 'def data: "forged"; def property: "forged";\n' >"$workspace/workflow-command.jq"
+expected="$out"
+run_lane
+rm -- "$workspace/workflow-command.jq"
+[[ "$(grep '^::error' <<<"$out")" == "$(grep '^::error' <<<"$expected")" ]] || fail 'a workflow-command.jq in the audited repository does not replace the escaping'
+
 for row in 'never 14 0' 'low 0 0' 'low 11 1' 'medium 12 0' 'medium 13 1' 'high 13 0' 'high 14 1'; do
   read -r threshold code want <<<"$row"
   reset

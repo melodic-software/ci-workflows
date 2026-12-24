@@ -172,20 +172,8 @@ if ! jq -e 'type == "array"' "$work/$run.json" >/dev/null 2>&1; then
   exit 2
 fi
 
-jq -r -L "$(dirname -- "${BASH_SOURCE[0]}")/../_shared" --arg annotate "$ANNOTATE_FILES" --arg repository "$ANNOTATE_REPOSITORY" '
-  include "workflow-command";
-  .[]
-  | select(.ignored | not)
-  | ((.locations | map(select(.symbolic.kind == "Primary"))) + .locations)[0] as $at
-  | ($at.symbolic.key.Local.verbatim_path // "") as $path
-  | ($at.concrete.location.start_point.row + 1) as $line
-  | "zizmor \(.ident) (\(.determinations.severity | ascii_downcase))" as $title
-  | "::error "
-    + if $path == "" then "title=\($title | property)"
-      elif $annotate == "true" then "file=\($path | property),line=\($line),title=\($title | property)"
-      else "title=\("\($title) \($repository):\($path):\($line)" | property)" end
-    + "::\("\(.desc) \(.url)" | data)"
-' "$work/$run.json"
+jq -r -f "$(dirname -- "${BASH_SOURCE[0]}")/annotations.jq" --arg annotate "$ANNOTATE_FILES" --arg repository "$ANNOTATE_REPOSITORY" \
+  "$work/$run.json"
 findings=$(jq '[.[] | select(.ignored | not)] | length' "$work/$run.json")
 
 blocking=false
