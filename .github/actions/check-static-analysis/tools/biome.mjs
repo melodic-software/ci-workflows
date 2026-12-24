@@ -77,9 +77,10 @@ function biomeErrorDetail(stderr) {
   return errorLines.length > 0 ? errorLines.join(" ") : stderr;
 }
 
+const RELATIVE_GIT_DIR = ["rev-parse", "--path-format=relative", "--git-dir"];
+
 function relativeGitDir(cwd) {
-  const args = ["rev-parse", "--path-format=relative", "--git-dir"];
-  return execFileSync("git", args, { cwd, encoding: "utf8" }).trimEnd();
+  return execFileSync("git", RELATIVE_GIT_DIR, { cwd, encoding: "utf8" }).trimEnd();
 }
 
 const readsIgnoreFiles = (cwd) => fs.existsSync(path.join(cwd, ".gitignore"));
@@ -127,7 +128,7 @@ function describeFormatFix(cwd, invocation, file) {
     liveRepositoryConfig && config === repositoryFile ? `./${LIVE_REPOSITORY_FILE}` : config,
   );
   const command = [
-    'config="$(git rev-parse --git-dir)/biome-layers.json"',
+    `config="$(git ${RELATIVE_GIT_DIR.join(" ")})/biome-layers.json"`,
     ...(liveRepositoryConfig
       ? [
           `printf %s ${quoteConfig(liveRepositoryConfig, folders)} >"$(dirname "$config")/${LIVE_REPOSITORY_FILE}"`,
@@ -136,7 +137,7 @@ function describeFormatFix(cwd, invocation, file) {
     `printf %s ${quoteConfig({ root: true, extends: layers }, folders)} >"$config"`,
     `biome format --write --config-path="$config" -- ${shellQuote(file)}`,
   ].join(" && ");
-  return `File is not formatted. Fix: run \`${command}\` with Biome ${PINNED_BIOME_VERSION} on PATH and STANDARDS_DIR set to a checkout of melodic-software/standards.`;
+  return `File is not formatted. Fix: run \`${command}\` with Biome ${PINNED_BIOME_VERSION} on PATH and STANDARDS_DIR set to a checkout of melodic-software/standards. Not a fix: excluding the file or turning Biome off.`;
 }
 
 const HIDDEN_FILE_MESSAGE =
