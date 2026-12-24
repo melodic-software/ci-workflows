@@ -268,7 +268,7 @@ jobs:
         shell: bash
         run: >-
           echo "::warning title=Workflow policies::The runner, concurrency and naming policies did not finish, so this run does not judge them. Fix what the policy step above reports, or re-run the job after a download error. Not a fix: removing the check."
-      - name: Check model versions, vars registry and magic IDs
+      - name: Check vars registry
         id: policy_literals
         if: ${{ !cancelled() && github.repository_owner == 'melodic-software' }}
         continue-on-error: true

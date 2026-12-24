@@ -1,4 +1,5 @@
 import process from "node:process";
+
 import { writeGithubOutputs } from "#automation-core/runtime";
 
 import {
@@ -7,17 +8,9 @@ import {
   resolveAppFieldFromConfig,
   resolveAppFieldFromGraphQL,
 } from "./app-field.mjs";
-import {
-  checkRerunner,
-  PR_NUMBER,
-  Stop,
-  splitTokens,
-  stopped,
-} from "./pull-checks.mjs";
-import {
-  checkScheduleTrigger,
-  checkTrustedWorkflowRun,
-} from "./trusted-workflow-run.mjs";
+import { printLine } from "./print-line.mjs";
+import { checkRerunner, PR_NUMBER, Stop, splitTokens, stopped } from "./pull-checks.mjs";
+import { checkScheduleTrigger, checkTrustedWorkflowRun } from "./trusted-workflow-run.mjs";
 
 export { stopped };
 
@@ -36,8 +29,7 @@ export function parseDeniedIds(value = "") {
   return new Set(tokens.map(Number));
 }
 
-export const isListed = (ids, user) =>
-  Number.isInteger(user?.id) && ids.has(user.id);
+export const isListed = (ids, user) => Number.isInteger(user?.id) && ids.has(user.id);
 
 async function checkAppLabel({
   github,
@@ -54,15 +46,11 @@ async function checkAppLabel({
   runAttempt,
 }) {
   let effectiveField = appField;
-  if (
-    effectiveField === null &&
-    appFieldName !== null &&
-    event.action === "field_added"
-  ) {
+  if (effectiveField === null && appFieldName !== null && event.action === "field_added") {
     effectiveField =
-      appFieldConfig !== ""
-        ? resolveAppFieldFromConfig(appFieldConfig, appFieldName)
-        : await resolveAppFieldFromGraphQL(github, repository, appFieldName);
+      appFieldConfig === ""
+        ? await resolveAppFieldFromGraphQL(github, repository, appFieldName)
+        : resolveAppFieldFromConfig(appFieldConfig, appFieldName);
   }
   const trigger = appTrigger(event, appLabel, effectiveField);
   if (trigger === null) {
@@ -71,10 +59,8 @@ async function checkAppLabel({
   if (!PR_NUMBER.test(String(event.issue?.number ?? ""))) {
     throw new Stop("untrusted-actor");
   }
-  console.log(`check-trusted-trigger: ${trigger} from the lanes App`);
-  const pool = list.ids.has(lanesAppId)
-    ? new Set([...list.humans, lanesAppId])
-    : list.humans;
+  printLine(`check-trusted-trigger: ${trigger} from the lanes App`);
+  const pool = list.ids.has(lanesAppId) ? new Set([...list.humans, lanesAppId]) : list.humans;
   await checkRerunner({
     github,
     repository,
@@ -143,11 +129,7 @@ export async function evaluateActors({
       runAttempt,
     });
   }
-  if (
-    eventName !== "workflow_dispatch" &&
-    eventName !== "issues" &&
-    eventName !== "push"
-  ) {
+  if (eventName !== "workflow_dispatch" && eventName !== "issues" && eventName !== "push") {
     throw new Stop("no-pr");
   }
   const pool = requireKind === "human" ? list.humans : list.ids;
@@ -177,9 +159,7 @@ export async function evaluateActors({
   if (
     eventName === "issues" &&
     requireKind === "human" &&
-    (parseAppLabels(appLabel).length > 0 ||
-      appField !== null ||
-      appFieldName !== null) &&
+    (parseAppLabels(appLabel).length > 0 || appField !== null || appFieldName !== null) &&
     lanesAppId !== null &&
     event.sender?.id === lanesAppId
   ) {

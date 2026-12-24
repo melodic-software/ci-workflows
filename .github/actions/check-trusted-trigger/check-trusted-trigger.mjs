@@ -8,15 +8,9 @@ import {
   mergeActionOptions,
   stringifyOptionValue,
 } from "../../scripts/merge-action-options.mts";
-
-import {
-  evaluateActors,
-  isListed,
-  parseDeniedIds,
-  stopped,
-  writeOutputs,
-} from "./actor-gate.mjs";
+import { evaluateActors, isListed, parseDeniedIds, stopped, writeOutputs } from "./actor-gate.mjs";
 import { createGitHub, isFault } from "./github-client.mjs";
+import { printLine } from "./print-line.mjs";
 import {
   checkRerunner,
   fetchPull,
@@ -227,9 +221,7 @@ function camelToKebab(name) {
 
 function extractAutomationTriggerDefaults(doc) {
   const section =
-    doc?.triggers ??
-    doc?.verifyTrigger ??
-    doc?.capabilities?.["verify-trigger"]?.options;
+    doc?.triggers ?? doc?.verifyTrigger ?? doc?.capabilities?.["verify-trigger"]?.options;
   if (!isPlainObject(section)) {
     return {};
   }
@@ -254,11 +246,7 @@ function resolveConfigPathFromEnv(env) {
   if (rawOptions !== "" && rawOptions !== "{}") {
     try {
       const parsed = JSON.parse(rawOptions);
-      if (
-        parsed &&
-        typeof parsed === "object" &&
-        typeof parsed["config-path"] === "string"
-      ) {
+      if (parsed && typeof parsed === "object" && typeof parsed["config-path"] === "string") {
         return parsed["config-path"].trim();
       }
     } catch {
@@ -275,17 +263,12 @@ export function loadAutomationTriggerDefaults(env) {
   if (workspace === "") return {};
   const resolvedRoot = path.resolve(workspace);
   const resolvedConfig = path.resolve(resolvedRoot, configPath);
-  if (
-    resolvedConfig !== resolvedRoot &&
-    !resolvedConfig.startsWith(`${resolvedRoot}${path.sep}`)
-  ) {
+  if (resolvedConfig !== resolvedRoot && !resolvedConfig.startsWith(`${resolvedRoot}${path.sep}`)) {
     return {};
   }
   if (!existsSync(resolvedConfig)) return {};
   try {
-    return extractAutomationTriggerDefaults(
-      JSON.parse(readFileSync(resolvedConfig, "utf8")),
-    );
+    return extractAutomationTriggerDefaults(JSON.parse(readFileSync(resolvedConfig, "utf8")));
   } catch {
     return {};
   }
@@ -293,11 +276,7 @@ export function loadAutomationTriggerDefaults(env) {
 
 async function loadRemoteAutomationTriggerDefaults(env, event, github) {
   const configPath = resolveConfigPathFromEnv(env);
-  if (
-    configPath === "" ||
-    configPath.includes("..") ||
-    configPath.startsWith("/")
-  ) {
+  if (configPath === "" || configPath.includes("..") || configPath.startsWith("/")) {
     return {};
   }
   const repository = (env.REPOSITORY ?? "").trim();
@@ -327,11 +306,7 @@ async function loadRemoteAutomationTriggerDefaults(env, event, github) {
 function readPublicOption(explicitValue, key, overlay, fallback) {
   const explicit = (explicitValue ?? "").trim();
   if (explicit !== "") return explicit;
-  if (
-    Object.hasOwn(overlay, key) &&
-    overlay[key] !== undefined &&
-    overlay[key] !== null
-  ) {
+  if (Object.hasOwn(overlay, key) && overlay[key] !== undefined && overlay[key] !== null) {
     return stringifyOptionValue(overlay[key]).trim();
   }
   if (
@@ -353,12 +328,7 @@ function resolveAppFieldName(rawEnv, fallbackOptions = {}) {
     },
     forbiddenKeys: ["github-token"],
   });
-  const name = readPublicOption(
-    rawEnv.APP_FIELD_NAME,
-    "app-field-name",
-    overlay,
-    fallbackOptions,
-  );
+  const name = readPublicOption(rawEnv.APP_FIELD_NAME, "app-field-name", overlay, fallbackOptions);
   const option = readPublicOption(
     rawEnv.APP_FIELD_OPTION_NAME,
     "app-field-option-name",
@@ -370,8 +340,7 @@ function resolveAppFieldName(rawEnv, fallbackOptions = {}) {
 
 export function resolveTrustedTriggerEnv(rawEnv, remoteFallback = {}) {
   const localFallback = loadAutomationTriggerDefaults(rawEnv);
-  const fallbackOptions =
-    Object.keys(localFallback).length > 0 ? localFallback : remoteFallback;
+  const fallbackOptions = Object.keys(localFallback).length > 0 ? localFallback : remoteFallback;
   return mergeActionOptions({
     env: rawEnv,
     specs: TRIGGER_OPTION_SPECS,
@@ -409,11 +378,7 @@ export async function main({
     const localDefaults = loadAutomationTriggerDefaults(rawEnv);
     let remoteDefaults = {};
     if (Object.keys(localDefaults).length === 0) {
-      remoteDefaults = await loadRemoteAutomationTriggerDefaults(
-        env,
-        event,
-        client,
-      );
+      remoteDefaults = await loadRemoteAutomationTriggerDefaults(env, event, client);
       if (Object.keys(remoteDefaults).length > 0) {
         env = resolveTrustedTriggerEnv(rawEnv, remoteDefaults);
       }
@@ -438,15 +403,12 @@ export async function main({
       list,
       deniedIds,
       prNumber: env.PR_NUMBER,
-      lanesAppId: ENV_ID.test(env.LANES_APP_ID ?? "")
-        ? Number(env.LANES_APP_ID)
-        : null,
+      lanesAppId: ENV_ID.test(env.LANES_APP_ID ?? "") ? Number(env.LANES_APP_ID) : null,
       requirePr: env.REQUIRE_PR ?? "true",
       requireKind: env.REQUIRE_KIND ?? "",
       appLabel: env.APP_LABEL ?? "",
       appField:
-        ENV_ID.test(env.APP_FIELD_ID ?? "") &&
-        ENV_ID.test(env.APP_FIELD_OPTION ?? "")
+        ENV_ID.test(env.APP_FIELD_ID ?? "") && ENV_ID.test(env.APP_FIELD_OPTION ?? "")
           ? { id: env.APP_FIELD_ID, option: env.APP_FIELD_OPTION }
           : null,
       appFieldName,
@@ -454,9 +416,7 @@ export async function main({
       botSenderIds,
       trustedWorkflowRunPath: (env.TRUSTED_WORKFLOW_RUN_PATH ?? "").trim(),
       trustedWorkflowRunJob: (env.TRUSTED_WORKFLOW_RUN_JOB ?? "").trim(),
-      trustedWorkflowRunConclusions: (
-        env.TRUSTED_WORKFLOW_RUN_CONCLUSIONS ?? "success"
-      ).trim(),
+      trustedWorkflowRunConclusions: (env.TRUSTED_WORKFLOW_RUN_CONCLUSIONS ?? "success").trim(),
       trustedWorkflowRunEvents: (env.TRUSTED_WORKFLOW_RUN_EVENTS ?? "").trim(),
       allowSchedule: env.ALLOW_SCHEDULE === "true",
       ref: (env.TRIGGER_REF ?? env.GITHUB_REF ?? "").trim(),
@@ -471,17 +431,11 @@ export async function main({
   } catch (error) {
     const stop = error instanceof Stop;
     if (!stop) {
-      console.log(
-        `check-trusted-trigger: unexpected ${error?.name ?? "error"}; stopping`,
-      );
+      printLine(`check-trusted-trigger: unexpected ${error?.name ?? "error"}; stopping`);
     }
     const fault = stop ? error.fault : isFault(error);
     result = stopped(
-      env.FAULT_REASON === "true" && fault
-        ? FAULT_REASON
-        : stop
-          ? error.reason
-          : "no-pr",
+      env.FAULT_REASON === "true" && fault ? FAULT_REASON : stop ? error.reason : "no-pr",
     );
   }
   const outputs = {
@@ -490,9 +444,7 @@ export async function main({
     env.VERIFY_TRIGGER_SWITCH_EXPECTED_VALUE !== undefined
       ? {
           "switch-name": (env.VERIFY_TRIGGER_SWITCH_NAME ?? "").trim(),
-          "switch-expected-value": (
-            env.VERIFY_TRIGGER_SWITCH_EXPECTED_VALUE ?? ""
-          ).trim(),
+          "switch-expected-value": (env.VERIFY_TRIGGER_SWITCH_EXPECTED_VALUE ?? "").trim(),
         }
       : {}),
     traceparent: (env.VERIFY_TRIGGER_TRACEPARENT ?? "").trim(),
@@ -500,13 +452,9 @@ export async function main({
   try {
     writeOutputs(outputs, env.GITHUB_OUTPUT);
   } catch {
-    console.log(
-      "check-trusted-trigger: could not write outputs; the lane stays stopped",
-    );
+    printLine("check-trusted-trigger: could not write outputs; the lane stays stopped");
   }
-  console.log(
-    `check-trusted-trigger: proceed=${result.proceed} reason=${result.reason}`,
-  );
+  printLine(`check-trusted-trigger: proceed=${result.proceed} reason=${result.reason}`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
