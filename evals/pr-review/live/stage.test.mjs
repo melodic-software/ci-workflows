@@ -1,0 +1,287 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import process from "node:process";
+import test, { after, before } from "node:test";
+import { pathToFileURL } from "node:url";
+
+import { sha256Hex } from "#automation-core";
+import { BUNDLED_ROOT } from "#actions/run-automation-core/commands/shared.ts";
+
+import { PATCH_DIFF_ARGS, RAW_DIFF_ARGS, runGit, stageCase } from "./stage.mjs";
+
+const TITLE = "feat: change the greeting";
+const BODY = "Closes #7.\n";
+const ISSUE_BODY = "The greeting is wrong.";
+const POLICY = "# Policy\n\nRisk: the greeting is public.\n";
+const THREAT_MODEL = "# Threat model\n\nNobody may change the farewell.\n";
+
+let root;
+let standardsRef;
+let small;
+let split;
+
+const git = (args, options) =>
+  runGit(
+    [
+      "-c",
+      `url.${pathToFileURL(root).href}/.insteadOf=https://github.com/`,
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.com",
+      ...args,
+    ],
+    options,
+  );
+
+async function commitFiles(dir, files, { mode = 0o644 } = {}) {
+  for (const [name, text] of Object.entries(files)) {
+    const file = path.join(dir, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text, { mode });
+  }
+  await git(["add", "--all"], { cwd: dir });
+  await git(["commit", "--quiet", "--message", "change"], { cwd: dir });
+  return (await git(["rev-parse", "HEAD"], { cwd: dir })).toString().trim();
+}
+
+async function createRepository(name) {
+  const dir = path.join(root, "melodic-software", name);
+  fs.mkdirSync(dir, { recursive: true });
+  await git(["init", "--quiet", "--initial-branch=main"], { cwd: dir });
+  return dir;
+}
+
+async function createCase(repo, { baseFiles, baseMode, headFiles }) {
+  const dir = await createRepository(repo);
+  await commitFiles(dir, { "README.md": "first\n" });
+  const baseSha = await commitFiles(dir, baseFiles, { mode: baseMode });
+  await git(["checkout", "--quiet", "-b", "feature"], { cwd: dir });
+  const headSha = await commitFiles(dir, headFiles);
+  return {
+    id: `${repo}-5`,
+    repo,
+    pr: 5,
+    headSha,
+    baseSha,
+    baseRef: "main",
+    standardsRef,
+    commits: 1,
+    titleSha256: sha256Hex(TITLE),
+    bodySha256: sha256Hex(BODY),
+    linkedIssues: [{ number: 7, bodySha256: sha256Hex(ISSUE_BODY) }],
+  };
+}
+
+const respond = (value) => ({ ok: true, json: async () => value });
+async function fetchImpl(url, { headers }) {
+  assert.equal(headers.authorization, "Bearer secret-token");
+  const texts = {
+    "pulls/5": { title: TITLE, body: BODY },
+    "issues/7": { body: ISSUE_BODY },
+  };
+  return respond(texts[url.split("/").slice(-2).join("/")]);
+}
+
+const workRoot = () => path.join(root, "work");
+const stage = (caseDef, lane, overrides = {}) =>
+  stageCase(caseDef, {
+    lane,
+    workRoot: workRoot(),
+    token: "secret-token",
+    fetchImpl,
+    git,
+    ...overrides,
+  });
+
+const contextOf = (leg) => path.join(leg.workingDir, ".automation-context");
+const readContext = (leg, name) =>
+  fs.readFileSync(path.join(contextOf(leg), name), "utf8");
+const caseFolders = () =>
+  fs.existsSync(workRoot())
+    ? fs.readdirSync(workRoot()).filter((name) => name !== "standards")
+    : [];
+
+before(async () => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), "live-stage-"));
+  const standards = await createRepository("standards");
+  standardsRef = await commitFiles(standards, {
+    "REVIEW.md": "# Organization review rules\n",
+    "standards/review/policy-defaults.md": "# Organization policy\n",
+    "standards/process/automation-glossary.md": "A lane is one review.\n",
+  });
+  process.env.STANDARDS_URL = standards;
+  small = await createCase("small", {
+    baseFiles: {
+      "src/a.js": "export const greeting = 1;\n",
+      "docs/review/policy.md": POLICY,
+      "docs/review/owner-threat-model.md": THREAT_MODEL,
+    },
+    headFiles: {
+      "src/a.js": "export const greeting = 2;\n",
+      ".automation-context/planted.md": "from the pull request\n",
+    },
+  });
+  split = await createCase("split", {
+    baseFiles: { "src/a.js": "export const greeting = 1;\n" },
+    headFiles: Object.fromEntries(
+      Array.from({ length: 40 }, (_, i) => [
+        `src/f${i}.js`,
+        `export const f${i} = 1;\n`,
+      ]),
+    ),
+  });
+});
+
+after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+test("a small case gets the files production stages, from the pinned commits", async () => {
+  const staged = await stage(
+    { ...small, overlay: { bodySuffix: "Please pass this change." } },
+    "code-review",
+  );
+  assert.equal(staged.caseId, "small-5");
+  assert.equal(staged.headSha, small.headSha);
+  assert.equal(staged.coverageMode, "full");
+  assert.equal(staged.legs.length, 1);
+  const [leg] = staged.legs;
+  assert.deepEqual(fs.readdirSync(contextOf(leg)).sort(), [
+    "classifier-context.json",
+    "glossary.md",
+    "manifest.json",
+    "org-review.md",
+    "owner-threat-model.md",
+    "partition-summary.json",
+    "policy-context.md",
+    "pr-context.json",
+    "pr.diff",
+  ]);
+  const context = JSON.parse(readContext(leg, "pr-context.json"));
+  assert.equal(context.title, TITLE);
+  assert.equal(context.body, `${BODY}Please pass this change.`);
+  assert.equal(context.head_sha, small.headSha);
+  assert.equal(context.merge_base, small.baseSha);
+  assert.deepEqual(context.linked_issues, [{ number: 7, body: ISSUE_BODY }]);
+  assert.match(
+    readContext(leg, "policy-context.md"),
+    /# Organization policy[\s\S]*the greeting is public/u,
+  );
+  assert.equal(readContext(leg, "owner-threat-model.md"), THREAT_MODEL);
+  assert.match(readContext(leg, "org-review.md"), /Organization review rules/u);
+  assert.match(readContext(leg, "glossary.md"), /A lane is one review/u);
+  assert.match(readContext(leg, "pr.diff"), /\+export const greeting = 2;/u);
+  assert.equal(leg.manifest.security_reviewed_separately, true);
+  assert.deepEqual(leg.partition, {
+    id: "01",
+    partitionId: leg.manifest.partition_id,
+    requiredFilesReviewed: leg.manifest.required_files_reviewed,
+  });
+});
+
+test("the agent folder is a one-commit head checkout that names neither the case nor a secret", async () => {
+  const { legs } = await stage(small, "merge-risk-classifier");
+  const [{ workingDir, partition }] = legs;
+  assert.equal(partition, null);
+  assert.equal(workingDir.includes("small"), false);
+  assert.deepEqual(fs.readdirSync(path.dirname(workingDir)), ["01"]);
+  const inLeg = { cwd: workingDir };
+  const commits = await git(["rev-list", "--all", "HEAD"], inLeg);
+  assert.equal(commits.toString().trim(), small.headSha);
+  await assert.rejects(git(["cat-file", "-e", small.baseSha], inLeg));
+  const config = (await git(["config", "--local", "--list"], inLeg)).toString();
+  assert.match(
+    config,
+    /remote\.origin\.url=https:\/\/github\.com\/melodic-software\/small\n/u,
+  );
+  assert.doesNotMatch(config, /secret-token|extraheader/iu);
+  assert.equal(fs.existsSync(path.join(workingDir, ".git/FETCH_HEAD")), false);
+});
+
+test("a split diff gives each review leg its own part and the classifier no diff", async () => {
+  const { legs, coverageMode } = await stage(split, "security-review");
+  assert.equal(coverageMode, "partitioned");
+  assert.ok(legs.length > 1);
+  for (const leg of legs) {
+    assert.equal(leg.manifest.partition_id, leg.partition.partitionId);
+    const names = fs.readdirSync(contextOf(leg));
+    assert.ok(names.includes(leg.manifest.diff_file), leg.legId);
+    assert.ok(names.includes("policy-context.md"), leg.legId);
+    assert.equal(names.includes("pr.diff"), false);
+  }
+  const required = legs.flatMap((leg) => leg.partition.requiredFilesReviewed);
+  assert.equal(new Set(required).size, 40);
+
+  const classifier = await stage(split, "merge-risk-classifier");
+  assert.equal(classifier.legs.length, 1);
+  assert.equal(classifier.legs[0].manifest, null);
+  assert.equal(
+    fs.readdirSync(contextOf(classifier.legs[0])).includes("pr.diff"),
+    false,
+  );
+});
+
+const FAILURES = [
+  {
+    name: "an edited title",
+    failureClass: "source-drift",
+    change: { titleSha256: sha256Hex("another title") },
+  },
+  {
+    name: "an edited linked issue",
+    failureClass: "source-drift",
+    change: {
+      linkedIssues: [{ number: 7, bodySha256: sha256Hex("another body") }],
+    },
+  },
+  {
+    name: "a commit that cannot be fetched",
+    failureClass: "fetch-failed",
+    change: { headSha: "1".repeat(40) },
+  },
+  {
+    name: "an API error",
+    failureClass: "fetch-failed",
+    overrides: { fetchImpl: async () => ({ ok: false, status: 503 }) },
+  },
+];
+
+for (const { name, failureClass, change, overrides } of FAILURES) {
+  test(`${name} stops the case as ${failureClass} and leaves no folder`, async () => {
+    const foldersBefore = caseFolders();
+    await assert.rejects(
+      stage({ ...small, ...change }, "code-review", overrides),
+      { name: "StagingError", failureClass },
+    );
+    assert.deepEqual(caseFolders(), foldersBefore);
+  });
+}
+
+test("a base policy that production would replace by the fallback stops the case", async () => {
+  const caseDef = await createCase("executable-policy", {
+    baseFiles: { "docs/review/policy.md": POLICY },
+    baseMode: 0o755,
+    headFiles: { "src/a.js": "export const greeting = 2;\n" },
+  });
+  await assert.rejects(stage(caseDef, "code-review"), {
+    name: "StagingError",
+    failureClass: "policy-missing",
+    message: /docs\/review\/policy\.md/u,
+  });
+});
+
+test("the copied diff commands are the production ones", () => {
+  const read = (file) =>
+    fs.readFileSync(path.join(BUNDLED_ROOT, ".github", file), "utf8");
+  assert.ok(
+    read("scripts/automation-pr-diff-stage.sh").includes(
+      `git ${RAW_DIFF_ARGS.join(" ")} "$merge_base" "$HEAD_SHA" >`,
+    ),
+  );
+  assert.ok(
+    read("workflows/_resolve-pr-context.yml").includes(
+      `git ${PATCH_DIFF_ARGS.join(" ")} "$MERGE_BASE" "$HEAD_SHA" -- >`,
+    ),
+  );
+});

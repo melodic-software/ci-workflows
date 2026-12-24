@@ -19,9 +19,11 @@
     "#automation-core/runtime": "./packages/automation-core/src/shared/runtime/index.ts",
     "#automation-core/telemetry": "./packages/automation-core/src/shared/telemetry/index.ts",
     "#automation-core/capabilities/*": "./packages/automation-core/src/capabilities/*/index.ts",
+    "#actions/*": "./.github/actions/*",
     "#scripts/merge-action-options": "./.github/scripts/merge-action-options.mts",
     "#scripts/workflow-commands": "./.github/scripts/workflow-commands.cjs",
-    "#scripts/workflow-yaml": "./.github/scripts/workflow-yaml.cjs"
+    "#scripts/workflow-yaml": "./.github/scripts/workflow-yaml.cjs",
+    "#scripts/*": "./.github/scripts/*"
   },
   "scripts": {
     "test": "npm --prefix packages/automation-core test",

@@ -3,12 +3,15 @@ name: Maintenance Run Review Evals
 on:
   schedule:
     - cron: '23 6 * * *'
+    - cron: '41 7 * * 1'
   pull_request:
     paths:
       - 'evals/pr-review/**'
       - 'packages/automation-core/src/capabilities/pull-request-review/**'
       - 'packages/automation-core/src/capabilities/policy-cascade/**'
       - 'packages/automation-core/src/capabilities/merge-risk-classifier/**'
+      - 'packages/automation-core/src/shared/configuration/defaults-routing.ts'
+      - '.github/actions/run-automation-core/levels.json'
       - '.github/workflows/maintenance-run-review-evals.yml'
   workflow_dispatch:
     inputs:
@@ -20,6 +23,22 @@ on:
         required: true
       verdicts-file:
         description: Path to recorded verdicts JSON/JSONL file (required when mode is `live`).
+        type: string
+        default: ''
+        required: false
+      live-lanes:
+        description: Review lanes to run on the real model against the labeled pull requests.
+        type: choice
+        options: [none, all, code-review, security-review, merge-risk-classifier]
+        default: none
+        required: true
+      reps:
+        description: Repeats per case for the live lanes; empty uses the baseline's number, or 3.
+        type: string
+        default: ''
+        required: false
+      cases:
+        description: Comma-separated case ids for the live lanes; empty runs every case.
         type: string
         default: ''
         required: false
@@ -65,5 +84,118 @@ jobs:
           name: automation-evals-pr-review-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/eval-out/
           retention-days: 30
+          if-no-files-found: warn
+          overwrite: false
+
+  select-live-review-evals:
+    name: Select Live Review Evals
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+    outputs:
+      lanes: ${{ steps.plan.outputs.lanes }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Set up Node
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+      - name: Install workspace dependencies
+        run: npm ci
+      - name: Select lanes
+        id: plan
+        env:
+          EVALS_DISABLED: ${{ vars.CLAUDE_EVALS_DISABLED }}
+          EVENT_SCHEDULE: ${{ github.event.schedule }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          LIVE_LANES: ${{ inputs['live-lanes'] }}
+          LIVE_REPS: ${{ inputs.reps }}
+          LIVE_CASES: ${{ inputs.cases }}
+        run: node evals/pr-review/live/plan.mjs
+
+  run-live-review-evals:
+    name: Run Live Review Evals (${{ matrix.lane }})
+    needs: select-live-review-evals
+    if: ${{ needs.select-live-review-evals.outputs.lanes != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.select-live-review-evals.outputs.lanes) }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_BUILD || 'ubuntu-24.04' }}
+    timeout-minutes: 100
+    cache-mode: none
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: $/.github/actions/setup-pinned-node
+      - name: Install workspace dependencies
+        run: npm ci
+      - name: Install Claude Code
+        uses: $/.github/actions/install-claude-code
+      - name: Install subprocess isolation
+        uses: $/.github/actions/install-subprocess-isolation
+        with:
+          remove-sudo: 'true'
+      - name: Run the lane against the labeled pull requests
+        timeout-minutes: 85
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.EVALS_CLAUDE_CODE_OAUTH_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          LANE: ${{ matrix.lane }}
+          REPS: ${{ matrix.reps }}
+          CASES: ${{ matrix.cases }}
+          BASELINE: ${{ matrix.baseline }}
+          OUT_DIR: ${{ runner.temp }}/live-eval
+        run: |
+          node evals/pr-review/live/run.mjs --lane "$LANE" --reps "$REPS" --concurrency 6 --deadline-minutes 75 \
+            --out-dir "$OUT_DIR" --planted ${CASES:+--cases "$CASES"} ${BASELINE:+--baseline "$BASELINE"}
+      - name: Scan live eval results
+        id: scan-results
+        if: ${{ always() }}
+        uses: $/.github/actions/scan-upload
+        with:
+          path: |
+            ${{ runner.temp }}/live-eval/summary.json
+            ${{ runner.temp }}/live-eval/summary.md
+            ${{ runner.temp }}/live-eval/results.jsonl
+            ${{ runner.temp }}/live-eval/errors.jsonl
+      - name: Upload live eval results
+        if: ${{ always() && steps.scan-results.outputs.clean == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-review-eval-${{ matrix.lane }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/live-eval/summary.json
+            ${{ runner.temp }}/live-eval/summary.md
+            ${{ runner.temp }}/live-eval/results.jsonl
+            ${{ runner.temp }}/live-eval/errors.jsonl
+          retention-days: 30
+          if-no-files-found: warn
+          overwrite: false
+      - name: Scan live eval transcripts
+        id: scan-traces
+        if: ${{ always() }}
+        uses: $/.github/actions/scan-upload
+        with:
+          path: ${{ runner.temp }}/live-eval/traces/
+          hide-trace-ids: 'true'
+      - name: Upload live eval transcripts
+        if: ${{ always() && steps.scan-traces.outputs.clean == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-review-traces-${{ matrix.lane }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/live-eval/traces/
+          retention-days: 7
           if-no-files-found: warn
           overwrite: false

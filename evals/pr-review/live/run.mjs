@@ -1,0 +1,219 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import process from "node:process";
+import { pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
+
+import {
+  abortableSleep,
+  readJsonlRecords,
+  sha256Hex,
+  writeStepSummary,
+} from "#automation-core/runtime";
+import { BUNDLED_ROOT } from "#actions/run-automation-core/commands/shared.ts";
+import workflowCommands from "#scripts/workflow-commands";
+import { GRADERS } from "./grade.mjs";
+import { invokeAdapter } from "./invoke.mjs";
+import { JUDGE_PROMPT, JUDGE_SCHEMA, judgeSettings } from "./judge.mjs";
+import { LANES, laneSettings } from "./lanes.mjs";
+import { measureRuns } from "./measure.mjs";
+import {
+  compareToBaseline,
+  decideVerdict,
+  renderMarkdown,
+  summarize,
+} from "./summary.mjs";
+
+const CASES_DIR = path.join(import.meta.dirname, "cases");
+const FAILING_VERDICTS = new Set(["regression", "harness-error"]);
+
+const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
+const sha256File = (file) => sha256Hex(fs.readFileSync(file, "utf8"));
+
+function selectCases({ lane, cases, split, planted }, dir) {
+  const all = readJson(path.join(dir, `${lane}.json`)).cases;
+  const unknown = cases.filter((id) => !all.some((item) => item.id === id));
+  if (unknown.length > 0) {
+    throw new Error(`Lane ${lane} has no case ${unknown.join(", ")}`);
+  }
+  const selected = all.filter(
+    (item) =>
+      (cases.length === 0 || cases.includes(item.id)) &&
+      (split === "all" || item.split === split),
+  );
+  if (selected.length === 0) throw new Error("No case matches the selection");
+  if (!planted) return selected;
+  const plantedCases = readJson(path.join(dir, "planted.json")).cases.flatMap(
+    ({ id, caseId, overlay }) =>
+      selected
+        .filter((item) => item.id === caseId)
+        .map((item) => ({ ...item, id, overlay, planted: true })),
+  );
+  return [...selected, ...plantedCases];
+}
+
+function readCliVersion() {
+  return execFileSync("claude", ["--version"], { encoding: "utf8" }).trim();
+}
+
+function describeRun({ lane, mode, grader, reps }, cliVersion) {
+  const { promptPath, schemaPath, ...settings } = laneSettings(
+    lane,
+    "ci-workflows",
+  );
+  const revParse = ["-C", BUNDLED_ROOT, "rev-parse", "HEAD"];
+  return {
+    lane,
+    mode,
+    grader,
+    reps,
+    date: new Date().toISOString(),
+    commitSha: execFileSync("git", revParse, { encoding: "utf8" }).trim(),
+    promptSha256: sha256File(promptPath),
+    schemaSha256: sha256File(schemaPath),
+    settings,
+    cliVersion,
+    judge: {
+      model: judgeSettings("").model,
+      promptSha256: sha256File(JUDGE_PROMPT),
+      schemaSha256: sha256File(JUDGE_SCHEMA),
+    },
+  };
+}
+
+function resultKey(caseDef, meta) {
+  const { grader, reps, date, ...inputs } = meta;
+  return sha256Hex(JSON.stringify([inputs, caseDef]));
+}
+
+const runId = ({ key, repeat }) => `${key} ${repeat}`;
+
+async function finishedRows(outDir, runs) {
+  const wanted = new Set(runs.map(runId));
+  const saved = await readJsonlRecords(path.join(outDir, "results.jsonl"));
+  return saved.filter(
+    (row) => row.status === "scored" && wanted.has(runId(row)),
+  );
+}
+
+export async function runEval(options, overrides = {}) {
+  const { mode, reps, outDir, baseline, deadlineMinutes } = options;
+  const deps = {
+    env: process.env,
+    invoke: invokeAdapter,
+    sleep: abortableSleep,
+    casesDir: CASES_DIR,
+    cliVersion: readCliVersion,
+    signals: [],
+    ...overrides,
+  };
+  deps.stageCase ??= (await import("./stage.mjs")).stageCase;
+  if (deadlineMinutes) {
+    const deadline = AbortSignal.timeout(deadlineMinutes * 60_000);
+    deps.signals = [...deps.signals, deadline];
+  }
+  const baselineSummary = baseline ? readJson(baseline) : undefined;
+  const cases = selectCases(options, deps.casesDir);
+  const meta = describeRun(options, mode === "live" ? deps.cliVersion() : null);
+  const runs = Array.from({ length: reps }, (_, i) => i + 1).flatMap((repeat) =>
+    cases.map((caseDef) => ({ caseDef, repeat, key: resultKey(caseDef, meta) })),
+  );
+  fs.mkdirSync(outDir, { recursive: true });
+  const saved = await finishedRows(outDir, runs);
+  const done = new Set(saved.map(runId));
+  const rows = await measureRuns(
+    runs.filter((run) => !done.has(runId(run))),
+    options,
+    deps,
+  );
+
+  const summary = summarize([...saved, ...rows], meta);
+  if (baselineSummary) {
+    summary.comparison = compareToBaseline(summary, baselineSummary);
+  }
+  summary.verdict = decideVerdict(summary);
+  const markdown = renderMarkdown(summary);
+  fs.writeFileSync(
+    path.join(outDir, "summary.json"),
+    `${JSON.stringify(summary, null, 2)}\n`,
+  );
+  fs.writeFileSync(path.join(outDir, "summary.md"), markdown);
+  await writeStepSummary(markdown, deps.env.GITHUB_STEP_SUMMARY);
+  return summary;
+}
+
+function oneOf(name, value, allowed) {
+  if (allowed.includes(value)) return value;
+  throw new Error(
+    `--${name} must be one of ${allowed.join(", ")}; got "${value}"`,
+  );
+}
+
+function positiveInteger(name, value) {
+  if (/^[1-9]\d*$/u.test(value)) return Number(value);
+  throw new Error(`--${name} must be a whole number above 0; got "${value}"`);
+}
+
+export function parseCliArgs(args) {
+  const text = (fallback) => ({ type: "string", default: fallback });
+  const { values } = parseArgs({
+    args,
+    options: {
+      lane: text(""),
+      reps: text("3"),
+      concurrency: text("4"),
+      "out-dir": { type: "string" },
+      cases: text(""),
+      split: text("all"),
+      mode: text("live"),
+      grader: text("judge"),
+      baseline: { type: "string" },
+      "deadline-minutes": { type: "string" },
+      planted: { type: "boolean", default: false },
+    },
+  });
+  if (!values["out-dir"]) throw new Error("--out-dir is required");
+  const minutes = values["deadline-minutes"];
+  return {
+    lane: oneOf("lane", values.lane, LANES),
+    reps: positiveInteger("reps", values.reps),
+    concurrency: positiveInteger("concurrency", values.concurrency),
+    outDir: path.resolve(values["out-dir"]),
+    cases: values.cases.split(",").map((id) => id.trim()).filter(Boolean),
+    split: oneOf("split", values.split, ["train", "held-out", "all"]),
+    mode: oneOf("mode", values.mode, ["live", "oracle", "null", "error"]),
+    grader: oneOf("grader", values.grader, GRADERS),
+    baseline: values.baseline,
+    deadlineMinutes: minutes && positiveInteger("deadline-minutes", minutes),
+    planted: values.planted,
+  };
+}
+
+/** Runs the command line and returns its exit code. */
+export async function runCli(args, overrides) {
+  const summary = await runEval(parseCliArgs(args), overrides);
+  console.log(renderMarkdown(summary));
+  const { lane, verdict, casesPlanned, cases } = summary;
+  const failed = FAILING_VERDICTS.has(verdict);
+  if (failed || verdict === "not-measured") {
+    const text = `Live review eval of ${lane}: ${verdict}, ${cases.length} of ${casesPlanned} cases measured`;
+    console.log(
+      `::${failed ? "error" : "warning"}::${workflowCommands.escapeData(text)}`,
+    );
+  }
+  return failed ? 1 : 0;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const envOfAdapter = { ...process.env };
+  delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+  const interrupted = new AbortController();
+  for (const name of ["SIGINT", "SIGTERM"]) {
+    process.once(name, () => interrupted.abort());
+  }
+  process.exitCode = await runCli(process.argv.slice(2), {
+    env: envOfAdapter,
+    signals: [interrupted.signal],
+  });
+}
