@@ -7,6 +7,8 @@ bundled_patterns="$action_dir/comment-hygiene-patterns.sh"
 
 # shellcheck source=comment-hygiene-patterns.sh
 source "$bundled_patterns"
+# shellcheck source=../_shared/workflow-command.sh
+source "$action_dir/../_shared/workflow-command.sh"
 
 strip_regexes=()
 strip_case_flags=()
@@ -137,7 +139,7 @@ while IFS= read -r -d '' file && IFS= read -r -d '' lineno && IFS= read -r conte
   chp::scan_text "$content"
   set -e
   for detail in "${scan_hits[@]}"; do
-    printf '%s:%s:%s\n' "$file" "$lineno" "$detail"
+    print_names "$file:$lineno:$detail"
     reported=$((reported + 1))
   done
 done <"$matches"

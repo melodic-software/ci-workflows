@@ -5,14 +5,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-const {
-  makeTemporaryDirectory,
-} = require("../../scripts/temporary-directories.cjs");
-const {
-  MAX_API_FILES,
-  MAX_COMPARE_FILES,
-  listChangedFiles,
-} = require("./detect.cjs");
+const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
+const { MAX_API_FILES, MAX_COMPARE_FILES, listChangedFiles } = require("./detect.cjs");
 
 function createFakeCore() {
   const outputs = {};
@@ -90,10 +84,7 @@ test("listChangedFiles fails open when PR file listing hits the 3,000-file API c
   assert.equal(outputs.path, undefined);
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /3,000-file API cap/u);
-  assert.equal(
-    fs.existsSync(path.join(tempDir, "change-detection-files.txt")),
-    false,
-  );
+  assert.equal(fs.existsSync(path.join(tempDir, "change-detection-files.txt")), false);
 });
 
 test("listChangedFiles fails open with warning when GitHub API throws", async () => {
@@ -235,10 +226,7 @@ test("listChangedFiles fails open on merge_group when compare API hits the 300-f
   assert.equal(outputs.path, undefined);
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /300-file/u);
-  assert.equal(
-    fs.existsSync(path.join(tempDir, "change-detection-files.txt")),
-    false,
-  );
+  assert.equal(fs.existsSync(path.join(tempDir, "change-detection-files.txt")), false);
 });
 
 test("listChangedFiles fails open on merge_group when base_sha or head_sha is missing", async () => {

@@ -492,6 +492,13 @@ run_without_tool 2 '::error::shellcheck: newline/folder%0A::warning::spoofed%0A/
 rm -rf -- "$repository/newline"
 printf 'PASS: an .editorconfig that can change the ShellCheck rules is refused\n'
 
+spoofed="$repository/raw/a"$'\n::error::spoofed.sh'
+printf '#!/usr/bin/env bash\ntrue\n' >"$spoofed"
+run_action 0 PATHS=raw
+[[ "$ACTION_OUTPUT" == *"- raw/a\$'\n'::error::spoofed.sh"* && "$ACTION_OUTPUT" != *$'\n::error::spoofed.sh'* ]]
+rm -f -- "$spoofed"
+printf 'PASS: a listed file name cannot start a workflow command\n'
+
 mkdir -- "$temporary_directory/config"
 printf '[*]\nshellcheck.disable=all\n' >"$temporary_directory/config/editorconfig.ini"
 run_action 0 FILES=script.sh XDG_CONFIG_HOME="$temporary_directory/config"

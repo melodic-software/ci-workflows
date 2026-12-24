@@ -195,6 +195,25 @@ expect_contains 'mixed lists the stale blob whose path has spaces' 'bin dir/stal
 expect_not_contains 'mixed does not list the normalized eol=crlf shim' 'ok.cmd'
 expect_not_contains 'mixed does not list the LF script' 'ok.sh'
 
+newline="$temporary_directory/newline"
+init_repo "$newline" '* text=auto eol=lf'
+commit_all "$newline"
+newline_name=$'a\n::error::spoofed.txt'
+printf 'one\r\ntwo\r\n' >"$newline/$newline_name"
+stage_unnormalized "$newline" "$newline_name"
+commit_index "$newline"
+run_case 'a stale blob whose name holds a newline fails' 1 "$newline"
+expect_contains 'its name cannot start a workflow command' "- a\$'\n'::error::spoofed.txt (index=crlf, expected=lf)"
+
+percent="$temporary_directory/percent"
+init_repo "$percent" '* text=auto eol=lf'
+commit_all "$percent"
+printf 'one\r\n' >"$percent/100%.txt"
+stage_unnormalized "$percent" '100%.txt'
+commit_index "$percent"
+run_case 'a stale blob whose name holds a percent sign fails' 1 "$percent"
+expect_contains 'its name is the one that the fix needs' '- 100%.txt (index=crlf, expected=lf)'
+
 scoped="$temporary_directory/scoped"
 init_repo "$scoped" '* text=auto eol=lf'
 mkdir -p -- "$scoped/keep" "$scoped/skip"

@@ -6,6 +6,8 @@ set -euo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/prepend-ci-bin.sh"
 # shellcheck source=../_shared/shell-files.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/shell-files.sh"
+# shellcheck source=../_shared/workflow-command.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/workflow-command.sh"
 # shellcheck source=../_shared/run-in-batches.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/run-in-batches.sh"
 
@@ -57,7 +59,7 @@ if [[ ${#files[@]} -eq 0 ]]; then
   exit 0
 fi
 printf 'Checking %d file(s):\n' "${#files[@]}"
-printf '  %s\n' "${files[@]}"
+print_names "${files[@]}"
 # No -i/-ci/-bn: any printer flag makes shfmt ignore the caller's .editorconfig
 # (https://github.com/mvdan/sh/blob/master/cmd/shfmt/shfmt.1.scd).
 if ((${#files[@]} <= batch_size)); then

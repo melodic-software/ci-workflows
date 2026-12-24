@@ -114,15 +114,6 @@ export function packagesChangedInLock(
   });
 }
 
-function isLockedTarball(entry) {
-  return (
-    typeof entry?.resolved === "string" &&
-    entry.resolved.startsWith(REGISTRY_TARBALL_PREFIX) &&
-    typeof entry.integrity === "string" &&
-    INTEGRITY_PATTERN.test(entry.integrity)
-  );
-}
-
 function isCoveredByHashOfPackageAround(key, packages) {
   const { inBundle, link, resolved, integrity } = Object(packages[key]);
   const isBundled = typeof inBundle === "boolean" && inBundle;
@@ -132,13 +123,22 @@ function isCoveredByHashOfPackageAround(key, packages) {
   return Boolean(around) && !around.link;
 }
 
-function hasAllowedSource(key, packages, { workspaces, allowBundled }) {
+function lockedPlaceProblem(key, packages, { workspaces, allowBundled }) {
   const entry = packages[key];
-  return (
-    (entry?.link && workspaces.has(entry.resolved)) ||
-    isLockedTarball(entry) ||
-    (allowBundled && isCoveredByHashOfPackageAround(key, packages))
-  );
+  if (key === "" || workspaces.has(key)) return "";
+  if (!LOCK_KEY_PATTERN.test(withoutWorkspace(key, workspaces))) {
+    return `${key} is not a node_modules path`;
+  }
+  if (entry?.link && workspaces.has(entry.resolved)) return "";
+  if (allowBundled && isCoveredByHashOfPackageAround(key, packages)) return "";
+  const resolved = typeof entry?.resolved === "string" ? entry.resolved : "";
+  const isVerifiedTarball =
+    resolved.startsWith(REGISTRY_TARBALL_PREFIX) &&
+    typeof entry.integrity === "string" &&
+    INTEGRITY_PATTERN.test(entry.integrity);
+  return isVerifiedTarball
+    ? ""
+    : `${key} is not a public npm registry tarball with an integrity hash`;
 }
 
 export function lockfileProblem(lockText, { allowRootFields = false, allowBundled = false } = {}) {
@@ -153,15 +153,10 @@ export function lockfileProblem(lockText, { allowRootFields = false, allowBundle
   }
   const workspaces = allowRootFields ? linkedWorkspaces(lock.packages) : new Set();
   for (const [key, entry] of Object.entries(lock.packages)) {
-    const specs = dependencySpecProblem(entry, `${key || "root"} `);
-    if (specs) return specs;
-    if (key === "" || workspaces.has(key)) continue;
-    if (!LOCK_KEY_PATTERN.test(withoutWorkspace(key, workspaces))) {
-      return `${key} is not a node_modules path`;
-    }
-    if (!hasAllowedSource(key, lock.packages, { workspaces, allowBundled })) {
-      return `${key} is not a public npm registry tarball with an integrity hash`;
-    }
+    const problem =
+      dependencySpecProblem(entry, `${key || "root"} `) ||
+      lockedPlaceProblem(key, lock.packages, { workspaces, allowBundled });
+    if (problem) return problem;
   }
   return "";
 }

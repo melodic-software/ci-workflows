@@ -149,6 +149,32 @@ test("approved native tests and module hygiene stay blocking", () => {
   assert.doesNotMatch(workflow, /go test -count=1/u);
 });
 
+test("a gofmt finding is one annotation that names the file and the fix", () => {
+  const directory = makeTemporaryDirectory("check-gofmt-");
+  const stubs = makeTemporaryDirectory("check-gofmt-stubs-");
+  const name = "100%\n::error::spoofed.go";
+  execFileSync("git", ["init", "-q"], { cwd: directory });
+  fs.writeFileSync(path.join(directory, name), "package main\n");
+  execFileSync("git", ["add", "."], { cwd: directory });
+  fs.writeFileSync(path.join(stubs, "gofmt"), '#!/usr/bin/env bash\nshift\nprintf "%s\\n" "$@"\n', {
+    mode: 0o755,
+  });
+  const { status, stdout } = spawnSync(
+    "bash",
+    [path.join(root, ".github/actions/run-go-checks/check-gofmt.sh")],
+    {
+      cwd: directory,
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${stubs}${path.delimiter}${process.env.PATH}` },
+    },
+  );
+  assert.equal(status, 1);
+  assert.match(
+    stdout,
+    /^::error::gofmt would change .* Fix: run 'gofmt -w <file>' .*%0A100%25%0A::error::spoofed\.go\n$/u,
+  );
+});
+
 test("this exact workflow head is behaviorally dogfooded on native Windows", () => {
   assert.match(
     ciWorkflow,

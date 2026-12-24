@@ -70,12 +70,6 @@ const FILES_READ_BY_OTHER_CHECKS = {
   "dotnet-format": ["src/App.cs", "src/App.csproj", "NuGet.Config"],
   psscriptanalyzer: ["a.ps1", "lib/a.psm1", "lib/a.PSD1"],
   actionlint: [".github/workflows/x.yml", ".github/actions/x/action.yml"],
-  zizmor: [
-    ".github/workflows/x.yml",
-    ".github/actions/x/action.yml",
-    ".github/dependabot.yml",
-    "nested/.github/workflows/x.yml",
-  ],
   markdown: ["README.md", "README.MD", "docs/a.markdown"],
 };
 
@@ -95,6 +89,30 @@ const WHOLE_TREE_CHECKS = [
   "check-jsonschema",
   "lychee-offline",
 ];
+
+function expandPattern(pattern) {
+  const [group, alternatives] = /\(([^()]*)\)/u.exec(pattern) ?? [];
+  if (group !== undefined) {
+    return alternatives.split("|").flatMap((text) => expandPattern(pattern.replace(group, text)));
+  }
+  const [optional] = /.\?/u.exec(pattern) ?? [];
+  if (optional !== undefined) {
+    return [optional[0], ""].flatMap((text) => expandPattern(pattern.replace(optional, text)));
+  }
+  const file = pattern.replaceAll("[^/]+", "x").replaceAll(/[\\^$]/gu, "");
+  return [file.replace(/^\//u, "nested/")];
+}
+
+function listAuditedFiles() {
+  const script = path.join(__dirname, "..", "zizmor", "collected-files.sh");
+  const patterns = fs.readFileSync(script, "utf8").matchAll(/^\s*kinds='(.*)'$/gmu);
+  const files = [...patterns].flatMap(([, pattern]) => {
+    const samples = expandPattern(`(${pattern})`);
+    for (const sample of samples) assert.match(sample, new RegExp(pattern, "u"));
+    return samples;
+  });
+  return new Set(files);
+}
 
 function relevantChecks(changedFile) {
   const directory = makeTemporaryDirectory("default-filters-");
@@ -132,6 +150,15 @@ test("a change to any other kind of file a check reads runs that check", () => {
     for (const file of files) {
       assert.equal(relevantChecks(file)[check], "true", `${check}: ${file}`);
     }
+  }
+});
+
+test("a change to any file that the workflow audit reads runs that audit", () => {
+  const files = listAuditedFiles();
+  assert.ok(files.has(".pre-commit-config.yaml"));
+  assert.ok(files.has("nested/action.yaml"));
+  for (const file of files) {
+    assert.equal(relevantChecks(file).zizmor, "true", file);
   }
 });
 

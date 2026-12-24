@@ -136,6 +136,20 @@ else
   printf 'PASS: marker suppresses only its own line\n'
 fi
 
+spoofed="$temporary_directory/spoofed"
+init_repo "$spoofed"
+mkdir -p -- "$spoofed/::error::spoof"
+found_line="$(tail -n 1 -- "$marked/notes.md")"
+printf '%s ##[error]z\r\n' "$found_line" >"$spoofed/::error::spoof/a.md"
+stage_all "$spoofed"
+run_driver "$spoofed"
+if [[ "$SCAN_STATUS" -ne 1 || "$SCAN_OUTPUT" != *$'\n- ::error::spoof/a.md:1:'"$found_line"$' ##\\[error]z\n'* ]]; then
+  fail "a listed line must not start a workflow command (status $SCAN_STATUS)"
+  printf '%s\n' "$SCAN_OUTPUT" >&2
+else
+  printf 'PASS: a listed line cannot start a workflow command\n'
+fi
+
 mixed="$temporary_directory/mixed"
 init_repo "$mixed"
 printf '%s\n' 'C:/Users/... and C:/Users/alice/project' >"$mixed/notes.md"

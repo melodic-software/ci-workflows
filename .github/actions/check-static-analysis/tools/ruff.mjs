@@ -21,9 +21,9 @@ const MIN_RUFF_PYTHON_MINOR = 7;
 const MAX_RUFF_PYTHON_MINOR = 15;
 const MAX_EXTEND_DEPTH = 10;
 
-function findClosingTripleQuote(line, delim, from) {
-  const escapes = delim === '"""';
-  for (let i = from; i <= line.length - 3; i += 1) {
+function findClosingQuote(line, delim, from) {
+  const escapes = delim.startsWith('"');
+  for (let i = from; i <= line.length - delim.length; i += 1) {
     if (escapes && line[i] === "\\") {
       i += 1;
       continue;
@@ -33,31 +33,23 @@ function findClosingTripleQuote(line, delim, from) {
   return -1;
 }
 
+const isQuote = (ch) => ch === '"' || ch === "'";
+
 function advanceMultilineState(line, openQuote) {
   if (openQuote) {
-    const end = findClosingTripleQuote(line, openQuote, 0);
+    const end = findClosingQuote(line, openQuote, 0);
     if (end < 0) return openQuote;
     return advanceMultilineState(line.slice(end + 3), "");
   }
   for (let i = 0; i < line.length; i += 1) {
     const ch = line[i];
     if (ch === "#") return "";
-    if (ch !== '"' && ch !== "'") continue;
+    if (!isQuote(ch)) continue;
     const triple = ch.repeat(3);
-    if (line.startsWith(triple, i)) {
-      const end = findClosingTripleQuote(line, triple, i + 3);
-      if (end < 0) return triple;
-      i = end + 2;
-      continue;
-    }
-    const escapes = ch === '"';
-    for (i += 1; i < line.length; i += 1) {
-      if (escapes && line[i] === "\\") {
-        i += 1;
-        continue;
-      }
-      if (line[i] === ch) break;
-    }
+    const delim = line.startsWith(triple, i) ? triple : ch;
+    const end = findClosingQuote(line, delim, i + delim.length);
+    if (end < 0) return delim === triple ? triple : "";
+    i = end + delim.length - 1;
   }
   return "";
 }
@@ -66,32 +58,29 @@ function unescapeTomlBasicString(raw) {
   return raw.replace(/\\(["\\])/gu, "$1");
 }
 
+const skipSpaces = (text, from) => from + /^\s*/u.exec(text.slice(from))[0].length;
+
+function readTomlKeySegment(rawKey, start) {
+  const quote = rawKey[start];
+  if (isQuote(quote)) {
+    const end = findClosingQuote(rawKey, quote, start + 1);
+    if (end < 0) return null;
+    const body = rawKey.slice(start + 1, end);
+    return { segment: quote === '"' ? unescapeTomlBasicString(body) : body, next: end + 1 };
+  }
+  const bare = /^[A-Za-z0-9_-]+/u.exec(rawKey.slice(start));
+  return bare && { segment: bare[0], next: start + bare[0].length };
+}
+
 function parseTomlKeyPath(rawKey) {
   const segments = [];
   let i = 0;
   while (i < rawKey.length) {
-    while (i < rawKey.length && /\s/u.test(rawKey[i])) i += 1;
-    if (i >= rawKey.length) return null;
-    const ch = rawKey[i];
-    if (ch === '"' || ch === "'") {
-      let end = i + 1;
-      while (end < rawKey.length && rawKey[end] !== ch) {
-        if (ch === '"' && rawKey[end] === "\\") end += 1;
-        end += 1;
-      }
-      if (end >= rawKey.length) return null;
-      const body = rawKey.slice(i + 1, end);
-      segments.push(ch === '"' ? unescapeTomlBasicString(body) : body);
-      i = end + 1;
-    } else {
-      const bare = /^[A-Za-z0-9_-]+/u.exec(rawKey.slice(i));
-      if (!bare) return null;
-      segments.push(bare[0]);
-      i += bare[0].length;
-    }
-    while (i < rawKey.length && /\s/u.test(rawKey[i])) i += 1;
-    if (i >= rawKey.length) break;
-    if (rawKey[i] !== ".") return null;
+    const key = readTomlKeySegment(rawKey, skipSpaces(rawKey, i));
+    if (key === null) return null;
+    segments.push(key.segment);
+    i = skipSpaces(rawKey, key.next);
+    if (i < rawKey.length && rawKey[i] !== ".") return null;
     i += 1;
   }
   return segments.length > 0 ? segments.join(".") : null;
@@ -110,24 +99,13 @@ function parseTomlStringValue(rawValue) {
 }
 
 function splitTomlAssignment(line) {
-  let quote = "";
   for (let i = 0; i < line.length; i += 1) {
     const ch = line[i];
-    if (quote) {
-      if (quote === '"' && ch === "\\") {
-        i += 1;
-        continue;
-      }
-      if (ch === quote) quote = "";
-      continue;
-    }
     if (ch === "#") return null;
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      continue;
-    }
-    if (ch === "=") {
-      return [line.slice(0, i).trim(), line.slice(i + 1).trim()];
+    if (ch === "=") return [line.slice(0, i).trim(), line.slice(i + 1).trim()];
+    if (isQuote(ch)) {
+      i = findClosingQuote(line, ch, i + 1);
+      if (i < 0) return null;
     }
   }
   return null;
@@ -137,6 +115,16 @@ function parseTomlTableHeader(line) {
   const match = /^(\[\[?)([\s\S]+?)(\]\]?)\s*(?:#.*)?$/u.exec(line);
   if (!match || match[1].length !== match[3].length) return null;
   return parseTomlKeyPath(match[2].trim());
+}
+
+function addTomlStringEntry(entries, section, line) {
+  const assignment = splitTomlAssignment(line);
+  if (assignment === null) return;
+  const keyPath = parseTomlKeyPath(assignment[0]);
+  const value = parseTomlStringValue(assignment[1]);
+  if (keyPath === null || value === null) return;
+  const fullKey = section ? `${section}.${keyPath}` : keyPath;
+  if (!entries.has(fullKey)) entries.set(fullKey, value);
 }
 
 export function parseTomlStringEntries(content) {
@@ -155,15 +143,7 @@ export function parseTomlStringEntries(content) {
       section = header;
       continue;
     }
-    const assignment = splitTomlAssignment(trimmed);
-    if (assignment) {
-      const keyPath = parseTomlKeyPath(assignment[0]);
-      const value = parseTomlStringValue(assignment[1]);
-      if (keyPath !== null && value !== null) {
-        const fullKey = section ? `${section}.${keyPath}` : keyPath;
-        if (!entries.has(fullKey)) entries.set(fullKey, value);
-      }
-    }
+    addTomlStringEntry(entries, section, trimmed);
     openQuote = advanceMultilineState(trimmed, "");
   }
   return entries;
@@ -251,39 +231,29 @@ export function resolveRuffTargetVersion(rootDir, configPath, env) {
   return pyproject === null ? "" : parseRequiresPythonTargetVersion(pyproject);
 }
 
-function selectRuffConfig(rootDir, standardsDir) {
+function findOwnRuffConfig(rootDir) {
   const repoRuff = path.join(rootDir, "ruff.toml");
   const repoPyproject = path.join(rootDir, "pyproject.toml");
   const hasPyprojectRuff =
     fs.existsSync(repoPyproject) && /\[tool\.ruff\b/u.test(fs.readFileSync(repoPyproject, "utf8"));
-  const standardsComplexity = standardsDir
-    ? path.join(standardsDir, "components", "ruff", "ruff-complexity.toml")
-    : "";
-  const standardsRuff = standardsDir ? path.join(standardsDir, "ruff.toml") : "";
+  if (fs.existsSync(repoRuff)) return repoRuff;
+  return hasPyprojectRuff ? repoPyproject : "";
+}
 
-  if (fs.existsSync(repoRuff)) {
-    return {
-      configPath: repoRuff,
-      extendSelect: standardsDir ? [...COMPLEXITY_RULE_CODES] : [],
-    };
-  }
-  if (hasPyprojectRuff) {
-    return {
-      configPath: repoPyproject,
-      extendSelect: standardsDir ? [...COMPLEXITY_RULE_CODES] : [],
-    };
-  }
-  if (standardsRuff && fs.existsSync(standardsRuff)) {
-    return {
-      configPath: standardsRuff,
-      extendSelect:
-        standardsComplexity && fs.existsSync(standardsComplexity) ? [...COMPLEXITY_RULE_CODES] : [],
-    };
-  }
-  if (standardsComplexity && fs.existsSync(standardsComplexity)) {
-    return { configPath: standardsComplexity, extendSelect: [] };
-  }
-  return { configPath: "", extendSelect: [] };
+function findInStandards(standardsDir, ...parts) {
+  const file = standardsDir ? path.join(standardsDir, ...parts) : "";
+  return file && fs.existsSync(file) ? file : "";
+}
+
+function selectRuffConfig(rootDir, standardsDir) {
+  const complexityRulesIf = (isAvailable) => (isAvailable ? [...COMPLEXITY_RULE_CODES] : []);
+  const ownConfig = findOwnRuffConfig(rootDir);
+  if (ownConfig) return { configPath: ownConfig, extendSelect: complexityRulesIf(standardsDir) };
+  const complexity = findInStandards(standardsDir, "components", "ruff", "ruff-complexity.toml");
+  const standardsRuff = findInStandards(standardsDir, "ruff.toml");
+  return standardsRuff
+    ? { configPath: standardsRuff, extendSelect: complexityRulesIf(complexity) }
+    : { configPath: complexity, extendSelect: [] };
 }
 
 export function resolveRuffInvocation(rootDir, standardsDir, env) {

@@ -247,7 +247,7 @@ status=0
 if [[ ${#normal_files[@]} -gt 0 ]]; then
   printf 'Checking %d standard shell file(s) in batches of %d across %d process(es):\n' \
     "${#normal_files[@]}" "$batch_size" "$jobs"
-  printf '  %s\n' "${normal_files[@]}"
+  print_names "${normal_files[@]}"
   set +e
   run_in_batches shellcheck "$jobs" "$batch_size" shellcheck "${args[@]}" -- "${normal_files[@]}"
   status=$?
@@ -256,7 +256,7 @@ fi
 
 if [[ ${#extra_files[@]} -gt 0 ]]; then
   printf 'Checking %d extra shell file(s):\n' "${#extra_files[@]}"
-  printf '  %s\n' "${extra_files[@]}"
+  print_names "${extra_files[@]}"
   extra_args=("${args[@]}")
   if [[ -n "${extra_exclude_codes//[[:space:]]/}" ]]; then
     extra_args+=(--exclude="$extra_exclude_codes")
