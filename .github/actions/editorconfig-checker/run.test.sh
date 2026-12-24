@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 set -euo pipefail
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE BASE_SETTINGS CONFIG EVENT_NAME EXCLUDE FORMAT PATHS
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE BASE_SETTINGS EVENT_NAME EXCLUDE PATHS
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
 action_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
