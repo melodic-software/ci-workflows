@@ -71,7 +71,7 @@ test("buildSemanticClassifierContext caps listed files and preserves determinist
     headSha: HEAD_SHA,
     baseRef: "main",
     prNumber: 42,
-    prTitle: "refactor: format quota label",
+    prTitle: "\u200B refactor: \u202Eformat quota label",
     deterministicAssessment: SAMPLE_ASSESSMENT,
     files: [
       {
@@ -94,6 +94,7 @@ test("buildSemanticClassifierContext caps listed files and preserves determinist
     maxFilesListed: 1,
   });
 
+  assert.equal(ctx.prTitle, "refactor: format quota label");
   assert.equal(ctx.files.length, 1);
   assert.equal(ctx.filesOmitted, 1);
   assert.deepEqual(ctx.deterministicPreFilter.signalIds, ["billing"]);
