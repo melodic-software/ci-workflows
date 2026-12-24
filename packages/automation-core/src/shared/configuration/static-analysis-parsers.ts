@@ -170,7 +170,7 @@ function parseStaticAnalysisToolEntry(
     if (raw[setting] === undefined) continue;
     rejections.push({
       path: `${path}.${setting}`,
-      message: `${toolId} has no ${setting}: every finding blocks. Fix: remove the setting, and correct the findings or leave out one rule with "exclude". Not a fix: turning ${toolId} off`,
+      message: `${toolId} has no ${setting}: every finding blocks. Fix: remove the setting and correct the findings. Not a fix: turning ${toolId} off, or an exclusion for code that can be corrected`,
       code: "unknown-property",
     });
   }

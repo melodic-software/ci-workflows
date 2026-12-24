@@ -3,7 +3,11 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-import { CHECKS_WITH_EXCLUSIONS, requireStaticAnalysisExclusions } from "#automation-core/config";
+import {
+  CHECKS_WITH_EXCLUSIONS,
+  FILE_SCOPED_STATIC_ANALYSIS_TOOLS,
+  requireStaticAnalysisExclusions,
+} from "#automation-core/config";
 
 import { parseOptionsObject } from "../../scripts/merge-action-options.mts";
 import workflowCommands from "../../scripts/workflow-commands.cjs";
@@ -17,6 +21,7 @@ import {
   togglesWithoutDefault,
 } from "./check-defaults.ts";
 import {
+  exclusionsOfWholeFiles,
   listEntries,
   MODES_BY_STRICTNESS,
   type Settings,
@@ -656,9 +661,9 @@ function resolveBaseSettings(
   const shippedDefaults = { settings: settingsFrom({}), layer: {} };
   const base = readBaseDocument(rootDir, baseRef, configCandidates(configPath));
   if (!base) {
-    const headExclusions = CHECKS_WITH_EXCLUSIONS.map((tool) => [
+    const headExclusions = FILE_SCOPED_STATIC_ANALYSIS_TOOLS.map((tool) => [
       `${tool}-exclude`,
-      head[`${tool}-exclude`] ?? "",
+      exclusionsOfWholeFiles(head[`${tool}-exclude`] ?? ""),
     ]);
     return {
       ...shippedDefaults,

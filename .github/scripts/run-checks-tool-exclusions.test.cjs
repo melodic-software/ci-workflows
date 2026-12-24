@@ -85,6 +85,22 @@ test("a base without automation.json takes the change's tool exclusions, an inva
   assert.deepEqual(await yamllintExclusions({ "automation.json": "{" }, head), []);
 });
 
+test("a base without automation.json takes no exclusion of one rule and none of the PowerShell check", async () => {
+  const oneRule = { glob: "**", rule: "a", reason: "a generated file" };
+  assert.deepEqual(
+    await yamllintExclusions({ "README.md": "" }, toolExclusions([template, oneRule])),
+    [template],
+  );
+  assert.equal(
+    await changedOutput(
+      "psscriptanalyzer-exclude",
+      { "a.ps1": "" },
+      toolExclusions([template], "psscriptanalyzer"),
+    ),
+    "",
+  );
+});
+
 test("a tool exclusion without a reason stops the run, in the change and in options-json", async () => {
   for (const exclusion of [
     { glob: "template.yaml" },

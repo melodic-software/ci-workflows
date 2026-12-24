@@ -76,6 +76,9 @@ export const writeExclusions = (exclusions: readonly StaticAnalysisExclusion[]):
 const readExclusions = (value: string): StaticAnalysisExclusion[] =>
   value === "" ? [] : (JSON.parse(value) as StaticAnalysisExclusion[]);
 
+export const exclusionsOfWholeFiles = (value: string): string =>
+  writeExclusions(readExclusions(value).filter(({ rule }) => rule === undefined));
+
 const staticAnalysisExclusionsWithinBase: Merge = (base, head, key) => {
   const inBase = readExclusions(settingOf(base, key));
   return writeExclusions(
