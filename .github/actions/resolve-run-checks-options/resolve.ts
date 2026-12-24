@@ -220,6 +220,8 @@ function camelToKebab(name: string): string {
   return name.replace(/[A-Z]/gu, (ch) => `-${ch.toLowerCase()}`);
 }
 
+const WORKFLOW_AUDIT = "zizmor";
+
 function normalizeKey(rawKey: string): string {
   const kebab = camelToKebab(rawKey);
   const aliased = TOOL_MAP_ALIASES[kebab] ?? kebab;
@@ -383,8 +385,14 @@ function extractRepositoryLayer(
   doc: Readonly<Record<string, unknown>> | undefined,
 ): Record<string, unknown> {
   const layer = extractAutomationLayer(doc);
-  delete layer.zizmor;
+  delete layer[WORKFLOW_AUDIT];
   return layer;
+}
+
+function listRepositorySwitches(doc: Readonly<Record<string, unknown>> | undefined): string[] {
+  return listUnexplainedSwitches(doc).filter(
+    (setting) => normalizeKey(setting.slice(setting.lastIndexOf(".") + 1)) !== WORKFLOW_AUDIT,
+  );
 }
 
 interface ResolutionLayers {
@@ -761,7 +769,7 @@ export function resolveRunChecks(params: ResolveRunChecksParams = {}): ResolvedR
     baseSource: base?.source ?? "",
     baseWarning: base?.warning ?? "",
     removedConfigs,
-    unexplainedSwitches: listUnexplainedSwitches(document),
+    unexplainedSwitches: listRepositorySwitches(document),
     togglesWithoutDefault: togglesWithoutDefault(checkDefaults),
   };
 }

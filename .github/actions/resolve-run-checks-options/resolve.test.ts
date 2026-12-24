@@ -338,8 +338,12 @@ test("no automation.json spelling turns the workflow audit off", () => {
   ];
   for (const checks of spellings) {
     withTempRepo({ "automation.json": JSON.stringify({ schemaVersion: 1, checks }) }, (dir) => {
-      const out = resolveRunChecksOptions({ rootDir: dir });
-      assert.equal(out.zizmor, "true", JSON.stringify(checks));
+      const { outputs, unexplainedSwitches } = resolveRunChecks({
+        checkDefaults: CHECK_DEFAULTS_FIXTURE,
+        rootDir: dir,
+      });
+      assert.equal(outputs.zizmor, "true", JSON.stringify(checks));
+      assert.deepEqual(unexplainedSwitches, [], JSON.stringify(checks));
     });
   }
 });

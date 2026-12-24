@@ -156,7 +156,7 @@ fleet octo/base-config
   fail "a base config's local overlay is merged onto standards' config, as in the caller's own run"
 
 fleet octo/off-in-options
-[[ $rc -eq 2 && "$out" == *'no public repository of melodic-software runs the workflow audit'*'remove zizmor: false from their options-json'* ]] || fail 'a fleet without an audited caller fails'
+[[ $rc -eq 2 && "$out" == *'no public repository of melodic-software runs the workflow audit'*'remove zizmor: false, or its alias zizmorEnabled: false, from their options-json'* ]] || fail 'a fleet without an audited caller fails'
 
 fleet octo/absent
 [[ $rc -eq 2 && "$out" == *'octo/absent could not be cloned'* ]] || fail 'a repository that cannot be cloned fails'
