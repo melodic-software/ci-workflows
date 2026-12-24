@@ -1,3 +1,4 @@
+import { classifyDiffFile } from "./diff-classify.ts";
 import type { ClassifiedDiffFile, DiffFileCategory, FinalizedPartition } from "./diff-types.ts";
 
 export interface UnseenDiffFile {
@@ -21,11 +22,13 @@ const REPLACEMENT_CHARACTER = "\uFFFD";
 
 const PLAIN_FILE_OR_DELETED: ReadonlySet<string | undefined> = new Set(["100644", "000000"]);
 
+const isPlainName = (filename: string): boolean =>
+  classifyDiffFile({ filename }).riskTier !== "A" && !filename.includes(REPLACEMENT_CHARACTER);
+
 const isSkippedOnPurpose = (file: ClassifiedDiffFile): boolean =>
   Boolean(file.isSkippedPath) &&
-  file.riskTier !== "A" &&
   PLAIN_FILE_OR_DELETED.has(file.newMode) &&
-  !file.filename.includes(REPLACEMENT_CHARACTER);
+  [file.filename, file.oldFilename ?? file.filename].every(isPlainName);
 
 const isSameVersion = (file: ClassifiedDiffFile): boolean =>
   file.category !== "reviewable" &&

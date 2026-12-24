@@ -119,6 +119,7 @@ test("only a plain file that skipPaths names is marked as skipped", () => {
     skipped("captures/lib", { newMode: "160000", isSubmodule: true }),
     skipped("captures/token.png", { isBinary: true }),
     skipped("captures/x\uFFFD.md"),
+    skipped("captures/rules.md", { status: "R090", oldFilename: "captures/AGENTS.md" }),
     change("slide.png", { isBinary: true }),
     change("copy.md", {
       ...RENAMED,
