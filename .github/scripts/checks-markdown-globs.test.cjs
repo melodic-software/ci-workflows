@@ -282,7 +282,7 @@ test("the repository-code job enforces read-only cache mode and restores shared 
       "actions/checkout",
       "$/.github/actions/setup-pinned-node",
       "$/.github/actions/resolve-run-checks-options",
-      "$/.github/actions/run-automation-core",
+      "$/.github/actions/derive-checks-trace",
       "$/.github/actions/detect-changes",
       "$/.github/actions/setup-check-tool-cache",
       "$/.github/actions/download-standards",

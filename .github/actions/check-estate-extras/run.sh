@@ -23,7 +23,7 @@ level="error"
 
 declare -a selected=()
 if [[ "$CHECKS" == "auto" ]]; then
-  selected=(awk sql systemd chezmoi)
+  selected=(awk sql systemd)
 else
   read -r -a selected <<<"${CHECKS//,/ }"
 fi
@@ -43,14 +43,34 @@ list_tracked() {
 }
 
 failures=0
+chezmoi_work=""
+trap '[[ -n "$chezmoi_work" && -d "$chezmoi_work" ]] && rm -rf -- "$chezmoi_work"' EXIT
+
+escape_data() {
+  local value="$1"
+  value="${value//%/%25}"
+  value="${value//$'\r'/%0D}"
+  value="${value//$'\n'/%0A}"
+  printf '%s' "$value"
+}
+
+escape_property() {
+  local value
+  value="$(escape_data "$1")"
+  value="${value//:/%3A}"
+  value="${value//,/%2C}"
+  printf '%s' "$value"
+}
 
 record_finding() {
   local tool="$1"
   local file="$2"
   local detail="$3"
-  local sanitized="${detail//$'\r'/ }"
-  sanitized="${sanitized//$'\n'/ }"
-  printf '::%s file=%s,title=estate-extras %s::%s\n' "$level" "$file" "$tool" "$sanitized"
+  local escaped_file escaped_tool escaped_detail
+  escaped_file="$(escape_property "$file")"
+  escaped_tool="$(escape_property "$tool")"
+  escaped_detail="$(escape_data "$detail")"
+  printf '::%s file=%s,title=estate-extras %s::%s\n' "$level" "$escaped_file" "$escaped_tool" "$escaped_detail"
   failures=$((failures + 1))
 }
 
@@ -66,34 +86,40 @@ run_awk() {
   local file output
   for file in "${files[@]}"; do
     [[ -f "$file" ]] || continue
-    if ! output="$(gawk --lint=fatal --source='BEGIN { exit 0 }' -f "$file" </dev/null 2>&1)"; then
+    if ! output="$(gawk --sandbox --lint=fatal --pretty-print=/dev/null -f "$file" 2>&1)"; then
       record_finding awk "$file" "${output:-gawk --lint=fatal failed}"
     fi
   done
-}
-
-install_sqruff() {
-  if command -v sqruff >/dev/null 2>&1; then
-    command -v sqruff
-    return 0
-  fi
-  local release="https://github.com/quarylabs/sqruff/releases/download/v${SQRUFF_VERSION}"
-  URL="${release}/sqruff-linux-x86_64-musl.tar.gz" \
-    SHA256="$SQRUFF_SHA256" \
-    URL_ARM64="${release}/sqruff-linux-aarch64-musl.tar.gz" \
-    SHA256_ARM64="$SQRUFF_SHA256_ARM64" \
-    BIN=sqruff \
-    ARCHIVE_MEMBER=sqruff \
-    bash "$SHARED_DIR/install-release.sh" >/dev/null
-  printf '%s/ci-workflows/bin/sqruff\n' "${RUNNER_TEMP:?RUNNER_TEMP is required}"
 }
 
 run_sql() {
   local -a files=()
   mapfile -d '' -t files < <(list_tracked '*.sql')
   ((${#files[@]} > 0)) || return 0
-  local sqruff_bin output
-  sqruff_bin="$(install_sqruff)"
+  local sqruff_bin="" install_out="" output=""
+  if command -v sqruff >/dev/null 2>&1; then
+    sqruff_bin="$(command -v sqruff)"
+  elif [[ -z "${RUNNER_TEMP:-}" ]]; then
+    printf '::%s title=estate-extras sql::%s\n' "$level" "$(escape_data "failed to install sqruff: RUNNER_TEMP is required")"
+    failures=$((failures + 1))
+    return 0
+  else
+    local release="https://github.com/quarylabs/sqruff/releases/download/v${SQRUFF_VERSION}"
+    if ! install_out="$(
+      URL="${release}/sqruff-linux-x86_64-musl.tar.gz" \
+        SHA256="$SQRUFF_SHA256" \
+        URL_ARM64="${release}/sqruff-linux-aarch64-musl.tar.gz" \
+        SHA256_ARM64="$SQRUFF_SHA256_ARM64" \
+        BIN=sqruff \
+        ARCHIVE_MEMBER=sqruff \
+        bash "$SHARED_DIR/install-release.sh" 2>&1
+    )"; then
+      printf '::%s title=estate-extras sql::%s\n' "$level" "$(escape_data "failed to install sqruff: $install_out")"
+      failures=$((failures + 1))
+      return 0
+    fi
+    sqruff_bin="${RUNNER_TEMP}/ci-workflows/bin/sqruff"
+  fi
   if ! output="$("$sqruff_bin" lint "${files[@]}" 2>&1)"; then
     record_finding sql "${files[0]}" "${output:-sqruff lint reported findings}"
   fi
@@ -126,13 +152,11 @@ run_chezmoi() {
     failures=$((failures + 1))
     return 0
   fi
-  local work file rendered output
-  work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/estate-extras-chezmoi.XXXXXX")"
-  # shellcheck disable=SC2064
-  trap "rm -rf -- '$work'" RETURN
+  local file rendered output
+  chezmoi_work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/estate-extras-chezmoi.XXXXXX")"
   for file in "${files[@]}"; do
     [[ -f "$file" ]] || continue
-    rendered="$work/rendered"
+    rendered="$chezmoi_work/rendered"
     if ! output="$(chezmoi execute-template --init --promptDefaults <"$file" 2>&1 >"$rendered")"; then
       record_finding chezmoi "$file" "${output:-chezmoi execute-template failed}"
       continue

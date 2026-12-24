@@ -46,6 +46,19 @@ function defaultRun(command, args, env) {
   });
 }
 
+const TRUSTED_ROLLUP_AUTHORS = new Set([
+  "app/github-actions",
+  "github-actions",
+  "github-actions[bot]",
+]);
+
+function isTrustedRollupIssue(issue) {
+  const author = String(issue?.author?.login ?? "")
+    .trim()
+    .toLowerCase();
+  return TRUSTED_ROLLUP_AUTHORS.has(author) && String(issue?.body ?? "").includes(ROLLUP_MARKER);
+}
+
 function reconcileTrackingIssue({ repository, body, quarter, env, run }) {
   const listResult = run(
     "gh",
@@ -56,10 +69,12 @@ function reconcileTrackingIssue({ repository, body, quarter, env, run }) {
       repository,
       "--state",
       "open",
+      "--author",
+      "app/github-actions",
       "--search",
       "ecosystem-radar-rollup in:body",
       "--json",
-      "number,body",
+      "number,author,body",
       "--limit",
       "10",
     ],
@@ -71,9 +86,7 @@ function reconcileTrackingIssue({ repository, body, quarter, env, run }) {
     );
   }
   const openIssues = JSON.parse(listResult.stdout || "[]");
-  const existing = Array.isArray(openIssues)
-    ? openIssues.find((issue) => String(issue?.body ?? "").includes(ROLLUP_MARKER))
-    : undefined;
+  const existing = Array.isArray(openIssues) ? openIssues.find(isTrustedRollupIssue) : undefined;
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ecosystem-radar-issue-"));
   const bodyFile = path.join(tmpDir, "body.md");

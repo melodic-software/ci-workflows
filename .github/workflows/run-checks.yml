@@ -67,13 +67,10 @@ jobs:
           run-zizmor: ${{ inputs.run-zizmor }}
       - name: Derive trace context
         id: trace
-        uses: $/.github/actions/run-automation-core
+        uses: $/.github/actions/derive-checks-trace
         with:
-          command: derive-trace-context
           stage: checks
           traceparent: ${{ steps.opts.outputs.traceparent }}
-          write-summary: 'false'
-          options-json: ${{ format('{{"entity-kind":{0},"entity-id":{1}}}', toJSON(github.event.pull_request.number && 'pr' || 'run'), toJSON(github.event.pull_request.number || github.run_id)) }}
       - name: Detect relevant checks
         id: detect
         uses: $/.github/actions/detect-changes
@@ -246,7 +243,7 @@ jobs:
         timeout-minutes: 5
         uses: $/.github/actions/check-runner-roles
         with:
-          variables: ${{ github.event.repository.visibility != 'public' && toJSON(vars) || '' }}
+          variables: ${{ contains(fromJSON('["private","internal"]'), github.event.repository.visibility) && toJSON(vars) || '' }}
           standards-root: ${{ steps.standards.outputs.path }}
       - name: Check runner, concurrency and naming policies
         id: workflow_policies
@@ -270,7 +267,6 @@ jobs:
         timeout-minutes: 5
         uses: $/.github/actions/check-policy-literals
         with:
-          mode: advisory
           standards-root: ${{ steps.standards.outputs.path }}
       - name: Stage check outcomes payload
         id: stage-outcome
@@ -370,13 +366,10 @@ jobs:
           run-zizmor: ${{ inputs.run-zizmor }}
       - name: Derive trace context
         id: trace
-        uses: $/.github/actions/run-automation-core
+        uses: $/.github/actions/derive-checks-trace
         with:
-          command: derive-trace-context
           stage: checks-repo-code
           traceparent: ${{ steps.opts.outputs.traceparent }}
-          write-summary: 'false'
-          options-json: ${{ format('{{"entity-kind":{0},"entity-id":{1}}}', toJSON(github.event.pull_request.number && 'pr' || 'run'), toJSON(github.event.pull_request.number || github.run_id)) }}
       - name: Detect relevant checks
         id: detect
         uses: $/.github/actions/detect-changes

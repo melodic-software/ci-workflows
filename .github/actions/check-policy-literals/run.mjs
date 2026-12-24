@@ -161,15 +161,21 @@ export function runPolicyLiterals({ standardsRoot, targetRoot = ".", mode = "adv
   };
 }
 
+const onOneLine = (text) =>
+  String(text ?? "")
+    .trim()
+    .replaceAll(/\s*[\r\n]+\s*/gu, " ");
+
 function describeResult({ check, findings, problem, note }) {
-  if (problem !== undefined) return [`${check}: ${problem}`];
-  if (note !== undefined) return [`${check}: ${note}`];
+  if (problem !== undefined) return [onOneLine(`${check}: ${problem}`)];
+  if (note !== undefined) return [onOneLine(`${check}: ${note}`)];
   if (findings.length === 0) return [`${check}: passed`];
   return [
     `${check}: ${String(findings.length)} finding(s)`,
-    ...findings.map(
-      ({ file, line, rule, message }) =>
+    ...findings.map(({ file, line, rule, message }) =>
+      onOneLine(
         `- ${file}${line === undefined ? "" : `:${String(line)}`}: ${rule ?? check}: ${message}`,
+      ),
     ),
   ];
 }
@@ -177,7 +183,9 @@ function describeResult({ check, findings, problem, note }) {
 function emitAnnotations(results, level) {
   for (const { check, findings, problem } of results) {
     if (problem !== undefined) {
-      process.stdout.write(`::${level} title=${escapeProperty(check)}::${escapeData(problem)}\n`);
+      process.stdout.write(
+        `::${level} title=${escapeProperty(check)}::${escapeData(onOneLine(problem))}\n`,
+      );
       continue;
     }
     for (const { file, line, rule, message } of findings) {
@@ -186,7 +194,7 @@ function emitAnnotations(results, level) {
         ...(line ? [`line=${String(line)}`] : []),
         `title=${escapeProperty(`${check} ${rule ?? ""}`.trim())}`,
       ].join(",");
-      process.stdout.write(`::${level} ${location}::${escapeData(message)}\n`);
+      process.stdout.write(`::${level} ${location}::${escapeData(onOneLine(message))}\n`);
     }
   }
 }

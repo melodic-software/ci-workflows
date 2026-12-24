@@ -409,7 +409,7 @@ test("run-checks checks the roles on every run, and keeps variables out of publi
   const step = workflow.jobs["run-checks"].steps.find(({ id }) => id === "runner_roles");
   assert.equal(step.if, `\${{ !cancelled() && github.repository_owner == 'melodic-software' }}`);
   assert.deepEqual(step.with, {
-    variables: `\${{ github.event.repository.visibility != 'public' && toJSON(vars) || '' }}`,
+    variables: `\${{ contains(fromJSON('["private","internal"]'), github.event.repository.visibility) && toJSON(vars) || '' }}`,
     "standards-root": `\${{ steps.standards.outputs.path }}`,
   });
   const action = parseWorkflow(
@@ -482,9 +482,9 @@ test("loads role capabilities and model secret groups from standards runner-role
           defaultRunner: "ubuntu-slim",
           credentialsAllowed: false,
           capabilities: {
-            compute: "small",
+            compute: "light",
             containers: false,
-            trustBoundary: "movable",
+            trustBoundary: "untrusted-spillover",
           },
         },
         {
@@ -494,13 +494,16 @@ test("loads role capabilities and model secret groups from standards runner-role
           capabilities: {
             compute: "standard",
             containers: false,
-            trustBoundary: "movable",
+            trustBoundary: "untrusted-spillover",
             allowedSecretGroups: ["modelCredentials"],
           },
         },
       ],
       secretGroups: {
-        modelCredentials: ["CUSTOM_SSOT_MODEL_TOKEN"],
+        modelCredentials: {
+          requireHostedRole: false,
+          secrets: ["CUSTOM_SSOT_MODEL_TOKEN"],
+        },
       },
     }),
   );

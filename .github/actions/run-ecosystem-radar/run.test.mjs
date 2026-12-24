@@ -144,9 +144,21 @@ test("updates existing rollup issue when marker matches, and respects dryRun", (
         };
       }
       if (args[1] === "list") {
+        assert.ok(args.includes("--author"), "gh issue list must filter by automation author");
         return {
           status: 0,
-          stdout: JSON.stringify([{ number: 77, body: "<!-- ecosystem-radar-rollup -->\nold" }]),
+          stdout: JSON.stringify([
+            {
+              number: 99,
+              author: { login: "outside-attacker" },
+              body: "<!-- ecosystem-radar-rollup -->\nhijack attempt",
+            },
+            {
+              number: 77,
+              author: { login: "app/github-actions" },
+              body: "<!-- ecosystem-radar-rollup -->\nold",
+            },
+          ]),
           stderr: "",
         };
       }
@@ -159,4 +171,48 @@ test("updates existing rollup issue when marker matches, and respects dryRun", (
   });
   assert.equal(liveResult.issueNumber, "77");
   assert.equal(edited.length, 1);
+  assert.equal(edited[0][2], "77");
+});
+
+test("ignores outsider issues carrying the rollup marker and creates a fresh tracking issue", () => {
+  const dir = makeStandardsWithRadar({ hasFindings: true, findings: [{ tool: "biome" }] });
+  const created = [];
+  const result = runEcosystemRadar({
+    standardsRoot: dir,
+    dryRun: false,
+    repository: "melodic-software/ci-workflows",
+    run: (cmd, args) => {
+      if (cmd === process.execPath) {
+        return {
+          status: 0,
+          stdout: JSON.stringify({ hasFindings: true, findings: [{ tool: "biome" }] }),
+          stderr: "",
+        };
+      }
+      if (args[1] === "list") {
+        return {
+          status: 0,
+          stdout: JSON.stringify([
+            {
+              number: 99,
+              author: { login: "outside-attacker" },
+              body: "<!-- ecosystem-radar-rollup -->\nhijack attempt",
+            },
+          ]),
+          stderr: "",
+        };
+      }
+      if (args[1] === "create") {
+        created.push(args);
+        return {
+          status: 0,
+          stdout: "https://github.com/melodic-software/ci-workflows/issues/101\n",
+          stderr: "",
+        };
+      }
+      throw new Error(`unexpected gh args: ${args.join(" ")}`);
+    },
+  });
+  assert.equal(result.issueNumber, "101");
+  assert.equal(created.length, 1);
 });

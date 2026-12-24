@@ -1,0 +1,35 @@
+name: Derive Checks Trace Context
+description: >-
+  Derive W3C trace context for a `run-checks.yml` job using
+  `run-automation-core`, binding entity kind and ID from the pull request or
+  workflow run.
+
+inputs:
+  stage:
+    description: Checks stage identifier (`checks` or `checks-repo-code`).
+    required: true
+  traceparent:
+    description: Optional upstream W3C `traceparent` to continue.
+    required: false
+    default: ''
+
+outputs:
+  traceparent:
+    description: Derived W3C `traceparent` for downstream steps and telemetry.
+    value: ${{ steps.trace.outputs.traceparent }}
+  start-time-ms:
+    description: Stage start timestamp in epoch milliseconds.
+    value: ${{ steps.trace.outputs.start-time-ms }}
+
+runs:
+  using: composite
+  steps:
+    - name: Derive trace context
+      id: trace
+      uses: $/.github/actions/run-automation-core
+      with:
+        command: derive-trace-context
+        stage: ${{ inputs.stage }}
+        traceparent: ${{ inputs.traceparent }}
+        write-summary: 'false'
+        options-json: ${{ format('{{"entity-kind":{0},"entity-id":{1}}}', toJSON(github.event.pull_request.number && 'pr' || 'run'), toJSON(github.event.pull_request.number || github.run_id)) }}

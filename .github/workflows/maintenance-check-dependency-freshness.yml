@@ -1,4 +1,4 @@
-name: Maintenance Ecosystem Radar
+name: Maintenance Check Dependency Freshness
 
 on:
   schedule:

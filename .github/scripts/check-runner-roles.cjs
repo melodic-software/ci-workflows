@@ -63,6 +63,7 @@ const DEFAULT_MODEL_SECRETS = new Set([
   "CLAUDE_CODE_OAUTH_TOKEN",
   "CUSTOM_AGENT_TOKEN",
   "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN",
+  "GEMINI_API_KEY",
   "OPENAI_API_KEY",
 ]);
 
@@ -91,7 +92,7 @@ function toRoleTraits(entry, roleName, strict) {
   const small =
     capabilities.compute === undefined
       ? fallback === LIGHT_FALLBACK
-      : capabilities.compute === "small";
+      : capabilities.compute === "small" || capabilities.compute === "light";
   const containers =
     typeof capabilities.containers === "boolean"
       ? capabilities.containers
@@ -99,7 +100,8 @@ function toRoleTraits(entry, roleName, strict) {
   const credentials =
     typeof entry.credentialsAllowed === "boolean"
       ? entry.credentialsAllowed
-      : capabilities.trustBoundary === "github-hosted";
+      : capabilities.trustBoundary === "github-hosted" ||
+        capabilities.trustBoundary === "immutable-hosted";
   const modelSecrets = allowsModelSecrets(entry, capabilities, roleName);
   const acceptedFallbacks = strict || !small ? new Set([fallback]) : LIGHT_FALLBACKS;
   return {
@@ -124,6 +126,7 @@ function buildRolesMap(entries, { strict = false } = {}) {
 
 function readSecretGroup(parsed) {
   const candidates = [
+    parsed?.secretGroups?.modelCredentials?.secrets,
     parsed?.secretGroups?.modelCredentials,
     parsed?.capabilitySecrets?.modelCredentials,
     parsed?.modelCredentials,
