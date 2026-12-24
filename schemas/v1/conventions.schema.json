@@ -33,7 +33,6 @@
         "lint": { "enum": ["off", "report", "block"] },
         "keepList": { "type": "string", "minLength": 1 },
         "classCMaxLines": { "type": "integer", "minimum": 1 },
-        "adrDir": { "type": "string", "minLength": 1 },
         "docScope": { "enum": ["all", "public", "none"] },
         "docMaxLines": { "type": "integer", "minimum": 1 },
         "allow": {

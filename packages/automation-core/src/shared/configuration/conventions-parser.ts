@@ -37,7 +37,6 @@ const COMMENT_POLICY_KEYS = new Set([
   "lint",
   "keepList",
   "classCMaxLines",
-  "adrDir",
   "docScope",
   "docMaxLines",
   "allow",
@@ -151,7 +150,6 @@ function parseCommentPolicyConventions(
     lint?: CommentPolicyLintMode;
     keepList?: string;
     classCMaxLines?: number;
-    adrDir?: string;
     docScope?: CommentPolicyDocScope;
     docMaxLines?: number;
     allow?: readonly string[];
@@ -200,9 +198,7 @@ function parseCommentPolicyConventions(
       rejections,
     ),
   );
-  for (const key of ["keepList", "adrDir"] as const) {
-    assignDefined(parsed, key, readNonEmptyString(obj, key, prefix, rejections));
-  }
+  assignDefined(parsed, "keepList", readNonEmptyString(obj, "keepList", prefix, rejections));
   for (const key of ["classCMaxLines", "docMaxLines"] as const) {
     assignDefined(parsed, key, readOptionalPositiveInt(obj, key, prefix, rejections, 1));
   }
