@@ -18,7 +18,11 @@ export const BIOME = {
   version: PINNED_BIOME_VERSION,
 };
 
-const EXTENDS_A_FILE = /^\.|\.jsonc?$/u;
+function resolveExtended(rootDir, entry) {
+  const file = path.resolve(rootDir, entry);
+  const isFile = entry.startsWith(".") || (/\.jsonc?$/u.test(entry) && fs.existsSync(file));
+  return isFile ? file : entry;
+}
 
 const isTextList = (value) =>
   Array.isArray(value) && value.every((entry) => typeof entry === "string");
@@ -31,9 +35,7 @@ function extendLiveRules(rootDir, standardsDir, config) {
     const live = path.join(components, path.relative(synced, file));
     return file.startsWith(synced) && fs.existsSync(live) ? live : undefined;
   };
-  const extended = config.extends.map((entry) =>
-    EXTENDS_A_FILE.test(entry) ? path.resolve(rootDir, entry) : entry,
-  );
+  const extended = config.extends.map((entry) => resolveExtended(rootDir, entry));
   return extended.some(findLive)
     ? { ...config, extends: extended.map((file) => findLive(file) ?? file) }
     : undefined;

@@ -108,6 +108,28 @@ test("a synced copy without a live counterpart still applies", (t) => {
   assert.deepEqual(describe(check()), ["src/b.js lint/suspicious/noConsole"]);
 });
 
+test("a package file that the root file extends next to the synced copy still applies", (t) => {
+  const { check, runFormatFix } = setUp(t, {
+    "biome.json": JSON.stringify({
+      extends: [`./${SYNCED_COPY}`, "@example/biome-config/biome.json"],
+    }),
+    [SYNCED_COPY]: OLDER_COPY,
+    "node_modules/@example/biome-config/package.json": '{ "name": "@example/biome-config" }',
+    "node_modules/@example/biome-config/biome.json": JSON.stringify({
+      root: false,
+      ...rules("suspicious", { noConsole: "off" }),
+    }),
+    "src/a.js": "debugger;\n",
+    "src/b.js": TAB_INDENTED,
+  });
+
+  const findings = check();
+
+  assert.deepEqual(describe(findings), ["src/a.js lint/suspicious/noDebugger", "src/b.js format"]);
+  runFormatFix(findings);
+  assert.deepEqual(describe(check()), ["src/a.js lint/suspicious/noDebugger"]);
+});
+
 test("a root file may extend the synced copy and start its includes with **", (t) => {
   const { check } = setUp(t, {
     "biome.json": JSON.stringify({
