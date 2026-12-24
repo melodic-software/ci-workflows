@@ -144,9 +144,10 @@ if [[ -n "${REPORT_FORMAT// /}" || -n "${REPORT_PATH// /}" ]]; then
   require_within_workspace "$report_parent" 'report path' "$REPORT_PATH"
 fi
 
-commits=''
+merge_selection=()
 args=("$SCAN_MODE" "$PATH_TO_SCAN")
 if [[ "$SCAN_MODE" == git ]]; then
+  commits=''
   if [[ -z "${LOG_OPTS// /}" ]]; then
     case "$EVENT_NAME" in
       pull_request | pull_request_target | merge_group)
@@ -161,11 +162,15 @@ if [[ "$SCAN_MODE" == git ]]; then
           echo "::error::gitleaks: $commits selects no commits; check out the pull request head"
           exit 2
         fi
-        LOG_OPTS="--remerge-diff $commits"
+        LOG_OPTS="$commits"
         ;;
       schedule | workflow_dispatch) LOG_OPTS=--all ;;
       *) LOG_OPTS=HEAD ;;
     esac
+  fi
+  if [[ -n "$commits" || ("${RUNNER_OS:-}" != Windows && " $LOG_OPTS " != *' --first-parent '*) ]]; then
+    read -ra merge_selection <<<"$LOG_OPTS"
+    LOG_OPTS="--remerge-diff $LOG_OPTS"
   fi
   args+=("--log-opts=$LOG_OPTS")
 fi
@@ -219,10 +224,10 @@ fail_time_limit() {
   echo "::error::gitleaks: stopped after $TIME_LIMIT without finishing the scan of $scanned, so it proves nothing. $fix Not a fix: raising the limit, narrowing log-opts, excluding paths, skipping the scan or rewriting merged history."
   exit 124
 }
-if [[ -n "$commits" && -n "$partial_clone_fix" ]]; then
+if ((${#merge_selection[@]} > 0)) && [[ -n "$partial_clone_fix" ]]; then
   download_status=0
   timeout --kill-after=10s "$TIME_LIMIT" bash "$(dirname -- "${BASH_SOURCE[0]}")/download-merge-inputs.sh" \
-    "$resolved_scan" "$commits" 2>"$git_log_errors" || download_status=$?
+    "$resolved_scan" "${merge_selection[@]}" 2>"$git_log_errors" || download_status=$?
   if ((download_status != 0)); then
     print_git_log_errors
     if ((download_status == 124)); then fail_time_limit; fi

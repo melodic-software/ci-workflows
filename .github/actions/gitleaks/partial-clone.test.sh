@@ -47,7 +47,7 @@ scan() {
   output="$(
     cd -- "$clone" && env PATH="$1" HISTORY_READ="$work/history-read" \
       BASE_SETTINGS="$work/config.toml" BASE_SHA="$base_sha" CONFIG="$work/config.toml" \
-      EVENT_NAME=pull_request GITHUB_WORKSPACE="$work" PATH_TO_SCAN="$clone" REDACT=true \
+      EVENT_NAME="${event:-pull_request}" GITHUB_WORKSPACE="$work" PATH_TO_SCAN="$clone" REDACT=true \
       RUNNER_TEMP="$work" SCAN_MODE=git TIME_LIMIT="${2:-1m}" bash "$action_dir/scan.sh" 2>&1
   )" || status=$?
 }
@@ -103,17 +103,38 @@ commit_files ours 100
 merge_with_conflicts main
 commit_files resolved-by-hand 100
 base_sha="$(git -C "$origin" rev-parse main)"
-git clone -q --no-checkout --filter=blob:none "file://$origin" "$clone"
-for conflict_input in 'origin/main~1' 'origin/main' 'origin/branch~1'; do
-  git -C "$clone" checkout -q --detach "$conflict_input"
-done
-git -C "$clone" update-ref --no-deref HEAD origin/branch
+clone_without_merge_result() {
+  local conflict_input
+  rm -rf -- "$clone"
+  git clone -q --no-checkout --filter=blob:none "file://$origin" "$clone"
+  for conflict_input in 'origin/main~1' 'origin/main' 'origin/branch~1'; do
+    git -C "$clone" checkout -q --detach "$conflict_input"
+  done
+  git -C "$clone" update-ref --no-deref HEAD origin/branch
+}
+clone_without_merge_result
 scan "$work/bin:$PATH" 0.001s
 if [[ $status != 124 || $output != *'stopped after 0.001s'*"Fix: run the download-full-history action with full-blobs: 'true'"*'Not a fix: raising the limit'* ]]; then
   printf 'a download that reaches the time limit: want exit 124 and the fix, got %s\n%s\n' "$status" "$output" >&2
   exit 1
 fi
 expect_whole_history_read 'a partial clone without the files of a resolved merge'
+
+expect_every_branch_read() {
+  scan "$work/bin:$PATH"
+  git -C "$origin" log -p --remerge-diff --all | sed '/^remerge CONFLICT/d' | sort >"$work/whole-history"
+  if [[ $status != 0 ]] || ! sort "$work/history-read" | cmp -s "$work/whole-history" -; then
+    printf '%s: want exit 0 and every branch read, got %s\n%s\n' "$1" "$status" "$output" >&2
+    exit 1
+  fi
+}
+for log_opts in '' '--all --diff-filter=ACMRT'; do
+  clone_without_merge_result
+  LOG_OPTS="$log_opts" event=schedule expect_every_branch_read "a scan of a partial clone with log-opts '$log_opts'"
+done
+(cd -- "$clone" && FULL_BLOBS=true bash "$action_dir/../download-full-history/deepen.sh") >/dev/null 2>&1
+git -C "$clone" remote set-url origin "file://$work/unreachable"
+event=schedule expect_every_branch_read 'a scheduled scan after download-full-history with full-blobs'
 
 new_origin crossed-merges
 commit_files theirs 50
@@ -171,12 +192,29 @@ if [[ $status != 0 || "$(<"$work/history-read")" != *"$wanted" || "$(grep -c '^+
   cat -- "$work/history-read" >&2
   exit 1
 fi
+printf 'later\n' >"$origin/later"
+git -C "$origin" add -A
+git -C "$origin" -c user.name=t -c user.email=t@example.invalid commit -qm later
+git -C "$clone" fetch -q origin branch
+LOG_OPTS='-1 FETCH_HEAD' scan "$work/bin:$PATH"
+if [[ $status != 0 ]] || ! git -C "$origin" log -p -1 | cmp -s - "$work/history-read"; then
+  printf 'log-opts that select one commit after a merge of three branches: want exit 0 and only that commit read, got %s\n%s\n' "$status" "$output" >&2
+  exit 1
+fi
+LOG_OPTS='-1 --skip=1 --diff-filter=AM FETCH_HEAD' scan "$work/bin:$PATH"
+if [[ $status != 0 || "$(<"$work/history-read")" != *"$wanted" ]]; then
+  printf 'log-opts that select a merge of three branches by --skip: want exit 0 and that merge read, got %s\n%s\n' "$status" "$output" >&2
+  exit 1
+fi
 
+printf 'commit large\nMerge: first second third\n' >"$work/large-commit"
 {
+  cat -- "$work/large-commit"
   printf 'diff --cc large\n@@@@ -0,0 -0,0 -0,0 +1,40000 @@@@\n'
   seq -f '+++line %.0f of a file with lines as wide as in a usual lock file' 40000
 } >"$work/large-merge"
 {
+  cat -- "$work/large-commit"
   printf 'diff --git a/large b/large\n@@ -0,0 +1,40000 @@\n'
   seq -f '+line %.0f of a file with lines as wide as in a usual lock file' 40000
 } >"$work/wanted"

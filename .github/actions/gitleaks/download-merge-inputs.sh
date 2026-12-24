@@ -4,9 +4,10 @@
 set -euo pipefail
 shopt -s inherit_errexit
 repository="$1"
-commits="$2"
+shift
 
-git -C "$repository" rev-list --min-parents=2 --max-parents=2 --parents "$commits" |
+git -C "$repository" log -m --no-patch --format='%H %P' "$@" |
+  awk '/^[0-9a-f]+ [0-9a-f]+ [0-9a-f]+$/ && !seen[$0]++' |
   while read -r merge ours theirs; do
     merge_bases="$(git -C "$repository" merge-base --all "$ours" "$theirs")" || (($? == 1))
     printf '%s\n' "$merge $ours $theirs" "$ours ${merge_bases//$'\n'/ }" "$theirs ${merge_bases//$'\n'/ }"

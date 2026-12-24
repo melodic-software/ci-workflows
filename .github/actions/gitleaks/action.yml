@@ -14,9 +14,10 @@ inputs:
   scan-mode:
     description: >-
       What to scan: `dir` (the working tree, the default) or `git` (commit
-      history, scoped by `log-opts`). Git mode requires a valid, non-shallow
-      local worktree or repository; check out with fetch-depth: 0, or run
-      download-full-history, with full-blobs `true` to scan all history.
+      history with what each merge commit adds, scoped by `log-opts`). Git
+      mode requires a valid, non-shallow local worktree or repository; check
+      out with fetch-depth: 0, or run download-full-history, with full-blobs
+      `true` to scan all history.
     default: dir
   version:
     description: Exact gitleaks version to install.
@@ -41,8 +42,9 @@ inputs:
       report-only). `report-only: true` with scan-mode `git` writes the rule,
       place and date of each finding to the job summary and passes; a scan
       that stops early or reads no commit still fails. On Windows, a git that
-      stops partway through the history is not noticed, and a merge of more than
-      two branches is not scanned.
+      stops partway through the history is not noticed, and what a merge commit
+      adds is scanned only without `log-opts` on a pull request or in a merge
+      queue, and not for a merge of more than two branches.
     default: '{}'
 
 outputs:
