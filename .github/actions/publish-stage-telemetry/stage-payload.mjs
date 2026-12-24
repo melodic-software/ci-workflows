@@ -9,6 +9,8 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+import { redactShortAndSensitiveTokens } from "#automation-core/runtime";
+
 import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
 
 /**
@@ -17,8 +19,6 @@ import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
  * @returns {number | null}
  */
 const HEX_SHA_RE = /^[0-9a-f]{7,64}$/iu;
-const SENSITIVE_MODEL_TOKEN_RE =
-  /\b(?:gh[pousr]_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{12,}|sk-[A-Za-z0-9_-]{8,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{20,}|Bearer\s+[A-Za-z0-9._-]{8,})\b/gu;
 
 /**
  * Read validated `judgeProvenance` from `run-result.v1.json` when present.
@@ -37,9 +37,7 @@ function readJudgeProvenanceFromRunResult(env) {
     if (!HEX_SHA_RE.test(catalogSha) || !HEX_SHA_RE.test(rubricHash)) {
       return undefined;
     }
-    const resolvedModelId = rawModel
-      .replace(/[\r\n\t]+/gu, " ")
-      .replace(SENSITIVE_MODEL_TOKEN_RE, "[REDACTED]")
+    const resolvedModelId = redactShortAndSensitiveTokens(rawModel.replace(/\p{Cc}+/gu, " "))
       .trim()
       .slice(0, 120);
     if (resolvedModelId === "") return undefined;

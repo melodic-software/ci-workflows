@@ -126,6 +126,14 @@ function extractJsonProblemText(parsed: unknown): string {
   return "";
 }
 
+function dropLastWord(text: string): string {
+  let end = text.length;
+  while (end > 0 && /\S/u.test(text.charAt(end - 1))) {
+    end -= 1;
+  }
+  return text.slice(0, end);
+}
+
 function parseHarnessProblemLine(line: string): string {
   const trimmed = line.trim();
   if (trimmed === "") return "";
@@ -164,7 +172,8 @@ export function readMidRunHarnessProblems(workingDir: string): readonly string[]
     try {
       const buf = Buffer.alloc(MAX_SINK_BYTES);
       const bytesRead = fs.readSync(fd, buf, 0, MAX_SINK_BYTES, 0);
-      rawText = buf.subarray(0, bytesRead).toString("utf8");
+      const text = buf.subarray(0, bytesRead).toString("utf8");
+      rawText = fs.fstatSync(fd).size > bytesRead ? dropLastWord(text) : text;
     } finally {
       fs.closeSync(fd);
     }

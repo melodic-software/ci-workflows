@@ -10,6 +10,7 @@ import type { AgentInvocation } from "#shared/kernel/index.ts";
 import {
   createExecutionPipeline,
   DEFAULT_EXECUTION_MIDDLEWARES,
+  readMidRunHarnessProblems,
   withTraceContext,
 } from "./index.ts";
 
@@ -417,4 +418,20 @@ test("a failed OTLP export is reported in the outcome and run-result.v1.json", a
     assert.deepEqual(written.harnessProblems, expected);
     assert.equal(written.artifacts.otelPath, outcome.otelFile);
   });
+});
+
+test("a mid-run problem line that passes the read cap ends at a whole word", () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "auto-sink-cap-"));
+  try {
+    const contextDir = path.join(tempRoot, ".automation-context");
+    fs.mkdirSync(contextDir);
+    const first = "y".repeat(64 * 1024 - 40);
+    fs.writeFileSync(
+      path.join(contextDir, "harness-problems.jsonl"),
+      `${first}\nproxy failed at https://user:${"Ab1".repeat(12)}@host.example/x`,
+    );
+    assert.deepEqual(readMidRunHarnessProblems(tempRoot), [first, "proxy failed at"]);
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
 });

@@ -701,6 +701,44 @@ test("buildTelemetryPayload forwards sanitized judgeProvenance from AUTOMATION_R
   }
 });
 
+test("buildTelemetryPayload applies the shared token rules to the resolved model id", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "stage-payload-model-"));
+  try {
+    const runResultFile = path.join(dir, "run-result.v1.json");
+    const value = "Ab1".repeat(12);
+    const jwt = [`eyJ${value}`, value, value].join(".");
+    for (const [text, expected] of [
+      [`ghs_1234567_${jwt}`, "[REDACTED]"],
+      [jwt, "[REDACTED]"],
+      [["xoxb", value].join("-"), "[REDACTED]"],
+      [["sk", value.slice(0, 8)].join("-"), "[REDACTED]"],
+      [`AIza${value.slice(0, 20)}`, "[REDACTED]"],
+      ...["\n", "\t", "\f", "\v", "\u0085"].map((gap) => [
+        `Bearer${gap}Ab1Ab1Ab`,
+        "Bearer [REDACTED]",
+      ]),
+      ["claude-opus-5-5[1m]", "claude-opus-5-5[1m]"],
+    ]) {
+      fs.writeFileSync(
+        runResultFile,
+        JSON.stringify({
+          judgeProvenance: {
+            catalogSha: "a".repeat(40),
+            resolvedModelId: `model ${text}`,
+            rubricHash: "b".repeat(64),
+          },
+        }),
+      );
+      const { judgeProvenance } = buildTelemetryPayload({
+        AUTOMATION_RUN_RESULT_FILE: runResultFile,
+      });
+      assert.equal(judgeProvenance.resolvedModelId, `model ${expected}`);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("buildTelemetryPayload publishes the harness problem count and never the problem text", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "stage-payload-hp-"));
   try {

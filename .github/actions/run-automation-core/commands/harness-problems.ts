@@ -6,18 +6,30 @@
 import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
 
+import { redactShortAndSensitiveTokens } from "#automation-core/runtime";
+
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readOptionalPayload } from "./payload.ts";
 
 export const MAX_HARNESS_PROBLEMS = 10;
 const MAX_PROBLEM_CHARS = 300;
-const SENSITIVE_PROBLEM_TOKEN_RE =
-  /\b(?:gh[pousr]_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{12,}|sk-[A-Za-z0-9_-]{8,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{20,}|Bearer\s+[A-Za-z0-9._-]{8,})\b/gu;
 
+const INVISIBLE_MARK = "\uFEFF";
+const SPLIT_TOKEN_RE = /\[REDACTED\][^\s@"'\\[]*(?:\uFEFF[^\s@"'\\]+)+/gu;
+
+/**
+ * An invisible character can stand between a word and a token or inside a token, so
+ * this redacts with a mark in its place and again without it, then cuts the line.
+ */
 export function sanitizeHarnessProblemLine(item: string): string {
-  return item
-    .replace(/[\p{Cc}\p{Cf}]/gu, " ")
-    .replace(SENSITIVE_PROBLEM_TOKEN_RE, "[REDACTED]")
+  const marked = item
+    .replace(/[\p{Cf}\p{Variation_Selector}]+/gu, INVISIBLE_MARK)
+    .replace(/\p{Cc}/gu, " ");
+  const joined = redactShortAndSensitiveTokens(marked)
+    .replace(SPLIT_TOKEN_RE, "[REDACTED]")
+    .replaceAll(INVISIBLE_MARK, "");
+  return redactShortAndSensitiveTokens(joined)
+    .replace(/(?<=\w)\[REDACTED\]/gu, " [REDACTED]")
     .replace(/\s+/gu, " ")
     .trim()
     .slice(0, MAX_PROBLEM_CHARS);
