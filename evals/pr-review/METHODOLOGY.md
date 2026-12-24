@@ -55,7 +55,7 @@ That leaves 52: 13 positives and 12 negatives for code, 9 and 9 for security, 2 
 - Many negatives merged only days before 2026-12-24. "No later repair found" says little there, and `whyClean` says so.
 - Some new code positives have a small effect or need knowledge of a platform permission. The catch rate can differ from the old set's without any change of the prompt (our judgment).
 
-**Recheck of old cases.** An agent read six positives that every run had missed: `ci-workflows-949`, `standards-915`, `claude-code-account-rotation-368`, `claude-code-plugins-18986`, `claude-code-plugins-9439` and `claude-code-plugins-10391`. The first five are hard but fair: the checkout holds what a reviewer needs.
+**Recheck of old cases.** An agent read six positives that all three baseline runs had missed: `ci-workflows-949`, `standards-915`, `claude-code-account-rotation-368`, `claude-code-plugins-18986`, `claude-code-plugins-9439` and `claude-code-plugins-10391`. The first five are hard but fair: the checkout holds what a reviewer needs. Three of them can be caught: later runs on the same day found `standards-915` in 2 of 3 repeats ([medium effort](https://github.com/melodic-software/ci-workflows/actions/runs/51625509828), [Fable](https://github.com/melodic-software/ci-workflows/actions/runs/51629792582)), and `claude-code-plugins-18986` in 2 of 3 and `claude-code-plugins-9439` in 1 of 3 ([extra-high effort](https://github.com/melodic-software/ci-workflows/actions/runs/51625520129)).
 
 - `claude-code-plugins-10391` was removed. Its label says that an outsider can make a bot write text for the lane, and nobody had proven that.
 - `claude-code-plugins-18986` now names #18996 as its repair, because #18997 changed only a test.
