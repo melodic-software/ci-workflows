@@ -112,10 +112,6 @@ function resolveCiWorkflowsCommitSha(env) {
   return SHA_RE.test(sha) ? sha : "unknown";
 }
 
-/**
- * Compute deterministic SHA-256 `policy_digest` binding resolved stage config,
- * prompts, JSON schemas, trusted owner threat model, `ci-workflows` SHA, and `merge_base`.
- */
 export function computeReviewPolicyDigest(params) {
   const hash = createHash("sha256");
   const canonical = JSON.stringify({
@@ -126,6 +122,7 @@ export function computeReviewPolicyDigest(params) {
     codeSchema: params.codeSchema ?? "",
     securitySchema: params.securitySchema ?? "",
     ownerThreatModel: params.ownerThreatModel ?? "",
+    policyContext: params.policyContext ?? "",
     ciWorkflowsSha: params.ciWorkflowsSha ?? "",
     mergeBase: params.mergeBase ?? "",
   });
@@ -563,6 +560,7 @@ function readIncrementalInputs(env, context) {
     ownerThreatModel: readFileOrEmpty(
       contextDir ? path.join(contextDir, "owner-threat-model.md") : "",
     ),
+    policyContext: readFileOrEmpty(contextDir ? path.join(contextDir, "policy-context.md") : ""),
     ciWorkflowsSha: resolveCiWorkflowsCommitSha(env),
     mergeBase,
   });
