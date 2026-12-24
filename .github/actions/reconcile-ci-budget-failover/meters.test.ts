@@ -199,13 +199,30 @@ describe("Primary & Overflow Budget Meters", () => {
     );
   });
 
-  test("UbicloudInvoiceMeter parses invoice amounts defensively and skips network when unconfigured", async () => {
+  test("UbicloudInvoiceMeter parses real Ubicloud InvoiceApi contract and skips network when unconfigured", async () => {
+    assert.equal(
+      parseUbicloudInvoiceSpend({
+        status: "current",
+        begin_time: "2026-06-01T00:00:00Z",
+        end_time: "2026-07-01T00:00:00Z",
+        subtotal: 47.5,
+        discount: 0,
+        credit: 2.5,
+        tax: 0,
+        total: 45,
+        charge_currency: "USD",
+        charge_amount_cents: 4500,
+        projected_total: 52.1,
+      }),
+      45,
+    );
+    assert.equal(parseUbicloudInvoiceSpend({ total: "45.25" }), 45.25);
     assert.equal(parseUbicloudInvoiceSpend({ net_amount: 45.25 }), 45.25);
     assert.equal(parseUbicloudInvoiceSpend({ total_amount: "45.50" }), 45.5);
     assert.equal(parseUbicloudInvoiceSpend({ amount: "$48.75" }), 48.75);
-    assert.equal(parseUbicloudInvoiceSpend({ invoice: { total_amount: 19.9 } }), 19.9);
-    assert.throws(() => parseUbicloudInvoiceSpend({ status: "open" }), /missing a valid/u);
-    assert.throws(() => parseUbicloudInvoiceSpend({ total_amount: -5 }), /missing a valid/u);
+    assert.equal(parseUbicloudInvoiceSpend({ invoice: { total: 19.9 } }), 19.9);
+    assert.throws(() => parseUbicloudInvoiceSpend({ status: "current" }), /missing a valid/u);
+    assert.throws(() => parseUbicloudInvoiceSpend({ total: -5 }), /missing a valid/u);
 
     let called = 0;
     const unconfiguredMeter = new UbicloudInvoiceMeter({
@@ -234,9 +251,20 @@ describe("Primary & Overflow Budget Meters", () => {
           url: String(input),
           auth: headers.get("authorization"),
         });
-        return new Response(JSON.stringify({ total_amount: "45.00" }), {
-          status: 200,
-        });
+        return new Response(
+          JSON.stringify({
+            status: "current",
+            subtotal: 47.5,
+            discount: 0,
+            credit: 2.5,
+            tax: 0,
+            total: 45,
+            projected_total: 52,
+          }),
+          {
+            status: 200,
+          },
+        );
       },
     });
     const configuredSnap = await configuredMeter.readOverflowBilling(MID_MONTH_UTC);
@@ -248,7 +276,7 @@ describe("Primary & Overflow Budget Meters", () => {
     });
     assert.deepEqual(configuredCalls, [
       {
-        url: "https://api.ubicloud.test/project/proj-123/invoice/current",
+        url: "https://api.ubicloud.test/project/proj-123/billing/invoice/current",
         auth: "Bearer ubi-secret",
       },
     ]);

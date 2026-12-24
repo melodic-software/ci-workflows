@@ -16,7 +16,7 @@ const ACTIONS_PRODUCT_QUERY = "actions";
 const DEFAULT_UBICLOUD_API_BASE_URL = "https://api.ubicloud.com";
 const UBICLOUD_ADAPTER_ID = "ubicloud-invoice";
 const NUMERIC_CURRENCY_PATTERN = /^\$?\s*(\d+(?:\.\d+)?)$/u;
-const INVOICE_AMOUNT_FIELDS = ["net_amount", "total_amount", "amount"] as const;
+const INVOICE_AMOUNT_FIELDS = ["total", "net_amount", "total_amount", "amount"] as const;
 
 export interface PrimaryBudgetMeter {
   readPrimaryBilling(policy: FailoverPolicy, utcNow: Date): Promise<BillingSnapshot>;
@@ -191,7 +191,7 @@ export class UbicloudInvoiceMeter implements OverflowBudgetMeter {
 
     const fetcher = this.#config.fetchImpl ?? fetch;
     const baseUrl = (this.#config.apiBaseUrl ?? DEFAULT_UBICLOUD_API_BASE_URL).replace(/\/+$/u, "");
-    const url = `${baseUrl}/project/${encodeURIComponent(projectId)}/invoice/current`;
+    const url = `${baseUrl}/project/${encodeURIComponent(projectId)}/billing/invoice/current`;
 
     try {
       const response = await fetcher(url, {
