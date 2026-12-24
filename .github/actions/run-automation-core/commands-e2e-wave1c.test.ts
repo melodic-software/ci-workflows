@@ -735,3 +735,27 @@ test("mutation planning keeps changed files whose diff is large or whose name is
   });
   assert.equal(planned.outputs["valid-mutant-count"], "1");
 });
+
+for (const [problem, range] of Object.entries({
+  "a base commit that is not in the clone": {
+    baseSha: "1".repeat(40),
+    headSha: "HEAD",
+  },
+  "a first commit without a parent": {},
+})) {
+  test(`the mutation plan fails on ${problem} instead of reporting no changed files`, async (t) => {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), "mutation-no-range-"));
+    t.after(() => rmSync(tmpDir, { recursive: true, force: true }));
+    const { commitAll } = createRepo(tmpDir, ".empty-gitconfig");
+    writeFileSync(path.join(tmpDir, "a.mjs"), "export const a = 1;\n");
+    commitAll("first");
+    await assert.rejects(
+      executeCommandAsync({
+        command: "resolve-mutation-config",
+        workspaceDir: tmpDir,
+        payload: range,
+      }),
+      /Command failed: git .* diff --name-only/u,
+    );
+  });
+}

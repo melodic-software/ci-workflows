@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
@@ -16,6 +17,7 @@ from runtime import BumpError, parse_version
 from sources.base import Release
 
 BRANCH_PREFIX = "version-bump/"
+STANDARDS_REPOSITORY = "melodic-software/standards"
 STANDARDS_DEPENDABOT_POLICY = "components/dependabot-policy/policy.json"
 AUTOMATION_JSON = Path("automation.json")
 SOURCE_CONTROL = Path("docs/conventions/source-control.yaml")
@@ -326,17 +328,21 @@ def standards_cooldown_days(
     checkout: Callable[[], Path] | None = None,
 ) -> dict[str, int]:
     """cooldownDays from the standards dependabot-policy, read only from the standards
-    repository named by automation.json or source-control.yaml (download-standards/named.sh)."""
-    source_control = _read_standards_source()
-    named = runtime.run_raw(
-        ["bash", str(DOWNLOAD_STANDARDS / "named.sh")], input_text=source_control
-    )
-    if named.returncode != 0:
-        raise SystemExit(
-            f"{policy_path} sets no cooldownDays and {named.stderr.strip()}, so no dependabot"
-            " policy is read"
+    repository named by automation.json or source-control.yaml (download-standards/named.sh);
+    a run in the standards repository reads its own files."""
+    if os.environ.get("GITHUB_REPOSITORY") == STANDARDS_REPOSITORY:
+        get_checkout = Path.cwd
+    else:
+        source_control = _read_standards_source()
+        named = runtime.run_raw(
+            ["bash", str(DOWNLOAD_STANDARDS / "named.sh")], input_text=source_control
         )
-    get_checkout = checkout or standards_checkout
+        if named.returncode != 0:
+            raise SystemExit(
+                f"{policy_path} sets no cooldownDays and {named.stderr.strip()}, so no"
+                " dependabot policy is read"
+            )
+        get_checkout = checkout or standards_checkout
     try:
         path = get_checkout() / STANDARDS_DEPENDABOT_POLICY
     except BumpError as exc:

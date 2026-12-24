@@ -33,6 +33,10 @@ inputs:
       pull request from a fork.
     default: '{}'
 
+  install-only:
+    description: When `true`, install zizmor without auditing any file.
+    default: 'false'
+
 outputs:
   zizmor-path:
     description: Path of the installed, checksum-verified zizmor binary.
@@ -42,7 +46,7 @@ outputs:
       How the audit ended, set on failure too: pass, findings (a finding at the threshold or a
       zizmor ignore without a reason), degraded (degraded-fails failed a run without the online
       audits) or error (an input, tool or GitHub API failure; results are not trusted). Empty
-      when zizmor did not install.
+      when zizmor did not install or `install-only` is `true`.
     value: ${{ steps.run.outputs.result }}
 
 runs:
@@ -90,12 +94,13 @@ runs:
         key: ${{ steps.zizmor-cache.outputs.cache-primary-key }}
 
     - name: Ensure Node for options-json
-      if: ${{ inputs.options-json != '' && inputs.options-json != '{}' }}
+      if: ${{ inputs.install-only != 'true' && inputs.options-json != '' && inputs.options-json != '{}' }}
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
     - name: Run zizmor
       id: run
+      if: ${{ inputs.install-only != 'true' }}
       shell: bash
       env:
         ZIZMOR: ${{ runner.temp }}/ci-workflows/bin/zizmor

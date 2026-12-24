@@ -15,7 +15,7 @@ const STEP_ENTRY =
 const NEW_ENTRY_ORDER =
   "a new entry works only once it is on the base branch. For a new or renamed step, first merge its entry together with a step that has that id and a scoped token (`repositories:` or no `owner:`, and `permission-*`), then widen the token in a second change";
 
-function stripComment(line) {
+export function stripComment(line) {
   let inSingle = false;
   let inDouble = false;
   for (let i = 0; i < line.length; i += 1) {
@@ -46,13 +46,13 @@ export function isFullZizmorConfig(configText) {
   return /^ {2}(?:unpinned-uses|dependabot-cooldown):/m.test(configText);
 }
 
-function parseOverlayAllowedRules(overlayText, { strictRules = true } = {}) {
-  const ignoresByRule = new Map();
+export function listOverlayEntries(overlayText, { strictRules = true } = {}) {
+  const listed = [];
   let inRules = false;
   let currentRule = null;
   let inIgnoreList = false;
 
-  for (const rawLine of overlayText.split(/\r?\n/)) {
+  for (const [index, rawLine] of overlayText.split(/\r?\n/).entries()) {
     const line = stripComment(rawLine).trimEnd();
     if (line.trim().length === 0) {
       continue;
@@ -123,9 +123,7 @@ function parseOverlayAllowedRules(overlayText, { strictRules = true } = {}) {
             `overlay.rules.${currentRule}.ignore entry ${JSON.stringify(entry)} is not a workflow file. Fix: write one "- <workflow>.yml" or "- <workflow>.yml:<line>" per line, with ordinary line breaks and nothing else in the entry. Moving the setting to another rule is not a fix.`,
           );
         }
-        const list = ignoresByRule.get(currentRule) ?? [];
-        list.push(entry);
-        ignoresByRule.set(currentRule, list);
+        listed.push({ rule: currentRule, entry, line: index + 1 });
         continue;
       }
 
@@ -133,10 +131,17 @@ function parseOverlayAllowedRules(overlayText, { strictRules = true } = {}) {
     }
   }
 
-  for (const [rule, entries] of ignoresByRule.entries()) {
-    ignoresByRule.set(rule, [...new Set(entries)]);
-  }
-  return ignoresByRule;
+  return listed;
+}
+
+function parseOverlayAllowedRules(overlayText, options) {
+  const ignoresByRule = Map.groupBy(listOverlayEntries(overlayText, options), ({ rule }) => rule);
+  return new Map(
+    [...ignoresByRule].map(([rule, listed]) => [
+      rule,
+      [...new Set(listed.map(({ entry }) => entry))],
+    ]),
+  );
 }
 
 function isOverlaySubset(candidateMap, allowedBaseMap) {

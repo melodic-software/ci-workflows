@@ -1,5 +1,4 @@
-def data: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
-def property: data | gsub(":"; "%3A") | gsub(","; "%2C");
+include "workflow-command" {"search": "../_shared"};
 
 def annotation($level; $rule):
   "::\($level) file=\(.file | property),line=\(.line),col=\(.column),title=\($rule | property)::"

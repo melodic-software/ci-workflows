@@ -213,8 +213,8 @@ jobs:
         with:
           broker-url: ${{ needs.resolve-config.outputs.broker-url }}
           broker-audience: ${{ needs.resolve-config.outputs.broker-audience }}
-          lane: investigation
-          activity: ${{ needs.resolve-config.outputs.command-label == 'needs-research' && 'research' || 'explore' }}
+          lane: research
+          activity: publish-investigation
 
       - name: Publish investigation
         id: publish

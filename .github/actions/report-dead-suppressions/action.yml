@@ -1,0 +1,32 @@
+name: Report Dead Suppressions
+description: >-
+  Keeps one open issue that lists the lint suppressions without an effect, from
+  the outputs of `detect-dead-suppressions`. Opens the issue, comments on it
+  while such suppressions are left, and closes it when none is. The caller's job
+  needs `issues: write`.
+
+inputs:
+  found:
+    description: The `found` output of detect-dead-suppressions.
+    required: true
+  body:
+    description: The `body` output of detect-dead-suppressions.
+    required: true
+  github-token:
+    description: 'Token with `issues: write` on the repository.'
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Open, update or close the issue
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        FOUND: ${{ inputs.found }}
+        BODY: ${{ inputs.body }}
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: >-
+          await require(require("node:path").join(process.env.ACTION_PATH, "report.cjs")).run({ github, context, core });

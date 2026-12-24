@@ -222,6 +222,7 @@ async function assessRevertibleCulprit(attempt, env) {
   });
   rest.actions.listJobsForWorkflowRun = async () => ({ data: { jobs } });
   rest.pulls = { list: async () => ({ data: [] }) };
+  runtime.github.paginate = async (list, params, mapPage) => mapPage(await list(params), () => {});
   rest.issues.listForRepo = async () => ({ data: [] });
   rest.issues.create = async (issue) => {
     issues.push(issue.body);

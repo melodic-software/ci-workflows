@@ -341,7 +341,14 @@ function readRules({ full_name: name, default_branch: branch }, sourceId) {
   ]);
 }
 
-/** Clone the workflow and action files of a public repository, without credentials. */
+function publicRepositories(owner) {
+  return reading(`the public repositories of ${owner}`, () => {
+    const all = api(`orgs/${owner}/repos?type=public&per_page=100`);
+    if (all.length === 0) throw new Error("the list is empty");
+    return all;
+  }).filter((entry) => entry.visibility === "public" && !entry.archived);
+}
+
 function cloneCaller(name, root) {
   return reading(name, () => {
     const directory = mkdtempSync(join(root, "caller-"));
@@ -386,11 +393,7 @@ function listedCaller(repository, actionContracts) {
 
 function readCallers({ repository, standards, actionContracts }) {
   const [owner] = repository.split("/");
-  const listed = reading(`the public repositories of ${owner}`, () => {
-    const all = api(`orgs/${owner}/repos?type=public&per_page=100`);
-    if (all.length === 0) throw new Error("the list is empty");
-    return all;
-  }).filter((entry) => entry.visibility === "public" && !entry.archived);
+  const listed = publicRepositories(owner);
   const source = listed.find((entry) => entry.full_name === repository);
   if (!source) {
     throw new CallerReadError(
@@ -435,7 +438,9 @@ module.exports = Object.freeze({
   CallerReadError,
   DEFINITIONS,
   NEXT_STEP,
+  cloneCaller,
   newBreaks,
+  publicRepositories,
   readCallers,
   readTree,
 });
