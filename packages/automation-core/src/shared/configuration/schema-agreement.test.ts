@@ -129,6 +129,7 @@ const ACCEPTED: Readonly<Record<string, object>> = {
   "conventions configuration": {
     ...VERSION_1,
     conventions: {
+      home: "config",
       standardsRepository: "melodic-software/standards",
       sourceControl: {
         subjectPattern: "^(feat|fix): .+",

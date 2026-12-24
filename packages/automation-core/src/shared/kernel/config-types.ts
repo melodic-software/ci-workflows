@@ -185,6 +185,7 @@ export interface CommentPolicyConventionsConfig {
 }
 
 export interface ConventionsConfig {
+  readonly home?: string | undefined;
   readonly standardsRepository?: string | undefined;
   readonly sourceControl?: SourceControlConventionsConfig | undefined;
   readonly commentPolicy?: CommentPolicyConventionsConfig | undefined;
