@@ -47,7 +47,7 @@ export function composeStagePrompt(git, commit, stage, promptFile) {
   const { sha = "", buffer, problem } = readBranchFile(git, commit, file);
   if (problem) {
     throw new Error(
-      `${file}: ${problem}. Fix: commit it as a plain, non-executable file, or delete it. If it is one already, re-run the job.`,
+      `${file}: ${problem}. Fix: commit it as a plain, non-executable file in plain folders, or delete it. If it is one already, re-run the job.`,
     );
   }
   const { base, sections } = readBundledBase(promptFile);

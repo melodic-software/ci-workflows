@@ -27,6 +27,11 @@ const load = (file) => import(pathToFileURL(path.join(ROOT, file)).href);
 const readYaml = (file) => parseWorkflow(fs.readFileSync(path.join(ROOT, file), "utf8"));
 const stagedName = (stage) => `review-prompt-${stage}.md`;
 
+const LINKED = {
+  "docs/other/code-review.md": EXTEND,
+  "docs/review": (folder) => fs.symlinkSync("other", folder),
+};
+
 function git(cwd, ...args) {
   const settings = ["core.hooksPath=/dev/null", "user.name=t", "user.email=t@example.com"];
   return execFileSync(
@@ -134,12 +139,13 @@ for (const [name, content, problem] of [
   ["a symlink", (file) => fs.symlinkSync("../../README.md", file), /not a regular file/u],
   ["executable", (file) => fs.writeFileSync(file, EXTEND, { mode: 0o755 }), /not a regular file/u],
   ["a folder", (dir) => write(dir, "a.md", EXTEND), /not a regular file/u],
+  ["below a linked folder", null, /its folder docs\/review is not a plain folder/u],
   ["not UTF-8", Buffer.from([0x23, 0x23, 0x20, 0xff]), /not valid UTF-8/u],
   ["for an unknown section", "## fokus\n\nx\n", /section "fokus" does not exist/u],
 ]) {
   test(`an override that is ${name} stops the reviews and never gives the base prompt`, async () => {
     await assert.rejects(
-      stagePrompts(createWorkspace({ main: { [FILE]: content } })),
+      stagePrompts(createWorkspace({ main: content === null ? LINKED : { [FILE]: content } })),
       ({ message }) => {
         assert.match(message, problem);
         assert.match(message, /code-review prompt .* docs\/review\/code-review\.md: .* Fix: /u);
@@ -167,6 +173,8 @@ test("an override that Git cannot list or read has a problem and is not absent",
   const ok = (text) => ({ status: 0, stdout: Buffer.from(text) });
   const failed = { status: 128, stdout: Buffer.alloc(0) };
   const read = (results) => readBranchFile((command) => results[command], "HEAD", FILE);
+  const folderFails = (_command, _commit, _dash, name) => (name === FILE ? ok("") : failed);
+  assert.match(readBranchFile(folderFails, "HEAD", FILE).problem, /^its folder docs is not/u);
   const listed = ok(`100644 blob ${sha}\t${FILE}\n`);
   assert.deepEqual(read({ "ls-tree": ok("") }), {});
   assert.deepEqual(read({ "ls-tree": failed }), { problem: "Git cannot list it" });

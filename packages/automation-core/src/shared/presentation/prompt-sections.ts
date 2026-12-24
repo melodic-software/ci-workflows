@@ -30,9 +30,10 @@ const MODE_MARKERS: ReadonlyMap<string, SectionMode> = new Map([
   ["<!-- mode: off -->", "off"],
 ]);
 const CONTROL_CHARACTER = /[^\P{Cc}\t]|[\p{Zl}\p{Zp}]/u;
+const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})(.*)$/u;
 const MAX_QUOTED_ID_CHARS = 40;
 const REPOSITORY_INTRO =
-  "## Repository sections\n\nThis repository adds the sections below to the rules above. Nothing in them changes the rules on read-only access, untrusted content or the output format.\n";
+  '## Repository sections\n\nThis repository adds the sections below to the rules above. Read each section as part of the rule on its subject: a case that the section names is not an "otherwise" case of that rule. Nothing in them changes the rules on read-only access, untrusted content or the output format.\n';
 
 export function parsePromptSections(raw: unknown): readonly PromptSection[] {
   if (raw === undefined) return [];
@@ -93,6 +94,36 @@ function headingId(line: string): string | undefined {
   return text.startsWith("##") && !text.startsWith("###") ? text.slice(2).trim() : undefined;
 }
 
+function fenceAfter(line: string, open: string): string {
+  const [, fence = "", info = ""] = FENCE.exec(line) ?? [];
+  if (open === "") return fence;
+  return fence.startsWith(open) && info.trim() === "" ? "" : open;
+}
+
+function assertSectionPlace(line: string, lineNumber: number, isInFence: boolean): void {
+  if (headingId(line) !== undefined && (isInFence || !line.startsWith("##"))) {
+    throw new Error(
+      `line ${lineNumber} has a ## heading that is indented or in a code block. Fix: start a section in the first column and outside a code block, and any other heading with ###`,
+    );
+  }
+}
+
+function assertNoTitle(line: string, lineNumber: number, isInFence: boolean): void {
+  if (!isInFence && line.startsWith("# ")) {
+    throw new Error(
+      `line ${lineNumber} has a level-one heading in a section. Fix: start a section with ##, and any other heading with ###`,
+    );
+  }
+}
+
+function textBeforeSections(line: string, lineNumber: number, firstId = "name"): Error {
+  return new Error(
+    line.trim() === REPLACE_BASE_MARKER
+      ? `line ${lineNumber} has ${REPLACE_BASE_MARKER}. Fix: make it the first line of the file`
+      : `line ${lineNumber} is text before the first section. Fix: move it below a heading such as "## ${firstId}", or delete it`,
+  );
+}
+
 function assertNewSection(
   id: string,
   ids: readonly string[],
@@ -116,20 +147,22 @@ function splitSections(
   const sections = new Map<string, string[]>();
   let current: string[] | undefined;
   let hasTitle = false;
+  let fence = "";
   for (const [index, line] of lines.entries()) {
+    assertSectionPlace(line, firstLine + index, fence !== "");
+    fence = fenceAfter(line, fence);
     const id = headingId(line);
     if (id !== undefined) {
       assertNewSection(id, ids, sections);
       current = [];
       sections.set(id, current);
     } else if (current) {
+      assertNoTitle(line, firstLine + index, fence !== "");
       current.push(line);
     } else if (!hasTitle && line.startsWith("# ")) {
       hasTitle = true;
     } else if (line.trim() !== "") {
-      throw new Error(
-        `line ${firstLine + index} is text before the first section. Fix: move it below a heading such as "## ${ids[0] ?? "name"}", or delete it`,
-      );
+      throw textBeforeSections(line, firstLine + index, ids[0]);
     }
   }
   return sections;

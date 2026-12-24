@@ -45,6 +45,16 @@ export function resolveDefaultBranchTip(git, branch, prefetched) {
   return readTip();
 }
 
+function findBrokenFolder(git, commit, filePath) {
+  const names = filePath.split("/").slice(0, -1);
+  return names
+    .map((_, index) => names.slice(0, index + 1).join("/"))
+    .find((folder) => {
+      const listed = git("ls-tree", commit, "--", folder);
+      return listed.status !== 0 || !/^(?:040000 tree |$)/u.test(listed.stdout.toString());
+    });
+}
+
 /**
  * Read one file of a commit: `{ sha, buffer }` for a regular (100644) file, `{}` when
  * the commit does not have it, and `{ problem }` for anything else.
@@ -53,7 +63,12 @@ export function readBranchFile(git, commit, filePath) {
   const listed = git("ls-tree", commit, "--", filePath);
   if (listed.status !== 0) return { problem: "Git cannot list it" };
   const entry = listed.stdout.toString();
-  if (entry === "") return {};
+  if (entry === "") {
+    const folder = findBrokenFolder(git, commit, filePath);
+    return folder
+      ? { problem: `its folder ${folder} is not a plain folder, or Git cannot list it` }
+      : {};
+  }
   const sha = REGULAR_FILE.exec(entry)?.[1];
   if (!sha) return { problem: "it is not a regular file with mode 100644" };
   const blob = git("cat-file", "blob", sha);

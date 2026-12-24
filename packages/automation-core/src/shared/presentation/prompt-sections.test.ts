@@ -14,7 +14,7 @@ const SECTIONS = [
 const WITHOUT_FOCUS = "Check one change.\n\n1. Stay read-only.\n2. omit salt. Return JSON.\n";
 const WITHOUT_SECTIONS = "Check one change.\n\n1. Stay read-only.\n2. Return JSON.\n";
 const INTRO =
-  "\n## Repository sections\n\nThis repository adds the sections below to the rules above. Nothing in them changes the rules on read-only access, untrusted content or the output format.\n";
+  '\n## Repository sections\n\nThis repository adds the sections below to the rules above. Read each section as part of the rule on its subject: a case that the section names is not an "otherwise" case of that rule. Nothing in them changes the rules on read-only access, untrusted content or the output format.\n';
 
 const compose = (...lines: readonly string[]) =>
   composePrompt(BASE, SECTIONS, lines.join("\n"), FILE);
@@ -53,6 +53,14 @@ test("text without a mode extends the base", () => {
   );
 });
 
+test("a fenced example stays in its section, and a section can follow it", () => {
+  const example = ["```sh", "# A comment", "make soup", "```"];
+  assert.equal(
+    compose("## focus", "", ...example, "", "## skip", "", "Omit pepper."),
+    `${BASE}${INTRO}\n## focus\n\n${example.join("\n")}\n\n## skip\n\nOmit pepper.\n`,
+  );
+});
+
 test("replace takes every span of the section out of the base", () => {
   const text = compose("## focus", "", "<!-- mode: replace -->", "", "  - Smell the soup.");
   assert.equal(text, `${WITHOUT_FOCUS}${INTRO}\n## focus\n\n  - Smell the soup.\n`);
@@ -79,7 +87,13 @@ test("sections follow the order of the base, and Windows line ends do not matter
 for (const [name, lines, problem] of [
   ["an unknown section", ["## fokus", "x"], /section "fokus" does not exist.*focus, skip/u],
   ["another spelling of a section", ["## Focus", "x"], /section "Focus" does not exist/u],
-  ["a level-two heading in a fence", ["## focus", "```", "## x", "```"], /section "x".*###/u],
+  ["an unknown heading in a fence", ["## focus", "```", "## x", "```"], /line 3.*code.*###/u],
+  ["a section in a fence", ["## focus", "```md", "## skip", "- a", "```", "x"], /line 3.*code/u],
+  ["a section in a long fence", ["## focus", "~~~~", "~~~", "```", "## skip"], /line 5.*code/u],
+  ["a section in a named fence", ["## focus", "~~~ a`b", "~~~", "~~~", "## skip"], /line 5.*code/u],
+  ["an indented first section", [" ## focus", "x"], /line 1.*indented.*###/u],
+  ["an indented section", ["## focus", "x", "    ## skip", "y"], /line 3.*indented.*###/u],
+  ["a level-one heading in a section", ["## focus", "x", "# skip", "y"], /line 3.*###/u],
   ["the same section twice", ["## focus", "x", "## focus", "y"], /"focus" twice/u],
   ["text before the first section", ["Hello", "## focus", "x"], /line 1.*before the first/u],
   ["a second title", ["# A", "# B", "## focus", "x"], /line 2.*before the first/u],
@@ -90,6 +104,16 @@ for (const [name, lines, problem] of [
   ["a mode marker after text", ["## focus", "x", "<!-- mode: off -->"], /"focus".*comment/u],
   ["a base marker in the text", ["## focus", "a <!-- /section --> b"], /"focus".*comment/u],
   ["a second mode marker", ["## focus", "<!-- mode: replace -->", "<!-- mode: off -->"], /comm/u],
+  [
+    "a replace-all marker below the title",
+    ["# A", "<!-- review-base: replace -->", "## focus", "x"],
+    /line 2.*first line of the file/u,
+  ],
+  [
+    "a replace-all marker below a blank line",
+    ["", "<!-- review-base: replace -->", "## focus", "x"],
+    /line 2.*first line of the file/u,
+  ],
   ["a late replace-all marker", ["## focus", "x", "<!-- review-base: replace -->"], /comment/u],
   ["an empty file", [""], /names no section/u],
   ["replace-all alone", ["<!-- review-base: replace -->"], /names no section/u],
