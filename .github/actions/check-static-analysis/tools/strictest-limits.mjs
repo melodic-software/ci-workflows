@@ -14,13 +14,21 @@ export function parseRatchets(document) {
   return Object.fromEntries(
     Object.entries(tools)
       .filter(([, entry]) => entry && typeof entry === "object")
-      .map(([tool, { maxFindings, mode }]) => [
+      .map(([tool, entry]) => [
         tool,
         {
-          maxFindings: Number.isFinite(maxFindings) ? maxFindings : undefined,
-          mode: normalizeModeValue(mode),
+          maxFindings: Number.isFinite(entry.maxFindings) ? entry.maxFindings : undefined,
+          hasMode: "mode" in entry,
         },
       ]),
+  );
+}
+
+export function rejectRatchetModes(ratchets, configPath) {
+  const tools = Object.keys(ratchets).filter((tool) => ratchets[tool].hasMode);
+  if (tools.length === 0) return;
+  throw new Error(
+    `${configPath}: "mode" is not read here, and it is set for ${tools.join(", ")}. This file holds only maxFindings. Fix: delete "mode" here. If a tool needs a mode of its own, set checks.staticAnalysis.tools.<tool>.mode in automation.json`,
   );
 }
 

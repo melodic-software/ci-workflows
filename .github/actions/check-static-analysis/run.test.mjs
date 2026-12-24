@@ -56,13 +56,12 @@ function createGitFixture(files) {
   return { dir, gitEnv };
 }
 
-test("check-static-analysis skips unconfigured/non-matching repos and honors ratchet config mode overrides", () => {
+test("check-static-analysis skips unconfigured/non-matching repos and honors a tool's mode in automation.json", () => {
   const { dir } = createGitFixture({
     "package.json": JSON.stringify({ name: "unconfigured", type: "module" }),
     "src/app.mjs": "export const ok = 1;\n",
-    ".github/static-analysis-ratchets.json": JSON.stringify({
-      schemaVersion: 1,
-      tools: { ruff: { mode: "advisory" } },
+    "automation.json": JSON.stringify({
+      checks: { staticAnalysis: { tools: { ruff: { mode: "advisory" } } } },
     }),
   });
   try {

@@ -20,6 +20,7 @@ exit 1
 `;
 
 const ratchets = (tools) => JSON.stringify({ tools });
+const AUTOMATION = "automation.json";
 const automation = (mode) =>
   JSON.stringify({
     checks: { staticAnalysis: { tools: { yamllint: { mode } } } },
@@ -113,16 +114,45 @@ test("the stricter mode of the base branch and the change wins", (t) => {
     ["advisory", "enforcing", "enforcing"],
     ["auto", "advisory", "auto"],
   ]) {
-    const { dir, check } = repoWithOneOldFinding(t, ratchets({ yamllint: { mode: base } }));
-    writeFiles(dir, { [RATCHETS]: ratchets({ yamllint: { mode: head } }) });
+    const { dir, check } = repoWithOneOldFinding(t, undefined, {
+      [AUTOMATION]: automation(base),
+    });
+    writeFiles(dir, { [AUTOMATION]: automation(head) });
     assert.equal(check().mode, expected);
   }
 });
 
+test("a mode in the ratchet file fails, and moving it to automation.json clears the check", (t) => {
+  const { dir, stepLog } = repoWithOneOldFinding(t, ratchets({ yamllint: { maxFindings: 1 } }));
+  writeFiles(dir, { [RATCHETS]: ratchets({ yamllint: { maxFindings: 1, mode: "auto" } }) });
+  const failed = stepLog();
+  assert.equal(failed.status, 1);
+  assert.match(
+    failed.stderr,
+    /static-analysis-ratchets\.json: "mode" is not read here, and it is set for yamllint\..*Fix: delete "mode" here\..*tools\.<tool>\.mode in automation\.json/u,
+  );
+  assert.match(failed.stderr, /Not a fix: /u);
+  writeFiles(dir, {
+    [RATCHETS]: ratchets({ yamllint: { maxFindings: 1 } }),
+    [AUTOMATION]: automation("auto"),
+  });
+  assert.equal(stepLog().status, 0);
+});
+
+test("a change can delete a mode that the ratchet file has on the base branch, and the ceiling there still applies", (t) => {
+  const { dir, check } = repoWithOneOldFinding(
+    t,
+    ratchets({ yamllint: { maxFindings: 0, mode: "advisory" } }),
+  );
+  writeFiles(dir, { [RATCHETS]: ratchets({ yamllint: { maxFindings: 5 } }) });
+  const result = check();
+  assert.equal(result.mode, "auto");
+  assert.match(result.report.summary, /\(ceiling 0\)/u);
+});
+
 test("a mode that only the change sets can't loosen the caller's mode", (t) => {
   for (const [file, content] of [
-    [RATCHETS, ratchets({ yamllint: { mode: "advisory" } })],
-    ["automation.json", automation("advisory")],
+    [AUTOMATION, automation("advisory")],
     [".github/automation.json", automation("advisory")],
   ]) {
     const { dir, check, commit } = repoWithOneOldFinding(t);
@@ -140,8 +170,10 @@ test("a mode that only the change sets can't loosen the caller's mode", (t) => {
 });
 
 test("a change that removes a looser mode is judged by the caller's mode at once", (t) => {
-  const { dir, check } = repoWithOneOldFinding(t, ratchets({ yamllint: { mode: "advisory" } }));
-  fs.rmSync(path.join(dir, RATCHETS));
+  const { dir, check } = repoWithOneOldFinding(t, undefined, {
+    [AUTOMATION]: automation("advisory"),
+  });
+  fs.rmSync(path.join(dir, AUTOMATION));
   const result = check("main", { mode: "enforcing" });
   assert.equal(result.mode, "enforcing");
   assert.deepEqual(result.keptFromBase, []);
@@ -195,12 +227,13 @@ test("a change can repair a base branch file that is not valid JSON", (t) => {
 test("the log names a kept limit only when that limit decides the result", (t) => {
   const { dir, stepLog } = repoWithOneOldFinding(
     t,
-    ratchets({
-      yamllint: { maxFindings: 1, mode: "enforcing" },
-      biome: { maxFindings: 0 },
-    }),
+    ratchets({ yamllint: { maxFindings: 1 }, biome: { maxFindings: 0 } }),
+    { [AUTOMATION]: automation("enforcing") },
   );
-  writeFiles(dir, { [RATCHETS]: ratchets({ yamllint: { maxFindings: 5 } }) });
+  writeFiles(dir, {
+    [AUTOMATION]: "{}",
+    [RATCHETS]: ratchets({ yamllint: { maxFindings: 5 } }),
+  });
   const notices = (options) =>
     stepLog(options)
       .stderr.split("\n")

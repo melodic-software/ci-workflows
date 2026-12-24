@@ -15,11 +15,8 @@ import {
   FILE_SCOPED_STATIC_ANALYSIS_TOOLS,
   requireStaticAnalysisExclusions,
 } from "#automation-core/config";
-import {
-  mergeActionOptions,
-  parseOptionsObject,
-} from "../../scripts/merge-action-options.mts";
 
+import { mergeActionOptions, parseOptionsObject } from "../../scripts/merge-action-options.mts";
 import { checkAstGrep } from "./tools/ast-grep.mjs";
 import { checkBiome } from "./tools/biome.mjs";
 import {
@@ -36,6 +33,7 @@ import {
   normalizeModeValue,
   parseRatchets,
   readBaseAndHead,
+  rejectRatchetModes,
   strictestLimits,
 } from "./tools/strictest-limits.mjs";
 import { checkTombi } from "./tools/tombi.mjs";
@@ -64,11 +62,7 @@ const TOOL_RUNNERS = new Map([
 function extractAutomationToolsMap(checks) {
   /** @type {Record<string, { readonly enabled?: boolean; readonly mode?: "auto" | "enforcing" | "advisory"; readonly includePlugins?: boolean }>} */
   const tools = {};
-  if (
-    checks.tools &&
-    typeof checks.tools === "object" &&
-    !Array.isArray(checks.tools)
-  ) {
+  if (checks.tools && typeof checks.tools === "object" && !Array.isArray(checks.tools)) {
     for (const [tool, flag] of Object.entries(checks.tools)) {
       if (typeof flag === "boolean") tools[tool] = { enabled: flag };
     }
@@ -92,9 +86,7 @@ function extractAutomationToolsMap(checks) {
 }
 
 function automationConfigPaths(configPath) {
-  return configPath
-    ? [configPath]
-    : ["automation.json", ".github/automation.json"];
+  return configPath ? [configPath] : ["automation.json", ".github/automation.json"];
 }
 
 function parseAutomationConfig(document) {
@@ -111,20 +103,15 @@ function loadAutomationStaticAnalysisConfig(rootDir, configPath) {
   const file = automationConfigPaths(configPath)
     .map((candidate) => path.resolve(rootDir, candidate))
     .find((candidate) => fs.existsSync(candidate));
-  return parseAutomationConfig(
-    file && JSON.parse(fs.readFileSync(file, "utf8")),
-  );
+  return parseAutomationConfig(file && JSON.parse(fs.readFileSync(file, "utf8")));
 }
 
 function readLimitSources(rootDir, opts, snapshot) {
   const read = (file, parse) =>
-    readBaseAndHead(rootDir, file, snapshot, parse, (line) =>
-      process.stderr.write(`${line}\n`),
-    );
-  const ratchets = read(
-    opts.ratchetConfig || ".github/static-analysis-ratchets.json",
-    parseRatchets,
-  );
+    readBaseAndHead(rootDir, file, snapshot, parse, (line) => process.stderr.write(`${line}\n`));
+  const ratchetConfig = opts.ratchetConfig || ".github/static-analysis-ratchets.json";
+  const ratchets = read(ratchetConfig, parseRatchets);
+  rejectRatchetModes(ratchets.head ?? {}, ratchetConfig);
   const automation = automationConfigPaths(opts.configPath).map((file) =>
     read(file, parseAutomationConfig),
   );
@@ -143,9 +130,7 @@ function parseDetectResults(raw) {
   if (typeof raw === "object") return raw;
   try {
     const parsed = JSON.parse(String(raw));
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? parsed
-      : {};
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
   } catch {
     return {};
   }
@@ -154,9 +139,7 @@ function parseDetectResults(raw) {
 /** @param {string | undefined} raw @returns {"enforcing" | "advisory" | undefined} */
 function normalizeExplicitMode(raw) {
   const trimmed = String(raw || "").trim();
-  return trimmed === "enforcing" || trimmed === "advisory"
-    ? trimmed
-    : undefined;
+  return trimmed === "enforcing" || trimmed === "advisory" ? trimmed : undefined;
 }
 
 function readRawToolsArgument(argv, env) {
@@ -232,12 +215,8 @@ function parseExplicitOptionsKeys(env) {
 }
 
 function readExclusions(tool, env) {
-  const raw = (
-    env[`STATIC_ANALYSIS_EXCLUDE_${envKeyForTool(tool)}`] ?? ""
-  ).trim();
-  return raw === ""
-    ? []
-    : requireStaticAnalysisExclusions(JSON.parse(raw), `${tool}-exclude`);
+  const raw = (env[`STATIC_ANALYSIS_EXCLUDE_${envKeyForTool(tool)}`] ?? "").trim();
+  return raw === "" ? [] : requireStaticAnalysisExclusions(JSON.parse(raw), `${tool}-exclude`);
 }
 
 const isSwitchedOff = ({ enabled = true } = {}) => !enabled;
@@ -251,9 +230,7 @@ function executeBatchTool(tool, shared) {
   if (!runner) throw new Error(`unsupported tool "${tool}"`);
   const autoToolCfg = shared.automationCfg.tools[tool] ?? {};
   const explicitOptionMode = shared.explicitKeys.has(`${tool}-mode`)
-    ? normalizeModeValue(
-        shared.env[`STATIC_ANALYSIS_MODE_${envKeyForTool(tool)}`],
-      )
+    ? normalizeModeValue(shared.env[`STATIC_ANALYSIS_MODE_${envKeyForTool(tool)}`])
     : undefined;
   const limitsFrom = ({ automation, ratchets }) => ({
     maxFindings: ratchets[tool]?.maxFindings,
@@ -261,7 +238,6 @@ function executeBatchTool(tool, shared) {
       normalizeExplicitMode(shared.opts.modesByTool?.[tool]) ??
       explicitOptionMode ??
       automation.tools[tool]?.mode ??
-      ratchets[tool]?.mode ??
       normalizeExplicitMode(shared.opts.mode) ??
       automation.mode ??
       "auto",
@@ -272,12 +248,9 @@ function executeBatchTool(tool, shared) {
     limitsFrom(shared.limitSources.head),
   );
   const explicitIncludePlugins =
-    shared.explicitKeys.has("biome-include-plugins") ||
-    shared.explicitKeys.has("include-plugins");
+    shared.explicitKeys.has("biome-include-plugins") || shared.explicitKeys.has("include-plugins");
   const includePlugins =
-    tool === "biome" &&
-    !explicitIncludePlugins &&
-    typeof autoToolCfg.includePlugins === "boolean"
+    tool === "biome" && !explicitIncludePlugins && typeof autoToolCfg.includePlugins === "boolean"
       ? shared.includePlugins && autoToolCfg.includePlugins
       : shared.includePlugins;
   try {
@@ -286,8 +259,7 @@ function executeBatchTool(tool, shared) {
       ...exclusions,
       ...(automation.tools[tool]?.exclude ?? []).filter(
         (entry) =>
-          typeof entry?.glob === "string" &&
-          !exclusions.some(({ glob }) => glob === entry.glob),
+          typeof entry?.glob === "string" && !exclusions.some(({ glob }) => glob === entry.glob),
       ),
     ];
     const result = runner({
@@ -325,10 +297,7 @@ function executeBatchTool(tool, shared) {
 export function resolveActiveStaticAnalysisTools(requestedTools, opts = {}) {
   const rootDir = path.resolve(opts.rootDir || process.cwd());
   const env = opts.env || process.env;
-  const automationCfg = loadAutomationStaticAnalysisConfig(
-    rootDir,
-    opts.configPath,
-  );
+  const automationCfg = loadAutomationStaticAnalysisConfig(rootDir, opts.configPath);
   const detectResults = parseDetectResults(opts.detectResults);
   const explicitKeys = parseExplicitOptionsKeys(env);
   return requestedTools.filter((tool) => {
@@ -352,24 +321,17 @@ export function resolveActiveStaticAnalysisTools(requestedTools, opts = {}) {
 export function runStaticAnalysisBatch(opts) {
   const rootDir = path.resolve(opts.rootDir || process.cwd());
   const env = opts.env || process.env;
-  const automationCfg = loadAutomationStaticAnalysisConfig(
-    rootDir,
-    opts.configPath,
-  );
+  const automationCfg = loadAutomationStaticAnalysisConfig(rootDir, opts.configPath);
   const enabledTools = resolveActiveStaticAnalysisTools(opts.tools, {
     rootDir,
     configPath: opts.configPath,
     detectResults: opts.detectResults,
     env,
   });
-  const snapshot =
-    enabledTools.length > 0
-      ? createRepoSnapshot(rootDir, opts.baseRef || "")
-      : null;
+  const snapshot = enabledTools.length > 0 ? createRepoSnapshot(rootDir, opts.baseRef || "") : null;
   const limitSources = snapshot && readLimitSources(rootDir, opts, snapshot);
   const standardsDir = (opts.standardsDir || "").trim();
-  const includePlugins =
-    typeof opts.includePlugins !== "boolean" || opts.includePlugins;
+  const includePlugins = typeof opts.includePlugins !== "boolean" || opts.includePlugins;
   const explicitKeys = parseExplicitOptionsKeys(env);
 
   /** @type {Record<string, any>} */
@@ -441,11 +403,7 @@ function writeKeptLimits(tool, { ok, keptFromBase = [] }, baseRef) {
 
 function writeToolBatchSummary(tool, result) {
   if (process.env.GITHUB_STEP_SUMMARY && result.summaryMarkdown) {
-    fs.appendFileSync(
-      process.env.GITHUB_STEP_SUMMARY,
-      `${result.summaryMarkdown}\n`,
-      "utf8",
-    );
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${result.summaryMarkdown}\n`, "utf8");
   }
   if (result.errorMessage) {
     process.stderr.write(`[error] ${tool}: ${result.errorMessage}\n`);
@@ -457,18 +415,14 @@ function writeToolBatchSummary(tool, result) {
   }
   for (const item of result.blockingFindings) {
     const loc = item.line ? `:${String(item.line)}` : "";
-    process.stderr.write(
-      `[error] ${item.file}${loc}: [${item.code}] ${item.message}\n`,
-    );
+    process.stderr.write(`[error] ${item.file}${loc}: [${item.code}] ${item.message}\n`);
   }
   for (const line of result.remedy) {
     process.stderr.write(`${tool}: ${line}\n`);
   }
   for (const item of result.advisoryFindings.slice(0, MAX_ADVISORY_LINES)) {
     const loc = item.line ? `:${String(item.line)}` : "";
-    process.stdout.write(
-      `[advisory] ${item.file}${loc}: [${item.code}] ${item.message}\n`,
-    );
+    process.stdout.write(`[advisory] ${item.file}${loc}: [${item.code}] ${item.message}\n`);
   }
   const hiddenAdvisories = result.advisoryFindings.length - MAX_ADVISORY_LINES;
   if (hiddenAdvisories > 0) {
@@ -477,9 +431,7 @@ function writeToolBatchSummary(tool, result) {
     );
   }
   const skipped = result.skipped ? "skipped: " : "";
-  process.stdout.write(
-    `${tool} (${result.mode}): ${skipped}${result.report.summary}.\n`,
-  );
+  process.stdout.write(`${tool} (${result.mode}): ${skipped}${result.report.summary}.\n`);
 }
 
 function writeBatchSummaries(batch) {
@@ -632,9 +584,7 @@ function runBatchOrExit(opts) {
     return runStaticAnalysisBatch(opts);
   } catch (error) {
     const lines = [`[error] ${error.message}`, ...COULD_NOT_COMPARE];
-    process.stderr.write(
-      lines.map((line) => `check-static-analysis: ${line}\n`).join(""),
-    );
+    process.stderr.write(lines.map((line) => `check-static-analysis: ${line}\n`).join(""));
     return process.exit(1);
   }
 }
@@ -673,9 +623,7 @@ function main() {
   /** @type {Record<string, "enforcing" | "advisory">} */
   const modesByTool = {};
   for (const tool of activeTools) {
-    const explicit = normalizeExplicitMode(
-      env[`STATIC_ANALYSIS_MODE_${envKeyForTool(tool)}`],
-    );
+    const explicit = normalizeExplicitMode(env[`STATIC_ANALYSIS_MODE_${envKeyForTool(tool)}`]);
     if (explicit) modesByTool[tool] = explicit;
   }
 
@@ -690,8 +638,7 @@ function main() {
     baseRef: env.BASE_REF || "",
     standardsDir: env.STANDARDS_DIR || "",
     includePlugins: env.INCLUDE_PLUGINS !== "false",
-    ratchetConfig:
-      env.RATCHET_CONFIG || ".github/static-analysis-ratchets.json",
+    ratchetConfig: env.RATCHET_CONFIG || ".github/static-analysis-ratchets.json",
     isolateErrors: true,
   });
 
@@ -700,9 +647,6 @@ function main() {
   if (!batch.ok) process.exit(1);
 }
 
-if (
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-) {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main();
 }
