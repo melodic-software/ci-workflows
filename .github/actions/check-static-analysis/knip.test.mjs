@@ -51,7 +51,6 @@ const KNIP_FIXTURE = {
   "src/index.mjs": 'import { used } from "./lib.mjs";\nexport const out = used;\n',
 };
 
-/** Apply `change` to a committed knip fixture, stage it, and run knip against `HEAD`. */
 function knipAfter(files, change) {
   const { dir, gitEnv } = initFixtureRepo(files);
   try {

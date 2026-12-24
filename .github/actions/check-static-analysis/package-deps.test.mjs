@@ -10,7 +10,6 @@ import { lockfileProblem, manifestProblem } from "./tools/package-policy.mjs";
 
 const INTEGRITY = `sha512-${"A".repeat(86)}==`;
 
-/** @param {Record<string, string>} files */
 function tree(files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-pkgs-"));
   for (const [rel, content] of Object.entries(files)) {
@@ -20,10 +19,6 @@ function tree(files) {
   return dir;
 }
 
-/**
- * A git repository whose one commit (`HEAD`, the base) holds `files`.
- * @param {Record<string, string>} files
- */
 function baseRepo(files) {
   const dir = tree(files);
   const emptyConfig = path.join(dir, ".git-empty-config");
@@ -46,7 +41,6 @@ function baseRepo(files) {
 const ALL_ALLOW = ["allow-git", "allow-remote", "allow-file", "allow-directory"];
 const DEFAULT_BASE = { ref: "HEAD", branch: "main", defaultBranch: "main" };
 
-/** @param {string} name */
 const emptyLock = (name) =>
   JSON.stringify({ name, lockfileVersion: 3, packages: { "": { name } } });
 
@@ -387,14 +381,6 @@ test("installTouchedPackageDependencies installs only from base-branch manifests
   }
 });
 
-/**
- * A base repository with one dependency-free package per name in `pkgs`, each with a
- * changed `a.ts`, and a stand-in `npm` on PATH that knows the `known` allow settings
- * (`null`: its `config` call fails), logs each `config` call and records the arguments of
- * each `ci` call.
- * @param {readonly string[]} pkgs
- * @param {readonly string[] | null} known
- */
 function stubNpmRepo(pkgs, known) {
   const dir = baseRepo(
     Object.fromEntries(
@@ -567,7 +553,6 @@ test("installTouchedPackageDependencies shares a two-minute budget across packag
     "pkg/package-lock.json": "{}",
     "pkg/a.ts": "",
   });
-  /** @param {readonly number[]} times successive clock readings */
   const run = (times) => {
     const clock = [...times];
     const lines = [];

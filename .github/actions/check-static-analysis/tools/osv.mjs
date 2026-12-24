@@ -1,7 +1,3 @@
-/**
- * OSV-Scanner static-analysis adapter for `check-static-analysis`.
- */
-
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -18,12 +14,6 @@ import { resolvePinnedTool } from "./pinned-tool.mjs";
 
 export const OSV_SCANNER = { binary: "osv-scanner", version: osvPin.version };
 
-/**
- * Resolve the pinned `osv-scanner` from PATH, or its checksum+SLSA-verified download, once per run.
- * @param {string} actionDir
- * @param {NodeJS.ProcessEnv} env
- * @returns {string}
- */
 function resolveOsvBinary(actionDir, env) {
   const [command] = resolvePinnedTool(OSV_SCANNER, env, () => [
     execFileSync("bash", [path.join(actionDir, "install-osv.sh")], {
@@ -53,12 +43,6 @@ function assertAllReadable(unreadable) {
   );
 }
 
-/**
- * Execute `osv-scanner scan source --format=json` using the resolved binary.
- * @param {string} cwd
- * @param {NodeJS.ProcessEnv} env
- * @param {string} binary
- */
 function runOsvScanner(cwd, env, binary) {
   const outFile = path.join(
     os.tmpdir(),
@@ -87,19 +71,6 @@ function runOsvScanner(cwd, env, binary) {
   }
 }
 
-/**
- * Scan the base revision with OSV-Scanner for `diffBaseRef` when in `auto` mode.
- * Skips staging and scanning when `changedLocks` is empty or no changed lockfile
- * exists on the base revision.
- * @param {{
- *   readonly rootDir: string;
- *   readonly env: NodeJS.ProcessEnv;
- *   readonly osvBinary: string;
- *   readonly snapshot: Record<string, any>;
- *   readonly diffBaseRef: string;
- *   readonly changedLocks: readonly string[] | undefined;
- * }} params
- */
 function scanBaseOsv({ rootDir, env, osvBinary, snapshot, diffBaseRef, changedLocks }) {
   const nothingScanned = { findings: [], unreadable: [] };
   if (changedLocks !== undefined && changedLocks.length === 0) return nothingScanned;
@@ -166,10 +137,6 @@ function judgeLockfiles(ctx, osvBinary) {
 
 const OSV_CONFIG_PATTERN = /(?:^|\/)(?:osv-scanner\.toml|\.gitignore)$/u;
 
-/**
- * Run OSV-Scanner check against `ctx.rootDir` using the shared repository snapshot.
- * @param {Record<string, any>} ctx
- */
 export function checkOsvScanner(ctx) {
   const { env, mode, snapshot, actionDir } = ctx;
   const lockfiles = snapshot.repoFiles.filter((p) => LOCKFILE_PATTERN.test(p));

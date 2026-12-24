@@ -1,7 +1,3 @@
-/**
- * Go `golangci-lint` complexity and quality adapter for `check-static-analysis`.
- */
-
 import fs from "node:fs";
 import path from "node:path";
 
@@ -22,14 +18,6 @@ export const GOLANGCI_LINT = {
   version: readActionVersion("install-golangci-lint"),
 };
 
-/**
- * Resolve `golangci-lint` config precedence: the complexity preset of the standards checkout, repo
- * root `.golangci.yml`, or standards root `.golangci.yml`. A preset inside `rootDir` is ignored, so
- * a pull request cannot replace the one that judges it.
- * @param {string} rootDir
- * @param {string} standardsDir
- * @returns {string}
- */
 export function resolveGolangciConfig(rootDir, standardsDir) {
   const candidates = [
     standardsDir
@@ -42,11 +30,6 @@ export function resolveGolangciConfig(rootDir, standardsDir) {
   return candidates.find((p) => fs.existsSync(p)) ?? "";
 }
 
-/**
- * Resolve the pinned `golangci-lint` binary from PATH or cached RUNNER_TEMP tool bins.
- * @param {NodeJS.ProcessEnv} env
- * @returns {string}
- */
 function resolveGolangciBinary(env) {
   const [command] = resolvePinnedTool(GOLANGCI_LINT, env, () => {
     if (!env.RUNNER_TEMP) return undefined;
@@ -175,10 +158,6 @@ function scanBaseModules(ctx, { findings, moduleDirs, scannedDirs, scan, selectB
   );
 }
 
-/**
- * Run `golangci` complexity & quality ratchet check across Go modules in `ctx.rootDir`.
- * @param {Record<string, any>} ctx
- */
 export function checkGolangci(ctx) {
   const { rootDir, env, mode, maxFindings, snapshot, standardsDir } = ctx;
   const moduleDirs = listModuleDirs(snapshot.repoFiles);

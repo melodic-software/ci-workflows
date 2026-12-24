@@ -1,7 +1,3 @@
-/**
- * yamllint YAML static-analysis adapter for `check-static-analysis`.
- */
-
 import { parseYamllintParsableFindings } from "#automation-core/checks";
 
 import { runFileScopedRatchet } from "./file-scoped.mjs";
@@ -13,13 +9,6 @@ import { requireStandardsConfig } from "./standards-config.mjs";
 const PINNED_YAMLLINT_VERSION = "1.38.0";
 export const YAMLLINT = { binary: "yamllint", version: PINNED_YAMLLINT_VERSION };
 
-/**
- * Execute `yamllint -f parsable` over `targets` in `cwd`.
- * @param {string} cwd
- * @param {readonly string[]} targets
- * @param {string} standardsDir
- * @param {NodeJS.ProcessEnv} env
- */
 function runYamllint(cwd, targets, standardsDir, env) {
   if (targets.length === 0) return [];
   const cmd = resolveUvTool(YAMLLINT, env);
@@ -34,10 +23,6 @@ function runYamllint(cwd, targets, standardsDir, env) {
   });
 }
 
-/**
- * Run yamllint ratchet check against `ctx.rootDir`.
- * @param {Record<string, any>} ctx
- */
 export function checkYamllint(ctx) {
   const { rootDir, env, mode, maxFindings, snapshot, standardsDir } = ctx;
   return runFileScopedRatchet({

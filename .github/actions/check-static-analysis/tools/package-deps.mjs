@@ -1,14 +1,3 @@
-/**
- * Install the npm dependencies that `biome` (the packages a diff touches) and `knip` (the
- * root package) resolve. Each install takes the package's `package.json` and
- * `package-lock.json` from the base branch, and for `biome` only when the checkout's
- * copies match them byte for byte, so a change to either file keeps that package on the
- * uninstalled path. The install runs outside the
- * checkout with lifecycle scripts off, no checkout `.npmrc` and a private cache, and only
- * when every locked package comes from the public npm registry with a sha512 integrity
- * hash. The installed `node_modules` is linked into the package directory.
- */
-
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -27,13 +16,6 @@ const ALLOW_SETTINGS = ["allow-git", "allow-remote", "allow-file", "allow-direct
 const INSTALL_BUDGET_MS = 120_000;
 const BUDGET_USED_UP = "the dependency install time budget is used up";
 
-/**
- * Directories of the npm packages (nearest `package.json` with a `package-lock.json`)
- * that contain `changedFiles`, relative to `rootDir`, sorted.
- * @param {string} rootDir
- * @param {readonly string[]} changedFiles
- * @returns {string[]}
- */
 export function touchedNpmPackages(rootDir, changedFiles) {
   const packages = new Set();
   for (const file of changedFiles) {
@@ -51,14 +33,6 @@ export function touchedNpmPackages(rootDir, changedFiles) {
   return [...packages].sort((one, other) => (one < other ? -1 : 1));
 }
 
-/**
- * The settings in {@link ALLOW_SETTINGS} that this npm knows (it reports an unknown one as
- * `undefined`), or `null` when the probe itself fails.
- * @param {string} cwd
- * @param {NodeJS.ProcessEnv} env
- * @param {number} timeoutMs
- * @returns {string[] | null}
- */
 function knownAllowSettings(cwd, env, timeoutMs) {
   const res = spawnSync("npm", ["config", "get", "--workspaces=false", ...ALLOW_SETTINGS], {
     cwd,
@@ -79,13 +53,6 @@ function knownAllowSettings(cwd, env, timeoutMs) {
   });
 }
 
-/**
- * Point npm at a cache under the job's temp directory, so nothing an install fetches lands
- * in a cache that later jobs or runs on the same runner share, and drop any job-set
- * `allow-*` setting so the probe sees npm's own defaults.
- * @param {NodeJS.ProcessEnv} env
- * @param {string} cacheDir
- */
 function privateCacheEnv(env, cacheDir) {
   const out = { ...env };
   for (const key of Object.keys(out)) {
@@ -95,27 +62,10 @@ function privateCacheEnv(env, cacheDir) {
   return out;
 }
 
-/** @param {string} file */
 function isRegularFile(file) {
   return fs.lstatSync(file, { throwIfNoEntry: false })?.isFile() === true;
 }
 
-/**
- * @typedef {{ readonly reason: string; readonly link?: string }} InstallOutcome
- *   `reason` is `""` on success
- * @typedef {{ readonly deadline: number; readonly now: () => number; readonly isRootInstall: boolean; allow?: string[] | null }} InstallRun
- *   shared by the packages of one run; `allow` is probed once, on first use
- */
-
-/**
- * Install one package's locked dependencies outside the checkout and link them in.
- * @param {string} rootDir
- * @param {string} baseRef
- * @param {string} pkg
- * @param {NodeJS.ProcessEnv} env
- * @param {InstallRun} run
- * @returns {InstallOutcome}
- */
 function installPackage(rootDir, baseRef, pkg, env, run) {
   try {
     return stageAndLink(rootDir, baseRef, pkg, env, run);
@@ -124,14 +74,6 @@ function installPackage(rootDir, baseRef, pkg, env, run) {
   }
 }
 
-/**
- * @param {string} rootDir
- * @param {string} baseRef
- * @param {string} pkg
- * @param {NodeJS.ProcessEnv} env
- * @param {InstallRun} run
- * @returns {InstallOutcome}
- */
 function stageAndLink(rootDir, baseRef, pkg, env, run) {
   const pkgDir = path.join(rootDir, pkg);
   if (fs.realpathSync(pkgDir) !== path.join(fs.realpathSync(rootDir), pkg)) {
@@ -139,7 +81,6 @@ function stageAndLink(rootDir, baseRef, pkg, env, run) {
   }
   const linkPath = path.join(pkgDir, "node_modules");
   if (fs.existsSync(linkPath)) return { reason: "" };
-  /** @type {string[]} */
   const texts = [];
   for (const name of ["package.json", "package-lock.json"]) {
     const base = baseFile(rootDir, baseRef, path.posix.join(pkg, name));
@@ -235,31 +176,10 @@ function describeChangedPackages(modulesDir, baseLockText, pkgDir) {
   }
 }
 
-/**
- * Remove the `node_modules` links an install created, so they do not outlive the scan.
- * @param {readonly string[]} links
- */
 export function removeDependencyLinks(links) {
   for (const link of links) fs.rmSync(link, { force: true });
 }
 
-/**
- * Install the dependencies of every npm package containing a changed JS/TS file, within a
- * shared time budget, from that package's manifest and lockfile on the base ref. Nothing
- * is installed unless the base branch is the repository's default branch. Changed files
- * that no longer exist select nothing. A package that cannot be installed is reported and
- * left as it was, so its imports stay unresolved exactly as without this step. Pass the
- * returned `links` to {@link removeDependencyLinks} once the scans are done.
- * @param {string} rootDir
- * @param {{ readonly ref: string; readonly branch: string; readonly defaultBranch: string }} base
- *   the resolved base ref the files are read from, the base branch name it was resolved
- *   from, and the repository's default branch from the event context
- * @param {readonly string[]} changedFiles
- * @param {NodeJS.ProcessEnv} env
- * @param {{ readonly log?: (line: string) => void; readonly now?: () => number }} [options]
- * @returns {{ installed: string[]; links: string[] }} the packages whose dependencies are
- *   now installed, and the links created for them
- */
 export function installTouchedPackageDependencies(rootDir, base, changedFiles, env, options = {}) {
   const present = changedFiles.filter((p) => fs.existsSync(path.join(rootDir, p)));
   return installPackages(rootDir, base, touchedNpmPackages(rootDir, present), env, {
@@ -295,14 +215,10 @@ function installPackages(rootDir, base, packages, env, options) {
   }
   const baseRef = base.ref;
   const now = options.now ?? Date.now;
-  /** @type {InstallRun} */
   const run = { deadline: now() + INSTALL_BUDGET_MS, now, isRootInstall };
-  /** @type {string[]} */
   const installed = [];
-  /** @type {string[]} */
   const links = [];
   for (const pkg of packages) {
-    /** @type {InstallOutcome} */
     const { reason, link } =
       run.deadline - now() > 0
         ? installPackage(rootDir, baseRef, pkg, env, run)

@@ -1,7 +1,3 @@
-/**
- * Tombi TOML static-analysis adapter for `check-static-analysis`.
- */
-
 import fs from "node:fs";
 import path from "node:path";
 
@@ -17,12 +13,6 @@ export const TOMBI = { binary: "tombi", version: PINNED_TOMBI_VERSION };
 const TOMBI_CONFIG_FILES = ["tombi.toml", ".tombi.toml", ".config/tombi.toml", "pyproject.toml"];
 const isTombiConfig = (file) => TOMBI_CONFIG_FILES.includes(file);
 
-/**
- * Execute `tombi lint --offline --diagnostics-format github` over `targets` in `cwd`.
- * @param {string} cwd
- * @param {readonly string[]} targets
- * @param {NodeJS.ProcessEnv} env
- */
 function runTombi(cwd, targets, env) {
   const cmd = resolveUvTool(TOMBI, env);
   const lint = (operands, input) =>
@@ -46,10 +36,6 @@ function runTombi(cwd, targets, env) {
   ];
 }
 
-/**
- * Run Tombi TOML lint ratchet check against `ctx.rootDir`.
- * @param {Record<string, any>} ctx
- */
 export function checkTombi(ctx) {
   return runConfiguredFileScopedRatchet(ctx, {
     tool: "tombi",
