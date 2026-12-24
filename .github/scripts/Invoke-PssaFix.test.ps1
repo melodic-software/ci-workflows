@@ -67,6 +67,23 @@ function Get-EncodedByte {
     return [byte[]]($Encoding.GetPreamble() + $Encoding.GetBytes($Text))
 }
 
+function Invoke-Runner {
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)]
+        [string[]]$ArgumentList
+    )
+
+    Push-Location -LiteralPath $scratch
+    try {
+        $text = & pwsh -NoProfile -File $runner -RequireAnalyzer @ArgumentList 2>&1 | Out-String
+        return [pscustomobject]@{ Output = $text; ExitCode = $LASTEXITCODE }
+    } finally {
+        Pop-Location
+    }
+}
+
 $failures = 0
 try {
     New-Item -ItemType Directory -Path $scratch | Out-Null
@@ -76,13 +93,7 @@ try {
         [System.IO.File]::WriteAllBytes((Join-Path $scratch $case.Name), $before)
     }
 
-    Push-Location -LiteralPath $scratch
-    try {
-        $output = & pwsh -NoProfile -File $runner -RequireAnalyzer -Fix @($cases.Name) 2>&1 | Out-String
-        $exitCode = $LASTEXITCODE
-    } finally {
-        Pop-Location
-    }
+    $fix = Invoke-Runner -ArgumentList (@('-Fix') + $cases.Name)
 
     foreach ($case in $cases) {
         $expected = Get-EncodedByte -Encoding $case.Encoding -Text $case.After
@@ -99,44 +110,37 @@ try {
             '(?m)^broken\.ps1:1:23 .*\[MissingEndCurlyBrace\]\r?$'
             '(?m)^PSScriptAnalyzer could not format not-utf8\.ps1: '
         )) {
-        if ($output -notmatch $expected) {
+        if ($fix.Output -notmatch $expected) {
             $failures++
             Write-Output "FAIL: the output does not match $expected"
         }
     }
-    if ($output -match 'Formatted clean') {
+    if ($fix.Output -match 'Formatted clean') {
         $failures++
         Write-Output 'FAIL: a clean file was rewritten'
     }
-    if ($exitCode -ne 2) {
+    if ($fix.ExitCode -ne 2) {
         $failures++
-        Write-Output "FAIL: exit $exitCode, want 2 for the file that could not be formatted"
+        Write-Output "FAIL: exit $($fix.ExitCode), want 2 for the file that could not be formatted"
     }
 
     Set-Content -LiteralPath (Join-Path $scratch 'misspelled.psd1') -Value "@{ Sverity = @('Error') }"
     $brokenBySettings = 'clean-bom.ps1', 'exported-without-help.psm1'
-    Push-Location -LiteralPath $scratch
-    try {
-        $rejection = & pwsh -NoProfile -File $runner -RequireAnalyzer -Settings misspelled.psd1 @brokenBySettings 2>&1 |
-            Out-String
-        $rejectionExitCode = $LASTEXITCODE
-    } finally {
-        Pop-Location
-    }
+    $rejection = Invoke-Runner -ArgumentList (@('-Settings', 'misspelled.psd1') + $brokenBySettings)
     foreach ($name in $brokenBySettings) {
         $expected = "(?m)^PSScriptAnalyzer error for $([regex]::Escape($name)): sverity is not"
-        $lines = [regex]::Matches($rejection, $expected)
+        $lines = [regex]::Matches($rejection.Output, $expected)
         if ($lines.Count -ne 1) {
             $failures++
             Write-Output "FAIL: $($lines.Count) lines name the rejected settings key for $name, want 1"
         }
     }
-    if ($rejectionExitCode -ne 2) {
+    if ($rejection.ExitCode -ne 2) {
         $failures++
-        Write-Output "FAIL: exit $rejectionExitCode, want 2 for settings that the analyzer rejects"
+        Write-Output "FAIL: exit $($rejection.ExitCode), want 2 for settings that the analyzer rejects"
     }
     if ($failures) {
-        Write-Output $output $rejection
+        Write-Output $fix.Output $rejection.Output
     }
 } finally {
     Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue

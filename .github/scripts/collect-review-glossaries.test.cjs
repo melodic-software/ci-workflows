@@ -103,8 +103,9 @@ test("a repository that does not use the standards gets only its own glossary", 
 test("a glossary that is missing, too long or unreadable leaves the rest of the review context as it is", () => {
   const standardsFiles = { [SHARED_GLOSSARY]: "Shared words.\n" };
 
-  assert.equal(runGlossaryStage({}).glossary, null);
-  assert.equal(runGlossaryStage({}).outputs, CRITERIA_OUTPUTS);
+  const missing = runGlossaryStage({});
+  assert.equal(missing.glossary, null);
+  assert.equal(missing.outputs, CRITERIA_OUTPUTS);
 
   const atLimit = runGlossaryStage({
     repositoryFiles: { "GLOSSARY.md": "a".repeat(8192) },

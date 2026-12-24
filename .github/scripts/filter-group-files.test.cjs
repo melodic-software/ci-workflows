@@ -7,6 +7,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { evaluate } = require("./actions-expression.cjs");
+const { flattenSteps } = require("./verify-actions-lock.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const repositoryRoot = path.join(__dirname, "..", "..");
@@ -115,8 +116,7 @@ function filesNamedIn(text, directory) {
 function filesBehind({ workflow, isGated }) {
   const files = new Set(
     Object.values(parseWorkflow(read(workflow)).jobs)
-      .flatMap(({ steps }) => steps)
-      .flatMap((step) => step.parallel ?? [step])
+      .flatMap(({ steps }) => flattenSteps(steps))
       .filter(isGated)
       .flatMap((step) => filesNamedIn(JSON.stringify(step), ".")),
   );
@@ -208,9 +208,7 @@ for (const { script, group, usedFile, inQueue } of [
 ]) {
   test(`${path.basename(script)} runs for a changed file it uses and every day, ${inQueue ? "also" : "not"} in the merge queue`, () => {
     const contractsJob = parseWorkflow(read(contractsWorkflow)).jobs["test-contracts"];
-    const liveStep = contractsJob.steps
-      .flatMap((step) => step.parallel ?? [step])
-      .find(({ run }) => run?.includes(script));
+    const liveStep = flattenSteps(contractsJob.steps).find(({ run }) => run?.includes(script));
     assert.ok(
       liveStep,
       `No step of ${contractsWorkflow} runs ${script}. Fix: add a step whose \`run\` starts it. Not a fix: removing this test.`,

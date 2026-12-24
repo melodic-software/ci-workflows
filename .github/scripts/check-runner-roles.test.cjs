@@ -8,16 +8,10 @@ const { test } = require("node:test");
 
 const { checkRunnerRoles, loadRunnerRolesCatalog, main } = require("./check-runner-roles.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { listWorkflowFiles } = require("./verify-actions-lock.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
-const VARIABLES = Object.freeze({
-  RUNNER_ROLE_LIGHT: "ubuntu-slim",
-  RUNNER_ROLE_BUILD: "ubuntu-24.04",
-  RUNNER_ROLE_AGENT: "ubuntu-24.04",
-  RUNNER_ROLE_HOSTED_LIGHT: "ubuntu-slim",
-  RUNNER_ROLE_HOSTED_BUILD: "ubuntu-24.04",
-});
 const CHOSEN = `\${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || (contains(inputs.runner-role, 'LIGHT') && 'ubuntu-slim' || 'ubuntu-24.04') }}`;
 const ROLE_FALLBACKS = Object.freeze({
   LIGHT: "ubuntu-slim",
@@ -26,6 +20,20 @@ const ROLE_FALLBACKS = Object.freeze({
   HOSTED_LIGHT: "ubuntu-slim",
   HOSTED_BUILD: "ubuntu-24.04",
 });
+const VARIABLES = Object.freeze(
+  Object.fromEntries(
+    Object.entries(ROLE_FALLBACKS).map(([role, runner]) => [`RUNNER_ROLE_${role}`, runner]),
+  ),
+);
+
+let repositoryWorkflows;
+function parsedRepositoryWorkflows() {
+  repositoryWorkflows ??= listWorkflowFiles(REPO_ROOT).map((file) => [
+    path.basename(file),
+    parseWorkflow(fs.readFileSync(path.join(REPO_ROOT, file), "utf8")),
+  ]);
+  return repositoryWorkflows;
+}
 
 const named = (role, fallback = ROLE_FALLBACKS[role] ?? "ubuntu-24.04") =>
   `\${{ vars.RUNNER_ROLE_${role} || '${fallback}' }}`;
@@ -50,13 +58,16 @@ const call = (...inputs) =>
     ...inputs.map((line) => `      ${line}`),
   ].join("\n");
 
-function makeRepository(jobs, header = "") {
+function writeWorkflow(text) {
   const root = makeTemporaryDirectory("check-runner-roles-");
   const directory = path.join(root, ".github/workflows");
   fs.mkdirSync(directory, { recursive: true });
-  fs.writeFileSync(path.join(directory, "ci.yml"), `name: CI\non: push\n${header}jobs:\n${jobs}\n`);
+  fs.writeFileSync(path.join(directory, "ci.yml"), text);
   return root;
 }
+
+const makeRepository = (jobs, header = "") =>
+  writeWorkflow(`name: CI\non: push\n${header}jobs:\n${jobs}\n`);
 
 function check(jobs, { header, ...options } = {}) {
   return checkRunnerRoles({
@@ -381,23 +392,17 @@ test("this repository's workflows pass", () => {
 });
 
 test("every LIGHT and HOSTED_LIGHT job in this repository falls back to ubuntu-slim", () => {
-  const directory = path.join(REPO_ROOT, ".github/workflows");
-  const violations = fs
-    .readdirSync(directory)
-    .filter((name) => /\.ya?ml$/u.test(name))
-    .sort()
-    .flatMap((name) => {
-      const workflow = parseWorkflow(fs.readFileSync(path.join(directory, name), "utf8"));
-      return Object.entries(workflow.jobs ?? {}).flatMap(([jobId, target]) => {
-        const runsOn = typeof target["runs-on"] === "string" ? target["runs-on"] : "";
-        const match = /^\$\{\{ vars\.RUNNER_ROLE_(LIGHT|HOSTED_LIGHT) \|\| '([^']+)' \}\}$/u.exec(
-          runsOn,
-        );
-        return match && match[2] !== "ubuntu-slim"
-          ? [`${name}::${jobId} (${match[1]} -> '${match[2]}')`]
-          : [];
-      });
+  const violations = parsedRepositoryWorkflows().flatMap(([name, workflow]) => {
+    return Object.entries(workflow.jobs ?? {}).flatMap(([jobId, target]) => {
+      const runsOn = typeof target["runs-on"] === "string" ? target["runs-on"] : "";
+      const match = /^\$\{\{ vars\.RUNNER_ROLE_(LIGHT|HOSTED_LIGHT) \|\| '([^']+)' \}\}$/u.exec(
+        runsOn,
+      );
+      return match && match[2] !== "ubuntu-slim"
+        ? [`${name}::${jobId} (${match[1]} -> '${match[2]}')`]
+        : [];
     });
+  });
   assert.deepEqual(violations, []);
 });
 
@@ -446,11 +451,7 @@ test("strict mode requires exact SSOT fallbacks and works through INPUT_STRICT",
 });
 
 test("jobLine locates jobs with trailing comments, quotes, and 4-space indentation", () => {
-  const root = makeTemporaryDirectory("check-runner-roles-lines-");
-  const directory = path.join(root, ".github/workflows");
-  fs.mkdirSync(directory, { recursive: true });
-  fs.writeFileSync(
-    path.join(directory, "ci.yml"),
+  const root = writeWorkflow(
     [
       "name: CI",
       "on: push",
@@ -524,16 +525,11 @@ test("loads role capabilities and model secret groups from standards runner-role
 });
 
 test("no shared workflow has a runner input", () => {
-  const directory = path.join(REPO_ROOT, ".github/workflows");
-  const found = fs
-    .readdirSync(directory)
-    .filter((name) => name.endsWith(".yml"))
-    .flatMap((name) => {
-      const { on } = parseWorkflow(fs.readFileSync(path.join(directory, name), "utf8"));
-      const inputs = on?.workflow_call?.inputs ?? {};
-      return ["runner", "agent-runner", "control-runner"]
-        .filter((input) => Object.hasOwn(inputs, input))
-        .map((input) => `${name} ${input}`);
-    });
+  const found = parsedRepositoryWorkflows().flatMap(([name, { on }]) => {
+    const inputs = on?.workflow_call?.inputs ?? {};
+    return ["runner", "agent-runner", "control-runner"]
+      .filter((input) => Object.hasOwn(inputs, input))
+      .map((input) => `${name} ${input}`);
+  });
   assert.deepEqual(found, []);
 });

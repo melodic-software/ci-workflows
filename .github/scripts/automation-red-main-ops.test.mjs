@@ -121,18 +121,29 @@ async function assess({ dir, runs, failed, optionsJson = "", pulls }) {
   return { outputs, issue: created[0].body, pullPages };
 }
 
+async function assessSingleCulprit({
+  greenEvent = "push",
+  listPulls = () => undefined,
+  optionsJson,
+} = {}) {
+  const {
+    dir,
+    shas: [green, culprit],
+  } = repositoryWithCommits(2);
+  const failed = run("schedule", culprit, "failure", 9);
+  const result = await assess({
+    dir,
+    runs: [failed, run(greenEvent, green, "success", 1)],
+    failed,
+    optionsJson,
+    pulls: listPulls(culprit),
+  });
+  return { ...result, culprit };
+}
+
 for (const greenEvent of ["push", "schedule"]) {
   test(`a failed scheduled run reverts the only commit since the last green ${greenEvent} run`, async () => {
-    const {
-      dir,
-      shas: [green, culprit],
-    } = repositoryWithCommits(2);
-    const failed = run("schedule", culprit, "failure", 9);
-    const { outputs } = await assess({
-      dir,
-      runs: [failed, run(greenEvent, green, "success", 1)],
-      failed,
-    });
+    const { outputs, culprit } = await assessSingleCulprit({ greenEvent });
     assert.equal(outputs["culprit-sha"], culprit);
     assert.equal(outputs.decision, "auto-revert");
   });
@@ -145,57 +156,32 @@ const pullsCreated = (count, hoursAgo, body = "") =>
   }));
 const revertOf = (sha) => `<!-- red-main-revert culprit=${sha} -->`;
 
-async function assessWithPulls(listPulls) {
-  const {
-    dir,
-    shas: [green, culprit],
-  } = repositoryWithCommits(2);
-  const failed = run("schedule", culprit, "failure", 9);
-  return assess({
-    dir,
-    runs: [failed, run("push", green, "success", 1)],
-    failed,
-    pulls: listPulls(culprit),
-  });
-}
-
 test("reverts of the last day count for the daily limit on every page", async () => {
-  const { outputs, issue } = await assessWithPulls(() => [
-    ...pullsCreated(150, 1),
-    ...pullsCreated(3, 20, revertOf("a".repeat(40))),
-  ]);
+  const { outputs, issue } = await assessSingleCulprit({
+    listPulls: () => [...pullsCreated(150, 1), ...pullsCreated(3, 20, revertOf("a".repeat(40)))],
+  });
   assert.notEqual(outputs.decision, "auto-revert");
   assert.match(issue, /daily auto-revert cap reached \(3\/3\)/u);
 });
 
 test("a commit whose revert is on a later page is not reverted again", async () => {
-  const { outputs } = await assessWithPulls((culprit) => [
-    ...pullsCreated(150, 1),
-    ...pullsCreated(1, 2, revertOf(culprit)),
-  ]);
+  const { outputs } = await assessSingleCulprit({
+    listPulls: (culprit) => [...pullsCreated(150, 1), ...pullsCreated(1, 2, revertOf(culprit))],
+  });
   assert.notEqual(outputs.decision, "auto-revert");
 });
 
 test("pull requests from before the last day are not read further", async () => {
-  const { outputs, pullPages } = await assessWithPulls(() => [
-    ...pullsCreated(150, 1),
-    ...pullsCreated(300, 30, revertOf("a".repeat(40))),
-  ]);
+  const { outputs, pullPages } = await assessSingleCulprit({
+    listPulls: () => [...pullsCreated(150, 1), ...pullsCreated(300, 30, revertOf("a".repeat(40)))],
+  });
   assert.equal(outputs.decision, "auto-revert");
   assert.deepEqual(pullPages, [1, 2]);
 });
 
 for (const autoRevert of [false, "false"]) {
   test(`auto-revert ${JSON.stringify(autoRevert)} in options-json opens no revert`, async () => {
-    const {
-      dir,
-      shas: [green, culprit],
-    } = repositoryWithCommits(2);
-    const failed = run("schedule", culprit, "failure", 9);
-    const { outputs } = await assess({
-      dir,
-      runs: [failed, run("push", green, "success", 1)],
-      failed,
+    const { outputs, culprit } = await assessSingleCulprit({
       optionsJson: JSON.stringify({ "auto-revert": autoRevert }),
     });
     assert.equal(outputs["culprit-sha"], culprit);

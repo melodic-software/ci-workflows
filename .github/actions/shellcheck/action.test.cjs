@@ -4,10 +4,10 @@ const assert = require("node:assert/strict");
 const { execFileSync, spawnSync } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
 const { evaluate } = require("../../scripts/actions-expression.cjs");
+const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
 
 const {
@@ -79,9 +79,8 @@ function writeExecutable(file, lines) {
   });
 }
 
-function fixtureWithBadScript(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "shellcheck-action-"));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+function fixtureWithBadScript() {
+  const root = makeTemporaryDirectory("shellcheck-action-");
   const member = `shellcheck-v${defaults.version}/shellcheck`;
   const release = path.join(root, "release.tar.gz");
   const repository = path.join(root, "repository");
@@ -101,10 +100,7 @@ function fixtureWithBadScript(t) {
   fs.writeFileSync(path.join(repository, ".shellcheckrc"), "");
   execFileSync("git", ["init", "-q"], { cwd: repository });
   execFileSync("git", ["add", "."], { cwd: repository });
-  const sha256 = crypto
-    .createHash("sha256")
-    .update(fs.readFileSync(release))
-    .digest("hex");
+  const sha256 = crypto.createHash("sha256").update(fs.readFileSync(release)).digest("hex");
   return { root, repository, mocks, sha256 };
 }
 
@@ -123,9 +119,7 @@ function runAction({ root, repository, mocks, sha256 }, given) {
   };
   const render = (text) =>
     String(text).replace(/\$\{\{.*?\}\}/gu, (expression) =>
-      String(
-        evaluate(expression.replace("runner.temp", "env.temp"), contexts) ?? "",
-      ),
+      String(evaluate(expression.replace("runner.temp", "env.temp"), contexts) ?? ""),
     );
   const base = {
     HOME: root,
@@ -156,10 +150,7 @@ function runAction({ root, repository, mocks, sha256 }, given) {
     const result = run(
       step.run,
       Object.fromEntries(
-        Object.entries(step.env ?? {}).map(([name, value]) => [
-          name,
-          render(value ?? ""),
-        ]),
+        Object.entries(step.env ?? {}).map(([name, value]) => [name, render(value ?? "")]),
       ),
     );
     if (result.status !== 0) {
@@ -181,8 +172,8 @@ function runAction({ root, repository, mocks, sha256 }, given) {
   };
 }
 
-test("install-only passes over a bad script and leaves the pinned ShellCheck on PATH", (t) => {
-  const fixture = fixtureWithBadScript(t);
+test("install-only passes over a bad script and leaves the pinned ShellCheck on PATH", () => {
+  const fixture = fixtureWithBadScript();
 
   const linted = runAction(fixture, {});
   assert.equal(linted.failed, "Run ShellCheck", linted.output);
@@ -203,7 +194,7 @@ test("the search looks for the same scripts as the run", () => {
   assert.deepEqual(
     Object.keys(run)
       .filter((name) => run[name] !== search[name])
-      .sort(),
+      .sort((a, b) => a.localeCompare(b)),
     ["BASE_SETTINGS", "BASE_SHA", "EVENT_NAME", "FIND_ONLY", "GH_TOKEN"],
   );
   assert.equal(search.FIND_ONLY, "true");

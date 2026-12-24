@@ -55,10 +55,21 @@ function makeRepository(config, configPath = "automation.json") {
   return { directory, sha: git(directory, "rev-parse", "HEAD") };
 }
 
-function makeRuntime({ directory, sha }, event, conclusion, env = {}) {
+function makeRuntime(
+  { directory, sha },
+  event,
+  conclusion,
+  { env = {}, hasOpenIssue = true } = {},
+) {
   const outputs = {};
   const notices = [];
   const calls = [];
+  const openIssue = {
+    number: 7,
+    title: "red",
+    created_at: "2026-01-01T00:00:00Z",
+    body: `<!-- red-main-demotion sha=${sha} -->`,
+  };
   const record = (name, data) => async () => {
     calls.push(name);
     return { data };
@@ -105,14 +116,7 @@ function makeRuntime({ directory, sha }, event, conclusion, env = {}) {
             listJobsForWorkflowRun: record("list-jobs", { jobs: [] }),
           },
           issues: {
-            listForRepo: record("list-issues", [
-              {
-                number: 7,
-                title: "red",
-                created_at: "2026-01-01T00:00:00Z",
-                body: `<!-- red-main-demotion sha=${sha} -->`,
-              },
-            ]),
+            listForRepo: record("list-issues", hasOpenIssue ? [openIssue] : []),
             create: record("create-issue", { number: 8 }),
             createComment: record("comment", {}),
             update: record("close-issue", {}),
@@ -162,14 +166,14 @@ for (const [event, configPath] of RUN_EVENTS.flatMap((event) =>
     };
     const notice = `Red-main recovery skipped: capabilities.recover-red-main.enabled is false in ${configPath} on the default branch.`;
 
-    const assess = makeRuntime(repository, event, "failure", env);
+    const assess = makeRuntime(repository, event, "failure", { env });
     await ops.assessRedMainRecovery(assess.runtime);
     assert.deepEqual(assess.calls, []);
     assert.deepEqual(assess.notices, [notice]);
     assert.equal(assess.outputs["should-revert"], "false");
     assert.equal(assess.outputs.decision, "none");
 
-    const close = makeRuntime(repository, event, "success", env);
+    const close = makeRuntime(repository, event, "success", { env });
     await ops.closeClearedRedMainIssues(close.runtime);
     assert.deepEqual(close.calls, []);
     assert.deepEqual(close.notices, [notice]);
@@ -184,8 +188,7 @@ for (const [event, label, config] of RUN_EVENTS.flatMap((event) =>
     const ops = await loadOps();
     const repository = makeRepository(config);
 
-    const assess = makeRuntime(repository, event, "failure", BROKER);
-    assess.runtime.github.rest.issues.listForRepo = async () => ({ data: [] });
+    const assess = makeRuntime(repository, event, "failure", { env: BROKER, hasOpenIssue: false });
     await ops.assessRedMainRecovery(assess.runtime);
     assert.ok(assess.calls.includes("list-jobs"));
     assert.ok(assess.calls.includes("create-issue"));
@@ -208,7 +211,10 @@ async function assessRevertibleCulprit(attempt, env) {
   git(directory, "commit", "-m", "regression (#2)");
   const redSha = git(directory, "rev-parse", "HEAD");
 
-  const { runtime, outputs } = makeRuntime({ directory, sha: redSha }, "push", "failure", env);
+  const { runtime, outputs } = makeRuntime({ directory, sha: redSha }, "push", "failure", {
+    env,
+    hasOpenIssue: false,
+  });
   const run = { name: "PR Require Checks", run_attempt: attempt };
   const jobs = [{ id: 1, name: "Unit Tests", conclusion: "failure" }];
   const issues = [];
@@ -223,7 +229,6 @@ async function assessRevertibleCulprit(attempt, env) {
   rest.actions.listJobsForWorkflowRun = async () => ({ data: { jobs } });
   rest.pulls = { list: async () => ({ data: [] }) };
   runtime.github.paginate = async (list, params, mapPage) => mapPage(await list(params), () => {});
-  rest.issues.listForRepo = async () => ({ data: [] });
   rest.issues.create = async (issue) => {
     issues.push(issue.body);
     return { data: { number: 8 } };
@@ -321,8 +326,9 @@ for (const conclusion of [
 for (const conclusion of ["failure", "timed_out", "startup_failure"]) {
   test(`recovery files an issue for a run that concluded ${conclusion}`, async () => {
     const ops = await loadOps();
-    const { runtime, calls } = makeRuntime(makeRepository(), "push", conclusion);
-    runtime.github.rest.issues.listForRepo = async () => ({ data: [] });
+    const { runtime, calls } = makeRuntime(makeRepository(), "push", conclusion, {
+      hasOpenIssue: false,
+    });
     await ops.assessRedMainRecovery(runtime);
     assert.ok(calls.includes("create-issue"));
   });
@@ -330,8 +336,10 @@ for (const conclusion of ["failure", "timed_out", "startup_failure"]) {
 
 test("recovery still files an issue while a re-run of the failed run has no conclusion yet", async () => {
   const ops = await loadOps();
-  const { runtime, outputs, notices, calls } = makeRuntime(makeRepository(), "push", null);
-  const { actions, issues } = runtime.github.rest;
+  const { runtime, outputs, notices, calls } = makeRuntime(makeRepository(), "push", null, {
+    hasOpenIssue: false,
+  });
+  const { actions } = runtime.github.rest;
   const listRuns = actions.listWorkflowRunsForRepo;
   actions.listWorkflowRunsForRepo = async (query) => {
     const { data } = await listRuns(query);
@@ -341,7 +349,6 @@ test("recovery still files an issue while a re-run of the failed run has no conc
     }));
     return { data: { workflow_runs } };
   };
-  issues.listForRepo = async () => ({ data: [] });
   await ops.assessRedMainRecovery(runtime);
   assert.ok(calls.includes("create-issue"));
   assert.deepEqual(notices, []);
@@ -350,21 +357,23 @@ test("recovery still files an issue while a re-run of the failed run has no conc
 
 test("another run of the commit that did not fail does not hide a failed run that GitHub does not list", async () => {
   const ops = await loadOps();
-  const { runtime, calls } = makeRuntime(makeRepository(), "push", "cancelled");
+  const { runtime, calls } = makeRuntime(makeRepository(), "push", "cancelled", {
+    hasOpenIssue: false,
+  });
   runtime.env.RUN_ID = "99";
-  runtime.github.rest.issues.listForRepo = async () => ({ data: [] });
   await ops.assessRedMainRecovery(runtime);
   assert.ok(calls.includes("create-issue"));
 });
 
 test("recovery still files an issue when GitHub does not list the run", async () => {
   const ops = await loadOps();
-  const { runtime, calls } = makeRuntime(makeRepository(), "push", "failure");
-  const { actions, issues } = runtime.github.rest;
+  const { runtime, calls } = makeRuntime(makeRepository(), "push", "failure", {
+    hasOpenIssue: false,
+  });
+  const { actions } = runtime.github.rest;
   actions.listWorkflowRunsForRepo = async () => ({
     data: { workflow_runs: [] },
   });
-  issues.listForRepo = async () => ({ data: [] });
   await ops.assessRedMainRecovery(runtime);
   assert.ok(calls.includes("create-issue"));
 });

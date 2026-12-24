@@ -20,15 +20,12 @@ const {
   commits,
   renderLock,
 } = require("./repin-actions-lock-fixtures.cjs");
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 function withAdvanceOwnEnv(value, fn) {
   const previous = process.env.RELOCK_ADVANCE_OWN;
-  if (value === undefined) {
-    delete process.env.RELOCK_ADVANCE_OWN;
-  } else {
-    process.env.RELOCK_ADVANCE_OWN = value;
-  }
+  process.env.RELOCK_ADVANCE_OWN = value;
   try {
     return fn();
   } finally {
@@ -167,7 +164,7 @@ test("repin-actions-lock/action.yml defaults advance-own to false and stays with
   assert.equal(action.runs.steps[0].env.RELOCK_ADVANCE_OWN, `${"$"}{{ inputs.advance-own }}`);
 });
 
-test("sync-standards.yml gates advance-own on component edits, Monday UTC, or workflow_dispatch input", (t) => {
+test("sync-standards.yml gates advance-own on component edits, Monday UTC, or workflow_dispatch input", () => {
   const workflowPath = path.join(__dirname, "..", "workflows", "sync-standards.yml");
   const workflowText = fs.readFileSync(workflowPath, "utf8");
   const workflow = parseWorkflow(workflowText);
@@ -186,8 +183,7 @@ test("sync-standards.yml gates advance-own on component edits, Monday UTC, or wo
   assert.equal(advanceStep.with["advance-own"], `${"$"}{{ steps.apply.outputs.advance-own }}`);
 
   const runApplyDecision = ({ dirty, weekday, eventName, eventPayload }) => {
-    const tmp = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "sync-adv-"));
-    t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+    const tmp = makeTemporaryDirectory("sync-adv-");
     const fakeBin = path.join(tmp, "bin");
     fs.mkdirSync(fakeBin);
     fs.writeFileSync(path.join(fakeBin, "date"), `#!/usr/bin/env bash\necho "${weekday}"\n`, {

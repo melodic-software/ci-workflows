@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
-const vm = require("node:vm");
+const { evaluate } = require("./actions-expression.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const action = parseWorkflow(
@@ -20,12 +20,7 @@ function setupDotnetInputs(callerInputs = {}) {
   );
   const setup = action.runs.steps.find((step) => step.id === "setup-dotnet");
   return Object.fromEntries(
-    Object.entries(setup.with).map(([name, value]) => {
-      const expression = value
-        .replace(/^\$\{\{(.*)\}\}$/u, "$1")
-        .replace(/inputs\.([\w-]+)/gu, "inputs['$1']");
-      return [name, String(vm.runInNewContext(expression, { inputs }))];
-    }),
+    Object.entries(setup.with).map(([name, value]) => [name, String(evaluate(value, { inputs }))]),
   );
 }
 

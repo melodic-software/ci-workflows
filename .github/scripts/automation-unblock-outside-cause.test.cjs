@@ -46,6 +46,26 @@ async function publishTwice(first, second = first) {
   return { ...run, body: comments[0].body };
 }
 
+async function evaluateUnblock(overrides) {
+  const { executeCommandAsync } = await load("../actions/run-automation-core/cli.ts");
+  const { outputs } = await executeCommandAsync({
+    command: "evaluate-unblock",
+    workspaceDir: __dirname,
+    payload: {
+      prNumber: 1,
+      headSha: HEAD_1,
+      prState: "OPEN",
+      unblockEnabled: true,
+      labels: [],
+      failingChecks: [{ name: "Test", conclusion: "failure" }],
+      comments: [],
+      unresolvedThreads: [],
+      ...overrides,
+    },
+  });
+  return outputs;
+}
+
 const agentFailure = (failureClass, env = {}) => ({
   TARGET_MODE: "fix-checks",
   HARNESS: "claude-code",
@@ -86,11 +106,7 @@ for (const [cause, numbers] of Object.entries(recorded.outsideCause)) {
 
 for (const [group, claim, env] of [
   ["heldForPullRequest", {}, {}],
-  [
-    "heldAfterEdits",
-    { outside_cause: "red-main" },
-    { PATCH_NAME: "fix.patch" },
-  ],
+  ["heldAfterEdits", { outside_cause: "red-main" }, { PATCH_NAME: "fix.patch" }],
 ]) {
   test(`a recorded hold in ${group} keeps its label`, async () => {
     for (const [label, numbers] of Object.entries(recorded[group])) {
@@ -103,27 +119,14 @@ for (const [group, claim, env] of [
 }
 
 test("a hold that somebody else set starts no round and is not touched", async () => {
-  const { executeCommandAsync } = await load(
-    "../actions/run-automation-core/cli.ts",
-  );
   const others = ["do-not-merge", "needs-owner-decision"].map((label) => ({
     number: 1,
     label,
   }));
   for (const { number, label } of [...recorded.heldBySession, ...others]) {
-    const { outputs } = await executeCommandAsync({
-      command: "evaluate-unblock",
-      workspaceDir: __dirname,
-      payload: {
-        prNumber: number,
-        headSha: HEAD_1,
-        prState: "OPEN",
-        unblockEnabled: true,
-        labels: [label],
-        failingChecks: [{ name: "Test", conclusion: "failure" }],
-        comments: [],
-        unresolvedThreads: [],
-      },
+    const outputs = await evaluateUnblock({
+      prNumber: number,
+      labels: [label],
     });
     assert.match(outputs["unblock-reason"], /human-hold label/u, label);
     const comments = [];
@@ -143,25 +146,10 @@ test("a hold that somebody else set starts no round and is not touched", async (
 });
 
 test("a red base branch at the round limit adds no label", async () => {
-  const { executeCommandAsync } = await load(
-    "../actions/run-automation-core/cli.ts",
-  );
   const evaluate = async (baseBranchHealth) => {
-    const { outputs } = await executeCommandAsync({
-      command: "evaluate-unblock",
-      workspaceDir: __dirname,
-      payload: {
-        prNumber: 1,
-        headSha: HEAD_1,
-        prState: "OPEN",
-        unblockEnabled: true,
-        labels: [],
-        failingChecks: [{ name: "Test", conclusion: "failure" }],
-        comments: [],
-        unresolvedThreads: [],
-        pushedUnblockRounds: 3,
-        baseBranchHealth,
-      },
+    const outputs = await evaluateUnblock({
+      pushedUnblockRounds: 3,
+      baseBranchHealth,
     });
     return outputs["unblock-should-escalate"];
   };
@@ -170,12 +158,7 @@ test("a red base branch at the round limit adds no label", async () => {
 });
 
 for (const [name, result, env, label] of [
-  [
-    "an owner stop",
-    { status: "needs-human", outside_cause: "red-main" },
-    {},
-    "needs-human",
-  ],
+  ["an owner stop", { status: "needs-human", outside_cause: "red-main" }, {}, "needs-human"],
   ["no cause", { status: "needs-session" }, {}, "needs-session"],
   [
     "an unknown cause",
@@ -226,15 +209,12 @@ for (const [name, result, env, label] of [
 }
 
 for (const [name, first, second] of [
-  ...["rate-limit", "credit-stop", "auth", "no-credential", "overloaded"].map(
-    (failureClass) => [failureClass, agentFailure(failureClass)],
-  ),
+  ...["rate-limit", "credit-stop", "auth", "no-credential", "overloaded"].map((failureClass) => [
+    failureClass,
+    agentFailure(failureClass),
+  ]),
   ["a refused push token", pushFailure("failure")],
-  [
-    "a usage limit, then a refused push token",
-    agentFailure("rate-limit"),
-    pushFailure("failure"),
-  ],
+  ["a usage limit, then a refused push token", agentFailure("rate-limit"), pushFailure("failure")],
 ]) {
   test(`two runs stopped by ${name} add no label and end the retries`, async () => {
     assertUnheld(await publishTwice(first, second), name);
@@ -253,30 +233,12 @@ for (const [name, first, second] of [
     "infra",
   ].map((failureClass) => [failureClass, agentFailure(failureClass)]),
   ["a failed push", pushFailure("success")],
-  [
-    "a timeout, then a usage limit",
-    agentFailure("timeout"),
-    agentFailure("rate-limit"),
-  ],
-  [
-    "a usage limit, then a timeout",
-    agentFailure("rate-limit"),
-    agentFailure("timeout"),
-  ],
-  [
-    "a failed push, then a refused push token",
-    pushFailure("success"),
-    pushFailure("failure"),
-  ],
+  ["a timeout, then a usage limit", agentFailure("timeout"), agentFailure("rate-limit")],
+  ["a usage limit, then a timeout", agentFailure("rate-limit"), agentFailure("timeout")],
+  ["a failed push, then a refused push token", pushFailure("success"), pushFailure("failure")],
   ...["resolve-threads", "rebase", ""].flatMap((mode) => [
-    [
-      `a usage limit in a "${mode}" round`,
-      agentFailure("rate-limit", { TARGET_MODE: mode }),
-    ],
-    [
-      `a refused push token in a "${mode}" round`,
-      pushFailure("failure", { TARGET_MODE: mode }),
-    ],
+    [`a usage limit in a "${mode}" round`, agentFailure("rate-limit", { TARGET_MODE: mode })],
+    [`a refused push token in a "${mode}" round`, pushFailure("failure", { TARGET_MODE: mode })],
   ]),
   [
     "a usage limit in a round for threads, then in one for a check",
@@ -332,9 +294,10 @@ test("a tool error in the text of a run never leaves the label off", async () =>
 });
 
 test("the output schema offers exactly the causes that leave the label off", () => {
+  const byName = (a, b) => a.localeCompare(b);
   assert.deepEqual(
-    outputSchema.properties.outside_cause.enum.toSorted(),
-    CAUSES.toSorted(),
+    outputSchema.properties.outside_cause.enum.toSorted(byName),
+    CAUSES.toSorted(byName),
   );
 });
 
