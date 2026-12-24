@@ -184,7 +184,17 @@ test("visibleText keeps comment markers in code only until the block that holds 
           `a ${markup}  \`c\``,
         ] as const,
     ),
-    ...["</b `>", "<b `>", "<a:`>", "<!a `>", "<!A`>", "< b `>", '\\<b title="`">'].map(
+    ...[
+      "</b `>",
+      "<b `>",
+      "<a:`>",
+      "<!a `>",
+      "<!A`>",
+      "< b `>",
+      "<x`@e->",
+      "<\u212Aa:`>",
+      '\\<b title="`">',
+    ].map(
       (markup) =>
         [
           `backtick in ${JSON.stringify(markup)}, which is text`,
@@ -214,10 +224,24 @@ test("visibleText keeps comment markers in code only until the block that holds 
       "> a <b\n> x='`'> <!-- hidden --> `c`",
       "> a <b\n> x='`'>  `c`",
     ],
+    ...[
+      ['<b x="`', '">'],
+      ['<b x="`', '\n`">'],
+      ["<?p ", " ?>"],
+      ["<?p \\", " ?>"],
+      ["<![CDATA[", "]]>"],
+    ].map(
+      ([open, close]) =>
+        [
+          `comment inside ${JSON.stringify(`${open}${close}`)}, which GitHub does not show`,
+          `a ${open}<!-- hidden -->${close} \`<!-- shown -->\``,
+          `a ${open}${close} \`<!-- shown -->\``,
+        ] as const,
+    ),
     [
-      "comment in a tag over two lines, which stays hidden",
-      'a <b x="`<!-- hidden -->\n`"> `<!-- shown -->`',
-      'a <b x="`\n`"> `<!-- shown -->`',
+      "comment marker in an attribute that another marker outside does not close",
+      'a <b x="<!--"> shown -->',
+      'a <b x="<!--"> shown -->',
     ],
     ["code span after a comment block", "<!-- a -->`<!-- hidden -->`", "``"],
     ["code span in a processing instruction", "<?a\n\n`<!-- hidden -->` ?>", "<?a\n\n`` ?>"],

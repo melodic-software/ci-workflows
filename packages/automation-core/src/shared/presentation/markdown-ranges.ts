@@ -18,10 +18,17 @@ const LONE_TAG: LeafBlock = {
   open: new RegExp(`^ {0,3}${HTML_TAG}[ \\t\\f\\r\\n]*$`, "i"),
   close: BLANK_LINE,
 };
+const EMAIL_LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
 const INLINE_MARKUP = [
   { pattern: new RegExp(`^${HTML_TAG}`, "i"), close: ">" },
-  { pattern: /^<[a-z][a-z0-9.+-]{1,31}:[^\s<>]*>/iu, close: ">" },
-  { pattern: /^<[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+>/iu, close: ">" },
+  { pattern: /^<[a-z][a-z0-9.+-]{1,31}:[^\s<>]*>/i, close: ">" },
+  {
+    pattern: new RegExp(
+      `^<[a-z0-9.!#$%&'*+/=?^_\`{|}~-]+@${EMAIL_LABEL}(?:\\.${EMAIL_LABEL})*>`,
+      "i",
+    ),
+    close: ">",
+  },
   { pattern: /^<\?.*?\?>/su, close: "?>" },
   { pattern: /^<![A-Z]+[ \t\v\f\r\n][^>]*>/u, close: ">" },
   { pattern: /^<!\[CDATA\[.*?\]\]>/isu, close: "]]>" },
@@ -264,22 +271,27 @@ function readInlineToken(
   scan: InlineScan,
   lastCommentClose: number,
 ): InlineToken {
-  const { from, end, paragraph, hasOpenTicks, markupEnd } = scan;
+  const { from, paragraph, hasOpenTicks, markupEnd } = scan;
   const start = from + token.index;
   const isInMarkup = start < markupEnd;
   if (token[0] === "<") {
-    const closed = hasOpenTicks || isInMarkup ? markupEnd : findMarkupEnd(start, paragraph);
-    const length = closed > start && closed <= end ? closed - start : 1;
-    return { length, hasOpenTicks, markupEnd: closed };
+    const readsMarkup = !hasOpenTicks && !isInMarkup;
+    return {
+      length: 1,
+      hasOpenTicks,
+      markupEnd: readsMarkup ? findMarkupEnd(start, paragraph) : markupEnd,
+    };
   }
   const ticks = token.groups?.ticks;
   if (ticks !== undefined && (hasOpenTicks || isInMarkup)) {
     return { length: ticks.length, hasOpenTicks, markupEnd };
   }
-  const range = readInlineRange(text, start, token, lastCommentClose);
+  const found = readInlineRange(text, start, token, lastCommentClose);
+  const range = isInMarkup && found !== undefined && found.end > markupEnd ? undefined : found;
+  const width = isInMarkup ? 1 : (ticks ?? token[0]).length;
   return {
     range,
-    length: range === undefined ? (ticks ?? token[0]).length : range.end - start,
+    length: range === undefined ? width : range.end - start,
     hasOpenTicks: hasOpenTicks || (ticks !== undefined && range === undefined),
     markupEnd,
   };
