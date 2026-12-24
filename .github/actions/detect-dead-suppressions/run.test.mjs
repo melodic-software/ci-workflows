@@ -399,6 +399,44 @@ test("an exclusion without a reason, or that is not JSON, fails the step", (t) =
   }
 });
 
+test("a file that the prepare script adds is read, and only tracked files are judged", (t) => {
+  const dir = repository(t, {
+    ".shellcheckrc": "external-sources=true\nsource-path=SCRIPTDIR\n",
+    "use.sh": script("source ./built.sh", disable("SC2154"), 'echo "$built"'),
+    "live.sh": script("source ./built.sh", disable("SC2178"), "words=one", 'echo "$words"'),
+    "prepare.sh": script(
+      "[[ ! -v ZIZMOR_TOKEN ]] || exit 1",
+      `printf '%s\\n' 'built=1' 'words=(a b)' '${disable("SC2086")}' 'true' >"$1/built.sh"`,
+    ),
+  });
+  assert.deepEqual(detect(dir).dead, ["`live.sh:3`: ShellCheck `SC2178`"]);
+  const { status, dead, log } = detect(dir, { PREPARE_SCRIPT: "prepare.sh" });
+  assert.equal(status, 0, log);
+  assert.deepEqual(dead, ["`use.sh:3`: ShellCheck `SC2154`"]);
+});
+
+test("a tracked file that the prepare script overwrites is judged as committed", (t) => {
+  const dir = repository(t, {
+    "copy.sh": script("# GENERATED", disable("SC2086"), "true"),
+    "prepare.sh": script(
+      `printf '%s\\n' '#!/usr/bin/env bash' '${disable("SC2086")}' 'true' >"$1/copy.sh"`,
+    ),
+  });
+  const { status, dead, log } = detect(dir, { PREPARE_SCRIPT: "prepare.sh" });
+  assert.equal(status, 0, log);
+  assert.deepEqual(dead, ["`copy.sh:3`: ShellCheck `SC2086`"]);
+});
+
+test("a prepare script that fails or is missing stops the step", (t) => {
+  const dir = repository(t, { "prepare.sh": script("exit 3") });
+  for (const PREPARE_SCRIPT of ["prepare.sh", "gone.sh"]) {
+    const { status, log, output } = detect(dir, { PREPARE_SCRIPT });
+    assert.notEqual(status, 0);
+    assert.match(log, /'(?:prepare|gone)\.sh' failed; .* Fix the script, .* is not a fix: /u);
+    assert.equal(output, "");
+  }
+});
+
 test("a tool that cannot run fails the step and reports nothing", (t) => {
   const dir = repository(t, {
     ".github/workflows/a.yml": workflow({

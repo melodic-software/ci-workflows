@@ -31,4 +31,12 @@ printf '%s\0' "${extra_files[@]}" >"$WORK/extra-shell-files"
 collected . >"$WORK/zizmor-files"
 git checkout-index --all --prefix="$WORK/tree/"
 
+if [[ -n "${PREPARE_SCRIPT:-}" ]]; then
+  if ! env -u ZIZMOR_TOKEN bash -- "$PREPARE_SCRIPT" "$WORK/tree"; then
+    echo "::error::detect-dead-suppressions: the script '${PREPARE_SCRIPT//'%'/%25}' failed; its error is above. Fix the script, or correct its path in dead-suppressions-prepare-script of the workflow that calls maintenance-file-recurring-issues.yml. Removing the input is not a fix: the report could then list suppressions that are needed."
+    exit 1
+  fi
+  git checkout-index --all --force --prefix="$WORK/tree/"
+fi
+
 node "$here/detect.mjs"

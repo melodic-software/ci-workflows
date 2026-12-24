@@ -19,6 +19,15 @@ inputs:
       out of the report. Only for files that are copied into another repository where the suppression
       does hide a finding. An entry that leaves out nothing is reported.
     default: ''
+  prepare-script:
+    description: >-
+      Repository-relative path of a Bash script that adds the files that shell scripts source but the
+      repository builds instead of tracking. Without them the report can list a suppression that the
+      repository's own check needs. The script runs in the checkout before the scan. Its one argument is
+      the folder that holds the copy of the tracked files. The files it adds are read, not judged. Its
+      changes to tracked files there are discarded, so reported lines match the repository. It can reach
+      the token of its job, so never check out an untrusted ref together with this input.
+    default: ''
 
 outputs:
   found:
@@ -68,6 +77,7 @@ runs:
       env:
         SHELL_GLOBS: ${{ steps.settings.outputs.shell-globs }}
         EXCLUDE: ${{ inputs.exclude }}
+        PREPARE_SCRIPT: ${{ inputs.prepare-script }}
         EXTRA_EXCLUDE_CODES: ${{ steps.settings.outputs.shell-extra-exclude-codes }}
         ZIZMOR: ${{ steps.zizmor.outputs.zizmor-path }}
         ZIZMOR_BASE_CONFIG: ${{ steps.base.outputs.config }}
