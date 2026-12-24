@@ -81,6 +81,7 @@ async function resolve({
   comments = [],
   runs = [],
   total = runs.length,
+  jobs = [],
   run = {},
   policyText = POLICY,
   isDependabotReviewEnabled = true,
@@ -93,6 +94,7 @@ async function resolve({
       [/\/commits\?/u, commits],
       [/\/comments\?/u, comments],
       [/\/runs\?/u, { total_count: total, workflow_runs: runs }],
+      [/\/jobs\?/u, { total_count: jobs.length, jobs }],
     ].find(([pattern]) => pattern.test(route))[1];
     if (body instanceof Error) throw body;
     return { json: async () => body };
@@ -184,6 +186,18 @@ test("one head commit gets one review, also when that review failed", async () =
   ]) {
     assert.equal(await reasonOf(scenario), "dependabot-review");
   }
+});
+
+test("an earlier run that ended without a review does not use up the review of its commit", async () => {
+  const runs = [{ ...reviewRun(HEAD), status: "completed" }];
+  const skipped = { name: "Review Pull Request", conclusion: "skipped" };
+  const reviewed = { name: "Review Pull Request / Code Review", conclusion: "failure" };
+  const { decision, routes } = await resolve({ runs, jobs: [skipped] });
+  assert.equal(decision.reason, "dependabot-review");
+  assert.ok(routes.at(-1).includes(`/actions/runs/${RUN_ID - 1}/jobs?filter=all&`));
+  assert.equal(await reasonOf({ runs, jobs: [skipped, reviewed] }), "already-started");
+  const running = [{ ...reviewRun(HEAD), status: "in_progress" }];
+  assert.equal(await reasonOf({ runs: running, jobs: [] }), "already-started");
 });
 
 test("the daily limit stops the review and says so", async (t) => {

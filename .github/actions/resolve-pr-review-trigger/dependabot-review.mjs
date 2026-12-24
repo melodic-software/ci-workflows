@@ -67,6 +67,15 @@ async function readReviewNeed({ request, repository, pr, policyText }) {
   return { comments, left };
 }
 
+async function hasStartedReview({ request, repository, run }) {
+  if (run.status !== "completed") return true;
+  const response = await request(
+    `/repos/${repository}/actions/runs/${run.id}/jobs?filter=all&per_page=${PAGE_SIZE}`,
+  );
+  const { jobs } = await response.json();
+  return jobs.some(({ name }) => name.startsWith("Review Pull Request / "));
+}
+
 async function findSpentReview({ request, repository, workflowRun, runId, now }) {
   const since = new Date(now - DAY_MS).toISOString().replace(/\.\d+Z$/u, "Z");
   const response = await request(
@@ -75,7 +84,11 @@ async function findSpentReview({ request, repository, workflowRun, runId, now })
   const { total_count: total, workflow_runs: runs } = await response.json();
   const earlier = runs.filter(({ id, actor }) => id < runId && actor?.id === DEPENDABOT_ID);
   const heads = new Set(earlier.map((run) => run.display_title));
-  if (heads.has(DEPENDABOT_REVIEW_TITLE + workflowRun.head_sha)) return "already-started";
+  const title = DEPENDABOT_REVIEW_TITLE + workflowRun.head_sha;
+  for (const run of earlier.filter((candidate) => candidate.display_title === title)) {
+    if (await hasStartedReview({ request, repository, run })) return "already-started";
+  }
+  heads.delete(title);
   if (total <= runs.length && heads.size < DAILY_HEAD_LIMIT) return "";
   warn(
     `No review of ${workflowRun.head_sha}: Dependabot pushed ${heads.size} or more other commits here in 24 hours, and the limit is ${DAILY_HEAD_LIMIT}. Nothing starts it later. Review and merge this update by hand, or comment \`@dependabot recreate\` on another day.`,
