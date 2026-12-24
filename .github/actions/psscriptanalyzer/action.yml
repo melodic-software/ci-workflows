@@ -1,7 +1,7 @@
 name: PSScriptAnalyzer
 description: >-
-  Analyze PowerShell exactly once per file with fail-closed PSScriptAnalyzer
-  handling, using the caller's settings, or standards' when the caller has none.
+  Run each PSScriptAnalyzer rule exactly once per PowerShell file with
+  fail-closed handling, using the caller's settings, or standards' when the caller has none.
 
 inputs:
   paths:

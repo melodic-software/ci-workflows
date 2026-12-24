@@ -18,6 +18,8 @@ $unindented = $indented.Replace('    ', '')
 $plural = "function Get-Items {`n  if (`$true) { Write-Output 1,2 }`n}`n"
 $bracesOff = "function Get-Greeting`n{`n    Write-Output 'é'`n}`n"
 
+$exported = "$indented`nExport-ModuleMember -Function Get-Greeting`n"
+
 $cases = @(
     @{ Name = 'indentation.ps1'; Encoding = $utf8; Before = $unindented; After = $indented }
     @{ Name = 'braces.ps1'; Encoding = $utf8; Before = $bracesOff; After = $indented }
@@ -27,6 +29,7 @@ $cases = @(
         Before   = $plural
         After    = $plural.Replace('  if', '    if').Replace('1,2', '1, 2')
     }
+    @{ Name = 'exported-without-help.psm1'; Encoding = $utf8; Before = $exported; After = $exported }
     @{ Name = 'clean-bom.ps1'; Encoding = $utf8Bom; Before = $indented; After = $indented }
     @{ Name = 'bom.ps1'; Encoding = $utf8Bom; Before = $unindented; After = $indented }
     @{
@@ -92,6 +95,7 @@ try {
     foreach ($expected in @(
             '(?m)^Formatted indentation\.ps1\r?$'
             '(?m)^plural-function-name\.ps1:1:10 .*\[PSUseSingularNouns\]\r?$'
+            '(?m)^exported-without-help\.psm1:1:10 .*\[PSProvideCommentHelp\]\r?$'
             '(?m)^broken\.ps1:1:23 .*\[MissingEndCurlyBrace\]\r?$'
             '(?m)^PSScriptAnalyzer could not format not-utf8\.ps1: '
         )) {
@@ -108,8 +112,31 @@ try {
         $failures++
         Write-Output "FAIL: exit $exitCode, want 2 for the file that could not be formatted"
     }
+
+    Set-Content -LiteralPath (Join-Path $scratch 'misspelled.psd1') -Value "@{ Sverity = @('Error') }"
+    $brokenBySettings = 'clean-bom.ps1', 'exported-without-help.psm1'
+    Push-Location -LiteralPath $scratch
+    try {
+        $rejection = & pwsh -NoProfile -File $runner -RequireAnalyzer -Settings misspelled.psd1 @brokenBySettings 2>&1 |
+            Out-String
+        $rejectionExitCode = $LASTEXITCODE
+    } finally {
+        Pop-Location
+    }
+    foreach ($name in $brokenBySettings) {
+        $expected = "(?m)^PSScriptAnalyzer error for $([regex]::Escape($name)): sverity is not"
+        $lines = [regex]::Matches($rejection, $expected)
+        if ($lines.Count -ne 1) {
+            $failures++
+            Write-Output "FAIL: $($lines.Count) lines name the rejected settings key for $name, want 1"
+        }
+    }
+    if ($rejectionExitCode -ne 2) {
+        $failures++
+        Write-Output "FAIL: exit $rejectionExitCode, want 2 for settings that the analyzer rejects"
+    }
     if ($failures) {
-        Write-Output $output
+        Write-Output $output $rejection
     }
 } finally {
     Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue

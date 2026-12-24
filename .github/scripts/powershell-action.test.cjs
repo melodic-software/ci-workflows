@@ -388,6 +388,77 @@ test("an engine error in some files leaves the other files analyzed and fails th
   );
 });
 
+const rulePrintingAnalyzer = `function Invoke-ScriptAnalyzer {
+    [CmdletBinding()]
+    param([string]$Path, $Settings, [string[]]$ExcludeRule)
+    $content = Get-Content -LiteralPath $Path -Raw
+    $ruleset = $Settings -is [hashtable] ? $Settings : (Import-PowerShellDataFile -LiteralPath $Settings)
+    $running = 'PSPlanted', 'PSReservedCmdletChar', 'PSProvideCommentHelp' |
+        Where-Object { (-not $ruleset['IncludeRules'] -or $_ -in $ruleset.IncludeRules) -and $_ -notin $ExcludeRule }
+    if ($content -match 'planted crash' -and 'PSReservedCmdletChar' -in $running) { throw 'planted engine crash' }
+    if ($content -match 'planted error') { Write-Error 'planted engine error' }
+    $running | ForEach-Object {
+        [pscustomobject]@{ Line = 1; Column = 2; Message = "ran with $($running.Count - 1) other, limit $($ruleset.Rules.Limit)"; RuleName = $_ }
+    }
+}
+`;
+
+const analyzeModule = (content, includeRules = "") =>
+  runPssa({
+    files: {
+      [settingsName]: `@{ Rules = @{ Limit = 7 }; ${includeRules} }\n`,
+      "a.psm1": content,
+    },
+    args: ["a.psm1", ...stubArgs],
+    module: rulePrintingAnalyzer,
+  });
+
+const exportingModule = "Export-ModuleMember -Function Get-A\n";
+
+test("rules that read Export-ModuleMember run alone, once and with their settings, in a file that calls it", () => {
+  assert.deepEqual(analyzeModule(exportingModule).lines.slice(0, 4), [
+    "a.psm1:1:2 ran with 0 other, limit 7 [PSPlanted]",
+    "a.psm1:1:2 ran with 0 other, limit 7 [PSReservedCmdletChar]",
+    "a.psm1:1:2 ran with 0 other, limit 7 [PSProvideCommentHelp]",
+    "",
+  ]);
+  assert.deepEqual(analyzeModule("Get-A\n").lines.slice(0, 4), [
+    "a.psm1:1:2 ran with 2 other, limit 7 [PSPlanted]",
+    "a.psm1:1:2 ran with 2 other, limit 7 [PSReservedCmdletChar]",
+    "a.psm1:1:2 ran with 2 other, limit 7 [PSProvideCommentHelp]",
+    "",
+  ]);
+});
+
+test("a rule that the settings do not include stays out of a file that calls Export-ModuleMember", () => {
+  const { lines } = analyzeModule(
+    exportingModule,
+    "IncludeRules = @('PSPlanted', 'PSProvideCommentHelp')",
+  );
+  assert.deepEqual(lines.slice(0, 3), [
+    "a.psm1:1:2 ran with 0 other, limit 7 [PSPlanted]",
+    "a.psm1:1:2 ran with 0 other, limit 7 [PSProvideCommentHelp]",
+    "",
+  ]);
+});
+
+test("a crash of a rule that runs alone fails the file and keeps the findings of the other rules", () => {
+  const { status, lines } = analyzeModule(`${exportingModule}# planted crash\n`);
+  assert.equal(status, 2);
+  assert.deepEqual(lines.slice(0, 4), [
+    "PSScriptAnalyzer error for a.psm1: planted engine crash",
+    "a.psm1:1:2 ran with 0 other, limit 7 [PSPlanted]",
+    "a.psm1:1:2 ran with 0 other, limit 7 [PSProvideCommentHelp]",
+    "",
+  ]);
+});
+
+test("an engine error that every rule run repeats is printed once", () => {
+  const { status, lines } = analyzeModule(`${exportingModule}# planted error\n`);
+  assert.equal(status, 2);
+  assert.equal(lines.filter((line) => line.endsWith("planted engine error")).length, 1);
+});
+
 for (const { name, run, status, message } of [
   {
     name: "a folder outside Git",
@@ -443,9 +514,8 @@ for (const { name, run, status, message } of [
   });
 }
 
-test("PowerShell analysis is single-pass", () => {
+test("PowerShell analysis has no retry", () => {
   assert.equal(runner.match(/Invoke-ScriptAnalyzer @params/gu)?.length, 1);
-  assert.match(runner, /ErrorVariable\s*=\s*'analysisErrors'/u);
   assert.doesNotMatch(runner, /\$maxAttempts|RULE_ERROR|exit 3/u);
   assert.doesNotMatch(runner, /pwsh\s+-NoProfile/u);
 });
