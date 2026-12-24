@@ -1,7 +1,3 @@
-/**
- * Batch execution helpers for collapsing multi-subcommand workflow steps into one Node process.
- */
-
 import { readFileSync } from "node:fs";
 
 import type { ProcessExecutor } from "#automation-core/types";
@@ -52,7 +48,6 @@ export interface CommandExecutionContext {
 export interface CommandResult {
   readonly outputs: Readonly<Record<string, string>>;
   readonly summaryMarkdown: string;
-  /** Write the summary even where the step turned summaries off. */
   readonly alwaysSummarize?: boolean;
 }
 

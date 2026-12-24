@@ -1,3 +1,4 @@
+import { compareCodeUnits } from "#shared/kernel/index.ts";
 import {
   renderStageStepSummary,
   renderStickyCard,
@@ -6,6 +7,7 @@ import {
   sanitizeMultilineText,
 } from "#shared/presentation/index.ts";
 import { sha256ShortHex } from "#shared/runtime/index.ts";
+
 import type { ArchitectureProposalCandidate } from "./disclosure-filter.ts";
 
 export interface ExistingArchitectureIssue {
@@ -70,32 +72,23 @@ export function normalizeProposalTitleKey(title: string): string {
     .trim();
 }
 
-export function computeProposalFingerprint(
-  proposal: ArchitectureProposalCandidate,
-): string {
+export function computeProposalFingerprint(proposal: ArchitectureProposalCandidate): string {
   const normalizedKey = normalizeProposalTitleKey(proposal.title);
   const pathsKey = [...proposal.targetPaths]
     .map((p) => p.trim().toLowerCase())
-    .sort()
+    .sort(compareCodeUnits)
     .join("|");
   return sha256ShortHex(`${normalizedKey}\n${pathsKey}`, 12);
 }
 
-/**
- * Format a Tier-2 architecture proposal issue body using `#shared/presentation`
- * without leaking secrets or untrusted mentions.
- */
 export function renderArchitectureProposalIssue(
   proposal: ArchitectureProposalCandidate,
   fingerprint: string,
   headSha?: string,
 ): string {
-  const shortSha =
-    headSha && headSha.length >= 7 ? headSha.slice(0, 7) : undefined;
+  const shortSha = headSha && headSha.length >= 7 ? headSha.slice(0, 7) : undefined;
   const criteria = proposal.acceptanceCriteria;
-  const evidenceLines = proposal.evidence.map(
-    (entry) => `- \`${sanitizeInlineText(entry)}\``,
-  );
+  const evidenceLines = proposal.evidence.map((entry) => `- \`${sanitizeInlineText(entry)}\``);
   const contextText = [
     sanitizeMultilineText(proposal.rationale),
     "",
@@ -124,12 +117,7 @@ export function renderArchitectureProposalIssue(
     ],
   });
 
-  return [
-    structuredBody,
-    "",
-    SCAN_MARKER,
-    `<!-- automation-arch-fp:${fingerprint} -->`,
-  ].join("\n");
+  return [structuredBody, "", SCAN_MARKER, `<!-- automation-arch-fp:${fingerprint} -->`].join("\n");
 }
 
 function isArchitectureProposalIssue(
@@ -145,9 +133,7 @@ function isArchitectureProposalIssue(
   if (TITLE_PREFIX_PATTERN.test(issue.title)) {
     return true;
   }
-  return (issue.labels ?? []).some((label) =>
-    trackedLabels.has(label.trim().toLowerCase()),
-  );
+  return (issue.labels ?? []).some((label) => trackedLabels.has(label.trim().toLowerCase()));
 }
 
 function collectKnownFingerprintsAndTitles(
@@ -169,10 +155,7 @@ function collectKnownFingerprintsAndTitles(
   const normalizedTitles = new Set<string>();
 
   for (const issue of existingIssues) {
-    if (
-      issue.state === "open" &&
-      isArchitectureProposalIssue(issue, trackedLabels)
-    ) {
+    if (issue.state === "open" && isArchitectureProposalIssue(issue, trackedLabels)) {
       openCount += 1;
     }
     normalizedTitles.add(normalizeProposalTitleKey(issue.title));
@@ -186,22 +169,18 @@ function collectKnownFingerprintsAndTitles(
   return { openCount, fingerprints, normalizedTitles };
 }
 
-/**
- * Deduplicate candidate proposals against open/recent issues and enforce
- * per-run and open-issue queue ceilings.
- */
 export function planArchitectureProposals(
   input: PlanArchitectureProposalsInput,
 ): ArchitectureProposalPlan {
   const maxOpen = Math.max(1, Math.trunc(input.maxOpenIssues ?? 10));
   const maxPerRun = Math.max(1, Math.trunc(input.maxProposalsPerRun ?? 5));
   const baseLabels =
-    input.defaultLabels && input.defaultLabels.length > 0
-      ? input.defaultLabels
-      : [];
+    input.defaultLabels && input.defaultLabels.length > 0 ? input.defaultLabels : [];
 
-  const { openCount, fingerprints, normalizedTitles } =
-    collectKnownFingerprintsAndTitles(input.existingIssues, baseLabels);
+  const { openCount, fingerprints, normalizedTitles } = collectKnownFingerprintsAndTitles(
+    input.existingIssues,
+    baseLabels,
+  );
   const slotsAvailable = Math.max(0, maxOpen - openCount);
   const runBudget = Math.min(slotsAvailable, maxPerRun);
 
@@ -242,10 +221,10 @@ export function planArchitectureProposals(
   };
 }
 
-/** Render the concise sticky summary card and workflow step summary. */
-export function renderArchitectureSummaryCard(
-  input: ArchitectureSummaryCardInput,
-): { readonly cardMarkdown: string; readonly stepSummaryMarkdown: string } {
+export function renderArchitectureSummaryCard(input: ArchitectureSummaryCardInput): {
+  readonly cardMarkdown: string;
+  readonly stepSummaryMarkdown: string;
+} {
   const sealedNote =
     input.droppedSecurityCount > 0
       ? `${input.droppedSecurityCount} security-sensitive disclosure(s) stripped from public output and routed to sealed artifact ${input.sealedArtifactName ?? "(sealed envelope)"}.`

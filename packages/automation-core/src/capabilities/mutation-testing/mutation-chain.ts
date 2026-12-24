@@ -1,8 +1,9 @@
+import { compareCodeUnits } from "#shared/kernel/index.ts";
 import { sha256Hex } from "#shared/runtime/index.ts";
+
 import type { MutantCandidate } from "./mutant-planner.ts";
 
-export type MutantExecutionStatus =
-  "killed" | "survived" | "error" | "timeout" | "equivalent-skip";
+export type MutantExecutionStatus = "killed" | "survived" | "error" | "timeout" | "equivalent-skip";
 
 export interface MutantOutcomeRecord {
   readonly mutantId: string;
@@ -87,7 +88,6 @@ export interface MutationChainVerificationResult {
 
 export const GENESIS_CHAIN_DIGEST = "0".repeat(64);
 
-/** Digest of one chain link. `previous` joins the digests with "," when a link has several parents. */
 export function computeChainDigest(
   stage: "generation" | "execution" | "merge" | "classification",
   previous: string,
@@ -149,7 +149,7 @@ export function computeMergePayloadHash(
 ): string {
   return sha256Hex(
     JSON.stringify({
-      previousDigests: [...previousDigests].sort(),
+      previousDigests: [...previousDigests].sort(compareCodeUnits),
       totalEvaluated: counts.totalEvaluated,
       killedCount: counts.killedCount,
       survivedCount: counts.survivedCount,
@@ -164,27 +164,16 @@ export function computeClassificationPayloadHash(
   const canonical = [...survivors]
     .map((s) => ({ mutantId: s.mutantId, disposition: s.disposition }))
     .sort((a, b) => a.mutantId.localeCompare(b.mutantId));
-  return sha256Hex(
-    JSON.stringify({ hasGateThreshold: false, survivors: canonical }),
-  );
+  return sha256Hex(JSON.stringify({ hasGateThreshold: false, survivors: canonical }));
 }
 
-/** Build step 1 SHA-256 chain link committing generated mutants. */
 export function buildGenerationChainLink(input: {
   readonly baseSha: string;
   readonly headSha: string;
   readonly mutants: readonly MutantCandidate[];
 }): GenerationChainLink {
-  const payloadHash = computeGenerationPayloadHash(
-    input.baseSha,
-    input.headSha,
-    input.mutants,
-  );
-  const chainDigest = computeChainDigest(
-    "generation",
-    GENESIS_CHAIN_DIGEST,
-    payloadHash,
-  );
+  const payloadHash = computeGenerationPayloadHash(input.baseSha, input.headSha, input.mutants);
+  const chainDigest = computeChainDigest("generation", GENESIS_CHAIN_DIGEST, payloadHash);
   return {
     schemaVersion: 1,
     stage: "generation",
@@ -197,7 +186,6 @@ export function buildGenerationChainLink(input: {
   };
 }
 
-/** Build step 2 per-partition SHA-256 receipt bound to generation digest and clean restore check. */
 export function buildPartitionExecutionReceipt(input: {
   readonly generationDigest: string;
   readonly partitionIndex: number;
@@ -217,31 +205,21 @@ export function buildPartitionExecutionReceipt(input: {
     outcomes: input.outcomes,
   };
   const payloadHash = computePartitionPayloadHash(base);
-  const chainDigest = computeChainDigest(
-    "execution",
-    input.generationDigest,
-    payloadHash,
-  );
+  const chainDigest = computeChainDigest("execution", input.generationDigest, payloadHash);
   return { ...base, payloadHash, chainDigest };
 }
 
-/** Build step 3 merged execution receipt linking all partition SHA-256 digests. */
 export function buildMergedExecutionReceipt(input: {
   readonly partitionReceipts: readonly PartitionExecutionReceipt[];
 }): MergedExecutionReceipt {
-  const sorted = [...input.partitionReceipts].sort(
-    (a, b) => a.partitionIndex - b.partitionIndex,
-  );
+  const sorted = [...input.partitionReceipts].sort((a, b) => a.partitionIndex - b.partitionIndex);
   const previousDigests = sorted.map((r) => r.chainDigest);
   const outcomes = sorted.flatMap((r) => r.outcomes);
   const totalEvaluated = outcomes.length;
   const killedCount = outcomes.filter((o) => o.status === "killed").length;
   const survivedCount = outcomes.filter((o) => o.status === "survived").length;
   const allPartitionsGitDiffClean = sorted.every(
-    (r) =>
-      r.preRunGitDiffClean &&
-      r.partitionGitDiffClean &&
-      r.outcomes.every((o) => o.restored),
+    (r) => r.preRunGitDiffClean && r.partitionGitDiffClean && r.outcomes.every((o) => o.restored),
   );
   const counts = {
     totalEvaluated,
@@ -250,11 +228,7 @@ export function buildMergedExecutionReceipt(input: {
     allPartitionsGitDiffClean,
   };
   const payloadHash = computeMergePayloadHash(previousDigests, counts);
-  const chainDigest = computeChainDigest(
-    "merge",
-    previousDigests.join(","),
-    payloadHash,
-  );
+  const chainDigest = computeChainDigest("merge", previousDigests.join(","), payloadHash);
   return {
     schemaVersion: 1,
     stage: "merge",
@@ -265,19 +239,12 @@ export function buildMergedExecutionReceipt(input: {
   };
 }
 
-/** Build step 4 final classification chain link anchored to merged execution digest. */
 export function buildClassificationChainLink(input: {
   readonly mergeDigest: string;
   readonly classifiedSurvivors: readonly ClassifiedSurvivorDigestInput[];
 }): ClassificationChainLink {
-  const payloadHash = computeClassificationPayloadHash(
-    input.classifiedSurvivors,
-  );
-  const chainDigest = computeChainDigest(
-    "classification",
-    input.mergeDigest,
-    payloadHash,
-  );
+  const payloadHash = computeClassificationPayloadHash(input.classifiedSurvivors);
+  const chainDigest = computeChainDigest("classification", input.mergeDigest, payloadHash);
   return {
     schemaVersion: 1,
     stage: "classification",

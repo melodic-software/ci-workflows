@@ -1,13 +1,10 @@
-/**
- * Thin CLI dispatcher for `.github/actions/run-automation-core/action.yml`.
- */
-
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 import { DEFAULT_CONFIG_PATH } from "#automation-core/config";
 import { writeStepSummary } from "#automation-core/runtime";
+
 import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
 import {
   buildStepContext,
@@ -18,9 +15,7 @@ import {
 } from "./commands/batch.ts";
 import { BUNDLED_ROOT, writeOutputs } from "./commands/shared.ts";
 
-type CommandHandler = (
-  ctx: CommandExecutionContext,
-) => CommandResult | Promise<CommandResult>;
+type CommandHandler = (ctx: CommandExecutionContext) => CommandResult | Promise<CommandResult>;
 type CommandEntry = readonly [string, CommandHandler];
 
 interface LazyModuleSpec {
@@ -47,20 +42,11 @@ const COMMAND_MODULE_SPECS = buildModuleIndex([
     "CONFIG_COMMANDS",
     ["resolve-config", "resolve-prompt", "plan-stage-dag"],
   ],
-  [
-    "./commands/pr-diff.ts",
-    "PR_DIFF_COMMANDS",
-    ["select-diff-paths", "partition-pr-diff"],
-  ],
+  ["./commands/pr-diff.ts", "PR_DIFF_COMMANDS", ["select-diff-paths", "partition-pr-diff"]],
   [
     "./commands/pr-verdicts.ts",
     "PR_VERDICT_COMMANDS",
-    [
-      "score-merge-risk",
-      "detect-open-pr-overlap",
-      "render-verdict-comment",
-      "reduce-pr-verdicts",
-    ],
+    ["score-merge-risk", "detect-open-pr-overlap", "render-verdict-comment", "reduce-pr-verdicts"],
   ],
   [
     "./commands/pr-pipeline.ts",
@@ -78,12 +64,7 @@ const COMMAND_MODULE_SPECS = buildModuleIndex([
   [
     "./commands/work-simplify.ts",
     "WORK_SIMPLIFY_COMMANDS",
-    [
-      "allocate-wip-slots",
-      "triage-bot-threads",
-      "resolve-pr-template",
-      "normalize-pr-body",
-    ],
+    ["allocate-wip-slots", "triage-bot-threads", "resolve-pr-template", "normalize-pr-body"],
   ],
   [
     "./commands/triage.ts",
@@ -105,16 +86,8 @@ const COMMAND_MODULE_SPECS = buildModuleIndex([
       "plan-investigation-compensation",
     ],
   ],
-  [
-    "./commands/checks.ts",
-    "CHECKS_COMMANDS",
-    ["render-summary", "evaluate-checks"],
-  ],
-  [
-    "./commands/harness-problems.ts",
-    "HARNESS_PROBLEM_COMMANDS",
-    ["report-harness-problems"],
-  ],
+  ["./commands/checks.ts", "CHECKS_COMMANDS", ["render-summary", "evaluate-checks"]],
+  ["./commands/harness-problems.ts", "HARNESS_PROBLEM_COMMANDS", ["report-harness-problems"]],
   [
     "./commands/scan-architecture-context.ts",
     "SCAN_ARCHITECTURE_CONTEXT_COMMANDS",
@@ -130,26 +103,14 @@ const COMMAND_MODULE_SPECS = buildModuleIndex([
     "MUTATION_PLAN_COMMANDS",
     ["resolve-mutation-config", "build-mutation-partitions"],
   ],
-  [
-    "./commands/mutation-exec.ts",
-    "MUTATION_EXEC_COMMANDS",
-    ["execute-mutation-partition"],
-  ],
+  ["./commands/mutation-exec.ts", "MUTATION_EXEC_COMMANDS", ["execute-mutation-partition"]],
   [
     "./commands/mutation-triage.ts",
     "MUTATION_TRIAGE_COMMANDS",
     ["prepare-survivor-triage", "merge-verify-classify-mutations"],
   ],
-  [
-    "./commands/telemetry.ts",
-    "TELEMETRY_SYNC_COMMANDS",
-    ["derive-trace-context"],
-  ],
-  [
-    "./commands/telemetry-analysis.ts",
-    "TELEMETRY_ANALYSIS_COMMANDS",
-    ["analyze-telemetry"],
-  ],
+  ["./commands/telemetry.ts", "TELEMETRY_SYNC_COMMANDS", ["derive-trace-context"]],
+  ["./commands/telemetry-analysis.ts", "TELEMETRY_ANALYSIS_COMMANDS", ["analyze-telemetry"]],
   [
     "./commands/policy-classifier.ts",
     "POLICY_CLASSIFIER_COMMANDS",
@@ -162,27 +123,14 @@ const COMMAND_MODULE_SPECS = buildModuleIndex([
   ],
   ["./commands/adapters.ts", "ADAPTER_SYNC_COMMANDS", ["resolve-adapter"]],
   ["./commands/telemetry.ts", "TELEMETRY_ASYNC_COMMANDS", ["emit-telemetry"]],
-  [
-    "./commands/adapters.ts",
-    "ADAPTER_ASYNC_COMMANDS",
-    ["invoke-agent-adapter"],
-  ],
-  [
-    "./commands/pr-verdicts.ts",
-    "PR_VERDICT_ASYNC_COMMANDS",
-    ["await-codex-fallback"],
-  ],
+  ["./commands/adapters.ts", "ADAPTER_ASYNC_COMMANDS", ["invoke-agent-adapter"]],
+  ["./commands/pr-verdicts.ts", "PR_VERDICT_ASYNC_COMMANDS", ["await-codex-fallback"]],
 ]);
 
-async function loadHandler(
-  command: string,
-): Promise<CommandHandler | undefined> {
+async function loadHandler(command: string): Promise<CommandHandler | undefined> {
   const spec = COMMAND_MODULE_SPECS[command];
   if (!spec) return undefined;
-  const mod = (await import(spec.specifier)) as Record<
-    string,
-    readonly CommandEntry[]
-  >;
+  const mod = (await import(spec.specifier)) as Record<string, readonly CommandEntry[]>;
   return mod[spec.exportName]?.find(([name]) => name === command)?.[1];
 }
 
@@ -204,9 +152,7 @@ function buildContext(params: CommandParams): CommandExecutionContext {
   };
 }
 
-export async function executeCommandAsync(
-  params: CommandParams,
-): Promise<CommandResult> {
+export async function executeCommandAsync(params: CommandParams): Promise<CommandResult> {
   const ctx = buildContext(params);
   if (ctx.command === "batch") {
     const steps = readBatchSteps(ctx.payloadFile, ctx.payload);
@@ -263,10 +209,7 @@ export function resolveAutomationCoreEnv(
   });
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const env = resolveAutomationCoreEnv(process.env);
   if (env.AUTOMATION_ENTITY_KIND) {
     process.env.AUTOMATION_ENTITY_KIND = env.AUTOMATION_ENTITY_KIND;
@@ -276,9 +219,7 @@ if (
   }
   const rawPayloadJson = env.AUTOMATION_PAYLOAD_JSON ?? "";
   const inlinePayload =
-    rawPayloadJson.trim() !== ""
-      ? (JSON.parse(rawPayloadJson) as unknown)
-      : undefined;
+    rawPayloadJson.trim() === "" ? undefined : (JSON.parse(rawPayloadJson) as unknown);
   const result = await executeCommandAsync({
     command: env.AUTOMATION_COMMAND ?? "",
     workspaceDir: env.GITHUB_WORKSPACE || process.cwd(),
@@ -291,13 +232,13 @@ if (
     traceparent: env.AUTOMATION_TRACEPARENT || "",
     entityKind: env.AUTOMATION_ENTITY_KIND || "",
     entityId: env.AUTOMATION_ENTITY_ID || "",
-    ...(inlinePayload !== undefined ? { payload: inlinePayload } : {}),
+    ...(inlinePayload === undefined ? {} : { payload: inlinePayload }),
   });
   writeOutputs(result.outputs, env.GITHUB_OUTPUT);
   if (
     (env.AUTOMATION_WRITE_SUMMARY !== "false" || result.alwaysSummarize) &&
     result.summaryMarkdown !== ""
   ) {
-    writeStepSummary(result.summaryMarkdown, env.GITHUB_STEP_SUMMARY);
+    await writeStepSummary(result.summaryMarkdown, env.GITHUB_STEP_SUMMARY);
   }
 }

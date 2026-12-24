@@ -1,8 +1,3 @@
-/**
- * Pure zero-trust verification for prior passing PR review runs and self-bound state artifacts.
- * Zero Node builtins, zero I/O.
- */
-
 import { isPlainObject, type MergeRiskTier, SHA_PATTERN } from "#shared/kernel/index.ts";
 
 import {
@@ -20,7 +15,6 @@ import {
   type VerifyPriorRunParams,
 } from "./incremental-review-types.ts";
 
-/** Rejection reason when only the review policy changed since the prior review. */
 export const POLICY_DIGEST_MISMATCH = "review state policy_digest mismatch";
 
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/iu;
@@ -42,7 +36,6 @@ const SELF_REVIEW_WORKFLOW_PATHS = new Set([
   ".github/workflows/review-pull-request.yml@refs/heads/main",
 ]);
 
-/** Build the canonical workflow-run-scoped review state artifact name. */
 export function buildReviewStateArtifactName(
   prNumber: number,
   runId: number,
@@ -51,7 +44,6 @@ export function buildReviewStateArtifactName(
   return `automation-review-state-${prNumber}-${runId}-${runAttempt}`;
 }
 
-/** Build explicit carried-forward provenance bound to the 12-hex origin SHA. */
 export function formatCarriedForwardProvenance(originSha: string): string {
   return `${CARRIED_FORWARD_PROVENANCE_PREFIX}${originSha.slice(0, 12).toLowerCase()}`;
 }
@@ -138,7 +130,6 @@ function checkPriorRunIdentity(
   return "";
 }
 
-/** Whether a listed run can be a prior review of this pull request, before any per-run API call. */
 export function isPriorReviewRunCandidate(
   run: PriorWorkflowRunRecord,
   repository: string,
@@ -148,7 +139,6 @@ export function isPriorReviewRunCandidate(
   return checkPriorRunIdentity(run, repository, prNumber, baseRef) === "";
 }
 
-/** Verify that a candidate prior workflow run and its review-state artifact are authentic. */
 export function verifyPriorReviewRun(params: VerifyPriorRunParams): PriorRunVerificationResult {
   const { repository, prNumber, baseRef, run, checkRuns, artifacts } = params;
   const fail = (reason: string): PriorRunVerificationResult =>
@@ -242,7 +232,6 @@ function hasValidStateShas(rec: Record<string, unknown>): boolean {
   );
 }
 
-/** Validate self-bound fields and policy/merge-base digests of a downloaded review state artifact. */
 export function validatePriorReviewState(
   params: ValidatePriorReviewStateParams,
 ): PriorReviewStateValidationResult {

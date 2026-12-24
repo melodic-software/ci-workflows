@@ -1,15 +1,10 @@
-/**
- * Checks and stage-summary subcommands for `run-automation-core`.
- */
-
 import { assertSoundStageReport } from "#automation-core/capabilities/pull-request-review";
 import { evaluateChecksOutcome } from "#automation-core/checks";
 import { renderStageStepSummary } from "#automation-core/presentation";
 import { sanitizeClosedToken } from "#automation-core/telemetry";
 import {
-  type CheckSeverity,
+  isPlainObject,
   REMEDIATION_KINDS,
-  type RemediationKind,
   type StageFinding,
   type StageReport,
 } from "#automation-core/types";
@@ -17,31 +12,27 @@ import {
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readPayload } from "./shared.ts";
 
+function toStageFinding(raw: Readonly<Record<string, unknown>>): StageFinding {
+  return {
+    severity: sanitizeClosedToken(raw.severity, ["error", "warning", "info"] as const, "info"),
+    message: String(raw.message ?? ""),
+    ...(typeof raw.path === "string" ? { path: raw.path } : {}),
+    ...(typeof raw.line === "number" ? { line: raw.line } : {}),
+    ...(typeof raw.proofCommand === "string" ? { proofCommand: raw.proofCommand } : {}),
+    ...(typeof raw.remediationKind === "string"
+      ? {
+          remediationKind: sanitizeClosedToken(
+            raw.remediationKind,
+            REMEDIATION_KINDS,
+            "deterministic-check",
+          ),
+        }
+      : {}),
+  };
+}
+
 function normalizeStageFindings(raw: unknown): readonly StageFinding[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const findings: StageFinding[] = [];
-  for (const item of raw) {
-    if (item === null || typeof item !== "object" || Array.isArray(item)) continue;
-    const rec = item as Record<string, unknown>;
-    const severity: CheckSeverity = sanitizeClosedToken(
-      rec.severity,
-      ["error", "warning", "info"] as const,
-      "info",
-    );
-    const remediationKind: RemediationKind | undefined =
-      typeof rec.remediationKind === "string"
-        ? sanitizeClosedToken(rec.remediationKind, REMEDIATION_KINDS, "deterministic-check")
-        : undefined;
-    findings.push({
-      severity,
-      message: String(rec.message ?? ""),
-      ...(typeof rec.path === "string" ? { path: rec.path } : {}),
-      ...(typeof rec.line === "number" ? { line: rec.line } : {}),
-      ...(typeof rec.proofCommand === "string" ? { proofCommand: rec.proofCommand } : {}),
-      ...(remediationKind === undefined ? {} : { remediationKind }),
-    });
-  }
-  return findings;
+  return Array.isArray(raw) ? raw.filter(isPlainObject).map(toStageFinding) : undefined;
 }
 
 function handleRenderSummary(ctx: CommandExecutionContext): CommandResult {

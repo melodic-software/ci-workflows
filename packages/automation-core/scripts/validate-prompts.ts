@@ -1,27 +1,18 @@
 #!/usr/bin/env node
-/**
- * Validates co-located capability prompt `.md`, paired `.manifest.json`, and
- * referenced output schemas under `packages/automation-core/src/capabilities/`,
- * requiring output schemas that are Draft-07 (or omit `$schema`) and compile in Ajv
- * strict mode (https://ajv.js.org/strict-mode.html), progressive-disclosure byte
- * budgets, capability `README.md` (`<5 KB`) caps, and BiDi/invisible Unicode safety
- * (MITRE ATLAS AML.CS0041).
- */
-
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+
 import { Ajv } from "ajv";
+
 import {
   KEBAB_CASE_PATTERN,
   ALLOWED_EFFECTS as KERNEL_ALLOWED_EFFECTS,
 } from "#shared/kernel/index.ts";
 import { stripBiDiControlChars } from "#shared/presentation/index.ts";
 
-export const ALLOWED_EFFECTS: ReadonlySet<string> = new Set(
-  KERNEL_ALLOWED_EFFECTS,
-);
+export const ALLOWED_EFFECTS: ReadonlySet<string> = new Set(KERNEL_ALLOWED_EFFECTS);
 export { KEBAB_CASE_PATTERN };
 export const OUTPUT_SCHEMA_PATTERN =
   /^(?:packages\/automation-core\/src\/capabilities\/[a-z0-9-]+|schemas\/v1)\/[a-z0-9][a-z0-9._/-]*\.json$/u;
@@ -29,9 +20,7 @@ export const MAX_HARD_BYTES = 3072;
 export const MIN_BUDGET_BYTES = 256;
 export const MAX_README_BYTES = 5120;
 
-export const ALLOWED_SCHEMA_URIS = new Set([
-  "http://json-schema.org/draft-07/schema#",
-]);
+export const ALLOWED_SCHEMA_URIS = new Set(["http://json-schema.org/draft-07/schema#"]);
 
 export interface ValidatePromptsOptions {
   readonly repoRoot: string;
@@ -48,19 +37,13 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function validateOutputSchemaFile(
-  schemaPath: string,
-  stem: string,
-  errors: string[],
-): void {
+function validateOutputSchemaFile(schemaPath: string, stem: string, errors: string[]): void {
   let parsed: unknown;
   try {
     parsed = JSON.parse(readFileSync(schemaPath, "utf8"));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    errors.push(
-      `${stem}.manifest.json: outputSchema is invalid JSON (${message})`,
-    );
+    errors.push(`${stem}.manifest.json: outputSchema is invalid JSON (${message})`);
     return;
   }
 
@@ -90,27 +73,17 @@ function validateOutputSchemaFile(
   }
 }
 
-function validateManifestEffects(
-  rawEffects: unknown,
-  stem: string,
-  errors: string[],
-): void {
+function validateManifestEffects(rawEffects: unknown, stem: string, errors: string[]): void {
   if (!Array.isArray(rawEffects) || rawEffects.length === 0) {
-    errors.push(
-      `${stem}.manifest.json: allowedEffects must be a non-empty array`,
-    );
+    errors.push(`${stem}.manifest.json: allowedEffects must be a non-empty array`);
     return;
   }
   const seen = new Set<string>();
   for (const item of rawEffects) {
     if (typeof item !== "string" || !ALLOWED_EFFECTS.has(item)) {
-      errors.push(
-        `${stem}.manifest.json: invalid allowedEffects entry (${JSON.stringify(item)})`,
-      );
+      errors.push(`${stem}.manifest.json: invalid allowedEffects entry (${JSON.stringify(item)})`);
     } else if (seen.has(item)) {
-      errors.push(
-        `${stem}.manifest.json: duplicate allowedEffects entry (${item})`,
-      );
+      errors.push(`${stem}.manifest.json: duplicate allowedEffects entry (${item})`);
     } else {
       seen.add(item);
     }
@@ -126,16 +99,10 @@ function validateManifestFields(
   if (manifest.schemaVersion !== 1) {
     errors.push(`${stem}.manifest.json: schemaVersion must be 1`);
   }
-  if (
-    typeof manifest.capability !== "string" ||
-    !KEBAB_CASE_PATTERN.test(manifest.capability)
-  ) {
+  if (typeof manifest.capability !== "string" || !KEBAB_CASE_PATTERN.test(manifest.capability)) {
     errors.push(`${stem}.manifest.json: invalid capability identifier`);
   }
-  if (
-    typeof manifest.stage !== "string" ||
-    !KEBAB_CASE_PATTERN.test(manifest.stage)
-  ) {
+  if (typeof manifest.stage !== "string" || !KEBAB_CASE_PATTERN.test(manifest.stage)) {
     errors.push(`${stem}.manifest.json: invalid stage identifier`);
   }
   validateManifestEffects(manifest.allowedEffects, stem, errors);
@@ -147,12 +114,10 @@ function validateManifestFields(
     errors.push(`${stem}.manifest.json: invalid outputSchema path`);
   } else {
     const outputSchemaPath = path.join(repoRoot, manifest.outputSchema);
-    if (!existsSync(outputSchemaPath)) {
-      errors.push(
-        `${stem}.manifest.json: outputSchema not found (${manifest.outputSchema})`,
-      );
-    } else {
+    if (existsSync(outputSchemaPath)) {
       validateOutputSchemaFile(outputSchemaPath, stem, errors);
+    } else {
+      errors.push(`${stem}.manifest.json: outputSchema not found (${manifest.outputSchema})`);
     }
   }
 
@@ -202,9 +167,7 @@ function validatePromptFile(
     errors.push(`${entryName}: prompt file is empty`);
   }
   if (size > budgetBytes) {
-    errors.push(
-      `${entryName}: ${size} bytes exceeds budget of ${budgetBytes} bytes`,
-    );
+    errors.push(`${entryName}: ${size} bytes exceeds budget of ${budgetBytes} bytes`);
   }
   const mdText = readFileSync(mdPath, "utf8");
   if (stripBiDiControlChars(mdText) !== mdText) {
@@ -212,11 +175,7 @@ function validatePromptFile(
   }
 }
 
-function validateCapabilityDir(
-  dir: string,
-  repoRoot: string,
-  errors: string[],
-): number {
+function validateCapabilityDir(dir: string, repoRoot: string, errors: string[]): number {
   const readmePath = path.join(dir, "README.md");
   if (existsSync(readmePath)) {
     const readmeSize = statSync(readmePath).size;
@@ -228,9 +187,7 @@ function validateCapabilityDir(
   }
 
   const entries = readdirSync(dir, { withFileTypes: true })
-    .filter(
-      (e) => e.isFile() && e.name.endsWith(".md") && e.name !== "README.md",
-    )
+    .filter((e) => e.isFile() && e.name.endsWith(".md") && e.name !== "README.md")
     .sort((a, b) => a.name.localeCompare(b.name));
 
   for (const entry of entries) {
@@ -239,9 +196,7 @@ function validateCapabilityDir(
     const manifestPath = path.join(dir, `${stem}.manifest.json`);
 
     if (!existsSync(manifestPath)) {
-      errors.push(
-        `${entry.name}: missing paired manifest ${stem}.manifest.json`,
-      );
+      errors.push(`${entry.name}: missing paired manifest ${stem}.manifest.json`);
       continue;
     }
 
@@ -265,18 +220,9 @@ function validateCapabilityDir(
   return entries.length;
 }
 
-/**
- * Validate capability prompt `.md` / `.manifest.json` pairs, JSON schemas, and `README.md` caps.
- */
 export function validatePrompts({
   repoRoot,
-  promptsDir = path.join(
-    repoRoot,
-    "packages",
-    "automation-core",
-    "src",
-    "capabilities",
-  ),
+  promptsDir = path.join(repoRoot, "packages", "automation-core", "src", "capabilities"),
 }: ValidatePromptsOptions): ValidatePromptsResult {
   const errors: string[] = [];
   const targetDirs = collectPromptDirs(promptsDir);
@@ -288,20 +234,15 @@ export function validatePrompts({
   return { ok: errors.length === 0, checked, errors };
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const repoRoot = path.resolve(import.meta.dirname, "..", "..", "..");
   const result = validatePrompts({ repoRoot });
-  if (!result.ok) {
+  if (result.ok) {
+    process.stdout.write(`prompt-validation: ${result.checked} prompt(s) valid under budget.\n`);
+  } else {
     for (const errMsg of result.errors) {
-      console.error(`prompt-validation: ${errMsg}`);
+      process.stderr.write(`prompt-validation: ${errMsg}\n`);
     }
     process.exitCode = 1;
-  } else {
-    console.log(
-      `prompt-validation: ${result.checked} prompt(s) valid under budget.`,
-    );
   }
 }
