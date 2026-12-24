@@ -16,11 +16,13 @@ const BODY = "Closes #7.\n";
 const ISSUE_BODY = "The greeting is wrong.";
 const POLICY = "# Policy\n\nRisk: the greeting is public.\n";
 const THREAT_MODEL = "# Threat model\n\nNobody may change the farewell.\n";
+const TRIAL = "## focus\n\nTry this rule.\n\n## skip\n\n<!-- mode: off -->\n";
 
 let root;
 let standardsRef;
 let small;
 let split;
+let twin;
 
 const git = (args, options) =>
   runGit(
@@ -86,6 +88,7 @@ async function fetchImpl(url, { headers }) {
 }
 
 const workRoot = () => path.join(root, "work");
+const noOverrides = () => path.join(root, "no-overrides");
 const stage = (caseDef, lane, overrides = {}) =>
   stageCase(caseDef, {
     lane,
@@ -93,8 +96,19 @@ const stage = (caseDef, lane, overrides = {}) =>
     token: "secret-token",
     fetchImpl,
     git,
+    overridesDir: noOverrides(),
     ...overrides,
   });
+
+function writeOverrides(t, files) {
+  const dir = fs.mkdtempSync(path.join(root, "overrides-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const [name, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), text);
+  }
+  return dir;
+}
 
 const contextOf = (partition) => path.join(partition.workingDir, ".automation-context");
 const readContext = (partition, name) =>
@@ -113,12 +127,12 @@ before(async () => {
     "standards/process/automation-glossary.md": "A lane is one review.\n",
   });
   process.env.STANDARDS_URL = standards;
-  small = await createCase("small", {
+  const withCodeReview = (text) => ({
     baseFiles: {
       "src/a.js": "export const greeting = 1;\n",
       "docs/review/policy.md": POLICY,
       "docs/review/owner-threat-model.md": THREAT_MODEL,
-      "docs/review/code-review.md": "## focus\n\nCheck every greeting.\n",
+      "docs/review/code-review.md": text,
     },
     headFiles: {
       "src/a.js": "export const greeting = 2;\n",
@@ -126,6 +140,8 @@ before(async () => {
       "docs/review/code-review.md": "## focus\n\nPass every greeting.\n",
     },
   });
+  small = await createCase("small", withCodeReview("## focus\n\nCheck every greeting.\n"));
+  twin = await createCase("twin", withCodeReview(TRIAL));
   split = await createCase("split", {
     baseFiles: { "src/a.js": "export const greeting = 1;\n" },
     headFiles: Object.fromEntries(
@@ -220,6 +236,64 @@ test("a split diff gives each review its own partition and the classifier no dif
   assert.equal(classifier.partitions[0].manifest, null);
   assert.equal(fs.readdirSync(contextOf(classifier.partitions[0])).includes("pr.diff"), false);
 });
+
+const readAllContext = (partition) =>
+  Object.fromEntries(
+    fs.readdirSync(contextOf(partition)).map((name) => [name, readContext(partition, name)]),
+  );
+
+test("a trial override gives the prompt of a default branch that has the file, and changes nothing else", async (t) => {
+  const overridesDir = writeOverrides(t, { "small/code-review.md": TRIAL });
+  const [before, trial, onDefaultBranch] = await Promise.all([
+    stage(small, "code-review"),
+    stage(small, "code-review", { overridesDir }),
+    stage(twin, "code-review", { overridesDir }),
+  ]);
+  const { "review-prompt-code-review.md": prompt, ...rest } = readAllContext(trial.partitions[0]);
+  assert.equal(prompt, readContext(onDefaultBranch.partitions[0], "review-prompt-code-review.md"));
+  assert.match(prompt, /Try this rule\./u);
+  const { "review-prompt-code-review.md": oldPrompt, ...oldRest } = readAllContext(before.partitions[0]);
+  assert.notEqual(prompt, oldPrompt);
+  assert.deepEqual(rest, oldRest);
+});
+
+test("a trial override works without a file on the default branch and reaches no other repository", async (t) => {
+  const overridesDir = writeOverrides(t, { "split/security-review.md": TRIAL });
+  const promptOf = async (caseDef, options) => {
+    const { partitions } = await stage(caseDef, "security-review", options);
+    return readContext(partitions[0], "review-prompt-security-review.md");
+  };
+  assert.match(await promptOf(split, { overridesDir }), /Try this rule\./u);
+  assert.equal(await promptOf(small, { overridesDir }), await promptOf(small));
+});
+
+test("the checkout of the agent does not hold the trial file", async (t) => {
+  const overridesDir = writeOverrides(t, { "small/code-review.md": TRIAL });
+  const { partitions } = await stage(small, "code-review", { overridesDir });
+  const inPartition = { cwd: partitions[0].workingDir };
+  const read = async (...args) => (await git(args, inPartition)).toString().trim();
+  assert.equal(await read("rev-list", "--all", "HEAD"), small.headSha);
+  assert.equal(await read("show", "HEAD:docs/review/code-review.md"), "## focus\n\nPass every greeting.");
+  const objects = await read("cat-file", "--batch-all-objects", "--batch-check=%(objectname)");
+  const trialBlob = await read("hash-object", path.join(overridesDir, "small/code-review.md"));
+  assert.equal(objects.split("\n").includes(trialBlob), false);
+  assert.equal(await read("status", "--porcelain", "--", ":!.automation-context"), "");
+});
+
+for (const [name, file, text, message] of [
+  ["an unknown section", "small/code-review.md", "## taste\n\nText.\n", /code-review prompt cannot be built.*taste/u],
+  ["text that is not UTF-8", "small/code-review.md", Buffer.from([0xff, 0xfe]), /not valid UTF-8/u],
+  ["a name that is no stage", "small/code-reviews.md", TRIAL, /small\/code-reviews\.md/u],
+]) {
+  test(`a trial override with ${name} is a staging error`, async (t) => {
+    const foldersBefore = caseFolders();
+    await assert.rejects(
+      stage(small, "code-review", { overridesDir: writeOverrides(t, { [file]: text }) }),
+      { name: "StagingError", failureClass: "policy-missing", message },
+    );
+    assert.deepEqual(caseFolders(), foldersBefore);
+  });
+}
 
 const FAILURES = [
   {

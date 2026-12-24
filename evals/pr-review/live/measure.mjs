@@ -98,6 +98,7 @@ class LaneRun {
       return await this.deps.stageCase(caseDef, {
         lane: this.options.lane,
         workRoot: this.workRoot,
+        overridesDir: this.deps.overridesDir,
         token: this.deps.env.GH_TOKEN,
       });
     } catch (error) {

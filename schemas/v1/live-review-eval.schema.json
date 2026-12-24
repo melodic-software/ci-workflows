@@ -44,6 +44,20 @@
         "maxTurns": { "type": "integer", "minimum": 1 }
       }
     },
+    "trialOverrides": {
+      "description": "Present when a trial file replaced the lane's docs/review/<lane>.md of a repository.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["repo", "sha256"],
+        "properties": {
+          "repo": { "type": "string", "minLength": 1 },
+          "sha256": { "$ref": "#/$defs/sha256" }
+        }
+      }
+    },
     "modelsUsed": {
       "type": "array",
       "uniqueItems": true,

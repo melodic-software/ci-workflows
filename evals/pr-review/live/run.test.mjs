@@ -112,7 +112,8 @@ function setUp(t, plan, setup = {}) {
     }),
   );
 
-  async function stageCase(item, { workRoot }) {
+  async function stageCase(item, { workRoot, overridesDir }) {
+    assert.ok(overridesDir);
     staged.push(item);
     return fakeStage(item, workRoot, partitionsOf?.(item));
   }
@@ -133,6 +134,7 @@ function setUp(t, plan, setup = {}) {
       },
       {
         casesDir: dir,
+        overridesDir: path.join(dir, "overrides"),
         stageCase,
         env: { FAKE_ADAPTER_PLAN: planFile },
         invoke: (request) => invokeAdapter({ ...request, cliPath: FAKE_ADAPTER }),
@@ -145,6 +147,7 @@ function setUp(t, plan, setup = {}) {
       return summary;
     });
   return {
+    dir,
     run,
     setPlan,
     waits,
@@ -426,6 +429,31 @@ test("a changed case is not resumed", async (t) => {
   const before = lane.calls().length;
   await lane.run({}, { cliVersion: () => "1.0.1" });
   assert.equal(lane.calls().length, before * 2);
+});
+
+test("the summary names a trial override of the lane, and a changed one is not resumed", async (t) => {
+  const lane = setUp(t, plan([CAUGHT]));
+  const withoutOverride = await lane.run();
+  assert.equal("trialOverrides" in withoutOverride, false);
+  const summaryFile = path.join(lane.outDir, "summary.md");
+  assert.doesNotMatch(fs.readFileSync(summaryFile, "utf8"), /trial override/iu);
+  const before = lane.calls().length;
+
+  const folder = path.join(lane.dir, "overrides/ci-workflows");
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, "security-review.md"), "other lane");
+  assert.equal("trialOverrides" in (await lane.run()), false);
+  assert.equal(lane.calls().length, before);
+
+  for (const [index, text] of ["one", "two"].entries()) {
+    fs.writeFileSync(path.join(folder, "code-review.md"), text);
+    const summary = await lane.run();
+    const sha256 = createHash("sha256").update(text).digest("hex");
+    assert.deepEqual(summary.trialOverrides, [{ repo: "ci-workflows", sha256 }]);
+    const markdown = fs.readFileSync(summaryFile, "utf8");
+    assert.match(markdown, new RegExp(`overrides/ci-workflows/code-review\\.md.*${sha256}`, "u"));
+    assert.equal(lane.calls().length, before * (index + 2));
+  }
 });
 
 test("a deadline or a cancel leaves the rest not run", async (t) => {

@@ -64,6 +64,16 @@ node evals/pr-review/live/run.mjs --lane code-review --reps 1 --mode oracle --ou
 
 `oracle` must score 100%. `null` must score 0% on positives and 100% on negatives. `error` must score nothing.
 
+### Try review sections of a repository
+
+A repository can change the prompts in its own `docs/review/<stage>.md` ("Review prompt sections" in the [automation policy](../../docs/automation-policy.md)). To measure such a file before it is merged there, put it on a branch of this repository as `live/overrides/<repo>/<stage>.md` and start the workflow with `--ref`.
+
+- In every case of that repository the file replaces the repository's own one, as if it were on the default branch. The prompt is built by the production code. Cases of other repositories do not change.
+- The reviewer's checkout does not hold the file. It gets only the finished prompt.
+- A file that production would refuse, or a file name that is no stage, is a staging error of each case of that repository.
+- The summary names the file with its SHA-256 (`trialOverrides` in `summary.json`). Without that line no trial file was used.
+- Never merge a trial file here, and never accept such a run as a baseline.
+
 ### Read the result
 
 The job summary and `summary.md` in the artifact `live-review-eval-<lane>-...` give one verdict per lane:
@@ -116,6 +126,7 @@ Never accept a new baseline only to turn a red run green.
 | `cases.mjs` | Reads the cases of a lane |
 | `plan.mjs` | Decides which lanes a workflow event runs |
 | `lanes.mjs`, `stage.mjs` | Production settings per lane, and the files the reviewer sees |
+| `overrides.mjs`, `overrides/<repo>/<stage>.md` | Trial review sections of a repository, only on a branch |
 | `run.mjs`, `measure.mjs`, `invoke.mjs` | The run with its retries, and one call through the production adapter |
 | `synthetic.mjs` | The made-up answers of `oracle`, `null` and `error` |
 | `grade.mjs`, `judge.mjs`, `judge.md` | Scoring of one run |

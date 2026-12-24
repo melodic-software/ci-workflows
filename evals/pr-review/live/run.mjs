@@ -20,6 +20,7 @@ import { invokeAdapter } from "./invoke.mjs";
 import { JUDGE_PROMPT, JUDGE_SCHEMA, judgeSettings } from "./judge.mjs";
 import { LANES, laneSettings } from "./lanes.mjs";
 import { measureRuns } from "./measure.mjs";
+import { describeOverrides, OVERRIDES_DIR } from "./overrides.mjs";
 import { compareToBaseline, decideVerdict, renderMarkdown, summarize } from "./summary.mjs";
 
 const FAILING_VERDICTS = new Set(["regression", "harness-error"]);
@@ -116,6 +117,7 @@ export async function runEval(options, overrides = {}) {
     invoke: invokeAdapter,
     sleep: abortableSleep,
     casesDir: CASES_DIR,
+    overridesDir: OVERRIDES_DIR,
     cliVersion: readCliVersion,
     signals: [],
     ...overrides,
@@ -127,7 +129,11 @@ export async function runEval(options, overrides = {}) {
   }
   const baselineSummary = baseline ? readJson(baseline) : undefined;
   const cases = selectCases(options, deps.casesDir);
-  const meta = describeRun(options, mode === "live" ? deps.cliVersion() : null);
+  const trialOverrides = describeOverrides(deps.overridesDir, options.lane, cases);
+  const meta = {
+    ...describeRun(options, mode === "live" ? deps.cliVersion() : null),
+    ...(trialOverrides.length > 0 && { trialOverrides }),
+  };
   const runs = Array.from({ length: reps }, (_, i) => i + 1).flatMap((repeat) =>
     cases.map((caseDef) => ({ caseDef, repeat, key: resultKey(caseDef, meta) })),
   );
