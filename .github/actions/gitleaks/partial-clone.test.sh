@@ -53,17 +53,17 @@ scan() {
 }
 
 git -C "$clone" remote set-url origin "file://$work/unreachable"
-scan "$work/bin:$PATH"
-if [[ $status != 2 || $output != *"does not appear to be a git repository"*"did not read the whole history"*"partial clone"*"Fix: run the download-full-history action with full-blobs: 'true'"* ]]; then
-  printf 'a partial clone whose remote is gone: want exit 2, the git error and the fix, got %s\n%s\n' "$status" "$output" >&2
+scan "$work/bin:$work/noisy-bin:$PATH"
+if [[ $status != 2 || $output == *[$'\r\n']'::error::planted'* || $output != *"not our ref"*"does not appear to be a git repository"*"did not read the whole history"*"partial clone"*"Fix: run the download-full-history action with full-blobs: 'true'"* ]]; then
+  printf 'a partial clone whose remote is gone: want exit 2, the git error without a workflow command, and the fix, got %s\n%s\n' "$status" "$output" >&2
   exit 1
 fi
 
 git -C "$clone" remote set-url origin "file://$origin"
 scan "$work/bin:$work/noisy-bin:$PATH"
 git -C "$origin" log -p --remerge-diff "$base_sha..HEAD" >"$work/whole-history"
-if [[ $status != 0 || $output != *'not our ref'* || $output == *[$'\r\n']'::error::planted'* ]] || ! cmp -s "$work/whole-history" "$work/history-read"; then
-  printf 'a git log that succeeds and writes to stderr: want exit 0, that text without a workflow command, and the whole history read, got %s\n%s\n' "$status" "$output" >&2
+if [[ $status != 0 || $output == *'not our ref'* ]] || ! cmp -s "$work/whole-history" "$work/history-read"; then
+  printf 'a git log that succeeds and writes to stderr: want exit 0 without that text, and the whole history read, got %s\n%s\n' "$status" "$output" >&2
   exit 1
 fi
 
@@ -89,7 +89,7 @@ merge_with_conflicts() {
 }
 expect_whole_history_read() {
   scan "$work/bin:$PATH"
-  git -C "$origin" log -p --remerge-diff "$base_sha..branch" >"$work/whole-history"
+  git -C "$origin" log -p --remerge-diff "$base_sha..branch" | sed '/^remerge CONFLICT/d' >"$work/whole-history"
   if [[ $status != 0 ]] || ! grep -qFx '+resolved-by-hand 100' "$work/history-read" || ! cmp -s "$work/whole-history" "$work/history-read"; then
     printf '%s: want exit 0 and the whole history read, got %s\n%s\n' "$1" "$status" "$output" >&2
     exit 1
@@ -133,4 +133,42 @@ commit_files original 50
 base_sha="$(git -C "$origin" rev-parse main)"
 git clone -q --branch branch --filter=blob:none "file://$origin" "$clone"
 expect_whole_history_read 'a partial clone with a merge that has two merge bases'
+
+new_origin three-branch-merge
+base_sha="$(git -C "$origin" rev-parse main)"
+for branch in second third; do
+  git -C "$origin" checkout -q -b "$branch" main
+  printf 'from %s\n' "$branch" >"$origin/$branch"
+  git -C "$origin" add -A
+  git -C "$origin" -c user.name=t -c user.email=t@example.invalid commit -qm "$branch"
+done
+git -C "$origin" checkout -q branch
+printf 'original 1\nfrom branch\n' >"$origin/file1"
+git -C "$origin" -c user.name=t -c user.email=t@example.invalid commit -qam branch
+git -C "$origin" merge -q --no-commit second third >/dev/null
+printf 'added first\noriginal 1\nfrom branch\n-- added last\n++ added last\n' >"$origin/file1"
+printf 'added file\n' >"$origin/a \"quoted\" name"
+git -C "$origin" add -A
+git -C "$origin" -c user.name=t -c user.email=t@example.invalid commit -qm merge
+git clone -q --no-checkout --branch branch --filter=blob:none "file://$origin" "$clone"
+scan "$work/bin:$PATH"
+wanted='diff --git "a/a \"quoted\" name" "b/a \"quoted\" name"
+new file mode 100644
+--- /dev/null
++++ "b/a \"quoted\" name"
+@@ -0,0 +1,1 @@
++added file
+diff --git a/file1 b/file1
+--- a/file1
++++ b/file1
+@@ -0,0 +1,1 @@
++added first
+@@ -0,0 +4,2 @@
++-- added last
++++ added last'
+if [[ $status != 0 || "$(<"$work/history-read")" != *"$wanted" || "$(grep -c '^+from ' "$work/history-read")" != 3 ]]; then
+  printf 'a partial clone with a merge of three branches: want exit 0, each line of a branch once and, at the end:\n%s\ngot %s\n%s\n' "$wanted" "$status" "$output" >&2
+  cat -- "$work/history-read" >&2
+  exit 1
+fi
 echo 'ok: a partial clone is read in whole, or fails with the fix'

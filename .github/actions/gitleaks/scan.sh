@@ -190,6 +190,7 @@ if [[ "$SCAN_MODE" == git && "${RUNNER_OS:-}" != Windows ]]; then
   watch_git=true
   mkdir -- "$scratch/bin"
   cp -- "$(dirname -- "${BASH_SOURCE[0]}")/git-shim.sh" "$scratch/bin/git"
+  cp -- "$(dirname -- "${BASH_SOURCE[0]}")/combined-diff.awk" "$scratch/bin/"
   chmod +x -- "$scratch/bin/git"
   scan=(env "PATH=$scratch/bin:$PATH" "REAL_GIT=$(command -v git)" "GIT_LOG_STATUS_FILE=$scratch/git-log-status" "${scan[@]}")
 fi
@@ -237,7 +238,9 @@ else
   "${scan[@]}" || status=$?
 fi
 
-print_git_log_errors
+git_status=unknown
+if [[ -s "$scratch/git-log-status" ]]; then git_status="$(<"$scratch/git-log-status")"; fi
+if [[ "$git_status" != 0 ]] || ((status != 0 && status != findings_status)); then print_git_log_errors; fi
 
 if ((status == 124)); then fail_time_limit; fi
 
@@ -247,8 +250,6 @@ if ((status != 0 && status != findings_status)); then
 fi
 
 if [[ "$watch_git" == true && ("$status" == 0 || "$REPORT_ONLY" == true) ]]; then
-  git_status=unknown
-  if [[ -s "$scratch/git-log-status" ]]; then git_status="$(<"$scratch/git-log-status")"; fi
   if [[ "$git_status" != 0 ]]; then fail_unread_history "$git_status"; fi
 fi
 

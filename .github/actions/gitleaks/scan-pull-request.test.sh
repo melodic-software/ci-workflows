@@ -96,7 +96,28 @@ commit_settings "token = $secret" 'resolve the conflict with a secret'
 leaking_sha="$(git -C "$origin" rev-parse HEAD)"
 commit_settings 'token = from-the-environment' 'remove the secret'
 check 'a secret that a merge commit adds and a later commit removes fails' 1
-expect_output "in commit $leaking_sha."
+expect_output "file=settings.txt,line=1::Secret detected by Gitleaks (rule: github-pat) in commit $leaking_sha."
+
+git -C "$origin" reset -q --hard "$base_sha"
+for branch in first second; do
+  git -C "$origin" checkout -q -b "$branch" "$base_sha"
+  printf '%s\n' "$branch" >"$origin/$branch.txt"
+  git -C "$origin" add .
+  git -C "$origin" commit -qm "$branch"
+done
+git -C "$origin" checkout -q main
+commit_settings 'token = from-this-branch' 'change the settings on this branch'
+git -C "$origin" merge -q --no-commit first second >/dev/null
+mkdir -- "$origin/b"
+printf 'line 1\ntoken = %s\n' "$secret" >"$origin/b/settings.txt"
+git -C "$origin" add .
+git -C "$origin" commit -qm 'merge two branches and add a secret'
+leaking_sha="$(git -C "$origin" rev-parse HEAD)"
+git -C "$origin" rev-parse -q --verify HEAD^3 >/dev/null
+git -C "$origin" rm -q b/settings.txt
+git -C "$origin" commit -qm 'remove the secret'
+check 'a secret that a merge of three branches adds and a later commit removes fails' 1
+expect_output "file=b/settings.txt,line=2::Secret detected by Gitleaks (rule: github-pat) in commit $leaking_sha."
 
 git -C "$origin" reset -q --hard "$base_sha"
 printf 'title = "changed"\n' >>"$origin/.gitleaks.toml"
