@@ -226,7 +226,7 @@ jobs:
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: npm --prefix packages/automation-core run validate:prompts
           - name: Test repin-actions-lock's advance with the pinned gh-actions-lock
-            if: ${{ !contains(inputs.skipped, ',selector-contract,') && !contains(inputs.skipped, ',repin-actions-lock,') }}
+            if: ${{ github.event_name != 'merge_group' && !contains(inputs.skipped, ',repin-actions-lock,') }}
             env:
               GH_TOKEN: ${{ github.token }}
             run: bash .github/actions/repin-actions-lock/advance-live.test.sh
