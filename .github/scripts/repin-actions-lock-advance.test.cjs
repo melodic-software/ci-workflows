@@ -708,6 +708,23 @@ test("a newly synced workflow registers when ci-workflows main moves again durin
   );
 });
 
+test("a refused ci-workflows head is tried and reported once while a synced workflow is added", (t) => {
+  const added = ".github/workflows/on-schedule.yml";
+  const other = "other/tool@v1";
+  const result = advance(t, {
+    files: { [added]: `steps:\n  - uses: ${CI}\n` },
+    managedWorkflows: [added],
+    upstream: {
+      ...UPSTREAM,
+      [CI]: { commit: NEW, uses: [SETUP, other] },
+      [other]: { commit: NEW },
+    },
+  });
+  assertBlocked(result, /changes more than melodic-software/u);
+  assert.equal(result.stderr.match(/changes more than melodic-software/gu).length, 1);
+  assert.match(result.output, /^failure-classes=lock-mismatch untrusted-tag$/mu);
+});
+
 test("a newly synced workflow registers while an official action ci-workflows uses still waits", (t) => {
   const added = ".github/workflows/on-schedule.yml";
   const result = advanceOfficial(
