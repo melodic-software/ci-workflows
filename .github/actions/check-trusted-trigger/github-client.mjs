@@ -1,10 +1,10 @@
+import { printLine } from "./print-line.mjs";
 import { createRateLimitLatch } from "./rate-guard.mjs";
 import {
   ATTEMPT_TIMEOUT_MS,
   conditionalReads,
   errorLabel,
   isFault,
-  printLine,
   RESEND_ONCE,
   retryServerErrors,
 } from "./retry-fetch.mjs";

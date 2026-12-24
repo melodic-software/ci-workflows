@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { isFault } from "./github-client.mjs";
+import { printLine } from "./print-line.mjs";
 import { isPlainObject, Stop, splitTokens } from "./pull-checks.mjs";
 
 const NUMERIC_ID = /^[1-9][0-9]{0,14}$/;
@@ -35,7 +36,7 @@ function resolveFieldEntry(status, optionName) {
     (id) => NUMERIC_ID.test(id) && options[id] === optionName,
   );
   if (!fieldId || !optionId) {
-    console.log(
+    printLine(
       "check-trusted-trigger: app-field-config missing valid field-id or configured option",
     );
     throw new Stop("list-unreadable");
@@ -81,10 +82,7 @@ function parseYamlFieldConfig(text, appFieldName) {
       inOptions = false;
       continue;
     }
-    if (
-      /^\s*options:\s*$/.test(line) &&
-      (!inOptions || indent <= optionsIndent)
-    ) {
+    if (/^\s*options:\s*$/.test(line) && (!inOptions || indent <= optionsIndent)) {
       inOptions = true;
       optionsIndent = indent;
       continue;
@@ -101,9 +99,7 @@ function parseYamlFieldConfig(text, appFieldName) {
     }
   }
   if (!fieldId || !optionId) {
-    console.log(
-      "check-trusted-trigger: YAML app-field-config missing configured section or option",
-    );
+    printLine("check-trusted-trigger: YAML app-field-config missing configured section or option");
     throw new Stop("list-unreadable");
   }
   return { id: fieldId, option: optionId };
@@ -135,11 +131,7 @@ export function resolveAppFieldFromConfig(configPath, appFieldName) {
   return parseYamlFieldConfig(text, appFieldName);
 }
 
-export async function resolveAppFieldFromGraphQL(
-  github,
-  repository,
-  appFieldName,
-) {
+export async function resolveAppFieldFromGraphQL(github, repository, appFieldName) {
   const [owner, name] = repository.split("/");
   if (!owner || !name) {
     throw new Stop("list-unreadable");
@@ -158,9 +150,7 @@ export async function resolveAppFieldFromGraphQL(
     throw new Stop("list-unreadable");
   }
   const field = nodes.find(
-    (node) =>
-      node?.__typename === "IssueFieldSingleSelect" &&
-      node.name === appFieldName.name,
+    (node) => node?.__typename === "IssueFieldSingleSelect" && node.name === appFieldName.name,
   );
   const option = Array.isArray(field?.options)
     ? field.options.find((opt) => opt?.name === appFieldName.option)
@@ -175,11 +165,7 @@ export async function resolveAppFieldFromGraphQL(
 
 export function appTrigger(event, appLabel, appField) {
   const labels = parseAppLabels(appLabel);
-  if (
-    labels.length > 0 &&
-    event.action === "labeled" &&
-    labels.includes(event.label?.name)
-  ) {
+  if (labels.length > 0 && event.action === "labeled" && labels.includes(event.label?.name)) {
     return event.label.name;
   }
   if (
