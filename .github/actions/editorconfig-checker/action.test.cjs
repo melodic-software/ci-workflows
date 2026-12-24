@@ -58,10 +58,7 @@ const installSteps = [
 
 test("install-only prepares editorconfig-checker and checks no file", () => {
   assert.deepEqual(stepsThatRun({ "install-only": "true" }), installSteps);
-  assert.deepEqual(stepsThatRun({}), [
-    ...installSteps,
-    "Check editorconfig conformance",
-  ]);
+  assert.deepEqual(stepsThatRun({}), [...installSteps, "Check editorconfig conformance"]);
 });
 
 test("each platform installs its own release asset under the digest pinned for it", () => {
