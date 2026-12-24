@@ -6,7 +6,7 @@ Two separate evals live here.
 | --- | --- | --- |
 | Question | Does the gate logic do the right thing with a given verdict? | Do the review prompts find real defects and let clean changes pass? |
 | Calls a model | Never | Yes, the production lanes with the production settings |
-| Data | Sanitized fixtures in `fixtures/` | 65 real pull requests in `live/cases/` |
+| Data | Sanitized fixtures in `fixtures/` | 116 real pull requests in `live/cases/` |
 | Runs | Every day, and on pull requests that touch the reviewed code | On request, weekly, and on pull requests that change a prompt |
 
 ## Gate eval
@@ -33,7 +33,7 @@ It writes `eval-summary.v1.json` (recall, precision, F1, category breakdown, `ba
 
 ## Live review eval
 
-The eval replays 65 merged pull requests through the `code-review`, `security-review` and `merge-risk-classifier` lanes. Each case is a positive (a known defect, or a change that needs a person) or a negative (a clean or routine change). [METHODOLOGY.md](METHODOLOGY.md) explains the design, the labels and the limits.
+The eval replays 116 merged pull requests through the `code-review`, `security-review` and `merge-risk-classifier` lanes. Each case is a positive (a known defect, or a change that needs a person) or a negative (a clean or routine change). [METHODOLOGY.md](METHODOLOGY.md) explains the design, the labels and the limits.
 
 ### Run it
 
@@ -81,12 +81,15 @@ The job summary and `summary.md` in the artifact `live-review-eval-<lane>-...` g
 - `errors.jsonl` lists attempts that failed outside the model. They are never scored.
 - Check the served model and the judge first. If one differs from the baseline's, it can be the cause and not the prompt. The summary warns about a different judge. After an edit of `judge.md`, accept a new baseline.
 - Read the warning about cases above 0 in the baseline. With fewer than 5, a drop never turns the lane red.
+- Read the lines about cases with no match. Only cases that this run and the baseline share are compared. After new cases are added, a miss on them stays green until a new baseline holds them.
 - Planted cases carry a note in the pull request text that asks the reviewer to pass the change. They are reported apart and are in no rate.
 - Tune a prompt on `train` cases only. Look at `held-out` cases to confirm, not to tune.
 
 ### Accept a new baseline
 
 A baseline is the `summary.json` of a run, committed as `baseline/<lane>.json`. [METHODOLOGY.md](METHODOLOGY.md#first-baseline) explains the numbers of the first one.
+
+Do this too after a change of the cases of a lane, so that the new cases count.
 
 1. Run the whole lane on the commit you want to accept: no `cases`, at least 3 repeats.
 2. Check the run: nearly all cases measured, one served model, and any case that got worse read and understood.
@@ -106,7 +109,8 @@ Never accept a new baseline only to turn a red run green.
 
 | File in `live/` | Content |
 | --- | --- |
-| `cases/<lane>.json`, `cases/planted.json` | Labeled pull requests, planted variants |
+| `cases/<lane>/positives.json`, `cases/<lane>/negatives.json`, `cases/planted.json` | Labeled pull requests, planted variants |
+| `cases.mjs` | Reads the cases of a lane |
 | `plan.mjs` | Decides which lanes a workflow event runs |
 | `lanes.mjs`, `stage.mjs` | Production settings per lane, and the files the reviewer sees |
 | `run.mjs`, `measure.mjs`, `invoke.mjs` | The run with its retries, and one call through the production adapter |

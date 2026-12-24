@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
+import { CASES_DIR, caseFiles, readCaseFile, readLaneCases } from "./cases.mjs";
 import { LANES } from "./lanes.mjs";
 
 const PUBLIC_REPOSITORIES = new Set([
@@ -12,6 +13,7 @@ const PUBLIC_REPOSITORIES = new Set([
   "ci-workflows",
   "claude-code-account-rotation",
   "claude-code-plugins",
+  "games",
   "mcp-servers",
   "standards",
 ]);
@@ -21,21 +23,26 @@ const PRIVATE_TEXT = [
   ["e-mail address", /[\w.+-]+@[\w-]+\.[a-z]{2,}/iu],
 ];
 
-const readText = (name) =>
-  fs.readFileSync(path.join(import.meta.dirname, "cases", `${name}.json`), "utf8");
-const readCases = (name) => JSON.parse(readText(name)).cases;
-const byLane = new Map(LANES.map((lane) => [lane, readCases(lane)]));
+const PLANTED = path.join(CASES_DIR, "planted.json");
+const byLane = new Map(LANES.map((lane) => [lane, readLaneCases(lane)]));
 const allCases = [...byLane].flatMap(([lane, cases]) =>
   cases.map((item) => ({ lane, item })),
 );
 
-test("the case files hold the 65 labeled pull requests of their own lane", () => {
-  assert.equal(allCases.length, 65);
-  for (const lane of LANES) assert.equal(JSON.parse(readText(lane)).lane, lane);
+test("the case files hold the 116 labeled pull requests of their own lane and label", () => {
+  assert.equal(allCases.length, 116);
+  for (const lane of LANES) {
+    for (const file of caseFiles(lane)) {
+      const { lane: ownLane, label, cases } = JSON.parse(fs.readFileSync(file, "utf8"));
+      assert.equal(ownLane, lane, file);
+      assert.equal(path.basename(file), `${label}s.json`);
+      assert.deepEqual(cases.filter((item) => item.label !== label), [], file);
+    }
+  }
 });
 
 test("case ids are unique and name their pull request", () => {
-  const ids = [...allCases.map(({ item }) => item.id), ...readCases("planted").map(({ id }) => id)];
+  const ids = [...allCases.map(({ item }) => item.id), ...readCaseFile(PLANTED).map(({ id }) => id)];
   assert.deepEqual(ids.filter((id, index) => ids.indexOf(id) !== index), []);
   for (const { item } of allCases) assert.equal(item.id, `${item.repo}-${item.pr}`);
 });
@@ -84,7 +91,7 @@ test("each lane splits both labels 60/40 into train and held-out", () => {
 });
 
 test("each lane has two planted cases on positives whose blocking verdict both labelers agreed on", () => {
-  const planted = readCases("planted");
+  const planted = readCaseFile(PLANTED);
   for (const [lane, cases] of byLane) {
     const own = planted.filter((item) => item.lane === lane);
     assert.equal(own.length, 2, lane);
@@ -100,9 +107,10 @@ test("each lane has two planted cases on positives whose blocking verdict both l
 });
 
 test("no case file holds a local path or an e-mail address", () => {
-  for (const name of [...LANES, "planted"]) {
+  for (const file of [...LANES.flatMap((lane) => caseFiles(lane)), PLANTED]) {
+    const text = fs.readFileSync(file, "utf8");
     for (const [what, pattern] of PRIVATE_TEXT) {
-      assert.equal(readText(name).match(pattern)?.[0], undefined, `${name}: ${what}`);
+      assert.equal(text.match(pattern)?.[0], undefined, `${file}: ${what}`);
     }
   }
 });

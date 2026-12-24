@@ -7,6 +7,7 @@ import test from "node:test";
 import { compileSchemaFromFile } from "#automation-core/runtime";
 import { BUNDLED_ROOT } from "#actions/run-automation-core/commands/shared.ts";
 
+import { caseFiles } from "./cases.mjs";
 import { invokeAdapter } from "./invoke.mjs";
 import { LANES } from "./lanes.mjs";
 import { parseCliArgs, runCli, runEval } from "./run.mjs";
@@ -97,7 +98,11 @@ function setUp(t, plan, setup = {}) {
   const staged = [];
   const setPlan = (next) => fs.writeFileSync(planFile, JSON.stringify(next));
   setPlan(plan);
-  fs.writeFileSync(path.join(dir, `${lane}.json`), JSON.stringify({ cases }));
+  fs.mkdirSync(path.join(dir, lane));
+  for (const file of caseFiles(lane, dir)) {
+    const ofFile = cases.filter(({ label }) => path.basename(file) === `${label}s.json`);
+    fs.writeFileSync(file, JSON.stringify({ cases: ofFile }));
+  }
   fs.writeFileSync(
     path.join(dir, "planted.json"),
     JSON.stringify({

@@ -110,9 +110,11 @@ test("a pull request runs only the lanes whose prompt, schema or cases it change
     pullRequest([`${PROMPTS}/merge-risk-classifier/merge-risk-classifier.schema.json`]),
     ["merge-risk-classifier"],
   );
-  assert.deepEqual(pullRequest(["evals/pr-review/live/cases/security-review.json"]), [
-    "security-review",
-  ]);
+  for (const name of ["positives", "negatives"]) {
+    assert.deepEqual(pullRequest([`evals/pr-review/live/cases/security-review/${name}.json`]), [
+      "security-review",
+    ]);
+  }
   assert.deepEqual(pullRequest([CODE_PROMPT], { baselines: {} }), []);
   assert.deepEqual(pullRequest([CODE_PROMPT], { sameRepository: false }), []);
 });

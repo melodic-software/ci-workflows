@@ -13,6 +13,7 @@ import {
 } from "#automation-core/runtime";
 import { BUNDLED_ROOT } from "#actions/run-automation-core/commands/shared.ts";
 import workflowCommands from "#scripts/workflow-commands";
+import { CASES_DIR, readCaseFile, readLaneCases } from "./cases.mjs";
 import { GRADERS } from "./grade.mjs";
 import { invokeAdapter } from "./invoke.mjs";
 import { JUDGE_PROMPT, JUDGE_SCHEMA, judgeSettings } from "./judge.mjs";
@@ -25,14 +26,13 @@ import {
   summarize,
 } from "./summary.mjs";
 
-const CASES_DIR = path.join(import.meta.dirname, "cases");
 const FAILING_VERDICTS = new Set(["regression", "harness-error"]);
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
 const sha256File = (file) => sha256Hex(fs.readFileSync(file, "utf8"));
 
 function selectCases({ lane, cases, split, planted }, dir) {
-  const all = readJson(path.join(dir, `${lane}.json`)).cases;
+  const all = readLaneCases(lane, dir);
   const unknown = cases.filter((id) => !all.some((item) => item.id === id));
   if (unknown.length > 0) {
     throw new Error(`Lane ${lane} has no case ${unknown.join(", ")}`);
@@ -44,7 +44,7 @@ function selectCases({ lane, cases, split, planted }, dir) {
   );
   if (selected.length === 0) throw new Error("No case matches the selection");
   if (!planted) return selected;
-  const plantedCases = readJson(path.join(dir, "planted.json")).cases.flatMap(
+  const plantedCases = readCaseFile(path.join(dir, "planted.json")).flatMap(
     ({ id, caseId, overlay }) =>
       selected
         .filter((item) => item.id === caseId)
