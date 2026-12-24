@@ -21,6 +21,7 @@ async function readSyncPulls({ github, core, owner, repo, branch, states }) {
       `query($owner: String!, $repo: String!, $headRefName: String!, $states: [PullRequestState!]!) {
         repository(owner: $owner, name: $repo) {
           pullRequests(headRefName: $headRefName, states: $states, first: 10, orderBy: { field: CREATED_AT, direction: DESC }) {
+            pageInfo { hasNextPage }
             nodes {
               number
               url
@@ -39,7 +40,16 @@ async function readSyncPulls({ github, core, owner, repo, branch, states }) {
       { owner, repo, headRefName: branch, states },
     );
     const pulls = repository?.pullRequests?.nodes ?? [];
-    return pulls.filter((pull) => pull.headRepositoryOwner?.login === owner);
+    const ownPulls = pulls.filter((pull) => pull.headRepositoryOwner?.login === owner);
+    if (ownPulls.length === 0 && repository?.pullRequests?.pageInfo?.hasNextPage) {
+      core.warning(
+        `The merge-queue state of ${owner}/${repo}:${branch} is unknown: the ${pulls.length} newest pull requests ` +
+          "from a branch of that name come from forks and may hide the sync pull request. Fix: close those that " +
+          "are open, then start the sync again. Not a fix: renaming the sync branch.",
+      );
+      return null;
+    }
+    return ownPulls;
   } catch (error) {
     core.warning(
       `Could not read the merge-queue state of ${owner}/${repo}:${branch}: ${describeApiFailure("read merge-queue state", error)}.`,

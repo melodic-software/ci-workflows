@@ -86,7 +86,7 @@ test("all target checkout, PR, and arming steps skip when a sync PR is already q
   }
 });
 
-async function runQueueCheck({ response }) {
+async function runQueueCheck({ response, hasNextPage = false }) {
   const queries = [];
   const infos = [];
   const warnings = [];
@@ -97,7 +97,7 @@ async function runQueueCheck({ response }) {
     graphql: async (query, variables) => {
       queries.push({ query, variables });
       if (response instanceof Error) throw response;
-      return { repository: { pullRequests: { nodes: response } } };
+      return { repository: { pullRequests: { nodes: response, pageInfo: { hasNextPage } } } };
     },
   };
   const core = {
@@ -239,17 +239,25 @@ test("an unreadable queue state warns and proceeds, as the sync did before", asy
   assert.match(warnings[0], /Could not read the merge-queue state/u);
 });
 
-test("a queued fork PR that reuses the branch name does not defer the sync", async () => {
-  const { queries, failures, outputs } = await runQueueCheck({
-    response: [
-      {
-        number: 7000,
-        url: "https://github.com/someone-else/claude-code-plugins/pull/7000",
-        isInMergeQueue: true,
-        headRepositoryOwner: { login: "someone-else" },
-      },
-    ],
+const queuedForkPull = {
+  number: 7000,
+  url: "https://github.com/someone-else/claude-code-plugins/pull/7000",
+  isInMergeQueue: true,
+  headRepositoryOwner: { login: "someone-else" },
+};
+
+test("fork PRs that fill the page make the queue state unknown, not clear", async () => {
+  const { warnings, outputs } = await runQueueCheck({
+    response: Array(10).fill(queuedForkPull),
+    hasNextPage: true,
   });
+  assert.equal(outputs.queued, "false");
+  assert.equal(outputs["merge-queue-state"], "unknown");
+  assert.match(warnings.join("\n"), /10 newest .* come from forks.* Fix: close those/u);
+});
+
+test("a queued fork PR that reuses the branch name does not defer the sync", async () => {
+  const { queries, failures, outputs } = await runQueueCheck({ response: [queuedForkPull] });
   assert.equal(queries.length, 1);
   assert.equal(failures.length, 0);
   assert.equal(outputs.queued, "false");
