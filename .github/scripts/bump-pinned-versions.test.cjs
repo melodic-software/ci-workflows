@@ -184,6 +184,7 @@ test("finish runs after every prepare that started, and publishes with the App t
 
 for (const [name, options, problem] of [
   ["an unknown key", { dry_run: true }, /unknown key "dry_run" \(known: /u],
+  ["a key with a percent sign", { "50%0A": true }, /unknown key "50%250A" \(known: /u],
   ["a wrong type", { "dry-run": "true" }, /dry-run must be a boolean/u],
   ["an array", [], /it is not a JSON object/u],
   ["broken JSON", "{", /it is not valid JSON/u],

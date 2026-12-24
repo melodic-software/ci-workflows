@@ -18,7 +18,7 @@ rm -f "$check_idx"
 {
   echo "advance-own=${advance_own}"
   echo "managed-workflows<<EOF"
-  bash .standards-src/distribution/sync-manifest.sh dest-paths --source-root .standards-src --manifest "$MANIFEST" --target "$TARGET" | grep -E '^\.github/workflows/[^/]+\.ya?ml$' || true
+  bash .standards-src/distribution/sync-manifest.sh dest-paths --source-root .standards-src --manifest "$MANIFEST" --target "$TARGET" | { grep -E '^\.github/workflows/[^/]+\.ya?ml$' || true; }
   echo "EOF"
   echo "retired-workflows<<EOF"
   bash .standards-src/distribution/sync-manifest.sh retired-paths --source-root .standards-src --manifest "$MANIFEST" --target "$TARGET"

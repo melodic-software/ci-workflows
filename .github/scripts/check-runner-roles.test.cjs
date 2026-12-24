@@ -572,3 +572,18 @@ test("no shared workflow has a runner input", () => {
   });
   assert.deepEqual(found, []);
 });
+
+test("a finding names the job's line when an earlier job holds a key of the same name", () => {
+  const root = makeRepository(
+    [
+      job(named("BUILD"), ["services:", "  db:", "    image: postgres:18"]),
+      "  db:",
+      "    runs-on: ubuntu-latest",
+    ].join("\n"),
+  );
+  const { findings } = checkRunnerRoles({ root, isPublic: true });
+  assert.deepEqual(
+    findings.map(({ line }) => line),
+    [13],
+  );
+});

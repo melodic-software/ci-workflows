@@ -3,6 +3,7 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+import workflowCommands from "../../scripts/workflow-commands.cjs";
 import {
   aggregatePrivateActionsBilling,
   buildSimulatedBillingSummary,
@@ -412,7 +413,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     })
     .catch((error: unknown) => {
       const message = error instanceof Error ? error.message : String(error);
-      process.stderr.write(`::error::reconcile-ci-budget-failover: ${message}\n`);
+      process.stderr.write(
+        `::error::reconcile-ci-budget-failover: ${workflowCommands.escapeData(message)}\n`,
+      );
       process.exitCode = 1;
     });
 }

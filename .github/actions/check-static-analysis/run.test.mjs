@@ -810,3 +810,18 @@ test("probe-tools.sh requests on-demand Go only when golangci is active, go.mod 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("probe-tools.sh prepares the tools of options-json over the tool input, as the run step does", () => {
+  const { dir } = initFixtureRepo({ Dockerfile: "FROM scratch\n" });
+  try {
+    const probeText = runProbe(dir, {
+      TOOLS_LIST: "knip",
+      STATIC_ANALYSIS_TOOL: "knip",
+      STATIC_ANALYSIS_TOOLS: "",
+      OPTIONS_JSON: JSON.stringify({ tools: "hadolint" }),
+    });
+    assert.match(probeText, /^needs-standards=true$/mu);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

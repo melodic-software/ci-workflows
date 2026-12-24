@@ -6,6 +6,7 @@ import {
   jobCost,
   minutesInQueue,
   quantile,
+  readRuns,
   refusals,
   summarize,
   verdict,
@@ -171,4 +172,22 @@ test("the rule decides", () => {
   assert.match(verdict({ ...good, reused: 19, days: 14 }), /^drop/u);
   assert.match(verdict({ ...good, notCovered: 1 }), /^wait/u);
   assert.match(verdict({ ...good, suspects: 1, reused: 1 }), /^read/u);
+});
+
+test("a window with more runs than one search returns is read in parts", () => {
+  const created = Array.from({ length: 1500 }, (_, minute) => at(minute));
+  const search = (window, page) => {
+    const [from, to] = window.split("..").map(Date.parse);
+    const found = created.filter((day) => Date.parse(day) >= from && Date.parse(day) <= to);
+    const newest = found.reverse().slice(0, 1000);
+    return {
+      total_count: found.length,
+      workflow_runs: newest.slice((page - 1) * 100, page * 100).map((day) => ({ created_at: day })),
+    };
+  };
+  const runs = readRuns(search, Date.parse(at(0)), Date.parse(at(1499)));
+  assert.deepEqual(
+    runs.map((run) => run.created_at),
+    created.toReversed(),
+  );
 });
