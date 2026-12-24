@@ -185,7 +185,14 @@ test("Wave 1B workflows match runner-policy surface, omit legacy tokens, and hon
       permissions: { contents: "read", "id-token": "write", issues: "write" },
     },
     "analyze-telemetry.yml": {
-      inputs: ["lookback-days", "broker-url", "broker-audience", "traceparent", "config-path"],
+      inputs: [
+        "lookback-days",
+        "broker-url",
+        "broker-audience",
+        "traceparent",
+        "config-path",
+        "verify-proceed",
+      ],
       secrets: [],
       permissions: {
         actions: "read",

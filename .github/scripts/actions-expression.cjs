@@ -17,6 +17,8 @@ const functions = {
   toJSON: (value) => JSON.stringify(value ?? null),
   always: () => true,
   cancelled: () => false,
+  success: () => true,
+  failure: () => false,
 };
 const CONTEXTS = ["github", "inputs", "job", "jobs", "needs", "steps", "vars", "secrets", "env"];
 const CONTEXT_PATH = new RegExp(
