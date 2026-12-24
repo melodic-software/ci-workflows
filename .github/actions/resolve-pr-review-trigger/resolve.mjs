@@ -6,39 +6,24 @@ import { pathToFileURL } from "node:url";
 
 import { DEPENDABOT_USER_ID, DEPENDABOT_USER_LOGIN } from "#automation-core/code-hosting";
 
-import {
-  isTrustedAccount,
-  loadTrustedList,
-  trustedListPath,
-} from "../check-trusted-trigger/trusted-actors.mjs";
+import { loadTrustedList, trustedListPath } from "../check-trusted-trigger/trusted-actors.mjs";
 import { resolveDependabotReview } from "./dependabot-review.mjs";
+import {
+  findUntrusted,
+  HOLD_LABEL,
+  hasHoldLabel,
+  isReleaseBotPr,
+  isSameRepository,
+  isStandardsSyncBotPr,
+  SHA_RE,
+  STANDARDS_SYNC_STOP,
+  targetsDefaultBranch,
+} from "./eligibility.mjs";
 import { standardsSyncNeedsReview } from "./standards-sync-review.mjs";
+import { resolveWorkflowRunReview } from "./workflow-run-review.mjs";
 
 const STANDARDS_POLICY_PATH = "components/dependabot-policy/policy.json";
-const RELEASE_BOT_LOGIN = "melodic-release[bot]";
-const STANDARDS_SYNC_BOT_LOGIN = "melodic-standards-sync[bot]";
-const STANDARDS_SYNC_STOP = "standards-sync-bot-pr";
-const HOLD_LABEL = "do-not-merge";
-const SHA_RE = /^[0-9a-f]{40}$/u;
 const POSITIVE_INT_RE = /^[1-9][0-9]*$/u;
-
-function hasHoldLabel(labels) {
-  if (!Array.isArray(labels)) return false;
-  return labels.some((label) => String(label?.name ?? "").toLowerCase() === HOLD_LABEL);
-}
-
-function isSameRepository(pr, repository, repositoryId) {
-  const sameRepoName = pr?.head?.repo?.full_name === repository;
-  const sameRepoId = !repositoryId || String(pr?.head?.repo?.id ?? "") === String(repositoryId);
-  return sameRepoName && sameRepoId;
-}
-
-function targetsDefaultBranch(pr, payload = {}) {
-  const defaultBranch = String(
-    payload.repository?.default_branch ?? pr.base?.repo?.default_branch ?? "",
-  ).trim();
-  return defaultBranch !== "" && String(pr.base?.ref ?? "").trim() === defaultBranch;
-}
 
 export function validateDispatchedPullRequest(
   pr,
@@ -74,62 +59,35 @@ export function validateDispatchedPullRequest(
     reason: "dispatch",
     prNumber: String(prNumber),
     headSha,
+    prAuthor: String(pr.user?.login ?? ""),
+    headRef: String(pr.head?.ref ?? ""),
   };
 }
 
-function findUntrusted(pr, sender, trustedIds) {
-  const author = {
-    role: "author",
-    id: pr.user?.id,
-    association: pr.author_association,
+function evaluateWorkflowDispatch({ ref, verifyProceed, inputPrNumber, inputHeadSha }) {
+  if (ref !== "refs/heads/main") {
+    return { proceed: false, reason: "non-default-branch-dispatch" };
+  }
+  if (verifyProceed !== "true") {
+    return { proceed: false, reason: "trigger-not-verified" };
+  }
+  if (!POSITIVE_INT_RE.test(String(inputPrNumber))) {
+    return { proceed: false, reason: "invalid-pr-number" };
+  }
+  if (inputHeadSha && !SHA_RE.test(String(inputHeadSha))) {
+    return { proceed: false, reason: "invalid-head-sha" };
+  }
+  return {
+    proceed: true,
+    reason: "dispatch",
+    prNumber: String(inputPrNumber),
+    headSha: String(inputHeadSha),
+    needsHeadLookup: !SHA_RE.test(String(inputHeadSha)),
+    needsPullRequestCheck: true,
   };
-  const accounts =
-    sender?.id === author.id ? [author] : [author, { role: "sender", id: sender?.id }];
-  return accounts.find((account) => !isTrustedAccount(account, trustedIds));
 }
 
-export function evaluateReviewTrigger(options) {
-  const {
-    eventName,
-    ref,
-    repository,
-    repositoryId,
-    verifyProceed,
-    inputPrNumber = "",
-    inputHeadSha = "",
-    payload = {},
-    reviewStandardsSync = false,
-    trustedIds = new Set(),
-  } = options;
-
-  if (eventName === "workflow_dispatch") {
-    if (ref !== "refs/heads/main") {
-      return { proceed: false, reason: "non-default-branch-dispatch" };
-    }
-    if (verifyProceed !== "true") {
-      return { proceed: false, reason: "trigger-not-verified" };
-    }
-    if (!POSITIVE_INT_RE.test(String(inputPrNumber))) {
-      return { proceed: false, reason: "invalid-pr-number" };
-    }
-    if (inputHeadSha && !SHA_RE.test(String(inputHeadSha))) {
-      return { proceed: false, reason: "invalid-head-sha" };
-    }
-    return {
-      proceed: true,
-      reason: "dispatch",
-      prNumber: String(inputPrNumber),
-      headSha: String(inputHeadSha),
-      needsHeadLookup: !SHA_RE.test(String(inputHeadSha)),
-      needsPullRequestCheck: true,
-    };
-  }
-
-  if (eventName !== "pull_request" && eventName !== "pull_request_target") {
-    return { proceed: false, reason: "unsupported-event" };
-  }
-
-  const pr = payload.pull_request;
+function checkPullRequestPayload({ pr, payload, repository, repositoryId }) {
   if (!pr) {
     return { proceed: false, reason: "missing-pull-request" };
   }
@@ -148,32 +106,14 @@ export function evaluateReviewTrigger(options) {
   if (hasHoldLabel(pr.labels)) {
     return { proceed: false, reason: "hold-label-present" };
   }
+  return null;
+}
 
-  const senderLogin = payload.sender?.login ?? "";
-  const authorLogin = pr.user?.login ?? "";
-  const headRef = pr.head?.ref ?? "";
-  if (
-    senderLogin === RELEASE_BOT_LOGIN &&
-    authorLogin === RELEASE_BOT_LOGIN &&
-    headRef.startsWith("release/")
-  ) {
-    return { proceed: false, reason: "release-bot-pr" };
-  }
-  if (
-    !reviewStandardsSync &&
-    senderLogin === STANDARDS_SYNC_BOT_LOGIN &&
-    authorLogin === STANDARDS_SYNC_BOT_LOGIN &&
-    headRef === "chore/standards-sync"
-  ) {
-    return { proceed: false, reason: STANDARDS_SYNC_STOP };
-  }
-
-  const isDependabotSender = senderLogin === DEPENDABOT_USER_LOGIN;
-  const isDependabotAuthor = authorLogin === DEPENDABOT_USER_LOGIN;
-  const senderId = payload.sender?.id;
-  const authorId = pr.user?.id;
+function checkDependabotRouting({ eventName, sender, author }) {
+  const isDependabotSender = (sender?.login ?? "") === DEPENDABOT_USER_LOGIN;
+  const isDependabotAuthor = (author?.login ?? "") === DEPENDABOT_USER_LOGIN;
   const hasTrustedDependabotIds =
-    senderId === DEPENDABOT_USER_ID && authorId === DEPENDABOT_USER_ID;
+    sender?.id === DEPENDABOT_USER_ID && author?.id === DEPENDABOT_USER_ID;
   if (eventName === "pull_request" && isDependabotSender) {
     return { proceed: false, reason: "dependabot-uses-pull-request-target" };
   }
@@ -183,6 +123,57 @@ export function evaluateReviewTrigger(options) {
   ) {
     return { proceed: false, reason: "pull-request-target-dependabot-only" };
   }
+  return null;
+}
+
+function checkBotExclusions({ senderLogin, authorLogin, headRef, reviewStandardsSync }) {
+  if (isReleaseBotPr({ senderLogin, authorLogin, headRef })) {
+    return { proceed: false, reason: "release-bot-pr" };
+  }
+  if (!reviewStandardsSync && isStandardsSyncBotPr({ senderLogin, authorLogin, headRef })) {
+    return { proceed: false, reason: STANDARDS_SYNC_STOP };
+  }
+  return null;
+}
+
+export function evaluateReviewTrigger(options) {
+  const {
+    eventName,
+    ref,
+    repository,
+    repositoryId,
+    verifyProceed,
+    inputPrNumber = "",
+    inputHeadSha = "",
+    payload = {},
+    reviewStandardsSync = false,
+    trustedIds = new Set(),
+  } = options;
+
+  if (eventName === "workflow_dispatch") {
+    return evaluateWorkflowDispatch({ ref, verifyProceed, inputPrNumber, inputHeadSha });
+  }
+  if (eventName !== "pull_request" && eventName !== "pull_request_target") {
+    return { proceed: false, reason: "unsupported-event" };
+  }
+
+  const pr = payload.pull_request;
+  const payloadFailure = checkPullRequestPayload({ pr, payload, repository, repositoryId });
+  if (payloadFailure) return payloadFailure;
+
+  const senderLogin = payload.sender?.login ?? "";
+  const authorLogin = pr.user?.login ?? "";
+  const headRef = pr.head?.ref ?? "";
+  const botFailure = checkBotExclusions({ senderLogin, authorLogin, headRef, reviewStandardsSync });
+  if (botFailure) return botFailure;
+
+  const dependabotFailure = checkDependabotRouting({
+    eventName,
+    sender: payload.sender,
+    author: pr.user,
+  });
+  if (dependabotFailure) return dependabotFailure;
+
   if (!targetsDefaultBranch(pr, payload)) {
     return { proceed: false, reason: "non-default-base" };
   }
@@ -205,6 +196,8 @@ export function evaluateReviewTrigger(options) {
     reason: reviewStandardsSync ? "standards-sync-needs-review" : "ok",
     prNumber: String(pr.number),
     headSha,
+    prAuthor: authorLogin,
+    headRef,
     needsHeadLookup: false,
     needsPullRequestCheck: false,
   };
@@ -212,17 +205,24 @@ export function evaluateReviewTrigger(options) {
 
 export async function resolveReviewTrigger(options, request) {
   if (options.eventName === "workflow_run") {
-    const { repository, repositoryId } = options;
-    return resolveDependabotReview({
-      ...options,
-      request,
-      validate: (pr) =>
-        validateDispatchedPullRequest(pr, {
-          repository,
-          repositoryId,
-          prNumber: pr.number,
-        }),
-    });
+    const workflowRun = options.payload?.workflow_run;
+    if (workflowRun?.actor?.id === DEPENDABOT_USER_ID) {
+      if (workflowRun.status === "completed" && workflowRun.conclusion !== "success") {
+        return { proceed: false, reason: "checks-not-successful" };
+      }
+      const { repository, repositoryId } = options;
+      return resolveDependabotReview({
+        ...options,
+        request,
+        validate: (pr) =>
+          validateDispatchedPullRequest(pr, {
+            repository,
+            repositoryId,
+            prNumber: pr.number,
+          }),
+      });
+    }
+    return resolveWorkflowRunReview({ ...options, request });
   }
   const decision = evaluateReviewTrigger(options);
   const { eventName, repository, payload } = options;
@@ -278,13 +278,22 @@ function writeStopOutputs(reason, outputFile) {
       reason,
       "pr-number": "",
       "head-sha": "",
+      "pr-author": "",
+      "head-ref": "",
     },
     outputFile,
   );
 }
 
-const readPolicyText = (eventName, env) =>
-  eventName === "workflow_run"
+const needsDependabotPolicy = (eventName, payload) => {
+  if (eventName !== "workflow_run") return false;
+  const run = payload.workflow_run;
+  if (run?.actor?.id !== DEPENDABOT_USER_ID) return false;
+  return !(run.status === "completed" && run.conclusion !== "success");
+};
+
+const readPolicyText = (eventName, payload, env) =>
+  needsDependabotPolicy(eventName, payload)
     ? readFileSync(path.join(env.STANDARDS_DIR, STANDARDS_POLICY_PATH), "utf8")
     : "";
 
@@ -302,6 +311,39 @@ function warnUntrusted({ reason, accountId }) {
   );
 }
 
+function buildResolveOptions(env, payload) {
+  const eventName = env.EVENT_NAME || env.GITHUB_EVENT_NAME || "";
+  return {
+    eventName,
+    ref: env.GITHUB_REF || "",
+    repository: env.GITHUB_REPOSITORY || "",
+    repositoryId: env.GITHUB_REPOSITORY_ID || "",
+    verifyProceed: env.VERIFY_PROCEED || "",
+    isDependabotReviewEnabled: env.DEPENDABOT_REVIEW_ENABLED === "true",
+    inputPrNumber: env.INPUT_PR_NUMBER || "",
+    inputHeadSha: env.INPUT_HEAD_SHA || "",
+    payload,
+    trustedIds: readTrustedIds(eventName, env),
+    policyText: readPolicyText(eventName, payload, env),
+    runId: Number(env.GITHUB_RUN_ID),
+  };
+}
+
+async function resolveFinalDecision({ decision, request, env }) {
+  if (!decision.needsPullRequestCheck) return decision;
+  const pr = await fetchPullRequest({
+    request,
+    repository: env.GITHUB_REPOSITORY,
+    prNumber: decision.prNumber,
+  });
+  return validateDispatchedPullRequest(pr, {
+    repository: env.GITHUB_REPOSITORY || "",
+    repositoryId: env.GITHUB_REPOSITORY_ID || "",
+    prNumber: decision.prNumber,
+    inputHeadSha: decision.headSha,
+  });
+}
+
 export async function main(env = process.env) {
   const payload = env.GITHUB_EVENT_PATH
     ? JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8"))
@@ -310,24 +352,7 @@ export async function main(env = process.env) {
     apiUrl: env.GITHUB_API_URL || "https://api.github.com",
     token: env.GH_TOKEN,
   });
-  const eventName = env.EVENT_NAME || env.GITHUB_EVENT_NAME || "";
-  const decision = await resolveReviewTrigger(
-    {
-      eventName,
-      ref: env.GITHUB_REF || "",
-      repository: env.GITHUB_REPOSITORY || "",
-      repositoryId: env.GITHUB_REPOSITORY_ID || "",
-      verifyProceed: env.VERIFY_PROCEED || "",
-      isDependabotReviewEnabled: env.DEPENDABOT_REVIEW_ENABLED === "true",
-      inputPrNumber: env.INPUT_PR_NUMBER || "",
-      inputHeadSha: env.INPUT_HEAD_SHA || "",
-      payload,
-      trustedIds: readTrustedIds(eventName, env),
-      policyText: readPolicyText(eventName, env),
-      runId: Number(env.GITHUB_RUN_ID),
-    },
-    request,
-  );
+  const decision = await resolveReviewTrigger(buildResolveOptions(env, payload), request);
 
   if (!decision.proceed) {
     warnUntrusted(decision);
@@ -335,23 +360,10 @@ export async function main(env = process.env) {
     return;
   }
 
-  let finalDecision = decision;
-  if (decision.needsPullRequestCheck) {
-    const pr = await fetchPullRequest({
-      request,
-      repository: env.GITHUB_REPOSITORY,
-      prNumber: decision.prNumber,
-    });
-    finalDecision = validateDispatchedPullRequest(pr, {
-      repository: env.GITHUB_REPOSITORY || "",
-      repositoryId: env.GITHUB_REPOSITORY_ID || "",
-      prNumber: decision.prNumber,
-      inputHeadSha: decision.headSha,
-    });
-    if (!finalDecision.proceed) {
-      writeStopOutputs(finalDecision.reason, env.GITHUB_OUTPUT);
-      return;
-    }
+  const finalDecision = await resolveFinalDecision({ decision, request, env });
+  if (!finalDecision.proceed) {
+    writeStopOutputs(finalDecision.reason, env.GITHUB_OUTPUT);
+    return;
   }
 
   writeOutputs(
@@ -360,6 +372,8 @@ export async function main(env = process.env) {
       reason: finalDecision.reason,
       "pr-number": finalDecision.prNumber,
       "head-sha": finalDecision.headSha,
+      "pr-author": finalDecision.prAuthor ?? "",
+      "head-ref": finalDecision.headRef ?? "",
     },
     env.GITHUB_OUTPUT,
   );

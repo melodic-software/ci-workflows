@@ -5,10 +5,15 @@ description: >-
   exclusion, an author who is an organization member or on the trusted-actor list, and
   any other sender on that list) and
   resolve the target pull request number and 40-hex head SHA for workflow_dispatch.
-  On `workflow_run` of the requested checks of a Dependabot push, the update is reviewed when the
-  shared Dependabot policy sends it to an AI review: once per head commit, and for at most 30
-  Dependabot commits per repository, counting only commits that got a review. Both rules look back
-  24 hours. The repository's own
+  On `workflow_run` of checks for a non-Dependabot pull request, the pull request is reviewed
+  when the workflow run completed with `success` on a same-repo `pull_request` event, passes all
+  eligibility and trust checks, and has no confirmed non-degraded AI review verdict or review run
+  for its head SHA. The caller should include `<head SHA>` in `run-name` on `workflow_run` events
+  so clean-pass and in-progress deduplication can match earlier runs.
+  On `workflow_run` of checks for a Dependabot push, completed runs must have succeeded, and the
+  update is reviewed when the shared Dependabot policy sends it to an AI review: once per head
+  commit, and for at most 30 Dependabot commits per repository, counting only commits that got a
+  review. Both rules look back 24 hours. The repository's own
   `package-auto-merge` and `review-only-dependencies` settings are not read here, so a person
   starts the review of an update that only those settings send to one. The caller must set
   `run-name` to `Dependabot review <head SHA>` for that event, because the count reads it.
@@ -56,6 +61,12 @@ outputs:
   head-sha:
     description: Resolved 40-hex pull request head commit SHA.
     value: ${{ steps.resolve.outputs.head-sha }}
+  pr-author:
+    description: Resolved pull request author login (empty when `proceed` is `false`).
+    value: ${{ steps.resolve.outputs.pr-author }}
+  head-ref:
+    description: Resolved pull request head branch name (empty when `proceed` is `false`).
+    value: ${{ steps.resolve.outputs.head-ref }}
 
 runs:
   using: composite
