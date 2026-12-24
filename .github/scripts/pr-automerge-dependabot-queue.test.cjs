@@ -708,10 +708,6 @@ test("the queue runs on workflow_run, daily safety schedule, and dispatch with a
   );
   assert.match(preflight.if, /github\.ref == 'refs\/heads\/main'/u);
   assert.doesNotMatch(preflight.if, /merge_group/u);
-  assert.match(
-    preflight.if,
-    /startsWith\(github\.event\.workflow_run\.head_branch, 'dependabot\/'\)/u,
-  );
   assert.equal(job.needs, "check-preflight");
   assert.equal(job.if, `\${{ needs.check-preflight.outputs.has-open-dependabot-prs == 'true' }}`);
   const checkoutStep = step("Check out");

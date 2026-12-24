@@ -90,8 +90,10 @@ export async function resolveDependabotReview({
   policyText,
   runId,
   validate,
+  isDependabotReviewEnabled,
   now = Date.now(),
 }) {
+  if (!isDependabotReviewEnabled) return stop("dependabot-review-off");
   const workflowRun = payload.workflow_run;
   if (workflowRun?.event !== "pull_request" || workflowRun.actor?.id !== DEPENDABOT_ID) {
     return stop("not-a-dependabot-push");

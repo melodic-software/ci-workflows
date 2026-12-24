@@ -337,6 +337,7 @@ export async function main(env = process.env) {
       repository: env.GITHUB_REPOSITORY || "",
       repositoryId: env.GITHUB_REPOSITORY_ID || "",
       verifyProceed: env.VERIFY_PROCEED || "",
+      isDependabotReviewEnabled: env.DEPENDABOT_REVIEW_ENABLED === "true",
       inputPrNumber: env.INPUT_PR_NUMBER || "",
       inputHeadSha: env.INPUT_HEAD_SHA || "",
       payload,

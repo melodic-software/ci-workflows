@@ -4,6 +4,7 @@ on:
   workflow_run:
     workflows: ["PR Require Checks", "On Pull Request Review"]
     types: [completed]
+    branches: [main, "dependabot/**"]
   schedule:
     - cron: "17 6 * * *"
   workflow_dispatch:
@@ -21,9 +22,7 @@ jobs:
       ${{ github.ref == 'refs/heads/main'
       && (github.event_name != 'workflow_run'
         || (github.event.workflow_run.conclusion == 'success'
-          && github.event.workflow_run.head_repository.full_name == github.repository
-          && (startsWith(github.event.workflow_run.head_branch, 'dependabot/')
-            || github.event.workflow_run.event == 'workflow_run'))) }}
+          && github.event.workflow_run.head_repository.full_name == github.repository)) }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none

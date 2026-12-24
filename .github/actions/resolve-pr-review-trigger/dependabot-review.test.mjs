@@ -83,6 +83,7 @@ async function resolve({
   total = runs.length,
   run = {},
   policyText = POLICY,
+  isDependabotReviewEnabled = true,
 } = {}) {
   const routes = [];
   const request = async (route) => {
@@ -112,6 +113,7 @@ async function resolve({
       },
       policyText,
       runId: RUN_ID,
+      isDependabotReviewEnabled,
       now: NOW,
     },
     request,
@@ -130,6 +132,12 @@ test("a Dependabot update that the policy sends to an AI review gets one at its 
   });
   assert.ok(routes[0].endsWith(`&head=melodic-software:${BRANCH}`));
   assert.ok(routes.at(-1).includes("created=>=2026-12-22T12:00:00Z"));
+});
+
+test("no review starts, and nothing is read, where the reviews of Dependabot updates are off", async () => {
+  const { decision, routes } = await resolve({ isDependabotReviewEnabled: false });
+  assert.equal(decision.reason, "dependabot-review-off");
+  assert.deepEqual(routes, []);
 });
 
 test("an update that merges without a review, or that the gate refuses, starts none", async () => {

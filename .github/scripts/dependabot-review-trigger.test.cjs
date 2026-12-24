@@ -13,13 +13,9 @@ const readWorkflow = (name) =>
   parseWorkflow(fs.readFileSync(path.join(__dirname, "../workflows", name), "utf8"));
 const review = readWorkflow("on-pull-request-review.yml");
 const queue = readWorkflow("pr-automerge-dependabot-queue.yml");
-const contexts = (eventName, { enabled, proceed } = {}) => ({
+const contexts = (eventName, proceed) => ({
   github: { event_name: eventName, event: { workflow_run: { head_sha: HEAD } } },
-  vars: {
-    AUTOMATION_LANES_ENABLED: "true",
-    AUTOMATION_LANES_REPO_ENABLED: "true",
-    DEPENDABOT_REVIEW_ENABLED: enabled,
-  },
+  vars: { AUTOMATION_LANES_ENABLED: "true", AUTOMATION_LANES_REPO_ENABLED: "true" },
   needs: { "verify-trigger": { outputs: { proceed } } },
 });
 
@@ -31,15 +27,17 @@ test("the checks that a push of Dependabot requests start the review", () => {
   });
   const resolve = review.jobs["resolve-review-trigger"];
   assert.deepEqual(resolve.permissions, { actions: "read", "pull-requests": "read" });
-  for (const [eventName, state, starts] of [
-    ["workflow_run", { enabled: "true" }, true],
-    ["workflow_run", { enabled: "false" }, false],
-    ["workflow_run", {}, false],
-    ["pull_request", {}, true],
-    ["workflow_dispatch", { enabled: "true" }, false],
-    ["workflow_dispatch", { proceed: "true" }, true],
+  assert.equal(
+    resolve.steps[0].with["dependabot-review-enabled"],
+    `\${{ vars.DEPENDABOT_REVIEW_ENABLED }}`,
+  );
+  for (const [eventName, proceed, starts] of [
+    ["workflow_run", undefined, true],
+    ["pull_request", undefined, true],
+    ["workflow_dispatch", undefined, false],
+    ["workflow_dispatch", "true", true],
   ]) {
-    assert.equal(evaluate(resolve.if, contexts(eventName, state)), starts, eventName);
+    assert.equal(evaluate(resolve.if, contexts(eventName, proceed)), starts, eventName);
   }
 });
 
@@ -65,11 +63,8 @@ test("the queue job runs after the checks, whoever reopened the update, and afte
         },
       },
     });
-  assert.equal(starts({ event: "pull_request", head_branch: "dependabot/npm/a" }), true);
-  assert.equal(starts({ event: "workflow_run", head_branch: "main" }), true);
-  assert.equal(starts({ event: "pull_request", head_branch: "feature" }), false);
-  const update = { event: "pull_request", head_branch: "dependabot/npm/a" };
-  assert.equal(starts({ ...update, actor: { login: "someone" } }), true);
-  assert.equal(starts({ ...update, conclusion: "failure" }), false);
-  assert.equal(starts({ ...update, head_repository: { full_name: "fork/r" } }), false);
+  assert.deepEqual(queue.on.workflow_run.branches, ["main", "dependabot/**"]);
+  assert.equal(starts({ actor: { login: "someone" } }), true);
+  assert.equal(starts({ conclusion: "failure" }), false);
+  assert.equal(starts({ head_repository: { full_name: "fork/r" } }), false);
 });

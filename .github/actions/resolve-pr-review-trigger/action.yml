@@ -23,6 +23,10 @@ inputs:
     description: Output of `verify-trigger` (`true` on verified `workflow_dispatch`).
     required: false
     default: ''
+  dependabot-review-enabled:
+    description: Only `true` lets `workflow_run` start the review of a Dependabot update.
+    required: false
+    default: ''
   pr-number:
     description: Pull request number passed on `workflow_dispatch`.
     required: false
@@ -64,6 +68,7 @@ runs:
       env:
         EVENT_NAME: ${{ inputs.event-name }}
         VERIFY_PROCEED: ${{ inputs.verify-proceed }}
+        DEPENDABOT_REVIEW_ENABLED: ${{ inputs.dependabot-review-enabled }}
         INPUT_PR_NUMBER: ${{ inputs.pr-number }}
         INPUT_HEAD_SHA: ${{ inputs.head-sha }}
         GH_TOKEN: ${{ inputs.token }}
