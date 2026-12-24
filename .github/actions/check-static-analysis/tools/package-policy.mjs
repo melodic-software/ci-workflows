@@ -13,6 +13,7 @@ const WORKSPACE_DIR_PATTERN = new RegExp(
   String.raw`^${WORKSPACE_SEGMENT}(?:\/${WORKSPACE_SEGMENT})*$`,
   "u",
 );
+const BUNDLED_KEY_PATTERN = /^(?<around>(?:.*\/)?node_modules\/.+)\/node_modules\/(?<name>.+)$/u;
 const RANGE_PATTERN = /^(?!\.)[\w.+\-*^~<>=| ]*$/u;
 const ALIAS_PATTERN = /^npm:(?:@[\w.\-~]+\/)?(?!\.)[\w.\-~]+(?:@(?!\.)[\w.+\-*^~<>=| ]*)?$/u;
 const DEPENDENCY_NAME_PATTERN = /^(?:@[\w.\-~]+\/)?(?!\.)[\w.\-~]+$/u;
@@ -113,23 +114,48 @@ export function packagesChangedInLock(
   });
 }
 
-function lockedPlaceProblem(key, entry, workspaces) {
+function isVerifiedTarball(entry) {
+  return (
+    typeof entry?.resolved === "string" &&
+    entry.resolved.startsWith(REGISTRY_TARBALL_PREFIX) &&
+    typeof entry.integrity === "string" &&
+    INTEGRITY_PATTERN.test(entry.integrity)
+  );
+}
+
+function claimsToBeBundled({ inBundle, link, resolved, integrity }) {
+  const isBundled = typeof inBundle === "boolean" && inBundle;
+  return isBundled && !link && resolved === undefined && integrity === undefined;
+}
+
+function isListedByLockedPackageAround(key, packages) {
+  const { around, name } = BUNDLED_KEY_PATTERN.exec(key)?.groups ?? {};
+  if (around === undefined || !claimsToBeBundled(Object(packages[key]))) return false;
+  const { bundleDependencies } = Object(packages[around]);
+  const isListed = Array.isArray(bundleDependencies) && bundleDependencies.includes(name);
+  return (
+    (isListed && isVerifiedTarball(packages[around])) ||
+    isListedByLockedPackageAround(around, packages)
+  );
+}
+
+function lockedPlaceProblem(key, packages, { workspaces, allowBundled }) {
+  const entry = packages[key];
   if (key === "" || workspaces.has(key)) return "";
   if (!LOCK_KEY_PATTERN.test(withoutWorkspace(key, workspaces))) {
     return `${key} is not a node_modules path`;
   }
   if (entry?.link && workspaces.has(entry.resolved)) return "";
-  const resolved = typeof entry?.resolved === "string" ? entry.resolved : "";
-  const isVerifiedTarball =
-    resolved.startsWith(REGISTRY_TARBALL_PREFIX) &&
-    typeof entry.integrity === "string" &&
-    INTEGRITY_PATTERN.test(entry.integrity);
-  return isVerifiedTarball
-    ? ""
-    : `${key} is not a public npm registry tarball with an integrity hash`;
+  if (isVerifiedTarball(entry)) return "";
+  if (allowBundled && claimsToBeBundled(Object(entry))) {
+    return isListedByLockedPackageAround(key, packages)
+      ? ""
+      : `${key} has no address and no hash, and no locked package around it lists it in bundleDependencies, so npm could download it unchecked. Let npm write package-lock.json again. If this stays, do without the package that brings it`;
+  }
+  return `${key} is not a public npm registry tarball with an integrity hash`;
 }
 
-export function lockfileProblem(lockText, { allowRootFields = false } = {}) {
+export function lockfileProblem(lockText, { allowRootFields = false, allowBundled = false } = {}) {
   let lock;
   try {
     lock = JSON.parse(lockText);
@@ -143,7 +169,7 @@ export function lockfileProblem(lockText, { allowRootFields = false } = {}) {
   for (const [key, entry] of Object.entries(lock.packages)) {
     const problem =
       dependencySpecProblem(entry, `${key || "root"} `) ||
-      lockedPlaceProblem(key, entry, workspaces);
+      lockedPlaceProblem(key, lock.packages, { workspaces, allowBundled });
     if (problem) return problem;
   }
   return "";
