@@ -1,4 +1,4 @@
-name: Derive Checks Trace Context
+name: Resolve Checks Trace
 description: >-
   Derive W3C trace context for a `run-checks.yml` job using
   `run-automation-core`, binding entity kind and ID from the pull request or

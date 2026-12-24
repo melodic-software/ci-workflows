@@ -409,7 +409,7 @@ test("run-checks checks the roles on every run, and keeps variables out of publi
   const step = workflow.jobs["run-checks"].steps.find(({ id }) => id === "runner_roles");
   assert.equal(step.if, `\${{ !cancelled() && github.repository_owner == 'melodic-software' }}`);
   assert.deepEqual(step.with, {
-    variables: `\${{ contains(fromJSON('["private","internal"]'), github.event.repository.visibility) && toJSON(vars) || '' }}`,
+    variables: `\${{ (github.event.repository.visibility == 'private' || github.event.repository.visibility == 'internal') && toJSON(vars) || '' }}`,
     "standards-root": `\${{ steps.standards.outputs.path }}`,
   });
   const action = parseWorkflow(

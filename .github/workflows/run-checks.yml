@@ -67,7 +67,7 @@ jobs:
           run-zizmor: ${{ inputs.run-zizmor }}
       - name: Derive trace context
         id: trace
-        uses: $/.github/actions/derive-checks-trace
+        uses: $/.github/actions/resolve-checks-trace
         with:
           stage: checks
           traceparent: ${{ steps.opts.outputs.traceparent }}
@@ -243,7 +243,7 @@ jobs:
         timeout-minutes: 5
         uses: $/.github/actions/check-runner-roles
         with:
-          variables: ${{ contains(fromJSON('["private","internal"]'), github.event.repository.visibility) && toJSON(vars) || '' }}
+          variables: ${{ (github.event.repository.visibility == 'private' || github.event.repository.visibility == 'internal') && toJSON(vars) || '' }}
           standards-root: ${{ steps.standards.outputs.path }}
       - name: Check runner, concurrency and naming policies
         id: workflow_policies
@@ -366,7 +366,7 @@ jobs:
           run-zizmor: ${{ inputs.run-zizmor }}
       - name: Derive trace context
         id: trace
-        uses: $/.github/actions/derive-checks-trace
+        uses: $/.github/actions/resolve-checks-trace
         with:
           stage: checks-repo-code
           traceparent: ${{ steps.opts.outputs.traceparent }}
