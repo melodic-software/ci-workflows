@@ -59,6 +59,12 @@ case "$1" in
     echo "$@" >>"$0.ci-args"
     mkdir -p node_modules/demo-package
     printf '%s' '{"name":"demo-package","version":"1.0.0","bin":{"demo-tool":"cli.js"}}' >node_modules/demo-package/package.json
+    if [[ " $* " != *" --workspaces=false "* ]] && grep -q member-package packages/member/package.json; then
+      mkdir -p node_modules/@tools/hoisted packages/member/node_modules/member-package
+      printf '%s' '{"name":"@tools/hoisted","version":"1.0.0","bin":{"hoisted-tool":"cli.js"}}' >node_modules/@tools/hoisted/package.json
+      printf '%s' '{"name":"member-package","version":"1.0.0","bin":{"member-tool":"cli.js"}}' >packages/member/node_modules/member-package/package.json
+      ln -s ../packages/member node_modules/member
+    fi
     ;;
   *) exec "$REAL_NPM" "$@" ;;
 esac
@@ -116,7 +122,7 @@ test(
     const { dir, knip, installs } = fixture(t);
     assert.deepEqual(findings(knip()), []);
     assert.equal(installs().length, 1);
-    assert.match(installs()[0], /^ci --workspaces=false --ignore-scripts /u);
+    assert.match(installs()[0], /^ci --ignore-scripts /u);
     writeFiles(dir, {
       "src/lib.mjs": "export const used = 1;\nexport const planted = 2;\n",
     });
@@ -160,6 +166,69 @@ test("knip installs the packages of a nested package that the change moves", POS
   writeFiles(dir, { "two/package.json": JSON.stringify({ ...MANIFEST, scripts: {} }) });
   for (const mode of ["auto", "enforcing"]) {
     assert.deepEqual(findings(knip({ mode })), ["two/package.json devDependencies"]);
+  }
+});
+
+test("a moved package can't hide a package it stops using by ignoring it", POSIX_ONLY, (t) => {
+  const { scripts, ...rest } = MANIFEST;
+  const { dir, git, knip } = fixture(t, {
+    ...NESTED,
+    "one/package.json": JSON.stringify({ ...rest, scripts }, null, 2),
+  });
+  git("mv", "one", "two");
+  writeFiles(dir, {
+    "two/package.json": JSON.stringify({ ...rest, scripts: {} }, null, 2),
+    "two/knip.json": JSON.stringify({
+      ...JSON.parse(FILES["knip.json"]),
+      ignoreDependencies: ["demo-package"],
+    }),
+  });
+  for (const mode of ["auto", "enforcing"]) {
+    assert.deepEqual(findings(knip({ mode })), ["two/package.json devDependencies"]);
+  }
+  assert.equal(fs.existsSync(path.join(dir, "one")), false);
+});
+
+test("knip knows the commands of the packages that a workspace declares", POSIX_ONLY, (t) => {
+  const member = {
+    name: "member",
+    type: "module",
+    main: "index.mjs",
+    scripts: { build: "member-tool index.mjs && hoisted-tool index.mjs" },
+    devDependencies: { "@tools/hoisted": "1.0.0", "member-package": "1.0.0" },
+  };
+  const memberFiles = {
+    "packages/member/package.json": JSON.stringify(member),
+    "packages/member/index.mjs": "export const out = 1;\n",
+    "knip.json": "{}",
+    "src/index.mjs": 'import { out } from "member";\nconsole.log(out);\n',
+    "src/lib.mjs": "",
+  };
+  const { "src/lib.mjs": _, ...files } = { ...FILES, ...memberFiles };
+  const { devDependencies: _own, ...withoutOwnPackages } = MANIFEST;
+  for (const root of [
+    { ...MANIFEST, dependencies: { member: "*" } },
+    {
+      ...withoutOwnPackages,
+      dependencies: { member: "*" },
+      scripts: { build: "node src/index.mjs" },
+    },
+  ]) {
+    const { dir, knip, installs } = fixture(t, { ...files, "package.json": JSON.stringify(root) });
+    assert.deepEqual(findings(knip()), []);
+    assert.equal(installs().length, 1);
+    writeFiles(dir, {
+      "packages/member/package.json": JSON.stringify({ ...member, scripts: {} }),
+    });
+    for (const mode of ["auto", "enforcing"]) {
+      assert.deepEqual(findings(knip({ mode })), [
+        "packages/member/package.json devDependencies",
+        "packages/member/package.json devDependencies",
+      ]);
+    }
+    for (const folder of ["node_modules", "packages/member/node_modules"]) {
+      assert.equal(fs.existsSync(path.join(dir, folder)), false);
+    }
   }
 });
 

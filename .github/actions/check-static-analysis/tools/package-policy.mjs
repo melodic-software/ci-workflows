@@ -68,7 +68,9 @@ function withoutWorkspace(key, workspaces) {
 export function mayDeclareDependencies(manifestText) {
   try {
     const manifest = JSON.parse(manifestText);
-    return DEPENDENCY_FIELDS.some((field) => Object.keys(manifest[field] ?? {}).length > 0);
+    return ["workspaces", ...DEPENDENCY_FIELDS].some(
+      (field) => Object.keys(manifest[field] ?? {}).length > 0,
+    );
   } catch {
     return true;
   }
@@ -80,6 +82,10 @@ function lockedPackages(lockText) {
   } catch {
     return [];
   }
+}
+
+export function workspacesInLock(lockText) {
+  return [...linkedWorkspaces(Object.fromEntries(lockedPackages(lockText)))];
 }
 
 export function packagesChangedInLock(baseLockText, headLockText) {

@@ -9,6 +9,7 @@ import {
   manifestProblem,
   mayDeclareDependencies,
   packagesChangedInLock,
+  workspacesInLock,
 } from "./package-policy.mjs";
 import { writeError } from "./step-log.mjs";
 
@@ -16,6 +17,9 @@ const ALLOW_SETTINGS = ["allow-git", "allow-remote", "allow-file", "allow-direct
 const PACKAGE_FILES = ["package.json", "package-lock.json"];
 const INSTALL_BUDGET_MS = 120_000;
 const BUDGET_USED_UP = "the dependency install time budget is used up";
+
+export const isReachedThroughLink = (rootDir, folder) =>
+  fs.realpathSync(path.join(rootDir, folder)) !== path.join(fs.realpathSync(rootDir), folder);
 
 export function touchedNpmPackages(rootDir, changedFiles) {
   const packages = new Set();
@@ -98,7 +102,7 @@ function readRootPackage(rootDir, baseRef, pkg, renames) {
     const files = PACKAGE_FILES.map((name) =>
       baseFile(rootDir, baseRef, path.posix.join(folder, name)),
     );
-    if (files.every(Boolean)) return { texts: files.map(String) };
+    if (files.every(Boolean)) return { texts: files.map(String), folderOnBase: folder };
   }
   const isLocked = packagesChangedInLock("", readLockfile(path.join(rootDir, pkg))).length > 0;
   return isLocked
@@ -115,59 +119,88 @@ function linkPackages(staged, linkPath) {
     fs.unlinkSync(linkPath);
   }
   fs.symlinkSync(staged, linkPath, "junction");
-  return { reason: "", link: linkPath };
+  return { reason: "", links: [linkPath] };
 }
 
-function stageAndLink(rootDir, baseRef, pkg, env, run) {
-  const pkgDir = path.join(rootDir, pkg);
-  if (fs.realpathSync(pkgDir) !== path.join(fs.realpathSync(rootDir), pkg)) {
-    return { reason: "the package directory is reached through a symlink" };
+export function linkInstalledPackages(installedDir, targetDir) {
+  fs.mkdirSync(targetDir, { recursive: true });
+  for (const entry of fs.readdirSync(installedDir, { withFileTypes: true })) {
+    const installed = path.join(installedDir, entry.name);
+    const target = path.join(targetDir, entry.name);
+    if (entry.isSymbolicLink()) {
+      fs.symlinkSync(fs.readlinkSync(installed), target);
+    } else if (entry.name.startsWith("@")) {
+      linkInstalledPackages(installed, target);
+    } else {
+      fs.symlinkSync(installed, target);
+    }
   }
-  const linkPath = path.join(pkgDir, "node_modules");
-  if (fs.existsSync(linkPath)) return { reason: "" };
-  const { reason, isNew, texts } = run.isRootInstall
-    ? readRootPackage(rootDir, baseRef, pkg, run.renames)
-    : readUnchangedPackage(rootDir, baseRef, pkg);
-  if (reason) return { reason };
-  const stageRoot = env.RUNNER_TEMP;
-  if (!stageRoot) return { reason: "RUNNER_TEMP is not set" };
-  if (isNew) {
-    const staged = path.join(fs.mkdtempSync(path.join(stageRoot, "sa-deps-")), "node_modules");
-    describeChangedPackages(staged, "", pkgDir);
-    return linkPackages(staged, linkPath);
+}
+
+function linkWorkspacePackages(stageDir, pkgDir, workspaces) {
+  const links = [];
+  for (const folder of [".", ...workspaces]) {
+    const staged = path.join(stageDir, folder, "node_modules");
+    const target = path.join(pkgDir, folder, "node_modules");
+    const isMissing =
+      fs.existsSync(staged) &&
+      fs.existsSync(path.join(pkgDir, folder)) &&
+      !isReachedThroughLink(pkgDir, folder) &&
+      !fs.existsSync(target);
+    if (!isMissing) continue;
+    fs.rmSync(target, { force: true });
+    linkInstalledPackages(staged, target);
+    links.push(target);
   }
+  return { reason: "", links };
+}
+
+function stageBasePackage({ rootDir, baseRef, stageDir }, { texts, folderOnBase }, policy) {
   const [manifestText, lockText] = texts;
-  const policy = { allowRootFields: run.isRootInstall };
   const problem = manifestProblem(manifestText, policy) || lockfileProblem(lockText, policy);
   if (problem) return { reason: problem };
-  const stageDir = fs.mkdtempSync(path.join(stageRoot, "sa-deps-"));
   fs.writeFileSync(path.join(stageDir, "package.json"), manifestText, "utf8");
   fs.writeFileSync(path.join(stageDir, "package-lock.json"), lockText, "utf8");
+  const workspaces = policy.allowRootFields ? workspacesInLock(lockText) : [];
+  for (const workspace of workspaces) {
+    const file = path.posix.join(folderOnBase, workspace, "package.json");
+    const manifest = baseFile(rootDir, baseRef, file);
+    if (manifest === null) continue;
+    const workspaceProblem = manifestProblem(String(manifest), policy);
+    if (workspaceProblem) return { reason: `in ${workspace}, ${workspaceProblem}` };
+    fs.mkdirSync(path.join(stageDir, workspace), { recursive: true });
+    fs.writeFileSync(path.join(stageDir, workspace, "package.json"), manifest);
+  }
+  return { workspaces };
+}
+
+function describeMissingSettings(stageDir, npmEnv, run) {
+  if (run.allow === undefined) {
+    const left = run.deadline - run.now();
+    if (left <= 0) return BUDGET_USED_UP;
+    run.allow = knownAllowSettings(stageDir, npmEnv, Math.min(30_000, left));
+  }
+  if (run.allow === null) return "npm could not report its allow-git settings";
+  const missing = ALLOW_SETTINGS.filter((key) => !run.allow?.includes(key));
+  return missing.length > 0 ? `this npm does not know ${missing.join(", ")}` : "";
+}
+
+function installStagedPackages(stageDir, env, run) {
   const emptyNpmrc = path.join(stageDir, "empty.npmrc");
   fs.writeFileSync(emptyNpmrc, "", { encoding: "utf8", mode: 0o600 });
   const npmEnv = privateCacheEnv(
     buildIsolatedNpmEnv(env, emptyNpmrc),
-    path.join(stageRoot, "sa-deps-npm-cache"),
+    path.join(env.RUNNER_TEMP, "sa-deps-npm-cache"),
   );
-  if (run.allow === undefined) {
-    const left = run.deadline - run.now();
-    if (left <= 0) return { reason: BUDGET_USED_UP };
-    run.allow = knownAllowSettings(stageDir, npmEnv, Math.min(30_000, left));
-  }
-  if (run.allow === null) {
-    return { reason: "npm could not report its allow-git settings" };
-  }
-  const missing = ALLOW_SETTINGS.filter((key) => !run.allow?.includes(key));
-  if (missing.length > 0) {
-    return { reason: `this npm does not know ${missing.join(", ")}` };
-  }
+  const problem = describeMissingSettings(stageDir, npmEnv, run);
+  if (problem) return problem;
   const remaining = run.deadline - run.now();
-  if (remaining <= 0) return { reason: BUDGET_USED_UP };
+  if (remaining <= 0) return BUDGET_USED_UP;
   const res = spawnSync(
     "npm",
     [
       "ci",
-      "--workspaces=false",
+      ...(run.isRootInstall ? [] : ["--workspaces=false"]),
       "--ignore-scripts",
       "--no-audit",
       "--no-fund",
@@ -182,17 +215,39 @@ function stageAndLink(rootDir, baseRef, pkg, env, run) {
       timeout: remaining,
     },
   );
-  if (res.error || res.status !== 0) {
-    const detail = res.error?.message || (res.stderr || "").trim().split("\n").pop() || "";
-    return {
-      reason: `npm ci failed (${detail || `exit ${String(res.status)}`})`,
-    };
+  if (!res.error && res.status === 0) return "";
+  const detail = res.error?.message || (res.stderr || "").trim().split("\n").pop() || "";
+  return `npm ci failed (${detail || `exit ${String(res.status)}`})`;
+}
+
+function stageAndLink(rootDir, baseRef, pkg, env, run) {
+  const pkgDir = path.join(rootDir, pkg);
+  if (isReachedThroughLink(rootDir, pkg)) {
+    return { reason: "the package directory is reached through a symlink" };
   }
+  const linkPath = path.join(pkgDir, "node_modules");
+  if (fs.existsSync(linkPath)) return { reason: "" };
+  const onBase = run.isRootInstall
+    ? readRootPackage(rootDir, baseRef, pkg, run.renames)
+    : readUnchangedPackage(rootDir, baseRef, pkg);
+  if (onBase.reason) return { reason: onBase.reason };
+  if (!env.RUNNER_TEMP) return { reason: "RUNNER_TEMP is not set" };
+  const stageDir = fs.mkdtempSync(path.join(env.RUNNER_TEMP, "sa-deps-"));
   const staged = path.join(stageDir, "node_modules");
-  if (run.isRootInstall) {
-    describeChangedPackages(staged, lockText, pkgDir);
+  if (onBase.isNew) {
+    describeChangedPackages(staged, "", pkgDir);
+    return linkWorkspacePackages(stageDir, pkgDir, []);
   }
-  return linkPackages(staged, linkPath);
+  const stage = { rootDir, baseRef, stageDir };
+  const { reason, workspaces } = stageBasePackage(stage, onBase, {
+    allowRootFields: run.isRootInstall,
+  });
+  if (reason) return { reason };
+  const failure = installStagedPackages(stageDir, env, run);
+  if (failure) return { reason: failure };
+  if (!run.isRootInstall) return linkPackages(staged, linkPath);
+  describeChangedPackages(staged, onBase.texts[1], pkgDir);
+  return linkWorkspacePackages(stageDir, pkgDir, workspaces);
 }
 
 function readLockfile(pkgDir) {
@@ -212,7 +267,7 @@ function describeChangedPackages(modulesDir, baseLockText, pkgDir) {
 }
 
 export function removeDependencyLinks(links) {
-  for (const link of links) fs.rmSync(link, { force: true });
+  for (const link of links) fs.rmSync(link, { force: true, recursive: true });
 }
 
 export function installTouchedPackageDependencies(rootDir, base, changedFiles, env, options = {}) {
@@ -258,11 +313,11 @@ function installPackages(rootDir, base, packages, env, options) {
   const installed = [];
   const links = [];
   for (const pkg of packages) {
-    const { reason, link } =
+    const { reason, links: added = [] } =
       run.deadline - now() > 0
         ? installPackage(rootDir, baseRef, pkg, env, run)
         : { reason: BUDGET_USED_UP };
-    if (link) links.push(link);
+    links.push(...added);
     if (reason) {
       log(`[warn] ${tool}: dependencies of ${pkg} not installed: ${reason}`);
     } else {

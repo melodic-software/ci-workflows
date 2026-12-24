@@ -292,6 +292,31 @@ test("listing a package as a workspace can't hide the configuration that the cha
   assert.throws(check, /in one: this change edits knip\.js, and knip would run that code/u);
 });
 
+test("a folder that loses its package.json can't add knip configuration code", (t) => {
+  const { "one/lib.mjs": _, ...files } = packageWithUnusedExport("one");
+  const { dir, check } = openRepo(t, {
+    ...files,
+    "one/lib.mjs": "export const used = 1;\n",
+    "package.json": JSON.stringify({ name: "root", type: "module", main: "one/main.mjs" }),
+    "knip.json": "{}",
+  });
+  const proof = path.join(dir, "ran");
+  fs.rmSync(path.join(dir, "one/package.json"));
+  writeFiles(dir, {
+    "knip.json": '{ "ignore": ["gen/**"] }',
+    "one/knip.js": `process.getBuiltinModule("node:fs").writeFileSync(${JSON.stringify(proof)}, "");\nexport default {};\n`,
+  });
+  assert.throws(
+    () => check({ mode: "auto" }),
+    /in one: this change edits knip\.js, and knip would run that code/u,
+  );
+  assert.equal(fs.existsSync(proof), false);
+  fs.rmSync(path.join(dir, "one/knip.js"));
+  for (const mode of ["auto", "enforcing"]) {
+    assert.deepEqual(check({ mode }).result.blockingFindings, []);
+  }
+});
+
 test("a package that moves keeps its own configuration, and still can't loosen it", (t) => {
   const { "one/lib.mjs": planted, ...files } = packageWithUnusedExport("one");
   const settings = { ignore: ["old/**"] };
