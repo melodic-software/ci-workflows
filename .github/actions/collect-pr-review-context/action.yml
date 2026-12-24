@@ -2,7 +2,9 @@ name: Collect PR Review Context
 description: >-
   Partition the PR diff into review shards with `partition-pr-diff`, then stage
   the owner threat model and the merged review policy (`policy-context.md`)
-  into the PR context directory and every partition directory. The model and
+  into the PR context directory and every partition directory, and the review
+  criteria (`org-review.md`) and glossaries through `collect-review-standards`,
+  so that the policy digest can cover every staged policy file. The model and
   the repository's policy files are read from the default branch tip only when
   the PR base resolved from `pr-meta.json` and the event is trusted; otherwise
   the fallback line is staged and the policy leaves those files out. For a
@@ -18,7 +20,7 @@ inputs:
     description: PR head commit SHA; a base equal to it is never trusted.
     required: true
   stage-owner-threat-model:
-    description: "`true` to stage the owner threat model and `policy-context.md` after partitioning."
+    description: "`true` to stage the owner threat model, `policy-context.md`, `org-review.md`, and the glossaries after partitioning."
     default: 'true'
   owner-threat-model-prefetched:
     description: "`true` when the default branch tip was already prefetched into origin/<default-branch>."
@@ -68,3 +70,11 @@ runs:
       with:
         runner: bash
         script: stage-workflow-payload:owner-threat-model
+
+    - name: Stage review criteria
+      if: ${{ inputs.stage-owner-threat-model == 'true' }}
+      uses: $/.github/actions/collect-review-standards
+      with:
+        target-dirs: |
+          ${{ runner.temp }}/pr-context
+          ${{ runner.temp }}/pr-partitions
