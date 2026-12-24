@@ -13,6 +13,8 @@ const {
   assertRefused,
   findCommand,
   makeCheckout,
+  makePrograms,
+  oneSecondTimeout,
   runInstall,
   withBwrap,
   writeFiles,
@@ -88,19 +90,28 @@ const good = {
     '#if SAMPLE\nSystem.Console.WriteLine("built with Sample");\n#endif\nreturn 0;\n',
 };
 
-const install = (files, sdkVersion = SDK.version) => {
+const install = (files, sdkVersion = SDK.version, env = {}) => {
   const made = files.checkout ? files : makeCheckout(files);
   const added = path.join(made.root, "github-path");
   return runInstall(made, "nuget.sh", {
     DOTNET_ROOT: sdkVersion ? sdkRoot : undefined,
     DOTNET_SDK_VERSION: sdkVersion,
     GITHUB_PATH: added,
+    ...env,
   }).then((run) => ({
     ...run,
     checkout: made.checkout,
     bin: fs.existsSync(added) ? fs.readFileSync(added, "utf8").trim() : "",
   }));
 };
+
+function assertOnlyTheCommand(run, reason) {
+  assertRefused(run, reason, ["agent-dotnet"]);
+  const agent = path.join(run.temp, "agent-dotnet");
+  assert.equal(run.bin, path.join(agent, "bin"));
+  assert.equal(fs.existsSync(path.join(run.bin, "dotnet")), true);
+  assert.deepEqual(fs.readdirSync(path.join(agent, "packages")), []);
+}
 
 test("the locked packages are fetched without evaluating the repository", withDotnet, async () => {
   const run = await install({ ...good, "Directory.Build.targets": ranTarget });
@@ -140,13 +151,12 @@ test("a package that does not match its hash is not left behind", withDotnet, as
   const contentHash = Buffer.alloc(64).toString("base64");
   const lock = lockOf({ Sample: { ...sample, contentHash } });
   const run = await install({ ...good, "app/packages.lock.json": lock });
-  assertRefused(run, /sample 1\.0\.0 does not match the hash in the lock file/u);
-  assert.equal(run.bin, "");
+  assertOnlyTheCommand(run, /sample 1\.0\.0 does not match the hash in the lock file/u);
 });
 
 test("a package that the registry does not have is named", withDotnet, async () => {
   const lock = lockOf({ Missing: { ...sample, resolved: "2.0.0" } });
-  assertRefused(
+  assertOnlyTheCommand(
     await install({ ...good, "app/packages.lock.json": lock }),
     /error NU1101: .*missing/iu,
   );
@@ -163,7 +173,7 @@ test("a lock file that could do more than name packages is refused", async () =>
     ["planted content", /app\/packages\.lock\.json is not a readable lock file/u],
   ]) {
     const run = await install({ ...good, "app/packages.lock.json": lock }, "1.0.100");
-    assertRefused(run, reason);
+    assertOnlyTheCommand(run, reason);
     assert.doesNotMatch(run.output, /planted/u);
   }
   const other = {
@@ -171,7 +181,7 @@ test("a lock file that could do more than name packages is refused", async () =>
     contentHash: contentHash.replace(/^./u, (c) => (c === "a" ? "b" : "a")),
   };
   const twice = { ...good, "b/packages.lock.json": lockOf({ sample: other }) };
-  assertRefused(await install(twice, "1.0.100"), /two hashes for sample 1\.0\.0/u);
+  assertOnlyTheCommand(await install(twice, "1.0.100"), /two hashes for sample 1\.0\.0/u);
 });
 
 test("a lock file that is a link is refused", async () => {
@@ -179,11 +189,30 @@ test("a lock file that is a link is refused", async () => {
   fs.mkdirSync(path.join(made.checkout, "b"));
   fs.symlinkSync("../real.json", path.join(made.checkout, "b/packages.lock.json"));
   made.commit();
-  assertRefused(await install(made, "1.0.100"), /b\/packages\.lock\.json is not a readable/u);
+  assertOnlyTheCommand(
+    await install(made, "1.0.100"),
+    /b\/packages\.lock\.json is not a readable/u,
+  );
 });
 
-test("without an SDK that fits, nothing is fetched and the problem is listed", async () => {
-  assertRefused(await install(good, ""), /no \.NET SDK that fits global\.json/u);
+test("a restore that takes too long says so and what to do", withBwrap, async () => {
+  const { bin, PATH } = makePrograms({ dotnet: "exec sleep 60", timeout: oneSecondTimeout });
+  const run = await install(good, "1.0.100", { DOTNET_ROOT: bin, PATH });
+  assertOnlyTheCommand(run, /took longer than 120 seconds\. Run the job again/u);
+});
+
+test("without an SDK, the problem names the failed step and both causes", async () => {
+  const run = await install(good, "");
+  assertRefused(run, /step "Set up \.NET".*download.*run the job again.*correct global\.json/u);
+  assert.equal(run.bin, "");
+});
+
+test("the packages come from nuget.org only", () => {
+  const config = fs.readFileSync(path.join(__dirname, "nuget.config"), "utf8");
+  assert.match(config, /<packageSources>\s*<clear \/>/u);
+  assert.deepEqual(config.match(/(?<=<add .*value=")[^"]*/gu), [
+    "https://api.nuget.org/v3/index.json",
+  ]);
 });
 
 test("a repository without lock files still gets the dotnet command", async () => {
@@ -221,6 +250,19 @@ test("the agent's dotnet keeps its files in the temporary folder", () => {
   assert.ok(stdout.includes(`\nDOTNET_ROOT=${root}/sdk\n`), stdout);
   assert.doesNotMatch(stdout, /XDG_DATA_HOME/u);
   assert.equal(fs.existsSync(path.join(root, "dotnet-home")), true);
+});
+
+test("the agent's dotnet starts no helper process and asks no server", () => {
+  const { stdout } = callDotnet(["build"]);
+  for (const setting of [
+    "BuildInParallel=false",
+    "MSBUILDDISABLENODEREUSE=1",
+    "UseSharedCompilation=false",
+    "EnableSourceControlManagerQueries=false",
+    "NuGetAudit=false",
+  ]) {
+    assert.ok(stdout.includes(`\n${setting}\n`), `${setting} is missing in ${stdout}`);
+  }
 });
 
 test("the agent's dotnet builds on one node and refuses what needs a socket", () => {
