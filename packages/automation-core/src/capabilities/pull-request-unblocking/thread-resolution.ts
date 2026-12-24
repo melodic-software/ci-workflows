@@ -2,7 +2,6 @@ import type { ReviewThreadIR } from "#shared/kernel/index.ts";
 
 export interface AnnotatedReviewThread extends ReviewThreadIR {
   readonly authorLogin?: string;
-  /** Set by the context collector for a configured reviewer bot's thread. */
   readonly autoResolvable?: boolean;
 }
 
@@ -17,10 +16,6 @@ export interface ThreadResolutionValidationResult {
   readonly remainingUnresolvedCount: number;
 }
 
-/**
- * Split unresolved review threads into those the lane may ask to close and those
- * left to people. The closing step reads each thread again before it acts.
- */
 export function evaluateAutoResolvableThreads(
   threads: readonly AnnotatedReviewThread[],
 ): AutoResolvableThreadsResult {
@@ -40,10 +35,6 @@ export function evaluateAutoResolvableThreads(
   };
 }
 
-/**
- * Post-validate that automated thread resolution only closed authorized thread IDs
- * and never resolved protected manual reviewer threads.
- */
 export function validateResolvedThreads(
   beforeThreads: readonly AnnotatedReviewThread[],
   afterThreads: readonly AnnotatedReviewThread[],

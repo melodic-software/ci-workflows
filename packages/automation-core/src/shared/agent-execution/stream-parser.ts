@@ -1,7 +1,3 @@
-/**
- * Parser of the harness's `stream-json` output.
- */
-
 import { handleClaudeEvent } from "./stream-claude.ts";
 import { emptyAgentUsage, extractResetsAt } from "./stream-metadata.ts";
 import {
@@ -30,10 +26,6 @@ function dispatchParsedObject(state: MutableParseState, obj: Record<string, unkn
   handleClaudeEvent(state, obj);
 }
 
-/**
- * Parses scrubbed stdout into canonical transcript events, token/cost telemetry, and candidate
- * structured output. A cut stdout gives a document only when the harness submitted one.
- */
 export function parseAgentStream(stdout: string, stdoutCut = false): ParsedStreamResult {
   const state: MutableParseState = {
     harness: "claude-code",

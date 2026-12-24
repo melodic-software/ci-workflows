@@ -1,8 +1,3 @@
-/**
- * Pure TypeScript contracts for `verdict-reducer.ts` and `soundness-guards.ts`.
- * Zero Node builtins, zero I/O.
- */
-
 import type { SemanticClassifierOutcome } from "#shared/kernel/index.ts";
 import type { StickyJudgeProvenance } from "#shared/presentation/index.ts";
 
@@ -93,7 +88,6 @@ export interface CodexFallbackInput {
   readonly comments?: readonly CodexCommentInput[] | undefined;
   readonly expectedBotUserId?: number | undefined;
   readonly expectedBotLogin?: string | undefined;
-  /** Time of the latest base change; empty when there was none, null when it is unknown. */
   readonly baseChangedAt?: string | null | undefined;
   readonly codeClaudeDisabled?: boolean | undefined;
   readonly securityClaudeDisabled?: boolean | undefined;
@@ -101,7 +95,6 @@ export interface CodexFallbackInput {
   readonly securityLegOutcomes?: readonly StageLegOutcomeInput[] | undefined;
   readonly codePartitionFailureClasses?: Readonly<Record<string, string | null>> | undefined;
   readonly securityPartitionFailureClasses?: Readonly<Record<string, string | null>> | undefined;
-  /** Codex made, or may have made, a security finding on this commit, resolved or not. */
   readonly securityFindingOnHead?: boolean | undefined;
 }
 
@@ -126,10 +119,8 @@ export interface ReducePrPipelineVerdictsParams {
   readonly runSpecVerify: boolean;
   readonly specEnabled: boolean;
   readonly specSkip: boolean;
-  /** Effective `stages.specVerify.mode`; only `advisory` keeps a spec fail or hold out of the outcome. */
   readonly specMode?: string | undefined;
   readonly securitySkipReason?: string | undefined;
-  /** False only when `isSecuritySensitiveChange` said so. */
   readonly securitySensitive?: boolean | undefined;
   readonly partitions: readonly IndexedPartitionContract[];
   readonly expectedCoverageMode: CoverageMode;
@@ -177,7 +168,6 @@ export interface ReducedPipelineVerdicts {
   readonly holdReasons: readonly string[];
   readonly degradedReasons: readonly string[];
   readonly advisoryReasons: readonly string[];
-  /** Null when a Codex review stood in for the lane and reported a finding. */
   readonly codeFindingsCount: number | null;
   readonly securityFindingsCount: number | null;
   readonly findingsSummary: readonly ReducedFindingSummary[];

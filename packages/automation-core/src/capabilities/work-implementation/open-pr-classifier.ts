@@ -114,7 +114,6 @@ function extractWorkItemIdsFromPullRequest(
   return [...ids].map((id) => asWorkItemId(id));
 }
 
-/** Classify currently open work pull requests to derive occupied slots and active work items. */
 export function classifyOpenPullRequestsForWip(
   openPrs: readonly OpenWorkPullRequestInfo[],
   repository?: string,

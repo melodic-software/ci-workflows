@@ -1,10 +1,6 @@
 import { appendFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 
-/**
- * Append rendered Markdown summary text to GITHUB_STEP_SUMMARY (or an explicit path).
- * Kept in shared/runtime so shared/presentation remains strictly zero-I/O.
- */
 export async function writeStepSummary(
   markdown: string,
   summaryPath = process.env.GITHUB_STEP_SUMMARY,

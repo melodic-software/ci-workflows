@@ -1,7 +1,3 @@
-/**
- * Contracts and occupancy resolution helpers for the zero-I/O Work Admission FSM.
- */
-
 import { isDependencyBotPullRequest } from "#shared/code-hosting/index.ts";
 import {
   asWorkItemId,
@@ -156,7 +152,6 @@ function extractPrClaimedIds(
   return { prWorkIds, occupiedSlots };
 }
 
-/** Resolve occupied WIP slots and single-owner claimed work-item IDs from PRs and active runs. */
 export function resolveOccupiedState(
   openPullRequests: readonly AdmissionOpenPrInput[],
   activeWork: readonly AdmissionActiveWorkInput[],

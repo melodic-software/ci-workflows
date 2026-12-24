@@ -33,7 +33,6 @@ const note = (value: object) => `A finding that quotes ${marker(value)}`;
 const receipt = (sha = HEAD) =>
   `${RECEIPT}\n\n### \u{1F6E1}\uFE0F Codex Security Review\n\nSecurity review completed. No security issues were found in this pull request.\n\n**Reviewed commit:** \`${sha.slice(0, 10)}\``;
 
-/** Comments in the order in which Codex last changed them. */
 const posted = (bodies: readonly string[], user: object = CODEX) =>
   bodies.map((body, index) => ({
     id: index + 1,
@@ -46,7 +45,6 @@ const LANES = ["code-review", "security-review"] as const;
 const LEGS = [{ leg: "primary", result: "failure", failureClass: "rate-limit" }];
 const TRUSTED = { expectedBotUserId: CODEX.id, expectedBotLogin: CODEX.login };
 
-/** What Codex's comments say about the lane, when its own agents stopped at a limit. */
 function read(lane: (typeof LANES)[number], comments: readonly CodexCommentInput[]) {
   const decision = evaluateCodexFallbackForStage({
     ...TRUSTED,

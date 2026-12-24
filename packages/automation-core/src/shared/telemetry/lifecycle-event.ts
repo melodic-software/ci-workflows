@@ -1,7 +1,3 @@
-/**
- * Canonical `lifecycle-event.v1.jsonl` event builders and append-only JSONL writers.
- */
-
 import {
   BoundaryParseError,
   type ChangeRef,
@@ -34,7 +30,6 @@ export interface BuildLifecycleEventInput {
   readonly dispatchMetadata?: Readonly<Record<string, unknown>> | undefined;
 }
 
-/** Builds a validated, immutable `lifecycle-event.v1.jsonl` event matching `schemas/v1/lifecycle-event.schema.json`. */
 export function buildLifecycleEvent(input: BuildLifecycleEventInput): LifecycleEvent {
   if (!isValidTraceparent(input.traceparent)) {
     throw new BoundaryParseError(
@@ -70,12 +65,10 @@ export function buildLifecycleEvent(input: BuildLifecycleEventInput): LifecycleE
   });
 }
 
-/** Formats a `LifecycleEvent` as a single canonical NDJSON line. */
 export function formatLifecycleEventJsonl(event: LifecycleEvent): string {
   return `${JSON.stringify(event)}\n`;
 }
 
-/** Appends a `LifecycleEvent` to `lifecycle-event.v1.jsonl`. */
 export async function appendLifecycleEventJsonl(
   filePath: string,
   event: LifecycleEvent,

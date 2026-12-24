@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-/**
- * Generates a deterministic Markdown capability map and JSON inventory from
- * `packages/automation-core/src/capabilities/` prompt manifests.
- */
 
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -49,9 +45,6 @@ function toPosixRelative(repoRoot: string, targetPath: string): string {
   return path.relative(repoRoot, targetPath).split(path.sep).join("/");
 }
 
-/**
- * Collect prompt manifest metadata and build deterministic Markdown + JSON outputs.
- */
 export function buildCapabilityMap({
   repoRoot,
   capabilitiesDir = path.join(repoRoot, "packages", "automation-core", "src", "capabilities"),

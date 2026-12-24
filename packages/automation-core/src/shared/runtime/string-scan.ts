@@ -1,9 +1,3 @@
-/**
- * Pure linear-time (`O(n)`) string trimming and delimited-block scanners.
- * Zero Node builtins, zero I/O.
- */
-
-/** Remove all trailing occurrences of single-code-unit `char` in O(n) time. */
 export function trimTrailingChar(text: string, char: string): string {
   let end = text.length;
   while (end > 0 && text[end - 1] === char) {
@@ -12,7 +6,6 @@ export function trimTrailingChar(text: string, char: string): string {
   return end === text.length ? text : text.slice(0, end);
 }
 
-/** Remove all leading and trailing occurrences of single-code-unit `char` in O(n) time. */
 export function trimChar(text: string, char: string): string {
   let start = 0;
   let end = text.length;
@@ -25,10 +18,6 @@ export function trimChar(text: string, char: string): string {
   return start === 0 && end === text.length ? text : text.slice(start, end);
 }
 
-/**
- * Strip or transform non-overlapping `open ... close` blocks in O(n) time.
- * Unclosed `open` markers are left untouched (matching non-greedy `open[\s\S]*?close`).
- */
 export function replaceDelimitedBlocks(
   text: string,
   open: string,
@@ -56,7 +45,6 @@ export function replaceDelimitedBlocks(
   return out;
 }
 
-/** Extract all non-overlapping `open ... close` inner substrings in O(n) time. */
 export function extractDelimitedBlocks(
   text: string,
   open: string,
@@ -76,10 +64,6 @@ export function extractDelimitedBlocks(
   return blocks;
 }
 
-/**
- * Extract the trimmed text of an ATX Markdown heading (`#`..`######` followed
- * by horizontal whitespace) in O(n) time.
- */
 export function extractMarkdownHeading(
   line: string,
   minHashes: number,

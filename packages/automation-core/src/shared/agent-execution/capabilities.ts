@@ -1,8 +1,3 @@
-/**
- * Canonical 6-capability tool vocabulary (`read|search|edit|write|shell|web`) and
- * its Claude Code tool mapping plus side-effect admission guards.
- */
-
 import {
   type AgentInvocation,
   type AllowedEffect,
@@ -25,7 +20,6 @@ const TOOL_MAP: Readonly<Record<CanonicalCapability, readonly string[]>> = Objec
 const CANONICAL_SET = new Set<string>(CANONICAL_CAPABILITIES);
 const MUTATING_CAPABILITIES = new Set<string>(["edit", "write"]);
 
-/** Translates canonical capability names (`read`, `search`, ...) or concrete tool names into Claude Code tools. */
 export function resolveToolsForHarness(requestedTools: readonly string[]): readonly string[] {
   const resolved = new Set<string>();
   for (const tool of requestedTools) {
@@ -45,7 +39,6 @@ export function resolveToolsForHarness(requestedTools: readonly string[]): reado
   return Object.freeze([...resolved]);
 }
 
-/** Rejects bypass permission modes and enforces read-only effect bounds on tool selection. */
 export function assertAllowedEffectsMatched(
   invocation: AgentInvocation,
   allowedEffects: readonly AllowedEffect[],

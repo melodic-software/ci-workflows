@@ -107,10 +107,6 @@ function unavailable(advisoryMarkdown: string): TelemetryHotspotSummary {
   return { available: false, hotspots: [], advisoryMarkdown };
 }
 
-/**
- * Tolerantly parse an optional `telemetry-summary.v1.json` payload into
- * bounded advisory hotspot guidance, degrading cleanly when absent or invalid.
- */
 export function extractTelemetryHotspots(rawTelemetrySummary: unknown): TelemetryHotspotSummary {
   let parsed: unknown =
     typeof rawTelemetrySummary === "string" ? rawTelemetrySummary.trim() : rawTelemetrySummary;

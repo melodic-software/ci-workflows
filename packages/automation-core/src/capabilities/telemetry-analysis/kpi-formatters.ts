@@ -2,12 +2,10 @@ import { normalizeEmDashes } from "#shared/presentation/index.ts";
 
 import type { KpiRollupSummary } from "./kpi-metrics.ts";
 
-/** Serialize a computed KPI rollup as one NDJSON line cleanly without I/O. */
 export function formatKpiRollupNdjson(rollup: KpiRollupSummary): string {
   return `${JSON.stringify(rollup)}\n`;
 }
 
-/** Render a concise Markdown summary table for DORA, Rework, cost, and duration KPIs. */
 export function renderKpiRollupMarkdown(rollup: KpiRollupSummary): string {
   const lines = [
     "### Automation Telemetry Rollup",

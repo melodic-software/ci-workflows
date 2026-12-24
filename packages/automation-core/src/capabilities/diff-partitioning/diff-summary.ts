@@ -1,8 +1,3 @@
-/**
- * Pure partition packer, hunk piece expander, finalizer, and Tier-3 `--stat` summary builder.
- * Zero Node builtins, zero I/O.
- */
-
 import { BYTES_PER_KB } from "#shared/kernel/index.ts";
 import { truncateUtf8ToBytes, utf8ByteLength } from "#shared/runtime/index.ts";
 
@@ -49,7 +44,6 @@ interface CompletePartitions {
   readonly overflow: readonly ClassifiedDiffFile[];
 }
 
-/** Pack file-chunk pieces into partitions respecting byte & unique-file limits. */
 export function packPiecesIntoPartitions(pieces: readonly DiffPiece[]): readonly PackedPartition[] {
   const buckets: MutablePackedBucket[] = [];
   const tierOrder: Record<DiffRiskTier, number> = { A: 0, B: 1, C: 2 };
@@ -119,10 +113,6 @@ export function expandPieces(list: readonly ClassifiedDiffFile[]): readonly Diff
   return Object.freeze(out);
 }
 
-/**
- * Pack `groupFiles` into at most `maxSlots` partitions, moving any partially
- * cut multi-chunk file cleanly into `overflow`.
- */
 export function takeCompletePartitions(
   groupFiles: readonly ClassifiedDiffFile[],
   maxSlots: number,
@@ -134,7 +124,6 @@ export function takeCompletePartitions(
   );
 }
 
-/** `takeCompletePartitions` for a group whose pieces are already packed. */
 export function selectCompletePartitions(
   groupFiles: readonly ClassifiedDiffFile[],
   packed: readonly PackedPartition[],
@@ -212,7 +201,6 @@ function appendSampledHunks(
   });
 }
 
-/** Build a `--stat` + sampled-hunk summary partition (`<= PARTITION_MAX_BYTES`). */
 export function buildStatSampledText(files: readonly ClassifiedDiffFile[]): {
   readonly text: string;
   readonly sampledFiles: readonly string[];
@@ -246,7 +234,6 @@ export function statFileMeta(file: ClassifiedDiffFile): PartitionFileMeta {
   };
 }
 
-/** Finalize packed full-diff partitions; only Tier 2 manifests carry line ranges. */
 export function finalizePackedPartitions(
   packed: readonly PackedPartition[],
   shared: Pick<
@@ -275,7 +262,6 @@ export function finalizePackedPartitions(
   );
 }
 
-/** Format a finalized partition object and manifest payload. */
 export function finalizePartition({
   index,
   totalPartitions,

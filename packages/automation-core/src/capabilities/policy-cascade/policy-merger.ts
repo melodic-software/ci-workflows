@@ -1,10 +1,3 @@
-/**
- * Pure hierarchical policy cascade merger.
- * Composes base-branch org defaults -> repo policy (with owner-threat-model fallback)
- * -> touched-directory nested `REVIEW-POLICY.md` layers into one bounded Markdown
- * `policy-context.md` artifact. Zero Node builtins, zero I/O.
- */
-
 import { stripBiDiControlChars } from "#shared/presentation/index.ts";
 import { utf8ByteLength } from "#shared/runtime/index.ts";
 
@@ -95,11 +88,6 @@ function filterAndSortNestedPolicies(
   return Object.freeze([...deduped.values()].sort((a, b) => comparePathsByDepth(a.path, b.path)));
 }
 
-/**
- * Merge trusted base-branch policy documents in strict precedence order:
- * org defaults -> repo `docs/review/policy.md` (or `owner-threat-model.md` fallback)
- * -> nested `REVIEW-POLICY.md` files for touched directories only.
- */
 export function mergePolicyCascade(input: MergePolicyCascadeInput): MergedPolicyCascade {
   const maxTotalChars = Math.max(1024, Math.trunc(input.maxTotalChars ?? DEFAULT_MAX_TOTAL_CHARS));
   const sources: PolicyLayerSource[] = [];

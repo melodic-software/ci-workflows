@@ -1,9 +1,3 @@
-/**
- * Pure wait/poll state machine for Codex App fallback reviews when review legs
- * are disabled or quota-exhausted.
- * Zero Node builtins, zero I/O, zero hardcoded numeric GitHub user IDs.
- */
-
 import { CODEX_BOT_USER_ID, CODEX_BOT_USER_LOGIN, SHA_PATTERN } from "#shared/kernel/index.ts";
 
 import {
@@ -15,7 +9,6 @@ import {
 
 export const CODEX_CODE_REQUEST_MARKER_PREFIX = "<!-- automation-codex-code-request:";
 export const CODEX_SECURITY_REQUEST_MARKER_PREFIX = "<!-- automation-codex-security-request:";
-/** Account that the review workflow posts its Codex requests from. */
 export const CODEX_REQUEST_AUTHOR_LOGIN = "github-actions[bot]";
 export const DEFAULT_POLL_INTERVAL_MS = 15_000;
 export const DEFAULT_MAX_WAIT_MS = 240_000;
@@ -94,7 +87,6 @@ function hasPostedRequest(
   );
 }
 
-/** `requestedAfter` is set only when Codex's finished review is older than it. */
 interface WaitLane {
   readonly stage: CodexFallbackWaitStage;
   readonly needed: boolean;
@@ -160,10 +152,6 @@ function decidePendingWaitAction(params: {
   });
 }
 
-/**
- * Evaluate the next pure wait/request/done action while polling PR comments for
- * `chatgpt-codex-connector[bot]` review completion at `headSha`.
- */
 export function evaluateCodexFallbackWaitStep(
   params: EvaluateCodexFallbackWaitStepParams,
 ): CodexFallbackWaitDecision {

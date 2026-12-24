@@ -1,8 +1,3 @@
-/**
- * Step 6 middleware: parses scrubbed stream output and runs mandatory
- * Ajv JSON Schema validation (Draft 2020-12 and Draft-07) whenever `jsonSchema` is configured.
- */
-
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";

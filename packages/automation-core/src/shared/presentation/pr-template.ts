@@ -1,9 +1,5 @@
 import { parseMarkdownSections } from "./markdown-sections.ts";
-import {
-  MAX_PR_BRIEFING_LINES,
-  type PrBriefingInput,
-  renderPrBriefing,
-} from "./pr-briefing.ts";
+import { MAX_PR_BRIEFING_LINES, type PrBriefingInput, renderPrBriefing } from "./pr-briefing.ts";
 import {
   normalizeEmDashes,
   sanitizeInlineText,
@@ -18,16 +14,11 @@ const CLOSING_KEYWORD_PATTERN =
 const NEGATED_CLOSING_PATTERN =
   /\b(?:do\s+not|don't|does\s+not|doesn't|not|never|won't|will\s+not|cannot|can't)\s+(?:auto-?)?(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+|this\s+issue|issues?)/i;
 
-/** Detect negated closing phrases (for example a negated closing keyword before a numbered ticket). */
 export function containsNegatedClosingKeyword(body: string): boolean {
   const stripped = stripCodeFences(stripHtmlComments(body));
   return NEGATED_CLOSING_PATTERN.test(stripped);
 }
 
-/**
- * Extract positive GitHub issue closing references from PR prose outside comments,
- * code fences, and negated phrases on the same line.
- */
 export function extractClosingIssueNumbers(body: string): readonly string[] {
   const stripped = stripCodeFences(stripHtmlComments(body));
   const refs: string[] = [];
@@ -45,36 +36,23 @@ export function extractClosingIssueNumbers(body: string): readonly string[] {
   return [...new Set(refs)];
 }
 
-export function extractClosedIssueIds(
-  body: string,
-  repository = "",
-): readonly string[] {
+export function extractClosedIssueIds(body: string, repository = ""): readonly string[] {
   const local = repository.toLowerCase();
   return extractClosingIssueNumbers(body)
     .map((ref) => ref.split("#"))
-    .filter(
-      ([owner = ""]) =>
-        owner === "" || local === "" || owner.toLowerCase() === local,
-    )
+    .filter(([owner = ""]) => owner === "" || local === "" || owner.toLowerCase() === local)
     .map(([, number = ""]) => number);
 }
 
-/** Parse level-2 Markdown template sections (`## Heading`) while ignoring fenced blocks. */
-export function parsePrTemplateSections(
-  markdown: string,
-): ReadonlyMap<string, string> {
+export function parsePrTemplateSections(markdown: string): ReadonlyMap<string, string> {
   return parseMarkdownSections(markdown, 2);
 }
 
-/** Normalize an arbitrary PR body safely for mentions, em dashes, comments, and line cap. */
 export function normalizePrBody(
   body: string,
   options: { readonly maxLines?: number } = {},
 ): string {
-  const maxLines = Math.max(
-    1,
-    Math.trunc(options.maxLines ?? MAX_PR_BRIEFING_LINES),
-  );
+  const maxLines = Math.max(1, Math.trunc(options.maxLines ?? MAX_PR_BRIEFING_LINES));
   const sanitized = normalizeEmDashes(sanitizeMultilineText(body).trim());
   const lines = sanitized.split("\n");
   if (lines.length <= maxLines) {
@@ -112,10 +90,6 @@ function fillTemplateSection(
   return sanitizeMultilineText(templateBody);
 }
 
-/**
- * Populate a repository PR template when provided while honoring the concise
- * 40-line briefing contract, or render the canonical concise briefing directly.
- */
 export function resolvePrTemplateMarkdown(
   templateMarkdown: string | undefined,
   briefing: PrBriefingInput,

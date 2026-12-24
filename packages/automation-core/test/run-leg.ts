@@ -39,7 +39,6 @@ export function toolResult(
   };
 }
 
-/** The result event of a run that an API error ended, as the SDK types publish it. */
 export function apiError(result: string, status: number | null) {
   return {
     type: "result",
@@ -51,7 +50,6 @@ export function apiError(result: string, status: number | null) {
   };
 }
 
-/** Runs one leg through the real pipeline on a recorded event stream. */
 export async function runLeg(
   stage: string,
   events: readonly object[],

@@ -39,13 +39,6 @@ export interface UnblockMarkerLookup {
   readonly sha?: string;
 }
 
-/**
- * Locate the newest unblock round marker using canonical
- * `<!-- automation-unblock-pull-request -->` markers.
- * Only a marker whose `:v1` meta carries both `sha` and a positive integer
- * `attempt` counts; other markers, such as the rendered comment's card, are
- * skipped, and a comment with no counted marker falls through to older ones.
- */
 export function parseLatestUnblockMarker(commentBodies: readonly string[]): UnblockMarkerLookup {
   for (let index = commentBodies.length - 1; index >= 0; index -= 1) {
     const body = commentBodies[index] ?? "";
@@ -60,10 +53,6 @@ export function parseLatestUnblockMarker(commentBodies: readonly string[]): Unbl
   return { found: false, source: "none" };
 }
 
-/**
- * Pure 0-I/O unblock prompt builder (CQS-clean: constructs prompt text with D4
- * elided logs and zero disk mutation). Callers persist prompt artifacts separately.
- */
 export function buildUnblockPrompt(input: UnblockPromptInput): UnblockPromptArtifact {
   const maxBytes = Math.max(512, Math.trunc(input.maxBytes ?? DEFAULT_PROMPT_MAX_BYTES));
   const includedCheckNames: string[] = [];
@@ -107,7 +96,6 @@ export function buildUnblockPrompt(input: UnblockPromptInput): UnblockPromptArti
   };
 }
 
-/** Render a canonical `<!-- automation-unblock-pull-request -->` sticky status card. */
 export function renderUnblockStatusComment(input: {
   readonly prNumber: number;
   readonly sha: string;

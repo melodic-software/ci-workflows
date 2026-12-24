@@ -1,8 +1,3 @@
-/**
- * Pure git-diff parser (`--raw -z`, `--numstat -z`, unified diff splitter).
- * Zero Node builtins, zero I/O.
- */
-
 import { trimTrailingChar, truncateUtf8ToBytes, utf8ByteLength } from "#shared/runtime/index.ts";
 
 export { truncateUtf8ToBytes, utf8ByteLength };
@@ -77,7 +72,6 @@ function readNextRawRecord(
   };
 }
 
-/** Parse NUL-delimited `git diff --raw --no-abbrev -z` output. */
 export function parseGitDiffRaw(rawText: string): readonly GitRawEntry[] {
   if (!rawText) return Object.freeze([]);
   const tokens = rawText.split("\0");
@@ -122,7 +116,6 @@ function readNextNumstatRecord(
   };
 }
 
-/** Parse NUL-delimited `git diff --numstat -z` output. */
 export function parseGitDiffNumstat(numstatText: string): readonly GitNumstatEntry[] {
   if (!numstatText) return Object.freeze([]);
   const tokens = numstatText.split("\0");
@@ -186,7 +179,6 @@ function extractTargetPathFromDiffBlock(blockLines: readonly string[]): string {
   return quoted ? unquoteGitPath(`"${rawMatch}"`) : unquoteGitPath(rawMatch);
 }
 
-/** Split a unified `git diff` string into per-file patch text keyed by path. */
 export function splitUnifiedDiffByFile(diffText: string): ReadonlyMap<string, string> {
   const byFile = new Map<string, string>();
   if (!diffText) return byFile;

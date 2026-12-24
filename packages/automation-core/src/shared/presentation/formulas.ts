@@ -6,7 +6,6 @@ const FORMULA_COMMANDS = new Set(
 
 const CHARACTER_REFERENCE = /&(?!(?:lt|gt|amp);)(?:#|[a-z][a-z0-9]{0,30};)/iu;
 
-/** Whether a formula may hide text with a command that is not listed, a character reference or a comment. */
 const mayHideText = (formula: string): boolean => {
   const rest = formula.replace(
     /\\(?:([a-z]+)|\\(?!\*?[ \t\n]*\[)|[{}_%$&#|,;: ])/giu,
@@ -15,11 +14,6 @@ const mayHideText = (formula: string): boolean => {
   return /[\\%]/u.test(rest) || CHARACTER_REFERENCE.test(formula);
 };
 
-/**
- * GitHub's plain text has every formula between dollar signs, whatever its
- * Markdown was. Other text between dollar signs counts too: nothing in the
- * plain text tells it apart for certain.
- */
 export const hasHidingFormula = (shown: string): boolean =>
   shown.split("$$").slice(1, -1).some(mayHideText) ||
   shown

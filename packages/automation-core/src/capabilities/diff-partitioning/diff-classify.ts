@@ -1,8 +1,3 @@
-/**
- * Pure diff file classification, rename/copy/generated deduplication, and dynamic turn sizing.
- * Zero Node builtins, zero I/O.
- */
-
 import {
   type DeduplicatePatchCopiesOptions,
   deduplicateIdenticalPatchCopies,
@@ -76,7 +71,6 @@ function directoryGroupFor(filename: string): string {
   return `${parts[0]}/${parts[1]}`;
 }
 
-/** Classify one diff entry into risk tier (`A` | `B` | `C`) and review category. */
 export function classifyDiffFile(entry: DiffFileInput): DiffFileClassification {
   const filename = entry.filename;
   const status = String(entry.status ?? "M");
@@ -147,7 +141,6 @@ function fromStandaloneNumstat(ns: GitNumstatEntry): CombinedDiffFile {
   });
 }
 
-/** Combine and deduplicate `git diff --raw` and `git diff --numstat` records. */
 export function combineDiffNumstat(
   rawEntries: readonly GitRawEntry[],
   numstatEntries: readonly GitNumstatEntry[],
@@ -170,7 +163,6 @@ export function combineDiffNumstat(
   return Object.freeze([...combined.values()]);
 }
 
-/** Choose which paths need `git diff` patch extraction before partitioning. */
 export function selectPathsForPatchFetch(entries: readonly DiffFileInput[]): {
   readonly pathsToFetch: readonly string[];
   readonly preclassifiedTier3: boolean;

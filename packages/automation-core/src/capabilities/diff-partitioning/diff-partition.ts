@@ -1,9 +1,3 @@
-/**
- * Pure 3-tier adaptive PR diff partitioner (`full` / `partitioned` / `risk-prioritized`).
- * Enforces <=12 partitions, <=150 KB and <=25 files per partition, without partial fallback.
- * Zero Node builtins, zero I/O.
- */
-
 import { BYTES_PER_KB } from "#shared/kernel/index.ts";
 import { utf8ByteLength } from "#shared/runtime/index.ts";
 
@@ -235,7 +229,6 @@ function buildPlanResponse(params: {
   });
 }
 
-/** Build an adaptive 3-tier partition plan for a pull request diff. */
 export function partitionPrDiff({
   files,
   patchesByPath = new Map<string, string>(),

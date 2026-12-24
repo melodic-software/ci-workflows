@@ -1,9 +1,3 @@
-/**
- * Pure `--cut-lines`-style unified diff hunk splitter for PR review partitioning.
- * Guarantees no single file or hunk ever exceeds `maxBytes`.
- * Zero Node builtins, zero I/O.
- */
-
 import { truncateUtf8ToBytes, utf8ByteLength } from "#shared/runtime/index.ts";
 
 export interface PatchChunk {
@@ -213,7 +207,6 @@ function packHunksIntoBoundedPieces(
   return rawPieces;
 }
 
-/** Split a single file's unified diff patch into one or more pieces each `<= maxBytes`. */
 export function splitPatchIntoLineBoundedChunks(
   patchText: string,
   maxBytes: number,

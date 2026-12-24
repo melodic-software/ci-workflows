@@ -23,10 +23,6 @@ export interface DependabotClassificationResult {
   readonly touchedProtectedPaths: readonly string[];
 }
 
-/**
- * Deterministically classify a Dependabot pull request according to semver
- * bump, dev-vs-prod dependency type, reviewOnlyDependencies, and protected paths.
- */
 export function classifyDependabotPr(
   input: DependabotMetadataInput,
   policy: ResolvedAutomationConfig["dependabot"],

@@ -1,7 +1,3 @@
-/**
- * SSRF-guarded OTLP HTTP telemetry exporter with clean domain error reporting.
- */
-
 import dns from "node:dns";
 import { lookup as dnsLookup } from "node:dns/promises";
 import { request as httpRequest } from "node:http";
@@ -10,7 +6,7 @@ import { BlockList, isIP, type LookupFunction } from "node:net";
 
 const DEFAULT_EXPORT_TIMEOUT_MS = 5_000;
 const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
-/** Ports the Fetch standard refuses: https://fetch.spec.whatwg.org/#port-blocking */
+// Blocked ports: https://fetch.spec.whatwg.org/#port-blocking
 const BLOCKED_PORTS: ReadonlySet<number> = new Set([
   1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101, 102,
   103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179, 389, 427, 465,
@@ -18,7 +14,6 @@ const BLOCKED_PORTS: ReadonlySet<number> = new Set([
   995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668,
   6669, 6679, 6697, 10080,
 ]);
-/** Headers that belong to the connection, so a caller's value is not sent. */
 const CLIENT_OWNED_HEADERS = [
   "content-length",
   "expect",
@@ -154,7 +149,6 @@ function isBlockedHostname(bareHost: string, allowExplicitLoopback: boolean): bo
   return false;
 }
 
-/** Validates an OTLP endpoint URL against SSRF, metadata IP, and plain-HTTP rules. */
 export function validateOtlpEndpoint(
   rawEndpoint: string,
   options?: ValidateOtlpEndpointOptions,
@@ -194,7 +188,6 @@ interface ResolveOtlpEndpointOptions extends ValidateOtlpEndpointOptions {
 
 interface CheckedOtlpEndpoint {
   readonly url: URL;
-  /** Empty when the URL names an IP address, which needs no lookup. */
   readonly addresses: readonly OtlpLookupAddress[];
 }
 
@@ -247,7 +240,6 @@ async function resolveCheckedEndpoint(
   return { url: endpointUrl, addresses: records };
 }
 
-/** Validates an OTLP endpoint URL and verifies every DNS-resolved IP against SSRF blocklists. */
 export async function resolveAndValidateOtlpEndpoint(
   rawEndpoint: string,
   options?: ResolveOtlpEndpointOptions,
@@ -255,7 +247,6 @@ export async function resolveAndValidateOtlpEndpoint(
   return (await resolveCheckedEndpoint(rawEndpoint, options ?? {})).url;
 }
 
-/** Answers for the endpoint host with its checked addresses. Any other host, such as a proxy, resolves as usual. */
 function lookupChecked({ url, addresses }: CheckedOtlpEndpoint): LookupFunction {
   const endpointHost = normalizeHost(url.hostname);
   return (hostname, options, callback) => {
@@ -270,7 +261,6 @@ function lookupChecked({ url, addresses }: CheckedOtlpEndpoint): LookupFunction 
   };
 }
 
-/** Trims, joins and rejects header values the way `fetch` does. */
 function toRequestHeaders(headers: Readonly<Record<string, string>>): Record<string, string> {
   const normalized = new Headers(headers);
   for (const name of CLIENT_OWNED_HEADERS) {
@@ -282,7 +272,6 @@ function toRequestHeaders(headers: Readonly<Record<string, string>>): Record<str
   return Object.fromEntries(normalized);
 }
 
-/** Sends the request with `node:http`, because `fetch` cannot be given the address to connect to. */
 function sendToChecked(endpoint: CheckedOtlpEndpoint): OtlpFetchFn {
   const send = endpoint.url.protocol === "https:" ? httpsRequest : httpRequest;
   return async (url, { method, headers, body, signal }) => {
@@ -319,7 +308,6 @@ function sendToChecked(endpoint: CheckedOtlpEndpoint): OtlpFetchFn {
   };
 }
 
-/** Exports an OTLP telemetry payload over HTTP POST with strict endpoint validation, DNS guard, and no redirects. */
 export async function exportOtlpPayload(
   options: ExportOtlpOptions,
 ): Promise<{ readonly ok: boolean; readonly status: number }> {

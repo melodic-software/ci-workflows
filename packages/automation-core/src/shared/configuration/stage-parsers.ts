@@ -97,7 +97,6 @@ function parseStageProfile(
   };
 }
 
-/** Parse one `StageExecutionConfig` entry cleanly. */
 export function parseSingleExecutionStage(
   mapPath: string,
   stageId: string,
@@ -220,7 +219,6 @@ function mergePolicyFromExecution(
   };
 }
 
-/** Parse both `stages` (`StagePolicyEntry`) and stage execution overrides. */
 export function parseStageConfigurations(
   rawStages: unknown,
   rejections: Rejection[],

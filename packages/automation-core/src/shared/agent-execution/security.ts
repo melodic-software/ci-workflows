@@ -1,7 +1,3 @@
-/**
- * Path traversal guards, symlink escape checks, secret scrubbing, and isolated file writes.
- */
-
 import fs from "node:fs";
 import path from "node:path";
 
@@ -34,9 +30,6 @@ function resolveExistingAncestor(targetPath: string): {
   return { existingPath: cursor, remainder: parts };
 }
 
-/**
- * Ensures an output file path stays inside `baseDir` and never traverses a symlink escape.
- */
 export function assertSafeSyncOutPath(baseDir: string, candidatePath: string): string {
   const trimmed = candidatePath.trim();
   if (trimmed === "" || trimmed.includes("\0")) {
@@ -76,7 +69,6 @@ export function assertSafeSyncOutPath(baseDir: string, candidatePath: string): s
   return realFinal;
 }
 
-/** Guards harness-owned config keys so Stage overrides cannot overwrite security settings. */
 export function assertNoOwnedConfigKeys(
   config: Readonly<Record<string, unknown>>,
   ownedKeys: readonly string[],
@@ -108,7 +100,6 @@ function normalizeSecretsList(
   return collectSecretValues(credentialOrSecrets);
 }
 
-/** Checks whether text contains any resolved credential value or nested structured token. */
 export function holdsCredential(
   text: string,
   credentialOrSecrets: AgentCredential | readonly string[] | undefined,
@@ -125,7 +116,6 @@ export function holdsCredential(
   return false;
 }
 
-/** Replaces every secret substring (longest-first), then every token shape, with `[REDACTED]`. */
 export function scrubCredentials(
   text: string,
   credentialOrSecrets: AgentCredential | readonly string[] | undefined,
@@ -143,7 +133,6 @@ export function scrubCredentials(
   return redactSensitiveTokens(output);
 }
 
-/** Recursively scrubs secret substrings across nested JSON-compatible values. */
 export function scrubValueCredentials(
   value: unknown,
   credentialOrSecrets: AgentCredential | readonly string[] | undefined,
@@ -165,7 +154,6 @@ export function scrubValueCredentials(
   return value;
 }
 
-/** Atomically writes an isolated config or output file with restrictive mode (`0o600` default). */
 export function writeIsolatedOutputFile(
   baseDir: string,
   filePath: string,

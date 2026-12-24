@@ -1,8 +1,3 @@
-/**
- * Pure checks orchestration and `$GITHUB_STEP_SUMMARY` summary helpers for `run-checks`.
- * Zero filesystem, process, or network imports.
- */
-
 import { DEFAULT_CONFIG_PATH } from "#shared/configuration/index.ts";
 import { CHECK_SEVERITIES, type StageReport } from "#shared/kernel/index.ts";
 import { renderStageStepSummary } from "#shared/presentation/index.ts";
@@ -53,9 +48,6 @@ export interface ChecksOutcomeResult {
   readonly summaryMarkdown: string;
 }
 
-/**
- * Evaluate parallel check step outcomes fail-closed and return a `StageReport`.
- */
 export function evaluateChecksOutcome({
   configPath = DEFAULT_CONFIG_PATH,
   outcomes,

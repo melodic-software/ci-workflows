@@ -28,10 +28,6 @@ export interface SimplifyPlanResult {
   readonly totalSelectedDelta: number;
 }
 
-/**
- * Evaluate whether periodic code simplification is due according to the
- * configured `commit-count`, `merge-count`, `interval-hours`, or `pre-review` trigger.
- */
 export function evaluateSimplifyCadence(input: SimplifyCadenceInput): SimplifyCadenceDecision {
   if (input.policy.trigger === "pre-review") {
     const due = Boolean(input.preReviewRequested);
@@ -92,7 +88,6 @@ export function evaluateSimplifyCadence(input: SimplifyCadenceInput): SimplifyCa
   };
 }
 
-/** Rank and bound simplification candidate files deterministically by complexity & delta. */
 export function selectSimplifyTargets(
   candidates: readonly SimplifyCandidateFile[],
   maxFiles = 10,

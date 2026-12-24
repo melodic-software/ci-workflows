@@ -61,17 +61,14 @@ function matchesActor(
   return actor.login?.trim().toLowerCase() === expectedLogin.toLowerCase();
 }
 
-/** Identify whether an actor corresponds to the Codex review bot account. */
 export function isCodexBotActor(actor: ActorIdentityHint): boolean {
   return matchesActor(actor, CODEX_BOT_USER_LOGIN, CODEX_BOT_USER_ID);
 }
 
-/** Identify whether an actor corresponds to the Dependabot account. */
 export function isDependabotActor(actor: ActorIdentityHint): boolean {
   return matchesActor(actor, DEPENDABOT_USER_LOGIN, DEPENDABOT_USER_ID);
 }
 
-/** Identify whether an actor corresponds to GitHub's web-flow commit signing bot. */
 export function isWebFlowBotActor(actor: ActorIdentityHint): boolean {
   return matchesActor(actor, WEB_FLOW_USER_LOGIN, WEB_FLOW_USER_ID);
 }
@@ -137,7 +134,6 @@ export function isTrustedAutomationBotComment(
   return isTrustedAutomationBotLogin(actor.login, options.extraBaseLogins);
 }
 
-/** Check whether a login belongs to any known GitHub automation bot account. */
 export function isKnownBotAccount(login: string): boolean {
   const normalized = login.trim().toLowerCase();
   if (normalized.length === 0) {

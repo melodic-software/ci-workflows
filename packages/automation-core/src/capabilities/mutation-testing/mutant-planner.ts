@@ -65,10 +65,6 @@ const DEFAULT_MAX_MUTANTS = 30;
 const DEFAULT_MAX_PER_PARTITION = 10;
 const DEFAULT_TIMEOUT_MS = 120_000;
 
-/**
- * Resolve mutation commands, path filters, and partition budgets from
- * `stages.mutationTesting` -> `checks.mutationTesting` -> `checks.mutation`.
- */
 export function resolveEffectiveMutationSettings(
   config: ResolvedAutomationConfig,
 ): EffectiveMutationSettings {
@@ -113,7 +109,6 @@ function hasUnsafePathSegments(filePath: string): boolean {
   return filePath.split("/").some((segment) => segment === "..");
 }
 
-/** Check include globs and exclusions for a candidate source path. */
 export function isPathEligibleForMutation(
   rawPath: string,
   settings: EffectiveMutationSettings,
@@ -136,7 +131,6 @@ function lineNumberAtOffset(content: string, offset: number): number {
   return line;
 }
 
-/** Validate safety, scope, and unique line-anchored patch replacement for one mutant. */
 export function validateMutantCandidate(
   candidate: MutantCandidate,
   context: MutantValidationContext,
@@ -200,7 +194,6 @@ export function validateMutantCandidate(
   return { valid: true };
 }
 
-/** Apply a previously validated mutant patch purely in memory. */
 export function applyValidatedMutantEdit(
   fileContent: string,
   candidate: MutantCandidate,
@@ -224,7 +217,6 @@ export function applyValidatedMutantEdit(
   return { applied: true, content: mutated };
 }
 
-/** Partition bounded mutants by matching `partitionRules` and `maxMutantsPerPartition`. */
 export function partitionMutantCandidates(
   candidates: readonly MutantCandidate[],
   settings: EffectiveMutationSettings,
@@ -281,7 +273,6 @@ export function partitionMutantCandidates(
   return partitions;
 }
 
-/** First string among the given keys, so agent output may use either naming style. */
 export function firstString(
   record: Readonly<Record<string, unknown>>,
   ...keys: readonly string[]
@@ -289,7 +280,6 @@ export function firstString(
   return keys.map((key) => record[key]).find((value) => typeof value === "string");
 }
 
-/** Normalize raw JSON mutants from `mutation-test.schema.json`. */
 export function normalizeRawMutantCandidates(raw: unknown): {
   readonly mutants: readonly MutantCandidate[];
   readonly harnessProblems: readonly string[];

@@ -1,8 +1,3 @@
-/**
- * Pure-TS parsers normalizing CLI output for `ty`, `hadolint`, `yamllint`, and `tombi`
- * into the uniform static-analysis finding shape. Zero filesystem, process, or network imports.
- */
-
 import {
   collectLineFindings,
   normalizeFindingPath,
@@ -41,9 +36,6 @@ function toGolangciFinding(issue: unknown, rootDir: string): StaticAnalysisFindi
   });
 }
 
-/**
- * Parse `golangci-lint run --show-stats=false --output.json.path stdout` JSON output.
- */
 export function parseGolangciJsonFindings(
   jsonText: string,
   rootDir = "",
@@ -97,9 +89,6 @@ function parseTyConciseLine(trimmed: string): ParsedLineFinding | null {
   };
 }
 
-/**
- * Parse `ty check --output-format concise` lines (`path:line:col: error[code] msg`).
- */
 export function parseTyConciseFindings(
   text: string,
   rootDir = "",
@@ -112,9 +101,6 @@ export function parseTyConciseFindings(
   });
 }
 
-/**
- * Parse `hadolint -f json` array output into normalized findings.
- */
 export function parseHadolintJsonFindings(
   jsonText: string,
   rootDir = "",
@@ -174,9 +160,6 @@ function extractTombiTitleCode(rawLine: string): string | undefined {
   return code.length > 0 ? code : undefined;
 }
 
-/**
- * Parse `yamllint -f parsable` lines (`path:line:col: [level] msg (rule)`).
- */
 export function parseYamllintParsableFindings(
   text: string,
   rootDir = "",
@@ -202,9 +185,6 @@ function parseTombiGithubLine(trimmed: string): ParsedLineFinding | null {
   };
 }
 
-/**
- * Parse `tombi lint --diagnostics-format github` workflow command lines.
- */
 export function parseTombiGithubFindings(
   text: string,
   rootDir = "",

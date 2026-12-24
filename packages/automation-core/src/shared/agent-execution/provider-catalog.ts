@@ -1,7 +1,3 @@
-/**
- * Provider metadata and credential binding helpers.
- */
-
 import {
   type AgentCredential,
   type AuthMode,
@@ -30,7 +26,6 @@ const ANTHROPIC: ProviderMetadata = Object.freeze({
   meteredEnvVar: "ANTHROPIC_API_KEY",
 });
 
-/** Looks up metadata for a canonical provider ID or harness alias. */
 export function getProviderMetadata(providerOrHarness: string): ProviderMetadata {
   switch (providerOrHarness.trim().toLowerCase()) {
     case "anthropic":
@@ -52,7 +47,6 @@ export interface ProviderCredentialBinding {
   readonly secretName: string;
 }
 
-/** Resolves the environment variable and secret name binding for a provider and auth mode. */
 export function resolveProviderCredentialBinding(params: {
   readonly provider: string;
   readonly authMode?: AuthMode | undefined;
@@ -71,7 +65,6 @@ export function resolveProviderCredentialBinding(params: {
   });
 }
 
-/** Resolves the runtime credential value for a runner from environment or secret broker. */
 export async function resolveRunnerCredentialValue(params: {
   readonly provider: string;
   readonly authMode?: AuthMode | undefined;

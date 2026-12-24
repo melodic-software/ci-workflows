@@ -76,7 +76,6 @@ function parsePartitionRules(
   return rules;
 }
 
-/** Parse mutation check or stage configuration properties. */
 export function parseMutationTestingConfig(
   raw: unknown,
   pathPrefix: string,
@@ -125,7 +124,6 @@ export function parseMutationTestingConfig(
   };
 }
 
-/** Parse optional architecture-scanning stage configuration properties. */
 export function parseArchitectureStageConfig(
   raw: Readonly<Record<string, unknown>>,
   pathPrefix: string,
@@ -203,7 +201,6 @@ function parseIncrementalFollowUpMode(
   return fallback;
 }
 
-/** Parse optional incremental PR review stage configuration properties. */
 export function parseStageIncrementalConfig(
   raw: unknown,
   pathPrefix: string,
@@ -269,7 +266,6 @@ const STAGE_POLICY_FIELDS = [
   "sealPublicKey",
 ] as const satisfies readonly (keyof StageExecutionConfig & keyof StagePolicyEntry)[];
 
-/** Merge optional extension fields from `StageExecutionConfig` onto `StagePolicyEntry`. */
 export function pickStageExtensionPolicyFields(
   execConfig: StageExecutionConfig,
   prevPolicy: StagePolicyEntry,

@@ -1,8 +1,3 @@
-/**
- * Pure Result constructors and domain boundary error classes.
- * Zero Node builtins, zero I/O, 100% erasable TypeScript.
- */
-
 import { FAILURE_CLASSES, type FailureClass } from "./domain-values.ts";
 import type { FailureDetail } from "./types.ts";
 

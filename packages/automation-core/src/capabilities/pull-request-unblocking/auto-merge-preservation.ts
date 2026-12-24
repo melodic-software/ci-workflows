@@ -1,9 +1,3 @@
-/**
- * Pure pull-request auto-merge state snapshotting, re-arm planning, and
- * fault-tolerant post-push re-arm execution over an injected GraphQL port.
- * Zero Node builtins, zero direct I/O.
- */
-
 import { isPlainObject, type PullRequestMergeMethod, SHA_PATTERN } from "#shared/kernel/index.ts";
 
 export interface PrAutoMergeState {
@@ -68,10 +62,6 @@ export interface ExecuteAutoMergeRearmInput {
   readonly port: AutoMergeRearmPort;
 }
 
-/**
- * Normalize a raw GitHub `PullRequestMergeMethod` enum string (`SQUASH`,
- * `MERGE`, `REBASE`), returning `undefined` for empty or unsupported values.
- */
 export function normalizePullRequestMergeMethod(raw: unknown): PullRequestMergeMethod | undefined {
   if (typeof raw !== "string") {
     return undefined;
@@ -93,12 +83,6 @@ function readPullRequestId(raw: Readonly<Record<string, unknown>>): string {
   return "";
 }
 
-/**
- * Snapshot merge-queue membership and auto-merge configuration from either a
- * GraphQL `pullRequest` object (`id`, `isInMergeQueue`, `autoMergeRequest`)
- * or a normalized unblock evaluation payload (`prNodeId`, `isInMergeQueue`,
- * `autoMergeRequest`).
- */
 export function snapshotPrAutoMergeState(raw: unknown): PrAutoMergeState {
   if (!isPlainObject(raw)) {
     return {
@@ -129,11 +113,6 @@ export function snapshotPrAutoMergeState(raw: unknown): PrAutoMergeState {
   };
 }
 
-/**
- * Decide whether `enablePullRequestAutoMerge` should be re-armed after a
- * successful unblock push, preserving the exact prior `mergeMethod` and
- * binding to the newly pushed 40-hex head commit OID.
- */
 export function planAutoMergeRearm(input: PlanAutoMergeRearmInput): AutoMergeRearmPlan {
   if (input.state.isInMergeQueue) {
     return {
@@ -176,11 +155,6 @@ export function planAutoMergeRearm(input: PlanAutoMergeRearmInput): AutoMergeRea
   };
 }
 
-/**
- * Execute post-push auto-merge re-arm through the injected GraphQL port.
- * Never throws: re-arm failures are captured as structured warnings so a
- * successfully pushed remediation commit is never discarded or failed.
- */
 export async function rearmAutoMergeAfterPush(
   input: ExecuteAutoMergeRearmInput,
 ): Promise<AutoMergeRearmResult> {

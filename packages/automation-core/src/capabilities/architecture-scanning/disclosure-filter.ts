@@ -188,10 +188,6 @@ function inspectProposalDisclosure(
   return undefined;
 }
 
-/**
- * Deterministically strip security-sensitive disclosures from architecture
- * scan proposals and gaps so vulnerabilities never leak into public issues.
- */
 export function dropSecurityDisclosures(
   input: SecurityDisclosureFilterInput,
 ): SecurityDisclosureFilterResult {
@@ -257,9 +253,6 @@ export function dropSecurityDisclosures(
   };
 }
 
-/**
- * Build the private X25519 envelope plaintext payload for dropped disclosures.
- */
 export function buildSealedDisclosuresPayload(
   disclosures: readonly SecurityDisclosureRecord[],
   metadata: {
@@ -294,9 +287,6 @@ const VALID_CATEGORIES = new Set<ArchitectureProposalCategory>([
   "security",
 ]);
 
-/**
- * Normalize parsed `architecture-scan.schema.json` output into typed candidates and gaps.
- */
 export function normalizeArchitectureScanOutput(
   raw: unknown,
   partition?: string,

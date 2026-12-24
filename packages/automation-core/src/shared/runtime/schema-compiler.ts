@@ -1,9 +1,3 @@
-/**
- * Ajv 2020-12 schema loader that automatically registers sibling `*.schema.json`
- * files so relative `$ref` pointers (such as `./ratchet-overrides.schema.json`)
- * resolve identically in Node/Ajv and `check-jsonschema`.
- */
-
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -53,10 +47,6 @@ function createAjv2020Instance(): AjvInstance {
   return ajv;
 }
 
-/**
- * Compile a JSON Schema 2020-12 file from disk with all sibling `*.schema.json`
- * documents registered for relative `$ref` resolution.
- */
 export function compileSchemaFromFile(schemaPath: string): JsonSchemaValidator {
   const absPath = path.resolve(schemaPath);
   const schemaDir = path.dirname(absPath);

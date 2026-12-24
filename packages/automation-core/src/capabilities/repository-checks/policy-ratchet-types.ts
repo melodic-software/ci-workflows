@@ -1,7 +1,3 @@
-/**
- * Type contracts for the policy-ratchet findings the standards engine returns.
- */
-
 export interface DiffMutationFinding {
   readonly rule: "diff-surviving-mutants";
   readonly severity: "warning";

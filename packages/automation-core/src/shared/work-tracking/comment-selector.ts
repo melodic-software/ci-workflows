@@ -29,11 +29,6 @@ export interface StickyCommentLookup {
   readonly marker: StickyMarkerMatch;
 }
 
-/**
- * Select and sanitize trusted comments from a work item within bounded
- * count and character budgets, dropping untrusted comments to prevent
- * prompt injection.
- */
 export function selectWorkItemComments(
   comments: readonly WorkItemComment[],
   options: CommentSelectionOptions = {},
@@ -73,10 +68,6 @@ export function selectWorkItemComments(
   return selected;
 }
 
-/**
- * Locate the newest trusted sticky status comment for a capability using
- * canonical `<!-- automation-<capability> -->` markers.
- */
 export function findLatestStickyWorkComment(
   comments: readonly WorkItemComment[],
   capability: string,
@@ -97,7 +88,6 @@ export function findLatestStickyWorkComment(
   return undefined;
 }
 
-/** Find the newest trusted triage sticky comment (`work-triage`) whose first line is its marker. */
 export function findTrustedTriageComment(
   comments: readonly WorkItemComment[],
 ): StickyCommentLookup | undefined {

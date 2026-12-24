@@ -10,7 +10,6 @@ export interface GraphqlMutationSpec<TVariables> {
   readonly variables: TVariables;
 }
 
-/** Build a typed GraphQL mutation payload to enable native GitHub PR auto-merge. */
 export function buildEnableAutoMergeMutationSpec(
   pullRequestId: string,
   mergeMethod: PullRequestMergeMethod = "SQUASH",
@@ -24,7 +23,6 @@ export function buildEnableAutoMergeMutationSpec(
   };
 }
 
-/** Build a typed GraphQL mutation payload to resolve one outdated bot review thread. */
 export function buildResolveThreadMutationSpec(
   threadId: string,
 ): GraphqlMutationSpec<{ readonly threadId: string }> {

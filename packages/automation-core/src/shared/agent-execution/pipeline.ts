@@ -1,10 +1,3 @@
-/**
- * Zone 3 7-step agent execution pipeline composing:
- * withTranscriptSealing -> withOtelTelemetry -> withCanonicalOutcomeWriter -> withTraceContext ->
- * withWorkspacePatchValidator -> withStructuredOutputValidator -> withSecretScrub
- * wrapping clean `ExecutionTransport`.
- */
-
 import fs from "node:fs";
 
 import type {
@@ -139,7 +132,6 @@ function composeMiddlewares(
   };
 }
 
-/** Creates an isolated, Zone 2 + Zone 3 7-middleware agent execution pipeline runner. */
 export function createExecutionPipeline(defaults?: {
   readonly processExecutor?: ProcessExecutor | undefined;
   readonly transport?: ExecutionTransport | undefined;

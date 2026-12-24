@@ -1,8 +1,3 @@
-/**
- * Render policy-ratchet findings as a `StageReport` and step summary. The
- * engine that finds them is read from `melodic-software/standards` at run time.
- */
-
 import type { StageReport } from "#shared/kernel/index.ts";
 import { renderStageStepSummary } from "#shared/presentation/index.ts";
 
@@ -49,7 +44,6 @@ function buildPolicyRatchetsReport(params: {
   });
 }
 
-/** Build the stage report and step summary for already-classified findings. */
 export function summarizePolicyRatchets(params: Parameters<typeof buildPolicyRatchetsReport>[0]): {
   readonly report: StageReport;
   readonly summaryMarkdown: string;

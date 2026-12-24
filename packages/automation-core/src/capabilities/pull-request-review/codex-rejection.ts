@@ -8,10 +8,6 @@ const REJECTION_CATEGORIES = Object.freeze([
   ["stage state is null", "it has no result for this review"],
 ] as const);
 
-/**
- * Say in a few words why an existing Codex result did not stand in for a lane.
- * Empty when Codex left no result at all.
- */
 export function describeCodexRejection(
   decision: Pick<CodexFallbackStageDecision, "satisfied" | "commentId" | "reason">,
 ): string {

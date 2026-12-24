@@ -1,8 +1,3 @@
-/**
- * Direct Decorator/Pipeline runner for vertical-sliced StageHandlers.
- * Executes handlers directly without mediator indirection and enforces soundness invariants.
- */
-
 import {
   err,
   type Result,
@@ -14,10 +9,6 @@ import {
 
 import { assertSoundStageReport } from "./soundness-guards.ts";
 
-/**
- * Execute a StageHandler wrapped in an ordered middleware chain.
- * Runs the self-checking soundness invariant on every successful StageReport.
- */
 export async function runPipeline({
   handler,
   middlewares = [],

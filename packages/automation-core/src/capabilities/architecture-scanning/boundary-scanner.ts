@@ -86,11 +86,6 @@ function collectEdgeViolations(
   }
 }
 
-/**
- * Purely evaluate architecture boundary rules (slice isolation, zero deep parent
- * traversals, zero legacy workspace package links, and `< 400 LOC` ceiling) over
- * extracted edges and line counts.
- */
 export function evaluateArchitectureBoundaries(
   input: ArchitectureScanInput,
 ): ArchitectureScanResult {

@@ -1,10 +1,3 @@
-/**
- * Pure mode-aware routing for semantic merge-risk classifier outcomes inside
- * `pull-request-review` verdict reduction. Uses `#shared/kernel` contracts only
- * so `pull-request-review` stays decoupled from sibling capabilities.
- * Zero Node builtins, zero I/O.
- */
-
 import type { SemanticClassifierOutcome } from "#shared/kernel/index.ts";
 
 import type { ReviewFindingRecord } from "./verdict-types.ts";

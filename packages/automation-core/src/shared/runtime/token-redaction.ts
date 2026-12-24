@@ -1,28 +1,15 @@
-/**
- * Replace token-shaped text before it reaches a log excerpt, an artifact or a comment.
- */
-
 import { type TextView, viewsOfDecodedText, viewWithoutInvisibleChars } from "./text-view.ts";
 
-/** A word boundary, or the end of a JSON escape such as `\n` inside serialized text. */
 const START = String.raw`(?:(?<=\\(?:[nrtbf]|u[0-9A-Fa-f]{4}))|\b)`;
 
-/** Like START, but never inside a run of base64url characters, so a long run is scanned once. */
 const RUN_START = String.raw`(?:(?<=\\(?:[nrtbf]|u[0-9A-Fa-f]{4}))|(?<![A-Za-z0-9_-]))`;
 
-/** `x-access-token:` and the whitespace or JSON escapes that may follow it. */
 export const X_ACCESS_TOKEN_PREFIX = String.raw`x-access-token:(?:\s|\\{1,4}(?:[bfnrt]|u00[01][0-9A-Fa-f]))*`;
 
-/** A slash, plain or escaped as in serialized JSON. */
 const SLASH = String.raw`(?:\\{0,4}\/)`;
 
-/**
- * `host:port` before a path, query or fragment, as opposed to `user:password`. Only
- * `localhost` and dotted names count as hosts, so `name:80/a@b` loses its port and path.
- */
 const HOST_PORT = String.raw`(?:localhost|[^\s/?#:@"'\\.]*\.[^\s/?#:@"'\\]*):\d{1,5}(?:${SLASH}|#|\?[^\s/=@"\\]*=)`;
 
-/** The `@` before a host. A digest such as `@sha256:0123ab` is not one; a port has at most 5 digits. */
 const AT_HOST = String.raw`(?=@(?!sha\d+:[0-9A-Fa-f]{6}))`;
 
 const MASK = "\uFFFF";
@@ -198,18 +185,10 @@ function redact(text: string, rules: readonly RegExp[]): string {
   return replaceHidden(source, hidden);
 }
 
-/**
- * Every rule reads the text as given and without its invisible characters, and overlapping
- * matches become one `[REDACTED]`. The ordered rules also run one after the other, because
- * a URL can hold a hidden token. Text with decoded JSON escapes only extends a match that
- * it overlaps. A label at the end of a match stays readable, because its value
- * can follow on the next line.
- */
 export function redactSensitiveTokens(text: string): string {
   return redact(text, TOKEN_RULES);
 }
 
-/** Also redacts `sk-` and `AIza` values below the length limits of `redactSensitiveTokens`. */
 export function redactShortAndSensitiveTokens(text: string): string {
   return redact(text, [...TOKEN_RULES, SHORT_TOKEN]);
 }

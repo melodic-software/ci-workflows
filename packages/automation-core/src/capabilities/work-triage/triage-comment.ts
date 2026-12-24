@@ -21,7 +21,6 @@ export interface TriageCommentInput {
   readonly links?: readonly StickyCardLink[];
 }
 
-/** Render a canonical `<!-- automation-work-triage -->` sticky status card. */
 export function renderTriageComment(input: TriageCommentInput): string {
   const stickyOutcome =
     input.outcome === "ready" || input.outcome === "already-fixed"

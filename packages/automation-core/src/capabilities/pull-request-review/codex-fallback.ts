@@ -1,9 +1,3 @@
-/**
- * Pure fail-closed Codex App fallback evaluator for disabled or rate-limited
- * / credit-stopped provider legs.
- * Zero Node builtins, zero I/O, zero hardcoded numeric GitHub user IDs.
- */
-
 import { SHA_PATTERN } from "#shared/kernel/index.ts";
 
 import {
@@ -138,11 +132,6 @@ function checkFailedLegsEligibility(
   return eligible(unique.join("+"), `Claude hit ${unique.join("/")}`);
 }
 
-/**
- * Determine whether missing Claude partition verdicts are strictly eligible for Codex fallback:
- * ONLY when Claude review was disabled by switch or every missing partition
- * failed strictly due to `rate-limit` or `credit-stop`.
- */
 export function evaluateCodexFallbackEligibility(
   params: Pick<
     EvaluateCodexFallbackParams,
@@ -204,7 +193,6 @@ export function evaluateCodexFallbackEligibility(
   );
 }
 
-/** True when the Codex review that stood in for a lane never reported a finding. */
 export function codexReviewFoundNothing(
   lane: "code-review" | "security-review",
   codexFallback: CodexFallbackInput | undefined,
@@ -292,10 +280,6 @@ function rejectReviewState(
     : undefined;
 }
 
-/**
- * Evaluate whether trusted Codex App review comments satisfy a missing review stage
- * at exact `headSha` with `status === "completed"` and `has_unresolved_findings === false`.
- */
 export function evaluateCodexFallbackForStage(
   params: EvaluateCodexFallbackParams,
 ): CodexFallbackStageDecision {

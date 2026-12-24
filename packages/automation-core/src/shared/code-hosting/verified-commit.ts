@@ -1,9 +1,3 @@
-/**
- * Pure-TS diff parser, path-policy validator, and GraphQL `createCommitOnBranch`
- * payload builder for GitHub-verified signed automation commits.
- * Zero Node builtins, zero filesystem or network I/O.
- */
-
 export const SYMLINK_MODE = "120000";
 export const GITLINK_MODE = "160000";
 export const EXECUTABLE_MODE = "100755";
@@ -15,7 +9,6 @@ export const RESTRICTED_EXACT_PATHS: ReadonlySet<string> = Object.freeze(
   new Set([".gitmodules", "automation.json", "lefthook.yml", ".lefthook.yml"]),
 );
 
-/** The publisher refuses a patch that touches this file, or anything under this folder. */
 export function isRestrictedPath(path: string): boolean {
   const normalized = path.replaceAll("\\", "/").replace(/^\.\//u, "");
   return (
@@ -91,10 +84,6 @@ export interface CreateCommitOnBranchVariables {
   };
 }
 
-/**
- * Parse `git diff --cached --raw -z --no-renames` output into structured staged entries.
- * Each record has the form `:<oldMode> <newMode> <oldOid> <newOid> <status>\0<path>\0`.
- */
 export function parseGitRawCachedDiff(rawOutput: string): readonly StagedDiffEntry[] {
   const parts = String(rawOutput || "").split("\0");
   const entries: StagedDiffEntry[] = [];
@@ -129,10 +118,6 @@ function isBlockedEntryPath(filePath: string, enforceRestricted: boolean): boole
   return unsafePath || restrictedPath;
 }
 
-/**
- * Validate staged entries against symlink (`120000`), gitlink (`160000`), traversal,
- * and restricted CI/config path policy.
- */
 export function validateStagedEntries(
   entries: readonly StagedDiffEntry[],
   options: StageValidationOptions = {},
@@ -191,7 +176,6 @@ export function validateStagedEntries(
   });
 }
 
-/** Build GraphQL variables for `createCommitOnBranch`. */
 export function buildCreateCommitOnBranchVariables(
   params: CreateCommitOnBranchParams,
 ): CreateCommitOnBranchVariables {
@@ -218,7 +202,6 @@ export function buildCreateCommitOnBranchVariables(
   });
 }
 
-/** Detect GitHub GraphQL / REST optimistic-concurrency head-OID mismatch errors. */
 export function isExpectedHeadMismatchError(message: string): boolean {
   const text = String(message || "");
   return /Expected branch to point to|expectedHeadOid|Update is not a fast forward/iu.test(text);

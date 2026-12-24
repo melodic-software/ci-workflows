@@ -58,7 +58,6 @@ export function readStringMap(
   return map;
 }
 
-/** Parse the `secrets` architectural seam section. */
 export function parseSecretsSeam(
   raw: unknown,
   rejections: Rejection[],
@@ -120,7 +119,6 @@ export function parseSecretsSeam(
   };
 }
 
-/** Parse the `workTracking` architectural seam section. */
 export function parseWorkTrackingSeam(
   raw: unknown,
   rejections: Rejection[],
@@ -158,7 +156,6 @@ export function parseWorkTrackingSeam(
   };
 }
 
-/** Parse the `compute` architectural seam section. */
 export function parseComputeSeam(
   raw: unknown,
   rejections: Rejection[],
@@ -192,7 +189,6 @@ export function parseComputeSeam(
   };
 }
 
-/** Parse the `dependabot` policy section cleanly. */
 export function parseDependabotSection(
   raw: unknown,
   rejections: Rejection[],

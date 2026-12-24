@@ -1,7 +1,3 @@
-/**
- * Zone 3 middleware execution context and onion pipeline types.
- */
-
 import type {
   AgentExecutionResult,
   AgentInvocation,

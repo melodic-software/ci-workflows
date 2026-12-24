@@ -1,8 +1,3 @@
-/**
- * Pure TypeScript contracts for `red-main-recovery`.
- * Zero Node builtins, zero I/O. Every exported interface declares readonly properties.
- */
-
 export type RedMainRemedy = "rollback" | "fail-forward";
 export type CommitCheckStatus = "green" | "red" | "red-unconfirmed" | "untested";
 export type RecoveryDecisionKind = "auto-revert" | "fix-forward" | "escalate-human";
@@ -64,7 +59,6 @@ export interface RecoveryDecisionInput {
   readonly alreadyDecided: boolean;
   readonly platformFaultReason?: string | undefined;
   readonly revertAppliesCleanly: boolean | null;
-  /** Whether the caller can get a token that may push the revert branch. */
   readonly canPushRevert: boolean;
 }
 

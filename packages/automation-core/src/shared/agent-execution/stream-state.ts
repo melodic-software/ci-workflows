@@ -1,7 +1,3 @@
-/**
- * Shared stream-parser state carrier and pure field extractors.
- */
-
 import type { AgentUsage, HarnessId, StopReason } from "#shared/kernel/index.ts";
 
 import { buildCanonicalEvent, type CanonicalTranscriptEvent } from "./canonical-transcript.ts";
@@ -11,10 +7,8 @@ export interface ParsedStreamResult {
   readonly canonicalEvents: readonly CanonicalTranscriptEvent[];
   readonly finalText: string;
   readonly structuredOutput?: unknown;
-  /** The last result for a document the agent submitted was a refusal. */
   readonly documentRefused?: boolean | undefined;
   readonly usage: AgentUsage;
-  /** For Claude Code, the turns `--max-turns` counts, which is fewer than its `num_turns`. */
   readonly turnsUsed: number;
   readonly modelsUsed: readonly string[];
   readonly costUsd: number | null;
@@ -22,9 +16,7 @@ export interface ParsedStreamResult {
   readonly resetsAt: string | null;
   readonly stopReasonHint?: StopReason | undefined;
   readonly harnessProblems: readonly string[];
-  /** HTTP status of the API error that ended the run, from its result event. */
   readonly apiErrorStatus?: number | undefined;
-  /** The run ended while the provider was refusing requests over a limit. */
   readonly limitRejected?: boolean | undefined;
 }
 
@@ -49,7 +41,6 @@ export interface MutableParseState {
   stopReasonHint: StopReason | undefined;
 }
 
-/** Appends an event with the next sequence number and the harness of this run. */
 export function pushEvent(
   state: MutableParseState,
   fields: Omit<Parameters<typeof buildCanonicalEvent>[0], "sequence" | "harness">,

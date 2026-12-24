@@ -1,9 +1,3 @@
-/**
- * Strictly fail-closed deterministic skip & carry-forward allowlist evaluator
- * for `security-review`, plus the check for security-sensitive changes.
- * Zero I/O, zero external imports.
- */
-
 import type { SecurityReviewSkipDecision } from "#shared/kernel/index.ts";
 
 import { NEVER_SKIP_SPEC_PATTERNS, SECURITY_PATH_PATTERN } from "./merge-risk.ts";
@@ -69,7 +63,6 @@ function hasUnchangedTestMode(file: SecurityReviewFileInput): boolean {
   return oldMode === newMode && ALLOWED_TEST_ONLY_MODES.has(oldMode);
 }
 
-/** Check whether a path satisfies the strict docs-only allowlist (never matching excluded security docs). */
 export function isAllowedDocPath(rawPath: string): boolean {
   if (!hasCleanRepoRelativePath(rawPath)) return false;
   if (NEVER_SKIP_SECURITY_PATTERNS.some((re) => re.test(rawPath))) {
@@ -78,7 +71,6 @@ export function isAllowedDocPath(rawPath: string): boolean {
   return DOC_ONLY_ALLOWLIST_PATTERNS.some((re) => re.test(rawPath));
 }
 
-/** Check whether a changed file is strictly an allowed regular non-binary doc file with explicit safe git modes. */
 export function isStrictlyDocOnlyFile(file: SecurityReviewFileInput): boolean {
   if (!file || typeof file !== "object") return false;
   if (file.isBinary || file.isSubmodule) return false;
@@ -91,12 +83,6 @@ export function isStrictlyDocOnlyFile(file: SecurityReviewFileInput): boolean {
   return renameSources(file).every(isAllowedDocPath);
 }
 
-/**
- * Check whether a delta file qualifies under the optional opt-in `allowTestOnlyDelta` rule:
- * strictly modified (`M`) existing unit test with unchanged regular/executable mode,
- * non-binary, non-submodule, non-renamed, not matching `SECURITY_PATH_PATTERN` or
- * `NEVER_SKIP_SECURITY_PATTERNS`, and outside `fixtures/`, `hooks/`, `evals/`, and `.github/`.
- */
 export function isAllowedTestOnlyDeltaFile(file: SecurityReviewFileInput): boolean {
   if (!file || typeof file !== "object") return false;
   if (file.isBinary || file.isSubmodule) return false;
@@ -113,7 +99,6 @@ export function isAllowedTestOnlyDeltaFile(file: SecurityReviewFileInput): boole
   return TEST_ONLY_ALLOWLIST_PATTERN.test(filename);
 }
 
-/** Check whether a delta file is allowed for fail-closed `security-review` carry-forward. */
 export function isAllowedSecurityCarryForwardDeltaFile(
   file: SecurityReviewFileInput,
   options: { readonly allowTestOnlyDelta?: boolean | undefined } = {},
@@ -125,10 +110,6 @@ export function isAllowedSecurityCarryForwardDeltaFile(
   return false;
 }
 
-/**
- * Whether a change touches `.github/` or a path that the `security-path` rule matches.
- * The source of a renamed or copied file counts too. Sensitive when the files are unknown.
- */
 export function isSecuritySensitiveChange(params: {
   readonly files: readonly SecurityReviewFileInput[];
   readonly filesTruncated: boolean;
@@ -139,9 +120,6 @@ export function isSecuritySensitiveChange(params: {
     .some((name) => GITHUB_DIRECTORY_PATTERN.test(name) || SECURITY_PATH_PATTERN.test(name));
 }
 
-/**
- * Strictly fail-closed check for skipping LLM `security-review` on low-risk docs-only diffs.
- */
 export function shouldSkipSecurityReview({
   files,
   mergeRiskTier,

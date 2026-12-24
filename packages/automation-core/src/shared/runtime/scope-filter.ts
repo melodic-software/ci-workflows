@@ -137,7 +137,6 @@ function buildRuleFromSection(
   };
 }
 
-/** Parse markdown sections describing deferred or out-of-scope automation areas. */
 export function parseScopeKnowledgeBase(markdown: string): ScopeKnowledgeBase {
   const lines = markdown.split(/\r?\n/);
   let title = "Scope Knowledge Base";
@@ -216,7 +215,6 @@ function toCandidate(input: ScopeCandidate | string): ScopeCandidate {
   return input;
 }
 
-/** Check whether a proposed finding or task matches an intentionally deferred scope rule. */
 export function matchOutOfScopeProposal(
   candidateInput: ScopeCandidate | string,
   knowledgeBase: ScopeKnowledgeBase,

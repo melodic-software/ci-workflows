@@ -1,8 +1,3 @@
-/**
- * Pure TypeScript interfaces for `telemetry-summary.v1.json` and extended KPI samples.
- * Zero I/O. Every exported interface declares readonly properties.
- */
-
 import type { RemediationKind } from "#shared/kernel/index.ts";
 
 import type {
