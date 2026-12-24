@@ -21,6 +21,7 @@ count=$((count + 1))
 printf '%s\n' "$count" >"$CAPTURE_DIR/count"
 rm -f -- "$CAPTURE_DIR/.lock"
 printf '%s\0' "$@" >"$CAPTURE_DIR/$count.args"
+[[ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/editorconfig.ini" ]] || exit 99
 printf 'fake shellcheck invocation %s\n' "$count"
 # FAKE_STATUS applies to every invocation. With FAKE_STATUS_MATCH set to
 # `substring=code[,substring=code...]`, an invocation exits with the code of
@@ -442,7 +443,9 @@ refuses_editorconfig() {
 for content in \
   '[*.sh]\nindent_size = 2\n# shellcheck.disable = SC2086\n' \
   'root = true\r\n[*]\r\n' \
-  '; root =\n\tRoot=FALSE\n'; do
+  '; root =\n\tRoot=FALSE\n' \
+  '\xef\xbb\xbfroot = true\n' \
+  '[*]\r\nroot = x\r\n'; do
   printf '%b' "$content" >"$repository/.editorconfig"
   run_action 0 FILES=script.sh
   load_args 1
@@ -457,7 +460,18 @@ refuses_editorconfig .editorconfig '[*]\nshellcheck.disable=all\n' 2 PATHS=empty
 for root in 'root =' '\tROOT = yes\r' 'root = true # top' '\v\xc2\xa0root=1'; do
   refuses_editorconfig .editorconfig "\n$root\n[*]\n" 2 FILES=script.sh
 done
+refuses_editorconfig .editorconfig '\xef\xbb\xbf\nroot = x\n' 2 FILES=script.sh
+ln -s -- "$repository/nested" "$temporary_directory/link"
+refuses_editorconfig nested/.editorconfig '[*]\nshellcheck.disable=all\n' 2 FILES="$temporary_directory/link/tool.bash"
+printf '[*]\nshellcheck.disable=all\n' >"$temporary_directory/.editorconfig"
+run_without_tool 2 "::error::shellcheck: $(cd -- "$temporary_directory" && pwd -P)/.editorconfig:2 changes" FILES=script.sh
+rm -f -- "$temporary_directory/.editorconfig" "$temporary_directory/link"
 printf 'PASS: an .editorconfig that changes the ShellCheck rules is refused\n'
+
+mkdir -- "$temporary_directory/config"
+printf '[*]\nshellcheck.disable=all\n' >"$temporary_directory/config/editorconfig.ini"
+run_action 0 FILES=script.sh XDG_CONFIG_HOME="$temporary_directory/config"
+printf 'PASS: ShellCheck does not see the global editorconfig.ini\n'
 
 printf '[*]\nshellcheck.disable=all\n' >"$repository/nested/.editorconfig"
 run_action 0 FILES=script.sh

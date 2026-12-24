@@ -193,26 +193,34 @@ if [[ "$find_only" == true ]]; then
   exit 0
 fi
 
-# --rcfile leaves .editorconfig settings on, and --norc switches off both
-# (https://github.com/koalaman/shellcheck/blob/v0.12.0/shellcheck.1.md#editorconfig).
+# --rcfile leaves .editorconfig and $XDG_CONFIG_HOME/editorconfig.ini on, and --norc switches off
+# all three (https://github.com/koalaman/shellcheck/blob/v0.12.0/shellcheck.1.md#editorconfig).
 refuse_editorconfig_settings() {
   local setting='^[^#;=]*shellcheck\.[^=]*=' root='^[^!-~]*[rR][oO][oO][tT][^!-~]*='
   local valid_root='^[0-9]+:[[:space:]]*root[[:space:]]*=[[:space:]]*(true|false)[[:space:]]*$'
-  local file directory editorconfig match
+  local ignored_first_line=$'1s/^\xef\xbb\xbf.*//' sections='/^[[:space:]]*\[.*\][[:space:]]*$/,$d'
+  local workspace file folder directory editorconfig line
   local -a settings=()
-  local -A visited=()
+  local -A folders=() visited=()
+  workspace="$(pwd -P)"
   for file in "$@"; do
     [[ "$file" == /* ]] || file="./$file"
-    directory="$file"
-    while [[ "$directory" == */* ]]; do
-      directory="${directory%/*}"
-      [[ -z "${visited["$directory/"]+present}" ]] || break
+    folders["${file%/*}/"]=1
+  done
+  for folder in "${!folders[@]}"; do
+    directory="$(cd -- "$folder" && pwd -P)"
+    while [[ -z "${visited["$directory/"]+present}" ]]; do
       visited["$directory/"]=1
       editorconfig="$directory/.editorconfig"
+      directory="${directory%/*}"
       [[ -f "$editorconfig" ]] || continue
-      while IFS= read -r match; do
-        settings+=("${editorconfig#./}:${match%%:*}")
-      done < <(LC_ALL=C grep -anE "$setting|$root" "$editorconfig" | LC_ALL=C grep -aivE "$valid_root")
+      while IFS=: read -r line _; do
+        settings+=("${editorconfig#"$workspace/"}:$line")
+      done < <(
+        LC_ALL=C grep -anE "$setting" "$editorconfig" || true
+        LC_ALL=C sed -e "$ignored_first_line" -e "$sections" "$editorconfig" |
+          LC_ALL=C grep -anE "$root" | LC_ALL=C grep -aivE "$valid_root"
+      )
     done
   done
   ((${#settings[@]} > 0)) || return 0
@@ -220,6 +228,7 @@ refuse_editorconfig_settings() {
   exit 2
 }
 refuse_editorconfig_settings "${normal_files[@]}" "${extra_files[@]}"
+export XDG_CONFIG_HOME=/dev/null
 
 args=(--rcfile="$rcfile")
 if [[ -n "${severity//[[:space:]]/}" ]]; then
