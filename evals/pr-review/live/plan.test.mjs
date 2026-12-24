@@ -109,12 +109,14 @@ test("a pull request runs the lanes it changes, if they have a baseline and it i
   assert.deepEqual(pullRequest(["code-review"], { sameRepository: false }), []);
 });
 
-test("a baseline that breaks the schema, or is not a live run of its lane, is refused", (t) => {
+test("a baseline that breaks the schema, is no live run of its lane or used a trial is refused", (t) => {
   const load = (baseline) => loadBaselines(writeBaseline(t, "code-review", baseline));
   assert.equal(load(baselineFor("code-review"))["code-review"].reps, 2);
   assert.throws(() => load(baselineFor("code-review", { reps: 0 })), /breaks schemas\/v1/u);
   assert.throws(() => load(baselineFor("security-review")), /must be a live summary/u);
   assert.throws(() => load(baselineFor("code-review", { mode: "oracle" })), /must be a live/u);
+  const trialOverrides = [{ repo: "ci-workflows", sha256: "d".repeat(64) }];
+  assert.throws(() => load(baselineFor("code-review", { trialOverrides })), /trial review/u);
 });
 
 test("the workflow offers every lane, uses the weekly cron and listens to the code that starts a reviewer", () => {

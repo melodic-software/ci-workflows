@@ -23,17 +23,19 @@ const PRIVATE_TEXT = [
   ["e-mail address", /[\w.+-]+@[\w-]+\.[a-z]{2,}/iu],
 ];
 
+const HELD_OUT_BATCH = { "code-review": { positive: 21, negative: 14 } };
+
 const PLANTED = path.join(CASES_DIR, "planted.json");
 const byLane = new Map(LANES.map((lane) => [lane, readLaneCases(lane)]));
 const allCases = [...byLane].flatMap(([lane, cases]) => cases.map((item) => ({ lane, item })));
 
-test("the case files hold the 116 labeled pull requests of their own lane and label", () => {
-  assert.equal(allCases.length, 116);
+test("the case files hold the 148 labeled pull requests of their own lane and label", () => {
+  assert.equal(allCases.length, 148);
   for (const lane of LANES) {
     for (const file of caseFiles(lane)) {
       const { lane: ownLane, label, cases } = JSON.parse(fs.readFileSync(file, "utf8"));
       assert.equal(ownLane, lane, file);
-      assert.equal(path.basename(file), `${label}s.json`);
+      assert.ok(path.basename(file).startsWith(`${label}s`), file);
       assert.deepEqual(
         cases.filter((item) => item.label !== label),
         [],
@@ -93,13 +95,15 @@ test("a positive case locates its defect and a negative case says why it is clea
   }
 });
 
-test("each lane splits both labels 60/40 into train and held-out", () => {
+test("each lane splits both labels 60/40 to within one case, apart from the batch that is all held-out", () => {
   for (const [lane, cases] of byLane) {
     for (const label of ["positive", "negative"]) {
       const group = cases.filter((item) => item.label === label);
       const train = group.filter((item) => item.split === "train").length;
+      const heldOutBatch = HELD_OUT_BATCH[lane]?.[label] ?? 0;
       const heldOut = group.filter((item) => item.split === "held-out").length;
-      assert.equal(train, Math.round(group.length * 0.6), `${lane} ${label}`);
+      const target = (group.length - heldOutBatch) * 0.6;
+      assert.ok(Math.abs(train - target) < 1, `${lane} ${label}: ${train} train, not ${target}`);
       assert.equal(train + heldOut, group.length, `${lane} ${label}`);
     }
   }

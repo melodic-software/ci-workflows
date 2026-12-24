@@ -12,6 +12,8 @@ import { buildPolicyDiscoveryPlan, sha256Hex } from "#automation-core";
 import { DEFAULT_STAGE_ROUTING, SECTIONED_PROMPT_STAGES } from "#automation-core/config";
 import { runPrPayloadAction } from "#scripts/stage-pr-payloads.mjs";
 
+import { withTrialOverrides } from "./overrides.mjs";
+
 const OWNER = "melodic-software";
 const FETCH_TIMEOUT_MS = 600_000;
 const HEAD_REF = "refs/staging/head";
@@ -48,7 +50,7 @@ class StagingError extends Error {
 
 const execFileAsync = promisify(execFile);
 
-export async function runGit(args, { cwd }) {
+export async function runGit(args, { cwd, env }) {
   const { stdout } = await execFileAsync("git", args, {
     cwd,
     encoding: "buffer",
@@ -56,6 +58,7 @@ export async function runGit(args, { cwd }) {
     timeout: FETCH_TIMEOUT_MS,
     env: {
       ...process.env,
+      ...env,
       GIT_CONFIG_GLOBAL: "/dev/null",
       GIT_CONFIG_NOSYSTEM: "1",
       GIT_TERMINAL_PROMPT: "0",
@@ -241,7 +244,7 @@ async function assertPolicyStaged(git, env) {
   }
 }
 
-async function stageReviewRules(git, env) {
+async function stageReviewRules(git, env, overrides) {
   const { optedIn } = runOptIn({
     env: { REPOSITORY: env.GITHUB_REPOSITORY },
     cwd: env.GITHUB_WORKSPACE,
@@ -255,9 +258,9 @@ async function stageReviewRules(git, env) {
         }).trim(),
       )
     : "";
-  await orFail("policy-missing", "review policy", () => {
+  await orFail("policy-missing", "review policy", async () => {
     runPrPayloadAction("owner-threat-model", env);
-    runPrPayloadAction("review-prompts", env);
+    runPrPayloadAction("review-prompts", await withTrialOverrides(git, env, overrides));
     runStage({
       env: {
         OPTED_IN: String(optedIn),
@@ -318,14 +321,18 @@ async function checkoutPartition(git, env, { repo, workingDir, sources }) {
   return fs.existsSync(manifest) ? readJson(manifest) : null;
 }
 
-async function stageInto(caseDir, caseDef, { lane, git, standardsRoot, api }) {
+async function stageInto(caseDir, caseDef, { lane, git, standardsRoot, overridesDir, api }) {
   const stagingDir = path.join(caseDir, "staging");
   const env = productionEnv(caseDef, { dir: stagingDir, standardsRoot });
   const meta = await fetchMetadata(caseDef, api);
   await fetchBaseWorkspace(git, env.GITHUB_WORKSPACE, caseDef);
   writeJson(env.META_FILE, meta);
   const { coverageMode, matrix } = await partitionDiff(git, env);
-  await stageReviewRules(git, env);
+  await stageReviewRules(git, env, {
+    dir: overridesDir,
+    repo: caseDef.repo,
+    indexFile: path.join(stagingDir, "trial-index"),
+  });
   await recordSecurityCoverage(env);
   const partitions = [];
   for (const { partitionId, coverage, sources } of planPartitions(env, lane, matrix)) {
@@ -343,7 +350,7 @@ async function stageInto(caseDir, caseDef, { lane, git, standardsRoot, api }) {
 
 export async function stageCase(
   caseDef,
-  { lane, workRoot, token, fetchImpl = fetch, git = runGit },
+  { lane, workRoot, overridesDir, token, fetchImpl = fetch, git = runGit },
 ) {
   fs.mkdirSync(workRoot, { recursive: true });
   const name = sha256Hex(`${lane}:${caseDef.id}`).slice(0, 16);
@@ -353,6 +360,7 @@ export async function stageCase(
       lane,
       git,
       standardsRoot: path.join(workRoot, "standards"),
+      overridesDir,
       api: { token, fetchImpl },
     });
   } catch (error) {
