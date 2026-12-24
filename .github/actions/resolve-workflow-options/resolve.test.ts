@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { createRequire } from "node:module";
-import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import temporaryDirectories from "../../scripts/temporary-directories.cjs";
 import { formatGithubOutputs, main, resolveWorkflowOptions } from "./resolve.ts";
 
 const { parseWorkflow } = createRequire(import.meta.url)("../../scripts/workflow-yaml.cjs");
+const { makeTemporaryDirectory } = temporaryDirectories;
 
 test("explicit non-default legacy inputs take precedence over options-json and defaults", () => {
   const resolved = resolveWorkflowOptions({
@@ -220,26 +221,22 @@ test("strict-keys rejects unknown options-json keys", () => {
 });
 
 test("multiline option values serialize with safe heredoc delimiters in GITHUB_OUTPUT", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rwo-test-"));
-  try {
-    const outFile = path.join(dir, "output");
-    fs.writeFileSync(outFile, "");
-    const code = main({
-      GITHUB_OUTPUT: outFile,
-      RWO_OPTIONS_JSON: JSON.stringify({
-        tools: "Read\nGrep\nGlob",
-        model: "claude-sonnet-4-6",
-      }),
-    });
-    assert.equal(code, 0);
-    const written = fs.readFileSync(outFile, "utf8");
-    assert.match(written, /^model=claude-sonnet-4-6$/mu);
-    assert.match(written, /^tools<<__RWO_[0-9a-f]+__\nRead\nGrep\nGlob\n__RWO_[0-9a-f]+__$/mu);
-    const formatted = formatGithubOutputs({ a: "1" });
-    assert.match(formatted, /^resolved-json=\{"a":"1"\}$/mu);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = makeTemporaryDirectory("rwo-test-");
+  const outFile = path.join(dir, "output");
+  fs.writeFileSync(outFile, "");
+  const code = main({
+    GITHUB_OUTPUT: outFile,
+    RWO_OPTIONS_JSON: JSON.stringify({
+      tools: "Read\nGrep\nGlob",
+      model: "claude-sonnet-4-6",
+    }),
+  });
+  assert.equal(code, 0);
+  const written = fs.readFileSync(outFile, "utf8");
+  assert.match(written, /^model=claude-sonnet-4-6$/mu);
+  assert.match(written, /^tools<<__RWO_[0-9a-f]+__\nRead\nGrep\nGlob\n__RWO_[0-9a-f]+__$/mu);
+  const formatted = formatGithubOutputs({ a: "1" });
+  assert.match(formatted, /^resolved-json=\{"a":"1"\}$/mu);
 });
 
 test("rejects concurrency-key inputs supplied inside options-json when listed in top-level-only-keys", () => {
@@ -371,33 +368,29 @@ test("internal publish/context composite actions declare <= 7 inputs and accept 
 
 test("publish-work-result unpacks OPTIONS_JSON for reduced action surface", async () => {
   const { publishWork } = await import("../publish-work-result/publish.mjs");
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pwr-opts-"));
-  try {
-    const summaryFile = path.join(dir, "summary.json");
-    const outputs: Record<string, string> = {};
-    const result = await publishWork({
-      github: {},
-      issueGithub: {},
-      context: { repo: { owner: "acme", repo: "demo" } },
-      core: {
-        setOutput: (k: string, v: string) => {
-          outputs[k] = String(v);
-        },
+  const dir = makeTemporaryDirectory("pwr-opts-");
+  const summaryFile = path.join(dir, "summary.json");
+  const outputs: Record<string, string> = {};
+  const result = await publishWork({
+    github: {},
+    issueGithub: {},
+    context: { repo: { owner: "acme", repo: "demo" } },
+    core: {
+      setOutput: (k: string, v: string) => {
+        outputs[k] = String(v);
       },
-      env: {
-        SELECTED_ISSUE: "",
-        OPTIONS_JSON: JSON.stringify({
-          "slot-id": "slot-2",
-          "should-run": "false",
-          "summary-payload": summaryFile,
-        }),
-      },
-    });
-    assert.equal(result.status, "skipped");
-    assert.equal(outputs["work-status"], "skipped");
-    const summary = JSON.parse(fs.readFileSync(summaryFile, "utf8"));
-    assert.equal(summary.stageId, "work-implementation (slot-2)");
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+    },
+    env: {
+      SELECTED_ISSUE: "",
+      OPTIONS_JSON: JSON.stringify({
+        "slot-id": "slot-2",
+        "should-run": "false",
+        "summary-payload": summaryFile,
+      }),
+    },
+  });
+  assert.equal(result.status, "skipped");
+  assert.equal(outputs["work-status"], "skipped");
+  const summary = JSON.parse(fs.readFileSync(summaryFile, "utf8"));
+  assert.equal(summary.stageId, "work-implementation (slot-2)");
 });

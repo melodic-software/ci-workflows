@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import os from "node:os";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
+import temporaryDirectories from "../../scripts/temporary-directories.cjs";
 import {
   buildMatrix,
   deriveCodeqlLanguages,
@@ -12,6 +12,8 @@ import {
   parseLanguages,
   resolveCodeqlScan,
 } from "./resolve.mjs";
+
+const { makeTemporaryDirectory } = temporaryDirectories;
 
 const HEAD_SHA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const OLD_SHA = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -133,39 +135,35 @@ test("extractAnalysisLanguage matches both leading-slash and bare language categ
 });
 
 test("handles 404 gracefully as no-prior-analysis and records API budget", async () => {
-  const tempDir = mkdtempSync(path.join(os.tmpdir(), "resolve-codeql-"));
-  try {
-    let seenUrl = "";
-    let seenHeaders = null;
-    const result = await scan({
-      languages: '["actions","go"]',
-      budgetDir: tempDir,
-      fetchImpl: async (url, init) => {
-        seenUrl = url;
-        seenHeaders = init.headers;
-        return mockResponse({ status: 404, remaining: "4200" });
-      },
-    });
-    assert.equal(
-      seenUrl,
-      "https://api.github.com/repos/melodic-software/ci-workflows/code-scanning/analyses?ref=refs/heads/main&per_page=100",
-    );
-    assert.equal(seenHeaders.Accept, "application/vnd.github+json");
-    assert.equal(seenHeaders["X-GitHub-Api-Version"], "2022-11-28");
-    assert.equal(seenHeaders.Authorization, "Bearer test-token");
-    assert.equal(result.shouldRun, true);
-    assert.equal(result.skipReason, "no-prior-analysis");
-    assert.deepEqual(result.matrix, {
-      include: [
-        { language: "actions", build_mode: "none" },
-        { language: "go", build_mode: "autobuild" },
-      ],
-    });
-    const budgetLog = readFileSync(path.join(tempDir, "api-budget", "github-token"), "utf8");
-    assert.match(budgetLog, /^404 5000 4200 500 1797800000 core repos\/\{repo\}\/\{x\}\/\{x\}\n$/u);
-  } finally {
-    rmSync(tempDir, { recursive: true, force: true });
-  }
+  const tempDir = makeTemporaryDirectory("resolve-codeql-");
+  let seenUrl = "";
+  let seenHeaders = null;
+  const result = await scan({
+    languages: '["actions","go"]',
+    budgetDir: tempDir,
+    fetchImpl: async (url, init) => {
+      seenUrl = url;
+      seenHeaders = init.headers;
+      return mockResponse({ status: 404, remaining: "4200" });
+    },
+  });
+  assert.equal(
+    seenUrl,
+    "https://api.github.com/repos/melodic-software/ci-workflows/code-scanning/analyses?ref=refs/heads/main&per_page=100",
+  );
+  assert.equal(seenHeaders.Accept, "application/vnd.github+json");
+  assert.equal(seenHeaders["X-GitHub-Api-Version"], "2022-11-28");
+  assert.equal(seenHeaders.Authorization, "Bearer test-token");
+  assert.equal(result.shouldRun, true);
+  assert.equal(result.skipReason, "no-prior-analysis");
+  assert.deepEqual(result.matrix, {
+    include: [
+      { language: "actions", build_mode: "none" },
+      { language: "go", build_mode: "autobuild" },
+    ],
+  });
+  const budgetLog = readFileSync(path.join(tempDir, "api-budget", "github-token"), "utf8");
+  assert.match(budgetLog, /^404 5000 4200 500 1797800000 core repos\/\{repo\}\/\{x\}\/\{x\}\n$/u);
 });
 
 test("force=true always runs with skip-reason forced without calling API", async () => {
@@ -398,55 +396,47 @@ test("clamps unreachable requested floor to half of x-ratelimit-limit (2000 clam
 });
 
 test("sanitizes unknown x-ratelimit-resource values to na in API budget log", async () => {
-  const tempDir = mkdtempSync(path.join(os.tmpdir(), "resolve-codeql-res-"));
-  try {
-    await resolveCodeqlScan({
-      token: "test-token",
-      repository: "melodic-software/ci-workflows",
-      headSha: HEAD_SHA,
-      languages: '["actions"]',
-      budgetDir: tempDir,
-      fetchImpl: async () =>
-        mockResponse({
-          status: 200,
-          limit: "1000",
-          remaining: "900",
-          resource: "unexpected-resource",
-          body: [],
-        }),
-    });
-    const budgetLog = readFileSync(path.join(tempDir, "api-budget", "github-token"), "utf8");
-    assert.match(budgetLog, /^200 1000 900 500 1797800000 na repos\/\{repo\}\/\{x\}\/\{x\}\n$/u);
-  } finally {
-    rmSync(tempDir, { recursive: true, force: true });
-  }
+  const tempDir = makeTemporaryDirectory("resolve-codeql-res-");
+  await resolveCodeqlScan({
+    token: "test-token",
+    repository: "melodic-software/ci-workflows",
+    headSha: HEAD_SHA,
+    languages: '["actions"]',
+    budgetDir: tempDir,
+    fetchImpl: async () =>
+      mockResponse({
+        status: 200,
+        limit: "1000",
+        remaining: "900",
+        resource: "unexpected-resource",
+        body: [],
+      }),
+  });
+  const budgetLog = readFileSync(path.join(tempDir, "api-budget", "github-token"), "utf8");
+  assert.match(budgetLog, /^200 1000 900 500 1797800000 na repos\/\{repo\}\/\{x\}\/\{x\}\n$/u);
 });
 
 test("main writes should-run, skip-reason, and matrix outputs for forced runs", async () => {
-  const tempDir = mkdtempSync(path.join(os.tmpdir(), "resolve-codeql-main-"));
+  const tempDir = makeTemporaryDirectory("resolve-codeql-main-");
   const outputPath = path.join(tempDir, "github-output");
   const summaryPath = path.join(tempDir, "step-summary");
-  try {
-    await main({
-      REPOSITORY: "melodic-software/ci-workflows",
-      HEAD_SHA: HEAD_SHA,
-      LANGUAGES: '["go","python"]',
-      FORCE: "true",
-      GITHUB_OUTPUT: outputPath,
-      GITHUB_STEP_SUMMARY: summaryPath,
-    });
-    const output = readFileSync(outputPath, "utf8");
-    assert.match(output, /^should-run=true$/mu);
-    assert.match(output, /^skip-reason=forced$/mu);
-    assert.match(
-      output,
-      /^matrix=\{"include":\[\{"language":"go","build_mode":"autobuild"\},\{"language":"python","build_mode":"none"\}\]\}$/mu,
-    );
-    const summary = readFileSync(summaryPath, "utf8");
-    assert.match(summary, /should-run=true skip-reason=forced/u);
-  } finally {
-    rmSync(tempDir, { recursive: true, force: true });
-  }
+  await main({
+    REPOSITORY: "melodic-software/ci-workflows",
+    HEAD_SHA: HEAD_SHA,
+    LANGUAGES: '["go","python"]',
+    FORCE: "true",
+    GITHUB_OUTPUT: outputPath,
+    GITHUB_STEP_SUMMARY: summaryPath,
+  });
+  const output = readFileSync(outputPath, "utf8");
+  assert.match(output, /^should-run=true$/mu);
+  assert.match(output, /^skip-reason=forced$/mu);
+  assert.match(
+    output,
+    /^matrix=\{"include":\[\{"language":"go","build_mode":"autobuild"\},\{"language":"python","build_mode":"none"\}\]\}$/mu,
+  );
+  const summary = readFileSync(summaryPath, "utf8");
+  assert.match(summary, /should-run=true skip-reason=forced/u);
 });
 
 for (const [status, message] of [
@@ -569,44 +559,40 @@ test("rejects unsafe defaultBranch values before calling fetch", async () => {
 });
 
 test("main reads DEFAULT_BRANCH and OPTIONS_JSON and action.yml stays within maxActionInputs", async () => {
-  const tempDir = mkdtempSync(path.join(os.tmpdir(), "resolve-codeql-opt-"));
+  const tempDir = makeTemporaryDirectory("resolve-codeql-opt-");
   const outputPath = path.join(tempDir, "github-output");
-  try {
-    const result = await main({
-      REPOSITORY: "example/repo",
-      HEAD_SHA: HEAD_SHA,
-      LANGUAGES: '["actions"]',
-      OPTIONS_JSON: JSON.stringify({
-        force: true,
-        "default-branch": "master",
+  const result = await main({
+    REPOSITORY: "example/repo",
+    HEAD_SHA: HEAD_SHA,
+    LANGUAGES: '["actions"]',
+    OPTIONS_JSON: JSON.stringify({
+      force: true,
+      "default-branch": "master",
+    }),
+    GITHUB_OUTPUT: outputPath,
+  });
+  assert.equal(result.shouldRun, true);
+  assert.equal(result.skipReason, "forced");
+
+  const actionYml = readFileSync(path.join(import.meta.dirname, "action.yml"), "utf8");
+  assert.match(actionYml, /^\s{2}default-branch:/mu);
+  const inputsBlock = actionYml.split(/^inputs:\r?\n/mu)[1].split(/^\S/mu)[0];
+  const inputCount = [...inputsBlock.matchAll(/^ {2}[a-z0-9-]+:/gmu)].length;
+  assert.ok(
+    inputCount <= 7,
+    `expected <= 7 inputs in resolve-codeql-scan/action.yml, got ${inputCount}`,
+  );
+
+  await assert.rejects(
+    () =>
+      main({
+        REPOSITORY: "example/repo",
+        HEAD_SHA: HEAD_SHA,
+        LANGUAGES: '["actions"]',
+        OPTIONS_JSON: JSON.stringify({ token: "leaked-secret" }),
       }),
-      GITHUB_OUTPUT: outputPath,
-    });
-    assert.equal(result.shouldRun, true);
-    assert.equal(result.skipReason, "forced");
-
-    const actionYml = readFileSync(path.join(import.meta.dirname, "action.yml"), "utf8");
-    assert.match(actionYml, /^\s{2}default-branch:/mu);
-    const inputsBlock = actionYml.split(/^inputs:\r?\n/mu)[1].split(/^\S/mu)[0];
-    const inputCount = [...inputsBlock.matchAll(/^ {2}[a-z0-9-]+:/gmu)].length;
-    assert.ok(
-      inputCount <= 7,
-      `expected <= 7 inputs in resolve-codeql-scan/action.yml, got ${inputCount}`,
-    );
-
-    await assert.rejects(
-      () =>
-        main({
-          REPOSITORY: "example/repo",
-          HEAD_SHA: HEAD_SHA,
-          LANGUAGES: '["actions"]',
-          OPTIONS_JSON: JSON.stringify({ token: "leaked-secret" }),
-        }),
-      /Secret input "token"/u,
-    );
-  } finally {
-    rmSync(tempDir, { recursive: true, force: true });
-  }
+    /Secret input "token"/u,
+  );
 });
 
 test("deriveCodeqlLanguages maps checks.languages deterministically and always includes actions", () => {
@@ -619,60 +605,56 @@ test("deriveCodeqlLanguages maps checks.languages deterministically and always i
 });
 
 test("resolves checks.codeql languages and thresholds from automation.json when languages is omitted or auto", async () => {
-  const tempDir = mkdtempSync(path.join(os.tmpdir(), "resolve-codeql-cfg-"));
-  try {
-    for (const rawLang of ["", "auto"]) {
-      const seenRequests = [];
-      const result = await scan({
-        repository: "melodic-software/example",
-        languages: rawLang,
-        budgetDir: tempDir,
-        fetchImpl: async (url, init) => {
-          seenRequests.push({ url, headers: init.headers });
-          if (url.includes("/contents/automation.json")) {
-            return mockRawResponse({
-              status: 200,
-              text: JSON.stringify({
-                schemaVersion: 1,
-                checks: {
-                  languages: ["python"],
-                  codeql: {
-                    languages: ["actions", "go"],
-                    minRateLimitRemaining: 1200,
-                    maxAgeDays: 3,
-                  },
-                },
-              }),
-            });
-          }
-          return mockResponse({
+  const tempDir = makeTemporaryDirectory("resolve-codeql-cfg-");
+  for (const rawLang of ["", "auto"]) {
+    const seenRequests = [];
+    const result = await scan({
+      repository: "melodic-software/example",
+      languages: rawLang,
+      budgetDir: tempDir,
+      fetchImpl: async (url, init) => {
+        seenRequests.push({ url, headers: init.headers });
+        if (url.includes("/contents/automation.json")) {
+          return mockRawResponse({
             status: 200,
-            remaining: "1100",
-            limit: "5000",
-            body: [],
+            text: JSON.stringify({
+              schemaVersion: 1,
+              checks: {
+                languages: ["python"],
+                codeql: {
+                  languages: ["actions", "go"],
+                  minRateLimitRemaining: 1200,
+                  maxAgeDays: 3,
+                },
+              },
+            }),
           });
-        },
-      });
-      assert.equal(seenRequests.length, 2);
-      assert.equal(
-        seenRequests[0].url,
-        "https://api.github.com/repos/melodic-software/example/contents/automation.json?ref=main",
-      );
-      assert.equal(seenRequests[0].headers.Accept, "application/vnd.github.raw+json");
-      assert.equal(result.shouldRun, false);
-      assert.equal(result.skipReason, "rate-limit-budget");
-      assert.deepEqual(result.matrix, {
-        include: [
-          { language: "actions", build_mode: "none" },
-          { language: "go", build_mode: "autobuild" },
-        ],
-      });
-    }
-    const budgetLog = readFileSync(path.join(tempDir, "api-budget", "github-token"), "utf8");
-    assert.match(budgetLog, /repos\/\{repo\}\/contents\/\{x\}/u);
-  } finally {
-    rmSync(tempDir, { recursive: true, force: true });
+        }
+        return mockResponse({
+          status: 200,
+          remaining: "1100",
+          limit: "5000",
+          body: [],
+        });
+      },
+    });
+    assert.equal(seenRequests.length, 2);
+    assert.equal(
+      seenRequests[0].url,
+      "https://api.github.com/repos/melodic-software/example/contents/automation.json?ref=main",
+    );
+    assert.equal(seenRequests[0].headers.Accept, "application/vnd.github.raw+json");
+    assert.equal(result.shouldRun, false);
+    assert.equal(result.skipReason, "rate-limit-budget");
+    assert.deepEqual(result.matrix, {
+      include: [
+        { language: "actions", build_mode: "none" },
+        { language: "go", build_mode: "autobuild" },
+      ],
+    });
   }
+  const budgetLog = readFileSync(path.join(tempDir, "api-budget", "github-token"), "utf8");
+  assert.match(budgetLog, /repos\/\{repo\}\/contents\/\{x\}/u);
 });
 
 test("explicit caller thresholds override checks.codeql values from automation.json", async () => {
