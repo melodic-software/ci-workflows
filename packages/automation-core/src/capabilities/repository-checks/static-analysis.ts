@@ -114,8 +114,8 @@ function pairMeasures(
   const arrivedSubjects = findingsWithUnmatchedSubject(findings, baseFindings);
   const subjectChangedHands = (before: MeasuredFinding, now: MeasuredFinding) =>
     now.measure.value > before.measure.value &&
-    departedSubjects.some(({ measure }) => measure.value >= now.measure.value) &&
-    arrivedSubjects.some(({ measure }) => measure.value <= before.measure.value);
+    departedSubjects.some(({ measure }) => measure.value === now.measure.value) &&
+    arrivedSubjects.some(({ measure }) => measure.value === before.measure.value);
   const unpaired = baseFindings.toSorted(highestMeasureFirst);
   const take = (matches: (item: MeasuredFinding) => boolean) => {
     const index = unpaired.findIndex(matches);

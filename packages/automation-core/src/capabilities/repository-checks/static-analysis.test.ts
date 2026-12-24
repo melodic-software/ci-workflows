@@ -82,6 +82,11 @@ test("auto mode compares by value when a subject takes over the name of another"
   assert.equal(compare(base, [legacy, measured("run", 40, 50)]).ok, true);
   assert.equal(compare(base, [legacy, measured("run", 41, 50)]).ok, false);
   assert.equal(compare(base, [measured("run", 40, 50)]).ok, false);
+  assert.ok(
+    compare(base, [measured("run", 35, 5), measured("small", 18, 50)]).remedy.includes(
+      "  src/app.py:5 [C901]: run was 20 before, run is 35 now",
+    ),
+  );
 });
 
 test("auto mode keeps apart the values of findings that moved with the same source line", () => {
