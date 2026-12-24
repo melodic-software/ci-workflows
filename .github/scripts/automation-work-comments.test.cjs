@@ -13,7 +13,6 @@ const loadEsm = (relPath) => import(pathToFileURL(path.join(__dirname, relPath))
 
 const OWNER = { __typename: "User", login: "owner" };
 
-/** An unedited GraphQL comment node from the repository owner. */
 function comment(overrides = {}) {
   return {
     databaseId: 1,
@@ -30,7 +29,6 @@ function comment(overrides = {}) {
 const botComment = (body, overrides = {}) =>
   comment({ author: LANES_BOT, authorAssociation: "NONE", body, ...overrides });
 
-/** Runs the real context step against the real automation-core package. */
 async function stage(nodes, github = {}) {
   const { stageWorkContext } = await loadEsm("automation-work-ops.mjs");
   const contextDir = makeTemporaryDirectory("automation-work-context-");

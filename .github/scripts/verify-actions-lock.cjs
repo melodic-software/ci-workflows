@@ -22,7 +22,6 @@ function parseYamlFile(filePath) {
   return parseWorkflowDocument(fs.readFileSync(filePath, "utf8"));
 }
 
-/** Normalize `owner/repo/subpath@ref` to `owner/repo@ref` as `gh actions-lock` keys it. */
 function normalizeActionKey(uses) {
   const at = uses.lastIndexOf("@");
   if (at <= 0 || at === uses.length - 1) {
@@ -41,7 +40,6 @@ function normalizeActionKey(uses) {
   };
 }
 
-/** Flatten job or composite steps, recursing into native `parallel:` blocks. */
 function flattenSteps(steps) {
   if (!Array.isArray(steps)) return [];
   const flat = [];
@@ -56,7 +54,6 @@ function flattenSteps(steps) {
   return flat;
 }
 
-/** Resolve a `$/...` composite action metadata file strictly inside `repoRoot`. */
 function resolveSelfActionFile(repoRoot, relativeDir, { allowActionYaml = true } = {}) {
   const resolvedRoot = path.resolve(repoRoot);
   const candidateDir = path.resolve(resolvedRoot, relativeDir);
@@ -75,10 +72,6 @@ function resolveSelfActionFile(repoRoot, relativeDir, { allowActionYaml = true }
   return { error: `self-repo action not found: $/${relativeDir}` };
 }
 
-/**
- * Collect every external action key referenced by a step list, descending into
- * `$/` self-repo composites and flattening `parallel:` blocks.
- */
 function collectExternalActions(
   steps,
   {
@@ -158,7 +151,6 @@ function collectExternalActions(
   return refs;
 }
 
-/** Collect the external actions every step-running job of one workflow references. */
 function collectWorkflowActions(workflow, options) {
   const refs = new Set();
   const visitedComposites = new Set();
@@ -170,7 +162,6 @@ function collectWorkflowActions(workflow, options) {
   return refs;
 }
 
-/** List `.github/workflows/*.yml` and `*.yaml` relative to `repoRoot`. */
 function listWorkflowFiles(repoRoot) {
   const workflowsDir = path.join(repoRoot, ".github", "workflows");
   if (!fs.existsSync(workflowsDir)) return [];
@@ -181,7 +172,6 @@ function listWorkflowFiles(repoRoot) {
     .sort();
 }
 
-/** Return `.github/workflows/*.{yml,yaml}` paths that invoke at least one external step action. */
 function listEligibleWorkflows(repoRoot, { allowLocalActions = true, findings = [] } = {}) {
   const resolvedRoot = path.resolve(repoRoot);
   const eligible = [];
@@ -208,22 +198,6 @@ function listEligibleWorkflows(repoRoot, { allowLocalActions = true, findings = 
   return eligible;
 }
 
-/**
- * Verify `.github/workflows/actions.lock` against workflow files on disk.
- *
- * Modes:
- * - Auto-detecting consumer mode (defaults: `requireLockfile: false`,
- *   `requireAllWorkflows: false`, `allowLocalActions: true`): skips with
- *   `status: "skipped"` when the lockfile is absent; when present, verifies
- *   every workflow onboarded in `actions.lock` without requiring un-onboarded
- *   workflows to be locked.
- * - Eligibility-gated mode (`requireLockfile: "when-eligible"`): skips when
- *   no workflow declares step-level external `uses:` references, and fails
- *   when eligible workflows exist without a lockfile.
- * - Strict mode (`requireLockfile: true`, `requireAllWorkflows: true`,
- *   `allowLocalActions: false`): requires the lockfile, requires every
- *   workflow on disk to be onboarded, and rejects `./` local action refs.
- */
 function verifyActionsLock({
   repoRoot,
   lockfilePath = DEFAULT_LOCKFILE_PATH,

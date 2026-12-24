@@ -1,8 +1,3 @@
-/**
- * Pure red-`main` recovery decision engine, signed auto-revert PR planner,
- * and cleared demotion issue evaluator. Zero Node builtins, zero I/O.
- */
-
 import { SHA_PATTERN } from "#shared/kernel/index.ts";
 
 import type {
@@ -38,7 +33,6 @@ function integerInRange(value: unknown, min: number, max: number, fallback: numb
     : fallback;
 }
 
-/** Normalize raw red-main recovery settings onto validated safe defaults. */
 export function resolveRedMainRecoveryConfig(
   raw?: Partial<RedMainRecoveryConfig> | null,
 ): RedMainRecoveryConfig {
@@ -66,7 +60,6 @@ export function resolveRedMainRecoveryConfig(
   });
 }
 
-/** Detect whether a commit or PR is itself a revert to prevent revert oscillation loops. */
 export function isRevertCommit(message: string, labels: readonly string[] = []): boolean {
   return (
     REVERT_COMMIT_RE.test(message) ||
@@ -74,12 +67,10 @@ export function isRevertCommit(message: string, labels: readonly string[] = []):
   );
 }
 
-/** Build the deterministic HTML marker binding a revert PR or commit to its culprit SHA. */
 export function formatRedMainRevertMarker(culpritSha: string): string {
   return `<!-- red-main-revert culprit=${culpritSha.trim().toLowerCase()} -->`;
 }
 
-/** Extract the bound culprit SHA from a revert PR/commit body, or `null` when absent. */
 export function extractRedMainRevertCulprit(body: string): string | null {
   const match = /<!--\s*red-main-revert\s+culprit=([0-9a-f]{40})\s*-->/iu.exec(body);
   return match?.[1]?.toLowerCase() ?? null;
@@ -133,10 +124,6 @@ function collectRollbackBlockers(input: RecoveryDecisionInput, culpritIsRevert: 
   return reasons.filter((reason): reason is string => reason !== null);
 }
 
-/**
- * Decide whether an attributed red-`main` culprit qualifies for automated signed
- * rollback or should route to fix-forward / human escalation.
- */
 export function decideRedMainRecovery(input: RecoveryDecisionInput): RecoveryDecisionResult {
   if (input.config.remedy === "fail-forward") {
     return Object.freeze({
@@ -165,7 +152,6 @@ function inertSingleLine(text: string, limit = 160): string {
   return text.replaceAll("`", "'").replace(/\s+/gu, " ").trim().slice(0, limit);
 }
 
-/** Plan the deterministic branch, signed commit message, labels, and PR body for a rollback. */
 export function planSignedRevert(params: {
   readonly culprit: CulpritMetadata;
   readonly failingRunUrl: string;
@@ -229,10 +215,6 @@ export function planSignedRevert(params: {
   });
 }
 
-/**
- * Determine which open demotion issues have been cleared by a newer green commit
- * on the default branch.
- */
 export function evaluateClearedDemotionIssues(params: {
   readonly openDemotionIssues: readonly OpenDemotionIssueRef[];
   readonly latestGreenSha: string;

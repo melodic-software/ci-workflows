@@ -6,12 +6,10 @@ const test = require("node:test");
 const ROOT = path.resolve(__dirname, "../..");
 const load = (file) => import(pathToFileURL(path.join(ROOT, file)).href);
 
-/** Built at run time so that no token-shaped text is committed. */
 const BODY = "Ab1".repeat(12);
 const TOKEN = `ghp_${BODY}`;
 const SPLIT = `g\u200Bhp_${BODY}`;
 const leaks = (text) => text.includes(BODY);
-/** Counts `[REDACTED]`, also after markdown escaping. */
 const redactions = (text) => (text.match(/(?:\[|&#91;)REDACTED(?:\]|&#93;)/gu) ?? []).length;
 
 test("automation sanitizers strip invisible characters before redacting", async () => {

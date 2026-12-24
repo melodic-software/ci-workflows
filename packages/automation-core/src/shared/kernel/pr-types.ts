@@ -1,8 +1,3 @@
-/**
- * Pure pull-request pipeline IR types.
- * Zero Node builtins, zero I/O. Every exported interface declares readonly properties.
- */
-
 import type { SemanticClassifierMode } from "./config-types.ts";
 import type { PullRequestState } from "./domain-values.ts";
 

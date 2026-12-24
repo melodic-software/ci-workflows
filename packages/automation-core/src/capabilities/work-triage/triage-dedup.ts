@@ -38,10 +38,6 @@ function prMentionsWorkItem(
   );
 }
 
-/**
- * Evaluate whether automated work triage should be skipped due to a closed item,
- * an unchanged body SHA, or an already active pull request linked to the WorkItemId.
- */
 export function evaluateWorkTriageDeduplication(
   input: WorkTriageDeduplicationInput,
 ): WorkTriageDeduplicationResult {

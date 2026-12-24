@@ -1,7 +1,3 @@
-/**
- * Ephemeral loopback-only OTLP JSON receiver (`127.0.0.1:0`) for capturing harness-emitted traces.
- */
-
 import http from "node:http";
 
 const DEFAULT_MAX_BODY_BYTES = 1024 * 1024;
@@ -13,7 +9,6 @@ export interface LocalOtlpReceiver {
   close(): Promise<void>;
 }
 
-/** Starts a bounded loopback OTLP receiver for test verification and local telemetry collection. */
 export async function startLocalOtlpReceiver(options?: {
   readonly maxBodyBytes?: number | undefined;
 }): Promise<LocalOtlpReceiver> {

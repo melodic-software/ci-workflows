@@ -1,22 +1,12 @@
-/**
- * Pure builder for the bounded findings list that the pipeline publishes.
- * Zero Node builtins, zero I/O.
- */
-
 import { redactSensitiveTokens } from "#shared/runtime/token-redaction.ts";
 import { utf8ByteLength } from "#shared/runtime/utf8.ts";
 
 import type { ReducedFindingSummary, ReviewFindingRecord } from "./verdict-types.ts";
 
 const MAX_FINDINGS = 50;
-/** `maxLength` of `message`, `suggestion` and `remediation` in the review schemas. */
 const MAX_FINDING_TEXT_LENGTH = 600;
-/** `maxLength` of `path` in the review schemas. */
 const MAX_FINDING_PATH_LENGTH = 256;
-/**
- * The reduced verdict reaches the publish steps as one environment variable, and
- * Linux refuses to start a process when a single variable exceeds 128 KiB.
- */
+// Published as one environment variable, capped by MAX_ARG_STRLEN: https://man7.org/linux/man-pages/man2/execve.2.html
 const MAX_SUMMARY_JSON_BYTES = 90_000;
 const CUT_MARKER = " (cut)";
 const SEVERITY_RANK: Readonly<Record<string, number>> = Object.freeze({
@@ -27,7 +17,6 @@ const SEVERITY_RANK: Readonly<Record<string, number>> = Object.freeze({
 });
 const UNKNOWN_SEVERITY_RANK = 4;
 
-/** Redact, then cut by code point, as JSON Schema counts `maxLength`, and mark the cut. */
 function boundFindingText(value: unknown, maxLength = MAX_FINDING_TEXT_LENGTH): string {
   const text = redactSensitiveTokens(String(value ?? ""));
   const codePoints = Array.from(text);
@@ -62,7 +51,6 @@ function compareFindingSummaries(a: ReducedFindingSummary, b: ReducedFindingSumm
   return pDiff === 0 ? a.line - b.line : pDiff;
 }
 
-/** Summarize all findings, worst first, within the count and size limits. */
 export function summarizeFindings(
   securityFindings: readonly ReviewFindingRecord[],
   codeFindings: readonly ReviewFindingRecord[],

@@ -11,7 +11,6 @@ export interface InvestigationCommentInput {
   readonly links?: readonly StickyCardLink[];
 }
 
-/** Render a canonical `<!-- automation-research -->` sticky investigation comment. */
 export function renderInvestigationComment(input: InvestigationCommentInput): string {
   const stickyOutcome =
     input.outcome === "needs-human" ? "needs-human" : input.outcome === "failed" ? "fail" : "pass";

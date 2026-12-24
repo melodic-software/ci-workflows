@@ -9,7 +9,6 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const actionsRoot = path.join(__dirname, "..", "actions");
 
-/** Locations of `${{` in the action's name and every description. */
 function expressionsInMetadataText(source) {
   const action = parseWorkflow(source);
   const found = [];

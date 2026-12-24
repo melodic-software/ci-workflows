@@ -14,7 +14,13 @@ import {
   SKIP_DIRS_PATTERN,
   withBaseTree,
 } from "./git-snapshots.mjs";
-import { assertValidJsonPayload, hasCommand, runScanner } from "./npm-provisioner.mjs";
+import { assertValidJsonPayload, runScanner } from "./npm-provisioner.mjs";
+import { isPinnedVersion, readActionVersion, resolvePinnedTool } from "./pinned-tool.mjs";
+
+export const GOLANGCI_LINT = {
+  binary: "golangci-lint",
+  version: readActionVersion("install-golangci-lint"),
+};
 
 /**
  * Resolve `golangci-lint` config precedence: the complexity preset of the standards checkout, repo
@@ -37,18 +43,17 @@ export function resolveGolangciConfig(rootDir, standardsDir) {
 }
 
 /**
- * Resolve verified `golangci-lint` binary from PATH or cached RUNNER_TEMP tool bins.
+ * Resolve the pinned `golangci-lint` binary from PATH or cached RUNNER_TEMP tool bins.
  * @param {NodeJS.ProcessEnv} env
  * @returns {string}
  */
 function resolveGolangciBinary(env) {
-  if (hasCommand("golangci-lint", env)) return "golangci-lint";
-  const runnerTemp = env.RUNNER_TEMP || "";
-  if (runnerTemp) {
-    const candidate = path.join(runnerTemp, "ci-workflows", "bin", "golangci-lint");
-    if (fs.existsSync(candidate)) return candidate;
-  }
-  throw new Error("golangci-lint binary not found on PATH or RUNNER_TEMP cache");
+  const [command] = resolvePinnedTool(GOLANGCI_LINT, env, () => {
+    if (!env.RUNNER_TEMP) return undefined;
+    const installed = path.join(env.RUNNER_TEMP, "ci-workflows", "bin", "golangci-lint");
+    return isPinnedVersion({ ...GOLANGCI_LINT, binary: installed }, env) ? [installed] : undefined;
+  });
+  return command;
 }
 
 function listModuleDirs(files) {

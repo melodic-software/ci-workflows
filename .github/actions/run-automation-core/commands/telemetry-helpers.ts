@@ -1,7 +1,3 @@
-/**
- * Pure normalization and trace-input helpers for `telemetry.ts`.
- */
-
 import process from "node:process";
 
 import {
@@ -225,7 +221,6 @@ export function resolveTelemetryProviderAndHarness(params: {
   };
 }
 
-/** Normalize raw run/PR/lifecycle record into an extended Zero-LLM telemetry sample. */
 export function normalizeExtendedTelemetrySample(
   raw: unknown,
   fallbackRunId: string,
@@ -264,7 +259,6 @@ export function normalizeExtendedTelemetrySample(
   };
 }
 
-/** Resolve W3C trace context with unique child span derivation per (stage, legId/partitionId). */
 export function resolveScopedTrace(
   ctx: CommandExecutionContext,
   payload: Readonly<Record<string, unknown>>,

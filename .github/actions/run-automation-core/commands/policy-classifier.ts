@@ -1,8 +1,3 @@
-/**
- * Thin CLI command handlers for `policy-cascade`, `merge-risk-classifier`, and
- * `red-main-recovery` inside `run-automation-core`.
- */
-
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 

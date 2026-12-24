@@ -38,7 +38,6 @@ export interface PaginatedResult<T> {
   readonly lastCursor?: string;
 }
 
-/** Parse RFC 8288 Link header and return the URL marked rel="next", if any. */
 export function parseNextLink(linkHeader: string | null | undefined): string | null {
   if (linkHeader === undefined || linkHeader === null || linkHeader.trim().length === 0) {
     return null;
@@ -96,10 +95,6 @@ function normalizeLimit(raw: number | undefined, fallback: number): number {
   return Math.max(1, Math.trunc(raw));
 }
 
-/**
- * Iterate a cursor-paginated GraphQL connection while capping pages and
- * explicitly reporting cursor loops, missing cursors, or page truncation.
- */
 export async function paginateGraphqlConnection<T>(
   fetchPage: (after: string | null, pageIndex: number) => Promise<GraphqlConnectionPage<T>>,
   options: PaginationOptions = {},
@@ -156,10 +151,6 @@ export async function paginateGraphqlConnection<T>(
   };
 }
 
-/**
- * Iterate a REST list endpoint using RFC 8288 Link rel="next" headers with
- * cycle detection and explicit truncation reporting.
- */
 export async function paginateRestList<T>(
   fetchPage: (request: {
     readonly nextUrl: string | null;

@@ -1,8 +1,3 @@
-/**
- * Step 2 middleware and X25519 + HKDF-SHA256 + AES-256-GCM transcript sealing helpers
- * operating exclusively on scrubbed transcripts and OTLP files.
- */
-
 import crypto, { type KeyObject } from "node:crypto";
 import fs from "node:fs";
 
@@ -25,7 +20,6 @@ export interface SealedEnvelope {
   readonly ciphertext: string;
 }
 
-/** Parses a PEM or base64 SPKI X25519 public key into a Node `KeyObject`. */
 export function parseSealPublicKey(rawKey: string | KeyObject): KeyObject {
   if (typeof rawKey !== "string") {
     if (rawKey.asymmetricKeyType !== "x25519") {
@@ -59,7 +53,6 @@ function deriveSealKey(sharedSecret: Buffer, salt: Buffer): Buffer {
   return Buffer.from(crypto.hkdfSync("sha256", sharedSecret, salt, SEAL_HKDF_INFO, 32));
 }
 
-/** Encrypts plaintext via ephemeral X25519 ECDH + HKDF-SHA256 + AES-256-GCM. */
 export function sealLanePayload(
   plaintext: string | Buffer,
   recipientKey: string | KeyObject,
@@ -92,7 +85,6 @@ export function sealLanePayload(
   });
 }
 
-/** Decrypts a `SealedEnvelope` using the matching X25519 private key. */
 export function unsealLanePayload(
   envelope: SealedEnvelope,
   recipientPrivateKey: string | KeyObject,

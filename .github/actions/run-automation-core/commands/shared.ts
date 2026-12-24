@@ -1,7 +1,3 @@
-/**
- * Shared helpers for `.github/actions/run-automation-core` subcommand modules.
- */
-
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 
@@ -131,7 +127,6 @@ export function liesInside(directory: string, candidate: string): boolean {
   return !path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`);
 }
 
-/** The absolute path of an existing file inside the workspace, otherwise undefined. */
 export function resolveSafeFile(workspaceDir: string, candidatePath: string): string | undefined {
   const resolved = path.resolve(workspaceDir, candidatePath);
   const rel = path.relative(workspaceDir, resolved);

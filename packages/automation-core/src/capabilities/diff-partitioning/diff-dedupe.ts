@@ -1,8 +1,3 @@
-/**
- * Pure byte-identical copy and banner-shifted hunk deduplication for PR diff partitioning.
- * Zero Node builtins, zero I/O.
- */
-
 import type { DiffFileCategory, DiffFileInput } from "./diff-types.ts";
 import { HUNK_HEADER_RE } from "./hunk-splitter.ts";
 
@@ -172,11 +167,6 @@ function deduplicateByContentKey<
   return { result, repRedirect: repByFile };
 }
 
-/**
- * Mark reviewable synced copies and identical `.changes/` fragments whose pre-
- * and post-change Git blob OIDs and file metadata are 100% identical to an
- * earlier representative in the same copy family as `copy_unchanged`.
- */
 export function deduplicateSyncedPluginCopies<
   T extends DiffFileInput & { readonly category: DiffFileCategory },
 >(entries: readonly T[]): readonly T[] {
@@ -194,12 +184,6 @@ export interface DeduplicatePatchCopiesOptions {
     | undefined;
 }
 
-/**
- * Deduplicate remaining reviewable synced copies whose unified diff hunk bodies
- * are 100% byte-identical and whose status, modes, additions, and deletions
- * match. Copies whose Git blob OIDs differ from the anchor are deduplicated
- * only when explicitly proven banner-only equivalent in `verifiedCopyMap`.
- */
 export function deduplicateIdenticalPatchCopies<
   T extends DiffFileInput & {
     readonly category: DiffFileCategory;

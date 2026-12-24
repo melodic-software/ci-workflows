@@ -67,22 +67,16 @@ const SEVERITY_BADGES: Readonly<Record<string, string>> = {
   info: "[INFO]",
 };
 
-/** Render a concise uppercase text badge for a stage or check outcome. */
 export function formatOutcomeBadge(outcome: string): string {
   const normalized = outcome.trim().toLowerCase();
   return OUTCOME_BADGES[normalized] ?? sanitizeInlineText(outcome).toUpperCase();
 }
 
-/** Render a normalized severity badge string. */
 export function formatSeverityBadge(severity: string): string {
   const normalized = severity.trim().toLowerCase();
   return SEVERITY_BADGES[normalized] ?? `[${sanitizeInlineText(severity).toUpperCase()}]`;
 }
 
-/**
- * Pure 0-I/O GitHub Step Summary renderer for a single automation stage.
- * Callers persist the returned Markdown via runtime `writeStepSummary`.
- */
 export function renderStageStepSummary(input: StageStepSummaryInput): string {
   const stageName = input.stage ?? input.stageId ?? "unknown";
   const outcomeValue = input.outcome ?? input.status ?? "unknown";
@@ -134,7 +128,6 @@ export function renderStageStepSummary(input: StageStepSummaryInput): string {
   return normalizeEmDashes(lines.join("\n"));
 }
 
-/** Render a concise Markdown table for a stacked-PR merge frontier evaluation. */
 export function formatFrontierStepSummary(input: FrontierStepSummaryInput): string {
   const lines: string[] = [
     `### ${sanitizeInlineText(input.heading)}`,

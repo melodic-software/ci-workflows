@@ -243,11 +243,29 @@ test("the action checks out the repository under check, in full, before the merg
           repository: "melodic-software/standards",
           ref: `\${{ (steps.group.outputs.mode || steps.mode.outputs.mode) == 'sync' && 'main' || inputs.standards-ref }}`,
           path: ".managed-files-guard-standards",
+          "fetch-depth": `\${{ (steps.group.outputs.mode || steps.mode.outputs.mode) == 'sync' && '0' || '1' }}`,
           "persist-credentials": false,
         },
       ],
     ],
   );
+});
+
+test("the sync source is checked out before any step runs code of standards", () => {
+  const { steps } = parseWorkflow(action).runs;
+  const at = (name) => steps.findIndex((s) => s.name === name);
+  const move = at("Move standards to the commit the sync PR was made from");
+  assert.equal(steps[move].if, "(steps.group.outputs.mode || steps.mode.outputs.mode) == 'sync'");
+  assert.equal(
+    steps[move].env.SYNC_SOURCE,
+    `\${{ steps.group.outputs.sync-source || steps.commits.outputs.sync-source }}`,
+  );
+  assert.equal(
+    steps[move].env.BASE_REF,
+    `\${{ github.event.merge_group.base_sha || inputs.base-ref }}`,
+  );
+  assert.equal(move, at("Check out standards manifest source") + 1);
+  assert.equal(move, at("Detect the engine flavor") - 1);
 });
 
 test("the last step removes every checkout the guard adds, also after a failure, so later checks do not read it", () => {

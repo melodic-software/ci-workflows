@@ -7,7 +7,7 @@ import { after, before, test } from "node:test";
 
 import { STATIC_ANALYSIS_TOOLS } from "#automation-core/checks";
 
-import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
+import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { createRepoSnapshot, listChanges } from "./tools/git-snapshots.mjs";
 
@@ -20,7 +20,7 @@ const FAILING_RUNS = {
   knip: { stdout: '{"issues":[]}', status: 1 },
   vulture: { stdout: "", status: 3 },
   "ast-grep": { stdout: "[]", status: 1 },
-  golangci: { binary: "golangci-lint", stdout: '{"Issues":[]}', status: 1 },
+  golangci: { stdout: '{"Issues":[]}', status: 1 },
   ty: { stdout: "", status: 1 },
   hadolint: { stdout: "[]", status: 1 },
   yamllint: { stdout: "", status: 1 },
@@ -54,8 +54,9 @@ before(() => {
   });
   fakeBin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-guard-bin-"));
   for (const [tool, run] of Object.entries(FAILING_RUNS)) {
-    fs.writeFileSync(
-      path.join(fakeBin, run.binary ?? tool),
+    writePinnedTool(
+      fakeBin,
+      tool,
       `#!/usr/bin/env bash
 for arg in "$@"; do
   case "$arg" in --output-file=*) printf '%s' '${run.stdout}' >"\${arg#--output-file=}" ;; esac
@@ -64,7 +65,6 @@ printf '%s' '${run.stdout}'
 echo 'new failure format' >&2
 exit ${String(run.status)}
 `,
-      { mode: 0o755 },
     );
   }
   env = { ...repo.gitEnv, PATH: `${fakeBin}:${repo.gitEnv.PATH || ""}` };
@@ -136,12 +136,10 @@ test("a tool that could not finish fails the step in advisory mode and says how 
   assert.match(step.stderr, /ruff: Not a fix: /u);
 });
 
-function withFakeTool(name, script, run) {
+function withFakeTool(tool, script, run) {
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-guard-one-"));
   try {
-    fs.writeFileSync(path.join(bin, name), `#!/usr/bin/env bash\n${script}\n`, {
-      mode: 0o755,
-    });
+    writePinnedTool(bin, tool, `#!/usr/bin/env bash\n${script}\n`);
     return run({ ...env, PATH: `${bin}:${env.PATH}` });
   } finally {
     fs.rmSync(bin, { recursive: true, force: true });
@@ -160,7 +158,7 @@ const checkWith = (tool, toolEnv) =>
 for (const tool of ["ast-grep", "golangci", "osv-scanner"]) {
   test(`${tool} names the reason when it crashes without output`, () => {
     const crash = "echo 'RangeError: allocation failed' >&2; exit 1";
-    withFakeTool(FAILING_RUNS[tool].binary ?? tool, crash, (toolEnv) =>
+    withFakeTool(tool, crash, (toolEnv) =>
       assert.throws(
         () => checkWith(tool, toolEnv),
         /empty output instead of valid JSON: RangeError: allocation failed/u,

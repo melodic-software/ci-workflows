@@ -156,6 +156,10 @@ test("a queued PR defers without waiting or failing, emitting PR URL and merge-q
   assert.equal(summaries.length, 1);
   assert.match(summaries[0], new RegExp(prUrl, "u"));
   assert.match(summaries[0], /merge queue \(state: queued\)/u);
+  assert.match(
+    summaries[0],
+    /run Maintenance Sync Standards .* dry-run off and targets melodic-software\/claude-code-plugins\./u,
+  );
   assert.ok(infos.some((message) => message.includes(prUrl)));
 });
 

@@ -9,12 +9,9 @@ const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const actionDir = path.join(__dirname, "..", "actions", "automerge-dependabot");
-const {
-  DEPENDABOT_ID,
-  SOURCE_CONTROL_PATH,
-  WEB_FLOW_ID,
-  parseCommitMetadata,
-} = require(path.join(actionDir, "gate.cjs"));
+const { DEPENDABOT_ID, SOURCE_CONTROL_PATH, WEB_FLOW_ID, parseCommitMetadata } = require(
+  path.join(actionDir, "gate.cjs"),
+);
 const SYNCED_COPY_PATH = ".github/standards/dependabot-policy/policy.json";
 const NAMES_STANDARDS = "standards_repository: melodic-software/standards\n";
 const { runQueue } = require(path.join(actionDir, "queue.cjs"));
@@ -78,8 +75,7 @@ updated-dependencies:
 Signed-off-by: dependabot[bot] <support@github.com>`;
 const GROUP_BRANCH =
   "dependabot/github_actions/dot-github/actions/dotnet-build/vendor-actions-90ffc3a31d";
-const GROUP_TITLE =
-  "build: bump the vendor-actions group across 2 directories with 1 update";
+const GROUP_TITLE = "build: bump the vendor-actions group across 2 directories with 1 update";
 const GROUP_BODY =
   "Updates `actions/setup-dotnet` from 6.0.0 to 6.1.0\nUpdates `actions/setup-dotnet` from 6.0.0 to 6.1.0";
 
@@ -97,23 +93,15 @@ const MISSING_WORKFLOWS_ERROR =
   "Pull request refusing to allow a GitHub App to create or update workflow `.github/workflows/release.yml` without `workflows` permission (enablePullRequestAutoMerge)";
 
 test("parseCommitMetadata reads a single update's versions from the Bumps line", () => {
-  assert.deepEqual(parseCommitMetadata(SINGLE_MESSAGE, SINGLE_BRANCH), [
-    SETUP_DOTNET,
-  ]);
+  assert.deepEqual(parseCommitMetadata(SINGLE_MESSAGE, SINGLE_BRANCH), [SETUP_DOTNET]);
 });
 
 test("parseCommitMetadata reads a group's versions from its Updates lines", () => {
-  assert.deepEqual(parseCommitMetadata(GROUP_MESSAGE, GROUP_BRANCH), [
-    SETUP_DOTNET,
-    SETUP_DOTNET,
-  ]);
+  assert.deepEqual(parseCommitMetadata(GROUP_MESSAGE, GROUP_BRANCH), [SETUP_DOTNET, SETUP_DOTNET]);
 });
 
 test("parseCommitMetadata takes the ecosystem from the branch name", () => {
-  const [update] = parseCommitMetadata(
-    SINGLE_MESSAGE,
-    "dependabot/npm_and_yarn/lefthook-2.1.0",
-  );
+  const [update] = parseCommitMetadata(SINGLE_MESSAGE, "dependabot/npm_and_yarn/lefthook-2.1.0");
   assert.equal(update.packageEcosystem, "npm_and_yarn");
 });
 
@@ -128,22 +116,11 @@ test("parseCommitMetadata computes the update type when the metadata has none", 
 });
 
 for (const [label, message, branch] of [
-  [
-    "no metadata block",
-    "build: bump x\n\nBumps x from 1.0.0 to 1.0.1.",
-    SINGLE_BRANCH,
-  ],
-  [
-    "a branch outside dependabot/",
-    SINGLE_MESSAGE,
-    "feature/setup-dotnet-6.1.0",
-  ],
+  ["no metadata block", "build: bump x\n\nBumps x from 1.0.0 to 1.0.1.", SINGLE_BRANCH],
+  ["a branch outside dependabot/", SINGLE_MESSAGE, "feature/setup-dotnet-6.1.0"],
   [
     "an unknown line in the block",
-    SINGLE_MESSAGE.replace(
-      "  update-type:",
-      "  nested:\n    key: value\n  update-type:",
-    ),
+    SINGLE_MESSAGE.replace("  update-type:", "  nested:\n    key: value\n  update-type:"),
     SINGLE_BRANCH,
   ],
   [
@@ -153,10 +130,7 @@ for (const [label, message, branch] of [
   ],
   [
     "a repeated key in one entry",
-    SINGLE_MESSAGE.replace(
-      "  update-type:",
-      "  dependency-name: actions/other\n  update-type:",
-    ),
+    SINGLE_MESSAGE.replace("  update-type:", "  dependency-name: actions/other\n  update-type:"),
     SINGLE_BRANCH,
   ],
   [
@@ -346,10 +320,7 @@ test("standards' policy sets the publishers the queue arms", async () => {
   });
   assert.equal(standardsReads.length, 1);
   assert.deepEqual(counts, { queued: 0, skipped: 1, failed: 0 });
-  assert.match(
-    notices[0],
-    /actions\/setup-dotnet is not an allowlisted publisher/u,
-  );
+  assert.match(notices[0], /actions\/setup-dotnet is not an allowlisted publisher/u);
 });
 
 test("a leftover synced copy is ignored in favor of standards' policy", async () => {
@@ -365,10 +336,7 @@ test("a leftover synced copy is ignored in favor of standards' policy", async ()
   });
   assert.equal(standardsReads.length, 1);
   assert.deepEqual(counts, { queued: 0, skipped: 1, failed: 0 });
-  assert.match(
-    notices[0],
-    /actions\/setup-dotnet is not an allowlisted publisher/u,
-  );
+  assert.match(notices[0], /actions\/setup-dotnet is not an allowlisted publisher/u);
 });
 
 test("with no readable standards policy, every pull request is left alone, a synced copy notwithstanding", async () => {
@@ -411,10 +379,7 @@ test("an unreadable standards policy leaves every pull request alone", async () 
   });
   assert.deepEqual(counts, { queued: 0, skipped: 2, failed: 0 });
   assert.deepEqual(appCalls, []);
-  assert.match(
-    notices[0],
-    /#7 left alone: .*is not a readable dependabot policy/u,
-  );
+  assert.match(notices[0], /#7 left alone: .*is not a readable dependabot policy/u);
 });
 
 test("an armed pull request is disarmed when the standards policy is malformed", async () => {
@@ -424,10 +389,7 @@ test("an armed pull request is disarmed when the standards policy is malformed",
   });
   assert.deepEqual(counts, { queued: 0, skipped: 1, failed: 0 });
   assertOnlyDisarmed(appCalls);
-  assert.match(
-    notices[0],
-    /#7 left alone: .*is not a readable dependabot policy/u,
-  );
+  assert.match(notices[0], /#7 left alone: .*is not a readable dependabot policy/u);
 });
 
 test("a source-control.yaml that cannot be read leaves pull requests alone and disarms armed ones", async () => {
@@ -437,10 +399,7 @@ test("a source-control.yaml that cannot be read leaves pull requests alone and d
   });
   assert.deepEqual(counts, { queued: 0, skipped: 2, failed: 0 });
   assertOnlyDisarmed(appCalls);
-  assert.match(
-    notices[0],
-    /#7 left alone: .*source-control\.yaml could not be read: EISDIR/u,
-  );
+  assert.match(notices[0], /#7 left alone: .*source-control\.yaml could not be read: EISDIR/u);
 });
 
 test("an in-tier group with a green CI Status is queued at its head with the App token", async () => {
@@ -450,11 +409,7 @@ test("an in-tier group with a green CI Status is queued at its head with the App
   assert.equal(appCalls.length, 1);
   assert.equal(appCalls[0].mutation, "enablePullRequestAutoMerge");
   assert.deepEqual(appCalls[0].variables, { id: "PR_7", head: HEAD });
-  assert.doesNotMatch(
-    appCalls[0].query,
-    /mergeMethod/u,
-    "the queue sets the method",
-  );
+  assert.doesNotMatch(appCalls[0].query, /mergeMethod/u, "the queue sets the method");
 });
 
 test("a single update whose title names its versions is queued", async () => {
@@ -523,10 +478,7 @@ test("an own action allowlisted only as a fast-tracked GitHub Action stays below
     policy: ownPolicy({ "github-actions": ["melodic-software/*"] }),
   });
   assert.deepEqual(counts, { queued: 0, skipped: 1, failed: 0 });
-  assert.match(
-    notices[0],
-    /psscriptanalyzer changes its minor version below 1\.0/u,
-  );
+  assert.match(notices[0], /psscriptanalyzer changes its minor version below 1\.0/u);
 });
 
 test("only pull requests authored by Dependabot's account id are considered", async () => {
@@ -548,27 +500,18 @@ test("only pull requests authored by Dependabot's account id are considered", as
 });
 
 test("an out-of-tier pull request is left alone and noted", async () => {
-  const message = GROUP_MESSAGE.replaceAll(
-    "actions/setup-dotnet",
-    "docker/login-action",
-  );
+  const message = GROUP_MESSAGE.replaceAll("actions/setup-dotnet", "docker/login-action");
   const { counts, appCalls, notices } = await runWithFakes({
     pulls: [
       dependabotPull(7, {
-        body: GROUP_BODY.replaceAll(
-          "actions/setup-dotnet",
-          "docker/login-action",
-        ),
+        body: GROUP_BODY.replaceAll("actions/setup-dotnet", "docker/login-action"),
       }),
     ],
     commits: { 7: [dependabotCommit(message)] },
   });
   assert.deepEqual(counts, { queued: 0, skipped: 1, failed: 0 });
   assert.equal(appCalls.length, 0);
-  assert.match(
-    notices[0],
-    /#7 left alone: docker\/login-action is not an allowlisted publisher/u,
-  );
+  assert.match(notices[0], /#7 left alone: docker\/login-action is not an allowlisted publisher/u);
 });
 
 test("a pull request whose head commit is not Dependabot's is left alone", async () => {
@@ -606,10 +549,7 @@ test("a failed disarm of a gate-failing pull request warns and counts as failed"
     appErrors: { "PR_7:disablePullRequestAutoMerge": "boom" },
   });
   assert.deepEqual(counts, { queued: 0, skipped: 0, failed: 1 });
-  assert.match(
-    warnings[0],
-    /^Could not disarm #7, which fails the gate: boom$/u,
-  );
+  assert.match(warnings[0], /^Could not disarm #7, which fails the gate: boom$/u);
 });
 
 test("a head commit without readable metadata is left alone", async () => {
@@ -621,16 +561,8 @@ test("a head commit without readable metadata is left alone", async () => {
 });
 
 for (const [label, runs, shown] of [
-  [
-    "failed",
-    [{ id: 2, status: "completed", conclusion: "failure" }],
-    "failure",
-  ],
-  [
-    "in progress",
-    [{ id: 2, status: "in_progress", conclusion: null }],
-    "in_progress",
-  ],
+  ["failed", [{ id: 2, status: "completed", conclusion: "failure" }], "failure"],
+  ["in progress", [{ id: 2, status: "in_progress", conclusion: null }], "in_progress"],
   ["missing", [], "missing"],
   [
     "failed after an earlier success",
@@ -718,10 +650,7 @@ test("a refusal for missing workflows permission warns, marks failed, and still 
   assert.equal(warnings.length, 1);
   assert.equal(failures.length, 1);
   assert.match(failures[0], /1 failed/u);
-  assert.match(
-    warnings[0],
-    /^melodic-release lacks workflows: write, so #7 was not queued/u,
-  );
+  assert.match(warnings[0], /^melodic-release lacks workflows: write, so #7 was not queued/u);
   assert.deepEqual(
     appCalls.map((call) => call.variables.id),
     ["PR_7", "PR_8"],
@@ -748,11 +677,10 @@ test("a failed listing warns, marks failed, and does not throw", async () => {
 });
 
 test("the queue runs on workflow_run, daily safety schedule, and dispatch with a preflight gate and no merge_group trigger", () => {
-  assert.deepEqual(Object.keys(queueWorkflow.on).sort(), [
-    "schedule",
-    "workflow_dispatch",
-    "workflow_run",
-  ]);
+  assert.deepEqual(
+    new Set(Object.keys(queueWorkflow.on)),
+    new Set(["schedule", "workflow_dispatch", "workflow_run"]),
+  );
   assert.equal(
     queueWorkflow.on.merge_group,
     undefined,
@@ -774,23 +702,14 @@ test("the queue runs on workflow_run, daily safety schedule, and dispatch with a
   assert.equal(preflight.environment, undefined);
   assert.deepEqual(preflight.permissions, { "pull-requests": "read" });
   assert.equal(
-    preflight.steps.some((s) =>
-      String(s.uses ?? "").startsWith("actions/checkout@"),
-    ),
+    preflight.steps.some((s) => String(s.uses ?? "").startsWith("actions/checkout@")),
     false,
     "preflight must check open Dependabot PRs without checking out the repo",
   );
   assert.match(preflight.if, /github\.ref == 'refs\/heads\/main'/u);
   assert.doesNotMatch(preflight.if, /merge_group/u);
-  assert.match(
-    preflight.if,
-    /startsWith\(github\.event\.workflow_run\.head_branch, 'dependabot\/'\)/u,
-  );
   assert.equal(job.needs, "check-preflight");
-  assert.equal(
-    job.if,
-    `\${{ needs.check-preflight.outputs.has-open-dependabot-prs == 'true' }}`,
-  );
+  assert.equal(job.if, `\${{ needs.check-preflight.outputs.has-open-dependabot-prs == 'true' }}`);
   const checkoutStep = step("Check out");
   assert.equal(
     checkoutStep.with.ref,
@@ -803,6 +722,7 @@ test("the queue runs on workflow_run, daily safety schedule, and dispatch with a
 test("the job token holds only the reads the queue makes", () => {
   assert.deepEqual(queueWorkflow.permissions, {});
   assert.deepEqual(job.permissions, {
+    actions: "read",
     contents: "read",
     issues: "read",
     "pull-requests": "read",
@@ -814,22 +734,14 @@ test("the App token is minted as release-tag.yml mints it, with workflows write"
   assert.equal(job.environment.name, "plugin-release");
   const mint = step("Mint the release App token");
   assert.equal(mint["continue-on-error"], true);
-  assert.equal(
-    mint.with["client-id"],
-    `\${{ vars.PLUGIN_RELEASE_APP_CLIENT_ID }}`,
-  );
-  assert.equal(
-    mint.with["private-key"],
-    `\${{ secrets.PLUGIN_RELEASE_APP_PRIVATE_KEY }}`,
-  );
+  assert.equal(mint.with["client-id"], `\${{ vars.PLUGIN_RELEASE_APP_CLIENT_ID }}`);
+  assert.equal(mint.with["private-key"], `\${{ secrets.PLUGIN_RELEASE_APP_PRIVATE_KEY }}`);
   assert.equal(mint.with["permission-contents"], "write");
   assert.equal(mint.with["permission-pull-requests"], "write");
   assert.equal(mint.with["permission-workflows"], "write");
   const release = readWorkflow("release-tag.yml").jobs.tag;
   assert.equal(release.environment, job.environment.name);
-  const releaseMint = release.steps.find(
-    (candidate) => candidate.uses === mint.uses,
-  );
+  const releaseMint = release.steps.find((candidate) => candidate.uses === mint.uses);
   assert.ok(releaseMint, "both mint with the same pinned action");
   assert.equal(releaseMint.with["client-id"], mint.with["client-id"]);
   assert.equal(releaseMint.with["private-key"], mint.with["private-key"]);
@@ -838,10 +750,7 @@ test("the App token is minted as release-tag.yml mints it, with workflows write"
 test("a failed mint fails the job with a diagnostic error and the queue step does not swallow errors", () => {
   const failMint = step("Fail when no token was minted");
   assert.equal(failMint.if, `\${{ steps.app-token.outcome != 'success' }}`);
-  assert.match(
-    failMint.run,
-    /::error::.*melodic-release lacks workflows: write/u,
-  );
+  assert.match(failMint.run, /::error::.*melodic-release lacks workflows: write/u);
   assert.match(failMint.run, /\bexit 1\b/u);
   const queue = step("Queue in-tier Dependabot pull requests");
   assert.equal(queue["continue-on-error"], undefined);
@@ -850,18 +759,9 @@ test("a failed mint fails the job with a diagnostic error and the queue step doe
 
 test("the queue's tier inputs match the reusable's SSOT defaults", () => {
   const inputs = reusable.on.workflow_call.inputs;
-  assert.equal(
-    queueEnv.PUBLISHER_ALLOWLIST ?? "",
-    inputs["publisher-allowlist"].default,
-  );
-  assert.equal(
-    queueEnv.PACKAGE_AUTO_MERGE,
-    String(inputs["package-auto-merge"].default),
-  );
-  assert.equal(
-    queueEnv.REVIEW_ONLY_DEPENDENCIES,
-    inputs["review-only-dependencies"].default,
-  );
+  assert.equal(queueEnv.PUBLISHER_ALLOWLIST ?? "", inputs["publisher-allowlist"].default);
+  assert.equal(queueEnv.PACKAGE_AUTO_MERGE, String(inputs["package-auto-merge"].default));
+  assert.equal(queueEnv.REVIEW_ONLY_DEPENDENCIES, inputs["review-only-dependencies"].default);
 });
 
 const npmPull = (name, number = 7) => {
@@ -956,8 +856,5 @@ test("both tokens' API calls are logged", () => {
   assert.match(queueSource, /budget\.watch\(app, "release-app-token"\)/u);
   const log = step("Log the API budget");
   assert.equal(log.uses, "$/.github/actions/report-api-budget");
-  assert.deepEqual(log.with.tokens.split(" "), [
-    "github-token",
-    "release-app-token",
-  ]);
+  assert.deepEqual(log.with.tokens.split(" "), ["github-token", "release-app-token"]);
 });

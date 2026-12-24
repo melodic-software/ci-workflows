@@ -1,0 +1,18 @@
+name: Report Lock Failure
+description: >-
+  Fail with the cause and the fix for each class of failure that
+  `repin-actions-lock` reported.
+
+inputs:
+  failure-classes:
+    description: Space-separated failure classes.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Fail when the lock could not be advanced
+      shell: bash
+      env:
+        FAILURE_CLASSES: ${{ inputs.failure-classes }}
+      run: bash "$GITHUB_ACTION_PATH/report.sh"

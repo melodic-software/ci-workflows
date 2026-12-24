@@ -1,8 +1,3 @@
-/**
- * Parser for `pip` `group-by: dependency-name` multi-directory entries in
- * `.github/dependabot.yml`.
- */
-
 import { trimChar } from "#shared/runtime/index.ts";
 
 const DEPENDABOT_ENTRY_RE = /^(\s*)-\s+package-ecosystem:\s*["']?([A-Za-z0-9_-]+)/u;
@@ -127,7 +122,6 @@ function extractPipGroupsFromEntries(
   return result;
 }
 
-/** Parse `pip` `group-by: dependency-name` multi-directory groups from `.github/dependabot.yml`. */
 export function parsePipDependencyGroups(dependabotYaml: string): PipDependencyGroup[] {
   const entries: DependabotEntryDraft[] = [];
   const state: DependabotParseState = {

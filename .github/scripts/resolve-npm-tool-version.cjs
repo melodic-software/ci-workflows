@@ -1,12 +1,5 @@
 "use strict";
 
-/**
- * Resolve an npm tool version for composite actions.
- *
- * Precedence: explicit input → exact package.json pin → reviewed fallback.
- * Ranges / aliases / conflicting declarations fail closed.
- */
-
 const fs = require("node:fs");
 const path = require("node:path");
 

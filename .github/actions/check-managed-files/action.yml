@@ -5,9 +5,11 @@ description: >-
   melodic-software/standards as the `standards_repository` in its
   source-control.yaml, the line that makes the shared policy apply. A
   standards-sync PR is instead verified to hold exactly what sync-manifest
-  apply produces at standards main HEAD, as resolved when the check runs, plus
-  at most an advance of its locked ci-workflows commit and of official actions'
-  locked tags. A repository of the standards owner that the manifest does not list fails. Callers reference
+  apply produces at the standards commit named in the message of its
+  App-authored, GitHub-signed commit, plus at most an advance of its locked ci-workflows commit and of official actions'
+  locked tags. That commit must be on standards main and not older than the one
+  the last merged sync PR was made from, so a sync PR stays valid when standards
+  main moves on while it waits. A repository of the standards owner that the manifest does not list fails. Callers reference
   this action at @main. Advisory-first: wire into ci-status only after a clean soak.
 
 inputs:
@@ -18,7 +20,7 @@ inputs:
       live for this repository: a fixed SHA stops tracking target and
       component changes as soon as standards moves. A caller may pin a full
       SHA to freeze the managed-file list. Sync mode ignores it and always
-      verifies against standards main.
+      verifies against a commit on standards main.
     default: main
   repository:
     description: Target repository identity OWNER/REPO (defaults to this repo).
@@ -76,6 +78,7 @@ runs:
           await require(require("node:path").join(process.env.ACTION_PATH, "check.cjs")).runDependabotModeStep({ github, context, core, env: process.env });
 
     - name: Verify sync PR commits
+      id: commits
       if: steps.mode.outputs.mode == 'sync'
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
@@ -156,7 +159,22 @@ runs:
         repository: melodic-software/standards
         ref: ${{ (steps.group.outputs.mode || steps.mode.outputs.mode) == 'sync' && 'main' || inputs.standards-ref }}
         path: .managed-files-guard-standards
+        fetch-depth: ${{ (steps.group.outputs.mode || steps.mode.outputs.mode) == 'sync' && '0' || '1' }}
         persist-credentials: false
+
+    - name: Move standards to the commit the sync PR was made from
+      if: (steps.group.outputs.mode || steps.mode.outputs.mode) == 'sync'
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        SYNC_SOURCE: ${{ steps.group.outputs.sync-source || steps.commits.outputs.sync-source }}
+        BASE_REF: ${{ github.event.merge_group.base_sha || inputs.base-ref }}
+        STANDARDS_ROOT: ${{ github.workspace }}/.managed-files-guard-standards
+        BUDGET_TOKEN: ${{ inputs.github-token == github.token && 'github-token' || '' }}
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: >-
+          await require(require("node:path").join(process.env.ACTION_PATH, "check.cjs")).runCheckoutSyncSourceStep({ github, context, core, env: process.env });
 
     - name: Detect the engine flavor
       id: engine

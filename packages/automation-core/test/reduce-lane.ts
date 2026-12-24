@@ -10,7 +10,6 @@ export type ReviewLane = "code-review" | "security-review";
 
 type CodexFallback = NonNullable<ReducePrPipelineVerdictsParams["codexFallback"]>;
 
-/** Reduces a pull request where only one review lane ran, over one partition. */
 export function reduceReviewLane(
   lane: ReviewLane,
   legs: CodexFallback["codeLegOutcomes"],

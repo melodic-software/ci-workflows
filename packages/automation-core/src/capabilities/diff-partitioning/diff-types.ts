@@ -1,7 +1,3 @@
-/**
- * Pure data contracts for `diff-partitioning`. Zero Node builtins, zero I/O.
- */
-
 export type DiffRiskTier = "A" | "B" | "C";
 
 export type DiffFileCategory =

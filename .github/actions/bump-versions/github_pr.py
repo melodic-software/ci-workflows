@@ -308,35 +308,6 @@ def disarm_auto_merge(pr: int, repo: str) -> None:
         )
 
 
-CRYPTO_VERIFICATION_TOKENS = (
-    "sums from",
-    "signature checked",
-    "authenticode",
-    "attested by",
-    "sha256",
-    "sha-256",
-    "sha512",
-    "slsa",
-    "provenance",
-    "integrity",
-    "digest",
-)
-
-
-def is_crypto_verified(row: dict[str, Any]) -> bool:
-    """True when the row passed cryptographic verification (SLSA/Authenticode/SHA-256/registry)."""
-    if "cryptoVerified" in row:
-        return bool(row["cryptoVerified"])
-    verification = str(row.get("verification") or "").strip().lower()
-    if (
-        not verification
-        or verification == "none"
-        or verification.startswith("unverified")
-    ):
-        return False
-    return any(token in verification for token in CRYPTO_VERIFICATION_TOKENS)
-
-
 def can_skip_ai_review(rows: list[dict[str, Any]], failed: list[str]) -> bool:
     """True when every row qualifies for immediate fast-track auto-merge without AI review."""
     if not rows or failed:
@@ -346,7 +317,7 @@ def can_skip_ai_review(rows: list[dict[str, Any]], failed: list[str]) -> bool:
     return all(
         policy_mod.effective_trust_tier(r) in policy_mod.FAST_TRACK_TIERS
         and not policy_mod.is_major_gte_one(r)
-        and is_crypto_verified(r)
+        and r.get("cryptoVerified") is True
         for r in rows
     )
 

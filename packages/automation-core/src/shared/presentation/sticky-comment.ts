@@ -7,8 +7,9 @@ import {
 } from "./sanitizer.ts";
 
 const SHORT_SHA_LENGTH = 7;
-/** GitHub rejects a comment body over 65536 characters. */
-const MAX_COMMENT_LENGTH = 60_000;
+const GITHUB_COMMENT_LIMIT = 65_536;
+const COMMENT_HEADROOM = 5_536;
+const MAX_COMMENT_LENGTH = GITHUB_COMMENT_LIMIT - COMMENT_HEADROOM;
 const CUT_NOTICE = "\n\n(cut)";
 
 export type StickyOutcome =
@@ -76,23 +77,19 @@ const EXPANDED_OUTCOMES = new Set([
   "changes-requested",
 ]);
 
-/** Truncate a commit SHA or content hash to its short 7-character display prefix. */
 export function formatShortSha(sha: string): string {
   const cleaned = sha.trim().replace(/[^a-fA-F0-9]/g, "");
   return cleaned.length <= SHORT_SHA_LENGTH ? cleaned : cleaned.slice(0, SHORT_SHA_LENGTH);
 }
 
-/** Format a heading suffix with the short SHA, or nothing when there is no SHA. */
 export function formatShaSuffix(sha: string | undefined): string {
   return sha !== undefined && sha.trim().length > 0 ? ` (\`${formatShortSha(sha)}\`)` : "";
 }
 
-/** Format canonical sticky comment marker line for a capability. */
 export function formatStickyMarker(capability: string): string {
   return `<!-- automation-${capability} -->`;
 }
 
-/** Format versioned `:v1` sticky metadata comment line. */
 export function formatStickyMarkerMeta(
   capability: string,
   meta: Readonly<Record<string, string | number | boolean>>,
@@ -106,7 +103,6 @@ export function formatStickyMarkerMeta(
   return `<!-- automation-${capability}:v1 ${pairs.join(" ")} -->`;
 }
 
-/** Determine whether `<details>` should open automatically (failure/blocking/human-action only). */
 export function shouldExpandStickyDetails(outcome: string): boolean {
   return EXPANDED_OUTCOMES.has(outcome.trim().toLowerCase());
 }
@@ -164,7 +160,6 @@ function scanArbitraryMarker(lines: readonly string[]): StickyMarkerMatch {
   return noMarker();
 }
 
-/** List every canonical sticky marker for a capability, in body order. */
 export function listStickyMarkers(body: string, capability: string): readonly StickyMarkerMatch[] {
   const tag = buildCanonicalTag(capability);
   if (tag === undefined) {
@@ -178,7 +173,6 @@ export function listStickyMarkers(body: string, capability: string): readonly St
   );
 }
 
-/** Read canonical `<!-- automation-<capability> -->` sticky comment markers. */
 export function readStickyMarker(body: string, capability?: string): StickyMarkerMatch {
   const lines = body.split(/\r?\n/);
   const tag = buildCanonicalTag(capability);
@@ -190,7 +184,6 @@ export function readStickyMarker(body: string, capability?: string): StickyMarke
   return index < 0 ? noMarker() : markerMatchAt(lines, index, tag);
 }
 
-/** Extract parsed `:v1` metadata pairs from a sticky comment body. */
 export function parseStickyCardMeta(
   body: string,
   capability?: string,
@@ -209,7 +202,6 @@ export function renderLinksLine(links: readonly StickyCardLink[]): string | unde
   return rendered.length > 0 ? rendered.join(" | ") : undefined;
 }
 
-/** Render a partition findings count, or a dash when it is missing or not a number. */
 function formatFindingsCell(count: unknown): string {
   return Number.isFinite(count) ? String(count) : "-";
 }
@@ -230,10 +222,6 @@ export function renderPartitionTable(
 const HEX_SHA_RE = /^[0-9a-f]{7,64}$/iu;
 const MAX_JUDGE_MODEL_LEN = 120;
 
-/**
- * Validate and sanitize an untrusted `judgeProvenance` object, returning
- * `undefined` if required hashes or model identifiers are missing/invalid.
- */
 export function sanitizeJudgeProvenance(raw: unknown): StickyJudgeProvenance | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return undefined;
@@ -285,11 +273,6 @@ function boundCommentBody(body: string): string {
   return `${kept}${CUT_NOTICE}`;
 }
 
-/**
- * Render a unified sticky PR or issue status card using canonical
- * `<!-- automation-<capability> -->` markers, 7-char SHAs, `partition` labels,
- * optional judge provenance, clickable links, and failure-only `<details open>`.
- */
 export function renderStickyCard(input: StickyCardInput): string {
   const lines: string[] = [formatStickyMarker(input.capability)];
   if (input.meta !== undefined && Object.keys(input.meta).length > 0) {
@@ -316,24 +299,20 @@ export function renderStickyCard(input: StickyCardInput): string {
   return boundCommentBody(normalizeEmDashes(lines.join("\n")));
 }
 
-/** Convenience sticky card renderer for pull-request review verdict comments. */
 export function renderPrVerdictComment(input: Omit<StickyCardInput, "capability">): string {
   return renderStickyCard({ ...input, capability: "review-pull-request" });
 }
 
 const UNBLOCK_CAPABILITY = "unblock-pull-request";
 
-/** Whether a comment carries the marker `renderUnblockStickyComment` writes. */
 export function isUnblockStickyComment(body: string): boolean {
   return listStickyMarkers(body, UNBLOCK_CAPABILITY).length > 0;
 }
 
-/** The marker that records which head an unblock round worked on. */
 export function formatUnblockRoundMarker(sha: string, attempt: number): string {
   return `${formatStickyMarker(UNBLOCK_CAPABILITY)}\n${formatStickyMarkerMeta(UNBLOCK_CAPABILITY, { sha, attempt })}`;
 }
 
-/** Convenience sticky card renderer for pull-request unblock status comments. */
 export function renderUnblockStickyComment(input: Omit<StickyCardInput, "capability">): string {
   return renderStickyCard({ ...input, capability: UNBLOCK_CAPABILITY });
 }

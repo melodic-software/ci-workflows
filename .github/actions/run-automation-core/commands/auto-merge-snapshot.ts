@@ -1,7 +1,3 @@
-/**
- * Snapshot and GraphQL payload normalization for `evaluate-auto-merge`.
- */
-
 import type {
   CheckRunIR,
   CheckState,

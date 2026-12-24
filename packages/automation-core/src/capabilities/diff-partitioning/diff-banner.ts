@@ -1,8 +1,3 @@
-/**
- * Pure full-file generated-banner verification for synced plugin copies.
- * Zero Node builtins, zero I/O.
- */
-
 const PLUGIN_COPY_PATH_RE = /^plugins\/[^/]+\/.+/u;
 const SHEBANG_RE = /^#![^\r\n]*\r?\n/u;
 const DOCTYPE_RE = /^<!doctype\b[^\r\n]*\r?\n/iu;
@@ -43,10 +38,6 @@ function splitPreservedPreamble(content: string): PreambleSplit {
       };
 }
 
-/**
- * Extract the declared canonical source path from a leading `GENERATED from <src> by ...`
- * copy banner, if present.
- */
 export function extractGeneratedBannerSource(copyContent: string): string | null {
   if (!copyContent) return null;
   const { bannerStart } = splitPreservedPreamble(copyContent);
@@ -58,11 +49,6 @@ export function extractGeneratedBannerSource(copyContent: string): string | null
   return isSafeCanonicalPath(src) ? src : null;
 }
 
-/**
- * Verify that `copyContent` differs from `canonicalContent` ONLY by a leading
- * `GENERATED from <expectedCanonicalPath> by ...` banner and is otherwise 100%
- * byte-identical across the entire file.
- */
 export function verifyBannerOnlyCopyContent(
   copyContent: string,
   canonicalContent: string,
@@ -117,10 +103,6 @@ export interface VerifyBannerOnlyCopyPairParams {
   readonly isDeleted?: boolean | undefined;
 }
 
-/**
- * Verify that both pre- and post-change full file contents of `copyPath` match
- * `canonicalPath` byte-for-byte once the generated copy banner is removed.
- */
 export function verifyBannerOnlyCopyPair(params: VerifyBannerOnlyCopyPairParams): boolean {
   if (
     !params.canonicalPath ||

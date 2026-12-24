@@ -1,9 +1,3 @@
-/**
- * Zero-LLM deterministic DORA, Rework, per-stage KPI, and `remediationKind`
- * summary builder matching `schemas/v1/telemetry-summary.schema.json`.
- * Zero I/O.
- */
-
 import { REMEDIATION_KINDS } from "#shared/kernel/index.ts";
 
 import { computeKpiRollup, type SemanticClassifierCalibrationSummary } from "./kpi-metrics.ts";
@@ -98,7 +92,6 @@ function summarizeStageSamples(
   };
 }
 
-/** Compute deterministic per-stage latency, failure, token, and stop KPIs. */
 export function computePerStageKpis(
   samples: readonly TelemetrySampleExtended[],
 ): readonly TelemetryStageKpi[] {
@@ -184,7 +177,6 @@ function buildCalibrationRemediations(
   return items;
 }
 
-/** Deterministically classify telemetry anomalies into canonical `remediationKind` recommendations. */
 export function classifyTelemetryRemediation(params: {
   readonly stages: readonly TelemetryStageKpi[];
   readonly rework: TelemetrySummaryRework;
@@ -223,7 +215,6 @@ export function classifyTelemetryRemediation(params: {
   return recommendations;
 }
 
-/** Build the immutable `telemetry-summary.v1.json` document deterministically without LLM calls. */
 export function buildTelemetrySummaryV1(input: BuildTelemetrySummaryInput): TelemetrySummaryV1 {
   const safeLookbackDays = Math.max(1, Math.trunc(input.lookbackDays));
   const baseRollup = computeKpiRollup(input.samples, {
@@ -293,7 +284,6 @@ export function buildTelemetrySummaryV1(input: BuildTelemetrySummaryInput): Tele
   };
 }
 
-/** Lightweight structural & enum validator for `telemetry-summary.v1.json`. */
 export function validateTelemetrySummaryV1(value: unknown): {
   readonly ok: boolean;
   readonly errors: readonly string[];

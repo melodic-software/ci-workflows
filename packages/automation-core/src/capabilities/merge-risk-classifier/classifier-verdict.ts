@@ -1,8 +1,3 @@
-/**
- * Pure SHA-bound semantic classifier output validation and mode-aware gate evaluation.
- * Zero Node builtins, zero I/O.
- */
-
 import {
   isPlainObject,
   type SemanticClassifierMode,
@@ -80,7 +75,6 @@ function validateScalarFields(raw: Record<string, unknown>): string | null {
   return null;
 }
 
-/** Validate structured semantic classifier JSON and enforce exact 40-hex SHA binding. */
 export function validateSemanticClassifierOutput(
   params: ValidateSemanticClassifierOutputParams,
 ): SemanticClassifierValidationResult {
@@ -183,10 +177,6 @@ function evaluateValidatedVerdict(params: {
   });
 }
 
-/**
- * Evaluate the semantic risk classifier gate under `off`, `advisory`, or `enforcing` mode.
- * Fail-closed on `policySelfEdit` or missing/invalid SHA-bound output in `enforcing` mode.
- */
 export function evaluateSemanticClassifierGate(
   params: EvaluateSemanticClassifierGateParams,
 ): SemanticClassifierOutcome {

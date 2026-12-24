@@ -1,8 +1,3 @@
-/**
- * Step 3 middleware: builds `automation.*` + `cicd.*` + `gen_ai.*` OTLP/JSON span payload,
- * writes `otel.jsonl`, and optionally exports over SSRF-validated OTLP HTTP.
- */
-
 import {
   buildAutomationSpanAttributes,
   buildOtlpSpanRecord,

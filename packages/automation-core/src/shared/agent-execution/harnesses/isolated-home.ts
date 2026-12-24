@@ -1,8 +1,3 @@
-/**
- * Isolated temporary `$HOME` (`0700` dir / `0600` config files) and sanitized environment
- * construction for the Zone 2 harness driver.
- */
-
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -22,10 +17,6 @@ export interface IsolatedHomeLayout {
   cleanup(): void;
 }
 
-/**
- * Allocates an isolated `0700` home hierarchy outside the user's host `$HOME` so harnesses
- * never inherit local plugins, OAuth sessions, hooks, or global MCP configs.
- */
 export function createIsolatedHomeLayout(tempRootDir?: string): IsolatedHomeLayout {
   const baseTemp = tempRootDir ?? os.tmpdir();
   const rootDir = fs.mkdtempSync(path.join(baseTemp, "automation-harness-"));
@@ -63,10 +54,6 @@ export function createIsolatedHomeLayout(tempRootDir?: string): IsolatedHomeLayo
   };
 }
 
-/**
- * Builds an isolated process environment containing only safe base OS keys, traceparent,
- * isolated XDG/HOME paths, and the resolved runtime credential.
- */
 export function buildIsolatedDriverEnv(params: {
   readonly baseEnv?: Readonly<Record<string, string | undefined>> | undefined;
   readonly layout: IsolatedHomeLayout;

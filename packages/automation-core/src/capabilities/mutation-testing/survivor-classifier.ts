@@ -92,9 +92,6 @@ function deterministicClassification(
   };
 }
 
-/**
- * Normalize raw `classify-survivors` JSON array from `mutation-test.schema.json`.
- */
 export function normalizeAgentSurvivorTriage(raw: unknown): readonly AgentMutantTriageEntry[] {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     return [];
@@ -130,10 +127,6 @@ export function normalizeAgentSurvivorTriage(raw: unknown): readonly AgentMutant
   return entries;
 }
 
-/**
- * `classify-survivors`: Classify surviving mutants deterministically and with
- * optional agent triage, enforcing ZERO numeric kill-rate `%` gate.
- */
 export function classifySurvivingMutants(input: ClassifySurvivorsInput): ClassifiedSurvivorsResult {
   const totalEvaluated = input.outcomes.length;
   const killedCount = input.outcomes.filter((o) => o.status === "killed").length;
@@ -175,10 +168,6 @@ export function classifySurvivingMutants(input: ClassifySurvivorsInput): Classif
   };
 }
 
-/**
- * Render the sticky PR/issue survivor report (`<!-- automation-run-mutation-tests -->`)
- * and step summary via `#shared/presentation`.
- */
 export function renderMutationSummaryReport(input: MutationSummaryReportInput): {
   readonly cardMarkdown: string;
   readonly stepSummaryMarkdown: string;

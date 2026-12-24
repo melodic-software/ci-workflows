@@ -3,13 +3,16 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+
 import {
   isTrustedAccount,
   loadTrustedList,
   trustedListPath,
 } from "../check-trusted-trigger/trusted-actors.mjs";
+import { resolveDependabotReview } from "./dependabot-review.mjs";
 import { standardsSyncNeedsReview } from "./standards-sync-review.mjs";
 
+const STANDARDS_POLICY_PATH = "components/dependabot-policy/policy.json";
 const KERNEL_DOMAIN_VALUES_REL = path.join(
   "packages",
   "automation-core",
@@ -46,15 +49,12 @@ const POSITIVE_INT_RE = /^[1-9][0-9]*$/u;
 
 function hasHoldLabel(labels) {
   if (!Array.isArray(labels)) return false;
-  return labels.some(
-    (label) => String(label?.name ?? "").toLowerCase() === HOLD_LABEL,
-  );
+  return labels.some((label) => String(label?.name ?? "").toLowerCase() === HOLD_LABEL);
 }
 
 function isSameRepository(pr, repository, repositoryId) {
   const sameRepoName = pr?.head?.repo?.full_name === repository;
-  const sameRepoId =
-    !repositoryId || String(pr?.head?.repo?.id ?? "") === String(repositoryId);
+  const sameRepoId = !repositoryId || String(pr?.head?.repo?.id ?? "") === String(repositoryId);
   return sameRepoName && sameRepoId;
 }
 
@@ -99,9 +99,7 @@ function findUntrusted(pr, sender, trustedIds) {
     association: pr.author_association,
   };
   const accounts =
-    sender?.id === author.id
-      ? [author]
-      : [author, { role: "sender", id: sender?.id }];
+    sender?.id === author.id ? [author] : [author, { role: "sender", id: sender?.id }];
   return accounts.find((account) => !isTrustedAccount(account, trustedIds));
 }
 
@@ -204,10 +202,7 @@ export function evaluateReviewTrigger(options) {
   ) {
     return { proceed: false, reason: "pull-request-target-dependabot-only" };
   }
-  if (
-    eventName === "pull_request_target" &&
-    (defaultBranch === "" || baseRef !== defaultBranch)
-  ) {
+  if (eventName === "pull_request_target" && (defaultBranch === "" || baseRef !== defaultBranch)) {
     return { proceed: false, reason: "pull-request-target-non-default-base" };
   }
 
@@ -235,6 +230,19 @@ export function evaluateReviewTrigger(options) {
 }
 
 export async function resolveReviewTrigger(options, request) {
+  if (options.eventName === "workflow_run") {
+    const { repository, repositoryId } = options;
+    return resolveDependabotReview({
+      ...options,
+      request,
+      validate: (pr) =>
+        validateDispatchedPullRequest(pr, {
+          repository,
+          repositoryId,
+          prNumber: pr.number,
+        }),
+    });
+  }
   const decision = evaluateReviewTrigger(options);
   const { eventName, repository, payload } = options;
   if (
@@ -278,9 +286,7 @@ async function fetchPullRequest({ request, repository, prNumber }) {
 
 function writeOutputs(values, outputFile) {
   if (!outputFile) return;
-  const lines = Object.entries(values).map(
-    ([key, value]) => `${key}=${String(value ?? "")}`,
-  );
+  const lines = Object.entries(values).map(([key, value]) => `${key}=${String(value ?? "")}`);
   appendFileSync(outputFile, `${lines.join("\n")}\n`, "utf8");
 }
 
@@ -296,10 +302,13 @@ function writeStopOutputs(reason, outputFile) {
   );
 }
 
+const readPolicyText = (eventName, env) =>
+  eventName === "workflow_run"
+    ? readFileSync(path.join(env.STANDARDS_DIR, STANDARDS_POLICY_PATH), "utf8")
+    : "";
+
 const readTrustedIds = (eventName, env) =>
-  eventName === "workflow_dispatch"
-    ? new Set()
-    : loadTrustedList(trustedListPath(env)).ids;
+  eventName === "workflow_dispatch" ? new Set() : loadTrustedList(trustedListPath(env)).ids;
 
 function warnUntrusted({ reason, accountId }) {
   if (!reason.startsWith("untrusted-")) return;
@@ -328,10 +337,13 @@ export async function main(env = process.env) {
       repository: env.GITHUB_REPOSITORY || "",
       repositoryId: env.GITHUB_REPOSITORY_ID || "",
       verifyProceed: env.VERIFY_PROCEED || "",
+      isDependabotReviewEnabled: env.DEPENDABOT_REVIEW_ENABLED === "true",
       inputPrNumber: env.INPUT_PR_NUMBER || "",
       inputHeadSha: env.INPUT_HEAD_SHA || "",
       payload,
       trustedIds: readTrustedIds(eventName, env),
+      policyText: readPolicyText(eventName, env),
+      runId: Number(env.GITHUB_RUN_ID),
     },
     request,
   );

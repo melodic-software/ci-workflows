@@ -1,10 +1,3 @@
-/**
- * Pure-TS parsers normalizing CLI output from static-analysis tools
- * (`osv-scanner`, `biome`, `ruff`, `knip`, `vulture`, `ast-grep`, `golangci`)
- * into a uniform finding shape.
- * Zero filesystem, process, or network imports.
- */
-
 import { trimTrailingChar } from "#shared/runtime/index.ts";
 
 export const STATIC_ANALYSIS_TOOLS = Object.freeze([
@@ -32,9 +25,6 @@ export interface StaticAnalysisFinding {
   readonly sourceLine?: string;
 }
 
-/**
- * Normalize a reported path relative to `rootDir` using forward slashes.
- */
 export function normalizeFindingPath(rawPath: string, rootDir = ""): string {
   const normalized = String(rawPath || "").replaceAll("\\", "/");
   const normalizedRoot = trimTrailingChar(String(rootDir || "").replaceAll("\\", "/"), "/");
@@ -86,9 +76,6 @@ function collectOsvPackageFindings(
   }
 }
 
-/**
- * Parse `osv-scanner scan source --format=json` output into normalized findings.
- */
 export function parseOsvJsonFindings(
   jsonText: string,
   rootDir = "",
@@ -113,9 +100,6 @@ export function parseOsvJsonFindings(
   return Object.freeze(findings);
 }
 
-/**
- * Parse `biome check --reporter=json` output into normalized findings.
- */
 export function parseBiomeJsonFindings(
   jsonText: string,
   rootDir = "",
@@ -150,9 +134,6 @@ export function parseBiomeJsonFindings(
   return Object.freeze(findings);
 }
 
-/**
- * Parse `ruff check --output-format=json` output into normalized findings.
- */
 export function parseRuffJsonFindings(
   jsonText: string,
   rootDir = "",
@@ -258,9 +239,6 @@ function collectKnipRowFindings(
   }
 }
 
-/**
- * Parse `knip --reporter json` output into normalized findings.
- */
 export function parseKnipJsonFindings(
   jsonText: string,
   rootDir = "",
@@ -327,9 +305,6 @@ function vultureKindCode(message: string): string {
   return kind ? `${kind[1] ?? ""}-${kind[2] ?? ""}` : "dead-code";
 }
 
-/**
- * Parse `vulture` plain-text output (`path:line: message`) into normalized findings.
- */
 export function parseVultureTextFindings(
   text: string,
   rootDir = "",
@@ -342,9 +317,6 @@ export function parseVultureTextFindings(
   });
 }
 
-/**
- * Parse `ast-grep scan --json=compact` array output into normalized findings.
- */
 export function parseAstGrepJsonFindings(
   jsonText: string,
   rootDir = "",

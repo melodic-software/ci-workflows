@@ -1,6 +1,3 @@
-# OS/editor noise plus build and cache output from tooling this repository runs.
-
-# OS / editor noise
 .DS_Store
 Thumbs.db
 *.swp
@@ -9,28 +6,19 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 
-# Claude Code worktrees (per-checkout; PR worktree workflow)
 .claude/worktrees/
 .work/
 
-# Node
 node_modules/
 
-# Python tooling
 .ruff_cache/
 __pycache__/
 
-# Link checking — lychee's cache, written at the repository root by a local
-# `lychee` run.
 .lycheecache
 
-# .NET — build output from the dotnet fixtures
 bin/
 obj/
 
-# Repo-local .NET SDK installed by the cloud bootstrap on a fresh VM — a
-# multi-hundred-MB tool tree, not repository content.
 .dotnet/
 
-# Personal overrides beside tracked convention layers (docs/conventions/work-items.local.yaml)
 docs/conventions/**/*.local.*

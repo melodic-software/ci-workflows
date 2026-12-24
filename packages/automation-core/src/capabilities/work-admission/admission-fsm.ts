@@ -1,10 +1,3 @@
-/**
- * Pure zero-I/O deterministic Work Admission Finite State Machine (FSM).
- * Enforces CONWIP ceilings, priority and dependency ordering, single-owner
- * claim uniqueness across active runs and open PRs, scope filtering, and
- * idempotent re-run stability with explicit machine reason codes.
- */
-
 import type { StageReport, WorkItemId } from "#shared/kernel/index.ts";
 import { renderStageStepSummary } from "#shared/presentation/index.ts";
 
@@ -208,7 +201,6 @@ function summarizeAdmissionCounts(
   return counts;
 }
 
-/** Deterministically evaluate work candidates through the Work Admission FSM. */
 export function evaluateWorkAdmission(input: EvaluateWorkAdmissionInput): WorkAdmissionFsmResult {
   const highBase =
     input.maxConcurrent !== undefined && input.maxConcurrent > 0

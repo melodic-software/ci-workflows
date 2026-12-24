@@ -11,10 +11,6 @@ export interface BotThreadTriageResult {
   readonly humanOpenThreadIds: readonly string[];
 }
 
-/**
- * Purely partition unresolved review threads into auto-resolvable outdated bot threads,
- * active bot threads, and human-authored threads requiring reviewer attention.
- */
 export function triageBotThreads(
   threads: readonly BotReviewThread[],
   extraTrustedBots: readonly string[] = [],

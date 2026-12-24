@@ -1,10 +1,3 @@
-/**
- * Pure Policy Pass: deterministic `merge-risk` scorer, `D3` `spec-verify` skip
- * evaluator (short-circuiting missing linked-issue structured criteria before
- * path matching), and fail-closed `security-review` skip evaluator.
- * Zero I/O, zero external imports.
- */
-
 import type {
   MergeRiskAssessment,
   MergeRiskSignal,
@@ -156,10 +149,6 @@ function collectRiskSignals(params: {
   return { signals: Object.freeze(signals), totalChangedLines };
 }
 
-/**
- * Compute a deterministic merge-risk score (`0..100`), tier, and optional LLM
- * escalation decision from pull-request file metadata.
- */
 export function scoreMergeRisk({
   files,
   commitsCount = 1,
@@ -219,11 +208,6 @@ export interface SpecVerifyDecision extends SpecVerifySkipDecision {
   readonly verdict?: "skip" | undefined;
 }
 
-/**
- * Evaluate whether tiered `spec-verify` can deterministically skip.
- * Per D3, missing linked-issue structured acceptance criteria (`!hasLinkedIssueCriteria`
- * or `linkedIssueCriteriaCount === 0`) short-circuits BEFORE `NEVER_SKIP_SPEC_PATTERNS`.
- */
 export function shouldSkipSpecVerify({
   files,
   skipPaths = ["**/*.md", ".changes/**"],

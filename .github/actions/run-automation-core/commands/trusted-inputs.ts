@@ -1,7 +1,3 @@
-/**
- * Input checks for `invoke-agent-adapter` runs limited to trusted inputs: `trustedPromptsOnly`, or workspace overrides disallowed.
- */
-
 import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
 
@@ -18,11 +14,6 @@ function runsTrustedOnly(ctx: TrustContext, payload: Readonly<Record<string, unk
   );
 }
 
-/**
- * Returns the run's plugin folders. A trusted-only run gets each folder as the agent's CLI would
- * resolve it, from `workingDir` and through links, and refuses one that is not an existing folder
- * or that names or resolves to a place inside or above the checkout or the working directory.
- */
 export function pluginDirsForRun(
   ctx: TrustContext,
   payload: Readonly<Record<string, unknown>>,
@@ -48,10 +39,6 @@ export function pluginDirsForRun(
   });
 }
 
-/**
- * In a trusted-only run, refuses a `binary` override that is not an existing absolute path, or
- * that names or resolves to a place inside or above the checkout or the working directory.
- */
 export function assertTrustedRunBinary(
   ctx: TrustContext,
   payload: Readonly<Record<string, unknown>>,

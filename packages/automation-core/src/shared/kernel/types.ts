@@ -1,8 +1,3 @@
-/**
- * Core pure TypeScript contracts shared across capabilities and deep modules.
- * Zero Node builtins, zero I/O. Every exported interface declares readonly properties.
- */
-
 import type { ResolvedAutomationConfig } from "./config-types.ts";
 import type {
   AllowedEffect,
@@ -151,7 +146,6 @@ export interface RawExecutionOutput {
   readonly stdout: string;
   readonly stderr: string;
   readonly timedOut?: boolean | undefined;
-  /** The stream that lost output past the size cap; `stdout` when both did. */
   readonly outputCut?: "stdout" | "stderr" | undefined;
 }
 

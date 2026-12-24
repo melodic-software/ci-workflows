@@ -138,7 +138,7 @@ class BatchModeTests(unittest.TestCase):
 
         expected_splits = {
             "installer-changed": "changed-manifest",
-            "unverified-tool": "unverified-checksum",
+            "unverified-tool": "unproven-origin",
             "major-tool": "major",
             "community-tool": "community-review",
             "cve-tool": "security-fix",

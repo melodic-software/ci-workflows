@@ -1,9 +1,3 @@
-/**
- * Pure-TS shrinking-ratchet evaluator for org-wide static-analysis tools
- * (`osv-scanner`, `biome`, `ruff`, `knip`, `vulture`, `ast-grep`, `golangci`).
- * Zero filesystem, process, or network imports.
- */
-
 import { CHECK_SEVERITIES, type StageReport } from "#shared/kernel/index.ts";
 import { renderStageStepSummary } from "#shared/presentation/index.ts";
 
@@ -212,9 +206,6 @@ function partitionRatchetFindings(
   return { blockingFindings, advisoryFindings, remedy };
 }
 
-/**
- * Evaluate static-analysis findings with fleet-safe shrinking-ratchet semantics.
- */
 export function evaluateStaticAnalysisRatchet(
   input: EvaluateStaticAnalysisRatchetInput,
 ): StaticAnalysisRatchetResult {

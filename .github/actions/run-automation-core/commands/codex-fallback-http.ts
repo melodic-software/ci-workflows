@@ -1,7 +1,3 @@
-/**
- * GitHub REST HTTP transport helpers for `await-codex-fallback`.
- */
-
 import { parseNextLink } from "#automation-core";
 
 const MAX_LIST_PAGES = 50;
@@ -66,7 +62,6 @@ type FetchFailure = {
   readonly error: string;
 };
 
-/** Read a pull request's list; `complete` is false when not every page could be read. */
 export async function fetchPullRequestList(
   params: PullRequestReadParams,
   resource: string,

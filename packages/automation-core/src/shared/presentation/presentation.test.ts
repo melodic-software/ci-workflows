@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import {
   containsNegatedClosingKeyword,
   extractClosingIssueNumbers,
@@ -42,29 +43,18 @@ test("stripBiDiControlChars removes exactly the listed ranges", () => {
     [0xe0100, 0xe01ef],
   ] as const) {
     const removed = String.fromCodePoint(first, last);
-    assert.equal(
-      stripBiDiControlChars(`a${removed}b`),
-      "ab",
-      first.toString(16),
-    );
+    assert.equal(stripBiDiControlChars(`a${removed}b`), "ab", first.toString(16));
     const after = String.fromCodePoint(last + 1);
     assert.equal(stripBiDiControlChars(after), after, last.toString(16));
     const before = String.fromCodePoint(Math.max(first - 1, 1));
     assert.equal(stripBiDiControlChars(before), before, first.toString(16));
   }
-  assert.equal(
-    stripBiDiControlChars("\uD800x\uDC00\u{1F600}"),
-    "\uD800x\uDC00\u{1F600}",
-  );
+  assert.equal(stripBiDiControlChars("\uD800x\uDC00\u{1F600}"), "\uD800x\uDC00\u{1F600}");
 });
 
 test("stripCodeFences keeps text after a fence that never closes", () => {
   for (const text of ["", "a ```", "a ```ts\nb", "a ```\nb\n``` c ```\nd"]) {
-    assert.equal(
-      stripCodeFences(text),
-      text.replace("```\nb\n```", ""),
-      JSON.stringify(text),
-    );
+    assert.equal(stripCodeFences(text), text.replace("```\nb\n```", ""), JSON.stringify(text));
   }
   assert.equal(stripCodeFences("a\n~~~\nb\n~~~"), "a\n");
 });
@@ -135,10 +125,7 @@ test("sticky card uses automation marker, partition vocabulary, short SHA, prove
   assert.equal(parsedNew.found, true);
   assert.equal(parsedNew.source, "automation");
   assert.equal(parsedNew.meta.outcome, "pass");
-  assert.equal(
-    parseStickyCardMeta(passCard, "review-pull-request").sha,
-    "abcdef1234567890",
-  );
+  assert.equal(parseStickyCardMeta(passCard, "review-pull-request").sha, "abcdef1234567890");
 
   const nonCanonical = [
     "<!-- non-canonical-verdict -->",
@@ -148,10 +135,7 @@ test("sticky card uses automation marker, partition vocabulary, short SHA, prove
   const parsedOther = readStickyMarker(nonCanonical, "review-pull-request");
   assert.equal(parsedOther.found, false);
   assert.equal(parsedOther.source, "none");
-  assert.deepEqual(
-    parseStickyCardMeta(nonCanonical, "review-pull-request"),
-    {},
-  );
+  assert.deepEqual(parseStickyCardMeta(nonCanonical, "review-pull-request"), {});
 });
 
 test("partition cells show a dash for a findings count that is not a number", () => {
@@ -203,9 +187,7 @@ test("step summary renders badges, 7-char SHA, partitions, and frontier without 
 
   const frontier = formatFrontierStepSummary({
     heading: "Merge Queue Frontier",
-    entries: [
-      { prNumber: 42, state: "ready", title: "Fix #10", reason: "Clean" },
-    ],
+    entries: [{ prNumber: 42, state: "ready", title: "Fix #10", reason: "Clean" }],
   });
   assert.match(frontier, /#42/);
 });
@@ -231,9 +213,7 @@ test("PR briefing enforces <= 40 lines and PR template respects closing and nega
   assert.equal(containsNegatedClosingKeyword(prText), true);
   assert.deepEqual(extractClosingIssueNumbers(prText), ["#20"]);
   assert.deepEqual(
-    extractClosingIssueNumbers(
-      "Closes: #30\nCLOSES: #31\nFixes: o/r#32\nDo not close: #33",
-    ),
+    extractClosingIssueNumbers("Closes: #30\nCLOSES: #31\nFixes: o/r#32\nDo not close: #33"),
     ["#30", "#31", "o/r#32"],
   );
 
@@ -261,18 +241,11 @@ test("issue body helpers format contract sections and sanitize comments cleanly"
   });
   const parsed = parseIssueBodySections(issue);
   assert.equal(parsed.Summary, "Enforce 0-IO presentation");
-  assert.ok(
-    parsed["Acceptance Criteria"]?.includes(
-      "- [ ] Render automation-* markers",
-    ),
-  );
+  assert.ok(parsed["Acceptance Criteria"]?.includes("- [ ] Render automation-* markers"));
   assert.ok(parsed.Context?.includes("GH-100"));
 
   assert.equal(
-    sanitizeBoundedWorkItemComment(
-      "<!-- hidden -->ping @maintainer\u2014hi",
-      100,
-    ),
+    sanitizeBoundedWorkItemComment("<!-- hidden -->ping @maintainer\u2014hi", 100),
     "ping @maintainer-hi",
   );
 });
@@ -281,43 +254,23 @@ const NOTE = "[HTML comment removed]";
 for (const [name, body, expected] of [
   ["a comment", "a<!-- x\ny -->b", `a${NOTE}b`],
   ["several comments", "a<!-- x -->b<!-- y -->", `a${NOTE}b${NOTE}`],
-  [
-    "a comment split by an invisible character",
-    "a<!-\u200B- x -->b",
-    `a${NOTE}b`,
-  ],
+  ["a comment split by an invisible character", "a<!-\u200B- x -->b", `a${NOTE}b`],
   ["an empty comment", "a <!--> b <!---> c", `a ${NOTE} b ${NOTE} c`],
   ["comments before any text", "<!-- x -->\n  <!-- y -->\nText", "Text"],
   ["only comments", "<!-- x -->\n<!-- y -->\n", ""],
   ["only an unclosed comment", "  <!-- x\n\nhidden", ""],
   ["a comment after a non-breaking space", "\u00A0<!-- x -->", NOTE],
-  [
-    "an indented comment",
-    "- one\n  <!-- x -->\n- two",
-    `- one\n  ${NOTE}\n- two`,
-  ],
+  ["an indented comment", "- one\n  <!-- x -->\n- two", `- one\n  ${NOTE}\n- two`],
   [
     "a comment that never closes",
     "Visible\n\n  <!-- hidden\n\nhidden",
     "Visible\n\n  [unclosed HTML comment and all text after it removed]",
   ],
   ["a comment in a code span", "Match `<!-- x -->`.", `Match \`${NOTE}\`.`],
-  [
-    "a comment in a fence",
-    "```html\n<!-- x -->\n```\nend",
-    `\`\`\`html\n${NOTE}\n\`\`\`\nend`,
-  ],
+  ["a comment in a fence", "```html\n<!-- x -->\n```\nend", `\`\`\`html\n${NOTE}\n\`\`\`\nend`],
   ["a comment in indented code", "    <!-- x -->\n\nend", `${NOTE}\n\nend`],
-  [
-    "a fence that its list ends",
-    "- ```\n<!-- x -->\nend",
-    `- \`\`\`\n${NOTE}\nend`,
-  ],
-  [
-    "code without comments",
-    "Use `a --> b` and `@types/node`.",
-    "Use `a --> b` and `@types/node`.",
-  ],
+  ["a fence that its list ends", "- ```\n<!-- x -->\nend", `- \`\`\`\n${NOTE}\nend`],
+  ["code without comments", "Use `a --> b` and `@types/node`.", "Use `a --> b` and `@types/node`."],
 ] as const) {
   test(`sanitizeBoundedWorkItemComment handles ${name}`, () => {
     assert.equal(sanitizeBoundedWorkItemComment(body), expected);
@@ -326,20 +279,13 @@ for (const [name, body, expected] of [
 
 test("sanitizeBoundedWorkItemComment cuts long text between whole characters", () => {
   for (const pad of ["", "x"]) {
-    const cut = sanitizeBoundedWorkItemComment(
-      `${pad}${"\u{1F600}".repeat(50)}`,
-      60,
-    );
+    const cut = sanitizeBoundedWorkItemComment(`${pad}${"\u{1F600}".repeat(50)}`, 60);
     assert.ok(cut.length <= 60);
     assert.ok(cut.endsWith("\n[text after this point removed]"));
     assert.doesNotMatch(cut, /\p{Surrogate}/u);
   }
 });
 
-/**
- * CPU time of this thread, which a busy machine doesn't inflate as it does elapsed
- * time. Work on other threads or time spent waiting doesn't count.
- */
 function cpuMsOf(run: () => void): number {
   const before = process.threadCpuUsage();
   run();
@@ -384,10 +330,7 @@ for (const [body, shown] of [
   ["- [x] done\n\nUse `- [x] done`", "done\n\nUse - [x] done"],
   ["1. \n\nSince 1.2", "Since 1.2"],
   ["- :x: one\n- :+1: two", "\u274C one\n\u{1F44D} two"],
-  [
-    "Version (0123456) or build.0123456789 on",
-    "Version (0123456) or build.0123456789 on",
-  ],
+  ["Version (0123456) or build.0123456789 on", "Version (0123456) or build.0123456789 on"],
   ["> ```\n> 12. x\n> ```", "12. x"],
   ["Costs **$5**\n\n`C:\\x`\n\nor $6", "Costs $5\n\nC:\\x\n\nor $6"],
   ["```math\n\\sum_1^n x\n```", "$$\\sum_1^n x$$"],
@@ -407,26 +350,10 @@ for (const [body, shown, expected] of [
   ],
   [`At ${PULL} it fails`, "At #5 it fails", "At #5 it fails"],
   [`At ${PULL} now`, "At acme/demo#5 now", "At acme/demo#5 now"],
-  [
-    `See ${PULL}#issuecomment-12 now`,
-    "See #5 (comment) now",
-    "See #5 (comment 12) now",
-  ],
-  [
-    `See ${PULL}#pullrequestreview-12 now`,
-    "See #5 (review) now",
-    "See #5 (review 12) now",
-  ],
-  [
-    `At https://github.com/me/demo/commit/${SHA} now`,
-    "At me@0123456 now",
-    "At me@0123456 now",
-  ],
-  [
-    `At ${SHA}, not \`${SHA}\``,
-    `At 0123456, not ${SHA}`,
-    `At 0123456, not \`${SHA}\``,
-  ],
+  [`See ${PULL}#issuecomment-12 now`, "See #5 (comment) now", "See #5 (comment 12) now"],
+  [`See ${PULL}#pullrequestreview-12 now`, "See #5 (review) now", "See #5 (review 12) now"],
+  [`At https://github.com/me/demo/commit/${SHA} now`, "At me@0123456 now", "At me@0123456 now"],
+  [`At ${SHA}, not \`${SHA}\``, `At 0123456, not ${SHA}`, `At 0123456, not \`${SHA}\``],
   [
     "\u{1F1E9}\u{1F1EA} fails, `\u{1F1EB}\u{1F1F7}` works",
     "\u{1F1E9}\u{1F1EA} fails, \u{1F1EB}\u{1F1F7} works",
@@ -458,21 +385,14 @@ for (const [visible, shown] of [
     "\u{1F1F8} \u{1F1F0} \u{1F1EE}",
   ]) {
     test(`replaceUnshownText drops hidden words beside ${visible}: ${hidden}`, () => {
-      const result = replaceUnshownText(
-        `${visible}\n\n[//]: # (${hidden})`,
-        shown,
-      );
+      const result = replaceUnshownText(`${visible}\n\n[//]: # (${hidden})`, shown);
       assert.doesNotMatch(result, /one|two|six|ten/u);
-      assert.doesNotMatch(
-        result.split("[//]: #")[1] ?? "",
-        /\p{Regional_Indicator}/u,
-      );
+      assert.doesNotMatch(result.split("[//]: #")[1] ?? "", /\p{Regional_Indicator}/u);
     });
   }
 }
 
-const FORMULA_NOTE =
-  "[formulas below may hide text from readers; nothing was removed]";
+const FORMULA_NOTE = "[formulas below may hide text from readers; nothing was removed]";
 for (const formula of [
   "$\\color{white}{b}$",
   "$\\colorbox{black}{b}$",
@@ -525,10 +445,7 @@ for (const body of [
 }
 
 for (const [body, shown] of [
-  [
-    "It costs $5, up 20% from **last year** to $6",
-    "It costs $5, up 20% from last year to $6",
-  ],
+  ["It costs $5, up 20% from **last year** to $6", "It costs $5, up 20% from last year to $6"],
   [
     '```powershell\n$a = "$env:B\\Tiny"\nRemove C:\\c\nWrite $a\n```',
     '$a = "$env:B\\Tiny"\nRemove C:\\c\nWrite $a',
@@ -567,12 +484,7 @@ for (const [name, body, shown, expected] of [
     "Takes  of <b> here",
     `Takes ${HIDDEN} of \`<b>\` here`,
   ],
-  [
-    "an attribute",
-    '<details class="one two">x</details>',
-    "x",
-    `${HIDDEN}x</details>`,
-  ],
+  ["an attribute", '<details class="one two">x</details>', "x", `${HIDDEN}x</details>`],
   [
     "a long image description",
     `![Some words here](${UPLOAD})\n<img alt="More words" src="${UPLOAD}">`,
@@ -620,11 +532,7 @@ for (const [name, body, shown, expected] of [
 const FORMATTING_NOTE = "[formatting and any hidden text removed]";
 for (const [name, body, shown] of [
   ["a hidden line", "# One\n\nTwo words", "One"],
-  [
-    "a block that GitHub draws",
-    "```mermaid\na --> b\n```",
-    "a --> b\n\nLoading",
-  ],
+  ["a block that GitHub draws", "```mermaid\na --> b\n```", "a --> b\n\nLoading"],
   [
     "a hidden line that repeats part of a shown one",
     "Do not run the tests.\n\nrun the tests",
@@ -644,10 +552,7 @@ for (const [name, body, shown] of [
   ["everything without a shown text", "One\n\nTwo", ""],
 ] as const) {
   test(`replaceUnshownText gives the plain text for ${name}`, () => {
-    assert.equal(
-      replaceUnshownText(body, shown),
-      `${FORMATTING_NOTE}\n${shown}`.trimEnd(),
-    );
+    assert.equal(replaceUnshownText(body, shown), `${FORMATTING_NOTE}\n${shown}`.trimEnd());
   });
 }
 
@@ -716,10 +621,7 @@ test("renderStickyCard bounds the body under the GitHub comment limit and marks 
       outcome: "fail",
       detailsBody: `${pad}${"\u{1F600}".repeat(40_000)}`,
     });
-    assert.equal(
-      readStickyMarker(long, "review-pull-request").source,
-      "automation",
-    );
+    assert.equal(readStickyMarker(long, "review-pull-request").source, "automation");
     assert.ok(long.length <= 60_000);
     assert.ok(long.endsWith("\n\n(cut)"));
     assert.ok(long.isWellFormed());
@@ -754,10 +656,7 @@ for (const text of [
       verificationLines: [text],
       relatedNotes: [text],
     });
-    assert.doesNotMatch(
-      briefing,
-      /(?:closes?|fix(?:es)?|resolved)[^a-z\u200B\n]/iu,
-    );
+    assert.doesNotMatch(briefing, /(?:closes?|fix(?:es)?|resolved)[^a-z\u200B\n]/iu);
     assert.equal(briefing.replaceAll("\u200B", "").split(text).length, 5);
   });
 }
@@ -836,10 +735,7 @@ test("sticky markers are listed in body order with their own metadata", () => {
 test("a capability that is not a valid pattern fails the listing but not the read", () => {
   assert.throws(() => listStickyMarkers("plain text", "a("), SyntaxError);
   assert.equal(readStickyMarker("plain text", "a(").found, false);
-  assert.throws(
-    () => readStickyMarker("<!-- automation-a( -->", "a("),
-    SyntaxError,
-  );
+  assert.throws(() => readStickyMarker("<!-- automation-a( -->", "a("), SyntaxError);
 });
 
 test("step summary and sticky card render the same judge, links, and table lines", () => {
@@ -872,9 +768,7 @@ test("step summary and sticky card render the same judge, links, and table lines
       links,
       partitions,
     }),
-    ["### S - PASS (`abcdef1`)", ...shared, "| a\\|b | PASS | - | ok |"].join(
-      "\n",
-    ),
+    ["### S - PASS (`abcdef1`)", ...shared, "| a\\|b | PASS | - | ok |"].join("\n"),
   );
   assert.equal(
     renderStickyCard({
@@ -886,12 +780,9 @@ test("step summary and sticky card render the same judge, links, and table lines
       links,
       partitions,
     }),
-    [
-      "<!-- automation-x -->",
-      "### S (`abcdef1`)",
-      ...shared,
-      "| a\\|b | clean | - | ok |",
-    ].join("\n"),
+    ["<!-- automation-x -->", "### S (`abcdef1`)", ...shared, "| a\\|b | clean | - | ok |"].join(
+      "\n",
+    ),
   );
   assert.equal(
     renderStageStepSummary({

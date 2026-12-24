@@ -1,8 +1,3 @@
-/**
- * Recursive structured credential extraction and JSON/plaintext secret parsing
- * so Zone 3 secret scrubbing masks every nested credential field.
- */
-
 import {
   type AgentCredential,
   type AuthMode,
@@ -76,11 +71,6 @@ function walkSecretValue(
   }
 }
 
-/**
- * Recursively collects all sensitive secret string values from a structured `AgentCredential`
- * (including nested `extraEnv`, `headers`, `metadata`, arrays, and Bearer-stripped token variants).
- * Only `metadata` has descriptor keys to skip; `extraEnv` and `headers` keys are caller-chosen names.
- */
 export function collectSecretValues(credential: AgentCredential | unknown): readonly string[] {
   if (typeof credential !== "object" || credential === null) {
     return Object.freeze([]);
@@ -136,10 +126,6 @@ function unwrapVaultPayload(parsed: unknown): Record<string, unknown> {
   return isPlainObject(parsed.data.data) ? parsed.data.data : parsed.data;
 }
 
-/**
- * Parses either a raw plaintext secret string or a structured JSON credential payload into
- * a normalized, deeply immutable `AgentCredential`.
- */
 export function parseStructuredAgentCredential(
   raw: string,
   defaults: {

@@ -48,7 +48,6 @@ const renamed = (hour) => ({
   createdAt: at(hour),
 });
 
-/** A ready issue as GitHub returns it; `events` is its timeline. */
 const issueBy = (
   author,
   {

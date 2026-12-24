@@ -1,8 +1,3 @@
-/**
- * Step 5 middleware: validates read-only workspace invariants and exports git diff patches
- * for write-capable stages cleanly inside `outputDir`.
- */
-
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -38,10 +33,6 @@ function isAutomationContextPath(filePath: string): boolean {
 
 const UNTRACKED = "??";
 
-/**
- * Maps each changed path to its two-letter `git status --porcelain` code. Git lists a file taken
- * out of the index twice, tracked code first, so the first code is kept.
- */
 function parsePorcelainPaths(statusOutput: string): Map<string, string> {
   const paths = new Map<string, string>();
   for (const line of statusOutput.split(/\r?\n/u)) {
@@ -55,10 +46,6 @@ function parsePorcelainPaths(statusOutput: string): Map<string, string> {
   return paths;
 }
 
-/**
- * Fails a read-only stage on a tracked change. An untracked leftover is only a problem report,
- * unless the workflow exports a patch, which would carry the file out of the workspace.
- */
 function recordReadOnlyChanges(
   ctx: ExecutionContext,
   before: ReadonlyMap<string, string>,

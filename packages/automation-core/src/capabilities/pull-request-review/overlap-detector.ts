@@ -1,10 +1,3 @@
-/**
- * Pure D6 open-PR file-overlap detector.
- * Computes deterministic file intersections against peer open PRs, emitting
- * advisory warnings on ordinary file overlap and escalating only when overlapping
- * files cross restricted or contract paths. Zero I/O.
- */
-
 import { CHECK_SEVERITIES, type StageReport } from "#shared/kernel/index.ts";
 import { renderStageStepSummary } from "#shared/presentation/index.ts";
 
@@ -140,11 +133,6 @@ function collectMatchedPeers(input: DetectOpenPrOverlapInput): {
   };
 }
 
-/**
- * Detect overlapping changed paths between this PR and peer open PRs.
- * Emits advisory warnings for standard overlaps and sets `shouldEscalate: true`
- * strictly when overlaps intersect restricted/contract paths.
- */
 export function detectOpenPrOverlap(input: DetectOpenPrOverlapInput): OpenPrOverlapResult {
   const { matches, overlappingFiles, restrictedOverlappingFiles } = collectMatchedPeers(input);
   const hasOverlap = matches.length > 0;

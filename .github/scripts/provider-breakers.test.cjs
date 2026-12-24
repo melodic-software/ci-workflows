@@ -31,7 +31,6 @@ const configStepOf = (file) =>
     .flatMap(({ steps }) => steps ?? [])
     .find((step) => step.with?.command === "resolve-config");
 
-/** Runs a command of the core action; returns its outputs and its step summary. */
 function runCore(command, env, stage = "") {
   const dir = makeTemporaryDirectory("provider-breakers-");
   const files = {
@@ -103,7 +102,6 @@ const ENABLED = ".outputs.enabled == 'true'";
 const SELECTED = ".outputs.selected-issue != ''";
 const SHOULD_RUN = ".outputs.should-run == 'true'";
 const HAS_PARTITIONS = ".outputs.partition-count != ''";
-/** The condition on each step after the configuration that acts, and on each later job. */
 const GATES = {
   "explore.yml": {
     steps: Array(2).fill("steps.plan.outputs.run-explore == 'true'"),

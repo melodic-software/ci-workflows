@@ -55,10 +55,7 @@ on:
         description: Propagated W3C `traceparent`.
         value: ${{ jobs.apply-triage.outputs.traceparent }}
 
-permissions:
-  contents: read
-  id-token: write
-  issues: write
+permissions: {}
 
 env:
   ALLOWED_LABELS: 'needs-exploration,needs-research,duplicate'

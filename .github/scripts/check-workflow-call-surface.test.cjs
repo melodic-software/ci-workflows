@@ -39,20 +39,17 @@ const WITHOUT_LABEL = BASE_REUSABLE.replace(
   "      label:\n        type: string\n        required: false\n",
   "",
 );
-/** BASE_REUSABLE with a `mode` input, required or not. */
 const withMode = (required) =>
   BASE_REUSABLE.replace(
     "    secrets:",
     `      mode:\n        type: string\n        required: ${required}\n    secrets:`,
   );
 
-/** BASE_REUSABLE whose job declares `permissions`, given as `scope: access` lines. */
 const withPermissions = (...permissions) =>
   BASE_REUSABLE.replace(
     "    steps:",
     `    permissions:\n${permissions.map((entry) => `      ${entry}\n`).join("")}    steps:`,
   );
-/** A workflow whose one job calls `uses`, with `permissions` as `scope: access` lines. */
 const callerOf = (uses, ...permissions) =>
   `on: push\npermissions: {}\njobs:\n  call:\n    permissions:\n${permissions.map((entry) => `      ${entry}\n`).join("")}    uses: ${uses}\n    with:\n      runner: x\n    secrets: inherit\n`;
 
@@ -128,11 +125,6 @@ function standards(policyText) {
   };
 }
 
-/**
- * An environment where `gh` lists this repository and each public repository
- * named in `callers` (name to files, or null for one that cannot be cloned),
- * and where GitHub clone URLs lead to local repositories.
- */
 function github(callers) {
   const root = makeTemporaryDirectory("surface-github-");
   const list = [
@@ -171,10 +163,6 @@ function github(callers) {
   };
 }
 
-/**
- * Commit `base`, then `head` on top, and run the check from the head against
- * a standards repository holding `policyText` and the public `callers`.
- */
 function check({ base, head, policyText = policy(), callers = {}, env = {} }) {
   const upstream = standards(policyText);
   const root = makeTemporaryDirectory("surface-");

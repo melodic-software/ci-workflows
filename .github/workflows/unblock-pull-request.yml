@@ -48,11 +48,7 @@ on:
         description: Propagated W3C `traceparent`.
         value: ${{ jobs.publish-unblock.outputs.traceparent }}
 
-permissions:
-  actions: read
-  checks: read
-  contents: read
-  id-token: write
+permissions: {}
 
 concurrency:
   group: pull-request-unblocking-${{ inputs.pr-number }}

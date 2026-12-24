@@ -68,7 +68,6 @@ export const MAX_PUSH_FAILURES_PER_HEAD = 2;
 const FAILED_STATUSES = new Set(["push-failed", "closing-failed", "agent-failed"]);
 const ALLOWED_ESCALATION_LABELS = new Set(["needs-human", "needs-session"]);
 
-/** The failed runs recorded for `headSha`, and whether an outside cause stopped every one. */
 function pushFailuresForHead(comments, headSha) {
   let maxCount = 0;
   let occurrences = 0;
@@ -91,16 +90,13 @@ export function countPushFailuresForHead(comments, headSha) {
   return SHA_RE.test(headSha) ? pushFailuresForHead(comments, headSha).count : 0;
 }
 
-/** Matches the words anywhere, so "not critical" also leaves a thread to a person. */
 const CRITICAL_FINDING_RE =
   /(?<![a-z0-9])(?:critical|block(?:ing|ers?)|P0)(?![a-z0-9])|[\u{1F534}\u{1F7E5}\u{1F6D1}\u{1F6A8}]/iu;
-/** A rating below critical, where the reviewer bots write it: up front or on its own line. */
 const LOWER_RATING_RE =
   /(?<![\s\S])[^\n]{0,20}!\[P[1-3] Badge\]|(?<![\s\S])\s{0,10}\*\*(?:important|suggestion)(?:\*\*|[:,]|\s\()|^[>*_`#\s]{0,10}severity\b[*_`:\s]{1,10}(?:important|suggestion)\b/imu;
 
 const botLogin = (actor) => (actor?.__typename === "Bot" ? normalizeBotBaseLogin(actor.login) : "");
 
-/** Whether GitHub's complete history shows no editor but the comment's author. */
 function isEditedOnlyByAuthor({ author, editor, lastEditedAt, userContentEdits }) {
   const edits = userContentEdits?.nodes ?? [];
   const editors = edits.map((edit) => edit?.editor);
@@ -114,11 +110,9 @@ function isEditedOnlyByAuthor({ author, editor, lastEditedAt, userContentEdits }
   );
 }
 
-/** Threads are closed only on pull requests by a person on the trusted list. */
 const mayCloseThreadsOn = ({ author }, owners) =>
   author?.__typename === "User" && owners.has(author.databaseId);
 
-/** Why a thread stays open, judged on what GitHub returns now; empty when it may be closed. */
 function reasonToLeaveOpen(thread, { repository, prNumber, headSha, reviewers, owners }) {
   const pr = thread?.pullRequest;
   const comments = thread?.comments?.nodes ?? [];
@@ -200,7 +194,6 @@ export async function resolveAllowlistedThreads({ github, context, core, env = p
   core.setOutput("resolved-threads-json", JSON.stringify(resolved));
 }
 
-/** The token that resolves threads cannot write comments, so replies run in the next job. */
 export async function replyToResolvedThreads({ github, core, env = process.env }) {
   for (const item of JSON.parse(env.RESOLVED_THREADS_JSON || "[]")) {
     try {
@@ -302,7 +295,6 @@ function parseResolutionPayload(rawJson) {
   return parsed;
 }
 
-/** Pure resolver for `resolve-unblock` routing outputs after stale-base sync. */
 export function computeUnblockResolution({
   unblockEligible = "",
   unblockStatus = "",
@@ -366,7 +358,6 @@ export async function finalizeUnblockResolution({ core, env = process.env }) {
   core.setOutput("should-escalate", String(resolution.shouldEscalate));
 }
 
-/** The new round marker, or the one `body` records when that round is higher. */
 function latestRoundMarker(body, roundMarker, { parseLatestUnblockMarker, ...core }) {
   const { sha, attempt = 0 } = parseLatestUnblockMarker([body]);
   const { attempt: newAttempt = 0 } = parseLatestUnblockMarker([roundMarker]);

@@ -1,0 +1,30 @@
+name: Report Stage Failure
+description: >-
+  Name the agent stage that failed without a handoff and fail the job, or
+  only warn when the stage is advisory.
+
+inputs:
+  stage:
+    description: Agent stage that failed.
+    required: true
+  leg-id:
+    description: Unit of work the stage ran for.
+    required: true
+  failure-class:
+    description: Classified cause of the failure.
+    required: true
+  soft-fail:
+    description: "`true` warns instead of failing."
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Fail job when execution failed without handoff
+      shell: bash
+      env:
+        STAGE: ${{ inputs.stage }}
+        LEG_ID: ${{ inputs.leg-id }}
+        FAILURE_CLASS: ${{ inputs.failure-class }}
+        SOFT_FAIL: ${{ inputs.soft-fail }}
+      run: bash "$GITHUB_ACTION_PATH/report.sh"

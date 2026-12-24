@@ -28,6 +28,7 @@ import { checkGolangci } from "./tools/golangci.mjs";
 import { checkHadolint } from "./tools/hadolint.mjs";
 import { checkKnip } from "./tools/knip.mjs";
 import { checkOsvScanner } from "./tools/osv.mjs";
+import { isPinnedVersion } from "./tools/pinned-tool.mjs";
 import { checkRuff } from "./tools/ruff.mjs";
 import { writeError, writeLog } from "./tools/step-log.mjs";
 import {
@@ -39,6 +40,7 @@ import {
   strictestLimits,
 } from "./tools/strictest-limits.mjs";
 import { checkTombi } from "./tools/tombi.mjs";
+import { TOOL_PINS } from "./tools/tool-pins.mjs";
 import { checkTy } from "./tools/ty.mjs";
 import { checkVulture } from "./tools/vulture.mjs";
 import { checkYamllint } from "./tools/yamllint.mjs";
@@ -591,17 +593,22 @@ function runOrExit(run) {
   }
 }
 
+const TOOL_LISTS = {
+  "--resolve-active": () => true,
+  "--resolve-unpinned": (tool) => !isPinnedVersion(TOOL_PINS[tool], process.env),
+};
+
 function main() {
   const env = resolveStaticAnalysisEnv(process.env);
   const argv = process.argv.slice(2);
-  const resolveOnly = argv.includes("--resolve-active");
-  const parseArgv = argv.filter((arg) => arg !== "--resolve-active");
+  const listFlag = argv.find((arg) => Object.hasOwn(TOOL_LISTS, arg));
+  const parseArgv = argv.filter((arg) => arg !== listFlag);
   /** @type {string[]} */
   let requestedTools;
   try {
     requestedTools = parseRequestedTools(parseArgv, env);
   } catch (error) {
-    if (resolveOnly) {
+    if (listFlag) {
       process.stdout.write("\n");
       return;
     }
@@ -617,8 +624,8 @@ function main() {
       env,
     }),
   );
-  if (resolveOnly) {
-    process.stdout.write(`${activeTools.join(",")}\n`);
+  if (listFlag) {
+    process.stdout.write(`${activeTools.filter(TOOL_LISTS[listFlag]).join(",")}\n`);
     return;
   }
   const defaultMode = normalizeExplicitMode(env.STATIC_ANALYSIS_MODE);

@@ -1,19 +1,9 @@
-/**
- * Self-checking soundness passes (stage-report and `spec-verify` invariants).
- * Guarantees no stage report or `spec-verify` verdict can report green while hiding
- * error findings or failing, missing, or unproven criteria.
- */
-
 import { SoundnessViolationError, type StageReport } from "#shared/kernel/index.ts";
 
 import type { SpecArtifactData } from "./verdict-types.ts";
 
 export { SoundnessViolationError };
 
-/**
- * Verify that a StageReport never reports `pass` while carrying error findings
- * or high-risk findings missing run-proven command output when required.
- */
 export function assertSoundStageReport(
   report: StageReport,
   options: { readonly requireRunProvenErrors?: boolean } = {},
@@ -72,11 +62,6 @@ function assertSoundPassCriterion(item: {
   }
 }
 
-/**
- * Enforce `spec-verify` semantics: when `verdict === "pass"`,
- * require `criteria_checked.length >= 1` and ALL checked criteria `status === "pass"`
- * with non-empty `proof_command` + `evidence` and `exit_code === 0`.
- */
 export function assertSoundSpecVerifyArtifact(
   artifact: SpecArtifactData,
   expectedHeadSha?: string,

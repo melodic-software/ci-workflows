@@ -144,7 +144,6 @@ function parseStatefulVerification(
   };
 }
 
-/** Parse repository check configuration including customChecks and statefulVerification. */
 export function parseChecksConfig(
   raw: unknown,
   rejections: Rejection[],
@@ -202,7 +201,6 @@ export function parseChecksConfig(
   };
 }
 
-/** Parse reviewer policy configuration (`reviewers.*`). */
 export function parseReviewersConfig(
   raw: unknown,
   rejections: Rejection[],
@@ -224,7 +222,6 @@ export function parseReviewersConfig(
   return { trustedBots };
 }
 
-/** Parse telemetry switches (`telemetry.*`). */
 export function parseTelemetryConfig(
   raw: unknown,
   rejections: Rejection[],
@@ -258,7 +255,6 @@ export function parseTelemetryConfig(
   return { otel, stepSummary, sink };
 }
 
-/** Parse PR review pipeline configuration (`pipeline.*`). */
 export function parsePipelineConfig(
   raw: unknown,
   rejections: Rejection[],

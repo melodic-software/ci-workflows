@@ -1,8 +1,3 @@
-/**
- * Pure telemetry, run-result.v1.json, DORA+Rework metrics, and lifecycle-event.v1.jsonl types.
- * Zero Node builtins, zero I/O. Every exported interface declares readonly properties.
- */
-
 import type { CommandLifecycleState, HandoffReason } from "./command-lifecycle.ts";
 import type {
   CapabilityTier,

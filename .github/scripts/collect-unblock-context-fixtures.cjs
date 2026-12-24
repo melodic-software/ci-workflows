@@ -9,7 +9,6 @@ const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 
 const SHA_A = "a".repeat(40);
 
-/** An open same-repository pull request as PR_UNBLOCK_CONTEXT_QUERY returns it. */
 function pullRequestNode(overrides) {
   return {
     state: "OPEN",
@@ -27,7 +26,6 @@ function pullRequestNode(overrides) {
   };
 }
 
-/** Runs collectUnblockContext on a pull request and returns the payload it writes. */
 async function runCollect({ pullRequest, rest, env }) {
   const payloadFile = path.join(makeTemporaryDirectory("collect-unblock-"), "eval.json");
   await collectUnblockContext({

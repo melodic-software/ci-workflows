@@ -57,7 +57,6 @@ const stateOf = (code: Reviewed, security: Reviewed) => {
   );
   return `<!-- codex-review-state:v1 ${JSON.stringify({ code_review: c, security_review: s })} -->`;
 };
-/** Codex edits one summary comment in place; each review's row has its own time. */
 const codexSummary = (minute: number, code: Reviewed = {}, security: Reviewed = code) => ({
   ...comment(
     CODEX,

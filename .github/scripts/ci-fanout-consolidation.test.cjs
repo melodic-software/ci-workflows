@@ -5,6 +5,7 @@ const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
+const { pathToFileURL } = require("node:url");
 const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { flattenSteps } = require("./verify-actions-lock.cjs");
@@ -259,7 +260,6 @@ test("the advisory lanes stay out of ci-status", () => {
 });
 
 test("on-pull-request-review.yml scopes concurrency after eligibility, drops dead pull_request_target, and routes pull_request and workflow_dispatch through resolve-review-trigger", async () => {
-  const { pathToFileURL } = require("node:url");
   const { evaluateReviewTrigger } = await import(
     pathToFileURL(
       path.join(repositoryRoot, ".github/actions/resolve-pr-review-trigger/resolve.mjs"),
@@ -272,7 +272,7 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
   assert.equal(reviewJob.concurrency?.["cancel-in-progress"], true);
   assert.match(
     String(reviewJob.concurrency?.group ?? ""),
-    /needs\.resolve-review-trigger\.outputs\.pr-number \|\| github\.event\.pull_request\.number/u,
+    /needs\.resolve-review-trigger\.outputs\.pr-number \|\| needs\.resolve-dependabot-review\.outputs\.pr-number/u,
   );
   assert.equal(
     reviewJob.uses,
@@ -295,15 +295,15 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
   assert.equal(resolveJob.steps?.[0]?.uses, "$/" + ".github/actions/resolve-pr-review-trigger");
   assert.equal(
     reviewJob.with?.["pr-number"],
-    `\${{ needs.resolve-review-trigger.outputs.pr-number || github.event.pull_request.number }}`,
+    `\${{ needs.resolve-review-trigger.outputs.pr-number || needs.resolve-dependabot-review.outputs.pr-number }}`,
   );
   assert.equal(
     reviewJob.with?.["head-sha"],
-    `\${{ needs.resolve-review-trigger.outputs.head-sha || github.event.pull_request.head.sha }}`,
+    `\${{ needs.resolve-review-trigger.outputs.head-sha || needs.resolve-dependabot-review.outputs.head-sha }}`,
   );
   assert.equal(
     String(reviewJob.if ?? "").trim(),
-    `\${{ !cancelled() && needs.resolve-review-trigger.outputs.proceed == 'true' }}`,
+    `\${{ !cancelled() && (needs.resolve-review-trigger.outputs.proceed == 'true' || needs.resolve-dependabot-review.outputs.proceed == 'true') }}`,
   );
 
   const prEdited = (changes) =>
@@ -557,7 +557,7 @@ test("the report-ci-status composite runs draft policy and pure lane aggregation
   );
 });
 
-test("pr-require-checks.yml consolidates the hygiene composites into the checks reusable", () => {
+test("pr-require-checks.yml consolidates the hygiene composites into the checks reusable", async () => {
   assert.match(ciWorkflow, /^ {2}pr-run-checks:$/mu);
   assert.match(ciWorkflow, /^ {4}uses: \$\/\.github\/workflows\/run-checks\.yml$/mu);
 
@@ -570,11 +570,25 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
   assert.match(checksJob, /^ {6}contents: read$/mu);
   assert.match(checksJob, /^ {6}pull-requests: read$/mu);
   assert.match(checksJob, /^ {6}run-zizmor: true$/mu);
-  const automationConfig = JSON.parse(
-    fs.readFileSync(path.join(repositoryRoot, "automation.json"), "utf8"),
+  const resolverDirectory = path.join(repositoryRoot, ".github/actions/resolve-run-checks-options");
+  const { resolveRunChecksOptions } = await import(
+    pathToFileURL(path.join(resolverDirectory, "resolve.ts")).href
   );
-  assert.equal(automationConfig.checks?.runChecks?.commentLint, true);
-  assert.notEqual(automationConfig.checks?.runChecks?.biome, false);
+  const { readCheckDefaults } = await import(
+    pathToFileURL(path.join(resolverDirectory, "check-defaults.ts")).href
+  );
+  const resolved = resolveRunChecksOptions({
+    rootDir: repositoryRoot,
+    optionsJson: parseWorkflow(ciWorkflow).jobs["pr-run-checks"].with["options-json"],
+  });
+  assert.equal(resolved["comment-lint"], "true");
+  assert.equal(resolved.biome, "true");
+  assert.equal(resolved["managed-files-guard"], "false");
+  assert.equal(
+    resolved["ruff-mode"],
+    readCheckDefaults().staticAnalysis.mode,
+    "options-json exempts only the tools that it names",
+  );
 
   for (const job of [
     "hygiene",

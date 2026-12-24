@@ -1,8 +1,3 @@
-/**
- * Pure red-`main` failure confirmation and first-parent culprit attribution.
- * Vendor-agnostic and repository-agnostic; zero Node builtins, zero I/O.
- */
-
 import type {
   CommitCheckStatus,
   CulpritAttributionResult,
@@ -26,20 +21,12 @@ const FAILED_RUN_CONCLUSIONS: ReadonlySet<string> = new Set([
   "startup_failure",
 ]);
 
-/**
- * Whether a whole workflow run failed. A run that was cancelled, skipped, neutral,
- * stale or waiting for approval says nothing about the commit.
- */
 export function isFailedRunConclusion(conclusion: string): boolean {
   return FAILED_RUN_CONCLUSIONS.has(conclusion);
 }
 
 const AGGREGATE_GATE_NAMES = new Set(["CI Status", "ci-status"]);
 
-/**
- * Extract normalized failing check names from workflow jobs, omitting wrapper
- * gate jobs like `CI Status` when specific underlying check jobs also failed.
- */
 export function extractFailingCheckNames(jobs: readonly WorkflowJobEvidence[]): readonly string[] {
   const failed = jobs.filter((job) => FAILED_CONCLUSIONS.has(job.conclusion.trim().toLowerCase()));
   const specificFailed = failed.filter((job) => !AGGREGATE_GATE_NAMES.has(job.name.trim()));
@@ -72,10 +59,6 @@ function unconfirmed(reason: string): FailureConfirmationResult {
   });
 }
 
-/**
- * Confirm that a red-`main` failure is persistent rather than a transient flake
- * by requiring at least one overlapping failing check across re-run attempts.
- */
 export function confirmPersistentFailure(
   firstAttempt: RunAttemptEvidence,
   latestAttempt?: RunAttemptEvidence | null,
@@ -102,9 +85,6 @@ export function confirmPersistentFailure(
   });
 }
 
-/**
- * Classify a commit's check run evidence relative to the failing head checks.
- */
 export function classifyCommitStatus(params: {
   readonly conclusion: string | null;
   readonly firstAttempt?: RunAttemptEvidence | null | undefined;
@@ -129,10 +109,6 @@ export function classifyCommitStatus(params: {
     : "red-unconfirmed";
 }
 
-/**
- * Build the oldest-to-newest first-parent commit range from `(baseGreenSha, headRedSha]`.
- * Returns `null` if `baseGreenSha` is not reachable within `limit` first-parent hops.
- */
 export function buildFirstParentRange(params: {
   readonly baseGreenSha: string;
   readonly headRedSha: string;
@@ -174,10 +150,6 @@ function explainMissingCulprit(
   return "no green-to-red first-parent transition found in evidence range";
 }
 
-/**
- * Attribute a unique culprit commit where first-parent status transitions from
- * `green` to `red`. Fails closed (`culpritSha: null`) if zero or multiple transitions exist.
- */
 export function attributeRedMainCulprit(params: {
   readonly baseGreenSha: string;
   readonly range: readonly string[];

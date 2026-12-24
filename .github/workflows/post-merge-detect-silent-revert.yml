@@ -79,15 +79,10 @@ jobs:
 
       - name: Summarize pre-scan canary failure
         if: ${{ failure() && steps.scan.outcome == 'skipped' }}
-        shell: bash
-        env:
-          TEST_OUTCOME: ${{ steps.test-detector.outcome }}
-          REPLAY_OUTCOME: ${{ steps.replay-incidents.outcome }}
-        run: |
-          {
-            printf '### Silent-Revert Canary\n\n| Check | Result |\n| --- | --- |\n'
-            printf "| Detector self-test | \`%s\` |\n| Recorded incident replay | \`%s\` |\n" "$TEST_OUTCOME" "$REPLAY_OUTCOME"
-          } >>"$GITHUB_STEP_SUMMARY"
+        uses: $/.github/actions/report-silent-revert-setup-failure
+        with:
+          test-outcome: ${{ steps.test-detector.outcome }}
+          replay-outcome: ${{ steps.replay-incidents.outcome }}
 
       - name: Report API budget
         if: ${{ always() }}

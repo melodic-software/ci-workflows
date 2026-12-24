@@ -69,8 +69,10 @@ async function checkQueue({ github, core, env }) {
   const prList = queued.map((pull) => `#${pull.number} (${pull.url})`).join(", ");
   const message =
     `Deferred sync for ${owner}/${repo}: ${prList} on ${headRefName} is already in the merge queue ` +
-    "(state: queued). Exiting without waiting so GitHub merges it asynchronously; the next push to " +
-    "standards main or the weekly reconciliation carries any newer changes.";
+    "(state: queued), so this run changed nothing there. Fix: when that pull request has left the queue, " +
+    `run Maintenance Sync Standards in melodic-software/standards with dry-run off and targets ${owner}/${repo}. ` +
+    "For a private repository the nightly run does the same. Not a fix for a public one: waiting, because " +
+    "it is synced only when a push to standards main affects it.";
   core.info(message);
   await core.summary.addRaw(`${message}\n`).write();
 }

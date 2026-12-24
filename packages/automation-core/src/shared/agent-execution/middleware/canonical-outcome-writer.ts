@@ -1,9 +1,3 @@
-/**
- * Step 4 middleware: replaces legacy `withErrorClassifier` ordering bug and `classify.cjs`
- * by writing canonical `transcript.jsonl`, `canonical-transcript.v1.jsonl`,
- * `structured-output.json`, and `run-result.v1.json` strictly AFTER scrubbing and Ajv validation.
- */
-
 import fs from "node:fs";
 import path from "node:path";
 
@@ -26,7 +20,6 @@ const REVIEW_STAGES: ReadonlySet<string> = new Set([
   "spec-verify",
 ]);
 
-/** The `spec-verify` reducer reads the job result itself. */
 function holdsReviewPass(ctx: ExecutionContext): boolean {
   return (
     ctx.stage !== "spec-verify" &&
@@ -35,7 +28,6 @@ function holdsReviewPass(ctx: ExecutionContext): boolean {
   );
 }
 
-/** The harness refused the document, or it fails the stage schema. */
 function stoppedAtLimitAfterRefusedDocument(
   ctx: ExecutionContext,
   classified: ClassifiedExecutionFailure,
@@ -147,7 +139,6 @@ function parseHarnessProblemLine(line: string): string {
   }
 }
 
-/** Reads append-only mid-run harness problems written to `.automation-context/harness-problems.jsonl`. */
 export function readMidRunHarnessProblems(workingDir: string): readonly string[] {
   if (workingDir.trim() === "") return [];
   const sinkPath = path.resolve(workingDir, HARNESS_PROBLEMS_SINK_RELATIVE_PATH);
@@ -203,7 +194,6 @@ function readStructuredHarnessProblems(output: unknown): readonly string[] {
     .filter((entry) => entry !== "");
 }
 
-/** Describe a non-zero harness exit before its first turn by its first stderr error line. */
 function zeroTurnExitProblems(ctx: ExecutionContext): readonly string[] {
   const resp = ctx.transportResponse;
   if (

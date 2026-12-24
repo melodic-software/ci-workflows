@@ -6,7 +6,6 @@ import test from "node:test";
 
 import { executeCommandAsync } from "./cli.ts";
 
-/** Threads as collect-unblock-context writes them. */
 const THREADS = [
   {
     id: "bot-1",

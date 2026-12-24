@@ -1,12 +1,3 @@
-/**
- * Pure Tier-3 graceful degradation policy ("pre-AI deterministic-only mode") for
- * same-repo PRs when automation is OFF, stage review is disabled, or all AI providers
- * (including Codex App fallback) are disabled or quota-exhausted.
- * Fork PRs (`!isSameRepo`), real AI findings, and Codex `has_unresolved_findings`
- * ALWAYS remain strictly fail-closed.
- * Zero Node builtins, zero I/O.
- */
-
 import {
   CODEX_ELIGIBLE_FAILURE_CLASSES,
   type CodexFallbackStageDecision,
@@ -24,11 +15,9 @@ import type {
 export const AUTOMATION_OFF_DETERMINISTIC_PROVENANCE = "automation-off-deterministic";
 export const DEGRADED_DETERMINISTIC_PROVENANCE = "degraded-deterministic";
 
-/** How a review stage ended once Codex and the degradation rules were applied. */
 export interface ResolvedReviewStage {
   readonly verdict: string;
   readonly provenance: string;
-  /** The review stopped at a limit, and Codex didn't report this commit free of findings. */
   readonly stoppedAtLimit?: boolean | undefined;
 }
 
@@ -49,10 +38,6 @@ export interface ResolveStageDegradationParams {
   readonly hasNonMissingFailure: boolean;
 }
 
-/**
- * Return true when at least one leg executed and every failed/handoff leg failed
- * strictly due to `rate-limit` or `credit-stop`.
- */
 export function isQuotaOnlyLegFailure(
   legOutcomes: readonly StageLegOutcomeInput[] | undefined,
 ): boolean {
@@ -77,10 +62,6 @@ export function hasNonQuotaLegFailure(
   );
 }
 
-/**
- * Determine whether an unavailable AI stage may gracefully degrade to Tier-3
- * deterministic-only mode.
- */
 export function resolveStageDegradation(
   params: ResolveStageDegradationParams,
 ): StageDegradationDecision {
@@ -249,10 +230,6 @@ function applyFallbackHierarchy(params: FallbackHierarchyParams): ResolvedReview
   return evaluateFallbackTier3Degradation(params, decision);
 }
 
-/**
- * Reconcile a reduced review lane through Tier-2 Codex fallback and Tier-3
- * deterministic-only degradation (strictly same-repo and never over findings).
- */
 export function resolveStageWithCodexFallback(params: {
   readonly lane: "code-review" | "security-review";
   readonly headSha: string;

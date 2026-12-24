@@ -1,15 +1,6 @@
-/**
- * Pure stale-base merge planning, response classification, conflict strategy
- * dispatch, and thin REST adapter for `POST /repos/{owner}/{repo}/merges`.
- */
-
 import { SHA_PATTERN } from "#shared/kernel/index.ts";
 
 export type StaleBaseSyncMode = "merge" | "none";
-/**
- * `resolve` publishes the agent's patch as a one-parent commit, so GitHub still merges from the old
- * base, and a resolution that differs from the base in the conflicting lines conflicts again.
- */
 export type ConflictAction = "escalate" | "resolve";
 
 export interface StaleBaseSyncPlanInput {
@@ -41,9 +32,7 @@ export type StaleBaseSyncPlan =
 export interface BranchMergeRequest {
   readonly owner: string;
   readonly repo: string;
-  /** PR head branch receiving the base merge commit. */
   readonly base: string;
-  /** Base branch name or 40-hex merge-group base SHA merged into `base`. */
   readonly head: string;
   readonly commitMessage: string;
 }
@@ -109,11 +98,6 @@ export class StaleBaseMergeError extends Error {
   }
 }
 
-/**
- * Resolve the configured `stale-base-sync` policy.
- * Defaults to `"merge"` for `merge_group` triggers and `"none"` otherwise so
- * non-merge-queue callers keep existing behavior unless explicitly opted in.
- */
 export function resolveStaleBaseSyncMode(
   raw: string | undefined,
   triggerEvent?: string | undefined,
@@ -128,10 +112,6 @@ export function resolveStaleBaseSyncMode(
   throw new RangeError(`Unsupported stale-base-sync value "${raw}": expected "merge" or "none"`);
 }
 
-/**
- * Resolve the configured `conflict-action` policy (`"escalate"` or `"resolve"`).
- * Defaults to `"escalate"` when omitted.
- */
 export function resolveConflictAction(raw: string | undefined): ConflictAction {
   const normalized = (raw ?? "").trim().toLowerCase();
   if (normalized === "") {
@@ -145,10 +125,6 @@ export function resolveConflictAction(raw: string | undefined): ConflictAction {
   );
 }
 
-/**
- * Pure pre-flight planner determining whether and how to merge the base ref
- * (or deterministic `mergeGroupBaseSha`) into the PR head branch.
- */
 export function evaluateStaleBaseSyncPlan(input: StaleBaseSyncPlanInput): StaleBaseSyncPlan {
   if (input.syncMode === "none") {
     return {
@@ -207,10 +183,6 @@ export function evaluateStaleBaseSyncPlan(input: StaleBaseSyncPlanInput): StaleB
   };
 }
 
-/**
- * Classify a GitHub `POST /repos/{owner}/{repo}/merges` HTTP response into the
- * typed discriminated union (`merged | already-current | conflict`).
- */
 export function classifyBranchMergeResponse(
   response: BranchMergeHttpResponse,
 ): StaleBaseMergeResult {
@@ -241,10 +213,6 @@ export function classifyBranchMergeResponse(
   );
 }
 
-/**
- * Pure strategy resolver mapping a merge outcome + configured `conflict-action`
- * into the workflow's next action verdict.
- */
 export function resolveStaleBaseVerdict(
   result: StaleBaseMergeResult,
   conflictAction: ConflictAction,
@@ -278,10 +246,6 @@ export function resolveStaleBaseVerdict(
   };
 }
 
-/**
- * Execute a planned stale-base merge against the injected `BranchMergePort`
- * and return both the classified merge result and next-action verdict.
- */
 export async function executeStaleBaseMerge(
   input: ExecuteStaleBaseMergeInput,
 ): Promise<ExecuteStaleBaseMergeOutput> {
@@ -331,12 +295,6 @@ function readErrorMessage(error: unknown): string {
   return "";
 }
 
-/**
- * Thin Octokit REST adapter implementing `BranchMergePort` over
- * `github.rest.repos.merge` (`POST /repos/{owner}/{repo}/merges`).
- * Translates both returned and thrown HTTP 409 responses into structured
- * `BranchMergeHttpResponse` values without leaking Octokit internals.
- */
 export function createOctokitBranchMergePort(
   reposClient: OctokitReposMergeClient,
 ): BranchMergePort {

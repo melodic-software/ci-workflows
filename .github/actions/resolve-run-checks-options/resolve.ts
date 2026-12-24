@@ -13,6 +13,13 @@ import workflowCommands from "../../scripts/workflow-commands.cjs";
 import { listRepoFiles } from "../check-static-analysis/tools/git-snapshots.mjs";
 import { isOnBaseBranch, readBaseDocument } from "./base-document.ts";
 import {
+  CHECK_TOGGLES,
+  type CheckDefaults,
+  readCheckDefaults,
+  STATIC_ANALYSIS_TOOLS,
+  togglesWithoutDefault,
+} from "./check-defaults.ts";
+import {
   listEntries,
   MODES_BY_STRICTNESS,
   type Settings,
@@ -36,6 +43,7 @@ export interface ResolveRunChecksParams {
   readonly baseRef?: string;
   readonly isPrivate?: boolean;
   readonly eventName?: string;
+  readonly checkDefaults?: CheckDefaults;
 }
 
 export interface ResolvedRunChecks {
@@ -45,6 +53,7 @@ export interface ResolvedRunChecks {
   readonly baseWarning: string;
   readonly removedConfigs: readonly RemovedConfig[];
   readonly unexplainedSwitches: readonly string[];
+  readonly togglesWithoutDefault: readonly string[];
 }
 
 interface RemovedConfig {
@@ -61,20 +70,6 @@ const VALID_MODES = new Set<CheckMode>(MODES_BY_STRICTNESS);
 const FORBIDDEN_KEYS = new Set(["token", "github-token", "gh-token"]);
 const BASE_MARKDOWN_GLOB = "**/*.md";
 const DEFAULT_TYPOS_PATHS = ".";
-
-const STATIC_ANALYSIS_TOOLS = [
-  "osv-scanner",
-  "biome",
-  "ruff",
-  "golangci",
-  "knip",
-  "vulture",
-  "ast-grep",
-  "ty",
-  "hadolint",
-  "yamllint",
-  "tombi",
-] as const;
 
 export const OPTIONAL_REPO_CODE_CHECKS = [
   "tsc",
@@ -112,37 +107,10 @@ export const STANDARDS_READING_CHECKS = [
   "yamllint",
 ] as const;
 
-const BOOLEAN_DEFAULTS: Readonly<Record<string, boolean>> = {
-  "comment-lint": true,
-  typos: true,
-  gitleaks: true,
-  editorconfig: true,
-  markdown: true,
-  shellcheck: true,
-  actionlint: true,
-  "exec-bit": true,
-  "machine-specific-paths": true,
-  "eol-renormalize": true,
-  "comment-hygiene": true,
-  "lychee-offline": true,
-  "check-jsonschema": false,
-  "max-file-lines": true,
-  "policy-ratchets": true,
-  "managed-files-guard": false,
-  zizmor: false,
-  "osv-scanner": true,
-  biome: true,
-  "biome-include-plugins": true,
-  ruff: true,
-  golangci: true,
-  knip: true,
-  vulture: true,
-  "ast-grep": true,
-  ty: true,
-  hadolint: true,
-  yamllint: true,
-  tombi: true,
-};
+const CHECK_TOGGLE_KEYS: ReadonlySet<string> = new Set([
+  ...CHECK_TOGGLES.map(camelToKebab),
+  "check-jsonschema",
+]);
 
 const MODE_KEYS = [
   "max-file-lines-mode",
@@ -256,12 +224,7 @@ function normalizeKey(rawKey: string): string {
   const aliased = TOOL_MAP_ALIASES[kebab] ?? kebab;
   if (aliased.endsWith("-enabled")) {
     const base = aliased.slice(0, -"-enabled".length);
-    if (
-      (STATIC_ANALYSIS_TOOLS as readonly string[]).includes(base) ||
-      Object.hasOwn(BOOLEAN_DEFAULTS, base)
-    ) {
-      return base;
-    }
+    if (CHECK_TOGGLE_KEYS.has(base)) return base;
   }
   return aliased;
 }
@@ -431,6 +394,7 @@ function parseJsonLayer(
 interface ResolutionLayers {
   readonly options: Readonly<Record<string, unknown>>;
   readonly automation: Readonly<Record<string, unknown>>;
+  readonly defaults: Readonly<Record<string, unknown>>;
 }
 
 function resolveBooleanOption(
@@ -454,7 +418,7 @@ function resolveModeOption(key: string, layers: ResolutionLayers): CheckMode {
   if (Object.hasOwn(layers.automation, key)) {
     return coerceMode(layers.automation[key], `automation.json "${key}"`);
   }
-  return "auto";
+  return coerceMode(layers.defaults[key] ?? "auto", `check-defaults.json "${key}"`);
 }
 
 function resolveStringOption(key: string, defaultValue: string, layers: ResolutionLayers): string {
@@ -558,26 +522,30 @@ function buildStaticAnalysisOptionsJson(settings: Settings, tools: readonly stri
   return JSON.stringify(payload);
 }
 
+const isEnabledFlag = (value: boolean | string | undefined): boolean => String(value) === "true";
+
+function resolveToggles(
+  layers: ResolutionLayers,
+  params: ResolveRunChecksParams,
+): Record<string, string> {
+  const switchedOnByInput: ReadonlySet<string> = new Set([
+    ...(isEnabledFlag(params.runManagedFilesGuard) ? ["managed-files-guard"] : []),
+    ...(isEnabledFlag(params.runZizmor) ? ["zizmor"] : []),
+  ]);
+  const toggles: Record<string, string> = {};
+  for (const key of CHECK_TOGGLE_KEYS) {
+    const isOnByDefault = switchedOnByInput.has(key) || Boolean(layers.defaults[key]);
+    toggles[key] = String(resolveBooleanOption(key, isOnByDefault, layers));
+  }
+  return toggles;
+}
+
 function resolveSettings(
   layers: ResolutionLayers,
   detectedChecks: ReadonlySet<string>,
   params: ResolveRunChecksParams,
 ): Settings {
-  const settings: Record<string, string> = {};
-
-  const isEnabledFlag = (value: boolean | string | undefined): boolean =>
-    value === "true" || (typeof value === "boolean" && value);
-
-  for (const [key, defaultValue] of Object.entries(BOOLEAN_DEFAULTS)) {
-    let effectiveDefault = defaultValue;
-    if (key === "managed-files-guard" && isEnabledFlag(params.runManagedFilesGuard)) {
-      effectiveDefault = true;
-    }
-    if (key === "zizmor" && isEnabledFlag(params.runZizmor)) {
-      effectiveDefault = true;
-    }
-    settings[key] = String(resolveBooleanOption(key, effectiveDefault, layers));
-  }
+  const settings = resolveToggles(layers, params);
 
   for (const key of OPTIONAL_REPO_CODE_CHECKS) {
     const resolved =
@@ -755,8 +723,10 @@ export function resolveRunChecks(params: ResolveRunChecksParams = {}): ResolvedR
   const detectedChecks = new Set<string>(
     OPTIONAL_REPO_CODE_CHECKS.filter((key) => detectOptionalRepoCodeCheck(rootDir, key)),
   );
+  const checkDefaults = params.checkDefaults ?? readCheckDefaults();
+  const defaults = extractAutomationLayer({ checks: checkDefaults });
   const settingsFrom: SettingsFromLayer = (automation) =>
-    resolveSettings({ options, automation }, detectedChecks, params);
+    resolveSettings({ options, automation, defaults }, detectedChecks, params);
 
   const document = loadAutomationDocument(rootDir, configPath);
   const head = settingsFrom(extractAutomationLayer(document));
@@ -796,6 +766,7 @@ export function resolveRunChecks(params: ResolveRunChecksParams = {}): ResolvedR
     baseWarning: base?.warning ?? "",
     removedConfigs,
     unexplainedSwitches: listUnexplainedSwitches(document),
+    togglesWithoutDefault: togglesWithoutDefault(checkDefaults),
   };
 }
 
@@ -826,6 +797,14 @@ export function formatGithubOutput(outputs: Readonly<Record<string, string>>): s
 function annotate(level: "notice" | "warning" | "error", text: string): void {
   process.stderr.write(
     `::${level}::resolve-run-checks-options: ${workflowCommands.escapeData(text)}\n`,
+  );
+}
+
+function reportTogglesWithoutDefault(toggles: readonly string[]): void {
+  if (toggles.length === 0) return;
+  annotate(
+    "warning",
+    `check-defaults.json has no default for ${toggles.join(", ")}, so each is off unless a repository switches it on. Fix: if the check is new, add the key to components/check-defaults/check-defaults.json in melodic-software/standards and merge the standards sync; if the check was removed there, remove its support and its name in CHECK_TOGGLES of check-defaults.ts. Not a fix: editing the synced copy.`,
   );
 }
 
@@ -860,6 +839,7 @@ function main(): void {
     isPrivate: process.env.IS_PRIVATE_REPOSITORY === "true",
     eventName: process.env.GITHUB_EVENT_NAME || "",
   });
+  reportTogglesWithoutDefault(resolved.togglesWithoutDefault);
   reportBaseSettings(resolved);
   reportUnexplainedSwitches(resolved.unexplainedSwitches);
   const formatted = formatGithubOutput(resolved.outputs);

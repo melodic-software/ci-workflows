@@ -166,7 +166,6 @@ function loadRunnerRolesCatalog({ standardsRoot = "", catalogPath = "", strict =
 }
 
 const ROLES = buildRolesMap(DEFAULT_ROLE_DEFINITIONS);
-/** A job whose caller picks the role must be safe on every one of them. */
 const CALLER_CHOICE = {
   label: "a role its caller chooses",
   traits: { small: true },
@@ -183,7 +182,6 @@ const CHOSEN_ROLE_PREFIX =
 const GITHUB_UBUNTU_LABEL = /^ubuntu-(?:slim|\d+\.\d+(?:-arm)?)$/u;
 const SHARED_WORKFLOW = /^(?:melodic-software\/ci-workflows\/|\$\/|\.\/)/iu;
 const MATRIX_LABEL = /^\$\{\{ matrix\.([\w-]+) \}\}$/u;
-/** A quoted `}}` does not end an expression, so literals match as one unit. */
 const EXPRESSION = /\$\{\{(?:'[^']*'|[^'])*?\}\}/gu;
 const STRING_LITERAL = /'[^']*'/gu;
 const SECRETS_CONTEXT = /(?<![\w.-])secrets\b(?:\.([A-Za-z_][\w-]*))?/giu;
@@ -205,7 +203,6 @@ function matrixValues(job, key) {
   return isLiteral ? [...lists.flat(), ...include.flatMap((entry) => valuesNamed(entry, key))] : [];
 }
 
-/** Whether `runs-on` needs no role: a public repository's platform check. */
 function isPlatformCheck(job, text, isPublic) {
   if (!isPublic) return false;
   const matrixKey = MATRIX_LABEL.exec(text)?.[1];
@@ -216,7 +213,6 @@ function isPlatformCheck(job, text, isPublic) {
   );
 }
 
-/** The role `runs-on` names, null when it needs none, or a `problem`. */
 function readRole(job, isPublic, catalog) {
   const { roles } = catalog;
   const roleNames = [...roles.keys()];
@@ -261,7 +257,6 @@ function refusedPermissions(permissions) {
     .map(([scope]) => `${scope}: write`);
 }
 
-/** Every string value under `node`, with its line breaks as they are. */
 function strings(node) {
   if (typeof node === "string") return [node];
   return node !== null && typeof node === "object" ? Object.values(node).flatMap(strings) : [];
@@ -283,7 +278,6 @@ function refusedSecrets(node, allowModelSecrets, allowedModelSecrets) {
   return [...new Set(refused)];
 }
 
-/** What the job holds that a machine outside GitHub must never receive. */
 function heldCredentials(workflow, job, { modelSecrets = false }, allowedModelSecrets) {
   return [
     ...refusedPermissions(job.permissions ?? workflow.permissions),
@@ -336,7 +330,6 @@ function jobProblems(workflow, job, isPublic, catalog) {
   return role === null ? [] : roleProblems(workflow, job, role, catalog);
 }
 
-/** Problems with the role variables a repository that is not public receives. */
 function variableProblems(variables, catalog) {
   return [...catalog.roles].flatMap(([role, { credentials, fallback }]) => {
     const name = `RUNNER_ROLE_${role}`;
@@ -384,10 +377,6 @@ function workflowFindings(root, file, isPublic, catalog) {
   );
 }
 
-/**
- * Check the runner role of every job under `<root>/.github/workflows`, and the
- * role variables of a repository that is not public.
- */
 function checkRunnerRoles({
   root,
   isPublic,

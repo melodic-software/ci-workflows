@@ -1,12 +1,6 @@
-/**
- * Pure stream-result metadata extractors with split timestamp and numeric parsers
- * (zero combined `And`/`Or` helper names, zero Node builtins).
- */
-
 import type { AgentUsage } from "#shared/kernel/index.ts";
 import { toNonNegativeInt } from "#shared/telemetry/otel-telemetry.ts";
 
-/** Normalizes a numeric Unix epoch value (seconds or milliseconds) to an ISO-8601 UTC string. */
 export function normalizeEpochTimestamp(value: number): string | null {
   if (!Number.isFinite(value) || value <= 0) {
     return null;
@@ -16,7 +10,6 @@ export function normalizeEpochTimestamp(value: number): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-/** Normalizes an ISO-8601 timestamp or numeric string to canonical UTC ISO string. */
 export function normalizeIsoTimestamp(value: string): string | null {
   const trimmed = value.trim();
   if (trimmed === "") {
@@ -32,7 +25,6 @@ export function normalizeIsoTimestamp(value: string): string | null {
   return new Date(parsed).toISOString();
 }
 
-/** Dispatches unknown reset-timestamp inputs across numeric epochs and ISO strings. */
 export function normalizeResetTimestamp(raw: unknown): string | null {
   if (typeof raw === "number") {
     return normalizeEpochTimestamp(raw);
@@ -69,7 +61,6 @@ function firstParsed<T>(
   return null;
 }
 
-/** Extracts total USD cost from heterogeneous CLI result payloads without synthesizing unprinted spend. */
 export function extractResultCostUsd(record: Readonly<Record<string, unknown>>): number | null {
   return firstParsed(
     [
@@ -83,7 +74,6 @@ export function extractResultCostUsd(record: Readonly<Record<string, unknown>>):
   );
 }
 
-/** Extracts non-negative integer duration in milliseconds from CLI result payloads. */
 export function extractResultDurationMs(record: Readonly<Record<string, unknown>>): number | null {
   const parsed = firstParsed(
     [record.duration_ms, record.durationMs, record.elapsed_ms],
@@ -92,7 +82,6 @@ export function extractResultDurationMs(record: Readonly<Record<string, unknown>
   return parsed === null ? null : Math.trunc(parsed);
 }
 
-/** Extracts reset timestamp from structured stream payloads or rate-limit headers. */
 export function extractResetsAt(record: Readonly<Record<string, unknown>>): string | null {
   return firstParsed(
     [record.resets_at, record.resetsAt, record.reset_at, record.resetAt, record.rate_limit_reset],
@@ -100,7 +89,6 @@ export function extractResetsAt(record: Readonly<Record<string, unknown>>): stri
   );
 }
 
-/** Returns a canonical zero-initialized `AgentUsage` object. */
 export function emptyAgentUsage(): AgentUsage {
   return Object.freeze({
     inputTokens: 0,
@@ -112,7 +100,6 @@ export function emptyAgentUsage(): AgentUsage {
   });
 }
 
-/** Accumulates usage fields deterministically without mutating inputs. */
 export function mergeAgentUsage(base: AgentUsage, delta: Partial<AgentUsage>): AgentUsage {
   const contextWindow =
     delta.contextWindowTokens === undefined ? base.contextWindowTokens : delta.contextWindowTokens;

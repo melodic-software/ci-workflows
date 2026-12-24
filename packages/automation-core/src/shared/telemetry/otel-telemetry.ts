@@ -1,8 +1,3 @@
-/**
- * Pure W3C traceparent derivation, `automation.*` / `cicd.*` / `gen_ai.*` span attribute building,
- * secret-name sanitization, and OTLP JSON span record construction matching `schemas/v1/otel-span.schema.json`.
- */
-
 import {
   type AutomationSpanAttributeInput,
   BoundaryParseError,
@@ -35,7 +30,6 @@ const CREDENTIAL_NAME_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/u;
 const SECRET_LIKE_PATTERN =
   /^(?:Bearer\s+|Basic\s+|sk-|gh[pousr]_|github_pat_|AIza|AKIA|[0-9a-f]{64}$)/iu;
 
-/** Parses a lowercase W3C `traceparent` header into components, returning `null` if invalid. */
 export function parseTraceparent(raw: unknown): TraceContext | null {
   if (typeof raw !== "string") {
     return null;
@@ -60,7 +54,6 @@ export function parseTraceparent(raw: unknown): TraceContext | null {
   });
 }
 
-/** Type guard verifying that a value is a valid W3C `traceparent` string. */
 export function isValidTraceparent(raw: unknown): raw is string {
   return parseTraceparent(raw) !== null;
 }
@@ -75,7 +68,6 @@ function buildDerivedContext(traceId: string, rawSpanId: string, traceFlags: str
   });
 }
 
-/** Derives a deterministic non-zero W3C trace context from an incoming `traceparent` or run seed. */
 export function deriveTraceContext(seed?: {
   readonly traceparent?: string | undefined;
   readonly runId?: string | undefined;
@@ -107,7 +99,6 @@ export function deriveTraceContext(seed?: {
   return buildDerivedContext(traceId, digest.slice(32, 48), "01");
 }
 
-/** Alias helper returning trace context from an optional run ID, attempt, and stage. */
 export function buildTraceContext(params: {
   readonly runId: string;
   readonly runAttempt?: number | undefined;
@@ -116,7 +107,6 @@ export function buildTraceContext(params: {
   return deriveTraceContext(params);
 }
 
-/** Sanitizes a secret/env-var reference name, stripping any token-shaped or non-identifier values. */
 export function sanitizeCredentialName(raw: unknown): string {
   if (typeof raw !== "string") {
     return "redacted";
@@ -132,7 +122,6 @@ export function sanitizeCredentialName(raw: unknown): string {
   return trimmed;
 }
 
-/** Enforces a closed enum token set, returning `fallback` when untrusted input does not match. */
 export function sanitizeClosedToken<T extends string>(
   raw: unknown,
   allowed: readonly T[],
@@ -153,7 +142,6 @@ function sanitizeAttributeText(raw: string, fallback: string): string {
   return trimmed;
 }
 
-/** Clamps a count to a whole number that is not negative. */
 export function toNonNegativeInt(value: number): number {
   return Math.max(0, Math.trunc(value));
 }
@@ -172,7 +160,6 @@ function setOptionalCount(attrs: SpanAttributeDraft, key: string, value: number 
   }
 }
 
-/** Builds clean `automation.*`, `cicd.*`, and `gen_ai.*` OTLP span attributes with zero `factory.*` keys. */
 export function buildAutomationSpanAttributes(
   input: AutomationSpanAttributeInput,
 ): OtlpSpanAttributes {
@@ -249,7 +236,6 @@ function toOtlpAttributeValue(value: TelemetryPrimitive): OtlpKeyValue["value"] 
   return Object.freeze({ stringValue: value });
 }
 
-/** Converts flat span attributes into canonical OTLP KeyValue pairs without `factory.*` keys. */
 export function toOtlpAttributes(attrs: OtlpSpanAttributes): readonly OtlpKeyValue[] {
   const result: OtlpKeyValue[] = [];
   for (const [key, value] of Object.entries(attrs)) {
@@ -272,7 +258,6 @@ function mapStatusCode(statusCode: "OK" | "ERROR" | "UNSET"): 0 | 1 | 2 {
   }
 }
 
-/** Builds a canonical OTLP/JSON ExportTraceServiceRequest payload matching `schemas/v1/otel-span.schema.json`. */
 export function buildOtlpSpanRecord(params: {
   readonly traceparent: string;
   readonly parentSpanId?: string | undefined;

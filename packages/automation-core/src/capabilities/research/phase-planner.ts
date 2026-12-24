@@ -46,7 +46,6 @@ export interface InvestigationCompensationPlan {
 
 const DEFAULT_BRANCH_PREFIX = "investigation/item-";
 
-/** Format normalized investigation branch name for a `WorkItemId`. */
 export function buildInvestigationBranchName(
   workItemId: WorkItemId,
   branchPrefix = DEFAULT_BRANCH_PREFIX,
@@ -55,10 +54,6 @@ export function buildInvestigationBranchName(
   return `${branchPrefix}${safeId.length > 0 ? safeId : "unknown"}`;
 }
 
-/**
- * Plan ordered single-owner `#1456` `research` phases while excluding duplicated
- * exploration search.
- */
 export function planInvestigationPhases(input: {
   readonly workItemId: WorkItemId;
   readonly explorationCompleted: boolean;
@@ -103,10 +98,6 @@ export function planInvestigationPhases(input: {
   };
 }
 
-/**
- * Plan deterministic compensation actions when an investigation run fails mid-flight
- * so orphaned `investigation/item-*` branches and silent holds are cleaned up.
- */
 export function planInvestigationCompensation(
   input: InvestigationCompensationInput,
 ): InvestigationCompensationPlan {

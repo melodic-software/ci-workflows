@@ -8,7 +8,6 @@ const DEFAULT_TAIL_LINES = 20;
 const ESCAPE_CHAR = 0x1b;
 const BEL_CHAR = 0x07;
 
-/** The runner puts one separator after the timestamp. Whitespace after it is log text. */
 const GHA_TIMESTAMP_PREFIX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z(?:\s|$)/;
 
 const BOILERPLATE_PATTERNS: readonly RegExp[] = [
@@ -99,7 +98,6 @@ function skipOscSequence(input: string, start: number): number {
   return index;
 }
 
-/** Strip ANSI CSI and OSC escape sequences without fragile regex control literals. */
 export function stripAnsiEscapes(input: string): string {
   if (!input.includes("\u001b")) {
     return input;
@@ -249,11 +247,6 @@ function assembleKeptWindows(
   return { outputLines, keptCount };
 }
 
-/**
- * Deterministically elide verbose CI logs prior to LLM prompting by removing
- * ANSI sequences, timestamps, setup boilerplate, and repeated noise while
- * keeping failure anchors, stack traces, and log tails within a byte budget.
- */
 export function elideCiLog(rawLog: string, options: LogElisionOptions = {}): LogElisionResult {
   const maxBytes = Math.max(1, Math.trunc(options.maxBytes ?? DEFAULT_ELISION_MAX_BYTES));
   const contextBefore = Math.max(

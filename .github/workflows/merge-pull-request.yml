@@ -30,9 +30,7 @@ on:
         description: Propagated W3C `traceparent` for downstream telemetry.
         value: ${{ jobs.merge-pull-request.outputs.traceparent }}
 
-permissions:
-  contents: read
-  id-token: write
+permissions: {}
 
 jobs:
   merge-pull-request:
@@ -87,24 +85,11 @@ jobs:
       - name: Check merge token broker configuration
         id: broker
         if: ${{ steps.gate.outputs.enabled == 'true' && (steps.opts.outputs.broker-url == '' || steps.opts.outputs.broker-audience == '') }}
-        shell: bash
-        env:
-          PR_NUMBER: ${{ inputs.pr-number }}
-          BROKER_URL: ${{ steps.opts.outputs.broker-url }}
-          BROKER_AUDIENCE: ${{ steps.opts.outputs.broker-audience }}
-        run: |
-          reason="missing-broker-audience"
-          detail="broker-audience"
-          if [[ -z "$BROKER_URL" ]]; then
-            reason="missing-broker-url"
-            detail="broker-url"
-          fi
-          printf '::notice::Skipping auto-merge reconciliation for #%s because %s is empty.\n' "$PR_NUMBER" "$detail"
-          printf 'skip-status=skipped\nskip-reason=%s\n' "$reason" >>"$GITHUB_OUTPUT"
-          {
-            printf '#### Auto-Merge: PR #%s\n\n' "$PR_NUMBER"
-            printf -- "- Status: \`skipped\` (\`%s\`)\n" "$reason"
-          } >>"$GITHUB_STEP_SUMMARY"
+        uses: $/.github/actions/report-missing-merge-broker
+        with:
+          pr-number: ${{ inputs.pr-number }}
+          broker-url: ${{ steps.opts.outputs.broker-url }}
+          broker-audience: ${{ steps.opts.outputs.broker-audience }}
 
       - name: Mint OIDC merge token
         id: mint

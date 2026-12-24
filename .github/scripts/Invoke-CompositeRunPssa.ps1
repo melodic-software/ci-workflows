@@ -1,41 +1,21 @@
 #Requires -Version 7.4
+
 <#
 .SYNOPSIS
     Run PSScriptAnalyzer over the PowerShell embedded in composite action `run:` blocks.
-
-.DESCRIPTION
-    No existing check sees that PowerShell. actionlint reads workflows only, the
-    `powershell` check discovers *.ps1/*.psm1, and composite-run-shellcheck.sh —
-    this check's bash/sh sibling — announces every pwsh block as skipped rather
-    than analyzing it.
-
-    This extracts each pwsh/powershell `run:` block and hands it to the repo's
-    single PSScriptAnalyzer runner under the same contract that sibling applies
-    to bash/sh: expression substitution, line-number mapping, and guards that
-    stop a selector matching nothing from passing as a clean scan.
-
-    Analysis itself is delegated to .github/actions/psscriptanalyzer/Invoke-Pssa.ps1
-    so the repo keeps one analyzer invocation and one pinned version, read here
-    from the `powershell` action's own `analyzer-version` default.
 
 .PARAMETER Path
     Composite action metadata files to check, each a repo-relative path. Empty
     (the default) checks every tracked .github/actions/*/action.yml.
 
 .PARAMETER AnalyzerVersion
-    Required exact PSScriptAnalyzer version. Defaults to the `powershell`
-    action's `analyzer-version` input default, so the pin has one home.
+    Required exact PSScriptAnalyzer version. Defaults to the
+    `psscriptanalyzer` action's `analyzer-version` input default.
 
 .OUTPUTS
     Exit 0: every extracted block is clean.
     Exit 1: findings present, or a guard proved the scan was not what it claimed.
     Exit 2: configuration, extraction, or analyzer/engine failure.
-
-.NOTES
-    Run from the repository root. Requires yq (mikefarah, preinstalled on
-    ubuntu-24.04) — the same exception composite-run-shellcheck.sh takes — and
-    PSScriptAnalyzer on the module path, which the `powershell` action installs
-    for the CI job this runs in.
 #>
 [CmdletBinding()]
 param(

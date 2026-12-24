@@ -201,7 +201,7 @@ def split_reason(row: dict[str, Any], *, batch_mode: str = "") -> str | None:
         return "major"
     if batch_mode:
         if row.get("cryptoVerified") is False:
-            return "unverified-checksum"
+            return "unproven-origin"
         if policy_mod.effective_trust_tier(row) == "community":
             return "community-review"
     return None

@@ -70,10 +70,6 @@ function verifyPartitionsAndOutcomes(
   }
 }
 
-/**
- * Cryptographically verify the entire generation -> partition execution ->
- * merge -> classification SHA-256 chain and clean workspace invariants.
- */
 export function verifyMutationChain(
   input: MutationChainVerificationInput,
 ): MutationChainVerificationResult {

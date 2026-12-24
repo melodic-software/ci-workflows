@@ -1,8 +1,3 @@
-/**
- * Layer-2 `manifest.json` subset builder (`D4`) projecting strictly bounded stage metadata
- * into each harness driver without leaking unrelated repo files or secrets.
- */
-
 import type { AllowedEffect, HarnessId } from "#shared/kernel/index.ts";
 
 export interface HarnessManifestSubset {
@@ -19,7 +14,6 @@ export interface HarnessManifestSubset {
   readonly skillCount: number;
 }
 
-/** Constructs the deterministic Layer-2 manifest subset passed to harness preparation. */
 export function buildHarnessManifestSubset(params: {
   readonly harness: HarnessId;
   readonly stage: string;

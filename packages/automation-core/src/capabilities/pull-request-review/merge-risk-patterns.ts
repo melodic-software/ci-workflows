@@ -101,12 +101,6 @@ const ROUTINE_DOC_OR_TEST_PATTERNS: readonly RegExp[] = Object.freeze([
   /(?:^|\/)(?:__tests__|tests)\/.+\.(?:ts|tsx|js|jsx|mjs|cjs|py|go|cs|sh|ps1)$/iu,
 ]);
 
-/**
- * Identify routine documentation or unit test paths that should not trigger
- * deterministic `security-path` or `billing` merge-risk escalation solely
- * because a filename contains words like `quota`, `runner`, or `token`.
- * Trust-root, policy, workflow, hook, eval, fixture, and IaC paths are never excluded.
- */
 export function isRoutineDocOrTestPath(filename: string): boolean {
   if (NEVER_SKIP_SPEC_PATTERNS.some((re) => re.test(filename))) {
     return false;

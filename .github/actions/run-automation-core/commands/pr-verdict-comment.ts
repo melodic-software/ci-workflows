@@ -1,8 +1,3 @@
-/**
- * Sticky PR verdict comment and full `pr-review-verdict` PR artifact writer
- * used by `reduce-pr-verdicts`, avoiding separate payload/render cold starts.
- */
-
 import type { ReducedPipelineVerdicts } from "#automation-core";
 import {
   renderPrVerdictComment,
@@ -109,7 +104,6 @@ function normalizeCommentContext(
   };
 }
 
-/** The hidden line that `bump-versions` reads; a missing commit, verdict or count never reads as clean. */
 export function verdictCommentMeta(
   verdict: Readonly<
     Partial<
@@ -170,11 +164,6 @@ function renderStickyCommentBody(options: {
   });
 }
 
-/**
- * Render and write the sticky PR verdict comment (`payload.commentOutFile`) and
- * full PR artifact report (`payload.artifactOutFile`) when configured and
- * PR artifact publication is enabled (`GH_ARTIFACTS_DISABLED !== "true"`).
- */
 export function renderVerdictCommentIfRequested(
   payload: Readonly<Record<string, unknown>>,
   reduced: ReducedPipelineVerdicts,

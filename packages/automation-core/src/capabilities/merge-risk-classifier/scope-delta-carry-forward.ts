@@ -1,10 +1,3 @@
-/**
- * Pure SHA-bound intent/scope-delta carry-forward evaluator for intent-aware re-approval.
- * Determines whether a follow-up commit preserves prior human approval without
- * changing intent, architecture, security boundary, or policy files.
- * Zero Node builtins, zero I/O.
- */
-
 import type {
   SemanticClassifierMode,
   SemanticClassifierVerdictRecord,
@@ -30,11 +23,6 @@ export interface ScopeDeltaCarryForwardDecision {
   readonly reason: string;
 }
 
-/**
- * Evaluate whether a prior human approval can safely carry forward across a
- * follow-up commit when the SHA-bound semantic classifier confirms no intent,
- * architecture, or risk-boundary delta.
- */
 export function evaluateScopeDeltaCarryForward(
   input: ScopeDeltaCarryForwardInput,
 ): ScopeDeltaCarryForwardDecision {

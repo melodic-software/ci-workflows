@@ -17,7 +17,7 @@ source "$actions/check-managed-files/lib.sh"
 
 fail() {
   local -a lines=(
-    "Standards-sync PR does not match standards main, resolved to ${STANDARDS_SHA:-unknown}."
+    "Standards-sync PR does not match standards main at ${STANDARDS_SHA:-an unknown commit}, the commit it was made from."
   )
   local line
   for line in "$@"; do
@@ -64,6 +64,9 @@ problems=()
 
 check_lock_only_advances() {
   local base changes change history="$scratch/ci-workflows.git"
+  local policy=components/dependabot-policy/policy.json
+  git -C "$STANDARDS_ROOT" show "main:$policy" >"$scratch/policy.json" ||
+    fail "could not read $policy of standards main"
   if ! base="$(git merge-base "$BASE_REF" "$HEAD_REF")" ||
     ! git show "$base:$1" >"$scratch/lock.base" ||
     ! git show "$HEAD_REF:$1" >"$scratch/lock.head"; then
@@ -92,7 +95,7 @@ check_lock_only_advances() {
     extra_args+=(--retired-workflow "$wf")
   done
   if ! changes="$(GH_TOKEN="$lock_changes_token" node "$actions/repin-actions-lock/lock-changes.cjs" \
-    --official "$STANDARDS_ROOT/components/dependabot-policy/policy.json" --wait \
+    --official "$scratch/policy.json" --wait \
     --root "$sources" "${extra_args[@]}" \
     "$scratch/lock.base" "$scratch/lock.head" melodic-software/ci-workflows "$history")"; then
     while IFS= read -r change; do
@@ -163,4 +166,4 @@ else
 fi
 
 ((${#problems[@]} == 0)) || fail "${problems[@]}"
-echo "Sync PR matches standards main@$STANDARDS_SHA exactly."
+echo "Sync PR matches standards main@$STANDARDS_SHA exactly, the commit it was made from."

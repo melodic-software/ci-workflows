@@ -60,13 +60,11 @@ function readLabelNames(rawLabels: unknown): readonly string[] {
   return names;
 }
 
-/** Normalize raw work-item body text and compute deterministic SHA-256 digest. */
 export function computeWorkItemBodySha256(body: string): string {
   const normalized = body.replaceAll("\r\n", "\n").trim();
   return sha256Hex(normalized);
 }
 
-/** Convert an arbitrary tracker issue number or string identifier into opaque `WorkItemId`. */
 export function parseWorkItemId(rawId: string | number): WorkItemId {
   const text = typeof rawId === "number" ? String(rawId) : rawId.trim();
   if (text.length === 0) {
@@ -75,7 +73,6 @@ export function parseWorkItemId(rawId: string | number): WorkItemId {
   return asWorkItemId(text);
 }
 
-/** Build a canonical `WorkItemRef` from a normalized work-item snapshot. */
 export function toWorkItemRef(snapshot: WorkItemSnapshot): WorkItemRef {
   return {
     provider: snapshot.provider,
@@ -85,7 +82,6 @@ export function toWorkItemRef(snapshot: WorkItemSnapshot): WorkItemRef {
   };
 }
 
-/** Parse a raw GitHub REST or GraphQL issue payload into a normalized `WorkItemSnapshot`. */
 export function normalizeGitHubIssueSnapshot(
   raw: unknown,
   context: {
@@ -140,7 +136,6 @@ export function normalizeGitHubIssueSnapshot(
   };
 }
 
-/** Parse a raw GitHub issue comment object into a typed `WorkItemComment`. */
 export function normalizeGitHubIssueComment(raw: unknown): WorkItemComment {
   if (!isPlainObject(raw)) {
     throw new BoundaryParseError("GitHub comment payload must be an object");

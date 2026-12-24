@@ -134,7 +134,6 @@ function normalizeAutoMergeRequest(raw: unknown): AutoMergeSnapshot | null | und
   };
 }
 
-/** Build canonical `ChangeRef` from GitHub repository and pull request coordinates. */
 export function toChangeRef(input: {
   readonly owner: string;
   readonly repo: string;
@@ -150,10 +149,6 @@ export function toChangeRef(input: {
   };
 }
 
-/**
- * Parse a raw GitHub PR payload at the hosting boundary into a strictly typed
- * `PrSnapshotIR`, raising `BoundaryParseError` on missing identifiers.
- */
 export function parseGitHubPrSnapshot(raw: unknown): PrSnapshotIR {
   if (!isPlainObject(raw)) {
     throw new BoundaryParseError("Pull request payload must be an object");
@@ -188,10 +183,6 @@ export function parseGitHubPrSnapshot(raw: unknown): PrSnapshotIR {
   };
 }
 
-/**
- * Locate the newest trusted sticky review verdict comment on a PR using
- * canonical `<!-- automation-review-pull-request -->` markers.
- */
 export function findLatestStickyPrVerdictComment(
   comments: readonly PullRequestCommentRecord[],
   trustedAuthors: readonly string[] = TRUSTED_AUTOMATION_BOT_LOGINS,

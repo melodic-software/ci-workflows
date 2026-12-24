@@ -1,7 +1,3 @@
-/**
- * Git-backed full-blob verification of generated-banner synced plugin copies.
- */
-
 import { isUtf8 } from "node:buffer";
 import { execFileSync } from "node:child_process";
 
@@ -72,11 +68,6 @@ function metadataMatches(canonical: CombinedDiffFile, copy: CombinedDiffFile): b
   );
 }
 
-/**
- * Build a verified `copyPath -> canonicalPath` map by reading materialized Git
- * blobs and proving both old and new full file contents are 100% byte-identical
- * outside the leading `GENERATED from <canonicalPath>` banner.
- */
 export function buildVerifiedBannerCopyMap(params: {
   readonly files: readonly CombinedDiffFile[];
   readonly patchesByPath: ReadonlyMap<string, string>;

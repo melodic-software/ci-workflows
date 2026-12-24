@@ -1,7 +1,3 @@
-/**
- * Snapshot, comment, and scope normalization helpers for `triage.ts`.
- */
-
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 

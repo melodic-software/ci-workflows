@@ -160,11 +160,11 @@ test("_execute-agent.yml defaults soft-fail to false, warns and exits 0 when sof
       "!cancelled() && steps.normalize.outputs.outcome != 'success' && steps.normalize.outputs.handoff != 'true'",
     ),
   );
-  assert.equal(failStep.shell, "bash");
-  assert.equal(failStep.env.SOFT_FAIL, expr("steps.opts.outputs.soft-fail"));
+  assert.equal(failStep.uses, "$/.github/actions/report-stage-failure");
+  assert.equal(failStep.with["soft-fail"], expr("steps.opts.outputs.soft-fail"));
 
   const runFailStep = (softFail) =>
-    spawnSync("bash", ["-euo", "pipefail", "-c", failStep.run], {
+    spawnSync("bash", [path.join(__dirname, "../actions/report-stage-failure/report.sh")], {
       encoding: "utf8",
       env: {
         PATH: process.env.PATH,
@@ -186,10 +186,13 @@ test("_execute-agent.yml defaults soft-fail to false, warns and exits 0 when sof
   for (const nonSoftValue of ["false", "", "yes", undefined]) {
     const enforcing = runFailStep(nonSoftValue);
     assert.equal(enforcing.status, 1, `expected exit 1 for SOFT_FAIL=${String(nonSoftValue)}`);
-    assert.equal(
-      enforcing.stdout.trim(),
-      "::error::stage=spec-verify class=policy-denied (unit=spec-verify-primary)",
+    assert.match(
+      enforcing.stdout,
+      /^::error::stage=spec-verify class=policy-denied \(unit=spec-verify-primary\)\. Rule: .* Fix: .* Not a fix: /u,
     );
+    for (const [, quoted] of enforcing.stdout.matchAll(/'([^']+)'/gu)) {
+      assert.ok(stepNamed(quoted), `the message names the step ${quoted}`);
+    }
     assert.doesNotMatch(enforcing.stdout + enforcing.stderr, /::warning::/u);
   }
 });

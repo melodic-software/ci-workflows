@@ -1,10 +1,3 @@
-/**
- * Pure zero-I/O advisory duplicate/clone sensor (D8).
- * Uses alpha-normalized structural token windows with strict minimum mass,
- * declaration/import boilerplate suppression, and fixture/test exclusions to keep
- * false positives below 10%. Never produces blocking findings.
- */
-
 import {
   type IndexedToken,
   isCloneScanEligiblePath,
@@ -218,10 +211,6 @@ function compareAndBuildClone(params: {
   };
 }
 
-/**
- * Detect non-trivial duplicate code blocks purely without I/O.
- * Results are strictly advisory (`blocking: false`, `advisoryOnly: true`) and never block PR checks.
- */
 export function detectAdvisoryClones(
   files: readonly CloneSourceFile[],
   options: CloneDetectionOptions = {},

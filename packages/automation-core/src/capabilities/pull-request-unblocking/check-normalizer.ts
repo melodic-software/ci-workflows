@@ -14,10 +14,6 @@ export interface NormalizedFailingCheck {
   readonly truncated: boolean;
 }
 
-/**
- * Filter failing PR check runs and deterministically run D4 `elideCiLog` over any
- * available raw logs so prompt builders stay well inside context budgets.
- */
 export function normalizeFailingChecks(
   checks: readonly CheckRunIR[],
   rawLogsByCheckName: Readonly<Record<string, string>> = {},

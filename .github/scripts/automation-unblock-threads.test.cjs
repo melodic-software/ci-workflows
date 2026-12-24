@@ -32,7 +32,6 @@ const comment = (overrides = {}) => ({
   ...overrides,
 });
 
-/** A comment whose history names `editors`, the latest one first. */
 const editedBy = (...editors) => ({
   lastEditedAt: "2026-12-10T02:00:00Z",
   editor: editors[0],
@@ -44,7 +43,6 @@ const editedBy = (...editors) => ({
 
 const commentsOf = (...nodes) => ({ totalCount: nodes.length, nodes });
 
-/** A thread the lane may close, as GitHub returns it. */
 const closable = (overrides = {}) => ({
   id: "PRRT_1",
   isResolved: false,
@@ -64,7 +62,6 @@ const READ_FIELDS = new Set(
   [...JSON.stringify(closable()).matchAll(/"(\w+)":/gu)].map(([, name]) => name),
 );
 
-/** Runs the real step over `threads`, keyed by id as GitHub would return them. */
 async function resolve(
   threads,
   resolveThread = () => true,

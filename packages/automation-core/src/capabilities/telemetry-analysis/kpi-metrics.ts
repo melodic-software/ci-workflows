@@ -91,7 +91,6 @@ function computePercentile95(values: readonly number[]): number {
   return sorted[index] ?? 0;
 }
 
-/** Purely compute DORA delivery and recovery metrics across telemetry samples. */
 export function computeDoraMetrics(samples: readonly KpiRunSample[]): DoraDeliverySummary {
   const deployments = samples.filter((sample) => Boolean(sample.mergedDeployment));
   const mergedDeployments = deployments.length;
@@ -109,7 +108,6 @@ export function computeDoraMetrics(samples: readonly KpiRunSample[]): DoraDelive
   };
 }
 
-/** Purely compute rework metrics (unblock retries + fixup commit churn). */
 export function computeReworkMetrics(samples: readonly KpiRunSample[]): ReworkSummary {
   let unblockAttemptsTotal = 0;
   let fixupCommitsTotal = 0;
@@ -133,11 +131,6 @@ export function computeReworkMetrics(samples: readonly KpiRunSample[]): ReworkSu
   };
 }
 
-/**
- * Pure 0-I/O KPI aggregator over execution telemetry records returning
- * pass/fail counts, P95 duration, cost, tokens, DORA delivery, rework,
- * and optional `semanticClassifier` Tricorder FP-calibration metrics.
- */
 export function computeKpiRollup(
   samples: readonly KpiRunSample[],
   window: {

@@ -20,13 +20,6 @@ jobs:
     steps:
       - name: Reject reserved merge-queue head branches on pull requests
         if: github.event_name == 'pull_request'
-        shell: bash
-        env:
-          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
-        run: |
-          normalized="${PR_HEAD_REF#refs/heads/}"
-          lowered="${normalized,,}"
-          if [[ -z "$lowered" || "$lowered" == gh-readonly-queue || "$lowered" == gh-readonly-queue/* ]]; then
-            echo "::error::pull requests from reserved merge-queue branch namespace 'gh-readonly-queue/' (or missing head ref) are disallowed."
-            exit 1
-          fi
+        uses: $/.github/actions/check-branch-origin
+        with:
+          head-ref: ${{ github.event.pull_request.head.ref }}

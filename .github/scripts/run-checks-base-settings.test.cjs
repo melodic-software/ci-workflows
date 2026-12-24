@@ -11,18 +11,13 @@ const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
-const ACTION_DIR = path.join(
-  REPO_ROOT,
-  ".github/actions/resolve-run-checks-options",
-);
+const ACTION_DIR = path.join(REPO_ROOT, ".github/actions/resolve-run-checks-options");
 const readYaml = (file) => parseWorkflow(fs.readFileSync(file, "utf8"));
-const resolver = import(
-  pathToFileURL(path.join(ACTION_DIR, "resolve.ts")).href
-);
+const resolver = import(pathToFileURL(path.join(ACTION_DIR, "resolve.ts")).href);
 
-const strictest = import(
-  pathToFileURL(path.join(ACTION_DIR, "strictest-settings.ts")).href
-);
+const fixture = import(pathToFileURL(path.join(ACTION_DIR, "check-defaults-fixture.ts")).href);
+
+const strictest = import(pathToFileURL(path.join(ACTION_DIR, "strictest-settings.ts")).href);
 
 const GIT_ENV = {
   PATH: process.env.PATH,
@@ -71,7 +66,13 @@ async function resolveChange(baseFiles, headFiles, params = {}) {
   git(dir, "update-ref", "refs/remotes/origin/main", "HEAD");
   writeFiles(dir, headFiles);
   const { resolveRunChecks } = await resolver;
-  return resolveRunChecks({ rootDir: dir, baseRef: "main", ...params });
+  const { CHECK_DEFAULTS_FIXTURE: checkDefaults } = await fixture;
+  return resolveRunChecks({
+    rootDir: dir,
+    baseRef: "main",
+    checkDefaults,
+    ...params,
+  });
 }
 
 async function changedOutput(key, baseFiles, headFiles) {
@@ -79,16 +80,12 @@ async function changedOutput(key, baseFiles, headFiles) {
   return outputs[key];
 }
 
-const staticAnalysis = (outputs) =>
-  JSON.parse(outputs["repo-code-static-analysis-options-json"]);
+const staticAnalysis = (outputs) => JSON.parse(outputs["repo-code-static-analysis-options-json"]);
 
 for (const [spelling, checks] of [
   ["runChecks", { runChecks: { gitleaks: false } }],
   ["tools", { tools: { gitleaks: false } }],
-  [
-    "staticAnalysis.tools",
-    { staticAnalysis: { tools: { gitleaks: { enabled: false } } } },
-  ],
+  ["staticAnalysis.tools", { staticAnalysis: { tools: { gitleaks: { enabled: false } } } }],
 ]) {
   test(`a check switched off in the change through ${spelling} still runs`, async () => {
     const { outputs, keptFromBase } = await resolveChange(runChecks({}), {
@@ -114,10 +111,7 @@ test("the comment lint, line cap and ratchets cannot be switched off in the chan
 });
 
 test("a static-analysis tool switched off in the change reaches its runner switched on", async () => {
-  const { outputs } = await resolveChange(
-    runChecks({}),
-    runChecks({ knip: false, ruff: false }),
-  );
+  const { outputs } = await resolveChange(runChecks({}), runChecks({ knip: false, ruff: false }));
   assert.equal(staticAnalysis(outputs)["knip-enabled"], "true");
   assert.equal(staticAnalysis(outputs)["ruff-enabled"], "true");
   assert.equal(outputs["repo-code-needs-standards"], "true");
@@ -155,12 +149,7 @@ test("an exclusion added in the change does not apply, and one it removes is gon
       ":(exclude)a/",
       ":(exclude)b/",
     ],
-    [
-      "commentHygieneExclude",
-      "comment-hygiene-exclude",
-      ":(exclude)a/",
-      ":(exclude)b/",
-    ],
+    ["commentHygieneExclude", "comment-hygiene-exclude", ":(exclude)a/", ":(exclude)b/"],
     ["lycheeOfflineExclude", "lychee-offline-exclude", "^a/", "^b/"],
     ["typosExclude", "typos-exclude", "a/**", "b/**"],
     ["editorconfigExclude", "editorconfig-exclude", "^a/", "^b/"],
@@ -198,10 +187,7 @@ test("the typos paths of the base are still read when the change names fewer", a
     [{ typosPaths: "docs" }, { typosPaths: "docs src" }, "docs src"],
     [{ typosPaths: "docs" }, { typosPaths: "--force-exclude docs" }, "docs"],
   ]) {
-    assert.equal(
-      await changedOutput("typos-paths", runChecks(base), runChecks(head)),
-      effective,
-    );
+    assert.equal(await changedOutput("typos-paths", runChecks(base), runChecks(head)), effective);
   }
 });
 
@@ -259,24 +245,14 @@ test("Markdown globs can gain files but not lose them", async () => {
     );
   }
   assert.equal(
-    await changedOutput(
-      "markdown-globs",
-      runChecks({}),
-      runChecks({ markdownGlobs: "docs/*.md" }),
-    ),
+    await changedOutput("markdown-globs", runChecks({}), runChecks({ markdownGlobs: "docs/*.md" })),
     "**/*.md docs/*.md",
   );
 });
 
 test("extra shell files can gain files but not lose them or gain excluded codes", async () => {
   const shellcheckOptions = async (base, head) =>
-    JSON.parse(
-      await changedOutput(
-        "shellcheck-options-json",
-        runChecks(base),
-        runChecks(head),
-      ),
-    );
+    JSON.parse(await changedOutput("shellcheck-options-json", runChecks(base), runChecks(head)));
   assert.deepEqual(
     await shellcheckOptions(
       { shellGlobs: ["dot_profile"], shellExtraExcludeCodes: "SC1090" },
@@ -321,10 +297,7 @@ test("the comment ceiling can only fall, and the scan scope stays the base's", a
     [runChecks({}), repoScope(9999), "diff"],
     [repoScope(10), runChecks({}), "repo"],
   ]) {
-    assert.equal(
-      await changedOutput("comment-lint-scope", base, head),
-      expected,
-    );
+    assert.equal(await changedOutput("comment-lint-scope", base, head), expected);
   }
 });
 
@@ -338,11 +311,7 @@ test("an unset comment ceiling is no limit while the base lints only the change"
     [ceiling(31), runChecks({}), "31"],
     [ceiling(31), ceiling(""), "31"],
     [runChecks({}), runChecks({}), ""],
-    [
-      ceiling(31),
-      runChecks({ commentLintScope: "repo", commentLintMaxFindings: 500 }),
-      "31",
-    ],
+    [ceiling(31), runChecks({ commentLintScope: "repo", commentLintMaxFindings: 500 }), "31"],
   ]) {
     assert.equal(await changedOutput(key, base, head), expected);
   }
@@ -352,10 +321,9 @@ test("an unset comment ceiling is no limit while the base lints only the change"
   ]) {
     assert.deepEqual((await resolveChange(base, head)).keptFromBase, []);
   }
-  assert.deepEqual(
-    (await resolveChange(ceiling(31), ceiling(500))).keptFromBase,
-    [`${key} is "31", not "500"`],
-  );
+  assert.deepEqual((await resolveChange(ceiling(31), ceiling(500))).keptFromBase, [
+    `${key} is "31", not "500"`,
+  ]);
 });
 
 test("the workflow audit's options can tighten but not loosen", async () => {
@@ -363,18 +331,8 @@ test("the workflow audit's options can tighten but not loosen", async () => {
   for (const [option, key, looser, stricter] of [
     ["zizmorFailOnSeverity", "zizmor-fail-on-severity", "never", "high"],
     ["zizmorFailOnSeverity", "zizmor-fail-on-severity", "high", "low"],
-    [
-      "zizmorRequireLockfile",
-      "zizmor-require-lockfile",
-      "false",
-      "when-eligible",
-    ],
-    [
-      "zizmorRequireLockfile",
-      "zizmor-require-lockfile",
-      "when-eligible",
-      "true",
-    ],
+    ["zizmorRequireLockfile", "zizmor-require-lockfile", "false", "when-eligible"],
+    ["zizmorRequireLockfile", "zizmor-require-lockfile", "when-eligible", "true"],
     ["workflowPolicies", "workflow-policies", "advisory", "enforcing"],
   ]) {
     const loose = zizmor({ [option]: looser });
@@ -446,10 +404,7 @@ test("a change that removes the config file a check is found by is told the chec
     ["dotnet-format", "global.json"],
   ]) {
     const base = { [file]: "{}", "app.csproj": "", ...runChecks({}) };
-    for (const head of [
-      { [file]: null },
-      { [file]: null, ...runChecks({ [check]: false }) },
-    ]) {
+    for (const head of [{ [file]: null }, { [file]: null, ...runChecks({ [check]: false }) }]) {
       const { outputs, removedConfigs } = await resolveChange(base, head);
       assert.equal(outputs[check], "false");
       assert.deepEqual(removedConfigs, [{ check, file }]);
@@ -472,10 +427,7 @@ test("the JSON schema check cannot be dropped by moving or deleting its files", 
   };
   const base = { ".github/dependabot.yml": "{}", ...runChecks(dependabot) };
   const files = "check-jsonschema-files";
-  assert.equal(
-    await changedOutput("check-jsonschema", base, runChecks({})),
-    "true",
-  );
+  assert.equal(await changedOutput("check-jsonschema", base, runChecks({})), "true");
   for (const moved of [{}, { ".github/dependabot.yaml": "invalid" }]) {
     const { outputs, keptFromBase } = await resolveChange(base, {
       ...runChecks({ checkJsonschema: false }),
@@ -513,7 +465,7 @@ test("a base without automation.json holds the change to the shipped defaults", 
   );
   assert.equal(outputs.gitleaks, "true");
   assert.equal(outputs["check-jsonschema"], "true");
-  assert.equal(outputs["ruff-mode"], "auto");
+  assert.equal(outputs["ruff-mode"], "enforcing");
   assert.match(baseSource, /^the shipped defaults, .* no automation\.json$/u);
 });
 
@@ -526,11 +478,7 @@ test("the base file is found at its second path and at an explicit path", async 
     [".github/automation.json", "automation.json"],
     ["ci/checks.json", "./ci/checks.json"],
   ]) {
-    const { outputs } = await resolveChange(
-      { [name]: strict },
-      { [name]: loose },
-      { configPath },
-    );
+    const { outputs } = await resolveChange({ [name]: strict }, { [name]: loose }, { configPath });
     assert.equal(outputs.typos, "true", name);
     assert.equal(outputs["check-jsonschema"], "true", name);
   }
@@ -558,18 +506,12 @@ test("a tool exclusion applies when both sides list its glob", async () => {
     [[template], runChecks({}), []],
     [[], toolExclusions([template]), []],
   ]) {
-    assert.deepEqual(
-      await yamllintExclusions(toolExclusions(base), head),
-      effective,
-    );
+    assert.deepEqual(await yamllintExclusions(toolExclusions(base), head), effective);
   }
 });
 
 test("a tool exclusion that a change adds is named as waiting for the merge", async () => {
-  const { keptFromBase } = await resolveChange(
-    runChecks({}),
-    toolExclusions([template]),
-  );
+  const { keptFromBase } = await resolveChange(runChecks({}), toolExclusions([template]));
   assert.deepEqual(keptFromBase, [
     `yamllint-exclude is "", not [{"glob":"template.yaml","reason":"a Go template"}]`,
   ]);
@@ -577,13 +519,8 @@ test("a tool exclusion that a change adds is named as waiting for the merge", as
 
 test("a base without automation.json takes the change's tool exclusions, an invalid base takes none", async () => {
   const head = toolExclusions([template]);
-  assert.deepEqual(await yamllintExclusions({ "README.md": "" }, head), [
-    template,
-  ]);
-  assert.deepEqual(
-    await yamllintExclusions({ "automation.json": "{" }, head),
-    [],
-  );
+  assert.deepEqual(await yamllintExclusions({ "README.md": "" }, head), [template]);
+  assert.deepEqual(await yamllintExclusions({ "automation.json": "{" }, head), []);
 });
 
 test("a tool exclusion without a reason stops the run, in the change and in options-json", async () => {
@@ -645,10 +582,7 @@ test("one invalid base setting leaves the others in force", async () => {
   );
   assert.equal(repaired.outputs.typos, "true");
   assert.equal(repaired.outputs["lychee-offline"], "false");
-  assert.equal(
-    repaired.outputs["machine-specific-paths-exclude"],
-    ":(exclude)fixtures/",
-  );
+  assert.equal(repaired.outputs["machine-specific-paths-exclude"], ":(exclude)fixtures/");
   assert.deepEqual(repaired.keptFromBase, []);
   assert.match(
     repaired.baseWarning,
@@ -706,19 +640,13 @@ test("no merge rule lets the change replace a stricter base value", async () => 
     "workflow-policies": ["enforcing", "advisory"],
     traceparent: ["00-a", "00-b"],
   };
-  assert.deepEqual(
-    Object.keys(strictAndLoose).sort(),
-    Object.keys(MERGE_RULES).sort(),
-  );
+  assert.deepEqual(new Set(Object.keys(strictAndLoose)), new Set(Object.keys(MERGE_RULES)));
   for (const [key, [strict, loose]] of Object.entries(strictAndLoose)) {
     const on = {
       [MERGE_RULES[key].within]: "true",
       "comment-lint-scope": "repo",
     };
-    const merged = strictestSettings(
-      { ...on, [key]: strict },
-      { ...on, [key]: loose },
-    );
+    const merged = strictestSettings({ ...on, [key]: strict }, { ...on, [key]: loose });
     assert.equal(merged[key], strict, key);
   }
 });
@@ -738,15 +666,7 @@ function checkOut(origin, ref) {
     .replace("refs/heads/", "refs/remotes/origin/");
   git(workspace, "init", "--quiet", "-b", "main");
   git(workspace, "remote", "add", "origin", pathToFileURL(origin).href);
-  git(
-    workspace,
-    "fetch",
-    "--quiet",
-    "--no-tags",
-    "--depth=1",
-    "origin",
-    `+${ref}:${tracking}`,
-  );
+  git(workspace, "fetch", "--quiet", "--no-tags", "--depth=1", "origin", `+${ref}:${tracking}`);
   git(workspace, "checkout", "--quiet", "--force", tracking);
   return workspace;
 }
@@ -763,9 +683,7 @@ function evaluate(expression, contexts) {
 }
 
 const interpolate = (text, contexts) =>
-  String(text).replace(/\$\{\{(.*?)\}\}/gu, (_, expression) =>
-    evaluate(expression, contexts),
-  );
+  String(text).replace(/\$\{\{(.*?)\}\}/gu, (_, expression) => evaluate(expression, contexts));
 
 function runResolverAction(workspace, event) {
   const action = readYaml(path.join(ACTION_DIR, "action.yml"));
@@ -776,10 +694,7 @@ function runResolverAction(workspace, event) {
       interpolate(input.default, { github }),
     ]),
   );
-  const outputFile = path.join(
-    makeTemporaryDirectory("run-checks-output-"),
-    "output",
-  );
+  const outputFile = path.join(makeTemporaryDirectory("run-checks-output-"), "output");
   fs.writeFileSync(outputFile, "");
   let log = "";
   for (const step of action.runs.steps) {
@@ -812,17 +727,19 @@ function runResolverAction(workspace, event) {
       .readFileSync(outputFile, "utf8")
       .split("\n")
       .filter((line) => line.includes("="))
-      .map((line) => [
-        line.slice(0, line.indexOf("=")),
-        line.slice(line.indexOf("=") + 1),
-      ]),
+      .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
   );
   return { ok: true, log, outputs };
 }
 
 const STRICT = {
   "tsconfig.json": "{}",
-  ...runChecks({ maxFileLinesMode: "enforcing" }),
+  ...runChecks({
+    gitleaks: true,
+    lycheeOffline: true,
+    maxFileLines: true,
+    maxFileLinesMode: "enforcing",
+  }),
 };
 const LOOSENED = {
   "tsconfig.json": null,
@@ -925,31 +842,20 @@ test("the action fails when the base branch cannot be fetched", () => {
   const workspace = checkOut(origin, "refs/heads/main");
   const { ok, log } = runResolverAction(workspace, { base_ref: "deleted" });
   assert.equal(ok, false);
-  assert.match(
-    log,
-    /::error::.*cannot fetch the base branch deleted\..*Fix: .*Not a fix: /u,
-  );
+  assert.match(log, /::error::.*cannot fetch the base branch deleted\..*Fix: .*Not a fix: /u);
 });
 
-const workflow = readYaml(
-  path.join(REPO_ROOT, ".github/workflows/run-checks.yml"),
-);
-const jobSteps = (job) =>
-  workflow.jobs[job].steps.flatMap((step) => step.parallel ?? [step]);
+const workflow = readYaml(path.join(REPO_ROOT, ".github/workflows/run-checks.yml"));
+const jobSteps = (job) => workflow.jobs[job].steps.flatMap((step) => step.parallel ?? [step]);
 
 test("the comment lint, line cap and policy ratchets ignore the caller's path filter", () => {
-  const conditions = Object.fromEntries(
-    jobSteps("run-checks").map((step) => [step.id, step.if]),
-  );
+  const conditions = Object.fromEntries(jobSteps("run-checks").map((step) => [step.id, step.if]));
   for (const [id, option] of [
     ["comment_lint", "comment-lint"],
     ["max_file_lines", "max-file-lines"],
     ["policy_ratchets", "policy-ratchets"],
   ]) {
-    assert.equal(
-      conditions[id],
-      `\${{ steps.opts.outputs.${option} == 'true' }}`,
-    );
+    assert.equal(conditions[id], `\${{ steps.opts.outputs.${option} == 'true' }}`);
   }
   assert.match(conditions.gitleaks, /steps\.detect\.outputs\.skipped/u);
 });

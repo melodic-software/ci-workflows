@@ -51,10 +51,6 @@ function buildMentionPattern(workItemId: string): RegExp {
   return new RegExp(`(?:#|\\b)${escaped}\\b`, "i");
 }
 
-/**
- * Deterministically inspect merged commits on the default branch for prior fixes
- * before allocating LLM exploration tokens (`#1456` `verify-existing-fix`).
- */
 export function evaluateDeterministicExistingFixPrecheck(
   input: DeterministicExistingFixPrecheckInput,
 ): DeterministicExistingFixPrecheckResult {
@@ -82,10 +78,6 @@ export function evaluateDeterministicExistingFixPrecheck(
   };
 }
 
-/**
- * Evaluate the `#1456` single-owner `exploration` pivot decision: short-circuit cleanly
- * when `verify-existing-fix` passes with command evidence; otherwise proceed downstream.
- */
 export function evaluateExistingFixPivot(
   input: ExistingFixPivotInput,
   requiresResearch = true,
@@ -121,7 +113,6 @@ export function evaluateExistingFixPivot(
   };
 }
 
-/** Build bounded `#1456` single-owner exploration scope excluding research/implementation work. */
 export function planExplorationScope(input: {
   readonly workItemId: WorkItemId;
   readonly targetPaths: readonly string[];

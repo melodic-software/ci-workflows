@@ -80,11 +80,7 @@ on:
         description: Propagated W3C `traceparent`.
         value: ${{ jobs.publish-pipeline-verdict.outputs.traceparent }}
 
-permissions:
-  contents: read
-  id-token: write
-  issues: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   resolve-pr-context:
@@ -232,7 +228,7 @@ jobs:
   merge-pull-request:
     name: Merge Pull Request
     needs: [resolve-pr-context, publish-pipeline-verdict]
-    if: ${{ needs.resolve-pr-context.outputs.stage == 'all' && !cancelled() && needs.resolve-pr-context.outputs.run-auto-merge == 'true' && github.event_name != 'pull_request' }}
+    if: ${{ needs.resolve-pr-context.outputs.stage == 'all' && !cancelled() && needs.resolve-pr-context.outputs.run-auto-merge == 'true' && github.event_name == 'workflow_dispatch' }}
     permissions:
       contents: read
       id-token: write

@@ -29,10 +29,6 @@ const BUG_TERMS = ["bug", "fix", "regression", "crash", "broken", "fail"];
 const DOCS_TERMS = ["docs", "readme", "documentation", "typo"];
 const REFACTOR_TERMS = ["refactor", "cleanup", "simplify", "rename", "extract"];
 
-/**
- * Evaluate admission preconditions for autonomous work triage: open state,
- * human hold labels, trusted author, and structured acceptance criteria.
- */
 export function evaluateWorkTriageAdmission(
   workItem: WorkItemSnapshot,
   options: {
@@ -103,10 +99,6 @@ function classifyWorkType(corpus: string, labels: readonly string[]): TriageWork
   return "feature";
 }
 
-/**
- * Deterministically pre-classify triage complexity and next capability route.
- * Never recommends `"fast"` tier for judged triage work.
- */
 export function preclassifyWorkTriage(workItem: WorkItemSnapshot): WorkTriagePreclassification {
   const corpus = `${workItem.title}\n${workItem.body}`.toLowerCase();
   const workType = classifyWorkType(corpus, workItem.labels);

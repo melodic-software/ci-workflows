@@ -7,7 +7,6 @@ import {
   readOptionalStringArray,
 } from "./validators.ts";
 
-/** Parse `workAdmission` configuration section. */
 export function parseAdmissionConfig(
   raw: unknown,
   rejections: Rejection[],

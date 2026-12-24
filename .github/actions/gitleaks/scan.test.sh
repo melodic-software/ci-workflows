@@ -18,15 +18,15 @@ if [[ "$1" == git && "$FAKE_MODE" != slow && "${FAKE_GIT_LOG:-}" != none ]]; the
 fi
 finding_exit=1
 for ((i = 1; i < $#; i++)); do
-  [[ "${!i}" != --exit-code ]] || { next=$((i + 1)); finding_exit="${!next}"; }
+  next=$((i + 1))
+  case "${!i}" in
+  --exit-code) finding_exit="${!next}" ;;
+  --report-path) report="${!next}" ;;
+  esac
 done
 case "$FAKE_MODE" in
-clean) exit 0 ;;
+clean) printf '{"version":"2.1.0","runs":[{"results":[]}]}\n' >"$report"; exit 0 ;;
 report-only-*)
-  while (($# > 0)); do
-    [[ "$1" != --report-path ]] || report="$2"
-    shift
-  done
   echo "INF ${FAKE_COMMITS:-2} commits scanned." >&2
   case "$FAKE_MODE" in
     report-only-clean) printf '[]\n' >"$report" ;;
@@ -35,7 +35,6 @@ report-only-*)
   esac
   exit 0
   ;;
-finding) exit 1 ;;
 error) exit 7 ;;
 slow) exec sleep 60 ;;
 missing-report) exit 0 ;;
@@ -43,13 +42,12 @@ invalid-json) printf '{not json}\n' >"$REPORT_PATH"; exit 0 ;;
 valid-json) printf '[]\n' >"$REPORT_PATH"; exit 0 ;;
 finding-json) printf '[{"RuleID":"test-rule"}]\n' >"$REPORT_PATH"; exit 1 ;;
 invalid-sarif) printf '{"version":"2.1.0","runs":"invalid"}\n' >"$REPORT_PATH"; exit 0 ;;
-valid-sarif) printf '{"version":"2.1.0","runs":[{"results":[]}]}\n' >"$REPORT_PATH"; exit 0 ;;
 string-sarif-results) printf '{"version":"2.1.0","runs":[{"results":"invalid"}]}\n' >"$REPORT_PATH"; exit 0 ;;
 object-sarif-results) printf '{"version":"2.1.0","runs":[{"results":{}}]}\n' >"$REPORT_PATH"; exit 0 ;;
 missing-sarif-results) printf '{"version":"2.1.0","runs":[{}]}\n' >"$REPORT_PATH"; exit 0 ;;
 empty-sarif-runs) printf '{"version":"2.1.0","runs":[]}\n' >"$REPORT_PATH"; exit 0 ;;
-finding-sarif)
-  cat >"$REPORT_PATH" <<'SARIF'
+finding)
+  cat >"$report" <<'SARIF'
 {"version":"2.1.0","runs":[{"results":[{"ruleId":"test,rule:100%\r\n","message":{"text":"raw-test-secret"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/test:file,100%\r\n.js"},"region":{"startLine":7}}}]}]}]}
 SARIF
   exit 1
@@ -128,6 +126,7 @@ assert_captured_args() {
   local -a actual expected=("$@")
   local index
   mapfile -d '' -t actual <"$temporary_directory/args"
+  expected+=(--report-format sarif --report-path "${actual[-1]}")
   if ((${#actual[@]} != ${#expected[@]})); then
     echo "$name: expected ${#expected[@]} scanner arguments, got ${#actual[@]}" >&2
     return 1
@@ -184,7 +183,7 @@ export BASE_SETTINGS="$temporary_directory/config.toml"
 for event in pull_request pull_request_target merge_group; do
   EVENT_NAME="$event" BASE_SHA="$base_sha" run_case "$event scan" 0 clean '' '' true git "$full_repository"
   assert_captured_args "$event scans only the PR's commits" \
-    git "$full_repository" "--log-opts=$base_sha..HEAD" --config "$temporary_directory/config.toml" --no-banner --redact
+    git "$full_repository" "--log-opts=--remerge-diff $base_sha..HEAD" --config "$temporary_directory/config.toml" --no-banner --redact
 done
 for event in schedule workflow_dispatch; do
   EVENT_NAME="$event" run_case "$event scan" 0 clean '' '' true git "$full_repository"
@@ -387,7 +386,7 @@ run_case 'invalid requested report fails closed' 2 invalid-json json "$temporary
 run_case 'valid requested report preserves clean status' 0 valid-json json "$temporary_directory/report"
 run_case 'finding with valid JSON remains blocking' 1 finding-json json "$temporary_directory/report"
 run_case 'invalid SARIF fails closed' 2 invalid-sarif sarif "$temporary_directory/report"
-run_case 'valid empty SARIF remains clean' 0 valid-sarif sarif "$temporary_directory/report"
+run_case 'valid empty SARIF remains clean' 0 clean sarif "$temporary_directory/report"
 run_case 'string SARIF results fail closed' 2 string-sarif-results sarif "$temporary_directory/report"
 run_case 'object SARIF results fail closed' 2 object-sarif-results sarif "$temporary_directory/report"
 run_case 'missing SARIF results fail closed' 2 missing-sarif-results sarif "$temporary_directory/report"
@@ -398,9 +397,7 @@ printf 'def data: "forged"; def property: "forged";\n' >"$temporary_directory/wo
 annotation_output="$(
   cd -- "$temporary_directory"
   "${scan_env[@]}" \
-    FAKE_MODE=finding-sarif \
-    REPORT_FORMAT=sarif \
-    REPORT_PATH="$temporary_directory/report.sarif" \
+    FAKE_MODE=finding \
     bash "$action_dir/scan.sh" 2>&1 || true
 )"
 grep -F '::error file=src/test%3Afile%2C100%25%0D%0A.js,line=7::Secret detected by Gitleaks (rule: test,rule:100%25%0D%0A).' <<<"$annotation_output" >/dev/null
@@ -409,10 +406,15 @@ if grep -F 'raw-test-secret' <<<"$annotation_output" >/dev/null; then
   exit 1
 fi
 
-if CONFIG="$temporary_directory/missing.toml" GITHUB_WORKSPACE="$temporary_directory" PATH_TO_SCAN="$temporary_directory" SCAN_MODE=dir REPORT_FORMAT='' REPORT_PATH='' REDACT=true bash "$action_dir/scan.sh" >/dev/null 2>&1; then
-  echo 'missing config unexpectedly passed' >&2
+expect_refused() {
+  local name="$1" message="$2" output status=0
+  shift 2
+  output="$("${scan_env[@]}" FAKE_MODE=clean "$@" bash "$action_dir/scan.sh" 2>&1)" || status=$?
+  [[ "$status" == 2 && "$output" == *"::error::$message"* ]] && return 0
+  printf '%s: expected exit 2 with %q, got %s\n%s\n' "$name" "$message" "$status" "$output" >&2
   exit 1
-fi
+}
+expect_refused 'missing config' 'config file not found' CONFIG="$temporary_directory/missing.toml"
 
 if [[ "$(uname -s)" == Linux* || "$(uname -s)" == MINGW* ]]; then
   ln -s "$temporary_directory/config.toml" "$temporary_directory/config-link.toml"
@@ -421,37 +423,19 @@ if [[ "$(uname -s)" == Linux* || "$(uname -s)" == MINGW* ]]; then
   mkdir -- "$temporary_directory/report-target"
   ln -s "$temporary_directory/report-target" "$temporary_directory/report-link"
   if [[ -L "$temporary_directory/config-link.toml" && -L "$temporary_directory/scan-link" && -L "$temporary_directory/report-link" ]]; then
-    for contract in config scan report; do
-      config="$temporary_directory/config.toml"
-      scan="$temporary_directory"
-      format=''
-      report=''
-      case "$contract" in
-        config) config="$temporary_directory/config-link.toml" ;;
-        scan) scan="$temporary_directory/scan-link" ;;
-        report)
-          format=json
-          report="$temporary_directory/report-link/result.json"
-          ;;
-        *)
-          echo "unknown symlink contract: $contract" >&2
-          exit 1
-          ;;
-      esac
-      if "${scan_env[@]}" CONFIG="$config" FAKE_MODE=clean PATH_TO_SCAN="$scan" REPORT_FORMAT="$format" REPORT_PATH="$report" bash "$action_dir/scan.sh" >/dev/null 2>&1; then
-        echo "$contract symlink unexpectedly passed" >&2
-        exit 1
-      fi
-    done
+    expect_refused 'config symlink' 'gitleaks: config must be a regular, non-symlink file' \
+      CONFIG="$temporary_directory/config-link.toml"
+    expect_refused 'scan symlink' 'gitleaks: scan path must exist and cannot be a symlink' \
+      PATH_TO_SCAN="$temporary_directory/scan-link"
+    expect_refused 'report symlink' 'gitleaks: report parent cannot be a symlink' \
+      REPORT_FORMAT=json REPORT_PATH="$temporary_directory/report-link/result.json"
   else
     echo 'skip: filesystem does not support test symlinks'
   fi
 fi
 
-if CONFIG="$temporary_directory/config.toml" GITHUB_WORKSPACE="$temporary_directory" PATH_TO_SCAN="$action_dir" SCAN_MODE=dir REPORT_FORMAT='' REPORT_PATH='' REDACT=true bash "$action_dir/scan.sh" >/dev/null 2>&1; then
-  echo 'out-of-workspace scan unexpectedly passed' >&2
-  exit 1
-fi
+expect_refused 'out-of-workspace scan' 'gitleaks: scan path must resolve inside GITHUB_WORKSPACE' \
+  PATH_TO_SCAN="$action_dir"
 
 standards="$temporary_directory/standards"
 git -c init.defaultBranch=main init -q "$standards"

@@ -1,8 +1,3 @@
-/**
- * Declarative `execution.mcpServers` generator rendering least-privilege MCP configuration
- * inside the harness driver's isolated `$HOME` layout.
- */
-
 import { type McpServerConfig, SecurityGuardError } from "#shared/kernel/index.ts";
 import { validateOtlpEndpoint } from "#shared/telemetry/index.ts";
 
@@ -38,7 +33,6 @@ function resolveServerEnv(
   return Object.freeze(resolved);
 }
 
-/** Filters `execution.mcpServers` for the current stage and resolves declared secret refs. */
 export function selectMcpServersForStage(params: {
   readonly servers: readonly McpServerConfig[] | undefined;
   readonly stage: string;
@@ -97,7 +91,6 @@ function buildJsonMcpServerMap(
   return map;
 }
 
-/** Writes the MCP config inside the isolated `$HOME` and returns its path, or undefined without servers. */
 export function writeMcpConfigForHarness(
   layout: IsolatedHomeLayout,
   entries: readonly ResolvedMcpServerEntry[],

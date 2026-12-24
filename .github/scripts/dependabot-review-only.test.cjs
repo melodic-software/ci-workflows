@@ -19,7 +19,6 @@ const entry = (dependency, repository = REPOSITORY) => ({
 const policyWith = (reviewOnly) =>
   JSON.stringify({ autoMerge: { ecosystems: ["npm"], reviewOnly } });
 const HEAD = "a".repeat(40);
-/** A commit as Dependabot makes it through GitHub, by account id. */
 const signedCommit = (message) => ({
   sha: HEAD,
   authorId: 49699333,
@@ -49,7 +48,6 @@ const PATCH = {
   updateType: "version-update:semver-patch",
 };
 
-/** The tier that the review workflow's two steps give a Dependabot pull request. */
 async function tierOf({ policy = policyWith([]), optIn = "true", data = {}, config = {} }) {
   const dir = makeTemporaryDirectory("review-only-");
   const at = (name) => path.join(dir, name);

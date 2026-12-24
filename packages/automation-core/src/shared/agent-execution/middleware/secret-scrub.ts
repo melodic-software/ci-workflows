@@ -1,8 +1,3 @@
-/**
- * Step 7 innermost middleware: recursively gathers credential secret strings and masks stdout/stderr
- * BEFORE any parser, outcome writer, or telemetry exporter inspects execution output.
- */
-
 import { collectSecretValues } from "#shared/secrets/index.ts";
 
 import { scrubCredentials } from "../security.ts";

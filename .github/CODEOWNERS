@@ -1,8 +1,3 @@
-# Informational ownership map. Code-owner review enforcement is off by owner
-# decision:
+# Reviews are requested, not required:
 # https://github.com/melodic-software/github-iac/blob/main/docs/adr/0007-no-required-approving-reviews.md
-# Entries here document the trust-root boundary and request review without
-# blocking merges. Non-default branch writes are restricted by this repository's
-# BranchWritePolicy ruleset instead.
-
 * @kyle-sexton

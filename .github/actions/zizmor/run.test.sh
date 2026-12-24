@@ -321,23 +321,23 @@ plant_scope_tree() {
 plant_scope_tree "$scope"
 flagged() {
   lane_dir=$scope run_lane PATHS="$1" FAIL_ON_SEVERITY=never
-  sed -nE 's/^::error file=([^,]+),.*title=zizmor ignore without a reason.*/\1/p' <<<"$out" | sort | paste -sd ' ' -
+  got=$(sed -nE 's/^::error file=([^,]+),.*title=zizmor ignore without a reason.*/\1/p' <<<"$out" | sort | paste -sd ' ' -)
 }
 reset
-got=$(flagged .)
+flagged .
 [[ "$got" == ".github/actions/a/action.yml .github/actions/b/action.yaml .github/dependabot.yml .github/workflows/ci.yml .github/workflows/other.yaml .pre-commit-config.yaml .pre-commit-hooks.yaml plugins/p/fixtures/case/repo/action.yml tools/action.yml" ]] || fail 'paths . (a Git root) checks its own workflow, dependabot and pre-commit files and every action'
-got=$(flagged .github)
+flagged .github
 [[ "$got" == ".github/actions/a/action.yml .github/actions/b/action.yaml .github/dependabot.yml .github/workflows/ci.yml .github/workflows/other.yaml" ]] || fail 'paths .github checks only what lies under it'
-got=$(flagged plugins)
+flagged plugins
 [[ "$got" == "plugins/p/.pre-commit-config.yaml plugins/p/dependabot.yml plugins/p/fixtures/case/repo/.github/workflows/ci.yml plugins/p/fixtures/case/repo/action.yml" ]] || fail 'a directory that is not a Git root checks its nested fixture repository workflows'
-got=$(flagged tools/action.yml)
+flagged tools/action.yml
 [[ "$got" == "tools/action.yml" ]] || fail 'a file input is checked itself'
 
 printf '%s\n' .github/workflows/ci.yml '.github/workflows/ü "x.yml' >"$scope/.gitignore"
 cp -- "$scope/.github/workflows/ci.yml" "$scope/.github/workflows/ü \"x.yml"
 git -C "$scope" add -f .gitignore '.github/workflows/ü "x.yml'
 reset
-got=$(flagged .)
+flagged .
 [[ "$(cat "$scenario/calls")" == *'-- .github/actions/a/action.yml '*' .github/workflows/ci.yml '*' .github/workflows/ü "x.yml '* ]] || fail 'zizmor is given the tracked files by name, never a directory whose ignore rules it would apply'
 [[ "$got" == *'.github/workflows/ü "x.yml'* ]] || fail 'the reason check reads a workflow whose name Git quotes'
 
@@ -443,7 +443,7 @@ for input in . .github plugins; do
   want=$(cd "$scope" && "$zizmor" --offline --format=json-v1 --color=never "$input" 2>&1 >/dev/null |
     sed -nE 's/.*completed (\.\/)?//p' | sort | paste -sd ' ' -)
   reset
-  got=$(flagged "$input")
+  flagged "$input"
   [[ -n "$want" && "$got" == "$want" ]] || fail "paths $input: the reason check reads exactly the files zizmor collects"
 done
 

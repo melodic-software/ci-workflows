@@ -50,7 +50,6 @@ const limited = (partition: string, more = {}) => [
   fallback(partition, "rate-limit", more),
 ];
 
-/** Writes the telemetry artifact a leg uploads, with the inputs the workflow passes. */
 async function emit(otelDir: string, stage: Stage, leg: Leg) {
   const legId = `p${leg.partition}-${leg.leg}`;
   const attempt = String(leg.attempt ?? RUN_ATTEMPT);
@@ -109,7 +108,6 @@ interface ReviewOptions {
   readonly switches?: object;
 }
 
-/** Stages the reduce payload and reduces it, as `review-pull-request.yml` does. */
 async function review(
   legs: readonly Leg[],
   {

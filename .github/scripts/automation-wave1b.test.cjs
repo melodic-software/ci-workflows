@@ -14,6 +14,7 @@ const {
 } = require("./automation-wave1b-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
+const { requestedPermissions } = require("./workflow-permissions.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
@@ -221,7 +222,7 @@ test("Wave 1B workflows match runner-policy surface, omit legacy tokens, and hon
     const call = doc.on.workflow_call;
     assert.deepEqual(Object.keys(call.inputs || {}), spec.inputs, `${file} inputs`);
     assert.deepEqual(Object.keys(call.secrets || {}), spec.secrets, `${file} secrets`);
-    assert.deepEqual(doc.permissions, spec.permissions, `${file} permissions`);
+    assert.deepEqual(requestedPermissions(doc), spec.permissions, `${file} permissions`);
   }
 });
 

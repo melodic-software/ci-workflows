@@ -49,11 +49,6 @@ function appendBulletSection(
   }
 }
 
-/**
- * Render an agent-ready structured issue body matching `issue-body-contract`
- * headings (`Summary`, `Context`, `Acceptance Criteria`, `Verification Plan`,
- * `Out of Scope`, `Files Likely Affected`).
- */
 export function renderStructuredIssueBody(input: StructuredIssueFormInput): string {
   const sections: string[] = [`## Summary\n${sanitizeMultilineText(input.summary).trim()}`];
   const contextParts: string[] = [];
@@ -74,7 +69,6 @@ export function renderStructuredIssueBody(input: StructuredIssueFormInput): stri
   return normalizeEmDashes(sections.join("\n\n"));
 }
 
-/** Parse level-2/3 headings from a structured issue body, ignoring comments and fences. */
 export function parseIssueBodySections(markdown: string): Readonly<Record<string, string>> {
   const result: Record<string, string> = {};
   for (const [heading, text] of parseMarkdownSections(markdown, 3)) {
@@ -117,7 +111,6 @@ const PLAIN_TAG =
   "a|b|blockquote|br|code|dd|del|details|div|dl|dt|em|h[1-6]|hr|i|ins|kbd|li|ol|p|pre|s|samp|strong|summary|table|tbody|td|tfoot|th|thead|tr|ul";
 const LABELED_LINK_ADDRESS = String.raw`(?<=[\p{L}\p{N}][^\p{L}\p{N}\[\]]{0,9}\])\([^\s()]{1,2000}(?:\([^\s()]{0,200}\)[^\s()]{0,200})?\)`;
 const LABELED_LINK_TAG = String.raw`<a[ \t]{1,4}href="https?:[^"\s<>]{1,2000}"[ \t]{0,4}>(?=[^\p{L}\p{N}<>]{0,9}[\p{L}\p{N}])`;
-/** Markup that GitHub does not show as written. Only a link's address can hold a message. */
 const PLAIN_MARKUP = new RegExp(
   [
     String.raw`^[ \t>]{0,40}(?:(?:[*+-]|\d{1,9}[.)])[ \t]{1,4}(?:\[[ x]\][ \t])?)?(?:${"`"}{3,}|~{3,})[ \t]{0,4}(?:${PLAIN_LANGUAGE})?[ \t]{0,9}$`,
@@ -134,11 +127,9 @@ const PLAIN_MARKUP = new RegExp(
   ].join("|"),
   "gimu",
 );
-/** A code block's label, a link's title, an image or a tag. */
 const HIDING_MARKUP =
   /(?<=^[ \t>]{0,40})(`{3,}|~{3,})[^`\n]{1,200}$|(\]\([^\s()]{1,2000})[ \t]{1,9}(?:"[^"\n]{0,500}"|'[^'\n]{0,500}')\)|!\[[^[\]]{0,2000}\]\([^()]{0,2000}\)|<[^<>]{1,2000}>/gmu;
 const UPLOADS = new RegExp(UPLOAD, "iu");
-/** Issue numbers and commit ids, which GitHub shortens. Link and upload addresses stay as they are. */
 const REFERENCE = new RegExp(
   [
     `(?<address>${LABELED_LINK_ADDRESS}|${LABELED_LINK_TAG}|${UPLOAD})`,
@@ -152,21 +143,13 @@ const REFERENCE = new RegExp(
 const EMOJI = /\p{Regional_Indicator}+|[\p{Extended_Pictographic}\p{Emoji_Modifier}]/gu;
 const EMOJI_OR_NAME = new RegExp(`${EMOJI.source}|:[+_-]?[a-z0-9][a-z0-9_+-]{0,40}:`, "giu");
 const SOME_EMOJI = "[emoji]";
-/** Names that stay: an agent needs these marks, and they spell no message. */
 const COMMON_EMOJI =
   /:(?:\+1|-1|x|question|tada|warning|(?:heavy|white)_check_mark|(?:green|red|yellow)_circle):/giu;
-/** The letters that flags are made of. They can spell words. */
 const flagLettersOf = (text: string): string =>
   (text.match(/\p{Regional_Indicator}/gu) ?? []).join("");
-/** GitHub gives these a summary of its own. */
 const UNNAMED_DETAILS = /<details(?:[ \t]{1,4}open)?[ \t]{0,4}>(?!\s{0,99}<summary)/giu;
 const CODE = /(```[\s\S]*?```|`[^`\n]*`)/u;
 
-/**
- * Shorten what GitHub shows shortened, and replace emoji it shows otherwise.
- * What the comparison leaves out must not carry words to an agent. One that
- * `shown` has in both forms stays, or only in code with `isShortInText`.
- */
 function shortenUnshown(text: string, shown: string, isShortInText: boolean): string {
   const references = new Set(shown.match(REFERENCE));
   const emoji = new Set(shown.match(EMOJI_OR_NAME));
@@ -209,7 +192,6 @@ const lettersOf = (text: string): string =>
     .toLowerCase()
     .replace(/[\s\p{P}$+<=>^`|~]+/gu, "");
 
-/** The letters of `text` as GitHub shows it. Markup in code, which `shown` has as written, stays. */
 function shownLettersOf(text: string, shown: string, shownLines: ReadonlySet<string>): string {
   const keepShown = (markup: string, ...rest: readonly unknown[]): string => {
     if (/^[<&(]/.test(markup)) return shown.includes(markup) ? markup : " ";
@@ -227,12 +209,6 @@ function shownLettersOf(text: string, shown: string, shownLines: ReadonlySet<str
   );
 }
 
-/**
- * The text of an issue or comment for an agent, going by `shown`, GitHub's
- * plain text of it: as written when a reader sees all of it, apart from
- * references and emoji that GitHub shows in another form, else with notes
- * in place of hidden parts, else the plain text itself.
- */
 export function replaceUnshownText(body: string, shown: string): string {
   const visible = stripBiDiControlChars(shown).replaceAll("\r\n", "\n");
   const lines = new Set(visible.split("\n").map((line) => line.trim()));
@@ -276,10 +252,6 @@ export function replaceUnshownText(body: string, shown: string): string {
   return `${note}${REMOVED_FORMATTING}\n${visible}`.trimEnd();
 }
 
-/**
- * Clean and bound work-item comment text for an agent's context file. Not for
- * text posted to GitHub: mentions are left unescaped.
- */
 export function sanitizeBoundedWorkItemComment(
   body: string,
   maxChars = DEFAULT_COMMENT_CHAR_LIMIT,

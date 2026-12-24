@@ -1,10 +1,3 @@
-/**
- * Pure fail-closed verdict reducer for `pull-request-review`.
- * Validates per-partition structured verdicts without transcript scraping and
- * never reports green when a review leg failed or exhausted.
- * Zero Node builtins, zero I/O.
- */
-
 import { CODEX_FALLBACK_PROVENANCE, codexReviewFoundNothing } from "./codex-fallback.ts";
 import { type ResolvedReviewStage, resolveStageWithCodexFallback } from "./degradation.ts";
 import { summarizeFindings } from "./finding-summary.ts";
@@ -208,7 +201,6 @@ function failedContextStageState(ctxResult: string, failureReasons: string[]) {
   };
 }
 
-/** Reduce all partition and stage outputs into a fail-closed pipeline verdict. */
 export function reducePrPipelineVerdicts({
   headSha,
   ctxResult,

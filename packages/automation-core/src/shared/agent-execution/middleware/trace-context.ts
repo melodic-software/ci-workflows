@@ -1,7 +1,3 @@
-/**
- * Step 1 middleware: derives W3C traceparent and records monotonic `process.hrtime.bigint()` latency.
- */
-
 import { deriveTraceContext } from "#shared/telemetry/index.ts";
 
 import type { ExecutionMiddleware } from "./types.ts";

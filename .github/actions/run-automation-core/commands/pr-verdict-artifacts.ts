@@ -1,7 +1,3 @@
-/**
- * Filesystem artifact readers for `reduce-pr-verdicts`.
- */
-
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -20,7 +16,6 @@ import {
 import { asRecord } from "./auto-merge-snapshot.ts";
 import { toStringArray } from "./pr-verdict-normalize.ts";
 
-/** Rank of a leg id within one attempt; a bare stage id or `api-key` ranks lowest. */
 export function legPriority(leg: string): number {
   if (leg.endsWith("fallback")) return 3;
   return leg.endsWith("primary") || leg.endsWith("subscription") ? 2 : 1;
@@ -33,7 +28,6 @@ interface LegRecord {
   readonly judgeProvenance?: StickyJudgeProvenance | undefined;
 }
 
-/** Reads the lifecycle event `emit-telemetry` appended for a leg (`telemetry.jsonl`, falling back to `lifecycle-event.v1.jsonl` when absent). */
 function readLegRecordFromDir(otelEntryDir: string, attempt: number): LegRecord {
   const telemetryPath = path.join(otelEntryDir, "telemetry.jsonl");
   const lifecyclePath = path.join(otelEntryDir, "lifecycle-event.v1.jsonl");
@@ -138,11 +132,6 @@ function findBlockingClass(classes: readonly string[]): string | undefined {
   return classes.find((name) => name !== "" && !CODEX_ELIGIBLE_FAILURE_CLASSES.has(name));
 }
 
-/**
- * The class that decides for a partition: any class that isn't a quota stop wins, and a quota
- * class counts only when every leg that should have run left a record of one. A fallback leg that
- * failed always runs again, so its record must come from this attempt.
- */
 function resolvePartitionFailureClass(
   primary: LegRecord | undefined,
   latestFallback: LegRecord | undefined,

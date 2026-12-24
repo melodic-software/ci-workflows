@@ -39,6 +39,8 @@ Repository behavior is configured through a validated JSON document (`schemas/v1
 
 When an explicit `config-path` names a file that does not exist, the first probed file that exists is used and enforced on top of the shipped defaults, in the working tree and at the base branch alike. With no `config-path`, or the default `automation.json`, the probed file alone applies, as in `resolve-run-checks-options`.
 
+**Check defaults:** `run-checks` takes each setting from the first of these that has it: `options-json` in the calling workflow, `automation.json`, the shipped defaults. Which checks run by default, and the default mode of static analysis, is in [`components/check-defaults`](https://github.com/melodic-software/standards/blob/main/components/check-defaults/README.md) of `melodic-software/standards`; the standards sync delivers the file. So `automation.json` needs only the values that differ. A value equal to a default can go, but `checks.tools` is not such a value: it names the tools that agent runs install.
+
 **Model Routing & Verifier Floors:**
 
 - Zero `fast`-tier default routing profiles exist anywhere in configuration defaults.

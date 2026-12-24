@@ -332,16 +332,9 @@ jobs:
 
       - name: Fail job when execution failed without handoff
         if: ${{ !cancelled() && steps.normalize.outputs.outcome != 'success' && steps.normalize.outputs.handoff != 'true' }}
-        shell: bash
-        env:
-          STAGE: ${{ inputs.stage }}
-          LEG_ID: ${{ inputs.leg-id }}
-          FAILURE_CLASS: ${{ steps.review-outcome.outputs.failure-class || steps.normalize.outputs.failure-class || 'unknown' }}
-          SOFT_FAIL: ${{ steps.opts.outputs.soft-fail }}
-        run: |
-          if [[ "${SOFT_FAIL:-}" == "true" ]]; then
-            echo "::warning::stage=$STAGE class=$FAILURE_CLASS (unit=$LEG_ID, advisory soft-fail)"
-            exit 0
-          fi
-          echo "::error::stage=$STAGE class=$FAILURE_CLASS (unit=$LEG_ID)"
-          exit 1
+        uses: $/.github/actions/report-stage-failure
+        with:
+          stage: ${{ inputs.stage }}
+          leg-id: ${{ inputs.leg-id }}
+          failure-class: ${{ steps.review-outcome.outputs.failure-class || steps.normalize.outputs.failure-class || 'unknown' }}
+          soft-fail: ${{ steps.opts.outputs.soft-fail }}

@@ -6,10 +6,12 @@ import { parseYamllintParsableFindings } from "#automation-core/checks";
 
 import { runFileScopedRatchet } from "./file-scoped.mjs";
 import { YAML_PATTERN } from "./git-snapshots.mjs";
-import { hasCommand, runScanner } from "./npm-provisioner.mjs";
+import { runScanner } from "./npm-provisioner.mjs";
+import { resolveUvTool } from "./pinned-tool.mjs";
 import { requireStandardsConfig } from "./standards-config.mjs";
 
 const PINNED_YAMLLINT_VERSION = "1.38.0";
+export const YAMLLINT = { binary: "yamllint", version: PINNED_YAMLLINT_VERSION };
 
 /**
  * Execute `yamllint -f parsable` over `targets` in `cwd`.
@@ -20,9 +22,7 @@ const PINNED_YAMLLINT_VERSION = "1.38.0";
  */
 function runYamllint(cwd, targets, standardsDir, env) {
   if (targets.length === 0) return [];
-  const cmd = hasCommand("yamllint", env)
-    ? ["yamllint"]
-    : ["uvx", `yamllint@${PINNED_YAMLLINT_VERSION}`];
+  const cmd = resolveUvTool(YAMLLINT, env);
   const configPath = requireStandardsConfig("yamllint", standardsDir, ".yamllint.yaml");
   return runScanner({
     tool: "yamllint",

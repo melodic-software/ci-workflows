@@ -6,9 +6,11 @@ import { parseVultureTextFindings } from "#automation-core/checks";
 
 import { runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
 import { PY_PATTERN } from "./git-snapshots.mjs";
-import { hasCommand, runScanner } from "./npm-provisioner.mjs";
+import { runScanner } from "./npm-provisioner.mjs";
+import { resolveUvTool } from "./pinned-tool.mjs";
 
 const PINNED_VULTURE_VERSION = "2.16";
+export const VULTURE = { binary: "vulture", version: PINNED_VULTURE_VERSION };
 
 /**
  * Execute `vulture --min-confidence 80` over `targets` in `cwd`, failing closed on execution errors.
@@ -18,9 +20,7 @@ const PINNED_VULTURE_VERSION = "2.16";
  */
 function runVulture(cwd, targets, env) {
   if (targets.length === 0) return [];
-  const cmd = hasCommand("vulture", env)
-    ? ["vulture"]
-    : ["uvx", `vulture@${PINNED_VULTURE_VERSION}`];
+  const cmd = resolveUvTool(VULTURE, env);
   return runScanner({
     tool: "vulture",
     command: [...cmd, "--min-confidence", "80", "--", ...targets],

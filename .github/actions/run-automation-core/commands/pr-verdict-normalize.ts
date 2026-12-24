@@ -1,7 +1,3 @@
-/**
- * Normalization and degradation context helpers for `pr-verdicts.ts`.
- */
-
 import type {
   CodexCommentInput,
   CoverageMode,

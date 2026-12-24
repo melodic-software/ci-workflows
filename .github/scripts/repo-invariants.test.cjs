@@ -453,6 +453,18 @@ test("run-checks.yml wires all 11 static-analysis tools with automation.json abs
   }
 });
 
+test("no workflow grants a write permission to all of its jobs", () => {
+  for (const file of listWorkflowFiles()) {
+    const { permissions } = readYaml(file);
+    const scopes =
+      typeof permissions === "string" ? [permissions] : Object.values(permissions ?? {});
+    assert.ok(
+      permissions !== undefined && !scopes.some((access) => access.startsWith("write")),
+      `${path.relative(REPO_ROOT, file)}: the top-level permissions block is missing or grants write to every job. Fix: set it to {} and grant each scope on the job that uses it. Not a fix: moving the write to a job that does not need it.`,
+    );
+  }
+});
+
 test("internal helper workflows (_*.yml) never request OIDC id-token: write or invoke request-lane-token", () => {
   const helperWorkflows = listWorkflowFiles().filter((wfPath) =>
     path.basename(wfPath).startsWith("_"),

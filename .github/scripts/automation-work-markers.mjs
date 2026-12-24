@@ -4,7 +4,6 @@ const VALID_PRIOS = new Set(["critical", "high", "medium", "low"]);
 const FAILURE_MARKER_PATTERN = /<!--\s*automation-work-failure\b([^>]*?)-->/giu;
 const FAILURE_TOKEN_PATTERN = /\b([a-z][a-z0-9-]*)=([^\s]+)/giu;
 const FAILURE_MAX_ATTEMPTS = 2;
-/** Stands in for the failure records of an issue whose comments were not all read. */
 export const UNREAD_COMMENTS = { failureClass: "unread-comments", attempt: 0 };
 
 export function readIssueField(item, fieldName) {
@@ -42,7 +41,6 @@ export function readIssueSize(item, labels) {
   return labelVal || "";
 }
 
-/** The non-empty names of labels in the REST or GraphQL shape. */
 export function readLabelNames(labels) {
   return (labels || [])
     .map((label) => (typeof label === "string" ? label : label?.name || ""))

@@ -91,4 +91,5 @@ SOURCE = SourceType(
     list=list_releases,
     url=release_url,
     verify=verify,
+    checks_signature=True,
 )

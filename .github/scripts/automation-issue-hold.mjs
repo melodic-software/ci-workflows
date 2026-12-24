@@ -12,13 +12,11 @@ const isMarkedReady = (event) =>
   normalize(event?.value ?? event?.newValue) === "agent-ready" &&
   normalize(event.issueField?.name) === "work status";
 
-/** The last time a person marked the issue ready: a bot can't approve a change. */
 const findReadyMark = (events) =>
   events.findLast((event) => isMarkedReady(event) && event.actor?.__typename === "User");
 
 const RELEASE = "to release it, a person sets Work status to another value and back to agent-ready";
 
-/** Why changes to an issue need a person's look before it runs; empty when they don't. */
 function reasonToHold(issue) {
   if (!issue) return "its changes could not be read";
   const mark = findReadyMark(issue.timelineItems.nodes);
@@ -36,11 +34,6 @@ function reasonToHold(issue) {
     : "";
 }
 
-/**
- * Checks an outsider's issue for changes since it was marked ready. Issues by
- * owners, members and our own lanes are never held. `current` is the text the
- * answer holds for.
- */
 export async function readIssueHold({ github, repo, number, author, association, trustedList }) {
   if (isTrustedAuthor(author, association, trustedList)) return { reason: "" };
   const data =

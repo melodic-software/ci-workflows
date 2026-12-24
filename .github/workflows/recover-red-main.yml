@@ -37,13 +37,7 @@ on:
         description: Count of cleared demotion issues closed when `close-cleared` ran.
         value: ${{ jobs.assess-red-main.outputs.closed-count || '0' }}
 
-permissions:
-  actions: read
-  checks: read
-  contents: read
-  id-token: write
-  issues: write
-  pull-requests: write
+permissions: {}
 
 concurrency:
   group: red-main-recovery-${{ inputs.close-cleared && 'close-cleared' || inputs.head-sha || github.sha }}

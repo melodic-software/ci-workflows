@@ -1,9 +1,3 @@
-/**
- * Pure zero-I/O evaluation and presentation helpers for `code-simplification`.
- * Validates agent output against `simplify.schema.json` constraints and renders
- * <=40-line PR briefings and sticky comments via `#shared/presentation/index.ts`.
- */
-
 import type { StageReport } from "#shared/kernel/index.ts";
 import {
   formatShortSha,
@@ -160,7 +154,6 @@ function buildInvalidSimplifyResult(headSha: string | undefined): EvaluateSimpli
   };
 }
 
-/** Evaluate parsed `simplify-code` agent output and render briefings & sticky cards. */
 export function evaluateSimplifyResult(
   input: EvaluateSimplifyResultInput,
 ): EvaluateSimplifyResultOutput {

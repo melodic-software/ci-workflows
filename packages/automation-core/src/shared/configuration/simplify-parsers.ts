@@ -14,7 +14,6 @@ const TRIGGER_MODES = new Set<"pre-review" | "post-merge-count" | "post-merge-in
   "post-merge-interval",
 ]);
 
-/** Parse `simplification` configuration section. */
 export function parseSimplifyConfig(
   raw: unknown,
   rejections: Rejection[],

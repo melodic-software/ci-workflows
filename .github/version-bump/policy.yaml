@@ -650,3 +650,12 @@ tools:
     file: .github/actions/check-static-analysis/action.yml
     version: {regex: "^ {8}python-version: '([0-9]+\\.[0-9]+\\.[0-9]+)'$"}
     source: {type: python-org}
+
+  python-test-contracts:
+    class: third-party
+    trustTier: platform
+    group: python
+    line: minor
+    file: .github/workflows/_pr-test-contracts.yml
+    version: {regex: "^ {10}python-version: '([0-9]+\\.[0-9]+\\.[0-9]+)'$"}
+    source: {type: python-org}

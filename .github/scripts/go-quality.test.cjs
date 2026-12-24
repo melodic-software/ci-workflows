@@ -10,34 +10,21 @@ const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const root = path.join(__dirname, "..", "..");
-const read = (relativePath) =>
-  fs.readFileSync(path.join(root, relativePath), "utf8");
+const read = (relativePath) => fs.readFileSync(path.join(root, relativePath), "utf8");
 const workflow = read(".github/workflows/pr-run-checks-go.yml");
 const parsedWorkflow = parseWorkflow(workflow);
 const ciWorkflow = read(".github/workflows/pr-require-checks.yml");
-const windowsFixtureTest = read(
-  "fixtures/go/windows-race/windows_race_test.go",
-);
-const linuxValidateScript = read(
-  ".github/actions/validate-go-paths/validate-paths.sh",
-);
-const windowsValidateScript = read(
-  ".github/actions/validate-go-paths/validate-paths.ps1",
-);
-const linuxInstallScript = read(
-  ".github/actions/install-golangci-lint/install-linux.sh",
-);
+const windowsFixtureTest = read("fixtures/go/windows-race/windows_race_test.go");
+const linuxValidateScript = read(".github/actions/validate-go-paths/validate-paths.sh");
+const windowsValidateScript = read(".github/actions/validate-go-paths/validate-paths.ps1");
+const linuxInstallScript = read(".github/actions/install-golangci-lint/install-linux.sh");
 const linuxRunGolangci = read(".github/actions/run-go-checks/run-golangci.sh");
 const gofmtScript = read(".github/actions/run-go-checks/check-gofmt.sh");
 const modTidyScript = read(".github/actions/run-go-checks/check-mod-tidy.sh");
-const windowsRaceScript = read(
-  ".github/actions/run-go-checks/verify-windows-race.ps1",
-);
+const windowsRaceScript = read(".github/actions/run-go-checks/verify-windows-race.ps1");
 const govulnAction = read(".github/actions/run-govulncheck/action.yml");
 const parsedGovulnAction = parseWorkflow(govulnAction);
-const golangciAction = parseWorkflow(
-  read(".github/actions/install-golangci-lint/action.yml"),
-);
+const golangciAction = parseWorkflow(read(".github/actions/install-golangci-lint/action.yml"));
 const govulnInstallScript = read(".github/actions/run-govulncheck/install.sh");
 const govulnScanScript = read(".github/actions/run-govulncheck/scan.sh");
 const guard = read(".github/actions/govulncheck/sarif-guard.sh");
@@ -67,10 +54,7 @@ function occurrences(source, pattern) {
 
 test("Go quality exposes only the consumer-owned path contract", () => {
   assert.match(workflow, /^on:\n {2}workflow_call:/mu);
-  assert.doesNotMatch(
-    workflow,
-    /^ {2}(push|pull_request|schedule|workflow_dispatch):/mu,
-  );
+  assert.doesNotMatch(workflow, /^ {2}(push|pull_request|schedule|workflow_dispatch):/mu);
   assert.match(workflow, /^permissions:\n {2}contents: read$/mu);
   assert.match(
     workflow,
@@ -86,10 +70,7 @@ test("Go quality exposes only the consumer-owned path contract", () => {
 });
 
 test("the analyzers are immutable verified binaries", () => {
-  assert.match(
-    workflow,
-    /^ {2}check-linux:[\s\S]*?runs-on: \$\{\{ vars\.RUNNER_ROLE_BUILD/mu,
-  );
+  assert.match(workflow, /^ {2}check-linux:[\s\S]*?runs-on: \$\{\{ vars\.RUNNER_ROLE_BUILD/mu);
   assert.match(workflow, /^ {2}check-windows:[\s\S]*?runs-on: windows-2025/mu);
   assert.equal(occurrences(workflow, /timeout-minutes: 30/gu), 3);
 
@@ -97,36 +78,24 @@ test("the analyzers are immutable verified binaries", () => {
     ...workflow.matchAll(/actions\/setup-go@([0-9a-f]{40}) # v\d+\.\d+\.\d+/gu),
   ].map((match) => match[1]);
   assert.equal(setupGoShas.length, 3);
-  assert.equal(
-    new Set(setupGoShas).size,
-    1,
-    "all actions/setup-go pins must share the same SHA",
-  );
+  assert.equal(new Set(setupGoShas).size, 1, "all actions/setup-go pins must share the same SHA");
   const { sha256, "sha256-arm64": sha256Arm64 } = golangciAction.inputs;
   assert.match(sha256.default, /^[0-9a-f]{64}$/u);
   assert.match(sha256Arm64.default, /^[0-9a-f]{64}$/u);
   assert.notEqual(sha256.default, sha256Arm64.default);
-  assert.match(
-    linuxInstallScript,
-    /golangci-lint-\$\{version\}-linux-amd64\.tar\.gz/u,
-  );
+  assert.match(linuxInstallScript, /golangci-lint-\$\{version\}-linux-amd64\.tar\.gz/u);
   assert.match(linuxInstallScript, /_shared\/install-release\.sh/u);
   assert.match(linuxInstallScript, /SHA256="\$GOLANGCI_LINT_SHA256"/u);
   assert.equal(occurrences(combinedGoSurface, /version --short/gu), 1);
   assert.equal(occurrences(combinedGoSurface, /config verify --config/gu), 1);
   assert.equal(occurrences(combinedGoSurface, /--issues-exit-code=42/gu), 1);
-  assert.equal(
-    occurrences(combinedGoSurface, /--max-issues-per-linter=0/gu),
-    1,
-  );
+  assert.equal(occurrences(combinedGoSurface, /--max-issues-per-linter=0/gu), 1);
   assert.equal(occurrences(combinedGoSurface, /--max-same-issues=0/gu), 1);
   assert.doesNotMatch(combinedGoSurface, /\bstaticcheck\b/iu);
   assert.doesNotMatch(workflow, /@(?:main|master|v\d+)\b/u);
   const nonBlockingLines = workflow
     .split("\n")
-    .flatMap((line, index) =>
-      line.includes("continue-on-error") ? [index + 1] : [],
-    );
+    .flatMap((line, index) => (line.includes("continue-on-error") ? [index + 1] : []));
   assert.deepEqual(
     nonBlockingLines,
     [],
@@ -153,12 +122,7 @@ test("both path validators accept regular files and refuse a linked one", () => 
       },
     }).status === 0;
   const linux = ["bash", path.join(actionDirectory, "validate-paths.sh")];
-  const windows = [
-    "pwsh",
-    "-NoProfile",
-    "-File",
-    path.join(actionDirectory, "validate-paths.ps1"),
-  ];
+  const windows = ["pwsh", "-NoProfile", "-File", path.join(actionDirectory, "validate-paths.ps1")];
   assert.deepEqual(
     [linux, windows].map((command) => [
       passes(command, ".golangci.yml"),
@@ -173,21 +137,12 @@ test("both path validators accept regular files and refuse a linked one", () => 
 
 test("approved native tests and module hygiene stay blocking", () => {
   assert.match(gofmtScript, /gofmt -l/u);
-  assert.match(
-    modTidyScript,
-    /go\.sum must be a regular reviewed file when present/u,
-  );
+  assert.match(modTidyScript, /go\.sum must be a regular reviewed file when present/u);
   assert.match(modTidyScript, /GOWORK=off go mod tidy -diff/u);
-  assert.match(
-    modTidyScript,
-    /go mod tidy -diff execution failed with status \$status/u,
-  );
+  assert.match(modTidyScript, /go mod tidy -diff execution failed with status \$status/u);
   assert.doesNotMatch(combinedGoSurface, /-modfile="\$alternate_mod"/u);
   assert.match(workflow, /go mod verify/u);
-  assert.equal(
-    occurrences(workflow, /go test -race -count=1 -timeout=10m \.\/\.\.\./gu),
-    2,
-  );
+  assert.equal(occurrences(workflow, /go test -race -count=1 -timeout=10m \.\/\.\.\./gu), 2);
   assert.match(windowsRaceScript, /--print-file-name libsynchronization\.a/u);
   assert.match(workflow, /CC: gcc/u);
   assert.match(workflow, /CGO_ENABLED: '1'/u);
@@ -207,29 +162,19 @@ test("this exact workflow head is behaviorally dogfooded on native Windows", () 
 
 test("govulncheck is authenticated, bounded, structured, and separate", () => {
   assert.match(workflow, /^ {2}govulncheck:/mu);
-  assert.match(
-    parsedGovulnAction.inputs["module-sum"].default,
-    /^h1:[A-Za-z0-9+/]{43}=$/u,
-  );
+  assert.match(parsedGovulnAction.inputs["module-sum"].default, /^h1:[A-Za-z0-9+/]{43}=$/u);
   assert.match(govulnAction, /GOPROXY: https:\/\/proxy\.golang\.org/u);
   assert.match(govulnAction, /GOSUMDB: sum\.golang\.org/u);
   assert.match(govulnInstallScript, /go mod download -json/u);
-  assert.match(
-    govulnInstallScript,
-    /go install "\$\{module\}\/cmd\/govulncheck@\$\{version\}"/u,
-  );
+  assert.match(govulnInstallScript, /go install "\$\{module\}\/cmd\/govulncheck@\$\{version\}"/u);
   assert.match(govulnInstallScript, /go version -m "\$binary"/u);
   assert.match(govulnScanScript, /timeout --signal=TERM --kill-after=30s 10m/u);
-  assert.match(
-    govulnScanScript,
-    /-db=https:\/\/vuln\.go\.dev -format=json \.\/\.\.\./u,
-  );
+  assert.match(govulnScanScript, /-db=https:\/\/vuln\.go\.dev -format=json \.\/\.\.\./u);
 });
 
 test("golangci-lint checks the Linux and the Windows files in the Linux job", () => {
   const { jobs } = parsedWorkflow;
-  const lintSteps = (job) =>
-    jobs[job].steps.filter((step) => step.with?.mode === "golangci-lint");
+  const lintSteps = (job) => jobs[job].steps.filter((step) => step.with?.mode === "golangci-lint");
   const [native, windows] = lintSteps("check-linux");
   assert.deepEqual(windows.with, { ...native.with, goos: "windows" });
   assert.deepEqual(lintSteps("check-windows"), []);
@@ -248,19 +193,11 @@ const goVersionOwners = new Set([
 ]);
 const goToolName = /golangci|govulncheck|golang\.org\/x\/vuln/iu;
 const semver = /(?<![\d.])v?(\d+\.\d+\.\d+)(?![\d.])/u.source;
-const versionNearTool = new RegExp(
-  `(?:${goToolName.source})[^\\n]{0,80}?${semver}`,
-  "giu",
-);
-const versionAssignment = new RegExp(
-  `version["']?\\s*[:=]\\s*["']?${semver}`,
-  "giu",
-);
+const versionNearTool = new RegExp(`(?:${goToolName.source})[^\\n]{0,80}?${semver}`, "giu");
+const versionAssignment = new RegExp(`version["']?\\s*[:=]\\s*["']?${semver}`, "giu");
 
 function versionsIn(file, source) {
-  const patterns = goToolName.test(file)
-    ? [versionNearTool, versionAssignment]
-    : [versionNearTool];
+  const patterns = goToolName.test(file) ? [versionNearTool, versionAssignment] : [versionNearTool];
   return patterns.flatMap((pattern) =>
     [...source.matchAll(pattern)].map(([, version]) => `${file} (${version})`),
   );
@@ -271,9 +208,7 @@ function pinInputsIn(file, source) {
   const { jobs = {}, runs = {} } = parseWorkflow(source);
   return [...Object.values(jobs), runs]
     .flatMap(({ steps = [] }) => steps)
-    .filter(({ uses = "" }) =>
-      /\/(?:install-golangci-lint|run-govulncheck)(?:@|$)/u.test(uses),
-    )
+    .filter(({ uses = "" }) => /\/(?:install-golangci-lint|run-govulncheck)(?:@|$)/u.test(uses))
     .flatMap((step) =>
       ["version", "sha256", "sha256-arm64", "module-sum"]
         .filter((input) => input in (step.with ?? {}))
@@ -309,9 +244,7 @@ test("the Go convention names the versions that the install actions pin", () => 
 });
 
 test("Go tool versions are pinned only by their install actions", () => {
-  const secondPins = trackedFiles().flatMap((file) =>
-    secondGoPinsIn(file, read(file)),
-  );
+  const secondPins = trackedFiles().flatMap((file) => secondGoPinsIn(file, read(file)));
   assert.deepEqual(
     secondPins,
     [],
@@ -344,14 +277,14 @@ for (const [file, added, expected] of [
   [
     ".github/actions/check-static-analysis/install-golangci.sh",
     [
-      "exit 0",
+      "shopt -s inherit_errexit",
       "go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0",
     ],
     ["2.15.0"],
   ],
   [
     ".github/actions/check-static-analysis/install-golangci.sh",
-    ["exit 0", 'version="2.15.0"'],
+    ["shopt -s inherit_errexit", 'version="2.15.0"'],
     ["2.15.0"],
   ],
 ]) {
@@ -367,9 +300,7 @@ for (const [file, added, expected] of [
 
 test("Windows validation, golangci-lint install, and govulncheck guard delegate to composite actions", () => {
   const windowsSteps = parsedWorkflow.jobs["check-windows"].steps;
-  const validateStep = windowsSteps.find(
-    (step) => step.name === "Validate caller paths",
-  );
+  const validateStep = windowsSteps.find((step) => step.name === "Validate caller paths");
   assert.equal(validateStep?.uses, "$/.github/actions/validate-go-paths");
   const installStep = parsedWorkflow.jobs["check-linux"].steps.find(
     (step) => step.id === "install-golangci",
@@ -377,21 +308,10 @@ test("Windows validation, golangci-lint install, and govulncheck guard delegate 
   assert.equal(installStep?.uses, "$/.github/actions/install-golangci-lint");
 
   const govulnSteps = parsedWorkflow.jobs.govulncheck.steps;
-  const classifyStep = govulnSteps.find(
-    (step) => step.name === "Classify govulncheck result",
-  );
+  const classifyStep = govulnSteps.find((step) => step.name === "Classify govulncheck result");
   assert.equal(classifyStep?.uses, "$/.github/actions/govulncheck");
-  assert.equal(
-    classifyStep?.with?.["exit-code"],
-    `\${{ steps.govulncheck.outputs.exit-code }}`,
-  );
-  assert.equal(
-    classifyStep?.with?.sarif,
-    `\${{ steps.govulncheck.outputs.sarif }}`,
-  );
-  assert.equal(
-    classifyStep?.with?.version,
-    `\${{ steps.govulncheck.outputs.version }}`,
-  );
+  assert.equal(classifyStep?.with?.["exit-code"], `\${{ steps.govulncheck.outputs.exit-code }}`);
+  assert.equal(classifyStep?.with?.sarif, `\${{ steps.govulncheck.outputs.sarif }}`);
+  assert.equal(classifyStep?.with?.version, `\${{ steps.govulncheck.outputs.version }}`);
   assert.match(guard, /^#!\/usr\/bin\/env bash$/mu);
 });
