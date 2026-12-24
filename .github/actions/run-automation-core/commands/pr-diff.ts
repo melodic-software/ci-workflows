@@ -17,7 +17,6 @@ import {
   sha256Hex,
   splitUnifiedDiffByFile,
   stripBiDiControlChars,
-  stripHtmlComments,
 } from "#automation-core";
 import type { FinalizedPartition } from "#automation-core/capabilities/diff-partitioning";
 
@@ -59,8 +58,38 @@ function handleSelectDiffPaths(ctx: CommandExecutionContext): CommandResult {
   };
 }
 
+const COMMENT_OPEN = "<!--";
+const COMMENT_CLOSE = "-->";
+const SHORTEST_COMMENT = "<!-->";
+
+const ESCAPED_CHARACTER = /\\[\\`<]/u;
+const CODE_FENCE =
+  /^[ \t]*(?<fence>`{3,}(?![^`\n]*`)|~{3,})[\s\S]*?(?:^[ \t]*\k<fence>|$(?![\s\S]))/mu;
+const CODE_SPAN = /`[^`\n]+`/u;
+const LITERAL_TEXT_OR_COMMENT_OPEN = new RegExp(
+  [ESCAPED_CHARACTER, CODE_FENCE, CODE_SPAN, { source: COMMENT_OPEN }]
+    .map(({ source }) => source)
+    .join("|"),
+  "gmu",
+);
+
 function visibleText(markdown: string): string {
-  return stripHtmlComments(stripBiDiControlChars(markdown));
+  const text = stripBiDiControlChars(markdown);
+  const scanner = new RegExp(LITERAL_TEXT_OR_COMMENT_OPEN);
+  let visible = "";
+  let cursor = 0;
+  for (let found = scanner.exec(text); found !== null; found = scanner.exec(text)) {
+    if (found[0] !== COMMENT_OPEN) continue;
+    const close = text.indexOf(
+      COMMENT_CLOSE,
+      found.index + SHORTEST_COMMENT.length - COMMENT_CLOSE.length,
+    );
+    if (close < 0) break;
+    visible += text.slice(cursor, found.index);
+    cursor = close + COMMENT_CLOSE.length;
+    scanner.lastIndex = cursor;
+  }
+  return visible + text.slice(cursor);
 }
 
 function hasStructuredAcceptanceCriteriaInBody(body: string): boolean {

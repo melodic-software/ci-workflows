@@ -115,3 +115,25 @@ test("partition-pr-diff gives the reviewers no invisible character or HTML comme
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("partition-pr-diff keeps comment markers that people see as code, and the text around them", async () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "automation-code-markers-"));
+  try {
+    const criteria = "\n\n## Acceptance criteria\n- [ ] CLI exits 0\n\n";
+    for (const [name, body, visible] of [
+      ["span", `Escape \`<!--\`.${criteria}<!-- tracking -->`, `Escape \`<!--\`.${criteria}`],
+      ["two-spans", `\`<!--\` opens${criteria}\`-->\` closes`, undefined],
+      ["fence", `  ~~~html\n<!-- shown -->\n  ~~~${criteria}`, undefined],
+      ["escaped", `\\<!-- shown${criteria}-->`, undefined],
+      ["short", `<!-->${criteria}<!-- hidden -->`, criteria],
+      ["escaped-tick", `\\\`<!-- hidden \`-->${criteria}`, `\\\`${criteria}`],
+      ["inline-fence", `\`\`\`a\`\`\` <!-- hidden -->${criteria}`, `\`\`\`a\`\`\` ${criteria}`],
+    ] as const) {
+      const { risk, context } = await partition(tmp, name, "", [{ number: 3, body }]);
+      assert.deepEqual(context.linked_issues, [{ number: 3, body: visible ?? body }], name);
+      assert.equal(risk.hasLinkedIssueCriteria, true, name);
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
