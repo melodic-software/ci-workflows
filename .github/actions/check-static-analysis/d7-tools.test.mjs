@@ -260,11 +260,13 @@ for (const [description, repositoryFiles] of [
 
       assert.deepEqual(blockingFindings.map(({ file }) => file).sort(), Object.keys(UNFORMATTED));
 
+      const [biome] = resolveBiomeInvocation(dir, standardsDir, gitEnv).cmd;
+      const PATH = [path.dirname(biome), gitEnv.PATH].join(path.delimiter);
       const fixes = blockingFindings.map(({ message }) => /`(.*)`/u.exec(message)?.[1]);
       for (const fix of fixes) {
         execFileSync("bash", ["-ec", fix], {
           cwd: dir,
-          env: { ...gitEnv, STANDARDS_DIR: standardsDir },
+          env: { ...gitEnv, PATH, STANDARDS_DIR: standardsDir },
         });
       }
       assert.deepEqual(check().blockingFindings, []);

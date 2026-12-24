@@ -34,10 +34,12 @@ export function resolveBiomeInvocation(rootDir, standardsDir, env) {
   const standardsFile = (...parts) => (standardsDir ? path.join(standardsDir, ...parts) : "");
   const rules = standardsFile("components", "biome", "biome.json");
   const complexity = standardsFile("components", "biome", "biome-complexity.json");
-  const repositoryFile = ["biome.json", "biome.jsonc"]
+  const repositoryFiles = ["biome.json", "biome.jsonc"]
     .map((name) => path.join(rootDir, name))
-    .find((p) => fs.existsSync(p));
-  const configPaths = [rules, repositoryFile, complexity].filter((p) => p && fs.existsSync(p));
+    .filter((p) => fs.existsSync(p));
+  const configPaths = [rules, ...repositoryFiles.slice(0, 1), complexity].filter(
+    (p) => p && fs.existsSync(p),
+  );
   return { cmd, configPaths };
 }
 
@@ -96,7 +98,7 @@ function describeFormatFix(cwd, { configPaths, standardsDir }, file) {
     `echo ${content} >"$config"`,
     `biome format --write --config-path="$config" -- ${shellQuote(file)}`,
   ].join(" && ");
-  return `File is not formatted. Fix: run \`${command}\` with STANDARDS_DIR set to a checkout of melodic-software/standards.`;
+  return `File is not formatted. Fix: run \`${command}\` with Biome ${PINNED_BIOME_VERSION} on PATH and STANDARDS_DIR set to a checkout of melodic-software/standards.`;
 }
 
 const HIDDEN_FILE_MESSAGE =
