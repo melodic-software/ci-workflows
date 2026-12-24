@@ -142,36 +142,33 @@ function readSecretGroup(parsed) {
       );
     }
   }
-  return DEFAULT_MODEL_SECRETS;
+  return new Set();
 }
 
-function readSharedRoles(file) {
+function readSharedCatalog(source, strict) {
   try {
-    const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (Array.isArray(parsed?.roles) && parsed.roles.length > 0) return parsed;
-    throw new Error("it lists no roles");
+    const parsed = JSON.parse(fs.readFileSync(source, "utf8"));
+    const roles = buildRolesMap(Array.isArray(parsed?.roles) ? parsed.roles : [], { strict });
+    if (roles.size === 0) throw new Error("it lists no roles");
+    const modelSecrets = readSecretGroup(parsed);
+    if (modelSecrets.size === 0) throw new Error("it lists no model secrets");
+    return { roles, modelSecrets, source };
   } catch (error) {
     throw new RunnerRolesError(
-      `The shared runner roles could not be read from ${file}, so no workflow was checked: ${error.message}. Fix ${RUNNER_ROLES_REL_PATH} in melodic-software/standards, then rerun this job.`,
+      `The shared runner roles could not be read from ${source}, so no workflow was checked: ${error.message}. Fix ${RUNNER_ROLES_REL_PATH} in melodic-software/standards, then rerun this job.`,
     );
   }
 }
 
 function loadRunnerRolesCatalog({ standardsRoot = "", strict = false } = {}) {
   const trimmedStandards = standardsRoot.trim();
-  if (trimmedStandards === "") {
-    return {
-      roles: buildRolesMap(DEFAULT_ROLE_DEFINITIONS, { strict }),
-      modelSecrets: DEFAULT_MODEL_SECRETS,
-      source: "built-in",
-    };
+  if (trimmedStandards !== "") {
+    return readSharedCatalog(path.join(trimmedStandards, RUNNER_ROLES_REL_PATH), strict);
   }
-  const source = path.join(trimmedStandards, RUNNER_ROLES_REL_PATH);
-  const parsed = readSharedRoles(source);
   return {
-    roles: buildRolesMap(parsed.roles, { strict }),
-    modelSecrets: readSecretGroup(parsed),
-    source,
+    roles: buildRolesMap(DEFAULT_ROLE_DEFINITIONS, { strict }),
+    modelSecrets: DEFAULT_MODEL_SECRETS,
+    source: "built-in",
   };
 }
 

@@ -530,6 +530,8 @@ test("fails when the standards checkout has no usable runner-roles.json", () => 
     [null, /ENOENT/u],
     ["{", /JSON/u],
     [JSON.stringify({ roles: [] }), /it lists no roles/u],
+    [JSON.stringify({ roles: [{ name: "LIGHT" }] }), /it lists no roles/u],
+    [JSON.stringify({ roles: [{ role: "LIGHT" }] }), /it lists no model secrets/u],
   ];
   for (const [text, reason] of cases) {
     const standardsRoot = makeTemporaryDirectory("check-runner-roles-unusable-");
