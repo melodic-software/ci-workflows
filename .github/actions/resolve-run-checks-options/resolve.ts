@@ -120,7 +120,6 @@ const MODE_KEYS = [
   "ruff-mode",
   "golangci-mode",
   "knip-mode",
-  "vulture-mode",
   "ast-grep-mode",
   "ty-mode",
   "hadolint-mode",

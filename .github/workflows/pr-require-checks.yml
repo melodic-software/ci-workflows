@@ -175,8 +175,6 @@ jobs:
           .github/**
         ruff:
           .github/**
-        vulture:
-          .github/**
         knip:
           .github/**
         osv-scanner:

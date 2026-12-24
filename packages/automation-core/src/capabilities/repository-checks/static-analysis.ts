@@ -13,7 +13,6 @@ export {
   parseKnipJsonFindings,
   parseOsvJsonFindings,
   parseRuffJsonFindings,
-  parseVultureTextFindings,
   STATIC_ANALYSIS_TOOLS,
 } from "./static-analysis-parsers.ts";
 export {

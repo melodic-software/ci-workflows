@@ -7,7 +7,6 @@ import { parseCodexReviewStateFromBody } from "../src/capabilities/pull-request-
 import {
   parseTombiGithubFindings,
   parseTyConciseFindings,
-  parseVultureTextFindings,
   parseYamllintParsableFindings,
 } from "../src/capabilities/repository-checks/index.ts";
 import { parseJsonFromMarkdownText } from "../src/shared/agent-execution/stream-state.ts";
@@ -52,7 +51,6 @@ test("automation-core scanners stay linear on adversarial CodeQL ReDoS witnesses
     parseTombiGithubFindings(
       `::error file=a.toml,line=1,title=tombi\t(${"title=tombi\t((".repeat(5_000)}::msg`,
     );
-    parseVultureTextFindings(`a:0:\t${"\t\t".repeat(10_000)}`);
   });
 
   assertLinear("sanitizer", () => {

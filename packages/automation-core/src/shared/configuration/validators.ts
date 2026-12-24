@@ -70,6 +70,7 @@ export const ENTRY_IN_USE = "a placeholder, or deleting an entry that is in use"
 interface EnumSpec<T extends string> {
   readonly allowed: readonly T[];
   readonly label: string;
+  readonly otherFix?: string;
   readonly notAFix: string;
 }
 
@@ -84,9 +85,10 @@ export function readEnumValue<T extends string>(
 ): T | undefined {
   const known = spec.allowed.find((item) => item === value);
   if (known === undefined) {
+    const otherFix = spec.otherFix === undefined ? "" : `, or ${spec.otherFix}`;
     rejections.push({
       path,
-      message: `Invalid ${spec.label}: found ${describeFound(value)}. Fix: use one of ${spec.allowed.join(", ")}. Not a fix: ${spec.notAFix}`,
+      message: `Invalid ${spec.label}: found ${describeFound(value)}. Fix: use one of ${spec.allowed.join(", ")}${otherFix}. Not a fix: ${spec.notAFix}`,
       code: "invalid-enum",
     });
   }

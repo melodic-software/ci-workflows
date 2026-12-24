@@ -25,7 +25,6 @@
       "markdownlint-cli2",
       "biome",
       "ruff",
-      "vulture",
       "golangci-lint",
       "ast-grep",
       "knip",

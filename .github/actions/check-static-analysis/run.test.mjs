@@ -238,7 +238,7 @@ test("ruff base scan resolves a config that extends an ignored generated file", 
   }
 });
 
-test("ruff and vulture enforce shrinking ratchets on changed Python files", () => {
+test("ruff enforces a shrinking ratchet on changed Python files", () => {
   const { dir, gitEnv } = createGitFixture({
     "scripts/legacy.py": "import os\n\ndef keep():\n    return 1\n",
   });
@@ -269,21 +269,12 @@ test("ruff and vulture enforce shrinking ratchets on changed Python files", () =
     });
     assert.equal(ruffRegressed.ok, false);
     assert.ok(ruffRegressed.blockingFindings.length >= 2);
-
-    const vultureRegressed = runStaticAnalysisCheck({
-      tool: "vulture",
-      rootDir: dir,
-      mode: "auto",
-      baseRef: "HEAD",
-    });
-    assert.equal(vultureRegressed.ok, false);
-    assert.ok(vultureRegressed.blockingFindings.length >= 1);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("vulture reads .github and names that only resemble a skipped folder", (t) => {
+test("ruff reads .github and names that only resemble a skipped folder", (t) => {
   const { dir } = createGitFixture({
     ".github/scripts/tool.py": "import os\n",
     "scripts/vendor_list.py": "import os\n",
@@ -291,7 +282,7 @@ test("vulture reads .github and names that only resemble a skipped folder", (t) 
   });
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const { blockingFindings } = runStaticAnalysisCheck({
-    tool: "vulture",
+    tool: "ruff",
     rootDir: dir,
     mode: "enforcing",
   });
@@ -308,7 +299,6 @@ test("scanner crashes and invalid output fail closed instead of passing with 0 f
   const fakeBinDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-fakebin-"));
   try {
     writePinnedTool(fakeBinDir, "ruff", "#!/usr/bin/env bash\necho 'boom' >&2\nexit 2\n");
-    writePinnedTool(fakeBinDir, "vulture", "#!/usr/bin/env bash\nexit 3\n");
     const fakeEnv = {
       ...process.env,
       PATH: `${fakeBinDir}:${process.env.PATH || ""}`,
@@ -323,17 +313,6 @@ test("scanner crashes and invalid output fail closed instead of passing with 0 f
           env: fakeEnv,
         }),
       /ruff exited unexpectedly with status 2/u,
-    );
-
-    assert.throws(
-      () =>
-        runStaticAnalysisCheck({
-          tool: "vulture",
-          rootDir: dir,
-          mode: "enforcing",
-          env: fakeEnv,
-        }),
-      /vulture exited 3 without parseable findings/u,
     );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -411,12 +390,11 @@ fs.writeFileSync(binPath, "#!/usr/bin/env bash\\nprintf '{\\"diagnostics\\":[]}\
 });
 
 test("parseRequestedTools and runStaticAnalysisBatch share one git snapshot across multiple tools", () => {
-  assert.deepEqual(parseRequestedTools(["--tools=osv-scanner,biome,ruff,knip,vulture"], {}), [
+  assert.deepEqual(parseRequestedTools(["--tools=osv-scanner,biome,ruff,knip"], {}), [
     "osv-scanner",
     "biome",
     "ruff",
     "knip",
-    "vulture",
   ]);
   assert.deepEqual(parseRequestedTools([], { STATIC_ANALYSIS_TOOL: "biome" }), ["biome"]);
   assert.throws(
@@ -438,23 +416,22 @@ test("parseRequestedTools and runStaticAnalysisBatch share one git snapshot acro
     fs.writeFileSync(outFile, "", "utf8");
     fs.writeFileSync(summaryFile, "", "utf8");
     const batch = runStaticAnalysisBatch({
-      tools: ["osv-scanner", "biome", "ruff", "knip", "vulture"],
+      tools: ["osv-scanner", "biome", "ruff", "knip"],
       rootDir: dir,
       mode: "auto",
       baseRef: "HEAD",
       env: gitEnv,
     });
     assert.equal(batch.ok, true);
-    assert.deepEqual(batch.orderedTools, ["osv-scanner", "biome", "ruff", "knip", "vulture"]);
+    assert.deepEqual(batch.orderedTools, ["osv-scanner", "biome", "ruff", "knip"]);
     assert.equal(batch.resultsByTool["osv-scanner"].skipped, true);
     assert.equal(batch.resultsByTool.knip.skipped, true);
     assert.equal(batch.resultsByTool.biome.ok, true);
     assert.equal(batch.resultsByTool.ruff.ok, true);
-    assert.equal(batch.resultsByTool.vulture.ok, true);
     assert.equal(batch.snapshot?.resolvedBaseRef, "HEAD");
 
     const cliPath = path.join(import.meta.dirname, "run.mjs");
-    execFileSync(process.execPath, [cliPath, "--tools=osv-scanner,biome,ruff,knip,vulture"], {
+    execFileSync(process.execPath, [cliPath, "--tools=osv-scanner,biome,ruff,knip"], {
       cwd: dir,
       env: {
         ...gitEnv,
@@ -476,7 +453,6 @@ test("parseRequestedTools and runStaticAnalysisBatch share one git snapshot acro
     assert.match(ghOutput, /^biome-outcome=success$/mu);
     assert.match(ghOutput, /^ruff-outcome=success$/mu);
     assert.match(ghOutput, /^knip-outcome=skipped$/mu);
-    assert.match(ghOutput, /^vulture-outcome=success$/mu);
     assert.match(ghOutput, /^ast-grep-outcome=skipped$/mu);
     assert.match(ghOutput, /^golangci-outcome=skipped$/mu);
   } finally {

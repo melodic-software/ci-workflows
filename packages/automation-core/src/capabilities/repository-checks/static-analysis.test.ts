@@ -5,7 +5,6 @@ import {
   evaluateStaticAnalysisRatchet,
   parseGolangciJsonFindings,
   parseKnipJsonFindings,
-  parseVultureTextFindings,
   type StaticAnalysisFinding,
 } from "./index.ts";
 
@@ -129,25 +128,6 @@ test("the golangci code names the rule inside a linter that has several", () => 
     }),
   ).map(({ code }) => code);
   assert.deepEqual(codes, ["staticcheck/SA1019", "gocyclo", "errcheck"]);
-});
-
-test("the vulture code names the kind of dead code, never the name in it", () => {
-  const codes = parseVultureTextFindings(
-    [
-      "a.py:1: unused import 'os' (90% confidence)",
-      "a.py:4: unreachable code after 'return' (100% confidence)",
-      "a.py:6: unsatisfiable 'if' condition (100% confidence)",
-      "a.py:9: redundant if-condition (100% confidence)",
-      "a.py:17: unreachable 'else' block (100% confidence)",
-    ].join("\n"),
-  ).map(({ code }) => code);
-  assert.deepEqual(codes, [
-    "unused-import",
-    "unreachable-code",
-    "unsatisfiable-condition",
-    "redundant-if-condition",
-    "unreachable-block",
-  ]);
 });
 
 test("the knip parser keeps every category knip reports, including unknown ones", () => {

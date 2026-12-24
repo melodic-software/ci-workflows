@@ -1,6 +1,6 @@
 /**
  * Shared diff-scoped ratchet execution helper for file-scoped static-analysis tools
- * (`biome`, `ruff`, `vulture`, `ast-grep`).
+ * (`biome`, `ruff`, `ast-grep`).
  */
 
 import { spawnSync } from "node:child_process";
@@ -67,13 +67,6 @@ function explainFullScan(params) {
     : undefined;
 }
 
-function scanChangedFiles({ rootDir, fullTargets, scanDir, clearsFindingsAcrossFiles }, changed) {
-  const findings = changed.length === 0 ? [] : scanDir(rootDir, changed);
-  if (findings.length === 0 || !clearsFindingsAcrossFiles) return findings;
-  const isChanged = new Set(changed);
-  return scanDir(rootDir, fullTargets).filter(({ file }) => isChanged.has(file));
-}
-
 function enforceOnScope(params) {
   const { tool, rootDir, mode, maxFindings, fullTargets, scanDir } = params;
   const enforce = (findings, scanScope) => ({
@@ -86,7 +79,7 @@ function enforceOnScope(params) {
   }
   const changed = listChangedTargets(params);
   return enforce(
-    scanChangedFiles(params, changed),
+    changed.length === 0 ? [] : scanDir(rootDir, changed),
     `checked only the ${String(changed.length)} changed file(s). A run without a base branch, such as a scheduled one, checks every file`,
   );
 }

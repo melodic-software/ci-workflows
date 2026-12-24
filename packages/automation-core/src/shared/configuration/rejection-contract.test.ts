@@ -257,6 +257,9 @@ test("values the schema forbids are rejected by name instead of falling back to 
   assert.deepEqual(rejectionsFor({ secrets: { credentialModes: "oauth-secret" } }), [
     "secrets.credentialModes | Expected credentialModes to be an object | invalid-object",
   ]);
+  assert.deepEqual(rejectionsFor({ checks: { tools: ["not-a-tool", "ty"] } }), [
+    'checks.tools[0] | Invalid tool for agent runs: found "not-a-tool". Fix: use one of shfmt, typos, ruff, shellcheck, zip, markdownlint-cli2, pyright, pytest, biome, ast-grep, golangci-lint, osv-scanner, knip, actionlint, zizmor, gitleaks, ty, hadolint, yamllint, tombi, or delete the entry if agent runs do not need it. Not a fix: switching a check on or off here, because this list only names what agent runs install | invalid-enum',
+  ]);
   assert.deepEqual(rejectionsFor({ simplification: { cadence: [] } }), [
     "simplification.cadence | Expected cadence to be an object | invalid-object",
   ]);

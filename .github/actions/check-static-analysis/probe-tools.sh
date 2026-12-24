@@ -18,7 +18,6 @@ resolve_tools() {
     STATIC_ANALYSIS_ENABLED_BIOME="${BIOME_ENABLED:-true}" \
     STATIC_ANALYSIS_ENABLED_RUFF="${RUFF_ENABLED:-true}" \
     STATIC_ANALYSIS_ENABLED_KNIP="${KNIP_ENABLED:-true}" \
-    STATIC_ANALYSIS_ENABLED_VULTURE="${VULTURE_ENABLED:-true}" \
     STATIC_ANALYSIS_ENABLED_AST_GREP="${AST_GREP_ENABLED:-true}" \
     STATIC_ANALYSIS_ENABLED_GOLANGCI="${GOLANGCI_ENABLED:-true}" \
     STATIC_ANALYSIS_ENABLED_TY="${TY_ENABLED:-true}" \
@@ -50,9 +49,6 @@ fi
 uv_file_patterns=()
 if [[ "$unpinned" == *",ruff,"* ]]; then
   uv_file_patterns+=('*.py' '*.pyi' '*.ipynb')
-fi
-if [[ "$unpinned" == *",vulture,"* ]]; then
-  uv_file_patterns+=('*.py')
 fi
 if [[ "$unpinned" == *",ty,"* ]] ||
   { [[ "$tools" == *",ty,"* ]] && ! command -v uv >/dev/null 2>&1; }; then
