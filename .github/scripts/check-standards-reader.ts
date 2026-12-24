@@ -45,6 +45,7 @@ interface CallerChecks {
 
 const READERS: readonly Reader[] = [
   { file: "docs/conventions/ecosystems/ecosystem-commands.test.mjs", read: runTest },
+  { file: "components/cloud-environment/ci-workflows-files.test.mjs", read: runTest },
   { file: ".github/capabilities/ci-tools/run-policies.ts", read: readRuffVersion },
   { file: ".github/capabilities/ci-tools/check-callers.ts", read: runBiomeCheck },
 ];
