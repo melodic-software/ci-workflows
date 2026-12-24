@@ -39,6 +39,11 @@ inputs:
       builtin-schema, schemafile, no-cache, output-format, default-filetype).
     default: '{}'
 
+outputs:
+  judged:
+    description: "`true` when the check started. `false` after a failure means that a setup step failed and no code was judged."
+    value: ${{ steps.validate.outcome != 'skipped' }}
+
 runs:
   using: composite
   steps:
@@ -53,6 +58,7 @@ runs:
         python-version: ${{ inputs.python-version }}
 
     - name: Validate
+      id: validate
       shell: bash
       env:
         FILES: ${{ inputs.files }}

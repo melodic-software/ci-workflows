@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-/**
- * Fleet-safe static-analysis ratchet orchestrator for `run-checks.yml`.
- * Supports single-tool (`--tool` / `STATIC_ANALYSIS_TOOL`) and single-pass batched
- * (`--tools=osv-scanner,biome,ruff,knip,ast-grep,golangci` / `STATIC_ANALYSIS_TOOLS`)
- * execution sharing one `git ls-files`, one `git diff`, and one base-ref resolution.
- */
-
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,7 +27,7 @@ import { writeError, writeLog } from "./tools/step-log.mjs";
 import {
   normalizeModeValue,
   parseJson,
-  parseRatchets,
+  RATCHETS_FORMAT,
   readBaseAndHead,
   rejectRatchetModes,
   strictestLimits,
@@ -60,9 +53,7 @@ const TOOL_RUNNERS = new Map([
   ["tombi", checkTombi],
 ]);
 
-/** @param {Record<string, any>} checks */
 function readStaticAnalysisTools(checks) {
-  /** @type {Record<string, { readonly enabled?: boolean; readonly mode?: "auto" | "enforcing" | "advisory"; readonly includePlugins?: boolean }>} */
   const tools = {};
   const saTools = checks.staticAnalysis?.tools;
   if (!saTools || typeof saTools !== "object") return tools;
@@ -94,7 +85,6 @@ function parseAutomationConfig(document) {
   };
 }
 
-/** @param {string} rootDir @param {string | undefined} configPath */
 function loadAutomationStaticAnalysisConfig(rootDir, configPath) {
   const file = automationConfigPaths(configPath)
     .map((candidate) => path.resolve(rootDir, candidate))
@@ -105,12 +95,12 @@ function loadAutomationStaticAnalysisConfig(rootDir, configPath) {
 }
 
 function readLimitSources(rootDir, opts, snapshot) {
-  const read = (file, parse) => readBaseAndHead(rootDir, file, snapshot, parse, writeError);
+  const read = (file, format) => readBaseAndHead(rootDir, file, snapshot, format, writeError);
   const ratchetConfig = opts.ratchetConfig || ".github/static-analysis-ratchets.json";
-  const ratchets = read(ratchetConfig, parseRatchets);
+  const ratchets = read(ratchetConfig, RATCHETS_FORMAT);
   rejectRatchetModes(ratchets.head ?? {}, ratchetConfig);
   const automation = automationConfigPaths(opts.configPath).map((file) =>
-    read(file, parseAutomationConfig),
+    read(file, { parse: parseAutomationConfig }),
   );
   const sourcesOf = (side) => ({
     ratchets: ratchets[side] ?? {},
@@ -125,7 +115,6 @@ function readLimitSources(rootDir, opts, snapshot) {
   };
 }
 
-/** @param {string | Readonly<Record<string, unknown>> | undefined} raw */
 function parseDetectResults(raw) {
   if (!raw) return {};
   if (typeof raw === "object") return raw;
@@ -137,7 +126,6 @@ function parseDetectResults(raw) {
   }
 }
 
-/** @param {string | undefined} raw @returns {"enforcing" | "advisory" | undefined} */
 function normalizeExplicitMode(raw) {
   const trimmed = String(raw || "").trim();
   return trimmed === "enforcing" || trimmed === "advisory" ? trimmed : undefined;
@@ -156,21 +144,14 @@ function readRawToolsArgument(argv, env) {
   return (env.STATIC_ANALYSIS_TOOLS || env.STATIC_ANALYSIS_TOOL || "").trim();
 }
 
-/**
- * Parse requested tools from CLI flags (`--tools=...` / `--tool=...`) or env vars.
- * @param {readonly string[]} argv
- * @param {NodeJS.ProcessEnv} [env]
- * @returns {string[]}
- */
 export function parseRequestedTools(argv, env = process.env) {
   const raw = readRawToolsArgument(argv, env);
   const seen = new Set();
-  /** @type {string[]} */
   const tools = [];
   for (const part of raw.split(",")) {
     const tool = part.trim();
     if (!tool) continue;
-    if (!STATIC_ANALYSIS_TOOLS.includes(/** @type {any} */ (tool))) {
+    if (!STATIC_ANALYSIS_TOOLS.includes(tool)) {
       throw new Error(`unsupported tool "${tool}"`);
     }
     if (!seen.has(tool)) {
@@ -289,13 +270,6 @@ function executeBatchTool(tool, shared) {
   }
 }
 
-/**
- * Resolve the effective enabled static-analysis tools after applying env flags,
- * `detectResults`, and `automation.json` (`checks.staticAnalysis`).
- * @param {readonly string[]} requestedTools
- * @param {{ rootDir?: string; configPath?: string; detectResults?: string | Readonly<Record<string, unknown>>; env?: NodeJS.ProcessEnv }} [opts]
- * @returns {string[]}
- */
 export function resolveActiveStaticAnalysisTools(requestedTools, opts = {}) {
   const rootDir = path.resolve(opts.rootDir || process.cwd());
   const env = opts.env || process.env;
@@ -316,10 +290,6 @@ export function resolveActiveStaticAnalysisTools(requestedTools, opts = {}) {
   });
 }
 
-/**
- * Run one or more static-analysis tools in a single pass sharing one git snapshot.
- * @param {Record<string, any>} opts
- */
 export function runStaticAnalysisBatch(opts) {
   const rootDir = path.resolve(opts.rootDir || process.cwd());
   const env = opts.env || process.env;
@@ -338,7 +308,6 @@ export function runStaticAnalysisBatch(opts) {
   const includePlugins = typeof opts.includePlugins !== "boolean" || opts.includePlugins;
   const explicitKeys = parseExplicitOptionsKeys(env);
 
-  /** @type {Record<string, any>} */
   const resultsByTool = {};
   let allOk = true;
   for (const tool of enabledTools) {
@@ -364,10 +333,6 @@ export function runStaticAnalysisBatch(opts) {
   };
 }
 
-/**
- * Run a single static-analysis tool check with shrinking-ratchet evaluation against `rootDir`.
- * @param {Record<string, any>} opts
- */
 export function runStaticAnalysisCheck(opts) {
   return runStaticAnalysisBatch({
     ...opts,
@@ -376,11 +341,11 @@ export function runStaticAnalysisCheck(opts) {
   }).resultsByTool[opts.tool];
 }
 
-/** @param {string} tool */
 const envKeyForTool = (tool) => tool.toUpperCase().replaceAll("-", "_");
 
 function toolOutcome(result) {
   if (!result || result.skipped) return "skipped";
+  if (result.errorMessage) return "not-judged";
   return result.ok ? "success" : "failure";
 }
 
@@ -600,7 +565,6 @@ function main() {
   const argv = process.argv.slice(2);
   const listFlag = argv.find((arg) => Object.hasOwn(TOOL_LISTS, arg));
   const parseArgv = argv.filter((arg) => arg !== listFlag);
-  /** @type {string[]} */
   let requestedTools;
   try {
     requestedTools = parseRequestedTools(parseArgv, env);
@@ -626,7 +590,6 @@ function main() {
     return;
   }
   const defaultMode = normalizeExplicitMode(env.STATIC_ANALYSIS_MODE);
-  /** @type {Record<string, "enforcing" | "advisory">} */
   const modesByTool = {};
   for (const tool of activeTools) {
     const explicit = normalizeExplicitMode(env[`STATIC_ANALYSIS_MODE_${envKeyForTool(tool)}`]);

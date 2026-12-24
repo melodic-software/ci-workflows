@@ -1,8 +1,3 @@
-/**
- * Shared git file-listing, base-ref resolution, and snapshot staging for `check-static-analysis`
- * so multi-tool batches share one `git ls-files`, one `git diff`, and one base-ref resolution.
- */
-
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -24,11 +19,6 @@ export const DOCKERFILE_PATTERN = /(?:^|\/)(?:Dockerfile(?:\.[^/]+)?|[^/]+\.[Dd]
 export const YAML_PATTERN = /\.ya?ml$/u;
 export const TOML_PATTERN = /\.toml$/u;
 
-/**
- * List tracked repository files via `git ls-files -z`, falling back to a recursive walk.
- * @param {string} rootDir
- * @returns {string[]}
- */
 function collectWalkFiles(rootDir, relDir, out) {
   const absDir = relDir ? path.join(rootDir, relDir) : rootDir;
   for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
@@ -51,31 +41,17 @@ export function listRepoFiles(rootDir) {
       .split("\0")
       .filter((p) => p.length > 0 && fs.existsSync(path.join(rootDir, p)));
   }
-  /** @type {string[]} */
   const out = [];
   collectWalkFiles(rootDir, "", out);
   return out;
 }
 
-/**
- * Strip a leading `refs/heads/` prefix (as passed by `merge_group.base_ref`) to
- * recover the branch name; other refs and bare branch names pass through.
- * @param {string} rawBaseRef
- * @returns {string}
- */
 export function normalizeBaseBranchName(rawBaseRef) {
   const trimmed = String(rawBaseRef || "").trim();
   if (!trimmed) return "";
   return trimmed.startsWith("refs/heads/") ? trimmed.slice("refs/heads/".length) : trimmed;
 }
 
-/**
- * Resolve `rawBaseRef` preferring the fetched remote-tracking ref (`refs/remotes/origin/<ref>`)
- * before bare `<ref>` so detached PR and merge_group checkouts compare against the fetched base branch.
- * @param {string} rootDir
- * @param {string} rawBaseRef
- * @returns {string}
- */
 export function resolveGitBaseRef(rootDir, rawBaseRef) {
   const trimmed = String(rawBaseRef || "").trim();
   if (!trimmed) return "";
@@ -100,19 +76,6 @@ export function resolveGitBaseRef(rootDir, rawBaseRef) {
   return "";
 }
 
-/**
- * Resolve the commit to diff against and read baseline snapshots from:
- * 1. `git merge-base <resolvedBaseRef> HEAD` when the two commits share history.
- * 2. `HEAD^1` when `merge-base` has no common ancestor (e.g. a shallow clone of a
- *    synthetic PR merge commit) and `HEAD` is a merge commit (`HEAD^2` exists).
- * 3. `resolvedBaseRef` otherwise (preserving fail-closed behavior on single-commit grafts
- *    or unrelated histories).
- *
- * Policy and trust-gate files must continue to be read from `resolvedBaseRef`.
- * @param {string} rootDir
- * @param {string} resolvedBaseRef
- * @returns {string}
- */
 export function resolveDiffBaseRef(rootDir, resolvedBaseRef) {
   if (!resolvedBaseRef) return "";
   const mergeBase = spawnSync("git", ["merge-base", resolvedBaseRef, "HEAD"], {
@@ -164,13 +127,6 @@ export function listIgnoredTrackedFiles(rootDir, ignoreFile = ".gitignore") {
     .filter((file) => file !== "");
 }
 
-/**
- * The changed file paths against `diffBaseRef`, or `null` without one, and the renamed
- * files among them as a map from the base path to the current path.
- * @param {string} rootDir
- * @param {string} diffBaseRef
- * @returns {{ changedAll: string[] | null; renames: Map<string, string> }}
- */
 export function listChanges(rootDir, diffBaseRef) {
   const renames = new Map();
   if (!diffBaseRef) return { changedAll: null, renames };
@@ -190,12 +146,6 @@ export function listChanges(rootDir, diffBaseRef) {
   return { changedAll, renames };
 }
 
-/**
- * `rootDir` relative to the repository root, with a trailing slash unless it is the root,
- * or `null` when git can't tell.
- * @param {string} rootDir
- * @returns {string | null}
- */
 export function repoPrefix(rootDir) {
   const res = spawnSync("git", ["rev-parse", "--show-prefix"], {
     cwd: rootDir,
@@ -204,7 +154,6 @@ export function repoPrefix(rootDir) {
   return res.status === 0 ? res.stdout.replace(/\n$/u, "") : null;
 }
 
-/** Returned by {@link readBaseFile} when the base entry can't be read as a regular file. */
 export const BASE_FILE_UNREADABLE = Symbol("base file unreadable");
 
 const LINK_MODE = "120000";
@@ -231,15 +180,6 @@ export function readBaseEntry(rootDir, baseRef, relPath) {
   return mode === LINK_MODE ? { link: blob.stdout.toString("utf8") } : { content: blob.stdout };
 }
 
-/**
- * The bytes of the regular file `relPath` (repository-root relative) on `baseRef`, `null`
- * when it is absent there, or {@link BASE_FILE_UNREADABLE} when it is not a regular file
- * or git can't read it.
- * @param {string} rootDir
- * @param {string} baseRef
- * @param {string} relPath
- * @returns {Buffer | null | typeof BASE_FILE_UNREADABLE}
- */
 export function readBaseFile(rootDir, baseRef, relPath) {
   const entry = readBaseEntry(rootDir, baseRef, relPath);
   const isRegularOrAbsent =
@@ -254,28 +194,13 @@ export function isSameContent(one, other) {
   return one instanceof Buffer && other instanceof Buffer ? one.equals(other) : one === other;
 }
 
-/**
- * The bytes of the regular file `relPath` (repository-root relative) on `baseRef`, or
- * `null` when it is absent there, is not a regular file, or can't be read.
- * @param {string} rootDir
- * @param {string} baseRef
- * @param {string} relPath
- * @returns {Buffer | null}
- */
 export function baseFile(rootDir, baseRef, relPath) {
   const content = readBaseFile(rootDir, baseRef, relPath);
   return content === BASE_FILE_UNREADABLE ? null : content;
 }
 
-/**
- * Materialize `resolvedBaseRef` snapshots of `files` into a temporary directory.
- * @param {string} rootDir
- * @param {string} resolvedBaseRef
- * @param {readonly string[]} files
- */
 export function stageBaseSnapshots(rootDir, resolvedBaseRef, files) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-base-"));
-  /** @type {string[]} */
   const staged = [];
   for (const rel of files) {
     const res = spawnSync("git", ["show", `${resolvedBaseRef}:${rel}`], {
@@ -319,13 +244,9 @@ export function withBaseTree(rootDir, baseRef, scan) {
   }
 }
 
-const DEFERRED_SIGNALS = /** @type {const} */ (["SIGINT", "SIGTERM", "SIGHUP"]);
+const DEFERRED_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"];
 let signalsDeferred = false;
 
-/**
- * Keep a termination signal from killing the process while files are swapped: the run is
- * synchronous, so the handler only fires after the swap has been restored.
- */
 export function deferTerminationSignals() {
   if (signalsDeferred) return;
   signalsDeferred = true;
@@ -334,31 +255,13 @@ export function deferTerminationSignals() {
   }
 }
 
-/**
- * Write the `resolvedBaseRef` content of `files` over the checkout, run `scan` on the
- * swapped paths, then restore the head bytes, so the base scan sees the same config,
- * ignored files and `node_modules` as the head scan. Files that are absent on the base
- * ref, not regular files, or resolve outside `rootDir` are left alone and not scanned.
- * `renames` maps the base path of a renamed file to its current path.
- * Throws if any file cannot be restored to its head content.
- * @template T
- * @param {string} rootDir
- * @param {string} resolvedBaseRef
- * @param {readonly string[]} files
- * @param {ReadonlyMap<string, string>} renames
- * @param {(staged: string[], pathOnBase: (file: string) => string) => T} scan
- * @returns {T}
- */
 export function withBaseContentInPlace(rootDir, resolvedBaseRef, files, renames, scan) {
   const basePaths = new Map([...renames].map(([basePath, currentPath]) => [currentPath, basePath]));
   const pathOnBase = (file) => basePaths.get(file) ?? file;
   const realRoot = fs.realpathSync(rootDir);
-  /** @type {{ abs: string; head: Buffer }[]} */
   const swapped = [];
-  /** @type {string[]} */
   const staged = [];
   deferTerminationSignals();
-  /** @type {{ ok: true; value: T } | { ok: false; error: unknown }} */
   let outcome;
   try {
     for (const rel of files) {
@@ -384,7 +287,6 @@ export function withBaseContentInPlace(rootDir, resolvedBaseRef, files, renames,
   } catch (error) {
     outcome = { ok: false, error };
   }
-  /** @type {string[]} */
   const unrestored = [];
   for (const { abs, head } of swapped) {
     try {
@@ -401,14 +303,7 @@ export function withBaseContentInPlace(rootDir, resolvedBaseRef, files, renames,
   return outcome.value;
 }
 
-/**
- * Throw when git would read `rootDir` as a bare repository of its own, which a directory
- * with a committed `HEAD`, `objects` and `refs` looks like, instead of as part of the
- * checkout, because its refs and files would stand in for the checkout's.
- * @param {string} rootDir
- */
 function assertNotBareRepository(rootDir) {
-  /** @param {string[]} config */
   const finds = (...config) =>
     spawnSync("git", [...config, "rev-parse", "--git-dir"], {
       cwd: rootDir,
@@ -419,26 +314,14 @@ function assertNotBareRepository(rootDir) {
   }
 }
 
-/**
- * Build a shared repository snapshot computing `resolveGitBaseRef`, `git ls-files`,
- * `git diff --name-status`, and lazy `git ls-tree` at most once per invocation.
- * @param {string} rootDir
- * @param {string} rawBaseRef
- */
 export function createRepoSnapshot(rootDir, rawBaseRef) {
   assertNotBareRepository(rootDir);
   const resolvedBaseRef = resolveGitBaseRef(rootDir, rawBaseRef);
   const diffBaseRef = resolveDiffBaseRef(rootDir, resolvedBaseRef);
   const repoFiles = listRepoFiles(rootDir).filter((p) => !SKIP_DIRS_PATTERN.test(p));
   const { changedAll, renames } = listChanges(rootDir, diffBaseRef);
-  /** @type {string[] | null} */
   let cachedBaseTree = null;
 
-  /**
-   * List tracked files present on `diffBaseRef` matching `predicate`.
-   * @param {(relPath: string) => boolean} predicate
-   * @returns {string[]}
-   */
   const listBaseTreeFiles = (predicate) => {
     if (!diffBaseRef) return [];
     if (cachedBaseTree === null) {

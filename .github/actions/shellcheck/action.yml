@@ -26,6 +26,11 @@ inputs:
     description: When `true`, install shellcheck onto PATH without linting any script.
     default: 'false'
 
+outputs:
+  judged:
+    description: "`true` when the check started. `false` after a failure means that a setup step failed and no code was judged."
+    value: ${{ steps.check.outcome != 'skipped' }}
+
 runs:
   using: composite
   steps:
@@ -98,6 +103,7 @@ runs:
         key: ${{ steps.shellcheck-cache.outputs.cache-primary-key }}
 
     - name: Run ShellCheck
+      id: check
       if: ${{ steps.scripts.outputs.found == 'true' }}
       shell: bash
       env:

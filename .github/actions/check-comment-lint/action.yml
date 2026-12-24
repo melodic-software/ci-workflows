@@ -46,8 +46,8 @@ inputs:
 
 outputs:
   judged:
-    description: "`true` when the lint ran to its end. Empty after a failure means that no comment was judged."
-    value: ${{ steps.lint.outputs.judged }}
+    description: "`true` when the lint ran to its end. `false` after a failure means that no comment was judged."
+    value: ${{ steps.lint.outputs.judged || 'false' }}
 
 runs:
   using: composite

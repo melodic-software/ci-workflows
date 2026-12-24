@@ -67,6 +67,9 @@ outputs:
       Without one: `working tree:<path>` or
       `working tree (no config file; shipped defaults)`.
     value: ${{ steps.run.outputs.config-source }}
+  judged:
+    description: "`true` when the check read everything it scans. `false` after a failure means that no code was judged."
+    value: ${{ steps.run.outputs.config-source && 'true' || 'false' }}
 
 runs:
   using: composite

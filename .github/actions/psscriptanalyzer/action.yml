@@ -51,6 +51,11 @@ inputs:
     description: Exact PSScriptAnalyzer version to install and require.
     default: 1.25.0
 
+outputs:
+  judged:
+    description: "`true` when the check started. `false` after a failure means that a setup step failed and no code was judged."
+    value: ${{ steps.analyze-on-base.outcome == 'failure' || steps.analyze.outcome != 'skipped' }}
+
 runs:
   using: composite
   steps:
@@ -78,6 +83,7 @@ runs:
         echo "path=$path" >>"$GITHUB_OUTPUT"
 
     - name: Analyze with the settings from before this change
+      id: analyze-on-base
       if: ${{ steps.base-settings.outputs.path != '' }}
       shell: pwsh
       env:
@@ -101,6 +107,7 @@ runs:
         ref: ${{ inputs.standards-ref }}
 
     - name: Analyze
+      id: analyze
       shell: pwsh
       env:
         PATHS: ${{ inputs.paths }}

@@ -15,8 +15,8 @@ inputs:
 
 outputs:
   judged:
-    description: "`true` when tsc ran to its end. Empty after a failure means that no code was judged."
-    value: ${{ steps.typecheck.outputs.judged }}
+    description: "`true` when tsc ran to its end. `false` after a failure means that no code was judged."
+    value: ${{ steps.typecheck.outputs.judged || 'false' }}
 
 runs:
   using: composite

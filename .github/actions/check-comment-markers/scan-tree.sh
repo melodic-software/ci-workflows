@@ -142,6 +142,7 @@ while IFS= read -r -d '' file && IFS= read -r -d '' lineno && IFS= read -r conte
   done
 done <"$matches"
 
+echo 'judged=true' >>"${GITHUB_OUTPUT:-/dev/null}"
 if [[ "$reported" -eq 0 ]]; then
   echo "comment-hygiene: clean" >&2
   exit 0

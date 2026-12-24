@@ -124,70 +124,64 @@ test("mutation payloads default to a file named after the kind", async () => {
   });
 });
 
-test("checks-outcome-payload omits unset checks and reads a blank optional one as skipped", async () => {
+async function stageOutcomes(steps, computed = {}, env = {}) {
   const { text } = await stage("checks-outcome-payload", {
-    DETECT: "success",
-    TYPOS: "",
-    POLICY_RATCHETS: "",
-    MANAGED_FILES_GUARD: "",
-    ZIZMOR: "failure",
-    BIOME: "success",
-    DOTNET_FORMAT: "",
+    ...env,
+    STEPS: JSON.stringify(steps),
+    COMPUTED_OUTCOMES: Object.entries(computed)
+      .map((entry) => entry.join("="))
+      .join("\n"),
   });
-  assert.equal(
-    text,
-    JSON.stringify({
+  return JSON.parse(text);
+}
+
+test("checks-outcome-payload omits absent checks and reads a blank one as skipped", async () => {
+  assert.deepEqual(
+    await stageOutcomes(
+      { detect: { outcome: "success" }, zizmor: { outcome: "failure" }, trace: { outcome: "x" } },
+      { biome: "success", knip: "" },
+    ),
+    {
       configPath: "automation.json",
       outcomes: {
         "change-detection": "success",
-        typos: "",
-        "policy-ratchets": "",
-        "managed-files-guard": "skipped",
         zizmor: "failure",
         biome: "success",
-        "dotnet-format": "skipped",
+        knip: "skipped",
       },
-    }),
+    },
   );
 });
 
-test("checks-outcome-payload maps every check in a fixed order", async () => {
-  const names =
-    "DETECT CONFIGURATION COMMENT_LINT TYPOS GITLEAKS EDITORCONFIG MARKDOWN SHELLCHECK ACTIONLINT EXEC_BIT MACHINE_SPECIFIC_PATHS EOL_RENORMALIZE COMMENT_HYGIENE LYCHEE_OFFLINE CHECK_JSONSCHEMA MAX_FILE_LINES POLICY_RATCHETS OSV_SCANNER MANAGED_FILES_GUARD ZIZMOR_CONFIG ZIZMOR ACTIONS_LOCK RUNNER_ROLES BIOME RUFF KNIP AST_GREP GOLANGCI TY HADOLINT YAMLLINT TOMBI TSC PYRIGHT SHFMT PSSCRIPTANALYZER DOTNET_FORMAT".split(
-      " ",
-    );
-  const { text } = await stage(
-    "checks-outcome-payload",
-    Object.fromEntries(names.map((name) => [name, `was-${name}`])),
+test("checks-outcome-payload reads the steps, prefers a computed outcome, and names a check that judged no code", async () => {
+  const { outcomes } = await stageOutcomes(
+    {
+      comment_lint: { outcome: "failure", outputs: { judged: "false" } },
+      eol_renormalize: { outcome: "failure", outputs: { judged: "true" } },
+      tsc: { outcome: "skipped", outputs: {} },
+      workflow_policies: { outcome: "failure", outputs: {} },
+    },
+    { "workflow-policies": "skipped" },
   );
-  assert.deepEqual(
-    Object.entries(JSON.parse(text).outcomes),
-    names.map((name) => [
-      name === "DETECT" ? "change-detection" : name.toLowerCase().replaceAll("_", "-"),
-      `was-${name}`,
-    ]),
-  );
+  assert.deepEqual(outcomes, {
+    "comment-lint": "not-judged",
+    "eol-renormalize": "failure",
+    "workflow-policies": "skipped",
+    tsc: "skipped",
+  });
 });
 
-test("checks-outcome-payload tells a failure that judged no code from one that did", async () => {
-  const stageOutcomes = async (env) =>
-    JSON.parse((await stage("checks-outcome-payload", env)).text).outcomes;
-  const stopped = await stageOutcomes({
-    COMMENT_LINT: "failure",
-    COMMENT_LINT_JUDGED: "",
-    TSC: "failure",
-    TSC_JUDGED: "",
-  });
-  assert.equal(stopped["comment-lint"], "not-judged");
-  assert.equal(stopped.tsc, "not-judged");
-  const judged = await stageOutcomes({
-    COMMENT_LINT: "failure",
-    COMMENT_LINT_JUDGED: "true",
-    TSC: "",
-    TSC_JUDGED: "",
-  });
-  assert.equal(judged["comment-lint"], "failure");
-  assert.equal(judged.tsc, "skipped");
+test("an inherited variable named after a check does not replace its outcome", async () => {
+  const { outcomes } = await stageOutcomes(
+    { tsc: { outcome: "failure" }, static_analysis: { outcome: "failure" } },
+    { biome: "failure" },
+    { TSC: "success", BIOME: "success" },
+  );
+  assert.deepEqual(outcomes, { biome: "failure", tsc: "failure" });
+});
+
+test("a computed outcome of an unknown check stops the staging", async () => {
+  await assert.rejects(stageOutcomes({}, { BIOME: "failure" }), /unknown checks.*: BIOME\. Fix: /u);
 });
 
 test("cleanup eval payloads share their fields and add one of their own", async () => {

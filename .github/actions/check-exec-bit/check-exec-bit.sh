@@ -38,17 +38,13 @@ while IFS= read -r -d '' path && IFS= read -r -d '' lineno && IFS= read -r _cont
   [[ "$lineno" != 1 ]] || shebang_paths+=("$path")
 done <"$candidates"
 
-if ((${#shebang_paths[@]} == 0)); then
-  echo "All shebang files are mode 100755 in the index."
-  exit 0
-fi
-
 ls_rc=0
 git -c core.quotePath=false ls-files --stage -z -- "${paths[@]}" >"$stage" 2>"$errfile" || ls_rc=$?
 if [[ "$ls_rc" -ne 0 ]]; then
   refuse_partial_scan 'git ls-files' "$ls_rc" mode
 fi
 
+echo 'judged=true' >>"${GITHUB_OUTPUT:-/dev/null}"
 declare -A mode_by_path=()
 while IFS= read -r -d '' entry; do
   mode_by_path["${entry#*$'\t'}"]="${entry%% *}"

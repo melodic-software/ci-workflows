@@ -1,7 +1,20 @@
 name: Collect Checks Outcome
 description: >-
-  Stage check step outcomes from job environment variables into the JSON payload
-  file consumed by `assess-checks-outcome`.
+  Stage the outcomes of the check steps into the JSON payload file consumed by
+  `assess-checks-outcome`.
+
+inputs:
+  steps:
+    description: >-
+      The caller's `steps` context as JSON. A check has the outcome of the step
+      with its id. A failed step whose `judged` output is `false` counts as a
+      check that judged no code.
+    required: true
+  computed-outcomes:
+    description: >-
+      `check=outcome` lines for the checks whose outcome is not that of the step
+      with their id. A line replaces the outcome of the step.
+    default: ''
 
 runs:
   using: composite
@@ -12,4 +25,7 @@ runs:
 
     - name: Stage check outcomes payload
       shell: bash
+      env:
+        STEPS: ${{ inputs.steps }}
+        COMPUTED_OUTCOMES: ${{ inputs.computed-outcomes }}
       run: node "$GITHUB_ACTION_PATH/../../scripts/stage-workflow-payload.mjs" checks-outcome-payload

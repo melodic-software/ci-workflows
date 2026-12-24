@@ -1,7 +1,3 @@
-/**
- * ast-grep structural pattern adapter for `check-static-analysis`.
- */
-
 import { parseAstGrepJsonFindings } from "#automation-core/checks";
 
 import { runFileScopedRatchet } from "./file-scoped.mjs";
@@ -16,13 +12,6 @@ export const AST_GREP = {
   version: PINNED_AST_GREP_VERSION,
 };
 
-/**
- * Execute `ast-grep scan --config <cfg> --json=compact` over `targets` in `cwd`.
- * @param {string} cwd
- * @param {readonly string[]} targets
- * @param {{ readonly cmd: readonly string[]; readonly configPath: string }} inv
- * @param {NodeJS.ProcessEnv} env
- */
 function runAstGrep(cwd, targets, inv, env) {
   if (targets.length === 0) return [];
   return runScanner({
@@ -38,13 +27,8 @@ function runAstGrep(cwd, targets, inv, env) {
   });
 }
 
-/**
- * Run ast-grep structural check against `ctx.rootDir` using the shared snapshot.
- * @param {Record<string, any>} ctx
- */
 export function checkAstGrep(ctx) {
   const { rootDir, env, mode, maxFindings, snapshot, standardsDir } = ctx;
-  /** @type {{ readonly cmd: readonly string[]; readonly configPath: string } | null} */
   let inv = null;
   return runFileScopedRatchet({
     tool: "ast-grep",

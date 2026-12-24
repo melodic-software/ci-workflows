@@ -24,10 +24,16 @@ inputs:
       ':(exclude)docs/**'). Appended to the scan. Default none.
     default: ''
 
+outputs:
+  judged:
+    description: "`true` when the check read everything it scans. `false` after a failure means that no code was judged."
+    value: ${{ steps.scan.outputs.judged || 'false' }}
+
 runs:
   using: composite
   steps:
     - name: Scan comment hygiene
+      id: scan
       shell: bash
       env:
         PATTERNS_FILE: ${{ inputs.patterns-file }}

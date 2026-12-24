@@ -18,7 +18,19 @@ const JS_FILES = ["cjs", "cts", "js", "jsx", "mjs", "mts", "ts", "tsx"].map(
   (extension) => `src/app.${extension}`,
 );
 const FILES_CHECKED = {
-  biome: ["BIOME_PATTERN", [...JS_FILES, "src/app.css", "package.json", "tsconfig.jsonc"]],
+  biome: [
+    "BIOME_PATTERN",
+    [
+      ...JS_FILES,
+      "src/app.css",
+      "src/app.htm",
+      "src/app.html",
+      "src/App.HTML",
+      "src/App.TS",
+      "package.json",
+      "tsconfig.jsonc",
+    ],
+  ],
   knip: ["JS_TS_PATTERN", JS_FILES],
   "ast-grep": ["AST_GREP_PATTERN", JS_FILES],
   ruff: ["RUFF_PATTERN", ["tool.py", "tool.pyi", "tool.ipynb"]],
@@ -55,7 +67,7 @@ const FILES_CHECKED = {
 const FILES_READ_BY_OTHER_CHECKS = {
   ty: ["requirements.txt", "tool/requirements.txt"],
   golangci: ["go.mod", "tools/go.sum"],
-  "dotnet-format": ["src/App.cs", "src/App.csproj"],
+  "dotnet-format": ["src/App.cs", "src/App.csproj", "NuGet.Config"],
   psscriptanalyzer: ["a.ps1", "lib/a.psm1", "lib/a.PSD1"],
   actionlint: [".github/workflows/x.yml", ".github/actions/x/action.yml"],
   zizmor: [
@@ -64,7 +76,7 @@ const FILES_READ_BY_OTHER_CHECKS = {
     ".github/dependabot.yml",
     "nested/.github/workflows/x.yml",
   ],
-  markdown: ["README.md", "docs/a.markdown"],
+  markdown: ["README.md", "README.MD", "docs/a.markdown"],
 };
 
 const WHOLE_TREE_CHECKS = [

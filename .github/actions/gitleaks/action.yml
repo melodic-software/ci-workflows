@@ -45,6 +45,11 @@ inputs:
       two branches is not scanned.
     default: '{}'
 
+outputs:
+  judged:
+    description: "`true` when the check started. `false` after a failure means that a setup step failed and no code was judged."
+    value: ${{ steps.scan.outcome != 'skipped' }}
+
 runs:
   using: composite
   steps:
@@ -95,6 +100,7 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
     - name: Scan for secrets
+      id: scan
       if: ${{ inputs.install-only != 'true' }}
       shell: bash
       env:

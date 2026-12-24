@@ -46,4 +46,12 @@ const evaluate = (expression, contexts) => {
 const evaluateTemplate = (template, contexts) =>
   template.replace(/\$\{\{[\s\S]*?\}\}/gu, (expression) => str(evaluate(expression, contexts)));
 
-module.exports = { evaluate, evaluateTemplate };
+const readAssignments = (lines) =>
+  Object.fromEntries(
+    lines.split("\n").map((line) => {
+      const separator = line.indexOf("=");
+      return [line.slice(0, separator), line.slice(separator + 1)];
+    }),
+  );
+
+module.exports = { evaluate, evaluateTemplate, readAssignments };

@@ -122,7 +122,7 @@ yamllint:
   .github/static-analysis-ratchets.json
 hadolint:
   **/Dockerfile*
-  **/*.[Dd]ockerfile
+  **/*.dockerfile
   automation.json
   .github/automation.json
   .github/workflows/*pr-*-checks.yml
@@ -134,8 +134,8 @@ tombi:
   .github/workflows/*pr-*-checks.yml
   .github/static-analysis-ratchets.json
 psscriptanalyzer:
-  **/*.[Pp][Ss]1
-  **/*.[Pp][Ss][DdMm]1
+  **/*.ps1
+  **/*.ps[dm]1
   automation.json
   .github/automation.json
   .github/workflows/*pr-*-checks.yml
@@ -154,8 +154,6 @@ dotnet-format:
   **/.editorconfig
   **/global.json
   **/nuget.config
-  **/NuGet.config
-  **/NuGet.Config
   **/packages.lock.json
   eng/dotnet-analysis/**
   automation.json

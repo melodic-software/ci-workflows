@@ -18,10 +18,16 @@ inputs:
       ':(exclude)docs/**'). Appended to the scan. Default none.
     default: ''
 
+outputs:
+  judged:
+    description: "`true` when the check read everything it scans. `false` after a failure means that no code was judged."
+    value: ${{ steps.scan.outputs.judged || 'false' }}
+
 runs:
   using: composite
   steps:
     - name: Verify no machine-specific absolute paths
+      id: scan
       shell: bash
       env:
         EXTENSIONS: ${{ inputs.extensions }}

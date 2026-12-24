@@ -132,7 +132,7 @@ export function runBiome({ rootDir, standardsDir, args, env = process.env }: Bio
     );
   }
   if (files.length === 0) return 0;
-  return withLayeredConfig(rootDir, invocation, (configPath) => {
+  return withLayeredConfig(rootDir, invocation, (configPath: string) => {
     const [command = "", ...commandArgs] = invocation.cmd;
     const startBiome = (ownArgs: readonly string[], stdio: StdioOptions) => {
       const run = spawnSync(

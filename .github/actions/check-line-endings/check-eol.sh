@@ -36,6 +36,7 @@ while IFS= read -r -d '' entry; do
   [[ "$attr" == text* ]] || continue
   drifted+=("$file (index=$i_eol, expected=lf)")
 done <"$listing"
+echo 'judged=true' >>"${GITHUB_OUTPUT:-/dev/null}"
 
 if [[ "${#drifted[@]}" -eq 0 ]]; then
   echo "Index EOL clean — no stale blobs."

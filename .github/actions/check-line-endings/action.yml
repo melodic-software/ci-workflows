@@ -12,10 +12,16 @@ inputs:
       Pathspec to inspect, space-separated. Default '.' = whole repo.
     default: '.'
 
+outputs:
+  judged:
+    description: "`true` when the check read everything it scans. `false` after a failure means that no code was judged."
+    value: ${{ steps.scan.outputs.judged || 'false' }}
+
 runs:
   using: composite
   steps:
     - name: Detect index-level EOL drift
+      id: scan
       shell: bash
       env:
         PATHS: ${{ inputs.paths }}

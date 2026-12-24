@@ -50,6 +50,11 @@ inputs:
       version in this repository's own .node-version.
     default: ''
 
+outputs:
+  judged:
+    description: "`true` when the check started. `false` after a failure means that a setup step failed and no code was judged."
+    value: ${{ steps.lint.outcome != 'skipped' }}
+
 runs:
   using: composite
   steps:
@@ -59,6 +64,7 @@ runs:
         node-version: ${{ inputs.node-version }}
 
     - name: Lint markdown
+      id: lint
       shell: bash
       env:
         GLOBS: ${{ inputs.globs }}
