@@ -73,7 +73,9 @@ init_repo "$bad"
 printf '#!/usr/bin/env bash\necho bad\n' >"$bad/tool.sh"
 commit_all "$bad"
 run_case '100644 shebang fails' 1 "$bad"
-expect_contains 'exact error annotation' '::error file=tool.sh::tool.sh has a shebang but git index mode is 100644; run: git update-index --chmod=+x -- "tool.sh"'
+expect_contains 'exact error annotation' '::error file=tool.sh::tool.sh has a shebang but git index mode is 100644; run: git update-index --chmod=+x -- "tool.sh" and commit the new mode. If nothing runs this file directly, delete the shebang instead. Not a fix: turning off checks.runChecks.execBit or narrowing the paths input.'
+git -C "$bad" update-index --chmod=+x -- tool.sh
+run_case 'the stated command clears the finding' 0 "$bad"
 
 docs="$temporary_directory/docs"
 init_repo "$docs"
@@ -159,7 +161,7 @@ chmod +x "$shims/git"
 for scan in 'grep candidate' 'ls-files mode'; do
   command="${scan% *}"
   FAILING_COMMAND="$command" PATH="$shims:$PATH" run_case "a failed git $command refuses the tree" 1 "$good"
-  expect_contains "the git $command failure and its stderr are shown" "::error::git $command failed (exit 128) — refusing to pass the exec-bit gate without a full ${scan#* } scan.
+  expect_contains "the git $command failure and its stderr are shown" "::error::git $command failed (exit 128) — refusing to pass the exec-bit gate without a full ${scan#* } scan. Fix: correct the git error shown below, then run the check again. Not a fix: turning off checks.runChecks.execBit or narrowing the paths input.
 ::group::git $command stderr
 simulated failure
 ::endgroup::"
