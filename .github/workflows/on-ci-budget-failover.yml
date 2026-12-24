@@ -4,12 +4,17 @@ on:
   workflow_dispatch:
     inputs:
       dry-run:
-        description: Evaluate transitions without mutating organization runner role variables.
+        description: Evaluate transitions without mutating runner role variables.
         type: boolean
         required: false
         default: true
       simulated-spend:
-        description: Optional simulated private Actions spend in USD for dry-run drills.
+        description: Optional simulated private Actions spend in USD for drills.
+        type: string
+        required: false
+        default: ''
+      simulated-overflow-spend:
+        description: Optional simulated overflow provider spend in USD for drills.
         type: string
         required: false
         default: ''
@@ -23,11 +28,71 @@ on:
         type: string
         required: false
         default: ''
+      target-repo:
+        description: Optional repository name for isolated canary drills using repository variables.
+        type: string
+        required: false
+        default: ''
+      cleanup-canary:
+        description: Delete the four canary repository variables on target-repo.
+        type: boolean
+        required: false
+        default: false
+  workflow_call:
+    inputs:
+      dry-run:
+        description: Evaluate transitions without mutating runner role variables (melodic-software/github-iac is the single designated org-scope caller).
+        type: boolean
+        required: false
+        default: true
+      simulated-spend:
+        description: Optional simulated private Actions spend in USD for drills.
+        type: string
+        required: false
+        default: ''
+      simulated-overflow-spend:
+        description: Optional simulated overflow provider spend in USD for drills.
+        type: string
+        required: false
+        default: ''
+      target-tier:
+        description: Optional manual tier override or rollback target ID.
+        type: string
+        required: false
+        default: ''
+      override-reason:
+        description: Optional operator reason recorded for a manual tier override.
+        type: string
+        required: false
+        default: ''
+      target-repo:
+        description: Optional repository name for isolated canary drills using repository variables (omit only from designated org-scope caller melodic-software/github-iac).
+        type: string
+        required: false
+        default: ''
+      cleanup-canary:
+        description: Delete the four canary repository variables on target-repo.
+        type: boolean
+        required: false
+        default: false
+    secrets:
+      CI_BUDGET_FAILOVER_TOKEN:
+        description: Organization-scoped GitHub token for runner role variable updates and repository reads (org-scope writes restricted to melodic-software/github-iac).
+        required: false
+      CI_BUDGET_BILLING_TOKEN:
+        description: Optional enterprise- or org-scoped GitHub token for Actions billing usage reads.
+        required: false
+      UBICLOUD_API_TOKEN:
+        description: Optional Ubicloud API token for Layer 2 current invoice metering.
+        required: false
+      UBICLOUD_PROJECT_ID:
+        description: Optional Ubicloud project identifier for Layer 2 current invoice metering (stored as secret for log masking).
+        required: false
 
 permissions: {}
 
 concurrency:
-  group: on-ci-budget-failover
+  group: reconcile-ci-budget-failover-${{ inputs.target-repo || 'org' }}
   cancel-in-progress: false
 
 jobs:
@@ -42,11 +107,17 @@ jobs:
       - name: Reconcile CI budget failover
         uses: $/.github/actions/reconcile-ci-budget-failover
         env:
+          ENTERPRISE_SLUG: ${{ vars.CI_BUDGET_ENTERPRISE_SLUG }}
+          SIMULATED_SPEND: ${{ inputs.simulated-spend }}
+          SIMULATED_OVERFLOW_SPEND: ${{ inputs.simulated-overflow-spend }}
           OVERRIDE_REASON: ${{ inputs.override-reason }}
+          TARGET_REPO: ${{ inputs.target-repo }}
+          CLEANUP_CANARY: ${{ inputs.cleanup-canary && 'true' || 'false' }}
+          OVERFLOW_METER_PROJECT_ID: ${{ secrets.UBICLOUD_PROJECT_ID }}
         with:
           dry-run: ${{ inputs.dry-run && 'true' || 'false' }}
-          simulated-spend: ${{ inputs.simulated-spend }}
           target-tier: ${{ inputs.target-tier }}
-          enterprise: ${{ vars.CI_BUDGET_ENTERPRISE_SLUG }}
           organization: ${{ github.repository_owner }}
           token: ${{ secrets.CI_BUDGET_FAILOVER_TOKEN }}
+          billing-token: ${{ secrets.CI_BUDGET_BILLING_TOKEN }}
+          overflow-meter-token: ${{ secrets.UBICLOUD_API_TOKEN }}

@@ -4,7 +4,12 @@ import path from "node:path";
 import { isPlainObject } from "#automation-core/types";
 
 import {
+  type CappedOverflowTier,
   type FailoverPolicy,
+  OVERFLOW_METER_ADAPTERS,
+  OVERFLOW_TRUST_BOUNDARIES,
+  type OverflowMeterAdapter,
+  type OverflowTrustBoundary,
   type PauseTier,
   POLICY_SCHEMA_VERSION,
   PROTECTED_HOSTED_ROLE_PREFIX,
@@ -23,6 +28,10 @@ const TIER_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 const DEFAULT_POLICY_FILENAME = "runner-tiers.json";
 const SPILLOVER_ROLE_SET = new Set<string>(SPILLOVER_ROLE_VARIABLES);
 const PROTECTED_ROLE_SET = new Set<string>(PROTECTED_HOSTED_ROLE_VARIABLES);
+const OVERFLOW_TRUST_BOUNDARY_SET = new Set<string>(OVERFLOW_TRUST_BOUNDARIES);
+const OVERFLOW_METER_ADAPTER_SET = new Set<string>(OVERFLOW_METER_ADAPTERS);
+
+export const MAX_OVERFLOW_BUDGET_CAP_USD = 100;
 
 export class PolicyValidationError extends Error {
   constructor(message: string) {
@@ -139,13 +148,21 @@ function validateRoleTargets(rawTargets: unknown, context: string): SpilloverRol
   });
 }
 
-function validatePrimaryTier(
-  raw: Record<string, unknown>,
-  id: string,
-  displayName: string,
-  roleTargets: SpilloverRoleTargets,
-  context: string,
-): PrimaryBudgetTier {
+interface TierValidationBase {
+  readonly raw: Record<string, unknown>;
+  readonly id: string;
+  readonly displayName: string;
+  readonly roleTargets: SpilloverRoleTargets;
+  readonly context: string;
+}
+
+function validatePrimaryTier({
+  raw,
+  id,
+  displayName,
+  roleTargets,
+  context,
+}: TierValidationBase): PrimaryBudgetTier {
   const monthlyBudgetUsd = readPositiveNumber(raw, "monthlyBudgetUsd", context);
   const tripPercent = readPositiveNumber(raw, "tripPercent", context);
   const hardAlertPercent = readPositiveNumber(raw, "hardAlertPercent", context);
@@ -169,6 +186,55 @@ function validatePrimaryTier(
     tripPercent,
     hardAlertPercent,
     protectedReservePercent,
+    roleTargets,
+  });
+}
+
+function validateCappedOverflowTier({
+  raw,
+  id,
+  displayName,
+  roleTargets,
+  context,
+}: TierValidationBase): CappedOverflowTier {
+  const meterAdapter = readNonEmptyString(raw, "meterAdapter", context);
+  if (!OVERFLOW_METER_ADAPTER_SET.has(meterAdapter)) {
+    throw new PolicyValidationError(
+      `${context}.meterAdapter '${meterAdapter}' must be one of [${OVERFLOW_METER_ADAPTERS.join(", ")}]`,
+    );
+  }
+  const monthlyBudgetCapUsd = readPositiveNumber(raw, "monthlyBudgetCapUsd", context);
+  if (monthlyBudgetCapUsd > MAX_OVERFLOW_BUDGET_CAP_USD) {
+    throw new PolicyValidationError(
+      `${context}.monthlyBudgetCapUsd must not exceed ${MAX_OVERFLOW_BUDGET_CAP_USD}`,
+    );
+  }
+  const tripUsd = readPositiveNumber(raw, "tripUsd", context);
+  if (tripUsd >= monthlyBudgetCapUsd) {
+    throw new PolicyValidationError(
+      `${context}.tripUsd must be strictly less than monthlyBudgetCapUsd`,
+    );
+  }
+  if (typeof raw.providerHardCutoffRequired !== "boolean" || !raw.providerHardCutoffRequired) {
+    throw new PolicyValidationError(
+      `${context}.providerHardCutoffRequired must be true (uncapped pay-as-you-go tiers are forbidden)`,
+    );
+  }
+  const trustBoundary = readNonEmptyString(raw, "trustBoundary", context);
+  if (!OVERFLOW_TRUST_BOUNDARY_SET.has(trustBoundary)) {
+    throw new PolicyValidationError(
+      `${context}.trustBoundary '${trustBoundary}' must be one of [${OVERFLOW_TRUST_BOUNDARIES.join(", ")}]`,
+    );
+  }
+  return Object.freeze({
+    id,
+    displayName,
+    kind: TIER_KINDS.CAPPED_OVERFLOW,
+    meterAdapter: meterAdapter as OverflowMeterAdapter,
+    monthlyBudgetCapUsd,
+    tripUsd,
+    providerHardCutoffRequired: true,
+    trustBoundary: trustBoundary as OverflowTrustBoundary,
     roleTargets,
   });
 }
@@ -198,10 +264,19 @@ function validateTier(rawTier: unknown, index: number): RunnerTier {
   const displayName = readNonEmptyString(rawTier, "displayName", context);
   const roleTargets = validateRoleTargets(rawTier.roleTargets, context);
   const kind = readNonEmptyString(rawTier, "kind", context);
+  const base: TierValidationBase = {
+    raw: rawTier,
+    id,
+    displayName,
+    roleTargets,
+    context,
+  };
 
   switch (kind) {
     case TIER_KINDS.PRIMARY_BUDGET:
-      return validatePrimaryTier(rawTier, id, displayName, roleTargets, context);
+      return validatePrimaryTier(base);
+    case TIER_KINDS.CAPPED_OVERFLOW:
+      return validateCappedOverflowTier(base);
     case TIER_KINDS.PAUSE:
       return validatePauseTier(id, displayName, roleTargets);
     default:
@@ -283,6 +358,10 @@ export function validateFailoverPolicy(rawPolicy: unknown): FailoverPolicy {
   const finalTier = tiers.at(-1);
   if (finalTier === undefined || finalTier.kind !== TIER_KINDS.PAUSE) {
     throw new PolicyValidationError(`final tier must be kind '${TIER_KINDS.PAUSE}'`);
+  }
+  const overflowTierCount = tiers.filter((tier) => tier.kind === TIER_KINDS.CAPPED_OVERFLOW).length;
+  if (overflowTierCount > 1) {
+    throw new PolicyValidationError("tiers must declare at most 1 capped-overflow tier");
   }
 
   return Object.freeze({

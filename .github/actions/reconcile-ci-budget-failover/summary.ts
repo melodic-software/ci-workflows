@@ -10,6 +10,8 @@ export interface SummaryContext {
   readonly dryRun: boolean;
   readonly appliedPatchCount: number;
   readonly dispatchedRequeueCount: number;
+  readonly targetScope?: string | undefined;
+  readonly cleanedCanaryVariables?: readonly string[] | undefined;
 }
 
 function formatOptionalCurrency(value: number | null): string {
@@ -20,23 +22,11 @@ function formatOptionalPercent(value: number | null): string {
   return value === null ? "unavailable" : `${value.toFixed(2)}%`;
 }
 
-export function renderFailoverStepSummary(context: SummaryContext): string {
-  const { decision, requeuePlan, dryRun } = context;
-  const modeLabel = dryRun ? "dry-run (no writes)" : "live";
-  const lines: string[] = [
-    "### CI Budget Failover Evaluation",
-    "",
-    `- **Mode**: \`${modeLabel}\``,
-    `- **Transition**: \`${decision.previousTierId}\` -> \`${decision.nextTierId}\` (${decision.nextTierDisplayName})`,
-    `- **Reason**: \`${decision.reason}\``,
-    `- **Private Spend**: ${formatOptionalCurrency(decision.metrics.privateSpendUsd)} (${formatOptionalPercent(decision.metrics.utilizationPercent)})`,
-    `- **Projected 30-Day Spend**: ${formatOptionalCurrency(decision.metrics.projected30DaySpendUsd)}`,
-    `- **Protected Deploy Reserve**: $${decision.metrics.protectedReserveUsd.toFixed(2)}`,
-    `- **Protected Hosted Roles Untouched**: ${PROTECTED_HOSTED_ROLE_VARIABLES.map((name) => `\`${name}\``).join(", ")}`,
-    `- **Spillover Patches**: ${decision.patches.length} planned (${context.appliedPatchCount} applied)`,
-    `- **Fresh-Event Requeues**: ${requeuePlan.dispatches.length} planned (${context.dispatchedRequeueCount} dispatched)`,
-  ];
-
+function appendDetailSections(
+  lines: string[],
+  decision: FailoverDecision,
+  requeuePlan: RequeuePlan,
+): void {
   if (decision.patches.length > 0) {
     lines.push("", "#### Planned Spillover Variable Patches", "");
     lines.push("| Variable | Previous | Next |");
@@ -63,7 +53,44 @@ export function renderFailoverStepSummary(context: SummaryContext): string {
       );
     }
   }
+}
 
+export function renderFailoverStepSummary(context: SummaryContext): string {
+  const { decision, requeuePlan, dryRun } = context;
+  const modeLabel = dryRun ? "dry-run (no writes)" : "live";
+  const lines: string[] = ["### CI Budget Failover Evaluation", "", `- **Mode**: \`${modeLabel}\``];
+
+  if (context.targetScope !== undefined) {
+    lines.push(`- **Target Scope**: \`${context.targetScope}\``);
+  }
+
+  lines.push(
+    `- **Transition**: \`${decision.previousTierId}\` -> \`${decision.nextTierId}\` (${decision.nextTierDisplayName})`,
+    `- **Reason**: \`${decision.reason}\``,
+    `- **Private Spend**: ${formatOptionalCurrency(decision.metrics.privateSpendUsd)} (${formatOptionalPercent(decision.metrics.utilizationPercent)})`,
+    `- **Projected 30-Day Spend**: ${formatOptionalCurrency(decision.metrics.projected30DaySpendUsd)}`,
+    `- **Protected Deploy Reserve**: $${decision.metrics.protectedReserveUsd.toFixed(2)}`,
+  );
+
+  if (decision.metrics.overflowSpendUsd !== null) {
+    lines.push(`- **Overflow Spend**: $${decision.metrics.overflowSpendUsd.toFixed(2)}`);
+  }
+
+  lines.push(
+    `- **Protected Hosted Roles Untouched**: ${PROTECTED_HOSTED_ROLE_VARIABLES.map((name) => `\`${name}\``).join(", ")}`,
+    `- **Spillover Patches**: ${decision.patches.length} planned (${context.appliedPatchCount} applied)`,
+    `- **Fresh-Event Requeues**: ${requeuePlan.dispatches.length} planned (${context.dispatchedRequeueCount} dispatched)`,
+  );
+
+  if (context.cleanedCanaryVariables !== undefined) {
+    const cleanedLabel =
+      context.cleanedCanaryVariables.length > 0
+        ? context.cleanedCanaryVariables.map((name) => `\`${name}\``).join(", ")
+        : "none";
+    lines.push(`- **Cleaned Canary Variables**: ${cleanedLabel}`);
+  }
+
+  appendDetailSections(lines, decision, requeuePlan);
   lines.push("");
   return lines.join("\n");
 }
@@ -81,6 +108,10 @@ export function serializeGitHubOutputs(context: SummaryContext): string {
     requeuePlan,
     appliedPatchCount: context.appliedPatchCount,
     dispatchedRequeueCount: context.dispatchedRequeueCount,
+    ...(context.targetScope === undefined ? {} : { targetScope: context.targetScope }),
+    ...(context.cleanedCanaryVariables === undefined
+      ? {}
+      : { cleanedCanaryVariables: context.cleanedCanaryVariables }),
   });
 
   return [
@@ -92,6 +123,7 @@ export function serializeGitHubOutputs(context: SummaryContext): string {
     formatOutputLine("private-spend-usd", String(decision.metrics.privateSpendUsd ?? "")),
     formatOutputLine("utilization-percent", String(decision.metrics.utilizationPercent ?? "")),
     formatOutputLine("projected-30d-usd", String(decision.metrics.projected30DaySpendUsd ?? "")),
+    formatOutputLine("overflow-spend-usd", String(decision.metrics.overflowSpendUsd ?? "")),
     formatOutputLine("patch-count", String(decision.patches.length)),
     formatOutputLine("alert-count", String(decision.alerts.length)),
     formatOutputLine("requeue-count", String(requeuePlan.dispatches.length)),

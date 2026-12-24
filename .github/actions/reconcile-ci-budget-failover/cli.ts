@@ -3,43 +3,86 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+import { type ActionOptionSpec, mergeActionOptions } from "#scripts/merge-action-options";
+
 import workflowCommands from "../../scripts/workflow-commands.cjs";
+import { buildSimulatedBillingSummary, roundCurrency } from "./billing.ts";
+import { GitHubWorkflowDispatcher, type WorkflowDispatcher } from "./github-client.ts";
 import {
-  aggregatePrivateActionsBilling,
-  buildSimulatedBillingSummary,
-  UnresolvedRepositoryVisibilityError,
-} from "./billing.ts";
-import { createGitHubBudgetClient, type GitHubBudgetClient } from "./github-client.ts";
-import { getPrimaryTier, loadFailoverPolicy } from "./policy.ts";
+  GitHubBillingMeter,
+  type OverflowBudgetMeter,
+  type PrimaryBudgetMeter,
+  UbicloudInvoiceMeter,
+} from "./meters.ts";
+import { findTierById, getPrimaryTier, loadFailoverPolicy } from "./policy.ts";
 import { planFreshEventRequeues } from "./requeue.ts";
-import { evaluateFailoverTransition } from "./state-machine.ts";
+import { evaluateFailoverTransition, isFromEarlierUtcMonth } from "./state-machine.ts";
 import { renderFailoverStepSummary, serializeGitHubOutputs } from "./summary.ts";
-import type {
-  BillingSnapshot,
-  CasualtyRunCandidate,
-  FailoverDecision,
-  FailoverPolicy,
-  ManualOverrideRequest,
-  RequeuePlan,
-  SpilloverRoleVariable,
+import {
+  type BillingSnapshot,
+  type CappedOverflowTier,
+  type CasualtyRunCandidate,
+  type FailoverDecision,
+  type FailoverPolicy,
+  type ManualOverrideRequest,
+  type OverflowBillingSnapshot,
+  type RequeuePlan,
+  type SpilloverRoleVariable,
+  TIER_KINDS,
+  TRANSITION_REASONS,
 } from "./types.ts";
+import {
+  OrgVariableStore,
+  parseTargetRepository,
+  RepoVariableStore,
+  type VariableStore,
+} from "./variable-store.ts";
+
+const OPTION_SPECS: readonly ActionOptionSpec[] = [
+  { key: "dry-run", envVar: "DRY_RUN", defaultValue: "true" },
+  { key: "simulated-spend", envVar: "SIMULATED_SPEND" },
+  { key: "simulated-overflow-spend", envVar: "SIMULATED_OVERFLOW_SPEND" },
+  { key: "target-tier", envVar: "TARGET_TIER" },
+  { key: "override-reason", envVar: "OVERRIDE_REASON" },
+  { key: "enterprise", envVar: "ENTERPRISE_SLUG" },
+  { key: "organization", envVar: "ORGANIZATION_NAME" },
+  { key: "target-repo", envVar: "TARGET_REPO" },
+  { key: "cleanup-canary", envVar: "CLEANUP_CANARY", defaultValue: "false" },
+  { key: "overflow-meter-project-id", envVar: "OVERFLOW_METER_PROJECT_ID" },
+];
+
+const FORBIDDEN_OPTION_KEYS = ["token", "billing-token", "overflow-meter-token"] as const;
 
 export interface CliRunOptions {
   readonly dryRun: boolean;
   readonly policyPath?: string | undefined;
   readonly simulatedSpendUsd?: number | undefined;
+  readonly simulatedOverflowSpendUsd?: number | undefined;
   readonly targetTierId?: string | undefined;
   readonly overrideReason?: string | undefined;
   readonly enterprise?: string | undefined;
   readonly organization?: string | undefined;
+  readonly targetRepo?: string | undefined;
+  readonly cleanupCanary: boolean;
   readonly token?: string | undefined;
+  readonly billingToken?: string | undefined;
+  readonly overflowMeterToken?: string | undefined;
+  readonly overflowMeterProjectId?: string | undefined;
   readonly apiBaseUrl?: string | undefined;
+  readonly overflowApiBaseUrl?: string | undefined;
   readonly currentTierId?: string | undefined;
   readonly currentRoleValues: Partial<Record<SpilloverRoleVariable, string>>;
   readonly requeueCandidates: readonly CasualtyRunCandidate[];
   readonly priorRequeueCounts: Readonly<Record<string, number>>;
   readonly repositoryVisibilityByName?: Readonly<Record<string, string>> | undefined;
   readonly utcNow: Date;
+}
+
+export interface CliDependencies {
+  readonly variableStore?: VariableStore | undefined;
+  readonly primaryMeter?: PrimaryBudgetMeter | undefined;
+  readonly overflowMeter?: OverflowBudgetMeter | undefined;
+  readonly workflowDispatcher?: WorkflowDispatcher | undefined;
 }
 
 export interface CliExecutionResult {
@@ -49,6 +92,7 @@ export interface CliExecutionResult {
   readonly requeuePlan: RequeuePlan;
   readonly appliedPatchCount: number;
   readonly dispatchedRequeueCount: number;
+  readonly cleanedCanaryVariables?: readonly string[] | undefined;
   readonly summaryMarkdown: string;
   readonly outputsText: string;
 }
@@ -107,43 +151,63 @@ function trimOptional(raw: string | undefined): string | undefined {
 }
 
 export function parseCliOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): CliRunOptions {
-  const dryRun = parseBooleanFlag(env.DRY_RUN, true);
-  const policyPath = trimOptional(env.POLICY_PATH);
-  const simulatedSpendUsd = parseOptionalNumber(env.SIMULATED_SPEND);
-  const targetTierId = trimOptional(env.TARGET_TIER);
-  const overrideReason = trimOptional(env.OVERRIDE_REASON);
-  const enterprise = trimOptional(env.ENTERPRISE_SLUG);
-  const organization = trimOptional(env.ORGANIZATION_NAME);
-  const token = trimOptional(env.FAILOVER_TOKEN ?? env.GITHUB_TOKEN);
-  const apiBaseUrl = trimOptional(env.GITHUB_API_URL);
-  const currentTierId = trimOptional(env.CURRENT_TIER_ID);
+  const merged = mergeActionOptions({
+    env,
+    specs: OPTION_SPECS,
+    forbiddenKeys: FORBIDDEN_OPTION_KEYS,
+  });
+
+  const dryRun = parseBooleanFlag(merged.DRY_RUN, true);
+  const policyPath = trimOptional(merged.POLICY_PATH);
+  const simulatedSpendUsd = parseOptionalNumber(merged.SIMULATED_SPEND);
+  const simulatedOverflowSpendUsd = parseOptionalNumber(merged.SIMULATED_OVERFLOW_SPEND);
+  const targetTierId = trimOptional(merged.TARGET_TIER);
+  const overrideReason = trimOptional(merged.OVERRIDE_REASON);
+  const enterprise = trimOptional(merged.ENTERPRISE_SLUG);
+  const organization = trimOptional(merged.ORGANIZATION_NAME);
+  const targetRepo = trimOptional(merged.TARGET_REPO);
+  const cleanupCanary = parseBooleanFlag(merged.CLEANUP_CANARY, false);
+  const token = trimOptional(env.FAILOVER_TOKEN) ?? trimOptional(env.GITHUB_TOKEN);
+  const billingToken = trimOptional(env.BILLING_TOKEN) ?? token;
+  const overflowMeterToken = trimOptional(env.OVERFLOW_METER_TOKEN);
+  const overflowMeterProjectId = trimOptional(merged.OVERFLOW_METER_PROJECT_ID);
+  const apiBaseUrl = trimOptional(merged.GITHUB_API_URL);
+  const overflowApiBaseUrl = trimOptional(merged.OVERFLOW_API_URL);
+  const currentTierId = trimOptional(merged.CURRENT_TIER_ID);
   const currentRoleValues = parseOptionalJson<Partial<Record<SpilloverRoleVariable, string>>>(
-    env.CURRENT_ROLE_VALUES_JSON,
+    merged.CURRENT_ROLE_VALUES_JSON,
     {},
   );
   const requeueCandidates = parseOptionalJson<CasualtyRunCandidate[]>(
-    env.REQUEUE_CANDIDATES_JSON,
+    merged.REQUEUE_CANDIDATES_JSON,
     [],
   );
   const priorRequeueCounts = parseOptionalJson<Record<string, number>>(
-    env.PRIOR_REQUEUE_COUNTS_JSON,
+    merged.PRIOR_REQUEUE_COUNTS_JSON,
     {},
   );
-  const repositoryVisibilityByName = env.REPO_VISIBILITY_JSON
-    ? parseOptionalJson<Record<string, string>>(env.REPO_VISIBILITY_JSON, {})
+  const repositoryVisibilityByName = merged.REPO_VISIBILITY_JSON
+    ? parseOptionalJson<Record<string, string>>(merged.REPO_VISIBILITY_JSON, {})
     : undefined;
-  const utcNow = parseUtcDate(env.UTC_NOW);
+  const utcNow = parseUtcDate(merged.UTC_NOW);
 
   return {
     dryRun,
     policyPath,
     simulatedSpendUsd,
+    simulatedOverflowSpendUsd,
     targetTierId,
     overrideReason,
     enterprise,
     organization,
+    targetRepo,
+    cleanupCanary,
     token,
+    billingToken,
+    overflowMeterToken,
+    overflowMeterProjectId,
     apiBaseUrl,
+    overflowApiBaseUrl,
     currentTierId,
     currentRoleValues,
     requeueCandidates,
@@ -153,70 +217,73 @@ export function parseCliOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): Cl
   };
 }
 
-async function resolveVisibilityLookup(
+function resolveVariableStore(
   options: CliRunOptions,
-  client: GitHubBudgetClient,
-): Promise<Readonly<Record<string, string>> | undefined> {
-  if (options.repositoryVisibilityByName !== undefined) {
-    return options.repositoryVisibilityByName;
+  deps?: CliDependencies,
+): VariableStore | undefined {
+  if (deps?.variableStore !== undefined) {
+    return deps.variableStore;
   }
-  if (options.organization === undefined) {
+  if (options.token === undefined) {
     return undefined;
   }
-  return client.listOrgRepositoryVisibility(options.organization);
-}
-
-function classifyBillingFetchError(error: unknown): {
-  readonly errorCode: string;
-  readonly errorMessage: string;
-} {
-  if (error instanceof UnresolvedRepositoryVisibilityError) {
-    return {
-      errorCode: "unknown-repository-visibility",
-      errorMessage: error.message,
-    };
+  const config = { token: options.token, apiBaseUrl: options.apiBaseUrl };
+  if (options.targetRepo !== undefined) {
+    const { owner, repo } = parseTargetRepository(options.organization, options.targetRepo);
+    return new RepoVariableStore(owner, repo, config);
   }
-  const status =
-    typeof (error as { status?: unknown })?.status === "number"
-      ? `http-${String((error as { status: number }).status)}`
-      : "billing-fetch-error";
-  const message = error instanceof Error ? error.message : String(error);
-  return { errorCode: status, errorMessage: message };
+  if (options.organization !== undefined) {
+    return new OrgVariableStore(options.organization, config);
+  }
+  return undefined;
 }
 
-async function resolveBillingSnapshot(
+function resolvePrimaryMeter(options: CliRunOptions, deps?: CliDependencies): PrimaryBudgetMeter {
+  if (deps?.primaryMeter !== undefined) {
+    return deps.primaryMeter;
+  }
+  return new GitHubBillingMeter({
+    token: options.token,
+    billingToken: options.billingToken,
+    enterprise: options.enterprise,
+    organization: options.organization,
+    apiBaseUrl: options.apiBaseUrl,
+    repositoryVisibilityByName: options.repositoryVisibilityByName,
+  });
+}
+
+function resolveOverflowMeterForAdapter(
+  adapter: CappedOverflowTier["meterAdapter"],
   options: CliRunOptions,
-  policy: FailoverPolicy,
-  client: GitHubBudgetClient | undefined,
-): Promise<BillingSnapshot> {
-  if (options.simulatedSpendUsd !== undefined) {
-    return {
-      ok: true,
-      summary: buildSimulatedBillingSummary(options.simulatedSpendUsd, policy, options.utcNow),
-    };
+  deps?: CliDependencies,
+): OverflowBudgetMeter | undefined {
+  if (adapter === "none") {
+    return undefined;
   }
+  if (deps?.overflowMeter !== undefined) {
+    return deps.overflowMeter;
+  }
+  return new UbicloudInvoiceMeter({
+    token: options.overflowMeterToken,
+    projectId: options.overflowMeterProjectId,
+    apiBaseUrl: options.overflowApiBaseUrl,
+  });
+}
 
-  if (client === undefined || options.enterprise === undefined) {
-    return {
-      ok: false,
-      errorCode: "missing-billing-credentials",
-      errorMessage: "Enterprise slug and billing token are required when simulated-spend is unset.",
-    };
+function resolveWorkflowDispatcher(
+  options: CliRunOptions,
+  deps?: CliDependencies,
+): WorkflowDispatcher | undefined {
+  if (deps?.workflowDispatcher !== undefined) {
+    return deps.workflowDispatcher;
   }
-
-  try {
-    const payload = await client.fetchEnterpriseActionsUsage(options.enterprise, options.utcNow);
-    const repositoryVisibilityByName = await resolveVisibilityLookup(options, client);
-    const summary = aggregatePrivateActionsBilling(payload, {
-      policy,
-      utcNow: options.utcNow,
-      repositoryVisibilityByName,
-    });
-    return { ok: true, summary };
-  } catch (error) {
-    const classified = classifyBillingFetchError(error);
-    return { ok: false, ...classified };
+  if (options.token === undefined) {
+    return undefined;
   }
+  return new GitHubWorkflowDispatcher({
+    token: options.token,
+    apiBaseUrl: options.apiBaseUrl,
+  });
 }
 
 type RunnerStateResolution =
@@ -234,40 +301,23 @@ type RunnerStateResolution =
       readonly errorMessage: string;
     };
 
-function resolveBudgetClient(
-  options: CliRunOptions,
-  clientOverride?: GitHubBudgetClient,
-): GitHubBudgetClient | undefined {
-  if (clientOverride !== undefined) {
-    return clientOverride;
-  }
-  if (options.token === undefined) {
-    return undefined;
-  }
-  return createGitHubBudgetClient({
-    token: options.token,
-    apiBaseUrl: options.apiBaseUrl,
-  });
-}
-
 async function resolveCurrentRunnerState(
   options: CliRunOptions,
   primaryTierId: string,
-  client: GitHubBudgetClient | undefined,
+  variableStore: VariableStore | undefined,
 ): Promise<RunnerStateResolution> {
   const defaultState = {
     currentTierId: options.currentTierId ?? primaryTierId,
     currentRoleValues: options.currentRoleValues,
   };
-  if (
-    client === undefined ||
-    options.organization === undefined ||
-    options.simulatedSpendUsd !== undefined
-  ) {
+  const skipOrgReadForSimulation =
+    options.targetRepo === undefined &&
+    (options.simulatedSpendUsd !== undefined || options.simulatedOverflowSpendUsd !== undefined);
+  if (variableStore === undefined || skipOrgReadForSimulation) {
     return { ok: true, ...defaultState };
   }
   try {
-    const liveState = await client.readOrgRunnerState(options.organization);
+    const liveState = await variableStore.readRunnerState();
     return {
       ok: true,
       currentTierId: options.currentTierId ?? liveState.activeTierId ?? primaryTierId,
@@ -279,13 +329,92 @@ async function resolveCurrentRunnerState(
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    const errorCode =
+      variableStore.scope === "repository" ? "repo-state-unavailable" : "org-state-unavailable";
     return {
       ok: false,
       ...defaultState,
-      errorCode: "org-state-unavailable",
-      errorMessage: `Failed to read live organization runner state: ${message}`,
+      errorCode,
+      errorMessage: `Failed to read live ${variableStore.scope} runner state: ${message}`,
     };
   }
+}
+
+function findRelevantOverflowTier(params: {
+  readonly policy: FailoverPolicy;
+  readonly runnerState: RunnerStateResolution;
+  readonly billing: BillingSnapshot;
+  readonly options: CliRunOptions;
+}): CappedOverflowTier | undefined {
+  const { policy, runnerState, billing, options } = params;
+  if (options.targetTierId !== undefined || !runnerState.ok) {
+    return undefined;
+  }
+  const primaryTier = getPrimaryTier(policy);
+  const currentTier = findTierById(policy, runnerState.currentTierId) ?? primaryTier;
+  if (!billing.ok) {
+    return currentTier.kind === TIER_KINDS.CAPPED_OVERFLOW ? currentTier : undefined;
+  }
+  const currentIndex = Math.max(
+    policy.tiers.findIndex((tier) => tier.id === currentTier.id),
+    0,
+  );
+  if (
+    currentIndex > 0 &&
+    isFromEarlierUtcMonth(runnerState.currentTierSince, options.utcNow) &&
+    billing.summary.utilizationPercent < primaryTier.tripPercent
+  ) {
+    return undefined;
+  }
+  if (currentTier.kind === TIER_KINDS.CAPPED_OVERFLOW) {
+    return currentTier;
+  }
+  if (
+    currentTier.kind === TIER_KINDS.PRIMARY_BUDGET &&
+    billing.summary.utilizationPercent >= currentTier.tripPercent
+  ) {
+    const nextTier = policy.tiers[currentIndex + 1];
+    if (nextTier !== undefined && nextTier.kind === TIER_KINDS.CAPPED_OVERFLOW) {
+      return nextTier;
+    }
+  }
+  return undefined;
+}
+
+async function resolveOverflowBilling(params: {
+  readonly overflowTier: CappedOverflowTier | undefined;
+  readonly options: CliRunOptions;
+  readonly deps?: CliDependencies | undefined;
+}): Promise<OverflowBillingSnapshot | undefined> {
+  const { overflowTier, options, deps } = params;
+  if (overflowTier === undefined) {
+    return undefined;
+  }
+  if (options.simulatedOverflowSpendUsd !== undefined) {
+    return {
+      ok: true,
+      configured: true,
+      spendUsd: roundCurrency(options.simulatedOverflowSpendUsd),
+      source: "simulated",
+    };
+  }
+  if (overflowTier.meterAdapter === "none") {
+    return {
+      ok: true,
+      configured: false,
+      spendUsd: null,
+      source: "none",
+    };
+  }
+  const overflowMeter = resolveOverflowMeterForAdapter(overflowTier.meterAdapter, options, deps);
+  if (overflowMeter === undefined || overflowMeter.adapterId !== overflowTier.meterAdapter) {
+    return {
+      ok: false,
+      errorCode: "overflow-meter-adapter-mismatch",
+      errorMessage: `Expected overflow meter adapter '${overflowTier.meterAdapter}', got '${overflowMeter?.adapterId ?? "none"}'.`,
+    };
+  }
+  return overflowMeter.readOverflowBilling(options.utcNow);
 }
 
 function buildManualOverride(options: CliRunOptions): ManualOverrideRequest | undefined {
@@ -298,54 +427,173 @@ function buildManualOverride(options: CliRunOptions): ManualOverrideRequest | un
   };
 }
 
+function computeEffectiveDryRun(options: CliRunOptions): boolean {
+  const hasSimulation =
+    options.simulatedSpendUsd !== undefined || options.simulatedOverflowSpendUsd !== undefined;
+  const isOrgSimulation = options.targetRepo === undefined && hasSimulation;
+  return options.dryRun || isOrgSimulation;
+}
+
+async function runCanaryCleanup(
+  options: CliRunOptions,
+  policy: FailoverPolicy,
+  variableStore: VariableStore | undefined,
+): Promise<CliExecutionResult> {
+  if (options.targetRepo === undefined) {
+    throw new Error(
+      "Refused cleanup-canary: target-repo must be set; organization variables can never be deleted.",
+    );
+  }
+  const primaryTier = getPrimaryTier(policy);
+  let cleanedCanaryVariables: readonly string[] = [];
+  if (!options.dryRun) {
+    if (
+      variableStore === undefined ||
+      variableStore.scope !== "repository" ||
+      variableStore.cleanupCanaryVariables === undefined
+    ) {
+      throw new Error(
+        "cleanup-canary requires a repository-scoped VariableStore with credentials.",
+      );
+    }
+    cleanedCanaryVariables = await variableStore.cleanupCanaryVariables();
+  }
+
+  const protectedReserveUsd = roundCurrency(
+    (primaryTier.monthlyBudgetUsd * primaryTier.protectedReservePercent) / 100,
+  );
+  const decision: FailoverDecision = Object.freeze({
+    previousTierId: primaryTier.id,
+    nextTierId: primaryTier.id,
+    nextTierDisplayName: primaryTier.displayName,
+    changed: cleanedCanaryVariables.length > 0,
+    overrideApplied: false,
+    failClosed: false,
+    reason: TRANSITION_REASONS.STEADY,
+    patches: Object.freeze([]),
+    alerts: Object.freeze([]),
+    metrics: Object.freeze({
+      privateSpendUsd: null,
+      utilizationPercent: null,
+      projected30DaySpendUsd: null,
+      remainingBudgetUsd: null,
+      protectedReserveUsd,
+      overflowSpendUsd: null,
+      utcDateIso: options.utcNow.toISOString(),
+    }),
+    hostedRolesUntouched: true,
+  });
+  const requeuePlan = planFreshEventRequeues([], {
+    maxRequeuesPerRunKey: policy.maxRequeuesPerRunKey,
+  });
+  const targetScope = variableStore
+    ? `${variableStore.scope}:${variableStore.targetLabel}`
+    : `repository:${options.targetRepo}`;
+  const summaryContext = {
+    decision,
+    requeuePlan,
+    dryRun: options.dryRun,
+    appliedPatchCount: 0,
+    dispatchedRequeueCount: 0,
+    targetScope,
+    cleanedCanaryVariables,
+  };
+  return {
+    exitCode: 0,
+    dryRun: options.dryRun,
+    decision,
+    requeuePlan,
+    appliedPatchCount: 0,
+    dispatchedRequeueCount: 0,
+    cleanedCanaryVariables,
+    summaryMarkdown: renderFailoverStepSummary(summaryContext),
+    outputsText: serializeGitHubOutputs(summaryContext),
+  };
+}
+
 async function applyLiveEffects(params: {
   readonly effectiveDryRun: boolean;
   readonly decision: FailoverDecision;
   readonly requeuePlan: RequeuePlan;
-  readonly organization: string | undefined;
-  readonly client: GitHubBudgetClient | undefined;
+  readonly variableStore: VariableStore | undefined;
+  readonly workflowDispatcher: WorkflowDispatcher | undefined;
 }): Promise<{
   readonly appliedPatchCount: number;
   readonly dispatchedRequeueCount: number;
 }> {
-  const { effectiveDryRun, decision, requeuePlan, organization, client } = params;
-  if (effectiveDryRun || decision.failClosed || client === undefined) {
+  const { effectiveDryRun, decision, requeuePlan, variableStore, workflowDispatcher } = params;
+  if (effectiveDryRun || decision.failClosed) {
     return { appliedPatchCount: 0, dispatchedRequeueCount: 0 };
   }
   let appliedPatchCount = 0;
-  if (organization !== undefined && decision.changed) {
-    appliedPatchCount = await client.applySpilloverPatches(
-      organization,
+  if (variableStore !== undefined && decision.changed) {
+    appliedPatchCount = await variableStore.applySpilloverPatches(
       decision.patches,
       decision.nextTierId,
     );
   }
-  for (const dispatch of requeuePlan.dispatches) {
-    await client.dispatchFreshWorkflow(dispatch);
+  let dispatchedRequeueCount = 0;
+  if (workflowDispatcher !== undefined) {
+    for (const dispatch of requeuePlan.dispatches) {
+      await workflowDispatcher.dispatchFreshWorkflow(dispatch);
+      dispatchedRequeueCount += 1;
+    }
   }
-  return { appliedPatchCount, dispatchedRequeueCount: requeuePlan.dispatches.length };
+  return { appliedPatchCount, dispatchedRequeueCount };
+}
+
+async function resolvePrimaryBillingSnapshot(
+  runnerState: RunnerStateResolution,
+  options: CliRunOptions,
+  policy: FailoverPolicy,
+  primaryMeter: PrimaryBudgetMeter,
+): Promise<BillingSnapshot> {
+  if (!runnerState.ok) {
+    return {
+      ok: false,
+      errorCode: runnerState.errorCode,
+      errorMessage: runnerState.errorMessage,
+    };
+  }
+  if (options.simulatedSpendUsd === undefined) {
+    return primaryMeter.readPrimaryBilling(policy, options.utcNow);
+  }
+  return {
+    ok: true,
+    summary: buildSimulatedBillingSummary(options.simulatedSpendUsd, policy, options.utcNow),
+  };
 }
 
 export async function runFailoverCli(
   options: CliRunOptions,
-  clientOverride?: GitHubBudgetClient,
+  deps?: CliDependencies,
 ): Promise<CliExecutionResult> {
   const policy = loadFailoverPolicy(options.policyPath);
+  const variableStore = resolveVariableStore(options, deps);
+
+  if (options.cleanupCanary) {
+    return runCanaryCleanup(options, policy, variableStore);
+  }
+
   const primaryTier = getPrimaryTier(policy);
-  const client = resolveBudgetClient(options, clientOverride);
-  const runnerState = await resolveCurrentRunnerState(options, primaryTier.id, client);
+  const primaryMeter = resolvePrimaryMeter(options, deps);
+  const workflowDispatcher = resolveWorkflowDispatcher(options, deps);
 
-  const isSimulatedWithoutOverride =
-    options.simulatedSpendUsd !== undefined && options.targetTierId === undefined;
-  const effectiveDryRun = options.dryRun || isSimulatedWithoutOverride;
+  const runnerState = await resolveCurrentRunnerState(options, primaryTier.id, variableStore);
+  const effectiveDryRun = computeEffectiveDryRun(options);
+  const billing = await resolvePrimaryBillingSnapshot(runnerState, options, policy, primaryMeter);
 
-  const billing: BillingSnapshot = runnerState.ok
-    ? await resolveBillingSnapshot(options, policy, client)
-    : {
-        ok: false,
-        errorCode: runnerState.errorCode,
-        errorMessage: runnerState.errorMessage,
-      };
+  const overflowTier = findRelevantOverflowTier({
+    policy,
+    runnerState,
+    billing,
+    options,
+  });
+  const overflowBilling = await resolveOverflowBilling({
+    overflowTier,
+    options,
+    deps,
+  });
 
   const decision = evaluateFailoverTransition({
     policy,
@@ -354,6 +602,7 @@ export async function runFailoverCli(
     currentRoleValues: runnerState.currentRoleValues,
     utcNow: options.utcNow,
     billing,
+    overflowBilling,
     manualOverride: buildManualOverride(options),
   });
 
@@ -366,19 +615,20 @@ export async function runFailoverCli(
     effectiveDryRun,
     decision,
     requeuePlan,
-    organization: options.organization,
-    client,
+    variableStore,
+    workflowDispatcher,
   });
 
+  const targetScope =
+    variableStore === undefined ? undefined : `${variableStore.scope}:${variableStore.targetLabel}`;
   const summaryContext = {
     decision,
     requeuePlan,
     dryRun: effectiveDryRun,
     appliedPatchCount,
     dispatchedRequeueCount,
+    targetScope,
   };
-  const summaryMarkdown = renderFailoverStepSummary(summaryContext);
-  const outputsText = serializeGitHubOutputs(summaryContext);
 
   return {
     exitCode: 0,
@@ -387,8 +637,8 @@ export async function runFailoverCli(
     requeuePlan,
     appliedPatchCount,
     dispatchedRequeueCount,
-    summaryMarkdown,
-    outputsText,
+    summaryMarkdown: renderFailoverStepSummary(summaryContext),
+    outputsText: serializeGitHubOutputs(summaryContext),
   };
 }
 

@@ -37,7 +37,7 @@ if [[ "${INSTALL_BWRAP:-true}" == "true" ]]; then
     done
   fi
 
-  if [[ ${RUNNER_HOSTING:-} == github-hosted ]] &&
+  if [[ ${RUNNER_HOSTING:-} == github-hosted || ${REMOVE_SUDO:-false} == true ]] &&
     [[ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
     sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
   fi

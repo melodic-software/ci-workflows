@@ -1,17 +1,9 @@
 import { parseNextLink } from "#automation-core/runtime";
 
-import { assertSpilloverOnlyPatches } from "./policy.ts";
-import {
-  ACTIVE_TIER_VARIABLE,
-  type PlannedWorkflowDispatch,
-  type RoleVariablePatch,
-  SPILLOVER_ROLE_VARIABLES,
-  type SpilloverRoleVariable,
-} from "./types.ts";
+import type { PlannedWorkflowDispatch } from "./types.ts";
 
 const DEFAULT_API_BASE_URL = "https://api.github.com";
 const GITHUB_API_VERSION = "2022-11-28";
-const ACTIONS_PRODUCT_QUERY = "actions";
 const HTTP_NOT_FOUND = 404;
 const HTTP_NO_CONTENT = 204;
 const MAX_REPO_PAGES = 50;
@@ -19,36 +11,17 @@ const MAX_REPO_PAGES = 50;
 export interface GitHubClientConfig {
   readonly token: string;
   readonly apiBaseUrl?: string | undefined;
-  readonly fetchImpl?: typeof fetch;
+  readonly fetchImpl?: typeof fetch | undefined;
 }
 
-interface OrgRunnerState {
-  readonly activeTierId?: string;
-  readonly activeTierSince?: Date;
-  readonly roleValues: Partial<Record<SpilloverRoleVariable, string>>;
+export interface JsonResponseResult {
+  readonly data: unknown;
+  readonly nextUrl: string | undefined;
+  readonly status: number;
 }
 
-export interface GitHubBudgetClient {
-  fetchEnterpriseActionsUsage(enterprise: string, utcNow: Date): Promise<unknown>;
-  listOrgRepositoryVisibility(organization: string): Promise<Readonly<Record<string, string>>>;
-  readOrgRunnerState(organization: string): Promise<OrgRunnerState>;
-  applySpilloverPatches(
-    organization: string,
-    patches: readonly RoleVariablePatch[],
-    nextTierId: string,
-  ): Promise<number>;
+export interface WorkflowDispatcher {
   dispatchFreshWorkflow(dispatch: PlannedWorkflowDispatch): Promise<void>;
-}
-
-interface VariableResponse {
-  readonly name?: string;
-  readonly value?: string;
-  readonly updated_at?: string;
-}
-
-interface OrgVariable {
-  readonly value: string;
-  readonly updatedAt: Date;
 }
 
 interface OrgRepositoryResponse {
@@ -58,11 +31,6 @@ interface OrgRepositoryResponse {
   readonly visibility?: string;
 }
 
-interface JsonResponseResult {
-  readonly data: unknown;
-  readonly nextUrl: string | undefined;
-}
-
 function buildRequestUrl(baseUrl: string, pathOrUrl: string): string {
   if (pathOrUrl.startsWith("https://") || pathOrUrl.startsWith("http://")) {
     return pathOrUrl;
@@ -70,7 +38,7 @@ function buildRequestUrl(baseUrl: string, pathOrUrl: string): string {
   return `${baseUrl}${pathOrUrl}`;
 }
 
-async function requestJson(
+export async function requestGitHubJson(
   config: GitHubClientConfig,
   method: string,
   pathOrUrl: string,
@@ -91,9 +59,9 @@ async function requestJson(
   const response = await fetcher(buildRequestUrl(baseUrl, pathOrUrl), init);
   if (
     response.status === HTTP_NO_CONTENT ||
-    (response.status === HTTP_NOT_FOUND && method === "GET")
+    (response.status === HTTP_NOT_FOUND && (method === "GET" || method === "DELETE"))
   ) {
-    return { data: null, nextUrl: undefined };
+    return { data: null, nextUrl: undefined, status: response.status };
   }
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
@@ -107,6 +75,7 @@ async function requestJson(
   return {
     data: await response.json(),
     nextUrl: parseNextLink(response.headers.get("link")) ?? undefined,
+    status: response.status,
   };
 }
 
@@ -128,130 +97,45 @@ function recordRepositoryVisibility(
   }
 }
 
-async function readOrgVariable(
+export async function listOrgRepositoryVisibility(
   config: GitHubClientConfig,
   organization: string,
-  variableName: string,
-): Promise<OrgVariable | undefined> {
+): Promise<Readonly<Record<string, string>>> {
   const encodedOrg = encodeURIComponent(organization);
-  const encodedName = encodeURIComponent(variableName);
-  const response = await requestJson(
-    config,
-    "GET",
-    `/orgs/${encodedOrg}/actions/variables/${encodedName}`,
-  );
-  if (response.data === null) {
-    return undefined;
+  const visibilityMap: Record<string, string> = {};
+  let nextPath: string | undefined = `/orgs/${encodedOrg}/repos?per_page=100&type=all`;
+
+  for (let page = 0; page < MAX_REPO_PAGES && nextPath !== undefined; page += 1) {
+    const response = await requestGitHubJson(config, "GET", nextPath);
+    if (!Array.isArray(response.data)) {
+      throw new Error(`GET /orgs/${organization}/repos returned non-array payload`);
+    }
+    for (const repo of response.data as OrgRepositoryResponse[]) {
+      recordRepositoryVisibility(visibilityMap, repo);
+    }
+    nextPath = response.nextUrl;
   }
-  const { value, updated_at } = response.data as VariableResponse;
-  return typeof value === "string" ? { value, updatedAt: new Date(updated_at ?? "") } : undefined;
+
+  if (nextPath !== undefined) {
+    throw new Error(`GET /orgs/${organization}/repos exceeded ${MAX_REPO_PAGES} pages`);
+  }
+  return Object.freeze(visibilityMap);
 }
 
-async function writeOrgVariable(
-  config: GitHubClientConfig,
-  organization: string,
-  variableName: string,
-  value: string,
-): Promise<void> {
-  const encodedOrg = encodeURIComponent(organization);
-  const encodedName = encodeURIComponent(variableName);
-  const existing = await readOrgVariable(config, organization, variableName);
-  if (existing === undefined) {
-    await requestJson(config, "POST", `/orgs/${encodedOrg}/actions/variables`, {
-      name: variableName,
-      value,
-      visibility: "all",
-    });
-    return;
+export class GitHubWorkflowDispatcher implements WorkflowDispatcher {
+  readonly #config: GitHubClientConfig;
+
+  constructor(config: GitHubClientConfig) {
+    this.#config = config;
   }
-  await requestJson(config, "PATCH", `/orgs/${encodedOrg}/actions/variables/${encodedName}`, {
-    name: variableName,
-    value,
-  });
-}
 
-export function createGitHubBudgetClient(config: GitHubClientConfig): GitHubBudgetClient {
-  return {
-    async fetchEnterpriseActionsUsage(enterprise: string, utcNow: Date): Promise<unknown> {
-      const year = utcNow.getUTCFullYear();
-      const month = utcNow.getUTCMonth() + 1;
-      const encodedEnt = encodeURIComponent(enterprise);
-      const query = `year=${year}&month=${month}&product=${ACTIONS_PRODUCT_QUERY}`;
-      const response = await requestJson(
-        config,
-        "GET",
-        `/enterprises/${encodedEnt}/settings/billing/usage?${query}`,
-      );
-      return response.data;
-    },
-
-    async listOrgRepositoryVisibility(
-      organization: string,
-    ): Promise<Readonly<Record<string, string>>> {
-      const encodedOrg = encodeURIComponent(organization);
-      const visibilityMap: Record<string, string> = {};
-      let nextPath: string | undefined = `/orgs/${encodedOrg}/repos?per_page=100&type=all`;
-
-      for (let page = 0; page < MAX_REPO_PAGES && nextPath !== undefined; page += 1) {
-        const response = await requestJson(config, "GET", nextPath);
-        if (!Array.isArray(response.data)) {
-          throw new Error(`GET /orgs/${organization}/repos returned non-array payload`);
-        }
-        for (const repo of response.data as OrgRepositoryResponse[]) {
-          recordRepositoryVisibility(visibilityMap, repo);
-        }
-        nextPath = response.nextUrl;
-      }
-
-      if (nextPath !== undefined) {
-        throw new Error(`GET /orgs/${organization}/repos exceeded ${MAX_REPO_PAGES} pages`);
-      }
-      return Object.freeze(visibilityMap);
-    },
-
-    async readOrgRunnerState(organization: string): Promise<OrgRunnerState> {
-      const roleValues: Partial<Record<SpilloverRoleVariable, string>> = {};
-      for (const variableName of SPILLOVER_ROLE_VARIABLES) {
-        const role = await readOrgVariable(config, organization, variableName);
-        if (role !== undefined) {
-          roleValues[variableName] = role.value;
-        }
-      }
-      const activeTier = await readOrgVariable(config, organization, ACTIVE_TIER_VARIABLE);
-      if (activeTier === undefined) {
-        return { roleValues };
-      }
-      if (Number.isNaN(activeTier.updatedAt.getTime())) {
-        throw new Error(`${ACTIVE_TIER_VARIABLE} has no readable updated_at`);
-      }
-      return {
-        activeTierId: activeTier.value,
-        activeTierSince: activeTier.updatedAt,
-        roleValues,
-      };
-    },
-
-    async applySpilloverPatches(
-      organization: string,
-      patches: readonly RoleVariablePatch[],
-      nextTierId: string,
-    ): Promise<number> {
-      assertSpilloverOnlyPatches(patches);
-      for (const patch of patches) {
-        await writeOrgVariable(config, organization, patch.variable, patch.nextValue);
-      }
-      await writeOrgVariable(config, organization, ACTIVE_TIER_VARIABLE, nextTierId);
-      return patches.length;
-    },
-
-    async dispatchFreshWorkflow(dispatch: PlannedWorkflowDispatch): Promise<void> {
-      const workflowId = encodeURIComponent(String(dispatch.workflowId));
-      await requestJson(
-        config,
-        "POST",
-        `/repos/${dispatch.repo}/actions/workflows/${workflowId}/dispatches`,
-        { ref: dispatch.ref },
-      );
-    },
-  };
+  async dispatchFreshWorkflow(dispatch: PlannedWorkflowDispatch): Promise<void> {
+    const workflowId = encodeURIComponent(String(dispatch.workflowId));
+    await requestGitHubJson(
+      this.#config,
+      "POST",
+      `/repos/${dispatch.repo}/actions/workflows/${workflowId}/dispatches`,
+      { ref: dispatch.ref },
+    );
+  }
 }

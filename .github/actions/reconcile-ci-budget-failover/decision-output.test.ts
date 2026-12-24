@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, test } from "node:test";
 
 import { buildSimulatedBillingSummary } from "./billing.ts";
-import { createGitHubBudgetClient } from "./github-client.ts";
+import { listOrgRepositoryVisibility } from "./github-client.ts";
 import { findTierById, getPrimaryTier, loadFailoverPolicy } from "./policy.ts";
 import { planFreshEventRequeues } from "./requeue.ts";
 import { evaluateFailoverTransition } from "./state-machine.ts";
@@ -23,7 +23,10 @@ function evaluate(
     currentTierId: "pause",
     currentRoleValues: {},
     utcNow: UTC_NOW,
-    billing: { ok: true, summary: buildSimulatedBillingSummary(260, policy, UTC_NOW) },
+    billing: {
+      ok: true,
+      summary: buildSimulatedBillingSummary(260, policy, UTC_NOW),
+    },
     ...overrides,
   });
 }
@@ -46,7 +49,11 @@ const heldDecisionJson = (decision: Partial<FailoverDecision>): string =>
 describe("serialized decision", () => {
   test("a billing error holds the current tier", () => {
     const decision = evaluate(POLICY, {
-      billing: { ok: false, errorCode: "http-503", errorMessage: "Service Unavailable" },
+      billing: {
+        ok: false,
+        errorCode: "http-503",
+        errorMessage: "Service Unavailable",
+      },
     });
     assert.equal(
       JSON.stringify(decision),
@@ -66,6 +73,7 @@ describe("serialized decision", () => {
           projected30DaySpendUsd: null,
           remainingBudgetUsd: null,
           protectedReserveUsd: 45,
+          overflowSpendUsd: null,
           utcDateIso: "2026-06-15T12:00:00.000Z",
         },
       }),
@@ -73,7 +81,9 @@ describe("serialized decision", () => {
   });
 
   test("an unknown override target holds the current tier", () => {
-    const decision = evaluate(POLICY, { manualOverride: { targetTierId: "nowhere" } });
+    const decision = evaluate(POLICY, {
+      manualOverride: { targetTierId: "nowhere" },
+    });
     assert.equal(
       JSON.stringify(decision),
       heldDecisionJson({
@@ -83,7 +93,7 @@ describe("serialized decision", () => {
             severity: "critical",
             code: "invalid-manual-override",
             message:
-              "Unknown target tier 'nowhere'; holding 'pause'. Valid tiers: tier-0-ghec, pause.",
+              "Unknown target tier 'nowhere'; holding 'pause'. Valid tiers: tier-0-ghec, tier-1-overflow, pause.",
           },
         ],
         metrics: {
@@ -92,33 +102,45 @@ describe("serialized decision", () => {
           projected30DaySpendUsd: 520,
           remainingBudgetUsd: 40,
           protectedReserveUsd: 45,
+          overflowSpendUsd: null,
           utcDateIso: "2026-06-15T12:00:00.000Z",
         },
       }),
     );
   });
 
-  test("a tripped tier hands over to the next budget tier and then to the pause", () => {
+  test("a tripped primary tier hands over to capped overflow and then cascades to pause", () => {
     const primary = getPrimaryTier(POLICY);
-    const second = { ...primary, id: "tier-1", tripPercent: 90 };
-    const policy = { ...POLICY, tiers: [primary, second, ...POLICY.tiers.slice(1)] };
-    const outcomes = [250, 260, 280].map((spendUsd) => {
-      const { nextTierId, reason, alerts } = evaluate(policy, {
+    const scenarios = [
+      { spendUsd: 250, overflowSpendUsd: 0 },
+      { spendUsd: 260, overflowSpendUsd: 20 },
+      { spendUsd: 280, overflowSpendUsd: 46 },
+    ];
+    const outcomes = scenarios.map(({ spendUsd, overflowSpendUsd }) => {
+      const { nextTierId, reason, alerts } = evaluate(POLICY, {
         currentTierId: primary.id,
-        billing: { ok: true, summary: buildSimulatedBillingSummary(spendUsd, policy, UTC_NOW) },
+        billing: {
+          ok: true,
+          summary: buildSimulatedBillingSummary(spendUsd, POLICY, UTC_NOW),
+        },
+        overflowBilling: {
+          ok: true,
+          configured: true,
+          spendUsd: overflowSpendUsd,
+          source: "ubicloud-invoice",
+        },
       });
       return [nextTierId, reason, ...alerts.map(({ code }) => code)];
     });
     assert.deepEqual(outcomes, [
       [primary.id, "steady"],
-      ["tier-1", "budget-threshold-tripped", "primary-budget-tripped"],
+      ["tier-1-overflow", "budget-threshold-tripped", "primary-budget-tripped"],
       [
         "pause",
-        "budget-threshold-tripped",
+        "overflow-cap-tripped",
         "primary-budget-hard-alert",
         "primary-budget-tripped",
-        "primary-budget-hard-alert",
-        "primary-budget-tripped",
+        "overflow-cap-tripped",
         "non-secret-roles-paused",
       ],
     ]);
@@ -152,16 +174,21 @@ test("the repository list follows the next link among several links and stops wi
     [first, `<${base}/last>; rel="last", <${base}/two>; rel="next"`],
     [`${base}/two`, `<${first}>; rel="prev", <${first}>; rel="first"`],
   ]);
-  const client = createGitHubBudgetClient({
-    token: "test",
-    apiBaseUrl: base,
-    fetchImpl: async (input) => {
-      const url = String(input);
-      requested.push(url);
-      return new Response("[]", { status: 200, headers: { link: pages.get(url) ?? "" } });
+  await listOrgRepositoryVisibility(
+    {
+      token: "test",
+      apiBaseUrl: base,
+      fetchImpl: async (input) => {
+        const url = String(input);
+        requested.push(url);
+        return new Response("[]", {
+          status: 200,
+          headers: { link: pages.get(url) ?? "" },
+        });
+      },
     },
-  });
-  await client.listOrgRepositoryVisibility("example");
+    "example",
+  );
   assert.deepEqual(requested, [first, `${base}/two`]);
 });
 

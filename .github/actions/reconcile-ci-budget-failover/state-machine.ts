@@ -4,12 +4,14 @@ import {
   ALERT_CODES,
   ALERT_SEVERITIES,
   type BillingSummary,
+  type CappedOverflowTier,
   type FailoverAlert,
   type FailoverDecision,
   type FailoverEvaluationInput,
   type FailoverMetrics,
   type FailoverPolicy,
   type ManualOverrideRequest,
+  type OverflowBillingSnapshot,
   type PrimaryBudgetTier,
   type RoleVariablePatch,
   type RunnerTier,
@@ -57,24 +59,34 @@ function buildMetrics(
   primaryTier: PrimaryBudgetTier,
   utcNow: Date,
   billingSummary: BillingSummary | null,
+  overflowBilling?: OverflowBillingSnapshot | undefined,
 ): FailoverMetrics {
   const protectedReserveUsd = roundCurrency(
     (primaryTier.monthlyBudgetUsd * primaryTier.protectedReservePercent) / 100,
   );
+  const overflowSpendUsd = overflowBilling?.ok ? overflowBilling.spendUsd : null;
   return Object.freeze({
     privateSpendUsd: billingSummary?.privateSpendUsd ?? null,
     utilizationPercent: billingSummary?.utilizationPercent ?? null,
     projected30DaySpendUsd: billingSummary?.projected30DaySpendUsd ?? null,
     remainingBudgetUsd: billingSummary?.remainingBudgetUsd ?? null,
     protectedReserveUsd,
+    overflowSpendUsd,
     utcDateIso: utcNow.toISOString(),
   });
+}
+
+interface TierEvaluationOutcome {
+  readonly advance: boolean;
+  readonly tripReason?: TransitionReason;
+  readonly overflowMeterError?: boolean;
 }
 
 interface LadderResolution {
   readonly targetTier: RunnerTier;
   readonly targetIndex: number;
   readonly reason: TransitionReason;
+  readonly failClosed: boolean;
   readonly alerts: readonly FailoverAlert[];
 }
 
@@ -102,7 +114,7 @@ function evaluatePrimaryTier(
   summary: BillingSummary,
   policy: FailoverPolicy,
   alerts: FailoverAlert[],
-): boolean {
+): TierEvaluationOutcome {
   const { min, max } = policy.billingLagNoticeHours;
   collectPrimaryHardAlert(tier, summary, policy, alerts);
   const tripped = summary.utilizationPercent >= tier.tripPercent;
@@ -114,33 +126,146 @@ function evaluatePrimaryTier(
         message: `${tier.displayName} reached ${summary.utilizationPercent}% (trip >= ${tier.tripPercent}%, lag window ${min}-${max}h); moving non-secret roles to the next tier.`,
       }),
     );
+    return {
+      advance: true,
+      tripReason: TRANSITION_REASONS.BUDGET_THRESHOLD_TRIPPED,
+    };
   }
-  return tripped;
+  return { advance: false };
 }
 
-function evaluateSingleTier(
-  tier: RunnerTier,
-  summary: BillingSummary,
-  policy: FailoverPolicy,
+function evaluateCappedOverflowTier(
+  tier: CappedOverflowTier,
+  overflowBilling: OverflowBillingSnapshot | undefined,
+  enteringFromEarlierTier: boolean,
   alerts: FailoverAlert[],
-): boolean {
-  if (tier.kind === TIER_KINDS.PRIMARY_BUDGET) {
-    return evaluatePrimaryTier(tier, summary, policy, alerts);
+): TierEvaluationOutcome {
+  if (overflowBilling === undefined || (overflowBilling.ok && !overflowBilling.configured)) {
+    alerts.push(
+      Object.freeze({
+        severity: ALERT_SEVERITIES.WARNING,
+        code: ALERT_CODES.OVERFLOW_METER_UNCONFIGURED,
+        message: `${tier.displayName} active without Layer 2 invoice meter token; Layer 1 provider-side hard cutoff ($${tier.monthlyBudgetCapUsd} cap) is assumed active and not verified via API.`,
+      }),
+    );
+    return { advance: false };
   }
-  alerts.push(
-    Object.freeze({
-      severity: ALERT_SEVERITIES.CRITICAL,
-      code: ALERT_CODES.NON_SECRET_ROLES_PAUSED,
-      message: `${tier.displayName} active: non-secret spillover roles paused while protected hosted roles remain untouched.`,
-    }),
-  );
-  return false;
+
+  if (!overflowBilling.ok) {
+    if (enteringFromEarlierTier) {
+      alerts.push(
+        Object.freeze({
+          severity: ALERT_SEVERITIES.CRITICAL,
+          code: ALERT_CODES.OVERFLOW_METER_UNAVAILABLE,
+          message: `Overflow meter error (${overflowBilling.errorCode}): ${overflowBilling.errorMessage} Refused entry into '${tier.id}' with unknown spend; advancing directly to pause to protect primary reserve.`,
+        }),
+      );
+      return {
+        advance: true,
+        tripReason: TRANSITION_REASONS.FAIL_CLOSED_OVERFLOW_METER_ERROR,
+      };
+    }
+    alerts.push(
+      Object.freeze({
+        severity: ALERT_SEVERITIES.WARNING,
+        code: ALERT_CODES.OVERFLOW_METER_UNAVAILABLE,
+        message: `Overflow meter error (${overflowBilling.errorCode}): ${overflowBilling.errorMessage} Holding '${tier.id}' (fail-closed; Layer 1 $${tier.monthlyBudgetCapUsd} provider hard cutoff is assumed active).`,
+      }),
+    );
+    return { advance: false, overflowMeterError: true };
+  }
+
+  if (overflowBilling.spendUsd !== null && overflowBilling.spendUsd >= tier.tripUsd) {
+    alerts.push(
+      Object.freeze({
+        severity: ALERT_SEVERITIES.WARNING,
+        code: ALERT_CODES.OVERFLOW_CAP_TRIPPED,
+        message: `${tier.displayName} reached $${overflowBilling.spendUsd} (trip >= $${tier.tripUsd} of $${tier.monthlyBudgetCapUsd} cap via ${overflowBilling.source}); moving non-secret roles to the next tier.`,
+      }),
+    );
+    return {
+      advance: true,
+      tripReason: TRANSITION_REASONS.OVERFLOW_CAP_TRIPPED,
+    };
+  }
+
+  return { advance: false };
+}
+
+interface TierEvaluationContext {
+  readonly tier: RunnerTier;
+  readonly summary: BillingSummary;
+  readonly policy: FailoverPolicy;
+  readonly overflowBilling: OverflowBillingSnapshot | undefined;
+  readonly enteringFromEarlierTier: boolean;
+  readonly alerts: FailoverAlert[];
+}
+
+function evaluateSingleTier({
+  tier,
+  summary,
+  policy,
+  overflowBilling,
+  enteringFromEarlierTier,
+  alerts,
+}: TierEvaluationContext): TierEvaluationOutcome {
+  switch (tier.kind) {
+    case TIER_KINDS.PRIMARY_BUDGET:
+      return evaluatePrimaryTier(tier, summary, policy, alerts);
+    case TIER_KINDS.CAPPED_OVERFLOW:
+      return evaluateCappedOverflowTier(tier, overflowBilling, enteringFromEarlierTier, alerts);
+    case TIER_KINDS.PAUSE:
+      alerts.push(
+        Object.freeze({
+          severity: ALERT_SEVERITIES.CRITICAL,
+          code: ALERT_CODES.NON_SECRET_ROLES_PAUSED,
+          message: `${tier.displayName} active: non-secret spillover roles paused while protected hosted roles remain untouched.`,
+        }),
+      );
+      return { advance: false };
+  }
+}
+
+interface StoppedResolutionContext {
+  readonly tier: RunnerTier;
+  readonly index: number;
+  readonly startIndex: number;
+  readonly outcome: TierEvaluationOutcome;
+  readonly lastTripReason: TransitionReason;
+  readonly alerts: readonly FailoverAlert[];
+}
+
+function buildStoppedResolution({
+  tier,
+  index,
+  startIndex,
+  outcome,
+  lastTripReason,
+  alerts,
+}: StoppedResolutionContext): LadderResolution {
+  if (index === startIndex && outcome.overflowMeterError) {
+    return {
+      targetTier: tier,
+      targetIndex: index,
+      reason: TRANSITION_REASONS.FAIL_CLOSED_OVERFLOW_METER_ERROR,
+      failClosed: true,
+      alerts,
+    };
+  }
+  return {
+    targetTier: tier,
+    targetIndex: index,
+    reason: index > startIndex ? lastTripReason : TRANSITION_REASONS.STEADY,
+    failClosed: false,
+    alerts,
+  };
 }
 
 function resolveTierLadder(
   policy: FailoverPolicy,
   summary: BillingSummary,
   startIndex: number,
+  overflowBilling: OverflowBillingSnapshot | undefined,
 ): LadderResolution {
   const alerts: FailoverAlert[] = [];
 
@@ -148,21 +273,33 @@ function resolveTierLadder(
     collectPrimaryHardAlert(getPrimaryTier(policy), summary, policy, alerts);
   }
 
+  let lastTripReason: TransitionReason = TRANSITION_REASONS.BUDGET_THRESHOLD_TRIPPED;
+
   for (let index = startIndex; index < policy.tiers.length; index += 1) {
     const tier = policy.tiers[index];
     if (tier === undefined) {
       continue;
     }
-    if (!evaluateSingleTier(tier, summary, policy, alerts)) {
-      return {
-        targetTier: tier,
-        targetIndex: index,
-        reason:
-          index > startIndex
-            ? TRANSITION_REASONS.BUDGET_THRESHOLD_TRIPPED
-            : TRANSITION_REASONS.STEADY,
+    const outcome = evaluateSingleTier({
+      tier,
+      summary,
+      policy,
+      overflowBilling,
+      enteringFromEarlierTier: index > startIndex,
+      alerts,
+    });
+    if (!outcome.advance) {
+      return buildStoppedResolution({
+        tier,
+        index,
+        startIndex,
+        outcome,
+        lastTripReason,
         alerts,
-      };
+      });
+    }
+    if (outcome.tripReason !== undefined) {
+      lastTripReason = outcome.tripReason;
     }
   }
 
@@ -170,7 +307,8 @@ function resolveTierLadder(
   return {
     targetTier: fallbackTier,
     targetIndex: policy.tiers.length - 1,
-    reason: TRANSITION_REASONS.BUDGET_THRESHOLD_TRIPPED,
+    reason: lastTripReason,
+    failClosed: false,
     alerts,
   };
 }
@@ -203,7 +341,7 @@ function evaluateManualOverride(
   primaryTier: PrimaryBudgetTier,
 ): FailoverDecision {
   const billingSummary = input.billing.ok ? input.billing.summary : null;
-  const metrics = buildMetrics(primaryTier, input.utcNow, billingSummary);
+  const metrics = buildMetrics(primaryTier, input.utcNow, billingSummary, input.overflowBilling);
 
   const targetTier = findTierById(input.policy, override.targetTierId);
   if (targetTier === undefined) {
@@ -241,8 +379,65 @@ function utcMonthNumber(date: Date): number {
   return date.getUTCFullYear() * MONTHS_PER_YEAR + date.getUTCMonth();
 }
 
-function isFromEarlierUtcMonth(since: Date | undefined, utcNow: Date): boolean {
+export function isFromEarlierUtcMonth(since: Date | undefined, utcNow: Date): boolean {
   return since !== undefined && utcMonthNumber(since) < utcMonthNumber(utcNow);
+}
+
+function evaluatePrimaryBillingError(
+  input: FailoverEvaluationInput,
+  billingError: { readonly errorCode: string; readonly errorMessage: string },
+  currentTier: RunnerTier,
+  primaryTier: PrimaryBudgetTier,
+): FailoverDecision {
+  const metrics = buildMetrics(primaryTier, input.utcNow, null, input.overflowBilling);
+  const overflow = input.overflowBilling;
+  const overflowTripped =
+    currentTier.kind === TIER_KINDS.CAPPED_OVERFLOW &&
+    Boolean(
+      overflow?.ok &&
+        overflow.configured &&
+        overflow.spendUsd !== null &&
+        overflow.spendUsd >= currentTier.tripUsd,
+    );
+
+  if (overflowTripped && currentTier.kind === TIER_KINDS.CAPPED_OVERFLOW && overflow?.ok) {
+    const pauseTier = input.policy.tiers.at(-1) ?? primaryTier;
+    const patches = buildSpilloverPatches(pauseTier, input.currentRoleValues);
+    return Object.freeze({
+      previousTierId: currentTier.id,
+      nextTierId: pauseTier.id,
+      nextTierDisplayName: pauseTier.displayName,
+      changed: currentTier.id !== pauseTier.id || patches.length > 0,
+      overrideApplied: false,
+      failClosed: false,
+      reason: TRANSITION_REASONS.OVERFLOW_CAP_TRIPPED,
+      patches,
+      alerts: Object.freeze([
+        Object.freeze({
+          severity: ALERT_SEVERITIES.CRITICAL,
+          code: ALERT_CODES.BILLING_API_UNAVAILABLE,
+          message: `Billing API error (${billingError.errorCode}): ${billingError.errorMessage}. Continuing overflow cap enforcement for '${currentTier.id}'.`,
+        }),
+        Object.freeze({
+          severity: ALERT_SEVERITIES.WARNING,
+          code: ALERT_CODES.OVERFLOW_CAP_TRIPPED,
+          message: `${currentTier.displayName} reached $${overflow.spendUsd} (trip >= $${currentTier.tripUsd} of $${currentTier.monthlyBudgetCapUsd} cap via ${overflow.source}); moving non-secret roles to the next tier.`,
+        }),
+        Object.freeze({
+          severity: ALERT_SEVERITIES.CRITICAL,
+          code: ALERT_CODES.NON_SECRET_ROLES_PAUSED,
+          message: `${pauseTier.displayName} active: non-secret spillover roles paused while protected hosted roles remain untouched.`,
+        }),
+      ]),
+      metrics,
+      hostedRolesUntouched: true,
+    });
+  }
+
+  return holdCurrentTier(currentTier, metrics, TRANSITION_REASONS.FAIL_CLOSED_BILLING_ERROR, {
+    code: ALERT_CODES.BILLING_API_UNAVAILABLE,
+    message: `Billing API error (${billingError.errorCode}): ${billingError.errorMessage}. Holding current tier '${currentTier.id}' (fail-closed; no escalation).`,
+  });
 }
 
 export function evaluateFailoverTransition(input: FailoverEvaluationInput): FailoverDecision {
@@ -254,19 +449,11 @@ export function evaluateFailoverTransition(input: FailoverEvaluationInput): Fail
   }
 
   if (!input.billing.ok) {
-    return holdCurrentTier(
-      currentTier,
-      buildMetrics(primaryTier, input.utcNow, null),
-      TRANSITION_REASONS.FAIL_CLOSED_BILLING_ERROR,
-      {
-        code: ALERT_CODES.BILLING_API_UNAVAILABLE,
-        message: `Billing API error (${input.billing.errorCode}): ${input.billing.errorMessage}. Holding current tier '${currentTier.id}' (fail-closed; no escalation).`,
-      },
-    );
+    return evaluatePrimaryBillingError(input, input.billing, currentTier, primaryTier);
   }
 
   const summary = input.billing.summary;
-  const metrics = buildMetrics(primaryTier, input.utcNow, summary);
+  const metrics = buildMetrics(primaryTier, input.utcNow, summary, input.overflowBilling);
   const currentIndex = resolveTierIndex(input.policy, currentTier.id);
 
   if (
@@ -295,7 +482,23 @@ export function evaluateFailoverTransition(input: FailoverEvaluationInput): Fail
     });
   }
 
-  const ladder = resolveTierLadder(input.policy, summary, currentIndex);
+  const ladder = resolveTierLadder(input.policy, summary, currentIndex, input.overflowBilling);
+
+  if (ladder.failClosed) {
+    return Object.freeze({
+      previousTierId: currentTier.id,
+      nextTierId: currentTier.id,
+      nextTierDisplayName: currentTier.displayName,
+      changed: false,
+      overrideApplied: false,
+      failClosed: true,
+      reason: ladder.reason,
+      patches: Object.freeze([]),
+      alerts: Object.freeze(ladder.alerts),
+      metrics,
+      hostedRolesUntouched: true,
+    });
+  }
 
   const patches = buildSpilloverPatches(ladder.targetTier, input.currentRoleValues);
   const changed = currentTier.id !== ladder.targetTier.id || patches.length > 0;

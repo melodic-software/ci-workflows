@@ -26,12 +26,19 @@ const LANES = {
   "_execute-agent.yml": [1, "true"],
 };
 
-test("every lane job installs through the composite", () => {
+test("every lane job installs through the composite on all Linux runners (including third-party ephemeral KVM runners)", () => {
   for (const [file, [count, removeSudo]] of Object.entries(LANES)) {
     const found = isolationSteps(file);
     assert.equal(found.length, count, file);
-    for (const step of found)
+    for (const step of found) {
       assert.equal(step.with?.["remove-sudo"], removeSudo, `${file}: ${step.name}`);
+      assert.doesNotMatch(
+        String(step.if ?? ""),
+        /runner\.environment == 'github-hosted'/u,
+        `${file}: ${step.name} must not skip remove-sudo on third-party self-hosted ephemeral runners`,
+      );
+      assert.match(String(step.if ?? ""), /runner\.os == 'Linux'/u, `${file}: ${step.name}`);
+    }
   }
 });
 
