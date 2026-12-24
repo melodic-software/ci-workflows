@@ -6,8 +6,9 @@ import { test } from "node:test";
 
 import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
 import { createRepoSnapshot } from "./tools/git-snapshots.mjs";
-import { checkKnip } from "./tools/knip.mjs";
+import { checkKnip, KNIP } from "./tools/knip.mjs";
 import { listPackageRoots } from "./tools/knip-package-roots.mjs";
+import { resolveTrustedNpmBinary } from "./tools/npm-provisioner.mjs";
 
 const packageWithUnusedExport = (folder, manifest = {}) => ({
   [`${folder}/package.json`]: JSON.stringify({
@@ -219,7 +220,11 @@ test("listing a nested package that has its own configuration keeps it when it i
 test("a committed knip suppressions file does not hide a finding", (t) => {
   const planted = packageWithUnusedExport("one");
   const { dir, check } = openRepo(t, planted);
-  execFileSync("knip", ["--suppress-all"], { cwd: path.join(dir, "one"), stdio: "ignore" });
+  const [command, ...args] = resolveTrustedNpmBinary(KNIP, process.env);
+  execFileSync(command, [...args, "--suppress-all"], {
+    cwd: path.join(dir, "one"),
+    stdio: "ignore",
+  });
   assert.ok(fs.existsSync(path.join(dir, "one/.knip-suppressions.json")));
   assert.deepEqual(locate(check().result.blockingFindings), ["one/lib.mjs exports"]);
 });

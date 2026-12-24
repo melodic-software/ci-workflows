@@ -127,6 +127,17 @@ test(
   },
 );
 
+test("knip installs the packages of a separate nested package too", POSIX_ONLY, (t) => {
+  const nested = Object.entries(FILES).map(([file, content]) => [`one/${file}`, content]);
+  const { dir, knip, installs } = fixture(t, { ...FILES, ...Object.fromEntries(nested) });
+  assert.deepEqual(findings(knip()), []);
+  assert.equal(installs().length, 2);
+  assert.equal(
+    fs.lstatSync(path.join(dir, "one/node_modules"), { throwIfNoEntry: false }),
+    undefined,
+  );
+});
+
 test("knip misjudges packages when they can't be installed, and says so", POSIX_ONLY, (t) => {
   const { "package-lock.json": _lock, ...withoutLock } = FILES;
   for (const [files, env, cause] of [

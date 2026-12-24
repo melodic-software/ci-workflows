@@ -189,14 +189,18 @@ export function installTouchedPackageDependencies(rootDir, base, changedFiles, e
   });
 }
 
-export function installRootPackageDependencies(rootDir, base, env, options = {}) {
-  if (fs.existsSync(path.join(rootDir, "node_modules"))) {
-    return { installed: ["."], links: [] };
-  }
-  const manifest = fs.readFileSync(path.join(rootDir, "package.json"), "utf8");
-  if (!mayDeclareDependencies(manifest)) return { installed: [], links: [] };
+function needsInstall(packageDir) {
+  return (
+    !fs.existsSync(path.join(packageDir, "node_modules")) &&
+    mayDeclareDependencies(fs.readFileSync(path.join(packageDir, "package.json"), "utf8"))
+  );
+}
+
+export function installPackageRootDependencies(rootDir, roots, base, env, options = {}) {
+  const missing = roots.filter((root) => needsInstall(path.join(rootDir, root)));
+  if (missing.length === 0) return { installed: [], links: [] };
   const log = options.log ?? writeError;
-  return installPackages(rootDir, base, ["."], env, {
+  return installPackages(rootDir, base, missing, env, {
     ...options,
     log: (line) => log(`${line}. Findings about packages and commands may be wrong.`),
     tool: "knip",

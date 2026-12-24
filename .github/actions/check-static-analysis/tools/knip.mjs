@@ -26,8 +26,7 @@ import {
   withEnclosingFolders,
 } from "./knip-package-roots.mjs";
 import { assertValidJsonPayload, resolveTrustedNpmBinary, runScanner } from "./npm-provisioner.mjs";
-import { installRootPackageDependencies, removeDependencyLinks } from "./package-deps.mjs";
-import { mayDeclareDependencies } from "./package-policy.mjs";
+import { installPackageRootDependencies, removeDependencyLinks } from "./package-deps.mjs";
 
 const PINNED_KNIP_VERSION = "6.57.0";
 export const KNIP = { binary: "knip", npmPackage: "knip", version: PINNED_KNIP_VERSION };
@@ -431,25 +430,13 @@ function describeFiles(files) {
   return `${files.slice(0, 5).join(", ")}${more}`;
 }
 
-function reportUncheckedPlaces(ctx, roots, jsFiles) {
+function reportUncheckedFiles(ctx, roots, jsFiles) {
   const homeless = jsFiles.filter((file) => findOwningRoot(roots, file) === undefined);
-  if (homeless.length > 0) {
-    warn(
-      ctx,
-      `knip: not checked, because they belong to no package.json: ${describeFiles(homeless)}. ${TO_CHECK_THEM}`,
-    );
-  }
-  for (const root of roots.filter((folder) => folder !== ".")) {
-    const [manifest, modules] = ["package.json", "node_modules"].map((name) =>
-      path.join(ctx.rootDir, root, name),
-    );
-    if (mayDeclareDependencies(fs.readFileSync(manifest, "utf8")) && !fs.existsSync(modules)) {
-      warn(
-        ctx,
-        `knip: dependencies of ${root} not installed. Findings about packages and commands may be wrong.`,
-      );
-    }
-  }
+  if (homeless.length === 0) return;
+  warn(
+    ctx,
+    `knip: not checked, because they belong to no package.json: ${describeFiles(homeless)}. ${TO_CHECK_THEM}`,
+  );
 }
 
 export function checkKnip(ctx) {
@@ -473,12 +460,11 @@ export function checkKnip(ctx) {
   const judge = (judged) => judgeTree({ ...judged, explain }, isConfigEdited);
   if (!isConfigEdited && listActiveRoots(ctx).length === 0) return judge(ctx);
   reportIgnoredSource(ctx);
-  reportUncheckedPlaces(ctx, roots, jsFiles);
-  const { links } = roots.includes(".")
-    ? installRootPackageDependencies(rootDir, trustedInstallBase(snapshot, env), env, {
-        log: ctx.log,
-      })
-    : { links: [] };
+  reportUncheckedFiles(ctx, roots, jsFiles);
+  const installBase = trustedInstallBase(snapshot, env);
+  const { links } = installPackageRootDependencies(rootDir, roots, installBase, env, {
+    log: ctx.log,
+  });
   try {
     if (cannotCompare) {
       warn(
