@@ -6,7 +6,6 @@ issue_number="${ISSUE_NUMBER:-}"
 command_label="${COMMAND_LABEL:-}"
 stage_enabled="${STAGE_ENABLED:-}"
 investigation_enabled="${INVESTIGATION_ENABLED:-}"
-branch_prefix="${BRANCH_PREFIX:-investigation/item-}"
 
 if [[ ! "$issue_number" =~ ^[1-9][0-9]*$ ]]; then
   echo "issue-number must be a positive integer." >&2
@@ -29,9 +28,11 @@ if [[ "$enabled" == "true" ]]; then
       run_explore="true"
       run_research="true"
       ;;
-    prune) run_prune="true" ;;
+    prune)
+      enabled="false"
+      ;;
     *)
-      echo "::error::Unsupported command-label for commit-investigation: '${command_label}' (silent needs-prototype no-op is disabled; map to needs-exploration, needs-research, all, or prune)." >&2
+      echo "::error::Unsupported command-label for investigation: '${command_label}' (map to needs-exploration, needs-research, or all)." >&2
       exit 1
       ;;
   esac
@@ -39,7 +40,7 @@ fi
 
 {
   echo "enabled=$enabled"
-  echo "investigation-branch=${branch_prefix}${issue_number}"
+  echo "investigation-branch="
   echo "run-explore=$run_explore"
   echo "run-research=$run_research"
   echo "run-prune=$run_prune"

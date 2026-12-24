@@ -30,7 +30,11 @@ import {
   unknownKeyMessage,
   validateRawRootObject,
 } from "./validators.ts";
-import { parseImplementationConfig, parseInvestigationConfig } from "./work-parsers.ts";
+import {
+  parseDiscoveryConfig,
+  parseImplementationConfig,
+  parseInvestigationConfig,
+} from "./work-parsers.ts";
 
 const KNOWN_TOP_LEVEL_KEYS = new Set([
   "$schema",
@@ -45,6 +49,7 @@ const KNOWN_TOP_LEVEL_KEYS = new Set([
   "capabilities",
   "workAdmission",
   "investigation",
+  "discovery",
   "implementation",
   "simplification",
   "telemetry",
@@ -185,6 +190,7 @@ export function parseAutomationConfig(
   const executionBase = parseExecutionSeam(root.execution, rejections);
   const workAdmission = parseAdmissionConfig(root.workAdmission, rejections);
   const investigation = parseInvestigationConfig(root.investigation, rejections);
+  const discovery = parseDiscoveryConfig(root.discovery, rejections);
   const implementation = parseImplementationConfig(root.implementation, rejections);
   const simplification = parseSimplifyConfig(root.simplification, rejections);
   const pipeline = parsePipelineConfig(root.pipeline, rejections);
@@ -224,6 +230,7 @@ export function parseAutomationConfig(
       capabilities,
       workAdmission,
       investigation,
+      discovery,
       implementation,
       simplification,
       telemetry,

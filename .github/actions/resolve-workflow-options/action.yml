@@ -127,6 +127,9 @@ outputs:
   dependabot-tier:
     description: Resolved `dependabot-tier` option.
     value: ${{ steps.resolve.outputs.dependabot-tier }}
+  dependabot-commits-verified:
+    description: Resolved `dependabot-commits-verified` option.
+    value: ${{ steps.resolve.outputs.dependabot-commits-verified }}
   disallowed-tools:
     description: Resolved `disallowed-tools` option.
     value: ${{ steps.resolve.outputs.disallowed-tools }}
@@ -232,6 +235,9 @@ outputs:
   merge-risk-escalated:
     description: Resolved `merge-risk-escalated` option.
     value: ${{ steps.resolve.outputs.merge-risk-escalated }}
+  merge-risk-escalation-reasons:
+    description: Resolved `merge-risk-escalation-reasons` option.
+    value: ${{ steps.resolve.outputs.merge-risk-escalation-reasons }}
   merge-risk-score:
     description: Resolved `merge-risk-score` option.
     value: ${{ steps.resolve.outputs.merge-risk-score }}

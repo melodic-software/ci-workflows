@@ -152,6 +152,8 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
       "pipeline-stage-order": JSON.stringify(config.pipeline.stageOrder),
       "investigation-enabled": String(config.investigation.enabled && breaker === undefined),
       "investigation-branch-prefix": config.investigation.branchPrefix,
+      "discovery-cross-repo-read": String(config.discovery.crossRepoRead),
+      "discovery-strict-clean-room": String(config.discovery.strictCleanRoom),
       "simplify-trigger": simplifyTrigger,
       "simplify-every-merges": String(config.simplification.everyMerges),
       "simplify-interval-hours": String(config.simplification.intervalHours),

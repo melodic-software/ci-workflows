@@ -599,6 +599,18 @@ function buildOptionalIncrementalFields(env) {
   };
 }
 
+function parseJsonStringArray(raw) {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((item) => typeof item === "string" && item.trim() !== "")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 function buildReducePayloadObject({
   env,
   sw,
@@ -616,6 +628,8 @@ function buildReducePayloadObject({
     mergeBase: env.MERGE_BASE || "",
     runId: Number(env.RUN_ID || "0"),
     mergeRiskTier: env.RISK_TIER || "medium",
+    mergeRiskEscalated: env.RISK_ESC === "true",
+    mergeRiskEscalationReasons: parseJsonStringArray(env.RISK_ESC_REASONS),
     policyDigest: env.POLICY_DIGEST || "",
     ctxResult: env.CTX_RESULT,
     stage: env.STAGE,
@@ -629,6 +643,7 @@ function buildReducePayloadObject({
     securitySkipReason: env.SEC_SKIP_REASON || "",
     securitySensitive: env.SEC_SENSITIVE !== "false",
     dependabotTier: env.DEPENDABOT_TIER || "not-dependabot",
+    dependabotCommitsVerified: env.DEPENDABOT_COMMITS_VERIFIED === "true",
     runAttempt: env.RUN_ATTEMPT,
     ...summarySource,
     ...buildOptionalIncrementalFields(env),

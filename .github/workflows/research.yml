@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       issue-number:
-        description: Positive integer issue number owning the investigation branch.
+        description: Positive integer issue number owning the research artifact.
         type: string
         default: ''
       role:
@@ -30,7 +30,7 @@ on:
         required: false
     outputs:
       investigation-branch:
-        description: Target investigation branch name (`investigation/item-<id>`).
+        description: Deprecated investigation branch output (empty; artifacts are published on the issue).
         value: ${{ jobs.resolve-config.outputs.investigation-branch }}
       emitted-events:
         description: Comma-separated past-tense labels emitted (`researched`).
@@ -39,7 +39,7 @@ on:
         description: '`true` when research confirmed an existing fix on default branch.'
         value: ${{ jobs.publish-investigation.outputs.verify-existing-fix-pivot }}
       pruned:
-        description: '`true` when the investigation branch was pruned.'
+        description: Deprecated branch-prune flag (always `'false'`).
         value: ${{ jobs.publish-investigation.outputs.pruned }}
       traceparent:
         description: Propagated W3C `traceparent`.
@@ -62,9 +62,10 @@ jobs:
       issues: read
     outputs:
       enabled: ${{ steps.plan.outputs.enabled }}
-      investigation-branch: ${{ steps.plan.outputs.investigation-branch }}
+      investigation-branch: ''
       run-research: ${{ steps.plan.outputs.run-research }}
-      run-prune: ${{ steps.plan.outputs.run-prune }}
+      strict-clean-room: ${{ steps.config.outputs.discovery-strict-clean-room || 'false' }}
+      allow-web-research: ${{ steps.config.outputs.discovery-strict-clean-room != 'true' && steps.stage.outputs.trusted-issue-context == 'true' && github.event.repository.visibility == 'public' }}
       existing-fix-pivot: ${{ steps.stage.outputs.existing-fix-pivot || 'false' }}
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
@@ -130,7 +131,6 @@ jobs:
           COMMAND_LABEL: ${{ steps.opts.outputs.command-label }}
           STAGE_ENABLED: ${{ steps.config.outputs.stage-enabled }}
           INVESTIGATION_ENABLED: ${{ steps.config.outputs.investigation-enabled }}
-          BRANCH_PREFIX: ${{ steps.config.outputs.investigation-branch-prefix }}
         with:
           runner: bash
           script: automation-investigation-plan-phases.sh
@@ -154,7 +154,6 @@ jobs:
           mode: research
           issue-number: ${{ steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id }}
           command-label: ${{ steps.opts.outputs.command-label }}
-          investigation-branch: ${{ steps.plan.outputs.investigation-branch }}
           github-token: ${{ steps.mint.outputs.token || github.token }}
 
       - name: Revoke pre-check lane token
@@ -176,7 +175,10 @@ jobs:
       stage: research
       role: ${{ needs.resolve-config.outputs.role }}
       stage-flags: primary=true;metered=${{ needs.resolve-config.outputs.use-metered-api-keys || 'false' }};partitions=1;provider=${{ needs.resolve-config.outputs.provider || 'claude' }}
-      options-json: ${{ format('{{"ctx":{0},"prompt-file":"packages/automation-core/src/capabilities/research/research.md","json-schema-file":"packages/automation-core/src/capabilities/research/research.schema.json","checkout-ref":{1}}}', toJSON(needs.resolve-config.outputs), toJSON(github.sha)) }}
+      options-json: >-
+        ${{ needs.resolve-config.outputs.allow-web-research == 'true'
+        && format('{{"ctx":{0},"prompt-file":"packages/automation-core/src/capabilities/research/research.md","json-schema-file":"packages/automation-core/src/capabilities/research/research.schema.json","tools":"Read\nGrep\nGlob\nWebFetch","allowed-tools":"Read\nGrep\nGlob\nWebFetch(domain:docs.github.com)\nWebFetch(domain:developer.mozilla.org)\nWebFetch(domain:nodejs.org)\nWebFetch(domain:learn.microsoft.com)\nWebFetch(domain:www.typescriptlang.org)\nWebFetch(domain:biomejs.dev)","disallowed-tools":"Bash\nEdit\nWrite\nWebSearch","block-outside-reads":true,"checkout-ref":{1}}}', toJSON(needs.resolve-config.outputs), toJSON(github.sha))
+        || format('{{"ctx":{0},"prompt-file":"packages/automation-core/src/capabilities/research/research.md","json-schema-file":"packages/automation-core/src/capabilities/research/research.schema.json","tools":"Read\nGrep\nGlob","allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Bash\nEdit\nWrite\nWebFetch\nWebSearch","block-outside-reads":true,"checkout-ref":{1}}}', toJSON(needs.resolve-config.outputs), toJSON(github.sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -205,13 +207,13 @@ jobs:
     steps:
       - name: Mint OIDC investigation token
         id: mint
-        if: ${{ (needs.resolve-config.outputs.run-prune == 'true' || needs.research-issue.outputs.structured-output-artifact != '') && needs.resolve-config.outputs.broker-url != '' && needs.resolve-config.outputs.broker-audience != '' }}
+        if: ${{ needs.research-issue.outputs.structured-output-artifact != '' && needs.resolve-config.outputs.broker-url != '' && needs.resolve-config.outputs.broker-audience != '' }}
         uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ needs.resolve-config.outputs.broker-url }}
           broker-audience: ${{ needs.resolve-config.outputs.broker-audience }}
           lane: research
-          activity: publish-investigation
+          activity: research
 
       - name: Publish investigation
         id: publish
@@ -219,9 +221,8 @@ jobs:
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           issue-number: ${{ needs.resolve-config.outputs.issue-number }}
-          investigation-branch: ${{ needs.resolve-config.outputs.investigation-branch }}
           traceparent: ${{ needs.resolve-config.outputs.traceparent }}
-          options-json: ${{ format('{{"command-label":{0},"run-prune":{1},"existing-fix-pivot":{2},"research-artifact":{3}}}', toJSON(needs.resolve-config.outputs.command-label), toJSON(needs.resolve-config.outputs.run-prune), toJSON(needs.resolve-config.outputs.existing-fix-pivot), toJSON(needs.research-issue.outputs.structured-output-artifact)) }}
+          options-json: ${{ format('{{"command-label":{0},"existing-fix-pivot":{1},"research-artifact":{2}}}', toJSON(needs.resolve-config.outputs.command-label), toJSON(needs.resolve-config.outputs.existing-fix-pivot), toJSON(needs.research-issue.outputs.structured-output-artifact)) }}
 
       - name: Revoke investigation lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

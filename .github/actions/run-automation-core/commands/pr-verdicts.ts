@@ -53,6 +53,9 @@ function handleScoreMergeRisk(ctx: CommandExecutionContext): CommandResult {
     ...(typeof payload.commitsCount === "number" ? { commitsCount: payload.commitsCount } : {}),
     filesTruncated: Boolean(payload.filesTruncated),
     commitsTruncated: Boolean(payload.commitsTruncated),
+    ...(typeof payload.mergeRiskEnabled === "boolean"
+      ? { mergeRiskEnabled: payload.mergeRiskEnabled }
+      : {}),
     ...(Array.isArray(payload.escalateOn) ? { escalateOn: toStrings(payload.escalateOn) } : {}),
   });
   const skipDecision = shouldSkipSpecVerify({
@@ -86,6 +89,7 @@ function handleScoreMergeRisk(ctx: CommandExecutionContext): CommandResult {
       "merge-risk-tier": assessment.tier,
       "merge-risk-score": String(assessment.score),
       "merge-risk-escalated": String(assessment.escalateToLlm),
+      "merge-risk-escalation-reasons": JSON.stringify(assessment.escalationReasons),
       "high-risk-files": JSON.stringify(highRiskFiles),
       "security-sensitive": String(
         isSecuritySensitiveChange({
@@ -277,6 +281,7 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     specResult: String(payload.specResult ?? "skipped"),
     specArtifactData: artifacts.specArtifactData,
     dependabotTier: String(payload.dependabotTier ?? "not-dependabot"),
+    dependabotCommitsVerified: Boolean(payload.dependabotCommitsVerified),
     codexFallback,
     ...(degradation ? { isSameRepo: degradation.isSameRepo, degradation } : {}),
     judgeProvenanceByStage: artifacts.judgeProvenanceByStage,
@@ -286,6 +291,8 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     ...(incrementalPlan?.securityCarriedForward
       ? { securityCarriedForward: incrementalPlan.securityCarriedForward }
       : {}),
+    mergeRiskEscalated: Boolean(payload.mergeRiskEscalated),
+    mergeRiskEscalationReasons: toStrings(payload.mergeRiskEscalationReasons),
     semanticClassifierOutcome,
   });
   writeReviewStateIfRequested({

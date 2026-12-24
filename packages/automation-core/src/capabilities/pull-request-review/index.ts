@@ -76,6 +76,7 @@ export {
   type VerifyPriorRunParams,
 } from "./incremental-review-types.ts";
 export {
+  HOLD_PATH_FLOOR,
   NEVER_SKIP_SPEC_PATTERNS,
   type ScoreMergeRiskParams,
   type ShouldSkipSpecVerifyParams,

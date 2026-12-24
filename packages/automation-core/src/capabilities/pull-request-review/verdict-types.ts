@@ -133,6 +133,7 @@ export interface ReducePrPipelineVerdictsParams {
   readonly specResult?: string | undefined;
   readonly specArtifactData?: SpecArtifactData | null | undefined;
   readonly dependabotTier?: string | undefined;
+  readonly dependabotCommitsVerified?: boolean | undefined;
   readonly codexFallback?: CodexFallbackInput | undefined;
   readonly isSameRepo?: boolean | undefined;
   readonly degradation?: DegradationContextInput | undefined;
@@ -142,6 +143,8 @@ export interface ReducePrPipelineVerdictsParams {
   readonly codeCarriedForward?: CarriedForwardStageInput | undefined;
   readonly securityCarriedForward?: CarriedForwardStageInput | undefined;
   readonly semanticClassifierOutcome?: SemanticClassifierOutcome | undefined;
+  readonly mergeRiskEscalated?: boolean | undefined;
+  readonly mergeRiskEscalationReasons?: readonly string[] | undefined;
 }
 
 export interface ReducedFindingSummary {
@@ -162,6 +165,7 @@ export interface ReducedPipelineVerdicts {
   readonly specStatus: string;
   readonly specProvenance: string;
   readonly verifyHold: boolean;
+  readonly mergeRiskHold?: boolean | undefined;
   readonly pipelineOutcome: "fail" | "hold" | "pass";
   readonly shouldSetFailed: boolean;
   readonly failureReasons: readonly string[];

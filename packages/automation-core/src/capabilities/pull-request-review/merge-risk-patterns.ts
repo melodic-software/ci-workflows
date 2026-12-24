@@ -73,6 +73,27 @@ export const BILLING_PATH_PATTERN = compilePathTokenPattern(BILLING_PATH_TOKENS,
   "\\.[Bb][Ii][Cc][Ee][Pp](?:[Pp][Aa][Rr][Aa][Mm])?$",
 ]);
 
+export const HOLD_PATH_FLOOR: readonly {
+  readonly id: string;
+  readonly pattern: RegExp;
+}[] = Object.freeze([
+  Object.freeze({ id: "**/CODEOWNERS", pattern: /(?:^|\/)CODEOWNERS$/iu }),
+  Object.freeze({ id: "**/.gitmodules", pattern: /(?:^|\/)\.gitmodules$/iu }),
+  Object.freeze({ id: "automation.json", pattern: /^(?:\.github\/)?automation\.json$/iu }),
+  Object.freeze({ id: ".github/workflows/**", pattern: /^\.github\/workflows\//iu }),
+  Object.freeze({ id: "docs/review/**", pattern: /^docs\/review\//iu }),
+  Object.freeze({
+    id: "docs/conventions/pr-pipeline.yaml",
+    pattern: /^docs\/conventions\/pr-pipeline\.ya?ml$/iu,
+  }),
+]);
+
+export function matchHoldPathFloor(filenames: readonly string[]): readonly string[] {
+  return Object.freeze(
+    filenames.filter((name) => HOLD_PATH_FLOOR.some((entry) => entry.pattern.test(name))),
+  );
+}
+
 export const NEVER_SKIP_SPEC_PATTERNS = Object.freeze([
   /^\.github\/prompts\//u,
   /^packages\/automation-core\/src\/capabilities\/[^/]+\/(?:[^/]+\.md|[^/]+\.(?:manifest|schema)\.json)$/u,

@@ -208,6 +208,7 @@ function handleClassifyDependabotTier(ctx: CommandExecutionContext): CommandResu
     outputs: {
       "result-json": JSON.stringify(decision),
       "dependabot-tier": decision.tier,
+      "dependabot-commits-verified": String(updates.length > 0),
       "dependabot-skip-ai-review": String(decision.tier === "auto-merge-candidate"),
       "dependabot-reasons": decision.reason,
     },

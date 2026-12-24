@@ -162,14 +162,21 @@ function stageWorkPush(env) {
 }
 
 function writeInvestigationPushPayload(env) {
+  const events = (env.EVENTS || "").split(",").filter(Boolean);
+  const artifacts = [
+    ...(events.includes("explored") ? ["explore.md"] : []),
+    ...(events.includes("researched") ? ["research.md"] : []),
+  ];
   fs.writeFileSync(
     env.COMMENT_PAYLOAD,
     JSON.stringify({
-      branch: env.INVESTIGATION_BRANCH || "",
+      issueNumber: env.ISSUE_NUMBER || "",
+      ...(env.INVESTIGATION_BRANCH ? { branch: env.INVESTIGATION_BRANCH } : {}),
       owner: env.OWNER || "",
       repo: env.REPO || "",
       commandLabel: env.COMMAND_LABEL || "",
-      events: (env.EVENTS || "").split(",").filter(Boolean),
+      events,
+      artifacts,
       pivot: env.PIVOT === "true",
       summaries: JSON.parse(env.SUMMARIES || "{}"),
       stageDir: env.STAGE_DIR || "",
