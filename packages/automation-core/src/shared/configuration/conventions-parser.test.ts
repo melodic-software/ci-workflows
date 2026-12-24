@@ -21,7 +21,6 @@ const FULL_CONVENTIONS = {
     lint: "block",
     keepList: "docs/comment-keep.txt",
     classCMaxLines: 3,
-    adrDir: "docs/adr",
     docScope: "public",
     docMaxLines: 12,
     allow: ["TODO"],

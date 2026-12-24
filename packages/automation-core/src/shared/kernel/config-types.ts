@@ -177,7 +177,6 @@ export interface CommentPolicyConventionsConfig {
   readonly lint?: CommentPolicyLintMode | undefined;
   readonly keepList?: string | undefined;
   readonly classCMaxLines?: number | undefined;
-  readonly adrDir?: string | undefined;
   readonly docScope?: CommentPolicyDocScope | undefined;
   readonly docMaxLines?: number | undefined;
   readonly allow?: readonly string[] | undefined;
