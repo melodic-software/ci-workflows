@@ -56,65 +56,71 @@ function runCollectCli(subcommand, { cwd, env }) {
   });
 }
 
-test("review-pull-request.yml wires collect-review-standards fail-closed before uploads and preserves sandboxing", () => {
+test("review-pull-request.yml wires collect-review-standards fail-closed before the policy digest and preserves sandboxing", () => {
   const workflow = readYaml(path.join(WORKFLOWS_DIR, "review-pull-request.yml"));
   assert.equal(
     workflow.jobs["resolve-pr-context"].uses,
     "$/" + ".github/workflows/_resolve-pr-context.yml",
   );
-  const resolveWorkflow = readYaml(path.join(WORKFLOWS_DIR, "_resolve-pr-context.yml"));
-  const publishContextAction = readYaml(path.join(ACTIONS_DIR, "publish-pr-context", "action.yml"));
+  const resolveSteps = readYaml(path.join(WORKFLOWS_DIR, "_resolve-pr-context.yml")).jobs[
+    "resolve-pr-context"
+  ].steps;
+  const stepsOf = (name) => readYaml(path.join(ACTIONS_DIR, name, "action.yml")).runs.steps;
+  const callOf = (steps, name) => {
+    const index = steps.findIndex((step) => step.uses === `$/.github/actions/${name}`);
+    assert.ok(index >= 0, `missing a step that uses ${name}`);
+    return { index, step: steps[index] };
+  };
   const action = readYaml(path.join(ACTIONS_DIR, "collect-review-standards", "action.yml"));
 
-  const publishStep = resolveWorkflow.jobs["resolve-pr-context"].steps.find(
-    (step) => step.uses === "$/.github/actions/publish-pr-context",
-  );
-  assert.ok(publishStep, "_resolve-pr-context must invoke $/.github/actions/publish-pr-context");
-  assert.equal(publishStep.with?.["is-dependabot"], `\${{ steps.fetch.outputs.is-dependabot }}`);
-  assert.equal(publishStep.with?.["all-ai-disabled"], `\${{ steps.cred.outputs.all-ai-disabled }}`);
-
-  const steps = publishContextAction.runs.steps;
-  const standardsIdx = steps.findIndex(
-    (step) => step.uses === "$/.github/actions/collect-review-standards",
-  );
+  const collectContext = callOf(resolveSteps, "collect-pr-review-context");
+  const resolveIncremental = callOf(resolveSteps, "resolve-incremental-review");
+  const publishContext = callOf(resolveSteps, "publish-pr-context");
   assert.ok(
-    standardsIdx >= 0,
-    "publish-pr-context must invoke $/.github/actions/collect-review-standards",
+    collectContext.index < resolveIncremental.index,
+    "org-review.md must be staged before resolve-incremental-review computes the policy digest",
   );
-  const standardsStep = steps[standardsIdx];
-  assert.equal(standardsStep.id, "standards");
-  assert.match(
-    String(standardsStep.if ?? ""),
-    /inputs\.is-dependabot == 'true'\s*\|\|\s*inputs\.all-ai-disabled != 'true'/u,
+  assert.ok(resolveIncremental.index < publishContext.index);
+  assert.equal(
+    collectContext.step.with["stage-owner-threat-model"],
+    `\${{ steps.cred.outputs.all-ai-disabled != 'true' }}`,
   );
-  assert.match(
-    String(standardsStep.with?.["stage-review"] ?? ""),
-    /inputs\.all-ai-disabled != 'true'/u,
+  assert.equal(
+    publishContext.step.with["is-dependabot"],
+    `\${{ steps.fetch.outputs.is-dependabot }}`,
   );
-  const targetDirs = String(standardsStep.with?.["target-dirs"] ?? "")
-    .split(/\r?\n/u)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-  assert.deepEqual(targetDirs, [
+  assert.equal(
+    publishContext.step.with["all-ai-disabled"],
+    `\${{ steps.cred.outputs.all-ai-disabled }}`,
+  );
+
+  const contextSteps = stepsOf("collect-pr-review-context");
+  const partitionIdx = contextSteps.findIndex((step) => step.id === "partition");
+  const { index: criteriaIdx, step: criteriaStep } = callOf(
+    contextSteps,
+    "collect-review-standards",
+  );
+  assert.ok(partitionIdx >= 0 && partitionIdx < criteriaIdx, "the target directories must exist");
+  assert.equal(criteriaStep.if, `\${{ inputs.stage-owner-threat-model == 'true' }}`);
+  assert.equal(criteriaStep.with["stage-review"], undefined);
+  assert.equal(action.inputs["stage-review"].default, "true");
+  assert.deepEqual(criteriaStep.with["target-dirs"].trim().split(/\r?\n/u), [
     `\${{ runner.temp }}/pr-context`,
     `\${{ runner.temp }}/pr-partitions`,
   ]);
-  assert.notEqual(standardsStep["continue-on-error"], true);
+  assert.notEqual(criteriaStep["continue-on-error"], true);
 
-  const uploadContextIdx = steps.findIndex((step) => step.name === "Upload PR context artifact");
-  const uploadPartitionsIdx = steps.findIndex(
-    (step) => step.name === "Upload unified PR partition artifact",
-  );
-  assert.ok(uploadContextIdx > standardsIdx, "collect must precede pr-context upload");
-  assert.ok(uploadPartitionsIdx > standardsIdx, "collect must precede pr-partitions upload");
-
-  const dependabotStageStep = steps.find((step) => step.name === "Stage Dependabot payload");
-  assert.ok(dependabotStageStep?.env, "missing Stage Dependabot payload env");
-  assert.equal(
-    dependabotStageStep.env.STANDARDS_OPT_IN,
-    `\${{ steps.standards.outputs.opted-in }}`,
-  );
-  assert.equal(dependabotStageStep.env.STANDARDS_DIR, `\${{ steps.standards.outputs.path }}`);
+  const publishSteps = stepsOf("publish-pr-context");
+  const { index: optInIndex, step: optInStep } = callOf(publishSteps, "collect-review-standards");
+  assert.equal(optInStep.id, "standards");
+  assert.equal(optInStep.if, `\${{ inputs.is-dependabot == 'true' }}`);
+  assert.equal(optInStep.with["stage-review"], "false");
+  assert.notEqual(optInStep["continue-on-error"], true);
+  const dependabotIdx = publishSteps.findIndex((step) => step.name === "Stage Dependabot payload");
+  assert.ok(dependabotIdx > optInIndex);
+  const dependabotEnv = publishSteps[dependabotIdx].env;
+  assert.equal(dependabotEnv.STANDARDS_OPT_IN, `\${{ steps.standards.outputs.opted-in }}`);
+  assert.equal(dependabotEnv.STANDARDS_DIR, `\${{ steps.standards.outputs.path }}`);
 
   assert.match(
     String(workflow.jobs["review-code"]?.with?.["options-json"] ?? ""),

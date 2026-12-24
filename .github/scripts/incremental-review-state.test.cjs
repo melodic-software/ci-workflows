@@ -92,6 +92,7 @@ test("computeReviewPolicyDigest invalidates on any policy, prompt, schema, threa
     securitySchema: '{"type":"object"}',
     ownerThreatModel: "threat model v1",
     policyContext: "policy context v1",
+    reviewCriteria: "review criteria v1",
     ciWorkflowsSha: "a".repeat(40),
     mergeBase: "b".repeat(40),
   };
@@ -108,6 +109,7 @@ test("computeReviewPolicyDigest invalidates on any policy, prompt, schema, threa
     ["securitySchema", '{"type":"object","additionalProperties":false}'],
     ["ownerThreatModel", "threat model v2"],
     ["policyContext", "policy context v2"],
+    ["reviewCriteria", "review criteria v2"],
     ["ciWorkflowsSha", "c".repeat(40)],
     ["mergeBase", "d".repeat(40)],
   ]) {
@@ -587,7 +589,7 @@ test("zero-trust review workflows enforce cache-mode: none and never use actions
   }
 });
 
-test("resolveIncrementalReviewState binds policy_digest to resolved stage configs, overrides, selected prompt content, and the staged policy context", async () => {
+test("resolveIncrementalReviewState binds policy_digest to resolved stage configs, overrides, selected prompt content, and the staged policy files", async () => {
   const { resolveIncrementalReviewState } = await loadEsm(
     ".github/scripts/automation-pr-review-state.mjs",
   );
@@ -663,16 +665,20 @@ test("resolveIncrementalReviewState binds policy_digest to resolved stage config
     "utf8",
   );
   const changedPromptBody = await runDigest();
-  fs.writeFileSync(path.join(contextDir, "policy-context.md"), "Policy v1\n", "utf8");
-  const firstPolicy = await runDigest();
-  fs.writeFileSync(path.join(contextDir, "policy-context.md"), "Policy v2\n", "utf8");
-  const changedPolicy = await runDigest();
 
   assert.notEqual(baseline, changedModel);
   assert.notEqual(baseline, changedOverride);
   assert.notEqual(baseline, changedPromptBody);
-  assert.notEqual(changedPromptBody, firstPolicy);
-  assert.notEqual(firstPolicy, changedPolicy);
+
+  for (const file of ["owner-threat-model.md", "policy-context.md", "org-review.md"]) {
+    const unstaged = await runDigest();
+    fs.writeFileSync(path.join(contextDir, file), "Rules v1\n", "utf8");
+    const first = await runDigest();
+    assert.notEqual(first, unstaged, `staging ${file} must change policy_digest`);
+    assert.equal(await runDigest(), first, `an unchanged ${file} must keep policy_digest`);
+    fs.writeFileSync(path.join(contextDir, file), "Rules v2\n", "utf8");
+    assert.notEqual(await runDigest(), first, `a changed ${file} must change policy_digest`);
+  }
 
   const resolveWf = fs.readFileSync(
     path.join(REPO_ROOT, ".github/workflows/_resolve-pr-context.yml"),

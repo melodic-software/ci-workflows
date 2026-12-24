@@ -123,6 +123,7 @@ export function computeReviewPolicyDigest(params) {
     securitySchema: params.securitySchema ?? "",
     ownerThreatModel: params.ownerThreatModel ?? "",
     policyContext: params.policyContext ?? "",
+    reviewCriteria: params.reviewCriteria ?? "",
     ciWorkflowsSha: params.ciWorkflowsSha ?? "",
     mergeBase: params.mergeBase ?? "",
   });
@@ -545,6 +546,7 @@ function readIncrementalInputs(env, context) {
   const securityStageConfig = buildEffectiveStageConfig(env.SEC_STAGE_CONFIG, secIncremental, env);
   const workspaceDir = env.GITHUB_WORKSPACE || process.cwd();
   const contextDir = String(env.CONTEXT_DIR || "");
+  const readStagedFile = (name) => readFileOrEmpty(contextDir ? path.join(contextDir, name) : "");
   const mergeBase = String(env.MERGE_BASE || "").trim();
   const policyDigest = computeReviewPolicyDigest({
     codeStageConfig,
@@ -557,17 +559,16 @@ function readIncrementalInputs(env, context) {
     ),
     codeSchema: readFileOrEmpty(CODE_SCHEMA_PATH),
     securitySchema: readFileOrEmpty(SEC_SCHEMA_PATH),
-    ownerThreatModel: readFileOrEmpty(
-      contextDir ? path.join(contextDir, "owner-threat-model.md") : "",
-    ),
-    policyContext: readFileOrEmpty(contextDir ? path.join(contextDir, "policy-context.md") : ""),
+    ownerThreatModel: readStagedFile("owner-threat-model.md"),
+    policyContext: readStagedFile("policy-context.md"),
+    reviewCriteria: readStagedFile("org-review.md"),
     ciWorkflowsSha: resolveCiWorkflowsCommitSha(env),
     mergeBase,
   });
-  const summary = parseJsonObject(
-    readFileOrEmpty(contextDir ? path.join(contextDir, "partition-summary.json") : ""),
-    { tier: 1, partitions: [] },
-  );
+  const summary = parseJsonObject(readStagedFile("partition-summary.json"), {
+    tier: 1,
+    partitions: [],
+  });
   const summaryPartitions = Array.isArray(summary.partitions) ? summary.partitions : [];
   const partitionContentHashes = Object.fromEntries(
     summaryPartitions
