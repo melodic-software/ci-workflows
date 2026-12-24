@@ -5,7 +5,7 @@ import process from "node:process";
 
 import { summarizePolicyRatchets } from "#automation-core/checks";
 
-import { writeError, writeLog } from "../check-static-analysis/tools/step-log.mjs";
+import { withoutCommands, writeError, writeLog } from "../check-static-analysis/tools/step-log.mjs";
 import { qualifyBaseRef } from "./base-ref.mjs";
 
 const ENGINE = "components/policy-ratchets/check-policy-ratchets.mjs";
@@ -80,9 +80,29 @@ function appendToFile(file, text) {
   if (file) appendFileSync(file, `${text}\n`, "utf8");
 }
 
-function formatFinding({ file, line, rule, message }) {
-  const location = line ? `${file}:${String(line)}` : file;
-  return `${location}: [${rule}] ${message}`;
+function formatLocation({ file, line }) {
+  return line ? `${file}:${String(line)}` : file;
+}
+
+function formatFinding(finding) {
+  return `${formatLocation(finding)}: [${finding.rule}] ${finding.message}`;
+}
+
+function listAdvisoryFindings(findings) {
+  if (findings.length === 0) return "";
+  const byAdvice = Map.groupBy(findings, ({ rule, message }) => `[${rule}] ${message}`);
+  const lines = [...byAdvice].flatMap(([advice, found]) => [
+    advice,
+    ...found.map((finding) => `- ${formatLocation(finding)}`),
+  ]);
+  return [
+    "",
+    `#### Advisory findings: ${String(findings.length)}`,
+    "",
+    "```text",
+    ...lines.map(withoutCommands),
+    "```",
+  ].join("\n");
 }
 
 function writeReport(report, hasBase) {
@@ -111,7 +131,10 @@ function checkPolicyRatchets(env) {
     buckets: report,
     mutationReport: report.mutationReport,
   });
-  appendToFile(env.GITHUB_STEP_SUMMARY, summaryMarkdown);
+  appendToFile(
+    env.GITHUB_STEP_SUMMARY,
+    `${summaryMarkdown}\n${listAdvisoryFindings(report.advisoryFindings)}`,
+  );
   appendToFile(
     env.GITHUB_OUTPUT,
     `config-source=${report.configSource.replaceAll(/[\r\n]+/gu, " ")}`,
