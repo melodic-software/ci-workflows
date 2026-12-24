@@ -67,8 +67,6 @@ ast-grep:
   **/*.cts
   **/*.mts
   **/*.tsx
-  **/sgconfig.y*ml
-  **/ast-grep/**
   automation.json
   .github/automation.json
   .github/workflows/*pr-*-checks.yml
@@ -132,7 +130,6 @@ yamllint:
 hadolint:
   **/Dockerfile*
   **/*.[Dd]ockerfile
-  **/.hadolint.y*ml
   automation.json
   .github/automation.json
   .github/workflows/*pr-*-checks.yml

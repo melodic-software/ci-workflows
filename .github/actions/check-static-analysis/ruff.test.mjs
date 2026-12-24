@@ -228,6 +228,18 @@ test("ruff reports an unformatted file as the rule format, and a formatted file 
   assert.deepEqual(blockedRules(run()), ["bad.py format"]);
 });
 
+test("ruff judges stubs and notebooks too", (t) => {
+  const cell = { cell_type: "code", metadata: {}, outputs: [], execution_count: null };
+  const notebook = { cells: [{ ...cell, source: [UNFORMATTED] }], metadata: {}, nbformat: 4 };
+  const { run } = checkFormatFixture(t, {
+    files: {
+      "a.pyi": "x : int\n",
+      "b.ipynb": JSON.stringify({ ...notebook, nbformat_minor: 5 }),
+    },
+  });
+  assert.deepEqual(new Set(blockedRules(run())), new Set(["a.pyi format", "b.ipynb format"]));
+});
+
 test("the fix that the format finding names clears it, with the settings that judged the file", (t) => {
   const singleQuotes = '[format]\nquote-style = "single"\n';
   const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-std-"));

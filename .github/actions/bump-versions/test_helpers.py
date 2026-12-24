@@ -7,20 +7,18 @@ import subprocess
 import unittest
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any
 from unittest import mock
 
 import publish
 import runtime
-
-_T = TypeVar("_T")
 
 needs_yq = unittest.skipUnless(
     shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)"
 )
 
 
-def require_non_none(value: _T | None) -> _T:
+def require_non_none[T](value: T | None) -> T:
     if value is None:
         raise AssertionError("expected non-None value")
     return value
