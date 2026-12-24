@@ -1,0 +1,85 @@
+name: Ad-Hoc Agent Operations
+description: >-
+  Prepare bounded context, evaluate structured outputs (including perf-hill-climb
+  benchmark gates and mandatory harnessProblems), and publish draft pull requests
+  for ad-hoc-agent.yml.
+
+inputs:
+  operation:
+    description: Operation to run (`prepare`, `evaluate`, or `publish`).
+    required: true
+  github-token:
+    description: Scoped GitHub token for API reads or draft PR publication.
+    required: false
+    default: ''
+
+outputs:
+  should-run:
+    description: '`true` when context validation and open-PR caps permit execution.'
+    value: ${{ steps.run.outputs.should-run }}
+  can-publish:
+    description: '`true` when mode=draft-pr, context is runnable, and broker coordinates are configured.'
+    value: ${{ steps.run.outputs.can-publish }}
+  skip-reason:
+    description: Machine-readable skip or validation failure reason, or empty.
+    value: ${{ steps.run.outputs.skip-reason }}
+  capability:
+    description: Validated canonical capability identifier.
+    value: ${{ steps.run.outputs.capability }}
+  mode:
+    description: Validated execution mode (`readonly` or `draft-pr`).
+    value: ${{ steps.run.outputs.mode }}
+  base-branch:
+    description: Target base branch name.
+    value: ${{ steps.run.outputs.base-branch }}
+  head-sha:
+    description: Resolved 40-hex base commit SHA.
+    value: ${{ steps.run.outputs.head-sha }}
+  target-branch:
+    description: Target branch for `draft-pr` mode, or empty in `readonly` mode.
+    value: ${{ steps.run.outputs.target-branch }}
+  context-dir:
+    description: Local directory containing staged `.automation-context` files.
+    value: ${{ steps.run.outputs.context-dir }}
+  artifact-name:
+    description: Context artifact name for agent stage handoff.
+    value: ${{ steps.run.outputs.artifact-name }}
+  outcome:
+    description: Evaluated ad-hoc run outcome (`changes-proposed`, `clean`, `findings-reported`, `skipped`, or `failed`).
+    value: ${{ steps.run.outputs.outcome }}
+  task-result:
+    description: Normalized telemetry task result (`success`, `skipped`, or `failure`).
+    value: ${{ steps.run.outputs.task-result }}
+  should-publish:
+    description: '`true` when mode=draft-pr and verified patch passes all policy and benchmark gates.'
+    value: ${{ steps.run.outputs.should-publish }}
+  publish-blocked-reason:
+    description: Reason draft PR publication was blocked, or empty.
+    value: ${{ steps.run.outputs.publish-blocked-reason }}
+  harness-problems-count:
+    description: Count of reported harness problems persisted in result.json.
+    value: ${{ steps.run.outputs.harness-problems-count }}
+  report-dir:
+    description: Local directory containing canonical `result.json` and `report.md` artifacts.
+    value: ${{ steps.run.outputs.report-dir }}
+  pr-number:
+    description: Opened draft pull request number, or empty.
+    value: ${{ steps.run.outputs.pr-number }}
+  pr-url:
+    description: Opened draft pull request URL, or empty.
+    value: ${{ steps.run.outputs.pr-url }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Run ad-hoc agent operation
+      id: run
+      shell: bash
+      env:
+        AD_HOC_OPERATION: ${{ inputs.operation }}
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: node "$GITHUB_ACTION_PATH/dispatch.mjs"

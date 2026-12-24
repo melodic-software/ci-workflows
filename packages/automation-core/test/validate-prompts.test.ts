@@ -66,7 +66,7 @@ function assertRejected(
 test("repository capability prompts and outputSchemas pass validation", () => {
   const result = validatePrompts({ repoRoot: REPO_ROOT });
   assert.equal(result.ok, true, result.errors.join("\n"));
-  assert.equal(result.checked, 13);
+  assert.equal(result.checked, 14);
   assert.deepEqual(result.errors, []);
 });
 

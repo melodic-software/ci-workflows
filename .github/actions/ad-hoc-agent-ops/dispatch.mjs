@@ -1,0 +1,25 @@
+#!/usr/bin/env node
+
+import process from "node:process";
+
+import { runPrepare } from "./prepare.mjs";
+import { runPublish } from "./publish.mjs";
+
+const operation = (process.env.AD_HOC_OPERATION ?? "").trim();
+
+async function main() {
+  if (operation === "prepare") {
+    await runPrepare();
+    return;
+  }
+  if (operation === "evaluate" || operation === "publish") {
+    await runPublish();
+    return;
+  }
+  throw new Error(`Unsupported ad-hoc-agent-ops operation: ${operation}`);
+}
+
+main().catch((error) => {
+  process.stderr.write(`::error::${error instanceof Error ? error.message : String(error)}\n`);
+  process.exitCode = 1;
+});

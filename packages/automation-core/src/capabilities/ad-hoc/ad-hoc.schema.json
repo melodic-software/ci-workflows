@@ -1,0 +1,95 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Ad-Hoc Agent Output v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "status",
+    "capability",
+    "mode",
+    "summary",
+    "findings",
+    "files_changed",
+    "verification_command",
+    "verification_passed",
+    "harness_problems"
+  ],
+  "properties": {
+    "status": {
+      "enum": ["changes-proposed", "clean", "findings-reported", "skipped"]
+    },
+    "capability": {
+      "enum": [
+        "simplify-code",
+        "tidy-code",
+        "scan-architecture",
+        "doc-ablation",
+        "retro-audit",
+        "perf-hill-climb",
+        "custom"
+      ]
+    },
+    "mode": {
+      "enum": ["readonly", "draft-pr"]
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1200
+    },
+    "findings": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["severity", "title", "detail"],
+        "properties": {
+          "severity": { "enum": ["high", "medium", "low", "info"] },
+          "path": { "type": "string", "maxLength": 256 },
+          "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "detail": { "type": "string", "minLength": 1, "maxLength": 600 }
+        }
+      }
+    },
+    "files_changed": {
+      "type": "array",
+      "maxItems": 100,
+      "items": { "type": "string", "minLength": 1, "maxLength": 256 }
+    },
+    "verification_command": {
+      "type": "string",
+      "maxLength": 300
+    },
+    "verification_passed": {
+      "type": "boolean"
+    },
+    "benchmark": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command",
+        "samples",
+        "baseline_median_ms",
+        "candidate_median_ms",
+        "improvement_pct",
+        "sigma_separation"
+      ],
+      "properties": {
+        "command": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "samples": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "baseline_median_ms": { "type": "number", "exclusiveMinimum": 0 },
+        "candidate_median_ms": { "type": "number", "exclusiveMinimum": 0 },
+        "baseline_p95_ms": { "type": "number", "exclusiveMinimum": 0 },
+        "candidate_p95_ms": { "type": "number", "exclusiveMinimum": 0 },
+        "improvement_pct": { "type": "number" },
+        "sigma_separation": { "type": "number" }
+      }
+    },
+    "harness_problems": {
+      "type": "array",
+      "maxItems": 10,
+      "items": { "type": "string", "minLength": 1, "maxLength": 300 }
+    }
+  }
+}

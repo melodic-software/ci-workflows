@@ -20,6 +20,7 @@
     "./secrets": "./src/shared/secrets/index.ts",
     "./telemetry": "./src/shared/telemetry/index.ts",
     "./work-tracking": "./src/shared/work-tracking/index.ts",
+    "./capabilities/ad-hoc": "./src/capabilities/ad-hoc/index.ts",
     "./capabilities/architecture-scanning": "./src/capabilities/architecture-scanning/index.ts",
     "./capabilities/code-simplification": "./src/capabilities/code-simplification/index.ts",
     "./capabilities/code-tidying": "./src/capabilities/code-tidying/index.ts",
