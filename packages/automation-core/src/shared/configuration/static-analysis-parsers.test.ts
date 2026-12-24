@@ -48,6 +48,22 @@ test("a file-scoped static-analysis tool takes exclusions with a reason, in the 
   }
 });
 
+test("an unknown key of an exclusion is named, and deleting a misspelled rule is no fix", () => {
+  const entry = {
+    glob: "**",
+    rul: "one-rule",
+    reason: "false-positive: a Go template: https://example.invalid/why",
+  };
+  assert.throws(
+    () =>
+      loadConfigStrict({
+        schemaVersion: 1,
+        checks: { staticAnalysis: { tools: { biome: { exclude: [entry] } } } },
+      }),
+    /: checks\.staticAnalysis\.tools\.biome\.exclude\[0\]\.rul: Unknown exclude key "rul"\. Fix: spell it "glob", "rule" or "reason"[^;]*; [^;]* Not a fix: deleting a misspelled "rule", because the entry then leaves out the files for every rule$/u,
+  );
+});
+
 test("an exclusion of one rule needs a category, a reason and a link, and one of whole files does not", () => {
   const validate = compileAutomationSchema();
   const LINK = "https://example.invalid/decision";
