@@ -19,6 +19,8 @@ import {
   withBaseTree,
 } from "./git-snapshots.mjs";
 import { parseJsonConfig, parseManifest } from "./json-config.mjs";
+import { createExplainer, TO_CHECK_THEM } from "./knip-explanations.mjs";
+import { withInheritedConfig } from "./knip-inherited-config.mjs";
 import {
   CODE_CONFIG_PATTERN,
   findConfigFolder,
@@ -26,26 +28,14 @@ import {
   KNIP_CONFIG_FILES,
   listPackageRoots,
   withEnclosingFolders,
-  withInheritedConfig,
-} from "./knip-packages.mjs";
+} from "./knip-package-roots.mjs";
 import { assertValidJsonPayload, resolveTrustedNpmBinary, runScanner } from "./npm-provisioner.mjs";
 import { installRootPackageDependencies, removeDependencyLinks } from "./package-deps.mjs";
 import { mayDeclareDependencies } from "./package-policy.mjs";
 
 const PINNED_KNIP_VERSION = "6.57.0";
 export const KNIP = { binary: "knip", npmPackage: "knip", version: PINNED_KNIP_VERSION };
-const UNUSED_FILE_MESSAGE =
-  'knip finds nothing that uses this file. Fix: delete it. If a workflow, a shell script or a computed path uses it, name its path, without wildcards, in "entry" of the knip configuration instead. Not a fix: naming a file there that nothing uses.';
 
-const CODES_ABOUT_USE = new Set([
-  "files",
-  "exports",
-  "types",
-  "nsExports",
-  "nsTypes",
-  "enumMembers",
-  "namespaceMembers",
-]);
 /** Type-only imports and re-exports, which load nothing when the configuration runs. */
 const TYPE_ONLY_PATTERN = /\b(?:import|export)\s+type\s+[^;"'`]*?\bfrom\s*(["'`])[^"'`\n]*\1/gu;
 /** Imports of Node's own modules, which the change can't edit. */
@@ -132,6 +122,15 @@ function withKnipField(manifest, field) {
   return `${JSON.stringify({ ...parseManifest(manifest), knip }, null, 2)}\n`;
 }
 
+function restoreKnipField(pkg, baseField, configs) {
+  const name = "the knip field of package.json";
+  if (pkg.head !== null) {
+    return [{ file: "package.json", name, content: withKnipField(pkg.head, baseField) }];
+  }
+  const isOnlyConfig = baseField && configs.every(({ base }) => base === null);
+  return isOnlyConfig ? [{ file: "knip.json", name, content: baseField }] : [];
+}
+
 /**
  * Compares the working tree, not the diff, so that renames, untracked files and other
  * letter cases are all seen.
@@ -190,19 +189,13 @@ export function compareKnipConfig(rootDir, snapshot) {
       `the knip configuration imports modules, and an edit of those would go unseen. ${USE_JSON_CONFIG}`,
     );
   }
+  const baseField = packageField(pkg.base, "knip");
   const edited = differing.map(({ name, base }) => ({
     file: name,
     name,
     content: base,
   }));
-  const baseField = packageField(pkg.base, "knip");
-  if (pkg.head !== null && headField !== baseField) {
-    edited.push({
-      file: "package.json",
-      name: "the knip field of package.json",
-      content: withKnipField(pkg.head, baseField),
-    });
-  }
+  if (headField !== baseField) edited.push(...restoreKnipField(pkg, baseField, configs));
   const cannotCompare =
     baseField === null ||
     [...configs, pkg].some(({ base }) => base === BASE_FILE_UNREADABLE) ||
@@ -210,8 +203,30 @@ export function compareKnipConfig(rootDir, snapshot) {
   return { edited, cannotCompare };
 }
 
+function listFormerRoots(rootDir, snapshot, roots) {
+  const { resolvedBaseRef: baseRef, repoFiles } = snapshot;
+  if (!baseRef) return [];
+  const prefix = repoPrefix(rootDir) ?? "";
+  const baseConfigs = new Set(
+    snapshot.listBaseTreeFiles((file) => KNIP_CONFIG_FILES.includes(path.posix.basename(file))),
+  );
+  return repoFiles
+    .filter((file) => path.posix.basename(file) === "package.json")
+    .map((file) => path.posix.dirname(file))
+    .filter((folder) => !roots.includes(folder))
+    .filter(
+      (folder) =>
+        KNIP_CONFIG_FILES.some((name) => baseConfigs.has(path.posix.join(folder, name))) ||
+        packageField(
+          readBaseFile(rootDir, baseRef, `${prefix}${path.posix.join(folder, "package.json")}`),
+          "knip",
+        ),
+    );
+}
+
 function compareKnipConfigs(rootDir, snapshot, roots) {
-  const folders = [...new Set(roots.flatMap(withEnclosingFolders))];
+  const formerRoots = listFormerRoots(rootDir, snapshot, roots);
+  const folders = [...new Set([...roots.flatMap(withEnclosingFolders), ...formerRoots])];
   const comparisons = folders.map((folder) => {
     const { edited, cannotCompare, refusal } = compareKnipConfig(
       path.join(rootDir, folder),
@@ -225,7 +240,8 @@ function compareKnipConfigs(rootDir, snapshot, roots) {
     }
     const atRoot = edited.map(({ file, name, content }) => {
       const rootFile = path.posix.join(folder, file);
-      return { file: rootFile, name: name.replace(file, rootFile), content };
+      const rootName = name.replace(/\S+$/u, (last) => path.posix.join(folder, last));
+      return { file: rootFile, name: rootName, content };
     });
     return { edited: atRoot, cannotCompare };
   });
@@ -247,7 +263,14 @@ function runKnip(cwd, env, configArgs) {
   const cmd = resolveTrustedNpmBinary(KNIP, env);
   return runScanner({
     tool: "knip",
-    command: [...cmd, "--reporter", "json", "--no-config-hints", ...configArgs],
+    command: [
+      ...cmd,
+      "--reporter",
+      "json",
+      "--no-config-hints",
+      "--no-suppressions",
+      ...configArgs,
+    ],
     cwd,
     env: {
       ...env,
@@ -262,30 +285,14 @@ function runKnip(cwd, env, configArgs) {
   });
 }
 
-function explainFinding(finding, root, enclosing) {
-  const message = finding.code === "files" ? UNUSED_FILE_MESSAGE : finding.message;
-  if (enclosing === undefined || !CODES_ABOUT_USE.has(finding.code)) return { ...finding, message };
-  const member = path.posix.relative(enclosing, root);
-  const place = enclosing === "." ? "the repository root" : enclosing;
-  return {
-    ...finding,
-    message: `${message}${message.endsWith(".") ? "" : "."} If code outside ${root} uses it, list "." and "${member}" under "workspaces" of the knip configuration in ${place}, and move the "entry" and "project" there under ".".`,
-  };
-}
-
 function runKnipInPackages(rootDir, roots, env) {
-  return roots.flatMap((root) => {
-    const enclosing = findOwningRoot(
-      roots.filter((other) => other !== root),
-      root,
-    );
-    return withInheritedConfig(rootDir, root, (configArgs) =>
+  return roots.flatMap((root) =>
+    withInheritedConfig(rootDir, root, (configArgs) =>
       runKnip(path.join(rootDir, root), env, configArgs),
     )
       .map((finding) => ({ ...finding, file: path.posix.join(root, finding.file) }))
-      .filter(({ file }) => findOwningRoot(roots, file) === root)
-      .map((finding) => explainFinding(finding, root, enclosing));
-  });
+      .filter(({ file }) => findOwningRoot(roots, file) === root),
+  );
 }
 
 function reportIgnoredSource(ctx) {
@@ -333,6 +340,7 @@ function replaceInvalidManifests(rootDir, baseDir, manifests) {
     try {
       parseManifest(fs.readFileSync(base));
     } catch {
+      fs.rmSync(base);
       if (fs.existsSync(head)) fs.copyFileSync(head, base);
     }
   }
@@ -393,9 +401,9 @@ function judgeTree(judged, isConfigEdited) {
         "No explicit knip config (a knip config file or package.json#knip) or ratchet ceiling found",
     });
   }
-  const findings = runKnipInPackages(rootDir, roots, env).filter(
-    (item) => !judged.clearedByNamedEntries?.has(findingKey(item)),
-  );
+  const findings = runKnipInPackages(rootDir, roots, env)
+    .map(judged.explain)
+    .filter((item) => !judged.clearedByNamedEntries?.has(findingKey(item)));
   const baseFindings =
     mode === "auto" && snapshot.resolvedBaseRef
       ? snapshot.atCurrentPaths(scanBaseTree(judged, isConfigEdited))
@@ -444,7 +452,7 @@ function withoutNamedEntriesIn(rootDir, folder) {
   return [...contents, { file, content: withKnipField(manifest, settings) }];
 }
 
-function findClearedByNamedEntries({ rootDir, env, snapshot }, own) {
+function findClearedByNamedEntries({ rootDir, env, snapshot, explain }, own) {
   const roots = listPackageRoots(rootDir, snapshot.repoFiles);
   const contents = [...new Set(roots.flatMap(withEnclosingFolders))].flatMap((folder) =>
     withoutNamedEntriesIn(rootDir, folder),
@@ -453,7 +461,7 @@ function findClearedByNamedEntries({ rootDir, env, snapshot }, own) {
   const remaining = new Set([...own.blockingFindings, ...own.advisoryFindings].map(findingKey));
   return new Set(
     withFilesReplaced(rootDir, contents, () => runKnipInPackages(rootDir, roots, env))
-      .map(findingKey)
+      .map((item) => findingKey(explain(item)))
       .filter((key) => !remaining.has(key)),
   );
 }
@@ -462,9 +470,6 @@ function describeFiles(files) {
   const more = files.length > 5 ? ` and ${String(files.length - 5)} more` : "";
   return `${files.slice(0, 5).join(", ")}${more}`;
 }
-
-const TO_CHECK_THEM =
-  "To check them, add a package.json to the folder that holds them and name the files that a workflow or shell script runs in the entry setting of its knip configuration";
 
 function reportUncheckedPlaces(ctx, roots, jsFiles) {
   const homeless = jsFiles.filter((file) => findOwningRoot(roots, file) === undefined);
@@ -508,7 +513,8 @@ export function checkKnip(ctx) {
   }
   const { edited, cannotCompare } = compareKnipConfigs(rootDir, snapshot, roots);
   const isConfigEdited = edited.length > 0;
-  const judge = (judged) => judgeTree(judged, isConfigEdited);
+  const explain = createExplainer(rootDir, roots);
+  const judge = (judged) => judgeTree({ ...judged, explain }, isConfigEdited);
   if (!isConfigEdited && listActiveRoots(ctx).length === 0) return judge(ctx);
   reportIgnoredSource(ctx);
   reportUncheckedPlaces(ctx, roots, jsFiles);
@@ -529,7 +535,7 @@ export function checkKnip(ctx) {
       tool: "knip",
       changedConfig: edited,
       readChange: (own) => ({
-        clearedByNamedEntries: findClearedByNamedEntries(ctx, own),
+        clearedByNamedEntries: findClearedByNamedEntries({ ...ctx, explain }, own),
       }),
     };
     return judgeWithOwnAndBaseConfig(ctx, configuration, judge);

@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
 import { JS_TS_PATTERN } from "./git-snapshots.mjs";
@@ -52,18 +51,18 @@ function parseFile(rootDir, file, parse) {
 const readManifest = (rootDir, folder) =>
   parseFile(rootDir, path.posix.join(folder, "package.json"), parseManifest) ?? {};
 
-function readOwnConfig(rootDir, folder) {
+export function readOwnConfig(rootDir, folder) {
   const exists = (name) => fs.existsSync(path.join(rootDir, folder, name));
   const field = exists("package.json") ? readManifest(rootDir, folder).knip : undefined;
   const name = KNIP_CONFIG_FILES.find(exists);
   if (name === undefined) return field === undefined ? undefined : { settings: field };
   const file = path.posix.join(folder, name);
   return CODE_CONFIG_PATTERN.test(name)
-    ? { codeFile: path.join(rootDir, file), settings: field }
+    ? { codeFile: file, settings: field }
     : { settings: { ...field, ...parseFile(rootDir, file, parseJsonConfig) } };
 }
 
-function listWorkspacePatterns(rootDir, folder) {
+export function listWorkspacePatterns(rootDir, folder) {
   const { workspaces = [] } = readManifest(rootDir, folder);
   const listed = Array.isArray(workspaces) ? workspaces : (workspaces.packages ?? []);
   const configured = Object.keys(readOwnConfig(rootDir, folder)?.settings?.workspaces ?? {});
@@ -109,18 +108,3 @@ export const findOwningRoot = (roots, file) =>
 
 export const findConfigFolder = (rootDir, folder) =>
   withEnclosingFolders(folder).find((candidate) => readOwnConfig(rootDir, candidate));
-
-export function withInheritedConfig(rootDir, folder, run) {
-  const configFolder = findConfigFolder(rootDir, folder);
-  if (configFolder === undefined || configFolder === folder) return run([]);
-  const { codeFile, settings } = readOwnConfig(rootDir, configFolder);
-  if (codeFile) return run(["--config", codeFile]);
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-knip-"));
-  try {
-    const file = path.join(tmpDir, "knip.json");
-    fs.writeFileSync(file, JSON.stringify(settings));
-    return run(["--config", file]);
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
-}

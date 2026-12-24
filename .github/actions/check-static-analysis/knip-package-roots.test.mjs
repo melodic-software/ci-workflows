@@ -1,0 +1,374 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+
+import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
+import { createRepoSnapshot } from "./tools/git-snapshots.mjs";
+import { checkKnip } from "./tools/knip.mjs";
+import { listPackageRoots } from "./tools/knip-package-roots.mjs";
+
+const packageWithUnusedExport = (folder, manifest = {}) => ({
+  [`${folder}/package.json`]: JSON.stringify({
+    name: path.posix.basename(folder),
+    type: "module",
+    main: "main.mjs",
+    ...manifest,
+  }),
+  [`${folder}/main.mjs`]: 'import { used } from "./lib.mjs";\nexport const out = used;\n',
+  [`${folder}/lib.mjs`]: "export const used = 1;\nexport const planted = 2;\n",
+});
+
+function openRepo(t, files) {
+  const { dir, gitEnv } = initFixtureRepo(files);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", args, { cwd: dir, env: gitEnv });
+  const check = (options = {}) => {
+    git("add", "-A");
+    const logs = [];
+    const result = checkKnip({
+      rootDir: dir,
+      env: gitEnv,
+      mode: "enforcing",
+      snapshot: createRepoSnapshot(dir, "HEAD"),
+      log: (line) => logs.push(line),
+      ...options,
+    });
+    return { result, logs };
+  };
+  return { dir, git, check };
+}
+
+const locate = (list) => list.map(({ file, code }) => `${file} ${code}`).sort();
+
+test("a root that lists a package as a workspace reports each finding of it once", (t) => {
+  const files = packageWithUnusedExport("packages/a", {
+    scripts: { test: "node main.mjs" },
+  });
+  const manifest = { name: "root", type: "module" };
+  const listedInNpm = { ...manifest, workspaces: ["./packages/*/"] };
+  const listedInKnip = {
+    ...manifest,
+    knip: { workspaces: { ".": {}, "packages/*": {} } },
+  };
+  for (const root of [listedInNpm, listedInKnip]) {
+    const { dir, check } = openRepo(t, {
+      ...files,
+      "package.json": JSON.stringify(root),
+    });
+    assert.deepEqual(listPackageRoots(dir, createRepoSnapshot(dir, "HEAD").repoFiles), ["."]);
+    assert.deepEqual(locate(check().result.blockingFindings), ["packages/a/lib.mjs exports"]);
+  }
+});
+
+test("separate nested packages are each checked, and a vendored one is not", (t) => {
+  const { check } = openRepo(t, {
+    ...packageWithUnusedExport("one"),
+    ...packageWithUnusedExport("deep/two"),
+    ...packageWithUnusedExport("src/vendor/three"),
+    "scripts/loose.mjs": "export const loose = 1;\n",
+  });
+  const { result, logs } = check();
+  assert.deepEqual(locate(result.blockingFindings), [
+    "deep/two/lib.mjs exports",
+    "one/lib.mjs exports",
+  ]);
+  assert.match(
+    logs.join("\n"),
+    /belong to no package\.json: scripts\/loose\.mjs\. To check them: /u,
+  );
+});
+
+test("JavaScript without a package is a visible skip that says how to get it checked", (t) => {
+  const { result } = openRepo(t, {
+    "scripts/loose.mjs": "export const loose = 1;\n",
+  }).check();
+  assert.equal(result.skipped, true);
+  assert.match(
+    result.report.summary,
+    /^No package\.json covers .*\(scripts\/loose\.mjs\)\. To check them: if .* add a package\.json/u,
+  );
+  const withoutCode = openRepo(t, { "README.md": "text\n" }).check();
+  assert.equal(withoutCode.result.report.summary, "No JavaScript or TypeScript files found");
+});
+
+test("a package.json that only sets the module type stays part of the package around it", (t) => {
+  const { dir } = openRepo(t, {
+    "package.json": JSON.stringify({ name: "root", main: "index.mjs" }),
+    "index.mjs": "export const out = 1;\n",
+    "tools/package.json": JSON.stringify({ private: true, type: "module" }),
+    "tools/run.mjs": "export const run = 1;\n",
+  });
+  assert.deepEqual(listPackageRoots(dir, createRepoSnapshot(dir, "HEAD").repoFiles), ["."]);
+});
+
+test("a nested package uses its own knip field, else the configuration of the nearest folder above", (t) => {
+  const unusedFile = { "one/old/dead.mjs": "export const dead = 1;\n" };
+  const own = openRepo(t, {
+    ...packageWithUnusedExport("one", {
+      knip: { ignore: ["old/**", "lib.mjs"] },
+    }),
+    ...unusedFile,
+  });
+  assert.deepEqual(own.check().result.blockingFindings, []);
+  for (const above of [
+    { "knip.json": '{ "ignore": ["one/old/**"] /* legacy */ }' },
+    {
+      "package.json": JSON.stringify({
+        name: "root",
+        knip: { ignore: ["one/old/**"] },
+      }),
+    },
+  ]) {
+    const { check } = openRepo(t, {
+      ...packageWithUnusedExport("one"),
+      ...unusedFile,
+      ...above,
+    });
+    assert.deepEqual(locate(check({ mode: "auto" }).result.advisoryFindings), [
+      "one/lib.mjs exports",
+    ]);
+  }
+});
+
+test("a change can't loosen the configuration that a nested package uses", (t) => {
+  const { "one/lib.mjs": planted, ...files } = packageWithUnusedExport("one");
+  for (const [config, ignored] of [
+    ["one/knip.json", "lib.mjs"],
+    ["knip.json", "one/lib.mjs"],
+  ]) {
+    const { dir, check } = openRepo(t, {
+      ...files,
+      "one/lib.mjs": "export const used = 1;\n",
+      [config]: "{}",
+    });
+    writeFiles(dir, {
+      "one/lib.mjs": planted,
+      [config]: JSON.stringify({ ignore: [ignored] }),
+    });
+    for (const mode of ["auto", "enforcing"]) {
+      const { blockingFindings } = check({ mode }).result;
+      assert.deepEqual(locate(blockingFindings), ["one/lib.mjs exports"]);
+      assert.ok(blockingFindings[0].message.endsWith(`(with ${config} as on HEAD)`));
+    }
+  }
+});
+
+test("listing a nested package under workspaces, as its finding says, clears what outside code uses", (t) => {
+  const settings = { entry: ["index.mjs"], project: ["*.mjs"] };
+  const { dir, git, check } = openRepo(t, {
+    ...packageWithUnusedExport("one"),
+    "package.json": JSON.stringify({ name: "root", type: "module" }),
+    "knip.json": JSON.stringify(settings),
+    "index.mjs": 'import { planted } from "./one/lib.mjs";\nexport const out = planted;\n',
+  });
+  const [finding] = check().result.blockingFindings;
+  assert.match(
+    finding.message,
+    /list "\." and "one" under "workspaces" of the knip configuration in the repository root/u,
+  );
+  writeFiles(dir, {
+    "knip.json": JSON.stringify({ workspaces: { ".": settings, one: {} } }),
+  });
+  assert.deepEqual(check().result.blockingFindings, []);
+  git("commit", "-q", "-am", "list the workspace");
+  assert.deepEqual(check().result.blockingFindings, []);
+});
+
+test("following the message about an unused file of a workspace clears it", (t) => {
+  const { "a/lib.mjs": _, ...clean } = packageWithUnusedExport("a");
+  const { dir, check } = openRepo(t, {
+    ...clean,
+    "a/lib.mjs": "export const used = 1;\n",
+    "a/tool.mjs": "export const run = 1;\n",
+    "package.json": JSON.stringify({ name: "root", workspaces: ["a"] }),
+  });
+  const [finding] = check().result.blockingFindings;
+  assert.match(
+    finding.message,
+    /path inside its workspace, .* under "workspaces" of the knip configuration in the repository root/u,
+  );
+  writeFiles(dir, {
+    "knip.json": JSON.stringify({ workspaces: { a: { entry: ["main.mjs", "tool.mjs"] } } }),
+  });
+  assert.deepEqual(check().result.blockingFindings, []);
+});
+
+test("listing a nested package that has its own configuration keeps it when it is moved, as the finding says", (t) => {
+  const { dir, check } = openRepo(t, {
+    ...packageWithUnusedExport("one"),
+    "one/knip.json": '{ "ignore": ["gen/**"] }',
+    "one/gen/made.mjs": "export const made = 1;\n",
+    "package.json": JSON.stringify({ name: "root", type: "module", main: "index.mjs" }),
+    "knip.json": "{}",
+    "index.mjs": 'import { planted } from "./one/lib.mjs";\nexport const out = planted;\n',
+  });
+  const [finding] = check().result.blockingFindings;
+  assert.match(
+    finding.message,
+    /move the settings of the knip configuration in one under "one" there/u,
+  );
+  fs.rmSync(path.join(dir, "one/knip.json"));
+  writeFiles(dir, {
+    "knip.json": JSON.stringify({ workspaces: { ".": {}, one: { ignore: ["gen/**"] } } }),
+  });
+  assert.deepEqual(check().result.blockingFindings, []);
+});
+
+test("a committed knip suppressions file does not hide a finding", (t) => {
+  const planted = packageWithUnusedExport("one");
+  const { dir, check } = openRepo(t, planted);
+  execFileSync("knip", ["--suppress-all"], { cwd: path.join(dir, "one"), stdio: "ignore" });
+  assert.ok(fs.existsSync(path.join(dir, "one/.knip-suppressions.json")));
+  assert.deepEqual(locate(check().result.blockingFindings), ["one/lib.mjs exports"]);
+});
+
+test("a nested package keeps only what the configuration above says about its own files", (t) => {
+  const project = ["scripts/**/*.mjs"];
+  for (const settings of [
+    { entry: ["scripts/run.mjs"], project },
+    { workspaces: { ".": { project } } },
+  ]) {
+    const { check } = openRepo(t, {
+      ...packageWithUnusedExport("one"),
+      "one/dead.mjs": "export const dead = 1;\n",
+      "knip.json": JSON.stringify(settings),
+    });
+    assert.deepEqual(locate(check().result.blockingFindings), [
+      "one/dead.mjs files",
+      "one/lib.mjs exports",
+    ]);
+  }
+  const ignored = openRepo(t, {
+    ...packageWithUnusedExport("one"),
+    "knip.json": JSON.stringify({ ignore: ["one/lib.mjs"] }),
+  });
+  assert.deepEqual(ignored.check().result.blockingFindings, []);
+});
+
+test("following the message about an unused file of a nested package clears it", (t) => {
+  const own = { "one/knip.json": '{ "entry": ["main.mjs"] }' };
+  for (const { files, advice, fix } of [
+    {
+      files: {},
+      advice: /add a knip\.json with "entry": \["tool\.mjs"\] to one instead/u,
+      fix: { "one/knip.json": '{ "entry": ["tool.mjs"] }' },
+    },
+    {
+      files: own,
+      advice: /name "tool\.mjs" in "entry" of the knip configuration in one instead/u,
+      fix: { "one/knip.json": '{ "entry": ["main.mjs", "tool.mjs"] }' },
+    },
+    {
+      files: { "knip.json": "{}" },
+      advice: /name "one\/tool\.mjs" in "entry" of the knip configuration in the repository root/u,
+      fix: { "knip.json": '{ "entry": ["one/tool.mjs"] }' },
+    },
+    {
+      files: { "knip.json": '{ "workspaces": { ".": {} } }' },
+      advice: /name "one\/tool\.mjs" in "entry" of "\." under "workspaces" of the knip/u,
+      fix: { "knip.json": '{ "workspaces": { ".": { "entry": ["one/tool.mjs"] } } }' },
+    },
+  ]) {
+    const { "one/lib.mjs": _, ...clean } = packageWithUnusedExport("one");
+    const { dir, check } = openRepo(t, {
+      ...clean,
+      "one/lib.mjs": "export const used = 1;\n",
+      ...files,
+    });
+    writeFiles(dir, { "one/tool.mjs": "export const run = 1;\n" });
+    const [finding] = check().result.blockingFindings;
+    assert.match(finding.message, advice);
+    writeFiles(dir, fix);
+    for (const mode of ["auto", "enforcing"]) {
+      assert.deepEqual(check({ mode }).result.blockingFindings, []);
+    }
+  }
+});
+
+test("a nested package can't inherit a code configuration, and moving it to knip.json clears that", (t) => {
+  const { "one/lib.mjs": _, ...files } = packageWithUnusedExport("one");
+  const { dir, check } = openRepo(t, {
+    ...files,
+    "one/lib.mjs": "export const used = 1;\n",
+    "knip.js": "export default {};\n",
+  });
+  assert.throws(check, /knip\.js above it is code.*Fix: delete knip\.js and write its settings/u);
+  fs.rmSync(path.join(dir, "knip.js"));
+  writeFiles(dir, { "knip.json": "{}" });
+  assert.deepEqual(check().result.blockingFindings, []);
+});
+
+test("deleting the package.json whose knip field a nested package inherits is judged by that field", (t) => {
+  const { "one/lib.mjs": planted, ...files } = packageWithUnusedExport("one");
+  const { dir, check } = openRepo(t, {
+    ...files,
+    "one/lib.mjs": "export const used = 1;\n",
+    "package.json": JSON.stringify({ name: "root", knip: {} }),
+  });
+  fs.rmSync(path.join(dir, "package.json"));
+  writeFiles(dir, { "one/lib.mjs": planted });
+  const { blockingFindings } = check({ mode: "auto" }).result;
+  assert.deepEqual(locate(blockingFindings), ["one/lib.mjs exports"]);
+  assert.match(blockingFindings[0].message, /with the knip field of package\.json as on HEAD/u);
+});
+
+test("files that another package uses are checked after the two steps that the warning names", (t) => {
+  const tool = { name: "tool", type: "module", main: "main.mjs" };
+  const settings = { ignore: ["old.mjs"] };
+  const { dir, git, check } = openRepo(t, {
+    "src/tool/package.json": JSON.stringify({ ...tool, knip: settings }),
+    "src/tool/main.mjs": 'import { used } from "./shared/lib.mjs";\nexport const out = used;\n',
+    "src/tool/old.mjs": "export const old = 1;\n",
+    "src/shared/lib.mjs": "export const used = 1;\n",
+  });
+  fs.symlinkSync("../shared", path.join(dir, "src/tool/shared"));
+  assert.match(
+    check().logs.join("\n"),
+    /src\/shared\/lib\.mjs.*first merge only a knip\.json in the folder that holds both/u,
+  );
+  writeFiles(dir, {
+    "src/knip.json": JSON.stringify({ workspaces: { ".": {}, tool: settings } }),
+  });
+  assert.deepEqual(check().result.blockingFindings, []);
+  git("commit", "-q", "-m", "list the workspace");
+  writeFiles(dir, {
+    "src/package.json": JSON.stringify({ private: true, type: "module" }),
+    "src/tool/package.json": JSON.stringify(tool),
+  });
+  const { result, logs } = check();
+  assert.deepEqual(result.blockingFindings, []);
+  assert.deepEqual(logs, []);
+});
+
+test("a package.json that knip skips as invalid fails, and a change that corrects it passes", (t) => {
+  const broken = '{ "name": "a", }';
+  const { dir, check } = openRepo(t, {
+    "package.json": JSON.stringify({
+      name: "root",
+      workspaces: ["a"],
+      knip: {},
+    }),
+    "index.js": "",
+    "a/package.json": broken,
+    "a/index.js": "",
+  });
+  assert.throws(check, /knip left a package out: .*a\/package\.json .*Fix: correct that/su);
+  writeFiles(dir, { "a/package.json": '{ "name": "a" }' });
+  assert.equal(check({ mode: "auto" }).result.ok, true);
+  writeFiles(dir, { "package.json": broken });
+  assert.throws(check, /^Error: package\.json is not valid JSON \(.*\)\. Fix: correct it\./u);
+});
+
+test("a change can delete a package whose package.json was invalid", (t) => {
+  const { dir, check } = openRepo(t, {
+    "package.json": JSON.stringify({ name: "root", main: "index.js" }),
+    "knip.json": "{}",
+    "index.js": "",
+    "a/package.json": '{ "name": "a", }',
+    "a/index.js": "",
+  });
+  fs.rmSync(path.join(dir, "a"), { recursive: true });
+  assert.equal(check({ mode: "auto" }).result.ok, true);
+});
