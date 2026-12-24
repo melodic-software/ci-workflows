@@ -16,6 +16,8 @@ import {
   selectPathsForPatchFetch,
   sha256Hex,
   splitUnifiedDiffByFile,
+  stripBiDiControlChars,
+  stripHtmlComments,
 } from "#automation-core";
 import type { FinalizedPartition } from "#automation-core/capabilities/diff-partitioning";
 
@@ -57,6 +59,10 @@ function handleSelectDiffPaths(ctx: CommandExecutionContext): CommandResult {
   };
 }
 
+function visibleText(markdown: string): string {
+  return stripHtmlComments(stripBiDiControlChars(markdown));
+}
+
 function hasStructuredAcceptanceCriteriaInBody(body: string): boolean {
   const match = /^(#{1,4})\s+acceptance\s+criteria\b[^\n]*\n([\s\S]*)/imu.exec(body);
   if (!match) {
@@ -84,7 +90,7 @@ function readLinkedIssues(payload: Readonly<Record<string, unknown>>): readonly 
     )
     .map((issue) => ({
       number: Number(issue.number),
-      body: typeof issue.body === "string" ? issue.body : "",
+      body: typeof issue.body === "string" ? visibleText(issue.body) : "",
     }))
     .filter((issue) => Number.isInteger(issue.number) && issue.number > 0);
 }
@@ -125,8 +131,8 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
   const headSha = String(payload.headSha ?? "");
   const baseRef = String(payload.baseRef ?? "");
   const mergeBase = String(payload.mergeBase ?? "");
-  const title = String(payload.title ?? "");
-  const body = String(payload.body ?? "");
+  const title = stripBiDiControlChars(String(payload.title ?? ""));
+  const body = visibleText(String(payload.body ?? ""));
   const linkedIssues = readLinkedIssues(payload);
   const commitsCount = Number(payload.commitsCount ?? 1);
   const commitsTruncated = Boolean(payload.commitsTruncated);

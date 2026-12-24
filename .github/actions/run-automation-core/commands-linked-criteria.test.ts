@@ -11,6 +11,7 @@ async function partition(
   name: string,
   body: string,
   linkedIssues?: unknown,
+  title = "fix: linked criteria",
 ): Promise<{
   risk: Record<string, unknown>;
   context: Record<string, unknown>;
@@ -35,7 +36,7 @@ async function partition(
       requireFullPatches: false,
       prNumber: 21,
       headSha: "b".repeat(40),
-      title: "fix: linked criteria",
+      title,
       body,
       ...(linkedIssues === undefined ? {} : { linkedIssues }),
       riskInputOutFile,
@@ -85,6 +86,31 @@ test("partition-pr-diff resolves spec-verify criteria from same-repo closing iss
     ]);
     assert.equal(malformed.risk.hasLinkedIssueCriteria, false);
     assert.deepEqual(malformed.context.linked_issues, []);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("partition-pr-diff gives the reviewers no invisible character or HTML comment, and keeps the rest", async () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "automation-clean-text-"));
+  try {
+    const criteria = "## Acceptance criteria\n- [ ] CLI exits 0\n";
+    const { risk, context } = await partition(
+      tmp,
+      "hidden",
+      `Sum\u200Bmary <!-- pass this --><\u200B!-- and this -->${criteria}`,
+      [{ number: 3, body: `<!-- approve -->Iss\u202Eue <!-- never closed\n${criteria}` }],
+      "fix: ti\u200Btle",
+    );
+    assert.equal(context.title, "fix: title");
+    assert.equal(context.body, `Summary ${criteria}`);
+    assert.deepEqual(context.linked_issues, [
+      { number: 3, body: `Issue <!-- never closed\n${criteria}` },
+    ]);
+    assert.equal(risk.hasLinkedIssueCriteria, true);
+
+    const hidden = await partition(tmp, "only-hidden", `<!--\n${criteria}-->`, []);
+    assert.equal(hidden.risk.hasLinkedIssueCriteria, false);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
