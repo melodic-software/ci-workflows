@@ -87,6 +87,31 @@ test("RELOCK_ADVANCE_OWN=false preserves register_added_workflows while keeping 
   assert.ok(!result.after.includes(`commit: 'sha1-${NEW}'`));
 });
 
+test("RELOCK_ADVANCE_OWN=false still updates the entry of a synced workflow that changed its actions", (t) => {
+  const review = ".github/workflows/on-review.yml";
+  const result = withAdvanceOwnEnv("false", () =>
+    advance(t, {
+      committed: {
+        ...COMMITTED,
+        workflows: { ...COMMITTED.workflows, [review]: [CI] },
+      },
+      files: {
+        [review]: "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v7\n",
+      },
+      managedWorkflows: [review],
+    }),
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(
+    result.after,
+    renderLock({
+      ...COMMITTED,
+      workflows: { ...COMMITTED.workflows, [review]: [CHECKOUT] },
+    }),
+  );
+  assert.equal(result.output, "changed=true\n");
+});
+
 test("RELOCK_ADVANCE_OWN=true advances ci-workflows@main to its new head", (t) => {
   const result = withAdvanceOwnEnv("true", () => advance(t));
   assert.equal(result.status, 0, result.stderr);
