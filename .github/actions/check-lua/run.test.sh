@@ -318,9 +318,10 @@ remove marked.lua
 
 readme="$standards/components/lua/README.md"
 accessor="$(sed -n '/^```lua$/,/^```$/{/^```/d;p;}' "$readme")"
-write accessor.lua "$(sed '/selene: allow/d' <<<"$accessor")" 'print(host_global("Frame1"))'
+write accessor.lua "$(sed '/^ *--/d' <<<"$accessor")" 'print(host_global("Frame1"))'
+read_line="$(sed -n '/_G/=' "$repository/accessor.lua")"
 check
-expect 'reading _G fails' 1 'accessor.lua:2:10: selene global_usage' 'use the one accessor shown under Lint choices' \
+expect 'reading _G fails' 1 "accessor.lua:$read_line:10: selene global_usage" 'use the one accessor shown under Lint choices' \
   'any other selene: allow comment'
 write accessor.lua "$accessor" 'print(host_global("Frame1"))'
 check
