@@ -86,13 +86,6 @@ const readsIgnoreFiles = (cwd) => fs.existsSync(path.join(cwd, ".gitignore"));
 
 const LIVE_REPOSITORY_FILE = "biome-repository.jsonc";
 
-/**
- * @template T
- * @param {string} cwd
- * @param {{ readonly configPaths: readonly string[]; readonly repositoryFile: string; readonly liveRepositoryConfig?: object; readonly overrides: readonly object[] }} invocation
- * @param {(configPath: string) => T} run
- * @returns {T}
- */
 export function withLayeredConfig(cwd, invocation, run) {
   const { configPaths, repositoryFile, liveRepositoryConfig, overrides } = invocation;
   const configDir = fs.mkdtempSync(path.join(cwd, relativeGitDir(cwd), "sa-biome-cfg-"));

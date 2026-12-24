@@ -1,8 +1,3 @@
-/**
- * Shared diff-scoped ratchet execution helper for file-scoped static-analysis tools
- * (`biome`, `ruff`, `ast-grep`).
- */
-
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -19,14 +14,6 @@ const leavesOut = ({ glob, rule }, { file, code }) =>
 const isExcluded = (exclusions, file) =>
   exclusions.some((exclusion) => leavesOut(exclusion, { file }));
 
-/**
- * Changed files that match `filePattern`, still exist and sit outside skipped directories and exclusions,
- * or `null` when the run has no diff.
- * @param {string} rootDir
- * @param {{ readonly changedAll?: readonly string[] | null; readonly exclusions?: readonly import("#automation-core/types").StaticAnalysisExclusion[] }} snapshot
- * @param {RegExp} filePattern
- * @returns {string[] | null}
- */
 export function collectChangedMatching(rootDir, { changedAll, exclusions = [] }, filePattern) {
   if (!changedAll) return null;
   return changedAll.filter(
