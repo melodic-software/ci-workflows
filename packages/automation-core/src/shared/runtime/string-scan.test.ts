@@ -9,6 +9,13 @@ import {
   trimTrailingChar,
 } from "./string-scan.ts";
 
+function assertFast(run: () => void): void {
+  const before = process.threadCpuUsage();
+  run();
+  const { user, system } = process.threadCpuUsage(before);
+  assert.ok(user + system < 50_000, `took ${(user + system) / 1000} ms of CPU time`);
+}
+
 test("trimTrailingChar and trimChar strip target characters in linear time", () => {
   assert.equal(trimTrailingChar("foo///", "/"), "foo");
   assert.equal(trimTrailingChar("///", "/"), "");
@@ -18,9 +25,7 @@ test("trimTrailingChar and trimChar strip target characters in linear time", () 
   assert.equal(trimChar("hello", "-"), "hello");
 
   const huge = `${"\t".repeat(50_000)}x`;
-  const started = performance.now();
-  assert.equal(trimTrailingChar(huge, "\t"), huge);
-  assert.ok(performance.now() - started < 50);
+  assertFast(() => assert.equal(trimTrailingChar(huge, "\t"), huge));
 });
 
 test("replaceDelimitedBlocks and extractDelimitedBlocks handle closed and unclosed blocks in linear time", () => {
@@ -37,9 +42,7 @@ test("replaceDelimitedBlocks and extractDelimitedBlocks handle closed and unclos
   );
 
   const unclosed = "/*a".repeat(20_000);
-  const started = performance.now();
-  assert.equal(replaceDelimitedBlocks(unclosed, "/*", "*/", ""), unclosed);
-  assert.ok(performance.now() - started < 50);
+  assertFast(() => assert.equal(replaceDelimitedBlocks(unclosed, "/*", "*/", ""), unclosed));
 });
 
 test("extractMarkdownHeading matches ATX headings within bounds in linear time", () => {
@@ -50,7 +53,5 @@ test("extractMarkdownHeading matches ATX headings within bounds in linear time",
   assert.equal(extractMarkdownHeading("##   ", 2, 3), null);
 
   const tabs = `##\t${"\t\t".repeat(20_000)}`;
-  const started = performance.now();
-  assert.equal(extractMarkdownHeading(tabs, 2, 3), null);
-  assert.ok(performance.now() - started < 50);
+  assertFast(() => assert.equal(extractMarkdownHeading(tabs, 2, 3), null));
 });

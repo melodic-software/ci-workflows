@@ -5,27 +5,26 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
+const { parseWorkflow } = require("./workflow-yaml.cjs");
+
 const workflowPath = path.join(__dirname, "..", "workflows", "sync-standards.yml");
 const workflow = fs.readFileSync(workflowPath, "utf8");
-const workflowLines = workflow.split(/\r?\n/u);
-const armingStepIndex = workflowLines.findIndex((line) =>
-  line.includes("- name: Arm auto-merge on the sync PR"),
-);
+const armingStep = Object.values(parseWorkflow(workflow).jobs)
+  .flatMap((job) => job.steps ?? [])
+  .find((step) => step.name === "Arm auto-merge on the sync PR");
 const armActionDir = path.join(__dirname, "..", "actions", "enable-sync-automerge");
 const armingScript = fs.readFileSync(path.join(armActionDir, "arm-automerge.cjs"), "utf8");
 const { enableSyncAutomerge } = require(path.join(armActionDir, "arm-automerge.cjs"));
 
 test("the arming step runs for any existing sync PR, gated on matrix.automerge", () => {
-  const ifLine = workflowLines[armingStepIndex + 1];
-  assert.match(ifLine, /pull-request-number != ''/u);
-  assert.doesNotMatch(ifLine, /pull-request-operation/u);
-  assert.match(ifLine, /matrix\.automerge/u);
+  assert.match(armingStep.if, /pull-request-number != ''/u);
+  assert.doesNotMatch(armingStep.if, /pull-request-operation/u);
+  assert.match(armingStep.if, /matrix\.automerge/u);
 });
 
 test("the arming step uses the target-scoped App token, not the caller's default token", () => {
-  const block = workflowLines.slice(armingStepIndex, armingStepIndex + 13).join("\n");
-  assert.match(block, /uses: \$\/\.github\/actions\/enable-sync-automerge/u);
-  assert.match(block, /token: \$\{\{ steps\.token\.outputs\.token \}\}/u);
+  assert.equal(armingStep.uses, "$/.github/actions/enable-sync-automerge");
+  assert.equal(armingStep.with.token, `\${{ steps.token.outputs.token }}`);
 });
 
 test("the arming history is read from filtered nodes, never totalCount", () => {
@@ -187,9 +186,8 @@ test("arms auto-merge with the target PR's node id and squash merge method", asy
 const newHead = "2222222222222222222222222222222222222222";
 
 test("the workflow hands the arming step the PR operation and head sha", () => {
-  const block = workflowLines.slice(armingStepIndex, armingStepIndex + 13).join("\n");
-  assert.match(block, /operation: \$\{\{ steps\.cpr\.outputs\.pull-request-operation \}\}/u);
-  assert.match(block, /head-sha: \$\{\{ steps\.cpr\.outputs\.pull-request-head-sha \}\}/u);
+  assert.equal(armingStep.with.operation, `\${{ steps.cpr.outputs.pull-request-operation }}`);
+  assert.equal(armingStep.with["head-sha"], `\${{ steps.cpr.outputs.pull-request-head-sha }}`);
 });
 
 test("a newly created PR is armed at the head the sync pushed", async () => {

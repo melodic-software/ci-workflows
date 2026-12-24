@@ -2,8 +2,6 @@
  * GitHub REST I/O subcommand (`await-codex-fallback`) for `run-automation-core`.
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
-import path from "node:path";
 import process from "node:process";
 
 import {
@@ -19,19 +17,14 @@ import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readBaseChangedAt } from "./codex-base-change.ts";
 import { fetchPrComments, type NormalizedComment, postPrComment } from "./codex-fallback-http.ts";
 import { recordCodexSecurityFinding } from "./codex-security-finding.ts";
-import { readPayload } from "./payload.ts";
+import { readPayload, writeTextFile } from "./payload.ts";
+import { optionalFiniteNumber } from "./telemetry-helpers.ts";
 
 const MAX_REQUESTS_PER_POLL = 2;
 const LATER_THAN_ANY_BASE_CHANGE = "9999-12-31T23:59:59Z";
 
 function writeCommentsFile(commentsFile: string, comments: readonly unknown[]): void {
-  if (commentsFile === "") return;
-  mkdirSync(path.dirname(commentsFile), { recursive: true });
-  writeFileSync(commentsFile, JSON.stringify(comments), "utf8");
-}
-
-function optionalFiniteNumber(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  if (commentsFile !== "") writeTextFile(commentsFile, JSON.stringify(comments));
 }
 
 function formatWaitResult(
@@ -60,18 +53,11 @@ export async function handleAwaitCodexFallback(
   ctx: CommandExecutionContext,
 ): Promise<CommandResult> {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const fetchImpl = typeof ctx.fetchImpl === "function" ? ctx.fetchImpl : globalThis.fetch;
+  const fetchImpl = ctx.fetchImpl ?? globalThis.fetch;
   const sleep =
-    typeof ctx.sleep === "function"
-      ? ctx.sleep
-      : (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-  const now = typeof ctx.now === "function" ? ctx.now : () => Date.now();
-  const warn =
-    typeof ctx.warn === "function"
-      ? ctx.warn
-      : (msg: string) => {
-          process.stderr.write(`::warning::${msg}\n`);
-        };
+    ctx.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const now = ctx.now ?? Date.now;
+  const warn = ctx.warn ?? ((msg: string) => void process.stderr.write(`::warning::${msg}\n`));
 
   const repository = String(payload.repository || process.env.GITHUB_REPOSITORY || "").trim();
   const prNumber = Number(payload.prNumber ?? 0);
@@ -191,10 +177,10 @@ export async function handleAwaitCodexFallback(
         needSecurityReview,
         elapsedMs,
         requestPostedAtMs,
-        ...(maxWaitMs === undefined ? {} : { maxWaitMs }),
-        ...(pollIntervalMs === undefined ? {} : { pollIntervalMs }),
-        ...(initialOpenGraceMs === undefined ? {} : { initialOpenGraceMs }),
-        ...(requestAckGraceMs === undefined ? {} : { requestAckGraceMs }),
+        maxWaitMs: effectiveMaxWaitMs,
+        pollIntervalMs: effectivePollIntervalMs,
+        initialOpenGraceMs,
+        requestAckGraceMs,
         expectedBotUserId,
         expectedBotLogin,
         baseChangedAt: canAskAgain ? (baseChangedAt ?? undefined) : undefined,
@@ -207,22 +193,14 @@ export async function handleAwaitCodexFallback(
       }
 
       if (decision.action === "request" && decision.commentBody) {
-        const posted = await postPrComment({
-          fetchImpl,
-          apiBaseUrl,
-          owner,
-          repo,
-          prNumber,
-          token,
-          body: decision.commentBody,
-        });
+        const posted = await postPrComment({ ...readParams, body: decision.commentBody });
         requestPostedAtMs = elapsedMs;
         localRequestBodies.push(decision.commentBody);
         if (posted.ok) {
           requestsPosted += 1;
         } else {
           warn(
-            `Could not post Codex fallback request comment (${(decision.stages ?? []).join(",")}): ${posted.error}`,
+            `Could not post Codex fallback request comment (${decision.stages.join(",")}): ${posted.error}`,
           );
         }
         continue;

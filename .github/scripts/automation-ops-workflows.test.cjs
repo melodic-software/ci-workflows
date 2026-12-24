@@ -15,59 +15,52 @@ async function loadEsm(relPath) {
   return await import(pathToFileURL(path.join(__dirname, relPath)).href);
 }
 
-test("automation-pr-switch-matrix.sh fails closed when METERED_API_KEYS_ENABLED is unset and enables only when METERED_ON=true", () => {
-  const tmpDir = makeTemporaryDirectory("switch-matrix-");
-  const ghOut = path.join(tmpDir, "out.txt");
+function runSwitchMatrix(env) {
+  const ghOut = path.join(makeTemporaryDirectory("switch-matrix-"), "out.txt");
   execFileSync("bash", [path.join(__dirname, "automation-pr-switch-matrix.sh")], {
     env: {
       PATH: process.env.PATH,
       GITHUB_OUTPUT: ghOut,
       ORG_ON: "true",
-      REPO_ON: "true",
-      HAS_CLAUDE_KEY: "true",
       CODE_PROV: "claude",
       SEC_PROV: "claude",
       SPEC_PROV: "claude",
+      ...env,
     },
   });
-  const out = fs.readFileSync(ghOut, "utf8");
+  return fs.readFileSync(ghOut, "utf8");
+}
+
+test("automation-pr-switch-matrix.sh fails closed when METERED_API_KEYS_ENABLED is unset and enables only when METERED_ON=true", () => {
+  const out = runSwitchMatrix({ REPO_ON: "true", HAS_CLAUDE_KEY: "true" });
   assert.match(out, /use-metered-api-keys=false/);
   assert.match(out, /code-has-primary-key=false/);
 
-  const meteredOut = path.join(tmpDir, "out-metered.txt");
-  execFileSync("bash", [path.join(__dirname, "automation-pr-switch-matrix.sh")], {
-    env: {
-      PATH: process.env.PATH,
-      GITHUB_OUTPUT: meteredOut,
-      ORG_ON: "true",
-      REPO_ON: "true",
-      METERED_ON: "true",
-      HAS_CLAUDE_KEY: "true",
-      CODE_PROV: "claude",
-      SEC_PROV: "claude",
-      SPEC_PROV: "claude",
-    },
+  const outMetered = runSwitchMatrix({
+    REPO_ON: "true",
+    METERED_ON: "true",
+    HAS_CLAUDE_KEY: "true",
   });
-  const outMetered = fs.readFileSync(meteredOut, "utf8");
   assert.match(outMetered, /use-metered-api-keys=true/);
   assert.match(outMetered, /code-has-primary-key=true/);
 
-  const repoUnsetOut = path.join(tmpDir, "out-repo-unset.txt");
-  execFileSync("bash", [path.join(__dirname, "automation-pr-switch-matrix.sh")], {
-    env: {
-      PATH: process.env.PATH,
-      GITHUB_OUTPUT: repoUnsetOut,
-      ORG_ON: "true",
-      REPO_ON: "",
-      CODE_PROV: "claude",
-      SEC_PROV: "claude",
-      SPEC_PROV: "claude",
-    },
-  });
-  const outRepoUnset = fs.readFileSync(repoUnsetOut, "utf8");
+  const outRepoUnset = runSwitchMatrix({ REPO_ON: "" });
   assert.match(outRepoUnset, /all-ai-disabled=true/);
   assert.match(outRepoUnset, /"automationOff":true/);
 });
+
+function readyIssue(number, labels = []) {
+  return {
+    number,
+    author: { __typename: "User", login: "member" },
+    authorAssociation: "MEMBER",
+    labels: { nodes: labels },
+    issueFieldValues: {
+      nodes: [{ name: "agent-ready", field: { name: "Work status" } }],
+    },
+    comments: { nodes: [] },
+  };
+}
 
 test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates field-ready and manual work cleanly", async () => {
   const { fetchCandidateQueue } = await loadEsm("automation-work-queue.mjs");
@@ -125,38 +118,7 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates field-rea
       repository: {
         issues: {
           pageInfo: { hasNextPage: false, endCursor: null },
-          nodes: [
-            {
-              number: 101,
-              author: { __typename: "User", login: "member" },
-              authorAssociation: "MEMBER",
-              labels: { nodes: [] },
-              issueFieldValues: {
-                nodes: [{ name: "agent-ready", field: { name: "Work status" } }],
-              },
-              comments: { nodes: [] },
-            },
-            {
-              number: 102,
-              author: { __typename: "User", login: "member" },
-              authorAssociation: "MEMBER",
-              labels: { nodes: [] },
-              issueFieldValues: {
-                nodes: [{ name: "agent-ready", field: { name: "Work status" } }],
-              },
-              comments: { nodes: [] },
-            },
-            {
-              number: 103,
-              author: { __typename: "User", login: "member" },
-              authorAssociation: "MEMBER",
-              labels: { nodes: [{ name: "priority: high" }] },
-              issueFieldValues: {
-                nodes: [{ name: "agent-ready", field: { name: "Work status" } }],
-              },
-              comments: { nodes: [] },
-            },
-          ],
+          nodes: [readyIssue(101), readyIssue(102), readyIssue(103, [{ name: "priority: high" }])],
         },
       },
     }),
@@ -272,34 +234,18 @@ test("review-pull-request.yml extracts selected path diffs with xargs -0 git dif
   };
   const repoDir = path.join(tmpDir, "repo");
   fs.mkdirSync(path.join(repoDir, "src"), { recursive: true });
-  execFileSync("git", ["init", "-q", "-b", "main"], {
-    cwd: repoDir,
-    env: gitEnv,
-  });
-  fs.writeFileSync(path.join(repoDir, "src/keep file.ts"), "export const a = 1;\n");
-  fs.writeFileSync(path.join(repoDir, "src/skip.ts"), "export const b = 1;\n");
-  execFileSync("git", ["add", "."], { cwd: repoDir, env: gitEnv });
-  execFileSync("git", ["commit", "-q", "-m", "base"], {
-    cwd: repoDir,
-    env: gitEnv,
-  });
-  const mergeBase = execFileSync("git", ["rev-parse", "HEAD"], {
-    cwd: repoDir,
-    env: gitEnv,
-    encoding: "utf8",
-  }).trim();
-  fs.writeFileSync(path.join(repoDir, "src/keep file.ts"), "export const a = 2;\n");
-  fs.writeFileSync(path.join(repoDir, "src/skip.ts"), "export const b = 2;\n");
-  execFileSync("git", ["add", "."], { cwd: repoDir, env: gitEnv });
-  execFileSync("git", ["commit", "-q", "-m", "head"], {
-    cwd: repoDir,
-    env: gitEnv,
-  });
-  const headSha = execFileSync("git", ["rev-parse", "HEAD"], {
-    cwd: repoDir,
-    env: gitEnv,
-    encoding: "utf8",
-  }).trim();
+  const git = (...args) =>
+    execFileSync("git", args, { cwd: repoDir, env: gitEnv, encoding: "utf8" }).trim();
+  const commitFiles = (value, message) => {
+    fs.writeFileSync(path.join(repoDir, "src/keep file.ts"), `export const a = ${value};\n`);
+    fs.writeFileSync(path.join(repoDir, "src/skip.ts"), `export const b = ${value};\n`);
+    git("add", ".");
+    git("commit", "-q", "-m", message);
+    return git("rev-parse", "HEAD");
+  };
+  git("init", "-q", "-b", "main");
+  const mergeBase = commitFiles(1, "base");
+  const headSha = commitFiles(2, "head");
 
   const pathsFile = path.join(tmpDir, "paths.nul");
   const patchFile = path.join(tmpDir, "selected.patch");
