@@ -190,6 +190,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
   };
   fs.writeFileSync(path.join(ctxDir1, "partition-summary.json"), JSON.stringify(summaryR1));
   fs.writeFileSync(path.join(ctxDir1, "owner-threat-model.md"), "Owner threat model\n");
+  fs.writeFileSync(path.join(ctxDir1, "org-review.md"), "Criteria\n");
 
   const r1Outputs = {};
   const incCfg = JSON.stringify({
@@ -293,6 +294,10 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
   fs.mkdirSync(path.join(partDir2, "02"), { recursive: true });
   fs.mkdirSync(ctxDir2, { recursive: true });
   fs.writeFileSync(path.join(ctxDir2, "owner-threat-model.md"), "Owner threat model\n");
+  for (const dir of [ctxDir2, partDir2]) {
+    fs.writeFileSync(path.join(dir, "org-review.md"), "Criteria\n");
+    fs.writeFileSync(path.join(dir, "glossary.md"), "Terms\n");
+  }
   fs.writeFileSync(
     path.join(ctxDir2, "partition-summary.json"),
     JSON.stringify({
@@ -427,6 +432,10 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
       .follow_up_mode,
     "blocking-only",
   );
+  for (const dir of [ctxDir2, partDir2]) {
+    assert.equal(fs.readFileSync(path.join(dir, "org-review.md"), "utf8"), "Criteria\n");
+    assert.equal(fs.readFileSync(path.join(dir, "glossary.md"), "utf8"), "Terms\n");
+  }
 
   const outDir2 = path.join(tmp, "r2-out");
   fs.mkdirSync(outDir2, { recursive: true });
