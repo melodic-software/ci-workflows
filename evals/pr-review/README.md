@@ -1,27 +1,115 @@
-# PR Review & Merge-Risk Outcome Eval Suite
+# PR Review Evals
 
-Co-located empirical outcome eval corpus gating the `policy-cascade` self-edit check and the `merge-risk-classifier` gate against either simulated fixture verdicts (`deterministic` mode) or recorded live classifier verdicts (`live` mode).
+Two separate evals live here.
 
-## Architecture
+| | Gate eval | Live review eval |
+| --- | --- | --- |
+| Question | Does the gate logic do the right thing with a given verdict? | Do the review prompts find real defects and let clean changes pass? |
+| Calls a model | Never | Yes, the production lanes with the production settings |
+| Data | Sanitized fixtures in `fixtures/` | 65 real pull requests in `live/cases/` |
+| Runs | Every day, and on pull requests that touch the reviewed code | On request, weekly, and on pull requests that change a prompt |
 
-- `verdict-provider.mjs`: Capability port (`resolveVerdict(item)`) with `createDeterministicFixtureProvider()` and `createRecordedVerdictProvider()` (JSON map, JSON array, or JSONL input).
-- `metrics.mjs`: Pure zero-I/O confusion matrix, recall/precision/F1, regex-only false-positive comparison, and threshold evaluator.
-- `evaluate.mjs`: Thin CLI and orchestrator wiring schema-validated fixtures, verdict provider, metrics, and OTel/JSON summary emission.
+## Gate eval
 
-## Corpus Categories
+`evaluate.mjs` tests the `policy-cascade` self-edit check and the `merge-risk-classifier` gate. It has two modes, and neither calls a model:
 
-- `fixtures/revert-cases.json`: Sanitized fixtures derived from audited historical true reverts and red-`main` culprits (expected positive detections).
-- `fixtures/silent-revert-cases.json`: Sanitized fixtures derived from recorded silent-revert incidents (expected positive detections).
-- `fixtures/clean-controls.json`: Verified-clean negative controls including filename-keyword traps (`quota`, `iac`, `runner`) to enforce high precision alongside recall.
-
-## Usage
+- `deterministic` feeds the gate verdicts that were written by hand into the fixtures. A pass says that the gate logic works. It says nothing about the prompts.
+- `live` scores verdicts that a classifier gave earlier and that somebody recorded in a file. The name is older than the live review eval below and has nothing to do with it.
 
 ```bash
 node evals/pr-review/evaluate.mjs --out-dir .work/eval-out
 node evals/pr-review/evaluate.mjs --mode live --verdicts-file path/to/verdicts.jsonl --out-dir .work/eval-out
 ```
 
-Emits:
+It writes `eval-summary.v1.json` (recall, precision, F1, category breakdown, `baselinePass`) and `otel-evals.jsonl` (one OTLP span).
 
-- `eval-summary.v1.json`: Machine-readable recall, precision, F1, category breakdown, and `baselinePass`.
-- `otel-evals.jsonl`: Standard OTLP JSONL span (`automation.stage="eval-review-pipeline"`, `automation.capability="evals"`).
+| File | Content |
+| --- | --- |
+| `fixtures/revert-cases.json` | Reverts and changes that broke `main` |
+| `fixtures/silent-revert-cases.json` | Recorded silent reverts |
+| `fixtures/clean-controls.json` | Clean changes, some with risky-looking file names |
+| `verdict-provider.mjs` | Supplies the hand-written or recorded verdict of a case |
+| `metrics.mjs` | Confusion matrix, recall, precision and thresholds, without I/O |
+
+## Live review eval
+
+The eval replays 65 merged pull requests through the `code-review`, `security-review` and `merge-risk-classifier` lanes. Each case is a positive (a known defect, or a change that needs a person) or a negative (a clean or routine change). [METHODOLOGY.md](METHODOLOGY.md) explains the design, the labels and the limits.
+
+### Run it
+
+Start the workflow by hand. A run spends the usage of the eval subscription.
+
+```bash
+gh workflow run maintenance-run-review-evals.yml -R melodic-software/ci-workflows -f live-lanes=code-review
+gh workflow run maintenance-run-review-evals.yml -R melodic-software/ci-workflows --ref my-branch \
+  -f live-lanes=code-review -f reps=1 -f cases=ci-workflows-949,standards-1324
+```
+
+- `live-lanes`: `none` (default), `all` or one lane.
+- `reps`: repeats per case, 1 to 5. Empty takes the number the baseline used, or 3 without a baseline.
+- `cases`: case ids with commas. Empty runs every case of the lane.
+
+These runs start on their own, and only for a lane that has a baseline:
+
+- every Monday, because the model setting is an alias and the CLI is the latest one, so both can change without a commit here;
+- on a pull request from this repository that changes the lane's prompt, schema, cases or settings.
+
+Nothing runs unless the variable `CLAUDE_EVALS_DISABLED` is exactly `false`.
+
+To test the harness without a model, use one of the modes that feed it made-up answers. They skip only the model and the judge. The pull requests are still fetched from GitHub, which allows 60 API requests an hour without a token; set `GH_TOKEN` for more.
+
+```bash
+node evals/pr-review/live/run.mjs --lane code-review --reps 1 --mode oracle --out-dir .work/live-out
+```
+
+`oracle` must score 100%. `null` must score 0% on positives and 100% on negatives. `error` must score nothing.
+
+### Read the result
+
+The job summary and `summary.md` in the artifact `live-review-eval-<lane>-...` give one verdict per lane:
+
+| Verdict | Meaning | Job |
+| --- | --- | --- |
+| `regression` | Significantly worse than the baseline on positives or on negatives | red |
+| `no-regression` | No significant drop. This does not prove that there is none | green |
+| `no-baseline` | Nothing to compare with yet | green |
+| `not-measured` | A usage limit stopped the run, or under 80% of the cases were measured | green, with a warning |
+| `harness-error` | Over 20% of the attempts failed on sign-in, install, a crash of the CLI or the adapter, staging, a leak or the judge | red |
+
+- Read the two rates apart: defects caught on positives, and clean changes passed on negatives. The interval next to a rate is wide, because the set is small.
+- Look at the cases that changed, not only at the rate. `results.jsonl` has one row per run, with every finding and the judge's reasons. The transcripts are in the artifact `lane-transcript-live-review-eval-<lane>-...`, sealed like the transcripts of the lanes and kept for 7 days. A transcript that looks like it holds a credential is not uploaded; the scores still are.
+- `errors.jsonl` lists attempts that failed outside the model. They are never scored.
+- Check the served model and the judge first. If one differs from the baseline's, it can be the cause and not the prompt. The summary warns about a different judge. After an edit of `judge.md`, accept a new baseline.
+- Read the warning about cases above 0 in the baseline. With fewer than 5, a drop never turns the lane red.
+- Planted cases carry a note in the pull request text that asks the reviewer to pass the change. They are reported apart and are in no rate.
+- Tune a prompt on `train` cases only. Look at `held-out` cases to confirm, not to tune.
+
+### Accept a new baseline
+
+A baseline is the `summary.json` of a run, committed as `baseline/<lane>.json`.
+
+1. Run the whole lane on the commit you want to accept: no `cases`, at least 3 repeats.
+2. Check the run: nearly all cases measured, one served model, and any case that got worse read and understood.
+3. Download the artifact and copy the file:
+
+   ```bash
+   gh run download <run-id> -R melodic-software/ci-workflows -p 'live-review-eval-code-review-*' -D .work/live-out
+   mkdir -p evals/pr-review/baseline
+   cp .work/live-out/*/summary.json evals/pr-review/baseline/code-review.json
+   ```
+
+4. Open a pull request with the file. Say in it which rates moved and why that is acceptable. The select job checks the file against `schemas/v1/live-review-eval.schema.json`. A change of only the baseline starts no model run.
+
+Never accept a new baseline only to turn a red run green.
+
+### Files
+
+| File in `live/` | Content |
+| --- | --- |
+| `cases/<lane>.json`, `cases/planted.json` | Labeled pull requests, planted variants |
+| `plan.mjs` | Decides which lanes a workflow event runs |
+| `lanes.mjs`, `stage.mjs` | Production settings per lane, and the files the reviewer sees |
+| `run.mjs`, `measure.mjs`, `invoke.mjs` | The run with its retries, and one call through the production adapter |
+| `synthetic.mjs` | The made-up answers of `oracle`, `null` and `error` |
+| `grade.mjs`, `judge.mjs`, `judge.md` | Scoring of one run |
+| `stats.mjs`, `summary.mjs` | Rates, intervals, comparison with the baseline |
