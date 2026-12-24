@@ -213,6 +213,33 @@ test("an exclusion of one rule keeps the other rules and the other files", (t) =
   }
 });
 
+test("a change that moves a rule from automation.json to the tool's config keeps the entry of the base", (t) => {
+  const excluding = (...rules) => rules.map((rule) => ({ glob: "**", rule, reason: "x" }));
+  const automation = (...rules) =>
+    JSON.stringify({
+      checks: { staticAnalysis: { tools: { ruff: { exclude: excluding(...rules) } } } },
+    });
+  const { dir, gitEnv } = initFixtureRepo({
+    "automation.json": automation("F401", "F841"),
+    "ruff.toml": '[lint]\nselect = ["F"]\n',
+  });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  writeFiles(dir, {
+    "automation.json": automation("F401"),
+    "ruff.toml": '[lint]\nselect = ["F"]\nignore = ["F841"]\n',
+    "a.py": "import os\n\n\ndef f():\n    x = 1\n",
+  });
+  spawnSync("git", ["add", "."], { cwd: dir, env: gitEnv });
+  const result = runStaticAnalysisCheck({
+    tool: "ruff",
+    rootDir: dir,
+    mode: "enforcing",
+    baseRef: "HEAD",
+    env: { ...gitEnv, STATIC_ANALYSIS_EXCLUDE_RUFF: JSON.stringify(excluding("F401")) },
+  });
+  assert.deepEqual(result.blockingFindings, []);
+});
+
 const runWithExclusions = ({ dir, env, standardsDir }, exclude) =>
   spawnSync("node", [RUN_PATH], {
     encoding: "utf8",

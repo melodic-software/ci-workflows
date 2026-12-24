@@ -199,10 +199,10 @@ test("a script that does not parse is a finding, except for a module that is not
   assert.ok(lines.includes("PSScriptAnalyzer: 1 finding(s) across 3 file(s)."));
 });
 
-const analyzeWithExclusions = (exclusions, files) =>
+const analyzeWithExclusions = (exclusions, files, args = []) =>
   runPssa({
     files: { [settingsName]: "@{}\n", ...files },
-    args: [...stubArgs, "-Exclusion", exclusions],
+    args: [...stubArgs, "-Exclusion", exclusions, ...args],
   });
 
 test("an exclusion leaves out whole files, or one rule in them, and the log says why", () => {
@@ -242,6 +242,33 @@ test("an exclusion leaves out whole files, or one rule in them, and the log says
     assert.ok(lines.includes(`PSScriptAnalyzer: ${notice}`), lines.join("\n"));
     assert.equal(status, judged.length === 0 ? 0 : 1);
   }
+});
+
+test("a run whose files are all left out claims none of them is clean, and fails under -FailOnNoFiles", () => {
+  const files = { "a.ps1": "violation\n", "broken.ps1": "function Get-A {\n" };
+  const everything = JSON.stringify([{ glob: "**", reason: "x" }]);
+  const leftOut = 'PSScriptAnalyzer: left out 3 file(s) that match "**", because "x"';
+
+  const passing = analyzeWithExclusions(everything, files);
+  assert.equal(passing.status, 0);
+  assert.deepEqual(passing.lines, [
+    leftOut,
+    "No .ps1/.psm1/.psd1 files to analyze besides the settings.",
+  ]);
+
+  const failing = analyzeWithExclusions(everything, files, ["-FailOnNoFiles"]);
+  assert.equal(failing.status, 1);
+  assert.deepEqual(failing.lines, [leftOut]);
+  assert.match(failing.stderr, /-FailOnNoFiles is set/u);
+});
+
+test("a run counts only the files that an exclusion leaves in", () => {
+  const { status, lines } = analyzeWithExclusions(
+    JSON.stringify([{ glob: "gen/**", reason: "generated" }]),
+    { "a.ps1": "fine\n", "gen/b.ps1": "violation\n", "gen/c.ps1": "violation\n" },
+  );
+  assert.equal(status, 0);
+  assert.equal(lines.at(-1), "PSScriptAnalyzer: clean across 2 file(s).");
 });
 
 test("an exclusion list that cannot be used stops the check", () => {
@@ -381,7 +408,7 @@ for (const { name, run, status, message } of [
     run: { args: ["-FailOnNoFiles"] },
     status: 1,
     message:
-      /-FailOnNoFiles is set\. Correct the paths or -ExcludePath\. Dropping -FailOnNoFiles is not a fix while the repository has PowerShell files\./u,
+      /-FailOnNoFiles is set\. Correct the paths, -ExcludePath or -Exclusion\. Dropping -FailOnNoFiles is not a fix while the repository has PowerShell files\./u,
   },
   {
     name: "a module that does not import",

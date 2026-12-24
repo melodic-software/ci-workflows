@@ -104,7 +104,7 @@ function parseStaticAnalysisExclusions(
     rejections.push({
       path: `${path}[${String(index)}]`,
       message:
-        'Expected "glob" and "reason", and "rule" only to leave out one rule, none of them blank. Fix: put the files in "glob", the name that the log prints in brackets in "rule", and why in "reason". Not a fix: a placeholder reason',
+        'Expected "glob" and "reason", and "rule" only to leave out one rule, none of them blank. Fix: put the files in "glob", the name that the log prints in brackets in "rule", and "<category>: <why>: <link to the evidence>" in "reason". Not a fix: a placeholder reason',
       code: "invalid-object",
     });
     return [];

@@ -33,7 +33,8 @@
 .PARAMETER Exclusion
     JSON list of objects with a glob, a reason and an optional rule. Without a
     rule the files are not analyzed; with one, only that rule is left out in
-    them. Globs start at the current directory, and **/ matches any depth.
+    them; a parse error is not a rule. Globs start at the current directory, and
+    **/ matches any depth.
 
 .PARAMETER FailOnNoFiles
     When set, exit 1 if no .ps1/.psm1/.psd1 files are found, instead of exit 0.
@@ -169,6 +170,12 @@ function Test-LeftOut {
         })
     $matching | ForEach-Object { [void]$_.Files.Add($relative) }
     return $matching.Count -gt 0
+}
+
+filter Format-Exclusion {
+    $subject = $_.Rule ? "$($_.Rule | ConvertTo-Json) in " : ''
+    "PSScriptAnalyzer: left out $subject$($_.Files.Count) file(s) that match " +
+    "$($_.Glob | ConvertTo-Json), because $($_.Reason | ConvertTo-Json)"
 }
 
 function Get-FormattingSetting {
@@ -314,15 +321,17 @@ if ($Path.Count -eq 0) {
 }
 $files = @($candidates | Where-Object {
         [System.IO.Path]::GetExtension($_) -in '.ps1', '.psm1', '.psd1' -and
-        -not (Test-PathExcluded -FullPath $_ -Patterns $ExcludePath)
+        -not (Test-PathExcluded -FullPath $_ -Patterns $ExcludePath) -and
+        -not (Test-LeftOut -Exclusions $exclusions -Location ([System.IO.Path]::GetRelativePath($PWD.Path, $_)))
     })
 
 $discoveredSettings = $Path.Count -eq 0 ? (Resolve-Path -LiteralPath $Settings).Path : $null
 if (-not ($files -ne $discoveredSettings)) {
+    $exclusions | Format-Exclusion
     if ($FailOnNoFiles) {
         Write-Error ('No .ps1/.psm1/.psd1 files matched besides the settings, but -FailOnNoFiles is set. Correct the ' +
-            'paths or -ExcludePath. Dropping -FailOnNoFiles is not a fix while the repository has PowerShell ' +
-            'files.') -ErrorAction Continue
+            'paths, -ExcludePath or -Exclusion. Dropping -FailOnNoFiles is not a fix while the repository has ' +
+            'PowerShell files.') -ErrorAction Continue
         exit 1
     }
     Write-Output 'No .ps1/.psm1/.psd1 files to analyze besides the settings.'
@@ -344,9 +353,6 @@ $formatting = Get-FormattingSetting -Ruleset $ruleset
 
 foreach ($file in $files) {
     $location = [System.IO.Path]::GetRelativePath($PWD.Path, $file)
-    if (Test-LeftOut -Exclusions $exclusions -Location $location) {
-        continue
-    }
     $parseErrors = @(Get-ParseError -File $file)
     if ($parseErrors) {
         $parseErrors | ForEach-Object {
@@ -392,11 +398,7 @@ foreach ($file in $files) {
     $findingCount += $findings.Count
 }
 
-$exclusions | ForEach-Object {
-    $subject = $_.Rule ? "$($_.Rule | ConvertTo-Json) in " : ''
-    Write-Output ("PSScriptAnalyzer: left out $subject$($_.Files.Count) file(s) that match " +
-        "$($_.Glob | ConvertTo-Json), because $($_.Reason | ConvertTo-Json)")
-}
+$exclusions | Format-Exclusion
 if ($findingCount -gt 0) {
     Write-Output ''
     Write-Output "PSScriptAnalyzer: $findingCount finding(s) across $($files.Count) file(s)."

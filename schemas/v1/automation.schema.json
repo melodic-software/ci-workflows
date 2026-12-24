@@ -807,12 +807,12 @@
         "rule": {
           "type": "string",
           "pattern": "\\S",
-          "description": "The one rule to leave out in these files, spelled as the log prints it in brackets. Without it the tool leaves out the files."
+          "description": "The one rule to leave out in these files, spelled as the log prints it in brackets; a parse error of `psscriptanalyzer` is not a rule. Without `rule` the tool leaves out the files."
         },
         "reason": {
           "type": "string",
           "pattern": "\\S",
-          "description": "Why the tool cannot read these files, or why the rule does not apply to them. The log prints it."
+          "description": "Why the tool cannot read these files, or why the rule does not apply to them, in the form of `checkOffReason`. The log prints it."
         }
       }
     },
