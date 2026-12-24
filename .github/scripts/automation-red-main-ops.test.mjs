@@ -54,7 +54,7 @@ function fakeGithub(runs, { openIssues = [], pulls = [] } = {}) {
   const closed = [];
   const pullPages = [];
   const github = {
-    paginate: async (list, params, mapPage) => {
+    paginate: async (list, params, mapPage = ({ data }) => data) => {
       const items = [];
       let isDone = false;
       for (let page = 1; !isDone; page++) {
@@ -83,7 +83,14 @@ function fakeGithub(runs, { openIssues = [], pulls = [] } = {}) {
         },
       },
       issues: {
-        listForRepo: async () => ({ data: openIssues }),
+        listForRepo: async ({ creator, labels, per_page, page = 1 }) => {
+          const matches = openIssues.filter(
+            (issue) =>
+              (!creator || issue.user.login === creator) &&
+              (!labels || (issue.labels ?? []).includes(labels)),
+          );
+          return { data: matches.slice((page - 1) * per_page, page * per_page) };
+        },
         create: async (issue) => {
           created.push(issue);
           return { data: { number: 1 } };
@@ -96,9 +103,9 @@ function fakeGithub(runs, { openIssues = [], pulls = [] } = {}) {
   return { github, created, closed, pullPages };
 }
 
-async function assess({ dir, runs, failed, optionsJson = "", pulls }) {
+async function assess({ dir, runs, failed, optionsJson = "", pulls, openIssues }) {
   const outputs = {};
-  const { github, created, pullPages } = fakeGithub(runs, { pulls });
+  const { github, created, pullPages } = fakeGithub(runs, { openIssues, pulls });
   await assessRedMainRecovery({
     github,
     context: { repo: REPO },
@@ -118,7 +125,7 @@ async function assess({ dir, runs, failed, optionsJson = "", pulls }) {
       OPTIONS_JSON: optionsJson,
     },
   });
-  return { outputs, issue: created[0].body, pullPages };
+  return { outputs, created, issue: created[0]?.body, pullPages };
 }
 
 async function assessSingleCulprit({
@@ -253,16 +260,20 @@ test("runs of another event or workflow are not a green baseline", async () => {
   assert.equal(outputs["culprit-sha"], "");
 });
 
-async function closeCleared({ dir, runs, redSha, reportedAt }) {
+const RECOVERY_AUTHOR = "github-actions[bot]";
+
+const demotionIssue = (redSha, overrides = {}) => ({
+  number: 7,
+  user: { login: RECOVERY_AUTHOR },
+  body: `<!-- red-main-demotion sha=${redSha} -->`,
+  created_at: "2026-12-22T05:00:00Z",
+  ...overrides,
+});
+
+async function closeCleared({ dir, runs, redSha, reportedAt, openIssues }) {
   const outputs = {};
   const { github, closed } = fakeGithub(runs, {
-    openIssues: [
-      {
-        number: 7,
-        body: `<!-- red-main-demotion sha=${redSha} -->`,
-        created_at: reportedAt,
-      },
-    ],
+    openIssues: openIssues ?? [demotionIssue(redSha, { created_at: reportedAt })],
   });
   await closeClearedRedMainIssues({
     github,
@@ -310,5 +321,46 @@ test("a green run of another workflow or of an older commit leaves the issue ope
       reportedAt: "2026-12-22T05:00:00Z",
     }),
     [],
+  );
+});
+
+const lookalikes = (redSha) => [
+  demotionIssue(redSha, { number: 8, user: { login: "stranger" } }),
+  demotionIssue(redSha, { number: 9, body: `Quoted: <!-- red-main-demotion sha=${redSha} -->` }),
+  demotionIssue(redSha, { number: 10, pull_request: {} }),
+];
+
+test("a red commit gets one unlabeled issue, and a lookalike does not count", async () => {
+  const {
+    dir,
+    shas: [green, red],
+  } = repositoryWithCommits(2);
+  const failed = run("push", red, "failure", 9);
+  const runs = [failed, run("push", green, "success", 1)];
+  const planted = lookalikes(red);
+
+  const first = await assess({ dir, runs, failed, openIssues: planted });
+  assert.equal(first.created.length, 1);
+  assert.equal("labels" in first.created[0], false);
+
+  const again = await assess({ dir, runs, failed, openIssues: [...planted, demotionIssue(red)] });
+  assert.equal(again.created.length, 0);
+});
+
+test("a green run closes only the recovery's own issues, past the first page too", async () => {
+  const {
+    dir,
+    shas: [red, fix],
+  } = repositoryWithCommits(2);
+  const unrelated = Array.from({ length: 100 }, (_, index) =>
+    demotionIssue(red, { number: 100 + index, body: "Another report." }),
+  );
+  assert.deepEqual(
+    await closeCleared({
+      dir,
+      runs: [run("push", fix, "success", 9)],
+      openIssues: [...unrelated, ...lookalikes(red), demotionIssue(red)],
+    }),
+    [7],
   );
 });

@@ -21,6 +21,7 @@ import { loadWorkspaceConfig } from "../actions/run-automation-core/commands/sha
 const CAPABILITY_ID = "recover-red-main";
 const SHA40_RE = /^[0-9a-f]{40}$/u;
 const DEMOTION_MARKER_PREFIX = "<!-- red-main-demotion sha=";
+const DEMOTION_ISSUE_AUTHOR = "github-actions[bot]";
 const REVERT_BRANCH_RE = /^red-main-revert\/[0-9a-f]{7,40}$/u;
 const ALLOWED_MODES = new Set(["000000", "100644", "100755", "120000"]);
 const MAX_BLOB_BYTES = 32 * 1024 * 1024;
@@ -159,7 +160,7 @@ function parseWorkflowName(env) {
 }
 
 function parseDemotionSha(body) {
-  const match = /<!--\s*red-main-demotion\s+sha=([0-9a-f]{40})\s*-->/iu.exec(String(body || ""));
+  const match = /^<!--\s*red-main-demotion\s+sha=([0-9a-f]{40})\s*-->/iu.exec(String(body || ""));
   return match?.[1]?.toLowerCase() ?? "";
 }
 
@@ -226,6 +227,16 @@ async function fetchRunAttemptEvidence(github, repo, run) {
   };
 }
 
+async function listOpenDemotionIssues(github, repo) {
+  const issues = await github.paginate(github.rest.issues.listForRepo, {
+    ...repo,
+    state: "open",
+    creator: DEMOTION_ISSUE_AUTHOR,
+    per_page: 100,
+  });
+  return issues.filter((issue) => !issue.pull_request && parseDemotionSha(issue.body) !== "");
+}
+
 async function ensureDemotionIssue({
   github,
   repo,
@@ -237,18 +248,12 @@ async function ensureDemotionIssue({
   decision,
   reasons,
 }) {
-  const marker = `${DEMOTION_MARKER_PREFIX}${headSha} -->`;
-  const existing = await github.rest.issues.listForRepo({
-    ...repo,
-    state: "open",
-    labels: "red-main",
-    per_page: 50,
-  });
-  const match = (existing.data || []).find((issue) => String(issue.body || "").includes(marker));
+  const existing = await listOpenDemotionIssues(github, repo);
+  const match = existing.find((issue) => parseDemotionSha(issue.body) === headSha.toLowerCase());
   if (match) return match.number;
 
   const body = [
-    marker,
+    `${DEMOTION_MARKER_PREFIX}${headSha} -->`,
     "",
     `Default branch check \`${workflowName}\` failed on \`${headSha.slice(0, 12)}\`.`,
     "",
@@ -262,7 +267,6 @@ async function ensureDemotionIssue({
     ...repo,
     title: `chore(red-main): ${workflowName} failed on ${headSha.slice(0, 12)}`,
     body,
-    labels: ["red-main"],
   });
   return created.data.number;
 }
@@ -717,20 +721,13 @@ export async function closeClearedRedMainIssues({ github, context, core, env = p
   }
   const commits = listFirstParentCommits(repoDir, 100).map((c) => c.sha);
   const greenIndex = commits.indexOf(latestGreen.head_sha.toLowerCase());
-  const openIssuesRes = await github.rest.issues.listForRepo({
-    ...context.repo,
-    state: "open",
-    labels: "red-main",
-    per_page: 50,
-  });
-  const refs = (openIssuesRes.data || [])
-    .map((issue) => ({
-      number: issue.number,
-      title: issue.title || "",
-      failingSha: parseDemotionSha(issue.body),
-      createdAt: issue.created_at || "",
-    }))
-    .filter((ref) => ref.failingSha !== "");
+  const openIssues = await listOpenDemotionIssues(github, context.repo);
+  const refs = openIssues.map((issue) => ({
+    number: issue.number,
+    title: issue.title || "",
+    failingSha: parseDemotionSha(issue.body),
+    createdAt: issue.created_at || "",
+  }));
 
   const cleared = evaluateClearedDemotionIssues({
     openDemotionIssues: refs,

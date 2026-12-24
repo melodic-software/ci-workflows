@@ -388,7 +388,8 @@ async function assessRuns(repoDir, workflowRuns, failedJobName = () => "Unit Tes
   });
   await assessRedMainRecovery({
     github: {
-      paginate: async (list, params, mapPage) => mapPage(await list(params), () => {}),
+      paginate: async (list, params, mapPage = ({ data }) => data) =>
+        mapPage(await list(params), () => {}),
       rest: {
         actions: {
           listWorkflowRunsForRepo: async () => ({ data: { workflow_runs: workflowRuns } }),
