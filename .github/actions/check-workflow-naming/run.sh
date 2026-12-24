@@ -49,10 +49,15 @@ if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
     echo '```'
   } >>"$GITHUB_STEP_SUMMARY"
 fi
+# A job id can hold a line break, so the report is printed with workflow commands off:
+# https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#stopping-and-starting-workflow-commands
+resume_token="$(node -p 'crypto.randomUUID()')"
+echo "::stop-commands::$resume_token"
 cat "$report"
+echo "::$resume_token::"
 
 if ((status == 1)); then
-  echo "::error::naming-lint found blocking naming findings in $ROOT; see the log or step summary. Rename per melodic-software/standards components/github-actions-conventions, or add the word to its vocabulary."
+  echo "::error::naming-lint found blocking naming findings in $ROOT; see the log or step summary. Fix: rename per melodic-software/standards components/github-actions-conventions. Not a fix: advisory mode, or a new vocabulary word where an existing one fits."
 elif ((status != 0)); then
   echo "::error::naming-lint could not run (exit $status); see the log."
 fi
