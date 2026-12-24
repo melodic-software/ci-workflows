@@ -27,7 +27,7 @@ function describeDead(dead) {
 function describeIdle(exclusions) {
   return {
     summary: [
-      `These entries leave out nothing (${exclusions.length}): the report is the same without them. They are in the workflow that calls \`maintenance-file-recurring-issues.yml\`.`,
+      `These entries leave out nothing (${exclusions.length}): the report is the same without them. They are in the workflow that calls \`maintenance-file-recurring-issues.yml\`, and they keep this issue open.`,
       "",
       ...exclusions.map((entry) => `- ${exclusionFor(entry)}`),
     ],

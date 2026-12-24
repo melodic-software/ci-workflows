@@ -144,7 +144,7 @@ export async function findDeadZizmorIgnores({ binary, tree, files, work, configs
   const comments = [...texts].flatMap(([file, text]) => commentSuppressions(file, text));
   const entries = overlay ? configSuppressions(overlay) : [];
   const suppressions = [...comments, ...entries];
-  if (suppressions.length === 0) return { dead: [], unread: [] };
+  if (suppressions.length === 0) return { dead: [], unread: [], unjudgedFiles: [] };
   const commentsByFile = Map.groupBy(comments, ({ path: file }) => file);
 
   const cache = path.join(work, "zizmor-cache");
@@ -180,5 +180,11 @@ export async function findDeadZizmorIgnores({ binary, tree, files, work, configs
       return audit(zizmor, config, loaded);
     },
   });
-  return { dead, unread: files.filter((file) => unread.includes(file)) };
+  return {
+    dead,
+    unread: files.filter((file) => unread.includes(file)),
+    unjudgedFiles: suppressions
+      .filter((suppression) => !isJudged(suppression))
+      .map(({ path: file }) => file),
+  };
 }

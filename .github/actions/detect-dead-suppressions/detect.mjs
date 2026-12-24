@@ -43,7 +43,10 @@ export async function main(env = process.env) {
   const dead = [...shellcheck.dead, ...zizmor.dead].toSorted(
     (a, b) => a.path.localeCompare(b.path, "en") || a.line - b.line,
   );
-  const { listed, used, idle } = applyExclusions(dead, exclusions);
+  const { listed, used, idle } = applyExclusions(
+    { dead, unjudgedFiles: [...shellcheck.unread, ...zizmor.unjudgedFiles] },
+    exclusions,
+  );
   const log = [
     ...listed.map((suppression) => `${lineFor(suppression)} hides no finding`),
     ...shellcheck.unread.map((file) => `${file}: not judged, because ShellCheck cannot parse it`),

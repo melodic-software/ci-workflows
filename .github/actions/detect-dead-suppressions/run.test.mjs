@@ -366,11 +366,31 @@ test("an exclusion that leaves out nothing is reported", (t) => {
   assert.doesNotMatch(output, /These suppressions hide no finding/u);
 });
 
+test("an exclusion is not called unused when a file that it covers was not judged", (t) => {
+  const trigger = ` ${ignore("dangerous-triggers")}`;
+  const dir = repository(t, {
+    "seeds/broken.sh": script(disable("SC2086"), "if true; then"),
+    ".github/zizmor.yaml": "rules:\n  dangerous-triggers:\n    ignore:\n      - broken.yml\n",
+    ".github/workflows/broken.yml": workflow({ trigger, steps: ["      - name: [a"] }),
+    ".github/workflows/live.yml": workflow({ trigger }),
+  });
+  const globs = ["seeds/**", ".github/zizmor.yaml", ".github/workflows/broken.yml"];
+  const { status, log, output } = detect(dir, {
+    ...exclude(...globs.map((glob) => ({ glob, reason: SEED_REASON }))),
+    ZIZMOR_CALLER_CONFIG: ".github/zizmor.yaml",
+  });
+  assert.equal(status, 0, log);
+  assert.match(output, /^found=false\n/u, log);
+});
+
 test("an exclusion without a reason, or that is not JSON, fails the step", (t) => {
   const dir = repository(t, { "clean.sh": script("true") });
   for (const [EXCLUDE, message] of [
     ['[{"glob":"a.sh"}]', /dead-suppressions-exclude\[0\]: .*Fix: .*Not a fix: /u],
-    ["a.sh", /dead-suppressions-exclude: .*JSON/u],
+    [
+      "a.sh",
+      /calls maintenance-file-recurring-issues\.yml, dead-suppressions-exclude: .*JSON.*Fix: .*Not a fix: /u,
+    ],
   ]) {
     const { status, log, output } = detect(dir, { EXCLUDE });
     assert.notEqual(status, 0);

@@ -19,18 +19,18 @@ run_tsc() {
   local status=0 output missing_package
   output="$(mktemp)"
   "$1" --noEmit -p "$project" 2>&1 | tee -- "$output" || status=$?
-  missing_package="$(sed -nE '/.*Unable to resolve (@typescript\/typescript-[a-z0-9-]+)\..*/{s//\1/p;q}' "$output")"
-  if [[ -n "$missing_package" && "$can_install_again" == true ]]; then
-    can_install_again=false
-    echo "::notice::check-tsc: npm ci left out $missing_package, the optional package that holds the compiler, without an error. Installing once more."
-    install_packages
-    run_tsc "$1"
-  fi
-  if [[ -n "$missing_package" ]]; then
-    echo "::error::check-tsc: node_modules in $workdir lacks $missing_package, the optional package that holds the compiler, so no code was judged. npm ci reports no error when it cannot download an optional package. Fix: re-run the failed job. If it fails again, remove omit=optional from the npm settings if it is there, or wait until the npm registry answers. Not a fix: an older typescript, removing $config, or switching tsc off." >&2
-    exit "$status"
-  fi
   if ((status != 0)) && ! grep -Eq 'TS[0-9]+: ' -- "$output"; then
+    missing_package="$(sed -nE '/.*Unable to resolve (@typescript\/typescript-[a-z0-9-]+)\..*/{s//\1/p;q}' "$output")"
+    if [[ -n "$missing_package" && "$can_install_again" == true ]]; then
+      can_install_again=false
+      echo "::notice::check-tsc: npm ci left out $missing_package, the optional package that holds the compiler, without an error. Installing once more."
+      install_packages
+      run_tsc "$1"
+    fi
+    if [[ -n "$missing_package" ]]; then
+      echo "::error::check-tsc: node_modules in $workdir lacks $missing_package, the optional package that holds the compiler, so no code was judged. npm ci reports no error when it cannot download an optional package. Fix: re-run the failed job. If it fails again, remove omit=optional from the npm settings if it is there, or wait until the npm registry answers. Not a fix: an older typescript, removing $config, or switching tsc off." >&2
+      exit "$status"
+    fi
     echo "::error::check-tsc: tsc ended with exit status $status on $config and named no error in the code, so no code was judged. Its output above names the cause. Fix: re-run the failed job. If it fails again, correct the cause that the output names, such as a typescript version that this Node cannot run, or types so large that memory runs out. Not a fix: leaving files out of $config, or switching tsc off." >&2
     exit "$status"
   fi

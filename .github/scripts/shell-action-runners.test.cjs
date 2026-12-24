@@ -112,6 +112,22 @@ test("check-tsc says that no code was judged when the install fails", () => {
   assert.equal(readStepOutput(env.GITHUB_OUTPUT), "");
 });
 
+test("check-tsc reports a type error that quotes the text of a missing compiler", () => {
+  const cwd = makeTemporaryDirectory("check-tsc-");
+  const stubs = path.join(cwd, "stubs");
+  const env = { GITHUB_OUTPUT: path.join(cwd, "output") };
+  writeStub(
+    path.join(cwd, "node_modules/.bin/tsc"),
+    `echo "a.ts(1,7): error TS2322: Type 'Unable to resolve @typescript/typescript-linux-x64. Either' is not assignable."; exit 2`,
+  );
+  fs.writeFileSync(path.join(cwd, "tsconfig.json"), "{}");
+  const result = runAction("check-tsc/run.sh", { cwd, stubs, env });
+  assert.equal(result.status, 2);
+  assert.match(result.err, /^::error::check-tsc: tsc failed on /mu);
+  assert.doesNotMatch(result.err, /no code was judged/u);
+  assert.equal(readStepOutput(env.GITHUB_OUTPUT), "judged=true\n");
+});
+
 for (const { name, failures, isInstalled, installs, status } of [
   { name: "installs once more", failures: 1, installs: 2, status: 0 },
   {
