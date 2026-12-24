@@ -4,7 +4,6 @@
 
 import { assertSoundStageReport } from "#automation-core/capabilities/pull-request-review";
 import { evaluateChecksOutcome } from "#automation-core/checks";
-import { DEFAULT_CONFIG_PATH } from "#automation-core/config";
 import { renderStageStepSummary } from "#automation-core/presentation";
 import { sanitizeClosedToken } from "#automation-core/telemetry";
 import {
@@ -72,7 +71,7 @@ function handleEvaluateChecks(ctx: CommandExecutionContext): CommandResult {
   const configPath =
     typeof payload.configPath === "string" && payload.configPath !== ""
       ? payload.configPath
-      : DEFAULT_CONFIG_PATH;
+      : ctx.configPath;
   const outcomes =
     payload.outcomes && typeof payload.outcomes === "object" && !Array.isArray(payload.outcomes)
       ? (payload.outcomes as Record<string, string | undefined>)

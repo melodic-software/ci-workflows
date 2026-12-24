@@ -102,8 +102,28 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
       ]),
     );
 
+  const arm64Digests = Object.fromEntries(
+    [
+      "actionlint",
+      "editorconfig-checker",
+      "gitleaks",
+      "shellcheck",
+      "typos",
+      "zizmor",
+    ].map((action) => {
+      const digests = fs
+        .readFileSync(path.join(actionsDir, action, "action.yml"), "utf8")
+        .matchAll(/^\s+SHA256_ARM64:\s*([0-9a-f]{64})\s*$/gmu);
+      return [
+        `${action}.sha256-arm64`,
+        [...new Set(Array.from(digests, (match) => match[1]))].join(","),
+      ];
+    }),
+  );
+
   /** @type {Record<string, string>} */
   const raw = {
+    ...arm64Digests,
     ...inputPins("actionlint", [
       "version",
       "sha256",
@@ -117,9 +137,13 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
     "node.version": nodeVersion,
     "osv-scanner.version": String(osvPin.version ?? ""),
     "osv-scanner.binary.sha256": String(osvPin.binary?.sha256 ?? ""),
+    "osv-scanner.binary-arm64.sha256": String(osvPin.binaryArm64?.sha256 ?? ""),
     "osv-scanner.provenance.sha256": String(osvPin.provenance?.sha256 ?? ""),
     "osv-scanner.verifier.version": String(osvPin.verifier?.version ?? ""),
     "osv-scanner.verifier.sha256": String(osvPin.verifier?.sha256 ?? ""),
+    "osv-scanner.verifier-arm64.sha256": String(
+      osvPin.verifierArm64?.sha256 ?? "",
+    ),
     "setup-uv.version": readActionRegexField(
       setupUvPath,
       /^\s+version:\s*([0-9]+\.[0-9]+\.[0-9]+)\s*$/mu,
@@ -130,8 +154,14 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
       /([0-9a-f]{64})/u,
       "setup-uv checksum",
     ),
+    "setup-uv.checksum-arm64": readActionRegexField(
+      setupUvPath,
+      /'Linux\/ARM64' && '([0-9a-f]{64})'/u,
+      "setup-uv ARM64 checksum",
+    ),
     ...inputPins("shellcheck", ["version", "sha256"]),
     ...inputPins("typos", ["version", "sha256"]),
+    ...inputPins("zizmor", ["version", "sha256"]),
   };
 
   /** @type {Record<string, string>} */

@@ -43,37 +43,19 @@ case "$threshold" in
   *) fail 'passes a fail-on-severity that is not never, low, medium or high' ;;
 esac
 
-config="$STANDARDS/.github/zizmor.yaml"
-for candidate in .github/zizmor.yaml .github/zizmor.yml; do
-  if [[ -f "$STANDARDS/$candidate" ]]; then
-    config="$STANDARDS/$candidate"
-    break
-  fi
-done
-caller_config=""
-for candidate in .github/zizmor.yaml .github/zizmor.yml zizmor.yaml zizmor.yml; do
-  if [[ -f "$checkout/$candidate" ]]; then
-    caller_config="$checkout/$candidate"
-    break
-  fi
-done
-overlays=()
-if [[ -n "$caller_config" ]]; then
-  if grep -Eq '^  (unpinned-uses|dependabot-cooldown):' "$caller_config"; then
-    config="$caller_config"
-  else
-    overlays+=("$caller_config")
-  fi
-fi
-if [[ -f "$checkout/.github/zizmor-local.yaml" ]]; then
-  overlays+=("$checkout/.github/zizmor-local.yaml")
-fi
-for index in "${!overlays[@]}"; do
-  merged="$WORK/merged-zizmor-$index.yml"
-  node "$here/../resolve-zizmor-config/merge-config.mjs" --base "$config" --overlay "${overlays[index]}" --output "$merged" ||
-    fail "has a config that does not merge onto standards': ${overlays[index]#"$checkout"/}. The merge error is above. Fix: correct that file. Not a fix: turning a standards rule off in it."
-  config="$merged"
-done
+resolver="$here/../resolve-zizmor-config"
+found="$WORK/found-config"
+resolved="$WORK/resolved-config"
+: >"$found"
+: >"$resolved"
+(cd "$checkout" && RUNNER_TEMP="$WORK" BASE_SHA="" REPOSITORY="$repository" GITHUB_OUTPUT="$found" \
+  bash "$resolver/find-caller-config.sh") || fail 'has a zizmor config that could not be found; the error is above'
+caller_config=$(sed -n 's/^file=//p' "$found")
+local_overlay=$(sed -n 's/^local-overlay=//p' "$found")
+(cd "$checkout" && RUNNER_TEMP="$WORK" CALLER_CONFIG="$caller_config" LOCAL_OVERLAY="$local_overlay" \
+  STANDARDS_CHECKOUT="$STANDARDS" GITHUB_OUTPUT="$resolved" bash "$resolver/resolve-effective-config.sh") ||
+  fail "has a config that does not merge onto standards': ${local_overlay:-$caller_config}. The merge error is above. Fix: correct that file. Not a fix: turning a standards rule off in it."
+config=$(sed -n 's/^config=//p' "$resolved")
 
 echo "::group::zizmor fleet check: $repository through $workflow (paths: $paths, fail-on-severity: $threshold)"
 echo "zizmor config: ${config#"$WORK"/}"

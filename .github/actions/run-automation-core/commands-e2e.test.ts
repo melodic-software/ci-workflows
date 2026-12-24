@@ -686,9 +686,11 @@ test("PR risk, D3 spec-verify short-circuit, D6 overlap, verdict comments, reduc
     const checksRes = await executeCommandAsync({
       command: "evaluate-checks",
       workspaceDir: process.cwd(),
+      configPath: "config/automation.json",
       payload: { outcomes: { biome: "success", actionlint: "success" } },
     });
     assert.equal(checksRes.outputs.outcome, "success");
+    assert.match(checksRes.summaryMarkdown, /config\/automation\.json/u);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -885,6 +887,10 @@ test("invoke-agent-adapter logs outcome.harnessProblems to stderr on zero-turn f
       chunks.join(""),
       /::error::harness exited with status 1 before its first turn: Error: unsupported JSON schema keyword/u,
     );
+    const runResult = JSON.parse(
+      readFileSync(res.outputs["run-result-file"] ?? "", "utf8"),
+    );
+    assert.equal(runResult.judgeProvenance.resolvedModelId, "catalog-default");
   } finally {
     process.stderr.write = origWrite;
     if (prevToken === undefined) {
