@@ -7,10 +7,11 @@ project="${TSC_PROJECT:-tsconfig.json}"
 config="$workdir/$project"
 
 run_tsc() {
-  local status=0
-  "$1" --noEmit -p "$project" || status=$?
-  if ((status > 2)); then
-    echo "::error::check-tsc: tsc stopped with exit status $status on $config before it finished, so no code was judged. Its output above names the cause. Fix: re-run the failed job. If it fails again, correct the cause that the output names, such as a typescript version that this Node cannot run, or types so large that memory runs out. Not a fix: leaving files out of $config, or switching tsc off." >&2
+  local status=0 output
+  output="$(mktemp)"
+  "$1" --noEmit -p "$project" | tee -- "$output" || status=$?
+  if ((status != 0)) && ! grep -Eq 'TS[0-9]+: ' -- "$output"; then
+    echo "::error::check-tsc: tsc ended with exit status $status on $config and named no error in the code, so no code was judged. Its output above names the cause. Fix: re-run the failed job. If it fails again, correct the cause that the output names, such as a typescript version that this Node cannot run, or types so large that memory runs out. Not a fix: leaving files out of $config, or switching tsc off." >&2
     exit "$status"
   fi
   if ((status != 0)); then

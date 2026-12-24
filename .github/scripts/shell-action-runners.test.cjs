@@ -72,19 +72,27 @@ test("check-tsc says how to fix a type error or a missing compiler, and what doe
   assert.equal(readStepOutput(env.GITHUB_OUTPUT), "judged=true\n");
 });
 
-test("check-tsc says that no code was judged when tsc is killed", () => {
-  const cwd = makeTemporaryDirectory("check-tsc-");
-  const stubs = makeTemporaryDirectory("check-tsc-stubs-");
-  const env = { GITHUB_OUTPUT: path.join(stubs, "output") };
-  fs.writeFileSync(path.join(cwd, "tsconfig.json"), "{}");
-  fs.writeFileSync(env.GITHUB_OUTPUT, "");
-  writeStub(path.join(stubs, "tsc"), 'echo "FATAL ERROR: heap out of memory"; kill -ABRT $$');
-  const { status, err } = runAction("check-tsc/run.sh", { cwd, stubs, env });
-  assert.equal(status, 134);
-  assert.match(err, /^::error::.*status 134 .*no code was judged.*Fix: re-run .*Not a fix: /mu);
-  assert.doesNotMatch(err, /tsc failed on/u);
-  assert.equal(readStepOutput(env.GITHUB_OUTPUT), "");
-});
+for (const [end, stub] of [
+  [134, 'echo "FATAL ERROR: heap out of memory"; kill -ABRT $$'],
+  [1, 'echo "SyntaxError: Unexpected token" >&2; exit 1'],
+]) {
+  test(`check-tsc says that no code was judged when tsc crashes with status ${end}`, () => {
+    const cwd = makeTemporaryDirectory("check-tsc-");
+    const stubs = makeTemporaryDirectory("check-tsc-stubs-");
+    const env = { GITHUB_OUTPUT: path.join(stubs, "output") };
+    fs.writeFileSync(path.join(cwd, "tsconfig.json"), "{}");
+    fs.writeFileSync(env.GITHUB_OUTPUT, "");
+    writeStub(path.join(stubs, "tsc"), stub);
+    const { status, err } = runAction("check-tsc/run.sh", { cwd, stubs, env });
+    assert.equal(status, end);
+    assert.match(
+      err,
+      /^::error::.*exit status \d+ .*no code was judged.*Fix: re-run .*Not a fix: /mu,
+    );
+    assert.doesNotMatch(err, /tsc failed on/u);
+    assert.equal(readStepOutput(env.GITHUB_OUTPUT), "");
+  });
+}
 
 test("check-tsc says that no code was judged when the install fails", () => {
   const cwd = makeTemporaryDirectory("check-tsc-");
