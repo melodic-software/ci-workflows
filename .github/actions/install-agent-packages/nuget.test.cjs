@@ -28,7 +28,7 @@ const findSdk = () => {
 };
 const hasDotnet = spawnSync("bash", ["-c", "command -v dotnet"]).status === 0;
 const withDotnet = { skip: withBwrap.skip || (!hasDotnet && !process.env.CI && "no .NET SDK") };
-const SDK = withDotnet.skip ? { dotnet: "", version: "" } : findSdk();
+const SDK = withDotnet.skip ? { dotnet: "", version: "11.0.100" } : findSdk();
 const framework = `net${SDK.version.split(".")[0]}.0`;
 
 const sdkRoot = makeTemporaryDirectory("dotnet-root-");
