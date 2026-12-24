@@ -6,7 +6,6 @@
     "moduleResolution": "Bundler",
     "allowJs": true,
     "allowImportingTsExtensions": true,
-    "noPropertyAccessFromIndexSignature": false,
     "noEmit": true,
     "skipLibCheck": true,
     "types": [
