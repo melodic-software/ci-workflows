@@ -1,6 +1,6 @@
 import { CHECK_TOGGLES, type CheckDefaults } from "./check-defaults.ts";
 
-const OFF_BY_DEFAULT = ["managedFilesGuard", "zizmor"];
+const OFF_BY_DEFAULT = ["managedFilesGuard"];
 
 export const CHECK_DEFAULTS_FIXTURE: CheckDefaults = {
   staticAnalysis: { mode: "enforcing" },

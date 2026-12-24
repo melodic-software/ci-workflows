@@ -20,7 +20,7 @@ on:
         type: boolean
         default: false
       run-zizmor:
-        description: Opt-in toggle to run `.github/**`-gated `zizmor` workflow auditing inline.
+        description: Turns the `zizmor` workflow audit on unless `options-json` or `automation.json` turns it off. The shared check defaults already turn it on, so callers can leave this out.
         type: boolean
         default: false
     outputs:

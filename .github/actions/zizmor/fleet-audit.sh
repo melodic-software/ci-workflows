@@ -7,6 +7,7 @@ shopt -s inherit_errexit
 : "${GH_TOKEN:?fleet-audit: GH_TOKEN is required}"
 : "${STANDARDS:?fleet-audit: STANDARDS is required}"
 : "${WORK:?fleet-audit: WORK is required}"
+: "${AUDIT_OFF_STATUS:?fleet-audit: AUDIT_OFF_STATUS is required}"
 repository=$1
 checkout=$2
 call=$3
@@ -26,10 +27,15 @@ unknown=$(jq -r --argjson allowed "$allowed" '.with | keys - $allowed | join(", 
 
 if [[ "$workflow" == run-checks.yml ]]; then
   options=$(jq -r '.with["options-json"] // "{}"' <<<"$call")
+  run_zizmor=$(jq -r '.with["run-zizmor"] // false' <<<"$call")
   settings="$WORK/settings"
-  env -u BASE_REF -u CONFIG_PATH -u GITHUB_OUTPUT GITHUB_WORKSPACE="$checkout" RUN_ZIZMOR=true \
+  env -u BASE_REF -u CONFIG_PATH -u GITHUB_OUTPUT GITHUB_WORKSPACE="$checkout" RUN_ZIZMOR="$run_zizmor" \
     OPTIONS_JSON="$options" node "$here/../resolve-run-checks-options/resolve.ts" >"$settings" ||
-    fail "calls $workflow with options this check cannot read; the resolver's error is above. Fix: pass options-json as a JSON literal. Not a fix: removing the call."
+    fail "calls $workflow with options this check cannot read; the resolver's error is above. Fix: correct the option or file that it names; options-json must be a JSON literal, because this check cannot evaluate an expression. Not a fix: removing the call."
+  if grep -qx 'zizmor=false' "$settings"; then
+    echo "zizmor fleet check: $repository calls $workflow with the workflow audit off"
+    exit "$AUDIT_OFF_STATUS"
+  fi
   paths=$(sed -n 's/^zizmor-paths=//p' "$settings")
   threshold=$(sed -n 's/^zizmor-fail-on-severity=//p' "$settings")
 else
