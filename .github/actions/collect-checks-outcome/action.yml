@@ -1,0 +1,15 @@
+name: Collect Checks Outcome
+description: >-
+  Stage check step outcomes from job environment variables into the JSON payload
+  file consumed by `assess-checks-outcome`.
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Stage check outcomes payload
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/../../scripts/stage-workflow-payload.mjs" checks-outcome-payload

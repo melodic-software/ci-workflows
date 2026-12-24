@@ -17,14 +17,10 @@ const STYLE_FREE = {
   formatter: { enabled: false },
   assist: { enabled: false },
 };
-const biomeConfig = (settings) =>
-  JSON.stringify({ ...STYLE_FREE, ...settings });
+const biomeConfig = (settings) => JSON.stringify({ ...STYLE_FREE, ...settings });
 const LINTER_OFF = { linter: { enabled: false } };
 
-function change(
-  t,
-  { base, baseLinks = {}, edit, remove = [], rename = [], links = {} },
-) {
+function change(t, { base, baseLinks = {}, edit, remove = [], rename = [], links = {} }) {
   const { dir, gitEnv } = initFixtureRepo({ "README.md": "x\n", ...base });
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const git = (...args) => execFileSync("git", args, { cwd: dir, env: gitEnv });
@@ -109,6 +105,33 @@ const HIDES_OWN_FINDING = [
   },
   {
     tool: "ruff",
+    how: "edits a file that ruff.toml extends through a linked folder",
+    base: {
+      "ruff.toml": 'extend = "conf/python/lint.cfg"\n',
+      "shared/python/lint.cfg": '[lint]\nselect = ["F"]\n',
+    },
+    baseLinks: { conf: "shared" },
+    edit: {
+      "shared/python/lint.cfg": '[lint]\nselect = ["E"]\n',
+      "a.py": UNUSED_IMPORT,
+    },
+    found: ["a.py", "F401"],
+  },
+  {
+    tool: "ruff",
+    how: "points the linked folder that ruff.toml extends elsewhere",
+    base: {
+      "ruff.toml": 'extend = "conf/lint.cfg"\n',
+      "strict/lint.cfg": '[lint]\nselect = ["F"]\n',
+      "loose/lint.cfg": '[lint]\nselect = ["E"]\n',
+    },
+    baseLinks: { conf: "strict" },
+    links: { conf: "loose" },
+    edit: { "a.py": UNUSED_IMPORT },
+    found: ["a.py", "F401"],
+  },
+  {
+    tool: "ruff",
     how: "ignores a rule that the base branch breaks elsewhere",
     base: { "ruff.toml": '[lint]\nselect = ["F"]\n', "old.py": UNUSED_IMPORT },
     edit: {
@@ -150,6 +173,25 @@ const HIDES_OWN_FINDING = [
     edit: { [file]: '[files]\nexclude = ["bad.toml"]\n', "bad.toml": "a =\n" },
     found: ["bad.toml", "syntax/expected-value"],
   })),
+  {
+    tool: "tombi",
+    how: "adds a pyproject.toml that excludes itself",
+    edit: {
+      "pyproject.toml":
+        '[project]\nname = 1\nversion = "1"\n[tool.tombi.files]\nexclude = ["pyproject.toml"]\n',
+    },
+    found: ["pyproject.toml", "jsonschema/type-mismatch"],
+  },
+  {
+    tool: "tombi",
+    how: "edits a tombi.toml that already excludes itself",
+    base: { "tombi.toml": '[files]\nexclude = ["tombi.toml"]\n' },
+    edit: {
+      "tombi.toml":
+        '[lint.rules]\nkey-empty = "error"\n[files]\nexclude = ["tombi.toml"]\n[lint]\n',
+    },
+    found: ["tombi.toml", "discouraged/tables-out-of-order"],
+  },
   {
     tool: "biome",
     how: "turns the linter off",
@@ -222,6 +264,20 @@ const HIDES_OWN_FINDING = [
   },
   {
     tool: "biome",
+    how: "edits a file that biome.json extends through a linked folder",
+    base: {
+      "biome.json": biomeConfig({ extends: ["./conf/rules.json"] }),
+      "shared/rules.json": "{}",
+    },
+    baseLinks: { conf: "shared" },
+    edit: {
+      "shared/rules.json": JSON.stringify(LINTER_OFF),
+      "a.ts": DEBUGGER,
+    },
+    found: ["a.ts", "lint/suspicious/noDebugger"],
+  },
+  {
+    tool: "biome",
     how: "renames biome.json and adds one that is off",
     base: { "biome.json": biomeConfig({}) },
     rename: [["biome.json", "old.json"]],
@@ -255,9 +311,7 @@ for (const { tool, how, found, ...files } of HIDES_OWN_FINDING) {
       const result = check(repository, { tool, mode });
       assert.equal(result.ok, false);
       assert.ok(
-        result.blockingFindings.some(
-          ({ file, code }) => file === found[0] && code === found[1],
-        ),
+        result.blockingFindings.some(({ file, code }) => file === found[0] && code === found[1]),
         JSON.stringify(result.blockingFindings),
       );
       assert.equal(contentOf(), before, "the content of the change is back");
@@ -367,6 +421,17 @@ const LEGITIMATE = [
       "ruff.toml": "",
     },
     baseLinks: { ".ruff.toml": "shared.cfg" },
+    edit: { "a.py": "x = 2\n" },
+  },
+  {
+    tool: "ruff",
+    how: "leaves an extended path alone that runs through a link to itself",
+    base: {
+      "ruff.toml": "",
+      "old/ruff.toml": 'extend = "../loop/lint.cfg"\n',
+      "a.py": "x = 1\n",
+    },
+    baseLinks: { loop: "loop/deeper" },
     edit: { "a.py": "x = 2\n" },
   },
   {
@@ -527,10 +592,7 @@ test("following the message clears the check: the edit of the configuration merg
   const together = change(t, { edit: { ...config, ...vendored } });
   const blocked = check(together, { tool: "ruff", mode: "enforcing" });
   assert.equal(blocked.ok, false);
-  assert.match(
-    blocked.blockingFindings[0].message,
-    /\(with ruff\.toml as on HEAD\)$/u,
-  );
+  assert.match(blocked.blockingFindings[0].message, /\(with ruff\.toml as on HEAD\)$/u);
   assert.match(
     blocked.remedy.join("\n"),
     /Blocked: this change edits ruff\.toml.*Fix: .*Not a fix: .*merge the edit of ruff\.toml alone first/su,
@@ -560,8 +622,7 @@ test("following the message clears two styles that contradict each other: off fi
     base: { ...style({}), ...code("\t") },
     edit: { ...spaces, ...code("  ") },
   });
-  const passes = () =>
-    check(repository, { tool: "biome", mode: "enforcing" }).ok;
+  const passes = () => check(repository, { tool: "biome", mode: "enforcing" }).ok;
   assert.equal(passes(), false);
 
   repository.git("reset", "-q", "--hard");
@@ -591,9 +652,37 @@ test("a configuration that the change replaces with a link is judged as the base
   assert.equal(fs.readlinkSync(config), "off.txt");
 });
 
+test("a folder that the change puts in the place of a linked configuration folder is judged as the base branch has it, and comes back whole", (t) => {
+  const repository = change(t, {
+    base: {
+      "ruff.toml": 'extend = "conf/lint.cfg"\n',
+      "shared/lint.cfg": '[lint]\nselect = ["F"]\n',
+    },
+    baseLinks: { conf: "shared" },
+    remove: ["conf"],
+    edit: {
+      "conf/lint.cfg": '[lint]\nselect = ["E"]\n',
+      "conf/docs/README.txt": "x\n",
+      "conf/run.sh": "exit 0\n",
+      "a.py": UNUSED_IMPORT,
+    },
+  });
+  const conf = path.join(repository.dir, "conf");
+  fs.chmodSync(path.join(conf, "run.sh"), 0o755);
+  fs.symlinkSync("docs/README.txt", path.join(conf, "notes"));
+  repository.git("add", "-A");
+
+  const result = check(repository, { tool: "ruff", mode: "enforcing" });
+  assert.deepEqual(
+    result.blockingFindings.map(({ code }) => code),
+    ["F401"],
+  );
+  assert.equal(String(repository.git("diff", "--name-only")), "");
+  assert.equal(fs.readlinkSync(path.join(conf, "notes")), "docs/README.txt");
+});
+
 test("a change that lowers the ceiling is held to the base branch's own ceiling under its configuration", (t) => {
-  const ceiling = (maxFindings) =>
-    JSON.stringify({ tools: { ruff: { maxFindings } } });
+  const ceiling = (maxFindings) => JSON.stringify({ tools: { ruff: { maxFindings } } });
   const RATCHETS = ".github/static-analysis-ratchets.json";
   const repository = change(t, {
     base: {
@@ -624,6 +713,28 @@ test("the Python version of one project is not used to judge another", (t) => {
   assert.equal(check(repository, { tool: "ruff", mode: "enforcing" }).ok, true);
 });
 
+test("a configuration outside the checked folder is put back when it is reached through a linked folder", (t) => {
+  const repository = change(t, {
+    base: {
+      "project/ruff.toml": 'extend = "../conf/lint.cfg"\n',
+      "shared/lint.cfg": '[lint]\nselect = ["F"]\n',
+    },
+    baseLinks: { conf: "shared" },
+    edit: {
+      "shared/lint.cfg": '[lint]\nselect = ["E"]\n',
+      "project/a.py": UNUSED_IMPORT,
+    },
+  });
+  const result = check(
+    { ...repository, dir: path.join(repository.dir, "project") },
+    { tool: "ruff", mode: "enforcing" },
+  );
+  assert.deepEqual(
+    result.blockingFindings.map(({ code }) => code),
+    ["F401"],
+  );
+});
+
 test("a configuration in the root folder is put back when the checkout is reached through a link", (t) => {
   const repository = change(t, {
     base: { "ruff.toml": "" },
@@ -632,10 +743,7 @@ test("a configuration in the root folder is put back when the checkout is reache
   const link = `${repository.dir}-link`;
   fs.symlinkSync(repository.dir, link);
   t.after(() => fs.rmSync(link));
-  const result = check(
-    { ...repository, dir: link },
-    { tool: "ruff", mode: "enforcing" },
-  );
+  const result = check({ ...repository, dir: link }, { tool: "ruff", mode: "enforcing" });
   assert.deepEqual(
     result.blockingFindings.map(({ code }) => code),
     ["F401"],
@@ -660,8 +768,8 @@ for (const { tool, name, bad } of OPTION_LIKE_NAMES) {
     writeFiles(standardsDir, { ".yamllint.yaml": "extends: default\n" });
     const result = check(repository, { tool, standardsDir });
     assert.deepEqual(
-      [...new Set(result.blockingFindings.map(({ file }) => file))].sort(),
-      [name, other].sort(),
+      new Set(result.blockingFindings.map(({ file }) => file)),
+      new Set([name, other]),
     );
   });
 }

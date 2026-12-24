@@ -152,7 +152,7 @@ async function handleInvokeAgentAdapter(ctx: CommandExecutionContext): Promise<C
       : undefined;
   const judgeProvenance = resolveJudgeProvenance({
     stage: stageName,
-    model: model || meta.defaultHarness,
+    model,
     promptPath,
     ...(jsonSchemaPath === undefined ? {} : { jsonSchemaPath }),
     explicitCatalogSha: payload.catalogSha,

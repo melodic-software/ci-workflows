@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 import { evaluateStaticAnalysisRatchet } from "#automation-core/checks";
@@ -11,6 +12,8 @@ import {
   repoPrefix,
   SKIP_DIRS_PATTERN,
 } from "./git-snapshots.mjs";
+
+const MAX_LINKS_IN_PATH = 40;
 
 function openBaseBranch(rootDir, snapshot) {
   const { resolvedBaseRef, baseRef, changedAll, renames } = snapshot;
@@ -31,26 +34,43 @@ function openBaseBranch(rootDir, snapshot) {
   };
 }
 
+function followFirstLink(base, file) {
+  const parts = file.split("/");
+  for (const [depth, part] of parts.entries()) {
+    if (part === "..") continue;
+    const linkPath = parts.slice(0, depth + 1).join("/");
+    const { link } = base.read(linkPath);
+    if (link === undefined) continue;
+    const folder = path.posix.dirname(linkPath);
+    return { linkPath, file: path.posix.join(folder, link, ...parts.slice(depth + 1)) };
+  }
+  return undefined;
+}
+
 function listConfigSources(base, { isConfig, listExtended = () => [] }) {
   const sources = new Set();
   const visited = new Set();
   const readText = (file) => String(base.read(file).content ?? "");
-  const pending = base.listFiles(isConfig).map((file) => ({ file, readAs: file }));
-  for (const { file, readAs } of pending) {
-    const { link, content } = base.read(file);
-    const folder = path.posix.dirname(file);
-    const targets =
-      link === undefined
-        ? listExtended({
-            file: readAs,
-            text: String(content ?? ""),
-            folders: [...new Set([folder, path.posix.dirname(readAs)])],
-            listOnBase: base.listFiles,
-            readTextOnBase: readText,
-          }).map((target) => ({ file: target, readAs: target }))
-        : [{ file: path.posix.join(folder, link), readAs }];
-    for (const target of targets) {
-      const visit = JSON.stringify(target);
+  const pending = base.listFiles(isConfig).map((file) => ({ file, readAs: file, links: 0 }));
+  const listTargets = ({ file, readAs, links }) => {
+    const { content } = base.read(file);
+    if (content instanceof Buffer) {
+      return listExtended({
+        file: readAs,
+        text: String(content),
+        folders: [...new Set([path.posix.dirname(file), path.posix.dirname(readAs)])],
+        listOnBase: base.listFiles,
+        readTextOnBase: readText,
+      }).map((target) => ({ file: target, readAs: target, links: 0 }));
+    }
+    const followed = links < MAX_LINKS_IN_PATH ? followFirstLink(base, file) : undefined;
+    if (followed === undefined) return [];
+    sources.add(followed.linkPath);
+    return [{ file: followed.file, readAs, links: links + 1 }];
+  };
+  for (const source of pending) {
+    for (const target of listTargets(source)) {
+      const visit = JSON.stringify([target.file, target.readAs]);
       if (visited.has(visit) || !base.contains(target.file)) continue;
       visited.add(visit);
       sources.add(target.file);
@@ -83,19 +103,31 @@ function assertNoLinkedFolder(rootDir, file) {
   }
 }
 
+function moveFolderAside(abs) {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-folder-"));
+  const aside = path.join(tmpDir, "folder");
+  const copy = (from, to) => fs.cpSync(from, to, { recursive: true, verbatimSymlinks: true });
+  copy(abs, aside);
+  fs.rmSync(abs, { recursive: true });
+  return () => {
+    copy(aside, abs);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  };
+}
+
 function replaceFile(abs, { content, link }) {
   const head = fs.lstatSync(abs, { throwIfNoEntry: false });
   const headLink = head?.isSymbolicLink() ? fs.readlinkSync(abs) : undefined;
   const bytes = head?.isFile() ? fs.readFileSync(abs) : undefined;
   const createdDir =
     content === null ? undefined : fs.mkdirSync(path.dirname(abs), { recursive: true });
-  if (head?.isDirectory()) fs.rmdirSync(abs);
-  else fs.rmSync(abs, { force: true });
+  const putFolderBack = head?.isDirectory() ? moveFolderAside(abs) : undefined;
+  fs.rmSync(abs, { force: true });
   if (link !== undefined) fs.symlinkSync(link, abs);
   else if (content !== null) fs.writeFileSync(abs, content);
   return () => {
     fs.rmSync(createdDir ?? abs, { recursive: true, force: true });
-    if (head?.isDirectory()) fs.mkdirSync(abs);
+    putFolderBack?.();
     if (headLink !== undefined) fs.symlinkSync(headLink, abs);
     if (bytes !== undefined) fs.writeFileSync(abs, bytes, { mode: head.mode });
   };

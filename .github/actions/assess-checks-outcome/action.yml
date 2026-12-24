@@ -1,0 +1,28 @@
+name: Assess Checks Outcome
+description: >-
+  Evaluate staged check outcomes through `run-automation-core` (`evaluate-checks`)
+  and write the job summary table.
+
+inputs:
+  payload-file:
+    description: Path to the staged check outcomes JSON payload produced by `collect-checks-outcome`.
+    required: false
+    default: ${{ runner.temp }}/automation-checks-outcome.json
+
+outputs:
+  outcome:
+    description: Aggregated check job outcome (`success` or `failure`).
+    value: ${{ steps.evaluate.outputs.outcome }}
+  result-json:
+    description: Compact JSON payload emitted by `evaluate-checks`.
+    value: ${{ steps.evaluate.outputs.result-json }}
+
+runs:
+  using: composite
+  steps:
+    - name: Evaluate check outcomes and write summary
+      id: evaluate
+      uses: $/.github/actions/run-automation-core
+      with:
+        command: evaluate-checks
+        payload-file: ${{ inputs.payload-file }}

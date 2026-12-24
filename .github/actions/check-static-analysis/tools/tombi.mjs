@@ -2,6 +2,9 @@
  * Tombi TOML static-analysis adapter for `check-static-analysis`.
  */
 
+import fs from "node:fs";
+import path from "node:path";
+
 import { parseTombiGithubFindings } from "#automation-core/checks";
 
 import { runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
@@ -10,6 +13,7 @@ import { hasCommand, runScanner } from "./npm-provisioner.mjs";
 
 const PINNED_TOMBI_VERSION = "1.12.1";
 const TOMBI_CONFIG_FILES = ["tombi.toml", ".tombi.toml", ".config/tombi.toml", "pyproject.toml"];
+const isTombiConfig = (file) => TOMBI_CONFIG_FILES.includes(file);
 
 /**
  * Execute `tombi lint --offline --diagnostics-format github` over `targets` in `cwd`.
@@ -18,16 +22,26 @@ const TOMBI_CONFIG_FILES = ["tombi.toml", ".tombi.toml", ".config/tombi.toml", "
  * @param {NodeJS.ProcessEnv} env
  */
 function runTombi(cwd, targets, env) {
-  if (targets.length === 0) return [];
   const cmd = hasCommand("tombi", env) ? ["tombi"] : ["uvx", `tombi@${PINNED_TOMBI_VERSION}`];
-  return runScanner({
-    tool: "tombi",
-    command: [...cmd, "lint", "--offline", "--diagnostics-format", "github", "--", ...targets],
-    cwd,
-    env,
-    findingsExitCodes: [1],
-    parse: ({ stdout, stderr }) => parseTombiGithubFindings(`${stdout}\n${stderr}`, cwd),
-  });
+  const lint = (operands, input) =>
+    runScanner({
+      tool: "tombi",
+      command: [...cmd, "lint", "--offline", "--diagnostics-format", "github", ...operands],
+      cwd,
+      env,
+      input,
+      findingsExitCodes: [1],
+      parse: ({ stdout, stderr }) => parseTombiGithubFindings(`${stdout}\n${stderr}`, cwd),
+    });
+  const lintPastItsOwnExclusions = (file) =>
+    lint(["--stdin-filename", file, "-"], fs.readFileSync(path.join(cwd, file)));
+  const { files = [], configs = [] } = Object.groupBy(targets, (file) =>
+    isTombiConfig(file) ? "configs" : "files",
+  );
+  return [
+    ...(files.length === 0 ? [] : lint(["--", ...files])),
+    ...configs.flatMap(lintPastItsOwnExclusions),
+  ];
 }
 
 /**
@@ -37,7 +51,7 @@ function runTombi(cwd, targets, env) {
 export function checkTombi(ctx) {
   return runConfiguredFileScopedRatchet(ctx, {
     tool: "tombi",
-    isConfig: (file) => TOMBI_CONFIG_FILES.includes(file),
+    isConfig: isTombiConfig,
     filePattern: TOML_PATTERN,
     emptyMessage: "No TOML files found",
     scanDir: (cwd, targets) => runTombi(cwd, targets, ctx.env),

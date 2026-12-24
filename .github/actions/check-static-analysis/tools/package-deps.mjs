@@ -21,13 +21,9 @@ import {
   mayDeclareDependencies,
   packagesChangedInLock,
 } from "./package-policy.mjs";
+import { writeError } from "./step-log.mjs";
 
-const ALLOW_SETTINGS = [
-  "allow-git",
-  "allow-remote",
-  "allow-file",
-  "allow-directory",
-];
+const ALLOW_SETTINGS = ["allow-git", "allow-remote", "allow-file", "allow-directory"];
 const INSTALL_BUDGET_MS = 120_000;
 const BUDGET_USED_UP = "the dependency install time budget is used up";
 
@@ -45,15 +41,14 @@ export function touchedNpmPackages(rootDir, changedFiles) {
     for (;;) {
       const abs = path.join(rootDir, dir);
       if (fs.existsSync(path.join(abs, "package.json"))) {
-        if (fs.existsSync(path.join(abs, "package-lock.json")))
-          packages.add(dir);
+        if (fs.existsSync(path.join(abs, "package-lock.json"))) packages.add(dir);
         break;
       }
       if (dir === ".") break;
       dir = path.posix.dirname(dir);
     }
   }
-  return [...packages].sort();
+  return [...packages].sort((one, other) => (one < other ? -1 : 1));
 }
 
 /**
@@ -65,11 +60,12 @@ export function touchedNpmPackages(rootDir, changedFiles) {
  * @returns {string[] | null}
  */
 function knownAllowSettings(cwd, env, timeoutMs) {
-  const res = spawnSync(
-    "npm",
-    ["config", "get", "--workspaces=false", ...ALLOW_SETTINGS],
-    { cwd, env, encoding: "utf8", timeout: timeoutMs },
-  );
+  const res = spawnSync("npm", ["config", "get", "--workspaces=false", ...ALLOW_SETTINGS], {
+    cwd,
+    env,
+    encoding: "utf8",
+    timeout: timeoutMs,
+  });
   if (res.error || res.status !== 0) return null;
   const values = new Map(
     (res.stdout || "")
@@ -161,8 +157,7 @@ function stageAndLink(rootDir, baseRef, pkg, env, run) {
   }
   const [manifestText, lockText] = texts;
   const policy = { allowRootFields: run.isRootInstall };
-  const problem =
-    manifestProblem(manifestText, policy) || lockfileProblem(lockText, policy);
+  const problem = manifestProblem(manifestText, policy) || lockfileProblem(lockText, policy);
   if (problem) return { reason: problem };
   const stageRoot = env.RUNNER_TEMP;
   if (!stageRoot) return { reason: "RUNNER_TEMP is not set" };
@@ -209,8 +204,7 @@ function stageAndLink(rootDir, baseRef, pkg, env, run) {
     },
   );
   if (res.error || res.status !== 0) {
-    const detail =
-      res.error?.message || (res.stderr || "").trim().split("\n").pop() || "";
+    const detail = res.error?.message || (res.stderr || "").trim().split("\n").pop() || "";
     return {
       reason: `npm ci failed (${detail || `exit ${String(res.status)}`})`,
     };
@@ -231,10 +225,7 @@ function describeChangedPackages(modulesDir, baseLockText, pkgDir) {
   const headLock = path.join(pkgDir, "package-lock.json");
   if (!isRegularFile(headLock)) return;
   const headLockText = fs.readFileSync(headLock, "utf8");
-  for (const { name, ...locked } of packagesChangedInLock(
-    baseLockText,
-    headLockText,
-  )) {
+  for (const { name, ...locked } of packagesChangedInLock(baseLockText, headLockText)) {
     const manifest = path.join(modulesDir, name, "package.json");
     const installed = isRegularFile(manifest)
       ? JSON.parse(fs.readFileSync(manifest, "utf8"))
@@ -269,41 +260,25 @@ export function removeDependencyLinks(links) {
  * @returns {{ installed: string[]; links: string[] }} the packages whose dependencies are
  *   now installed, and the links created for them
  */
-export function installTouchedPackageDependencies(
-  rootDir,
-  base,
-  changedFiles,
-  env,
-  options = {},
-) {
-  const present = changedFiles.filter((p) =>
-    fs.existsSync(path.join(rootDir, p)),
-  );
-  return installPackages(
-    rootDir,
-    base,
-    touchedNpmPackages(rootDir, present),
-    env,
-    { ...options, tool: "biome", isRootInstall: false },
-  );
+export function installTouchedPackageDependencies(rootDir, base, changedFiles, env, options = {}) {
+  const present = changedFiles.filter((p) => fs.existsSync(path.join(rootDir, p)));
+  return installPackages(rootDir, base, touchedNpmPackages(rootDir, present), env, {
+    ...options,
+    tool: "biome",
+    isRootInstall: false,
+  });
 }
 
-export function installRootPackageDependencies(
-  rootDir,
-  base,
-  env,
-  options = {},
-) {
+export function installRootPackageDependencies(rootDir, base, env, options = {}) {
   if (fs.existsSync(path.join(rootDir, "node_modules"))) {
     return { installed: ["."], links: [] };
   }
   const manifest = fs.readFileSync(path.join(rootDir, "package.json"), "utf8");
   if (!mayDeclareDependencies(manifest)) return { installed: [], links: [] };
-  const log = options.log ?? ((line) => process.stderr.write(`${line}\n`));
+  const log = options.log ?? writeError;
   return installPackages(rootDir, base, ["."], env, {
     ...options,
-    log: (line) =>
-      log(`${line}. Findings about packages and commands may be wrong.`),
+    log: (line) => log(`${line}. Findings about packages and commands may be wrong.`),
     tool: "knip",
     isRootInstall: true,
   });
@@ -311,7 +286,7 @@ export function installRootPackageDependencies(
 
 function installPackages(rootDir, base, packages, env, options) {
   const { tool, isRootInstall } = options;
-  const log = options.log ?? ((line) => process.stderr.write(`${line}\n`));
+  const log = options.log ?? writeError;
   if (!base.defaultBranch || base.branch !== base.defaultBranch) {
     log(
       `[warn] ${tool}: dependencies not installed: the base branch (${base.branch || "none"}) is not the repository's default branch (${base.defaultBranch || "unknown"})`,

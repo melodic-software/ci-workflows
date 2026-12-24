@@ -587,8 +587,8 @@ name: Second Document
   assertFinding(multi, "document markers");
 });
 
-test("unsupported YAML anchors fail closed with the offline parser subset hint", () => {
-  const root = makeFixture({
+test("YAML 1.2 mapping anchors verify cleanly while merge keys fail closed with the offline parser hint", () => {
+  const anchoredRoot = makeFixture({
     ".github/workflows/pr-check.yml": `name: PR Check
 on: [pull_request]
 env: &shared
@@ -602,14 +602,33 @@ jobs:
 `,
     ".github/workflows/actions.lock": checkoutLock(),
   });
+  assert.equal(verifyActionsLock({ repoRoot: anchoredRoot }).status, "ok");
 
-  const result = verifyActionsLock({ repoRoot: root });
+  const mergeKeyRoot = makeFixture({
+    ".github/workflows/pr-check.yml": `name: PR Check
+on: [pull_request]
+env: &shared
+  FOO: bar
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    env:
+      <<: *shared
+    steps:
+      - uses: actions/checkout@${SHA_A}
+`,
+    ".github/workflows/actions.lock": checkoutLock(),
+  });
+
+  const result = verifyActionsLock({ repoRoot: mergeKeyRoot });
   assert.equal(result.status, "failed");
   assert.ok(
     result.findings.some(
       (f) =>
         f.file === ".github/workflows/pr-check.yml" &&
-        f.message.includes("rejects YAML anchors, aliases, merge keys, and explicit tags"),
+        f.message.includes(
+          "rejects YAML 1.1 merge keys, explicit tags, and multi-document markers",
+        ),
     ),
     JSON.stringify(result.findings),
   );
@@ -714,14 +733,15 @@ test("node24 entrypoint honors INPUT_* env vars without PATH node dependency", (
 
 test("when-eligible fails closed if a workflow cannot be parsed when actions.lock is absent", () => {
   const root = makeFixture({
-    ".github/workflows/anchored.yml": `name: Anchored
+    ".github/workflows/merge-key.yml": `name: Merge Key
 on: [pull_request]
 env: &shared
   FOO: bar
 jobs:
   check:
     runs-on: ubuntu-24.04
-    env: *shared
+    env:
+      <<: *shared
     steps:
       - uses: actions/checkout@v7
 `,
@@ -735,7 +755,7 @@ jobs:
   assert.ok(
     result.findings.some(
       (f) =>
-        f.file === ".github/workflows/anchored.yml" &&
+        f.file === ".github/workflows/merge-key.yml" &&
         f.message.includes("workflow could not be parsed while checking actions.lock eligibility"),
     ),
     JSON.stringify(result.findings),
