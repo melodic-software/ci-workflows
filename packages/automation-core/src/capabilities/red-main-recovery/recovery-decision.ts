@@ -19,7 +19,6 @@ export const DEFAULT_RED_MAIN_RECOVERY_CONFIG: RedMainRecoveryConfig = Object.fr
 });
 
 export const POST_MERGE_REVERTED_LABEL = "post-merge: reverted";
-export const AUTO_REVERT_LABEL = "auto-revert";
 export const BREAK_GLASS_LABEL = "break-glass";
 
 const NO_PUSH_TOKEN_REASON =
@@ -60,11 +59,8 @@ export function resolveRedMainRecoveryConfig(
   });
 }
 
-export function isRevertCommit(message: string, labels: readonly string[] = []): boolean {
-  return (
-    REVERT_COMMIT_RE.test(message) ||
-    labels.some((l) => l.trim().toLowerCase() === AUTO_REVERT_LABEL)
-  );
+export function isRevertCommit(message: string): boolean {
+  return REVERT_COMMIT_RE.test(message);
 }
 
 export function formatRedMainRevertMarker(culpritSha: string): string {
@@ -132,7 +128,7 @@ export function decideRedMainRecovery(input: RecoveryDecisionInput): RecoveryDec
     });
   }
 
-  const culpritIsRevert = isRevertCommit(input.culprit.message, input.culprit.labels);
+  const culpritIsRevert = isRevertCommit(input.culprit.message);
   const reasons = collectRollbackBlockers(input, culpritIsRevert);
   if (reasons.length === 0) {
     return Object.freeze({
@@ -208,7 +204,7 @@ export function planSignedRevert(params: {
     prTitle: `revert: ${subject}`,
     commitMessage,
     prBody,
-    revertPrLabels: Object.freeze([AUTO_REVERT_LABEL, BREAK_GLASS_LABEL]),
+    revertPrLabels: Object.freeze([BREAK_GLASS_LABEL]),
     culpritPrLabel: POST_MERGE_REVERTED_LABEL,
     revertMarker: marker,
     reinstateIssueTitle: `Reinstate ${prRef} after red-main revert`,

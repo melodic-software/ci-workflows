@@ -13,7 +13,7 @@ const MARKER_BOTS = new Set(["github-actions", "melodic-automation-lanes"]);
 const FAILING_CONCLUSIONS = new Set(["failure", "timed_out", "action_required"]);
 const JOB_URL_RE = /\/job\/(\d+)(?:[/?#]|$)/u;
 const RED_MAIN_REVERT_BRANCH_RE = /^red-main-revert\/[0-9a-f]{7,40}$/u;
-const BREAK_GLASS_LABELS = new Set(["break-glass", "auto-revert"]);
+const BREAK_GLASS_LABELS = new Set(["break-glass"]);
 const REVIEW_CHECK_NAME_RE =
   /(?:^| \/ )(?:Publish Pipeline Verdict|CI Status|(?:Review Code|Review Security|Verify Spec|Assess Merge Risk) \/ .+)$/u;
 const CHECKS_PER_PAGE = 100;

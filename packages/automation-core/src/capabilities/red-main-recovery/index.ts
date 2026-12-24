@@ -7,7 +7,6 @@ export {
   isFailedRunConclusion,
 } from "./culprit-attribution.ts";
 export {
-  AUTO_REVERT_LABEL,
   BREAK_GLASS_LABEL,
   DEFAULT_RED_MAIN_RECOVERY_CONFIG,
   decideRedMainRecovery,
