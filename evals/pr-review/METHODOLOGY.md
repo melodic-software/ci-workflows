@@ -95,7 +95,7 @@ Run on 2026-12-24, only for `code-review`. In each test only the named setting c
 
 - **Screen on the first set.** Rule: nothing is adopted from it. A setting goes on to a test on new cases if it catches more than the control on average and blocks no clean change that the control passed. Only extra-high effort did.
 - **Medium against extra-high effort.** Rule: recommend the change only if the sign-flip test on the caught rate gives p of at most 0.05, and no clean change is newly blocked in 2 or more of 3 repeats. Neither held: p = 0.875, and `claude-code-account-rotation-575` was blocked in 2 of 3 repeats instead of 1. That case is now removed. Without it the second condition holds, but the first still fails.
-- **Repository rules for `claude-code-plugins`.** The same rule. The rules came from history before 2026-12-01 and from the `train` cases, 6 of them from December, and were frozen before the test. Their author did not see the test cases. 3 cases got better and 5 worse, p = 0.60, and no clean change was newly blocked.
+- **Repository rules for `claude-code-plugins`.** The same rule. The rules came from history before 2026-12-01 and from the `train` cases, 6 of them from December, and were frozen before the test. Their author did not see the test cases. Before the freeze, file names in the rules that no longer existed in the file lists of 2026-12-10 and 2026-12-20 were replaced by general words. Both dates are in the test period, but no test case was looked at for this. 3 cases got better and 5 worse, p = 0.60, and no clean change was newly blocked.
 
 "No gain shown" does not mean "no gain". The plan for the second test expected 14 positives to find only a gain of roughly 25 points or more.
 
@@ -119,7 +119,7 @@ Made on 2026-12-24, after all runs above. They change no scoring rule, and 148 c
 | `ci-workflows-500` | code, positive | Its central claim is arguable. It says that refs from before the Node engine lack the package. The package came on 2026-07-14, the Node engine on 2026-08-20, and the Bash engine only on 2026-07-10. So the claim holds for about four days of refs |
 | `ci-workflows-1986` | security, positive | It needs a fact about a tool that only a run shows: `jq` looks for such a module in the working directory first, even with `-L`. The second batch dropped cases for the same reason |
 
-**Removing positives is not an improvement.** In the [last run before the removal](https://github.com/melodic-software/ci-workflows/actions/runs/51640607772), `ci-workflows-500` was caught in 2 of 3 repeats and `ci-workflows-1986` in 0 of 3. Without `ci-workflows-1986` the same security results read 81% instead of 76%. Without the three code cases, the two control runs read 47% instead of 48% for defects caught and 98% instead of 95% for clean changes passed. The reviewer did not change.
+**Removing positives is not an improvement.** In the [last full run that held these cases](https://github.com/melodic-software/ci-workflows/actions/runs/51640607772), `ci-workflows-500` was caught in 2 of 3 repeats and `ci-workflows-1986` in 0 of 3. Without `ci-workflows-1986` the same security results read 81% instead of 76%. Without the three code cases, the two control runs read 47% instead of 48% for defects caught and 98% instead of 95% for clean changes passed. The reviewer did not change.
 
 Two summaries were corrected, because the judge reads them:
 
