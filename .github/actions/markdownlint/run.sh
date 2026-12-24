@@ -7,6 +7,7 @@ CONFIG="${CONFIG:?}"
 ANNOTATIONS="${ANNOTATIONS:-true}"
 VERSION="${VERSION:-}"
 MATCHER="${MATCHER:-}"
+BASE_REF="${BASE_REF:-}"
 
 action_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../download-standards/lib.sh
@@ -72,9 +73,18 @@ globs=()
 read -r -d '' -a globs <<<"$GLOBS" || true
 # markdownlint-cli2 replaces top-level `overrides` arrays across config layers; preserve standards'
 # overrides behind the repo's when both declare them: https://github.com/melodic-software/standards/issues/1218
+options=()
 if [[ "$use_standards" == "true" && (-f .markdownlint-cli2.jsonc || -f .markdownlint-cli2.yaml) ]] && grep -q '"overrides"' "$CONFIG"; then
+  options+=(--merge-overrides)
+fi
+if [[ -n "$BASE_REF" ]]; then
+  options+=(--base-ref "$BASE_REF")
+else
+  echo 'markdownlint: checks every file, because this run has no base branch to compare with'
+fi
+if ((${#options[@]} > 0)); then
   npx --yes --ignore-scripts --prefix "$isolated_prefix" --package="markdownlint-cli2@$VERSION" -- \
-    node "$action_dir/run-merged-overrides.mjs" --config "$CONFIG" -- "${globs[@]}" || rc=$?
+    node "$action_dir/run-markdownlint.mjs" --config "$CONFIG" "${options[@]}" -- "${globs[@]}" || rc=$?
 else
   npx --yes --ignore-scripts --prefix "$isolated_prefix" "markdownlint-cli2@$VERSION" --config "$CONFIG" "${globs[@]}" || rc=$?
 fi

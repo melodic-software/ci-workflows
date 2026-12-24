@@ -1,7 +1,10 @@
 name: markdownlint
 description: >-
   Lint Markdown with markdownlint-cli2 against standards' config, with the
-  caller's own merged over it.
+  caller's own merged over it. On a pull request or in a merge group it lints
+  the changed files. It lints every file when the change edits a markdownlint
+  configuration, `.gitignore` or `automation.json`, when the checkout lacks the
+  base branch, and on every other event.
 
 inputs:
   globs:
@@ -63,5 +66,6 @@ runs:
         STANDARDS_REF: ${{ inputs.standards-ref }}
         ANNOTATIONS: ${{ inputs.annotations }}
         VERSION: ${{ inputs.version }}
+        BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}
         MATCHER: ${{ github.action_path }}/markdownlint-problem-matcher.json
       run: bash "$GITHUB_ACTION_PATH/run.sh"

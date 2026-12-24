@@ -6,7 +6,8 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { findMarkdownlintCli2Dir, parseArgs, runMergedOverrides } from "./run-merged-overrides.mjs";
+import { initFixtureRepo, writeFiles } from "../check-static-analysis/git-fixture.mjs";
+import { findMarkdownlintCli2Dir, parseArgs, runMarkdownlint } from "./run-markdownlint.mjs";
 
 function makeTempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -61,10 +62,19 @@ export async function main(params) {
   );
 }
 
-test("parseArgs separates --config and globs after --", () => {
+test("parseArgs separates the options and the globs after --", () => {
   assert.deepEqual(parseArgs(["--config", "/tmp/std.jsonc", "--", "**/*.md", "!bad/**"]), {
     configPath: "/tmp/std.jsonc",
+    mergesOverrides: false,
+    baseRef: "",
     globs: ["**/*.md", "!bad/**"],
+  });
+  const all = ["--config", "c.jsonc", "--merge-overrides", "--base-ref", "main", "--", "--a.md"];
+  assert.deepEqual(parseArgs(all), {
+    configPath: "c.jsonc",
+    mergesOverrides: true,
+    baseRef: "main",
+    globs: ["--a.md"],
   });
   assert.throws(() => parseArgs(["--", "**/*.md"]), /missing required --config/u);
 });
@@ -132,9 +142,10 @@ test("appends standards overrides after root jsonc overrides without touching di
     );
 
     const messages = [];
-    const rc = await runMergedOverrides({
+    const rc = await runMarkdownlint({
       configPath: stdPath,
       globs: ["**/*.md"],
+      mergesOverrides: true,
       cwd: callerDir,
       pkgDir,
       logMessage: (m) => messages.push(m),
@@ -184,9 +195,10 @@ test("leaves root config untouched when root config has no overrides", async () 
     );
 
     const messages = [];
-    const rc = await runMergedOverrides({
+    const rc = await runMarkdownlint({
       configPath: stdPath,
       globs: ["**/*.md"],
+      mergesOverrides: true,
       cwd: callerDir,
       pkgDir,
       logMessage: (m) => messages.push(m),
@@ -225,9 +237,10 @@ test("refuses executable .markdownlint-cli2.mjs and .markdownlint-cli2.cjs confi
       );
       await assert.rejects(
         () =>
-          runMergedOverrides({
+          runMarkdownlint({
             configPath: stdPath,
             globs: ["**/*.md"],
+            mergesOverrides: true,
             cwd: callerDir,
             pkgDir,
             logMessage: () => {},
@@ -259,10 +272,13 @@ function versionFromStandards() {
   }
 }
 
+let pinnedPackageDir;
+const pinnedMarkdownlintCli2 = () => (pinnedPackageDir ??= installPinnedMarkdownlintCli2());
+
 function installPinnedMarkdownlintCli2() {
   const version = versionFromStandards();
   const printPackageDir = `
-    import { findMarkdownlintCli2Dir } from ${JSON.stringify(new URL("run-merged-overrides.mjs", import.meta.url).href)};
+    import { findMarkdownlintCli2Dir } from ${JSON.stringify(new URL("run-markdownlint.mjs", import.meta.url).href)};
     process.stdout.write(findMarkdownlintCli2Dir());
   `;
   return execFileSync(
@@ -281,8 +297,103 @@ function installPinnedMarkdownlintCli2() {
   );
 }
 
+const NO_HEADING = "Missing heading.\n";
+const HEADING = "# Valid\n";
+
+for (const [
+  label,
+  { base = {}, edit = {}, remove = [], baseRef = "main", folder = "" },
+  expected,
+] of [
+  [
+    "a violation in a changed file, and not one in an unchanged file",
+    { base: { "old.md": NO_HEADING }, edit: { "docs/new.md": NO_HEADING, "good.md": HEADING } },
+    { files: ["docs/new.md"], scope: /only the files that this change adds or edits/u },
+  ],
+  [
+    "no violation in a changed file that the globs, .gitignore or a nested configuration leave out",
+    {
+      base: {
+        ".gitignore": "/ignored.md\n",
+        "vendor/.markdownlint-cli2.jsonc": '{ "config": { "default": false } }\n',
+        "old.md": NO_HEADING,
+      },
+      edit: { "bad/a.md": NO_HEADING, "ignored.md": NO_HEADING, "vendor/a.md": NO_HEADING },
+    },
+    { files: [], scope: /only the files/u },
+  ],
+  [
+    "every violation when the change edits a nested configuration",
+    { base: { "old.md": NO_HEADING }, edit: { "docs/.markdownlint-cli2.jsonc": "{}\n" } },
+    { files: ["old.md"], scope: /this change edits docs\/\.markdownlint-cli2\.jsonc/u },
+  ],
+  [
+    "every violation when the change removes the root configuration",
+    {
+      base: {
+        ".markdownlint-cli2.jsonc": '{ "config": { "default": false } }\n',
+        "old.md": NO_HEADING,
+      },
+      remove: [".markdownlint-cli2.jsonc"],
+    },
+    { files: ["old.md"], scope: /this change edits \.markdownlint-cli2\.jsonc/u },
+  ],
+  [
+    "every violation when the change edits automation.json",
+    { base: { "old.md": NO_HEADING }, edit: { "automation.json": "{}\n" } },
+    { files: ["old.md"], scope: /this change edits automation\.json/u },
+  ],
+  [
+    "every violation when the base branch is missing",
+    { base: { "old.md": NO_HEADING }, baseRef: "missing" },
+    { files: ["old.md"], scope: /every file, because the base branch missing is not in this/u },
+  ],
+  [
+    "every violation on a run without a base branch",
+    { base: { "old.md": NO_HEADING }, baseRef: "" },
+    { files: ["old.md"], scope: /^$/u },
+  ],
+  [
+    "every violation in a folder below the root of the repository",
+    { base: { "project/old.md": NO_HEADING }, folder: "project" },
+    { files: ["old.md"], scope: /not the root of a git repository/u },
+  ],
+]) {
+  test(`the pinned markdownlint-cli2 reports ${label}`, async (t) => {
+    const pkgDir = pinnedMarkdownlintCli2();
+    const { dir } = initFixtureRepo({ "README.md": HEADING, ...base });
+    const standards = makeTempDir("ml-scope-");
+    t.after(() => {
+      for (const created of [dir, standards]) fs.rmSync(created, { recursive: true, force: true });
+    });
+    const configPath = path.join(standards, "standards.jsonc");
+    fs.writeFileSync(configPath, '{ "gitignore": true }\n');
+    for (const file of remove) fs.rmSync(path.join(dir, file));
+    writeFiles(dir, edit);
+    execFileSync("git", ["add", "-A", "--force"], { cwd: dir });
+
+    const messages = [];
+    const errors = [];
+    const rc = await runMarkdownlint({
+      configPath,
+      globs: ["**/*.md", "!bad/**"],
+      baseRef,
+      cwd: path.join(dir, folder),
+      pkgDir,
+      logMessage: (m) => messages.push(m),
+      logError: (m) => errors.push(m),
+    });
+    assert.deepEqual(
+      errors.map((line) => line.replace(/:.*$/su, "")),
+      expected.files,
+    );
+    assert.equal(rc, expected.files.length === 0 ? 0 : 1);
+    assert.match(messages.filter((m) => m.startsWith("markdownlint:")).join("\n"), expected.scope);
+  });
+}
+
 test("the markdownlint-cli2 version standards pins preserves standards overrides behind repo overrides", async () => {
-  const pkgDir = installPinnedMarkdownlintCli2();
+  const pkgDir = pinnedMarkdownlintCli2();
 
   const tmp = makeTempDir("ml-live-");
   try {
@@ -322,9 +433,10 @@ test("the markdownlint-cli2 version standards pins preserves standards overrides
     fs.writeFileSync(path.join(callerDir, "README.md"), "# Valid\n");
 
     const passErrors = [];
-    const passRc = await runMergedOverrides({
+    const passRc = await runMarkdownlint({
       configPath: stdPath,
       globs: ["**/*.md"],
+      mergesOverrides: true,
       cwd: callerDir,
       pkgDir,
       logMessage: () => {},
@@ -334,9 +446,10 @@ test("the markdownlint-cli2 version standards pins preserves standards overrides
 
     fs.writeFileSync(path.join(callerDir, "README.md"), "Missing heading.\n");
     const failErrors = [];
-    const failRc = await runMergedOverrides({
+    const failRc = await runMarkdownlint({
       configPath: stdPath,
       globs: ["**/*.md"],
+      mergesOverrides: true,
       cwd: callerDir,
       pkgDir,
       logMessage: () => {},
@@ -365,9 +478,10 @@ test("the markdownlint-cli2 version standards pins preserves standards overrides
       }),
     );
     const precErrors = [];
-    const precRc = await runMergedOverrides({
+    const precRc = await runMarkdownlint({
       configPath: stdPath,
       globs: ["**/*.md"],
+      mergesOverrides: true,
       cwd: callerDir,
       pkgDir,
       logMessage: () => {},
