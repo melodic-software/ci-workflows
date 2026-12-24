@@ -345,7 +345,8 @@ for (const [file, { automatic, refused }] of Object.entries(TRIGGERS)) {
     assert.deepEqual(startedBy("true"), [DISPATCH, ...automatic]);
     assert.deepEqual(startedBy("false"), automatic);
     assert.deepEqual(startedBy(""), automatic);
-    assert.equal(workflow.on.workflow_call.inputs["verify-proceed"].default, "true");
+    const { default: whenLeftOut } = workflow.on.workflow_call.inputs["verify-proceed"];
+    assert.deepEqual(startedBy(whenLeftOut), automatic);
   });
 
   test(`${file} lets accepted runs wait for each other, and no refused run can replace a waiting one`, () => {

@@ -24,9 +24,9 @@ on:
         type: string
         default: '{}'
       verify-proceed:
-        description: "Pass `needs.verify-trigger.outputs.proceed || 'false'`. `workflow_dispatch` then runs only with `true`, `workflow_run` runs only for a `push` or `schedule` run, and any other event stops. Left out, it counts as `true`, so the caller must judge `workflow_dispatch` itself."
+        description: "Pass `needs.verify-trigger.outputs.proceed || 'false'`. `workflow_dispatch` then runs only with `true`, `workflow_run` runs only for a `push` or `schedule` run, and any other event stops."
         type: string
-        default: 'true'
+        default: 'false'
     outputs:
       decision:
         description: Recovery decision (`auto-revert`, `fix-forward`, `escalate-human`, or `none`).
