@@ -79,6 +79,8 @@ test("refuses a path or a spaced option value before the separator instead of ru
   const { rootDir, standardsDir, env, readCall } = repository(t, { "biome.json": {} });
   const run = (...args: string[]) => runBiome({ rootDir, standardsDir, env, args });
   assert.throws(() => run("format", "--write", "kept.ts"), /"kept\.ts" stands before "--"/u);
+  assert.throws(() => run("format", "kept.ts"), /npm run biome -- .* \[-- <git pathspec>/u);
+  assert.throws(() => run("search", "`a`", "--", "kept.ts"), /such as search, .* biome itself/u);
   assert.throws(() => run("format", "left-out.ts", "--", "kept.ts"), /"left-out\.ts"/u);
   assert.throws(() => run("check", "--max-diagnostics", "5"), /--option=value/u);
   assert.throws(readCall, { code: "ENOENT" });

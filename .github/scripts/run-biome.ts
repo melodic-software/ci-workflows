@@ -11,7 +11,8 @@ import {
 } from "../actions/check-static-analysis/tools/biome.mjs";
 
 const USAGE =
-  "Usage: node .github/scripts/run-biome.ts <biome command> [biome options] [-- <git pathspec>...]";
+  "Usage: npm run biome -- <biome command> [biome options] [-- <git pathspec>...]\n" +
+  "npm removes the first --, so a pathspec needs the second one.";
 
 export interface BiomeRun {
   readonly rootDir: string;
@@ -24,7 +25,7 @@ function refuseMisplacedArguments(biomeArgs: readonly string[]): void {
   const misplaced = biomeArgs.filter((arg) => !arg.startsWith("-")).slice(1);
   if (misplaced.length === 0) return;
   throw new Error(
-    `run-biome.ts did not start Biome: ${misplaced.map((arg) => JSON.stringify(arg)).join(", ")} stands before "--", where only the Biome command and its options may stand. Fix: put paths after "--", and write the value of an option as --option=value. Not a fix: leaving the path out, because Biome then runs on every tracked file.\n${USAGE}`,
+    `run-biome.ts did not start Biome: ${misplaced.map((arg) => JSON.stringify(arg)).join(", ")} stands before "--", where only the Biome command and its options may stand. Fix: put paths after "--", and write the value of an option as --option=value. A Biome command that takes an argument of its own, such as search, does not work here: start biome itself. Not a fix: leaving the path out, because Biome then runs on every tracked file.\n${USAGE}`,
   );
 }
 
