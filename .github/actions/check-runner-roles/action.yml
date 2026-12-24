@@ -23,6 +23,18 @@ inputs:
       it, so a public repository passes nothing.
     required: false
     default: ""
+  strict:
+    description: >-
+      When `'true'`, require each role to use its exact SSOT fallback (refusing
+      transitional `ubuntu-24.04` fallbacks on `LIGHT` and `HOSTED_LIGHT`).
+    required: false
+    default: "false"
+  standards-root:
+    description: >-
+      Optional path to a `melodic-software/standards` checkout containing
+      `components/runner-roles/runner-roles.json`. Empty uses built-in defaults.
+    required: false
+    default: ""
 
 runs:
   using: node24

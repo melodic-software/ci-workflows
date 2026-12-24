@@ -17,8 +17,7 @@ const FIXTURES_DIR = path.join(REPO_ROOT, "fixtures");
 const FULL_SHA_REF = /@[0-9a-f]{40}$/u;
 const FIRST_PARTY_REUSABLE_MAIN =
   /^melodic-software\/ci-workflows\/\.github\/workflows\/[^@]+@main$/u;
-const ADVISORY_LANE_PATTERN =
-  /(?:^|[-/])(?:review-pull-request|claude|review)(?:[-/]|$)/iu;
+const ADVISORY_LANE_PATTERN = /(?:^|[-/])(?:review-pull-request|claude|review)(?:[-/]|$)/iu;
 const CANONICAL_GUARD_DIRS = new Map([
   ["check-heading-cites.sh", ".github/actions/check-markdown-references"],
   ["check-exec-bit.sh", ".github/actions/check-exec-bit"],
@@ -38,7 +37,7 @@ function walkFiles(dir, { skipDirs = new Set(["node_modules", ".git"]) } = {}) {
       out.push(full);
     }
   }
-  return out.sort();
+  return out.sort((a, b) => a.localeCompare(b));
 }
 
 function listWorkflowFiles() {
@@ -102,11 +101,7 @@ test("Claude and automation review lanes stay advisory and never gate CI Status"
     for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
       if (jobId === "ci-status" || job.name === "CI Status") {
         ciStatusJobs.push(`${rel}#${jobId}`);
-        const needs = Array.isArray(job.needs)
-          ? job.needs
-          : job.needs
-            ? [job.needs]
-            : [];
+        const needs = Array.isArray(job.needs) ? job.needs : job.needs ? [job.needs] : [];
         for (const dep of needs) {
           assert.doesNotMatch(
             String(dep),
@@ -126,17 +121,13 @@ test("Claude and automation review lanes stay advisory and never gate CI Status"
 
 test("every composite action input is self-documented in action.yml", () => {
   const actions = listActionFiles();
-  assert.ok(
-    actions.length > 0,
-    "expected composite actions under .github/actions",
-  );
+  assert.ok(actions.length > 0, "expected composite actions under .github/actions");
   for (const actionPath of actions) {
     const rel = path.relative(REPO_ROOT, actionPath);
     const doc = readYaml(actionPath);
     for (const [inputName, inputDef] of Object.entries(doc.inputs ?? {})) {
       assert.equal(
-        typeof inputDef?.description === "string" &&
-          inputDef.description.trim().length > 0,
+        typeof inputDef?.description === "string" && inputDef.description.trim().length > 0,
         true,
         `${rel}: input "${inputName}" must carry a non-empty description`,
       );
@@ -155,9 +146,7 @@ test("guard actions are the sole implementation of their guards", () => {
       const base = path.basename(file);
       const expectedDir = CANONICAL_GUARD_DIRS.get(base);
       if (!expectedDir) continue;
-      const relDir = path
-        .relative(REPO_ROOT, path.dirname(file))
-        .replaceAll("\\", "/");
+      const relDir = path.relative(REPO_ROOT, path.dirname(file)).replaceAll("\\", "/");
       assert.equal(
         relDir,
         expectedDir,
@@ -214,9 +203,7 @@ const REPO_CODE_STANDARDS_READERS = new Set([
 test("run-checks.yml downloads standards before every check that reads it", async () => {
   const { jobs } = readYaml(path.join(WORKFLOWS_DIR, "run-checks.yml"));
   const { STANDARDS_READING_CHECKS } = await import(
-    pathToFileURL(
-      path.join(ACTIONS_DIR, "resolve-run-checks-options", "resolve.ts"),
-    ).href
+    pathToFileURL(path.join(ACTIONS_DIR, "resolve-run-checks-options", "resolve.ts")).href
   );
   const ownDownloads = {};
   let preWarmed = 0;
@@ -225,9 +212,7 @@ test("run-checks.yml downloads standards before every check that reads it", asyn
     ownDownloads[job] = found.ownDownload;
     preWarmed += found.needPreWarm.length;
     for (const { name, if: condition } of found.needPreWarm) {
-      const match = /\bsteps\.opts\.outputs\.([a-z-]+) == 'true' &&/u.exec(
-        condition ?? "",
-      );
+      const match = /\bsteps\.opts\.outputs\.([a-z-]+) == 'true' &&/u.exec(condition ?? "");
       assert.ok(match, `${name} names no resolved option in its condition`);
       const [, optionName] = match;
       assert.ok(
@@ -250,6 +235,7 @@ test("run-checks.yml downloads standards before every check that reads it", asyn
         "policy_ratchets",
         "osv_scanner",
         "workflow_policies",
+        "policy_literals",
       ],
       "run-repo-code-checks": ["psscriptanalyzer", "static_analysis"],
     },
@@ -259,9 +245,7 @@ test("run-checks.yml downloads standards before every check that reads it", asyn
 });
 
 function standardsReaders(steps, gateOutput) {
-  const downloadAt = steps.findIndex(
-    (s) => s.uses === "$/.github/actions/download-standards",
-  );
+  const downloadAt = steps.findIndex((s) => s.uses === "$/.github/actions/download-standards");
   assert.notEqual(downloadAt, -1);
   const downloadsItself = (step) =>
     actionTexts(step).some((text) =>
@@ -270,20 +254,12 @@ function standardsReaders(steps, gateOutput) {
   const readsStandards = (step) =>
     downloadsItself(step) ||
     actionTexts(step).some((text) => text.includes("/download-standards/"));
-  assert.deepEqual(
-    flattenSteps(steps.slice(0, downloadAt)).filter(readsStandards),
-    [],
-  );
-  const readers = flattenSteps(steps.slice(downloadAt + 1)).filter(
-    readsStandards,
-  );
+  assert.deepEqual(flattenSteps(steps.slice(0, downloadAt)).filter(readsStandards), []);
+  const readers = flattenSteps(steps.slice(downloadAt + 1)).filter(readsStandards);
   const gate = steps.find((s) => s.id === "opts");
   assert.ok(gate, "the resolve-run-checks-options step exists");
   assert.equal(gate.uses, "$/.github/actions/resolve-run-checks-options");
-  assert.equal(
-    steps[downloadAt].if,
-    `\${{ steps.opts.outputs.${gateOutput} == 'true' }}`,
-  );
+  assert.equal(steps[downloadAt].if, `\${{ steps.opts.outputs.${gateOutput} == 'true' }}`);
   assert.ok(steps.indexOf(gate) < downloadAt);
   return {
     ownDownload: readers.filter(downloadsItself).map((step) => step.id),
@@ -293,15 +269,11 @@ function standardsReaders(steps, gateOutput) {
 
 test("run-checks.yml pre-warms standards in each job exactly when a check of that job that reads it is on", async () => {
   const { resolveRunChecksOptions, STANDARDS_READING_CHECKS } = await import(
-    pathToFileURL(
-      path.join(ACTIONS_DIR, "resolve-run-checks-options", "resolve.ts"),
-    ).href
+    pathToFileURL(path.join(ACTIONS_DIR, "resolve-run-checks-options", "resolve.ts")).href
   );
   assert.ok(STANDARDS_READING_CHECKS.length >= 7);
   const dir = makeTemporaryDirectory("standards-gate-");
-  const allOff = Object.fromEntries(
-    STANDARDS_READING_CHECKS.map((name) => [name, false]),
-  );
+  const allOff = Object.fromEntries(STANDARDS_READING_CHECKS.map((name) => [name, false]));
   const needed = (on) => {
     const opts = { ...allOff };
     for (const name of on) opts[name] = true;
@@ -345,21 +317,13 @@ test("every external uses: ref in workflows and composite actions is SHA-pinned"
     for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
       if (job.uses) {
         const ref = String(job.uses);
-        assert.equal(
-          isPinnedUses(ref),
-          true,
-          `${rel}#${jobId} uses unpinned ref "${ref}"`,
-        );
+        assert.equal(isPinnedUses(ref), true, `${rel}#${jobId} uses unpinned ref "${ref}"`);
       }
       const steps = flattenSteps(job.steps);
       for (const step of steps) {
         if (!step?.uses) continue;
         const ref = String(step.uses);
-        assert.equal(
-          isPinnedUses(ref),
-          true,
-          `${rel}#${jobId} step uses unpinned ref "${ref}"`,
-        );
+        assert.equal(isPinnedUses(ref), true, `${rel}#${jobId} step uses unpinned ref "${ref}"`);
       }
     }
   }
@@ -371,11 +335,7 @@ test("every external uses: ref in workflows and composite actions is SHA-pinned"
     for (const step of steps) {
       if (!step?.uses) continue;
       const ref = String(step.uses);
-      assert.equal(
-        isPinnedUses(ref),
-        true,
-        `${rel} step uses unpinned ref "${ref}"`,
-      );
+      assert.equal(isPinnedUses(ref), true, `${rel} step uses unpinned ref "${ref}"`);
     }
   }
 });
@@ -385,9 +345,7 @@ test("composite actions install Node only through setup-pinned-node", () => {
     .readdirSync(ACTIONS_DIR, { recursive: true })
     .filter((file) => path.basename(file) === "action.yml")
     .filter((file) =>
-      fs
-        .readFileSync(path.join(ACTIONS_DIR, file), "utf8")
-        .includes("uses: actions/setup-node@"),
+      fs.readFileSync(path.join(ACTIONS_DIR, file), "utf8").includes("uses: actions/setup-node@"),
     );
   assert.deepEqual(
     offenders,
@@ -430,18 +388,13 @@ test("no cross-boundary deep parent traversals in .github/ or packages/", () => 
   const deepParentRe = /(?:\.\.[\\/]){3,}/u;
   const skipDirs = new Set(["node_modules", ".git", "fixtures"]);
   const violations = [];
-  for (const dir of [
-    path.join(REPO_ROOT, ".github"),
-    path.join(REPO_ROOT, "packages"),
-  ]) {
+  for (const dir of [path.join(REPO_ROOT, ".github"), path.join(REPO_ROOT, "packages")]) {
     for (const file of walkFiles(dir, { skipDirs })) {
       const text = fs.readFileSync(file, "utf8");
       const lines = text.split(/\r?\n/u);
       for (let i = 0; i < lines.length; i += 1) {
         if (deepParentRe.test(lines[i])) {
-          violations.push(
-            `${path.relative(REPO_ROOT, file)}:${i + 1}: ${lines[i].trim()}`,
-          );
+          violations.push(`${path.relative(REPO_ROOT, file)}:${i + 1}: ${lines[i].trim()}`);
         }
       }
     }
@@ -454,10 +407,7 @@ test("no cross-boundary deep parent traversals in .github/ or packages/", () => 
 });
 
 test("run-checks.yml wires all 11 static-analysis tools with automation.json absorption", () => {
-  const raw = fs.readFileSync(
-    path.join(WORKFLOWS_DIR, "run-checks.yml"),
-    "utf8",
-  );
+  const raw = fs.readFileSync(path.join(WORKFLOWS_DIR, "run-checks.yml"), "utf8");
   const doc = parseWorkflow(raw);
   assert.equal(doc.on.workflow_call.inputs["options-json"]?.type, "string");
   assert.equal(doc.on.workflow_call.inputs["options-json"]?.default, "{}");
@@ -488,15 +438,9 @@ test("run-checks.yml wires all 11 static-analysis tools with automation.json abs
     const sa = steps.find((step) => step.id === id);
     assert.ok(sa, `${job}: ${id} step must exist`);
     assert.equal(sa.uses, "$/.github/actions/check-static-analysis");
-    assert.equal(
-      sa.with["options-json"],
-      `\${{ steps.opts.outputs.${output} }}`,
-    );
+    assert.equal(sa.with["options-json"], `\${{ steps.opts.outputs.${output} }}`);
     assert.equal(sa.env.CONFIG_PATH, `\${{ steps.opts.outputs.config-path }}`);
-    assert.equal(
-      sa.env.DETECT_RESULTS,
-      `\${{ steps.detect.outputs.results || '{}' }}`,
-    );
+    assert.equal(sa.env.DETECT_RESULTS, `\${{ steps.detect.outputs.results || '{}' }}`);
     const stage = steps.find((step) => step.id === "stage-outcome");
     for (const key of keys) {
       const output = `${key.toLowerCase().replaceAll("_", "-")}-outcome`;
@@ -587,15 +531,12 @@ test("every check with a settings file also uses the settings from before the ch
     const { runs } = readYaml(path.join(directory, "action.yml"));
     const step = runs.steps.find(
       ({ run, env }) =>
-        run?.includes(script ?? "standards_base_config") &&
-        env?.FIND_ONLY !== "true",
+        run?.includes(script ?? "standards_base_config") && env?.FIND_ONLY !== "true",
     );
     assert.equal(step.env.EVENT_NAME, expression("github.event_name"), name);
     assert.equal(
       step.env.BASE_SHA,
-      expression(
-        "github.event.pull_request.base.sha || github.event.merge_group.base_sha",
-      ),
+      expression("github.event.pull_request.base.sha || github.event.merge_group.base_sha"),
       name,
     );
     assert.equal(step.env.GH_TOKEN, expression("github.token"), name);
@@ -607,13 +548,9 @@ test("every check with a settings file also uses the settings from before the ch
       assert.ok(base > 0 && base < lookup, `${name}: base settings run first`);
     } else {
       const analysis = runs.steps.find(
-        ({ env }) =>
-          env?.SETTINGS === expression("steps.base-settings.outputs.path"),
+        ({ env }) => env?.SETTINGS === expression("steps.base-settings.outputs.path"),
       );
-      assert.equal(
-        analysis.if,
-        expression("steps.base-settings.outputs.path != ''"),
-      );
+      assert.equal(analysis.if, expression("steps.base-settings.outputs.path != ''"));
       assert.equal(analysis.env.STANDARDS, "");
     }
   }
