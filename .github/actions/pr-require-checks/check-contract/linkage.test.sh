@@ -6,8 +6,6 @@ shopt -s inherit_errexit
 # shellcheck source=contract-test-helpers.sh
 source "$(dirname "${BASH_SOURCE[0]}")/contract-test-helpers.sh"
 
-labels_key="repos_melodic-software_ci-workflows_issues_${pr_number}_labels"
-
 echo 'case: every closing-keyword form satisfies linkage'
 for keyword in Close Closes Closed Fix Fixes Fixed Resolve Resolves Resolved; do
   body="${keyword} #12"$'\n\n## Summary\n\ns\n\n## Fix\n\nf\n\n## Verification\n\nv\n\n## Related\n\nr\n'
@@ -286,7 +284,7 @@ set_pull 'build: bump a dependency' 'Bumps a thing.' 'renovate[bot]' ''
 run_case 0 'EXEMPT_AUTHORS=dependabot[bot],renovate[bot]'
 expect_output 'linkage=exempt'
 
-echo 'case: an advisory failure creates the marker comment and adds the label'
+echo 'case: an advisory failure creates the marker comment and adds no label'
 set_comments '[]'
 set_pull 'feat: add check-contract' 'nothing here' someone ''
 run_case 0
@@ -294,7 +292,7 @@ expect_output 'linkage=fail'
 expect_gh_call "POST repos/${repository}/issues/${pr_number}/comments"
 expect_comment_body "POST_${comments_key}" '<!-- check-contract:linkage -->'
 expect_comment_body "POST_${comments_key}" 'Missing a "## Summary" section.'
-expect_gh_call "POST repos/${repository}/issues/${pr_number}/labels"
+expect_no_gh_call "POST repos/${repository}/issues/${pr_number}/labels"
 expect_log '::warning::check-contract: Missing a native closing keyword'
 
 echo 'case: a second advisory failure edits the existing marker comment'
@@ -311,13 +309,6 @@ set_pull 'feat: add check-contract' 'nothing here' someone ''
 run_case 0
 expect_log '::notice::check-contract: upserting the linkage comment was refused (HTTP 403); continuing without it'
 rm -f -- "$fixtures/POST_${comments_key}.err"
-
-echo 'case: a 403 on the label write leaves the exit code unchanged'
-printf '%s\n' 'gh: Forbidden (HTTP 403)' >"$fixtures/POST_${labels_key}.err"
-set_pull 'feat: add check-contract' 'nothing here' someone ''
-run_case 0
-expect_log '::notice::check-contract: adding the linkage label was refused (HTTP 403); continuing without it'
-rm -f -- "$fixtures/POST_${labels_key}.err"
 
 echo 'case: a linkage pass removes the label and deletes the marker comment'
 set_comments "[$(bot_comment 1001 '<!-- check-contract:linkage -->\nstale failure text')]"

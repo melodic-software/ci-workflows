@@ -901,11 +901,6 @@ delete_marker_comment() {
   gh_api DELETE "repos/${REPOSITORY}/issues/comments/${marker_comment_id}"
 }
 
-add_linkage_label() {
-  jq -n --arg label "$LINKAGE_LABEL" '{labels: [$label]}' >"$scratch/label-payload.json"
-  gh_api POST "repos/${REPOSITORY}/issues/${PR_NUMBER}/labels" --input "$scratch/label-payload.json"
-}
-
 remove_linkage_label() {
   gh_api DELETE "repos/${REPOSITORY}/issues/${PR_NUMBER}/labels/$(url_encode "$LINKAGE_LABEL")"
 }
@@ -924,7 +919,6 @@ if [[ "$linkage_result" == fail ]]; then
   comment_body+=$'\n\n''Edit the body and this comment updates itself on the next run.'
 
   best_effort 'upserting the linkage comment' upsert_marker_comment "$comment_body"
-  best_effort 'adding the linkage label' add_linkage_label
 else
   if [[ "$linkage_result" == pass ]]; then
     echo 'check-contract: the PR body satisfies the issue-linkage contract.'

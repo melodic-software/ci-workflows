@@ -6,8 +6,6 @@ shopt -s inherit_errexit
 # shellcheck source=contract-test-helpers.sh
 source "$(dirname "${BASH_SOURCE[0]}")/contract-test-helpers.sh"
 
-labels_key="repos_melodic-software_ci-workflows_issues_${pr_number}_labels"
-
 expect_sends() {
   local actual=0
   if [[ -f "$calls/${1}.count" ]]; then
@@ -108,13 +106,14 @@ fi
 rm -f -- "$fixtures/${pull_key}.1.err" "$fixtures/${pull_key}.1.headers"
 
 echo 'case: a permission 403 on an advisory write names no rate limit and keeps the exit code'
+set_comments '[]'
 set_pull 'feat: add check-contract' 'no linkage here' someone ''
-printf '%s\n' 'gh: Resource not accessible by integration (HTTP 403)' >"$fixtures/POST_${labels_key}.1.err"
-printf 'HTTP/2.0 403 Forbidden\r\nX-Accepted-Github-Permissions: issues=write; pull_requests=write\r\n' >"$fixtures/POST_${labels_key}.1.headers"
+printf '%s\n' 'gh: Resource not accessible by integration (HTTP 403)' >"$fixtures/POST_${comments_key}.1.err"
+printf 'HTTP/2.0 403 Forbidden\r\nX-Accepted-Github-Permissions: issues=write; pull_requests=write\r\n' >"$fixtures/POST_${comments_key}.1.headers"
 run_case 0
 expect_log 'returned HTTP 403 (permission): Resource not accessible by integration; x-ratelimit-remaining=absent x-ratelimit-reset=absent retry-after=absent x-accepted-github-permissions=issues=write; pull_requests=write'
-expect_log '::notice::check-contract: adding the linkage label was refused (HTTP 403); continuing without it'
-rm -f -- "$fixtures/POST_${labels_key}.1.err" "$fixtures/POST_${labels_key}.1.headers"
+expect_log '::notice::check-contract: upserting the linkage comment was refused (HTTP 403); continuing without it'
+rm -f -- "$fixtures/POST_${comments_key}.1.err" "$fixtures/POST_${comments_key}.1.headers"
 
 echo 'case: a rate-limited marker comment read on a conforming pull request posts nothing'
 set_pull 'feat: add check-contract' "$conforming_body" someone ''

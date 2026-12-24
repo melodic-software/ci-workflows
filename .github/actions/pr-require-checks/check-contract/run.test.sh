@@ -6,8 +6,6 @@ shopt -s inherit_errexit
 # shellcheck source=contract-test-helpers.sh
 source "$(dirname "${BASH_SOURCE[0]}")/contract-test-helpers.sh"
 
-labels_key="repos_melodic-software_ci-workflows_issues_${pr_number}_labels"
-
 echo 'case: an event with no pull request skips every check'
 set_pull 'feat: something' "$conforming_body" someone ''
 run_case 0 PR_NUMBER=''
@@ -219,11 +217,11 @@ expect_log 'api-calls github-token=3 graphql=3'
 rm -f -- "$fixtures/${pull_key}.fail-times"
 echo 'case: a 304 answer counts as not-modified, not as a request'
 set_pull 'feat: add check-contract' 'no linkage here' someone ''
-printf 'HTTP/2.0 304 Not Modified\r\n' >"$fixtures/POST_${labels_key}.headers"
+printf 'HTTP/2.0 304 Not Modified\r\n' >"$fixtures/POST_${comments_key}.headers"
 run_case 0
-expect_gh_call "-X POST repos/${repository}/issues/${pr_number}/labels"
+expect_gh_call "-X POST repos/${repository}/issues/${pr_number}/comments"
 expect_log "api-calls github-token=$(($(wc -l <"$gh_log") - 1)) not-modified=1 graphql=1"
-rm -f -- "$fixtures/POST_${labels_key}.headers"
+rm -f -- "$fixtures/POST_${comments_key}.headers"
 echo 'case: a paginated listing counts one request per page'
 set_pull 'feat: add check-contract' 'no linkage here' someone ''
 set_comments '[]'
