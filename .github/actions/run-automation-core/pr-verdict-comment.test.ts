@@ -11,6 +11,7 @@ import {
   inlineText,
   renderVerdictCommentIfRequested,
 } from "./commands/pr-verdict-comment.ts";
+import { buildPolicyReasonLines } from "./commands/pr-verdict-report.ts";
 
 const BASE_REDUCED: ReducedPipelineVerdicts = {
   pipelineOutcome: "pass",
@@ -66,6 +67,29 @@ test("headingForOutcome reflects spec hold, advisory warnings, and findings accu
     headingForOutcome({ ...BASE_REDUCED, pipelineOutcome: "fail" }),
     "Pull Request Review Failed",
   );
+});
+
+test("a review that did not complete says so and asks for a local review", () => {
+  const skipped = {
+    ...BASE_REDUCED,
+    codeVerdict: "skip",
+    codeProvenance: "degraded-deterministic",
+    degradedReasons: ["code-review skipped (AI providers rate-limited)"],
+  };
+  const both = { ...skipped, securityProvenance: "automation-off-deterministic" };
+  assert.equal(headingForOutcome(skipped), "Code Review Did Not Complete");
+  assert.equal(headingForOutcome(both), "Code and Security Review Did Not Complete");
+  assert.match(
+    buildPolicyReasonLines(both).join("\n"),
+    /does not block the merge.*reviews the diff locally/u,
+  );
+  assert.equal(
+    headingForOutcome({ ...both, pipelineOutcome: "fail" }),
+    "Pull Request Review Failed",
+  );
+  assert.doesNotMatch(buildPolicyReasonLines(BASE_REDUCED).join("\n"), /locally/u);
+  const byCodex = { ...BASE_REDUCED, codeProvenance: "codex-fallback" };
+  assert.equal(headingForOutcome(byCodex), "Pull Request Review Passed");
 });
 
 test("inlineText escapes # to prevent issue auto-linking without corrupting bracket entities", () => {
