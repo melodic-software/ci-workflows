@@ -5,6 +5,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
+const { compareCodeUnits } = require("#automation-core/types");
+
 const {
   flattenSteps,
   listWorkflowFiles,
@@ -27,7 +29,7 @@ function listActionFiles(directory = ACTIONS_DIR) {
       files.push(path.relative(REPO_ROOT, full));
     }
   }
-  return files.sort((a, b) => (a < b ? -1 : 1));
+  return files.sort(compareCodeUnits);
 }
 
 test("actions.lock exists, parses cleanly, and covers every workflow without stale entries", () => {

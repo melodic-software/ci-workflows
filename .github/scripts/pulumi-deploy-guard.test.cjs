@@ -5,6 +5,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
+const { compareCodeUnits } = require("#automation-core/types");
+
 const ACTION_DIR = path.join(__dirname, "..", "actions", "verify-pulumi-deploy-policy");
 const read = (...parts) => fs.readFileSync(path.join(ACTION_DIR, ...parts), "utf8");
 const action = read("action.yml");
@@ -16,10 +18,10 @@ const byRepository = Object.fromEntries(
 );
 
 test("contract holds the github-iac policy and an azure-iac policy that differs only in repository identity and sub", () => {
-  assert.deepEqual(
-    Object.keys(byRepository).sort((a, b) => (a < b ? -1 : 1)),
-    ["melodic-software/azure-iac", "melodic-software/github-iac"],
-  );
+  assert.deepEqual(Object.keys(byRepository).sort(compareCodeUnits), [
+    "melodic-software/azure-iac",
+    "melodic-software/github-iac",
+  ]);
   const azure = byRepository["melodic-software/azure-iac"];
   assert.deepEqual(azure.rules, {
     ...byRepository["melodic-software/github-iac"].rules,
@@ -90,7 +92,7 @@ test("bundled OIDC contract is exact, wildcard-free, and covers the organization
   };
   assert.deepEqual(
     contract.personalAllowPolicies.map((policy) => policy.rules.repository).sort(),
-    Object.keys(identities).sort((a, b) => (a < b ? -1 : 1)),
+    Object.keys(identities).sort(compareCodeUnits),
   );
   for (const policy of contract.personalAllowPolicies) {
     const identity = identities[policy.rules.repository];

@@ -7,6 +7,8 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
+const { compareCodeUnits } = require("#automation-core/types");
+
 const ROOT = path.resolve(__dirname, "../../..");
 const FILES = fs
   .readFileSync(path.join(__dirname, "contract-files.txt"), "utf8")
@@ -16,19 +18,16 @@ const FILES = fs
 test("the contract exports exactly the names consumers read", () => {
   const contract = require("./contract.cjs");
   for (const [name, value] of Object.entries(contract)) assert.notEqual(value, undefined, name);
-  assert.deepEqual(
-    Object.keys(contract).sort((a, b) => (a < b ? -1 : 1)),
-    [
-      "HANDOFF_REASONS",
-      "handoffReason",
-      "isCreditStop",
-      "judgeLeg",
-      "leg",
-      "linesToMessages",
-      "next",
-      "start",
-    ],
-  );
+  assert.deepEqual(Object.keys(contract).sort(compareCodeUnits), [
+    "HANDOFF_REASONS",
+    "handoffReason",
+    "isCreditStop",
+    "judgeLeg",
+    "leg",
+    "linesToMessages",
+    "next",
+    "start",
+  ]);
 });
 
 test("contract-files.txt lists only files that exist, the contract first", () => {

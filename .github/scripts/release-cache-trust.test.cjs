@@ -7,6 +7,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
+const { compareCodeUnits } = require("#automation-core/types");
+
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -119,7 +121,7 @@ function runs({ step, kind }, event, ref, defaultBranch = "main", output = "fals
 const steps = cacheSteps();
 
 test("the release caches are found", () => {
-  const found = steps.map(({ dir, kind }) => `${dir}:${kind}`).sort((a, b) => (a < b ? -1 : 1));
+  const found = steps.map(({ dir, kind }) => `${dir}:${kind}`).sort(compareCodeUnits);
   const expected = [
     "actionlint:restore",
     "actionlint:restore",
@@ -135,7 +137,7 @@ test("the release caches are found", () => {
       "typos",
       "zizmor",
     ].flatMap((dir) => [`${dir}:restore`, `${dir}:save`]),
-  ].sort((a, b) => (a < b ? -1 : 1));
+  ].sort(compareCodeUnits);
   assert.deepEqual(found, expected);
 });
 

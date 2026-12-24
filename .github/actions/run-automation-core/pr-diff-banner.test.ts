@@ -5,6 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { compareCodeUnits } from "#automation-core/types";
+
 import { executeCommandAsync } from "./cli.ts";
 
 function git(cwd: string, args: readonly string[]): string {
@@ -161,17 +163,14 @@ test("partition-pr-diff verifies full git blobs outside generated banners and ke
       };
     };
 
-    assert.deepEqual(
-      [...manifest.required_files_reviewed].sort((a, b) => (a < b ? -1 : 1)),
-      [
-        "lib/legacy.sh",
-        "lib/prerequisites.mjs",
-        "lib/pydeps.py",
-        "plugins/legacy/lib/legacy.sh",
-        "plugins/sneaky/lib/prerequisites.mjs",
-        "plugins/unrelated/foo/prerequisites.mjs",
-      ],
-    );
+    assert.deepEqual([...manifest.required_files_reviewed].sort(compareCodeUnits), [
+      "lib/legacy.sh",
+      "lib/prerequisites.mjs",
+      "lib/pydeps.py",
+      "plugins/legacy/lib/legacy.sh",
+      "plugins/sneaky/lib/prerequisites.mjs",
+      "plugins/unrelated/foo/prerequisites.mjs",
+    ]);
 
     const dedupedByFile = Object.fromEntries(
       manifest.deduped_summary.copies_unchanged.map((c) => [c.filename, c.old_filename]),

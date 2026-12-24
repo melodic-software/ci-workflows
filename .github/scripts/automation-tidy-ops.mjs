@@ -1,6 +1,7 @@
 import process from "node:process";
 
 import { ensureOpenPullRequest, upsertStickyComment } from "#automation-core/code-hosting";
+import { compareCodeUnits } from "#automation-core/types";
 
 import {
   hasOpenLanePullRequest,
@@ -180,7 +181,7 @@ export async function prepareTidyContext({
     headSha,
     targets: splitTargets(env.TARGETS),
     scope: String(env.SCOPE || "").trim(),
-    changedFiles: [...new Set(changedFiles)].sort((a, b) => (a < b ? -1 : 1)),
+    changedFiles: [...new Set(changedFiles)].sort(compareCodeUnits),
     watermarks,
     hasOpenTidyPr,
     contextFile: env.CONTEXT_FILE || "",

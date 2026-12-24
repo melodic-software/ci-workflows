@@ -5,6 +5,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
+const { compareCodeUnits } = require("#automation-core/types");
+
 const { flattenSteps } = require("./verify-actions-lock.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -47,7 +49,7 @@ function walkActionFiles(dir) {
       found.push(fullPath);
     }
   }
-  return found.sort((a, b) => (a < b ? -1 : 1));
+  return found.sort(compareCodeUnits);
 }
 
 function sourceFiles() {

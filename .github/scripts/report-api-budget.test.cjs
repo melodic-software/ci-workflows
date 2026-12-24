@@ -6,6 +6,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
+const { compareCodeUnits } = require("#automation-core/types");
+
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -413,7 +415,7 @@ test("api-budget.bash's route word list is api-budget.cjs's REST_PATH_WORDS", ()
   );
   assert.deepEqual(
     keys.stdout.split("\n").filter(Boolean).sort(),
-    [...REST_PATH_WORDS, ...PLACEHOLDERS].sort((a, b) => (a < b ? -1 : 1)),
+    [...REST_PATH_WORDS, ...PLACEHOLDERS].sort(compareCodeUnits),
   );
 });
 

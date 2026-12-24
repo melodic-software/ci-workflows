@@ -5,6 +5,7 @@ import {
   isRestrictedPath,
   upsertStickyComment,
 } from "#automation-core/code-hosting";
+import { compareCodeUnits } from "#automation-core/types";
 
 import {
   hasOpenLanePullRequest,
@@ -60,7 +61,7 @@ async function preparePrSimplifyContext({ github, repo, prNumber, explicitHeadSh
     targetBranch: String(pr.head?.ref || ""),
     headSha,
     commits: [{ sha: headSha, title: String(pr.title || `PR #${prNumber}`) }],
-    changedFiles: [...new Set(changedFiles)].sort((a, b) => (a < b ? -1 : 1)),
+    changedFiles: [...new Set(changedFiles)].sort(compareCodeUnits),
     changedFilesTruncated: changedFiles.length >= PR_FILES_MAX_PAGES * COMMIT_FILES_PER_PAGE,
     mergesSinceLastRun: 1,
     commitsSinceLastRun: 1,
@@ -131,7 +132,7 @@ async function prepareBatchSimplifyContext({
     targetBranch: "chore/simplify-batch",
     headSha,
     commits: windowCommits,
-    changedFiles: [...changedFiles].sort((a, b) => (a < b ? -1 : 1)),
+    changedFiles: [...changedFiles].sort(compareCodeUnits),
     changedFilesTruncated,
     mergesSinceLastRun: pending.totalPendingCount,
     commitsSinceLastRun: pending.totalPendingCount,
