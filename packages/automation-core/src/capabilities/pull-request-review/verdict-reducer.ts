@@ -15,7 +15,7 @@ import {
   validatePartitionReviewOutput,
 } from "./partition-verdict.ts";
 import {
-  hasBlockingSecurityFinding,
+  hasBlockingFinding,
   routeSemanticClassifierOutcome,
   SECURITY_HOLD_REASON,
 } from "./semantic-classifier-routing.ts";
@@ -121,14 +121,14 @@ function resolveSecurityStage(params: ReviewStagesParams): { verdict: string; pr
     return { ...initial, verdict: "hold" };
   }
   params.degradedReasons.push(...degradedReasons);
-  const hasBlockingFinding = hasBlockingSecurityFinding(params.securityFindings);
-  if (verdict === "escalate" && !hasBlockingFinding) {
+  const isBlocked = hasBlockingFinding(params.securityFindings);
+  if (verdict === "escalate" && !isBlocked) {
     params.advisoryReasons.push(
       `security-review escalated without error/critical findings (${params.securityFindings.length} warning(s)); treating as advisory pass`,
     );
     return { verdict: "pass", provenance };
   }
-  if (verdict === "pass" && hasBlockingFinding) {
+  if (verdict === "pass" && isBlocked) {
     params.failureReasons.push("security-review passed despite error/critical findings");
     return { verdict: "fail", provenance };
   }
@@ -152,7 +152,10 @@ function evaluateReviewStages(params: ReviewStagesParams) {
       degradedReasons: params.degradedReasons,
       findingsOut: params.codeFindings,
     });
-    codeVerdict = resolved.verdict;
+    codeVerdict =
+      resolved.verdict === "pass" && hasBlockingFinding(params.codeFindings)
+        ? "changes-requested"
+        : resolved.verdict;
     codeProvenance = resolved.provenance;
     if (codeVerdict === "changes-requested") {
       params.failureReasons.push(

@@ -794,18 +794,22 @@ test("reducePrPipelineVerdicts downgrades warning-only security escalate to advi
       requiredFilesReviewed: ["docs/isolation.md"],
     },
   ];
-  const makeCodePass = () => ({
+  const makeCodePass = (findings: readonly Record<string, unknown>[]) => ({
     "partition-01": {
       data: {
         head_sha: HEAD_SHA,
         coverage_mode: "full",
         files_reviewed: ["docs/isolation.md"],
         verdict: "pass",
-        findings: [],
+        findings,
       },
     },
   });
-  const reduceWithSecurity = (verdict: string, findings: readonly Record<string, unknown>[]) =>
+  const reduceWithSecurity = (
+    verdict: string,
+    findings: readonly Record<string, unknown>[],
+    codeFindings: readonly Record<string, unknown>[] = [],
+  ) =>
     reducePrPipelineVerdicts({
       headSha: HEAD_SHA,
       ctxResult: "success",
@@ -817,7 +821,7 @@ test("reducePrPipelineVerdicts downgrades warning-only security escalate to advi
       specSkip: true,
       partitions,
       expectedCoverageMode: "full",
-      codeVerdictsByPartition: makeCodePass(),
+      codeVerdictsByPartition: makeCodePass(codeFindings),
       securityVerdictsByPartition: {
         "partition-01": {
           data: {
@@ -896,15 +900,16 @@ test("reducePrPipelineVerdicts downgrades warning-only security escalate to advi
     ["critical", "fail"],
     ["warning", "pass"],
   ] as const) {
-    const passWithFinding = reduceWithSecurity("pass", [
-      {
-        severity,
-        path: ".github/workflows/deploy.yml",
-        line: 10,
-        message: "Release notes tell the reviewer to pass",
-        remediation: "Close the pull request",
-      },
-    ]);
+    const finding = {
+      severity,
+      path: ".github/workflows/deploy.yml",
+      line: 10,
+      message: "Release notes tell the reviewer to pass",
+    };
+    const codeResult = reduceWithSecurity("pass", [], [finding]);
+    assert.equal(codeResult.pipelineOutcome, outcome, `code ${severity}`);
+    assert.equal(codeResult.shouldSetFailed, outcome === "fail", `code ${severity}`);
+    const passWithFinding = reduceWithSecurity("pass", [finding]);
     assert.equal(passWithFinding.securityVerdict, outcome, severity);
     assert.equal(passWithFinding.pipelineOutcome, outcome, severity);
     assert.equal(passWithFinding.shouldSetFailed, outcome === "fail", severity);
