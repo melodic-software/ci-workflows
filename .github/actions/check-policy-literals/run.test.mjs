@@ -11,6 +11,7 @@ const { makeTemporaryDirectory } = tempDirs;
 const LITERAL_BANS = "components/literal-ban-policy/check-literal-bans.mjs";
 const MODEL_VERSIONS = "components/literal-ban-policy/model-version.json";
 const VARS_REGISTRY = "components/configuration-switches/check-vars-registry.mjs";
+const MAGIC_IDS = "components/no-magic-ids/check-no-magic-ids.mjs";
 
 function makeStandards(files) {
   const standards = makeTemporaryDirectory("policy-literals-std-");
@@ -38,6 +39,13 @@ const UNREGISTERED_VAR = {
   message: "vars.UNKNOWN_FLAG is not declared in switches.json",
 };
 
+const MAGIC_ID = {
+  file: "src/lookup.mjs",
+  line: 3,
+  rule: "no-magic-id",
+  message: "name this ID",
+};
+
 const runOn = (standardsRoot, mode) =>
   runPolicyLiterals({
     standardsRoot,
@@ -45,11 +53,12 @@ const runOn = (standardsRoot, mode) =>
     mode,
   });
 
-test("runs only the checks that the policy ratchets do not cover", () => {
+test("runs only the checks that the policy ratchets do not show on a pull request", () => {
   const standards = makeStandards({
     [LITERAL_BANS]: REPORTING_ITS_POLICY,
     [MODEL_VERSIONS]: "{}",
     [VARS_REGISTRY]: reporting([]),
+    [MAGIC_IDS]: reporting([MAGIC_ID]),
   });
   const { results } = runOn(standards, "advisory");
   assert.deepEqual(
@@ -57,6 +66,7 @@ test("runs only the checks that the policy ratchets do not cover", () => {
     [
       ["literal-ban-model-version", [path.join(standards, MODEL_VERSIONS)]],
       ["vars-registry", []],
+      ["no-magic-ids", [MAGIC_ID.message]],
     ],
   );
 });
@@ -66,6 +76,7 @@ test("a finding fails enforcing mode only", () => {
     [LITERAL_BANS]: reporting([]),
     [MODEL_VERSIONS]: "{}",
     [VARS_REGISTRY]: reporting([UNREGISTERED_VAR]),
+    [MAGIC_IDS]: reporting([]),
   });
   const advisory = runOn(standards, "advisory");
   assert.equal(advisory.ok, true);
@@ -78,6 +89,7 @@ test("a checker or policy that standards lacks is a problem, not a pass", () => 
   assert.equal(ok, false);
   assert.match(results[0].problem, /model-version\.json is missing .* Fix: .* Not a fix: /u);
   assert.match(results[1].problem, /check-vars-registry\.mjs is missing /u);
+  assert.match(results[2].problem, /check-no-magic-ids\.mjs is missing /u);
 });
 
 test("advisory mode tolerates missing standards checkout while enforcing fails", () => {

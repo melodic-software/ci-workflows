@@ -20,6 +20,10 @@ const CHECKERS = [
     check: "vars-registry",
     entry: "components/configuration-switches/check-vars-registry.mjs",
   },
+  {
+    check: "no-magic-ids",
+    entry: "components/no-magic-ids/check-no-magic-ids.mjs",
+  },
 ];
 
 function parseMode(raw) {

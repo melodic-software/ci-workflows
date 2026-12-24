@@ -1,10 +1,10 @@
 name: Check Policy Literals
 description: >-
-  Run two org policy checks from melodic-software/standards on the whole
-  repository: `literal-ban-policy/model-version.json` and
-  `configuration-switches/check-vars-registry.mjs`. `check-policy-ratchets`
-  runs the other banned literals and `no-magic-ids`, and blocks only model
-  versions that a change adds.
+  Run three org policy checks from melodic-software/standards on the whole
+  repository: `literal-ban-policy/model-version.json`,
+  `configuration-switches/check-vars-registry.mjs` and `no-magic-ids`.
+  `check-policy-ratchets` runs the other banned literals, blocks only model
+  versions that a change adds, and only logs magic IDs.
 
 inputs:
   mode:
@@ -37,7 +37,7 @@ runs:
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
-    - name: Run model version and vars registry checks
+    - name: Run model version, vars registry and magic ID checks
       shell: bash
       env:
         MODE: ${{ inputs.mode }}
