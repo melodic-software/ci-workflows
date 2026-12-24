@@ -10,12 +10,11 @@ const { evaluate } = require("../../scripts/actions-expression.cjs");
 const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
 
+const loadWorkflow = (name) =>
+  parseWorkflow(fs.readFileSync(path.join(__dirname, "../../workflows", name), "utf8"));
+
 test("merge-pull-request.yml preflight skips cleanly with a notice when broker-url or broker-audience is empty", () => {
-  const workflow = fs.readFileSync(
-    path.join(__dirname, "../../workflows/merge-pull-request.yml"),
-    "utf8",
-  );
-  const doc = parseWorkflow(workflow);
+  const doc = loadWorkflow("merge-pull-request.yml");
   const job = doc.jobs["merge-pull-request"];
   assert.match(
     String(job.outputs?.["auto-merge-status"] ?? ""),
@@ -76,9 +75,7 @@ test("merge-pull-request.yml preflight skips cleanly with a notice when broker-u
 });
 
 test("review-pull-request.yml runs the merge job only for a review that a person started", () => {
-  const doc = parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "../../workflows/review-pull-request.yml"), "utf8"),
-  );
+  const doc = loadWorkflow("review-pull-request.yml");
   const mergeJobRuns = (eventName, outputs = {}) =>
     evaluate(doc.jobs["merge-pull-request"].if, {
       github: { event_name: eventName },
