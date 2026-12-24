@@ -105,6 +105,7 @@ jobs:
               **/*_test.*
               **/test_*.py
             zizmor-fleet:
+              .github/actions/detect-dead-suppressions/**
               .github/actions/zizmor/**
               .github/actions/_shared/install-release.sh
               .github/actions/download-standards/**
@@ -127,6 +128,12 @@ jobs:
               .github/scripts/check-workflow-call-surface.cjs
               .github/scripts/workflow-yaml.cjs
               .github/actions/download-standards/**
+            caller-settings:
+              .github/workflows/_pr-test-contracts.yml
+              .github/scripts/caller-breaks.cjs
+              .github/scripts/check-caller-settings.ts
+              packages/automation-core/**
+              schemas/**
             go:
               .github/workflows/pr-require-checks.yml
               .github/workflows/pr-run-checks-go.yml

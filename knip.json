@@ -18,6 +18,7 @@
         ".github/actions/reconcile-auto-merge/reconcile.mjs",
         ".github/actions/repin-actions-lock/{lock-changes,official-tags,read-lock,rewritten-tags}.cjs",
         ".github/actions/report-api-budget/api-budget.cjs",
+        ".github/actions/report-dead-suppressions/report.cjs",
         ".github/actions/report-failure-issue/report.cjs",
         ".github/actions/report-lane-outcome/report.cjs",
         ".github/actions/report-outside-line/report.cjs",
