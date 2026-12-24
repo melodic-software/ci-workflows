@@ -193,10 +193,10 @@ test("ruff honors consumer requires-python for stdlib import sorting and respect
 const FORMATTED = 'x = {"a": 1}\n';
 const UNFORMATTED = "x = {  'a':1 }\n";
 
-function checkFormatFixture(t, { files, changes = {}, ...options }) {
+function checkFormatFixture(t, { files, changes, ...options }) {
   const { dir, gitEnv } = initFixtureRepo(files);
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  for (const [rel, content] of Object.entries(changes)) {
+  for (const [rel, content] of Object.entries(changes ?? {})) {
     fs.writeFileSync(path.join(dir, rel), content, "utf8");
   }
   execFileSync("git", ["add", "."], { cwd: dir, env: gitEnv });
@@ -206,7 +206,7 @@ function checkFormatFixture(t, { files, changes = {}, ...options }) {
       tool: "ruff",
       rootDir: dir,
       mode: options.mode ?? "enforcing",
-      baseRef: "HEAD",
+      baseRef: changes ? "HEAD" : "",
       standardsDir: options.standardsDir ?? "",
       env,
     });

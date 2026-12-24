@@ -261,11 +261,17 @@ function withoutFindingsOfBase(ctx, tool, result, judgeBase) {
 }
 
 export function judgeWithOwnAndBaseConfig(ctx, tool, judge) {
-  const { rootDir, snapshot, exclusionsOf, limitsOnBase } = ctx;
+  const { rootDir, snapshot } = ctx;
   if (!snapshot.resolvedBaseRef || !snapshot.changedAll) return judge(ctx);
   const base = openBaseBranch(rootDir, snapshot);
   const changed = tool.changedConfig ?? listChangedConfig(base, tool);
   if (changed.length === 0) return judge(ctx);
+  const withChangedConfig = { ...ctx, snapshot: { ...snapshot, hasChangedSettings: true } };
+  return judgeChangedConfig(withChangedConfig, tool, judge, { base, changed });
+}
+
+function judgeChangedConfig(ctx, tool, judge, { base, changed }) {
+  const { rootDir, snapshot, exclusionsOf, limitsOnBase } = ctx;
   const settingsOf = (side) =>
     exclusionsOf ? { snapshot: { ...snapshot, exclusions: exclusionsOf[side] } } : {};
   const own = judge({ ...ctx, ...settingsOf("head") });

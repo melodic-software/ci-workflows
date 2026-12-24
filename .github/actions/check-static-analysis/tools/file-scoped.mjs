@@ -11,10 +11,9 @@ import { evaluateStaticAnalysisRatchet } from "#automation-core/checks";
 import { globMatchesPath } from "#automation-core/runtime";
 
 import { judgeWithOwnAndBaseConfig } from "./base-config.mjs";
-import { SKIP_DIRS_PATTERN, withBaseContentInPlace } from "./git-snapshots.mjs";
+import { repoPrefix, SKIP_DIRS_PATTERN, withBaseContentInPlace } from "./git-snapshots.mjs";
 
-const isExcluded = (exclusions, file) =>
-  exclusions.some(({ glob }) => globMatchesPath(glob, file));
+const isExcluded = (exclusions, file) => exclusions.some(({ glob }) => globMatchesPath(glob, file));
 
 /**
  * Changed files that match `filePattern`, still exist and sit outside skipped directories and exclusions,
@@ -24,11 +23,7 @@ const isExcluded = (exclusions, file) =>
  * @param {RegExp} filePattern
  * @returns {string[] | null}
  */
-export function collectChangedMatching(
-  rootDir,
-  { changedAll, exclusions = [] },
-  filePattern,
-) {
+export function collectChangedMatching(rootDir, { changedAll, exclusions = [] }, filePattern) {
   if (!changedAll) return null;
   return changedAll.filter(
     (p) =>
@@ -39,42 +34,67 @@ export function collectChangedMatching(
   );
 }
 
-/**
- * Execute a file-scoped static-analysis tool with diff-scoped auto-mode optimization
- * and base-ref snapshot comparison.
- * @param {{
- *   readonly tool: "biome" | "ruff" | "vulture" | "ast-grep";
- *   readonly rootDir: string;
- *   readonly mode: "auto" | "enforcing" | "advisory";
- *   readonly maxFindings: number | undefined;
- *   readonly snapshot: { readonly resolvedBaseRef: string; readonly diffBaseRef?: string; readonly renames: ReadonlyMap<string, string>; readonly repoFiles: readonly string[]; readonly changedAll: readonly string[] | null; readonly exclusions?: readonly import("#automation-core/types").StaticAnalysisExclusion[] };
- *   readonly filePattern: RegExp;
- *   readonly emptyMessage: string;
- *   readonly resolveFullTargets?: (matchingFiles: string[]) => string[];
- *   readonly scanDir: (cwd: string, targets: readonly string[], base?: { readonly ref: string; readonly pathOf: (file: string) => string }) => any[];
- * }} params
- */
+const WHOLE_REPOSITORY = ".";
+const MAX_CHANGED_FILES = 1000;
+
+function listChangedTargets({ rootDir, snapshot, fullTargets }) {
+  const { changedAll, exclusions = [] } = snapshot;
+  if (!fullTargets.includes(WHOLE_REPOSITORY)) {
+    const changed = new Set(changedAll);
+    return fullTargets.filter((file) => changed.has(file));
+  }
+  const isRegularFile = (file) =>
+    fs.lstatSync(path.join(rootDir, file), { throwIfNoEntry: false })?.isFile();
+  return changedAll.filter((file) => !isExcluded(exclusions, file) && isRegularFile(file));
+}
+
+function explainFullScan({ rootDir, snapshot, maxFindings = 0, judgesFilesTogether }) {
+  if (!snapshot.changedAll) return "this run has no base branch to compare with";
+  if (snapshot.hasChangedSettings) return "this change edits the settings of the check";
+  if (repoPrefix(rootDir) !== "") return "the checked folder is not the root of the repository";
+  if (maxFindings > 0) return "the ceiling counts the findings of the whole repository";
+  if (judgesFilesTogether) return "a change in one file can cause a finding in another";
+  return snapshot.changedAll.length > MAX_CHANGED_FILES
+    ? `this change has more than ${String(MAX_CHANGED_FILES)} files`
+    : undefined;
+}
+
+function scanChangedFiles({ rootDir, fullTargets, scanDir, clearsFindingsAcrossFiles }, changed) {
+  const findings = changed.length === 0 ? [] : scanDir(rootDir, changed);
+  if (findings.length === 0 || !clearsFindingsAcrossFiles) return findings;
+  const isChanged = new Set(changed);
+  return scanDir(rootDir, fullTargets).filter(({ file }) => isChanged.has(file));
+}
+
+function enforceOnScope(params) {
+  const { tool, rootDir, mode, maxFindings, fullTargets, scanDir } = params;
+  const enforce = (findings, scanScope) => ({
+    ...evaluateStaticAnalysisRatchet({ tool, findings, maxFindings, mode }),
+    scanScope,
+  });
+  const reason = explainFullScan(params);
+  if (reason !== undefined) {
+    return enforce(scanDir(rootDir, fullTargets), `checked every file, because ${reason}`);
+  }
+  const changed = listChangedTargets(params);
+  return enforce(
+    scanChangedFiles(params, changed),
+    `checked only the ${String(changed.length)} changed file(s). A run without a base branch, such as a scheduled one, checks every file`,
+  );
+}
+
 export function runFileScopedRatchet(params) {
-  const {
-    filePattern,
-    snapshot,
-    resolveFullTargets = (files) => files,
-  } = params;
+  const { filePattern, snapshot, resolveFullTargets = (files) => files } = params;
   const { exclusions = [] } = snapshot;
   const toolFiles = snapshot.repoFiles.filter(
     (p) => filePattern.test(p) && fs.existsSync(path.join(params.rootDir, p)),
   );
-  const excludedFiles = new Set(
-    toolFiles.filter((p) => isExcluded(exclusions, p)),
-  );
+  const excludedFiles = new Set(toolFiles.filter((p) => isExcluded(exclusions, p)));
   const matchingFiles = toolFiles.filter((p) => !excludedFiles.has(p));
-  const fullTargets =
-    toolFiles.length === 0 ? [] : resolveFullTargets(matchingFiles);
+  const fullTargets = toolFiles.length === 0 ? [] : resolveFullTargets(matchingFiles);
   const scanDir = (cwd, targets, base) => {
     const findings = params.scanDir(cwd, targets, base);
-    const ignoredFiles = listIgnoredFiles(cwd, [
-      ...new Set(findings.map(({ file }) => file)),
-    ]);
+    const ignoredFiles = listIgnoredFiles(cwd, [...new Set(findings.map(({ file }) => file))]);
     return findings.filter(({ file }) => {
       if (ignoredFiles.has(file)) return false;
       if (!isExcluded(exclusions, file)) return true;
@@ -92,8 +112,7 @@ export function runFileScopedRatchet(params) {
     ...result,
     exclusions: exclusions.map((exclusion) => ({
       ...exclusion,
-      fileCount: [...excludedFiles].filter((p) => isExcluded([exclusion], p))
-        .length,
+      fileCount: [...excludedFiles].filter((p) => isExcluded([exclusion], p)).length,
     })),
   };
 }
@@ -102,16 +121,12 @@ const LITERAL_PATH_PREFIX = "./";
 
 function listIgnoredFiles(rootDir, files) {
   if (files.length === 0) return new Set();
-  const { status, stdout } = spawnSync(
-    "git",
-    ["check-ignore", "--stdin", "-z"],
-    {
-      cwd: rootDir,
-      input: files.map((file) => `${LITERAL_PATH_PREFIX}${file}`).join("\0"),
-      encoding: "utf8",
-      maxBuffer: Number.POSITIVE_INFINITY,
-    },
-  );
+  const { status, stdout } = spawnSync("git", ["check-ignore", "--stdin", "-z"], {
+    cwd: rootDir,
+    input: files.map((file) => `${LITERAL_PATH_PREFIX}${file}`).join("\0"),
+    encoding: "utf8",
+    maxBuffer: Number.POSITIVE_INFINITY,
+  });
   const ignored = status === 0 ? stdout.split("\0") : [];
   return new Set(ignored.map((file) => file.slice(LITERAL_PATH_PREFIX.length)));
 }
@@ -128,40 +143,26 @@ export function runConfiguredFileScopedRatchet(ctx, tool) {
       snapshot: judged.snapshot,
       scanDir: (cwd, targets, base) => {
         const findings = scanDir(cwd, targets, judged, base);
-        return isExpected
-          ? findings.filter((item) => !isUnusedSuppression(item))
-          : findings;
+        return isExpected ? findings.filter((item) => !isUnusedSuppression(item)) : findings;
       },
     });
   });
 }
 
-function evaluateFiles({
-  tool,
-  rootDir,
-  mode,
-  maxFindings,
-  snapshot,
-  filePattern,
-  emptyMessage,
-  matchingFiles,
-  fullTargets,
-  scanDir,
-}) {
+function evaluateFiles(params) {
+  const { tool, rootDir, mode, maxFindings, snapshot, matchingFiles, fullTargets } = params;
   if (matchingFiles.length === 0 && fullTargets.length === 0) {
     return evaluateStaticAnalysisRatchet({
       tool,
       findings: [],
       mode,
-      skippedReason: emptyMessage,
+      skippedReason: params.emptyMessage,
     });
   }
+  if (mode === "enforcing") return enforceOnScope(params);
 
-  const changedMatching = collectChangedMatching(
-    rootDir,
-    snapshot,
-    filePattern,
-  );
+  const { scanDir } = params;
+  const changedMatching = collectChangedMatching(rootDir, snapshot, params.filePattern);
   const useDiffScopedScan =
     mode === "auto" && maxFindings === undefined && changedMatching !== null;
 
@@ -187,9 +188,7 @@ function evaluateFiles({
       changedMatching,
       snapshot.renames,
       (staged, pathOf) =>
-        staged.length > 0
-          ? scanDir(rootDir, staged, { ref: diffBaseRef, pathOf })
-          : [],
+        staged.length > 0 ? scanDir(rootDir, staged, { ref: diffBaseRef, pathOf }) : [],
     );
   }
 

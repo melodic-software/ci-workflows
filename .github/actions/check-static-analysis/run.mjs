@@ -120,7 +120,11 @@ function readLimitSources(rootDir, opts, snapshot) {
       tools: {},
     },
   });
-  return { base: sourcesOf("base"), head: sourcesOf("head") };
+  return {
+    base: sourcesOf("base"),
+    head: sourcesOf("head"),
+    hasChanged: [ratchets, ...automation].some(({ base, head }) => base !== head),
+  };
 }
 
 /** @param {string | Readonly<Record<string, unknown>> | undefined} raw */
@@ -327,8 +331,10 @@ export function runStaticAnalysisBatch(opts) {
     detectResults: opts.detectResults,
     env,
   });
-  const snapshot = enabledTools.length > 0 ? createRepoSnapshot(rootDir, opts.baseRef || "") : null;
-  const limitSources = snapshot && readLimitSources(rootDir, opts, snapshot);
+  const repository =
+    enabledTools.length > 0 ? createRepoSnapshot(rootDir, opts.baseRef || "") : null;
+  const limitSources = repository && readLimitSources(rootDir, opts, repository);
+  const snapshot = repository && { ...repository, hasChangedSettings: limitSources.hasChanged };
   const standardsDir = (opts.standardsDir || "").trim();
   const includePlugins = typeof opts.includePlugins !== "boolean" || opts.includePlugins;
   const explicitKeys = parseExplicitOptionsKeys(env);
@@ -426,6 +432,9 @@ function writeToolBatchSummary(tool, result) {
   const hiddenAdvisories = result.advisoryFindings.length - MAX_ADVISORY_LINES;
   if (hiddenAdvisories > 0) {
     writeLog(`${tool}: ${String(hiddenAdvisories)} more advisory finding(s) not shown`);
+  }
+  if (result.scanScope) {
+    process.stdout.write(`${tool}: ${result.scanScope}.\n`);
   }
   const skipped = result.skipped ? "skipped: " : "";
   writeLog(`${tool} (${result.mode}): ${skipped}${result.report.summary}.`);

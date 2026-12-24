@@ -27,6 +27,7 @@ export function checkVulture(ctx) {
     isConfig: (file) => file === "pyproject.toml",
     filePattern: PY_PATTERN,
     emptyMessage: "No Python files found",
+    clearsFindingsAcrossFiles: true,
     scanDir: (cwd, targets) => runVulture(cwd, targets, ctx.env),
   });
 }
