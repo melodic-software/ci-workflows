@@ -188,9 +188,14 @@ test("a Lua file in any folder starts the contract tests", () => {
 test("the live lock test runs for a changed action and every day, not in the merge queue", () => {
   const contractsWorkflow = ".github/workflows/_pr-test-contracts.yml";
   const action = ".github/actions/repin-actions-lock";
-  const liveTest = parseWorkflow(read(contractsWorkflow))
-    .jobs["test-contracts"].steps.flatMap((step) => step.parallel ?? [step])
+  const contractsJob = parseWorkflow(read(contractsWorkflow)).jobs["test-contracts"];
+  const liveTest = contractsJob.steps
+    .flatMap((step) => step.parallel ?? [step])
     .find(({ run }) => run === `bash ${action}/advance-live.test.sh`);
+  assert.ok(
+    liveTest,
+    `No step of ${contractsWorkflow} runs the live lock test. Fix: add a step with exactly "run: bash ${action}/advance-live.test.sh". Not a fix: removing this test.`,
+  );
   for (const [eventName, changedFile, runs] of [
     ["pull_request", `${action}/relock.sh`, true],
     ["pull_request", "docs/automation-policy.md", false],
@@ -198,17 +203,18 @@ test("the live lock test runs for a changed action and every day, not in the mer
     ["merge_group", `${action}/relock.sh`, false],
   ]) {
     const outputs = detectChanges(changedFile, jobFilters, eventName);
-    const isJobStarted = evaluate(jobs["test-contracts"].if, {
-      needs: { "detect-changes": { outputs } },
-    });
-    const isStepStarted = evaluate(liveTest.if, {
+    const contexts = {
       github: { event_name: eventName },
       inputs: outputs,
-    });
+      needs: { "detect-changes": { outputs } },
+    };
+    const isStarted = [jobs["test-contracts"], contractsJob, liveTest].every(
+      ({ if: condition = "true" }) => evaluate(condition, contexts),
+    );
     assert.equal(
-      isJobStarted && isStepStarted,
+      isStarted,
       runs,
-      `${contractsWorkflow} ${runs ? "skips" : "runs"} the live lock test on ${eventName} with the changed file "${changedFile}". It reads tags that move on GitHub, so it must run when ${action} changes and in the daily run, where a moved tag stops no merge. Fix: correct the \`if\` of the step that runs advance-live.test.sh, or the repin-actions-lock group in ${gate}. Not a fix: changing this table or removing the live test.`,
+      `${contractsWorkflow} ${runs ? "skips" : "runs"} the live lock test on ${eventName} with the changed file "${changedFile}". It reads tags that move on GitHub, so it must run when ${action} changes and in the daily run, where a moved tag stops no merge. Fix: correct the \`if\` of the step that runs advance-live.test.sh, the \`if\` of the test-contracts job in that file or in ${gate}, or the repin-actions-lock group in ${gate}. Not a fix: changing this table or removing the live test.`,
     );
   }
 });
