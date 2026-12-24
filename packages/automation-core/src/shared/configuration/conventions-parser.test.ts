@@ -8,6 +8,7 @@ import { loadConfig, parseAutomationConfig, parseConventionsConfig } from "./ind
 const validate = compileAutomationSchema();
 
 const FULL_CONVENTIONS = {
+  home: "config",
   standardsRepository: "melodic-software/standards",
   sourceControl: {
     subjectPattern: "^(feat|fix): .+",
@@ -53,6 +54,32 @@ test("full conventions block parses losslessly and passes automation.schema.json
   assert.equal(Object.isFrozen(outcome.config.conventions?.ecosystems), true);
 });
 
+test("home takes a safe repo-relative directory path and nothing else", () => {
+  const verdictsOn = (home: string) => {
+    const raw = { schemaVersion: 1, conventions: { home } };
+    return [validate(raw), parseAutomationConfig({ raw }).ok];
+  };
+  for (const valid of ["config", "docs/conventions", ".config/conventions", "cfg/sub-dir_1.v2"]) {
+    assert.deepEqual(verdictsOn(valid), [true, true], valid);
+  }
+  for (const invalid of [
+    "",
+    " ",
+    "/abs",
+    "config/",
+    "../x",
+    "a/../b",
+    "./config",
+    ".",
+    "..",
+    "a//b",
+    "a b",
+    "a\\b",
+  ]) {
+    assert.deepEqual(verdictsOn(invalid), [false, false], invalid);
+  }
+});
+
 test("standardsRepository takes one repository, none or false, and nothing else", () => {
   const verdictsOn = (standardsRepository: string) => {
     const raw = { schemaVersion: 1, conventions: { standardsRepository } };
@@ -86,6 +113,7 @@ test("partial conventions block keeps only specified fields and preserves raw re
   assert.deepEqual(config.conventions, {
     sourceControl: { subjectPattern: "^feat: " },
   });
+  assert.equal("home" in (config.conventions ?? {}), false);
   assert.equal("standardsRepository" in (config.conventions ?? {}), false);
   assert.equal("commentPolicy" in (config.conventions ?? {}), false);
   assert.equal("prTitlePattern" in (config.conventions?.sourceControl ?? {}), false);
@@ -94,6 +122,8 @@ test("partial conventions block keeps only specified fields and preserves raw re
 const INVALID_CASES: readonly (readonly [string, unknown, string])[] = [
   ["non-object conventions", true, "conventions"],
   ["unknown top-level conventions key", { unknownKey: "x" }, "conventions.unknownKey"],
+  ["parent-traversal home", { home: "../config" }, "conventions.home"],
+  ["absolute home", { home: "/etc/config" }, "conventions.home"],
   ["blank standardsRepository", { standardsRepository: " " }, "conventions.standardsRepository"],
   ["non-object sourceControl", { sourceControl: [] }, "conventions.sourceControl"],
   [

@@ -21,6 +21,7 @@ import {
 } from "./validators.ts";
 
 const CONVENTIONS_KEYS = new Set([
+  "home",
   "standardsRepository",
   "sourceControl",
   "commentPolicy",
@@ -46,6 +47,12 @@ const COMMENT_POLICY_KEYS = new Set([
   "exclude",
   "keepOpening",
 ]);
+
+const CONVENTIONS_HOME = {
+  pattern:
+    /^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*|\.[A-Za-z0-9_-][A-Za-z0-9._-]*)(?:\/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*|\.[A-Za-z0-9_-][A-Za-z0-9._-]*))*$/u,
+  description: 'a repo-relative convention home directory (e.g. "config" or "docs/conventions")',
+};
 
 const STANDARDS_REPOSITORY = {
   pattern: /^(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+|none|false)$/u,
@@ -201,11 +208,17 @@ export function parseConventionsConfig(
   if (obj === undefined) return undefined;
   rejectUnknownKeys(obj, CONVENTIONS_KEYS, "conventions", rejections, "conventions property");
   const parsed: {
+    home?: string;
     standardsRepository?: string;
     sourceControl?: SourceControlConventionsConfig;
     commentPolicy?: CommentPolicyConventionsConfig;
     ecosystems?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   } = {};
+  assignDefined(
+    parsed,
+    "home",
+    readShapedText(obj.home, "conventions.home", CONVENTIONS_HOME, rejections),
+  );
   assignDefined(
     parsed,
     "standardsRepository",
