@@ -157,6 +157,7 @@ function verify({
   targetFiles = {},
   headFiles = {},
   upstream = ciWorkflows,
+  laterCooldownDays,
 }) {
   const dir = makeTemporaryDirectory("managed-files-lock-");
   const [standards, target] = ["standards", "target"].map((name) => path.join(dir, name));
@@ -172,16 +173,23 @@ function verify({
   }
   write(standards, "distribution/sync-manifest.mjs", "// engine marker\n");
   write(standards, "distribution/sync-manifest.sh", engine);
-  write(
-    standards,
-    "components/dependabot-policy/policy.json",
-    JSON.stringify({
-      cooldownDays: { patch: 3, minor: 3 },
-      fastTrack: { "github-actions": [] },
-      autoMerge: { publishers: { "actions/*": { tier: "auto" } } },
-    }),
-  );
-  commit(standards, "standards");
+  const writePolicy = (days) =>
+    write(
+      standards,
+      "components/dependabot-policy/policy.json",
+      JSON.stringify({
+        cooldownDays: { patch: days, minor: days },
+        fastTrack: { "github-actions": [] },
+        autoMerge: { publishers: { "actions/*": { tier: "auto" } } },
+      }),
+    );
+  writePolicy(3);
+  const syncSource = commit(standards, "standards");
+  if (laterCooldownDays) {
+    writePolicy(laterCooldownDays);
+    commit(standards, "a longer wait");
+    git(standards, "checkout", "--quiet", "--detach", syncSource);
+  }
 
   write(target, "managed.txt", "v1\n");
   for (const [file, text] of Object.entries(targetFiles)) write(target, file, text);
@@ -360,6 +368,16 @@ test("a sync PR that moves an official action to a tag released within the wait,
       },
     }),
     `actions/checkout@v7: sha1-${OLD} -> sha1-${CHECKOUT_TAG} is not a later commit than the locked one`,
+  );
+});
+
+test("a sync PR made from an older standards commit still meets the release wait of standards main", () => {
+  const after = lock({ checkout: CHECKOUT_TAG });
+  const allowed = verify({ after, laterCooldownDays: 5 });
+  assert.equal(allowed.status, 0, allowed.stderr);
+  assertRejected(
+    verify({ after, laterCooldownDays: 60 }),
+    "actions/checkout@v7: its release is younger than the policy's wait",
   );
 });
 
