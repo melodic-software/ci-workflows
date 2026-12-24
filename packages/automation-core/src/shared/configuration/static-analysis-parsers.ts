@@ -15,6 +15,7 @@ import {
   readCheckSwitch,
   readOptionalBoolean,
   readOptionalEnumValue,
+  rejectKeysOutside,
   rejectUnknownKeys,
   STATIC_ANALYSIS_MODES,
   unknownKeyMessage,
@@ -68,6 +69,9 @@ const UNSUPPORTED_SETTINGS: Readonly<Record<string, readonly string[]>> = {
 
 const EXCLUSION_KEYS = new Set(["glob", "rule", "reason"]);
 
+const unknownExclusionKeyMessage = (key: string) =>
+  `Unknown exclude key "${key}". Fix: spell it "glob", "rule" or "reason", whichever it means; delete it only when it means none of them. Not a fix: deleting a misspelled "rule", because the entry then leaves out the files for every rule`;
+
 const hasText = (value: unknown): value is string =>
   typeof value === "string" && value.trim() !== "";
 
@@ -87,12 +91,13 @@ function parseStaticAnalysisExclusions(
   }
   return raw.flatMap((entry: unknown, index) => {
     const entryPath = `${path}[${String(index)}]`;
+    if (isPlainObject(entry))
+      rejectKeysOutside(entry, EXCLUSION_KEYS, entryPath, rejections, unknownExclusionKeyMessage);
     if (
       isPlainObject(entry) &&
       hasText(entry.glob) &&
       hasText(entry.reason) &&
-      (entry.rule === undefined || hasText(entry.rule)) &&
-      Object.keys(entry).every((key) => EXCLUSION_KEYS.has(key))
+      (entry.rule === undefined || hasText(entry.rule))
     ) {
       const glob = entry.glob.trim();
       if (entry.rule === undefined) return [{ glob, reason: entry.reason.trim() }];

@@ -778,7 +778,7 @@
     "checkOffReason": {
       "type": "string",
       "pattern": "^(?:outside-limit|false-positive|owner-keep): (?=\\S).*[A-Za-z]{2}.*https?://\\S",
-      "description": "Why the check or the rule is off: `<category>: <why>: <link to the evidence>`. The categories are in `standards/review/code-quality.md` of melodic-software/standards, under \"Lint exclusions instead of fixes\"."
+      "description": "Why the check or the rule is off: `<category>: <why>: <link to the evidence>`. The loader also refuses a `<why>` that is left in angle brackets. The categories are in `standards/review/code-quality.md` of melodic-software/standards, under \"Lint exclusions instead of fixes\"."
     },
     "checkSwitch": {
       "oneOf": [

@@ -345,7 +345,8 @@ for (const [file, { automatic, refused }] of Object.entries(TRIGGERS)) {
     assert.deepEqual(startedBy("true"), [DISPATCH, ...automatic]);
     assert.deepEqual(startedBy("false"), automatic);
     assert.deepEqual(startedBy(""), automatic);
-    assert.equal(workflow.on.workflow_call.inputs["verify-proceed"].default, "true");
+    const { default: whenLeftOut } = workflow.on.workflow_call.inputs["verify-proceed"];
+    assert.deepEqual(startedBy(whenLeftOut), automatic);
   });
 
   test(`${file} lets accepted runs wait for each other, and no refused run can replace a waiting one`, () => {
@@ -378,4 +379,22 @@ test("each caller in this repository passes the verdict of verify-trigger", () =
       file,
     );
   }
+});
+
+test("a refused manual run does not enter the group where accepted unblock runs wait", () => {
+  const { jobs } = parseWorkflow(readSources()["on-pull-request-unblock.yml"]);
+  const groupOf = ({ event, pullRequest }, proceed) =>
+    evaluateTemplate(jobs["unblock-pull-request"].concurrency.group, {
+      github: {
+        event_name: event,
+        event: { workflow_run: pullRequest && { pull_requests: [{ number: pullRequest }] } },
+        run_id: 1,
+        workflow: "On Pull Request Unblock",
+      },
+      inputs: { "pr-number": event === DISPATCH.event ? "7" : undefined },
+      needs: { "verify-trigger": { outputs: { proceed } } },
+    });
+  const accepted = groupOf(DISPATCH, "true");
+  assert.equal(groupOf(runOf("pull_request", "7")), accepted);
+  assert.notEqual(groupOf(DISPATCH), accepted);
 });
