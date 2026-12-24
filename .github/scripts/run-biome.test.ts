@@ -107,7 +107,10 @@ test("refuses the options that make Biome choose the files itself", (t) => {
     for (const paths of [[], ["--", "kept.ts"]]) {
       assert.throws(
         () => runBiome({ rootDir, standardsDir, env, args: ["lint", option, ...paths] }),
-        new RegExp(`did not start Biome: ${option} .* Fix: .* Not a fix: `, "u"),
+        new RegExp(
+          `did not start Biome: ${option} .* Fix: .* leave out .* any other file\\. Not a fix: `,
+          "u",
+        ),
       );
     }
   }
@@ -125,9 +128,10 @@ test("refuses a pathspec that selects no file for Biome, and a separator with no
     assert.throws(() => run("lint", "--", "kept.ts", unmatched), refusal(unmatched));
   }
   for (const unmatched of [":!kep.ts", ":(top,exclude)notes.md", ":/^new.ts"]) {
-    assert.throws(() => run("lint", "--", ".", unmatched), {
-      message: new RegExp(`matches ${RegExp.escape(JSON.stringify(unmatched))}\\. Fix: `, "u"),
-    });
+    assert.throws(
+      () => run("lint", "--", ".", unmatched),
+      ({ message }: Error) => message.includes(`matches ${JSON.stringify(unmatched)}. Fix: `),
+    );
   }
   assert.throws(
     () => run("lint", "--", "kept.ts", ":!kept.ts"),

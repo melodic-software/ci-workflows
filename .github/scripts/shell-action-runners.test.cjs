@@ -54,13 +54,13 @@ test("check-tsc says how to fix a type error or a missing compiler, and what doe
   fs.mkdirSync(stubs);
   const missing = runAction("check-tsc/run.sh", { cwd, stubs });
   assert.equal(missing.status, 1);
-  assert.match(missing.err, /^::error::.*tsc.*Fix: .*devDependencies.*Not a fix: /mu);
+  assert.match(
+    missing.err,
+    /^::error::.* so \.\/tsconfig\.json was not .*Fix: .* \.\/package\.json .*Not a fix: /mu,
+  );
   writeStub(path.join(stubs, "tsc"), 'echo "a.ts(1,2): error TS2322: wrong type"; exit 2');
   const failed = runAction("check-tsc/run.sh", { cwd, stubs });
   assert.equal(failed.status, 2);
   assert.match(failed.out, /a\.ts\(1,2\): error TS2322/u);
-  assert.match(
-    failed.err,
-    /^::error::.*tsc failed on tsconfig.*Fix: .*Not a fix: .*tsconfig\.json/mu,
-  );
+  assert.match(failed.err, /^::error::.*tsc failed on \.\/tsconfig\.json\. .*Fix: .*Not a fix: /mu);
 });
