@@ -6,6 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { CHECK_TOGGLES } from "./check-defaults.ts";
 import { CHECK_DEFAULTS_FIXTURE } from "./check-defaults-fixture.ts";
 import {
   formatGithubOutput,
@@ -186,6 +187,22 @@ test("a toggle without a shared default is off until a repository switches it on
       assert.deepEqual(resolved.togglesWithoutDefault, ["typos"]);
     });
   }
+});
+
+test("every shared default can be present, or be removed, which has the effect of false", () => {
+  withTempRepo({}, (dir) => {
+    for (const toggle of CHECK_TOGGLES) {
+      const { [toggle]: _, ...others } = CHECK_DEFAULTS_FIXTURE.runChecks;
+      const outputsWith = (runChecks: Readonly<Record<string, unknown>>) =>
+        resolveRunChecksOptions({
+          rootDir: dir,
+          checkDefaults: { ...CHECK_DEFAULTS_FIXTURE, runChecks },
+        });
+      const removed = outputsWith(others);
+      assert.deepEqual(removed, outputsWith({ ...others, [toggle]: false }), toggle);
+      assert.notDeepEqual(removed, outputsWith({ ...others, [toggle]: true }), toggle);
+    }
+  });
 });
 
 test("precedence enforces options-json > automation.json > default and resolves config-path/traceparent/shellcheck-options-json", () => {
