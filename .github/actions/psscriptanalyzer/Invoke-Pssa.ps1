@@ -4,9 +4,9 @@
     Run PSScriptAnalyzer over PowerShell files with fail-closed error handling.
 
 .DESCRIPTION
-    Lints .ps1/.psm1/.psd1 files exactly once against a
-    PSScriptAnalyzerSettings.psd1 ruleset. Findings and analyzer/engine errors
-    are separate failure classes; neither is retried or suppressed.
+    Runs each rule of a PSScriptAnalyzerSettings.psd1 ruleset exactly once on
+    each .ps1/.psm1/.psd1 file. Findings and analyzer/engine errors are separate
+    failure classes; neither is retried or suppressed.
 
     With no -Path, discovery is git-tracked: only *.ps1/*.psm1/*.psd1 files
     tracked by git are analyzed, so ignored or generated scripts in a dirty
@@ -68,6 +68,11 @@
     analyzer. Policy owners should leave that rule disabled until an official
     release fixes it. This runner treats every rule/engine error as a failed
     analysis instead of maintaining a second retry implementation.
+
+    Upstream issue #1867 makes PSReservedCmdletChar and PSProvideCommentHelp
+    crash at random in a file that calls Export-ModuleMember: both look up its
+    parameters, which is not safe while other rules run. In such a file each of
+    the two runs in a call of its own, after the other rules.
 #>
 [CmdletBinding()]
 param(
@@ -196,6 +201,34 @@ function Get-FormattingSetting {
         }
     }
     return $formatting
+}
+
+function Get-AnalysisPass {
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$File,
+
+        [Parameter(Mandatory)]
+        [string]$Settings,
+
+        [Parameter(Mandatory)]
+        [hashtable]$Ruleset
+    )
+
+    if (-not (Select-String -LiteralPath $File -Pattern 'Export-ModuleMember' -SimpleMatch -Quiet)) {
+        return @{ Settings = $Settings }
+    }
+    $exportReaders = 'PSReservedCmdletChar', 'PSProvideCommentHelp'
+    @{ Settings = $Settings; ExcludeRule = $exportReaders }
+    foreach ($rule in $exportReaders) {
+        if (-not $Ruleset['IncludeRules'] -or ($Ruleset.IncludeRules | Where-Object { $rule -like $_ })) {
+            $alone = $Ruleset.Clone()
+            $alone.IncludeRules = @($rule)
+            @{ Settings = $alone }
+        }
+    }
 }
 
 function Get-ParseError {
@@ -374,28 +407,29 @@ foreach ($file in $files) {
     }
     $findings = @()
     $analysisErrors = @()
-    $params = @{
-        Path          = [WildcardPattern]::Escape($file)
-        Settings      = $Settings
-        ErrorVariable = 'analysisErrors'
-        ErrorAction   = 'SilentlyContinue'
-    }
-    try {
-        $findings = @(Invoke-ScriptAnalyzer @params)
-    } catch {
-        $analysisErrors = @($_)
+    foreach ($pass in Get-AnalysisPass -File $file -Settings $Settings -Ruleset $ruleset) {
+        $params = $pass + @{
+            Path          = [WildcardPattern]::Escape($file)
+            ErrorVariable = '+analysisErrors'
+            ErrorAction   = 'SilentlyContinue'
+        }
+        try {
+            $findings += @(Invoke-ScriptAnalyzer @params)
+        } catch {
+            $analysisErrors += $_
+        }
     }
     $analysisErrors | Where-Object { $_ } | ForEach-Object {
-        Write-Output "PSScriptAnalyzer error for ${location}: $($_.Exception.Message)"
         [void]$failedFiles.Add($file)
-    }
-    $findings = @($findings | Where-Object {
+        "PSScriptAnalyzer error for ${location}: $($_.Exception.Message)"
+    } | Select-Object -Unique
+    $findingLines = @($findings | Where-Object {
             -not (Test-LeftOut -Exclusions $exclusions -Location $location -Rule $_.RuleName)
-        })
-    $findings | ForEach-Object {
-        Write-Output ('{0}:{1}:{2} {3} [{4}]' -f $location, $_.Line, $_.Column, $_.Message, $_.RuleName)
-    }
-    $findingCount += $findings.Count
+        } | ForEach-Object {
+            '{0}:{1}:{2} {3} [{4}]' -f $location, $_.Line, $_.Column, $_.Message, $_.RuleName
+        } | Select-Object -Unique)
+    $findingLines
+    $findingCount += $findingLines.Count
 }
 
 $exclusions | Format-Exclusion

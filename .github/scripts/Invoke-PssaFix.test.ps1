@@ -18,6 +18,8 @@ $unindented = $indented.Replace('    ', '')
 $plural = "function Get-Items {`n  if (`$true) { Write-Output 1,2 }`n}`n"
 $bracesOff = "function Get-Greeting`n{`n    Write-Output 'é'`n}`n"
 
+$exported = "$indented`nExport-ModuleMember -Function Get-Greeting`n"
+
 $cases = @(
     @{ Name = 'indentation.ps1'; Encoding = $utf8; Before = $unindented; After = $indented }
     @{ Name = 'braces.ps1'; Encoding = $utf8; Before = $bracesOff; After = $indented }
@@ -27,6 +29,7 @@ $cases = @(
         Before   = $plural
         After    = $plural.Replace('  if', '    if').Replace('1,2', '1, 2')
     }
+    @{ Name = 'exported-without-help.psm1'; Encoding = $utf8; Before = $exported; After = $exported }
     @{ Name = 'clean-bom.ps1'; Encoding = $utf8Bom; Before = $indented; After = $indented }
     @{ Name = 'bom.ps1'; Encoding = $utf8Bom; Before = $unindented; After = $indented }
     @{
@@ -92,6 +95,7 @@ try {
     foreach ($expected in @(
             '(?m)^Formatted indentation\.ps1\r?$'
             '(?m)^plural-function-name\.ps1:1:10 .*\[PSUseSingularNouns\]\r?$'
+            '(?m)^exported-without-help\.psm1:1:10 .*\[PSProvideCommentHelp\]\r?$'
             '(?m)^broken\.ps1:1:23 .*\[MissingEndCurlyBrace\]\r?$'
             '(?m)^PSScriptAnalyzer could not format not-utf8\.ps1: '
         )) {
