@@ -6,12 +6,17 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { changeFixtureRepo } from "../check-static-analysis/git-fixture.mjs";
+import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
+import { changeFixtureRepo, writeFiles } from "../check-static-analysis/git-fixture.mjs";
 import { findMarkdownlintCli2Dir, parseArgs, runMarkdownlint } from "./run-markdownlint.mjs";
 
-function makeTempDir(prefix) {
-  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-}
+const mergedOverride = (filter, MD041 = false) => ({
+  filter,
+  config: { MD041 },
+  combine: "merge",
+});
+const CLAUDE_OVERRIDE = mergedOverride(["CLAUDE.md", "**/CLAUDE.md"]);
+const STANDARDS = JSON.stringify({ config: { MD013: false }, overrides: [CLAUDE_OVERRIDE] });
 
 function makeFakePkg(dir) {
   fs.mkdirSync(path.join(dir, "parsers"), { recursive: true });
@@ -62,6 +67,33 @@ export async function main(params) {
   );
 }
 
+function makeWorkspace(files) {
+  const root = makeTemporaryDirectory("markdownlint-");
+  const configPath = path.join(root, "standards.jsonc");
+  const cwd = path.join(root, "caller");
+  fs.writeFileSync(configPath, `// comment\n${STANDARDS}`);
+  writeFiles(cwd, files);
+  return { configPath, cwd, mergesOverrides: true };
+}
+
+function fakeWorkspace(files) {
+  const pkgDir = makeTemporaryDirectory("markdownlint-pkg-");
+  makeFakePkg(pkgDir);
+  return { ...makeWorkspace(files), pkgDir };
+}
+
+async function lint(options) {
+  const messages = [];
+  const errors = [];
+  const rc = await runMarkdownlint({
+    globs: ["**/*.md"],
+    ...options,
+    logMessage: (m) => messages.push(m),
+    logError: (m) => errors.push(m),
+  });
+  return { rc, messages, errors };
+}
+
 test("parseArgs separates the options and the globs after --", () => {
   assert.deepEqual(parseArgs(["--config", "/tmp/std.jsonc", "--", "**/*.md", "!bad/**"]), {
     configPath: "/tmp/std.jsonc",
@@ -80,196 +112,77 @@ test("parseArgs separates the options and the globs after --", () => {
 });
 
 test("findMarkdownlintCli2Dir resolves symlinked package dir and skips non-package binaries", () => {
-  const tmp = makeTempDir("ml-find-");
-  try {
-    const fakeBin = path.join(tmp, "shim-bin");
-    const realBin = path.join(tmp, "real-bin");
-    const pkgDir = path.join(tmp, "pkg");
-    fs.mkdirSync(fakeBin);
-    fs.mkdirSync(realBin);
-    fs.mkdirSync(pkgDir);
-    fs.writeFileSync(path.join(fakeBin, "markdownlint-cli2"), "#!/bin/sh\n");
-    fs.writeFileSync(path.join(pkgDir, "markdownlint-cli2.mjs"), "");
-    fs.writeFileSync(path.join(pkgDir, "markdownlint-cli2-bin.mjs"), "");
-    fs.symlinkSync(
-      path.join(pkgDir, "markdownlint-cli2-bin.mjs"),
-      path.join(realBin, "markdownlint-cli2"),
-    );
+  const tmp = makeTemporaryDirectory("ml-find-");
+  const fakeBin = path.join(tmp, "shim-bin");
+  const realBin = path.join(tmp, "real-bin");
+  const pkgDir = path.join(tmp, "pkg");
+  fs.mkdirSync(fakeBin);
+  fs.mkdirSync(realBin);
+  fs.mkdirSync(pkgDir);
+  fs.writeFileSync(path.join(fakeBin, "markdownlint-cli2"), "#!/bin/sh\n");
+  fs.writeFileSync(path.join(pkgDir, "markdownlint-cli2.mjs"), "");
+  fs.writeFileSync(path.join(pkgDir, "markdownlint-cli2-bin.mjs"), "");
+  fs.symlinkSync(
+    path.join(pkgDir, "markdownlint-cli2-bin.mjs"),
+    path.join(realBin, "markdownlint-cli2"),
+  );
 
-    const resolved = findMarkdownlintCli2Dir({
-      env: { PATH: `${fakeBin}${path.delimiter}${realBin}` },
-    });
-    assert.equal(resolved, fs.realpathSync(pkgDir));
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
+  const resolved = findMarkdownlintCli2Dir({
+    env: { PATH: `${fakeBin}${path.delimiter}${realBin}` },
+  });
+  assert.equal(resolved, fs.realpathSync(pkgDir));
 });
 
 test("appends standards overrides after root jsonc overrides without touching disk or subdirs", async () => {
-  const tmp = makeTempDir("ml-merge-");
-  try {
-    const pkgDir = path.join(tmp, "pkg");
-    makeFakePkg(pkgDir);
-    const stdPath = path.join(tmp, "standards.jsonc");
-    fs.writeFileSync(
-      stdPath,
-      `{
-  // comment
-  "config": { "MD013": false },
-  "overrides": [
-    { "filter": ["CLAUDE.md", "**/CLAUDE.md"], "config": { "MD041": false }, "combine": "merge" }
-  ]
-}
-`,
-    );
-    const callerDir = path.join(tmp, "caller");
-    fs.mkdirSync(path.join(callerDir, "sub"), { recursive: true });
-    const originalRoot = `{
-  // repo comment
-  "overrides": [
-    { "filter": ["docs/special.md"], "config": { "MD041": false }, "combine": "merge" }
-  ]
-}
-`;
-    const rootFile = path.join(callerDir, ".markdownlint-cli2.jsonc");
-    const subFile = path.join(callerDir, "sub", ".markdownlint-cli2.jsonc");
-    fs.writeFileSync(rootFile, originalRoot);
-    fs.writeFileSync(
-      subFile,
-      JSON.stringify({
-        overrides: [{ filter: ["notes.md"], config: { MD041: false }, combine: "merge" }],
-      }),
-    );
+  const repoOverride = mergedOverride(["docs/special.md"]);
+  const nestedOverride = mergedOverride(["notes.md"]);
+  const originalRoot = `// repo comment\n${JSON.stringify({ overrides: [repoOverride] })}\n`;
+  const workspace = fakeWorkspace({
+    ".markdownlint-cli2.jsonc": originalRoot,
+    "sub/.markdownlint-cli2.jsonc": JSON.stringify({ overrides: [nestedOverride] }),
+  });
 
-    const messages = [];
-    const rc = await runMarkdownlint({
-      configPath: stdPath,
-      globs: ["**/*.md"],
-      mergesOverrides: true,
-      cwd: callerDir,
-      pkgDir,
-      logMessage: (m) => messages.push(m),
-      logError: (m) => messages.push(m),
-    });
-    assert.equal(rc, 0);
-    const report = JSON.parse(messages[0]);
-    assert.deepEqual(report.root.overrides, [
-      {
-        filter: ["docs/special.md"],
-        config: { MD041: false },
-        combine: "merge",
-      },
-      {
-        filter: ["CLAUDE.md", "**/CLAUDE.md"],
-        config: { MD041: false },
-        combine: "merge",
-      },
-    ]);
-    assert.deepEqual(report.sub.overrides, [
-      { filter: ["notes.md"], config: { MD041: false }, combine: "merge" },
-    ]);
-    assert.equal(report.optionsOverride, null);
-    assert.equal(fs.readFileSync(rootFile, "utf8"), originalRoot);
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
+  const { rc, messages } = await lint(workspace);
+  assert.equal(rc, 0);
+  const report = JSON.parse(messages[0]);
+  assert.deepEqual(report.root.overrides, [repoOverride, CLAUDE_OVERRIDE]);
+  assert.deepEqual(report.sub.overrides, [nestedOverride]);
+  assert.equal(report.optionsOverride, null);
+  const rootFile = path.join(workspace.cwd, ".markdownlint-cli2.jsonc");
+  assert.equal(fs.readFileSync(rootFile, "utf8"), originalRoot);
 });
 
 test("leaves root config untouched when root config has no overrides", async () => {
-  const tmp = makeTempDir("ml-no-ov-");
-  try {
-    const pkgDir = path.join(tmp, "pkg");
-    makeFakePkg(pkgDir);
-    const stdPath = path.join(tmp, "standards.jsonc");
-    fs.writeFileSync(
-      stdPath,
-      JSON.stringify({
-        overrides: [{ filter: ["CLAUDE.md"], config: { MD041: false }, combine: "merge" }],
-      }),
-    );
-    const callerDir = path.join(tmp, "caller");
-    fs.mkdirSync(callerDir);
-    fs.writeFileSync(
-      path.join(callerDir, ".markdownlint-cli2.jsonc"),
-      JSON.stringify({ config: { MD013: true } }),
-    );
-
-    const messages = [];
-    const rc = await runMarkdownlint({
-      configPath: stdPath,
-      globs: ["**/*.md"],
-      mergesOverrides: true,
-      cwd: callerDir,
-      pkgDir,
-      logMessage: (m) => messages.push(m),
-      logError: (m) => messages.push(m),
-    });
-    assert.equal(rc, 0);
-    const report = JSON.parse(messages[0]);
-    assert.equal(report.root.overrides, undefined);
-    assert.deepEqual(report.root.config, { MD013: true });
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
+  const { rc, messages } = await lint(
+    fakeWorkspace({ ".markdownlint-cli2.jsonc": JSON.stringify({ config: { MD013: true } }) }),
+  );
+  assert.equal(rc, 0);
+  assert.deepEqual(JSON.parse(messages[0]).root, { config: { MD013: true } });
 });
 
 test("refuses executable .markdownlint-cli2.mjs and .markdownlint-cli2.cjs configs without importing them", async () => {
-  const tmp = makeTempDir("ml-mjs-refuse-");
-  try {
-    const pkgDir = path.join(tmp, "pkg");
-    makeFakePkg(pkgDir);
-    const stdPath = path.join(tmp, "standards.jsonc");
-    fs.writeFileSync(
-      stdPath,
-      JSON.stringify({
-        overrides: [{ filter: ["CLAUDE.md"], config: { MD041: false }, combine: "merge" }],
-      }),
-    );
-    for (const fileName of [".markdownlint-cli2.mjs", ".markdownlint-cli2.cjs"]) {
-      const callerDir = path.join(tmp, `caller-${fileName}`);
-      const pwned = path.join(tmp, `pwned-${fileName}`);
-      fs.mkdirSync(callerDir, { recursive: true });
-      fs.writeFileSync(
-        path.join(callerDir, fileName),
-        fileName.endsWith(".mjs")
-          ? `import fs from "node:fs"; fs.writeFileSync(${JSON.stringify(pwned)}, "pwned"); export default { overrides: [] };\n`
-          : `const fs = require("node:fs"); fs.writeFileSync(${JSON.stringify(pwned)}, "pwned"); module.exports = { overrides: [] };\n`,
-      );
-      await assert.rejects(
-        () =>
-          runMarkdownlint({
-            configPath: stdPath,
-            globs: ["**/*.md"],
-            mergesOverrides: true,
-            cwd: callerDir,
-            pkgDir,
-            logMessage: () => {},
-            logError: () => {},
-          }),
-        /refusing|executable|dynamic/iu,
-      );
-      assert.equal(fs.existsSync(pwned), false, `${fileName} must not execute`);
-    }
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+  for (const fileName of [".markdownlint-cli2.mjs", ".markdownlint-cli2.cjs"]) {
+    const pwned = path.join(makeTemporaryDirectory("ml-pwned-"), "pwned");
+    const workspace = fakeWorkspace({
+      [fileName]: fileName.endsWith(".mjs")
+        ? `import fs from "node:fs"; fs.writeFileSync(${JSON.stringify(pwned)}, "pwned"); export default { overrides: [] };\n`
+        : `const fs = require("node:fs"); fs.writeFileSync(${JSON.stringify(pwned)}, "pwned"); module.exports = { overrides: [] };\n`,
+    });
+    await assert.rejects(() => lint(workspace), /refusing|executable|dynamic/iu);
+    assert.equal(fs.existsSync(pwned), false, `${fileName} must not execute`);
   }
 });
 
 function versionFromStandards() {
-  const runnerTemp = makeTempDir("ml-version-");
-  try {
-    return execFileSync("bash", [fileURLToPath(new URL("version.sh", import.meta.url))], {
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        RUNNER_TEMP: runnerTemp,
-        GITHUB_STEP_SUMMARY: "",
-      },
-      timeout: 120_000,
-    }).trim();
-  } finally {
-    fs.rmSync(runnerTemp, { recursive: true, force: true });
-  }
+  return execFileSync("bash", [fileURLToPath(new URL("version.sh", import.meta.url))], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      RUNNER_TEMP: makeTemporaryDirectory("ml-version-"),
+      GITHUB_STEP_SUMMARY: "",
+    },
+    timeout: 120_000,
+  }).trim();
 }
 
 let pinnedPackageDir;
@@ -464,28 +377,22 @@ for (const [
     { files: ["old.md"], scope: /not the root of a git repository/u },
   ],
 ]) {
-  test(`the pinned markdownlint-cli2 reports ${label}`, async (t) => {
+  test(`the pinned markdownlint-cli2 reports ${label}`, async () => {
     const pkgDir = pinnedMarkdownlintCli2();
     const { dir, git } = changeFixtureRepo({
       ...scenario,
       base: { "README.md": HEADING, ...scenario.base },
     });
     git("add", "-A", "--force");
-    const standards = makeTempDir("ml-scope-");
-    t.after(() => fs.rmSync(standards, { recursive: true, force: true }));
-    const standardsConfig = path.join(standards, "standards.jsonc");
+    const standardsConfig = path.join(makeTemporaryDirectory("ml-scope-"), "standards.jsonc");
     fs.writeFileSync(standardsConfig, '{ "gitignore": true }\n');
 
-    const messages = [];
-    const errors = [];
-    const rc = await runMarkdownlint({
+    const { rc, messages, errors } = await lint({
       configPath: config ?? standardsConfig,
       globs,
       baseRef,
       cwd: path.join(dir, folder),
       pkgDir,
-      logMessage: (m) => messages.push(m),
-      logError: (m) => errors.push(m),
     });
     assert.deepEqual(
       errors.map((line) => line.replace(/:.*$/su, "")),
@@ -497,104 +404,34 @@ for (const [
 }
 
 test("the markdownlint-cli2 version standards pins preserves standards overrides behind repo overrides", async () => {
-  const pkgDir = pinnedMarkdownlintCli2();
+  const repoOverride = mergedOverride(["docs/other.md"]);
+  const workspace = {
+    ...makeWorkspace({
+      ".markdownlint-cli2.jsonc": JSON.stringify({ overrides: [repoOverride] }),
+      "CLAUDE.md": "@AGENTS.md\n",
+      "nested/CLAUDE.md": "@AGENTS.md\n",
+      "docs/other.md": "No heading.\n",
+      "README.md": HEADING,
+    }),
+    pkgDir: pinnedMarkdownlintCli2(),
+  };
+  const valid = await lint(workspace);
+  assert.equal(valid.rc, 0, valid.errors.join("\n"));
 
-  const tmp = makeTempDir("ml-live-");
-  try {
-    const stdPath = path.join(tmp, "standards.jsonc");
-    fs.writeFileSync(
-      stdPath,
-      JSON.stringify({
-        config: { MD013: false },
-        overrides: [
-          {
-            filter: ["CLAUDE.md", "**/CLAUDE.md"],
-            config: { MD041: false },
-            combine: "merge",
-          },
-        ],
-      }),
-    );
+  writeFiles(workspace.cwd, { "README.md": NO_HEADING });
+  const invalid = await lint(workspace);
+  assert.equal(invalid.rc, 1);
+  assert.match(invalid.errors.join("\n"), /README\.md:1.*MD041/u);
+  assert.doesNotMatch(invalid.errors.join("\n"), /CLAUDE\.md/u);
 
-    const callerDir = path.join(tmp, "caller");
-    fs.mkdirSync(path.join(callerDir, "docs"), { recursive: true });
-    fs.mkdirSync(path.join(callerDir, "nested"), { recursive: true });
-    fs.writeFileSync(
-      path.join(callerDir, ".markdownlint-cli2.jsonc"),
-      JSON.stringify({
-        overrides: [
-          {
-            filter: ["docs/other.md"],
-            config: { MD041: false },
-            combine: "merge",
-          },
-        ],
-      }),
-    );
-    fs.writeFileSync(path.join(callerDir, "CLAUDE.md"), "@AGENTS.md\n");
-    fs.writeFileSync(path.join(callerDir, "nested", "CLAUDE.md"), "@AGENTS.md\n");
-    fs.writeFileSync(path.join(callerDir, "docs", "other.md"), "No heading.\n");
-    fs.writeFileSync(path.join(callerDir, "README.md"), "# Valid\n");
-
-    const passErrors = [];
-    const passRc = await runMarkdownlint({
-      configPath: stdPath,
-      globs: ["**/*.md"],
-      mergesOverrides: true,
-      cwd: callerDir,
-      pkgDir,
-      logMessage: () => {},
-      logError: (m) => passErrors.push(m),
-    });
-    assert.equal(passRc, 0, passErrors.join("\n"));
-
-    fs.writeFileSync(path.join(callerDir, "README.md"), "Missing heading.\n");
-    const failErrors = [];
-    const failRc = await runMarkdownlint({
-      configPath: stdPath,
-      globs: ["**/*.md"],
-      mergesOverrides: true,
-      cwd: callerDir,
-      pkgDir,
-      logMessage: () => {},
-      logError: (m) => failErrors.push(m),
-    });
-    assert.equal(failRc, 1);
-    assert.match(failErrors.join("\n"), /README\.md:1.*MD041/u);
-    assert.doesNotMatch(failErrors.join("\n"), /CLAUDE\.md/u);
-
-    fs.writeFileSync(path.join(callerDir, "README.md"), "# Valid\n");
-    fs.writeFileSync(
-      path.join(callerDir, ".markdownlint-cli2.jsonc"),
-      JSON.stringify({
-        overrides: [
-          {
-            filter: ["CLAUDE.md"],
-            config: { MD041: true },
-            combine: "merge",
-          },
-          {
-            filter: ["docs/other.md"],
-            config: { MD041: false },
-            combine: "merge",
-          },
-        ],
-      }),
-    );
-    const precErrors = [];
-    const precRc = await runMarkdownlint({
-      configPath: stdPath,
-      globs: ["**/*.md"],
-      mergesOverrides: true,
-      cwd: callerDir,
-      pkgDir,
-      logMessage: () => {},
-      logError: (m) => precErrors.push(m),
-    });
-    assert.equal(precRc, 1);
-    assert.match(precErrors.join("\n"), /^CLAUDE\.md:1.*MD041/mu);
-    assert.doesNotMatch(precErrors.join("\n"), /nested\/CLAUDE\.md/u);
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
+  writeFiles(workspace.cwd, {
+    "README.md": HEADING,
+    ".markdownlint-cli2.jsonc": JSON.stringify({
+      overrides: [mergedOverride(["CLAUDE.md"], true), repoOverride],
+    }),
+  });
+  const overridden = await lint(workspace);
+  assert.equal(overridden.rc, 1);
+  assert.match(overridden.errors.join("\n"), /^CLAUDE\.md:1.*MD041/mu);
+  assert.doesNotMatch(overridden.errors.join("\n"), /nested\/CLAUDE\.md/u);
 });

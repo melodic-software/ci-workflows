@@ -64,7 +64,7 @@ function createGitRepo(files) {
   return { dir, headSha, stageAll: () => git("add", "-A") };
 }
 
-async function startMockGitHub(handler) {
+async function startMockGitHub(t, handler) {
   const requests = [];
   const server = http.createServer((req, res) => {
     let raw = "";
@@ -82,11 +82,8 @@ async function startMockGitHub(handler) {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const addr = server.address();
   const baseUrl = `http://127.0.0.1:${String(addr.port)}`;
-  return {
-    baseUrl,
-    requests,
-    close: () => new Promise((resolve) => server.close(resolve)),
-  };
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return { baseUrl, requests };
 }
 
 const commitTo = (mock, dir, options) =>
@@ -117,13 +114,13 @@ function gitDataHandler(headSha, routes) {
     };
 }
 
-test("createVerifiedCommit pushes verified GraphQL createCommitOnBranch with base64 additions and deletions", async () => {
+test("createVerifiedCommit pushes verified GraphQL createCommitOnBranch with base64 additions and deletions", async (t) => {
   const { dir, headSha, stageAll } = createGitRepo({
     "src/keep.mjs": "export const a = 1;\n",
     "src/remove.mjs": "export const old = 0;\n",
   });
   const newSha = "b".repeat(40);
-  const mock = await startMockGitHub((method, url) => {
+  const mock = await startMockGitHub(t, (method, url) => {
     if (method === "GET" && url === "/repos/o/r/git/ref/heads/feat/unblock") {
       return { status: 200, body: { object: { sha: headSha } } };
     }
@@ -142,72 +139,62 @@ test("createVerifiedCommit pushes verified GraphQL createCommitOnBranch with bas
     return { status: 404, body: { message: "not found" } };
   });
 
-  try {
-    fs.writeFileSync(path.join(dir, "src/keep.mjs"), "export const a = 2;\n");
-    fs.unlinkSync(path.join(dir, "src/remove.mjs"));
-    stageAll();
+  fs.writeFileSync(path.join(dir, "src/keep.mjs"), "export const a = 2;\n");
+  fs.unlinkSync(path.join(dir, "src/remove.mjs"));
+  stageAll();
 
-    const res = await commitTo(mock, dir, {
-      branch: "feat/unblock",
-      expectedHeadOid: headSha,
-      headline: "fix(unblock): remediate PR #10 failures",
-    });
+  const res = await commitTo(mock, dir, {
+    branch: "feat/unblock",
+    expectedHeadOid: headSha,
+    headline: "fix(unblock): remediate PR #10 failures",
+  });
 
-    assert.equal(res.pushed, true);
-    assert.equal(res.headSha, newSha);
-    const gqlReq = mock.requests.find((r) => r.url === "/graphql");
-    assert.ok(gqlReq);
-    assert.equal(gqlReq.body.variables.input.branch.repositoryNameWithOwner, "o/r");
-    assert.equal(gqlReq.body.variables.input.expectedHeadOid, headSha);
-    assert.deepEqual(gqlReq.body.variables.input.additions, undefined);
-    assert.deepEqual(gqlReq.body.variables.input.fileChanges.additions, [
-      {
-        path: "src/keep.mjs",
-        contents: Buffer.from("export const a = 2;\n").toString("base64"),
-      },
-    ]);
-    assert.deepEqual(gqlReq.body.variables.input.fileChanges.deletions, [
-      { path: "src/remove.mjs" },
-    ]);
-  } finally {
-    await mock.close();
-  }
+  assert.equal(res.pushed, true);
+  assert.equal(res.headSha, newSha);
+  const gqlReq = mock.requests.find((r) => r.url === "/graphql");
+  assert.ok(gqlReq);
+  assert.equal(gqlReq.body.variables.input.branch.repositoryNameWithOwner, "o/r");
+  assert.equal(gqlReq.body.variables.input.expectedHeadOid, headSha);
+  assert.deepEqual(gqlReq.body.variables.input.additions, undefined);
+  assert.deepEqual(gqlReq.body.variables.input.fileChanges.additions, [
+    {
+      path: "src/keep.mjs",
+      contents: Buffer.from("export const a = 2;\n").toString("base64"),
+    },
+  ]);
+  assert.deepEqual(gqlReq.body.variables.input.fileChanges.deletions, [{ path: "src/remove.mjs" }]);
 });
 
-test("createVerifiedCommit exits pushed=false without clobbering when remote PR head moved", async () => {
+test("createVerifiedCommit exits pushed=false without clobbering when remote PR head moved", async (t) => {
   const { dir, headSha, stageAll } = createGitRepo({
     "src/app.mjs": "export const x = 1;\n",
   });
   const movedSha = "c".repeat(40);
-  const mock = await startMockGitHub((method, url) => {
+  const mock = await startMockGitHub(t, (method, url) => {
     if (method === "GET" && url === "/repos/o/r/git/ref/heads/feat/pr") {
       return { status: 200, body: { object: { sha: movedSha } } };
     }
     return { status: 500, body: { message: "unexpected call" } };
   });
 
-  try {
-    fs.writeFileSync(path.join(dir, "src/app.mjs"), "export const x = 2;\n");
-    stageAll();
+  fs.writeFileSync(path.join(dir, "src/app.mjs"), "export const x = 2;\n");
+  stageAll();
 
-    const res = await commitTo(mock, dir, {
-      branch: "feat/pr",
-      expectedHeadOid: headSha,
-      headline: "fix(unblock): remediate PR #10 failures",
-    });
+  const res = await commitTo(mock, dir, {
+    branch: "feat/pr",
+    expectedHeadOid: headSha,
+    headline: "fix(unblock): remediate PR #10 failures",
+  });
 
-    assert.equal(res.pushed, false);
-    assert.equal(res.headSha, movedSha);
-    assert.equal(
-      mock.requests.some((r) => r.url === "/graphql"),
-      false,
-    );
-  } finally {
-    await mock.close();
-  }
+  assert.equal(res.pushed, false);
+  assert.equal(res.headSha, movedSha);
+  assert.equal(
+    mock.requests.some((r) => r.url === "/graphql"),
+    false,
+  );
 });
 
-test("createVerifiedCommit creates missing branch at baseSha and retries optimistic mismatch for dossier", async () => {
+test("createVerifiedCommit creates missing branch at baseSha and retries optimistic mismatch for dossier", async (t) => {
   const { dir, headSha } = createGitRepo({
     "README.md": "# demo\n",
   });
@@ -219,7 +206,7 @@ test("createVerifiedCommit creates missing branch at baseSha and retries optimis
   const finalSha = "e".repeat(40);
   let gqlCount = 0;
 
-  const mock = await startMockGitHub((method, url, body) => {
+  const mock = await startMockGitHub(t, (method, url, body) => {
     if (method === "GET" && url === "/repos/o/r/git/ref/heads/dossier/issue-5") {
       if (!refExists) return { status: 404, body: { message: "Not Found" } };
       return { status: 200, body: { object: { sha: currentRemote } } };
@@ -258,58 +245,51 @@ test("createVerifiedCommit creates missing branch at baseSha and retries optimis
     return { status: 404, body: { message: "not found" } };
   });
 
-  try {
-    const res = await commitTo(mock, dir, {
-      branch: "dossier/issue-5",
-      baseSha: headSha,
-      createBranch: true,
-      maxAttempts: 3,
-      stageDir,
-      stageSubdir: "dossier",
-      headline: "docs(dossier): update issue #5 dossier",
-    });
+  const res = await commitTo(mock, dir, {
+    branch: "dossier/issue-5",
+    baseSha: headSha,
+    createBranch: true,
+    maxAttempts: 3,
+    stageDir,
+    stageSubdir: "dossier",
+    headline: "docs(dossier): update issue #5 dossier",
+  });
 
-    assert.equal(res.pushed, true);
-    assert.equal(res.headSha, finalSha);
-    assert.equal(gqlCount, 2);
-  } finally {
-    await mock.close();
-  }
+  assert.equal(res.pushed, true);
+  assert.equal(res.headSha, finalSha);
+  assert.equal(gqlCount, 2);
 });
 
-test("createVerifiedCommit rejects restricted paths without calling GitHub API", async () => {
+test("createVerifiedCommit rejects restricted paths without calling GitHub API", async (t) => {
   const { dir, headSha, stageAll } = createGitRepo({
     "automation.json": "{}\n",
   });
-  const mock = await startMockGitHub(() => ({
+  const mock = await startMockGitHub(t, () => ({
     status: 500,
     body: { message: "should never be called" },
   }));
 
-  try {
-    fs.writeFileSync(path.join(dir, "automation.json"), '{"bad":true}\n');
-    stageAll();
+  fs.writeFileSync(path.join(dir, "automation.json"), '{"bad":true}\n');
+  stageAll();
 
-    const res = await commitTo(mock, dir, {
-      branch: "feat/pr",
-      expectedHeadOid: headSha,
-      headline: "fix(unblock): blocked",
-    });
+  const res = await commitTo(mock, dir, {
+    branch: "feat/pr",
+    expectedHeadOid: headSha,
+    headline: "fix(unblock): blocked",
+  });
 
-    assert.equal(res.pushed, false);
-    assert.match(res.rejectedReason, /restricted/u);
-    assert.equal(mock.requests.length, 0);
-  } finally {
-    await mock.close();
-  }
+  assert.equal(res.pushed, false);
+  assert.match(res.rejectedReason, /restricted/u);
+  assert.equal(mock.requests.length, 0);
 });
 
-test("createVerifiedCommit preserves 100755 executable mode via verified REST Git Data API omitting author/committer", async () => {
+test("createVerifiedCommit preserves 100755 executable mode via verified REST Git Data API omitting author/committer", async (t) => {
   const { dir, headSha, stageAll } = createGitRepo({
     "README.md": "# demo\n",
   });
   const newSha = "f".repeat(40);
   const mock = await startMockGitHub(
+    t,
     gitDataHandler(headSha, {
       "GET /repos/o/r/git/ref/heads/automation/issue-9": {
         status: 404,
@@ -327,41 +307,38 @@ test("createVerifiedCommit preserves 100755 executable mode via verified REST Gi
     }),
   );
 
-  try {
-    fs.mkdirSync(path.join(dir, "scripts"), { recursive: true });
-    fs.writeFileSync(path.join(dir, "scripts/new.sh"), "#!/usr/bin/env bash\necho ok\n", {
-      mode: 0o755,
-    });
-    stageAll();
+  fs.mkdirSync(path.join(dir, "scripts"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "scripts/new.sh"), "#!/usr/bin/env bash\necho ok\n", {
+    mode: 0o755,
+  });
+  stageAll();
 
-    const res = await commitTo(mock, dir, {
-      branch: "automation/issue-9",
-      baseSha: headSha,
-      createBranch: true,
-      headline: "feat(automation): resolve issue #9",
-    });
+  const res = await commitTo(mock, dir, {
+    branch: "automation/issue-9",
+    baseSha: headSha,
+    createBranch: true,
+    headline: "feat(automation): resolve issue #9",
+  });
 
-    assert.equal(res.pushed, true);
-    assert.equal(res.headSha, newSha);
-    const treeReq = mock.requests.find((r) => r.url === "/repos/o/r/git/trees");
-    assert.equal(treeReq.body.tree[0].mode, "100755");
-    const commitReq = mock.requests.find(
-      (r) => r.method === "POST" && r.url === "/repos/o/r/git/commits",
-    );
-    assert.equal("author" in commitReq.body, false);
-    assert.equal("committer" in commitReq.body, false);
-  } finally {
-    await mock.close();
-  }
+  assert.equal(res.pushed, true);
+  assert.equal(res.headSha, newSha);
+  const treeReq = mock.requests.find((r) => r.url === "/repos/o/r/git/trees");
+  assert.equal(treeReq.body.tree[0].mode, "100755");
+  const commitReq = mock.requests.find(
+    (r) => r.method === "POST" && r.url === "/repos/o/r/git/commits",
+  );
+  assert.equal("author" in commitReq.body, false);
+  assert.equal("committer" in commitReq.body, false);
 });
 
-test("createVerifiedCommit with resetToBase builds verified replacement commit before one atomic ref PATCH", async () => {
+test("createVerifiedCommit with resetToBase builds verified replacement commit before one atomic ref PATCH", async (t) => {
   const { dir, headSha, stageAll } = createGitRepo({
     "src/app.mjs": "export const v = 1;\n",
   });
   const oldBranchSha = "9".repeat(40);
   const newSha = "a".repeat(40);
   const mock = await startMockGitHub(
+    t,
     gitDataHandler(headSha, {
       "GET /repos/o/r/git/ref/heads/automation/issue-42": {
         status: 200,
@@ -375,43 +352,40 @@ test("createVerifiedCommit with resetToBase builds verified replacement commit b
     }),
   );
 
-  try {
-    fs.writeFileSync(path.join(dir, "src/app.mjs"), "export const v = 2;\n");
-    stageAll();
+  fs.writeFileSync(path.join(dir, "src/app.mjs"), "export const v = 2;\n");
+  stageAll();
 
-    const res = await commitTo(mock, dir, {
-      branch: "automation/issue-42",
-      baseSha: headSha,
-      createBranch: true,
-      resetToBase: true,
-      headline: "feat(automation): resolve issue #42",
-    });
+  const res = await commitTo(mock, dir, {
+    branch: "automation/issue-42",
+    baseSha: headSha,
+    createBranch: true,
+    resetToBase: true,
+    headline: "feat(automation): resolve issue #42",
+  });
 
-    assert.equal(res.pushed, true);
-    assert.equal(res.headSha, newSha);
-    const patches = mock.requests.filter((r) => r.method === "PATCH");
-    assert.equal(patches.length, 1);
-    assert.deepEqual(patches[0].body, { sha: newSha, force: true });
-    const commitIdx = mock.requests.findIndex(
-      (r) => r.method === "POST" && r.url === "/repos/o/r/git/commits",
-    );
-    const patchIdx = mock.requests.findIndex((r) => r.method === "PATCH");
-    assert.ok(commitIdx > 0 && patchIdx > commitIdx);
-    const commitReq = mock.requests[commitIdx];
-    assert.deepEqual(commitReq.body.parents, [headSha]);
-    assert.equal("author" in commitReq.body, false);
-    assert.equal("committer" in commitReq.body, false);
-  } finally {
-    await mock.close();
-  }
+  assert.equal(res.pushed, true);
+  assert.equal(res.headSha, newSha);
+  const patches = mock.requests.filter((r) => r.method === "PATCH");
+  assert.equal(patches.length, 1);
+  assert.deepEqual(patches[0].body, { sha: newSha, force: true });
+  const commitIdx = mock.requests.findIndex(
+    (r) => r.method === "POST" && r.url === "/repos/o/r/git/commits",
+  );
+  const patchIdx = mock.requests.findIndex((r) => r.method === "PATCH");
+  assert.ok(commitIdx > 0 && patchIdx > commitIdx);
+  const commitReq = mock.requests[commitIdx];
+  assert.deepEqual(commitReq.body.parents, [headSha]);
+  assert.equal("author" in commitReq.body, false);
+  assert.equal("committer" in commitReq.body, false);
 });
 
-test("createVerifiedCommit with resetToBase never mutates live branch ref when commit creation fails", async () => {
+test("createVerifiedCommit with resetToBase never mutates live branch ref when commit creation fails", async (t) => {
   const { dir, headSha, stageAll } = createGitRepo({
     "src/app.mjs": "export const v = 1;\n",
   });
   const oldBranchSha = "8".repeat(40);
   const mock = await startMockGitHub(
+    t,
     gitDataHandler(headSha, {
       "GET /repos/o/r/git/ref/heads/automation/issue-43": {
         status: 200,
@@ -424,38 +398,34 @@ test("createVerifiedCommit with resetToBase never mutates live branch ref when c
     }),
   );
 
-  try {
-    fs.writeFileSync(path.join(dir, "src/app.mjs"), "export const v = 2;\n");
-    stageAll();
+  fs.writeFileSync(path.join(dir, "src/app.mjs"), "export const v = 2;\n");
+  stageAll();
 
-    await assert.rejects(
-      () =>
-        commitTo(mock, dir, {
-          branch: "automation/issue-43",
-          baseSha: headSha,
-          createBranch: true,
-          resetToBase: true,
-          headline: "feat(automation): resolve issue #43",
-        }),
-      /Failed to create commit/u,
-    );
+  await assert.rejects(
+    () =>
+      commitTo(mock, dir, {
+        branch: "automation/issue-43",
+        baseSha: headSha,
+        createBranch: true,
+        resetToBase: true,
+        headline: "feat(automation): resolve issue #43",
+      }),
+    /Failed to create commit/u,
+  );
 
-    assert.equal(
-      mock.requests.some((r) => r.method === "PATCH"),
-      false,
-    );
-  } finally {
-    await mock.close();
-  }
+  assert.equal(
+    mock.requests.some((r) => r.method === "PATCH"),
+    false,
+  );
 });
 
-test("createVerifiedCommit with createBranch checks expectedHeadOid only when it resets the branch", async () => {
+test("createVerifiedCommit with createBranch checks expectedHeadOid only when it resets the branch", async (t) => {
   const { dir, headSha, stageAll } = createGitRepo({
     "src/app.mjs": "export const v = 1;\n",
   });
   const remoteSha = "7".repeat(40);
   const newSha = "a".repeat(40);
-  const mock = await startMockGitHub((method) =>
+  const mock = await startMockGitHub(t, (method) =>
     method === "GET"
       ? { status: 200, body: { object: { sha: remoteSha } } }
       : {
@@ -466,103 +436,95 @@ test("createVerifiedCommit with createBranch checks expectedHeadOid only when it
         },
   );
 
-  try {
-    fs.writeFileSync(path.join(dir, "src/app.mjs"), "export const v = 2;\n");
-    stageAll();
-    const commit = (resetToBase) =>
-      commitTo(mock, dir, {
-        branch: "automation/issue-44",
-        baseSha: headSha,
-        createBranch: true,
-        resetToBase,
-        expectedHeadOid: headSha,
-        headline: "feat(automation): resolve issue #44",
-      });
+  fs.writeFileSync(path.join(dir, "src/app.mjs"), "export const v = 2;\n");
+  stageAll();
+  const commit = (resetToBase) =>
+    commitTo(mock, dir, {
+      branch: "automation/issue-44",
+      baseSha: headSha,
+      createBranch: true,
+      resetToBase,
+      expectedHeadOid: headSha,
+      headline: "feat(automation): resolve issue #44",
+    });
 
-    const reset = await commit(true);
-    assert.equal(reset.pushed, false);
-    assert.equal(reset.headSha, remoteSha);
-    assert.equal(mock.requests.length, 1);
+  const reset = await commit(true);
+  assert.equal(reset.pushed, false);
+  assert.equal(reset.headSha, remoteSha);
+  assert.equal(mock.requests.length, 1);
 
-    const appended = await commit(false);
-    assert.equal(appended.pushed, true);
-    assert.equal(appended.headSha, newSha);
-    assert.equal(mock.requests.at(-1).body.variables.input.expectedHeadOid, remoteSha);
-  } finally {
-    await mock.close();
-  }
+  const appended = await commit(false);
+  assert.equal(appended.pushed, true);
+  assert.equal(appended.headSha, newSha);
+  assert.equal(mock.requests.at(-1).body.variables.input.expectedHeadOid, remoteSha);
 });
 
-test("createVerifiedCommit returns explicit rejectedReason when structured output has verification_passed=false or patch fails check", async () => {
+test("createVerifiedCommit returns explicit rejectedReason when structured output has verification_passed=false or patch fails check", async (t) => {
   const { dir, headSha } = createGitRepo({
     "docs/guide.md": "# Guide\n",
   });
-  const mock = await startMockGitHub(() => ({
+  const mock = await startMockGitHub(t, () => ({
     status: 500,
     body: { message: "must not call GitHub API when staging rejects" },
   }));
 
-  try {
-    const structuredPath = path.join(dir, "structured.json");
-    const patchPath = path.join(dir, "fix.patch");
-    fs.writeFileSync(
-      structuredPath,
-      JSON.stringify({
-        status: "fixed",
-        verification_passed: false,
-        escalation_reason: "sandbox blocked registry",
-      }),
-      "utf8",
-    );
-    fs.writeFileSync(
-      patchPath,
-      "diff --git a/docs/guide.md b/docs/guide.md\n--- a/docs/guide.md\n+++ b/docs/guide.md\n@@ -1 +1 @@\n-# Guide\n+# Updated Guide\n",
-      "utf8",
-    );
+  const structuredPath = path.join(dir, "structured.json");
+  const patchPath = path.join(dir, "fix.patch");
+  fs.writeFileSync(
+    structuredPath,
+    JSON.stringify({
+      status: "fixed",
+      verification_passed: false,
+      escalation_reason: "sandbox blocked registry",
+    }),
+    "utf8",
+  );
+  fs.writeFileSync(
+    patchPath,
+    "diff --git a/docs/guide.md b/docs/guide.md\n--- a/docs/guide.md\n+++ b/docs/guide.md\n@@ -1 +1 @@\n-# Guide\n+# Updated Guide\n",
+    "utf8",
+  );
 
-    const attempt = (overrides) =>
-      commitTo(mock, dir, {
-        branch: "feat/unblock",
-        expectedHeadOid: headSha,
-        headline: "fix(unblock): test",
-        structuredOutputFile: structuredPath,
-        patchFile: patchPath,
-        ...overrides,
-      });
-
-    const unverifiedRes = await attempt();
-    assert.equal(unverifiedRes.pushed, false);
-    assert.match(unverifiedRes.rejectedReason, /verification_passed=false/u);
-    assert.equal(mock.requests.length, 0);
-
-    const missingStructuredRes = await attempt({
-      structuredOutputFile: path.join(dir, "does-not-exist.json"),
+  const attempt = (overrides) =>
+    commitTo(mock, dir, {
+      branch: "feat/unblock",
+      expectedHeadOid: headSha,
+      headline: "fix(unblock): test",
+      structuredOutputFile: structuredPath,
+      patchFile: patchPath,
+      ...overrides,
     });
-    assert.equal(missingStructuredRes.pushed, false);
-    assert.match(missingStructuredRes.rejectedReason, /missing structured output file/u);
 
-    fs.writeFileSync(
-      structuredPath,
-      JSON.stringify({ status: "fixed", verification_passed: true }),
-      "utf8",
-    );
-    fs.writeFileSync(patchPath, "not a valid git patch\n", "utf8");
-    const badSummaryRes = await attempt();
-    assert.equal(badSummaryRes.pushed, false);
-    assert.match(badSummaryRes.rejectedReason, /patch failed git apply --summary/u);
+  const unverifiedRes = await attempt();
+  assert.equal(unverifiedRes.pushed, false);
+  assert.match(unverifiedRes.rejectedReason, /verification_passed=false/u);
+  assert.equal(mock.requests.length, 0);
 
-    fs.writeFileSync(
-      patchPath,
-      "diff --git a/docs/guide.md b/docs/guide.md\n--- a/docs/guide.md\n+++ b/docs/guide.md\n@@ -1 +1 @@\n-# Other\n+# Updated Guide\n",
-      "utf8",
-    );
-    const badCheckRes = await attempt();
-    assert.equal(badCheckRes.pushed, false);
-    assert.match(badCheckRes.rejectedReason, /patch failed git apply --check/u);
-    assert.equal(mock.requests.length, 0);
-  } finally {
-    await mock.close();
-  }
+  const missingStructuredRes = await attempt({
+    structuredOutputFile: path.join(dir, "does-not-exist.json"),
+  });
+  assert.equal(missingStructuredRes.pushed, false);
+  assert.match(missingStructuredRes.rejectedReason, /missing structured output file/u);
+
+  fs.writeFileSync(
+    structuredPath,
+    JSON.stringify({ status: "fixed", verification_passed: true }),
+    "utf8",
+  );
+  fs.writeFileSync(patchPath, "not a valid git patch\n", "utf8");
+  const badSummaryRes = await attempt();
+  assert.equal(badSummaryRes.pushed, false);
+  assert.match(badSummaryRes.rejectedReason, /patch failed git apply --summary/u);
+
+  fs.writeFileSync(
+    patchPath,
+    "diff --git a/docs/guide.md b/docs/guide.md\n--- a/docs/guide.md\n+++ b/docs/guide.md\n@@ -1 +1 @@\n-# Other\n+# Updated Guide\n",
+    "utf8",
+  );
+  const badCheckRes = await attempt();
+  assert.equal(badCheckRes.pushed, false);
+  assert.match(badCheckRes.rejectedReason, /patch failed git apply --check/u);
+  assert.equal(mock.requests.length, 0);
 });
 
 test("formatCommitSummary renders domain status, branch, short SHA, and rejection reason", () => {
