@@ -669,12 +669,6 @@ function listPrCommits({ github, context, pullNumber }) {
   });
 }
 
-const POLICY_ONLY_INPUTS = Object.freeze({
-  publisherAllowlist: "",
-  packageAutoMerge: "true",
-  reviewOnly: "[]",
-});
-
 const callerInputs = (env) => ({
   publisherAllowlist: env.PUBLISHER_ALLOWLIST,
   packageAutoMerge: env.PACKAGE_AUTO_MERGE,
@@ -808,7 +802,6 @@ module.exports = {
   DEFAULT_PUBLISHER_ALLOWLIST,
   DEPENDABOT_ID,
   DEPENDABOT_REVIEW_TITLE,
-  POLICY_ONLY_INPUTS,
   REVIEW_WORKFLOW_FILE,
   PACKAGE_ECOSYSTEMS,
   AUTOMATION_CONFIG_PATH,

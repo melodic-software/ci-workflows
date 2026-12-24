@@ -10,7 +10,6 @@ const { describeApiFailure } = require(
 const { fileRefusal } = require("./changed-files.cjs");
 const {
   DEPENDABOT_ID,
-  POLICY_ONLY_INPUTS,
   listPrComments,
   readBasePolicy,
   readStandardsPolicy,
@@ -132,7 +131,11 @@ async function readPolicy({ github, repo, branch, readStandards, env }) {
   return {
     strategy,
     actorsFile: policy.actorsFile,
-    ...resolvePolicyInputs(POLICY_ONLY_INPUTS, policy.text, `${repo.owner}/${repo.repo}`),
+    ...resolvePolicyInputs(
+      { publisherAllowlist: "", packageAutoMerge: "true", reviewOnly: "[]" },
+      policy.text,
+      `${repo.owner}/${repo.repo}`,
+    ),
   };
 }
 

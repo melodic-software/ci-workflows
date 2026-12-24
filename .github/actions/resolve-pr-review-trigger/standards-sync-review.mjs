@@ -1,8 +1,7 @@
 import process from "node:process";
 
-import { readAll } from "./read-all-pages.mjs";
-
 const EXEMPTIONS_PATH = ".github/standards-sync-review-exempt.json";
+const FILES_PER_PAGE = 100;
 const SHA_RE = /^[0-9a-f]{40}$/u;
 
 async function readExemptions({ request, repository, baseSha }) {
@@ -33,7 +32,16 @@ function parseExemptPaths(text) {
 }
 
 async function listChangedPaths({ request, repository, pullRequest }) {
-  const files = await readAll(request, `/repos/${repository}/pulls/${pullRequest.number}/files`);
+  const files = [];
+  let page = [];
+  do {
+    const pageNumber = files.length / FILES_PER_PAGE + 1;
+    const response = await request(
+      `/repos/${repository}/pulls/${pullRequest.number}/files?per_page=${FILES_PER_PAGE}&page=${pageNumber}`,
+    );
+    page = await response.json();
+    files.push(...page);
+  } while (page.length === FILES_PER_PAGE);
   if (files.length < pullRequest.changed_files) {
     throw new Error(`GitHub listed ${files.length} of ${pullRequest.changed_files} files`);
   }
