@@ -1,13 +1,11 @@
-import process from "node:process";
-
 import { createRateLimitLatch } from "./rate-guard.mjs";
 import {
   ATTEMPT_TIMEOUT_MS,
   conditionalReads,
   errorLabel,
   isFault,
+  printLine,
   RESEND_ONCE,
-  readStore,
   retryServerErrors,
 } from "./retry-fetch.mjs";
 
@@ -33,9 +31,7 @@ async function responseDetail(response) {
     ...["remaining", "reset", "resource"].map(
       (key) => `x-ratelimit-${key}=${header(`x-ratelimit-${key}`) ?? "none"}`,
     ),
-    ...(header("retry-after") === null
-      ? []
-      : [`retry-after=${header("retry-after")}`]),
+    ...(header("retry-after") === null ? [] : [`retry-after=${header("retry-after")}`]),
     `body=${JSON.stringify(text.slice(0, 200))}`,
   ];
   return fields.join(" ").replaceAll("%", "%25");
@@ -72,7 +68,6 @@ export function createGitHub({
   now,
   attemptTimeoutMs,
   latch = createRateLimitLatch({ hold: true }),
-  store = readStore(process.env.GITHUB_READ_STORE ?? ""),
 }) {
   const send = conditionalReads(
     retryServerErrors(fetchImpl, {
@@ -84,7 +79,6 @@ export function createGitHub({
       latch,
       resendLimited: true,
     }),
-    store,
   );
   return async function github(
     method,
@@ -120,15 +114,8 @@ export function createGitHub({
     }
     if (text === "") return null;
     const json = JSON.parse(text);
-    if (
-      !keepGraphQLErrors &&
-      Array.isArray(json?.errors) &&
-      json.errors.length > 0
-    ) {
-      throw new GitHubError(
-        response.status,
-        `${method} ${apiPath} (GraphQL errors)`,
-      );
+    if (!keepGraphQLErrors && Array.isArray(json?.errors) && json.errors.length > 0) {
+      throw new GitHubError(response.status, `${method} ${apiPath} (GraphQL errors)`);
     }
     const link = response.headers.get("link");
     if (link && json !== null && typeof json === "object") {
@@ -166,17 +153,13 @@ function commitPullsFromGraphQL(data) {
     !Array.isArray(list?.nodes) ||
     list.pageInfo?.hasNextPage !== false ||
     list.nodes.some(
-      (node) =>
-        !Array.isArray(node?.labels?.nodes) ||
-        node.labels.pageInfo?.hasNextPage !== false,
+      (node) => !Array.isArray(node?.labels?.nodes) || node.labels.pageInfo?.hasNextPage !== false,
     )
   ) {
     const pastPage =
       list?.pageInfo?.hasNextPage === true ||
       (Array.isArray(list?.nodes) &&
-        list.nodes.some(
-          (node) => node?.labels?.pageInfo?.hasNextPage === true,
-        ));
+        list.nodes.some((node) => node?.labels?.pageInfo?.hasNextPage === true));
     throw Object.assign(
       new Error("the commit's pull requests could not be read through GraphQL"),
       pastPage ? {} : { incomplete: true },
@@ -190,10 +173,7 @@ function commitPullsFromGraphQL(data) {
     user: node.author
       ? {
           id: node.author.databaseId ?? null,
-          login:
-            node.author.__typename === "Bot"
-              ? `${node.author.login}[bot]`
-              : node.author.login,
+          login: node.author.__typename === "Bot" ? `${node.author.login}[bot]` : node.author.login,
           type: node.author.__typename,
         }
       : null,
@@ -201,9 +181,7 @@ function commitPullsFromGraphQL(data) {
     head: {
       sha: node.headRefOid,
       ref: node.headRefName,
-      repo: node.headRepository
-        ? { full_name: node.headRepository.nameWithOwner }
-        : null,
+      repo: node.headRepository ? { full_name: node.headRepository.nameWithOwner } : null,
     },
     base: { ref: node.baseRefName, sha: node.baseRefOid },
   }));
@@ -214,7 +192,7 @@ export async function commitPulls({
   sha,
   readRest,
   readGraphQL,
-  log = (line) => console.log(line),
+  log = printLine,
   timeoutMs = ATTEMPT_TIMEOUT_MS,
 }) {
   try {
@@ -238,5 +216,4 @@ export async function commitPulls({
 }
 
 export const graphQLReader = (github) => async (query, variables, signal) =>
-  (await github("POST", "/graphql", { query, variables }, {}, { signal }))
-    ?.data;
+  (await github("POST", "/graphql", { query, variables }, {}, { signal }))?.data;

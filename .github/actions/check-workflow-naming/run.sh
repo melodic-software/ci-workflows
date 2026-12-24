@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
+# shellcheck source=../_shared/workflow-command.sh
+source "${BASH_SOURCE[0]%/*}/../_shared/workflow-command.sh"
+
 : "${MODE:?MODE is required}"
 : "${ROOT:?ROOT is required}"
 : "${STANDARDS_ROOT:?STANDARDS_ROOT is required}"
@@ -49,12 +52,7 @@ if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
     echo '```'
   } >>"$GITHUB_STEP_SUMMARY"
 fi
-# A job id can hold a line break, so the report is printed with workflow commands off:
-# https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#stopping-and-starting-workflow-commands
-resume_token="$(node -p 'crypto.randomUUID()')"
-echo "::stop-commands::$resume_token"
-cat "$report"
-echo "::$resume_token::"
+print_without_commands "$report"
 
 if ((status == 1)); then
   echo "::error::naming-lint found blocking naming findings in $ROOT; see the log or step summary. Fix: rename per melodic-software/standards components/github-actions-conventions. Not a fix: advisory mode, or a new vocabulary word where an existing one fits."
