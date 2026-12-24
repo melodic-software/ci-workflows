@@ -53,7 +53,6 @@ tools:
 
   editorconfig-checker:
     class: third-party
-    group: editorconfig-checker
     line: major
     file: .github/actions/editorconfig-checker/action.yml
     version: .inputs.version.default
@@ -72,7 +71,6 @@ tools:
 
   gitleaks:
     class: third-party
-    group: gitleaks
     line: major
     file: .github/actions/gitleaks/action.yml
     version: .inputs.version.default
@@ -127,7 +125,6 @@ tools:
 
   shfmt:
     class: third-party
-    group: shfmt
     line: minor
     file: .github/actions/shfmt/action.yml
     version: .inputs.version.default
@@ -146,7 +143,6 @@ tools:
 
   typos:
     class: third-party
-    group: typos
     line: major
     file: .github/actions/typos/action.yml
     version: .inputs.version.default
@@ -163,7 +159,6 @@ tools:
 
   golangci-lint:
     class: third-party
-    group: golangci-lint
     line: major
     file: .github/actions/install-golangci-lint/action.yml
     version: .inputs.version.default
@@ -220,7 +215,6 @@ tools:
 
   yq:
     class: third-party
-    group: yq
     line: major
     file: .github/actions/bump-versions/install-tools.sh
     version: {regex: '^yq_version=v([0-9.]+)$'}
@@ -243,7 +237,6 @@ tools:
 
   pyright:
     class: third-party
-    group: pyright
     line: major
     file: .github/actions/pyright/action.yml
     version: .inputs.version.default
@@ -251,7 +244,6 @@ tools:
 
   check-jsonschema:
     class: third-party
-    group: check-jsonschema
     line: major
     file: .github/actions/check-jsonschema/action.yml
     version: .inputs.version.default
@@ -259,7 +251,6 @@ tools:
 
   ruff:
     class: third-party
-    group: ruff
     line: any-minor
     file: .github/actions/ruff/action.yml
     version: .inputs.version.default
@@ -267,7 +258,6 @@ tools:
 
   psscriptanalyzer:
     class: third-party
-    group: psscriptanalyzer
     line: major
     file: .github/actions/psscriptanalyzer/action.yml
     version: .inputs["analyzer-version"].default
