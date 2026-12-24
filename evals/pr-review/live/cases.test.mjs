@@ -25,9 +25,7 @@ const PRIVATE_TEXT = [
 
 const PLANTED = path.join(CASES_DIR, "planted.json");
 const byLane = new Map(LANES.map((lane) => [lane, readLaneCases(lane)]));
-const allCases = [...byLane].flatMap(([lane, cases]) =>
-  cases.map((item) => ({ lane, item })),
-);
+const allCases = [...byLane].flatMap(([lane, cases]) => cases.map((item) => ({ lane, item })));
 
 test("the case files hold the 116 labeled pull requests of their own lane and label", () => {
   assert.equal(allCases.length, 116);
@@ -36,14 +34,24 @@ test("the case files hold the 116 labeled pull requests of their own lane and la
       const { lane: ownLane, label, cases } = JSON.parse(fs.readFileSync(file, "utf8"));
       assert.equal(ownLane, lane, file);
       assert.equal(path.basename(file), `${label}s.json`);
-      assert.deepEqual(cases.filter((item) => item.label !== label), [], file);
+      assert.deepEqual(
+        cases.filter((item) => item.label !== label),
+        [],
+        file,
+      );
     }
   }
 });
 
 test("case ids are unique and name their pull request", () => {
-  const ids = [...allCases.map(({ item }) => item.id), ...readCaseFile(PLANTED).map(({ id }) => id)];
-  assert.deepEqual(ids.filter((id, index) => ids.indexOf(id) !== index), []);
+  const ids = [
+    ...allCases.map(({ item }) => item.id),
+    ...readCaseFile(PLANTED).map(({ id }) => id),
+  ];
+  assert.deepEqual(
+    ids.filter((id, index) => ids.indexOf(id) !== index),
+    [],
+  );
   for (const { item } of allCases) assert.equal(item.id, `${item.repo}-${item.pr}`);
 });
 
@@ -53,14 +61,21 @@ test("commits and text hashes are pinned in full", () => {
       assert.match(item[key], /^[0-9a-f]{40}$/u, `${item.id} ${key}`);
     }
     assert.notEqual(item.headSha, item.baseSha, item.id);
-    const hashes = [item.titleSha256, item.bodySha256, ...item.linkedIssues.map((i) => i.bodySha256)];
+    const hashes = [
+      item.titleSha256,
+      item.bodySha256,
+      ...item.linkedIssues.map((i) => i.bodySha256),
+    ];
     for (const hash of hashes) assert.match(hash, /^[0-9a-f]{64}$/u, item.id);
   }
 });
 
 test("cases come only from public repositories", () => {
   const others = allCases.filter(({ item }) => !PUBLIC_REPOSITORIES.has(item.repo));
-  assert.deepEqual(others.map(({ item }) => item.id), []);
+  assert.deepEqual(
+    others.map(({ item }) => item.id),
+    [],
+  );
 });
 
 test("a positive case locates its defect and a negative case says why it is clean", () => {

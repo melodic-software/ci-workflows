@@ -5,26 +5,22 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
+import { BUNDLED_ROOT } from "#actions/run-automation-core/commands/shared.ts";
 import {
   abortableSleep,
   readJsonlRecords,
   sha256Hex,
   writeStepSummary,
 } from "#automation-core/runtime";
-import { BUNDLED_ROOT } from "#actions/run-automation-core/commands/shared.ts";
 import workflowCommands from "#scripts/workflow-commands";
+
 import { CASES_DIR, readCaseFile, readLaneCases } from "./cases.mjs";
 import { GRADERS } from "./grade.mjs";
 import { invokeAdapter } from "./invoke.mjs";
 import { JUDGE_PROMPT, JUDGE_SCHEMA, judgeSettings } from "./judge.mjs";
 import { LANES, laneSettings } from "./lanes.mjs";
 import { measureRuns } from "./measure.mjs";
-import {
-  compareToBaseline,
-  decideVerdict,
-  renderMarkdown,
-  summarize,
-} from "./summary.mjs";
+import { compareToBaseline, decideVerdict, renderMarkdown, summarize } from "./summary.mjs";
 
 const FAILING_VERDICTS = new Set(["regression", "harness-error"]);
 
@@ -39,8 +35,7 @@ function selectCases({ lane, cases, split, planted }, dir) {
   }
   const selected = all.filter(
     (item) =>
-      (cases.length === 0 || cases.includes(item.id)) &&
-      (split === "all" || item.split === split),
+      (cases.length === 0 || cases.includes(item.id)) && (split === "all" || item.split === split),
   );
   if (selected.length === 0) throw new Error("No case matches the selection");
   if (!planted) return selected;
@@ -58,10 +53,7 @@ function readCliVersion() {
 }
 
 function describeRun({ lane, mode, grader, reps }, cliVersion) {
-  const { promptPath, schemaPath, ...settings } = laneSettings(
-    lane,
-    "ci-workflows",
-  );
+  const { promptPath, schemaPath, ...settings } = laneSettings(lane, "ci-workflows");
   const revParse = ["-C", BUNDLED_ROOT, "rev-parse", "HEAD"];
   return {
     lane,
@@ -92,9 +84,7 @@ const runId = ({ key, repeat }) => `${key} ${repeat}`;
 async function finishedRows(outDir, runs) {
   const wanted = new Set(runs.map(runId));
   const saved = await readJsonlRecords(path.join(outDir, "results.jsonl"));
-  return saved.filter(
-    (row) => row.status === "scored" && wanted.has(runId(row)),
-  );
+  return saved.filter((row) => row.status === "scored" && wanted.has(runId(row)));
 }
 
 function isCompleteMessage(line) {
@@ -114,15 +104,9 @@ function saveTranscriptsOneMessagePerLine(outDir) {
     .sort()
     .flatMap((name) => [
       JSON.stringify({ type: "eval-call", call: path.dirname(name) }),
-      ...fs
-        .readFileSync(path.join(traces, name), "utf8")
-        .split("\n")
-        .filter(isCompleteMessage),
+      ...fs.readFileSync(path.join(traces, name), "utf8").split("\n").filter(isCompleteMessage),
     ]);
-  fs.writeFileSync(
-    path.join(outDir, "transcripts.json"),
-    `[\n${messages.join(",\n")}\n]\n`,
-  );
+  fs.writeFileSync(path.join(outDir, "transcripts.json"), `[\n${messages.join(",\n")}\n]\n`);
 }
 
 export async function runEval(options, overrides = {}) {
@@ -164,10 +148,7 @@ export async function runEval(options, overrides = {}) {
   }
   summary.verdict = decideVerdict(summary);
   const markdown = renderMarkdown(summary);
-  fs.writeFileSync(
-    path.join(outDir, "summary.json"),
-    `${JSON.stringify(summary, null, 2)}\n`,
-  );
+  fs.writeFileSync(path.join(outDir, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
   fs.writeFileSync(path.join(outDir, "summary.md"), markdown);
   await writeStepSummary(markdown, deps.env.GITHUB_STEP_SUMMARY);
   return summary;
@@ -175,9 +156,7 @@ export async function runEval(options, overrides = {}) {
 
 function oneOf(name, value, allowed) {
   if (allowed.includes(value)) return value;
-  throw new Error(
-    `--${name} must be one of ${allowed.join(", ")}; got "${value}"`,
-  );
+  throw new Error(`--${name} must be one of ${allowed.join(", ")}; got "${value}"`);
 }
 
 function positiveInteger(name, value) {
@@ -210,7 +189,10 @@ export function parseCliArgs(args) {
     reps: positiveInteger("reps", values.reps),
     concurrency: positiveInteger("concurrency", values.concurrency),
     outDir: path.resolve(values["out-dir"]),
-    cases: values.cases.split(",").map((id) => id.trim()).filter(Boolean),
+    cases: values.cases
+      .split(",")
+      .map((id) => id.trim())
+      .filter(Boolean),
     split: oneOf("split", values.split, ["train", "held-out", "all"]),
     mode: oneOf("mode", values.mode, ["live", "oracle", "null", "error"]),
     grader: oneOf("grader", values.grader, GRADERS),
@@ -220,16 +202,16 @@ export function parseCliArgs(args) {
   };
 }
 
-export async function runCli(args, overrides) {
+const printLine = (text) => process.stdout.write(`${text}\n`);
+
+export async function runCli(args, { print = printLine, ...overrides } = {}) {
   const summary = await runEval(parseCliArgs(args), overrides);
-  console.log(renderMarkdown(summary));
+  print(renderMarkdown(summary));
   const { lane, verdict, casesPlanned, cases } = summary;
   const failed = FAILING_VERDICTS.has(verdict);
   if (failed || verdict === "not-measured") {
     const text = `Live review eval of ${lane}: ${verdict}, ${cases.length} of ${casesPlanned} cases measured`;
-    console.log(
-      `::${failed ? "error" : "warning"}::${workflowCommands.escapeData(text)}`,
-    );
+    print(`::${failed ? "error" : "warning"}::${workflowCommands.escapeData(text)}`);
   }
   return failed ? 1 : 0;
 }

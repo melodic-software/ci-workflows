@@ -58,13 +58,7 @@
       "additionalProperties": true,
       "properties": {
         "reason": {
-          "enum": [
-            "credit-stop",
-            "auth",
-            "no-key",
-            "limit-stop",
-            "api-keys-disabled"
-          ]
+          "enum": ["credit-stop", "auth", "no-key", "limit-stop", "api-keys-disabled"]
         }
       }
     },

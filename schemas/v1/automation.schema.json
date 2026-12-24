@@ -405,9 +405,7 @@
     },
     "harnessId": {
       "type": "string",
-      "enum": [
-        "claude-code"
-      ]
+      "enum": ["claude-code"]
     },
     "runnerLabel": {
       "type": "string",
@@ -440,9 +438,21 @@
       "additionalProperties": false,
       "properties": {
         "enabled": { "type": "boolean", "default": true },
-        "orgDefaultsPath": { "type": "string", "pattern": "\\S", "default": "standards/review/policy-defaults.md" },
-        "repoPolicyPath": { "type": "string", "pattern": "\\S", "default": "docs/review/policy.md" },
-        "fallbackThreatModelPath": { "type": "string", "pattern": "\\S", "default": "docs/review/owner-threat-model.md" },
+        "orgDefaultsPath": {
+          "type": "string",
+          "pattern": "\\S",
+          "default": "standards/review/policy-defaults.md"
+        },
+        "repoPolicyPath": {
+          "type": "string",
+          "pattern": "\\S",
+          "default": "docs/review/policy.md"
+        },
+        "fallbackThreatModelPath": {
+          "type": "string",
+          "pattern": "\\S",
+          "default": "docs/review/owner-threat-model.md"
+        },
         "nestedFilename": { "type": "string", "pattern": "\\S", "default": "REVIEW-POLICY.md" },
         "failClosedOnSelfEdit": { "type": "boolean", "default": true },
         "breakGlassLabels": {
@@ -913,13 +923,7 @@
           "minItems": 1,
           "uniqueItems": true,
           "items": {
-            "enum": [
-              "actions",
-              "csharp",
-              "go",
-              "javascript-typescript",
-              "python"
-            ]
+            "enum": ["actions", "csharp", "go", "javascript-typescript", "python"]
           }
         },
         "minRateLimitRemaining": {

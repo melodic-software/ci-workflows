@@ -1,7 +1,4 @@
-import {
-  evaluateSemanticClassifierGate,
-  validateSemanticClassifierOutput,
-} from "#automation-core";
+import { evaluateSemanticClassifierGate, validateSemanticClassifierOutput } from "#automation-core";
 import {
   normalizeReviewedPath,
   validatePartitionReviewOutput,
@@ -119,7 +116,6 @@ export function gradeRun({ lane, caseDef, partitions, judgeMatches = [] }) {
   if (!failed) return gradeReview({ lane, caseDef, partitions, judgeMatches });
   return {
     ...missForBothLabels(failed.failureClass, failed.partitionId),
-    ...(caseDef.label === "positive" &&
-      caseDef.verdictAgreed && { defectBlocked: sameScore(0) }),
+    ...(caseDef.label === "positive" && caseDef.verdictAgreed && { defectBlocked: sameScore(0) }),
   };
 }

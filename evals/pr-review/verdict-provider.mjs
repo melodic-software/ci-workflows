@@ -12,9 +12,7 @@ function normalizeRecordedEntry(entry, indexLabel) {
   }
   const caseId = String(entry.caseId ?? entry.id ?? "").trim();
   if (caseId === "") {
-    throw new Error(
-      `Recorded verdict entry ${indexLabel} must include caseId or id`,
-    );
+    throw new Error(`Recorded verdict entry ${indexLabel} must include caseId or id`);
   }
   const verdict = isRecord(entry.verdict) ? entry.verdict : entry;
   return [caseId, verdict];
@@ -28,47 +26,28 @@ function tryParseSingleJson(raw) {
   }
 }
 
-export function loadRecordedVerdictsFile(filePath) {
-  const raw = fs.readFileSync(filePath, "utf8").trim();
-  if (raw === "") {
-    return Object.freeze({});
-  }
-  if (raw.startsWith("{") || raw.startsWith("[")) {
-    const single = tryParseSingleJson(raw);
-    if (single.ok) {
-      if (Array.isArray(single.value)) {
-        const mapped = {};
-        for (let i = 0; i < single.value.length; i += 1) {
-          const [caseId, verdict] = normalizeRecordedEntry(
-            single.value[i],
-            `#${i + 1}`,
-          );
-          mapped[caseId] = verdict;
-        }
-        return Object.freeze(mapped);
-      }
-      if (isRecord(single.value)) {
-        return Object.freeze({ ...single.value });
-      }
-    }
-  }
-  const mapped = {};
-  const lines = raw.split(/\r?\n/u);
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i].trim();
-    if (line === "") continue;
-    const [caseId, verdict] = normalizeRecordedEntry(
-      JSON.parse(line),
-      `line ${i + 1}`,
-    );
-    mapped[caseId] = verdict;
-  }
-  return Object.freeze(mapped);
+function readJsonLines(raw) {
+  return raw
+    .split(/\r?\n/u)
+    .map((line, index) => ({ text: line.trim(), label: `line ${index + 1}` }))
+    .filter(({ text }) => text !== "")
+    .map(({ text, label }) => normalizeRecordedEntry(JSON.parse(text), label));
 }
 
-export function createDeterministicFixtureProvider({
-  expectedHeadSha = SYNTHETIC_HEAD_SHA,
-} = {}) {
+function readRecordedEntries(raw) {
+  const single = tryParseSingleJson(raw);
+  if (single.ok && Array.isArray(single.value)) {
+    return single.value.map((entry, index) => normalizeRecordedEntry(entry, `#${index + 1}`));
+  }
+  return single.ok && isRecord(single.value) ? Object.entries(single.value) : readJsonLines(raw);
+}
+
+export function loadRecordedVerdictsFile(filePath) {
+  const raw = fs.readFileSync(filePath, "utf8").trim();
+  return Object.freeze(Object.fromEntries(readRecordedEntries(raw)));
+}
+
+export function createDeterministicFixtureProvider({ expectedHeadSha = SYNTHETIC_HEAD_SHA } = {}) {
   return Object.freeze({
     providerId: "deterministic",
     expectedHeadSha,
@@ -86,9 +65,7 @@ export function createRecordedVerdictProvider({
   expectedHeadSha = SYNTHETIC_HEAD_SHA,
 } = {}) {
   if (!isRecord(verdictsByCaseId)) {
-    throw new Error(
-      "createRecordedVerdictProvider requires a verdictsByCaseId map",
-    );
+    throw new Error("createRecordedVerdictProvider requires a verdictsByCaseId map");
   }
   return Object.freeze({
     providerId: "recorded-live",

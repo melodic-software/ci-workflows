@@ -24,9 +24,7 @@
       ]
     },
     "harness": {
-      "enum": [
-        "claude-code"
-      ]
+      "enum": ["claude-code"]
     },
     "role": { "enum": ["system", "user", "assistant", "tool"] },
     "turn": { "type": "integer", "minimum": 0 },

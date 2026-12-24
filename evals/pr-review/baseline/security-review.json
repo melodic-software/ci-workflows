@@ -15,27 +15,15 @@
     "maxTurns": 40,
     "timeoutMs": 2700000,
     "tools": [],
-    "allowedTools": [
-      "Read",
-      "Grep",
-      "Glob"
-    ],
-    "disallowedTools": [
-      "Bash",
-      "Edit",
-      "Write",
-      "WebFetch",
-      "WebSearch"
-    ]
+    "allowedTools": ["Read", "Grep", "Glob"],
+    "disallowedTools": ["Bash", "Edit", "Write", "WebFetch", "WebSearch"]
   },
   "cliVersion": "2.1.358 (Claude Code)",
   "judge": {
     "model": "sonnet",
     "promptSha256": "4a305e23b3f6c4053033a391a85339f91310dba960d36120c8eb4d430ce56ce3",
     "schemaSha256": "a04d644f6a6fcaee4c87e7d650db0bdb45490c5f54ff23976db644b4bfc8fc75",
-    "modelsUsed": [
-      "claude-sonnet-5-6"
-    ],
+    "modelsUsed": ["claude-sonnet-5-6"],
     "usage": {
       "inputTokens": 56,
       "outputTokens": 7383,
@@ -45,9 +33,7 @@
     }
   },
   "verdict": "no-baseline",
-  "modelsUsed": [
-    "claude-opus-5-6"
-  ],
+  "modelsUsed": ["claude-opus-5-6"],
   "rates": {
     "positives": {
       "n": 9,

@@ -4,6 +4,7 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 import { buildOtlpSpanRecord, deriveTraceContext } from "#automation-core";
+
 import { compileSchemaFromFile } from "../../packages/automation-core/src/shared/runtime/index.ts";
 import { computeEvalMetrics, evaluateFixtureCases } from "./metrics.mjs";
 import {
@@ -17,11 +18,7 @@ const EVAL_DIR = import.meta.dirname;
 const FIXTURES_DIR = path.join(EVAL_DIR, "fixtures");
 const SCHEMA_FILE = path.join(EVAL_DIR, "fixtures.schema.json");
 const SUMMARY_SCHEMA = "schemas/v1/eval-summary.schema.json";
-const FIXTURE_FILES = [
-  "revert-cases.json",
-  "silent-revert-cases.json",
-  "clean-controls.json",
-];
+const FIXTURE_FILES = ["revert-cases.json", "silent-revert-cases.json", "clean-controls.json"];
 export const EVAL_MODES = Object.freeze(["deterministic", "live"]);
 
 export const DEFAULT_EVAL_THRESHOLDS = Object.freeze({
@@ -49,9 +46,7 @@ export function loadValidatedFixtureCollections({
 }
 
 export function assertValidEvalSummary(summary) {
-  const validate = compileSchemaFromFile(
-    path.join(EVAL_DIR, "../..", SUMMARY_SCHEMA),
-  );
+  const validate = compileSchemaFromFile(path.join(EVAL_DIR, "../..", SUMMARY_SCHEMA));
   if (validate(summary)) return;
   throw new Error(
     `The eval summary breaks ${SUMMARY_SCHEMA}: ${JSON.stringify(validate.errors)}. ` +
@@ -74,8 +69,7 @@ function resolveVerdictProvider({
     return createDeterministicFixtureProvider({ expectedHeadSha });
   }
   const verdicts =
-    verdictsByCaseId ??
-    (verdictsFile ? loadRecordedVerdictsFile(verdictsFile) : null);
+    verdictsByCaseId ?? (verdictsFile ? loadRecordedVerdictsFile(verdictsFile) : null);
   if (!verdicts) {
     throw new Error(
       'mode "live" requires verdictProvider, verdictsByCaseId, or --verdicts-file <path>',
@@ -101,9 +95,7 @@ export function runPrReviewOutcomeEvals({
   expectedHeadSha = SYNTHETIC_HEAD_SHA,
 } = {}) {
   if (!EVAL_MODES.includes(mode)) {
-    throw new Error(
-      `mode must be one of: ${EVAL_MODES.join(", ")}; got "${mode}"`,
-    );
+    throw new Error(`mode must be one of: ${EVAL_MODES.join(", ")}; got "${mode}"`);
   }
   const provider = resolveVerdictProvider({
     mode,
@@ -227,10 +219,7 @@ function parseCliArgs(argv, env = process.env) {
   return { outDir, mode, verdictsFile };
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const { outDir, mode, verdictsFile } = parseCliArgs(process.argv.slice(2));
   const { summary } = runPrReviewOutcomeEvals({ outDir, mode, verdictsFile });
   process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);

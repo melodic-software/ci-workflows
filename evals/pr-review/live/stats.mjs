@@ -2,9 +2,7 @@ const Z95 = 1.959963984540054;
 const UNITS = 1e9;
 
 export function mean(values) {
-  return values.length === 0
-    ? null
-    : values.reduce((sum, value) => sum + value, 0) / values.length;
+  return values.length === 0 ? null : values.reduce((sum, value) => sum + value, 0) / values.length;
 }
 
 export function wilson(p, n) {
@@ -12,8 +10,7 @@ export function wilson(p, n) {
   const z2 = Z95 ** 2;
   const denominator = 1 + z2 / n;
   const center = (p + z2 / (2 * n)) / denominator;
-  const half =
-    (Z95 / denominator) * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n));
+  const half = (Z95 / denominator) * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n));
   return {
     low: Math.max(0, center - half),
     high: Math.min(1, center + half),

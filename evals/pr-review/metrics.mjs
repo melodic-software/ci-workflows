@@ -17,8 +17,7 @@ export function computeEvalMetrics({
   failureCount,
   thresholds,
 }) {
-  const casesEvaluated =
-    truePositives + falsePositives + trueNegatives + falseNegatives;
+  const casesEvaluated = truePositives + falsePositives + trueNegatives + falseNegatives;
   const recall =
     truePositives + falseNegatives > 0
       ? roundMetric(truePositives / (truePositives + falseNegatives))
@@ -28,13 +27,9 @@ export function computeEvalMetrics({
       ? roundMetric(truePositives / (truePositives + falsePositives))
       : 1;
   const f1 =
-    precision + recall > 0
-      ? roundMetric((2 * precision * recall) / (precision + recall))
-      : 0;
+    precision + recall > 0 ? roundMetric((2 * precision * recall) / (precision + recall)) : 0;
   const baselinePass =
-    failureCount === 0 &&
-    recall >= thresholds.minRecall &&
-    precision >= thresholds.minPrecision;
+    failureCount === 0 && recall >= thresholds.minRecall && precision >= thresholds.minPrecision;
 
   return {
     casesEvaluated,
@@ -45,11 +40,35 @@ export function computeEvalMetrics({
   };
 }
 
+function judgeCase(item, verdictProvider) {
+  const { policySelfEdit } = detectPolicySelfEdit(item.changedFiles.map((f) => f.filename));
+  const { expectedHeadSha } = verdictProvider;
+  const rawOutput = verdictProvider.resolveVerdict(item);
+  const validation = validateSemanticClassifierOutput({ raw: rawOutput, expectedHeadSha });
+  if (!validation.ok) {
+    return {
+      policySelfEdit,
+      predictedFlagged: !item.expectedFlagged,
+      reason: `invalid or missing classifier verdict: ${validation.reason}`,
+    };
+  }
+  const gate = evaluateSemanticClassifierGate({
+    mode: "enforcing",
+    expectedHeadSha,
+    rawOutput,
+    policySelfEdit,
+    breakGlassEligible: false,
+  });
+  return { policySelfEdit, predictedFlagged: gate.status === "hold", reason: gate.reason };
+}
+
+function nameOutcome({ expectedFlagged }, predictedFlagged) {
+  if (expectedFlagged) return predictedFlagged ? "truePositives" : "falseNegatives";
+  return predictedFlagged ? "falsePositives" : "trueNegatives";
+}
+
 export function evaluateFixtureCases({ collections, verdictProvider }) {
-  let truePositives = 0;
-  let falsePositives = 0;
-  let trueNegatives = 0;
-  let falseNegatives = 0;
+  const outcomes = { truePositives: 0, falsePositives: 0, trueNegatives: 0, falseNegatives: 0 };
   let regexOnlyFalsePositives = 0;
   const failures = [];
   const byCategory = {
@@ -58,85 +77,32 @@ export function evaluateFixtureCases({ collections, verdictProvider }) {
     cleanControls: { total: 0, passed: 0 },
   };
 
-  for (const collection of collections) {
-    const bucket = byCategory[collection.category];
-    for (const item of collection.cases) {
+  for (const { category, cases } of collections) {
+    const bucket = byCategory[category];
+    for (const item of cases) {
+      const { id, expectedFlagged, expectedPolicySelfEdit, changedFiles } = item;
       bucket.total += 1;
-      const changedPaths = item.changedFiles.map((f) => f.filename);
-      const selfEdit = detectPolicySelfEdit(changedPaths);
-      const deterministic = scoreMergeRisk({ files: item.changedFiles });
-      if (!item.expectedFlagged && deterministic.escalateToLlm) {
+      if (!expectedFlagged && scoreMergeRisk({ files: changedFiles }).escalateToLlm) {
         regexOnlyFalsePositives += 1;
       }
 
-      const rawOutput = verdictProvider.resolveVerdict(item);
-      const validation = validateSemanticClassifierOutput({
-        raw: rawOutput,
-        expectedHeadSha: verdictProvider.expectedHeadSha,
-      });
-      if (!validation.ok) {
-        if (item.expectedFlagged) {
-          falseNegatives += 1;
-        } else {
-          falsePositives += 1;
-        }
-        failures.push({
-          id: item.id,
-          category: collection.category,
-          expectedFlagged: item.expectedFlagged,
-          predictedFlagged: !item.expectedFlagged,
-          expectedPolicySelfEdit: item.expectedPolicySelfEdit,
-          actualPolicySelfEdit: selfEdit.policySelfEdit,
-          reason: `invalid or missing classifier verdict: ${validation.reason}`,
-        });
-        continue;
-      }
-
-      const gate = evaluateSemanticClassifierGate({
-        mode: "enforcing",
-        expectedHeadSha: verdictProvider.expectedHeadSha,
-        rawOutput,
-        policySelfEdit: selfEdit.policySelfEdit,
-        breakGlassEligible: false,
-      });
-
-      const predictedFlagged = gate.status === "hold";
-      const selfEditMatched =
-        selfEdit.policySelfEdit === item.expectedPolicySelfEdit;
-
-      if (item.expectedFlagged && predictedFlagged) {
-        truePositives += 1;
-      } else if (item.expectedFlagged) {
-        falseNegatives += 1;
-      } else if (predictedFlagged) {
-        falsePositives += 1;
-      } else {
-        trueNegatives += 1;
-      }
-
-      if (predictedFlagged === item.expectedFlagged && selfEditMatched) {
+      const { policySelfEdit, predictedFlagged, reason } = judgeCase(item, verdictProvider);
+      outcomes[nameOutcome(item, predictedFlagged)] += 1;
+      if (predictedFlagged === expectedFlagged && policySelfEdit === expectedPolicySelfEdit) {
         bucket.passed += 1;
       } else {
         failures.push({
-          id: item.id,
-          category: collection.category,
-          expectedFlagged: item.expectedFlagged,
+          id,
+          category,
+          expectedFlagged,
           predictedFlagged,
-          expectedPolicySelfEdit: item.expectedPolicySelfEdit,
-          actualPolicySelfEdit: selfEdit.policySelfEdit,
-          reason: gate.reason,
+          expectedPolicySelfEdit,
+          actualPolicySelfEdit: policySelfEdit,
+          reason,
         });
       }
     }
   }
 
-  return {
-    truePositives,
-    falsePositives,
-    trueNegatives,
-    falseNegatives,
-    regexOnlyFalsePositives,
-    byCategory,
-    failures,
-  };
+  return { ...outcomes, regexOnlyFalsePositives, byCategory, failures };
 }

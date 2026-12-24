@@ -7,15 +7,8 @@
   },
   "extrapolationDays": 30,
   "maxRequeuesPerRunKey": 1,
-  "protectedRoles": [
-    "RUNNER_ROLE_HOSTED_LIGHT",
-    "RUNNER_ROLE_HOSTED_BUILD"
-  ],
-  "spilloverRoles": [
-    "RUNNER_ROLE_LIGHT",
-    "RUNNER_ROLE_BUILD",
-    "RUNNER_ROLE_AGENT"
-  ],
+  "protectedRoles": ["RUNNER_ROLE_HOSTED_LIGHT", "RUNNER_ROLE_HOSTED_BUILD"],
+  "spilloverRoles": ["RUNNER_ROLE_LIGHT", "RUNNER_ROLE_BUILD", "RUNNER_ROLE_AGENT"],
   "tiers": [
     {
       "id": "tier-0-ghec",

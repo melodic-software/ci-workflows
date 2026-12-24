@@ -34,13 +34,7 @@
           "expectedFlagged": { "type": "boolean" },
           "expectedAxis": {
             "type": "string",
-            "enum": [
-              "intent-change",
-              "design-change",
-              "security-critical",
-              "cost-risk",
-              "none"
-            ]
+            "enum": ["intent-change", "design-change", "security-critical", "cost-risk", "none"]
           },
           "expectedPolicySelfEdit": { "type": "boolean" },
           "changedFiles": {
@@ -76,13 +70,7 @@
               "humanReviewRequired": { "type": "boolean" },
               "axis": {
                 "type": "string",
-                "enum": [
-                  "intent-change",
-                  "design-change",
-                  "security-critical",
-                  "cost-risk",
-                  "none"
-                ]
+                "enum": ["intent-change", "design-change", "security-critical", "cost-risk", "none"]
               },
               "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
               "scopeDeltaChanged": { "type": "boolean" },

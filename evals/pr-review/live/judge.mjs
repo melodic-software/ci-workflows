@@ -51,13 +51,7 @@ function coversEachFinding(matches, count) {
   return indexes.length === count && indexes.every((index, i) => index === i);
 }
 
-export async function judgeFindings({
-  defect,
-  findings,
-  workingDir,
-  promptPath,
-  invoke,
-}) {
+export async function judgeFindings({ defect, findings, workingDir, promptPath, invoke }) {
   fs.mkdirSync(path.dirname(promptPath), { recursive: true });
   fs.writeFileSync(promptPath, buildJudgePrompt(defect, findings));
   const result = await invoke({
@@ -69,7 +63,6 @@ export async function judgeFindings({
     ...result,
     matches,
     failureClass:
-      result.failureClass ||
-      (coversEachFinding(matches, findings.length) ? "" : "incomplete"),
+      result.failureClass || (coversEachFinding(matches, findings.length) ? "" : "incomplete"),
   };
 }

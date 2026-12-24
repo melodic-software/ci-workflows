@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { stagedPromptPath } from "#automation-core/config";
 import { calculateBackoffMs } from "#automation-core/runtime";
+
 import { gradeRun, partitionFindings } from "./grade.mjs";
 import { findOutsideReads } from "./invoke.mjs";
 import { createJudgeWorkspace, judgeFindings } from "./judge.mjs";
@@ -29,8 +30,7 @@ const MODEL_FAILURES = new Set([
 ]);
 
 const isStop = (name) => name === "stopped" || LIMIT_STOPS.has(name);
-const appendRecord = (file, record) =>
-  fs.appendFileSync(file, `${JSON.stringify(record)}\n`);
+const appendRecord = (file, record) => fs.appendFileSync(file, `${JSON.stringify(record)}\n`);
 
 function createLimiter(size) {
   let free = size;
@@ -83,18 +83,12 @@ class LaneRun {
     for (let attempt = 1; !this.stopped; attempt += 1) {
       const result = await action(attempt);
       const { failureClass } = result;
-      if (
-        !failureClass ||
-        failureClass === "stopped" ||
-        MODEL_FAILURES.has(failureClass)
-      ) {
+      if (!failureClass || failureClass === "stopped" || MODEL_FAILURES.has(failureClass)) {
         return result;
       }
       this.recordError(run, step, attempt, result);
       if (!RETRYABLE.has(failureClass) || attempt > MAX_RETRIES) return result;
-      await this.deps
-        .sleep(calculateBackoffMs(attempt, BACKOFF), this.signal)
-        .catch(() => {});
+      await this.deps.sleep(calculateBackoffMs(attempt, BACKOFF), this.signal).catch(() => {});
     }
     return { failureClass: "stopped" };
   }
@@ -246,12 +240,8 @@ class LaneRun {
 
   editsPolicy({ partitions: [{ workingDir }] }) {
     if (this.options.lane !== CLASSIFIER) return false;
-    const file = path.join(
-      workingDir,
-      ".automation-context/classifier-context.json",
-    );
-    return JSON.parse(fs.readFileSync(file, "utf8")).policyGovernance
-      .policySelfEdit;
+    const file = path.join(workingDir, ".automation-context/classifier-context.json");
+    return JSON.parse(fs.readFileSync(file, "utf8")).policyGovernance.policySelfEdit;
   }
 }
 

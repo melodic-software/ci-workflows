@@ -9,7 +9,11 @@
   "maxBytes": 2560,
   "requireRunProvenEvidence": false,
   "sections": [
-    { "id": "focus", "start": " for correctness, architecture boundaries", "end": "maintainability, and test quality" },
+    {
+      "id": "focus",
+      "start": " for correctness, architecture boundaries",
+      "end": "maintainability, and test quality"
+    },
     { "id": "focus", "start": "Focus on correctness", "end": "test value; " },
     { "id": "skip", "start": "omit linter", "end": "duplicates. " },
     { "id": "skip", "start": "; omit speculative", "end": "style nits" },

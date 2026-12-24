@@ -5,10 +5,7 @@ import process from "node:process";
 
 import { BUNDLED_ROOT } from "#actions/run-automation-core/commands/shared.ts";
 
-const ADAPTER_CLI = path.join(
-  BUNDLED_ROOT,
-  ".github/actions/run-automation-core/cli.ts",
-);
+const ADAPTER_CLI = path.join(BUNDLED_ROOT, ".github/actions/run-automation-core/cli.ts");
 const LIMIT_CLASS_BY_STOP_REASON = Object.freeze({
   "rate-limited": "rate-limit",
   "budget-exhausted": "credit-stop",
@@ -65,10 +62,7 @@ function readOutputs(file) {
   const entry =
     /^(?<name>[\w-]+)(?:<<(?<mark>EOF_\w+)\n(?<block>[\s\S]*?)\n\k<mark>|=(?<line>.*))$/gmu;
   return Object.fromEntries(
-    [...text.matchAll(entry)].map(({ groups }) => [
-      groups.name,
-      groups.block ?? groups.line,
-    ]),
+    [...text.matchAll(entry)].map(({ groups }) => [groups.name, groups.block ?? groups.line]),
   );
 }
 
@@ -83,9 +77,7 @@ function failureClassOf(outputs, stopReason, structuredOutput) {
 }
 
 function readJson(file) {
-  return file && fs.existsSync(file)
-    ? JSON.parse(fs.readFileSync(file, "utf8"))
-    : undefined;
+  return file && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : undefined;
 }
 
 export async function invokeAdapter({
@@ -111,9 +103,7 @@ export async function invokeAdapter({
           GITHUB_OUTPUT: outputsFile,
           AUTOMATION_COMMAND: "invoke-agent-adapter",
           AUTOMATION_STAGE: settings.stage,
-          AUTOMATION_PAYLOAD_JSON: JSON.stringify(
-            buildPayload(settings, partition, outputDir),
-          ),
+          AUTOMATION_PAYLOAD_JSON: JSON.stringify(buildPayload(settings, partition, outputDir)),
         },
       });
   const durationMs = Date.now() - started;
@@ -146,8 +136,7 @@ export async function invokeAdapter({
   };
 }
 
-const HARNESS_STORED_TOOL_RESULTS =
-  /\/automation-harness-[^/]+\/home\/\.claude\/projects\//u;
+const HARNESS_STORED_TOOL_RESULTS = /\/automation-harness-[^/]+\/home\/\.claude\/projects\//u;
 
 function realPath(file) {
   try {
@@ -168,36 +157,34 @@ function namedPaths({ name, input = {} }) {
   return named.filter((value) => typeof value === "string" && value !== "");
 }
 
+function readContentBlocks(line) {
+  if (!line.startsWith("{")) return [];
+  try {
+    const content = JSON.parse(line).message?.content;
+    return Array.isArray(content) ? content : [];
+  } catch {
+    return [];
+  }
+}
+
+function isOutside(root, named) {
+  const target = named.startsWith("~") ? named : realPath(path.resolve(root, named));
+  return (
+    target !== root && !target.startsWith(`${root}/`) && !HARNESS_STORED_TOOL_RESULTS.test(target)
+  );
+}
+
 export function findOutsideReads(transcriptPath, workingDir) {
   if (!transcriptPath || !fs.existsSync(transcriptPath)) return [];
   const root = realPath(workingDir);
   const reads = new Map();
-  for (const line of fs.readFileSync(transcriptPath, "utf8").split("\n")) {
-    if (!line.startsWith("{")) continue;
-    let content;
-    try {
-      content = JSON.parse(line).message?.content;
-    } catch {
-      continue;
-    }
-    for (const block of Array.isArray(content) ? content : []) {
-      if (block.type === "tool_use") {
-        const outside = namedPaths(block).find((named) => {
-          const target = named.startsWith("~")
-            ? named
-            : realPath(path.resolve(root, named));
-          return (
-            target !== root &&
-            !target.startsWith(`${root}/`) &&
-            !HARNESS_STORED_TOOL_RESULTS.test(target)
-          );
-        });
-        if (outside) {
-          reads.set(block.id, { tool: block.name, path: outside, succeeded: false });
-        }
-      } else if (block.type === "tool_result" && reads.has(block.tool_use_id)) {
-        reads.get(block.tool_use_id).succeeded = !block.is_error;
-      }
+  const blocks = fs.readFileSync(transcriptPath, "utf8").split("\n").flatMap(readContentBlocks);
+  for (const block of blocks) {
+    if (block.type === "tool_use") {
+      const outside = namedPaths(block).find((named) => isOutside(root, named));
+      if (outside) reads.set(block.id, { tool: block.name, path: outside, succeeded: false });
+    } else if (block.type === "tool_result" && reads.has(block.tool_use_id)) {
+      reads.get(block.tool_use_id).succeeded = !block.is_error;
     }
   }
   return [...reads.values()];

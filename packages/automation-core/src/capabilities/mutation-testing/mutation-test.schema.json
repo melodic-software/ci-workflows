@@ -40,20 +40,11 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "mutant_id",
-          "disposition",
-          "rationale",
-          "test_recommendation"
-        ],
+        "required": ["mutant_id", "disposition", "rationale", "test_recommendation"],
         "properties": {
           "mutant_id": { "type": "string", "minLength": 1, "maxLength": 64 },
           "disposition": {
-            "enum": [
-              "actionable-gap",
-              "equivalent-or-benign",
-              "no-coverage"
-            ]
+            "enum": ["actionable-gap", "equivalent-or-benign", "no-coverage"]
           },
           "rationale": { "type": "string", "minLength": 1, "maxLength": 400 },
           "test_recommendation": {

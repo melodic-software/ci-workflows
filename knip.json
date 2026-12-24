@@ -30,15 +30,11 @@
         ".github/actions/setup-check-tool-cache/compute-cache-key.mjs",
         ".github/scripts/find-npm-lock-problem.mjs"
       ],
-      "project": [
-        ".github/{actions,scripts}/**/*.{js,cjs,mjs,ts,mts}"
-      ],
+      "project": [".github/{actions,scripts}/**/*.{js,cjs,mjs,ts,mts}"],
       "ignoreBinaries": ["gitleaks", "uvx"]
     },
     "packages/automation-core": {
-      "project": [
-        "**/*.{js,cjs,mjs,ts,mts}"
-      ]
+      "project": ["**/*.{js,cjs,mjs,ts,mts}"]
     }
   }
 }

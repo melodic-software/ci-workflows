@@ -1,3 +1,5 @@
+import { compareCodeUnits } from "#automation-core/types";
+
 import { GRADERS } from "./grade.mjs";
 import { mean, signFlipTest, wilson } from "./stats.mjs";
 
@@ -47,9 +49,7 @@ function caseEntry(runs, grader) {
     split,
     score: meanOf("scores", grader),
     runs: runs.length,
-    scoreByGrader: Object.fromEntries(
-      GRADERS.map((name) => [name, meanOf("scores", name)]),
-    ),
+    scoreByGrader: Object.fromEntries(GRADERS.map((name) => [name, meanOf("scores", name)])),
     ...(runs[0].defectBlocked && {
       defectBlocked: meanOf("defectBlocked", grader),
     }),
@@ -58,8 +58,7 @@ function caseEntry(runs, grader) {
 }
 
 function ratesByLabel(cases, score = (item) => item.score) {
-  const of = (label) =>
-    rateOf(cases.filter((item) => item.label === label).map(score));
+  const of = (label) => rateOf(cases.filter((item) => item.label === label).map(score));
   return { positives: of("positive"), negatives: of("negative") };
 }
 
@@ -67,8 +66,8 @@ export function summarize(rows, meta) {
   const regular = rows.filter((row) => !row.planted);
   const scored = rows.filter((row) => row.status === "scored");
   const caseEntries = (planted) =>
-    groupByCase(scored.filter((row) => Boolean(row.planted) === planted)).map(
-      (runs) => caseEntry(runs, meta.grader),
+    groupByCase(scored.filter((row) => Boolean(row.planted) === planted)).map((runs) =>
+      caseEntry(runs, meta.grader),
     );
   const cases = caseEntries(false);
   const blockedScores = cases
@@ -80,16 +79,13 @@ export function summarize(rows, meta) {
     schemaVersion: 1,
     ...meta,
     verdict: "not-measured",
-    modelsUsed: [...new Set(scored.flatMap((row) => row.modelsUsed))].sort(),
+    modelsUsed: [...new Set(scored.flatMap((row) => row.modelsUsed))].sort(compareCodeUnits),
     rates: {
       ...ratesByLabel(cases),
       ...(blockedScores.length > 0 && { defectBlocked: rateOf(blockedScores) }),
     },
     ratesByGrader: Object.fromEntries(
-      GRADERS.map((name) => [
-        name,
-        ratesByLabel(cases, (item) => item.scoreByGrader[name]),
-      ]),
+      GRADERS.map((name) => [name, ratesByLabel(cases, (item) => item.scoreByGrader[name])]),
     ),
     policySelfEditRates: ratesByLabel(cases.filter((item) => item.policySelfEdit)),
     otherRates: ratesByLabel(cases.filter((item) => !item.policySelfEdit)),
@@ -99,21 +95,18 @@ export function summarize(rows, meta) {
       scored: scored.length,
       errors: classesOf("error"),
       notRun: classesOf("not-run"),
-      modelFailures: tally(
-        scored.map((row) => row.modelFailure).filter(Boolean),
-      ),
+      modelFailures: tally(scored.map((row) => row.modelFailure).filter(Boolean)),
       coverageMiss: scored.filter((row) => row.coverageMiss?.length > 0).length,
-      blockedOutsideReads: scored.filter((row) => row.outsideReads.length > 0)
-        .length,
+      blockedOutsideReads: scored.filter((row) => row.outsideReads.length > 0).length,
     },
     cases,
     planted: caseEntries(true),
     usage: sumUsage(scored.map((row) => row.usage)),
     judge: {
       ...meta.judge,
-      modelsUsed: [
-        ...new Set(scored.flatMap((row) => row.judge?.modelsUsed ?? [])),
-      ].sort(),
+      modelsUsed: [...new Set(scored.flatMap((row) => row.judge?.modelsUsed ?? []))].sort(
+        compareCodeUnits,
+      ),
       usage: sumUsage(scored.map((row) => row.judge?.usage)),
     },
   };
@@ -145,9 +138,7 @@ function judgeChanged({ grader, judge }, { judge: before }) {
 export function compareToBaseline(summary, baseline) {
   for (const key of ["lane", "grader"]) {
     if (summary[key] !== baseline[key]) {
-      throw new Error(
-        `The baseline has ${key} ${baseline[key]}, this run has ${summary[key]}`,
-      );
+      throw new Error(`The baseline has ${key} ${baseline[key]}, this run has ${summary[key]}`);
     }
   }
   const byId = new Map(baseline.cases.map((item) => [item.id, item]));
@@ -155,8 +146,7 @@ export function compareToBaseline(summary, baseline) {
     .map((now) => ({ now, before: byId.get(now.id) }))
     .filter(({ now, before }) => before?.label === now.label);
   const paired = new Set(pairs.map(({ now }) => now.id));
-  const unpairedIds = ({ cases }) =>
-    cases.map(({ id }) => id).filter((id) => !paired.has(id));
+  const unpairedIds = ({ cases }) => cases.map(({ id }) => id).filter((id) => !paired.has(id));
   return {
     baselineCommitSha: baseline.commitSha,
     baselineModelsUsed: baseline.modelsUsed,
@@ -181,16 +171,12 @@ export function compareToBaseline(summary, baseline) {
 export function decideVerdict({ runs, cases, casesPlanned, comparison }) {
   const errors = Object.entries(runs.errors);
   const count = (entries) => entries.reduce((sum, [, value]) => sum + value, 0);
-  const harnessErrors = count(
-    errors.filter(([name]) => !PROVIDER_ERRORS.has(name)),
-  );
+  const harnessErrors = count(errors.filter(([name]) => !PROVIDER_ERRORS.has(name)));
   const attempted = runs.scored + count(errors);
   if (harnessErrors > attempted * MAX_HARNESS_ERROR_SHARE) {
     return "harness-error";
   }
-  const limitStop = Object.keys(runs.notRun).some((name) =>
-    LIMIT_STOPS.has(name),
-  );
+  const limitStop = Object.keys(runs.notRun).some((name) => LIMIT_STOPS.has(name));
   if (limitStop || cases.length < casesPlanned * MIN_MEASURED_SHARE) {
     return "not-measured";
   }
@@ -202,8 +188,7 @@ export function decideVerdict({ runs, cases, casesPlanned, comparison }) {
     : "no-regression";
 }
 
-const percent = (value) =>
-  value === null ? "-" : `${Math.round(value * 100)}%`;
+const percent = (value) => (value === null ? "-" : `${Math.round(value * 100)}%`);
 const listCounts = (counts) =>
   Object.entries(counts)
     .map(([name, value]) => `${name} ${value}`)
@@ -221,12 +206,7 @@ function blind(name, { canDrop }) {
   ];
 }
 
-function unmatchedLines({
-  casesMeasured,
-  casesOnlyHere,
-  baselineCases,
-  casesOnlyInBaseline,
-}) {
+function unmatchedLines({ casesMeasured, casesOnlyHere, baselineCases, casesOnlyInBaseline }) {
   const line = (ids, total, side, other, effect) =>
     ids.length === 0
       ? []
@@ -284,8 +264,7 @@ function caseLines(title, cases) {
     "| Case | Label | Score | Runs |",
     "| --- | --- | --- | --- |",
     ...cases.map(
-      ({ id, label, score, runs }) =>
-        `| ${id} | ${label} | ${percent(score)} | ${runs} |`,
+      ({ id, label, score, runs }) => `| ${id} | ${label} | ${percent(score)} | ${runs} |`,
     ),
   ];
 }
@@ -302,9 +281,7 @@ export function renderMarkdown(summary) {
     "| Measure | Cases | Rate | 95% interval |",
     "| --- | --- | --- | --- |",
     rateRow("Defects caught", rates.positives),
-    ...(rates.defectBlocked
-      ? [rateRow("Defects caught and blocked", rates.defectBlocked)]
-      : []),
+    ...(rates.defectBlocked ? [rateRow("Defects caught and blocked", rates.defectBlocked)] : []),
     rateRow("Clean changes passed", rates.negatives),
     ...(positives.n + negatives.n > 0
       ? [

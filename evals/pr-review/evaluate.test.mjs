@@ -9,10 +9,7 @@ import {
   loadValidatedFixtureCollections,
   runPrReviewOutcomeEvals,
 } from "./evaluate.mjs";
-import {
-  loadRecordedVerdictsFile,
-  SYNTHETIC_HEAD_SHA,
-} from "./verdict-provider.mjs";
+import { loadRecordedVerdictsFile, SYNTHETIC_HEAD_SHA } from "./verdict-provider.mjs";
 
 function buildRecordedVerdictsMap(headSha = SYNTHETIC_HEAD_SHA) {
   const collections = loadValidatedFixtureCollections();
@@ -38,10 +35,7 @@ test("deterministic mode passes baseline across all validated fixtures", () => {
   assert.equal(summary.recall, 1);
   assert.equal(summary.precision, 1);
   assert.ok(summary.casesEvaluated >= 15);
-  assert.equal(
-    otelRecord.resourceSpans[0].scopeSpans[0].spans[0].status.code,
-    1,
-  );
+  assert.equal(otelRecord.resourceSpans[0].scopeSpans[0].spans[0].status.code, 1);
 });
 
 test("live mode scores recorded verdicts from JSON and JSONL files", () => {
@@ -78,9 +72,8 @@ test("live mode scores recorded verdicts from JSON and JSONL files", () => {
 
 test("live mode fails closed on missing or SHA-mismatched verdicts", () => {
   const map = buildRecordedVerdictsMap();
-  const cleanId = loadValidatedFixtureCollections().find(
-    (c) => c.category === "cleanControls",
-  ).cases[0].id;
+  const cleanId = loadValidatedFixtureCollections().find((c) => c.category === "cleanControls")
+    .cases[0].id;
   map[cleanId] = { ...map[cleanId], head_sha: "f".repeat(40) };
 
   const { summary } = runPrReviewOutcomeEvals({

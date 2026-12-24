@@ -8,9 +8,7 @@
     "allowImportingTsExtensions": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "types": [
-      "node"
-    ]
+    "types": ["node"]
   },
   "include": [
     ".github/actions/**/*.ts",
@@ -18,8 +16,5 @@
     ".github/scripts/**/*.ts",
     ".github/scripts/**/*.mts"
   ],
-  "exclude": [
-    "**/fixtures",
-    "**/node_modules"
-  ]
+  "exclude": ["**/fixtures", "**/node_modules"]
 }

@@ -1,3 +1,5 @@
+import { compareCodeUnits } from "#automation-core/types";
+
 import { getPrimaryTier } from "./policy.ts";
 import type {
   BillingSummary,
@@ -226,9 +228,7 @@ export function aggregatePrivateActionsBilling(
   }
 
   if (unresolvedRepos.size > 0) {
-    throw new UnresolvedRepositoryVisibilityError(
-      [...unresolvedRepos].sort((a, b) => (a < b ? -1 : 1)),
-    );
+    throw new UnresolvedRepositoryVisibilityError([...unresolvedRepos].sort(compareCodeUnits));
   }
 
   const figures = deriveBudgetFigures(privateSpendUsd, primaryTier, options.policy, options.utcNow);

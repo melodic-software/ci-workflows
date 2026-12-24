@@ -5,9 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { BUNDLED_ROOT } from "#actions/run-automation-core/commands/shared.ts";
 import { stagedPromptPath } from "#automation-core/config";
 import { compileSchemaFromFile } from "#automation-core/runtime";
-import { BUNDLED_ROOT } from "#actions/run-automation-core/commands/shared.ts";
 
 import { caseFiles } from "./cases.mjs";
 import { invokeAdapter } from "./invoke.mjs";
@@ -135,8 +135,7 @@ function setUp(t, plan, setup = {}) {
         casesDir: dir,
         stageCase,
         env: { FAKE_ADAPTER_PLAN: planFile },
-        invoke: (request) =>
-          invokeAdapter({ ...request, cliPath: FAKE_ADAPTER }),
+        invoke: (request) => invokeAdapter({ ...request, cliPath: FAKE_ADAPTER }),
         sleep: async (ms) => waits.push(ms),
         cliVersion: () => "1.0.0",
         ...deps,
@@ -152,11 +151,9 @@ function setUp(t, plan, setup = {}) {
     staged,
     outDir,
     calls: () => readLines(`${planFile}.calls`).map(({ key }) => key),
-    payloads: () =>
-      readLines(`${planFile}.calls`).map(({ payload }) => payload),
+    payloads: () => readLines(`${planFile}.calls`).map(({ payload }) => payload),
     results: () => readLines(path.join(outDir, "results.jsonl")),
-    errors: () =>
-      readLines(path.join(outDir, "errors.jsonl")).map((row) => row.class),
+    errors: () => readLines(path.join(outDir, "errors.jsonl")).map((row) => row.class),
   };
 }
 
@@ -196,24 +193,15 @@ test("a live run scores both labels and leaves its artifacts", async (t) => {
 test("the lane reads the prompt that production stages and records the base prompt", async (t) => {
   const lane = setUp(t, plan([CAUGHT]));
   const summary = await lane.run();
-  const reviews = lane
-    .payloads()
-    .filter(({ stage }) => stage === "code-review");
+  const reviews = lane.payloads().filter(({ stage }) => stage === "code-review");
   assert.equal(reviews.length, 2);
   for (const { promptPath, workingDir } of reviews) {
-    assert.equal(
-      promptPath,
-      path.join(workingDir, stagedPromptPath("code-review")),
-    );
+    assert.equal(promptPath, path.join(workingDir, stagedPromptPath("code-review")));
   }
   assert.equal(
     summary.promptSha256,
     createHash("sha256")
-      .update(
-        fs.readFileSync(
-          laneSettings("code-review", "melodic-software/demo").promptPath,
-        ),
-      )
+      .update(fs.readFileSync(laneSettings("code-review", "melodic-software/demo").promptPath))
       .digest("hex"),
   );
 });
@@ -226,10 +214,7 @@ test("the transcripts are saved with one message per line and no cut-off line", 
   const spoken = { ...CAUGHT, transcript: messages, cutOffLine: '{"type":"use' };
   const lane = setUp(t, plan([spoken]));
   await lane.run();
-  const text = fs.readFileSync(
-    path.join(lane.outDir, "transcripts.json"),
-    "utf8",
-  );
+  const text = fs.readFileSync(path.join(lane.outDir, "transcripts.json"), "utf8");
   const heading = (call) => ({ type: "eval-call", call });
   const expected = [
     heading("bug-r1/judge/attempt-1"),
@@ -262,9 +247,7 @@ test("both partitions of a split diff make one run", async (t) => {
   const lane = setUp(
     t,
     {
-      "code-review:bug-01": [
-        { output: { ...PASS.output, findings: [{ ...finding, line: 90 }] } },
-      ],
+      "code-review:bug-01": [{ output: { ...PASS.output, findings: [{ ...finding, line: 90 }] } }],
       "code-review:bug-02": [CAUGHT],
       "code-review:clean-01": [PASS],
       [JUDGE]: [judgeSays(true, 2)],
@@ -458,14 +441,8 @@ test("a deadline or a cancel leaves the rest not run", async (t) => {
 });
 
 test("a drop against the baseline is a regression", async (t) => {
-  const cases = Array.from({ length: 5 }, (_, i) =>
-    caseDef(`bug${i}`, "positive"),
-  );
-  const lane = setUp(
-    t,
-    { "code-review": [CAUGHT], [JUDGE]: [judgeSays(true)] },
-    { cases },
-  );
+  const cases = Array.from({ length: 5 }, (_, i) => caseDef(`bug${i}`, "positive"));
+  const lane = setUp(t, { "code-review": [CAUGHT], [JUDGE]: [judgeSays(true)] }, { cases });
   await lane.run();
   const baseline = path.join(lane.outDir, "summary.json");
   lane.setPlan({ "code-review": [PASS] });
@@ -529,39 +506,31 @@ test("cases are chosen by id and by split", async (t) => {
     ["clean"],
   );
   await assert.rejects(lane.run({ cases: ["nope"] }), /has no case nope/u);
-  await assert.rejects(
-    lane.run({ cases: ["bug"], split: "held-out" }),
-    /No case matches/u,
-  );
+  await assert.rejects(lane.run({ cases: ["bug"], split: "held-out" }), /No case matches/u);
 });
 
 async function runSynthetic(t, lane, ...args) {
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "live-cli-"));
   t.after(() => fs.rmSync(outDir, { recursive: true, force: true }));
   const stepSummary = path.join(outDir, "step-summary.md");
-  const log = t.mock.method(console, "log", () => {});
-  const exitCode = await runCli(
-    ["--lane", lane, "--out-dir", outDir, "--reps", "1", ...args],
-    {
-      env: { GITHUB_STEP_SUMMARY: stepSummary },
-      stageCase: async (item, { workRoot }) => fakeStage(item, workRoot),
-    },
-  );
-  const printed = log.mock.calls.map((call) => call.arguments[0]).join("\n");
-  log.mock.restore();
+  const lines = [];
+  const exitCode = await runCli(["--lane", lane, "--out-dir", outDir, "--reps", "1", ...args], {
+    env: { GITHUB_STEP_SUMMARY: stepSummary },
+    stageCase: async (item, { workRoot }) => fakeStage(item, workRoot),
+    print: (text) => lines.push(text),
+  });
   const file = path.join(outDir, "summary.json");
   const summary = JSON.parse(fs.readFileSync(file, "utf8"));
   assert.equal(
     fs.readFileSync(stepSummary, "utf8"),
     fs.readFileSync(path.join(outDir, "summary.md"), "utf8"),
   );
-  return { exitCode, printed, summary, file };
+  return { exitCode, printed: lines.join("\n"), summary, file };
 }
 
 for (const lane of LANES) {
   test(`${lane}: the oracle gets 100%, the null 0% and 100%, the error nothing`, async (t) => {
-    const run = (mode, ...args) =>
-      runSynthetic(t, lane, "--mode", mode, "--planted", ...args);
+    const run = (mode, ...args) => runSynthetic(t, lane, "--mode", mode, "--planted", ...args);
     const oracle = await run("oracle");
     assert.equal(oracle.exitCode, 0);
     for (const grader of ["judge", "location"]) {

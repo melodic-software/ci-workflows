@@ -63,10 +63,7 @@
       "type": "array",
       "minItems": 2,
       "items": {
-        "oneOf": [
-          { "$ref": "#/$defs/primaryBudgetTier" },
-          { "$ref": "#/$defs/pauseTier" }
-        ]
+        "oneOf": [{ "$ref": "#/$defs/primaryBudgetTier" }, { "$ref": "#/$defs/pauseTier" }]
       }
     }
   },
@@ -74,11 +71,7 @@
     "roleTargets": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "RUNNER_ROLE_LIGHT",
-        "RUNNER_ROLE_BUILD",
-        "RUNNER_ROLE_AGENT"
-      ],
+      "required": ["RUNNER_ROLE_LIGHT", "RUNNER_ROLE_BUILD", "RUNNER_ROLE_AGENT"],
       "properties": {
         "RUNNER_ROLE_LIGHT": { "type": "string", "minLength": 1 },
         "RUNNER_ROLE_BUILD": { "type": "string", "minLength": 1 },
