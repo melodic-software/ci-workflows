@@ -279,6 +279,31 @@ relock_synced_workflows() {
   report_once changed
 }
 
+relist_changed_workflows() {
+  local wf
+  local -a kept=()
+  [[ -n "$managed_raw" ]] || return 0
+  install_actions_lock
+  copy_without_links "$root/$lockfile"
+  if run_lock_tool --verify-local --json=valid,findings -- "${workflows[@]}"; then
+    cd -- "$root" 2>&3 || die tool-failure "could not return to the target"
+    return 0
+  fi
+  cd -- "$root" 2>&3 || die tool-failure "could not return to the target"
+  jq -r '.findings[] | select(.severity == "error" and (.category | IN("stale", "not-pinned"))) | .workflow // empty' \
+    <"$scratch/findings" >"$scratch/changed" 2>&3 ||
+    die tool-failure "could not read which workflows the lock does not match"
+  for wf in "${workflows[@]}"; do
+    if grep -qxF -- "$wf" "$scratch/changed" && grep -qxF -- "$wf" <<<"$managed_raw"; then
+      retired_workflows+=("$wf")
+      added_workflows+=("$wf")
+    else
+      kept+=("$wf")
+    fi
+  done
+  workflows=("${kept[@]}")
+}
+
 drop_retired_workflows() {
   ((${#retired_workflows[@]} > 0)) || return 0
   prepare_tool
@@ -442,6 +467,7 @@ run_advance() {
     failed=1
   fi
 
+  relist_changed_workflows
   [[ -z "$policy" ]] || classify_official
   (drop_retired_workflows) || failed=1
   [[ "$own" == false ]] || advance_own

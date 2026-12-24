@@ -486,6 +486,48 @@ test("a workflow the sync renamed changes its name in the lock", (t) => {
   );
 });
 
+test("a synced workflow that stops or starts using an action gets a matching lock entry", (t) => {
+  const review = ".github/workflows/on-review.yml";
+  const call = `jobs:\n  a:\n    uses: some/caller/.github/workflows/x.yml\n`;
+  const step = `jobs:\n  a:\n    steps:\n      - uses: ${CI}\n`;
+  for (const [listed, text, expected] of [
+    [[CI], call, []],
+    [[CHECKOUT], step, [CI]],
+  ]) {
+    const committed = {
+      ...COMMITTED,
+      workflows: { ...COMMITTED.workflows, [review]: listed },
+    };
+    const options = { committed, files: { [review]: text } };
+    const synced = advance(t, { ...options, managedWorkflows: [review] });
+    assert.equal(synced.status, 0, synced.stderr);
+    assert.equal(
+      synced.after,
+      renderLock({
+        workflows: { ...COMMITTED.workflows, [review]: expected },
+        dependencies: {
+          ...COMMITTED.dependencies,
+          [CI]: { commit: NEW, uses: [SETUP] },
+        },
+      }),
+    );
+    assert.match(synced.output, /^changed=true$/mu);
+  }
+});
+
+test("a workflow that the sync does not manage and that left its lock entry blocks the advance", (t) => {
+  const local = ".github/workflows/local.yml";
+  const result = advance(t, {
+    committed: {
+      ...COMMITTED,
+      workflows: { ...COMMITTED.workflows, [local]: [CI] },
+    },
+    files: { [local]: `jobs:\n  a:\n    steps:\n      - uses: some/action@v1\n` },
+    managedWorkflows: [WORKFLOW],
+  });
+  assertBlocked(result, /the committed lock does not verify/u);
+});
+
 test("a retired workflow takes the official action that only it used out of the lock", (t) => {
   const retired = ".github/workflows/on-review-hosted.yml";
   const committed = officialLock({ [CLAUDE]: OLD });
