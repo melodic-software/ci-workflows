@@ -144,7 +144,7 @@ init_repo "$cased"
 printf '# todo lower\n# TODO(#12) tracked\ntodo_in_code=1\n# TODO(#12) and TODO later\n' >"$cased/app.sh"
 commit_all "$cased"
 run_case 'declarative JSON strips, ignores case per rule, and skips code lines' 1 "$cased" "$declarative_json"
-if [[ "$CASE_STDOUT" == $'app.sh:1:warning-marker:TODO\napp.sh:4:warning-marker:TODO' ]]; then
+if [[ "$CASE_STDOUT" == $'- app.sh:1:warning-marker:TODO\n- app.sh:4:warning-marker:TODO' ]]; then
   printf 'PASS: declarative JSON reports exactly the untracked markers\n'
 else
   printf 'FAIL: declarative JSON reported:\n%s\n' "$CASE_STDOUT" >&2
@@ -157,6 +157,13 @@ printf 'echo ok\n# TODO later\n' >"$colon/a:b.sh"
 commit_all "$colon"
 run_case 'a marker in a file whose name holds a colon is flagged' 1 "$colon" ''
 expect_stdout 'the whole file name and its line are reported' 'a:b.sh:2:warning-marker:TODO'
+
+newline="$temporary_directory/newline"
+init_repo "$newline"
+printf '# TODO later\n' >"$newline/a"$'\n::error::spoofed.sh'
+commit_all "$newline"
+run_case 'a marker in a file whose name holds a newline is flagged' 1 "$newline" ''
+expect_stdout 'the file name cannot start a workflow command' "- a\$'\n'::error::spoofed.sh:1:warning-marker:TODO"
 
 endless_json="$temporary_directory/endless-patterns.json"
 cat >"$endless_json" <<'JSON'

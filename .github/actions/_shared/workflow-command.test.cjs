@@ -12,18 +12,18 @@ const UNSAFE_TEXT = "a%b\r\nc:d,e%0A & é\n";
 const ESCAPED_DATA = "a%25b%0D%0Ac:d,e%250A & é%0A";
 const ESCAPED_PROPERTY = "a%25b%0D%0Ac%3Ad%2Ce%250A & é%0A";
 
-const fromShell = (file, name) =>
+const fromShell = (file, name, texts = [UNSAFE_TEXT]) =>
   execFileSync(
     "bash",
     [
       "-euo",
       "pipefail",
       "-c",
-      'source "$1"; "$2" "$3"',
+      'source "$1"; shift; "$@"',
       "_",
       path.join(__dirname, file),
       name,
-      UNSAFE_TEXT,
+      ...texts,
     ],
     { encoding: "utf8" },
   );
@@ -47,4 +47,27 @@ test("shell, jq and JavaScript escape a workflow command's property alike", () =
   assert.equal(escapeProperty(UNSAFE_TEXT), ESCAPED_PROPERTY);
   assert.equal(fromShell("workflow-command.sh", "escape_property"), ESCAPED_PROPERTY);
   assert.equal(fromJq("property"), ESCAPED_PROPERTY);
+});
+
+test("no listed file name starts a workflow command", () => {
+  const names = [
+    "a b.sh",
+    "a\n::error::b.sh",
+    "::error::c.sh",
+    "d ##[error]e.sh",
+    "100%.sh",
+    "f\r.sh",
+  ];
+  assert.equal(
+    fromShell("workflow-command.sh", "print_names", names),
+    [
+      "- a b.sh",
+      "- a$'\\n'::error::b.sh",
+      "- ::error::c.sh",
+      "- d ##\\[error]e.sh",
+      "- 100%.sh",
+      "- f$'\\r'.sh",
+      "",
+    ].join("\n"),
+  );
 });

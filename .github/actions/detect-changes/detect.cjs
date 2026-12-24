@@ -12,14 +12,8 @@ function failOpen(core, message) {
 }
 
 function writeListing({ core, outputPath, files }) {
-  const names = files.flatMap((file) =>
-    [file.filename, file.previous_filename].filter(Boolean),
-  );
-  fs.writeFileSync(
-    outputPath,
-    names.length > 0 ? `${names.join("\n")}\n` : "",
-    "utf8",
-  );
+  const names = files.flatMap((file) => [file.filename, file.previous_filename].filter(Boolean));
+  fs.writeFileSync(outputPath, names.length > 0 ? `${names.join("\n")}\n` : "", "utf8");
   core.setOutput("path", outputPath);
   core.setOutput("failed", "false");
 }

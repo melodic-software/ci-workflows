@@ -255,6 +255,21 @@ export function deferTerminationSignals() {
   }
 }
 
+function isRegularFileInside(realRoot, abs) {
+  if (!fs.lstatSync(abs, { throwIfNoEntry: false })?.isFile()) return false;
+  const realParent = fs.realpathSync(path.dirname(abs));
+  return realParent === realRoot || realParent.startsWith(`${realRoot}${path.sep}`);
+}
+
+function restoreContent({ abs, head }) {
+  try {
+    fs.writeFileSync(abs, head);
+    return fs.readFileSync(abs).equals(head);
+  } catch {
+    return false;
+  }
+}
+
 export function withBaseContentInPlace(rootDir, resolvedBaseRef, files, renames, scan) {
   const basePaths = new Map([...renames].map(([basePath, currentPath]) => [currentPath, basePath]));
   const pathOnBase = (file) => basePaths.get(file) ?? file;
@@ -266,12 +281,7 @@ export function withBaseContentInPlace(rootDir, resolvedBaseRef, files, renames,
   try {
     for (const rel of files) {
       const abs = path.join(rootDir, rel);
-      const stat = fs.lstatSync(abs, { throwIfNoEntry: false });
-      if (!stat?.isFile()) continue;
-      const realParent = fs.realpathSync(path.dirname(abs));
-      if (realParent !== realRoot && !realParent.startsWith(`${realRoot}${path.sep}`)) {
-        continue;
-      }
+      if (!isRegularFileInside(realRoot, abs)) continue;
       const res = spawnSync("git", ["show", `${resolvedBaseRef}:${pathOnBase(rel)}`], {
         cwd: rootDir,
         encoding: "buffer",
@@ -287,15 +297,7 @@ export function withBaseContentInPlace(rootDir, resolvedBaseRef, files, renames,
   } catch (error) {
     outcome = { ok: false, error };
   }
-  const unrestored = [];
-  for (const { abs, head } of swapped) {
-    try {
-      fs.writeFileSync(abs, head);
-      if (!fs.readFileSync(abs).equals(head)) unrestored.push(abs);
-    } catch {
-      unrestored.push(abs);
-    }
-  }
+  const unrestored = swapped.filter((file) => !restoreContent(file)).map(({ abs }) => abs);
   if (unrestored.length > 0) {
     throw new Error(`failed to restore head content after the base scan: ${unrestored.join(", ")}`);
   }

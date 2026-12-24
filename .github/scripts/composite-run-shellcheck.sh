@@ -1,8 +1,11 @@
 # shellcheck shell=bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 # shellcheck source=../actions/_shared/run-in-batches.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../actions/_shared/run-in-batches.sh"
+# shellcheck source=../actions/_shared/workflow-command.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../actions/_shared/workflow-command.sh"
 
 sanitize_expressions() {
   awk -v quote="'" '
@@ -74,7 +77,8 @@ for file in "${files[@]}"; do
     .. | ../* | */.. | */../*) reason='a path with a ".." component' ;;
     *) continue ;;
   esac
-  echo "::error::composite-run-shellcheck: '$file' is $reason; each argument must be a repo-relative path — run from the repository root."
+  problem="'$file' is $reason; each argument must be a repo-relative path — run from the repository root."
+  printf '::error::composite-run-shellcheck: %s\n' "$(escape_data "$problem")"
   exit 1
 done
 
@@ -85,7 +89,9 @@ bash_scripts=()
 sh_scripts=()
 declare -A shell_by_b64=()
 for file in "${files[@]}"; do
-  printf 'visit %s\n' "$file"
+  shown_file="$(plain_text "$file")"
+  file_property="$(escape_property "$file")"
+  printf 'visit %s\n' "$shown_file"
 
   dump="$(yq -r '
     (.runs.steps |= (if tag == "!!seq" then [.[] | (.parallel // [.])[]] else . end)) | (
@@ -101,7 +107,7 @@ for file in "${files[@]}"; do
     if [[ -z "$using" && "$line" == 'USING '* ]]; then
       using="${line#USING }"
       if [[ "$using" != composite ]]; then
-        printf 'skip %s: runs.using is %s, not composite\n' "$file" "${using:-<unset>}"
+        printf 'skip %s: runs.using is %s, not composite\n' "$shown_file" "$(plain_text "${using:-<unset>}")"
         break
       fi
       continue
@@ -117,7 +123,7 @@ for file in "${files[@]}"; do
         shell_b64="${rest%% *}"
         run_b64="${rest#* }"
         if [[ ! "$index" =~ ^[0-9]+$ ]]; then
-          echo "::error file=$file::composite-run-shellcheck: runs.steps is not a sequence (key '$index')."
+          echo "::error file=$file_property::composite-run-shellcheck: runs.steps is not a sequence (key '$index')."
           exit 1
         fi
         shell=''
@@ -128,7 +134,7 @@ for file in "${files[@]}"; do
           shell="${shell_by_b64["$shell_b64"]}"
         fi
         if [[ -z "$shell" ]]; then
-          echo "::error file=$file::composite-run-shellcheck: runs.steps[$index] has a run: block with no shell:; refusing to guess the dialect."
+          echo "::error file=$file_property::composite-run-shellcheck: runs.steps[$index] has a run: block with no shell:; refusing to guess the dialect."
           exit 1
         fi
         read -r -a command <<<"$shell"
@@ -140,7 +146,7 @@ for file in "${files[@]}"; do
           bash) dialect='bash' ;;
           sh) dialect='sh' ;;
           *)
-            printf 'skip %s runs.steps[%s]: shell is %s, not bash/sh\n' "$file" "$index" "$shell"
+            printf 'skip %s runs.steps[%s]: shell is %s, not bash/sh\n' "$shown_file" "$index" "$(plain_text "$shell")"
             continue
             ;;
         esac
@@ -159,7 +165,7 @@ for file in "${files[@]}"; do
           printf '%s' "$run_b64" | base64 -d | sanitize_expressions
         } >"$destination"
         produced=$((produced + 1))
-        printf 'check %s runs.steps[%s] (shell: %s)\n' "$file" "$index" "$dialect"
+        printf 'check %s runs.steps[%s] (shell: %s)\n' "$shown_file" "$index" "$dialect"
         ;;
       *) ;;
     esac
@@ -170,7 +176,7 @@ for file in "${files[@]}"; do
   fi
 
   if [[ "$produced" -ne "$expected" ]]; then
-    echo "::error file=$file::composite-run-shellcheck: extracted $produced of $expected bash/sh run: block(s)."
+    echo "::error file=$file_property::composite-run-shellcheck: extracted $produced of $expected bash/sh run: block(s)."
     exit 1
   fi
 done

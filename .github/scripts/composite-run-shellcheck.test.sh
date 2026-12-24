@@ -149,4 +149,26 @@ for shell in bash '/usr/bin/env bash {0}' 'env -S sh -e {0}'; do
   grep -F 'In actions/outside/action.yml.step-0.' "$outside_finding"
   grep -F 'SC2086' "$outside_finding"
 done
+
+folder=$'actions/t\n::error title=spoofed::spoofed'
+listed="actions/t\$'\\n'::error title=spoofed::spoofed/action.yml"
+rm -rf -- "$consumer/actions"
+mkdir -p "$consumer/$folder"
+spoofed="$temp/composite-run-shellcheck-spoofed.txt"
+printf 'runs:\n  using: composite\n  steps:\n    - shell: bash\n      run: "true"\n    - shell: "pwsh ##[error]x"\n      run: "true"\n' >"$consumer/$folder/action.yml"
+git -C "$consumer" add -A
+(cd -- "$consumer" && bash "$OLDPWD/$check") >"$spoofed" 2>&1
+grep -Fx "visit $listed" "$spoofed"
+grep -Fx "check $listed runs.steps[0] (shell: bash)" "$spoofed"
+grep -Fx "skip $listed runs.steps[1]: shell is pwsh ##\[error]x, not bash/sh" "$spoofed"
+printf 'runs:\n  using: composite\n  steps:\n    - run: "true"\n' >"$consumer/$folder/action.yml"
+if (cd -- "$consumer" && bash "$OLDPWD/$check") >"$spoofed" 2>&1; then
+  echo 'A run: block without shell: unexpectedly passed.' >&2
+  exit 1
+fi
+grep -F '::error file=actions/t%0A%3A%3Aerror title=spoofed%3A%3Aspoofed/action.yml::' "$spoofed"
+if grep '^::error title=spoofed' "$spoofed"; then
+  echo 'A folder name with a newline started a workflow command.' >&2
+  exit 1
+fi
 rm -rf -- "$consumer"

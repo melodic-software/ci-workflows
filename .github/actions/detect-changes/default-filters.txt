@@ -15,6 +15,9 @@ zizmor:
   **/action.yml
   **/action.yaml
   **/zizmor.y*ml
+  **/dependabot.y*ml
+  **/.pre-commit-config.yaml
+  **/.pre-commit-hooks.yaml
   automation.json
 golangci:
   **/*.go
