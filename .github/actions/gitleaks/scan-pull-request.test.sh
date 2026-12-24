@@ -115,6 +115,15 @@ check_whole_history 'a scheduled scan finds a secret that a merge commit adds'
 expect_output "file=settings.txt,line=1::Secret detected by Gitleaks (rule: github-pat) in commit $leaking_sha."
 
 git -C "$origin" reset -q --hard "$base_sha"
+git -C "$origin" checkout -q -b leaking
+commit_settings "token = $secret" 'add a secret on a branch'
+git -C "$origin" checkout -q main
+git -C "$origin" merge -q --no-ff --no-edit leaking
+leaking_sha="$(git -C "$origin" rev-parse HEAD)"
+LOG_OPTS='--first-parent HEAD' check_whole_history 'a first-parent scan finds a secret that a merged branch brings'
+expect_output "file=settings.txt,line=1::Secret detected by Gitleaks (rule: github-pat) in commit $leaking_sha."
+
+git -C "$origin" reset -q --hard "$base_sha"
 for branch in first second; do
   git -C "$origin" checkout -q -b "$branch" "$base_sha"
   printf '%s\n' "$branch" >"$origin/$branch.txt"

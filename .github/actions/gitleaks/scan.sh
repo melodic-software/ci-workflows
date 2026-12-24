@@ -168,7 +168,7 @@ if [[ "$SCAN_MODE" == git ]]; then
       *) LOG_OPTS=HEAD ;;
     esac
   fi
-  if [[ -n "$commits" || "${RUNNER_OS:-}" != Windows ]]; then
+  if [[ -n "$commits" || ("${RUNNER_OS:-}" != Windows && " $LOG_OPTS " != *' --first-parent '*) ]]; then
     read -ra merge_selection <<<"$LOG_OPTS"
     LOG_OPTS="--remerge-diff $LOG_OPTS"
   fi
