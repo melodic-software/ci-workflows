@@ -130,14 +130,19 @@ jobs:
               .github/actions/**/action.yml
               .github/scripts/caller-breaks.cjs
               .github/scripts/check-workflow-call-surface.cjs
+              .github/scripts/workflow-permissions.cjs
               .github/scripts/workflow-yaml.cjs
               .github/actions/download-standards/**
+              vendor/yaml.min.cjs
             caller-settings:
+              .github/workflows/pr-require-checks.yml
               .github/workflows/_pr-test-contracts.yml
               .github/scripts/caller-breaks.cjs
               .github/scripts/check-caller-settings.ts
+              .github/scripts/workflow-yaml.cjs
               packages/automation-core/**
               schemas/**
+              vendor/yaml.min.cjs
             go:
               .github/workflows/pr-require-checks.yml
               .github/workflows/pr-run-checks-go.yml
