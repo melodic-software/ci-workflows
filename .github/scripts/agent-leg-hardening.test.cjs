@@ -111,13 +111,25 @@ test("_execute-agent.yml installs requested check tools via run-automation-core 
   fs.mkdirSync(repo);
   git(repo, "init", "--quiet");
   fs.writeFileSync(path.join(repo, "tracked.txt"), "before\n");
-  git(repo, "add", "tracked.txt");
+  for (const name of ["submodule", "moved submodule", "removed"]) {
+    const nested = path.join(repo, name);
+    fs.mkdirSync(nested);
+    git(nested, "init", "--quiet");
+    git(nested, "commit", "--quiet", "--allow-empty", "-m", "nested");
+  }
+  git(repo, "add", "-A");
   git(repo, "commit", "--quiet", "-m", "base");
   const baseSha = git(repo, "rev-parse", "HEAD");
   fs.mkdirSync(path.join(repo, ".automation-context"), { recursive: true });
   fs.writeFileSync(path.join(repo, ".automation-context", "scratch.txt"), "ephemeral\n");
   fs.writeFileSync(path.join(repo, "tracked.txt"), "after\n");
   fs.writeFileSync(path.join(repo, "added.txt"), "new\n");
+  fs.writeFileSync(path.join(repo, ".npmrc"), "");
+  fs.mkdirSync(path.join(repo, ".git", "info"), { recursive: true });
+  fs.writeFileSync(
+    path.join(repo, ".git", "info", "exclude"),
+    "# claude-code scrub-mode stubs\n/.npmrc\n",
+  );
 
   const planted = path.join(root, "planted-ran");
   const plant = path.join(root, "plant.sh");
@@ -131,6 +143,12 @@ test("_execute-agent.yml installs requested check tools via run-automation-core 
     git(repo, "config", key, value);
   }
   fs.copyFileSync(plant, path.join(repo, ".git", "hooks", "post-index-change"));
+  for (const name of ["submodule", "moved submodule"]) {
+    git(path.join(repo, name), "config", "core.fsmonitor", plant);
+  }
+  git(path.join(repo, "moved submodule"), "commit", "--quiet", "--allow-empty", "-m", "moved");
+  fs.rmSync(path.join(repo, "removed"), { recursive: true });
+  fs.rmSync(planted, { force: true });
 
   const exportStep = steps.find((s) => s.id === "export-patch");
   const output = path.join(root, "github-output");
@@ -157,7 +175,13 @@ test("_execute-agent.yml installs requested check tools via run-automation-core 
   const patch = fs.readFileSync(patchPath, "utf8");
   assert.match(patch, /^diff --git a\/added\.txt b\/added\.txt$/mu);
   assert.match(patch, /^diff --git a\/tracked\.txt b\/tracked\.txt$/mu);
-  assert.doesNotMatch(patch, /\.automation-context/u);
+  assert.match(
+    patch,
+    /^diff --git a\/moved submodule b\/moved submodule\nindex .+ 160000\n(?:.+\n){3}-Subproject commit .+\n\+Subproject commit .+$/mu,
+  );
+  assert.match(patch, /^diff --git a\/removed b\/removed\ndeleted file mode 160000$/mu);
+  assert.doesNotMatch(patch, /^diff --git a\/submodule/mu);
+  assert.doesNotMatch(patch, /\.automation-context|\.npmrc/u);
   assert.equal(fs.existsSync(planted), false, "nothing planted in .git ran");
 });
 
