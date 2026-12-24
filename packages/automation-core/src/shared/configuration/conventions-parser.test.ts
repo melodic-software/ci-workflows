@@ -7,6 +7,11 @@ import { loadConfig, parseAutomationConfig, parseConventionsConfig } from "./ind
 
 const validate = compileAutomationSchema();
 
+const verdictsOn = (conventions: object) => {
+  const raw = { schemaVersion: 1, conventions };
+  return [validate(raw), parseAutomationConfig({ raw }).ok];
+};
+
 const FULL_CONVENTIONS = {
   home: "config",
   standardsRepository: "melodic-software/standards",
@@ -55,12 +60,8 @@ test("full conventions block parses losslessly and passes automation.schema.json
 });
 
 test("home takes a safe repo-relative directory path and nothing else", () => {
-  const verdictsOn = (home: string) => {
-    const raw = { schemaVersion: 1, conventions: { home } };
-    return [validate(raw), parseAutomationConfig({ raw }).ok];
-  };
   for (const valid of ["config", "docs/conventions", ".config/conventions", "cfg/sub-dir_1.v2"]) {
-    assert.deepEqual(verdictsOn(valid), [true, true], valid);
+    assert.deepEqual(verdictsOn({ home: valid }), [true, true], valid);
   }
   for (const invalid of [
     "",
@@ -76,17 +77,13 @@ test("home takes a safe repo-relative directory path and nothing else", () => {
     "a b",
     "a\\b",
   ]) {
-    assert.deepEqual(verdictsOn(invalid), [false, false], invalid);
+    assert.deepEqual(verdictsOn({ home: invalid }), [false, false], invalid);
   }
 });
 
 test("standardsRepository takes one repository, none or false, and nothing else", () => {
-  const verdictsOn = (standardsRepository: string) => {
-    const raw = { schemaVersion: 1, conventions: { standardsRepository } };
-    return [validate(raw), parseAutomationConfig({ raw }).ok];
-  };
   for (const named of ["acme/standards", "none", "false"]) {
-    assert.deepEqual(verdictsOn(named), [true, true], named);
+    assert.deepEqual(verdictsOn({ standardsRepository: named }), [true, true], named);
   }
   for (const other of [
     "acme",
@@ -95,7 +92,7 @@ test("standardsRepository takes one repository, none or false, and nothing else"
     "https://github.com/acme/standards",
     "acme/rules ",
   ]) {
-    assert.deepEqual(verdictsOn(other), [false, false], other);
+    assert.deepEqual(verdictsOn({ standardsRepository: other }), [false, false], other);
   }
 });
 

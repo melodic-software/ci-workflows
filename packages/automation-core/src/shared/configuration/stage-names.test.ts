@@ -12,6 +12,8 @@ import {
 import { DEFAULT_STAGE_ROUTING, parseAutomationConfig } from "./index.ts";
 import { ACCEPTED_STAGE_NAMES } from "./stage-normalization.ts";
 
+const validate = compileAutomationSchema();
+
 const STAGE_MAPS = [
   {
     at: "stages",
@@ -73,7 +75,6 @@ for (const { at, withStages } of STAGE_MAPS) {
   });
 
   test(`the schema marks an unknown stage under ${at}`, () => {
-    const validate = compileAutomationSchema();
     assert.equal(
       validate(withStages(enabled(STAGES_IN_USE))),
       true,

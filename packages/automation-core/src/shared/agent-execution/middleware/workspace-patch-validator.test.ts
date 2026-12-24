@@ -80,6 +80,12 @@ function makeRoot(t: TestContext): string {
   return root;
 }
 
+function makeRootWithCheckout(t: TestContext): string {
+  const root = makeRoot(t);
+  makeCheckout(path.join(root, "repo"));
+  return root;
+}
+
 async function runStage(
   root: string,
   allowedEffects: readonly AllowedEffect[],
@@ -184,11 +190,10 @@ for (const [plant, leave] of Object.entries(PLANTS)) {
     ["read-only", READ_STAGE],
   ] as const) {
     test(`${plant} left in the checkout does not run after a ${stage} stage`, async (t) => {
-      const root = makeRoot(t);
+      const root = makeRootWithCheckout(t);
       const marker = path.join(root, "planted-ran");
       const program = path.join(root, "planted.sh");
       write(root, "planted.sh", `#!/bin/sh\necho ran >>'${marker}'\ncat\n`, 0o755);
-      makeCheckout(path.join(root, "repo"));
 
       const { patch, status, problems } = await runStage(root, effects, (repo) => {
         write(repo, "edited.txt", "after\n");
@@ -210,11 +215,10 @@ for (const [plant, leave] of Object.entries(PLANTS)) {
 }
 
 test("git gets no credential from the environment", async (t) => {
-  const root = makeRoot(t);
+  const root = makeRootWithCheckout(t);
   const log = path.join(root, "git-env");
   const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
   write(root, "bin/git", `#!/bin/sh\nenv >>'${log}'\nexec '${realGit}' "$@"\n`, 0o755);
-  makeCheckout(path.join(root, "repo"));
   const { PATH: hostPath = "" } = process.env;
   t.after(() => {
     process.env.PATH = hostPath;
@@ -294,8 +298,7 @@ function patchFromPlainGit(root: string, change: (repo: string) => void): string
 
 for (const [name, change] of Object.entries(CHANGES)) {
   test(`the patch is what plain git gives for ${name}`, async (t) => {
-    const root = makeRoot(t);
-    makeCheckout(path.join(root, "repo"));
+    const root = makeRootWithCheckout(t);
     const { patch, status } = await runStage(root, WRITE_STAGE, change);
     assert.equal(status, "pass");
     assert.equal(patch, patchFromPlainGit(root, change));
@@ -308,12 +311,10 @@ test("work that the agent committed is in the patch and counts as a change", asy
     write(repo, "edited.txt", "after\n");
     commitAll(repo);
   };
-  const writeRoot = makeRoot(t);
-  makeCheckout(path.join(writeRoot, "repo"));
+  const writeRoot = makeRootWithCheckout(t);
   assert.match((await runStage(writeRoot, WRITE_STAGE, change)).patch, /^\+after$/mu);
 
-  const readRoot = makeRoot(t);
-  makeCheckout(path.join(readRoot, "repo"));
+  const readRoot = makeRootWithCheckout(t);
   assert.deepEqual((await runStage(readRoot, READ_STAGE, change)).problems, [
     "Read-only stage modified workspace paths: edited.txt",
   ]);
@@ -328,8 +329,7 @@ const UNSEEN_EDITS: Readonly<Record<string, (repo: string) => void>> = {
 
 for (const [name, hide] of Object.entries(UNSEEN_EDITS)) {
   test(`a read-only stage reports an edit when the checkout's index ${name}`, async (t) => {
-    const root = makeRoot(t);
-    makeCheckout(path.join(root, "repo"));
+    const root = makeRootWithCheckout(t);
     const { problems } = await runStage(root, READ_STAGE, (repo) => {
       write(repo, "edited.txt", "after\n");
       hide(repo);
@@ -361,8 +361,7 @@ const LOST_STARTS: Readonly<Record<string, (repo: string) => void>> = {
 
 for (const [name, lose] of Object.entries(LOST_STARTS)) {
   test(`a read-only stage fails when ${name}`, async (t) => {
-    const root = makeRoot(t);
-    makeCheckout(path.join(root, "repo"));
+    const root = makeRootWithCheckout(t);
     const { problems, status } = await runStage(root, READ_STAGE, (repo) => {
       write(repo, "edited.txt", "after\n");
       lose(repo);
@@ -380,24 +379,21 @@ test("a file that .git/info/exclude lists counts as a change once it has content
     write(repo, "package.json", "{}\n");
     write(repo, ".git/info/exclude", "/.npmrc\n/a*\n/package.json\n");
   };
-  const writeRoot = makeRoot(t);
-  makeCheckout(path.join(writeRoot, "repo"));
+  const writeRoot = makeRootWithCheckout(t);
   const { patch } = await runStage(writeRoot, WRITE_STAGE, change);
   assert.deepEqual(
     [...patch.matchAll(/^diff --git a\/.+ b\/(.+)$/gmu)].map(([, name]) => name),
     ["a b c ", "package.json"],
   );
 
-  const readRoot = makeRoot(t);
-  makeCheckout(path.join(readRoot, "repo"));
+  const readRoot = makeRootWithCheckout(t);
   const { problems } = await runStage(readRoot, READ_STAGE, change);
   assert.deepEqual(problems, ['Read-only stage left untracked files: "a b c ", package.json']);
 });
 
 test("a folder with a submodule that became a link does not hide new files", async (t) => {
-  const root = makeRoot(t);
+  const root = makeRootWithCheckout(t);
   const repo = path.join(root, "repo");
-  makeCheckout(repo);
   makeNestedRepository(path.join(repo, "linked/submodule"));
   commitAll(repo);
   const { patch } = await runStage(root, WRITE_STAGE, () => {
@@ -411,8 +407,7 @@ test("a folder with a submodule that became a link does not hide new files", asy
 });
 
 test("a named pipe in place of .git/info/exclude does not hold up the check", async (t) => {
-  const root = makeRoot(t);
-  makeCheckout(path.join(root, "repo"));
+  const root = makeRootWithCheckout(t);
   const started = Date.now();
   const { patch } = await runStage(root, WRITE_STAGE, (repo) => {
     write(repo, "edited.txt", "after\n");
@@ -425,9 +420,8 @@ test("a named pipe in place of .git/info/exclude does not hold up the check", as
 });
 
 test("a checkout with a split index gives a patch", async (t) => {
-  const root = makeRoot(t);
+  const root = makeRootWithCheckout(t);
   const repo = path.join(root, "repo");
-  makeCheckout(repo);
   git(repo, "update-index", "--split-index");
   const { patch } = await runStage(root, WRITE_STAGE, () => write(repo, "edited.txt", "after\n"));
   assert.match(patch, /^\+after$/mu);

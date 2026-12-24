@@ -33,10 +33,12 @@ const capability = (entry: object) => ({
 });
 const activity = (entry: unknown) => capability({ activities: { comment: entry } });
 
-const rejectedPaths = (config: object) => {
-  const outcome = parseAutomationConfig({ raw: config });
-  return outcome.ok ? [] : outcome.rejections.map(({ path }) => path);
-};
+const rejectionsOf = (outcome: ReturnType<typeof parseAutomationConfig>) =>
+  outcome.ok ? [] : outcome.rejections;
+const rejectedPaths = (config: object) =>
+  rejectionsOf(parseAutomationConfig({ raw: config })).map(({ path }) => path);
+const messagesFor = (config: object) =>
+  rejectionsOf(parseAutomationConfig({ raw: config })).map(({ message }) => message);
 
 const SCHEMA_FILE = path.join(findRepoRoot(), "schemas", "v1", "automation.schema.json");
 
@@ -50,7 +52,14 @@ const LOADER_SCHEMA = schemaWithoutRatchets();
 
 const DOCUMENTS = documentsFor(LOADER_SCHEMA);
 
-const LOADED = new Set(DOCUMENTS.filter((document) => parseAutomationConfig({ raw: document }).ok));
+const OUTCOMES = DOCUMENTS.map((document) => ({
+  document,
+  outcome: parseAutomationConfig({ raw: document }),
+}));
+
+const LOADED = new Set(
+  OUTCOMES.filter(({ outcome }) => outcome.ok).map(({ document }) => document),
+);
 
 test("every value of every setting gets the same verdict from the schema and the loader, except the two that break the rule only the loader has", () => {
   const disputed = DOCUMENTS.filter((document) => validate(document) !== LOADED.has(document));
@@ -61,7 +70,9 @@ test("every value of every setting gets the same verdict from the schema and the
 });
 
 test("every message about a value that the loader rejects gives a fix and what does not count as one", () => {
-  const messages = DOCUMENTS.flatMap((document) => messagesFor(document as object));
+  const messages = OUTCOMES.flatMap(({ outcome }) =>
+    rejectionsOf(outcome).map(({ message }) => message),
+  );
   assert.deepEqual(
     messages.filter((message) => !/\. Fix: .+\. Not a fix: ./u.test(message)),
     [],
@@ -302,11 +313,6 @@ test("a JSON null is a broken document, not a request for the defaults", () => {
   assert.ok(parseAutomationConfig().ok);
   assert.ok(parseAutomationConfig({ sourcePath: "automation.json" }).ok);
 });
-
-const messagesFor = (config: object) => {
-  const outcome = parseAutomationConfig({ raw: config });
-  return outcome.ok ? [] : outcome.rejections.map(({ message }) => message);
-};
 
 const EFFECTS =
   "read-only, comment, label, issue-write, branch-push, pull-request-write, merge-queue";
