@@ -723,3 +723,107 @@ test("selectPathsForPatchFetch and partitionPrDiff collapse 350 uniform Tier-C d
   assert.equal(result.dedupedSummary.copies_unchanged.length, 349);
   assert.deepEqual(result.unseenFiles, []);
 });
+
+test("partitionPrDiff never collapses renames or overwrites oldFilename when a sensitive source is renamed into docs", () => {
+  const hunk = "@@ -1,2 +1,2 @@\n-old\n+new\n";
+  const files = [
+    {
+      filename: "docs/a.md",
+      oldFilename: "docs/old-a.md",
+      status: "R090",
+      oldMode: "100644",
+      newMode: "100644",
+      additions: 1,
+      deletions: 1,
+    },
+    {
+      filename: "docs/b.md",
+      oldFilename: ".github/workflows/gate.yml",
+      status: "R090",
+      oldMode: "100644",
+      newMode: "100644",
+      additions: 1,
+      deletions: 1,
+    },
+  ];
+  const patchesByPath = Object.fromEntries(
+    files.map((f) => [f.filename, patchFor(f.filename, hunk)]),
+  );
+
+  const result = partitionPrDiff({
+    files,
+    patchesByPath,
+    requireFullPatches: true,
+  });
+  assert.equal(result.summary.reviewableFiles, 2);
+  assert.equal(result.dedupedSummary.copies_unchanged.length, 0);
+  const gateEntry = result.riskInputFiles.find((f) => f.filename === "docs/b.md");
+  assert.equal(gateEntry?.oldFilename, ".github/workflows/gate.yml");
+});
+
+test("partitionPrDiff keeps agent, command, skill, and prompt markdown files un-deduped", () => {
+  const makeOid = (n: number, suffix: string) =>
+    `${n.toString(16).padStart(8, "0")}${suffix.repeat(32)}`;
+  const hunk = "@@ -5,2 +5,2 @@\n-old\n+new\n";
+  const promptDocs = [
+    modifiedFile("plugins/alpha/agents/reviewer.md", makeOid(1, "a"), makeOid(1, "b")),
+    modifiedFile("plugins/beta/commands/run.md", makeOid(2, "a"), makeOid(2, "b")),
+    modifiedFile("plugins/gamma/skills/audit/context/rules.md", makeOid(3, "a"), makeOid(3, "b")),
+    modifiedFile("prompts/system.md", makeOid(4, "a"), makeOid(4, "b")),
+    modifiedFile("docs/plain-1.md", makeOid(5, "a"), makeOid(5, "b")),
+    modifiedFile("docs/plain-2.md", makeOid(6, "a"), makeOid(6, "b")),
+  ];
+  const patchesByPath = Object.fromEntries(
+    promptDocs.map((f) => [f.filename, patchFor(f.filename, hunk)]),
+  );
+
+  const result = partitionPrDiff({
+    files: promptDocs,
+    patchesByPath,
+    requireFullPatches: true,
+  });
+  assert.equal(result.summary.reviewableFiles, 5);
+  assert.equal(result.dedupedSummary.copies_unchanged.length, 1);
+  assert.deepEqual(
+    [...(result.partitions[0]?.manifest.required_files_reviewed ?? [])].sort((a, b) =>
+      a.localeCompare(b),
+    ),
+    [
+      "docs/plain-1.md",
+      "plugins/alpha/agents/reviewer.md",
+      "plugins/beta/commands/run.md",
+      "plugins/gamma/skills/audit/context/rules.md",
+      "prompts/system.md",
+    ],
+  );
+});
+
+test("partitionPrDiff separates relative-link Tier-C markdown hunks by directory depth", () => {
+  const makeOid = (n: number, suffix: string) =>
+    `${n.toString(16).padStart(8, "0")}${suffix.repeat(32)}`;
+  const hunk =
+    "@@ -5,2 +5,2 @@\n-See [policy](../conventions/policy.md).\n+See [policy](../config/policy.md).\n";
+  const files = [
+    modifiedFile("docs/a.md", makeOid(1, "1"), makeOid(1, "2")),
+    modifiedFile("docs/b.md", makeOid(2, "1"), makeOid(2, "2")),
+    modifiedFile("docs/nested/c.md", makeOid(3, "1"), makeOid(3, "2")),
+    modifiedFile("docs/nested/d.md", makeOid(4, "1"), makeOid(4, "2")),
+  ];
+  const patchesByPath = Object.fromEntries(
+    files.map((f) => [f.filename, patchFor(f.filename, hunk)]),
+  );
+
+  const result = partitionPrDiff({
+    files,
+    patchesByPath,
+    requireFullPatches: true,
+  });
+  assert.equal(result.summary.reviewableFiles, 2);
+  assert.equal(result.dedupedSummary.copies_unchanged.length, 2);
+  assert.deepEqual(
+    [...(result.partitions[0]?.manifest.required_files_reviewed ?? [])].sort((a, b) =>
+      a.localeCompare(b),
+    ),
+    ["docs/a.md", "docs/nested/c.md"],
+  );
+});

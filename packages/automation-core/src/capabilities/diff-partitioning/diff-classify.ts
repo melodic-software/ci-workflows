@@ -3,6 +3,7 @@ import {
   type DeduplicatePatchCopiesOptions,
   deduplicateIdenticalPatchCopies,
   deduplicateSyncedPluginCopies,
+  isUniversalDocDedupeEligible,
 } from "./diff-dedupe.ts";
 import type { GitNumstatEntry, GitRawEntry } from "./diff-parser.ts";
 import type { DiffFileCategory, DiffFileInput, DiffRiskTier } from "./diff-types.ts";
@@ -17,7 +18,7 @@ export {
 };
 
 export const TIER2_MAX_FILES_FOR_FETCH = 300;
-export const TIER_C_DEDUPE_MAX_FETCH = 2000;
+const TIER_C_DEDUPE_MAX_FETCH = 2000;
 
 export interface DiffFileClassification {
   readonly riskTier: DiffRiskTier;
@@ -193,10 +194,13 @@ export function selectPathsForPatchFetch(entries: readonly DiffFileInput[]): {
   const tierA = reviewable.filter((f) => f.riskTier === "A");
   const tierB = reviewable.filter((f) => f.riskTier === "B");
   const tierC = reviewable.filter((f) => f.riskTier === "C");
-  const distinctTierCShapes = new Set(tierC.map((f) => changeShapeKey(f))).size;
+  const eligibleDocTierC = tierC.filter((f) => isUniversalDocDedupeEligible(f));
+  const nonEligibleTierCCount = tierC.length - eligibleDocTierC.length;
+  const distinctDocShapes = new Set(eligibleDocTierC.map((f) => changeShapeKey(f))).size;
   if (
     reviewable.length <= TIER_C_DEDUPE_MAX_FETCH &&
-    tierA.length + tierB.length + distinctTierCShapes <= TIER2_MAX_FILES_FOR_FETCH
+    tierA.length + tierB.length + nonEligibleTierCCount + distinctDocShapes <=
+      TIER2_MAX_FILES_FOR_FETCH
   ) {
     return Object.freeze({
       pathsToFetch: Object.freeze(reviewable.map((f) => f.filename)),

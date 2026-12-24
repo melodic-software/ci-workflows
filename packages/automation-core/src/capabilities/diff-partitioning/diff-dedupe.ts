@@ -5,6 +5,36 @@ const GIT_BLOB_OID_RE = /^[0-9a-f]{7,64}$/u;
 const ZERO_BLOB_OID_RE = /^0+$/u;
 const PLUGIN_SHARED_COPY_RE = /^plugins\/[^/]+\/(.+)$/u;
 const CHANGES_FRAGMENT_RE = /^\.changes\/[^/]+\/[^/]+\.md$/u;
+const INERT_DOC_MD_RE = /\.md$/iu;
+const NON_INERT_MD_FOLDER_RE =
+  /(?:^|\/)(?:agents|commands|skills|prompts|__tests__|tests?|fixtures)\//iu;
+const RELATIVE_LINK_RE = /\.\.?\//u;
+
+export function isUniversalDocDedupeEligible(
+  entry: DiffFileInput & { readonly riskTier?: DiffRiskTier | undefined },
+): boolean {
+  const status = entry.status ?? "M";
+  if (entry.riskTier !== "C") return false;
+  if (entry.oldFilename) return false;
+  if (status !== "M" && status !== "A" && status !== "D") return false;
+  return INERT_DOC_MD_RE.test(entry.filename) && !NON_INERT_MD_FOLDER_RE.test(entry.filename);
+}
+
+function hasRelativeLinkInChangedLines(patchText: string): boolean {
+  for (const line of patchText.split("\n")) {
+    if (
+      (line.startsWith("+") && !line.startsWith("+++ ")) ||
+      (line.startsWith("-") && !line.startsWith("--- "))
+    ) {
+      if (RELATIVE_LINK_RE.test(line)) return true;
+    }
+  }
+  return false;
+}
+
+function pathDepth(filename: string): number {
+  return filename.split("/").length;
+}
 
 function hasVerifiableBlobPair(oldBlob: string | undefined, newBlob: string | undefined): boolean {
   if (!oldBlob || !newBlob) return false;
@@ -131,7 +161,11 @@ function assignBucketRepresentatives<T extends { readonly filename: string }>(
 }
 
 function deduplicateByContentKey<
-  T extends { readonly filename: string; readonly category: DiffFileCategory },
+  T extends {
+    readonly filename: string;
+    readonly oldFilename?: string | null | undefined;
+    readonly category: DiffFileCategory;
+  },
 >(
   entries: readonly T[],
   keyOf: (entry: T) => string | null,
@@ -143,6 +177,7 @@ function deduplicateByContentKey<
 } {
   const groups = new Map<string, T[]>();
   for (const entry of entries) {
+    if (entry.oldFilename) continue;
     const key = keyOf(entry);
     if (key === null) continue;
     const bucket = groups.get(key);
@@ -221,8 +256,11 @@ export function deduplicateIdenticalPatchCopies<
       if (lookupVerifiedCanonical(verifiedCopyMap, candidate.filename) === anchor.filename) {
         return true;
       }
-      if (anchor.riskTier === "C" && candidate.riskTier === "C") {
-        return true;
+      if (isUniversalDocDedupeEligible(anchor) && isUniversalDocDedupeEligible(candidate)) {
+        return (
+          !hasRelativeLinkInChangedLines(anchor.patchText) ||
+          pathDepth(anchor.filename) === pathDepth(candidate.filename)
+        );
       }
       const blobsDiffer =
         hasVerifiableBlobPair(anchor.oldBlob, anchor.newBlob) &&
