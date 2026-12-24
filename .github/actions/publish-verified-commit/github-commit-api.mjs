@@ -1,7 +1,3 @@
-/**
- * GitHub GraphQL and Git Data REST API transport helpers for `publish-verified-commit`.
- */
-
 import { CREATE_COMMIT_ON_BRANCH_MUTATION } from "#automation-core/code-hosting";
 
 function encodeRefPath(branch) {
@@ -40,11 +36,6 @@ export async function repoRequest(ctx, method, path, body) {
   });
 }
 
-/**
- * Read remote branch head SHA, returning `null` if the branch does not exist (`404`).
- * @param {{ readonly apiUrl: string; readonly token: string; readonly owner: string; readonly repo: string; readonly branch: string }} ctx
- * @returns {Promise<string | null>}
- */
 export async function readRemoteBranchSha(ctx) {
   const res = await repoRequest(ctx, "GET", `git/ref/heads/${encodeRefPath(ctx.branch)}`);
   if (res.status === 404) return null;
@@ -56,15 +47,6 @@ export async function readRemoteBranchSha(ctx) {
   return String(res.data?.object?.sha || "");
 }
 
-/**
- * Execute GraphQL `createCommitOnBranch` and return the created commit OID.
- * @param {{
- *   readonly graphqlUrl: string;
- *   readonly token: string;
- *   readonly variables: unknown;
- * }} req
- * @returns {Promise<string>}
- */
 export async function executeCreateCommitOnBranch({ graphqlUrl, token, variables }) {
   const response = await fetch(graphqlUrl, {
     method: "POST",
@@ -98,25 +80,6 @@ export async function executeCreateCommitOnBranch({ graphqlUrl, token, variables
   return oid;
 }
 
-/**
- * Verified commit via GitHub REST Git Data API when staged changes introduce mode `100755`
- * or when atomically replacing a branch ref on top of `baseSha` without pre-resetting it.
- * Omits `author` and `committer` so GitHub signs the commit with its web-flow key (`verified: true`).
- * @param {{
- *   readonly apiUrl: string;
- *   readonly token: string;
- *   readonly owner: string;
- *   readonly repo: string;
- *   readonly branch: string;
- *   readonly parentSha: string;
- *   readonly headline: string;
- *   readonly body: string;
- *   readonly additions: readonly { readonly path: string; readonly contents: string; readonly mode: string }[];
- *   readonly deletions: readonly { readonly path: string }[];
- *   readonly force?: boolean;
- * }} params
- * @returns {Promise<string>}
- */
 export async function executeVerifiedRestCommit(params) {
   const parentRes = await repoRequest(params, "GET", `git/commits/${params.parentSha}`);
   if (!parentRes.ok) {
@@ -125,7 +88,6 @@ export async function executeVerifiedRestCommit(params) {
     );
   }
   const baseTreeSha = String(parentRes.data?.tree?.sha || "");
-  /** @type {{ path: string; mode: string; type: string; sha: string | null }[]} */
   const treeEntries = [];
   for (const add of params.additions) {
     const blobRes = await repoRequest(params, "POST", "git/blobs", {

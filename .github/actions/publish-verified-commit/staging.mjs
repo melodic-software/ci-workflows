@@ -1,8 +1,3 @@
-/**
- * Patch application, directory staging, and cached-diff validation helpers
- * for `publish-verified-commit`.
- */
-
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -20,26 +15,6 @@ function resetWorkingTree(cwd) {
   spawnSync("git", ["clean", "-fd"], { cwd, stdio: "ignore" });
 }
 
-/**
- * Apply optional structured-output gate, patch file, and directory staging, then collect
- * validated base64 additions and deletions from the git index.
- * @param {{
- *   readonly cwd: string;
- *   readonly structuredOutputFile?: string;
- *   readonly patchFile?: string;
- *   readonly stageDir?: string;
- *   readonly stageSubdir?: string;
- *   readonly enforceRestrictedPaths: boolean;
- *   readonly standardsDir?: string;
- * }} opts
- * @returns {{
- *   readonly ready: boolean;
- *   readonly rejectedReason: string;
- *   readonly hasExecutableModeChange: boolean;
- *   readonly additions: readonly { readonly path: string; readonly contents: string; readonly mode: string }[];
- *   readonly deletions: readonly { readonly path: string }[];
- * }}
- */
 export function prepareStagedChanges({
   cwd,
   structuredOutputFile,
@@ -127,9 +102,7 @@ export function prepareStagedChanges({
     return skip(contentRejection);
   }
 
-  /** @type {{ readonly path: string; readonly contents: string; readonly mode: string }[]} */
   const additions = [];
-  /** @type {{ readonly path: string }[]} */
   const deletions = [];
   for (const entry of entries) {
     if (entry.status === "D") {
