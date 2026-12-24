@@ -5,6 +5,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
+const { compareCodeUnits } = require("#automation-core/types");
+
 const {
   flattenSteps,
   listWorkflowFiles,
@@ -27,7 +29,7 @@ function listActionFiles(directory = ACTIONS_DIR) {
       files.push(path.relative(REPO_ROOT, full));
     }
   }
-  return files.sort();
+  return files.sort(compareCodeUnits);
 }
 
 test("actions.lock exists, parses cleanly, and covers every workflow without stale entries", () => {
@@ -69,9 +71,7 @@ test("every self-repo workflow and composite action reference uses $/ instead of
   };
 
   for (const workflowPath of listWorkflowFiles(REPO_ROOT)) {
-    const workflow = parseWorkflow(
-      fs.readFileSync(path.join(REPO_ROOT, workflowPath), "utf8"),
-    );
+    const workflow = parseWorkflow(fs.readFileSync(path.join(REPO_ROOT, workflowPath), "utf8"));
     for (const [jobId, job] of Object.entries(workflow.jobs ?? {})) {
       if (!job || typeof job !== "object") continue;
       check(`${workflowPath} job ${jobId}`, job.uses);
@@ -82,9 +82,7 @@ test("every self-repo workflow and composite action reference uses $/ instead of
   }
 
   for (const actionPath of listActionFiles()) {
-    const composite = parseWorkflow(
-      fs.readFileSync(path.join(REPO_ROOT, actionPath), "utf8"),
-    );
+    const composite = parseWorkflow(fs.readFileSync(path.join(REPO_ROOT, actionPath), "utf8"));
     for (const step of flattenSteps(composite?.runs?.steps)) {
       check(actionPath, step.uses);
     }

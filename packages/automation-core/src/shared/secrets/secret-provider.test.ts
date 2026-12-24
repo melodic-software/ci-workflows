@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import test from "node:test";
+
 import {
   type AgentCredential,
+  compareCodeUnits,
   SecurityGuardError,
 } from "#shared/kernel/index.ts";
+
 import {
   collectSecretValues,
   parseStructuredAgentCredential,
@@ -55,7 +58,7 @@ test("collectSecretValues collects every header and environment value, whatever 
     headers: { type: "header-secret-1", scheme: "Token header-secret-2" },
     metadata: { scope: "read-only", keyId: "public-key-id" },
   });
-  assert.deepEqual([...values].sort(), [
+  assert.deepEqual([...values].sort(compareCodeUnits), [
     "Token header-secret-2",
     "env-secret-1",
     "env-secret-2",
@@ -158,12 +161,7 @@ test("resolveSecretCredential supports vault-exec and custom-command without she
   });
 
   assert.equal(seenBinary, "vault");
-  assert.deepEqual(seenArgs, [
-    "kv",
-    "get",
-    "-format=json",
-    "kv/automation/gemini",
-  ]);
+  assert.deepEqual(seenArgs, ["kv", "get", "-format=json", "kv/automation/gemini"]);
   assert.equal(resolved.value, "vault-secret-gemini");
   assert.equal(resolved.extraEnv?.GOOGLE_CLOUD_PROJECT, "proj-1");
 

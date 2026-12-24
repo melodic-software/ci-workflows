@@ -5,27 +5,20 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-const ACTION_DIR = path.join(
-  __dirname,
-  "..",
-  "actions",
-  "verify-pulumi-deploy-policy",
-);
-const read = (...parts) =>
-  fs.readFileSync(path.join(ACTION_DIR, ...parts), "utf8");
+const { compareCodeUnits } = require("#automation-core/types");
+
+const ACTION_DIR = path.join(__dirname, "..", "actions", "verify-pulumi-deploy-policy");
+const read = (...parts) => fs.readFileSync(path.join(ACTION_DIR, ...parts), "utf8");
 const action = read("action.yml");
 const guard = read("guard.sh");
 const contract = JSON.parse(read("contracts", "pulumi-oidc-policies.json"));
 
 const byRepository = Object.fromEntries(
-  contract.personalAllowPolicies.map((policy) => [
-    policy.rules.repository,
-    policy,
-  ]),
+  contract.personalAllowPolicies.map((policy) => [policy.rules.repository, policy]),
 );
 
 test("contract holds the github-iac policy and an azure-iac policy that differs only in repository identity and sub", () => {
-  assert.deepEqual(Object.keys(byRepository).sort(), [
+  assert.deepEqual(Object.keys(byRepository).sort(compareCodeUnits), [
     "melodic-software/azure-iac",
     "melodic-software/github-iac",
   ]);
@@ -43,11 +36,7 @@ test("contract holds the github-iac policy and an azure-iac policy that differs 
 });
 
 test("deployment guard exposes only reviewed state-adoption outputs", () => {
-  for (const input of [
-    "policy-contract",
-    "stack-name",
-    "operational-resource-urns-json",
-  ]) {
+  for (const input of ["policy-contract", "stack-name", "operational-resource-urns-json"]) {
     assert.match(action, new RegExp(`^ {2}${input}:`, "mu"));
   }
   for (const output of [
@@ -72,10 +61,7 @@ test("guard audits the complete personal allow set before exporting state", () =
   const policyOffset = guard.indexOf("actual_policies=");
   const exportOffset = guard.indexOf("stack export");
   assert.ok(policyOffset >= 0 && exportOffset > policyOffset);
-  assert.match(
-    guard,
-    /select\(\.decision == "allow" and \.tokenType == "personal"\)/u,
-  );
+  assert.match(guard, /select\(\.decision == "allow" and \.tokenType == "personal"\)/u);
   assert.match(guard, /cmp -s "\$expected_policies" "\$actual_policies"/u);
   assert.match(guard, /\.count == 0 or \.count == 1/u);
   assert.match(guard, /type == "array" and\n\s+length <= 64/u);
@@ -88,10 +74,7 @@ test("guard audits the complete personal allow set before exporting state", () =
 test("bundled OIDC contract is exact, wildcard-free, and covers the organization IaC repositories", () => {
   assert.equal(contract.schemaVersion, 2);
   assert.equal(contract.organization, "kyle-sexton");
-  assert.equal(
-    contract.issuerUrl,
-    "https://token.actions.githubusercontent.com",
-  );
+  assert.equal(contract.issuerUrl, "https://token.actions.githubusercontent.com");
   assert.equal(contract.personalAllowPolicies.length, 2);
   const identities = {
     "melodic-software/github-iac": {
@@ -108,10 +91,8 @@ test("bundled OIDC contract is exact, wildcard-free, and covers the organization
     },
   };
   assert.deepEqual(
-    contract.personalAllowPolicies
-      .map((policy) => policy.rules.repository)
-      .sort(),
-    Object.keys(identities).sort(),
+    contract.personalAllowPolicies.map((policy) => policy.rules.repository).sort(),
+    Object.keys(identities).sort(compareCodeUnits),
   );
   for (const policy of contract.personalAllowPolicies) {
     const identity = identities[policy.rules.repository];

@@ -7,24 +7,19 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
+const { compareCodeUnits } = require("#automation-core/types");
+
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const ACTIONS_DIR = path.join(__dirname, "..", "actions");
-const CHECK_CACHED_ASSET_SH = path.join(
-  ACTIONS_DIR,
-  "_shared",
-  "check-cached-asset.sh",
-);
+const CHECK_CACHED_ASSET_SH = path.join(ACTIONS_DIR, "_shared", "check-cached-asset.sh");
 const CACHE_USES = /^actions\/cache(?:\/(restore|save))?@/u;
 
 function cacheSteps() {
   const found = [];
   for (const entry of fs.readdirSync(ACTIONS_DIR, { recursive: true })) {
-    if (
-      path.basename(entry) !== "action.yml" ||
-      entry.split(path.sep).includes("node_modules")
-    ) {
+    if (path.basename(entry) !== "action.yml" || entry.split(path.sep).includes("node_modules")) {
       continue;
     }
     const dir = path.dirname(entry);
@@ -42,10 +37,7 @@ function cacheSteps() {
 
 const checkCacheFixtureDir = makeTemporaryDirectory("release-cache-trust-");
 const ASSET_PAYLOAD = Buffer.from("release-cache-trust-asset");
-const ASSET_SHA = crypto
-  .createHash("sha256")
-  .update(ASSET_PAYLOAD)
-  .digest("hex");
+const ASSET_SHA = crypto.createHash("sha256").update(ASSET_PAYLOAD).digest("hex");
 const HIT_CACHE_DIR = path.join(checkCacheFixtureDir, "hit-cache");
 const MISS_CACHE_DIR = path.join(checkCacheFixtureDir, "miss-cache");
 fs.mkdirSync(HIT_CACHE_DIR, { recursive: true });
@@ -88,37 +80,14 @@ function evaluateCheckCachedAsset(event, ref, defaultBranch, localHit) {
   return parsed;
 }
 
-function runs(
-  { step, kind },
-  event,
-  ref,
-  defaultBranch = "main",
-  output = "false",
-) {
+function runs({ step, kind }, event, ref, defaultBranch = "main", output = "false") {
   const localHit = output === "true";
   const resolvedOutputs = new Map();
-  if (
-    /steps\.[\w-]+-local\.outputs\.should-(?:restore|save)/u.test(
-      String(step.if ?? ""),
-    )
-  ) {
-    const checked = evaluateCheckCachedAsset(
-      event,
-      ref,
-      defaultBranch,
-      localHit,
-    );
-    const localStepId = /steps\.([\w-]+-local)\.outputs\./u.exec(
-      String(step.if ?? ""),
-    )[1];
-    resolvedOutputs.set(
-      `steps.${localStepId}.outputs.should-restore`,
-      checked["should-restore"],
-    );
-    resolvedOutputs.set(
-      `steps.${localStepId}.outputs.should-save`,
-      checked["should-save"],
-    );
+  if (/steps\.[\w-]+-local\.outputs\.should-(?:restore|save)/u.test(String(step.if ?? ""))) {
+    const checked = evaluateCheckCachedAsset(event, ref, defaultBranch, localHit);
+    const localStepId = /steps\.([\w-]+-local)\.outputs\./u.exec(String(step.if ?? ""))[1];
+    resolvedOutputs.set(`steps.${localStepId}.outputs.should-restore`, checked["should-restore"]);
+    resolvedOutputs.set(`steps.${localStepId}.outputs.should-save`, checked["should-save"]);
     resolvedOutputs.set(`steps.${localStepId}.outputs.hit`, checked.hit);
   }
 
@@ -152,7 +121,7 @@ function runs(
 const steps = cacheSteps();
 
 test("the release caches are found", () => {
-  const found = steps.map(({ dir, kind }) => `${dir}:${kind}`).sort();
+  const found = steps.map(({ dir, kind }) => `${dir}:${kind}`).sort(compareCodeUnits);
   const expected = [
     "actionlint:restore",
     "actionlint:restore",
@@ -168,7 +137,7 @@ test("the release caches are found", () => {
       "typos",
       "zizmor",
     ].flatMap((dir) => [`${dir}:restore`, `${dir}:save`]),
-  ].sort();
+  ].sort(compareCodeUnits);
   assert.deepEqual(found, expected);
 });
 
@@ -182,11 +151,7 @@ test("every release cache runs on the default branch or a schedule after a miss"
         ["schedule", ""],
         ["workflow_dispatch", "main"],
       ]) {
-        assert.equal(
-          runs(entry, event, "refs/heads/main", defaultBranch, output),
-          true,
-          label,
-        );
+        assert.equal(runs(entry, event, "refs/heads/main", defaultBranch, output), true, label);
       }
     }
   }
@@ -205,9 +170,7 @@ test("release cache save never runs for a pull request or another ref, while rea
   ];
   for (const entry of steps) {
     const label = `${entry.dir}: ${entry.step.name}`;
-    const hasPriorHitGuard = /steps\.[\w-]+\.outputs\.[\w-]+/u.test(
-      String(entry.step.if ?? ""),
-    );
+    const hasPriorHitGuard = /steps\.[\w-]+\.outputs\.[\w-]+/u.test(String(entry.step.if ?? ""));
     for (const [event, ref] of cases) {
       for (const output of ["", "false", "true"]) {
         const expected =

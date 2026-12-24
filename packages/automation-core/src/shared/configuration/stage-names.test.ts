@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+
+import { compareCodeUnits } from "#shared/kernel/index.ts";
 import {
   compileAutomationSchema,
   findRepoRoot,
 } from "#shared/runtime/automation-schema.fixture.ts";
+
 import { DEFAULT_STAGE_ROUTING, parseAutomationConfig } from "./index.ts";
 import { ACCEPTED_STAGE_NAMES } from "./stage-normalization.ts";
 
@@ -87,9 +90,7 @@ const hintFor = (name: string) => {
   });
   assert.ok(!outcome.ok);
   const [rejection] = outcome.rejections;
-  return /^Unknown stage "[^"]+" \((.+)\)\. Fix: /u.exec(
-    rejection?.message ?? "",
-  )?.[1];
+  return /^Unknown stage "[^"]+" \((.+)\)\. Fix: /u.exec(rejection?.message ?? "")?.[1];
 };
 
 for (const [name, closest] of [
@@ -107,20 +108,14 @@ for (const name of ["unblock", "work", "review", "simplify", "security"]) {
     const listed = /^accepted names: (.+)$/u.exec(hintFor(name) ?? "")?.[1];
     assert.deepEqual(
       listed?.split(", "),
-      [...ACCEPTED_STAGE_NAMES].filter((key) => !/[A-Z]/u.test(key)).sort(),
+      [...ACCEPTED_STAGE_NAMES].filter((key) => !/[A-Z]/u.test(key)).sort(compareCodeUnits),
     );
   });
 }
 
 test("the schema and the loader accept the same stage names", () => {
   const schema = JSON.parse(
-    readFileSync(
-      path.join(findRepoRoot(), "schemas/v1/automation.schema.json"),
-      "utf8",
-    ),
+    readFileSync(path.join(findRepoRoot(), "schemas/v1/automation.schema.json"), "utf8"),
   );
-  assert.deepEqual(
-    schema.$defs.stageName.enum,
-    [...ACCEPTED_STAGE_NAMES].sort(),
-  );
+  assert.deepEqual(schema.$defs.stageName.enum, [...ACCEPTED_STAGE_NAMES].sort(compareCodeUnits));
 });

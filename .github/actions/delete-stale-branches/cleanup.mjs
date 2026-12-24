@@ -2,27 +2,17 @@ import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
+
 import { BudgetSpent, budgetedClient, pages } from "../_shared/github-rest.mjs";
-import {
-  excluded,
-  laneIssue,
-  lastPull,
-  linkedIssues,
-  maxDeletes,
-} from "./rules.mjs";
+import { excluded, laneIssue, lastPull, linkedIssues, maxDeletes } from "./rules.mjs";
 
 export function client(
   env,
-  {
-    pace = () => delay(200),
-    dryRun = true,
-    budget = Number(env.CALL_BUDGET ?? 600),
-  } = {},
+  { pace = () => delay(200), dryRun = true, budget = Number(env.CALL_BUDGET ?? 600) } = {},
 ) {
   const rest = budgetedClient(env, { budget, pace });
   const call = async (method, path, body) => {
-    if (dryRun && method !== "GET")
-      throw new Error(`dry-run refuses ${method} ${path}`);
+    if (dryRun && method !== "GET") throw new Error(`dry-run refuses ${method} ${path}`);
     const json = await rest(method, path, body);
     if (path === "/graphql" && (json?.errors?.length || !json?.data)) {
       throw new Error(
@@ -36,8 +26,7 @@ export function client(
 }
 
 const refPath = (name) => name.split("/").map(encodeURIComponent).join("/");
-const readTip = (call, repo, name) =>
-  call("GET", `/repos/${repo}/git/ref/heads/${refPath(name)}`);
+const readTip = (call, repo, name) => call("GET", `/repos/${repo}/git/ref/heads/${refPath(name)}`);
 
 export async function evaluate(call, { repo, owner, defaultBranch }, branch) {
   const { name, sha } = branch;
@@ -60,8 +49,7 @@ export async function evaluate(call, { repo, owner, defaultBranch }, branch) {
   if (issue) {
     const read = await call("GET", `/repos/${repo}/issues/${issue}`);
     if (!read) return report("its issue could not be read", { issue, pr });
-    if (read.state !== "closed")
-      return keep("its issue is open", { issue, pr });
+    if (read.state !== "closed") return keep("its issue is open", { issue, pr });
   } else {
     if (!pull) return report("never had a pull request", {});
     for (const number of linkedIssues(pull.body, repo)) {
@@ -78,9 +66,7 @@ export async function evaluate(call, { repo, owner, defaultBranch }, branch) {
   }
 
   let rule;
-  if (!pull) {
-    rule = "lane-issue-closed";
-  } else {
+  if (pull) {
     const tipMoved = pull.head?.sha !== sha;
     if (pull.merged_at && !tipMoved) {
       rule = "pr-merged";
@@ -90,32 +76,27 @@ export async function evaluate(call, { repo, owner, defaultBranch }, branch) {
         `/repos/${repo}/compare/${encodeURIComponent(defaultBranch)}...${encodeURIComponent(sha)}`,
       );
       if (!Number.isSafeInteger(compare?.ahead_by))
-        return report(
-          "its commits ahead of the default branch could not be read",
-          { issue, pr },
-        );
+        return report("its commits ahead of the default branch could not be read", { issue, pr });
       if (compare.ahead_by > 0)
-        return report(
-          `merged, then ${compare.ahead_by} commit(s) ahead of ${defaultBranch}`,
-          { issue, pr },
-        );
+        return report(`merged, then ${compare.ahead_by} commit(s) ahead of ${defaultBranch}`, {
+          issue,
+          pr,
+        });
       rule = "pr-merged-no-commits-ahead";
-    } else if (!tipMoved) {
-      rule = "pr-closed";
-    } else {
+    } else if (tipMoved) {
       return report("pull request closed unmerged, then the tip moved", {
         issue,
         pr,
       });
+    } else {
+      rule = "pr-closed";
     }
+  } else {
+    rule = "lane-issue-closed";
   }
 
-  const rules = await call(
-    "GET",
-    `/repos/${repo}/rules/branches/${refPath(name)}`,
-  );
-  if (!Array.isArray(rules))
-    return report("the rules for it could not be read", { issue, pr });
+  const rules = await call("GET", `/repos/${repo}/rules/branches/${refPath(name)}`);
+  if (!Array.isArray(rules)) return report("the rules for it could not be read", { issue, pr });
   if (rules.length > 0) return keep("a ruleset applies to it", { issue, pr });
   return { verdict: "delete", rule, issue, pr };
 }
@@ -128,14 +109,12 @@ async function stillDeletable(call, { repo, owner }, { name, sha }) {
     "GET",
     `/repos/${repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${name}`)}&per_page=1`,
   );
-  if (!Array.isArray(from) || from.length > 0)
-    return "a pull request from it is open";
+  if (!Array.isArray(from) || from.length > 0) return "a pull request from it is open";
   const into = await call(
     "GET",
     `/repos/${repo}/pulls?state=open&base=${encodeURIComponent(name)}&per_page=1`,
   );
-  if (!Array.isArray(into) || into.length > 0)
-    return "a pull request into it is open";
+  if (!Array.isArray(into) || into.length > 0) return "a pull request into it is open";
   return null;
 }
 
@@ -166,8 +145,7 @@ const RULES = new Set([
   "pr-closed",
 ]);
 const SHA = /^[0-9a-f]{40}$/;
-const issueRef = (value) =>
-  value === null || (Number.isSafeInteger(value) && value > 0);
+const issueRef = (value) => value === null || (Number.isSafeInteger(value) && value > 0);
 
 const row = (cells) =>
   `| ${cells.map((c) => String(c ?? "").replaceAll("|", "\\|")).join(" | ")} |`;
@@ -185,6 +163,8 @@ const candidateRow = (c) =>
   ]);
 const reasons = (list) => list.map((r) => `- \`${r.name}\`: ${r.reason}`);
 
+const printLine = (line) => process.stdout.write(`${line}\n`);
+
 const isDryRun = (env) => env.DRY_RUN !== "false";
 
 const checkRepo = (repo) => {
@@ -193,23 +173,18 @@ const checkRepo = (repo) => {
   return repo;
 };
 
-export async function plan(env, { call, log = console.log }) {
+export async function plan(env, { call, log = printLine }) {
   const repo = checkRepo(env.REPOSITORY);
   const dryRun = isDryRun(env);
   const owner = repo.split("/")[0];
   const cap = maxDeletes(env.MAX_DELETES_PER_RUN);
-  const evalLimit =
-    (call.remaining?.() ?? Number.POSITIVE_INFINITY) - deleteBudget(cap);
+  const evalLimit = (call.remaining?.() ?? Number.POSITIVE_INFINITY) - deleteBudget(cap);
   if (evalLimit <= 0)
-    throw new Error(
-      `the call budget does not cover ${cap} deletes and any reads`,
-    );
+    throw new Error(`the call budget does not cover ${cap} deletes and any reads`);
   let evalUsed = 0;
   const read = async (method, path) => {
     if (evalUsed >= evalLimit)
-      throw new BudgetSpent(
-        `the evaluation share of ${evalLimit} calls is spent`,
-      );
+      throw new BudgetSpent(`the evaluation share of ${evalLimit} calls is spent`);
     evalUsed += 1;
     return call(method, path);
   };
@@ -219,18 +194,14 @@ export async function plan(env, { call, log = console.log }) {
   const context = { repo, owner, defaultBranch };
 
   const branches = await pages(read, `/repos/${repo}/branches`);
-  const stride = Number.isFinite(evalLimit)
-    ? Math.max(1, Math.floor(evalLimit / 4))
-    : 0;
+  const stride = Number.isFinite(evalLimit) ? Math.max(1, Math.floor(evalLimit / 4)) : 0;
   const gcd = (a, b) => (b === 0 ? a : gcd(b, a % b));
   let step = branches.length === 0 ? 0 : stride % branches.length;
-  while (stride > 0 && branches.length > 1 && gcd(step, branches.length) !== 1)
-    step += 1;
+  while (stride > 0 && branches.length > 1 && gcd(step, branches.length) !== 1) step += 1;
   const start =
     branches.length === 0
       ? 0
-      : ((Number.parseInt(env.GITHUB_RUN_NUMBER ?? "", 10) || 0) * step) %
-        branches.length;
+      : ((Number.parseInt(env.GITHUB_RUN_NUMBER ?? "", 10) || 0) * step) % branches.length;
   const ordered = [...branches.slice(start), ...branches.slice(0, start)];
   const results = [];
   let unevaluated = 0;
@@ -270,15 +241,13 @@ export async function plan(env, { call, log = console.log }) {
   }
 
   const candidates = results.filter((r) => r.verdict === "delete");
-  const planned = candidates
-    .slice(0, cap)
-    .map(({ name, sha, rule, issue, pr }) => ({
-      name,
-      sha,
-      rule,
-      issue: issue ?? null,
-      pr: pr ?? null,
-    }));
+  const planned = candidates.slice(0, cap).map(({ name, sha, rule, issue, pr }) => ({
+    name,
+    sha,
+    rule,
+    issue: issue ?? null,
+    pr: pr ?? null,
+  }));
   log(
     `${dryRun ? "dry-run: would delete" : "will delete"} ${planned.length} of ${candidates.length} deletable branch(es) (cap ${cap}); ${branches.length} branch(es) listed`,
   );
@@ -324,10 +293,8 @@ export async function plan(env, { call, log = console.log }) {
 }
 
 export function readList(list, { repo, cap, defaultBranch }) {
-  if (list?.repo !== repo)
-    throw new Error("the candidate list is for another repository");
-  if (!Array.isArray(list.planned))
-    throw new Error("the candidate list has no planned array");
+  if (list?.repo !== repo) throw new Error("the candidate list is for another repository");
+  if (!Array.isArray(list.planned)) throw new Error("the candidate list has no planned array");
   if (list.planned.length > cap)
     throw new Error(
       `the candidate list holds ${list.planned.length} branches, over the cap of ${cap}`,
@@ -353,7 +320,7 @@ export function readList(list, { repo, cap, defaultBranch }) {
 }
 
 export async function remove(env, options) {
-  const { call, clock, append, list, log = console.log } = options;
+  const { call, clock, append, list, log = printLine } = options;
   const repo = checkRepo(env.REPOSITORY);
   const dryRun = isDryRun(env);
   const cap = maxDeletes(env.MAX_DELETES_PER_RUN);
@@ -366,9 +333,7 @@ export async function remove(env, options) {
     throw new Error("the repository id could not be read");
   const planned = readList(list, { repo, cap, defaultBranch });
   const context = { repo, owner: repo.split("/")[0], defaultBranch };
-  log(
-    `${dryRun ? "dry-run: would delete" : "deleting"} up to ${planned.length} listed branch(es)`,
-  );
+  log(`${dryRun ? "dry-run: would delete" : "deleting"} up to ${planned.length} listed branch(es)`);
 
   const deleted = [];
   const skipped = [];
@@ -399,9 +364,7 @@ export async function remove(env, options) {
       await deleteRef(call, repositoryId, candidate);
       deleted.push(entry);
     } catch (error) {
-      const tip = await readTip(call, repo, candidate.name).catch(
-        () => undefined,
-      );
+      const tip = await readTip(call, repo, candidate.name).catch(() => undefined);
       const tipMoved = tip !== undefined && tip?.object?.sha !== candidate.sha;
       if (!tipMoved) failed += 1;
       const reason = tipMoved
@@ -423,15 +386,12 @@ export async function remove(env, options) {
   const lines = [
     `### Branch cleanup${dryRun ? " (dry-run: nothing deleted)" : ""}`,
     "",
-    dryRun
-      ? `#### Would delete (${planned.length})`
-      : `#### Deleted (${deleted.length})`,
+    dryRun ? `#### Would delete (${planned.length})` : `#### Deleted (${deleted.length})`,
     "",
     ...TABLE_HEAD,
-    ...(dryRun
-      ? planned
-      : planned.filter((c) => deleted.some((d) => d.branch === c.name))
-    ).map(candidateRow),
+    ...(dryRun ? planned : planned.filter((c) => deleted.some((d) => d.branch === c.name))).map(
+      candidateRow,
+    ),
   ];
   if (skipped.length > 0) {
     lines.push("", "#### Skipped at delete time", "", ...reasons(skipped));
@@ -449,17 +409,15 @@ export async function remove(env, options) {
 async function main(env = process.env) {
   const dryRun = isDryRun(env);
   const summarize = (text) => {
-    if (env.GITHUB_STEP_SUMMARY)
-      appendFileSync(env.GITHUB_STEP_SUMMARY, `${text}\n`);
-    else console.log(text);
+    if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${text}\n`);
+    else printLine(text);
   };
   if (env.STAGE === "plan") {
     const result = await plan(env, {
       call: client(env, { dryRun: true }),
     });
     writeFileSync(env.CANDIDATES_PATH, `${JSON.stringify(result.list)}\n`);
-    if (env.GITHUB_OUTPUT)
-      appendFileSync(env.GITHUB_OUTPUT, `planned=${result.planned.length}\n`);
+    if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `planned=${result.planned.length}\n`);
     summarize(result.summary);
     return;
   }
@@ -474,10 +432,7 @@ async function main(env = process.env) {
       const line = `${JSON.stringify(entry)}\n`;
       appendFileSync(env.LEDGER_PATH, line);
       if (env.GITHUB_STEP_SUMMARY)
-        appendFileSync(
-          env.GITHUB_STEP_SUMMARY,
-          `ledger: \`${line.trim()}\`\n\n`,
-        );
+        appendFileSync(env.GITHUB_STEP_SUMMARY, `ledger: \`${line.trim()}\`\n\n`);
     },
   });
   summarize(result.summary);
@@ -486,7 +441,7 @@ async function main(env = process.env) {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   main().catch((error) => {
-    console.log(`::error::${error.message}`);
+    printLine(`::error::${error.message}`);
     process.exitCode = 1;
   });
 }

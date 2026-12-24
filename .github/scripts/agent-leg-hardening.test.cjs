@@ -470,7 +470,7 @@ test("install-check-tools.sh installs pinned @biomejs/biome into RUNNER_TEMP and
       "  shift",
       "done",
       'mkdir -p "$prefix/node_modules/.bin"',
-      "printf '#!/bin/sh\\necho \"Version: " + pinned + '"\\n\' >"$prefix/node_modules/.bin/biome"',
+      `printf '#!/bin/sh\\necho "Version: ${pinned}"\\n' >"$prefix/node_modules/.bin/biome"`,
       'chmod +x "$prefix/node_modules/.bin/biome"',
       "",
     ].join("\n"),

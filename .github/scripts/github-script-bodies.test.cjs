@@ -5,6 +5,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
+const { compareCodeUnits } = require("#automation-core/types");
+
 const { flattenSteps } = require("./verify-actions-lock.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -47,7 +49,7 @@ function walkActionFiles(dir) {
       found.push(fullPath);
     }
   }
-  return found.sort();
+  return found.sort(compareCodeUnits);
 }
 
 function sourceFiles() {
@@ -56,14 +58,9 @@ function sourceFiles() {
 }
 
 function stepsOf(document) {
-  const lists = Object.entries(document?.jobs ?? {}).map(([id, job]) => [
-    `${id}: `,
-    job?.steps,
-  ]);
+  const lists = Object.entries(document?.jobs ?? {}).map(([id, job]) => [`${id}: `, job?.steps]);
   lists.push(["", document?.runs?.steps]);
-  return lists.flatMap(([prefix, steps]) =>
-    flattenSteps(steps).map((step) => ({ prefix, step })),
-  );
+  return lists.flatMap(([prefix, steps]) => flattenSteps(steps).map((step) => ({ prefix, step })));
 }
 
 const cases = [];
@@ -96,22 +93,14 @@ test("the scan finds github-script steps", () => {
 
 test("a body redeclaring any injected name fails to compile", () => {
   for (const name of PARAMETERS) {
-    assert.throws(
-      () => new AsyncFunction(...PARAMETERS, `const ${name} = 1;`),
-      SyntaxError,
-      name,
-    );
+    assert.throws(() => new AsyncFunction(...PARAMETERS, `const ${name} = 1;`), SyntaxError, name);
   }
 });
 
 for (const entry of cases) {
   test(`${entry.name} compiles as a github-script body`, () => {
     assert.ifError(entry.error);
-    assert.equal(
-      typeof entry.body,
-      "string",
-      "a github-script step needs a string with.script",
-    );
+    assert.equal(typeof entry.body, "string", "a github-script step needs a string with.script");
     const body = entry.body.replace(EXPRESSION, "");
     assert.doesNotThrow(() => new AsyncFunction(...PARAMETERS, body));
   });

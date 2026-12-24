@@ -1,15 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+
+import { compareCodeUnits } from "#automation-core/types";
 
 import { executeCommandAsync } from "./cli.ts";
 
@@ -27,11 +23,7 @@ function git(cwd: string, args: readonly string[]): string {
   });
 }
 
-function writeRepoFile(
-  repoDir: string,
-  relPath: string,
-  content: string | Buffer,
-): void {
+function writeRepoFile(repoDir: string, relPath: string, content: string | Buffer): void {
   const abs = path.join(repoDir, relPath);
   mkdirSync(path.dirname(abs), { recursive: true });
   writeFileSync(abs, content);
@@ -47,10 +39,7 @@ test("partition-pr-diff verifies full git blobs outside generated banners and ke
   try {
     git(repoDir, ["init", "-q", "-b", "main"]);
 
-    const fillerLines = Array.from(
-      { length: 20 },
-      (_, i) => `const line${i} = ${i};`,
-    ).join("\n");
+    const fillerLines = Array.from({ length: 20 }, (_, i) => `const line${i} = ${i};`).join("\n");
     const canonJsOld = `export const header = "ok";\n${fillerLines}\nexport const v = 1;\n`;
     const canonJsNew = `export const header = "ok";\n${fillerLines}\nexport const v = 2;\n`;
     const jsBanner = [
@@ -67,16 +56,8 @@ test("partition-pr-diff verifies full git blobs outside generated banners and ke
 
     const commitTree = (message: string, js: string, py: string): string => {
       writeRepoFile(repoDir, "lib/prerequisites.mjs", js);
-      writeRepoFile(
-        repoDir,
-        "plugins/p0/lib/prerequisites.mjs",
-        `${jsBanner}\n${js}`,
-      );
-      writeRepoFile(
-        repoDir,
-        "plugins/p1/lib/prerequisites.mjs",
-        `${jsBanner}\n${js}`,
-      );
+      writeRepoFile(repoDir, "plugins/p0/lib/prerequisites.mjs", `${jsBanner}\n${js}`);
+      writeRepoFile(repoDir, "plugins/p1/lib/prerequisites.mjs", `${jsBanner}\n${js}`);
       writeRepoFile(
         repoDir,
         "plugins/sneaky/lib/prerequisites.mjs",
@@ -95,16 +76,8 @@ test("partition-pr-diff verifies full git blobs outside generated banners and ke
       );
 
       const legacyCopy = `# GENERATED from lib/legacy.sh by sync.sh.\n# \u00e8\n${py}`;
-      writeRepoFile(
-        repoDir,
-        "lib/legacy.sh",
-        Buffer.from(`# \u00e9\n${py}`, "latin1"),
-      );
-      writeRepoFile(
-        repoDir,
-        "plugins/legacy/lib/legacy.sh",
-        Buffer.from(legacyCopy, "latin1"),
-      );
+      writeRepoFile(repoDir, "lib/legacy.sh", Buffer.from(`# \u00e9\n${py}`, "latin1"));
+      writeRepoFile(repoDir, "plugins/legacy/lib/legacy.sh", Buffer.from(legacyCopy, "latin1"));
 
       git(repoDir, ["add", "."]);
       git(repoDir, ["commit", "-q", "-m", message]);
@@ -183,16 +156,14 @@ test("partition-pr-diff verifies full git blobs outside generated banners and ke
     assert.equal(summary.totalFiles, 9);
     assert.equal(summary.reviewableFiles, 6);
 
-    const manifest = JSON.parse(
-      readFileSync(path.join(ctxDir, "manifest.json"), "utf8"),
-    ) as {
+    const manifest = JSON.parse(readFileSync(path.join(ctxDir, "manifest.json"), "utf8")) as {
       required_files_reviewed: string[];
       deduped_summary: {
         copies_unchanged: Array<{ filename: string; old_filename: string }>;
       };
     };
 
-    assert.deepEqual([...manifest.required_files_reviewed].sort(), [
+    assert.deepEqual([...manifest.required_files_reviewed].sort(compareCodeUnits), [
       "lib/legacy.sh",
       "lib/prerequisites.mjs",
       "lib/pydeps.py",
@@ -202,10 +173,7 @@ test("partition-pr-diff verifies full git blobs outside generated banners and ke
     ]);
 
     const dedupedByFile = Object.fromEntries(
-      manifest.deduped_summary.copies_unchanged.map((c) => [
-        c.filename,
-        c.old_filename,
-      ]),
+      manifest.deduped_summary.copies_unchanged.map((c) => [c.filename, c.old_filename]),
     );
     assert.deepEqual(dedupedByFile, {
       "plugins/animation/scripts/pydeps.py": "lib/pydeps.py",

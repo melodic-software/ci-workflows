@@ -5,6 +5,7 @@ import path from "node:path";
 import test, { type TestContext } from "node:test";
 
 import { DEFAULT_STAGE_ROUTING as CORE_STAGE_ROUTING } from "#automation-core/config";
+
 import { executeCommandAsync } from "./cli.ts";
 import {
   loadWorkspaceConfig,
@@ -15,10 +16,7 @@ function makeTempDir(prefix: string): string {
   return mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-function writeStages(
-  dir: string,
-  stages: Readonly<Record<string, object>>,
-): void {
+function writeStages(dir: string, stages: Readonly<Record<string, object>>): void {
   writeFileSync(
     path.join(dir, "automation.json"),
     JSON.stringify({ schemaVersion: 1, execution: { stages } }),
@@ -46,15 +44,10 @@ function clearProviderEnv(t: TestContext): void {
   });
 }
 
-function writeTurnCaps(
-  dir: string,
-  caps: Readonly<Record<string, number>>,
-): void {
+function writeTurnCaps(dir: string, caps: Readonly<Record<string, number>>): void {
   writeStages(
     dir,
-    Object.fromEntries(
-      Object.entries(caps).map(([stage, maxTurns]) => [stage, { maxTurns }]),
-    ),
+    Object.fromEntries(Object.entries(caps).map(([stage, maxTurns]) => [stage, { maxTurns }])),
   );
 }
 
@@ -72,16 +65,8 @@ for (const [files, partitions] of [
       const numstatFile = path.join(tmp, "numstat.tsv");
       const names = Array.from({ length: files }, (_, i) => `src/m${i}.ts`);
       const modes = `:100644 100644 ${"a".repeat(40)} ${"b".repeat(40)} M`;
-      writeFileSync(
-        rawFile,
-        names.map((name) => `${modes}\0${name}\0`).join(""),
-        "utf8",
-      );
-      writeFileSync(
-        numstatFile,
-        names.map((name) => `1\t1\t${name}\0`).join(""),
-        "utf8",
-      );
+      writeFileSync(rawFile, names.map((name) => `${modes}\0${name}\0`).join(""), "utf8");
+      writeFileSync(numstatFile, names.map((name) => `1\t1\t${name}\0`).join(""), "utf8");
       const { outputs } = await executeCommandAsync({
         command: "partition-pr-diff",
         workspaceDir: tmp,
@@ -98,11 +83,7 @@ for (const [files, partitions] of [
       };
       assert.equal(partition.length, partitions);
       for (const entry of partition) {
-        assert.deepEqual(Object.keys(entry), [
-          "id",
-          "partition_id",
-          "artifact",
-        ]);
+        assert.deepEqual(Object.keys(entry), ["id", "partition_id", "artifact"]);
       }
     } finally {
       rmSync(tmp, { recursive: true, force: true });
@@ -120,8 +101,7 @@ for (const [name, caps, code, security] of [
     const tmp = makeTempDir("automation-turn-caps-");
     try {
       writeTurnCaps(tmp, caps);
-      const capOf = async (stage: string) =>
-        (await resolveConfig(tmp, stage))["max-turns"];
+      const capOf = async (stage: string) => (await resolveConfig(tmp, stage))["max-turns"];
       assert.equal(await capOf("code-review"), code);
       assert.equal(await capOf("security-review"), security);
     } finally {
@@ -219,9 +199,7 @@ test("resolve-config sizes default pull-request-unblocking cap at 60 while keepi
   try {
     writeStages(tmp, {});
     const resolveCap = async (stage: string, allowWorkspaceOverride: boolean) =>
-      (await resolveConfig(tmp, stage, { allowWorkspaceOverride }))[
-        "max-turns"
-      ];
+      (await resolveConfig(tmp, stage, { allowWorkspaceOverride }))["max-turns"];
 
     assert.equal(await resolveCap("pull-request-unblocking", true), "60");
     assert.equal(await resolveCap("pull-request-unblocking", false), "60");
@@ -254,11 +232,7 @@ test("DEFAULT_STAGE_ROUTING is a single SSOT and escalates work-implementation a
       const normal = await resolveConfig(tmp, stage);
       assert.equal(normal.effort, baseEffort, stage);
       assert.equal(normal["escalation-effort"], "xhigh", stage);
-      assert.deepEqual(
-        JSON.parse(normal["escalate-on"] ?? "[]"),
-        ["deterministic-failure"],
-        stage,
-      );
+      assert.deepEqual(JSON.parse(normal["escalate-on"] ?? "[]"), ["deterministic-failure"], stage);
 
       const escalated = await resolveConfig(tmp, stage, {
         payload: { failureReason: "deterministic-failure" },
