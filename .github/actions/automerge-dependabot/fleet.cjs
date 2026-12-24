@@ -32,7 +32,7 @@ const WORKFLOWS = ".github/workflows/";
 const MAX_COMPARED_FILES = 300;
 const LISTED_PATH_MARKER = "<!-- central-merge-listed-path -->";
 const NEXT_STEP = {
-  owner: "A change to this path waits for the repository owner.",
+  owner: "This file decides who gets access, so the repository owner merges it.",
   session: "Merge it by hand after its reviews pass.",
 };
 const SILENT = Object.freeze({

@@ -1,6 +1,7 @@
 {
   "everyRepository": {
-    "owner": [
+    "owner": [],
+    "session": [
       ".github/merge-paths.json",
       "docs/review/**",
       "standards/review/**",
@@ -9,9 +10,7 @@
       "**/REVIEW-POLICY.md",
       "CODEOWNERS",
       ".github/CODEOWNERS",
-      "docs/CODEOWNERS"
-    ],
-    "session": [
+      "docs/CODEOWNERS",
       ".github/version-bump/policy.yaml",
       ".github/workflows/on-pull-request-review.yml",
       ".github/workflows/pr-check-contract.yml",
@@ -45,7 +44,7 @@
   },
   "repositories": {
     "melodic-software/ci-workflows": {
-      "owner": [".github/actions/automerge-dependabot/merge-paths.json"],
+      "owner": [],
       "session": [
         ".github/actions/_review-verdict/**",
         ".github/actions/automerge-dependabot*/**",
@@ -90,13 +89,11 @@
       ]
     },
     "melodic-software/standards": {
-      "owner": [
-        "components/dependabot-policy/**",
-        "components/trusted-actors/**"
-      ],
+      "owner": ["components/trusted-actors/trusted-actors.json"],
       "session": [
         ".github/workflows/pr-automerge-dependabot-fleet.yml",
         "components/dependabot-automerge/**",
+        "components/dependabot-policy/**",
         "components/pr-review/**",
         "distribution/render-workflow-callers.mjs",
         "distribution/select-dependabot-fleet.sh"
