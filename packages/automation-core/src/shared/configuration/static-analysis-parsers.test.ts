@@ -12,7 +12,11 @@ test("a file-scoped static-analysis tool takes exclusions with a reason, in the 
     checks: { staticAnalysis: { tools: { [tool]: { exclude } } } },
   });
   const validate = compileAutomationSchema();
-  const oneRule = { ...template, rule: "one-rule", reason: "false-positive: a Go template" };
+  const oneRule = {
+    ...template,
+    rule: "one-rule",
+    reason: "false-positive: a Go template: https://example.invalid/why",
+  };
   for (const tool of CHECKS_WITH_EXCLUSIONS) {
     const config = withExclusions(tool, [template, oneRule]);
     assert.deepEqual(loadConfigStrict(config).checks.staticAnalysis?.tools?.[tool]?.exclude, [
@@ -44,19 +48,21 @@ test("a file-scoped static-analysis tool takes exclusions with a reason, in the 
   }
 });
 
-test("an exclusion of one rule needs a category and a reason, and one of whole files does not", () => {
+test("an exclusion of one rule needs a category, a reason and a link, and one of whole files does not", () => {
   const validate = compileAutomationSchema();
   const LINK = "https://example.invalid/decision";
   const withReason = (reason: string, rule?: string) => ({
     schemaVersion: 1,
     checks: {
       staticAnalysis: {
-        tools: { biome: { exclude: [{ glob: "**", reason, ...(rule && { rule }) }] } },
+        tools: {
+          biome: { exclude: [{ glob: "**", reason, ...(rule && { rule }) }] },
+        },
       },
     },
   });
   for (const reason of [
-    "outside-limit: the host fixes the name",
+    `outside-limit: the host fixes the name: ${LINK}`,
     `false-positive: the rule reads a quoted example: ${LINK}`,
     `owner-keep: the owner prefers the short form: ${LINK}`,
   ]) {
@@ -66,13 +72,16 @@ test("an exclusion of one rule needs a category and a reason, and one of whole f
   for (const reason of [
     "a generated file",
     "outside-limit:",
+    "outside-limit: the host fixes the name",
+    `outside-limit: .: ${LINK}`,
+    `outside-limit: x: ${LINK}`,
     `outside-limit: ${LINK}`,
     "convenience: the rule is noisy",
     "owner-keep: the owner prefers the short form",
   ]) {
     assert.throws(
       () => loadConfigStrict(withReason(reason, "one-rule")),
-      /biome\.exclude\[0\]\.reason: .*<category>: <why>.* Fix: .* Not a fix: /u,
+      /biome\.exclude\[0\]\.reason: .*<category>: <why>: <link to the evidence>.* Fix: .* Not a fix: /u,
       reason,
     );
     assert.equal(validate(withReason(reason, "one-rule")), false, reason);

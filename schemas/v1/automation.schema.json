@@ -777,13 +777,8 @@
     },
     "checkOffReason": {
       "type": "string",
-      "pattern": "^(?:outside-limit|false-positive|owner-keep): \\S.*https?://\\S",
-      "description": "Why the check is off: `<category>: <why>: <link to the evidence>`. The categories are in `standards/review/code-quality.md` of melodic-software/standards, under \"Lint exclusions instead of fixes\"."
-    },
-    "ruleOffReason": {
-      "type": "string",
-      "pattern": "^(?:(?:outside-limit|false-positive): (?!https?://)\\S|owner-keep: \\S.*https?://\\S)",
-      "description": "Why the rule does not apply: `<category>: <why>`, with the categories of `checkOffReason`. `owner-keep` also links the decision."
+      "pattern": "^(?:outside-limit|false-positive|owner-keep): (?=\\S).*[A-Za-z]{2}.*https?://\\S",
+      "description": "Why the check or the rule is off: `<category>: <why>: <link to the evidence>`. The categories are in `standards/review/code-quality.md` of melodic-software/standards, under \"Lint exclusions instead of fixes\"."
     },
     "checkSwitch": {
       "oneOf": [
@@ -804,7 +799,7 @@
       "additionalProperties": false,
       "required": ["glob", "reason"],
       "dependentSchemas": {
-        "rule": { "properties": { "reason": { "$ref": "#/$defs/ruleOffReason" } } }
+        "rule": { "properties": { "reason": { "$ref": "#/$defs/checkOffReason" } } }
       },
       "properties": {
         "glob": {
@@ -820,7 +815,7 @@
         "reason": {
           "type": "string",
           "pattern": "\\S",
-          "description": "Why the tool cannot read these files, or, beside `rule`, a `ruleOffReason`. The log prints it."
+          "description": "Why the tool cannot read these files, or, beside `rule`, a `checkOffReason`. The log prints it."
         }
       }
     },
