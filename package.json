@@ -34,7 +34,7 @@
   },
   "description": "Test dependencies for the node --test suites under .github/scripts, and the check-graphql-operations action's runtime.",
   "devDependencies": {
-    "@types/node": "26.6.12",
+    "@types/node": "24.19.5",
     "graphql": "17.1.0",
     "typescript": "7.1.2"
   }
