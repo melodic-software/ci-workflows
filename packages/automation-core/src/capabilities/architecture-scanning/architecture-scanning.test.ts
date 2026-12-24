@@ -237,3 +237,13 @@ test("planArchitectureProposals deduplicates existing issues, honors ceilings, a
   assert.equal(unrelatedFiltered.issueSlotsAvailable, 2);
   assert.equal(unrelatedFiltered.accepted.length, 1);
 });
+
+test("dropSecurityDisclosures keeps and judges comment markers in code, and counts only comments", () => {
+  const { publicGaps, droppedGapCount, strippedCommentMarkersCount } = dropSecurityDisclosures({
+    proposals: [],
+    gaps: ["The parser drops `<!-- note -->`", "`<!-- CVE-2025-1234 -->` is open", "a\u200Bb"],
+  });
+  assert.deepEqual(publicGaps, ["The parser drops `&lt;!-- note --&gt;`", "ab"]);
+  assert.equal(droppedGapCount, 1);
+  assert.equal(strippedCommentMarkersCount, 0);
+});

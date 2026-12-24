@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  extractClosingIssueNumbers,
   parseIssueBodySections,
   parsePrTemplateSections,
   resolvePrTemplateMarkdown,
@@ -63,4 +64,11 @@ test("every PR template section takes its bullets from the briefing", () => {
       "## Other\nkept",
     ].join("\n\n"),
   );
+});
+
+const TEXT_BETWEEN_CODE_MARKERS = "Escape `<!--`.\n## Related\nCloses #7\nand `-->`.";
+
+test("comment markers in code hide neither a section nor a closing reference", () => {
+  assert.deepEqual([...parsePrTemplateSections(TEXT_BETWEEN_CODE_MARKERS).keys()], ["Related"]);
+  assert.deepEqual(extractClosingIssueNumbers(TEXT_BETWEEN_CODE_MARKERS), ["#7"]);
 });

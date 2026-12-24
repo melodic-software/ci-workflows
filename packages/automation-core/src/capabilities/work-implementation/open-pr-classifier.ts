@@ -4,7 +4,7 @@ import {
   containsNegatedClosingKeyword,
   extractClosedIssueIds,
   stripCodeFences,
-  stripHtmlComments,
+  visibleText,
 } from "#shared/presentation/index.ts";
 
 export interface OpenWorkPullRequestInfo {
@@ -71,7 +71,7 @@ function extractWorkItemIdsFromBody(
   repository: string | undefined,
 ): readonly string[] {
   const ids = [...extractClosedIssueIds(body, repository)];
-  const stripped = stripCodeFences(stripHtmlComments(body));
+  const stripped = stripCodeFences(visibleText(body));
   for (const line of stripped.split(/\r?\n/)) {
     if (containsNegatedClosingKeyword(line)) {
       continue;

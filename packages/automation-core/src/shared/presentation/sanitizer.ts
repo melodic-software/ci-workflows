@@ -1,4 +1,3 @@
-import { replaceDelimitedBlocks } from "../runtime/string-scan.ts";
 import { normalizeEmDashes, stripBiDiControlChars } from "../runtime/text-view.ts";
 import { redactSensitiveTokens } from "../runtime/token-redaction.ts";
 
@@ -42,8 +41,125 @@ function stripFencedBlocks(text: string, fence: string): string {
   return out + text.slice(cursor);
 }
 
-export function stripHtmlComments(text: string): string {
-  return replaceDelimitedBlocks(text, "<!--", "-->");
+const COMMENT_OPEN = "<!--";
+const COMMENT_CLOSE = "-->";
+const SHORTEST_COMMENT = "<!-->";
+const LITERAL_TEXT_OR_COMMENT_OPEN = /\\[\\`<]|`[^`\n]+`|<!--/gu;
+
+const FENCE_OPEN = /^ {0,3}(?<fence>`{3,}(?![^`]*`)|~{3,})/u;
+const QUOTE_MARKER = /^ {0,3}> ?/u;
+const ITEM_MARKER = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?: {1,4}(?! )|[ \t])/u;
+
+interface MarkdownLine {
+  readonly containers: readonly RegExp[];
+  readonly rest: string;
+}
+
+function insideItem(indent: number): RegExp {
+  return new RegExp(`^(?:\\s*$| {${indent}}| {0,3}\\t)`, "u");
+}
+
+function continueContainers(containers: readonly RegExp[], line: string): MarkdownLine {
+  let rest = line;
+  for (const [depth, container] of containers.entries()) {
+    if (rest.trim() === "") {
+      const quote = containers.indexOf(QUOTE_MARKER, depth);
+      return { containers: quote < 0 ? containers : containers.slice(0, quote), rest };
+    }
+    const lead = container.exec(rest);
+    if (lead === null) return { containers: containers.slice(0, depth), rest };
+    rest = rest.slice(lead[0].length);
+  }
+  return { containers, rest };
+}
+
+function openContainers(line: MarkdownLine): MarkdownLine {
+  const containers = [...line.containers];
+  let { rest } = line;
+  while (true) {
+    const quote = QUOTE_MARKER.exec(rest);
+    const marker = quote ?? ITEM_MARKER.exec(rest);
+    if (marker === null) return { containers, rest };
+    containers.push(quote ? QUOTE_MARKER : insideItem(marker[0].length));
+    rest = rest.slice(marker[0].length);
+  }
+}
+
+function readLine(previous: MarkdownLine, line: string): MarkdownLine {
+  const continued = continueContainers(previous.containers, line);
+  const opened = openContainers(continued);
+  const startsBlock =
+    opened.containers.length > continued.containers.length || FENCE_OPEN.test(opened.rest);
+  const continuesParagraph =
+    !startsBlock && previous.rest.trim() !== "" && opened.rest.trim() !== "";
+  return continuesParagraph ? { containers: previous.containers, rest: opened.rest } : opened;
+}
+
+function findLineEnd(text: string, from: number): number {
+  const newline = text.indexOf("\n", from);
+  return newline < 0 ? text.length : newline + 1;
+}
+
+function findFenceEnd(
+  text: string,
+  from: number,
+  fence: string,
+  containers: readonly RegExp[],
+): number {
+  const close = new RegExp(`^ {0,3}${fence}${fence.charAt(0)}*\\s*$`, "u");
+  let start = from;
+  while (start < text.length) {
+    const end = findLineEnd(text, start);
+    const line = continueContainers(containers, text.slice(start, end));
+    if (line.containers.length < containers.length) return start;
+    if (close.test(line.rest)) return end;
+    start = end;
+  }
+  return start;
+}
+
+function findCommentOpen(line: string): number {
+  for (const { 0: found, index } of line.matchAll(LITERAL_TEXT_OR_COMMENT_OPEN)) {
+    if (found === COMMENT_OPEN) return index;
+  }
+  return -1;
+}
+
+export function visibleText(markdown: string): string {
+  const text = stripBiDiControlChars(markdown);
+  let line: MarkdownLine = { containers: [], rest: "" };
+  let visible = "";
+  let copied = 0;
+  let cursor = 0;
+  while (cursor < text.length) {
+    let end = findLineEnd(text, cursor);
+    line = readLine(line, text.slice(cursor, end));
+    const fence = FENCE_OPEN.exec(line.rest)?.groups?.fence;
+    if (fence !== undefined) {
+      cursor = findFenceEnd(text, end, fence, line.containers);
+      line = { containers: line.containers, rest: "" };
+      continue;
+    }
+    cursor = end - line.rest.length;
+    for (
+      let open = findCommentOpen(text.slice(cursor, end));
+      open >= 0;
+      open = findCommentOpen(text.slice(cursor, end))
+    ) {
+      const start = cursor + open;
+      const close = text.indexOf(
+        COMMENT_CLOSE,
+        start + SHORTEST_COMMENT.length - COMMENT_CLOSE.length,
+      );
+      if (close < 0) return visible + text.slice(copied);
+      visible += text.slice(copied, start);
+      cursor = close + COMMENT_CLOSE.length;
+      copied = cursor;
+      end = findLineEnd(text, cursor);
+    }
+    cursor = end;
+  }
+  return visible + text.slice(copied);
 }
 
 export function stripCodeFences(text: string): string {

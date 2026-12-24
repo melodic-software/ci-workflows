@@ -5,7 +5,7 @@ import {
   sanitizeInlineText,
   sanitizeMultilineText,
   stripCodeFences,
-  stripHtmlComments,
+  visibleText,
 } from "./sanitizer.ts";
 
 const CLOSING_KEYWORD_PATTERN =
@@ -15,12 +15,12 @@ const NEGATED_CLOSING_PATTERN =
   /\b(?:do\s+not|don't|does\s+not|doesn't|not|never|won't|will\s+not|cannot|can't)\s+(?:auto-?)?(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+|this\s+issue|issues?)/i;
 
 export function containsNegatedClosingKeyword(body: string): boolean {
-  const stripped = stripCodeFences(stripHtmlComments(body));
+  const stripped = stripCodeFences(visibleText(body));
   return NEGATED_CLOSING_PATTERN.test(stripped);
 }
 
 export function extractClosingIssueNumbers(body: string): readonly string[] {
-  const stripped = stripCodeFences(stripHtmlComments(body));
+  const stripped = stripCodeFences(visibleText(body));
   const refs: string[] = [];
   for (const line of stripped.split(/\r?\n/)) {
     if (NEGATED_CLOSING_PATTERN.test(line)) {

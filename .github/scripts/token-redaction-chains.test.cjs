@@ -145,12 +145,10 @@ test("joined tokens stay redacted after scrubbed JSON is parsed", async () => {
 
 test("joined tokens stay redacted after an HTML comment is removed", async () => {
   const { redactSensitiveTokens } = await loadRules();
-  const { sanitizeMultilineText, stripHtmlComments } = await loadShared(
-    "shared/presentation/index.ts",
-  );
+  const { sanitizeMultilineText, visibleText } = await loadShared("shared/presentation/index.ts");
   for (const comment of ["<!-- x -->", '<!-- "x" -->']) {
     const scrubbed = redactSensitiveTokens(`${COOKIE}ghp_ZZtail${comment}${TAIL} b`);
-    assert.equal(sanitizeMultilineText(stripHtmlComments(scrubbed)), "[REDACTED][REDACTED] b");
+    assert.equal(sanitizeMultilineText(visibleText(scrubbed)), "[REDACTED][REDACTED] b");
   }
 });
 
