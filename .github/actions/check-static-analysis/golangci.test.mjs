@@ -217,6 +217,90 @@ for (const [layout, moduleDir] of [
   });
 }
 
+const withFunctions = (...functions) => `package main\n${functions.join("\n")}\n`;
+
+for (const [change, current, before, now, risen] of [
+  [
+    "grew",
+    withFunctions(complexFunction(31), complexFunction(20, "Other")),
+    "Step was 30",
+    "Step is 31",
+    3,
+  ],
+  [
+    "was renamed and grew",
+    withFunctions(complexFunction(20, "Other"), complexFunction(31, "Renamed")),
+    "Step was 30",
+    "Renamed is 31",
+    5,
+  ],
+  [
+    "grew over the limit while another was simplified",
+    withFunctions(complexFunction(30), complexFunction(21, "Third")),
+    "Other was 20",
+    "Third is 21",
+    5,
+  ],
+]) {
+  test(`golangci blocks only the old function that ${change}`, () => {
+    const result = golangciAfter(
+      {
+        ...GO_MOD,
+        "main.go": withFunctions(complexFunction(30), complexFunction(20, "Other")),
+      },
+      { "main.go": current },
+    );
+    assert.deepEqual(
+      result.blockingFindings.map(({ line }) => line),
+      [risen],
+    );
+    assert.ok(
+      result.remedy.includes(`  main.go:${String(risen)} [gocyclo]: ${before} before, ${now} now`),
+      result.remedy.join("\n"),
+    );
+  });
+}
+
+test("golangci passes old functions that swapped places, kept their value under a new name or got simpler", () => {
+  const result = golangciAfter(
+    {
+      ...GO_MOD,
+      "main.go": withFunctions(complexFunction(30), complexFunction(20, "Other")),
+    },
+    {
+      "main.go": withFunctions(complexFunction(19, "Other"), complexFunction(30, "Renamed")),
+    },
+  );
+  assert.equal(result.ok, true, result.remedy.join("\n"));
+});
+
+test("golangci blocks an old function that grew while it moved to another file", () => {
+  const result = golangciAfter(
+    { ...GO_MOD, "main.go": withFunctions(complexFunction(30)) },
+    {
+      "main.go": "package main\n",
+      "part.go": withFunctions(complexFunction(31)),
+    },
+  );
+  assert.ok(
+    result.remedy.includes("  part.go:3 [gocyclo]: Step was 30 before, Step is 31 now"),
+    result.remedy.join("\n"),
+  );
+});
+
+test("golangci fails on a gocyclo finding whose value it cannot read", () => {
+  assert.throws(
+    () =>
+      golangciAfter(
+        { ...GO_MOD, "main.go": "package main\n" },
+        {
+          "main.go": "package main\n// finding gocyclo Step is too complex\nfunc Step() {}\n",
+        },
+      ),
+    /cannot read the function and its complexity.*Fix: .*Not a fix: /u,
+  );
+});
+
 test("golangci blocks the fourth identical finding in a file", () => {
   const withErrors = (count) => `package main\n${`${UNCHECKED_ERROR}\n`.repeat(count)}`;
   const result = golangciAfter(

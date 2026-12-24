@@ -25,6 +25,10 @@ export {
 } from "./static-analysis-parsers-extra.ts";
 export { normalizeFindingPath, type StaticAnalysisFinding, type StaticAnalysisTool };
 
+function locationOf({ file, line }: StaticAnalysisFinding): string {
+  return line ? `${file}:${String(line)}` : file;
+}
+
 function fileRuleKey(item: StaticAnalysisFinding): string {
   return JSON.stringify([item.file, item.code]);
 }
@@ -59,13 +63,18 @@ function findingsWithoutCounterpart(
   });
 }
 
+function highestMeasureFirst(a: StaticAnalysisFinding, b: StaticAnalysisFinding): number {
+  return (b.measure?.value ?? 0) - (a.measure?.value ?? 0);
+}
+
 function relocateMovedFindings(
   baseFindings: readonly StaticAnalysisFinding[],
   findings: readonly StaticAnalysisFinding[],
 ): readonly StaticAnalysisFinding[] {
-  const arrived = findingsWithoutCounterpart(findings, baseFindings);
+  const arrived = findingsWithoutCounterpart(findings, baseFindings).sort(highestMeasureFirst);
+  const departures = findingsWithoutCounterpart(baseFindings, findings).sort(highestMeasureFirst);
   const currentFiles = new Map<StaticAnalysisFinding, string>();
-  for (const departed of findingsWithoutCounterpart(baseFindings, findings)) {
+  for (const departed of departures) {
     const index = arrived.findIndex(
       ({ code, sourceLine }) => code === departed.code && sourceLine === departed.sourceLine,
     );
@@ -78,6 +87,55 @@ function relocateMovedFindings(
   }));
 }
 
+type MeasuredFinding = StaticAnalysisFinding & Required<Pick<StaticAnalysisFinding, "measure">>;
+
+function isMeasured(item: StaticAnalysisFinding): item is MeasuredFinding {
+  return item.measure !== undefined;
+}
+
+interface MeasureRise {
+  readonly before: MeasuredFinding;
+  readonly now: MeasuredFinding;
+}
+
+function findingsWithUnmatchedSubject(
+  findings: readonly MeasuredFinding[],
+  others: readonly MeasuredFinding[],
+): readonly MeasuredFinding[] {
+  const known = new Set(others.map(({ measure }) => measure.subject));
+  return findings.filter(({ measure }) => !known.has(measure.subject));
+}
+
+function pairMeasures(
+  baseFindings: readonly MeasuredFinding[],
+  findings: readonly MeasuredFinding[],
+): readonly MeasureRise[] {
+  const departedSubjects = findingsWithUnmatchedSubject(baseFindings, findings);
+  const arrivedSubjects = findingsWithUnmatchedSubject(findings, baseFindings);
+  const subjectChangedHands = (before: MeasuredFinding, now: MeasuredFinding) =>
+    now.measure.value > before.measure.value &&
+    departedSubjects.some(({ measure }) => measure.value === now.measure.value) &&
+    arrivedSubjects.some(({ measure }) => measure.value === before.measure.value);
+  const unpaired = baseFindings.toSorted(highestMeasureFirst);
+  const take = (matches: (item: MeasuredFinding) => boolean) => {
+    const index = unpaired.findIndex(matches);
+    return index === -1 ? undefined : unpaired.splice(index, 1)[0];
+  };
+  return findings
+    .toSorted(highestMeasureFirst)
+    .map((now) => ({
+      now,
+      sameSubject: take(
+        (before) =>
+          before.measure.subject === now.measure.subject && !subjectChangedHands(before, now),
+      ),
+    }))
+    .flatMap(({ now, sameSubject }) => {
+      const before = sameSubject ?? take(() => true);
+      return before === undefined ? [] : [{ before, now }];
+    });
+}
+
 interface FileRuleRegression {
   readonly file: string;
   readonly code: string;
@@ -85,30 +143,41 @@ interface FileRuleRegression {
   readonly headCount: number;
 }
 
-function findFileRuleRegressions(
-  input: EvaluateStaticAnalysisRatchetInput,
-): Map<string, FileRuleRegression> {
-  const regressions = new Map<string, FileRuleRegression>();
-  if (!Array.isArray(input.baseFindings)) return regressions;
+interface Regressions {
+  readonly counts: ReadonlyMap<string, FileRuleRegression>;
+  readonly measures: ReadonlyMap<StaticAnalysisFinding, MeasureRise>;
+}
+
+function findRegressions(input: EvaluateStaticAnalysisRatchetInput): Regressions {
+  const counts = new Map<string, FileRuleRegression>();
+  const measures = new Map<StaticAnalysisFinding, MeasureRise>();
+  if (!Array.isArray(input.baseFindings)) return { counts, measures };
   const changedFiles = Array.isArray(input.changedFiles)
     ? new Set(input.changedFiles.map((p) => normalizeFindingPath(p)))
     : null;
-  const headCounts = countBy(input.findings, fileRuleKey);
-  const baseCounts = countBy(
-    relocateMovedFindings(input.baseFindings, input.findings),
-    fileRuleKey,
+  const comparedFindings = input.findings.filter(
+    ({ file }) => changedFiles === null || changedFiles.has(file),
   );
-  for (const item of input.findings) {
-    if (changedFiles !== null && !changedFiles.has(item.file)) continue;
+  const baseFindings = relocateMovedFindings(input.baseFindings, input.findings);
+  const headCounts = countBy(input.findings, fileRuleKey);
+  const baseCounts = countBy(baseFindings, fileRuleKey);
+  for (const item of comparedFindings) {
     const key = fileRuleKey(item);
     const headCount = headCounts.get(key) ?? 0;
     const baseCount = baseCounts.get(key) ?? 0;
     if (headCount > baseCount) {
       const { file, code } = item;
-      regressions.set(key, { file, code, baseCount, headCount });
+      counts.set(key, { file, code, baseCount, headCount });
     }
   }
-  return regressions;
+  const baseMeasures = Map.groupBy(baseFindings.filter(isMeasured), fileRuleKey);
+  const headMeasures = Map.groupBy(comparedFindings.filter(isMeasured), fileRuleKey);
+  for (const [key, measured] of headMeasures) {
+    for (const pair of pairMeasures(baseMeasures.get(key) ?? [], measured)) {
+      if (pair.now.measure.value > pair.before.measure.value) measures.set(pair.now, pair);
+    }
+  }
+  return { counts, measures };
 }
 
 function exceedsCeiling(
@@ -125,7 +194,7 @@ const NOT_A_FIX =
 function explainBlock(
   input: EvaluateStaticAnalysisRatchetInput,
   mode: "auto" | "enforcing",
-  regressions: ReadonlyMap<string, FileRuleRegression>,
+  { counts, measures }: Regressions,
 ): readonly string[] {
   if (mode === "enforcing") {
     return Object.freeze([
@@ -135,13 +204,24 @@ function explainBlock(
     ]);
   }
   const lines: string[] = [];
-  if (regressions.size > 0) {
+  if (counts.size > 0) {
     lines.push("Blocked: these counts rose against the base branch.");
-    for (const { file, code, baseCount, headCount } of regressions.values()) {
+    for (const { file, code, baseCount, headCount } of counts.values()) {
       lines.push(`  ${file} [${code}]: ${String(baseCount)} before, ${String(headCount)} now`);
     }
     lines.push(
       "Fix: correct findings of that rule in that file until each count is back to its number before. A finding that moved here from another file can count as new: correct it as part of the move.",
+    );
+  }
+  if (measures.size > 0) {
+    lines.push("Blocked: these measured values rose against the base branch.");
+    for (const { before, now } of measures.values()) {
+      lines.push(
+        `  ${locationOf(now)} [${now.code}]: ${before.measure.subject} was ${String(before.measure.value)} before, ${now.measure.subject} is ${String(now.measure.value)} now`,
+      );
+    }
+    lines.push(
+      "Fix: simplify that code until each value now is no higher than its value before, for example by moving a self-contained part into a function of its own.",
     );
   }
   if (exceedsCeiling(input)) {
@@ -189,11 +269,13 @@ function partitionRatchetFindings(
   const advisoryFindings: (StaticAnalysisFinding & {
     readonly severity: "warning";
   })[] = [];
-  const regressions = findFileRuleRegressions(input);
+  const regressions = findRegressions(input);
   const blocksEverything = mode === "enforcing" || (mode === "auto" && exceedsCeiling(input));
 
   for (const item of input.findings) {
-    if (blocksEverything || (mode === "auto" && regressions.has(fileRuleKey(item)))) {
+    const hasRegressed =
+      regressions.counts.has(fileRuleKey(item)) || regressions.measures.has(item);
+    if (blocksEverything || (mode === "auto" && hasRegressed)) {
       blockingFindings.push(Object.freeze({ ...item, severity: CHECK_SEVERITIES.ERROR }));
     } else {
       advisoryFindings.push(Object.freeze({ ...item, severity: CHECK_SEVERITIES.WARNING }));
@@ -255,7 +337,7 @@ export function evaluateStaticAnalysisRatchet(
             blockingFindings.slice(0, 50).map((f) =>
               Object.freeze({
                 severity: CHECK_SEVERITIES.ERROR,
-                message: `${f.file}${f.line ? `:${String(f.line)}` : ""}: [${f.code}] ${f.message}`,
+                message: `${locationOf(f)}: [${f.code}] ${f.message}`,
               }),
             ),
           ),

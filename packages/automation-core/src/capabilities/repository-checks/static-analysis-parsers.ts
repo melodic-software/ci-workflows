@@ -23,6 +23,7 @@ export interface StaticAnalysisFinding {
   readonly code: string;
   readonly message: string;
   readonly sourceLine?: string;
+  readonly measure?: { readonly subject: string; readonly value: number };
 }
 
 export function normalizeFindingPath(rawPath: string, rootDir = ""): string {
