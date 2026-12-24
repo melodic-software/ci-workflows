@@ -174,14 +174,16 @@ test("a live run scores both labels and leaves its artifacts", async (t) => {
     "summary.json",
     "summary.md",
     "traces",
-    "transcripts.jsonl",
+    "transcripts.json",
   ]);
   const transcripts = fs.readFileSync(
-    path.join(lane.outDir, "transcripts.jsonl"),
+    path.join(lane.outDir, "transcripts.json"),
     "utf8",
   );
+  const messages = JSON.parse(transcripts);
+  assert.equal(transcripts.trim().split("\n").length, messages.length + 2);
   assert.deepEqual(
-    [...transcripts.matchAll(/"call":"([^"]+)"/gu)].map(([, call]) => call),
+    messages.filter(({ type }) => type === "eval-call").map(({ call }) => call),
     [
       "bug-r1/judge/attempt-1",
       "bug-r1/partition-01/attempt-1",

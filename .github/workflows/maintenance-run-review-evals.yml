@@ -189,7 +189,6 @@ jobs:
         continue-on-error: true
         uses: $/.github/actions/upload-lane-transcript
         with:
-          execution-file: ${{ runner.temp }}/live-eval/transcripts.jsonl
-          transcript-format: jsonl
+          execution-file: ${{ runner.temp }}/live-eval/transcripts.json
           public-key: ${{ vars.LANE_TRANSCRIPT_PUBLIC_KEY }}
           job-id: live-review-eval-${{ matrix.lane }}
