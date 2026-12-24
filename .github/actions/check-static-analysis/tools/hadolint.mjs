@@ -24,7 +24,7 @@ function runHadolint(cwd, targets, standardsDir, env) {
   const configPath = requireStandardsConfig("hadolint", standardsDir, ".hadolint.yaml");
   return runScanner({
     tool: "hadolint",
-    command: ["hadolint", "-f", "json", "--config", configPath, ...targets],
+    command: ["hadolint", "-f", "json", "--config", configPath, "--", ...targets],
     cwd,
     env,
     findingsExitCodes: [1],
