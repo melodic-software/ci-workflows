@@ -48,9 +48,7 @@ on:
         description: Propagated W3C `traceparent`.
         value: ${{ jobs.publish-tidying.outputs.traceparent || jobs.select-tidy-targets.outputs.traceparent }}
 
-permissions:
-  contents: read
-  id-token: write
+permissions: {}
 
 concurrency:
   group: code-tidying-${{ inputs.base-branch || 'main' }}

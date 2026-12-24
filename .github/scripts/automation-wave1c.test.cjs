@@ -11,6 +11,9 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 
+const grantedToJobs = ({ jobs }) =>
+  Object.assign({}, ...Object.values(jobs).map((job) => job.permissions));
+
 async function loadMjs(fileName) {
   return import(pathToFileURL(path.join(__dirname, fileName)).href);
 }
@@ -26,16 +29,10 @@ test("scan-architecture.yml and run-mutation-tests.yml match runner-policy contr
   ];
 
   const archDoc = parseWorkflow(
-    fs.readFileSync(
-      path.join(REPO_ROOT, ".github/workflows/scan-architecture.yml"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/scan-architecture.yml"), "utf8"),
   );
   const mutDoc = parseWorkflow(
-    fs.readFileSync(
-      path.join(REPO_ROOT, ".github/workflows/run-mutation-tests.yml"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/run-mutation-tests.yml"), "utf8"),
   );
 
   for (const [doc, expectedInputs, label] of [
@@ -44,17 +41,17 @@ test("scan-architecture.yml and run-mutation-tests.yml match runner-policy contr
   ]) {
     const call = doc.on.workflow_call;
     assert.deepEqual(
-      Object.keys(call.inputs).sort(),
-      [...expectedInputs].sort(),
+      new Set(Object.keys(call.inputs)),
+      new Set(expectedInputs),
       `${label} inputs must match runner-policy allowedInputs 1:1`,
     );
     assert.equal(call.inputs.role.default, "automations");
     assert.deepEqual(
-      Object.keys(call.secrets).sort(),
-      expectedSecrets,
+      new Set(Object.keys(call.secrets)),
+      new Set(expectedSecrets),
       `${label} secrets must match runner-policy 1:1`,
     );
-    assert.deepEqual(doc.permissions, {
+    assert.deepEqual(grantedToJobs(doc), {
       contents: "read",
       "id-token": "write",
       issues: "write",
@@ -74,9 +71,7 @@ test("scan-architecture.yml and run-mutation-tests.yml match runner-policy contr
     }
   }
 
-  const triageOpts = String(
-    mutDoc.jobs["triage-survivors"].with["options-json"] ?? "",
-  );
+  const triageOpts = String(mutDoc.jobs["triage-survivors"].with["options-json"] ?? "");
   assert.match(
     triageOpts,
     /"partition-matrix":/u,
@@ -97,14 +92,11 @@ test("scan-architecture.yml and run-mutation-tests.yml match runner-policy contr
 test("automation-architecture-ops and automation-mutation-ops publish issues and upsert sticky comments", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "wave1c-ops-test-"));
   try {
-    const { fetchOpenArchitectureIssues, publishArchitectureProposals } =
-      await loadMjs("automation-architecture-ops.mjs");
-    const { publishMutationReport } = await loadMjs(
-      "automation-mutation-ops.mjs",
+    const { fetchOpenArchitectureIssues, publishArchitectureProposals } = await loadMjs(
+      "automation-architecture-ops.mjs",
     );
-    const { stageWorkflowPayload } = await loadMjs(
-      "stage-workflow-payload.mjs",
-    );
+    const { publishMutationReport } = await loadMjs("automation-mutation-ops.mjs");
+    const { stageWorkflowPayload } = await loadMjs("stage-workflow-payload.mjs");
 
     const issuesOutFile = path.join(tmpDir, "existing-issues.json");
     const outputs = {};
@@ -228,8 +220,7 @@ test("automation-architecture-ops and automation-mutation-ops publish issues and
       core,
       env: {
         HEAD_SHA: context.sha,
-        COMMENT_BODY:
-          "<!-- automation-run-mutation-tests -->\nCommit PR report",
+        COMMENT_BODY: "<!-- automation-run-mutation-tests -->\nCommit PR report",
       },
     });
     assert.equal(updatedComments.length, 3);
@@ -259,18 +250,14 @@ test("automation-architecture-ops and automation-mutation-ops publish issues and
       env: {
         HEAD_SHA: context.sha,
         GITHUB_STEP_SUMMARY: summaryPath,
-        COMMENT_BODY:
-          "<!-- automation-run-mutation-tests -->\nScheduled main report",
+        COMMENT_BODY: "<!-- automation-run-mutation-tests -->\nScheduled main report",
       },
     });
     assert.equal(outputs["target-number"], "");
     assert.equal(outputs["published-comment-id"], "");
     assert.equal(updatedComments.length, 3);
     assert.equal(createdComments.length, 0);
-    assert.match(
-      fs.readFileSync(summaryPath, "utf8"),
-      /Scheduled main report/u,
-    );
+    assert.match(fs.readFileSync(summaryPath, "utf8"), /Scheduled main report/u);
 
     const payloadPath = path.join(tmpDir, "resolve-payload.json");
     const ghOutputPath = path.join(tmpDir, "github-output.txt");
@@ -284,10 +271,7 @@ test("automation-architecture-ops and automation-mutation-ops publish issues and
       GITHUB_OUTPUT: ghOutputPath,
     });
     assert.equal(fs.existsSync(payloadPath), true);
-    assert.match(
-      fs.readFileSync(ghOutputPath, "utf8"),
-      /mutation-gen-context-101-1/,
-    );
+    assert.match(fs.readFileSync(ghOutputPath, "utf8"), /mutation-gen-context-101-1/);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

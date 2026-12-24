@@ -30,9 +30,7 @@ on:
         description: Propagated W3C `traceparent` for downstream telemetry.
         value: ${{ jobs.merge-pull-request.outputs.traceparent }}
 
-permissions:
-  contents: read
-  id-token: write
+permissions: {}
 
 jobs:
   merge-pull-request:
