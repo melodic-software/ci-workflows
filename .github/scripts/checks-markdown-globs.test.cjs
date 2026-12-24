@@ -482,21 +482,6 @@ test("each job checks out and sets up Node first, and fails when its checks fail
   }
 });
 
-test("the comment lint and tsc report whether they judged the code", () => {
-  for (const [name, variable, id, action] of [
-    ["run-checks", "COMMENT_LINT", "comment_lint", "check-comment-lint"],
-    ["run-repo-code-checks", "TSC", "tsc", "check-tsc"],
-  ]) {
-    const payload = job(name).steps.find((step) => step.id === "stage-outcome");
-    assert.equal(payload.env[variable], `\${{ steps.${id}.outcome }}`);
-    assert.equal(payload.env[`${variable}_JUDGED`], `\${{ steps.${id}.outputs.judged }}`);
-    const { outputs, runs } = parseWorkflow(readRepo(`.github/actions/${action}/action.yml`));
-    const judging = runs.steps.at(-1);
-    assert.match(judging.run, /run\.sh/u);
-    assert.equal(outputs.judged.value, `\${{ steps.${judging.id}.outputs.judged }}`);
-  }
-});
-
 test("run-checks keeps the trimmed shared tool cache save gate", () => {
   const save = checks.jobs["run-checks"].steps.filter(
     (step) =>
@@ -536,17 +521,10 @@ test("the workflow outcome is success only when both jobs report success", () =>
   }
 });
 
-test("each job stages the outcome of every check step it runs, and only those", () => {
+test("each job stages only outcomes of its own steps", () => {
   for (const job of ["run-checks", "run-repo-code-checks"]) {
     const steps = checks.jobs[job].steps.flatMap((s) => s.parallel ?? [s]);
     const staged = Object.values(steps.find((step) => step.id === "stage-outcome").env).join(" ");
-    const checkIds = steps
-      .filter((s) => s["continue-on-error"] && s.id !== "emit-telemetry")
-      .map((s) => s.id);
-    assert.ok(checkIds.length > 0, job);
-    for (const id of checkIds) {
-      assert.match(staged, new RegExp(`steps\\.${id}\\.outcome`, "u"), `${job}: ${id}`);
-    }
     for (const [, id] of staged.matchAll(/steps\.([a-z_]+)\./gu)) {
       assert.ok(
         steps.some((step) => step.id === id),
@@ -556,8 +534,6 @@ test("each job stages the outcome of every check step it runs, and only those", 
   }
   const stage = (job) => checks.jobs[job].steps.find((step) => step.id === "stage-outcome").env;
   for (const key of [
-    "MARKDOWN",
-    "LYCHEE_OFFLINE",
     "BIOME",
     "RUFF",
     "GOLANGCI",
@@ -695,25 +671,35 @@ test("run-checks wires check-estate-extras in advisory auto mode without executi
   assert.equal(step.with?.checks, undefined);
 });
 
-test("every outcome a job stages reaches the evaluation, so a failure counts", async () => {
+test("every step that may fail reaches the evaluation, so its failure counts", async () => {
   const { stageWorkflowPayload } = await import(
     pathToFileURL(path.join(__dirname, "stage-workflow-payload.mjs")).href
   );
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "check-outcomes-"));
   try {
     for (const [name, { steps }] of Object.entries(checks.jobs)) {
-      const { env } = steps.find((step) => step.id === "stage-outcome");
-      const { CONFIG_PATH, OUTCOME_PAYLOAD, ...outcomes } = env;
-      assert.ok(CONFIG_PATH && OUTCOME_PAYLOAD, name);
+      const stage = steps.find((step) => step.id === "stage-outcome");
+      assert.equal(stage.with.steps, `\${{ toJSON(steps) }}`, name);
       const payload = path.join(directory, `${name}.json`);
-      stageWorkflowPayload("checks-outcome-payload", {
-        ...Object.fromEntries(Object.keys(outcomes).map((key) => [key, "failure"])),
-        OUTCOME_PAYLOAD: payload,
-      });
-      const staged = JSON.parse(fs.readFileSync(payload, "utf8")).outcomes;
-      const failed = Object.values(staged).filter((o) => ["failure", "not-judged"].includes(o));
-      const checkNames = Object.keys(outcomes).filter((key) => !key.endsWith("_JUDGED"));
-      assert.equal(failed.length, checkNames.length, name);
+      const checkSteps = flatten(steps).filter(
+        (step) => step["continue-on-error"] && step.id !== "emit-telemetry",
+      );
+      for (const { id } of checkSteps) {
+        const contexts = {
+          steps: { opts: { outcome: "success" }, [id]: { outcome: "failure", outputs: {} } },
+        };
+        stageWorkflowPayload("checks-outcome-payload", {
+          ...Object.fromEntries(
+            Object.entries(stage.env)
+              .filter(([key]) => !["CONFIG_PATH", "OUTCOME_PAYLOAD"].includes(key))
+              .map(([key, value]) => [key, String(evaluate(value, contexts) ?? "")]),
+          ),
+          STEPS: JSON.stringify(contexts.steps),
+          OUTCOME_PAYLOAD: payload,
+        });
+        const { outcomes } = JSON.parse(fs.readFileSync(payload, "utf8"));
+        assert.ok(Object.values(outcomes).includes("failure"), `${name}: ${id}`);
+      }
     }
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });

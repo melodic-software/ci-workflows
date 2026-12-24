@@ -46,6 +46,11 @@ inputs:
     description: When `true`, install editorconfig-checker onto PATH without checking any file.
     default: 'false'
 
+outputs:
+  judged:
+    description: "`true` when the check started. `false` after a failure means that a setup step failed and no code was judged."
+    value: ${{ steps.check.outcome != 'skipped' }}
+
 runs:
   using: composite
   steps:
@@ -90,6 +95,7 @@ runs:
         key: ${{ steps.editorconfig-checker-cache.outputs.cache-primary-key }}
 
     - name: Check editorconfig conformance
+      id: check
       if: ${{ inputs.install-only != 'true' }}
       shell: bash
       env:

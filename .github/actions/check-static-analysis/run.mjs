@@ -345,6 +345,7 @@ const envKeyForTool = (tool) => tool.toUpperCase().replaceAll("-", "_");
 
 function toolOutcome(result) {
   if (!result || result.skipped) return "skipped";
+  if (result.errorMessage) return "not-judged";
   return result.ok ? "success" : "failure";
 }
 

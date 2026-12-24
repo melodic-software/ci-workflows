@@ -42,6 +42,7 @@ if [[ "${#drifted[@]}" -eq 0 ]]; then
   exit 0
 fi
 
+echo 'judged=true' >>"${GITHUB_OUTPUT:-/dev/null}"
 echo "::error::${#drifted[@]} text file(s) are committed with CRLF line endings, but .gitattributes marks them as text, which Git stores with LF. Fix: run 'git add --renormalize -- <file>' for each file below, then commit. Not a fix: a .gitattributes change that stops marking a text file as text, or fewer paths in this check."
 printf '%s\n' "${drifted[@]}"
 exit 1

@@ -49,6 +49,7 @@ if [[ "$ls_rc" -ne 0 ]]; then
   refuse_partial_scan 'git ls-files' "$ls_rc" mode
 fi
 
+echo 'judged=true' >>"${GITHUB_OUTPUT:-/dev/null}"
 declare -A mode_by_path=()
 while IFS= read -r -d '' entry; do
   mode_by_path["${entry#*$'\t'}"]="${entry%% *}"

@@ -31,6 +31,11 @@ inputs:
       running under `cache-mode: read` never attempt cache writes.
     default: 'true'
 
+outputs:
+  judged:
+    description: "`true` when the check started. `false` after a failure means that a setup step failed and no code was judged."
+    value: ${{ steps.check.outcome != 'skipped' }}
+
 runs:
   using: composite
   steps:
@@ -40,6 +45,7 @@ runs:
         save-cache: ${{ inputs.save-cache }}
 
     - name: Check links (offline)
+      id: check
       shell: bash
       env:
         GLOBS: ${{ inputs.globs }}

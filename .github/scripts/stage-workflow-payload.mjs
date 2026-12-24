@@ -54,22 +54,25 @@ const CHECKS = [
   "dotnet-format",
 ];
 
-const outcomeVariable = (check) =>
-  check === "change-detection" ? "DETECT" : check.toUpperCase().replaceAll("-", "_");
+const stepIdOf = (check) => (check === "change-detection" ? "detect" : check.replaceAll("-", "_"));
 
-function readCheckOutcome(env, check) {
-  const variable = outcomeVariable(check);
-  const outcome = env[variable] === "" ? "skipped" : env[variable];
-  const isJudged = [undefined, "true"].includes(env[`${variable}_JUDGED`]);
-  return outcome === "failure" && !isJudged ? "not-judged" : outcome;
+function readCheckOutcome(env, steps, check) {
+  const stepId = stepIdOf(check);
+  const step = steps[stepId];
+  const outcome = env[stepId.toUpperCase()] ?? step?.outcome;
+  if (outcome === "failure" && step?.outputs?.judged === "false") return "not-judged";
+  return outcome === "" ? "skipped" : outcome;
 }
 
 function writeChecksOutcomePayload(env) {
+  const steps = JSON.parse(env.STEPS || "{}");
   fs.writeFileSync(
     env.OUTCOME_PAYLOAD,
     JSON.stringify({
       configPath: env.CONFIG_PATH || "automation.json",
-      outcomes: Object.fromEntries(CHECKS.map((check) => [check, readCheckOutcome(env, check)])),
+      outcomes: Object.fromEntries(
+        CHECKS.map((check) => [check, readCheckOutcome(env, steps, check)]),
+      ),
     }),
     "utf8",
   );

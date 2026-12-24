@@ -33,6 +33,11 @@ inputs:
       config-file, standards-ref, color).
     default: '{}'
 
+outputs:
+  judged:
+    description: "`true` when the check started. `false` after a failure means that a setup step failed and no code was judged."
+    value: ${{ steps.lint.outcome != 'skipped' }}
+
 runs:
   using: composite
   steps:
@@ -122,6 +127,7 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
     - name: Lint workflows
+      id: lint
       shell: bash
       env:
         PATHS: ''

@@ -169,25 +169,25 @@ test("checks-outcome-payload maps every check in a fixed order", async () => {
   );
 });
 
-test("checks-outcome-payload tells a failure that judged no code from one that did", async () => {
+test("checks-outcome-payload reads the steps, prefers a variable, and names a check that judged no code", async () => {
   const stageOutcomes = async (env) =>
     JSON.parse((await stage("checks-outcome-payload", env)).text).outcomes;
-  const stopped = await stageOutcomes({
-    COMMENT_LINT: "failure",
-    COMMENT_LINT_JUDGED: "",
-    TSC: "failure",
-    TSC_JUDGED: "",
+  const steps = {
+    comment_lint: { outcome: "failure", outputs: { judged: "false" } },
+    eol_renormalize: { outcome: "failure", outputs: { judged: "true" } },
+    tsc: { outcome: "skipped", outputs: {} },
+    zizmor: { outcome: "failure", outputs: {} },
+  };
+  const outcomes = await stageOutcomes({
+    STEPS: JSON.stringify(steps),
+    ZIZMOR: "skipped",
   });
-  assert.equal(stopped["comment-lint"], "not-judged");
-  assert.equal(stopped.tsc, "not-judged");
-  const judged = await stageOutcomes({
-    COMMENT_LINT: "failure",
-    COMMENT_LINT_JUDGED: "true",
-    TSC: "",
-    TSC_JUDGED: "",
+  assert.deepEqual(outcomes, {
+    "comment-lint": "not-judged",
+    "eol-renormalize": "failure",
+    zizmor: "skipped",
+    tsc: "skipped",
   });
-  assert.equal(judged["comment-lint"], "failure");
-  assert.equal(judged.tsc, "skipped");
 });
 
 test("cleanup eval payloads share their fields and add one of their own", async () => {

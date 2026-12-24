@@ -41,35 +41,35 @@ inputs:
 
 outputs:
   osv-scanner-outcome:
-    description: Per-tool outcome (`success`, `failure`, or `skipped`) for `osv-scanner`.
-    value: ${{ steps.run.outputs.osv-scanner-outcome }}
+    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `osv-scanner`.
+    value: ${{ steps.run.outputs.osv-scanner-outcome || 'not-judged' }}
   biome-outcome:
-    description: Per-tool outcome (`success`, `failure`, or `skipped`) for `biome`.
-    value: ${{ steps.run.outputs.biome-outcome }}
+    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `biome`.
+    value: ${{ steps.run.outputs.biome-outcome || 'not-judged' }}
   ruff-outcome:
-    description: Per-tool outcome (`success`, `failure`, or `skipped`) for `ruff`.
-    value: ${{ steps.run.outputs.ruff-outcome }}
+    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `ruff`.
+    value: ${{ steps.run.outputs.ruff-outcome || 'not-judged' }}
   knip-outcome:
-    description: Per-tool outcome (`success`, `failure`, or `skipped`) for `knip`.
-    value: ${{ steps.run.outputs.knip-outcome }}
+    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `knip`.
+    value: ${{ steps.run.outputs.knip-outcome || 'not-judged' }}
   ast-grep-outcome:
-    description: Per-tool outcome (`success`, `failure`, or `skipped`) for `ast-grep`.
-    value: ${{ steps.run.outputs.ast-grep-outcome }}
+    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `ast-grep`.
+    value: ${{ steps.run.outputs.ast-grep-outcome || 'not-judged' }}
   golangci-outcome:
-    description: Per-tool outcome (`success`, `failure`, or `skipped`) for `golangci`.
-    value: ${{ steps.run.outputs.golangci-outcome }}
+    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `golangci`.
+    value: ${{ steps.run.outputs.golangci-outcome || 'not-judged' }}
   ty-outcome:
-    description: Per-tool outcome (`success`, `failure`, or `skipped`) for `ty`.
-    value: ${{ steps.run.outputs.ty-outcome }}
+    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `ty`.
+    value: ${{ steps.run.outputs.ty-outcome || 'not-judged' }}
   hadolint-outcome:
-    description: Per-tool outcome (`success`, `failure`, or `skipped`) for `hadolint`.
-    value: ${{ steps.run.outputs.hadolint-outcome }}
+    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `hadolint`.
+    value: ${{ steps.run.outputs.hadolint-outcome || 'not-judged' }}
   yamllint-outcome:
-    description: Per-tool outcome (`success`, `failure`, or `skipped`) for `yamllint`.
-    value: ${{ steps.run.outputs.yamllint-outcome }}
+    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `yamllint`.
+    value: ${{ steps.run.outputs.yamllint-outcome || 'not-judged' }}
   tombi-outcome:
-    description: Per-tool outcome (`success`, `failure`, or `skipped`) for `tombi`.
-    value: ${{ steps.run.outputs.tombi-outcome }}
+    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `tombi`.
+    value: ${{ steps.run.outputs.tombi-outcome || 'not-judged' }}
 
 runs:
   using: composite

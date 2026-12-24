@@ -33,6 +33,11 @@ inputs:
     required: false
     default: ${{ github.token }}
 
+outputs:
+  judged:
+    description: "`true` when the check started. `false` after a failure means that a setup step failed and no code was judged."
+    value: ${{ steps.check.outcome != 'skipped' }}
+
 runs:
   using: composite
   steps:
@@ -56,6 +61,7 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/run.sh" fetch
 
     - name: Run standards max-file-lines check
+      id: check
       shell: bash
       env:
         STANDARDS_DIR: ${{ steps.standards.outputs.path }}

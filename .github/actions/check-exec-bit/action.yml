@@ -10,10 +10,16 @@ inputs:
       Pathspec to scan, space-separated. Default '.' scans the whole repo.
     default: '.'
 
+outputs:
+  judged:
+    description: "`true` when the check read everything it scans. `false` after a failure means that no code was judged."
+    value: ${{ steps.scan.outputs.judged || 'false' }}
+
 runs:
   using: composite
   steps:
     - name: Verify shebang files are mode 100755 in the index
+      id: scan
       shell: bash
       env:
         PATHS: ${{ inputs.paths }}
