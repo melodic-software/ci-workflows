@@ -13,7 +13,6 @@ const LANES_BOT = { type: "Bot", login: "melodic-automation-lanes[bot]" };
 const roundMarker = (sha, attempt) =>
   `<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=${sha} attempt=${attempt} -->`;
 
-/** One run's comment, staged, rendered and posted by the real steps. */
 async function postWithDetails(comments, env, { render = true, deleted } = {}) {
   const { stageUnblockPublish, publishUnblockUpdate } = await load("automation-unblock-ops.mjs");
   const { executeCommandAsync } = await load("../actions/run-automation-core/cli.ts");

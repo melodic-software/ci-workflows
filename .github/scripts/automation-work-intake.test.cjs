@@ -25,7 +25,6 @@ const marked = (hour, __typename) => ({
 const chatter = (count, author = OUTSIDER) =>
   Array.from({ length: count }, () => ({ author, body: "x" }));
 
-/** A ready issue as GitHub holds it, with every comment. */
 const readyIssue = (overrides = {}) => ({
   number: 7,
   title: "Title",

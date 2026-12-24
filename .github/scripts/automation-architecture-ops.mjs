@@ -4,9 +4,6 @@ import process from "node:process";
 
 const MAX_ISSUE_PAGES = 3;
 
-/**
- * Fetch open and recent architecture proposal issues for deterministic deduplication.
- */
 export async function fetchOpenArchitectureIssues({ github, context, core, env = process.env }) {
   const { owner, repo } = context.repo;
   const issues = [];
@@ -56,9 +53,6 @@ export async function fetchOpenArchitectureIssues({ github, context, core, env =
   core.setOutput("open-issues-fetched", String(issues.length));
 }
 
-/**
- * Publish deduplicated Tier 2 architecture proposal issues and optional sticky summary.
- */
 export async function publishArchitectureProposals({ github, context, core, env = process.env }) {
   const { owner, repo } = context.repo;
   const rawProposals = env.PROPOSALS_JSON

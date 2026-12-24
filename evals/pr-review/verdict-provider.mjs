@@ -28,12 +28,6 @@ function tryParseSingleJson(raw) {
   }
 }
 
-/**
- * Load recorded `merge-risk-classifier` verdicts from either:
- * - a JSON object keyed by case ID (`{ [caseId]: verdict }`),
- * - a JSON array of `{ caseId | id, verdict | ... }` entries, or
- * - a JSONL/NDJSON file with one `{ caseId | id, verdict | ... }` record per line.
- */
 export function loadRecordedVerdictsFile(filePath) {
   const raw = fs.readFileSync(filePath, "utf8").trim();
   if (raw === "") {
@@ -72,9 +66,6 @@ export function loadRecordedVerdictsFile(filePath) {
   return Object.freeze(mapped);
 }
 
-/**
- * Deterministic zero-I/O verdict provider replaying `item.simulatedClassifierVerdict`.
- */
 export function createDeterministicFixtureProvider({
   expectedHeadSha = SYNTHETIC_HEAD_SHA,
 } = {}) {
@@ -90,10 +81,6 @@ export function createDeterministicFixtureProvider({
   });
 }
 
-/**
- * Live-replay verdict provider scoring recorded `merge-risk-classifier` outputs
- * keyed by fixture case ID. Missing verdicts return `null` so the gate fails closed.
- */
 export function createRecordedVerdictProvider({
   verdictsByCaseId,
   expectedHeadSha = SYNTHETIC_HEAD_SHA,

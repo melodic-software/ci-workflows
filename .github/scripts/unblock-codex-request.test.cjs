@@ -78,10 +78,6 @@ const graphqlReview = ({ author, body, createdAt, edited }) => ({
   body,
 });
 
-/**
- * Collects one pull request, opened at minute 0, whose Codex review with one
- * open thread came at minute 10, and says what the lane may read of it.
- */
 async function collect({
   opener = MEMBER,
   comments = [],

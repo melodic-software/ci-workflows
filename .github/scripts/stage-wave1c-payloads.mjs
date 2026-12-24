@@ -1,10 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 
-/**
- * Build injection-safe JSON payloads for Wave 1C `run-automation-core` commands
- * from job/step environment variables.
- */
 export function runWave1cPayloadAction(kind, env) {
   const runnerTemp = env.RUNNER_TEMP || process.cwd();
   const runSuffix = `${env.GITHUB_RUN_ID || "0"}-${env.GITHUB_RUN_ATTEMPT || "1"}`;

@@ -10,14 +10,12 @@ const repository = "melodic-software/ci-workflows";
 const FLOW = ".github/workflows/flow.yml";
 const INNER = ".github/workflows/_inner.yml";
 
-/** A reusable workflow: `call` is its workflow_call block, `job` its one job. */
 const reusable = ({ call = {}, job = {}, ...rest } = {}) => ({
   on: { workflow_call: call },
   jobs: { run: { name: "Run", ...job } },
   ...rest,
 });
 
-/** The problems, without the callers, that one calling job gets from the change. */
 function breaks({ before, after, job = {}, document = {}, rules = [] }) {
   const uses = `${repository}/${FLOW}@main`;
   const caller = {

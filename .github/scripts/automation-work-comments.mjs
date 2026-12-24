@@ -8,7 +8,6 @@ import {
 
 const WORKFLOW_BOT = "github-actions";
 const LANE_BOTS = new Set(TRUSTED_ORG_BOT_BASE_LOGINS);
-/** Written by a caller's own triage, and by earlier lanes on issues still open. */
 const OTHER_CONTENT_MARKERS =
   /^<!--\s*(?:factory-intake-triage|intake-triage\s+refinement|factory-dossier-summary|factory-work-outcome)(?:\s[^>\r\n]*)?-->/u;
 const RECORD_MARKERS =
@@ -56,24 +55,17 @@ function trustKindOf({ type, login, id }, association, { ids, humans }) {
     : "";
 }
 
-/** An owner, a member, a listed person or one of our own lanes. */
 export const isTrustedAuthor = (author, association, trustedList) =>
   trustKindOf(readActor(author), association, trustedList) !== "";
 
 export const isTrustedPerson = (author, association, trustedList) =>
   trustKindOf(readActor(author), association, trustedList) === "org-member";
 
-/** Text by an outsider as GitHub shows it, with a note where it shows less. */
 const asShown = (corePkg, body, bodyText) => corePkg.replaceUnshownText(body || "", bodyText || "");
 
 const COMMENT_NOTE = "[HTML comment removed]";
 const countOf = (text, part) => text.split(part).length - 1;
 
-/**
- * The title and body for an agent: as written by an owner or member, as GitHub
- * shows them in any other issue. Our bots hide their own markers in HTML
- * comments: those get a line in the log instead of a note.
- */
 export function readIssueText(corePkg, issue, core, trustedList, current) {
   const { title, body, bodyText } = current ?? {
     ...issue,
@@ -94,7 +86,6 @@ export function readIssueText(corePkg, issue, core, trustedList, current) {
   return { title: corePkg.stripBiDiControlChars(title || ""), body: text };
 }
 
-/** A comment's text for a triage or investigation agent, by the same rule. */
 export const readCommentText = (corePkg, comment, trustedList) =>
   isTrustedAuthor(
     comment.author ?? comment.user,
@@ -104,7 +95,6 @@ export const readCommentText = (corePkg, comment, trustedList) =>
     ? comment.body || ""
     : asShown(corePkg, comment.body, comment.bodyText);
 
-/** REST comments carry no editor, so an edited one is dropped. */
 function isUneditedOrSelfEdited(comment, author) {
   const edited =
     comment.lastEditedAt === undefined
@@ -128,11 +118,6 @@ function isLaneContent(body, corePkg) {
   );
 }
 
-/**
- * Picks the comments that triage and investigation agents see: those by owners,
- * members, our own lanes and whoever opened the issue. Every workflow can post
- * as `github-actions`, so its comments count only as lane content.
- */
 export function selectReporterContextComments(rawComments, issueAuthor, corePkg, trustedList) {
   const reporter = readActor(issueAuthor);
   return rawComments.filter((comment) => {
@@ -156,10 +141,6 @@ export function selectReporterContextComments(rawComments, issueAuthor, corePkg,
   });
 }
 
-/**
- * Picks the issue comments the work agent may act on: those by owners and
- * members, and the content our own lanes post. `rawComments` is oldest first.
- */
 export function selectWorkContextComments(rawComments, corePkg, trustedList) {
   const eligible = [];
   let lastRejection = null;

@@ -80,7 +80,6 @@ function makeRulesRepository(dir) {
   return { repository, commit: git("rev-parse", "HEAD") };
 }
 
-/** Run the action's script against a fake Opengrep that answers with `body`. */
 function runScan({
   body = report(),
   exitCode = 0,

@@ -19,7 +19,6 @@ const WORKFLOW_BOT = {
 };
 const TRIAGE_MARKER = "<!-- automation-work-triage -->";
 
-/** A comment as GitHub's GraphQL API returns it. */
 const comment = (author, body, overrides = {}) => ({
   databaseId: 1,
   author,

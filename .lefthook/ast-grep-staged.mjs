@@ -1,10 +1,4 @@
 #!/usr/bin/env node
-/**
- * Local pre-commit `ast-grep` ratchet matching CI's `check-static-analysis`
- * (`standards/components/ast-grep/sgconfig.yaml`).
- *
- * Skips gracefully when `ast-grep` is not installed locally (CI backstops).
- */
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";

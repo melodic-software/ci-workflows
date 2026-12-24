@@ -94,7 +94,6 @@ export async function resolveActiveRunIssueNumber(github, repo, runId, core, run
   return -runId;
 }
 
-/** The slots that older runs of this workflow hold, read as far as GitHub answers. */
 export async function listActiveWork({ github, context, core }) {
   const activeWork = [];
   try {
@@ -149,7 +148,6 @@ export async function isPrivateRepoWithoutReadToken({ github, context, env = pro
   }
 }
 
-/** An outsider's fork can hold neither an issue nor a slot. `repo` is null for a deleted fork. */
 const isOutsidersFork = ({ head, user, author_association }, repo, trustedList) =>
   head?.repo?.full_name?.toLowerCase() !== `${repo.owner}/${repo.repo}`.toLowerCase() &&
   !isTrustedAuthor(user, author_association, trustedList);
@@ -236,10 +234,6 @@ export async function fetchIssueCommentsByRest(github, repo, issueNumber) {
   return Array.isArray(res) ? res : res?.data || [];
 }
 
-/**
- * The state of an issue's failure records. `comments` holds the newest ones;
- * the rest are read too when there are more.
- */
 export async function readLatestFailure(github, repo, number, comments) {
   const total = comments?.totalCount ?? 0;
   if (total <= (comments?.nodes ?? []).length) {
@@ -282,7 +276,6 @@ export async function fetchReadyOpenIssueNodes(github, repo) {
   return issues;
 }
 
-/** Logs and returns whether an issue waits for a person. */
 export async function isIssueHeld({ github, repo, core, item, trustedList }) {
   const { reason } = await withBoundedRetry(() =>
     readIssueHold({

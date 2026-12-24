@@ -10,7 +10,6 @@ const SUMMARIES = [
 ];
 const load = (file) => import(pathToFileURL(path.join(ROOT, file)).href);
 
-/** Built at run time so that no token-shaped text is committed. */
 const filler = (length) => "Ab1".repeat(length).slice(0, length);
 const JWT = [`eyJ${filler(20)}`, filler(30), filler(20)].join(".");
 const bs = (n) => "\\".repeat(n);

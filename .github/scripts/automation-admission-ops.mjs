@@ -178,7 +178,6 @@ async function fetchExplicitAdmissionCandidate({
   ];
 }
 
-/** Collect open work items, active workflow runs, and open PRs for deterministic admission. */
 export async function fetchAdmissionState({
   github,
   context,
