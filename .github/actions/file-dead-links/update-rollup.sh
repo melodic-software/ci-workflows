@@ -17,7 +17,7 @@ if ! listing="$(MARKER="$MARKER" gh api --paginate "repos/$GITHUB_REPOSITORY/iss
   --jq '.[] | select(.pull_request == null)
     | select((.body // "") | sub("^\\s+"; "") | split("\n")[0] | rtrimstr("\r") == env.MARKER)
     | "\(.number) \(.state) \(.state_reason // "none")"')"; then
-  echo "::error::could not read the dead-link rollup issues: nothing written"
+  echo "::error::file-dead-links: could not read the dead-link issues of $GITHUB_REPOSITORY, so nothing was written. The gh error above names the cause. Fix: re-run the job. If it fails again with HTTP 401 or 403, give its token issues: write. Not a fix: removing this step."
   exit 1
 fi
 
@@ -109,7 +109,7 @@ if [[ -z "$number" ]]; then
   number="$(gh api -X POST "repos/$GITHUB_REPOSITORY/issues" -f type=Task \
     -f title="Dead links found by the online link check" -f body="$body" --jq .number)"
   if [[ ! "$number" =~ ^[1-9][0-9]*$ ]]; then
-    echo "::error::could not parse created rollup issue number '$number'"
+    echo "::error::file-dead-links: GitHub gave no issue number for the new dead-link issue in $GITHUB_REPOSITORY. Fix: re-run the job. It finds the issue if GitHub did open it, and opens it otherwise. Not a fix: opening an issue by hand, because the job does not find that one."
     exit 1
   fi
   gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$number/labels" -f "labels[]=recurring" >/dev/null 2>&1 || true
@@ -119,7 +119,7 @@ if [[ -z "$number" ]]; then
       if ! jq -n --argjson field_id "$field_id" '{issue_field_values: [{field_id: $field_id, value: "needs-triage"}]}' |
         gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$number/issue-field-values" \
           -H 'X-GitHub-Api-Version: 2026-03-10' --input - >/dev/null; then
-        echo "::error::the rollup '#$number' was opened without Work status needs-triage"
+        echo "::error::file-dead-links: the dead-link issue #$number was opened, but $WORK_STATUS_FIELD_NAME could not be set. The gh error above names the cause. Fix: set $WORK_STATUS_FIELD_NAME to needs-triage on that issue by hand. Not a fix: re-running the job, because it sets the field only when it opens the issue."
         exit 1
       fi
     fi

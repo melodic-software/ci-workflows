@@ -9,8 +9,7 @@ import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
 // https://codeql.github.com/docs/codeql-overview/supported-languages-and-frameworks/
 const LANGUAGE_FILES = Object.freeze({
   actions: /^\.github\/workflows\/[^/]+\.ya?ml$|(?:^|\/)action\.ya?ml$/iu,
-  csharp:
-    /\.(?:cs|cshtml|razor|xaml|csproj|slnx?|props|targets|config|json)$/iu,
+  csharp: /\.(?:cs|cshtml|razor|xaml|csproj|slnx?|props|targets|config|json)$/iu,
   go: /\.go$|(?:^|\/)go\.(?:mod|sum|work)$/iu,
   "javascript-typescript":
     /\.(?:[cm]?[jt]sx?|es6?|vue|x?html?|hbs|ejs|njk|json|ya?ml|raml|xml)$|(?:^|\/)[^./]+$/iu,
@@ -40,10 +39,7 @@ const ANALYSES_ROUTE = "repos/{repo}/{x}/{x}";
 const COMPARE_ROUTE = "repos/{repo}/compare/{x}";
 const COMMITS_ROUTE = "repos/{repo}/commits";
 const CONTENTS_ROUTE = "repos/{repo}/contents/{x}";
-const AUTOMATION_CONFIG_PATHS = Object.freeze([
-  "automation.json",
-  ".github/automation.json",
-]);
+const AUTOMATION_CONFIG_PATHS = Object.freeze(["automation.json", ".github/automation.json"]);
 const CHECKS_LANGUAGE_TO_CODEQL = new Map([
   ["dotnet", "csharp"],
   ["go", "go"],
@@ -92,9 +88,9 @@ export function parseLanguages(raw) {
   let parsed;
   try {
     parsed = JSON.parse(String(raw ?? ""));
-  } catch (error) {
+  } catch {
     throw new Error(
-      `languages must be a valid JSON array: ${error instanceof Error ? error.message : String(error)}`,
+      'languages must be a valid JSON array, such as ["actions"]. Fix: correct it in the calling workflow',
     );
   }
   if (!Array.isArray(parsed) || parsed.length === 0) {
@@ -134,7 +130,7 @@ export function deriveCodeqlLanguages(checksLanguages) {
       if (mapped) derived.add(mapped);
     }
   }
-  return [...derived].sort();
+  return [...derived].sort((left, right) => left.localeCompare(right));
 }
 
 function isPlainObject(value) {
@@ -151,15 +147,7 @@ async function readRawConfigText(response) {
   return "";
 }
 
-async function githubGet({
-  url,
-  accept,
-  route,
-  token,
-  fetchImpl,
-  budgetDir,
-  budgetTokenName,
-}) {
+async function githubGet({ url, accept, route, token, fetchImpl, budgetDir, budgetTokenName }) {
   const response = await fetchImpl(url, {
     method: "GET",
     headers: {
@@ -212,9 +200,9 @@ async function fetchAutomationConfig({
     let parsed;
     try {
       parsed = JSON.parse(rawText);
-    } catch (error) {
+    } catch {
       throw new Error(
-        `${configPath} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+        `${configPath} is not valid JSON. Fix: correct its syntax on the default branch; "jq empty ${configPath}" names the line. Not a fix: deleting the file, because the scan then reads only workflow files`,
       );
     }
     if (!isPlainObject(parsed)) {
@@ -281,9 +269,7 @@ function resolveFromAutomationConfig(config) {
   const codeql = checks.codeql ?? {};
   return {
     languages: resolveLanguagesFromChecks(checks, codeql),
-    minRateLimitRemaining: parseConfigMinRateLimit(
-      codeql.minRateLimitRemaining,
-    ),
+    minRateLimitRemaining: parseConfigMinRateLimit(codeql.minRateLimitRemaining),
     maxAgeDays: parseConfigMaxAgeDays(codeql.maxAgeDays),
   };
 }
@@ -317,9 +303,7 @@ function parseNumericHeader(headers, name) {
 
 function formatNumericHeader(headers, name) {
   const parsed = parseNumericHeader(headers, name);
-  return parsed !== null && Number.isSafeInteger(parsed) && parsed >= 0
-    ? String(parsed)
-    : "na";
+  return parsed !== null && Number.isSafeInteger(parsed) && parsed >= 0 ? String(parsed) : "na";
 }
 
 function formatResourceHeader(headers) {
@@ -337,9 +321,7 @@ export function recordApiBudgetReading({
   if (!dir || !/^[a-z][a-z0-9-]{0,39}$/u.test(tokenName ?? "")) return;
   const parsedStatus = Number.parseInt(String(status), 10);
   const safeStatus =
-    Number.isSafeInteger(parsedStatus) && parsedStatus >= 0
-      ? String(parsedStatus)
-      : "0";
+    Number.isSafeInteger(parsedStatus) && parsedStatus >= 0 ? String(parsedStatus) : "0";
   const fields = [
     safeStatus,
     formatNumericHeader(headers, "x-ratelimit-limit"),
@@ -351,11 +333,7 @@ export function recordApiBudgetReading({
   ];
   try {
     mkdirSync(path.join(dir, "api-budget"), { recursive: true });
-    appendFileSync(
-      path.join(dir, "api-budget", tokenName),
-      `${fields.join(" ")}\n`,
-      "utf8",
-    );
+    appendFileSync(path.join(dir, "api-budget", tokenName), `${fields.join(" ")}\n`, "utf8");
   } catch {}
 }
 
@@ -363,9 +341,7 @@ function parseNonNegativeInt(raw, label, fallback) {
   const text = String(raw ?? "").trim();
   if (text === "") return fallback;
   if (!/^\d+$/u.test(text)) {
-    throw new Error(
-      `${label} must be a non-negative integer, got ${JSON.stringify(raw)}`,
-    );
+    throw new Error(`${label} must be a non-negative integer, got ${JSON.stringify(raw)}`);
   }
   return Number.parseInt(text, 10);
 }
@@ -375,9 +351,7 @@ function parsePositiveNumber(raw, label, fallback) {
   if (text === "") return fallback;
   const value = Number(text);
   if (!Number.isFinite(value) || value <= 0) {
-    throw new Error(
-      `${label} must be a positive number, got ${JSON.stringify(raw)}`,
-    );
+    throw new Error(`${label} must be a positive number, got ${JSON.stringify(raw)}`);
   }
   return value;
 }
@@ -452,22 +426,15 @@ async function resolveScanReason({
   if (nowMs - entry.createdAtMs >= maxAgeMs) return "stale-analysis";
   try {
     if (entry.commitSha !== headSha) {
-      const files = await readChangedFiles(
-        getJson,
-        repository,
-        entry.commitSha,
-        headSha,
-      );
+      const files = await readChangedFiles(getJson, repository, entry.commitSha, headSha);
       const isRelevant = (file) =>
         SCAN_SETUP_FILE.test(file) || LANGUAGE_FILES[language].test(file);
       if (files.some(isRelevant)) return "new-commits";
     }
     const setupChangeMs = await readScanSetupChangeMs(getJson);
-    return setupChangeMs < entry.createdAtMs - MAX_COMMIT_TO_MERGE_MS
-      ? null
-      : "scan-setup-changed";
+    return setupChangeMs < entry.createdAtMs - MAX_COMMIT_TO_MERGE_MS ? null : "scan-setup-changed";
   } catch (error) {
-    console.log(`Scanning ${language}: ${error.message}`);
+    process.stdout.write(`Scanning ${language}: ${error.message}\n`);
     return "unknown-changes";
   }
 }
@@ -484,12 +451,7 @@ function hasForbiddenBranchChars(branch) {
 
 function hasInvalidBranchSegment(branch) {
   for (const segment of branch.split("/")) {
-    if (
-      !segment ||
-      segment.startsWith(".") ||
-      segment.endsWith(".") ||
-      segment.endsWith(".lock")
-    ) {
+    if (!segment || segment.startsWith(".") || segment.endsWith(".") || segment.endsWith(".lock")) {
       return true;
     }
   }
@@ -499,16 +461,9 @@ function hasInvalidBranchSegment(branch) {
 function normalizeDefaultBranch(raw) {
   const trimmed = String(raw ?? "").trim();
   if (!trimmed) return DEFAULT_BRANCH;
-  const branch = trimmed.startsWith("refs/heads/")
-    ? trimmed.slice("refs/heads/".length)
-    : trimmed;
-  const invalid =
-    !branch || branch === "@" || branch.includes("..") || branch.includes("@{");
-  if (
-    invalid ||
-    hasForbiddenBranchChars(branch) ||
-    hasInvalidBranchSegment(branch)
-  ) {
+  const branch = trimmed.startsWith("refs/heads/") ? trimmed.slice("refs/heads/".length) : trimmed;
+  const invalid = !branch || branch === "@" || branch.includes("..") || branch.includes("@{");
+  if (invalid || hasForbiddenBranchChars(branch) || hasInvalidBranchSegment(branch)) {
     throw new Error(`default-branch is invalid: ${JSON.stringify(raw)}`);
   }
   return branch;
@@ -543,18 +498,13 @@ async function readResponseMessage(response) {
 }
 
 function classifyNonOkResponse(status, message, repository) {
-  if (
-    (status === 403 || status === 404) &&
-    CODE_SECURITY_UNAVAILABLE_RE.test(message)
-  ) {
+  if ((status === 403 || status === 404) && CODE_SECURITY_UNAVAILABLE_RE.test(message)) {
     return { shouldRun: false, skipReason: "code-security-unavailable" };
   }
   if (status === 404) {
     return { shouldRun: true, skipReason: "no-prior-analysis" };
   }
-  throw new Error(
-    `GET /repos/${repository}/code-scanning/analyses failed with HTTP ${status}`,
-  );
+  throw new Error(`GET /repos/${repository}/code-scanning/analyses failed with HTTP ${status}`);
 }
 
 function normalizeApiBaseUrl(rawUrl) {
@@ -609,18 +559,14 @@ async function resolveScanInputs({
 
 function evaluateRateLimitBudget(headers, minRemaining) {
   const rateLimitLimit = parseNumericHeader(headers, "x-ratelimit-limit");
-  const rateLimitRemaining = parseNumericHeader(
-    headers,
-    "x-ratelimit-remaining",
-  );
+  const rateLimitRemaining = parseNumericHeader(headers, "x-ratelimit-remaining");
   const effectiveFloor =
     rateLimitLimit !== null && rateLimitLimit > 0
       ? Math.min(minRemaining, Math.floor(rateLimitLimit * 0.5))
       : minRemaining;
   return {
     rateLimitRemaining,
-    belowBudget:
-      rateLimitRemaining !== null && rateLimitRemaining < effectiveFloor,
+    belowBudget: rateLimitRemaining !== null && rateLimitRemaining < effectiveFloor,
   };
 }
 
@@ -722,11 +668,7 @@ export async function resolveCodeqlScan(options) {
 
   if (!response.ok) {
     const message = await readResponseMessage(response);
-    const decision = classifyNonOkResponse(
-      response.status,
-      message,
-      repository,
-    );
+    const decision = classifyNonOkResponse(response.status, message, repository);
     return { ...decision, matrix, rateLimitRemaining };
   }
 
@@ -798,7 +740,7 @@ export async function main(rawEnv = process.env) {
     );
   }
   const summaryLine = `resolve-codeql-scan: should-run=${shouldRun} skip-reason=${result.skipReason} remaining=${result.rateLimitRemaining ?? "na"} languages=${result.matrix.include.map((item) => item.language).join(",")}`;
-  console.log(summaryLine);
+  process.stdout.write(`${summaryLine}\n`);
   if (env.GITHUB_STEP_SUMMARY) {
     appendFileSync(env.GITHUB_STEP_SUMMARY, `${summaryLine}\n`, "utf8");
   }
@@ -807,9 +749,7 @@ export async function main(rawEnv = process.env) {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   main().catch((error) => {
-    console.log(
-      `::error::${error instanceof Error ? error.message : String(error)}`,
-    );
+    process.stdout.write(`::error::${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;
   });
 }

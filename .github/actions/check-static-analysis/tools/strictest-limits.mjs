@@ -37,8 +37,10 @@ export function rejectRatchetModes(ratchets, configPath) {
 export function parseJson(content, source) {
   try {
     return JSON.parse(content.toString("utf8"));
-  } catch (error) {
-    throw new Error(`${source} is not valid JSON: ${error.message}`);
+  } catch {
+    throw new Error(
+      `${source} is not valid JSON. Fix: correct its syntax; "jq empty" on that file names the line`,
+    );
   }
 }
 

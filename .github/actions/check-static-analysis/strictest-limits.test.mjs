@@ -156,12 +156,13 @@ for (const [form, command] of [
 }
 
 for (const file of [RATCHETS, AUTOMATION]) {
-  test(`an error that quotes ${file} stays on one line and names the file`, (t) => {
+  test(`an error about ${file} names the file and does not quote it`, (t) => {
     const { dir, stepLog } = repoWithOneOldFinding(t);
     writeFiles(dir, { [file]: "x\n::error::y" });
     const { status, stderr } = stepLog();
     assert.equal(status, 1);
-    assert.match(stderr, /\[error\] .*\.json is not valid JSON: .*x ::error::y.*\n.*Blocked: /u);
+    assert.match(stderr, /\[error\] .*\.json is not valid JSON\. Fix: .*\n.*Blocked: /u);
+    assert.doesNotMatch(stderr, /::error::y/u);
     assert.doesNotMatch(stderr, /^\s*::/mu);
   });
 }

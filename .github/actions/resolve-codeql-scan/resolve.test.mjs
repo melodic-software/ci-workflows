@@ -114,7 +114,10 @@ test("buildMatrix assigns autobuild to go and none to all other allowed language
 });
 
 test("parseLanguages rejects invalid JSON, empty arrays, and unsupported languages", () => {
-  assert.throws(() => parseLanguages("not-json"), /valid JSON array/u);
+  assert.throws(
+    () => parseLanguages("not-json"),
+    /^Error: languages must be a valid JSON array, such as (?!.*not-json)/u,
+  );
   assert.throws(() => parseLanguages("[]"), /non-empty JSON array/u);
   assert.throws(() => parseLanguages('["ruby"]'), /unsupported CodeQL language/u);
   assert.deepEqual(parseLanguages('["go","actions","go"]'), ["go", "actions"]);
@@ -767,9 +770,9 @@ test("rejects invalid JSON, unsupported checks.codeql languages, non-404 content
       scan({
         repository: "melodic-software/bad-json",
         languages: "",
-        fetchImpl: async () => mockRawResponse({ status: 200, text: "{not valid json" }),
+        fetchImpl: async () => mockRawResponse({ status: 200, text: "{pasted-token" }),
       }),
-    /not valid JSON/u,
+    /^Error: automation\.json is not valid JSON\. Fix: (?!.*pasted)/u,
   );
 
   await assert.rejects(

@@ -12,6 +12,8 @@ const WEB_FLOW_ID = 19864447;
 const COMMIT_LIST_CAP = 250;
 const SYNC_MESSAGE = /^chore: sync standards components \(([0-9a-f]{40})\)$/u;
 const RERUN = "Re-run the standards sync to regenerate this PR; do not hand-edit a sync PR.";
+const COMMITS_UNREAD =
+  "The commits of this sync PR could not be read, so nothing was checked. Fix: re-run this job. If it fails again, correct the cause named above. Not a fix: hand-editing the sync PR or removing this check.";
 
 function signatureProblems(commit) {
   const verification = commit.commit?.verification ?? {};
@@ -108,14 +110,16 @@ async function readSyncSource(args) {
 }
 
 async function verifySyncCommits(args) {
-  const { source, problems } = await readSyncSource(args);
+  const { source, problems, readError } = await readSyncSource(args);
   if (problems.length === 0) {
     args.core.setOutput("sync-source", source);
     return true;
   }
   for (const problem of problems) args.core.error(problem);
   args.core.setFailed(
-    `Sync PR commits are not all the sync App's (${problems.length} problem(s) above). ${RERUN}`,
+    readError
+      ? COMMITS_UNREAD
+      : `Sync PR commits are not all the sync App's (${problems.length} problem(s) above). ${RERUN}`,
   );
   return false;
 }

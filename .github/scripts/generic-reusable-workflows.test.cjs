@@ -1,7 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { execFileSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
@@ -175,6 +175,48 @@ test("file-dead-links update-rollup.sh names the fix and what is not a fix, with
     assert.match(issue, /^Fix: .*live source.*\.lycheeignore.* Not a fix: .*closing this issue/mu);
     assert.equal(issue.includes("(https://example.com/demotion)"), demotionUrl !== "");
   }
+});
+
+test("file-dead-links update-rollup.sh states a fix for each step that GitHub refuses", () => {
+  const dir = makeTemporaryDirectory("dead-links-refused-");
+  const failWhen = (answers) => {
+    fs.writeFileSync(
+      path.join(dir, "gh"),
+      `#!/usr/bin/env bash\ncase "$*" in\n${answers}\nesac\n`,
+      {
+        mode: 0o755,
+      },
+    );
+    const { status, stdout } = spawnSync(
+      "bash",
+      [path.join(REPO_ROOT, ".github/actions/file-dead-links/update-rollup.sh")],
+      {
+        encoding: "utf8",
+        env: {
+          PATH: `${dir}:${process.env.PATH}`,
+          GH_TOKEN: "unused",
+          GITHUB_REPOSITORY: "melodic-software/target",
+          LINKS: JSON.stringify([{ url: "https://example.com/gone", locations: [] }]),
+        },
+      },
+    );
+    assert.equal(status, 1);
+    return stdout;
+  };
+  const opensIssue = '*"-f title="*) echo 7 ;;';
+  const namesField = `*graphql*) echo '{"data":{"repository":{"issueFields":{"nodes":[{"name":"Work status","fullDatabaseId":5}]}}}}' ;;`;
+  assert.match(
+    failWhen("*--paginate*) exit 1 ;;"),
+    /::error::.*nothing was written.* Fix: .* Not a fix: /u,
+  );
+  assert.match(
+    failWhen('*"-f title="*) echo oops ;;'),
+    /::error::.*no issue number.* Fix: .* Not a fix: /u,
+  );
+  assert.match(
+    failWhen(`${opensIssue}\n${namesField}\n*issue-field-values*) exit 1 ;;`),
+    /::error::.*#7 .*Work status could not be set.* Fix: .* Not a fix: /u,
+  );
 });
 
 test("label-outside-actor shouldProcessEvent replaces workflow fromJSON expression cleanly", async () => {
