@@ -61,25 +61,33 @@ function ancestorDirs(file) {
   return dirs;
 }
 
-function readCandidate(rootDir, file, base) {
+function readCandidate(rootDir, file, base, candidateCache) {
+  const cacheKey = `${base?.ref ?? "head"}:${file}`;
+  if (candidateCache.has(cacheKey)) return candidateCache.get(cacheKey);
+  let result = null;
   if (base) {
     const raw = baseFile(rootDir, base.ref, file);
-    if (raw === null) return null;
-    return { file, text: raw.toString("utf8"), baseRef: base.ref };
+    if (raw !== null) {
+      result = { file, text: raw.toString("utf8"), baseRef: base.ref };
+    }
+  } else {
+    const absolute = path.join(rootDir, file);
+    const stat = fs.lstatSync(absolute, { throwIfNoEntry: false });
+    if (stat?.isFile()) {
+      result = { file, text: fs.readFileSync(absolute, "utf8") };
+    }
   }
-  const absolute = path.join(rootDir, file);
-  const stat = fs.lstatSync(absolute, { throwIfNoEntry: false });
-  if (!stat?.isFile()) return null;
-  return { file, text: fs.readFileSync(absolute, "utf8") };
+  candidateCache.set(cacheKey, result);
+  return result;
 }
 
-function readPinsForTarget(rootDir, targetFile, base) {
+function readPinsForTarget(rootDir, targetFile, base, candidateCache) {
   const reqFile = requirementsBeside(targetFile);
-  const req = readCandidate(rootDir, reqFile, base);
+  const req = readCandidate(rootDir, reqFile, base, candidateCache);
   if (req !== null) return req;
   for (const dir of ancestorDirs(targetFile)) {
     const lockFile = dir === "." ? "uv.lock" : path.posix.join(dir, "uv.lock");
-    const lock = readCandidate(rootDir, lockFile, base);
+    const lock = readCandidate(rootDir, lockFile, base, candidateCache);
     if (lock !== null) return lock;
   }
   return { file: reqFile, text: "", ...(base ? { baseRef: base.ref } : {}) };
@@ -149,10 +157,11 @@ export function checkTy(ctx) {
         emptyMessage: "No Python files found",
         judgesFilesTogether: true,
         scanDir: (cwd, targets, judged, base) => {
+          const candidateCache = new Map();
           const packagesByPins = new Map();
           const filesByPackages = Map.groupBy(targets, (target) => {
             const targetPath = base ? base.pathOf(target) : target;
-            const pins = readPinsForTarget(cwd, targetPath, base);
+            const pins = readPinsForTarget(cwd, targetPath, base, candidateCache);
             const cacheKey = `${base?.ref ?? "head"}:${pins.file}`;
             if (!packagesByPins.has(cacheKey)) {
               packagesByPins.set(cacheKey, packageFolder(pins));

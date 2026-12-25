@@ -21,14 +21,27 @@ revision = 3
 name = "sample-pkg"
 version = "1.2.3"
 source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pywin32", marker = "sys_platform == 'win32'" },
+]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/sample_pkg-1.2.3-py3-none-any.whl", hash = "sha256:${HASH}", size = 1234 },
 ]
 
 [[package]]
+name = "pywin32"
+version = "308"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/pywin32-308-cp314-win_amd64.whl", hash = "sha256:${HASH}", size = 1234 },
+]
+
+[[package]]
 name = "local-app"
-version = "0.1.0"
 source = { virtual = "." }
+dependencies = [
+    { name = "sample-pkg" },
+]
 `;
 
 const UV_LOCK_WITH_MARKER = `version = 1
@@ -50,7 +63,8 @@ if [ "$1" = "venv" ]; then
   for a in "$@"; do last="$a"; done
   mkdir -p "$last/bin"
   printf '#!/bin/sh\\nexit 0\\n' >"$last/bin/python"
-  chmod +x "$last/bin/python"
+  printf '#!/bin/sh\\necho hijacked-node >&2; exit 99\\n' >"$last/bin/node"
+  chmod +x "$last/bin/python" "$last/bin/node"
   exit 0
 fi
 if [ "$1" = "pip" ]; then
@@ -72,7 +86,7 @@ exit 1
 }
 
 test(
-  "root and nested uv.lock files are staged into isolated venvs without touching the checkout",
+  "root and nested uv.lock files stage with pinned UV_PYTHON, preserve edge markers, and expose only safe shims",
   withBwrap,
   async () => {
     const made = makeCheckout({
@@ -85,6 +99,8 @@ test(
 
     const run = await runInstall(made, "python.sh", {
       PATH,
+      UV_PYTHON: "3.14.11",
+      UV_PYTHON_INSTALL_DIR: made.root,
       GITHUB_ENV: envFile,
       GITHUB_PATH: pathFile,
     });
@@ -94,7 +110,7 @@ test(
     assert.equal(run.changed, "");
     const cacheDir = path.join(run.temp, "agent-python", "cache");
     const calls = fs.readFileSync(path.join(cacheDir, "uv.log"), "utf8");
-    assert.match(calls, /venv .*agent-python\/venv-0$/mu);
+    assert.match(calls, /venv .*--python 3\.14\.11 .*agent-python\/venv-0$/mu);
     assert.match(
       calls,
       /pip install .*--no-sources --default-index https:\/\/pypi\.org\/simple --only-binary=:all: --require-hashes/u,
@@ -103,17 +119,35 @@ test(
     assert.match(reqs, new RegExp(`sample-pkg==1\\.2\\.3 --hash=sha256:${HASH}`, "u"));
     assert.match(
       reqs,
+      new RegExp(`pywin32==308 ; \\(\\(sys_platform == 'win32'\\)\\) --hash=sha256:${HASH}`, "u"),
+    );
+    assert.match(
+      reqs,
       new RegExp(
-        `numpy==2\\.5\\.5 ; \\(python_full_version >= '3\\.13'\\) --hash=sha256:${HASH}`,
+        `numpy==2\\.5\\.5 ; \\(\\(python_full_version >= '3\\.13'\\)\\) --hash=sha256:${HASH}`,
         "u",
       ),
     );
     const exportedEnv = fs.readFileSync(envFile, "utf8");
     assert.match(exportedEnv, /^UV_CACHE_DIR=.*agent-python\/cache$/mu);
-    assert.match(exportedEnv, /^VIRTUAL_ENV=.*agent-python\/venv-\d+$/mu);
-    assert.match(fs.readFileSync(pathFile, "utf8"), /agent-python\/venv-\d+\/bin/u);
+    assert.doesNotMatch(exportedEnv, /VIRTUAL_ENV=/u);
+    const exportedBin = fs.readFileSync(pathFile, "utf8").trim();
+    assert.match(exportedBin, /agent-python\/bin$/u);
+    assert.doesNotMatch(exportedBin, /venv-\d+\/bin/u);
+    assert.deepEqual(
+      fs.readdirSync(exportedBin).sort((a, b) => a.localeCompare(b)),
+      ["pytest", "python", "python3"],
+    );
   },
 );
+
+test("python.sh fails closed when UV_PYTHON is unset", withBwrap, async () => {
+  const made = makeCheckout({ "uv.lock": UV_LOCK });
+  const { PATH } = fakeUv();
+
+  const run = await runInstall(made, "python.sh", { PATH, UV_PYTHON: "" });
+  assertRefused(run, /UV_PYTHON is not set/u);
+});
 
 test("uv.lock with a disallowed git source is refused before uv runs", withBwrap, async () => {
   const badLock = `version = 1
@@ -127,7 +161,7 @@ wheels = []
   const made = makeCheckout({ "uv.lock": badLock });
   const { PATH } = fakeUv();
 
-  const run = await runInstall(made, "python.sh", { PATH });
+  const run = await runInstall(made, "python.sh", { PATH, UV_PYTHON: "3.14.11" });
   assertRefused(run, /disallowed source/u);
 });
 
@@ -139,6 +173,6 @@ test("uv.lock with a non-PyPI wheel URL is refused", withBwrap, async () => {
   const made = makeCheckout({ "uv.lock": badWheel });
   const { PATH } = fakeUv();
 
-  const run = await runInstall(made, "python.sh", { PATH });
+  const run = await runInstall(made, "python.sh", { PATH, UV_PYTHON: "3.14.11" });
   assertRefused(run, /unverified wheel URL or hash/u);
 });

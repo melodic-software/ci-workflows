@@ -487,3 +487,24 @@ test("a tracked symlinked nested package-lock.json is refused", withBwrap, async
   const run = await runInstall(made, "npm.sh", { PATH: registry.npmPath });
   assertRefused(run, /sub\/package-lock\.json is not a regular file/u);
 });
+
+test(
+  "a bad root lockfile is still refused when a valid nested lockfile is present",
+  withBwrap,
+  async () => {
+    const badRootLock = lockOf(workspaceRoot, {
+      "node_modules/sample": { ...sample, resolved: `${elsewhere()}sample-1.0.0.tgz` },
+    });
+    const made = makeCheckout({
+      ".gitignore": "**/node_modules/\n",
+      "package.json": workspaceRoot,
+      "package-lock.json": badRootLock,
+      "member/package.json": member,
+      "member/package-lock.json": lock,
+    });
+    const run = await runInstall(made, "npm.sh", { PATH: registry.npmPath });
+    assertRefused(run, /public npm registry tarball/u);
+    assert.equal(run.has("node_modules"), false);
+    assert.equal(run.has("member/node_modules"), false);
+  },
+);

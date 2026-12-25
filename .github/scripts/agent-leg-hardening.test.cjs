@@ -578,28 +578,46 @@ test("20-tool parity: automation.schema.json checks.tools, check-tools-manifest.
       "utf8",
     ),
   );
-  const manifestTools = manifest.tools
-    .map((entry) => entry.name)
-    .sort((a, b) => a.localeCompare(b));
+  const manifestTools = [...manifest.tools].sort((a, b) => a.localeCompare(b));
   assert.deepEqual(manifestTools, schemaTools);
 
+  const shfmtPin = String(
+    parseWorkflow(
+      fs.readFileSync(path.join(REPO_ROOT, ".github", "actions", "shfmt", "action.yml"), "utf8"),
+    ).inputs.version.default,
+  );
+  const standardsCommit = "b".repeat(40);
   const root = makeTemporaryDirectory("automation-tools-parity-");
+  const standards = path.join(root, "ci-workflows-standards", standardsCommit);
+  fs.mkdirSync(standards, { recursive: true });
+  fs.writeFileSync(
+    path.join(standards, "package.json"),
+    JSON.stringify({ devDependencies: { "markdownlint-cli2": "0.1.0" } }),
+  );
   const fakeBin = path.join(root, "bin");
   fs.mkdirSync(fakeBin);
-  linkHostTools(fakeBin, ["bash", "awk", "grep", "dirname"]);
+  linkHostTools(fakeBin, ["bash", "awk", "grep", "dirname", "jq", "mkdir"]);
   for (const tool of schemaTools) {
-    fs.writeFileSync(path.join(fakeBin, tool), "#!/bin/sh\necho '999.0.0'\n", { mode: 0o755 });
+    const out =
+      tool === "shfmt"
+        ? `v${shfmtPin}`
+        : tool === "shellcheck"
+          ? "version: 999.0.0"
+          : `${tool} 999.0.0`;
+    fs.writeFileSync(path.join(fakeBin, tool), `#!/bin/sh\necho '${out}'\n`, { mode: 0o755 });
   }
   const run = runInstaller(
     {
       PATH: fakeBin,
       RUNNER_TEMP: root,
+      STANDARDS_REF: standardsCommit,
       AUTOMATION_CHECK_TOOLS: JSON.stringify(schemaTools),
     },
     path.join(fakeBin, "bash"),
   );
   assert.equal(run.status, 0, run.stderr);
   assert.doesNotMatch(run.stderr, /unallowlisted check tool/u);
+  assert.doesNotMatch(run.stderr, /failed to install/u);
 });
 
 test("_execute-agent.yml stages privileged host runtimes via setup-agent-runner strictly before remove-sudo and checkout", () => {

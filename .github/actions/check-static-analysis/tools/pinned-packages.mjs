@@ -36,8 +36,7 @@ function parseRequirements(text) {
 
 function isSafeLocalSource(rawPath) {
   if (!rawPath || path.posix.isAbsolute(rawPath) || rawPath.includes("\\")) return false;
-  const parts = rawPath.split("/");
-  return !parts.includes("..");
+  return !rawPath.split("/").includes("..");
 }
 
 function extractTomlArrayBody(block, key) {
@@ -63,6 +62,19 @@ function extractWheelEntries(block) {
   });
 }
 
+function extractDependencyEdges(block) {
+  const edges = [];
+  for (const match of block.matchAll(/\{([^{}\r\n]+)\}/gu)) {
+    const inner = match[1];
+    if (/\burl\s*=/u.test(inner)) continue;
+    const depName = /\bname\s*=\s*"([^"]+)"/u.exec(inner)?.[1];
+    if (!depName) continue;
+    const marker = /\bmarker\s*=\s*"([^"]+)"/u.exec(inner)?.[1] ?? null;
+    edges.push({ to: depName.toLowerCase(), marker });
+  }
+  return edges;
+}
+
 function collectUvWheelHashes(name, version, topSection) {
   const wheels = extractWheelEntries(topSection);
   if (wheels.length === 0) {
@@ -81,38 +93,26 @@ function collectUvWheelHashes(name, version, topSection) {
   return { hashes: [...new Set(hashes)] };
 }
 
-function formatUvMarkers(name, version, topSection) {
-  const markers = extractTomlArrayStrings(topSection, "resolution-markers");
-  if (markers.length === 0) return { clause: "" };
-  const badMarker = markers.find((m) => !UV_MARKER.test(m));
-  if (badMarker !== undefined) {
-    return {
-      problem: `${name}==${version} has an unsupported marker ${JSON.stringify(badMarker)}`,
-      fault: "unpinned",
-    };
-  }
-  return { clause: ` ; ${markers.map((m) => `(${m})`).join(" or ")}` };
-}
-
 function parseUvPackageBlock(block) {
   const topSection = block.split(/^\[/mu)[0];
   const name = /^name\s*=\s*"([^"]+)"/mu.exec(topSection)?.[1] ?? "";
   const version = /^version\s*=\s*"([^"]+)"/mu.exec(topSection)?.[1] ?? "";
   const sourceRaw = /^source\s*=\s*(.+)$/mu.exec(topSection)?.[1]?.trim() ?? "";
+  const edges = extractDependencyEdges(block);
+  const localMatch = UV_LOCAL_SOURCE.exec(sourceRaw);
+  if (localMatch) {
+    return isSafeLocalSource(localMatch[1])
+      ? { skip: true, name: name.toLowerCase(), edges }
+      : {
+          problem: `${name || "(local)"} points to an unsafe local source ${sourceRaw}`,
+          fault: "unpinned",
+        };
+  }
   if (!UV_PKG_NAME.test(name) || !UV_PKG_VERSION.test(version)) {
     return {
       problem: `invalid package entry (${JSON.stringify(name)}==${JSON.stringify(version)})`,
       fault: "unpinned",
     };
-  }
-  const localMatch = UV_LOCAL_SOURCE.exec(sourceRaw);
-  if (localMatch) {
-    return isSafeLocalSource(localMatch[1])
-      ? { skip: true }
-      : {
-          problem: `${name}==${version} points to an unsafe local source ${sourceRaw}`,
-          fault: "unpinned",
-        };
   }
   const regMatch = UV_REGISTRY_SOURCE.exec(sourceRaw);
   if (!regMatch || regMatch[1] !== UV_PYPI_REGISTRY) {
@@ -123,22 +123,110 @@ function parseUvPackageBlock(block) {
   }
   const wheelResult = collectUvWheelHashes(name, version, topSection);
   if (wheelResult.problem) return wheelResult;
-  const markerResult = formatUvMarkers(name, version, topSection);
-  if (markerResult.problem) return markerResult;
-  const line = `${name}==${version}${markerResult.clause} ${wheelResult.hashes.join(" ")}`;
+  const resolutionMarkers = extractTomlArrayStrings(topSection, "resolution-markers");
+  return {
+    skip: false,
+    name,
+    key: name.toLowerCase(),
+    version,
+    hashes: wheelResult.hashes,
+    resolutionMarkers,
+    edges,
+  };
+}
+
+function combineEdgeCondition(parentCond, edgeMarker) {
+  if (parentCond === null && edgeMarker === null) return null;
+  if (parentCond === null) return `(${edgeMarker})`;
+  if (edgeMarker === null) return parentCond;
+  return `(${parentCond} and (${edgeMarker}))`;
+}
+
+function buildIncomingEdges(entries) {
+  const incoming = new Map();
+  for (const entry of entries) {
+    const from = entry.key ?? entry.name;
+    for (const edge of entry.edges) {
+      const list = incoming.get(edge.to) ?? [];
+      list.push({ from, marker: edge.marker });
+      incoming.set(edge.to, list);
+    }
+  }
+  return incoming;
+}
+
+function resolveNodeCondition(parents, nodeCond) {
+  const resolved = [];
+  for (const { from, marker } of parents) {
+    if (!nodeCond.has(from)) continue;
+    const combined = combineEdgeCondition(nodeCond.get(from), marker);
+    if (combined === null) return null;
+    resolved.push(combined);
+  }
+  return resolved.length > 0 ? [...new Set(resolved)].join(" or ") : undefined;
+}
+
+function runEdgeMarkerPass(entries, incoming, nodeCond) {
+  let changed = false;
+  for (const entry of entries) {
+    if (entry.skip) continue;
+    const next = resolveNodeCondition(incoming.get(entry.key) ?? [], nodeCond);
+    if (next !== undefined && nodeCond.get(entry.key) !== next) {
+      nodeCond.set(entry.key, next);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function computeIncomingEdgeMarkers(entries) {
+  const incoming = buildIncomingEdges(entries);
+  const nodeCond = new Map();
+  for (const entry of entries) {
+    if (entry.skip) nodeCond.set(entry.name, null);
+  }
+  for (let pass = 0; pass < entries.length + 1; pass += 1) {
+    if (!runEdgeMarkerPass(entries, incoming, nodeCond)) break;
+  }
+  return nodeCond;
+}
+
+function buildPinnedLine(entry, edgeCond) {
+  const parts = [];
+  if (entry.resolutionMarkers.length > 0) {
+    parts.push(`(${entry.resolutionMarkers.map((m) => `(${m})`).join(" or ")})`);
+  }
+  if (edgeCond) parts.push(`(${edgeCond})`);
+  const markerText = parts.join(" and ");
+  if (markerText && !UV_MARKER.test(markerText)) {
+    return {
+      problem: `${entry.name}==${entry.version} has an unsupported marker ${JSON.stringify(markerText)}`,
+      fault: "unpinned",
+    };
+  }
+  const markerClause = markerText ? ` ; ${markerText}` : "";
+  const line = `${entry.name}==${entry.version}${markerClause} ${entry.hashes.join(" ")}`;
   return HASH_PINNED_PACKAGE.test(line)
     ? { line }
-    : { problem: `${name}==${version} failed hash-pin validation`, fault: "unpinned" };
+    : { problem: `${entry.name}==${entry.version} failed hash-pin validation`, fault: "unpinned" };
 }
 
 export function parseUvLock(text) {
   if (!text.trim()) return { packages: [] };
   const blocks = text.split(/^\[\[package\]\]\s*$/mu).slice(1);
-  const packages = [];
+  const entries = [];
   for (const block of blocks) {
     const parsed = parseUvPackageBlock(block);
     if (parsed.problem) return parsed;
-    if (!parsed.skip && parsed.line) packages.push(parsed.line);
+    entries.push(parsed);
+  }
+  const edgeMarkers = computeIncomingEdgeMarkers(entries);
+  const packages = [];
+  for (const entry of entries) {
+    if (entry.skip) continue;
+    const built = buildPinnedLine(entry, edgeMarkers.get(entry.key) ?? null);
+    if (built.problem) return built;
+    packages.push(built.line);
   }
   return { packages };
 }

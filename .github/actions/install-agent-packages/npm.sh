@@ -16,6 +16,7 @@ hidden_from_install=(.npmrc npm-shrinkwrap.json)
 program_files="Commit the bin files of workspaces as executable and with LF line ends, as npm makes them."
 
 limit=300
+deadline=$((SECONDS + limit))
 not_context=":(exclude).automation-context"
 in_package_folders=(":(glob)**/$folder/**" "$not_context")
 
@@ -39,25 +40,33 @@ for lock_file in "${lock_files[@]}"; do
 done
 [[ ${#lock_dirs[@]} -gt 0 ]] || exit 0
 
+for dir in "${lock_dirs[@]}"; do
+  target_folder="$folder"
+  [[ "$dir" == "." ]] || target_folder="$dir/$folder"
+  if [[ -e $target_folder || -L $target_folder ]]; then
+    continue
+  fi
+  lock_problem=$("${find_lock_problem[@]}" "$dir")
+  [[ -z $lock_problem ]] || stop "$lock_problem"
+done
+
 : >"$home/empty"
 
 install_one_dir() {
   local dir="$1"
   local target_folder="$folder"
   local abs_dir="$PWD"
+  local dir_install=("${install[@]}")
   if [[ "$dir" != "." ]]; then
     target_folder="$dir/$folder"
     abs_dir="$PWD/$dir"
+    dir_install+=(--workspaces=false)
   fi
 
   if [[ -e $target_folder || -L $target_folder ]]; then
     echo "The checkout already has $target_folder, so no packages are installed."
     return 0
   fi
-
-  local lock_problem
-  lock_problem=$("${find_lock_problem[@]}" "$dir")
-  [[ -z $lock_problem ]] || stop "$lock_problem"
 
   local in_checkout=(--bind "$PWD" "$PWD" --ro-bind "$PWD/.git" "$PWD/.git"
     --ro-bind-try "$PWD/.automation-context" "$PWD/.automation-context")
@@ -72,7 +81,10 @@ install_one_dir() {
     [[ "$cur" == "." ]] && break
     cur="$(dirname -- "$cur")"
   done
-  isolate "$limit" "${in_checkout[@]}"
+
+  local left=$((deadline - SECONDS))
+  ((left > 0)) || stop "${install[*]:0:2} failed: it took longer than $limit seconds. Run the job again"
+  isolate "$left" "${in_checkout[@]}"
 
   local known_settings setting
   known_settings=$(cd "$abs_dir" && "${isolated[@]}" "${show_settings[@]}") || true
@@ -81,9 +93,13 @@ install_one_dir() {
       stop "This ${install[0]} does not know the setting $setting, so it could download from an address that the checkout names. Use the one that comes with the Node.js version in .node-version of ci-workflows."
   done
 
+  left=$((deadline - SECONDS))
+  ((left > 0)) || stop "${install[*]:0:2} failed: it took longer than $limit seconds. Run the job again"
+  isolate "$left" "${in_checkout[@]}"
+
   local before after changed nested_repositories reason status=0
   before=$(git status --porcelain)
-  (cd "$abs_dir" && "${isolated[@]}" "${install[@]}") 2>"$home/errors" || status=$?
+  (cd "$abs_dir" && "${isolated[@]}" "${dir_install[@]}") 2>"$home/errors" || status=$?
   cat "$home/errors" >&2
 
   nested_repositories=$(find . -path ./.git -prune -o -name .git -prune -print -exec rm -rf {} +)

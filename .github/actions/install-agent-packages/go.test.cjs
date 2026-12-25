@@ -50,6 +50,20 @@ test(
   },
 );
 
+test("go.mod with a safe in-repository relative replace is allowed", withBwrap, async () => {
+  const made = makeCheckout({
+    "shared/go.mod": "module example.com/shared\n\ngo 1.24.0\n",
+    "tools/app/go.mod":
+      "module example.com/app\n\ngo 1.24.0\n\nreplace example.com/shared => ../../shared\n",
+    "tools/app/go.sum": "example.com/dep v1.0.0 h1:abc=\n",
+  });
+  const { PATH } = fakeGo();
+
+  const run = await runInstall(made, "go.sh", { PATH });
+  assert.equal(run.code, 0, run.output);
+  assert.equal(run.problems, "");
+});
+
 for (const [label, goMod] of Object.entries({
   "single-line relative replace":
     "module example.com/app\n\ngo 1.24.0\n\nreplace example.com/x => ../../outside\n",
@@ -60,12 +74,15 @@ for (const [label, goMod] of Object.entries({
 })) {
   test(`go.mod with a ${label} is refused`, withBwrap, async () => {
     const made = makeCheckout({
-      "tools/app/go.mod": goMod,
-      "tools/app/go.sum": "example.com/x v1.0.0 h1:abc=\n",
+      "app/go.mod": goMod,
+      "app/go.sum": "example.com/x v1.0.0 h1:abc=\n",
     });
     const { PATH } = fakeGo();
 
     const run = await runInstall(made, "go.sh", { PATH });
-    assertRefused(run, /replace directive pointing to a local or external path/u);
+    assertRefused(
+      run,
+      /replace directive pointing (?:to an external path|outside the repository)/u,
+    );
   });
 }

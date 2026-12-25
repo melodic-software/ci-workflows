@@ -6,6 +6,7 @@ here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source "$here/isolation.sh"
 
 limit=180
+deadline=$((SECONDS + limit))
 not_context=":(exclude).automation-context"
 
 command -v go >/dev/null 2>&1 ||
@@ -18,6 +19,7 @@ fi
 
 agent="$RUNNER_TEMP/agent-go"
 mkdir -p "$home/mod" "$home/gopath"
+repo_real="$(realpath -- "$PWD")"
 
 check_path_safe() {
   local rel="$1"
@@ -33,6 +35,34 @@ check_path_safe() {
   done
 }
 
+validate_replace_targets() {
+  local mod_file="$1"
+  local mod_dir="$2"
+  local line target resolved rel
+  while IFS= read -r line; do
+    target="${line#*=>}"
+    target="${target#"${target%%[![:space:]]*}"}"
+    target="${target%%[[:space:]]*}"
+    target="${target#\"}"
+    target="${target%\"}"
+    [[ -n "$target" ]] || continue
+    if [[ "$target" == /* || "$target" == ~* ]]; then
+      stop "$mod_file contains a replace directive pointing to an external path: $target"
+    fi
+    if [[ "$target" == .* ]]; then
+      resolved="$(realpath -m -- "$mod_dir/$target")"
+      if [[ "$resolved" != "$repo_real" && "$resolved" != "$repo_real/"* ]]; then
+        stop "$mod_file contains a replace directive pointing outside the repository: $target"
+      fi
+      rel="${resolved#"$repo_real"}"
+      rel="${rel#/}"
+      if [[ -n "$rel" ]]; then
+        check_path_safe "$rel"
+      fi
+    fi
+  done < <(sed -E 's|//.*$||' "$mod_file" | grep -E '=>' || true)
+}
+
 for sum_file in "${sum_files[@]}"; do
   check_path_safe "$sum_file"
   dir="$(dirname -- "$sum_file")"
@@ -43,11 +73,11 @@ for sum_file in "${sum_files[@]}"; do
     abs_dir="$PWD/$dir"
   fi
   [[ -f "$mod_file" && ! -L "$mod_file" ]] || stop "$mod_file is missing or not a regular file"
-  if grep -Eq '=>[[:space:]]*"?(\/|~|\.\.?(\/|$))' < <(sed -E 's|//.*$||' "$mod_file"); then
-    stop "$mod_file contains a replace directive pointing to a local or external path"
-  fi
+  validate_replace_targets "$mod_file" "$abs_dir"
 
-  isolate "$limit" --bind "$home/mod" "$home/mod" --bind "$home/gopath" "$home/gopath"
+  left=$((deadline - SECONDS))
+  ((left > 0)) || stop "go mod download took longer than $limit seconds for $mod_file. Run the job again."
+  isolate "$left" --bind "$home/mod" "$home/mod" --bind "$home/gopath" "$home/gopath"
   status=0
   (
     cd "$abs_dir" &&

@@ -368,5 +368,39 @@ wheels = [{ url = "https://files.pythonhosted.org/packages/pygments-2.21.0-py3-n
     "src/a.py": "import pygments\n",
   });
   assert.equal(result.ok, true, result.errorMessage);
-  assert.equal(installed, `pygments==2.21.0 ; (sys_platform == 'linux') ${HASH}\n`);
+  assert.equal(installed, `pygments==2.21.0 ; ((sys_platform == 'linux')) ${HASH}\n`);
+});
+
+test("ty skips dynamic-version local projects and preserves dependency-edge platform markers in uv.lock", (t) => {
+  const lockWithEdge = `version = 1
+
+[[package]]
+name = "my-app"
+source = { virtual = "." }
+dependencies = [
+    { name = "pygments" },
+    { name = "pywin32", marker = "sys_platform == 'win32'" },
+]
+
+[[package]]
+name = "pygments"
+version = "2.21.0"
+source = { registry = "https://pypi.org/simple" }
+wheels = [{ url = "https://files.pythonhosted.org/packages/pygments-2.21.0-py3-none-any.whl", hash = "sha256:${"a".repeat(64)}", size = 1000 }]
+
+[[package]]
+name = "pywin32"
+version = "308"
+source = { registry = "https://pypi.org/simple" }
+wheels = [{ url = "https://files.pythonhosted.org/packages/pywin32-308-win_amd64.whl", hash = "sha256:${"a".repeat(64)}", size = 1000 }]
+`;
+  const { result, installed } = scan(t, {
+    "uv.lock": lockWithEdge,
+    "src/a.py": "import pygments\n",
+  });
+  assert.equal(result.ok, true, result.errorMessage);
+  assert.equal(
+    installed,
+    `pygments==2.21.0 ${HASH}\npywin32==308 ; ((sys_platform == 'win32')) ${HASH}\n`,
+  );
 });

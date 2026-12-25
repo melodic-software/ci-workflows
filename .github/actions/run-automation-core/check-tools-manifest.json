@@ -1,90 +1,25 @@
 {
   "schemaVersion": 1,
   "tools": [
-    { "name": "shfmt", "installer": "release", "source": ".github/actions/shfmt/action.yml" },
-    { "name": "typos", "installer": "release", "source": ".github/actions/typos/action.yml" },
-    {
-      "name": "ruff",
-      "installer": "uv",
-      "package": "ruff",
-      "source": ".github/actions/ruff/action.yml"
-    },
-    {
-      "name": "shellcheck",
-      "installer": "release",
-      "source": ".github/actions/shellcheck/action.yml"
-    },
-    { "name": "zip", "installer": "apt-deb", "package": "zip" },
-    {
-      "name": "markdownlint-cli2",
-      "installer": "npm",
-      "package": "markdownlint-cli2",
-      "source": ".github/actions/markdownlint/version.sh"
-    },
-    {
-      "name": "pyright",
-      "installer": "npm",
-      "package": "pyright",
-      "source": ".github/actions/pyright/action.yml"
-    },
-    { "name": "pytest", "installer": "uv", "package": "pytest", "version": "9.2.0" },
-    {
-      "name": "biome",
-      "installer": "npm",
-      "package": "@biomejs/biome",
-      "source": ".github/actions/check-static-analysis/tools/biome.mjs"
-    },
-    {
-      "name": "ast-grep",
-      "installer": "npm",
-      "package": "@ast-grep/cli",
-      "source": ".github/actions/check-static-analysis/tools/ast-grep.mjs"
-    },
-    {
-      "name": "golangci-lint",
-      "installer": "script",
-      "source": ".github/actions/check-static-analysis/install-golangci.sh"
-    },
-    {
-      "name": "osv-scanner",
-      "installer": "script",
-      "source": ".github/actions/check-static-analysis/install-osv.sh"
-    },
-    {
-      "name": "knip",
-      "installer": "npm",
-      "package": "knip",
-      "source": ".github/actions/check-static-analysis/tools/knip.mjs"
-    },
-    {
-      "name": "actionlint",
-      "installer": "release",
-      "source": ".github/actions/actionlint/action.yml"
-    },
-    { "name": "zizmor", "installer": "release", "source": ".github/actions/zizmor/action.yml" },
-    { "name": "gitleaks", "installer": "release", "source": ".github/actions/gitleaks/action.yml" },
-    {
-      "name": "ty",
-      "installer": "uv",
-      "package": "ty",
-      "source": ".github/actions/check-static-analysis/tools/ty.mjs"
-    },
-    {
-      "name": "hadolint",
-      "installer": "script",
-      "source": ".github/actions/check-static-analysis/install-hadolint.sh"
-    },
-    {
-      "name": "yamllint",
-      "installer": "uv",
-      "package": "yamllint",
-      "source": ".github/actions/check-static-analysis/tools/yamllint.mjs"
-    },
-    {
-      "name": "tombi",
-      "installer": "uv",
-      "package": "tombi",
-      "source": ".github/actions/check-static-analysis/tools/tombi.mjs"
-    }
+    "shfmt",
+    "typos",
+    "ruff",
+    "shellcheck",
+    "zip",
+    "markdownlint-cli2",
+    "pyright",
+    "pytest",
+    "biome",
+    "ast-grep",
+    "golangci-lint",
+    "osv-scanner",
+    "knip",
+    "actionlint",
+    "zizmor",
+    "gitleaks",
+    "ty",
+    "hadolint",
+    "yamllint",
+    "tombi"
   ]
 }

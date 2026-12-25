@@ -7,6 +7,10 @@ install_playwright="${INSTALL_PLAYWRIGHT:-false}"
 options_json="${OPTIONS_JSON:-}"
 browsers_dir="${PLAYWRIGHT_BROWSERS_DIR:-/opt/playwright-browsers}"
 
+pwsh_version="7.5.4"
+pwsh_sha256_x64="1fd7983fe56ca9e6233f126925edb24bf6b6b33e356b69996d925c4db94e2fef"
+pwsh_sha256_arm64="4b32d4cb86a43dfb83d5602d0294295bf22fafbf9e0785d1aaef81938cda92f8"
+
 if [[ -n "$options_json" && "$options_json" != "{}" ]] && command -v jq >/dev/null 2>&1; then
   if [[ "$install_pwsh" != "true" ]]; then
     install_pwsh="$(jq -r '(.["install-pwsh"] // false) | tostring' <<<"$options_json" 2>/dev/null || echo false)"
@@ -22,15 +26,14 @@ fi
 
 if [[ "$install_pwsh" == "true" ]] && ! command -v pwsh >/dev/null 2>&1; then
   arch="$(uname -m)"
-  pwsh_version="7.5.4"
   case "$arch" in
     x86_64)
       pwsh_arch="x64"
-      pwsh_sha256="1fd7983fe56ca9e6233f126925edb24bf6b6b33e356b69996d925c4db94e2fef"
+      pwsh_sha256="$pwsh_sha256_x64"
       ;;
     aarch64 | arm64)
       pwsh_arch="arm64"
-      pwsh_sha256="4b32d4cb86a43dfb83d5602d0294295bf22fafbf9e0785d1aaef81938cda92f8"
+      pwsh_sha256="$pwsh_sha256_arm64"
       ;;
     *)
       echo "::error::Unsupported Linux architecture for PowerShell bootstrap: $arch" >&2
@@ -66,10 +69,11 @@ if [[ "$install_playwright" == "true" ]]; then
           --registry=https://registry.npmjs.org/ \
           --allow-git=none --allow-remote=none --allow-file=none --allow-directory=none >/dev/null
     )
+    node_bin="$(command -v node)"
     sudo PLAYWRIGHT_BROWSERS_PATH="$browsers_dir" \
-      "$work/node_modules/.bin/playwright-core" install-deps chromium
+      "$node_bin" "$work/node_modules/playwright-core/cli.js" install-deps chromium
     PLAYWRIGHT_BROWSERS_PATH="$browsers_dir" \
-      "$work/node_modules/.bin/playwright-core" install chromium
+      "$node_bin" "$work/node_modules/playwright-core/cli.js" install chromium
     sudo chmod -R a+rX -- "$browsers_dir"
     rm -rf -- "$work"
     trap - EXIT
