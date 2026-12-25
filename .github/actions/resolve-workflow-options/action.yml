@@ -130,6 +130,9 @@ outputs:
   dependabot-commits-verified:
     description: Resolved `dependabot-commits-verified` option.
     value: ${{ steps.resolve.outputs.dependabot-commits-verified }}
+  dependabot-review-enabled:
+    description: Resolved `dependabot-review-enabled` option.
+    value: ${{ steps.resolve.outputs.dependabot-review-enabled }}
   disallowed-tools:
     description: Resolved `disallowed-tools` option.
     value: ${{ steps.resolve.outputs.disallowed-tools }}
@@ -232,6 +235,9 @@ outputs:
   merge-group-base-sha:
     description: Resolved `merge-group-base-sha` option.
     value: ${{ steps.resolve.outputs.merge-group-base-sha }}
+  merge-mode:
+    description: Resolved `merge-mode` option.
+    value: ${{ steps.resolve.outputs.merge-mode }}
   merge-risk-escalated:
     description: Resolved `merge-risk-escalated` option.
     value: ${{ steps.resolve.outputs.merge-risk-escalated }}
@@ -262,6 +268,9 @@ outputs:
   overlap-findings-json:
     description: Resolved `overlap-findings-json` option.
     value: ${{ steps.resolve.outputs.overlap-findings-json }}
+  package-auto-merge:
+    description: Resolved `package-auto-merge` option.
+    value: ${{ steps.resolve.outputs.package-auto-merge }}
   partition:
     description: Resolved `partition` option.
     value: ${{ steps.resolve.outputs.partition }}
@@ -307,6 +316,9 @@ outputs:
   provider:
     description: Resolved `provider` option.
     value: ${{ steps.resolve.outputs.provider }}
+  publisher-allowlist:
+    description: Resolved `publisher-allowlist` option.
+    value: ${{ steps.resolve.outputs.publisher-allowlist }}
   push-rejected-reason:
     description: Resolved `push-rejected-reason` option.
     value: ${{ steps.resolve.outputs.push-rejected-reason }}
@@ -337,6 +349,9 @@ outputs:
   resolved-threads-json:
     description: Resolved `resolved-threads-json` option.
     value: ${{ steps.resolve.outputs.resolved-threads-json }}
+  review-only-dependencies:
+    description: Resolved `review-only-dependencies` option.
+    value: ${{ steps.resolve.outputs.review-only-dependencies }}
   role:
     description: Resolved `role` option.
     value: ${{ steps.resolve.outputs.role }}
@@ -388,6 +403,9 @@ outputs:
   should-escalate:
     description: Resolved `should-escalate` option.
     value: ${{ steps.resolve.outputs.should-escalate }}
+  skip-handoff-artifact:
+    description: Resolved `skip-handoff-artifact` option.
+    value: ${{ steps.resolve.outputs.skip-handoff-artifact }}
   skipped-in-merge-queue:
     description: Resolved `skipped-in-merge-queue` option.
     value: ${{ steps.resolve.outputs.skipped-in-merge-queue }}
@@ -427,6 +445,9 @@ outputs:
   stale-base-verdict:
     description: Resolved `stale-base-verdict` option.
     value: ${{ steps.resolve.outputs.stale-base-verdict }}
+  standards-ref:
+    description: Resolved `standards-ref` option.
+    value: ${{ steps.resolve.outputs.standards-ref }}
   switch-flags:
     description: Resolved `switch-flags` option.
     value: ${{ steps.resolve.outputs.switch-flags }}

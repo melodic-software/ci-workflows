@@ -105,9 +105,18 @@ workflows:
     '.github/workflows/pr-automerge-version-bump.yml':
         - 'actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0'
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
+    '.github/workflows/pr-check-contract-private-callers.yml':
+        - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
     '.github/workflows/pr-check-contract-reusable.yml': []
     '.github/workflows/pr-check-contract.yml': []
+    '.github/workflows/pr-require-checks-detect-changes.yml':
+        - 'actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3'
+    '.github/workflows/pr-require-checks-managed-files.yml':
+        - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
+        - 'actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3'
+    '.github/workflows/pr-require-checks-queue-holds.yml': []
     '.github/workflows/pr-require-checks-report-status.yml': []
+    '.github/workflows/pr-require-checks-review-verdict.yml': []
     '.github/workflows/pr-require-checks.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3'

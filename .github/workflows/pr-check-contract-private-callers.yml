@@ -1,0 +1,45 @@
+name: PR Check Contract Private Callers
+
+on:
+  workflow_call:
+    inputs:
+      target-repository:
+        description: Target reusable workflows repository (`owner/repo`).
+        required: false
+        type: string
+        default: melodic-software/ci-workflows
+      base-ref:
+        description: Base commit SHA or branch ref of the target repository.
+        required: true
+        type: string
+      head-ref:
+        description: Head commit SHA or ref of the target repository pull request.
+        required: true
+        type: string
+    secrets:
+      PRIVATE_CALLERS_TOKEN:
+        description: Read-only token scoped to private caller repositories and branch rulesets.
+        required: true
+      PRIVATE_CALLERS_REPOSITORIES:
+        description: Optional secret comma- or newline-separated allowlist of private `owner/repo` callers.
+        required: false
+
+permissions: {}
+
+jobs:
+  check-private-callers:
+    name: Check Private Callers
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+    steps:
+      - name: Check private caller contracts
+        uses: $/.github/actions/check-private-callers
+        with:
+          target-repository: ${{ inputs.target-repository }}
+          base-ref: ${{ inputs.base-ref }}
+          head-ref: ${{ inputs.head-ref }}
+          private-repositories: ${{ secrets.PRIVATE_CALLERS_REPOSITORIES }}
+          token: ${{ secrets.PRIVATE_CALLERS_TOKEN }}
