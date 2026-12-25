@@ -13,9 +13,9 @@ const { makeTemporaryDirectory } = require("#scripts/temporary-directories.cjs")
 
 const {
   assertRefused,
+  findCommand,
   makeCheckout,
   makePrograms,
-  oneSecondTimeout,
   runInstall,
   withBwrap,
   writeFiles,
@@ -487,9 +487,10 @@ test("an npm that does not know a setting of the install is not used", withBwrap
 });
 
 test("an install that takes too long says so and what to do", withBwrap, async () => {
+  const realTimeout = findCommand("timeout");
   const { PATH } = makePrograms({
     npm: `[ "$1" != config ] || exec ${REAL_NPM} "$@"\nexec sleep 60`,
-    timeout: oneSecondTimeout,
+    timeout: `case " $* " in *" npm ci "*) shift 2; exec '${realTimeout}' 1 "$@" ;; *) exec '${realTimeout}' "$@" ;; esac`,
   });
   const run = await install(makeCheckout(good), PATH);
   assertNothingInstalled(run, /took longer than 300 seconds\. Run the job again/u);
