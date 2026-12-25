@@ -638,6 +638,11 @@ test("run-checks.yml runs the verify-actions-lock action when the workflow audit
   assert.equal(action.name, "Verify Actions Lock");
   assert.equal(action.runs.using, "node24");
   assert.equal(action.runs.main, "index.cjs");
+  assert.equal(action.inputs["standards-root"].default, "");
+  assert.ok(
+    Object.keys(action.inputs).length <= 7,
+    "verify-actions-lock action.yml must stay within maxActionInputs (7)",
+  );
   assert.ok(
     fs.existsSync(path.join(path.dirname(ACTION_FILE), "index.cjs")),
     "verify-actions-lock entrypoint index.cjs must exist",
@@ -654,10 +659,10 @@ test("run-checks.yml runs the verify-actions-lock action when the workflow audit
     "run-checks.yml must invoke $/.github/actions/verify-actions-lock under run-zizmor",
   );
   assert.match(String(inlineVerify.if ?? ""), /steps\.opts\.outputs\.zizmor == 'true'/u);
-  assert.equal(
-    inlineVerify.with?.["require-lockfile"],
-    `\${{ steps.opts.outputs.zizmor-require-lockfile }}`,
-  );
+  assert.deepEqual(inlineVerify.with, {
+    "require-lockfile": `\${{ steps.opts.outputs.zizmor-require-lockfile }}`,
+    "standards-root": `\${{ steps.standards.outputs.path }}`,
+  });
 });
 
 test("node24 entrypoint honors INPUT_* env vars without PATH node dependency", () => {

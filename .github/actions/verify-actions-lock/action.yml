@@ -34,6 +34,13 @@ inputs:
       verification cleanly when absent.
     required: false
     default: "false"
+  standards-root:
+    description: >-
+      Optional path to a `melodic-software/standards` checkout. When it ships
+      `components/actions-lock/verify-actions-lock.mjs`, delegates directly to
+      that canonical engine; empty uses the bundled fallback.
+    required: false
+    default: ""
 
 runs:
   using: node24

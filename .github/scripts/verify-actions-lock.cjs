@@ -3,9 +3,15 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
+const { loadStandardsEngine, loadStandardsEngineFromRoot } = require("./load-standards-engine.cjs");
 const { escapeData, escapeProperty } = require("./workflow-commands.cjs");
 const { parseWorkflowDocument } = require("./workflow-yaml.cjs");
 
+const ACTIONS_LOCK_ENGINE_REL_PATH = path.join(
+  "components",
+  "actions-lock",
+  "verify-actions-lock.mjs",
+);
 const LOCKFILE_VERSION = "v0.0.3";
 const DEFAULT_LOCKFILE_PATH = ".github/workflows/actions.lock";
 const WORKFLOW_KEY_PATTERN = /^\.github\/workflows\/[^/]+\.ya?ml$/u;
@@ -198,7 +204,7 @@ function listEligibleWorkflows(repoRoot, { allowLocalActions = true, findings = 
   return eligible;
 }
 
-function verifyActionsLock({
+function verifyActionsLockLocal({
   repoRoot,
   lockfilePath = DEFAULT_LOCKFILE_PATH,
   requireAllWorkflows = false,
@@ -500,6 +506,15 @@ function verifyActionsLock({
   };
 }
 
+function verifyActionsLock(options) {
+  const { standardsRoot = "", ...localOptions } = options;
+  const delegated = loadStandardsEngineFromRoot(standardsRoot, ACTIONS_LOCK_ENGINE_REL_PATH);
+  if (delegated !== null) {
+    return delegated.engine.verifyActionsLock(localOptions);
+  }
+  return verifyActionsLockLocal(localOptions);
+}
+
 function formatErrorAnnotation({ file, message }) {
   return `::error file=${escapeProperty(file)}::${escapeData(message)}`;
 }
@@ -571,6 +586,10 @@ function parseCliOptions(argv, env = process.env) {
 }
 
 function main(argv = process.argv.slice(2), env = process.env) {
+  const delegated = loadStandardsEngine(env, ACTIONS_LOCK_ENGINE_REL_PATH);
+  if (delegated !== null) {
+    return delegated.engine.main(argv, env);
+  }
   let options;
   try {
     options = parseCliOptions(argv, env);
