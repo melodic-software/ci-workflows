@@ -52,10 +52,14 @@ export interface RenderAdHocReportInput {
 }
 
 const CLOSING_KEYWORD_RE =
-  /\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#(\d+)\b/giu;
+  /\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s*(?:https?:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:issues|pull)\/(\d+)|(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?(?:#|gh-)(\d+))\b/giu;
 
 function safeProse(text: string): string {
-  return sanitizeInlineText(text).replace(CLOSING_KEYWORD_RE, "$1 (ref $2)");
+  return sanitizeInlineText(text).replace(
+    CLOSING_KEYWORD_RE,
+    (_m, verb: string, urlNum: string | undefined, refNum: string | undefined) =>
+      `${verb} (ref ${urlNum ?? refNum ?? ""})`,
+  );
 }
 
 function safeCodeSpan(text: string): string {

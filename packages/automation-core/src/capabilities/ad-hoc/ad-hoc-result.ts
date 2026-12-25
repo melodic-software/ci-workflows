@@ -1,7 +1,7 @@
 import { stripBiDiControlChars } from "#shared/presentation/index.ts";
 
 import type { AdHocCapability, AdHocMode } from "./ad-hoc-context.ts";
-import { findExcludedPatchPaths } from "./ad-hoc-patch.ts";
+import { findExcludedPatchPaths, inspectPatchPaths } from "./ad-hoc-patch.ts";
 import {
   type AdHocFinding,
   type AdHocStructuredOutput,
@@ -21,7 +21,8 @@ const MAX_PROBLEM_CHARS = 300;
 const VALID_STATUSES = new Set(["changes-proposed", "clean", "findings-reported", "skipped"]);
 const VALID_SEVERITIES = new Set(["high", "medium", "low", "info"]);
 
-export type AdHocPushStatus = "not-applicable" | "pushed" | "not-pushed" | "failed" | "skipped";
+export type AdHocPushStatus =
+  "not-applicable" | "pushed" | "not-pushed" | "failed" | "skipped" | "pr-mint-skipped";
 
 export interface EvaluateAdHocResultInput {
   readonly capability: AdHocCapability;
@@ -265,7 +266,16 @@ function resolveDraftPublishOutcome(
   if (!benchmarkGate.passed) {
     return { outcome: "clean", shouldPublishPr: false, publishBlockedReason: benchmarkGate.reason };
   }
-  const excludedHits = findExcludedPatchPaths(input.patchText ?? "", input.excludePaths ?? []);
+  const excludePaths = input.excludePaths ?? [];
+  if (excludePaths.length > 0 && inspectPatchPaths(input.patchText ?? "").unparsedBlocks > 0) {
+    return {
+      outcome: "failed",
+      shouldPublishPr: false,
+      publishBlockedReason:
+        "exported patch contains unparsable diff header(s); exclude_paths failed closed",
+    };
+  }
+  const excludedHits = findExcludedPatchPaths(input.patchText ?? "", excludePaths);
   if (excludedHits.length > 0) {
     return {
       outcome: "failed",
@@ -278,6 +288,14 @@ function resolveDraftPublishOutcome(
       outcome: "failed",
       shouldPublishPr: false,
       publishBlockedReason: "branch push job failed or patch was rejected",
+    };
+  }
+  if (input.pushStatus === "pr-mint-skipped") {
+    return {
+      outcome: "skipped",
+      shouldPublishPr: false,
+      publishBlockedReason:
+        "verified branch was pushed, but draft PR token mint was skipped or unavailable",
     };
   }
   if (input.pushStatus === "not-pushed" || input.pushStatus === "skipped") {

@@ -227,7 +227,7 @@ function stageContextFiles({ decision, params, fetchIssueArtifact }) {
       formatUntrustedIssueArtifactDocument(decision.parsedArtifactRef, rawArtifact),
     );
   }
-  return `automation-ad-hoc-context-${params.runId}-${params.runAttempt}`;
+  return `automation-ad-hoc-context-${decision.context.capability}-${decision.context.mode}-${params.runId}-${params.runAttempt}`;
 }
 
 export async function runPrepare({

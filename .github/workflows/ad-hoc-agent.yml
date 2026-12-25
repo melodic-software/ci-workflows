@@ -137,7 +137,7 @@ jobs:
         with:
           inputs-json: ${{ toJSON(inputs) }}
           options-json: ${{ inputs.options-json }}
-          defaults-json: '{"base-branch":"main","role":"automations","trusted-prompts-only":true,"block-outside-reads":true,"config-path":"automation.json"}'
+          defaults-json: '{"base-branch":"main","role":"automations","block-outside-reads":true,"config-path":"automation.json"}'
           top-level-only-keys: '["capability","mode","task-instructions","issue-artifact-ref","exclude-paths","base-branch"]'
 
       - name: Resolve repository automation configuration
@@ -148,7 +148,6 @@ jobs:
         with:
           command: resolve-config
           config-path: ${{ steps.opts.outputs.config-path }}
-          options-json: ${{ format('{{"allow-workspace-override":{0}}}', toJSON(steps.opts.outputs.trusted-prompts-only == 'true' && 'false' || 'true')) }}
 
       - name: Derive trace context
         id: trace
@@ -338,7 +337,7 @@ jobs:
       outcome: ${{ steps.publish.outputs.outcome || 'failed' }}
       pr-number: ${{ steps.publish.outputs.pr-number }}
       branch: ${{ needs.push-ad-hoc-draft.outputs.pushed == 'true' && needs.push-ad-hoc-draft.outputs.branch || '' }}
-      report-artifact: ${{ format('automation-ad-hoc-report-{0}-{1}', github.run_id, github.run_attempt) }}
+      report-artifact: ${{ format('automation-ad-hoc-report-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt) }}
       harness-problems-count: ${{ steps.publish.outputs.harness-problems-count || '0' }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.resolve-ad-hoc.outputs.traceparent }}
     steps:
@@ -387,6 +386,7 @@ jobs:
           EXCLUDE_PATHS_JSON: ${{ needs.resolve-ad-hoc.outputs.exclude-paths }}
           PUSHED: ${{ needs.push-ad-hoc-draft.outputs.pushed || 'false' }}
           PUSH_RESULT: ${{ needs.push-ad-hoc-draft.result }}
+          MINT_SKIP_STATUS: ${{ steps.mint.outputs.skip-status }}
           FINAL_REPORT: 'true'
           TARGET_BRANCH: ${{ needs.push-ad-hoc-draft.outputs.branch || needs.resolve-ad-hoc.outputs.target-branch }}
           BASE_BRANCH: ${{ needs.resolve-ad-hoc.outputs.base-branch }}
@@ -402,7 +402,7 @@ jobs:
         if: ${{ !cancelled() && steps.publish.outputs.report-dir != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ format('automation-ad-hoc-report-{0}-{1}', github.run_id, github.run_attempt) }}
+          name: ${{ format('automation-ad-hoc-report-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt) }}
           path: ${{ steps.publish.outputs.report-dir }}
           retention-days: 14
           if-no-files-found: error
@@ -417,7 +417,7 @@ jobs:
           task-result: ${{ steps.publish.outputs.task-result || 'failure' }}
           entity-kind: ${{ steps.publish.outputs.pr-number != '' && 'pr' || 'repo' }}
           entity-id: ${{ steps.publish.outputs.pr-number || github.run_id }}
-          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"ad-hoc-agent","task-name":"ad-hoc","stage":"ad-hoc","capability":{0},"parent-traceparent":{1},"artifact-name":{2},"file-stem":{3},"retention-days":"7","push-result":{4}}}', toJSON(needs.resolve-ad-hoc.outputs.capability), toJSON(needs.resolve-ad-hoc.outputs.traceparent), toJSON(format('automation-otel-ad-hoc-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('ad-hoc-{0}-{1}', github.run_id, github.run_attempt)), toJSON(needs.push-ad-hoc-draft.result)) }}
+          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"ad-hoc-agent","task-name":"ad-hoc","stage":"ad-hoc","capability":{0},"parent-traceparent":{1},"artifact-name":{2},"file-stem":{3},"retention-days":"7","push-result":{4}}}', toJSON(needs.resolve-ad-hoc.outputs.capability), toJSON(needs.resolve-ad-hoc.outputs.traceparent), toJSON(format('automation-otel-ad-hoc-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt)), toJSON(format('ad-hoc-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt)), toJSON(needs.push-ad-hoc-draft.result)) }}
 
       - name: Revoke draft pull-request lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

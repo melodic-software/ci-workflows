@@ -66,7 +66,12 @@ function parseExcludePathsJson(raw) {
 
 function resolvePushStatus(env, mode) {
   if (mode !== "draft-pr" || env.FINAL_REPORT !== "true") return "not-applicable";
-  if (env.PUSHED === "true") return "pushed";
+  if (env.PUSHED === "true") {
+    const operation = (env.AD_HOC_OPERATION ?? "evaluate").trim();
+    const mintSkipped = (env.MINT_SKIP_STATUS ?? "").trim() !== "";
+    if (operation !== "publish" || mintSkipped) return "pr-mint-skipped";
+    return "pushed";
+  }
   if (env.PUSH_RESULT === "failure" || env.PUSH_RESULT === "cancelled") return "failed";
   return "not-pushed";
 }
@@ -198,7 +203,36 @@ export async function runPublish({ env = process.env, openDraftPr = ensureDraftP
     writeGithubOutputs(baseOutputs, env.GITHUB_OUTPUT);
   }
 
-  const pr = await maybeOpenDraftPr({ env, capability, mode, evaluation, openDraftPr });
+  let pr;
+  try {
+    pr = await maybeOpenDraftPr({ env, capability, mode, evaluation, openDraftPr });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    const failedReason = `draft PR creation failed: ${detail}`;
+    const failedResult = {
+      ...evaluation.resultJson,
+      outcome: "failed",
+      shouldPublishPr: false,
+      publishBlockedReason: failedReason,
+    };
+    writeFileSync(
+      path.join(reportDir, "result.json"),
+      `${JSON.stringify(failedResult, null, 2)}\n`,
+    );
+    appendFileSync(path.join(reportDir, "report.md"), `\n> **Publish Error:** ${failedReason}\n`);
+    if (env.GITHUB_OUTPUT) {
+      writeGithubOutputs(
+        {
+          outcome: "failed",
+          "task-result": "failure",
+          "should-publish": "false",
+          "publish-blocked-reason": failedReason,
+        },
+        env.GITHUB_OUTPUT,
+      );
+    }
+    throw error;
+  }
   const outputs = { ...baseOutputs, "pr-number": pr.number, "pr-url": pr.url };
   if (env.GITHUB_OUTPUT) {
     writeGithubOutputs({ "pr-number": pr.number, "pr-url": pr.url }, env.GITHUB_OUTPUT);

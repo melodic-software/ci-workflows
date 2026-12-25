@@ -77,6 +77,7 @@ test("prepare.mjs stages context.json, exclude-paths, and untrusted-issue-artifa
 
   assert.equal(outputs["should-run"], "true");
   assert.equal(outputs["can-publish"], "false");
+  assert.equal(outputs["artifact-name"], "automation-ad-hoc-context-custom-readonly-777-1");
   assert.equal(outputs["exclude-paths"], '["sources/**","courses/**"]');
   const artifactDoc = fs.readFileSync(path.join(contextDir, "untrusted-issue-artifact.md"), "utf8");
   assert.match(artifactDoc, /SECURITY NOTICE:.*untrusted data/u);
@@ -241,7 +242,31 @@ test("publish.mjs blocks excluded patches, persists report-dir before PR open fa
     }),
     /HTTP 422/u,
   );
-  assert.match(fs.readFileSync(outputFile, "utf8"), /report-dir=/u);
+  const failOut = fs.readFileSync(outputFile, "utf8");
+  assert.match(failOut, /report-dir=/u);
+  assert.match(failOut, /outcome=failed/u);
+  assert.match(failOut, /task-result=failure/u);
+  const failedJson = JSON.parse(fs.readFileSync(path.join(reportDir, "result.json"), "utf8"));
+  assert.equal(failedJson.outcome, "failed");
+  assert.equal(failedJson.shouldPublishPr, false);
+
+  const mintSkipped = await runPublish({
+    env: {
+      AD_HOC_OPERATION: "evaluate",
+      CAPABILITY: "perf-hill-climb",
+      MODE: "draft-pr",
+      AGENT_OUTCOME: "success",
+      PUSHED: "true",
+      MINT_SKIP_STATUS: "skipped-kill-switch",
+      FINAL_REPORT: "true",
+      STRUCTURED_OUTPUT_PATH: structuredFile,
+      PATCH_PATH: patchFile,
+      REPORT_DIR: reportDir,
+      GITHUB_OUTPUT: outputFile,
+    },
+  });
+  assert.equal(mintSkipped.outputs.outcome, "skipped");
+  assert.equal(mintSkipped.outputs["should-publish"], "false");
 
   const reused = await ensureDraftPullRequest({
     apiUrl: "https://api.github.com",

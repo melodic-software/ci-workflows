@@ -231,6 +231,48 @@ test("extractTouchedPathsFromPatch and evaluateAdHocResult mechanically block pa
     "hosts/melo-desk-001/wslconfig",
   ]);
 
+  const edgePatch = [
+    "diff --git a/my docs/a.png b/my docs/a.png",
+    "Binary files a/my docs/a.png and b/my docs/a.png differ",
+    'diff --git "a/caf\\303\\251/notes.md" "b/caf\\303\\251/notes.md"',
+    "old mode 100644",
+    "new mode 100755",
+    "diff --git a/src/old.ts b/songs/moved.ts",
+    "similarity index 100%",
+    "rename from src/old.ts",
+    "rename to songs/moved.ts",
+    "",
+  ].join("\n");
+  assert.deepEqual(findExcludedPatchPaths(edgePatch, ["my docs/**", "café/**", "songs/**"]), [
+    "my docs/a.png",
+    "café/notes.md",
+    "songs/moved.ts",
+  ]);
+
+  const unparsablePatch = "diff --git malformed_without_ab_prefix\n";
+  const failClosed = evaluateAdHocResult({
+    capability: "simplify-code",
+    mode: "draft-pr",
+    agentOutcome: "success",
+    hasNonEmptyPatch: true,
+    patchText: unparsablePatch,
+    excludePaths: ["hosts/**"],
+    rawOutput: {
+      status: "changes-proposed",
+      capability: "simplify-code",
+      mode: "draft-pr",
+      summary: "Simplified helper.",
+      findings: [],
+      files_changed: ["src/ok.ts"],
+      verification_command: "npm test",
+      verification_passed: true,
+      harness_problems: [],
+    },
+  });
+  assert.equal(failClosed.shouldPublishPr, false);
+  assert.equal(failClosed.outcome, "failed");
+  assert.match(failClosed.publishBlockedReason, /unparsable diff header/u);
+
   const blocked = evaluateAdHocResult({
     capability: "simplify-code",
     mode: "draft-pr",
@@ -268,13 +310,14 @@ test("evaluateAdHocResult sanitizes mentions, HTML comments, and closing keyword
       status: "findings-reported",
       capability: "doc-ablation",
       mode: "readonly",
-      summary: "Ping @everyone <!-- hidden --> Fixes #123 and closes org/repo#456.",
+      summary:
+        "Ping @everyone <!-- hidden --> Fixes: #123, Closes GH-456, and Resolves https://github.com/o/r/issues/789.",
       findings: [
         {
           severity: "low",
           path: "README`bad`.md",
           title: "@admin check",
-          detail: "Resolves #789 <!-- comment -->",
+          detail: "fixes org/repo#999 <!-- comment -->",
         },
       ],
       files_changed: [],
@@ -285,8 +328,13 @@ test("evaluateAdHocResult sanitizes mentions, HTML comments, and closing keyword
   });
   assert.doesNotMatch(sanitized.reportMarkdown, /@everyone|@admin|@runner/u);
   assert.doesNotMatch(sanitized.reportMarkdown, /<!--/u);
-  assert.doesNotMatch(sanitized.reportMarkdown, /Fixes #123|closes org\/repo#456|Resolves #789/iu);
+  assert.doesNotMatch(
+    sanitized.reportMarkdown,
+    /Fixes:\s*#123|Closes\s+GH-456|Resolves\s+https:\/\/github\.com\/o\/r\/issues\/789|fixes\s+org\/repo#999/iu,
+  );
   assert.match(sanitized.reportMarkdown, /Fixes \(ref 123\)/u);
+  assert.match(sanitized.reportMarkdown, /Closes \(ref 456\)/u);
+  assert.match(sanitized.reportMarkdown, /Resolves \(ref 789\)/u);
 
   const failedPush = evaluateAdHocResult({
     capability: "simplify-code",
