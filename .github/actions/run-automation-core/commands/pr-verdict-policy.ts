@@ -49,20 +49,24 @@ function normalizePolicyFiles(raw: unknown): readonly BlastRadiusFileInput[] | n
   return files;
 }
 
+function asStringArray(raw: unknown): string[] {
+  return Array.isArray(raw) ? raw.filter((line): line is string => typeof line === "string") : [];
+}
+
 function normalizePolicyHunks(raw: unknown): readonly DiffHunkSample[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const hunks: DiffHunkSample[] = [];
   for (const item of raw) {
     const rec = asRecord(item);
     if (!rec || typeof rec.filename !== "string" || rec.filename.trim() === "") continue;
+    const removedIfBlockLines = asStringArray(rec.removedIfBlockLines);
+    const addedIfBlockLines = asStringArray(rec.addedIfBlockLines);
     hunks.push({
       filename: rec.filename.trim(),
-      addedLines: Array.isArray(rec.addedLines)
-        ? rec.addedLines.filter((line): line is string => typeof line === "string")
-        : [],
-      removedLines: Array.isArray(rec.removedLines)
-        ? rec.removedLines.filter((line): line is string => typeof line === "string")
-        : [],
+      addedLines: asStringArray(rec.addedLines),
+      removedLines: asStringArray(rec.removedLines),
+      ...(removedIfBlockLines.length > 0 ? { removedIfBlockLines } : {}),
+      ...(addedIfBlockLines.length > 0 ? { addedIfBlockLines } : {}),
     });
   }
   return hunks;

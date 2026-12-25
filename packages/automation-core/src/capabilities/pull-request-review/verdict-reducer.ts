@@ -206,7 +206,7 @@ function shouldRouteSemanticClassifier(
   resolvedPolicyDecision: ReducePrPipelineVerdictsParams["policyDecision"],
   semanticClassifierOutcome: ReducePrPipelineVerdictsParams["semanticClassifierOutcome"],
 ): boolean {
-  return resolvedPolicyDecision === undefined || semanticClassifierOutcome?.mode === "advisory";
+  return resolvedPolicyDecision === undefined || semanticClassifierOutcome?.status !== "hold";
 }
 
 function countLaneFindings(

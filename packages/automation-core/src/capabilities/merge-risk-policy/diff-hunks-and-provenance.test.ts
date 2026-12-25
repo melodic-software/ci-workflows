@@ -254,7 +254,7 @@ test("securityVerdict skip on CI path holds when requireVerifiedSecurityPass is 
   assert.equal(nonBotLookalikeAccountHeld.tier, "hold-critical");
 });
 
-test("Round 5 hardening: R100/C100 into workflows, automation.json allowlist, replaced vs removed workflow controls, composite actions, and critical verdict files", () => {
+test("rename/copy into workflow holds non-control transfers and hunkless copies while allowing benign control copies", () => {
   for (const status of ["R100", "C100"] as const) {
     const renamedIn = evaluateMergeRiskPolicy({
       headSha: HEAD_SHA,
@@ -264,167 +264,9 @@ test("Round 5 hardening: R100/C100 into workflows, automation.json allowlist, re
       securityVerdict: "pass",
       securityFindingsCount: 0,
     });
-    assert.equal(renamedIn.tier, "hold-critical", status);
-    assert.equal(renamedIn.holdRequired, true, status);
+    assert.equal(renamedIn.tier, "hold-critical", `expected hold for ${status} from docs`);
+    assert.equal(renamedIn.holdRequired, true, `expected holdRequired for ${status}`);
   }
-
-  for (const badLine of [
-    '  "enabled": false,',
-    '  "workflowPolicies": "advisory",',
-    '  "osvScannerMode": "advisory",',
-    '  "trustedBots": ["extra-bot"],',
-    '  "draft": true, "enabled": false,',
-  ]) {
-    const autoJsonHeld = evaluateMergeRiskPolicy({
-      headSha: HEAD_SHA,
-      actor: TRUSTED_OWNER,
-      files: [{ filename: "automation.json" }],
-      hunks: [{ filename: "automation.json", removedLines: [], addedLines: [badLine] }],
-      securityVerdict: "pass",
-      securityFindingsCount: 0,
-    });
-    assert.equal(autoJsonHeld.tier, "hold-critical", badLine);
-  }
-
-  const replacedPermissionsHardening = evaluateMergeRiskPolicy({
-    headSha: HEAD_SHA,
-    actor: TRUSTED_OWNER,
-    files: [{ filename: ".github/workflows/ci.yml" }],
-    hunks: [
-      {
-        filename: ".github/workflows/ci.yml",
-        removedLines: ["permissions: { contents: read }"],
-        addedLines: ["permissions: {}"],
-      },
-    ],
-    securityVerdict: "pass",
-    securityFindingsCount: 0,
-  });
-  assert.equal(replacedPermissionsHardening.tier, "allow-with-digest");
-  assert.equal(replacedPermissionsHardening.holdRequired, false);
-
-  const tightenedIfCondition = evaluateMergeRiskPolicy({
-    headSha: HEAD_SHA,
-    actor: TRUSTED_OWNER,
-    files: [{ filename: ".github/workflows/ci.yml" }],
-    hunks: [
-      {
-        filename: ".github/workflows/ci.yml",
-        removedLines: ["      - if: github.event_name == 'pull_request'"],
-        addedLines: [
-          "      - if: github.event_name == 'pull_request' && github.actor == 'trusted'",
-        ],
-      },
-    ],
-    securityVerdict: "pass",
-    securityFindingsCount: 0,
-  });
-  assert.equal(tightenedIfCondition.tier, "allow-with-digest");
-  assert.equal(tightenedIfCondition.holdRequired, false);
-
-  const removedListIfGate = evaluateMergeRiskPolicy({
-    headSha: HEAD_SHA,
-    actor: TRUSTED_OWNER,
-    files: [{ filename: ".github/workflows/ci.yml" }],
-    hunks: [
-      {
-        filename: ".github/workflows/ci.yml",
-        removedLines: ["      - if: github.actor == 'trusted'"],
-        addedLines: [],
-      },
-    ],
-    securityVerdict: "pass",
-    securityFindingsCount: 0,
-  });
-  assert.equal(removedListIfGate.tier, "hold-critical");
-
-  const compositeContinueOnError = evaluateMergeRiskPolicy({
-    headSha: HEAD_SHA,
-    actor: TRUSTED_OWNER,
-    files: [{ filename: ".github/actions/x/action.yml" }],
-    hunks: [
-      {
-        filename: ".github/actions/x/action.yml",
-        removedLines: [],
-        addedLines: ["      continue-on-error: true"],
-      },
-    ],
-    securityVerdict: "pass",
-    securityFindingsCount: 0,
-  });
-  assert.equal(compositeContinueOnError.tier, "hold-critical");
-
-  for (const criticalFile of [
-    "packages/automation-core/src/capabilities/pull-request-review/verdict-reducer.ts",
-    ".github/actions/run-automation-core/commands/pr-verdict-policy.ts",
-    ".github/actions/run-automation-core/commands/pr-verdicts.ts",
-    ".github/scripts/stage-policy-input.mjs",
-    ".github/scripts/stage-pr-payloads.mjs",
-    ".github/scripts/automation-pr-review-ops.mjs",
-  ]) {
-    const decision = evaluateMergeRiskPolicy({
-      headSha: HEAD_SHA,
-      actor: TRUSTED_OWNER,
-      files: [{ filename: criticalFile }],
-      hunks: [{ filename: criticalFile, removedLines: [], addedLines: ["const x = 1;"] }],
-      securityVerdict: "pass",
-      securityFindingsCount: 0,
-    });
-    assert.equal(decision.tier, "hold-critical", criticalFile);
-  }
-
-  const ghExpr = (body: string) => ["$", "{{ ", body, " }}"].join("");
-  const weakenedAlwaysIf = evaluateMergeRiskPolicy({
-    headSha: HEAD_SHA,
-    actor: TRUSTED_OWNER,
-    files: [{ filename: ".github/workflows/ci.yml" }],
-    hunks: [
-      {
-        filename: ".github/workflows/ci.yml",
-        removedLines: [`      if: ${ghExpr("github.actor == 'trusted'")}`],
-        addedLines: [`      if: ${ghExpr("always()")}`],
-      },
-    ],
-    securityVerdict: "pass",
-    securityFindingsCount: 0,
-  });
-  assert.equal(weakenedAlwaysIf.tier, "hold-critical");
-
-  const removedGatePlusUnrelatedIf = evaluateMergeRiskPolicy({
-    headSha: HEAD_SHA,
-    actor: TRUSTED_OWNER,
-    files: [{ filename: ".github/workflows/ci.yml" }],
-    hunks: [
-      {
-        filename: ".github/workflows/ci.yml",
-        removedLines: ["      if: github.actor == 'trusted'"],
-        addedLines: ["      if: inputs.verbose == 'true'"],
-      },
-    ],
-    securityVerdict: "pass",
-    securityFindingsCount: 0,
-  });
-  assert.equal(removedGatePlusUnrelatedIf.tier, "hold-critical");
-
-  const gateShaBumpAllowed = evaluateMergeRiskPolicy({
-    headSha: HEAD_SHA,
-    actor: TRUSTED_OWNER,
-    files: [{ filename: ".github/workflows/ci.yml" }],
-    hunks: [
-      {
-        filename: ".github/workflows/ci.yml",
-        removedLines: [
-          "      - uses: melodic-software/ci-workflows/.github/actions/check-trusted-trigger@1111111111111111111111111111111111111111",
-        ],
-        addedLines: [
-          "      - uses: melodic-software/ci-workflows/.github/actions/check-trusted-trigger@2222222222222222222222222222222222222222",
-        ],
-      },
-    ],
-    securityVerdict: "pass",
-    securityFindingsCount: 0,
-  });
-  assert.equal(gateShaBumpAllowed.tier, "allow-with-digest");
 
   const partialCopyWithBenignHunksAllowed = evaluateMergeRiskPolicy({
     headSha: HEAD_SHA,
@@ -446,7 +288,11 @@ test("Round 5 hardening: R100/C100 into workflows, automation.json allowlist, re
     securityVerdict: "pass",
     securityFindingsCount: 0,
   });
-  assert.equal(partialCopyWithBenignHunksAllowed.tier, "allow-with-digest");
+  assert.equal(
+    partialCopyWithBenignHunksAllowed.tier,
+    "allow-with-digest",
+    "C075 copy from an existing workflow with benign hunks should allow-with-digest",
+  );
 
   const partialCopyFromNonControlHeld = evaluateMergeRiskPolicy({
     headSha: HEAD_SHA,
@@ -464,7 +310,122 @@ test("Round 5 hardening: R100/C100 into workflows, automation.json allowlist, re
     securityVerdict: "pass",
     securityFindingsCount: 0,
   });
-  assert.equal(partialCopyFromNonControlHeld.tier, "hold-critical");
+  assert.equal(
+    partialCopyFromNonControlHeld.tier,
+    "hold-critical",
+    "C075 copy from non-control path must hold because unshown copied lines are unreviewed",
+  );
+});
+
+test("automation.json allowlist holds non-allowlisted control or multi-key edits", () => {
+  for (const badLine of [
+    '  "enabled": false,',
+    '  "workflowPolicies": "advisory",',
+    '  "osvScannerMode": "advisory",',
+    '  "trustedBots": ["extra-bot"],',
+    '  "draft": true, "enabled": false,',
+  ]) {
+    const autoJsonHeld = evaluateMergeRiskPolicy({
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: "automation.json" }],
+      hunks: [{ filename: "automation.json", removedLines: [], addedLines: [badLine] }],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    });
+    assert.equal(
+      autoJsonHeld.tier,
+      "hold-critical",
+      `expected hold for automation.json: ${badLine}`,
+    );
+  }
+});
+
+test("critical verdict/staging enforcement files always require hold-critical", () => {
+  for (const criticalFile of [
+    "packages/automation-core/src/capabilities/pull-request-review/verdict-reducer.ts",
+    ".github/actions/run-automation-core/commands/pr-verdict-policy.ts",
+    ".github/actions/run-automation-core/commands/pr-verdicts.ts",
+    ".github/scripts/stage-policy-input.mjs",
+    ".github/scripts/stage-pr-payloads.mjs",
+    ".github/scripts/automation-pr-review-ops.mjs",
+  ]) {
+    const decision = evaluateMergeRiskPolicy({
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: criticalFile }],
+      hunks: [{ filename: criticalFile, removedLines: [], addedLines: ["const x = 1;"] }],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    });
+    assert.equal(decision.tier, "hold-critical", `expected hold-critical for ${criticalFile}`);
+  }
+});
+
+test("workflow permissions, composite actions, and security gate ref bumps vs removals", () => {
+  const replacedPermissionsHardening = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: TRUSTED_OWNER,
+    files: [{ filename: ".github/workflows/ci.yml" }],
+    hunks: [
+      {
+        filename: ".github/workflows/ci.yml",
+        removedLines: ["permissions: { contents: read }"],
+        addedLines: ["permissions: {}"],
+      },
+    ],
+    securityVerdict: "pass",
+    securityFindingsCount: 0,
+  });
+  assert.equal(
+    replacedPermissionsHardening.tier,
+    "allow-with-digest",
+    "replacing permissions with empty block should allow-with-digest",
+  );
+
+  const compositeContinueOnError = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: TRUSTED_OWNER,
+    files: [{ filename: ".github/actions/x/action.yml" }],
+    hunks: [
+      {
+        filename: ".github/actions/x/action.yml",
+        removedLines: [],
+        addedLines: ["      continue-on-error: true"],
+      },
+    ],
+    securityVerdict: "pass",
+    securityFindingsCount: 0,
+  });
+  assert.equal(
+    compositeContinueOnError.tier,
+    "hold-critical",
+    "continue-on-error: true in composite action must hold",
+  );
+
+  const gateShaBumpAllowed = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: TRUSTED_OWNER,
+    files: [{ filename: ".github/workflows/ci.yml" }],
+    hunks: [
+      {
+        filename: ".github/workflows/ci.yml",
+        removedLines: [
+          "      - uses: melodic-software/ci-workflows/.github/actions/check-trusted-trigger@1111111111111111111111111111111111111111",
+        ],
+        addedLines: [
+          "      - uses: melodic-software/ci-workflows/.github/actions/check-trusted-trigger@2222222222222222222222222222222222222222",
+        ],
+      },
+    ],
+    securityVerdict: "pass",
+    securityFindingsCount: 0,
+  });
+  assert.equal(
+    gateShaBumpAllowed.tier,
+    "allow-with-digest",
+    "SHA bump on security gate action should allow-with-digest",
+  );
 
   const commentedOutGateHeld = evaluateMergeRiskPolicy({
     headSha: HEAD_SHA,
@@ -484,21 +445,184 @@ test("Round 5 hardening: R100/C100 into workflows, automation.json allowlist, re
     securityVerdict: "pass",
     securityFindingsCount: 0,
   });
-  assert.equal(commentedOutGateHeld.tier, "hold-critical");
+  assert.equal(commentedOutGateHeld.tier, "hold-critical", "commented-out gate must hold");
+});
 
-  const weakenedDisjunctionIfHeld = evaluateMergeRiskPolicy({
+test("single-line workflow if conditions allow tightening but hold removals, weakening, and comment spoofing", () => {
+  const ghExpr = (body: string) => ["$", "{{ ", body, " }}"].join("");
+  const cases: readonly {
+    readonly id: string;
+    readonly removedLines: readonly string[];
+    readonly addedLines: readonly string[];
+    readonly expectedTier: "allow-with-digest" | "hold-critical";
+  }[] = [
+    {
+      id: "strict conjunction tightening",
+      removedLines: ["      - if: github.event_name == 'pull_request'"],
+      addedLines: ["      - if: github.event_name == 'pull_request' && github.actor == 'trusted'"],
+      expectedTier: "allow-with-digest",
+    },
+    {
+      id: "removed list-item if gate",
+      removedLines: ["      - if: github.actor == 'trusted'"],
+      addedLines: [],
+      expectedTier: "hold-critical",
+    },
+    {
+      id: "replaced restrictive if with always()",
+      removedLines: [`      if: ${ghExpr("github.actor == 'trusted'")}`],
+      addedLines: [`      if: ${ghExpr("always()")}`],
+      expectedTier: "hold-critical",
+    },
+    {
+      id: "replaced gate with unrelated condition",
+      removedLines: ["      if: github.actor == 'trusted'"],
+      addedLines: ["      if: inputs.verbose == 'true'"],
+      expectedTier: "hold-critical",
+    },
+    {
+      id: "weakened with always() conjunction",
+      removedLines: ["      if: github.actor == 'trusted'"],
+      addedLines: ["      if: always() && github.actor == 'trusted'"],
+      expectedTier: "hold-critical",
+    },
+    {
+      id: "spoofed conjunction hidden in trailing YAML comment",
+      removedLines: ["      if: github.actor == 'trusted'"],
+      addedLines: ["      if: inputs.verbose # && github.actor == 'trusted'"],
+      expectedTier: "hold-critical",
+    },
+  ];
+
+  for (const testCase of cases) {
+    const decision = evaluateMergeRiskPolicy({
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: ".github/workflows/ci.yml" }],
+      hunks: [
+        {
+          filename: ".github/workflows/ci.yml",
+          removedLines: testCase.removedLines,
+          addedLines: testCase.addedLines,
+        },
+      ],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    });
+    assert.equal(decision.tier, testCase.expectedTier, testCase.id);
+  }
+});
+
+test("multiline if: >- workflow conditions hold removed clauses or disjunctions and allow strict additions", () => {
+  const openExpr = ["$", "{{"].join("");
+  const removedClausePatch = [
+    "diff --git a/.github/workflows/pr-review-resolve-trigger.yml b/.github/workflows/pr-review-resolve-trigger.yml",
+    "--- a/.github/workflows/pr-review-resolve-trigger.yml",
+    "+++ b/.github/workflows/pr-review-resolve-trigger.yml",
+    "@@ -98,6 +98,6 @@",
+    "     name: Resolve Dependabot Review",
+    "     if: >-",
+    `       ${openExpr} vars.DEPENDABOT_REVIEW_ENABLED == 'true'`,
+    "       && github.event.workflow_run.actor.login == 'dependabot[bot]'",
+    "-      && github.event.workflow_run.head_repository.full_name == github.repository }}",
+    "+      }}",
+    "     runs-on: ubuntu-slim",
+  ].join("\n");
+  const removedParsed = parseUnifiedDiffHunksStrict(removedClausePatch);
+  assert.equal(removedParsed.ok, true, "removed-clause patch must parse");
+  if (removedParsed.ok) {
+    const decision = evaluateMergeRiskPolicy({
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: ".github/workflows/pr-review-resolve-trigger.yml" }],
+      hunks: removedParsed.hunks,
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    });
+    assert.equal(
+      decision.tier,
+      "hold-critical",
+      "removing repository guard clause from multiline if: >- must hold",
+    );
+  }
+
+  const tightenedClausePatch = [
+    "diff --git a/.github/workflows/pr-review-resolve-trigger.yml b/.github/workflows/pr-review-resolve-trigger.yml",
+    "--- a/.github/workflows/pr-review-resolve-trigger.yml",
+    "+++ b/.github/workflows/pr-review-resolve-trigger.yml",
+    "@@ -98,6 +98,7 @@",
+    "     name: Resolve Dependabot Review",
+    "     if: >-",
+    `       ${openExpr} vars.DEPENDABOT_REVIEW_ENABLED == 'true'`,
+    "       && github.event.workflow_run.actor.login == 'dependabot[bot]'",
+    "-      && github.event.workflow_run.head_repository.full_name == github.repository }}",
+    "+      && github.event.workflow_run.head_repository.full_name == github.repository",
+    "+      && github.event.workflow_run.conclusion == 'success' }}",
+    "     runs-on: ubuntu-slim",
+  ].join("\n");
+  const tightenedParsed = parseUnifiedDiffHunksStrict(tightenedClausePatch);
+  assert.equal(tightenedParsed.ok, true, "tightened-clause patch must parse");
+  if (tightenedParsed.ok) {
+    const decision = evaluateMergeRiskPolicy({
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: ".github/workflows/pr-review-resolve-trigger.yml" }],
+      hunks: tightenedParsed.hunks,
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    });
+    assert.equal(
+      decision.tier,
+      "allow-with-digest",
+      "adding a strict && clause to multiline if: >- should allow-with-digest",
+    );
+  }
+
+  const loosenedDisjunctionPatch = [
+    "diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml",
+    "--- a/.github/workflows/ci.yml",
+    "+++ b/.github/workflows/ci.yml",
+    "@@ -10,3 +10,4 @@",
+    "     if: >-",
+    "       github.actor == 'trusted'",
+    "+      || always()",
+    "     steps:",
+  ].join("\n");
+  const loosenedParsed = parseUnifiedDiffHunksStrict(loosenedDisjunctionPatch);
+  assert.equal(loosenedParsed.ok, true, "disjunction patch must parse");
+  if (loosenedParsed.ok) {
+    const decision = evaluateMergeRiskPolicy({
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: ".github/workflows/ci.yml" }],
+      hunks: loosenedParsed.hunks,
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    });
+    assert.equal(
+      decision.tier,
+      "hold-critical",
+      "adding || always() inside multiline if: >- must hold",
+    );
+  }
+
+  const contextlessContinuationRemoval = evaluateMergeRiskPolicy({
     headSha: HEAD_SHA,
     actor: TRUSTED_OWNER,
     files: [{ filename: ".github/workflows/ci.yml" }],
     hunks: [
       {
         filename: ".github/workflows/ci.yml",
-        removedLines: ["      if: github.actor == 'trusted'"],
-        addedLines: ["      if: always() && github.actor == 'trusted'"],
+        removedLines: ["      && needs.review-pull-request.outputs.pipeline-outcome == 'pass'"],
+        addedLines: [],
       },
     ],
     securityVerdict: "pass",
     securityFindingsCount: 0,
   });
-  assert.equal(weakenedDisjunctionIfHeld.tier, "hold-critical");
+  assert.equal(
+    contextlessContinuationRemoval.tier,
+    "hold-critical",
+    "removing && expression continuation line without if: context must hold",
+  );
 });

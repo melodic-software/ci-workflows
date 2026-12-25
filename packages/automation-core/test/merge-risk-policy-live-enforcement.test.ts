@@ -399,3 +399,67 @@ test("live reducePrPipelineVerdicts fails without sticky needs-human when securi
   assert.equal(missingArtifactResult.pipelineOutcome, "fail");
   assert.equal(missingArtifactResult.mergeRiskHold, false);
 });
+
+test("live reducePrPipelineVerdicts preserves break-glass semantic-classifier advisory alongside policyDecision", () => {
+  const result = reducePrPipelineVerdicts({
+    headSha: HEAD_SHA,
+    ctxResult: "success",
+    stage: "all",
+    runCodeReview: true,
+    runSecurityReview: true,
+    runSpecVerify: false,
+    specEnabled: false,
+    specSkip: true,
+    partitions: [{ id: "p1", partitionId: "p1", requiredFilesReviewed: ["src/app.ts"] }],
+    expectedCoverageMode: "full",
+    codeVerdictsByPartition: {
+      p1: {
+        leg: "primary",
+        data: {
+          head_sha: HEAD_SHA,
+          coverage_mode: "full",
+          files_reviewed: ["src/app.ts"],
+          verdict: "pass",
+          findings: [],
+        },
+      },
+    },
+    securityVerdictsByPartition: {
+      p1: {
+        leg: "primary",
+        data: {
+          head_sha: HEAD_SHA,
+          coverage_mode: "full",
+          files_reviewed: ["src/app.ts"],
+          verdict: "pass",
+          findings: [],
+        },
+      },
+    },
+    semanticClassifierOutcome: {
+      mode: "enforcing",
+      status: "pass",
+      axis: "intent-change",
+      humanReviewRequired: false,
+      scopeDeltaChanged: false,
+      policySelfEdit: false,
+      breakGlassApplied: true,
+      confidence: 0.9,
+      reason: "break-glass label relaxed intent-change hold",
+    },
+    evaluatePolicy: buildLivePolicyCallback(
+      {
+        actor: TRUSTED_OWNER,
+        files: [{ filename: "src/app.ts" }],
+        hunks: [{ filename: "src/app.ts", removedLines: [], addedLines: ["export const x = 1;"] }],
+      },
+      779,
+    ),
+  });
+  assert.equal(result.pipelineOutcome, "pass");
+  assert.equal(result.mergeRiskHold, false);
+  assert.ok(
+    result.advisoryReasons.some((reason) => reason.includes("[break-glass semantic-classifier]")),
+    `expected break-glass advisory, got: ${JSON.stringify(result.advisoryReasons)}`,
+  );
+});

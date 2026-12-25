@@ -52,6 +52,8 @@ export interface DiffHunkSample {
   readonly filename: string;
   readonly addedLines: readonly string[];
   readonly removedLines: readonly string[];
+  readonly removedIfBlockLines?: readonly string[] | undefined;
+  readonly addedIfBlockLines?: readonly string[] | undefined;
 }
 
 export interface ChangeDirectionSignal {

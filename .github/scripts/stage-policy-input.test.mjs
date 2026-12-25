@@ -748,3 +748,99 @@ test("stagePolicyInputFile preserves hunks when non-policy lockfile is omitted f
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("multiline if: >- block lines survive stagePolicyInputFile -> reduce-pr-verdicts", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "stage-policy-multiline-if-"));
+  const contextDir = path.join(tmpDir, "context");
+  const outputsDir = path.join(tmpDir, "outputs");
+  fs.mkdirSync(contextDir, { recursive: true });
+  fs.mkdirSync(outputsDir, { recursive: true });
+
+  try {
+    const standardsDir = createStandardsDir(tmpDir, 101);
+    const metaFile = path.join(tmpDir, "pr-meta.json");
+    const riskFile = path.join(tmpDir, "merge-risk.json");
+    const patchFile = path.join(tmpDir, "pr.patch");
+    fs.writeFileSync(
+      metaFile,
+      JSON.stringify({
+        isSameRepo: true,
+        authorLogin: "org-owner",
+        authorId: 101,
+        authorType: "User",
+        authorAssociation: "OWNER",
+        commits: VERIFIED_OWNER_COMMITS,
+        commitsTruncated: false,
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      riskFile,
+      JSON.stringify({
+        files: [{ filename: ".github/workflows/ci.yml", status: "M", additions: 1, deletions: 1 }],
+        filesTruncated: false,
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      patchFile,
+      [
+        "diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml",
+        "--- a/.github/workflows/ci.yml",
+        "+++ b/.github/workflows/ci.yml",
+        "@@ -10,3 +10,3 @@",
+        "     if: >-",
+        "-      is_allowed",
+        "+      true",
+        "     steps:",
+      ].join("\n"),
+      "utf8",
+    );
+    stagePolicyInputFile({
+      CONTEXT_DIR: contextDir,
+      META_FILE: metaFile,
+      RISK_FILE: riskFile,
+      PATCH_FILE: patchFile,
+    });
+    const staged = JSON.parse(fs.readFileSync(path.join(contextDir, "policy-input.json"), "utf8"));
+    assert.deepEqual(staged.hunks[0].removedIfBlockLines, ["      is_allowed"]);
+    assert.deepEqual(staged.hunks[0].addedIfBlockLines, ["      true"]);
+
+    writeCleanPartitionReview(outputsDir, [".github/workflows/ci.yml"]);
+    const held = runReducePrVerdicts(tmpDir, standardsDir, {
+      repository: "melodic-software/ci-workflows",
+      prNumber: 904,
+      headSha: HEAD_SHA,
+      ctxResult: "success",
+      stage: "all",
+      runCodeReview: true,
+      runSecurityReview: true,
+      runSpecVerify: false,
+      specEnabled: false,
+      specSkip: true,
+      isSameRepo: true,
+      partitionSummary: {
+        coverage_mode: "full",
+        partitions: [
+          {
+            id: "01",
+            partitionId: "partition-01",
+            requiredFilesReviewed: [".github/workflows/ci.yml"],
+          },
+        ],
+      },
+      structuredOutputsDir: outputsDir,
+      otelOutputsDir: path.join(tmpDir, "otel"),
+      policyInputFile: path.join(contextDir, "policy-input.json"),
+    });
+    assert.equal(held.pipelineOutcome, "hold");
+    assert.equal(held.mergeRiskHold, true);
+    assert.equal(held.policyTier, "hold-critical");
+    assert.ok(
+      held.holdReasons.some((r) => r.includes("control-weakening")),
+      `expected control-weakening hold reason, got: ${JSON.stringify(held.holdReasons)}`,
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
