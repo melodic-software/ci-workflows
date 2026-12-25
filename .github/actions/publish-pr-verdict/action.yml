@@ -72,6 +72,25 @@ runs:
         path: ${{ runner.temp }}/review-artifacts
         merge-multiple: false
 
+    - name: Download standards for owner-release verification
+      id: standards
+      if: ${{ steps.opts.outputs.merge-risk-escalated == 'true' }}
+      continue-on-error: true
+      uses: $/.github/actions/download-standards
+
+    - name: Collect owner-release reviews and comments
+      id: owner-release
+      if: ${{ steps.opts.outputs.merge-risk-escalated == 'true' }}
+      continue-on-error: true
+      uses: $/.github/actions/run-automation-script
+      env:
+        PR_NUMBER: ${{ inputs.pr-number }}
+        HEAD_SHA: ${{ steps.opts.outputs.head-sha }}
+        OWNER_RELEASE_OUT: ${{ runner.temp }}/owner-release-evidence.json
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: pr-review:collect-owner-release
+
     - name: Stage reduction input and poll Codex fallback
       id: prepare-reduce
       uses: $/.github/actions/run-automation-script
@@ -123,6 +142,7 @@ runs:
         SWITCH_FLAGS: ${{ steps.opts.outputs.switch-flags }}
         IS_SAME_REPO: ${{ steps.opts.outputs.is-same-repo }}
         SEMANTIC_CLASSIFIER_JSON: ${{ steps.opts.outputs.semantic-classifier-json }}
+        OWNER_RELEASE_FILE: ${{ runner.temp }}/owner-release-evidence.json
         REDUCE_PAYLOAD: ${{ runner.temp }}/reduce-verdicts-payload.json
       with:
         runner: bash
@@ -145,6 +165,7 @@ runs:
       uses: $/.github/actions/run-automation-core
       env:
         GH_ARTIFACTS_DISABLED: ${{ env.GH_ARTIFACTS_DISABLED }}
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
       with:
         command: reduce-pr-verdicts
         payload-file: ${{ runner.temp }}/reduce-verdicts-payload.json

@@ -1,6 +1,8 @@
 import { isTrustedAccount } from "../check-trusted-trigger/trusted-actors.mjs";
 
-export const HOLD_LABEL = "do-not-merge";
+const HOLD_LABEL = "do-not-merge";
+const NEEDS_HUMAN_LABEL = "needs-human";
+const RELEASE_HOLD_LABELS = Object.freeze([HOLD_LABEL, NEEDS_HUMAN_LABEL]);
 export const STANDARDS_SYNC_STOP = "standards-sync-bot-pr";
 export const SHA_RE = /^[0-9a-f]{40}$/u;
 
@@ -11,6 +13,13 @@ const PAGE_SIZE = 100;
 export function hasHoldLabel(labels) {
   if (!Array.isArray(labels)) return false;
   return labels.some((label) => String(label?.name ?? "").toLowerCase() === HOLD_LABEL);
+}
+
+export function isReleaseHoldLabel(labelName) {
+  const normalized = String(labelName ?? "")
+    .trim()
+    .toLowerCase();
+  return RELEASE_HOLD_LABELS.includes(normalized);
 }
 
 export function isSameRepository(pr, repository, repositoryId) {

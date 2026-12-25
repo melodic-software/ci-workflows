@@ -30,6 +30,7 @@
     "test": "npm --prefix packages/automation-core test",
     "typecheck": "npm --prefix packages/automation-core run typecheck && tsc --noEmit -p tsconfig.json",
     "biome": "node .github/scripts/run-biome.ts",
+    "preview-merge-risk": "node packages/automation-core/scripts/preview-merge-risk.ts",
     "test:scripts": "node --test '.github/scripts/**/*.test.{cjs,mjs,ts}'",
     "test:actions": "node --test '.github/actions/**/*.test.{cjs,mjs,ts}'",
     "test:shell": "node .github/scripts/run-shell-tests.ts",

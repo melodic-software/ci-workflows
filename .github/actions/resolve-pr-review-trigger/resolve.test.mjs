@@ -482,3 +482,38 @@ test("stop outputs clear pr-author and head-ref", async (t) => {
   assert.equal(result.prAuthor, "");
   assert.equal(result.headRef, "");
 });
+
+test("unlabeling needs-human triggers review re-evaluation while unsupported issue_comment events are refused", () => {
+  const unlabeledNeedsHuman = evaluateReviewTrigger({
+    eventName: "pull_request",
+    repository: REPO,
+    repositoryId: REPO_ID,
+    payload: {
+      action: "unlabeled",
+      label: { name: "needs-human" },
+      sender: MEMBER,
+      pull_request: openPr({ user: MEMBER, author_association: "MEMBER" }),
+    },
+    trustedIds: new Set([MEMBER.id]),
+  });
+  assert.equal(unlabeledNeedsHuman.proceed, true);
+  assert.equal(unlabeledNeedsHuman.reason, "ok");
+
+  const unsupportedCommentEvent = evaluateReviewTrigger({
+    eventName: "issue_comment",
+    repository: REPO,
+    repositoryId: REPO_ID,
+    payload: {
+      action: "created",
+      sender: MEMBER,
+      issue: { number: 23758, pull_request: {} },
+      comment: {
+        body: `/release-hold ${SHA_A.slice(0, 8)}`,
+        author_association: "OWNER",
+      },
+    },
+    trustedIds: new Set([MEMBER.id]),
+  });
+  assert.equal(unsupportedCommentEvent.proceed, false);
+  assert.equal(unsupportedCommentEvent.reason, "unsupported-event");
+});

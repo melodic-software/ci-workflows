@@ -472,7 +472,7 @@
       }
     },
     "escalateOn": {
-      "description": "Triggers that escalate the stage. On `merge-risk`, the canonical trust-root hold floor always triggers `verifyHold=true` and applies `needs-human`; when `merge-risk` is enabled, matching `escalateOn` signals, critical-tier scores (>=80), or truncated PR metadata also trigger `verifyHold=true` and `needs-human` (clean verified Dependabot PRs are exempt). On `work-implementation`, `deterministic-failure` raises the model effort when the workflow run is repeated. Other stages ignore this list.",
+      "description": "Triggers that escalate the stage. On `merge-risk`, the canonical trust-root hold floor always triggers `verifyHold=true` and applies `needs-human`; when `merge-risk` is enabled, matching `escalateOn` signals, critical-tier scores (>=80), or truncated PR metadata also trigger `verifyHold=true` and `needs-human` (clean verified Dependabot PRs are exempt). When `semanticClassifier.mode` is `enforcing` and no changed or renamed path matches hard IaC/cloud-deploy billing rules, an enforcing classifier `pass`/`none` verdict at >= max(0.7, confidenceThreshold) may clear a deterministic `billing` hold while `HOLD_PATH_FLOOR` stays non-overridable by the classifier (only a SHA-bound trusted-owner release receipt can clear a hold). On `work-implementation`, `deterministic-failure` raises the model effort when the workflow run is repeated. Other stages ignore this list.",
       "type": "array",
       "minItems": 1,
       "uniqueItems": true,

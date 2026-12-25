@@ -9,9 +9,11 @@ import type {
 import {
   BILLING_PATH_PATTERN,
   HOLD_PATH_FLOOR,
+  isHardBillingInfraPath,
   isRoutineDocOrTestPath,
   matchHoldPathFloor,
   NEVER_SKIP_SPEC_PATTERNS,
+  type PathMatcher,
   SECURITY_PATH_PATTERN,
 } from "./merge-risk-patterns.ts";
 
@@ -21,7 +23,7 @@ const PATH_RISK_RULES: readonly {
   readonly id: string;
   readonly weight: number;
   readonly reason: string;
-  readonly pattern: RegExp;
+  readonly pattern: PathMatcher;
   readonly excludeRoutinePaths?: boolean;
 }[] = Object.freeze([
   Object.freeze({
@@ -94,19 +96,25 @@ export interface ScoreMergeRiskParams {
 function collectHoldFloorCandidatePaths(files: readonly MergeRiskFileInput[]): readonly string[] {
   const paths: string[] = [];
   for (const file of files) {
-    paths.push(file.filename);
-    const status = String(file.status ?? "").trim();
+    if (typeof file?.filename === "string" && file.filename !== "") {
+      paths.push(file.filename);
+    }
+    const status = String(file?.status ?? "").trim();
     const isCopy = /^c/iu.test(status);
     if (!isCopy) {
-      if (file.oldFilename) paths.push(file.oldFilename);
-      if (file.previousFilename) paths.push(file.previousFilename);
+      if (typeof file?.oldFilename === "string" && file.oldFilename !== "") {
+        paths.push(file.oldFilename);
+      }
+      if (typeof file?.previousFilename === "string" && file.previousFilename !== "") {
+        paths.push(file.previousFilename);
+      }
     }
   }
   return paths;
 }
 
 function collectRiskSignals(params: {
-  readonly files: readonly Pick<PullFileIR, "filename" | "additions" | "deletions" | "changes">[];
+  readonly files: readonly MergeRiskFileInput[];
   readonly commitsCount: number;
   readonly truncated: boolean;
 }): {
@@ -121,13 +129,12 @@ function collectRiskSignals(params: {
         ? file.changes
         : (file.additions ?? 0) + (file.deletions ?? 0);
   }
+  const candidatePaths = [...new Set(collectHoldFloorCandidatePaths(params.files))];
   for (const rule of PATH_RISK_RULES) {
-    const matchedPaths = params.files
-      .map((f) => f.filename)
-      .filter(
-        (name) =>
-          !(rule.excludeRoutinePaths && isRoutineDocOrTestPath(name)) && rule.pattern.test(name),
-      );
+    const matchedPaths = candidatePaths.filter(
+      (name) =>
+        !(rule.excludeRoutinePaths && isRoutineDocOrTestPath(name)) && rule.pattern.test(name),
+    );
     if (matchedPaths.length > 0) {
       signals.push(
         Object.freeze({
@@ -182,7 +189,8 @@ function buildEscalationReasons(params: {
   readonly mergeRiskEnabled: boolean;
 }): readonly string[] {
   const reasons: string[] = [];
-  const holdFloorPaths = matchHoldPathFloor(collectHoldFloorCandidatePaths(params.files));
+  const candidatePaths = [...new Set(collectHoldFloorCandidatePaths(params.files))];
+  const holdFloorPaths = matchHoldPathFloor(candidatePaths);
   if (holdFloorPaths.length > 0) {
     const extra = holdFloorPaths.length > 5 ? `, +${holdFloorPaths.length - 5} more` : "";
     reasons.push(`matched HOLD_PATH_FLOOR (${holdFloorPaths.slice(0, 5).join(", ")}${extra})`);
@@ -191,6 +199,17 @@ function buildEscalationReasons(params: {
   const escalateSet = new Set(params.escalateOn);
   for (const signal of params.signals) {
     if (escalateSet.has(signal.id)) reasons.push(`matched escalateOn rule '${signal.id}'`);
+  }
+  if (escalateSet.has("billing")) {
+    const hardIacPaths = candidatePaths.filter(
+      (p) => !isRoutineDocOrTestPath(p) && isHardBillingInfraPath(p),
+    );
+    if (hardIacPaths.length > 0) {
+      const extra = hardIacPaths.length > 5 ? `, +${hardIacPaths.length - 5} more` : "";
+      reasons.push(
+        `matched hard-IaC billing path (${hardIacPaths.slice(0, 5).join(", ")}${extra})`,
+      );
+    }
   }
   if (params.truncated) reasons.push("truncated pull request metadata requires LLM review");
   if (params.tier === "critical") {

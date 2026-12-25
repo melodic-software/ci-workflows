@@ -7,6 +7,9 @@
   "engines": {
     "node": ">=24.0.0"
   },
+  "bin": {
+    "preview-merge-risk": "./scripts/preview-merge-risk.ts"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./checks": "./src/capabilities/repository-checks/index.ts",
@@ -27,6 +30,7 @@
     "./capabilities/diff-partitioning": "./src/capabilities/diff-partitioning/index.ts",
     "./capabilities/exploration": "./src/capabilities/exploration/index.ts",
     "./capabilities/merge-risk-classifier": "./src/capabilities/merge-risk-classifier/index.ts",
+    "./capabilities/merge-risk-policy": "./src/capabilities/merge-risk-policy/index.ts",
     "./capabilities/mutation-testing": "./src/capabilities/mutation-testing/index.ts",
     "./capabilities/policy-cascade": "./src/capabilities/policy-cascade/index.ts",
     "./capabilities/pull-request-merging": "./src/capabilities/pull-request-merging/index.ts",

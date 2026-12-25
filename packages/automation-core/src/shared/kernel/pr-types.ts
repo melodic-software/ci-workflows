@@ -117,3 +117,15 @@ export interface SemanticClassifierOutcome {
   readonly breakGlassApplied: boolean;
   readonly reason: string;
 }
+
+export interface OwnerReleaseVerification {
+  readonly valid: boolean;
+  readonly source?:
+    | "owner-review-approval"
+    | "owner-release-command"
+    | "owner-release-marker"
+    | undefined;
+  readonly actorLogin?: string | undefined;
+  readonly matchedSha?: string | undefined;
+  readonly reason: string;
+}

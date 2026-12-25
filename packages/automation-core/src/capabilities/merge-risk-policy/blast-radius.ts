@@ -1,0 +1,101 @@
+import type {
+  BlastRadius,
+  BlastRadiusAssessment,
+  BlastRadiusFileInput,
+  BlastRadiusInput,
+} from "./types.ts";
+
+export const DEFAULT_CRITICAL_LIVE_PROD_PATHS: readonly string[] = Object.freeze([
+  "tailscale/policy.hujson",
+  "**/tailscale/policy.hujson",
+  "**/*.tf",
+  "**/*.tfvars",
+  "**/*.bicep",
+  "**/*.bicepparam",
+  "**/Pulumi.*.yaml",
+  "**/Pulumi.*.yml",
+  "**/BrokerStack.cs",
+]);
+
+export const DEFAULT_TRUST_ROOT_PATHS: readonly string[] = Object.freeze([
+  "**/CODEOWNERS",
+  "**/.gitmodules",
+  "**/OrgRulesets.cs",
+  "**/org-rulesets.json",
+  "**/lanes-token-broker/**",
+  "**/switches.json",
+  "docs/review/**",
+  "standards/review/**",
+]);
+
+export const DEFAULT_DIGEST_CI_PATHS: readonly string[] = Object.freeze([
+  ".github/workflows/**",
+  "automation.json",
+  ".github/automation.json",
+  "docs/conventions/pr-pipeline.yaml",
+  "docs/conventions/pr-pipeline.yml",
+]);
+
+function globToRegExp(glob: string): RegExp {
+  const body = glob.replace(/(\*\*\/|\*\*|\*|\?|[.+^${}()|[\]\\])/gu, (token) => {
+    if (token === "**/") return "(?:.+/)?";
+    if (token === "**") return ".*";
+    if (token === "*") return "[^/]*";
+    if (token === "?") return "[^/]";
+    return `\\${token}`;
+  });
+  return new RegExp(`^${body}$`, "iu");
+}
+
+function collectCandidatePaths(files: readonly BlastRadiusFileInput[]): readonly string[] {
+  const paths: string[] = [];
+  for (const file of files) {
+    paths.push(file.filename);
+    const isCopy = /^c/iu.test(String(file.status ?? "").trim());
+    if (!isCopy) {
+      if (file.oldFilename) paths.push(file.oldFilename);
+      if (file.previousFilename) paths.push(file.previousFilename);
+    }
+  }
+  return [...new Set(paths)];
+}
+
+function matchGlobs(paths: readonly string[], globs: readonly string[]): readonly string[] {
+  const regexes = globs.map(globToRegExp);
+  return Object.freeze(paths.filter((p) => regexes.some((re) => re.test(p))));
+}
+
+export function evaluateBlastRadius(input: BlastRadiusInput): BlastRadiusAssessment {
+  const candidates = collectCandidatePaths(input.files);
+  const matchedCriticalPaths = matchGlobs(
+    candidates,
+    input.criticalPaths ?? DEFAULT_CRITICAL_LIVE_PROD_PATHS,
+  );
+  const matchedTrustRootPaths = matchGlobs(
+    candidates,
+    input.trustRootPaths ?? DEFAULT_TRUST_ROOT_PATHS,
+  );
+  const matchedDigestPaths = matchGlobs(candidates, input.digestPaths ?? DEFAULT_DIGEST_CI_PATHS);
+
+  let radius: BlastRadius = "reversible-local";
+  let reason = "only locally reversible repository paths touched";
+
+  if (matchedCriticalPaths.length > 0) {
+    radius = "irreversible-live-prod";
+    reason = `touches irreversible live-prod/IaC path(s): ${matchedCriticalPaths.slice(0, 5).join(", ")}`;
+  } else if (matchedTrustRootPaths.length > 0) {
+    radius = "trust-root-control-plane";
+    reason = `touches trust-root/control-plane path(s): ${matchedTrustRootPaths.slice(0, 5).join(", ")}`;
+  } else if (matchedDigestPaths.length > 0) {
+    radius = "reversible-ci";
+    reason = `touches reversible CI/config path(s): ${matchedDigestPaths.slice(0, 5).join(", ")}`;
+  }
+
+  return Object.freeze({
+    radius,
+    matchedCriticalPaths,
+    matchedTrustRootPaths,
+    matchedDigestPaths,
+    reason,
+  });
+}

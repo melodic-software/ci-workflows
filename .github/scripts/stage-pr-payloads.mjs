@@ -590,12 +590,14 @@ function resolveSpecResult(specResultsRaw) {
 }
 
 function buildOptionalIncrementalFields(env) {
+  const ownerRelease = readJsonIfPresent(env.OWNER_RELEASE_FILE, null);
   return {
     ...(env.INCREMENTAL_PLAN_FILE ? { incrementalPlanFile: env.INCREMENTAL_PLAN_FILE } : {}),
     ...(env.REVIEW_STATE_OUT_FILE ? { reviewStateOutFile: env.REVIEW_STATE_OUT_FILE } : {}),
     ...(env.SEMANTIC_CLASSIFIER_JSON
       ? { semanticClassifier: JSON.parse(env.SEMANTIC_CLASSIFIER_JSON) }
       : {}),
+    ...(ownerRelease ? { ownerRelease } : {}),
   };
 }
 

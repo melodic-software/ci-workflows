@@ -9,7 +9,7 @@
   "maxBytes": 2816,
   "requireRunProvenEvidence": false,
   "sections": [
-    { "id": "risk", "start": ": Real credential/secret", "end": "`iac`, or `runner`." },
+    { "id": "risk", "start": ": Real credential/secret", "end": "and `axis: \"none\"`." },
     { "id": "architecture", "start": ": Structural boundary", "end": "coupling change." },
     { "id": "decisions", "start": ": Upfront or midstream", "end": "owner judgment." }
   ]

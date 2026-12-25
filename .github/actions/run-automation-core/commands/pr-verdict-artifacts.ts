@@ -305,5 +305,8 @@ export function resolveSemanticClassifierOutcomeFromPayload(
     rawOutput: classifierArtifactData,
     policySelfEdit: Boolean(raw.policySelfEdit),
     breakGlassEligible: Boolean(raw.breakGlassEligible),
+    ...(typeof raw.confidenceThreshold === "number"
+      ? { confidenceThreshold: raw.confidenceThreshold }
+      : {}),
   });
 }

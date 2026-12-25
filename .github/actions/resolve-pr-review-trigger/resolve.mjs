@@ -10,9 +10,9 @@ import { loadTrustedList, trustedListPath } from "../check-trusted-trigger/trust
 import { resolveDependabotReview } from "./dependabot-review.mjs";
 import {
   findUntrusted,
-  HOLD_LABEL,
   hasHoldLabel,
   isReleaseBotPr,
+  isReleaseHoldLabel,
   isSameRepository,
   isStandardsSyncBotPr,
   SHA_RE,
@@ -100,7 +100,7 @@ function checkPullRequestPayload({ pr, payload, repository, repositoryId }) {
   if (payload.action === "edited" && !payload.changes?.base) {
     return { proceed: false, reason: "non-base-edit" };
   }
-  if (payload.action === "unlabeled" && payload.label?.name !== HOLD_LABEL) {
+  if (payload.action === "unlabeled" && !isReleaseHoldLabel(payload.label?.name)) {
     return { proceed: false, reason: "unrelated-unlabel" };
   }
   if (hasHoldLabel(pr.labels)) {
