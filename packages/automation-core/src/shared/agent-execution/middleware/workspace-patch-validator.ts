@@ -99,11 +99,15 @@ function describeFile(file: Buffer): string {
 async function describeDirtyFiles(
   git: GitRunner,
   workingDir: string,
+  hasHead: boolean,
 ): Promise<{ readonly ok: boolean; readonly listChangedAgain: () => readonly string[] }> {
   const encoding = "latin1";
-  const tracked = await git(["diff", SKIP_SUBMODULE_STATUS, "--name-only", "-z", "HEAD"], {
-    encoding,
-  });
+  const tracked = await git(
+    hasHead
+      ? ["diff", SKIP_SUBMODULE_STATUS, "--name-only", "-z", "HEAD"]
+      : ["ls-files", "--cached", "-z"],
+    { encoding },
+  );
   const untracked = await git(["ls-files", "--others", "--exclude-standard", "-z"], {
     encoding,
   });
@@ -182,9 +186,10 @@ export const withWorkspacePatchValidator: ExecutionMiddleware = async (ctx, next
     (effect) => effect === "branch-push" || effect === "pull-request-write",
   );
   const before = await withGit("checkout-index", readStatus);
+  const hasHead = repository === undefined || repository.head !== undefined;
   const snapshot = canMutateFiles
     ? { ok: true, listChangedAgain: () => [] as readonly string[] }
-    : await withGit("checkout-index", (git) => describeDirtyFiles(git, workingDir));
+    : await withGit("checkout-index", (git) => describeDirtyFiles(git, workingDir, hasHead));
   await next();
 
   if (!canMutateFiles) {

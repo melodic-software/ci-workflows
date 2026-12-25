@@ -405,6 +405,29 @@ for (const failingCommand of ["diff", "ls-files"] as const) {
   });
 }
 
+test("a read-only stage handles a freshly initialized repository with an unborn HEAD", async (t) => {
+  const root = makeRoot(t);
+  const repo = path.join(root, "repo");
+  fs.mkdirSync(repo, { recursive: true });
+  git(repo, "init", "--quiet");
+  write(repo, "staged.txt", "before\n");
+  git(repo, "add", "staged.txt");
+  write(repo, "scratch.txt", "before\n");
+
+  const untouched = await runStage(root, READ_STAGE, () => {});
+  assert.deepEqual(untouched.problems, []);
+  assert.equal(untouched.status, "pass");
+
+  const rewritten = await runStage(root, READ_STAGE, () => {
+    write(repo, "staged.txt", "after\n");
+    write(repo, "scratch.txt", "after\n");
+  });
+  assert.deepEqual(rewritten.problems, [
+    "Read-only stage modified workspace paths: staged.txt, scratch.txt",
+  ]);
+  assert.equal(rewritten.status, "fail");
+});
+
 const LOST_STARTS: Readonly<Record<string, (repo: string) => void>> = {
   "the git data is gone": (repo) => fs.rmSync(path.join(repo, ".git"), { recursive: true }),
   "the git data was moved": (repo) => {
