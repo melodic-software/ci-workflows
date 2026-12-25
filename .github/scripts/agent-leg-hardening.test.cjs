@@ -69,7 +69,7 @@ function executeAgentSteps() {
   return readWorkflow("_execute-agent.yml").jobs["run-agent"].steps;
 }
 
-function exportPatch(root, repo, baseSha) {
+function exportPatchWithLog(root, repo, baseSha) {
   const output = path.join(root, "github-output");
   const run = spawnSync("bash", [path.join(__dirname, "agent-stage-export-patch.sh")], {
     cwd: repo,
@@ -87,7 +87,11 @@ function exportPatch(root, repo, baseSha) {
   });
   assert.equal(run.status, 0, run.stderr);
   const patchPath = fs.readFileSync(output, "utf8").match(/^artifact-path=(.+)$/mu)[1];
-  return fs.readFileSync(patchPath, "utf8");
+  return { patch: fs.readFileSync(patchPath, "utf8"), stderr: run.stderr };
+}
+
+function exportPatch(root, repo, baseSha) {
+  return exportPatchWithLog(root, repo, baseSha).patch;
 }
 
 test("_execute-agent.yml installs requested check tools via run-automation-core and exports patches from a clean index", () => {
@@ -202,6 +206,63 @@ test("the patch export leaves out a file that .git/info/exclude lists only while
     [...patch.matchAll(/^diff --git a\/.+ b\/(.+)$/gmu)].map(([, name]) => name),
     [".env.example", "a b c ", "package.json", "source.js", "unlisted.txt"],
   );
+});
+
+test("the patch export leaves out the 14 empty root sandbox placeholders without hiding real edits", () => {
+  const sandboxPlaceholders = [
+    ".env",
+    ".env.development",
+    ".env.development.local",
+    ".env.local",
+    ".env.production",
+    ".env.production.local",
+    ".env.test",
+    ".env.test.local",
+    ".gitmodules",
+    ".yarnrc",
+    ".yarnrc.yml",
+    "bunfig.toml",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+  ];
+  const root = makeTemporaryDirectory("export-sandbox-placeholders-");
+  const { repo, baseSha } = makeRepository(root);
+  const emptyMap = Object.fromEntries(sandboxPlaceholders.map((name) => [name, ""]));
+  writeFiles(repo, { ...emptyMap, "src/fix.js": "export const ok = true;\n" });
+
+  const first = exportPatchWithLog(root, repo, baseSha);
+  assert.deepEqual(
+    [...first.patch.matchAll(/^diff --git a\/.+ b\/(.+)$/gmu)].map(([, name]) => name),
+    ["src/fix.js"],
+  );
+  for (const name of sandboxPlaceholders) {
+    assert.ok(first.stderr.includes(name), `expected stderr to name ${name}: ${first.stderr}`);
+  }
+
+  writeFiles(repo, {
+    ".gitmodules": '[submodule "x"]\n\tpath = x\n\turl = https://example.com/x.git\n',
+    "__init__.py": "",
+    "sub/.env": "",
+  });
+  const withRealEdits = exportPatchWithLog(root, repo, baseSha);
+  assert.deepEqual(
+    [...withRealEdits.patch.matchAll(/^diff --git a\/.+ b\/(.+)$/gmu)].map(([, name]) => name),
+    [".gitmodules", "__init__.py", "src/fix.js", "sub/.env"],
+  );
+
+  const trackedRoot = makeTemporaryDirectory("export-sandbox-tracked-");
+  const trackedRepo = path.join(trackedRoot, "repo");
+  fs.mkdirSync(trackedRepo);
+  git(trackedRepo, "init", "--quiet");
+  const trackedBase = commitFiles(trackedRepo, { ".env": "KEEP=1\n", "yarn.lock": "v1\n" });
+  writeFiles(trackedRepo, { ".env": "", "yarn.lock": "", ".gitmodules": "" });
+  const emptied = exportPatchWithLog(trackedRoot, trackedRepo, trackedBase);
+  assert.deepEqual(
+    [...emptied.patch.matchAll(/^diff --git a\/.+ b\/(.+)$/gmu)].map(([, name]) => name),
+    [".env", "yarn.lock"],
+  );
+  assert.ok(emptied.stderr.includes(".gitmodules"), emptied.stderr);
+  assert.equal(emptied.stderr.includes(".env"), false, emptied.stderr);
 });
 
 test("the patch export follows a folder with a submodule that became a link", () => {
