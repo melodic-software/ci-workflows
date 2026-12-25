@@ -7,7 +7,7 @@ import test from "node:test";
 import workflowYaml from "#scripts/workflow-yaml";
 
 import { LANES, laneSettings } from "./lanes.mjs";
-import { loadBaselines, planLanes, WEEKLY_CRON } from "./plan.mjs";
+import { loadBaselines, MONTHLY_CRON, planLanes } from "./plan.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
 
@@ -94,9 +94,9 @@ test("requested cases select their lanes and an unknown id is refused", () => {
   );
 });
 
-test("only the weekly schedule runs lanes, and only those with a baseline", () => {
+test("only the monthly schedule runs lanes, and only those with a baseline", () => {
   const baselines = { "security-review": baselineFor("security-review") };
-  assert.deepEqual(lanesOf({ event: "schedule", schedule: WEEKLY_CRON, baselines }), [
+  assert.deepEqual(lanesOf({ event: "schedule", schedule: MONTHLY_CRON, baselines }), [
     "security-review",
   ]);
   assert.deepEqual(lanesOf({ event: "schedule", schedule: "23 6 * * *" }), []);
@@ -119,12 +119,12 @@ test("a baseline that breaks the schema, is no live run of its lane or used a tr
   assert.throws(() => load(baselineFor("code-review", { trialOverrides })), /trial review/u);
 });
 
-test("the workflow offers every lane, uses the weekly cron and listens to the code that starts a reviewer", () => {
+test("the workflow offers every lane, uses the monthly cron and listens to the code that starts a reviewer", () => {
   const { on, jobs } = workflowYaml.parseWorkflow(
     fs.readFileSync(path.join(ROOT, ".github/workflows/maintenance-run-review-evals.yml"), "utf8"),
   );
   assert.deepEqual(on.workflow_dispatch.inputs["live-lanes"].options, ["none", "all", ...LANES]);
-  assert.ok(on.schedule.some(({ cron }) => cron === WEEKLY_CRON));
+  assert.ok(on.schedule.some(({ cron }) => cron === MONTHLY_CRON));
   for (const file of [
     ".github/actions/run-automation-core/commands/adapters.ts",
     ".github/actions/run-automation-core/levels.json",

@@ -3,7 +3,7 @@ name: Maintenance Run Review Evals
 on:
   schedule:
     - cron: '23 6 * * *'
-    - cron: '41 7 * * 1'
+    - cron: '41 7 1 * *'
   pull_request:
     paths:
       - 'evals/pr-review/**'
