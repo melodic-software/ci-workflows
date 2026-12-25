@@ -205,6 +205,11 @@ jobs:
           - name: Test selector and generated workflow contracts
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: npm run test:scripts
+          - name: Test standards engine delegation against real standards
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            env:
+              REAL_STANDARDS_ROOT: ${{ steps.comment-policy-standards.outputs.path }}
+            run: node --test .github/scripts/load-standards-engine.test.cjs
           - name: Test composite actions
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             env:

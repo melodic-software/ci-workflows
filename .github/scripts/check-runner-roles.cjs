@@ -431,7 +431,7 @@ function annotation({ file, line, message }) {
   return `::error ${location}::${escapeData(message)}`;
 }
 
-function main(env = process.env, log = (line) => process.stdout.write(`${line}\n`)) {
+function main(env = process.env, log = (line) => process.stdout.write(`${line}\n`), argv = []) {
   const delegated = loadStandardsEngine(env, RUNNER_ROLES_ENGINE_REL_PATH);
   if (delegated !== null) {
     const delegatedEnv = {
@@ -439,7 +439,7 @@ function main(env = process.env, log = (line) => process.stdout.write(`${line}\n
       ...(delegated.fromAmbient ? { INPUT_STANDARDS_ROOT: delegated.standardsRoot } : {}),
       ...(env.INPUT_VARIABLES === undefined ? { INPUT_VARIABLES: "" } : {}),
     };
-    return delegated.engine.main([], delegatedEnv, log);
+    return delegated.engine.main(argv, delegatedEnv, log);
   }
   let result;
   try {
@@ -461,7 +461,9 @@ function main(env = process.env, log = (line) => process.stdout.write(`${line}\n
   return findings.length > 0 ? 1 : 0;
 }
 
-if (require.main === module) process.exitCode = main();
+if (require.main === module) {
+  process.exitCode = main(process.env, undefined, process.argv.slice(2));
+}
 
 module.exports = Object.freeze({
   ROLES,

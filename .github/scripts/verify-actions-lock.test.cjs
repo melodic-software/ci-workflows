@@ -648,21 +648,26 @@ test("run-checks.yml runs the verify-actions-lock action when the workflow audit
     "verify-actions-lock entrypoint index.cjs must exist",
   );
 
-  const runChecks = parseWorkflow(
-    fs.readFileSync(path.join(REPO_ROOT, ".github", "workflows", "run-checks.yml"), "utf8"),
-  );
-  const inlineVerify = runChecks.jobs["run-checks"].steps.find(
-    (step) => step?.uses === "$/.github/actions/verify-actions-lock",
-  );
-  assert.ok(
-    inlineVerify,
-    "run-checks.yml must invoke $/.github/actions/verify-actions-lock under run-zizmor",
-  );
-  assert.match(String(inlineVerify.if ?? ""), /steps\.opts\.outputs\.zizmor == 'true'/u);
-  assert.deepEqual(inlineVerify.with, {
-    "require-lockfile": `\${{ steps.opts.outputs.zizmor-require-lockfile }}`,
-    "standards-root": `\${{ steps.standards.outputs.path }}`,
-  });
+  for (const [workflowFile, jobId] of [
+    ["run-checks.yml", "run-checks"],
+    ["_run-checks-single.yml", "run-checks-single"],
+  ]) {
+    const doc = parseWorkflow(
+      fs.readFileSync(path.join(REPO_ROOT, ".github", "workflows", workflowFile), "utf8"),
+    );
+    const inlineVerify = doc.jobs[jobId].steps.find(
+      (step) => step?.uses === "$/.github/actions/verify-actions-lock",
+    );
+    assert.ok(
+      inlineVerify,
+      `${workflowFile} must invoke $/.github/actions/verify-actions-lock under run-zizmor`,
+    );
+    assert.match(String(inlineVerify.if ?? ""), /steps\.opts\.outputs\.zizmor == 'true'/u);
+    assert.deepEqual(inlineVerify.with, {
+      "require-lockfile": `\${{ steps.opts.outputs.zizmor-require-lockfile }}`,
+      "standards-root": `\${{ steps.standards.outputs.path }}`,
+    });
+  }
 });
 
 test("node24 entrypoint honors INPUT_* env vars without PATH node dependency", () => {
