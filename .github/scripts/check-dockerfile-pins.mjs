@@ -78,6 +78,10 @@ function validateRunMounts(rest, state) {
     if (!token.startsWith("--")) break;
     const mountMatch = /^--mount=(.+)$/iu.exec(token);
     if (!mountMatch) continue;
+    if (/["']/u.test(mountMatch[1])) {
+      state.errors.push(`${state.label}: quoted RUN --mount options are not permitted`);
+      continue;
+    }
     for (const part of mountMatch[1].split(",")) {
       const fromMatch = /^from=(.+)$/iu.exec(part.trim());
       if (fromMatch && !isAllowedStageOrDigest(fromMatch[1], state)) {
@@ -92,6 +96,10 @@ function validateRunMounts(rest, state) {
 function checkInstruction(line, state) {
   if (/^onbuild\s+/iu.test(line)) {
     state.errors.push(`${state.label}: ONBUILD instructions are not permitted`);
+    return;
+  }
+  if (/^(?:run|copy|add)\s+.*<<-?\s*['"]?[A-Za-z_]/iu.test(line)) {
+    state.errors.push(`${state.label}: heredoc instructions are not permitted`);
     return;
   }
   const fromMatch = /^from\s+(.+)$/iu.exec(line);

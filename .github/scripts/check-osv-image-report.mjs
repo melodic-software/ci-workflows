@@ -97,14 +97,21 @@ function classifyVulnSeverity(vuln) {
 
 function classifyGroupSeverity(maxSeverity, fixableVulns) {
   const direct = classifyScalar(maxSeverity);
-  if (direct !== null) return direct;
+  if (direct === "blocking") return "blocking";
   let allNonBlocking = fixableVulns.length > 0;
   for (const vuln of fixableVulns) {
     const verdict = classifyVulnSeverity(vuln);
     if (verdict === "blocking") return "blocking";
     if (verdict !== "non-blocking") allNonBlocking = false;
   }
+  if (direct === "non-blocking") return "non-blocking";
   return allNonBlocking ? "non-blocking" : "unknown";
+}
+
+function describeFinding(vuln, scannedPkg, maxSeverity) {
+  const pkg = `${scannedPkg?.name ?? "unknown"}@${scannedPkg?.version ?? "?"}`;
+  const eco = scannedPkg?.ecosystem ?? "unknown";
+  return `${vuln.id} (${pkg}, ${eco}, max_severity=${JSON.stringify(maxSeverity ?? "")})`;
 }
 
 function recordGroupFindings(group, ctx) {
@@ -115,7 +122,10 @@ function recordGroupFindings(group, ctx) {
     .filter((v) => v && isFixableForPackage(v, ctx.scannedPkg));
   if (fixable.length === 0) return;
   if (classifyGroupSeverity(group?.max_severity, fixable) !== "non-blocking") {
-    ctx.blockingIds.add(fixable[0].id);
+    ctx.blocking.set(
+      fixable[0].id,
+      describeFinding(fixable[0], ctx.scannedPkg, group?.max_severity),
+    );
   }
 }
 
@@ -124,18 +134,18 @@ function recordUngroupedFindings(vulns, ctx) {
     if (!vuln?.id || ctx.coveredIds.has(vuln.id)) continue;
     if (!isFixableForPackage(vuln, ctx.scannedPkg)) continue;
     if (classifyGroupSeverity("", [vuln]) !== "non-blocking") {
-      ctx.blockingIds.add(vuln.id);
+      ctx.blocking.set(vuln.id, describeFinding(vuln, ctx.scannedPkg, ""));
     }
   }
 }
 
-function processPackageEntry(pkgEntry, blockingIds) {
+function processPackageEntry(pkgEntry, blocking) {
   const vulns = Array.isArray(pkgEntry?.vulnerabilities) ? pkgEntry.vulnerabilities : [];
   const ctx = {
     scannedPkg: pkgEntry?.package ?? {},
     vulnById: new Map(vulns.map((v) => [v?.id, v])),
     coveredIds: new Set(),
-    blockingIds,
+    blocking,
   };
   for (const group of pkgEntry?.groups ?? []) {
     recordGroupFindings(group, ctx);
@@ -143,14 +153,14 @@ function processPackageEntry(pkgEntry, blockingIds) {
   recordUngroupedFindings(vulns, ctx);
 }
 
-export function collectBlockingFixableIds(report) {
-  const blockingIds = new Set();
+export function collectBlockingFixableDetails(report) {
+  const blocking = new Map();
   for (const result of report?.results ?? []) {
     for (const pkgEntry of result?.packages ?? []) {
-      processPackageEntry(pkgEntry, blockingIds);
+      processPackageEntry(pkgEntry, blocking);
     }
   }
-  return [...blockingIds].sort((a, b) => a.localeCompare(b));
+  return [...blocking.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, detail]) => detail);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -159,6 +169,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     throw new Error("Usage: check-osv-image-report.mjs <osv-report.json>");
   }
   const report = JSON.parse(fs.readFileSync(reportPath, "utf8"));
-  const blocking = collectBlockingFixableIds(report);
-  process.stdout.write(`${blocking.length}\n`);
+  const details = collectBlockingFixableDetails(report);
+  for (const line of details.slice(0, 20)) {
+    process.stderr.write(`blocking-osv: ${line}\n`);
+  }
+  process.stdout.write(`${details.length}\n`);
 }

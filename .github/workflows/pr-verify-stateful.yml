@@ -117,7 +117,7 @@ jobs:
         with:
           kind: pr
           target: ${{ github.event.pull_request.number }}
-          name: stateful-verification-evidence
+          name: stateful-verification-evidence${{ inputs.artifact-suffix != '' && format('-{0}', inputs.artifact-suffix) || '' }}
           body-file: ${{ runner.temp }}/pr-artifact-summary.md
           commit: ${{ github.event.pull_request.head.sha }}
           repository: ${{ github.repository }}

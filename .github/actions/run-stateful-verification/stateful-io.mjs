@@ -52,19 +52,17 @@ function writeManifest(dir, mode, outcome, durationRaw, manifestOut) {
 function writeSummary(manifestPath, summaryOut) {
   const parsed = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
   if (!ALLOWED_MODES.has(parsed?.mode)) {
-    throw new Error(`Invalid stateful verification mode in manifest: ${String(parsed?.mode)}`);
+    throw new Error("Invalid stateful verification mode in manifest");
   }
   if (!ALLOWED_OUTCOMES.has(parsed?.outcome)) {
-    throw new Error(
-      `Invalid stateful verification outcome in manifest: ${String(parsed?.outcome)}`,
-    );
+    throw new Error("Invalid stateful verification outcome in manifest");
   }
   if (
     typeof parsed?.durationMs !== "number" ||
     !Number.isFinite(parsed.durationMs) ||
     parsed.durationMs < 0
   ) {
-    throw new Error(`Invalid durationMs in manifest: ${String(parsed?.durationMs)}`);
+    throw new Error("Invalid durationMs in manifest");
   }
   const fileCount = Array.isArray(parsed?.files) ? parsed.files.length : 0;
   const lines = [

@@ -130,6 +130,12 @@ test("check-dockerfile-pins.mjs validates every FROM and external COPY --from ac
 
   const onbuildInst = `FROM ubuntu:24.04@sha256:${SAMPLE_DIGEST}\nONBUILD COPY . /app\n`;
   assert.equal(runDockerfilePins(onbuildInst).ok, false);
+
+  const heredocInst = `FROM ubuntu:24.04@sha256:${SAMPLE_DIGEST}\nRUN <<EOF\nFROM scratch AS fake\nEOF\n`;
+  assert.equal(runDockerfilePins(heredocInst).ok, false);
+
+  const quotedMount = `FROM ubuntu:24.04@sha256:${SAMPLE_DIGEST}\nRUN --mount=type=bind,"from=alpine:latest",source=/a,target=/b true\n`;
+  assert.equal(runDockerfilePins(quotedMount).ok, false);
 });
 
 test("check-osv-image-report.mjs blocks fixable OS advisories via groups.max_severity, distro words, or unknown severity and ignores non-matching releases", () => {
@@ -228,6 +234,32 @@ test("check-osv-image-report.mjs blocks fixable OS advisories via groups.max_sev
     ],
   };
   assert.equal(runOsvCheck(unknownSeverityFailClosed), 1);
+
+  const numericLowDistroHigh = {
+    results: [
+      {
+        packages: [
+          {
+            package: { name: "curl", ecosystem: "Ubuntu:24.04" },
+            vulnerabilities: [
+              {
+                id: "UBUNTU-CVE-2026-0099",
+                severity: [{ type: "Ubuntu", score: "high" }],
+                affected: [
+                  {
+                    package: { name: "curl", ecosystem: "Ubuntu:24.04:LTS" },
+                    ranges: [{ events: [{ introduced: "0" }, { fixed: "8.5.0-2ubuntu10.9" }] }],
+                  },
+                ],
+              },
+            ],
+            groups: [{ ids: ["UBUNTU-CVE-2026-0099"], max_severity: "5.3" }],
+          },
+        ],
+      },
+    ],
+  };
+  assert.equal(runOsvCheck(numericLowDistroHigh), 1);
 
   const nonBlockingAndWrongRelease = {
     results: [

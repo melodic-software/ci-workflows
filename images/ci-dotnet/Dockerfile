@@ -16,6 +16,8 @@ RUN apt-get update \
       curl \
       git \
       jq \
+    && (getent group 1001 >/dev/null || groupadd -g 1001 runner) \
+    && (id -u 1001 >/dev/null 2>&1 || useradd -m -u 1001 -g 1001 -s /bin/bash runner) \
     && rm -rf /var/lib/apt/lists/*
 
-USER 1654:1654
+USER 1001:1001
