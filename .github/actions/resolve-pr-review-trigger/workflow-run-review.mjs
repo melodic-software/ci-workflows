@@ -129,6 +129,28 @@ function isCandidateReviewRun({ run, headSha, runId, allowFailedVerdict }) {
   return allowFailedVerdict && run.conclusion === "failure";
 }
 
+function isReviewJob(job) {
+  return String(job?.name ?? "").startsWith(REVIEW_JOB_PREFIX);
+}
+
+function isDownstreamReviewJob(job) {
+  const name = String(job?.name ?? "");
+  return name.startsWith(REVIEW_JOB_PREFIX) && !TRIGGER_ONLY_JOB.test(name);
+}
+
+function inProgressRunConfirmsReview(jobs) {
+  const contextCompleted = jobs.some(
+    (job) => TRIGGER_ONLY_JOB.test(String(job?.name ?? "")) && job?.conclusion === "success",
+  );
+  const downstreamSkipped = jobs.some(
+    (job) => isDownstreamReviewJob(job) && job?.conclusion === "skipped",
+  );
+  if (contextCompleted && downstreamSkipped) {
+    return jobs.some((job) => isDownstreamReviewJob(job) && job?.conclusion !== "skipped");
+  }
+  return jobs.some((job) => isReviewJob(job) && job?.conclusion !== "skipped");
+}
+
 async function runConfirmsReview({ request, repository, run, allowFailedVerdict }) {
   const response = await request(
     `/repos/${repository}/actions/runs/${run.id}/jobs?filter=all&per_page=100`,
@@ -136,14 +158,7 @@ async function runConfirmsReview({ request, repository, run, allowFailedVerdict 
   const { jobs } = await response.json();
   if (!Array.isArray(jobs)) return false;
   if (run.status !== "completed") {
-    return jobs.some((job) => {
-      const name = String(job?.name ?? "");
-      return (
-        name.startsWith(REVIEW_JOB_PREFIX) &&
-        !TRIGGER_ONLY_JOB.test(name) &&
-        job?.conclusion !== "skipped"
-      );
-    });
+    return inProgressRunConfirmsReview(jobs);
   }
   return jobs.some(
     (job) =>

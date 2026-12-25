@@ -213,6 +213,41 @@ test("stage-workflow-payload stages pr-plan-stages DAG payloads cleanly", async 
   ]);
 });
 
+test("pr-plan-stages computes policySelfEdit from RUNNER_TEMP/pr-raw.tsv and fails closed when missing", async () => {
+  const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
+  const tmpDir = makeTemporaryDirectory("plan-stages-self-edit-");
+  const ghOut = path.join(tmpDir, "gh.out");
+  fs.writeFileSync(ghOut, "", "utf8");
+  fs.writeFileSync(
+    path.join(tmpDir, "pr-raw.tsv"),
+    ":100644 100644 aaaa bbbb M\0docs/review/policy.md\0",
+    "utf8",
+  );
+  stageWorkflowPayload("pr-plan-stages", {
+    ...PLAN_ALL_STAGES,
+    DEPENDABOT_TIER: "auto",
+    CLASSIFIER_STAGE_CONFIG: JSON.stringify({ enabled: true, mode: "enforcing" }),
+    RUNNER_TEMP: tmpDir,
+    GITHUB_OUTPUT: ghOut,
+  });
+  const out = fs.readFileSync(ghOut, "utf8");
+  assert.match(out, /^run-semantic-classifier=true$/mu);
+  const classifier = JSON.parse(/^semantic-classifier-json=(.*)$/mu.exec(out)[1]);
+  assert.equal(classifier.policySelfEdit, true);
+  assert.equal(classifier.run, true);
+
+  const missingDir = makeTemporaryDirectory("plan-stages-missing-raw-");
+  assert.throws(
+    () =>
+      stageWorkflowPayload("pr-plan-stages", {
+        ...PLAN_ALL_STAGES,
+        RUNNER_TEMP: missingDir,
+        GITHUB_OUTPUT: path.join(missingDir, "gh.out"),
+      }),
+    /Missing PR raw diff file/u,
+  );
+});
+
 test("pr-plan-stages turns spec-verify off for every Dependabot review tier and leaves it on otherwise", async () => {
   const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
   const tmpDir = makeTemporaryDirectory("plan-stages-tier-");

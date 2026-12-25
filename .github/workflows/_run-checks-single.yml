@@ -365,7 +365,7 @@ jobs:
             uses: $/.github/actions/dotnet-format
       - name: Run static-analysis ratchets
         id: static_analysis
-        if: ${{ !cancelled() }}
+        if: ${{ success() }}
         continue-on-error: true
         timeout-minutes: 10
         uses: $/.github/actions/check-static-analysis
@@ -376,7 +376,7 @@ jobs:
           options-json: ${{ steps.opts.outputs.repo-code-static-analysis-options-json }}
       - name: Stage check outcomes payload
         id: stage-outcome
-        if: ${{ !cancelled() }}
+        if: ${{ success() }}
         uses: $/.github/actions/collect-checks-outcome
         with:
           steps: ${{ toJSON(steps) }}
@@ -402,7 +402,7 @@ jobs:
           OUTCOME_PAYLOAD: ${{ runner.temp }}/automation-repo-code-checks-outcome.json
       - name: Evaluate check outcomes and write summary
         id: outcome
-        if: ${{ !cancelled() }}
+        if: ${{ success() }}
         uses: $/.github/actions/assess-checks-outcome
         with:
           payload-file: ${{ runner.temp }}/automation-repo-code-checks-outcome.json

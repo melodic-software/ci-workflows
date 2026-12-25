@@ -11,9 +11,12 @@ on:
         description: >-
           Check job layout (`auto`, `single`, or `split`). `auto` runs one
           read-only `cache-mode: read` job on `pull_request`/`merge_group` when
-          `runner-role` is `LIGHT`, and two parallel jobs otherwise (including
-          `schedule`/`push` runs that warm the shared tool cache). Pass `split`
-          for slower repositories that approach the 15-minute `LIGHT` limit.
+          `runner-role` is `LIGHT` (enforcing core checks before repository-code
+          checks, stopping early on core failure), and two parallel jobs
+          otherwise (including `schedule`/`push` runs that warm the shared tool
+          cache). Pass `split` for slower repositories that approach the
+          15-minute `LIGHT` limit or need core and repository-code failures
+          reported in one pass.
         type: string
         default: auto
       filters:

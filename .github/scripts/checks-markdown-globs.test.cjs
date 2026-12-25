@@ -566,6 +566,39 @@ test("run-checks compares with the base branch after the read-only checks, then 
   ]);
 });
 
+test("run-checks-single keeps exact step parity with split run-checks and run-repo-code-checks", () => {
+  const indexCheckSteps = (name) =>
+    new Map(
+      flatten(job(name).steps)
+        .filter((step) => step["continue-on-error"] && step.id !== "emit-telemetry")
+        .map((step) => [step.id, step]),
+    );
+  const coreSplit = indexCheckSteps("run-checks");
+  const repoSplit = indexCheckSteps("run-repo-code-checks");
+  const single = indexCheckSteps("run-checks-single");
+  const expectedIds = [...coreSplit.keys(), ...repoSplit.keys()].sort((a, b) => a.localeCompare(b));
+  assert.deepEqual(
+    [...single.keys()].sort((a, b) => a.localeCompare(b)),
+    expectedIds,
+  );
+
+  for (const [id, expectedStep] of coreSplit) {
+    assert.deepEqual(single.get(id), expectedStep, `core step parity: ${id}`);
+  }
+  for (const [id, expectedStep] of repoSplit) {
+    const expected =
+      id === "static_analysis" ? { ...expectedStep, if: `\${{ success() }}` } : expectedStep;
+    assert.deepEqual(single.get(id), expected, `repo-code step parity: ${id}`);
+  }
+  for (const stageId of ["stage-outcome", "outcome"]) {
+    assert.equal(
+      stepById(job("run-checks-single").steps, stageId).if,
+      `\${{ success() }}`,
+      `run-checks-single:${stageId} skips cleanly when core enforcement stops early`,
+    );
+  }
+});
+
 test("the shell files that shellGlobs adds are format-checked too", () => {
   const shfmt = stepById(job("run-repo-code-checks").steps, "shfmt");
   assert.deepEqual(shfmt.with, {

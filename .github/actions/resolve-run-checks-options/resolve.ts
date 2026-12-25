@@ -672,7 +672,6 @@ function deriveJobOutputs(
     "shellcheck-options-json": JSON.stringify(shellcheckPayload),
     "typos-options-json": JSON.stringify(typosOptions(settings)),
     "editorconfig-exclude": listEntries(settings["editorconfig-exclude"] ?? "").join("|"),
-    "run-repo-code-inline": String(runRepoCodeInline),
     "needs-standards": readsStandards(
       runRepoCodeInline
         ? STANDARDS_READING_CHECKS

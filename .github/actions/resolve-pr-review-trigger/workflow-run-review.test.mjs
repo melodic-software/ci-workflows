@@ -519,6 +519,20 @@ test("deduplicates clean-pass and in-progress review runs without any verdict co
     reason: "already-reviewed",
   });
 
+  const inProgressContextRunning = await resolve({
+    runs: [makeReviewRun({ status: "in_progress", conclusion: null })],
+    jobs: [
+      {
+        name: "Review Pull Request / Resolve PR Context / Resolve",
+        conclusion: null,
+      },
+    ],
+  });
+  assert.deepEqual(inProgressContextRunning.decision, {
+    proceed: false,
+    reason: "already-reviewed",
+  });
+
   const inProgressContextOnly = await resolve({
     runs: [makeReviewRun({ status: "in_progress", conclusion: null })],
     jobs: [

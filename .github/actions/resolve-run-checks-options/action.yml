@@ -25,7 +25,7 @@ inputs:
     required: false
     default: 'false'
   execution-mode:
-    description: Resolved check execution layout (`single` runs repository-code checks inline after cache save; `split` runs them in a separate job).
+    description: "Resolved check execution layout (`single` runs repository-code checks inline in a read-only `cache-mode: read` job after core outcomes are enforced; `split` runs them in a separate job)."
     required: false
     default: split
   base-ref:
@@ -51,9 +51,6 @@ outputs:
   shellcheck-options-json:
     description: Compact JSON options object forwarded to `shellcheck`.
     value: ${{ steps.resolve.outputs.shellcheck-options-json }}
-  run-repo-code-inline:
-    description: '`true` when `execution-mode` is `single`, so `run-checks` executes repository-code checks after saving the shared tool cache.'
-    value: ${{ steps.resolve.outputs.run-repo-code-inline }}
   needs-standards:
     description: '`true` when at least one enabled check in the `run-checks` job reads standards configuration.'
     value: ${{ steps.resolve.outputs.needs-standards }}

@@ -275,8 +275,16 @@ function parseLineChangedFiles(rawText, includeRenameSource) {
   return changedFiles;
 }
 
-function parseRawChangedFiles(rawFile, { includeRenameSource = false } = {}) {
-  if (!rawFile || !fs.existsSync(rawFile)) return [];
+function parseRawChangedFiles(rawFile, { includeRenameSource = false, requireFile = false } = {}) {
+  if (!rawFile) return [];
+  if (!fs.existsSync(rawFile)) {
+    if (requireFile) {
+      throw new Error(
+        `Missing PR raw diff file at ${rawFile}; cannot evaluate review policy self-edit fail-closed.`,
+      );
+    }
+    return [];
+  }
   const rawText = fs.readFileSync(rawFile, "utf8");
   return rawText.includes("\0")
     ? parseNulChangedFiles(rawText, includeRenameSource)
@@ -426,8 +434,10 @@ function stageClassifierContextFile(env, plan, breakGlass) {
 }
 
 function handleOwnerThreatModel(env) {
-  const changedFiles = parseRawChangedFiles(env.RAW_FILE, {
+  const rawFile = tempPath(env, "RAW_FILE", "pr-raw.tsv");
+  const changedFiles = parseRawChangedFiles(rawFile, {
     includeRenameSource: true,
+    requireFile: Boolean(rawFile),
   });
   const bundle = readDefaultBranchPolicyBundle(env, changedFiles);
   const content = bundle?.threatModelBuffer ?? OWNER_THREAT_MODEL_FALLBACK;
@@ -456,7 +466,7 @@ function handleOwnerThreatModel(env) {
 
 function handleDependabotTierPayload(env) {
   const data = readJson(env.DEPENDABOT_FILE);
-  data.rawFile = env.RAW_FILE;
+  data.rawFile = tempPath(env, "RAW_FILE", "pr-raw.tsv");
   const pf = env.STANDARDS_DIR
     ? path.join(env.STANDARDS_DIR, "components", "dependabot-policy", "policy.json")
     : "";
@@ -472,9 +482,10 @@ function handleDependabotTierPayload(env) {
   return "";
 }
 
-function buildSemanticClassifierPlan(env, workflowModifiedSkip, isAutoTier) {
-  const changedFiles = parseRawChangedFiles(env.RAW_FILE, {
+function buildSemanticClassifierPlan(env, rawFile, workflowModifiedSkip, isAutoTier) {
+  const changedFiles = parseRawChangedFiles(rawFile, {
     includeRenameSource: true,
+    requireFile: Boolean(rawFile),
   });
   const policyPlan = buildPolicyDiscoveryPlan({ changedFiles });
   const cfg = env.CLASSIFIER_STAGE_CONFIG ? JSON.parse(env.CLASSIFIER_STAGE_CONFIG) : {};
@@ -557,7 +568,7 @@ function handlePrPlanStages(env) {
     JSON.stringify({ enabledStages }),
     "utf8",
   );
-  const classifier = buildSemanticClassifierPlan(env, workflowModifiedSkip, isAutoTier);
+  const classifier = buildSemanticClassifierPlan(env, rawFile, workflowModifiedSkip, isAutoTier);
   return [
     `run-code-review=${String(flags.runCode)}`,
     `run-security-review=${String(flags.runSec)}`,

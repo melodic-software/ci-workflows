@@ -226,11 +226,11 @@ test("run-checks.yml downloads standards before every check that reads it", asyn
         STANDARDS_READING_CHECKS.includes(optionName),
         `${name} (${optionName}) must be tracked by STANDARDS_READING_CHECKS`,
       );
-      if (job === "run-repo-code-checks") {
+      if (job !== "run-checks-single") {
         assert.equal(
           REPO_CODE_STANDARDS_READERS.has(optionName),
-          true,
-          `${name} (${optionName}) must be pre-warmed by run-repo-code-checks gate`,
+          job === "run-repo-code-checks",
+          `${name} (${optionName}) must match ${job}'s standards pre-warm gate`,
         );
       }
     }
@@ -330,7 +330,6 @@ test("run-checks.yml pre-warms standards in each job exactly when a check of tha
       optionsJson: JSON.stringify({ ...allOff, [name]: true }),
       executionMode: "single",
     });
-    assert.equal(out["run-repo-code-inline"], "true", name);
     assert.equal(out["needs-standards"], "true", `${name} in single mode`);
   }
   assert.throws(
