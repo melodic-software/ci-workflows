@@ -293,6 +293,10 @@ export function renderMarkdown(summary) {
     "",
     ...comparisonLines(summary),
     "",
+    ...(summary.trialOverrides ?? []).map(
+      ({ repo, sha256 }) =>
+        `- **Trial override**: \`overrides/${repo}/${summary.lane}.md\` replaced the repository's own file (SHA-256 \`${sha256}\`)`,
+    ),
     `- Runs: ${runs.scored} of ${runs.planned} scored; errors: ${listCounts(runs.errors)}; not run: ${listCounts(runs.notRun)}`,
     `- Failures of the model, scored as misses: ${listCounts(runs.modelFailures)}`,
     `- Runs with a coverage miss: ${runs.coverageMiss}; with a refused read outside the checkout: ${runs.blockedOutsideReads}`,

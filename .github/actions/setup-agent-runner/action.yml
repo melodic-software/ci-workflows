@@ -12,6 +12,18 @@ inputs:
     description: Pass `true` to reuse preinstalled pinned Node on self-hosted runners.
     required: false
     default: "true"
+  install-pwsh:
+    description: Stage PowerShell (`pwsh`) on Linux runners before sudo is removed.
+    required: false
+    default: "false"
+  install-playwright:
+    description: Stage Playwright Chromium OS libraries and browser binary on Linux runners before sudo is removed.
+    required: false
+    default: "false"
+  options-json:
+    description: Optional resolved options JSON carrying `install-pwsh` and `install-playwright` flags.
+    required: false
+    default: "{}"
 
 runs:
   using: composite
@@ -30,3 +42,12 @@ runs:
       uses: $/.github/actions/setup-pinned-node
       with:
         allow-preinstalled: ${{ inputs.allow-preinstalled }}
+
+    - name: Stage privileged host runtimes
+      if: ${{ runner.os == 'Linux' }}
+      shell: bash
+      env:
+        INSTALL_PWSH: ${{ inputs.install-pwsh }}
+        INSTALL_PLAYWRIGHT: ${{ inputs.install-playwright }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
+      run: bash "$GITHUB_ACTION_PATH/stage-runtimes.sh"

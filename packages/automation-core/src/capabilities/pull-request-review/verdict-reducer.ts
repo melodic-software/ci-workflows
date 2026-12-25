@@ -2,6 +2,7 @@ import { CODEX_FALLBACK_PROVENANCE, codexReviewFoundNothing } from "./codex-fall
 import { type ResolvedReviewStage, resolveStageWithCodexFallback } from "./degradation.ts";
 import { summarizeFindings } from "./finding-summary.ts";
 import { selectReducedJudgeProvenance } from "./judge-provenance.ts";
+import { evaluateMergeRiskHold } from "./merge-risk-hold.ts";
 import {
   normalizeReviewedPath,
   reducePartitionLane,
@@ -220,6 +221,7 @@ export function reducePrPipelineVerdicts({
   specResult = "skipped",
   specArtifactData = null,
   dependabotTier = "not-dependabot",
+  dependabotCommitsVerified = false,
   codexFallback,
   isSameRepo = false,
   degradation,
@@ -227,6 +229,8 @@ export function reducePrPipelineVerdicts({
   codeCarriedForward,
   securityCarriedForward,
   semanticClassifierOutcome,
+  mergeRiskEscalated = false,
+  mergeRiskEscalationReasons = [],
 }: ReducePrPipelineVerdictsParams): ReducedPipelineVerdicts {
   const failureReasons: string[] = [];
   const holdReasons: string[] = [];
@@ -296,6 +300,35 @@ export function reducePrPipelineVerdicts({
   ) {
     verifyHold = true;
   }
+  const findingsCount = (
+    lane: "code-review" | "security-review",
+    provenance: string,
+    findings: readonly ReviewFindingRecord[],
+  ) =>
+    provenance === CODEX_FALLBACK_PROVENANCE && !codexReviewFoundNothing(lane, codexFallback)
+      ? null
+      : findings.length;
+  const codeFindingsCount = findingsCount("code-review", codeProvenance, codeFindings);
+  const securityFindingsCount =
+    securityVerdict === "hold"
+      ? null
+      : findingsCount("security-review", securityProvenance, securityFindings);
+  const mergeRiskHold = evaluateMergeRiskHold({
+    dependabotTier,
+    dependabotCommitsVerified,
+    isDependabotAutoSkip,
+    ctxResult,
+    codeVerdict,
+    securityVerdict,
+    codeFindingsCount,
+    securityFindingsCount,
+    mergeRiskEscalated,
+    mergeRiskEscalationReasons,
+    holdReasons,
+  });
+  if (mergeRiskHold) {
+    verifyHold = true;
+  }
 
   const hasFail =
     ctxResult !== "success" ||
@@ -309,14 +342,6 @@ export function reducePrPipelineVerdicts({
     securityVerdict === "escalate" ||
     securityVerdict === "hold";
   const pipelineOutcome = hasFail ? "fail" : hasHold ? "hold" : "pass";
-  const findingsCount = (
-    lane: "code-review" | "security-review",
-    provenance: string,
-    findings: readonly ReviewFindingRecord[],
-  ) =>
-    provenance === CODEX_FALLBACK_PROVENANCE && !codexReviewFoundNothing(lane, codexFallback)
-      ? null
-      : findings.length;
 
   const judgeProvenance = selectReducedJudgeProvenance({
     codeVerdict,
@@ -337,17 +362,15 @@ export function reducePrPipelineVerdicts({
     specStatus,
     specProvenance,
     verifyHold,
+    mergeRiskHold,
     pipelineOutcome,
     shouldSetFailed: pipelineOutcome !== "pass",
     failureReasons: Object.freeze(failureReasons),
     holdReasons: Object.freeze(holdReasons),
     degradedReasons: Object.freeze(degradedReasons),
     advisoryReasons: Object.freeze(advisoryReasons),
-    codeFindingsCount: findingsCount("code-review", codeProvenance, codeFindings),
-    securityFindingsCount:
-      securityVerdict === "hold"
-        ? null
-        : findingsCount("security-review", securityProvenance, securityFindings),
+    codeFindingsCount,
+    securityFindingsCount,
     findingsSummary: summarizeFindings(securityFindings, codeFindings),
     partitionsEvaluated: partitions.length,
     ...(semanticClassifierOutcome === undefined ? {} : { semanticClassifierOutcome }),

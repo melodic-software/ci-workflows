@@ -22,6 +22,7 @@ const MAX_README_BYTES = 5120;
 const BUILTIN_SET = new Set(builtinModules.map((name) => name.replace(/^node:/u, "")));
 
 const EXPECTED_CAPABILITIES = [
+  "ad-hoc",
   "architecture-scanning",
   "code-simplification",
   "code-tidying",

@@ -27,12 +27,17 @@ const command = (file, args, options = {}) =>
     ...options,
   });
 
-function reading(what, action) {
+function reading(what, action, { redactErrors = false } = {}) {
   for (let attempt = 1; ; attempt += 1) {
     try {
       return action();
     } catch (error) {
       if (attempt < 3) continue;
+      if (redactErrors) {
+        throw new CallerReadError(
+          "caller check could not read a private caller source, so this change is not proven safe for private callers; rerun this job",
+        );
+      }
       throw new CallerReadError(
         `caller check could not read ${what}, so this change is not proven safe for the callers; rerun this job, and if it fails again repair that source: ${oneLine(error.stderr || error.message)}`,
       );
@@ -59,18 +64,18 @@ function parse(input) {
   }
 }
 
-function parseBlob(sha, label) {
+function parseBlob(sha, label, options = {}) {
   if (!documents.has(sha)) {
     documents.set(
       sha,
-      reading(label, () => parse(blobs.get(sha))),
+      reading(label, () => parse(blobs.get(sha)), options),
     );
   }
   return documents.get(sha);
 }
 
 function readTree(source) {
-  const { directory, revision, repository, mentions = "" } = source;
+  const { directory, revision, repository, mentions = "", redactErrors = false } = source;
   const pattern = source.pattern ?? DEFINITIONS;
   const files = new Map();
   const listing = command("git", ["-C", directory, "ls-tree", "-rz", revision]);
@@ -79,7 +84,7 @@ function readTree(source) {
     const [, type, sha] = meta.split(" ");
     if (type !== "blob" || !pattern.test(path)) continue;
     if (!readBlob(directory, sha).includes(mentions)) continue;
-    files.set(path, parseBlob(sha, `${repository} ${path}`));
+    files.set(path, parseBlob(sha, `${repository} ${path}`, { redactErrors }));
   }
   return files;
 }
@@ -275,29 +280,88 @@ class Surface {
   }
 }
 
-function newBreaks({ before, after, callers, repository }) {
+function collectPublicSymbols(files) {
+  const symbols = new Set();
+  for (const document of files.values()) {
+    const surface = document?.on?.workflow_call;
+    for (const block of [
+      document?.inputs,
+      document?.outputs,
+      surface?.inputs,
+      surface?.outputs,
+      surface?.secrets,
+    ]) {
+      for (const name of Object.keys(block ?? {})) {
+        symbols.add(name.toLowerCase());
+      }
+    }
+  }
+  return symbols;
+}
+
+function redactProblem(problem, publicSymbols = new Set()) {
+  const base = problem
+    .replace(
+      /^required check '.*' is no longer reported$/su,
+      "a required check is no longer reported",
+    )
+    .replace(
+      /^.+: a ruleset requires it, but it no longer runs on (.+)$/su,
+      "a required workflow no longer runs on $1",
+    );
+  return base
+    .replace(/it does not accept (input|secret) '([^']+)'/gu, (match, kind, name) =>
+      publicSymbols.has(name.toLowerCase())
+        ? match
+        : `a private caller passes an unsupported ${kind}`,
+    )
+    .replace(/it has no output '([^']+)'/gu, (match, name) =>
+      publicSymbols.has(name.toLowerCase())
+        ? match
+        : "a private caller reads an unsupported output",
+    );
+}
+
+function newBreaksDetailed({ before, after, callers, repository }) {
   const evaluate = (files) =>
     new Surface({ files, before, repository }).problems(
       callers.map((caller) => (caller.own ? { ...caller, files } : caller)),
     );
+  const publicSymbols = new Set([...collectPublicSymbols(before), ...collectPublicSymbols(after)]);
   const old = evaluate(before);
   return [...evaluate(after)].flatMap(([problem, where]) => {
-    const broken = [...where].filter((caller) => !old.get(problem)?.has(caller));
-    return broken.length === 0
-      ? []
-      : [
-          oneLine(
-            `${problem}; this would break ${broken.length} caller(s) on main: ${broken.join(", ")}`,
-          ),
-        ];
+    const brokenCallers = [...where].filter((caller) => !old.get(problem)?.has(caller));
+    if (brokenCallers.length === 0) return [];
+    return [
+      {
+        problem: oneLine(problem),
+        sanitizedProblem: oneLine(redactProblem(problem, publicSymbols)),
+        brokenCallers,
+      },
+    ];
   });
+}
+
+function newBreaks({ before, after, callers, repository, redactCallers = false }) {
+  return newBreaksDetailed({ before, after, callers, repository }).map(
+    ({ problem, sanitizedProblem, brokenCallers }) =>
+      redactCallers
+        ? oneLine(
+            `${sanitizedProblem}; this would break ${brokenCallers.length} private caller(s) on main`,
+          )
+        : oneLine(
+            `${problem}; this would break ${brokenCallers.length} caller(s) on main: ${brokenCallers.join(", ")}`,
+          ),
+  );
 }
 
 const api = (path) => JSON.parse(command("gh", ["api", "--paginate", "--slurp", path])).flat();
 
-function readRules({ full_name: name, default_branch: branch }, sourceId) {
-  const rules = reading(`the rules of ${name}`, () =>
-    api(`repos/${name}/rules/branches/${encodeURIComponent(branch)}`),
+function readRules({ full_name: name, default_branch: branch }, sourceId, options = {}) {
+  const rules = reading(
+    `the rules of ${name}`,
+    () => api(`repos/${name}/rules/branches/${encodeURIComponent(branch)}`),
+    options,
   );
   const events = rules.some(({ type }) => type === "merge_queue")
     ? ["pull_request", "merge_group"]
@@ -320,26 +384,112 @@ function publicRepositories(owner) {
   }).filter((entry) => entry.visibility === "public" && !entry.archived);
 }
 
-function cloneCaller(name, root, folders = [".github"]) {
-  return reading(name, () => {
-    const directory = mkdtempSync(join(root, "caller-"));
-    const git = (...args) =>
-      command("git", ["-c", "credential.helper=", ...args], {
-        env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
-      });
-    git(
-      ...["clone", "--quiet", "--depth=1", "--no-tags", "--sparse"],
-      ...["--filter=blob:none", "--", `https://github.com/${name}.git`],
-      directory,
+function privateRepositories(owner, options = {}) {
+  return reading(
+    `the private repositories of ${owner}`,
+    () => {
+      const active = api(`orgs/${owner}/repos?type=private&per_page=100`).filter(
+        (entry) => entry.visibility === "private" && !entry.archived,
+      );
+      if (active.length === 0) throw new Error("the list is empty");
+      return active;
+    },
+    options,
+  );
+}
+
+function gitAuthEnv(token) {
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
+  if (!token) return env;
+  const existingCount = Number.parseInt(env.GIT_CONFIG_COUNT ?? "0", 10);
+  const count = Number.isInteger(existingCount) && existingCount > 0 ? existingCount : 0;
+  const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
+  env.GIT_CONFIG_COUNT = String(count + 1);
+  env[`GIT_CONFIG_KEY_${count}`] = "http.https://github.com/.extraheader";
+  env[`GIT_CONFIG_VALUE_${count}`] = `AUTHORIZATION: basic ${basic}`;
+  return env;
+}
+
+function cloneCaller(name, root, folders = [".github"], options = {}) {
+  const { token = "", redactErrors = false } = options;
+  return reading(
+    name,
+    () => {
+      const directory = mkdtempSync(join(root, "caller-"));
+      const env = gitAuthEnv(token);
+      const git = (...args) => command("git", ["-c", "credential.helper=", ...args], { env });
+      git(
+        ...["clone", "--quiet", "--depth=1", "--no-tags", "--sparse"],
+        ...["--filter=blob:none", "--", `https://github.com/${name}.git`],
+        directory,
+      );
+      git(
+        "-C",
+        directory,
+        "sparse-checkout",
+        ...(folders.length > 0 ? ["set", ...folders] : ["disable"]),
+      );
+      return directory;
+    },
+    { redactErrors },
+  );
+}
+
+function selectPrivateRepositories({ owner, repositories, redactErrors }) {
+  const discovered = privateRepositories(owner, { redactErrors });
+  if (repositories.length === 0) return discovered;
+  const byName = new Map(discovered.map((entry) => [entry.full_name.toLowerCase(), entry]));
+  return repositories.map((requested) => {
+    const found = byName.get(requested.toLowerCase());
+    if (found) return found;
+    return reading(
+      requested,
+      () => {
+        const entry = JSON.parse(command("gh", ["api", `repos/${requested}`]));
+        if (entry.visibility !== "private" || entry.archived) {
+          throw new Error("not an active private repository");
+        }
+        return entry;
+      },
+      { redactErrors },
     );
-    git(
-      "-C",
-      directory,
-      "sparse-checkout",
-      ...(folders.length > 0 ? ["set", ...folders] : ["disable"]),
-    );
-    return directory;
   });
+}
+
+function readPrivateCallers({ repository, repositories = [], token = "", redactErrors = true }) {
+  const [owner] = repository.split("/");
+  const source = reading(
+    repository,
+    () => JSON.parse(command("gh", ["api", `repos/${repository}`])),
+    { redactErrors },
+  );
+  const listed = selectPrivateRepositories({ owner, repositories, redactErrors });
+  const root = mkdtempSync(join(tmpdir(), "private-callers-"));
+  try {
+    const targets = listed.filter(
+      (entry) => entry.full_name.toLowerCase() !== repository.toLowerCase(),
+    );
+    if (targets.length === 0) {
+      throw new CallerReadError(
+        redactErrors
+          ? "caller check could not read a private caller source, so this change is not proven safe for private callers; rerun this job"
+          : `caller check found no private callers for ${repository}`,
+      );
+    }
+    return targets.map((entry) => ({
+      repository: entry.full_name,
+      rules: readRules(entry, source.id, { redactErrors }),
+      files: readTree({
+        directory: cloneCaller(entry.full_name, root, [".github"], { token, redactErrors }),
+        revision: "HEAD",
+        repository: entry.full_name,
+        mentions: repository,
+        redactErrors,
+      }),
+    }));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 }
 
 function listedCaller(repository, actionContracts) {
@@ -412,7 +562,10 @@ module.exports = Object.freeze({
   NEXT_STEP,
   cloneCaller,
   newBreaks,
+  newBreaksDetailed,
+  privateRepositories,
   publicRepositories,
   readCallers,
+  readPrivateCallers,
   readTree,
 });

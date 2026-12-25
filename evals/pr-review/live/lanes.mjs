@@ -1,10 +1,10 @@
-import { DEFAULT_TIMEOUT_MINUTES } from "#automation-core/agent-execution";
 import {
   BUNDLED_ROOT,
   DEFAULT_STAGE_ROUTING,
   MODEL_BY_LEVEL,
   resolvePromptOrSchemaFile,
 } from "#actions/run-automation-core/commands/shared.ts";
+import { DEFAULT_TIMEOUT_MINUTES } from "#automation-core/agent-execution";
 
 const READ_TOOLS = Object.freeze(["Read", "Grep", "Glob"]);
 

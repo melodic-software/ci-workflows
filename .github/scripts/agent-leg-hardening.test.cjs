@@ -69,7 +69,7 @@ function executeAgentSteps() {
   return readWorkflow("_execute-agent.yml").jobs["run-agent"].steps;
 }
 
-function exportPatch(root, repo, baseSha) {
+function exportPatchWithLog(root, repo, baseSha) {
   const output = path.join(root, "github-output");
   const run = spawnSync("bash", [path.join(__dirname, "agent-stage-export-patch.sh")], {
     cwd: repo,
@@ -87,7 +87,11 @@ function exportPatch(root, repo, baseSha) {
   });
   assert.equal(run.status, 0, run.stderr);
   const patchPath = fs.readFileSync(output, "utf8").match(/^artifact-path=(.+)$/mu)[1];
-  return fs.readFileSync(patchPath, "utf8");
+  return { patch: fs.readFileSync(patchPath, "utf8"), stderr: run.stderr };
+}
+
+function exportPatch(root, repo, baseSha) {
+  return exportPatchWithLog(root, repo, baseSha).patch;
 }
 
 test("_execute-agent.yml installs requested check tools via run-automation-core and exports patches from a clean index", () => {
@@ -202,6 +206,80 @@ test("the patch export leaves out a file that .git/info/exclude lists only while
     [...patch.matchAll(/^diff --git a\/.+ b\/(.+)$/gmu)].map(([, name]) => name),
     [".env.example", "a b c ", "package.json", "source.js", "unlisted.txt"],
   );
+});
+
+test("the patch export leaves out the 14 empty root sandbox placeholders without hiding real edits", () => {
+  const sandboxPlaceholders = [
+    ".env",
+    ".env.development",
+    ".env.development.local",
+    ".env.local",
+    ".env.production",
+    ".env.production.local",
+    ".env.test",
+    ".env.test.local",
+    ".gitmodules",
+    ".yarnrc",
+    ".yarnrc.yml",
+    "bunfig.toml",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+  ];
+  const root = makeTemporaryDirectory("export-sandbox-placeholders-");
+  const { repo, baseSha } = makeRepository(root);
+  const emptyMap = Object.fromEntries(sandboxPlaceholders.map((name) => [name, ""]));
+  writeFiles(repo, { ...emptyMap, "src/fix.js": "export const ok = true;\n" });
+
+  const first = exportPatchWithLog(root, repo, baseSha);
+  assert.deepEqual(
+    [...first.patch.matchAll(/^diff --git a\/.+ b\/(.+)$/gmu)].map(([, name]) => name),
+    ["src/fix.js"],
+  );
+  for (const name of sandboxPlaceholders) {
+    assert.ok(first.stderr.includes(name), `expected stderr to name ${name}: ${first.stderr}`);
+  }
+
+  writeFiles(repo, {
+    ".gitmodules": '[submodule "x"]\n\tpath = x\n\turl = https://example.com/x.git\n',
+    "__init__.py": "",
+    "sub/.env": "",
+  });
+  const withRealEdits = exportPatchWithLog(root, repo, baseSha);
+  assert.deepEqual(
+    [...withRealEdits.patch.matchAll(/^diff --git a\/.+ b\/(.+)$/gmu)].map(([, name]) => name),
+    [".gitmodules", "__init__.py", "src/fix.js", "sub/.env"],
+  );
+
+  const trackedRoot = makeTemporaryDirectory("export-sandbox-tracked-");
+  const trackedRepo = path.join(trackedRoot, "repo");
+  fs.mkdirSync(trackedRepo);
+  git(trackedRepo, "init", "--quiet");
+  const trackedBase = commitFiles(trackedRepo, { ".env": "KEEP=1\n", "yarn.lock": "v1\n" });
+  writeFiles(trackedRepo, { ".env": "", "yarn.lock": "", ".gitmodules": "" });
+  const emptied = exportPatchWithLog(trackedRoot, trackedRepo, trackedBase);
+  assert.deepEqual(
+    [...emptied.patch.matchAll(/^diff --git a\/.+ b\/(.+)$/gmu)].map(([, name]) => name),
+    [".env", "yarn.lock"],
+  );
+  assert.ok(emptied.stderr.includes(".gitmodules"), emptied.stderr);
+  assert.equal(emptied.stderr.includes(".env"), false, emptied.stderr);
+
+  const dirRoot = makeTemporaryDirectory("export-sandbox-dir-");
+  const { repo: dirRepo, baseSha: dirBase } = makeRepository(dirRoot);
+  writeFiles(dirRepo, {
+    ".env/__init__.py": "",
+    "z##[set-output name=artifact-path;]leak": "",
+    "real.txt": "ok\n",
+  });
+  fs.mkdirSync(path.join(dirRepo, ".git", "info"), { recursive: true });
+  fs.writeFileSync(path.join(dirRepo, ".git", "info", "exclude"), "/z*\n");
+  const dirExport = exportPatchWithLog(dirRoot, dirRepo, dirBase);
+  assert.deepEqual(
+    [...dirExport.patch.matchAll(/^diff --git a\/.+ b\/(.+)$/gmu)].map(([, name]) => name),
+    [".env/__init__.py", "real.txt"],
+  );
+  assert.equal(dirExport.stderr.includes("##["), false, dirExport.stderr);
+  assert.ok(dirExport.stderr.includes("##\\["), dirExport.stderr);
 });
 
 test("the patch export follows a folder with a submodule that became a link", () => {
@@ -554,5 +632,82 @@ test("install-check-tools.sh keeps a host tool at its floor and replaces one bel
   assert.deepEqual(
     replaced(() => ""),
     Object.keys(floors),
+  );
+});
+
+test("20-tool parity: automation.schema.json checks.tools, check-tools-manifest.json, and install-check-tools.sh stay in exact 1-to-1 sync", () => {
+  const schema = JSON.parse(
+    fs.readFileSync(path.join(REPO_ROOT, "schemas", "v1", "automation.schema.json"), "utf8"),
+  );
+  const schemaTools = [...schema.properties.checks.properties.tools.items.enum].sort((a, b) =>
+    a.localeCompare(b),
+  );
+  assert.equal(schemaTools.length, 20);
+
+  const manifest = JSON.parse(
+    fs.readFileSync(
+      path.join(
+        REPO_ROOT,
+        ".github",
+        "actions",
+        "run-automation-core",
+        "check-tools-manifest.json",
+      ),
+      "utf8",
+    ),
+  );
+  const manifestTools = [...manifest.tools].sort((a, b) => a.localeCompare(b));
+  assert.deepEqual(manifestTools, schemaTools);
+
+  const shfmtPin = String(
+    parseWorkflow(
+      fs.readFileSync(path.join(REPO_ROOT, ".github", "actions", "shfmt", "action.yml"), "utf8"),
+    ).inputs.version.default,
+  );
+  const standardsCommit = "b".repeat(40);
+  const root = makeTemporaryDirectory("automation-tools-parity-");
+  const standards = path.join(root, "ci-workflows-standards", standardsCommit);
+  fs.mkdirSync(standards, { recursive: true });
+  fs.writeFileSync(
+    path.join(standards, "package.json"),
+    JSON.stringify({ devDependencies: { "markdownlint-cli2": "0.1.0" } }),
+  );
+  const fakeBin = path.join(root, "bin");
+  fs.mkdirSync(fakeBin);
+  linkHostTools(fakeBin, ["bash", "awk", "grep", "dirname", "jq", "mkdir"]);
+  for (const tool of schemaTools) {
+    const out =
+      tool === "shfmt"
+        ? `v${shfmtPin}`
+        : tool === "shellcheck"
+          ? "version: 999.0.0"
+          : `${tool} 999.0.0`;
+    fs.writeFileSync(path.join(fakeBin, tool), `#!/bin/sh\necho '${out}'\n`, { mode: 0o755 });
+  }
+  const run = runInstaller(
+    {
+      PATH: fakeBin,
+      RUNNER_TEMP: root,
+      STANDARDS_REF: standardsCommit,
+      AUTOMATION_CHECK_TOOLS: JSON.stringify(schemaTools),
+    },
+    path.join(fakeBin, "bash"),
+  );
+  assert.equal(run.status, 0, run.stderr);
+  assert.doesNotMatch(run.stderr, /unallowlisted check tool/u);
+  assert.doesNotMatch(run.stderr, /failed to install/u);
+});
+
+test("_execute-agent.yml stages privileged host runtimes via setup-agent-runner strictly before remove-sudo and checkout", () => {
+  const steps = executeAgentSteps();
+  const setupAt = steps.findIndex((s) => s.uses === "$/.github/actions/setup-agent-runner");
+  const isoAt = steps.findIndex((s) => s.uses === "$/.github/actions/install-subprocess-isolation");
+  const checkoutAt = steps.findIndex((s) => s.uses?.startsWith("actions/checkout@"));
+  assert.ok(setupAt !== -1 && isoAt !== -1 && checkoutAt !== -1);
+  assert.ok(setupAt < isoAt, "setup-agent-runner must run before remove-sudo");
+  assert.ok(isoAt < checkoutAt, "remove-sudo must run before checkout");
+  assert.equal(
+    steps[setupAt].with?.["options-json"],
+    "$" + "{{ steps.opts.outputs.resolved-json }}",
   );
 });

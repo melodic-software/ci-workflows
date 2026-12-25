@@ -44,8 +44,8 @@ function readJson(filePath: string): JsonObject {
 const repoRoot = findRepoRoot();
 const schemasDir = path.join(repoRoot, "schemas", "v1");
 
-test("CAPABILITY_METADATA covers all 15 capabilities without any fast-tier stage default", () => {
-  assert.equal(CAPABILITY_IDS.length, 15);
+test("CAPABILITY_METADATA covers all 16 capabilities without any fast-tier stage default", () => {
+  assert.equal(CAPABILITY_IDS.length, 16);
   assert.equal(DEFAULT_CAPABILITY_TIER, "balanced");
   assert.deepEqual(AUTONOMY_TIERS, [1, 2, 3]);
 

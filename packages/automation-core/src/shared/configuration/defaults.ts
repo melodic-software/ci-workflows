@@ -82,6 +82,10 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
     enabled: true,
     branchPrefix: "investigation/item-",
   },
+  discovery: {
+    crossRepoRead: false,
+    strictCleanRoom: false,
+  },
   implementation: {
     inlineRefine: {
       enabled: false,

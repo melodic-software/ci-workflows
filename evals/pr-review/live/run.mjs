@@ -10,21 +10,24 @@ import {
   abortableSleep,
   readJsonlRecords,
   sha256Hex,
+  sha256ShortHex,
   writeStepSummary,
 } from "#automation-core/runtime";
 import workflowCommands from "#scripts/workflow-commands";
 
+import { readBaseline } from "./baseline.mjs";
 import { CASES_DIR, readCaseFile, readLaneCases } from "./cases.mjs";
 import { GRADERS } from "./grade.mjs";
 import { invokeAdapter } from "./invoke.mjs";
 import { JUDGE_PROMPT, JUDGE_SCHEMA, judgeSettings } from "./judge.mjs";
 import { LANES, laneSettings } from "./lanes.mjs";
 import { measureRuns } from "./measure.mjs";
+import { checkOverrideRepos, describeOverrides, OVERRIDES_DIR } from "./overrides.mjs";
 import { compareToBaseline, decideVerdict, renderMarkdown, summarize } from "./summary.mjs";
 
+const HEX_LENGTH_NO_SECRET_RULE_READS = 40;
 const FAILING_VERDICTS = new Set(["regression", "harness-error"]);
 
-const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
 const sha256File = (file) => sha256Hex(fs.readFileSync(file, "utf8"));
 
 function selectCases({ lane, cases, split, planted }, dir) {
@@ -76,7 +79,7 @@ function describeRun({ lane, mode, grader, reps }, cliVersion) {
 
 function resultKey(caseDef, meta) {
   const { grader, reps, date, ...inputs } = meta;
-  return sha256Hex(JSON.stringify([inputs, caseDef]));
+  return sha256ShortHex(JSON.stringify([inputs, caseDef]), HEX_LENGTH_NO_SECRET_RULE_READS);
 }
 
 const runId = ({ key, repeat }) => `${key} ${repeat}`;
@@ -116,6 +119,7 @@ export async function runEval(options, overrides = {}) {
     invoke: invokeAdapter,
     sleep: abortableSleep,
     casesDir: CASES_DIR,
+    overridesDir: OVERRIDES_DIR,
     cliVersion: readCliVersion,
     signals: [],
     ...overrides,
@@ -125,9 +129,15 @@ export async function runEval(options, overrides = {}) {
     const deadline = AbortSignal.timeout(deadlineMinutes * 60_000);
     deps.signals = [...deps.signals, deadline];
   }
-  const baselineSummary = baseline ? readJson(baseline) : undefined;
+  const baselineSummary = baseline ? readBaseline(baseline) : undefined;
   const cases = selectCases(options, deps.casesDir);
-  const meta = describeRun(options, mode === "live" ? deps.cliVersion() : null);
+  const casesOfAllLanes = LANES.flatMap((lane) => readLaneCases(lane, deps.casesDir));
+  checkOverrideRepos(deps.overridesDir, casesOfAllLanes);
+  const trialOverrides = describeOverrides(deps.overridesDir, options.lane, cases);
+  const meta = {
+    ...describeRun(options, mode === "live" ? deps.cliVersion() : null),
+    ...(trialOverrides.length > 0 && { trialOverrides }),
+  };
   const runs = Array.from({ length: reps }, (_, i) => i + 1).flatMap((repeat) =>
     cases.map((caseDef) => ({ caseDef, repeat, key: resultKey(caseDef, meta) })),
   );

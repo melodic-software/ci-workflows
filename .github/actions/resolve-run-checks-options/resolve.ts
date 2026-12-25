@@ -11,8 +11,8 @@ import {
 
 import { parseOptionsObject } from "../../scripts/merge-action-options.mts";
 import workflowCommands from "../../scripts/workflow-commands.cjs";
-import { listRepoFiles } from "../check-static-analysis/tools/git-snapshots.mjs";
-import { isOnBaseBranch, readBaseDocument } from "./base-document.ts";
+import { listRepoFiles, TY_PATTERN } from "../check-static-analysis/tools/git-snapshots.mjs";
+import { isOnBaseBranch, readBaseDocument, readBaseText } from "./base-document.ts";
 import {
   CHECK_TOGGLES,
   type CheckDefaults,
@@ -29,6 +29,7 @@ import {
   strictestSettings,
   writeExclusions,
 } from "./strictest-settings.ts";
+import { findTscInput } from "./tsconfig-scope.ts";
 import { describeUnexplainedSwitches, listUnexplainedSwitches } from "./unexplained-switches.ts";
 import { settingsForEvent } from "./whole-repository-events.ts";
 
@@ -60,7 +61,9 @@ export interface ResolvedRunChecks {
 
 interface RemovedConfig {
   readonly check: string;
+  readonly setting: string;
   readonly file: string;
+  readonly input: string | undefined;
 }
 
 const POLICY_DOC =
@@ -107,6 +110,7 @@ export const STANDARDS_READING_CHECKS = [
   "ty",
   "hadolint",
   "yamllint",
+  "psscriptanalyzer",
 ] as const;
 
 const CHECK_TOGGLE_KEYS: ReadonlySet<string> = new Set([
@@ -154,53 +158,83 @@ const VALID_COMMENT_LINT_SCOPES = new Set(["diff", "repo"]);
 const POWERSHELL_SCRIPT = /\.psm?1$/iu;
 const SKIP_SCAN_DIRS = new Set([".git", "node_modules", ".work", "dist", "bin", "obj"]);
 
-function hasMatchingFile(
+function findMatchingFile(
   dir: string,
   predicate: (fileName: string) => boolean,
   maxDepth: number,
-): boolean {
-  if (maxDepth < 0 || !fs.existsSync(dir)) return false;
+): string | undefined {
+  if (maxDepth < 0 || !fs.existsSync(dir)) return undefined;
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
   } catch {
-    return false;
+    return undefined;
   }
-  for (const entry of entries) {
-    if (entry.isFile() && predicate(entry.name)) return true;
-  }
-  if (maxDepth === 0) return false;
+  const match = entries.find((entry) => entry.isFile() && predicate(entry.name));
+  if (match) return match.name;
+  if (maxDepth === 0) return undefined;
   for (const entry of entries) {
     if (!entry.isDirectory() || SKIP_SCAN_DIRS.has(entry.name)) continue;
-    if (hasMatchingFile(path.join(dir, entry.name), predicate, maxDepth - 1)) {
-      return true;
-    }
+    const nested = findMatchingFile(path.join(dir, entry.name), predicate, maxDepth - 1);
+    if (nested !== undefined) return `${entry.name}/${nested}`;
   }
-  return false;
+  return undefined;
 }
 
-const DETECTING_CONFIG_FILES: Readonly<Record<string, string>> = {
-  tsc: "tsconfig.json",
-  pyright: "pyrightconfig.json",
-  "dotnet-format": "global.json",
+const findDotnetProject = (rootDir: string): string | undefined =>
+  findMatchingFile(
+    rootDir,
+    (name) => name.endsWith(".sln") || name.endsWith(".slnx") || name.endsWith(".csproj"),
+    2,
+  );
+
+interface ConfigFoundCheck {
+  readonly setting: string;
+  readonly file: string;
+  readonly findInput: (rootDir: string, config: string) => string | undefined;
+}
+
+const CONFIG_FOUND_CHECKS: Readonly<Record<string, ConfigFoundCheck>> = {
+  tsc: { setting: "tsc", file: "tsconfig.json", findInput: findTscInput },
+  pyright: {
+    setting: "pyright",
+    file: "pyrightconfig.json",
+    findInput: (rootDir) => listRepoFiles(rootDir).find((file) => TY_PATTERN.test(file)),
+  },
+  "dotnet-format": { setting: "dotnetFormat", file: "global.json", findInput: findDotnetProject },
 };
 
+function findRemovedConfigs(
+  rootDir: string,
+  baseRef: string,
+  settings: Settings,
+  setByName: Readonly<Record<string, unknown>>,
+): RemovedConfig[] {
+  if (baseRef === "") return [];
+  return Object.entries(CONFIG_FOUND_CHECKS).flatMap(([check, { setting, file, findInput }]) => {
+    const isLeftOff = settings[check] === "false" && Object.hasOwn(setByName, check);
+    if (isLeftOff || fs.existsSync(path.join(rootDir, file))) return [];
+    const config = readBaseText(rootDir, baseRef, file);
+    if (config === undefined) return [];
+    return [{ check, setting, file, input: findInput(rootDir, config) }];
+  });
+}
+
 function detectOptionalRepoCodeCheck(rootDir: string, key: string): boolean {
-  const configFile = DETECTING_CONFIG_FILES[key];
+  const configFile = CONFIG_FOUND_CHECKS[key]?.file;
   if (configFile && !fs.existsSync(path.join(rootDir, configFile))) {
     return false;
   }
   switch (key) {
     case "shfmt":
-      return hasMatchingFile(rootDir, (name) => name.endsWith(".sh") || name.endsWith(".bash"), 3);
+      return (
+        findMatchingFile(rootDir, (name) => name.endsWith(".sh") || name.endsWith(".bash"), 3) !==
+        undefined
+      );
     case "psscriptanalyzer":
       return listRepoFiles(rootDir).some((file) => POWERSHELL_SCRIPT.test(file));
     case "dotnet-format":
-      return hasMatchingFile(
-        rootDir,
-        (name) => name.endsWith(".sln") || name.endsWith(".slnx") || name.endsWith(".csproj"),
-        2,
-      );
+      return findDotnetProject(rootDir) !== undefined;
     default:
       return configFile !== undefined;
   }
@@ -741,17 +775,10 @@ export function resolveRunChecks(params: ResolveRunChecksParams = {}): ResolvedR
       : resolveBaseSettings(rootDir, baseRef, configPath, settingsFrom, head);
   const mergedSettings = base ? strictestSettings(base.settings, head) : head;
   const settings = settingsForEvent(mergedSettings, params.eventName ?? "");
-  const setByName = { ...base?.layer, ...options };
-  const removedConfigs = Object.entries(DETECTING_CONFIG_FILES)
-    .map(([check, file]) => ({ check, file }))
-    .filter(
-      ({ check, file }) =>
-        base !== undefined &&
-        settings[check] === "false" &&
-        !Object.hasOwn(setByName, check) &&
-        !fs.existsSync(path.join(rootDir, file)) &&
-        isOnBaseBranch(rootDir, baseRef, file),
-    );
+  const removedConfigs = findRemovedConfigs(rootDir, baseRef, settings, {
+    ...base?.layer,
+    ...options,
+  });
 
   const followsRunnerPolicy =
     (params.isPrivate ?? false) ||
@@ -814,17 +841,29 @@ function reportTogglesWithoutDefault(toggles: readonly string[]): void {
 
 function reportBaseSettings(resolved: ResolvedRunChecks): void {
   if (resolved.baseWarning !== "") annotate("warning", resolved.baseWarning);
-  for (const { check, file } of resolved.removedConfigs) {
-    annotate(
-      "notice",
-      `${file} is on the base branch but not in this change, so ${check} does not run. Fix: if code that ${check} reads is still here, restore ${file}. Not a fix: keeping the file under another name.`,
-    );
-  }
   if (resolved.keptFromBase.length === 0) return;
   annotate(
     "notice",
     `this change loosens or replaces check settings from ${resolved.baseSource}. Until it merges, these apply: ${resolved.keptFromBase.join("; ")}. Fix: correct what those checks report. If you mean to change a setting, merge that edit on its own first, with any old exclusion kept beside the new one: ${SETTINGS_GUIDE}. Not a fix: setting the same options in the caller workflow. If a check itself is broken: ${BROKEN_CHECK_GUIDE}`,
   );
+}
+
+function reportRemovedConfigs(removedConfigs: readonly RemovedConfig[]): void {
+  for (const { check, setting, file, input } of removedConfigs) {
+    const removal = `${file} is on the base branch but not in this change`;
+    if (input === undefined) {
+      annotate(
+        "notice",
+        `${removal}, and no file that ${check} reads is left, so ${check} does not run.`,
+      );
+      continue;
+    }
+    annotate(
+      "error",
+      `${removal}, so ${check} would stop checking code that is still here, such as ${input}. Fix: restore ${file}, or update this branch if the base branch gained ${file} later. If the check must end, first merge a change that keeps ${file} and sets checks.runChecks.${setting} in automation.json to {"enabled": false, "reason": "<category>: <why>: <link to the evidence>"}, with a category from ${POLICY_DOC}; then remove ${file}. Not a fix: keeping ${file} under another name, or switching ${check} off in this change.`,
+    );
+    process.exitCode = 1;
+  }
 }
 
 function reportUnexplainedSwitches(settings: readonly string[]): void {
@@ -845,6 +884,7 @@ function main(): void {
   });
   reportTogglesWithoutDefault(resolved.togglesWithoutDefault);
   reportBaseSettings(resolved);
+  reportRemovedConfigs(resolved.removedConfigs);
   reportUnexplainedSwitches(resolved.unexplainedSwitches);
   const formatted = formatGithubOutput(resolved.outputs);
   if (process.env.GITHUB_OUTPUT) {

@@ -39,10 +39,19 @@ function fakeRun(results) {
   return { run, calls, ghCalls };
 }
 
-test("skips cleanly when ecosystem-radar component is not yet present", () => {
+test("fails when standardsRoot is given without check-ecosystem-radar.mjs, and skips when standardsRoot is omitted", () => {
   const dir = makeTemporaryDirectory("ecosystem-radar-empty-");
+  assert.throws(
+    () =>
+      runEcosystemRadar({
+        standardsRoot: dir,
+        dryRun: false,
+        repository: "org/repo",
+      }),
+    /components\/ecosystem-radar\/check-ecosystem-radar\.mjs/u,
+  );
   const result = runEcosystemRadar({
-    standardsRoot: dir,
+    standardsRoot: "",
     dryRun: false,
     repository: "org/repo",
   });

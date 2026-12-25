@@ -1,0 +1,62 @@
+name: Check Private Callers
+description: >-
+  Verify a target ci-workflows base..head surface change against private
+  organization callers from a private hub workflow without leaking any private
+  repository name, workflow path, required check name, or content to public logs.
+
+inputs:
+  target-repository:
+    description: Target reusable workflows repository (`owner/repo`).
+    required: false
+    default: melodic-software/ci-workflows
+  base-ref:
+    description: Base commit SHA or branch ref of the target repository.
+    required: true
+  head-ref:
+    description: Head commit SHA or ref of the target repository pull request.
+    required: true
+  private-repositories:
+    description: Optional secret comma- or newline-separated allowlist of private `owner/repo` callers.
+    required: false
+    default: ''
+  detail-file:
+    description: Optional private-runner local path to write unredacted violation details.
+    required: false
+    default: ''
+  token:
+    description: Token with read access to private caller repositories and their branch rulesets.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Check out target repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: ${{ inputs.target-repository }}
+        ref: ${{ inputs.head-ref }}
+        path: .private-caller-target
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Verify private callers against target surface
+      shell: bash
+      env:
+        TARGET_REPOSITORY: ${{ inputs.target-repository }}
+        TARGET_DIR: ${{ github.workspace }}/.private-caller-target
+        BASE_REF: ${{ inputs.base-ref }}
+        HEAD_REF: ${{ inputs.head-ref }}
+        CALLER_VISIBILITY: ${{ github.event.repository.visibility }}
+        PRIVATE_REPOSITORIES: ${{ inputs.private-repositories }}
+        PRIVATE_CALLER_DETAIL_FILE: ${{ inputs.detail-file }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh"
+
+    - name: Clean up target repository checkout
+      if: ${{ always() }}
+      shell: bash
+      run: rm -rf -- "$GITHUB_WORKSPACE/.private-caller-target"

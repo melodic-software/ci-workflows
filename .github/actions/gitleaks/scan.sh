@@ -297,4 +297,8 @@ if [[ "$REPORT_ONLY" == true ]]; then
   bash "$(dirname -- "${BASH_SOURCE[0]}")/summarize.sh" "$REPORT_PATH" "$scratch/log"
 fi
 
+if [[ "$SCAN_MODE" == dir ]] && ((status == 1)); then
+  echo "::error title=Secret in a file::gitleaks: a file here holds a secret; the findings of this scan name the rule, file and line. Fix: revoke the secret first, because anyone who can read the repository can read it. Then remove it from the file and from your unmerged commits. Only if the value is not a secret, add <file>:<rule>:<line> to .gitleaksignore with '# false-positive: <why>: <link to the evidence>' directly above it. Not a fix: deleting the line without revoking the secret, or changing .gitleaks.toml."
+fi
+
 exit "$status"

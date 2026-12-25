@@ -9,14 +9,15 @@ inputs:
     description: Investigation phase mode (`explore` or `research`).
     required: true
   issue-number:
-    description: Positive integer issue number owning the investigation branch.
+    description: Positive integer issue number owning the investigation artifacts.
     required: true
   command-label:
     description: Command label triggering this investigation run (`needs-exploration`, `needs-research`, or `all`).
     required: true
   investigation-branch:
-    description: Target investigation branch name (`investigation/item-<id>`).
-    required: true
+    description: Deprecated optional investigation branch name (unused; artifacts live on the issue).
+    required: false
+    default: ''
   github-token:
     description: GitHub token used to read repository commits, pull requests, and issue context.
     required: false
@@ -29,6 +30,9 @@ outputs:
   artifact-name:
     description: Uploaded investigation context artifact name, or empty when skipped due to existing-fix pivot.
     value: ${{ steps.stage.outputs.artifact-name }}
+  trusted-issue-context:
+    description: "`true` when issue author and every staged comment author are trusted org/bot actors."
+    value: ${{ steps.stage.outputs.trusted-issue-context || 'false' }}
 
 runs:
   using: composite

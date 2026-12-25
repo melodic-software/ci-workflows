@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       issue-number:
-        description: Positive integer issue number owning the investigation branch.
+        description: Positive integer issue number owning the exploration artifact.
         type: string
         default: ''
       role:
@@ -30,7 +30,7 @@ on:
         required: false
     outputs:
       investigation-branch:
-        description: Target investigation branch name (`investigation/item-<id>`).
+        description: Deprecated investigation branch output (empty; artifacts are published on the issue).
         value: ${{ jobs.resolve-config.outputs.investigation-branch }}
       emitted-events:
         description: Comma-separated past-tense labels emitted (`explored`).
@@ -39,7 +39,7 @@ on:
         description: '`true` when exploration confirmed an existing fix on default branch.'
         value: ${{ jobs.publish-investigation.outputs.verify-existing-fix-pivot }}
       pruned:
-        description: '`true` when the investigation branch was pruned.'
+        description: Deprecated branch-prune flag (always `'false'`).
         value: ${{ jobs.publish-investigation.outputs.pruned }}
       traceparent:
         description: Propagated W3C `traceparent`.
@@ -62,9 +62,8 @@ jobs:
       issues: read
     outputs:
       enabled: ${{ steps.plan.outputs.enabled }}
-      investigation-branch: ${{ steps.plan.outputs.investigation-branch }}
+      investigation-branch: ''
       run-explore: ${{ steps.plan.outputs.run-explore }}
-      run-prune: ${{ steps.plan.outputs.run-prune }}
       existing-fix-pivot: ${{ steps.stage.outputs.existing-fix-pivot || 'false' }}
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
@@ -130,7 +129,6 @@ jobs:
           COMMAND_LABEL: ${{ steps.opts.outputs.command-label }}
           STAGE_ENABLED: ${{ steps.config.outputs.stage-enabled }}
           INVESTIGATION_ENABLED: ${{ steps.config.outputs.investigation-enabled }}
-          BRANCH_PREFIX: ${{ steps.config.outputs.investigation-branch-prefix }}
         with:
           runner: bash
           script: automation-investigation-plan-phases.sh
@@ -154,7 +152,6 @@ jobs:
           mode: explore
           issue-number: ${{ steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id }}
           command-label: ${{ steps.opts.outputs.command-label }}
-          investigation-branch: ${{ steps.plan.outputs.investigation-branch }}
           github-token: ${{ steps.mint.outputs.token || github.token }}
 
       - name: Revoke pre-check lane token
@@ -205,13 +202,13 @@ jobs:
     steps:
       - name: Mint OIDC investigation token
         id: mint
-        if: ${{ (needs.resolve-config.outputs.run-prune == 'true' || needs.explore-issue.outputs.structured-output-artifact != '') && needs.resolve-config.outputs.broker-url != '' && needs.resolve-config.outputs.broker-audience != '' }}
+        if: ${{ needs.explore-issue.outputs.structured-output-artifact != '' && needs.resolve-config.outputs.broker-url != '' && needs.resolve-config.outputs.broker-audience != '' }}
         uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ needs.resolve-config.outputs.broker-url }}
           broker-audience: ${{ needs.resolve-config.outputs.broker-audience }}
           lane: explore
-          activity: publish-investigation
+          activity: explore
 
       - name: Publish investigation
         id: publish
@@ -219,9 +216,8 @@ jobs:
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           issue-number: ${{ needs.resolve-config.outputs.issue-number }}
-          investigation-branch: ${{ needs.resolve-config.outputs.investigation-branch }}
           traceparent: ${{ needs.resolve-config.outputs.traceparent }}
-          options-json: ${{ format('{{"command-label":{0},"run-prune":{1},"existing-fix-pivot":{2},"explore-artifact":{3}}}', toJSON(needs.resolve-config.outputs.command-label), toJSON(needs.resolve-config.outputs.run-prune), toJSON(needs.resolve-config.outputs.existing-fix-pivot), toJSON(needs.explore-issue.outputs.structured-output-artifact)) }}
+          options-json: ${{ format('{{"command-label":{0},"existing-fix-pivot":{1},"explore-artifact":{2}}}', toJSON(needs.resolve-config.outputs.command-label), toJSON(needs.resolve-config.outputs.existing-fix-pivot), toJSON(needs.explore-issue.outputs.structured-output-artifact)) }}
 
       - name: Revoke investigation lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

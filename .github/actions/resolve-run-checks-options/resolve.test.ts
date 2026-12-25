@@ -418,6 +418,7 @@ const REPO_CODE_STANDARDS_READERS = new Set([
   "ty",
   "hadolint",
   "yamllint",
+  "psscriptanalyzer",
 ]);
 
 test("the repository-code checks include markdown, links, static-analysis tools, and optional repo-code checks", () => {

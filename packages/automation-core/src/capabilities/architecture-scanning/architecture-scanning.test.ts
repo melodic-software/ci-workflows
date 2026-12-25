@@ -238,6 +238,33 @@ test("planArchitectureProposals deduplicates existing issues, honors ceilings, a
   assert.equal(unrelatedFiltered.accepted.length, 1);
 });
 
+test("dropSecurityDisclosures judges the out-of-scope list", () => {
+  const proposal = {
+    title: "Extract shared config loader",
+    summary: "Deduplicate loader logic.",
+    rationale: "Two adapters repeat it.",
+    targetPaths: ["src/a.ts"],
+    evidence: ["src/a.ts:14"],
+    acceptanceCriteria: ["One loader."],
+    category: "duplication" as const,
+    securitySensitive: false,
+  };
+  const { publicProposals, droppedDisclosures } = dropSecurityDisclosures({
+    proposals: [
+      { ...proposal, outOfScope: ["Fixing CVE-2025-1234 in the parser."] },
+      { ...proposal, outOfScope: ["Changing authentication or token storage."] },
+    ],
+  });
+  assert.deepEqual(
+    publicProposals.map((p) => p.outOfScope),
+    [["Changing authentication or token storage."]],
+  );
+  assert.deepEqual(
+    droppedDisclosures.map((d) => d.matchedRule),
+    ["cve-or-cwe"],
+  );
+});
+
 test("dropSecurityDisclosures keeps and judges comment markers in code, and counts only comments", () => {
   const { publicGaps, droppedGapCount, strippedCommentMarkersCount } = dropSecurityDisclosures({
     proposals: [],

@@ -13,10 +13,10 @@
         ".github/actions/delete-stale-branches/cleanup.mjs",
         ".github/actions/detect-changes/detect.cjs",
         ".github/actions/enable-sync-automerge/arm-automerge.cjs",
-        ".github/actions/install-agent-packages/{find-npm-lock-problem,nuget-lock}.mjs",
+        ".github/actions/install-agent-packages/{find-npm-lock-problem,nuget-lock,python-lock}.mjs",
         ".github/actions/publish-sync-pr/publish-pr.cjs",
         ".github/actions/publish-work-result/publish.mjs",
-        ".github/actions/reconcile-auto-merge/reconcile.mjs",
+        ".github/actions/reconcile-auto-merge/{dependabot,reconcile}.mjs",
         ".github/actions/repin-actions-lock/{lock-changes,official-tags,read-lock,rewritten-tags}.cjs",
         ".github/actions/report-api-budget/api-budget.cjs",
         ".github/actions/report-dead-suppressions/report.cjs",
@@ -27,8 +27,11 @@
         ".github/actions/run-automation-core/commands/{adapters,batch,checks,config,harness-problems,investigation,mutation-exec,mutation-plan,mutation-triage,policy-classifier,pr-diff,pr-pipeline,pr-verdicts,scan-architecture-context,scan-architecture,shared,simplify-code,telemetry-analysis,telemetry,tidy-code,triage,unblock,work-admission,work-simplify}.ts",
         ".github/actions/run-automation-script/dispatch.mjs",
         ".github/actions/run-claude-cli/contract.cjs",
+        ".github/actions/run-stateful-verification/stateful-io.mjs",
         ".github/actions/setup-api-budget/{api-budget,rate-guard}.mjs",
-        ".github/actions/setup-check-tool-cache/compute-cache-key.mjs"
+        ".github/actions/setup-check-tool-cache/compute-cache-key.mjs",
+        ".github/scripts/check-private-callers.cjs",
+        ".github/scripts/{check-dockerfile-pins,check-osv-image-report}.mjs"
       ],
       "project": [".github/{actions,scripts}/**/*.{js,cjs,mjs,ts,mts}"],
       "ignoreBinaries": ["gitleaks", "uvx"]

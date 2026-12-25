@@ -1,0 +1,46 @@
+name: PR Require Checks Managed Files
+
+on:
+  workflow_call:
+    inputs:
+      standards-ref:
+        description: Git ref of melodic-software/standards to resolve the sync-manifest from.
+        required: false
+        type: string
+        default: main
+      repository:
+        description: Target repository identity OWNER/REPO.
+        required: false
+        type: string
+        default: ''
+      base-ref:
+        description: Git ref to diff against for changed files.
+        required: false
+        type: string
+        default: ''
+      head-ref:
+        description: Git ref of the PR head.
+        required: false
+        type: string
+        default: ''
+
+permissions: {}
+
+jobs:
+  check-managed-files:
+    name: Check Managed Files
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Guard managed files
+        uses: $/.github/actions/check-managed-files
+        with:
+          standards-ref: ${{ inputs.standards-ref }}
+          repository: ${{ inputs.repository || github.repository }}
+          base-ref: ${{ inputs.base-ref || github.event.pull_request.base.sha || github.sha }}
+          head-ref: ${{ inputs.head-ref || github.event.pull_request.head.sha || github.sha }}
+          github-token: ${{ github.token }}

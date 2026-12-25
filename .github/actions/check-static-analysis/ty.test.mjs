@@ -272,3 +272,272 @@ test("ty installs nothing from a requirements file that is a symbolic link", (t)
   );
   assert.deepEqual(uvCalls, []);
 });
+
+const UV_LOCK_PYGMENTS = `version = 1
+revision = 3
+
+[[package]]
+name = "pygments"
+version = "2.21.0"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/pygments-2.21.0-py3-none-any.whl", hash = "sha256:${"a".repeat(64)}", size = 1000 },
+]
+
+[[package]]
+name = "my-app"
+version = "0.1.0"
+source = { virtual = "." }
+`;
+
+test("ty reads hash-pinned packages from an ancestor uv.lock when no requirements.txt sits beside the file", (t) => {
+  const { result, uvCalls, tyCalls, installed } = scan(t, {
+    "uv.lock": UV_LOCK_PYGMENTS,
+    "src/app/a.py": "import pygments\n",
+    "src/app/b.py": "import pygments\n",
+  });
+  assert.equal(result.ok, true, result.errorMessage);
+  assert.equal(uvCalls.length, 1);
+  assert.equal(installed, `pygments==2.21.0 ${HASH}\n`);
+  assert.deepEqual(tyCalls.map(filesOf), [["src/app/a.py", "src/app/b.py"]]);
+  assert.notEqual(packagesOf(tyCalls[0]), "");
+});
+
+test("a change to an ancestor uv.lock triggers ty re-check of descendant Python files", (t) => {
+  const updatedLock = UV_LOCK_PYGMENTS.replaceAll("2.21.0", "2.20.0");
+  const { result, installed, tyCalls } = scan(
+    t,
+    {
+      "research/scripts/uv.lock": UV_LOCK_PYGMENTS,
+      "research/scripts/sub/analyze.py": "import pygments\n",
+    },
+    {
+      mode: "auto",
+      prepare: (dir) => writeFiles(dir, { "research/scripts/uv.lock": updatedLock }),
+    },
+  );
+  assert.equal(result.ok, true);
+  assert.deepEqual(installed.match(/==\S+/gu), ["==2.20.0", "==2.21.0"]);
+  assert.deepEqual(tyCalls.map(filesOf), [
+    ["research/scripts/sub/analyze.py"],
+    ["research/scripts/sub/analyze.py"],
+  ]);
+  assert.notEqual(packagesOf(tyCalls[0]), packagesOf(tyCalls[1]));
+});
+
+test("ty installs nothing from a uv.lock that references a git source", (t) => {
+  const badLock = `version = 1
+
+[[package]]
+name = "pygments"
+version = "2.21.0"
+source = { git = "https://github.com/pygments/pygments" }
+wheels = []
+`;
+  const { uvCalls, tyCalls } = scan(t, {
+    "uv.lock": badLock,
+    "src/a.py": "import pygments\n",
+  });
+  assert.deepEqual(uvCalls, []);
+  assert.deepEqual(tyCalls.map(packagesOf), [""]);
+});
+
+test("ty installs nothing from a uv.lock that is a symbolic link", (t) => {
+  const { uvCalls } = scan(
+    t,
+    { "real.lock": UV_LOCK_PYGMENTS, "src/a.py": "import pygments\n" },
+    {
+      prepare: (dir) => fs.symlinkSync("real.lock", path.join(dir, "uv.lock")),
+    },
+  );
+  assert.deepEqual(uvCalls, []);
+});
+
+test("ty preserves single-line resolution-markers and wheels arrays in uv.lock", (t) => {
+  const inlineLock = `version = 1
+
+[[package]]
+name = "pygments"
+version = "2.21.0"
+source = { registry = "https://pypi.org/simple" }
+resolution-markers = ["sys_platform == 'linux'"]
+wheels = [{ url = "https://files.pythonhosted.org/packages/pygments-2.21.0-py3-none-any.whl", hash = "sha256:${"a".repeat(64)}", size = 1000 }]
+`;
+  const { result, installed } = scan(t, {
+    "uv.lock": inlineLock,
+    "src/a.py": "import pygments\n",
+  });
+  assert.equal(result.ok, true, result.errorMessage);
+  assert.equal(installed, `pygments==2.21.0 ; ((sys_platform == 'linux')) ${HASH}\n`);
+});
+
+test("ty skips dynamic-version local projects and preserves dependency-edge platform markers in uv.lock", (t) => {
+  const lockWithEdge = `version = 1
+
+[[package]]
+name = "my-app"
+source = { virtual = "." }
+dependencies = [
+    { name = "pygments" },
+    { name = "pywin32", marker = "sys_platform == 'win32'" },
+]
+
+[[package]]
+name = "pygments"
+version = "2.21.0"
+source = { registry = "https://pypi.org/simple" }
+wheels = [{ url = "https://files.pythonhosted.org/packages/pygments-2.21.0-py3-none-any.whl", hash = "sha256:${"a".repeat(64)}", size = 1000 }]
+
+[[package]]
+name = "pywin32"
+version = "308"
+source = { registry = "https://pypi.org/simple" }
+wheels = [{ url = "https://files.pythonhosted.org/packages/pywin32-308-win_amd64.whl", hash = "sha256:${"a".repeat(64)}", size = 1000 }]
+`;
+  const { result, installed } = scan(t, {
+    "uv.lock": lockWithEdge,
+    "src/a.py": "import pygments\n",
+  });
+  assert.equal(result.ok, true, result.errorMessage);
+  assert.equal(
+    installed,
+    `pygments==2.21.0 ${HASH}\npywin32==308 ; ((sys_platform == 'win32')) ${HASH}\n`,
+  );
+});
+
+test("ty parenthesizes multi-parent OR conditions before ANDing child markers and parses nested-brace forked edges", (t) => {
+  const multiParentLock = `version = 1
+
+[[package]]
+name = "my-app"
+source = { virtual = "." }
+dependencies = [
+    { name = "mid", version = "1.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_version >= '3.12'" },
+    { name = "mid", version = "1.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_version >= '3.13'" },
+]
+
+[[package]]
+name = "mid"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pywin32", marker = "sys_platform == 'win32'" },
+]
+wheels = [{ url = "https://files.pythonhosted.org/packages/mid-1.0.0-py3-none-any.whl", hash = "sha256:${"a".repeat(64)}", size = 1000 }]
+
+[[package]]
+name = "pywin32"
+version = "308"
+source = { registry = "https://pypi.org/simple" }
+wheels = [{ url = "https://files.pythonhosted.org/packages/pywin32-308-win_amd64.whl", hash = "sha256:${"a".repeat(64)}", size = 1000 }]
+`;
+  const { result, installed } = scan(t, {
+    "uv.lock": multiParentLock,
+    "src/a.py": "x = 1\n",
+  });
+  assert.equal(result.ok, true, result.errorMessage);
+  assert.match(
+    installed,
+    /pywin32==308 ; \(\(\(python_version >= '3\.12'\) and \(sys_platform == 'win32'\)\) or \(\(python_version >= '3\.13'\) and \(sys_platform == 'win32'\)\)\)/u,
+  );
+});
+
+test("ty ignores package.metadata requires-dist and accepts hyphenated extra markers on real edges", (t) => {
+  const lockWithMetadata = `version = 1
+
+[[package]]
+name = "my-app"
+source = { virtual = "." }
+dependencies = [
+    { name = "pygments", marker = "extra == 'extra-5-foo-cpu' and sys_platform == 'linux'" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pywin32", marker = "sys_platform == 'win32' and extra == 'dev-tools'" },
+]
+
+[[package]]
+name = "pygments"
+version = "2.21.0"
+source = { registry = "https://pypi.org/simple" }
+wheels = [{ url = "https://files.pythonhosted.org/packages/pygments-2.21.0-py3-none-any.whl", hash = "sha256:${"a".repeat(64)}", size = 1000 }]
+
+[[package]]
+name = "pywin32"
+version = "308"
+source = { registry = "https://pypi.org/simple" }
+wheels = [{ url = "https://files.pythonhosted.org/packages/pywin32-308-win_amd64.whl", hash = "sha256:${"a".repeat(64)}", size = 1000 }]
+`;
+  const { result, installed } = scan(t, {
+    "uv.lock": lockWithMetadata,
+    "src/a.py": "x = 1\n",
+  });
+  assert.equal(result.ok, true, result.errorMessage);
+  assert.match(
+    installed,
+    /pygments==2\.21\.0 ; \(\(extra == 'extra-5-foo-cpu' and sys_platform == 'linux'\)\)/u,
+  );
+  assert.match(installed, new RegExp(`pywin32==308 ${HASH}`, "u"));
+});
+
+test("ty converges cleanly on a marked dependency cycle with two back edges", (t) => {
+  const cyclicLock = `version = 1
+
+[[package]]
+name = "my-app"
+source = { virtual = "." }
+dependencies = [
+    { name = "pkg-a", marker = "python_version >= '3.12'" },
+]
+
+[[package]]
+name = "pkg-a"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pkg-b" },
+    { name = "pkg-c" },
+]
+wheels = [{ url = "https://files.pythonhosted.org/packages/pkg_a-1.0.0-py3-none-any.whl", hash = "sha256:${"a".repeat(64)}", size = 1000 }]
+
+[[package]]
+name = "pkg-b"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pkg-a", marker = "sys_platform == 'linux'" },
+]
+wheels = [{ url = "https://files.pythonhosted.org/packages/pkg_b-1.0.0-py3-none-any.whl", hash = "sha256:${"a".repeat(64)}", size = 1000 }]
+
+[[package]]
+name = "pkg-c"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pkg-a", marker = "sys_platform == 'darwin'" },
+]
+wheels = [{ url = "https://files.pythonhosted.org/packages/pkg_c-1.0.0-py3-none-any.whl", hash = "sha256:${"a".repeat(64)}", size = 1000 }]
+`;
+  const { result, installed } = scan(t, {
+    "uv.lock": cyclicLock,
+    "src/a.py": "x = 1\n",
+  });
+  assert.equal(result.ok, true, result.errorMessage);
+  assert.match(
+    installed,
+    new RegExp(`pkg-a==1\\.0\\.0 ; \\(\\(python_version >= '3\\.12'\\)\\) ${HASH}`, "u"),
+  );
+});
+
+test("uv.lock installation errors direct users to pyproject.toml and uv lock", (t) => {
+  assert.throws(
+    () =>
+      scan(
+        t,
+        { "uv.lock": UV_LOCK_PYGMENTS, "src/a.py": "import pygments\n" },
+        { env: { UV_ERROR: "Hash mismatch" } },
+      ),
+    /pyproject\.toml.*uv lock/u,
+  );
+});

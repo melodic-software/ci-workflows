@@ -739,7 +739,12 @@ for (const { tool, name, bad } of OPTION_LIKE_NAMES) {
     const repository = change(t, { edit: { [name]: bad, [other]: bad } });
     const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-named-"));
     t.after(() => fs.rmSync(standardsDir, { recursive: true, force: true }));
-    writeFiles(standardsDir, { ".yamllint.yaml": "extends: default\n" });
+    writeFiles(standardsDir, {
+      ".yamllint.yaml": "extends: default\n",
+      "components/biome/biome.json": '{ "root": false }\n',
+      "components/biome/biome-complexity.json": '{ "root": false }\n',
+      "components/ty/ty.toml": "",
+    });
     const result = check(repository, { tool, standardsDir });
     assert.deepEqual(
       new Set(result.blockingFindings.map(({ file }) => file)),

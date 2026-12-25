@@ -1,7 +1,6 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
@@ -442,38 +441,74 @@ test("a rejected tidying patch counts toward the area's failure streak", async (
   ]);
 });
 
-test("a rejected investigation stops before its comment and labels and counts as a failure", () => {
+test("publish-investigation publishes GitHub Issue Artifacts with zero branch pushes or pruning", () => {
   const { steps } = loadAction("publish-investigation").runs;
-  const stop = steps[steps.findIndex(({ id }) => id === "push") + 1];
-  const push = {
-    outcome: "success",
-    outputs: { "rejected-reason": "investigation/explore.md:1: rule" },
-  };
-  assert.equal(evaluateExpression(stop.if, { steps: { push } }), true);
-  assert.equal(evaluateExpression(stop.if, { steps: { push: { outcome: "success" } } }), false);
-  const run = spawnSync("bash", ["-c", stop.run], {
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      REJECTED_REASON: evaluateExpression(stop.env.REJECTED_REASON, {
-        steps: { push },
-      }),
-    },
-  });
-  assert.equal(run.status, 1);
-  assert.equal(run.stdout, "::error::Nothing was pushed: investigation/explore.md:1: rule\n");
+  const usesList = steps.map((step) => step.uses || "");
+  const scriptList = steps.map((step) => step.with?.script || "");
+  assert.ok(
+    !usesList.some((uses) => uses.includes("publish-verified-commit")),
+    "publish-investigation must not push investigation branches",
+  );
+  assert.ok(
+    !scriptList.includes("investigation:prune-branch"),
+    "publish-investigation must not prune retired investigation branches",
+  );
+
+  for (const [id, name, event] of [
+    ["publish_explore", "explore.md", "explored"],
+    ["publish_research", "research.md", "researched"],
+  ]) {
+    const step = stepById(steps, id);
+    assert.ok(step, `expected ${id} step`);
+    assert.equal(step.uses, "$/.github/actions/publish-github-artifact");
+    assert.equal(step.with.kind, "issue");
+    assert.equal(step.with.name, name);
+    assert.equal(step.env.ARTIFACT_TYPE, "generic");
+    assert.equal(step.env.ARTIFACT_REQUIRED, "true");
+    assert.match(step.if, new RegExp(`,${event},`, "u"));
+    assert.match(step.if, /steps\.scan\.outcome == 'success'/u);
+    assert.doesNotMatch(step.if, /!cancelled\(\)/u);
+  }
+
+  assert.ok(stepById(steps, "scan"), "expected content scan step before artifact publish");
+  const stageComment = stepById(steps, "stage-comment");
+  assert.equal(stageComment.env.ISSUE_NUMBER, `\${{ inputs.issue-number }}`);
   for (const id of ["stage-comment", "emit"]) {
     assert.doesNotMatch(stepById(steps, id).if, /always\(\)|failure\(\)|cancelled\(\)/u, id);
   }
 
-  const [, taskResult] = /toJSON\((\(steps\.push\.outcome .*? 'success')\)/u.exec(
+  const [, taskResult] = /toJSON\((\(steps\.stage\.outcome .*? 'success')\)/u.exec(
     stepById(steps, "emit-telemetry").with["options-json"],
   );
-  assert.equal(evaluateExpression(taskResult, { steps: { push } }), "failure");
+  const okSteps = {
+    stage: { outcome: "success" },
+    scan: { outcome: "success" },
+    publish_explore: { outcome: "success" },
+    publish_research: { outcome: "skipped" },
+    emit: { outcome: "success", outputs: { "compensation-needed": "false" } },
+  };
   assert.equal(
-    evaluateExpression(taskResult, { steps: { push: { outcome: "success" } } }),
-    "success",
+    evaluateExpression(taskResult, {
+      steps: { ...okSteps, publish_explore: { outcome: "failure" } },
+    }),
+    "failure",
   );
+  assert.equal(
+    evaluateExpression(taskResult, {
+      steps: { ...okSteps, scan: { outcome: "failure" } },
+    }),
+    "failure",
+  );
+  assert.equal(
+    evaluateExpression(taskResult, {
+      steps: {
+        ...okSteps,
+        emit: { outcome: "success", outputs: { "compensation-needed": "true" } },
+      },
+    }),
+    "failure",
+  );
+  assert.equal(evaluateExpression(taskResult, { steps: okSteps }), "success");
 });
 
 test("a rejected work patch reaches the issue comment with its reason", async () => {

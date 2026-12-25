@@ -26,7 +26,9 @@ updates:
           - '*'
 
   - package-ecosystem: npm
-    directory: /
+    directories:
+      - /
+      - /.github/actions/setup-agent-runner/playwright
     labels: ["dependencies"]
     schedule:
       interval: weekly
@@ -65,5 +67,22 @@ updates:
           - '*'
         update-types: [minor, patch]
       dotnet-sdk-major:
+        patterns:
+          - '*'
+
+  - package-ecosystem: docker
+    directories:
+      - /images/ci-dotnet
+      - /images/ci-playwright
+    labels: ["dependencies"]
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build
+    cooldown:
+      default-days: 7
+    groups:
+      ci-images:
         patterns:
           - '*'

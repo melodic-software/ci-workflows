@@ -260,6 +260,11 @@ export interface InvestigationConfig {
   readonly branchPrefix: string;
 }
 
+export interface DiscoveryConfig {
+  readonly crossRepoRead: boolean;
+  readonly strictCleanRoom: boolean;
+}
+
 export interface ImplementationConfig {
   readonly inlineRefine: {
     readonly enabled: boolean;
@@ -308,6 +313,7 @@ export interface ResolvedAutomationConfig {
   readonly capabilities: Readonly<Record<string, CapabilityGrantPolicy>>;
   readonly workAdmission: WorkAdmissionConfig;
   readonly investigation: InvestigationConfig;
+  readonly discovery: DiscoveryConfig;
   readonly implementation: ImplementationConfig;
   readonly simplification: SimplificationConfig;
   readonly telemetry: TelemetryConfig;

@@ -13,6 +13,11 @@ const INVESTIGATION_KEYS: ReadonlySet<string> = new Set([
   "branchPrefix",
 ] satisfies (keyof ResolvedAutomationConfig["investigation"])[]);
 
+const DISCOVERY_KEYS: ReadonlySet<string> = new Set([
+  "crossRepoRead",
+  "strictCleanRoom",
+] satisfies (keyof ResolvedAutomationConfig["discovery"])[]);
+
 const BRANCH_PREFIX = {
   pattern: /^[a-z0-9][a-z0-9/_-]{0,63}$/u,
   description:
@@ -42,6 +47,25 @@ export function parseInvestigationConfig(
     branchPrefix:
       readShapedText(raw.branchPrefix, "investigation.branchPrefix", BRANCH_PREFIX, rejections) ??
       defaults.branchPrefix,
+  };
+}
+
+export function parseDiscoveryConfig(
+  raw: unknown,
+  rejections: Rejection[],
+): ResolvedAutomationConfig["discovery"] {
+  const defaults = DEFAULT_AUTOMATION_CONFIG.discovery;
+  if (raw === undefined) {
+    return defaults;
+  }
+  if (!acceptsObject(raw, "discovery", "discovery", rejections)) return defaults;
+  rejectUnknownKeys(raw, DISCOVERY_KEYS, "discovery", rejections, "discovery property");
+  return {
+    crossRepoRead:
+      readOptionalBoolean(raw, "crossRepoRead", "discovery", rejections) ?? defaults.crossRepoRead,
+    strictCleanRoom:
+      readOptionalBoolean(raw, "strictCleanRoom", "discovery", rejections) ??
+      defaults.strictCleanRoom,
   };
 }
 

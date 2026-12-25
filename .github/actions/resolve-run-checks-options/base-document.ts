@@ -29,10 +29,19 @@ export function normalizeConfigPath(rawPath: string): string {
   return normalized;
 }
 
-export function isOnBaseBranch(rootDir: string, rawBaseRef: string, file: string): boolean {
+export function readBaseText(
+  rootDir: string,
+  rawBaseRef: string,
+  file: string,
+): string | undefined {
   const baseRef = qualifyBaseRef(normalizeBaseBranch(rawBaseRef));
-  return readBaseFile(rootDir, baseRef, file) !== null;
+  const content = readBaseFile(rootDir, baseRef, file);
+  if (content === null) return undefined;
+  return content === BASE_FILE_UNREADABLE ? "" : content.toString("utf8");
 }
+
+export const isOnBaseBranch = (rootDir: string, rawBaseRef: string, file: string): boolean =>
+  readBaseText(rootDir, rawBaseRef, file) !== undefined;
 
 export function readBaseDocument(
   rootDir: string,

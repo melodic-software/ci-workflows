@@ -32,8 +32,6 @@ export const OPERATIONS = Object.freeze({
     (await investigation()).postInvestigationComment(runtime),
   "investigation:precheck-fetch": async (runtime) =>
     (await precheck()).fetchPrecheckContext(runtime),
-  "investigation:prune-branch": async (runtime) =>
-    (await investigation()).pruneInvestigationBranch(runtime),
   "investigation:stage-context": async (runtime) =>
     (await investigation()).stageInvestigationContext(runtime),
   "investigation:stage-files": async (runtime) =>

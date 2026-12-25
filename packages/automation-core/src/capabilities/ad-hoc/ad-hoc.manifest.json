@@ -1,0 +1,11 @@
+{
+  "$schema": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/v1/prompt-manifest.schema.json",
+  "schemaVersion": 1,
+  "capability": "ad-hoc",
+  "stage": "ad-hoc",
+  "workType": "coding",
+  "allowedEffects": ["read-only", "branch-push", "pull-request-write"],
+  "outputSchema": "packages/automation-core/src/capabilities/ad-hoc/ad-hoc.schema.json",
+  "maxBytes": 2560,
+  "requireRunProvenEvidence": true
+}

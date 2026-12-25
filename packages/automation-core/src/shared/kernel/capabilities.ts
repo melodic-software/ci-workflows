@@ -22,6 +22,7 @@ export const CAPABILITY_IDS = Object.freeze([
   "architecture-scanning",
   "mutation-testing",
   "telemetry-analysis",
+  "ad-hoc",
 ] as const);
 export type CapabilityId = (typeof CAPABILITY_IDS)[number];
 
@@ -226,6 +227,16 @@ export const CAPABILITY_METADATA: Readonly<Record<CapabilityId, CapabilityMetada
       usesAgentInference: false,
       requiresSplitRunners: false,
     }),
+    "ad-hoc": defineCapability({
+      id: "ad-hoc",
+      workflowFile: "ad-hoc-agent.yml",
+      workType: "coding",
+      defaultCapabilityTier: "balanced",
+      defaultAutonomyTier: 1,
+      allowedEffects: ["read-only", "comment", "branch-push", "pull-request-write"],
+      usesAgentInference: true,
+      requiresSplitRunners: true,
+    }),
   });
 
 export function isCapabilityId(value: string): value is CapabilityId {
@@ -284,6 +295,12 @@ export function getCapabilityMetadata(id: CapabilityId): CapabilityMetadata {
 }
 
 const READ_ONLY_EFFECTS: readonly AllowedEffect[] = Object.freeze(["read-only"]);
+const AD_HOC_DRAFT_EFFECTS: readonly AllowedEffect[] = Object.freeze([
+  "read-only",
+  "comment",
+  "branch-push",
+  "pull-request-write",
+]);
 
 const STAGE_AGENT_EFFECTS: Readonly<Record<string, readonly AllowedEffect[]>> = Object.freeze({
   "code-review": READ_ONLY_EFFECTS,
@@ -317,6 +334,8 @@ const STAGE_AGENT_EFFECTS: Readonly<Record<string, readonly AllowedEffect[]>> = 
   "code-tidying": CAPABILITY_METADATA["code-tidying"].allowedEffects,
   "tidy-code": CAPABILITY_METADATA["code-tidying"].allowedEffects,
   tidy: CAPABILITY_METADATA["code-tidying"].allowedEffects,
+  "ad-hoc": READ_ONLY_EFFECTS,
+  "ad-hoc-draft": AD_HOC_DRAFT_EFFECTS,
 });
 
 export function inferAgentEffectsForStage(stageOrCapability: string): readonly AllowedEffect[] {

@@ -38,7 +38,8 @@
         "code-tidying",
         "architecture-scanning",
         "mutation-testing",
-        "telemetry-analysis"
+        "telemetry-analysis",
+        "ad-hoc"
       ]
     },
     "stage": {

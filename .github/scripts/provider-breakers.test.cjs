@@ -57,7 +57,7 @@ function runCore(command, env, stage = "") {
 }
 
 test("every lane that runs an agent passes its breaker to its configuration", () => {
-  assert.equal(LANES.length, 9);
+  assert.equal(LANES.length, 10);
   for (const file of LANES) {
     const { env } = configStepOf(file);
     assert.equal(env?.[BREAKER], `\${{ vars.${BREAKER} == 'true' }}`, file);
@@ -103,6 +103,14 @@ const SELECTED = ".outputs.selected-issue != ''";
 const SHOULD_RUN = ".outputs.should-run == 'true'";
 const HAS_PARTITIONS = ".outputs.partition-count != ''";
 const GATES = {
+  "ad-hoc-agent.yml": {
+    steps: [],
+    jobs: {
+      "run-ad-hoc-agent": SHOULD_RUN,
+      "push-ad-hoc-draft": ".outputs.can-publish == 'true'",
+      "publish-ad-hoc-result": SHOULD_RUN,
+    },
+  },
   "explore.yml": {
     steps: Array(2).fill("steps.plan.outputs.run-explore == 'true'"),
     jobs: {

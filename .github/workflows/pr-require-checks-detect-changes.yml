@@ -1,0 +1,44 @@
+name: PR Require Checks Detect Changes
+
+on:
+  workflow_call:
+    inputs:
+      filters:
+        description: Newline-separated filter groups mapping names to path patterns.
+        required: false
+        type: string
+        default: ''
+      defaults:
+        description: Optional built-in filter set name (`run-checks` or empty).
+        required: false
+        type: string
+        default: ''
+    outputs:
+      results:
+        description: JSON object mapping each filter-group name to `"true"` or `"false"`.
+        value: ${{ jobs.detect-changes.outputs.results }}
+      skipped:
+        description: Comma-delimited list of skipped filter groups wrapped in leading and trailing commas.
+        value: ${{ jobs.detect-changes.outputs.skipped }}
+
+permissions: {}
+
+jobs:
+  detect-changes:
+    name: Detect Changes
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      results: ${{ steps.detect.outputs.results }}
+      skipped: ${{ steps.detect.outputs.skipped }}
+    steps:
+      - name: Detect relevant jobs
+        id: detect
+        uses: $/.github/actions/detect-changes
+        with:
+          filters: ${{ inputs.filters }}
+          defaults: ${{ inputs.defaults }}

@@ -37,6 +37,9 @@ outputs:
   dependabot-tier:
     description: Classified Dependabot tier (`auto`, `review`, or `not-dependabot`).
     value: ${{ steps.dependabot.outputs.dependabot-tier }}
+  dependabot-commits-verified:
+    description: "`true` when every commit on the Dependabot PR passed verified-commit checks."
+    value: ${{ steps.dependabot.outputs.dependabot-commits-verified || 'false' }}
   dependabot-reasons:
     description: Comma-separated reasons when Dependabot tier is `review`.
     value: ${{ steps.dependabot.outputs.dependabot-reasons }}

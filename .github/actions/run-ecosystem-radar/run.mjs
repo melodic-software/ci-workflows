@@ -135,15 +135,20 @@ export function runEcosystemRadar({
   run = defaultRun,
   now = new Date(),
 }) {
-  const entry = standardsRoot ? path.join(standardsRoot, RADAR_REL_PATH) : "";
-  if (!entry || !fs.existsSync(entry)) {
+  const trimmedRoot = String(standardsRoot || "").trim();
+  if (!trimmedRoot) {
     return {
       skipped: true,
       hasFindings: false,
       issueNumber: "",
-      markdown:
-        "Ecosystem radar skipped: `components/ecosystem-radar/check-ecosystem-radar.mjs` is not yet present in the `standards` checkout.",
+      markdown: "Ecosystem radar skipped: no `standards` checkout directory was provided.",
     };
+  }
+  const entry = path.join(trimmedRoot, RADAR_REL_PATH);
+  if (!fs.existsSync(entry)) {
+    throw new Error(
+      `ecosystem-radar expects ${RADAR_REL_PATH} in melodic-software/standards, and standardsRoot (${JSON.stringify(trimmedRoot)}) does not hold ${entry}.`,
+    );
   }
 
   const scan = run(process.execPath, [entry, "--json"], {

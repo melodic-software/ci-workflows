@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/v1/live-review-eval.schema.json",
   "title": "Live Review Eval Summary v1",
-  "description": "Result of one lane of the live review eval. The same format is committed as the lane's baseline.",
+  "description": "Result of one lane of the live review eval. The lane's baseline has the same format, with its cases in one file for each label.",
   "type": "object",
   "additionalProperties": true,
   "required": [
@@ -42,6 +42,20 @@
         "model": { "type": "string", "minLength": 1 },
         "effort": { "type": "string", "minLength": 1 },
         "maxTurns": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "trialOverrides": {
+      "description": "Present when a trial file replaced the lane's docs/review/<lane>.md of a repository.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["repo", "sha256"],
+        "properties": {
+          "repo": { "type": "string", "minLength": 1 },
+          "sha256": { "$ref": "#/$defs/sha256" }
+        }
       }
     },
     "modelsUsed": {

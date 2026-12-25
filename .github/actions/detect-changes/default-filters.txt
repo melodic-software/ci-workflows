@@ -70,6 +70,12 @@ ast-grep:
   **/*.cts
   **/*.mts
   **/*.tsx
+  **/*.py
+  **/*.pyi
+  **/*.go
+  **/*.cs
+  **/*.sh
+  **/*.bash
   automation.json
   .github/automation.json
   .github/workflows/*pr-*-checks.yml

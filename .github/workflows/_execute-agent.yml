@@ -118,12 +118,13 @@ jobs:
         with:
           inputs-json: ${{ toJSON(inputs) }}
           options-json: ${{ inputs.options-json }}
-          defaults-json: '{"credential-kind":"primary","permission-mode":"dontAsk","block-outside-reads":false,"sandbox":"true","otel-receiver":"true","cli-version":"latest","timeout-minutes":"45","trusted-prompts-only":true,"export-patch":false,"soft-fail":"false","config-path":"automation.json"}'
+          defaults-json: '{"credential-kind":"primary","permission-mode":"dontAsk","block-outside-reads":false,"sandbox":"true","otel-receiver":"true","cli-version":"latest","timeout-minutes":"45","trusted-prompts-only":true,"export-patch":false,"soft-fail":"false","config-path":"automation.json","install-pwsh":"false","install-playwright":"false"}'
 
       - name: Prepare agent runner environment
         uses: $/.github/actions/setup-agent-runner
         with:
           timeout-minutes: ${{ steps.opts.outputs.timeout-minutes }}
+          options-json: ${{ steps.opts.outputs.resolved-json }}
 
       - name: Install subprocess isolation on Linux runners
         if: ${{ runner.os == 'Linux' }}
@@ -206,9 +207,9 @@ jobs:
           exit 1
 
       - name: Install the repository's locked packages
-        if: ${{ steps.opts.outputs.export-patch == 'true' }}
+        if: ${{ steps.opts.outputs.export-patch == 'true' || inputs.stage == 'spec-verify' }}
         continue-on-error: ${{ inputs.stage == 'pull-request-unblocking' }}
-        timeout-minutes: 15
+        timeout-minutes: 20
         uses: $/.github/actions/install-agent-packages
 
       - name: Invoke headless agent adapter

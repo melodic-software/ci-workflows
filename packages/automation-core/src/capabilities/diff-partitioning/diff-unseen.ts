@@ -1,8 +1,10 @@
+import { classifyDiffFile } from "./diff-classify.ts";
 import type { ClassifiedDiffFile, DiffFileCategory, FinalizedPartition } from "./diff-types.ts";
 
 export interface UnseenDiffFile {
   readonly filename: string;
   readonly reason: string;
+  readonly skipped?: true;
 }
 
 const LEFT_OUT: Readonly<Record<Exclude<DiffFileCategory, "reviewable">, string>> = {
@@ -17,6 +19,16 @@ const LEFT_OUT: Readonly<Record<Exclude<DiffFileCategory, "reviewable">, string>
 };
 
 const REPLACEMENT_CHARACTER = "\uFFFD";
+
+const PLAIN_FILE_OR_NONE: ReadonlySet<string | undefined> = new Set(["100644", "000000"]);
+
+const isPlainName = (filename: string): boolean =>
+  classifyDiffFile({ filename }).riskTier !== "A" && !filename.includes(REPLACEMENT_CHARACTER);
+
+const isSkippedOnPurpose = (file: ClassifiedDiffFile): boolean =>
+  Boolean(file.isSkippedPath) &&
+  [file.oldMode, file.newMode].every((mode) => PLAIN_FILE_OR_NONE.has(mode)) &&
+  [file.filename, file.oldFilename ?? file.filename].every(isPlainName);
 
 const isSameVersion = (file: ClassifiedDiffFile): boolean =>
   file.category !== "reviewable" &&
@@ -39,7 +51,8 @@ function patchGap({ patchText, status, deletions }: ClassifiedDiffFile): string 
  * A copy of another change in this diff counts as shown when that change is. The patch of a rename
  * or a type change holds only the new version, so removed lines are missing from it. Different
  * names that are not valid UTF-8 can decode to one name, and then only one of the files is in the
- * list of changes.
+ * list of changes. A file from a skipped path can have merged unread, so its new name proves nothing
+ * about its text. `skipped` marks a file that `skipPaths` names itself; the merge proof accepts it.
  */
 export function findUnseenFiles(
   files: readonly ClassifiedDiffFile[],
@@ -58,6 +71,9 @@ export function findUnseenFiles(
     if (file.filename.includes(REPLACEMENT_CHARACTER)) {
       return "its name is not valid UTF-8 or contains U+FFFD";
     }
+    if (file.comesFromSkippedPath && !isSkippedOnPurpose(file)) {
+      return "it comes from a path that no reviewer was shown";
+    }
     if (isSameVersion(file)) return "";
     const original = (isCopyOfAnotherChange(file) && byName.get(file.oldFilename ?? "")) || file;
     return original.category === "reviewable"
@@ -67,7 +83,11 @@ export function findUnseenFiles(
 
   return Object.freeze(
     files
-      .map((file) => ({ filename: file.filename, reason: reasonFor(file) }))
+      .map((file) => ({
+        filename: file.filename,
+        reason: reasonFor(file),
+        ...(isSkippedOnPurpose(file) ? { skipped: true as const } : {}),
+      }))
       .filter(({ reason }) => reason !== ""),
   );
 }

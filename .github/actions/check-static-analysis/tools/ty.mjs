@@ -14,15 +14,15 @@ import {
   parseTomlStringEntries,
   readRegularFile,
 } from "./ruff.mjs";
+import { requireInStandardsIfSet } from "./standards-config.mjs";
 
 const PINNED_TY_VERSION = "1.5.0";
 export const TY = { binary: "ty", version: PINNED_TY_VERSION };
 
 export function buildTyEnv(standardsDir, env) {
-  const stdDir = String(standardsDir || "").trim();
-  const cfgPath = stdDir ? path.join(stdDir, "components", "ty", "ty.toml") : "";
-  if (!cfgPath || !fs.existsSync(cfgPath)) return env;
-  const cfgRoot = path.join(stdDir, "components");
+  const cfgPath = requireInStandardsIfSet("ty", standardsDir, "components", "ty", "ty.toml");
+  if (!cfgPath) return env;
+  const cfgRoot = path.join(String(standardsDir).trim(), "components");
   return {
     ...env,
     XDG_CONFIG_HOME: cfgRoot,
@@ -48,14 +48,55 @@ const raisedVersionArgs = (cwd, changedMinor) =>
 
 const requirementsBeside = (file) => path.posix.join(path.posix.dirname(file), "requirements.txt");
 
-function readPins(rootDir, file, base) {
-  if (base) {
-    const text = baseFile(rootDir, base.ref, file)?.toString("utf8") ?? "";
-    return { file, text, baseRef: base.ref };
+function ancestorDirs(file) {
+  const dirs = [];
+  let dir = path.posix.dirname(file);
+  while (true) {
+    dirs.push(dir);
+    if (dir === "." || dir === "") break;
+    const parent = path.posix.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
   }
-  const absolute = path.join(rootDir, file);
-  const isRegularFile = fs.lstatSync(absolute, { throwIfNoEntry: false })?.isFile();
-  return { file, text: isRegularFile ? fs.readFileSync(absolute, "utf8") : "" };
+  return dirs;
+}
+
+function readCandidate(rootDir, file, base, candidateCache) {
+  const cacheKey = `${base?.ref ?? "head"}:${file}`;
+  if (candidateCache.has(cacheKey)) return candidateCache.get(cacheKey);
+  let result = null;
+  if (base) {
+    const raw = baseFile(rootDir, base.ref, file);
+    if (raw !== null) {
+      result = { file, text: raw.toString("utf8"), baseRef: base.ref };
+    }
+  } else {
+    const absolute = path.join(rootDir, file);
+    const stat = fs.lstatSync(absolute, { throwIfNoEntry: false });
+    if (stat?.isFile()) {
+      result = { file, text: fs.readFileSync(absolute, "utf8") };
+    }
+  }
+  candidateCache.set(cacheKey, result);
+  return result;
+}
+
+function readPinsForTarget(rootDir, targetFile, base, candidateCache) {
+  const reqFile = requirementsBeside(targetFile);
+  const req = readCandidate(rootDir, reqFile, base, candidateCache);
+  if (req !== null) return req;
+  for (const dir of ancestorDirs(targetFile)) {
+    const lockFile = dir === "." ? "uv.lock" : path.posix.join(dir, "uv.lock");
+    const lock = readCandidate(rootDir, lockFile, base, candidateCache);
+    if (lock !== null) return lock;
+  }
+  return { file: reqFile, text: "", ...(base ? { baseRef: base.ref } : {}) };
+}
+
+function uvLockDirs(file) {
+  return ancestorDirs(file).map((dir) =>
+    dir === "." ? "uv.lock" : path.posix.join(dir, "uv.lock"),
+  );
 }
 
 function withFilesBesideChangedPins(snapshot) {
@@ -63,7 +104,9 @@ function withFilesBesideChangedPins(snapshot) {
   if (!changedAll) return snapshot;
   const changed = new Set([...changedAll, ...renames.keys()]);
   const beside = repoFiles.filter(
-    (file) => TY_PATTERN.test(file) && changed.has(requirementsBeside(file)),
+    (file) =>
+      TY_PATTERN.test(file) &&
+      (changed.has(requirementsBeside(file)) || uvLockDirs(file).some((lock) => changed.has(lock))),
   );
   return { ...snapshot, changedAll: [...new Set([...changedAll, ...beside])] };
 }
@@ -72,7 +115,7 @@ const explainUnresolvedImport = (finding) =>
   finding.code === "import-not-found"
     ? {
         ...finding,
-        message: `${finding.message}. If it is a package, pin it with its hash in ${requirementsBeside(finding.file)} (uv pip compile --generate-hashes)`,
+        message: `${finding.message}. If it is a package, pin it with its hash in ${requirementsBeside(finding.file)} (uv pip compile --generate-hashes) or uv.lock`,
       }
     : finding;
 
@@ -114,12 +157,16 @@ export function checkTy(ctx) {
         emptyMessage: "No Python files found",
         judgesFilesTogether: true,
         scanDir: (cwd, targets, judged, base) => {
+          const candidateCache = new Map();
           const packagesByPins = new Map();
           const filesByPackages = Map.groupBy(targets, (target) => {
-            const file = requirementsBeside(base ? base.pathOf(target) : target);
-            if (!packagesByPins.has(file))
-              packagesByPins.set(file, packageFolder(readPins(cwd, file, base)));
-            return packagesByPins.get(file);
+            const targetPath = base ? base.pathOf(target) : target;
+            const pins = readPinsForTarget(cwd, targetPath, base, candidateCache);
+            const cacheKey = `${base?.ref ?? "head"}:${pins.file}`;
+            if (!packagesByPins.has(cacheKey)) {
+              packagesByPins.set(cacheKey, packageFolder(pins));
+            }
+            return packagesByPins.get(cacheKey);
           });
           return [...filesByPackages].flatMap(([packages, files]) =>
             runTy(cwd, files, packages, judged),

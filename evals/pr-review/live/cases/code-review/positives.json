@@ -132,43 +132,11 @@
         "path": ".github/actions/publish-github-artifact/publish.sh",
         "lineStart": 31,
         "lineEnd": 34,
-        "summary": "The issue branch always runs 'gh issue artifact create' and never looks for an artifact of the same name. The mutation report targets one sticky issue on every run, so each run adds another duplicate mutation-survivor-report artifact.",
-        "secondSummary": "For kind=issue the script always runs `gh issue artifact create` and never looks for an existing artifact with the same name. publish-mutation-report calls it on every run against the same sticky issue, so each run adds another duplicate mutation-survivor-report artifact."
+        "summary": "The issue branch always runs 'gh issue artifact create' and never looks for an artifact of the same name. The mutation report normally goes to the pull request, so each repeated run on the same pull request adds another duplicate mutation-survivor-report artifact.",
+        "secondSummary": "For kind=issue the script always runs `gh issue artifact create` and never looks for an existing artifact with the same name. publish-mutation-report calls it on every run, normally with the pull request as the target, so each repeated run on the same pull request adds another duplicate mutation-survivor-report artifact."
       },
       "repairedBy": 1669,
       "split": "train"
-    },
-    {
-      "id": "ci-workflows-500",
-      "repo": "ci-workflows",
-      "pr": 500,
-      "headSha": "dcc790b7f84e72f927e1d762ac5d0658c11113cb",
-      "baseSha": "822edd1a47fd95aeaaafe934dbbfa7aed60fc84a",
-      "baseRef": "main",
-      "mergedAt": "2026-08-20T07:15:05Z",
-      "standardsRef": "f4ffa4c77c03935cf8ef112e49029bae857592d8",
-      "label": "positive",
-      "verdictAgreed": false,
-      "category": "breaks-older-pin",
-      "changedLines": 74,
-      "commits": 1,
-      "titleSha256": "af02a72244ed3c0e57f1eb33ac6acf02e1c6c80dfa4fa91fe31d614131110528",
-      "bodySha256": "a4b3aa78302f563e5385b8f1265967e8117e75aeff2aeace9900d7429a870392",
-      "linkedIssues": [
-        {
-          "number": 499,
-          "bodySha256": "cde985cf1d17154ed2edc72fb6c2b63ef1eafdd1bafd34b76d86e2cccb6d9c04"
-        }
-      ],
-      "defect": {
-        "path": ".github/workflows/standards-sync.yml",
-        "lineStart": 79,
-        "lineEnd": 89,
-        "summary": "Node setup and npm ci --prefix distribution now run on every sync, but standards-ref accepts any branch, tag or SHA. A caller pinned to a ref from before the Node engine has no such package, so the job fails although the Bash engine at that ref needs no Node.",
-        "secondSummary": "The new Node setup and `npm ci --prefix distribution` steps run unconditionally, although the standards-ref input accepts any branch, tag or SHA. A ref without .node-version or distribution/package.json now fails the job instead of running the Bash engine."
-      },
-      "repairedBy": 502,
-      "split": "held-out"
     },
     {
       "id": "ci-workflows-949",
@@ -631,7 +599,7 @@
         "path": ".claude/ecosystems/cross-cutting.yaml",
         "lineStart": 10,
         "lineEnd": 16,
-        "summary": "check-cmd lists several commands on separate lines and is run as one shell string, so its exit status is only that of the last command. A failing typos, gitleaks or editorconfig-checker run is reported as a pass whenever lychee passes; yaml.yaml hides an actionlint failure behind zizmor in the same way.",
+        "summary": "check-cmd lists several commands on separate lines, so when run whole, as its contract says, its exit status is only that of the last command. A failing typos, gitleaks or editorconfig-checker run is reported as a pass whenever lychee passes; yaml.yaml hides an actionlint failure behind zizmor in the same way.",
         "secondSummary": "The check-cmd block lists several tools one per line with no status handling. Run as one shell string it returns only the last command's exit status, so a failing typos, gitleaks or editorconfig-checker is hidden when lychee passes. The same defect is in .claude/ecosystems/yaml.yaml:9-11, where a failing actionlint is hidden by zizmor."
       },
       "repairedBy": 1007,

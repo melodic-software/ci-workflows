@@ -1,6 +1,7 @@
 import {
   type FailoverDecision,
   PROTECTED_HOSTED_ROLE_VARIABLES,
+  type RepositoryOverrideDecision,
   type RequeuePlan,
 } from "./types.ts";
 
@@ -10,6 +11,8 @@ export interface SummaryContext {
   readonly dryRun: boolean;
   readonly appliedPatchCount: number;
   readonly dispatchedRequeueCount: number;
+  readonly repositoryOverrideDecisions?: readonly RepositoryOverrideDecision[] | undefined;
+  readonly orgApplyError?: string | undefined;
   readonly targetScope?: string | undefined;
   readonly cleanedCanaryVariables?: readonly string[] | undefined;
 }
@@ -55,6 +58,46 @@ function appendDetailSections(
   }
 }
 
+function sanitizeMarkdownCell(value: string): string {
+  return value.replaceAll(/\r?\n/gu, " ").replaceAll("|", "/").replaceAll("`", "'").trim();
+}
+
+function formatOverrideStatus(item: RepositoryOverrideDecision): string {
+  const baseReason = sanitizeMarkdownCell(item.reason);
+  if (item.failClosed) {
+    const detail = sanitizeMarkdownCell(item.errorMessage ?? "error");
+    return `fail-closed: ${detail}`;
+  }
+  if (item.errorMessage !== undefined) {
+    return `${baseReason}; ${sanitizeMarkdownCell(item.errorMessage)}`;
+  }
+  if (item.cleanedVariables !== undefined && item.cleanedVariables.length > 0) {
+    return `${baseReason}; cleaned ${item.cleanedVariables.length} variable(s)`;
+  }
+  return baseReason;
+}
+
+function appendRepositoryOverrideSection(
+  lines: string[],
+  overrides: readonly RepositoryOverrideDecision[] | undefined,
+): void {
+  if (overrides === undefined || overrides.length === 0) {
+    return;
+  }
+  lines.push("", "#### Repository Routing Overrides", "");
+  lines.push("| Repository | Strategy | Transition | Patches | Status |");
+  lines.push("| --- | --- | --- | --- | --- |");
+  for (const item of overrides) {
+    const repo = sanitizeMarkdownCell(item.repository);
+    const prev = sanitizeMarkdownCell(item.previousTierId);
+    const next = sanitizeMarkdownCell(item.nextTierId);
+    const status = formatOverrideStatus(item);
+    lines.push(
+      `| \`${repo}\` | \`${item.strategy}\` | \`${prev}\` -> \`${next}\` | ${item.patches.length} (${item.appliedPatchCount} applied) | ${status} |`,
+    );
+  }
+}
+
 export function renderFailoverStepSummary(context: SummaryContext): string {
   const { decision, requeuePlan, dryRun } = context;
   const modeLabel = dryRun ? "dry-run (no writes)" : "live";
@@ -90,7 +133,12 @@ export function renderFailoverStepSummary(context: SummaryContext): string {
     lines.push(`- **Cleaned Canary Variables**: ${cleanedLabel}`);
   }
 
+  if (context.orgApplyError !== undefined) {
+    lines.push(`- **Org Apply Error**: ${sanitizeMarkdownCell(context.orgApplyError)}`);
+  }
+
   appendDetailSections(lines, decision, requeuePlan);
+  appendRepositoryOverrideSection(lines, context.repositoryOverrideDecisions);
   lines.push("");
   return lines.join("\n");
 }
@@ -109,6 +157,10 @@ export function serializeGitHubOutputs(context: SummaryContext): string {
     appliedPatchCount: context.appliedPatchCount,
     dispatchedRequeueCount: context.dispatchedRequeueCount,
     ...(context.targetScope === undefined ? {} : { targetScope: context.targetScope }),
+    ...(context.repositoryOverrideDecisions !== undefined &&
+    context.repositoryOverrideDecisions.length > 0
+      ? { repositoryOverrideDecisions: context.repositoryOverrideDecisions }
+      : {}),
     ...(context.cleanedCanaryVariables === undefined
       ? {}
       : { cleanedCanaryVariables: context.cleanedCanaryVariables }),

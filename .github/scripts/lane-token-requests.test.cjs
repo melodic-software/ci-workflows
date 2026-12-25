@@ -41,11 +41,11 @@ test("every lane token request names its own workflow and one fixed activity", (
 });
 
 for (const lane of ["explore", "research"]) {
-  test(`${lane}.yml publishes through the activity publish-investigation`, () => {
+  test(`${lane}.yml publishes through the issue-write activity ${lane}`, () => {
     const publish = laneRequests.filter(({ job }) => job === `${lane}.yml:publish-investigation`);
     assert.deepEqual(
       publish.map((request) => [request.lane, request.activity]),
-      [[lane, "publish-investigation"]],
+      [[lane, lane]],
     );
   });
 }

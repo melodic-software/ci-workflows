@@ -4,6 +4,8 @@ import process from "node:process";
 import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
 import { maybePostStaleNeedsHumanDequeueDiagnostic } from "./stale-hold-diagnostic.mjs";
 
+const DEPENDABOT_ID = 49699333;
+
 const RECONCILE_OPTION_SPECS = [
   { key: "pr-number", envVar: "PR_NUMBER", defaultValue: "" },
   { key: "head-sha", envVar: "HEAD_SHA", defaultValue: "" },
@@ -13,7 +15,19 @@ const RECONCILE_OPTION_SPECS = [
   { key: "merge-enabled", envVar: "MERGE_ENABLED", defaultValue: "true" },
   { key: "is-fork", envVar: "IS_FORK", defaultValue: "false" },
   { key: "is-draft", envVar: "IS_DRAFT", defaultValue: "false" },
+  { key: "merge-mode", envVar: "MERGE_MODE", defaultValue: "auto" },
+  { key: "dependabot-review-enabled", envVar: "DEPENDABOT_REVIEW_ENABLED", defaultValue: "" },
+  { key: "package-auto-merge", envVar: "PACKAGE_AUTO_MERGE", defaultValue: "true" },
+  { key: "review-only-dependencies", envVar: "REVIEW_ONLY_DEPENDENCIES", defaultValue: "[]" },
+  { key: "publisher-allowlist", envVar: "PUBLISHER_ALLOWLIST", defaultValue: "" },
+  { key: "standards-ref", envVar: "STANDARDS_REF", defaultValue: "main" },
 ];
+
+export function resolveMergeRoute(mergeMode, pullRequest) {
+  if (mergeMode === "dependabot") return "dependabot";
+  if (mergeMode === "agent") return "agent";
+  return pullRequest?.author?.databaseId === DEPENDABOT_ID ? "dependabot" : "agent";
+}
 
 export function resolveReconcileEnv(rawEnv = process.env) {
   return mergeActionOptions({
@@ -28,6 +42,7 @@ const FETCH_STATE_QUERY = `
     repository(owner: $owner, name: $repo) {
       pullRequest(number: $number) {
         id state isDraft isCrossRepository headRefOid baseRefName
+        author { login ... on Bot { databaseId } }
         mergeable mergeStateStatus isInMergeQueue
         mergeQueue { id }
         headRepository { nameWithOwner }
@@ -138,7 +153,7 @@ async function mutateOrFail({ github, core, env, mutation, failure }) {
   }
 }
 
-export async function fetchState({ github, context, env: rawEnv = process.env }) {
+export async function fetchState({ github, context, core, env: rawEnv = process.env }) {
   const env = resolveReconcileEnv(rawEnv);
   const variables = {
     owner: context.repo.owner,
@@ -180,6 +195,7 @@ export async function fetchState({ github, context, env: rawEnv = process.env })
     }),
     "utf8",
   );
+  core?.setOutput("merge-route", resolveMergeRoute(env.MERGE_MODE, pullRequest));
 }
 
 export async function arm({ github, core, env: rawEnv = process.env }) {

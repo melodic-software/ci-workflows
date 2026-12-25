@@ -365,7 +365,7 @@ const runOrder = ({ passFileOnly }) =>
   passFileOnly ? startedAfter : (a, b) => (a.id ?? 0) > (b.id ?? 0);
 
 function assertStartedByTrustedPerson({ options, run, humans, runUrl, readCheck }) {
-  if (humans.length > 0 || options.passFileOnly) {
+  if (options.trustedActorsFile || options.passFileOnly) {
     const actorOk =
       run.actor?.type === "User" &&
       run.triggering_actor?.type === "User" &&

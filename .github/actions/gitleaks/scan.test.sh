@@ -410,6 +410,20 @@ annotation_output="$(
     bash "$action_dir/scan.sh" 2>&1 || true
 )"
 grep -F '::error file=src/test%3Afile%2C100%25%0D%0A.js,line=7::Secret detected by Gitleaks (rule: test,rule:100%25%0D%0A).' <<<"$annotation_output" >/dev/null
+revoke_first='Fix: revoke the secret first'
+if [[ "$(grep -cF "$revoke_first" <<<"$annotation_output")" != 1 ]]; then
+  echo 'a directory finding does not say once to revoke the secret first' >&2
+  exit 1
+fi
+git_annotations="$(
+  "${scan_env[@]}" FAKE_MODE=finding PATH_TO_SCAN="$full_repository" SCAN_MODE=git \
+    bash "$action_dir/scan.sh" 2>&1 || true
+)"
+grep -F 'Secret detected by Gitleaks' <<<"$git_annotations" >/dev/null
+if grep -F "$revoke_first" <<<"$git_annotations" >/dev/null; then
+  echo 'a history scan repeats the advice that its caller gives' >&2
+  exit 1
+fi
 if grep -F 'raw-test-secret' <<<"$annotation_output" >/dev/null; then
   echo 'SARIF annotation exposed a raw secret' >&2
   exit 1

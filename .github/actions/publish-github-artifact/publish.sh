@@ -2,7 +2,30 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
+required="${ARTIFACT_REQUIRED:-false}"
+
+emit_published() {
+  if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+    printf 'published=%s\n' "$1" >>"$GITHUB_OUTPUT"
+  fi
+}
+
+fail_or_skip() {
+  local message="$1"
+  emit_published "false"
+  if [[ "$required" == "true" ]]; then
+    printf '::error::publish-github-artifact: %s\n' "$message"
+    exit 1
+  fi
+  printf '::warning::publish-github-artifact: %s\n' "$message"
+  exit 0
+}
+
 if [[ "${ARTIFACT_DISABLED:-}" == "true" || "${GH_ARTIFACTS_DISABLED:-}" == "true" ]]; then
+  if [[ "$required" == "true" ]]; then
+    fail_or_skip "required artifact publication is blocked because GH_ARTIFACTS_DISABLED=true"
+  fi
+  emit_published "false"
   exit 0
 fi
 
@@ -20,19 +43,18 @@ if [[ ! "$target" =~ ^[1-9][0-9]*$ ]]; then
   exit 2
 fi
 if [[ ! -s "$body_file" ]]; then
-  echo "::warning::publish-github-artifact: body file '$body_file' is missing or empty; skipping $kind artifact '$name'"
-  exit 0
+  fail_or_skip "body file '$body_file' is missing or empty; skipping $kind artifact '$name'"
 fi
 
 find_existing_issue_artifact() {
   local list_out
-  local -a list_cmd=("$gh_bin" issue artifact list "$target" --json "number,name")
+  local -a list_cmd=("$gh_bin" issue artifact list "$target" --json "number,name,creator")
   [[ -n "$repo" ]] && list_cmd+=(-R "$repo")
   list_out="$("${list_cmd[@]}" 2>/dev/null || true)"
   [[ -n "$list_out" ]] || return 0
   if command -v jq >/dev/null 2>&1; then
     jq -r --arg name "$name" \
-      '[.[] | select(.name == $name)] | sort_by(.number) | last | .number // empty' \
+      '[.[] | select(.name == $name and ((.creator == null) or (.creator.is_bot == true) or (.creator.login // "" | endswith("[bot]")) or (.creator.login // "" | startswith("app/"))))] | sort_by(.number) | last | .number // empty' \
       <<<"$list_out" 2>/dev/null || true
   fi
 }
@@ -69,6 +91,7 @@ case "$kind" in
 esac
 
 if ! err="$("${cmd[@]}" 2>&1)"; then
-  printf '::warning::publish-github-artifact: %s artifact %s skipped: %s\n' "$kind" "$name" "${err//$'\n'/ }"
+  fail_or_skip "$kind artifact $name failed: ${err//$'\n'/ }"
 fi
+emit_published "true"
 exit 0

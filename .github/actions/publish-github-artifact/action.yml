@@ -31,6 +31,11 @@ inputs:
     required: false
     default: ${{ github.token }}
 
+outputs:
+  published:
+    description: "`true` when the GitHub artifact was durably created or updated."
+    value: ${{ steps.publish.outputs.published || 'false' }}
+
 runs:
   using: composite
   steps:
@@ -39,7 +44,7 @@ runs:
       uses: $/.github/actions/install-gh-extension
 
     - name: Publish additive GitHub artifact
-      if: ${{ env.GH_ARTIFACTS_DISABLED != 'true' }}
+      id: publish
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}

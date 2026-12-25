@@ -1,6 +1,9 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+
+import { normalizeBotBaseLogin, TRUSTED_ORG_BOT_BASE_LOGINS } from "#automation-core/code-hosting";
 
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import { readIssueHold } from "./automation-issue-hold.mjs";
@@ -9,6 +12,12 @@ import { readLabelNames } from "./automation-work-markers.mjs";
 import { fetchIssueComments, withBoundedRetry } from "./automation-work-queue.mjs";
 
 export { WORK_ISSUE_COMMENTS_QUERY } from "./automation-work-queue.mjs";
+
+const ALLOWED_ISSUE_ARTIFACTS = new Set(["explore.md", "research.md"]);
+const TRUSTED_ARTIFACT_BOTS = new Set(TRUSTED_ORG_BOT_BASE_LOGINS);
+const MAX_ARTIFACT_CHARS = 32_000;
+const ARTIFACT_TRUNCATION_SUFFIX = "\n[text after this point removed]";
+const HTML_COMMENT_RE = /<!--[\s\S]*?(?:-->|$)/gu;
 
 export async function fetchOrgPrTemplate({ github, context, core, env = process.env }) {
   let orgTemplate = null;
@@ -32,7 +41,146 @@ export async function fetchOrgPrTemplate({ github, context, core, env = process.
   fs.writeFileSync(env.TEMPLATE_PAYLOAD, JSON.stringify({ orgTemplate }), "utf8");
 }
 
-export async function stageWorkContext({ github, context, core, env = process.env }) {
+function resolveArtifactRepoFull(repo) {
+  if (typeof repo === "string") return repo.trim();
+  return repo?.owner && repo?.repo ? `${repo.owner}/${repo.repo}` : "";
+}
+
+function isTrustedArtifactActor(actor) {
+  const rawLogin = typeof actor === "string" ? actor.trim() : String(actor?.login || "").trim();
+  const actorObj = typeof actor === "object" && actor !== null ? actor : null;
+  const actorType = actorObj?.__typename ?? actorObj?.type ?? "";
+  const isBotActor =
+    actorType === "Bot" ||
+    (typeof actorObj?.is_bot === "boolean" && actorObj.is_bot) ||
+    /\[bot\]$/iu.test(rawLogin) ||
+    /^app\//iu.test(rawLogin);
+  if (!isBotActor) return false;
+  const login = normalizeBotBaseLogin(rawLogin.replace(/^app\//iu, ""));
+  return login !== "" && TRUSTED_ARTIFACT_BOTS.has(login);
+}
+
+function sanitizeArtifactBody(rawBody) {
+  const cleaned = String(rawBody ?? "")
+    .replaceAll("\0", "")
+    .replace(HTML_COMMENT_RE, "[HTML comment removed]")
+    .trim();
+  if (cleaned.length <= MAX_ARTIFACT_CHARS) return cleaned;
+  let cut = MAX_ARTIFACT_CHARS - ARTIFACT_TRUNCATION_SUFFIX.length;
+  const code = cleaned.charCodeAt(cut - 1);
+  if (code >= 0xd800 && code <= 0xdbff) cut -= 1;
+  return `${cleaned.slice(0, cut)}${ARTIFACT_TRUNCATION_SUFFIX}`;
+}
+
+function hasTrustedArtifactProvenance(entry) {
+  if (!isTrustedArtifactActor(entry?.creator)) return false;
+  return entry?.updatedByActor == null || isTrustedArtifactActor(entry.updatedByActor);
+}
+
+function indexLatestTrustedArtifacts(entries, core) {
+  const latestByName = new Map();
+  for (const entry of entries) {
+    const name = typeof entry?.name === "string" ? entry.name.trim() : "";
+    if (!ALLOWED_ISSUE_ARTIFACTS.has(name)) continue;
+    if (!hasTrustedArtifactProvenance(entry)) {
+      core?.warning?.(
+        `Dropped issue artifact '${name}' due to untrusted creator or editor provenance.`,
+      );
+      continue;
+    }
+    const prev = latestByName.get(name);
+    if (!prev || Number(entry?.number ?? 0) >= Number(prev.number ?? 0)) {
+      latestByName.set(name, entry);
+    }
+  }
+  return latestByName;
+}
+
+function selectTrustedIssueArtifacts(entries, core) {
+  if (!Array.isArray(entries)) return [];
+  const verified = [];
+  for (const [name, entry] of indexLatestTrustedArtifacts(entries, core)) {
+    const body = sanitizeArtifactBody(entry?.body);
+    if (body !== "") verified.push({ name, body });
+  }
+  return verified.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function fetchRawIssueArtifacts({ runner, ghBin, issueNumber, repoFull, resolvedToken, core }) {
+  try {
+    const raw = runner(
+      ghBin,
+      [
+        "issue",
+        "artifact",
+        "list",
+        String(issueNumber),
+        "--repo",
+        repoFull,
+        "--json",
+        "number,name,body,creator,updatedByActor",
+      ],
+      {
+        env: resolvedToken ? { ...process.env, GH_TOKEN: resolvedToken } : process.env,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    const parsed = JSON.parse(String(raw || "[]"));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (error) {
+    const stderr = String(error?.stderr || error?.message || error).trim();
+    if (/no artifacts|not found|404/iu.test(stderr)) {
+      core?.info?.(`No issue artifacts staged for #${issueNumber}: ${stderr}`);
+    } else {
+      core?.warning?.(
+        `Could not read issue artifacts for #${issueNumber} (continuing fail-soft): ${stderr}`,
+      );
+    }
+    return [];
+  }
+}
+
+export function downloadIssueArtifacts({
+  issueNumber,
+  repo,
+  artifactsDir,
+  token,
+  disabled = false,
+  ghBin = "gh",
+  execFileSyncFn,
+  core,
+}) {
+  if (disabled || !Number.isInteger(issueNumber) || issueNumber <= 0) return [];
+  const resolvedToken = String(token || "").trim();
+  if (!resolvedToken && typeof execFileSyncFn !== "function") return [];
+  const repoFull = resolveArtifactRepoFull(repo);
+  if (!repoFull || !artifactsDir) return [];
+  const runner = typeof execFileSyncFn === "function" ? execFileSyncFn : execFileSync;
+  const rawEntries = fetchRawIssueArtifacts({
+    runner,
+    ghBin,
+    issueNumber,
+    repoFull,
+    resolvedToken,
+    core,
+  });
+  const verified = selectTrustedIssueArtifacts(rawEntries, core);
+  if (verified.length === 0) return [];
+  fs.mkdirSync(artifactsDir, { recursive: true });
+  for (const item of verified) {
+    fs.writeFileSync(path.join(artifactsDir, item.name), `${item.body}\n`, "utf8");
+  }
+  return verified.map((item) => item.name);
+}
+
+export async function stageWorkContext({
+  github,
+  context,
+  core,
+  env = process.env,
+  execFileSyncFn,
+}) {
   const issueNumber = Number(env.SELECTED_ISSUE);
   const [issueRes, rawComments, corePkg] = await Promise.all([
     withBoundedRetry(() =>
@@ -70,6 +218,17 @@ export async function stageWorkContext({ github, context, core, env = process.en
     const parsed = JSON.parse(env.REQUIRED_SECTIONS || "[]");
     if (Array.isArray(parsed) && parsed.length > 0) requiredSections = parsed;
   } catch {}
+  fs.mkdirSync(env.CONTEXT_DIR, { recursive: true });
+  const stagedArtifacts = downloadIssueArtifacts({
+    issueNumber,
+    repo: context.repo,
+    artifactsDir: path.join(env.CONTEXT_DIR, "artifacts"),
+    token: env.GH_TOKEN,
+    disabled: env.GH_ARTIFACTS_DISABLED === "true",
+    ghBin: env.GH_BIN || "gh",
+    execFileSyncFn,
+    core,
+  });
   const payload = {
     kind: "work-implementation",
     issue_number: issueNumber,
@@ -83,10 +242,10 @@ export async function stageWorkContext({ github, context, core, env = process.en
     labels: readLabelNames(issue.labels),
     comments: selectedComments.comments,
     comments_omitted: selectedComments.omittedCount,
+    staged_artifacts: stagedArtifacts,
     pr_template: env.PR_TEMPLATE || "",
     required_sections: requiredSections,
   };
-  fs.mkdirSync(env.CONTEXT_DIR, { recursive: true });
   fs.writeFileSync(
     path.join(env.CONTEXT_DIR, "context.json"),
     JSON.stringify(payload, null, 2),

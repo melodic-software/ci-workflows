@@ -16,18 +16,56 @@ const WAVE1_REUSABLES = [
     jobId: "pr-check-contract",
     uses: "$/.github/actions/pr-require-checks/check-pr-contract",
     outputs: ["contract", "draft"],
+    emptyLock: true,
+  },
+  {
+    file: "pr-require-checks-managed-files.yml",
+    jobId: "check-managed-files",
+    uses: "$/.github/actions/check-managed-files",
+    outputs: [],
+    emptyLock: false,
+  },
+  {
+    file: "pr-check-contract-private-callers.yml",
+    jobId: "check-private-callers",
+    uses: "$/.github/actions/check-private-callers",
+    outputs: [],
+    emptyLock: false,
   },
   {
     file: "pr-review-resolve-trigger.yml",
     jobId: "resolve-review-trigger",
     uses: "$/.github/actions/resolve-pr-review-trigger",
     outputs: ["proceed", "reason", "pr-number", "head-sha", "pr-author", "head-ref"],
+    emptyLock: true,
+  },
+  {
+    file: "pr-require-checks-detect-changes.yml",
+    jobId: "detect-changes",
+    uses: "$/.github/actions/detect-changes",
+    outputs: ["results", "skipped"],
+    emptyLock: false,
+  },
+  {
+    file: "pr-require-checks-queue-holds.yml",
+    jobId: "check-queue-holds",
+    uses: "$/.github/actions/pr-require-checks/check-queue-holds",
+    outputs: ["checked-prs", "held"],
+    emptyLock: true,
   },
   {
     file: "pr-require-checks-report-status.yml",
     jobId: "report-ci-status",
     uses: "$/.github/actions/pr-require-checks/report-ci-status",
     outputs: ["draft"],
+    emptyLock: true,
+  },
+  {
+    file: "pr-require-checks-review-verdict.yml",
+    jobId: "require-review-verdict",
+    uses: "$/.github/actions/pr-require-checks/require-review-verdict",
+    outputs: ["verdict", "provenance", "run-url"],
+    emptyLock: true,
   },
 ];
 
@@ -48,10 +86,17 @@ test("Wave 1 reusable workflows enforce <= 7 inputs, $/ action refs, zero commen
     assert.ok(job, `${spec.file} must define job ${spec.jobId}`);
     assert.equal(job.steps?.length, 1);
     assert.equal(job.steps[0].uses, spec.uses);
-    assert.ok(
-      lockText.includes(`'.github/workflows/${spec.file}': []`),
-      `actions.lock must record empty dependency list for ${spec.file}`,
-    );
+    if (spec.emptyLock) {
+      assert.ok(
+        lockText.includes(`'.github/workflows/${spec.file}': []`),
+        `actions.lock must record empty dependency list for ${spec.file}`,
+      );
+    } else {
+      assert.ok(
+        lockText.includes(`'.github/workflows/${spec.file}':`),
+        `actions.lock must record dependency entry for ${spec.file}`,
+      );
+    }
   }
 });
 
@@ -146,4 +191,88 @@ test("the outputs come from whichever resolve job ran", () => {
       assert.equal(evaluate(value, { jobs }), "x", `${id}: ${name}`);
     }
   }
+});
+
+test("triage-work-item.yml exposes direct investigation handoff outputs for collapsed triage callers", () => {
+  const triage = parseWorkflow(
+    fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/triage-work-item.yml"), "utf8"),
+  );
+  const outputs = triage.on?.workflow_call?.outputs ?? {};
+  for (const name of [
+    "issue-number",
+    "investigation-command",
+    "investigation-chain-allowed",
+    "should-invoke-investigation",
+    "traceparent",
+  ]) {
+    assert.ok(Object.hasOwn(outputs, name), `missing output ${name}`);
+  }
+  const invokeExpr = triage.jobs["apply-triage"].outputs["should-invoke-investigation"];
+  assert.equal(
+    evaluate(invokeExpr, {
+      steps: {
+        apply: {
+          outputs: {
+            "investigation-chain-allowed": "true",
+            "investigation-command": "needs-exploration",
+          },
+        },
+      },
+    }),
+    true,
+  );
+  assert.equal(
+    evaluate(invokeExpr, {
+      steps: {
+        apply: {
+          outputs: {
+            "investigation-chain-allowed": "true",
+            "investigation-command": "needs-research",
+          },
+        },
+      },
+    }),
+    true,
+  );
+  assert.equal(
+    evaluate(invokeExpr, {
+      steps: {
+        apply: {
+          outputs: {
+            "investigation-chain-allowed": "false",
+            "investigation-command": "needs-exploration",
+          },
+        },
+      },
+    }),
+    false,
+  );
+  assert.equal(
+    evaluate(invokeExpr, {
+      steps: {
+        apply: {
+          outputs: {
+            "investigation-chain-allowed": "true",
+            "investigation-command": "",
+          },
+        },
+      },
+    }),
+    false,
+  );
+  const handoffStep = triage.jobs["apply-triage"].steps.find((step) => step.id === "handoff");
+  assert.equal(
+    evaluate(handoffStep.if, {
+      steps: { apply: { outputs: { "investigation-chain-allowed": "true" } } },
+      needs: { "resolve-config": { outputs: { "skip-handoff-artifact": "true" } } },
+    }),
+    false,
+  );
+  assert.equal(
+    evaluate(handoffStep.if, {
+      steps: { apply: { outputs: { "investigation-chain-allowed": "true" } } },
+      needs: { "resolve-config": { outputs: { "skip-handoff-artifact": "false" } } },
+    }),
+    true,
+  );
 });

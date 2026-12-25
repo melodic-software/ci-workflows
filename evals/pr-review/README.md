@@ -6,8 +6,8 @@ Two separate evals live here.
 | --- | --- | --- |
 | Question | Does the gate logic do the right thing with a given verdict? | Do the review prompts find real defects and let clean changes pass? |
 | Calls a model | Never | Yes, the production lanes with the production settings |
-| Data | Sanitized fixtures in `fixtures/` | 116 real pull requests in `live/cases/` |
-| Runs | Every day, and on pull requests that touch the reviewed code | On request, weekly, and on pull requests that change a prompt |
+| Data | Sanitized fixtures in `fixtures/` | 148 real pull requests in `live/cases/` |
+| Runs | Every day, and on pull requests that touch the reviewed code | On request, weekly, and on pull requests that change how a reviewer starts |
 
 ## Gate eval
 
@@ -33,7 +33,7 @@ It writes `eval-summary.v1.json` (recall, precision, F1, category breakdown, `ba
 
 ## Live review eval
 
-The eval replays 116 merged pull requests through the `code-review`, `security-review` and `merge-risk-classifier` lanes. Each case is a positive (a known defect, or a change that needs a person) or a negative (a clean or routine change). [METHODOLOGY.md](METHODOLOGY.md) explains the design, the labels and the limits.
+The eval replays 148 merged pull requests through the `code-review`, `security-review` and `merge-risk-classifier` lanes. Each case is a positive (a known defect, or a change that needs a person) or a negative (a clean or routine change). [METHODOLOGY.md](METHODOLOGY.md) explains the design, the labels and the limits.
 
 ### Run it
 
@@ -52,7 +52,16 @@ gh workflow run maintenance-run-review-evals.yml -R melodic-software/ci-workflow
 These runs start on their own, and only for a lane that has a baseline:
 
 - every Monday, because the model setting is an alias and the CLI is the latest one, so both can change without a commit here;
-- on a pull request from this repository that changes the lane's prompt, schema, cases or settings.
+- on a pull request from this repository that changes how the reviewer of the lane starts: its finished prompt, schema, model, flags, settings or environment.
+
+`live/start.mjs` decides that without a model. It runs the production code of the base and of the pull request with a stand-in for Claude Code, and compares what the stand-in gets. So a new layout of a schema starts nothing. If the base cannot be read this way, the lane runs. The comparison does not see:
+
+- the other files that the reviewer can read, such as the diff, the policy text and the organization rules;
+- how the sections of a repository get into the prompt, because no case has such a file;
+- the parts that only a runner adds, the version of the CLI and the npm packages;
+- code outside the `paths` of the workflow, because the workflow does not start.
+
+After such a change, start the lane by hand. **A change of the cases starts nothing.** Start the lane by hand when the new cases are ready.
 
 Nothing runs unless the variable `CLAUDE_EVALS_DISABLED` is exactly `false`.
 
@@ -63,6 +72,17 @@ node evals/pr-review/live/run.mjs --lane code-review --reps 1 --mode oracle --ou
 ```
 
 `oracle` must score 100%. `null` must score 0% on positives and 100% on negatives. `error` must score nothing.
+
+### Try review sections of a repository
+
+A repository can change the prompts in its own `docs/review/<stage>.md` ("Review prompt sections" in the [automation policy](../../docs/automation-policy.md)). To measure such a file before it is merged there, put it on a branch of this repository as `live/overrides/<repo>/<stage>.md` and start the workflow with `--ref`.
+
+- In every case of that repository the file replaces the repository's own one, as if it were on the default branch. The prompt is built by the production code. Cases of other repositories do not change.
+- The reviewer's checkout does not hold the file. It gets only the finished prompt.
+- A file that production would refuse, or a file name that is no stage, is a staging error of each case of that repository.
+- A folder name that is no repository of the cases stops the run.
+- The summary names the file with its SHA-256 (`trialOverrides` in `summary.json`). Without that line no trial file was used.
+- Never merge a trial file here. A baseline from such a run is refused.
 
 ### Read the result
 
@@ -87,24 +107,23 @@ The job summary and `summary.md` in the artifact `live-review-eval-<lane>-...` g
 
 ### Accept a new baseline
 
-A baseline is the `summary.json` of a run, committed as `baseline/<lane>.json`. [METHODOLOGY.md](METHODOLOGY.md#first-baseline) explains the numbers of the first one.
+A baseline is the `summary.json` of a run, committed as `baseline/<lane>.json`. Its cases are in `<lane>.positives.json` and `<lane>.negatives.json`, because of the limit of 1000 lines. [METHODOLOGY.md](METHODOLOGY.md#current-baselines) says which runs the current ones come from, and why the one for `code-review` joins two runs.
 
-Do this too after a change of the cases of a lane, so that the new cases count.
+Do this too after a change of the cases of a lane, so that the new cases count. That run does not start on its own.
 
 1. Run the whole lane on the commit you want to accept: no `cases`, at least 3 repeats.
 2. Check the run: nearly all cases measured, one served model, and any case that got worse read and understood.
-3. Download the artifact and copy the file:
+3. Download the artifact and write the files:
 
    ```bash
    gh run download <run-id> -R melodic-software/ci-workflows -p 'live-review-eval-code-review-*' -D .work/live-out
-   mkdir -p evals/pr-review/baseline
-   cp .work/live-out/*/summary.json evals/pr-review/baseline/code-review.json
-   git add --intent-to-add evals/pr-review/baseline/code-review.json
-   npm run biome -- format --write -- evals/pr-review/baseline/code-review.json
-   git add evals/pr-review/baseline/code-review.json
+   node evals/pr-review/live/baseline.mjs .work/live-out/*/summary.json
+   git add --intent-to-add evals/pr-review/baseline
+   npm run biome -- format --write -- evals/pr-review/baseline
+   git add evals/pr-review/baseline
    ```
 
-4. Open a pull request with the file. Say in it which rates moved and why that is acceptable. The select job checks the file against `schemas/v1/live-review-eval.schema.json`. A change of only the baseline starts no model run.
+4. Open a pull request with the files. Say in it which rates moved and why that is acceptable. The select job checks them against `schemas/v1/live-review-eval.schema.json`. A change of only the baseline starts no model run.
 
 Never accept a new baseline only to turn a red run green.
 
@@ -112,11 +131,14 @@ Never accept a new baseline only to turn a red run green.
 
 | File in `live/` | Content |
 | --- | --- |
-| `cases/<lane>/positives.json`, `cases/<lane>/negatives.json`, `cases/planted.json` | Labeled pull requests, planted variants |
+| `cases/<lane>/positives.json`, `cases/<lane>/negatives.json`, `cases/planted.json` | Labeled pull requests, planted variants. `code-review` has a second file of positives, `positives-2.json`, because of the limit of 1000 lines |
 | `cases.mjs` | Reads the cases of a lane |
 | `plan.mjs` | Decides which lanes a workflow event runs |
+| `start.mjs` | Finds the lanes whose reviewer starts differently than at the base of a pull request |
 | `lanes.mjs`, `stage.mjs` | Production settings per lane, and the files the reviewer sees |
+| `overrides.mjs`, `overrides/<repo>/<stage>.md` | Trial review sections of a repository, only on a branch |
 | `run.mjs`, `measure.mjs`, `invoke.mjs` | The run with its retries, and one call through the production adapter |
 | `synthetic.mjs` | The made-up answers of `oracle`, `null` and `error` |
 | `grade.mjs`, `judge.mjs`, `judge.md` | Scoring of one run |
 | `stats.mjs`, `summary.mjs` | Rates, intervals, comparison with the baseline |
+| `baseline.mjs` | Reads a baseline, and writes one from a `summary.json` |

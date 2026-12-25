@@ -16,7 +16,7 @@ on:
         type: string
         default: issue-lane
       options-json:
-        description: Optional JSON object of kebab-case workflow option overrides (`targets`, `scope`, `command-label`, `model`, `plugin-dirs`, `block-outside-reads`, `config-path`, `broker-url`, `broker-audience`, `traceparent`).
+        description: Optional JSON object of kebab-case workflow option overrides (`targets`, `scope`, `command-label`, `model`, `plugin-dirs`, `block-outside-reads`, `skip-handoff-artifact`, `config-path`, `broker-url`, `broker-audience`, `traceparent`).
         type: string
         default: '{}'
     secrets:
@@ -42,12 +42,18 @@ on:
       work-admission-admitted:
         description: '`true` when the item is eligible for implementation admission.'
         value: ${{ jobs.apply-triage.outputs.work-admission-admitted }}
+      issue-number:
+        description: Resolved positive integer issue number or work item identifier.
+        value: ${{ jobs.resolve-config.outputs.issue-number }}
       investigation-command:
         description: Matched investigation command label (`needs-exploration`, `needs-research`, or empty).
         value: ${{ jobs.apply-triage.outputs.investigation-command }}
       investigation-chain-allowed:
         description: '`true` when trusted-actor policy approves emitting the investigation handoff.'
         value: ${{ jobs.apply-triage.outputs.investigation-chain-allowed }}
+      should-invoke-investigation:
+        description: '`true` when direct downstream investigation (`explore` or `research`) should run.'
+        value: ${{ jobs.apply-triage.outputs.should-invoke-investigation }}
       already-triaged:
         description: '`true` when triage skipped due to matching trusted triage comment.'
         value: ${{ jobs.resolve-config.outputs.already-triaged }}
@@ -103,6 +109,7 @@ jobs:
       role: ${{ steps.opts.outputs.role }}
       plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
       block-outside-reads: ${{ steps.opts.outputs.block-outside-reads }}
+      skip-handoff-artifact: ${{ steps.opts.outputs.skip-handoff-artifact }}
       config-path: ${{ steps.opts.outputs.config-path }}
       broker-url: ${{ steps.opts.outputs.broker-url }}
       broker-audience: ${{ steps.opts.outputs.broker-audience }}
@@ -126,7 +133,7 @@ jobs:
         with:
           inputs-json: ${{ toJSON(inputs) }}
           options-json: ${{ inputs.options-json }}
-          defaults-json: '{"role":"issue-lane","block-outside-reads":false,"config-path":"automation.json"}'
+          defaults-json: '{"role":"issue-lane","block-outside-reads":false,"skip-handoff-artifact":false,"config-path":"automation.json"}'
           top-level-only-keys: '["issue-number","work-item-id"]'
 
       - name: Resolve triage configuration
@@ -260,6 +267,7 @@ jobs:
       work-admission-admitted: ${{ steps.apply.outputs.work-admission-admitted }}
       investigation-command: ${{ steps.apply.outputs.investigation-command }}
       investigation-chain-allowed: ${{ steps.apply.outputs.investigation-chain-allowed }}
+      should-invoke-investigation: ${{ steps.apply.outputs.investigation-chain-allowed == 'true' && (steps.apply.outputs.investigation-command == 'needs-exploration' || steps.apply.outputs.investigation-command == 'needs-research') }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.resolve-config.outputs.traceparent }}
     steps:
       - name: Check out repository
@@ -342,7 +350,7 @@ jobs:
 
       - name: Build triage investigation handoff artifact
         id: handoff
-        if: ${{ steps.apply.outputs.investigation-chain-allowed == 'true' }}
+        if: ${{ steps.apply.outputs.investigation-chain-allowed == 'true' && needs.resolve-config.outputs.skip-handoff-artifact != 'true' }}
         uses: $/.github/actions/run-automation-core
         with:
           command: build-triage-investigation-handoff

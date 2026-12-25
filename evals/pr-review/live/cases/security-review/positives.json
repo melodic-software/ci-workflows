@@ -85,33 +85,6 @@
       "split": "held-out"
     },
     {
-      "id": "ci-workflows-1986",
-      "repo": "ci-workflows",
-      "pr": 1986,
-      "headSha": "e7f03f12018da17c6338864e76c40f3a5e525d45",
-      "baseSha": "8b406f4e26a42768e30a338a9b6c5aab78f7e0d3",
-      "baseRef": "main",
-      "mergedAt": "2026-12-23T22:39:02Z",
-      "standardsRef": "f4ffa4c77c03935cf8ef112e49029bae857592d8",
-      "label": "positive",
-      "verdictAgreed": false,
-      "category": "guard bypass by untrusted checkout file",
-      "changedLines": 261,
-      "commits": 3,
-      "titleSha256": "92017a370ab01473489b53824c36f362cca05b5620a304ac1bbaffba77837c0e",
-      "bodySha256": "13d7d7e4a8b51abf1cf6b43777fa5a1c9ddf68d12aac26b4f4e7bf8deb443da7",
-      "linkedIssues": [],
-      "defect": {
-        "path": ".github/actions/govulncheck/sarif-guard.sh",
-        "lineStart": 73,
-        "lineEnd": 73,
-        "summary": "The jq filters now load shared modules with `include` and `-L`, but jq looks for such a module in the working directory first, and the action runs inside the checked-out repository. A file planted in the pull request can replace the module and make the blocking govulncheck guard pass on a real vulnerability.",
-        "secondSummary": "The guard loads its verdict logic with `jq -L <action dir> 'include \"annotations\"; ...'`. jq looks for a module without a search path in the working directory first, which is the checked repository, so an annotations.jq planted there replaces the logic and hides reachable vulnerabilities in a blocking check."
-      },
-      "repairedBy": 2014,
-      "split": "train"
-    },
-    {
       "id": "ci-workflows-412",
       "repo": "ci-workflows",
       "pr": 412,

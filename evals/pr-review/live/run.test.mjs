@@ -9,7 +9,6 @@ import { BUNDLED_ROOT } from "#actions/run-automation-core/commands/shared.ts";
 import { stagedPromptPath } from "#automation-core/config";
 import { compileSchemaFromFile } from "#automation-core/runtime";
 
-import { caseFiles } from "./cases.mjs";
 import { invokeAdapter } from "./invoke.mjs";
 import { LANES, laneSettings } from "./lanes.mjs";
 import { parseCliArgs, runCli, runEval } from "./run.mjs";
@@ -101,9 +100,9 @@ function setUp(t, plan, setup = {}) {
   const setPlan = (next) => fs.writeFileSync(planFile, JSON.stringify(next));
   setPlan(plan);
   fs.mkdirSync(path.join(dir, lane));
-  for (const file of caseFiles(lane, dir)) {
-    const ofFile = cases.filter(({ label }) => path.basename(file) === `${label}s.json`);
-    fs.writeFileSync(file, JSON.stringify({ cases: ofFile }));
+  for (const label of ["positive", "negative"]) {
+    const ofLabel = cases.filter((item) => item.label === label);
+    fs.writeFileSync(path.join(dir, lane, `${label}s.json`), JSON.stringify({ cases: ofLabel }));
   }
   fs.writeFileSync(
     path.join(dir, "planted.json"),
@@ -112,7 +111,8 @@ function setUp(t, plan, setup = {}) {
     }),
   );
 
-  async function stageCase(item, { workRoot }) {
+  async function stageCase(item, { workRoot, overridesDir }) {
+    assert.ok(overridesDir);
     staged.push(item);
     return fakeStage(item, workRoot, partitionsOf?.(item));
   }
@@ -133,6 +133,7 @@ function setUp(t, plan, setup = {}) {
       },
       {
         casesDir: dir,
+        overridesDir: path.join(dir, "overrides"),
         stageCase,
         env: { FAKE_ADAPTER_PLAN: planFile },
         invoke: (request) => invokeAdapter({ ...request, cliPath: FAKE_ADAPTER }),
@@ -145,6 +146,7 @@ function setUp(t, plan, setup = {}) {
       return summary;
     });
   return {
+    dir,
     run,
     setPlan,
     waits,
@@ -411,6 +413,22 @@ test("a usage limit of the judge stops the lane too", async (t) => {
   assert.equal(summary.verdict, "not-measured");
 });
 
+test("a finding that quotes a 32-hex or a 64-hex word leaves no line with both", async (t) => {
+  const r2KeyPairRule = /^(?=.*\b[0-9a-f]{32}\b)(?=.*\b[0-9a-f]{64}\b)/imu;
+  for (const length of [32, 64]) {
+    const quoting = { ...finding, message: `${"e".repeat(length)} is not used` };
+    const lane = setUp(t, plan([{ output: { ...CAUGHT.output, findings: [quoting] } }]));
+    await lane.run();
+    for (const name of ["results.jsonl", "summary.json", "summary.md"]) {
+      assert.doesNotMatch(
+        fs.readFileSync(path.join(lane.outDir, name), "utf8"),
+        r2KeyPairRule,
+        name,
+      );
+    }
+  }
+});
+
 test("an error row is measured again on resume", async (t) => {
   const lane = setUp(t, plan([{ failureClass: "auth" }]));
   await lane.run();
@@ -426,6 +444,53 @@ test("a changed case is not resumed", async (t) => {
   const before = lane.calls().length;
   await lane.run({}, { cliVersion: () => "1.0.1" });
   assert.equal(lane.calls().length, before * 2);
+});
+
+test("the summary names a trial override of the lane, and a changed one is not resumed", async (t) => {
+  const lane = setUp(t, plan([CAUGHT]));
+  const withoutOverride = await lane.run();
+  assert.equal("trialOverrides" in withoutOverride, false);
+  const summaryFile = path.join(lane.outDir, "summary.md");
+  assert.doesNotMatch(fs.readFileSync(summaryFile, "utf8"), /trial override/iu);
+  const before = lane.calls().length;
+
+  const folder = path.join(lane.dir, "overrides/ci-workflows");
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, "security-review.md"), "other lane");
+  assert.equal("trialOverrides" in (await lane.run()), false);
+  assert.equal(lane.calls().length, before);
+
+  for (const [index, text] of ["one", "two"].entries()) {
+    fs.writeFileSync(path.join(folder, "code-review.md"), text);
+    const summary = await lane.run();
+    const sha256 = createHash("sha256").update(text).digest("hex");
+    assert.deepEqual(summary.trialOverrides, [{ repo: "ci-workflows", sha256 }]);
+    const markdown = fs.readFileSync(summaryFile, "utf8");
+    assert.match(markdown, new RegExp(`overrides/ci-workflows/code-review\\.md.*${sha256}`, "u"));
+    assert.equal(lane.calls().length, before * (index + 2));
+  }
+});
+
+test("a trial override that names no repository of the cases stops the run", async (t) => {
+  const lane = setUp(t, plan([CAUGHT]));
+  const addOverride = (repo) =>
+    fs.mkdirSync(path.join(lane.dir, "overrides", repo), { recursive: true });
+  fs.mkdirSync(path.join(lane.dir, "security-review"));
+  fs.writeFileSync(
+    path.join(lane.dir, "security-review/negatives.json"),
+    JSON.stringify({ cases: [{ ...CASES[1], repo: "other-lane" }] }),
+  );
+  addOverride("ci-workflows");
+  addOverride("other-lane");
+  await lane.run({ cases: ["clean"] });
+
+  const { length } = lane.staged;
+  addOverride("ci-workflow");
+  await assert.rejects(
+    lane.run({ reps: 2 }),
+    /overrides\/ci-workflow names no repository .*ci-workflows, other-lane/u,
+  );
+  assert.equal(lane.staged.length, length);
 });
 
 test("a deadline or a cancel leaves the rest not run", async (t) => {

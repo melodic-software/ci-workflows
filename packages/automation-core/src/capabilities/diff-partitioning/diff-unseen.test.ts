@@ -107,8 +107,84 @@ test("the vendored mark leaves out nothing outside a vendor folder", () => {
   assert.deepEqual(unseenIn([change("src/a.ts", { isMarkedVendored: true })]), []);
 });
 
+test("only a plain file that skipPaths names is marked as skipped", () => {
+  const skipped = (name: string, overrides: Partial<DiffFileInput> = {}): DiffFileInput =>
+    change(name, { isSkippedPath: true, ...overrides });
+  const files = [
+    skipped("captures/talk.md"),
+    skipped("captures/slide.png", { isBinary: true }),
+    skipped("captures/gone.md", { status: "D", newMode: "000000" }),
+    skipped("captures/new.md", { status: "A", oldMode: "000000" }),
+    skipped("captures/link.md", { newMode: "120000" }),
+    skipped("captures/run.sh", { newMode: "100755" }),
+    skipped("captures/lib", { newMode: "160000", isSubmodule: true }),
+    skipped("captures/old-lib", {
+      status: "D",
+      oldMode: "160000",
+      newMode: "000000",
+      isSubmodule: true,
+    }),
+    skipped("captures/was-link.md", { oldMode: "120000" }),
+    skipped("captures/token.png", { isBinary: true }),
+    skipped("captures/x\uFFFD.md"),
+    skipped("captures/rules.md", { status: "R090", oldFilename: "captures/AGENTS.md" }),
+    change("slide.png", { isBinary: true }),
+    change("copy.md", {
+      ...RENAMED,
+      status: "C100",
+      oldFilename: "captures/talk.md",
+      newMode: "100755",
+    }),
+  ];
+  const unseen = partitionPrDiff({ files }).unseenFiles;
+  assert.deepEqual(
+    unseen.map(({ filename }) => filename),
+    files.map(({ filename }) => filename),
+  );
+  assert.deepEqual(
+    unseen.filter((file) => file.skipped).map(({ filename }) => filename),
+    ["captures/talk.md", "captures/slide.png", "captures/gone.md", "captures/new.md"],
+  );
+});
+
+for (const [label, overrides] of [
+  ["a pure rename", RENAMED],
+  ["an identical copy", { ...RENAMED, status: "C100" }],
+  ["a rename that only adds lines", { ...RENAMED, status: "R090", newBlob: NEW, additions: 1 }],
+] as const) {
+  test(`${label} out of a skipped path holds the merge, and one inside it does not`, () => {
+    const moved = { ...overrides, oldFilename: "captures/x.md", comesFromSkippedPath: true };
+    const agentFile = change("captures/.claude/skills/x/a.md", { ...moved, isSkippedPath: true });
+    const files = [
+      change("src/x.ts", moved),
+      change(".claude/skills/x/SKILL.md", moved),
+      agentFile,
+      change("captures/y.md", { ...moved, isSkippedPath: true }),
+    ];
+    const held = partitionPrDiff({ files }).unseenFiles.filter((file) => !file.skipped);
+    assert.deepEqual(
+      held,
+      files.slice(0, 3).map(({ filename }) => ({
+        filename,
+        reason: "it comes from a path that no reviewer was shown",
+      })),
+    );
+  });
+}
+
 test("a skipped path leaves out no file that can change what agents or workflows do", () => {
-  for (const name of [".github/workflows/a.yml", "captures/AGENTS.md", "captures/package.json"]) {
+  for (const name of [
+    ".github/workflows/a.yml",
+    "captures/AGENTS.md",
+    "captures/GEMINI.md",
+    "captures/claude.local.md",
+    "captures/package.json",
+    "captures/x/.claude/settings.json",
+    "captures/x/.cursor/rules/a.mdc",
+    "captures/x/.mcp.json",
+    "captures/x/.Claude/settings.json",
+    "captures/x/.MCP.json",
+  ]) {
     assert.deepEqual(unseenIn([change(name, { isSkippedPath: true })]), [], name);
   }
 });

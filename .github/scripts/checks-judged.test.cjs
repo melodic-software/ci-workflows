@@ -13,11 +13,10 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 const githubDirectory = path.join(__dirname, "..");
 const readYaml = (file) => parseWorkflow(fs.readFileSync(path.join(githubDirectory, file), "utf8"));
 const { jobs } = readYaml("workflows/run-checks.yml");
-const NEVER_FAILS = new Set(["estate_extras"]);
 
-const parallelChecks = Object.values(jobs)
-  .flatMap(({ steps }) => steps.flatMap(({ parallel = [] }) => parallel))
-  .filter(({ id }) => !NEVER_FAILS.has(id));
+const parallelChecks = Object.values(jobs).flatMap(({ steps }) =>
+  steps.flatMap(({ parallel = [] }) => parallel),
+);
 
 function judgedOutput(action, outcomeOfSteps, outputsOfSteps) {
   const { outputs, runs } = readYaml(`actions/${action}/action.yml`);

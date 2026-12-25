@@ -32,7 +32,10 @@ const FILES_CHECKED = {
     ],
   ],
   knip: ["JS_TS_PATTERN", JS_FILES],
-  "ast-grep": ["AST_GREP_PATTERN", JS_FILES],
+  "ast-grep": [
+    "AST_GREP_PATTERN",
+    [...JS_FILES, "a.py", "a.pyi", "a.go", "a.cs", "a.sh", "a.bash"],
+  ],
   ruff: ["RUFF_PATTERN", ["tool.py", "tool.pyi", "tool.ipynb"]],
   ty: ["TY_PATTERN", ["tool.py", "tool.pyi"]],
   golangci: ["GO_PATTERN", ["cmd/main.go"]],
