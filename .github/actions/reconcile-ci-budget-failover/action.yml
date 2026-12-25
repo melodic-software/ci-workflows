@@ -18,7 +18,10 @@ inputs:
     required: false
     default: ""
   token:
-    description: Optional organization-scoped GitHub token with Actions variable write and repository read access.
+    description: >-
+      Optional organization-scoped GitHub token with Actions variable write and
+      repository read access. For org-mode policy.repositoryOverrides, pass a
+      separate least-privilege repo-scoped token via step env REPO_OVERRIDE_TOKEN.
     required: false
     default: ""
   billing-token:
@@ -31,9 +34,9 @@ inputs:
     default: ""
   options-json:
     description: >-
-      Optional JSON object carrying non-secret settings: enterprise,
-      target-repo, cleanup-canary, simulated-spend, simulated-overflow-spend,
-      overflow-meter-project-id, and override-reason.
+      Optional JSON object carrying non-secret settings: policy-path,
+      enterprise, target-repo, cleanup-canary, simulated-spend,
+      simulated-overflow-spend, overflow-meter-project-id, and override-reason.
     required: false
     default: "{}"
 
@@ -53,6 +56,12 @@ outputs:
   reason:
     description: Deterministic transition reason code.
     value: ${{ steps.reconcile.outputs.reason }}
+  policy-source:
+    description: Source of the loaded failover policy (default or external).
+    value: ${{ steps.reconcile.outputs.policy-source }}
+  policy-sha256:
+    description: Raw-byte SHA-256 hex digest of the loaded failover policy file.
+    value: ${{ steps.reconcile.outputs.policy-sha256 }}
   patch-count:
     description: Count of spillover runner role variable patches planned.
     value: ${{ steps.reconcile.outputs.patch-count }}

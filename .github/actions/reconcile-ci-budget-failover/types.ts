@@ -151,6 +151,19 @@ interface BillingLagWindow {
   readonly max: number;
 }
 
+type PolicySource = "default" | "external";
+
+export interface PolicyProvenance {
+  readonly source: PolicySource;
+  readonly policyPath: string;
+  readonly sha256: string;
+}
+
+export interface LoadedFailoverPolicy {
+  readonly policy: FailoverPolicy;
+  readonly provenance: PolicyProvenance;
+}
+
 export interface FailoverPolicy {
   readonly schemaVersion: typeof POLICY_SCHEMA_VERSION;
   readonly billingLagNoticeHours: BillingLagWindow;

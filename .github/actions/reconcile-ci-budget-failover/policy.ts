@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -6,12 +7,14 @@ import { isPlainObject } from "#automation-core/types";
 import {
   type CappedOverflowTier,
   type FailoverPolicy,
+  type LoadedFailoverPolicy,
   OVERFLOW_METER_ADAPTERS,
   OVERFLOW_TRUST_BOUNDARIES,
   type OverflowMeterAdapter,
   type OverflowTrustBoundary,
   type PauseTier,
   POLICY_SCHEMA_VERSION,
+  type PolicyProvenance,
   PROTECTED_HOSTED_ROLE_PREFIX,
   PROTECTED_HOSTED_ROLE_VARIABLES,
   type PrimaryBudgetTier,
@@ -392,7 +395,9 @@ function validateRepositoryOverrides(
     );
     const normalizedRepo = entry.repository.toLowerCase();
     if (seenRepos.has(normalizedRepo)) {
-      throw new PolicyValidationError(`duplicate repository override for '${entry.repository}'`);
+      throw new PolicyValidationError(
+        `duplicate repository override at repositoryOverrides[${index}]`,
+      );
     }
     seenRepos.add(normalizedRepo);
     validated.push(entry);
@@ -516,8 +521,80 @@ export function defaultPolicyPath(): string {
   return path.join(import.meta.dirname, DEFAULT_POLICY_FILENAME);
 }
 
+interface ResolvedPolicyLocation {
+  readonly source: PolicyProvenance["source"];
+  readonly displayPath: string;
+  readonly resolvedPath: string;
+  readonly label: string;
+}
+
+function resolvePolicyLocation(policyPath?: string): ResolvedPolicyLocation {
+  if (policyPath === undefined) {
+    return {
+      source: "default",
+      displayPath: DEFAULT_POLICY_FILENAME,
+      resolvedPath: defaultPolicyPath(),
+      label: `default policy '${DEFAULT_POLICY_FILENAME}'`,
+    };
+  }
+  const trimmed = policyPath.trim();
+  if (trimmed.length === 0) {
+    throw new PolicyValidationError(
+      "Explicit policy-path must be a non-empty file path (refusing to fall back to bundled default).",
+    );
+  }
+  return {
+    source: "external",
+    displayPath: trimmed,
+    resolvedPath: path.resolve(trimmed),
+    label: `explicit policy-path '${trimmed}'`,
+  };
+}
+
+function readPolicyBytes(location: ResolvedPolicyLocation): Buffer {
+  try {
+    return fs.readFileSync(location.resolvedPath);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new PolicyValidationError(
+      `Failed to read ${location.label}: ${message} (fail-closed; no fallback).`,
+    );
+  }
+}
+
+function parsePolicyJson(rawBytes: Buffer, location: ResolvedPolicyLocation): unknown {
+  try {
+    return JSON.parse(rawBytes.toString("utf8"));
+  } catch (error) {
+    if (location.source === "external") {
+      throw new PolicyValidationError(
+        `Invalid JSON in ${location.label}: malformed JSON syntax (content omitted to prevent policy leakage).`,
+      );
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    throw new PolicyValidationError(`Invalid JSON in ${location.label}: ${message}`);
+  }
+}
+
+export function loadFailoverPolicyWithProvenance(
+  policyPath?: string,
+  beforeValidate?: (parsed: unknown) => void,
+): LoadedFailoverPolicy {
+  const location = resolvePolicyLocation(policyPath);
+  const rawBytes = readPolicyBytes(location);
+  const parsed = parsePolicyJson(rawBytes, location);
+  beforeValidate?.(parsed);
+  const policy = validateFailoverPolicy(parsed);
+  const sha256 = crypto.createHash("sha256").update(rawBytes).digest("hex");
+  const provenance: PolicyProvenance = Object.freeze({
+    source: location.source,
+    policyPath: location.displayPath,
+    sha256,
+  });
+
+  return Object.freeze({ policy, provenance });
+}
+
 export function loadFailoverPolicy(policyPath?: string): FailoverPolicy {
-  const resolved = policyPath ? path.resolve(policyPath) : defaultPolicyPath();
-  const rawText = fs.readFileSync(resolved, "utf8");
-  return validateFailoverPolicy(JSON.parse(rawText));
+  return loadFailoverPolicyWithProvenance(policyPath).policy;
 }

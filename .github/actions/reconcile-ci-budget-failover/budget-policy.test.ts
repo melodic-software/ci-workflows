@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
 
@@ -9,6 +11,7 @@ import {
   defaultPolicyPath,
   getPrimaryTier,
   loadFailoverPolicy,
+  loadFailoverPolicyWithProvenance,
   MAX_OVERFLOW_BUDGET_CAP_USD,
   PolicyValidationError,
   ProtectedRoleViolationError,
@@ -190,5 +193,104 @@ describe("budget failover policy invariants", () => {
         ProtectedRoleViolationError,
       );
     }
+  });
+
+  test("loadFailoverPolicyWithProvenance computes exact SHA-256 for default and external policy-path", (t) => {
+    const defaultBytes = fs.readFileSync(defaultPolicyPath());
+    const expectedDefaultSha = crypto.createHash("sha256").update(defaultBytes).digest("hex");
+
+    const defaultLoaded = loadFailoverPolicyWithProvenance();
+    assert.equal(defaultLoaded.provenance.source, "default");
+    assert.equal(defaultLoaded.provenance.policyPath, "runner-tiers.json");
+    assert.equal(defaultLoaded.provenance.sha256, expectedDefaultSha);
+
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "failover-external-policy-"));
+    t.after(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+
+    const externalPath = path.join(tempDir, "custom-runner-tiers.json");
+    const customPolicy = readRawDefaultPolicy();
+    const firstTier = customPolicy.tiers[0];
+    assert.ok(firstTier !== undefined);
+    firstTier.monthlyBudgetUsd = 240;
+    const rawExternal = `${JSON.stringify(customPolicy, null, 2)}\n`;
+    fs.writeFileSync(externalPath, rawExternal, "utf8");
+    const expectedExternalSha = crypto
+      .createHash("sha256")
+      .update(Buffer.from(rawExternal, "utf8"))
+      .digest("hex");
+
+    const sut = loadFailoverPolicyWithProvenance(externalPath);
+    assert.equal(getPrimaryTier(sut.policy).monthlyBudgetUsd, 240);
+    assert.equal(sut.provenance.source, "external");
+    assert.equal(sut.provenance.policyPath, externalPath);
+    assert.equal(sut.provenance.sha256, expectedExternalSha);
+    assert.notEqual(sut.provenance.sha256, expectedDefaultSha);
+  });
+
+  test("explicit policy-path fails closed when missing, whitespace-only, malformed JSON, or invalid schema", (t) => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "failover-invalid-policy-"));
+    t.after(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+
+    const missingPath = path.join(tempDir, "does-not-exist.json");
+    const malformedJsonPath = path.join(tempDir, "malformed.json");
+    const invalidPolicyPath = path.join(tempDir, "invalid.json");
+    fs.writeFileSync(malformedJsonPath, "{not valid json", "utf8");
+    fs.writeFileSync(invalidPolicyPath, JSON.stringify({ schemaVersion: 999 }), "utf8");
+
+    assert.throws(
+      () => loadFailoverPolicyWithProvenance("   "),
+      (error: unknown) =>
+        error instanceof PolicyValidationError && /non-empty file path/u.test(error.message),
+    );
+    assert.throws(
+      () => loadFailoverPolicyWithProvenance(missingPath),
+      (error: unknown) =>
+        error instanceof PolicyValidationError &&
+        /Failed to read explicit policy-path/u.test(error.message) &&
+        /no fallback/u.test(error.message),
+    );
+    assert.throws(
+      () => loadFailoverPolicyWithProvenance(malformedJsonPath),
+      (error: unknown) =>
+        error instanceof PolicyValidationError &&
+        /Invalid JSON in explicit policy-path/u.test(error.message),
+    );
+    assert.throws(
+      () => loadFailoverPolicyWithProvenance(invalidPolicyPath),
+      (error: unknown) =>
+        error instanceof PolicyValidationError && /schemaVersion must equal 1/u.test(error.message),
+    );
+  });
+
+  test("action.yml preserves the 7 contracted inputs, exposes provenance outputs, and on-ci-budget-failover.yml omits private boundary inputs", () => {
+    const actionYaml = fs.readFileSync(path.join(import.meta.dirname, "action.yml"), "utf8");
+    const inputsSection = /^inputs:\n((?: {2}.*\n|\n)*)/mu.exec(actionYaml)?.[1] ?? "";
+    const inputNames = [...inputsSection.matchAll(/^ {2}([a-z0-9-]+):/gmu)].map(
+      (match) => match[1],
+    );
+    assert.ok(inputNames.length <= 7, `action.yml has ${inputNames.length} inputs (max 7)`);
+    assert.deepEqual(inputNames, [
+      "dry-run",
+      "target-tier",
+      "organization",
+      "token",
+      "billing-token",
+      "overflow-meter-token",
+      "options-json",
+    ]);
+    assert.match(actionYaml, /REPO_OVERRIDE_TOKEN/u);
+    assert.match(actionYaml, /policy-path/u);
+    assert.doesNotMatch(actionYaml, /^\s+REPO_OVERRIDE_TOKEN:/mu);
+    assert.doesNotMatch(actionYaml, /^\s+POLICY_PATH:/mu);
+    assert.match(actionYaml, /policy-source:\n[\s\S]*steps\.reconcile\.outputs\.policy-source/u);
+    assert.match(actionYaml, /policy-sha256:\n[\s\S]*steps\.reconcile\.outputs\.policy-sha256/u);
+
+    const publicWorkflowPath = path.resolve(
+      import.meta.dirname,
+      "../../workflows/on-ci-budget-failover.yml",
+    );
+    const publicWorkflow = fs.readFileSync(publicWorkflowPath, "utf8");
+    assert.doesNotMatch(publicWorkflow, /policy-path|POLICY_PATH/u);
+    assert.doesNotMatch(publicWorkflow, /repo-override-token|REPO_OVERRIDE_TOKEN/u);
   });
 });
