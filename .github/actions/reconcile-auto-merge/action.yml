@@ -10,8 +10,9 @@ description: >-
 inputs:
   token:
     description: >-
-      GitHub token with contents:write and pull-requests:write (for example an
-      OIDC automation merge token). Empty token skips cleanly without failing.
+      GitHub token with contents:write, pull-requests:write, issues:write, and
+      actions:read (for example an OIDC automation merge-queue token). Empty
+      token skips cleanly without failing.
     required: false
     default: ""
   options-json:

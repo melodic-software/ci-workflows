@@ -280,8 +280,27 @@ class Surface {
   }
 }
 
-function redactProblem(problem) {
-  return problem
+function collectPublicSymbols(files) {
+  const symbols = new Set();
+  for (const document of files.values()) {
+    const surface = document?.on?.workflow_call;
+    for (const block of [
+      document?.inputs,
+      document?.outputs,
+      surface?.inputs,
+      surface?.outputs,
+      surface?.secrets,
+    ]) {
+      for (const name of Object.keys(block ?? {})) {
+        symbols.add(name.toLowerCase());
+      }
+    }
+  }
+  return symbols;
+}
+
+function redactProblem(problem, publicSymbols = new Set()) {
+  const base = problem
     .replace(
       /^required check '.*' is no longer reported$/su,
       "a required check is no longer reported",
@@ -290,6 +309,17 @@ function redactProblem(problem) {
       /^.+: a ruleset requires it, but it no longer runs on (.+)$/su,
       "a required workflow no longer runs on $1",
     );
+  return base
+    .replace(/it does not accept (input|secret) '([^']+)'/gu, (match, kind, name) =>
+      publicSymbols.has(name.toLowerCase())
+        ? match
+        : `a private caller passes an unsupported ${kind}`,
+    )
+    .replace(/it has no output '([^']+)'/gu, (match, name) =>
+      publicSymbols.has(name.toLowerCase())
+        ? match
+        : "a private caller reads an unsupported output",
+    );
 }
 
 function newBreaksDetailed({ before, after, callers, repository }) {
@@ -297,6 +327,7 @@ function newBreaksDetailed({ before, after, callers, repository }) {
     new Surface({ files, before, repository }).problems(
       callers.map((caller) => (caller.own ? { ...caller, files } : caller)),
     );
+  const publicSymbols = new Set([...collectPublicSymbols(before), ...collectPublicSymbols(after)]);
   const old = evaluate(before);
   return [...evaluate(after)].flatMap(([problem, where]) => {
     const brokenCallers = [...where].filter((caller) => !old.get(problem)?.has(caller));
@@ -304,7 +335,7 @@ function newBreaksDetailed({ before, after, callers, repository }) {
     return [
       {
         problem: oneLine(problem),
-        sanitizedProblem: oneLine(redactProblem(problem)),
+        sanitizedProblem: oneLine(redactProblem(problem, publicSymbols)),
         brokenCallers,
       },
     ];

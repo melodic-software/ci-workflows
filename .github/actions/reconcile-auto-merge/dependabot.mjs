@@ -183,6 +183,15 @@ async function applyBlockedOutcome({ github, core, pr, gqlPr, reason }) {
   return { status: disarmed ? "disarmed" : "skipped", reason: detail, detail };
 }
 
+async function enqueuePr(github, vars) {
+  const res = await github.graphql(ENQUEUE_MUTATION, vars);
+  return {
+    status: "enqueued",
+    reason: "",
+    detail: res?.enqueuePullRequest?.mergeQueueEntry?.id || "enqueued",
+  };
+}
+
 async function armOrFallbackMerge({ github, core, pr, hasMergeQueue }) {
   const vars = { pullRequestId: pr.node_id, expectedHeadOid: pr.head.sha };
   try {
@@ -192,14 +201,7 @@ async function armOrFallbackMerge({ github, core, pr, hasMergeQueue }) {
     return { status: "armed", reason: "", detail: enabledAt };
   } catch (error) {
     if (/is in clean status/iu.test(error.message)) {
-      if (hasMergeQueue) {
-        const res = await github.graphql(ENQUEUE_MUTATION, vars);
-        return {
-          status: "enqueued",
-          reason: "",
-          detail: res?.enqueuePullRequest?.mergeQueueEntry?.id || "enqueued",
-        };
-      }
+      if (hasMergeQueue) return enqueuePr(github, vars);
       await github.graphql(MERGE_MUTATION, vars);
       return { status: "merged", reason: "", detail: pr.head.sha };
     }
@@ -218,15 +220,10 @@ async function applyEligibleOutcome({ github, core, pr, gqlPr }) {
   }
   const hasMergeQueue = Boolean(gqlPr?.mergeQueue?.id);
   if (hasMergeQueue && gqlPr?.mergeStateStatus === "CLEAN") {
-    const res = await github.graphql(ENQUEUE_MUTATION, {
+    return enqueuePr(github, {
       pullRequestId: pr.node_id,
       expectedHeadOid: pr.head.sha,
     });
-    return {
-      status: "enqueued",
-      reason: "",
-      detail: res?.enqueuePullRequest?.mergeQueueEntry?.id || "enqueued",
-    };
   }
   if (pr.auto_merge) {
     return { status: "already-armed", reason: "", detail: "auto-merge already enabled" };

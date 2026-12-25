@@ -331,6 +331,40 @@ jobs:
   assert.ok(!combined.includes(privateRepo), combined);
 });
 
+test("undeclared private input and secret names on a newly added target are redacted", () => {
+  const privateRepo = "secret-early-caller";
+  const privateInput = "secret_tenant_slug";
+  const privateSecret = "SECRET_VAULT_KEY";
+  const { status, combined } = runCheck({
+    base: { "README.md": "init\n" },
+    head: { [REUSABLE]: BASE_REUSABLE },
+    privateRepos: {
+      [privateRepo]: {
+        ".github/workflows/early.yml": `on: push
+jobs:
+  call:
+    uses: ${REPOSITORY}/${REUSABLE}@main
+    with:
+      runner: x
+      ${privateInput}: prod
+    secrets:
+      ${privateSecret}: \${{ secrets.X }}
+`,
+      },
+    },
+  });
+
+  assert.equal(status, 1, combined);
+  assert.match(combined, /a private caller passes an unsupported input/u);
+  assert.match(combined, /a private caller passes an unsupported secret/u);
+  for (const leaked of [privateRepo, privateInput, privateSecret]) {
+    assert.ok(
+      !combined.includes(leaked),
+      `leaked undeclared private symbol: ${leaked}\n${combined}`,
+    );
+  }
+});
+
 test("required ruleset workflow trigger regression fails while redacting the workflow path", () => {
   const privateRepo = "secret-ruleset-repo";
   const rulesetWorkflow = ".github/workflows/pr-secret-gate-workflow.yml";
