@@ -320,6 +320,54 @@ test("work that the agent committed is in the patch and counts as a change", asy
   ]);
 });
 
+test("a read-only stage reports a file that was changed before it and again during it", async (t) => {
+  const root = makeRootWithCheckout(t);
+  const repo = path.join(root, "repo");
+  write(repo, "edited.txt", "prepared\n");
+  write(repo, "tool.sh", "#!/bin/bash\n");
+  fs.rmSync(path.join(repo, "deleted.txt"));
+
+  const untouched = await runStage(root, READ_STAGE, () => {});
+  assert.deepEqual(untouched.problems, []);
+  assert.equal(untouched.status, "pass");
+
+  const rewritten = await runStage(root, READ_STAGE, () => {
+    write(repo, "edited.txt", "after\n");
+    write(repo, "moved.txt", "after\n");
+  });
+  assert.deepEqual(rewritten.problems, [
+    "Read-only stage modified workspace paths: moved.txt, edited.txt",
+  ]);
+  assert.equal(rewritten.status, "fail");
+});
+
+test("a read-only stage reports rewritten, deleted, and newly added files in untracked paths", async (t) => {
+  const root = makeRootWithCheckout(t);
+  const repo = path.join(root, "repo");
+  write(repo, "scratch.txt", "before\n");
+  write(repo, "scratch-dir/existing.txt", "before\n");
+
+  const untouched = await runStage(root, READ_STAGE, () => {});
+  assert.deepEqual(untouched.problems, []);
+  assert.equal(untouched.status, "pass");
+
+  const rewritten = await runStage(root, READ_STAGE, () => {
+    write(repo, "scratch.txt", "after\n");
+  });
+  assert.deepEqual(rewritten.problems, ["Read-only stage modified workspace paths: scratch.txt"]);
+  assert.equal(rewritten.status, "fail");
+
+  const deletedAndAdded = await runStage(root, READ_STAGE, () => {
+    fs.rmSync(path.join(repo, "scratch.txt"));
+    write(repo, "scratch-dir/added.txt", "new\n");
+  });
+  assert.deepEqual(deletedAndAdded.problems, [
+    "Read-only stage modified workspace paths: scratch.txt",
+    "Read-only stage left untracked files: scratch-dir/added.txt",
+  ]);
+  assert.equal(deletedAndAdded.status, "fail");
+});
+
 const UNSEEN_EDITS: Readonly<Record<string, (repo: string) => void>> = {
   "cannot be read": (repo) => write(repo, ".git/index", "not an index"),
   "marks the file as unchanged": (repo) => {
@@ -345,6 +393,39 @@ test("a read-only stage that git could not read from the start on says so", asyn
   const { problems, status } = await runStage(makeRoot(t), READ_STAGE, () => {}, gitExecutor);
   assert.deepEqual(problems, [NOT_COMPARED]);
   assert.equal(status, "pass");
+});
+
+for (const failingCommand of ["diff", "ls-files"] as const) {
+  test(`a read-only stage fails when ${failingCommand} fails during start snapshot`, async (t) => {
+    const gitExecutor = async (args: readonly string[]) =>
+      args[0] === failingCommand ? { exitCode: 1, stdout: "" } : { exitCode: 0, stdout: "" };
+    const { problems, status } = await runStage(makeRoot(t), READ_STAGE, () => {}, gitExecutor);
+    assert.deepEqual(problems, [NOT_COMPARED]);
+    assert.equal(status, "fail");
+  });
+}
+
+test("a read-only stage handles a freshly initialized repository with an unborn HEAD", async (t) => {
+  const root = makeRoot(t);
+  const repo = path.join(root, "repo");
+  fs.mkdirSync(repo, { recursive: true });
+  git(repo, "init", "--quiet");
+  write(repo, "staged.txt", "before\n");
+  git(repo, "add", "staged.txt");
+  write(repo, "scratch.txt", "before\n");
+
+  const untouched = await runStage(root, READ_STAGE, () => {});
+  assert.deepEqual(untouched.problems, []);
+  assert.equal(untouched.status, "pass");
+
+  const rewritten = await runStage(root, READ_STAGE, () => {
+    write(repo, "staged.txt", "after\n");
+    write(repo, "scratch.txt", "after\n");
+  });
+  assert.deepEqual(rewritten.problems, [
+    "Read-only stage modified workspace paths: staged.txt, scratch.txt",
+  ]);
+  assert.equal(rewritten.status, "fail");
 });
 
 const LOST_STARTS: Readonly<Record<string, (repo: string) => void>> = {

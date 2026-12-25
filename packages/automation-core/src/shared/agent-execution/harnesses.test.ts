@@ -228,6 +228,24 @@ test("claude-code driver refuses an allowed Bash that --restricted would remove,
   }
 });
 
+test("claude-code driver refuses each tool that changes files in a read-only stage", () => {
+  const prepare = (allowedTools: readonly string[]) =>
+    HARNESS_DRIVERS["claude-code"].prepareInvocation({
+      invocation: makeInvocation({ tools: ["Bash"], allowedTools }),
+      promptText: "Review.",
+      allowedEffects: ["read-only"],
+    });
+  for (const tool of ["edit", "Write", "MultiEdit", "NotebookEdit", "Edit(src/**)"]) {
+    assert.throws(
+      () => prepare(["Read", tool]),
+      (error: unknown) =>
+        error instanceof SecurityGuardError && error.code === "READ_ONLY_CAPABILITY_VIOLATION",
+      tool,
+    );
+  }
+  prepare(["Read", "Grep", "Glob", "Bash", "Bash(git diff *)", "mcp__docs__edit"]).cleanup();
+});
+
 test("capability translation, D4 manifest subset, and provider credential binding work deterministically", () => {
   assert.deepEqual(resolveToolsForHarness(["read", "edit"]), ["Read", "Edit", "MultiEdit"]);
 

@@ -18,19 +18,16 @@ function extractRawLog(rec: Readonly<Record<string, unknown>>): string {
         };
         const text = String(message ?? "");
         if (level === "failure") {
-          failures.push(
-            ...text
-              .split(/\r?\n/u)
-              .filter((line) => line.trim() !== "")
-              .map((line) => `##[error]${line}`),
-          );
+          for (const line of text.split(/\r?\n/u)) {
+            if (line.trim() !== "") failures.push(`##[error]${line}`);
+          }
         } else {
           others.push(text);
         }
       }
     }
   }
-  parts.push(...failures);
+  if (failures.length > 0) parts.push(failures.join("\n"));
   if (typeof rec.rawLog === "string" && rec.rawLog) parts.push(rec.rawLog);
   if (others.length > 0) {
     const oneLineToSpareTheLogTail = `Other annotations: ${others.join(" | ")}`.replaceAll(

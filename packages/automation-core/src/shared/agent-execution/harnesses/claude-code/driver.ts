@@ -3,7 +3,11 @@ import path from "node:path";
 
 import { SecurityGuardError } from "#shared/kernel/index.ts";
 
-import { assertAllowedEffectsMatched, resolveToolsForHarness } from "../../capabilities.ts";
+import {
+  assertAllowedEffectsMatched,
+  resolveToolsForHarness,
+  toolBaseName,
+} from "../../capabilities.ts";
 import { buildStageLimits, selectStageMcpServers } from "../driver-common.ts";
 import { buildIsolatedDriverEnv, createIsolatedHomeLayout } from "../isolated-home.ts";
 import { buildHarnessManifestSubset } from "../manifest-subset.ts";
@@ -21,11 +25,6 @@ import {
 const UNSUPPORTED_CLAUDE_SCHEMA_KEYS = new Set(["if", "then", "else"]);
 // Tools that --restricted removes: https://code.claude.com/docs/en/cli-reference
 const RESTRICTED_REMOVED_TOOLS = Object.freeze(["Bash", "PowerShell", "WebFetch"]);
-
-function toolBaseName(rule: string): string {
-  const paren = rule.indexOf("(");
-  return (paren === -1 ? rule : rule.slice(0, paren)).trim();
-}
 
 function assertRestrictedToolsLoaded(input: PrepareHarnessInput): void {
   const { invocation } = input;

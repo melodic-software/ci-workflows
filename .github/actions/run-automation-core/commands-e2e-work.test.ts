@@ -236,6 +236,25 @@ test("evaluate-unblock keeps other annotations that start like log boilerplate",
   }
 });
 
+test("evaluate-unblock takes an annotation with 200,000 lines", async () => {
+  const tmp = makeTempDir("unblock-long-annotation-");
+  try {
+    const message = Array.from({ length: 200_000 }, (_, i) => `case ${i}.`).join("\n");
+    const res = await evaluateUnblock(tmp, {
+      failingChecks: [
+        {
+          name: "lint",
+          conclusion: "failure",
+          annotations: [{ annotation_level: "failure", message }],
+        },
+      ],
+    });
+    assert.match(res.outputs["unblock-prompt"] ?? "", /##\[error\]case \d+\./);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test("evaluate-unblock scopes merge_group dedup keys, preserves source=merge_group, and plans stale-base sync", async () => {
   const tmp = makeTempDir("unblock-merge-group-");
   const headSha = "a".repeat(40);
