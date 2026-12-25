@@ -492,6 +492,50 @@ test("single-line workflow if conditions allow tightening but hold removals, wea
       addedLines: ["      if: inputs.verbose # && github.actor == 'trusted'"],
       expectedTier: "hold-critical",
     },
+    {
+      id: "replaced expression with truthy string literal",
+      removedLines: [`      if: ${ghExpr("needs.resolve.outputs.should-run == 'true'")}`],
+      addedLines: [`      if: ${ghExpr("'needs.resolve.outputs.should-run == true'")}`],
+      expectedTier: "hold-critical",
+    },
+    {
+      id: "enclosing YAML double quotes around identical expression allowed",
+      removedLines: ["      if: github.actor == 'trusted'"],
+      addedLines: ["      if: \"github.actor == 'trusted'\""],
+      expectedTier: "allow-with-digest",
+    },
+    {
+      id: "newly added if: false disabling a step",
+      removedLines: [],
+      addedLines: ["      if: false"],
+      expectedTier: "hold-critical",
+    },
+    {
+      id: "weakened with && false disabling a gate",
+      removedLines: ["      if: github.actor == 'trusted'"],
+      addedLines: ["      if: github.actor == 'trusted' && false"],
+      expectedTier: "hold-critical",
+    },
+    {
+      id: "workflow adds secrets: inherit",
+      removedLines: [],
+      addedLines: ["    secrets: inherit"],
+      expectedTier: "hold-critical",
+    },
+    {
+      id: "workflow adds unpinned docker:// action",
+      removedLines: [],
+      addedLines: ["      - uses: docker://alpine:latest"],
+      expectedTier: "hold-critical",
+    },
+    {
+      id: "workflow adds digest-pinned docker:// action allowed",
+      removedLines: [],
+      addedLines: [
+        "      - uses: docker://alpine@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      ],
+      expectedTier: "allow-with-digest",
+    },
   ];
 
   for (const testCase of cases) {

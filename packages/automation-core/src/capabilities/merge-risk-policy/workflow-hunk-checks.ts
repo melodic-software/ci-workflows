@@ -10,7 +10,9 @@ import type { DiffHunkSample } from "./types.ts";
 const PERMISSIONS_LINE_RE = /^\s*(?:-\s*)?permissions\s*:/iu;
 const IF_CONDITION_VALUE_RE = /^\s*(?:-\s*)?if\s*:\s*(.*)$/iu;
 const YAML_BLOCK_SCALAR_RE = /^[>|][+-]?$/u;
-const WEAK_IF_TOKEN_RE = /\b(?:always|failure|cancelled)\s*\(\s*\)|\btrue\b/iu;
+const WEAK_IF_TOKEN_RE =
+  /\b(?:always|failure|cancelled)\s*\(\s*\)|(?:^|&&|\|\||\()\s*(?:true|false)\s*(?:$|&&|\|\||\))/iu;
+const DISABLED_IF_CLAUSE_RE = /(?:^|&&|\|\||\()\s*false\s*(?:$|&&|\|\||\))/iu;
 const YAML_KEY_OR_ITEM_RE = /^\s*(?:(?:-\s*)?[A-Za-z0-9_-]+\s*:|-\s+)/u;
 const MULTILINE_EXPR_CLAUSE_RE =
   /^\s*(?:&&|\|\|)|(?:&&|\|\|)\s*$|\b(?:github|needs|vars|inputs|steps|strategy|matrix|runner)\.[A-Za-z0-9_.-]+\b.*(?:==|!=)|(?:==|!=).*\b(?:github|needs|vars|inputs|steps|strategy|matrix|runner)\.[A-Za-z0-9_.-]+\b|\b(?:contains|startsWith|endsWith)\s*\(/iu;
@@ -109,17 +111,34 @@ export function hasNewUnpinnedAction(hunk: DiffHunkSample): boolean {
   return false;
 }
 
+function unwrapOuterYamlQuotes(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.length < 2) return trimmed;
+  const first = trimmed[0];
+  if (first !== "'" && first !== '"') return trimmed;
+  for (let i = 1; i < trimmed.length; i += 1) {
+    const next = advanceQuotedIndex(trimmed, i, first);
+    if (next === null) {
+      if (i !== trimmed.length - 1) return trimmed;
+      const inner = trimmed.slice(1, -1);
+      return first === "'" ? inner.replace(/''/gu, "'") : inner.replace(/\\"/gu, '"');
+    }
+    i = next;
+  }
+  return trimmed;
+}
+
 function extractIfConditionExpr(line: string): string | null {
-  const match = IF_CONDITION_VALUE_RE.exec(normalizeYamlQuotes(stripYamlInlineComment(line)));
+  const match = IF_CONDITION_VALUE_RE.exec(stripYamlInlineComment(line));
   if (match === null) return null;
-  return (match[1] ?? "")
+  return unwrapOuterYamlQuotes(match[1] ?? "")
     .replace(/\$\{\{|\}\}/gu, " ")
     .replace(/\s+/gu, " ")
     .trim();
 }
 
 function normalizeExprClause(line: string): string {
-  return normalizeYamlQuotes(stripYamlInlineComment(line))
+  return unwrapOuterYamlQuotes(stripYamlInlineComment(line))
     .replace(/\$\{\{|\}\}/gu, " ")
     .replace(/\s+/gu, " ")
     .trim();
@@ -179,13 +198,14 @@ function isProvablyNonWeakeningIfReplacement(removedExpr: string, addedExpr: str
 }
 
 function hasWeakenedOrRemovedIfCondition(hunk: DiffHunkSample): boolean {
+  const availableAdded = hunk.addedLines
+    .map(extractIfConditionExpr)
+    .filter((expr): expr is string => expr !== null);
+  if (availableAdded.some((expr) => DISABLED_IF_CLAUSE_RE.test(expr))) return true;
   const removedExprs = hunk.removedLines
     .map(extractIfConditionExpr)
     .filter((expr): expr is string => expr !== null);
   if (removedExprs.length === 0) return false;
-  const availableAdded = hunk.addedLines
-    .map(extractIfConditionExpr)
-    .filter((expr): expr is string => expr !== null);
   for (const removedExpr of removedExprs) {
     const matchIndex = availableAdded.findIndex((addedExpr) =>
       isProvablyNonWeakeningIfReplacement(removedExpr, addedExpr),
