@@ -25,6 +25,8 @@ import {
 import type { RunnerVariableState, VariableStore } from "./variable-store.ts";
 
 const DEFAULT_POLICY = loadFailoverPolicy();
+const FICTIONAL_FACTORY_REPO = "melodic-software/example-factory-repo";
+const FICTIONAL_PRIORITY_REPO = "melodic-software/example-priority-repo";
 
 function requireFirstOverride(policy: FailoverPolicy): RepositoryRoutingOverride {
   const first = policy.repositoryOverrides[0];
@@ -75,12 +77,14 @@ function makeInMemoryStore(
   scope: "organization" | "repository",
   targetLabel: string,
   initial: RunnerVariableState,
-): VariableStore & { readonly applied: RoleVariablePatch[] } {
+): VariableStore & { readonly applied: RoleVariablePatch[]; readonly cleaned: string[] } {
   const applied: RoleVariablePatch[] = [];
+  const cleaned: string[] = [];
   return {
     scope,
     targetLabel,
     applied,
+    cleaned,
     async readRunnerState(): Promise<RunnerVariableState> {
       return initial;
     },
@@ -88,26 +92,41 @@ function makeInMemoryStore(
       applied.push(...patches);
       return patches.length;
     },
+    async cleanupCanaryVariables(): Promise<readonly string[]> {
+      const removed = [
+        "CI_BUDGET_ACTIVE_TIER",
+        "RUNNER_ROLE_LIGHT",
+        "RUNNER_ROLE_BUILD",
+        "RUNNER_ROLE_AGENT",
+      ];
+      cleaned.push(...removed);
+      return removed;
+    },
   };
 }
 
 describe("repositoryOverrides policy validation", () => {
-  test("accepts valid prefer-overflow and pin-tier overrides and defaults omitted list to empty", () => {
+  test("accepts prefer-overflow, pin-tier, and inherit-org overrides and defaults omitted list to empty", () => {
     const policy = makePolicyWithOverrides([
       {
-        repository: "melodic-software/game-studio",
+        repository: FICTIONAL_FACTORY_REPO,
         strategy: REPOSITORY_ROUTING_STRATEGIES.PREFER_OVERFLOW,
-        reason: "Route factory workload to overflow first",
+        reason: "Route high-volume repo to overflow first",
       },
       {
-        repository: "melodic-software/github-iac",
+        repository: FICTIONAL_PRIORITY_REPO,
         strategy: REPOSITORY_ROUTING_STRATEGIES.PIN_TIER,
         tierId: "tier-0-ghec",
-        reason: "Keep priority repo on primary GHEC allowance while healthy",
+        reason: "Keep priority repo on primary allowance while healthy",
+      },
+      {
+        repository: "melodic-software/example-released-repo",
+        strategy: REPOSITORY_ROUTING_STRATEGIES.INHERIT_ORG,
+        reason: "Clear managed repository overrides and inherit org routing",
       },
     ]);
 
-    assert.equal(policy.repositoryOverrides.length, 2);
+    assert.equal(policy.repositoryOverrides.length, 3);
     assert.equal(DEFAULT_POLICY.repositoryOverrides.length, 0);
   });
 
@@ -132,6 +151,17 @@ describe("repositoryOverrides policy validation", () => {
       [
         [{ repository: "melodic-software/a", strategy: "pin-tier", reason: "missing tierId" }],
         /tierId is required/u,
+      ],
+      [
+        [
+          {
+            repository: "melodic-software/a",
+            strategy: "inherit-org",
+            tierId: "tier-0-ghec",
+            reason: "disallowed tierId",
+          },
+        ],
+        /tierId is not allowed/u,
       ],
       [
         [
@@ -170,9 +200,9 @@ describe("evaluateRepositoryOverride", () => {
   test("routes prefer-overflow repository to overflow tier while org stays on primary tier", () => {
     const policy = makePolicyWithOverrides([
       {
-        repository: "melodic-software/game-studio",
+        repository: FICTIONAL_FACTORY_REPO,
         strategy: REPOSITORY_ROUTING_STRATEGIES.PREFER_OVERFLOW,
-        reason: "Protect GHEC allowance for priority repos",
+        reason: "Protect primary allowance for priority repos",
       },
     ]);
     const orgDecision = makeHealthyOrgDecision(policy);
@@ -204,12 +234,12 @@ describe("evaluateRepositoryOverride", () => {
     );
   });
 
-  test("pauses prefer-overflow repository when overflow cap trips or overflow meter errors", () => {
+  test("pauses prefer-overflow repository when overflow cap trips, meter errors, or snapshot is missing", () => {
     const policy = makePolicyWithOverrides([
       {
-        repository: "melodic-software/game-studio",
+        repository: FICTIONAL_FACTORY_REPO,
         strategy: REPOSITORY_ROUTING_STRATEGIES.PREFER_OVERFLOW,
-        reason: "Factory spillover",
+        reason: "Overflow spillover",
       },
     ]);
     const orgDecision = makeHealthyOrgDecision(policy);
@@ -235,15 +265,100 @@ describe("evaluateRepositoryOverride", () => {
     });
     assert.equal(meterError.nextTierId, "pause");
     assert.match(meterError.errorMessage ?? "", /http-503/u);
+
+    const missingSnapshot = evaluateRepositoryOverride({
+      policy,
+      override: requireFirstOverride(policy),
+      orgDecision,
+      overflowBilling: undefined,
+      currentTierId: "tier-1-overflow",
+      currentRoleValues: requireOverflowTierTargets(policy),
+    });
+    assert.equal(missingSnapshot.nextTierId, "pause");
+    assert.match(missingSnapshot.errorMessage ?? "", /missing/u);
+  });
+
+  test("honors explicit org manual pause/override and fails closed on invalid manual override", () => {
+    const policy = makePolicyWithOverrides([
+      {
+        repository: FICTIONAL_FACTORY_REPO,
+        strategy: REPOSITORY_ROUTING_STRATEGIES.PREFER_OVERFLOW,
+        reason: "Overflow spillover",
+      },
+    ]);
+    const manualPauseDecision = evaluateFailoverTransition({
+      policy,
+      currentTierId: "tier-0-ghec",
+      currentRoleValues: getPrimaryTier(policy).roleTargets,
+      utcNow: new Date("2026-12-25T00:00:00Z"),
+      billing: { ok: false, errorCode: "skipped", errorMessage: "manual" },
+      manualOverride: { targetTierId: "pause", reason: "Emergency stop" },
+    });
+
+    const paused = evaluateRepositoryOverride({
+      policy,
+      override: requireFirstOverride(policy),
+      orgDecision: manualPauseDecision,
+      overflowBilling: { ok: true, configured: true, spendUsd: 5, source: "ubicloud" },
+      currentTierId: "tier-1-overflow",
+      currentRoleValues: requireOverflowTierTargets(policy),
+    });
+    assert.equal(paused.nextTierId, "pause");
+    assert.equal(paused.changed, true);
+
+    const invalidOverrideDecision = evaluateFailoverTransition({
+      policy,
+      currentTierId: "tier-0-ghec",
+      currentRoleValues: getPrimaryTier(policy).roleTargets,
+      utcNow: new Date("2026-12-25T00:00:00Z"),
+      billing: { ok: false, errorCode: "skipped", errorMessage: "manual" },
+      manualOverride: { targetTierId: "tier-99-ghost", reason: "typo" },
+    });
+
+    const invalid = evaluateRepositoryOverride({
+      policy,
+      override: requireFirstOverride(policy),
+      orgDecision: invalidOverrideDecision,
+      overflowBilling: { ok: true, configured: true, spendUsd: 5, source: "ubicloud" },
+      currentTierId: "tier-1-overflow",
+      currentRoleValues: requireOverflowTierTargets(policy),
+    });
+    assert.equal(invalid.failClosed, true);
+    assert.equal(invalid.changed, false);
+    assert.equal(invalid.patches.length, 0);
+  });
+
+  test("normalizes unrecognized or multiline CI_BUDGET_ACTIVE_TIER to unknown and marks changed", () => {
+    const policy = makePolicyWithOverrides([
+      {
+        repository: FICTIONAL_FACTORY_REPO,
+        strategy: REPOSITORY_ROUTING_STRATEGIES.PREFER_OVERFLOW,
+        reason: "Overflow spillover",
+      },
+    ]);
+    const orgDecision = makeHealthyOrgDecision(policy);
+
+    const sut = evaluateRepositoryOverride({
+      policy,
+      override: requireFirstOverride(policy),
+      orgDecision,
+      overflowBilling: { ok: true, configured: true, spendUsd: 5, source: "ubicloud" },
+      currentTierId: "spoofed\n::error::injected",
+      currentRoleValues: requireOverflowTierTargets(policy),
+    });
+
+    assert.equal(sut.previousTierId, "unknown");
+    assert.equal(sut.nextTierId, "tier-1-overflow");
+    assert.equal(sut.changed, true);
   });
 
   test("defers primary-budget pin to org failover target when org trips primary budget", () => {
     const policy = makePolicyWithOverrides([
       {
-        repository: "melodic-software/github-iac",
+        repository: FICTIONAL_PRIORITY_REPO,
         strategy: REPOSITORY_ROUTING_STRATEGIES.PIN_TIER,
         tierId: "tier-0-ghec",
-        reason: "Priority repo stays on GHEC until org trips",
+        reason: "Priority repo stays on primary until org trips",
       },
     ]);
     const trippedOrgDecision = evaluateFailoverTransition({
@@ -286,7 +401,7 @@ describe("evaluateRepositoryOverride", () => {
 });
 
 describe("runFailoverCli repository override reconciliation", () => {
-  test("reads overflow meter and applies repo-level spillover patches for prefer-overflow repos in live mode", async () => {
+  test("reads overflow meter, applies patches, and cleans up inherit-org repos in live mode", async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "failover-repo-routing-"));
     const policyPath = path.join(tmpDir, "runner-tiers.json");
     fs.writeFileSync(
@@ -295,9 +410,14 @@ describe("runFailoverCli repository override reconciliation", () => {
         ...DEFAULT_POLICY,
         repositoryOverrides: [
           {
-            repository: "melodic-software/game-studio",
+            repository: FICTIONAL_FACTORY_REPO,
             strategy: REPOSITORY_ROUTING_STRATEGIES.PREFER_OVERFLOW,
-            reason: "Factory repo overflows early",
+            reason: "Overflow repo spills early",
+          },
+          {
+            repository: FICTIONAL_PRIORITY_REPO,
+            strategy: REPOSITORY_ROUTING_STRATEGIES.INHERIT_ORG,
+            reason: "Release repo back to org routing",
           },
         ],
       }),
@@ -324,10 +444,16 @@ describe("runFailoverCli repository override reconciliation", () => {
         {
           variableStore: orgStore,
           createRepoVariableStore(owner, repo) {
-            const store = makeInMemoryStore("repository", `${owner}/${repo}`, {
-              roleValues: {} as Partial<Record<SpilloverRoleVariable, string>>,
-            });
-            repoStores.set(`${owner}/${repo}`, store);
+            const fullName = `${owner}/${repo}`;
+            const initial: RunnerVariableState =
+              fullName === FICTIONAL_PRIORITY_REPO
+                ? {
+                    activeTierId: "tier-1-overflow",
+                    roleValues: requireOverflowTierTargets(DEFAULT_POLICY),
+                  }
+                : { roleValues: {} as Partial<Record<SpilloverRoleVariable, string>> };
+            const store = makeInMemoryStore("repository", fullName, initial);
+            repoStores.set(fullName, store);
             return store;
           },
           primaryMeter: {
@@ -362,18 +488,19 @@ describe("runFailoverCli repository override reconciliation", () => {
 
       assert.equal(sut.decision.nextTierId, "tier-0-ghec");
       assert.equal(orgStore.applied.length, 0);
-      assert.equal(sut.repositoryOverrideDecisions?.length, 1);
+      assert.equal(sut.repositoryOverrideDecisions?.length, 2);
       assert.equal(sut.repositoryOverrideDecisions?.[0]?.nextTierId, "tier-1-overflow");
       assert.equal(sut.repositoryOverrideDecisions?.[0]?.appliedPatchCount, 3);
-      assert.equal(repoStores.get("melodic-software/game-studio")?.applied.length, 3);
+      assert.equal(repoStores.get(FICTIONAL_FACTORY_REPO)?.applied.length, 3);
+      assert.equal(repoStores.get(FICTIONAL_PRIORITY_REPO)?.cleaned.length, 4);
       assert.match(sut.summaryMarkdown, /Repository Routing Overrides/u);
-      assert.match(sut.summaryMarkdown, /melodic-software\/game-studio/u);
+      assert.match(sut.summaryMarkdown, /cleaned 4 variable\(s\)/u);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 
-  test("queries overflow meter and keeps prefer-overflow repo paused when primary billing fails", async () => {
+  test("queries overflow meter, renders cap-trip reason, and keeps prefer-overflow repo paused when primary billing fails", async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "failover-repo-outage-"));
     const policyPath = path.join(tmpDir, "runner-tiers.json");
     fs.writeFileSync(
@@ -382,9 +509,9 @@ describe("runFailoverCli repository override reconciliation", () => {
         ...DEFAULT_POLICY,
         repositoryOverrides: [
           {
-            repository: "melodic-software/game-studio",
+            repository: FICTIONAL_FACTORY_REPO,
             strategy: REPOSITORY_ROUTING_STRATEGIES.PREFER_OVERFLOW,
-            reason: "Factory spillover",
+            reason: "Overflow spillover",
           },
         ],
       }),
@@ -394,7 +521,7 @@ describe("runFailoverCli repository override reconciliation", () => {
       activeTierId: "tier-0-ghec",
       roleValues: getPrimaryTier(DEFAULT_POLICY).roleTargets,
     });
-    const repoStore = makeInMemoryStore("repository", "melodic-software/game-studio", {
+    const repoStore = makeInMemoryStore("repository", FICTIONAL_FACTORY_REPO, {
       activeTierId: "pause",
       roleValues: {
         RUNNER_ROLE_LIGHT: "ci-budget-paused",
@@ -439,6 +566,7 @@ describe("runFailoverCli repository override reconciliation", () => {
       assert.equal(sut.repositoryOverrideDecisions?.[0]?.nextTierId, "pause");
       assert.equal(sut.repositoryOverrideDecisions?.[0]?.changed, false);
       assert.equal(repoStore.applied.length, 0);
+      assert.match(sut.summaryMarkdown, /reached \$50/u);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

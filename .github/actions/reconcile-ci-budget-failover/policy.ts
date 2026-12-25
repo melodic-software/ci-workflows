@@ -333,6 +333,11 @@ function validateRepositoryOverrideEntry(
   const rawTierId = rawEntry.tierId;
   let tierId: string | undefined;
   if (rawTierId !== undefined) {
+    if (strategy === REPOSITORY_ROUTING_STRATEGIES.INHERIT_ORG) {
+      throw new PolicyValidationError(
+        `${context}.tierId is not allowed for strategy '${REPOSITORY_ROUTING_STRATEGIES.INHERIT_ORG}'`,
+      );
+    }
     tierId = readNonEmptyString(rawEntry, "tierId", context);
     const matchedTier = tiersById.get(tierId);
     if (matchedTier === undefined) {
@@ -350,7 +355,7 @@ function validateRepositoryOverrideEntry(
     throw new PolicyValidationError(
       `${context}.tierId is required for strategy '${REPOSITORY_ROUTING_STRATEGIES.PIN_TIER}'`,
     );
-  } else if (!hasCappedOverflowTier) {
+  } else if (strategy === REPOSITORY_ROUTING_STRATEGIES.PREFER_OVERFLOW && !hasCappedOverflowTier) {
     throw new PolicyValidationError(
       `${context} strategy '${REPOSITORY_ROUTING_STRATEGIES.PREFER_OVERFLOW}' requires at least one '${TIER_KINDS.CAPPED_OVERFLOW}' tier`,
     );

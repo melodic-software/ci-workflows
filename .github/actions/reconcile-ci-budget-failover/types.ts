@@ -28,6 +28,7 @@ export const TIER_KINDS = {
 export const REPOSITORY_ROUTING_STRATEGIES = {
   PREFER_OVERFLOW: "prefer-overflow",
   PIN_TIER: "pin-tier",
+  INHERIT_ORG: "inherit-org",
 } as const;
 
 export type RepositoryRoutingStrategy =
@@ -50,6 +51,7 @@ export interface RepositoryOverrideDecision {
   readonly failClosed: boolean;
   readonly patches: readonly RoleVariablePatch[];
   readonly appliedPatchCount: number;
+  readonly cleanedVariables?: readonly string[] | undefined;
   readonly errorMessage?: string | undefined;
 }
 

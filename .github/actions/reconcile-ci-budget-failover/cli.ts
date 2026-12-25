@@ -30,6 +30,7 @@ import {
   type FailoverPolicy,
   type ManualOverrideRequest,
   type OverflowBillingSnapshot,
+  REPOSITORY_ROUTING_STRATEGIES,
   type RepositoryOverrideDecision,
   type RequeuePlan,
   type SpilloverRoleVariable,
@@ -585,6 +586,94 @@ function resolveRepoStoreFactory(
   return (owner, repo) => new RepoVariableStore(owner, repo, config);
 }
 
+async function applySingleRepositoryOverrideEffects(params: {
+  readonly effectiveDryRun: boolean;
+  readonly strategy: RepositoryOverrideDecision["strategy"];
+  readonly evaluated: RepositoryOverrideDecision;
+  readonly repoStore: VariableStore | undefined;
+}): Promise<{
+  readonly appliedPatchCount: number;
+  readonly cleanedVariables?: readonly string[] | undefined;
+}> {
+  const { effectiveDryRun, strategy, evaluated, repoStore } = params;
+  if (effectiveDryRun || evaluated.failClosed || !evaluated.changed || repoStore === undefined) {
+    return { appliedPatchCount: 0 };
+  }
+  if (
+    strategy === REPOSITORY_ROUTING_STRATEGIES.INHERIT_ORG &&
+    repoStore.cleanupCanaryVariables !== undefined
+  ) {
+    const cleanedVariables = await repoStore.cleanupCanaryVariables();
+    return { appliedPatchCount: 0, cleanedVariables };
+  }
+  const appliedPatchCount = await repoStore.applySpilloverPatches(
+    evaluated.patches,
+    evaluated.nextTierId,
+  );
+  return { appliedPatchCount };
+}
+
+async function reconcileSingleRepositoryOverride(params: {
+  readonly policy: FailoverPolicy;
+  readonly override: FailoverPolicy["repositoryOverrides"][number];
+  readonly options: CliRunOptions;
+  readonly orgDecision: FailoverDecision;
+  readonly overflowBilling?: OverflowBillingSnapshot | undefined;
+  readonly effectiveDryRun: boolean;
+  readonly createStore: ((owner: string, repo: string) => VariableStore) | undefined;
+}): Promise<RepositoryOverrideDecision> {
+  const { policy, override, options, orgDecision, overflowBilling, effectiveDryRun, createStore } =
+    params;
+  const { owner, repo } = parseTargetRepository(options.organization, override.repository);
+  const repoStore = createStore?.(owner, repo);
+  let currentTierId: string | undefined;
+  let currentRoleValues: Partial<Record<SpilloverRoleVariable, string>> = {};
+
+  if (repoStore !== undefined) {
+    try {
+      const liveState = await repoStore.readRunnerState();
+      currentTierId = liveState.activeTierId;
+      currentRoleValues = liveState.roleValues;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return Object.freeze({
+        repository: override.repository,
+        strategy: override.strategy,
+        reason: override.reason,
+        previousTierId: orgDecision.nextTierId,
+        nextTierId: orgDecision.nextTierId,
+        changed: false,
+        failClosed: true,
+        patches: Object.freeze([]),
+        appliedPatchCount: 0,
+        errorMessage: `Failed to read repository runner state: ${message}`,
+      });
+    }
+  }
+
+  const evaluated = evaluateRepositoryOverride({
+    policy,
+    override,
+    orgDecision,
+    overflowBilling,
+    currentTierId,
+    currentRoleValues,
+  });
+
+  const { appliedPatchCount, cleanedVariables } = await applySingleRepositoryOverrideEffects({
+    effectiveDryRun,
+    strategy: override.strategy,
+    evaluated,
+    repoStore,
+  });
+
+  return Object.freeze({
+    ...evaluated,
+    appliedPatchCount,
+    ...(cleanedVariables === undefined ? {} : { cleanedVariables }),
+  });
+}
+
 async function reconcileRepositoryOverrides(params: {
   readonly policy: FailoverPolicy;
   readonly options: CliRunOptions;
@@ -601,54 +690,17 @@ async function reconcileRepositoryOverrides(params: {
   const results: RepositoryOverrideDecision[] = [];
 
   for (const override of policy.repositoryOverrides) {
-    const { owner, repo } = parseTargetRepository(options.organization, override.repository);
-    const repoStore = createStore?.(owner, repo);
-    let currentTierId: string | undefined;
-    let currentRoleValues: Partial<Record<SpilloverRoleVariable, string>> = {};
-
-    if (repoStore !== undefined) {
-      try {
-        const liveState = await repoStore.readRunnerState();
-        currentTierId = liveState.activeTierId;
-        currentRoleValues = liveState.roleValues;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        results.push(
-          Object.freeze({
-            repository: override.repository,
-            strategy: override.strategy,
-            reason: override.reason,
-            previousTierId: orgDecision.nextTierId,
-            nextTierId: orgDecision.nextTierId,
-            changed: false,
-            failClosed: true,
-            patches: Object.freeze([]),
-            appliedPatchCount: 0,
-            errorMessage: `Failed to read repository runner state: ${message}`,
-          }),
-        );
-        continue;
-      }
-    }
-
-    const evaluated = evaluateRepositoryOverride({
-      policy,
-      override,
-      orgDecision,
-      overflowBilling,
-      currentTierId,
-      currentRoleValues,
-    });
-
-    let appliedPatchCount = 0;
-    if (!effectiveDryRun && !evaluated.failClosed && evaluated.changed && repoStore !== undefined) {
-      appliedPatchCount = await repoStore.applySpilloverPatches(
-        evaluated.patches,
-        evaluated.nextTierId,
-      );
-    }
-
-    results.push(Object.freeze({ ...evaluated, appliedPatchCount }));
+    results.push(
+      await reconcileSingleRepositoryOverride({
+        policy,
+        override,
+        options,
+        orgDecision,
+        overflowBilling,
+        effectiveDryRun,
+        createStore,
+      }),
+    );
   }
 
   return Object.freeze(results);

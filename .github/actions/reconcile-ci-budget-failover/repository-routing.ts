@@ -18,6 +18,7 @@ import {
   SPILLOVER_ROLE_VARIABLES,
   type SpilloverRoleVariable,
   TIER_KINDS,
+  TRANSITION_REASONS,
 } from "./types.ts";
 
 export interface RepositoryOverrideEvaluationInput {
@@ -33,6 +34,23 @@ interface ResolvedOverrideTarget {
   readonly targetTier: RunnerTier;
   readonly failClosed: boolean;
   readonly errorMessage?: string | undefined;
+}
+
+const UNKNOWN_TIER_LABEL = "unknown";
+
+function normalizePreviousTierId(
+  policy: FailoverPolicy,
+  currentTierId: string | undefined,
+  fallbackTierId: string,
+): { readonly label: string; readonly isKnown: boolean } {
+  if (currentTierId === undefined) {
+    return { label: fallbackTierId, isKnown: true };
+  }
+  const matched = findTierById(policy, currentTierId);
+  if (matched === undefined) {
+    return { label: UNKNOWN_TIER_LABEL, isKnown: false };
+  }
+  return { label: matched.id, isKnown: true };
 }
 
 function isOverflowTierHealthy(
@@ -159,33 +177,75 @@ function buildOverridePatches(
   return Object.freeze(patches);
 }
 
+function evaluateManualOrgOverridePrecedence(
+  policy: FailoverPolicy,
+  orgDecision: FailoverDecision,
+): ResolvedOverrideTarget | undefined {
+  if (orgDecision.reason === TRANSITION_REASONS.FAIL_CLOSED_INVALID_OVERRIDE) {
+    const orgTier = findTierById(policy, orgDecision.nextTierId) ?? getPauseTier(policy);
+    return {
+      targetTier: orgTier,
+      failClosed: true,
+      errorMessage: "Org manual override was invalid; failing closed with no repository writes.",
+    };
+  }
+  if (orgDecision.overrideApplied) {
+    const manualTier = findTierById(policy, orgDecision.nextTierId) ?? getPauseTier(policy);
+    return {
+      targetTier: manualTier,
+      failClosed: false,
+      errorMessage: `Following explicit org manual override to '${manualTier.id}'.`,
+    };
+  }
+  return undefined;
+}
+
 export function evaluateRepositoryOverride(
   input: RepositoryOverrideEvaluationInput,
 ): RepositoryOverrideDecision {
   const { policy, override, orgDecision, overflowBilling, currentRoleValues } = input;
-  const previousTierId = input.currentTierId ?? orgDecision.nextTierId;
+  const previous = normalizePreviousTierId(policy, input.currentTierId, orgDecision.nextTierId);
 
-  let resolved: ResolvedOverrideTarget;
-  switch (override.strategy) {
-    case REPOSITORY_ROUTING_STRATEGIES.PREFER_OVERFLOW:
-      resolved = resolvePreferOverflowTarget(policy, override, overflowBilling);
-      break;
-    case REPOSITORY_ROUTING_STRATEGIES.PIN_TIER:
-      resolved = resolvePinTierTarget(policy, override, orgDecision, overflowBilling);
-      break;
+  if (override.strategy === REPOSITORY_ROUTING_STRATEGIES.INHERIT_ORG) {
+    const hasManagedVars =
+      input.currentTierId !== undefined || Object.keys(currentRoleValues).length > 0;
+    return Object.freeze({
+      repository: override.repository,
+      strategy: override.strategy,
+      reason: override.reason,
+      previousTierId: previous.label,
+      nextTierId: orgDecision.nextTierId,
+      changed: hasManagedVars,
+      failClosed: false,
+      patches: Object.freeze([]),
+      appliedPatchCount: 0,
+    });
+  }
+
+  let resolved = evaluateManualOrgOverridePrecedence(policy, orgDecision);
+  if (resolved === undefined) {
+    switch (override.strategy) {
+      case REPOSITORY_ROUTING_STRATEGIES.PREFER_OVERFLOW:
+        resolved = resolvePreferOverflowTarget(policy, override, overflowBilling);
+        break;
+      case REPOSITORY_ROUTING_STRATEGIES.PIN_TIER:
+        resolved = resolvePinTierTarget(policy, override, orgDecision, overflowBilling);
+        break;
+    }
   }
 
   const patches = resolved.failClosed
     ? Object.freeze([])
     : buildOverridePatches(resolved.targetTier, currentRoleValues);
   const changed =
-    !resolved.failClosed && (previousTierId !== resolved.targetTier.id || patches.length > 0);
+    !resolved.failClosed &&
+    (!previous.isKnown || previous.label !== resolved.targetTier.id || patches.length > 0);
 
   return Object.freeze({
     repository: override.repository,
     strategy: override.strategy,
     reason: override.reason,
-    previousTierId,
+    previousTierId: previous.label,
     nextTierId: resolved.targetTier.id,
     changed,
     failClosed: resolved.failClosed,
