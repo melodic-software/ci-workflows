@@ -572,3 +572,172 @@ test(
     assert.equal(run.has("member/node_modules"), false);
   },
 );
+
+test(
+  "a nested package-lock.json with local in-repo file: dependencies is skipped with a notice while root and other nested lockfiles install",
+  withBwrap,
+  async () => {
+    const nestedManifest = {
+      name: "extraction",
+      version: "0.1.0",
+      private: true,
+      dependencies: {
+        "@local/shared": "file:../../vendor/shared",
+        sample: "1.0.0",
+      },
+    };
+    const nestedLock = lockOf(nestedManifest, {
+      "node_modules/@local/shared": {
+        version: "0.1.0",
+        resolved: "file:../../vendor/shared",
+      },
+      "node_modules/sample": sample,
+    });
+    const run = await install(
+      makeCheckout({
+        ".gitignore": "**/node_modules/\n",
+        "package.json": manifest,
+        "package-lock.json": lock,
+        "tools/ok/package.json": manifest,
+        "tools/ok/package-lock.json": lock,
+        "plugins/demo/extraction/package.json": nestedManifest,
+        "plugins/demo/extraction/package-lock.json": nestedLock,
+        "plugins/vendor/shared/package.json": { name: "@local/shared", version: "0.1.0" },
+      }),
+    );
+    assert.equal(run.code, 0, run.output);
+    assert.match(run.output, /::notice::Skipping plugins\/demo\/extraction\/package-lock\.json/u);
+    assert.match(run.read("node_modules/sample/index.js"), /sample 1\.0\.0/u);
+    assert.match(run.read("tools/ok/node_modules/sample/index.js"), /sample 1\.0\.0/u);
+    assert.equal(run.has("plugins/demo/extraction/node_modules"), false);
+    assert.equal(run.problems, "");
+    assert.equal(run.changed, "");
+
+    const normalizedManifest = {
+      name: "normalized-local",
+      version: "0.1.0",
+      private: true,
+      dependencies: {
+        "@local/copied": "file:./../shared",
+        "@local/linked": "file:../linked",
+      },
+    };
+    const normalizedLock = lockOf(normalizedManifest, {
+      "node_modules/@local/copied": { version: "0.1.0", resolved: "file:../shared" },
+      "node_modules/@local/linked": { resolved: "../linked", link: true },
+      "../linked": { version: "0.1.0" },
+    });
+    const normalizedRun = await install(
+      makeCheckout({
+        ".gitignore": "**/node_modules/\n",
+        "package.json": manifest,
+        "package-lock.json": lock,
+        "sub/package.json": normalizedManifest,
+        "sub/package-lock.json": normalizedLock,
+        "shared/package.json": { name: "@local/copied", version: "0.1.0" },
+        "linked/package.json": { name: "@local/linked", version: "0.1.0" },
+      }),
+    );
+    assert.equal(normalizedRun.code, 0, normalizedRun.output);
+    assert.match(normalizedRun.output, /::notice::Skipping sub\/package-lock\.json/u);
+    assert.match(normalizedRun.read("node_modules/sample/index.js"), /sample 1\.0\.0/u);
+    assert.equal(normalizedRun.has("sub/node_modules"), false);
+  },
+);
+
+test(
+  "a root file: dependency, a nested file: escaping the repo, or a nested file: alongside a bad tarball stays refused",
+  withBwrap,
+  async () => {
+    const rootFileManifest = {
+      name: "root-file",
+      version: "0.1.0",
+      private: true,
+      dependencies: { "@local/shared": "file:./vendor/shared" },
+    };
+    const rootFileLock = lockOf(rootFileManifest, {
+      "node_modules/@local/shared": { version: "0.1.0", resolved: "file:./vendor/shared" },
+    });
+    assertNothingInstalled(
+      await install(
+        makeCheckout({
+          ".gitignore": "**/node_modules/\n",
+          "package.json": rootFileManifest,
+          "package-lock.json": rootFileLock,
+        }),
+      ),
+      /is not a registry version range/u,
+    );
+
+    const escapeManifest = {
+      name: "escape",
+      version: "0.1.0",
+      private: true,
+      dependencies: { "@local/outside": "file:../../outside" },
+    };
+    const escapeLock = lockOf(escapeManifest, {
+      "node_modules/@local/outside": { version: "0.1.0", resolved: "file:../../outside" },
+    });
+    assertNothingInstalled(
+      await install(
+        makeCheckout({
+          ".gitignore": "**/node_modules/\n",
+          "package.json": manifest,
+          "package-lock.json": lock,
+          "sub/package.json": escapeManifest,
+          "sub/package-lock.json": escapeLock,
+        }),
+      ),
+      /is not a registry version range/u,
+    );
+
+    const smuggledManifest = {
+      name: "smuggled",
+      version: "0.1.0",
+      private: true,
+      dependencies: {
+        "@local/shared": "file:../vendor/shared",
+        sample: "1.0.0",
+      },
+    };
+    const smuggledLock = lockOf(smuggledManifest, {
+      "node_modules/@local/shared": { version: "0.1.0", resolved: "file:../vendor/shared" },
+      "node_modules/sample": { ...sample, resolved: `${elsewhere()}sample-1.0.0.tgz` },
+    });
+    assertNothingInstalled(
+      await install(
+        makeCheckout({
+          ".gitignore": "**/node_modules/\n",
+          "package.json": manifest,
+          "package-lock.json": lock,
+          "vendor/shared/package.json": { name: "@local/shared", version: "0.1.0" },
+          "sub/package.json": smuggledManifest,
+          "sub/package-lock.json": smuggledLock,
+        }),
+      ),
+      /is not a registry version range/u,
+    );
+
+    const outsideDir = makeTemporaryDirectory("outside-local-dep-");
+    writeFiles(outsideDir, { "package.json": { name: "@local/outside", version: "0.1.0" } });
+    const symlinkManifest = {
+      name: "symlink-escape",
+      version: "0.1.0",
+      private: true,
+      dependencies: { "@local/outside": "file:../outside-link" },
+    };
+    const symlinkLock = lockOf(symlinkManifest, {
+      "node_modules/@local/outside": { version: "0.1.0", resolved: "file:../outside-link" },
+    });
+    const symlinkCheckout = makeCheckout({
+      ".gitignore": "**/node_modules/\n",
+      "package.json": manifest,
+      "package-lock.json": lock,
+      "sub/package.json": symlinkManifest,
+      "sub/package-lock.json": symlinkLock,
+    });
+    fs.symlinkSync(outsideDir, path.join(symlinkCheckout.checkout, "outside-link"));
+    symlinkCheckout.commit();
+    assertNothingInstalled(await install(symlinkCheckout), /is not a registry version range/u);
+  },
+);

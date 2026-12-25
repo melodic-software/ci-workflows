@@ -57,10 +57,20 @@ links=$(git ls-files --stage -- ":(glob)**/$folder" "${in_package_folders[@]}" "
   sed -nE 's/^120000 [^\t]*\t//p')
 [[ -z $links ]] || stop "The repository tracks links in $folder folders: $links"
 
+eligible_dirs=()
 for dir in "${install_dirs[@]}"; do
-  lock_problem=$("${find_lock_problem[@]}" "$dir")
-  [[ -z $lock_problem ]] || stop "$lock_problem"
+  lock_status=0
+  lock_problem=$("${find_lock_problem[@]}" "$dir") || lock_status=$?
+  if ((lock_status == 2)); then
+    continue
+  fi
+  if ((lock_status != 0)) || [[ -n $lock_problem ]]; then
+    stop "${lock_problem:-find-npm-lock-problem failed with exit code $lock_status for $dir}"
+  fi
+  eligible_dirs+=("$dir")
 done
+install_dirs=("${eligible_dirs[@]}")
+[[ ${#install_dirs[@]} -gt 0 ]] || exit 0
 
 : >"$home/empty"
 
