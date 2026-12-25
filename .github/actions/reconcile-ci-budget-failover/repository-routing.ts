@@ -1,3 +1,7 @@
+import fs from "node:fs";
+
+import { isPlainObject } from "#automation-core/types";
+
 import {
   assertSpilloverOnlyPatches,
   findOverflowTier,
@@ -38,6 +42,142 @@ interface ResolvedOverrideTarget {
 }
 
 const UNKNOWN_TIER_LABEL = "unknown";
+const PUBLIC_VISIBILITY = "public";
+const UNVERIFIED_VISIBILITY = "unverified";
+const PRIVATE_CALLER_VISIBILITIES = new Set<string>(["private", "internal"]);
+
+export class PublicRepositoryOverrideError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PublicRepositoryOverrideError";
+  }
+}
+
+export interface CallingRepositoryVisibilityInput {
+  readonly callingRepository?: string | undefined;
+  readonly envVisibility?: string | undefined;
+  readonly eventPath?: string | undefined;
+  readonly repositoryVisibilityByName?: Readonly<Record<string, string>> | undefined;
+}
+
+export interface CallingRepositoryVisibilityContext {
+  readonly callingRepository?: string | undefined;
+  readonly callingRepositoryVisibility?: string | undefined;
+  readonly isGitHubActions?: boolean | undefined;
+}
+
+function normalizeVisibility(raw: string | undefined): string | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  const trimmed = raw.trim().toLowerCase();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function readEventRepositoryVisibility(eventPath: string | undefined): {
+  readonly visibility?: string | undefined;
+  readonly unreadable: boolean;
+} {
+  const trimmedPath = eventPath?.trim();
+  if (trimmedPath === undefined || trimmedPath.length === 0) {
+    return { unreadable: false };
+  }
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(trimmedPath, "utf8"));
+    if (!isPlainObject(parsed) || !isPlainObject(parsed.repository)) {
+      return { unreadable: false };
+    }
+    const repository = parsed.repository;
+    if (typeof repository.visibility === "string") {
+      const normalized = normalizeVisibility(repository.visibility);
+      if (normalized !== undefined) {
+        return { visibility: normalized, unreadable: false };
+      }
+    }
+    if (typeof repository.private === "boolean") {
+      return { visibility: repository.private ? "private" : PUBLIC_VISIBILITY, unreadable: false };
+    }
+    return { unreadable: false };
+  } catch {
+    return { unreadable: true };
+  }
+}
+
+function lookupMappedRepositoryVisibility(
+  callingRepository: string | undefined,
+  repositoryVisibilityByName: Readonly<Record<string, string>> | undefined,
+): string | undefined {
+  if (callingRepository === undefined || repositoryVisibilityByName === undefined) {
+    return undefined;
+  }
+  const shortName = callingRepository.includes("/")
+    ? callingRepository.split("/").slice(1).join("/")
+    : callingRepository;
+  const candidates = [callingRepository, shortName];
+  for (const key of candidates) {
+    const direct = normalizeVisibility(repositoryVisibilityByName[key]);
+    if (direct !== undefined) {
+      return direct;
+    }
+  }
+  const lowered = new Set(candidates.map((item) => item.toLowerCase()));
+  for (const [key, value] of Object.entries(repositoryVisibilityByName)) {
+    if (lowered.has(key.toLowerCase())) {
+      const normalized = normalizeVisibility(value);
+      if (normalized !== undefined) {
+        return normalized;
+      }
+    }
+  }
+  return undefined;
+}
+
+export function resolveCallingRepositoryVisibility(
+  input: CallingRepositoryVisibilityInput,
+): string | undefined {
+  const explicitVisibility = normalizeVisibility(input.envVisibility);
+  const eventResult = readEventRepositoryVisibility(input.eventPath);
+  const mappedVisibility = lookupMappedRepositoryVisibility(
+    input.callingRepository,
+    input.repositoryVisibilityByName,
+  );
+  const observed = [eventResult.visibility, explicitVisibility, mappedVisibility];
+  if (observed.includes(PUBLIC_VISIBILITY)) {
+    return PUBLIC_VISIBILITY;
+  }
+  if (eventResult.unreadable) {
+    return UNVERIFIED_VISIBILITY;
+  }
+  return eventResult.visibility ?? explicitVisibility ?? mappedVisibility;
+}
+
+export function assertOverridesAllowedForCallingRepository(
+  policy: FailoverPolicy,
+  context: CallingRepositoryVisibilityContext,
+): void {
+  if (policy.repositoryOverrides.length === 0) {
+    return;
+  }
+  const visibility = normalizeVisibility(context.callingRepositoryVisibility);
+  if (visibility === PUBLIC_VISIBILITY) {
+    throw new PublicRepositoryOverrideError(
+      "Refused policy.repositoryOverrides in a public repository: private repository names and routing reasons must not be evaluated or logged in public workflows.",
+    );
+  }
+  if (visibility !== undefined) {
+    if (PRIVATE_CALLER_VISIBILITIES.has(visibility)) {
+      return;
+    }
+    throw new PublicRepositoryOverrideError(
+      `Refused policy.repositoryOverrides: calling repository visibility '${visibility}' is not verified private or internal (fail-closed).`,
+    );
+  }
+  if (context.callingRepository !== undefined || Boolean(context.isGitHubActions)) {
+    throw new PublicRepositoryOverrideError(
+      "Refused policy.repositoryOverrides: calling repository visibility could not be verified as private or internal (fail-closed).",
+    );
+  }
+}
 
 function normalizePreviousTierId(
   policy: FailoverPolicy,
