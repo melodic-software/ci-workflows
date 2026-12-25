@@ -4,9 +4,11 @@ import {
   normalizeBotBaseLogin,
   TRUSTED_AUTOMATION_BOT_BASE_LOGINS,
   TRUSTED_ORG_BOT_BASE_LOGINS,
+  WEB_FLOW_USER_ID,
+  WEB_FLOW_USER_LOGIN,
 } from "#shared/code-hosting/github-bots.ts";
 
-import type { ActorTrustAssessment, ActorTrustInput } from "./types.ts";
+import type { ActorCommitProvenance, ActorTrustAssessment, ActorTrustInput } from "./types.ts";
 
 const DEFAULT_ORG_BOT_BASES: readonly string[] = Object.freeze([
   ...new Set([
@@ -62,6 +64,123 @@ function isVerifiedTrustedOwner(input: ActorTrustInput, normalizedLogin: string)
   );
 }
 
+function isTrustedCommitLogin(
+  login: string,
+  prAuthorLogin: string,
+  trustedOwnerLogins: ReadonlySet<string>,
+  orgBotBases: ReadonlySet<string>,
+): boolean {
+  if (login === "") return false;
+  if (trustedOwnerLogins.has(login) || (prAuthorLogin !== "" && login === prAuthorLogin)) {
+    return true;
+  }
+  const base = normalizeBotBaseLogin(login);
+  return base !== "" && orgBotBases.has(base);
+}
+
+function isTrustedCommitIdentity(params: {
+  readonly id?: number | null | undefined;
+  readonly login?: string | undefined;
+  readonly allowWebFlow: boolean;
+  readonly prAuthorId?: number | undefined;
+  readonly prAuthorLogin: string;
+  readonly trustedOwnerIds: ReadonlySet<number>;
+  readonly trustedOwnerLogins: ReadonlySet<string>;
+  readonly orgBotBases: ReadonlySet<string>;
+}): boolean {
+  const login = normalizeLogin(params.login);
+  const isWebFlow =
+    params.allowWebFlow && (params.id === WEB_FLOW_USER_ID || login === WEB_FLOW_USER_LOGIN);
+  if (isWebFlow) return true;
+  const trustedById =
+    typeof params.id === "number" &&
+    (params.trustedOwnerIds.has(params.id) || params.id === params.prAuthorId);
+  if (trustedById) return true;
+  return isTrustedCommitLogin(
+    login,
+    params.prAuthorLogin,
+    params.trustedOwnerLogins,
+    params.orgBotBases,
+  );
+}
+
+function verifyCommitProvenance(
+  input: ActorTrustInput,
+  normalizedLogin: string,
+): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
+  if (input.commitsTruncated) {
+    return {
+      ok: false,
+      reason: "commit provenance list is truncated; cannot verify every head commit actor",
+    };
+  }
+  if (input.commits === undefined) return { ok: true };
+  if (input.commits.length === 0) {
+    return { ok: false, reason: "commit provenance list is empty; cannot verify commit actors" };
+  }
+  const trustedOwnerIds = new Set(input.trustedOwnerIds ?? []);
+  const trustedOwnerLogins = new Set(
+    (input.trustedOwnerLogins ?? []).map((login) => normalizeLogin(login)).filter(Boolean),
+  );
+  const orgBotBases = new Set(
+    [...DEFAULT_ORG_BOT_BASES, ...(input.knownOrgBotLogins ?? [])]
+      .map((login) => normalizeBotBaseLogin(login))
+      .filter(Boolean),
+  );
+  for (const commit of input.commits) {
+    const failed = checkSingleCommitProvenance({
+      commit,
+      prAuthorId: input.authorId,
+      prAuthorLogin: normalizedLogin,
+      trustedOwnerIds,
+      trustedOwnerLogins,
+      orgBotBases,
+    });
+    if (failed !== null) return { ok: false, reason: failed };
+  }
+  return { ok: true };
+}
+
+function checkSingleCommitProvenance(params: {
+  readonly commit: ActorCommitProvenance;
+  readonly prAuthorId?: number | undefined;
+  readonly prAuthorLogin: string;
+  readonly trustedOwnerIds: ReadonlySet<number>;
+  readonly trustedOwnerLogins: ReadonlySet<string>;
+  readonly orgBotBases: ReadonlySet<string>;
+}): string | null {
+  if (!params.commit.verified) {
+    return "commit provenance check failed: unsigned or unverified commit on PR branch";
+  }
+  const authorOk = isTrustedCommitIdentity({
+    id: params.commit.authorId,
+    login: params.commit.authorLogin,
+    allowWebFlow: false,
+    prAuthorId: params.prAuthorId,
+    prAuthorLogin: params.prAuthorLogin,
+    trustedOwnerIds: params.trustedOwnerIds,
+    trustedOwnerLogins: params.trustedOwnerLogins,
+    orgBotBases: params.orgBotBases,
+  });
+  if (!authorOk) {
+    return `commit provenance check failed: untrusted commit author (${params.commit.authorLogin || String(params.commit.authorId ?? "unknown")})`;
+  }
+  const committerOk = isTrustedCommitIdentity({
+    id: params.commit.committerId,
+    login: params.commit.committerLogin,
+    allowWebFlow: true,
+    prAuthorId: params.prAuthorId,
+    prAuthorLogin: params.prAuthorLogin,
+    trustedOwnerIds: params.trustedOwnerIds,
+    trustedOwnerLogins: params.trustedOwnerLogins,
+    orgBotBases: params.orgBotBases,
+  });
+  if (!committerOk) {
+    return `commit provenance check failed: untrusted committer (${params.commit.committerLogin || String(params.commit.committerId ?? "unknown")})`;
+  }
+  return null;
+}
+
 export function evaluateActorTrust(input: ActorTrustInput): ActorTrustAssessment {
   const normalizedLogin = normalizeLogin(input.authorLogin);
 
@@ -85,6 +204,14 @@ export function evaluateActorTrust(input: ActorTrustInput): ActorTrustAssessment
 
   const orgBot = matchVerifiedOrgBot(input, normalizedLogin);
   if (orgBot !== null) {
+    const provenance = verifyCommitProvenance(input, normalizedLogin);
+    if (!provenance.ok) {
+      return Object.freeze({
+        level: "untrusted-external",
+        normalizedLogin,
+        reason: provenance.reason,
+      });
+    }
     return Object.freeze({
       level: "org-automation-bot",
       normalizedLogin,
@@ -93,6 +220,14 @@ export function evaluateActorTrust(input: ActorTrustInput): ActorTrustAssessment
   }
 
   if (isVerifiedTrustedOwner(input, normalizedLogin)) {
+    const provenance = verifyCommitProvenance(input, normalizedLogin);
+    if (!provenance.ok) {
+      return Object.freeze({
+        level: "untrusted-external",
+        normalizedLogin,
+        reason: provenance.reason,
+      });
+    }
     return Object.freeze({
       level: "trusted-owner",
       normalizedLogin,

@@ -35,11 +35,29 @@ function isSafeExternalDocFile(file: {
 
 function collectSecurityHoldReasons(
   input: EvaluateMergeRiskPolicyInput,
+  actorLevel: ActorTrustLevel,
   radius: BlastRadius,
 ): readonly string[] {
   const reasons: string[] = [];
   if (input.securityVerdict && SECURITY_BLOCKING_VERDICTS.has(input.securityVerdict)) {
     reasons.push(`security-review verdict '${input.securityVerdict}' requires human resolution`);
+  }
+  const requireVerifiedPass = input.config?.requireVerifiedSecurityPass ?? false;
+  if (
+    requireVerifiedPass &&
+    radius !== "reversible-local" &&
+    actorLevel !== "verified-dependabot"
+  ) {
+    const verifiedPass =
+      input.securityVerdict === "pass" &&
+      typeof input.securityFindingsCount === "number" &&
+      input.securityFindingsCount === 0;
+    if (!verifiedPass) {
+      reasons.push(
+        `security-review did not pass with 0 findings on ${radius} path(s) (verdict=${input.securityVerdict ?? "missing"}, findings=${String(input.securityFindingsCount ?? "unknown")})`,
+      );
+    }
+    return reasons;
   }
   const requireZeroSecWarnings = input.config?.requireZeroSecurityWarningsForDigest ?? true;
   const hasSecWarnings =
@@ -110,7 +128,7 @@ function evaluateHardHoldReasons(params: {
   }
   reasons.push(...collectDimensionHoldReasons(params));
   reasons.push(...collectSemanticHoldReasons(params.input));
-  reasons.push(...collectSecurityHoldReasons(params.input, params.radius));
+  reasons.push(...collectSecurityHoldReasons(params.input, params.actorLevel, params.radius));
   return Object.freeze(reasons);
 }
 

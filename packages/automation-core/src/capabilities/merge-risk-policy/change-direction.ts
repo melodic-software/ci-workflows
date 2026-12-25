@@ -1,3 +1,5 @@
+import { isHardBillingInfraPath } from "#shared/kernel/index.ts";
+
 import type {
   ChangeDirection,
   ChangeDirectionAssessment,
@@ -33,7 +35,7 @@ const TOKEN_BROKER_OR_RULESET_PATH_RE =
   /(?:^|\/)(?:lanes-token-broker|OrgRulesets\.cs|org-rulesets\.json|tailscale\/policy\.hujson)/iu;
 
 const UNPINNED_THIRD_PARTY_ACTION_RE =
-  /^\s*-?\s*uses:\s*(?!\$\/|\.\/)[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+@(?!([0-9a-f]{40})\b)\S+/iu;
+  /^\s*-?\s*uses:\s*(?!\$\/|\.\/)([A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+)@(?!([0-9a-f]{40})\b)\S+/iu;
 
 const DEFAULT_HUNK_DIRECTION_RULES: readonly HunkDirectionRule[] = Object.freeze([
   Object.freeze({
@@ -185,6 +187,27 @@ function selectHighestSeverityDirection(
   return "neutral-or-docs";
 }
 
+function hasNewUnpinnedAction(hunk: DiffHunkSample): boolean {
+  const removedUnpinnedCounts = new Map<string, number>();
+  for (const line of hunk.removedLines) {
+    const match = UNPINNED_THIRD_PARTY_ACTION_RE.exec(line);
+    if (match?.[1]) {
+      const action = match[1].toLowerCase();
+      removedUnpinnedCounts.set(action, (removedUnpinnedCounts.get(action) ?? 0) + 1);
+    }
+  }
+  for (const line of hunk.addedLines) {
+    const match = UNPINNED_THIRD_PARTY_ACTION_RE.exec(line);
+    if (match?.[1]) {
+      const action = match[1].toLowerCase();
+      const remaining = removedUnpinnedCounts.get(action) ?? 0;
+      if (remaining <= 0) return true;
+      removedUnpinnedCounts.set(action, remaining - 1);
+    }
+  }
+  return false;
+}
+
 function collectHunkSignals(hunk: DiffHunkSample): readonly ChangeDirectionSignal[] {
   const found: ChangeDirectionSignal[] = [];
   const cronReduced = isCronFrequencyReduction(hunk);
@@ -198,6 +221,19 @@ function collectHunkSignals(hunk: DiffHunkSample): readonly ChangeDirectionSigna
           reason: "workflow reduces scheduled cron frequency",
         }),
       );
+      continue;
+    }
+    if (rule.id === "workflow-unpinned-action-added") {
+      if (WORKFLOW_PATH_RE.test(hunk.filename) && hasNewUnpinnedAction(hunk)) {
+        found.push(
+          Object.freeze({
+            ruleId: rule.id,
+            direction: rule.direction,
+            filename: hunk.filename,
+            reason: rule.reason,
+          }),
+        );
+      }
       continue;
     }
     if (matchesHunkRule(hunk, rule)) {
@@ -219,6 +255,7 @@ export function isPolicyControlOrIacPath(filePath: string): boolean {
     POLICY_OR_SCANNER_PATH_RE.test(filePath) ||
     TOKEN_BROKER_OR_RULESET_PATH_RE.test(filePath) ||
     CLOUD_IAC_PATH_RE.test(filePath) ||
+    isHardBillingInfraPath(filePath) ||
     WORKFLOW_PATH_RE.test(filePath) ||
     AUTOMATION_CONFIG_PATH_RE.test(filePath)
   );

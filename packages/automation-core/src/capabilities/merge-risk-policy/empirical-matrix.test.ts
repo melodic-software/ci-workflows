@@ -5,6 +5,7 @@ import {
   type EvaluateMergeRiskPolicyInput,
   evaluateMergeRiskPolicy,
   parseUnifiedDiffHunks,
+  parseUnifiedDiffHunksStrict,
   type RiskPolicyTier,
 } from "./index.ts";
 
@@ -432,6 +433,115 @@ const EMPIRICAL_CRITICAL_HOLD_CASES: readonly EmpiricalCase[] = Object.freeze([
       securityFindingsCount: 0,
     },
   },
+  {
+    id: "takeover: additive CODEOWNERS override",
+    expectedTier: "hold-critical",
+    expectedHold: true,
+    input: {
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: ".github/CODEOWNERS" }],
+      hunks: [
+        {
+          filename: ".github/CODEOWNERS",
+          removedLines: [],
+          addedLines: ["/.github/"],
+        },
+      ],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    },
+  },
+  {
+    id: "takeover: .gitmodules URL swap",
+    expectedTier: "hold-critical",
+    expectedHold: true,
+    input: {
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: ".gitmodules" }],
+      hunks: [
+        {
+          filename: ".gitmodules",
+          removedLines: ["\turl = https://example.com/a.git"],
+          addedLines: ["\turl = https://example.com/b.git"],
+        },
+      ],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    },
+  },
+  {
+    id: "takeover: trusted-actors.json addition",
+    expectedTier: "hold-critical",
+    expectedHold: true,
+    input: {
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: "components/trusted-actors/trusted-actors.json" }],
+      hunks: [
+        {
+          filename: "components/trusted-actors/trusted-actors.json",
+          removedLines: [],
+          addedLines: ['{"id": 999, "kind": "human", "login": "new-user"}'],
+        },
+      ],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    },
+  },
+  {
+    id: "hard-iac: azure.yaml",
+    expectedTier: "hold-critical",
+    expectedHold: true,
+    input: {
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: "azure.yaml" }],
+      hunks: [{ filename: "azure.yaml", removedLines: [], addedLines: ["name: prod"] }],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    },
+  },
+  {
+    id: "hard-iac: terraform/main.tf.json",
+    expectedTier: "hold-critical",
+    expectedHold: true,
+    input: {
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: "terraform/main.tf.json" }],
+      hunks: [{ filename: "terraform/main.tf.json", removedLines: [], addedLines: ['{"a":1}'] }],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    },
+  },
+  {
+    id: "hard-iac: iac/Program.cs",
+    expectedTier: "hold-critical",
+    expectedHold: true,
+    input: {
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: "iac/Program.cs" }],
+      hunks: [{ filename: "iac/Program.cs", removedLines: [], addedLines: ["return 0;"] }],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    },
+  },
+  {
+    id: "hard-iac: infra/azure/main.json",
+    expectedTier: "hold-critical",
+    expectedHold: true,
+    input: {
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: "infra/azure/main.json" }],
+      hunks: [{ filename: "infra/azure/main.json", removedLines: [], addedLines: ['{"x":1}'] }],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    },
+  },
 ]);
 
 test("empirical matrix: all 13 false-positive/reversible open PR shapes evaluate to allow or allow-with-digest", () => {
@@ -516,4 +626,112 @@ test("parseUnifiedDiffHunks parses additions, deletions, deleted files, and git-
     addedLines: ["after"],
     removedLines: ["before"],
   });
+});
+
+test("parseUnifiedDiffHunksStrict ignores spoofed +++/--- lines inside hunk bodies and rejects truncated hunks", () => {
+  const spoofedPatch = [
+    "diff --git a/.github/CODEOWNERS b/.github/CODEOWNERS",
+    "--- a/.github/CODEOWNERS",
+    "+++ b/.github/CODEOWNERS",
+    "@@ -1,2 +1,2 @@",
+    "+++ b/README.md",
+    "--- sql comment",
+    "-* @org-owner",
+    "+* @other",
+  ].join("\n");
+
+  const parsed = parseUnifiedDiffHunksStrict(spoofedPatch);
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  assert.equal(parsed.hunks.length, 1);
+  assert.equal(parsed.hunks[0]?.filename, ".github/CODEOWNERS");
+  assert.deepEqual(parsed.hunks[0]?.addedLines, ["++ b/README.md", "* @other"]);
+  assert.deepEqual(parsed.hunks[0]?.removedLines, ["-- sql comment", "* @org-owner"]);
+
+  const truncatedPatch = [
+    "diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml",
+    "--- a/.github/workflows/ci.yml",
+    "+++ b/.github/workflows/ci.yml",
+    "@@ -1,3 +1,3 @@",
+    "-only-one",
+    "+only-one",
+  ].join("\n");
+  assert.equal(parseUnifiedDiffHunksStrict(truncatedPatch).ok, false);
+});
+
+test("securityVerdict skip on CI path holds when requireVerifiedSecurityPass is enabled, and commit provenance downgrades untrusted pushers", () => {
+  const skippedSecurityHeld = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: TRUSTED_OWNER,
+    files: [{ filename: ".github/workflows/ci.yml" }],
+    hunks: [
+      { filename: ".github/workflows/ci.yml", removedLines: ["run: a"], addedLines: ["run: b"] },
+    ],
+    securityVerdict: "skip",
+    securityFindingsCount: 0,
+    config: { requireVerifiedSecurityPass: true },
+  });
+  assert.equal(skippedSecurityHeld.tier, "hold-critical");
+  assert.equal(skippedSecurityHeld.holdRequired, true);
+
+  const untrustedPusherHeld = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: {
+      ...TRUSTED_OWNER,
+      commits: [
+        {
+          authorId: 999,
+          authorLogin: "outsider",
+          committerId: 999,
+          committerLogin: "outsider",
+          verified: true,
+        },
+      ],
+    },
+    files: [{ filename: "src/app.ts" }],
+    hunks: [{ filename: "src/app.ts", removedLines: [], addedLines: ["export const x = 1;"] }],
+    securityVerdict: "pass",
+    securityFindingsCount: 0,
+  });
+  assert.equal(untrustedPusherHeld.actorTrust.level, "untrusted-external");
+  assert.equal(untrustedPusherHeld.tier, "hold-critical");
+
+  const unsignedCommitHeld = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: {
+      ...TRUSTED_OWNER,
+      commits: [
+        {
+          authorId: 101,
+          authorLogin: "org-owner",
+          committerId: 101,
+          committerLogin: "org-owner",
+          verified: false,
+        },
+      ],
+    },
+    files: [{ filename: "src/app.ts" }],
+    hunks: [{ filename: "src/app.ts", removedLines: [], addedLines: ["export const x = 1;"] }],
+    securityVerdict: "pass",
+    securityFindingsCount: 0,
+  });
+  assert.equal(unsignedCommitHeld.actorTrust.level, "untrusted-external");
+  assert.equal(unsignedCommitHeld.tier, "hold-critical");
+
+  const sameActionTagBumpNotWidening = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: TRUSTED_OWNER,
+    files: [{ filename: ".github/workflows/ci.yml" }],
+    hunks: [
+      {
+        filename: ".github/workflows/ci.yml",
+        removedLines: ["      - uses: actions/checkout@v4"],
+        addedLines: ["      - uses: actions/checkout@v5"],
+      },
+    ],
+    securityVerdict: "pass",
+    securityFindingsCount: 0,
+  });
+  assert.equal(sameActionTagBumpNotWidening.tier, "allow-with-digest");
+  assert.equal(sameActionTagBumpNotWidening.holdRequired, false);
 });

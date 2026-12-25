@@ -763,6 +763,9 @@ function buildVerdictDetailLines(r, highRiskFiles, overlaps) {
       }),
     ),
     ...(omittedFindings > 0 ? [`- (cut) ${omittedFindings} more finding(s) not shown.`] : []),
+    ...(typeof r.riskDigestMarkdown === "string" && r.riskDigestMarkdown.trim() !== ""
+      ? ["", ...r.riskDigestMarkdown.trim().split(/\r?\n/u)]
+      : []),
   ];
 }
 

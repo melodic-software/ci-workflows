@@ -257,3 +257,90 @@ test("live reducePrPipelineVerdicts holds true critical risks and resolves them 
   assert.equal(secFailNeverOverridden.mergeRiskHold, true);
   assert.equal(secFailNeverOverridden.policyTier, "hold-critical");
 });
+
+test("live reducePrPipelineVerdicts allows clean verified Dependabot workflow bumps while holding critical IaC and pinned-to-unpinned downgrades", () => {
+  const dependabotActor = {
+    isSameRepo: true,
+    authorLogin: "dependabot[bot]",
+    authorId: 49699333,
+    authorIsBot: true,
+    dependabotCommitsVerified: true,
+  };
+  const runDependabot = (file: string, removed: readonly string[], added: readonly string[]) =>
+    reducePrPipelineVerdicts({
+      headSha: HEAD_SHA,
+      ctxResult: "success",
+      stage: "all",
+      runCodeReview: true,
+      runSecurityReview: true,
+      runSpecVerify: false,
+      specEnabled: false,
+      specSkip: true,
+      dependabotTier: "review",
+      dependabotCommitsVerified: true,
+      partitions: [{ id: "p1", partitionId: "p1", requiredFilesReviewed: [file] }],
+      expectedCoverageMode: "full",
+      codeVerdictsByPartition: {
+        p1: {
+          leg: "primary",
+          data: {
+            head_sha: HEAD_SHA,
+            coverage_mode: "full",
+            files_reviewed: [file],
+            verdict: "pass",
+            findings: [],
+          },
+        },
+      },
+      securityVerdictsByPartition: {
+        p1: {
+          leg: "primary",
+          data: {
+            head_sha: HEAD_SHA,
+            coverage_mode: "full",
+            files_reviewed: [file],
+            verdict: "pass",
+            findings: [],
+          },
+        },
+      },
+      evaluatePolicy: buildLivePolicyCallback(
+        {
+          actor: dependabotActor,
+          files: [{ filename: file }],
+          hunks: [{ filename: file, removedLines: removed, addedLines: added }],
+        },
+        777,
+      ),
+    });
+
+  const tagBump = runDependabot(
+    ".github/workflows/ci.yml",
+    ["      - uses: actions/checkout@v4"],
+    ["      - uses: actions/checkout@v5"],
+  );
+  assert.equal(tagBump.pipelineOutcome, "pass");
+  assert.equal(tagBump.mergeRiskHold, false);
+  assert.equal(tagBump.policyTier, "allow");
+
+  const pinnedDowngrade = runDependabot(
+    ".github/workflows/ci.yml",
+    [
+      "      - uses: actions/checkout@v4",
+      "      - uses: actions/checkout@1111111111111111111111111111111111111111",
+    ],
+    ["      - uses: actions/checkout@v5", "      - uses: actions/checkout@v5"],
+  );
+  assert.equal(pinnedDowngrade.pipelineOutcome, "hold");
+  assert.equal(pinnedDowngrade.mergeRiskHold, true);
+  assert.equal(pinnedDowngrade.policyTier, "hold-critical");
+
+  const terraformHeld = runDependabot(
+    "infra/providers.tf",
+    ['  version = "~> 3.100"'],
+    ['  version = "~> 3.101"'],
+  );
+  assert.equal(terraformHeld.pipelineOutcome, "hold");
+  assert.equal(terraformHeld.mergeRiskHold, true);
+  assert.equal(terraformHeld.policyTier, "hold-critical");
+});

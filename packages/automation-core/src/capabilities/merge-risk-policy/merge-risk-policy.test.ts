@@ -256,10 +256,14 @@ test("evaluateBlastRadius classifies local, CI digest, trust-root, and live-prod
     "reversible-ci",
   );
   assert.equal(
+    evaluateBlastRadius({ files: [{ filename: "docs/review/policy.md" }] }).radius,
+    "trust-root-control-plane",
+  );
+  assert.equal(
     evaluateBlastRadius({
       files: [{ filename: "docs/old.txt", oldFilename: ".github/CODEOWNERS", status: "R100" }],
     }).radius,
-    "trust-root-control-plane",
+    "irreversible-live-prod",
   );
   assert.equal(
     evaluateBlastRadius({

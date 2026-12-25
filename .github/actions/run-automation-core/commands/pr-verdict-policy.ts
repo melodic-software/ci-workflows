@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 
 import {
+  type ActorCommitProvenance,
   type BlastRadiusFileInput,
   buildRiskDigestPayload,
   type DiffHunkSample,
@@ -130,13 +131,32 @@ export function buildOwnerReleaseInput(
   };
 }
 
+function normalizeActorCommits(raw: unknown): readonly ActorCommitProvenance[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const commits: ActorCommitProvenance[] = [];
+  for (const item of raw) {
+    const rec = asRecord(item);
+    if (!rec) continue;
+    commits.push({
+      authorId: typeof rec.authorId === "number" ? rec.authorId : null,
+      ...(typeof rec.authorLogin === "string" ? { authorLogin: rec.authorLogin } : {}),
+      committerId: typeof rec.committerId === "number" ? rec.committerId : null,
+      ...(typeof rec.committerLogin === "string" ? { committerLogin: rec.committerLogin } : {}),
+      verified: Boolean(rec.verified),
+    });
+  }
+  return commits;
+}
+
 function buildActorTrustInput(
   actorRec: Record<string, unknown>,
   payload: Record<string, unknown>,
   trustedOwnerIds: readonly number[],
+  commitsTruncated: boolean,
 ) {
   const isSameRepo =
     typeof actorRec.isSameRepo === "boolean" ? actorRec.isSameRepo : Boolean(payload.isSameRepo);
+  const commits = normalizeActorCommits(actorRec.commits);
   return {
     isSameRepo,
     ...(typeof actorRec.authorLogin === "string" ? { authorLogin: actorRec.authorLogin } : {}),
@@ -147,6 +167,11 @@ function buildActorTrustInput(
       : {}),
     dependabotCommitsVerified: Boolean(payload.dependabotCommitsVerified),
     trustedOwnerIds,
+    ...(commits === undefined ? {} : { commits }),
+    ...(commitsTruncated ||
+    (typeof actorRec.commitsTruncated === "boolean" && actorRec.commitsTruncated)
+      ? { commitsTruncated: true }
+      : {}),
   };
 }
 
@@ -173,7 +198,16 @@ export function buildPolicyEvaluator(params: {
   }
 
   const { input } = params.loaded;
-  const actor = buildActorTrustInput(input.actor, params.payload, params.trustedOwnerIds);
+  const actor = buildActorTrustInput(
+    input.actor,
+    params.payload,
+    params.trustedOwnerIds,
+    input.commitsTruncated,
+  );
+  const effectiveConfig: MergeRiskPolicyConfig = {
+    requireVerifiedSecurityPass: true,
+    ...input.config,
+  };
 
   return (runtimeCtx) => {
     const decision = evaluateMergeRiskPolicy({
@@ -187,7 +221,7 @@ export function buildPolicyEvaluator(params: {
       filesTruncated: input.filesTruncated,
       commitsTruncated: input.commitsTruncated,
       ...(params.ownerReleaseInput === undefined ? {} : { ownerRelease: params.ownerReleaseInput }),
-      ...(input.config === undefined ? {} : { config: input.config }),
+      config: effectiveConfig,
     });
 
     const digestMarkdown = decision.digestRequired

@@ -125,6 +125,8 @@ test("stagePolicyInputFile + reduce-pr-verdicts allows trusted-owner automation.
     });
 
     writeCleanPartitionReview(outputsDir, ["automation.json"]);
+    const commentOutFile = path.join(tmpDir, "verdict-comment.md");
+    const artifactOutFile = path.join(tmpDir, "verdict-artifact.md");
     const basePayload = {
       repository: "melodic-software/ci-workflows",
       prNumber: 860,
@@ -139,6 +141,8 @@ test("stagePolicyInputFile + reduce-pr-verdicts allows trusted-owner automation.
       isSameRepo: true,
       mergeRiskEscalated: true,
       mergeRiskEscalationReasons: ["matched HOLD_PATH_FLOOR (automation.json)"],
+      commentOutFile,
+      artifactOutFile,
       partitionSummary: {
         coverage_mode: "full",
         partitions: [
@@ -154,6 +158,12 @@ test("stagePolicyInputFile + reduce-pr-verdicts allows trusted-owner automation.
     assert.equal(allowed.pipelineOutcome, "pass");
     assert.equal(allowed.mergeRiskHold, false);
     assert.equal(allowed.policyTier, "allow-with-digest");
+    const renderedComment = fs.readFileSync(commentOutFile, "utf8");
+    const renderedArtifact = fs.readFileSync(artifactOutFile, "utf8");
+    assert.match(renderedComment, /allow-with-digest/u);
+    assert.match(renderedComment, /automation\.json/u);
+    assert.match(renderedArtifact, /### Risk Digest/u);
+    assert.match(renderedArtifact, /allow-with-digest/u);
 
     fs.writeFileSync(
       riskFile,
@@ -470,6 +480,62 @@ test("stagePolicyInputFile preserves hunks when non-policy lockfile is omitted f
     assert.equal(missingRiskResult.pipelineOutcome, "hold");
     assert.equal(missingRiskResult.mergeRiskHold, true);
     assert.equal(missingRiskResult.policyTier, "hold-critical");
+
+    fs.writeFileSync(
+      riskFile,
+      JSON.stringify({
+        files: [
+          {
+            filename: ".github/workflows/ci.yml",
+            status: "M",
+            additions: 0,
+            deletions: 0,
+            isBinary: true,
+          },
+        ],
+        filesTruncated: false,
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(patchFile, "", "utf8");
+    stagePolicyInputFile({
+      CONTEXT_DIR: contextDir,
+      META_FILE: metaFile,
+      RISK_FILE: riskFile,
+      PATCH_FILE: patchFile,
+    });
+    const binaryStaged = JSON.parse(
+      fs.readFileSync(path.join(contextDir, "policy-input.json"), "utf8"),
+    );
+    assert.equal(binaryStaged.hunks, undefined);
+    const binaryResult = runReducePrVerdicts(tmpDir, standardsDir, {
+      repository: "melodic-software/ci-workflows",
+      prNumber: 902,
+      headSha: HEAD_SHA,
+      ctxResult: "success",
+      stage: "all",
+      runCodeReview: true,
+      runSecurityReview: true,
+      runSpecVerify: false,
+      specEnabled: false,
+      specSkip: true,
+      isSameRepo: true,
+      partitionSummary: {
+        coverage_mode: "full",
+        partitions: [
+          {
+            id: "01",
+            partitionId: "partition-01",
+            requiredFilesReviewed: [".github/workflows/ci.yml", "package-lock.json"],
+          },
+        ],
+      },
+      structuredOutputsDir: outputsDir,
+      otelOutputsDir: path.join(tmpDir, "otel"),
+      policyInputFile: path.join(contextDir, "policy-input.json"),
+    });
+    assert.equal(binaryResult.pipelineOutcome, "hold");
+    assert.equal(binaryResult.mergeRiskHold, true);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

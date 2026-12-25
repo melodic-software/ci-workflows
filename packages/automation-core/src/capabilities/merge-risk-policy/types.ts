@@ -10,6 +10,14 @@ export type { OwnerReleaseVerification, RiskPolicyTier };
 export type ActorTrustLevel =
   "untrusted-external" | "verified-dependabot" | "org-automation-bot" | "trusted-owner";
 
+export interface ActorCommitProvenance {
+  readonly authorId?: number | null | undefined;
+  readonly authorLogin?: string | undefined;
+  readonly committerId?: number | null | undefined;
+  readonly committerLogin?: string | undefined;
+  readonly verified: boolean;
+}
+
 export interface ActorTrustInput {
   readonly isSameRepo: boolean;
   readonly authorLogin?: string | undefined;
@@ -20,6 +28,8 @@ export interface ActorTrustInput {
   readonly trustedOwnerIds?: readonly number[] | undefined;
   readonly trustedOwnerLogins?: readonly string[] | undefined;
   readonly knownOrgBotLogins?: readonly string[] | undefined;
+  readonly commits?: readonly ActorCommitProvenance[] | undefined;
+  readonly commitsTruncated?: boolean | undefined;
 }
 
 export interface ActorTrustAssessment {
@@ -129,6 +139,7 @@ export interface MergeRiskPolicyConfig {
   readonly trustRootPaths?: readonly string[] | undefined;
   readonly digestPaths?: readonly string[] | undefined;
   readonly requireZeroSecurityWarningsForDigest?: boolean | undefined;
+  readonly requireVerifiedSecurityPass?: boolean | undefined;
   readonly holdOwnerCostIncrease?: boolean | undefined;
   readonly ownerRelease?: OwnerReleasePolicyConfig | undefined;
 }

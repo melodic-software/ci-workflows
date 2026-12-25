@@ -5,8 +5,13 @@ interface MutableHunkEntry {
   readonly removedLines: string[];
 }
 
+export type ParseUnifiedDiffHunksResult =
+  | { readonly ok: true; readonly hunks: readonly DiffHunkSample[] }
+  | { readonly ok: false; readonly reason: string };
+
 const UTF8_ENCODER = new TextEncoder();
 const UTF8_DECODER = new TextDecoder("utf-8");
+const HUNK_HEADER_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/u;
 
 const SIMPLE_ESCAPE_BYTES: Readonly<Record<string, number>> = Object.freeze({
   "\\": 0x5c,
@@ -77,52 +82,135 @@ function resolveEntryForFile(
   return created;
 }
 
-function recordDiffContentLine(entry: MutableHunkEntry | undefined, line: string): void {
-  if (!entry || line.startsWith("+++ ") || line.startsWith("--- ") || line.startsWith("@@ ")) {
+interface ParserState {
+  phase: "preamble" | "in-header" | "in-hunk";
+  oldPath: string;
+  currentEntry: MutableHunkEntry | undefined;
+  remainingOld: number;
+  remainingNew: number;
+}
+
+function parseHunkCounts(line: string): { oldCount: number; newCount: number } | null {
+  const match = HUNK_HEADER_RE.exec(line);
+  if (!match) return null;
+  const oldCount = match[2] === undefined ? 1 : Number.parseInt(match[2], 10);
+  const newCount = match[4] === undefined ? 1 : Number.parseInt(match[4], 10);
+  return { oldCount, newCount };
+}
+
+function consumeHunkLine(state: ParserState, line: string): string | null {
+  if (line.startsWith("\\ No newline at end of file")) return null;
+  if (line.startsWith("+")) {
+    state.currentEntry?.addedLines.push(line.slice(1));
+    state.remainingNew -= 1;
+  } else if (line.startsWith("-")) {
+    state.currentEntry?.removedLines.push(line.slice(1));
+    state.remainingOld -= 1;
+  } else if (line.startsWith(" ")) {
+    state.remainingOld -= 1;
+    state.remainingNew -= 1;
+  } else {
+    return "unexpected line inside unified diff hunk";
+  }
+  if (state.remainingOld < 0 || state.remainingNew < 0) {
+    return "unified diff hunk line count exceeded header bounds";
+  }
+  if (state.remainingOld === 0 && state.remainingNew === 0) {
+    state.phase = "preamble";
+  }
+  return null;
+}
+
+function consumeHeaderLine(
+  state: ParserState,
+  byFile: Map<string, MutableHunkEntry>,
+  line: string,
+): void {
+  if (line.startsWith("--- ")) {
+    state.oldPath = stripDiffPrefix(line.slice(4), "a/") ?? "";
     return;
   }
-  if (line.startsWith("+")) {
-    entry.addedLines.push(line.slice(1));
-  } else if (line.startsWith("-")) {
-    entry.removedLines.push(line.slice(1));
+  if (line.startsWith("+++ ")) {
+    const target = line.slice(4).trim();
+    if (target === "/dev/null" && state.oldPath !== "") {
+      state.currentEntry = resolveEntryForFile(byFile, state.oldPath);
+      return;
+    }
+    const stripped = stripDiffPrefix(target, "b/");
+    if (stripped !== null) {
+      state.currentEntry = resolveEntryForFile(byFile, stripped);
+    }
   }
 }
 
-export function parseUnifiedDiffHunks(diffText: string): readonly DiffHunkSample[] {
-  const byFile = new Map<string, MutableHunkEntry>();
-  let currentEntry: MutableHunkEntry | undefined;
-  let oldPath = "";
-  for (const line of diffText.split(/\r?\n/u)) {
-    if (line.startsWith("diff --git ")) {
-      currentEntry = undefined;
-      oldPath = "";
-      continue;
-    }
-    if (line.startsWith("--- ")) {
-      oldPath = stripDiffPrefix(line.slice(4), "a/") ?? "";
-      continue;
-    }
-    if (line.startsWith("+++ ")) {
-      const target = line.slice(4).trim();
-      if (target === "/dev/null" && oldPath !== "") {
-        currentEntry = resolveEntryForFile(byFile, oldPath);
-        continue;
-      }
-      const stripped = stripDiffPrefix(target, "b/");
-      if (stripped !== null) {
-        currentEntry = resolveEntryForFile(byFile, stripped);
-      }
-      continue;
-    }
-    recordDiffContentLine(currentEntry, line);
+function processDiffLine(
+  state: ParserState,
+  byFile: Map<string, MutableHunkEntry>,
+  line: string,
+): string | null {
+  if (state.phase === "in-hunk") {
+    return consumeHunkLine(state, line);
   }
-  return Object.freeze(
-    [...byFile.entries()].map(([filename, data]) =>
-      Object.freeze({
-        filename,
-        addedLines: Object.freeze(data.addedLines),
-        removedLines: Object.freeze(data.removedLines),
-      }),
+  if (line.startsWith("diff --git ")) {
+    state.phase = "in-header";
+    state.oldPath = "";
+    state.currentEntry = undefined;
+    return null;
+  }
+  if (line.startsWith("@@ ")) {
+    const counts = parseHunkCounts(line);
+    if (!counts || !state.currentEntry) {
+      return "malformed or unassociated unified diff hunk header";
+    }
+    state.remainingOld = counts.oldCount;
+    state.remainingNew = counts.newCount;
+    state.phase = counts.oldCount === 0 && counts.newCount === 0 ? "preamble" : "in-hunk";
+    return null;
+  }
+  if (state.phase === "in-header") {
+    consumeHeaderLine(state, byFile, line);
+  }
+  return null;
+}
+
+export function parseUnifiedDiffHunksStrict(diffText: string): ParseUnifiedDiffHunksResult {
+  const byFile = new Map<string, MutableHunkEntry>();
+  const state: ParserState = {
+    phase: "preamble",
+    oldPath: "",
+    currentEntry: undefined,
+    remainingOld: 0,
+    remainingNew: 0,
+  };
+  const lines = diffText.split(/\r?\n/u);
+  if (lines.length > 0 && lines[lines.length - 1] === "") {
+    lines.pop();
+  }
+
+  for (const line of lines) {
+    const err = processDiffLine(state, byFile, line);
+    if (err !== null) return { ok: false, reason: err };
+  }
+
+  if (state.phase === "in-hunk" && (state.remainingOld > 0 || state.remainingNew > 0)) {
+    return { ok: false, reason: "truncated unified diff hunk before expected line count" };
+  }
+
+  return {
+    ok: true,
+    hunks: Object.freeze(
+      [...byFile.entries()].map(([filename, data]) =>
+        Object.freeze({
+          filename,
+          addedLines: Object.freeze(data.addedLines),
+          removedLines: Object.freeze(data.removedLines),
+        }),
+      ),
     ),
-  );
+  };
+}
+
+export function parseUnifiedDiffHunks(diffText: string): readonly DiffHunkSample[] {
+  const result = parseUnifiedDiffHunksStrict(diffText);
+  return result.ok ? result.hunks : Object.freeze([]);
 }

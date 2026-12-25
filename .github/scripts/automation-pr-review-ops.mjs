@@ -262,7 +262,20 @@ function assertTrustedPullRequestTarget(pr, context, env, sameRepo) {
   }
 }
 
-function buildPrMetaRecord(pullNumber, pr, closing, isDependabot, sameRepo) {
+function buildCommitProvenanceList(commits) {
+  if (!Array.isArray(commits)) return undefined;
+  return commits.map((c) => ({
+    authorId: typeof c.author?.id === "number" ? c.author.id : null,
+    authorLogin: c.author?.login || "",
+    committerId: typeof c.committer?.id === "number" ? c.committer.id : null,
+    committerLogin: c.committer?.login || "",
+    verified:
+      typeof c.commit?.verification?.verified === "boolean" && c.commit.verification.verified,
+  }));
+}
+
+function buildPrMetaRecord({ pullNumber, pr, closing, isDependabot, sameRepo, commits }) {
+  const provenance = buildCommitProvenanceList(commits);
   return {
     pullNumber,
     baseSha: pr.base?.sha || "",
@@ -270,7 +283,9 @@ function buildPrMetaRecord(pullNumber, pr, closing, isDependabot, sameRepo) {
     title: pr.title || "",
     body: pr.body || "",
     commitsCount: pr.commits || 1,
-    commitsTruncated: (pr.commits || 0) > 250,
+    commitsTruncated: Array.isArray(commits)
+      ? commits.length !== (pr.commits || 0)
+      : (pr.commits || 0) > 250,
     linkedIssues: closing.linkedIssues,
     authorKind: isDependabot ? "dependabot" : "not-dependabot",
     authorLogin: pr.user?.login || "",
@@ -278,6 +293,7 @@ function buildPrMetaRecord(pullNumber, pr, closing, isDependabot, sameRepo) {
     authorIsBot: pr.user?.type === "Bot",
     authorAssociation: pr.author_association || "",
     isSameRepo: sameRepo,
+    ...(provenance === undefined ? {} : { commits: provenance }),
   };
 }
 
@@ -307,7 +323,7 @@ export async function fetchPrMetadataAndThreads({ github, context, core, env = p
       core,
       env,
     ),
-    isDependabot
+    typeof github.paginate === "function" && typeof github.rest?.pulls?.listCommits === "function"
       ? github.paginate(github.rest.pulls.listCommits, {
           ...context.repo,
           pull_number: pullNumber,
@@ -321,7 +337,7 @@ export async function fetchPrMetadataAndThreads({ github, context, core, env = p
   ]);
   fs.writeFileSync(
     env.META_FILE,
-    JSON.stringify(buildPrMetaRecord(pullNumber, pr, closing, isDependabot, sameRepo)),
+    JSON.stringify(buildPrMetaRecord({ pullNumber, pr, closing, isDependabot, sameRepo, commits })),
     "utf8",
   );
   if (isDependabot && commits) {

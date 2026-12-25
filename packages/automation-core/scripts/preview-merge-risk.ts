@@ -5,7 +5,7 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-import { parseUnifiedDiffHunks } from "../src/capabilities/merge-risk-policy/diff-hunks.ts";
+import { parseUnifiedDiffHunksStrict } from "../src/capabilities/merge-risk-policy/diff-hunks.ts";
 import { evaluateMergeRiskPolicy } from "../src/capabilities/merge-risk-policy/policy-matrix.ts";
 import type { DiffHunkSample } from "../src/capabilities/merge-risk-policy/types.ts";
 import {
@@ -65,11 +65,12 @@ function readGitPatchHunks(params: {
     encoding: "utf8",
     maxBuffer: MAX_GIT_DIFF_BUFFER_BYTES,
   });
-  const parsed = parseUnifiedDiffHunks(patch);
-  if (patch.trim() !== "" && parsed.length === 0) {
+  const parsed = parseUnifiedDiffHunksStrict(patch);
+  if (!parsed.ok) return undefined;
+  if (patch.trim() !== "" && parsed.hunks.length === 0) {
     return undefined;
   }
-  return parsed;
+  return parsed.hunks;
 }
 
 function createDefaultAdapters(): PreviewMergeRiskAdapters {

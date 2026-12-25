@@ -1,3 +1,5 @@
+import { isHardBillingInfraPath } from "#shared/kernel/index.ts";
+
 import type {
   BlastRadius,
   BlastRadiusAssessment,
@@ -6,12 +8,19 @@ import type {
 } from "./types.ts";
 
 export const DEFAULT_CRITICAL_LIVE_PROD_PATHS: readonly string[] = Object.freeze([
+  "**/CODEOWNERS",
+  "**/.gitmodules",
+  "**/trusted-actors.json",
+  ".github/actions/check-trusted-trigger/**",
+  ".github/actions/mint-lane-token/**",
+  ".github/actions/request-lane-token/**",
   "tailscale/policy.hujson",
   "**/tailscale/policy.hujson",
   "**/OrgRulesets.cs",
   "**/org-rulesets.json",
   "**/lanes-token-broker/**",
   "**/*.tf",
+  "**/*.tf.json",
   "**/*.tfvars",
   "**/*.bicep",
   "**/*.bicepparam",
@@ -21,8 +30,6 @@ export const DEFAULT_CRITICAL_LIVE_PROD_PATHS: readonly string[] = Object.freeze
 ]);
 
 export const DEFAULT_TRUST_ROOT_PATHS: readonly string[] = Object.freeze([
-  "**/CODEOWNERS",
-  "**/.gitmodules",
   "**/switches.json",
   "docs/review/**",
   "standards/review/**",
@@ -65,12 +72,21 @@ function matchGlobs(paths: readonly string[], globs: readonly string[]): readonl
   return Object.freeze(paths.filter((p) => regexes.some((re) => re.test(p))));
 }
 
+function matchCriticalPaths(
+  candidates: readonly string[],
+  customCriticalPaths?: readonly string[] | undefined,
+): readonly string[] {
+  if (customCriticalPaths !== undefined) {
+    return matchGlobs(candidates, customCriticalPaths);
+  }
+  const globMatched = matchGlobs(candidates, DEFAULT_CRITICAL_LIVE_PROD_PATHS);
+  const hardIacMatched = candidates.filter((filePath) => isHardBillingInfraPath(filePath));
+  return Object.freeze([...new Set([...globMatched, ...hardIacMatched])]);
+}
+
 export function evaluateBlastRadius(input: BlastRadiusInput): BlastRadiusAssessment {
   const candidates = collectCandidatePaths(input.files);
-  const matchedCriticalPaths = matchGlobs(
-    candidates,
-    input.criticalPaths ?? DEFAULT_CRITICAL_LIVE_PROD_PATHS,
-  );
+  const matchedCriticalPaths = matchCriticalPaths(candidates, input.criticalPaths);
   const matchedTrustRootPaths = matchGlobs(
     candidates,
     input.trustRootPaths ?? DEFAULT_TRUST_ROOT_PATHS,
@@ -82,7 +98,7 @@ export function evaluateBlastRadius(input: BlastRadiusInput): BlastRadiusAssessm
 
   if (matchedCriticalPaths.length > 0) {
     radius = "irreversible-live-prod";
-    reason = `touches irreversible live-prod/IaC path(s): ${matchedCriticalPaths.slice(0, 5).join(", ")}`;
+    reason = `touches irreversible live-prod/takeover/IaC path(s): ${matchedCriticalPaths.slice(0, 5).join(", ")}`;
   } else if (matchedTrustRootPaths.length > 0) {
     radius = "trust-root-control-plane";
     reason = `touches trust-root/control-plane path(s): ${matchedTrustRootPaths.slice(0, 5).join(", ")}`;
