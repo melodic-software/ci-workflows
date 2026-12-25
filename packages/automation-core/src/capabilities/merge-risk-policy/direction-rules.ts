@@ -31,6 +31,10 @@ export const TOKEN_BROKER_OR_RULESET_PATH_RE =
 export const UNPINNED_THIRD_PARTY_ACTION_RE =
   /^\s*-?\s*uses:\s*(?!\$\/|\.\/)([A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+)@(?!([0-9a-f]{40})\b)(\S+)/iu;
 export const VERSION_TAG_REF_RE = /^v?\d+(?:\.\d+)*(?:[-+][A-Za-z0-9._-]+)?$/u;
+export const SECURITY_GATE_ACTION_RE =
+  /\b(check-trusted-trigger|check-kill-switch|check-merge-kill-switch|mint-lane-token|request-lane-token|delete-lane-token)\b/iu;
+export const WORKFLOW_USES_GATE_ACTION_RE =
+  /^\s*(?:-\s*)?uses\s*:\s*[^#]*\b(check-trusted-trigger|check-kill-switch|check-merge-kill-switch|mint-lane-token|request-lane-token|delete-lane-token)\b/iu;
 
 export const DEFAULT_HUNK_DIRECTION_RULES: readonly HunkDirectionRule[] = Object.freeze([
   Object.freeze({
@@ -74,8 +78,7 @@ export const DEFAULT_HUNK_DIRECTION_RULES: readonly HunkDirectionRule[] = Object
     id: "workflow-security-gate-removed",
     direction: "control-weakening",
     pathPattern: WORKFLOW_OR_ACTION_PATH_RE,
-    removedPattern:
-      /\b(?:check-trusted-trigger|check-kill-switch|check-merge-kill-switch|mint-lane-token|request-lane-token|delete-lane-token)\b/iu,
+    removedPattern: SECURITY_GATE_ACTION_RE,
     reason: "workflow or composite action removes a trust, kill-switch, or lane-token gate step",
   }),
   Object.freeze({

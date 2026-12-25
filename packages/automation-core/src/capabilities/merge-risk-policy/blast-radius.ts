@@ -30,6 +30,7 @@ export const DEFAULT_CRITICAL_LIVE_PROD_PATHS: readonly string[] = Object.freeze
   ".github/actions/run-automation-core/commands/pr-verdicts.ts",
   ".github/scripts/stage-policy-input.mjs",
   ".github/scripts/stage-pr-payloads.mjs",
+  ".github/scripts/automation-pr-review-ops.mjs",
   "tailscale/policy.hujson",
   "**/tailscale/policy.hujson",
   "**/OrgRulesets.cs",

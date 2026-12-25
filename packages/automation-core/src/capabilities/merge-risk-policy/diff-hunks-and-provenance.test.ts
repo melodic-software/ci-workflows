@@ -360,6 +360,7 @@ test("Round 5 hardening: R100/C100 into workflows, automation.json allowlist, re
     ".github/actions/run-automation-core/commands/pr-verdicts.ts",
     ".github/scripts/stage-policy-input.mjs",
     ".github/scripts/stage-pr-payloads.mjs",
+    ".github/scripts/automation-pr-review-ops.mjs",
   ]) {
     const decision = evaluateMergeRiskPolicy({
       headSha: HEAD_SHA,
@@ -371,4 +372,133 @@ test("Round 5 hardening: R100/C100 into workflows, automation.json allowlist, re
     });
     assert.equal(decision.tier, "hold-critical", criticalFile);
   }
+
+  const ghExpr = (body: string) => ["$", "{{ ", body, " }}"].join("");
+  const weakenedAlwaysIf = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: TRUSTED_OWNER,
+    files: [{ filename: ".github/workflows/ci.yml" }],
+    hunks: [
+      {
+        filename: ".github/workflows/ci.yml",
+        removedLines: [`      if: ${ghExpr("github.actor == 'trusted'")}`],
+        addedLines: [`      if: ${ghExpr("always()")}`],
+      },
+    ],
+    securityVerdict: "pass",
+    securityFindingsCount: 0,
+  });
+  assert.equal(weakenedAlwaysIf.tier, "hold-critical");
+
+  const removedGatePlusUnrelatedIf = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: TRUSTED_OWNER,
+    files: [{ filename: ".github/workflows/ci.yml" }],
+    hunks: [
+      {
+        filename: ".github/workflows/ci.yml",
+        removedLines: ["      if: github.actor == 'trusted'"],
+        addedLines: ["      if: inputs.verbose == 'true'"],
+      },
+    ],
+    securityVerdict: "pass",
+    securityFindingsCount: 0,
+  });
+  assert.equal(removedGatePlusUnrelatedIf.tier, "hold-critical");
+
+  const gateShaBumpAllowed = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: TRUSTED_OWNER,
+    files: [{ filename: ".github/workflows/ci.yml" }],
+    hunks: [
+      {
+        filename: ".github/workflows/ci.yml",
+        removedLines: [
+          "      - uses: melodic-software/ci-workflows/.github/actions/check-trusted-trigger@1111111111111111111111111111111111111111",
+        ],
+        addedLines: [
+          "      - uses: melodic-software/ci-workflows/.github/actions/check-trusted-trigger@2222222222222222222222222222222222222222",
+        ],
+      },
+    ],
+    securityVerdict: "pass",
+    securityFindingsCount: 0,
+  });
+  assert.equal(gateShaBumpAllowed.tier, "allow-with-digest");
+
+  const partialCopyWithBenignHunksAllowed = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: TRUSTED_OWNER,
+    files: [
+      {
+        filename: ".github/workflows/new.yml",
+        oldFilename: ".github/workflows/ci.yml",
+        status: "C075",
+      },
+    ],
+    hunks: [
+      {
+        filename: ".github/workflows/new.yml",
+        removedLines: [],
+        addedLines: ["name: New CI", "permissions: {}"],
+      },
+    ],
+    securityVerdict: "pass",
+    securityFindingsCount: 0,
+  });
+  assert.equal(partialCopyWithBenignHunksAllowed.tier, "allow-with-digest");
+
+  const partialCopyFromNonControlHeld = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: TRUSTED_OWNER,
+    files: [
+      { filename: ".github/workflows/new.yml", oldFilename: "docs/payload.txt", status: "C075" },
+    ],
+    hunks: [
+      {
+        filename: ".github/workflows/new.yml",
+        removedLines: [],
+        addedLines: ["name: New CI", "permissions: {}"],
+      },
+    ],
+    securityVerdict: "pass",
+    securityFindingsCount: 0,
+  });
+  assert.equal(partialCopyFromNonControlHeld.tier, "hold-critical");
+
+  const commentedOutGateHeld = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: TRUSTED_OWNER,
+    files: [{ filename: ".github/workflows/ci.yml" }],
+    hunks: [
+      {
+        filename: ".github/workflows/ci.yml",
+        removedLines: [
+          "      - uses: melodic-software/ci-workflows/.github/actions/check-trusted-trigger@1111111111111111111111111111111111111111",
+        ],
+        addedLines: [
+          "      # - uses: melodic-software/ci-workflows/.github/actions/check-trusted-trigger@1111111111111111111111111111111111111111",
+        ],
+      },
+    ],
+    securityVerdict: "pass",
+    securityFindingsCount: 0,
+  });
+  assert.equal(commentedOutGateHeld.tier, "hold-critical");
+
+  const weakenedDisjunctionIfHeld = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: TRUSTED_OWNER,
+    files: [{ filename: ".github/workflows/ci.yml" }],
+    hunks: [
+      {
+        filename: ".github/workflows/ci.yml",
+        removedLines: ["      if: github.actor == 'trusted'"],
+        addedLines: ["      if: always() && github.actor == 'trusted'"],
+      },
+    ],
+    securityVerdict: "pass",
+    securityFindingsCount: 0,
+  });
+  assert.equal(weakenedDisjunctionIfHeld.tier, "hold-critical");
 });
