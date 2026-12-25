@@ -5,6 +5,7 @@ const { execFile, execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
+const { stopInsideItself } = require("#scripts/program-wrappers.cjs");
 const { makeTemporaryDirectory } = require("#scripts/temporary-directories.cjs");
 
 const SINK = ".automation-context/harness-problems.jsonl";
@@ -27,7 +28,8 @@ function writeFiles(directory, files) {
 function makePrograms(programs) {
   const bin = makeTemporaryDirectory("programs-");
   for (const [name, commands] of Object.entries(programs)) {
-    fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${commands}\n`, { mode: 0o755 });
+    const script = `#!/bin/sh\n${stopInsideItself(name)}\n${commands}\n`;
+    fs.writeFileSync(path.join(bin, name), script, { mode: 0o755 });
   }
   return { bin, PATH: `${bin}:${process.env.PATH}` };
 }

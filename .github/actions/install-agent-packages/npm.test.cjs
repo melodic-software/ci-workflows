@@ -8,11 +8,11 @@ const http = require("node:http");
 const path = require("node:path");
 const { after, before, test } = require("node:test");
 
+const { REAL_NPM } = require("#scripts/program-wrappers.cjs");
 const { makeTemporaryDirectory } = require("#scripts/temporary-directories.cjs");
 
 const {
   assertRefused,
-  findCommand,
   makeCheckout,
   makePrograms,
   oneSecondTimeout,
@@ -20,8 +20,6 @@ const {
   withBwrap,
   writeFiles,
 } = require("./checkout-fixture.cjs");
-
-const NPM = findCommand("npm");
 
 const registry = { tarballs: new Map(), requests: [], npmPath: "" };
 
@@ -63,18 +61,16 @@ const server = http.createServer(({ url, headers }, response) => {
 
 before(async () => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const bin = makeTemporaryDirectory("registry-npm-");
-  const wrapper = `#!/bin/sh
-[ "$1" != config ] || exec '${NPM}' "$@"
+  const npm = `
+[ "$1" != config ] || exec ${REAL_NPM} "$@"
 case " $* " in
 *" --registry=https://registry.npmjs.org/ "*)
   set -- "$@" --registry=http://127.0.0.1:${server.address().port}/ ;;
 esac
-'${NPM}' "$@" --fetch-retry-mintimeout=1 --fetch-retry-maxtimeout=1 || exit
+${REAL_NPM} "$@" --fetch-retry-mintimeout=1 --fetch-retry-maxtimeout=1 || exit
 env >node_modules/environment
 `;
-  fs.writeFileSync(path.join(bin, "npm"), wrapper, { mode: 0o755 });
-  registry.npmPath = `${bin}:${process.env.PATH}`;
+  registry.npmPath = makePrograms({ npm }).PATH;
 });
 after(() => server.close());
 
@@ -479,7 +475,7 @@ test(
 
 test("an npm that does not know a setting of the install is not used", withBwrap, async () => {
   for (const command of [
-    `'${NPM}' "$@" | sed 's/^allow-remote=.*/allow-remote=undefined/'`,
+    `${REAL_NPM} "$@" | sed 's/^allow-remote=.*/allow-remote=undefined/'`,
     "exit 1",
   ]) {
     const { PATH } = makePrograms({
@@ -492,7 +488,7 @@ test("an npm that does not know a setting of the install is not used", withBwrap
 
 test("an install that takes too long says so and what to do", withBwrap, async () => {
   const { PATH } = makePrograms({
-    npm: `[ "$1" != config ] || exec '${NPM}' "$@"\nexec sleep 60`,
+    npm: `[ "$1" != config ] || exec ${REAL_NPM} "$@"\nexec sleep 60`,
     timeout: oneSecondTimeout,
   });
   const run = await install(makeCheckout(good), PATH);

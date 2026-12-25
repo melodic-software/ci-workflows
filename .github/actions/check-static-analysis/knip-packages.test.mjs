@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { REAL_NPM, stopInsideItself } from "../../scripts/program-wrappers.cjs";
 import { locate } from "./check-fixture.mjs";
 import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
@@ -56,13 +56,14 @@ const FILES = {
 };
 const UNPUBLISHED = "0.0.0-unpublished";
 const NPM_THAT_INSTALLS_THE_LOCKFILE = `#!/usr/bin/env bash
+${stopInsideItself("npm")}
 case "$1" in
   config) printf '%s=none\\n' allow-git allow-remote allow-file allow-directory ;;
   ci)
     echo "$@" >>"$0.ci-args"
     exec node "$0.install.mjs"
     ;;
-  *) exec "$REAL_NPM" "$@" ;;
+  *) exec ${REAL_NPM} "$@" ;;
 esac
 `;
 const INSTALL_THE_LOCKFILE = `
@@ -106,9 +107,6 @@ function fixture(t, files = FILES) {
       "npm-tools",
     ),
     PATH: `${temp}:${gitEnv.PATH ?? ""}`,
-    REAL_NPM: execFileSync("bash", ["-c", "command -v npm"], {
-      encoding: "utf8",
-    }).trim(),
     RUNNER_TEMP: temp,
     STATIC_ANALYSIS_DEFAULT_BRANCH: "trunk",
   };
