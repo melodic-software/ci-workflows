@@ -58,6 +58,22 @@ test("evaluateActorTrust separates fork, verified/unverified Dependabot, org bot
   assert.equal(
     evaluateActorTrust({
       isSameRepo: true,
+      authorLogin: "melodic-ai",
+      authorIsBot: false,
+    }).level,
+    "untrusted-external",
+  );
+  assert.equal(
+    evaluateActorTrust({
+      isSameRepo: true,
+      authorLogin: "melodic-ai[bot]",
+      authorIsBot: false,
+    }).level,
+    "untrusted-external",
+  );
+  assert.equal(
+    evaluateActorTrust({
+      isSameRepo: true,
       authorLogin: "random-contributor",
       authorAssociation: "CONTRIBUTOR",
     }).level,
@@ -138,6 +154,11 @@ test("evaluateChangeDirection distinguishes weakening/widening from hardening, c
   });
   assert.equal(mixedCron.direction, "cost-increasing");
 
+  const missingHunks = evaluateChangeDirection({
+    files: [{ filename: ".github/workflows/ci.yml" }],
+  });
+  assert.equal(missingHunks.direction, "unknown");
+
   const neutralTestCmd = evaluateChangeDirection({
     files: [{ filename: "automation.json" }],
     hunks: [
@@ -208,12 +229,42 @@ test("verifyOwnerReleaseReceipt enforces SHA binding, owner identity, and hold t
         authorLogin: "owner",
         body: "/release-hold a1b2c3d4e5",
         createdAt: "2026-12-25T18:30:00Z",
+        updatedAt: "2026-12-25T18:30:00Z",
       },
     ],
     holdCreatedAt: "2026-12-25T18:00:00Z",
   });
   assert.equal(commandRelease.valid, true);
   assert.equal(commandRelease.source, "owner-release-command");
+
+  const editedCommentRejected = verifyOwnerReleaseReceipt({
+    expectedHeadSha: HEAD_SHA,
+    trustedOwnerLogins: ["owner"],
+    comments: [
+      {
+        authorLogin: "owner",
+        body: `/release-hold ${HEAD_SHA}`,
+        createdAt: "2026-12-25T18:30:00Z",
+        updatedAt: "2026-12-25T18:35:00Z",
+      },
+    ],
+    holdCreatedAt: "2026-12-25T18:00:00Z",
+  });
+  assert.equal(editedCommentRejected.valid, false);
+
+  const missingUpdatedAtRejected = verifyOwnerReleaseReceipt({
+    expectedHeadSha: HEAD_SHA,
+    trustedOwnerLogins: ["owner"],
+    comments: [
+      {
+        authorLogin: "owner",
+        body: `/release-hold ${HEAD_SHA}`,
+        createdAt: "2026-12-25T18:30:00Z",
+      },
+    ],
+    holdCreatedAt: "2026-12-25T18:00:00Z",
+  });
+  assert.equal(missingUpdatedAtRejected.valid, false);
 
   const staleShaRejected = verifyOwnerReleaseReceipt({
     expectedHeadSha: HEAD_SHA,
@@ -223,6 +274,7 @@ test("verifyOwnerReleaseReceipt enforces SHA binding, owner identity, and hold t
         authorLogin: "owner",
         body: `/release-hold ${OLD_SHA}`,
         createdAt: "2026-12-25T18:30:00Z",
+        updatedAt: "2026-12-25T18:30:00Z",
       },
     ],
   });
@@ -236,6 +288,7 @@ test("verifyOwnerReleaseReceipt enforces SHA binding, owner identity, and hold t
         authorLogin: "outsider",
         body: formatOwnerReleaseReceiptComment(HEAD_SHA),
         createdAt: "2026-12-25T18:30:00Z",
+        updatedAt: "2026-12-25T18:30:00Z",
       },
     ],
   });
@@ -249,6 +302,7 @@ test("verifyOwnerReleaseReceipt enforces SHA binding, owner identity, and hold t
         authorLogin: "owner",
         body: formatOwnerReleaseReceiptComment(HEAD_SHA),
         createdAt: "2026-12-25T17:00:00Z",
+        updatedAt: "2026-12-25T17:00:00Z",
       },
     ],
     holdCreatedAt: "2026-12-25T18:00:00Z",
@@ -307,6 +361,7 @@ test("verifyOwnerReleaseReceipt enforces SHA binding, owner identity, and hold t
         authorLogin: "owner",
         body: formatOwnerReleaseReceiptComment(HEAD_SHA),
         createdAt: "2026-12-25T18:30:00Z",
+        updatedAt: "2026-12-25T18:30:00Z",
       },
     ],
     holdCreatedAt: "not-a-valid-date",
@@ -384,6 +439,7 @@ test("evaluateMergeRiskPolicy produces 3-tier outcomes and resolves #23758 deadl
           authorLogin: "owner",
           body: `/release-hold ${HEAD_SHA.slice(0, 8)}`,
           createdAt: "2026-12-25T18:30:00Z",
+          updatedAt: "2026-12-25T18:30:00Z",
         },
       ],
     },
@@ -391,6 +447,70 @@ test("evaluateMergeRiskPolicy produces 3-tier outcomes and resolves #23758 deadl
   assert.equal(releasedDeadlock.tier, "allow-with-digest");
   assert.equal(releasedDeadlock.holdRequired, false);
   assert.equal(releasedDeadlock.ownerReleaseApplied, true);
+
+  const staleHeadBindingRejected = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: ownerActor,
+    files: [{ filename: "infra/main.tf" }],
+    hunks: [{ filename: "infra/main.tf", addedLines: ['resource "a" "b" {}'], removedLines: [] }],
+    ownerRelease: {
+      expectedHeadSha: OLD_SHA,
+      trustedOwnerIds: [101],
+      comments: [
+        {
+          authorId: 101,
+          authorLogin: "owner",
+          body: `/release-hold ${OLD_SHA}`,
+          createdAt: "2026-12-25T18:30:00Z",
+          updatedAt: "2026-12-25T18:30:00Z",
+        },
+      ],
+    },
+  });
+  assert.equal(staleHeadBindingRejected.tier, "hold-critical");
+  assert.equal(staleHeadBindingRejected.ownerReleaseApplied, false);
+
+  const secFailNotOverridable = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: ownerActor,
+    files: [{ filename: ".github/workflows/ci.yml" }],
+    hunks: [
+      { filename: ".github/workflows/ci.yml", addedLines: ["  contents: write"], removedLines: [] },
+    ],
+    securityVerdict: "fail",
+    ownerRelease: {
+      expectedHeadSha: HEAD_SHA,
+      trustedOwnerIds: [101],
+      comments: [
+        {
+          authorId: 101,
+          authorLogin: "owner",
+          body: `/release-hold ${HEAD_SHA}`,
+          createdAt: "2026-12-25T18:30:00Z",
+          updatedAt: "2026-12-25T18:30:00Z",
+        },
+      ],
+    },
+  });
+  assert.equal(secFailNotOverridable.tier, "hold-critical");
+  assert.equal(secFailNotOverridable.ownerReleaseApplied, false);
+
+  const missingHunksCiHold = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: ownerActor,
+    files: [{ filename: ".github/workflows/ci.yml" }],
+  });
+  assert.equal(missingHunksCiHold.changeDirection.direction, "unknown");
+  assert.equal(missingHunksCiHold.tier, "hold-critical");
+
+  const externalRenameSourceHeld = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: { isSameRepo: false, authorLogin: "fork-user" },
+    files: [{ filename: "docs/example.md", oldFilename: "src/index.ts", status: "R100" }],
+    hunks: [],
+  });
+  assert.equal(externalRenameSourceHeld.tier, "hold-critical");
+  assert.equal(externalRenameSourceHeld.holdRequired, true);
 
   const digest = buildRiskDigestPayload({
     repository: "melodic-software/ci-workflows",

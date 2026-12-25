@@ -172,8 +172,15 @@ test("preview-merge-risk CLI executes end-to-end under 100ms for file lists and 
     { encoding: "utf8" },
   );
   const elapsedMs = performance.now() - start;
-  const parsed = JSON.parse(stdout) as { willHold: boolean; assessment: { tier: string } };
+  const parsed = JSON.parse(stdout) as {
+    willHold: boolean;
+    policyPartial: boolean;
+    assessment: { tier: string };
+    policyDecision: { changeDirection: { direction: string } };
+  };
   assert.equal(parsed.willHold, false);
+  assert.equal(parsed.policyPartial, true);
+  assert.equal(parsed.policyDecision.changeDirection.direction, "unknown");
   assert.equal(parsed.assessment.tier, "low");
   assert.ok(
     elapsedMs < 250,
@@ -191,4 +198,15 @@ test("preview-merge-risk CLI executes end-to-end under 100ms for file lists and 
     holdExitCode = (error as { status?: number }).status ?? -1;
   }
   assert.equal(holdExitCode, PREVIEW_EXIT_HOLD);
+
+  let badBaseExitCode = PREVIEW_EXIT_OK;
+  try {
+    execFileSync(process.execPath, [cliScript, "--repo", repoRoot, "--base", "--output=/tmp/pwn"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } catch (error) {
+    badBaseExitCode = (error as { status?: number }).status ?? -1;
+  }
+  assert.equal(badBaseExitCode, 1);
 });

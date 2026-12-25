@@ -17,6 +17,7 @@ import {
   verifyOwnerReleaseReceipt,
 } from "#automation-core";
 
+import { readTrustedList } from "../../check-trusted-trigger/trusted-actors.mjs";
 import { asRecord } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { handleAwaitCodexFallback } from "./codex-fallback-wait.ts";
@@ -263,27 +264,39 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     headSha,
     artifacts.classifierArtifactData,
   );
-  const rawOwnerRelease =
-    payload.ownerRelease && typeof payload.ownerRelease === "object"
-      ? (payload.ownerRelease as Record<string, unknown>)
+  const rawSemanticConfig = asRecord(payload.semanticClassifier);
+  const semanticClearConfidenceThreshold =
+    typeof rawSemanticConfig?.confidenceThreshold === "number"
+      ? rawSemanticConfig.confidenceThreshold
       : undefined;
+  const changedPaths = [
+    ...new Set([
+      ...partitions.flatMap((partition) => partition.requiredFilesReviewed ?? []),
+      ...toStrings(payload.changedPaths),
+    ]),
+  ];
+  const rawOwnerRelease = asRecord(payload.ownerRelease);
+  const trustedHumans =
+    rawOwnerRelease === null ? new Set<number>() : readTrustedList(process.env, () => {}).humans;
   const ownerRelease =
-    rawOwnerRelease === undefined
+    rawOwnerRelease === null
       ? undefined
-      : typeof rawOwnerRelease.valid === "boolean"
-        ? {
-            ...(rawOwnerRelease as unknown as NonNullable<
-              Parameters<typeof reducePrPipelineVerdicts>[0]["ownerRelease"]
-            >),
-            valid:
-              Boolean(rawOwnerRelease.valid) &&
-              typeof rawOwnerRelease.matchedSha === "string" &&
-              rawOwnerRelease.matchedSha.trim().toLowerCase() === headSha.trim().toLowerCase(),
-          }
-        : verifyOwnerReleaseReceipt({
-            ...(rawOwnerRelease as unknown as Parameters<typeof verifyOwnerReleaseReceipt>[0]),
-            expectedHeadSha: headSha,
-          });
+      : verifyOwnerReleaseReceipt({
+          expectedHeadSha: headSha,
+          reviews: Array.isArray(rawOwnerRelease.reviews) ? rawOwnerRelease.reviews : [],
+          comments: Array.isArray(rawOwnerRelease.comments) ? rawOwnerRelease.comments : [],
+          trustedOwnerIds: [...trustedHumans],
+          ...(typeof rawOwnerRelease.holdCreatedAt === "string"
+            ? { holdCreatedAt: rawOwnerRelease.holdCreatedAt }
+            : {}),
+          ...(rawOwnerRelease.policy && typeof rawOwnerRelease.policy === "object"
+            ? {
+                policy: rawOwnerRelease.policy as Parameters<
+                  typeof verifyOwnerReleaseReceipt
+                >[0]["policy"],
+              }
+            : {}),
+        });
   const reduced = reducePrPipelineVerdicts({
     headSha,
     ctxResult: String(payload.ctxResult ?? ""),
@@ -316,6 +329,8 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     mergeRiskEscalated: Boolean(payload.mergeRiskEscalated),
     mergeRiskEscalationReasons: toStrings(payload.mergeRiskEscalationReasons),
     semanticClassifierOutcome,
+    ...(semanticClearConfidenceThreshold === undefined ? {} : { semanticClearConfidenceThreshold }),
+    ...(changedPaths.length > 0 ? { changedPaths } : {}),
     ...(ownerRelease === undefined ? {} : { ownerRelease }),
   });
   writeReviewStateIfRequested({

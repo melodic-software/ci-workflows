@@ -231,6 +231,14 @@ export function evaluateChangeDirection(input: ChangeDirectionInput): ChangeDire
     ...collectSemanticDirectionSignals(input.semanticClassifierOutcome),
   ];
 
+  if (input.hunks === undefined && input.files.length > 0 && signals.length === 0) {
+    return Object.freeze({
+      direction: "unknown",
+      signals: Object.freeze([]),
+      summary: "unknown (diff hunks were not provided for direction analysis)",
+    });
+  }
+
   const direction = selectHighestSeverityDirection(signals);
   const summary =
     signals.length > 0

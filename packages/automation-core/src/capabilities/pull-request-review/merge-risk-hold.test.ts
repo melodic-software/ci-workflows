@@ -293,7 +293,7 @@ test("semantic merge-risk-classifier clean allow clears deterministic escalateOn
   };
 
   const cleanAllowOutcome = {
-    mode: "advisory" as const,
+    mode: "enforcing" as const,
     status: "pass" as const,
     humanReviewRequired: false,
     axis: "none" as const,
@@ -304,25 +304,54 @@ test("semantic merge-risk-classifier clean allow clears deterministic escalateOn
     reason: "Formatting change only; zero cloud, infrastructure, or cost impact",
   };
 
-  const clearedAdvisory = reducePrPipelineVerdicts({
+  const advisoryKeepsHold = reducePrPipelineVerdicts({
     ...basePass,
     mergeRiskEscalationReasons: ["matched escalateOn rule 'billing'"],
-    semanticClassifierOutcome: cleanAllowOutcome,
+    semanticClassifierOutcome: { ...cleanAllowOutcome, mode: "advisory" },
+    changedPaths: ["src/quota-label.ts"],
   });
-  assert.equal(clearedAdvisory.mergeRiskHold, false);
-  assert.equal(clearedAdvisory.verifyHold, false);
-  assert.equal(clearedAdvisory.pipelineOutcome, "pass");
+  assert.equal(advisoryKeepsHold.mergeRiskHold, true);
+  assert.equal(advisoryKeepsHold.verifyHold, true);
+  assert.equal(advisoryKeepsHold.pipelineOutcome, "hold");
   assert.ok(
-    clearedAdvisory.advisoryReasons.some((r) => r.includes("cleared by semantic classifier")),
+    advisoryKeepsHold.advisoryReasons.some((r) =>
+      r.includes("until semanticClassifier.mode is enforcing"),
+    ),
   );
 
   const clearedEnforcing = reducePrPipelineVerdicts({
     ...basePass,
     mergeRiskEscalationReasons: ["matched escalateOn rule 'billing'"],
-    semanticClassifierOutcome: { ...cleanAllowOutcome, mode: "enforcing" },
+    semanticClassifierOutcome: cleanAllowOutcome,
+    changedPaths: ["src/quota-label.ts"],
   });
   assert.equal(clearedEnforcing.mergeRiskHold, false);
+  assert.equal(clearedEnforcing.verifyHold, false);
   assert.equal(clearedEnforcing.pipelineOutcome, "pass");
+  assert.ok(
+    clearedEnforcing.advisoryReasons.some((r) =>
+      r.includes("cleared by enforcing semantic classifier"),
+    ),
+  );
+
+  const hardIacNeverCleared = reducePrPipelineVerdicts({
+    ...basePass,
+    mergeRiskEscalationReasons: ["matched escalateOn rule 'billing'"],
+    semanticClassifierOutcome: cleanAllowOutcome,
+    changedPaths: ["infra/main.tf"],
+  });
+  assert.equal(hardIacNeverCleared.mergeRiskHold, true);
+  assert.equal(hardIacNeverCleared.pipelineOutcome, "hold");
+
+  const configuredThresholdHonored = reducePrPipelineVerdicts({
+    ...basePass,
+    mergeRiskEscalationReasons: ["matched escalateOn rule 'billing'"],
+    semanticClassifierOutcome: { ...cleanAllowOutcome, confidence: 0.75 },
+    semanticClearConfidenceThreshold: 0.9,
+    changedPaths: ["src/quota-label.ts"],
+  });
+  assert.equal(configuredThresholdHonored.mergeRiskHold, true);
+  assert.equal(configuredThresholdHonored.pipelineOutcome, "hold");
 
   const holdFloorNeverCleared = reducePrPipelineVerdicts({
     ...basePass,

@@ -32,7 +32,8 @@ export type ChangeDirection =
   | "control-weakening"
   | "cost-increasing"
   | "control-hardening"
-  | "neutral-or-docs";
+  | "neutral-or-docs"
+  | "unknown";
 
 export interface DiffHunkSample {
   readonly filename: string;
@@ -109,6 +110,7 @@ export interface OwnerReleaseCommentInput {
   readonly authorId?: number | undefined;
   readonly body: string;
   readonly createdAt?: string | undefined;
+  readonly updatedAt?: string | undefined;
 }
 
 export interface OwnerReleaseVerificationInput {

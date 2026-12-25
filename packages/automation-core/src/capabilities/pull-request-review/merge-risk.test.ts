@@ -275,4 +275,19 @@ test("plugin skill reference doc exemption keeps guardrails, security, SKILL.md,
   assert.equal(customMatcher.test("cloud/prod/stack.yaml"), true);
   assert.equal(customMatcher.test("cloud/examples/stack.yaml"), false);
   assert.equal(customMatcher.test("cloud/prod/readme.md"), false);
+
+  for (const mustMatchBilling of [
+    "azure.yaml",
+    "azure.yml",
+    "azure-pipelines.yml",
+    "azure-pipelines-prod.yaml",
+    "infra/azure/dot_prod/main.json",
+  ]) {
+    const scored = scoreMergeRisk({ files: [fileChange(mustMatchBilling)] });
+    assert.equal(
+      scored.signals.some((s) => s.id === "billing"),
+      true,
+      `expected billing signal for ${mustMatchBilling}`,
+    );
+  }
 });

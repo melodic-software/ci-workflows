@@ -15,6 +15,7 @@ test("cross-capability owner-release verification clears HOLD_PATH_FLOOR deadloc
         authorLogin: "owner",
         body: `/release-hold ${HEAD_SHA.slice(0, 10)}`,
         createdAt: "2026-12-25T18:30:00Z",
+        updatedAt: "2026-12-25T18:30:00Z",
       },
     ],
   });
@@ -76,6 +77,7 @@ test("cross-capability owner-release verification clears HOLD_PATH_FLOOR deadloc
         authorLogin: "owner",
         body: `/release-hold ${"f".repeat(10)}`,
         createdAt: "2026-12-25T18:30:00Z",
+        updatedAt: "2026-12-25T18:30:00Z",
       },
     ],
   });

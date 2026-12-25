@@ -20,6 +20,19 @@ function isSafeExternalDocPath(filename: string): boolean {
   return SAFE_EXTERNAL_DOC_RE.test(filename);
 }
 
+function isSafeExternalDocFile(file: {
+  readonly filename: string;
+  readonly oldFilename?: string | null | undefined;
+  readonly previousFilename?: string | null | undefined;
+  readonly status?: string | null | undefined;
+}): boolean {
+  if (!isSafeExternalDocPath(file.filename)) return false;
+  if (/^C/iu.test((file.status ?? "").trim())) return true;
+  if (file.oldFilename && !isSafeExternalDocPath(file.oldFilename)) return false;
+  if (file.previousFilename && !isSafeExternalDocPath(file.previousFilename)) return false;
+  return true;
+}
+
 function collectSecurityHoldReasons(
   input: EvaluateMergeRiskPolicyInput,
   radius: BlastRadius,
@@ -54,13 +67,15 @@ function collectDimensionHoldReasons(params: {
 
   if (actorLevel === "untrusted-external") {
     const touchesCodeOrConfig =
-      input.files.length === 0 || input.files.some((file) => !isSafeExternalDocPath(file.filename));
+      input.files.length === 0 || input.files.some((file) => !isSafeExternalDocFile(file));
     if (touchesCodeOrConfig) {
       reasons.push("untrusted-external actor modifies non-doc/test repository paths");
     }
   }
   if (
-    (direction === "permission-widening" || direction === "control-weakening") &&
+    (direction === "permission-widening" ||
+      direction === "control-weakening" ||
+      direction === "unknown") &&
     radius !== "reversible-local"
   ) {
     reasons.push(`${direction} change on ${radius} path(s)`);
@@ -94,6 +109,45 @@ function evaluateHardHoldReasons(params: {
   return Object.freeze(reasons);
 }
 
+function resolveBoundOwnerRelease(
+  input: EvaluateMergeRiskPolicyInput,
+): ReturnType<typeof verifyOwnerReleaseReceipt> | undefined {
+  if (input.ownerRelease === undefined) return undefined;
+  const currentHeadSha =
+    typeof input.headSha === "string" ? input.headSha.trim().toLowerCase() : "";
+  const releaseExpectedSha =
+    typeof input.ownerRelease.expectedHeadSha === "string"
+      ? input.ownerRelease.expectedHeadSha.trim().toLowerCase()
+      : "";
+  if (releaseExpectedSha !== "" && currentHeadSha !== "" && releaseExpectedSha !== currentHeadSha) {
+    return Object.freeze({
+      valid: false,
+      reason: `owner release expectedHeadSha (${releaseExpectedSha.slice(0, 7)}) does not match current headSha (${currentHeadSha.slice(0, 7)})`,
+    });
+  }
+  return verifyOwnerReleaseReceipt({
+    ...input.ownerRelease,
+    expectedHeadSha: currentHeadSha,
+    policy: input.ownerRelease.policy ?? input.config?.ownerRelease,
+  });
+}
+
+function isAutoAllowedDependabot(params: {
+  readonly actorLevel: ActorTrustLevel;
+  readonly hardHoldCount: number;
+  readonly direction: ChangeDirection;
+  readonly radius: BlastRadius;
+}): boolean {
+  return (
+    params.actorLevel === "verified-dependabot" &&
+    params.hardHoldCount === 0 &&
+    params.direction !== "permission-widening" &&
+    params.direction !== "control-weakening" &&
+    params.radius !== "irreversible-live-prod" &&
+    params.radius !== "trust-root-control-plane"
+  );
+}
+
 export function evaluateMergeRiskPolicy(
   input: EvaluateMergeRiskPolicyInput,
 ): MergeRiskPolicyDecision {
@@ -118,12 +172,12 @@ export function evaluateMergeRiskPolicy(
   });
 
   if (
-    actorTrust.level === "verified-dependabot" &&
-    hardHoldReasons.length === 0 &&
-    changeDirection.direction !== "permission-widening" &&
-    changeDirection.direction !== "control-weakening" &&
-    blastRadius.radius !== "irreversible-live-prod" &&
-    blastRadius.radius !== "trust-root-control-plane"
+    isAutoAllowedDependabot({
+      actorLevel: actorTrust.level,
+      hardHoldCount: hardHoldReasons.length,
+      direction: changeDirection.direction,
+      radius: blastRadius.radius,
+    })
   ) {
     return Object.freeze({
       tier: "allow",
@@ -143,16 +197,10 @@ export function evaluateMergeRiskPolicy(
       ? ["verified Dependabot touches trust-root-control-plane path(s)"]
       : [];
   const effectiveHoldReasons = Object.freeze([...hardHoldReasons, ...dependabotTrustRootHold]);
-
-  const ownerRelease = input.ownerRelease
-    ? verifyOwnerReleaseReceipt({
-        ...input.ownerRelease,
-        policy: input.ownerRelease.policy ?? input.config?.ownerRelease,
-      })
-    : undefined;
-
+  const ownerRelease = resolveBoundOwnerRelease(input);
+  const hasHardSecurityFailure = input.securityVerdict === "fail";
   if (effectiveHoldReasons.length > 0) {
-    if (ownerRelease?.valid) {
+    if (ownerRelease?.valid && !hasHardSecurityFailure) {
       return Object.freeze({
         tier: "allow-with-digest",
         holdRequired: false,

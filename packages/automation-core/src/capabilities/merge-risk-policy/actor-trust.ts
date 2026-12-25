@@ -32,18 +32,16 @@ function isDependabot(input: ActorTrustInput, normalizedLogin: string): boolean 
 }
 
 function matchVerifiedOrgBot(input: ActorTrustInput, normalizedLogin: string): string | null {
+  if (!input.authorIsBot || !/\[bot\]$/iu.test(normalizedLogin)) {
+    return null;
+  }
   const orgBotBases = new Set(
     [...DEFAULT_ORG_BOT_BASES, ...(input.knownOrgBotLogins ?? [])]
       .map((login) => normalizeBotBaseLogin(login))
       .filter(Boolean),
   );
   const baseLogin = normalizeBotBaseLogin(normalizedLogin);
-  const looksLikeBot = Boolean(input.authorIsBot) || /\[bot\]$/iu.test(normalizedLogin);
-  const matched =
-    baseLogin !== "" &&
-    orgBotBases.has(baseLogin) &&
-    (looksLikeBot || orgBotBases.has(normalizedLogin));
-  return matched ? baseLogin : null;
+  return baseLogin !== "" && orgBotBases.has(baseLogin) ? baseLogin : null;
 }
 
 function isVerifiedTrustedOwner(input: ActorTrustInput, normalizedLogin: string): boolean {

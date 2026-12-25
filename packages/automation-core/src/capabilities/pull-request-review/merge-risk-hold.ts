@@ -1,5 +1,7 @@
 import type { OwnerReleaseVerification, SemanticClassifierOutcome } from "#shared/kernel/index.ts";
 
+import { isHardBillingInfraPath } from "./merge-risk-patterns.ts";
+
 export const DEFAULT_SEMANTIC_CLEAR_CONFIDENCE_THRESHOLD = 0.7;
 
 export const DEFAULT_SEMANTICALLY_CLEARABLE_SIGNALS: readonly string[] = Object.freeze(["billing"]);
@@ -25,6 +27,7 @@ export interface MergeRiskHoldParams {
   readonly advisoryReasons?: string[] | undefined;
   readonly clearableSignals?: readonly string[] | undefined;
   readonly semanticClearConfidenceThreshold?: number | undefined;
+  readonly changedPaths?: readonly string[] | undefined;
   readonly ownerRelease?: OwnerReleaseVerification | undefined;
 }
 
@@ -59,8 +62,10 @@ function extractOnlyClearableSignals(
 function isSemanticClassifierCleanAllow(
   outcome: SemanticClassifierOutcome | undefined,
   minConfidence: number,
-): outcome is SemanticClassifierOutcome {
+  requireEnforcingMode: boolean,
+): boolean {
   if (!outcome || outcome.mode === "off") return false;
+  if (requireEnforcingMode && outcome.mode !== "enforcing") return false;
   return (
     outcome.status === "pass" &&
     !outcome.humanReviewRequired &&
@@ -73,22 +78,45 @@ function isSemanticClassifierCleanAllow(
   );
 }
 
+function resolveEffectiveSemanticClearThreshold(configured: number | undefined): number {
+  if (typeof configured === "number" && Number.isFinite(configured)) {
+    return Math.max(DEFAULT_SEMANTIC_CLEAR_CONFIDENCE_THRESHOLD, configured);
+  }
+  return DEFAULT_SEMANTIC_CLEAR_CONFIDENCE_THRESHOLD;
+}
+
 function trySemanticClassifierClear(params: MergeRiskHoldParams): boolean {
   if (params.ctxResult !== "success") return false;
-  const minConfidence =
-    params.semanticClearConfidenceThreshold ?? DEFAULT_SEMANTIC_CLEAR_CONFIDENCE_THRESHOLD;
-  if (!isSemanticClassifierCleanAllow(params.semanticClassifierOutcome, minConfidence)) {
-    return false;
-  }
+  const minConfidence = resolveEffectiveSemanticClearThreshold(
+    params.semanticClearConfidenceThreshold,
+  );
   const clearable = new Set(params.clearableSignals ?? DEFAULT_SEMANTICALLY_CLEARABLE_SIGNALS);
   const clearedSignals = extractOnlyClearableSignals(params.mergeRiskEscalationReasons, clearable);
   if (!clearedSignals) return false;
 
+  const touchesHardBillingInfra =
+    clearedSignals.includes("billing") &&
+    (params.changedPaths ?? []).some((filePath) => isHardBillingInfraPath(filePath));
+  if (touchesHardBillingInfra) return false;
+
   const outcome = params.semanticClassifierOutcome;
-  params.advisoryReasons?.push(
-    `merge-risk deterministic escalateOn (${clearedSignals.join(", ")}) cleared by semantic classifier (axis=${outcome.axis}, confidence=${outcome.confidence.toFixed(2)}): ${outcome.reason}`,
-  );
-  return true;
+  if (!outcome) return false;
+  if (isSemanticClassifierCleanAllow(outcome, minConfidence, true)) {
+    params.advisoryReasons?.push(
+      `merge-risk deterministic escalateOn (${clearedSignals.join(", ")}) cleared by enforcing semantic classifier (axis=${outcome.axis}, confidence=${outcome.confidence.toFixed(2)}): ${outcome.reason}`,
+    );
+    return true;
+  }
+
+  if (
+    outcome.mode === "advisory" &&
+    isSemanticClassifierCleanAllow(outcome, minConfidence, false)
+  ) {
+    params.advisoryReasons?.push(
+      `advisory semantic classifier saw no cost/infra diff for (${clearedSignals.join(", ")}) (confidence=${outcome.confidence.toFixed(2)}), but hold stays active until semanticClassifier.mode is enforcing`,
+    );
+  }
+  return false;
 }
 
 function tryOwnerReleaseClear(params: MergeRiskHoldParams): boolean {

@@ -106,8 +106,16 @@ const BILLING_CORE_TOKENS: readonly PathTokenSpec[] = Object.freeze([
 
 const AZURE_TOKEN_PATTERN = compilePathTokenPattern([{ base: "azure", suffix: "(?:deploy)?" }]);
 
+const AZURE_IAC_DIR_PATTERN =
+  /(?:^|\/)(?:infra|infrastructure|iac|deploy|deployments?|cloud|stacks?|arm|terraform|bicep|pulumi)\//iu;
+
+const AZURE_MANIFEST_PATTERNS: readonly RegExp[] = Object.freeze([
+  /(?:^|\/)azure\.ya?ml$/iu,
+  /(?:^|\/)\.?azure-pipelines[^/]*\.ya?ml$/iu,
+]);
+
 const AZURE_IAC_CLOUD_DEPLOY_PATTERNS: readonly RegExp[] = Object.freeze([
-  /(?:^|\/)(?:azure|azure-(?:iac|infra|deploy|cloud|arm|stack)|infra|infrastructure|iac|deploy|deployments?|cloud|stacks?|arm|terraform|bicep|pulumi)\//iu,
+  /(?:^|\/)(?:azure|azure-(?:iac|infra|deploy|cloud|arm|stack))\//iu,
   /(?:^|[/_.-])azure[-_.]?(?:deploy|deployer|deployment|deployments|infra|provision|provisioning|provisioner|arm|cloud|iac|stack|resource|rg|cluster|acr|vm|sku|subscription)(?=$|[/_.-]|[A-Z])/iu,
 ]);
 
@@ -119,11 +127,14 @@ const DEVELOPER_DOTFILE_OR_CLI_EXTENSION_EXCLUSIONS: readonly RegExp[] = Object.
   /(?:^|[/_.-])cli[-_.]?extensions?(?=$|[/_.-]|[A-Z])/iu,
 ]);
 
-export const BILLING_PATH_MATCHER_RULES: readonly PathMatcherRule[] = Object.freeze([
-  Object.freeze({
-    id: "billing-core-tokens",
-    include: Object.freeze([compilePathTokenPattern(BILLING_CORE_TOKENS)]),
-  }),
+const HARD_IAC_CORE_TOKENS: readonly PathTokenSpec[] = Object.freeze([
+  { base: "pulumi" },
+  { base: "terraform" },
+  { base: "bicep" },
+  { base: "iac", mixedCases: ["IaC"] },
+]);
+
+const HARD_BILLING_INFRA_RULES: readonly PathMatcherRule[] = Object.freeze([
   Object.freeze({
     id: "iac-template-extensions",
     include: Object.freeze([
@@ -132,11 +143,38 @@ export const BILLING_PATH_MATCHER_RULES: readonly PathMatcherRule[] = Object.fre
     ]),
   }),
   Object.freeze({
+    id: "iac-core-tokens",
+    include: Object.freeze([compilePathTokenPattern(HARD_IAC_CORE_TOKENS)]),
+  }),
+  Object.freeze({
+    id: "azure-manifest-files",
+    include: AZURE_MANIFEST_PATTERNS,
+  }),
+  Object.freeze({
+    id: "azure-iac-dir-paths",
+    include: Object.freeze([AZURE_IAC_DIR_PATTERN]),
+    requireAll: Object.freeze([AZURE_TOKEN_PATTERN]),
+  }),
+  Object.freeze({
     id: "azure-iac-cloud-deploy",
     include: AZURE_IAC_CLOUD_DEPLOY_PATTERNS,
     requireAll: Object.freeze([AZURE_TOKEN_PATTERN]),
     exclude: DEVELOPER_DOTFILE_OR_CLI_EXTENSION_EXCLUSIONS,
   }),
+]);
+
+const HARD_BILLING_INFRA_MATCHER: PathMatcher = createPathMatcher(HARD_BILLING_INFRA_RULES);
+
+export function isHardBillingInfraPath(filename: string): boolean {
+  return HARD_BILLING_INFRA_MATCHER.test(filename);
+}
+
+export const BILLING_PATH_MATCHER_RULES: readonly PathMatcherRule[] = Object.freeze([
+  Object.freeze({
+    id: "billing-core-tokens",
+    include: Object.freeze([compilePathTokenPattern(BILLING_CORE_TOKENS)]),
+  }),
+  ...HARD_BILLING_INFRA_RULES,
 ]);
 
 export const BILLING_PATH_PATTERN: PathMatcher = createPathMatcher(BILLING_PATH_MATCHER_RULES);

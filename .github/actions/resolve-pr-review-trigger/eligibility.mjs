@@ -1,8 +1,8 @@
 import { isTrustedAccount } from "../check-trusted-trigger/trusted-actors.mjs";
 
-export const HOLD_LABEL = "do-not-merge";
-export const NEEDS_HUMAN_LABEL = "needs-human";
-export const RELEASE_HOLD_LABELS = Object.freeze([HOLD_LABEL, NEEDS_HUMAN_LABEL]);
+const HOLD_LABEL = "do-not-merge";
+const NEEDS_HUMAN_LABEL = "needs-human";
+const RELEASE_HOLD_LABELS = Object.freeze([HOLD_LABEL, NEEDS_HUMAN_LABEL]);
 export const STANDARDS_SYNC_STOP = "standards-sync-bot-pr";
 export const SHA_RE = /^[0-9a-f]{40}$/u;
 const OWNER_RELEASE_COMMENT_RE =

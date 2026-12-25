@@ -1,0 +1,183 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+
+import { executeCommandAsync } from "../actions/run-automation-core/cli.ts";
+import { collectOwnerReleaseEvidence } from "./collect-owner-release.mjs";
+import { runPrPayloadAction } from "./stage-pr-payloads.mjs";
+
+const HEAD_SHA = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2";
+
+function setupTrustedStandardsDir(humanId) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "owner-release-standards-"));
+  const listDir = path.join(dir, "components", "trusted-actors");
+  fs.mkdirSync(listDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(listDir, "trusted-actors.json"),
+    JSON.stringify({
+      version: 1,
+      actors: [{ id: humanId, kind: "human", login: "owner" }],
+    }),
+    "utf8",
+  );
+  return dir;
+}
+
+function makePartitionArtifacts(tmpDir) {
+  const summaryFile = path.join(tmpDir, "partition-summary.json");
+  const outputsDir = path.join(tmpDir, "outputs");
+  const otelDir = path.join(tmpDir, "otel");
+  fs.mkdirSync(outputsDir, { recursive: true });
+  fs.mkdirSync(otelDir, { recursive: true });
+  fs.writeFileSync(
+    summaryFile,
+    JSON.stringify({
+      coverage_mode: "full",
+      partitions: [
+        { id: "1", partitionId: "partition-01", requiredFilesReviewed: ["automation.json"] },
+      ],
+    }),
+    "utf8",
+  );
+  const passVerdict = JSON.stringify({
+    head_sha: HEAD_SHA,
+    coverage_mode: "full",
+    files_reviewed: ["automation.json"],
+    verdict: "pass",
+    findings: [],
+    summary: "clean",
+  });
+  fs.writeFileSync(
+    path.join(outputsDir, "automation-structured-output-code-review-p1-primary-1.json"),
+    passVerdict,
+    "utf8",
+  );
+  fs.writeFileSync(
+    path.join(outputsDir, "automation-structured-output-security-review-p1-primary-1.json"),
+    passVerdict,
+    "utf8",
+  );
+  return { summaryFile, outputsDir, otelDir };
+}
+
+test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verdicts clears HOLD_PATH_FLOOR for unedited owner receipt and rejects edited/forged receipts", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "owner-release-e2e-"));
+  const standardsDir = setupTrustedStandardsDir(101);
+  const { summaryFile, outputsDir, otelDir } = makePartitionArtifacts(tmpDir);
+  const prevStandardsDir = process.env.STANDARDS_DIR;
+
+  try {
+    process.env.STANDARDS_DIR = standardsDir;
+    const evidenceFile = path.join(tmpDir, "owner-release-evidence.json");
+    const reducePayloadFile = path.join(tmpDir, "reduce-payload.json");
+
+    const mockGithub = {
+      rest: {
+        pulls: { listReviews: async () => ({ data: [] }) },
+        issues: { listComments: async () => ({ data: [] }) },
+      },
+      paginate: async (fn) => {
+        if (fn === mockGithub.rest.pulls.listReviews) {
+          return [];
+        }
+        return [
+          {
+            id: 1,
+            user: { id: 999, login: "melodic-automation-lanes[bot]", type: "Bot" },
+            body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${HEAD_SHA} outcome=hold -->`,
+            created_at: "2026-12-25T18:00:00Z",
+            updated_at: "2026-12-25T18:00:00Z",
+          },
+          {
+            id: 2,
+            user: { id: 101, login: "owner", type: "User" },
+            body: `/release-hold ${HEAD_SHA.slice(0, 8)}`,
+            created_at: "2026-12-25T18:10:00Z",
+            updated_at: "2026-12-25T18:10:00Z",
+          },
+        ];
+      },
+    };
+
+    const collected = await collectOwnerReleaseEvidence({
+      github: mockGithub,
+      context: { repo: { owner: "melodic-software", repo: "ci-workflows" } },
+      env: { PR_NUMBER: "23758", HEAD_SHA, OWNER_RELEASE_OUT: evidenceFile },
+    });
+    assert.equal(collected.collected, true);
+
+    runPrPayloadAction("pr-reduce-payload", {
+      REPOSITORY: "melodic-software/ci-workflows",
+      PR_NUMBER: "23758",
+      HEAD_SHA,
+      BASE_REF: "main",
+      RISK_TIER: "high",
+      RISK_SCORE: "70",
+      RISK_ESC: "true",
+      RISK_ESC_REASONS: JSON.stringify(["matched HOLD_PATH_FLOOR (automation.json)"]),
+      CTX_RESULT: "success",
+      STAGE: "all",
+      RUN_CODE: "true",
+      RUN_SEC: "true",
+      RUN_SPEC: "false",
+      SPEC_ENABLED: "false",
+      SPEC_SKIP: "true",
+      RUN_ATTEMPT: "1",
+      SUMMARY_FILE: summaryFile,
+      OUTPUTS_DIR: outputsDir,
+      OTEL_DIR: otelDir,
+      SWITCH_FLAGS: "{}",
+      CODE_LEGS: "[]",
+      SEC_LEGS: "[]",
+      SPEC_LEGS: "[]",
+      OWNER_RELEASE_FILE: evidenceFile,
+      REDUCE_PAYLOAD: reducePayloadFile,
+    });
+
+    const reducedPass = await executeCommandAsync({
+      command: "reduce-pr-verdicts",
+      payloadFile: reducePayloadFile,
+    });
+    const parsedPass = JSON.parse(reducedPass.outputs["result-json"]);
+    assert.equal(parsedPass.verifyHold, false);
+    assert.equal(parsedPass.pipelineOutcome, "pass");
+
+    const editedPayload = JSON.parse(fs.readFileSync(reducePayloadFile, "utf8"));
+    editedPayload.ownerRelease.comments[1].updatedAt = "2026-12-25T18:15:00Z";
+    const editedFile = path.join(tmpDir, "reduce-payload-edited.json");
+    fs.writeFileSync(editedFile, JSON.stringify(editedPayload), "utf8");
+    const reducedEdited = await executeCommandAsync({
+      command: "reduce-pr-verdicts",
+      payloadFile: editedFile,
+    });
+    const parsedEdited = JSON.parse(reducedEdited.outputs["result-json"]);
+    assert.equal(parsedEdited.verifyHold, true);
+    assert.equal(parsedEdited.pipelineOutcome, "hold");
+
+    const forgedPayload = JSON.parse(fs.readFileSync(reducePayloadFile, "utf8"));
+    forgedPayload.ownerRelease = {
+      valid: true,
+      matchedSha: HEAD_SHA,
+      reason: "forged pre-verified receipt",
+    };
+    const forgedFile = path.join(tmpDir, "reduce-payload-forged.json");
+    fs.writeFileSync(forgedFile, JSON.stringify(forgedPayload), "utf8");
+    const reducedForged = await executeCommandAsync({
+      command: "reduce-pr-verdicts",
+      payloadFile: forgedFile,
+    });
+    const parsedForged = JSON.parse(reducedForged.outputs["result-json"]);
+    assert.equal(parsedForged.verifyHold, true);
+    assert.equal(parsedForged.pipelineOutcome, "hold");
+  } finally {
+    if (prevStandardsDir === undefined) {
+      delete process.env.STANDARDS_DIR;
+    } else {
+      process.env.STANDARDS_DIR = prevStandardsDir;
+    }
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    fs.rmSync(standardsDir, { recursive: true, force: true });
+  }
+});

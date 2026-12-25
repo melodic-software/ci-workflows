@@ -157,6 +157,40 @@ function checkApprovedReview(params: {
   return null;
 }
 
+function isUneditedComment(comment: OwnerReleaseCommentInput): boolean {
+  if (!comment.createdAt || !comment.updatedAt) return false;
+  const createdMs = Date.parse(comment.createdAt);
+  const updatedMs = Date.parse(comment.updatedAt);
+  return Number.isFinite(createdMs) && Number.isFinite(updatedMs) && createdMs === updatedMs;
+}
+
+function verifySingleReleaseComment(params: {
+  readonly comment: OwnerReleaseCommentInput;
+  readonly expectedHeadSha: string;
+  readonly trustedIds: ReadonlySet<number>;
+  readonly trustedLogins: ReadonlySet<string>;
+  readonly holdCreatedAt?: string | undefined;
+  readonly commandPrefix: string;
+  readonly requireExactForCommand: boolean;
+}): OwnerReleaseVerification | null {
+  const { comment } = params;
+  if (!isTrustedOwner(comment, params.trustedIds, params.trustedLogins)) return null;
+  if (!isUneditedComment(comment)) return null;
+  if (!isAfterHoldTimestamp(comment.createdAt, params.holdCreatedAt)) return null;
+  const parsed = parseOwnerReleaseCommand(comment.body, params.commandPrefix);
+  if (!parsed) return null;
+  const exactRequired = parsed.source === "owner-release-marker" || params.requireExactForCommand;
+  if (!matchesExpectedHeadSha(parsed.shaToken, params.expectedHeadSha, exactRequired)) return null;
+  const actor = comment.authorLogin || String(comment.authorId ?? "owner");
+  return Object.freeze({
+    valid: true,
+    source: parsed.source,
+    actorLogin: actor,
+    matchedSha: params.expectedHeadSha,
+    reason: `merge-risk hold released by owner (${actor}) for ${params.expectedHeadSha.slice(0, 7)} via ${parsed.source}`,
+  });
+}
+
 function checkReleaseComment(params: {
   readonly comments: readonly OwnerReleaseCommentInput[];
   readonly expectedHeadSha: string;
@@ -171,20 +205,16 @@ function checkReleaseComment(params: {
   for (let i = params.comments.length - 1; i >= 0; i -= 1) {
     const comment = params.comments[i];
     if (!comment) continue;
-    if (!isTrustedOwner(comment, params.trustedIds, params.trustedLogins)) continue;
-    if (!isAfterHoldTimestamp(comment.createdAt, params.holdCreatedAt)) continue;
-    const parsed = parseOwnerReleaseCommand(comment.body, commandPrefix);
-    if (!parsed) continue;
-    const exactRequired = parsed.source === "owner-release-marker" || requireExactForCommand;
-    if (!matchesExpectedHeadSha(parsed.shaToken, params.expectedHeadSha, exactRequired)) continue;
-    const actor = comment.authorLogin || String(comment.authorId ?? "owner");
-    return Object.freeze({
-      valid: true,
-      source: parsed.source,
-      actorLogin: actor,
-      matchedSha: params.expectedHeadSha,
-      reason: `merge-risk hold released by owner (${actor}) for ${params.expectedHeadSha.slice(0, 7)} via ${parsed.source}`,
+    const verified = verifySingleReleaseComment({
+      comment,
+      expectedHeadSha: params.expectedHeadSha,
+      trustedIds: params.trustedIds,
+      trustedLogins: params.trustedLogins,
+      holdCreatedAt: params.holdCreatedAt,
+      commandPrefix,
+      requireExactForCommand,
     });
+    if (verified) return verified;
   }
   return null;
 }

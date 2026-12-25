@@ -4,6 +4,7 @@ const investigationFailure = () => import("../../scripts/automation-investigatio
 const investigation = () => import("../../scripts/automation-investigation-ops.mjs");
 const mutation = () => import("../../scripts/automation-mutation-ops.mjs");
 const prReview = () => import("../../scripts/automation-pr-review-ops.mjs");
+const prReviewOwnerRelease = () => import("../../scripts/collect-owner-release.mjs");
 const prReviewState = () => import("../../scripts/automation-pr-review-state.mjs");
 const precheck = () => import("../../scripts/automation-precheck-fetch.mjs");
 const redMain = () => import("../../scripts/automation-red-main-ops.mjs");
@@ -39,6 +40,8 @@ export const OPERATIONS = Object.freeze({
   "mutation:publish-report": async (runtime) => (await mutation()).publishMutationReport(runtime),
   "partitioned-stage:select-pending": async (runtime) =>
     (await partitionedLeg()).selectPendingPartitions(runtime),
+  "pr-review:collect-owner-release": async (runtime) =>
+    (await prReviewOwnerRelease()).collectOwnerReleaseEvidence(runtime),
   "pr-review:fetch-metadata": async (runtime) =>
     (await prReview()).fetchPrMetadataAndThreads(runtime),
   "pr-review:publish-verdict": async (runtime) => (await prReview()).publishPrVerdict(runtime),

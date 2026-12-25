@@ -1,0 +1,94 @@
+import fs from "node:fs";
+import process from "node:process";
+
+import { isTrustedAutomationBotComment, listIssueComments } from "#automation-core/code-hosting";
+
+const STICKY_REVIEW_HEADER = "<!-- automation-review-pull-request -->";
+
+function extractTrustedHoldCommentTimestamp(comment, normalizedSha) {
+  if (!isTrustedAutomationBotComment(comment)) return null;
+  const body = String(comment?.body ?? "");
+  if (
+    !body.includes(STICKY_REVIEW_HEADER) ||
+    !body.includes(`sha=${normalizedSha}`) ||
+    !body.includes("outcome=hold")
+  ) {
+    return null;
+  }
+  const iso = typeof comment.created_at === "string" ? comment.created_at : "";
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? { iso, ms } : null;
+}
+
+function findLatestHoldTimestampForSha(comments, headSha) {
+  const normalizedSha = String(headSha || "")
+    .trim()
+    .toLowerCase();
+  if (!normalizedSha) return undefined;
+  let latestMs = -1;
+  let latestIso;
+  for (const comment of comments) {
+    const parsed = extractTrustedHoldCommentTimestamp(comment, normalizedSha);
+    if (parsed && parsed.ms >= latestMs) {
+      latestMs = parsed.ms;
+      latestIso = parsed.iso;
+    }
+  }
+  return latestIso;
+}
+
+async function listPullRequestReviews(github, repo, pullNumber) {
+  if (typeof github.paginate === "function") {
+    const paged = await github.paginate(github.rest.pulls.listReviews, {
+      ...repo,
+      pull_number: pullNumber,
+      per_page: 100,
+    });
+    return Array.isArray(paged) ? paged : [];
+  }
+  const res = await github.rest.pulls.listReviews({
+    ...repo,
+    pull_number: pullNumber,
+    per_page: 100,
+  });
+  return Array.isArray(res?.data) ? res.data : [];
+}
+
+export async function collectOwnerReleaseEvidence({ github, context, env = process.env }) {
+  const outFile = String(env.OWNER_RELEASE_OUT || "").trim();
+  const pullNumber = Number(env.PR_NUMBER || "0");
+  const headSha = String(env.HEAD_SHA || "").trim();
+  if (!outFile || !Number.isInteger(pullNumber) || pullNumber <= 0) {
+    return { collected: false };
+  }
+  const repo = context.repo;
+  const [rawReviews, rawComments] = await Promise.all([
+    listPullRequestReviews(github, repo, pullNumber),
+    listIssueComments({ github, repo, issueNumber: pullNumber }),
+  ]);
+
+  const reviews = rawReviews.map((review) => ({
+    authorLogin: typeof review?.user?.login === "string" ? review.user.login : undefined,
+    authorId: typeof review?.user?.id === "number" ? review.user.id : undefined,
+    state: String(review?.state ?? ""),
+    commitId: typeof review?.commit_id === "string" ? review.commit_id : undefined,
+    submittedAt: typeof review?.submitted_at === "string" ? review.submitted_at : undefined,
+  }));
+
+  const comments = rawComments.map((comment) => ({
+    authorLogin: typeof comment?.user?.login === "string" ? comment.user.login : undefined,
+    authorId: typeof comment?.user?.id === "number" ? comment.user.id : undefined,
+    body: String(comment?.body ?? ""),
+    createdAt: typeof comment?.created_at === "string" ? comment.created_at : undefined,
+    updatedAt: typeof comment?.updated_at === "string" ? comment.updated_at : undefined,
+  }));
+
+  const holdCreatedAt = findLatestHoldTimestampForSha(rawComments, headSha);
+  const evidence = {
+    reviews,
+    comments,
+    ...(holdCreatedAt === undefined ? {} : { holdCreatedAt }),
+  };
+  fs.writeFileSync(outFile, JSON.stringify(evidence), "utf8");
+  return { collected: true, reviewCount: reviews.length, commentCount: comments.length };
+}

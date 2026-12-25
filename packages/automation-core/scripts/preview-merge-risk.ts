@@ -6,6 +6,7 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 import { evaluateMergeRiskPolicy } from "../src/capabilities/merge-risk-policy/policy-matrix.ts";
+import type { DiffHunkSample } from "../src/capabilities/merge-risk-policy/types.ts";
 import {
   formatMergeRiskPreviewText,
   PREVIEW_EXIT_ERROR,
@@ -19,6 +20,75 @@ import {
 
 const MAX_GIT_DIFF_BUFFER_BYTES = 16 * 1024 * 1024;
 
+function validateBaseRef(baseRef: string): string {
+  const trimmed = baseRef.trim();
+  if (trimmed === "" || trimmed.startsWith("-")) {
+    throw new Error(
+      `Invalid --base ref "${baseRef}": must be non-empty and must not start with "-"`,
+    );
+  }
+  return trimmed;
+}
+
+function recordDiffContentLine(
+  entry: { addedLines: string[]; removedLines: string[] } | undefined,
+  line: string,
+): void {
+  if (!entry || line.startsWith("+++ ") || line.startsWith("--- ") || line.startsWith("@@ ")) {
+    return;
+  }
+  if (line.startsWith("+")) {
+    entry.addedLines.push(line.slice(1));
+  } else if (line.startsWith("-")) {
+    entry.removedLines.push(line.slice(1));
+  }
+}
+
+function parseUnifiedDiffHunks(diffText: string): readonly DiffHunkSample[] {
+  const byFile = new Map<string, { addedLines: string[]; removedLines: string[] }>();
+  let currentEntry: { addedLines: string[]; removedLines: string[] } | undefined;
+  for (const line of diffText.split(/\r?\n/u)) {
+    if (line.startsWith("+++ b/")) {
+      const filename = line.slice(6);
+      currentEntry = byFile.get(filename) ?? { addedLines: [], removedLines: [] };
+      byFile.set(filename, currentEntry);
+      continue;
+    }
+    recordDiffContentLine(currentEntry, line);
+  }
+  return Object.freeze(
+    [...byFile.entries()].map(([filename, data]) =>
+      Object.freeze({
+        filename,
+        addedLines: Object.freeze(data.addedLines),
+        removedLines: Object.freeze(data.removedLines),
+      }),
+    ),
+  );
+}
+
+function readGitPatchHunks(params: {
+  readonly repoDir: string;
+  readonly baseRef?: string | undefined;
+  readonly staged: boolean;
+}): readonly DiffHunkSample[] {
+  const args = params.staged
+    ? ["diff", "--cached", "--no-ext-diff", "-U0"]
+    : [
+        "diff",
+        "--no-ext-diff",
+        "-U0",
+        "--end-of-options",
+        `${validateBaseRef(params.baseRef ?? "origin/main")}...HEAD`,
+      ];
+  const patch = execFileSync("git", args, {
+    cwd: params.repoDir,
+    encoding: "utf8",
+    maxBuffer: MAX_GIT_DIFF_BUFFER_BYTES,
+  });
+  return parseUnifiedDiffHunks(patch);
+}
+
 function createDefaultAdapters(): PreviewMergeRiskAdapters {
   return {
     readGitDiffZ({ repoDir, baseRef, staged }) {
@@ -31,7 +101,8 @@ function createDefaultAdapters(): PreviewMergeRiskAdapters {
             "--raw",
             "--numstat",
             "-z",
-            `${baseRef ?? "origin/main"}...HEAD`,
+            "--end-of-options",
+            `${validateBaseRef(baseRef ?? "origin/main")}...HEAD`,
           ];
       return execFileSync("git", args, {
         cwd: repoDir,
@@ -58,14 +129,36 @@ export function main(
       return PREVIEW_EXIT_OK;
     }
     const result = runPreviewMergeRisk(options, createDefaultAdapters());
+    const hunks =
+      result.mode === "files"
+        ? undefined
+        : readGitPatchHunks({
+            repoDir: options.repoDir,
+            baseRef: result.baseRef,
+            staged: result.mode === "staged",
+          });
     const policyDecision = evaluateMergeRiskPolicy({
       actor: { isSameRepo: true, authorAssociation: "OWNER" },
       files: result.changedFiles,
+      ...(hunks === undefined ? {} : { hunks }),
       deterministicAssessment: result.assessment,
     });
-    const policySummary = `policy: tier=${policyDecision.tier} actor=${policyDecision.actorTrust.level} direction=${policyDecision.changeDirection.direction} blastRadius=${policyDecision.blastRadius.radius}`;
+    const directionNote =
+      result.mode === "files"
+        ? `${policyDecision.changeDirection.direction} (files-only; partial)`
+        : policyDecision.changeDirection.direction;
+    const policySummary = `policy: tier=${policyDecision.tier} actor=${policyDecision.actorTrust.level}(assumed) direction=${directionNote} blastRadius=${policyDecision.blastRadius.radius}`;
     const output = options.json
-      ? JSON.stringify({ ...result, policyDecision }, null, 2)
+      ? JSON.stringify(
+          {
+            ...result,
+            policyDecision,
+            policyPartial: result.mode === "files",
+            assumedActor: "trusted-owner",
+          },
+          null,
+          2,
+        )
       : formatMergeRiskPreviewText(result, policySummary);
     process.stdout.write(`${output}\n`);
     return options.failOnHold && result.willHold ? PREVIEW_EXIT_HOLD : PREVIEW_EXIT_OK;

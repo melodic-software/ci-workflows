@@ -229,6 +229,8 @@ export function reducePrPipelineVerdicts({
   codeCarriedForward,
   securityCarriedForward,
   semanticClassifierOutcome,
+  semanticClearConfidenceThreshold,
+  changedPaths,
   mergeRiskEscalated = false,
   mergeRiskEscalationReasons = [],
   ownerRelease,
@@ -328,6 +330,8 @@ export function reducePrPipelineVerdicts({
     mergeRiskEscalationReasons,
     holdReasons,
     semanticClassifierOutcome,
+    semanticClearConfidenceThreshold,
+    changedPaths,
     advisoryReasons,
     ownerRelease,
   });
