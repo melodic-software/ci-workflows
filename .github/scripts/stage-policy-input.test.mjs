@@ -11,6 +11,17 @@ import { stagePolicyInputFile } from "./stage-policy-input.mjs";
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const RUN_CORE_CLI = path.join(REPO_ROOT, ".github/actions/run-automation-core/cli.ts");
 const HEAD_SHA = "deadbeef1234567890abcdef1234567890abcdef";
+const VERIFIED_OWNER_COMMITS = [
+  {
+    authorId: 101,
+    authorLogin: "org-owner",
+    authorType: "User",
+    committerId: 101,
+    committerLogin: "org-owner",
+    committerType: "User",
+    verified: true,
+  },
+];
 
 function createStandardsDir(tmpDir, trustedHumanId) {
   const standardsDir = path.join(tmpDir, "standards");
@@ -93,6 +104,7 @@ test("stagePolicyInputFile + reduce-pr-verdicts allows trusted-owner automation.
         authorAssociation: "OWNER",
         isSameRepo: true,
         commitsTruncated: false,
+        commits: VERIFIED_OWNER_COMMITS,
       }),
       "utf8",
     );
@@ -253,6 +265,7 @@ test("stagePolicyInputFile + reduce-pr-verdicts fails closed when a workflow hun
         authorLogin: "org-owner",
         authorId: 101,
         isSameRepo: true,
+        commits: VERIFIED_OWNER_COMMITS,
       }),
       "utf8",
     );
@@ -273,11 +286,32 @@ test("stagePolicyInputFile + reduce-pr-verdicts fails closed when a workflow hun
         "diff --git a/README.md b/README.md",
         "--- a/README.md",
         "+++ b/README.md",
-        "@@ -1 +1 @@",
+        "@@ -0,0 +1 @@",
         "+hello",
       ].join("\n"),
       "utf8",
     );
+
+    const readmeOnlyRiskFile = path.join(tmpDir, "readme-only-risk.json");
+    fs.writeFileSync(
+      readmeOnlyRiskFile,
+      JSON.stringify({
+        files: [{ filename: "README.md", status: "M", additions: 1, deletions: 0 }],
+        filesTruncated: false,
+      }),
+      "utf8",
+    );
+    stagePolicyInputFile({
+      CONTEXT_DIR: contextDir,
+      META_FILE: metaFile,
+      RISK_FILE: readmeOnlyRiskFile,
+      PATCH_FILE: patchFile,
+    });
+    const stagedControl = JSON.parse(
+      fs.readFileSync(path.join(contextDir, "policy-input.json"), "utf8"),
+    );
+    assert.equal(Array.isArray(stagedControl.hunks), true);
+    assert.equal(stagedControl.hunks.length, 1);
 
     stagePolicyInputFile({
       CONTEXT_DIR: contextDir,
@@ -370,6 +404,7 @@ test("stagePolicyInputFile preserves hunks when non-policy lockfile is omitted f
         authorId: 101,
         authorAssociation: "OWNER",
         isSameRepo: true,
+        commits: VERIFIED_OWNER_COMMITS,
       }),
       "utf8",
     );
@@ -562,7 +597,7 @@ test("stagePolicyInputFile preserves hunks when non-policy lockfile is omitted f
         "diff --git a/src/app.ts b/src/app.ts",
         "--- a/src/app.ts",
         "+++ b/src/app.ts",
-        "@@ -1 +1 @@",
+        "@@ -0,0 +1 @@",
         "+export const x = 1;",
       ].join("\n"),
       "utf8",
@@ -658,7 +693,7 @@ test("stagePolicyInputFile preserves hunks when non-policy lockfile is omitted f
         "diff --git a/src/app.ts b/src/app.ts",
         "--- a/src/app.ts",
         "+++ b/src/app.ts",
-        "@@ -1 +1 @@",
+        "@@ -0,0 +1 @@",
         "+export const x = 1;",
       ].join("\n"),
       "utf8",

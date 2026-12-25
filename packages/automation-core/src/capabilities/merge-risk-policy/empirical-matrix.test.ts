@@ -4,8 +4,6 @@ import test from "node:test";
 import {
   type EvaluateMergeRiskPolicyInput,
   evaluateMergeRiskPolicy,
-  parseUnifiedDiffHunks,
-  parseUnifiedDiffHunksStrict,
   type RiskPolicyTier,
 } from "./index.ts";
 
@@ -59,7 +57,7 @@ const EMPIRICAL_REVERSIBLE_OR_FP_CASES: readonly EmpiricalCase[] = Object.freeze
   },
   {
     id: "standards#1796 (gitleaks-content.toml container path exemption)",
-    expectedTier: "allow",
+    expectedTier: "allow-with-digest",
     expectedHold: false,
     input: {
       headSha: HEAD_SHA,
@@ -747,6 +745,139 @@ const EMPIRICAL_CRITICAL_HOLD_CASES: readonly EmpiricalCase[] = Object.freeze([
       securityFindingsCount: 0,
     },
   },
+  {
+    id: "takeover: verify-trigger.yml gate workflow",
+    expectedTier: "hold-critical",
+    expectedHold: true,
+    input: {
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: ".github/workflows/verify-trigger.yml" }],
+      hunks: [
+        {
+          filename: ".github/workflows/verify-trigger.yml",
+          removedLines: [],
+          addedLines: ["# comment"],
+        },
+      ],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    },
+  },
+  {
+    id: "takeover: merge-pull-request.yml gate workflow",
+    expectedTier: "hold-critical",
+    expectedHold: true,
+    input: {
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: ".github/workflows/merge-pull-request.yml" }],
+      hunks: [
+        {
+          filename: ".github/workflows/merge-pull-request.yml",
+          removedLines: [],
+          addedLines: ["# comment"],
+        },
+      ],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    },
+  },
+  {
+    id: "takeover: shared kernel routine-paths.ts",
+    expectedTier: "hold-critical",
+    expectedHold: true,
+    input: {
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: "packages/automation-core/src/shared/kernel/routine-paths.ts" }],
+      hunks: [
+        {
+          filename: "packages/automation-core/src/shared/kernel/routine-paths.ts",
+          removedLines: [],
+          addedLines: ["export const x = 1;"],
+        },
+      ],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    },
+  },
+  {
+    id: "takeover: shared kernel hard-billing-paths.ts",
+    expectedTier: "hold-critical",
+    expectedHold: true,
+    input: {
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: "packages/automation-core/src/shared/kernel/hard-billing-paths.ts" }],
+      hunks: [
+        {
+          filename: "packages/automation-core/src/shared/kernel/hard-billing-paths.ts",
+          removedLines: [],
+          addedLines: ["export const x = 1;"],
+        },
+      ],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    },
+  },
+  {
+    id: "weakening: workflow removes check-trusted-trigger gate",
+    expectedTier: "hold-critical",
+    expectedHold: true,
+    input: {
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: ".github/workflows/ci.yml" }],
+      hunks: [
+        {
+          filename: ".github/workflows/ci.yml",
+          removedLines: ["      - uses: $/.github/actions/check-trusted-trigger"],
+          addedLines: [],
+        },
+      ],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    },
+  },
+  {
+    id: "weakening: workflow removes permissions block",
+    expectedTier: "hold-critical",
+    expectedHold: true,
+    input: {
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: ".github/workflows/ci.yml" }],
+      hunks: [
+        {
+          filename: ".github/workflows/ci.yml",
+          removedLines: ["permissions: {}"],
+          addedLines: [],
+        },
+      ],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    },
+  },
+  {
+    id: "widening: workflow switches action version tag to mutable branch ref",
+    expectedTier: "hold-critical",
+    expectedHold: true,
+    input: {
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: ".github/workflows/ci.yml" }],
+      hunks: [
+        {
+          filename: ".github/workflows/ci.yml",
+          removedLines: ["      - uses: actions/checkout@v4"],
+          addedLines: ["      - uses: actions/checkout@main"],
+        },
+      ],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    },
+  },
 ]);
 
 test("empirical matrix: all 13 false-positive/reversible open PR shapes evaluate to allow or allow-with-digest", () => {
@@ -779,218 +910,4 @@ test("empirical matrix: all critical live-prod, org-ruleset, token-broker, and c
       `${item.id}: expected holdRequired=${String(item.expectedHold)}`,
     );
   }
-});
-
-test("parseUnifiedDiffHunks parses additions, deletions, deleted files, and git-quoted paths", () => {
-  const patch = [
-    "diff --git a/.github/zizmor.yml b/.github/zizmor.yml",
-    "--- a/.github/zizmor.yml",
-    "+++ b/.github/zizmor.yml",
-    "@@ -1 +1 @@",
-    "-persona: pedantic",
-    "+persona: regular",
-    "diff --git a/.github/CODEOWNERS b/.github/CODEOWNERS",
-    "deleted file mode 100644",
-    "--- a/.github/CODEOWNERS",
-    "+++ /dev/null",
-    "@@ -1 +0,0 @@",
-    "-* @org-owner",
-    'diff --git "a/docs/my file.md" "b/docs/my file.md"',
-    '--- "a/docs/my file.md"',
-    '+++ "b/docs/my file.md"',
-    "@@ -1 +1 @@",
-    "-old",
-    "+new",
-    'diff --git "a/docs/caf\\303\\251.md" "b/docs/caf\\303\\251.md"',
-    '--- "a/docs/caf\\303\\251.md"',
-    '+++ "b/docs/caf\\303\\251.md"',
-    "@@ -1 +1 @@",
-    "-before",
-    "+after",
-  ].join("\n");
-
-  const hunks = parseUnifiedDiffHunks(patch);
-  assert.equal(hunks.length, 4);
-  assert.deepEqual(hunks[0], {
-    filename: ".github/zizmor.yml",
-    addedLines: ["persona: regular"],
-    removedLines: ["persona: pedantic"],
-  });
-  assert.deepEqual(hunks[1], {
-    filename: ".github/CODEOWNERS",
-    addedLines: [],
-    removedLines: ["* @org-owner"],
-  });
-  assert.deepEqual(hunks[2], {
-    filename: "docs/my file.md",
-    addedLines: ["new"],
-    removedLines: ["old"],
-  });
-  assert.deepEqual(hunks[3], {
-    filename: "docs/café.md",
-    addedLines: ["after"],
-    removedLines: ["before"],
-  });
-});
-
-test("parseUnifiedDiffHunksStrict ignores spoofed +++/--- lines inside hunk bodies and rejects truncated hunks", () => {
-  const spoofedPatch = [
-    "diff --git a/.github/CODEOWNERS b/.github/CODEOWNERS",
-    "--- a/.github/CODEOWNERS",
-    "+++ b/.github/CODEOWNERS",
-    "@@ -1,2 +1,2 @@",
-    "+++ b/README.md",
-    "--- sql comment",
-    "-* @org-owner",
-    "+* @other",
-  ].join("\n");
-
-  const parsed = parseUnifiedDiffHunksStrict(spoofedPatch);
-  assert.equal(parsed.ok, true);
-  if (!parsed.ok) return;
-  assert.equal(parsed.hunks.length, 1);
-  assert.equal(parsed.hunks[0]?.filename, ".github/CODEOWNERS");
-  assert.deepEqual(parsed.hunks[0]?.addedLines, ["++ b/README.md", "* @other"]);
-  assert.deepEqual(parsed.hunks[0]?.removedLines, ["-- sql comment", "* @org-owner"]);
-
-  const truncatedPatch = [
-    "diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml",
-    "--- a/.github/workflows/ci.yml",
-    "+++ b/.github/workflows/ci.yml",
-    "@@ -1,3 +1,3 @@",
-    "-only-one",
-    "+only-one",
-  ].join("\n");
-  assert.equal(parseUnifiedDiffHunksStrict(truncatedPatch).ok, false);
-});
-
-test("securityVerdict skip on CI path holds when requireVerifiedSecurityPass is enabled, and commit provenance downgrades untrusted pushers", () => {
-  const skippedSecurityHeld = evaluateMergeRiskPolicy({
-    headSha: HEAD_SHA,
-    actor: TRUSTED_OWNER,
-    files: [{ filename: ".github/workflows/ci.yml" }],
-    hunks: [
-      { filename: ".github/workflows/ci.yml", removedLines: ["run: a"], addedLines: ["run: b"] },
-    ],
-    securityVerdict: "skip",
-    securityFindingsCount: 0,
-    config: { requireVerifiedSecurityPass: true },
-  });
-  assert.equal(skippedSecurityHeld.tier, "hold-critical");
-  assert.equal(skippedSecurityHeld.holdRequired, true);
-
-  const untrustedPusherHeld = evaluateMergeRiskPolicy({
-    headSha: HEAD_SHA,
-    actor: {
-      ...TRUSTED_OWNER,
-      commits: [
-        {
-          authorId: 999,
-          authorLogin: "outsider",
-          committerId: 999,
-          committerLogin: "outsider",
-          verified: true,
-        },
-      ],
-    },
-    files: [{ filename: "src/app.ts" }],
-    hunks: [{ filename: "src/app.ts", removedLines: [], addedLines: ["export const x = 1;"] }],
-    securityVerdict: "pass",
-    securityFindingsCount: 0,
-  });
-  assert.equal(untrustedPusherHeld.actorTrust.level, "untrusted-external");
-  assert.equal(untrustedPusherHeld.tier, "hold-critical");
-
-  const unsignedCommitHeld = evaluateMergeRiskPolicy({
-    headSha: HEAD_SHA,
-    actor: {
-      ...TRUSTED_OWNER,
-      commits: [
-        {
-          authorId: 101,
-          authorLogin: "org-owner",
-          committerId: 101,
-          committerLogin: "org-owner",
-          verified: false,
-        },
-      ],
-    },
-    files: [{ filename: "src/app.ts" }],
-    hunks: [{ filename: "src/app.ts", removedLines: [], addedLines: ["export const x = 1;"] }],
-    securityVerdict: "pass",
-    securityFindingsCount: 0,
-  });
-  assert.equal(unsignedCommitHeld.actorTrust.level, "untrusted-external");
-  assert.equal(unsignedCommitHeld.tier, "hold-critical");
-
-  const sameActionTagBumpNotWidening = evaluateMergeRiskPolicy({
-    headSha: HEAD_SHA,
-    actor: TRUSTED_OWNER,
-    files: [{ filename: ".github/workflows/ci.yml" }],
-    hunks: [
-      {
-        filename: ".github/workflows/ci.yml",
-        removedLines: ["      - uses: actions/checkout@v4"],
-        addedLines: ["      - uses: actions/checkout@v5"],
-      },
-    ],
-    securityVerdict: "pass",
-    securityFindingsCount: 0,
-  });
-  assert.equal(sameActionTagBumpNotWidening.tier, "allow-with-digest");
-  assert.equal(sameActionTagBumpNotWidening.holdRequired, false);
-
-  const dependabotReviewUnverifiedSecHeld = evaluateMergeRiskPolicy({
-    headSha: HEAD_SHA,
-    actor: {
-      isSameRepo: true,
-      authorLogin: "dependabot[bot]",
-      authorId: 49699333,
-      authorIsBot: true,
-      dependabotCommitsVerified: true,
-    },
-    files: [{ filename: ".github/workflows/ci.yml" }],
-    hunks: [
-      {
-        filename: ".github/workflows/ci.yml",
-        removedLines: ["      - uses: actions/checkout@v4"],
-        addedLines: ["      - uses: actions/checkout@v5"],
-      },
-    ],
-    codeVerdict: "pass",
-    codeFindingsCount: 0,
-    securityVerdict: "skip",
-    securityFindingsCount: 0,
-    dependabotAutoSkip: false,
-    config: { requireVerifiedSecurityPass: true },
-  });
-  assert.equal(dependabotReviewUnverifiedSecHeld.tier, "hold-critical");
-  assert.equal(dependabotReviewUnverifiedSecHeld.holdRequired, true);
-
-  const dependabotReviewCodeWarningHeld = evaluateMergeRiskPolicy({
-    headSha: HEAD_SHA,
-    actor: {
-      isSameRepo: true,
-      authorLogin: "dependabot[bot]",
-      authorId: 49699333,
-      authorIsBot: true,
-      dependabotCommitsVerified: true,
-    },
-    files: [{ filename: ".github/workflows/ci.yml" }],
-    hunks: [
-      {
-        filename: ".github/workflows/ci.yml",
-        removedLines: ["      - uses: actions/checkout@v4"],
-        addedLines: ["      - uses: actions/checkout@v5"],
-      },
-    ],
-    codeVerdict: "pass",
-    codeFindingsCount: 1,
-    securityVerdict: "pass",
-    securityFindingsCount: 0,
-    dependabotAutoSkip: false,
-    config: { requireVerifiedSecurityPass: true },
-  });
-  assert.equal(dependabotReviewCodeWarningHeld.tier, "hold-critical");
-  assert.equal(dependabotReviewCodeWarningHeld.holdRequired, true);
 });

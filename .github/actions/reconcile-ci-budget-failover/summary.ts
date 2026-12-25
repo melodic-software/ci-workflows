@@ -1,5 +1,6 @@
 import {
   type FailoverDecision,
+  type PolicyProvenance,
   PROTECTED_HOSTED_ROLE_VARIABLES,
   type RepositoryOverrideDecision,
   type RequeuePlan,
@@ -11,6 +12,7 @@ export interface SummaryContext {
   readonly dryRun: boolean;
   readonly appliedPatchCount: number;
   readonly dispatchedRequeueCount: number;
+  readonly policyProvenance?: PolicyProvenance | undefined;
   readonly repositoryOverrideDecisions?: readonly RepositoryOverrideDecision[] | undefined;
   readonly orgApplyError?: string | undefined;
   readonly targetScope?: string | undefined;
@@ -107,6 +109,13 @@ export function renderFailoverStepSummary(context: SummaryContext): string {
     lines.push(`- **Target Scope**: \`${context.targetScope}\``);
   }
 
+  if (context.policyProvenance !== undefined) {
+    const safePolicyPath = sanitizeMarkdownCell(context.policyProvenance.policyPath);
+    lines.push(
+      `- **Policy**: \`${context.policyProvenance.source}\` (\`${safePolicyPath}\`, \`sha256:${context.policyProvenance.sha256}\`)`,
+    );
+  }
+
   lines.push(
     `- **Transition**: \`${decision.previousTierId}\` -> \`${decision.nextTierId}\` (${decision.nextTierDisplayName})`,
     `- **Reason**: \`${decision.reason}\``,
@@ -156,6 +165,9 @@ export function serializeGitHubOutputs(context: SummaryContext): string {
     requeuePlan,
     appliedPatchCount: context.appliedPatchCount,
     dispatchedRequeueCount: context.dispatchedRequeueCount,
+    ...(context.policyProvenance === undefined
+      ? {}
+      : { policyProvenance: context.policyProvenance }),
     ...(context.targetScope === undefined ? {} : { targetScope: context.targetScope }),
     ...(context.repositoryOverrideDecisions !== undefined &&
     context.repositoryOverrideDecisions.length > 0
@@ -172,6 +184,8 @@ export function serializeGitHubOutputs(context: SummaryContext): string {
     formatOutputLine("changed", String(decision.changed)),
     formatOutputLine("dry-run", String(dryRun)),
     formatOutputLine("reason", decision.reason),
+    formatOutputLine("policy-source", context.policyProvenance?.source ?? ""),
+    formatOutputLine("policy-sha256", context.policyProvenance?.sha256 ?? ""),
     formatOutputLine("private-spend-usd", String(decision.metrics.privateSpendUsd ?? "")),
     formatOutputLine("utilization-percent", String(decision.metrics.utilizationPercent ?? "")),
     formatOutputLine("projected-30d-usd", String(decision.metrics.projected30DaySpendUsd ?? "")),

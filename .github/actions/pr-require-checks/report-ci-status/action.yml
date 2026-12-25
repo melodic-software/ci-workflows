@@ -35,8 +35,10 @@ inputs:
       `needs-status`, `scope-outputs`, `scope-job`, `scope-map`,
       `event-sanctioned-skips`, `event-name`, `earlier-pass-job`).
       `earlier-pass-job` names the job that runs `detect-earlier-pass`: when a
-      merge queue run has its `run-url` output, skipped jobs pass. That job's
-      own result never counts.
+      merge queue run has its `run-url` output, skipped jobs pass. When it
+      differs from `scope-job`, that job's own result never counts; when it
+      matches `scope-job` (single combined preflight job), the job stays in
+      `needs-status` so change-detection outputs and failures still apply.
     default: '{}'
 
 outputs:

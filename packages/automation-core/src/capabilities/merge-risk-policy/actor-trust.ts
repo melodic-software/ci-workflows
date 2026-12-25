@@ -66,6 +66,7 @@ function isVerifiedTrustedOwner(input: ActorTrustInput, normalizedLogin: string)
 
 function isTrustedCommitLogin(
   login: string,
+  accountType: string | undefined,
   prAuthorLogin: string,
   trustedOwnerLogins: ReadonlySet<string>,
   orgBotBases: ReadonlySet<string>,
@@ -74,6 +75,8 @@ function isTrustedCommitLogin(
   if (trustedOwnerLogins.has(login) || (prAuthorLogin !== "" && login === prAuthorLogin)) {
     return true;
   }
+  if (!/\[bot\]$/iu.test(login)) return false;
+  if (accountType !== undefined && accountType !== "" && accountType !== "Bot") return false;
   const base = normalizeBotBaseLogin(login);
   return base !== "" && orgBotBases.has(base);
 }
@@ -81,6 +84,7 @@ function isTrustedCommitLogin(
 function isTrustedCommitIdentity(params: {
   readonly id?: number | null | undefined;
   readonly login?: string | undefined;
+  readonly accountType?: string | undefined;
   readonly allowWebFlow: boolean;
   readonly prAuthorId?: number | undefined;
   readonly prAuthorLogin: string;
@@ -98,6 +102,7 @@ function isTrustedCommitIdentity(params: {
   if (trustedById) return true;
   return isTrustedCommitLogin(
     login,
+    params.accountType,
     params.prAuthorLogin,
     params.trustedOwnerLogins,
     params.orgBotBases,
@@ -155,6 +160,7 @@ function checkSingleCommitProvenance(params: {
   const authorOk = isTrustedCommitIdentity({
     id: params.commit.authorId,
     login: params.commit.authorLogin,
+    accountType: params.commit.authorType,
     allowWebFlow: false,
     prAuthorId: params.prAuthorId,
     prAuthorLogin: params.prAuthorLogin,
@@ -168,6 +174,7 @@ function checkSingleCommitProvenance(params: {
   const committerOk = isTrustedCommitIdentity({
     id: params.commit.committerId,
     login: params.commit.committerLogin,
+    accountType: params.commit.committerType,
     allowWebFlow: true,
     prAuthorId: params.prAuthorId,
     prAuthorLogin: params.prAuthorLogin,

@@ -12,11 +12,18 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const githubDirectory = path.join(__dirname, "..");
 const readYaml = (file) => parseWorkflow(fs.readFileSync(path.join(githubDirectory, file), "utf8"));
-const { jobs } = readYaml("workflows/run-checks.yml");
-
-const parallelChecks = Object.values(jobs).flatMap(({ steps }) =>
-  steps.flatMap(({ parallel = [] }) => parallel),
-);
+const parallelChecks = [
+  ...new Map(
+    [
+      "workflows/run-checks.yml",
+      "workflows/_run-repo-code-checks.yml",
+      "workflows/_run-checks-single.yml",
+    ]
+      .flatMap((file) => Object.values(readYaml(file).jobs))
+      .flatMap(({ steps = [] }) => steps.flatMap(({ parallel = [] }) => parallel))
+      .map((step) => [step.id, step]),
+  ).values(),
+];
 
 function judgedOutput(action, outcomeOfSteps, outputsOfSteps) {
   const { outputs, runs } = readYaml(`actions/${action}/action.yml`);
@@ -72,7 +79,10 @@ function scan(script, cwd) {
       EXTENSIONS: ".",
     },
   });
-  return { hasFailed: status !== 0, output: fs.readFileSync(outputFile, "utf8") };
+  return {
+    hasFailed: status !== 0,
+    output: fs.readFileSync(outputFile, "utf8"),
+  };
 }
 
 const REPOSITORY_WITH_FINDINGS = {
@@ -97,8 +107,14 @@ for (const script of [
     git("-c", "core.autocrlf=false", "add", ".");
     fs.writeFileSync(path.join(repository, ".gitattributes"), "* text=auto\n");
     git("add", ".gitattributes");
-    assert.deepEqual(scan(script, repository), { hasFailed: true, output: "judged=true\n" });
+    assert.deepEqual(scan(script, repository), {
+      hasFailed: true,
+      output: "judged=true\n",
+    });
     git("rm", "--force", ...Object.keys(REPOSITORY_WITH_FINDINGS));
-    assert.deepEqual(scan(script, repository), { hasFailed: false, output: "judged=true\n" });
+    assert.deepEqual(scan(script, repository), {
+      hasFailed: false,
+      output: "judged=true\n",
+    });
   });
 }

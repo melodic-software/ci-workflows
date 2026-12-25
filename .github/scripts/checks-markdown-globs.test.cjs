@@ -17,12 +17,19 @@ function readRepo(relativePath) {
 }
 
 const checks = parseWorkflow(readRepo(".github/workflows/run-checks.yml"));
+const repoCodeChecksWorkflow = parseWorkflow(
+  readRepo(".github/workflows/_run-repo-code-checks.yml"),
+);
+const singleChecksWorkflow = parseWorkflow(readRepo(".github/workflows/_run-checks-single.yml"));
 const markdownAction = parseWorkflow(readRepo(".github/actions/markdownlint/action.yml"));
 const markdownRunner = readRepo(".github/actions/markdownlint/run.sh");
 const flatten = (steps) =>
   steps.flatMap((step) => (step.parallel ? flatten(step.parallel) : [step]));
 const stepById = (steps, id) => flatten(steps).find((step) => step.id === id);
-const markdownStep = stepById(checks.jobs["run-repo-code-checks"]?.steps ?? [], "markdown");
+const markdownStep = stepById(
+  repoCodeChecksWorkflow.jobs["run-repo-code-checks"]?.steps ?? [],
+  "markdown",
+);
 const optionsJsonInput = checks.on.workflow_call.inputs["options-json"];
 
 const BASE_GLOB = "**/*.md";
@@ -70,7 +77,7 @@ test("runner-role defaults to LIGHT with a BUILD opt-out and fits the small runn
   assert.equal(runnerRoleInput.type, "string");
   assert.equal(runnerRoleInput.default, DEFAULT_RUNNER_ROLE);
   assert.notEqual(runnerRoleInput.required, true);
-  for (const name of ["run-checks", "run-repo-code-checks"]) {
+  for (const name of ["run-checks", "run-repo-code-checks", "run-checks-single"]) {
     const targetJob = job(name);
     assert.equal(targetJob["runs-on"], RUNNER_ROLE_EXPRESSION, name);
     assert.ok(
@@ -121,12 +128,120 @@ const REPO_CODE_PARALLEL_CHECKS = [
 ];
 const REPO_CODE_CHECKS = [...REPO_CODE_PARALLEL_CHECKS, "static_analysis"];
 const job = (name) => {
+  if (name === "run-repo-code-checks") {
+    assert.ok(repoCodeChecksWorkflow.jobs[name], `_run-repo-code-checks.yml has no ${name} job`);
+    return repoCodeChecksWorkflow.jobs[name];
+  }
+  if (name === "run-checks-single") {
+    assert.ok(singleChecksWorkflow.jobs[name], `_run-checks-single.yml has no ${name} job`);
+    return singleChecksWorkflow.jobs[name];
+  }
   assert.ok(checks.jobs[name], `run-checks.yml has no ${name} job`);
   return checks.jobs[name];
 };
-const ids = (name) => flatten(job(name).steps).map((step) => step.id);
 
-test("checks that run repository code have their own job", () => {
+test("execution-mode routes auto/single/split cleanly while keeping cache-write jobs free of repo code", () => {
+  const modeInput = checks.on.workflow_call.inputs["execution-mode"];
+  assert.ok(modeInput, "run-checks.yml has no execution-mode input");
+  assert.equal(modeInput.type, "string");
+  assert.equal(modeInput.default, "auto");
+  assert.notEqual(modeInput.required, true);
+
+  const coreJob = checks.jobs["run-checks"];
+  const splitCaller = checks.jobs["run-repo-code-checks"];
+  const singleCaller = checks.jobs["run-checks-single"];
+  assert.equal(splitCaller.uses, "$/.github/workflows/_run-repo-code-checks.yml");
+  assert.equal(singleCaller.uses, "$/.github/workflows/_run-checks-single.yml");
+  for (const caller of [splitCaller, singleCaller]) {
+    assert.deepEqual(caller.permissions, {
+      contents: "read",
+      "pull-requests": "read",
+    });
+  }
+
+  for (const [executionMode, runnerRole, eventName, expectedSingle] of [
+    ["auto", "LIGHT", "pull_request", true],
+    ["auto", "LIGHT", "merge_group", true],
+    ["auto", "LIGHT", "schedule", false],
+    ["auto", "LIGHT", "push", false],
+    ["auto", "LIGHT", "workflow_dispatch", false],
+    ["auto", "BUILD", "pull_request", false],
+    ["auto", "HOSTED_LIGHT", "pull_request", false],
+    ["single", "BUILD", "pull_request", true],
+    ["single", "LIGHT", "schedule", true],
+    ["split", "LIGHT", "pull_request", false],
+    ["split", "BUILD", "pull_request", false],
+    ["invalid", "LIGHT", "pull_request", false],
+  ]) {
+    const ctx = {
+      inputs: { "execution-mode": executionMode, "runner-role": runnerRole },
+      github: { event_name: eventName },
+    };
+    const runsSingle = Boolean(evaluate(singleCaller.if, ctx));
+    const runsCore = Boolean(evaluate(coreJob.if, ctx));
+    const runsSplit = Boolean(evaluate(splitCaller.if, ctx));
+    assert.equal(
+      runsSingle,
+      expectedSingle,
+      `single mode for ${executionMode}/${runnerRole}/${eventName}`,
+    );
+    assert.equal(
+      runsCore,
+      !expectedSingle,
+      `core job for ${executionMode}/${runnerRole}/${eventName}`,
+    );
+    assert.equal(
+      runsSplit,
+      !expectedSingle,
+      `split repo-code job for ${executionMode}/${runnerRole}/${eventName}`,
+    );
+  }
+
+  const coreSteps = flatten(coreJob.steps);
+  for (const id of REPO_CODE_CHECKS) {
+    assert.equal(
+      coreSteps.some((step) => step.id === id),
+      false,
+      `cache-writing run-checks job must never run repository-code check ${id}`,
+    );
+  }
+
+  const singleJob = job("run-checks-single");
+  assert.equal(singleJob["cache-mode"], "read");
+  assert.equal(String(singleJob.env?.SAVE_CACHE), "false");
+  const enforceCoreIndex = singleJob.steps.findIndex(
+    (step) => step.name === "Enforce core checks outcome",
+  );
+  assert.ok(
+    enforceCoreIndex >= 0,
+    "run-checks-single must enforce core check outcomes before running repo code",
+  );
+  const beforeRepoCode = flatten(singleJob.steps.slice(0, enforceCoreIndex + 1));
+  const afterCoreEnforceSteps = singleJob.steps.slice(enforceCoreIndex + 1);
+  assert.deepEqual(
+    disallowedActions(afterCoreEnforceSteps),
+    [],
+    "steps after core enforcement in run-checks-single must obey the read-only repo-code allowlist",
+  );
+  const afterCoreEnforce = flatten(afterCoreEnforceSteps);
+  for (const id of REPO_CODE_CHECKS) {
+    assert.equal(
+      beforeRepoCode.some((step) => step.id === id),
+      false,
+      `${id} must not run before core outcomes are enforced in run-checks-single`,
+    );
+    assert.ok(
+      afterCoreEnforce.some((step) => step.id === id),
+      `${id} must run after core outcomes are enforced in run-checks-single`,
+    );
+  }
+  assert.equal(
+    singleJob.outputs.outcome,
+    `\${{ steps.core_outcome.outputs.outcome == 'success' && steps.outcome.outputs.outcome == 'success' && 'success' || 'failure' }}`,
+  );
+});
+
+test("checks that run repository code have their own split job", () => {
   const repoCodeJob = job("run-repo-code-checks");
   assert.deepEqual(
     repoCodeJob.steps.map((step) =>
@@ -153,12 +268,9 @@ test("checks that run repository code have their own job", () => {
     parallelStep.parallel.map((step) => step.id),
     REPO_CODE_PARALLEL_CHECKS,
   );
-  for (const id of REPO_CODE_CHECKS) {
-    assert.equal(ids("run-checks").includes(id), false, id);
-  }
   assert.equal(repoCodeJob["cache-mode"], "read");
   assert.equal(repoCodeJob.needs, undefined, "the job doesn't wait");
-  assert.equal(repoCodeJob.if, undefined, "the job always runs");
+  assert.equal(repoCodeJob.if, undefined, "the split helper job always runs when called");
   assert.deepEqual(repoCodeJob.permissions, {
     contents: "read",
     "pull-requests": "read",
@@ -167,8 +279,8 @@ test("checks that run repository code have their own job", () => {
   assert.equal(repoCodeJob["timeout-minutes"], job("run-checks")["timeout-minutes"]);
 });
 
-test("both check jobs add the shipped path filters to the caller's", () => {
-  for (const id of ["run-checks", "run-repo-code-checks"]) {
+test("all check jobs add the shipped path filters to the caller's", () => {
+  for (const id of ["run-checks", "run-repo-code-checks", "run-checks-single"]) {
     const detect = stepById(job(id).steps, "detect");
     assert.deepEqual(
       detect.with,
@@ -375,7 +487,7 @@ test("the repository-code job enforces read-only cache mode and restores shared 
 });
 
 test("each job publishes its own trace span and telemetry artifact", () => {
-  const published = ["run-checks", "run-repo-code-checks"].map((name) => {
+  const published = ["run-checks", "run-repo-code-checks", "run-checks-single"].map((name) => {
     const { steps } = job(name);
     const options = stepById(steps, "emit-telemetry").with["options-json"];
     const field = (key) => new RegExp(`"${key}":"([a-z-]+)"`, "u").exec(options)?.[1];
@@ -400,45 +512,91 @@ test("each job publishes its own trace span and telemetry artifact", () => {
       artifact: "automation-otel-checks-repo-code-",
       stem: "checks-repo-code-",
     },
+    {
+      stage: "checks",
+      task: "run-checks-single",
+      artifact: "automation-otel-checks-single-",
+      stem: "checks-single-",
+    },
   ]);
 });
 
+const CORE_CHECK_ORDER = [
+  [
+    "comment_lint",
+    "typos",
+    "gitleaks",
+    "editorconfig",
+    "shellcheck",
+    "actionlint",
+    "exec_bit",
+    "machine_specific_paths",
+    "eol_renormalize",
+    "comment_hygiene",
+    "check_jsonschema",
+    "estate_extras",
+  ],
+  ["max_file_lines", "policy_ratchets"],
+  "configuration_schemas",
+  "osv_scanner",
+  "managed_files_guard",
+  "zizmor_config",
+  "zizmor",
+  "actions_lock",
+  "runner_roles",
+  "workflow_policies",
+  "policy_literals",
+];
+
 test("run-checks compares with the base branch after the read-only checks, then runs the rest in order", () => {
-  const { steps } = job("run-checks");
-  assert.deepEqual(
-    steps
+  const orderedIds = (name) => {
+    const { steps } = job(name);
+    return steps
       .slice(steps.findIndex((step) => step.parallel))
       .filter(
         (step) => step.parallel || (step["continue-on-error"] && step.id !== "emit-telemetry"),
       )
-      .map((step) => step.id ?? step.parallel.map(({ id }) => id)),
-    [
-      [
-        "comment_lint",
-        "typos",
-        "gitleaks",
-        "editorconfig",
-        "shellcheck",
-        "actionlint",
-        "exec_bit",
-        "machine_specific_paths",
-        "eol_renormalize",
-        "comment_hygiene",
-        "check_jsonschema",
-        "estate_extras",
-      ],
-      ["max_file_lines", "policy_ratchets"],
-      "configuration_schemas",
-      "osv_scanner",
-      "managed_files_guard",
-      "zizmor_config",
-      "zizmor",
-      "actions_lock",
-      "runner_roles",
-      "workflow_policies",
-      "policy_literals",
-    ],
+      .map((step) => step.id ?? step.parallel.map(({ id }) => id));
+  };
+  assert.deepEqual(orderedIds("run-checks"), CORE_CHECK_ORDER);
+  assert.deepEqual(orderedIds("run-checks-single"), [
+    ...CORE_CHECK_ORDER,
+    REPO_CODE_PARALLEL_CHECKS,
+    "static_analysis",
+  ]);
+});
+
+test("run-checks-single keeps exact step parity with split run-checks and run-repo-code-checks", () => {
+  const indexCheckSteps = (name) =>
+    new Map(
+      flatten(job(name).steps)
+        .filter((step) => step["continue-on-error"] && step.id !== "emit-telemetry")
+        .map((step) => [step.id, step]),
+    );
+  const coreSplit = indexCheckSteps("run-checks");
+  const repoSplit = indexCheckSteps("run-repo-code-checks");
+  const single = indexCheckSteps("run-checks-single");
+  const expectedIds = [...coreSplit.keys(), ...repoSplit.keys()].sort((a, b) => a.localeCompare(b));
+  assert.deepEqual(
+    [...single.keys()].sort((a, b) => a.localeCompare(b)),
+    expectedIds,
   );
+
+  for (const [id, expectedStep] of coreSplit) {
+    assert.deepEqual(single.get(id), expectedStep, `core step parity: ${id}`);
+  }
+  for (const [id, expectedStep] of repoSplit) {
+    const expected =
+      id === "static_analysis" ? { ...expectedStep, if: `\${{ success() }}` } : expectedStep;
+    assert.deepEqual(single.get(id), expected, `repo-code step parity: ${id}`);
+  }
+  for (const stageId of ["stage-outcome", "outcome"]) {
+    assert.equal(
+      stepById(job("run-checks-single").steps, stageId).if,
+      `\${{ success() }}`,
+      `run-checks-single:${stageId} skips cleanly when core enforcement stops early`,
+    );
+  }
 });
 
 test("the shell files that shellGlobs adds are format-checked too", () => {
@@ -451,7 +609,7 @@ test("the shell files that shellGlobs adds are format-checked too", () => {
 });
 
 test("each job checks out and sets up Node first, and fails when its checks fail", () => {
-  for (const name of ["run-checks", "run-repo-code-checks"]) {
+  for (const name of ["run-checks", "run-repo-code-checks", "run-checks-single"]) {
     const { steps } = job(name);
     assert.deepEqual(
       steps.slice(0, 2).map((step) => step.uses.split("@")[0]),
@@ -493,43 +651,69 @@ test("run-checks keeps the trimmed shared tool cache save gate", () => {
 });
 
 function outcomeFor(jobs) {
-  const expression = checks.on.workflow_call.outputs.outcome.value
-    .replace(/^\$\{\{|\}\}$/gu, "")
-    .replace(/jobs\.([a-z-]+)\.outputs\.outcome/gu, (_, job) => JSON.stringify(jobs[job]))
-    .replace(/([!=])=/gu, "$1==")
-    .replaceAll("'", '"');
-  assert.match(expression, /^[\s"a-z=&|()-]+$/u);
-  return Function(`return (${expression});`)();
+  return evaluate(checks.on.workflow_call.outputs.outcome.value, { jobs });
 }
 
-test("the workflow outcome is success only when both jobs report success", () => {
-  for (const [main, repoCode, expected] of [
-    ["success", "success", "success"],
-    ["success", "failure", "failure"],
-    ["success", "", "failure"],
-    ["failure", "success", "failure"],
-    ["", "success", "failure"],
-    ["", "", "failure"],
+test("the workflow outcome is success when both split jobs pass or the single job passes", () => {
+  const skipped = { result: "skipped", outputs: {} };
+  for (const [main, repoCode, single, expected] of [
+    [
+      { result: "success", outputs: { outcome: "success" } },
+      { result: "success", outputs: { outcome: "success" } },
+      skipped,
+      "success",
+    ],
+    [
+      { result: "success", outputs: { outcome: "success" } },
+      { result: "failure", outputs: { outcome: "failure" } },
+      skipped,
+      "failure",
+    ],
+    [
+      { result: "failure", outputs: { outcome: "failure" } },
+      { result: "success", outputs: { outcome: "success" } },
+      skipped,
+      "failure",
+    ],
+    [
+      { result: "success", outputs: { outcome: "" } },
+      { result: "success", outputs: { outcome: "success" } },
+      skipped,
+      "failure",
+    ],
+    [skipped, skipped, { result: "success", outputs: { outcome: "success" } }, "success"],
+    [skipped, skipped, { result: "failure", outputs: { outcome: "failure" } }, "failure"],
+    [skipped, skipped, { result: "success", outputs: { outcome: "" } }, "failure"],
+    [skipped, skipped, skipped, "failure"],
   ]) {
     assert.equal(
-      outcomeFor({ "run-checks": main, "run-repo-code-checks": repoCode }),
+      outcomeFor({
+        "run-checks": main,
+        "run-repo-code-checks": repoCode,
+        "run-checks-single": single,
+      }),
       expected,
-      JSON.stringify([main, repoCode]),
+      JSON.stringify([main, repoCode, single]),
     );
   }
 });
 
-const computedOutcomes = (name) =>
-  readAssignments(stepById(job(name).steps, "stage-outcome").with["computed-outcomes"]);
+const computedOutcomes = (name, stageId = "stage-outcome") =>
+  readAssignments(stepById(job(name).steps, stageId).with["computed-outcomes"]);
 
 test("each job stages only outcomes of its own steps", () => {
-  for (const job of ["run-checks", "run-repo-code-checks"]) {
-    const steps = flatten(checks.jobs[job].steps);
-    const staged = Object.values(computedOutcomes(job)).join(" ");
+  for (const [name, stageId] of [
+    ["run-checks", "stage-outcome"],
+    ["run-repo-code-checks", "stage-outcome"],
+    ["run-checks-single", "stage-core-outcome"],
+    ["run-checks-single", "stage-outcome"],
+  ]) {
+    const steps = flatten(job(name).steps);
+    const staged = Object.values(computedOutcomes(name, stageId)).join(" ");
     for (const [, id] of staged.matchAll(/steps\.([a-z_]+)\./gu)) {
       assert.ok(
         steps.some((step) => step.id === id),
-        `${job}: ${id}`,
+        `${name}:${stageId}: ${id}`,
       );
     }
   }
@@ -545,11 +729,21 @@ test("each job stages only outcomes of its own steps", () => {
     "tombi",
   ]) {
     assert.equal(computedOutcomes("run-checks")[key], undefined, key);
+    assert.equal(computedOutcomes("run-checks-single", "stage-core-outcome")[key], undefined, key);
     assert.notEqual(computedOutcomes("run-repo-code-checks")[key], undefined, key);
+    assert.notEqual(computedOutcomes("run-checks-single")[key], undefined, key);
   }
   assert.equal(computedOutcomes("run-repo-code-checks")["osv-scanner"], undefined);
   assert.match(
     computedOutcomes("run-checks")["osv-scanner"],
+    /steps\.osv_scanner\.outputs\.osv-scanner-outcome/u,
+  );
+  assert.match(
+    computedOutcomes("run-checks-single", "stage-core-outcome")["osv-scanner"],
+    /steps\.osv_scanner\.outputs\.osv-scanner-outcome/u,
+  );
+  assert.match(
+    computedOutcomes("run-checks-single")["osv-scanner"],
     /steps\.osv_scanner\.outputs\.osv-scanner-outcome/u,
   );
 });
@@ -665,7 +859,8 @@ test("run-checks blocks on the estate extras except SQL, without executing chezm
 test("every step that may fail reaches the evaluation, so its failure counts", async () => {
   const { stageWorkflowPayload } = await import("./stage-workflow-payload.mjs");
   const directory = makeTemporaryDirectory("check-outcomes-");
-  for (const [name, { steps }] of Object.entries(checks.jobs)) {
+  for (const name of ["run-checks", "run-repo-code-checks", "run-checks-single"]) {
+    const { steps } = job(name);
     const stage = stepById(steps, "stage-outcome");
     assert.equal(stage.with.steps, `\${{ toJSON(steps) }}`, name);
     const payload = path.join(directory, `${name}.json`);
@@ -674,7 +869,10 @@ test("every step that may fail reaches the evaluation, so its failure counts", a
     );
     for (const { id } of checkSteps) {
       const contexts = {
-        steps: { opts: { outcome: "success" }, [id]: { outcome: "failure", outputs: {} } },
+        steps: {
+          opts: { outcome: "success" },
+          [id]: { outcome: "failure", outputs: {} },
+        },
       };
       stageWorkflowPayload("checks-outcome-payload", {
         COMPUTED_OUTCOMES: Object.entries(computedOutcomes(name))

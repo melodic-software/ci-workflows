@@ -57,13 +57,24 @@ async function readReviewNeed({ request, repository, pr, policyText }) {
   return { comments, left };
 }
 
+const TRIGGER_ONLY_JOB = /^Review Pull Request \/ Resolve PR Context(?: \/ .*)?$/u;
+
+function isPostTriggerReviewJob(job) {
+  const name = String(job?.name ?? "");
+  return (
+    name.startsWith("Review Pull Request / ") &&
+    !TRIGGER_ONLY_JOB.test(name) &&
+    job?.conclusion !== "skipped"
+  );
+}
+
 async function hasStartedReview({ request, repository, run }) {
   if (run.status !== "completed") return true;
   const response = await request(
     `/repos/${repository}/actions/runs/${run.id}/jobs?filter=all&per_page=${PAGE_SIZE}`,
   );
   const { jobs } = await response.json();
-  return jobs.some(({ name }) => name.startsWith("Review Pull Request / "));
+  return jobs.some(isPostTriggerReviewJob);
 }
 
 async function isBelowDailyLimit({ request, repository, runs }) {

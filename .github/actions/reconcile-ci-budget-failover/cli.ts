@@ -3,7 +3,12 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-import { type ActionOptionSpec, mergeActionOptions } from "#scripts/merge-action-options";
+import { isPlainObject } from "#automation-core/types";
+import {
+  type ActionOptionSpec,
+  loadOptionsOverlay,
+  mergeActionOptions,
+} from "#scripts/merge-action-options";
 
 import workflowCommands from "../../scripts/workflow-commands.cjs";
 import { buildSimulatedBillingSummary, roundCurrency } from "./billing.ts";
@@ -14,10 +19,18 @@ import {
   type PrimaryBudgetMeter,
   UbicloudInvoiceMeter,
 } from "./meters.ts";
-import { findTierById, getPrimaryTier, loadFailoverPolicy } from "./policy.ts";
 import {
+  findTierById,
+  getPrimaryTier,
+  loadFailoverPolicyWithProvenance,
+  PolicyValidationError,
+} from "./policy.ts";
+import {
+  assertOverridesAllowedForCallingRepository,
+  assertRawOverridesAllowedForCallingRepository,
   evaluateRepositoryOverride,
   policyNeedsOverflowMeterForOverrides,
+  resolveCallingRepositoryVisibility,
 } from "./repository-routing.ts";
 import { planFreshEventRequeues } from "./requeue.ts";
 import { evaluateFailoverTransition, isFromEarlierUtcMonth } from "./state-machine.ts";
@@ -30,6 +43,7 @@ import {
   type FailoverPolicy,
   type ManualOverrideRequest,
   type OverflowBillingSnapshot,
+  type PolicyProvenance,
   REPOSITORY_ROUTING_STRATEGIES,
   type RepositoryOverrideDecision,
   type RequeuePlan,
@@ -46,6 +60,7 @@ import {
 
 const OPTION_SPECS: readonly ActionOptionSpec[] = [
   { key: "dry-run", envVar: "DRY_RUN", defaultValue: "true" },
+  { key: "policy-path", envVar: "POLICY_PATH" },
   { key: "simulated-spend", envVar: "SIMULATED_SPEND" },
   { key: "simulated-overflow-spend", envVar: "SIMULATED_OVERFLOW_SPEND" },
   { key: "target-tier", envVar: "TARGET_TIER" },
@@ -57,7 +72,12 @@ const OPTION_SPECS: readonly ActionOptionSpec[] = [
   { key: "overflow-meter-project-id", envVar: "OVERFLOW_METER_PROJECT_ID" },
 ];
 
-const FORBIDDEN_OPTION_KEYS = ["token", "billing-token", "overflow-meter-token"] as const;
+const FORBIDDEN_OPTION_KEYS = [
+  "token",
+  "billing-token",
+  "overflow-meter-token",
+  "repo-override-token",
+] as const;
 
 export interface CliRunOptions {
   readonly dryRun: boolean;
@@ -73,6 +93,7 @@ export interface CliRunOptions {
   readonly token?: string | undefined;
   readonly billingToken?: string | undefined;
   readonly overflowMeterToken?: string | undefined;
+  readonly repoOverrideToken?: string | undefined;
   readonly overflowMeterProjectId?: string | undefined;
   readonly apiBaseUrl?: string | undefined;
   readonly overflowApiBaseUrl?: string | undefined;
@@ -81,6 +102,9 @@ export interface CliRunOptions {
   readonly requeueCandidates: readonly CasualtyRunCandidate[];
   readonly priorRequeueCounts: Readonly<Record<string, number>>;
   readonly repositoryVisibilityByName?: Readonly<Record<string, string>> | undefined;
+  readonly callingRepository?: string | undefined;
+  readonly callingRepositoryVisibility?: string | undefined;
+  readonly isGitHubActions?: boolean | undefined;
   readonly utcNow: Date;
 }
 
@@ -90,11 +114,13 @@ export interface CliDependencies {
   readonly primaryMeter?: PrimaryBudgetMeter | undefined;
   readonly overflowMeter?: OverflowBudgetMeter | undefined;
   readonly workflowDispatcher?: WorkflowDispatcher | undefined;
+  readonly fetchImpl?: typeof fetch | undefined;
 }
 
 export interface CliExecutionResult {
   readonly exitCode: number;
   readonly dryRun: boolean;
+  readonly policyProvenance: PolicyProvenance;
   readonly decision: FailoverDecision;
   readonly requeuePlan: RequeuePlan;
   readonly appliedPatchCount: number;
@@ -158,7 +184,34 @@ function trimOptional(raw: string | undefined): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+function parseOptionalPolicyPath(raw: string | undefined): string | undefined {
+  if (raw === undefined || raw === "") {
+    return undefined;
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    throw new PolicyValidationError(
+      "Explicit policy-path must be a non-empty file path (refusing to fall back to bundled default).",
+    );
+  }
+  return trimmed;
+}
+
+function assertNoEmptyExplicitPolicyPathInOverlay(env: NodeJS.ProcessEnv): void {
+  const overlay = loadOptionsOverlay({ env, forbiddenKeys: FORBIDDEN_OPTION_KEYS });
+  if (!Object.hasOwn(overlay, "policy-path")) {
+    return;
+  }
+  const value = overlay["policy-path"];
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw new PolicyValidationError(
+      "Explicit policy-path in options-json must be a non-empty file path (refusing to fall back to bundled default).",
+    );
+  }
+}
+
 export function parseCliOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): CliRunOptions {
+  assertNoEmptyExplicitPolicyPathInOverlay(env);
   const merged = mergeActionOptions({
     env,
     specs: OPTION_SPECS,
@@ -166,7 +219,7 @@ export function parseCliOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): Cl
   });
 
   const dryRun = parseBooleanFlag(merged.DRY_RUN, true);
-  const policyPath = trimOptional(merged.POLICY_PATH);
+  const policyPath = parseOptionalPolicyPath(merged.POLICY_PATH);
   const simulatedSpendUsd = parseOptionalNumber(merged.SIMULATED_SPEND);
   const simulatedOverflowSpendUsd = parseOptionalNumber(merged.SIMULATED_OVERFLOW_SPEND);
   const targetTierId = trimOptional(merged.TARGET_TIER);
@@ -178,6 +231,7 @@ export function parseCliOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): Cl
   const token = trimOptional(env.FAILOVER_TOKEN) ?? trimOptional(env.GITHUB_TOKEN);
   const billingToken = trimOptional(env.BILLING_TOKEN) ?? token;
   const overflowMeterToken = trimOptional(env.OVERFLOW_METER_TOKEN);
+  const repoOverrideToken = trimOptional(env.REPO_OVERRIDE_TOKEN);
   const overflowMeterProjectId = trimOptional(merged.OVERFLOW_METER_PROJECT_ID);
   const apiBaseUrl = trimOptional(merged.GITHUB_API_URL);
   const overflowApiBaseUrl = trimOptional(merged.OVERFLOW_API_URL);
@@ -197,6 +251,14 @@ export function parseCliOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): Cl
   const repositoryVisibilityByName = merged.REPO_VISIBILITY_JSON
     ? parseOptionalJson<Record<string, string>>(merged.REPO_VISIBILITY_JSON, {})
     : undefined;
+  const callingRepository = trimOptional(env.GITHUB_REPOSITORY);
+  const isGitHubActions = trimOptional(env.GITHUB_ACTIONS)?.toLowerCase() === "true";
+  const callingRepositoryVisibility = resolveCallingRepositoryVisibility({
+    callingRepository,
+    envVisibility: env.REPOSITORY_VISIBILITY,
+    eventPath: env.GITHUB_EVENT_PATH,
+    repositoryVisibilityByName,
+  });
   const utcNow = parseUtcDate(merged.UTC_NOW);
 
   return {
@@ -213,6 +275,7 @@ export function parseCliOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): Cl
     token,
     billingToken,
     overflowMeterToken,
+    repoOverrideToken,
     overflowMeterProjectId,
     apiBaseUrl,
     overflowApiBaseUrl,
@@ -221,6 +284,9 @@ export function parseCliOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): Cl
     requeueCandidates,
     priorRequeueCounts,
     repositoryVisibilityByName,
+    callingRepository,
+    callingRepositoryVisibility,
+    isGitHubActions,
     utcNow,
   };
 }
@@ -235,7 +301,11 @@ function resolveVariableStore(
   if (options.token === undefined) {
     return undefined;
   }
-  const config = { token: options.token, apiBaseUrl: options.apiBaseUrl };
+  const config = {
+    token: options.token,
+    apiBaseUrl: options.apiBaseUrl,
+    ...(deps?.fetchImpl === undefined ? {} : { fetchImpl: deps.fetchImpl }),
+  };
   if (options.targetRepo !== undefined) {
     const { owner, repo } = parseTargetRepository(options.organization, options.targetRepo);
     return new RepoVariableStore(owner, repo, config);
@@ -257,6 +327,7 @@ function resolvePrimaryMeter(options: CliRunOptions, deps?: CliDependencies): Pr
     organization: options.organization,
     apiBaseUrl: options.apiBaseUrl,
     repositoryVisibilityByName: options.repositoryVisibilityByName,
+    ...(deps?.fetchImpl === undefined ? {} : { fetchImpl: deps.fetchImpl }),
   });
 }
 
@@ -275,6 +346,7 @@ function resolveOverflowMeterForAdapter(
     token: options.overflowMeterToken,
     projectId: options.overflowMeterProjectId,
     apiBaseUrl: options.overflowApiBaseUrl,
+    ...(deps?.fetchImpl === undefined ? {} : { fetchImpl: deps.fetchImpl }),
   });
 }
 
@@ -291,6 +363,7 @@ function resolveWorkflowDispatcher(
   return new GitHubWorkflowDispatcher({
     token: options.token,
     apiBaseUrl: options.apiBaseUrl,
+    ...(deps?.fetchImpl === undefined ? {} : { fetchImpl: deps.fetchImpl }),
   });
 }
 
@@ -445,6 +518,7 @@ function computeEffectiveDryRun(options: CliRunOptions): boolean {
 async function runCanaryCleanup(
   options: CliRunOptions,
   policy: FailoverPolicy,
+  policyProvenance: PolicyProvenance,
   variableStore: VariableStore | undefined,
 ): Promise<CliExecutionResult> {
   if (options.targetRepo === undefined) {
@@ -503,12 +577,14 @@ async function runCanaryCleanup(
     dryRun: options.dryRun,
     appliedPatchCount: 0,
     dispatchedRequeueCount: 0,
+    policyProvenance,
     targetScope,
     cleanedCanaryVariables,
   };
   return {
     exitCode: 0,
     dryRun: options.dryRun,
+    policyProvenance,
     decision,
     requeuePlan,
     appliedPatchCount: 0,
@@ -579,10 +655,14 @@ function resolveRepoStoreFactory(
   if (deps?.createRepoVariableStore !== undefined) {
     return deps.createRepoVariableStore;
   }
-  if (options.token === undefined) {
+  if (options.repoOverrideToken === undefined) {
     return undefined;
   }
-  const config = { token: options.token, apiBaseUrl: options.apiBaseUrl };
+  const config = {
+    token: options.repoOverrideToken,
+    apiBaseUrl: options.apiBaseUrl,
+    ...(deps?.fetchImpl === undefined ? {} : { fetchImpl: deps.fetchImpl }),
+  };
   return (owner, repo) => new RepoVariableStore(owner, repo, config);
 }
 
@@ -641,7 +721,7 @@ async function reconcileSingleRepositoryOverride(params: {
   readonly orgStateReadable: boolean;
   readonly overflowBilling?: OverflowBillingSnapshot | undefined;
   readonly effectiveDryRun: boolean;
-  readonly createStore: ((owner: string, repo: string) => VariableStore) | undefined;
+  readonly createStore: (owner: string, repo: string) => VariableStore;
 }): Promise<RepositoryOverrideDecision> {
   const {
     policy,
@@ -655,15 +735,10 @@ async function reconcileSingleRepositoryOverride(params: {
   } = params;
   try {
     const { owner, repo } = parseTargetRepository(options.organization, override.repository);
-    const repoStore = createStore?.(owner, repo);
-    let currentTierId: string | undefined;
-    let currentRoleValues: Partial<Record<SpilloverRoleVariable, string>> = {};
-
-    if (repoStore !== undefined) {
-      const liveState = await repoStore.readRunnerState();
-      currentTierId = liveState.activeTierId;
-      currentRoleValues = liveState.roleValues;
-    }
+    const repoStore = createStore(owner, repo);
+    const liveState = await repoStore.readRunnerState();
+    const currentTierId = liveState.activeTierId;
+    const currentRoleValues = liveState.roleValues;
 
     const evaluated = evaluateRepositoryOverride({
       policy,
@@ -707,6 +782,16 @@ async function reconcileRepositoryOverrides(params: {
     return Object.freeze([]);
   }
   const createStore = resolveRepoStoreFactory(options, deps);
+  if (createStore === undefined) {
+    const missingTokenError = new Error(
+      "Missing least-privilege repo-override-token (REPO_OVERRIDE_TOKEN) required to reconcile policy.repositoryOverrides in organization mode; refusing to fall back to the organization token.",
+    );
+    return Object.freeze(
+      policy.repositoryOverrides.map((override) =>
+        buildFailedRepositoryOverrideDecision(override, orgDecision.nextTierId, missingTokenError),
+      ),
+    );
+  }
   const results: RepositoryOverrideDecision[] = [];
 
   for (const override of policy.repositoryOverrides) {
@@ -731,11 +816,19 @@ export async function runFailoverCli(
   options: CliRunOptions,
   deps?: CliDependencies,
 ): Promise<CliExecutionResult> {
-  const policy = loadFailoverPolicy(options.policyPath);
+  const { policy, provenance: policyProvenance } = loadFailoverPolicyWithProvenance(
+    options.policyPath,
+    (parsed) => {
+      if (isPlainObject(parsed)) {
+        assertRawOverridesAllowedForCallingRepository(parsed.repositoryOverrides, options);
+      }
+    },
+  );
+  assertOverridesAllowedForCallingRepository(policy, options);
   const variableStore = resolveVariableStore(options, deps);
 
   if (options.cleanupCanary) {
-    return runCanaryCleanup(options, policy, variableStore);
+    return runCanaryCleanup(options, policy, policyProvenance, variableStore);
   }
 
   const primaryTier = getPrimaryTier(policy);
@@ -815,6 +908,7 @@ export async function runFailoverCli(
     dryRun: effectiveDryRun,
     appliedPatchCount,
     dispatchedRequeueCount,
+    policyProvenance,
     repositoryOverrideDecisions,
     orgApplyError,
     targetScope,
@@ -824,6 +918,7 @@ export async function runFailoverCli(
   return {
     exitCode: hasOverrideFailure || orgApplyError !== undefined ? 1 : 0,
     dryRun: effectiveDryRun,
+    policyProvenance,
     decision,
     requeuePlan,
     appliedPatchCount,

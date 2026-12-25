@@ -13,8 +13,10 @@ export type ActorTrustLevel =
 export interface ActorCommitProvenance {
   readonly authorId?: number | null | undefined;
   readonly authorLogin?: string | undefined;
+  readonly authorType?: string | undefined;
   readonly committerId?: number | null | undefined;
   readonly committerLogin?: string | undefined;
+  readonly committerType?: string | undefined;
   readonly verified: boolean;
 }
 

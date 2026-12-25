@@ -3,12 +3,17 @@ set -euo pipefail
 
 : "${GH_TOKEN:?}"
 : "${GITHUB_SERVER_URL:?}"
-: "${REPO:?}"
+: "${REPO:=${GITHUB_REPOSITORY:?}}"
 : "${HEAD_SHA:?}"
 : "${CHECKED_OUT_SHA:=}"
-: "${RAW_FILE:?}"
-: "${NUMSTAT_FILE:?}"
+: "${META_FILE:=${RUNNER_TEMP:-}/pr-meta.json}"
+: "${RAW_FILE:=${RUNNER_TEMP:-}/pr-raw.tsv}"
+: "${NUMSTAT_FILE:=${RUNNER_TEMP:-}/pr-numstat.tsv}"
+: "${PATCH_FILE:=${RUNNER_TEMP:-}/pr-full.patch}"
+: "${SELECT_PAYLOAD:=${RUNNER_TEMP:-}/select-paths-payload.json}"
+: "${PATHS_FILE:=${RUNNER_TEMP:-}/paths-to-fetch.nul}"
 : "${GITHUB_OUTPUT:?}"
+export META_FILE RAW_FILE NUMSTAT_FILE PATCH_FILE SELECT_PAYLOAD PATHS_FILE
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 basic="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"

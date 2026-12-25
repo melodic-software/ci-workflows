@@ -19,8 +19,12 @@ export const DEFAULT_CRITICAL_LIVE_PROD_PATHS: readonly string[] = Object.freeze
   ".github/actions/mint-lane-token/**",
   ".github/actions/request-lane-token/**",
   ".github/actions/delete-lane-token/**",
+  ".github/workflows/verify-trigger.yml",
+  ".github/workflows/merge-pull-request.yml",
   "packages/automation-core/src/capabilities/merge-risk-policy/**",
   "packages/automation-core/src/capabilities/pull-request-review/merge-risk-hold.ts",
+  "packages/automation-core/src/shared/kernel/routine-paths.ts",
+  "packages/automation-core/src/shared/kernel/hard-billing-paths.ts",
   "tailscale/policy.hujson",
   "**/tailscale/policy.hujson",
   "**/OrgRulesets.cs",
@@ -53,6 +57,9 @@ export const DEFAULT_DIGEST_CI_PATHS: readonly string[] = Object.freeze([
   ".github/automation.json",
   "docs/conventions/pr-pipeline.yaml",
   "docs/conventions/pr-pipeline.yml",
+  "**/gitleaks*.toml",
+  "**/zizmor*.yml",
+  "**/zizmor*.yaml",
 ]);
 
 function globToRegExp(glob: string): RegExp {

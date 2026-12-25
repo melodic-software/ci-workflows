@@ -133,19 +133,26 @@ export function buildOwnerReleaseInput(
   };
 }
 
-function normalizeActorCommits(raw: unknown): readonly ActorCommitProvenance[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
+function normalizeSingleCommit(item: unknown): ActorCommitProvenance | null {
+  const rec = asRecord(item);
+  if (!rec) return null;
+  return {
+    authorId: typeof rec.authorId === "number" ? rec.authorId : null,
+    ...(typeof rec.authorLogin === "string" ? { authorLogin: rec.authorLogin } : {}),
+    ...(typeof rec.authorType === "string" ? { authorType: rec.authorType } : {}),
+    committerId: typeof rec.committerId === "number" ? rec.committerId : null,
+    ...(typeof rec.committerLogin === "string" ? { committerLogin: rec.committerLogin } : {}),
+    ...(typeof rec.committerType === "string" ? { committerType: rec.committerType } : {}),
+    verified: Boolean(rec.verified),
+  };
+}
+
+function normalizeActorCommits(raw: unknown): readonly ActorCommitProvenance[] {
+  if (!Array.isArray(raw)) return [];
   const commits: ActorCommitProvenance[] = [];
   for (const item of raw) {
-    const rec = asRecord(item);
-    if (!rec) continue;
-    commits.push({
-      authorId: typeof rec.authorId === "number" ? rec.authorId : null,
-      ...(typeof rec.authorLogin === "string" ? { authorLogin: rec.authorLogin } : {}),
-      committerId: typeof rec.committerId === "number" ? rec.committerId : null,
-      ...(typeof rec.committerLogin === "string" ? { committerLogin: rec.committerLogin } : {}),
-      verified: Boolean(rec.verified),
-    });
+    const normalized = normalizeSingleCommit(item);
+    if (normalized) commits.push(normalized);
   }
   return commits;
 }
@@ -169,7 +176,7 @@ function buildActorTrustInput(
       : {}),
     dependabotCommitsVerified: Boolean(payload.dependabotCommitsVerified),
     trustedOwnerIds,
-    ...(commits === undefined ? {} : { commits }),
+    commits,
     ...(commitsTruncated ||
     (typeof actorRec.commitsTruncated === "boolean" && actorRec.commitsTruncated)
       ? { commitsTruncated: true }

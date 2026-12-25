@@ -415,3 +415,41 @@ test("options that cannot be read make everything run", () => {
     RunEverything,
   );
 });
+
+test("mutually exclusive run-checks single and split layouts are accepted only when the active mode succeeded", async () => {
+  const singleMode = world();
+  singleMode.jobs.push(
+    { name: "PR Run Checks / Core Checks", conclusion: "skipped" },
+    { name: "PR Run Checks / Run Repository Code Checks", conclusion: "skipped" },
+    { name: "PR Run Checks / Run Checks Single / Checks", conclusion: "success" },
+  );
+  assert.equal(await find(singleMode), "https://github.com/o/r/actions/runs/7");
+
+  const splitMode = world();
+  splitMode.jobs.push(
+    { name: "PR Run Checks / Core Checks", conclusion: "success" },
+    {
+      name: "PR Run Checks / Run Repository Code Checks / Run Repository Code Checks",
+      conclusion: "success",
+    },
+    { name: "PR Run Checks / Run Checks Single", conclusion: "skipped" },
+  );
+  assert.equal(await find(splitMode), "https://github.com/o/r/actions/runs/7");
+
+  const missingSingle = world();
+  missingSingle.jobs.push(
+    { name: "PR Run Checks / Core Checks", conclusion: "skipped" },
+    { name: "PR Run Checks / Run Repository Code Checks", conclusion: "skipped" },
+  );
+  await assert.rejects(find(missingSingle), /did not complete: PR Run Checks \/ Core Checks/u);
+
+  const missingRepoCode = world();
+  missingRepoCode.jobs.push(
+    { name: "PR Run Checks / Core Checks", conclusion: "success" },
+    { name: "PR Run Checks / Run Checks Single", conclusion: "skipped" },
+  );
+  await assert.rejects(
+    find(missingRepoCode),
+    /did not complete: PR Run Checks \/ Run Checks Single/u,
+  );
+});

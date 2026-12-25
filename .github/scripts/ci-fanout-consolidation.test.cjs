@@ -112,7 +112,10 @@ test("the managed-files guard reads the live standards manifest", () => {
 
 test("every direct workflow job declares explicit cache-mode (read/none) except shared cache writers", () => {
   const workflowsDir = path.join(repositoryRoot, ".github", "workflows");
-  const expectedRead = new Set(["run-checks.yml#run-repo-code-checks"]);
+  const expectedRead = new Set([
+    "_run-checks-single.yml#run-checks-single",
+    "_run-repo-code-checks.yml#run-repo-code-checks",
+  ]);
   const expectedWrite = new Set([
     "_pr-test-contracts.yml#test-contracts",
     "check-links-online.yml#check-links",
@@ -123,11 +126,14 @@ test("every direct workflow job declares explicit cache-mode (read/none) except 
     "pr-run-checks-go.yml#govulncheck",
     "run-checks.yml#run-checks",
   ]);
-  const directStepCacheOps = (step, saveEnabled) => {
+  const isSuppressedSave = (step, saveEnabled, envSaveCacheDisabled) =>
+    !saveEnabled ||
+    (envSaveCacheDisabled && /\.outputs\.should-save == 'true'/u.test(String(step.if ?? "")));
+  const directStepCacheOps = (step, saveEnabled, envSaveCacheDisabled) => {
     const uses = String(step?.uses ?? "");
     if (uses.startsWith("actions/cache/restore@")) return ["restore"];
     if (uses.startsWith("actions/cache/save@")) {
-      return saveEnabled ? ["save"] : [];
+      return isSuppressedSave(step, saveEnabled, envSaveCacheDisabled) ? [] : ["save"];
     }
     if (uses.startsWith("actions/cache@")) return ["restore", "save"];
     if (uses.startsWith("actions/setup-go@") && String(step.with?.cache ?? "true") !== "false") {
@@ -142,27 +148,38 @@ test("every direct workflow job declares explicit cache-mode (read/none) except 
       step.uses === "$/.github/actions/setup-check-tool-cache" &&
       String(step.with?.mode ?? "restore") === "restore"
     );
-  const collectLocalActionOps = (step, saveEnabled, seen) => {
+  const compositeHonorsSaveCacheEnv = (steps) =>
+    flattenSteps(steps).some(
+      (step) =>
+        String(step.run ?? "").includes("check-cached-asset.sh") &&
+        String(step.env?.SAVE_CACHE ?? "") !== "true",
+    );
+  const collectLocalActionOps = (step, saveEnabled, envSaveCacheDisabled, seen) => {
     const uses = String(step?.uses ?? "");
     if (!uses.startsWith("$/.github/actions/")) return [];
     const actionPath = path.join(repositoryRoot, uses.slice(2), "action.yml");
     const childSaveEnabled = childSavesAllowed(step, saveEnabled);
-    const key = `${actionPath}:${String(childSaveEnabled)}`;
+    const key = `${actionPath}:${String(childSaveEnabled)}:${String(envSaveCacheDisabled)}`;
     if (seen.has(key) || !fs.existsSync(actionPath)) return [];
     const nextSeen = new Set(seen);
     nextSeen.add(key);
     const action = parseFile(actionPath);
-    return action.runs?.using === "composite"
-      ? collectCacheOps(action.runs.steps, {
-          saveEnabled: childSaveEnabled,
-          seen: nextSeen,
-        })
-      : [];
+    if (action.runs?.using !== "composite") return [];
+    const childEnvSaveDisabled =
+      envSaveCacheDisabled && compositeHonorsSaveCacheEnv(action.runs.steps);
+    return collectCacheOps(action.runs.steps, {
+      saveEnabled: childSaveEnabled,
+      envSaveCacheDisabled: childEnvSaveDisabled,
+      seen: nextSeen,
+    });
   };
-  const collectCacheOps = (steps, { saveEnabled = true, seen = new Set() } = {}) =>
+  const collectCacheOps = (
+    steps,
+    { saveEnabled = true, envSaveCacheDisabled = false, seen = new Set() } = {},
+  ) =>
     flattenSteps(steps).flatMap((step) => [
-      ...directStepCacheOps(step, saveEnabled),
-      ...collectLocalActionOps(step, saveEnabled, seen),
+      ...directStepCacheOps(step, saveEnabled, envSaveCacheDisabled),
+      ...collectLocalActionOps(step, saveEnabled, envSaveCacheDisabled, seen),
     ]);
   for (const file of fs
     .readdirSync(workflowsDir)
@@ -172,7 +189,11 @@ test("every direct workflow job declares explicit cache-mode (read/none) except 
     for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
       if (job.uses) continue;
       const key = `${file}#${jobId}`;
-      const ops = new Set(collectCacheOps(job.steps));
+      const ops = new Set(
+        collectCacheOps(job.steps, {
+          envSaveCacheDisabled: String(job.env?.SAVE_CACHE ?? "") === "false",
+        }),
+      );
       if (expectedWrite.has(key)) {
         assert.equal(job["cache-mode"], undefined, `${key} writes shared tool cache`);
       } else if (expectedRead.has(key)) {

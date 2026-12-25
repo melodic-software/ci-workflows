@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import path from "node:path";
 import process from "node:process";
 
 import {
@@ -262,13 +263,19 @@ function assertTrustedPullRequestTarget(pr, context, env, sameRepo) {
   }
 }
 
+function resolveTempFile(env, key, fileName) {
+  return env[key] || (env.RUNNER_TEMP ? path.join(env.RUNNER_TEMP, fileName) : "");
+}
+
 function buildCommitProvenanceList(commits) {
   if (!Array.isArray(commits)) return undefined;
   return commits.map((c) => ({
     authorId: typeof c.author?.id === "number" ? c.author.id : null,
     authorLogin: c.author?.login || "",
+    authorType: c.author?.type || "",
     committerId: typeof c.committer?.id === "number" ? c.committer.id : null,
     committerLogin: c.committer?.login || "",
+    committerType: c.committer?.type || "",
     verified:
       typeof c.commit?.verification?.verified === "boolean" && c.commit.verification.verified,
   }));
@@ -335,14 +342,17 @@ export async function fetchPrMetadataAndThreads({ github, context, core, env = p
       ? fetchOpenPullRequestFiles(github, context.repo, pullNumber)
       : Promise.resolve(null),
   ]);
+  const metaFile = resolveTempFile(env, "META_FILE", "pr-meta.json");
+  const dependabotFile = resolveTempFile(env, "DEPENDABOT_FILE", "dependabot-pr-data.json");
+  const threadsFile = resolveTempFile(env, "THREADS_FILE", "pr-threads-input.json");
   fs.writeFileSync(
-    env.META_FILE,
+    metaFile,
     JSON.stringify(buildPrMetaRecord({ pullNumber, pr, closing, isDependabot, sameRepo, commits })),
     "utf8",
   );
   if (isDependabot && commits) {
     fs.writeFileSync(
-      env.DEPENDABOT_FILE,
+      dependabotFile,
       JSON.stringify({
         repository: repoFull,
         pr: {
@@ -374,7 +384,7 @@ export async function fetchPrMetadataAndThreads({ github, context, core, env = p
     `automation-pr-partitions-${pullNumber}-${env.RUN_ATTEMPT}`,
   );
 
-  fs.writeFileSync(env.THREADS_FILE, JSON.stringify({ threads }), "utf8");
+  fs.writeFileSync(threadsFile, JSON.stringify({ threads }), "utf8");
 
   if (env.OVERLAP_OPEN_PRS_FILE && openPrs) {
     fs.writeFileSync(

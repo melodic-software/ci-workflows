@@ -1,5 +1,18 @@
 import { isHardBillingInfraPath, isRoutineDocOrTestPath } from "#shared/kernel/index.ts";
 
+import {
+  AUTOMATION_CONFIG_PATH_RE,
+  CLOUD_IAC_PATH_RE,
+  DEFAULT_HUNK_DIRECTION_RULES,
+  DIRECTION_PRECEDENCE,
+  type HunkDirectionRule,
+  POLICY_OR_SCANNER_PATH_RE,
+  TOKEN_BROKER_OR_RULESET_PATH_RE,
+  UNPINNED_THIRD_PARTY_ACTION_RE,
+  VERSION_TAG_REF_RE,
+  WORKFLOW_OR_ACTION_PATH_RE,
+  WORKFLOW_PATH_RE,
+} from "./direction-rules.ts";
 import type {
   ChangeDirection,
   ChangeDirectionAssessment,
@@ -7,145 +20,6 @@ import type {
   ChangeDirectionSignal,
   DiffHunkSample,
 } from "./types.ts";
-
-interface HunkDirectionRule {
-  readonly id: string;
-  readonly direction: ChangeDirection;
-  readonly pathPattern: RegExp;
-  readonly addedPattern?: RegExp | undefined;
-  readonly removedPattern?: RegExp | undefined;
-  readonly reason: string;
-}
-
-const DIRECTION_PRECEDENCE: readonly ChangeDirection[] = Object.freeze([
-  "permission-widening",
-  "control-weakening",
-  "cost-increasing",
-  "control-hardening",
-  "neutral-or-docs",
-]);
-
-const WORKFLOW_PATH_RE = /^\.github\/workflows\/.+\.ya?ml$/iu;
-const WORKFLOW_OR_ACTION_PATH_RE =
-  /^\.github\/(?:workflows\/.+\.ya?ml|actions\/.+\/action\.ya?ml)$/iu;
-const AUTOMATION_CONFIG_PATH_RE = /^(?:\.github\/)?automation\.json$/iu;
-const POLICY_OR_SCANNER_PATH_RE =
-  /(?:^|\/)(?:CODEOWNERS|switches\.json|policy\.json|gitleaks[^/]*\.toml|zizmor[^/]*\.ya?ml|policy-defaults\.md|docs\/review\/.+)$/iu;
-const CLOUD_IAC_PATH_RE =
-  /\.(?:tf|tfvars|bicep|bicepparam)$|(?:^|\/)Pulumi\.[^/]+\.ya?ml$|(?:^|\/)BrokerStack\.cs$/iu;
-const TOKEN_BROKER_OR_RULESET_PATH_RE =
-  /(?:^|\/)(?:lanes-token-broker|OrgRulesets\.cs|org-rulesets\.json|tailscale\/policy\.hujson)/iu;
-
-const UNPINNED_THIRD_PARTY_ACTION_RE =
-  /^\s*-?\s*uses:\s*(?!\$\/|\.\/)([A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+)@(?!([0-9a-f]{40})\b)\S+/iu;
-
-const DEFAULT_HUNK_DIRECTION_RULES: readonly HunkDirectionRule[] = Object.freeze([
-  Object.freeze({
-    id: "workflow-write-permission-added",
-    direction: "permission-widening",
-    pathPattern: WORKFLOW_PATH_RE,
-    addedPattern: /\b(?:permissions:\s*write-all|[a-z][a-z-]*:\s*write)\b/iu,
-    reason: "workflow adds write or OIDC token permissions",
-  }),
-  Object.freeze({
-    id: "workflow-privileged-trigger-added",
-    direction: "permission-widening",
-    pathPattern: WORKFLOW_PATH_RE,
-    addedPattern:
-      /(?:^\s*(?:-\s*)?(?:pull_request_target|workflow_run)\s*:?|^\s*on\s*:[^\n]*\b(?:pull_request_target|workflow_run)\b)/iu,
-    reason: "workflow introduces privileged pull_request_target or workflow_run trigger",
-  }),
-  Object.freeze({
-    id: "workflow-unpinned-action-added",
-    direction: "permission-widening",
-    pathPattern: WORKFLOW_PATH_RE,
-    addedPattern: UNPINNED_THIRD_PARTY_ACTION_RE,
-    reason: "workflow adds a third-party action not pinned to a 40-hex commit SHA",
-  }),
-  Object.freeze({
-    id: "automation-allowed-effects-widened",
-    direction: "permission-widening",
-    pathPattern: AUTOMATION_CONFIG_PATH_RE,
-    addedPattern: /"(?:branch-push|merge-queue|pull-request-write)"/u,
-    reason: "automation.json widens allowed write or merge-queue effects",
-  }),
-  Object.freeze({
-    id: "workflow-continue-on-error-added",
-    direction: "control-weakening",
-    pathPattern: WORKFLOW_PATH_RE,
-    addedPattern: /^\s*continue-on-error:\s*true\b/iu,
-    reason: "workflow adds continue-on-error: true",
-  }),
-  Object.freeze({
-    id: "automation-security-or-review-disabled",
-    direction: "control-weakening",
-    pathPattern: AUTOMATION_CONFIG_PATH_RE,
-    addedPattern:
-      /"(?:gitleaks|osvScanner|workflowPolicies|failClosedOnSelfEdit)"\s*:\s*false|"(?:mode)"\s*:\s*"(?:off|advisory)"/u,
-    reason: "automation.json disables or downgrades a security/review gate",
-  }),
-  Object.freeze({
-    id: "zizmor-persona-loosened-from-pedantic",
-    direction: "control-weakening",
-    pathPattern: POLICY_OR_SCANNER_PATH_RE,
-    removedPattern: /\bpersona\s*:\s*pedantic\b/iu,
-    addedPattern: /\bpersona\s*:\s*regular\b/iu,
-    reason: "zizmor persona lowered from pedantic to regular",
-  }),
-  Object.freeze({
-    id: "zizmor-persona-loosened-from-auditor",
-    direction: "control-weakening",
-    pathPattern: POLICY_OR_SCANNER_PATH_RE,
-    removedPattern: /\bpersona\s*:\s*auditor\b/iu,
-    addedPattern: /\bpersona\s*:\s*(?:pedantic|regular)\b/iu,
-    reason: "zizmor persona lowered from auditor",
-  }),
-  Object.freeze({
-    id: "zizmor-persona-tightened-to-auditor",
-    direction: "control-hardening",
-    pathPattern: POLICY_OR_SCANNER_PATH_RE,
-    removedPattern: /\bpersona\s*:\s*(?:regular|pedantic)\b/iu,
-    addedPattern: /\bpersona\s*:\s*auditor\b/iu,
-    reason: "zizmor persona tightened to auditor",
-  }),
-  Object.freeze({
-    id: "codeowners-entry-removed",
-    direction: "control-weakening",
-    pathPattern: /(?:^|\/)CODEOWNERS$/iu,
-    removedPattern: /^\s*[^#\s].*@\S+/u,
-    reason: "CODEOWNERS removes an ownership requirement",
-  }),
-  Object.freeze({
-    id: "trust-root-policy-modified",
-    direction: "control-weakening",
-    pathPattern: TOKEN_BROKER_OR_RULESET_PATH_RE,
-    removedPattern: /\S/u,
-    reason: "trust-root token broker, org ruleset, or live ACL policy removes rules",
-  }),
-  Object.freeze({
-    id: "cloud-iac-resource-added",
-    direction: "cost-increasing",
-    pathPattern: CLOUD_IAC_PATH_RE,
-    addedPattern:
-      /\bresource\s+(?:"|[A-Za-z_][A-Za-z0-9_]*\s+')|\bnew\s+[A-Z][A-Za-z0-9_.]*\s*\(|\b(?:sku|monthlyBudget|overflow|capacity)\b/iu,
-    reason: "IaC or cloud stack adds provisioned resources or capacity/budget settings",
-  }),
-  Object.freeze({
-    id: "workflow-cron-added",
-    direction: "cost-increasing",
-    pathPattern: WORKFLOW_PATH_RE,
-    addedPattern: /^\s*-\s*cron\s*:/iu,
-    reason: "workflow adds a scheduled cron trigger",
-  }),
-  Object.freeze({
-    id: "control-hardening-guard-added",
-    direction: "control-hardening",
-    pathPattern: /./u,
-    addedPattern:
-      /(?:^|[^a-z])(?:redact|fail-?closed|deny|forbid|disallow|block|persona\s*:\s*pedantic|permissions:\s*\{\s*\})/iu,
-    reason: "diff adds hardening, redaction, or fail-closed guard",
-  }),
-]);
 
 function normalizeYamlQuotes(line: string): string {
   return line.replace(/["']/gu, "");
@@ -196,22 +70,45 @@ function selectHighestSeverityDirection(
   return "neutral-or-docs";
 }
 
+function isExemptUnpinnedRefTransition(
+  removedRefs: Map<string, number> | undefined,
+  addedRef: string,
+): boolean {
+  if (!removedRefs) return false;
+  const exactCount = removedRefs.get(addedRef) ?? 0;
+  if (exactCount > 0) {
+    removedRefs.set(addedRef, exactCount - 1);
+    return true;
+  }
+  if (!VERSION_TAG_REF_RE.test(addedRef)) return false;
+  for (const [removedRef, count] of removedRefs.entries()) {
+    if (count > 0 && VERSION_TAG_REF_RE.test(removedRef)) {
+      removedRefs.set(removedRef, count - 1);
+      return true;
+    }
+  }
+  return false;
+}
+
 function hasNewUnpinnedAction(hunk: DiffHunkSample): boolean {
-  const removedUnpinnedCounts = new Map<string, number>();
+  const removedRefsByAction = new Map<string, Map<string, number>>();
   for (const line of hunk.removedLines) {
     const match = UNPINNED_THIRD_PARTY_ACTION_RE.exec(normalizeYamlQuotes(line));
-    if (match?.[1]) {
+    if (match?.[1] && match[3]) {
       const action = match[1].toLowerCase();
-      removedUnpinnedCounts.set(action, (removedUnpinnedCounts.get(action) ?? 0) + 1);
+      const ref = match[3];
+      const refs = removedRefsByAction.get(action) ?? new Map<string, number>();
+      refs.set(ref, (refs.get(ref) ?? 0) + 1);
+      removedRefsByAction.set(action, refs);
     }
   }
   for (const line of hunk.addedLines) {
     const match = UNPINNED_THIRD_PARTY_ACTION_RE.exec(normalizeYamlQuotes(line));
-    if (match?.[1]) {
+    if (match?.[1] && match[3]) {
       const action = match[1].toLowerCase();
-      const remaining = removedUnpinnedCounts.get(action) ?? 0;
-      if (remaining <= 0) return true;
-      removedUnpinnedCounts.set(action, remaining - 1);
+      if (!isExemptUnpinnedRefTransition(removedRefsByAction.get(action), match[3])) {
+        return true;
+      }
     }
   }
   return false;

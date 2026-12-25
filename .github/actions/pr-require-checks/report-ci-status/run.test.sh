@@ -384,6 +384,48 @@ run_named_lanes_case "a failed lookup does not fail jobs that ran" 0 "All jobs p
 run_named_lanes_case "a lookup alone is not a result" 1 "must be a non-empty JSON object" \
   '{"lookup":{"result":"success","outputs":{}}}' '{"earlier-pass-job":"lookup"}'
 
+run_preflight_case() {
+  local name="$1" expected_rc="$2" expected_output="$3" event="$4" preflight="$5" checks_result="$6" test_result="$7"
+  local results output rc=0
+  results="$(jq -n --argjson preflight "$preflight" --arg checks "$checks_result" --arg test "$test_result" \
+    '{preflight: $preflight, checks: {result: $checks, outputs: {}}, test: {result: $test, outputs: {}}}')"
+  : >"$gh_output"
+  output="$(env -i PATH="$PATH" "${run_context[@]}" GITHUB_OUTPUT="$gh_output" EVENT_NAME="$event" \
+    RESULTS="$results" OPTIONS_JSON='{"earlier-pass-job":"preflight","scope-job":"preflight","scope-map":{"test":"code"}}' \
+    bash "$script_directory/resolve-options.sh" 2>&1)" || rc=$?
+  if [[ "$rc" == 0 ]]; then
+    local resolved_lanes
+    resolved_lanes="$(read_output results)"
+    output+="$(env -i PATH="$PATH" "${run_context[@]}" RESULTS="$resolved_lanes" \
+      TREAT_SKIPPED_AS=fail bash "$aggregate_script" 2>&1)" || rc=$?
+  fi
+  if [[ "$rc" != "$expected_rc" || "$output" != *"$expected_output"* ]]; then
+    echo "FAIL $name: exit $rc, expected $expected_rc with '$expected_output'; output: $output"
+    failures=$((failures + 1))
+  else
+    echo "ok $name"
+  fi
+}
+
+preflight_hit='{"result":"success","outputs":{"run-url":"'"$earlier_run"'","results":""}}'
+preflight_miss_skip='{"result":"success","outputs":{"run-url":"","results":"{\"code\":\"false\"}"}}'
+preflight_miss_need='{"result":"success","outputs":{"run-url":"","results":"{\"code\":\"true\"}"}}'
+run_preflight_case "single preflight job passes skipped checks and tests on merge_group hit" 0 \
+  "Did not run: checks, test (passed on the same files in ${earlier_run})" merge_group "$preflight_hit" skipped skipped
+run_preflight_case "single preflight job fails closed on merge_group hit when a lane failed" 1 \
+  "Failed: test. " merge_group "$preflight_hit" skipped failure
+run_preflight_case "single preflight job authorizes scope skip on merge_group miss" 0 \
+  "Did not run: test (no changed file needs it)" merge_group "$preflight_miss_skip" success skipped
+run_preflight_case "single preflight job refuses unauthorized skip on merge_group miss" 1 \
+  "Skipped but required: test. " merge_group "$preflight_miss_need" success skipped
+run_preflight_case "single preflight job authorizes scope skip on pull_request" 0 \
+  "Did not run: test (no changed file needs it)" pull_request "$preflight_miss_skip" success skipped
+run_preflight_case "single preflight job failure fails CI Status on pull_request" 1 \
+  "Failed: preflight. " pull_request '{"result":"failure","outputs":{}}' skipped skipped
+run_named_lanes_case "single preflight job alone is not a result" 1 "must be a non-empty JSON object" \
+  '{"preflight":{"result":"success","outputs":{"run-url":"'"$earlier_run"'"}}}' \
+  '{"earlier-pass-job":"preflight","scope-job":"preflight"}'
+
 oversized_pad="$(printf '%*s' 21050 '' | tr ' ' 'a')"
 run_resolve_rejection_case "oversized options-json (>21000 chars) fails closed" \
   OPTIONS_JSON="{\"event-name\":\"${oversized_pad}\"}"

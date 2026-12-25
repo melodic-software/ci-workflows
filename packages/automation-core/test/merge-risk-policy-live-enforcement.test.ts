@@ -7,6 +7,7 @@ import {
   evaluateMergeRiskPolicy,
   formatRiskDigestMarkdown,
   type MergeRiskPolicyDecisionSummary,
+  type MergeRiskPolicyRuntimeContext,
   reducePrPipelineVerdicts,
 } from "../src/index.ts";
 
@@ -22,19 +23,19 @@ const TRUSTED_OWNER = Object.freeze({
 function buildLivePolicyCallback(
   policyInput: Omit<
     EvaluateMergeRiskPolicyInput,
-    "headSha" | "securityVerdict" | "securityFindingsCount"
+    "headSha" | "securityVerdict" | "securityFindingsCount" | "codeVerdict" | "codeFindingsCount"
   >,
   prNumber: number,
 ) {
-  return (runtimeCtx: {
-    readonly securityVerdict: string;
-    readonly securityFindingsCount: number | null;
-  }): MergeRiskPolicyDecisionSummary => {
+  return (runtimeCtx: MergeRiskPolicyRuntimeContext): MergeRiskPolicyDecisionSummary => {
     const decision = evaluateMergeRiskPolicy({
       ...policyInput,
       headSha: HEAD_SHA,
       securityVerdict: runtimeCtx.securityVerdict,
       securityFindingsCount: runtimeCtx.securityFindingsCount,
+      codeVerdict: runtimeCtx.codeVerdict,
+      codeFindingsCount: runtimeCtx.codeFindingsCount,
+      config: { requireVerifiedSecurityPass: true, ...policyInput.config },
     });
     const digestMarkdown = decision.digestRequired
       ? formatRiskDigestMarkdown(
@@ -266,7 +267,12 @@ test("live reducePrPipelineVerdicts allows clean verified Dependabot workflow bu
     authorIsBot: true,
     dependabotCommitsVerified: true,
   };
-  const runDependabot = (file: string, removed: readonly string[], added: readonly string[]) =>
+  const runDependabot = (
+    file: string,
+    removed: readonly string[],
+    added: readonly string[],
+    codeFindings: readonly { severity: string; path: string; line: number; message: string }[] = [],
+  ) =>
     reducePrPipelineVerdicts({
       headSha: HEAD_SHA,
       ctxResult: "success",
@@ -288,7 +294,7 @@ test("live reducePrPipelineVerdicts allows clean verified Dependabot workflow bu
             coverage_mode: "full",
             files_reviewed: [file],
             verdict: "pass",
-            findings: [],
+            findings: codeFindings,
           },
         },
       },
@@ -343,4 +349,14 @@ test("live reducePrPipelineVerdicts allows clean verified Dependabot workflow bu
   assert.equal(terraformHeld.pipelineOutcome, "hold");
   assert.equal(terraformHeld.mergeRiskHold, true);
   assert.equal(terraformHeld.policyTier, "hold-critical");
+
+  const codeWarningHeld = runDependabot(
+    ".github/workflows/ci.yml",
+    ["      - uses: actions/checkout@v4"],
+    ["      - uses: actions/checkout@v5"],
+    [{ severity: "warning", path: ".github/workflows/ci.yml", line: 1, message: "check pin" }],
+  );
+  assert.equal(codeWarningHeld.pipelineOutcome, "hold");
+  assert.equal(codeWarningHeld.mergeRiskHold, true);
+  assert.equal(codeWarningHeld.policyTier, "hold-critical");
 });
