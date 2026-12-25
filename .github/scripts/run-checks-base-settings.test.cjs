@@ -381,6 +381,34 @@ test("JavaScript counts as code that tsc reads only when the removed tsconfig.js
   }
 });
 
+test("a removed tsconfig.json only blocks on files covered by its files, include, and exclude", async () => {
+  for (const [tsconfig, files, expected] of [
+    ['{ "include": ["src"] }', { "scripts/tool.ts": "" }, undefined],
+    ['{ "include": ["src"] }', { "scripts/tool.ts": "", "src/app.ts": "" }, "src/app.ts"],
+    ['{ "files": ["src/entry.ts"] }', { "src/other.ts": "" }, undefined],
+    [
+      '{ "files": ["src/entry.ts"], "exclude": ["src"] }',
+      { "src/entry.ts": "", "src/other.ts": "" },
+      "src/entry.ts",
+    ],
+    [
+      '{ "exclude": ["fixtures", "**/*.test.ts"] }',
+      { "fixtures/sample.ts": "", "src/app.test.ts": "" },
+      undefined,
+    ],
+    [
+      '{ "exclude": ["fixtures", "**/*.test.ts"] }',
+      { "fixtures/sample.ts": "", "src/app.ts": "" },
+      "src/app.ts",
+    ],
+    ['{ "compilerOptions": { "outDir": "dist" } }', { "dist/index.d.ts": "" }, undefined],
+  ]) {
+    const base = { "tsconfig.json": tsconfig, ...files, ...runChecks({}) };
+    const { removedConfigs } = await resolveChange(base, { "tsconfig.json": null });
+    assert.equal(removedConfigs[0].input, expected, tsconfig);
+  }
+});
+
 test("the JSON schema check cannot be dropped by moving or deleting its files", async () => {
   const dependabot = {
     checkJsonschema: true,

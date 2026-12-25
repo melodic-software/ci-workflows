@@ -107,7 +107,9 @@ make_stub "$bins" sqruff 'exit 0'
 
 make_stub "$bins" systemd-analyze 'echo "demo.service: Command /opt/demo is not executable: No such file or directory"; exit 1'
 (cd "$repo3" && PATH="$bins:$PATH" CHECKS=systemd MODE=enforcing bash "$run_sh" >/dev/null)
-make_stub "$bins" systemd-analyze 'printf "%s\n" "demo.service:3: Unknown key" "demo.service: Command /opt/demo is not executable: No such file or directory"; exit 1'
+make_stub "$bins" systemd-analyze 'printf "%s\n" "/usr/lib/systemd/system/apt-daily.service:12: Unknown key" "other-demo.service:4: Unknown key" "demo.service: Command /opt/demo is not executable: No such file or directory"; exit 1'
+(cd "$repo3" && PATH="$bins:$PATH" CHECKS=systemd MODE=enforcing bash "$run_sh" >/dev/null)
+make_stub "$bins" systemd-analyze 'printf "%s\n" "/usr/lib/systemd/system/apt-daily.service:12: Unknown key" "demo.service:3: Unknown key" "demo.service: Command /opt/demo is not executable: No such file or directory"; exit 1'
 unit_status=0
 unit_out="$(cd "$repo3" && PATH="$bins:$PATH" CHECKS=systemd MODE=enforcing bash "$run_sh")" || unit_status=$?
 [[ "$unit_status" == 1 ]]
