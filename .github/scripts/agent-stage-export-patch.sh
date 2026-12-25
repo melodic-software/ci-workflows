@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 : "${GITHUB_OUTPUT?}" "${RUNNER_TEMP?}" "${STAGE?}" "${LEG_ID?}" "${RUN_ATTEMPT?}" "${BASE_SHA?}"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../actions/_shared/workflow-command.sh
+source "$SCRIPT_DIR/../actions/_shared/workflow-command.sh"
 rm -rf .automation-context
 
 # The agent can write to .git, and git runs what it plants there:
@@ -46,7 +50,10 @@ list_empty_placeholders() {
     if [[ -f .git/info/exclude ]]; then
       git_isolated ls-files --others --ignored --exclude-from=.git/info/exclude -z
     fi
-    git_isolated ls-files --others --exclude-standard -z -- "${specs[@]}"
+    git_isolated ls-files --others --exclude-standard -z -- "${specs[@]}" |
+      while IFS= read -r -d '' name; do
+        [[ $name == */* ]] || printf '%s\0' "$name"
+      done
   } |
     LC_ALL=C sort -zu |
     while IFS= read -r -d '' name; do
@@ -70,7 +77,8 @@ if [[ -s "$excluded_placeholders" ]]; then
     tr '\0' '\n' >"$isolated/info/exclude"
   skipped_list=""
   while IFS= read -r -d '' name; do
-    skipped_list+="${skipped_list:+, }$name"
+    safe_name="$(plain_text "$name")"
+    skipped_list+="${skipped_list:+, }$safe_name"
   done <"$excluded_placeholders"
   printf 'Skipping empty sandbox placeholder file(s): %s\n' "$skipped_list" >&2
 fi

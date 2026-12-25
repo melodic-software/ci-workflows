@@ -263,6 +263,23 @@ test("the patch export leaves out the 14 empty root sandbox placeholders without
   );
   assert.ok(emptied.stderr.includes(".gitmodules"), emptied.stderr);
   assert.equal(emptied.stderr.includes(".env"), false, emptied.stderr);
+
+  const dirRoot = makeTemporaryDirectory("export-sandbox-dir-");
+  const { repo: dirRepo, baseSha: dirBase } = makeRepository(dirRoot);
+  writeFiles(dirRepo, {
+    ".env/__init__.py": "",
+    "z##[set-output name=artifact-path;]leak": "",
+    "real.txt": "ok\n",
+  });
+  fs.mkdirSync(path.join(dirRepo, ".git", "info"), { recursive: true });
+  fs.writeFileSync(path.join(dirRepo, ".git", "info", "exclude"), "/z*\n");
+  const dirExport = exportPatchWithLog(dirRoot, dirRepo, dirBase);
+  assert.deepEqual(
+    [...dirExport.patch.matchAll(/^diff --git a\/.+ b\/(.+)$/gmu)].map(([, name]) => name),
+    [".env/__init__.py", "real.txt"],
+  );
+  assert.equal(dirExport.stderr.includes("##["), false, dirExport.stderr);
+  assert.ok(dirExport.stderr.includes("##\\["), dirExport.stderr);
 });
 
 test("the patch export follows a folder with a submodule that became a link", () => {
