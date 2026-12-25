@@ -7,9 +7,9 @@ install_playwright="${INSTALL_PLAYWRIGHT:-false}"
 options_json="${OPTIONS_JSON:-}"
 browsers_dir="${PLAYWRIGHT_BROWSERS_DIR:-/opt/playwright-browsers}"
 
-pwsh_version="7.5.4"
-pwsh_sha256_x64="1fd7983fe56ca9e6233f126925edb24bf6b6b33e356b69996d925c4db94e2fef"
-pwsh_sha256_arm64="4b32d4cb86a43dfb83d5602d0294295bf22fafbf9e0785d1aaef81938cda92f8"
+pwsh_version="7.5.13"
+pwsh_sha256_x64="e9256bfc6ac98fcbec97270e8a986577a7346a587837cc80d30595eef3c2546b"
+pwsh_sha256_arm64="6a556353ccfb0a414b80322334eac29a540a398537d3cf8dcc3ecec9cd8abd66"
 
 if [[ -n "$options_json" && "$options_json" != "{}" ]] && command -v jq >/dev/null 2>&1; then
   if [[ "$install_pwsh" != "true" ]]; then
