@@ -141,6 +141,11 @@
         "codeql": { "$ref": "#/$defs/codeqlConfig" },
         "prContract": { "$ref": "#/$defs/prContractConfig" },
         "affectedTestCommand": { "type": "string", "pattern": "\\S" },
+        "prePrCommand": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "Local pre-PR parity check command so local sessions and the credential-free unblock verification job run the same deterministic validation before pushing. Runs on a bare checkout with an allowlisted environment within the pre-push gate timeout (default 180s), so it should only depend on repo-tracked tools/scripts or self-contained checks."
+        },
         "mutation": { "$ref": "#/$defs/mutationCheckConfig" },
         "mutationTesting": { "$ref": "#/$defs/mutationCheckConfig" },
         "ratchets": { "$ref": "./ratchet-overrides.schema.json" },
@@ -360,7 +365,7 @@
         }
       }
     },
-    "policyCascade": { "$ref": "#/$defs/policyCascadeConfig" },
+    "policyCascade": { "$ref": "./policy-cascade.schema.json" },
     "conventions": { "$ref": "./conventions.schema.json" }
   },
   "$defs": {
@@ -447,35 +452,6 @@
         }
       }
     },
-    "policyCascadeConfig": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "enabled": { "type": "boolean", "default": true },
-        "orgDefaultsPath": {
-          "type": "string",
-          "pattern": "\\S",
-          "default": "standards/review/policy-defaults.md"
-        },
-        "repoPolicyPath": {
-          "type": "string",
-          "pattern": "\\S",
-          "default": "docs/review/policy.md"
-        },
-        "fallbackThreatModelPath": {
-          "type": "string",
-          "pattern": "\\S",
-          "default": "docs/review/owner-threat-model.md"
-        },
-        "nestedFilename": { "type": "string", "pattern": "\\S", "default": "REVIEW-POLICY.md" },
-        "failClosedOnSelfEdit": { "type": "boolean", "default": true },
-        "breakGlassLabels": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "pattern": "\\S" }
-        }
-      }
-    },
     "semanticClassifierConfig": {
       "type": "object",
       "additionalProperties": false,
@@ -551,7 +527,14 @@
         "escalateOn": { "$ref": "#/$defs/escalateOn" },
         "skipPaths": { "$ref": "#/$defs/skipPaths" },
         "incremental": { "$ref": "#/$defs/stageIncrementalConfig" },
-        "semanticClassifier": { "$ref": "#/$defs/semanticClassifierConfig" }
+        "semanticClassifier": { "$ref": "#/$defs/semanticClassifierConfig" },
+        "activeAuthorCooldownMinutes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1440,
+          "default": 20,
+          "description": "Minutes after a non-bot head commit during which automatic pull-request-unblocking runs skip with active-session-cooldown (bypassed on explicit workflow_dispatch). Set to 0 to disable."
+        }
       }
     },
     "specVerifyMode": {
@@ -614,6 +597,13 @@
         "skipPaths": { "$ref": "#/$defs/skipPaths" },
         "incremental": { "$ref": "#/$defs/stageIncrementalConfig" },
         "semanticClassifier": { "$ref": "#/$defs/semanticClassifierConfig" },
+        "activeAuthorCooldownMinutes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1440,
+          "default": 20,
+          "description": "Minutes after a non-bot head commit during which automatic pull-request-unblocking runs skip with active-session-cooldown (bypassed on explicit workflow_dispatch). Set to 0 to disable."
+        },
         "prePushSimplify": { "type": "boolean" }
       }
     },

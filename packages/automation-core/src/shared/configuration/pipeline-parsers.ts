@@ -30,6 +30,7 @@ const CHECKS_KEYS: ReadonlySet<string> = new Set([
   "codeql",
   "prContract",
   "affectedTestCommand",
+  "prePrCommand",
   "mutation",
   "mutationTesting",
   "ratchets",
@@ -197,6 +198,35 @@ function parseStatefulVerification(
   };
 }
 
+function parseChecksMutationSections(
+  raw: Readonly<Record<string, unknown>>,
+  rejections: Rejection[],
+): Pick<ResolvedAutomationConfig["checks"], "mutation" | "mutationTesting"> {
+  for (const section of ["mutation", "mutationTesting"] as const) {
+    const settings = raw[section];
+    if (isPlainObject(settings)) {
+      rejectUnknownKeys(
+        settings,
+        MUTATION_CHECK_KEYS,
+        `checks.${section}`,
+        rejections,
+        "mutation property",
+      );
+    }
+  }
+  const mutation = parseMutationTestingConfig(raw.mutation, "checks.mutation", rejections);
+  const mutationTesting = parseMutationTestingConfig(
+    raw.mutationTesting,
+    "checks.mutationTesting",
+    rejections,
+    mutation,
+  );
+  return {
+    ...(mutation === undefined ? {} : { mutation }),
+    ...(mutationTesting === undefined ? {} : { mutationTesting }),
+  };
+}
+
 export function parseChecksConfig(
   raw: unknown,
   rejections: Rejection[],
@@ -217,25 +247,8 @@ export function parseChecksConfig(
   const codeql = parseCodeqlChecksConfig(raw.codeql, rejections);
   const prContract = parsePrContractChecksConfig(raw.prContract, rejections);
   const affectedTestCommand = readOptionalString(raw, "affectedTestCommand", "checks", rejections);
-  for (const section of ["mutation", "mutationTesting"] as const) {
-    const settings = raw[section];
-    if (isPlainObject(settings)) {
-      rejectUnknownKeys(
-        settings,
-        MUTATION_CHECK_KEYS,
-        `checks.${section}`,
-        rejections,
-        "mutation property",
-      );
-    }
-  }
-  const mutation = parseMutationTestingConfig(raw.mutation, "checks.mutation", rejections);
-  const mutationTesting = parseMutationTestingConfig(
-    raw.mutationTesting,
-    "checks.mutationTesting",
-    rejections,
-    mutation,
-  );
+  const prePrCommand = readOptionalString(raw, "prePrCommand", "checks", rejections);
+  const mutations = parseChecksMutationSections(raw, rejections);
   const customChecks = parseCustomChecks(raw.customChecks, rejections);
   const statefulVerification = parseStatefulVerification(raw.statefulVerification, rejections);
 
@@ -247,8 +260,8 @@ export function parseChecksConfig(
     ...(codeql === undefined ? {} : { codeql }),
     ...(prContract === undefined ? {} : { prContract }),
     ...(affectedTestCommand === undefined ? {} : { affectedTestCommand }),
-    ...(mutation === undefined ? {} : { mutation }),
-    ...(mutationTesting === undefined ? {} : { mutationTesting }),
+    ...(prePrCommand === undefined ? {} : { prePrCommand }),
+    ...mutations,
     customChecks,
     ...(statefulVerification === undefined ? {} : { statefulVerification }),
   };
@@ -265,8 +278,9 @@ export function parseReviewersConfig(
   if (!acceptsObject(raw, "reviewers", "reviewers", rejections)) return defaults;
   rejectUnknownKeys(raw, REVIEWERS_KEYS, "reviewers", rejections, "reviewers property");
   const trustedBots =
-    readOptionalStringArray(raw, "trustedBots", "reviewers", rejections, { item: BOT_LOGIN }) ??
-    defaults.trustedBots;
+    readOptionalStringArray(raw, "trustedBots", "reviewers", rejections, {
+      item: BOT_LOGIN,
+    }) ?? defaults.trustedBots;
   return { trustedBots };
 }
 
@@ -307,8 +321,9 @@ export function parsePipelineConfig(
       rejections,
     ) ?? defaults.executionMode;
   const stageOrder =
-    readOptionalStringArray(raw, "stageOrder", "pipeline", rejections, { minItems: 1 }) ??
-    defaults.stageOrder;
+    readOptionalStringArray(raw, "stageOrder", "pipeline", rejections, {
+      minItems: 1,
+    }) ?? defaults.stageOrder;
 
   return {
     executionMode,

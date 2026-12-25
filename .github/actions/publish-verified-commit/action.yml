@@ -9,11 +9,11 @@ inputs:
   branch:
     description: Target branch name (without `refs/heads/`).
     required: false
-    default: ''
+    default: ""
   commit-headline:
     description: Commit message headline (first line).
     required: false
-    default: ''
+    default: ""
   token:
     description: GitHub token with `contents:write` (`PUSH_TOKEN || github.token`).
     required: true
@@ -22,14 +22,14 @@ inputs:
       Optional JSON object carrying non-secret kebab-case commit options
       (commit-body, expected-head-oid, base-sha, create-branch, reset-to-base,
       max-attempts, patch-file, structured-output-file, stage-dir, stage-subdir,
-      enforce-restricted-paths). Secrets such as token must be passed as
-      dedicated inputs.
+      enforce-restricted-paths, expected-patch-sha256). Secrets such as token
+      must be passed as dedicated inputs.
     required: false
-    default: '{}'
+    default: "{}"
 
 outputs:
   pushed:
-    description: '`true` when a verified commit was created on the remote branch.'
+    description: "`true` when a verified commit was created on the remote branch."
     value: ${{ steps.commit.outputs.pushed }}
   branch:
     description: Target branch name.
@@ -66,17 +66,18 @@ runs:
         GITHUB_GRAPHQL_URL: ${{ github.graphql_url }}
         BRANCH: ${{ inputs.branch }}
         COMMIT_HEADLINE: ${{ inputs.commit-headline }}
-        COMMIT_BODY: ''
-        EXPECTED_HEAD_OID: ''
-        BASE_SHA: ''
-        CREATE_BRANCH: 'false'
-        RESET_TO_BASE: 'false'
-        MAX_ATTEMPTS: '1'
-        PATCH_FILE: ''
-        STRUCTURED_OUTPUT_FILE: ''
-        STAGE_DIR: ''
-        STAGE_SUBDIR: ''
-        ENFORCE_RESTRICTED_PATHS: 'true'
+        COMMIT_BODY: ""
+        EXPECTED_HEAD_OID: ""
+        BASE_SHA: ""
+        CREATE_BRANCH: "false"
+        RESET_TO_BASE: "false"
+        MAX_ATTEMPTS: "1"
+        PATCH_FILE: ""
+        STRUCTURED_OUTPUT_FILE: ""
+        STAGE_DIR: ""
+        STAGE_SUBDIR: ""
+        ENFORCE_RESTRICTED_PATHS: "true"
+        EXPECTED_PATCH_SHA256: ""
         STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         OPTIONS_JSON: ${{ inputs.options-json }}
       run: node "$GITHUB_ACTION_PATH/run.mjs"

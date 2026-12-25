@@ -1,0 +1,51 @@
+name: Verify Unblock Patch
+description: >-
+  Apply an exported unblock patch in a credential-free checkout, compute its
+  SHA-256 digest, and run the configured checks.prePrCommand or available
+  lefthook/comment-lint pre-push gate with an allowlisted environment and
+  index/worktree immutability checks.
+
+inputs:
+  patch-file:
+    description: Filesystem path to the exported unified patch file to verify.
+    required: true
+  pre-push-command:
+    description: Trusted default-branch checks.prePrCommand to execute, or empty to use available fallbacks.
+    required: false
+    default: ''
+  timeout-ms:
+    description: Optional gate timeout override in milliseconds.
+    required: false
+    default: ''
+  standards-dir:
+    description: Optional downloaded melodic-software/standards directory for comment-lint fallback.
+    required: false
+    default: ''
+
+outputs:
+  verified:
+    description: '`true` when the patch applied cleanly and passed pre-push verification.'
+    value: ${{ steps.verify.outputs.verified }}
+  patch-sha256:
+    description: Lowercase 64-hex SHA-256 digest of the verified patch file, or empty on failure.
+    value: ${{ steps.verify.outputs.patch-sha256 }}
+  rejected-reason:
+    description: Non-empty sanitized failure reason when verification rejects the patch.
+    value: ${{ steps.verify.outputs.rejected-reason }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Run credential-free pre-push verification gate
+      id: verify
+      shell: bash
+      env:
+        PATCH_FILE: ${{ inputs.patch-file }}
+        PRE_PUSH_COMMAND: ${{ inputs.pre-push-command }}
+        PRE_PUSH_TIMEOUT_MS: ${{ inputs.timeout-ms }}
+        STANDARDS_DIR: ${{ inputs.standards-dir }}
+      run: node "$GITHUB_ACTION_PATH/run.mjs"

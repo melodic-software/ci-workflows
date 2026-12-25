@@ -7,7 +7,11 @@ type StageKey = keyof StageExecutionConfig;
 
 const POLICY_KEYS: readonly StageKey[] = ["enabled", "mode", "escalateOn", "skipPaths"];
 
-const REVIEW_KEYS: readonly StageKey[] = ["incremental", "semanticClassifier"];
+const REVIEW_KEYS: readonly StageKey[] = [
+  "incremental",
+  "semanticClassifier",
+  "activeAuthorCooldownMinutes",
+];
 
 const RUN_KEYS: readonly StageKey[] = [
   ...POLICY_KEYS,

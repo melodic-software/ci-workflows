@@ -16,8 +16,8 @@ inputs:
     description: >-
       Optional JSON object carrying `unblock-enabled`, `reviewers-trusted-bots`,
       `max-rounds`, `pipeline-outcome`, `trigger-event`, `failed-run-id`,
-      `failed-head-sha`, `merge-group-base-sha`, `stale-base-sync`, and
-      `conflict-action`.
+      `failed-head-sha`, `merge-group-base-sha`, `stale-base-sync`,
+      `conflict-action`, and `active-author-cooldown-minutes`.
     required: false
     default: "{}"
   standards-dir:
@@ -26,7 +26,7 @@ inputs:
       may ask Codex for a review and whose review threads count. When empty,
       only organization members count, and our own apps cannot ask.
     required: false
-    default: ''
+    default: ""
   github-token:
     description: Optional GitHub token used for API reads (defaults to github.token).
     required: false

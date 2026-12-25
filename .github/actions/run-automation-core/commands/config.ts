@@ -105,6 +105,8 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
   const prePushSimplify =
     stageExec?.prePushSimplify ??
     (canonicalStage === "work-implementation" && simplifyTrigger === "pre-review");
+  const activeAuthorCooldownMinutes =
+    stageExec?.activeAuthorCooldownMinutes ?? stagePolicy?.activeAuthorCooldownMinutes;
   const incrementalConfig =
     stageExec?.incremental ?? stagePolicy?.incremental ?? DEFAULT_STAGE_INCREMENTAL_CONFIG;
   const effectiveMode = nestedClassifier?.mode ?? stageExec?.mode ?? stagePolicy?.mode ?? "";
@@ -127,6 +129,7 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
           confidenceThreshold: nestedClassifier.confidenceThreshold,
           allowScopeDeltaCarryForward: nestedClassifier.allowScopeDeltaCarryForward,
         }),
+    ...(activeAuthorCooldownMinutes === undefined ? {} : { activeAuthorCooldownMinutes }),
   };
   const credentialEnv = providerMeta.defaultEnvVar;
 
@@ -166,6 +169,9 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
       "telemetry-sink": config.telemetry.sink,
       "reviewers-trusted-bots": JSON.stringify(config.reviewers.trustedBots),
       "check-tools": JSON.stringify(config.checks.tools),
+      "checks-pre-pr-command": config.checks.prePrCommand ?? "",
+      "active-author-cooldown-minutes":
+        activeAuthorCooldownMinutes === undefined ? "" : String(activeAuthorCooldownMinutes),
     },
     summaryMarkdown: renderStageStepSummary({
       stageId: canonicalStage || "resolve-config",

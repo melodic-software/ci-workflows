@@ -105,6 +105,21 @@ test("the loader reads no setting that the schema lacks", () => {
 const ACCEPTED: Readonly<Record<string, object>> = {
   "version 1": VERSION_1,
   "a list of tools": { ...VERSION_1, checks: { tools: ["biome"] } },
+  "a pre-PR parity check command": {
+    ...VERSION_1,
+    checks: { prePrCommand: "bash scripts/pre-pr-check.sh" },
+  },
+  "an active-author cooldown on pull-request-unblocking": stage("pull-request-unblocking", {
+    activeAuthorCooldownMinutes: 20,
+  }),
+  "a disabled active-author cooldown on execution stage": {
+    ...VERSION_1,
+    execution: {
+      stages: {
+        "pull-request-unblocking": { activeAuthorCooldownMinutes: 0 },
+      },
+    },
+  },
   "every effort level": {
     ...VERSION_1,
     execution: {
@@ -355,7 +370,10 @@ const MESSAGES: Readonly<Record<string, readonly [object, string]>> = {
     'Invalid static analysis mode: found "enforcing ". Fix: use one of auto, enforcing, advisory. Not a fix: deleting the setting, because the default then applies',
   ],
   "a server name of another form": [
-    { ...VERSION_1, execution: { mcpServers: [{ name: "a_b", transport: "stdio" }] } },
+    {
+      ...VERSION_1,
+      execution: { mcpServers: [{ name: "a_b", transport: "stdio" }] },
+    },
     'Expected lower-case words joined by single hyphens, found "a_b". Fix: write it in that form. Not a fix: deleting it, because every server needs one',
   ],
   "a custom check without a command": [

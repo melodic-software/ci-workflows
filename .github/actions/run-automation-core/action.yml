@@ -205,6 +205,12 @@ outputs:
   check-tools:
     description: JSON array of configured check tools from `automation.json`.
     value: ${{ steps.run.outputs.check-tools }}
+  checks-pre-pr-command:
+    description: Configured `checks.prePrCommand` parity check command from `automation.json`, or empty.
+    value: ${{ steps.run.outputs.checks-pre-pr-command }}
+  active-author-cooldown-minutes:
+    description: Configured `activeAuthorCooldownMinutes` for the resolved stage, or empty when using the default.
+    value: ${{ steps.run.outputs.active-author-cooldown-minutes }}
   traceparent:
     description: Derived or propagated W3C `traceparent`.
     value: ${{ steps.run.outputs.traceparent }}
@@ -334,6 +340,9 @@ outputs:
   validated-threads-json:
     description: JSON array of allowlist-validated `{ id, reply }` review thread resolutions.
     value: ${{ steps.run.outputs.validated-threads-json }}
+  has-thread-only-work:
+    description: "`true` when allowlist-validated thread resolutions exist without an unblock patch."
+    value: ${{ steps.run.outputs.has-thread-only-work }}
   rejected-thread-count:
     description: Count of agent-proposed thread resolutions rejected by allowlist.
     value: ${{ steps.run.outputs.rejected-thread-count }}

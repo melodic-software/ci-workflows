@@ -24,6 +24,26 @@ export {
   planAllowScriptsPinFix,
   planPipGroupParityFix,
 } from "./dependabot-deterministic-fix.ts";
+export {
+  buildSanitizedGateEnv,
+  DEFAULT_PRE_PUSH_GATE_ENV_ALLOWLIST,
+  DEFAULT_PRE_PUSH_GATE_TIMEOUT_MS,
+  formatPrePushGateFailure,
+  LEFTHOOK_CONFIG_FILENAMES,
+  MAX_PRE_PUSH_GATE_EXCERPT_CHARS,
+  MAX_PRE_PUSH_GATE_TIMEOUT_MS,
+  normalizePrePushGateTimeoutMs,
+  type PrePushGateAvailability,
+  type PrePushGateExecutionResult,
+  type PrePushGateOutcome,
+  type PrePushGateRunnerPort,
+  type PrePushGateStep,
+  type PrePushGateStepKind,
+  type ResolvePrePushGatePlanInput,
+  resolvePrePushGatePlan,
+  runPrePushVerificationGate,
+  STANDARDS_COMMENT_LINT_REL_PATH,
+} from "./pre-push-gate.ts";
 export { isReviewOnHold, isReviewVerdictCheck } from "./review-hold.ts";
 export {
   type BranchMergeHttpResponse,
@@ -55,10 +75,18 @@ export {
   validateResolvedThreads,
 } from "./thread-resolution.ts";
 export {
+  ACTIVE_SESSION_COOLDOWN_REASON,
+  type ActiveAuthorCooldownDecision,
+  type ActiveAuthorCooldownInput,
   type AttemptKeyInput,
   type BaseBranchHealth,
   computeAttemptKey,
+  DEFAULT_ACTIVE_AUTHOR_COOLDOWN_MINUTES,
+  DEFAULT_KNOWN_BOT_LOGINS,
+  evaluateActiveAuthorCooldown,
   evaluateUnblockEligibility,
+  MAX_ACTIVE_AUTHOR_COOLDOWN_MINUTES,
+  normalizeActiveAuthorCooldownMinutes,
   type UnblockEligibilityDecision,
   type UnblockEligibilityInput,
   type UnblockTargetMode,

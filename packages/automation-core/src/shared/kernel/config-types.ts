@@ -104,6 +104,7 @@ export interface ChecksConfig {
   readonly codeql?: CodeqlChecksConfig | undefined;
   readonly prContract?: PrContractChecksConfig | undefined;
   readonly affectedTestCommand?: string | undefined;
+  readonly prePrCommand?: string | undefined;
   readonly mutation?: MutationTestingConfig | undefined;
   readonly mutationTesting?: MutationTestingConfig | undefined;
   readonly customChecks: readonly CustomCheckConfig[];
@@ -217,6 +218,7 @@ export interface StageExecutionConfig extends MutationTestingConfig, Architectur
   readonly skipPaths?: readonly string[] | undefined;
   readonly incremental?: StageIncrementalConfig | undefined;
   readonly semanticClassifier?: SemanticClassifierConfig | undefined;
+  readonly activeAuthorCooldownMinutes?: number | undefined;
   readonly prePushSimplify?: boolean | undefined;
 }
 
@@ -234,6 +236,7 @@ export interface StagePolicyEntry extends MutationTestingConfig, ArchitectureSca
   readonly skipPaths?: readonly string[] | undefined;
   readonly incremental?: StageIncrementalConfig | undefined;
   readonly semanticClassifier?: SemanticClassifierConfig | undefined;
+  readonly activeAuthorCooldownMinutes?: number | undefined;
 }
 
 export interface CapabilityActivityPolicy {

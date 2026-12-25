@@ -129,11 +129,13 @@ function threadResult(
   threads: readonly ThreadReply[],
   rejectedCount: number,
   skippedReason = "",
+  hasPatch = false,
 ): CommandResult {
   return {
     outputs: {
       "result-json": JSON.stringify(result),
       "validated-threads-json": JSON.stringify(threads),
+      "has-thread-only-work": String(threads.length > 0 && !hasPatch),
       "rejected-thread-count": String(rejectedCount),
       "skipped-reason": skippedReason,
     },
@@ -141,12 +143,13 @@ function threadResult(
   };
 }
 
-function validationResult(validation: ThreadValidation): CommandResult {
+function validationResult(validation: ThreadValidation, hasPatch = false): CommandResult {
   return threadResult(
     validation,
     validation.accepted,
     validation.rejected.length,
     validation.skippedReason,
+    hasPatch,
   );
 }
 
@@ -197,25 +200,29 @@ export function handleValidateResolvedThreads(ctx: CommandExecutionContext): Com
     }
     const outputObj = JSON.parse(readFileSync(outputFile, "utf8")) as Record<string, unknown>;
     const context = JSON.parse(readFileSync(contextFile, "utf8")) as Record<string, unknown>;
+    const hasPatch =
+      typeof payload.hasPatch === "boolean"
+        ? payload.hasPatch
+        : process.env.AUTOMATION_UNBLOCK_HAS_PATCH === "true";
     return validationResult(
       validateThreadOutputAgainstContext({
         outputObj,
         unresolvedThreads: normalizeReviewThreads(context.unresolvedThreads),
-        hasPatch:
-          typeof payload.hasPatch === "boolean"
-            ? payload.hasPatch
-            : process.env.AUTOMATION_UNBLOCK_HAS_PATCH === "true",
+        hasPatch,
       }),
+      hasPatch,
     );
   }
 
   if (payload.output && typeof payload.output === "object" && !Array.isArray(payload.output)) {
+    const hasPatch = Boolean(payload.hasPatch);
     return validationResult(
       validateThreadOutputAgainstContext({
         outputObj: payload.output as Record<string, unknown>,
         unresolvedThreads: normalizeReviewThreads(payload.unresolvedThreads),
-        hasPatch: Boolean(payload.hasPatch),
+        hasPatch,
       }),
+      hasPatch,
     );
   }
 

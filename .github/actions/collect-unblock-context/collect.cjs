@@ -33,7 +33,17 @@ const PR_UNBLOCK_CONTEXT_QUERY = `query($owner: String!, $repo: String!, $number
       headRepository { nameWithOwner }
       baseRepository { nameWithOwner }
       labels(first: 50) { pageInfo { hasNextPage } nodes { name } }
-      commits(last: 100) { nodes { commit { messageHeadline author { user { login } } } } }
+      commits(last: 100) {
+        nodes {
+          commit {
+            oid
+            committedDate
+            authoredDate
+            messageHeadline
+            author { name user { login } }
+          }
+        }
+      }
       reviewThreads(first: 100) {
         pageInfo { hasNextPage }
         nodes {
@@ -74,6 +84,51 @@ function countPushedRounds(commitNodes, prNumber) {
       MARKER_BOTS.has(baseBotLogin(commit?.author?.user?.login)) &&
       commit.messageHeadline === headline,
   ).length;
+}
+
+function extractHeadCommitMetadata(commitNodes, headSha, configuredBots = new Set()) {
+  const nodes = Array.isArray(commitNodes) ? commitNodes : [];
+  const normalizedHead = String(headSha || "")
+    .trim()
+    .toLowerCase();
+  const matched =
+    (normalizedHead
+      ? nodes.find(
+          (entry) =>
+            String(entry?.commit?.oid || "")
+              .trim()
+              .toLowerCase() === normalizedHead,
+        )
+      : undefined) || nodes[nodes.length - 1];
+  const commit = matched?.commit;
+  if (!commit) {
+    return {
+      headCommitTimestamp: "",
+      headCommitAuthorLogin: "",
+      headCommitAuthorIsBot: false,
+    };
+  }
+  const userLogin = String(commit.author?.user?.login || "").trim();
+  const authorName = String(commit.author?.name || "").trim();
+  const authorLogin = userLogin || authorName;
+  const baseLogin = baseBotLogin(authorLogin);
+  const headCommitAuthorIsBot =
+    /\[bot\]$/iu.test(authorLogin) ||
+    MARKER_BOTS.has(baseLogin) ||
+    baseLogin === "dependabot" ||
+    baseLogin === "renovate" ||
+    configuredBots.has(baseLogin);
+  return {
+    headCommitTimestamp: String(commit.committedDate || commit.authoredDate || "").trim(),
+    headCommitAuthorLogin: authorLogin,
+    headCommitAuthorIsBot,
+  };
+}
+
+function parseOptionalCooldownMinutes(rawValue) {
+  const trimmed = String(rawValue ?? "").trim();
+  if (trimmed === "" || !/^\d+$/u.test(trimmed)) return undefined;
+  return Number.parseInt(trimmed, 10);
 }
 
 function filterUnresolvedThreads(rawThreads, { configuredBots, feedbackBots, people }) {
@@ -378,6 +433,7 @@ function resolveCollectEnv(env) {
     ["merge-group-base-sha", "MERGE_GROUP_BASE_SHA"],
     ["stale-base-sync", "STALE_BASE_SYNC"],
     ["conflict-action", "CONFLICT_ACTION"],
+    ["active-author-cooldown-minutes", "ACTIVE_AUTHOR_COOLDOWN_MINUTES"],
   ];
   for (const [optKey, envKey] of map) {
     if (
@@ -600,6 +656,10 @@ async function collectUnblockContext({ github, context, core, env }) {
   });
 
   const labels = (pr?.labels?.nodes || []).map((label) => label?.name || "").filter(Boolean);
+  const headCommitMeta = extractHeadCommitMetadata(pr?.commits?.nodes, headSha, configuredBots);
+  const activeAuthorCooldownMinutes = parseOptionalCooldownMinutes(
+    effectiveEnv.ACTIVE_AUTHOR_COOLDOWN_MINUTES,
+  );
   const baseBranchHealth = await collectBaseBranchHealth({
     github,
     repo: context.repo,
@@ -634,6 +694,10 @@ async function collectUnblockContext({ github, context, core, env }) {
       prState: pr?.state || "",
       authorLogin,
       authorIsBot,
+      headCommitTimestamp: headCommitMeta.headCommitTimestamp,
+      headCommitAuthorLogin: headCommitMeta.headCommitAuthorLogin,
+      headCommitAuthorIsBot: headCommitMeta.headCommitAuthorIsBot,
+      ...(activeAuthorCooldownMinutes === undefined ? {} : { activeAuthorCooldownMinutes }),
       isDraft: Boolean(pr?.isDraft),
       isCrossRepository: Boolean(pr?.isCrossRepository),
       headRepoFullName: pr?.headRepository?.nameWithOwner || "",
@@ -662,6 +726,7 @@ module.exports = Object.freeze({
   collectUnblockContext,
   countPushedRounds,
   decodeLogPayload,
+  extractHeadCommitMetadata,
   filterUnresolvedThreads,
   inferPipelineOutcome,
   isBreakGlassPullRequest,

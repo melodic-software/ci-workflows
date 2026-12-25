@@ -125,6 +125,25 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
   let reason = "";
   let shouldEscalate = false;
   let deterministicOnly = false;
+  let cooldownDecision: ReturnType<typeof evaluateUnblockEligibility>["cooldown"];
+  const rawCooldown = payload.activeAuthorCooldownMinutes;
+  const activeAuthorCooldownMinutes =
+    typeof rawCooldown === "number" && Number.isFinite(rawCooldown)
+      ? Math.trunc(rawCooldown)
+      : typeof rawCooldown === "string" && /^\d+$/u.test(rawCooldown.trim())
+        ? Number.parseInt(rawCooldown.trim(), 10)
+        : undefined;
+  const headCommitTimestamp =
+    typeof payload.headCommitTimestamp === "string"
+      ? payload.headCommitTimestamp.trim()
+      : undefined;
+  const headCommitAuthorLogin =
+    typeof payload.headCommitAuthorLogin === "string"
+      ? payload.headCommitAuthorLogin.trim()
+      : undefined;
+  const headCommitAuthorIsBot =
+    typeof payload.headCommitAuthorIsBot === "boolean" ? payload.headCommitAuthorIsBot : undefined;
+  const nowIso = typeof payload.nowIso === "string" ? payload.nowIso.trim() : undefined;
   const rawHealth = String(payload.baseBranchHealth ?? "")
     .trim()
     .toLowerCase();
@@ -169,11 +188,18 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
         typeof payload.allowDeterministicDependabotFix === "boolean"
           ? payload.allowDeterministicDependabotFix
           : true,
+      ...(headCommitTimestamp ? { headCommitTimestamp } : {}),
+      ...(headCommitAuthorLogin ? { headCommitAuthorLogin } : {}),
+      ...(headCommitAuthorIsBot === undefined ? {} : { headCommitAuthorIsBot }),
+      ...(activeAuthorCooldownMinutes === undefined ? {} : { activeAuthorCooldownMinutes }),
+      ...(triggerEvent ? { triggerEvent } : {}),
+      ...(nowIso ? { nowIso } : {}),
     });
     eligible = decision.eligible;
     targetMode = decision.targetMode;
     reason = decision.reason;
     deterministicOnly = Boolean(decision.deterministicOnly);
+    cooldownDecision = decision.cooldown;
     const alreadyHeld = hasHumanHoldLabel(labels);
     shouldEscalate =
       !eligible &&
@@ -242,6 +268,7 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
         deterministicOnly,
         baseBranchHealth,
         reason,
+        ...(cooldownDecision === undefined ? {} : { cooldown: cooldownDecision }),
         attemptKey,
         marker,
         staleBasePlan,

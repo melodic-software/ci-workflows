@@ -412,9 +412,20 @@ test("threads are closed in the shared push-unblock control job using one unbloc
   const { jobs } = wf;
   assert.equal(jobs["close-threads"], undefined);
   assert.equal(wf.concurrency?.queue, undefined);
+  const verifyJob = jobs["verify-unblock"];
+  assert.ok(verifyJob, "verify-unblock job must exist to isolate pre-push repo code execution");
+  assert.deepEqual(verifyJob.needs, ["resolve-unblock", "unblock-pr"]);
+  assert.deepEqual(verifyJob.permissions, { contents: "read" });
+  assert.equal(verifyJob.permissions["id-token"], undefined);
+  assert.ok(
+    verifyJob.steps.some(
+      (candidate) => candidate.uses === "$/.github/actions/verify-unblock-patch",
+    ),
+  );
+
   const job = jobs["push-unblock"];
   const hasPatch = "needs.unblock-pr.outputs.patch-artifact != ''";
-  assert.deepEqual(job.needs, ["resolve-unblock", "unblock-pr"]);
+  assert.deepEqual(job.needs, ["resolve-unblock", "unblock-pr", "verify-unblock"]);
   assert.deepEqual(job.permissions, { contents: "read", "id-token": "write" });
 
   assert.deepEqual(
@@ -450,7 +461,7 @@ test("threads are closed in the shared push-unblock control job using one unbloc
   );
   assert.equal(
     step("mint").if,
-    `\${{ needs.resolve-unblock.outputs.has-broker == 'true' && ((needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.patch-artifact != '') || (${hasThreads})) }}`,
+    `\${{ needs.resolve-unblock.outputs.has-broker == 'true' && (needs.verify-unblock.outputs.verified == 'true' || steps.validate-threads.outputs.has-thread-only-work == 'true') }}`,
   );
   assert.equal(step("mint").with.lane, "unblock-pull-request");
   assert.equal(step("mint").with.activity, "unblock");

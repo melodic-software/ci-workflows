@@ -367,3 +367,94 @@ test("evaluateUnblockEligibility pauses non-break-glass PRs when baseBranchHealt
   });
   assert.equal(dependabotConflicting.eligible, false);
 });
+
+test("evaluateUnblockEligibility enforces configurable active-session-cooldown for recent non-bot commits", () => {
+  const failingSnapshot = openSnapshot({
+    number: 306,
+    headSha: "334455667788",
+    checks: [{ name: "unit-tests", kind: "check", state: "FAILURE" }],
+  });
+  const nowIso = "2026-12-25T18:30:00Z";
+
+  const withinDefaultCooldown = evaluateUnblockEligibility({
+    snapshot: failingSnapshot,
+    labels: [],
+    authorLogin: "maintainer",
+    attemptCount: 0,
+    headCommitTimestamp: "2026-12-25T18:25:00Z",
+    headCommitAuthorLogin: "maintainer",
+    headCommitAuthorIsBot: false,
+    nowIso,
+  });
+  assert.equal(withinDefaultCooldown.eligible, false);
+  assert.equal(withinDefaultCooldown.targetMode, "none");
+  assert.equal(withinDefaultCooldown.reason, "active-session-cooldown");
+  assert.equal(withinDefaultCooldown.cooldown?.active, true);
+  assert.equal(withinDefaultCooldown.cooldown?.cooldownMinutes, 20);
+  assert.equal(withinDefaultCooldown.cooldown?.remainingMinutes, 15);
+
+  const afterDefaultCooldown = evaluateUnblockEligibility({
+    snapshot: failingSnapshot,
+    labels: [],
+    authorLogin: "maintainer",
+    attemptCount: 0,
+    headCommitTimestamp: "2026-12-25T18:09:00Z",
+    headCommitAuthorLogin: "maintainer",
+    headCommitAuthorIsBot: false,
+    nowIso,
+  });
+  assert.equal(afterDefaultCooldown.eligible, true);
+  assert.equal(afterDefaultCooldown.targetMode, "fix-checks");
+
+  const disabledCooldown = evaluateUnblockEligibility({
+    snapshot: failingSnapshot,
+    labels: [],
+    authorLogin: "maintainer",
+    attemptCount: 0,
+    headCommitTimestamp: "2026-12-25T18:29:00Z",
+    headCommitAuthorLogin: "maintainer",
+    headCommitAuthorIsBot: false,
+    activeAuthorCooldownMinutes: 0,
+    nowIso,
+  });
+  assert.equal(disabledCooldown.eligible, true);
+
+  const botCommitExempt = evaluateUnblockEligibility({
+    snapshot: failingSnapshot,
+    labels: [],
+    authorLogin: "maintainer",
+    attemptCount: 0,
+    headCommitTimestamp: "2026-12-25T18:29:00Z",
+    headCommitAuthorLogin: "melodic-automation-lanes[bot]",
+    headCommitAuthorIsBot: true,
+    nowIso,
+  });
+  assert.equal(botCommitExempt.eligible, true);
+
+  const customCooldownActive = evaluateUnblockEligibility({
+    snapshot: failingSnapshot,
+    labels: [],
+    authorLogin: "maintainer",
+    attemptCount: 0,
+    headCommitTimestamp: "2026-12-25T18:21:00Z",
+    headCommitAuthorLogin: "maintainer",
+    activeAuthorCooldownMinutes: 10,
+    nowIso,
+  });
+  assert.equal(customCooldownActive.eligible, false);
+  assert.equal(customCooldownActive.reason, "active-session-cooldown");
+
+  const manualDispatchBypass = evaluateUnblockEligibility({
+    snapshot: failingSnapshot,
+    labels: [],
+    authorLogin: "maintainer",
+    attemptCount: 0,
+    headCommitTimestamp: "2026-12-25T18:29:00Z",
+    headCommitAuthorLogin: "maintainer",
+    headCommitAuthorIsBot: false,
+    triggerEvent: "workflow_dispatch",
+    nowIso,
+  });
+  assert.equal(manualDispatchBypass.eligible, true);
+  assert.equal(manualDispatchBypass.targetMode, "fix-checks");
+});

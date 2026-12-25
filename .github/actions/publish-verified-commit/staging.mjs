@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -10,20 +11,47 @@ import {
 
 import { findContentRejection } from "./content-scan.mjs";
 
+const GIT_SAFE_ENV = Object.freeze({ GIT_NO_REPLACE_OBJECTS: "1" });
+const SHA256_RE = /^[0-9a-f]{64}$/u;
+
 function resetWorkingTree(cwd) {
-  spawnSync("git", ["reset", "--hard", "HEAD"], { cwd, stdio: "ignore" });
-  spawnSync("git", ["clean", "-fd"], { cwd, stdio: "ignore" });
+  const env = { ...process.env, ...GIT_SAFE_ENV };
+  spawnSync("git", ["reset", "--hard", "HEAD"], { cwd, env, stdio: "ignore" });
+  spawnSync("git", ["clean", "-fd"], { cwd, env, stdio: "ignore" });
+}
+
+function verifyExpectedPatchDigest(
+  patchFile,
+  expectedPatchSha256,
+  requireExpectedPatchSha256 = false,
+) {
+  const expected = String(expectedPatchSha256 || "")
+    .trim()
+    .toLowerCase();
+  if (expected === "") {
+    return requireExpectedPatchSha256 ? "missing expected-patch-sha256 digest" : "";
+  }
+  if (!SHA256_RE.test(expected)) {
+    return "invalid expected-patch-sha256 digest";
+  }
+  const actual = crypto.createHash("sha256").update(fs.readFileSync(patchFile)).digest("hex");
+  return actual === expected
+    ? ""
+    : `patch digest mismatch (expected ${expected.slice(0, 12)}, got ${actual.slice(0, 12)})`;
 }
 
 export function prepareStagedChanges({
   cwd,
   structuredOutputFile,
   patchFile,
+  expectedPatchSha256 = "",
+  requireExpectedPatchSha256 = false,
   stageDir,
   stageSubdir,
   enforceRestrictedPaths,
   standardsDir,
 }) {
+  const gitEnv = { ...process.env, ...GIT_SAFE_ENV };
   const skip = (rejectedReason = "") => ({
     ready: false,
     rejectedReason,
@@ -51,8 +79,17 @@ export function prepareStagedChanges({
     if (!fs.existsSync(patchFile) || fs.statSync(patchFile).size === 0) {
       return skip();
     }
+    const digestError = verifyExpectedPatchDigest(
+      patchFile,
+      expectedPatchSha256,
+      requireExpectedPatchSha256,
+    );
+    if (digestError) {
+      return skip(digestError);
+    }
     const summaryRes = spawnSync("git", ["apply", "--summary", patchFile], {
       cwd,
+      env: gitEnv,
       encoding: "utf8",
     });
     if (summaryRes.status !== 0) {
@@ -63,13 +100,14 @@ export function prepareStagedChanges({
     }
     const checkRes = spawnSync("git", ["apply", "--check", patchFile], {
       cwd,
+      env: gitEnv,
       stdio: "ignore",
     });
     if (checkRes.status !== 0) {
       return skip("patch failed git apply --check");
     }
-    execFileSync("git", ["apply", patchFile], { cwd, stdio: "inherit" });
-    execFileSync("git", ["add", "-A"], { cwd, stdio: "inherit" });
+    execFileSync("git", ["apply", patchFile], { cwd, env: gitEnv, stdio: "inherit" });
+    execFileSync("git", ["add", "-A"], { cwd, env: gitEnv, stdio: "inherit" });
   }
 
   if (stageDir && stageSubdir && fs.existsSync(stageDir)) {
@@ -80,11 +118,12 @@ export function prepareStagedChanges({
       if (!fs.statSync(src).isFile()) continue;
       fs.copyFileSync(src, path.join(targetDir, name));
     }
-    execFileSync("git", ["add", stageSubdir], { cwd, stdio: "inherit" });
+    execFileSync("git", ["add", stageSubdir], { cwd, env: gitEnv, stdio: "inherit" });
   }
 
   const rawDiff = execFileSync("git", ["diff", "--cached", "--raw", "-z", "--no-renames"], {
     cwd,
+    env: gitEnv,
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,
   });
@@ -110,6 +149,7 @@ export function prepareStagedChanges({
     } else {
       const contentBuf = execFileSync("git", ["show", `:0:${entry.path}`], {
         cwd,
+        env: gitEnv,
         maxBuffer: 16 * 1024 * 1024,
       });
       additions.push({

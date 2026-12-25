@@ -26,8 +26,9 @@ const SPLITS = [
     pushIf:
       "(needs.unblock-pr.outputs.has-structured-success == 'true' || (needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.has-structured-patch == 'true'))",
     pushOutputs: {
-      "rejected-reason": "rejected-reason",
-      "head-sha": "head-sha",
+      "rejected-reason":
+        "steps.push.outputs.rejected-reason || needs.verify-unblock.outputs.rejected-reason",
+      "head-sha": "steps.push.outputs.head-sha",
     },
     expectedHead: "needs.resolve-unblock.outputs.head-sha",
     publishScripts: ["unblock:reply-threads", "unblock:stage-publish", "unblock:publish-update"],
@@ -203,7 +204,10 @@ for (const split of SPLITS) {
       split.push === "push-unblock" ? undefined : `\${{ steps.mint.outputs.skip-status }}`,
     );
     for (const [name, output] of Object.entries(split.pushOutputs)) {
-      assert.equal(outputs[name], `\${{ steps.push.outputs.${output} }}`);
+      const expected = output.includes("steps.")
+        ? `\${{ ${output} }}`
+        : `\${{ steps.push.outputs.${output} }}`;
+      assert.equal(outputs[name], expected);
     }
   });
 }
