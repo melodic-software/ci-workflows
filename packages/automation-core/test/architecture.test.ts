@@ -29,6 +29,7 @@ const EXPECTED_CAPABILITIES = [
   "diff-partitioning",
   "exploration",
   "merge-risk-classifier",
+  "merge-risk-policy",
   "mutation-testing",
   "policy-cascade",
   "pull-request-merging",

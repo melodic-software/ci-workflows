@@ -231,6 +231,7 @@ export function reducePrPipelineVerdicts({
   semanticClassifierOutcome,
   mergeRiskEscalated = false,
   mergeRiskEscalationReasons = [],
+  ownerRelease,
 }: ReducePrPipelineVerdictsParams): ReducedPipelineVerdicts {
   const failureReasons: string[] = [];
   const holdReasons: string[] = [];
@@ -314,6 +315,7 @@ export function reducePrPipelineVerdicts({
       ? null
       : findingsCount("security-review", securityProvenance, securityFindings);
   const mergeRiskHold = evaluateMergeRiskHold({
+    headSha,
     dependabotTier,
     dependabotCommitsVerified,
     isDependabotAutoSkip,
@@ -325,6 +327,9 @@ export function reducePrPipelineVerdicts({
     mergeRiskEscalated,
     mergeRiskEscalationReasons,
     holdReasons,
+    semanticClassifierOutcome,
+    advisoryReasons,
+    ownerRelease,
   });
   if (mergeRiskHold) {
     verifyHold = true;

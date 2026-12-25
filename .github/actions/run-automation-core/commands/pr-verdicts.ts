@@ -14,6 +14,7 @@ import {
   scoreMergeRisk,
   shouldSkipSecurityReview,
   shouldSkipSpecVerify,
+  verifyOwnerReleaseReceipt,
 } from "#automation-core";
 
 import { asRecord } from "./auto-merge-snapshot.ts";
@@ -262,6 +263,27 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     headSha,
     artifacts.classifierArtifactData,
   );
+  const rawOwnerRelease =
+    payload.ownerRelease && typeof payload.ownerRelease === "object"
+      ? (payload.ownerRelease as Record<string, unknown>)
+      : undefined;
+  const ownerRelease =
+    rawOwnerRelease === undefined
+      ? undefined
+      : typeof rawOwnerRelease.valid === "boolean"
+        ? {
+            ...(rawOwnerRelease as unknown as NonNullable<
+              Parameters<typeof reducePrPipelineVerdicts>[0]["ownerRelease"]
+            >),
+            valid:
+              Boolean(rawOwnerRelease.valid) &&
+              typeof rawOwnerRelease.matchedSha === "string" &&
+              rawOwnerRelease.matchedSha.trim().toLowerCase() === headSha.trim().toLowerCase(),
+          }
+        : verifyOwnerReleaseReceipt({
+            ...(rawOwnerRelease as unknown as Parameters<typeof verifyOwnerReleaseReceipt>[0]),
+            expectedHeadSha: headSha,
+          });
   const reduced = reducePrPipelineVerdicts({
     headSha,
     ctxResult: String(payload.ctxResult ?? ""),
@@ -294,6 +316,7 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     mergeRiskEscalated: Boolean(payload.mergeRiskEscalated),
     mergeRiskEscalationReasons: toStrings(payload.mergeRiskEscalationReasons),
     semanticClassifierOutcome,
+    ...(ownerRelease === undefined ? {} : { ownerRelease }),
   });
   writeReviewStateIfRequested({
     payload,

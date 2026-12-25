@@ -12,6 +12,7 @@ import {
   isRoutineDocOrTestPath,
   matchHoldPathFloor,
   NEVER_SKIP_SPEC_PATTERNS,
+  type PathMatcher,
   SECURITY_PATH_PATTERN,
 } from "./merge-risk-patterns.ts";
 
@@ -21,7 +22,7 @@ const PATH_RISK_RULES: readonly {
   readonly id: string;
   readonly weight: number;
   readonly reason: string;
-  readonly pattern: RegExp;
+  readonly pattern: PathMatcher;
   readonly excludeRoutinePaths?: boolean;
 }[] = Object.freeze([
   Object.freeze({

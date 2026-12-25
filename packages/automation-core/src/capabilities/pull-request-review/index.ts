@@ -84,6 +84,25 @@ export {
   shouldSkipSpecVerify,
 } from "./merge-risk.ts";
 export {
+  DEFAULT_SEMANTIC_CLEAR_CONFIDENCE_THRESHOLD,
+  DEFAULT_SEMANTICALLY_CLEARABLE_SIGNALS,
+  evaluateMergeRiskHold,
+  type MergeRiskHoldParams,
+} from "./merge-risk-hold.ts";
+export {
+  BILLING_PATH_MATCHER_RULES,
+  BILLING_PATH_PATTERN,
+  compilePathTokenPattern,
+  createPathMatcher,
+  isRoutineDocOrTestPath,
+  matchHoldPathFloor,
+  type PathMatcher,
+  type PathMatcherRule,
+  type PathTokenSpec,
+  ROUTINE_PATH_MATCHER,
+  ROUTINE_PATH_MATCHER_RULES,
+} from "./merge-risk-patterns.ts";
+export {
   DEFAULT_RESTRICTED_OVERLAP_PATTERNS,
   DEFAULT_RESTRICTED_OVERLAP_PATTERNS as RESTRICTED_OVERLAP_PATTERNS,
   type DetectOpenPrOverlapInput,
@@ -92,6 +111,24 @@ export {
   type OpenPrOverlapResult,
   type PrOverlapMatch,
 } from "./overlap-detector.ts";
+export {
+  DEFAULT_AUTOMATION_CONFIG_CANDIDATES,
+  DEFAULT_PREVIEW_ESCALATE_ON,
+  extractMergeRiskConfigFromJson,
+  formatMergeRiskPreviewText,
+  type MergeRiskPreviewResult,
+  PREVIEW_EXIT_ERROR,
+  PREVIEW_EXIT_HOLD,
+  PREVIEW_EXIT_OK,
+  PREVIEW_MERGE_RISK_USAGE,
+  type PreviewChangedFile,
+  type PreviewMergeRiskAdapters,
+  type PreviewMergeRiskConfig,
+  type PreviewMergeRiskOptions,
+  parseGitDiffRawNumstatZ,
+  parsePreviewMergeRiskArgs,
+  runPreviewMergeRisk,
+} from "./preview-merge-risk.ts";
 export {
   DOCS_ONLY_LOW_RISK_REASON,
   isAllowedDocPath,

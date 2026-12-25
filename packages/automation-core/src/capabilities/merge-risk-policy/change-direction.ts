@@ -1,0 +1,245 @@
+import type {
+  ChangeDirection,
+  ChangeDirectionAssessment,
+  ChangeDirectionInput,
+  ChangeDirectionSignal,
+  DiffHunkSample,
+} from "./types.ts";
+
+interface HunkDirectionRule {
+  readonly id: string;
+  readonly direction: ChangeDirection;
+  readonly pathPattern: RegExp;
+  readonly addedPattern?: RegExp | undefined;
+  readonly removedPattern?: RegExp | undefined;
+  readonly reason: string;
+}
+
+const DIRECTION_PRECEDENCE: readonly ChangeDirection[] = Object.freeze([
+  "permission-widening",
+  "control-weakening",
+  "cost-increasing",
+  "control-hardening",
+  "neutral-or-docs",
+]);
+
+const WORKFLOW_PATH_RE = /^\.github\/workflows\/.+\.ya?ml$/iu;
+const AUTOMATION_CONFIG_PATH_RE = /^(?:\.github\/)?automation\.json$/iu;
+const POLICY_OR_SCANNER_PATH_RE =
+  /(?:^|\/)(?:CODEOWNERS|switches\.json|policy\.json|gitleaks[^/]*\.toml|zizmor[^/]*\.ya?ml|policy-defaults\.md|docs\/review\/.+)$/iu;
+const CLOUD_IAC_PATH_RE =
+  /\.(?:tf|tfvars|bicep|bicepparam)$|(?:^|\/)Pulumi\.[^/]+\.ya?ml$|(?:^|\/)BrokerStack\.cs$/iu;
+const TOKEN_BROKER_OR_RULESET_PATH_RE =
+  /(?:^|\/)(?:lanes-token-broker|OrgRulesets\.cs|org-rulesets\.json|tailscale\/policy\.hujson)/iu;
+
+const UNPINNED_THIRD_PARTY_ACTION_RE =
+  /^\s*-?\s*uses:\s*(?!\$\/|\.\/)[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+@(?!([0-9a-f]{40})\b)\S+/iu;
+
+const DEFAULT_HUNK_DIRECTION_RULES: readonly HunkDirectionRule[] = Object.freeze([
+  Object.freeze({
+    id: "workflow-write-permission-added",
+    direction: "permission-widening",
+    pathPattern: WORKFLOW_PATH_RE,
+    addedPattern:
+      /\b(?:permissions:\s*write-all|(?:id-token|contents|packages|security-events|actions|pull-requests|issues|deployments):\s*write)\b/iu,
+    reason: "workflow adds write or OIDC token permissions",
+  }),
+  Object.freeze({
+    id: "workflow-privileged-trigger-added",
+    direction: "permission-widening",
+    pathPattern: WORKFLOW_PATH_RE,
+    addedPattern: /^\s*(?:pull_request_target|workflow_run)\s*:/iu,
+    reason: "workflow introduces privileged pull_request_target or workflow_run trigger",
+  }),
+  Object.freeze({
+    id: "workflow-unpinned-action-added",
+    direction: "permission-widening",
+    pathPattern: WORKFLOW_PATH_RE,
+    addedPattern: UNPINNED_THIRD_PARTY_ACTION_RE,
+    reason: "workflow adds a third-party action not pinned to a 40-hex commit SHA",
+  }),
+  Object.freeze({
+    id: "automation-allowed-effects-widened",
+    direction: "permission-widening",
+    pathPattern: AUTOMATION_CONFIG_PATH_RE,
+    addedPattern: /"(?:branch-push|merge-queue|pull-request-write)"/u,
+    reason: "automation.json widens allowed write or merge-queue effects",
+  }),
+  Object.freeze({
+    id: "workflow-continue-on-error-added",
+    direction: "control-weakening",
+    pathPattern: WORKFLOW_PATH_RE,
+    addedPattern: /^\s*continue-on-error:\s*true\b/iu,
+    reason: "workflow adds continue-on-error: true",
+  }),
+  Object.freeze({
+    id: "automation-security-or-review-disabled",
+    direction: "control-weakening",
+    pathPattern: AUTOMATION_CONFIG_PATH_RE,
+    addedPattern:
+      /"(?:gitleaks|osvScanner|workflowPolicies|failClosedOnSelfEdit)"\s*:\s*false|"(?:mode)"\s*:\s*"(?:off|advisory)"/u,
+    reason: "automation.json disables or downgrades a security/review gate",
+  }),
+  Object.freeze({
+    id: "zizmor-persona-loosened",
+    direction: "control-weakening",
+    pathPattern: POLICY_OR_SCANNER_PATH_RE,
+    removedPattern: /\bpersona\s*:\s*pedantic\b/iu,
+    addedPattern: /\bpersona\s*:\s*(?:regular|auditor)\b/iu,
+    reason: "zizmor persona lowered from pedantic",
+  }),
+  Object.freeze({
+    id: "codeowners-entry-removed",
+    direction: "control-weakening",
+    pathPattern: /(?:^|\/)CODEOWNERS$/iu,
+    removedPattern: /^\s*[^#\s].*@\S+/u,
+    reason: "CODEOWNERS removes an ownership requirement",
+  }),
+  Object.freeze({
+    id: "trust-root-policy-modified",
+    direction: "control-weakening",
+    pathPattern: TOKEN_BROKER_OR_RULESET_PATH_RE,
+    removedPattern: /\S/u,
+    reason: "trust-root token broker, org ruleset, or live ACL policy removes rules",
+  }),
+  Object.freeze({
+    id: "cloud-iac-resource-added",
+    direction: "cost-increasing",
+    pathPattern: CLOUD_IAC_PATH_RE,
+    addedPattern:
+      /\b(?:resource\s+"|new\s+[A-Z][A-Za-z0-9_]*\(|sku|monthlyBudget|overflow|capacity)\b/iu,
+    reason: "IaC or cloud stack adds provisioned resources or capacity/budget settings",
+  }),
+  Object.freeze({
+    id: "workflow-cron-added",
+    direction: "cost-increasing",
+    pathPattern: WORKFLOW_PATH_RE,
+    addedPattern: /^\s*-\s*cron\s*:/iu,
+    reason: "workflow adds a scheduled cron trigger",
+  }),
+  Object.freeze({
+    id: "control-hardening-guard-added",
+    direction: "control-hardening",
+    pathPattern: /./u,
+    addedPattern:
+      /(?:^|[^a-z])(?:redact|fail-?closed|deny|forbid|disallow|block|persona\s*:\s*pedantic|permissions:\s*\{\s*\})/iu,
+    reason: "diff adds hardening, redaction, or fail-closed guard",
+  }),
+]);
+
+function matchesHunkRule(hunk: DiffHunkSample, rule: HunkDirectionRule): boolean {
+  if (!rule.pathPattern.test(hunk.filename)) return false;
+  if (rule.addedPattern && rule.removedPattern) {
+    return (
+      hunk.addedLines.some((line) => rule.addedPattern?.test(line)) &&
+      hunk.removedLines.some((line) => rule.removedPattern?.test(line))
+    );
+  }
+  if (rule.addedPattern) {
+    return hunk.addedLines.some((line) => rule.addedPattern?.test(line));
+  }
+  if (rule.removedPattern) {
+    return hunk.removedLines.some((line) => rule.removedPattern?.test(line));
+  }
+  return false;
+}
+
+function isCronFrequencyReduction(hunk: DiffHunkSample): boolean {
+  if (!WORKFLOW_PATH_RE.test(hunk.filename)) return false;
+  const addedCrons = hunk.addedLines.filter((line) => /^\s*-\s*cron\s*:/iu.test(line));
+  const removedCrons = hunk.removedLines.filter((line) => /^\s*-\s*cron\s*:/iu.test(line));
+  if (addedCrons.length === 0 || addedCrons.length !== removedCrons.length) return false;
+  const hasMonthlyAdded = addedCrons.every((line) =>
+    /['"][0-9]+\s+[0-9]+\s+[0-9]+\s+\*\s+\*['"]/u.test(line),
+  );
+  const hasWeeklyOrDailyRemoved = removedCrons.every((line) =>
+    /['"][0-9*/,-]+\s+[0-9*/,-]+\s+\*\s+\*\s+[0-7*/,-]+['"]/u.test(line),
+  );
+  return hasMonthlyAdded && hasWeeklyOrDailyRemoved;
+}
+
+function selectHighestSeverityDirection(
+  signals: readonly ChangeDirectionSignal[],
+): ChangeDirection {
+  for (const candidate of DIRECTION_PRECEDENCE) {
+    if (signals.some((signal) => signal.direction === candidate)) {
+      return candidate;
+    }
+  }
+  return "neutral-or-docs";
+}
+
+function collectHunkSignals(hunk: DiffHunkSample): readonly ChangeDirectionSignal[] {
+  const found: ChangeDirectionSignal[] = [];
+  const cronReduced = isCronFrequencyReduction(hunk);
+  for (const rule of DEFAULT_HUNK_DIRECTION_RULES) {
+    if (rule.id === "workflow-cron-added" && cronReduced) {
+      found.push(
+        Object.freeze({
+          ruleId: "workflow-cron-frequency-reduced",
+          direction: "control-hardening",
+          filename: hunk.filename,
+          reason: "workflow reduces scheduled cron frequency",
+        }),
+      );
+      continue;
+    }
+    if (matchesHunkRule(hunk, rule)) {
+      found.push(
+        Object.freeze({
+          ruleId: rule.id,
+          direction: rule.direction,
+          filename: hunk.filename,
+          reason: rule.reason,
+        }),
+      );
+    }
+  }
+  return found;
+}
+
+function collectSemanticDirectionSignals(
+  sc: ChangeDirectionInput["semanticClassifierOutcome"],
+): readonly ChangeDirectionSignal[] {
+  if (!sc || sc.mode === "off" || !sc.humanReviewRequired) return [];
+  if (sc.axis === "security-critical") {
+    return [
+      Object.freeze({
+        ruleId: "semantic-classifier-security-critical",
+        direction: "control-weakening",
+        filename: "<semantic-classifier>",
+        reason: sc.reason,
+      }),
+    ];
+  }
+  if (sc.axis === "cost-risk") {
+    return [
+      Object.freeze({
+        ruleId: "semantic-classifier-cost-risk",
+        direction: "cost-increasing",
+        filename: "<semantic-classifier>",
+        reason: sc.reason,
+      }),
+    ];
+  }
+  return [];
+}
+
+export function evaluateChangeDirection(input: ChangeDirectionInput): ChangeDirectionAssessment {
+  const signals: ChangeDirectionSignal[] = [
+    ...(input.hunks ?? []).flatMap(collectHunkSignals),
+    ...collectSemanticDirectionSignals(input.semanticClassifierOutcome),
+  ];
+
+  const direction = selectHighestSeverityDirection(signals);
+  const summary =
+    signals.length > 0
+      ? `${direction} (${signals.map((s) => s.ruleId).join(", ")})`
+      : "neutral-or-docs (no weakening, widening, or cost-increasing hunks detected)";
+
+  return Object.freeze({
+    direction,
+    signals: Object.freeze(signals),
+    summary,
+  });
+}

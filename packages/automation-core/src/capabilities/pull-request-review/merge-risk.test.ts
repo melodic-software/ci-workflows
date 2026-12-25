@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  createPathMatcher,
   isAllowedTestOnlyDeltaFile,
+  isRoutineDocOrTestPath,
   isSecuritySensitiveChange,
   scoreMergeRisk,
   shouldSkipSecurityReview,
@@ -78,7 +80,11 @@ test("merge-risk path-segment precision avoids substring, routine doc, and routi
     "infra/storage.bicep",
     "infra/prod.bicepparam",
     "azure/rg.json",
-    "src/AzureClient.ts",
+    "infra/azure/client.ts",
+    "deploy/azure-cluster.yaml",
+    "cloud/azure/vnet.json",
+    "templates/azuredeploy.json",
+    "src/AzureDeployer.ts",
     "iac/stacks/prod.ts",
     "github-iac/config.json",
     "src/AzureIaC.ts",
@@ -119,6 +125,13 @@ test("merge-risk path-segment precision avoids substring, routine doc, and routi
     "src/TestRunner.ts",
     "src/TESTRunner.ts",
     "scripts/spec-runner.mjs",
+    "src/AzureClient.ts",
+    "dot_local/bin/configure-azure-cli-extensions",
+    "home/run_onchange_after_configure-azure-cli-extensions.sh.tmpl",
+    ".chezmoiscripts/run_once_install-azure-cli.sh",
+    "private_dot_config/azure/config",
+    "scripts/configure-azure-cli-extensions.sh",
+    "azure/cli-extensions/install.sh",
   ]) {
     assert.equal(
       SECURITY_PATH_PATTERN.test(benignSubstringPath),
@@ -149,6 +162,10 @@ test("merge-risk path-segment precision avoids substring, routine doc, and routi
     "packages/core/src/__tests__/billing-view.test.ts",
     "tests/test_quota_helper.py",
     "pkg/cost_test.go",
+    "plugins/cloud/skills/azure-cli/reference/commands.md",
+    "plugins/finops/skills/cost-guide/reference/quota-notes.md",
+    "plugins/dev/skills/ci/reference/nested/runner-tips.md",
+    "plugins/autonomy/reference/runner/escalation.md",
   ]) {
     const assessment = assess(routineDocOrTestPath);
     assert.deepEqual(
@@ -199,4 +216,63 @@ test("merge-risk path-segment precision avoids substring, routine doc, and routi
     }),
     false,
   );
+});
+
+test("plugin skill reference doc exemption keeps guardrails, security, SKILL.md, IaC, and traversal paths protected", () => {
+  const fileChange = (filename: string) => ({
+    filename,
+    additions: 4,
+    deletions: 1,
+    changes: 5,
+  });
+
+  for (const protectedPluginPath of [
+    "plugins/guardrails/skills/safety/reference/billing-rules.md",
+    "plugins/my-guardrail/skills/ops/reference/cost-guide.md",
+    "plugins/security/skills/audit/reference/quota-notes.md",
+    "plugins/cloud/skills/auth/reference/oauth-flow.md",
+    "plugins/cloud/skills/ops/reference/secret-rotation.md",
+    "plugins/cloud/skills/ops/reference/token-budget.md",
+    "plugins/cloud/skills/ops/SKILL.md",
+    "plugins/cloud/skills/ops/reference/SECURITY.md",
+    "plugins/cloud/skills/ops/reference/hooks/billing.md",
+    "plugins/cloud/skills/ops/reference/main.tf",
+    "plugins/cloud/skills/ops/reference/../../SKILL.md",
+  ]) {
+    assert.equal(
+      isRoutineDocOrTestPath(protectedPluginPath),
+      false,
+      `protected plugin path must not be routine: ${protectedPluginPath}`,
+    );
+  }
+
+  const guardrailsBilling = scoreMergeRisk({
+    files: [fileChange("plugins/guardrails/skills/safety/reference/billing-rules.md")],
+  });
+  assert.equal(
+    guardrailsBilling.signals.some((s) => s.id === "billing"),
+    true,
+  );
+  assert.equal(guardrailsBilling.escalateToLlm, true);
+
+  const securityPluginDoc = scoreMergeRisk({
+    files: [fileChange("plugins/cloud/skills/auth/reference/oauth-flow.md")],
+  });
+  assert.equal(
+    securityPluginDoc.signals.some((s) => s.id === "security-path"),
+    true,
+  );
+  assert.equal(securityPluginDoc.escalateToLlm, true);
+
+  const customMatcher = createPathMatcher([
+    {
+      id: "custom-cloud",
+      include: [/^cloud\//u],
+      requireAll: [/\.ya?ml$/u],
+      exclude: [/\/examples\//u],
+    },
+  ]);
+  assert.equal(customMatcher.test("cloud/prod/stack.yaml"), true);
+  assert.equal(customMatcher.test("cloud/examples/stack.yaml"), false);
+  assert.equal(customMatcher.test("cloud/prod/readme.md"), false);
 });

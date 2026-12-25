@@ -1,8 +1,33 @@
-interface PathTokenSpec {
+export interface PathTokenSpec {
   readonly base: string;
   readonly suffix?: string;
   readonly mixedCases?: readonly string[];
   readonly negativeLookbehind?: string;
+}
+
+export interface PathMatcher {
+  readonly test: (filename: string) => boolean;
+}
+
+export interface PathMatcherRule {
+  readonly id: string;
+  readonly include: readonly RegExp[];
+  readonly requireAll?: readonly RegExp[] | undefined;
+  readonly exclude?: readonly RegExp[] | undefined;
+}
+
+export function createPathMatcher(rules: readonly PathMatcherRule[]): PathMatcher {
+  const frozenRules = Object.freeze([...rules]);
+  return Object.freeze({
+    test(filename: string): boolean {
+      return frozenRules.some(
+        (rule) =>
+          rule.include.some((re) => re.test(filename)) &&
+          (rule.requireAll?.every((re) => re.test(filename)) ?? true) &&
+          !(rule.exclude?.some((re) => re.test(filename)) ?? false),
+      );
+    },
+  });
 }
 
 function buildTokenBranches(spec: PathTokenSpec): readonly string[] {
@@ -20,12 +45,24 @@ function buildTokenBranches(spec: PathTokenSpec): readonly string[] {
   ];
 }
 
-function compilePathTokenPattern(
+export function compilePathTokenPattern(
   tokens: readonly PathTokenSpec[],
   extraBranches: readonly string[] = [],
 ): RegExp {
   const branches = [...extraBranches, ...tokens.flatMap((token) => buildTokenBranches(token))];
   return new RegExp(branches.join("|"), "u");
+}
+
+function isCleanRepoRelativePath(filename: string): boolean {
+  if (filename === "" || filename.includes("\0") || filename.includes("\\")) {
+    return false;
+  }
+  if (filename.startsWith("/") || filename.startsWith("./")) {
+    return false;
+  }
+  return !filename
+    .split("/")
+    .some((segment) => segment === "" || segment === "." || segment === "..");
 }
 
 const SECURITY_PATH_TOKENS: readonly PathTokenSpec[] = Object.freeze([
@@ -52,7 +89,7 @@ export const SECURITY_PATH_PATTERN = compilePathTokenPattern(SECURITY_PATH_TOKEN
   "(?:^|/)[Cc][Oo][Dd][Ee][Oo][Ww][Nn][Ee][Rr][Ss]$",
 ]);
 
-const BILLING_PATH_TOKENS: readonly PathTokenSpec[] = Object.freeze([
+const BILLING_CORE_TOKENS: readonly PathTokenSpec[] = Object.freeze([
   { base: "billing" },
   { base: "cost", suffix: "s?" },
   {
@@ -63,15 +100,46 @@ const BILLING_PATH_TOKENS: readonly PathTokenSpec[] = Object.freeze([
   { base: "pulumi" },
   { base: "terraform" },
   { base: "bicep" },
-  { base: "azure" },
   { base: "iac", mixedCases: ["IaC"] },
   { base: "quota", suffix: "s?" },
 ]);
 
-export const BILLING_PATH_PATTERN = compilePathTokenPattern(BILLING_PATH_TOKENS, [
-  "\\.[Tt][Ff](?:[Vv][Aa][Rr][Ss])?$",
-  "\\.[Bb][Ii][Cc][Ee][Pp](?:[Pp][Aa][Rr][Aa][Mm])?$",
+const AZURE_TOKEN_PATTERN = compilePathTokenPattern([{ base: "azure", suffix: "(?:deploy)?" }]);
+
+const AZURE_IAC_CLOUD_DEPLOY_PATTERNS: readonly RegExp[] = Object.freeze([
+  /(?:^|\/)(?:azure|azure-(?:iac|infra|deploy|cloud|arm|stack)|infra|infrastructure|iac|deploy|deployments?|cloud|stacks?|arm|terraform|bicep|pulumi)\//iu,
+  /(?:^|[/_.-])azure[-_.]?(?:deploy|deployer|deployment|deployments|infra|provision|provisioning|provisioner|arm|cloud|iac|stack|resource|rg|cluster|acr|vm|sku|subscription)(?=$|[/_.-]|[A-Z])/iu,
 ]);
+
+const DEVELOPER_DOTFILE_OR_CLI_EXTENSION_EXCLUSIONS: readonly RegExp[] = Object.freeze([
+  /(?:^|\/)(?:private_)?dot_/iu,
+  /(?:^|\/)\.chezmoi(?:scripts)?\//iu,
+  /(?:^|\/)run_(?:once|onchange)_/iu,
+  /(?:^|[/_.-])azure[-_.]?cli(?=$|[/_.-]|[A-Z])/iu,
+  /(?:^|[/_.-])cli[-_.]?extensions?(?=$|[/_.-]|[A-Z])/iu,
+]);
+
+export const BILLING_PATH_MATCHER_RULES: readonly PathMatcherRule[] = Object.freeze([
+  Object.freeze({
+    id: "billing-core-tokens",
+    include: Object.freeze([compilePathTokenPattern(BILLING_CORE_TOKENS)]),
+  }),
+  Object.freeze({
+    id: "iac-template-extensions",
+    include: Object.freeze([
+      /\.[Tt][Ff](?:[Vv][Aa][Rr][Ss])?$/u,
+      /\.[Bb][Ii][Cc][Ee][Pp](?:[Pp][Aa][Rr][Aa][Mm])?$/u,
+    ]),
+  }),
+  Object.freeze({
+    id: "azure-iac-cloud-deploy",
+    include: AZURE_IAC_CLOUD_DEPLOY_PATTERNS,
+    requireAll: Object.freeze([AZURE_TOKEN_PATTERN]),
+    exclude: DEVELOPER_DOTFILE_OR_CLI_EXTENSION_EXCLUSIONS,
+  }),
+]);
+
+export const BILLING_PATH_PATTERN: PathMatcher = createPathMatcher(BILLING_PATH_MATCHER_RULES);
 
 export const HOLD_PATH_FLOOR: readonly {
   readonly id: string;
@@ -112,6 +180,18 @@ const PROTECTED_FROM_ROUTINE_EXCLUSION_PATTERNS: readonly RegExp[] = Object.free
   /\.(?:tf|tfvars|bicep|bicepparam|sql|pem|key|crt|p12|pfx)$/iu,
 ]);
 
+const BASE_ROUTINE_EXCLUSIONS: readonly RegExp[] = Object.freeze([
+  ...NEVER_SKIP_SPEC_PATTERNS,
+  ...PROTECTED_FROM_ROUTINE_EXCLUSION_PATTERNS,
+]);
+
+const GUARDRAILS_OR_SECURITY_PLUGIN_EXCLUSIONS: readonly RegExp[] = Object.freeze([
+  ...BASE_ROUTINE_EXCLUSIONS,
+  /^plugins\/[^/]*guardrails?[^/]*\//iu,
+  /(?:^|\/)guardrails?(?:\/|$)/iu,
+  SECURITY_PATH_PATTERN,
+]);
+
 const ROUTINE_DOC_OR_TEST_PATTERNS: readonly RegExp[] = Object.freeze([
   /^docs\/.+\.(?:md|mdx|txt)$/iu,
   /^\.changes(?:et)?\/.+\.md$/iu,
@@ -122,12 +202,32 @@ const ROUTINE_DOC_OR_TEST_PATTERNS: readonly RegExp[] = Object.freeze([
   /(?:^|\/)(?:__tests__|tests)\/.+\.(?:ts|tsx|js|jsx|mjs|cjs|py|go|cs|sh|ps1)$/iu,
 ]);
 
-export function isRoutineDocOrTestPath(filename: string): boolean {
-  if (NEVER_SKIP_SPEC_PATTERNS.some((re) => re.test(filename))) {
+const ROUTINE_PLUGIN_REFERENCE_PATTERNS: readonly RegExp[] = Object.freeze([
+  /^plugins\/[^/]+\/skills\/[^/]+\/reference\/(?:[^/]+\/)*[^/]+\.(?:md|mdx|txt)$/iu,
+  /^plugins\/[^/]+\/reference\/(?:[^/]+\/)*[^/]+\.(?:md|mdx|txt)$/iu,
+]);
+
+export const ROUTINE_PATH_MATCHER_RULES: readonly PathMatcherRule[] = Object.freeze([
+  Object.freeze({
+    id: "routine-docs-and-tests",
+    include: ROUTINE_DOC_OR_TEST_PATTERNS,
+    exclude: BASE_ROUTINE_EXCLUSIONS,
+  }),
+  Object.freeze({
+    id: "routine-plugin-skill-reference-docs",
+    include: ROUTINE_PLUGIN_REFERENCE_PATTERNS,
+    exclude: GUARDRAILS_OR_SECURITY_PLUGIN_EXCLUSIONS,
+  }),
+]);
+
+export const ROUTINE_PATH_MATCHER: PathMatcher = createPathMatcher(ROUTINE_PATH_MATCHER_RULES);
+
+export function isRoutineDocOrTestPath(
+  filename: string,
+  matcher: PathMatcher = ROUTINE_PATH_MATCHER,
+): boolean {
+  if (!isCleanRepoRelativePath(filename)) {
     return false;
   }
-  if (PROTECTED_FROM_ROUTINE_EXCLUSION_PATTERNS.some((re) => re.test(filename))) {
-    return false;
-  }
-  return ROUTINE_DOC_OR_TEST_PATTERNS.some((re) => re.test(filename));
+  return matcher.test(filename);
 }

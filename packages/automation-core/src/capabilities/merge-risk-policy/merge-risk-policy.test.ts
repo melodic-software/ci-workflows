@@ -1,0 +1,441 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  buildRiskDigestPayload,
+  evaluateActorTrust,
+  evaluateBlastRadius,
+  evaluateChangeDirection,
+  evaluateMergeRiskPolicy,
+  formatOwnerReleaseReceiptComment,
+  formatRiskDigestMarkdown,
+  parseOwnerReleaseCommand,
+  verifyOwnerReleaseReceipt,
+} from "./index.ts";
+
+const HEAD_SHA = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2";
+const OLD_SHA = "0000000000000000000000000000000000000001";
+
+test("evaluateActorTrust separates fork, verified/unverified Dependabot, org bots, and trusted owners", () => {
+  assert.equal(
+    evaluateActorTrust({ isSameRepo: false, authorLogin: "owner", authorAssociation: "OWNER" })
+      .level,
+    "untrusted-external",
+  );
+  assert.equal(
+    evaluateActorTrust({
+      isSameRepo: true,
+      authorLogin: "dependabot[bot]",
+      dependabotCommitsVerified: true,
+    }).level,
+    "verified-dependabot",
+  );
+  assert.equal(
+    evaluateActorTrust({
+      isSameRepo: true,
+      authorLogin: "dependabot[bot]",
+      dependabotCommitsVerified: false,
+    }).level,
+    "untrusted-external",
+  );
+  assert.equal(
+    evaluateActorTrust({
+      isSameRepo: true,
+      authorLogin: "melodic-standards-sync[bot]",
+      authorIsBot: true,
+    }).level,
+    "org-automation-bot",
+  );
+  assert.equal(
+    evaluateActorTrust({
+      isSameRepo: true,
+      authorLogin: "maintainer",
+      authorId: 42,
+      trustedOwnerIds: [42],
+    }).level,
+    "trusted-owner",
+  );
+  assert.equal(
+    evaluateActorTrust({
+      isSameRepo: true,
+      authorLogin: "random-contributor",
+      authorAssociation: "CONTRIBUTOR",
+    }).level,
+    "untrusted-external",
+  );
+});
+
+test("evaluateChangeDirection distinguishes weakening/widening from hardening, cron cuts, and neutral edits", () => {
+  const zizmorWeakening = evaluateChangeDirection({
+    files: [{ filename: ".github/zizmor.yml" }],
+    hunks: [
+      {
+        filename: ".github/zizmor.yml",
+        removedLines: ["persona: pedantic"],
+        addedLines: ["persona: regular"],
+      },
+    ],
+  });
+  assert.equal(zizmorWeakening.direction, "control-weakening");
+
+  const workflowWidening = evaluateChangeDirection({
+    files: [{ filename: ".github/workflows/ci.yml" }],
+    hunks: [
+      {
+        filename: ".github/workflows/ci.yml",
+        removedLines: [],
+        addedLines: ["  id-token: write"],
+      },
+    ],
+  });
+  assert.equal(workflowWidening.direction, "permission-widening");
+
+  const unpinnedAction = evaluateChangeDirection({
+    files: [{ filename: ".github/workflows/ci.yml" }],
+    hunks: [
+      {
+        filename: ".github/workflows/ci.yml",
+        removedLines: [],
+        addedLines: ["      - uses: some-org/some-action@v2"],
+      },
+    ],
+  });
+  assert.equal(unpinnedAction.direction, "permission-widening");
+
+  const cronReduction = evaluateChangeDirection({
+    files: [{ filename: ".github/workflows/maintenance-run-review-evals.yml" }],
+    hunks: [
+      {
+        filename: ".github/workflows/maintenance-run-review-evals.yml",
+        removedLines: ["    - cron: '0 6 * * 1'"],
+        addedLines: ["    - cron: '0 6 1 * *'"],
+      },
+    ],
+  });
+  assert.equal(cronReduction.direction, "control-hardening");
+
+  const secretRedactionHardening = evaluateChangeDirection({
+    files: [{ filename: "packages/automation-core/src/shared/runtime/token-redaction.ts" }],
+    hunks: [
+      {
+        filename: "packages/automation-core/src/shared/runtime/token-redaction.ts",
+        removedLines: [],
+        addedLines: ["const REDACT_AZURE_PATTERN = /~8Q~/gu;"],
+      },
+    ],
+  });
+  assert.equal(secretRedactionHardening.direction, "control-hardening");
+
+  const mixedCron = evaluateChangeDirection({
+    files: [{ filename: ".github/workflows/maintenance-run-review-evals.yml" }],
+    hunks: [
+      {
+        filename: ".github/workflows/maintenance-run-review-evals.yml",
+        removedLines: ["    - cron: '0 6 * * 1'", "    - cron: '0 7 * * 2'"],
+        addedLines: ["    - cron: '0 6 1 * *'", "    - cron: '* * * * *'"],
+      },
+    ],
+  });
+  assert.equal(mixedCron.direction, "cost-increasing");
+
+  const neutralTestCmd = evaluateChangeDirection({
+    files: [{ filename: "automation.json" }],
+    hunks: [
+      {
+        filename: "automation.json",
+        removedLines: ['  "affectedTestCommand": "dotnet test"'],
+        addedLines: ['  "affectedTestCommand": "dotnet run --project tests"'],
+      },
+    ],
+  });
+  assert.equal(neutralTestCmd.direction, "neutral-or-docs");
+});
+
+test("evaluateBlastRadius classifies local, CI digest, trust-root, and live-prod paths including renames", () => {
+  assert.equal(
+    evaluateBlastRadius({ files: [{ filename: "src/helper.ts" }] }).radius,
+    "reversible-local",
+  );
+  assert.equal(
+    evaluateBlastRadius({ files: [{ filename: "automation.json" }] }).radius,
+    "reversible-ci",
+  );
+  assert.equal(
+    evaluateBlastRadius({
+      files: [{ filename: "docs/old.txt", oldFilename: ".github/CODEOWNERS", status: "R100" }],
+    }).radius,
+    "trust-root-control-plane",
+  );
+  assert.equal(
+    evaluateBlastRadius({
+      files: [{ filename: "docs/copy.txt", oldFilename: ".github/CODEOWNERS", status: "C100" }],
+    }).radius,
+    "reversible-local",
+  );
+  assert.equal(
+    evaluateBlastRadius({ files: [{ filename: "tailscale/policy.hujson" }] }).radius,
+    "irreversible-live-prod",
+  );
+});
+
+test("verifyOwnerReleaseReceipt enforces SHA binding, owner identity, and hold timestamp", () => {
+  const marker = formatOwnerReleaseReceiptComment(HEAD_SHA);
+  assert.equal(parseOwnerReleaseCommand(marker)?.shaToken, HEAD_SHA);
+  assert.equal(parseOwnerReleaseCommand("/release-hold a1b2c3d")?.shaToken, "a1b2c3d");
+
+  const approvedReview = verifyOwnerReleaseReceipt({
+    expectedHeadSha: HEAD_SHA,
+    trustedOwnerIds: [101],
+    reviews: [
+      {
+        authorId: 101,
+        authorLogin: "owner",
+        state: "APPROVED",
+        commitId: HEAD_SHA,
+        submittedAt: "2026-12-25T18:30:00Z",
+      },
+    ],
+    holdCreatedAt: "2026-12-25T18:00:00Z",
+  });
+  assert.equal(approvedReview.valid, true);
+  assert.equal(approvedReview.source, "owner-review-approval");
+
+  const commandRelease = verifyOwnerReleaseReceipt({
+    expectedHeadSha: HEAD_SHA,
+    trustedOwnerLogins: ["owner"],
+    comments: [
+      {
+        authorLogin: "owner",
+        body: "/release-hold a1b2c3d4e5",
+        createdAt: "2026-12-25T18:30:00Z",
+      },
+    ],
+    holdCreatedAt: "2026-12-25T18:00:00Z",
+  });
+  assert.equal(commandRelease.valid, true);
+  assert.equal(commandRelease.source, "owner-release-command");
+
+  const staleShaRejected = verifyOwnerReleaseReceipt({
+    expectedHeadSha: HEAD_SHA,
+    trustedOwnerLogins: ["owner"],
+    comments: [
+      {
+        authorLogin: "owner",
+        body: `/release-hold ${OLD_SHA}`,
+        createdAt: "2026-12-25T18:30:00Z",
+      },
+    ],
+  });
+  assert.equal(staleShaRejected.valid, false);
+
+  const untrustedActorRejected = verifyOwnerReleaseReceipt({
+    expectedHeadSha: HEAD_SHA,
+    trustedOwnerLogins: ["owner"],
+    comments: [
+      {
+        authorLogin: "outsider",
+        body: formatOwnerReleaseReceiptComment(HEAD_SHA),
+        createdAt: "2026-12-25T18:30:00Z",
+      },
+    ],
+  });
+  assert.equal(untrustedActorRejected.valid, false);
+
+  const preHoldRejected = verifyOwnerReleaseReceipt({
+    expectedHeadSha: HEAD_SHA,
+    trustedOwnerLogins: ["owner"],
+    comments: [
+      {
+        authorLogin: "owner",
+        body: formatOwnerReleaseReceiptComment(HEAD_SHA),
+        createdAt: "2026-12-25T17:00:00Z",
+      },
+    ],
+    holdCreatedAt: "2026-12-25T18:00:00Z",
+  });
+  assert.equal(preHoldRejected.valid, false);
+
+  const supersededChangesRequested = verifyOwnerReleaseReceipt({
+    expectedHeadSha: HEAD_SHA,
+    trustedOwnerIds: [101],
+    reviews: [
+      {
+        authorId: 101,
+        authorLogin: "owner",
+        state: "APPROVED",
+        commitId: HEAD_SHA,
+        submittedAt: "2026-12-25T18:10:00Z",
+      },
+      {
+        authorId: 101,
+        authorLogin: "owner",
+        state: "CHANGES_REQUESTED",
+        commitId: HEAD_SHA,
+        submittedAt: "2026-12-25T18:20:00Z",
+      },
+    ],
+  });
+  assert.equal(supersededChangesRequested.valid, false);
+
+  const supersededDismissed = verifyOwnerReleaseReceipt({
+    expectedHeadSha: HEAD_SHA,
+    trustedOwnerIds: [101],
+    reviews: [
+      {
+        authorId: 101,
+        authorLogin: "owner",
+        state: "APPROVED",
+        commitId: HEAD_SHA,
+        submittedAt: "2026-12-25T18:10:00Z",
+      },
+      {
+        authorId: 101,
+        authorLogin: "owner",
+        state: "DISMISSED",
+        commitId: HEAD_SHA,
+        submittedAt: "2026-12-25T18:20:00Z",
+      },
+    ],
+  });
+  assert.equal(supersededDismissed.valid, false);
+
+  const malformedHoldTimestamp = verifyOwnerReleaseReceipt({
+    expectedHeadSha: HEAD_SHA,
+    trustedOwnerLogins: ["owner"],
+    comments: [
+      {
+        authorLogin: "owner",
+        body: formatOwnerReleaseReceiptComment(HEAD_SHA),
+        createdAt: "2026-12-25T18:30:00Z",
+      },
+    ],
+    holdCreatedAt: "not-a-valid-date",
+  });
+  assert.equal(malformedHoldTimestamp.valid, false);
+});
+
+test("evaluateMergeRiskPolicy produces 3-tier outcomes and resolves #23758 deadlock via SHA-bound owner release", () => {
+  const ownerActor = {
+    isSameRepo: true,
+    authorLogin: "owner",
+    authorId: 101,
+    trustedOwnerIds: [101],
+  };
+
+  const localRoutine = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: ownerActor,
+    files: [{ filename: "plugins/autonomy/skills/ops/reference/runner-escalation.md" }],
+  });
+  assert.equal(localRoutine.tier, "allow");
+  assert.equal(localRoutine.holdRequired, false);
+  assert.equal(localRoutine.digestRequired, false);
+
+  const ciNeutral = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: ownerActor,
+    files: [{ filename: "automation.json" }],
+    hunks: [
+      {
+        filename: "automation.json",
+        removedLines: ['"affectedTestCommand": "dotnet test"'],
+        addedLines: ['"affectedTestCommand": "dotnet run --project tests"'],
+      },
+    ],
+    securityVerdict: "pass",
+    securityFindingsCount: 0,
+  });
+  assert.equal(ciNeutral.tier, "allow-with-digest");
+  assert.equal(ciNeutral.holdRequired, false);
+  assert.equal(ciNeutral.digestRequired, true);
+
+  const liveProdHeld = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: ownerActor,
+    files: [{ filename: "tailscale/policy.hujson" }],
+    hunks: [
+      {
+        filename: "tailscale/policy.hujson",
+        removedLines: ['"action": "accept"'],
+        addedLines: ['"action": "accept", "src": ["group:admins"]'],
+      },
+    ],
+  });
+  assert.equal(liveProdHeld.tier, "hold-critical");
+  assert.equal(liveProdHeld.holdRequired, true);
+
+  const releasedDeadlock = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: ownerActor,
+    files: [{ filename: ".github/workflows/ci.yml" }],
+    hunks: [
+      {
+        filename: ".github/workflows/ci.yml",
+        removedLines: [],
+        addedLines: ["  contents: write"],
+      },
+    ],
+    ownerRelease: {
+      expectedHeadSha: HEAD_SHA,
+      trustedOwnerIds: [101],
+      comments: [
+        {
+          authorId: 101,
+          authorLogin: "owner",
+          body: `/release-hold ${HEAD_SHA.slice(0, 8)}`,
+          createdAt: "2026-12-25T18:30:00Z",
+        },
+      ],
+    },
+  });
+  assert.equal(releasedDeadlock.tier, "allow-with-digest");
+  assert.equal(releasedDeadlock.holdRequired, false);
+  assert.equal(releasedDeadlock.ownerReleaseApplied, true);
+
+  const digest = buildRiskDigestPayload({
+    repository: "melodic-software/ci-workflows",
+    prNumber: 23758,
+    headSha: HEAD_SHA,
+    decision: releasedDeadlock,
+    generatedAt: "2026-12-25T18:31:00Z",
+  });
+  const md = formatRiskDigestMarkdown(digest);
+  assert.match(md, /allow-with-digest/u);
+  assert.match(md, /Owner Release/u);
+
+  const externalForkHeld = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: { isSameRepo: false, authorLogin: "fork-user" },
+    files: [{ filename: "src/index.ts" }],
+  });
+  assert.equal(externalForkHeld.tier, "hold-critical");
+  assert.equal(externalForkHeld.holdRequired, true);
+
+  const dependabotActor = {
+    isSameRepo: true,
+    authorLogin: "dependabot[bot]",
+    dependabotCommitsVerified: true,
+  };
+  const dependabotSecFail = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: dependabotActor,
+    files: [{ filename: "package.json" }],
+    securityVerdict: "fail",
+  });
+  assert.equal(dependabotSecFail.tier, "hold-critical");
+
+  const dependabotTruncated = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: dependabotActor,
+    files: [{ filename: "package.json" }],
+    filesTruncated: true,
+  });
+  assert.equal(dependabotTruncated.tier, "hold-critical");
+
+  const dependabotTrustRoot = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: dependabotActor,
+    files: [{ filename: "src/lanes-token-broker/package.json" }],
+  });
+  assert.equal(dependabotTrustRoot.tier, "hold-critical");
+});

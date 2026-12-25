@@ -1,4 +1,4 @@
-import type { SemanticClassifierOutcome } from "#shared/kernel/index.ts";
+import type { OwnerReleaseVerification, SemanticClassifierOutcome } from "#shared/kernel/index.ts";
 import type { StickyJudgeProvenance } from "#shared/presentation/index.ts";
 
 import type { CodexCommentInput } from "./codex-comment-parser.ts";
@@ -145,6 +145,7 @@ export interface ReducePrPipelineVerdictsParams {
   readonly semanticClassifierOutcome?: SemanticClassifierOutcome | undefined;
   readonly mergeRiskEscalated?: boolean | undefined;
   readonly mergeRiskEscalationReasons?: readonly string[] | undefined;
+  readonly ownerRelease?: OwnerReleaseVerification | undefined;
 }
 
 export interface ReducedFindingSummary {
