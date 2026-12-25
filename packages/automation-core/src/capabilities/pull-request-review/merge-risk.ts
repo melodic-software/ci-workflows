@@ -96,12 +96,18 @@ export interface ScoreMergeRiskParams {
 function collectHoldFloorCandidatePaths(files: readonly MergeRiskFileInput[]): readonly string[] {
   const paths: string[] = [];
   for (const file of files) {
-    paths.push(file.filename);
-    const status = String(file.status ?? "").trim();
+    if (typeof file?.filename === "string" && file.filename !== "") {
+      paths.push(file.filename);
+    }
+    const status = String(file?.status ?? "").trim();
     const isCopy = /^c/iu.test(status);
     if (!isCopy) {
-      if (file.oldFilename) paths.push(file.oldFilename);
-      if (file.previousFilename) paths.push(file.previousFilename);
+      if (typeof file?.oldFilename === "string" && file.oldFilename !== "") {
+        paths.push(file.oldFilename);
+      }
+      if (typeof file?.previousFilename === "string" && file.previousFilename !== "") {
+        paths.push(file.previousFilename);
+      }
     }
   }
   return paths;

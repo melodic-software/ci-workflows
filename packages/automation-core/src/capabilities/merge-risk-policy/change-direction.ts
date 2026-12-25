@@ -263,7 +263,7 @@ function collectFileMetadataSignals(
 function collectSemanticDirectionSignals(
   sc: ChangeDirectionInput["semanticClassifierOutcome"],
 ): readonly ChangeDirectionSignal[] {
-  if (!sc || sc.mode !== "enforcing" || !sc.humanReviewRequired) return [];
+  if (sc?.mode !== "enforcing" || !sc.humanReviewRequired) return [];
   if (sc.axis === "security-critical") {
     return [
       Object.freeze({

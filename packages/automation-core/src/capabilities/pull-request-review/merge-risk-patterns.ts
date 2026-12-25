@@ -54,7 +54,12 @@ export function compilePathTokenPattern(
 }
 
 function isCleanRepoRelativePath(filename: string): boolean {
-  if (filename === "" || filename.includes("\0") || filename.includes("\\")) {
+  if (
+    typeof filename !== "string" ||
+    filename === "" ||
+    filename.includes("\0") ||
+    filename.includes("\\")
+  ) {
     return false;
   }
   if (filename.startsWith("/") || filename.startsWith("./")) {
