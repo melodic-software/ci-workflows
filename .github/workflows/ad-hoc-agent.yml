@@ -96,7 +96,6 @@ jobs:
     cache-mode: none
     permissions:
       contents: read
-      id-token: write
       issues: read
       pull-requests: read
     outputs:
@@ -168,20 +167,9 @@ jobs:
         shell: bash
         run: echo "sha=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
 
-      - name: Mint OIDC ad-hoc read token
-        id: mint
-        if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.opts.outputs.broker-url != '' && steps.opts.outputs.broker-audience != '' }}
-        uses: $/.github/actions/request-lane-token
-        with:
-          broker-url: ${{ steps.opts.outputs.broker-url }}
-          broker-audience: ${{ steps.opts.outputs.broker-audience }}
-          lane: ad-hoc-agent
-          activity: ad-hoc-agent
-          allow-kill-switch-skip: 'true'
-
       - name: Prepare bounded ad-hoc context
         id: prepare
-        if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        if: ${{ steps.config.outputs.stage-enabled == 'true' }}
         uses: $/.github/actions/run-ad-hoc-agent-ops
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -199,7 +187,7 @@ jobs:
           CONTEXT_DIR: ${{ runner.temp }}/ad-hoc-context
         with:
           operation: prepare
-          github-token: ${{ steps.mint.outputs.token || github.token }}
+          github-token: ${{ github.token }}
 
       - name: Upload ad-hoc context artifact
         if: ${{ steps.prepare.outputs.should-run == 'true' && steps.prepare.outputs.artifact-name != '' }}
@@ -210,14 +198,6 @@ jobs:
           retention-days: 1
           if-no-files-found: error
           overwrite: false
-
-      - name: Revoke ad-hoc read lane token
-        if: ${{ always() && steps.mint.outputs.token != '' }}
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: $/.github/actions/delete-lane-token
-        with:
-          token: ${{ steps.mint.outputs.token }}
 
   run-ad-hoc-agent:
     name: Run Ad-Hoc Agent

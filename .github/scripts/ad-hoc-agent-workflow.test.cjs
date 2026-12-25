@@ -32,6 +32,16 @@ test("ad-hoc-agent.yml enforces verify-trigger without raw options-json, default
   assert.equal(plan["runs-on"], "$" + "{{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}");
   const checkoutStep = plan.steps.find((s) => String(s.uses ?? "").startsWith("actions/checkout@"));
   assert.equal(checkoutStep.with.ref, "$" + "{{ github.event.repository.default_branch }}");
+  assert.equal(
+    plan.permissions["id-token"],
+    undefined,
+    "read-only resolve-ad-hoc must not request id-token: write",
+  );
+  assert.equal(
+    plan.steps.some((s) => s.uses === "$/.github/actions/request-lane-token"),
+    false,
+    "read-only resolve-ad-hoc must not mint a broker token (broker enforces effect-read)",
+  );
 
   const runJob = wf.jobs["run-ad-hoc-agent"];
   assert.equal(runJob.uses, "$/.github/workflows/_partitioned-agent-stage.yml");
