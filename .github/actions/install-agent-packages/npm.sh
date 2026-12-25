@@ -61,13 +61,16 @@ install_one_dir() {
 
   local in_checkout=(--bind "$PWD" "$PWD" --ro-bind "$PWD/.git" "$PWD/.git"
     --ro-bind-try "$PWD/.automation-context" "$PWD/.automation-context")
-  local file
-  for file in "${hidden_from_install[@]}"; do
-    [[ ! -e "$PWD/$file" ]] ||
-      in_checkout+=(--ro-bind "$home/empty" "$PWD/$file")
-    if [[ "$dir" != "." && -e "$abs_dir/$file" ]]; then
-      in_checkout+=(--ro-bind "$home/empty" "$abs_dir/$file")
-    fi
+  local file cur="$dir" mask_dir
+  while true; do
+    mask_dir="$PWD"
+    [[ "$cur" == "." ]] || mask_dir="$PWD/$cur"
+    for file in "${hidden_from_install[@]}"; do
+      [[ ! -e "$mask_dir/$file" ]] ||
+        in_checkout+=(--ro-bind "$home/empty" "$mask_dir/$file")
+    done
+    [[ "$cur" == "." ]] && break
+    cur="$(dirname -- "$cur")"
   done
   isolate "$limit" "${in_checkout[@]}"
 

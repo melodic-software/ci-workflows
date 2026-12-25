@@ -21,27 +21,34 @@ fi
 agent="$RUNNER_TEMP/agent-python"
 mkdir -p "$home/venvs" "$home/cache"
 
+fail_clean() {
+  rm -rf "$agent"
+  stop "$1"
+}
+
 primary_venv=""
 while IFS=$'\t' read -r idx dir req_path; do
   [[ -n "$req_path" ]] || continue
   venv_stage="$home/venvs/venv-$idx"
   venv_final="$agent/venv-$idx"
-  isolate "$limit" --bind "$home/venvs" "$home/venvs" --bind "$home/cache" "$home/cache"
+  mkdir -p "$venv_stage" "$venv_final"
+  isolate "$limit" --bind "$venv_stage" "$venv_final" --bind "$home/cache" "$home/cache"
   status=0
   (
     cd "$home" &&
       "${isolated[@]}" env UV_CACHE_DIR="$home/cache" \
-        uv venv --quiet --no-config --no-project "$venv_stage" &&
+        uv venv --quiet --no-config --no-project "$venv_final" &&
       "${isolated[@]}" env UV_CACHE_DIR="$home/cache" \
-        uv pip install --quiet --no-config --only-binary=:all: \
-        --require-hashes --no-compile-bytecode \
-        --python "$venv_stage/bin/python" \
+        uv pip install --quiet --no-config --no-sources \
+        --default-index https://pypi.org/simple \
+        --only-binary=:all: --require-hashes --no-compile-bytecode \
+        --python "$venv_final/bin/python" \
         --requirements "$req_path"
   ) >"$home/log" 2>&1 || status=$?
   cat "$home/log"
-  ((status != 124)) || stop "uv pip install took longer than $limit seconds for $dir/uv.lock. Run the job again."
-  ((status == 0)) || stop "uv pip install failed for $dir/uv.lock: exit code $status: $(tail -n 3 "$home/log")"
-  mkdir -p "$agent"
+  ((status != 124)) || fail_clean "uv pip install took longer than $limit seconds for $dir/uv.lock. Run the job again."
+  ((status == 0)) || fail_clean "uv pip install failed for $dir/uv.lock: exit code $status: $(tail -n 3 "$home/log")"
+  rmdir "$venv_final"
   mv -T "$venv_stage" "$venv_final"
   if [[ "$dir" == "." || -z "$primary_venv" ]]; then
     primary_venv="$venv_final"

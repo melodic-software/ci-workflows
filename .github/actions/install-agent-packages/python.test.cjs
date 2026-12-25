@@ -37,12 +37,8 @@ const UV_LOCK_WITH_MARKER = `version = 1
 name = "numpy"
 version = "2.5.5"
 source = { registry = "https://pypi.org/simple" }
-resolution-markers = [
-    "python_full_version >= '3.13'",
-]
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/numpy-2.5.5-py3-none-any.whl", hash = "sha256:${HASH}", size = 1234 },
-]
+resolution-markers = ["python_full_version >= '3.13'"]
+wheels = [{ url = "https://files.pythonhosted.org/packages/numpy-2.5.5-py3-none-any.whl", hash = "sha256:${HASH}", size = 1234 }]
 `;
 
 function fakeUv() {
@@ -98,7 +94,11 @@ test(
     assert.equal(run.changed, "");
     const cacheDir = path.join(run.temp, "agent-python", "cache");
     const calls = fs.readFileSync(path.join(cacheDir, "uv.log"), "utf8");
-    assert.match(calls, /pip install .*--only-binary=:all:.*--require-hashes/u);
+    assert.match(calls, /venv .*agent-python\/venv-0$/mu);
+    assert.match(
+      calls,
+      /pip install .*--no-sources --default-index https:\/\/pypi\.org\/simple --only-binary=:all: --require-hashes/u,
+    );
     const reqs = fs.readFileSync(path.join(cacheDir, "reqs.txt"), "utf8");
     assert.match(reqs, new RegExp(`sample-pkg==1\\.2\\.3 --hash=sha256:${HASH}`, "u"));
     assert.match(

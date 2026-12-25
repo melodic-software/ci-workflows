@@ -352,3 +352,21 @@ test("ty installs nothing from a uv.lock that is a symbolic link", (t) => {
   );
   assert.deepEqual(uvCalls, []);
 });
+
+test("ty preserves single-line resolution-markers and wheels arrays in uv.lock", (t) => {
+  const inlineLock = `version = 1
+
+[[package]]
+name = "pygments"
+version = "2.21.0"
+source = { registry = "https://pypi.org/simple" }
+resolution-markers = ["sys_platform == 'linux'"]
+wheels = [{ url = "https://files.pythonhosted.org/packages/pygments-2.21.0-py3-none-any.whl", hash = "sha256:${"a".repeat(64)}", size = 1000 }]
+`;
+  const { result, installed } = scan(t, {
+    "uv.lock": inlineLock,
+    "src/a.py": "import pygments\n",
+  });
+  assert.equal(result.ok, true, result.errorMessage);
+  assert.equal(installed, `pygments==2.21.0 ; (sys_platform == 'linux') ${HASH}\n`);
+});

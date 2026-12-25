@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 install_pwsh="${INSTALL_PWSH:-false}"
 install_playwright="${INSTALL_PLAYWRIGHT:-false}"
 options_json="${OPTIONS_JSON:-}"
-playwright_version="${PLAYWRIGHT_VERSION:-1.59.1}"
 browsers_dir="${PLAYWRIGHT_BROWSERS_DIR:-/opt/playwright-browsers}"
 
 if [[ -n "$options_json" && "$options_json" != "{}" ]] && command -v jq >/dev/null 2>&1; then
@@ -59,8 +59,13 @@ if [[ "$install_playwright" == "true" ]]; then
     sudo chown "$(id -u):$(id -g)" -- "$browsers_dir"
     work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/stage-playwright.XXXXXXXX")"
     trap 'rm -rf -- "${work:-}"' EXIT
-    npm install --no-save --no-audit --no-fund --ignore-scripts \
-      --prefix "$work" "playwright-core@${playwright_version}" >/dev/null
+    cp "$here/playwright/package.json" "$here/playwright/package-lock.json" "$work/"
+    (
+      cd "$work" &&
+        npm ci --ignore-scripts --no-audit --no-fund --no-update-notifier \
+          --registry=https://registry.npmjs.org/ \
+          --allow-git=none --allow-remote=none --allow-file=none --allow-directory=none >/dev/null
+    )
     sudo PLAYWRIGHT_BROWSERS_PATH="$browsers_dir" \
       "$work/node_modules/.bin/playwright-core" install-deps chromium
     PLAYWRIGHT_BROWSERS_PATH="$browsers_dir" \

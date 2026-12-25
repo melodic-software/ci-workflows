@@ -453,12 +453,13 @@ test("a checkout that brings its packages stays as it is", async () => {
 });
 
 test(
-  "nested package-lock.json folders are installed with nested .npmrc hidden",
+  "nested package-lock.json folders are installed with nested and intermediate ancestor .npmrc hidden",
   withBwrap,
   async () => {
     const run = await install(
       makeCheckout({
         ".gitignore": "**/node_modules/\n",
+        "src/.npmrc": "registry=http://127.0.0.1:9/\n",
         "src/lanes-token-broker/package.json": manifest,
         "src/lanes-token-broker/package-lock.json": lock,
         "src/lanes-token-broker/.npmrc": "registry=http://127.0.0.1:9/\n",
@@ -474,18 +475,15 @@ test(
   },
 );
 
-test(
-  "a nested package-lock.json reached through a symlinked directory is refused",
-  withBwrap,
-  async () => {
-    const made = makeCheckout({
-      ".gitignore": "**/node_modules/\n",
-      "real/package.json": manifest,
-      "real/package-lock.json": lock,
-    });
-    fs.symlinkSync("real", path.join(made.checkout, "alias"));
-    const run = await runInstall(made, "npm.sh", { PATH: registry.npmPath });
-    assert.equal(run.code, 0, run.output);
-    assert.match(run.read("real/node_modules/sample/index.js"), /sample 1\.0\.0/u);
-  },
-);
+test("a tracked symlinked nested package-lock.json is refused", withBwrap, async () => {
+  const made = makeCheckout({
+    ".gitignore": "**/node_modules/\n",
+    "real/package.json": manifest,
+    "real/package-lock.json": lock,
+    "sub/package.json": manifest,
+  });
+  fs.symlinkSync("../real/package-lock.json", path.join(made.checkout, "sub/package-lock.json"));
+  made.commit();
+  const run = await runInstall(made, "npm.sh", { PATH: registry.npmPath });
+  assertRefused(run, /sub\/package-lock\.json is not a regular file/u);
+});

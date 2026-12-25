@@ -85,6 +85,7 @@ version_ge() {
   ((10#$h3 >= 10#$w3))
 }
 
+# shellcheck disable=SC2016 # false-positive: awk program intentionally uses literal $i field reference
 semver_awk='{ for (i = 1; i <= NF; i++) if ($i ~ /^v?[0-9]+\.[0-9]+/) { print $i; exit } }'
 
 tool_satisfies_floor() {

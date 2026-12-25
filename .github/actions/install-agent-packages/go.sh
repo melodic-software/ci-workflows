@@ -43,8 +43,8 @@ for sum_file in "${sum_files[@]}"; do
     abs_dir="$PWD/$dir"
   fi
   [[ -f "$mod_file" && ! -L "$mod_file" ]] || stop "$mod_file is missing or not a regular file"
-  if grep -Eq '^[[:space:]]*replace[[:space:]].*=>[[:space:]]*(\/|~|\.\./)' "$mod_file"; then
-    stop "$mod_file contains a replace directive pointing outside the module directory"
+  if grep -Eq '=>[[:space:]]*"?(\/|~|\.\.?(\/|$))' < <(sed -E 's|//.*$||' "$mod_file"); then
+    stop "$mod_file contains a replace directive pointing to a local or external path"
   fi
 
   isolate "$limit" --bind "$home/mod" "$home/mod" --bind "$home/gopath" "$home/gopath"
@@ -57,6 +57,7 @@ for sum_file in "${sum_files[@]}"; do
         GOPROXY="https://proxy.golang.org" \
         GOSUMDB="sum.golang.org" \
         GOTOOLCHAIN="local" \
+        GOWORK="off" \
         go mod download
   ) >"$home/log" 2>&1 || status=$?
   cat "$home/log"

@@ -40,18 +40,23 @@ function isSafeLocalSource(rawPath) {
   return !parts.includes("..");
 }
 
+function extractTomlArrayBody(block, key) {
+  const inline = new RegExp(`^${key}\\s*=\\s*\\[([^\\r\\n]*)\\]\\s*$`, "mu").exec(block);
+  if (inline) return inline[1];
+  const multi = new RegExp(`^${key}\\s*=\\s*\\[([\\s\\S]*?)^\\]`, "mu").exec(block);
+  return multi ? multi[1] : null;
+}
+
 function extractTomlArrayStrings(block, key) {
-  const match = new RegExp(`^${key}\\s*=\\s*\\[([\\s\\S]*?)^\\]`, "mu").exec(block);
-  if (!match) return [];
-  return [...match[1].matchAll(/"([^"\r\n]+)"/gu)].map(([, value]) => value.trim());
+  const body = extractTomlArrayBody(block, key);
+  if (body === null) return [];
+  return [...body.matchAll(/"([^"\r\n]+)"/gu)].map(([, value]) => value.trim());
 }
 
 function extractWheelEntries(block) {
-  const inlineEmpty = /^wheels\s*=\s*\[\s*\]\s*$/mu.test(block);
-  if (inlineEmpty) return [];
-  const match = /^wheels\s*=\s*\[([\s\S]*?)^\]/mu.exec(block);
-  if (!match) return [];
-  return [...match[1].matchAll(/\{([^{}\r\n]+)\}/gu)].map(([, inner]) => {
+  const body = extractTomlArrayBody(block, "wheels");
+  if (body === null || !body.trim()) return [];
+  return [...body.matchAll(/\{([^{}\r\n]+)\}/gu)].map(([, inner]) => {
     const url = /\burl\s*=\s*"([^"]+)"/u.exec(inner)?.[1] ?? "";
     const hash = /\bhash\s*=\s*"([^"]+)"/u.exec(inner)?.[1] ?? "";
     return { url, hash };
