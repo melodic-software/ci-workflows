@@ -216,6 +216,22 @@ function collectHoldFloorCandidates(files: readonly PreviewChangedFile[]): reado
   return candidates;
 }
 
+function normalizeExplicitRepoPath(rawPath: string): string {
+  const slashed = rawPath.replace(/\\/gu, "/");
+  if (slashed.startsWith("/") || /^[A-Za-z]:\//u.test(slashed)) {
+    throw new Error(`Explicit path must be repository-relative (got "${rawPath}")`);
+  }
+  const stripped = slashed.replace(/^(?:\.\/)+/u, "");
+  const segments = stripped.split("/");
+  if (
+    stripped === "" ||
+    segments.some((segment) => segment === "" || segment === "." || segment === "..")
+  ) {
+    throw new Error(`Invalid repository-relative path "${rawPath}"`);
+  }
+  return stripped;
+}
+
 export function runPreviewMergeRisk(
   options: PreviewMergeRiskOptions,
   adapters: PreviewMergeRiskAdapters,
@@ -229,7 +245,12 @@ export function runPreviewMergeRisk(
     mode === "files"
       ? Object.freeze(
           options.files.map((filename) =>
-            Object.freeze({ filename, additions: 0, deletions: 0, changes: 0 }),
+            Object.freeze({
+              filename: normalizeExplicitRepoPath(filename),
+              additions: 0,
+              deletions: 0,
+              changes: 0,
+            }),
           ),
         )
       : parseGitDiffRawNumstatZ(

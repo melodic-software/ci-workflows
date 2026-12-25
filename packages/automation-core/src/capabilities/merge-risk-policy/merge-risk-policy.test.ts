@@ -392,6 +392,7 @@ test("verifyOwnerReleaseReceipt enforces SHA binding, owner identity, and hold t
   const staleShaRejected = verifyOwnerReleaseReceipt({
     expectedHeadSha: HEAD_SHA,
     trustedOwnerLogins: ["owner"],
+    holdCreatedAt: "2026-12-25T18:00:00Z",
     comments: [
       {
         authorLogin: "owner",
@@ -406,6 +407,7 @@ test("verifyOwnerReleaseReceipt enforces SHA binding, owner identity, and hold t
   const untrustedActorRejected = verifyOwnerReleaseReceipt({
     expectedHeadSha: HEAD_SHA,
     trustedOwnerLogins: ["owner"],
+    holdCreatedAt: "2026-12-25T18:00:00Z",
     comments: [
       {
         authorLogin: "outsider",
@@ -615,6 +617,7 @@ test("evaluateMergeRiskPolicy produces 3-tier outcomes and resolves #23758 deadl
     ownerRelease: {
       expectedHeadSha: OLD_SHA,
       trustedOwnerIds: [101],
+      holdCreatedAt: "2026-12-25T18:00:00Z",
       comments: [
         {
           authorId: 101,
@@ -640,6 +643,7 @@ test("evaluateMergeRiskPolicy produces 3-tier outcomes and resolves #23758 deadl
     ownerRelease: {
       expectedHeadSha: HEAD_SHA,
       trustedOwnerIds: [101],
+      holdCreatedAt: "2026-12-25T18:00:00Z",
       comments: [
         {
           authorId: 101,
@@ -651,6 +655,7 @@ test("evaluateMergeRiskPolicy produces 3-tier outcomes and resolves #23758 deadl
       ],
     },
   });
+  assert.equal(secFailNotOverridable.ownerRelease?.valid, true);
   assert.equal(secFailNotOverridable.tier, "hold-critical");
   assert.equal(secFailNotOverridable.ownerReleaseApplied, false);
 

@@ -59,6 +59,43 @@ async function listPullRequestReviews(github, repo, pullNumber) {
   return Array.isArray(res?.data) ? res.data : [];
 }
 
+async function listIssueEvents(github, repo, pullNumber) {
+  if (typeof github?.rest?.issues?.listEvents !== "function") return [];
+  if (typeof github.paginate === "function") {
+    const paged = await github.paginate(github.rest.issues.listEvents, {
+      ...repo,
+      issue_number: pullNumber,
+      per_page: 100,
+    });
+    return Array.isArray(paged) ? paged : [];
+  }
+  const res = await github.rest.issues.listEvents({
+    ...repo,
+    issue_number: pullNumber,
+    per_page: 100,
+  });
+  return Array.isArray(res?.data) ? res.data : [];
+}
+
+function findLatestNeedsHumanLabelTimestamp(events) {
+  let latestMs = -1;
+  let latestIso;
+  for (const event of events) {
+    if (event?.event !== "labeled") continue;
+    const labelName = String(event?.label?.name ?? "")
+      .trim()
+      .toLowerCase();
+    if (labelName !== "needs-human") continue;
+    const iso = typeof event.created_at === "string" ? event.created_at : "";
+    const ms = Date.parse(iso);
+    if (Number.isFinite(ms) && ms >= latestMs) {
+      latestMs = ms;
+      latestIso = iso;
+    }
+  }
+  return latestIso;
+}
+
 export async function collectOwnerReleaseEvidence({ github, context, env = process.env }) {
   const outFile = String(env.OWNER_RELEASE_OUT || "").trim();
   const pullNumber = Number(env.PR_NUMBER || "0");
@@ -67,9 +104,10 @@ export async function collectOwnerReleaseEvidence({ github, context, env = proce
     return { collected: false };
   }
   const repo = context.repo;
-  const [rawReviews, rawComments] = await Promise.all([
+  const [rawReviews, rawComments, rawEvents] = await Promise.all([
     listPullRequestReviews(github, repo, pullNumber),
     listIssueComments({ github, repo, issueNumber: pullNumber }),
+    listIssueEvents(github, repo, pullNumber),
   ]);
 
   const reviews = rawReviews.map((review) => ({
@@ -89,7 +127,9 @@ export async function collectOwnerReleaseEvidence({ github, context, env = proce
     performedViaGithubApp: Boolean(comment?.performed_via_github_app),
   }));
 
-  const holdCreatedAt = findLatestHoldTimestampForSha(rawComments, headSha);
+  const holdCreatedAt =
+    findLatestNeedsHumanLabelTimestamp(rawEvents) ??
+    findLatestHoldTimestampForSha(rawComments, headSha);
   const evidence = {
     reviews,
     comments,

@@ -161,6 +161,21 @@ test("runPreviewMergeRisk evaluates explicit paths, config discovery, renames, a
       ),
     /Config file not found/u,
   );
+
+  const dotSlashFloor = runPreviewMergeRisk(
+    parsePreviewMergeRiskArgs(["./automation.json"], "/repo"),
+    makeAdapters({
+      readTextFile: (p) => (p === "/repo/automation.json" ? configText : null),
+    }),
+  );
+  assert.equal(dotSlashFloor.willHold, true);
+  assert.deepEqual(dotSlashFloor.holdPathFloorMatches, ["automation.json"]);
+
+  assert.throws(
+    () =>
+      runPreviewMergeRisk(parsePreviewMergeRiskArgs(["../outside.ts"], "/repo"), makeAdapters()),
+    /Invalid repository-relative path/u,
+  );
 });
 
 test("preview-merge-risk CLI outputs valid JSON, exits with 2 on --fail-on-hold, and rejects flag-like --base refs", () => {

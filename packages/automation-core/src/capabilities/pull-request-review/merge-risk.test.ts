@@ -285,6 +285,9 @@ test("plugin skill reference doc exemption keeps guardrails, security, SKILL.md,
     ".azure-pipelines/build.yml",
     "azure/azure-client-config.json",
     "src/azure-client/azure-deploy.yaml",
+    "azure-infrastructure/main.json",
+    "azure-resources/main.json",
+    "infra-azure/main.json",
     "infra/azure/dot_prod/main.json",
   ]) {
     const scored = scoreMergeRisk({ files: [fileChange(mustMatchBilling)] });

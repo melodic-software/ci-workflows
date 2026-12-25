@@ -76,11 +76,23 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
     const mockGithub = {
       rest: {
         pulls: { listReviews: async () => ({ data: [] }) },
-        issues: { listComments: async () => ({ data: [] }) },
+        issues: {
+          listComments: async () => ({ data: [] }),
+          listEvents: async () => ({ data: [] }),
+        },
       },
       paginate: async (fn) => {
         if (fn === mockGithub.rest.pulls.listReviews) {
           return [];
+        }
+        if (fn === mockGithub.rest.issues.listEvents) {
+          return [
+            {
+              event: "labeled",
+              label: { name: "needs-human" },
+              created_at: "2026-12-25T18:00:00Z",
+            },
+          ];
         }
         return [
           {
@@ -144,6 +156,80 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
     const parsedPass = JSON.parse(reducedPass.outputs["result-json"]);
     assert.equal(parsedPass.verifyHold, false);
     assert.equal(parsedPass.pipelineOutcome, "pass");
+
+    const passStickyGithub = {
+      ...mockGithub,
+      paginate: async (fn) => {
+        if (fn === mockGithub.rest.pulls.listReviews) return [];
+        if (fn === mockGithub.rest.issues.listEvents) {
+          return [
+            {
+              event: "labeled",
+              label: { name: "needs-human" },
+              created_at: "2026-12-25T18:00:00Z",
+            },
+          ];
+        }
+        return [
+          {
+            id: 1,
+            user: { id: 999, login: "melodic-automation-lanes[bot]", type: "Bot" },
+            body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${HEAD_SHA} outcome=pass -->`,
+            created_at: "2026-12-25T10:00:00Z",
+            updated_at: "2026-12-25T18:12:00Z",
+          },
+          {
+            id: 2,
+            user: { id: 101, login: "owner", type: "User" },
+            body: `/release-hold ${HEAD_SHA}`,
+            created_at: "2026-12-25T18:10:00Z",
+            updated_at: "2026-12-25T18:10:00Z",
+            performed_via_github_app: null,
+          },
+        ];
+      },
+    };
+    const rerunEvidenceFile = path.join(tmpDir, "owner-release-rerun.json");
+    const rerunReducePayload = path.join(tmpDir, "reduce-payload-rerun.json");
+    await collectOwnerReleaseEvidence({
+      github: passStickyGithub,
+      context: { repo: { owner: "melodic-software", repo: "ci-workflows" } },
+      env: { PR_NUMBER: "23758", HEAD_SHA, OWNER_RELEASE_OUT: rerunEvidenceFile },
+    });
+    runPrPayloadAction("pr-reduce-payload", {
+      REPOSITORY: "melodic-software/ci-workflows",
+      PR_NUMBER: "23758",
+      HEAD_SHA,
+      BASE_REF: "main",
+      RISK_TIER: "high",
+      RISK_SCORE: "70",
+      RISK_ESC: "true",
+      RISK_ESC_REASONS: JSON.stringify(["matched HOLD_PATH_FLOOR (automation.json)"]),
+      CTX_RESULT: "success",
+      STAGE: "all",
+      RUN_CODE: "true",
+      RUN_SEC: "true",
+      RUN_SPEC: "false",
+      SPEC_ENABLED: "false",
+      SPEC_SKIP: "true",
+      RUN_ATTEMPT: "1",
+      SUMMARY_FILE: summaryFile,
+      OUTPUTS_DIR: outputsDir,
+      OTEL_DIR: otelDir,
+      SWITCH_FLAGS: "{}",
+      CODE_LEGS: "[]",
+      SEC_LEGS: "[]",
+      SPEC_LEGS: "[]",
+      OWNER_RELEASE_FILE: rerunEvidenceFile,
+      REDUCE_PAYLOAD: rerunReducePayload,
+    });
+    const reducedRerun = await executeCommandAsync({
+      command: "reduce-pr-verdicts",
+      payloadFile: rerunReducePayload,
+    });
+    const parsedRerun = JSON.parse(reducedRerun.outputs["result-json"]);
+    assert.equal(parsedRerun.verifyHold, false);
+    assert.equal(parsedRerun.pipelineOutcome, "pass");
 
     const editedPayload = JSON.parse(fs.readFileSync(reducePayloadFile, "utf8"));
     editedPayload.ownerRelease.comments[1].updatedAt = "2026-12-25T18:15:00Z";

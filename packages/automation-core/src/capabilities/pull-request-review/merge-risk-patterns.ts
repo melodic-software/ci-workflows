@@ -116,8 +116,8 @@ const AZURE_MANIFEST_PATTERNS: readonly RegExp[] = Object.freeze([
 ]);
 
 const AZURE_IAC_CLOUD_DEPLOY_PATTERNS: readonly RegExp[] = Object.freeze([
-  /(?:^|\/)(?:azure|azure-(?:iac|infra|deploy|cloud|arm|stack))\//iu,
-  /(?:^|[/_.-])azure[-_.]?(?:deploy|deployer|deployment|deployments|infra|provision|provisioning|provisioner|arm|cloud|iac|stack|resource|rg|cluster|acr|vm|sku|subscription)(?=$|[/_.-])/iu,
+  /(?:^|\/)(?:azure|azure-(?:iac|infra(?:structure)?|deploy(?:ments?)?|cloud|arm|stacks?|resources?|clusters?|subscriptions?)|(?:infra(?:structure)?|iac|deploy(?:ments?)?|cloud|stacks?)-azure)\//iu,
+  /(?:^|[/_.-])azure[-_.]?(?:deploy|deployer|deployment|deployments|infra|infrastructure|provision|provisioning|provisioner|arm|cloud|iac|stacks?|resources?|rg|clusters?|acr|vm|sku|subscriptions?)(?=$|[/_.-])/iu,
 ]);
 
 const DEVELOPER_DOTFILE_OR_CLI_EXTENSION_EXCLUSIONS: readonly RegExp[] = Object.freeze([

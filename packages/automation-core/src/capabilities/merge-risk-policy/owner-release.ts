@@ -197,8 +197,8 @@ function verifySingleReleaseComment(params: {
     valid: true,
     source: parsed.source,
     actorLogin: actor,
-    matchedSha: parsed.shaToken,
-    reason: `merge-risk hold released by owner (${actor}) for ${parsed.shaToken.slice(0, 7)} via ${parsed.source}`,
+    matchedSha: params.expectedHeadSha,
+    reason: `merge-risk hold released by owner (${actor}) for ${params.expectedHeadSha.slice(0, 7)} via ${parsed.source}`,
   });
 }
 
