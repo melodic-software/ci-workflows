@@ -638,12 +638,21 @@ async function reconcileSingleRepositoryOverride(params: {
   readonly override: FailoverPolicy["repositoryOverrides"][number];
   readonly options: CliRunOptions;
   readonly orgDecision: FailoverDecision;
+  readonly orgStateReadable: boolean;
   readonly overflowBilling?: OverflowBillingSnapshot | undefined;
   readonly effectiveDryRun: boolean;
   readonly createStore: ((owner: string, repo: string) => VariableStore) | undefined;
 }): Promise<RepositoryOverrideDecision> {
-  const { policy, override, options, orgDecision, overflowBilling, effectiveDryRun, createStore } =
-    params;
+  const {
+    policy,
+    override,
+    options,
+    orgDecision,
+    orgStateReadable,
+    overflowBilling,
+    effectiveDryRun,
+    createStore,
+  } = params;
   try {
     const { owner, repo } = parseTargetRepository(options.organization, override.repository);
     const repoStore = createStore?.(owner, repo);
@@ -660,6 +669,7 @@ async function reconcileSingleRepositoryOverride(params: {
       policy,
       override,
       orgDecision,
+      orgStateReadable,
       overflowBilling,
       currentTierId,
       currentRoleValues,
@@ -687,10 +697,12 @@ async function reconcileRepositoryOverrides(params: {
   readonly options: CliRunOptions;
   readonly deps?: CliDependencies | undefined;
   readonly orgDecision: FailoverDecision;
+  readonly orgStateReadable: boolean;
   readonly overflowBilling?: OverflowBillingSnapshot | undefined;
   readonly effectiveDryRun: boolean;
 }): Promise<readonly RepositoryOverrideDecision[]> {
-  const { policy, options, deps, orgDecision, overflowBilling, effectiveDryRun } = params;
+  const { policy, options, deps, orgDecision, orgStateReadable, overflowBilling, effectiveDryRun } =
+    params;
   if (options.targetRepo !== undefined || policy.repositoryOverrides.length === 0) {
     return Object.freeze([]);
   }
@@ -704,6 +716,7 @@ async function reconcileRepositoryOverrides(params: {
         override,
         options,
         orgDecision,
+        orgStateReadable,
         overflowBilling,
         effectiveDryRun,
         createStore,
@@ -764,19 +777,32 @@ export async function runFailoverCli(
     priorRequeueCounts: options.priorRequeueCounts,
   });
 
-  const { appliedPatchCount, dispatchedRequeueCount } = await applyLiveEffects({
-    effectiveDryRun,
-    decision,
-    requeuePlan,
-    variableStore,
-    workflowDispatcher,
-  });
+  let appliedPatchCount = 0;
+  let dispatchedRequeueCount = 0;
+  let orgApplyError: string | undefined;
+  try {
+    const effects = await applyLiveEffects({
+      effectiveDryRun,
+      decision,
+      requeuePlan,
+      variableStore,
+      workflowDispatcher,
+    });
+    appliedPatchCount = effects.appliedPatchCount;
+    dispatchedRequeueCount = effects.dispatchedRequeueCount;
+  } catch (error) {
+    if (options.targetRepo !== undefined || policy.repositoryOverrides.length === 0) {
+      throw error;
+    }
+    orgApplyError = error instanceof Error ? error.message : String(error);
+  }
 
   const repositoryOverrideDecisions = await reconcileRepositoryOverrides({
     policy,
     options,
     deps,
     orgDecision: decision,
+    orgStateReadable: runnerState.ok,
     overflowBilling,
     effectiveDryRun,
   });
@@ -790,12 +816,13 @@ export async function runFailoverCli(
     appliedPatchCount,
     dispatchedRequeueCount,
     repositoryOverrideDecisions,
+    orgApplyError,
     targetScope,
   };
 
   const hasOverrideFailure = repositoryOverrideDecisions.some((item) => item.failClosed);
   return {
-    exitCode: hasOverrideFailure ? 1 : 0,
+    exitCode: hasOverrideFailure || orgApplyError !== undefined ? 1 : 0,
     dryRun: effectiveDryRun,
     decision,
     requeuePlan,

@@ -178,7 +178,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["repository", "strategy", "reason"],
-      "description": "Supply private repository overrides by calling the composite action directly with POLICY_PATH pointing to a private policy file rather than committing private repo names into public files. To stop overriding a repository, switch its strategy to 'inherit-org' for one reconcile cycle (which deletes its managed repo-level variables when CI_BUDGET_ACTIVE_TIER is present) or run cleanup-canary before removing the entry.",
+      "description": "Supply private repository overrides by calling the composite action directly from a private repository workflow with POLICY_PATH pointing to a private policy file (never from a public workflow, because summary/stdout/outputs include repository names and reasons). To stop overriding a repository, switch its strategy to 'inherit-org' for one reconcile cycle (which deletes its managed repo-level variables when CI_BUDGET_ACTIVE_TIER is present) or run cleanup-canary before removing the entry.",
       "properties": {
         "repository": {
           "type": "string",

@@ -25,6 +25,7 @@ export interface RepositoryOverrideEvaluationInput {
   readonly policy: FailoverPolicy;
   readonly override: RepositoryRoutingOverride;
   readonly orgDecision: FailoverDecision;
+  readonly orgStateReadable?: boolean | undefined;
   readonly overflowBilling?: OverflowBillingSnapshot | undefined;
   readonly currentTierId?: string | undefined;
   readonly currentRoleValues: Partial<Record<SpilloverRoleVariable, string>>;
@@ -207,7 +208,9 @@ export function evaluateRepositoryOverride(
   input: RepositoryOverrideEvaluationInput,
 ): RepositoryOverrideDecision {
   const { policy, override, orgDecision, overflowBilling, currentRoleValues } = input;
+  const orgStateReadable = input.orgStateReadable ?? true;
   const previous = normalizePreviousTierId(policy, input.currentTierId, orgDecision.nextTierId);
+  const pauseTier = getPauseTier(policy);
 
   if (orgDecision.reason === TRANSITION_REASONS.FAIL_CLOSED_INVALID_OVERRIDE) {
     return Object.freeze({
@@ -225,6 +228,20 @@ export function evaluateRepositoryOverride(
   }
 
   if (override.strategy === REPOSITORY_ROUTING_STRATEGIES.INHERIT_ORG) {
+    if (!orgStateReadable) {
+      return Object.freeze({
+        repository: override.repository,
+        strategy: override.strategy,
+        reason: override.reason,
+        previousTierId: previous.label,
+        nextTierId: previous.label,
+        changed: false,
+        failClosed: true,
+        patches: Object.freeze([]),
+        appliedPatchCount: 0,
+        errorMessage: "Org runner state unreadable; refusing inherit-org cleanup.",
+      });
+    }
     const hasManagedMarker = input.currentTierId !== undefined;
     return Object.freeze({
       repository: override.repository,
@@ -251,12 +268,32 @@ export function evaluateRepositoryOverride(
     }
   }
 
+  if (!orgStateReadable && resolved.targetTier.id !== pauseTier.id) {
+    return Object.freeze({
+      repository: override.repository,
+      strategy: override.strategy,
+      reason: override.reason,
+      previousTierId: previous.label,
+      nextTierId: previous.label,
+      changed: false,
+      failClosed: true,
+      patches: Object.freeze([]),
+      appliedPatchCount: 0,
+      errorMessage:
+        "Org runner state unreadable; holding current repository tier (only transitions to pause are permitted).",
+    });
+  }
+
   const patches = resolved.failClosed
     ? Object.freeze([])
     : buildOverridePatches(resolved.targetTier, currentRoleValues);
+  const missingMarker = input.currentTierId === undefined;
   const changed =
     !resolved.failClosed &&
-    (!previous.isKnown || previous.label !== resolved.targetTier.id || patches.length > 0);
+    (missingMarker ||
+      !previous.isKnown ||
+      previous.label !== resolved.targetTier.id ||
+      patches.length > 0);
 
   return Object.freeze({
     repository: override.repository,

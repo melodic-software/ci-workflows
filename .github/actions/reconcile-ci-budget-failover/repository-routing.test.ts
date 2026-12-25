@@ -426,6 +426,30 @@ describe("evaluateRepositoryOverride", () => {
     assert.equal(sut.failClosed, false);
   });
 
+  test("marks pin-tier changed when role values match but CI_BUDGET_ACTIVE_TIER marker is missing", () => {
+    const policy = makePolicyWithOverrides([
+      {
+        repository: FICTIONAL_PRIORITY_REPO,
+        strategy: REPOSITORY_ROUTING_STRATEGIES.PIN_TIER,
+        tierId: "tier-0-ghec",
+        reason: "Ensure active tier marker is persisted",
+      },
+    ]);
+    const orgDecision = makeHealthyOrgDecision(policy);
+
+    const sut = evaluateRepositoryOverride({
+      policy,
+      override: requireFirstOverride(policy),
+      orgDecision,
+      currentTierId: undefined,
+      currentRoleValues: getPrimaryTier(policy).roleTargets,
+    });
+
+    assert.equal(sut.nextTierId, "tier-0-ghec");
+    assert.equal(sut.changed, true);
+    assert.equal(sut.patches.length, 0);
+  });
+
   test("normalizes unrecognized or multiline CI_BUDGET_ACTIVE_TIER to unknown and marks changed", () => {
     const policy = makePolicyWithOverrides([
       {
@@ -771,6 +795,165 @@ describe("runFailoverCli repository override reconciliation", () => {
       assert.equal(sut.repositoryOverrideDecisions?.[1]?.appliedPatchCount, 3);
       assert.equal(secondRepoStore.applied.length, 3);
       assert.match(sut.summaryMarkdown, /fail-closed:.*HTTP 503/u);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test("holds paused repo without writes when org runner state read fails even if overflow meter is healthy", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "failover-org-read-error-"));
+    const policyPath = path.join(tmpDir, "runner-tiers.json");
+    fs.writeFileSync(
+      policyPath,
+      JSON.stringify({
+        ...DEFAULT_POLICY,
+        repositoryOverrides: [
+          {
+            repository: FICTIONAL_FACTORY_REPO,
+            strategy: REPOSITORY_ROUTING_STRATEGIES.PREFER_OVERFLOW,
+            reason: "Must stay paused if org state is unreadable",
+          },
+        ],
+      }),
+    );
+
+    const repoStore = makeInMemoryStore("repository", FICTIONAL_FACTORY_REPO, {
+      activeTierId: "pause",
+      roleValues: {
+        RUNNER_ROLE_LIGHT: "ci-budget-paused",
+        RUNNER_ROLE_BUILD: "ci-budget-paused",
+        RUNNER_ROLE_AGENT: "ci-budget-paused",
+      },
+    });
+
+    try {
+      const sut = await runFailoverCli(
+        {
+          dryRun: false,
+          policyPath,
+          organization: "melodic-software",
+          cleanupCanary: false,
+          currentRoleValues: {},
+          requeueCandidates: [],
+          priorRequeueCounts: {},
+          utcNow: new Date("2026-12-25T00:00:00Z"),
+        },
+        {
+          variableStore: {
+            scope: "organization",
+            targetLabel: "melodic-software",
+            async readRunnerState() {
+              throw new Error("HTTP 502 org variable read error");
+            },
+            async applySpilloverPatches() {
+              return 0;
+            },
+          },
+          createRepoVariableStore: () => repoStore,
+          overflowMeter: {
+            adapterId: "ubicloud-invoice",
+            async readOverflowBilling() {
+              return { ok: true, configured: true, spendUsd: 5, source: "ubicloud" };
+            },
+          },
+        },
+      );
+
+      assert.equal(sut.exitCode, 1);
+      assert.equal(sut.decision.failClosed, true);
+      assert.equal(sut.repositoryOverrideDecisions?.[0]?.failClosed, true);
+      assert.equal(sut.repositoryOverrideDecisions?.[0]?.nextTierId, "pause");
+      assert.equal(sut.repositoryOverrideDecisions?.[0]?.changed, false);
+      assert.equal(repoStore.applied.length, 0);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test("still pauses tripped override repo and surfaces exitCode 1 when org applyLiveEffects throws", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "failover-org-apply-error-"));
+    const policyPath = path.join(tmpDir, "runner-tiers.json");
+    fs.writeFileSync(
+      policyPath,
+      JSON.stringify({
+        ...DEFAULT_POLICY,
+        repositoryOverrides: [
+          {
+            repository: FICTIONAL_FACTORY_REPO,
+            strategy: REPOSITORY_ROUTING_STRATEGIES.PREFER_OVERFLOW,
+            reason: "Must pause even if org write fails",
+          },
+        ],
+      }),
+    );
+
+    const repoStore = makeInMemoryStore("repository", FICTIONAL_FACTORY_REPO, {
+      activeTierId: "tier-1-overflow",
+      roleValues: requireOverflowTierTargets(DEFAULT_POLICY),
+    });
+
+    try {
+      const sut = await runFailoverCli(
+        {
+          dryRun: false,
+          policyPath,
+          organization: "melodic-software",
+          cleanupCanary: false,
+          currentRoleValues: {},
+          requeueCandidates: [],
+          priorRequeueCounts: {},
+          utcNow: new Date("2026-12-25T00:00:00Z"),
+        },
+        {
+          variableStore: {
+            scope: "organization",
+            targetLabel: "melodic-software",
+            async readRunnerState() {
+              return {
+                activeTierId: "tier-0-ghec",
+                roleValues: getPrimaryTier(DEFAULT_POLICY).roleTargets,
+              };
+            },
+            async applySpilloverPatches() {
+              throw new Error("Refused to create missing organization runner role variable");
+            },
+          },
+          createRepoVariableStore: () => repoStore,
+          primaryMeter: {
+            async readPrimaryBilling() {
+              return {
+                ok: true,
+                summary: {
+                  privateSpendUsd: 260,
+                  privateNetOverageUsd: 0,
+                  privateMinutes: 65_000,
+                  privateRowCount: 5,
+                  publicExcludedRowCount: 0,
+                  nonActionsExcludedRowCount: 0,
+                  utilizationPercent: 86.67,
+                  remainingBudgetUsd: 40,
+                  projected30DaySpendUsd: 325,
+                  elapsedDaysInMonth: 24,
+                  spendByRepository: {},
+                  isSimulated: false,
+                },
+              };
+            },
+          },
+          overflowMeter: {
+            adapterId: "ubicloud-invoice",
+            async readOverflowBilling() {
+              return { ok: true, configured: true, spendUsd: 42, source: "ubicloud" };
+            },
+          },
+        },
+      );
+
+      assert.equal(sut.exitCode, 1);
+      assert.equal(sut.repositoryOverrideDecisions?.[0]?.nextTierId, "pause");
+      assert.equal(sut.repositoryOverrideDecisions?.[0]?.appliedPatchCount, 3);
+      assert.equal(repoStore.applied.length, 3);
+      assert.match(sut.summaryMarkdown, /Org Apply Error/u);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

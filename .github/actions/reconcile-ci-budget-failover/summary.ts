@@ -12,6 +12,7 @@ export interface SummaryContext {
   readonly appliedPatchCount: number;
   readonly dispatchedRequeueCount: number;
   readonly repositoryOverrideDecisions?: readonly RepositoryOverrideDecision[] | undefined;
+  readonly orgApplyError?: string | undefined;
   readonly targetScope?: string | undefined;
   readonly cleanedCanaryVariables?: readonly string[] | undefined;
 }
@@ -130,6 +131,10 @@ export function renderFailoverStepSummary(context: SummaryContext): string {
         ? context.cleanedCanaryVariables.map((name) => `\`${name}\``).join(", ")
         : "none";
     lines.push(`- **Cleaned Canary Variables**: ${cleanedLabel}`);
+  }
+
+  if (context.orgApplyError !== undefined) {
+    lines.push(`- **Org Apply Error**: ${sanitizeMarkdownCell(context.orgApplyError)}`);
   }
 
   appendDetailSections(lines, decision, requeuePlan);
