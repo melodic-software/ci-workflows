@@ -170,6 +170,7 @@ test("a small case gets the files production stages, from the pinned commits", a
     "owner-threat-model.md",
     "partition-summary.json",
     "policy-context.md",
+    "policy-input.json",
     "pr-context.json",
     "pr.diff",
     "review-prompt-code-review.md",

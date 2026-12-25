@@ -267,6 +267,62 @@ function resolveTempFile(env, key, fileName) {
   return env[key] || (env.RUNNER_TEMP ? path.join(env.RUNNER_TEMP, fileName) : "");
 }
 
+function buildCommitProvenanceList(commits) {
+  if (!Array.isArray(commits)) return undefined;
+  return commits.map((c) => ({
+    sha: c.sha || "",
+    authorId: typeof c.author?.id === "number" ? c.author.id : null,
+    authorLogin: c.author?.login || "",
+    authorType: c.author?.type || "",
+    committerId: typeof c.committer?.id === "number" ? c.committer.id : null,
+    committerLogin: c.committer?.login || "",
+    committerType: c.committer?.type || "",
+    verified:
+      typeof c.commit?.verification?.verified === "boolean" && c.commit.verification.verified,
+  }));
+}
+
+function isCommitListBoundToHead(pr, commits, expectedHeadSha) {
+  const headSha = String(expectedHeadSha || "").trim();
+  if (headSha === "") return true;
+  if (pr.head?.sha && pr.head.sha !== headSha) return false;
+  if (!Array.isArray(commits) || commits.length === 0) return false;
+  const lastSha = commits[commits.length - 1]?.sha || "";
+  return lastSha === headSha;
+}
+
+function buildPrMetaRecord({
+  pullNumber,
+  pr,
+  closing,
+  isDependabot,
+  sameRepo,
+  commits,
+  expectedHeadSha,
+}) {
+  const provenance = buildCommitProvenanceList(commits);
+  const listComplete = Array.isArray(commits)
+    ? commits.length === (pr.commits || 0) && isCommitListBoundToHead(pr, commits, expectedHeadSha)
+    : (pr.commits || 0) <= 250;
+  return {
+    pullNumber,
+    baseSha: pr.base?.sha || "",
+    baseRef: pr.base?.ref || "",
+    title: pr.title || "",
+    body: pr.body || "",
+    commitsCount: pr.commits || 1,
+    commitsTruncated: !listComplete,
+    linkedIssues: closing.linkedIssues,
+    authorKind: isDependabot ? "dependabot" : "not-dependabot",
+    authorLogin: pr.user?.login || "",
+    authorId: typeof pr.user?.id === "number" ? pr.user.id : null,
+    authorIsBot: pr.user?.type === "Bot",
+    authorAssociation: pr.author_association || "",
+    isSameRepo: sameRepo,
+    ...(provenance === undefined ? {} : { commits: provenance }),
+  };
+}
+
 export async function fetchPrMetadataAndThreads({ github, context, core, env = process.env }) {
   const pullNumber = Number(env.PR_NUMBER);
   const pr = (await github.rest.pulls.get({ ...context.repo, pull_number: pullNumber })).data;
@@ -293,7 +349,7 @@ export async function fetchPrMetadataAndThreads({ github, context, core, env = p
       core,
       env,
     ),
-    isDependabot
+    typeof github.paginate === "function" && typeof github.rest?.pulls?.listCommits === "function"
       ? github.paginate(github.rest.pulls.listCommits, {
           ...context.repo,
           pull_number: pullNumber,
@@ -310,17 +366,17 @@ export async function fetchPrMetadataAndThreads({ github, context, core, env = p
   const threadsFile = resolveTempFile(env, "THREADS_FILE", "pr-threads-input.json");
   fs.writeFileSync(
     metaFile,
-    JSON.stringify({
-      pullNumber,
-      baseSha: pr.base?.sha || "",
-      baseRef: pr.base?.ref || "",
-      title: pr.title || "",
-      body: pr.body || "",
-      commitsCount: pr.commits || 1,
-      commitsTruncated: (pr.commits || 0) > 250,
-      linkedIssues: closing.linkedIssues,
-      authorKind: isDependabot ? "dependabot" : "not-dependabot",
-    }),
+    JSON.stringify(
+      buildPrMetaRecord({
+        pullNumber,
+        pr,
+        closing,
+        isDependabot,
+        sameRepo,
+        commits,
+        expectedHeadSha: env.HEAD_SHA,
+      }),
+    ),
     "utf8",
   );
   if (isDependabot && commits) {

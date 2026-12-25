@@ -1,13 +1,24 @@
 import type {
   MergeRiskAssessment,
   OwnerReleaseVerification,
+  RiskPolicyTier,
   SemanticClassifierOutcome,
 } from "#shared/kernel/index.ts";
 
-export type { OwnerReleaseVerification };
+export type { OwnerReleaseVerification, RiskPolicyTier };
 
 export type ActorTrustLevel =
   "untrusted-external" | "verified-dependabot" | "org-automation-bot" | "trusted-owner";
+
+export interface ActorCommitProvenance {
+  readonly authorId?: number | null | undefined;
+  readonly authorLogin?: string | undefined;
+  readonly authorType?: string | undefined;
+  readonly committerId?: number | null | undefined;
+  readonly committerLogin?: string | undefined;
+  readonly committerType?: string | undefined;
+  readonly verified: boolean;
+}
 
 export interface ActorTrustInput {
   readonly isSameRepo: boolean;
@@ -19,6 +30,8 @@ export interface ActorTrustInput {
   readonly trustedOwnerIds?: readonly number[] | undefined;
   readonly trustedOwnerLogins?: readonly string[] | undefined;
   readonly knownOrgBotLogins?: readonly string[] | undefined;
+  readonly commits?: readonly ActorCommitProvenance[] | undefined;
+  readonly commitsTruncated?: boolean | undefined;
 }
 
 export interface ActorTrustAssessment {
@@ -39,6 +52,8 @@ export interface DiffHunkSample {
   readonly filename: string;
   readonly addedLines: readonly string[];
   readonly removedLines: readonly string[];
+  readonly removedIfBlockLines?: readonly string[] | undefined;
+  readonly addedIfBlockLines?: readonly string[] | undefined;
 }
 
 export interface ChangeDirectionSignal {
@@ -90,8 +105,6 @@ export interface BlastRadiusAssessment {
   readonly reason: string;
 }
 
-export type RiskPolicyTier = "allow" | "allow-with-digest" | "hold-critical";
-
 export interface OwnerReleasePolicyConfig {
   readonly allowOwnerReviewApproval?: boolean | undefined;
   readonly allowOwnerReleaseCommand?: string | undefined;
@@ -130,6 +143,7 @@ export interface MergeRiskPolicyConfig {
   readonly trustRootPaths?: readonly string[] | undefined;
   readonly digestPaths?: readonly string[] | undefined;
   readonly requireZeroSecurityWarningsForDigest?: boolean | undefined;
+  readonly requireVerifiedSecurityPass?: boolean | undefined;
   readonly holdOwnerCostIncrease?: boolean | undefined;
   readonly ownerRelease?: OwnerReleasePolicyConfig | undefined;
 }
@@ -143,6 +157,10 @@ export interface EvaluateMergeRiskPolicyInput {
   readonly semanticClassifierOutcome?: SemanticClassifierOutcome | undefined;
   readonly securityVerdict?: string | undefined;
   readonly securityFindingsCount?: number | null | undefined;
+  readonly securityReviewInfraFailed?: boolean | undefined;
+  readonly codeVerdict?: string | undefined;
+  readonly codeFindingsCount?: number | null | undefined;
+  readonly dependabotAutoSkip?: boolean | undefined;
   readonly filesTruncated?: boolean | undefined;
   readonly commitsTruncated?: boolean | undefined;
   readonly ownerRelease?: OwnerReleaseVerificationInput | undefined;

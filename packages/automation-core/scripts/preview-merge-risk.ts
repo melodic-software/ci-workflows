@@ -5,6 +5,7 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+import { parseUnifiedDiffHunksStrict } from "../src/capabilities/merge-risk-policy/diff-hunks.ts";
 import { evaluateMergeRiskPolicy } from "../src/capabilities/merge-risk-policy/policy-matrix.ts";
 import type { DiffHunkSample } from "../src/capabilities/merge-risk-policy/types.ts";
 import {
@@ -30,66 +31,6 @@ function validateBaseRef(baseRef: string): string {
   return trimmed;
 }
 
-function recordDiffContentLine(
-  entry: { addedLines: string[]; removedLines: string[] } | undefined,
-  line: string,
-): void {
-  if (!entry || line.startsWith("+++ ") || line.startsWith("--- ") || line.startsWith("@@ ")) {
-    return;
-  }
-  if (line.startsWith("+")) {
-    entry.addedLines.push(line.slice(1));
-  } else if (line.startsWith("-")) {
-    entry.removedLines.push(line.slice(1));
-  }
-}
-
-function resolveEntryForFile(
-  byFile: Map<string, { addedLines: string[]; removedLines: string[] }>,
-  filename: string,
-): { addedLines: string[]; removedLines: string[] } {
-  const existing = byFile.get(filename);
-  if (existing) return existing;
-  const created = { addedLines: [], removedLines: [] };
-  byFile.set(filename, created);
-  return created;
-}
-
-function parseUnifiedDiffHunks(diffText: string): readonly DiffHunkSample[] {
-  const byFile = new Map<string, { addedLines: string[]; removedLines: string[] }>();
-  let currentEntry: { addedLines: string[]; removedLines: string[] } | undefined;
-  let oldPath = "";
-  for (const line of diffText.split(/\r?\n/u)) {
-    if (line.startsWith("diff --git ")) {
-      currentEntry = undefined;
-      oldPath = "";
-      continue;
-    }
-    if (line.startsWith("--- a/")) {
-      oldPath = line.slice(6);
-      continue;
-    }
-    if (line.startsWith("+++ b/")) {
-      currentEntry = resolveEntryForFile(byFile, line.slice(6));
-      continue;
-    }
-    if (line === "+++ /dev/null" && oldPath !== "") {
-      currentEntry = resolveEntryForFile(byFile, oldPath);
-      continue;
-    }
-    recordDiffContentLine(currentEntry, line);
-  }
-  return Object.freeze(
-    [...byFile.entries()].map(([filename, data]) =>
-      Object.freeze({
-        filename,
-        addedLines: Object.freeze(data.addedLines),
-        removedLines: Object.freeze(data.removedLines),
-      }),
-    ),
-  );
-}
-
 function readGitPatchHunks(params: {
   readonly repoDir: string;
   readonly baseRef?: string | undefined;
@@ -97,6 +38,8 @@ function readGitPatchHunks(params: {
 }): readonly DiffHunkSample[] | undefined {
   const args = params.staged
     ? [
+        "-c",
+        "core.quotePath=false",
         "diff",
         "--cached",
         "--no-ext-diff",
@@ -106,6 +49,8 @@ function readGitPatchHunks(params: {
         "-U0",
       ]
     : [
+        "-c",
+        "core.quotePath=false",
         "diff",
         "--no-ext-diff",
         "--no-color",
@@ -120,11 +65,12 @@ function readGitPatchHunks(params: {
     encoding: "utf8",
     maxBuffer: MAX_GIT_DIFF_BUFFER_BYTES,
   });
-  const parsed = parseUnifiedDiffHunks(patch);
-  if (patch.trim() !== "" && parsed.length === 0) {
+  const parsed = parseUnifiedDiffHunksStrict(patch);
+  if (!parsed.ok) return undefined;
+  if (patch.trim() !== "" && parsed.hunks.length === 0) {
     return undefined;
   }
-  return parsed;
+  return parsed.hunks;
 }
 
 function createDefaultAdapters(): PreviewMergeRiskAdapters {

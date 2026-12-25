@@ -37,6 +37,11 @@ function parseOverlapMatches(raw: unknown): readonly OverlapItem[] {
   return [];
 }
 
+function riskDigestLines(reduced: ReducedPipelineVerdicts): readonly string[] {
+  const markdown = reduced.riskDigestMarkdown?.trim();
+  return markdown ? ["", ...markdown.split(/\r?\n/u)] : [];
+}
+
 function buildDetailLines(
   reduced: ReducedPipelineVerdicts,
   ctx: NormalizedCommentContext,
@@ -47,6 +52,7 @@ function buildDetailLines(
     ...ctx.overlaps.map(formatOverlapLine),
     ...buildFindingLines(reduced),
     ...ctx.unseenFileLines,
+    ...riskDigestLines(reduced),
   ];
 }
 
@@ -93,6 +99,7 @@ function buildStickyDetailLines(
     ...buildPolicyReasonLines(reduced),
     ...listedFindings.map(formatFindingLine),
     ...ctx.unseenFileLines.slice(0, MAX_UNSEEN_FILE_LINES),
+    ...riskDigestLines(reduced),
     ...(pointerParts.length > 0
       ? [`- Full report in the \`pr-review-verdict\` PR artifact (${pointerParts.join(", ")}).`]
       : []),

@@ -1,3 +1,16 @@
+import { isHardBillingInfraPath, isRoutineDocOrTestPath } from "#shared/kernel/index.ts";
+
+import {
+  AUTOMATION_CONFIG_PATH_RE,
+  CLOUD_IAC_PATH_RE,
+  DEFAULT_HUNK_DIRECTION_RULES,
+  DIRECTION_PRECEDENCE,
+  type HunkDirectionRule,
+  POLICY_OR_SCANNER_PATH_RE,
+  TOKEN_BROKER_OR_RULESET_PATH_RE,
+  WORKFLOW_OR_ACTION_PATH_RE,
+  WORKFLOW_PATH_RE,
+} from "./direction-rules.ts";
 import type {
   ChangeDirection,
   ChangeDirectionAssessment,
@@ -5,173 +18,36 @@ import type {
   ChangeDirectionSignal,
   DiffHunkSample,
 } from "./types.ts";
+import {
+  hasNetRemovedGateAction,
+  hasNetRemovedWorkflowControl,
+  hasNewUnpinnedAction,
+  isCronFrequencyReduction,
+  normalizeYamlQuotes,
+} from "./workflow-hunk-checks.ts";
 
-interface HunkDirectionRule {
-  readonly id: string;
-  readonly direction: ChangeDirection;
-  readonly pathPattern: RegExp;
-  readonly addedPattern?: RegExp | undefined;
-  readonly removedPattern?: RegExp | undefined;
-  readonly reason: string;
-}
-
-const DIRECTION_PRECEDENCE: readonly ChangeDirection[] = Object.freeze([
-  "permission-widening",
-  "control-weakening",
-  "cost-increasing",
-  "control-hardening",
-  "neutral-or-docs",
-]);
-
-const WORKFLOW_PATH_RE = /^\.github\/workflows\/.+\.ya?ml$/iu;
-const AUTOMATION_CONFIG_PATH_RE = /^(?:\.github\/)?automation\.json$/iu;
-const POLICY_OR_SCANNER_PATH_RE =
-  /(?:^|\/)(?:CODEOWNERS|switches\.json|policy\.json|gitleaks[^/]*\.toml|zizmor[^/]*\.ya?ml|policy-defaults\.md|docs\/review\/.+)$/iu;
-const CLOUD_IAC_PATH_RE =
-  /\.(?:tf|tfvars|bicep|bicepparam)$|(?:^|\/)Pulumi\.[^/]+\.ya?ml$|(?:^|\/)BrokerStack\.cs$/iu;
-const TOKEN_BROKER_OR_RULESET_PATH_RE =
-  /(?:^|\/)(?:lanes-token-broker|OrgRulesets\.cs|org-rulesets\.json|tailscale\/policy\.hujson)/iu;
-
-const UNPINNED_THIRD_PARTY_ACTION_RE =
-  /^\s*-?\s*uses:\s*(?!\$\/|\.\/)[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+@(?!([0-9a-f]{40})\b)\S+/iu;
-
-const DEFAULT_HUNK_DIRECTION_RULES: readonly HunkDirectionRule[] = Object.freeze([
-  Object.freeze({
-    id: "workflow-write-permission-added",
-    direction: "permission-widening",
-    pathPattern: WORKFLOW_PATH_RE,
-    addedPattern: /\b(?:permissions:\s*write-all|[a-z][a-z-]*:\s*write)\b/iu,
-    reason: "workflow adds write or OIDC token permissions",
-  }),
-  Object.freeze({
-    id: "workflow-privileged-trigger-added",
-    direction: "permission-widening",
-    pathPattern: WORKFLOW_PATH_RE,
-    addedPattern:
-      /(?:^\s*(?:-\s*)?(?:pull_request_target|workflow_run)\s*:?|^\s*on\s*:[^\n]*\b(?:pull_request_target|workflow_run)\b)/iu,
-    reason: "workflow introduces privileged pull_request_target or workflow_run trigger",
-  }),
-  Object.freeze({
-    id: "workflow-unpinned-action-added",
-    direction: "permission-widening",
-    pathPattern: WORKFLOW_PATH_RE,
-    addedPattern: UNPINNED_THIRD_PARTY_ACTION_RE,
-    reason: "workflow adds a third-party action not pinned to a 40-hex commit SHA",
-  }),
-  Object.freeze({
-    id: "automation-allowed-effects-widened",
-    direction: "permission-widening",
-    pathPattern: AUTOMATION_CONFIG_PATH_RE,
-    addedPattern: /"(?:branch-push|merge-queue|pull-request-write)"/u,
-    reason: "automation.json widens allowed write or merge-queue effects",
-  }),
-  Object.freeze({
-    id: "workflow-continue-on-error-added",
-    direction: "control-weakening",
-    pathPattern: WORKFLOW_PATH_RE,
-    addedPattern: /^\s*continue-on-error:\s*true\b/iu,
-    reason: "workflow adds continue-on-error: true",
-  }),
-  Object.freeze({
-    id: "automation-security-or-review-disabled",
-    direction: "control-weakening",
-    pathPattern: AUTOMATION_CONFIG_PATH_RE,
-    addedPattern:
-      /"(?:gitleaks|osvScanner|workflowPolicies|failClosedOnSelfEdit)"\s*:\s*false|"(?:mode)"\s*:\s*"(?:off|advisory)"/u,
-    reason: "automation.json disables or downgrades a security/review gate",
-  }),
-  Object.freeze({
-    id: "zizmor-persona-loosened-from-pedantic",
-    direction: "control-weakening",
-    pathPattern: POLICY_OR_SCANNER_PATH_RE,
-    removedPattern: /\bpersona\s*:\s*pedantic\b/iu,
-    addedPattern: /\bpersona\s*:\s*regular\b/iu,
-    reason: "zizmor persona lowered from pedantic to regular",
-  }),
-  Object.freeze({
-    id: "zizmor-persona-loosened-from-auditor",
-    direction: "control-weakening",
-    pathPattern: POLICY_OR_SCANNER_PATH_RE,
-    removedPattern: /\bpersona\s*:\s*auditor\b/iu,
-    addedPattern: /\bpersona\s*:\s*(?:pedantic|regular)\b/iu,
-    reason: "zizmor persona lowered from auditor",
-  }),
-  Object.freeze({
-    id: "zizmor-persona-tightened-to-auditor",
-    direction: "control-hardening",
-    pathPattern: POLICY_OR_SCANNER_PATH_RE,
-    removedPattern: /\bpersona\s*:\s*(?:regular|pedantic)\b/iu,
-    addedPattern: /\bpersona\s*:\s*auditor\b/iu,
-    reason: "zizmor persona tightened to auditor",
-  }),
-  Object.freeze({
-    id: "codeowners-entry-removed",
-    direction: "control-weakening",
-    pathPattern: /(?:^|\/)CODEOWNERS$/iu,
-    removedPattern: /^\s*[^#\s].*@\S+/u,
-    reason: "CODEOWNERS removes an ownership requirement",
-  }),
-  Object.freeze({
-    id: "trust-root-policy-modified",
-    direction: "control-weakening",
-    pathPattern: TOKEN_BROKER_OR_RULESET_PATH_RE,
-    removedPattern: /\S/u,
-    reason: "trust-root token broker, org ruleset, or live ACL policy removes rules",
-  }),
-  Object.freeze({
-    id: "cloud-iac-resource-added",
-    direction: "cost-increasing",
-    pathPattern: CLOUD_IAC_PATH_RE,
-    addedPattern:
-      /\bresource\s+(?:"|[A-Za-z_][A-Za-z0-9_]*\s+')|\bnew\s+[A-Z][A-Za-z0-9_.]*\s*\(|\b(?:sku|monthlyBudget|overflow|capacity)\b/iu,
-    reason: "IaC or cloud stack adds provisioned resources or capacity/budget settings",
-  }),
-  Object.freeze({
-    id: "workflow-cron-added",
-    direction: "cost-increasing",
-    pathPattern: WORKFLOW_PATH_RE,
-    addedPattern: /^\s*-\s*cron\s*:/iu,
-    reason: "workflow adds a scheduled cron trigger",
-  }),
-  Object.freeze({
-    id: "control-hardening-guard-added",
-    direction: "control-hardening",
-    pathPattern: /./u,
-    addedPattern:
-      /(?:^|[^a-z])(?:redact|fail-?closed|deny|forbid|disallow|block|persona\s*:\s*pedantic|permissions:\s*\{\s*\})/iu,
-    reason: "diff adds hardening, redaction, or fail-closed guard",
-  }),
-]);
+const AUTOMATION_JSON_SAFE_LINE_RE =
+  /^\s*(?:[{}[\],]+|"(?:affectedTestCommand|prePrCommand|coveringTestCommand|setupCommand|languages|runner|agentRunner|controlRunner|tokenBrokerRunner|effort|maxTurns|model|cadenceDays|maxOpenIssues|maxProposalsPerRun|labels|draft)"\s*:.*)$/u;
+const JSON_KEY_TOKEN_RE = /"(?:[^"\\]|\\.)*"\s*:/gu;
 
 function matchesHunkRule(hunk: DiffHunkSample, rule: HunkDirectionRule): boolean {
   if (!rule.pathPattern.test(hunk.filename)) return false;
+  const normalize = WORKFLOW_OR_ACTION_PATH_RE.test(hunk.filename)
+    ? normalizeYamlQuotes
+    : (line: string) => line;
   if (rule.addedPattern && rule.removedPattern) {
     return (
-      hunk.addedLines.some((line) => rule.addedPattern?.test(line)) &&
-      hunk.removedLines.some((line) => rule.removedPattern?.test(line))
+      hunk.addedLines.some((line) => rule.addedPattern?.test(normalize(line))) &&
+      hunk.removedLines.some((line) => rule.removedPattern?.test(normalize(line)))
     );
   }
   if (rule.addedPattern) {
-    return hunk.addedLines.some((line) => rule.addedPattern?.test(line));
+    return hunk.addedLines.some((line) => rule.addedPattern?.test(normalize(line)));
   }
   if (rule.removedPattern) {
-    return hunk.removedLines.some((line) => rule.removedPattern?.test(line));
+    return hunk.removedLines.some((line) => rule.removedPattern?.test(normalize(line)));
   }
   return false;
-}
-
-function isCronFrequencyReduction(hunk: DiffHunkSample): boolean {
-  if (!WORKFLOW_PATH_RE.test(hunk.filename)) return false;
-  const addedCrons = hunk.addedLines.filter((line) => /^\s*-\s*cron\s*:/iu.test(line));
-  const removedCrons = hunk.removedLines.filter((line) => /^\s*-\s*cron\s*:/iu.test(line));
-  if (addedCrons.length === 0 || addedCrons.length !== removedCrons.length) return false;
-  const hasMonthlyAdded = addedCrons.every((line) =>
-    /['"][0-9]+\s+[0-9]+\s+[0-9]+\s+\*\s+\*['"]/u.test(line),
-  );
-  const hasWeeklyOrDailyRemoved = removedCrons.every((line) =>
-    /['"][0-9*/,-]+\s+[0-9*/,-]+\s+\*\s+\*\s+[0-7*/,-]+['"]/u.test(line),
-  );
-  return hasMonthlyAdded && hasWeeklyOrDailyRemoved;
 }
 
 function selectHighestSeverityDirection(
@@ -185,33 +61,94 @@ function selectHighestSeverityDirection(
   return "neutral-or-docs";
 }
 
+function isSafeAutomationJsonLine(line: string): boolean {
+  if (line.trim() === "") return true;
+  if ((line.match(JSON_KEY_TOKEN_RE)?.length ?? 0) > 1) return false;
+  return AUTOMATION_JSON_SAFE_LINE_RE.test(line);
+}
+
+function hasNonAllowlistedAutomationJsonChange(hunk: DiffHunkSample): boolean {
+  if (!AUTOMATION_CONFIG_PATH_RE.test(hunk.filename)) return false;
+  const changedLines = [...hunk.addedLines, ...hunk.removedLines];
+  return changedLines.some((line) => !isSafeAutomationJsonLine(line));
+}
+
+function makeSignal(
+  rule: HunkDirectionRule,
+  filename: string,
+  reason = rule.reason,
+): ChangeDirectionSignal {
+  return Object.freeze({
+    ruleId: rule.id,
+    direction: rule.direction,
+    filename,
+    reason,
+  });
+}
+
+const SPECIAL_WORKFLOW_PREDICATES: Readonly<Record<string, (hunk: DiffHunkSample) => boolean>> =
+  Object.freeze({
+    "workflow-unpinned-action-added": hasNewUnpinnedAction,
+    "workflow-security-gate-removed": hasNetRemovedGateAction,
+    "workflow-permissions-or-gate-condition-removed": hasNetRemovedWorkflowControl,
+  });
+
+function evaluateSpecialHunkRule(
+  hunk: DiffHunkSample,
+  rule: HunkDirectionRule,
+  cronReduced: boolean,
+): ChangeDirectionSignal | null | "default" {
+  if (rule.id === "workflow-cron-added" && cronReduced) {
+    return Object.freeze({
+      ruleId: "workflow-cron-frequency-reduced",
+      direction: "control-hardening",
+      filename: hunk.filename,
+      reason: "workflow reduces scheduled cron frequency",
+    });
+  }
+  const workflowPredicate = SPECIAL_WORKFLOW_PREDICATES[rule.id];
+  if (workflowPredicate) {
+    return rule.pathPattern.test(hunk.filename) && workflowPredicate(hunk)
+      ? makeSignal(rule, hunk.filename)
+      : null;
+  }
+  if (rule.id === "automation-security-or-review-disabled") {
+    return hasNonAllowlistedAutomationJsonChange(hunk)
+      ? makeSignal(
+          rule,
+          hunk.filename,
+          "automation.json modifies non-allowlisted control or policy settings",
+        )
+      : null;
+  }
+  return "default";
+}
+
 function collectHunkSignals(hunk: DiffHunkSample): readonly ChangeDirectionSignal[] {
   const found: ChangeDirectionSignal[] = [];
   const cronReduced = isCronFrequencyReduction(hunk);
   for (const rule of DEFAULT_HUNK_DIRECTION_RULES) {
-    if (rule.id === "workflow-cron-added" && cronReduced) {
-      found.push(
-        Object.freeze({
-          ruleId: "workflow-cron-frequency-reduced",
-          direction: "control-hardening",
-          filename: hunk.filename,
-          reason: "workflow reduces scheduled cron frequency",
-        }),
-      );
+    const special = evaluateSpecialHunkRule(hunk, rule, cronReduced);
+    if (special !== "default") {
+      if (special !== null) found.push(special);
       continue;
     }
     if (matchesHunkRule(hunk, rule)) {
-      found.push(
-        Object.freeze({
-          ruleId: rule.id,
-          direction: rule.direction,
-          filename: hunk.filename,
-          reason: rule.reason,
-        }),
-      );
+      found.push(makeSignal(rule, hunk.filename));
     }
   }
   return found;
+}
+
+export function isPolicyControlOrIacPath(filePath: string): boolean {
+  return (
+    POLICY_OR_SCANNER_PATH_RE.test(filePath) ||
+    TOKEN_BROKER_OR_RULESET_PATH_RE.test(filePath) ||
+    CLOUD_IAC_PATH_RE.test(filePath) ||
+    (!isRoutineDocOrTestPath(filePath) && isHardBillingInfraPath(filePath)) ||
+    WORKFLOW_OR_ACTION_PATH_RE.test(filePath) ||
+    AUTOMATION_CONFIG_PATH_RE.test(filePath)
+  );
 }
 
 function isProtectedControlFilePath(filePath: string): boolean {
@@ -223,41 +160,63 @@ function isProtectedControlFilePath(filePath: string): boolean {
   );
 }
 
-function collectFileMetadataSignals(
-  files: ChangeDirectionInput["files"],
+function collectSingleFileMetadataSignals(
+  file: ChangeDirectionInput["files"][number],
+  hunkFilenames: ReadonlySet<string>,
 ): readonly ChangeDirectionSignal[] {
   const signals: ChangeDirectionSignal[] = [];
-  for (const file of files) {
-    const status = String(file.status ?? "").trim();
-    const isCopy = /^C/iu.test(status);
-    if (isCopy) continue;
-    const isDelete = /^D/iu.test(status);
-    const renameSource = file.oldFilename ?? file.previousFilename ?? undefined;
-    if (
-      renameSource &&
-      renameSource !== file.filename &&
-      isProtectedControlFilePath(renameSource)
-    ) {
-      signals.push(
-        Object.freeze({
-          ruleId: "control-file-renamed-out",
-          direction: "control-weakening",
-          filename: renameSource,
-          reason: `protected control file renamed away from ${renameSource} to ${file.filename}`,
-        }),
-      );
-    } else if (isDelete && isProtectedControlFilePath(file.filename)) {
-      signals.push(
-        Object.freeze({
-          ruleId: "control-file-deleted",
-          direction: "control-weakening",
-          filename: file.filename,
-          reason: `protected control file deleted (${file.filename})`,
-        }),
-      );
-    }
+  const status = String(file.status ?? "").trim();
+  const isCopy = /^C/iu.test(status);
+  const isRename = /^R/iu.test(status);
+  const isDelete = /^D/iu.test(status);
+  const renameSource = file.oldFilename ?? file.previousFilename ?? undefined;
+  const hasRenameChange = Boolean(renameSource && renameSource !== file.filename);
+  const isUnverifiedControlTransfer =
+    !renameSource || !isPolicyControlOrIacPath(renameSource) || !hunkFilenames.has(file.filename);
+  if (
+    (isRename || isCopy) &&
+    hasRenameChange &&
+    isPolicyControlOrIacPath(file.filename) &&
+    isUnverifiedControlTransfer
+  ) {
+    signals.push(
+      Object.freeze({
+        ruleId: "control-file-renamed-in",
+        direction: "permission-widening",
+        filename: file.filename,
+        reason: `file ${isCopy ? "copied" : "renamed"} into control path ${file.filename} from ${renameSource ?? ""}`,
+      }),
+    );
+  }
+  if (isCopy) return signals;
+  if (hasRenameChange && renameSource && isProtectedControlFilePath(renameSource)) {
+    signals.push(
+      Object.freeze({
+        ruleId: "control-file-renamed-out",
+        direction: "control-weakening",
+        filename: renameSource,
+        reason: `protected control file renamed away from ${renameSource} to ${file.filename}`,
+      }),
+    );
+  } else if (isDelete && isProtectedControlFilePath(file.filename)) {
+    signals.push(
+      Object.freeze({
+        ruleId: "control-file-deleted",
+        direction: "control-weakening",
+        filename: file.filename,
+        reason: `protected control file deleted (${file.filename})`,
+      }),
+    );
   }
   return signals;
+}
+
+function collectFileMetadataSignals(
+  files: ChangeDirectionInput["files"],
+  hunks: ChangeDirectionInput["hunks"],
+): readonly ChangeDirectionSignal[] {
+  const hunkFilenames = new Set((hunks ?? []).map((hunk) => hunk.filename));
+  return files.flatMap((file) => collectSingleFileMetadataSignals(file, hunkFilenames));
 }
 
 function collectSemanticDirectionSignals(
@@ -289,7 +248,7 @@ function collectSemanticDirectionSignals(
 
 export function evaluateChangeDirection(input: ChangeDirectionInput): ChangeDirectionAssessment {
   const signals: ChangeDirectionSignal[] = [
-    ...collectFileMetadataSignals(input.files),
+    ...collectFileMetadataSignals(input.files, input.hunks),
     ...(input.hunks ?? []).flatMap(collectHunkSignals),
     ...collectSemanticDirectionSignals(input.semanticClassifierOutcome),
   ];

@@ -5,7 +5,8 @@ export {
   DEFAULT_TRUST_ROOT_PATHS,
   evaluateBlastRadius,
 } from "./blast-radius.ts";
-export { evaluateChangeDirection } from "./change-direction.ts";
+export { evaluateChangeDirection, isPolicyControlOrIacPath } from "./change-direction.ts";
+export { parseUnifiedDiffHunks, parseUnifiedDiffHunksStrict } from "./diff-hunks.ts";
 export {
   type BuildRiskDigestInput,
   buildRiskDigestPayload,
@@ -20,6 +21,7 @@ export {
 } from "./owner-release.ts";
 export { evaluateMergeRiskPolicy } from "./policy-matrix.ts";
 export type {
+  ActorCommitProvenance,
   ActorTrustAssessment,
   ActorTrustInput,
   ActorTrustLevel,

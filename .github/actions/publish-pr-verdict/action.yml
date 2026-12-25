@@ -72,15 +72,15 @@ runs:
         path: ${{ runner.temp }}/review-artifacts
         merge-multiple: false
 
-    - name: Download standards for owner-release verification
+    - name: Download standards for policy and owner-release verification
       id: standards
-      if: ${{ steps.opts.outputs.merge-risk-escalated == 'true' }}
+      if: ${{ !cancelled() }}
       continue-on-error: true
       uses: $/.github/actions/download-standards
 
     - name: Collect owner-release reviews and comments
       id: owner-release
-      if: ${{ steps.opts.outputs.merge-risk-escalated == 'true' }}
+      if: ${{ !cancelled() && steps.opts.outputs.ctx-result == 'success' }}
       continue-on-error: true
       uses: $/.github/actions/run-automation-script
       env:
@@ -126,6 +126,7 @@ runs:
         CONTEXT_ARTIFACT: ${{ steps.opts.outputs.context-artifact }}
         SUMMARY_FILE: ${{ runner.temp }}/pr-context/partition-summary.json
         INCREMENTAL_PLAN_FILE: ${{ runner.temp }}/pr-context/incremental-plan.json
+        POLICY_INPUT_FILE: ${{ runner.temp }}/pr-context/policy-input.json
         REVIEW_STATE_OUT_FILE: ${{ runner.temp }}/review-state/review-state.json
         COMMENT_OUT: ${{ runner.temp }}/pr-verdict-comment.md
         ARTIFACT_OUT: ${{ runner.temp }}/pr-verdict-artifact.md

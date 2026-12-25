@@ -33,13 +33,60 @@ function isSafeExternalDocFile(file: {
   return true;
 }
 
-function collectSecurityHoldReasons(
+function hasVerifiedCleanPass(
+  verdict: string | undefined,
+  findingsCount: number | null | undefined,
+): boolean {
+  return verdict === "pass" && typeof findingsCount === "number" && findingsCount === 0;
+}
+
+function collectVerifiedPassHoldReasons(
   input: EvaluateMergeRiskPolicyInput,
+  actorLevel: ActorTrustLevel,
   radius: BlastRadius,
 ): readonly string[] {
   const reasons: string[] = [];
-  if (input.securityVerdict && SECURITY_BLOCKING_VERDICTS.has(input.securityVerdict)) {
+  if (!hasVerifiedCleanPass(input.securityVerdict, input.securityFindingsCount)) {
+    reasons.push(
+      `security-review did not pass with 0 findings on ${radius} path(s) (verdict=${input.securityVerdict ?? "missing"}, findings=${String(input.securityFindingsCount ?? "unknown")})`,
+    );
+  }
+  if (
+    actorLevel === "verified-dependabot" &&
+    !hasVerifiedCleanPass(input.codeVerdict, input.codeFindingsCount)
+  ) {
+    reasons.push(
+      `code-review did not pass with 0 findings for review-tier Dependabot PR on ${radius} path(s) (verdict=${input.codeVerdict ?? "missing"}, findings=${String(input.codeFindingsCount ?? "unknown")})`,
+    );
+  }
+  return reasons;
+}
+
+function collectSecurityHoldReasons(
+  input: EvaluateMergeRiskPolicyInput,
+  actorLevel: ActorTrustLevel,
+  radius: BlastRadius,
+): readonly string[] {
+  const reasons: string[] = [];
+  const isLocalInfraOnlyFailure =
+    input.securityVerdict === "fail" &&
+    Boolean(input.securityReviewInfraFailed) &&
+    radius === "reversible-local";
+  if (
+    input.securityVerdict &&
+    SECURITY_BLOCKING_VERDICTS.has(input.securityVerdict) &&
+    !isLocalInfraOnlyFailure
+  ) {
     reasons.push(`security-review verdict '${input.securityVerdict}' requires human resolution`);
+  }
+  const isDependabotAutoSkip =
+    actorLevel === "verified-dependabot" && Boolean(input.dependabotAutoSkip);
+  if (
+    input.config?.requireVerifiedSecurityPass &&
+    radius !== "reversible-local" &&
+    !isDependabotAutoSkip
+  ) {
+    return [...reasons, ...collectVerifiedPassHoldReasons(input, actorLevel, radius)];
   }
   const requireZeroSecWarnings = input.config?.requireZeroSecurityWarningsForDigest ?? true;
   const hasSecWarnings =
@@ -110,7 +157,7 @@ function evaluateHardHoldReasons(params: {
   }
   reasons.push(...collectDimensionHoldReasons(params));
   reasons.push(...collectSemanticHoldReasons(params.input));
-  reasons.push(...collectSecurityHoldReasons(params.input, params.radius));
+  reasons.push(...collectSecurityHoldReasons(params.input, params.actorLevel, params.radius));
   return Object.freeze(reasons);
 }
 
