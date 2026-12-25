@@ -107,7 +107,9 @@ make_stub "$bins" sqruff 'exit 0'
 
 make_stub "$bins" systemd-analyze 'echo "demo.service: Command /opt/demo is not executable: No such file or directory"; exit 1'
 (cd "$repo3" && PATH="$bins:$PATH" CHECKS=systemd MODE=enforcing bash "$run_sh" >/dev/null)
-make_stub "$bins" systemd-analyze 'printf "%s\n" "demo.service:3: Unknown key" "demo.service: Command /opt/demo is not executable: No such file or directory"; exit 1'
+make_stub "$bins" systemd-analyze 'printf "%s\n" "/usr/lib/systemd/system/apt-daily.service:12: Unknown key" "other-demo.service:4: Unknown key" "demo.service: Command /opt/demo is not executable: No such file or directory"; exit 1'
+(cd "$repo3" && PATH="$bins:$PATH" CHECKS=systemd MODE=enforcing bash "$run_sh" >/dev/null)
+make_stub "$bins" systemd-analyze 'printf "%s\n" "/usr/lib/systemd/system/apt-daily.service:12: Unknown key" "demo.service:3: Unknown key" "demo.service: Command /opt/demo is not executable: No such file or directory"; exit 1'
 unit_status=0
 unit_out="$(cd "$repo3" && PATH="$bins:$PATH" CHECKS=systemd MODE=enforcing bash "$run_sh")" || unit_status=$?
 [[ "$unit_status" == 1 ]]
@@ -117,6 +119,14 @@ if (cd "$repo3" && PATH="$bins:$PATH" CHECKS=systemd MODE=enforcing bash "$run_s
   echo "expected a systemd-analyze failure without output to fail" >&2
   exit 1
 fi
+printf '[Unit]\nDescription=Template\n' >"$repo3/demo@.service"
+git -C "$repo3" add 'demo@.service'
+make_stub "$bins" systemd-analyze 'printf "%s\n" "/usr/lib/systemd/system/apt-daily.service:12: Unknown key" "Unit demo@i.service has a bad unit file setting."; exit 1'
+tpl_status=0
+tpl_out="$(cd "$repo3" && PATH="$bins:$PATH" CHECKS=systemd MODE=enforcing bash "$run_sh")" || tpl_status=$?
+[[ "$tpl_status" == 1 ]]
+[[ "$tpl_out" == *"::error file=demo@.service,title=estate-extras systemd::Unit demo@i.service has a bad unit file setting.%0AFix: "* ]]
+git -C "$repo3" rm -f -q 'demo@.service'
 
 advisory_sql="$(cd "$repo3" && PATH="/usr/bin:/bin" RUNNER_TEMP="" SQRUFF_SHA256="bad" CHECKS=sql MODE=advisory bash "$run_sh")"
 [[ "$advisory_sql" == *"::warning title=estate-extras sql::failed to install sqruff:"* ]]

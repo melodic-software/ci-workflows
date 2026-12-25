@@ -11,11 +11,7 @@ import {
 
 import { parseOptionsObject } from "../../scripts/merge-action-options.mts";
 import workflowCommands from "../../scripts/workflow-commands.cjs";
-import {
-  JS_TS_PATTERN,
-  listRepoFiles,
-  TY_PATTERN,
-} from "../check-static-analysis/tools/git-snapshots.mjs";
+import { listRepoFiles, TY_PATTERN } from "../check-static-analysis/tools/git-snapshots.mjs";
 import { isOnBaseBranch, readBaseDocument, readBaseText } from "./base-document.ts";
 import {
   CHECK_TOGGLES,
@@ -33,6 +29,7 @@ import {
   strictestSettings,
   writeExclusions,
 } from "./strictest-settings.ts";
+import { findTscInput } from "./tsconfig-scope.ts";
 import { describeUnexplainedSwitches, listUnexplainedSwitches } from "./unexplained-switches.ts";
 import { settingsForEvent } from "./whole-repository-events.ts";
 
@@ -182,14 +179,6 @@ function findMatchingFile(
     if (nested !== undefined) return `${entry.name}/${nested}`;
   }
   return undefined;
-}
-
-const TYPESCRIPT_FILE = /\.[cm]?tsx?$/u;
-const TSCONFIG_READS_JAVASCRIPT = /"(?:allowJs|checkJs)"\s*:\s*true/u;
-
-function findTscInput(rootDir: string, tsconfig: string): string | undefined {
-  const pattern = TSCONFIG_READS_JAVASCRIPT.test(tsconfig) ? JS_TS_PATTERN : TYPESCRIPT_FILE;
-  return listRepoFiles(rootDir).find((file) => pattern.test(file));
 }
 
 const findDotnetProject = (rootDir: string): string | undefined =>

@@ -159,13 +159,20 @@ run_systemd() {
     record_setup_failure systemd "systemd-analyze is missing, so ${#files[@]} systemd unit file(s) were not checked"
     return 0
   fi
-  local file output
+  local file output unit_name escaped_unit
   local command_missing_here=': Command .+ is not executable: No such file or directory$'
   for file in "${files[@]}"; do
     [[ -f "$file" ]] || continue
     output="$(LC_ALL=C systemd-analyze verify --man=no --recursive-errors=no "$file" 2>&1)" && continue
-    output="${output:-systemd-analyze rejects $file}"
-    output="$(grep -Ev "$command_missing_here" <<<"$output")" || continue
+    if [[ -z "$output" ]]; then
+      output="systemd-analyze rejects $file"
+    else
+      unit_name="${file##*/}"
+      escaped_unit="$(printf '%s' "$unit_name" | sed 's/[][\.^$*+?(){}|]/\\&/g')"
+      escaped_unit="${escaped_unit//@\\./@[^/[:space:]]*\\.}"
+      output="$(grep -E "(^|[/[:space:]'\"\`])${escaped_unit}([:[:space:]'\"\`]|$)" <<<"$output")" || continue
+      output="$(grep -Ev "$command_missing_here" <<<"$output")" || continue
+    fi
     record_finding systemd "$output
 Fix: correct the setting or section that systemd-analyze names in $file. Not a fix: removing the setting when the unit needs it, or renaming the file." "$file"
   done
