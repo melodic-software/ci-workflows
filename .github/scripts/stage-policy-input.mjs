@@ -145,10 +145,14 @@ export function stagePolicyInputFile(env) {
   const hunks = metadataMissing ? undefined : resolvePolicyHunks(env.PATCH_FILE, rawFiles);
   const commitsTruncated = Boolean(meta.commitsTruncated || riskInput.commitsTruncated);
 
+  const mergeRiskEnabled =
+    typeof riskInput.mergeRiskEnabled === "boolean" ? riskInput.mergeRiskEnabled : true;
+
   const payload = {
     actor: buildStagedActor(meta, env, commitsTruncated),
     files: normalizePolicyFiles(rawFiles),
     ...(hunks === undefined ? {} : { hunks }),
+    mergeRiskEnabled,
     filesTruncated: metadataMissing || Boolean(riskInput.filesTruncated),
     commitsTruncated,
   };

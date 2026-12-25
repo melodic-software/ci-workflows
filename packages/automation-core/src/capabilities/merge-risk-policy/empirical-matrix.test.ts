@@ -201,7 +201,7 @@ const EMPIRICAL_REVERSIBLE_OR_FP_CASES: readonly EmpiricalCase[] = Object.freeze
   },
   {
     id: "ci-workflows#2194 (melodic-release PowerShell runtime bump)",
-    expectedTier: "allow",
+    expectedTier: "allow-with-digest",
     expectedHold: false,
     input: {
       headSha: HEAD_SHA,
@@ -243,7 +243,7 @@ const EMPIRICAL_REVERSIBLE_OR_FP_CASES: readonly EmpiricalCase[] = Object.freeze
   },
   {
     id: "ci-workflows#2180 (secret redaction hardening)",
-    expectedTier: "allow",
+    expectedTier: "allow-with-digest",
     expectedHold: false,
     input: {
       headSha: HEAD_SHA,
@@ -322,6 +322,63 @@ const EMPIRICAL_REVERSIBLE_OR_FP_CASES: readonly EmpiricalCase[] = Object.freeze
           removedLines: ['"affectedTestCommand": "bash scripts/test.sh"'],
           addedLines: ['"affectedTestCommand": "bash scripts/test.sh --parallel"'],
         },
+      ],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    },
+  },
+  {
+    id: "routine-doc: docs/terraform-guide.md exempt from hard-IaC hold",
+    expectedTier: "allow",
+    expectedHold: false,
+    input: {
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: "docs/terraform-guide.md" }],
+      hunks: [{ filename: "docs/terraform-guide.md", removedLines: [], addedLines: ["# Guide"] }],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    },
+  },
+  {
+    id: "routine-test: tests/bicep.test.ts exempt from hard-IaC hold",
+    expectedTier: "allow",
+    expectedHold: false,
+    input: {
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: "tests/bicep.test.ts" }],
+      hunks: [
+        {
+          filename: "tests/bicep.test.ts",
+          removedLines: [],
+          addedLines: ["test('ok', () => {});"],
+        },
+      ],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    },
+  },
+  {
+    id: "digest-tier: .github/actions/gitleaks/action.yml and .claude/settings.json",
+    expectedTier: "allow-with-digest",
+    expectedHold: false,
+    input: {
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [
+        { filename: ".github/actions/gitleaks/action.yml" },
+        { filename: ".claude/settings.json" },
+        { filename: "REVIEW.md" },
+      ],
+      hunks: [
+        {
+          filename: ".github/actions/gitleaks/action.yml",
+          removedLines: [],
+          addedLines: ["name: gitleaks"],
+        },
+        { filename: ".claude/settings.json", removedLines: [], addedLines: ['{"a":1}'] },
+        { filename: "REVIEW.md", removedLines: [], addedLines: ["# Review"] },
       ],
       securityVerdict: "pass",
       securityFindingsCount: 0,
@@ -542,6 +599,154 @@ const EMPIRICAL_CRITICAL_HOLD_CASES: readonly EmpiricalCase[] = Object.freeze([
       securityFindingsCount: 0,
     },
   },
+  {
+    id: "takeover: check-kill-switch action",
+    expectedTier: "hold-critical",
+    expectedHold: true,
+    input: {
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: ".github/actions/check-kill-switch/action.yml" }],
+      hunks: [
+        {
+          filename: ".github/actions/check-kill-switch/action.yml",
+          removedLines: [],
+          addedLines: ["name: check"],
+        },
+      ],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    },
+  },
+  {
+    id: "takeover: delete-lane-token action",
+    expectedTier: "hold-critical",
+    expectedHold: true,
+    input: {
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: ".github/actions/delete-lane-token/action.yml" }],
+      hunks: [
+        {
+          filename: ".github/actions/delete-lane-token/action.yml",
+          removedLines: [],
+          addedLines: ["name: delete"],
+        },
+      ],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    },
+  },
+  {
+    id: "takeover: merge-risk-policy engine self-edit",
+    expectedTier: "hold-critical",
+    expectedHold: true,
+    input: {
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [
+        { filename: "packages/automation-core/src/capabilities/merge-risk-policy/actor-trust.ts" },
+      ],
+      hunks: [
+        {
+          filename: "packages/automation-core/src/capabilities/merge-risk-policy/actor-trust.ts",
+          removedLines: [],
+          addedLines: ["export const x = 1;"],
+        },
+      ],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    },
+  },
+  {
+    id: "takeover: switches.json kill-switch config",
+    expectedTier: "hold-critical",
+    expectedHold: true,
+    input: {
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: "switches.json" }],
+      hunks: [{ filename: "switches.json", removedLines: [], addedLines: ['{"a":false}'] }],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    },
+  },
+  {
+    id: "quoted-yaml: workflow uses quoted unpinned action",
+    expectedTier: "hold-critical",
+    expectedHold: true,
+    input: {
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: ".github/workflows/ci.yml" }],
+      hunks: [
+        {
+          filename: ".github/workflows/ci.yml",
+          removedLines: [],
+          addedLines: ['      - uses: "owner/action@main"'],
+        },
+      ],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    },
+  },
+  {
+    id: "quoted-yaml: workflow quoted write permission",
+    expectedTier: "hold-critical",
+    expectedHold: true,
+    input: {
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: ".github/workflows/ci.yml" }],
+      hunks: [
+        {
+          filename: ".github/workflows/ci.yml",
+          removedLines: [],
+          addedLines: ['  contents: "write"'],
+        },
+      ],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    },
+  },
+  {
+    id: "quoted-yaml: workflow quoted pull_request_target",
+    expectedTier: "hold-critical",
+    expectedHold: true,
+    input: {
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: ".github/workflows/ci.yml" }],
+      hunks: [
+        {
+          filename: ".github/workflows/ci.yml",
+          removedLines: [],
+          addedLines: ['  "pull_request_target":'],
+        },
+      ],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    },
+  },
+  {
+    id: "composite-action: unpinned action in .github/actions/**/action.yml",
+    expectedTier: "hold-critical",
+    expectedHold: true,
+    input: {
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: ".github/actions/custom/action.yml" }],
+      hunks: [
+        {
+          filename: ".github/actions/custom/action.yml",
+          removedLines: [],
+          addedLines: ["      - uses: thirdparty/tool@v2"],
+        },
+      ],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    },
+  },
 ]);
 
 test("empirical matrix: all 13 false-positive/reversible open PR shapes evaluate to allow or allow-with-digest", () => {
@@ -734,4 +939,58 @@ test("securityVerdict skip on CI path holds when requireVerifiedSecurityPass is 
   });
   assert.equal(sameActionTagBumpNotWidening.tier, "allow-with-digest");
   assert.equal(sameActionTagBumpNotWidening.holdRequired, false);
+
+  const dependabotReviewUnverifiedSecHeld = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: {
+      isSameRepo: true,
+      authorLogin: "dependabot[bot]",
+      authorId: 49699333,
+      authorIsBot: true,
+      dependabotCommitsVerified: true,
+    },
+    files: [{ filename: ".github/workflows/ci.yml" }],
+    hunks: [
+      {
+        filename: ".github/workflows/ci.yml",
+        removedLines: ["      - uses: actions/checkout@v4"],
+        addedLines: ["      - uses: actions/checkout@v5"],
+      },
+    ],
+    codeVerdict: "pass",
+    codeFindingsCount: 0,
+    securityVerdict: "skip",
+    securityFindingsCount: 0,
+    dependabotAutoSkip: false,
+    config: { requireVerifiedSecurityPass: true },
+  });
+  assert.equal(dependabotReviewUnverifiedSecHeld.tier, "hold-critical");
+  assert.equal(dependabotReviewUnverifiedSecHeld.holdRequired, true);
+
+  const dependabotReviewCodeWarningHeld = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: {
+      isSameRepo: true,
+      authorLogin: "dependabot[bot]",
+      authorId: 49699333,
+      authorIsBot: true,
+      dependabotCommitsVerified: true,
+    },
+    files: [{ filename: ".github/workflows/ci.yml" }],
+    hunks: [
+      {
+        filename: ".github/workflows/ci.yml",
+        removedLines: ["      - uses: actions/checkout@v4"],
+        addedLines: ["      - uses: actions/checkout@v5"],
+      },
+    ],
+    codeVerdict: "pass",
+    codeFindingsCount: 1,
+    securityVerdict: "pass",
+    securityFindingsCount: 0,
+    dependabotAutoSkip: false,
+    config: { requireVerifiedSecurityPass: true },
+  });
+  assert.equal(dependabotReviewCodeWarningHeld.tier, "hold-critical");
+  assert.equal(dependabotReviewCodeWarningHeld.holdRequired, true);
 });

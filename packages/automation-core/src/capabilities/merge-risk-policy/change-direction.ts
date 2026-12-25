@@ -1,4 +1,4 @@
-import { isHardBillingInfraPath } from "#shared/kernel/index.ts";
+import { isHardBillingInfraPath, isRoutineDocOrTestPath } from "#shared/kernel/index.ts";
 
 import type {
   ChangeDirection,
@@ -26,6 +26,8 @@ const DIRECTION_PRECEDENCE: readonly ChangeDirection[] = Object.freeze([
 ]);
 
 const WORKFLOW_PATH_RE = /^\.github\/workflows\/.+\.ya?ml$/iu;
+const WORKFLOW_OR_ACTION_PATH_RE =
+  /^\.github\/(?:workflows\/.+\.ya?ml|actions\/.+\/action\.ya?ml)$/iu;
 const AUTOMATION_CONFIG_PATH_RE = /^(?:\.github\/)?automation\.json$/iu;
 const POLICY_OR_SCANNER_PATH_RE =
   /(?:^|\/)(?:CODEOWNERS|switches\.json|policy\.json|gitleaks[^/]*\.toml|zizmor[^/]*\.ya?ml|policy-defaults\.md|docs\/review\/.+)$/iu;
@@ -145,19 +147,26 @@ const DEFAULT_HUNK_DIRECTION_RULES: readonly HunkDirectionRule[] = Object.freeze
   }),
 ]);
 
+function normalizeYamlQuotes(line: string): string {
+  return line.replace(/["']/gu, "");
+}
+
 function matchesHunkRule(hunk: DiffHunkSample, rule: HunkDirectionRule): boolean {
   if (!rule.pathPattern.test(hunk.filename)) return false;
+  const normalize = WORKFLOW_OR_ACTION_PATH_RE.test(hunk.filename)
+    ? normalizeYamlQuotes
+    : (line: string) => line;
   if (rule.addedPattern && rule.removedPattern) {
     return (
-      hunk.addedLines.some((line) => rule.addedPattern?.test(line)) &&
-      hunk.removedLines.some((line) => rule.removedPattern?.test(line))
+      hunk.addedLines.some((line) => rule.addedPattern?.test(normalize(line))) &&
+      hunk.removedLines.some((line) => rule.removedPattern?.test(normalize(line)))
     );
   }
   if (rule.addedPattern) {
-    return hunk.addedLines.some((line) => rule.addedPattern?.test(line));
+    return hunk.addedLines.some((line) => rule.addedPattern?.test(normalize(line)));
   }
   if (rule.removedPattern) {
-    return hunk.removedLines.some((line) => rule.removedPattern?.test(line));
+    return hunk.removedLines.some((line) => rule.removedPattern?.test(normalize(line)));
   }
   return false;
 }
@@ -190,14 +199,14 @@ function selectHighestSeverityDirection(
 function hasNewUnpinnedAction(hunk: DiffHunkSample): boolean {
   const removedUnpinnedCounts = new Map<string, number>();
   for (const line of hunk.removedLines) {
-    const match = UNPINNED_THIRD_PARTY_ACTION_RE.exec(line);
+    const match = UNPINNED_THIRD_PARTY_ACTION_RE.exec(normalizeYamlQuotes(line));
     if (match?.[1]) {
       const action = match[1].toLowerCase();
       removedUnpinnedCounts.set(action, (removedUnpinnedCounts.get(action) ?? 0) + 1);
     }
   }
   for (const line of hunk.addedLines) {
-    const match = UNPINNED_THIRD_PARTY_ACTION_RE.exec(line);
+    const match = UNPINNED_THIRD_PARTY_ACTION_RE.exec(normalizeYamlQuotes(line));
     if (match?.[1]) {
       const action = match[1].toLowerCase();
       const remaining = removedUnpinnedCounts.get(action) ?? 0;
@@ -224,7 +233,7 @@ function collectHunkSignals(hunk: DiffHunkSample): readonly ChangeDirectionSigna
       continue;
     }
     if (rule.id === "workflow-unpinned-action-added") {
-      if (WORKFLOW_PATH_RE.test(hunk.filename) && hasNewUnpinnedAction(hunk)) {
+      if (WORKFLOW_OR_ACTION_PATH_RE.test(hunk.filename) && hasNewUnpinnedAction(hunk)) {
         found.push(
           Object.freeze({
             ruleId: rule.id,
@@ -255,8 +264,8 @@ export function isPolicyControlOrIacPath(filePath: string): boolean {
     POLICY_OR_SCANNER_PATH_RE.test(filePath) ||
     TOKEN_BROKER_OR_RULESET_PATH_RE.test(filePath) ||
     CLOUD_IAC_PATH_RE.test(filePath) ||
-    isHardBillingInfraPath(filePath) ||
-    WORKFLOW_PATH_RE.test(filePath) ||
+    (!isRoutineDocOrTestPath(filePath) && isHardBillingInfraPath(filePath)) ||
+    WORKFLOW_OR_ACTION_PATH_RE.test(filePath) ||
     AUTOMATION_CONFIG_PATH_RE.test(filePath)
   );
 }

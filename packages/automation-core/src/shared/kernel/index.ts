@@ -6,6 +6,7 @@ export * from "./hard-billing-paths.ts";
 export * from "./plain-object.ts";
 export type * from "./pr-types.ts";
 export * from "./result.ts";
+export * from "./routine-paths.ts";
 export * from "./string-order.ts";
 export type * from "./telemetry-types.ts";
 export * from "./types.ts";

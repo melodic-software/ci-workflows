@@ -33,6 +33,35 @@ function isSafeExternalDocFile(file: {
   return true;
 }
 
+function hasVerifiedCleanPass(
+  verdict: string | undefined,
+  findingsCount: number | null | undefined,
+): boolean {
+  return verdict === "pass" && typeof findingsCount === "number" && findingsCount === 0;
+}
+
+function collectVerifiedPassHoldReasons(
+  input: EvaluateMergeRiskPolicyInput,
+  actorLevel: ActorTrustLevel,
+  radius: BlastRadius,
+): readonly string[] {
+  const reasons: string[] = [];
+  if (!hasVerifiedCleanPass(input.securityVerdict, input.securityFindingsCount)) {
+    reasons.push(
+      `security-review did not pass with 0 findings on ${radius} path(s) (verdict=${input.securityVerdict ?? "missing"}, findings=${String(input.securityFindingsCount ?? "unknown")})`,
+    );
+  }
+  if (
+    actorLevel === "verified-dependabot" &&
+    !hasVerifiedCleanPass(input.codeVerdict, input.codeFindingsCount)
+  ) {
+    reasons.push(
+      `code-review did not pass with 0 findings for review-tier Dependabot PR on ${radius} path(s) (verdict=${input.codeVerdict ?? "missing"}, findings=${String(input.codeFindingsCount ?? "unknown")})`,
+    );
+  }
+  return reasons;
+}
+
 function collectSecurityHoldReasons(
   input: EvaluateMergeRiskPolicyInput,
   actorLevel: ActorTrustLevel,
@@ -42,22 +71,14 @@ function collectSecurityHoldReasons(
   if (input.securityVerdict && SECURITY_BLOCKING_VERDICTS.has(input.securityVerdict)) {
     reasons.push(`security-review verdict '${input.securityVerdict}' requires human resolution`);
   }
-  const requireVerifiedPass = input.config?.requireVerifiedSecurityPass ?? false;
+  const isDependabotAutoSkip =
+    actorLevel === "verified-dependabot" && Boolean(input.dependabotAutoSkip);
   if (
-    requireVerifiedPass &&
+    input.config?.requireVerifiedSecurityPass &&
     radius !== "reversible-local" &&
-    actorLevel !== "verified-dependabot"
+    !isDependabotAutoSkip
   ) {
-    const verifiedPass =
-      input.securityVerdict === "pass" &&
-      typeof input.securityFindingsCount === "number" &&
-      input.securityFindingsCount === 0;
-    if (!verifiedPass) {
-      reasons.push(
-        `security-review did not pass with 0 findings on ${radius} path(s) (verdict=${input.securityVerdict ?? "missing"}, findings=${String(input.securityFindingsCount ?? "unknown")})`,
-      );
-    }
-    return reasons;
+    return [...reasons, ...collectVerifiedPassHoldReasons(input, actorLevel, radius)];
   }
   const requireZeroSecWarnings = input.config?.requireZeroSecurityWarningsForDigest ?? true;
   const hasSecWarnings =

@@ -536,6 +536,179 @@ test("stagePolicyInputFile preserves hunks when non-policy lockfile is omitted f
     });
     assert.equal(binaryResult.pipelineOutcome, "hold");
     assert.equal(binaryResult.mergeRiskHold, true);
+
+    fs.writeFileSync(
+      metaFile,
+      JSON.stringify({
+        pullNumber: 903,
+        authorLogin: "external-contributor",
+        authorId: 999,
+        isSameRepo: false,
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      riskFile,
+      JSON.stringify({
+        mergeRiskEnabled: false,
+        files: [{ filename: "src/app.ts", status: "M", additions: 1, deletions: 0 }],
+        filesTruncated: false,
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      patchFile,
+      [
+        "diff --git a/src/app.ts b/src/app.ts",
+        "--- a/src/app.ts",
+        "+++ b/src/app.ts",
+        "@@ -1 +1 @@",
+        "+export const x = 1;",
+      ].join("\n"),
+      "utf8",
+    );
+    stagePolicyInputFile({
+      CONTEXT_DIR: contextDir,
+      META_FILE: metaFile,
+      RISK_FILE: riskFile,
+      PATCH_FILE: patchFile,
+    });
+    writeCleanPartitionReview(outputsDir, ["src/app.ts"]);
+    const disabledLocalResult = runReducePrVerdicts(tmpDir, standardsDir, {
+      repository: "melodic-software/ci-workflows",
+      prNumber: 903,
+      headSha: HEAD_SHA,
+      ctxResult: "success",
+      stage: "all",
+      runCodeReview: true,
+      runSecurityReview: true,
+      runSpecVerify: false,
+      specEnabled: false,
+      specSkip: true,
+      isSameRepo: false,
+      partitionSummary: {
+        coverage_mode: "full",
+        partitions: [
+          { id: "01", partitionId: "partition-01", requiredFilesReviewed: ["src/app.ts"] },
+        ],
+      },
+      structuredOutputsDir: outputsDir,
+      otelOutputsDir: path.join(tmpDir, "otel"),
+      policyInputFile: path.join(contextDir, "policy-input.json"),
+    });
+    assert.equal(disabledLocalResult.pipelineOutcome, "pass");
+    assert.equal(disabledLocalResult.mergeRiskHold, false);
+
+    fs.writeFileSync(
+      riskFile,
+      JSON.stringify({
+        mergeRiskEnabled: false,
+        files: [{ filename: "zizmor.yml", status: "M", additions: 1, deletions: 1 }],
+        filesTruncated: false,
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      patchFile,
+      [
+        "diff --git a/zizmor.yml b/zizmor.yml",
+        "--- a/zizmor.yml",
+        "+++ b/zizmor.yml",
+        "@@ -1 +1 @@",
+        "-persona: pedantic",
+        "+persona: regular",
+      ].join("\n"),
+      "utf8",
+    );
+    stagePolicyInputFile({
+      CONTEXT_DIR: contextDir,
+      META_FILE: metaFile,
+      RISK_FILE: riskFile,
+      PATCH_FILE: patchFile,
+    });
+    writeCleanPartitionReview(outputsDir, ["zizmor.yml"]);
+    const disabledWeakeningHeld = runReducePrVerdicts(tmpDir, standardsDir, {
+      repository: "melodic-software/ci-workflows",
+      prNumber: 904,
+      headSha: HEAD_SHA,
+      ctxResult: "success",
+      stage: "all",
+      runCodeReview: true,
+      runSecurityReview: true,
+      runSpecVerify: false,
+      specEnabled: false,
+      specSkip: true,
+      isSameRepo: false,
+      partitionSummary: {
+        coverage_mode: "full",
+        partitions: [
+          { id: "01", partitionId: "partition-01", requiredFilesReviewed: ["zizmor.yml"] },
+        ],
+      },
+      structuredOutputsDir: outputsDir,
+      otelOutputsDir: path.join(tmpDir, "otel"),
+      policyInputFile: path.join(contextDir, "policy-input.json"),
+    });
+    assert.equal(disabledWeakeningHeld.pipelineOutcome, "hold");
+    assert.equal(disabledWeakeningHeld.mergeRiskHold, true);
+
+    fs.writeFileSync(
+      patchFile,
+      [
+        "diff --git a/src/app.ts b/src/app.ts",
+        "--- a/src/app.ts",
+        "+++ b/src/app.ts",
+        "@@ -1 +1 @@",
+        "+export const x = 1;",
+      ].join("\n"),
+      "utf8",
+    );
+    writeCleanPartitionReview(outputsDir, ["src/app.ts"]);
+
+    fs.writeFileSync(
+      riskFile,
+      JSON.stringify({
+        mergeRiskEnabled: true,
+        files: [{ filename: "src/app.ts", status: "M", additions: 1, deletions: 0 }],
+        filesTruncated: false,
+      }),
+      "utf8",
+    );
+    stagePolicyInputFile({
+      CONTEXT_DIR: contextDir,
+      META_FILE: metaFile,
+      RISK_FILE: riskFile,
+      PATCH_FILE: patchFile,
+    });
+    const enabledExternalResult = runReducePrVerdicts(tmpDir, standardsDir, {
+      repository: "melodic-software/ci-workflows",
+      prNumber: 903,
+      headSha: HEAD_SHA,
+      ctxResult: "success",
+      stage: "all",
+      runCodeReview: true,
+      runSecurityReview: true,
+      runSpecVerify: false,
+      specEnabled: false,
+      specSkip: true,
+      isSameRepo: false,
+      partitionSummary: {
+        coverage_mode: "full",
+        partitions: [
+          { id: "01", partitionId: "partition-01", requiredFilesReviewed: ["src/app.ts"] },
+        ],
+      },
+      structuredOutputsDir: outputsDir,
+      otelOutputsDir: path.join(tmpDir, "otel"),
+      policyInputFile: path.join(contextDir, "policy-input.json"),
+    });
+    assert.equal(enabledExternalResult.pipelineOutcome, "hold");
+    assert.equal(enabledExternalResult.mergeRiskHold, true);
+    assert.ok(
+      enabledExternalResult.holdReasons.some((r) =>
+        r.includes("actor-trust: cross-repository fork pull request"),
+      ),
+    );
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

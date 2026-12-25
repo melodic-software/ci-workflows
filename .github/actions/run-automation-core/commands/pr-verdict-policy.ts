@@ -20,6 +20,7 @@ interface LoadedPolicyInput {
   readonly actor: Record<string, unknown>;
   readonly files: readonly BlastRadiusFileInput[];
   readonly hunks?: readonly DiffHunkSample[] | undefined;
+  readonly mergeRiskEnabled: boolean;
   readonly filesTruncated: boolean;
   readonly commitsTruncated: boolean;
   readonly config?: MergeRiskPolicyConfig | undefined;
@@ -85,6 +86,7 @@ function parseRawPolicyObject(raw: unknown): PolicyLoadResult {
       actor,
       files,
       ...(hunks === undefined ? {} : { hunks }),
+      mergeRiskEnabled: typeof rec.mergeRiskEnabled === "boolean" ? rec.mergeRiskEnabled : true,
       filesTruncated: Boolean(rec.filesTruncated),
       commitsTruncated: Boolean(rec.commitsTruncated),
       ...(config === null ? {} : { config }),
@@ -175,6 +177,29 @@ function buildActorTrustInput(
   };
 }
 
+const BLOCKING_SECURITY_VERDICTS = new Set(["fail", "hold", "escalate"]);
+
+function isDisabledLocalPass(params: {
+  readonly input: LoadedPolicyInput;
+  readonly decision: ReturnType<typeof evaluateMergeRiskPolicy>;
+  readonly securityVerdict: string;
+  readonly semanticClassifierOutcome?: SemanticClassifierOutcome | undefined;
+}): boolean {
+  const { input, decision, securityVerdict, semanticClassifierOutcome } = params;
+  if (input.mergeRiskEnabled || input.filesTruncated || input.commitsTruncated) return false;
+  if (decision.blastRadius.radius !== "reversible-local") return false;
+  if (
+    decision.changeDirection.direction === "control-weakening" ||
+    decision.changeDirection.direction === "permission-widening"
+  ) {
+    return false;
+  }
+  if (BLOCKING_SECURITY_VERDICTS.has(securityVerdict)) return false;
+  return !(
+    semanticClassifierOutcome?.mode === "enforcing" && semanticClassifierOutcome.humanReviewRequired
+  );
+}
+
 export function buildPolicyEvaluator(params: {
   readonly payload: Record<string, unknown>;
   readonly loaded: PolicyLoadResult;
@@ -209,6 +234,12 @@ export function buildPolicyEvaluator(params: {
     ...input.config,
   };
 
+  const dependabotTier = String(params.payload.dependabotTier ?? "not-dependabot");
+  const dependabotAutoSkip =
+    (dependabotTier === "auto" || dependabotTier === "auto-merge-candidate") &&
+    !params.payload.runCodeReview &&
+    !params.payload.runSecurityReview;
+
   return (runtimeCtx) => {
     const decision = evaluateMergeRiskPolicy({
       headSha: params.headSha,
@@ -218,11 +249,34 @@ export function buildPolicyEvaluator(params: {
       semanticClassifierOutcome: params.semanticClassifierOutcome,
       securityVerdict: runtimeCtx.securityVerdict,
       securityFindingsCount: runtimeCtx.securityFindingsCount,
+      codeVerdict: runtimeCtx.codeVerdict,
+      codeFindingsCount: runtimeCtx.codeFindingsCount,
+      dependabotAutoSkip,
       filesTruncated: input.filesTruncated,
       commitsTruncated: input.commitsTruncated,
       ...(params.ownerReleaseInput === undefined ? {} : { ownerRelease: params.ownerReleaseInput }),
       config: effectiveConfig,
     });
+
+    if (
+      isDisabledLocalPass({
+        input,
+        decision,
+        securityVerdict: runtimeCtx.securityVerdict,
+        semanticClassifierOutcome: params.semanticClassifierOutcome,
+      })
+    ) {
+      return Object.freeze({
+        tier: "allow",
+        holdRequired: false,
+        digestRequired: false,
+        ownerReleaseApplied: false,
+        reasons: Object.freeze([
+          "merge-risk stage disabled; only takeover, trust-root, CI, and critical paths are enforced",
+        ]),
+        advisoryNotes: Object.freeze([]),
+      });
+    }
 
     const digestMarkdown = decision.digestRequired
       ? formatRiskDigestMarkdown(
@@ -235,12 +289,17 @@ export function buildPolicyEvaluator(params: {
         )
       : undefined;
 
+    const reasons =
+      decision.holdRequired && decision.actorTrust.level === "untrusted-external"
+        ? Object.freeze([...decision.reasons, `actor-trust: ${decision.actorTrust.reason}`])
+        : decision.reasons;
+
     return Object.freeze({
       tier: decision.tier,
       holdRequired: decision.holdRequired,
       digestRequired: decision.digestRequired,
       ownerReleaseApplied: decision.ownerReleaseApplied,
-      reasons: decision.reasons,
+      reasons,
       advisoryNotes: decision.advisoryNotes,
       ...(digestMarkdown === undefined ? {} : { digestMarkdown }),
     });

@@ -184,7 +184,11 @@ function resolvePolicyAndOwnerRelease(
   const loadedPolicy = loadPolicyInputFromPayload(payload);
   const needsTrustedHumans = rawOwnerRelease !== null || loadedPolicy.status === "loaded";
   const trustedOwnerIds = needsTrustedHumans
-    ? [...readTrustedList(process.env, () => {}).humans]
+    ? [
+        ...readTrustedList(process.env, (message: string) => {
+          process.stderr.write(`::warning::${message}\n`);
+        }).humans,
+      ]
     : [];
   const ownerReleaseInput = buildOwnerReleaseInput(rawOwnerRelease, headSha, trustedOwnerIds);
   const ownerRelease =

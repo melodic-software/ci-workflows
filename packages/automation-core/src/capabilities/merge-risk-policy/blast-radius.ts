@@ -1,4 +1,4 @@
-import { isHardBillingInfraPath } from "#shared/kernel/index.ts";
+import { isHardBillingInfraPath, isRoutineDocOrTestPath } from "#shared/kernel/index.ts";
 
 import type {
   BlastRadius,
@@ -11,9 +11,16 @@ export const DEFAULT_CRITICAL_LIVE_PROD_PATHS: readonly string[] = Object.freeze
   "**/CODEOWNERS",
   "**/.gitmodules",
   "**/trusted-actors.json",
+  "**/switches.json",
+  "**/github-bots.ts",
   ".github/actions/check-trusted-trigger/**",
+  ".github/actions/check-kill-switch/**",
+  ".github/actions/check-merge-kill-switch/**",
   ".github/actions/mint-lane-token/**",
   ".github/actions/request-lane-token/**",
+  ".github/actions/delete-lane-token/**",
+  "packages/automation-core/src/capabilities/merge-risk-policy/**",
+  "packages/automation-core/src/capabilities/pull-request-review/merge-risk-hold.ts",
   "tailscale/policy.hujson",
   "**/tailscale/policy.hujson",
   "**/OrgRulesets.cs",
@@ -30,13 +37,18 @@ export const DEFAULT_CRITICAL_LIVE_PROD_PATHS: readonly string[] = Object.freeze
 ]);
 
 export const DEFAULT_TRUST_ROOT_PATHS: readonly string[] = Object.freeze([
-  "**/switches.json",
   "docs/review/**",
   "standards/review/**",
+  "REVIEW.md",
+  "**/REVIEW.md",
+  "**/REVIEW-POLICY.md",
 ]);
 
 export const DEFAULT_DIGEST_CI_PATHS: readonly string[] = Object.freeze([
   ".github/workflows/**",
+  ".github/actions/**",
+  ".github/scripts/**",
+  ".claude/**",
   "automation.json",
   ".github/automation.json",
   "docs/conventions/pr-pipeline.yaml",
@@ -80,7 +92,9 @@ function matchCriticalPaths(
     return matchGlobs(candidates, customCriticalPaths);
   }
   const globMatched = matchGlobs(candidates, DEFAULT_CRITICAL_LIVE_PROD_PATHS);
-  const hardIacMatched = candidates.filter((filePath) => isHardBillingInfraPath(filePath));
+  const hardIacMatched = candidates.filter(
+    (filePath) => !isRoutineDocOrTestPath(filePath) && isHardBillingInfraPath(filePath),
+  );
   return Object.freeze([...new Set([...globMatched, ...hardIacMatched])]);
 }
 

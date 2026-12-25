@@ -153,6 +153,9 @@ export interface EvaluateMergeRiskPolicyInput {
   readonly semanticClassifierOutcome?: SemanticClassifierOutcome | undefined;
   readonly securityVerdict?: string | undefined;
   readonly securityFindingsCount?: number | null | undefined;
+  readonly codeVerdict?: string | undefined;
+  readonly codeFindingsCount?: number | null | undefined;
+  readonly dependabotAutoSkip?: boolean | undefined;
   readonly filesTruncated?: boolean | undefined;
   readonly commitsTruncated?: boolean | undefined;
   readonly ownerRelease?: OwnerReleaseVerificationInput | undefined;
