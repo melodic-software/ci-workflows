@@ -38,21 +38,16 @@ check_path_safe() {
 validate_replace_targets() {
   local mod_file="$1"
   local mod_dir="$2"
-  local line target resolved rel
+  local line target resolved rel target_mod
   while IFS= read -r line; do
-    if [[ "$line" == *'`'* ]]; then
-      stop "$mod_file contains a backtick-quoted replace directive"
-    fi
-    if [[ "$line" =~ \"[^\"]*//[^\"]*\" ]]; then
-      stop "$mod_file contains a quoted // path in a replace directive"
+    if [[ "$line" == *'`'* || "$line" == *'"'* || "$line" == *\\* ]]; then
+      stop "$mod_file contains a quoted or escaped replace directive"
     fi
     line="${line%%//*}"
     [[ "$line" == *"=>"* ]] || continue
     target="${line#*=>}"
     target="${target#"${target%%[![:space:]]*}"}"
     target="${target%%[[:space:]]*}"
-    target="${target#\"}"
-    target="${target%\"}"
     [[ -n "$target" ]] || continue
     if [[ "$target" == /* || "$target" == ~* ]]; then
       stop "$mod_file contains a replace directive pointing to an external path: $target"
@@ -66,6 +61,10 @@ validate_replace_targets() {
       rel="${rel#/}"
       if [[ -n "$rel" ]]; then
         check_path_safe "$rel"
+      fi
+      target_mod="$resolved/go.mod"
+      if [[ -L "$target_mod" || ! -f "$target_mod" ]]; then
+        stop "$mod_file replace target $target does not point to a regular go.mod file"
       fi
     fi
   done < <(grep -E '=>' "$mod_file" || true)

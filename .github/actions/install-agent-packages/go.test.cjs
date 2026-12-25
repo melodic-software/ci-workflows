@@ -75,6 +75,10 @@ for (const [label, goMod] of Object.entries({
     "module example.com/app\n\ngo 1.24.0\n\nreplace example.com/x => `../../outside`\n",
   "quoted double-slash replace":
     'module example.com/app\n\ngo 1.24.0\n\nreplace example.com/x => "..//..//outside"\n',
+  "quoted path with space":
+    'module example.com/app\n\ngo 1.24.0\n\nreplace example.com/x => "./a b/../../outside"\n',
+  "escaped replace path":
+    'module example.com/app\n\ngo 1.24.0\n\nreplace example.com/x => "\\x2e./../outside"\n',
 })) {
   test(`go.mod with a ${label} is refused`, withBwrap, async () => {
     const made = makeCheckout({
@@ -84,9 +88,22 @@ for (const [label, goMod] of Object.entries({
     const { PATH } = fakeGo();
 
     const run = await runInstall(made, "go.sh", { PATH });
-    assertRefused(
-      run,
-      /replace directive|backtick-quoted replace|quoted \/\/ path in a replace directive/u,
-    );
+    assertRefused(run, /replace directive|quoted or escaped replace/u);
   });
 }
+
+test("go.mod replace whose target go.mod is a symlink is refused", withBwrap, async () => {
+  const made = makeCheckout({
+    "outside.mod": "module example.com/outside\n\ngo 1.24.0\n",
+    "tools/app/go.mod":
+      "module example.com/app\n\ngo 1.24.0\n\nreplace example.com/shared => ../../shared\n",
+    "tools/app/go.sum": "example.com/dep v1.0.0 h1:abc=\n",
+  });
+  fs.mkdirSync(path.join(made.checkout, "shared"), { recursive: true });
+  fs.symlinkSync("../outside.mod", path.join(made.checkout, "shared/go.mod"));
+  made.commit();
+  const { PATH } = fakeGo();
+
+  const run = await runInstall(made, "go.sh", { PATH });
+  assertRefused(run, /regular go\.mod file/u);
+});

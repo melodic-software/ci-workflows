@@ -5,15 +5,17 @@ import path from "node:path";
 import { writeError } from "./step-log.mjs";
 
 const HASH_PINNED_PACKAGE =
-  /^[a-z\d][\w.-]*(?:\[[\w,.-]+\])?==[\w.!+]+(?: ?;[\w\s.'"<>=!~()*]+)?(?: --hash=sha256:[\da-f]{64})+$/iu;
+  /^[a-z\d][\w.-]*(?:\[[\w,.-]+\])?==[\w.!+]+(?: ?;[\w\s.'"<>=!~()*-]+)?(?: --hash=sha256:[\da-f]{64})+$/iu;
 const UV_PKG_NAME = /^[a-z\d][\w.-]*$/iu;
 const UV_PKG_VERSION = /^[\w.!+]+$/u;
 const UV_WHEEL_HASH = /^sha256:[\da-f]{64}$/u;
 const UV_PYPI_REGISTRY = "https://pypi.org/simple";
 const UV_PYPI_FILES = "https://files.pythonhosted.org/";
-const UV_MARKER = /^[\w\s.'"<>=!~()*]+$/u;
+const UV_MARKER = /^[\w\s.'"<>=!~()*-]+$/u;
 const UV_LOCAL_SOURCE = /^\{\s*(?:virtual|editable)\s*=\s*"([^"]+)"\s*\}$/u;
 const UV_REGISTRY_SOURCE = /^\{\s*registry\s*=\s*"([^"]+)"\s*\}$/u;
+const MAX_DISJUNCTS = 32;
+const MAX_MARKER_LENGTH = 2048;
 const NO_SUCH_WHEEL = "No solution found when resolving dependencies";
 const COMPILE = '"uv pip compile --generate-hashes requirements.in -o requirements.txt"';
 const FIXES = Object.freeze({
@@ -21,6 +23,14 @@ const FIXES = Object.freeze({
   noWheel:
     "Fix: pin a version that has a wheel for this runner, with its hash, or another package if none has one. Not a fix: removing the pin or its hash.",
   notInstalled: `Fix: if a download failed, run the job again. Otherwise delete the file and write it with ${COMPILE}. Not a fix: removing the pin or its hash.`,
+});
+const UV_LOCK_FIXES = Object.freeze({
+  unpinned:
+    'Fix: list packages from public PyPI in pyproject.toml without git/URL sources or unsupported markers, then regenerate uv.lock with "uv lock". Not a fix: a "type: ignore" on the import.',
+  noWheel:
+    'Fix: pin a version in pyproject.toml that has a wheel for this runner and regenerate uv.lock with "uv lock", or use another package if none has one. Not a fix: removing the pin or its hash.',
+  notInstalled:
+    'Fix: if a download failed, run the job again. Otherwise check pyproject.toml and regenerate uv.lock with "uv lock". Not a fix: removing the pin or its hash.',
 });
 
 function parseRequirements(text) {
@@ -62,9 +72,8 @@ function extractWheelEntries(block) {
   });
 }
 
-function extractDependencyEdges(block) {
-  const edges = [];
-  for (const match of block.matchAll(/\{((?:[^{}\r\n]|\{[^{}\r\n]*\})+)\}/gu)) {
+function extractEdgesFromText(text, edges) {
+  for (const match of text.matchAll(/\{((?:[^{}\r\n]|\{[^{}\r\n]*\})+)\}/gu)) {
     const inner = match[1];
     if (/\burl\s*=/u.test(inner)) continue;
     const depName = /\bname\s*=\s*"([^"]+)"/u.exec(inner)?.[1];
@@ -72,13 +81,29 @@ function extractDependencyEdges(block) {
     const marker = /\bmarker\s*=\s*"([^"]+)"/u.exec(inner)?.[1] ?? null;
     edges.push({ to: depName.toLowerCase(), marker });
   }
+}
+
+function extractDependencyEdges(block, topSection) {
+  const edges = [];
+  const depsBody = extractTomlArrayBody(topSection, "dependencies");
+  if (depsBody !== null) extractEdgesFromText(depsBody, edges);
+  const subSections = block.split(/^(?=\[)/mu).slice(1);
+  for (const sub of subSections) {
+    const header = /^\[([^\]]+)\]/u.exec(sub)?.[1]?.trim() ?? "";
+    if (header === "package.optional-dependencies" || header === "package.dev-dependencies") {
+      extractEdgesFromText(sub, edges);
+    }
+  }
   return edges;
 }
 
 function collectUvWheelHashes(name, version, topSection) {
   const wheels = extractWheelEntries(topSection);
   if (wheels.length === 0) {
-    return { problem: `${name}==${version} has no locked wheels`, fault: "noWheel" };
+    return {
+      problem: `${name}==${version} has no locked wheels`,
+      fault: "noWheel",
+    };
   }
   const hashes = [];
   for (const wheel of wheels) {
@@ -98,7 +123,7 @@ function parseUvPackageBlock(block) {
   const name = /^name\s*=\s*"([^"]+)"/mu.exec(topSection)?.[1] ?? "";
   const version = /^version\s*=\s*"([^"]+)"/mu.exec(topSection)?.[1] ?? "";
   const sourceRaw = /^source\s*=\s*(.+)$/mu.exec(topSection)?.[1]?.trim() ?? "";
-  const edges = extractDependencyEdges(block);
+  const edges = extractDependencyEdges(block, topSection);
   const localMatch = UV_LOCAL_SOURCE.exec(sourceRaw);
   if (localMatch) {
     return isSafeLocalSource(localMatch[1])
@@ -135,11 +160,27 @@ function parseUvPackageBlock(block) {
   };
 }
 
-function combineEdgeCondition(parentCond, edgeMarker) {
-  if (parentCond === null && edgeMarker === null) return null;
-  if (parentCond === null) return `(${edgeMarker})`;
-  if (edgeMarker === null) return parentCond;
-  return `((${parentCond}) and (${edgeMarker}))`;
+function isSubset(small, large) {
+  if (small.length > large.length) return false;
+  const largeSet = new Set(large);
+  return small.every((atom) => largeSet.has(atom));
+}
+
+function absorbDisjuncts(disjuncts) {
+  const unique = new Map();
+  for (const atoms of disjuncts) {
+    const sorted = [...new Set(atoms)].sort((a, b) => a.localeCompare(b));
+    if (sorted.length === 0) return null;
+    unique.set(JSON.stringify(sorted), sorted);
+  }
+  const ordered = [...unique.values()].sort((a, b) => a.length - b.length);
+  const minimal = [];
+  for (const candidate of ordered) {
+    if (!minimal.some((existing) => isSubset(existing, candidate))) {
+      minimal.push(candidate);
+    }
+  }
+  return minimal;
 }
 
 function buildIncomingEdges(entries) {
@@ -155,28 +196,68 @@ function buildIncomingEdges(entries) {
   return incoming;
 }
 
-function resolveNodeCondition(parents, nodeCond) {
-  const resolved = [];
+function appendParentDisjuncts(parentVal, marker, combined) {
+  if (parentVal === null) {
+    if (marker === null) return true;
+    combined.push([marker]);
+    return false;
+  }
+  for (const atoms of parentVal) {
+    combined.push(marker === null ? atoms : [...atoms, marker]);
+  }
+  return false;
+}
+
+function resolveNodeDisjuncts(parents, nodeCond) {
+  const combined = [];
+  let reached = false;
   for (const { from, marker } of parents) {
     if (!nodeCond.has(from)) continue;
-    const combined = combineEdgeCondition(nodeCond.get(from), marker);
-    if (combined === null) return null;
-    resolved.push(combined);
+    reached = true;
+    if (appendParentDisjuncts(nodeCond.get(from), marker, combined)) {
+      return { value: null };
+    }
   }
-  return resolved.length > 0 ? [...new Set(resolved)].join(" or ") : undefined;
+  if (!reached) return { value: undefined };
+  const minimal = absorbDisjuncts(combined);
+  if (minimal !== null && minimal.length > MAX_DISJUNCTS) {
+    return { overflow: true };
+  }
+  return { value: minimal };
+}
+
+function sameDisjuncts(left, right) {
+  if (left === right) return true;
+  if (!Array.isArray(left) || !Array.isArray(right)) return false;
+  return JSON.stringify(left) === JSON.stringify(right);
 }
 
 function runEdgeMarkerPass(entries, incoming, nodeCond) {
   let changed = false;
   for (const entry of entries) {
     if (entry.skip) continue;
-    const next = resolveNodeCondition(incoming.get(entry.key) ?? [], nodeCond);
-    if (next !== undefined && nodeCond.get(entry.key) !== next) {
-      nodeCond.set(entry.key, next);
+    const next = resolveNodeDisjuncts(incoming.get(entry.key) ?? [], nodeCond);
+    if (next.overflow) {
+      return {
+        problem: `${entry.name}==${entry.version} has a marker condition that exceeds complexity limits`,
+        fault: "unpinned",
+      };
+    }
+    if (next.value !== undefined && !sameDisjuncts(nodeCond.get(entry.key), next.value)) {
+      nodeCond.set(entry.key, next.value);
       changed = true;
     }
   }
-  return changed;
+  return { changed };
+}
+
+function formatDisjuncts(disjuncts) {
+  if (!Array.isArray(disjuncts) || disjuncts.length === 0) return null;
+  const formatted = disjuncts.map((atoms) => {
+    const terms = atoms.map((atom) => `(${atom})`);
+    return terms.length === 1 ? terms[0] : `(${terms.join(" and ")})`;
+  });
+  return formatted.join(" or ");
 }
 
 function computeIncomingEdgeMarkers(entries) {
@@ -186,9 +267,15 @@ function computeIncomingEdgeMarkers(entries) {
     if (entry.skip) nodeCond.set(entry.name, null);
   }
   for (let pass = 0; pass < entries.length + 1; pass += 1) {
-    if (!runEdgeMarkerPass(entries, incoming, nodeCond)) break;
+    const step = runEdgeMarkerPass(entries, incoming, nodeCond);
+    if (step.problem) return step;
+    if (!step.changed) break;
   }
-  return nodeCond;
+  const formatted = new Map();
+  for (const [key, value] of nodeCond) {
+    formatted.set(key, formatDisjuncts(value));
+  }
+  return { edgeMarkers: formatted };
 }
 
 function buildPinnedLine(entry, edgeCond) {
@@ -198,6 +285,12 @@ function buildPinnedLine(entry, edgeCond) {
   }
   if (edgeCond) parts.push(`(${edgeCond})`);
   const markerText = parts.join(" and ");
+  if (markerText.length > MAX_MARKER_LENGTH) {
+    return {
+      problem: `${entry.name}==${entry.version} has a marker condition that exceeds complexity limits`,
+      fault: "unpinned",
+    };
+  }
   if (markerText && !UV_MARKER.test(markerText)) {
     return {
       problem: `${entry.name}==${entry.version} has an unsupported marker ${JSON.stringify(markerText)}`,
@@ -208,7 +301,10 @@ function buildPinnedLine(entry, edgeCond) {
   const line = `${entry.name}==${entry.version}${markerClause} ${entry.hashes.join(" ")}`;
   return HASH_PINNED_PACKAGE.test(line)
     ? { line }
-    : { problem: `${entry.name}==${entry.version} failed hash-pin validation`, fault: "unpinned" };
+    : {
+        problem: `${entry.name}==${entry.version} failed hash-pin validation`,
+        fault: "unpinned",
+      };
 }
 
 export function parseUvLock(text) {
@@ -220,11 +316,12 @@ export function parseUvLock(text) {
     if (parsed.problem) return parsed;
     entries.push(parsed);
   }
-  const edgeMarkers = computeIncomingEdgeMarkers(entries);
+  const edgeResult = computeIncomingEdgeMarkers(entries);
+  if (edgeResult.problem) return edgeResult;
   const packages = [];
   for (const entry of entries) {
     if (entry.skip) continue;
-    const built = buildPinnedLine(entry, edgeMarkers.get(entry.key) ?? null);
+    const built = buildPinnedLine(entry, edgeResult.edgeMarkers.get(entry.key) ?? null);
     if (built.problem) return built;
     packages.push(built.line);
   }
@@ -287,7 +384,8 @@ export function createPackageFolders(installRoot, env) {
       writeError(`[notice] ${baseRef}:${file}: ${unseen}`);
       return "";
     }
-    const message = `${file}: ${unseen}. ${FIXES[fault]}`;
+    const fixes = path.posix.basename(file) === "uv.lock" ? UV_LOCK_FIXES : FIXES;
+    const message = `${file}: ${unseen}. ${fixes[fault]}`;
     if (fault === "notInstalled") throw new Error(message);
     writeError(`[notice] ${message}`);
     return "";

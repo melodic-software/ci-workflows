@@ -20,10 +20,6 @@ deadline=$((SECONDS + limit))
 not_context=":(exclude).automation-context"
 in_package_folders=(":(glob)**/$folder/**" "$not_context")
 
-links=$(git ls-files --stage -- ":(glob)**/$folder" "${in_package_folders[@]}" |
-  sed -nE 's/^120000 [^\t]*\t//p')
-[[ -z $links ]] || stop "The repository tracks links in $folder folders: $links"
-
 mapfile -d '' -t lock_files < <(git ls-files -z -- ":(glob)**/package-lock.json" "$not_context")
 if [[ ${#lock_files[@]} -eq 0 ]]; then
   if [[ -f package-lock.json ]]; then
@@ -40,12 +36,28 @@ for lock_file in "${lock_files[@]}"; do
 done
 [[ ${#lock_dirs[@]} -gt 0 ]] || exit 0
 
+install_dirs=()
+skipped_excludes=()
 for dir in "${lock_dirs[@]}"; do
   target_folder="$folder"
   [[ "$dir" == "." ]] || target_folder="$dir/$folder"
-  if [[ -e $target_folder || -L $target_folder ]]; then
+  if [[ -d $target_folder && ! -L $target_folder ]]; then
+    echo "The checkout already has $target_folder, so no packages are installed."
+    skipped_excludes+=(":(exclude)$target_folder" ":(exclude)$target_folder/**")
     continue
   fi
+  install_dirs+=("$dir")
+done
+
+if [[ ${#install_dirs[@]} -eq 0 ]]; then
+  exit 0
+fi
+
+links=$(git ls-files --stage -- ":(glob)**/$folder" "${in_package_folders[@]}" "${skipped_excludes[@]}" |
+  sed -nE 's/^120000 [^\t]*\t//p')
+[[ -z $links ]] || stop "The repository tracks links in $folder folders: $links"
+
+for dir in "${install_dirs[@]}"; do
   lock_problem=$("${find_lock_problem[@]}" "$dir")
   [[ -z $lock_problem ]] || stop "$lock_problem"
 done
@@ -121,6 +133,6 @@ install_one_dir() {
   stop "${install[*]:0:2} failed: $reason"
 }
 
-for dir in "${lock_dirs[@]}"; do
+for dir in "${install_dirs[@]}"; do
   install_one_dir "$dir"
 done

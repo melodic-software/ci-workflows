@@ -454,6 +454,14 @@ tools:
     version: {regex: "^ {8}python-version: '([0-9]+\\.[0-9]+\\.[0-9]+)'$"}
     source: {type: python-org}
 
+  go-install-agent-packages:
+    class: third-party
+    trustTier: platform
+    line: minor
+    file: .github/actions/install-agent-packages/action.yml
+    version: {regex: "^ {8}go-version: '([0-9]+\\.[0-9]+\\.[0-9]+)'$"}
+    source: {type: go-dev}
+
   pwsh-stage-runtimes:
     class: third-party
     line: minor

@@ -57,7 +57,13 @@ if [[ "$install_pwsh" == "true" ]] && ! command -v pwsh >/dev/null 2>&1; then
 fi
 
 if [[ "$install_playwright" == "true" ]]; then
-  if [[ ! -d "$browsers_dir" ]] || [[ -z "$(ls -A "$browsers_dir" 2>/dev/null || true)" ]]; then
+  pw_version="$(jq -r '.dependencies["playwright-core"] // ""' "$here/playwright/package.json")"
+  [[ -n "$pw_version" ]] || {
+    echo "::error::Missing pinned playwright-core version in $here/playwright/package.json" >&2
+    exit 1
+  }
+  pw_marker="$browsers_dir/.playwright-ready-v${pw_version}"
+  if [[ ! -f "$pw_marker" ]]; then
     sudo install -d -m 0755 -- "$browsers_dir"
     sudo chown "$(id -u):$(id -g)" -- "$browsers_dir"
     work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/stage-playwright.XXXXXXXX")"
@@ -74,6 +80,7 @@ if [[ "$install_playwright" == "true" ]]; then
       "$node_bin" "$work/node_modules/playwright-core/cli.js" install-deps chromium
     PLAYWRIGHT_BROWSERS_PATH="$browsers_dir" \
       "$node_bin" "$work/node_modules/playwright-core/cli.js" install chromium
+    printf '%s\n' "$pw_version" >"$pw_marker"
     sudo chmod -R a+rX -- "$browsers_dir"
     rm -rf -- "$work"
     trap - EXIT
