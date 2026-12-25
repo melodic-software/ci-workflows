@@ -443,4 +443,18 @@ test("evaluateUnblockEligibility enforces configurable active-session-cooldown f
   });
   assert.equal(customCooldownActive.eligible, false);
   assert.equal(customCooldownActive.reason, "active-session-cooldown");
+
+  const manualDispatchBypass = evaluateUnblockEligibility({
+    snapshot: failingSnapshot,
+    labels: [],
+    authorLogin: "maintainer",
+    attemptCount: 0,
+    headCommitTimestamp: "2026-12-25T18:29:00Z",
+    headCommitAuthorLogin: "maintainer",
+    headCommitAuthorIsBot: false,
+    triggerEvent: "workflow_dispatch",
+    nowIso,
+  });
+  assert.equal(manualDispatchBypass.eligible, true);
+  assert.equal(manualDispatchBypass.targetMode, "fix-checks");
 });

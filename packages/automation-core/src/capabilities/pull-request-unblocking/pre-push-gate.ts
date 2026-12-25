@@ -11,26 +11,20 @@ export const LEFTHOOK_CONFIG_FILENAMES: readonly string[] = Object.freeze([
 
 export const STANDARDS_COMMENT_LINT_REL_PATH = "components/lefthook/comment-lint/comment-lint.sh";
 
-export const PRE_PUSH_GATE_REDACTED_ENV_KEYS: readonly string[] = Object.freeze([
-  "GH_TOKEN",
-  "GITHUB_TOKEN",
-  "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
-  "ACTIONS_ID_TOKEN_REQUEST_URL",
-  "ACTIONS_RUNTIME_TOKEN",
-  "ACTIONS_RUNTIME_URL",
-  "ACTIONS_RESULTS_URL",
-  "ACTIONS_CACHE_URL",
-  "INPUT_TOKEN",
-  "OPTIONS_JSON",
-  "AGENT_CREDENTIAL",
-  "CLAUDE_API_KEY",
-  "CLAUDE_CODE_OAUTH_TOKEN",
-  "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN",
-  "ANTHROPIC_API_KEY",
-  "OPENAI_API_KEY",
+export const DEFAULT_PRE_PUSH_GATE_ENV_ALLOWLIST: readonly string[] = Object.freeze([
+  "PATH",
+  "HOME",
+  "USER",
+  "SHELL",
+  "LANG",
+  "LC_ALL",
+  "TMPDIR",
+  "TMP",
+  "TEMP",
+  "CI",
+  "TERM",
+  "NODE_PATH",
 ]);
-
-const SENSITIVE_ENV_KEY_PATTERN = /(?:^|_)(?:TOKEN|SECRET|PASSWORD|CREDENTIAL|API_KEY)$/iu;
 
 export type PrePushGateStepKind = "pre-pr-command" | "lefthook-pre-commit" | "comment-lint";
 
@@ -73,6 +67,7 @@ export interface PrePushGateRunnerPort {
     readonly timeoutMs: number;
   }) => PrePushGateExecutionResult;
   readonly readStagedTreeHash: (cwd: string) => string;
+  readonly hasWorktreeDiffFromIndex?: ((cwd: string) => boolean) | undefined;
 }
 
 export interface PrePushGateOutcome {
@@ -91,17 +86,17 @@ export function normalizePrePushGateTimeoutMs(raw?: number | undefined): number 
 
 export function buildSanitizedGateEnv(
   baseEnv: Readonly<Record<string, string | undefined>>,
-  redactedKeys: readonly string[] = PRE_PUSH_GATE_REDACTED_ENV_KEYS,
+  allowlist: readonly string[] = DEFAULT_PRE_PUSH_GATE_ENV_ALLOWLIST,
 ): Readonly<Record<string, string | undefined>> {
-  const explicitSet = new Set(redactedKeys.map((key) => key.toUpperCase()));
+  const allowed = new Set(allowlist);
   const sanitized: Record<string, string | undefined> = {};
   for (const [key, value] of Object.entries(baseEnv)) {
-    if (explicitSet.has(key.toUpperCase()) || SENSITIVE_ENV_KEY_PATTERN.test(key)) {
-      continue;
+    if (allowed.has(key) && value !== undefined) {
+      sanitized[key] = value;
     }
-    sanitized[key] = value;
   }
   sanitized.AI_AGENT = "ci";
+  sanitized.GIT_NO_REPLACE_OBJECTS = "1";
   return Object.freeze(sanitized);
 }
 
@@ -200,6 +195,24 @@ export function formatPrePushGateFailure(params: {
   return `pre-push verification gate failed (${params.step.label}): ${detail}`;
 }
 
+function verifyTreeAndWorktreeImmutability(
+  cwd: string,
+  treeBefore: string,
+  runner: PrePushGateRunnerPort,
+): string | null {
+  const treeAfter = runner.readStagedTreeHash(cwd).trim();
+  if (treeAfter === "") {
+    return "pre-push verification gate could not verify staged tree immutability";
+  }
+  if (treeAfter !== treeBefore) {
+    return "pre-push verification gate modified staged files; refusing to publish mutated patch";
+  }
+  if (runner.hasWorktreeDiffFromIndex?.(cwd)) {
+    return "pre-push verification gate modified tracked worktree files; refusing to publish unverified index";
+  }
+  return null;
+}
+
 export function runPrePushVerificationGate(params: {
   readonly cwd: string;
   readonly prePrCommand?: string | undefined;
@@ -255,20 +268,16 @@ export function runPrePushVerificationGate(params: {
     }
   }
 
-  const treeAfter = params.runner.readStagedTreeHash(params.cwd).trim();
-  if (treeAfter === "") {
+  const immutabilityFailure = verifyTreeAndWorktreeImmutability(
+    params.cwd,
+    treeBefore,
+    params.runner,
+  );
+  if (immutabilityFailure !== null) {
     return Object.freeze({
       ok: false,
       executedSteps: Object.freeze(executedSteps),
-      rejectedReason: "pre-push verification gate could not verify staged tree immutability",
-    });
-  }
-  if (treeAfter !== treeBefore) {
-    return Object.freeze({
-      ok: false,
-      executedSteps: Object.freeze(executedSteps),
-      rejectedReason:
-        "pre-push verification gate modified staged files; refusing to publish mutated patch",
+      rejectedReason: immutabilityFailure,
     });
   }
 

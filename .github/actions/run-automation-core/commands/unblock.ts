@@ -192,6 +192,7 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
       ...(headCommitAuthorLogin ? { headCommitAuthorLogin } : {}),
       ...(headCommitAuthorIsBot === undefined ? {} : { headCommitAuthorIsBot }),
       ...(activeAuthorCooldownMinutes === undefined ? {} : { activeAuthorCooldownMinutes }),
+      ...(triggerEvent ? { triggerEvent } : {}),
       ...(nowIso ? { nowIso } : {}),
     });
     eligible = decision.eligible;

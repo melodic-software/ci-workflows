@@ -77,11 +77,18 @@ test("resolvePrePushGatePlan prioritizes checks.prePrCommand, then lefthook, the
   assert.deepEqual(noneAvailable, []);
 });
 
-test("buildSanitizedGateEnv strips OIDC, Actions runtime, explicit, and suffix-matched secret env vars", () => {
+test("buildSanitizedGateEnv enforces a strict allowlist, strips Actions file-commands and secrets, and disables git replace", () => {
   const sanitized = buildSanitizedGateEnv({
     PATH: "/usr/bin",
+    HOME: "/home/runner",
+    LANG: "C.UTF-8",
     GH_TOKEN: "ghs_secret",
     GITHUB_TOKEN: "ghp_secret",
+    GITHUB_ENV: "/tmp/github_env",
+    GITHUB_PATH: "/tmp/github_path",
+    GITHUB_OUTPUT: "/tmp/github_output",
+    GITHUB_STATE: "/tmp/github_state",
+    GITHUB_STEP_SUMMARY: "/tmp/summary",
     ACTIONS_ID_TOKEN_REQUEST_TOKEN: "oidc_bearer",
     ACTIONS_ID_TOKEN_REQUEST_URL: "https://oidc.example/token",
     ACTIONS_RUNTIME_TOKEN: "runtime_bearer",
@@ -96,12 +103,21 @@ test("buildSanitizedGateEnv strips OIDC, Actions runtime, explicit, and suffix-m
     CUSTOM_DB_PASSWORD: "pw",
     DEPLOY_SIGNING_SECRET: "sig",
     THIRD_PARTY_API_KEY: "k",
+    UNEXPECTED_CUSTOM_VAR: "nope",
   });
   assert.equal(sanitized.PATH, "/usr/bin");
+  assert.equal(sanitized.HOME, "/home/runner");
+  assert.equal(sanitized.LANG, "C.UTF-8");
   assert.equal(sanitized.AI_AGENT, "ci");
+  assert.equal(sanitized.GIT_NO_REPLACE_OBJECTS, "1");
   for (const key of [
     "GH_TOKEN",
     "GITHUB_TOKEN",
+    "GITHUB_ENV",
+    "GITHUB_PATH",
+    "GITHUB_OUTPUT",
+    "GITHUB_STATE",
+    "GITHUB_STEP_SUMMARY",
     "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
     "ACTIONS_ID_TOKEN_REQUEST_URL",
     "ACTIONS_RUNTIME_TOKEN",
@@ -116,6 +132,7 @@ test("buildSanitizedGateEnv strips OIDC, Actions runtime, explicit, and suffix-m
     "CUSTOM_DB_PASSWORD",
     "DEPLOY_SIGNING_SECRET",
     "THIRD_PARTY_API_KEY",
+    "UNEXPECTED_CUSTOM_VAR",
   ]) {
     assert.equal(sanitized[key], undefined, `expected ${key} to be stripped`);
   }
@@ -194,6 +211,20 @@ test("runPrePushVerificationGate enforces failure rejection, timeout, and staged
   });
   assert.equal(emptyTreeAfter.ok, false);
   assert.match(emptyTreeAfter.rejectedReason ?? "", /could not verify staged tree immutability/u);
+
+  const mutatedWorktree = runPrePushVerificationGate({
+    cwd: "/repo",
+    prePrCommand: "npm run fix-worktree-only",
+    baseEnv: {},
+    availability: makeAvailability(),
+    runner: {
+      readStagedTreeHash: () => "tree-unchanged",
+      hasWorktreeDiffFromIndex: () => true,
+      runCommand: () => ({ status: 0, stdout: "ok", stderr: "" }),
+    },
+  });
+  assert.equal(mutatedWorktree.ok, false);
+  assert.match(mutatedWorktree.rejectedReason ?? "", /modified tracked worktree files/u);
 
   const timedOut = formatPrePushGateFailure({
     step: {

@@ -144,7 +144,7 @@
         "prePrCommand": {
           "type": "string",
           "pattern": "\\S",
-          "description": "Local pre-PR parity check command so local sessions and unblock pre-push gates run the same deterministic validation before pushing."
+          "description": "Local pre-PR parity check command so local sessions and the credential-free unblock verification job run the same deterministic validation before pushing. Runs on a bare checkout with an allowlisted environment within the pre-push gate timeout (default 180s), so it should only depend on repo-tracked tools/scripts or self-contained checks."
         },
         "mutation": { "$ref": "#/$defs/mutationCheckConfig" },
         "mutationTesting": { "$ref": "#/$defs/mutationCheckConfig" },
@@ -533,7 +533,7 @@
           "minimum": 0,
           "maximum": 1440,
           "default": 20,
-          "description": "Minutes after a non-bot head commit during which pull-request-unblocking skips with active-session-cooldown. Set to 0 to disable."
+          "description": "Minutes after a non-bot head commit during which automatic pull-request-unblocking runs skip with active-session-cooldown (bypassed on explicit workflow_dispatch). Set to 0 to disable."
         }
       }
     },
@@ -602,7 +602,7 @@
           "minimum": 0,
           "maximum": 1440,
           "default": 20,
-          "description": "Minutes after a non-bot head commit during which pull-request-unblocking skips with active-session-cooldown. Set to 0 to disable."
+          "description": "Minutes after a non-bot head commit during which automatic pull-request-unblocking runs skip with active-session-cooldown (bypassed on explicit workflow_dispatch). Set to 0 to disable."
         },
         "prePushSimplify": { "type": "boolean" }
       }

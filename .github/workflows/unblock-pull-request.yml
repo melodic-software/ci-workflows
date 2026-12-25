@@ -277,9 +277,54 @@ jobs:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
 
+  verify-unblock:
+    name: Verify Unblock
+    needs: [resolve-unblock, unblock-pr]
+    if: ${{ always() && !cancelled() && needs.unblock-pr.outputs.has-structured-patch == 'true' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+    outputs:
+      verified: ${{ steps.verify.outputs.verified || 'false' }}
+      patch-sha256: ${{ steps.verify.outputs.patch-sha256 }}
+      rejected-reason: ${{ steps.verify.outputs.rejected-reason }}
+    steps:
+      - name: Check out PR head
+        if: ${{ needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.patch-artifact != '' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve-unblock.outputs.head-sha }}
+          persist-credentials: false
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: "true"
+      - name: Download exported unblock patch
+        if: ${{ needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.patch-artifact != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.unblock-pr.outputs.patch-artifact }}
+          path: ${{ runner.temp }}/unblock-patch
+      - name: Download standards
+        id: standards
+        if: ${{ needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.patch-artifact != '' }}
+        continue-on-error: true
+        uses: $/.github/actions/download-standards
+      - name: Run credential-free pre-push verification gate
+        id: verify
+        if: ${{ needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.patch-artifact != '' }}
+        uses: $/.github/actions/verify-unblock-patch
+        with:
+          patch-file: ${{ runner.temp }}/unblock-patch/${{ needs.unblock-pr.outputs.patch-artifact }}
+          pre-push-command: ${{ needs.resolve-unblock.outputs.checks-pre-pr-command }}
+          standards-dir: ${{ steps.standards.outputs.path }}
+
   push-unblock:
     name: Push Unblock
-    needs: [resolve-unblock, unblock-pr]
+    needs: [resolve-unblock, unblock-pr, verify-unblock]
     if: ${{ always() && !cancelled() && (needs.unblock-pr.outputs.has-structured-success == 'true' || (needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.has-structured-patch == 'true')) }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
@@ -290,7 +335,7 @@ jobs:
     outputs:
       mint-outcome: ${{ steps.mint.outcome }}
       pushed: ${{ steps.push.outputs.pushed || 'false' }}
-      rejected-reason: ${{ steps.push.outputs.rejected-reason }}
+      rejected-reason: ${{ steps.push.outputs.rejected-reason || needs.verify-unblock.outputs.rejected-reason }}
       skipped-in-merge-queue: ${{ steps.merge-queue-guard.outputs.in-merge-queue || 'false' }}
       head-sha: ${{ steps.push.outputs.head-sha }}
       closing-failed: ${{ steps.validate-threads.outcome == 'failure' || steps.standards.outcome == 'failure' || steps.resolve-threads.outcome == 'failure' || (steps.resolve-threads.outputs.failed-thread-count != '0' && steps.resolve-threads.outputs.failed-thread-count != '') }}
@@ -299,7 +344,7 @@ jobs:
       resolved-threads-json: ${{ steps.resolve-threads.outputs.resolved-threads-json }}
     steps:
       - name: Check out PR head
-        if: ${{ needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.patch-artifact != '' }}
+        if: ${{ needs.verify-unblock.outputs.verified == 'true' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.resolve-unblock.outputs.head-sha }}
@@ -315,7 +360,7 @@ jobs:
           name: ${{ needs.unblock-pr.outputs.structured-output-artifact }}
           path: ${{ runner.temp }}/unblock-out
       - name: Download exported unblock patch
-        if: ${{ needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.patch-artifact != '' }}
+        if: ${{ needs.verify-unblock.outputs.verified == 'true' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.unblock-pr.outputs.patch-artifact }}
@@ -339,7 +384,7 @@ jobs:
           write-summary: "false"
       - name: Mint OIDC unblock token
         id: mint
-        if: ${{ needs.resolve-unblock.outputs.has-broker == 'true' && ((needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.patch-artifact != '') || (steps.validate-threads.outputs.validated-threads-json != '' && steps.validate-threads.outputs.validated-threads-json != '[]')) }}
+        if: ${{ needs.resolve-unblock.outputs.has-broker == 'true' && (needs.verify-unblock.outputs.verified == 'true' || steps.validate-threads.outputs.has-thread-only-work == 'true') }}
         uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ needs.resolve-unblock.outputs.broker-url }}
@@ -349,7 +394,7 @@ jobs:
           pr-number: ${{ inputs.pr-number }}
       - name: Check merge queue and snapshot auto-merge
         id: merge-queue-guard
-        if: ${{ needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.patch-artifact != '' }}
+        if: ${{ needs.verify-unblock.outputs.verified == 'true' }}
         uses: $/.github/actions/run-automation-script
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
@@ -358,13 +403,13 @@ jobs:
           script: unblock:snapshot-auto-merge
       - name: Apply exported patch and create verified commit
         id: push
-        if: ${{ needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.patch-artifact != '' && steps.merge-queue-guard.outputs.in-merge-queue != 'true' }}
+        if: ${{ needs.verify-unblock.outputs.verified == 'true' && steps.merge-queue-guard.outputs.in-merge-queue != 'true' }}
         uses: $/.github/actions/publish-verified-commit
         with:
           branch: ${{ needs.resolve-unblock.outputs.head-ref }}
           commit-headline: "fix(unblock): remediate PR #${{ inputs.pr-number }} failures"
           token: ${{ steps.mint.outputs.token || github.token }}
-          options-json: ${{ format('{{"expected-head-oid":{0},"create-branch":"false","patch-file":{1},"structured-output-file":{2},"enforce-restricted-paths":"true","run-pre-push-gate":"true","pre-push-command":{3}}}', toJSON(needs.resolve-unblock.outputs.head-sha), toJSON(format('{0}/unblock-patch/{1}', runner.temp, needs.unblock-pr.outputs.patch-artifact)), toJSON(format('{0}/unblock-out/{1}', runner.temp, needs.unblock-pr.outputs.structured-output-artifact)), toJSON(needs.resolve-unblock.outputs.checks-pre-pr-command)) }}
+          options-json: ${{ format('{{"expected-head-oid":{0},"create-branch":"false","patch-file":{1},"structured-output-file":{2},"enforce-restricted-paths":"true","expected-patch-sha256":{3}}}', toJSON(needs.resolve-unblock.outputs.head-sha), toJSON(format('{0}/unblock-patch/{1}', runner.temp, needs.unblock-pr.outputs.patch-artifact)), toJSON(format('{0}/unblock-out/{1}', runner.temp, needs.unblock-pr.outputs.structured-output-artifact)), toJSON(needs.verify-unblock.outputs.patch-sha256)) }}
       - name: Re-arm pull request auto-merge
         id: rearm-auto-merge
         if: ${{ steps.push.outputs.pushed == 'true' && steps.merge-queue-guard.outputs.auto-merge-enabled == 'true' }}

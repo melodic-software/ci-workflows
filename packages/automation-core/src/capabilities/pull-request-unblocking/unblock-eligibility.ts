@@ -61,6 +61,7 @@ export interface UnblockEligibilityInput {
   readonly headCommitAuthorLogin?: string | undefined;
   readonly headCommitAuthorIsBot?: boolean | undefined;
   readonly activeAuthorCooldownMinutes?: number | undefined;
+  readonly triggerEvent?: string | undefined;
   readonly nowIso?: string | undefined;
 }
 
@@ -230,16 +231,19 @@ function checkPreconditionBlockers(
       "Base branch is red; pausing non-break-glass PR unblock until main recovers",
     );
   }
-  const cooldown = evaluateActiveAuthorCooldown({
-    headCommitTimestamp: input.headCommitTimestamp,
-    headCommitAuthorLogin: input.headCommitAuthorLogin,
-    headCommitAuthorIsBot: input.headCommitAuthorIsBot,
-    activeAuthorCooldownMinutes: input.activeAuthorCooldownMinutes,
-    nowIso: input.nowIso,
-    knownBotLogins: [...DEFAULT_KNOWN_BOT_LOGINS, ...(input.trustedBots ?? [])],
-  });
-  if (cooldown.active) {
-    return rejectUnblock(ACTIVE_SESSION_COOLDOWN_REASON, { cooldown });
+  const isManualDispatch = (input.triggerEvent ?? "").trim().toLowerCase() === "workflow_dispatch";
+  if (!isManualDispatch) {
+    const cooldown = evaluateActiveAuthorCooldown({
+      headCommitTimestamp: input.headCommitTimestamp,
+      headCommitAuthorLogin: input.headCommitAuthorLogin,
+      headCommitAuthorIsBot: input.headCommitAuthorIsBot,
+      activeAuthorCooldownMinutes: input.activeAuthorCooldownMinutes,
+      nowIso: input.nowIso,
+      knownBotLogins: [...DEFAULT_KNOWN_BOT_LOGINS, ...(input.trustedBots ?? [])],
+    });
+    if (cooldown.active) {
+      return rejectUnblock(ACTIVE_SESSION_COOLDOWN_REASON, { cooldown });
+    }
   }
   return null;
 }

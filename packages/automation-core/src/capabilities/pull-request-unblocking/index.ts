@@ -26,13 +26,13 @@ export {
 } from "./dependabot-deterministic-fix.ts";
 export {
   buildSanitizedGateEnv,
+  DEFAULT_PRE_PUSH_GATE_ENV_ALLOWLIST,
   DEFAULT_PRE_PUSH_GATE_TIMEOUT_MS,
   formatPrePushGateFailure,
   LEFTHOOK_CONFIG_FILENAMES,
   MAX_PRE_PUSH_GATE_EXCERPT_CHARS,
   MAX_PRE_PUSH_GATE_TIMEOUT_MS,
   normalizePrePushGateTimeoutMs,
-  PRE_PUSH_GATE_REDACTED_ENV_KEYS,
   type PrePushGateAvailability,
   type PrePushGateExecutionResult,
   type PrePushGateOutcome,
