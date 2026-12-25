@@ -43,18 +43,24 @@ test("each run-checks job only reads, and its pinned checkout keeps no credentia
   const repoCodeJobs = parseWorkflow(
     fs.readFileSync(path.join(__dirname, "../workflows/_run-repo-code-checks.yml"), "utf8"),
   ).jobs;
+  const singleJobs = parseWorkflow(
+    fs.readFileSync(path.join(__dirname, "../workflows/_run-checks-single.yml"), "utf8"),
+  ).jobs;
   for (const [name, { permissions, steps: jobSteps }] of [
     ["run-checks", jobs["run-checks"]],
     ["run-repo-code-checks", repoCodeJobs["run-repo-code-checks"]],
+    ["run-checks-single", singleJobs["run-checks-single"]],
   ]) {
     assert.deepEqual(permissions, { contents: "read", "pull-requests": "read" }, name);
     assert.match(jobSteps[0].uses, /^actions\/checkout@[0-9a-f]{40}$/u, name);
     assert.equal(jobSteps[0].with["persist-credentials"], false, name);
   }
-  assert.deepEqual(jobs["run-repo-code-checks"].permissions, {
-    contents: "read",
-    "pull-requests": "read",
-  });
+  for (const caller of ["run-repo-code-checks", "run-checks-single"]) {
+    assert.deepEqual(jobs[caller].permissions, {
+      contents: "read",
+      "pull-requests": "read",
+    });
+  }
 });
 
 test("run-checks runs zizmor once, through the zizmor action, with no SARIF path", () => {
@@ -309,7 +315,10 @@ test("when caller config is the base config, .github/zizmor-local.yaml is read f
 
     const pr = mergeCheckout(
       "pr-base-local",
-      { ".github/zizmor.yaml": basePolicy, ".github/zizmor-local.yaml": baseLocalOverlay },
+      {
+        ".github/zizmor.yaml": basePolicy,
+        ".github/zizmor-local.yaml": baseLocalOverlay,
+      },
       { ".github/zizmor-local.yaml": headLocalOverlay },
     );
     const foundPr = find(pr.cwd, pr.temp, pr.baseSha);

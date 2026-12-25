@@ -52,12 +52,16 @@ const gatedSteps = [
     isGated: namesGroup(group),
     filesUsedBy: filesImportedIn,
   })),
-  ...["markdown", "psscriptanalyzer"].map((group) => ({
-    groups: [group],
-    filters: [checkFilters, defaultCheckFilters],
-    workflow: ".github/workflows/run-checks.yml",
-    isGated: namesGroup(group),
-  })),
+  ...["markdown", "psscriptanalyzer"].flatMap((group) =>
+    [".github/workflows/_run-repo-code-checks.yml", ".github/workflows/_run-checks-single.yml"].map(
+      (workflow) => ({
+        groups: [group],
+        filters: [checkFilters, defaultCheckFilters],
+        workflow,
+        isGated: namesGroup(group),
+      }),
+    ),
+  ),
   {
     groups: ["knip", "osv-scanner", "ruff"],
     filters: [checkFilters, defaultCheckFilters],

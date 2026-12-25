@@ -43,6 +43,10 @@ inputs:
     description: Optional 40-hex commit SHA passed on `workflow_dispatch`.
     required: false
     default: ''
+  allow-workflow-run:
+    description: "Set to `false` when the calling job does not hold `actions:read` so `workflow_run` fails closed instead of hitting HTTP 403."
+    required: false
+    default: 'true'
   token:
     description: GitHub token with `pull-requests:read` to resolve head SHA on `workflow_dispatch` and list changed files. In a private repository, reading `.github/standards-sync-review-exempt.json` also needs `contents:read`. `workflow_run` also needs `actions:read`.
     required: false
@@ -85,6 +89,7 @@ runs:
         DEPENDABOT_REVIEW_ENABLED: ${{ inputs.dependabot-review-enabled }}
         INPUT_PR_NUMBER: ${{ inputs.pr-number }}
         INPUT_HEAD_SHA: ${{ inputs.head-sha }}
+        ALLOW_WORKFLOW_RUN: ${{ inputs.allow-workflow-run }}
         GH_TOKEN: ${{ inputs.token }}
         STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         GITHUB_REF: ${{ github.ref }}

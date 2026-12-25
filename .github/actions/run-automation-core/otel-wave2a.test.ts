@@ -219,11 +219,12 @@ test("_execute-agent.yml forwards entity-kind/entity-id and run-checks.yml emits
 
   const runChecksYml =
     fs.readFileSync(path.join(ROOT, ".github/workflows/run-checks.yml"), "utf8") +
-    fs.readFileSync(path.join(ROOT, ".github/workflows/_run-repo-code-checks.yml"), "utf8");
+    fs.readFileSync(path.join(ROOT, ".github/workflows/_run-repo-code-checks.yml"), "utf8") +
+    fs.readFileSync(path.join(ROOT, ".github/workflows/_run-checks-single.yml"), "utf8");
   const startMatches = runChecksYml.match(/"start-time-ms":/gu) ?? [];
   assert.equal(
     startMatches.length,
-    2,
-    "both run-checks and run-repo-code-checks must emit start-time-ms",
+    3,
+    "run-checks, run-repo-code-checks, and run-checks-single must emit start-time-ms",
   );
 });

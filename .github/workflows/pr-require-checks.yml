@@ -112,6 +112,7 @@ jobs:
               .github/actions/download-standards/**
               .github/workflows/_pr-test-contracts.yml
               .github/workflows/run-checks.yml
+              .github/workflows/_run-checks-single.yml
               .github/actions/resolve-run-checks-options/**
             lua:
               .github/workflows/pr-require-checks.yml
@@ -190,6 +191,8 @@ jobs:
           .github/actions/download-standards/**
           .github/actions/psscriptanalyzer/**
           .github/workflows/run-checks.yml
+          .github/workflows/_run-repo-code-checks.yml
+          .github/workflows/_run-checks-single.yml
 
   check-managed-files:
     name: Check Managed Files

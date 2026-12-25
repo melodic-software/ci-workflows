@@ -293,7 +293,7 @@ jobs:
         with:
           event-name: ${{ github.event_name }}
           verify-proceed: ${{ steps.opts.outputs.verify-proceed }}
-          dependabot-review-enabled: ${{ vars.DEPENDABOT_REVIEW_ENABLED }}
+          allow-workflow-run: 'false'
           pr-number: ${{ inputs.pr-number }}
           head-sha: ${{ steps.opts.outputs.head-sha }}
       - name: Check out trusted base branch

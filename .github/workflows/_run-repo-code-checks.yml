@@ -1,4 +1,4 @@
-name: _Run Repository Code Checks
+name: _Run Repo Code Checks
 
 on:
   workflow_call:

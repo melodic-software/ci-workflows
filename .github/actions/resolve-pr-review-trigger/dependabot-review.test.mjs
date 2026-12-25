@@ -128,7 +128,10 @@ test("completed Dependabot workflow_run must succeed while requested stays backw
     const { decision, routes } = await resolve({
       run: { status: "completed", conclusion },
     });
-    assert.deepEqual(decision, { proceed: false, reason: "checks-not-successful" });
+    assert.deepEqual(decision, {
+      proceed: false,
+      reason: "checks-not-successful",
+    });
     assert.deepEqual(routes, []);
   }
   const succeeded = await resolve({
@@ -147,7 +150,9 @@ test("completed Dependabot workflow_run must succeed while requested stays backw
 });
 
 test("no review starts, and nothing is read, where the reviews of Dependabot updates are off", async () => {
-  const { decision, routes } = await resolve({ isDependabotReviewEnabled: false });
+  const { decision, routes } = await resolve({
+    isDependabotReviewEnabled: false,
+  });
   assert.equal(decision.reason, "dependabot-review-off");
   assert.deepEqual(routes, []);
 });
@@ -209,10 +214,22 @@ test("one head commit gets one review, also when that review failed", async () =
 test("an earlier run that ended without a review does not use up the review of its commit", async () => {
   const runs = [{ ...reviewRun(HEAD), status: "completed" }];
   const skipped = { name: "Review Pull Request", conclusion: "skipped" };
-  const reviewed = { name: "Review Pull Request / Code Review", conclusion: "failure" };
+  const resolvedContext = {
+    name: "Review Pull Request / Resolve PR Context / Resolve",
+    conclusion: "success",
+  };
+  const reviewed = {
+    name: "Review Pull Request / Code Review",
+    conclusion: "failure",
+  };
   const { decision, routes } = await resolve({ runs, jobs: [skipped] });
   assert.equal(decision.reason, "dependabot-review");
   assert.ok(routes.at(-1).includes(`/actions/runs/${RUN_ID - 1}/jobs?filter=all&`));
+  assert.equal(
+    await reasonOf({ runs, jobs: [resolvedContext, skipped] }),
+    "dependabot-review",
+    "a run stopped at inline Resolve PR Context must not count as a started review",
+  );
   assert.equal(await reasonOf({ runs, jobs: [skipped, reviewed] }), "already-started");
   const running = [{ ...reviewRun(HEAD), status: "in_progress" }];
   assert.equal(await reasonOf({ runs: running, jobs: [] }), "already-started");
@@ -233,15 +250,28 @@ test("the daily limit stops the review and says so", async (t) => {
 });
 
 test("commits that got no review use up no limit", async () => {
-  const runs = otherRuns(DAILY_HEAD_LIMIT).map((run) => ({ ...run, status: "completed" }));
+  const runs = otherRuns(DAILY_HEAD_LIMIT).map((run) => ({
+    ...run,
+    status: "completed",
+  }));
   const skipped = { name: "Review Pull Request", conclusion: "skipped" };
-  const reviewed = { name: "Review Pull Request / Code Review", conclusion: "success" };
+  const resolvedContext = {
+    name: "Review Pull Request / Resolve PR Context / Resolve",
+    conclusion: "success",
+  };
+  const reviewed = {
+    name: "Review Pull Request / Code Review",
+    conclusion: "success",
+  };
   assert.equal(await reasonOf({ runs, jobs: [skipped] }), "dependabot-review");
+  assert.equal(await reasonOf({ runs, jobs: [resolvedContext, skipped] }), "dependabot-review");
   assert.equal(await reasonOf({ runs, jobs: [reviewed] }), "daily-limit");
 });
 
 test("runs that somebody else caused, also from a fork branch dependabot/x, use up no limit", async () => {
-  const { decision, routes } = await resolve({ runs: otherRuns(DAILY_HEAD_LIMIT, { id: 1 }) });
+  const { decision, routes } = await resolve({
+    runs: otherRuns(DAILY_HEAD_LIMIT, { id: 1 }),
+  });
   assert.equal(decision.reason, "dependabot-review");
   assert.ok(routes.at(-1).includes("event=workflow_run&actor=dependabot[bot]&"));
   const direct = await resolveDependabotReview({

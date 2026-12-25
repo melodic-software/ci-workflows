@@ -336,7 +336,12 @@ test("a check found from repository files follows the files in the change", asyn
 
 const CONFIG_FOUND_CHECKS = [
   { check: "tsc", setting: "tsc", file: "tsconfig.json", input: "src/app.ts" },
-  { check: "pyright", setting: "pyright", file: "pyrightconfig.json", input: "tools/app.py" },
+  {
+    check: "pyright",
+    setting: "pyright",
+    file: "pyrightconfig.json",
+    input: "tools/app.py",
+  },
   {
     check: "dotnet-format",
     setting: "dotnetFormat",
@@ -356,7 +361,10 @@ test("a change that removes the config file a check is found by names a file the
       const { removedConfigs } = await resolveChange(base, head);
       assert.deepEqual(removedConfigs, [{ check, setting, file, input }]);
     }
-    const withoutInputs = await resolveChange(base, { [file]: null, [input]: null });
+    const withoutInputs = await resolveChange(base, {
+      [file]: null,
+      [input]: null,
+    });
     assert.equal(withoutInputs.outputs[check], "false");
     assert.deepEqual(withoutInputs.removedConfigs, [{ check, setting, file, input: undefined }]);
     const kept = await resolveChange(base, { [input]: null });
@@ -376,7 +384,9 @@ test("JavaScript counts as code that tsc reads only when the removed tsconfig.js
     ['{ "compilerOptions": { "allowJs": false } }', undefined],
   ]) {
     const base = { "tsconfig.json": tsconfig, "app.js": "", ...runChecks({}) };
-    const { removedConfigs } = await resolveChange(base, { "tsconfig.json": null });
+    const { removedConfigs } = await resolveChange(base, {
+      "tsconfig.json": null,
+    });
     assert.equal(removedConfigs[0].input, input, tsconfig);
   }
 });
@@ -410,7 +420,9 @@ test("a removed tsconfig.json only blocks on files covered by its files, include
     [`{ "include": ["$${"{configDir}"}/src"] }`, { "src/app.ts": "" }, "src/app.ts"],
   ]) {
     const base = { "tsconfig.json": tsconfig, ...files, ...runChecks({}) };
-    const { removedConfigs } = await resolveChange(base, { "tsconfig.json": null });
+    const { removedConfigs } = await resolveChange(base, {
+      "tsconfig.json": null,
+    });
     assert.equal(removedConfigs[0].input, expected, tsconfig);
   }
 });
@@ -646,7 +658,11 @@ function runResolverAction(workspace, event) {
     log += result.stdout + result.stderr;
     if (result.status !== 0) return { ok: false, log };
   }
-  return { ok: true, log, outputs: readAssignments(fs.readFileSync(outputFile, "utf8")) };
+  return {
+    ok: true,
+    log,
+    outputs: readAssignments(fs.readFileSync(outputFile, "utf8")),
+  };
 }
 
 const STRICT = {
@@ -703,7 +719,11 @@ test("on pull_request the action fetches the base branch and holds the change to
 
 test("the action fails when a change keeps the code and removes the config file its check is found by", () => {
   const code = { "src/app.ts": "" };
-  const origin = newRepository({ "tsconfig.json": "{}", ...code, ...runChecks({}) });
+  const origin = newRepository({
+    "tsconfig.json": "{}",
+    ...code,
+    ...runChecks({}),
+  });
   git(origin, "checkout", "--quiet", "-b", "change");
   commitFiles(origin, { "tsconfig.json": null });
   const withoutConfig = checkOut(origin, "refs/heads/change");
@@ -788,30 +808,47 @@ const workflow = readYaml(path.join(REPO_ROOT, ".github/workflows/run-checks.yml
 const repoCodeWorkflow = readYaml(
   path.join(REPO_ROOT, ".github/workflows/_run-repo-code-checks.yml"),
 );
+const singleWorkflow = readYaml(path.join(REPO_ROOT, ".github/workflows/_run-checks-single.yml"));
 const jobSteps = (job) => {
-  const target = job === "run-repo-code-checks" ? repoCodeWorkflow.jobs[job] : workflow.jobs[job];
+  const target =
+    job === "run-repo-code-checks"
+      ? repoCodeWorkflow.jobs[job]
+      : job === "run-checks-single"
+        ? singleWorkflow.jobs[job]
+        : workflow.jobs[job];
   return target.steps.flatMap((step) => step.parallel ?? [step]);
 };
 
 test("the comment lint, line cap and policy ratchets ignore the caller's path filter", () => {
-  const conditions = Object.fromEntries(jobSteps("run-checks").map((step) => [step.id, step.if]));
-  for (const [id, option] of [
-    ["comment_lint", "comment-lint"],
-    ["max_file_lines", "max-file-lines"],
-    ["policy_ratchets", "policy-ratchets"],
-  ]) {
-    assert.equal(conditions[id], `\${{ steps.opts.outputs.${option} == 'true' }}`);
+  for (const job of ["run-checks", "run-checks-single"]) {
+    const conditions = Object.fromEntries(jobSteps(job).map((step) => [step.id, step.if]));
+    for (const [id, option] of [
+      ["comment_lint", "comment-lint"],
+      ["max_file_lines", "max-file-lines"],
+      ["policy_ratchets", "policy-ratchets"],
+    ]) {
+      assert.equal(
+        conditions[id],
+        `\${{ steps.opts.outputs.${option} == 'true' }}`,
+        `${job}:${id}`,
+      );
+    }
+    assert.match(conditions.gitleaks, /steps\.detect\.outputs\.skipped/u, job);
   }
-  assert.match(conditions.gitleaks, /steps\.detect\.outputs\.skipped/u);
 });
 
-test("both jobs report a failure when their settings cannot be resolved", () => {
-  for (const job of ["run-checks", "run-repo-code-checks"]) {
-    const stage = jobSteps(job).find((step) => step.id === "stage-outcome");
+test("all check jobs report a failure when their settings cannot be resolved", () => {
+  for (const [job, stageId] of [
+    ["run-checks", "stage-outcome"],
+    ["run-repo-code-checks", "stage-outcome"],
+    ["run-checks-single", "stage-core-outcome"],
+    ["run-checks-single", "stage-outcome"],
+  ]) {
+    const stage = jobSteps(job).find((step) => step.id === stageId);
     assert.match(
       readAssignments(stage.with["computed-outcomes"]).configuration,
       /^\$\{\{ steps\.opts\.outcome == 'success' && .* \|\| 'failure' \}\}$/u,
-      job,
+      `${job}:${stageId}`,
     );
   }
 });

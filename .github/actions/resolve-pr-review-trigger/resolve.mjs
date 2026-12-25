@@ -151,20 +151,35 @@ export function evaluateReviewTrigger(options) {
   } = options;
 
   if (eventName === "workflow_dispatch") {
-    return evaluateWorkflowDispatch({ ref, verifyProceed, inputPrNumber, inputHeadSha });
+    return evaluateWorkflowDispatch({
+      ref,
+      verifyProceed,
+      inputPrNumber,
+      inputHeadSha,
+    });
   }
   if (eventName !== "pull_request" && eventName !== "pull_request_target") {
     return { proceed: false, reason: "unsupported-event" };
   }
 
   const pr = payload.pull_request;
-  const payloadFailure = checkPullRequestPayload({ pr, payload, repository, repositoryId });
+  const payloadFailure = checkPullRequestPayload({
+    pr,
+    payload,
+    repository,
+    repositoryId,
+  });
   if (payloadFailure) return payloadFailure;
 
   const senderLogin = payload.sender?.login ?? "";
   const authorLogin = pr.user?.login ?? "";
   const headRef = pr.head?.ref ?? "";
-  const botFailure = checkBotExclusions({ senderLogin, authorLogin, headRef, reviewStandardsSync });
+  const botFailure = checkBotExclusions({
+    senderLogin,
+    authorLogin,
+    headRef,
+    reviewStandardsSync,
+  });
   if (botFailure) return botFailure;
 
   const dependabotFailure = checkDependabotRouting({
@@ -205,6 +220,11 @@ export function evaluateReviewTrigger(options) {
 
 export async function resolveReviewTrigger(options, request) {
   if (options.eventName === "workflow_run") {
+    if (typeof options.allowWorkflowRun === "boolean" && !options.allowWorkflowRun) {
+      throw new Error(
+        "Inline resolve-trigger does not support workflow_run without actions: read. Fix: use pr-review-resolve-trigger.yml for workflow_run until callers grant actions: read in contract lockstep.",
+      );
+    }
     const workflowRun = options.payload?.workflow_run;
     if (workflowRun?.actor?.id === DEPENDABOT_USER_ID) {
       if (workflowRun.status === "completed" && workflowRun.conclusion !== "success") {
@@ -292,8 +312,8 @@ const needsDependabotPolicy = (eventName, payload) => {
   return !(run.status === "completed" && run.conclusion !== "success");
 };
 
-const readPolicyText = (eventName, payload, env) =>
-  needsDependabotPolicy(eventName, payload)
+const readPolicyText = (eventName, payload, env, allowWorkflowRun) =>
+  allowWorkflowRun && needsDependabotPolicy(eventName, payload)
     ? readFileSync(path.join(env.STANDARDS_DIR, STANDARDS_POLICY_PATH), "utf8")
     : "";
 
@@ -313,6 +333,7 @@ function warnUntrusted({ reason, accountId }) {
 
 function buildResolveOptions(env, payload) {
   const eventName = env.EVENT_NAME || env.GITHUB_EVENT_NAME || "";
+  const allowWorkflowRun = env.ALLOW_WORKFLOW_RUN !== "false";
   return {
     eventName,
     ref: env.GITHUB_REF || "",
@@ -322,9 +343,10 @@ function buildResolveOptions(env, payload) {
     isDependabotReviewEnabled: env.DEPENDABOT_REVIEW_ENABLED === "true",
     inputPrNumber: env.INPUT_PR_NUMBER || "",
     inputHeadSha: env.INPUT_HEAD_SHA || "",
+    allowWorkflowRun,
     payload,
     trustedIds: readTrustedIds(eventName, env),
-    policyText: readPolicyText(eventName, payload, env),
+    policyText: readPolicyText(eventName, payload, env, allowWorkflowRun),
     runId: Number(env.GITHUB_RUN_ID),
   };
 }

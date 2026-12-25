@@ -170,19 +170,20 @@ test("fixtures/ holds only contract test fixtures, never standards policy mirror
   }
 });
 
-test("run-checks.yml runs its checks in two jobs of composite steps", () => {
+test("run-checks.yml routes checks between split and read-only single execution modes", () => {
   const checksDoc = readYaml(path.join(WORKFLOWS_DIR, "run-checks.yml"));
   const jobIds = Object.keys(checksDoc.jobs ?? {});
   assert.deepEqual(
     jobIds,
-    ["run-checks", "run-repo-code-checks"],
-    "run-checks.yml keeps checks that run repository code in their own job",
+    ["run-checks", "run-repo-code-checks", "run-checks-single"],
+    "run-checks.yml keeps cache-writing core checks separate from repo-code jobs and routes single mode to cache-mode: read",
   );
 });
 
 const STANDARDS_GATES = {
   "run-checks": "needs-standards",
   "run-repo-code-checks": "repo-code-needs-standards",
+  "run-checks-single": "needs-standards",
 };
 
 const REPO_CODE_STANDARDS_READERS = new Set([
@@ -203,6 +204,9 @@ test("run-checks.yml downloads standards before every check that reads it", asyn
     "run-checks": readYaml(path.join(WORKFLOWS_DIR, "run-checks.yml")).jobs["run-checks"],
     "run-repo-code-checks": readYaml(path.join(WORKFLOWS_DIR, "_run-repo-code-checks.yml")).jobs[
       "run-repo-code-checks"
+    ],
+    "run-checks-single": readYaml(path.join(WORKFLOWS_DIR, "_run-checks-single.yml")).jobs[
+      "run-checks-single"
     ],
   };
   const { STANDARDS_READING_CHECKS } = await import(
@@ -241,10 +245,18 @@ test("run-checks.yml downloads standards before every check that reads it", asyn
         "osv_scanner",
         "workflow_policies",
         "policy_literals",
+      ],
+      "run-repo-code-checks": ["psscriptanalyzer", "static_analysis"],
+      "run-checks-single": [
+        "comment_lint",
+        "max_file_lines",
+        "policy_ratchets",
+        "osv_scanner",
+        "workflow_policies",
+        "policy_literals",
         "psscriptanalyzer",
         "static_analysis",
       ],
-      "run-repo-code-checks": ["psscriptanalyzer", "static_analysis"],
     },
     "checks that start their own download are found",
   );
@@ -288,9 +300,10 @@ test("run-checks.yml pre-warms standards in each job exactly when a check of tha
       rootDir: dir,
       optionsJson: JSON.stringify(opts),
     });
-    return Object.fromEntries(
-      Object.entries(STANDARDS_GATES).map(([job, gate]) => [job, out[gate]]),
-    );
+    return {
+      "run-checks": out["needs-standards"],
+      "run-repo-code-checks": out["repo-code-needs-standards"],
+    };
   };
   assert.deepEqual(needed([]), {
     "run-checks": "false",
@@ -429,23 +442,52 @@ test("no cross-boundary deep parent traversals in .github/ or packages/", () => 
 test("run-checks.yml wires all 10 static-analysis tools with automation.json absorption", () => {
   const doc = readYaml(path.join(WORKFLOWS_DIR, "run-checks.yml"));
   const repoCodeDoc = readYaml(path.join(WORKFLOWS_DIR, "_run-repo-code-checks.yml"));
+  const singleDoc = readYaml(path.join(WORKFLOWS_DIR, "_run-checks-single.yml"));
   assert.equal(doc.on.workflow_call.inputs["options-json"]?.type, "string");
   assert.equal(doc.on.workflow_call.inputs["options-json"]?.default, "{}");
-  for (const [workflowDoc, job, id, output, tools] of [
-    [doc, "run-checks", "osv_scanner", "osv-scanner-options-json", ["osv-scanner"]],
+  const repoCodeTools = [
+    "biome",
+    "ruff",
+    "golangci",
+    "knip",
+    "ast-grep",
+    "ty",
+    "hadolint",
+    "yamllint",
+    "tombi",
+  ];
+  for (const [workflowDoc, job, id, output, tools, stageId] of [
     [
       doc,
       "run-checks",
-      "static_analysis",
-      "repo-code-static-analysis-options-json",
-      ["biome", "ruff", "golangci", "knip", "ast-grep", "ty", "hadolint", "yamllint", "tombi"],
+      "osv_scanner",
+      "osv-scanner-options-json",
+      ["osv-scanner"],
+      "stage-outcome",
     ],
     [
       repoCodeDoc,
       "run-repo-code-checks",
       "static_analysis",
       "repo-code-static-analysis-options-json",
-      ["biome", "ruff", "golangci", "knip", "ast-grep", "ty", "hadolint", "yamllint", "tombi"],
+      repoCodeTools,
+      "stage-outcome",
+    ],
+    [
+      singleDoc,
+      "run-checks-single",
+      "osv_scanner",
+      "osv-scanner-options-json",
+      ["osv-scanner"],
+      "stage-core-outcome",
+    ],
+    [
+      singleDoc,
+      "run-checks-single",
+      "static_analysis",
+      "repo-code-static-analysis-options-json",
+      repoCodeTools,
+      "stage-outcome",
     ],
   ]) {
     const steps = workflowDoc.jobs[job].steps;
@@ -458,13 +500,13 @@ test("run-checks.yml wires all 10 static-analysis tools with automation.json abs
     assert.equal(sa.with["options-json"], `\${{ steps.opts.outputs.${output} }}`);
     assert.equal(sa.env.CONFIG_PATH, `\${{ steps.opts.outputs.config-path }}`);
     assert.equal(sa.env.DETECT_RESULTS, `\${{ steps.detect.outputs.results || '{}' }}`);
-    const stage = steps.find((step) => step.id === "stage-outcome");
+    const stage = steps.find((step) => step.id === stageId);
     const staged = readAssignments(stage.with["computed-outcomes"]);
     for (const tool of tools) {
       assert.equal(
         staged[tool],
         `\${{ steps.${id}.outputs.${tool}-outcome || steps.${id}.outcome }}`,
-        `${job}: stage-outcome must forward ${tool}`,
+        `${job}:${stageId}: must forward ${tool}`,
       );
     }
   }

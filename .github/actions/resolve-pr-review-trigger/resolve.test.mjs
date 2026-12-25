@@ -68,7 +68,11 @@ test("validateDispatchedPullRequest accepts an open, non-draft, unheld, same-rep
   const res = validateDispatchedPullRequest(
     openPr({
       user: MEMBER,
-      head: { sha: SHA_A, ref: "feat/demo", repo: { full_name: REPO, id: Number(REPO_ID) } },
+      head: {
+        sha: SHA_A,
+        ref: "feat/demo",
+        repo: { full_name: REPO, id: Number(REPO_ID) },
+      },
     }),
     {
       repository: REPO,
@@ -477,7 +481,11 @@ test("a dispatched review does not need the list", async (t) => {
 });
 
 test("stop outputs clear pr-author and head-ref", async (t) => {
-  const result = await run(t, { user: OUTSIDER, sender: OUTSIDER, association: "NONE" });
+  const result = await run(t, {
+    user: OUTSIDER,
+    sender: OUTSIDER,
+    association: "NONE",
+  });
   assert.equal(result.proceed, "false");
   assert.equal(result.prAuthor, "");
   assert.equal(result.headRef, "");
@@ -516,4 +524,27 @@ test("unlabeling needs-human triggers review re-evaluation while unsupported iss
   });
   assert.equal(unsupportedCommentEvent.proceed, false);
   assert.equal(unsupportedCommentEvent.reason, "unsupported-event");
+});
+
+test("allowWorkflowRun: false fails closed on workflow_run without calling the API", async () => {
+  let called = false;
+  await assert.rejects(
+    resolveReviewTrigger(
+      {
+        eventName: "workflow_run",
+        allowWorkflowRun: false,
+        repository: REPO,
+        repositoryId: REPO_ID,
+        payload: {
+          workflow_run: { event: "pull_request", conclusion: "success" },
+        },
+      },
+      async () => {
+        called = true;
+        throw new Error("should not call API");
+      },
+    ),
+    /Inline resolve-trigger does not support workflow_run without actions: read/u,
+  );
+  assert.equal(called, false);
 });

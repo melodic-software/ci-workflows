@@ -224,11 +224,12 @@ test("pr-reduce-payload hydrates unarchived archive:false structured output file
   }
 });
 
-test("run-checks.yml disables telemetry KPI rollup summaries on both check jobs", () => {
+test("run-checks.yml disables telemetry KPI rollup summaries on all check jobs", () => {
   const wf =
     fs.readFileSync(path.join(__dirname, "../workflows/run-checks.yml"), "utf8") +
-    fs.readFileSync(path.join(__dirname, "../workflows/_run-repo-code-checks.yml"), "utf8");
+    fs.readFileSync(path.join(__dirname, "../workflows/_run-repo-code-checks.yml"), "utf8") +
+    fs.readFileSync(path.join(__dirname, "../workflows/_run-checks-single.yml"), "utf8");
   const matches = wf.match(/"include-rollup":"false","write-summary":"false"/gu);
-  assert.equal(matches?.length, 2);
+  assert.equal(matches?.length, 3);
   assert.doesNotMatch(wf, /"include-rollup":"true"/u);
 });

@@ -21,6 +21,7 @@ const {
 } = require("../automerge-dependabot/gate.cjs");
 
 const REVIEW_JOB_PREFIX = "Review Pull Request / ";
+const TRIGGER_ONLY_JOB = /^Review Pull Request \/ Resolve PR Context(?: \/ .*)?$/u;
 const VERDICT_JOB_NAME = "Review Pull Request / Publish Pipeline Verdict";
 const LANES_VERDICT_AUTHOR = "melodic-automation-lanes[bot]";
 
@@ -135,7 +136,14 @@ async function runConfirmsReview({ request, repository, run, allowFailedVerdict 
   const { jobs } = await response.json();
   if (!Array.isArray(jobs)) return false;
   if (run.status !== "completed") {
-    return jobs.some((job) => String(job?.name ?? "").startsWith(REVIEW_JOB_PREFIX));
+    return jobs.some((job) => {
+      const name = String(job?.name ?? "");
+      return (
+        name.startsWith(REVIEW_JOB_PREFIX) &&
+        !TRIGGER_ONLY_JOB.test(name) &&
+        job?.conclusion !== "skipped"
+      );
+    });
   }
   return jobs.some(
     (job) =>
@@ -201,10 +209,19 @@ export async function resolveWorkflowRunReview({
   runId,
 }) {
   const workflowRun = payload.workflow_run;
-  const envelopeFailure = validateWorkflowRunEnvelope({ workflowRun, repository, repositoryId });
+  const envelopeFailure = validateWorkflowRunEnvelope({
+    workflowRun,
+    repository,
+    repositoryId,
+  });
   if (envelopeFailure) return envelopeFailure;
 
-  const pr = await findPullRequest({ request, repository, workflowRun, payload });
+  const pr = await findPullRequest({
+    request,
+    repository,
+    workflowRun,
+    payload,
+  });
   if (!pr) {
     return stop("no-matching-pull-request");
   }
@@ -229,7 +246,11 @@ export async function resolveWorkflowRunReview({
       headRef: checked.headRef,
     })
   ) {
-    const fullPr = await fetchFullPullRequest({ request, repository, prNumber: pr.number });
+    const fullPr = await fetchFullPullRequest({
+      request,
+      repository,
+      prNumber: pr.number,
+    });
     const needsReview = await standardsSyncNeedsReview({
       request,
       repository,

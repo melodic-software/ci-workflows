@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       pr-number:
-        description: "Positive integer pull request number (optional when `options-json` sets `resolve-trigger: true` or trigger resolution derives it from the event)."
+        description: "Positive integer pull request number (optional on `pull_request` and `workflow_dispatch` when `options-json` sets `resolve-trigger: true`; `workflow_run` uses `pr-review-resolve-trigger.yml`)."
         type: string
         required: false
         default: ''
