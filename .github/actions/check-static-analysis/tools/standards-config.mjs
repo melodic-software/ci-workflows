@@ -13,7 +13,7 @@ export function requireInStandardsIfSet(tool, standardsDir, ...parts) {
   const file = path.join(stdDir, ...parts);
   if (fs.existsSync(file)) return file;
   throw new Error(
-    `${tool} expects its shared rule file ${relativePath} in melodic-software/standards, and STANDARDS_DIR (${JSON.stringify(stdDir)}) does not hold ${file}. In CI, restore the file on standards main, or correct its path in tools/${tool}.mjs of this action if it moved.`,
+    `${tool} expects its shared rule file ${relativePath} in melodic-software/standards, and STANDARDS_DIR (${JSON.stringify(stdDir)}) does not hold ${file}. In CI, restore the file on standards main, or correct its path in tools/${tool}.mjs of this action if it moved. In a local run, set STANDARDS_DIR to a standards checkout.`,
   );
 }
 
