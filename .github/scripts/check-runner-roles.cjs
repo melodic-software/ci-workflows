@@ -3,11 +3,17 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
+const { loadStandardsEngine, loadStandardsEngineFromRoot } = require("./load-standards-engine.cjs");
 const { escapeData, escapeProperty } = require("./workflow-commands.cjs");
 const { parseWorkflowDocument, readJobLines } = require("./workflow-yaml.cjs");
 
 const RULE = "runner-roles";
 const WORKFLOWS_DIRECTORY = ".github/workflows";
+const RUNNER_ROLES_ENGINE_REL_PATH = path.join(
+  "components",
+  "runner-roles",
+  "check-runner-roles.mjs",
+);
 const RUNNER_ROLES_REL_PATH = path.join("components", "runner-roles", "runner-roles.json");
 const LIGHT_FALLBACK = "ubuntu-slim";
 const STANDARD_FALLBACK = "ubuntu-24.04";
@@ -161,6 +167,10 @@ function readSharedCatalog(source, strict) {
 }
 
 function loadRunnerRolesCatalog({ standardsRoot = "", strict = false } = {}) {
+  const delegated = loadStandardsEngineFromRoot(standardsRoot, RUNNER_ROLES_ENGINE_REL_PATH);
+  if (delegated !== null) {
+    return delegated.engine.loadRunnerRolesCatalog({ standardsRoot, strict });
+  }
   const trimmedStandards = standardsRoot.trim();
   if (trimmedStandards !== "") {
     return readSharedCatalog(path.join(trimmedStandards, RUNNER_ROLES_REL_PATH), strict);
@@ -383,6 +393,16 @@ function workflowFindings(root, file, isPublic, catalog) {
 }
 
 function checkRunnerRoles({ root, isPublic, variables = {}, strict = false, standardsRoot = "" }) {
+  const delegated = loadStandardsEngineFromRoot(standardsRoot, RUNNER_ROLES_ENGINE_REL_PATH);
+  if (delegated !== null) {
+    return delegated.engine.checkRunnerRoles({
+      root,
+      isPublic,
+      variables,
+      strict,
+      standardsRoot,
+    });
+  }
   const catalog = loadRunnerRolesCatalog({ standardsRoot, strict });
   const directory = path.join(root, WORKFLOWS_DIRECTORY);
   const files = fs.existsSync(directory)
@@ -411,7 +431,16 @@ function annotation({ file, line, message }) {
   return `::error ${location}::${escapeData(message)}`;
 }
 
-function main(env = process.env, log = (line) => process.stdout.write(`${line}\n`)) {
+function main(env = process.env, log = (line) => process.stdout.write(`${line}\n`), argv = []) {
+  const delegated = loadStandardsEngine(env, RUNNER_ROLES_ENGINE_REL_PATH);
+  if (delegated !== null) {
+    const delegatedEnv = {
+      ...env,
+      ...(delegated.fromAmbient ? { INPUT_STANDARDS_ROOT: delegated.standardsRoot } : {}),
+      ...(env.INPUT_VARIABLES === undefined ? { INPUT_VARIABLES: "" } : {}),
+    };
+    return delegated.engine.main(argv, delegatedEnv, log);
+  }
   let result;
   try {
     result = checkRunnerRoles({
@@ -432,7 +461,9 @@ function main(env = process.env, log = (line) => process.stdout.write(`${line}\n
   return findings.length > 0 ? 1 : 0;
 }
 
-if (require.main === module) process.exitCode = main();
+if (require.main === module) {
+  process.exitCode = main(process.env, undefined, process.argv.slice(2));
+}
 
 module.exports = Object.freeze({
   ROLES,

@@ -248,6 +248,7 @@ jobs:
         uses: $/.github/actions/verify-actions-lock
         with:
           require-lockfile: ${{ steps.opts.outputs.zizmor-require-lockfile }}
+          standards-root: ${{ steps.standards.outputs.path }}
       - name: Check runner roles
         id: runner_roles
         if: ${{ !cancelled() && github.repository_owner == 'melodic-software' }}
