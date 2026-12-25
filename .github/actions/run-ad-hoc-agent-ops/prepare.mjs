@@ -14,58 +14,142 @@ import {
 } from "#automation-core/capabilities/ad-hoc";
 import { writeGithubOutputs } from "#automation-core/runtime";
 
+const MAX_PR_PAGES = 20;
+
 function splitRepo(repository) {
   const [owner = "", repo = ""] = String(repository || "").split("/");
   return { owner, repo };
 }
 
-async function countOpenCapabilityPrs({ apiUrl, token, repository, capability }) {
+function githubHeaders(token) {
+  return {
+    accept: "application/vnd.github+json",
+    authorization: `Bearer ${token}`,
+    "user-agent": "melodic-ci-workflows-ad-hoc-agent",
+  };
+}
+
+function isSameRepoMatchingPr(pr, repository, prefix) {
+  return (
+    pr?.head?.repo?.full_name === repository &&
+    typeof pr?.head?.ref === "string" &&
+    pr.head.ref.startsWith(prefix)
+  );
+}
+
+export async function countOpenCapabilityPrs({
+  apiUrl,
+  token,
+  repository,
+  capability,
+  limit,
+  fetchImpl = fetch,
+}) {
   if (!token || !repository) return 0;
   const { owner, repo } = splitRepo(repository);
   if (!owner || !repo) return 0;
   const prefix = `automation/ad-hoc-${capability}-`;
-  const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls?state=open&per_page=100`;
-  const response = await fetch(url, {
-    headers: {
-      accept: "application/vnd.github+json",
-      authorization: `Bearer ${token}`,
-      "user-agent": "melodic-ci-workflows-ad-hoc-agent",
-    },
-  });
-  if (!response.ok) {
-    throw new Error(`Failed to list open PRs for cap check (HTTP ${response.status})`);
+  const base = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls`;
+  let count = 0;
+  for (let page = 1; page <= MAX_PR_PAGES; page += 1) {
+    const response = await fetchImpl(`${base}?state=open&per_page=100&page=${page}`, {
+      headers: githubHeaders(token),
+    });
+    if (!response.ok) {
+      throw new Error(`Failed to list open PRs for cap check (HTTP ${response.status})`);
+    }
+    const pulls = await response.json();
+    if (!Array.isArray(pulls) || pulls.length === 0) break;
+    count += pulls.filter((pr) => isSameRepoMatchingPr(pr, repository, prefix)).length;
+    if (count >= limit || pulls.length < 100) break;
   }
-  const pulls = await response.json();
-  if (!Array.isArray(pulls)) return 0;
-  return pulls.filter((pr) => typeof pr?.head?.ref === "string" && pr.head.ref.startsWith(prefix))
-    .length;
+  return count;
 }
 
-function downloadIssueArtifactText({ ref, token, currentRepository }) {
+async function resolveBranchHeadSha({
+  apiUrl,
+  token,
+  repository,
+  baseBranch,
+  defaultBranch,
+  fallbackSha,
+  fetchImpl = fetch,
+}) {
+  if (!baseBranch || baseBranch === defaultBranch || !token || !repository) {
+    return fallbackSha;
+  }
+  const { owner, repo } = splitRepo(repository);
+  if (!owner || !repo) return fallbackSha;
+  const refPath = baseBranch.split("/").map(encodeURIComponent).join("/");
+  const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/ref/heads/${refPath}`;
+  const response = await fetchImpl(url, { headers: githubHeaders(token) });
+  if (!response.ok) {
+    throw new Error(`Failed to resolve base-branch "${baseBranch}" (HTTP ${response.status})`);
+  }
+  const data = await response.json();
+  const sha = typeof data?.object?.sha === "string" ? data.object.sha.trim() : "";
+  if (!/^[0-9a-f]{40}$/iu.test(sha)) {
+    throw new Error(`Resolved ref for base-branch "${baseBranch}" has no valid commit SHA`);
+  }
+  return sha;
+}
+
+function resolveIssueArtifactNumberByName({ ref, token, targetRepo, execImpl = execFileSync }) {
+  const stdout = execImpl(
+    "gh",
+    [
+      "issue",
+      "artifact",
+      "list",
+      String(ref.issueNumber),
+      "--repo",
+      targetRepo,
+      "--json",
+      "number,name",
+    ],
+    {
+      encoding: "utf8",
+      env: { ...process.env, ...(token ? { GH_TOKEN: token } : {}) },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  const parsed = JSON.parse(stdout);
+  const list = Array.isArray(parsed) ? parsed : [];
+  const matched = list.find(
+    (item) => item?.name === ref.artifactName && Number.isInteger(item?.number),
+  );
+  if (!matched) {
+    throw new Error(
+      `Issue artifact named "${ref.artifactName}" not found on ${targetRepo}#${ref.issueNumber}`,
+    );
+  }
+  return matched.number;
+}
+
+export function downloadIssueArtifactText({
+  ref,
+  token,
+  currentRepository,
+  execImpl = execFileSync,
+}) {
   const targetRepo = `${ref.owner}/${ref.repo}`;
   if (targetRepo !== currentRepository) {
     throw new Error(
       `issue-artifact-ref (${targetRepo}) must target the current repository (${currentRepository})`,
     );
   }
+  const artifactNumber =
+    ref.artifactNumber === null
+      ? ref.artifactName
+        ? resolveIssueArtifactNumberByName({ ref, token, targetRepo, execImpl })
+        : null
+      : ref.artifactNumber;
   const workDir = mkdtempSync(path.join(tmpdir(), "ad-hoc-artifact-"));
   try {
-    const args = [
-      "issue",
-      "artifact",
-      "download",
-      String(ref.issueNumber),
-      "--repo",
-      targetRepo,
-      "--dir",
-      workDir,
-    ];
-    if (ref.artifactNumber !== null) {
-      args.push("--artifact", String(ref.artifactNumber));
-    } else if (ref.artifactName) {
-      args.push("--name", ref.artifactName);
-    }
-    execFileSync("gh", args, {
+    const args = ["issue", "artifact", "download", String(ref.issueNumber)];
+    if (artifactNumber !== null) args.push(String(artifactNumber));
+    args.push("--repo", targetRepo, "--dir", workDir);
+    execImpl("gh", args, {
       encoding: "utf8",
       env: { ...process.env, ...(token ? { GH_TOKEN: token } : {}) },
       stdio: ["ignore", "pipe", "pipe"],
@@ -97,25 +181,30 @@ function resolveMaxOpenPrsInput(env) {
   }
 }
 
+function envStr(env, key, fallback = "") {
+  return (env[key] ?? fallback).trim();
+}
+
 function readPrepareParams(env) {
+  const defaultTemp = path.join(env.RUNNER_TEMP ?? tmpdir(), "ad-hoc-context");
   return {
-    repository: (env.GITHUB_REPOSITORY ?? "").trim(),
-    apiUrl: (env.GITHUB_API_URL ?? "https://api.github.com").trim(),
-    token: (env.GH_TOKEN ?? "").trim(),
+    repository: envStr(env, "GITHUB_REPOSITORY"),
+    apiUrl: envStr(env, "GITHUB_API_URL", "https://api.github.com"),
+    token: envStr(env, "GH_TOKEN"),
     eventName: env.EVENT_NAME ?? env.GITHUB_EVENT_NAME ?? "",
-    capability: (env.CAPABILITY ?? "simplify-code").trim(),
-    mode: (env.MODE ?? "readonly").trim(),
-    baseBranch: env.BASE_BRANCH ?? "main",
-    headSha: (env.HEAD_SHA ?? env.GITHUB_SHA ?? "").trim(),
-    runId: (env.GITHUB_RUN_ID ?? env.RUN_ID ?? "0").trim(),
-    runAttempt: (env.GITHUB_RUN_ATTEMPT ?? env.RUN_ATTEMPT ?? "1").trim(),
+    capability: envStr(env, "CAPABILITY", "simplify-code"),
+    mode: envStr(env, "MODE", "readonly"),
+    baseBranch: envStr(env, "BASE_BRANCH", "main") || "main",
+    defaultBranch: envStr(env, "DEFAULT_BRANCH", "main") || "main",
+    headSha: envStr(env, "HEAD_SHA") || envStr(env, "GITHUB_SHA"),
+    runId: envStr(env, "GITHUB_RUN_ID") || envStr(env, "RUN_ID", "0"),
+    runAttempt: envStr(env, "GITHUB_RUN_ATTEMPT") || envStr(env, "RUN_ATTEMPT", "1"),
     taskInstructions: env.TASK_INSTRUCTIONS,
     issueArtifactRef: env.ISSUE_ARTIFACT_REF,
     excludePaths: env.EXCLUDE_PATHS,
     maxOpenPrs: resolveMaxOpenPrsInput(env),
-    contextDir: (
-      env.CONTEXT_DIR ?? path.join(env.RUNNER_TEMP ?? tmpdir(), "ad-hoc-context")
-    ).trim(),
+    hasBroker: Boolean(envStr(env, "BROKER_URL") && envStr(env, "BROKER_AUDIENCE")),
+    contextDir: envStr(env, "CONTEXT_DIR", defaultTemp),
     githubOutput: env.GITHUB_OUTPUT ?? "",
   };
 }
@@ -145,6 +234,7 @@ export async function runPrepare({
   env = process.env,
   countOpenPrs = countOpenCapabilityPrs,
   fetchIssueArtifact = downloadIssueArtifactText,
+  resolveBaseSha = resolveBranchHeadSha,
 } = {}) {
   const params = readPrepareParams(env);
   const preliminary = prepareAdHocContext({ ...params, openPrCount: 0 });
@@ -161,6 +251,7 @@ export async function runPrepare({
           "base-branch": params.baseBranch,
           "head-sha": params.headSha,
           "target-branch": "",
+          "exclude-paths": "[]",
           "context-dir": "",
           "artifact-name": "",
         },
@@ -170,21 +261,30 @@ export async function runPrepare({
     throw new Error(`Invalid ad-hoc-agent input: ${message}`);
   }
 
+  const resolvedHeadSha = await resolveBaseSha({
+    apiUrl: params.apiUrl,
+    token: params.token,
+    repository: params.repository,
+    baseBranch: preliminary.context.base_branch,
+    defaultBranch: params.defaultBranch,
+    fallbackSha: params.headSha,
+  });
+
   const openPrCount =
-    preliminary.context.mode === "draft-pr"
+    preliminary.context.mode === "draft-pr" && params.hasBroker
       ? await countOpenPrs({
           apiUrl: params.apiUrl,
           token: params.token,
           repository: params.repository,
           capability: preliminary.context.capability,
+          limit: preliminary.context.max_open_prs,
         })
       : 0;
 
-  const decision = prepareAdHocContext({ ...params, openPrCount });
+  const decision = prepareAdHocContext({ ...params, headSha: resolvedHeadSha, openPrCount });
   const artifactName = stageContextFiles({ decision, params, fetchIssueArtifact });
   const ctx = decision.context ?? preliminary.context;
-  const hasBroker = Boolean((env.BROKER_URL ?? "").trim() && (env.BROKER_AUDIENCE ?? "").trim());
-  const canPublish = decision.shouldRun && ctx.mode === "draft-pr" && hasBroker;
+  const canPublish = decision.shouldRun && ctx.mode === "draft-pr" && params.hasBroker;
   const outputs = {
     "should-run": String(decision.shouldRun),
     "can-publish": String(canPublish),
@@ -194,6 +294,7 @@ export async function runPrepare({
     "base-branch": ctx.base_branch,
     "head-sha": ctx.head_sha,
     "target-branch": ctx.target_branch,
+    "exclude-paths": JSON.stringify(ctx.exclude_paths),
     "context-dir": decision.shouldRun ? params.contextDir : "",
     "artifact-name": artifactName,
   };

@@ -54,7 +54,43 @@ function readStructuredOutput(outputPath) {
   }
 }
 
-async function createDraftPullRequest({
+function parseExcludePathsJson(raw) {
+  if (!raw?.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((item) => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function resolvePushStatus(env, mode) {
+  if (mode !== "draft-pr" || env.FINAL_REPORT !== "true") return "not-applicable";
+  if (env.PUSHED === "true") return "pushed";
+  if (env.PUSH_RESULT === "failure" || env.PUSH_RESULT === "cancelled") return "failed";
+  return "not-pushed";
+}
+
+function githubHeaders(token) {
+  return {
+    accept: "application/vnd.github+json",
+    authorization: `Bearer ${token}`,
+    "content-type": "application/json",
+    "user-agent": "melodic-ci-workflows-ad-hoc-agent",
+  };
+}
+
+async function findExistingOpenPr({ apiUrl, token, owner, repo, headBranch, fetchImpl = fetch }) {
+  const headQuery = encodeURIComponent(`${owner}:${headBranch}`);
+  const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls?state=open&head=${headQuery}&per_page=1`;
+  const response = await fetchImpl(url, { headers: githubHeaders(token) });
+  if (!response.ok) return null;
+  const pulls = await response.json();
+  if (!Array.isArray(pulls) || pulls.length === 0) return null;
+  return { number: String(pulls[0]?.number ?? ""), url: String(pulls[0]?.html_url ?? "") };
+}
+
+export async function ensureDraftPullRequest({
   apiUrl,
   token,
   repository,
@@ -62,20 +98,18 @@ async function createDraftPullRequest({
   body,
   headBranch,
   baseBranch,
+  fetchImpl = fetch,
 }) {
   const [owner = "", repo = ""] = repository.split("/");
   if (!owner || !repo || !token) {
     throw new Error("Draft PR publication requires repository and scoped token");
   }
+  const existing = await findExistingOpenPr({ apiUrl, token, owner, repo, headBranch, fetchImpl });
+  if (existing?.number) return existing;
   const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls`;
-  const response = await fetch(url, {
+  const response = await fetchImpl(url, {
     method: "POST",
-    headers: {
-      accept: "application/vnd.github+json",
-      authorization: `Bearer ${token}`,
-      "content-type": "application/json",
-      "user-agent": "melodic-ci-workflows-ad-hoc-agent",
-    },
+    headers: githubHeaders(token),
     body: JSON.stringify({ title, body, head: headBranch, base: baseBranch, draft: true }),
   });
   if (!response.ok) {
@@ -120,10 +154,28 @@ async function maybeOpenDraftPr({ env, capability, mode, evaluation, openDraftPr
   });
 }
 
-export async function runPublish({ env = process.env, openDraftPr = createDraftPullRequest } = {}) {
+function buildBaseOutputs(evaluation, reportDir) {
+  const taskResult =
+    evaluation.outcome === "failed"
+      ? "failure"
+      : evaluation.outcome === "skipped"
+        ? "skipped"
+        : "success";
+  return {
+    outcome: evaluation.outcome,
+    "task-result": taskResult,
+    "should-publish": String(evaluation.shouldPublishPr),
+    "publish-blocked-reason": evaluation.publishBlockedReason,
+    "harness-problems-count": String(evaluation.harnessProblems.length),
+    "report-dir": reportDir,
+  };
+}
+
+export async function runPublish({ env = process.env, openDraftPr = ensureDraftPullRequest } = {}) {
   const capability = (env.CAPABILITY ?? "simplify-code").trim();
   const mode = (env.MODE ?? "readonly").trim();
   const patchFile = findNonEmptyPatchFile(env.PATCH_PATH ?? "");
+  const patchText = patchFile ? readFileSync(patchFile, "utf8") : "";
   const reportDir = (
     env.REPORT_DIR ?? path.join(env.RUNNER_TEMP ?? tmpdir(), "ad-hoc-report")
   ).trim();
@@ -133,31 +185,23 @@ export async function runPublish({ env = process.env, openDraftPr = createDraftP
     mode,
     rawOutput: readStructuredOutput(env.STRUCTURED_OUTPUT_PATH ?? ""),
     hasNonEmptyPatch: patchFile !== "",
+    patchText,
+    excludePaths: parseExcludePathsJson(env.EXCLUDE_PATHS_JSON),
     agentOutcome: (env.AGENT_OUTCOME ?? "failure").trim(),
     openPrLimitReached: env.OPEN_PR_LIMIT_REACHED === "true",
+    pushStatus: resolvePushStatus(env, mode),
   });
 
   writeReportArtifacts({ reportDir, evaluation, patchFile, env });
-  const pr = await maybeOpenDraftPr({ env, capability, mode, evaluation, openDraftPr });
-
-  const taskResult =
-    evaluation.outcome === "failed"
-      ? "failure"
-      : evaluation.outcome === "skipped"
-        ? "skipped"
-        : "success";
-  const outputs = {
-    outcome: evaluation.outcome,
-    "task-result": taskResult,
-    "should-publish": String(evaluation.shouldPublishPr),
-    "publish-blocked-reason": evaluation.publishBlockedReason,
-    "harness-problems-count": String(evaluation.harnessProblems.length),
-    "report-dir": reportDir,
-    "pr-number": pr.number,
-    "pr-url": pr.url,
-  };
+  const baseOutputs = buildBaseOutputs(evaluation, reportDir);
   if (env.GITHUB_OUTPUT) {
-    writeGithubOutputs(outputs, env.GITHUB_OUTPUT);
+    writeGithubOutputs(baseOutputs, env.GITHUB_OUTPUT);
+  }
+
+  const pr = await maybeOpenDraftPr({ env, capability, mode, evaluation, openDraftPr });
+  const outputs = { ...baseOutputs, "pr-number": pr.number, "pr-url": pr.url };
+  if (env.GITHUB_OUTPUT) {
+    writeGithubOutputs({ "pr-number": pr.number, "pr-url": pr.url }, env.GITHUB_OUTPUT);
   }
   return { evaluation, outputs };
 }

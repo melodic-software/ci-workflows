@@ -1,3 +1,5 @@
+import { sanitizeInlineText } from "#shared/presentation/index.ts";
+
 import type { AdHocCapability, AdHocMode } from "./ad-hoc-context.ts";
 
 export interface AdHocFinding {
@@ -49,6 +51,17 @@ export interface RenderAdHocReportInput {
   readonly harnessProblems: readonly string[];
 }
 
+const CLOSING_KEYWORD_RE =
+  /\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#(\d+)\b/giu;
+
+function safeProse(text: string): string {
+  return sanitizeInlineText(text).replace(CLOSING_KEYWORD_RE, "$1 (ref $2)");
+}
+
+function safeCodeSpan(text: string): string {
+  return safeProse(text).replaceAll("`", "'");
+}
+
 function formatP95(value: number | undefined): string {
   return value === undefined ? "" : ` (p95 \`${value} ms\`)`;
 }
@@ -62,7 +75,7 @@ function formatBenchmarkSection(
     "",
     "## Benchmark Evidence",
     "",
-    `- Command: \`${benchmark.command}\``,
+    `- Command: \`${safeCodeSpan(benchmark.command)}\``,
     `- Samples: \`${benchmark.samples}\``,
     `- Baseline median: \`${benchmark.baseline_median_ms} ms\`${formatP95(benchmark.baseline_p95_ms)}`,
     `- Candidate median: \`${benchmark.candidate_median_ms} ms\`${formatP95(benchmark.candidate_p95_ms)}`,
@@ -78,15 +91,15 @@ function formatFindingsSection(findings: readonly AdHocFinding[]): string[] {
     "## Findings",
     "",
     ...findings.map((finding) => {
-      const loc = finding.path ? ` (\`${finding.path}\`)` : "";
-      return `- **[${finding.severity}]** ${finding.title}${loc}: ${finding.detail}`;
+      const loc = finding.path ? ` (\`${safeCodeSpan(finding.path)}\`)` : "";
+      return `- **[${finding.severity}]** ${safeProse(finding.title)}${loc}: ${safeProse(finding.detail)}`;
     }),
   ];
 }
 
 function formatFilesSection(files: readonly string[]): string[] {
   if (files.length === 0) return [];
-  return ["", "## Files Changed", "", ...files.map((file) => `- \`${file}\``)];
+  return ["", "## Files Changed", "", ...files.map((file) => `- \`${safeCodeSpan(file)}\``)];
 }
 
 function formatOutputSections(
@@ -95,11 +108,11 @@ function formatOutputSections(
 ): string[] {
   const verifyStatus = output.verification_passed ? "pass" : "fail";
   return [
-    `- **Verification:** \`${output.verification_command || "none"}\` (\`${verifyStatus}\`)`,
+    `- **Verification:** \`${safeCodeSpan(output.verification_command || "none")}\` (\`${verifyStatus}\`)`,
     "",
     "## Summary",
     "",
-    output.summary,
+    safeProse(output.summary),
     ...(output.benchmark ? formatBenchmarkSection(output.benchmark, gate) : []),
     ...formatFindingsSection(output.findings),
     ...formatFilesSection(output.files_changed),
@@ -113,7 +126,7 @@ export function renderAdHocReportMarkdown(params: RenderAdHocReportInput): strin
     `- **Outcome:** \`${params.outcome}\``,
     `- **Publish Draft PR:** \`${params.shouldPublishPr}\``,
     ...(params.publishBlockedReason
-      ? [`- **Publish Gate Note:** ${params.publishBlockedReason}`]
+      ? [`- **Publish Gate Note:** ${safeProse(params.publishBlockedReason)}`]
       : []),
     ...(params.output
       ? formatOutputSections(params.output, params.benchmarkGate)
@@ -123,7 +136,7 @@ export function renderAdHocReportMarkdown(params: RenderAdHocReportInput): strin
     "",
     ...(params.harnessProblems.length === 0
       ? ["None reported."]
-      : params.harnessProblems.map((problem) => `- ${problem}`)),
+      : params.harnessProblems.map((problem) => `- ${safeProse(problem)}`)),
     "",
   ];
   return lines.join("\n");

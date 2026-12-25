@@ -25,9 +25,11 @@ export {
   resolveMaxOpenPrs,
   sanitizeTaskInstructions,
 } from "./ad-hoc-context.ts";
+export { extractTouchedPathsFromPatch, findExcludedPatchPaths } from "./ad-hoc-patch.ts";
 export {
   type AdHocEvaluation,
   type AdHocFinding,
+  type AdHocPushStatus,
   type AdHocStructuredOutput,
   type BenchmarkGateEvaluation,
   type EvaluateAdHocResultInput,

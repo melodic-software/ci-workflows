@@ -284,6 +284,12 @@ export function getCapabilityMetadata(id: CapabilityId): CapabilityMetadata {
 }
 
 const READ_ONLY_EFFECTS: readonly AllowedEffect[] = Object.freeze(["read-only"]);
+const AD_HOC_DRAFT_EFFECTS: readonly AllowedEffect[] = Object.freeze([
+  "read-only",
+  "comment",
+  "branch-push",
+  "pull-request-write",
+]);
 
 const STAGE_AGENT_EFFECTS: Readonly<Record<string, readonly AllowedEffect[]>> = Object.freeze({
   "code-review": READ_ONLY_EFFECTS,
@@ -317,6 +323,8 @@ const STAGE_AGENT_EFFECTS: Readonly<Record<string, readonly AllowedEffect[]>> = 
   "code-tidying": CAPABILITY_METADATA["code-tidying"].allowedEffects,
   "tidy-code": CAPABILITY_METADATA["code-tidying"].allowedEffects,
   tidy: CAPABILITY_METADATA["code-tidying"].allowedEffects,
+  "ad-hoc": READ_ONLY_EFFECTS,
+  "ad-hoc-draft": AD_HOC_DRAFT_EFFECTS,
 });
 
 export function inferAgentEffectsForStage(stageOrCapability: string): readonly AllowedEffect[] {

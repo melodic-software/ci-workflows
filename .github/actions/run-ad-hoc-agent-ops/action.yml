@@ -1,8 +1,8 @@
-name: Ad-Hoc Agent Operations
+name: Run Ad Hoc Agent Ops
 description: >-
-  Prepare bounded context, evaluate structured outputs (including perf-hill-climb
-  benchmark gates and mandatory harnessProblems), and publish draft pull requests
-  for ad-hoc-agent.yml.
+  Prepare bounded context, evaluate structured outputs (including exclude_paths,
+  perf-hill-climb benchmark gates, and mandatory harnessProblems), and publish
+  draft pull requests for ad-hoc-agent.yml.
 
 inputs:
   operation:
@@ -38,6 +38,9 @@ outputs:
   target-branch:
     description: Target branch for `draft-pr` mode, or empty in `readonly` mode.
     value: ${{ steps.run.outputs.target-branch }}
+  exclude-paths:
+    description: JSON array of validated relative exclude_paths globs.
+    value: ${{ steps.run.outputs.exclude-paths }}
   context-dir:
     description: Local directory containing staged `.automation-context` files.
     value: ${{ steps.run.outputs.context-dir }}
@@ -63,10 +66,10 @@ outputs:
     description: Local directory containing canonical `result.json` and `report.md` artifacts.
     value: ${{ steps.run.outputs.report-dir }}
   pr-number:
-    description: Opened draft pull request number, or empty.
+    description: Opened or reused draft pull request number, or empty.
     value: ${{ steps.run.outputs.pr-number }}
   pr-url:
-    description: Opened draft pull request URL, or empty.
+    description: Opened or reused draft pull request URL, or empty.
     value: ${{ steps.run.outputs.pr-url }}
 
 runs:

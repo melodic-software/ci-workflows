@@ -1,4 +1,4 @@
-name: Ad-Hoc Agent
+name: Ad Hoc Agent
 
 on:
   workflow_call:
@@ -49,7 +49,7 @@ on:
         description: Evaluated outcome (`changes-proposed`, `clean`, `findings-reported`, `skipped`, or `failed`).
         value: ${{ jobs.publish-ad-hoc-result.outputs.outcome || 'skipped' }}
       pr-number:
-        description: Opened draft pull request number, or empty.
+        description: Opened or reused draft pull request number, or empty.
         value: ${{ jobs.publish-ad-hoc-result.outputs.pr-number }}
       branch:
         description: Published branch name in `draft-pr` mode, or empty.
@@ -62,12 +62,12 @@ on:
         value: ${{ jobs.publish-ad-hoc-result.outputs.harness-problems-count || '0' }}
       traceparent:
         description: Propagated W3C `traceparent`.
-        value: ${{ jobs.publish-ad-hoc-result.outputs.traceparent || jobs.prepare-ad-hoc.outputs.traceparent }}
+        value: ${{ jobs.publish-ad-hoc-result.outputs.traceparent || jobs.resolve-ad-hoc.outputs.traceparent }}
 
 permissions: {}
 
 concurrency:
-  group: ad-hoc-agent-${{ inputs.capability || 'custom' }}-${{ inputs.mode || 'readonly' }}
+  group: ad-hoc-agent-${{ inputs.capability }}-${{ inputs.mode == 'draft-pr' && inputs.base-branch || github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -80,10 +80,10 @@ jobs:
     uses: $/.github/workflows/verify-trigger.yml
     with:
       allow-schedule: true
-      options-json: ${{ inputs.options-json }}
+      options-json: ${{ format('{{"traceparent":{0}}}', toJSON(fromJSON(inputs.options-json || '{}').traceparent || '')) }}
 
-  prepare-ad-hoc:
-    name: Prepare Ad-Hoc Context
+  resolve-ad-hoc:
+    name: Resolve Ad Hoc Context
     needs: verify-trigger
     if: >-
       ${{ needs.verify-trigger.outputs.proceed == 'true'
@@ -94,13 +94,17 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      issues: read
+      pull-requests: read
     outputs:
       should-run: ${{ steps.prepare.outputs.should-run }}
+      can-publish: ${{ steps.prepare.outputs.can-publish || 'false' }}
       capability: ${{ steps.prepare.outputs.capability }}
       mode: ${{ steps.prepare.outputs.mode }}
       base-branch: ${{ steps.prepare.outputs.base-branch }}
       head-sha: ${{ steps.prepare.outputs.head-sha }}
       target-branch: ${{ steps.prepare.outputs.target-branch }}
+      exclude-paths: ${{ steps.prepare.outputs.exclude-paths || '[]' }}
       context-artifact: ${{ steps.prepare.outputs.artifact-name }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
@@ -112,14 +116,13 @@ jobs:
       config-path: ${{ steps.opts.outputs.config-path }}
       broker-url: ${{ steps.opts.outputs.broker-url }}
       broker-audience: ${{ steps.opts.outputs.broker-audience }}
-      can-publish: ${{ steps.prepare.outputs.can-publish || 'false' }}
       use-metered-api-keys: ${{ vars.METERED_API_KEYS_ENABLED == 'true' }}
       traceparent: ${{ steps.trace.outputs.traceparent }}
     steps:
-      - name: Check out repository
+      - name: Check out default branch for trusted policy
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.base-branch }}
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
       - name: Set up Node
@@ -157,7 +160,7 @@ jobs:
           write-summary: 'false'
           options-json: ${{ format('{{"entity-kind":"repo","entity-id":{0}}}', toJSON(github.run_id)) }}
 
-      - name: Record base commit SHA
+      - name: Record default branch commit SHA
         id: base-sha
         shell: bash
         run: echo "sha=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
@@ -176,7 +179,7 @@ jobs:
       - name: Prepare bounded ad-hoc context
         id: prepare
         if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
-        uses: $/.github/actions/ad-hoc-agent-ops
+        uses: $/.github/actions/run-ad-hoc-agent-ops
         env:
           EVENT_NAME: ${{ github.event_name }}
           CAPABILITY: ${{ inputs.capability }}
@@ -185,6 +188,7 @@ jobs:
           ISSUE_ARTIFACT_REF: ${{ inputs.issue-artifact-ref }}
           EXCLUDE_PATHS: ${{ inputs.exclude-paths }}
           BASE_BRANCH: ${{ steps.opts.outputs.base-branch }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           HEAD_SHA: ${{ steps.base-sha.outputs.sha }}
           BROKER_URL: ${{ steps.opts.outputs.broker-url }}
           BROKER_AUDIENCE: ${{ steps.opts.outputs.broker-audience }}
@@ -214,16 +218,16 @@ jobs:
 
   run-ad-hoc-agent:
     name: Run Ad-Hoc Agent
-    needs: prepare-ad-hoc
-    if: ${{ needs.prepare-ad-hoc.outputs.should-run == 'true' }}
+    needs: resolve-ad-hoc
+    if: ${{ needs.resolve-ad-hoc.outputs.should-run == 'true' }}
     permissions:
       contents: read
     uses: $/.github/workflows/_partitioned-agent-stage.yml
     with:
-      stage: ad-hoc
-      role: ${{ needs.prepare-ad-hoc.outputs.role }}
-      stage-flags: primary=true;metered=${{ needs.prepare-ad-hoc.outputs.use-metered-api-keys }};partitions=1;provider=${{ needs.prepare-ad-hoc.outputs.provider }}
-      options-json: ${{ format('{{"ctx":{0},"trusted-prompts-only":true,"block-outside-reads":true,"prompt-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.md","json-schema-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.schema.json","export-patch":{1},"permission-mode":{2},"tools":{3},"allowed-tools":{3},"disallowed-tools":"WebFetch\nWebSearch","checkout-ref":{4}}}', toJSON(needs.prepare-ad-hoc.outputs), needs.prepare-ad-hoc.outputs.mode == 'draft-pr' && 'true' || 'false', toJSON(needs.prepare-ad-hoc.outputs.mode == 'draft-pr' && 'acceptEdits' || 'dontAsk'), toJSON(needs.prepare-ad-hoc.outputs.mode == 'draft-pr' && 'Read\nGrep\nGlob\nEdit\nWrite\nBash' || 'Read\nGrep\nGlob'), toJSON(needs.prepare-ad-hoc.outputs.head-sha || github.sha)) }}
+      stage: ${{ needs.resolve-ad-hoc.outputs.mode == 'draft-pr' && 'ad-hoc-draft' || 'ad-hoc' }}
+      role: ${{ needs.resolve-ad-hoc.outputs.role }}
+      stage-flags: primary=true;metered=${{ needs.resolve-ad-hoc.outputs.use-metered-api-keys }};partitions=1;provider=${{ needs.resolve-ad-hoc.outputs.provider }}
+      options-json: ${{ format('{{"ctx":{0},"trusted-prompts-only":true,"block-outside-reads":true,"prompt-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.md","json-schema-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.schema.json","export-patch":{1},"permission-mode":{2},"tools":{3},"allowed-tools":{3},"disallowed-tools":"WebFetch\nWebSearch","checkout-ref":{4}}}', toJSON(needs.resolve-ad-hoc.outputs), needs.resolve-ad-hoc.outputs.mode == 'draft-pr' && 'true' || 'false', toJSON(needs.resolve-ad-hoc.outputs.mode == 'draft-pr' && 'acceptEdits' || 'dontAsk'), toJSON(needs.resolve-ad-hoc.outputs.mode == 'draft-pr' && 'Read\nGrep\nGlob\nEdit\nWrite\nBash' || 'Read\nGrep\nGlob'), toJSON(needs.resolve-ad-hoc.outputs.head-sha || github.sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -232,10 +236,10 @@ jobs:
 
   push-ad-hoc-draft:
     name: Push Ad-Hoc Verified Branch
-    needs: [prepare-ad-hoc, run-ad-hoc-agent]
+    needs: [resolve-ad-hoc, run-ad-hoc-agent]
     if: >-
       ${{ !cancelled()
-      && needs.prepare-ad-hoc.outputs.can-publish == 'true'
+      && needs.resolve-ad-hoc.outputs.can-publish == 'true'
       && needs.run-ad-hoc-agent.outputs.patch-artifact != '' }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
@@ -251,7 +255,7 @@ jobs:
       - name: Check out target revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.prepare-ad-hoc.outputs.head-sha || github.sha }}
+          ref: ${{ needs.resolve-ad-hoc.outputs.head-sha || github.sha }}
           persist-credentials: false
 
       - name: Download structured output artifact
@@ -270,11 +274,12 @@ jobs:
 
       - name: Evaluate policy and benchmark publish gate
         id: evaluate
-        uses: $/.github/actions/ad-hoc-agent-ops
+        uses: $/.github/actions/run-ad-hoc-agent-ops
         env:
-          CAPABILITY: ${{ needs.prepare-ad-hoc.outputs.capability }}
-          MODE: ${{ needs.prepare-ad-hoc.outputs.mode }}
+          CAPABILITY: ${{ needs.resolve-ad-hoc.outputs.capability }}
+          MODE: ${{ needs.resolve-ad-hoc.outputs.mode }}
           AGENT_OUTCOME: ${{ needs.run-ad-hoc-agent.outputs.outcome }}
+          EXCLUDE_PATHS_JSON: ${{ needs.resolve-ad-hoc.outputs.exclude-paths }}
           STRUCTURED_OUTPUT_PATH: ${{ runner.temp }}/ad-hoc-structured
           PATCH_PATH: ${{ runner.temp }}/ad-hoc-patch
           REPORT_DIR: ${{ runner.temp }}/ad-hoc-gate-report
@@ -287,8 +292,8 @@ jobs:
         if: ${{ steps.evaluate.outputs.should-publish == 'true' }}
         uses: $/.github/actions/request-lane-token
         with:
-          broker-url: ${{ needs.prepare-ad-hoc.outputs.broker-url }}
-          broker-audience: ${{ needs.prepare-ad-hoc.outputs.broker-audience }}
+          broker-url: ${{ needs.resolve-ad-hoc.outputs.broker-url }}
+          broker-audience: ${{ needs.resolve-ad-hoc.outputs.broker-audience }}
           lane: ad-hoc-agent
           activity: publish-branch
           allow-kill-switch-skip: 'true'
@@ -298,10 +303,10 @@ jobs:
         if: ${{ steps.mint.outputs.token != '' }}
         uses: $/.github/actions/publish-verified-commit
         with:
-          branch: ${{ needs.prepare-ad-hoc.outputs.target-branch }}
-          commit-headline: "${{ format('chore(ad-hoc): {0}', needs.prepare-ad-hoc.outputs.capability) }}"
+          branch: ${{ needs.resolve-ad-hoc.outputs.target-branch }}
+          commit-headline: "${{ format('chore(ad-hoc): {0}', needs.resolve-ad-hoc.outputs.capability) }}"
           token: ${{ steps.mint.outputs.token }}
-          options-json: ${{ format('{{"base-sha":{0},"create-branch":true,"reset-to-base":true,"patch-file":{1},"enforce-restricted-paths":"true"}}', toJSON(needs.prepare-ad-hoc.outputs.head-sha), toJSON(format('{0}/ad-hoc-patch/{1}', runner.temp, needs.run-ad-hoc-agent.outputs.patch-artifact))) }}
+          options-json: ${{ format('{{"base-sha":{0},"create-branch":true,"reset-to-base":true,"patch-file":{1},"enforce-restricted-paths":"true"}}', toJSON(needs.resolve-ad-hoc.outputs.head-sha), toJSON(format('{0}/ad-hoc-patch/{1}', runner.temp, needs.run-ad-hoc-agent.outputs.patch-artifact))) }}
 
       - name: Stop when the patch was rejected
         if: ${{ steps.push.outputs.rejected-reason != '' }}
@@ -321,8 +326,8 @@ jobs:
 
   publish-ad-hoc-result:
     name: Publish Ad-Hoc Result
-    needs: [prepare-ad-hoc, run-ad-hoc-agent, push-ad-hoc-draft]
-    if: ${{ always() && !cancelled() && needs.prepare-ad-hoc.outputs.should-run == 'true' }}
+    needs: [resolve-ad-hoc, run-ad-hoc-agent, push-ad-hoc-draft]
+    if: ${{ always() && !cancelled() && needs.resolve-ad-hoc.outputs.should-run == 'true' }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
@@ -335,12 +340,12 @@ jobs:
       branch: ${{ needs.push-ad-hoc-draft.outputs.pushed == 'true' && needs.push-ad-hoc-draft.outputs.branch || '' }}
       report-artifact: ${{ format('automation-ad-hoc-report-{0}-{1}', github.run_id, github.run_attempt) }}
       harness-problems-count: ${{ steps.publish.outputs.harness-problems-count || '0' }}
-      traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.prepare-ad-hoc.outputs.traceparent }}
+      traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.resolve-ad-hoc.outputs.traceparent }}
     steps:
       - name: Check out target revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.prepare-ad-hoc.outputs.head-sha || github.sha }}
+          ref: ${{ needs.resolve-ad-hoc.outputs.head-sha || github.sha }}
           persist-credentials: false
 
       - name: Download structured output artifact
@@ -362,26 +367,29 @@ jobs:
       - name: Mint OIDC draft pull-request token
         id: mint
         if: >-
-          ${{ needs.prepare-ad-hoc.outputs.can-publish == 'true'
+          ${{ needs.resolve-ad-hoc.outputs.can-publish == 'true'
           && needs.push-ad-hoc-draft.outputs.pushed == 'true' }}
         uses: $/.github/actions/request-lane-token
         with:
-          broker-url: ${{ needs.prepare-ad-hoc.outputs.broker-url }}
-          broker-audience: ${{ needs.prepare-ad-hoc.outputs.broker-audience }}
+          broker-url: ${{ needs.resolve-ad-hoc.outputs.broker-url }}
+          broker-audience: ${{ needs.resolve-ad-hoc.outputs.broker-audience }}
           lane: ad-hoc-agent
           activity: open-pr
           allow-kill-switch-skip: 'true'
 
       - name: Render report and open draft PR when verified
         id: publish
-        uses: $/.github/actions/ad-hoc-agent-ops
+        uses: $/.github/actions/run-ad-hoc-agent-ops
         env:
-          CAPABILITY: ${{ needs.prepare-ad-hoc.outputs.capability }}
-          MODE: ${{ needs.prepare-ad-hoc.outputs.mode }}
+          CAPABILITY: ${{ needs.resolve-ad-hoc.outputs.capability }}
+          MODE: ${{ needs.resolve-ad-hoc.outputs.mode }}
           AGENT_OUTCOME: ${{ needs.run-ad-hoc-agent.outputs.outcome }}
+          EXCLUDE_PATHS_JSON: ${{ needs.resolve-ad-hoc.outputs.exclude-paths }}
           PUSHED: ${{ needs.push-ad-hoc-draft.outputs.pushed || 'false' }}
-          TARGET_BRANCH: ${{ needs.push-ad-hoc-draft.outputs.branch || needs.prepare-ad-hoc.outputs.target-branch }}
-          BASE_BRANCH: ${{ needs.prepare-ad-hoc.outputs.base-branch }}
+          PUSH_RESULT: ${{ needs.push-ad-hoc-draft.result }}
+          FINAL_REPORT: 'true'
+          TARGET_BRANCH: ${{ needs.push-ad-hoc-draft.outputs.branch || needs.resolve-ad-hoc.outputs.target-branch }}
+          BASE_BRANCH: ${{ needs.resolve-ad-hoc.outputs.base-branch }}
           STRUCTURED_OUTPUT_PATH: ${{ runner.temp }}/ad-hoc-structured
           PATCH_PATH: ${{ runner.temp }}/ad-hoc-patch
           REPORT_DIR: ${{ runner.temp }}/ad-hoc-report
@@ -409,7 +417,7 @@ jobs:
           task-result: ${{ steps.publish.outputs.task-result || 'failure' }}
           entity-kind: ${{ steps.publish.outputs.pr-number != '' && 'pr' || 'repo' }}
           entity-id: ${{ steps.publish.outputs.pr-number || github.run_id }}
-          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"ad-hoc-agent","task-name":"ad-hoc","stage":"ad-hoc","capability":{0},"parent-traceparent":{1},"artifact-name":{2},"file-stem":{3},"retention-days":"7","push-result":{4}}}', toJSON(needs.prepare-ad-hoc.outputs.capability), toJSON(needs.prepare-ad-hoc.outputs.traceparent), toJSON(format('automation-otel-ad-hoc-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('ad-hoc-{0}-{1}', github.run_id, github.run_attempt)), toJSON(needs.push-ad-hoc-draft.result)) }}
+          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"ad-hoc-agent","task-name":"ad-hoc","stage":"ad-hoc","capability":{0},"parent-traceparent":{1},"artifact-name":{2},"file-stem":{3},"retention-days":"7","push-result":{4}}}', toJSON(needs.resolve-ad-hoc.outputs.capability), toJSON(needs.resolve-ad-hoc.outputs.traceparent), toJSON(format('automation-otel-ad-hoc-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('ad-hoc-{0}-{1}', github.run_id, github.run_attempt)), toJSON(needs.push-ad-hoc-draft.result)) }}
 
       - name: Revoke draft pull-request lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

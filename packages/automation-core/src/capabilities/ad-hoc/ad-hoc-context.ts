@@ -1,4 +1,4 @@
-import { stripBiDiControlChars } from "#shared/presentation/index.ts";
+import { escapeHtmlAngles, stripBiDiControlChars } from "#shared/presentation/index.ts";
 
 export const AD_HOC_CAPABILITIES = Object.freeze([
   "simplify-code",
@@ -28,8 +28,15 @@ const MODE_SET = new Set<string>(AD_HOC_MODES);
 const EVENT_SET = new Set<string>(AD_HOC_ALLOWED_EVENTS);
 const ISSUE_ARTIFACT_REF_RE =
   /^(?:([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+))?#([1-9]\d{0,9})(?:\/([1-9]\d{0,9})|:([A-Za-z0-9._-]{1,128}))?$/u;
-const SAFE_BRANCH_TOKEN_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/u;
+const SAFE_BRANCH_TOKEN_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/u;
 const SAFE_RUN_ID_RE = /^[1-9]\d{0,19}$/u;
+
+function isValidBaseBranch(branch: string): boolean {
+  if (!SAFE_BRANCH_TOKEN_RE.test(branch)) return false;
+  if (branch.includes("..") || branch.includes("//")) return false;
+  if (branch.endsWith("/") || branch.endsWith(".") || branch.endsWith(".lock")) return false;
+  return !branch.split("/").some((segment) => segment === "" || segment.startsWith("."));
+}
 
 export interface ParsedIssueArtifactRef {
   readonly owner: string;
@@ -236,10 +243,7 @@ export function formatUntrustedIssueArtifactDocument(
     0,
     MAX_ARTIFACT_BYTES,
   );
-  const escaped = sanitized.replaceAll(
-    "</untrusted-issue-artifact>",
-    "<\\/untrusted-issue-artifact>",
-  );
+  const escaped = escapeHtmlAngles(sanitized);
   return [
     "# Untrusted Issue Artifact Data",
     "",
@@ -295,7 +299,7 @@ function collectPrepareValidationErrors(params: {
   if (!isAdHocMode(params.mode)) {
     errors.push(`Unsupported mode "${params.mode}" (expected one of: ${AD_HOC_MODES.join(", ")})`);
   }
-  if (!SAFE_BRANCH_TOKEN_RE.test(params.baseBranch.replaceAll("/", "-"))) {
+  if (!isValidBaseBranch(params.baseBranch)) {
     errors.push(`Invalid base-branch "${params.baseBranch}"`);
   }
   if (params.excludeError) errors.push(params.excludeError);

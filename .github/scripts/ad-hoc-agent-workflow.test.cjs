@@ -10,22 +10,31 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 const REPO_ROOT = path.join(__dirname, "..", "..");
 const WORKFLOW_PATH = path.join(REPO_ROOT, ".github", "workflows", "ad-hoc-agent.yml");
 
-test("ad-hoc-agent.yml enforces verify-trigger, workflow_dispatch|schedule gate, trusted-prompts-only, and zero shell input interpolation", () => {
+test("ad-hoc-agent.yml enforces verify-trigger without raw options-json, default-branch policy checkout, and mode-scoped effects", () => {
   const raw = fs.readFileSync(WORKFLOW_PATH, "utf8");
   const wf = parseWorkflow(raw);
 
+  assert.equal(wf.name, "Ad Hoc Agent");
   assert.deepEqual(wf.permissions, {});
   assert.equal(wf.jobs["verify-trigger"].uses, "$/.github/workflows/verify-trigger.yml");
   assert.equal(wf.jobs["verify-trigger"].with["allow-schedule"], true);
+  assert.notEqual(
+    String(wf.jobs["verify-trigger"].with["options-json"] ?? "").trim(),
+    "$" + "{{ inputs.options-json }}",
+    "verify-trigger must never receive raw caller options-json",
+  );
+  assert.match(String(wf.jobs["verify-trigger"].with["options-json"] ?? ""), /"traceparent"/u);
 
-  const prepare = wf.jobs["prepare-ad-hoc"];
-  assert.match(prepare.if, /github\.event_name == 'workflow_dispatch'/u);
-  assert.match(prepare.if, /github\.event_name == 'schedule'/u);
-  assert.equal(prepare["runs-on"], "$" + "{{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}");
+  const plan = wf.jobs["resolve-ad-hoc"];
+  assert.match(plan.if, /github\.event_name == 'workflow_dispatch'/u);
+  assert.match(plan.if, /github\.event_name == 'schedule'/u);
+  assert.equal(plan["runs-on"], "$" + "{{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}");
+  const checkoutStep = plan.steps.find((s) => String(s.uses ?? "").startsWith("actions/checkout@"));
+  assert.equal(checkoutStep.with.ref, "$" + "{{ github.event.repository.default_branch }}");
 
   const runJob = wf.jobs["run-ad-hoc-agent"];
   assert.equal(runJob.uses, "$/.github/workflows/_partitioned-agent-stage.yml");
-  assert.equal(runJob.with.stage, "ad-hoc");
+  assert.match(String(runJob.with.stage), /'ad-hoc-draft' \|\| 'ad-hoc'/u);
   assert.match(runJob.with["options-json"], /"trusted-prompts-only":true/u);
   assert.match(runJob.with["options-json"], /"block-outside-reads":true/u);
   assert.match(
@@ -55,16 +64,29 @@ test("ad-hoc-agent.yml enforces verify-trigger, workflow_dispatch|schedule gate,
   }
 });
 
-test("ad-hoc-agent.yml gates branch push and PR open on can-publish and uploads canonical 14-day report artifact", () => {
+test("ad-hoc-agent.yml gates branch push and PR open on can-publish, enforces exclude_paths, and uploads 14-day report artifact", () => {
   const wf = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
   const pushJob = wf.jobs["push-ad-hoc-draft"];
-  assert.match(pushJob.if, /needs\.prepare-ad-hoc\.outputs\.can-publish == 'true'/u);
+  assert.match(pushJob.if, /needs\.resolve-ad-hoc\.outputs\.can-publish == 'true'/u);
+  const pushEval = pushJob.steps.find((s) => s.id === "evaluate");
+  assert.equal(pushEval.uses, "$/.github/actions/run-ad-hoc-agent-ops");
+  assert.equal(
+    pushEval.env.EXCLUDE_PATHS_JSON,
+    "$" + "{{ needs.resolve-ad-hoc.outputs.exclude-paths }}",
+  );
 
   const publishJob = wf.jobs["publish-ad-hoc-result"];
   const mintPrStep = publishJob.steps.find((s) => s.id === "mint");
-  assert.match(mintPrStep.if, /needs\.prepare-ad-hoc\.outputs\.can-publish == 'true'/u);
+  assert.match(mintPrStep.if, /needs\.resolve-ad-hoc\.outputs\.can-publish == 'true'/u);
   assert.match(mintPrStep.if, /needs\.push-ad-hoc-draft\.outputs\.pushed == 'true'/u);
   assert.equal(mintPrStep.with.activity, "open-pr");
+
+  const publishStep = publishJob.steps.find((s) => s.id === "publish");
+  assert.equal(
+    publishStep.env.EXCLUDE_PATHS_JSON,
+    "$" + "{{ needs.resolve-ad-hoc.outputs.exclude-paths }}",
+  );
+  assert.equal(publishStep.env.FINAL_REPORT, "true");
 
   const uploadStep = publishJob.steps.find(
     (s) => s.name === "Upload canonical ad-hoc report and evidence artifact",

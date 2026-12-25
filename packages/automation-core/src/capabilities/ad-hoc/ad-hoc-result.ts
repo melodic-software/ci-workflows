@@ -1,6 +1,7 @@
 import { stripBiDiControlChars } from "#shared/presentation/index.ts";
 
 import type { AdHocCapability, AdHocMode } from "./ad-hoc-context.ts";
+import { findExcludedPatchPaths } from "./ad-hoc-patch.ts";
 import {
   type AdHocFinding,
   type AdHocStructuredOutput,
@@ -20,13 +21,18 @@ const MAX_PROBLEM_CHARS = 300;
 const VALID_STATUSES = new Set(["changes-proposed", "clean", "findings-reported", "skipped"]);
 const VALID_SEVERITIES = new Set(["high", "medium", "low", "info"]);
 
+export type AdHocPushStatus = "not-applicable" | "pushed" | "not-pushed" | "failed" | "skipped";
+
 export interface EvaluateAdHocResultInput {
   readonly capability: AdHocCapability;
   readonly mode: AdHocMode;
   readonly rawOutput: unknown;
   readonly hasNonEmptyPatch: boolean;
+  readonly patchText?: string | undefined;
+  readonly excludePaths?: readonly string[] | undefined;
   readonly agentOutcome: string;
   readonly openPrLimitReached?: boolean | undefined;
+  readonly pushStatus?: AdHocPushStatus | undefined;
 }
 
 export interface AdHocEvaluation {
@@ -226,29 +232,15 @@ function parseStructuredOutput(
   };
 }
 
-function resolveOutcomeAndPublish(
+function resolveDraftPublishOutcome(
   input: EvaluateAdHocResultInput,
-  output: AdHocStructuredOutput | null,
+  output: AdHocStructuredOutput,
   benchmarkGate: BenchmarkGateEvaluation,
 ): {
   readonly outcome: AdHocEvaluation["outcome"];
   readonly shouldPublishPr: boolean;
   readonly publishBlockedReason: string;
 } {
-  if (input.agentOutcome !== "success" || !output) {
-    const reason =
-      input.agentOutcome === "success"
-        ? "invalid or missing structured output"
-        : `agent stage outcome was ${input.agentOutcome || "unknown"}`;
-    return { outcome: "failed", shouldPublishPr: false, publishBlockedReason: reason };
-  }
-  if (input.mode === "readonly") {
-    const outcome = output.status === "changes-proposed" ? "findings-reported" : output.status;
-    return { outcome, shouldPublishPr: false, publishBlockedReason: "" };
-  }
-  if (output.status !== "changes-proposed") {
-    return { outcome: output.status, shouldPublishPr: false, publishBlockedReason: "" };
-  }
   if (input.openPrLimitReached) {
     return {
       outcome: "skipped",
@@ -273,7 +265,56 @@ function resolveOutcomeAndPublish(
   if (!benchmarkGate.passed) {
     return { outcome: "clean", shouldPublishPr: false, publishBlockedReason: benchmarkGate.reason };
   }
+  const excludedHits = findExcludedPatchPaths(input.patchText ?? "", input.excludePaths ?? []);
+  if (excludedHits.length > 0) {
+    return {
+      outcome: "failed",
+      shouldPublishPr: false,
+      publishBlockedReason: `exported patch modifies excluded path(s): ${excludedHits.join(", ")}`,
+    };
+  }
+  if (input.pushStatus === "failed") {
+    return {
+      outcome: "failed",
+      shouldPublishPr: false,
+      publishBlockedReason: "branch push job failed or patch was rejected",
+    };
+  }
+  if (input.pushStatus === "not-pushed" || input.pushStatus === "skipped") {
+    return {
+      outcome: "skipped",
+      shouldPublishPr: false,
+      publishBlockedReason:
+        "verified branch was not pushed (broker disabled or kill switch active)",
+    };
+  }
   return { outcome: "changes-proposed", shouldPublishPr: true, publishBlockedReason: "" };
+}
+
+function resolveOutcomeAndPublish(
+  input: EvaluateAdHocResultInput,
+  output: AdHocStructuredOutput | null,
+  benchmarkGate: BenchmarkGateEvaluation,
+): {
+  readonly outcome: AdHocEvaluation["outcome"];
+  readonly shouldPublishPr: boolean;
+  readonly publishBlockedReason: string;
+} {
+  if (input.agentOutcome !== "success" || !output) {
+    const reason =
+      input.agentOutcome === "success"
+        ? "invalid or missing structured output"
+        : `agent stage outcome was ${input.agentOutcome || "unknown"}`;
+    return { outcome: "failed", shouldPublishPr: false, publishBlockedReason: reason };
+  }
+  if (input.mode === "readonly") {
+    const outcome = output.status === "changes-proposed" ? "findings-reported" : output.status;
+    return { outcome, shouldPublishPr: false, publishBlockedReason: "" };
+  }
+  if (output.status !== "changes-proposed") {
+    return { outcome: output.status, shouldPublishPr: false, publishBlockedReason: "" };
+  }
+  return resolveDraftPublishOutcome(input, output, benchmarkGate);
 }
 
 export function evaluateAdHocResult(input: EvaluateAdHocResultInput): AdHocEvaluation {

@@ -16,7 +16,7 @@ async function main() {
     await runPublish();
     return;
   }
-  throw new Error(`Unsupported ad-hoc-agent-ops operation: ${operation}`);
+  throw new Error(`Unsupported run-ad-hoc-agent-ops operation: ${operation}`);
 }
 
 main().catch((error) => {
