@@ -100,6 +100,9 @@ export async function createVerifiedCommit(opts) {
     stageSubdir: opts.stageSubdir,
     enforceRestrictedPaths: opts.enforceRestrictedPaths !== false,
     standardsDir: opts.standardsDir,
+    runPrePushGate: Boolean(opts.runPrePushGate),
+    prePushCommand: opts.prePushCommand || "",
+    prePushTimeoutMs: opts.prePushTimeoutMs,
   });
   if (!staged.ready) {
     return {
@@ -251,6 +254,21 @@ const PUBLISH_COMMIT_OPTION_SPECS = [
     envVar: "ENFORCE_RESTRICTED_PATHS",
     defaultValue: "true",
   },
+  {
+    key: "run-pre-push-gate",
+    envVar: "RUN_PRE_PUSH_GATE",
+    defaultValue: "false",
+  },
+  {
+    key: "pre-push-command",
+    envVar: "PRE_PUSH_COMMAND",
+    defaultValue: "",
+  },
+  {
+    key: "pre-push-timeout-ms",
+    envVar: "PRE_PUSH_TIMEOUT_MS",
+    defaultValue: "",
+  },
 ];
 
 export function resolvePublishCommitEnv(rawEnv = process.env) {
@@ -283,6 +301,12 @@ async function main() {
     stageSubdir: (env.STAGE_SUBDIR || "").trim(),
     enforceRestrictedPaths: env.ENFORCE_RESTRICTED_PATHS !== "false",
     standardsDir: (env.STANDARDS_DIR || "").trim(),
+    runPrePushGate: env.RUN_PRE_PUSH_GATE === "true",
+    prePushCommand: (env.PRE_PUSH_COMMAND || "").trim(),
+    prePushTimeoutMs:
+      env.PRE_PUSH_TIMEOUT_MS && /^\d+$/u.test(env.PRE_PUSH_TIMEOUT_MS.trim())
+        ? Number.parseInt(env.PRE_PUSH_TIMEOUT_MS.trim(), 10)
+        : undefined,
   });
   writeGithubOutputs({
     pushed: String(result.pushed),

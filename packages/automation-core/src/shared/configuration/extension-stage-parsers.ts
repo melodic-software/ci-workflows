@@ -77,7 +77,9 @@ function parsePartitionRules(
       });
       continue;
     }
-    const paths = readOptionalStringArray(item, "paths", itemPath, rejections, { minItems: 1 });
+    const paths = readOptionalStringArray(item, "paths", itemPath, rejections, {
+      minItems: 1,
+    });
     if (paths === undefined) continue;
     const name = readOptionalString(item, "name", itemPath, rejections);
     const excludePaths = readOptionalStringArray(item, "excludePaths", itemPath, rejections);
@@ -137,8 +139,10 @@ export function parseMutationTestingConfig(
       max: 100,
     }) ?? base.maxMutantsPerPartition;
   const timeoutMs =
-    readOptionalInteger(raw, "timeoutMs", pathPrefix, rejections, { min: 1000, max: 1800000 }) ??
-    base.timeoutMs;
+    readOptionalInteger(raw, "timeoutMs", pathPrefix, rejections, {
+      min: 1000,
+      max: 1800000,
+    }) ?? base.timeoutMs;
 
   return {
     ...(setupCommand === undefined ? {} : { setupCommand }),
@@ -159,14 +163,20 @@ export function parseArchitectureStageConfig(
   base: ArchitectureScanningConfig = {},
 ): ArchitectureScanningConfig {
   const maxOpenIssues =
-    readOptionalInteger(raw, "maxOpenIssues", pathPrefix, rejections, { min: 1, max: 100 }) ??
-    base.maxOpenIssues;
+    readOptionalInteger(raw, "maxOpenIssues", pathPrefix, rejections, {
+      min: 1,
+      max: 100,
+    }) ?? base.maxOpenIssues;
   const maxProposalsPerRun =
-    readOptionalInteger(raw, "maxProposalsPerRun", pathPrefix, rejections, { min: 1, max: 50 }) ??
-    base.maxProposalsPerRun;
+    readOptionalInteger(raw, "maxProposalsPerRun", pathPrefix, rejections, {
+      min: 1,
+      max: 50,
+    }) ?? base.maxProposalsPerRun;
   const cadenceDays =
-    readOptionalInteger(raw, "cadenceDays", pathPrefix, rejections, { min: 1, max: 365 }) ??
-    base.cadenceDays;
+    readOptionalInteger(raw, "cadenceDays", pathPrefix, rejections, {
+      min: 1,
+      max: 365,
+    }) ?? base.cadenceDays;
   const labels = readOptionalStringArray(raw, "labels", pathPrefix, rejections) ?? base.labels;
   const telemetrySummaryEnabled =
     readOptionalBoolean(raw, "telemetrySummaryEnabled", pathPrefix, rejections) ??
@@ -224,8 +234,10 @@ export function parseStageIncrementalConfig(
   rejectUnknownKeys(raw, INCREMENTAL_KNOWN_KEYS, incPath, rejections, "incremental option");
   const fallback = base ?? DEFAULT_STAGE_INCREMENTAL_CONFIG;
   const convergeAfterRound =
-    readOptionalInteger(raw, "convergeAfterRound", incPath, rejections, { min: 1, max: 20 }) ??
-    fallback.convergeAfterRound;
+    readOptionalInteger(raw, "convergeAfterRound", incPath, rejections, {
+      min: 1,
+      max: 20,
+    }) ?? fallback.convergeAfterRound;
   return Object.freeze({
     enabled: readOptionalBoolean(raw, "enabled", incPath, rejections) ?? fallback.enabled,
     partitionCache:
@@ -256,6 +268,7 @@ const STAGE_POLICY_FIELDS = [
   "skipPaths",
   "incremental",
   "semanticClassifier",
+  "activeAuthorCooldownMinutes",
   "setupCommand",
   "coveringTestCommand",
   "mutateGlobs",

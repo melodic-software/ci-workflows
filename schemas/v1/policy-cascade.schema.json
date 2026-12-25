@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Policy Cascade Configuration",
+  "description": "Hierarchical trusted base-branch review policy cascade settings for automation.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "enabled": { "type": "boolean", "default": true },
+    "orgDefaultsPath": {
+      "type": "string",
+      "pattern": "\\S",
+      "default": "standards/review/policy-defaults.md"
+    },
+    "repoPolicyPath": {
+      "type": "string",
+      "pattern": "\\S",
+      "default": "docs/review/policy.md"
+    },
+    "fallbackThreatModelPath": {
+      "type": "string",
+      "pattern": "\\S",
+      "default": "docs/review/owner-threat-model.md"
+    },
+    "nestedFilename": { "type": "string", "pattern": "\\S", "default": "REVIEW-POLICY.md" },
+    "failClosedOnSelfEdit": { "type": "boolean", "default": true },
+    "breakGlassLabels": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "\\S" }
+    }
+  }
+}

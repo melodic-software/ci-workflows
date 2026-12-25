@@ -688,3 +688,69 @@ test("collectUnblockContext queries id, isInMergeQueue, and autoMergeRequest.mer
   assert.equal(disabledPayload.isInMergeQueue, false);
   assert.equal(disabledPayload.autoMergeRequest, null);
 });
+
+test("collectUnblockContext extracts head commit timestamp/author and forwards active-author-cooldown-minutes", async () => {
+  assert.match(PR_UNBLOCK_CONTEXT_QUERY, /\bcommittedDate\b/u);
+  assert.match(PR_UNBLOCK_CONTEXT_QUERY, /\bauthoredDate\b/u);
+
+  const payload = await runCollect({
+    pullRequest: {
+      headRefOid: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      commits: {
+        nodes: [
+          {
+            commit: {
+              oid: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              committedDate: "2026-12-25T18:20:00Z",
+              authoredDate: "2026-12-25T18:19:00Z",
+              messageHeadline: "feat: wip local commit",
+              author: { name: "Developer", user: { login: "octocat" } },
+            },
+          },
+        ],
+      },
+    },
+    env: {
+      PR_NUMBER: "91",
+      OPTIONS_JSON: JSON.stringify({
+        "unblock-enabled": "true",
+        "active-author-cooldown-minutes": "15",
+      }),
+    },
+  });
+  assert.equal(payload.headCommitTimestamp, "2026-12-25T18:20:00Z");
+  assert.equal(payload.headCommitAuthorLogin, "octocat");
+  assert.equal(payload.headCommitAuthorIsBot, false);
+  assert.equal(payload.activeAuthorCooldownMinutes, 15);
+
+  const botPayload = await runCollect({
+    pullRequest: {
+      headRefOid: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      commits: {
+        nodes: [
+          {
+            commit: {
+              oid: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              committedDate: "2026-12-25T18:29:00Z",
+              authoredDate: "2026-12-25T18:29:00Z",
+              messageHeadline: "fix(unblock): remediate PR #92 failures",
+              author: {
+                name: "melodic-automation-lanes[bot]",
+                user: { login: "melodic-automation-lanes[bot]" },
+              },
+            },
+          },
+        ],
+      },
+    },
+    env: {
+      PR_NUMBER: "92",
+      OPTIONS_JSON: JSON.stringify({
+        "unblock-enabled": "true",
+        "active-author-cooldown-minutes": "0",
+      }),
+    },
+  });
+  assert.equal(botPayload.headCommitAuthorIsBot, true);
+  assert.equal(botPayload.activeAuthorCooldownMinutes, 0);
+});

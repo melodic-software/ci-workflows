@@ -1,4 +1,4 @@
-import { DEPENDABOT_USER_LOGIN } from "#shared/code-hosting/index.ts";
+import { DEPENDABOT_USER_LOGIN, normalizeBotBaseLogin } from "#shared/code-hosting/index.ts";
 import type { PrSnapshotIR } from "#shared/kernel/index.ts";
 import { hasHumanHoldLabel } from "#shared/work-tracking/index.ts";
 
@@ -6,10 +6,40 @@ export type UnblockTargetMode = "fix-checks" | "resolve-threads" | "rebase" | "n
 
 export type BaseBranchHealth = "green" | "red" | "unknown";
 
+export const DEFAULT_ACTIVE_AUTHOR_COOLDOWN_MINUTES = 20;
+export const MAX_ACTIVE_AUTHOR_COOLDOWN_MINUTES = 1440;
+export const ACTIVE_SESSION_COOLDOWN_REASON = "active-session-cooldown";
+const MILLIS_PER_MINUTE = 60_000;
+
+export const DEFAULT_KNOWN_BOT_LOGINS: readonly string[] = Object.freeze([
+  "github-actions",
+  "melodic-automation-lanes",
+  "dependabot",
+  "renovate",
+]);
+
 export interface AttemptKeyInput {
   readonly headSha: string;
   readonly failedHeadSha?: string | undefined;
   readonly triggerEvent?: string | undefined;
+}
+
+export interface ActiveAuthorCooldownInput {
+  readonly headCommitTimestamp?: string | undefined;
+  readonly headCommitAuthorLogin?: string | undefined;
+  readonly headCommitAuthorIsBot?: boolean | undefined;
+  readonly activeAuthorCooldownMinutes?: number | undefined;
+  readonly nowIso?: string | undefined;
+  readonly knownBotLogins?: readonly string[] | undefined;
+}
+
+export interface ActiveAuthorCooldownDecision {
+  readonly active: boolean;
+  readonly cooldownMinutes: number;
+  readonly elapsedMinutes?: number | undefined;
+  readonly remainingMinutes?: number | undefined;
+  readonly reasonCode?: typeof ACTIVE_SESSION_COOLDOWN_REASON | undefined;
+  readonly detail: string;
 }
 
 export interface UnblockEligibilityInput {
@@ -27,6 +57,11 @@ export interface UnblockEligibilityInput {
   readonly baseBranchHealth?: BaseBranchHealth | undefined;
   readonly isBreakGlassPr?: boolean | undefined;
   readonly allowDeterministicDependabotFix?: boolean | undefined;
+  readonly headCommitTimestamp?: string | undefined;
+  readonly headCommitAuthorLogin?: string | undefined;
+  readonly headCommitAuthorIsBot?: boolean | undefined;
+  readonly activeAuthorCooldownMinutes?: number | undefined;
+  readonly nowIso?: string | undefined;
 }
 
 export interface UnblockEligibilityDecision {
@@ -34,16 +69,112 @@ export interface UnblockEligibilityDecision {
   readonly targetMode: UnblockTargetMode;
   readonly reason: string;
   readonly deterministicOnly?: boolean | undefined;
+  readonly cooldown?: ActiveAuthorCooldownDecision | undefined;
 }
 
 const DEFAULT_MAX_UNBLOCK_ATTEMPTS = 3;
 const SAFE_ATTEMPT_KEY_CHARS_RE = /[^a-z0-9._-]/gu;
+const BOT_SUFFIX_RE = /\[bot\]$/iu;
 
 function isDependabotAuthor(authorLogin: string, isBotAuthor?: boolean): boolean {
   const normalized = authorLogin.trim().toLowerCase();
   return (
     normalized === DEPENDABOT_USER_LOGIN || (Boolean(isBotAuthor) && normalized === "dependabot")
   );
+}
+
+function isBotCommitAuthor(params: {
+  readonly authorLogin?: string | undefined;
+  readonly isBot?: boolean | undefined;
+  readonly knownBotLogins: ReadonlySet<string>;
+}): boolean {
+  if (params.isBot) return true;
+  const raw = (params.authorLogin ?? "").trim();
+  if (raw === "") return false;
+  if (BOT_SUFFIX_RE.test(raw)) return true;
+  const base = normalizeBotBaseLogin(raw);
+  return base !== "" && params.knownBotLogins.has(base);
+}
+
+export function normalizeActiveAuthorCooldownMinutes(raw: number | undefined): number {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) {
+    return DEFAULT_ACTIVE_AUTHOR_COOLDOWN_MINUTES;
+  }
+  const truncated = Math.trunc(raw);
+  if (truncated <= 0) return 0;
+  return Math.min(MAX_ACTIVE_AUTHOR_COOLDOWN_MINUTES, truncated);
+}
+
+export function evaluateActiveAuthorCooldown(
+  input: ActiveAuthorCooldownInput,
+): ActiveAuthorCooldownDecision {
+  const cooldownMinutes = normalizeActiveAuthorCooldownMinutes(input.activeAuthorCooldownMinutes);
+  if (cooldownMinutes === 0) {
+    return Object.freeze({
+      active: false,
+      cooldownMinutes: 0,
+      detail: "active-author cooldown disabled (activeAuthorCooldownMinutes=0)",
+    });
+  }
+
+  const knownBots = new Set(
+    (input.knownBotLogins ?? DEFAULT_KNOWN_BOT_LOGINS).map((login) => normalizeBotBaseLogin(login)),
+  );
+  if (
+    isBotCommitAuthor({
+      authorLogin: input.headCommitAuthorLogin,
+      isBot: input.headCommitAuthorIsBot,
+      knownBotLogins: knownBots,
+    })
+  ) {
+    return Object.freeze({
+      active: false,
+      cooldownMinutes,
+      detail: "latest head commit is authored by a bot; cooldown not applied",
+    });
+  }
+
+  const rawTimestamp = (input.headCommitTimestamp ?? "").trim();
+  if (rawTimestamp === "") {
+    return Object.freeze({
+      active: false,
+      cooldownMinutes,
+      detail: "head commit timestamp unavailable; cooldown not applied",
+    });
+  }
+
+  const commitMs = Date.parse(rawTimestamp);
+  const nowMs = input.nowIso ? Date.parse(input.nowIso) : Date.now();
+  if (!Number.isFinite(commitMs) || !Number.isFinite(nowMs)) {
+    return Object.freeze({
+      active: false,
+      cooldownMinutes,
+      detail: "invalid commit or clock timestamp; cooldown not applied",
+    });
+  }
+
+  const elapsedMs = Math.max(0, nowMs - commitMs);
+  const windowMs = cooldownMinutes * MILLIS_PER_MINUTE;
+  const elapsedMinutes = Math.floor(elapsedMs / MILLIS_PER_MINUTE);
+  if (elapsedMs < windowMs) {
+    const remainingMinutes = Math.max(1, Math.ceil((windowMs - elapsedMs) / MILLIS_PER_MINUTE));
+    return Object.freeze({
+      active: true,
+      cooldownMinutes,
+      elapsedMinutes,
+      remainingMinutes,
+      reasonCode: ACTIVE_SESSION_COOLDOWN_REASON,
+      detail: `latest non-bot commit was ${elapsedMinutes}m ago (< ${cooldownMinutes}m cooldown; ${remainingMinutes}m remaining)`,
+    });
+  }
+
+  return Object.freeze({
+    active: false,
+    cooldownMinutes,
+    elapsedMinutes,
+    remainingMinutes: 0,
+    detail: `latest non-bot commit was ${elapsedMinutes}m ago (>= ${cooldownMinutes}m cooldown)`,
+  });
 }
 
 function normalizeAttemptKeySegment(value: string | undefined): string {
@@ -69,8 +200,11 @@ export function computeAttemptKey(input: AttemptKeyInput): string {
   return head;
 }
 
-function rejectUnblock(reason: string): UnblockEligibilityDecision {
-  return { eligible: false, targetMode: "none", reason };
+function rejectUnblock(
+  reason: string,
+  extra?: Partial<Pick<UnblockEligibilityDecision, "cooldown">>,
+): UnblockEligibilityDecision {
+  return { eligible: false, targetMode: "none", reason, ...extra };
 }
 
 function checkPreconditionBlockers(
@@ -95,6 +229,17 @@ function checkPreconditionBlockers(
     return rejectUnblock(
       "Base branch is red; pausing non-break-glass PR unblock until main recovers",
     );
+  }
+  const cooldown = evaluateActiveAuthorCooldown({
+    headCommitTimestamp: input.headCommitTimestamp,
+    headCommitAuthorLogin: input.headCommitAuthorLogin,
+    headCommitAuthorIsBot: input.headCommitAuthorIsBot,
+    activeAuthorCooldownMinutes: input.activeAuthorCooldownMinutes,
+    nowIso: input.nowIso,
+    knownBotLogins: [...DEFAULT_KNOWN_BOT_LOGINS, ...(input.trustedBots ?? [])],
+  });
+  if (cooldown.active) {
+    return rejectUnblock(ACTIVE_SESSION_COOLDOWN_REASON, { cooldown });
   }
   return null;
 }

@@ -9,6 +9,7 @@ import {
 } from "#automation-core/code-hosting";
 
 import { findContentRejection } from "./content-scan.mjs";
+import { findPrePushGateRejection } from "./pre-push-gate.mjs";
 
 function resetWorkingTree(cwd) {
   spawnSync("git", ["reset", "--hard", "HEAD"], { cwd, stdio: "ignore" });
@@ -23,6 +24,9 @@ export function prepareStagedChanges({
   stageSubdir,
   enforceRestrictedPaths,
   standardsDir,
+  runPrePushGate = false,
+  prePushCommand = "",
+  prePushTimeoutMs,
 }) {
   const skip = (rejectedReason = "") => ({
     ready: false,
@@ -100,6 +104,18 @@ export function prepareStagedChanges({
   if (contentRejection) {
     resetWorkingTree(cwd);
     return skip(contentRejection);
+  }
+  if (runPrePushGate || (typeof prePushCommand === "string" && prePushCommand.trim() !== "")) {
+    const gateRejection = findPrePushGateRejection({
+      cwd,
+      prePushCommand,
+      standardsDir,
+      timeoutMs: prePushTimeoutMs,
+    });
+    if (gateRejection) {
+      resetWorkingTree(cwd);
+      return skip(gateRejection);
+    }
   }
 
   const additions = [];

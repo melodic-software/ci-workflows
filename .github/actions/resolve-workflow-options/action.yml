@@ -30,6 +30,9 @@ outputs:
   resolved-json:
     description: Compact JSON object of all resolved option key-value strings.
     value: ${{ steps.resolve.outputs.resolved-json }}
+  active-author-cooldown-minutes:
+    description: Resolved `active-author-cooldown-minutes` option.
+    value: ${{ steps.resolve.outputs.active-author-cooldown-minutes }}
   advisory-clones-count:
     description: Resolved `advisory-clones-count` option.
     value: ${{ steps.resolve.outputs.advisory-clones-count }}
