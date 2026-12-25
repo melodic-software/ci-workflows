@@ -153,7 +153,9 @@ function validateExcludeEntry(item: unknown): {
   }
   const unsafe =
     cleaned.startsWith("/") ||
+    cleaned.startsWith("!") ||
     cleaned.includes("\\") ||
+    /[{}[\]]/u.test(cleaned) ||
     cleaned.split("/").some((segment) => segment === "..");
   if (unsafe) {
     return {

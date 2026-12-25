@@ -113,7 +113,7 @@ jobs:
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
       model: ${{ steps.opts.outputs.model || steps.config.outputs.model }}
       effort: ${{ steps.opts.outputs.effort || steps.config.outputs.effort || 'medium' }}
-      max-turns: ${{ steps.opts.outputs.max-turns || '45' }}
+      max-turns: ${{ steps.opts.outputs.max-turns || steps.config.outputs.max-turns || '45' }}
       role: ${{ steps.opts.outputs.role }}
       plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
       config-path: ${{ steps.opts.outputs.config-path }}

@@ -119,6 +119,9 @@ test("parseExcludePaths rejects path traversal and absolute paths while acceptin
   });
   assert.equal(parseExcludePaths("../secrets/**").ok, false);
   assert.equal(parseExcludePaths("/etc/passwd").ok, false);
+  assert.equal(parseExcludePaths('["src/{a,b}/**"]').ok, false);
+  assert.equal(parseExcludePaths('["src/[a-z]/**"]').ok, false);
+  assert.equal(parseExcludePaths('["!src/**"]').ok, false);
 });
 
 test("parseIssueArtifactRef validates syntax and escapes all angle brackets including case/whitespace variants", () => {
@@ -200,7 +203,16 @@ test("ad-hoc-draft grants write effects in Claude driver while ad-hoc stays stri
     promptText: "Run ad-hoc draft task.",
     allowedEffects: inferAgentEffectsForStage("ad-hoc-draft"),
   });
-  assert.ok((draftPrepared.args ?? []).length > 0);
+  try {
+    const args = draftPrepared.args ?? [];
+    const toolsIdx = args.indexOf("--tools");
+    const allowedIdx = args.indexOf("--allowedTools");
+    assert.ok(toolsIdx !== -1 && allowedIdx !== -1);
+    assert.equal(args[toolsIdx + 1], "Read,Grep,Glob,Edit,MultiEdit,Write,Bash");
+    assert.equal(args[allowedIdx + 1], "Read,Grep,Glob,Edit,MultiEdit,Write,Bash");
+  } finally {
+    draftPrepared.cleanup();
+  }
 
   assert.throws(
     () =>
@@ -218,17 +230,17 @@ test("extractTouchedPathsFromPatch and evaluateAdHocResult mechanically block pa
     "diff --git a/src/ok.ts b/src/ok.ts",
     "--- a/src/ok.ts",
     "+++ b/src/ok.ts",
-    "diff --git a/hosts/melo-desk-001/wslconfig b/hosts/melo-desk-001/wslconfig",
-    "--- a/hosts/melo-desk-001/wslconfig",
-    "+++ b/hosts/melo-desk-001/wslconfig",
+    "diff --git a/hosts/example-host/wslconfig b/hosts/example-host/wslconfig",
+    "--- a/hosts/example-host/wslconfig",
+    "+++ b/hosts/example-host/wslconfig",
     "",
   ].join("\n");
   assert.deepEqual(extractTouchedPathsFromPatch(patch), [
     "src/ok.ts",
-    "hosts/melo-desk-001/wslconfig",
+    "hosts/example-host/wslconfig",
   ]);
   assert.deepEqual(findExcludedPatchPaths(patch, ["hosts/**", "private_dot_ssh/**"]), [
-    "hosts/melo-desk-001/wslconfig",
+    "hosts/example-host/wslconfig",
   ]);
 
   const edgePatch = [
@@ -324,10 +336,7 @@ test("extractTouchedPathsFromPatch and evaluateAdHocResult mechanically block pa
   });
   assert.equal(blocked.shouldPublishPr, false);
   assert.equal(blocked.outcome, "failed");
-  assert.match(
-    blocked.publishBlockedReason,
-    /excluded path\(s\): hosts\/melo-desk-001\/wslconfig/u,
-  );
+  assert.match(blocked.publishBlockedReason, /excluded path\(s\): hosts\/example-host\/wslconfig/u);
 });
 
 test("evaluateAdHocResult sanitizes mentions, HTML comments, and closing keywords and reflects pushStatus failures", () => {
@@ -536,4 +545,73 @@ test("evaluateAdHocResult enforces readonly zero-publish, mandatory harnessProbl
   });
   assert.equal(fabricatedPct.shouldPublishPr, false);
   assert.match(fabricatedPct.publishBlockedReason, /does not match computed median delta/u);
+
+  const unverifiedNonPerf = evaluateAdHocResult({
+    capability: "simplify-code",
+    mode: "draft-pr",
+    agentOutcome: "success",
+    hasNonEmptyPatch: true,
+    patchText: "diff --git a/src/a.ts b/src/a.ts\n",
+    rawOutput: {
+      status: "changes-proposed",
+      capability: "simplify-code",
+      mode: "draft-pr",
+      summary: "Refactored helper without passing tests.",
+      findings: [],
+      files_changed: ["src/a.ts"],
+      verification_command: "npm test",
+      verification_passed: false,
+      harness_problems: [],
+    },
+  });
+  assert.equal(unverifiedNonPerf.shouldPublishPr, false);
+  assert.match(unverifiedNonPerf.publishBlockedReason, /verification_passed/u);
+
+  const fewSamplesPerf = evaluateAdHocResult({
+    capability: "perf-hill-climb",
+    mode: "draft-pr",
+    agentOutcome: "success",
+    hasNonEmptyPatch: true,
+    rawOutput: {
+      status: "changes-proposed",
+      capability: "perf-hill-climb",
+      mode: "draft-pr",
+      summary: "Too few samples.",
+      findings: [],
+      files_changed: ["src/hot.ts"],
+      verification_command: "npm test",
+      verification_passed: true,
+      benchmark: {
+        command: "node bench/hot.mjs",
+        samples: 4,
+        baseline_median_ms: 100,
+        candidate_median_ms: 80,
+        improvement_pct: 20,
+        sigma_separation: 4.5,
+      },
+      harness_problems: [],
+    },
+  });
+  assert.equal(fewSamplesPerf.shouldPublishPr, false);
+  assert.match(fewSamplesPerf.publishBlockedReason, />=5 samples/u);
+
+  const missingBenchPerf = evaluateAdHocResult({
+    capability: "perf-hill-climb",
+    mode: "draft-pr",
+    agentOutcome: "success",
+    hasNonEmptyPatch: true,
+    rawOutput: {
+      status: "changes-proposed",
+      capability: "perf-hill-climb",
+      mode: "draft-pr",
+      summary: "Missing benchmark evidence.",
+      findings: [],
+      files_changed: ["src/hot.ts"],
+      verification_command: "npm test",
+      verification_passed: true,
+      harness_problems: [],
+    },
+  });
+  assert.equal(missingBenchPerf.shouldPublishPr, false);
+  assert.match(missingBenchPerf.publishBlockedReason, /benchmark measurements/u);
 });
