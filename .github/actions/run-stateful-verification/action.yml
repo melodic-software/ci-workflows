@@ -1,0 +1,84 @@
+name: Run Stateful Verification
+description: >-
+  Execute repository-declared checks.statefulVerification from automation.json,
+  transcode any WebM recordings to browser-playable H.264 MP4 when ffmpeg is
+  available, and emit an evidence manifest or validated PR summary.
+
+inputs:
+  config-path:
+    description: Path to repository automation.json.
+    required: false
+    default: automation.json
+  command:
+    description: Optional command override (defaults to checks.statefulVerification.command).
+    required: false
+    default: ''
+  mode:
+    description: Optional mode override (`tui`, `web`, or `api`).
+    required: false
+    default: ''
+  seed-flag:
+    description: Optional seed flag override (defaults to checks.statefulVerification.seedFlag).
+    required: false
+    default: ''
+  enforcement-mode:
+    description: Enforcement mode (`enforcing` or `advisory`).
+    required: false
+    default: enforcing
+  summary-from-manifest:
+    description: When set, validate this evidence-manifest.v1.json and write an allowlist-checked Markdown summary without running verification.
+    required: false
+    default: ''
+  summary-out:
+    description: Output path for the validated Markdown summary when `summary-from-manifest` is set.
+    required: false
+    default: ''
+
+outputs:
+  configured:
+    description: '`true` when stateful verification is configured and executed.'
+    value: ${{ steps.run.outputs.configured }}
+  mode:
+    description: Effective verification mode (`tui`, `web`, or `api`), or empty.
+    value: ${{ steps.run.outputs.mode }}
+  outcome:
+    description: Execution outcome (`success`, `failure`, or `skipped`).
+    value: ${{ steps.run.outputs.outcome }}
+  evidence-dir:
+    description: Directory holding evidence artifacts and evidence-manifest.v1.json.
+    value: ${{ steps.run.outputs.evidence-dir }}
+  evidence-count:
+    description: Number of captured media/log evidence files (excluding the manifest).
+    value: ${{ steps.run.outputs.evidence-count }}
+  manifest-path:
+    description: Path to evidence-manifest.v1.json inside evidence-dir.
+    value: ${{ steps.run.outputs.manifest-path }}
+  should-fail:
+    description: '`true` when verification failed under enforcing mode.'
+    value: ${{ steps.run.outputs.should-fail }}
+  artifact-name:
+    description: Canonical Actions artifact name for uploaded evidence, or empty when unconfigured.
+    value: ${{ steps.run.outputs.artifact-name }}
+
+runs:
+  using: composite
+  steps:
+    - name: Render validated PR evidence summary
+      if: ${{ inputs.summary-from-manifest != '' }}
+      shell: bash
+      env:
+        MANIFEST_PATH: ${{ inputs.summary-from-manifest }}
+        SUMMARY_OUT: ${{ inputs.summary-out }}
+      run: node "$GITHUB_ACTION_PATH/stateful-io.mjs" write-summary "$MANIFEST_PATH" "$SUMMARY_OUT"
+
+    - name: Execute stateful verification
+      id: run
+      if: ${{ inputs.summary-from-manifest == '' }}
+      shell: bash
+      env:
+        CONFIG_PATH: ${{ inputs.config-path }}
+        INPUT_COMMAND: ${{ inputs.command }}
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_SEED_FLAG: ${{ inputs.seed-flag }}
+        ENFORCEMENT_MODE: ${{ inputs.enforcement-mode }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh"

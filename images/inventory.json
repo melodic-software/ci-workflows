@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "frontend": "docker/dockerfile:1.19.0@sha256:b6afd42430b15f2d2a4c5a02b919e98a525b785b1aaff16747d2f623364e39b6",
+  "registry": "ghcr.io/melodic-software",
+  "images": [
+    {
+      "name": "ci-dotnet",
+      "dockerfile": "images/ci-dotnet/Dockerfile",
+      "context": "images/ci-dotnet",
+      "purpose": "Non-bwrap deterministic .NET 11 build/test jobs on RUNNER_ROLE_BUILD (zero app dependencies baked in)."
+    },
+    {
+      "name": "ci-playwright",
+      "dockerfile": "images/ci-playwright/Dockerfile",
+      "context": "images/ci-playwright",
+      "purpose": "Non-bwrap deterministic Playwright web verification and H.264 video capture jobs on RUNNER_ROLE_BUILD (zero app dependencies baked in)."
+    }
+  ]
+}
