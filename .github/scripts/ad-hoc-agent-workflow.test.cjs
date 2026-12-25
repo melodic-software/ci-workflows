@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
@@ -94,4 +95,40 @@ test("ad-hoc-agent.yml gates branch push and PR open on can-publish, enforces ex
   assert.ok(uploadStep);
   assert.match(uploadStep.uses, /^actions\/upload-artifact@[0-9a-f]{40}$/u);
   assert.equal(uploadStep.with["retention-days"], 14);
+});
+
+test("ad-hoc-agent.yml renders valid options-json with real newline-separated tool lists for readonly and draft-pr", () => {
+  const wf = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
+  const template = wf.jobs["run-ad-hoc-agent"].with["options-json"];
+  assert.doesNotMatch(
+    template,
+    /toJSON\([^)]*Read\\nGrep/u,
+    "tool lists must not be wrapped in toJSON (GitHub expressions treat \\n as literal chars)",
+  );
+  const escapeGithubActionsSingleQuotedBackslashes = (expr) =>
+    expr.replace(/'(?:''|[^'])*'/gu, (lit) => lit.replaceAll("\\", "\\\\"));
+  const ghaRawTemplate = escapeGithubActionsSingleQuotedBackslashes(template);
+
+  for (const [mode, expectedTools, expectedExport] of [
+    ["readonly", ["Read", "Grep", "Glob"], false],
+    ["draft-pr", ["Read", "Grep", "Glob", "Edit", "Write", "Bash"], true],
+  ]) {
+    const rendered = evaluate(ghaRawTemplate, {
+      github: { sha: "a".repeat(40) },
+      needs: {
+        "resolve-ad-hoc": {
+          outputs: {
+            mode,
+            "head-sha": "b".repeat(40),
+            capability: "simplify-code",
+          },
+        },
+      },
+    });
+    const parsed = JSON.parse(rendered);
+    assert.equal(parsed["export-patch"], expectedExport);
+    assert.deepEqual(parsed.tools.split("\n"), expectedTools);
+    assert.deepEqual(parsed["allowed-tools"].split("\n"), expectedTools);
+    assert.deepEqual(parsed["disallowed-tools"].split("\n"), ["WebFetch", "WebSearch"]);
+  }
 });

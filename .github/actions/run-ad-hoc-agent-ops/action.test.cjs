@@ -89,7 +89,9 @@ test("countOpenCapabilityPrs ignores fork PRs and paginates beyond 100 PRs", asy
   const page1 = Array.from({ length: 100 }, (_, i) => ({
     head: {
       ref: i === 0 ? "automation/ad-hoc-perf-hill-climb-1" : `feat/other-${i}`,
-      repo: { full_name: i === 0 ? "evil-fork/ci-workflows" : "melodic-software/ci-workflows" },
+      repo: {
+        full_name: i === 0 ? "evil-fork/ci-workflows" : "melodic-software/ci-workflows",
+      },
     },
   }));
   const page2 = [
@@ -109,7 +111,10 @@ test("countOpenCapabilityPrs ignores fork PRs and paginates beyond 100 PRs", asy
     limit: 1,
     fetchImpl: async (url) => {
       pages.push(url);
-      return { ok: true, json: async () => (url.endsWith("page=1") ? page1 : page2) };
+      return {
+        ok: true,
+        json: async () => (url.endsWith("page=1") ? page1 : page2),
+      };
     },
   });
   assert.equal(pages.length, 2);
@@ -217,6 +222,11 @@ test("publish.mjs blocks excluded patches, persists report-dir before PR open fa
   });
   assert.equal(blocked.outputs["should-publish"], "false");
   assert.match(blocked.outputs["publish-blocked-reason"], /hosts\/desk\/wslconfig/u);
+  assert.equal(
+    fs.existsSync(path.join(reportDir, "changes.patch")),
+    false,
+    "unpushed or rejected patches must never be copied into the 14-day report artifact",
+  );
 
   fs.writeFileSync(patchFile, "diff --git a/src/parser.ts b/src/parser.ts\n");
   fs.writeFileSync(outputFile, "");
@@ -249,6 +259,11 @@ test("publish.mjs blocks excluded patches, persists report-dir before PR open fa
   const failedJson = JSON.parse(fs.readFileSync(path.join(reportDir, "result.json"), "utf8"));
   assert.equal(failedJson.outcome, "failed");
   assert.equal(failedJson.shouldPublishPr, false);
+  assert.equal(
+    fs.existsSync(path.join(reportDir, "changes.patch")),
+    true,
+    "verified pushed patches should be archived in the report artifact",
+  );
 
   const mintSkipped = await runPublish({
     env: {

@@ -29,6 +29,7 @@ const STAGE_MAPS = [
 ];
 
 const STAGES_IN_USE = [
+  "ad-hoc",
   "architecture-scanning",
   "checks",
   "code-review",

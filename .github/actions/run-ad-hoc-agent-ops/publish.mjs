@@ -92,7 +92,10 @@ async function findExistingOpenPr({ apiUrl, token, owner, repo, headBranch, fetc
   if (!response.ok) return null;
   const pulls = await response.json();
   if (!Array.isArray(pulls) || pulls.length === 0) return null;
-  return { number: String(pulls[0]?.number ?? ""), url: String(pulls[0]?.html_url ?? "") };
+  return {
+    number: String(pulls[0]?.number ?? ""),
+    url: String(pulls[0]?.html_url ?? ""),
+  };
 }
 
 export async function ensureDraftPullRequest({
@@ -109,20 +112,36 @@ export async function ensureDraftPullRequest({
   if (!owner || !repo || !token) {
     throw new Error("Draft PR publication requires repository and scoped token");
   }
-  const existing = await findExistingOpenPr({ apiUrl, token, owner, repo, headBranch, fetchImpl });
+  const existing = await findExistingOpenPr({
+    apiUrl,
+    token,
+    owner,
+    repo,
+    headBranch,
+    fetchImpl,
+  });
   if (existing?.number) return existing;
   const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls`;
   const response = await fetchImpl(url, {
     method: "POST",
     headers: githubHeaders(token),
-    body: JSON.stringify({ title, body, head: headBranch, base: baseBranch, draft: true }),
+    body: JSON.stringify({
+      title,
+      body,
+      head: headBranch,
+      base: baseBranch,
+      draft: true,
+    }),
   });
   if (!response.ok) {
     const detail = await response.text();
     throw new Error(`Failed to open draft PR (HTTP ${response.status}): ${detail.slice(0, 300)}`);
   }
   const created = await response.json();
-  return { number: String(created.number ?? ""), url: String(created.html_url ?? "") };
+  return {
+    number: String(created.number ?? ""),
+    url: String(created.html_url ?? ""),
+  };
 }
 
 function writeReportArtifacts({ reportDir, evaluation, patchFile, env }) {
@@ -132,7 +151,7 @@ function writeReportArtifacts({ reportDir, evaluation, patchFile, env }) {
     `${JSON.stringify(evaluation.resultJson, null, 2)}\n`,
   );
   writeFileSync(path.join(reportDir, "report.md"), evaluation.reportMarkdown);
-  if (patchFile !== "") {
+  if (patchFile !== "" && env.PUSHED === "true") {
     copyFileSync(patchFile, path.join(reportDir, "changes.patch"));
   }
   if (env.WRITE_SUMMARY === "true" && env.GITHUB_STEP_SUMMARY) {
@@ -205,7 +224,13 @@ export async function runPublish({ env = process.env, openDraftPr = ensureDraftP
 
   let pr;
   try {
-    pr = await maybeOpenDraftPr({ env, capability, mode, evaluation, openDraftPr });
+    pr = await maybeOpenDraftPr({
+      env,
+      capability,
+      mode,
+      evaluation,
+      openDraftPr,
+    });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     const failedReason = `draft PR creation failed: ${detail}`;

@@ -48,10 +48,11 @@ function unquoteGitPath(rawPath: string): string {
   return utf8Decoder.decode(new Uint8Array(bytes));
 }
 
-function normalizeDiffPath(rawPath: string): string {
+function normalizeDiffPath(rawPath: string, stripDiffPrefix: boolean): string {
   const unquoted = unquoteGitPath(rawPath);
   if (unquoted === "/dev/null" || unquoted === "") return "";
-  return unquoted.replace(/^[ab]\//u, "").replace(/^\.\//u, "");
+  const stripped = stripDiffPrefix ? unquoted.replace(/^[ab]\//u, "") : unquoted;
+  return stripped.replace(/^\.\//u, "");
 }
 
 function parseUnquotedDiffHeader(rest: string): readonly string[] {
@@ -61,9 +62,9 @@ function parseUnquotedDiffHeader(rest: string): readonly string[] {
   while (splitIdx !== -1) {
     const left = rest.slice(2, splitIdx);
     const right = rest.slice(splitIdx + 3);
-    if (left === right && left !== "") return [normalizeDiffPath(left)];
+    if (left === right && left !== "") return [normalizeDiffPath(left, false)];
     if (left !== "" && right !== "") {
-      candidates.push(normalizeDiffPath(left), normalizeDiffPath(right));
+      candidates.push(normalizeDiffPath(left, false), normalizeDiffPath(right, false));
     }
     splitIdx = rest.indexOf(" b/", splitIdx + 1);
   }
@@ -81,7 +82,10 @@ function parseDiffGitHeader(line: string): readonly string[] {
   for (const pattern of QUOTED_HEADER_PATTERNS) {
     const match = pattern.exec(rest);
     if (match) {
-      return [normalizeDiffPath(match[1] ?? ""), normalizeDiffPath(match[2] ?? "")].filter(Boolean);
+      return [
+        normalizeDiffPath(match[1] ?? "", true),
+        normalizeDiffPath(match[2] ?? "", true),
+      ].filter(Boolean);
     }
   }
   return parseUnquotedDiffHeader(rest);
@@ -89,20 +93,20 @@ function parseDiffGitHeader(line: string): readonly string[] {
 
 function extractMetadataPath(line: string): readonly string[] {
   if (line.startsWith("+++ ") || line.startsWith("--- ")) {
-    const p = normalizeDiffPath(line.slice(4));
+    const p = normalizeDiffPath(line.slice(4), true);
     return p ? [p] : [];
   }
   for (const prefix of ["rename from ", "rename to ", "copy from ", "copy to "]) {
     if (line.startsWith(prefix)) {
-      const p = normalizeDiffPath(line.slice(prefix.length));
+      const p = normalizeDiffPath(line.slice(prefix.length), false);
       return p ? [p] : [];
     }
   }
   const binaryMatch = /^Binary files (.+) and (.+) differ$/u.exec(line);
   if (binaryMatch) {
     return [
-      normalizeDiffPath(binaryMatch[1] ?? ""),
-      normalizeDiffPath(binaryMatch[2] ?? ""),
+      normalizeDiffPath(binaryMatch[1] ?? "", true),
+      normalizeDiffPath(binaryMatch[2] ?? "", true),
     ].filter(Boolean);
   }
   return [];
@@ -113,38 +117,49 @@ export interface ParsedPatchPaths {
   readonly unparsedBlocks: number;
 }
 
+function splitDiffBlocks(patchText: string): readonly (readonly string[])[] {
+  const blocks: string[][] = [];
+  let current: string[] | null = null;
+  for (const line of patchText.split(/\r?\n/u)) {
+    if (line.startsWith("diff --git ")) {
+      current = [line];
+      blocks.push(current);
+      continue;
+    }
+    if (current) current.push(line);
+  }
+  return blocks;
+}
+
+function extractBlockPaths(lines: readonly string[]): readonly string[] {
+  const header = lines[0] ?? "";
+  const collected = [...parseDiffGitHeader(header)];
+  for (const line of lines.slice(1)) {
+    if (line.startsWith("@@ ") || line === "GIT binary patch") break;
+    collected.push(...extractMetadataPath(line));
+  }
+  return collected;
+}
+
 export function inspectPatchPaths(patchText: string): ParsedPatchPaths {
   if (!patchText) return { paths: [], unparsedBlocks: 0 };
   const seen = new Set<string>();
   const paths: string[] = [];
   let unparsedBlocks = 0;
-  let inBlock = false;
-  let blockPaths = 0;
 
-  const record = (items: readonly string[]) => {
-    for (const p of items) {
-      if (!p) continue;
-      blockPaths += 1;
+  for (const block of splitDiffBlocks(patchText)) {
+    const blockPaths = extractBlockPaths(block);
+    if (blockPaths.length === 0) {
+      unparsedBlocks += 1;
+      continue;
+    }
+    for (const p of blockPaths) {
       if (!seen.has(p)) {
         seen.add(p);
         paths.push(p);
       }
     }
-  };
-
-  for (const line of patchText.split(/\r?\n/u)) {
-    if (line.startsWith("diff --git ")) {
-      if (inBlock && blockPaths === 0) unparsedBlocks += 1;
-      inBlock = true;
-      blockPaths = 0;
-      record(parseDiffGitHeader(line));
-      continue;
-    }
-    if (inBlock) {
-      record(extractMetadataPath(line));
-    }
   }
-  if (inBlock && blockPaths === 0) unparsedBlocks += 1;
   return { paths, unparsedBlocks };
 }
 

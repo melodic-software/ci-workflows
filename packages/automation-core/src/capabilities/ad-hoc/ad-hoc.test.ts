@@ -241,13 +241,43 @@ test("extractTouchedPathsFromPatch and evaluateAdHocResult mechanically block pa
     "similarity index 100%",
     "rename from src/old.ts",
     "rename to songs/moved.ts",
+    "diff --git a/a/icon.png b/a/icon.png",
+    "GIT binary patch",
+    "literal 0",
+    "diff --git a/b/script.sh b/b/script.sh",
+    "old mode 100644",
+    "new mode 100755",
+    "diff --git a/a/old.bin b/b/new.bin",
+    "similarity index 100%",
+    "rename from a/old.bin",
+    "rename to b/new.bin",
     "",
   ].join("\n");
-  assert.deepEqual(findExcludedPatchPaths(edgePatch, ["my docs/**", "café/**", "songs/**"]), [
-    "my docs/a.png",
-    "café/notes.md",
-    "songs/moved.ts",
-  ]);
+  assert.deepEqual(
+    findExcludedPatchPaths(edgePatch, ["my docs/**", "café/**", "songs/**", "a/**", "b/**"]),
+    [
+      "my docs/a.png",
+      "café/notes.md",
+      "songs/moved.ts",
+      "a/icon.png",
+      "b/script.sh",
+      "a/old.bin",
+      "b/new.bin",
+    ],
+  );
+
+  const sqlCommentHunkPatch = [
+    "diff --git a/src/query.sql b/src/query.sql",
+    "index 1111111..2222222 100644",
+    "--- a/src/query.sql",
+    "+++ b/src/query.sql",
+    "@@ -1,2 +1,1 @@",
+    "--- hosts/desk notes",
+    " SELECT 1;",
+    "",
+  ].join("\n");
+  assert.deepEqual(extractTouchedPathsFromPatch(sqlCommentHunkPatch), ["src/query.sql"]);
+  assert.deepEqual(findExcludedPatchPaths(sqlCommentHunkPatch, ["hosts/**"]), []);
 
   const unparsablePatch = "diff --git malformed_without_ab_prefix\n";
   const failClosed = evaluateAdHocResult({
@@ -372,7 +402,12 @@ test("evaluateAdHocResult enforces readonly zero-publish, mandatory harnessProbl
       mode: "readonly",
       summary: "Identified 2 stale sections.",
       findings: [
-        { severity: "low", path: "README.md", title: "Stale list", detail: "Restates CLI" },
+        {
+          severity: "low",
+          path: "README.md",
+          title: "Stale list",
+          detail: "Restates CLI",
+        },
       ],
       files_changed: ["README.md"],
       verification_command: "npm test",

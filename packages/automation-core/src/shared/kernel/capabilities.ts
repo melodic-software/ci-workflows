@@ -22,6 +22,7 @@ export const CAPABILITY_IDS = Object.freeze([
   "architecture-scanning",
   "mutation-testing",
   "telemetry-analysis",
+  "ad-hoc",
 ] as const);
 export type CapabilityId = (typeof CAPABILITY_IDS)[number];
 
@@ -225,6 +226,16 @@ export const CAPABILITY_METADATA: Readonly<Record<CapabilityId, CapabilityMetada
       allowedEffects: ["read-only", "comment", "issue-write"],
       usesAgentInference: false,
       requiresSplitRunners: false,
+    }),
+    "ad-hoc": defineCapability({
+      id: "ad-hoc",
+      workflowFile: "ad-hoc-agent.yml",
+      workType: "coding",
+      defaultCapabilityTier: "balanced",
+      defaultAutonomyTier: 1,
+      allowedEffects: ["read-only", "comment", "branch-push", "pull-request-write"],
+      usesAgentInference: true,
+      requiresSplitRunners: true,
     }),
   });
 

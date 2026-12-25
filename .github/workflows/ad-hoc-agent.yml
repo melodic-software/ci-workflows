@@ -67,12 +67,15 @@ on:
 permissions: {}
 
 concurrency:
-  group: ad-hoc-agent-${{ inputs.capability }}-${{ inputs.mode == 'draft-pr' && inputs.base-branch || github.run_id }}
+  group: ad-hoc-lane-${{ inputs.capability }}-${{ inputs.mode == 'draft-pr' && inputs.base-branch || github.run_id }}
   cancel-in-progress: false
 
 jobs:
   verify-trigger:
     name: Verify Ad-Hoc Trigger
+    if: >-
+      ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
+      && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
     permissions:
       actions: read
       contents: read
@@ -147,6 +150,7 @@ jobs:
           ANTHROPIC_PROVIDER_DISABLED: ${{ vars.ANTHROPIC_PROVIDER_DISABLED == 'true' }}
         with:
           command: resolve-config
+          stage: ad-hoc
           config-path: ${{ steps.opts.outputs.config-path }}
 
       - name: Derive trace context
@@ -226,7 +230,7 @@ jobs:
       stage: ${{ needs.resolve-ad-hoc.outputs.mode == 'draft-pr' && 'ad-hoc-draft' || 'ad-hoc' }}
       role: ${{ needs.resolve-ad-hoc.outputs.role }}
       stage-flags: primary=true;metered=${{ needs.resolve-ad-hoc.outputs.use-metered-api-keys }};partitions=1;provider=${{ needs.resolve-ad-hoc.outputs.provider }}
-      options-json: ${{ format('{{"ctx":{0},"trusted-prompts-only":true,"block-outside-reads":true,"prompt-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.md","json-schema-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.schema.json","export-patch":{1},"permission-mode":{2},"tools":{3},"allowed-tools":{3},"disallowed-tools":"WebFetch\nWebSearch","checkout-ref":{4}}}', toJSON(needs.resolve-ad-hoc.outputs), needs.resolve-ad-hoc.outputs.mode == 'draft-pr' && 'true' || 'false', toJSON(needs.resolve-ad-hoc.outputs.mode == 'draft-pr' && 'acceptEdits' || 'dontAsk'), toJSON(needs.resolve-ad-hoc.outputs.mode == 'draft-pr' && 'Read\nGrep\nGlob\nEdit\nWrite\nBash' || 'Read\nGrep\nGlob'), toJSON(needs.resolve-ad-hoc.outputs.head-sha || github.sha)) }}
+      options-json: ${{ format('{{"ctx":{0},"trusted-prompts-only":true,"block-outside-reads":true,"prompt-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.md","json-schema-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.schema.json","export-patch":{1},"permission-mode":{2},"tools":{3},"allowed-tools":{3},"disallowed-tools":"WebFetch\nWebSearch","checkout-ref":{4}}}', toJSON(needs.resolve-ad-hoc.outputs), needs.resolve-ad-hoc.outputs.mode == 'draft-pr' && 'true' || 'false', toJSON(needs.resolve-ad-hoc.outputs.mode == 'draft-pr' && 'acceptEdits' || 'dontAsk'), needs.resolve-ad-hoc.outputs.mode == 'draft-pr' && '"Read\nGrep\nGlob\nEdit\nWrite\nBash"' || '"Read\nGrep\nGlob"', toJSON(needs.resolve-ad-hoc.outputs.head-sha || github.sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
