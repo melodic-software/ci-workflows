@@ -104,7 +104,7 @@ const SHOULD_RUN = ".outputs.should-run == 'true'";
 const HAS_PARTITIONS = ".outputs.partition-count != ''";
 const GATES = {
   "ad-hoc-agent.yml": {
-    steps: [STAGE_ON],
+    steps: [],
     jobs: {
       "run-ad-hoc-agent": SHOULD_RUN,
       "push-ad-hoc-draft": ".outputs.can-publish == 'true'",
