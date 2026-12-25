@@ -1,0 +1,63 @@
+name: PR Require Checks Review Verdict
+
+on:
+  workflow_call:
+    inputs:
+      event-name:
+        description: Triggering GitHub Actions event name (`pull_request` or `merge_group`).
+        required: false
+        type: string
+        default: ''
+      pr-number:
+        description: Pull request number for `pull_request` runs.
+        required: false
+        type: string
+        default: ''
+      head-sha:
+        description: Expected 40-character pull request head commit SHA.
+        required: false
+        type: string
+        default: ''
+      options-json:
+        description: Optional JSON object configuring verdict verification.
+        required: false
+        type: string
+        default: '{}'
+    outputs:
+      verdict:
+        description: Verified review outcome (`pass` or `exempt`).
+        value: ${{ jobs.require-review-verdict.outputs.verdict }}
+      provenance:
+        description: Verified verdict provenance.
+        value: ${{ jobs.require-review-verdict.outputs.provenance }}
+      run-url:
+        description: URL of the verified review workflow run, or empty when exempt.
+        value: ${{ jobs.require-review-verdict.outputs.run-url }}
+
+permissions: {}
+
+jobs:
+  require-review-verdict:
+    name: Require Review Verdict
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      pull-requests: read
+    outputs:
+      verdict: ${{ steps.verify.outputs.verdict }}
+      provenance: ${{ steps.verify.outputs.provenance }}
+      run-url: ${{ steps.verify.outputs.run-url }}
+    steps:
+      - name: Verify review verdict
+        id: verify
+        uses: $/.github/actions/pr-require-checks/require-review-verdict
+        with:
+          github-token: ${{ github.token }}
+          event-name: ${{ inputs.event-name || github.event_name }}
+          pr-number: ${{ inputs.pr-number || github.event.pull_request.number }}
+          head-sha: ${{ inputs.head-sha || github.event.pull_request.head.sha }}
+          options-json: ${{ inputs.options-json }}

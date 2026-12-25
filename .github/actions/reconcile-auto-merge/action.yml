@@ -18,7 +18,9 @@ inputs:
     description: >-
       JSON object carrying non-secret kebab-case auto-merge options (pr-number,
       head-sha, base-ref, pipeline-outcome, verify-hold, merge-enabled, is-fork,
-      is-draft). Secrets such as token must be passed as dedicated inputs.
+      is-draft, merge-mode, dependabot-review-enabled, package-auto-merge,
+      review-only-dependencies, publisher-allowlist, standards-ref). Secrets
+      such as token must be passed as dedicated inputs.
     required: false
     default: "{}"
 
@@ -30,10 +32,7 @@ outputs:
     value: ${{ steps.outcome.outputs.status || 'skipped' }}
   reason:
     description: Human-readable reason for the reconciled auto-merge outcome.
-    value: >-
-      ${{ steps.eval.outputs.auto-merge-reason
-      || steps.preflight.outputs.auto-merge-reason
-      || '' }}
+    value: ${{ steps.outcome.outputs.reason || '' }}
 
 runs:
   using: composite
@@ -55,6 +54,7 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/preflight.sh"
 
     - name: Fetch PR auto-merge state via GraphQL
+      id: fetch
       if: ${{ steps.preflight.outputs.proceed == 'true' }}
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
@@ -66,16 +66,17 @@ runs:
         MERGE_ENABLED: "true"
         IS_DRAFT: "false"
         BASE_REF: ""
+        MERGE_MODE: "auto"
         OPTIONS_JSON: ${{ inputs.options-json }}
         PAYLOAD_FILE: ${{ runner.temp }}/auto-merge-payload.json
       with:
         github-token: ${{ inputs.token }}
         script: >-
-          await (await import(require("node:url").pathToFileURL(require("node:path").join(process.env.ACTION_PATH, "reconcile.mjs")).href)).fetchState({ github, context, env: process.env });
+          await (await import(require("node:url").pathToFileURL(require("node:path").join(process.env.ACTION_PATH, "reconcile.mjs")).href)).fetchState({ github, context, core, env: process.env });
 
     - name: Evaluate auto-merge eligibility
       id: eval
-      if: ${{ steps.preflight.outputs.proceed == 'true' }}
+      if: ${{ steps.preflight.outputs.proceed == 'true' && steps.fetch.outputs.merge-route != 'dependabot' }}
       uses: $/.github/actions/run-automation-core
       with:
         command: evaluate-auto-merge
@@ -159,15 +160,46 @@ runs:
         script: >-
           await (await import(require("node:url").pathToFileURL(require("node:path").join(process.env.ACTION_PATH, "reconcile.mjs")).href)).disarm({ github, core, env: process.env });
 
+    - name: Reconcile Dependabot auto-merge state
+      id: dependabot
+      if: ${{ steps.preflight.outputs.proceed == 'true' && steps.fetch.outputs.merge-route == 'dependabot' }}
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        PR_NUMBER: ""
+        HEAD_SHA: ""
+        PIPELINE_OUTCOME: ""
+        VERIFY_HOLD: "false"
+        MERGE_ENABLED: "true"
+        IS_FORK: "false"
+        IS_DRAFT: "false"
+        BASE_REF: ""
+        MERGE_MODE: "auto"
+        DEPENDABOT_REVIEW_ENABLED: ""
+        PACKAGE_AUTO_MERGE: "true"
+        REVIEW_ONLY_DEPENDENCIES: "[]"
+        PUBLISHER_ALLOWLIST: ""
+        STANDARDS_REF: "main"
+        OPTIONS_JSON: ${{ inputs.options-json }}
+        PAYLOAD_FILE: ${{ runner.temp }}/auto-merge-payload.json
+      with:
+        github-token: ${{ inputs.token }}
+        script: >-
+          await (await import(require("node:url").pathToFileURL(require("node:path").join(process.env.ACTION_PATH, "dependabot.mjs")).href)).reconcileDependabot({ github, context, core, env: process.env });
+
     - name: Resolve reconciled auto-merge outcome
       id: outcome
       shell: bash
       env:
+        DEPENDABOT_STATUS: ${{ steps.dependabot.outputs.auto-merge-status }}
+        DEPENDABOT_REASON: ${{ steps.dependabot.outputs.auto-merge-reason }}
         ARM_STATUS: ${{ steps.arm.outputs.auto-merge-status }}
         ENQUEUE_STATUS: ${{ steps.enqueue.outputs.auto-merge-status }}
         MERGE_STATUS: ${{ steps.merge.outputs.auto-merge-status }}
         DEQUEUE_STATUS: ${{ steps.dequeue.outputs.auto-merge-status }}
         DISARM_STATUS: ${{ steps.disarm.outputs.auto-merge-status }}
         EVAL_STATUS: ${{ steps.eval.outputs.auto-merge-status }}
+        EVAL_REASON: ${{ steps.eval.outputs.auto-merge-reason }}
         PREFLIGHT_STATUS: ${{ steps.preflight.outputs.auto-merge-status }}
+        PREFLIGHT_REASON: ${{ steps.preflight.outputs.auto-merge-reason }}
       run: bash "$GITHUB_ACTION_PATH/resolve-status.sh"

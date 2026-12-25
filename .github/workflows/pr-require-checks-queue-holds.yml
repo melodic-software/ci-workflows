@@ -1,0 +1,58 @@
+name: PR Require Checks Queue Holds
+
+on:
+  workflow_call:
+    inputs:
+      github-ref:
+        description: Merge-group ref to inspect.
+        required: false
+        type: string
+        default: ''
+      repository:
+        description: Target `owner/repo` slug.
+        required: false
+        type: string
+        default: ''
+      hold-labels:
+        description: Comma- or newline-separated pull-request label names that hold merge-queue entry.
+        required: false
+        type: string
+        default: do-not-merge
+      options-json:
+        description: Optional JSON object configuring hold rules.
+        required: false
+        type: string
+        default: '{}'
+    outputs:
+      checked-prs:
+        description: Comma-separated pull request numbers evaluated in queue order.
+        value: ${{ jobs.check-queue-holds.outputs.checked-prs }}
+      held:
+        description: "`true` when a hold blocked the merge group; `false` when all entries passed."
+        value: ${{ jobs.check-queue-holds.outputs.held }}
+
+permissions: {}
+
+jobs:
+  check-queue-holds:
+    name: Check Queue Holds
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      checked-prs: ${{ steps.check.outputs.checked-prs }}
+      held: ${{ steps.check.outputs.held }}
+    steps:
+      - name: Check merge-queue holds
+        id: check
+        uses: $/.github/actions/pr-require-checks/check-queue-holds
+        with:
+          github-token: ${{ github.token }}
+          github-ref: ${{ inputs.github-ref || github.ref }}
+          repository: ${{ inputs.repository || github.repository }}
+          hold-labels: ${{ inputs.hold-labels }}
+          options-json: ${{ inputs.options-json }}
