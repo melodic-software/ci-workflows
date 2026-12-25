@@ -2,12 +2,15 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import process from "node:process";
 
+import { MERGE_HOLD_LABELS } from "#automation-core/types";
+
 import { clean, resolveReconcileEnv } from "./reconcile.mjs";
 
 const require = createRequire(import.meta.url);
 const gate = require("../automerge-dependabot/gate.cjs");
 
-const HUMAN_HOLD_LABELS = new Set(["do-not-merge", "needs-human", "human-hold", "hold"]);
+const HUMAN_HOLD_LABELS = new Set(MERGE_HOLD_LABELS.map((label) => label.toLowerCase()));
+const ALLOWED_DEPENDABOT_OUTCOMES = new Set(["pass", "dependabot"]);
 
 const ENABLE_AUTO_MERGE_MUTATION = `
   mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID!) {
@@ -59,6 +62,7 @@ function readGraphqlPr(payloadFile) {
 }
 
 function hasHumanHoldLabel(pr, gqlPr) {
+  if (gqlPr?.labels?.pageInfo?.hasNextPage) return true;
   const names = [
     ...(pr?.labels ?? []).map((label) => label?.name),
     ...(gqlPr?.labels?.nodes ?? []).map((label) => label?.name),
@@ -72,6 +76,13 @@ function hasHumanHoldLabel(pr, gqlPr) {
   );
 }
 
+function hasUnresolvedReviewThreads(gqlPr) {
+  const threads = gqlPr?.reviewThreads;
+  if (!threads) return false;
+  if (threads.pageInfo?.hasNextPage) return true;
+  return (threads.nodes ?? []).some((node) => !node?.isResolved);
+}
+
 function isCrossRepositoryPr(pr, gqlPr, env) {
   if (env.IS_FORK === "true" || gqlPr?.isCrossRepository) return true;
   const headRepo = pr?.head?.repo?.full_name;
@@ -82,21 +93,24 @@ function isCrossRepositoryPr(pr, gqlPr, env) {
 function checkDependabotGuards({ env, pr, gqlPr }) {
   if (pr?.state !== "open") return { skipOnly: true, reason: "pr-not-open" };
   if (env.MERGE_ENABLED !== "true") return { skipOnly: true, reason: "merge-disabled" };
+  if (env.HEAD_SHA && pr.head?.sha !== env.HEAD_SHA) {
+    return { skipOnly: true, reason: "the PR head moved after this event" };
+  }
   if (pr.user?.id !== gate.DEPENDABOT_ID) return { reason: "the PR author is not Dependabot" };
   if (pr.draft || env.IS_DRAFT === "true") return { reason: "pull request is a draft" };
   if (isCrossRepositoryPr(pr, gqlPr, env)) return { reason: "cross-repository fork pull request" };
-  if (env.HEAD_SHA && pr.head?.sha !== env.HEAD_SHA) {
-    return { reason: "the PR head moved after this event" };
-  }
   if (env.BASE_REF && pr.base?.ref !== env.BASE_REF) {
     return { reason: "base branch mismatch" };
   }
   if (env.VERIFY_HOLD === "true") return { reason: "verify-hold" };
-  if (env.PIPELINE_OUTCOME === "fail" || env.PIPELINE_OUTCOME === "hold") {
-    return { reason: `pipeline-${env.PIPELINE_OUTCOME}` };
+  if (!ALLOWED_DEPENDABOT_OUTCOMES.has(env.PIPELINE_OUTCOME)) {
+    return { reason: `pipeline-${env.PIPELINE_OUTCOME || "unknown"}` };
   }
   if (hasHumanHoldLabel(pr, gqlPr)) {
     return { reason: "human-hold label present on pull request" };
+  }
+  if (hasUnresolvedReviewThreads(gqlPr)) {
+    return { reason: "unresolved review thread(s) remain" };
   }
   return null;
 }

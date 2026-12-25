@@ -239,3 +239,47 @@ test("unreadable or unparsable private caller fails closed without leaking repo 
     }
   }
 });
+
+test("required ruleset workflow trigger regression fails while redacting the workflow path", () => {
+  const privateRepo = "secret-ruleset-repo";
+  const rulesetWorkflow = ".github/workflows/pr-secret-gate-workflow.yml";
+  const baseWorkflow = `name: PR Gate
+on:
+  pull_request: {}
+jobs:
+  gate:
+    runs-on: ubuntu-slim
+    steps:
+      - run: echo ok
+`;
+  const { status, combined } = runCheck({
+    base: { [rulesetWorkflow]: baseWorkflow },
+    head: { [rulesetWorkflow]: baseWorkflow.replace("pull_request: {}", "workflow_dispatch: {}") },
+    privateRepos: {
+      [privateRepo]: {
+        ".github/workflows/caller.yml": `on: push
+jobs:
+  call:
+    uses: ${REPOSITORY}/${REUSABLE}@main
+`,
+      },
+    },
+    rulesByRepo: {
+      [`${OWNER}/${privateRepo}`]: [
+        { parameters: { workflows: [{ repository_id: 100, path: rulesetWorkflow }] } },
+      ],
+    },
+  });
+
+  assert.equal(status, 1, combined);
+  assert.match(
+    combined,
+    /::error::a required workflow no longer runs on pull_request; this would break 1 private caller\(s\) on main/u,
+  );
+  for (const leaked of [privateRepo, rulesetWorkflow, "pr-secret-gate-workflow"]) {
+    assert.ok(
+      !combined.includes(leaked),
+      `public output leaked ruleset detail: ${leaked}\n${combined}`,
+    );
+  }
+});

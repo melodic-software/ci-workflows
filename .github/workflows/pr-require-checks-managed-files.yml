@@ -1,4 +1,4 @@
-name: PR Check Managed Files
+name: PR Require Checks Managed Files
 
 on:
   workflow_call:

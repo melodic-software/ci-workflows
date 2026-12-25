@@ -19,7 +19,7 @@ const WAVE1_REUSABLES = [
     emptyLock: true,
   },
   {
-    file: "pr-check-managed-files.yml",
+    file: "pr-require-checks-managed-files.yml",
     jobId: "check-managed-files",
     uses: "$/.github/actions/check-managed-files",
     outputs: [],

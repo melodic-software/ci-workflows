@@ -398,10 +398,10 @@ test("reconcileDependabot arms major update when DEPENDABOT_REVIEW_ENABLED is tr
   assert.equal(outputs["auto-merge-reason"], "");
 });
 
-test("reconcileDependabot fails closed and dequeues/disarms on human hold, verify-hold, head mismatch, or pipeline failure", async () => {
+test("reconcileDependabot fails closed and dequeues/disarms on hold labels, unresolved threads, verify-hold, or non-allowlisted outcomes, while stale head skips without mutating", async () => {
   const cases = [
     {
-      name: "human hold label",
+      name: "human hold label needs-human",
       prOverrides: {
         labels: [{ name: "needs-human" }],
         auto_merge: { enabled_by: { login: "b" } },
@@ -412,6 +412,73 @@ test("reconcileDependabot fails closed and dequeues/disarms on human hold, verif
       expectedReason: /human-hold/u,
     },
     {
+      name: "shared MERGE_HOLD_LABELS needs-owner-decision",
+      prOverrides: {
+        labels: [{ name: "needs-owner-decision" }],
+        auto_merge: { enabled_by: { login: "b" } },
+      },
+      gqlPr: { isInMergeQueue: false, labels: { nodes: [{ name: "needs-owner-decision" }] } },
+      env: {},
+      expectedStatus: "disarmed",
+      expectedReason: /human-hold/u,
+    },
+    {
+      name: "shared MERGE_HOLD_LABELS needs-session",
+      prOverrides: { labels: [{ name: "needs-session" }] },
+      gqlPr: { isInMergeQueue: false, labels: { nodes: [{ name: "needs-session" }] } },
+      env: {},
+      expectedStatus: "skipped",
+      expectedReason: /human-hold/u,
+    },
+    {
+      name: "shared MERGE_HOLD_LABELS security: outside-actor",
+      prOverrides: { labels: [{ name: "security: outside-actor" }] },
+      gqlPr: { isInMergeQueue: false, labels: { nodes: [{ name: "security: outside-actor" }] } },
+      env: {},
+      expectedStatus: "skipped",
+      expectedReason: /human-hold/u,
+    },
+    {
+      name: "shared MERGE_HOLD_LABELS wip",
+      prOverrides: { labels: [{ name: "wip" }] },
+      gqlPr: { isInMergeQueue: false, labels: { nodes: [{ name: "wip" }] } },
+      env: {},
+      expectedStatus: "skipped",
+      expectedReason: /human-hold/u,
+    },
+    {
+      name: "truncated labels pageInfo fails closed",
+      prOverrides: { auto_merge: { enabled_by: { login: "b" } } },
+      gqlPr: { isInMergeQueue: false, labels: { pageInfo: { hasNextPage: true }, nodes: [] } },
+      env: {},
+      expectedStatus: "disarmed",
+      expectedReason: /human-hold/u,
+    },
+    {
+      name: "unresolved review thread blocks and disarms",
+      prOverrides: { auto_merge: { enabled_by: { login: "b" } } },
+      gqlPr: {
+        isInMergeQueue: false,
+        labels: { nodes: [] },
+        reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [{ isResolved: false }] },
+      },
+      env: {},
+      expectedStatus: "disarmed",
+      expectedReason: /unresolved review thread/u,
+    },
+    {
+      name: "truncated reviewThreads pageInfo fails closed",
+      prOverrides: { auto_merge: { enabled_by: { login: "b" } } },
+      gqlPr: {
+        isInMergeQueue: false,
+        labels: { nodes: [] },
+        reviewThreads: { pageInfo: { hasNextPage: true }, nodes: [{ isResolved: true }] },
+      },
+      env: {},
+      expectedStatus: "disarmed",
+      expectedReason: /unresolved review thread/u,
+    },
+    {
       name: "verify-hold",
       prOverrides: { auto_merge: { enabled_by: { login: "b" } } },
       gqlPr: { isInMergeQueue: false, labels: { nodes: [] } },
@@ -420,12 +487,13 @@ test("reconcileDependabot fails closed and dequeues/disarms on human hold, verif
       expectedReason: /verify-hold/u,
     },
     {
-      name: "head SHA moved",
+      name: "stale head SHA skips without disarming or dequeuing newer commit",
       prOverrides: { auto_merge: { enabled_by: { login: "b" } } },
-      gqlPr: { isInMergeQueue: false, labels: { nodes: [] } },
+      gqlPr: { isInMergeQueue: true, labels: { nodes: [] } },
       env: { HEAD_SHA: "c".repeat(40) },
-      expectedStatus: "disarmed",
+      expectedStatus: "skipped",
       expectedReason: /PR head moved/u,
+      expectNoMutations: true,
     },
     {
       name: "pipeline outcome fail",
@@ -436,12 +504,29 @@ test("reconcileDependabot fails closed and dequeues/disarms on human hold, verif
       expectedReason: /pipeline-fail/u,
     },
     {
+      name: "empty pipeline outcome fails closed",
+      prOverrides: { auto_merge: { enabled_by: { login: "b" } } },
+      gqlPr: { isInMergeQueue: false, labels: { nodes: [] } },
+      env: { PIPELINE_OUTCOME: "" },
+      expectedStatus: "disarmed",
+      expectedReason: /pipeline-unknown/u,
+    },
+    {
+      name: "cancelled pipeline outcome fails closed",
+      prOverrides: {},
+      gqlPr: { isInMergeQueue: false, labels: { nodes: [] } },
+      env: { PIPELINE_OUTCOME: "cancelled" },
+      expectedStatus: "skipped",
+      expectedReason: /pipeline-cancelled/u,
+    },
+    {
       name: "merge disabled skips without disarming",
       prOverrides: { auto_merge: { enabled_by: { login: "b" } } },
       gqlPr: { isInMergeQueue: true, labels: { nodes: [] } },
       env: { MERGE_ENABLED: "false" },
       expectedStatus: "skipped",
       expectedReason: /merge-disabled/u,
+      expectNoMutations: true,
     },
   ];
 
@@ -470,5 +555,8 @@ test("reconcileDependabot fails closed and dequeues/disarms on human hold, verif
 
     assert.equal(outputs["auto-merge-status"], scenario.expectedStatus, scenario.name);
     assert.match(outputs["auto-merge-reason"], scenario.expectedReason, scenario.name);
+    if (scenario.expectNoMutations) {
+      assert.equal(github.graphqlCalls.length, 0, scenario.name);
+    }
   }
 });

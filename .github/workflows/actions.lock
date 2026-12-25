@@ -109,10 +109,10 @@ workflows:
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
     '.github/workflows/pr-check-contract-reusable.yml': []
     '.github/workflows/pr-check-contract.yml': []
-    '.github/workflows/pr-check-managed-files.yml':
-        - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
-        - 'actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3'
     '.github/workflows/pr-require-checks-detect-changes.yml':
+        - 'actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3'
+    '.github/workflows/pr-require-checks-managed-files.yml':
+        - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3'
     '.github/workflows/pr-require-checks-queue-holds.yml': []
     '.github/workflows/pr-require-checks-report-status.yml': []

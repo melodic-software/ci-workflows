@@ -281,10 +281,15 @@ class Surface {
 }
 
 function redactProblem(problem) {
-  return problem.replace(
-    /required check '[^']*' is no longer reported/gu,
-    "a required check is no longer reported",
-  );
+  return problem
+    .replace(
+      /required check '[^']*' is no longer reported/gu,
+      "a required check is no longer reported",
+    )
+    .replace(
+      /^.+: a ruleset requires it, but it no longer runs on (.+)$/u,
+      "a required workflow no longer runs on $1",
+    );
 }
 
 function newBreaksDetailed({ before, after, callers, repository }) {
