@@ -110,13 +110,13 @@ jobs:
           ENTERPRISE_SLUG: ${{ vars.CI_BUDGET_ENTERPRISE_SLUG }}
           SIMULATED_SPEND: ${{ inputs.simulated-spend }}
           SIMULATED_OVERFLOW_SPEND: ${{ inputs.simulated-overflow-spend }}
-          TARGET_TIER: ${{ inputs.target-tier }}
           OVERRIDE_REASON: ${{ inputs.override-reason }}
           TARGET_REPO: ${{ inputs.target-repo }}
           CLEANUP_CANARY: ${{ inputs.cleanup-canary && 'true' || 'false' }}
           OVERFLOW_METER_PROJECT_ID: ${{ secrets.UBICLOUD_PROJECT_ID }}
         with:
           dry-run: ${{ inputs.dry-run && 'true' || 'false' }}
+          target-tier: ${{ inputs.target-tier }}
           organization: ${{ github.repository_owner }}
           token: ${{ secrets.CI_BUDGET_FAILOVER_TOKEN }}
           billing-token: ${{ secrets.CI_BUDGET_BILLING_TOKEN }}

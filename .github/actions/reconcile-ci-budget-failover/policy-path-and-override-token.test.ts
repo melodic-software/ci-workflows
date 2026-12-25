@@ -265,33 +265,35 @@ describe("least-privilege repo-override-token routing", () => {
       );
     };
 
-    const options = parseCliOptionsFromEnv({
-      DRY_RUN: "false",
-      ORGANIZATION_NAME: "melodic-software",
-      FAILOVER_TOKEN: ORG_TOKEN_SENTINEL,
-      POLICY_PATH: policyPath,
-      GITHUB_REPOSITORY: "melodic-software/github-iac",
-      GITHUB_EVENT_PATH: eventPath,
-      GITHUB_API_URL: "https://api.example.test",
-      UTC_NOW: UTC_NOW.toISOString(),
-    });
+    for (const dryRunValue of ["false", "true"]) {
+      const options = parseCliOptionsFromEnv({
+        DRY_RUN: dryRunValue,
+        ORGANIZATION_NAME: "melodic-software",
+        FAILOVER_TOKEN: ORG_TOKEN_SENTINEL,
+        POLICY_PATH: policyPath,
+        GITHUB_REPOSITORY: "melodic-software/github-iac",
+        GITHUB_EVENT_PATH: eventPath,
+        GITHUB_API_URL: "https://api.example.test",
+        UTC_NOW: UTC_NOW.toISOString(),
+      });
 
-    const sut = await runFailoverCli(options, {
-      fetchImpl,
-      primaryMeter: makeHealthyPrimaryMeter(),
-      overflowMeter: makeHealthyOverflowMeter(),
-    });
+      const sut = await runFailoverCli(options, {
+        fetchImpl,
+        primaryMeter: makeHealthyPrimaryMeter(),
+        overflowMeter: makeHealthyOverflowMeter(),
+      });
 
-    assert.equal(sut.exitCode, 1);
-    assert.deepEqual(repoUrlsCalled, [], "must never hit /repos/ with an org-only token");
-    assert.equal(sut.repositoryOverrideDecisions?.length, 1);
-    assert.equal(sut.repositoryOverrideDecisions?.[0]?.failClosed, true);
-    assert.match(
-      sut.repositoryOverrideDecisions?.[0]?.errorMessage ?? "",
-      /Missing least-privilege repo-override-token \(REPO_OVERRIDE_TOKEN\)/u,
-    );
-    assert.equal(sut.summaryMarkdown.includes(ORG_TOKEN_SENTINEL), false);
-    assert.equal(sut.outputsText.includes(ORG_TOKEN_SENTINEL), false);
+      assert.equal(sut.exitCode, 1, `expected fail-closed exitCode=1 for DRY_RUN=${dryRunValue}`);
+      assert.deepEqual(repoUrlsCalled, [], "must never hit /repos/ with an org-only token");
+      assert.equal(sut.repositoryOverrideDecisions?.length, 1);
+      assert.equal(sut.repositoryOverrideDecisions?.[0]?.failClosed, true);
+      assert.match(
+        sut.repositoryOverrideDecisions?.[0]?.errorMessage ?? "",
+        /Missing least-privilege repo-override-token \(REPO_OVERRIDE_TOKEN\)/u,
+      );
+      assert.equal(sut.summaryMarkdown.includes(ORG_TOKEN_SENTINEL), false);
+      assert.equal(sut.outputsText.includes(ORG_TOKEN_SENTINEL), false);
+    }
   });
 
   test("single-repo canary mode continues using token without requiring repo-override-token", async () => {

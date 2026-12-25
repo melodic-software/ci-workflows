@@ -9,12 +9,19 @@ inputs:
     description: When true, evaluate and report the failover decision without mutating runner role variables.
     required: false
     default: "true"
+  target-tier:
+    description: Optional explicit tier ID override or rollback target.
+    required: false
+    default: ""
   organization:
     description: Target GitHub organization owning the spillover runner role variables.
     required: false
     default: ""
   token:
-    description: Optional organization-scoped GitHub token with Actions variable write and repository read access.
+    description: >-
+      Optional organization-scoped GitHub token with Actions variable write and
+      repository read access. For org-mode policy.repositoryOverrides, pass a
+      separate least-privilege repo-scoped token via step env REPO_OVERRIDE_TOKEN.
     required: false
     default: ""
   billing-token:
@@ -25,14 +32,10 @@ inputs:
     description: Optional overflow provider API token for Layer 2 current invoice metering.
     required: false
     default: ""
-  repo-override-token:
-    description: Optional least-privilege repository-scoped GitHub token with Actions variable access strictly for policy.repositoryOverrides targets.
-    required: false
-    default: ""
   options-json:
     description: >-
       Optional JSON object carrying non-secret settings: policy-path,
-      target-tier, enterprise, target-repo, cleanup-canary, simulated-spend,
+      enterprise, target-repo, cleanup-canary, simulated-spend,
       simulated-overflow-spend, overflow-meter-project-id, and override-reason.
     required: false
     default: "{}"
@@ -81,10 +84,10 @@ runs:
       shell: bash
       env:
         DRY_RUN: ${{ inputs.dry-run }}
+        TARGET_TIER: ${{ inputs.target-tier }}
         ORGANIZATION_NAME: ${{ inputs.organization }}
         FAILOVER_TOKEN: ${{ inputs.token }}
         BILLING_TOKEN: ${{ inputs.billing-token }}
         OVERFLOW_METER_TOKEN: ${{ inputs.overflow-meter-token }}
-        REPO_OVERRIDE_TOKEN: ${{ inputs.repo-override-token }}
         OPTIONS_JSON: ${{ inputs.options-json }}
       run: node "$GITHUB_ACTION_PATH/cli.ts"

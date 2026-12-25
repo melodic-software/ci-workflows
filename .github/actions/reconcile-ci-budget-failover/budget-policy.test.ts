@@ -262,16 +262,26 @@ describe("budget failover policy invariants", () => {
     );
   });
 
-  test("action.yml stays within 7 inputs with repo-override-token and on-ci-budget-failover.yml omits private boundary inputs", () => {
+  test("action.yml preserves the 7 contracted inputs, exposes provenance outputs, and on-ci-budget-failover.yml omits private boundary inputs", () => {
     const actionYaml = fs.readFileSync(path.join(import.meta.dirname, "action.yml"), "utf8");
     const inputsSection = /^inputs:\n((?: {2}.*\n|\n)*)/mu.exec(actionYaml)?.[1] ?? "";
     const inputNames = [...inputsSection.matchAll(/^ {2}([a-z0-9-]+):/gmu)].map(
       (match) => match[1],
     );
     assert.ok(inputNames.length <= 7, `action.yml has ${inputNames.length} inputs (max 7)`);
-    assert.equal(inputNames.includes("repo-override-token"), true);
-    assert.match(actionYaml, /REPO_OVERRIDE_TOKEN: \$\{\{ inputs\.repo-override-token \}\}/u);
+    assert.deepEqual(inputNames, [
+      "dry-run",
+      "target-tier",
+      "organization",
+      "token",
+      "billing-token",
+      "overflow-meter-token",
+      "options-json",
+    ]);
+    assert.match(actionYaml, /REPO_OVERRIDE_TOKEN/u);
     assert.match(actionYaml, /policy-path/u);
+    assert.doesNotMatch(actionYaml, /^\s+REPO_OVERRIDE_TOKEN:/mu);
+    assert.doesNotMatch(actionYaml, /^\s+POLICY_PATH:/mu);
     assert.match(actionYaml, /policy-source:\n[\s\S]*steps\.reconcile\.outputs\.policy-source/u);
     assert.match(actionYaml, /policy-sha256:\n[\s\S]*steps\.reconcile\.outputs\.policy-sha256/u);
 

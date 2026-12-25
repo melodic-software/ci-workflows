@@ -721,7 +721,7 @@ async function reconcileSingleRepositoryOverride(params: {
   readonly orgStateReadable: boolean;
   readonly overflowBilling?: OverflowBillingSnapshot | undefined;
   readonly effectiveDryRun: boolean;
-  readonly createStore: ((owner: string, repo: string) => VariableStore) | undefined;
+  readonly createStore: (owner: string, repo: string) => VariableStore;
 }): Promise<RepositoryOverrideDecision> {
   const {
     policy,
@@ -735,15 +735,10 @@ async function reconcileSingleRepositoryOverride(params: {
   } = params;
   try {
     const { owner, repo } = parseTargetRepository(options.organization, override.repository);
-    const repoStore = createStore?.(owner, repo);
-    let currentTierId: string | undefined;
-    let currentRoleValues: Partial<Record<SpilloverRoleVariable, string>> = {};
-
-    if (repoStore !== undefined) {
-      const liveState = await repoStore.readRunnerState();
-      currentTierId = liveState.activeTierId;
-      currentRoleValues = liveState.roleValues;
-    }
+    const repoStore = createStore(owner, repo);
+    const liveState = await repoStore.readRunnerState();
+    const currentTierId = liveState.activeTierId;
+    const currentRoleValues = liveState.roleValues;
 
     const evaluated = evaluateRepositoryOverride({
       policy,
