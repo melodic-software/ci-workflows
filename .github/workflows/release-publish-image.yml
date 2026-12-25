@@ -95,6 +95,9 @@ jobs:
     needs:
       - build-and-scan
     if: ${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.publish) }}
+    concurrency:
+      group: publish-ci-image-${{ matrix.image }}
+      cancel-in-progress: false
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_BUILD || 'ubuntu-24.04' }}
     timeout-minutes: 20
     cache-mode: none

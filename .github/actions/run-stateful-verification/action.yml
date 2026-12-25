@@ -56,6 +56,9 @@ outputs:
   should-fail:
     description: '`true` when verification failed under enforcing mode.'
     value: ${{ steps.run.outputs.should-fail }}
+  artifact-name:
+    description: Canonical Actions artifact name for uploaded evidence, or empty when unconfigured.
+    value: ${{ steps.run.outputs.artifact-name }}
 
 runs:
   using: composite

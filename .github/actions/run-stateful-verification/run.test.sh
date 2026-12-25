@@ -177,4 +177,39 @@ grep -Fxq "mode=web" "$out_mode_override"
 grep -Fxq "outcome=success" "$out_mode_override"
 grep -Fxq "web:--seed=99" "$work/tmp-mode-override/stateful-verification-evidence/override.txt"
 
+repo_bad_json="$work/repo-bad-json"
+mkdir -p "$repo_bad_json"
+printf '{invalid json\n' >"$repo_bad_json/automation.json"
+out_bad_json="$work/out-bad-json"
+: >"$out_bad_json"
+if (
+  cd "$repo_bad_json"
+  RUNNER_TEMP="$work/tmp-bad-json" GITHUB_OUTPUT="$out_bad_json" bash "$run_script"
+) 2>/dev/null; then
+  echo "expected malformed automation.json to fail closed" >&2
+  exit 1
+fi
+
+repo_bg="$work/repo-bg"
+mkdir -p "$repo_bg"
+cat >"$repo_bg/automation.json" <<'JSON'
+{
+  "schemaVersion": 1,
+  "checks": {
+    "statefulVerification": {
+      "mode": "api",
+      "command": "sleep 30 &\necho done-with-bg"
+    }
+  }
+}
+JSON
+out_bg="$work/out-bg"
+: >"$out_bg"
+(
+  cd "$repo_bg"
+  RUNNER_TEMP="$work/tmp-bg" GITHUB_OUTPUT="$out_bg" timeout 10 bash "$run_script"
+)
+grep -Fxq "outcome=success" "$out_bg"
+grep -Fxq "done-with-bg" "$work/tmp-bg/stateful-verification-evidence/verification.log"
+
 echo "run-stateful-verification tests passed"

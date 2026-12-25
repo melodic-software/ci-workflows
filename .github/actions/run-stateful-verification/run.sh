@@ -9,9 +9,17 @@ command_str="${INPUT_COMMAND:-}"
 mode="${INPUT_MODE:-}"
 seed_flag="${INPUT_SEED_FLAG:-}"
 
+cfg_tmp=""
+trap 'rm -f -- "${cfg_tmp:-}"' EXIT
+
 if [[ -f "$config_path" ]]; then
+  mkdir -p -- "${RUNNER_TEMP:-/tmp}"
+  cfg_tmp="$(mktemp "${RUNNER_TEMP:-/tmp}/stateful-cfg.XXXXXXXX")"
+  node "$here/stateful-io.mjs" read-config "$config_path" >"$cfg_tmp"
   cfg_fields=()
-  mapfile -d '' -t cfg_fields < <(node "$here/stateful-io.mjs" read-config "$config_path")
+  mapfile -d '' -t cfg_fields <"$cfg_tmp"
+  rm -f -- "$cfg_tmp"
+  cfg_tmp=""
   [[ -n "$command_str" ]] || command_str="${cfg_fields[0]:-}"
   [[ -n "$mode" ]] || mode="${cfg_fields[1]:-}"
   [[ -n "$seed_flag" ]] || seed_flag="${cfg_fields[2]:-}"
@@ -26,6 +34,7 @@ if [[ -z "${command_str//[[:space:]]/}" ]]; then
     echo "evidence-count=0"
     echo "manifest-path="
     echo "should-fail=false"
+    echo "artifact-name="
   } >>"$GITHUB_OUTPUT"
   exit 0
 fi
@@ -42,10 +51,17 @@ evidence_dir="${RUNNER_TEMP:-/tmp}/stateful-verification-evidence"
 rm -rf -- "$evidence_dir"
 mkdir -p -- "$evidence_dir"
 
+artifact_suffix="${ARTIFACT_SUFFIX:-}"
+artifact_name="stateful-verification-evidence-${GITHUB_RUN_ID:-0}-${GITHUB_RUN_ATTEMPT:-1}"
+if [[ -n "$artifact_suffix" ]]; then
+  artifact_name="${artifact_name}-${artifact_suffix}"
+fi
+
 {
   echo "configured=true"
   echo "mode=${mode}"
   echo "evidence-dir=${evidence_dir}"
+  echo "artifact-name=${artifact_name}"
 } >>"$GITHUB_OUTPUT"
 
 start_ms="$(date +%s%3N 2>/dev/null || echo 0)"
@@ -56,10 +72,20 @@ set +e
   if [[ -n "$seed_flag" ]]; then
     export STATEFUL_VERIFY_SEED_FLAG="$seed_flag"
   fi
-  bash -eo pipefail -c "$command_str"
-) 2>&1 | tee "$evidence_dir/verification.log"
-run_rc=${PIPESTATUS[0]}
+  if command -v setsid >/dev/null 2>&1; then
+    setsid bash -eo pipefail -c "$command_str" >"$evidence_dir/verification.log" 2>&1 &
+    cmd_pid=$!
+    wait "$cmd_pid"
+    rc=$?
+    kill -- -"$cmd_pid" 2>/dev/null || true
+    exit "$rc"
+  else
+    bash -eo pipefail -c "$command_str" >"$evidence_dir/verification.log" 2>&1
+  fi
+)
+run_rc=$?
 set -e
+cat "$evidence_dir/verification.log"
 end_ms="$(date +%s%3N 2>/dev/null || echo 0)"
 duration_ms=0
 if [[ "$start_ms" =~ ^[0-9]+$ && "$end_ms" =~ ^[0-9]+$ && "$end_ms" -ge "$start_ms" ]]; then

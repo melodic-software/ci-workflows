@@ -31,6 +31,14 @@ function classifyScalar(raw) {
   return null;
 }
 
+function normalizeEcosystem(ecosystem) {
+  const lower = ecosystem.trim().toLowerCase();
+  if (lower.startsWith("ubuntu:") && lower.endsWith(":lts")) {
+    return lower.slice(0, -4);
+  }
+  return lower;
+}
+
 function matchesScannedPackage(affectedPkg, scannedPkg) {
   if (!affectedPkg || typeof affectedPkg !== "object") return false;
   if (scannedPkg?.name) {
@@ -44,7 +52,7 @@ function matchesScannedPackage(affectedPkg, scannedPkg) {
   if (scannedPkg?.ecosystem) {
     if (
       typeof affectedPkg.ecosystem !== "string" ||
-      affectedPkg.ecosystem.toLowerCase() !== scannedPkg.ecosystem.toLowerCase()
+      normalizeEcosystem(affectedPkg.ecosystem) !== normalizeEcosystem(scannedPkg.ecosystem)
     ) {
       return false;
     }

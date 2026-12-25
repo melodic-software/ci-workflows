@@ -4,12 +4,19 @@ import { fileURLToPath } from "node:url";
 
 const DIGEST_REF = /^[^\s]+@sha256:[0-9a-f]{64}$/u;
 
-function logicalLines(content) {
+function logicalLines(content, errors, label) {
   const joined = [];
   let buffer = "";
+  let inDirectives = true;
   for (const rawLine of content.split(/\r?\n/u)) {
     const trimmed = rawLine.trim();
-    if (!buffer && (trimmed === "" || trimmed.startsWith("#"))) continue;
+    if (inDirectives && /^#\s*escape\s*=/iu.test(trimmed)) {
+      errors.push(`${label}: custom # escape= parser directive is not permitted`);
+      continue;
+    }
+    if (trimmed.startsWith("#")) continue;
+    if (!buffer && trimmed === "") continue;
+    inDirectives = false;
     if (trimmed.endsWith("\\")) {
       buffer += `${trimmed.slice(0, -1)} `;
     } else {
@@ -35,14 +42,10 @@ function parseFromInstruction(rest) {
   return { imageRef, stageName };
 }
 
-function parseCopyFrom(rest) {
-  const tokens = rest.trim().split(/\s+/u);
-  for (const token of tokens) {
-    if (!token.startsWith("--")) break;
-    const match = /^--from=(.+)$/iu.exec(token);
-    if (match) return match[1];
-  }
-  return null;
+function isAllowedStageOrDigest(ref, state) {
+  const isStageIndex = /^\d+$/u.test(ref) && Number(ref) < state.stageCount;
+  const isStageName = state.stageNames.has(ref.toLowerCase());
+  return isStageIndex || isStageName || DIGEST_REF.test(ref);
 }
 
 function validateFromInstruction(rest, state) {
@@ -59,32 +62,59 @@ function validateFromInstruction(rest, state) {
 }
 
 function validateCopyInstruction(rest, state) {
-  const fromRef = parseCopyFrom(rest);
-  if (!fromRef) return;
-  const isStageIndex = /^\d+$/u.test(fromRef) && Number(fromRef) < state.stageCount;
-  const isStageName = state.stageNames.has(fromRef.toLowerCase());
-  if (!isStageIndex && !isStageName && !DIGEST_REF.test(fromRef)) {
-    state.errors.push(
-      `${state.label}: external COPY --from reference must be pinned by @sha256 digest: ${fromRef}`,
-    );
+  for (const token of rest.trim().split(/\s+/u)) {
+    if (!token.startsWith("--")) break;
+    const match = /^--from=(.+)$/iu.exec(token);
+    if (match && !isAllowedStageOrDigest(match[1], state)) {
+      state.errors.push(
+        `${state.label}: external COPY --from reference must be pinned by @sha256 digest: ${match[1]}`,
+      );
+    }
+  }
+}
+
+function validateRunMounts(rest, state) {
+  for (const token of rest.trim().split(/\s+/u)) {
+    if (!token.startsWith("--")) break;
+    const mountMatch = /^--mount=(.+)$/iu.exec(token);
+    if (!mountMatch) continue;
+    for (const part of mountMatch[1].split(",")) {
+      const fromMatch = /^from=(.+)$/iu.exec(part.trim());
+      if (fromMatch && !isAllowedStageOrDigest(fromMatch[1], state)) {
+        state.errors.push(
+          `${state.label}: external RUN --mount from= reference must be pinned by @sha256 digest: ${fromMatch[1]}`,
+        );
+      }
+    }
+  }
+}
+
+function checkInstruction(line, state) {
+  if (/^onbuild\s+/iu.test(line)) {
+    state.errors.push(`${state.label}: ONBUILD instructions are not permitted`);
+    return;
+  }
+  const fromMatch = /^from\s+(.+)$/iu.exec(line);
+  if (fromMatch) {
+    validateFromInstruction(fromMatch[1], state);
+    return;
+  }
+  const copyMatch = /^copy\s+(.+)$/iu.exec(line);
+  if (copyMatch) {
+    validateCopyInstruction(copyMatch[1], state);
+    return;
+  }
+  const runMatch = /^run\s+(.+)$/iu.exec(line);
+  if (runMatch) {
+    validateRunMounts(runMatch[1], state);
   }
 }
 
 export function validateDockerfilePins(content, label = "Dockerfile") {
   const state = { label, errors: [], stageNames: new Set(), stageCount: 0 };
-
-  for (const line of logicalLines(content)) {
-    const fromMatch = /^from\s+(.+)$/iu.exec(line);
-    if (fromMatch) {
-      validateFromInstruction(fromMatch[1], state);
-      continue;
-    }
-    const copyMatch = /^copy\s+(.+)$/iu.exec(line);
-    if (copyMatch) {
-      validateCopyInstruction(copyMatch[1], state);
-    }
+  for (const line of logicalLines(content, state.errors, label)) {
+    checkInstruction(line, state);
   }
-
   if (state.stageCount === 0) {
     state.errors.push(`${label}: Dockerfile contains no FROM instruction`);
   }

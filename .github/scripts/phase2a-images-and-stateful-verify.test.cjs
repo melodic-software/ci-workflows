@@ -106,6 +106,30 @@ test("check-dockerfile-pins.mjs validates every FROM and external COPY --from ac
   const res2 = runDockerfilePins(unpinnedCopyFrom);
   assert.equal(res2.ok, false);
   assert.match(res2.stderr, /golang:1\.24/u);
+
+  const unpinnedRunMount = [
+    `FROM ubuntu:24.04@sha256:${SAMPLE_DIGEST}`,
+    `RUN --mount=type=bind,from=alpine:latest,source=/etc,target=/mnt/etc true`,
+  ].join("\n");
+  const res3 = runDockerfilePins(unpinnedRunMount);
+  assert.equal(res3.ok, false);
+  assert.match(res3.stderr, /alpine:latest/u);
+
+  const commentInContinuation = [
+    `FROM ubuntu:24.04@sha256:${SAMPLE_DIGEST}`,
+    `COPY \\`,
+    `# comment inside continuation`,
+    `--from=alpine:3.20 /a /b`,
+  ].join("\n");
+  const res4 = runDockerfilePins(commentInContinuation);
+  assert.equal(res4.ok, false);
+  assert.match(res4.stderr, /alpine:3\.20/u);
+
+  const escapeDirective = `# escape=\`\nFROM ubuntu:24.04@sha256:${SAMPLE_DIGEST}\n`;
+  assert.equal(runDockerfilePins(escapeDirective).ok, false);
+
+  const onbuildInst = `FROM ubuntu:24.04@sha256:${SAMPLE_DIGEST}\nONBUILD COPY . /app\n`;
+  assert.equal(runDockerfilePins(onbuildInst).ok, false);
 });
 
 test("check-osv-image-report.mjs blocks fixable OS advisories via groups.max_severity, distro words, or unknown severity and ignores non-matching releases", () => {
@@ -114,7 +138,7 @@ test("check-osv-image-report.mjs blocks fixable OS advisories via groups.max_sev
       {
         packages: [
           {
-            package: { name: "openssl", ecosystem: "Ubuntu:24.04:LTS" },
+            package: { name: "openssl", ecosystem: "Ubuntu:24.04" },
             vulnerabilities: [
               {
                 id: "UBUNTU-CVE-2026-0001",
@@ -126,7 +150,7 @@ test("check-osv-image-report.mjs blocks fixable OS advisories via groups.max_sev
                 ],
                 affected: [
                   {
-                    package: { name: "openssl", ecosystem: "Ubuntu:24.04:LTS" },
+                    package: { name: "openssl", ecosystem: "Ubuntu:24.04" },
                     ranges: [
                       {
                         events: [{ introduced: "0" }, { fixed: "3.0.13-0ubuntu3.2" }],
@@ -210,7 +234,7 @@ test("check-osv-image-report.mjs blocks fixable OS advisories via groups.max_sev
       {
         packages: [
           {
-            package: { name: "openssl", ecosystem: "Ubuntu:24.04:LTS" },
+            package: { name: "openssl", ecosystem: "Ubuntu:24.04" },
             vulnerabilities: [
               {
                 id: "UBUNTU-CVE-2026-0004",
@@ -229,7 +253,7 @@ test("check-osv-image-report.mjs blocks fixable OS advisories via groups.max_sev
                 id: "UBUNTU-CVE-2026-0005",
                 affected: [
                   {
-                    package: { name: "openssl", ecosystem: "Ubuntu:24.04:LTS" },
+                    package: { name: "openssl", ecosystem: "Ubuntu:24.04" },
                     ranges: [{ events: [{ introduced: "0" }] }],
                   },
                 ],
@@ -238,7 +262,7 @@ test("check-osv-image-report.mjs blocks fixable OS advisories via groups.max_sev
                 id: "UBUNTU-CVE-2026-0006",
                 affected: [
                   {
-                    package: { name: "openssl", ecosystem: "Ubuntu:24.04:LTS" },
+                    package: { name: "openssl", ecosystem: "Ubuntu:24.04" },
                     ranges: [
                       {
                         events: [{ introduced: "0" }, { fixed: "3.0.13-0ubuntu3.3" }],
