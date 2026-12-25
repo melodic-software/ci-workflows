@@ -29,24 +29,12 @@ if ((rc != 0 && rc != 1)); then
 fi
 
 if ((rc == 1)); then
-  fixable_high="$(
-    jq '[
-      .results[]?.packages[]?.vulnerabilities[]?
-      | select(
-          any(.affected[]?.ranges[]?.events[]?; has("fixed"))
-          and (
-            (.database_specific.severity // "" | ascii_upcase | IN("HIGH", "CRITICAL"))
-            or any(.severity[]?; (.score // "" | tonumber? // 0) >= 7)
-          )
-        )
-      | .id
-    ] | unique | length' "$osv_report"
-  )"
+  fixable_high="$(node .github/scripts/check-osv-image-report.mjs "$osv_report")"
   if ((fixable_high > 0)); then
-    echo "::error title=OSV image gate blocked::${IMAGE_NAME} has ${fixable_high} fixable HIGH/CRITICAL vulnerability(ies); refresh base image before publishing." >&2
+    echo "::error title=OSV image gate blocked::${IMAGE_NAME} has ${fixable_high} fixable HIGH/CRITICAL/unknown-severity vulnerability(ies); refresh base image before publishing." >&2
     exit 1
   fi
-  echo "::warning title=OSV image findings::OSV-Scanner reported non-blocking vulnerabilities in ${IMAGE_NAME} (0 fixable HIGH/CRITICAL)."
+  echo "::warning title=OSV image findings::OSV-Scanner reported non-blocking vulnerabilities in ${IMAGE_NAME} (0 fixable HIGH/CRITICAL/unknown)."
 fi
 
 echo "archive=${tar_path}" >>"$GITHUB_OUTPUT"

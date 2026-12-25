@@ -119,4 +119,62 @@ out4="$work/out4"
 grep -Fxq "outcome=failure" "$out4"
 grep -Fxq "should-fail=false" "$out4"
 
+repo_multiline="$work/repo-multiline"
+mkdir -p "$repo_multiline"
+cat >"$repo_multiline/automation.json" <<'JSON'
+{
+  "schemaVersion": 1,
+  "checks": {
+    "statefulVerification": {
+      "mode": "web",
+      "command": "# start verification\necho step-1\nexit 7"
+    }
+  }
+}
+JSON
+out_multiline="$work/out-multiline"
+: >"$out_multiline"
+(
+  cd "$repo_multiline"
+  RUNNER_TEMP="$work/tmp-multiline" GITHUB_OUTPUT="$out_multiline" ENFORCEMENT_MODE=enforcing bash "$run_script"
+)
+grep -Fxq "configured=true" "$out_multiline"
+grep -Fxq "outcome=failure" "$out_multiline"
+grep -Fxq "should-fail=true" "$out_multiline"
+
+repo_mode_only="$work/repo-mode-only"
+mkdir -p "$repo_mode_only"
+cat >"$repo_mode_only/automation.json" <<'JSON'
+{
+  "schemaVersion": 1,
+  "checks": {
+    "statefulVerification": {
+      "mode": "web",
+      "seedFlag": "--seed=99"
+    }
+  }
+}
+JSON
+out_mode_only="$work/out-mode-only"
+: >"$out_mode_only"
+(
+  cd "$repo_mode_only"
+  RUNNER_TEMP="$work/tmp-mode-only" GITHUB_OUTPUT="$out_mode_only" bash "$run_script"
+)
+grep -Fxq "configured=false" "$out_mode_only"
+grep -Fxq "outcome=skipped" "$out_mode_only"
+
+out_mode_override="$work/out-mode-override"
+: >"$out_mode_override"
+(
+  cd "$repo_mode_only"
+  RUNNER_TEMP="$work/tmp-mode-override" GITHUB_OUTPUT="$out_mode_override" \
+    INPUT_COMMAND='printf "%s:%s" "$STATEFUL_VERIFY_MODE" "$STATEFUL_VERIFY_SEED_FLAG" >"$STATEFUL_VERIFY_EVIDENCE_DIR/override.txt"' \
+    bash "$run_script"
+)
+grep -Fxq "configured=true" "$out_mode_override"
+grep -Fxq "mode=web" "$out_mode_override"
+grep -Fxq "outcome=success" "$out_mode_override"
+grep -Fxq "web:--seed=99" "$work/tmp-mode-override/stateful-verification-evidence/override.txt"
+
 echo "run-stateful-verification tests passed"

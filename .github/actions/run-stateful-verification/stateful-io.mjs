@@ -8,8 +8,9 @@ function readConfig(configPath) {
   if (!configPath || !fs.existsSync(configPath)) return;
   const cfg = JSON.parse(fs.readFileSync(configPath, "utf8"));
   const sv = cfg?.checks?.statefulVerification ?? {};
-  const clean = (value) => (typeof value === "string" ? value.replaceAll(/[\r\n\t]/gu, " ") : "");
-  process.stdout.write(`${[clean(sv.command), clean(sv.mode), clean(sv.seedFlag)].join("\t")}\n`);
+  const command = typeof sv.command === "string" ? sv.command : "";
+  const scalar = (value) => (typeof value === "string" ? value.trim() : "");
+  process.stdout.write(`${[command, scalar(sv.mode), scalar(sv.seedFlag)].join("\0")}\0`);
 }
 
 function collectFiles(dir, current, manifestOut, files) {

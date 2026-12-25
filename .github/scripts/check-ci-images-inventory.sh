@@ -32,10 +32,7 @@ while IFS=$'\t' read -r name dockerfile context; do
     echo "::error::${dockerfile} must pin frontend '# syntax=${expected_frontend}'" >&2
     exit 1
   fi
-  if ! grep -Eq '^FROM[[:space:]]+[^[:space:]]+@sha256:[0-9a-f]{64}$' "$dockerfile"; then
-    echo "::error::${dockerfile} must pin its FROM base image by immutable @sha256 digest" >&2
-    exit 1
-  fi
+  node .github/scripts/check-dockerfile-pins.mjs "$dockerfile"
   echo "Running Docker Build checks for ${name} (${dockerfile}, context=${context})"
   docker buildx build --check --file "$dockerfile" "$context"
 done < <(jq -r '.images[] | [.name, .dockerfile, .context] | @tsv' "$inventory")

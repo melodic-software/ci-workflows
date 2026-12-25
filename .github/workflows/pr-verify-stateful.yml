@@ -86,27 +86,33 @@ jobs:
       pull-requests: write
     steps:
       - name: Download canonical evidence bundle
+        id: download
         if: ${{ !cancelled() && needs.verify.outputs.configured == 'true' }}
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.verify.outputs.evidence-artifact }}
           path: ${{ runner.temp }}/pr-evidence
 
       - name: Render validated evidence summary
-        if: ${{ !cancelled() && needs.verify.outputs.configured == 'true' }}
+        id: render
+        if: ${{ steps.download.outcome == 'success' }}
+        continue-on-error: true
         uses: $/.github/actions/run-stateful-verification
         with:
           summary-from-manifest: ${{ runner.temp }}/pr-evidence/evidence-manifest.v1.json
-          summary-out: ${{ runner.temp }}/pr-evidence/pr-artifact-summary.md
+          summary-out: ${{ runner.temp }}/pr-artifact-summary.md
 
       - name: Publish optional PR artifact preview
-        if: ${{ !cancelled() && needs.verify.outputs.configured == 'true' }}
+        id: publish
+        if: ${{ steps.render.outcome == 'success' }}
+        continue-on-error: true
         uses: $/.github/actions/publish-github-artifact
         with:
           kind: pr
           target: ${{ github.event.pull_request.number }}
           name: stateful-verification-evidence
-          body-file: ${{ runner.temp }}/pr-evidence/pr-artifact-summary.md
+          body-file: ${{ runner.temp }}/pr-artifact-summary.md
           commit: ${{ github.event.pull_request.head.sha }}
           repository: ${{ github.repository }}
           github-token: ${{ github.token }}

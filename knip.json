@@ -30,7 +30,8 @@
         ".github/actions/run-stateful-verification/stateful-io.mjs",
         ".github/actions/setup-api-budget/{api-budget,rate-guard}.mjs",
         ".github/actions/setup-check-tool-cache/compute-cache-key.mjs",
-        ".github/scripts/check-private-callers.cjs"
+        ".github/scripts/check-private-callers.cjs",
+        ".github/scripts/{check-dockerfile-pins,check-osv-image-report}.mjs"
       ],
       "project": [".github/{actions,scripts}/**/*.{js,cjs,mjs,ts,mts}"],
       "ignoreBinaries": ["gitleaks", "uvx"]

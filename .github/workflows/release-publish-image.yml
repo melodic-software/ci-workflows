@@ -6,6 +6,8 @@ on:
       - 'images/**'
       - '.github/workflows/release-publish-image.yml'
       - '.github/scripts/check-ci-images-inventory.sh'
+      - '.github/scripts/check-dockerfile-pins.mjs'
+      - '.github/scripts/check-osv-image-report.mjs'
       - '.github/scripts/build-and-scan-ci-image.sh'
       - '.github/scripts/publish-ci-image.sh'
   push:
@@ -15,6 +17,8 @@ on:
       - 'images/**'
       - '.github/workflows/release-publish-image.yml'
       - '.github/scripts/check-ci-images-inventory.sh'
+      - '.github/scripts/check-dockerfile-pins.mjs'
+      - '.github/scripts/check-osv-image-report.mjs'
       - '.github/scripts/build-and-scan-ci-image.sh'
       - '.github/scripts/publish-ci-image.sh'
   schedule:
@@ -29,8 +33,8 @@ on:
 permissions: {}
 
 concurrency:
-  group: release-publish-image-${{ github.ref }}
-  cancel-in-progress: false
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   validate-dockerfiles:

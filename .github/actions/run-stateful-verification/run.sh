@@ -10,11 +10,11 @@ mode="${INPUT_MODE:-}"
 seed_flag="${INPUT_SEED_FLAG:-}"
 
 if [[ -f "$config_path" ]]; then
-  read_from_config="$(node "$here/stateful-io.mjs" read-config "$config_path")"
-  IFS=$'\t' read -r cfg_command cfg_mode cfg_seed <<<"$read_from_config"
-  [[ -n "$command_str" ]] || command_str="${cfg_command:-}"
-  [[ -n "$mode" ]] || mode="${cfg_mode:-}"
-  [[ -n "$seed_flag" ]] || seed_flag="${cfg_seed:-}"
+  cfg_fields=()
+  mapfile -d '' -t cfg_fields < <(node "$here/stateful-io.mjs" read-config "$config_path")
+  [[ -n "$command_str" ]] || command_str="${cfg_fields[0]:-}"
+  [[ -n "$mode" ]] || mode="${cfg_fields[1]:-}"
+  [[ -n "$seed_flag" ]] || seed_flag="${cfg_fields[2]:-}"
 fi
 
 if [[ -z "${command_str//[[:space:]]/}" ]]; then
