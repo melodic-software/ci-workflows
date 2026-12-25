@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, test } from "node:test";
 
 import {
@@ -737,6 +740,69 @@ describe("require-review-verdict", () => {
     });
     return verifyPullRequest(gh, options);
   }
+
+  test("accepts a review started by hand only from a human in the configured list", (t) => {
+    const directory = mkdtempSync(path.join(tmpdir(), "trusted-humans-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const actor = { type: "User", id: 666 };
+    const run = makeReviewRun(100, {
+      event: "workflow_dispatch",
+      head_branch: "main",
+      actor,
+      triggering_actor: actor,
+    });
+    const gh = {
+      rest(endpoint) {
+        if (endpoint.includes("event=workflow_dispatch")) return { workflow_runs: [run] };
+        if (endpoint.includes("check-suites/200/")) {
+          return {
+            check_runs: [
+              makeVerdictCheck(300),
+              makeVerdictCheck(301, { name: "Verify Trigger / Verify Trigger" }),
+            ],
+          };
+        }
+        if (endpoint.includes("runs/100/artifacts")) {
+          const context = { ...makeVerdictArtifact(100, 9), id: 401 };
+          return {
+            artifacts: [
+              makeVerdictArtifact(100, 9),
+              { ...context, name: "automation-pr-context-9-1" },
+            ],
+          };
+        }
+        if (endpoint.includes("issues/9/comments")) {
+          return [makeVerdictComment(500, passMeta(SHA_A))];
+        }
+        return { workflow_runs: [] };
+      },
+      readArtifactFile(_repo, _id, member) {
+        if (member === "partition-summary.json") {
+          return JSON.stringify({ pr_number: 9, head_sha: SHA_A, base_ref: "main" });
+        }
+        return member === "telemetry.jsonl"
+          ? makeTelemetry({ runId: 100, attempt: 1, pr: 9, repo: "acme/app" })
+          : "";
+      },
+      sleep() {},
+    };
+    const verifyWith = (list) => {
+      const file = path.join(directory, "trusted-actors.json");
+      writeFileSync(file, JSON.stringify(list));
+      return verifyPullRequest(
+        gh,
+        reviewOptions({
+          "verdict-bot-login": "review-bot[bot]",
+          "verdict-bot-id": 42,
+          "trusted-actors-file": file,
+        }),
+      );
+    };
+
+    const listed = verifyWith({ actors: [{ kind: "human", id: 666 }] });
+    assert.equal(listed.provenance, "workflow-dispatch");
+    assert.throws(() => verifyWith({}), /triggered by an untrusted actor/u);
+  });
 
   test("walks past newer verdictless unrelated-label success run to older passing verdict run", () => {
     const res = runWalkback([makeReviewRun(100), makeReviewRun(101)], {

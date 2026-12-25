@@ -178,6 +178,7 @@ function inspectProposalDisclosure(
     ...proposal.targetPaths,
     ...proposal.evidence,
     ...proposal.acceptanceCriteria,
+    ...(proposal.outOfScope ?? []),
   ].join("\n");
   const matched = matchSecurityRule(combined);
   if (matched !== undefined) {

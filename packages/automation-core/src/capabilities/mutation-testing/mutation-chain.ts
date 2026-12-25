@@ -122,9 +122,12 @@ export function computePartitionPayloadHash(
       mutantId: o.mutantId,
       path: o.path,
       line: o.line,
+      mutator: o.mutator,
       status: o.status,
       exitCode: o.exitCode,
       restored: o.restored,
+      inChangedDiff: o.inChangedDiff,
+      replacementPreview: o.replacementPreview,
     }))
     .sort((a, b) => a.mutantId.localeCompare(b.mutantId));
   return sha256Hex(

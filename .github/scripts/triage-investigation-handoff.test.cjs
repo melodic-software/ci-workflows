@@ -106,9 +106,33 @@ test("a payload without a work item reference is rejected with the validator's r
   assert.equal(decision.reason, "Missing valid workItemRef with string WorkItemId");
 });
 
+async function resolveChanged(change) {
+  const { resolveHandoffFromRun } = await load();
+  const payload = JSON.stringify({ ...JSON.parse(HANDOFF), ...change });
+  const { fetchImpl } = fakeGithub(zipOf("triage-handoff.json", payload));
+  return resolveHandoffFromRun({ ...RUN, fetchImpl });
+}
+
+test("only a positive integer issue number and a valid traceparent are passed on", async () => {
+  const { workItemRef } = JSON.parse(HANDOFF);
+  const withId = (id) => resolveChanged({ workItemRef: { ...workItemRef, id } });
+  const decisions = await Promise.all(["1", "0", "-4", "4.5", "ABC-42", ""].map(withId));
+  assert.deepEqual(
+    decisions.map((decision) => [decision.shouldInvoke, decision.issueNumber, decision.reason]),
+    [
+      [true, "1", "handoff-validated"],
+      ...Array.from({ length: 5 }, () => [false, "", "handoff-invalid-issue-number"]),
+    ],
+  );
+
+  const invalidTrace = await resolveChanged({ traceparent: `${TRACEPARENT}\nreason=second-line` });
+  assert.equal(invalidTrace.shouldInvoke, true);
+  assert.equal(invalidTrace.traceparent, "");
+});
+
 test("each decision field is written as one step output, line breaks included", async (t) => {
-  const traceparent = `${TRACEPARENT}\nreason=second-line`;
-  const zip = zipOf("triage-handoff.json", JSON.stringify({ ...JSON.parse(HANDOFF), traceparent }));
+  const nextAction = "implement\nshould-invoke=true";
+  const zip = zipOf("triage-handoff.json", JSON.stringify({ ...JSON.parse(HANDOFF), nextAction }));
   const server = http.createServer((request, response) => {
     response.end(
       request.url.endsWith("/zip")
@@ -136,22 +160,23 @@ test("each decision field is written as one step output, line breaks included", 
       },
     },
   );
+  const reason = `handoff-non-investigation-action:${nextAction}`;
   assert.equal(
     stdout,
-    '{"shouldInvoke":true,"issueNumber":"42","commandLabel":"needs-exploration","reason":"handoff-validated"}\n',
+    `${JSON.stringify({ shouldInvoke: false, issueNumber: "", commandLabel: "", reason })}\n`,
   );
   const written = fs.readFileSync(output, "utf8");
-  const [, delimiter] = /^traceparent<<(EOF_\w+)$/mu.exec(written) ?? [];
+  const [, delimiter] = /^reason<<(EOF_\w+)$/mu.exec(written) ?? [];
   assert.equal(
     written,
     [
-      "should-invoke=true",
-      "issue-number=42",
-      "command-label=needs-exploration",
-      `traceparent<<${delimiter}`,
-      traceparent,
+      "should-invoke=false",
+      "issue-number=",
+      "command-label=",
+      "traceparent=",
+      `reason<<${delimiter}`,
+      reason,
       delimiter,
-      "reason=handoff-validated",
       "",
     ].join("\n"),
   );
