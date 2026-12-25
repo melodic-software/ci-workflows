@@ -275,8 +275,16 @@ function parseLineChangedFiles(rawText, includeRenameSource) {
   return changedFiles;
 }
 
-function parseRawChangedFiles(rawFile, { includeRenameSource = false } = {}) {
-  if (!rawFile || !fs.existsSync(rawFile)) return [];
+function parseRawChangedFiles(rawFile, { includeRenameSource = false, requireFile = false } = {}) {
+  if (!rawFile) return [];
+  if (!fs.existsSync(rawFile)) {
+    if (requireFile) {
+      throw new Error(
+        `Missing PR raw diff file at ${rawFile}; cannot evaluate review policy self-edit fail-closed.`,
+      );
+    }
+    return [];
+  }
   const rawText = fs.readFileSync(rawFile, "utf8");
   return rawText.includes("\0")
     ? parseNulChangedFiles(rawText, includeRenameSource)
@@ -360,17 +368,21 @@ function handleDiffSelectPaths(env) {
   return "";
 }
 
+const tempPath = (env, key, fileName) =>
+  env[key] || (env.RUNNER_TEMP ? path.join(env.RUNNER_TEMP, fileName) : "");
+
 function handlePrPartitionPayload(env) {
-  const meta = readJson(env.META_FILE);
+  const metaFile = tempPath(env, "META_FILE", "pr-meta.json");
+  const meta = readJson(metaFile);
   const fast = env.ALL_AI_DISABLED === "true";
   const prefixKey = env.PARTITIONS_ARTIFACT ? "partitionsArtifactName" : "partitionArtifactPrefix";
   const prefixVal = env.PARTITIONS_ARTIFACT || env.PARTITION_PREFIX;
   fs.writeFileSync(
-    env.PARTITION_PAYLOAD,
+    tempPath(env, "PARTITION_PAYLOAD", "partition-payload.json"),
     JSON.stringify({
-      rawFile: env.RAW_FILE,
-      numstatFile: env.NUMSTAT_FILE,
-      patchFile: fast ? "" : env.PATCH_FILE,
+      rawFile: tempPath(env, "RAW_FILE", "pr-raw.tsv"),
+      numstatFile: tempPath(env, "NUMSTAT_FILE", "pr-numstat.tsv"),
+      patchFile: fast ? "" : tempPath(env, "PATCH_FILE", "pr-full.patch"),
       requireFullPatches: !fast,
       usesSkipPaths: usesSkipPaths(meta),
       prNumber: meta.pullNumber,
@@ -387,10 +399,10 @@ function handlePrPartitionPayload(env) {
       ...(fast
         ? {}
         : {
-            contextOutDir: env.CONTEXT_DIR,
-            partitionsOutDir: env.PARTITIONS_OUT_DIR,
+            contextOutDir: tempPath(env, "CONTEXT_DIR", "pr-context"),
+            partitionsOutDir: tempPath(env, "PARTITIONS_OUT_DIR", "pr-partitions"),
           }),
-      riskInputOutFile: env.RISK_FILE,
+      riskInputOutFile: tempPath(env, "RISK_FILE", "merge-risk-input.json"),
     }),
     "utf8",
   );
@@ -422,8 +434,10 @@ function stageClassifierContextFile(env, plan, breakGlass) {
 }
 
 function handleOwnerThreatModel(env) {
-  const changedFiles = parseRawChangedFiles(env.RAW_FILE, {
+  const rawFile = tempPath(env, "RAW_FILE", "pr-raw.tsv");
+  const changedFiles = parseRawChangedFiles(rawFile, {
     includeRenameSource: true,
+    requireFile: Boolean(rawFile),
   });
   const bundle = readDefaultBranchPolicyBundle(env, changedFiles);
   const content = bundle?.threatModelBuffer ?? OWNER_THREAT_MODEL_FALLBACK;
@@ -452,7 +466,7 @@ function handleOwnerThreatModel(env) {
 
 function handleDependabotTierPayload(env) {
   const data = readJson(env.DEPENDABOT_FILE);
-  data.rawFile = env.RAW_FILE;
+  data.rawFile = tempPath(env, "RAW_FILE", "pr-raw.tsv");
   const pf = env.STANDARDS_DIR
     ? path.join(env.STANDARDS_DIR, "components", "dependabot-policy", "policy.json")
     : "";
@@ -468,9 +482,10 @@ function handleDependabotTierPayload(env) {
   return "";
 }
 
-function buildSemanticClassifierPlan(env, workflowModifiedSkip, isAutoTier) {
-  const changedFiles = parseRawChangedFiles(env.RAW_FILE, {
+function buildSemanticClassifierPlan(env, rawFile, workflowModifiedSkip, isAutoTier) {
+  const changedFiles = parseRawChangedFiles(rawFile, {
     includeRenameSource: true,
+    requireFile: Boolean(rawFile),
   });
   const policyPlan = buildPolicyDiscoveryPlan({ changedFiles });
   const cfg = env.CLASSIFIER_STAGE_CONFIG ? JSON.parse(env.CLASSIFIER_STAGE_CONFIG) : {};
@@ -503,12 +518,15 @@ function buildSemanticClassifierPlan(env, workflowModifiedSkip, isAutoTier) {
 }
 
 function handlePrPlanStages(env) {
-  const callerWorkflowPath = extractCallerWorkflowPath(env.WORKFLOW_REF);
+  const workflowRef = env.WORKFLOW_REF || env.GITHUB_WORKFLOW_REF;
+  const eventName = env.EVENT_NAME || env.GITHUB_EVENT_NAME;
+  const rawFile = tempPath(env, "RAW_FILE", "pr-raw.tsv");
+  const callerWorkflowPath = extractCallerWorkflowPath(workflowRef);
   const workflowModifiedSkip =
     Boolean(env.BROKER_URL && env.BROKER_AUDIENCE) &&
-    env.EVENT_NAME === "pull_request" &&
+    eventName === "pull_request" &&
     Boolean(callerWorkflowPath) &&
-    parseRawChangedFiles(env.RAW_FILE, {
+    parseRawChangedFiles(rawFile, {
       includeRenameSource: true,
     }).includes(callerWorkflowPath);
   const isAutoTier =
@@ -545,8 +563,12 @@ function handlePrPlanStages(env) {
     flags.runSpec ? "spec-verify" : "",
     flags.runTriage ? "bugbot-triage" : "",
   ].filter(Boolean);
-  fs.writeFileSync(env.DAG_PAYLOAD, JSON.stringify({ enabledStages }), "utf8");
-  const classifier = buildSemanticClassifierPlan(env, workflowModifiedSkip, isAutoTier);
+  fs.writeFileSync(
+    tempPath(env, "DAG_PAYLOAD", "stage-dag-payload.json"),
+    JSON.stringify({ enabledStages }),
+    "utf8",
+  );
+  const classifier = buildSemanticClassifierPlan(env, rawFile, workflowModifiedSkip, isAutoTier);
   return [
     `run-code-review=${String(flags.runCode)}`,
     `run-security-review=${String(flags.runSec)}`,

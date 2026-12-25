@@ -1,0 +1,426 @@
+name: _Run Checks Single
+
+on:
+  workflow_call:
+    inputs:
+      runner-role:
+        description: Runner role for consolidated read-only checks (`LIGHT` or `BUILD`).
+        type: string
+        default: LIGHT
+      filters:
+        description: Newline-separated `detect-changes` filter groups added to `default-filters.txt`.
+        type: string
+        default: ''
+      options-json:
+        description: Optional JSON object carrying kebab-case `run-checks` options.
+        type: string
+        default: '{}'
+      run-managed-files-guard:
+        description: Forwarded opt-in toggle for `resolve-run-checks-options`.
+        type: boolean
+        default: false
+      run-zizmor:
+        description: Forwarded `zizmor` toggle for `resolve-run-checks-options`.
+        type: boolean
+        default: false
+    outputs:
+      results:
+        description: Verbatim `detect-changes` JSON output map.
+        value: ${{ jobs.run-checks-single.outputs.results }}
+      outcome:
+        description: '`success` when both core and repository-code checks passed, `failure` otherwise.'
+        value: ${{ jobs.run-checks-single.outputs.outcome }}
+      traceparent:
+        description: Propagated W3C `traceparent` for downstream workflows.
+        value: ${{ jobs.run-checks-single.outputs.traceparent }}
+
+permissions: {}
+
+jobs:
+  run-checks-single:
+    name: Checks
+    runs-on: ${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || (contains(inputs.runner-role, 'LIGHT') && 'ubuntu-slim' || 'ubuntu-24.04') }}
+    cache-mode: read
+    timeout-minutes: 15
+    env:
+      SAVE_CACHE: 'false'
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      results: ${{ steps.detect.outputs.results }}
+      outcome: ${{ steps.core_outcome.outputs.outcome == 'success' && steps.outcome.outputs.outcome == 'success' && 'success' || 'failure' }}
+      traceparent: ${{ steps.emit-telemetry.outputs.traceparent || steps.trace.outputs.traceparent }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+      - name: Resolve check options
+        id: opts
+        uses: $/.github/actions/resolve-run-checks-options
+        with:
+          options-json: ${{ inputs.options-json }}
+          run-managed-files-guard: ${{ inputs.run-managed-files-guard }}
+          run-zizmor: ${{ inputs.run-zizmor }}
+          execution-mode: single
+      - name: Derive trace context
+        id: trace
+        uses: $/.github/actions/resolve-checks-trace
+        with:
+          stage: checks
+          traceparent: ${{ steps.opts.outputs.traceparent }}
+      - name: Detect relevant checks
+        id: detect
+        uses: $/.github/actions/detect-changes
+        with:
+          filters: ${{ inputs.filters }}
+          defaults: run-checks
+      - name: Restore shared check tool cache
+        id: tool_cache
+        uses: $/.github/actions/setup-check-tool-cache
+      - name: Pre-warm standards checkout for linters
+        id: standards
+        if: ${{ steps.opts.outputs.needs-standards == 'true' }}
+        uses: $/.github/actions/download-standards
+      - parallel:
+          - name: Lint comments
+            id: comment_lint
+            if: ${{ steps.opts.outputs.comment-lint == 'true' }}
+            continue-on-error: true
+            timeout-minutes: ${{ steps.opts.outputs.comment-lint-scope == 'repo' && 12 || 8 }}
+            uses: $/.github/actions/check-comment-lint
+            with:
+              scope: ${{ steps.opts.outputs.comment-lint-scope }}
+              max-findings: ${{ steps.opts.outputs.comment-lint-max-findings }}
+          - name: Spell-check
+            id: typos
+            if: ${{ steps.opts.outputs.typos == 'true' && !contains(steps.detect.outputs.skipped, ',typos,') }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/typos
+            with:
+              options-json: ${{ steps.opts.outputs.typos-options-json }}
+          - name: Scan for secrets
+            id: gitleaks
+            if: ${{ steps.opts.outputs.gitleaks == 'true' && !contains(steps.detect.outputs.skipped, ',gitleaks,') }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/gitleaks
+          - name: Check editorconfig conformance
+            id: editorconfig
+            if: ${{ steps.opts.outputs.editorconfig == 'true' && !contains(steps.detect.outputs.skipped, ',editorconfig,') }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/editorconfig-checker
+            with:
+              exclude: ${{ steps.opts.outputs.editorconfig-exclude }}
+          - name: Lint shell scripts
+            id: shellcheck
+            if: ${{ steps.opts.outputs.shellcheck == 'true' && !contains(steps.detect.outputs.skipped, ',shellcheck,') }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/shellcheck
+            with:
+              options-json: ${{ steps.opts.outputs.shellcheck-options-json }}
+          - name: Lint workflows
+            id: actionlint
+            if: ${{ steps.opts.outputs.actionlint == 'true' && !contains(steps.detect.outputs.skipped, ',actionlint,') }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/actionlint
+          - name: Verify shebang files are executable
+            id: exec_bit
+            if: ${{ steps.opts.outputs.exec-bit == 'true' && !contains(steps.detect.outputs.skipped, ',exec-bit,') }}
+            continue-on-error: true
+            uses: $/.github/actions/check-exec-bit
+          - name: Check for machine-specific paths
+            id: machine_specific_paths
+            if: ${{ steps.opts.outputs.machine-specific-paths == 'true' && !contains(steps.detect.outputs.skipped, ',machine-specific-paths,') }}
+            continue-on-error: true
+            uses: $/.github/actions/check-machine-paths
+            with:
+              exclude: ${{ steps.opts.outputs.machine-specific-paths-exclude }}
+          - name: Check index-level EOL drift
+            id: eol_renormalize
+            if: ${{ steps.opts.outputs.eol-renormalize == 'true' && !contains(steps.detect.outputs.skipped, ',eol-renormalize,') }}
+            continue-on-error: true
+            uses: $/.github/actions/check-line-endings
+          - name: Scan comment hygiene
+            id: comment_hygiene
+            if: ${{ steps.opts.outputs.comment-hygiene == 'true' && !contains(steps.detect.outputs.skipped, ',comment-hygiene,') }}
+            continue-on-error: true
+            uses: $/.github/actions/check-comment-markers
+            with:
+              exclude: ${{ steps.opts.outputs.comment-hygiene-exclude }}
+          - name: Validate against JSON schema
+            id: check_jsonschema
+            if: ${{ steps.opts.outputs.check-jsonschema == 'true' && steps.opts.outputs.check-jsonschema-files != '' && !contains(steps.detect.outputs.skipped, ',check-jsonschema,') }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/check-jsonschema
+            with:
+              files: ${{ steps.opts.outputs.check-jsonschema-files }}
+              builtin-schema: ${{ steps.opts.outputs.check-jsonschema-builtin-schema }}
+          - name: Check estate extras
+            id: estate_extras
+            if: ${{ !cancelled() }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/check-estate-extras
+            with:
+              advisory-checks: sql
+      - parallel:
+          - name: Check max file lines policy
+            id: max_file_lines
+            if: ${{ steps.opts.outputs.max-file-lines == 'true' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/check-max-file-lines
+            with:
+              mode: ${{ steps.opts.outputs.max-file-lines-mode }}
+          - name: Check policy ratchets
+            id: policy_ratchets
+            if: ${{ steps.opts.outputs.policy-ratchets == 'true' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/check-policy-ratchets
+            with:
+              config-path: ${{ steps.opts.outputs.config-path }}
+              mode: ${{ steps.opts.outputs.policy-ratchets-mode }}
+      - name: Validate configuration files against their schemas
+        id: configuration_schemas
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/check-configuration-schemas
+        with:
+          config-path: ${{ steps.opts.outputs.config-path || 'automation.json' }}
+          workflows: ${{ steps.opts.outputs.zizmor == 'true' && !contains(steps.detect.outputs.skipped, ',zizmor,') }}
+      - name: Scan dependencies for known vulnerabilities
+        id: osv_scanner
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: $/.github/actions/check-static-analysis
+        env:
+          CONFIG_PATH: ${{ steps.opts.outputs.config-path }}
+          DETECT_RESULTS: ${{ steps.detect.outputs.results || '{}' }}
+        with:
+          options-json: ${{ steps.opts.outputs.osv-scanner-options-json }}
+      - name: Guard managed files
+        id: managed_files_guard
+        if: ${{ steps.opts.outputs.managed-files-guard == 'true' && contains(',pull_request,merge_group,', format(',{0},', github.event_name)) }}
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: $/.github/actions/check-managed-files
+        with:
+          standards-ref: ${{ steps.opts.outputs.managed-files-guard-standards-ref }}
+      - name: Resolve zizmor config
+        id: zizmor_config
+        if: ${{ steps.opts.outputs.zizmor == 'true' && !contains(steps.detect.outputs.skipped, ',zizmor,') }}
+        continue-on-error: true
+        uses: $/.github/actions/resolve-zizmor-config
+        with:
+          base-sha: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          repository: ${{ github.repository }}
+          token: ${{ github.token }}
+          standards-checkout: ${{ steps.standards.outputs.path }}
+      - name: Audit workflows with zizmor
+        id: zizmor
+        if: ${{ steps.opts.outputs.zizmor == 'true' && !contains(steps.detect.outputs.skipped, ',zizmor,') && steps.zizmor_config.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/zizmor
+        with:
+          paths: ${{ steps.opts.outputs.zizmor-paths }}
+          options-json: ${{ format('{{"fail-on-severity":{0},"config":{1},"degraded-fails":{2}}}', toJSON(steps.opts.outputs.zizmor-fail-on-severity), toJSON(steps.zizmor_config.outputs.config), toJSON(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) }}
+      - name: Verify actions.lock freshness
+        id: actions_lock
+        if: ${{ steps.opts.outputs.zizmor == 'true' && !contains(steps.detect.outputs.skipped, ',zizmor,') }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: $/.github/actions/verify-actions-lock
+        with:
+          require-lockfile: ${{ steps.opts.outputs.zizmor-require-lockfile }}
+      - name: Check runner roles
+        id: runner_roles
+        if: ${{ !cancelled() && github.repository_owner == 'melodic-software' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: $/.github/actions/check-runner-roles
+        with:
+          variables: ${{ (github.event.repository.visibility == 'private' || github.event.repository.visibility == 'internal') && toJSON(vars) || '' }}
+          standards-root: ${{ steps.standards.outputs.path }}
+      - name: Check runner, concurrency and naming policies
+        id: workflow_policies
+        if: ${{ (steps.opts.outputs.zizmor == 'true' || steps.opts.outputs.enforced-policies != '') && !contains(steps.detect.outputs.skipped, ',zizmor,') }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/check-workflow-policies
+        with:
+          mode: ${{ steps.opts.outputs.workflow-policies }}
+          policies: ${{ steps.opts.outputs.zizmor != 'true' && steps.opts.outputs.enforced-policies || '' }}
+          enforced-policies: ${{ steps.opts.outputs.enforced-policies }}
+      - name: Warn that the advisory policies did not finish
+        if: ${{ !cancelled() && steps.opts.outputs.workflow-policies == 'advisory' && steps.opts.outputs.enforced-policies == '' && steps.workflow_policies.outcome == 'failure' }}
+        shell: bash
+        run: >-
+          echo "::warning title=Workflow policies::The runner, concurrency and naming policies did not finish, so this run does not judge them. Fix what the policy step above reports, or re-run the job after a download error. Not a fix: removing the check."
+      - name: Check vars registry
+        id: policy_literals
+        if: ${{ !cancelled() && github.repository_owner == 'melodic-software' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: $/.github/actions/check-policy-literals
+        with:
+          standards-root: ${{ steps.standards.outputs.path }}
+      - name: Stage core check outcomes payload
+        id: stage-core-outcome
+        if: ${{ !cancelled() }}
+        uses: $/.github/actions/collect-checks-outcome
+        with:
+          steps: ${{ toJSON(steps) }}
+          computed-outcomes: |-
+            configuration=${{ steps.opts.outcome == 'success' && 'success' || 'failure' }}
+            automation-config-schema=${{ steps.configuration_schemas.outputs.automation-config-outcome || steps.configuration_schemas.outcome }}
+            dependabot-config-schema=${{ steps.configuration_schemas.outputs.dependabot-config-outcome || steps.configuration_schemas.outcome }}
+            workflow-schemas=${{ steps.configuration_schemas.outputs.workflows-outcome || steps.configuration_schemas.outcome }}
+            review-prompt-overrides=${{ steps.configuration_schemas.outputs.review-prompts-outcome || steps.configuration_schemas.outcome }}
+            osv-scanner=${{ steps.osv_scanner.outputs.osv-scanner-outcome || steps.osv_scanner.outcome }}
+            workflow-policies=${{ steps.opts.outputs.workflow-policies == 'advisory' && steps.opts.outputs.enforced-policies == '' && steps.workflow_policies.outcome == 'failure' && 'skipped' || steps.workflow_policies.outcome }}
+        env:
+          CONFIG_PATH: ${{ steps.opts.outputs.config-path }}
+          OUTCOME_PAYLOAD: ${{ runner.temp }}/automation-core-checks-outcome.json
+      - name: Evaluate core check outcomes and write summary
+        id: core_outcome
+        if: ${{ !cancelled() }}
+        uses: $/.github/actions/assess-checks-outcome
+        with:
+          payload-file: ${{ runner.temp }}/automation-core-checks-outcome.json
+      - name: Enforce core checks outcome
+        if: ${{ !cancelled() && steps.core_outcome.outputs.outcome != 'success' }}
+        shell: bash
+        env:
+          RESULT: ${{ steps.core_outcome.outputs.result-json }}
+        run: |-
+          message=$(jq -r .failureMessage <<<"$RESULT") || true
+          echo "::error title=Checks failed::${message:-No check outcomes were recorded. Open the first failed step of this job and fix what it reports.}" && exit 1
+      - parallel:
+          - name: Check links and anchors offline
+            id: lychee_offline
+            if: ${{ steps.opts.outputs.lychee-offline == 'true' && !contains(steps.detect.outputs.skipped, ',lychee-offline,') }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/lychee-offline
+            with:
+              exclude: ${{ steps.opts.outputs.lychee-offline-exclude }}
+              save-cache: 'false'
+          - name: Lint markdown
+            id: markdown
+            if: ${{ steps.opts.outputs.markdown == 'true' && !contains(steps.detect.outputs.skipped, ',markdown,') }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/markdownlint
+            with:
+              globs: ${{ steps.opts.outputs.markdown-globs }}
+          - name: Type-check TypeScript
+            id: tsc
+            if: ${{ steps.opts.outputs.tsc == 'true' && !contains(steps.detect.outputs.skipped, ',tsc,') }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/check-tsc
+          - name: Type-check Python with Pyright
+            id: pyright
+            if: ${{ steps.opts.outputs.pyright == 'true' && !contains(steps.detect.outputs.skipped, ',pyright,') }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/pyright
+          - name: Check shell formatting with shfmt
+            id: shfmt
+            if: ${{ steps.opts.outputs.shfmt == 'true' && !contains(steps.detect.outputs.skipped, ',shfmt,') }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/check-shfmt
+            with:
+              extra-globs: ${{ steps.opts.outputs.shell-globs }}
+          - name: Analyze PowerShell with PSScriptAnalyzer
+            id: psscriptanalyzer
+            if: ${{ steps.opts.outputs.psscriptanalyzer == 'true' && !contains(steps.detect.outputs.skipped, ',psscriptanalyzer,') }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/psscriptanalyzer
+            with:
+              exclusions: ${{ steps.opts.outputs.psscriptanalyzer-exclude }}
+          - name: Check .NET formatting
+            id: dotnet_format
+            if: ${{ steps.opts.outputs.dotnet-format == 'true' && !contains(steps.detect.outputs.skipped, ',dotnet-format,') }}
+            continue-on-error: true
+            timeout-minutes: 10
+            uses: $/.github/actions/dotnet-format
+      - name: Run static-analysis ratchets
+        id: static_analysis
+        if: ${{ success() }}
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: $/.github/actions/check-static-analysis
+        env:
+          CONFIG_PATH: ${{ steps.opts.outputs.config-path }}
+          DETECT_RESULTS: ${{ steps.detect.outputs.results || '{}' }}
+        with:
+          options-json: ${{ steps.opts.outputs.repo-code-static-analysis-options-json }}
+      - name: Stage check outcomes payload
+        id: stage-outcome
+        if: ${{ success() }}
+        uses: $/.github/actions/collect-checks-outcome
+        with:
+          steps: ${{ toJSON(steps) }}
+          computed-outcomes: |-
+            configuration=${{ steps.opts.outcome == 'success' && 'success' || 'failure' }}
+            automation-config-schema=${{ steps.configuration_schemas.outputs.automation-config-outcome || steps.configuration_schemas.outcome }}
+            dependabot-config-schema=${{ steps.configuration_schemas.outputs.dependabot-config-outcome || steps.configuration_schemas.outcome }}
+            workflow-schemas=${{ steps.configuration_schemas.outputs.workflows-outcome || steps.configuration_schemas.outcome }}
+            review-prompt-overrides=${{ steps.configuration_schemas.outputs.review-prompts-outcome || steps.configuration_schemas.outcome }}
+            osv-scanner=${{ steps.osv_scanner.outputs.osv-scanner-outcome || steps.osv_scanner.outcome }}
+            workflow-policies=${{ steps.opts.outputs.workflow-policies == 'advisory' && steps.opts.outputs.enforced-policies == '' && steps.workflow_policies.outcome == 'failure' && 'skipped' || steps.workflow_policies.outcome }}
+            biome=${{ steps.static_analysis.outputs.biome-outcome || steps.static_analysis.outcome }}
+            ruff=${{ steps.static_analysis.outputs.ruff-outcome || steps.static_analysis.outcome }}
+            golangci=${{ steps.static_analysis.outputs.golangci-outcome || steps.static_analysis.outcome }}
+            knip=${{ steps.static_analysis.outputs.knip-outcome || steps.static_analysis.outcome }}
+            ast-grep=${{ steps.static_analysis.outputs.ast-grep-outcome || steps.static_analysis.outcome }}
+            ty=${{ steps.static_analysis.outputs.ty-outcome || steps.static_analysis.outcome }}
+            hadolint=${{ steps.static_analysis.outputs.hadolint-outcome || steps.static_analysis.outcome }}
+            yamllint=${{ steps.static_analysis.outputs.yamllint-outcome || steps.static_analysis.outcome }}
+            tombi=${{ steps.static_analysis.outputs.tombi-outcome || steps.static_analysis.outcome }}
+        env:
+          CONFIG_PATH: ${{ steps.opts.outputs.config-path }}
+          OUTCOME_PAYLOAD: ${{ runner.temp }}/automation-repo-code-checks-outcome.json
+      - name: Evaluate check outcomes and write summary
+        id: outcome
+        if: ${{ success() }}
+        uses: $/.github/actions/assess-checks-outcome
+        with:
+          payload-file: ${{ runner.temp }}/automation-repo-code-checks-outcome.json
+      - name: Enforce checks outcome
+        if: ${{ !cancelled() && steps.outcome.outputs.outcome != 'success' }}
+        shell: bash
+        env:
+          RESULT: ${{ steps.outcome.outputs.result-json }}
+        run: |-
+          message=$(jq -r .failureMessage <<<"$RESULT") || true
+          echo "::error title=Checks failed::${message:-No check outcomes were recorded. Open the first failed step of this job and fix what it reports.}" && exit 1
+      - name: Publish checks trace telemetry
+        id: emit-telemetry
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/publish-stage-telemetry
+        with:
+          task-result: ${{ steps.core_outcome.outputs.outcome == 'success' && steps.outcome.outputs.outcome == 'success' && 'success' || 'failure' }}
+          entity-kind: ${{ github.event.pull_request.number && 'pr' || 'run' }}
+          entity-id: ${{ github.event.pull_request.number || github.run_id }}
+          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"run-checks","task-name":"run-checks-single","stage":"checks","capability":"run-checks","parent-traceparent":{0},"artifact-name":{1},"file-stem":{2},"start-time-ms":{3},"include-rollup":"false","write-summary":"false","retention-days":"7"}}', toJSON(steps.trace.outputs.traceparent), toJSON(format('automation-otel-checks-single-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('checks-single-{0}-{1}', github.run_id, github.run_attempt)), toJSON(steps.trace.outputs.start-time-ms)) }}

@@ -12,6 +12,12 @@ const COMMIT = /^[0-9a-f]{40}$/u;
 const REPOSITORY = /^[\w.-]+\/[\w.-]+$/u;
 const PAGE = 100;
 const GATE_JOB = "CI Status";
+const RUN_CHECKS_CORE_SUFFIX = " / Core Checks";
+const RUN_CHECKS_REPO_CODE_SUFFIX = " / Run Repository Code Checks";
+const RUN_CHECKS_REPO_CODE_NESTED_SUFFIX =
+  " / Run Repository Code Checks / Run Repository Code Checks";
+const RUN_CHECKS_SINGLE_CALLER_SUFFIX = " / Run Checks Single";
+const RUN_CHECKS_SINGLE_JOB_SUFFIX = " / Run Checks Single / Checks";
 
 export class RunEverything extends Error {}
 
@@ -229,10 +235,34 @@ async function requireNoFailure({ read, repo, run, olderRuns }) {
   );
 }
 
+function isRunChecksAlternateModeSkip(name, succeededJobs) {
+  for (const suffix of [RUN_CHECKS_CORE_SUFFIX, RUN_CHECKS_REPO_CODE_SUFFIX]) {
+    if (name.endsWith(suffix)) {
+      const prefix = name.slice(0, -suffix.length);
+      return prefix !== "" && succeededJobs.has(`${prefix}${RUN_CHECKS_SINGLE_JOB_SUFFIX}`);
+    }
+  }
+  if (name.endsWith(RUN_CHECKS_SINGLE_CALLER_SUFFIX)) {
+    const prefix = name.slice(0, -RUN_CHECKS_SINGLE_CALLER_SUFFIX.length);
+    return (
+      prefix !== "" &&
+      succeededJobs.has(`${prefix}${RUN_CHECKS_CORE_SUFFIX}`) &&
+      (succeededJobs.has(`${prefix}${RUN_CHECKS_REPO_CODE_NESTED_SUFFIX}`) ||
+        succeededJobs.has(`${prefix}${RUN_CHECKS_REPO_CODE_SUFFIX}`))
+    );
+  }
+  return false;
+}
+
 async function requireEveryJob({ read, repo, earlier, skippableJobs }) {
   const jobs = await readJobs({ read, repo, id: earlier.id });
   must(jobs.length > 0, "the earlier run has no jobs");
-  const isSkippable = (name) => skippableJobs.has(name.replace(/ \(.*\)$/u, ""));
+  const succeededJobs = new Set(
+    jobs.filter(({ conclusion }) => conclusion === "success").map(({ name }) => name),
+  );
+  const isSkippable = (name) =>
+    skippableJobs.has(name.replace(/ \(.*\)$/u, "")) ||
+    isRunChecksAlternateModeSkip(name, succeededJobs);
   const missing = jobs.filter(
     ({ name, conclusion }) =>
       conclusion !== "success" && !(conclusion === "skipped" && isSkippable(name)),

@@ -4,9 +4,10 @@ on:
   workflow_call:
     inputs:
       pr-number:
-        description: Positive integer pull request number.
+        description: "Positive integer pull request number (optional on `pull_request` and `workflow_dispatch` when `options-json` sets `resolve-trigger: true`; `workflow_run` uses `pr-review-resolve-trigger.yml`)."
         type: string
-        required: true
+        required: false
+        default: ''
       head-sha:
         description: Exact 40-hex commit SHA under review.
         type: string
@@ -49,6 +50,21 @@ on:
         description: Central fallback OAuth token secret.
         required: false
     outputs:
+      trigger-proceed:
+        description: "`true` when trigger evaluation proceeded (or caller already resolved the trigger)."
+        value: ${{ jobs.resolve-pr-context.outputs.trigger-proceed }}
+      trigger-reason:
+        description: Machine-readable trigger gate decision reason (`caller-resolved` when pre-resolved by caller).
+        value: ${{ jobs.resolve-pr-context.outputs.trigger-reason }}
+      pr-number:
+        description: Resolved positive integer pull request number.
+        value: ${{ jobs.resolve-pr-context.outputs.pr-number }}
+      pr-author:
+        description: Resolved pull request author login when trigger resolution ran inline.
+        value: ${{ jobs.resolve-pr-context.outputs.pr-author }}
+      head-ref:
+        description: Resolved pull request head branch name when trigger resolution ran inline.
+        value: ${{ jobs.resolve-pr-context.outputs.head-ref }}
       pipeline-execution-mode:
         description: Resolved PR review execution mode (`parallel` or `sync`).
         value: ${{ jobs.resolve-pr-context.outputs.execution-mode }}
@@ -177,7 +193,7 @@ jobs:
   publish-pipeline-verdict:
     name: Publish Pipeline Verdict
     needs: [resolve-pr-context, review-code, review-security, verify-spec, assess-merge-risk]
-    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.workflow-modified-skip != 'true' }}
+    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.workflow-modified-skip != 'true' && needs.resolve-pr-context.outputs.trigger-proceed != 'false' }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
@@ -204,7 +220,7 @@ jobs:
           broker-audience: ${{ needs.resolve-pr-context.outputs.broker-audience }}
           lane: review-pull-request
           activity: review-pull-request
-          pr-number: ${{ inputs.pr-number }}
+          pr-number: ${{ needs.resolve-pr-context.outputs.pr-number || inputs.pr-number }}
           allow-kill-switch-skip: 'true'
 
       - name: Publish PR verdict
@@ -212,7 +228,7 @@ jobs:
         uses: $/.github/actions/publish-pr-verdict
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          pr-number: ${{ inputs.pr-number }}
+          pr-number: ${{ needs.resolve-pr-context.outputs.pr-number || inputs.pr-number }}
           mint-skip-status: ${{ steps.mint.outputs.skip-status }}
           traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
           options-json: ${{ format('{{"ctx":{0},"ctx-result":{1},"verify-spec-result":{2},"code-legs":{3},"sec-legs":{4},"spec-legs":{5}}}', toJSON(needs.resolve-pr-context.outputs), toJSON(needs.resolve-pr-context.result), toJSON(needs.verify-spec.outputs.outcome || needs.verify-spec.result), toJSON(needs.review-code.outputs.partition-outcomes || ''), toJSON(needs.review-security.outputs.partition-outcomes || ''), toJSON(format('spec-verify,{0},{1},{2},', needs.verify-spec.outputs.outcome || needs.verify-spec.result || 'skipped', needs.verify-spec.outputs.failure-class, needs.verify-spec.outputs.failure-class))) }}
@@ -234,7 +250,7 @@ jobs:
       id-token: write
     uses: $/.github/workflows/merge-pull-request.yml
     with:
-      pr-number: ${{ inputs.pr-number }}
+      pr-number: ${{ needs.resolve-pr-context.outputs.pr-number || inputs.pr-number }}
       head-sha: ${{ needs.resolve-pr-context.outputs.head-sha }}
       pipeline-outcome: ${{ needs.publish-pipeline-verdict.outputs.pipeline-outcome }}
       options-json: ${{ format('{{"base-ref":{0},"verify-hold":{1},"merge-enabled":{2},"is-fork":{3},"is-draft":{4},"config-path":{5},"broker-url":{6},"broker-audience":{7},"traceparent":{8}}}', toJSON(needs.resolve-pr-context.outputs.base-ref), toJSON(needs.publish-pipeline-verdict.outputs.verify-hold), toJSON(needs.resolve-pr-context.outputs.merge-enabled), toJSON(needs.resolve-pr-context.outputs.is-same-repo != 'true' && 'true' || 'false'), toJSON(github.event.pull_request.draft && 'true' || 'false'), toJSON(needs.resolve-pr-context.outputs.config-path), toJSON(needs.resolve-pr-context.outputs.broker-url), toJSON(needs.resolve-pr-context.outputs.broker-audience), toJSON(needs.publish-pipeline-verdict.outputs.traceparent)) }}

@@ -391,6 +391,44 @@ test("this repository's workflows pass", () => {
   assert.deepEqual(checkRunnerRoles({ root: REPO_ROOT, isPublic: true }).findings, []);
 });
 
+test("a reusable workflow may forward its own runner-role input to an internal helper workflow only", () => {
+  const checkRaw = (text) =>
+    checkRunnerRoles({
+      root: writeWorkflow(text),
+      isPublic: false,
+      variables: VARIABLES,
+    })
+      .findings.map(({ message }) => message)
+      .join("\n");
+  const forwarded = `name: Checks
+on:
+  workflow_call:
+    inputs:
+      runner-role:
+        type: string
+        default: LIGHT
+jobs:
+  helper:
+    uses: $/.github/workflows/_helper.yml
+    with:
+      runner-role: \${{ inputs.runner-role }}
+`;
+  assert.equal(checkRaw(forwarded), "");
+  assert.match(
+    checkRaw(forwarded.replace("_helper.yml", "public-helper.yml")),
+    /passes unknown runner role '\$\{\{ inputs\.runner-role \}\}'/u,
+  );
+  assert.match(
+    checkRaw(
+      forwarded.replace(
+        "workflow_call:\n    inputs:\n      runner-role:\n        type: string\n        default: LIGHT",
+        "pull_request:",
+      ),
+    ),
+    /passes unknown runner role '\$\{\{ inputs\.runner-role \}\}'/u,
+  );
+});
+
 test("every LIGHT and HOSTED_LIGHT job in this repository falls back to ubuntu-slim", () => {
   const violations = parsedRepositoryWorkflows().flatMap(([name, workflow]) => {
     return Object.entries(workflow.jobs ?? {}).flatMap(([jobId, target]) => {
