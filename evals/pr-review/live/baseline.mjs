@@ -28,6 +28,13 @@ export function writeBaseline(summary, dir = BASELINE_DIR) {
   }
 }
 
+export function runBaselineCli(args, dir = BASELINE_DIR) {
+  if (args.length !== 1) {
+    throw new Error(`baseline.mjs expects exactly one summary path, got ${args.length}`);
+  }
+  writeBaseline(readJson(args[0]), dir);
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  writeBaseline(readJson(process.argv[2]));
+  runBaselineCli(process.argv.slice(2));
 }
