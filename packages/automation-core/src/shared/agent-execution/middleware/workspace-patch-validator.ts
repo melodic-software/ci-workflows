@@ -77,7 +77,8 @@ function selectGit(
   return repository && ((startFrom, use) => withIsolatedGit(repository, startFrom, use));
 }
 
-const readStatus = (git: GitRunner) => git(["status", "--porcelain", SKIP_SUBMODULE_STATUS]);
+const readStatus = (git: GitRunner) =>
+  git(["status", "--porcelain", "--untracked-files=all", SKIP_SUBMODULE_STATUS]);
 
 const FILE_KIND_AND_EXECUTABLE = fs.constants.S_IFMT | fs.constants.S_IXUSR;
 
@@ -100,13 +101,19 @@ async function describeDirtyFiles(
   workingDir: string,
 ): Promise<() => readonly string[]> {
   const encoding = "latin1";
-  const { stdout } = await git(["diff", SKIP_SUBMODULE_STATUS, "--name-only", "-z", "HEAD"], {
+  const tracked = await git(["diff", SKIP_SUBMODULE_STATUS, "--name-only", "-z", "HEAD"], {
     encoding,
   });
-  const files = stdout
-    .split("\0")
-    .filter((name) => name !== "" && !isAutomationContextPath(name))
-    .map((name) => Buffer.from(name, encoding));
+  const untracked = await git(["ls-files", "--others", "--exclude-standard", "-z"], {
+    encoding,
+  });
+  const files = [
+    ...new Set(
+      `${tracked.stdout}\0${untracked.stdout}`
+        .split("\0")
+        .filter((name) => name !== "" && !isAutomationContextPath(name)),
+    ),
+  ].map((name) => Buffer.from(name, encoding));
   const describe = (name: Buffer) =>
     describeFile(Buffer.concat([Buffer.from(`${workingDir}${path.sep}`), name]));
   const start = files.map(describe);
