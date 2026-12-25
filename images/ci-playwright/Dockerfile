@@ -8,7 +8,12 @@ LABEL org.opencontainers.image.title="ci-playwright" \
 ENV DEBIAN_FRONTEND=noninteractive \
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
 RUN apt-get update \
+    && dpkg-query -W -f='${db:Status-Abbrev} ${binary:Package}\n' \
+      | awk '$1 == "ii" {print $2}' \
+      | xargs -r apt-get install -y --no-install-recommends --only-upgrade \
     && apt-get install -y --no-install-recommends \
       ca-certificates \
       curl \
