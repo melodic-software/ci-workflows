@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 : "${GITHUB_OUTPUT?}" "${RUNNER_TEMP?}" "${STAGE?}" "${LEG_ID?}" "${RUN_ATTEMPT?}" "${BASE_SHA?}"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../actions/_shared/workflow-command.sh
+source "$SCRIPT_DIR/../actions/_shared/workflow-command.sh"
 rm -rf .automation-context
 
 # The agent can write to .git, and git runs what it plants there:
@@ -19,11 +23,41 @@ git_isolated() {
     -c gc.auto=0 -c maintenance.auto=false "$@"
 }
 
+SANDBOX_PLACEHOLDERS=(
+  .env
+  .env.development
+  .env.development.local
+  .env.local
+  .env.production
+  .env.production.local
+  .env.test
+  .env.test.local
+  .gitmodules
+  .yarnrc
+  .yarnrc.yml
+  bunfig.toml
+  pnpm-lock.yaml
+  yarn.lock
+)
+
 list_empty_placeholders() {
   local name
-  git_isolated ls-files --others --ignored --exclude-from=.git/info/exclude -z |
+  local -a specs=()
+  for name in "${SANDBOX_PLACEHOLDERS[@]}"; do
+    specs+=(":(top,literal)$name")
+  done
+  {
+    if [[ -f .git/info/exclude ]]; then
+      git_isolated ls-files --others --ignored --exclude-from=.git/info/exclude -z
+    fi
+    git_isolated ls-files --others --exclude-standard -z -- "${specs[@]}" |
+      while IFS= read -r -d '' name; do
+        [[ $name == */* ]] || printf '%s\0' "$name"
+      done
+  } |
+    LC_ALL=C sort -zu |
     while IFS= read -r -d '' name; do
-      [[ -L $name || ! -f $name || -s $name ]] || printf '%s\0' "$name"
+      [[ -L $name || ! -f $name || -s $name || $name == *$'\n'* || $name == *$'\r'* ]] || printf '%s\0' "$name"
     done
 }
 
@@ -35,9 +69,18 @@ drop_deleted_and_behind_links_from_index() {
 patch_name="automation-patch-${STAGE}-${LEG_ID}-${RUN_ATTEMPT}.patch"
 patch_path="$RUNNER_TEMP/$patch_name"
 git_isolated read-tree "$BASE_SHA"
-if [[ -f .git/info/exclude ]]; then
+excluded_placeholders="$isolated/excluded-placeholders"
+list_empty_placeholders >"$excluded_placeholders"
+if [[ -s "$excluded_placeholders" ]]; then
   mkdir -p "$isolated/info"
-  list_empty_placeholders | sed -z '/[\r\n]/d; s/[][\\*? ]/\\&/g; s|^|/|' | tr '\0' '\n' >"$isolated/info/exclude"
+  sed -z 's/[][\\*? ]/\\&/g; s|^|/|' "$excluded_placeholders" |
+    tr '\0' '\n' >"$isolated/info/exclude"
+  skipped_list=""
+  while IFS= read -r -d '' name; do
+    safe_name="$(plain_text "$name")"
+    skipped_list+="${skipped_list:+, }$safe_name"
+  done <"$excluded_placeholders"
+  printf 'Skipping empty sandbox placeholder file(s): %s\n' "$skipped_list" >&2
 fi
 drop_deleted_and_behind_links_from_index
 # `git add` looks for changes in a submodule under the submodule's own configuration, `update-index` only reads its HEAD:
