@@ -404,3 +404,40 @@ wheels = [{ url = "https://files.pythonhosted.org/packages/pywin32-308-win_amd64
     `pygments==2.21.0 ${HASH}\npywin32==308 ; ((sys_platform == 'win32')) ${HASH}\n`,
   );
 });
+
+test("ty parenthesizes multi-parent OR conditions before ANDing child markers and parses nested-brace forked edges", (t) => {
+  const multiParentLock = `version = 1
+
+[[package]]
+name = "my-app"
+source = { virtual = "." }
+dependencies = [
+    { name = "mid", version = "1.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_version >= '3.12'" },
+    { name = "mid", version = "1.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_version >= '3.13'" },
+]
+
+[[package]]
+name = "mid"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pywin32", marker = "sys_platform == 'win32'" },
+]
+wheels = [{ url = "https://files.pythonhosted.org/packages/mid-1.0.0-py3-none-any.whl", hash = "sha256:${"a".repeat(64)}", size = 1000 }]
+
+[[package]]
+name = "pywin32"
+version = "308"
+source = { registry = "https://pypi.org/simple" }
+wheels = [{ url = "https://files.pythonhosted.org/packages/pywin32-308-win_amd64.whl", hash = "sha256:${"a".repeat(64)}", size = 1000 }]
+`;
+  const { result, installed } = scan(t, {
+    "uv.lock": multiParentLock,
+    "src/a.py": "x = 1\n",
+  });
+  assert.equal(result.ok, true, result.errorMessage);
+  assert.match(
+    installed,
+    /pywin32==308 ; \(\(\(\(python_version >= '3\.12'\) or \(python_version >= '3\.13'\)\) and \(sys_platform == 'win32'\)\)\)/u,
+  );
+});

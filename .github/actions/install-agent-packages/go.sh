@@ -40,6 +40,14 @@ validate_replace_targets() {
   local mod_dir="$2"
   local line target resolved rel
   while IFS= read -r line; do
+    if [[ "$line" == *'`'* ]]; then
+      stop "$mod_file contains a backtick-quoted replace directive"
+    fi
+    if [[ "$line" =~ \"[^\"]*//[^\"]*\" ]]; then
+      stop "$mod_file contains a quoted // path in a replace directive"
+    fi
+    line="${line%%//*}"
+    [[ "$line" == *"=>"* ]] || continue
     target="${line#*=>}"
     target="${target#"${target%%[![:space:]]*}"}"
     target="${target%%[[:space:]]*}"
@@ -60,7 +68,7 @@ validate_replace_targets() {
         check_path_safe "$rel"
       fi
     fi
-  done < <(sed -E 's|//.*$||' "$mod_file" | grep -E '=>' || true)
+  done < <(grep -E '=>' "$mod_file" || true)
 }
 
 for sum_file in "${sum_files[@]}"; do

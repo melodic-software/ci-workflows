@@ -30,26 +30,32 @@ if [[ ! -f "$home/manifest.tsv" ]]; then
 fi
 
 agent="$RUNNER_TEMP/agent-python"
-mkdir -p "$home/venvs" "$home/cache"
+uv_python_dir="${UV_PYTHON_INSTALL_DIR:-$agent/uv-python}"
+mkdir -p "$home/venvs" "$home/cache" "$uv_python_dir"
 
 fail_clean() {
   rm -rf "$agent"
   stop "$1"
 }
 
-uv_env=(env UV_CACHE_DIR="$home/cache" UV_PYTHON="$UV_PYTHON")
-if [[ -n "${UV_PYTHON_INSTALL_DIR:-}" ]]; then
-  uv_env+=(UV_PYTHON_INSTALL_DIR="$UV_PYTHON_INSTALL_DIR")
-fi
+uv_env=(env UV_CACHE_DIR="$home/cache" UV_PYTHON="$UV_PYTHON" UV_PYTHON_INSTALL_DIR="$uv_python_dir")
 
 primary_venv=""
-while IFS=$'\t' read -r idx dir req_path; do
-  [[ -n "$req_path" ]] || continue
+while IFS=$'\t' read -r idx dir; do
+  [[ -n "$idx" ]] || continue
+  [[ "$idx" =~ ^[0-9]+$ ]] || fail_clean "invalid uv.lock manifest index: $idx"
+  req_path="$home/lock-${idx}.txt"
+  [[ -f "$req_path" ]] || fail_clean "missing staged requirements for uv.lock index $idx"
+
   venv_stage="$home/venvs/venv-$idx"
   venv_final="$agent/venv-$idx"
   mkdir -p "$venv_stage" "$venv_final"
+
   budget="$(remaining_budget)"
-  isolate "$budget" --bind "$venv_stage" "$venv_final" --bind "$home/cache" "$home/cache"
+  isolate "$budget" \
+    --bind "$venv_stage" "$venv_final" \
+    --bind "$home/cache" "$home/cache" \
+    --bind "$uv_python_dir" "$uv_python_dir"
   status=0
   (
     cd "$home" &&
@@ -61,7 +67,10 @@ while IFS=$'\t' read -r idx dir req_path; do
   ((status == 0)) || fail_clean "uv venv failed for $dir/uv.lock: exit code $status: $(tail -n 3 "$home/log")"
 
   budget="$(remaining_budget)"
-  isolate "$budget" --bind "$venv_stage" "$venv_final" --bind "$home/cache" "$home/cache"
+  isolate "$budget" \
+    --bind "$venv_stage" "$venv_final" \
+    --bind "$home/cache" "$home/cache" \
+    --bind "$uv_python_dir" "$uv_python_dir"
   status=0
   (
     cd "$home" &&
@@ -95,11 +104,13 @@ exec '${primary_venv}/bin/python' "\$@"
 EOF
     chmod 0755 "$agent/bin/$shim"
   done
-  cat >"$agent/bin/pytest" <<EOF
+  if [[ -e "$primary_venv/bin/pytest" ]]; then
+    cat >"$agent/bin/pytest" <<EOF
 #!/usr/bin/env bash
 exec '${primary_venv}/bin/python' -m pytest "\$@"
 EOF
-  chmod 0755 "$agent/bin/pytest"
+    chmod 0755 "$agent/bin/pytest"
+  fi
 fi
 
 if [[ -n "${GITHUB_ENV:-}" ]]; then

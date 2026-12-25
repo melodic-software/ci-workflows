@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
@@ -54,17 +55,23 @@ resolution-markers = ["python_full_version >= '3.13'"]
 wheels = [{ url = "https://files.pythonhosted.org/packages/numpy-2.5.5-py3-none-any.whl", hash = "sha256:${HASH}", size = 1234 }]
 `;
 
-function fakeUv() {
+function fakeUv({ withPytest = false } = {}) {
+  const createPytest = withPytest
+    ? 'printf "#!/bin/sh\\nexit 0\\n" >"$last/bin/pytest"\nchmod +x "$last/bin/pytest"'
+    : "";
   return makePrograms({
     uv: `
 printf '%s\\n' "$*" >>"$UV_CACHE_DIR/uv.log"
 if [ "$1" = "venv" ]; then
   last=""
   for a in "$@"; do last="$a"; done
-  mkdir -p "$last/bin"
-  printf '#!/bin/sh\\nexit 0\\n' >"$last/bin/python"
+  mkdir -p "$last/bin" "$UV_PYTHON_INSTALL_DIR/cpython-3.14.11/bin"
+  printf '#!/bin/sh\\necho persistent-python-ok\\n' >"$UV_PYTHON_INSTALL_DIR/cpython-3.14.11/bin/python"
+  chmod +x "$UV_PYTHON_INSTALL_DIR/cpython-3.14.11/bin/python"
+  ln -sf "$UV_PYTHON_INSTALL_DIR/cpython-3.14.11/bin/python" "$last/bin/python"
   printf '#!/bin/sh\\necho hijacked-node >&2; exit 99\\n' >"$last/bin/node"
-  chmod +x "$last/bin/python" "$last/bin/node"
+  chmod +x "$last/bin/node"
+  ${createPytest}
   exit 0
 fi
 if [ "$1" = "pip" ]; then
@@ -86,7 +93,7 @@ exit 1
 }
 
 test(
-  "root and nested uv.lock files stage with pinned UV_PYTHON, preserve edge markers, and expose only safe shims",
+  "root and nested uv.lock files stage with persistent UV_PYTHON_INSTALL_DIR, preserve edge markers, and expose only safe shims",
   withBwrap,
   async () => {
     const made = makeCheckout({
@@ -95,12 +102,11 @@ test(
     });
     const envFile = path.join(made.root, "github-env");
     const pathFile = path.join(made.root, "github-path");
-    const { PATH } = fakeUv();
+    const { PATH } = fakeUv({ withPytest: false });
 
     const run = await runInstall(made, "python.sh", {
       PATH,
       UV_PYTHON: "3.14.11",
-      UV_PYTHON_INSTALL_DIR: made.root,
       GITHUB_ENV: envFile,
       GITHUB_PATH: pathFile,
     });
@@ -136,8 +142,41 @@ test(
     assert.doesNotMatch(exportedBin, /venv-\d+\/bin/u);
     assert.deepEqual(
       fs.readdirSync(exportedBin).sort((a, b) => a.localeCompare(b)),
-      ["pytest", "python", "python3"],
+      ["python", "python3"],
     );
+    const shimOut = execFileSync(path.join(exportedBin, "python"), [], { encoding: "utf8" }).trim();
+    assert.equal(shimOut, "persistent-python-ok");
+  },
+);
+
+test("python.sh creates pytest shim only when venv includes pytest", withBwrap, async () => {
+  const made = makeCheckout({ "uv.lock": UV_LOCK });
+  const pathFile = path.join(made.root, "github-path");
+  const { PATH } = fakeUv({ withPytest: true });
+
+  const run = await runInstall(made, "python.sh", {
+    PATH,
+    UV_PYTHON: "3.14.11",
+    GITHUB_PATH: pathFile,
+  });
+
+  assert.equal(run.code, 0, run.output);
+  const exportedBin = fs.readFileSync(pathFile, "utf8").trim();
+  assert.deepEqual(
+    fs.readdirSync(exportedBin).sort((a, b) => a.localeCompare(b)),
+    ["pytest", "python", "python3"],
+  );
+});
+
+test(
+  "python.sh refuses uv.lock paths containing tab or newline control characters",
+  withBwrap,
+  async () => {
+    const made = makeCheckout({ "bad\tdir\nfake/uv.lock": UV_LOCK });
+    const { PATH } = fakeUv();
+
+    const run = await runInstall(made, "python.sh", { PATH, UV_PYTHON: "3.14.11" });
+    assertRefused(run, /control characters/u);
   },
 );
 

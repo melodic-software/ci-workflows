@@ -64,7 +64,7 @@ function extractWheelEntries(block) {
 
 function extractDependencyEdges(block) {
   const edges = [];
-  for (const match of block.matchAll(/\{([^{}\r\n]+)\}/gu)) {
+  for (const match of block.matchAll(/\{((?:[^{}\r\n]|\{[^{}\r\n]*\})+)\}/gu)) {
     const inner = match[1];
     if (/\burl\s*=/u.test(inner)) continue;
     const depName = /\bname\s*=\s*"([^"]+)"/u.exec(inner)?.[1];
@@ -139,7 +139,7 @@ function combineEdgeCondition(parentCond, edgeMarker) {
   if (parentCond === null && edgeMarker === null) return null;
   if (parentCond === null) return `(${edgeMarker})`;
   if (edgeMarker === null) return parentCond;
-  return `(${parentCond} and (${edgeMarker}))`;
+  return `((${parentCond}) and (${edgeMarker}))`;
 }
 
 function buildIncomingEdges(entries) {

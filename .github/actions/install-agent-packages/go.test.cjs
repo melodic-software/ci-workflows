@@ -71,6 +71,10 @@ for (const [label, goMod] of Object.entries({
     "module example.com/app\n\ngo 1.24.0\n\nreplace (\n\texample.com/x => ../../outside\n)\n",
   "quoted absolute replace":
     'module example.com/app\n\ngo 1.24.0\n\nreplace example.com/x => "/etc/passwd"\n',
+  "backtick-quoted replace":
+    "module example.com/app\n\ngo 1.24.0\n\nreplace example.com/x => `../../outside`\n",
+  "quoted double-slash replace":
+    'module example.com/app\n\ngo 1.24.0\n\nreplace example.com/x => "..//..//outside"\n',
 })) {
   test(`go.mod with a ${label} is refused`, withBwrap, async () => {
     const made = makeCheckout({
@@ -82,7 +86,7 @@ for (const [label, goMod] of Object.entries({
     const run = await runInstall(made, "go.sh", { PATH });
     assertRefused(
       run,
-      /replace directive pointing (?:to an external path|outside the repository)/u,
+      /replace directive|backtick-quoted replace|quoted \/\/ path in a replace directive/u,
     );
   });
 }

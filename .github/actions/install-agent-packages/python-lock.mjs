@@ -25,11 +25,22 @@ function listLockFiles() {
   return files.split("\0").filter(Boolean);
 }
 
+function hasControlChar(text) {
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
 function exportLocks(outDir) {
   const lockFiles = listLockFiles();
   if (lockFiles.length === 0) return;
   const manifest = [];
   for (const [index, lockFile] of lockFiles.entries()) {
+    if (hasControlChar(lockFile)) {
+      throw new Error("a tracked uv.lock path contains control characters");
+    }
     if (hasSymlinkSegment(lockFile)) {
       throw new Error(`${lockFile} is reached through a link`);
     }
@@ -44,7 +55,7 @@ function exportLocks(outDir) {
     if (parsed.packages.length === 0) continue;
     const reqPath = path.join(outDir, `lock-${index}.txt`);
     fs.writeFileSync(reqPath, `${parsed.packages.join("\n")}\n`, "utf8");
-    manifest.push(`${index}\t${path.posix.dirname(lockFile)}\t${reqPath}`);
+    manifest.push(`${index}\t${path.posix.dirname(lockFile)}`);
   }
   if (manifest.length > 0) {
     fs.writeFileSync(path.join(outDir, "manifest.tsv"), `${manifest.join("\n")}\n`, "utf8");
