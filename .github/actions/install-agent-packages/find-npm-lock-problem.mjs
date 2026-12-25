@@ -54,6 +54,11 @@ function isInRepoLocalFileSpec(targetDir, spec) {
   return !hasSymlinkSegment(rel);
 }
 
+function normalizeLocalPath(rawPath) {
+  const normalized = path.posix.normalize(rawPath);
+  return normalized.length > 1 ? normalized.replace(/\/+$/u, "") : normalized;
+}
+
 function collectNestedLocalFileDeps(targetDir, manifest) {
   const localDeps = [];
   for (const field of DEPENDENCY_FIELDS) {
@@ -66,7 +71,7 @@ function collectNestedLocalFileDeps(targetDir, manifest) {
         field,
         name,
         spec,
-        target: path.posix.normalize(spec.slice("file:".length)),
+        target: normalizeLocalPath(spec.slice("file:".length)),
       });
     }
   }
@@ -99,15 +104,15 @@ function isStrippableLocalLockEntry(key, entry, specByName, targetByNormalized) 
   if (key.startsWith("node_modules/")) {
     const match = specByName.get(key.slice("node_modules/".length));
     const resolved = typeof entry.resolved === "string" ? entry.resolved : "";
-    return Boolean(
-      match &&
-        (resolved === match.spec ||
-          (typeof entry.link === "boolean" &&
-            entry.link &&
-            path.posix.normalize(resolved) === match.target)),
+    if (!match || !resolved) return false;
+    if (resolved.startsWith("file:")) {
+      return normalizeLocalPath(resolved.slice("file:".length)) === match.target;
+    }
+    return (
+      typeof entry.link === "boolean" && entry.link && normalizeLocalPath(resolved) === match.target
     );
   }
-  return targetByNormalized.has(path.posix.normalize(key));
+  return targetByNormalized.has(normalizeLocalPath(key));
 }
 
 function sanitizeLocalFileCopies(manifest, lock, localDeps) {
@@ -168,7 +173,11 @@ function findProblem() {
   if (!problem) return "";
   const skipNotice = trySkipNestedLocalFileLock(dir, manifestText, lockText);
   if (skipNotice) {
-    process.stderr.write(`::notice::${skipNotice}\n`);
+    const escapedNotice = skipNotice
+      .replace(/%/gu, "%25")
+      .replace(/\r/gu, "%0D")
+      .replace(/\n/gu, "%0A");
+    process.stderr.write(`::notice::${escapedNotice}\n`);
     process.exitCode = SKIP_EXIT_CODE;
     return "";
   }

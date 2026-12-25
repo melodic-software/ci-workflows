@@ -611,6 +611,36 @@ test(
     assert.equal(run.has("plugins/demo/extraction/node_modules"), false);
     assert.equal(run.problems, "");
     assert.equal(run.changed, "");
+
+    const normalizedManifest = {
+      name: "normalized-local",
+      version: "0.1.0",
+      private: true,
+      dependencies: {
+        "@local/copied": "file:./../shared",
+        "@local/linked": "file:../linked",
+      },
+    };
+    const normalizedLock = lockOf(normalizedManifest, {
+      "node_modules/@local/copied": { version: "0.1.0", resolved: "file:../shared" },
+      "node_modules/@local/linked": { resolved: "../linked", link: true },
+      "../linked": { version: "0.1.0" },
+    });
+    const normalizedRun = await install(
+      makeCheckout({
+        ".gitignore": "**/node_modules/\n",
+        "package.json": manifest,
+        "package-lock.json": lock,
+        "sub/package.json": normalizedManifest,
+        "sub/package-lock.json": normalizedLock,
+        "shared/package.json": { name: "@local/copied", version: "0.1.0" },
+        "linked/package.json": { name: "@local/linked", version: "0.1.0" },
+      }),
+    );
+    assert.equal(normalizedRun.code, 0, normalizedRun.output);
+    assert.match(normalizedRun.output, /::notice::Skipping sub\/package-lock\.json/u);
+    assert.match(normalizedRun.read("node_modules/sample/index.js"), /sample 1\.0\.0/u);
+    assert.equal(normalizedRun.has("sub/node_modules"), false);
   },
 );
 
