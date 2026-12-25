@@ -32,13 +32,29 @@ function globTokenToRegex(token: string): string {
   return escapeRegexLiteral(token);
 }
 
-function compileTsGlob(rawPattern: string): RegExp {
-  const norm = normalizeTsPath(rawPattern);
+function compileTsGlob(rawPattern: string): RegExp | undefined {
+  const trimmed = rawPattern.trim();
+  if (trimmed === "") return undefined;
+  const norm = normalizeTsPath(trimmed);
   if (norm === "" || norm === ".") return /^/u;
   const lastSegment = norm.slice(norm.lastIndexOf("/") + 1);
   const hasWildcardOrCodeExt = /[*?]/u.test(lastSegment) || JS_TS_PATTERN.test(lastSegment);
   const glob = hasWildcardOrCodeExt ? norm : `${norm}/**/*`;
   return new RegExp(`^${glob.replace(GLOB_TOKEN, globTokenToRegex)}$`, "u");
+}
+
+function compilePatterns(patterns: readonly string[]): RegExp[] {
+  return patterns.flatMap((pattern) => {
+    const compiled = compileTsGlob(pattern);
+    return compiled ? [compiled] : [];
+  });
+}
+
+function isRepoSubdirectory(rawPath: string): boolean {
+  const trimmed = rawPath.trim();
+  if (trimmed === "") return false;
+  const norm = normalizeTsPath(trimmed);
+  return norm !== "" && norm !== "." && norm !== ".." && !norm.startsWith("../");
 }
 
 function toStringArray(value: unknown): string[] {
@@ -68,15 +84,15 @@ function parseTsconfigMatcher(tsconfig: string): ((file: string) => boolean) | u
       ? []
       : ["**/*"];
   const defaultExcludes = [...DEFAULT_TSCONFIG_EXCLUDES];
-  if (typeof compilerOptions.outDir === "string" && compilerOptions.outDir.trim() !== "") {
+  if (typeof compilerOptions.outDir === "string" && isRepoSubdirectory(compilerOptions.outDir)) {
     defaultExcludes.push(compilerOptions.outDir);
   }
   const excludeList = Array.isArray(parsed.exclude)
     ? toStringArray(parsed.exclude)
     : defaultExcludes;
 
-  const includeMatchers = includeList.map(compileTsGlob);
-  const excludeMatchers = excludeList.map(compileTsGlob);
+  const includeMatchers = compilePatterns(includeList);
+  const excludeMatchers = compilePatterns(excludeList);
 
   return (file: string) => {
     const norm = normalizeTsPath(file);
