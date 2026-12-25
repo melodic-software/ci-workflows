@@ -679,11 +679,34 @@ test(
           ".gitignore": "**/node_modules/\n",
           "package.json": manifest,
           "package-lock.json": lock,
+          "vendor/shared/package.json": { name: "@local/shared", version: "0.1.0" },
           "sub/package.json": smuggledManifest,
           "sub/package-lock.json": smuggledLock,
         }),
       ),
       /is not a registry version range/u,
     );
+
+    const outsideDir = makeTemporaryDirectory("outside-local-dep-");
+    writeFiles(outsideDir, { "package.json": { name: "@local/outside", version: "0.1.0" } });
+    const symlinkManifest = {
+      name: "symlink-escape",
+      version: "0.1.0",
+      private: true,
+      dependencies: { "@local/outside": "file:../outside-link" },
+    };
+    const symlinkLock = lockOf(symlinkManifest, {
+      "node_modules/@local/outside": { version: "0.1.0", resolved: "file:../outside-link" },
+    });
+    const symlinkCheckout = makeCheckout({
+      ".gitignore": "**/node_modules/\n",
+      "package.json": manifest,
+      "package-lock.json": lock,
+      "sub/package.json": symlinkManifest,
+      "sub/package-lock.json": symlinkLock,
+    });
+    fs.symlinkSync(outsideDir, path.join(symlinkCheckout.checkout, "outside-link"));
+    symlinkCheckout.commit();
+    assertNothingInstalled(await install(symlinkCheckout), /is not a registry version range/u);
   },
 );

@@ -48,7 +48,10 @@ function isInRepoLocalFileSpec(targetDir, spec) {
     return false;
   }
   const rel = path.relative(process.cwd(), path.resolve(targetDir, rawTarget));
-  return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+  if (rel === "" || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+    return false;
+  }
+  return !hasSymlinkSegment(rel);
 }
 
 function collectNestedLocalFileDeps(targetDir, manifest) {
