@@ -99,7 +99,7 @@ function describeFile(file: Buffer): string {
 async function describeDirtyFiles(
   git: GitRunner,
   workingDir: string,
-): Promise<() => readonly string[]> {
+): Promise<{ readonly ok: boolean; readonly listChangedAgain: () => readonly string[] }> {
   const encoding = "latin1";
   const tracked = await git(["diff", SKIP_SUBMODULE_STATUS, "--name-only", "-z", "HEAD"], {
     encoding,
@@ -107,6 +107,9 @@ async function describeDirtyFiles(
   const untracked = await git(["ls-files", "--others", "--exclude-standard", "-z"], {
     encoding,
   });
+  if (tracked.exitCode !== 0 || untracked.exitCode !== 0) {
+    return { ok: false, listChangedAgain: () => [] };
+  }
   const files = [
     ...new Set(
       `${tracked.stdout}\0${untracked.stdout}`
@@ -117,7 +120,10 @@ async function describeDirtyFiles(
   const describe = (name: Buffer) =>
     describeFile(Buffer.concat([Buffer.from(`${workingDir}${path.sep}`), name]));
   const start = files.map(describe);
-  return () => files.filter((name, at) => describe(name) !== start[at]).map(String);
+  return {
+    ok: true,
+    listChangedAgain: () => files.filter((name, at) => describe(name) !== start[at]).map(String),
+  };
 }
 
 async function dropDeletedAndBehindLinksFromIndex(git: GitRunner): Promise<void> {
@@ -176,15 +182,15 @@ export const withWorkspacePatchValidator: ExecutionMiddleware = async (ctx, next
     (effect) => effect === "branch-push" || effect === "pull-request-write",
   );
   const before = await withGit("checkout-index", readStatus);
-  const listChangedAgain = canMutateFiles
-    ? () => []
+  const snapshot = canMutateFiles
+    ? { ok: true, listChangedAgain: () => [] as readonly string[] }
     : await withGit("checkout-index", (git) => describeDirtyFiles(git, workingDir));
   await next();
 
   if (!canMutateFiles) {
     const fromHead = await withGit("head", readStatus);
     const fromIndex = await withGit("checkout-index", readStatus);
-    if (fromHead.exitCode !== 0) {
+    if (fromHead.exitCode !== 0 || !snapshot.ok) {
       const problems = before.exitCode === 0 ? ctx.workspaceViolations : ctx.extraProblems;
       problems.push("Read-only stage: git could not compare the workspace with its start");
     }
@@ -193,7 +199,7 @@ export const withWorkspacePatchValidator: ExecutionMiddleware = async (ctx, next
       ctx,
       parsePorcelainPaths(before.stdout),
       new Map(after),
-      listChangedAgain(),
+      snapshot.listChangedAgain(),
     );
     return;
   }

@@ -395,6 +395,16 @@ test("a read-only stage that git could not read from the start on says so", asyn
   assert.equal(status, "pass");
 });
 
+for (const failingCommand of ["diff", "ls-files"] as const) {
+  test(`a read-only stage fails when ${failingCommand} fails during start snapshot`, async (t) => {
+    const gitExecutor = async (args: readonly string[]) =>
+      args[0] === failingCommand ? { exitCode: 1, stdout: "" } : { exitCode: 0, stdout: "" };
+    const { problems, status } = await runStage(makeRoot(t), READ_STAGE, () => {}, gitExecutor);
+    assert.deepEqual(problems, [NOT_COMPARED]);
+    assert.equal(status, "fail");
+  });
+}
+
 const LOST_STARTS: Readonly<Record<string, (repo: string) => void>> = {
   "the git data is gone": (repo) => fs.rmSync(path.join(repo, ".git"), { recursive: true }),
   "the git data was moved": (repo) => {
