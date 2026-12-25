@@ -61,7 +61,7 @@ These runs start on their own, and only for a lane that has a baseline:
 - the parts that only a runner adds, the version of the CLI and the npm packages;
 - code outside the `paths` of the workflow, because the workflow does not start.
 
-After such a change, start the lane by hand. **A change of the cases starts nothing.** Start the lane by hand when the new cases are ready.
+After such a change, start the lane by hand. Start all lanes by hand when a new model appears behind the model alias. **A change of the cases starts nothing.** Start the lane by hand when the new cases are ready.
 
 Nothing runs unless the variable `CLAUDE_EVALS_DISABLED` is exactly `false`.
 
