@@ -90,7 +90,7 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
             {
               event: "labeled",
               label: { name: "needs-human" },
-              created_at: "2026-12-25T18:00:00Z",
+              created_at: "2026-12-25T10:00:00Z",
             },
           ];
         }
@@ -166,7 +166,7 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
             {
               event: "labeled",
               label: { name: "needs-human" },
-              created_at: "2026-12-25T18:00:00Z",
+              created_at: "2026-12-25T10:00:00Z",
             },
           ];
         }

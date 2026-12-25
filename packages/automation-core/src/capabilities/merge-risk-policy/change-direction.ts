@@ -214,10 +214,56 @@ function collectHunkSignals(hunk: DiffHunkSample): readonly ChangeDirectionSigna
   return found;
 }
 
+function isProtectedControlFilePath(filePath: string): boolean {
+  return (
+    POLICY_OR_SCANNER_PATH_RE.test(filePath) ||
+    TOKEN_BROKER_OR_RULESET_PATH_RE.test(filePath) ||
+    WORKFLOW_PATH_RE.test(filePath) ||
+    AUTOMATION_CONFIG_PATH_RE.test(filePath)
+  );
+}
+
+function collectFileMetadataSignals(
+  files: ChangeDirectionInput["files"],
+): readonly ChangeDirectionSignal[] {
+  const signals: ChangeDirectionSignal[] = [];
+  for (const file of files) {
+    const status = String(file.status ?? "").trim();
+    const isCopy = /^C/iu.test(status);
+    if (isCopy) continue;
+    const isDelete = /^D/iu.test(status);
+    const renameSource = file.oldFilename ?? file.previousFilename ?? undefined;
+    if (
+      renameSource &&
+      renameSource !== file.filename &&
+      isProtectedControlFilePath(renameSource)
+    ) {
+      signals.push(
+        Object.freeze({
+          ruleId: "control-file-renamed-out",
+          direction: "control-weakening",
+          filename: renameSource,
+          reason: `protected control file renamed away from ${renameSource} to ${file.filename}`,
+        }),
+      );
+    } else if (isDelete && isProtectedControlFilePath(file.filename)) {
+      signals.push(
+        Object.freeze({
+          ruleId: "control-file-deleted",
+          direction: "control-weakening",
+          filename: file.filename,
+          reason: `protected control file deleted (${file.filename})`,
+        }),
+      );
+    }
+  }
+  return signals;
+}
+
 function collectSemanticDirectionSignals(
   sc: ChangeDirectionInput["semanticClassifierOutcome"],
 ): readonly ChangeDirectionSignal[] {
-  if (!sc || sc.mode === "off" || !sc.humanReviewRequired) return [];
+  if (!sc || sc.mode !== "enforcing" || !sc.humanReviewRequired) return [];
   if (sc.axis === "security-critical") {
     return [
       Object.freeze({
@@ -243,6 +289,7 @@ function collectSemanticDirectionSignals(
 
 export function evaluateChangeDirection(input: ChangeDirectionInput): ChangeDirectionAssessment {
   const signals: ChangeDirectionSignal[] = [
+    ...collectFileMetadataSignals(input.files),
     ...(input.hunks ?? []).flatMap(collectHunkSignals),
     ...collectSemanticDirectionSignals(input.semanticClassifierOutcome),
   ];

@@ -53,6 +53,7 @@ export interface ChangeDirectionInput {
     readonly filename: string;
     readonly status?: string | null | undefined;
     readonly oldFilename?: string | null | undefined;
+    readonly previousFilename?: string | null | undefined;
   }[];
   readonly hunks?: readonly DiffHunkSample[] | undefined;
   readonly semanticClassifierOutcome?: SemanticClassifierOutcome | undefined;

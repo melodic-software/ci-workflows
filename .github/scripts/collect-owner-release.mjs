@@ -96,6 +96,15 @@ function findLatestNeedsHumanLabelTimestamp(events) {
   return latestIso;
 }
 
+function pickLatestIsoTimestamp(a, b) {
+  const msA = typeof a === "string" ? Date.parse(a) : Number.NaN;
+  const msB = typeof b === "string" ? Date.parse(b) : Number.NaN;
+  if (Number.isFinite(msA) && Number.isFinite(msB)) {
+    return msA >= msB ? a : b;
+  }
+  return Number.isFinite(msA) ? a : Number.isFinite(msB) ? b : undefined;
+}
+
 export async function collectOwnerReleaseEvidence({ github, context, env = process.env }) {
   const outFile = String(env.OWNER_RELEASE_OUT || "").trim();
   const pullNumber = Number(env.PR_NUMBER || "0");
@@ -127,9 +136,10 @@ export async function collectOwnerReleaseEvidence({ github, context, env = proce
     performedViaGithubApp: Boolean(comment?.performed_via_github_app),
   }));
 
-  const holdCreatedAt =
-    findLatestNeedsHumanLabelTimestamp(rawEvents) ??
-    findLatestHoldTimestampForSha(rawComments, headSha);
+  const holdCreatedAt = pickLatestIsoTimestamp(
+    findLatestNeedsHumanLabelTimestamp(rawEvents),
+    findLatestHoldTimestampForSha(rawComments, headSha),
+  );
   const evidence = {
     reviews,
     comments,

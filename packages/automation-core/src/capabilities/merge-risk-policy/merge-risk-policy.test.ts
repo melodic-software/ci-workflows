@@ -609,6 +609,38 @@ test("evaluateMergeRiskPolicy produces 3-tier outcomes and resolves #23758 deadl
   assert.equal(semanticSecurityCriticalOnLocalHeld.tier, "hold-critical");
   assert.equal(semanticSecurityCriticalOnLocalHeld.holdRequired, true);
 
+  const advisorySemanticStaysAdvisory = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: ownerActor,
+    files: [{ filename: "src/auth/session.ts" }],
+    hunks: [{ filename: "src/auth/session.ts", addedLines: ["return true;"], removedLines: [] }],
+    semanticClassifierOutcome: {
+      mode: "advisory",
+      status: "advisory-hold",
+      humanReviewRequired: true,
+      axis: "security-critical",
+      confidence: 0.9,
+      scopeDeltaChanged: false,
+      policySelfEdit: false,
+      breakGlassApplied: false,
+      reason: "Advisory warning only",
+    },
+  });
+  assert.equal(advisorySemanticStaysAdvisory.tier, "allow");
+  assert.equal(advisorySemanticStaysAdvisory.holdRequired, false);
+
+  const pureCodeownersRenameHeld = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: ownerActor,
+    files: [
+      { filename: "docs/former-owners.md", oldFilename: ".github/CODEOWNERS", status: "R100" },
+    ],
+    hunks: [],
+  });
+  assert.equal(pureCodeownersRenameHeld.changeDirection.direction, "control-weakening");
+  assert.equal(pureCodeownersRenameHeld.tier, "hold-critical");
+  assert.equal(pureCodeownersRenameHeld.holdRequired, true);
+
   const staleHeadBindingRejected = evaluateMergeRiskPolicy({
     headSha: HEAD_SHA,
     actor: ownerActor,
