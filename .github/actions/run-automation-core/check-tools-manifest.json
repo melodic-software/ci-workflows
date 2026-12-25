@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "tools": [
+    "shfmt",
+    "typos",
+    "ruff",
+    "shellcheck",
+    "zip",
+    "markdownlint-cli2",
+    "pyright",
+    "pytest",
+    "biome",
+    "ast-grep",
+    "golangci-lint",
+    "osv-scanner",
+    "knip",
+    "actionlint",
+    "zizmor",
+    "gitleaks",
+    "ty",
+    "hadolint",
+    "yamllint",
+    "tombi"
+  ]
+}

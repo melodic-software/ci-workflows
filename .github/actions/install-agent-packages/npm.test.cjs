@@ -27,7 +27,11 @@ const registry = { tarballs: new Map(), requests: [], npmPath: "" };
 
 function publish(name, version, files = {}) {
   const source = writeFiles(makeTemporaryDirectory("registry-package-"), {
-    "package/package.json": { name, version, scripts: { postinstall: "touch ran" } },
+    "package/package.json": {
+      name,
+      version,
+      scripts: { postinstall: "touch ran" },
+    },
     "package/index.js": `module.exports = "${name} ${version}";\n`,
     ...files,
   });
@@ -50,7 +54,10 @@ const server = http.createServer(({ url, headers }, response) => {
   const name = decodeURIComponent(url.slice(1));
   const tarball = `http://${headers.host}/${name}/-/${path.basename(name)}-1.0.0.tgz`;
   return response.end(
-    JSON.stringify({ name, versions: { "1.0.0": { name, version: "1.0.0", dist: { tarball } } } }),
+    JSON.stringify({
+      name,
+      versions: { "1.0.0": { name, version: "1.0.0", dist: { tarball } } },
+    }),
   );
 });
 
@@ -73,7 +80,11 @@ after(() => server.close());
 
 const elsewhere = () => `http://127.0.0.1:${server.address().port}/elsewhere/`;
 
-const manifest = { name: "fixture", version: "1.0.0", dependencies: { sample: "1.0.0" } };
+const manifest = {
+  name: "fixture",
+  version: "1.0.0",
+  dependencies: { sample: "1.0.0" },
+};
 const lockOf = (root, packages) => ({
   name: root.name,
   version: root.version,
@@ -96,7 +107,11 @@ const lockWithMember = (version, locked) =>
     "node_modules/member": { resolved: "member", link: true },
     "node_modules/sample": sample,
   });
-const member = { name: "member", version: "1.0.0", dependencies: { sample: "2.0.0" } };
+const member = {
+  name: "member",
+  version: "1.0.0",
+  dependencies: { sample: "2.0.0" },
+};
 const workspace = {
   ...good,
   "package.json": workspaceRoot,
@@ -124,7 +139,10 @@ test("the locked packages are installed without running a script", withBwrap, as
       ".npmrc":
         "ignore-scripts=false\nregistry=http://127.0.0.1:9/\ndry-run=true\ncache=.npm-cache\n",
       "npm-shrinkwrap.json": lockOf(manifest, {}),
-      "package.json": { ...manifest, scripts: { postinstall: "touch root-ran" } },
+      "package.json": {
+        ...manifest,
+        scripts: { postinstall: "touch root-ran" },
+      },
     }),
   );
   assert.equal(run.code, 0, run.output);
@@ -148,7 +166,9 @@ test("a lock file that does not match package.json stops the install", withBwrap
 
 test("a package that does not match its hash is not left behind", withBwrap, async () => {
   const integrity = `sha512-${Buffer.alloc(64).toString("base64")}`;
-  const wrong = lockOf(manifest, { "node_modules/sample": { ...sample, integrity } });
+  const wrong = lockOf(manifest, {
+    "node_modules/sample": { ...sample, integrity },
+  });
   const run = await install(makeCheckout({ ...good, "package-lock.json": wrong }));
   assertNothingInstalled(run, /EINTEGRITY/u);
 });
@@ -159,7 +179,10 @@ test("an install that would end up in the patch is undone", withBwrap, async () 
 });
 
 test("no request goes to another registry that the checkout names", withBwrap, async () => {
-  const scoped = { ...manifest, dependencies: { ...manifest.dependencies, "@other/x": "1.0.0" } };
+  const scoped = {
+    ...manifest,
+    dependencies: { ...manifest.dependencies, "@other/x": "1.0.0" },
+  };
   const locked = publish("@other/x", "1.0.0");
   const resolved = `${elsewhere()}@other/x/-/x-1.0.0.tgz`;
   for (const [packages, reason] of [
@@ -171,7 +194,10 @@ test("no request goes to another registry that the checkout names", withBwrap, a
         ...good,
         ".npmrc": `@other:registry=${elsewhere()}\n`,
         "package.json": scoped,
-        "package-lock.json": lockOf(scoped, { "node_modules/sample": sample, ...packages }),
+        "package-lock.json": lockOf(scoped, {
+          "node_modules/sample": sample,
+          ...packages,
+        }),
       }),
     );
     assertNothingInstalled(run, reason);
@@ -244,7 +270,11 @@ for (const [to, file] of [
   ["src", "a.js"],
 ]) {
   test(`a node_modules folder that links to ${to} does not empty it`, withBwrap, async () => {
-    const made = makeCheckout({ ...workspace, "member/package.json": member, "src/a.js": "a\n" });
+    const made = makeCheckout({
+      ...workspace,
+      "member/package.json": member,
+      "src/a.js": "a\n",
+    });
     fs.symlinkSync(`../${to}`, path.join(made.checkout, "member/node_modules"));
     made.commit();
     const run = await install(made);
@@ -296,7 +326,10 @@ const outerManifest = {
   bundleDependencies: ["inner"],
 };
 const publishOuter = (files) =>
-  publish("outer", "1.0.0", { "package/package.json": outerManifest, ...files });
+  publish("outer", "1.0.0", {
+    "package/package.json": outerManifest,
+    ...files,
+  });
 const installOuter = (outer, inside) => {
   const root = { ...manifest, dependencies: { outer: "1.0.0" } };
   const packages = { "node_modules/outer": outer };
@@ -304,7 +337,11 @@ const installOuter = (outer, inside) => {
     packages[`node_modules/outer/node_modules/${name}`] = entry;
   }
   return install(
-    makeCheckout({ ...good, "package.json": root, "package-lock.json": lockOf(root, packages) }),
+    makeCheckout({
+      ...good,
+      "package.json": root,
+      "package-lock.json": lockOf(root, packages),
+    }),
   );
 };
 const installWithInner = (outer, inner) => {
@@ -314,10 +351,16 @@ const installWithInner = (outer, inner) => {
 
 test("a bundled package comes with the package around it", withBwrap, async () => {
   const outer = publishOuter({
-    "package/node_modules/inner/package.json": { name: "inner", version: "1.0.0" },
+    "package/node_modules/inner/package.json": {
+      name: "inner",
+      version: "1.0.0",
+    },
     "package/node_modules/inner/index.js": "from the bundle\n",
   });
-  const run = await installWithInner(outer, { version: "1.0.0", inBundle: true });
+  const run = await installWithInner(outer, {
+    version: "1.0.0",
+    inBundle: true,
+  });
   assert.equal(run.code, 0, run.output);
   assert.equal(run.read("node_modules/outer/node_modules/inner/index.js"), "from the bundle\n");
   assert.deepEqual(registry.requests, ["/outer/-/outer-1.0.0.tgz"]);
@@ -325,7 +368,10 @@ test("a bundled package comes with the package around it", withBwrap, async () =
 
 test("npm asks for nothing when a bundled package is missing", withBwrap, async () => {
   publish("inner", "1.0.0");
-  const run = await installWithInner(publishOuter({}), { version: "1.0.0", inBundle: true });
+  const run = await installWithInner(publishOuter({}), {
+    version: "1.0.0",
+    inBundle: true,
+  });
   assert.equal(run.code, 0, run.output);
   assert.equal(run.has("node_modules/outer/node_modules/inner"), false);
   assert.deepEqual(registry.requests, ["/outer/-/outer-1.0.0.tgz"]);
@@ -337,7 +383,11 @@ test(
   async () => {
     for (const inner of [
       { version: "1.0.0" },
-      { version: "1.0.0", inBundle: true, resolved: `${elsewhere()}inner/-/inner-1.0.0.tgz` },
+      {
+        version: "1.0.0",
+        inBundle: true,
+        resolved: `${elsewhere()}inner/-/inner-1.0.0.tgz`,
+      },
     ]) {
       assertNothingInstalled(
         await installWithInner(publishOuter({}), inner),
@@ -353,7 +403,10 @@ test("a package that npm would download without a hash is refused", withBwrap, a
   const mid = { ...publish("mid", "1.0.0"), dependencies };
   publish("inner", "1.0.0");
   const bundlesMid = publishOuter({
-    "package/node_modules/mid/package.json": { name: "mid", version: "1.0.0" },
+    "package/node_modules/mid/package.json": {
+      name: "mid",
+      version: "1.0.0",
+    },
   });
   for (const [outer, inside] of [
     [
@@ -366,7 +419,11 @@ test("a package that npm would download without a hash is refused", withBwrap, a
     ],
     [{ ...publishOuter({}), dependencies }, { inner }],
     [
-      { ...bundlesMid, dependencies: { mid: "1.0.0" }, bundleDependencies: ["mid"] },
+      {
+        ...bundlesMid,
+        dependencies: { mid: "1.0.0" },
+        bundleDependencies: ["mid"],
+      },
       { mid: { ...inner, dependencies }, inner },
     ],
   ]) {
@@ -443,11 +500,78 @@ test("an install that takes too long says so and what to do", withBwrap, async (
 });
 
 test("a checkout that brings its packages stays as it is", async () => {
-  const run = await install(
-    makeCheckout({ ...good, "node_modules/sample/index.js": "committed\n" }),
-  );
+  const made = makeCheckout({
+    ...good,
+    "node_modules/sample/index.js": "committed\n",
+  });
+  fs.mkdirSync(path.join(made.checkout, "node_modules/.bin"), {
+    recursive: true,
+  });
+  fs.symlinkSync("../sample/index.js", path.join(made.checkout, "node_modules/.bin/sample"));
+  made.commit();
+  const run = await install(made);
   assert.equal(run.code, 0, run.output);
   assert.match(run.output, /no packages are installed/u);
   assert.equal(run.has("node_modules/sample/index.js"), true);
   assert.equal(run.changed, "");
 });
+
+test(
+  "nested package-lock.json folders are installed with nested and intermediate ancestor .npmrc hidden",
+  withBwrap,
+  async () => {
+    const run = await install(
+      makeCheckout({
+        ".gitignore": "**/node_modules/\n",
+        "src/.npmrc": "registry=http://127.0.0.1:9/\n",
+        "src/lanes-token-broker/package.json": manifest,
+        "src/lanes-token-broker/package-lock.json": lock,
+        "src/lanes-token-broker/.npmrc": "registry=http://127.0.0.1:9/\n",
+      }),
+    );
+    assert.equal(run.code, 0, run.output);
+    assert.match(
+      run.read("src/lanes-token-broker/node_modules/sample/index.js"),
+      /sample 1\.0\.0/u,
+    );
+    assert.equal(run.problems, "");
+    assert.equal(run.changed, "");
+  },
+);
+
+test("a tracked symlinked nested package-lock.json is refused", withBwrap, async () => {
+  const made = makeCheckout({
+    ".gitignore": "**/node_modules/\n",
+    "real/package.json": manifest,
+    "real/package-lock.json": lock,
+    "sub/package.json": manifest,
+  });
+  fs.symlinkSync("../real/package-lock.json", path.join(made.checkout, "sub/package-lock.json"));
+  made.commit();
+  const run = await runInstall(made, "npm.sh", { PATH: registry.npmPath });
+  assertRefused(run, /sub\/package-lock\.json is not a regular file/u);
+});
+
+test(
+  "a bad root lockfile is still refused when a valid nested lockfile is present",
+  withBwrap,
+  async () => {
+    const badRootLock = lockOf(workspaceRoot, {
+      "node_modules/sample": {
+        ...sample,
+        resolved: `${elsewhere()}sample-1.0.0.tgz`,
+      },
+    });
+    const made = makeCheckout({
+      ".gitignore": "**/node_modules/\n",
+      "package.json": workspaceRoot,
+      "package-lock.json": badRootLock,
+      "member/package.json": member,
+      "member/package-lock.json": lock,
+    });
+    const run = await runInstall(made, "npm.sh", { PATH: registry.npmPath });
+    assertRefused(run, /public npm registry tarball/u);
+    assert.equal(run.has("node_modules"), false);
+    assert.equal(run.has("member/node_modules"), false);
+  },
+);

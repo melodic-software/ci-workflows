@@ -13,7 +13,7 @@ const readYaml = (file) => parseWorkflow(read(file));
 
 const SETUP_DOTNET_OFFLINE_RETRY_SECONDS = 371;
 
-test("an agent that edits gets the packages after the bubblewrap probe and before it starts", () => {
+test("an agent that edits or runs spec-verify gets locked packages after the bubblewrap probe and before it starts", () => {
   const { steps } = readYaml("../../workflows/_execute-agent.yml").jobs["run-agent"];
   const at = steps.findIndex(({ uses }) => uses?.endsWith("/install-agent-packages"));
   const probeAt = steps.findIndex(({ name }) => name?.startsWith("Verify bubblewrap"));
@@ -21,14 +21,19 @@ test("an agent that edits gets the packages after the bubblewrap probe and befor
   assert.ok(probeAt !== -1 && probeAt < at);
   assert.equal(steps[at + 1].id, "adapter");
   assert.equal(step.env, undefined);
-  const runsFor = (exportPatch) =>
-    evaluate(step.if, { steps: { opts: { outputs: { "export-patch": exportPatch } } } });
-  assert.equal(runsFor("true"), true);
-  assert.equal(runsFor("false"), false);
+  const runsFor = (exportPatch, stage = "work-implementation") =>
+    evaluate(step.if, {
+      inputs: { stage },
+      steps: { opts: { outputs: { "export-patch": exportPatch } } },
+    });
+  assert.equal(runsFor("true", "work-implementation"), true);
+  assert.equal(runsFor("false", "spec-verify"), true);
+  assert.equal(runsFor("false", "code-review"), false);
   const goesOnFor = (stage) => evaluate(step["continue-on-error"], { inputs: { stage } });
   assert.equal(goesOnFor("pull-request-unblocking"), true);
   assert.equal(goesOnFor("work-implementation"), false);
-  const limits = ["npm.sh", "nuget.sh"].map((file) =>
+  assert.equal(goesOnFor("spec-verify"), false);
+  const limits = ["npm.sh", "nuget.sh", "python.sh", "go.sh"].map((file) =>
     Number(/^limit=(\d+)$/mu.exec(read(file))[1]),
   );
   const longest = limits.reduce((sum, limit) => sum + limit, SETUP_DOTNET_OFFLINE_RETRY_SECONDS);
@@ -40,18 +45,30 @@ test("the NuGet script gets the SDK version, and an SDK that is there is used", 
   const setup = steps.find(({ uses }) => uses?.startsWith("actions/setup-dotnet@"));
   const nuget = steps.find(({ run }) => run?.includes("/nuget.sh"));
   assert.equal(setup.name, "Set up .NET");
-  assert.deepEqual(setup.with, { "check-latest": false, "skip-lts-prepass": true });
+  assert.deepEqual(setup.with, {
+    "check-latest": false,
+    "skip-lts-prepass": true,
+  });
   assert.deepEqual(nuget.env, {
     DOTNET_SDK_VERSION: `\${{ steps.${setup.id}.outputs.dotnet-version }}`,
   });
 });
 
-test("each package manager runs only for its own file, also after another one failed", () => {
+test("each package manager runs only for its own root or nested lockfile, also after another one failed", () => {
   const { steps } = readYaml("action.yml").runs;
   const conditionOf = (part) =>
     steps.find(({ run, uses }) => (run ?? uses).includes(part)).if.replace(/^\$\{\{ | \}\}$/gu, "");
-  assert.equal(conditionOf("/npm.sh"), "hashFiles('package-lock.json') != ''");
+  assert.equal(conditionOf("/npm.sh"), "hashFiles('**/package-lock.json') != ''");
   for (const part of ["actions/setup-dotnet@", "/nuget.sh"]) {
     assert.equal(conditionOf(part), "!cancelled() && hashFiles('global.json') != ''");
   }
+  for (const part of ["setup-uv", "/python.sh"]) {
+    assert.equal(conditionOf(part), "!cancelled() && hashFiles('**/uv.lock') != ''");
+  }
+  for (const part of ["actions/setup-go@", "/go.sh"]) {
+    assert.equal(conditionOf(part), "!cancelled() && hashFiles('**/go.sum') != ''");
+  }
+  const setupGo = steps.find(({ uses }) => uses?.startsWith("actions/setup-go@"));
+  assert.equal(setupGo.with.cache, false);
+  assert.match(String(setupGo.with["go-version"]), /^\d+\.\d+\.\d+$/u);
 });

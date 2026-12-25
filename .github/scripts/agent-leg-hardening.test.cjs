@@ -556,3 +556,80 @@ test("install-check-tools.sh keeps a host tool at its floor and replaces one bel
     Object.keys(floors),
   );
 });
+
+test("20-tool parity: automation.schema.json checks.tools, check-tools-manifest.json, and install-check-tools.sh stay in exact 1-to-1 sync", () => {
+  const schema = JSON.parse(
+    fs.readFileSync(path.join(REPO_ROOT, "schemas", "v1", "automation.schema.json"), "utf8"),
+  );
+  const schemaTools = [...schema.properties.checks.properties.tools.items.enum].sort((a, b) =>
+    a.localeCompare(b),
+  );
+  assert.equal(schemaTools.length, 20);
+
+  const manifest = JSON.parse(
+    fs.readFileSync(
+      path.join(
+        REPO_ROOT,
+        ".github",
+        "actions",
+        "run-automation-core",
+        "check-tools-manifest.json",
+      ),
+      "utf8",
+    ),
+  );
+  const manifestTools = [...manifest.tools].sort((a, b) => a.localeCompare(b));
+  assert.deepEqual(manifestTools, schemaTools);
+
+  const shfmtPin = String(
+    parseWorkflow(
+      fs.readFileSync(path.join(REPO_ROOT, ".github", "actions", "shfmt", "action.yml"), "utf8"),
+    ).inputs.version.default,
+  );
+  const standardsCommit = "b".repeat(40);
+  const root = makeTemporaryDirectory("automation-tools-parity-");
+  const standards = path.join(root, "ci-workflows-standards", standardsCommit);
+  fs.mkdirSync(standards, { recursive: true });
+  fs.writeFileSync(
+    path.join(standards, "package.json"),
+    JSON.stringify({ devDependencies: { "markdownlint-cli2": "0.1.0" } }),
+  );
+  const fakeBin = path.join(root, "bin");
+  fs.mkdirSync(fakeBin);
+  linkHostTools(fakeBin, ["bash", "awk", "grep", "dirname", "jq", "mkdir"]);
+  for (const tool of schemaTools) {
+    const out =
+      tool === "shfmt"
+        ? `v${shfmtPin}`
+        : tool === "shellcheck"
+          ? "version: 999.0.0"
+          : `${tool} 999.0.0`;
+    fs.writeFileSync(path.join(fakeBin, tool), `#!/bin/sh\necho '${out}'\n`, { mode: 0o755 });
+  }
+  const run = runInstaller(
+    {
+      PATH: fakeBin,
+      RUNNER_TEMP: root,
+      STANDARDS_REF: standardsCommit,
+      AUTOMATION_CHECK_TOOLS: JSON.stringify(schemaTools),
+    },
+    path.join(fakeBin, "bash"),
+  );
+  assert.equal(run.status, 0, run.stderr);
+  assert.doesNotMatch(run.stderr, /unallowlisted check tool/u);
+  assert.doesNotMatch(run.stderr, /failed to install/u);
+});
+
+test("_execute-agent.yml stages privileged host runtimes via setup-agent-runner strictly before remove-sudo and checkout", () => {
+  const steps = executeAgentSteps();
+  const setupAt = steps.findIndex((s) => s.uses === "$/.github/actions/setup-agent-runner");
+  const isoAt = steps.findIndex((s) => s.uses === "$/.github/actions/install-subprocess-isolation");
+  const checkoutAt = steps.findIndex((s) => s.uses?.startsWith("actions/checkout@"));
+  assert.ok(setupAt !== -1 && isoAt !== -1 && checkoutAt !== -1);
+  assert.ok(setupAt < isoAt, "setup-agent-runner must run before remove-sudo");
+  assert.ok(isoAt < checkoutAt, "remove-sudo must run before checkout");
+  assert.equal(
+    steps[setupAt].with?.["options-json"],
+    "$" + "{{ steps.opts.outputs.resolved-json }}",
+  );
+});

@@ -445,6 +445,37 @@ tools:
     version: {regex: "^ {8}python-version: '([0-9]+\\.[0-9]+\\.[0-9]+)'$"}
     source: {type: python-org}
 
+  python-install-agent-packages:
+    class: third-party
+    trustTier: platform
+    group: python
+    line: minor
+    file: .github/actions/install-agent-packages/action.yml
+    version: {regex: "^ {8}python-version: '([0-9]+\\.[0-9]+\\.[0-9]+)'$"}
+    source: {type: python-org}
+
+  go-install-agent-packages:
+    class: third-party
+    trustTier: platform
+    line: minor
+    file: .github/actions/install-agent-packages/action.yml
+    version: {regex: "^ {8}go-version: '([0-9]+\\.[0-9]+\\.[0-9]+)'$"}
+    source: {type: go-dev}
+
+  pwsh-stage-runtimes:
+    class: third-party
+    line: minor
+    file: .github/actions/setup-agent-runner/stage-runtimes.sh
+    version: {regex: '^pwsh_version="([0-9]+\.[0-9]+\.[0-9]+)"$'}
+    source: {type: github-release, repo: PowerShell/PowerShell, tagPrefix: v}
+    verify:
+      checksums: {asset: hashes.sha256, algo: sha256}
+    fields:
+      - path: {regex: '^pwsh_sha256_x64="([0-9a-f]{64})"$'}
+        digest: {asset: 'powershell-{version}-linux-x64.tar.gz'}
+      - path: {regex: '^pwsh_sha256_arm64="([0-9a-f]{64})"$'}
+        digest: {asset: 'powershell-{version}-linux-arm64.tar.gz'}
+
   python-test-contracts:
     class: third-party
     trustTier: platform

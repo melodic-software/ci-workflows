@@ -13,7 +13,7 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
     - name: Install npm packages
-      if: ${{ hashFiles('package-lock.json') != '' }}
+      if: ${{ hashFiles('**/package-lock.json') != '' }}
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/npm.sh"
 
@@ -31,3 +31,26 @@ runs:
       env:
         DOTNET_SDK_VERSION: ${{ steps.setup-dotnet.outputs.dotnet-version }}
       run: bash "$GITHUB_ACTION_PATH/nuget.sh"
+
+    - name: Set up uv for locked Python packages
+      if: ${{ !cancelled() && hashFiles('**/uv.lock') != '' }}
+      uses: $/.github/actions/setup-uv
+      with:
+        python-version: '3.14.11'
+
+    - name: Install Python packages
+      if: ${{ !cancelled() && hashFiles('**/uv.lock') != '' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/python.sh"
+
+    - name: Set up Go for locked Go modules
+      if: ${{ !cancelled() && hashFiles('**/go.sum') != '' }}
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version: '1.27.5'
+        cache: false
+
+    - name: Download Go modules
+      if: ${{ !cancelled() && hashFiles('**/go.sum') != '' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/go.sh"

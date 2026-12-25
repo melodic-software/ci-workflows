@@ -13,7 +13,7 @@
         ".github/actions/delete-stale-branches/cleanup.mjs",
         ".github/actions/detect-changes/detect.cjs",
         ".github/actions/enable-sync-automerge/arm-automerge.cjs",
-        ".github/actions/install-agent-packages/{find-npm-lock-problem,nuget-lock}.mjs",
+        ".github/actions/install-agent-packages/{find-npm-lock-problem,nuget-lock,python-lock}.mjs",
         ".github/actions/publish-sync-pr/publish-pr.cjs",
         ".github/actions/publish-work-result/publish.mjs",
         ".github/actions/reconcile-auto-merge/{dependabot,reconcile}.mjs",
