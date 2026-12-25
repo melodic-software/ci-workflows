@@ -20,11 +20,17 @@ function resetWorkingTree(cwd) {
   spawnSync("git", ["clean", "-fd"], { cwd, env, stdio: "ignore" });
 }
 
-function verifyExpectedPatchDigest(patchFile, expectedPatchSha256) {
+function verifyExpectedPatchDigest(
+  patchFile,
+  expectedPatchSha256,
+  requireExpectedPatchSha256 = false,
+) {
   const expected = String(expectedPatchSha256 || "")
     .trim()
     .toLowerCase();
-  if (expected === "") return "";
+  if (expected === "") {
+    return requireExpectedPatchSha256 ? "missing expected-patch-sha256 digest" : "";
+  }
   if (!SHA256_RE.test(expected)) {
     return "invalid expected-patch-sha256 digest";
   }
@@ -39,6 +45,7 @@ export function prepareStagedChanges({
   structuredOutputFile,
   patchFile,
   expectedPatchSha256 = "",
+  requireExpectedPatchSha256 = false,
   stageDir,
   stageSubdir,
   enforceRestrictedPaths,
@@ -72,7 +79,11 @@ export function prepareStagedChanges({
     if (!fs.existsSync(patchFile) || fs.statSync(patchFile).size === 0) {
       return skip();
     }
-    const digestError = verifyExpectedPatchDigest(patchFile, expectedPatchSha256);
+    const digestError = verifyExpectedPatchDigest(
+      patchFile,
+      expectedPatchSha256,
+      requireExpectedPatchSha256,
+    );
     if (digestError) {
       return skip(digestError);
     }

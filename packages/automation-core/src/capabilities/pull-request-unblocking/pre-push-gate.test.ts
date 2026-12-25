@@ -80,7 +80,7 @@ test("resolvePrePushGatePlan prioritizes checks.prePrCommand, then lefthook, the
 test("buildSanitizedGateEnv enforces a strict allowlist, strips Actions file-commands and secrets, and disables git replace", () => {
   const sanitized = buildSanitizedGateEnv({
     PATH: "/usr/bin",
-    HOME: "/home/runner",
+    HOME: "/var/empty",
     LANG: "C.UTF-8",
     GH_TOKEN: "ghs_secret",
     GITHUB_TOKEN: "ghp_secret",
@@ -106,7 +106,7 @@ test("buildSanitizedGateEnv enforces a strict allowlist, strips Actions file-com
     UNEXPECTED_CUSTOM_VAR: "nope",
   });
   assert.equal(sanitized.PATH, "/usr/bin");
-  assert.equal(sanitized.HOME, "/home/runner");
+  assert.equal(sanitized.HOME, "/var/empty");
   assert.equal(sanitized.LANG, "C.UTF-8");
   assert.equal(sanitized.AI_AGENT, "ci");
   assert.equal(sanitized.GIT_NO_REPLACE_OBJECTS, "1");

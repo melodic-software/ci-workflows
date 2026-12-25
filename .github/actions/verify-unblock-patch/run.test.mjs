@@ -183,10 +183,22 @@ test("prepareStagedChanges enforces expectedPatchSha256 digest binding", () => {
     assert.equal(invalid.ready, false);
     assert.match(invalid.rejectedReason, /invalid expected-patch-sha256/u);
 
+    const missingRequired = prepareStagedChanges({
+      cwd: repoDir,
+      patchFile: patchPath,
+      expectedPatchSha256: "",
+      requireExpectedPatchSha256: true,
+      enforceRestrictedPaths: true,
+      standardsDir: fakeStandards,
+    });
+    assert.equal(missingRequired.ready, false);
+    assert.match(missingRequired.rejectedReason, /missing expected-patch-sha256/u);
+
     const matched = prepareStagedChanges({
       cwd: repoDir,
       patchFile: patchPath,
       expectedPatchSha256: actualSha,
+      requireExpectedPatchSha256: true,
       enforceRestrictedPaths: true,
       standardsDir: fakeStandards,
     });
@@ -194,6 +206,18 @@ test("prepareStagedChanges enforces expectedPatchSha256 digest binding", () => {
     assert.equal(matched.rejectedReason, "");
     assert.equal(matched.additions.length, 1);
     assert.equal(matched.additions[0]?.path, "app.txt");
+
+    execFileSync("git", ["reset", "--hard", "HEAD"], { cwd: repoDir });
+    const emptyPlan = verifyUnblockPatch({
+      cwd: repoDir,
+      patchFile: patchPath,
+      prePushCommand: "",
+      standardsDir: "",
+      baseEnv: { PATH: process.env.PATH },
+    });
+    assert.equal(emptyPlan.verified, true);
+    assert.deepEqual(emptyPlan.executedSteps, []);
+    assert.ok(emptyPlan.skippedReason.length > 0);
   } finally {
     fs.rmSync(repoDir, { recursive: true, force: true });
     fs.rmSync(patchPath, { force: true });

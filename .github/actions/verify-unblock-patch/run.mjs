@@ -17,15 +17,23 @@ import { writeGithubOutputs as writeCoreGithubOutputs } from "#automation-core/r
 const MAX_GATE_OUTPUT_BYTES = 4 * 1024 * 1024;
 const GIT_SAFE_ENV = Object.freeze({ GIT_NO_REPLACE_OBJECTS: "1" });
 
-function resetWorkingTree(cwd) {
-  spawnSync("git", ["reset", "--hard", "HEAD"], {
+const SAFE_GIT_ARGS = Object.freeze([
+  "-c",
+  "core.fsmonitor=false",
+  "-c",
+  "core.hooksPath=/dev/null",
+]);
+
+function resetWorkingTree(cwd, sanitizedEnv) {
+  const env = { ...sanitizedEnv, ...GIT_SAFE_ENV };
+  spawnSync("git", [...SAFE_GIT_ARGS, "reset", "--hard", "HEAD"], {
     cwd,
-    env: { ...process.env, ...GIT_SAFE_ENV },
+    env,
     stdio: "ignore",
   });
-  spawnSync("git", ["clean", "-fd"], {
+  spawnSync("git", [...SAFE_GIT_ARGS, "clean", "-fd"], {
     cwd,
-    env: { ...process.env, ...GIT_SAFE_ENV },
+    env,
     stdio: "ignore",
   });
 }
@@ -170,9 +178,15 @@ export function verifyUnblockPatch({
         rejectedReason: outcome.rejectedReason || "pre-push verification gate failed",
       };
     }
-    return { verified: true, patchSha256, rejectedReason: "" };
+    return {
+      verified: true,
+      patchSha256,
+      rejectedReason: "",
+      executedSteps: outcome.executedSteps,
+      skippedReason: outcome.skippedReason ?? "",
+    };
   } finally {
-    resetWorkingTree(cwd);
+    resetWorkingTree(cwd, sanitizedEnv);
   }
 }
 
@@ -193,7 +207,13 @@ function main() {
       verified: false,
       patchSha256: "",
       rejectedReason: `pre-push verification error: ${error instanceof Error ? error.message : String(error)}`,
+      executedSteps: [],
+      skippedReason: "",
     };
+  }
+  if (result.verified && Array.isArray(result.executedSteps) && result.executedSteps.length === 0) {
+    const notice = result.skippedReason || "no pre-push verification command available";
+    process.stdout.write(`::notice::verify-unblock-patch: ${notice}\n`);
   }
   writeCoreGithubOutputs({
     verified: String(result.verified),

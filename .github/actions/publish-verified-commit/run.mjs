@@ -98,6 +98,7 @@ export async function createVerifiedCommit(opts) {
     structuredOutputFile: opts.structuredOutputFile,
     patchFile: opts.patchFile,
     expectedPatchSha256: opts.expectedPatchSha256 || "",
+    requireExpectedPatchSha256: Boolean(opts.requireExpectedPatchSha256),
     stageDir: opts.stageDir,
     stageSubdir: opts.stageSubdir,
     enforceRestrictedPaths: opts.enforceRestrictedPaths !== false,
@@ -268,8 +269,22 @@ export function resolvePublishCommitEnv(rawEnv = process.env) {
   });
 }
 
+function hasExplicitOptionKey(optionsJson, key) {
+  if (!optionsJson) return false;
+  try {
+    const parsed = JSON.parse(optionsJson);
+    return parsed !== null && typeof parsed === "object" && Object.hasOwn(parsed, key);
+  } catch {
+    return false;
+  }
+}
+
 async function main() {
   const env = resolvePublishCommitEnv(process.env);
+  const requireExpectedPatchSha256 = hasExplicitOptionKey(
+    process.env.OPTIONS_JSON || "",
+    "expected-patch-sha256",
+  );
   const result = await createVerifiedCommit({
     cwd: process.cwd(),
     token: (env.GH_TOKEN || "").trim(),
@@ -290,6 +305,7 @@ async function main() {
     stageSubdir: (env.STAGE_SUBDIR || "").trim(),
     enforceRestrictedPaths: env.ENFORCE_RESTRICTED_PATHS !== "false",
     expectedPatchSha256: (env.EXPECTED_PATCH_SHA256 || "").trim(),
+    requireExpectedPatchSha256,
     standardsDir: (env.STANDARDS_DIR || "").trim(),
   });
   writeGithubOutputs({
