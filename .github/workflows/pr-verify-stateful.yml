@@ -77,7 +77,7 @@ jobs:
     name: Publish PR Evidence Preview
     needs:
       - verify
-    if: ${{ !cancelled() && inputs.attach-pr-artifact && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ always() && inputs.attach-pr-artifact && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
@@ -86,21 +86,21 @@ jobs:
       pull-requests: write
     steps:
       - name: Download canonical evidence bundle
-        if: ${{ github.event_name == 'pull_request' && needs.verify.outputs.configured == 'true' }}
+        if: ${{ !cancelled() && needs.verify.outputs.configured == 'true' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.verify.outputs.evidence-artifact }}
           path: ${{ runner.temp }}/pr-evidence
 
       - name: Render validated evidence summary
-        if: ${{ github.event_name == 'pull_request' && needs.verify.outputs.configured == 'true' }}
+        if: ${{ !cancelled() && needs.verify.outputs.configured == 'true' }}
         uses: $/.github/actions/run-stateful-verification
         with:
           summary-from-manifest: ${{ runner.temp }}/pr-evidence/evidence-manifest.v1.json
           summary-out: ${{ runner.temp }}/pr-evidence/pr-artifact-summary.md
 
       - name: Publish optional PR artifact preview
-        if: ${{ github.event_name == 'pull_request' && needs.verify.outputs.configured == 'true' }}
+        if: ${{ !cancelled() && needs.verify.outputs.configured == 'true' }}
         uses: $/.github/actions/publish-github-artifact
         with:
           kind: pr

@@ -11,9 +11,11 @@ tar_path="${out_dir}/${IMAGE_NAME}.tar"
 osv_report="${out_dir}/osv-report.json"
 
 docker buildx build \
+  --load \
+  --tag "local/${IMAGE_NAME}:scan" \
   --file "images/${IMAGE_NAME}/Dockerfile" \
-  --output "type=docker,dest=${tar_path}" \
   "images/${IMAGE_NAME}"
+docker save --output "${tar_path}" "local/${IMAGE_NAME}:scan"
 
 osv_bin="$(bash .github/actions/check-static-analysis/install-osv.sh)"
 set +e

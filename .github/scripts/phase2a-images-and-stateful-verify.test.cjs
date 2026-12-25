@@ -86,7 +86,8 @@ test("pr-verify-stateful.yml splits untrusted execution from PR write token and 
   assert.equal(attachJob["cache-mode"], "none");
   assert.match(String(attachJob["runs-on"]), /RUNNER_ROLE_HOSTED_LIGHT/u);
   assert.deepEqual(attachJob.permissions, { contents: "read", "pull-requests": "write" });
-  assert.match(String(attachJob.if), /!cancelled\(\)/u);
+  assert.match(String(attachJob.if), /always\(\)/u);
+  assert.match(readFile(".github/scripts/build-and-scan-ci-image.sh"), /docker save --output/u);
   assert.match(
     String(attachJob.if),
     /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/u,
