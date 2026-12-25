@@ -143,6 +143,10 @@ for (const [tool, { binary }] of Object.entries(TOOL_PINS)) {
       ".hadolint.yaml": "",
       ".yamllint.yaml": "",
       "components/ast-grep/sgconfig.yaml": "",
+      "components/biome/biome.json": '{ "root": false }\n',
+      "components/biome/biome-complexity.json": '{ "root": false }\n',
+      "components/go-analysis/golangci-complexity.yml": "version: '2'\n",
+      "components/ty/ty.toml": "",
     });
     const calls = path.join(bin, "calls");
     writeScript(bin, binary, `echo "$*" >>'${calls}'; echo 0.0.1`);

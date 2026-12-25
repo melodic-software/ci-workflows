@@ -571,15 +571,18 @@ test("golangci takes its preset from standards, not from a copy in the repositor
   }
 });
 
-test("golangci falls back from the preset to the repository, and then to the standards root", (t) => {
+test("golangci fails when standardsDir is given without its shared preset, and falls back to the repository when omitted", (t) => {
   const { dir } = initFixtureRepo({ ".golangci.yaml": "" });
   const presetless = fs.mkdtempSync(path.join(os.tmpdir(), "sa-presetless-"));
   t.after(() => {
     for (const folder of [dir, presetless]) fs.rmSync(folder, { recursive: true, force: true });
   });
   writeFiles(presetless, { ".golangci.yml": "" });
-  assert.equal(resolveGolangciConfig(dir, presetless), path.join(dir, ".golangci.yaml"));
+  assert.throws(
+    () => resolveGolangciConfig(dir, presetless),
+    /components\/go-analysis\/golangci-complexity\.yml/u,
+  );
+  assert.equal(resolveGolangciConfig(dir, ""), path.join(dir, ".golangci.yaml"));
   fs.rmSync(path.join(dir, ".golangci.yaml"));
-  assert.equal(resolveGolangciConfig(dir, presetless), path.join(presetless, ".golangci.yml"));
   assert.equal(resolveGolangciConfig(dir, ""), "");
 });

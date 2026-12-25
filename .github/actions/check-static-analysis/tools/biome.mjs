@@ -10,7 +10,7 @@ import { JS_TS_PATTERN, LOCKFILE_PATTERN, listIgnoredTrackedFiles } from "./git-
 import { parseJsonConfig } from "./json-config.mjs";
 import { assertValidJsonPayload, resolveTrustedNpmBinary, runScanner } from "./npm-provisioner.mjs";
 import { installTouchedPackageDependencies, removeDependencyLinks } from "./package-deps.mjs";
-import { findInStandards } from "./standards-config.mjs";
+import { requireInStandardsIfSet } from "./standards-config.mjs";
 
 const PINNED_BIOME_VERSION = "2.6.11";
 export const BIOME = {
@@ -50,8 +50,14 @@ function allowOwnCatchAll(repositoryFile, config) {
 
 export function resolveBiomeInvocation(rootDir, standardsDir, env) {
   const cmd = resolveTrustedNpmBinary(BIOME, env);
-  const rules = findInStandards(standardsDir, "components", "biome", "biome.json");
-  const complexity = findInStandards(standardsDir, "components", "biome", "biome-complexity.json");
+  const rules = requireInStandardsIfSet("biome", standardsDir, "components", "biome", "biome.json");
+  const complexity = requireInStandardsIfSet(
+    "biome",
+    standardsDir,
+    "components",
+    "biome",
+    "biome-complexity.json",
+  );
   const repositoryFile =
     ["biome.json", "biome.jsonc"]
       .map((name) => path.join(rootDir, name))
