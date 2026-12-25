@@ -67,7 +67,10 @@ function isOverflowTierHealthy(
     };
   }
   if (overflowBilling.ok && !overflowBilling.configured) {
-    return { healthy: true };
+    return {
+      healthy: false,
+      errorMessage: `Overflow meter is unconfigured for metered tier '${tier.id}'; refusing repository overflow without live cap verification.`,
+    };
   }
   if (!overflowBilling.ok) {
     return {
@@ -177,24 +180,24 @@ function buildOverridePatches(
   return Object.freeze(patches);
 }
 
-function evaluateManualOrgOverridePrecedence(
+function evaluateOrgControlPrecedence(
   policy: FailoverPolicy,
   orgDecision: FailoverDecision,
 ): ResolvedOverrideTarget | undefined {
-  if (orgDecision.reason === TRANSITION_REASONS.FAIL_CLOSED_INVALID_OVERRIDE) {
-    const orgTier = findTierById(policy, orgDecision.nextTierId) ?? getPauseTier(policy);
-    return {
-      targetTier: orgTier,
-      failClosed: true,
-      errorMessage: "Org manual override was invalid; failing closed with no repository writes.",
-    };
-  }
+  const pauseTier = getPauseTier(policy);
   if (orgDecision.overrideApplied) {
-    const manualTier = findTierById(policy, orgDecision.nextTierId) ?? getPauseTier(policy);
+    const manualTier = findTierById(policy, orgDecision.nextTierId) ?? pauseTier;
     return {
       targetTier: manualTier,
       failClosed: false,
       errorMessage: `Following explicit org manual override to '${manualTier.id}'.`,
+    };
+  }
+  if (orgDecision.nextTierId === pauseTier.id) {
+    return {
+      targetTier: pauseTier,
+      failClosed: false,
+      errorMessage: `Org tier is '${pauseTier.id}'; holding repository paused.`,
     };
   }
   return undefined;
@@ -206,23 +209,37 @@ export function evaluateRepositoryOverride(
   const { policy, override, orgDecision, overflowBilling, currentRoleValues } = input;
   const previous = normalizePreviousTierId(policy, input.currentTierId, orgDecision.nextTierId);
 
-  if (override.strategy === REPOSITORY_ROUTING_STRATEGIES.INHERIT_ORG) {
-    const hasManagedVars =
-      input.currentTierId !== undefined || Object.keys(currentRoleValues).length > 0;
+  if (orgDecision.reason === TRANSITION_REASONS.FAIL_CLOSED_INVALID_OVERRIDE) {
     return Object.freeze({
       repository: override.repository,
       strategy: override.strategy,
       reason: override.reason,
       previousTierId: previous.label,
       nextTierId: orgDecision.nextTierId,
-      changed: hasManagedVars,
+      changed: false,
+      failClosed: true,
+      patches: Object.freeze([]),
+      appliedPatchCount: 0,
+      errorMessage: "Org manual override was invalid; failing closed with no repository writes.",
+    });
+  }
+
+  if (override.strategy === REPOSITORY_ROUTING_STRATEGIES.INHERIT_ORG) {
+    const hasManagedMarker = input.currentTierId !== undefined;
+    return Object.freeze({
+      repository: override.repository,
+      strategy: override.strategy,
+      reason: override.reason,
+      previousTierId: previous.label,
+      nextTierId: orgDecision.nextTierId,
+      changed: hasManagedMarker,
       failClosed: false,
       patches: Object.freeze([]),
       appliedPatchCount: 0,
     });
   }
 
-  let resolved = evaluateManualOrgOverridePrecedence(policy, orgDecision);
+  let resolved = evaluateOrgControlPrecedence(policy, orgDecision);
   if (resolved === undefined) {
     switch (override.strategy) {
       case REPOSITORY_ROUTING_STRATEGIES.PREFER_OVERFLOW:

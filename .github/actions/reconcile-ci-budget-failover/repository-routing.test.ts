@@ -276,14 +276,30 @@ describe("evaluateRepositoryOverride", () => {
     });
     assert.equal(missingSnapshot.nextTierId, "pause");
     assert.match(missingSnapshot.errorMessage ?? "", /missing/u);
+
+    const unconfiguredMeter = evaluateRepositoryOverride({
+      policy,
+      override: requireFirstOverride(policy),
+      orgDecision,
+      overflowBilling: { ok: true, configured: false, spendUsd: null, source: "ubicloud" },
+      currentTierId: "tier-1-overflow",
+      currentRoleValues: requireOverflowTierTargets(policy),
+    });
+    assert.equal(unconfiguredMeter.nextTierId, "pause");
+    assert.match(unconfiguredMeter.errorMessage ?? "", /unconfigured/u);
   });
 
-  test("honors explicit org manual pause/override and fails closed on invalid manual override", () => {
+  test("keeps prefer-overflow repo paused across subsequent steady org-pause runs and blocks inherit-org on invalid override", () => {
     const policy = makePolicyWithOverrides([
       {
         repository: FICTIONAL_FACTORY_REPO,
         strategy: REPOSITORY_ROUTING_STRATEGIES.PREFER_OVERFLOW,
         reason: "Overflow spillover",
+      },
+      {
+        repository: FICTIONAL_PRIORITY_REPO,
+        strategy: REPOSITORY_ROUTING_STRATEGIES.INHERIT_ORG,
+        reason: "Release back to org",
       },
     ]);
     const manualPauseDecision = evaluateFailoverTransition({
@@ -295,7 +311,7 @@ describe("evaluateRepositoryOverride", () => {
       manualOverride: { targetTierId: "pause", reason: "Emergency stop" },
     });
 
-    const paused = evaluateRepositoryOverride({
+    const firstRunPaused = evaluateRepositoryOverride({
       policy,
       override: requireFirstOverride(policy),
       orgDecision: manualPauseDecision,
@@ -303,8 +319,55 @@ describe("evaluateRepositoryOverride", () => {
       currentTierId: "tier-1-overflow",
       currentRoleValues: requireOverflowTierTargets(policy),
     });
-    assert.equal(paused.nextTierId, "pause");
-    assert.equal(paused.changed, true);
+    assert.equal(firstRunPaused.nextTierId, "pause");
+    assert.equal(firstRunPaused.changed, true);
+
+    const steadyPausedOrgDecision = evaluateFailoverTransition({
+      policy,
+      currentTierId: "pause",
+      currentTierSince: new Date("2026-12-25T00:00:00Z"),
+      currentRoleValues: {
+        RUNNER_ROLE_LIGHT: "ci-budget-paused",
+        RUNNER_ROLE_BUILD: "ci-budget-paused",
+        RUNNER_ROLE_AGENT: "ci-budget-paused",
+      },
+      utcNow: new Date("2026-12-25T00:15:00Z"),
+      billing: {
+        ok: true,
+        summary: {
+          privateSpendUsd: 90,
+          privateNetOverageUsd: 0,
+          privateMinutes: 20_000,
+          privateRowCount: 10,
+          publicExcludedRowCount: 0,
+          nonActionsExcludedRowCount: 0,
+          utilizationPercent: 30,
+          remainingBudgetUsd: 210,
+          projected30DaySpendUsd: 112.5,
+          elapsedDaysInMonth: 24,
+          spendByRepository: {},
+          isSimulated: true,
+        },
+      },
+      overflowBilling: { ok: true, configured: true, spendUsd: 5, source: "ubicloud" },
+    });
+    assert.equal(steadyPausedOrgDecision.overrideApplied, false);
+    assert.equal(steadyPausedOrgDecision.nextTierId, "pause");
+
+    const secondRunStaysPaused = evaluateRepositoryOverride({
+      policy,
+      override: requireFirstOverride(policy),
+      orgDecision: steadyPausedOrgDecision,
+      overflowBilling: { ok: true, configured: true, spendUsd: 5, source: "ubicloud" },
+      currentTierId: "pause",
+      currentRoleValues: {
+        RUNNER_ROLE_LIGHT: "ci-budget-paused",
+        RUNNER_ROLE_BUILD: "ci-budget-paused",
+        RUNNER_ROLE_AGENT: "ci-budget-paused",
+      },
+    });
+    assert.equal(secondRunStaysPaused.nextTierId, "pause");
+    assert.equal(secondRunStaysPaused.changed, false);
 
     const invalidOverrideDecision = evaluateFailoverTransition({
       policy,
@@ -315,7 +378,7 @@ describe("evaluateRepositoryOverride", () => {
       manualOverride: { targetTierId: "tier-99-ghost", reason: "typo" },
     });
 
-    const invalid = evaluateRepositoryOverride({
+    const invalidPreferOverflow = evaluateRepositoryOverride({
       policy,
       override: requireFirstOverride(policy),
       orgDecision: invalidOverrideDecision,
@@ -323,9 +386,44 @@ describe("evaluateRepositoryOverride", () => {
       currentTierId: "tier-1-overflow",
       currentRoleValues: requireOverflowTierTargets(policy),
     });
-    assert.equal(invalid.failClosed, true);
-    assert.equal(invalid.changed, false);
-    assert.equal(invalid.patches.length, 0);
+    assert.equal(invalidPreferOverflow.failClosed, true);
+    assert.equal(invalidPreferOverflow.changed, false);
+    assert.equal(invalidPreferOverflow.patches.length, 0);
+
+    const releaseOverride = policy.repositoryOverrides[1];
+    assert.ok(releaseOverride !== undefined);
+    const invalidInheritOrg = evaluateRepositoryOverride({
+      policy,
+      override: releaseOverride,
+      orgDecision: invalidOverrideDecision,
+      overflowBilling: { ok: true, configured: true, spendUsd: 5, source: "ubicloud" },
+      currentTierId: "tier-1-overflow",
+      currentRoleValues: requireOverflowTierTargets(policy),
+    });
+    assert.equal(invalidInheritOrg.failClosed, true);
+    assert.equal(invalidInheritOrg.changed, false);
+  });
+
+  test("inherit-org leaves manual RUNNER_ROLE_* pins untouched when CI_BUDGET_ACTIVE_TIER is absent", () => {
+    const policy = makePolicyWithOverrides([
+      {
+        repository: FICTIONAL_PRIORITY_REPO,
+        strategy: REPOSITORY_ROUTING_STRATEGIES.INHERIT_ORG,
+        reason: "Release managed variables only",
+      },
+    ]);
+    const orgDecision = makeHealthyOrgDecision(policy);
+
+    const sut = evaluateRepositoryOverride({
+      policy,
+      override: requireFirstOverride(policy),
+      orgDecision,
+      currentTierId: undefined,
+      currentRoleValues: { RUNNER_ROLE_BUILD: "ubuntu-24.04" },
+    });
+
+    assert.equal(sut.changed, false);
+    assert.equal(sut.failClosed, false);
   });
 
   test("normalizes unrecognized or multiline CI_BUDGET_ACTIVE_TIER to unknown and marks changed", () => {
@@ -567,6 +665,112 @@ describe("runFailoverCli repository override reconciliation", () => {
       assert.equal(sut.repositoryOverrideDecisions?.[0]?.changed, false);
       assert.equal(repoStore.applied.length, 0);
       assert.match(sut.summaryMarkdown, /reached \$50/u);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test("isolates per-repository write errors, still pauses later overrides, and returns exitCode 1", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "failover-repo-isolation-"));
+    const policyPath = path.join(tmpDir, "runner-tiers.json");
+    fs.writeFileSync(
+      policyPath,
+      JSON.stringify({
+        ...DEFAULT_POLICY,
+        repositoryOverrides: [
+          {
+            repository: FICTIONAL_PRIORITY_REPO,
+            strategy: REPOSITORY_ROUTING_STRATEGIES.PREFER_OVERFLOW,
+            reason: "First repo write fails",
+          },
+          {
+            repository: FICTIONAL_FACTORY_REPO,
+            strategy: REPOSITORY_ROUTING_STRATEGIES.PREFER_OVERFLOW,
+            reason: "Second repo must still pause on cap trip",
+          },
+        ],
+      }),
+    );
+
+    const orgStore = makeInMemoryStore("organization", "melodic-software", {
+      activeTierId: "tier-0-ghec",
+      roleValues: getPrimaryTier(DEFAULT_POLICY).roleTargets,
+    });
+    const secondRepoStore = makeInMemoryStore("repository", FICTIONAL_FACTORY_REPO, {
+      activeTierId: "tier-1-overflow",
+      roleValues: requireOverflowTierTargets(DEFAULT_POLICY),
+    });
+
+    try {
+      const sut = await runFailoverCli(
+        {
+          dryRun: false,
+          policyPath,
+          organization: "melodic-software",
+          cleanupCanary: false,
+          currentRoleValues: {},
+          requeueCandidates: [],
+          priorRequeueCounts: {},
+          utcNow: new Date("2026-12-25T00:00:00Z"),
+        },
+        {
+          variableStore: orgStore,
+          createRepoVariableStore(owner, repo) {
+            if (`${owner}/${repo}` === FICTIONAL_PRIORITY_REPO) {
+              return {
+                scope: "repository",
+                targetLabel: FICTIONAL_PRIORITY_REPO,
+                async readRunnerState() {
+                  return {
+                    activeTierId: "tier-1-overflow",
+                    roleValues: requireOverflowTierTargets(DEFAULT_POLICY),
+                  };
+                },
+                async applySpilloverPatches() {
+                  throw new Error("HTTP 503 writing repo variable");
+                },
+              };
+            }
+            return secondRepoStore;
+          },
+          primaryMeter: {
+            async readPrimaryBilling() {
+              return {
+                ok: true,
+                summary: {
+                  privateSpendUsd: 90,
+                  privateNetOverageUsd: 0,
+                  privateMinutes: 20_000,
+                  privateRowCount: 5,
+                  publicExcludedRowCount: 0,
+                  nonActionsExcludedRowCount: 0,
+                  utilizationPercent: 30,
+                  remainingBudgetUsd: 210,
+                  projected30DaySpendUsd: 112.5,
+                  elapsedDaysInMonth: 24,
+                  spendByRepository: {},
+                  isSimulated: false,
+                },
+              };
+            },
+          },
+          overflowMeter: {
+            adapterId: "ubicloud-invoice",
+            async readOverflowBilling() {
+              return { ok: true, configured: true, spendUsd: 42, source: "ubicloud" };
+            },
+          },
+        },
+      );
+
+      assert.equal(sut.exitCode, 1);
+      assert.equal(sut.repositoryOverrideDecisions?.length, 2);
+      assert.equal(sut.repositoryOverrideDecisions?.[0]?.failClosed, true);
+      assert.match(sut.repositoryOverrideDecisions?.[0]?.errorMessage ?? "", /HTTP 503/u);
+      assert.equal(sut.repositoryOverrideDecisions?.[1]?.nextTierId, "pause");
+      assert.equal(sut.repositoryOverrideDecisions?.[1]?.appliedPatchCount, 3);
+      assert.equal(secondRepoStore.applied.length, 3);
+      assert.match(sut.summaryMarkdown, /fail-closed:.*HTTP 503/u);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
