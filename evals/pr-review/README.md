@@ -7,7 +7,7 @@ Two separate evals live here.
 | Question | Does the gate logic do the right thing with a given verdict? | Do the review prompts find real defects and let clean changes pass? |
 | Calls a model | Never | Yes, the production lanes with the production settings |
 | Data | Sanitized fixtures in `fixtures/` | 148 real pull requests in `live/cases/` |
-| Runs | Every day, and on pull requests that touch the reviewed code | On request, weekly, and on pull requests that change how a reviewer starts |
+| Runs | Every day, and on pull requests that touch the reviewed code | On request, monthly, and on pull requests that change how a reviewer starts |
 
 ## Gate eval
 
@@ -51,7 +51,7 @@ gh workflow run maintenance-run-review-evals.yml -R melodic-software/ci-workflow
 
 These runs start on their own, and only for a lane that has a baseline:
 
-- every Monday, because the model setting is an alias and the CLI is the latest one, so both can change without a commit here;
+- on the first day of each month, because the model setting is an alias and the CLI is the latest one, so both can change without a commit here;
 - on a pull request from this repository that changes how the reviewer of the lane starts: its finished prompt, schema, model, flags, settings or environment.
 
 `live/start.mjs` decides that without a model. It runs the production code of the base and of the pull request with a stand-in for Claude Code, and compares what the stand-in gets. So a new layout of a schema starts nothing. If the base cannot be read this way, the lane runs. The comparison does not see:
@@ -61,7 +61,7 @@ These runs start on their own, and only for a lane that has a baseline:
 - the parts that only a runner adds, the version of the CLI and the npm packages;
 - code outside the `paths` of the workflow, because the workflow does not start.
 
-After such a change, start the lane by hand. **A change of the cases starts nothing.** Start the lane by hand when the new cases are ready.
+After such a change, start the lane by hand. Start all lanes by hand when a new model appears behind the model alias. **A change of the cases starts nothing.** Start the lane by hand when the new cases are ready.
 
 Nothing runs unless the variable `CLAUDE_EVALS_DISABLED` is exactly `false`.
 

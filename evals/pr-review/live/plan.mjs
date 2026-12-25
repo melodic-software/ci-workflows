@@ -17,7 +17,7 @@ const BASE_OF_MERGE_COMMIT = "HEAD^1";
 const DEFAULT_REPS = 3;
 const MAX_REPS = 5;
 
-export const WEEKLY_CRON = "41 7 * * 1";
+export const MONTHLY_CRON = "41 7 1 * *";
 
 export function loadBaselines(dir = path.join(ROOT, BASELINE_DIR)) {
   const validate = compileSchemaFromFile(path.join(ROOT, SCHEMA_FILE));
@@ -89,7 +89,7 @@ export function planLanes({
   let plan = [];
   if (event === "workflow_dispatch") {
     plan = planDispatch(request);
-  } else if (event === "schedule" && schedule === WEEKLY_CRON) {
+  } else if (event === "schedule" && schedule === MONTHLY_CRON) {
     plan = withBaseline.map((lane) => ({ lane }));
   } else if (event === "pull_request" && sameRepository) {
     plan = withBaseline.filter((lane) => changedLanes.includes(lane)).map((lane) => ({ lane }));
