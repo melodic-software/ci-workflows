@@ -91,7 +91,7 @@ describe("budget failover policy invariants", () => {
 
     assert.deepEqual(roleTargets, {
       RUNNER_ROLE_LIGHT: "ubuntu-slim",
-      RUNNER_ROLE_BUILD: "ubuntu-24.04",
+      RUNNER_ROLE_BUILD: "ubuntu-24.04-arm",
       RUNNER_ROLE_AGENT: "ubuntu-24.04-arm",
     });
   });

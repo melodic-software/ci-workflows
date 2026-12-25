@@ -69,6 +69,11 @@
           { "$ref": "#/$defs/pauseTier" }
         ]
       }
+    },
+    "repositoryOverrides": {
+      "type": "array",
+      "description": "Optional per-repository routing overrides evaluated alongside org reconciliation.",
+      "items": { "$ref": "#/$defs/repositoryRoutingOverride" }
     }
   },
   "$defs": {
@@ -167,6 +172,24 @@
         "displayName": { "type": "string", "minLength": 1 },
         "kind": { "const": "pause" },
         "roleTargets": { "$ref": "#/$defs/roleTargets" }
+      }
+    },
+    "repositoryRoutingOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "strategy", "reason"],
+      "description": "Supply private repository overrides by calling the composite action directly from a private repository workflow with POLICY_PATH pointing to a private policy file (never from a public workflow, because summary/stdout/outputs include repository names and reasons). To stop overriding a repository, switch its strategy to 'inherit-org' for one reconcile cycle (which deletes its managed repo-level variables when CI_BUDGET_ACTIVE_TIER is present) or run cleanup-canary before removing the entry.",
+      "properties": {
+        "repository": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$"
+        },
+        "strategy": {
+          "type": "string",
+          "enum": ["prefer-overflow", "pin-tier", "inherit-org"]
+        },
+        "tierId": { "$ref": "#/$defs/tierId" },
+        "reason": { "type": "string", "minLength": 1 }
       }
     }
   }
