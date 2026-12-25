@@ -395,7 +395,9 @@ function validateRepositoryOverrides(
     );
     const normalizedRepo = entry.repository.toLowerCase();
     if (seenRepos.has(normalizedRepo)) {
-      throw new PolicyValidationError(`duplicate repository override for '${entry.repository}'`);
+      throw new PolicyValidationError(
+        `duplicate repository override at repositoryOverrides[${index}]`,
+      );
     }
     seenRepos.add(normalizedRepo);
     validated.push(entry);
@@ -560,19 +562,29 @@ function readPolicyBytes(location: ResolvedPolicyLocation): Buffer {
   }
 }
 
-function parsePolicyJson(rawBytes: Buffer, label: string): unknown {
+function parsePolicyJson(rawBytes: Buffer, location: ResolvedPolicyLocation): unknown {
   try {
     return JSON.parse(rawBytes.toString("utf8"));
   } catch (error) {
+    if (location.source === "external") {
+      throw new PolicyValidationError(
+        `Invalid JSON in ${location.label}: malformed JSON syntax (content omitted to prevent policy leakage).`,
+      );
+    }
     const message = error instanceof Error ? error.message : String(error);
-    throw new PolicyValidationError(`Invalid JSON in ${label}: ${message}`);
+    throw new PolicyValidationError(`Invalid JSON in ${location.label}: ${message}`);
   }
 }
 
-export function loadFailoverPolicyWithProvenance(policyPath?: string): LoadedFailoverPolicy {
+export function loadFailoverPolicyWithProvenance(
+  policyPath?: string,
+  beforeValidate?: (parsed: unknown) => void,
+): LoadedFailoverPolicy {
   const location = resolvePolicyLocation(policyPath);
   const rawBytes = readPolicyBytes(location);
-  const policy = validateFailoverPolicy(parsePolicyJson(rawBytes, location.label));
+  const parsed = parsePolicyJson(rawBytes, location);
+  beforeValidate?.(parsed);
+  const policy = validateFailoverPolicy(parsed);
   const sha256 = crypto.createHash("sha256").update(rawBytes).digest("hex");
   const provenance: PolicyProvenance = Object.freeze({
     source: location.source,

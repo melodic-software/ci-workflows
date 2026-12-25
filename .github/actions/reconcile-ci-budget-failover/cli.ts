@@ -3,7 +3,12 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-import { type ActionOptionSpec, mergeActionOptions } from "#scripts/merge-action-options";
+import { isPlainObject } from "#automation-core/types";
+import {
+  type ActionOptionSpec,
+  loadOptionsOverlay,
+  mergeActionOptions,
+} from "#scripts/merge-action-options";
 
 import workflowCommands from "../../scripts/workflow-commands.cjs";
 import { buildSimulatedBillingSummary, roundCurrency } from "./billing.ts";
@@ -22,6 +27,7 @@ import {
 } from "./policy.ts";
 import {
   assertOverridesAllowedForCallingRepository,
+  assertRawOverridesAllowedForCallingRepository,
   evaluateRepositoryOverride,
   policyNeedsOverflowMeterForOverrides,
   resolveCallingRepositoryVisibility,
@@ -191,7 +197,21 @@ function parseOptionalPolicyPath(raw: string | undefined): string | undefined {
   return trimmed;
 }
 
+function assertNoEmptyExplicitPolicyPathInOverlay(env: NodeJS.ProcessEnv): void {
+  const overlay = loadOptionsOverlay({ env, forbiddenKeys: FORBIDDEN_OPTION_KEYS });
+  if (!Object.hasOwn(overlay, "policy-path")) {
+    return;
+  }
+  const value = overlay["policy-path"];
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw new PolicyValidationError(
+      "Explicit policy-path in options-json must be a non-empty file path (refusing to fall back to bundled default).",
+    );
+  }
+}
+
 export function parseCliOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): CliRunOptions {
+  assertNoEmptyExplicitPolicyPathInOverlay(env);
   const merged = mergeActionOptions({
     env,
     specs: OPTION_SPECS,
@@ -803,6 +823,11 @@ export async function runFailoverCli(
 ): Promise<CliExecutionResult> {
   const { policy, provenance: policyProvenance } = loadFailoverPolicyWithProvenance(
     options.policyPath,
+    (parsed) => {
+      if (isPlainObject(parsed)) {
+        assertRawOverridesAllowedForCallingRepository(parsed.repositoryOverrides, options);
+      }
+    },
   );
   assertOverridesAllowedForCallingRepository(policy, options);
   const variableStore = resolveVariableStore(options, deps);

@@ -99,6 +99,16 @@ describe("policy-path and repo-override-token CLI option parsing", () => {
         error instanceof PolicyValidationError && /non-empty file path/u.test(error.message),
     );
     assert.throws(
+      () => parseCliOptionsFromEnv({ OPTIONS_JSON: JSON.stringify({ "policy-path": "" }) }),
+      (error: unknown) =>
+        error instanceof PolicyValidationError && /non-empty file path/u.test(error.message),
+    );
+    assert.throws(
+      () => parseCliOptionsFromEnv({ OPTIONS_JSON: JSON.stringify({ "policy-path": null }) }),
+      (error: unknown) =>
+        error instanceof PolicyValidationError && /non-empty file path/u.test(error.message),
+    );
+    assert.throws(
       () =>
         parseCliOptionsFromEnv({
           OPTIONS_JSON: JSON.stringify({ "repo-override-token": REPO_OVERRIDE_TOKEN_SENTINEL }),
@@ -425,6 +435,80 @@ describe("public-repo repositoryOverrides leak guard", () => {
     }
 
     assert.equal(meterCalled, 0, "meters must never run when public-repo guard rejects");
+  });
+
+  test("public caller rejects duplicate overrides and malformed JSON without leaking private repo names", async (t) => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "failover-public-invalid-policy-"));
+    t.after(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+
+    const duplicatePolicyPath = path.join(tempDir, "duplicate.json");
+    fs.writeFileSync(
+      duplicatePolicyPath,
+      JSON.stringify({
+        ...DEFAULT_POLICY,
+        repositoryOverrides: [
+          {
+            repository: SECRET_PRIVATE_REPO,
+            strategy: REPOSITORY_ROUTING_STRATEGIES.PREFER_OVERFLOW,
+            reason: SECRET_OVERRIDE_REASON,
+          },
+          {
+            repository: SECRET_PRIVATE_REPO,
+            strategy: REPOSITORY_ROUTING_STRATEGIES.PREFER_OVERFLOW,
+            reason: SECRET_OVERRIDE_REASON,
+          },
+        ],
+      }),
+      "utf8",
+    );
+
+    const malformedPolicyPath = path.join(tempDir, "malformed.json");
+    fs.writeFileSync(
+      malformedPolicyPath,
+      `{"repositoryOverrides":[{"repository":"${SECRET_PRIVATE_REPO}"`,
+      "utf8",
+    );
+
+    const publicEvent = writeEventFile(
+      tempDir,
+      { repository: { visibility: "public" } },
+      "public.json",
+    );
+
+    await assert.rejects(
+      () =>
+        runFailoverCli(
+          parseCliOptionsFromEnv({
+            DRY_RUN: "true",
+            POLICY_PATH: duplicatePolicyPath,
+            GITHUB_EVENT_PATH: publicEvent,
+            UTC_NOW: UTC_NOW.toISOString(),
+          }),
+        ),
+      (error: unknown) => {
+        assert.ok(error instanceof PublicRepositoryOverrideError);
+        assert.equal(error.message.includes(SECRET_PRIVATE_REPO), false);
+        assert.equal(error.message.includes(SECRET_OVERRIDE_REASON), false);
+        return true;
+      },
+    );
+
+    await assert.rejects(
+      () =>
+        runFailoverCli(
+          parseCliOptionsFromEnv({
+            DRY_RUN: "true",
+            POLICY_PATH: malformedPolicyPath,
+            GITHUB_EVENT_PATH: publicEvent,
+            UTC_NOW: UTC_NOW.toISOString(),
+          }),
+        ),
+      (error: unknown) => {
+        assert.ok(error instanceof PolicyValidationError);
+        assert.equal(error.message.includes(SECRET_PRIVATE_REPO), false);
+        return true;
+      },
+    );
   });
 
   test("allows empty repositoryOverrides in public repos and non-empty overrides in internal repos", async (t) => {

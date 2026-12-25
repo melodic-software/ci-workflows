@@ -151,7 +151,7 @@ interface BillingLagWindow {
   readonly max: number;
 }
 
-export type PolicySource = "default" | "external";
+type PolicySource = "default" | "external";
 
 export interface PolicyProvenance {
   readonly source: PolicySource;

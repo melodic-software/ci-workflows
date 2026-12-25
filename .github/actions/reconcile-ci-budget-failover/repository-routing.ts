@@ -53,14 +53,14 @@ export class PublicRepositoryOverrideError extends Error {
   }
 }
 
-export interface CallingRepositoryVisibilityInput {
+interface CallingRepositoryVisibilityInput {
   readonly callingRepository?: string | undefined;
   readonly envVisibility?: string | undefined;
   readonly eventPath?: string | undefined;
   readonly repositoryVisibilityByName?: Readonly<Record<string, string>> | undefined;
 }
 
-export interface CallingRepositoryVisibilityContext {
+interface CallingRepositoryVisibilityContext {
   readonly callingRepository?: string | undefined;
   readonly callingRepositoryVisibility?: string | undefined;
   readonly isGitHubActions?: boolean | undefined;
@@ -151,11 +151,14 @@ export function resolveCallingRepositoryVisibility(
   return eventResult.visibility ?? explicitVisibility ?? mappedVisibility;
 }
 
-export function assertOverridesAllowedForCallingRepository(
-  policy: FailoverPolicy,
+export function assertRawOverridesAllowedForCallingRepository(
+  rawOverrides: unknown,
   context: CallingRepositoryVisibilityContext,
 ): void {
-  if (policy.repositoryOverrides.length === 0) {
+  if (rawOverrides === undefined) {
+    return;
+  }
+  if (Array.isArray(rawOverrides) && rawOverrides.length === 0) {
     return;
   }
   const visibility = normalizeVisibility(context.callingRepositoryVisibility);
@@ -177,6 +180,13 @@ export function assertOverridesAllowedForCallingRepository(
       "Refused policy.repositoryOverrides: calling repository visibility could not be verified as private or internal (fail-closed).",
     );
   }
+}
+
+export function assertOverridesAllowedForCallingRepository(
+  policy: FailoverPolicy,
+  context: CallingRepositoryVisibilityContext,
+): void {
+  assertRawOverridesAllowedForCallingRepository(policy.repositoryOverrides, context);
 }
 
 function normalizePreviousTierId(
