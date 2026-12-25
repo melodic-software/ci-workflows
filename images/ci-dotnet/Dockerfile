@@ -18,4 +18,4 @@ RUN apt-get update \
       jq \
     && rm -rf /var/lib/apt/lists/*
 
-USER app
+USER 1654:1654

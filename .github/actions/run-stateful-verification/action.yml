@@ -2,7 +2,7 @@ name: Run Stateful Verification
 description: >-
   Execute repository-declared checks.statefulVerification from automation.json,
   transcode any WebM recordings to browser-playable H.264 MP4 when ffmpeg is
-  available, and emit an evidence manifest for upload.
+  available, and emit an evidence manifest or validated PR summary.
 
 inputs:
   config-path:
@@ -25,6 +25,14 @@ inputs:
     description: Enforcement mode (`enforcing` or `advisory`).
     required: false
     default: enforcing
+  summary-from-manifest:
+    description: When set, validate this evidence-manifest.v1.json and write an allowlist-checked Markdown summary without running verification.
+    required: false
+    default: ''
+  summary-out:
+    description: Output path for the validated Markdown summary when `summary-from-manifest` is set.
+    required: false
+    default: ''
 
 outputs:
   configured:
@@ -45,9 +53,6 @@ outputs:
   manifest-path:
     description: Path to evidence-manifest.v1.json inside evidence-dir.
     value: ${{ steps.run.outputs.manifest-path }}
-  attach-eligible:
-    description: '`true` when same-repo pull_request produced evidence eligible for optional attach.'
-    value: ${{ steps.run.outputs.attach-eligible }}
   should-fail:
     description: '`true` when verification failed under enforcing mode.'
     value: ${{ steps.run.outputs.should-fail }}
@@ -55,8 +60,17 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Render validated PR evidence summary
+      if: ${{ inputs.summary-from-manifest != '' }}
+      shell: bash
+      env:
+        MANIFEST_PATH: ${{ inputs.summary-from-manifest }}
+        SUMMARY_OUT: ${{ inputs.summary-out }}
+      run: node "$GITHUB_ACTION_PATH/stateful-io.mjs" write-summary "$MANIFEST_PATH" "$SUMMARY_OUT"
+
     - name: Execute stateful verification
       id: run
+      if: ${{ inputs.summary-from-manifest == '' }}
       shell: bash
       env:
         CONFIG_PATH: ${{ inputs.config-path }}
@@ -64,7 +78,4 @@ runs:
         INPUT_MODE: ${{ inputs.mode }}
         INPUT_SEED_FLAG: ${{ inputs.seed-flag }}
         ENFORCEMENT_MODE: ${{ inputs.enforcement-mode }}
-        EVENT_NAME: ${{ github.event_name }}
-        HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-        BASE_REPO: ${{ github.repository }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"

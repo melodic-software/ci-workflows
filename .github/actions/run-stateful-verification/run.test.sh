@@ -19,6 +19,17 @@ out1="$work/out1"
 grep -Fxq "configured=false" "$out1"
 grep -Fxq "outcome=skipped" "$out1"
 grep -Fxq "evidence-count=0" "$out1"
+grep -Fxq "should-fail=false" "$out1"
+
+fake_bin="$work/fake-bin"
+mkdir -p "$fake_bin"
+cat >"$fake_bin/ffmpeg" <<'SH'
+#!/usr/bin/env bash
+cat >/dev/null
+out="${!#}"
+printf 'mp4-bytes' >"$out"
+SH
+chmod +x "$fake_bin/ffmpeg"
 
 repo2="$work/repo2"
 mkdir -p "$repo2"
@@ -28,7 +39,7 @@ cat >"$repo2/automation.json" <<'JSON'
   "checks": {
     "statefulVerification": {
       "mode": "web",
-      "command": "printf 'shot' >\"$STATEFUL_VERIFY_EVIDENCE_DIR/screen.png\" && printf '%s:%s' \"$STATEFUL_VERIFY_MODE\" \"$STATEFUL_VERIFY_SEED_FLAG\" >\"$STATEFUL_VERIFY_EVIDENCE_DIR/meta.txt\"",
+      "command": "printf 'shot' >\"$STATEFUL_VERIFY_EVIDENCE_DIR/screen.png\" && printf 'v1' >\"$STATEFUL_VERIFY_EVIDENCE_DIR/a.webm\" && printf 'v2' >\"$STATEFUL_VERIFY_EVIDENCE_DIR/b.webm\" && printf '%s:%s' \"$STATEFUL_VERIFY_MODE\" \"$STATEFUL_VERIFY_SEED_FLAG\" >\"$STATEFUL_VERIFY_EVIDENCE_DIR/meta.txt\"",
       "seedFlag": "--seed=42"
     }
   }
@@ -38,17 +49,42 @@ out2="$work/out2"
 : >"$out2"
 (
   cd "$repo2"
-  RUNNER_TEMP="$work/tmp2" GITHUB_OUTPUT="$out2" bash "$run_script"
+  PATH="$fake_bin:$PATH" RUNNER_TEMP="$work/tmp2" GITHUB_OUTPUT="$out2" bash "$run_script"
 )
 grep -Fxq "configured=true" "$out2"
 grep -Fxq "mode=web" "$out2"
 grep -Fxq "outcome=success" "$out2"
+grep -Fxq "should-fail=false" "$out2"
+[[ -f "$work/tmp2/stateful-verification-evidence/a.mp4" ]]
+[[ -f "$work/tmp2/stateful-verification-evidence/b.mp4" ]]
 manifest2="$(awk -F= '$1 == "manifest-path" { print $2 }' "$out2")"
 [[ -f "$manifest2" ]]
 [[ "$(jq -r '.mode' "$manifest2")" == "web" ]]
 [[ "$(jq -r '.outcome' "$manifest2")" == "success" ]]
-[[ "$(jq -r '.files | length' "$manifest2")" -ge 3 ]]
 grep -Fxq "web:--seed=42" "$work/tmp2/stateful-verification-evidence/meta.txt"
+
+summary2="$work/summary2.md"
+node "$here/stateful-io.mjs" write-summary "$manifest2" "$summary2"
+grep -Fq "Mode: \`web\` | Outcome: \`success\`" "$summary2"
+
+bad_manifest="$work/bad-manifest.json"
+printf '{"schemaVersion":1,"mode":"web\\n[injected]","outcome":"success","durationMs":10,"files":[]}\n' >"$bad_manifest"
+if node "$here/stateful-io.mjs" write-summary "$bad_manifest" "$work/bad-summary.md" 2>/dev/null; then
+  echo "expected invalid manifest mode to fail" >&2
+  exit 1
+fi
+
+out_override="$work/out-override"
+: >"$out_override"
+(
+  cd "$repo2"
+  RUNNER_TEMP="$work/tmp-override" GITHUB_OUTPUT="$out_override" \
+    INPUT_COMMAND='printf "%s:%s" "$STATEFUL_VERIFY_MODE" "$STATEFUL_VERIFY_SEED_FLAG" >"$STATEFUL_VERIFY_EVIDENCE_DIR/override.txt"' \
+    bash "$run_script"
+)
+grep -Fxq "mode=web" "$out_override"
+grep -Fxq "outcome=success" "$out_override"
+grep -Fxq "web:--seed=42" "$work/tmp-override/stateful-verification-evidence/override.txt"
 
 repo3="$work/repo3"
 mkdir -p "$repo3"
@@ -67,10 +103,20 @@ out3="$work/out3"
 : >"$out3"
 (
   cd "$repo3"
-  RUNNER_TEMP="$work/tmp3" GITHUB_OUTPUT="$out3" bash "$run_script"
+  RUNNER_TEMP="$work/tmp3" GITHUB_OUTPUT="$out3" ENFORCEMENT_MODE=enforcing bash "$run_script"
 )
 grep -Fxq "configured=true" "$out3"
 grep -Fxq "mode=api" "$out3"
 grep -Fxq "outcome=failure" "$out3"
+grep -Fxq "should-fail=true" "$out3"
+
+out4="$work/out4"
+: >"$out4"
+(
+  cd "$repo3"
+  RUNNER_TEMP="$work/tmp4" GITHUB_OUTPUT="$out4" ENFORCEMENT_MODE=advisory bash "$run_script"
+)
+grep -Fxq "outcome=failure" "$out4"
+grep -Fxq "should-fail=false" "$out4"
 
 echo "run-stateful-verification tests passed"

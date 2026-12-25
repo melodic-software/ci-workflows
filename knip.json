@@ -27,6 +27,7 @@
         ".github/actions/run-automation-core/commands/{adapters,batch,checks,config,harness-problems,investigation,mutation-exec,mutation-plan,mutation-triage,policy-classifier,pr-diff,pr-pipeline,pr-verdicts,scan-architecture-context,scan-architecture,shared,simplify-code,telemetry-analysis,telemetry,tidy-code,triage,unblock,work-admission,work-simplify}.ts",
         ".github/actions/run-automation-script/dispatch.mjs",
         ".github/actions/run-claude-cli/contract.cjs",
+        ".github/actions/run-stateful-verification/stateful-io.mjs",
         ".github/actions/setup-api-budget/{api-budget,rate-guard}.mjs",
         ".github/actions/setup-check-tool-cache/compute-cache-key.mjs",
         ".github/scripts/check-private-callers.cjs"

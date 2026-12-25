@@ -18,4 +18,4 @@ RUN apt-get update \
     && chmod -R a+rX /ms-playwright \
     && rm -rf /var/lib/apt/lists/*
 
-USER pwuser
+USER 1001:1001
