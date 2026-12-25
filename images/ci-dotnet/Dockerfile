@@ -1,0 +1,21 @@
+# syntax=docker/dockerfile:1.19.0@sha256:b6afd42430b15f2d2a4c5a02b919e98a525b785b1aaff16747d2f623364e39b6
+FROM mcr.microsoft.com/dotnet/sdk:11.0@sha256:d50f6bd1a60bcc7a16eb0ea542e5663a7ddba5308a35f106c53e5c4465873831
+
+LABEL org.opencontainers.image.title="ci-dotnet" \
+      org.opencontainers.image.description="Slim deterministic .NET 11 CI runner image for non-bwrap build and test jobs" \
+      org.opencontainers.image.source="https://github.com/melodic-software/ci-workflows"
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+    DOTNET_NOLOGO=1 \
+    DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+      ca-certificates \
+      curl \
+      git \
+      jq \
+    && rm -rf /var/lib/apt/lists/*
+
+USER app

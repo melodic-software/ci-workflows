@@ -1,0 +1,102 @@
+name: Build CI Images
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'images/**'
+      - '.github/workflows/build-ci-images.yml'
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish scanned images to GHCR with SLSA provenance (allowed only on main).
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: build-ci-images-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate-dockerfiles:
+    name: Validate Dockerfiles
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_BUILD || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    cache-mode: none
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify inventory exhaustiveness and run Docker Build checks
+        shell: bash
+        run: bash .github/scripts/check-ci-images-inventory.sh
+
+  build-and-publish:
+    name: Build and Scan (${{ matrix.image }})
+    needs:
+      - validate-dockerfiles
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_BUILD || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    cache-mode: none
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - ci-dotnet
+          - ci-playwright
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build OCI archive and scan with OSV-Scanner
+        id: build
+        shell: bash
+        env:
+          IMAGE_NAME: ${{ matrix.image }}
+        run: bash .github/scripts/build-and-scan-ci-image.sh
+
+      - name: Determine publish eligibility (main only)
+        id: publish-gate
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
+          DISPATCH_PUBLISH: ${{ inputs.publish }}
+        run: bash .github/scripts/check-ci-image-publish-gate.sh
+
+      - name: Publish scanned image to GHCR
+        id: push
+        if: ${{ steps.publish-gate.outputs.eligible == 'true' }}
+        shell: bash
+        env:
+          IMAGE_NAME: ${{ matrix.image }}
+          ARCHIVE_PATH: ${{ steps.build.outputs.archive }}
+          REGISTRY_OWNER: ${{ github.repository_owner }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          COMMIT_SHA: ${{ github.sha }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/publish-ci-image.sh
+
+      - name: Attest SLSA build provenance
+        if: ${{ steps.publish-gate.outputs.eligible == 'true' }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.push.outputs.name }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true

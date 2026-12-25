@@ -1,0 +1,100 @@
+name: PR Run Stateful Verification
+
+on:
+  workflow_call:
+    inputs:
+      config-path:
+        description: Path to repository automation.json.
+        type: string
+        default: automation.json
+      enforcement-mode:
+        description: Enforcement mode (`enforcing` or `advisory`).
+        type: string
+        default: enforcing
+      attach-pr-artifact:
+        description: Optional fail-soft `gh pr-artifact publish --attach` on same-repo PRs (2-step token split).
+        type: boolean
+        default: false
+    outputs:
+      configured:
+        description: '`true` when checks.statefulVerification is configured.'
+        value: ${{ jobs.verify.outputs.configured }}
+      outcome:
+        description: Stateful verification outcome (`success`, `failure`, or `skipped`).
+        value: ${{ jobs.verify.outputs.outcome }}
+      evidence-artifact:
+        description: Canonical Actions artifact name holding stateful verification evidence.
+        value: ${{ jobs.verify.outputs.evidence-artifact }}
+
+permissions: {}
+
+jobs:
+  verify:
+    name: Stateful Verification
+    runs-on: ${{ vars.RUNNER_ROLE_BUILD || 'ubuntu-24.04' }}
+    timeout-minutes: 25
+    cache-mode: none
+    permissions:
+      contents: read
+    outputs:
+      configured: ${{ steps.verify.outputs.configured }}
+      outcome: ${{ steps.verify.outputs.outcome }}
+      attach-eligible: ${{ steps.verify.outputs.attach-eligible }}
+      evidence-artifact: ${{ steps.verify.outputs.configured == 'true' && format('stateful-verification-evidence-{0}-{1}', github.run_id, github.run_attempt) || '' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
+      - name: Run repository stateful verification
+        id: verify
+        uses: $/.github/actions/run-stateful-verification
+        with:
+          config-path: ${{ inputs.config-path }}
+          enforcement-mode: ${{ inputs.enforcement-mode }}
+
+      - name: Upload canonical stateful verification evidence
+        if: ${{ always() && steps.verify.outputs.configured == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stateful-verification-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.verify.outputs.evidence-dir }}
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Enforce stateful verification outcome
+        if: ${{ steps.verify.outputs.should-fail == 'true' }}
+        shell: bash
+        run: echo "::error title=Stateful verification failed::checks.statefulVerification exited non-zero; inspect the uploaded evidence artifact." && exit 1
+
+  attach-pr-artifact:
+    name: Attach PR Evidence Preview
+    needs:
+      - verify
+    if: ${{ inputs.attach-pr-artifact && needs.verify.outputs.attach-eligible == 'true' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Download canonical evidence bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.verify.outputs.evidence-artifact }}
+          path: ${{ runner.temp }}/pr-evidence
+
+      - name: Publish optional PR artifact preview (fail-soft)
+        uses: $/.github/actions/attach-pr-artifact
+        with:
+          pr-number: ${{ github.event.pull_request.number }}
+          evidence-dir: ${{ runner.temp }}/pr-evidence
+          token: ${{ github.token }}
