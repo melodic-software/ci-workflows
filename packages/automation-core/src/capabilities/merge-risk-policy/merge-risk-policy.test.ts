@@ -629,6 +629,33 @@ test("evaluateMergeRiskPolicy produces 3-tier outcomes and resolves #23758 deadl
   assert.equal(advisorySemanticStaysAdvisory.tier, "allow");
   assert.equal(advisorySemanticStaysAdvisory.holdRequired, false);
 
+  for (const axis of ["none", "intent-change", "design-change"] as const) {
+    const enforcingOtherAxisHeld = evaluateMergeRiskPolicy({
+      headSha: HEAD_SHA,
+      actor: ownerActor,
+      files: [{ filename: "src/auth/session.ts" }],
+      hunks: [{ filename: "src/auth/session.ts", addedLines: ["const x = 1;"], removedLines: [] }],
+      semanticClassifierOutcome: {
+        mode: "enforcing",
+        status: "hold",
+        humanReviewRequired: true,
+        axis,
+        confidence: 0,
+        scopeDeltaChanged: false,
+        policySelfEdit: false,
+        breakGlassApplied: false,
+        reason: `Enforcing classifier hold (${axis})`,
+      },
+    });
+    assert.equal(enforcingOtherAxisHeld.tier, "hold-critical");
+    assert.equal(enforcingOtherAxisHeld.holdRequired, true);
+    assert.ok(
+      enforcingOtherAxisHeld.reasons.some((r) =>
+        r.includes(`enforcing semantic-classifier held (${axis})`),
+      ),
+    );
+  }
+
   const pureCodeownersRenameHeld = evaluateMergeRiskPolicy({
     headSha: HEAD_SHA,
     actor: ownerActor,

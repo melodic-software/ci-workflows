@@ -88,6 +88,12 @@ function collectDimensionHoldReasons(params: {
   return reasons;
 }
 
+function collectSemanticHoldReasons(input: EvaluateMergeRiskPolicyInput): readonly string[] {
+  const sc = input.semanticClassifierOutcome;
+  if (sc?.mode !== "enforcing" || !sc.humanReviewRequired) return [];
+  return [`enforcing semantic-classifier held (${sc.axis}): ${sc.reason}`];
+}
+
 function evaluateHardHoldReasons(params: {
   readonly input: EvaluateMergeRiskPolicyInput;
   readonly actorLevel: ActorTrustLevel;
@@ -103,6 +109,7 @@ function evaluateHardHoldReasons(params: {
     reasons.push("PR metadata truncated; fail-closed requires human review");
   }
   reasons.push(...collectDimensionHoldReasons(params));
+  reasons.push(...collectSemanticHoldReasons(params.input));
   reasons.push(...collectSecurityHoldReasons(params.input, params.radius));
   return Object.freeze(reasons);
 }
