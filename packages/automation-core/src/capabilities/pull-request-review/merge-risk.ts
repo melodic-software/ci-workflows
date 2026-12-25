@@ -9,6 +9,7 @@ import type {
 import {
   BILLING_PATH_PATTERN,
   HOLD_PATH_FLOOR,
+  isHardBillingInfraPath,
   isRoutineDocOrTestPath,
   matchHoldPathFloor,
   NEVER_SKIP_SPEC_PATTERNS,
@@ -107,7 +108,7 @@ function collectHoldFloorCandidatePaths(files: readonly MergeRiskFileInput[]): r
 }
 
 function collectRiskSignals(params: {
-  readonly files: readonly Pick<PullFileIR, "filename" | "additions" | "deletions" | "changes">[];
+  readonly files: readonly MergeRiskFileInput[];
   readonly commitsCount: number;
   readonly truncated: boolean;
 }): {
@@ -122,13 +123,12 @@ function collectRiskSignals(params: {
         ? file.changes
         : (file.additions ?? 0) + (file.deletions ?? 0);
   }
+  const candidatePaths = [...new Set(collectHoldFloorCandidatePaths(params.files))];
   for (const rule of PATH_RISK_RULES) {
-    const matchedPaths = params.files
-      .map((f) => f.filename)
-      .filter(
-        (name) =>
-          !(rule.excludeRoutinePaths && isRoutineDocOrTestPath(name)) && rule.pattern.test(name),
-      );
+    const matchedPaths = candidatePaths.filter(
+      (name) =>
+        !(rule.excludeRoutinePaths && isRoutineDocOrTestPath(name)) && rule.pattern.test(name),
+    );
     if (matchedPaths.length > 0) {
       signals.push(
         Object.freeze({
@@ -183,7 +183,8 @@ function buildEscalationReasons(params: {
   readonly mergeRiskEnabled: boolean;
 }): readonly string[] {
   const reasons: string[] = [];
-  const holdFloorPaths = matchHoldPathFloor(collectHoldFloorCandidatePaths(params.files));
+  const candidatePaths = [...new Set(collectHoldFloorCandidatePaths(params.files))];
+  const holdFloorPaths = matchHoldPathFloor(candidatePaths);
   if (holdFloorPaths.length > 0) {
     const extra = holdFloorPaths.length > 5 ? `, +${holdFloorPaths.length - 5} more` : "";
     reasons.push(`matched HOLD_PATH_FLOOR (${holdFloorPaths.slice(0, 5).join(", ")}${extra})`);
@@ -192,6 +193,17 @@ function buildEscalationReasons(params: {
   const escalateSet = new Set(params.escalateOn);
   for (const signal of params.signals) {
     if (escalateSet.has(signal.id)) reasons.push(`matched escalateOn rule '${signal.id}'`);
+  }
+  if (escalateSet.has("billing")) {
+    const hardIacPaths = candidatePaths.filter(
+      (p) => !isRoutineDocOrTestPath(p) && isHardBillingInfraPath(p),
+    );
+    if (hardIacPaths.length > 0) {
+      const extra = hardIacPaths.length > 5 ? `, +${hardIacPaths.length - 5} more` : "";
+      reasons.push(
+        `matched hard-IaC billing path (${hardIacPaths.slice(0, 5).join(", ")}${extra})`,
+      );
+    }
   }
   if (params.truncated) reasons.push("truncated pull request metadata requires LLM review");
   if (params.tier === "critical") {

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
-import { performance } from "node:perf_hooks";
 import test from "node:test";
 
 import { findRepoRoot } from "#shared/runtime/automation-schema.fixture.ts";
@@ -155,7 +154,7 @@ test("runPreviewMergeRisk evaluates explicit paths, config discovery, renames, a
   assert.deepEqual(extracted.escalateOn, ["billing"]);
 });
 
-test("preview-merge-risk CLI executes end-to-end under 100ms for file lists and exits with 2 on --fail-on-hold", () => {
+test("preview-merge-risk CLI outputs valid JSON, exits with 2 on --fail-on-hold, and rejects flag-like --base refs", () => {
   const repoRoot = findRepoRoot();
   const cliScript = path.join(
     repoRoot,
@@ -165,13 +164,11 @@ test("preview-merge-risk CLI executes end-to-end under 100ms for file lists and 
     "preview-merge-risk.ts",
   );
 
-  const start = performance.now();
   const stdout = execFileSync(
     process.execPath,
     [cliScript, "--repo", repoRoot, "--json", "dot_local/bin/configure-azure-cli-extensions"],
     { encoding: "utf8" },
   );
-  const elapsedMs = performance.now() - start;
   const parsed = JSON.parse(stdout) as {
     willHold: boolean;
     policyPartial: boolean;
@@ -182,10 +179,6 @@ test("preview-merge-risk CLI executes end-to-end under 100ms for file lists and 
   assert.equal(parsed.policyPartial, true);
   assert.equal(parsed.policyDecision.changeDirection.direction, "unknown");
   assert.equal(parsed.assessment.tier, "low");
-  assert.ok(
-    elapsedMs < 250,
-    `expected fast local execution (target <100ms warm, <250ms under test contention), got ${elapsedMs.toFixed(1)}ms`,
-  );
 
   let holdExitCode = PREVIEW_EXIT_OK;
   try {

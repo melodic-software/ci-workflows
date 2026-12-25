@@ -11,7 +11,6 @@ import { resolveDependabotReview } from "./dependabot-review.mjs";
 import {
   findUntrusted,
   hasHoldLabel,
-  isOwnerReleaseCommentBody,
   isReleaseBotPr,
   isReleaseHoldLabel,
   isSameRepository,
@@ -137,37 +136,6 @@ function checkBotExclusions({ senderLogin, authorLogin, headRef, reviewStandards
   return null;
 }
 
-function evaluateOwnerReleaseComment({ payload, trustedIds }) {
-  if (payload.action !== "created") {
-    return { proceed: false, reason: "unsupported-comment-action" };
-  }
-  const issue = payload.issue;
-  if (!issue?.pull_request || !POSITIVE_INT_RE.test(String(issue.number ?? ""))) {
-    return { proceed: false, reason: "comment-not-on-pull-request" };
-  }
-  if (!isOwnerReleaseCommentBody(payload.comment?.body)) {
-    return { proceed: false, reason: "unrelated-comment" };
-  }
-  const sender = payload.sender;
-  if (String(sender?.type ?? "").toLowerCase() === "bot") {
-    return { proceed: false, reason: "bot-release-comment-ignored" };
-  }
-  const isTrusted =
-    (typeof sender?.id === "number" && trustedIds.has(sender.id)) ||
-    String(payload.comment?.author_association ?? "").toUpperCase() === "OWNER";
-  if (!isTrusted) {
-    return { proceed: false, reason: "untrusted-sender", accountId: sender?.id };
-  }
-  return {
-    proceed: true,
-    reason: "owner-release-comment",
-    prNumber: String(issue.number),
-    headSha: "",
-    needsHeadLookup: true,
-    needsPullRequestCheck: true,
-  };
-}
-
 export function evaluateReviewTrigger(options) {
   const {
     eventName,
@@ -184,9 +152,6 @@ export function evaluateReviewTrigger(options) {
 
   if (eventName === "workflow_dispatch") {
     return evaluateWorkflowDispatch({ ref, verifyProceed, inputPrNumber, inputHeadSha });
-  }
-  if (eventName === "issue_comment") {
-    return evaluateOwnerReleaseComment({ payload, trustedIds });
   }
   if (eventName !== "pull_request" && eventName !== "pull_request_target") {
     return { proceed: false, reason: "unsupported-event" };

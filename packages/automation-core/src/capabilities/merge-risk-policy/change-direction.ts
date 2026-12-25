@@ -107,7 +107,7 @@ const DEFAULT_HUNK_DIRECTION_RULES: readonly HunkDirectionRule[] = Object.freeze
     direction: "cost-increasing",
     pathPattern: CLOUD_IAC_PATH_RE,
     addedPattern:
-      /\b(?:resource\s+"|new\s+[A-Z][A-Za-z0-9_]*\(|sku|monthlyBudget|overflow|capacity)\b/iu,
+      /\bresource\s+(?:"|[A-Za-z_][A-Za-z0-9_]*\s+')|\bnew\s+[A-Z][A-Za-z0-9_.]*\s*\(|\b(?:sku|monthlyBudget|overflow|capacity)\b/iu,
     reason: "IaC or cloud stack adds provisioned resources or capacity/budget settings",
   }),
   Object.freeze({

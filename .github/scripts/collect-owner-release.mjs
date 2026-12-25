@@ -15,7 +15,12 @@ function extractTrustedHoldCommentTimestamp(comment, normalizedSha) {
   ) {
     return null;
   }
-  const iso = typeof comment.created_at === "string" ? comment.created_at : "";
+  const iso =
+    typeof comment.updated_at === "string" && comment.updated_at.trim() !== ""
+      ? comment.updated_at
+      : typeof comment.created_at === "string"
+        ? comment.created_at
+        : "";
   const ms = Date.parse(iso);
   return Number.isFinite(ms) ? { iso, ms } : null;
 }
@@ -81,6 +86,7 @@ export async function collectOwnerReleaseEvidence({ github, context, env = proce
     body: String(comment?.body ?? ""),
     createdAt: typeof comment?.created_at === "string" ? comment.created_at : undefined,
     updatedAt: typeof comment?.updated_at === "string" ? comment.updated_at : undefined,
+    performedViaGithubApp: Boolean(comment?.performed_via_github_app),
   }));
 
   const holdCreatedAt = findLatestHoldTimestampForSha(rawComments, headSha);

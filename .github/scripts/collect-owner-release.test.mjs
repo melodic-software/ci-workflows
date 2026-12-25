@@ -87,7 +87,7 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
             id: 1,
             user: { id: 999, login: "melodic-automation-lanes[bot]", type: "Bot" },
             body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${HEAD_SHA} outcome=hold -->`,
-            created_at: "2026-12-25T18:00:00Z",
+            created_at: "2026-12-25T10:00:00Z",
             updated_at: "2026-12-25T18:00:00Z",
           },
           {
@@ -96,6 +96,7 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
             body: `/release-hold ${HEAD_SHA.slice(0, 8)}`,
             created_at: "2026-12-25T18:10:00Z",
             updated_at: "2026-12-25T18:10:00Z",
+            performed_via_github_app: null,
           },
         ];
       },
@@ -155,6 +156,31 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
     const parsedEdited = JSON.parse(reducedEdited.outputs["result-json"]);
     assert.equal(parsedEdited.verifyHold, true);
     assert.equal(parsedEdited.pipelineOutcome, "hold");
+
+    const preHoldPayload = JSON.parse(fs.readFileSync(reducePayloadFile, "utf8"));
+    preHoldPayload.ownerRelease.comments[1].createdAt = "2026-12-25T12:00:00Z";
+    preHoldPayload.ownerRelease.comments[1].updatedAt = "2026-12-25T12:00:00Z";
+    const preHoldFile = path.join(tmpDir, "reduce-payload-prehold.json");
+    fs.writeFileSync(preHoldFile, JSON.stringify(preHoldPayload), "utf8");
+    const reducedPreHold = await executeCommandAsync({
+      command: "reduce-pr-verdicts",
+      payloadFile: preHoldFile,
+    });
+    const parsedPreHold = JSON.parse(reducedPreHold.outputs["result-json"]);
+    assert.equal(parsedPreHold.verifyHold, true);
+    assert.equal(parsedPreHold.pipelineOutcome, "hold");
+
+    const appPostedPayload = JSON.parse(fs.readFileSync(reducePayloadFile, "utf8"));
+    appPostedPayload.ownerRelease.comments[1].performedViaGithubApp = true;
+    const appPostedFile = path.join(tmpDir, "reduce-payload-app.json");
+    fs.writeFileSync(appPostedFile, JSON.stringify(appPostedPayload), "utf8");
+    const reducedAppPosted = await executeCommandAsync({
+      command: "reduce-pr-verdicts",
+      payloadFile: appPostedFile,
+    });
+    const parsedAppPosted = JSON.parse(reducedAppPosted.outputs["result-json"]);
+    assert.equal(parsedAppPosted.verifyHold, true);
+    assert.equal(parsedAppPosted.pipelineOutcome, "hold");
 
     const forgedPayload = JSON.parse(fs.readFileSync(reducePayloadFile, "utf8"));
     forgedPayload.ownerRelease = {

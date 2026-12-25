@@ -5,8 +5,6 @@ const NEEDS_HUMAN_LABEL = "needs-human";
 const RELEASE_HOLD_LABELS = Object.freeze([HOLD_LABEL, NEEDS_HUMAN_LABEL]);
 export const STANDARDS_SYNC_STOP = "standards-sync-bot-pr";
 export const SHA_RE = /^[0-9a-f]{40}$/u;
-const OWNER_RELEASE_COMMENT_RE =
-  /(?:(?:^|\n)\s*\/release-hold\s+[0-9a-f]{7,40}(?:\s|$)|<!--\s*owner-risk-release\s+sha=[0-9a-f]{40}\s*-->)/iu;
 
 const RELEASE_BOT_LOGIN = "melodic-release[bot]";
 const STANDARDS_SYNC_BOT_LOGIN = "melodic-standards-sync[bot]";
@@ -22,10 +20,6 @@ export function isReleaseHoldLabel(labelName) {
     .trim()
     .toLowerCase();
   return RELEASE_HOLD_LABELS.includes(normalized);
-}
-
-export function isOwnerReleaseCommentBody(body) {
-  return typeof body === "string" && OWNER_RELEASE_COMMENT_RE.test(body);
 }
 
 export function isSameRepository(pr, repository, repositoryId) {

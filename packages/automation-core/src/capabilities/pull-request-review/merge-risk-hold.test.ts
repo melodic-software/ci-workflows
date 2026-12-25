@@ -343,6 +343,62 @@ test("semantic merge-risk-classifier clean allow clears deterministic escalateOn
   assert.equal(hardIacNeverCleared.mergeRiskHold, true);
   assert.equal(hardIacNeverCleared.pipelineOutcome, "hold");
 
+  const missingChangedPathsFailsClosed = reducePrPipelineVerdicts({
+    ...basePass,
+    mergeRiskEscalationReasons: ["matched escalateOn rule 'billing'"],
+    semanticClassifierOutcome: cleanAllowOutcome,
+  });
+  assert.equal(missingChangedPathsFailsClosed.mergeRiskHold, true);
+  assert.equal(missingChangedPathsFailsClosed.pipelineOutcome, "hold");
+
+  const pureRenameIntoHardIac = scoreMergeRisk({
+    files: [
+      {
+        filename: "infra/gpu.tf",
+        oldFilename: "x.txt",
+        status: "R100",
+        additions: 0,
+        deletions: 0,
+        changes: 0,
+      },
+    ],
+  });
+  assert.ok(
+    pureRenameIntoHardIac.escalationReasons.some((r) =>
+      r.includes("matched hard-IaC billing path"),
+    ),
+  );
+  const pureRenameIntoHeld = reducePrPipelineVerdicts({
+    ...basePass,
+    mergeRiskEscalationReasons: pureRenameIntoHardIac.escalationReasons,
+    semanticClassifierOutcome: cleanAllowOutcome,
+    changedPaths: ["src/quota-label.ts"],
+  });
+  assert.equal(pureRenameIntoHeld.mergeRiskHold, true);
+
+  const renameOutOfHardIac = scoreMergeRisk({
+    files: [
+      {
+        filename: "scripts/runner.yml",
+        oldFilename: "terraform/runner.yml",
+        status: "R100",
+        additions: 0,
+        deletions: 0,
+        changes: 0,
+      },
+    ],
+  });
+  assert.ok(
+    renameOutOfHardIac.escalationReasons.some((r) => r.includes("matched hard-IaC billing path")),
+  );
+  const renameOutOfHeld = reducePrPipelineVerdicts({
+    ...basePass,
+    mergeRiskEscalationReasons: renameOutOfHardIac.escalationReasons,
+    semanticClassifierOutcome: cleanAllowOutcome,
+    changedPaths: ["scripts/runner.yml"],
+  });
+  assert.equal(renameOutOfHeld.mergeRiskHold, true);
+
   const configuredThresholdHonored = reducePrPipelineVerdicts({
     ...basePass,
     mergeRiskEscalationReasons: ["matched escalateOn rule 'billing'"],

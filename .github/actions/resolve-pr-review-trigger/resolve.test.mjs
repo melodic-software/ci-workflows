@@ -483,7 +483,7 @@ test("stop outputs clear pr-author and head-ref", async (t) => {
   assert.equal(result.headRef, "");
 });
 
-test("unlabeling needs-human and trusted owner /release-hold comments trigger review re-evaluation", () => {
+test("unlabeling needs-human triggers review re-evaluation while unsupported issue_comment events are refused", () => {
   const unlabeledNeedsHuman = evaluateReviewTrigger({
     eventName: "pull_request",
     repository: REPO,
@@ -499,7 +499,7 @@ test("unlabeling needs-human and trusted owner /release-hold comments trigger re
   assert.equal(unlabeledNeedsHuman.proceed, true);
   assert.equal(unlabeledNeedsHuman.reason, "ok");
 
-  const ownerReleaseComment = evaluateReviewTrigger({
+  const unsupportedCommentEvent = evaluateReviewTrigger({
     eventName: "issue_comment",
     repository: REPO,
     repositoryId: REPO_ID,
@@ -514,44 +514,6 @@ test("unlabeling needs-human and trusted owner /release-hold comments trigger re
     },
     trustedIds: new Set([MEMBER.id]),
   });
-  assert.equal(ownerReleaseComment.proceed, true);
-  assert.equal(ownerReleaseComment.reason, "owner-release-comment");
-  assert.equal(ownerReleaseComment.prNumber, "23758");
-  assert.equal(ownerReleaseComment.needsPullRequestCheck, true);
-
-  const untrustedReleaseComment = evaluateReviewTrigger({
-    eventName: "issue_comment",
-    repository: REPO,
-    repositoryId: REPO_ID,
-    payload: {
-      action: "created",
-      sender: OUTSIDER,
-      issue: { number: 23758, pull_request: {} },
-      comment: {
-        body: `/release-hold ${SHA_A.slice(0, 8)}`,
-        author_association: "NONE",
-      },
-    },
-    trustedIds: new Set([MEMBER.id]),
-  });
-  assert.equal(untrustedReleaseComment.proceed, false);
-  assert.equal(untrustedReleaseComment.reason, "untrusted-sender");
-
-  const botReleaseComment = evaluateReviewTrigger({
-    eventName: "issue_comment",
-    repository: REPO,
-    repositoryId: REPO_ID,
-    payload: {
-      action: "created",
-      sender: { ...LANES, type: "Bot" },
-      issue: { number: 23758, pull_request: {} },
-      comment: {
-        body: `/release-hold ${SHA_A.slice(0, 8)}`,
-        author_association: "NONE",
-      },
-    },
-    trustedIds: new Set([MEMBER.id, LANES.id]),
-  });
-  assert.equal(botReleaseComment.proceed, false);
-  assert.equal(botReleaseComment.reason, "bot-release-comment-ignored");
+  assert.equal(unsupportedCommentEvent.proceed, false);
+  assert.equal(unsupportedCommentEvent.reason, "unsupported-event");
 });

@@ -154,6 +154,44 @@ test("evaluateChangeDirection distinguishes weakening/widening from hardening, c
   });
   assert.equal(mixedCron.direction, "cost-increasing");
 
+  const terraformResource = evaluateChangeDirection({
+    files: [{ filename: "infra/main.tf" }],
+    hunks: [
+      {
+        filename: "infra/main.tf",
+        removedLines: [],
+        addedLines: ['resource "azurerm_kubernetes_cluster" "main" {'],
+      },
+    ],
+  });
+  assert.equal(terraformResource.direction, "cost-increasing");
+
+  const bicepResource = evaluateChangeDirection({
+    files: [{ filename: "infra/main.bicep" }],
+    hunks: [
+      {
+        filename: "infra/main.bicep",
+        removedLines: [],
+        addedLines: [
+          "resource cluster 'Microsoft.ContainerService/managedClusters@2024-01-01' = {",
+        ],
+      },
+    ],
+  });
+  assert.equal(bicepResource.direction, "cost-increasing");
+
+  const pulumiResource = evaluateChangeDirection({
+    files: [{ filename: "infra/BrokerStack.cs" }],
+    hunks: [
+      {
+        filename: "infra/BrokerStack.cs",
+        removedLines: [],
+        addedLines: ['var cluster = new Azure.Cluster("prod");'],
+      },
+    ],
+  });
+  assert.equal(pulumiResource.direction, "cost-increasing");
+
   const missingHunks = evaluateChangeDirection({
     files: [{ filename: ".github/workflows/ci.yml" }],
   });
@@ -236,6 +274,25 @@ test("verifyOwnerReleaseReceipt enforces SHA binding, owner identity, and hold t
   });
   assert.equal(commandRelease.valid, true);
   assert.equal(commandRelease.source, "owner-release-command");
+
+  assert.equal(parseOwnerReleaseCommand(`log output\n${marker}`), null);
+  assert.equal(parseOwnerReleaseCommand("```\n/release-hold a1b2c3d\n```"), null);
+
+  const appCommentRejected = verifyOwnerReleaseReceipt({
+    expectedHeadSha: HEAD_SHA,
+    trustedOwnerLogins: ["owner"],
+    comments: [
+      {
+        authorLogin: "owner",
+        body: `/release-hold ${HEAD_SHA}`,
+        createdAt: "2026-12-25T18:30:00Z",
+        updatedAt: "2026-12-25T18:30:00Z",
+        performedViaGithubApp: true,
+      },
+    ],
+    holdCreatedAt: "2026-12-25T18:00:00Z",
+  });
+  assert.equal(appCommentRejected.valid, false);
 
   const editedCommentRejected = verifyOwnerReleaseReceipt({
     expectedHeadSha: HEAD_SHA,

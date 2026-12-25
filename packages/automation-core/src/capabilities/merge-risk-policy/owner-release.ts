@@ -10,7 +10,7 @@ export const DEFAULT_OWNER_RELEASE_COMMAND = "/release-hold";
 export const MIN_OWNER_RELEASE_SHA_PREFIX_LEN = 7;
 
 const SHA40_RE = /^[0-9a-f]{40}$/u;
-const OWNER_RELEASE_MARKER_RE = /<!--\s*owner-risk-release\s+sha=([0-9a-f]{40})\s*-->/iu;
+const OWNER_RELEASE_MARKER_RE = /^<!--\s*owner-risk-release\s+sha=([0-9a-f]{40})\s*-->$/iu;
 
 function normalizeLogin(raw: string | undefined): string {
   return (raw ?? "").trim().toLowerCase();
@@ -59,25 +59,29 @@ export function parseOwnerReleaseCommand(
   readonly source: "owner-release-command" | "owner-release-marker";
   readonly shaToken: string;
 } | null {
-  const markerMatch = OWNER_RELEASE_MARKER_RE.exec(body);
+  const trimmedBody = body.trim();
+  if (trimmedBody === "") return null;
+
+  const trimmedCommand = commandPrefix.trim();
+  if (trimmedCommand !== "") {
+    const commandRe = new RegExp(
+      `^${escapeRegExp(trimmedCommand)}\\s+([0-9a-f]{${MIN_OWNER_RELEASE_SHA_PREFIX_LEN},40})$`,
+      "iu",
+    );
+    const cmdMatch = commandRe.exec(trimmedBody);
+    if (cmdMatch?.[1]) {
+      return Object.freeze({
+        source: "owner-release-command",
+        shaToken: cmdMatch[1].toLowerCase(),
+      });
+    }
+  }
+
+  const markerMatch = OWNER_RELEASE_MARKER_RE.exec(trimmedBody);
   if (markerMatch?.[1]) {
     return Object.freeze({
       source: "owner-release-marker",
       shaToken: markerMatch[1].toLowerCase(),
-    });
-  }
-
-  const trimmedCommand = commandPrefix.trim();
-  if (trimmedCommand === "") return null;
-  const commandRe = new RegExp(
-    `(?:^|\\n)\\s*${escapeRegExp(trimmedCommand)}\\s+([0-9a-f]{${MIN_OWNER_RELEASE_SHA_PREFIX_LEN},40})(?:\\s|$)`,
-    "iu",
-  );
-  const cmdMatch = commandRe.exec(body);
-  if (cmdMatch?.[1]) {
-    return Object.freeze({
-      source: "owner-release-command",
-      shaToken: cmdMatch[1].toLowerCase(),
     });
   }
   return null;
@@ -174,6 +178,7 @@ function verifySingleReleaseComment(params: {
   readonly requireExactForCommand: boolean;
 }): OwnerReleaseVerification | null {
   const { comment } = params;
+  if (comment.performedViaGithubApp) return null;
   if (!isTrustedOwner(comment, params.trustedIds, params.trustedLogins)) return null;
   if (!isUneditedComment(comment)) return null;
   if (!isAfterHoldTimestamp(comment.createdAt, params.holdCreatedAt)) return null;

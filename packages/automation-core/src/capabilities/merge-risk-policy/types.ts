@@ -111,6 +111,7 @@ export interface OwnerReleaseCommentInput {
   readonly body: string;
   readonly createdAt?: string | undefined;
   readonly updatedAt?: string | undefined;
+  readonly performedViaGithubApp?: boolean | undefined;
 }
 
 export interface OwnerReleaseVerificationInput {

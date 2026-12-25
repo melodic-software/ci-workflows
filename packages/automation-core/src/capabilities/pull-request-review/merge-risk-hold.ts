@@ -1,6 +1,6 @@
 import type { OwnerReleaseVerification, SemanticClassifierOutcome } from "#shared/kernel/index.ts";
 
-import { isHardBillingInfraPath } from "./merge-risk-patterns.ts";
+import { isHardBillingInfraPath, isRoutineDocOrTestPath } from "./merge-risk-patterns.ts";
 
 export const DEFAULT_SEMANTIC_CLEAR_CONFIDENCE_THRESHOLD = 0.7;
 
@@ -94,10 +94,17 @@ function trySemanticClassifierClear(params: MergeRiskHoldParams): boolean {
   const clearedSignals = extractOnlyClearableSignals(params.mergeRiskEscalationReasons, clearable);
   if (!clearedSignals) return false;
 
-  const touchesHardBillingInfra =
+  const changedPaths = params.changedPaths;
+  if (
     clearedSignals.includes("billing") &&
-    (params.changedPaths ?? []).some((filePath) => isHardBillingInfraPath(filePath));
-  if (touchesHardBillingInfra) return false;
+    (!changedPaths ||
+      changedPaths.length === 0 ||
+      changedPaths.some(
+        (filePath) => !isRoutineDocOrTestPath(filePath) && isHardBillingInfraPath(filePath),
+      ))
+  ) {
+    return false;
+  }
 
   const outcome = params.semanticClassifierOutcome;
   if (!outcome) return false;

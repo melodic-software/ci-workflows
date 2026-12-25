@@ -44,14 +44,37 @@ function recordDiffContentLine(
   }
 }
 
+function resolveEntryForFile(
+  byFile: Map<string, { addedLines: string[]; removedLines: string[] }>,
+  filename: string,
+): { addedLines: string[]; removedLines: string[] } {
+  const existing = byFile.get(filename);
+  if (existing) return existing;
+  const created = { addedLines: [], removedLines: [] };
+  byFile.set(filename, created);
+  return created;
+}
+
 function parseUnifiedDiffHunks(diffText: string): readonly DiffHunkSample[] {
   const byFile = new Map<string, { addedLines: string[]; removedLines: string[] }>();
   let currentEntry: { addedLines: string[]; removedLines: string[] } | undefined;
+  let oldPath = "";
   for (const line of diffText.split(/\r?\n/u)) {
+    if (line.startsWith("diff --git ")) {
+      currentEntry = undefined;
+      oldPath = "";
+      continue;
+    }
+    if (line.startsWith("--- a/")) {
+      oldPath = line.slice(6);
+      continue;
+    }
     if (line.startsWith("+++ b/")) {
-      const filename = line.slice(6);
-      currentEntry = byFile.get(filename) ?? { addedLines: [], removedLines: [] };
-      byFile.set(filename, currentEntry);
+      currentEntry = resolveEntryForFile(byFile, line.slice(6));
+      continue;
+    }
+    if (line === "+++ /dev/null" && oldPath !== "") {
+      currentEntry = resolveEntryForFile(byFile, oldPath);
       continue;
     }
     recordDiffContentLine(currentEntry, line);
