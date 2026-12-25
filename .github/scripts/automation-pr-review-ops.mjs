@@ -262,6 +262,10 @@ function assertTrustedPullRequestTarget(pr, context, env, sameRepo) {
   }
 }
 
+function resolveTempFile(env, key, fileName) {
+  return env[key] || (env.RUNNER_TEMP ? path.join(env.RUNNER_TEMP, fileName) : "");
+}
+
 export async function fetchPrMetadataAndThreads({ github, context, core, env = process.env }) {
   const pullNumber = Number(env.PR_NUMBER);
   const pr = (await github.rest.pulls.get({ ...context.repo, pull_number: pullNumber })).data;
@@ -300,8 +304,11 @@ export async function fetchPrMetadataAndThreads({ github, context, core, env = p
       ? fetchOpenPullRequestFiles(github, context.repo, pullNumber)
       : Promise.resolve(null),
   ]);
+  const metaFile = resolveTempFile(env, "META_FILE", "pr-meta.json");
+  const dependabotFile = resolveTempFile(env, "DEPENDABOT_FILE", "dependabot-pr-data.json");
+  const threadsFile = resolveTempFile(env, "THREADS_FILE", "pr-threads-input.json");
   fs.writeFileSync(
-    env.META_FILE,
+    metaFile,
     JSON.stringify({
       pullNumber,
       baseSha: pr.base?.sha || "",
@@ -317,7 +324,7 @@ export async function fetchPrMetadataAndThreads({ github, context, core, env = p
   );
   if (isDependabot && commits) {
     fs.writeFileSync(
-      env.DEPENDABOT_FILE,
+      dependabotFile,
       JSON.stringify({
         repository: repoFull,
         pr: {
@@ -349,7 +356,7 @@ export async function fetchPrMetadataAndThreads({ github, context, core, env = p
     `automation-pr-partitions-${pullNumber}-${env.RUN_ATTEMPT}`,
   );
 
-  fs.writeFileSync(env.THREADS_FILE, JSON.stringify({ threads }), "utf8");
+  fs.writeFileSync(threadsFile, JSON.stringify({ threads }), "utf8");
 
   if (env.OVERLAP_OPEN_PRS_FILE && openPrs) {
     fs.writeFileSync(

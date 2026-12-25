@@ -217,7 +217,9 @@ test("_execute-agent.yml forwards entity-kind/entity-id and run-checks.yml emits
   assert.match(executeYml, /"entity-kind":/u);
   assert.match(executeYml, /"entity-id":/u);
 
-  const runChecksYml = fs.readFileSync(path.join(ROOT, ".github/workflows/run-checks.yml"), "utf8");
+  const runChecksYml =
+    fs.readFileSync(path.join(ROOT, ".github/workflows/run-checks.yml"), "utf8") +
+    fs.readFileSync(path.join(ROOT, ".github/workflows/_run-repo-code-checks.yml"), "utf8");
   const startMatches = runChecksYml.match(/"start-time-ms":/gu) ?? [];
   assert.equal(
     startMatches.length,

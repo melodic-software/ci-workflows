@@ -199,14 +199,19 @@ const REPO_CODE_STANDARDS_READERS = new Set([
 ]);
 
 test("run-checks.yml downloads standards before every check that reads it", async () => {
-  const { jobs } = readYaml(path.join(WORKFLOWS_DIR, "run-checks.yml"));
+  const checkJobs = {
+    "run-checks": readYaml(path.join(WORKFLOWS_DIR, "run-checks.yml")).jobs["run-checks"],
+    "run-repo-code-checks": readYaml(path.join(WORKFLOWS_DIR, "_run-repo-code-checks.yml")).jobs[
+      "run-repo-code-checks"
+    ],
+  };
   const { STANDARDS_READING_CHECKS } = await import(
     pathToFileURL(path.join(ACTIONS_DIR, "resolve-run-checks-options", "resolve.ts")).href
   );
   const ownDownloads = {};
   let preWarmed = 0;
   for (const [job, gateOutput] of Object.entries(STANDARDS_GATES)) {
-    const found = standardsReaders(jobs[job].steps, gateOutput);
+    const found = standardsReaders(checkJobs[job].steps, gateOutput);
     ownDownloads[job] = found.ownDownload;
     preWarmed += found.needPreWarm.length;
     for (const { name, if: condition } of found.needPreWarm) {
@@ -217,11 +222,13 @@ test("run-checks.yml downloads standards before every check that reads it", asyn
         STANDARDS_READING_CHECKS.includes(optionName),
         `${name} (${optionName}) must be tracked by STANDARDS_READING_CHECKS`,
       );
-      assert.equal(
-        REPO_CODE_STANDARDS_READERS.has(optionName),
-        job === "run-repo-code-checks",
-        `${name} (${optionName}) must be pre-warmed by its own job's gate`,
-      );
+      if (job === "run-repo-code-checks") {
+        assert.equal(
+          REPO_CODE_STANDARDS_READERS.has(optionName),
+          true,
+          `${name} (${optionName}) must be pre-warmed by run-repo-code-checks gate`,
+        );
+      }
     }
   }
   assert.deepEqual(
@@ -234,6 +241,8 @@ test("run-checks.yml downloads standards before every check that reads it", asyn
         "osv_scanner",
         "workflow_policies",
         "policy_literals",
+        "psscriptanalyzer",
+        "static_analysis",
       ],
       "run-repo-code-checks": ["psscriptanalyzer", "static_analysis"],
     },
@@ -302,6 +311,19 @@ test("run-checks.yml pre-warms standards in each job exactly when a check of tha
     "run-checks": "true",
     "run-repo-code-checks": "true",
   });
+  for (const name of STANDARDS_READING_CHECKS) {
+    const out = resolveRunChecksOptions({
+      rootDir: dir,
+      optionsJson: JSON.stringify({ ...allOff, [name]: true }),
+      executionMode: "single",
+    });
+    assert.equal(out["run-repo-code-inline"], "true", name);
+    assert.equal(out["needs-standards"], "true", `${name} in single mode`);
+  }
+  assert.throws(
+    () => resolveRunChecksOptions({ rootDir: dir, executionMode: "invalid" }),
+    /execution-mode must be single or split/u,
+  );
 });
 
 test("every external uses: ref in workflows and composite actions is SHA-pinned", () => {
@@ -405,20 +427,28 @@ test("no cross-boundary deep parent traversals in .github/ or packages/", () => 
 });
 
 test("run-checks.yml wires all 10 static-analysis tools with automation.json absorption", () => {
-  const raw = fs.readFileSync(path.join(WORKFLOWS_DIR, "run-checks.yml"), "utf8");
-  const doc = parseWorkflow(raw);
+  const doc = readYaml(path.join(WORKFLOWS_DIR, "run-checks.yml"));
+  const repoCodeDoc = readYaml(path.join(WORKFLOWS_DIR, "_run-repo-code-checks.yml"));
   assert.equal(doc.on.workflow_call.inputs["options-json"]?.type, "string");
   assert.equal(doc.on.workflow_call.inputs["options-json"]?.default, "{}");
-  for (const [job, id, output, tools] of [
-    ["run-checks", "osv_scanner", "osv-scanner-options-json", ["osv-scanner"]],
+  for (const [workflowDoc, job, id, output, tools] of [
+    [doc, "run-checks", "osv_scanner", "osv-scanner-options-json", ["osv-scanner"]],
     [
+      doc,
+      "run-checks",
+      "static_analysis",
+      "repo-code-static-analysis-options-json",
+      ["biome", "ruff", "golangci", "knip", "ast-grep", "ty", "hadolint", "yamllint", "tombi"],
+    ],
+    [
+      repoCodeDoc,
       "run-repo-code-checks",
       "static_analysis",
       "repo-code-static-analysis-options-json",
       ["biome", "ruff", "golangci", "knip", "ast-grep", "ty", "hadolint", "yamllint", "tombi"],
     ],
   ]) {
-    const steps = doc.jobs[job].steps;
+    const steps = workflowDoc.jobs[job].steps;
     const opts = steps.find((step) => step.id === "opts");
     assert.ok(opts, `${job}: opts step must exist`);
     assert.equal(opts.uses, "$/.github/actions/resolve-run-checks-options");

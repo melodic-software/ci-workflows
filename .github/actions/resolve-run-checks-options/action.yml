@@ -24,6 +24,10 @@ inputs:
     description: Turns the `zizmor` workflow audit on unless `options-json` turns it off. The shared check defaults already turn it on, so callers can leave this out.
     required: false
     default: 'false'
+  execution-mode:
+    description: Resolved check execution layout (`single` runs repository-code checks inline after cache save; `split` runs them in a separate job).
+    required: false
+    default: split
   base-ref:
     description: >-
       Base branch (branch name or `refs/heads/<branch>`, defaulting to the pull
@@ -47,6 +51,9 @@ outputs:
   shellcheck-options-json:
     description: Compact JSON options object forwarded to `shellcheck`.
     value: ${{ steps.resolve.outputs.shellcheck-options-json }}
+  run-repo-code-inline:
+    description: '`true` when `execution-mode` is `single`, so `run-checks` executes repository-code checks after saving the shared tool cache.'
+    value: ${{ steps.resolve.outputs.run-repo-code-inline }}
   needs-standards:
     description: '`true` when at least one enabled check in the `run-checks` job reads standards configuration.'
     value: ${{ steps.resolve.outputs.needs-standards }}
@@ -289,6 +296,7 @@ runs:
         OPTIONS_JSON: ${{ inputs.options-json }}
         RUN_MANAGED_FILES_GUARD: ${{ inputs.run-managed-files-guard }}
         RUN_ZIZMOR: ${{ inputs.run-zizmor }}
+        EXECUTION_MODE: ${{ inputs.execution-mode }}
         BASE_REF: ${{ inputs.base-ref }}
         IS_PRIVATE_REPOSITORY: ${{ github.event.repository.private }}
       run: node "$GITHUB_ACTION_PATH/resolve.ts"

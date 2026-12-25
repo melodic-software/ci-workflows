@@ -36,6 +36,18 @@ import { settingsForEvent } from "./whole-repository-events.ts";
 const RUNNER_POLICY_FILE = ".github/runner-policy.json";
 
 export type CheckMode = (typeof MODES_BY_STRICTNESS)[number];
+export type RunChecksExecutionMode = "single" | "split";
+
+const VALID_EXECUTION_MODES = new Set<RunChecksExecutionMode>(["single", "split"]);
+
+function coerceExecutionMode(value: string | undefined): RunChecksExecutionMode {
+  const trimmed = (value ?? "").trim();
+  if (trimmed === "") return "split";
+  if (VALID_EXECUTION_MODES.has(trimmed as RunChecksExecutionMode)) {
+    return trimmed as RunChecksExecutionMode;
+  }
+  throw new Error(`execution-mode must be single or split, got "${trimmed}"`);
+}
 
 export interface ResolveRunChecksParams {
   readonly rootDir?: string;
@@ -43,6 +55,7 @@ export interface ResolveRunChecksParams {
   readonly optionsJson?: string;
   readonly runManagedFilesGuard?: boolean | string;
   readonly runZizmor?: boolean | string;
+  readonly executionMode?: string;
   readonly baseRef?: string;
   readonly isPrivate?: boolean;
   readonly eventName?: string;
@@ -639,7 +652,10 @@ function typosOptions(settings: Settings): Record<string, string> {
   };
 }
 
-function deriveJobOutputs(settings: Settings): Record<string, string> {
+function deriveJobOutputs(
+  settings: Settings,
+  executionMode: RunChecksExecutionMode,
+): Record<string, string> {
   const shellcheckPayload: Record<string, string> = {};
   if (settings["shell-globs"]) {
     shellcheckPayload["extra-globs"] = settings["shell-globs"];
@@ -651,12 +667,16 @@ function deriveJobOutputs(settings: Settings): Record<string, string> {
   const inRepoCodeJob = (check: string) => REPO_CODE_CHECKS.includes(check);
   const readsStandards = (checks: readonly string[]) =>
     String(checks.some((key) => settings[key] === "true"));
+  const runRepoCodeInline = executionMode === "single";
   return {
     "shellcheck-options-json": JSON.stringify(shellcheckPayload),
     "typos-options-json": JSON.stringify(typosOptions(settings)),
     "editorconfig-exclude": listEntries(settings["editorconfig-exclude"] ?? "").join("|"),
+    "run-repo-code-inline": String(runRepoCodeInline),
     "needs-standards": readsStandards(
-      STANDARDS_READING_CHECKS.filter((check) => !inRepoCodeJob(check)),
+      runRepoCodeInline
+        ? STANDARDS_READING_CHECKS
+        : STANDARDS_READING_CHECKS.filter((check) => !inRepoCodeJob(check)),
     ),
     "repo-code-needs-standards": readsStandards(STANDARDS_READING_CHECKS.filter(inRepoCodeJob)),
     "osv-scanner-options-json": buildStaticAnalysisOptionsJson(
@@ -780,6 +800,7 @@ export function resolveRunChecks(params: ResolveRunChecksParams = {}): ResolvedR
     ...options,
   });
 
+  const executionMode = coerceExecutionMode(params.executionMode);
   const followsRunnerPolicy =
     (params.isPrivate ?? false) ||
     fs.existsSync(path.join(rootDir, RUNNER_POLICY_FILE)) ||
@@ -790,7 +811,7 @@ export function resolveRunChecks(params: ResolveRunChecksParams = {}): ResolvedR
       "enforced-policies": followsRunnerPolicy ? "runner-policy" : "",
       "config-path": configPath,
       ...settings,
-      ...deriveJobOutputs(settings),
+      ...deriveJobOutputs(settings, executionMode),
     },
     keptFromBase: settingsKeptFromBase(mergedSettings, head),
     baseSource: base?.source ?? "",
@@ -878,6 +899,7 @@ function main(): void {
     optionsJson: process.env.OPTIONS_JSON || "{}",
     runManagedFilesGuard: process.env.RUN_MANAGED_FILES_GUARD || "false",
     runZizmor: process.env.RUN_ZIZMOR || "false",
+    executionMode: process.env.EXECUTION_MODE || "split",
     baseRef: process.env.BASE_REF || "",
     isPrivate: process.env.IS_PRIVATE_REPOSITORY === "true",
     eventName: process.env.GITHUB_EVENT_NAME || "",

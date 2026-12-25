@@ -346,6 +346,9 @@ outputs:
   resolve-outcome:
     description: Resolved `resolve-outcome` option.
     value: ${{ steps.resolve.outputs.resolve-outcome }}
+  resolve-trigger:
+    description: Resolved `resolve-trigger` option (`true` to evaluate review trigger inside `_resolve-pr-context.yml`).
+    value: ${{ steps.resolve.outputs.resolve-trigger }}
   resolved-thread-count:
     description: Resolved `resolved-thread-count` option.
     value: ${{ steps.resolve.outputs.resolved-thread-count }}
@@ -493,6 +496,9 @@ outputs:
   verify-hold:
     description: Resolved `verify-hold` option.
     value: ${{ steps.resolve.outputs.verify-hold }}
+  verify-proceed:
+    description: Resolved `verify-proceed` option (`true` on verified `workflow_dispatch`).
+    value: ${{ steps.resolve.outputs.verify-proceed }}
   verify-spec-result:
     description: Resolved `verify-spec-result` option.
     value: ${{ steps.resolve.outputs.verify-spec-result }}

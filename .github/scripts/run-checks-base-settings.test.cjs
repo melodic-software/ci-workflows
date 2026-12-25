@@ -785,7 +785,13 @@ test("the action fails when the base branch cannot be fetched", () => {
 });
 
 const workflow = readYaml(path.join(REPO_ROOT, ".github/workflows/run-checks.yml"));
-const jobSteps = (job) => workflow.jobs[job].steps.flatMap((step) => step.parallel ?? [step]);
+const repoCodeWorkflow = readYaml(
+  path.join(REPO_ROOT, ".github/workflows/_run-repo-code-checks.yml"),
+);
+const jobSteps = (job) => {
+  const target = job === "run-repo-code-checks" ? repoCodeWorkflow.jobs[job] : workflow.jobs[job];
+  return target.steps.flatMap((step) => step.parallel ?? [step]);
+};
 
 test("the comment lint, line cap and policy ratchets ignore the caller's path filter", () => {
   const conditions = Object.fromEntries(jobSteps("run-checks").map((step) => [step.id, step.if]));

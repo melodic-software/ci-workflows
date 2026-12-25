@@ -103,13 +103,20 @@ report_lanes_not_run() {
 
 earlier_run_url=""
 earlier_pass_job="$(jq -r '."earlier-pass-job" // "" | tostring' <<<"$OPTIONS_JSON")"
+scope_job_option="$(jq -r '."scope-job" // "" | tostring' <<<"$OPTIONS_JSON")"
 if [[ -n "$earlier_pass_job" ]]; then
   if [[ "$event_name" == merge_group ]]; then
     earlier_run_url="$(jq -r --arg job "$earlier_pass_job" --arg runs "${GITHUB_SERVER_URL:-}/${GITHUB_REPOSITORY:-}/actions/runs/" '
       ."needs-status"[$job]? // {} | objects | select(.result == "success") | .outputs."run-url"? // ""
       | strings | select(startswith($runs) and (ltrimstr($runs) | test("\\A[0-9]+\\z")))' <<<"$OPTIONS_JSON")"
   fi
-  OPTIONS_JSON="$(jq -c --arg job "$earlier_pass_job" 'if (."needs-status" | type) == "object" then del(."needs-status"[$job]) else . end' <<<"$OPTIONS_JSON")"
+  if [[ -n "$scope_job_option" && "$earlier_pass_job" == "$scope_job_option" ]]; then
+    if jq -e --arg job "$earlier_pass_job" '(."needs-status" | type) == "object" and (."needs-status" | del(.[$job]) | length) == 0' <<<"$OPTIONS_JSON" >/dev/null 2>&1; then
+      OPTIONS_JSON="$(jq -c --arg job "$earlier_pass_job" 'del(."needs-status"[$job])' <<<"$OPTIONS_JSON")"
+    fi
+  else
+    OPTIONS_JSON="$(jq -c --arg job "$earlier_pass_job" 'if (."needs-status" | type) == "object" then del(."needs-status"[$job]) else . end' <<<"$OPTIONS_JSON")"
+  fi
 fi
 
 if jq -e 'has("needs-status") and (."needs-status" != null)' <<<"$OPTIONS_JSON" >/dev/null 2>&1; then

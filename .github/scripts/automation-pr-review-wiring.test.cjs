@@ -857,3 +857,105 @@ test("review-pull-request.yml soft-fails verify-spec only in advisory mode and r
   assert.equal(crashedBeforeNormalize.reduced.verifyHold, true);
   assert.equal(crashedBeforeNormalize.reduced.pipelineOutcome, "hold");
 });
+
+test("_resolve-pr-context.yml folds optional review trigger resolution before checkout and review-pull-request.yml gates verdict on trigger-proceed", () => {
+  const { evaluate } = require("./actions-expression.cjs");
+  const resolveDoc = readWorkflow("_resolve-pr-context.yml");
+  const reviewDoc = readWorkflow("review-pull-request.yml");
+
+  assert.equal(resolveDoc.on.workflow_call.inputs["pr-number"].required, false);
+  assert.equal(reviewDoc.on.workflow_call.inputs["pr-number"].required, false);
+
+  const steps = resolveDoc.jobs["resolve-pr-context"].steps;
+  const optsIdx = steps.findIndex((s) => s.id === "opts");
+  const triggerIdx = steps.findIndex((s) => s.id === "trigger");
+  const checkoutIdx = steps.findIndex((s) => s.name === "Check out trusted base branch");
+  assert.ok(optsIdx >= 0 && triggerIdx > optsIdx && checkoutIdx > triggerIdx);
+  const triggerStep = steps[triggerIdx];
+  assert.equal(triggerStep.uses, "$/.github/actions/resolve-pr-review-trigger");
+
+  assert.equal(
+    Boolean(
+      evaluate(triggerStep.if, {
+        steps: { opts: { outputs: { "resolve-trigger": "false" } } },
+        inputs: { "pr-number": "42" },
+      }),
+    ),
+    false,
+    "legacy callers passing pr-number without resolve-trigger skip trigger resolution",
+  );
+  assert.equal(
+    Boolean(
+      evaluate(triggerStep.if, {
+        steps: { opts: { outputs: { "resolve-trigger": "true" } } },
+        inputs: { "pr-number": "42" },
+      }),
+    ),
+    true,
+    "callers opting into resolve-trigger run inline trigger resolution",
+  );
+  assert.equal(
+    Boolean(
+      evaluate(triggerStep.if, {
+        steps: { opts: { outputs: { "resolve-trigger": "false" } } },
+        inputs: { "pr-number": "" },
+      }),
+    ),
+    true,
+    "callers omitting pr-number resolve the trigger inline",
+  );
+
+  for (const step of steps.slice(checkoutIdx)) {
+    assert.ok(
+      String(step.if ?? "").includes("steps.trigger.outputs.proceed != 'false'"),
+      `step "${step.name}" must skip when inline trigger resolution stops`,
+    );
+  }
+
+  const jobOutputs = resolveDoc.jobs["resolve-pr-context"].outputs;
+  assert.equal(
+    evaluate(jobOutputs["trigger-proceed"], {
+      steps: { trigger: { outcome: "skipped", outputs: {} } },
+    }),
+    "true",
+  );
+  assert.equal(
+    evaluate(jobOutputs["trigger-proceed"], {
+      steps: { trigger: { outcome: "success", outputs: { proceed: "false" } } },
+    }),
+    "false",
+  );
+  assert.equal(
+    evaluate(jobOutputs["trigger-proceed"], {
+      steps: { trigger: { outcome: "success", outputs: { proceed: "true" } } },
+    }),
+    "true",
+  );
+
+  const verdictIf = reviewDoc.jobs["publish-pipeline-verdict"].if;
+  assert.equal(
+    Boolean(
+      evaluate(verdictIf, {
+        needs: {
+          "resolve-pr-context": {
+            outputs: { "workflow-modified-skip": "false", "trigger-proceed": "false" },
+          },
+        },
+      }),
+    ),
+    false,
+    "publish-pipeline-verdict must skip when inline trigger resolution returns false",
+  );
+  assert.equal(
+    Boolean(
+      evaluate(verdictIf, {
+        needs: {
+          "resolve-pr-context": {
+            outputs: { "workflow-modified-skip": "false", "trigger-proceed": "true" },
+          },
+        },
+      }),
+    ),
+    true,
+  );
+});

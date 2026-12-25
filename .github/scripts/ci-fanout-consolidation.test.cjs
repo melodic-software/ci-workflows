@@ -112,7 +112,7 @@ test("the managed-files guard reads the live standards manifest", () => {
 
 test("every direct workflow job declares explicit cache-mode (read/none) except shared cache writers", () => {
   const workflowsDir = path.join(repositoryRoot, ".github", "workflows");
-  const expectedRead = new Set(["run-checks.yml#run-repo-code-checks"]);
+  const expectedRead = new Set(["_run-repo-code-checks.yml#run-repo-code-checks"]);
   const expectedWrite = new Set([
     "_pr-test-contracts.yml#test-contracts",
     "check-links-online.yml#check-links",

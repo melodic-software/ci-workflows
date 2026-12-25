@@ -40,11 +40,21 @@ const { steps } = jobs["run-checks"];
 const step = (id) => steps.find((entry) => entry?.id === id);
 
 test("each run-checks job only reads, and its pinned checkout keeps no credentials", () => {
-  for (const [name, { permissions, steps: jobSteps }] of Object.entries(jobs)) {
+  const repoCodeJobs = parseWorkflow(
+    fs.readFileSync(path.join(__dirname, "../workflows/_run-repo-code-checks.yml"), "utf8"),
+  ).jobs;
+  for (const [name, { permissions, steps: jobSteps }] of [
+    ["run-checks", jobs["run-checks"]],
+    ["run-repo-code-checks", repoCodeJobs["run-repo-code-checks"]],
+  ]) {
     assert.deepEqual(permissions, { contents: "read", "pull-requests": "read" }, name);
     assert.match(jobSteps[0].uses, /^actions\/checkout@[0-9a-f]{40}$/u, name);
     assert.equal(jobSteps[0].with["persist-credentials"], false, name);
   }
+  assert.deepEqual(jobs["run-repo-code-checks"].permissions, {
+    contents: "read",
+    "pull-requests": "read",
+  });
 });
 
 test("run-checks runs zizmor once, through the zizmor action, with no SARIF path", () => {

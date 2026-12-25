@@ -14,7 +14,7 @@ const githubDirectory = path.join(__dirname, "..");
 const readYaml = (file) => parseWorkflow(fs.readFileSync(path.join(githubDirectory, file), "utf8"));
 const { jobs } = readYaml("workflows/run-checks.yml");
 
-const parallelChecks = Object.values(jobs).flatMap(({ steps }) =>
+const parallelChecks = Object.values(jobs).flatMap(({ steps = [] }) =>
   steps.flatMap(({ parallel = [] }) => parallel),
 );
 

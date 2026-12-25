@@ -149,10 +149,10 @@ const NOT_A_FIX =
 const missingSwitch = (at, name, checker) =>
   checker
     ? `${at}: the step "${checker.name}" tests the lane switches but does not receive vars.${name}. Fix: pass "\${{ vars.${name} }}" to that step again, in the env variable or input for this switch. ${NOT_A_FIX}`
-    : `${at}: vars.${name} does not stop this job, and no earlier job tests it. Fix: let the if condition of the job test only the two switches, "${SWITCHES.map((each) => `vars.${each} == 'true'`).join(" && ")}", and move every other condition into its steps, as job judge-trigger in recover-red-main.yml does. If the job has no steps, put such a job before it. ${NOT_A_FIX}`;
+    : `${at}: vars.${name} does not stop this job, and no earlier job tests it. Fix: require "${SWITCHES.map((each) => `vars.${each} == 'true'`).join(" && ")}" directly in the job's if condition alongside its trigger guard, as job assess-red-main in recover-red-main.yml does (do not boot a separate gate runner). ${NOT_A_FIX}`;
 
 const runsAnyway = (at, what, source) =>
-  `${at}: ${what} goes on when the lane switches are off. Fix: require in its if condition an output of ${source} or of a job that waits for it, that is set only while both switches are on, as "needs.judge-trigger.outputs.proceed == 'true'" does in recover-red-main.yml. If that makes more than two operators, compute the other conditions in an earlier step. ${NOT_A_FIX}`;
+  `${at}: ${what} goes on when the lane switches are off. Fix: require in its if condition an output of ${source} or of a job that waits for it, that is set only while both switches are on, as "needs.assess-red-main.outputs.should-revert == 'true'" does in recover-red-main.yml. ${NOT_A_FIX}`;
 
 const problemsOf = (sources, stoppedByTheBroker = STOPPED_BY_THE_BROKER) => {
   const workflows = parseAll(sources);
@@ -215,7 +215,7 @@ for (const [name, sources, expected] of [
   [
     "a switch that the first job no longer tests",
     withChange("recover-red-main.yml", REPO_SWITCH, "true"),
-    /recover-red-main\.yml, job judge-trigger: vars\.AUTOMATION_LANES_REPO_ENABLED .*Fix: .*Not a fix: /u,
+    /recover-red-main\.yml, job assess-red-main: vars\.AUTOMATION_LANES_REPO_ENABLED .*Fix: .*Not a fix: /u,
   ],
   [
     "a switch that the checking step no longer receives",
@@ -265,8 +265,8 @@ test("switches that a step receives but does not check do not count as tested", 
   const unused = SWITCHES.map((name) => `${name}: "\${{ vars.${name} }}"`).join(", ");
   const sources = withChange("analyze-telemetry.yml", REPO_SWITCH, `${REPO_SWITCH} || true`);
   sources["analyze-telemetry.yml"] = sources["analyze-telemetry.yml"].replace(
-    "id: automatic",
-    `id: automatic\n        env: { ${unused} }`,
+    "id: config",
+    `id: config\n        env: { ${unused} }`,
   );
   assert.equal(problemsOf(sources).length, SWITCHES.length);
 });
@@ -326,14 +326,14 @@ const contextsOf = (proceed, { event, run, pullRequest = "7" }, runId = 1) => ({
 });
 
 const startsLane = ({ jobs }, contexts) => {
-  const { "judge-trigger": judge, ...otherJobs } = jobs;
-  const firstJob = Object.values(otherJobs).find((job) => needsOf(job).includes("judge-trigger"));
-  const passed = evaluate(conditionOf(judge), contexts)
-    ? judge.steps.filter((step) => evaluate(conditionOf(step), contexts))
-    : [];
-  const steps = Object.fromEntries(passed.map(({ id }) => [id, { outputs: { proceed: "true" } }]));
-  const outputs = { proceed: evaluate(judge.outputs.proceed, { steps }) };
-  return evaluate(conditionOf(firstJob), { needs: { "judge-trigger": { outputs } } });
+  assert.equal(
+    jobs["judge-trigger"],
+    undefined,
+    "lane trigger gating must be inlined on the primary job instead of booting a judge-trigger runner",
+  );
+  const firstJobs = Object.values(jobs).filter((job) => needsOf(job).length === 0);
+  assert.equal(firstJobs.length, 1);
+  return Boolean(evaluate(conditionOf(firstJobs[0]), contexts));
 };
 
 for (const [file, { automatic, refused }] of Object.entries(TRIGGERS)) {
