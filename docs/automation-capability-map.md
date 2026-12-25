@@ -2,6 +2,7 @@
 
 | Capability | Stage | Effects | Max Bytes | Evidence | Prompt | Output Schema |
 | --- | --- | --- | --- | --- | --- | --- |
+| `ad-hoc` | `ad-hoc` | read-only, branch-push, pull-request-write | 2560 | run-proven | `packages/automation-core/src/capabilities/ad-hoc/ad-hoc.md` | `packages/automation-core/src/capabilities/ad-hoc/ad-hoc.schema.json` |
 | `architecture-scanning` | `architecture-scanning` | read-only | 2560 | standard | `packages/automation-core/src/capabilities/architecture-scanning/architecture-scan.md` | `packages/automation-core/src/capabilities/architecture-scanning/architecture-scan.schema.json` |
 | `code-simplification` | `code-simplification` | read-only, branch-push, pull-request-write | 2560 | run-proven | `packages/automation-core/src/capabilities/code-simplification/simplify.md` | `packages/automation-core/src/capabilities/code-simplification/simplify.schema.json` |
 | `code-tidying` | `code-tidying` | read-only, branch-push, pull-request-write | 2560 | run-proven | `packages/automation-core/src/capabilities/code-tidying/tidy.md` | `packages/automation-core/src/capabilities/code-tidying/tidy.schema.json` |

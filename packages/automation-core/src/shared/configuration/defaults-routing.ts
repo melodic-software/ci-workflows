@@ -134,4 +134,12 @@ export const DEFAULT_STAGE_ROUTING: Readonly<Record<string, StageExecutionConfig
     prompt: "packages/automation-core/src/capabilities/mutation-testing/mutation-test.md",
     schema: "packages/automation-core/src/capabilities/mutation-testing/mutation-test.schema.json",
   }),
+  "ad-hoc": Object.freeze({
+    enabled: true,
+    profile: Object.freeze({ capabilityTier: "balanced" }),
+    effort: "medium",
+    maxTurns: 45,
+    prompt: "packages/automation-core/src/capabilities/ad-hoc/ad-hoc.md",
+    schema: "packages/automation-core/src/capabilities/ad-hoc/ad-hoc.schema.json",
+  }),
 });

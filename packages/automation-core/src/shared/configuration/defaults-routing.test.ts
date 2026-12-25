@@ -63,6 +63,7 @@ test("each default stage names its level", () => {
     "code-tidying": "balanced",
     "architecture-scanning": "strong",
     "mutation-testing": "balanced",
+    "ad-hoc": "balanced",
   });
   assert.equal(DEFAULT_STAGE_ROUTING["code-review"]?.effort, "medium");
   assert.equal(DEFAULT_STAGE_ROUTING["spec-verify"]?.effort, "medium");

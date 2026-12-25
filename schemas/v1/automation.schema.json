@@ -510,6 +510,7 @@
     },
     "stageName": {
       "enum": [
+        "ad-hoc",
         "architecture-scanning",
         "checks",
         "code-review",
