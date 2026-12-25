@@ -262,6 +262,25 @@ function assertTrustedPullRequestTarget(pr, context, env, sameRepo) {
   }
 }
 
+function buildPrMetaRecord(pullNumber, pr, closing, isDependabot, sameRepo) {
+  return {
+    pullNumber,
+    baseSha: pr.base?.sha || "",
+    baseRef: pr.base?.ref || "",
+    title: pr.title || "",
+    body: pr.body || "",
+    commitsCount: pr.commits || 1,
+    commitsTruncated: (pr.commits || 0) > 250,
+    linkedIssues: closing.linkedIssues,
+    authorKind: isDependabot ? "dependabot" : "not-dependabot",
+    authorLogin: pr.user?.login || "",
+    authorId: typeof pr.user?.id === "number" ? pr.user.id : null,
+    authorIsBot: pr.user?.type === "Bot",
+    authorAssociation: pr.author_association || "",
+    isSameRepo: sameRepo,
+  };
+}
+
 export async function fetchPrMetadataAndThreads({ github, context, core, env = process.env }) {
   const pullNumber = Number(env.PR_NUMBER);
   const pr = (await github.rest.pulls.get({ ...context.repo, pull_number: pullNumber })).data;
@@ -302,17 +321,7 @@ export async function fetchPrMetadataAndThreads({ github, context, core, env = p
   ]);
   fs.writeFileSync(
     env.META_FILE,
-    JSON.stringify({
-      pullNumber,
-      baseSha: pr.base?.sha || "",
-      baseRef: pr.base?.ref || "",
-      title: pr.title || "",
-      body: pr.body || "",
-      commitsCount: pr.commits || 1,
-      commitsTruncated: (pr.commits || 0) > 250,
-      linkedIssues: closing.linkedIssues,
-      authorKind: isDependabot ? "dependabot" : "not-dependabot",
-    }),
+    JSON.stringify(buildPrMetaRecord(pullNumber, pr, closing, isDependabot, sameRepo)),
     "utf8",
   );
   if (isDependabot && commits) {

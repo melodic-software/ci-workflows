@@ -5,7 +5,8 @@ export {
   DEFAULT_TRUST_ROOT_PATHS,
   evaluateBlastRadius,
 } from "./blast-radius.ts";
-export { evaluateChangeDirection } from "./change-direction.ts";
+export { evaluateChangeDirection, isPolicyControlOrIacPath } from "./change-direction.ts";
+export { parseUnifiedDiffHunks } from "./diff-hunks.ts";
 export {
   type BuildRiskDigestInput,
   buildRiskDigestPayload,

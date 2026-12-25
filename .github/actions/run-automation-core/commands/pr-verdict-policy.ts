@@ -1,0 +1,214 @@
+import { existsSync, readFileSync } from "node:fs";
+
+import {
+  type BlastRadiusFileInput,
+  buildRiskDigestPayload,
+  type DiffHunkSample,
+  evaluateMergeRiskPolicy,
+  formatRiskDigestMarkdown,
+  type MergeRiskPolicyConfig,
+  type MergeRiskPolicyDecisionSummary,
+  type MergeRiskPolicyRuntimeContext,
+  type OwnerReleaseVerificationInput,
+  type SemanticClassifierOutcome,
+} from "#automation-core";
+
+import { asRecord } from "./auto-merge-snapshot.ts";
+
+interface LoadedPolicyInput {
+  readonly actor: Record<string, unknown>;
+  readonly files: readonly BlastRadiusFileInput[];
+  readonly hunks?: readonly DiffHunkSample[] | undefined;
+  readonly filesTruncated: boolean;
+  readonly commitsTruncated: boolean;
+  readonly config?: MergeRiskPolicyConfig | undefined;
+}
+
+type PolicyLoadResult =
+  | { readonly status: "absent" }
+  | { readonly status: "malformed"; readonly reason: string }
+  | { readonly status: "loaded"; readonly input: LoadedPolicyInput };
+
+function normalizePolicyFiles(raw: unknown): readonly BlastRadiusFileInput[] | null {
+  if (!Array.isArray(raw)) return null;
+  const files: BlastRadiusFileInput[] = [];
+  for (const item of raw) {
+    const rec = asRecord(item);
+    if (!rec || typeof rec.filename !== "string" || rec.filename.trim() === "") continue;
+    files.push({
+      filename: rec.filename.trim(),
+      ...(typeof rec.oldFilename === "string" ? { oldFilename: rec.oldFilename } : {}),
+      ...(typeof rec.previousFilename === "string"
+        ? { previousFilename: rec.previousFilename }
+        : {}),
+      ...(typeof rec.status === "string" ? { status: rec.status } : {}),
+    });
+  }
+  return files;
+}
+
+function normalizePolicyHunks(raw: unknown): readonly DiffHunkSample[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const hunks: DiffHunkSample[] = [];
+  for (const item of raw) {
+    const rec = asRecord(item);
+    if (!rec || typeof rec.filename !== "string" || rec.filename.trim() === "") continue;
+    hunks.push({
+      filename: rec.filename.trim(),
+      addedLines: Array.isArray(rec.addedLines)
+        ? rec.addedLines.filter((line): line is string => typeof line === "string")
+        : [],
+      removedLines: Array.isArray(rec.removedLines)
+        ? rec.removedLines.filter((line): line is string => typeof line === "string")
+        : [],
+    });
+  }
+  return hunks;
+}
+
+function parseRawPolicyObject(raw: unknown): PolicyLoadResult {
+  const rec = asRecord(raw);
+  if (!rec) {
+    return { status: "malformed", reason: "policy input is not a JSON object" };
+  }
+  const files = normalizePolicyFiles(rec.files);
+  if (!files) {
+    return { status: "malformed", reason: "policy input is missing a valid files array" };
+  }
+  const actor = asRecord(rec.actor) ?? {};
+  const hunks = normalizePolicyHunks(rec.hunks);
+  const config = asRecord(rec.config) as MergeRiskPolicyConfig | null;
+  return {
+    status: "loaded",
+    input: {
+      actor,
+      files,
+      ...(hunks === undefined ? {} : { hunks }),
+      filesTruncated: Boolean(rec.filesTruncated),
+      commitsTruncated: Boolean(rec.commitsTruncated),
+      ...(config === null ? {} : { config }),
+    },
+  };
+}
+
+export function loadPolicyInputFromPayload(payload: Record<string, unknown>): PolicyLoadResult {
+  if (payload.policyInput !== undefined) {
+    return parseRawPolicyObject(payload.policyInput);
+  }
+  if (typeof payload.policyInputFile !== "string" || payload.policyInputFile.trim() === "") {
+    return { status: "absent" };
+  }
+  if (!existsSync(payload.policyInputFile)) {
+    return { status: "absent" };
+  }
+  try {
+    const parsed = JSON.parse(readFileSync(payload.policyInputFile, "utf8")) as unknown;
+    return parseRawPolicyObject(parsed);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    return { status: "malformed", reason: `failed to parse policy-input.json (${detail})` };
+  }
+}
+
+export function buildOwnerReleaseInput(
+  rawOwnerRelease: Record<string, unknown> | null,
+  headSha: string,
+  trustedOwnerIds: readonly number[],
+): OwnerReleaseVerificationInput | undefined {
+  if (rawOwnerRelease === null) return undefined;
+  return {
+    expectedHeadSha: headSha,
+    reviews: Array.isArray(rawOwnerRelease.reviews) ? rawOwnerRelease.reviews : [],
+    comments: Array.isArray(rawOwnerRelease.comments) ? rawOwnerRelease.comments : [],
+    trustedOwnerIds,
+    ...(typeof rawOwnerRelease.holdCreatedAt === "string"
+      ? { holdCreatedAt: rawOwnerRelease.holdCreatedAt }
+      : {}),
+    ...(rawOwnerRelease.policy && typeof rawOwnerRelease.policy === "object"
+      ? { policy: rawOwnerRelease.policy as OwnerReleaseVerificationInput["policy"] }
+      : {}),
+  };
+}
+
+function buildActorTrustInput(
+  actorRec: Record<string, unknown>,
+  payload: Record<string, unknown>,
+  trustedOwnerIds: readonly number[],
+) {
+  const isSameRepo =
+    typeof actorRec.isSameRepo === "boolean" ? actorRec.isSameRepo : Boolean(payload.isSameRepo);
+  return {
+    isSameRepo,
+    ...(typeof actorRec.authorLogin === "string" ? { authorLogin: actorRec.authorLogin } : {}),
+    ...(typeof actorRec.authorId === "number" ? { authorId: actorRec.authorId } : {}),
+    ...(typeof actorRec.authorIsBot === "boolean" ? { authorIsBot: actorRec.authorIsBot } : {}),
+    ...(typeof actorRec.authorAssociation === "string"
+      ? { authorAssociation: actorRec.authorAssociation }
+      : {}),
+    dependabotCommitsVerified: Boolean(payload.dependabotCommitsVerified),
+    trustedOwnerIds,
+  };
+}
+
+export function buildPolicyEvaluator(params: {
+  readonly payload: Record<string, unknown>;
+  readonly loaded: PolicyLoadResult;
+  readonly headSha: string;
+  readonly semanticClassifierOutcome?: SemanticClassifierOutcome | undefined;
+  readonly ownerReleaseInput?: OwnerReleaseVerificationInput | undefined;
+  readonly trustedOwnerIds: readonly number[];
+}): ((ctx: MergeRiskPolicyRuntimeContext) => MergeRiskPolicyDecisionSummary) | undefined {
+  if (params.loaded.status === "absent") return undefined;
+  if (params.loaded.status === "malformed") {
+    const reason = params.loaded.reason;
+    return () =>
+      Object.freeze({
+        tier: "hold-critical",
+        holdRequired: true,
+        digestRequired: false,
+        ownerReleaseApplied: false,
+        reasons: Object.freeze([`${reason}; fail-closed requires human review`]),
+        advisoryNotes: Object.freeze([]),
+      });
+  }
+
+  const { input } = params.loaded;
+  const actor = buildActorTrustInput(input.actor, params.payload, params.trustedOwnerIds);
+
+  return (runtimeCtx) => {
+    const decision = evaluateMergeRiskPolicy({
+      headSha: params.headSha,
+      actor,
+      files: input.files,
+      ...(input.hunks === undefined ? {} : { hunks: input.hunks }),
+      semanticClassifierOutcome: params.semanticClassifierOutcome,
+      securityVerdict: runtimeCtx.securityVerdict,
+      securityFindingsCount: runtimeCtx.securityFindingsCount,
+      filesTruncated: input.filesTruncated,
+      commitsTruncated: input.commitsTruncated,
+      ...(params.ownerReleaseInput === undefined ? {} : { ownerRelease: params.ownerReleaseInput }),
+      ...(input.config === undefined ? {} : { config: input.config }),
+    });
+
+    const digestMarkdown = decision.digestRequired
+      ? formatRiskDigestMarkdown(
+          buildRiskDigestPayload({
+            repository: String(params.payload.repository ?? ""),
+            prNumber: Number(params.payload.prNumber ?? 0),
+            headSha: params.headSha,
+            decision,
+          }),
+        )
+      : undefined;
+
+    return Object.freeze({
+      tier: decision.tier,
+      holdRequired: decision.holdRequired,
+      digestRequired: decision.digestRequired,
+      ownerReleaseApplied: decision.ownerReleaseApplied,
+      reasons: decision.reasons,
+      advisoryNotes: decision.advisoryNotes,
+      ...(digestMarkdown === undefined ? {} : { digestMarkdown }),
+    });
+  };
+}

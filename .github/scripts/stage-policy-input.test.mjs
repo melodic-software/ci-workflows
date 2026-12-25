@@ -1,0 +1,476 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { stagePolicyInputFile } from "./stage-policy-input.mjs";
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const RUN_CORE_CLI = path.join(REPO_ROOT, ".github/actions/run-automation-core/cli.ts");
+const HEAD_SHA = "deadbeef1234567890abcdef1234567890abcdef";
+
+function createStandardsDir(tmpDir, trustedHumanId) {
+  const standardsDir = path.join(tmpDir, "standards");
+  const targetDir = path.join(standardsDir, "components/trusted-actors");
+  fs.mkdirSync(targetDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(targetDir, "trusted-actors.json"),
+    JSON.stringify({
+      version: 1,
+      actors: [{ id: trustedHumanId, kind: "human", login: "org-owner" }],
+    }),
+    "utf8",
+  );
+  return standardsDir;
+}
+
+function runReducePrVerdicts(tmpDir, standardsDir, payload) {
+  const payloadFile = path.join(tmpDir, "reduce-payload.json");
+  const outFile = path.join(tmpDir, "github-output.txt");
+  fs.writeFileSync(payloadFile, JSON.stringify(payload), "utf8");
+  fs.writeFileSync(outFile, "", "utf8");
+  execFileSync(process.execPath, [RUN_CORE_CLI], {
+    cwd: REPO_ROOT,
+    env: {
+      ...process.env,
+      AUTOMATION_COMMAND: "reduce-pr-verdicts",
+      AUTOMATION_PAYLOAD_FILE: payloadFile,
+      AUTOMATION_WRITE_SUMMARY: "false",
+      GITHUB_OUTPUT: outFile,
+      STANDARDS_DIR: standardsDir,
+    },
+    encoding: "utf8",
+  });
+  const raw = fs.readFileSync(outFile, "utf8");
+  const match = /result-json<<([^\n]+)\n([\s\S]*?)\n\1/u.exec(raw);
+  if (match) return JSON.parse(match[2]);
+  const lineMatch = /^result-json=(.+)$/mu.exec(raw);
+  assert.ok(lineMatch, `missing result-json output in:\n${raw}`);
+  return JSON.parse(lineMatch[1]);
+}
+
+function writeCleanPartitionReview(outputsDir, files) {
+  fs.mkdirSync(outputsDir, { recursive: true });
+  const verdict = {
+    head_sha: HEAD_SHA,
+    coverage_mode: "full",
+    files_reviewed: files,
+    verdict: "pass",
+    findings: [],
+  };
+  fs.writeFileSync(
+    path.join(outputsDir, "automation-structured-output-code-review-p01-primary-1.json"),
+    JSON.stringify(verdict),
+    "utf8",
+  );
+  fs.writeFileSync(
+    path.join(outputsDir, "automation-structured-output-security-review-p01-primary-1.json"),
+    JSON.stringify(verdict),
+    "utf8",
+  );
+}
+
+test("stagePolicyInputFile + reduce-pr-verdicts allows trusted-owner automation.json test command edit and holds critical tailscale policy", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "policy-e2e-"));
+  try {
+    const standardsDir = createStandardsDir(tmpDir, 101);
+    const contextDir = path.join(tmpDir, "pr-context");
+    const outputsDir = path.join(tmpDir, "outputs");
+    const metaFile = path.join(tmpDir, "pr-meta.json");
+    const riskFile = path.join(tmpDir, "merge-risk-input.json");
+    const patchFile = path.join(tmpDir, "pr-full.patch");
+
+    fs.writeFileSync(
+      metaFile,
+      JSON.stringify({
+        pullNumber: 860,
+        authorLogin: "org-owner",
+        authorId: 101,
+        authorIsBot: false,
+        authorAssociation: "OWNER",
+        isSameRepo: true,
+        commitsTruncated: false,
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      riskFile,
+      JSON.stringify({
+        files: [{ filename: "automation.json", status: "M", additions: 1, deletions: 1 }],
+        filesTruncated: false,
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      patchFile,
+      [
+        "diff --git a/automation.json b/automation.json",
+        "--- a/automation.json",
+        "+++ b/automation.json",
+        "@@ -1 +1 @@",
+        '-  "affectedTestCommand": "dotnet test"',
+        '+  "affectedTestCommand": "dotnet run --project tests"',
+      ].join("\n"),
+      "utf8",
+    );
+
+    stagePolicyInputFile({
+      CONTEXT_DIR: contextDir,
+      META_FILE: metaFile,
+      RISK_FILE: riskFile,
+      PATCH_FILE: patchFile,
+    });
+
+    writeCleanPartitionReview(outputsDir, ["automation.json"]);
+    const basePayload = {
+      repository: "melodic-software/ci-workflows",
+      prNumber: 860,
+      headSha: HEAD_SHA,
+      ctxResult: "success",
+      stage: "all",
+      runCodeReview: true,
+      runSecurityReview: true,
+      runSpecVerify: false,
+      specEnabled: false,
+      specSkip: true,
+      isSameRepo: true,
+      mergeRiskEscalated: true,
+      mergeRiskEscalationReasons: ["matched HOLD_PATH_FLOOR (automation.json)"],
+      partitionSummary: {
+        coverage_mode: "full",
+        partitions: [
+          { id: "01", partitionId: "partition-01", requiredFilesReviewed: ["automation.json"] },
+        ],
+      },
+      structuredOutputsDir: outputsDir,
+      otelOutputsDir: path.join(tmpDir, "otel"),
+      policyInputFile: path.join(contextDir, "policy-input.json"),
+    };
+
+    const allowed = runReducePrVerdicts(tmpDir, standardsDir, basePayload);
+    assert.equal(allowed.pipelineOutcome, "pass");
+    assert.equal(allowed.mergeRiskHold, false);
+    assert.equal(allowed.policyTier, "allow-with-digest");
+
+    fs.writeFileSync(
+      riskFile,
+      JSON.stringify({
+        files: [{ filename: "tailscale/policy.hujson", status: "M", additions: 1, deletions: 1 }],
+        filesTruncated: false,
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      patchFile,
+      [
+        "diff --git a/tailscale/policy.hujson b/tailscale/policy.hujson",
+        "--- a/tailscale/policy.hujson",
+        "+++ b/tailscale/policy.hujson",
+        "@@ -1 +1 @@",
+        '-  "dst": ["tag:ci:22"]',
+        '+  "dst": ["tag:ci:443"]',
+      ].join("\n"),
+      "utf8",
+    );
+    stagePolicyInputFile({
+      CONTEXT_DIR: contextDir,
+      META_FILE: metaFile,
+      RISK_FILE: riskFile,
+      PATCH_FILE: patchFile,
+    });
+    writeCleanPartitionReview(outputsDir, ["tailscale/policy.hujson"]);
+    const tailscalePayload = {
+      ...basePayload,
+      prNumber: 1482,
+      mergeRiskEscalated: false,
+      mergeRiskEscalationReasons: [],
+      partitionSummary: {
+        coverage_mode: "full",
+        partitions: [
+          {
+            id: "01",
+            partitionId: "partition-01",
+            requiredFilesReviewed: ["tailscale/policy.hujson"],
+          },
+        ],
+      },
+    };
+    const held = runReducePrVerdicts(tmpDir, standardsDir, tailscalePayload);
+    assert.equal(held.pipelineOutcome, "hold");
+    assert.equal(held.mergeRiskHold, true);
+    assert.equal(held.policyTier, "hold-critical");
+
+    const released = runReducePrVerdicts(tmpDir, standardsDir, {
+      ...tailscalePayload,
+      ownerRelease: {
+        holdCreatedAt: "2026-12-25T18:00:00Z",
+        comments: [
+          {
+            authorId: 101,
+            authorLogin: "org-owner",
+            body: `/release-hold ${HEAD_SHA}`,
+            createdAt: "2026-12-25T18:30:00Z",
+            updatedAt: "2026-12-25T18:30:00Z",
+          },
+        ],
+      },
+    });
+    assert.equal(released.pipelineOutcome, "pass");
+    assert.equal(released.mergeRiskHold, false);
+    assert.equal(released.policyTier, "allow-with-digest");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("stagePolicyInputFile + reduce-pr-verdicts fails closed when a workflow hunk is missing or policy-input.json is malformed", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "policy-failclosed-"));
+  try {
+    const standardsDir = createStandardsDir(tmpDir, 101);
+    const contextDir = path.join(tmpDir, "pr-context");
+    const outputsDir = path.join(tmpDir, "outputs");
+    const metaFile = path.join(tmpDir, "pr-meta.json");
+    const riskFile = path.join(tmpDir, "merge-risk-input.json");
+    const patchFile = path.join(tmpDir, "pr-full.patch");
+
+    fs.writeFileSync(
+      metaFile,
+      JSON.stringify({
+        pullNumber: 900,
+        authorLogin: "org-owner",
+        authorId: 101,
+        isSameRepo: true,
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      riskFile,
+      JSON.stringify({
+        files: [
+          { filename: ".github/workflows/ci.yml", status: "M", additions: 2, deletions: 0 },
+          { filename: "README.md", status: "M", additions: 1, deletions: 0 },
+        ],
+        filesTruncated: false,
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      patchFile,
+      [
+        "diff --git a/README.md b/README.md",
+        "--- a/README.md",
+        "+++ b/README.md",
+        "@@ -1 +1 @@",
+        "+hello",
+      ].join("\n"),
+      "utf8",
+    );
+
+    stagePolicyInputFile({
+      CONTEXT_DIR: contextDir,
+      META_FILE: metaFile,
+      RISK_FILE: riskFile,
+      PATCH_FILE: patchFile,
+    });
+    const staged = JSON.parse(fs.readFileSync(path.join(contextDir, "policy-input.json"), "utf8"));
+    assert.equal(staged.hunks, undefined);
+
+    writeCleanPartitionReview(outputsDir, [".github/workflows/ci.yml", "README.md"]);
+    const missingHunkResult = runReducePrVerdicts(tmpDir, standardsDir, {
+      repository: "melodic-software/ci-workflows",
+      prNumber: 900,
+      headSha: HEAD_SHA,
+      ctxResult: "success",
+      stage: "all",
+      runCodeReview: true,
+      runSecurityReview: true,
+      runSpecVerify: false,
+      specEnabled: false,
+      specSkip: true,
+      isSameRepo: true,
+      partitionSummary: {
+        coverage_mode: "full",
+        partitions: [
+          {
+            id: "01",
+            partitionId: "partition-01",
+            requiredFilesReviewed: [".github/workflows/ci.yml", "README.md"],
+          },
+        ],
+      },
+      structuredOutputsDir: outputsDir,
+      otelOutputsDir: path.join(tmpDir, "otel"),
+      policyInputFile: path.join(contextDir, "policy-input.json"),
+    });
+    assert.equal(missingHunkResult.pipelineOutcome, "hold");
+    assert.equal(missingHunkResult.mergeRiskHold, true);
+
+    fs.writeFileSync(path.join(contextDir, "policy-input.json"), "{broken json", "utf8");
+    const malformedResult = runReducePrVerdicts(tmpDir, standardsDir, {
+      repository: "melodic-software/ci-workflows",
+      prNumber: 900,
+      headSha: HEAD_SHA,
+      ctxResult: "success",
+      stage: "all",
+      runCodeReview: true,
+      runSecurityReview: true,
+      runSpecVerify: false,
+      specEnabled: false,
+      specSkip: true,
+      isSameRepo: true,
+      partitionSummary: {
+        coverage_mode: "full",
+        partitions: [
+          {
+            id: "01",
+            partitionId: "partition-01",
+            requiredFilesReviewed: [".github/workflows/ci.yml", "README.md"],
+          },
+        ],
+      },
+      structuredOutputsDir: outputsDir,
+      otelOutputsDir: path.join(tmpDir, "otel"),
+      policyInputFile: path.join(contextDir, "policy-input.json"),
+    });
+    assert.equal(malformedResult.pipelineOutcome, "hold");
+    assert.equal(malformedResult.mergeRiskHold, true);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("stagePolicyInputFile preserves hunks when non-policy lockfile is omitted from patch, and fails closed when RISK_FILE is missing", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "policy-lockfile-"));
+  try {
+    const standardsDir = createStandardsDir(tmpDir, 101);
+    const contextDir = path.join(tmpDir, "pr-context");
+    const outputsDir = path.join(tmpDir, "outputs");
+    const metaFile = path.join(tmpDir, "pr-meta.json");
+    const riskFile = path.join(tmpDir, "merge-risk-input.json");
+    const patchFile = path.join(tmpDir, "pr-full.patch");
+
+    fs.writeFileSync(
+      metaFile,
+      JSON.stringify({
+        pullNumber: 901,
+        authorLogin: "org-owner",
+        authorId: 101,
+        authorAssociation: "OWNER",
+        isSameRepo: true,
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      riskFile,
+      JSON.stringify({
+        files: [
+          { filename: ".github/workflows/ci.yml", status: "M", additions: 1, deletions: 1 },
+          { filename: "package-lock.json", status: "M", additions: 500, deletions: 400 },
+        ],
+        filesTruncated: false,
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      patchFile,
+      [
+        "diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml",
+        "--- a/.github/workflows/ci.yml",
+        "+++ b/.github/workflows/ci.yml",
+        "@@ -1 +1 @@",
+        "-        run: npm test",
+        "+        run: npm test -- --parallel",
+      ].join("\n"),
+      "utf8",
+    );
+
+    stagePolicyInputFile({
+      CONTEXT_DIR: contextDir,
+      META_FILE: metaFile,
+      RISK_FILE: riskFile,
+      PATCH_FILE: patchFile,
+    });
+    const stagedWithLockfile = JSON.parse(
+      fs.readFileSync(path.join(contextDir, "policy-input.json"), "utf8"),
+    );
+    assert.equal(Array.isArray(stagedWithLockfile.hunks), true);
+    assert.equal(stagedWithLockfile.hunks.length, 1);
+
+    writeCleanPartitionReview(outputsDir, [".github/workflows/ci.yml", "package-lock.json"]);
+    const lockfileResult = runReducePrVerdicts(tmpDir, standardsDir, {
+      repository: "melodic-software/ci-workflows",
+      prNumber: 901,
+      headSha: HEAD_SHA,
+      ctxResult: "success",
+      stage: "all",
+      runCodeReview: true,
+      runSecurityReview: true,
+      runSpecVerify: false,
+      specEnabled: false,
+      specSkip: true,
+      isSameRepo: true,
+      partitionSummary: {
+        coverage_mode: "full",
+        partitions: [
+          {
+            id: "01",
+            partitionId: "partition-01",
+            requiredFilesReviewed: [".github/workflows/ci.yml", "package-lock.json"],
+          },
+        ],
+      },
+      structuredOutputsDir: outputsDir,
+      otelOutputsDir: path.join(tmpDir, "otel"),
+      policyInputFile: path.join(contextDir, "policy-input.json"),
+    });
+    assert.equal(lockfileResult.pipelineOutcome, "pass");
+    assert.equal(lockfileResult.mergeRiskHold, false);
+    assert.equal(lockfileResult.policyTier, "allow-with-digest");
+
+    stagePolicyInputFile({
+      CONTEXT_DIR: contextDir,
+      META_FILE: metaFile,
+      RISK_FILE: path.join(tmpDir, "missing-risk.json"),
+      PATCH_FILE: patchFile,
+    });
+    const missingRiskStaged = JSON.parse(
+      fs.readFileSync(path.join(contextDir, "policy-input.json"), "utf8"),
+    );
+    assert.equal(missingRiskStaged.filesTruncated, true);
+
+    const missingRiskResult = runReducePrVerdicts(tmpDir, standardsDir, {
+      repository: "melodic-software/ci-workflows",
+      prNumber: 901,
+      headSha: HEAD_SHA,
+      ctxResult: "success",
+      stage: "all",
+      runCodeReview: true,
+      runSecurityReview: true,
+      runSpecVerify: false,
+      specEnabled: false,
+      specSkip: true,
+      isSameRepo: true,
+      partitionSummary: {
+        coverage_mode: "full",
+        partitions: [
+          {
+            id: "01",
+            partitionId: "partition-01",
+            requiredFilesReviewed: [".github/workflows/ci.yml", "package-lock.json"],
+          },
+        ],
+      },
+      structuredOutputsDir: outputsDir,
+      otelOutputsDir: path.join(tmpDir, "otel"),
+      policyInputFile: path.join(contextDir, "policy-input.json"),
+    });
+    assert.equal(missingRiskResult.pipelineOutcome, "hold");
+    assert.equal(missingRiskResult.mergeRiskHold, true);
+    assert.equal(missingRiskResult.policyTier, "hold-critical");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

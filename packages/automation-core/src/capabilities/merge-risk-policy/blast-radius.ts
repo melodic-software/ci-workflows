@@ -8,6 +8,9 @@ import type {
 export const DEFAULT_CRITICAL_LIVE_PROD_PATHS: readonly string[] = Object.freeze([
   "tailscale/policy.hujson",
   "**/tailscale/policy.hujson",
+  "**/OrgRulesets.cs",
+  "**/org-rulesets.json",
+  "**/lanes-token-broker/**",
   "**/*.tf",
   "**/*.tfvars",
   "**/*.bicep",
@@ -20,9 +23,6 @@ export const DEFAULT_CRITICAL_LIVE_PROD_PATHS: readonly string[] = Object.freeze
 export const DEFAULT_TRUST_ROOT_PATHS: readonly string[] = Object.freeze([
   "**/CODEOWNERS",
   "**/.gitmodules",
-  "**/OrgRulesets.cs",
-  "**/org-rulesets.json",
-  "**/lanes-token-broker/**",
   "**/switches.json",
   "docs/review/**",
   "standards/review/**",

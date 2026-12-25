@@ -1,10 +1,11 @@
 import type {
   MergeRiskAssessment,
   OwnerReleaseVerification,
+  RiskPolicyTier,
   SemanticClassifierOutcome,
 } from "#shared/kernel/index.ts";
 
-export type { OwnerReleaseVerification };
+export type { OwnerReleaseVerification, RiskPolicyTier };
 
 export type ActorTrustLevel =
   "untrusted-external" | "verified-dependabot" | "org-automation-bot" | "trusted-owner";
@@ -89,8 +90,6 @@ export interface BlastRadiusAssessment {
   readonly matchedDigestPaths: readonly string[];
   readonly reason: string;
 }
-
-export type RiskPolicyTier = "allow" | "allow-with-digest" | "hold-critical";
 
 export interface OwnerReleasePolicyConfig {
   readonly allowOwnerReviewApproval?: boolean | undefined;

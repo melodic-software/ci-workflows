@@ -1,4 +1,10 @@
-import type { OwnerReleaseVerification, SemanticClassifierOutcome } from "#shared/kernel/index.ts";
+import type {
+  MergeRiskPolicyDecisionSummary,
+  MergeRiskPolicyRuntimeContext,
+  OwnerReleaseVerification,
+  RiskPolicyTier,
+  SemanticClassifierOutcome,
+} from "#shared/kernel/index.ts";
 import type { StickyJudgeProvenance } from "#shared/presentation/index.ts";
 
 import type { CodexCommentInput } from "./codex-comment-parser.ts";
@@ -148,6 +154,10 @@ export interface ReducePrPipelineVerdictsParams {
   readonly mergeRiskEscalated?: boolean | undefined;
   readonly mergeRiskEscalationReasons?: readonly string[] | undefined;
   readonly ownerRelease?: OwnerReleaseVerification | undefined;
+  readonly policyDecision?: MergeRiskPolicyDecisionSummary | undefined;
+  readonly evaluatePolicy?:
+    | ((ctx: MergeRiskPolicyRuntimeContext) => MergeRiskPolicyDecisionSummary)
+    | undefined;
 }
 
 export interface ReducedFindingSummary {
@@ -181,4 +191,6 @@ export interface ReducedPipelineVerdicts {
   readonly partitionsEvaluated: number;
   readonly semanticClassifierOutcome?: SemanticClassifierOutcome | undefined;
   readonly judgeProvenance?: StickyJudgeProvenance | undefined;
+  readonly policyTier?: RiskPolicyTier | undefined;
+  readonly riskDigestMarkdown?: string | undefined;
 }

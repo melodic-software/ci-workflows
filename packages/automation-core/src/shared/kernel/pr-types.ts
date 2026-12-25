@@ -129,3 +129,22 @@ export interface OwnerReleaseVerification {
   readonly matchedSha?: string | undefined;
   readonly reason: string;
 }
+
+export type RiskPolicyTier = "allow" | "allow-with-digest" | "hold-critical";
+
+export interface MergeRiskPolicyDecisionSummary {
+  readonly tier: RiskPolicyTier;
+  readonly holdRequired: boolean;
+  readonly digestRequired: boolean;
+  readonly ownerReleaseApplied: boolean;
+  readonly reasons: readonly string[];
+  readonly advisoryNotes: readonly string[];
+  readonly digestMarkdown?: string | undefined;
+}
+
+export interface MergeRiskPolicyRuntimeContext {
+  readonly securityVerdict: string;
+  readonly securityFindingsCount: number | null;
+  readonly codeVerdict: string;
+  readonly codeFindingsCount: number | null;
+}

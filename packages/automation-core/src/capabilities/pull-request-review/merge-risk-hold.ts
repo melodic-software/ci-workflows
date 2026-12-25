@@ -1,4 +1,8 @@
-import type { OwnerReleaseVerification, SemanticClassifierOutcome } from "#shared/kernel/index.ts";
+import type {
+  MergeRiskPolicyDecisionSummary,
+  OwnerReleaseVerification,
+  SemanticClassifierOutcome,
+} from "#shared/kernel/index.ts";
 
 import { isHardBillingInfraPath, isRoutineDocOrTestPath } from "./merge-risk-patterns.ts";
 
@@ -29,6 +33,7 @@ export interface MergeRiskHoldParams {
   readonly semanticClearConfidenceThreshold?: number | undefined;
   readonly changedPaths?: readonly string[] | undefined;
   readonly ownerRelease?: OwnerReleaseVerification | undefined;
+  readonly policyDecision?: MergeRiskPolicyDecisionSummary | undefined;
 }
 
 function isCleanVerifiedDependabotPass(params: MergeRiskHoldParams): boolean {
@@ -135,7 +140,40 @@ function tryOwnerReleaseClear(params: MergeRiskHoldParams): boolean {
   return true;
 }
 
+function evaluatePolicyDecisionHold(
+  policyDecision: MergeRiskPolicyDecisionSummary,
+  holdReasons: string[],
+  advisoryReasons?: string[],
+): boolean {
+  if (!policyDecision.holdRequired) {
+    if (policyDecision.advisoryNotes.length > 0) {
+      advisoryReasons?.push(...policyDecision.advisoryNotes);
+    }
+    if (policyDecision.digestRequired) {
+      const detail =
+        policyDecision.reasons.length > 0
+          ? policyDecision.reasons.join("; ")
+          : "routed to async risk digest";
+      advisoryReasons?.push(`risk-digest (${policyDecision.tier}): ${detail}`);
+    }
+    return false;
+  }
+  const detail =
+    policyDecision.reasons.length > 0
+      ? policyDecision.reasons.join("; ")
+      : "critical risk policy requires human review";
+  holdReasons.push(`merge-risk policy (${policyDecision.tier}): ${detail}`);
+  return true;
+}
+
 export function evaluateMergeRiskHold(params: MergeRiskHoldParams): boolean {
+  if (params.policyDecision !== undefined) {
+    return evaluatePolicyDecisionHold(
+      params.policyDecision,
+      params.holdReasons,
+      params.advisoryReasons,
+    );
+  }
   if (!params.mergeRiskEscalated || isCleanVerifiedDependabotPass(params)) return false;
   if (tryOwnerReleaseClear(params)) return false;
   if (trySemanticClassifierClear(params)) return false;

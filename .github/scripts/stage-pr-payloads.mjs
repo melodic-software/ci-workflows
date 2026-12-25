@@ -38,6 +38,7 @@ import {
   resolveDefaultBranchTip,
   SHA_PATTERN,
 } from "./stage-default-branch.mjs";
+import { stagePolicyInputFile } from "./stage-policy-input.mjs";
 import { handleReviewPrompts } from "./stage-review-prompts.mjs";
 import {
   collectPolicyTargetDirs,
@@ -447,6 +448,7 @@ function handleOwnerThreatModel(env) {
     fs.writeFileSync(path.join(dir, "policy-context.md"), mergedPolicy.markdown, "utf8");
   }
   stageClassifierContextFile(env, plan, breakGlass);
+  stagePolicyInputFile(env);
   return `policy-self-edit=${String(mergedPolicy.policySelfEdit)}\n`;
 }
 
@@ -593,6 +595,7 @@ function buildOptionalIncrementalFields(env) {
   const ownerRelease = readJsonIfPresent(env.OWNER_RELEASE_FILE, null);
   return {
     ...(env.INCREMENTAL_PLAN_FILE ? { incrementalPlanFile: env.INCREMENTAL_PLAN_FILE } : {}),
+    ...(env.POLICY_INPUT_FILE ? { policyInputFile: env.POLICY_INPUT_FILE } : {}),
     ...(env.REVIEW_STATE_OUT_FILE ? { reviewStateOutFile: env.REVIEW_STATE_OUT_FILE } : {}),
     ...(env.SEMANTIC_CLASSIFIER_JSON
       ? { semanticClassifier: JSON.parse(env.SEMANTIC_CLASSIFIER_JSON) }

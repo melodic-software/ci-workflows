@@ -43,6 +43,11 @@ import {
   toCoverageMode,
   toFailureClassMap,
 } from "./pr-verdict-normalize.ts";
+import {
+  buildOwnerReleaseInput,
+  buildPolicyEvaluator,
+  loadPolicyInputFromPayload,
+} from "./pr-verdict-policy.ts";
 import { buildUnseenFileLines } from "./pr-verdict-report.ts";
 
 const MAX_HIGH_RISK_FILES = 25;
@@ -170,6 +175,31 @@ function handleRenderVerdictComment(ctx: CommandExecutionContext): CommandResult
   };
 }
 
+function resolvePolicyAndOwnerRelease(
+  payload: Record<string, unknown>,
+  headSha: string,
+  semanticClassifierOutcome: ReturnType<typeof resolveSemanticClassifierOutcomeFromPayload>,
+) {
+  const rawOwnerRelease = asRecord(payload.ownerRelease);
+  const loadedPolicy = loadPolicyInputFromPayload(payload);
+  const needsTrustedHumans = rawOwnerRelease !== null || loadedPolicy.status === "loaded";
+  const trustedOwnerIds = needsTrustedHumans
+    ? [...readTrustedList(process.env, () => {}).humans]
+    : [];
+  const ownerReleaseInput = buildOwnerReleaseInput(rawOwnerRelease, headSha, trustedOwnerIds);
+  const ownerRelease =
+    ownerReleaseInput === undefined ? undefined : verifyOwnerReleaseReceipt(ownerReleaseInput);
+  const evaluatePolicy = buildPolicyEvaluator({
+    payload,
+    loaded: loadedPolicy,
+    headSha,
+    semanticClassifierOutcome,
+    ownerReleaseInput,
+    trustedOwnerIds,
+  });
+  return { ownerRelease, evaluatePolicy };
+}
+
 function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const partitionSummary = readPartitionSummary(payload);
@@ -275,28 +305,11 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
       ...toStrings(payload.changedPaths),
     ]),
   ];
-  const rawOwnerRelease = asRecord(payload.ownerRelease);
-  const trustedHumans =
-    rawOwnerRelease === null ? new Set<number>() : readTrustedList(process.env, () => {}).humans;
-  const ownerRelease =
-    rawOwnerRelease === null
-      ? undefined
-      : verifyOwnerReleaseReceipt({
-          expectedHeadSha: headSha,
-          reviews: Array.isArray(rawOwnerRelease.reviews) ? rawOwnerRelease.reviews : [],
-          comments: Array.isArray(rawOwnerRelease.comments) ? rawOwnerRelease.comments : [],
-          trustedOwnerIds: [...trustedHumans],
-          ...(typeof rawOwnerRelease.holdCreatedAt === "string"
-            ? { holdCreatedAt: rawOwnerRelease.holdCreatedAt }
-            : {}),
-          ...(rawOwnerRelease.policy && typeof rawOwnerRelease.policy === "object"
-            ? {
-                policy: rawOwnerRelease.policy as Parameters<
-                  typeof verifyOwnerReleaseReceipt
-                >[0]["policy"],
-              }
-            : {}),
-        });
+  const { ownerRelease, evaluatePolicy } = resolvePolicyAndOwnerRelease(
+    payload,
+    headSha,
+    semanticClassifierOutcome,
+  );
   const reduced = reducePrPipelineVerdicts({
     headSha,
     ctxResult: String(payload.ctxResult ?? ""),
@@ -332,6 +345,7 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     ...(semanticClearConfidenceThreshold === undefined ? {} : { semanticClearConfidenceThreshold }),
     ...(changedPaths.length > 0 ? { changedPaths } : {}),
     ...(ownerRelease === undefined ? {} : { ownerRelease }),
+    ...(evaluatePolicy === undefined ? {} : { evaluatePolicy }),
   });
   writeReviewStateIfRequested({
     payload,

@@ -64,6 +64,7 @@ runs:
         META_FILE: ${{ runner.temp }}/pr-meta.json
         RAW_FILE: ${{ runner.temp }}/pr-raw.tsv
         RISK_FILE: ${{ runner.temp }}/merge-risk-input.json
+        PATCH_FILE: ${{ runner.temp }}/pr-full.patch
         EVENT_BASE_REF: ${{ github.event.pull_request.base.ref }}
         EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         HEAD_SHA: ${{ inputs.head-sha }}

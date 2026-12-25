@@ -214,6 +214,16 @@ function collectHunkSignals(hunk: DiffHunkSample): readonly ChangeDirectionSigna
   return found;
 }
 
+export function isPolicyControlOrIacPath(filePath: string): boolean {
+  return (
+    POLICY_OR_SCANNER_PATH_RE.test(filePath) ||
+    TOKEN_BROKER_OR_RULESET_PATH_RE.test(filePath) ||
+    CLOUD_IAC_PATH_RE.test(filePath) ||
+    WORKFLOW_PATH_RE.test(filePath) ||
+    AUTOMATION_CONFIG_PATH_RE.test(filePath)
+  );
+}
+
 function isProtectedControlFilePath(filePath: string): boolean {
   return (
     POLICY_OR_SCANNER_PATH_RE.test(filePath) ||
