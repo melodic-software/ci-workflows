@@ -74,6 +74,7 @@ function requiresPolicyHunk(entry) {
 function isUnchangedPureRenameOrCopy(entry, additions, deletions) {
   if (entry.isBinary || entry.isSubmodule) return false;
   if (additions > 0 || deletions > 0) return false;
+  if (isPolicyControlOrIacPath(entry.filename)) return false;
   return /^[RC]100$/iu.test(String(entry.status || "").trim());
 }
 

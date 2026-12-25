@@ -256,6 +256,7 @@ export function buildPolicyEvaluator(params: {
       semanticClassifierOutcome: params.semanticClassifierOutcome,
       securityVerdict: runtimeCtx.securityVerdict,
       securityFindingsCount: runtimeCtx.securityFindingsCount,
+      securityReviewInfraFailed: runtimeCtx.securityReviewInfraFailed,
       codeVerdict: runtimeCtx.codeVerdict,
       codeFindingsCount: runtimeCtx.codeFindingsCount,
       dependabotAutoSkip,

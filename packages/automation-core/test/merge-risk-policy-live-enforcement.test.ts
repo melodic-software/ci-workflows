@@ -33,6 +33,7 @@ function buildLivePolicyCallback(
       headSha: HEAD_SHA,
       securityVerdict: runtimeCtx.securityVerdict,
       securityFindingsCount: runtimeCtx.securityFindingsCount,
+      securityReviewInfraFailed: runtimeCtx.securityReviewInfraFailed,
       codeVerdict: runtimeCtx.codeVerdict,
       codeFindingsCount: runtimeCtx.codeFindingsCount,
       config: { requireVerifiedSecurityPass: true, ...policyInput.config },
@@ -359,4 +360,42 @@ test("live reducePrPipelineVerdicts allows clean verified Dependabot workflow bu
   assert.equal(codeWarningHeld.pipelineOutcome, "hold");
   assert.equal(codeWarningHeld.mergeRiskHold, true);
   assert.equal(codeWarningHeld.policyTier, "hold-critical");
+});
+
+test("live reducePrPipelineVerdicts fails without sticky needs-human when security artifact is missing on reversible-local PR", () => {
+  const missingArtifactResult = reducePrPipelineVerdicts({
+    headSha: HEAD_SHA,
+    ctxResult: "success",
+    stage: "all",
+    runCodeReview: true,
+    runSecurityReview: true,
+    runSpecVerify: false,
+    specEnabled: false,
+    specSkip: true,
+    partitions: [{ id: "p1", partitionId: "p1", requiredFilesReviewed: ["src/app.ts"] }],
+    expectedCoverageMode: "full",
+    codeVerdictsByPartition: {
+      p1: {
+        leg: "primary",
+        data: {
+          head_sha: HEAD_SHA,
+          coverage_mode: "full",
+          files_reviewed: ["src/app.ts"],
+          verdict: "pass",
+          findings: [],
+        },
+      },
+    },
+    securityVerdictsByPartition: { p1: null },
+    evaluatePolicy: buildLivePolicyCallback(
+      {
+        actor: TRUSTED_OWNER,
+        files: [{ filename: "src/app.ts" }],
+        hunks: [{ filename: "src/app.ts", removedLines: [], addedLines: ["export const x = 1;"] }],
+      },
+      778,
+    ),
+  });
+  assert.equal(missingArtifactResult.pipelineOutcome, "fail");
+  assert.equal(missingArtifactResult.mergeRiskHold, false);
 });

@@ -270,6 +270,7 @@ function resolveTempFile(env, key, fileName) {
 function buildCommitProvenanceList(commits) {
   if (!Array.isArray(commits)) return undefined;
   return commits.map((c) => ({
+    sha: c.sha || "",
     authorId: typeof c.author?.id === "number" ? c.author.id : null,
     authorLogin: c.author?.login || "",
     authorType: c.author?.type || "",
@@ -281,8 +282,28 @@ function buildCommitProvenanceList(commits) {
   }));
 }
 
-function buildPrMetaRecord({ pullNumber, pr, closing, isDependabot, sameRepo, commits }) {
+function isCommitListBoundToHead(pr, commits, expectedHeadSha) {
+  const headSha = String(expectedHeadSha || "").trim();
+  if (headSha === "") return true;
+  if (pr.head?.sha && pr.head.sha !== headSha) return false;
+  if (!Array.isArray(commits) || commits.length === 0) return false;
+  const lastSha = commits[commits.length - 1]?.sha || "";
+  return lastSha === headSha;
+}
+
+function buildPrMetaRecord({
+  pullNumber,
+  pr,
+  closing,
+  isDependabot,
+  sameRepo,
+  commits,
+  expectedHeadSha,
+}) {
   const provenance = buildCommitProvenanceList(commits);
+  const listComplete = Array.isArray(commits)
+    ? commits.length === (pr.commits || 0) && isCommitListBoundToHead(pr, commits, expectedHeadSha)
+    : (pr.commits || 0) <= 250;
   return {
     pullNumber,
     baseSha: pr.base?.sha || "",
@@ -290,9 +311,7 @@ function buildPrMetaRecord({ pullNumber, pr, closing, isDependabot, sameRepo, co
     title: pr.title || "",
     body: pr.body || "",
     commitsCount: pr.commits || 1,
-    commitsTruncated: Array.isArray(commits)
-      ? commits.length !== (pr.commits || 0)
-      : (pr.commits || 0) > 250,
+    commitsTruncated: !listComplete,
     linkedIssues: closing.linkedIssues,
     authorKind: isDependabot ? "dependabot" : "not-dependabot",
     authorLogin: pr.user?.login || "",
@@ -347,7 +366,17 @@ export async function fetchPrMetadataAndThreads({ github, context, core, env = p
   const threadsFile = resolveTempFile(env, "THREADS_FILE", "pr-threads-input.json");
   fs.writeFileSync(
     metaFile,
-    JSON.stringify(buildPrMetaRecord({ pullNumber, pr, closing, isDependabot, sameRepo, commits })),
+    JSON.stringify(
+      buildPrMetaRecord({
+        pullNumber,
+        pr,
+        closing,
+        isDependabot,
+        sameRepo,
+        commits,
+        expectedHeadSha: env.HEAD_SHA,
+      }),
+    ),
     "utf8",
   );
   if (isDependabot && commits) {

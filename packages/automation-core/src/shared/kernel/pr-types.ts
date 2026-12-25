@@ -145,6 +145,7 @@ export interface MergeRiskPolicyDecisionSummary {
 export interface MergeRiskPolicyRuntimeContext {
   readonly securityVerdict: string;
   readonly securityFindingsCount: number | null;
+  readonly securityReviewInfraFailed?: boolean | undefined;
   readonly codeVerdict: string;
   readonly codeFindingsCount: number | null;
 }

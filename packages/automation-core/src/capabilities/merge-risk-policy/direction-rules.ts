@@ -51,9 +51,10 @@ export const DEFAULT_HUNK_DIRECTION_RULES: readonly HunkDirectionRule[] = Object
   Object.freeze({
     id: "workflow-unpinned-action-added",
     direction: "permission-widening",
-    pathPattern: WORKFLOW_PATH_RE,
+    pathPattern: WORKFLOW_OR_ACTION_PATH_RE,
     addedPattern: UNPINNED_THIRD_PARTY_ACTION_RE,
-    reason: "workflow adds a third-party action not pinned to a 40-hex commit SHA",
+    reason:
+      "workflow or composite action adds a third-party action not pinned to a 40-hex commit SHA",
   }),
   Object.freeze({
     id: "automation-allowed-effects-widened",
@@ -65,24 +66,24 @@ export const DEFAULT_HUNK_DIRECTION_RULES: readonly HunkDirectionRule[] = Object
   Object.freeze({
     id: "workflow-continue-on-error-added",
     direction: "control-weakening",
-    pathPattern: WORKFLOW_PATH_RE,
-    addedPattern: /^\s*continue-on-error:\s*true\b/iu,
-    reason: "workflow adds continue-on-error: true",
+    pathPattern: WORKFLOW_OR_ACTION_PATH_RE,
+    addedPattern: /^\s*(?:-\s*)?continue-on-error:\s*true\b/iu,
+    reason: "workflow or composite action adds continue-on-error: true",
   }),
   Object.freeze({
     id: "workflow-security-gate-removed",
     direction: "control-weakening",
-    pathPattern: WORKFLOW_PATH_RE,
+    pathPattern: WORKFLOW_OR_ACTION_PATH_RE,
     removedPattern:
       /\b(?:check-trusted-trigger|check-kill-switch|check-merge-kill-switch|mint-lane-token|request-lane-token|delete-lane-token)\b/iu,
-    reason: "workflow removes a trust, kill-switch, or lane-token gate step",
+    reason: "workflow or composite action removes a trust, kill-switch, or lane-token gate step",
   }),
   Object.freeze({
     id: "workflow-permissions-or-gate-condition-removed",
     direction: "control-weakening",
-    pathPattern: WORKFLOW_PATH_RE,
-    removedPattern: /^\s*(?:permissions\s*:|if\s*:)/iu,
-    reason: "workflow removes a permissions block or gating if condition",
+    pathPattern: WORKFLOW_OR_ACTION_PATH_RE,
+    removedPattern: /^\s*(?:-\s*)?(?:permissions\s*:|if\s*:)/iu,
+    reason: "workflow or composite action removes a permissions block or gating if condition",
   }),
   Object.freeze({
     id: "automation-security-or-review-disabled",

@@ -68,7 +68,15 @@ function collectSecurityHoldReasons(
   radius: BlastRadius,
 ): readonly string[] {
   const reasons: string[] = [];
-  if (input.securityVerdict && SECURITY_BLOCKING_VERDICTS.has(input.securityVerdict)) {
+  const isLocalInfraOnlyFailure =
+    input.securityVerdict === "fail" &&
+    Boolean(input.securityReviewInfraFailed) &&
+    radius === "reversible-local";
+  if (
+    input.securityVerdict &&
+    SECURITY_BLOCKING_VERDICTS.has(input.securityVerdict) &&
+    !isLocalInfraOnlyFailure
+  ) {
     reasons.push(`security-review verdict '${input.securityVerdict}' requires human resolution`);
   }
   const isDependabotAutoSkip =

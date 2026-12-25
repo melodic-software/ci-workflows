@@ -114,32 +114,89 @@ function hasNewUnpinnedAction(hunk: DiffHunkSample): boolean {
   return false;
 }
 
+const PERMISSIONS_LINE_RE = /^\s*(?:-\s*)?permissions\s*:/iu;
+const IF_CONDITION_LINE_RE = /^\s*(?:-\s*)?if\s*:/iu;
+const AUTOMATION_JSON_SAFE_LINE_RE =
+  /^\s*(?:[{}[\],]+|"(?:affectedTestCommand|prePrCommand|coveringTestCommand|setupCommand|languages|runner|agentRunner|controlRunner|tokenBrokerRunner|effort|maxTurns|model|cadenceDays|maxOpenIssues|maxProposalsPerRun|labels|draft)"\s*:.*)$/u;
+
+function hasNetRemovedWorkflowControl(hunk: DiffHunkSample): boolean {
+  const countMatches = (lines: readonly string[], re: RegExp): number =>
+    lines.filter((line) => re.test(normalizeYamlQuotes(line))).length;
+  const removedPerms = countMatches(hunk.removedLines, PERMISSIONS_LINE_RE);
+  const addedPerms = countMatches(hunk.addedLines, PERMISSIONS_LINE_RE);
+  if (removedPerms > addedPerms) return true;
+  const removedIfs = countMatches(hunk.removedLines, IF_CONDITION_LINE_RE);
+  const addedIfs = countMatches(hunk.addedLines, IF_CONDITION_LINE_RE);
+  return removedIfs > addedIfs;
+}
+
+const JSON_KEY_TOKEN_RE = /"(?:[^"\\]|\\.)*"\s*:/gu;
+
+function isSafeAutomationJsonLine(line: string): boolean {
+  if (line.trim() === "") return true;
+  if ((line.match(JSON_KEY_TOKEN_RE)?.length ?? 0) > 1) return false;
+  return AUTOMATION_JSON_SAFE_LINE_RE.test(line);
+}
+
+function hasNonAllowlistedAutomationJsonChange(hunk: DiffHunkSample): boolean {
+  if (!AUTOMATION_CONFIG_PATH_RE.test(hunk.filename)) return false;
+  const changedLines = [...hunk.addedLines, ...hunk.removedLines];
+  return changedLines.some((line) => !isSafeAutomationJsonLine(line));
+}
+
+function evaluateSpecialHunkRule(
+  hunk: DiffHunkSample,
+  rule: HunkDirectionRule,
+  cronReduced: boolean,
+): ChangeDirectionSignal | null | "default" {
+  if (rule.id === "workflow-cron-added" && cronReduced) {
+    return Object.freeze({
+      ruleId: "workflow-cron-frequency-reduced",
+      direction: "control-hardening",
+      filename: hunk.filename,
+      reason: "workflow reduces scheduled cron frequency",
+    });
+  }
+  if (rule.id === "workflow-unpinned-action-added") {
+    return rule.pathPattern.test(hunk.filename) && hasNewUnpinnedAction(hunk)
+      ? Object.freeze({
+          ruleId: rule.id,
+          direction: rule.direction,
+          filename: hunk.filename,
+          reason: rule.reason,
+        })
+      : null;
+  }
+  if (rule.id === "workflow-permissions-or-gate-condition-removed") {
+    return rule.pathPattern.test(hunk.filename) && hasNetRemovedWorkflowControl(hunk)
+      ? Object.freeze({
+          ruleId: rule.id,
+          direction: rule.direction,
+          filename: hunk.filename,
+          reason: rule.reason,
+        })
+      : null;
+  }
+  if (rule.id === "automation-security-or-review-disabled") {
+    return hasNonAllowlistedAutomationJsonChange(hunk)
+      ? Object.freeze({
+          ruleId: rule.id,
+          direction: rule.direction,
+          filename: hunk.filename,
+          reason: "automation.json modifies non-allowlisted control or policy settings",
+        })
+      : null;
+  }
+  return "default";
+}
+
 function collectHunkSignals(hunk: DiffHunkSample): readonly ChangeDirectionSignal[] {
   const found: ChangeDirectionSignal[] = [];
   const cronReduced = isCronFrequencyReduction(hunk);
   for (const rule of DEFAULT_HUNK_DIRECTION_RULES) {
-    if (rule.id === "workflow-cron-added" && cronReduced) {
-      found.push(
-        Object.freeze({
-          ruleId: "workflow-cron-frequency-reduced",
-          direction: "control-hardening",
-          filename: hunk.filename,
-          reason: "workflow reduces scheduled cron frequency",
-        }),
-      );
-      continue;
-    }
-    if (rule.id === "workflow-unpinned-action-added") {
-      if (WORKFLOW_OR_ACTION_PATH_RE.test(hunk.filename) && hasNewUnpinnedAction(hunk)) {
-        found.push(
-          Object.freeze({
-            ruleId: rule.id,
-            direction: rule.direction,
-            filename: hunk.filename,
-            reason: rule.reason,
-          }),
-        );
-      }
+    const special = evaluateSpecialHunkRule(hunk, rule, cronReduced);
+    if (special !== "default") {
+      if (special !== null) found.push(special);
       continue;
     }
     if (matchesHunkRule(hunk, rule)) {
@@ -176,41 +233,53 @@ function isProtectedControlFilePath(filePath: string): boolean {
   );
 }
 
+function collectSingleFileMetadataSignals(
+  file: ChangeDirectionInput["files"][number],
+): readonly ChangeDirectionSignal[] {
+  const signals: ChangeDirectionSignal[] = [];
+  const status = String(file.status ?? "").trim();
+  const isCopy = /^C/iu.test(status);
+  const isRename = /^R/iu.test(status);
+  const isDelete = /^D/iu.test(status);
+  const renameSource = file.oldFilename ?? file.previousFilename ?? undefined;
+  const hasRenameChange = Boolean(renameSource && renameSource !== file.filename);
+  if ((isRename || isCopy) && hasRenameChange && isPolicyControlOrIacPath(file.filename)) {
+    signals.push(
+      Object.freeze({
+        ruleId: "control-file-renamed-in",
+        direction: "permission-widening",
+        filename: file.filename,
+        reason: `file ${isCopy ? "copied" : "renamed"} into control path ${file.filename} from ${renameSource ?? ""}`,
+      }),
+    );
+  }
+  if (isCopy) return signals;
+  if (hasRenameChange && renameSource && isProtectedControlFilePath(renameSource)) {
+    signals.push(
+      Object.freeze({
+        ruleId: "control-file-renamed-out",
+        direction: "control-weakening",
+        filename: renameSource,
+        reason: `protected control file renamed away from ${renameSource} to ${file.filename}`,
+      }),
+    );
+  } else if (isDelete && isProtectedControlFilePath(file.filename)) {
+    signals.push(
+      Object.freeze({
+        ruleId: "control-file-deleted",
+        direction: "control-weakening",
+        filename: file.filename,
+        reason: `protected control file deleted (${file.filename})`,
+      }),
+    );
+  }
+  return signals;
+}
+
 function collectFileMetadataSignals(
   files: ChangeDirectionInput["files"],
 ): readonly ChangeDirectionSignal[] {
-  const signals: ChangeDirectionSignal[] = [];
-  for (const file of files) {
-    const status = String(file.status ?? "").trim();
-    const isCopy = /^C/iu.test(status);
-    if (isCopy) continue;
-    const isDelete = /^D/iu.test(status);
-    const renameSource = file.oldFilename ?? file.previousFilename ?? undefined;
-    if (
-      renameSource &&
-      renameSource !== file.filename &&
-      isProtectedControlFilePath(renameSource)
-    ) {
-      signals.push(
-        Object.freeze({
-          ruleId: "control-file-renamed-out",
-          direction: "control-weakening",
-          filename: renameSource,
-          reason: `protected control file renamed away from ${renameSource} to ${file.filename}`,
-        }),
-      );
-    } else if (isDelete && isProtectedControlFilePath(file.filename)) {
-      signals.push(
-        Object.freeze({
-          ruleId: "control-file-deleted",
-          direction: "control-weakening",
-          filename: file.filename,
-          reason: `protected control file deleted (${file.filename})`,
-        }),
-      );
-    }
-  }
-  return signals;
+  return files.flatMap(collectSingleFileMetadataSignals);
 }
 
 function collectSemanticDirectionSignals(

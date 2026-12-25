@@ -292,11 +292,13 @@ export function reducePrPipelineVerdicts(
     securityVerdict === "hold"
       ? null
       : countLaneFindings("security-review", securityProvenance, securityFindings, codexFallback);
+  const securityReviewInfraFailed = securityVerdict === "fail" && securityFindings.length === 0;
   const resolvedPolicyDecision =
     params.policyDecision ??
     params.evaluatePolicy?.({
       securityVerdict,
       securityFindingsCount,
+      securityReviewInfraFailed,
       codeVerdict,
       codeFindingsCount,
     });

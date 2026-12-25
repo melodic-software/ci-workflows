@@ -253,3 +253,122 @@ test("securityVerdict skip on CI path holds when requireVerifiedSecurityPass is 
   assert.equal(nonBotLookalikeAccountHeld.actorTrust.level, "untrusted-external");
   assert.equal(nonBotLookalikeAccountHeld.tier, "hold-critical");
 });
+
+test("Round 5 hardening: R100/C100 into workflows, automation.json allowlist, replaced vs removed workflow controls, composite actions, and critical verdict files", () => {
+  for (const status of ["R100", "C100"] as const) {
+    const renamedIn = evaluateMergeRiskPolicy({
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: ".github/workflows/x.yml", oldFilename: "docs/x.yml", status }],
+      hunks: [],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    });
+    assert.equal(renamedIn.tier, "hold-critical", status);
+    assert.equal(renamedIn.holdRequired, true, status);
+  }
+
+  for (const badLine of [
+    '  "enabled": false,',
+    '  "workflowPolicies": "advisory",',
+    '  "osvScannerMode": "advisory",',
+    '  "trustedBots": ["extra-bot"],',
+    '  "draft": true, "enabled": false,',
+  ]) {
+    const autoJsonHeld = evaluateMergeRiskPolicy({
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: "automation.json" }],
+      hunks: [{ filename: "automation.json", removedLines: [], addedLines: [badLine] }],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    });
+    assert.equal(autoJsonHeld.tier, "hold-critical", badLine);
+  }
+
+  const replacedPermissionsHardening = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: TRUSTED_OWNER,
+    files: [{ filename: ".github/workflows/ci.yml" }],
+    hunks: [
+      {
+        filename: ".github/workflows/ci.yml",
+        removedLines: ["permissions: { contents: read }"],
+        addedLines: ["permissions: {}"],
+      },
+    ],
+    securityVerdict: "pass",
+    securityFindingsCount: 0,
+  });
+  assert.equal(replacedPermissionsHardening.tier, "allow-with-digest");
+  assert.equal(replacedPermissionsHardening.holdRequired, false);
+
+  const tightenedIfCondition = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: TRUSTED_OWNER,
+    files: [{ filename: ".github/workflows/ci.yml" }],
+    hunks: [
+      {
+        filename: ".github/workflows/ci.yml",
+        removedLines: ["      - if: github.event_name == 'pull_request'"],
+        addedLines: [
+          "      - if: github.event_name == 'pull_request' && github.actor == 'trusted'",
+        ],
+      },
+    ],
+    securityVerdict: "pass",
+    securityFindingsCount: 0,
+  });
+  assert.equal(tightenedIfCondition.tier, "allow-with-digest");
+  assert.equal(tightenedIfCondition.holdRequired, false);
+
+  const removedListIfGate = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: TRUSTED_OWNER,
+    files: [{ filename: ".github/workflows/ci.yml" }],
+    hunks: [
+      {
+        filename: ".github/workflows/ci.yml",
+        removedLines: ["      - if: github.actor == 'trusted'"],
+        addedLines: [],
+      },
+    ],
+    securityVerdict: "pass",
+    securityFindingsCount: 0,
+  });
+  assert.equal(removedListIfGate.tier, "hold-critical");
+
+  const compositeContinueOnError = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: TRUSTED_OWNER,
+    files: [{ filename: ".github/actions/x/action.yml" }],
+    hunks: [
+      {
+        filename: ".github/actions/x/action.yml",
+        removedLines: [],
+        addedLines: ["      continue-on-error: true"],
+      },
+    ],
+    securityVerdict: "pass",
+    securityFindingsCount: 0,
+  });
+  assert.equal(compositeContinueOnError.tier, "hold-critical");
+
+  for (const criticalFile of [
+    "packages/automation-core/src/capabilities/pull-request-review/verdict-reducer.ts",
+    ".github/actions/run-automation-core/commands/pr-verdict-policy.ts",
+    ".github/actions/run-automation-core/commands/pr-verdicts.ts",
+    ".github/scripts/stage-policy-input.mjs",
+    ".github/scripts/stage-pr-payloads.mjs",
+  ]) {
+    const decision = evaluateMergeRiskPolicy({
+      headSha: HEAD_SHA,
+      actor: TRUSTED_OWNER,
+      files: [{ filename: criticalFile }],
+      hunks: [{ filename: criticalFile, removedLines: [], addedLines: ["const x = 1;"] }],
+      securityVerdict: "pass",
+      securityFindingsCount: 0,
+    });
+    assert.equal(decision.tier, "hold-critical", criticalFile);
+  }
+});
