@@ -16,6 +16,9 @@ import {
   PROTECTED_HOSTED_ROLE_VARIABLES,
   type PrimaryBudgetTier,
   type ProtectedHostedRoleVariable,
+  REPOSITORY_ROUTING_STRATEGIES,
+  type RepositoryRoutingOverride,
+  type RepositoryRoutingStrategy,
   type RoleVariablePatch,
   type RunnerTier,
   SPILLOVER_ROLE_VARIABLES,
@@ -25,11 +28,15 @@ import {
 } from "./types.ts";
 
 const TIER_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
+const REPOSITORY_SLUG_PATTERN = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/u;
 const DEFAULT_POLICY_FILENAME = "runner-tiers.json";
 const SPILLOVER_ROLE_SET = new Set<string>(SPILLOVER_ROLE_VARIABLES);
 const PROTECTED_ROLE_SET = new Set<string>(PROTECTED_HOSTED_ROLE_VARIABLES);
 const OVERFLOW_TRUST_BOUNDARY_SET = new Set<string>(OVERFLOW_TRUST_BOUNDARIES);
 const OVERFLOW_METER_ADAPTER_SET = new Set<string>(OVERFLOW_METER_ADAPTERS);
+const REPOSITORY_ROUTING_STRATEGY_SET = new Set<string>(
+  Object.values(REPOSITORY_ROUTING_STRATEGIES),
+);
 
 export const MAX_OVERFLOW_BUDGET_CAP_USD = 100;
 
@@ -301,6 +308,93 @@ function validateRoleList<T extends string>(
   return Object.freeze([...expected]);
 }
 
+function validateRepositoryOverrideEntry(
+  rawEntry: unknown,
+  index: number,
+  tiersById: ReadonlyMap<string, RunnerTier>,
+  hasCappedOverflowTier: boolean,
+): RepositoryRoutingOverride {
+  const context = `repositoryOverrides[${index}]`;
+  if (!isPlainObject(rawEntry)) {
+    throw new PolicyValidationError(`${context} must be an object`);
+  }
+  const repository = readNonEmptyString(rawEntry, "repository", context);
+  if (!REPOSITORY_SLUG_PATTERN.test(repository)) {
+    throw new PolicyValidationError(`${context}.repository must be 'owner/repo'`);
+  }
+  const strategy = readNonEmptyString(rawEntry, "strategy", context);
+  if (!REPOSITORY_ROUTING_STRATEGY_SET.has(strategy)) {
+    throw new PolicyValidationError(
+      `${context}.strategy '${strategy}' must be one of [${Object.values(REPOSITORY_ROUTING_STRATEGIES).join(", ")}]`,
+    );
+  }
+  const reason = readNonEmptyString(rawEntry, "reason", context);
+
+  const rawTierId = rawEntry.tierId;
+  let tierId: string | undefined;
+  if (rawTierId !== undefined) {
+    tierId = readNonEmptyString(rawEntry, "tierId", context);
+    const matchedTier = tiersById.get(tierId);
+    if (matchedTier === undefined) {
+      throw new PolicyValidationError(`${context}.tierId '${tierId}' does not match any tier`);
+    }
+    if (
+      strategy === REPOSITORY_ROUTING_STRATEGIES.PREFER_OVERFLOW &&
+      matchedTier.kind !== TIER_KINDS.CAPPED_OVERFLOW
+    ) {
+      throw new PolicyValidationError(
+        `${context}.tierId '${tierId}' must reference a '${TIER_KINDS.CAPPED_OVERFLOW}' tier for strategy '${strategy}'`,
+      );
+    }
+  } else if (strategy === REPOSITORY_ROUTING_STRATEGIES.PIN_TIER) {
+    throw new PolicyValidationError(
+      `${context}.tierId is required for strategy '${REPOSITORY_ROUTING_STRATEGIES.PIN_TIER}'`,
+    );
+  } else if (!hasCappedOverflowTier) {
+    throw new PolicyValidationError(
+      `${context} strategy '${REPOSITORY_ROUTING_STRATEGIES.PREFER_OVERFLOW}' requires at least one '${TIER_KINDS.CAPPED_OVERFLOW}' tier`,
+    );
+  }
+
+  return Object.freeze({
+    repository,
+    strategy: strategy as RepositoryRoutingStrategy,
+    ...(tierId === undefined ? {} : { tierId }),
+    reason,
+  });
+}
+
+function validateRepositoryOverrides(
+  rawOverrides: unknown,
+  tiers: readonly RunnerTier[],
+): readonly RepositoryRoutingOverride[] {
+  if (rawOverrides === undefined) {
+    return Object.freeze([]);
+  }
+  if (!Array.isArray(rawOverrides)) {
+    throw new PolicyValidationError("repositoryOverrides must be an array");
+  }
+  const tiersById = new Map<string, RunnerTier>(tiers.map((tier) => [tier.id, tier]));
+  const hasCappedOverflowTier = tiers.some((tier) => tier.kind === TIER_KINDS.CAPPED_OVERFLOW);
+  const seenRepos = new Set<string>();
+  const validated: RepositoryRoutingOverride[] = [];
+  for (const [index, rawEntry] of rawOverrides.entries()) {
+    const entry = validateRepositoryOverrideEntry(
+      rawEntry,
+      index,
+      tiersById,
+      hasCappedOverflowTier,
+    );
+    const normalizedRepo = entry.repository.toLowerCase();
+    if (seenRepos.has(normalizedRepo)) {
+      throw new PolicyValidationError(`duplicate repository override for '${entry.repository}'`);
+    }
+    seenRepos.add(normalizedRepo);
+    validated.push(entry);
+  }
+  return Object.freeze(validated);
+}
+
 export function validateFailoverPolicy(rawPolicy: unknown): FailoverPolicy {
   if (!isPlainObject(rawPolicy)) {
     throw new PolicyValidationError("policy root must be an object");
@@ -364,6 +458,8 @@ export function validateFailoverPolicy(rawPolicy: unknown): FailoverPolicy {
     throw new PolicyValidationError("tiers must declare at most 1 capped-overflow tier");
   }
 
+  const repositoryOverrides = validateRepositoryOverrides(rawPolicy.repositoryOverrides, tiers);
+
   return Object.freeze({
     schemaVersion: POLICY_SCHEMA_VERSION,
     billingLagNoticeHours: Object.freeze({ min: minLag, max: maxLag }),
@@ -372,6 +468,7 @@ export function validateFailoverPolicy(rawPolicy: unknown): FailoverPolicy {
     protectedRoles,
     spilloverRoles,
     tiers: Object.freeze(tiers),
+    repositoryOverrides,
   });
 }
 
@@ -383,6 +480,27 @@ export function getPrimaryTier(policy: FailoverPolicy): PrimaryBudgetTier {
     );
   }
   return first;
+}
+
+export function getPauseTier(policy: FailoverPolicy): PauseTier {
+  const terminal = policy.tiers.at(-1);
+  if (terminal === undefined || terminal.kind !== TIER_KINDS.PAUSE) {
+    throw new PolicyValidationError(`pause tier missing or not kind '${TIER_KINDS.PAUSE}'`);
+  }
+  return terminal;
+}
+
+export function findOverflowTier(
+  policy: FailoverPolicy,
+  tierId?: string | undefined,
+): CappedOverflowTier | undefined {
+  if (tierId !== undefined) {
+    const matched = findTierById(policy, tierId);
+    return matched?.kind === TIER_KINDS.CAPPED_OVERFLOW ? matched : undefined;
+  }
+  return policy.tiers.find((tier): tier is CappedOverflowTier => {
+    return tier.kind === TIER_KINDS.CAPPED_OVERFLOW;
+  });
 }
 
 export function findTierById(policy: FailoverPolicy, tierId: string): RunnerTier | undefined {

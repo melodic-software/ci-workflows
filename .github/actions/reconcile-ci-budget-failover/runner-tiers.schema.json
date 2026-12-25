@@ -69,6 +69,11 @@
           { "$ref": "#/$defs/pauseTier" }
         ]
       }
+    },
+    "repositoryOverrides": {
+      "type": "array",
+      "description": "Optional per-repository routing overrides evaluated alongside org reconciliation.",
+      "items": { "$ref": "#/$defs/repositoryRoutingOverride" }
     }
   },
   "$defs": {
@@ -167,6 +172,23 @@
         "displayName": { "type": "string", "minLength": 1 },
         "kind": { "const": "pause" },
         "roleTargets": { "$ref": "#/$defs/roleTargets" }
+      }
+    },
+    "repositoryRoutingOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "strategy", "reason"],
+      "properties": {
+        "repository": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$"
+        },
+        "strategy": {
+          "type": "string",
+          "enum": ["prefer-overflow", "pin-tier"]
+        },
+        "tierId": { "$ref": "#/$defs/tierId" },
+        "reason": { "type": "string", "minLength": 1 }
       }
     }
   }

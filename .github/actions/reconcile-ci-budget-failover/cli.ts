@@ -15,6 +15,10 @@ import {
   UbicloudInvoiceMeter,
 } from "./meters.ts";
 import { findTierById, getPrimaryTier, loadFailoverPolicy } from "./policy.ts";
+import {
+  evaluateRepositoryOverride,
+  policyNeedsOverflowMeterForOverrides,
+} from "./repository-routing.ts";
 import { planFreshEventRequeues } from "./requeue.ts";
 import { evaluateFailoverTransition, isFromEarlierUtcMonth } from "./state-machine.ts";
 import { renderFailoverStepSummary, serializeGitHubOutputs } from "./summary.ts";
@@ -26,6 +30,7 @@ import {
   type FailoverPolicy,
   type ManualOverrideRequest,
   type OverflowBillingSnapshot,
+  type RepositoryOverrideDecision,
   type RequeuePlan,
   type SpilloverRoleVariable,
   TIER_KINDS,
@@ -80,6 +85,7 @@ export interface CliRunOptions {
 
 export interface CliDependencies {
   readonly variableStore?: VariableStore | undefined;
+  readonly createRepoVariableStore?: ((owner: string, repo: string) => VariableStore) | undefined;
   readonly primaryMeter?: PrimaryBudgetMeter | undefined;
   readonly overflowMeter?: OverflowBudgetMeter | undefined;
   readonly workflowDispatcher?: WorkflowDispatcher | undefined;
@@ -92,6 +98,7 @@ export interface CliExecutionResult {
   readonly requeuePlan: RequeuePlan;
   readonly appliedPatchCount: number;
   readonly dispatchedRequeueCount: number;
+  readonly repositoryOverrideDecisions?: readonly RepositoryOverrideDecision[] | undefined;
   readonly cleanedCanaryVariables?: readonly string[] | undefined;
   readonly summaryMarkdown: string;
   readonly outputsText: string;
@@ -378,6 +385,9 @@ function findRelevantOverflowTier(params: {
       return nextTier;
     }
   }
+  if (options.targetRepo === undefined) {
+    return policyNeedsOverflowMeterForOverrides(policy);
+  }
   return undefined;
 }
 
@@ -564,6 +574,89 @@ async function resolvePrimaryBillingSnapshot(
   };
 }
 
+function resolveRepoStoreFactory(
+  options: CliRunOptions,
+  deps?: CliDependencies,
+): ((owner: string, repo: string) => VariableStore) | undefined {
+  if (deps?.createRepoVariableStore !== undefined) {
+    return deps.createRepoVariableStore;
+  }
+  if (options.token === undefined) {
+    return undefined;
+  }
+  const config = { token: options.token, apiBaseUrl: options.apiBaseUrl };
+  return (owner, repo) => new RepoVariableStore(owner, repo, config);
+}
+
+async function reconcileRepositoryOverrides(params: {
+  readonly policy: FailoverPolicy;
+  readonly options: CliRunOptions;
+  readonly deps?: CliDependencies | undefined;
+  readonly orgDecision: FailoverDecision;
+  readonly overflowBilling?: OverflowBillingSnapshot | undefined;
+  readonly effectiveDryRun: boolean;
+}): Promise<readonly RepositoryOverrideDecision[]> {
+  const { policy, options, deps, orgDecision, overflowBilling, effectiveDryRun } = params;
+  if (options.targetRepo !== undefined || policy.repositoryOverrides.length === 0) {
+    return Object.freeze([]);
+  }
+  const createStore = resolveRepoStoreFactory(options, deps);
+  const results: RepositoryOverrideDecision[] = [];
+
+  for (const override of policy.repositoryOverrides) {
+    const { owner, repo } = parseTargetRepository(options.organization, override.repository);
+    const repoStore = createStore?.(owner, repo);
+    let currentTierId: string | undefined;
+    let currentRoleValues: Partial<Record<SpilloverRoleVariable, string>> = {};
+
+    if (repoStore !== undefined) {
+      try {
+        const liveState = await repoStore.readRunnerState();
+        currentTierId = liveState.activeTierId;
+        currentRoleValues = liveState.roleValues;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        results.push(
+          Object.freeze({
+            repository: override.repository,
+            strategy: override.strategy,
+            reason: override.reason,
+            previousTierId: orgDecision.nextTierId,
+            nextTierId: orgDecision.nextTierId,
+            changed: false,
+            failClosed: true,
+            patches: Object.freeze([]),
+            appliedPatchCount: 0,
+            errorMessage: `Failed to read repository runner state: ${message}`,
+          }),
+        );
+        continue;
+      }
+    }
+
+    const evaluated = evaluateRepositoryOverride({
+      policy,
+      override,
+      orgDecision,
+      overflowBilling,
+      currentTierId,
+      currentRoleValues,
+    });
+
+    let appliedPatchCount = 0;
+    if (!effectiveDryRun && !evaluated.failClosed && evaluated.changed && repoStore !== undefined) {
+      appliedPatchCount = await repoStore.applySpilloverPatches(
+        evaluated.patches,
+        evaluated.nextTierId,
+      );
+    }
+
+    results.push(Object.freeze({ ...evaluated, appliedPatchCount }));
+  }
+
+  return Object.freeze(results);
+}
+
 export async function runFailoverCli(
   options: CliRunOptions,
   deps?: CliDependencies,
@@ -619,6 +712,15 @@ export async function runFailoverCli(
     workflowDispatcher,
   });
 
+  const repositoryOverrideDecisions = await reconcileRepositoryOverrides({
+    policy,
+    options,
+    deps,
+    orgDecision: decision,
+    overflowBilling,
+    effectiveDryRun,
+  });
+
   const targetScope =
     variableStore === undefined ? undefined : `${variableStore.scope}:${variableStore.targetLabel}`;
   const summaryContext = {
@@ -627,6 +729,7 @@ export async function runFailoverCli(
     dryRun: effectiveDryRun,
     appliedPatchCount,
     dispatchedRequeueCount,
+    repositoryOverrideDecisions,
     targetScope,
   };
 
@@ -637,6 +740,7 @@ export async function runFailoverCli(
     requeuePlan,
     appliedPatchCount,
     dispatchedRequeueCount,
+    ...(repositoryOverrideDecisions.length > 0 ? { repositoryOverrideDecisions } : {}),
     summaryMarkdown: renderFailoverStepSummary(summaryContext),
     outputsText: serializeGitHubOutputs(summaryContext),
   };

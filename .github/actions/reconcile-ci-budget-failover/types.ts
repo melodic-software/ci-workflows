@@ -25,6 +25,34 @@ export const TIER_KINDS = {
   PAUSE: "pause",
 } as const;
 
+export const REPOSITORY_ROUTING_STRATEGIES = {
+  PREFER_OVERFLOW: "prefer-overflow",
+  PIN_TIER: "pin-tier",
+} as const;
+
+export type RepositoryRoutingStrategy =
+  (typeof REPOSITORY_ROUTING_STRATEGIES)[keyof typeof REPOSITORY_ROUTING_STRATEGIES];
+
+export interface RepositoryRoutingOverride {
+  readonly repository: string;
+  readonly strategy: RepositoryRoutingStrategy;
+  readonly tierId?: string | undefined;
+  readonly reason: string;
+}
+
+export interface RepositoryOverrideDecision {
+  readonly repository: string;
+  readonly strategy: RepositoryRoutingStrategy;
+  readonly reason: string;
+  readonly previousTierId: string;
+  readonly nextTierId: string;
+  readonly changed: boolean;
+  readonly failClosed: boolean;
+  readonly patches: readonly RoleVariablePatch[];
+  readonly appliedPatchCount: number;
+  readonly errorMessage?: string | undefined;
+}
+
 export const OVERFLOW_TRUST_BOUNDARIES = [
   "untrusted-spillover",
   "soc2-ephemeral-vm-spillover",
@@ -129,6 +157,7 @@ export interface FailoverPolicy {
   readonly protectedRoles: readonly ProtectedHostedRoleVariable[];
   readonly spilloverRoles: readonly SpilloverRoleVariable[];
   readonly tiers: readonly RunnerTier[];
+  readonly repositoryOverrides: readonly RepositoryRoutingOverride[];
 }
 
 export interface EnterpriseUsageItem {

@@ -1,6 +1,7 @@
 import {
   type FailoverDecision,
   PROTECTED_HOSTED_ROLE_VARIABLES,
+  type RepositoryOverrideDecision,
   type RequeuePlan,
 } from "./types.ts";
 
@@ -10,6 +11,7 @@ export interface SummaryContext {
   readonly dryRun: boolean;
   readonly appliedPatchCount: number;
   readonly dispatchedRequeueCount: number;
+  readonly repositoryOverrideDecisions?: readonly RepositoryOverrideDecision[] | undefined;
   readonly targetScope?: string | undefined;
   readonly cleanedCanaryVariables?: readonly string[] | undefined;
 }
@@ -55,6 +57,24 @@ function appendDetailSections(
   }
 }
 
+function appendRepositoryOverrideSection(
+  lines: string[],
+  overrides: readonly RepositoryOverrideDecision[] | undefined,
+): void {
+  if (overrides === undefined || overrides.length === 0) {
+    return;
+  }
+  lines.push("", "#### Repository Routing Overrides", "");
+  lines.push("| Repository | Strategy | Transition | Patches | Status |");
+  lines.push("| --- | --- | --- | --- | --- |");
+  for (const item of overrides) {
+    const status = item.failClosed ? `fail-closed: ${item.errorMessage ?? "error"}` : item.reason;
+    lines.push(
+      `| \`${item.repository}\` | \`${item.strategy}\` | \`${item.previousTierId}\` -> \`${item.nextTierId}\` | ${item.patches.length} (${item.appliedPatchCount} applied) | ${status} |`,
+    );
+  }
+}
+
 export function renderFailoverStepSummary(context: SummaryContext): string {
   const { decision, requeuePlan, dryRun } = context;
   const modeLabel = dryRun ? "dry-run (no writes)" : "live";
@@ -91,6 +111,7 @@ export function renderFailoverStepSummary(context: SummaryContext): string {
   }
 
   appendDetailSections(lines, decision, requeuePlan);
+  appendRepositoryOverrideSection(lines, context.repositoryOverrideDecisions);
   lines.push("");
   return lines.join("\n");
 }
@@ -109,6 +130,10 @@ export function serializeGitHubOutputs(context: SummaryContext): string {
     appliedPatchCount: context.appliedPatchCount,
     dispatchedRequeueCount: context.dispatchedRequeueCount,
     ...(context.targetScope === undefined ? {} : { targetScope: context.targetScope }),
+    ...(context.repositoryOverrideDecisions !== undefined &&
+    context.repositoryOverrideDecisions.length > 0
+      ? { repositoryOverrideDecisions: context.repositoryOverrideDecisions }
+      : {}),
     ...(context.cleanedCanaryVariables === undefined
       ? {}
       : { cleanedCanaryVariables: context.cleanedCanaryVariables }),
