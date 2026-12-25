@@ -175,7 +175,7 @@ export function assertRawOverridesAllowedForCallingRepository(
       `Refused policy.repositoryOverrides: calling repository visibility '${visibility}' is not verified private or internal (fail-closed).`,
     );
   }
-  if (context.callingRepository !== undefined || Boolean(context.isGitHubActions)) {
+  if (context.callingRepository !== undefined || context.isGitHubActions) {
     throw new PublicRepositoryOverrideError(
       "Refused policy.repositoryOverrides: calling repository visibility could not be verified as private or internal (fail-closed).",
     );

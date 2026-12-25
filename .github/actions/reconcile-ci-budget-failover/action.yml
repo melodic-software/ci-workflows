@@ -53,6 +53,12 @@ outputs:
   reason:
     description: Deterministic transition reason code.
     value: ${{ steps.reconcile.outputs.reason }}
+  policy-source:
+    description: Source of the loaded failover policy (default or external).
+    value: ${{ steps.reconcile.outputs.policy-source }}
+  policy-sha256:
+    description: Raw-byte SHA-256 hex digest of the loaded failover policy file.
+    value: ${{ steps.reconcile.outputs.policy-sha256 }}
   patch-count:
     description: Count of spillover runner role variable patches planned.
     value: ${{ steps.reconcile.outputs.patch-count }}

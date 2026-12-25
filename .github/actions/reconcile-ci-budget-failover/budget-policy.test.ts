@@ -272,6 +272,8 @@ describe("budget failover policy invariants", () => {
     assert.equal(inputNames.includes("repo-override-token"), true);
     assert.match(actionYaml, /REPO_OVERRIDE_TOKEN: \$\{\{ inputs\.repo-override-token \}\}/u);
     assert.match(actionYaml, /policy-path/u);
+    assert.match(actionYaml, /policy-source:\n[\s\S]*steps\.reconcile\.outputs\.policy-source/u);
+    assert.match(actionYaml, /policy-sha256:\n[\s\S]*steps\.reconcile\.outputs\.policy-sha256/u);
 
     const publicWorkflowPath = path.resolve(
       import.meta.dirname,
