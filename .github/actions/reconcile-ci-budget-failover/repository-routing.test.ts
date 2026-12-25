@@ -372,4 +372,75 @@ describe("runFailoverCli repository override reconciliation", () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  test("queries overflow meter and keeps prefer-overflow repo paused when primary billing fails", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "failover-repo-outage-"));
+    const policyPath = path.join(tmpDir, "runner-tiers.json");
+    fs.writeFileSync(
+      policyPath,
+      JSON.stringify({
+        ...DEFAULT_POLICY,
+        repositoryOverrides: [
+          {
+            repository: "melodic-software/game-studio",
+            strategy: REPOSITORY_ROUTING_STRATEGIES.PREFER_OVERFLOW,
+            reason: "Factory spillover",
+          },
+        ],
+      }),
+    );
+
+    const orgStore = makeInMemoryStore("organization", "melodic-software", {
+      activeTierId: "tier-0-ghec",
+      roleValues: getPrimaryTier(DEFAULT_POLICY).roleTargets,
+    });
+    const repoStore = makeInMemoryStore("repository", "melodic-software/game-studio", {
+      activeTierId: "pause",
+      roleValues: {
+        RUNNER_ROLE_LIGHT: "ci-budget-paused",
+        RUNNER_ROLE_BUILD: "ci-budget-paused",
+        RUNNER_ROLE_AGENT: "ci-budget-paused",
+      },
+    });
+    let overflowMeterCalls = 0;
+
+    try {
+      const sut = await runFailoverCli(
+        {
+          dryRun: false,
+          policyPath,
+          organization: "melodic-software",
+          cleanupCanary: false,
+          currentRoleValues: {},
+          requeueCandidates: [],
+          priorRequeueCounts: {},
+          utcNow: new Date("2026-12-25T00:00:00Z"),
+        },
+        {
+          variableStore: orgStore,
+          createRepoVariableStore: () => repoStore,
+          primaryMeter: {
+            async readPrimaryBilling() {
+              return { ok: false, errorCode: "http-503", errorMessage: "GitHub billing outage" };
+            },
+          },
+          overflowMeter: {
+            adapterId: "ubicloud-invoice",
+            async readOverflowBilling() {
+              overflowMeterCalls += 1;
+              return { ok: true, configured: true, spendUsd: 50, source: "ubicloud" };
+            },
+          },
+        },
+      );
+
+      assert.equal(overflowMeterCalls, 1);
+      assert.equal(sut.decision.failClosed, true);
+      assert.equal(sut.repositoryOverrideDecisions?.[0]?.nextTierId, "pause");
+      assert.equal(sut.repositoryOverrideDecisions?.[0]?.changed, false);
+      assert.equal(repoStore.applied.length, 0);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

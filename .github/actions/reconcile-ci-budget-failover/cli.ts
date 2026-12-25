@@ -385,9 +385,6 @@ function findRelevantOverflowTier(params: {
       return nextTier;
     }
   }
-  if (options.targetRepo === undefined) {
-    return policyNeedsOverflowMeterForOverrides(policy);
-  }
   return undefined;
 }
 
@@ -676,12 +673,15 @@ export async function runFailoverCli(
   const effectiveDryRun = computeEffectiveDryRun(options);
   const billing = await resolvePrimaryBillingSnapshot(runnerState, options, policy, primaryMeter);
 
-  const overflowTier = findRelevantOverflowTier({
+  const orgOverflowTier = findRelevantOverflowTier({
     policy,
     runnerState,
     billing,
     options,
   });
+  const overrideOverflowTier =
+    options.targetRepo === undefined ? policyNeedsOverflowMeterForOverrides(policy) : undefined;
+  const overflowTier = orgOverflowTier ?? overrideOverflowTier;
   const overflowBilling = await resolveOverflowBilling({
     overflowTier,
     options,

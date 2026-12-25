@@ -39,7 +39,16 @@ function isOverflowTierHealthy(
   tier: CappedOverflowTier,
   overflowBilling: OverflowBillingSnapshot | undefined,
 ): { readonly healthy: boolean; readonly errorMessage?: string | undefined } {
-  if (overflowBilling === undefined || (overflowBilling.ok && !overflowBilling.configured)) {
+  if (tier.meterAdapter === "none") {
+    return { healthy: true };
+  }
+  if (overflowBilling === undefined) {
+    return {
+      healthy: false,
+      errorMessage: `Overflow meter snapshot missing for metered tier '${tier.id}'; failing closed to pause.`,
+    };
+  }
+  if (overflowBilling.ok && !overflowBilling.configured) {
     return { healthy: true };
   }
   if (!overflowBilling.ok) {
