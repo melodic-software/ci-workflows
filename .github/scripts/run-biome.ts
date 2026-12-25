@@ -131,12 +131,12 @@ export function runBiome({ rootDir, standardsDir, args, env = process.env }: Bio
     return listed;
   };
   const files = chooseFiles(rootDir, listFiles, pathspecs);
-  const invocation = resolveBiomeInvocation(rootDir, standardsDir, env);
-  if (!invocation.configPaths.some((file) => file.startsWith(standardsDir + path.sep))) {
+  if (!standardsDir.trim()) {
     throw new Error(
-      `${standardsDir} holds no Biome rules. Fix: set STANDARDS_DIR to a checkout of melodic-software/standards. Not a fix: copying the rules into biome.jsonc.`,
+      "STANDARDS_DIR is empty. Fix: set STANDARDS_DIR to a checkout of melodic-software/standards. Not a fix: copying the rules into biome.jsonc.",
     );
   }
+  const invocation = resolveBiomeInvocation(rootDir, standardsDir, env);
   if (files.length === 0) return 0;
   return withLayeredConfig(rootDir, invocation, (configPath: string) => {
     const [command = "", ...commandArgs] = invocation.cmd;

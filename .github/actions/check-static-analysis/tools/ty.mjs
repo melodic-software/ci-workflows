@@ -14,15 +14,15 @@ import {
   parseTomlStringEntries,
   readRegularFile,
 } from "./ruff.mjs";
+import { requireInStandardsIfSet } from "./standards-config.mjs";
 
 const PINNED_TY_VERSION = "1.5.0";
 export const TY = { binary: "ty", version: PINNED_TY_VERSION };
 
 export function buildTyEnv(standardsDir, env) {
-  const stdDir = String(standardsDir || "").trim();
-  const cfgPath = stdDir ? path.join(stdDir, "components", "ty", "ty.toml") : "";
-  if (!cfgPath || !fs.existsSync(cfgPath)) return env;
-  const cfgRoot = path.join(stdDir, "components");
+  const cfgPath = requireInStandardsIfSet("ty", standardsDir, "components", "ty", "ty.toml");
+  if (!cfgPath) return env;
+  const cfgRoot = path.join(String(standardsDir).trim(), "components");
   return {
     ...env,
     XDG_CONFIG_HOME: cfgRoot,

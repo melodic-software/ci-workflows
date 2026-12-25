@@ -35,7 +35,13 @@ function change(t, scenario) {
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-scope-bin-"));
   writePinnedTool(bin, "yamllint", FINDS_ONE_PER_FILE);
   writePinnedTool(bin, "ast-grep", REPORTS_EACH_LINE_AS_A_RULE);
-  writeFiles(bin, { ".yamllint.yaml": "", "components/ast-grep/sgconfig.yaml": "" });
+  writeFiles(bin, {
+    ".yamllint.yaml": "",
+    "components/ast-grep/sgconfig.yaml": "",
+    "components/biome/biome.json": '{ "root": false }\n',
+    "components/biome/biome-complexity.json": '{ "root": false }\n',
+    "components/ty/ty.toml": "",
+  });
   t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
   const env = { ...gitEnv, PATH: `${bin}:${gitEnv.PATH ?? ""}`, STANDARDS_DIR: bin };
   const enforce = (tool, options = {}) =>

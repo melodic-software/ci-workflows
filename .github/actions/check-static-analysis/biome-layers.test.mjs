@@ -29,7 +29,10 @@ const TAB_INDENTED = "export function b() {\n\tconsole.log(1)\n}\n";
 
 function setUp(t, files, worktree) {
   const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-biome-live-"));
-  writeFiles(standardsDir, { "components/biome/biome.json": LIVE_RULES });
+  writeFiles(standardsDir, {
+    "components/biome/biome.json": LIVE_RULES,
+    "components/biome/biome-complexity.json": '{ "root": false }\n',
+  });
   const { dir: clone, gitEnv } = initFixtureRepo(files);
   const dir = path.join(clone, worktree ?? ".");
   if (worktree) {

@@ -50,6 +50,10 @@ before(() => {
     ".hadolint.yaml": "",
     ".yamllint.yaml": "",
     "components/ast-grep/sgconfig.yaml": "",
+    "components/biome/biome.json": '{ "root": false }\n',
+    "components/biome/biome-complexity.json": '{ "root": false }\n',
+    "components/go-analysis/golangci-complexity.yml": "version: '2'\n",
+    "components/ty/ty.toml": "",
   });
   fakeBin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-guard-bin-"));
   for (const [tool, stdout] of Object.entries(FAILING_RUNS)) {

@@ -65,6 +65,7 @@ const checkBiome = ({ dir, gitEnv }, options) =>
 function standardsWithBiomePreset() {
   const dir = makeTemporaryDirectory("sa-biome-std-");
   writeFiles(dir, {
+    "components/biome/biome.json": JSON.stringify({ root: false }),
     "components/biome/biome-complexity.json": COMPLEXITY_PRESET,
   });
   return dir;
@@ -562,4 +563,30 @@ test("ty resolves standards defaults, and tools skip cleanly when no matching fi
     assert.equal(res.ok, true, `${tool} should skip cleanly on empty repo`);
     assert.equal(res.skipped, true, `${tool} should mark skipped`);
   }
+});
+
+test("biome fails when standardsDir is given without its shared rule files, and keeps local fallback when omitted", () => {
+  const emptyStandards = makeTemporaryDirectory("sa-biome-empty-std-");
+  const { dir, gitEnv } = initFixtureRepo({
+    "biome.json": JSON.stringify({ root: true }),
+  });
+  assert.throws(
+    () => resolveBiomeInvocation(dir, emptyStandards, gitEnv),
+    /components\/biome\/biome\.json/u,
+  );
+  writeFiles(emptyStandards, { "components/biome/biome.json": JSON.stringify({ root: false }) });
+  assert.throws(
+    () => resolveBiomeInvocation(dir, emptyStandards, gitEnv),
+    /components\/biome\/biome-complexity\.json/u,
+  );
+  assert.deepEqual(resolveBiomeInvocation(dir, "", gitEnv).configPaths, [
+    path.join(dir, "biome.json"),
+  ]);
+});
+
+test("ty fails when standardsDir is given without ty.toml, and leaves env unchanged when omitted", () => {
+  const emptyStandards = makeTemporaryDirectory("sa-ty-empty-std-");
+  const env = { PATH: "/usr/bin" };
+  assert.throws(() => buildTyEnv(emptyStandards, env), /components\/ty\/ty\.toml/u);
+  assert.equal(buildTyEnv("", env), env);
 });

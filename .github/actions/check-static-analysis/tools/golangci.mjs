@@ -12,7 +12,7 @@ import {
 } from "./git-snapshots.mjs";
 import { assertValidJsonPayload, runScanner } from "./npm-provisioner.mjs";
 import { isPinnedVersion, readActionVersion, resolvePinnedTool } from "./pinned-tool.mjs";
-import { findInStandards } from "./standards-config.mjs";
+import { requireInStandardsIfSet } from "./standards-config.mjs";
 
 export const GOLANGCI_LINT = {
   binary: "golangci-lint",
@@ -24,9 +24,15 @@ export function resolveGolangciConfig(rootDir, standardsDir) {
     .map((name) => path.join(rootDir, name))
     .find((file) => fs.existsSync(file));
   return (
-    findInStandards(standardsDir, "components", "go-analysis", "golangci-complexity.yml") ||
+    requireInStandardsIfSet(
+      "golangci",
+      standardsDir,
+      "components",
+      "go-analysis",
+      "golangci-complexity.yml",
+    ) ||
     ownConfig ||
-    findInStandards(standardsDir, ".golangci.yml")
+    ""
   );
 }
 
