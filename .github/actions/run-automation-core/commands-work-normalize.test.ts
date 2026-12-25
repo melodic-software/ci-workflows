@@ -18,11 +18,12 @@ async function run(
   }
 }
 
-test("validate-resolved-threads writes the same four outputs on every path", async () => {
+test("validate-resolved-threads writes the same five outputs on every path", async () => {
   const thread = { id: "t1", authorLogin: "claude", autoResolvable: true };
   assert.deepEqual(await run("validate-resolved-threads", { outputFile: "/nonexistent" }), {
     "result-json": '{"accepted":[],"rejected":[],"skippedReason":"missing-artifact-file"}',
     "validated-threads-json": "[]",
+    "has-thread-only-work": "false",
     "rejected-thread-count": "0",
     "skipped-reason": "missing-artifact-file",
   });
@@ -34,6 +35,7 @@ test("validate-resolved-threads writes the same four outputs on every path", asy
     {
       "result-json": '{"accepted":[],"rejected":[],"skippedReason":"verification-not-passed"}',
       "validated-threads-json": "[]",
+      "has-thread-only-work": "false",
       "rejected-thread-count": "0",
       "skipped-reason": "verification-not-passed",
     },
@@ -47,6 +49,7 @@ test("validate-resolved-threads writes the same four outputs on every path", asy
       "result-json":
         '{"accepted":[{"id":"t1","reply":"Resolved by automation unblock"}],"rejected":["t2"],"skippedReason":""}',
       "validated-threads-json": '[{"id":"t1","reply":"Resolved by automation unblock"}]',
+      "has-thread-only-work": "true",
       "rejected-thread-count": "1",
       "skipped-reason": "",
     },
@@ -60,6 +63,7 @@ test("validate-resolved-threads writes the same four outputs on every path", asy
       "result-json":
         '{"accepted":[{"id":"t1","reply":"Resolved by automation unblock"}],"rejected":["t2"]}',
       "validated-threads-json": '[{"id":"t1","reply":"Resolved by automation unblock"}]',
+      "has-thread-only-work": "true",
       "rejected-thread-count": "1",
       "skipped-reason": "",
     },

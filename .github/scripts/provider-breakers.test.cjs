@@ -186,6 +186,7 @@ const GATES = {
     ],
     jobs: { "unblock-pr": ".outputs.eligible == 'true'" },
     agentGatedJobs: {
+      "verify-unblock": ["needs.unblock-pr.outputs.has-structured-patch == 'true'"],
       "push-unblock": [
         "needs.unblock-pr.outputs.has-structured-success == 'true'",
         "needs.unblock-pr.outputs.has-structured-patch == 'true'",

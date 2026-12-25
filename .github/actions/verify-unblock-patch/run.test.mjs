@@ -152,6 +152,7 @@ test("prepareStagedChanges enforces expectedPatchSha256 digest binding", () => {
     fs.writeFileSync(path.join(dir, "app.txt"), "verified\n", "utf8");
   });
   const fakeStandards = fs.mkdtempSync(path.join(os.tmpdir(), "fake-standards-scan-"));
+  const fakeBin = fs.mkdtempSync(path.join(os.tmpdir(), "fake-gitleaks-bin-"));
   const guardrailsDir = path.join(fakeStandards, "components", "lefthook", "guardrails");
   fs.mkdirSync(guardrailsDir, { recursive: true });
   fs.writeFileSync(
@@ -161,8 +162,13 @@ test("prepareStagedChanges enforces expectedPatchSha256 digest binding", () => {
       mode: 0o755,
     },
   );
+  fs.writeFileSync(path.join(fakeBin, "gitleaks"), "#!/usr/bin/env bash\nexit 0\n", {
+    mode: 0o755,
+  });
+  const prevPath = process.env.PATH;
   const actualSha = crypto.createHash("sha256").update(fs.readFileSync(patchPath)).digest("hex");
   try {
+    process.env.PATH = `${fakeBin}${path.delimiter}${prevPath ?? ""}`;
     const mismatched = prepareStagedChanges({
       cwd: repoDir,
       patchFile: patchPath,
@@ -219,8 +225,10 @@ test("prepareStagedChanges enforces expectedPatchSha256 digest binding", () => {
     assert.deepEqual(emptyPlan.executedSteps, []);
     assert.ok(emptyPlan.skippedReason.length > 0);
   } finally {
+    process.env.PATH = prevPath;
     fs.rmSync(repoDir, { recursive: true, force: true });
     fs.rmSync(patchPath, { force: true });
     fs.rmSync(fakeStandards, { recursive: true, force: true });
+    fs.rmSync(fakeBin, { recursive: true, force: true });
   }
 });
