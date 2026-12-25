@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url);
 const gate = require("../automerge-dependabot/gate.cjs");
 
 const HUMAN_HOLD_LABELS = new Set(MERGE_HOLD_LABELS.map((label) => label.toLowerCase()));
-const ALLOWED_DEPENDABOT_OUTCOMES = new Set(["pass", "dependabot"]);
+const ALLOWED_DEPENDABOT_OUTCOMES = new Set(["pass", "clean", "dependabot"]);
 
 const ENABLE_AUTO_MERGE_MUTATION = `
   mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID!) {

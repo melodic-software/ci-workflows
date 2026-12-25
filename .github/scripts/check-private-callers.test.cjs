@@ -240,6 +240,97 @@ test("unreadable or unparsable private caller fails closed without leaking repo 
   }
 });
 
+test("required check name containing an apostrophe is fully redacted", () => {
+  const privateRepo = "secret-apostrophe-vault";
+  const privateCheck = "Ops' Vault Gate / Run Check";
+  const { status, combined } = runCheck({
+    base: { [REUSABLE]: BASE_REUSABLE },
+    head: { [REUSABLE]: BASE_REUSABLE.replace("    name: Run Check", "    name: Other Check") },
+    privateRepos: {
+      [privateRepo]: {
+        ".github/workflows/private-gate.yml": `on: push
+jobs:
+  gate:
+    name: "Ops' Vault Gate"
+    uses: ${REPOSITORY}/${REUSABLE}@main
+    with:
+      runner: x
+`,
+      },
+    },
+    rulesByRepo: {
+      [`${OWNER}/${privateRepo}`]: [
+        { parameters: { required_status_checks: [{ context: privateCheck }] } },
+      ],
+    },
+  });
+
+  assert.equal(status, 1, combined);
+  assert.match(
+    combined,
+    /::error::a required check is no longer reported; this would break 1 private caller\(s\) on main/u,
+  );
+  for (const leaked of [privateRepo, privateCheck, "Ops' Vault"]) {
+    assert.ok(!combined.includes(leaked), `leaked apostrophe check detail: ${leaked}\n${combined}`);
+  }
+});
+
+test("empty private repository discovery fails closed instead of exiting 0", () => {
+  const { status, combined } = runCheck({
+    base: { [REUSABLE]: BASE_REUSABLE },
+    head: { [REUSABLE]: BASE_REUSABLE.replace("echo ok", "echo ok2") },
+    privateRepos: {},
+  });
+
+  assert.equal(status, 1, combined);
+  assert.match(
+    combined,
+    /::error::caller check could not read a private caller source, so this change is not proven safe for private callers; rerun this job/u,
+  );
+});
+
+test("base branch advancing ahead of PR fork point does not report false violations", () => {
+  const targetDir = makeTemporaryDirectory("private-check-fork-");
+  git(targetDir, "init", "-q", "-b", "main");
+  commitFiles(targetDir, { [REUSABLE]: BASE_REUSABLE });
+  git(targetDir, "branch", "pr-branch");
+  commitFiles(targetDir, {
+    [REUSABLE]: BASE_REUSABLE.replace(
+      "        required: false\n",
+      "        required: false\n      added-on-main:\n        type: string\n        required: false\n",
+    ),
+  });
+  git(targetDir, "checkout", "-q", "pr-branch");
+  commitFiles(targetDir, {
+    [REUSABLE]: BASE_REUSABLE.replace("echo ok", "echo ok-from-pr"),
+  });
+
+  const privateRepo = "secret-consumer-ahead";
+  const result = spawnSync(process.execPath, [SCRIPT, "main", "HEAD", REPOSITORY], {
+    cwd: targetDir,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      ...createMockGithub({
+        [privateRepo]: {
+          ".github/workflows/use-new.yml": `on: push
+jobs:
+  call:
+    uses: ${REPOSITORY}/${REUSABLE}@main
+    with:
+      runner: x
+      added-on-main: value
+`,
+        },
+      }),
+    },
+  });
+
+  const combined = result.stdout + result.stderr;
+  assert.equal(result.status, 0, combined);
+  assert.ok(!combined.includes(privateRepo), combined);
+});
+
 test("required ruleset workflow trigger regression fails while redacting the workflow path", () => {
   const privateRepo = "secret-ruleset-repo";
   const rulesetWorkflow = ".github/workflows/pr-secret-gate-workflow.yml";

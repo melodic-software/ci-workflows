@@ -16,11 +16,6 @@ on:
         description: Head commit SHA or ref of the target repository pull request.
         required: true
         type: string
-      private-repositories:
-        description: Optional comma- or newline-separated allowlist of private `owner/repo` callers.
-        required: false
-        type: string
-        default: ''
       detail-file:
         description: Optional private-runner local path to write unredacted violation details.
         required: false
@@ -29,6 +24,9 @@ on:
     secrets:
       PRIVATE_CALLERS_TOKEN:
         description: Read-only token scoped to private caller repositories and branch rulesets.
+        required: true
+      PRIVATE_CALLERS_REPOSITORIES:
+        description: Optional secret comma- or newline-separated allowlist of private `owner/repo` callers.
         required: false
 
 permissions: {}
@@ -48,6 +46,6 @@ jobs:
           target-repository: ${{ inputs.target-repository }}
           base-ref: ${{ inputs.base-ref }}
           head-ref: ${{ inputs.head-ref }}
-          private-repositories: ${{ inputs.private-repositories }}
+          private-repositories: ${{ secrets.PRIVATE_CALLERS_REPOSITORIES }}
           detail-file: ${{ inputs.detail-file }}
-          token: ${{ secrets.PRIVATE_CALLERS_TOKEN || github.token }}
+          token: ${{ secrets.PRIVATE_CALLERS_TOKEN }}

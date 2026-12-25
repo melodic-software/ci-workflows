@@ -32,7 +32,9 @@ function resolveMergeBase(directory, baseRef, headRef) {
   try {
     return git(directory, ["merge-base", baseRef, headRef]).trim();
   } catch {
-    return baseRef;
+    throw new CallerReadError(
+      "caller check could not determine the merge base against the target repository; rerun this job",
+    );
   }
 }
 

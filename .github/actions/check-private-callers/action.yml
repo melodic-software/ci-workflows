@@ -16,7 +16,7 @@ inputs:
     description: Head commit SHA or ref of the target repository pull request.
     required: true
   private-repositories:
-    description: Optional comma- or newline-separated allowlist of private `owner/repo` callers.
+    description: Optional secret comma- or newline-separated allowlist of private `owner/repo` callers.
     required: false
     default: ''
   detail-file:
@@ -25,8 +25,7 @@ inputs:
     default: ''
   token:
     description: Token with read access to private caller repositories and their branch rulesets.
-    required: false
-    default: ${{ github.token }}
+    required: true
 
 runs:
   using: composite
@@ -51,6 +50,7 @@ runs:
         TARGET_DIR: ${{ github.workspace }}/.private-caller-target
         BASE_REF: ${{ inputs.base-ref }}
         HEAD_REF: ${{ inputs.head-ref }}
+        CALLER_VISIBILITY: ${{ github.event.repository.visibility }}
         PRIVATE_REPOSITORIES: ${{ inputs.private-repositories }}
         PRIVATE_CALLER_DETAIL_FILE: ${{ inputs.detail-file }}
         GH_TOKEN: ${{ inputs.token }}

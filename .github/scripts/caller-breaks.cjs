@@ -283,11 +283,11 @@ class Surface {
 function redactProblem(problem) {
   return problem
     .replace(
-      /required check '[^']*' is no longer reported/gu,
+      /^required check '.*' is no longer reported$/su,
       "a required check is no longer reported",
     )
     .replace(
-      /^.+: a ruleset requires it, but it no longer runs on (.+)$/u,
+      /^.+: a ruleset requires it, but it no longer runs on (.+)$/su,
       "a required workflow no longer runs on $1",
     );
 }
@@ -356,9 +356,15 @@ function publicRepositories(owner) {
 function privateRepositories(owner, options = {}) {
   return reading(
     `the private repositories of ${owner}`,
-    () => api(`orgs/${owner}/repos?type=private&per_page=100`),
+    () => {
+      const active = api(`orgs/${owner}/repos?type=private&per_page=100`).filter(
+        (entry) => entry.visibility === "private" && !entry.archived,
+      );
+      if (active.length === 0) throw new Error("the list is empty");
+      return active;
+    },
     options,
-  ).filter((entry) => entry.visibility === "private" && !entry.archived);
+  );
 }
 
 function gitAuthEnv(token) {
@@ -429,19 +435,27 @@ function readPrivateCallers({ repository, repositories = [], token = "", redactE
   const listed = selectPrivateRepositories({ owner, repositories, redactErrors });
   const root = mkdtempSync(join(tmpdir(), "private-callers-"));
   try {
-    return listed
-      .filter((entry) => entry.full_name.toLowerCase() !== repository.toLowerCase())
-      .map((entry) => ({
+    const targets = listed.filter(
+      (entry) => entry.full_name.toLowerCase() !== repository.toLowerCase(),
+    );
+    if (targets.length === 0) {
+      throw new CallerReadError(
+        redactErrors
+          ? "caller check could not read a private caller source, so this change is not proven safe for private callers; rerun this job"
+          : `caller check found no private callers for ${repository}`,
+      );
+    }
+    return targets.map((entry) => ({
+      repository: entry.full_name,
+      rules: readRules(entry, source.id, { redactErrors }),
+      files: readTree({
+        directory: cloneCaller(entry.full_name, root, [".github"], { token, redactErrors }),
+        revision: "HEAD",
         repository: entry.full_name,
-        rules: readRules(entry, source.id, { redactErrors }),
-        files: readTree({
-          directory: cloneCaller(entry.full_name, root, [".github"], { token, redactErrors }),
-          revision: "HEAD",
-          repository: entry.full_name,
-          mentions: repository,
-          redactErrors,
-        }),
-      }));
+        mentions: repository,
+        redactErrors,
+      }),
+    }));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
