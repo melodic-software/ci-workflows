@@ -13,10 +13,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function normalizeTsPath(rawPath: string): string {
-  return path.posix
-    .normalize(rawPath.replaceAll("\\", "/"))
-    .replace(/^\.\//u, "")
-    .replace(/\/+$/u, "");
+  const withoutConfigDir = rawPath.replaceAll("\\", "/").replace(/^\$\{configDir\}(?:\/|$)/u, "");
+  return path.posix.normalize(withoutConfigDir).replace(/^\.\//u, "").replace(/\/+$/u, "");
 }
 
 function escapeRegexLiteral(value: string): string {
@@ -71,6 +69,7 @@ function parseTsconfigMatcher(tsconfig: string): ((file: string) => boolean) | u
     return undefined;
   }
   if (!isRecord(parsed)) return undefined;
+  if (parsed.extends !== undefined) return undefined;
 
   const compilerOptions = isRecord(parsed.compilerOptions) ? parsed.compilerOptions : {};
   const isTrue = (value: unknown): boolean => typeof value === "boolean" && value;

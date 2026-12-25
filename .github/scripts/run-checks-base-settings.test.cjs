@@ -405,6 +405,9 @@ test("a removed tsconfig.json only blocks on files covered by its files, include
     ['{ "compilerOptions": { "outDir": "." } }', { "src/app.ts": "" }, "src/app.ts"],
     ['{ "compilerOptions": { "outDir": "./" } }', { "src/app.ts": "" }, "src/app.ts"],
     ['{ "exclude": [""] }', { "src/app.ts": "" }, "src/app.ts"],
+    ['{ "extends": "./base.json", "files": [] }', { "src/app.ts": "" }, "src/app.ts"],
+    [`{ "include": ["$${"{configDir}"}/src"] }`, { "scripts/tool.ts": "" }, undefined],
+    [`{ "include": ["$${"{configDir}"}/src"] }`, { "src/app.ts": "" }, "src/app.ts"],
   ]) {
     const base = { "tsconfig.json": tsconfig, ...files, ...runChecks({}) };
     const { removedConfigs } = await resolveChange(base, { "tsconfig.json": null });

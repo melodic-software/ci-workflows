@@ -169,6 +169,7 @@ run_systemd() {
     else
       unit_name="${file##*/}"
       escaped_unit="$(printf '%s' "$unit_name" | sed 's/[][\.^$*+?(){}|]/\\&/g')"
+      escaped_unit="${escaped_unit//@\\./@[^/[:space:]]*\\.}"
       output="$(grep -E "(^|[/[:space:]'\"\`])${escaped_unit}([:[:space:]'\"\`]|$)" <<<"$output")" || continue
       output="$(grep -Ev "$command_missing_here" <<<"$output")" || continue
     fi
