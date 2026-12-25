@@ -112,19 +112,20 @@ const AZURE_IAC_DIR_PATTERN =
 const AZURE_MANIFEST_PATTERNS: readonly RegExp[] = Object.freeze([
   /(?:^|\/)azure\.ya?ml$/iu,
   /(?:^|\/)\.?azure-pipelines[^/]*\.ya?ml$/iu,
+  /(?:^|\/)\.?azure-pipelines\//iu,
 ]);
 
 const AZURE_IAC_CLOUD_DEPLOY_PATTERNS: readonly RegExp[] = Object.freeze([
   /(?:^|\/)(?:azure|azure-(?:iac|infra|deploy|cloud|arm|stack))\//iu,
-  /(?:^|[/_.-])azure[-_.]?(?:deploy|deployer|deployment|deployments|infra|provision|provisioning|provisioner|arm|cloud|iac|stack|resource|rg|cluster|acr|vm|sku|subscription)(?=$|[/_.-]|[A-Z])/iu,
+  /(?:^|[/_.-])azure[-_.]?(?:deploy|deployer|deployment|deployments|infra|provision|provisioning|provisioner|arm|cloud|iac|stack|resource|rg|cluster|acr|vm|sku|subscription)(?=$|[/_.-])/iu,
 ]);
 
 const DEVELOPER_DOTFILE_OR_CLI_EXTENSION_EXCLUSIONS: readonly RegExp[] = Object.freeze([
   /(?:^|\/)(?:private_)?dot_/iu,
   /(?:^|\/)\.chezmoi(?:scripts)?\//iu,
   /(?:^|\/)run_(?:once|onchange)_/iu,
-  /(?:^|[/_.-])azure[-_.]?cli(?=$|[/_.-]|[A-Z])/iu,
-  /(?:^|[/_.-])cli[-_.]?extensions?(?=$|[/_.-]|[A-Z])/iu,
+  /(?:^|[/_.-])azure[-_.]?cli(?=$|[/_.-])/iu,
+  /(?:^|[/_.-])cli[-_.]?extensions?(?=$|[/_.-])/iu,
 ]);
 
 const HARD_IAC_CORE_TOKENS: readonly PathTokenSpec[] = Object.freeze([

@@ -152,6 +152,15 @@ test("runPreviewMergeRisk evaluates explicit paths, config discovery, renames, a
   );
   assert.equal(extracted.mergeRiskEnabled, false);
   assert.deepEqual(extracted.escalateOn, ["billing"]);
+
+  assert.throws(
+    () =>
+      runPreviewMergeRisk(
+        parsePreviewMergeRiskArgs(["--config", "/missing/automation.json", "src/a.ts"], "/repo"),
+        makeAdapters({ readTextFile: () => null }),
+      ),
+    /Config file not found/u,
+  );
 });
 
 test("preview-merge-risk CLI outputs valid JSON, exits with 2 on --fail-on-hold, and rejects flag-like --base refs", () => {

@@ -40,15 +40,15 @@ const DEFAULT_HUNK_DIRECTION_RULES: readonly HunkDirectionRule[] = Object.freeze
     id: "workflow-write-permission-added",
     direction: "permission-widening",
     pathPattern: WORKFLOW_PATH_RE,
-    addedPattern:
-      /\b(?:permissions:\s*write-all|(?:id-token|contents|packages|security-events|actions|pull-requests|issues|deployments):\s*write)\b/iu,
+    addedPattern: /\b(?:permissions:\s*write-all|[a-z][a-z-]*:\s*write)\b/iu,
     reason: "workflow adds write or OIDC token permissions",
   }),
   Object.freeze({
     id: "workflow-privileged-trigger-added",
     direction: "permission-widening",
     pathPattern: WORKFLOW_PATH_RE,
-    addedPattern: /^\s*(?:pull_request_target|workflow_run)\s*:/iu,
+    addedPattern:
+      /(?:^\s*(?:-\s*)?(?:pull_request_target|workflow_run)\s*:?|^\s*on\s*:[^\n]*\b(?:pull_request_target|workflow_run)\b)/iu,
     reason: "workflow introduces privileged pull_request_target or workflow_run trigger",
   }),
   Object.freeze({
@@ -81,12 +81,28 @@ const DEFAULT_HUNK_DIRECTION_RULES: readonly HunkDirectionRule[] = Object.freeze
     reason: "automation.json disables or downgrades a security/review gate",
   }),
   Object.freeze({
-    id: "zizmor-persona-loosened",
+    id: "zizmor-persona-loosened-from-pedantic",
     direction: "control-weakening",
     pathPattern: POLICY_OR_SCANNER_PATH_RE,
     removedPattern: /\bpersona\s*:\s*pedantic\b/iu,
-    addedPattern: /\bpersona\s*:\s*(?:regular|auditor)\b/iu,
-    reason: "zizmor persona lowered from pedantic",
+    addedPattern: /\bpersona\s*:\s*regular\b/iu,
+    reason: "zizmor persona lowered from pedantic to regular",
+  }),
+  Object.freeze({
+    id: "zizmor-persona-loosened-from-auditor",
+    direction: "control-weakening",
+    pathPattern: POLICY_OR_SCANNER_PATH_RE,
+    removedPattern: /\bpersona\s*:\s*auditor\b/iu,
+    addedPattern: /\bpersona\s*:\s*(?:pedantic|regular)\b/iu,
+    reason: "zizmor persona lowered from auditor",
+  }),
+  Object.freeze({
+    id: "zizmor-persona-tightened-to-auditor",
+    direction: "control-hardening",
+    pathPattern: POLICY_OR_SCANNER_PATH_RE,
+    removedPattern: /\bpersona\s*:\s*(?:regular|pedantic)\b/iu,
+    addedPattern: /\bpersona\s*:\s*auditor\b/iu,
+    reason: "zizmor persona tightened to auditor",
   }),
   Object.freeze({
     id: "codeowners-entry-removed",

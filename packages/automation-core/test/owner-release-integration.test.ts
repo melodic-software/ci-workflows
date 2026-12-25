@@ -9,11 +9,12 @@ test("cross-capability owner-release verification clears HOLD_PATH_FLOOR deadloc
   const validRelease = verifyOwnerReleaseReceipt({
     expectedHeadSha: HEAD_SHA,
     trustedOwnerIds: [101],
+    holdCreatedAt: "2026-12-25T18:00:00Z",
     comments: [
       {
         authorId: 101,
         authorLogin: "owner",
-        body: `/release-hold ${HEAD_SHA.slice(0, 10)}`,
+        body: `/release-hold ${HEAD_SHA}`,
         createdAt: "2026-12-25T18:30:00Z",
         updatedAt: "2026-12-25T18:30:00Z",
       },
@@ -71,11 +72,12 @@ test("cross-capability owner-release verification clears HOLD_PATH_FLOOR deadloc
   const staleRelease = verifyOwnerReleaseReceipt({
     expectedHeadSha: HEAD_SHA,
     trustedOwnerIds: [101],
+    holdCreatedAt: "2026-12-25T18:00:00Z",
     comments: [
       {
         authorId: 101,
         authorLogin: "owner",
-        body: `/release-hold ${"f".repeat(10)}`,
+        body: `/release-hold ${"f".repeat(40)}`,
         createdAt: "2026-12-25T18:30:00Z",
         updatedAt: "2026-12-25T18:30:00Z",
       },

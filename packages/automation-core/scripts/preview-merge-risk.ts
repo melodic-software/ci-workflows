@@ -94,12 +94,23 @@ function readGitPatchHunks(params: {
   readonly repoDir: string;
   readonly baseRef?: string | undefined;
   readonly staged: boolean;
-}): readonly DiffHunkSample[] {
+}): readonly DiffHunkSample[] | undefined {
   const args = params.staged
-    ? ["diff", "--cached", "--no-ext-diff", "-U0"]
+    ? [
+        "diff",
+        "--cached",
+        "--no-ext-diff",
+        "--no-color",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        "-U0",
+      ]
     : [
         "diff",
         "--no-ext-diff",
+        "--no-color",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
         "-U0",
         "--end-of-options",
         `${validateBaseRef(params.baseRef ?? "origin/main")}...HEAD`,
@@ -109,7 +120,11 @@ function readGitPatchHunks(params: {
     encoding: "utf8",
     maxBuffer: MAX_GIT_DIFF_BUFFER_BYTES,
   });
-  return parseUnifiedDiffHunks(patch);
+  const parsed = parseUnifiedDiffHunks(patch);
+  if (patch.trim() !== "" && parsed.length === 0) {
+    return undefined;
+  }
+  return parsed;
 }
 
 function createDefaultAdapters(): PreviewMergeRiskAdapters {

@@ -31,8 +31,11 @@ function isTrustedOwner(
 function isAfterHoldTimestamp(
   timestamp: string | undefined,
   holdCreatedAt: string | undefined,
+  requireHoldTimestamp: boolean,
 ): boolean {
-  if (holdCreatedAt === undefined || holdCreatedAt.trim() === "") return true;
+  if (holdCreatedAt === undefined || holdCreatedAt.trim() === "") {
+    return !requireHoldTimestamp;
+  }
   const holdMs = Date.parse(holdCreatedAt);
   if (!Number.isFinite(holdMs)) return false;
   if (!timestamp) return false;
@@ -148,14 +151,17 @@ function checkApprovedReview(params: {
 }): OwnerReleaseVerification | null {
   for (const review of collectLatestOwnerReviews(params)) {
     if (String(review.state ?? "").toUpperCase() !== "APPROVED") continue;
-    if (!isAfterHoldTimestamp(review.submittedAt, params.holdCreatedAt)) continue;
+    if (!isAfterHoldTimestamp(review.submittedAt, params.holdCreatedAt, false)) continue;
     const actor = review.authorLogin || String(review.authorId ?? "owner");
+    const reviewCommitId = String(review.commitId ?? "")
+      .trim()
+      .toLowerCase();
     return Object.freeze({
       valid: true,
       source: "owner-review-approval",
       actorLogin: actor,
-      matchedSha: params.expectedHeadSha,
-      reason: `merge-risk hold released by owner (${actor}) via APPROVED review on ${params.expectedHeadSha.slice(0, 7)}`,
+      matchedSha: reviewCommitId,
+      reason: `merge-risk hold released by owner (${actor}) via APPROVED review on ${reviewCommitId.slice(0, 7)}`,
     });
   }
   return null;
@@ -181,7 +187,7 @@ function verifySingleReleaseComment(params: {
   if (comment.performedViaGithubApp) return null;
   if (!isTrustedOwner(comment, params.trustedIds, params.trustedLogins)) return null;
   if (!isUneditedComment(comment)) return null;
-  if (!isAfterHoldTimestamp(comment.createdAt, params.holdCreatedAt)) return null;
+  if (!isAfterHoldTimestamp(comment.createdAt, params.holdCreatedAt, true)) return null;
   const parsed = parseOwnerReleaseCommand(comment.body, params.commandPrefix);
   if (!parsed) return null;
   const exactRequired = parsed.source === "owner-release-marker" || params.requireExactForCommand;
@@ -191,8 +197,8 @@ function verifySingleReleaseComment(params: {
     valid: true,
     source: parsed.source,
     actorLogin: actor,
-    matchedSha: params.expectedHeadSha,
-    reason: `merge-risk hold released by owner (${actor}) for ${params.expectedHeadSha.slice(0, 7)} via ${parsed.source}`,
+    matchedSha: parsed.shaToken,
+    reason: `merge-risk hold released by owner (${actor}) for ${parsed.shaToken.slice(0, 7)} via ${parsed.source}`,
   });
 }
 
@@ -205,7 +211,7 @@ function checkReleaseComment(params: {
   readonly policy: OwnerReleasePolicyConfig;
 }): OwnerReleaseVerification | null {
   const commandPrefix = params.policy.allowOwnerReleaseCommand ?? DEFAULT_OWNER_RELEASE_COMMAND;
-  const requireExactForCommand = Boolean(params.policy.requireExactHeadSha);
+  const requireExactForCommand = params.policy.requireExactHeadSha ?? true;
 
   for (let i = params.comments.length - 1; i >= 0; i -= 1) {
     const comment = params.comments[i];

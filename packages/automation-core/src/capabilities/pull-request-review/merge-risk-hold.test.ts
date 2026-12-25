@@ -436,8 +436,20 @@ test("semantic merge-risk-classifier clean allow clears deterministic escalateOn
       ...cleanAllowOutcome,
       axis: "cost-risk",
     },
+    changedPaths: ["src/quota-label.ts"],
   });
   assert.equal(costRiskAxisNeverCleared.mergeRiskHold, true);
+
+  const humanReviewRequiredNeverCleared = reducePrPipelineVerdicts({
+    ...basePass,
+    mergeRiskEscalationReasons: ["matched escalateOn rule 'billing'"],
+    semanticClassifierOutcome: {
+      ...cleanAllowOutcome,
+      humanReviewRequired: true,
+    },
+    changedPaths: ["src/quota-label.ts"],
+  });
+  assert.equal(humanReviewRequiredNeverCleared.mergeRiskHold, true);
 
   const lowConfidenceNeverCleared = reducePrPipelineVerdicts({
     ...basePass,
@@ -446,6 +458,7 @@ test("semantic merge-risk-classifier clean allow clears deterministic escalateOn
       ...cleanAllowOutcome,
       confidence: 0.55,
     },
+    changedPaths: ["src/quota-label.ts"],
   });
   assert.equal(lowConfidenceNeverCleared.mergeRiskHold, true);
 
@@ -456,6 +469,7 @@ test("semantic merge-risk-classifier clean allow clears deterministic escalateOn
       ...cleanAllowOutcome,
       mode: "off",
     },
+    changedPaths: ["src/quota-label.ts"],
   });
   assert.equal(classifierOffNeverCleared.mergeRiskHold, true);
 

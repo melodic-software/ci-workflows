@@ -93,7 +93,7 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
           {
             id: 2,
             user: { id: 101, login: "owner", type: "User" },
-            body: `/release-hold ${HEAD_SHA.slice(0, 8)}`,
+            body: `/release-hold ${HEAD_SHA}`,
             created_at: "2026-12-25T18:10:00Z",
             updated_at: "2026-12-25T18:10:00Z",
             performed_via_github_app: null,

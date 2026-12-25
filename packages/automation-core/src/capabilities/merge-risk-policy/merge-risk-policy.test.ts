@@ -94,6 +94,42 @@ test("evaluateChangeDirection distinguishes weakening/widening from hardening, c
   });
   assert.equal(zizmorWeakening.direction, "control-weakening");
 
+  const zizmorAuditorLoosened = evaluateChangeDirection({
+    files: [{ filename: ".github/zizmor.yml" }],
+    hunks: [
+      {
+        filename: ".github/zizmor.yml",
+        removedLines: ["persona: auditor"],
+        addedLines: ["persona: pedantic"],
+      },
+    ],
+  });
+  assert.equal(zizmorAuditorLoosened.direction, "control-weakening");
+
+  const zizmorTightenedToAuditor = evaluateChangeDirection({
+    files: [{ filename: ".github/zizmor.yml" }],
+    hunks: [
+      {
+        filename: ".github/zizmor.yml",
+        removedLines: ["persona: pedantic"],
+        addedLines: ["persona: auditor"],
+      },
+    ],
+  });
+  assert.equal(zizmorTightenedToAuditor.direction, "control-hardening");
+
+  const inlineTriggerAndChecksWrite = evaluateChangeDirection({
+    files: [{ filename: ".github/workflows/ci.yml" }],
+    hunks: [
+      {
+        filename: ".github/workflows/ci.yml",
+        removedLines: [],
+        addedLines: ["on: [push, workflow_run]", "  checks: write"],
+      },
+    ],
+  });
+  assert.equal(inlineTriggerAndChecksWrite.direction, "permission-widening");
+
   const workflowWidening = evaluateChangeDirection({
     files: [{ filename: ".github/workflows/ci.yml" }],
     hunks: [
@@ -265,7 +301,7 @@ test("verifyOwnerReleaseReceipt enforces SHA binding, owner identity, and hold t
     comments: [
       {
         authorLogin: "owner",
-        body: "/release-hold a1b2c3d4e5",
+        body: `/release-hold ${HEAD_SHA}`,
         createdAt: "2026-12-25T18:30:00Z",
         updatedAt: "2026-12-25T18:30:00Z",
       },
@@ -274,6 +310,36 @@ test("verifyOwnerReleaseReceipt enforces SHA binding, owner identity, and hold t
   });
   assert.equal(commandRelease.valid, true);
   assert.equal(commandRelease.source, "owner-release-command");
+  assert.equal(commandRelease.matchedSha, HEAD_SHA);
+
+  const shortPrefixRejectedByDefault = verifyOwnerReleaseReceipt({
+    expectedHeadSha: HEAD_SHA,
+    trustedOwnerLogins: ["owner"],
+    comments: [
+      {
+        authorLogin: "owner",
+        body: `/release-hold ${HEAD_SHA.slice(0, 8)}`,
+        createdAt: "2026-12-25T18:30:00Z",
+        updatedAt: "2026-12-25T18:30:00Z",
+      },
+    ],
+    holdCreatedAt: "2026-12-25T18:00:00Z",
+  });
+  assert.equal(shortPrefixRejectedByDefault.valid, false);
+
+  const missingHoldTimestampRejected = verifyOwnerReleaseReceipt({
+    expectedHeadSha: HEAD_SHA,
+    trustedOwnerLogins: ["owner"],
+    comments: [
+      {
+        authorLogin: "owner",
+        body: `/release-hold ${HEAD_SHA}`,
+        createdAt: "2026-12-25T18:30:00Z",
+        updatedAt: "2026-12-25T18:30:00Z",
+      },
+    ],
+  });
+  assert.equal(missingHoldTimestampRejected.valid, false);
 
   assert.equal(parseOwnerReleaseCommand(`log output\n${marker}`), null);
   assert.equal(parseOwnerReleaseCommand("```\n/release-hold a1b2c3d\n```"), null);
@@ -490,11 +556,12 @@ test("evaluateMergeRiskPolicy produces 3-tier outcomes and resolves #23758 deadl
     ownerRelease: {
       expectedHeadSha: HEAD_SHA,
       trustedOwnerIds: [101],
+      holdCreatedAt: "2026-12-25T18:00:00Z",
       comments: [
         {
           authorId: 101,
           authorLogin: "owner",
-          body: `/release-hold ${HEAD_SHA.slice(0, 8)}`,
+          body: `/release-hold ${HEAD_SHA}`,
           createdAt: "2026-12-25T18:30:00Z",
           updatedAt: "2026-12-25T18:30:00Z",
         },
@@ -504,6 +571,41 @@ test("evaluateMergeRiskPolicy produces 3-tier outcomes and resolves #23758 deadl
   assert.equal(releasedDeadlock.tier, "allow-with-digest");
   assert.equal(releasedDeadlock.holdRequired, false);
   assert.equal(releasedDeadlock.ownerReleaseApplied, true);
+
+  const zizmorLooseningHeldEvenOnLocalRadius = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: ownerActor,
+    files: [{ filename: ".github/zizmor.yml" }],
+    hunks: [
+      {
+        filename: ".github/zizmor.yml",
+        removedLines: ["persona: pedantic"],
+        addedLines: ["persona: regular"],
+      },
+    ],
+  });
+  assert.equal(zizmorLooseningHeldEvenOnLocalRadius.tier, "hold-critical");
+  assert.equal(zizmorLooseningHeldEvenOnLocalRadius.holdRequired, true);
+
+  const semanticSecurityCriticalOnLocalHeld = evaluateMergeRiskPolicy({
+    headSha: HEAD_SHA,
+    actor: ownerActor,
+    files: [{ filename: "src/auth/session.ts" }],
+    hunks: [{ filename: "src/auth/session.ts", addedLines: ["return true;"], removedLines: [] }],
+    semanticClassifierOutcome: {
+      mode: "enforcing",
+      status: "hold",
+      humanReviewRequired: true,
+      axis: "security-critical",
+      confidence: 0.9,
+      scopeDeltaChanged: false,
+      policySelfEdit: false,
+      breakGlassApplied: false,
+      reason: "Auth bypass",
+    },
+  });
+  assert.equal(semanticSecurityCriticalOnLocalHeld.tier, "hold-critical");
+  assert.equal(semanticSecurityCriticalOnLocalHeld.holdRequired, true);
 
   const staleHeadBindingRejected = evaluateMergeRiskPolicy({
     headSha: HEAD_SHA,

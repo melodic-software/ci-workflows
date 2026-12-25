@@ -175,10 +175,20 @@ function loadPreviewMergeRiskConfig(
   options: PreviewMergeRiskOptions,
   adapters: PreviewMergeRiskAdapters,
 ): PreviewMergeRiskConfig {
-  const candidates = options.configPath
-    ? [options.configPath]
-    : DEFAULT_AUTOMATION_CONFIG_CANDIDATES.map((rel) => adapters.joinPath(options.repoDir, rel));
+  if (options.configPath) {
+    const raw = adapters.readTextFile(options.configPath);
+    if (raw === null) {
+      throw new Error(`Config file not found: ${options.configPath}`);
+    }
+    const loaded = extractMergeRiskConfigFromJson(raw, options.configPath);
+    return options.escalateOnOverride === undefined
+      ? loaded
+      : Object.freeze({ ...loaded, escalateOn: options.escalateOnOverride });
+  }
 
+  const candidates = DEFAULT_AUTOMATION_CONFIG_CANDIDATES.map((rel) =>
+    adapters.joinPath(options.repoDir, rel),
+  );
   for (const candidate of candidates) {
     const raw = adapters.readTextFile(candidate);
     if (raw === null) continue;

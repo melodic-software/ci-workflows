@@ -72,13 +72,11 @@ function collectDimensionHoldReasons(params: {
       reasons.push("untrusted-external actor modifies non-doc/test repository paths");
     }
   }
-  if (
-    (direction === "permission-widening" ||
-      direction === "control-weakening" ||
-      direction === "unknown") &&
-    radius !== "reversible-local"
-  ) {
+  if (direction === "permission-widening" || direction === "control-weakening") {
     reasons.push(`${direction} change on ${radius} path(s)`);
+  }
+  if (direction === "unknown" && radius !== "reversible-local") {
+    reasons.push(`unknown change direction on ${radius} path(s)`);
   }
   if (radius === "irreversible-live-prod") {
     reasons.push("touches irreversible live-prod/IaC path(s)");
