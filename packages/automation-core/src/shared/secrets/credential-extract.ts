@@ -133,6 +133,7 @@ export function parseStructuredAgentCredential(
     readonly authMode: AuthMode;
     readonly envVar: string;
     readonly secretName: string;
+    readonly preserveJsonDocument?: boolean | undefined;
   },
 ): AgentCredential {
   const trimmed = raw.trim();
@@ -161,6 +162,15 @@ export function parseStructuredAgentCredential(
     );
   }
   const obj = unwrapVaultPayload(parsedJson);
+  if (defaults.preserveJsonDocument) {
+    return Object.freeze({
+      provider: defaults.provider,
+      authMode: defaults.authMode,
+      envVar: defaults.envVar,
+      secretName: defaults.secretName,
+      value: JSON.stringify(obj),
+    });
+  }
   const tokenValue = extractRecordString(obj, [
     "value",
     "token",

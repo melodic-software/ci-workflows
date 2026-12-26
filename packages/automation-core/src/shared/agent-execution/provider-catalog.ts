@@ -18,6 +18,7 @@ export interface ProviderMetadata {
   readonly defaultEnvVar: string;
   readonly meteredEnvVar: string;
   readonly supportsFallbackCredential: boolean;
+  readonly oauthCredentialFormat: "token" | "json-document";
 }
 
 const ANTHROPIC: ProviderMetadata = Object.freeze({
@@ -27,6 +28,7 @@ const ANTHROPIC: ProviderMetadata = Object.freeze({
   defaultEnvVar: "CLAUDE_CODE_OAUTH_TOKEN",
   meteredEnvVar: "ANTHROPIC_API_KEY",
   supportsFallbackCredential: true,
+  oauthCredentialFormat: "token",
 });
 
 const OPENAI: ProviderMetadata = Object.freeze({
@@ -36,6 +38,7 @@ const OPENAI: ProviderMetadata = Object.freeze({
   defaultEnvVar: "CODEX_AUTH_JSON",
   meteredEnvVar: "OPENAI_API_KEY",
   supportsFallbackCredential: false,
+  oauthCredentialFormat: "json-document",
 });
 
 const PROVIDER_METADATA_BY_ALIAS: ReadonlyMap<string, ProviderMetadata> = new Map<
@@ -112,11 +115,14 @@ export async function resolveRunnerCredentialValue(params: {
   readonly oidcToken?: string | undefined;
   readonly executor?: SecretCommandExecutor | undefined;
 }): Promise<AgentCredential> {
+  const meta = getProviderMetadata(params.provider);
   const binding = resolveProviderCredentialBinding({
     provider: params.provider,
     authMode: params.authMode,
     envMapping: params.envMapping,
   });
+  const preserveJsonDocument =
+    binding.authMode === "oauth-secret" && meta.oauthCredentialFormat === "json-document";
   const secretProvider = params.secretProvider ?? "env";
   if (secretProvider === "env") {
     const raw = (params.env ?? process.env)[binding.envVar] ?? "";
@@ -125,6 +131,7 @@ export async function resolveRunnerCredentialValue(params: {
       authMode: binding.authMode,
       envVar: binding.envVar,
       secretName: binding.secretName,
+      preserveJsonDocument,
     });
   }
   return resolveSecretCredential({

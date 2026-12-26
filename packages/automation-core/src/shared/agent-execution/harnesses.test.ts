@@ -29,6 +29,7 @@ import {
   type HarnessDriver,
   providerSupportsFallbackCredential,
   resolveProviderCredentialBinding,
+  resolveRunnerCredentialValue,
   resolveStageAdapterConfig,
   resolveToolsForHarness,
   withCanonicalOutcomeWriter,
@@ -866,6 +867,51 @@ test("codexDriver runs through createExecutionPipeline via HarnessDriver capabil
       stderr: "401 Unauthorized: invalid api key",
     });
     assert.equal(authFailure.failureClass, "auth");
+
+    const readOnlyPrepared = codexDriver.prepareInvocation({
+      invocation: makeInvocation({
+        stage: "code-review",
+        model: "gpt-6.3-astra",
+        permissionMode: undefined,
+        allowedTools: ["read", "search"],
+      }),
+      allowedEffects: ["read-only"],
+      promptText: "Review only",
+    });
+    try {
+      assert.ok(readOnlyPrepared.args?.includes("read-only"));
+      assert.ok(!readOnlyPrepared.args?.includes("workspace-write"));
+    } finally {
+      readOnlyPrepared.cleanup();
+    }
+
+    const oauthCred = await resolveRunnerCredentialValue({
+      provider: "openai",
+      authMode: "oauth-secret",
+      env: { CODEX_AUTH_JSON: JSON.stringify({ tokens: { access_token: "tok-test-1" } }) },
+    });
+    const oauthPrepared = codexDriver.prepareInvocation({
+      invocation: makeInvocation({
+        stage: "work-implementation",
+        model: "gpt-6.3-astra",
+        permissionMode: undefined,
+        allowedTools: ["read", "search", "edit"],
+        credential: oauthCred,
+      }),
+      allowedEffects: ["branch-push"],
+      promptText: "Implement change",
+    });
+    try {
+      assert.ok(oauthPrepared.args?.includes("workspace-write"));
+      assert.equal(oauthPrepared.env.CODEX_AUTH_JSON, undefined);
+      const authFile = path.join(oauthPrepared.env.CODEX_HOME ?? "", "auth.json");
+      assert.equal(fs.existsSync(authFile), true);
+      assert.deepEqual(JSON.parse(fs.readFileSync(authFile, "utf8")), {
+        tokens: { access_token: "tok-test-1" },
+      });
+    } finally {
+      oauthPrepared.cleanup();
+    }
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
