@@ -121,6 +121,12 @@ export function renderFailoverStepSummary(context: SummaryContext): string {
     `- **Reason**: \`${decision.reason}\``,
     `- **Private Spend**: ${formatOptionalCurrency(decision.metrics.privateSpendUsd)} (${formatOptionalPercent(decision.metrics.utilizationPercent)})`,
     `- **Projected 30-Day Spend**: ${formatOptionalCurrency(decision.metrics.projected30DaySpendUsd)}`,
+    ...(decision.metrics.rolling7DayProjected30DaySpendUsd !== undefined &&
+    decision.metrics.rolling7DayProjected30DaySpendUsd !== null
+      ? [
+          `- **Rolling 7-Day Projected 30-Day Spend**: ${formatOptionalCurrency(decision.metrics.rolling7DayProjected30DaySpendUsd)} (${formatOptionalCurrency(decision.metrics.rolling7DaySpendUsd ?? null)} over ${decision.metrics.rolling7DayWindowDays ?? 7}d)`,
+        ]
+      : []),
     `- **Protected Deploy Reserve**: $${decision.metrics.protectedReserveUsd.toFixed(2)}`,
   );
 
@@ -189,6 +195,10 @@ export function serializeGitHubOutputs(context: SummaryContext): string {
     formatOutputLine("private-spend-usd", String(decision.metrics.privateSpendUsd ?? "")),
     formatOutputLine("utilization-percent", String(decision.metrics.utilizationPercent ?? "")),
     formatOutputLine("projected-30d-usd", String(decision.metrics.projected30DaySpendUsd ?? "")),
+    formatOutputLine(
+      "rolling-7d-projected-30d-usd",
+      String(decision.metrics.rolling7DayProjected30DaySpendUsd ?? ""),
+    ),
     formatOutputLine("overflow-spend-usd", String(decision.metrics.overflowSpendUsd ?? "")),
     formatOutputLine("patch-count", String(decision.patches.length)),
     formatOutputLine("alert-count", String(decision.alerts.length)),

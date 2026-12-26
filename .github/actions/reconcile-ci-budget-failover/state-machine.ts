@@ -65,10 +65,20 @@ function buildMetrics(
     (primaryTier.monthlyBudgetUsd * primaryTier.protectedReservePercent) / 100,
   );
   const overflowSpendUsd = overflowBilling?.ok ? overflowBilling.spendUsd : null;
+  const hasRollingProjection =
+    billingSummary?.rolling7DayProjected30DaySpendUsd !== undefined &&
+    billingSummary.rolling7DayProjected30DaySpendUsd !== null;
   return Object.freeze({
     privateSpendUsd: billingSummary?.privateSpendUsd ?? null,
     utilizationPercent: billingSummary?.utilizationPercent ?? null,
     projected30DaySpendUsd: billingSummary?.projected30DaySpendUsd ?? null,
+    ...(hasRollingProjection
+      ? {
+          rolling7DaySpendUsd: billingSummary.rolling7DaySpendUsd ?? null,
+          rolling7DayWindowDays: billingSummary.rolling7DayWindowDays ?? null,
+          rolling7DayProjected30DaySpendUsd: billingSummary.rolling7DayProjected30DaySpendUsd,
+        }
+      : {}),
     remainingBudgetUsd: billingSummary?.remainingBudgetUsd ?? null,
     protectedReserveUsd,
     overflowSpendUsd,
