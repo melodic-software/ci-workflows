@@ -104,6 +104,7 @@ function handleCodexFailure(
       state.turnsUsed += 1;
     }
     activeTurnByState.set(state, false);
+    clearRecoveredTransientErrors(state);
   }
   const errorRec = asRecord(obj.error);
   const message =

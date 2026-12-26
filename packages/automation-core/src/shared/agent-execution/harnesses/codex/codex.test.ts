@@ -33,6 +33,12 @@ function findPackageRoot(startDir: string): string {
 
 const PACKAGE_ROOT = findPackageRoot(import.meta.dirname);
 
+const HOSTED_ENV: Readonly<Record<string, string>> = Object.freeze({
+  PATH: "/usr/bin:/bin",
+  GITHUB_ACTIONS: "true",
+  RUNNER_ENVIRONMENT: "github-hosted",
+});
+
 function makeCodexInvocation(overrides?: Partial<AgentInvocation>): AgentInvocation {
   return {
     promptPath: "prompt.md",
@@ -171,6 +177,7 @@ test("codexDriver runs through createExecutionPipeline with secret scrubbing, no
       },
       invocation,
       allowedEffects: ["branch-push"],
+      baseEnv: HOSTED_ENV,
       jsonSchema: codeReviewSchema,
       judgeProvenance: {
         catalogSha: "a".repeat(40),
@@ -211,6 +218,7 @@ test("codexDriver runs through createExecutionPipeline with secret scrubbing, no
             enforcement: "catalog-enforced",
           },
           invocation,
+          baseEnv: HOSTED_ENV,
           outputDir: tmpDir,
           promptText: "Mismatch check",
         }),
@@ -226,6 +234,8 @@ test("codexDriver derives sandbox from allowedEffects, writes hardened config.to
   const readOnlyPrepared = codexDriver.prepareInvocation({
     invocation: makeCodexInvocation({ permissionMode: "dontAsk" }),
     allowedEffects: ["read-only"],
+    baseEnv: HOSTED_ENV,
+    runnerInstallRoot: "/opt/runner",
     promptText: "Review only",
   });
   try {
@@ -248,7 +258,11 @@ test("codexDriver derives sandbox from allowedEffects, writes hardened config.to
     secretProvider: "vault-exec",
     command: ["vault", "kv", "get", "codex"],
     executor: async () => ({
-      stdout: JSON.stringify({ data: { data: { tokens: { access_token: "tok-test-1" } } } }),
+      stdout: JSON.stringify({
+        data: {
+          data: { tokens: { access_token: "tok-test-1", refresh_token: "rt-strip-from-disk" } },
+        },
+      }),
       stderr: "",
     }),
   });
@@ -259,6 +273,7 @@ test("codexDriver derives sandbox from allowedEffects, writes hardened config.to
       credential: oauthCred,
     }),
     allowedEffects: ["branch-push"],
+    baseEnv: HOSTED_ENV,
     promptText: "Implement change",
   });
   try {
@@ -285,6 +300,7 @@ test("codexDriver derives sandbox from allowedEffects, writes hardened config.to
       },
     }),
     allowedEffects: ["read-only"],
+    baseEnv: HOSTED_ENV,
     promptText: "Metered review",
   });
   try {
@@ -409,7 +425,7 @@ test("codexDriver fails closed on unsupported restrictions, incompatible models,
     [
       "runner install root detected",
       {},
-      { runnerInstallRoot: "/opt/runner" },
+      { baseEnv: { GITHUB_ACTIONS: "true" }, runnerInstallRoot: "/opt/runner" },
       "SELF_HOSTED_RUNNER_READ_DENY_UNSUPPORTED",
     ],
     [
@@ -434,6 +450,7 @@ test("codexDriver fails closed on unsupported restrictions, incompatible models,
         codexDriver.prepareInvocation({
           invocation: makeCodexInvocation(overrides),
           allowedEffects: ["read-only"],
+          baseEnv: HOSTED_ENV,
           promptText: "Guard test",
           ...extraInput,
         }),
@@ -461,6 +478,7 @@ test("codexDriver adapts spec-verify.schema.json for strict mode and parses fail
       },
     }),
     allowedEffects: ["read-only"],
+    baseEnv: HOSTED_ENV,
     jsonSchema: specSchema,
     promptText: "Verify spec",
   });
@@ -520,6 +538,7 @@ test("codexDriver adapts spec-verify.schema.json for strict mode and parses fail
         },
       }),
       allowedEffects: ["read-only"],
+      baseEnv: HOSTED_ENV,
       jsonSchema: raw,
       promptText: "Adapt schema",
     });
@@ -573,4 +592,29 @@ test("codexDriver adapts spec-verify.schema.json for strict mode and parses fail
   assert.equal(Boolean(recoveredStream?.limitRejected), false);
   assert.equal(recoveredStream?.apiErrorStatus, undefined);
   assert.deepEqual(recoveredStream?.harnessProblems, []);
+
+  const transientThenAuthFail = codexDriver.parseStream?.(
+    [
+      JSON.stringify({ type: "thread.started", thread_id: "thread-fail-after-429" }),
+      JSON.stringify({ type: "turn.started" }),
+      JSON.stringify({ type: "error", message: "429 rate_limit temporary", status: 429 }),
+      JSON.stringify({
+        type: "turn.failed",
+        error: { message: "401 Unauthorized: invalid api key" },
+      }),
+    ].join("\n"),
+  );
+  assert.equal(transientThenAuthFail?.turnsUsed, 1);
+  assert.equal(transientThenAuthFail?.apiErrorStatus, undefined);
+  assert.equal(Boolean(transientThenAuthFail?.limitRejected), false);
+  assert.deepEqual(transientThenAuthFail?.harnessProblems, ["401 Unauthorized: invalid api key"]);
+  const classifiedAfter429 = classifyExecutionFailure({
+    harness: "codex",
+    failureClassificationPolicy: codexDriver.failureClassificationPolicy,
+    exitCode: 1,
+    apiErrorStatus: transientThenAuthFail?.apiErrorStatus,
+    limitRejected: transientThenAuthFail?.limitRejected,
+    harnessProblems: transientThenAuthFail?.harnessProblems,
+  });
+  assert.equal(classifiedAfter429.failureClass, "auth");
 });

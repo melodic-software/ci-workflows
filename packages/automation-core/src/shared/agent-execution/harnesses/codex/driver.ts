@@ -55,15 +55,18 @@ function assertCodexModelCompatible(model: string): void {
 
 function assertCodexHostReadBoundary(input: PrepareHarnessInput): void {
   const hostEnv = input.baseEnv ?? process.env;
-  if (hostEnv.RUNNER_ENVIRONMENT === "self-hosted") {
+  const runnerEnvironment = (hostEnv.RUNNER_ENVIRONMENT ?? "").trim();
+  if (runnerEnvironment === "github-hosted") {
+    return;
+  }
+  if (runnerEnvironment === "self-hosted") {
     throw new SecurityGuardError(
       "SELF_HOSTED_RUNNER_READ_DENY_UNSUPPORTED",
       "codex driver refuses self-hosted runners until sandboxed read-deny of runner registration files is supported",
     );
   }
-  const runnerRoot =
-    input.runnerInstallRoot ??
-    (process.env.GITHUB_ACTIONS === "true" ? findRunnerInstallRoot() : undefined);
+  const onActions = (hostEnv.GITHUB_ACTIONS ?? process.env.GITHUB_ACTIONS) === "true";
+  const runnerRoot = input.runnerInstallRoot ?? (onActions ? findRunnerInstallRoot() : undefined);
   if (runnerRoot !== undefined && runnerRoot.trim() !== "") {
     throw new SecurityGuardError(
       "SELF_HOSTED_RUNNER_READ_DENY_UNSUPPORTED",
@@ -147,7 +150,9 @@ function validateCodexAuthJson(raw: string): string {
       "codex oauth-secret auth document requires a non-empty tokens.access_token",
     );
   }
-  return JSON.stringify(parsed);
+  const sanitizedTokens: Record<string, unknown> = { ...parsed.tokens };
+  delete sanitizedTokens.refresh_token;
+  return JSON.stringify({ ...parsed, tokens: sanitizedTokens });
 }
 
 function prepareCodexCredential(
