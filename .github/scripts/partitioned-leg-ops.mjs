@@ -3,6 +3,7 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+import { providerSupportsFallbackCredential } from "#automation-core/agent-execution";
 import { appendGithubOutputRaw, formatGithubOutputEntry } from "#automation-core/runtime";
 
 export const HANDOFF_FAILURE_CLASSES = new Set([
@@ -64,35 +65,164 @@ export function resolveFallbackReason(record) {
   return HANDOFF_FAILURE_CLASSES.has(failureClass) ? failureClass : "";
 }
 
-function collectJsonlFiles(otelDir) {
-  if (!otelDir || !fs.existsSync(otelDir)) return [];
-  const results = [];
-  const entries = fs
-    .readdirSync(otelDir, { withFileTypes: true })
+function isTelemetryJsonlFile(entry) {
+  return entry.isFile() && entry.name.endsWith(".jsonl") && entry.name !== "rollup.jsonl";
+}
+
+function listSortedDirectoryEntries(dirPath) {
+  return fs
+    .readdirSync(dirPath, { withFileTypes: true })
     .sort((a, b) => a.name.localeCompare(b.name));
-  for (const entry of entries) {
+}
+
+function collectChildJsonlFiles(dirPath, artifactName) {
+  return listSortedDirectoryEntries(dirPath)
+    .filter(isTelemetryJsonlFile)
+    .map((child) => ({
+      filePath: path.join(dirPath, child.name),
+      artifactName,
+    }));
+}
+
+function collectJsonlFiles(otelDir) {
+  if (!otelDir || !fs.existsSync(otelDir)) {
+    return [];
+  }
+  const results = [];
+  for (const entry of listSortedDirectoryEntries(otelDir)) {
     const full = path.join(otelDir, entry.name);
-    if (entry.isFile() && entry.name.endsWith(".jsonl")) {
-      if (entry.name === "rollup.jsonl") continue;
+    if (isTelemetryJsonlFile(entry)) {
       results.push({
         filePath: full,
         artifactName: entry.name.replace(/\.jsonl$/u, ""),
       });
     } else if (entry.isDirectory()) {
-      const children = fs
-        .readdirSync(full, { withFileTypes: true })
-        .sort((a, b) => a.name.localeCompare(b.name));
-      for (const child of children) {
-        if (child.isFile() && child.name.endsWith(".jsonl") && child.name !== "rollup.jsonl") {
-          results.push({
-            filePath: path.join(full, child.name),
-            artifactName: entry.name,
-          });
-        }
-      }
+      results.push(...collectChildJsonlFiles(full, entry.name));
     }
   }
   return results;
+}
+
+function parseJsonObjectLine(line) {
+  const trimmed = line.trim();
+  if (!trimmed) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(trimmed);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function isCanonicalLifecycleRecord(record) {
+  return (
+    record.schemaVersion === 1 &&
+    typeof record.eventType === "string" &&
+    typeof record.stage === "string"
+  );
+}
+
+function isOutcomeTelemetryRecord(record, isCanonical) {
+  return (
+    isCanonical ||
+    record.kind === "lifecycle-event" ||
+    record.kind === "lane-outcome" ||
+    (record.v === 1 && typeof record.stage === "string")
+  );
+}
+
+function extractRawLegId(record, meta) {
+  if (typeof record.legId === "string" && record.legId.trim()) {
+    return record.legId.trim();
+  }
+  if (typeof meta.legId === "string" && meta.legId.trim()) {
+    return meta.legId.trim();
+  }
+  return "";
+}
+
+function resolveRecordPartitionId(rawLegId, meta, legRe, artifactPartitionId) {
+  if (rawLegId) {
+    const legMatch = legRe.exec(rawLegId);
+    return legMatch ? legMatch[1] : null;
+  }
+  if (typeof meta.partitionId === "string" && meta.partitionId.trim()) {
+    return meta.partitionId.trim();
+  }
+  return artifactPartitionId;
+}
+
+function normalizeTelemetryRecord(record, meta, isCanonical, rawLegId) {
+  if (!isCanonical) {
+    return record;
+  }
+  return {
+    ...meta,
+    ...record,
+    legId: rawLegId,
+    outcome: meta.outcome ?? (record.status === "completed" ? "success" : "failure"),
+    handoff: meta.handoff ?? record.status === "handed-off",
+    failureClass: meta.failureClass ?? record.failureClass ?? null,
+    runAttempt: record.runRef?.attempt ?? meta.runAttempt ?? record.runAttempt,
+    recordedAt: record.recordedAt || record.timestamp || "",
+  };
+}
+
+function isNewerTelemetryEntry(candidate, existing) {
+  if (!existing) {
+    return true;
+  }
+  if (candidate.attempt !== existing.attempt) {
+    return candidate.attempt > existing.attempt;
+  }
+  return candidate.recordedAt >= existing.recordedAt;
+}
+
+function ingestTelemetryLine(byPartition, line, context) {
+  const record = parseJsonObjectLine(line);
+  if (!record) {
+    return;
+  }
+
+  const isCanonical = isCanonicalLifecycleRecord(record);
+  if (!isOutcomeTelemetryRecord(record, isCanonical)) {
+    return;
+  }
+
+  const recordStage = record.stage || record.lane;
+  if (context.stage && typeof recordStage === "string" && recordStage !== context.stage) {
+    return;
+  }
+
+  const meta =
+    record.dispatchMetadata && typeof record.dispatchMetadata === "object"
+      ? record.dispatchMetadata
+      : {};
+  const rawLegId = extractRawLegId(record, meta);
+  const partitionId = resolveRecordPartitionId(
+    rawLegId,
+    meta,
+    context.legRe,
+    context.artifactPartitionId,
+  );
+  if (!partitionId) {
+    return;
+  }
+
+  const normalizedRecord = normalizeTelemetryRecord(record, meta, isCanonical, rawLegId);
+  const attempt = parseAttempt(normalizedRecord.runAttempt) ?? context.artifactAttempt ?? 1;
+  if (attempt > context.maxAttempt) {
+    return;
+  }
+
+  const recordedAt =
+    typeof normalizedRecord.recordedAt === "string" ? normalizedRecord.recordedAt : "";
+  const candidate = { attempt, recordedAt, record: normalizedRecord };
+  if (isNewerTelemetryEntry(candidate, byPartition.get(partitionId))) {
+    byPartition.set(partitionId, candidate);
+  }
 }
 
 export function readPartitionTelemetryRecords({ otelDir, stage, priorLeg, maxAttempt }) {
@@ -111,88 +241,16 @@ export function readPartitionTelemetryRecords({ otelDir, stage, priorLeg, maxAtt
       continue;
     }
     const artifactMatch = artifactRe.exec(artifactName);
-    const artifactPartitionId = artifactMatch ? artifactMatch[1] : null;
-    const artifactAttempt = artifactMatch ? parseAttempt(artifactMatch[2]) : null;
+    const context = {
+      stage,
+      maxAttempt,
+      legRe,
+      artifactPartitionId: artifactMatch ? artifactMatch[1] : null,
+      artifactAttempt: artifactMatch ? parseAttempt(artifactMatch[2]) : null,
+    };
 
     for (const line of raw.split(/\r?\n/u)) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      let record;
-      try {
-        record = JSON.parse(trimmed);
-      } catch {
-        continue;
-      }
-      if (!record || typeof record !== "object" || Array.isArray(record)) {
-        continue;
-      }
-      const isCanonical =
-        record.schemaVersion === 1 &&
-        typeof record.eventType === "string" &&
-        typeof record.stage === "string";
-      const isOutcome =
-        isCanonical ||
-        record.kind === "lifecycle-event" ||
-        record.kind === "lane-outcome" ||
-        (record.v === 1 && typeof record.stage === "string");
-      if (!isOutcome) continue;
-      const meta =
-        record.dispatchMetadata && typeof record.dispatchMetadata === "object"
-          ? record.dispatchMetadata
-          : {};
-      const recordStage = record.stage || record.lane;
-      if (stage && typeof recordStage === "string" && recordStage !== stage) {
-        continue;
-      }
-
-      const rawLegId =
-        typeof record.legId === "string" && record.legId.trim()
-          ? record.legId.trim()
-          : typeof meta.legId === "string" && meta.legId.trim()
-            ? meta.legId.trim()
-            : "";
-      let partitionId = null;
-      if (rawLegId) {
-        const legMatch = legRe.exec(rawLegId);
-        if (!legMatch) continue;
-        partitionId = legMatch[1];
-      } else if (typeof meta.partitionId === "string" && meta.partitionId.trim()) {
-        partitionId = meta.partitionId.trim();
-      } else if (artifactPartitionId) {
-        partitionId = artifactPartitionId;
-      }
-      if (!partitionId) continue;
-
-      const normalizedRecord = isCanonical
-        ? {
-            ...meta,
-            ...record,
-            legId: rawLegId,
-            outcome: meta.outcome ?? (record.status === "completed" ? "success" : "failure"),
-            handoff: meta.handoff ?? record.status === "handed-off",
-            failureClass: meta.failureClass ?? record.failureClass ?? null,
-            runAttempt: record.runRef?.attempt ?? meta.runAttempt ?? record.runAttempt,
-            recordedAt: record.recordedAt || record.timestamp || "",
-          }
-        : record;
-
-      const attempt = parseAttempt(normalizedRecord.runAttempt) ?? artifactAttempt ?? 1;
-      if (attempt > maxAttempt) continue;
-
-      const recordedAt =
-        typeof normalizedRecord.recordedAt === "string" ? normalizedRecord.recordedAt : "";
-      const prev = byPartition.get(partitionId);
-      if (
-        !prev ||
-        attempt > prev.attempt ||
-        (attempt === prev.attempt && recordedAt >= prev.recordedAt)
-      ) {
-        byPartition.set(partitionId, {
-          attempt,
-          recordedAt,
-          record: normalizedRecord,
-        });
-      }
+      ingestTelemetryLine(byPartition, line, context);
     }
   }
   return byPartition;
@@ -219,6 +277,67 @@ function parseStageFlags(raw) {
   return entries;
 }
 
+function collectPendingMultiPartitions({
+  candidatePartitions,
+  outputFiles,
+  telemetryByPartition,
+  stage,
+  priorLeg,
+  priorResult,
+  priorHandoff,
+  maxAttempt,
+}) {
+  const pending = [];
+  let fallbackReason = "";
+
+  for (const item of candidatePartitions) {
+    const partitionId = String(item.id);
+    if (hasCompletedStructuredOutput(outputFiles, { stage, partitionId, priorLeg, maxAttempt })) {
+      continue;
+    }
+
+    if (candidatePartitions.length === 1 && priorResult === "success" && priorHandoff === "true") {
+      pending.push(item);
+      continue;
+    }
+
+    const entry = telemetryByPartition.get(partitionId);
+    if (entry && isHandoffRecord(entry.record)) {
+      pending.push(item);
+      fallbackReason ||= resolveFallbackReason(entry.record);
+    }
+  }
+
+  return { pending, fallbackReason };
+}
+
+function buildPartitionPlan(candidatePartitions, pending, reason = "") {
+  const run = pending.length > 0;
+  return {
+    run,
+    pending,
+    pendingMatrix: {
+      partition: run ? pending : candidatePartitions.slice(0, 1),
+    },
+    fallbackReason: run ? reason : "",
+  };
+}
+
+function resolvePriorFallbackReason(priorHandoffReason) {
+  const trimmed = String(priorHandoffReason || "").trim();
+  return VALID_FALLBACK_REASONS.has(trimmed) ? trimmed : "limit-stop";
+}
+
+function isPrimaryKeyMissing(hasPrimaryKey, flags) {
+  return String(hasPrimaryKey).trim().toLowerCase() === "false" || flags.primary === "false";
+}
+
+function shouldFallbackSinglePartition(priorResult, priorHandoff, priorFailureClass) {
+  return (
+    priorHandoff === "true" || (priorResult === "failure" && priorFailureClass !== "max-turns")
+  );
+}
+
 export function selectPendingPartitionsPlan({
   stage,
   stageFlags = "",
@@ -236,45 +355,26 @@ export function selectPendingPartitionsPlan({
   const parsed = JSON.parse(partitionMatrixJson || '{"partition":[]}');
   const candidatePartitions = Array.isArray(parsed.partition) ? parsed.partition : [];
   const maxAttempt = parseAttempt(runAttempt) ?? 1;
-  const plan = (pending, reason = "") => {
-    const run = pending.length > 0;
-    return {
-      run,
-      pending,
-      pendingMatrix: {
-        partition: run ? pending : candidatePartitions.slice(0, 1),
-      },
-      fallbackReason: run ? reason : "",
-    };
-  };
-  const trimmedPriorReason = String(priorHandoffReason || "").trim();
-  const priorReason = VALID_FALLBACK_REASONS.has(trimmedPriorReason)
-    ? trimmedPriorReason
-    : "limit-stop";
-
+  const priorReason = resolvePriorFallbackReason(priorHandoffReason);
   const flags = parseStageFlags(stageFlags);
-  if (flags.provider && flags.provider !== "claude" && flags.provider !== "anthropic") {
-    return plan([]);
+
+  if (flags.provider && !providerSupportsFallbackCredential(flags.provider)) {
+    return buildPartitionPlan(candidatePartitions, []);
   }
 
-  const primaryKeyMissing =
-    String(hasPrimaryKey).trim().toLowerCase() === "false" || flags.primary === "false";
-  if (priorResult === "skipped" && primaryKeyMissing) {
-    return plan([...candidatePartitions], "no-key");
+  if (priorResult === "skipped" && isPrimaryKeyMissing(hasPrimaryKey, flags)) {
+    return buildPartitionPlan(candidatePartitions, [...candidatePartitions], "no-key");
   }
 
   if (flags.partitions === "1") {
-    if (
-      priorHandoff === "true" ||
-      (priorResult === "failure" && priorFailureClass !== "max-turns")
-    ) {
-      return plan([...candidatePartitions], priorReason);
-    }
-    return plan([]);
+    const pending = shouldFallbackSinglePartition(priorResult, priorHandoff, priorFailureClass)
+      ? [...candidatePartitions]
+      : [];
+    return buildPartitionPlan(candidatePartitions, pending, priorReason);
   }
 
   if (priorResult !== "success" && priorResult !== "failure") {
-    return plan([]);
+    return buildPartitionPlan(candidatePartitions, []);
   }
 
   const outputFiles = outputsDir && fs.existsSync(outputsDir) ? fs.readdirSync(outputsDir) : [];
@@ -285,35 +385,18 @@ export function selectPendingPartitionsPlan({
     maxAttempt,
   });
 
-  const pending = [];
-  let fallbackReason = "";
+  const { pending, fallbackReason } = collectPendingMultiPartitions({
+    candidatePartitions,
+    outputFiles,
+    telemetryByPartition,
+    stage,
+    priorLeg,
+    priorResult,
+    priorHandoff,
+    maxAttempt,
+  });
 
-  for (const item of candidatePartitions) {
-    const partitionId = String(item.id);
-    if (
-      hasCompletedStructuredOutput(outputFiles, {
-        stage,
-        partitionId,
-        priorLeg,
-        maxAttempt,
-      })
-    ) {
-      continue;
-    }
-
-    if (candidatePartitions.length === 1 && priorResult === "success" && priorHandoff === "true") {
-      pending.push(item);
-      continue;
-    }
-
-    const entry = telemetryByPartition.get(partitionId);
-    if (entry && isHandoffRecord(entry.record)) {
-      pending.push(item);
-      fallbackReason ||= resolveFallbackReason(entry.record);
-    }
-  }
-
-  return plan(pending, fallbackReason || priorReason);
+  return buildPartitionPlan(candidatePartitions, pending, fallbackReason || priorReason);
 }
 
 export function selectPendingPartitions({ core, env = process.env }) {

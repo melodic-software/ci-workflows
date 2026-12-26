@@ -555,6 +555,17 @@ test("partitioned-leg-ops honors stageFlags provider and single-partition fallba
   });
   assert.equal(openaiFail.run, false);
 
+  const codexFail = planAfter({
+    stageFlags: "primary=true;metered=false;partitions=1;provider=codex",
+  });
+  assert.equal(codexFail.run, false);
+
+  const claudeCodeFail = planAfter({
+    stageFlags: "primary=true;metered=false;partitions=1;provider=claude-code",
+  });
+  assert.equal(claudeCodeFail.run, true);
+  assert.equal(claudeCodeFail.fallbackReason, "limit-stop");
+
   const claudeSuccess = planAfter({
     priorResult: "success",
     priorHandoff: "false",
