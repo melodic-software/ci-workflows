@@ -6,6 +6,7 @@ import { type AllowedEffect, isPlainObject, SecurityGuardError } from "#shared/k
 import { assertAllowedEffectsMatched } from "../../capabilities.ts";
 import type { HarnessFailureClassificationPolicy } from "../../failure-classifier.ts";
 import { parseAgentStream } from "../../stream-parser.ts";
+import { findRunnerInstallRoot } from "../claude-code/runner-root.ts";
 import { buildStageLimits } from "../driver-common.ts";
 import { buildIsolatedDriverEnv, createIsolatedHomeLayout } from "../isolated-home.ts";
 import { buildHarnessManifestSubset } from "../manifest-subset.ts";
@@ -25,14 +26,7 @@ const WORKSPACE_WRITE_EFFECTS: ReadonlySet<AllowedEffect> = new Set([
 
 const CLAUDE_MODEL_PATTERN = /^(?:haiku|sonnet|opus|best|claude-)/iu;
 
-const UNTRUSTED_CONTENT_STAGES: ReadonlySet<string> = new Set([
-  "code-review",
-  "security-review",
-  "spec-verify",
-  "merge-risk-classifier",
-  "work-triage",
-  "pull-request-unblocking",
-]);
+const TRUSTED_OAUTH_FILE_STAGES: ReadonlySet<string> = new Set(["work-implementation"]);
 
 function buildCodexConfigToml(effort: string | undefined): string {
   const lines = ["project_doc_max_bytes = 0", 'web_search = "disabled"'];
@@ -59,30 +53,43 @@ function assertCodexModelCompatible(model: string): void {
   }
 }
 
-function assertCodexSupportedRestrictions(input: PrepareHarnessInput): void {
+function assertCodexHostReadBoundary(input: PrepareHarnessInput): void {
+  const hostEnv = input.baseEnv ?? process.env;
+  if (hostEnv.RUNNER_ENVIRONMENT === "self-hosted") {
+    throw new SecurityGuardError(
+      "SELF_HOSTED_RUNNER_READ_DENY_UNSUPPORTED",
+      "codex driver refuses self-hosted runners until sandboxed read-deny of runner registration files is supported",
+    );
+  }
+  const runnerRoot =
+    input.runnerInstallRoot ??
+    (process.env.GITHUB_ACTIONS === "true" ? findRunnerInstallRoot() : undefined);
+  if (runnerRoot !== undefined && runnerRoot.trim() !== "") {
+    throw new SecurityGuardError(
+      "SELF_HOSTED_RUNNER_READ_DENY_UNSUPPORTED",
+      `codex driver refuses runner host (${runnerRoot}) until sandboxed read-deny of runner registration files is supported`,
+    );
+  }
+}
+
+function collectUnsupportedRestrictions(input: PrepareHarnessInput): readonly string[] {
   const { invocation } = input;
-  const unsupported: string[] = [];
-  if (invocation.blockOutsideReads) {
-    unsupported.push("blockOutsideReads");
-  }
-  if (invocation.tools !== undefined && invocation.tools.length > 0) {
-    unsupported.push("tools");
-  }
-  if (invocation.allowedTools.length > 0) {
-    unsupported.push("allowedTools");
-  }
-  if (invocation.disallowedTools !== undefined && invocation.disallowedTools.length > 0) {
-    unsupported.push("disallowedTools");
-  }
-  if (invocation.sandbox.readOnlyPaths.length > 0) {
-    unsupported.push("sandbox.readOnlyPaths");
-  }
-  if (invocation.sandbox.allowNetworkHosts.length > 0) {
-    unsupported.push("sandbox.allowNetworkHosts");
-  }
-  if (input.mcpServers !== undefined && input.mcpServers.length > 0) {
-    unsupported.push("mcpServers");
-  }
+  const checks: readonly (readonly [boolean, string])[] = [
+    [Boolean(invocation.blockOutsideReads), "blockOutsideReads"],
+    [Boolean(invocation.tools?.length), "tools"],
+    [invocation.allowedTools.length > 0, "allowedTools"],
+    [Boolean(invocation.disallowedTools?.length), "disallowedTools"],
+    [Boolean(invocation.pluginDirs?.length), "pluginDirs"],
+    [Boolean(invocation.skills?.length), "skills"],
+    [invocation.sandbox.readOnlyPaths.length > 0, "sandbox.readOnlyPaths"],
+    [invocation.sandbox.allowNetworkHosts.length > 0, "sandbox.allowNetworkHosts"],
+    [Boolean(input.mcpServers?.length), "mcpServers"],
+  ];
+  return checks.filter(([failed]) => failed).map(([, name]) => name);
+}
+
+function assertCodexSupportedRestrictions(input: PrepareHarnessInput): void {
+  const unsupported = collectUnsupportedRestrictions(input);
   if (unsupported.length > 0) {
     throw new SecurityGuardError(
       "HARNESS_CAPABILITY_UNSUPPORTED",
@@ -143,6 +150,50 @@ function validateCodexAuthJson(raw: string): string {
   return JSON.stringify(parsed);
 }
 
+function prepareCodexCredential(
+  invocation: PrepareHarnessInput["invocation"],
+  stage: string,
+  layout: ReturnType<typeof createIsolatedHomeLayout>,
+): {
+  readonly envInvocation: PrepareHarnessInput["invocation"];
+  readonly extraDriverVars: Readonly<Record<string, string>>;
+} {
+  const { credential } = invocation;
+  const trimmedValue = credential.value.trim();
+  const isOauthJson =
+    credential.authMode === "oauth-secret" &&
+    credential.envVar.trim() === "CODEX_AUTH_JSON" &&
+    trimmedValue !== "";
+  if (isOauthJson) {
+    const canonicalStage = stage.trim().toLowerCase();
+    if (!TRUSTED_OAUTH_FILE_STAGES.has(canonicalStage)) {
+      throw new SecurityGuardError(
+        "OAUTH_FILE_UNTRUSTED_STAGE_FORBIDDEN",
+        `codex driver refuses oauth-secret auth.json on stage "${stage}" (allowlist: ${[...TRUSTED_OAUTH_FILE_STAGES].join(", ")})`,
+      );
+    }
+    const validatedAuth = validateCodexAuthJson(credential.value);
+    layout.writeFile(path.join("home", ".codex", "auth.json"), validatedAuth);
+    return {
+      envInvocation: {
+        ...invocation,
+        credential: { ...credential, envVar: "", value: "" },
+      },
+      extraDriverVars: {},
+    };
+  }
+  if (credential.authMode === "metered-api-key" && trimmedValue !== "") {
+    return {
+      envInvocation: {
+        ...invocation,
+        credential: { ...credential, envVar: "", value: "" },
+      },
+      extraDriverVars: { CODEX_API_KEY: trimmedValue },
+    };
+  }
+  return { envInvocation: invocation, extraDriverVars: {} };
+}
+
 export const codexDriver: HarnessDriver = Object.freeze({
   id: "codex" as const,
   supportsNativeOutputSchema: true,
@@ -163,6 +214,7 @@ export const codexDriver: HarnessDriver = Object.freeze({
     const allowedEffects = input.allowedEffects ?? ["read-only"];
     const stage = invocation.stage ?? "ad-hoc";
     assertAllowedEffectsMatched(invocation, allowedEffects);
+    assertCodexHostReadBoundary(input);
     assertCodexModelCompatible(invocation.model);
     assertCodexSupportedRestrictions(input);
     const sandboxMode = resolveCodexSandboxMode(invocation, allowedEffects);
@@ -220,27 +272,7 @@ export const codexDriver: HarnessDriver = Object.freeze({
         buildCodexConfigToml(invocation.effort),
       );
 
-      const materializesAuthFile =
-        invocation.credential.authMode === "oauth-secret" &&
-        invocation.credential.envVar.trim() === "CODEX_AUTH_JSON" &&
-        invocation.credential.value.trim() !== "";
-      if (materializesAuthFile) {
-        if (UNTRUSTED_CONTENT_STAGES.has(stage)) {
-          throw new SecurityGuardError(
-            "OAUTH_FILE_UNTRUSTED_STAGE_FORBIDDEN",
-            `codex driver refuses oauth-secret auth.json on untrusted-content stage "${stage}" until sandboxed read-deny is supported`,
-          );
-        }
-        const validatedAuth = validateCodexAuthJson(invocation.credential.value);
-        layout.writeFile(path.join("home", ".codex", "auth.json"), validatedAuth);
-      }
-
-      const envInvocation = materializesAuthFile
-        ? {
-            ...invocation,
-            credential: { ...invocation.credential, envVar: "", value: "" },
-          }
-        : invocation;
+      const { envInvocation, extraDriverVars } = prepareCodexCredential(invocation, stage, layout);
       const env = buildIsolatedDriverEnv({
         baseEnv: input.baseEnv,
         layout,
@@ -248,6 +280,7 @@ export const codexDriver: HarnessDriver = Object.freeze({
         driverVars: {
           AUTOMATION_HARNESS_MANIFEST: manifestPath,
           CODEX_HOME: codexHome,
+          ...extraDriverVars,
         },
       });
 

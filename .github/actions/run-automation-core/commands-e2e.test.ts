@@ -142,6 +142,7 @@ test("config, prompt, dag, and batch subcommands execute end-to-end", async () =
             "code-review": { provider: "anthropic" },
             "security-review": { enabled: false, harness: "codex" },
             "spec-verify": { provider: "anthropic", harness: "codex" },
+            "work-implementation": { harness: "codex", model: "gpt-5.4" },
           },
         },
       }),
@@ -168,6 +169,15 @@ test("config, prompt, dag, and batch subcommands execute end-to-end", async () =
     assert.equal(harnessOverride.outputs.harness, "codex");
     assert.equal(harnessOverride.outputs["provider-credential-env"], "CODEX_AUTH_JSON");
 
+    const sameHarnessOverride = await executeCommandAsync({
+      command: "resolve-config",
+      workspaceDir: codexOptInDir,
+      stage: "work-implementation",
+      payload: { harness: "codex" },
+    });
+    assert.equal(sameHarnessOverride.outputs.harness, "codex");
+    assert.equal(sameHarnessOverride.outputs.model, "gpt-5.4");
+
     const disabledCodex = await executeCommandAsync({
       command: "resolve-config",
       workspaceDir: codexOptInDir,
@@ -177,14 +187,17 @@ test("config, prompt, dag, and batch subcommands execute end-to-end", async () =
     assert.equal(disabledCodex.outputs.harness, "codex");
     assert.equal(disabledCodex.outputs.model, "");
 
-    await assert.rejects(
-      executeCommandAsync({
-        command: "resolve-config",
-        workspaceDir: codexOptInDir,
-        stage: "spec-verify",
-      }),
-      /does not match harness "codex"/u,
-    );
+    for (const command of ["resolve-config", "resolve-adapter"] as const) {
+      await assert.rejects(
+        executeCommandAsync({
+          command,
+          workspaceDir: codexOptInDir,
+          stage: "spec-verify",
+        }),
+        /does not match harness "codex"/u,
+        command,
+      );
+    }
   } finally {
     rmSync(codexOptInDir, { recursive: true, force: true });
   }

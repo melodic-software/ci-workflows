@@ -110,9 +110,17 @@ export function resolveStageAdapterConfig(params: {
     );
   }
   const provider = stageConfig?.provider ?? getProviderMetadata(harness).id;
+  const canonicalProvider = getProviderMetadata(provider).id;
+  const harnessProvider = getProviderMetadata(harness).id;
+  if (canonicalProvider !== harnessProvider) {
+    throw new SecurityGuardError(
+      "PROVIDER_HARNESS_MISMATCH",
+      `provider "${provider}" (${canonicalProvider}) does not match harness "${harness}" (${harnessProvider}) for stage "${params.stage}"`,
+    );
+  }
   return Object.freeze({
     harness,
-    provider,
+    provider: canonicalProvider,
     ...(stageConfig?.model === undefined ? {} : { model: stageConfig.model }),
     ...(stageConfig?.effort === undefined ? {} : { effort: stageConfig.effort }),
     ...(stageConfig?.maxTurns === undefined ? {} : { maxTurns: stageConfig.maxTurns }),

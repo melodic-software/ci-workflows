@@ -119,11 +119,6 @@ const DEFAULT_HARNESS_FAILURE_POLICY: HarnessFailureClassificationPolicy = Objec
   preferProblemsWhenApiErrorPresent: false,
 });
 
-const CLAUDE_CODE_COMPAT_FAILURE_POLICY: HarnessFailureClassificationPolicy = Object.freeze({
-  suppressTextMatchForAuthAndMaxTurns: true,
-  preferProblemsWhenApiErrorPresent: true,
-});
-
 interface HarnessReport {
   readonly harness?: HarnessId | undefined;
   readonly failureClassificationPolicy?: HarnessFailureClassificationPolicy | undefined;
@@ -135,12 +130,7 @@ interface HarnessReport {
 }
 
 function resolveFailurePolicy(report: HarnessReport): HarnessFailureClassificationPolicy {
-  if (report.failureClassificationPolicy !== undefined) {
-    return report.failureClassificationPolicy;
-  }
-  return report.harness === "claude-code"
-    ? CLAUDE_CODE_COMPAT_FAILURE_POLICY
-    : DEFAULT_HARNESS_FAILURE_POLICY;
+  return report.failureClassificationPolicy ?? DEFAULT_HARNESS_FAILURE_POLICY;
 }
 
 function textNaming(failureClass: FailureClass, report: HarnessReport): string {

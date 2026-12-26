@@ -89,7 +89,7 @@ export function resolveStageProviderAndHarness(params: {
   return {
     providerMeta,
     harness,
-    overridden: overrideProvider !== "" || overrideHarness !== "",
+    overridden: harness !== fallbackHarness,
   };
 }
 

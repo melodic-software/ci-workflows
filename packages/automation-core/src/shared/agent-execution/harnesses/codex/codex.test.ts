@@ -272,6 +272,31 @@ test("codexDriver derives sandbox from allowedEffects, writes hardened config.to
   } finally {
     oauthPrepared.cleanup();
   }
+
+  const meteredPrepared = codexDriver.prepareInvocation({
+    invocation: makeCodexInvocation({
+      stage: "code-review",
+      credential: {
+        provider: "env",
+        authMode: "metered-api-key",
+        envVar: "OPENAI_API_KEY",
+        secretName: "OPENAI_API_KEY",
+        value: "sk-metered-key-test",
+      },
+    }),
+    allowedEffects: ["read-only"],
+    promptText: "Metered review",
+  });
+  try {
+    assert.equal(meteredPrepared.env.CODEX_API_KEY, "sk-metered-key-test");
+    assert.equal(meteredPrepared.env.OPENAI_API_KEY, undefined);
+    assert.equal(
+      fs.existsSync(path.join(meteredPrepared.env.CODEX_HOME ?? "", "auth.json")),
+      false,
+    );
+  } finally {
+    meteredPrepared.cleanup();
+  }
 });
 
 test("codexDriver fails closed on unsupported restrictions, incompatible models, and metered API keys in oauth auth.json", () => {
@@ -285,6 +310,8 @@ test("codexDriver fails closed on unsupported restrictions, incompatible models,
     ["disallowedTools", { disallowedTools: ["Bash"] }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
     ["tools", { tools: ["Read"] }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
     ["allowedTools", { allowedTools: ["read"] }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
+    ["pluginDirs", { pluginDirs: ["/plugins/a"] }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
+    ["skills", { skills: ["skill-a"] }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
     [
       "readOnlyPaths",
       {
@@ -348,6 +375,42 @@ test("codexDriver fails closed on unsupported restrictions, incompatible models,
       { stage: "code-review" },
       {},
       "OAUTH_FILE_UNTRUSTED_STAGE_FORBIDDEN",
+    ],
+    [
+      "oauth auth.json on exploration stage",
+      { stage: "exploration" },
+      {},
+      "OAUTH_FILE_UNTRUSTED_STAGE_FORBIDDEN",
+    ],
+    [
+      "oauth auth.json on research stage",
+      { stage: "research" },
+      {},
+      "OAUTH_FILE_UNTRUSTED_STAGE_FORBIDDEN",
+    ],
+    [
+      "oauth auth.json on triage-work-item alias",
+      { stage: "triage-work-item" },
+      {},
+      "OAUTH_FILE_UNTRUSTED_STAGE_FORBIDDEN",
+    ],
+    [
+      "oauth auth.json on unknown stage",
+      { stage: "custom-unknown-stage" },
+      {},
+      "OAUTH_FILE_UNTRUSTED_STAGE_FORBIDDEN",
+    ],
+    [
+      "self-hosted runner environment",
+      {},
+      { baseEnv: { RUNNER_ENVIRONMENT: "self-hosted" } },
+      "SELF_HOSTED_RUNNER_READ_DENY_UNSUPPORTED",
+    ],
+    [
+      "runner install root detected",
+      {},
+      { runnerInstallRoot: "/opt/runner" },
+      "SELF_HOSTED_RUNNER_READ_DENY_UNSUPPORTED",
     ],
     [
       "missing tokens.access_token in oauth auth.json",
@@ -414,6 +477,61 @@ test("codexDriver adapts spec-verify.schema.json for strict mode and parses fail
     assert.deepEqual(adapted.required, Object.keys(adapted.properties as Record<string, unknown>));
   } finally {
     prepared.cleanup();
+  }
+
+  const capabilitiesDir = path.join(PACKAGE_ROOT, "src/capabilities");
+  const schemaFiles: string[] = [];
+  for (const entry of fs.readdirSync(capabilitiesDir, { recursive: true, encoding: "utf8" })) {
+    if (entry.endsWith(".schema.json")) {
+      schemaFiles.push(path.join(capabilitiesDir, entry));
+    }
+  }
+  assert.ok(schemaFiles.length > 0, "expected bundled capability schemas");
+  const assertAllPropertiesTyped = (node: unknown, label: string): void => {
+    if (typeof node !== "object" || node === null || Array.isArray(node)) return;
+    const rec = node as Record<string, unknown>;
+    if (
+      typeof rec.properties === "object" &&
+      rec.properties !== null &&
+      !Array.isArray(rec.properties)
+    ) {
+      for (const [propName, propVal] of Object.entries(rec.properties as Record<string, unknown>)) {
+        const prop = propVal as Record<string, unknown>;
+        assert.ok(
+          prop.type !== undefined || prop.anyOf !== undefined || prop.$ref !== undefined,
+          `${label}.${propName} must declare type, anyOf, or $ref`,
+        );
+        assertAllPropertiesTyped(prop, `${label}.${propName}`);
+      }
+    }
+    if (rec.items !== undefined) assertAllPropertiesTyped(rec.items, `${label}[]`);
+  };
+  for (const schemaFile of schemaFiles) {
+    const raw = JSON.parse(fs.readFileSync(schemaFile, "utf8")) as Record<string, unknown>;
+    const adaptedPrepared = codexDriver.prepareInvocation({
+      invocation: makeCodexInvocation({
+        stage: "work-implementation",
+        credential: {
+          provider: "env",
+          authMode: "self-hosted-none",
+          envVar: "",
+          secretName: "",
+          value: "",
+        },
+      }),
+      allowedEffects: ["read-only"],
+      jsonSchema: raw,
+      promptText: "Adapt schema",
+    });
+    try {
+      const idx = (adaptedPrepared.args ?? []).indexOf("--output-schema");
+      const adaptedDoc = JSON.parse(
+        fs.readFileSync((adaptedPrepared.args ?? [])[idx + 1] ?? "", "utf8"),
+      );
+      assertAllPropertiesTyped(adaptedDoc, path.basename(schemaFile));
+    } finally {
+      adaptedPrepared.cleanup();
+    }
   }
 
   const authFailure = classifyExecutionFailure({

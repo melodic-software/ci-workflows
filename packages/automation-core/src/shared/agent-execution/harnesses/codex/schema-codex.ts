@@ -149,12 +149,51 @@ function applySchemaKeyword(
   out[key] = value;
 }
 
+function inferJsonSchemaType(value: unknown): string | undefined {
+  if (value === null) return "null";
+  if (typeof value === "string") return "string";
+  if (typeof value === "boolean") return "boolean";
+  if (typeof value === "number") return Number.isInteger(value) ? "integer" : "number";
+  if (Array.isArray(value)) return "array";
+  if (isPlainObject(value)) return "object";
+  return undefined;
+}
+
+function deriveMissingLiteralType(out: Record<string, unknown>): void {
+  if (out.type !== undefined || out.anyOf !== undefined || out.$ref !== undefined) {
+    return;
+  }
+  if (Object.hasOwn(out, "const")) {
+    const inferred = inferJsonSchemaType(out.const);
+    if (inferred !== undefined) {
+      out.type = inferred;
+    }
+    return;
+  }
+  if (!Array.isArray(out.enum) || out.enum.length === 0) {
+    return;
+  }
+  const types = [
+    ...new Set(
+      out.enum
+        .map((entry) => inferJsonSchemaType(entry))
+        .filter((entry): entry is string => entry !== undefined),
+    ),
+  ];
+  if (types.length === 1) {
+    out.type = types[0];
+  } else if (types.length > 1) {
+    out.type = types;
+  }
+}
+
 function adaptSchemaNode(node: Readonly<Record<string, unknown>>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   const originalRequired = readRequiredKeySet(node);
   for (const [key, value] of Object.entries(node)) {
     applySchemaKeyword(out, key, value, originalRequired);
   }
+  deriveMissingLiteralType(out);
   if (out.properties === undefined && node.type === "object") {
     out.additionalProperties = false;
   }
