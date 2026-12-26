@@ -322,13 +322,13 @@ issued="$tok"
 
 expected_repo_ids_json="$(jq -cn --arg repo "$GITHUB_REPOSITORY_ID" --argjson req "$repo_ids_json" 'if $req != null then $req elif ($repo | test("^[1-9][0-9]*$")) then [($repo | tonumber)] else null end')"
 if [[ "$grant_mode" == "true" ]]; then
-  got="$(jq -c '{effect, permissions, lane, activity, repository_ids}' "$resp")"
+  got="$(jq -c '{effect, permissions, lane, activity, repository_ids: (if (.repository_ids | type) == "array" then (.repository_ids | sort) else .repository_ids end)}' "$resp")"
   want="$(jq -cn --arg effect "$EFFECT" --arg c "$CONTENTS" --arg p "$PULL_REQUESTS" --arg i "$ISSUES" \
     --arg a "$ACTIONS" --arg v "$ACTIONS_VARIABLES" --arg lane "$LANE" --arg activity "$ACTIVITY" --argjson rids "$expected_repo_ids_json" \
     '{effect: $effect, permissions: ({contents: $c, pull_requests: $p, issues: $i}
       + (if $a == "" then {} else {actions: $a} end)
       + (if $v == "" then {} else {actions_variables: $v} end)),
-      lane: $lane, activity: $activity, repository_ids: $rids}')"
+      lane: $lane, activity: $activity, repository_ids: ($rids | if type == "array" then sort else . end)}')"
   if [[ "$(jq -n --argjson got "$got" --argjson want "$want" '$got == $want')" != "true" ]]; then
     fail "effect-mismatch: the broker granted $(one_line <<<"$got"), this job resolved ${want}"
   fi

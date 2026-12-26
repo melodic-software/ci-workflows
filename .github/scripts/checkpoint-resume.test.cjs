@@ -32,6 +32,10 @@ test("checkpoint/resume workflows wire patch-kind, prior-patch-artifact, WIP bra
     fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/_partitioned-agent-stage.yml"), "utf8"),
   );
   assert.ok(partWf.on.workflow_call.outputs["patch-kind"]);
+  assert.match(
+    partWf.on.workflow_call.outputs["patch-artifact"].value,
+    /run-fallback\.outputs\.outcome != 'success'/u,
+  );
   assert.match(partWf.jobs["run-fallback"].with["options-json"], /prior-patch-artifact/u);
 
   const implWf = parseWorkflow(
@@ -42,6 +46,19 @@ test("checkpoint/resume workflows wire patch-kind, prior-patch-artifact, WIP bra
   const pushStep = implWf.jobs["push-work"].steps.find((s) => s.id === "push");
   assert.match(pushStep.with["commit-headline"], /wip\(automation\): checkpoint issue/u);
   assert.match(pushStep.with["options-json"], /reset-to-base/u);
+  const publishStep = implWf.jobs["publish-work"].steps.find((s) => s.id === "publish");
+  assert.match(
+    publishStep.with["options-json"],
+    /wip-branch-sha != '' && needs\.implement-issue\.outputs\.outcome == 'success'/u,
+  );
+
+  const adHocWf = parseWorkflow(
+    fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/ad-hoc-agent.yml"), "utf8"),
+  );
+  const uploadEnriched = adHocWf.jobs["stage-context-repos"].steps.find(
+    (s) => s.name === "Upload enriched ad-hoc context artifact",
+  );
+  assert.equal(uploadEnriched.with["include-hidden-files"], true);
 });
 
 test("agent-stage-export-patch.sh emits patch-kind=checkpoint on failure and strips .automation-context repos/fetched", () => {

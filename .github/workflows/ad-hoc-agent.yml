@@ -185,6 +185,7 @@ jobs:
           HEAD_SHA: ${{ steps.base-sha.outputs.sha }}
           BROKER_URL: ${{ steps.opts.outputs.broker-url }}
           BROKER_AUDIENCE: ${{ steps.opts.outputs.broker-audience }}
+          CALLER_REPO_VISIBILITY: ${{ github.event.repository.visibility || '' }}
           OPTIONS_JSON: ${{ inputs.options-json }}
           CONTEXT_DIR: ${{ runner.temp }}/ad-hoc-context
         with:
@@ -239,6 +240,8 @@ jobs:
         uses: $/.github/actions/run-ad-hoc-agent-ops
         env:
           CONTEXT_REPOS: ${{ needs.resolve-ad-hoc.outputs.context-repos }}
+          CONTEXT_REPO_IDS: ${{ needs.resolve-ad-hoc.outputs.context-repo-ids }}
+          CALLER_REPO_VISIBILITY: ${{ github.event.repository.visibility || '' }}
           CONTEXT_DIR: ${{ runner.temp }}/ad-hoc-context-enriched
           TARGET_ARTIFACT_NAME: ${{ needs.resolve-ad-hoc.outputs.context-artifact }}-repos
         with:
@@ -258,6 +261,7 @@ jobs:
         with:
           name: ${{ steps.stage.outputs.artifact-name }}
           path: ${{ steps.stage.outputs.context-dir }}
+          include-hidden-files: true
           retention-days: 1
           if-no-files-found: error
           overwrite: false

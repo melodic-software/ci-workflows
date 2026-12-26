@@ -220,6 +220,33 @@ assert_fails "missing mint_id in grant mode must fail closed" run_mint "${GRANT_
   OPTIONS_JSON='{"effect":"pull-request-write","contents":"read","pull-requests":"write","issues":"read"}'
 assert_eq "https://api.example.test/installation/token" "$(cat "$FAKE_REVOKE_LOG")" "revokes token when mint_id is missing"
 
+repo_ids_resp='{"token":"ghs_cross_ok","expires_at":"2026-12-21T21:00:00Z","mint_id":"999-2","lane":"ad-hoc-agent","activity":"cross-repo-read","repository_ids":[202,101]}'
+run_mint \
+  BROKER_AUDIENCE="lanes-broker" LANE="ad-hoc-agent" ACTIVITY="cross-repo-read" \
+  GITHUB_REPOSITORY_ID="123456" GITHUB_API_URL="https://api.example.test" \
+  FAKE_BROKER_BODY="$repo_ids_resp" \
+  OPTIONS_JSON='{"repository-ids":"101, 202"}' >/dev/null
+assert_eq '{"lane":"ad-hoc-agent","activity":"cross-repo-read","repository_ids":[101,202]}' "$(cat "$BODY_LOG")" "sends numeric repository_ids array in broker payload"
+assert_contains "$(cat "$OUT")" "token=ghs_cross_ok" "outputs token when granted repository_ids match requested list"
+assert_eq "" "$(cat "$FAKE_REVOKE_LOG")" "does not revoke on matching repository_ids grant"
+
+bad_repo_ids_resp='{"token":"ghs_cross_bad","expires_at":"2026-12-21T21:00:00Z","mint_id":"999-3","lane":"ad-hoc-agent","activity":"cross-repo-read","repository_ids":[101,999]}'
+assert_fails "broker repository_ids mismatch must fail closed" run_mint \
+  BROKER_AUDIENCE="lanes-broker" LANE="ad-hoc-agent" ACTIVITY="cross-repo-read" \
+  GITHUB_REPOSITORY_ID="123456" GITHUB_API_URL="https://api.example.test" \
+  FAKE_BROKER_BODY="$bad_repo_ids_resp" \
+  OPTIONS_JSON='{"repository-ids":"101,202"}'
+assert_eq "https://api.example.test/installation/token" "$(cat "$FAKE_REVOKE_LOG")" "revokes token when granted repository_ids mismatch"
+assert_eq "0" "$(grep -c '^token=' "$OUT" || true)" "never outputs revoked cross-repo token"
+
+assert_fails "invalid repository-ids entry must fail closed" run_mint \
+  LANE="ad-hoc-agent" ACTIVITY="cross-repo-read" \
+  OPTIONS_JSON='{"repository-ids":"101,abc"}'
+
+assert_fails "more than 20 repository-ids must fail closed" run_mint \
+  LANE="ad-hoc-agent" ACTIVITY="cross-repo-read" \
+  OPTIONS_JSON='{"repository-ids":"1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21"}'
+
 run_mint \
   FAKE_OIDC_FAIL_FIRST="22" FAKE_OIDC_HEADERS="HTTP/2 503\r\nRetry-After: 0\r\n\r\n" \
   RETRY_BACKOFF_CSV="0,0" RETRY_BUDGET_SECONDS="60" \

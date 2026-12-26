@@ -1,0 +1,168 @@
+import {
+  isAllowlistedPrefetchUrl,
+  MAX_CONTEXT_REPOS,
+  MAX_PREFETCH_BYTES,
+} from "#automation-core/capabilities/ad-hoc";
+
+function isPrivateCallerVisibility(visibility) {
+  const normalized = String(visibility ?? "")
+    .trim()
+    .toLowerCase();
+  return normalized === "private" || normalized === "internal";
+}
+
+function splitRepo(repository) {
+  const [owner = "", repo = ""] = String(repository || "").split("/");
+  return { owner, repo };
+}
+
+function githubHeaders(token) {
+  const headers = {
+    accept: "application/vnd.github+json",
+    "user-agent": "melodic-ci-workflows-ad-hoc-agent",
+  };
+  if (token) headers.authorization = `Bearer ${token}`;
+  return headers;
+}
+
+export async function readBoundedResponseText(response, maxBytes) {
+  if (!response.body) {
+    return (await response.text()).slice(0, maxBytes);
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (total < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      const remaining = maxBytes - total;
+      const slice = value.byteLength > remaining ? value.subarray(0, remaining) : value;
+      chunks.push(slice);
+      total += slice.byteLength;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  return Buffer.concat(chunks.map((c) => Buffer.from(c))).toString("utf8");
+}
+
+export async function fetchAllowlistedDocUrl(url, fetchImpl = fetch) {
+  const response = await fetchImpl(url, {
+    redirect: "manual",
+    signal: AbortSignal.timeout(15_000),
+    headers: {
+      accept: "text/plain, text/markdown, text/html;q=0.8",
+      "user-agent": "melodic-ci-workflows-prefetch",
+    },
+  });
+  if (response.status >= 300 && response.status < 400) {
+    const location = response.headers.get("location") ?? "";
+    const target = new URL(location, url);
+    if (!isAllowlistedPrefetchUrl(target)) {
+      throw new Error(
+        `Prefetch URL "${url}" redirected to disallowed target "${target.hostname}${target.pathname}"`,
+      );
+    }
+    const follow = await fetchImpl(target.toString(), {
+      redirect: "error",
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!follow.ok) throw new Error(`Prefetch URL "${url}" failed (HTTP ${follow.status})`);
+    return readBoundedResponseText(follow, MAX_PREFETCH_BYTES);
+  }
+  if (!response.ok) throw new Error(`Prefetch URL "${url}" failed (HTTP ${response.status})`);
+  return readBoundedResponseText(response, MAX_PREFETCH_BYTES);
+}
+
+export function parseExplicitRepoIds(raw) {
+  if (raw === undefined || raw === null || raw === "") return [];
+  const items = Array.isArray(raw) ? raw : String(raw).split(/[\s,]+/u);
+  const ids = [];
+  const seen = new Set();
+  for (const item of items) {
+    const text = String(item).trim();
+    if (!text) continue;
+    if (!/^[1-9][0-9]*$/u.test(text)) {
+      throw new Error(`Invalid context-repo-ids entry "${text}": expected positive integer`);
+    }
+    const id = Number.parseInt(text, 10);
+    if (!seen.has(id)) {
+      seen.add(id);
+      ids.push(id);
+    }
+  }
+  if (ids.length > MAX_CONTEXT_REPOS) {
+    throw new Error(`context-repo-ids may name at most ${MAX_CONTEXT_REPOS} repositories`);
+  }
+  return ids;
+}
+
+function isConfirmedPublicRepo(data) {
+  const isPrivate = data?.private;
+  return typeof isPrivate === "boolean" && !isPrivate && data?.visibility === "public";
+}
+
+async function fetchSingleContextRepoId({ apiUrl, token, slug, allowPrivate, fetchImpl }) {
+  const { owner, repo } = splitRepo(slug);
+  const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+  const response = await fetchImpl(url, {
+    headers: githubHeaders(token),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) {
+    throw new Error(
+      `Failed to resolve context_repo "${slug}" metadata (HTTP ${response.status}); for private sibling repos pass explicit context-repo-ids in options-json`,
+    );
+  }
+  const data = await response.json();
+  if (!Number.isSafeInteger(data?.id) || data.id <= 0) {
+    throw new Error(`Resolved context_repo "${slug}" returned no numeric repository id`);
+  }
+  if (!allowPrivate && !isConfirmedPublicRepo(data)) {
+    throw new Error(
+      `Refusing to stage non-public context_repo "${slug}" for public or unverified-visibility caller repository`,
+    );
+  }
+  return data.id;
+}
+
+export async function resolveContextRepoIds({
+  apiUrl,
+  token,
+  repos,
+  explicitIds,
+  callerVisibility = "",
+  fetchImpl = fetch,
+}) {
+  if (!repos || repos.length === 0) return [];
+  const allowPrivate = isPrivateCallerVisibility(callerVisibility);
+  const parsedExplicit = parseExplicitRepoIds(explicitIds);
+  if (parsedExplicit.length > 0) {
+    if (parsedExplicit.length !== repos.length) {
+      throw new Error(
+        `context-repo-ids count (${parsedExplicit.length}) must match context-repos count (${repos.length})`,
+      );
+    }
+    if (!allowPrivate) {
+      throw new Error(
+        "Refusing explicit context-repo-ids on a public or unverified-visibility caller repository to prevent artifact exposure",
+      );
+    }
+    return parsedExplicit;
+  }
+
+  const ids = [];
+  for (const slug of repos) {
+    ids.push(
+      await fetchSingleContextRepoId({
+        apiUrl,
+        token,
+        slug,
+        allowPrivate,
+        fetchImpl,
+      }),
+    );
+  }
+  return ids;
+}

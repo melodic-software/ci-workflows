@@ -251,5 +251,16 @@ export async function stageWorkContext({
     JSON.stringify(payload, null, 2),
     "utf8",
   );
+  const wipBranchSha = String(env.WIP_BRANCH_SHA || "").trim();
+  if (/^[0-9a-f]{40}$/u.test(wipBranchSha)) {
+    const resumeDoc = [
+      "# Prior WIP Checkpoint Resume Context",
+      "",
+      `This workspace was checked out directly from the verified WIP checkpoint branch \`automation/issue-${issueNumber}\` at commit \`${wipBranchSha}\`.`,
+      "Continue from this existing progress rather than restarting from scratch. If the existing commits already complete and verify the fix with no further edits needed, report `ready` cleanly.",
+      "",
+    ].join("\n");
+    fs.writeFileSync(path.join(env.CONTEXT_DIR, "RESUME_CONTEXT.md"), resumeDoc, "utf8");
+  }
   core.setOutput("artifact-name", `automation-work-context-${issueNumber}-${env.RUN_ATTEMPT}`);
 }

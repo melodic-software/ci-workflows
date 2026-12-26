@@ -1,13 +1,113 @@
 #!/usr/bin/env node
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { buildContextManifest, parseContextRepos } from "#automation-core/capabilities/ad-hoc";
 import { writeGithubOutputs } from "#automation-core/runtime";
+
+function isPrivateCallerVisibility(visibility) {
+  const normalized = String(visibility ?? "")
+    .trim()
+    .toLowerCase();
+  return normalized === "private" || normalized === "internal";
+}
+
+export function stripSymlinks(rootDir) {
+  if (!existsSync(rootDir)) return 0;
+  let removed = 0;
+  const stack = [rootDir];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const fullPath = path.join(current, entry.name);
+      const stats = lstatSync(fullPath);
+      if (stats.isSymbolicLink()) {
+        unlinkSync(fullPath);
+        removed += 1;
+      } else if (stats.isDirectory()) {
+        stack.push(fullPath);
+      }
+    }
+  }
+  return removed;
+}
+
+function isConfirmedPublicMetadata(data) {
+  const isPrivate = data?.private;
+  return typeof isPrivate === "boolean" && !isPrivate && data?.visibility === "public";
+}
+
+async function verifySingleRepoId({ base, headers, id, expected, seen, allowPrivate, fetchImpl }) {
+  const res = await fetchImpl(`${base}/repositories/${encodeURIComponent(String(id))}`, {
+    headers,
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to verify context repository id ${id} (HTTP ${res.status})`);
+  }
+  const data = await res.json();
+  const fullName = typeof data?.full_name === "string" ? data.full_name.toLowerCase() : "";
+  if (!expected.has(fullName) || seen.has(fullName)) {
+    throw new Error(
+      `Verified context repository id ${id} ("${fullName || "unknown"}") does not match validated context-repos`,
+    );
+  }
+  if (!allowPrivate && !isConfirmedPublicMetadata(data)) {
+    throw new Error(
+      `Refusing to stage non-public context repository "${fullName}" for non-private caller repository`,
+    );
+  }
+  seen.add(fullName);
+}
+
+export async function verifyRepoIdsMatchSlugs({
+  apiUrl,
+  token,
+  repoIds,
+  repos,
+  callerVisibility = "",
+  fetchImpl = fetch,
+}) {
+  if (!repoIds || repoIds.length === 0) return;
+  if (repoIds.length !== repos.length) {
+    throw new Error(
+      `context-repo-ids count (${repoIds.length}) must match context-repos count (${repos.length})`,
+    );
+  }
+  const expected = new Set(repos.map((r) => r.toLowerCase()));
+  const seen = new Set();
+  const allowPrivate = isPrivateCallerVisibility(callerVisibility);
+  const headers = {
+    accept: "application/vnd.github+json",
+    "user-agent": "melodic-ci-workflows-ad-hoc-agent",
+    ...(token ? { authorization: `Bearer ${token}` } : {}),
+  };
+  const base = (apiUrl || "https://api.github.com").replace(/\/+$/u, "");
+  for (const id of repoIds) {
+    await verifySingleRepoId({
+      base,
+      headers,
+      id,
+      expected,
+      seen,
+      allowPrivate,
+      fetchImpl,
+    });
+  }
+}
 
 export function cloneContextRepo({ repo, targetDir, token, serverUrl, execImpl = execFileSync }) {
   mkdirSync(path.dirname(targetDir), { recursive: true });
@@ -27,6 +127,8 @@ export function cloneContextRepo({ repo, targetDir, token, serverUrl, execImpl =
   const args = [
     "-c",
     "credential.helper=",
+    "-c",
+    "core.symlinks=false",
     "clone",
     "--depth",
     "1",
@@ -48,6 +150,7 @@ export function cloneContextRepo({ repo, targetDir, token, serverUrl, execImpl =
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
   rmSync(path.join(targetDir, ".git"), { recursive: true, force: true });
+  stripSymlinks(targetDir);
   return sha;
 }
 
@@ -62,17 +165,38 @@ function readExistingPrefetched(contextDir) {
   }
 }
 
-export async function runStageRepos({ env = process.env, execImpl = execFileSync } = {}) {
+export async function runStageRepos({
+  env = process.env,
+  execImpl = execFileSync,
+  fetchImpl = fetch,
+} = {}) {
   const repository = (env.GITHUB_REPOSITORY ?? "").trim();
   const contextDir = (env.CONTEXT_DIR ?? "").trim();
   const token = (env.GH_TOKEN ?? "").trim();
   const serverUrl = (env.GITHUB_SERVER_URL ?? "https://github.com").trim();
+  const apiUrl = (env.GITHUB_API_URL ?? "https://api.github.com").trim();
+  const callerVisibility = (env.CALLER_REPO_VISIBILITY ?? "").trim();
   const artifactName = (env.TARGET_ARTIFACT_NAME ?? "").trim();
   const githubOutput = env.GITHUB_OUTPUT ?? "";
 
   if (!contextDir) throw new Error("CONTEXT_DIR is required for stage-repos");
   const parsed = parseContextRepos(env.CONTEXT_REPOS, repository);
   if (!parsed.ok) throw new Error(`Invalid context-repos: ${parsed.error}`);
+
+  const repoIds = (env.CONTEXT_REPO_IDS ?? "")
+    .split(/[\s,]+/u)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (repoIds.length > 0) {
+    await verifyRepoIdsMatchSlugs({
+      apiUrl,
+      token,
+      repoIds,
+      repos: parsed.repos,
+      callerVisibility,
+      fetchImpl,
+    });
+  }
 
   mkdirSync(contextDir, { recursive: true });
   const stagedRepos = [];

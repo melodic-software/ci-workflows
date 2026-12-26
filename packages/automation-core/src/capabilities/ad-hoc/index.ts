@@ -36,6 +36,7 @@ export {
   type AutomationContextManifest,
   buildContextManifest,
   formatUntrustedPrefetchedDocument,
+  isAllowlistedPrefetchUrl,
   MAX_CONTEXT_REPOS,
   MAX_PREFETCH_BYTES,
   MAX_PREFETCH_URLS,

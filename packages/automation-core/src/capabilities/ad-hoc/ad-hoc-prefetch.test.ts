@@ -39,6 +39,22 @@ describe("ad-hoc context_repos and prefetch_urls validation", () => {
     assert.equal(parsePrefetchUrls(["http://docs.github.com/en"]).ok, false);
     assert.equal(parsePrefetchUrls(["https://user:pass@docs.github.com/en"]).ok, false);
     assert.equal(parsePrefetchUrls(["https://evil.example.com/secret"]).ok, false);
+    assert.equal(
+      parsePrefetchUrls(["https://raw.githubusercontent.com/untrusted/repo/main/README.md"]).ok,
+      false,
+    );
+    assert.equal(
+      parsePrefetchUrls([
+        "https://raw.githubusercontent.com/melodic-software/standards/main/README.md",
+      ]).ok,
+      false,
+    );
+    assert.equal(
+      parsePrefetchUrls([
+        `https://raw.githubusercontent.com/melodic-software/standards/${"a".repeat(40)}/README.md`,
+      ]).ok,
+      true,
+    );
   });
 
   it("wraps prefetched documents in untrusted tags and builds MANIFEST.json cleanly", () => {

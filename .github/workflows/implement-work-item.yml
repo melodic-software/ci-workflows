@@ -68,7 +68,7 @@ jobs:
     outputs:
       selected-issue: ${{ steps.allocate.outputs.selected-issue }}
       slot-id: ${{ steps.allocate.outputs.slot-id }}
-      wip-branch-sha: ${{ steps.wip-branch.outputs.sha }}
+      wip-branch-sha: ${{ steps.wip-branch.outputs.head-sha }}
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
@@ -175,15 +175,14 @@ jobs:
       - name: Check existing WIP branch
         id: wip-branch
         if: ${{ steps.allocate.outputs.selected-issue != '' }}
-        shell: bash
+        uses: $/.github/actions/run-automation-script
         env:
-          GH_TOKEN: ${{ steps.mint.outputs.token || github.token }}
           SELECTED_ISSUE: ${{ steps.allocate.outputs.selected-issue }}
-          REPO: ${{ github.repository }}
-        run: |
-          sha="$(gh api "/repos/${REPO}/git/ref/heads/automation/issue-${SELECTED_ISSUE}" --jq '.object.sha' 2>/dev/null || true)"
-          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || sha=""
-          printf 'sha=%s\n' "$sha" >>"$GITHUB_OUTPUT"
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
+          BASE_SHA: ${{ github.sha }}
+        with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+          script: work:resolve-wip-branch
 
       - name: Fetch open PRs for existing-fix pre-check
         if: ${{ steps.allocate.outputs.selected-issue != '' }}
@@ -239,6 +238,7 @@ jobs:
           REQUIRED_SECTIONS: ${{ steps.pr-template.outputs.required-sections || steps.local-pr-template.outputs.required-sections }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           CONTEXT_DIR: ${{ runner.temp }}/work-context
+          WIP_BRANCH_SHA: ${{ steps.wip-branch.outputs.head-sha }}
           STANDARDS_DIR: ${{ steps.standards.outputs.path }}
           GH_TOKEN: ${{ steps.mint.outputs.token || github.token }}
           GH_ARTIFACTS_DISABLED: ${{ env.GH_ARTIFACTS_DISABLED }}
@@ -378,7 +378,7 @@ jobs:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           selected-issue: ${{ needs.select-work-slot.outputs.selected-issue }}
           traceparent: ${{ needs.select-work-slot.outputs.traceparent }}
-          options-json: ${{ format('{{"slot-id":{0},"required-sections":{1},"artifact-name":{2},"pushed":{3},"branch":{4},"resolve-outcome":{5},"resolve-failure-class":{6},"push-work-result":{7},"push-rejected-reason":{8},"patch-kind":{9},"patch-artifact":{10}}}', toJSON(needs.select-work-slot.outputs.slot-id), toJSON(needs.select-work-slot.outputs.required-sections), toJSON(needs.implement-issue.outputs.structured-output-artifact), toJSON(needs.push-work.outputs.pushed), toJSON(needs.push-work.outputs.branch), toJSON(needs.implement-issue.outputs.outcome || needs.implement-issue.result), toJSON(needs.implement-issue.outputs.failure-class), toJSON(needs.push-work.result), toJSON(needs.push-work.outputs.rejected-reason), toJSON(needs.implement-issue.outputs.patch-kind), toJSON(needs.implement-issue.outputs.patch-artifact)) }}
+          options-json: ${{ format('{{"slot-id":{0},"required-sections":{1},"artifact-name":{2},"pushed":{3},"branch":{4},"resolve-outcome":{5},"resolve-failure-class":{6},"push-work-result":{7},"push-rejected-reason":{8},"patch-kind":{9},"patch-artifact":{10}}}', toJSON(needs.select-work-slot.outputs.slot-id), toJSON(needs.select-work-slot.outputs.required-sections), toJSON(needs.implement-issue.outputs.structured-output-artifact), toJSON((needs.push-work.outputs.pushed == 'true' || (needs.select-work-slot.outputs.wip-branch-sha != '' && needs.implement-issue.outputs.outcome == 'success' && needs.implement-issue.outputs.patch-artifact == '')) && 'true' || 'false'), toJSON(needs.push-work.outputs.branch || (needs.select-work-slot.outputs.wip-branch-sha != '' && format('automation/issue-{0}', needs.select-work-slot.outputs.selected-issue) || '')), toJSON(needs.implement-issue.outputs.outcome || needs.implement-issue.result), toJSON(needs.implement-issue.outputs.failure-class), toJSON(needs.push-work.result), toJSON(needs.push-work.outputs.rejected-reason), toJSON(needs.implement-issue.outputs.patch-kind), toJSON(needs.implement-issue.outputs.patch-artifact)) }}
 
       - name: Revoke pull-request lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

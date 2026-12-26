@@ -1,6 +1,5 @@
-import { createHash } from "node:crypto";
-
 import { escapeHtmlAngles, stripBiDiControlChars } from "#shared/presentation/index.ts";
+import { sha256Hex, utf8ByteLength } from "#shared/runtime/index.ts";
 
 export const MAX_CONTEXT_REPOS = 5;
 export const MAX_PREFETCH_URLS = 10;
@@ -17,8 +16,10 @@ export const ALLOWED_PREFETCH_HOSTS: ReadonlySet<string> = new Set([
   "owasp.org",
   "code.claude.com",
   "docs.anthropic.com",
-  "raw.githubusercontent.com",
 ]);
+
+const PINNED_MELODIC_RAW_PATH_RE =
+  /^\/melodic-software\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/[0-9a-f]{40}\/.+/u;
 
 const REPO_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/u;
 
@@ -134,6 +135,17 @@ export function parseContextRepos(
   return { ok: true, repos, error: "" };
 }
 
+export function isAllowlistedPrefetchUrl(parsed: URL): boolean {
+  if (parsed.protocol !== "https:") return false;
+  if (parsed.username !== "" || parsed.password !== "") return false;
+  const host = parsed.hostname.toLowerCase();
+  if (ALLOWED_PREFETCH_HOSTS.has(host)) return true;
+  if (host === "raw.githubusercontent.com") {
+    return !parsed.pathname.includes("..") && PINNED_MELODIC_RAW_PATH_RE.test(parsed.pathname);
+  }
+  return false;
+}
+
 function validateSinglePrefetchUrl(rawUrl: string): {
   readonly ok: boolean;
   readonly normalized: string;
@@ -163,12 +175,12 @@ function validateSinglePrefetchUrl(rawUrl: string): {
       error: `prefetch-urls entry "${rawUrl}" must not contain embedded credentials`,
     };
   }
-  const host = parsed.hostname.toLowerCase();
-  if (!ALLOWED_PREFETCH_HOSTS.has(host)) {
+  if (!isAllowlistedPrefetchUrl(parsed)) {
+    const host = parsed.hostname.toLowerCase();
     return {
       ok: false,
       normalized: "",
-      error: `prefetch-urls host "${host}" is not in the documentation domain allowlist`,
+      error: `prefetch-urls target "${host}${parsed.pathname}" is not in the documentation allowlist`,
     };
   }
   return { ok: true, normalized: parsed.toString(), error: "" };
@@ -244,9 +256,9 @@ export function formatUntrustedPrefetchedDocument(
     "</untrusted-prefetched-doc>",
     "",
   ].join("\n");
-  const buf = Buffer.from(content, "utf8");
-  const sha256 = createHash("sha256").update(buf).digest("hex");
-  return { content, bytes: buf.byteLength, sha256 };
+  const bytes = utf8ByteLength(content);
+  const sha256 = sha256Hex(content);
+  return { content, bytes, sha256 };
 }
 
 export function buildContextManifest(options: {

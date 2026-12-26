@@ -8,16 +8,16 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import {
-  ALLOWED_PREFETCH_HOSTS,
   buildContextManifest,
   formatUntrustedIssueArtifactDocument,
   formatUntrustedPrefetchedDocument,
   MAX_ARTIFACT_BYTES,
-  MAX_PREFETCH_BYTES,
   prefetchFilenameForUrl,
   prepareAdHocContext,
 } from "#automation-core/capabilities/ad-hoc";
 import { writeGithubOutputs } from "#automation-core/runtime";
+
+import { fetchAllowlistedDocUrl, resolveContextRepoIds } from "./prepare-prefetch.mjs";
 
 const MAX_PR_PAGES = 20;
 
@@ -188,114 +188,6 @@ function resolveOptionField(env, envKey, optKeys) {
   }
 }
 
-async function readBoundedResponseText(response, maxBytes) {
-  if (!response.body) {
-    return (await response.text()).slice(0, maxBytes);
-  }
-  const reader = response.body.getReader();
-  const chunks = [];
-  let total = 0;
-  try {
-    while (total < maxBytes) {
-      const { done, value } = await reader.read();
-      if (done || !value) break;
-      const remaining = maxBytes - total;
-      const slice = value.byteLength > remaining ? value.subarray(0, remaining) : value;
-      chunks.push(slice);
-      total += slice.byteLength;
-    }
-  } finally {
-    await reader.cancel().catch(() => {});
-  }
-  return Buffer.concat(chunks.map((c) => Buffer.from(c))).toString("utf8");
-}
-
-async function fetchAllowlistedDocUrl(url, fetchImpl = fetch) {
-  const response = await fetchImpl(url, {
-    redirect: "manual",
-    signal: AbortSignal.timeout(15_000),
-    headers: {
-      accept: "text/plain, text/markdown, text/html;q=0.8",
-      "user-agent": "melodic-ci-workflows-prefetch",
-    },
-  });
-  if (response.status >= 300 && response.status < 400) {
-    const location = response.headers.get("location") ?? "";
-    const target = new URL(location, url);
-    if (
-      target.protocol !== "https:" ||
-      target.username !== "" ||
-      target.password !== "" ||
-      !ALLOWED_PREFETCH_HOSTS.has(target.hostname.toLowerCase())
-    ) {
-      throw new Error(`Prefetch URL "${url}" redirected to disallowed target "${target.hostname}"`);
-    }
-    const follow = await fetchImpl(target.toString(), {
-      redirect: "error",
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!follow.ok) throw new Error(`Prefetch URL "${url}" failed (HTTP ${follow.status})`);
-    return readBoundedResponseText(follow, MAX_PREFETCH_BYTES);
-  }
-  if (!response.ok) throw new Error(`Prefetch URL "${url}" failed (HTTP ${response.status})`);
-  return readBoundedResponseText(response, MAX_PREFETCH_BYTES);
-}
-
-function parseExplicitRepoIds(raw) {
-  if (raw === undefined || raw === null || raw === "") return [];
-  const items = Array.isArray(raw) ? raw : String(raw).split(/[\s,]+/u);
-  const ids = [];
-  const seen = new Set();
-  for (const item of items) {
-    const text = String(item).trim();
-    if (!text) continue;
-    if (!/^[1-9][0-9]*$/u.test(text)) {
-      throw new Error(`Invalid context-repo-ids entry "${text}": expected positive integer`);
-    }
-    const id = Number.parseInt(text, 10);
-    if (!seen.has(id)) {
-      seen.add(id);
-      ids.push(id);
-    }
-  }
-  if (ids.length > 20) {
-    throw new Error("context-repo-ids may name at most 20 repositories");
-  }
-  return ids;
-}
-
-async function resolveContextRepoIds({ apiUrl, token, repos, explicitIds, fetchImpl = fetch }) {
-  const parsedExplicit = parseExplicitRepoIds(explicitIds);
-  if (parsedExplicit.length > 0) return parsedExplicit;
-  if (!repos || repos.length === 0) return [];
-  const ids = [];
-  for (const slug of repos) {
-    const { owner, repo } = splitRepo(slug);
-    const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
-    const headers = token
-      ? githubHeaders(token)
-      : {
-          accept: "application/vnd.github+json",
-          "user-agent": "melodic-ci-workflows-ad-hoc-agent",
-        };
-    const response = await fetchImpl(url, {
-      headers,
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!response.ok) {
-      throw new Error(
-        `Failed to resolve context_repo "${slug}" metadata (HTTP ${response.status}); for private sibling repos pass explicit context-repo-ids in options-json`,
-      );
-    }
-    const data = await response.json();
-    if (!Number.isSafeInteger(data?.id) || data.id <= 0) {
-      throw new Error(`Resolved context_repo "${slug}" returned no numeric repository id`);
-    }
-    ids.push(data.id);
-  }
-  return ids;
-}
-
 function envStr(env, key, fallback = "") {
   return (env[key] ?? fallback).trim();
 }
@@ -333,6 +225,7 @@ function readPrepareParams(env) {
       "prefetch_urls",
     ]),
     maxOpenPrs: resolveOptionField(env, "MAX_OPEN_PRS", ["max-open-prs", "maxOpenPrs"]),
+    callerVisibility: envStr(env, "CALLER_REPO_VISIBILITY"),
     hasBroker: Boolean(envStr(env, "BROKER_URL") && envStr(env, "BROKER_AUDIENCE")),
     contextDir: envStr(env, "CONTEXT_DIR", defaultTemp),
     githubOutput: env.GITHUB_OUTPUT ?? "",
@@ -456,6 +349,7 @@ export async function runPrepare({
           token: params.token,
           repos: ctx.context_repos,
           explicitIds: params.contextRepoIds,
+          callerVisibility: params.callerVisibility,
         })
       : [];
   const artifactName = await stageContextFiles({
