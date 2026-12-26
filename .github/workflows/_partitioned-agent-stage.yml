@@ -59,8 +59,8 @@ on:
         description: "`true` when a structured output artifact was produced with a successful outcome."
         value: ${{ (jobs.run-fallback.outputs.structured-output-artifact || jobs.run-primary.outputs.structured-output-artifact) != '' && (jobs.run-fallback.outputs.outcome || jobs.run-primary.outputs.outcome) == 'success' }}
       has-structured-patch:
-        description: "`true` when both structured output and exported patch artifacts were produced."
-        value: ${{ (jobs.run-fallback.outputs.structured-output-artifact || jobs.run-primary.outputs.structured-output-artifact) != '' && (jobs.run-fallback.outputs.patch-artifact || (jobs.run-fallback.outputs.outcome != 'success' && jobs.run-primary.outputs.patch-artifact || '')) != '' }}
+        description: "`true` when both structured output and final exported patch artifacts were produced."
+        value: ${{ (jobs.run-fallback.outputs.structured-output-artifact || jobs.run-primary.outputs.structured-output-artifact) != '' && (jobs.run-fallback.outputs.patch-artifact || (jobs.run-fallback.outputs.outcome != 'success' && jobs.run-primary.outputs.patch-artifact || '')) != '' && (jobs.run-fallback.outputs.patch-kind || (jobs.run-fallback.outputs.outcome != 'success' && jobs.run-primary.outputs.patch-kind || '')) == 'final' }}
       partition-outcomes:
         description: Semicolon-separated leg outcome rows (`leg,result,failureClass,laneClass,handoff`) for verdict reduction.
         value: >-

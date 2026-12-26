@@ -18,14 +18,9 @@ import { fileURLToPath } from "node:url";
 import { buildContextManifest, parseContextRepos } from "#automation-core/capabilities/ad-hoc";
 import { writeGithubOutputs } from "#automation-core/runtime";
 
-function isPrivateCallerVisibility(visibility) {
-  const normalized = String(visibility ?? "")
-    .trim()
-    .toLowerCase();
-  return normalized === "private" || normalized === "internal";
-}
+import { isSiblingVisibilityAllowed } from "./prepare-prefetch.mjs";
 
-export function stripSymlinks(rootDir) {
+function stripSymlinks(rootDir) {
   if (!existsSync(rootDir)) return 0;
   let removed = 0;
   const stack = [rootDir];
@@ -45,12 +40,15 @@ export function stripSymlinks(rootDir) {
   return removed;
 }
 
-function isConfirmedPublicMetadata(data) {
-  const isPrivate = data?.private;
-  return typeof isPrivate === "boolean" && !isPrivate && data?.visibility === "public";
-}
-
-async function verifySingleRepoId({ base, headers, id, expected, seen, allowPrivate, fetchImpl }) {
+async function verifySingleRepoId({
+  base,
+  headers,
+  id,
+  expected,
+  seen,
+  callerVisibility,
+  fetchImpl,
+}) {
   const res = await fetchImpl(`${base}/repositories/${encodeURIComponent(String(id))}`, {
     headers,
     signal: AbortSignal.timeout(15_000),
@@ -65,15 +63,21 @@ async function verifySingleRepoId({ base, headers, id, expected, seen, allowPriv
       `Verified context repository id ${id} ("${fullName || "unknown"}") does not match validated context-repos`,
     );
   }
-  if (!allowPrivate && !isConfirmedPublicMetadata(data)) {
+  if (
+    !isSiblingVisibilityAllowed({
+      callerVisibility,
+      siblingPrivate: data?.private,
+      siblingVisibility: data?.visibility,
+    })
+  ) {
     throw new Error(
-      `Refusing to stage non-public context repository "${fullName}" for non-private caller repository`,
+      `Refusing to stage context repository "${fullName}" (visibility "${String(data?.visibility || "private")}") for caller visibility "${callerVisibility || "unknown"}"`,
     );
   }
   seen.add(fullName);
 }
 
-export async function verifyRepoIdsMatchSlugs({
+async function verifyRepoIdsMatchSlugs({
   apiUrl,
   token,
   repoIds,
@@ -89,7 +93,6 @@ export async function verifyRepoIdsMatchSlugs({
   }
   const expected = new Set(repos.map((r) => r.toLowerCase()));
   const seen = new Set();
-  const allowPrivate = isPrivateCallerVisibility(callerVisibility);
   const headers = {
     accept: "application/vnd.github+json",
     "user-agent": "melodic-ci-workflows-ad-hoc-agent",
@@ -103,13 +106,13 @@ export async function verifyRepoIdsMatchSlugs({
       id,
       expected,
       seen,
-      allowPrivate,
+      callerVisibility,
       fetchImpl,
     });
   }
 }
 
-export function cloneContextRepo({ repo, targetDir, token, serverUrl, execImpl = execFileSync }) {
+function cloneContextRepo({ repo, targetDir, token, serverUrl, execImpl = execFileSync }) {
   mkdirSync(path.dirname(targetDir), { recursive: true });
   rmSync(targetDir, { recursive: true, force: true });
   const base = (serverUrl || "https://github.com").replace(/\/+$/u, "");

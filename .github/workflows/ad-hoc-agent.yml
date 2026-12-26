@@ -28,7 +28,7 @@ on:
         type: string
         default: main
       options-json:
-        description: Optional JSON object of kebab-case workflow option overrides (`role`, `model`, `effort`, `max-turns`, `max-open-prs`, `plugin-dirs`, `config-path`, `broker-url`, `broker-audience`, `traceparent`).
+        description: Optional JSON object of kebab-case workflow option overrides (`role`, `model`, `effort`, `max-turns`, `max-open-prs`, `plugin-dirs`, `config-path`, `broker-url`, `broker-audience`, `traceparent`, `context-repos`, `context-repo-ids`, `prefetch-urls`).
         type: string
         default: '{}'
     secrets:

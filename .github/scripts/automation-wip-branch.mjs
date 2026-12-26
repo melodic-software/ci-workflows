@@ -10,6 +10,8 @@ const TRUSTED_CHECKPOINT_BOTS = new Set(TRUSTED_ORG_BOT_BASE_LOGINS);
 const SHA_RE = /^[0-9a-f]{40}$/u;
 const MAX_COMPARE_FILES = 300;
 
+const GITHUB_WEB_FLOW_ID = 19_864_447;
+
 function isTrustedBotActor(actor) {
   if (!actor || typeof actor !== "object") return false;
   const rawLogin = String(actor.login || "").trim();
@@ -20,10 +22,20 @@ function isTrustedBotActor(actor) {
   return base !== "" && TRUSTED_CHECKPOINT_BOTS.has(base);
 }
 
+function isTrustedCommitter(actor) {
+  if (!actor || typeof actor !== "object") return false;
+  if (isTrustedBotActor(actor)) return true;
+  const login = String(actor.login || "")
+    .trim()
+    .toLowerCase();
+  if (login !== "web-flow") return false;
+  return actor.id === undefined || actor.id === GITHUB_WEB_FLOW_ID;
+}
+
 function isVerifiedCheckpointCommit(entry) {
   const verified = entry?.commit?.verification?.verified;
   if (!(typeof verified === "boolean" && verified)) return false;
-  return isTrustedBotActor(entry?.author) || isTrustedBotActor(entry?.committer);
+  return isTrustedBotActor(entry?.author) && isTrustedCommitter(entry?.committer);
 }
 
 function findRestrictedCompareFile(files) {

@@ -11,16 +11,31 @@ const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const REPO_ROOT = path.join(__dirname, "..", "..");
 
 test("stage-repos.mjs removes tracked symlinks pointing outside clone dir and rejects repo-id/visibility mismatches", async () => {
-  const { cloneContextRepo, verifyRepoIdsMatchSlugs } = await import(
+  const { runStageRepos } = await import(
     pathToFileURL(path.join(REPO_ROOT, ".github/actions/run-ad-hoc-agent-ops/stage-repos.mjs")).href
   );
-  const targetDir = path.join(makeTemporaryDirectory("stage-symlinks-"), "acme", "lib");
+  const contextDir = makeTemporaryDirectory("stage-symlinks-");
+  const targetDir = path.join(contextDir, "repos", "acme", "lib");
   const captured = [];
-  cloneContextRepo({
-    repo: "acme/lib",
-    targetDir,
-    token: "ghs_secret_test_token",
-    serverUrl: "https://github.com",
+  await runStageRepos({
+    env: {
+      GITHUB_REPOSITORY: "acme/app",
+      CONTEXT_DIR: contextDir,
+      CONTEXT_REPOS: "acme/lib",
+      CONTEXT_REPO_IDS: "101",
+      CALLER_REPO_VISIBILITY: "private",
+      GH_TOKEN: "ghs_secret_test_token",
+      GITHUB_SERVER_URL: "https://github.com",
+      TARGET_ARTIFACT_NAME: "art",
+    },
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => ({
+        full_name: "acme/lib",
+        private: true,
+        visibility: "private",
+      }),
+    }),
     execImpl(cmd, args) {
       captured.push({ cmd, args });
       if (args.includes("clone")) {
@@ -37,12 +52,15 @@ test("stage-repos.mjs removes tracked symlinks pointing outside clone dir and re
   assert.equal(fs.existsSync(path.join(targetDir, "ok.txt")), true);
 
   await assert.rejects(
-    verifyRepoIdsMatchSlugs({
-      apiUrl: "https://api.github.com",
-      token: "tok",
-      repoIds: ["101"],
-      repos: ["acme/lib"],
-      callerVisibility: "private",
+    runStageRepos({
+      env: {
+        GITHUB_REPOSITORY: "acme/app",
+        CONTEXT_DIR: makeTemporaryDirectory("stage-mismatch-"),
+        CONTEXT_REPOS: "acme/lib",
+        CONTEXT_REPO_IDS: "101",
+        CALLER_REPO_VISIBILITY: "private",
+        GH_TOKEN: "tok",
+      },
       fetchImpl: async () => ({
         ok: true,
         json: async () => ({
@@ -56,12 +74,15 @@ test("stage-repos.mjs removes tracked symlinks pointing outside clone dir and re
   );
 
   await assert.rejects(
-    verifyRepoIdsMatchSlugs({
-      apiUrl: "https://api.github.com",
-      token: "tok",
-      repoIds: ["101"],
-      repos: ["acme/lib"],
-      callerVisibility: "public",
+    runStageRepos({
+      env: {
+        GITHUB_REPOSITORY: "acme/app",
+        CONTEXT_DIR: makeTemporaryDirectory("stage-internal-"),
+        CONTEXT_REPOS: "acme/lib",
+        CONTEXT_REPO_IDS: "101",
+        CALLER_REPO_VISIBILITY: "internal",
+        GH_TOKEN: "tok",
+      },
       fetchImpl: async () => ({
         ok: true,
         json: async () => ({
@@ -71,7 +92,7 @@ test("stage-repos.mjs removes tracked symlinks pointing outside clone dir and re
         }),
       }),
     }),
-    /non-public context repository/u,
+    /caller visibility "internal"/u,
   );
 });
 
@@ -149,7 +170,7 @@ test("prepare-prefetch.mjs enforces redirect allowlist, bounded streaming read, 
         json: async () => ({ id: 101, private: true, visibility: "private" }),
       }),
     }),
-    /non-public context_repo/u,
+    /caller visibility "public"/u,
   );
 
   await assert.rejects(
@@ -236,6 +257,11 @@ test("automation-wip-branch.mjs verifies bot checkpoint commits, restricted path
                     login: "melodic-automation-lanes[bot]",
                     type: "Bot",
                   },
+                  committer: {
+                    login: "web-flow",
+                    id: 19_864_447,
+                    type: "User",
+                  },
                 },
               ],
               files: [{ filename: "src/app.ts" }],
@@ -249,6 +275,45 @@ test("automation-wip-branch.mjs verifies bot checkpoint commits, restricted path
     env: { SELECTED_ISSUE: "42", BASE_SHA: "a".repeat(40) },
   });
   assert.equal(okCore.outputs["head-sha"], wipSha);
+
+  const spoofCore = mkCore();
+  await resolveVerifiedWipBranch({
+    github: {
+      rest: {
+        git: { getRef: async () => ({ data: { object: { sha: wipSha } } }) },
+        repos: {
+          compareCommitsWithBasehead: async () => ({
+            data: {
+              ahead_by: 1,
+              commits: [
+                {
+                  sha: wipSha,
+                  commit: {
+                    message: "wip(automation): checkpoint issue #42",
+                    verification: { verified: true },
+                  },
+                  author: {
+                    login: "melodic-automation-lanes[bot]",
+                    type: "Bot",
+                  },
+                  committer: {
+                    login: "evil-human",
+                    id: 999,
+                    type: "User",
+                  },
+                },
+              ],
+              files: [{ filename: "src/app.ts" }],
+            },
+          }),
+        },
+      },
+    },
+    context: { repo: { owner: "acme", repo: "demo" } },
+    core: spoofCore,
+    env: { SELECTED_ISSUE: "42", BASE_SHA: "a".repeat(40) },
+  });
+  assert.equal(spoofCore.outputs["head-sha"], "");
 
   const restrictedCore = mkCore();
   await resolveVerifiedWipBranch({

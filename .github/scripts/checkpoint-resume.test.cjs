@@ -18,10 +18,10 @@ test("checkpoint/resume workflows wire patch-kind, prior-patch-artifact, WIP bra
   );
   assert.ok(execWf.on.workflow_call.outputs["patch-kind"]);
   const exportStep = execWf.jobs["run-agent"].steps.find((s) => s.id === "export-patch");
-  assert.doesNotMatch(
+  assert.match(
     exportStep.if,
-    /outcome == 'success'/u,
-    "export-patch must run on non-success exits whenever execution-file-clean is true",
+    /export-checkpoint == 'true'/u,
+    "export-patch must make failure checkpoint export opt-in via export-checkpoint",
   );
   assert.ok(
     execWf.jobs["run-agent"].steps.some((s) => s.name === "Apply prior checkpoint patch"),
@@ -36,6 +36,7 @@ test("checkpoint/resume workflows wire patch-kind, prior-patch-artifact, WIP bra
     partWf.on.workflow_call.outputs["patch-artifact"].value,
     /run-fallback\.outputs\.outcome != 'success'/u,
   );
+  assert.match(partWf.on.workflow_call.outputs["has-structured-patch"].value, /== 'final'/u);
   assert.match(partWf.jobs["run-fallback"].with["options-json"], /prior-patch-artifact/u);
 
   const implWf = parseWorkflow(
@@ -43,9 +44,12 @@ test("checkpoint/resume workflows wire patch-kind, prior-patch-artifact, WIP bra
   );
   assert.ok(implWf.jobs["select-work-slot"].outputs["wip-branch-sha"]);
   assert.match(implWf.jobs["implement-issue"].with["options-json"], /wip-branch-sha/u);
+  assert.match(implWf.jobs["implement-issue"].with["options-json"], /"export-checkpoint":true/u);
   const pushStep = implWf.jobs["push-work"].steps.find((s) => s.id === "push");
   assert.match(pushStep.with["commit-headline"], /wip\(automation\): checkpoint issue/u);
+  assert.match(pushStep.with["options-json"], /expected-head-oid/u);
   assert.match(pushStep.with["options-json"], /reset-to-base/u);
+  assert.doesNotMatch(pushStep.with["options-json"], /patch-kind == 'checkpoint' \|\|/u);
   const publishStep = implWf.jobs["publish-work"].steps.find((s) => s.id === "publish");
   assert.match(
     publishStep.with["options-json"],
@@ -189,19 +193,76 @@ test("publishWork upserts sticky automation-checkpoint:v1 comment with local rep
     updated[0].body,
     /gh run download 7777 -n automation-patch-work-implementation-p01-primary-1\.patch && git apply automation-patch-work-implementation-p01-primary-1\.patch/u,
   );
+
+  const outDir = makeTemporaryDirectory("checkpoint-ready-art-");
+  fs.writeFileSync(
+    path.join(outDir, "structured.json"),
+    JSON.stringify({
+      status: "ready",
+      summary: "partial",
+      pr_title: "feat: partial",
+    }),
+  );
+  let prCreated = false;
+  updated.length = 0;
+  created.length = 0;
+  const res = await publishWork({
+    github: {
+      ...github,
+      rest: {
+        ...github.rest,
+        pulls: {
+          list: async () => ({ data: [] }),
+          create: async () => {
+            prCreated = true;
+            return { data: { number: 999 } };
+          },
+        },
+      },
+    },
+    context: {
+      serverUrl: "https://github.com",
+      repo: { owner: "acme", repo: "demo" },
+      runId: 7778,
+    },
+    core: { info() {}, warning() {}, setOutput() {} },
+    env: {
+      SELECTED_ISSUE: "42",
+      OUTPUT_DIR: outDir,
+      ARTIFACT_NAME: "structured.json",
+      RESOLVE_OUTCOME: "failure",
+      RESOLVE_FAILURE_CLASS: "max-turns",
+      PUSH_WORK_RESULT: "failure",
+      PUSH_REJECTED_REASON: "restricted path touched",
+      PUSHED: "false",
+      BRANCH: "automation/issue-42",
+      PATCH_KIND: "checkpoint",
+      PATCH_ARTIFACT: "automation-patch-work-implementation-p01-primary-1.patch",
+    },
+  });
+  assert.equal(prCreated, false);
+  assert.equal(res.prNumber, "");
+  assert.equal(updated.length, 1);
+  assert.match(updated[0].body, /max-turns/u);
+  assert.match(updated[0].body, /restricted path touched/u);
 });
 
 test("stage-repos.mjs passes git auth strictly via env (never argv) and sanitizes clone failures", async () => {
-  const { cloneContextRepo } = await import(
+  const { runStageRepos } = await import(
     pathToFileURL(path.join(REPO_ROOT, ".github/actions/run-ad-hoc-agent-ops/stage-repos.mjs")).href
   );
-  const targetDir = path.join(makeTemporaryDirectory("stage-repos-"), "acme", "lib");
+  const contextDir = makeTemporaryDirectory("stage-repos-");
+  const targetDir = path.join(contextDir, "repos", "acme", "lib");
   const captured = [];
-  const sha = cloneContextRepo({
-    repo: "acme/lib",
-    targetDir,
-    token: "ghs_secret_test_token",
-    serverUrl: "https://github.com",
+  const { manifest } = await runStageRepos({
+    env: {
+      GITHUB_REPOSITORY: "acme/app",
+      CONTEXT_DIR: contextDir,
+      CONTEXT_REPOS: "acme/lib",
+      GH_TOKEN: "ghs_secret_test_token",
+      GITHUB_SERVER_URL: "https://github.com",
+      TARGET_ARTIFACT_NAME: "art",
+    },
     execImpl(cmd, args, opts) {
       captured.push({ cmd, args, env: opts?.env });
       if (args.includes("clone")) {
@@ -211,7 +272,7 @@ test("stage-repos.mjs passes git auth strictly via env (never argv) and sanitize
       return `${"a".repeat(40)}\n`;
     },
   });
-  assert.equal(sha, "a".repeat(40));
+  assert.equal(manifest.context_repos[0].sha, "a".repeat(40));
   assert.equal(fs.existsSync(path.join(targetDir, ".git")), false);
   const cloneCall = captured[0];
   assert.equal(cloneCall.args.join(" ").includes("AUTHORIZATION"), false);

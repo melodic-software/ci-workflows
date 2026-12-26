@@ -4,11 +4,23 @@ import {
   MAX_PREFETCH_BYTES,
 } from "#automation-core/capabilities/ad-hoc";
 
-function isPrivateCallerVisibility(visibility) {
-  const normalized = String(visibility ?? "")
+function normalizeVisibility(visibility) {
+  return String(visibility ?? "")
     .trim()
     .toLowerCase();
-  return normalized === "private" || normalized === "internal";
+}
+
+export function isSiblingVisibilityAllowed({
+  callerVisibility,
+  siblingPrivate,
+  siblingVisibility,
+}) {
+  const caller = normalizeVisibility(callerVisibility);
+  const sibling = normalizeVisibility(siblingVisibility);
+  const isPublic = typeof siblingPrivate === "boolean" && !siblingPrivate && sibling === "public";
+  if (caller === "private") return true;
+  if (caller === "internal") return isPublic || sibling === "internal";
+  return isPublic;
 }
 
 function splitRepo(repository) {
@@ -25,7 +37,7 @@ function githubHeaders(token) {
   return headers;
 }
 
-export async function readBoundedResponseText(response, maxBytes) {
+async function readBoundedResponseText(response, maxBytes) {
   if (!response.body) {
     return (await response.text()).slice(0, maxBytes);
   }
@@ -75,7 +87,7 @@ export async function fetchAllowlistedDocUrl(url, fetchImpl = fetch) {
   return readBoundedResponseText(response, MAX_PREFETCH_BYTES);
 }
 
-export function parseExplicitRepoIds(raw) {
+function parseExplicitRepoIds(raw) {
   if (raw === undefined || raw === null || raw === "") return [];
   const items = Array.isArray(raw) ? raw : String(raw).split(/[\s,]+/u);
   const ids = [];
@@ -98,12 +110,7 @@ export function parseExplicitRepoIds(raw) {
   return ids;
 }
 
-function isConfirmedPublicRepo(data) {
-  const isPrivate = data?.private;
-  return typeof isPrivate === "boolean" && !isPrivate && data?.visibility === "public";
-}
-
-async function fetchSingleContextRepoId({ apiUrl, token, slug, allowPrivate, fetchImpl }) {
+async function fetchSingleContextRepoId({ apiUrl, token, slug, callerVisibility, fetchImpl }) {
   const { owner, repo } = splitRepo(slug);
   const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
   const response = await fetchImpl(url, {
@@ -119,9 +126,15 @@ async function fetchSingleContextRepoId({ apiUrl, token, slug, allowPrivate, fet
   if (!Number.isSafeInteger(data?.id) || data.id <= 0) {
     throw new Error(`Resolved context_repo "${slug}" returned no numeric repository id`);
   }
-  if (!allowPrivate && !isConfirmedPublicRepo(data)) {
+  if (
+    !isSiblingVisibilityAllowed({
+      callerVisibility,
+      siblingPrivate: data?.private,
+      siblingVisibility: data?.visibility,
+    })
+  ) {
     throw new Error(
-      `Refusing to stage non-public context_repo "${slug}" for public or unverified-visibility caller repository`,
+      `Refusing to stage context_repo "${slug}" (visibility "${String(data?.visibility || "private")}") for caller visibility "${callerVisibility || "unknown"}"`,
     );
   }
   return data.id;
@@ -136,7 +149,7 @@ export async function resolveContextRepoIds({
   fetchImpl = fetch,
 }) {
   if (!repos || repos.length === 0) return [];
-  const allowPrivate = isPrivateCallerVisibility(callerVisibility);
+  const caller = normalizeVisibility(callerVisibility);
   const parsedExplicit = parseExplicitRepoIds(explicitIds);
   if (parsedExplicit.length > 0) {
     if (parsedExplicit.length !== repos.length) {
@@ -144,7 +157,7 @@ export async function resolveContextRepoIds({
         `context-repo-ids count (${parsedExplicit.length}) must match context-repos count (${repos.length})`,
       );
     }
-    if (!allowPrivate) {
+    if (caller !== "private" && caller !== "internal") {
       throw new Error(
         "Refusing explicit context-repo-ids on a public or unverified-visibility caller repository to prevent artifact exposure",
       );
@@ -159,7 +172,7 @@ export async function resolveContextRepoIds({
         apiUrl,
         token,
         slug,
-        allowPrivate,
+        callerVisibility: caller,
         fetchImpl,
       }),
     );

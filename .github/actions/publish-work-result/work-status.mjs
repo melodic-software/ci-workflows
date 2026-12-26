@@ -156,10 +156,12 @@ export function buildCheckpointComment({
   runId,
   runUrl,
   pushed,
+  rejectedReason,
 }) {
   const safeBranch = sanitizeCommentText(branch);
   const safePatch = sanitizeCommentText(patchArtifact);
   const safeReason = sanitizeCommentText(failureClass || "interrupted");
+  const safeRejected = sanitizeCommentText(rejectedReason || "");
   const lines = [
     CHECKPOINT_COMMENT_MARKER,
     "### Automation Work: WIP Checkpoint Saved",
@@ -168,6 +170,9 @@ export function buildCheckpointComment({
   ];
   if (pushed && safeBranch) {
     lines.push(`- **WIP Branch:** \`${safeBranch}\` (next run resumes from this branch)`);
+  }
+  if (safeRejected) {
+    lines.push(`- **Checkpoint Push Skipped:** ${safeRejected}`);
   }
   if (safePatch) {
     lines.push(`- **Checkpoint Patch Artifact:** \`${safePatch}\``);
